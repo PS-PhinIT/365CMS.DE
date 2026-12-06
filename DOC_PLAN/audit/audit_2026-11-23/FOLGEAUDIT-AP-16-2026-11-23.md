@@ -15,7 +15,7 @@ gesamten Bereichs. Es wurden keine Browser, Konten oder Produktivsysteme verwend
 | 16.1 Inventar | ja (Teil) | Trivy (CI) und `composer audit --locked` über `.github/deps/`: nach dem Nachtrag ohne bekannte Lücke. SunEditor wird in der Suite `security` gegen die dokumentierte SHA-256 geprüft (`DOC/assets/suneditor/README.md`). | Herkunft, Lizenz und Prüfsumme der übrigen Bibliotheken. |
 | 16.2 Bundles | offen | Nicht geprüft. | Abgleich gegen Upstream. |
 | 16.3 Browser-Bibliotheken | ja (Stichprobe) | Skriptsuche über `CMS/assets/` (JS, CSS): keine festen Aufrufe externer Hosts; die einzigen Treffer sind URL-Muster der Editor.js-Einbettung (`editorjs/embed.umd.js`) und Sprachtexte von SunEditor. | Verhalten unter Trusted Types im Browser. |
-| 16.4 Parser | offen | Nicht geprüft (Archivprüfer siehe AP-03 und AP-06). | XML (XXE), YAML, Markdown, PDF. |
+| 16.4 Parser | ja | XML: WordPress-Import, Feeds und OPML lösen keine externen Entitäten auf (kein `LIBXML_NOENT`/`LIBXML_DTDLOAD`, `LIBXML_NONET`); Entity-Vervielfachung bricht libxml 2.9.14 ab, mit präparierten Dateien nachgestellt; OPML lehnt `DOCTYPE` ab. YAML: nur mitgelieferte Sprachdateien über `Yaml::parseFile()` ohne Objekt-Flags (`TranslationService.php:213`). Markdown (Community): `html_input = escape`, `allow_unsafe_links = false`, Verschachtelungs- und Begrenzerlimits (`ContentRenderer.php:124–127`). PDF (Dompdf 3.1.6): kein Fernzugriff, kein PHP, kein JavaScript, `chroot` auf das CMS-Verzeichnis (`PdfService.php:183–188`). Archive siehe AP-03 und AP-06. Neue Schutzprüfung `xml-parsers` (Mutante mit `LIBXML_NOENT` in Feed und Import fällt auf). | – |
 | 16.5 Workflow | ja (Teil) | `.github/workflows/security.yml`: `permissions: contents: read`, alle vier Actions auf Commit-SHA gepinnt, kein `pull_request_target`, keine Secrets, keine Einbindung von Anfrage-Text in `run:`; Trivy bricht bei HIGH/CRITICAL ohne Korrektur ab (`exit-code: '1'`, `ignore-unfixed: true`), LOW/MEDIUM nur als Bericht. | Abgleich Manifest ↔ Bundle ↔ Doku über SunEditor hinaus. |
 
 ## Abweichungen
@@ -34,6 +34,7 @@ Vorgehen nach `DOC/assets/README.md`: Upstream-Pakete von Packagist und npm gela
 
 - **INFO-1:** Der Semgrep-Schritt nutzt `returntocorp/semgrep-action` (gepinnt). Die Action wurde vom Anbieter umbenannt und gilt als veraltet; der Wechsel auf den Container-Aufruf ist eine spätere Wartungsaufgabe.
 - **INFO-2:** Das Vollpaket enthält einen Test einer Fremdbibliothek (siehe AP-09, INFO-2).
+- **INFO-3:** Dompdf darf Dateien im ganzen CMS-Verzeichnis öffnen (`setChroot(ABSPATH)`), gebraucht werden nur `uploads/` und `assets/`. Ein Inhalt kann so etwa `config/app.php` als Bild angeben; Dompdf liest die Datei, sie erscheint aber nicht im PDF (kein gültiges Bild). Engere `chroot`-Liste als spätere Härtung.
 
 ## Testlauf und Übergabe
 
@@ -45,4 +46,4 @@ Nachtrag 06.12.2026:
 - DOMPurify 3.5.0 im Browser (Playwright, PHP-Entwicklungsserver, MariaDB 10.11): Startseite, Dashboard sowie Beitrags- und Seiten-Editor laden die Version 3.5.0 als Trusted-Types-Policy; Handler, `<script>` und `javascript:` werden entfernt, Tabellenfragmente bleiben erhalten, Editor.js startet. Die Konsolenmeldungen entsprechen dem Lauf mit 3.4.17.
 - `composer audit --locked` in `.github/deps/`: keine Meldung.
 
-**Offen:** 16.2, 16.4, Herkunft und Prüfsummen der übrigen Bundles.
+**Offen:** 16.2, Herkunft und Prüfsummen der übrigen Bundles.

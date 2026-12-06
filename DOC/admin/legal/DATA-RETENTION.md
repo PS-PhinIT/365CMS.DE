@@ -20,6 +20,7 @@ where the data lives; comment IP retention is configured on this page.
 | 404-Monitor | `not_found_logs` | 90 Tage | Löschen | Filter |
 | Tages-Logdateien | `log_files` | 30 Tage | Löschen | Filter |
 | Aktivitäts-/Audit-Protokoll | `activity_log`, `audit_log` | nie | Löschen | Sicherheit → Sicherheits-Audit |
+| Sicherheitsprotokoll (Abweisungen von Firewall, Antispam, Formularen und Community mit IP und Browserkennung) | `security_log` | 7 Tage | Löschen, auch bei ausgeschalteter Firewall | Filter |
 | Suchbegriff-Statistik | `search_terms` | 365 Tage | Löschen | Suchindex → Einstellungen |
 | Download-Abrufe (Rohdaten) | `downloads.events` | 90 Tage | Löschen | Downloads → Einstellungen |
 | Formulareingänge | `forms.submissions` | 365 Tage (je Formular änderbar) | Löschen samt Dateien | Formulare → Einstellungen |

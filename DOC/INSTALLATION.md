@@ -373,7 +373,7 @@ location ~ ^/cache/optimized-assets/[a-f0-9]{24}\.min\.(?:css|js)$ { try_files $
 location ~ ^/(?:config|core|logs|backups|cache|private|vendor)(?:/|$) { return 403; }
 location ~ ^/install/.+\.php$ { return 403; }
 location ~ /\.(?!well-known/) { return 403; }
-location ~ \.(?:bak|old|orig|save|swp|swo|tmp|dist)$ { return 403; }
+location ~ (?:\.(?:bak|old|orig|save|swp|swo|tmp|dist)|~)$ { return 403; }
 
 # Private uploads (served only via /media-file) and importer sources/reports
 location ~ ^/uploads/(?:member|import)(?:/|$) { return 403; }
@@ -455,7 +455,7 @@ location ~ ^/cache/optimized-assets/[a-f0-9]{24}\.min\.(?:css|js)$ { try_files $
 location ~ ^/(?:config|core|logs|backups|cache|private|vendor)(?:/|$) { return 403; }
 location ~ ^/install/.+\.php$ { return 403; }
 location ~ /\.(?!well-known/) { return 403; }
-location ~ \.(?:bak|old|orig|save|swp|swo|tmp|dist)$ { return 403; }
+location ~ (?:\.(?:bak|old|orig|save|swp|swo|tmp|dist)|~)$ { return 403; }
 
 # Private Uploads (nur über /media-file) sowie Importer-Quellen/-Berichte
 location ~ ^/uploads/(?:member|import)(?:/|$) { return 403; }

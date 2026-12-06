@@ -18,7 +18,7 @@ Both use a 30-day deadline with a warning 7 days before it expires. Members can 
 
 | Weg | Ergebnis |
 |---|---|
-| Mitglied → `/member/privacy` → „Daten exportieren“ (`privacy_export`) | Sofortiger JSON-Download (`member-export-<id>.json`) über `MemberService::exportUserData()`: keine Admin-Bearbeitung nötig |
+| Mitglied → `/member/privacy` → „Daten exportieren“ (`privacy_export`) | Sofortiger JSON-Download (`member-export-<id>.json`) über `MemberService::exportUserData()`: keine Admin-Bearbeitung nötig. Enthält Konto, Profilfelder und Einstellungen, über `UserDataExporter` Kommentare, Favoriten, Benachrichtigungen, Nachrichten, Bestellungen, Abos, Feed-Abos, Gruppen, SSO-Verknüpfungen, Passkeys (Name, Zeitpunkte) und Sitzungen (IP, Browser, Zeitpunkte), dazu die Bereiche, die sich über `cms_member_export_data` anmelden (Rechnungen, Newsletter, Formulare, Community) |
 | Mitglied → `/member/privacy` → „Konto löschen“ (`privacy_delete_request`) | Datensatz in `cms_privacy_requests` (`type = deletion`, `execute_after = jetzt + 30 Tage`) |
 | Anfrage per E-Mail/Post | Bearbeitung und Dokumentation über diese Seite (Exportanfrage `type = export`) |
 

@@ -284,8 +284,8 @@ final class NewsletterModule
             $rows = $this->repo->listSubscribers($filters, $offset, 5000);
             foreach ($rows as $row) {
                 $cells = [$row['email'], $row['first_name'], $row['last_name'], $row['status'], $row['segment_slug'], $row['locale'] ?? 'de', $row['source'], $row['created_at'], $row['consent_at'] ?? '', $row['confirmed_at'] ?? '', $row['unsubscribed_at'] ?? '', (int) ($row['user_id'] ?? 0) > 0 ? (string) (int) $row['user_id'] : ''];
-                // Formel-Injection in Tabellenprogrammen verhindern.
-                $cells = array_map(static fn (mixed $v): string => preg_match('/^[=+\-@\t\r]/', (string) $v) === 1 ? "'" . $v : (string) $v, $cells);
+                // Formel-Injection in Tabellenprogrammen verhindern (zentral, auch mit führenden Leerzeichen und Vollbreiten-Zeichen).
+                $cells = array_map(static fn (mixed $v): string => \CMS\Services\CsvExchange::sanitizeCell($v), $cells);
                 fputcsv($out, $cells, ';', '"', '');
             }
             $offset += 5000;

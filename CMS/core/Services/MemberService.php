@@ -618,6 +618,9 @@ class MemberService
         // Die Adresse geht nur mit, wenn sie nachweislich bestätigt ist – sonst ließen sich mit einem Konto auf
         // eine fremde Adresse deren anonym erfasste Daten abrufen. Ohne Nachweis ('') zählt nur die user_id.
         $matchEmail = EmailVerificationService::getInstance()->matchableEmail($userId, (string) ($user->email ?? ''));
+        // Audit 4.2.0 (AP-17): Kern-Tabellen ohne eigenen Hook (Kommentare, Favoriten, Benachrichtigungen, Nachrichten,
+        // Bestellungen, Abos, Feed-Abos, Gruppen, SSO, Passkeys, Sitzungen) gehören ebenfalls zur Auskunft.
+        $export += UserDataExporter::collect($this->db->getPdo(), $this->prefix, $userId, $matchEmail);
         $filtered = \CMS\Hooks::applyFilters('cms_member_export_data', $export, $userId, $matchEmail);
 
         return is_array($filtered) ? $filtered : $export;

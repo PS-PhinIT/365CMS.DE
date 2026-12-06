@@ -36,6 +36,9 @@ final class DataRetentionService
         'log_files' => 30,
         'activity_log' => 0,
         'audit_log' => 0,
+        // Audit 4.2.0 (AP-17): Abweisungen von Firewall, Antispam, Formularen und Community mit IP und Browserkennung.
+        // Bisher löschte nur die Firewall (7 Tage) und nur, solange sie eingeschaltet war.
+        'security_log' => 7,
     ];
 
     /** Fristen, die zusätzlich über Optionen im Admin gesetzt werden können. */
@@ -53,6 +56,7 @@ final class DataRetentionService
         'core_web_vitals' => 'recorded_at',
         'activity_log' => 'created_at',
         'audit_log' => 'created_at',
+        'security_log' => 'created_at',
     ];
 
     public const DELETE_BATCH_SIZE = 5000;
@@ -304,6 +308,7 @@ final class DataRetentionService
             'log_files' => ['Tages-Logdateien', ''],
             'activity_log' => ['Aktivitätsprotokoll', $securityAuditUrl],
             'audit_log' => ['Audit-Protokoll', $securityAuditUrl],
+            'security_log' => ['Sicherheitsprotokoll (Firewall, Spam-Abweisungen)', ''],
         ];
 
         foreach ($builtIn as $key => [$label, $settingsUrl]) {

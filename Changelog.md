@@ -14,13 +14,15 @@
 
 ---
 
-### v4.2.20 — in Entwicklung (Stand 24.11.2026) - Patch Release (Audit AP-20)
+### v4.2.20 — in Entwicklung (Stand 06.12.2026) - Patch Release (Audit AP-20)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
-| **4.2.20** | 🔎 audit | AP-20 Integrationen und Austausch | **Prüfbericht ohne Codeänderung:** SMTP-Verschlüsselung und Zeitlimits, CSV-Formelschutz in allen Exporten und Sitemaps nur mit veröffentlichten, indexierbaren Inhalten ohne Befund; Hinweise zu SMTP ohne Auto-TLS bei „keine Verschlüsselung“ und zu fünf verschiedenen CSV-Schutzfunktionen. Bericht: [FOLGEAUDIT-AP-20](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-20-2026-11-23.md). |
+| **4.2.20** | 🔎 audit | AP-20 Integrationen und Austausch | **Prüfbericht:** SMTP-Verschlüsselung und Zeitlimits, CSV-Formelschutz in allen Exporten und Sitemaps nur mit veröffentlichten, indexierbaren Inhalten ohne Befund; Hinweise zu SMTP ohne Auto-TLS bei „keine Verschlüsselung“ und zu fünf verschiedenen CSV-Schutzfunktionen. Bericht: [FOLGEAUDIT-AP-20](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-20-2026-11-23.md). |
+| **4.2.20** | 🔴 fix | Mail-Warteschlange | Ein Mail-Job, dessen Versand den Worker hart abbricht (Speicher- oder Zeitlimit, etwa bei großem Anhang), wurde nach dem Lock-Timeout immer wieder freigegeben, ohne die maximale Versuchszahl zu beachten; er lief endlos und brach jeden Queue-Lauf an derselben Stelle ab. Hängende Jobs mit aufgebrauchten Versuchen gelten bei der Freigabe jetzt als endgültig fehlgeschlagen (`stale_lock`). |
+| **4.2.20** | 🛡️ security | CSV-Exporte | Die Exporte für Formulareinsendungen, Newsletter-Abonnenten und Download-Statistik prüften nur das erste Zeichen auf Formelzeichen; führende Leerzeichen und Vollbreiten-Zeichen (`＝＋－＠`) gingen durch. Alle drei nutzen jetzt `CsvExchange::sanitizeCell()` wie die übrigen Exporte (Präfix Tabulator statt `'`). XML-Importe (WordPress, Feeds, OPML) lösen keine externen Entitäten auf; dafür gibt es eine neue Schutzprüfung. |
 
 ---
 
@@ -34,23 +36,26 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.18 — in Entwicklung (Stand 24.11.2026) - Patch Release (Audit AP-18)
+### v4.2.18 — in Entwicklung (Stand 06.12.2026) - Patch Release (Audit AP-18)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
 | **4.2.18** | 🔎 audit | AP-18 Betrieb, Härtung, Wiederherstellung | **Prüfbericht, eine Schutzprüfung neu:** Webserver-Sperren (`.htaccess`, nginx-Beispiel), `ABSPATH`-Schutz in 997 von 1 001 PHP-Dateien, `cron.php` und `update.php` ohne Befund; die Mindest-PHP-Version steht in `config.php`, Installer und `Version::MIN_PHP` und wird jetzt per Test gleich gehalten. Sicherung und Wiederherstellung wurden nicht praktisch getestet. Bericht: [FOLGEAUDIT-AP-18](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-18-2026-11-23.md). |
+| **4.2.18** | 🛡️ security | Webserver-Regeln | Editor-Sicherungen mit `~` am Ende (`index.php~`) lieferte Apache als Quelltext aus; die Sperre kannte nur `.bak`, `.old`, `.orig` und ähnliche Endungen. `.htaccess` und das nginx-Beispiel in der Installationsanleitung sperren jetzt auch `~`. Gegen einen laufenden Apache 2.4 mit mod_php nachgemessen, dazu die übrigen Sperren (`config/`, `logs/`, `uploads/*.php` usw.) ohne Befund. |
 
 ---
 
-### v4.2.17 — in Entwicklung (Stand 24.11.2026) - Patch Release (Audit AP-17)
+### v4.2.17 — in Entwicklung (Stand 06.12.2026) - Patch Release (Audit AP-17)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
 | **4.2.17** | 🛡️ security | AP-17 Datenschutz und Compliance / Konten, 404-Monitor | **Zwei Datenschutz-Befunde:** (1) Der 404-Monitor speicherte die volle Client-IP, ohne sie irgendwo zu verwenden; sie wird jetzt wie bei Seitenaufrufen und Kommentaren gekürzt (IPv4 letztes Oktett, IPv6 48 Bit). (2) Beim endgültigen Löschen eines Kontos blieben Sitzungsregister, Passkeys, SSO-Verknüpfungen, Passwort-Verlauf, Abos samt Nutzung, Gruppenzuordnung und KI-Nutzung stehen, weil nur `user_meta`, `favorites` und `notifications` per Fremdschlüssel mitgehen. Neue Klasse `UserDataEraser` löscht diese acht Tabellen im Zweig „endgültig löschen“ (Bestellungen, Rechnungen, Protokolle und Inhalte bleiben). Bericht: [FOLGEAUDIT-AP-17](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-17-2026-11-23.md). |
+| **4.2.17** | 🛡️ security | Selbstauskunft | Der Datenexport unter `/member/privacy` ließ Kern-Tabellen ohne eigenen Hook aus: eigene Kommentare, Favoriten, Benachrichtigungen, Nachrichten, Bestellungen, Abos samt Nutzung, Feed-Abos, Gruppen, SSO-Verknüpfungen, Passkeys und Sitzungen. Neue Klasse `UserDataExporter` ergänzt sie mit fest benannten Spalten (keine Sitzungsinhalte, Passkey-Schlüssel oder Anbieter-Kennungen); Gast-Kommentare und Gast-Bestellungen nur über die bestätigte Adresse. |
+| **4.2.17** | 🛡️ security | Löschfristen | Das Sicherheitsprotokoll (IP-Adresse und Browserkennung von Abweisungen durch Firewall, Antispam, Formulare und Community) wurde nur gelöscht, solange die Firewall eingeschaltet war. Neue Regel `security_log` im täglichen Löschlauf (7 Tage, über `cms_data_retention_days` änderbar), sichtbar unter *Rechtliches → Löschfristen*. |
 
 ---
 
@@ -60,7 +65,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
-| **4.2.16** | 🔎 audit | AP-16 Drittbibliotheken und Lieferkette | **Prüfbericht:** Der Sicherheits-Workflow (nur Leserechte, Actions auf Commit-SHA gepinnt, keine Secrets) und die Bundles ohne feste externe Aufrufe wurden ohne Befund geprüft; Nach neuen Meldungen von Trivy und `composer audit` wurden drei mitgelieferte Bibliotheken aktualisiert (folgende Zeilen); Abgleich mit Upstream und Parser-Bibliotheken stehen offen. Bericht: [FOLGEAUDIT-AP-16](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-16-2026-11-23.md). |
+| **4.2.16** | 🔎 audit | AP-16 Drittbibliotheken und Lieferkette | **Prüfbericht:** Der Sicherheits-Workflow (nur Leserechte, Actions auf Commit-SHA gepinnt, keine Secrets) und die Bundles ohne feste externe Aufrufe wurden ohne Befund geprüft; Nach neuen Meldungen von Trivy und `composer audit` wurden drei mitgelieferte Bibliotheken aktualisiert (folgende Zeilen). Die Parser-Bibliotheken (XML, YAML, Markdown, PDF) sind ohne Befund; der Abgleich der übrigen Bundles mit Upstream steht offen. Bericht: [FOLGEAUDIT-AP-16](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-16-2026-11-23.md). |
 | **4.2.16** | 🛡️ security | Mailversand | Mit Verschlüsselung „TLS“ im Mail-Setup ließ sich die verlangte Verschlüsselung durch einen Angreifer zwischen Webserver und SMTP-Server aushebeln: Lehnte er `EHLO` ab, wich die mitgelieferte `symfony/mailer` 8.1.7 auf `HELO` aus und verband sich ohne TLS, SMTP-Passwort und Mails liefen dann im Klartext; hinter die STARTTLS-Antwort geschobene Daten wurden nicht verworfen (CVE-2026-133751, CVE-2026-133755). Aktualisiert auf 8.1.12. |
 | **4.2.16** | 🛡️ security | Bibliotheken | Vorsorglich aktualisiert: DOMPurify 3.4.17 → 3.5.0 (CVE-2026-144292, CVE-2026-140391) und `symfony/serializer` 8.1.11 → 8.1.12 (CVE-2026-133761, CVE-2026-133752; nur über die AI-Plattform genutzt, kein CSV-Import). Manifeste und Lockfiles für die Schwachstellenprüfung sowie die Asset-Dokumentation nachgezogen. |
 

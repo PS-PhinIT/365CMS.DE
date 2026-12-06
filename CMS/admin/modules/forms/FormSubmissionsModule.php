@@ -332,7 +332,8 @@ class FormSubmissionsModule
         $out = fopen('php://output', 'wb');
         if ($out !== false) {
             fwrite($out, "\xEF\xBB\xBF");
-            $safe = static fn (string $value): string => $value !== '' && in_array($value[0], ['=', '+', '-', '@', "\t", "\r"], true) ? "'" . $value : $value;
+            // Einsendungen stammen von Besuchern: Formel-Injection zentral verhindern (auch führende Leerzeichen, Vollbreiten-Zeichen).
+            $safe = static fn (string $value): string => \CMS\Services\CsvExchange::sanitizeCell($value);
             fputcsv($out, $export['columns'], ';', '"', '');
             foreach ($export['rows'] as $row) {
                 $line = [];

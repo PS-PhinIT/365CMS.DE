@@ -83,6 +83,7 @@ Container-Aliase: `db`, `logger`, `cache`, `purifier`, `mail`, `settings`, `mail
 |---|---|
 | `UserService` | Benutzer-CRUD, Sammelaktionen, Rollen, Statistik |
 | `UserDataEraser` | Räumt beim endgültigen Löschen eines Kontos die Tabellen ohne Fremdschlüssel auf (Sitzungsregister, Passkeys, SSO-Verknüpfungen, Passwort-Verlauf, Abos samt Nutzung, Gruppen, KI-Nutzung); Bestellungen, Rechnungen, Protokolle und Inhalte bleiben |
+| `UserDataExporter` | Liefert für die Selbstauskunft (`MemberService::exportUserData()`) die Kern-Tabellen ohne eigenen Hook: Kommentare, Favoriten, Benachrichtigungen, Nachrichten, Bestellungen, Abos samt Nutzung, Feed-Abos, Gruppen, SSO-Verknüpfungen, Passkeys und Sitzungen. Nur benannte Spalten (keine Sitzungsinhalte, Passkey-Schlüssel oder Anbieter-Kennungen), je Abschnitt höchstens 5 000 Zeilen; Gast-Kommentare und -Bestellungen nur über die bestätigte Adresse |
 | `MemberContentService` | Inhalte eines Mitglieds: `getContentStats()`, `getRecentComments()`, `getFavoritePosts()`, `isFavorite()`, `toggleFavorite()`, `removeFavorite()` |
 | `MemberService` | Profil, Privatsphäre, Datenexport, Löschantrag, Sicherheitsempfehlungen; Request-Cache für `getUserMeta()` (`flushUserMetaCache()`), `getRecentActivity()`, `getMemberOrders()`, `resolveMessageRecipientId()`, `setUserMeta()` |
 | `MessageService` | Nachrichten zwischen Mitgliedern; legt beim Senden eine Benachrichtigung `message` für den Empfänger an |

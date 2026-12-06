@@ -779,12 +779,8 @@ class DownloadsModule
         if ($out !== false) {
             fwrite($out, "\xEF\xBB\xBF");
             foreach ($rows as $row) {
-                // SEC-410-21: Formel-Injection in Tabellenprogrammen verhindern (wie Newsletter-/Formular-Export).
-                fputcsv($out, array_map(static function (mixed $cell): string {
-                    $cell = (string) $cell;
-
-                    return $cell !== '' && in_array($cell[0], ['=', '+', '-', '@', "\t", "\r"], true) && !is_numeric($cell) ? "'" . $cell : $cell;
-                }, $row), ';', '"', '');
+                // SEC-410-21 / Audit 4.2.0 AP-20: Formel-Injection in Tabellenprogrammen verhindern, zentral wie alle CSV-Exporte.
+                fputcsv($out, array_map(static fn (mixed $cell): string => \CMS\Services\CsvExchange::sanitizeCell($cell), $row), ';', '"', '');
             }
             fclose($out);
         }

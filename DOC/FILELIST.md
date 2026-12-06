@@ -195,7 +195,7 @@ Root classes, Auth, Routing, and the service list are inventoried in [CMSFILESTR
 | Operations | `Backup/OffsiteBackupService` (+ `S3Client`, `SigV4Signer`), `Webhooks/WebhookService`, `Payments/PaymentService` (Stripe, Mollie), `Routing/PaymentRouter` |
 | Landing | `LandingPageService` + `Services/Landing/` |
 | AI | `Services/AI/` (admin-only in 3.5.0) |
-| Member | `MemberService`, `MessageService`, `UserDataEraser` (Aufräumen beim endgültigen Löschen eines Kontos) |
+| Member | `MemberService`, `MessageService`, `UserDataEraser` (Aufräumen beim endgültigen Löschen eines Kontos), `UserDataExporter` (Kern-Tabellen für die Selbstauskunft) |
 | Ops | `BackupService`, `UpdateService`, `StatusService`, `SystemService` |
 
 ---

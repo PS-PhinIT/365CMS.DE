@@ -6,13 +6,15 @@ gesamten Bereichs. Es wurden keine Browser, Konten oder Produktivsysteme verwend
 
 **Ergebnis:** Zwei Befunde (LOW bis MEDIUM, umgesetzt): Der 404-Monitor speicherte volle IP-Adressen, und beim endgültigen Löschen eines Kontos blieben Daten in Tabellen ohne Fremdschlüssel stehen. Offen: Consent, Rechtstexte, Kommentare und Protokolle.
 
+**Nachtrag 06.12.2026:** Zwei weitere Befunde, umgesetzt: Die Selbstauskunft unter `/member/privacy` ließ Kommentare, Favoriten, Benachrichtigungen, Nachrichten, Bestellungen, Abos, Feed-Abos, Gruppen, SSO-Verknüpfungen, Passkeys und Sitzungen aus (TMP-AP17-3), und das Sicherheitsprotokoll wurde ohne eingeschaltete Firewall nie gelöscht (TMP-AP17-4).
+
 ## Prüfpunktmatrix
 
 | ID | Status | Nachweis | Fehlender Nachweis / Folgeschritt |
 |---|---|---|---|
-| 17.1 Export, Löschung, Fristen | ja, mit Befund | Auskunft und Löschung über `dsgvo_export_data` und `dsgvo_delete_data` für Community, Formulare, Newsletter und Rechnungen (`CMS/core/Services/FeatureHooks/`), Feeds löschen, `MemberService::exportUserData()` exportiert Konto, Meta, Bestellungen und Aktivität. Fristen im `DataRetentionService`. Befund TMP-AP17-2. | Kommentare, Favoriten, Benachrichtigungen, Abos, KI-Nutzung fehlen im Export; Entscheidung zu Kommentaren (INFO-1). |
+| 17.1 Export, Löschung, Fristen | ja, mit Befund | Auskunft und Löschung über `dsgvo_export_data` und `dsgvo_delete_data` für Community, Formulare, Newsletter und Rechnungen (`CMS/core/Services/FeatureHooks/`), Feeds löschen. `MemberService::exportUserData()` exportierte Konto, Profilfelder und Einstellungen; seit dem Nachtrag über `UserDataExporter` auch die Kern-Tabellen ohne eigenen Hook (TMP-AP17-3). Fristen im `DataRetentionService`. Befund TMP-AP17-2. | KI-Nutzung im Export; Admin-Auskunft (`dsgvo_export_data`) ohne Kontodaten des Kerns (INFO-3); Entscheidung zu Kommentaren (INFO-1). |
 | 17.2 Consent | offen | Durch die Suite `analytics-consent` abgedeckt, nicht neu geprüft. | Keine Dritt-Anfragen vor der Zustimmung im Browser. |
-| 17.3 Logs, IP | ja, mit Befund | Seitenaufrufe, Kommentare und Web-Vitals kürzen (`TrackingService::anonymizeIp()`, `CommentService::anonymizeIpAddress()`); Befund TMP-AP17-1 für den 404-Monitor. Sitzungsregister, Anmeldeversuche, Sicherheits- und Audit-Protokoll speichern die Adresse (Zweck: Sicherheit). | Aufbewahrung der Tabellen `login_attempts`, `security_log`, `sessions` (nur Teile haben Fristen). |
+| 17.3 Logs, IP | ja, mit Befund | Seitenaufrufe, Kommentare und Web-Vitals kürzen (`TrackingService::anonymizeIp()`, `CommentService::anonymizeIpAddress()`); Befund TMP-AP17-1 für den 404-Monitor. Sitzungsregister, Anmeldeversuche, Sicherheits- und Audit-Protokoll speichern die Adresse (Zweck: Sicherheit). Fristen: Anmeldeversuche werden beim Prüfen der Ratenbegrenzung gelegentlich bereinigt (`Security.php:693–698`, mindestens ein Tag) und von Status- und Systemdienst; abgelaufene Sitzungen ebenso. Sicherheitsprotokoll: Befund TMP-AP17-4. | Aktivitäts- und Audit-Protokoll ohne Frist (bewusst, Einstellung im Admin). |
 | 17.4 Mails | ja (Teil) | Newsletter: Double-Opt-in, Bestätigen und Abmelden per Knopf (`POST`), einmalige-Klick-Abmeldung nach RFC 8058 (`NewsletterFrontendController.php`). | Keine Fremddaten in Mails: nicht geprüft. |
 | 17.5 Rechtstexte | offen | Nicht geprüft. | Generator folgt den Einstellungen (Baustein 8a Community). |
 | 17.6 Impressum, Datenschutz, Erklärung | offen | Nicht geprüft. | Erreichbarkeit und Aktualität. |
@@ -35,13 +37,32 @@ gesamten Bereichs. Es wurden keine Browser, Konten oder Produktivsysteme verwend
 - **Korrektur:** Neue Klasse `UserDataEraser` löscht diese acht Tabellen nach dem Löschen des Kontos und vor dem Hook `cms_user_deleted`; fehlende Tabellen und Sperren durch Fremdschlüssel brechen nicht ab. Bestellungen und Rechnungen (Aufbewahrungspflicht), Protokolle, Beiträge, Seiten und Kommentare bleiben bewusst.
 - **Regression:** `TESTS/security/user-erasure.php`: SQLite im Speicher mit den Tabellen, Löschung für ein Konto, Zeilen anderer Konten und Bestellungen bleiben, fehlende Tabelle, ungültiges Präfix und Konto-ID 0; Quelltextvertrag auf den Aufruf im Zweig „endgültig löschen“. Die Mutante ohne Aufruf lässt eine Prüfung fehlschlagen. **Status:** umgesetzt. **Konfidenz:** mittel bis hoch (Wirkung gegen SQLite geprüft, nicht gegen MariaDB).
 
+### TMP-AP17-3 · Selbstauskunft unvollständig (MEDIUM, umgesetzt)
+
+- **Fundstelle:** `CMS/core/Services/MemberService.php` (`exportUserData()`), Aufruf `CMS/member/includes/class-member-controller.php:1488`.
+- **Ablauf:** Der Download unter `/member/privacy` enthielt das Konto (Name, Adresse, Rolle, Status), Profilfelder, Datenschutz- und Benachrichtigungseinstellungen sowie die Bereiche, die sich über `cms_member_export_data` anmelden (Rechnungen, Newsletter, Formulare, Community). Kern-Tabellen mit Personenbezug ohne eigenen Hook fehlten: eigene Kommentare (mit E-Mail und IP), Favoriten, Benachrichtigungen, private Nachrichten, Bestellungen (Name, Anschrift, Telefon), Abos samt Nutzung, Feed-Abos, Gruppen, SSO-Verknüpfungen, Passkeys und Sitzungen (IP, Browser).
+- **Auswirkung:** Die Auskunft nach Art. 15 DSGVO war unvollständig; die Seite verspricht einen vollständigen Selbstexport.
+- **Korrektur:** Neue Klasse `UserDataExporter` (Gegenstück zu `UserDataEraser`) mit zwölf Abschnitten und fest benannten Spalten; Geheimnisse und technische Kennungen bleiben draußen (Sitzungs-ID und -Inhalt, Passkey-Schlüssel, Kennungen beim Zahlungsanbieter). Gast-Kommentare und Gast-Bestellungen kommen nur über die bestätigte Adresse dazu (`EmailVerificationService::matchableEmail()`), wie bei den Funktionsbereichen. Je Abschnitt höchstens 5 000 Zeilen, Kürzungen in `_truncated`. Aufruf in `exportUserData()` vor dem Filter `cms_member_export_data`.
+- **Nachweis:** Auf MariaDB 10.11 laufen alle zwölf Abfragen gegen das echte Schema. Im Browser (Playwright, PHP-Entwicklungsserver) enthielt der Download nach dem Anlegen von Testdaten den eigenen Kommentar, Favorit, Benachrichtigung, Nachricht und Bestellung, nicht den fremden Gast-Kommentar und keine Anbieter-Kennungen.
+- **Regression:** `TESTS/security/user-export.php`: SQLite im Speicher mit allen Abschnitt-Tabellen samt geheimer Spalten; nur Zeilen des Kontos, keine Geheimnisse, Gast-Zeilen nur mit Adresse, Zeilengrenze, fehlende Tabelle, ungültiges Präfix; Quelltextvertrag auf den Aufruf vor dem Filter. Mutanten (Sitzungsinhalt in der Spaltenliste, fremde Nachrichten, Aufruf entfernt) fallen auf. **Status:** umgesetzt. **Konfidenz:** hoch.
+
+### TMP-AP17-4 · Sicherheitsprotokoll ohne Frist bei ausgeschalteter Firewall (LOW bis MEDIUM, umgesetzt)
+
+- **Fundstelle:** `CMS/core/Services/SecurityRuntimeService.php:322–335` (`cleanupExpiredRuntimeBlocks()`), Schreiber `AntispamService.php:235`, `Forms/FormSpamGuard.php:241`, `Community/Service/ContentGuard.php:707`.
+- **Ablauf:** `security_log` speichert IP-Adresse, Pfad und Browserkennung jeder Abweisung durch Firewall, Antispam, Formular-Spamschutz und Community-Inhaltsprüfung. Gelöscht wurde nur in `cleanupExpiredRuntimeBlocks()` nach 7 Tagen, und die Methode läuft nur, wenn die Firewall eingeschaltet ist (`firewall_enabled`, Standard aus). Antispam, Formulare und Community schreiben unabhängig davon.
+- **Auswirkung:** Auf Installationen ohne Firewall wuchs das Protokoll unbegrenzt; IP-Adressen blieben ohne Frist gespeichert.
+- **Korrektur:** Regel `security_log` im `DataRetentionService` (Standard 7 Tage, Spalte `created_at`, Filter `cms_data_retention_days`), sichtbar unter *Rechtliches → Löschfristen*. Die Bereinigung der Firewall bleibt zusätzlich bestehen.
+- **Nachweis:** Auf MariaDB bei ausgeschalteter Firewall: Trockenlauf meldet einen fälligen Eintrag, der Lauf löscht den 30 Tage alten und lässt den einen Tag alten stehen.
+- **Regression:** `TESTS/security/security-log-retention.php` (Frist, Datumsspalte, Regel in der Übersicht, Schreiber ohne Firewall-Bezug); ohne Korrektur rot. **Status:** umgesetzt. **Konfidenz:** hoch.
+
 ## Hinweise ohne Änderung
 
 - **INFO-1:** Kommentare angemeldeter Personen behalten nach dem endgültigen Löschen Name und E-Mail im Kommentar; die IP wird nach der Frist entfernt (`CommentService.php:549`). Ob Kommentare anonymisiert oder gelöscht werden sollen, ist eine Entscheidung des Betreibers.
+- **INFO-3:** Die Admin-Auskunft (*Rechtliches → Auskunft & Löschen*, „abschließen“) löst nur `dsgvo_export_data` aus; Kontodaten des Kerns kommen dort nicht mit, die Doku beschreibt das so. Personen mit Konto haben den vollständigen Selbstexport; für Anfragen per Post oder E-Mail fehlt eine Kern-Datei. Vorschlag: `UserDataExporter` auch als Datei im Admin-Ablauf ausgeben.
 - **INFO-2:** Die Tabellen `failed_logins` und `blocked_ips` kommen im Schema vor, werden aber nirgends beschrieben (`DashboardService.php:508` vermerkt „existiert noch nicht“); Rest einer früheren Fassung.
 
 ## Testlauf und Übergabe
 
 PHP 8.3.6 CLI unter Linux, `pdo_sqlite`. Gesamtlauf aller Suiten grün; neue Prüfungen rot ohne, grün mit der Korrektur (Mutanten).
 
-**Offen:** 17.2, 17.5, 17.6; Export für Kommentare, Favoriten, Benachrichtigungen, Abos; Löschfristen für Anmeldeversuche und Sicherheitsprotokoll; Prüfung von TMP-AP17-2 auf MariaDB mit Fremdschlüsseln.
+**Offen:** 17.2, 17.5, 17.6; KI-Nutzung im Export; Admin-Auskunft mit Kontodaten (INFO-3); Prüfung von TMP-AP17-2 auf MariaDB mit Fremdschlüsseln.
