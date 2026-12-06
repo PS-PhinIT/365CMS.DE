@@ -54,13 +54,15 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.16 — in Entwicklung (Stand 24.11.2026) - Patch Release (Audit AP-16)
+### v4.2.16 — in Entwicklung (Stand 06.12.2026) - Patch Release (Audit AP-16)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
-| **4.2.16** | 🔎 audit | AP-16 Drittbibliotheken und Lieferkette | **Prüfbericht ohne Codeänderung:** Der Sicherheits-Workflow (nur Leserechte, Actions auf Commit-SHA gepinnt, keine Secrets) und die Bundles ohne feste externe Aufrufe wurden ohne Befund geprüft; Inventar, Abgleich mit Upstream und Parser-Bibliotheken stehen offen. Bericht: [FOLGEAUDIT-AP-16](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-16-2026-11-23.md). |
+| **4.2.16** | 🔎 audit | AP-16 Drittbibliotheken und Lieferkette | **Prüfbericht:** Der Sicherheits-Workflow (nur Leserechte, Actions auf Commit-SHA gepinnt, keine Secrets) und die Bundles ohne feste externe Aufrufe wurden ohne Befund geprüft; Nach neuen Meldungen von Trivy und `composer audit` wurden drei mitgelieferte Bibliotheken aktualisiert (folgende Zeilen); Abgleich mit Upstream und Parser-Bibliotheken stehen offen. Bericht: [FOLGEAUDIT-AP-16](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-16-2026-11-23.md). |
+| **4.2.16** | 🛡️ security | Mailversand | Mit Verschlüsselung „TLS“ im Mail-Setup ließ sich die verlangte Verschlüsselung durch einen Angreifer zwischen Webserver und SMTP-Server aushebeln: Lehnte er `EHLO` ab, wich die mitgelieferte `symfony/mailer` 8.1.7 auf `HELO` aus und verband sich ohne TLS, SMTP-Passwort und Mails liefen dann im Klartext; hinter die STARTTLS-Antwort geschobene Daten wurden nicht verworfen (CVE-2026-133751, CVE-2026-133755). Aktualisiert auf 8.1.12. |
+| **4.2.16** | 🛡️ security | Bibliotheken | Vorsorglich aktualisiert: DOMPurify 3.4.17 → 3.5.0 (CVE-2026-144292, CVE-2026-140391) und `symfony/serializer` 8.1.11 → 8.1.12 (CVE-2026-133761, CVE-2026-133752; nur über die AI-Plattform genutzt, kein CSV-Import). Manifeste und Lockfiles für die Schwachstellenprüfung sowie die Asset-Dokumentation nachgezogen. |
 
 ---
 
