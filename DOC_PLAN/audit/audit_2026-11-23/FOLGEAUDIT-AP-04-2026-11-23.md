@@ -22,7 +22,7 @@ Alle übrigen Prüfpunkte sind auf den gelesenen Pfaden erfüllt oder als offen 
 | 04.7 Fehlerausgaben | ja | `display_errors` nur bei `CMS_DEBUG` (`CMS/config/app.php:85–91`); Router und Dienste geben keine Exception-Texte an Besucher aus (Stichprobe `Router.php`, `PublicRouter.php`, `ThemeRouter.php`). | – |
 | 04.8 Datenblöcke | ja | Alle `application/ld+json`-Ausgaben verwenden `JSON_HEX_TAG`/`JSON_HEX_AMP`: `SeoSchemaRenderer.php:304–310`, `Community/Http/PublicController.php:679–681`, `MediaFeatureHooks.php:192–196`, `Knowledgebase/Http/PublicController.php:565–570`, `views/downloads/single.php:95`. | – |
 | 04.9 Dateiauslieferung | ja | Medien: inline nur Rasterbilder (`MediaDeliveryService.php:18`, SVG ist beim Upload gesperrt, `MediaService.php:23`), alles andere als Download; `nosniff` (`:260`), bereinigter Dateiname (`:848–852`). Downloads und Community-Anhänge senden `Content-Security-Policy: default-src 'none'; sandbox` (`DownloadFrontendController.php:250`, `Community/Http/AttachmentController.php:73`). Die Upload-Allowlist enthält kein HTML/XML. | – |
-| 04.10 Vorschauen | offen | Block-Vorschauen und Community-Vorschau laufen über die Bereinigungskette des Servers (siehe 04.5); `/preview/<token>` rendert mit denselben Vorlagen. | Gegenprobe mit präpariertem Entwurf (Skript im Block-HTML) im Browser. |
+| 04.10 Vorschauen | ja, mit Befund | Laufzeitprüfung (siehe unten): Vorschau-Link `/preview/<token>` für einen Entwurf mit Angriffsinhalten ohne Ausführung, mit `noindex`, `no-referrer` und `no-store`; unbekannter Token und Entwurf ohne Anmeldung liefern 404. Block-Vorschau des Editors (`post-editor-api.php`, `EditorJsBlockRegistry::render()` nach `sanitize()`) für die drei registrierten Blöcke (wiederverwendbarer Block, Formular, Download) mit Nutzlast in allen Feldern sauber. Newsletter: Befund TMP-AP04-2. | Community-Vorschau im Browser (durch `community-xss` abgedeckt). |
 
 ## Abweichungen
 
@@ -33,6 +33,14 @@ Alle übrigen Prüfpunkte sind auf den gelesenen Pfaden erfüllt oder als offen 
 - **Auswirkung:** DOM-XSS-Muster im Admin. Ein Weg mit tatsächlich ungefiltertem Fremdtext in einer solchen Zelle wurde **nicht** gefunden (Skriptsuche nach Leerzustandszellen mit Variablen: keine Treffer); gebremst durch CSP ohne `unsafe-inline` und die Trusted-Types-Standardrichtlinie. Daher LOW (Härtung).
 - **Korrektur:** Der HTML-Baustein bleibt fest; die Beschriftung wird in ein Zielelement per `textContent` gesetzt.
 - **Regression:** `TESTS/security/dom-sinks.php` prüft den Quelltext der Funktion (`entity` fließt nicht in `innerHTML`, `textContent` wird gesetzt); ohne die Korrektur schlagen beide Prüfungen fehl. **Status:** umgesetzt. **Konfidenz:** hoch für den Mangel, niedrig für die Erreichbarkeit.
+
+### TMP-AP04-2 · Öffentliche Webansicht einer Kampagne bereinigt bei der Ausgabe nicht (LOW, umgesetzt)
+
+- **Fundstelle:** `CMS/core/Services/Newsletter/NewsletterMailer.php` (`renderWebVersion()`), Ausgabe in `CMS/views/newsletter/issue.php:29` (`<?= $newsletter['html'] ?>`) unter `/newsletter/issue/<id>`.
+- **Ablauf:** Kampagnen- und Vorlagen-HTML wird beim Speichern im Admin bereinigt (`NewsletterRepository::html()`, Purifier-Profil `default`, `NewsletterRepository.php:498, 603`). Die Webansicht gibt `content_html` danach unverändert im Layout der öffentlichen Seite aus. Inhalte, die nicht über den Admin gespeichert wurden (Übernahme aus dem früheren Newsletter-Plugin, direkt geschriebene Daten), liefen ungefiltert in die Seite. Nachgestellt mit einer veröffentlichten Kampagne mit 13 Angriffsmustern: im DOM standen `onerror`, `onload`, `ontoggle`, ein `<script>`, `javascript:`-Links und ein Formular; ausgeführt wurde nichts, weil die CSP (Nonce, Trusted Types) alles blockierte (`script-src-attr`, `script-src-elem`).
+- **Auswirkung:** Kein Weg über die Oberfläche, aber eine Lücke in der Verteidigungstiefe: Der Schutz hing allein an der CSP, anders als bei Beiträgen und Seiten, die das CMS bei jeder Ausgabe bereinigt (04.2).
+- **Korrektur:** `renderWebVersion()` bereinigt mit `NewsletterRepository::html()` vor dem Einsetzen der Platzhalter (die Funktion lässt `{{…}}` stehen). Mail-Ausgabe und Admin-Vorschau bleiben unverändert; die Vorschau hat eine eigene CSP (`default-src 'none'`) und steht in einem Rahmen mit `sandbox=""`.
+- **Regression:** `TESTS/security/newsletter-webview.php` (kein `<script>`, keine Handler, keine `javascript:`-URL, kein `<iframe>`/`<svg>`, Inhalt und Platzhalter bleiben); ohne die Korrektur schlagen vier Prüfungen fehl. Nachmessung im Browser: keine Handler, kein Skript, kein Formular, keine CSP-Ereignisse. **Status:** umgesetzt. **Konfidenz:** hoch.
 
 ## Geprüft, ohne Befund
 
@@ -52,7 +60,7 @@ Autoradresse (`javascript:`), Kommentarname und -text. Die Nutzlasten: `<img one
 - **Kopfbereich (04.8):** Titel, Beschreibung, Open-Graph- und Twitter-Felder enthalten die Eingabe als `&quot;&gt;&lt;script&gt;…`; das JSON-LD ist gültiges JSON, enthält kein rohes `<` oder `>` und nutzt `\u003C` (eigener Skript-Block, der Ausbruch über `</script>` gelingt nicht).
 - **Kommentare:** Name und Text erscheinen als Text, `<b>` und `<img>` nicht als Markup.
 - **Wirkung:** 04.1 (Escaping), 04.2 (Bereinigung beim Ausgeben) und 04.8 (Datenblöcke) sind damit nicht nur im Quelltext, sondern am gerenderten Ergebnis bestätigt.
-- **Nicht geprüft:** Block-Vorschau im Editor, `/preview/<token>` und die Vorschau der Newsletter-Kampagne (04.10), weil dafür Entwürfe mit Vorschau-Link und der Editor nötig sind.
+- **Vorschauen (06.12.2026, 04.10):** Entwurf mit Vorschau-Link (Editor.js mit Absatz, Überschrift, Roh-HTML, Bild und Linkkarte mit Nutzlast, Titel und Meta-Titel mit Nutzlast): keine Ausführung, keine Handler, keine `javascript:`-URLs; Kopfzeilen `X-Robots-Tag: noindex, nofollow`, `Referrer-Policy: no-referrer`, `Cache-Control: private, no-store`. Newsletter-Vorschau im Admin: Ausgabe enthält die Nutzlast, die eigene CSP blockiert jede Ausführung, der Rahmen auf der Kampagnenseite hat `sandbox=""`. Öffentliche Webansicht: siehe TMP-AP04-2.
 
 ## Testlauf und Übergabe
 
