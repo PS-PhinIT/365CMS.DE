@@ -4,6 +4,8 @@
 
 **Ergebnis:** Zum ersten Mal gegen eine echte Datenbank (MariaDB 10.11 lokal): alle 66 Suiten grün, Schema geprüft. Ein Befund in der Testinfrastruktur (umgesetzt) und die Bestätigung von TMP-AP17-2 auf MariaDB. Mehrere Punkte bleiben offen.
 
+**Nachtrag 07.12.2026 (42X-03):** Die CI führt die Suiten jetzt mit einer Datenbank aus (Job „Test-Suiten mit MariaDB 10.11“ im Workflow `security.yml`, Dienst-Container `mariadb:10.11`). Erster Lauf: 66 von 66 Suiten grün, die Datenbankfälle laufen wirklich gegen MariaDB. INFO-1 ist damit erledigt. Zwei Upgrade-Fälle übersprangen sich zunächst, weil der flache Checkout die Release-Tags nicht enthält; der Job holt `V4.0.0` und `V3.5.00` jetzt gezielt nach. MySQL 8.0 läuft als eigener Job zur Beobachtung mit (Fehlschlag blockiert nicht).
+
 ## Prüfpunktmatrix
 
 | ID | Status | Nachweis | Fehlender Nachweis / Folgeschritt |
@@ -15,7 +17,7 @@
 | 10.5 Löschkaskaden | ja, mit Befund | Siehe Befund TMP-AP10-2 (TMP-AP17-2 auf MariaDB bestätigt). | Kommentare, Reaktionen verwaister Beiträge (INFO-2). |
 | 10.6 Zeit | offen | Nicht geprüft. | UTC gegen Sitzungszeitzone, Sommerzeit, Keyset-Cursor. |
 | 10.7 Wachstum | ja (Stichprobe) | Aufräumen vorhanden für Mailwarteschlange (30 Tage, `MailQueueService.php:42`), Batch-Jobs (`BatchJobService.php:335`), KI-Quoten (`AiQuotaService.php:174`), Community-Moderationsprotokoll (365 Tage, `CommunityRetention.php`), Seitenaufrufe, Web-Vitals, 404-Monitor, Aktivitäts- und Audit-Protokoll (`DataRetentionService`). Ohne Aufbewahrungsregel: `content_workflow_events` (Verlauf der Redaktionsschritte), `security_log` (nur Teile), `failed_logins` und `blocked_ips` (nie beschrieben, Rest einer früheren Fassung). | Frist für `content_workflow_events` und `security_log` festlegen. |
-| 10.8 MariaDB/MySQL | offen (Teil bestätigt) | MariaDB 10.11 (Ubuntu-Paket): alle Suiten grün. | MySQL 8, Reconnect, Timeouts. |
+| 10.8 MariaDB/MySQL | offen (Teil bestätigt) | MariaDB 10.11 (Ubuntu-Paket): alle Suiten grün; seit 07.12.2026 auch in der CI. | MySQL 8, Reconnect, Timeouts. |
 
 ## Abweichungen
 

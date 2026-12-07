@@ -7,7 +7,7 @@
 | Ebene | Werkzeug | Umgebung |
 |---|---|---|
 | Einheit und Vertrag | eigene Test-Runner (wie alle Suiten), SQLite im Speicher wo möglich | PHP 8.4 und 8.5 in der CI |
-| Integration | Suiten mit `CMS_TEST_DB_*` gegen echte Datenbank | MariaDB 10.11 (CI, 42X-03), MySQL 8.0 (manuell bis CI) |
+| Integration | Suiten mit `CMS_TEST_DB_*` gegen echte Datenbank | MariaDB 10.11 (CI, 42X-03), MySQL 8.0 (CI-Beobachtungsjob, Fehlschlag blockiert nicht) |
 | Konsole Ende-zu-Ende | Prozessaufruf `php CMS/cli.php …` mit Prüfung von Exitcode, STDOUT, STDERR | Testinstallation mit MariaDB |
 | Web | PHP-Entwicklungsserver + Playwright, axe-core für die Alarmseite | Chromium |
 

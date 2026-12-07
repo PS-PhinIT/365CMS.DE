@@ -8,7 +8,7 @@
   verifiziert (07.12.2026); Abweichungen in [ARCHITECTURE.md, Ist-Stand](ARCHITECTURE.md#ist-stand-420), neue
   Fassung in [CLI.md](CLI.md) und [ALERTING.md](ALERTING.md).
 - [ ] Vorschläge D43-01 bis D43-06, D43-08 bis D43-10 in [DECISIONS.md](DECISIONS.md) freigeben.
-- [ ] MariaDB-Lauf in der CI (42X-03) vor Beginn von W1.
+- [x] MariaDB-Lauf in der CI (42X-03) vor Beginn von W1 (erledigt 07.12.2026).
 - 4.4-Verträge ausdrücklich als Folgearbeit kennzeichnen; keine Vorab-Migration ([D43-07](DECISIONS.md#d43-07--44-grenze)).
 
 ## W1 – Gemeinsamer Betriebsvertrag (W1.1–W1.5)

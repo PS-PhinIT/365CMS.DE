@@ -21,7 +21,7 @@ Spalte „Braucht“: was zur Prüfung nötig ist und im Repository allein nicht
 | AP-18.5 | Monitoring-, Status- und Fehlerberichte ohne Datenabfluss | `status`, `diagnose`, Alarme | – | V43-05 |
 | AP-20.1 | Mail: TLS, Header-Injection, Warteschlange, Absender-Spoofing | Mail-Kanal der Alarme | SMTP-Testserver | V43-02 |
 | AP-20.5 | Externe Dienste: Zeitlimit, Fehlerfall, isolierter Ausfall | Alarmquellen (Offsite, Update-Server) | S3-, Update-Endpunkt-Attrappe | V43-04 |
-| 42X-03 | MariaDB-Prüflauf in der CI | Schema v28 wird auf MariaDB abgenommen | GitHub Actions Service-Container | – |
+| 42X-03 | **geschlossen 07.12.2026:** MariaDB-Prüflauf in der CI (Job „Test-Suiten mit MariaDB 10.11“, grün) | Schema v28 wird auf MariaDB abgenommen | – | – |
 | 42X-06 | Signierte Update-Pakete (Entscheidung, ob 4.2.x oder 4.3) | `update:preflight` prüft Signatur, sobald vorhanden | Schlüsselverteilung | V43-03 |
 | AP-16.2 | Herkunft und Prüfsummen der übrigen Bundles | Lieferkette | Upstream-Archive | – |
 

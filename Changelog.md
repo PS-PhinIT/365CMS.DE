@@ -134,6 +134,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
 | **4.2.10** | 🔎 audit | AP-10 Datenbank: Schema, Migration, Konsistenz, Wettläufe | **Erstmals gegen MariaDB 10.11 geprüft:** alle 66 Suiten grün, frisches Schema mit 119 InnoDB-Tabellen durchgängig in `utf8mb4_unicode_ci`, Löschkaskaden und Aufräumregeln gemessen. Testcode: `schema-upgrade` stürzte mit gesetzten Datenbank-Variablen ab, weil die alten Release-Pakete fehlen; der Ausgangsstand 4.0.0 kommt jetzt aus dem Git-Tag `V4.0.0`, fehlende Quellen überspringen die Prüfung mit Hinweis. Bericht: [FOLGEAUDIT-AP-10](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-10-2026-11-23.md). |
+| **4.2.10** | ⬜ chore | CI: Test-Suiten mit Datenbank (42X-03) | Neuer Job im Workflow `security.yml`: alle Suiten laufen mit einer MariaDB 10.11 als Dienst-Container, damit Schema, Upgrades, Community-Pfade und Kollation bei jedem Pull Request gegen eine echte Datenbank geprüft werden. Die Release-Tags `V4.0.0` und `V3.5.00` werden für die Upgrade-Prüfung nachgeladen. MySQL 8.0 läuft als zweiter Job zur Beobachtung mit. |
 
 ---
 

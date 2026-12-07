@@ -11,7 +11,7 @@ Größen: **S** bis 1 Tag, **M** 2–3 Tage, **L** 4–5 Tage (eine Person, inkl
 |---|---|---|
 | W0.1 | [DECISIONS.md](DECISIONS.md) D43-01 bis D43-06, D43-08 bis D43-10 freigeben | Status „beschlossen“ je Zeile |
 | W0.2 | Gate-Punkte aus [CARRYOVER-4.2X.md](CARRYOVER-4.2X.md) einplanen (4.2.x-Linie) | Zuordnung zu Patch-Versionen |
-| W0.3 | 42X-03: MariaDB-Lauf in der CI | grüner CI-Job vor Beginn von W1 |
+| W0.3 | 42X-03: MariaDB-Lauf in der CI | erledigt 07.12.2026: CI-Job mit MariaDB 10.11 grün |
 
 ## W1 · Betriebsvertrag (V43-03, V43-05)
 

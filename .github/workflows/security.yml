@@ -140,6 +140,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Ausgangsstände für die Upgrade-Prüfung (4.0.0 → v27, 3.5 → 4.x); ohne die Tags überspringt die Suite diese Fälle.
+      - name: Release-Tags für Upgrade-Prüfung
+        run: git fetch --no-tags --depth=1 origin 'refs/tags/V4.0.0:refs/tags/V4.0.0' 'refs/tags/V3.5.00:refs/tags/V3.5.00'
+
       - name: Setup PHP
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
         with:
