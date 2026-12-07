@@ -51,6 +51,12 @@ aiAdminContractAssert(str_contains($files['policy'], 'ai_external_provider_data_
 aiAdminContractAssert(str_contains($files['policy'], 'ai_beta_providers_enabled'), 'Beta-Gate wird nicht erzwungen.');
 aiAdminContractAssert(str_contains($files['quota'], 'FOR UPDATE'), 'AI-Quota-Reservierung ist nicht atomar gesperrt.');
 aiAdminContractAssert(str_contains($files['quota'], 'reserveProviderCall'), 'AI-Quota trennt Provider-Aufrufe nicht von Benutzeroperationen.');
+// Audit 4.2.0 (AP-19): INSERT IGNORE + FOR UPDATE stuft eine geteilte Sperre hoch; parallele Anfragen auf derselben
+// Anbieterzeile brachen auf MariaDB mit Deadlock ab. Exklusive Sperre beim Anlegen, Wiederholung nur bei Deadlock.
+aiAdminContractAssert(!str_contains($files['quota'], 'INSERT IGNORE'), 'AI-Quota legt Zählerzeilen mit geteilter Sperre an (Deadlock bei parallelen Anfragen).');
+aiAdminContractAssert(str_contains($files['quota'], 'ON DUPLICATE KEY UPDATE id = id'), 'AI-Quota sperrt vorhandene Zählerzeilen nicht exklusiv beim Anlegen.');
+aiAdminContractAssert(substr_count($files['quota'], 'FOR UPDATE') === 1, 'AI-Quota hat mehr als einen Reservierungsweg.');
+aiAdminContractAssert(str_contains($files['quota'], "=== '40001'") && str_contains($files['quota'], '=== 1213'), 'AI-Quota wiederholt eine Reservierung nach Deadlock nicht.');
 aiAdminContractAssert(str_contains($files['quotaAwareProvider'], 'reserveProviderCall'), 'Provider-Aufrufe werden nicht vor jeder Batch-/Completion-Anfrage reserviert.');
 aiAdminContractAssert(str_contains($files['factory'], 'assertHttpsEndpoint'), 'Cloud-AI-Endpoints werden nicht auf HTTPS erzwungen.');
 aiAdminContractAssert(str_contains($files['settings'], 'getProviderReadiness'), 'AI-Admin besitzt keine zentrale Readiness-Prüfung.');
