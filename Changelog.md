@@ -72,13 +72,14 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.15 — in Entwicklung (Stand 24.11.2026) - Patch Release (Audit AP-15)
+### v4.2.15 — in Entwicklung (Stand 07.12.2026) - Patch Release (Audit AP-15)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
 | **4.2.15** | 🔎 audit | AP-15 Best Practice und Codequalität | **Prüfbericht, drei Dateien entfernt:** Keine implizit nullable Parameter, `strict_types` fast überall; die leeren, nirgends eingebundenen Dateien `admin/views/security/.in.audit.php`, `admin/views/seo/.in.analytics.php` und `admin/views/system/.in.info.php` sind aus dem Paket entfernt. Bericht: [FOLGEAUDIT-AP-15](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-15-2026-11-23.md). |
+| **4.2.15** | 🔧 fix | Zahlungen / Webhooks | Scheiterte nach einem internen Fehler beim Zahlungs-Webhook auch das Entfernen des Ereignisses, blieb das unbemerkt, und die Wiederholung des Anbieters wurde als Duplikat verworfen. Der Fall wird jetzt als kritisch protokolliert (auch im Audit-Log), damit die Bestellung geprüft werden kann. |
 
 ---
 

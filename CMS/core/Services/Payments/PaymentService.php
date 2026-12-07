@@ -358,7 +358,10 @@ final class PaymentService
             // verworfen wird – sonst bliebe eine bezahlte Bestellung dauerhaft offen.
             try {
                 $this->db->execute("DELETE FROM {$this->prefix}payment_events WHERE id = ?", [(int) $rowId]);
-            } catch (\Throwable) {
+            } catch (\Throwable $cleanup) {
+                // Audit 4.2.0 (AP-15): Bleibt der Eintrag stehen, verwirft die Wiederholung des Anbieters das Ereignis als
+                // Duplikat. Kritisch protokollieren (landet auch im Audit-Log), damit die Bestellung geprüft wird.
+                Logger::instance()->withChannel('payments')->critical('Zahlungsereignis bleibt als empfangen markiert; Wiederholung des Anbieters wird verworfen. Bestellung prüfen.', ['provider' => $provider, 'event' => $eventId, 'row' => (int) $rowId, 'exception' => $cleanup::class]);
             }
 
             return 'error';
