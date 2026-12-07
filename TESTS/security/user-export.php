@@ -80,8 +80,32 @@ T::run('AP-17 / 17.1: Selbstauskunft sammelt die Kern-Tabellen des Kontos ohne G
 T::run('AP-17 / 17.1: Selbstauskunft im Mitgliederbereich nutzt den Kern-Export vor dem Filter', static function (): void {
     $source = str_replace("\r\n", "\n", (string) file_get_contents(ABSPATH . 'core/Services/MemberService.php'));
     $start = strpos($source, 'public function exportUserData(');
-    $collect = $start === false ? false : strpos($source, 'UserDataExporter::collect(', $start);
+    $core = $start === false ? false : strpos($source, '$this->exportCoreUserData($userId)', $start);
     $filter = $start === false ? false : strpos($source, "applyFilters('cms_member_export_data'", $start);
-    T::check($collect !== false && $filter !== false && $collect < $filter, 'UserDataExporter::collect() läuft vor cms_member_export_data');
-    T::check($collect !== false && str_contains(substr($source, $collect, 120), '$matchEmail'), 'nur mit der bestätigten Adresse (matchableEmail)');
+    T::check($core !== false && $filter !== false && $core < $filter, 'Kern-Teil (exportCoreUserData) läuft vor cms_member_export_data');
+    $coreStart = strpos($source, 'public function exportCoreUserData(');
+    $collect = $coreStart === false ? false : strpos($source, 'UserDataExporter::collect(', $coreStart);
+    T::check($collect !== false && str_contains(substr($source, $collect, 120), '$matchEmail'), 'UserDataExporter::collect() im Kern-Teil, nur mit der bestätigten Adresse (matchableEmail)');
+});
+
+T::run('AP-17 / INFO-3: Admin-Auskunft schreibt eine Kern-Datei, auch ohne Konto über die Adresse', static function (): void {
+    if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
+        return;
+    }
+    $pdo = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    $pdo->exec('CREATE TABLE cms_comments (id INTEGER PRIMARY KEY, user_id INTEGER, post_id INTEGER, author TEXT, author_email TEXT, author_ip TEXT, content TEXT, status TEXT, post_date TEXT, modified_at TEXT, edited_at TEXT)');
+    $pdo->exec('CREATE TABLE cms_favorites (id INTEGER PRIMARY KEY, user_id INTEGER, post_id INTEGER, created_at TEXT)');
+    $pdo->exec("INSERT INTO cms_comments (user_id, author_email, content) VALUES (NULL, 'gast@example.test', 'Gast'), (NULL, 'andere@example.test', 'Fremd')");
+    $pdo->exec('INSERT INTO cms_favorites (user_id, post_id) VALUES (0, 1)');
+    $guest = UserDataExporter::collect($pdo, 'cms_', 0, 'gast@example.test');
+    T::same(['comments'], array_keys($guest), 'ohne Konto nur Abschnitte mit Adressbezug (Kommentare, Bestellungen)');
+    T::same(1, count($guest['comments'] ?? []), 'nur die Kommentare dieser Adresse');
+    T::same('ai_quota_usage', UserDataExporter::SECTIONS['ai_usage'][0] ?? null, 'KI-Nutzung (Zähler je Zeitraum und Anbieter) gehört zur Auskunft');
+
+    T::same(null, \CMS\Services\AccountPrivacyExport::exportPath('../config/app.php'), 'Download: kein Pfad aus der Anfrage');
+    T::same(null, \CMS\Services\AccountPrivacyExport::exportPath('account-20261207-101010-abcdef123456.json.php'), 'Download: nur exakter Dateiname');
+    $module = (string) file_get_contents(ABSPATH . 'admin/modules/legal/PrivacyRequestsModule.php');
+    T::check(str_contains($module, 'AccountPrivacyExport::handleExport('), 'Abschließen einer Auskunft schreibt die Kern-Datei');
+    $entry = (string) file_get_contents(ABSPATH . 'admin/data-requests.php');
+    T::check(str_contains($entry, 'cms_admin_data_requests_can_access() && is_string($_GET[\'account_export\'])'), 'Download nur mit Zugriff auf Auskunft & Löschen');
 });

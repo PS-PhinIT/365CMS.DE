@@ -2,8 +2,8 @@
 /**
  * Sammelt für die Selbstauskunft (`MemberService::exportUserData()`, `/member/privacy`) die Personendaten des Kontos
  * aus Kern-Tabellen, die kein Funktionsbereich über `cms_member_export_data` beisteuert: Kommentare, Favoriten,
- * Benachrichtigungen, Nachrichten, Bestellungen, Abos samt Nutzung, Feed-Abos, Gruppen, SSO-Verknüpfungen, Passkeys
- * und Sitzungen.
+ * Benachrichtigungen, Nachrichten, Bestellungen, Abos samt Nutzung, Feed-Abos, Gruppen, SSO-Verknüpfungen, Passkeys,
+ * Sitzungen und KI-Nutzung (Zähler je Zeitraum und Anbieter, keine Eingaben).
  *
  * Ausgegeben werden nur benannte Spalten. Geheimnisse und technische Schlüssel bleiben draußen (Sitzungs-ID und
  * -Inhalt, Passkey-Schlüssel, Kennungen beim Zahlungsanbieter). Je Abschnitt höchstens MAX_ROWS Zeilen, neueste zuerst;
@@ -42,28 +42,40 @@ final class UserDataExporter
         'sso_identities' => ['user_identities', ['provider', 'tenant_id', 'subject', 'email_at_link', 'provisioned', 'linked_at', 'last_login_at'], 'user_id = ?', null, 'id'],
         'passkeys' => ['passkey_credentials', ['name', 'aaguid', 'user_verified', 'created_at', 'last_used_at'], 'user_id = ?', null, 'id'],
         'sessions' => ['sessions', ['ip_address', 'user_agent', 'created_at', 'last_activity', 'expires_at'], 'user_id = ?', null, 'last_activity'],
+        'ai_usage' => ['ai_quota_usage', ['scope_name', 'period_key', 'provider_id', 'request_count', 'character_count', 'created_at', 'updated_at'], 'user_id = ?', null, 'id'],
     ];
 
     /**
+     * Ohne Konto (`$userId` 0, Auskunft per Post oder E-Mail) nur die Abschnitte mit Adressbezug (Gast-Kommentare,
+     * Gast-Bestellungen) über `$matchEmail`.
+     *
      * @param string $matchEmail bestätigte Adresse des Kontos oder '' (dann zählt nur die Konto-ID)
      * @return array<string, mixed> Abschnitt => Zeilen; fehlende Tabellen fehlen im Ergebnis
      */
     public static function collect(\PDO $pdo, string $prefix, int $userId, string $matchEmail = '', int $maxRows = self::MAX_ROWS): array
     {
-        if ($userId <= 0 || preg_match('/^[A-Za-z0-9_]*$/', $prefix) !== 1) {
+        $matchEmail = trim($matchEmail);
+        if (($userId <= 0 && $matchEmail === '') || preg_match('/^[A-Za-z0-9_]*$/', $prefix) !== 1) {
             return [];
         }
 
-        $matchEmail = trim($matchEmail);
         $maxRows = max(1, $maxRows);
         $export = [];
         $truncated = [];
         foreach (self::SECTIONS as $section => [$table, $columns, $userCondition, $emailCondition, $order]) {
-            $where = $userCondition;
-            $params = array_fill(0, substr_count($userCondition, '?'), $userId);
-            if ($emailCondition !== null && $matchEmail !== '') {
-                $where = '(' . $userCondition . ') OR ' . $emailCondition;
-                $params = array_merge($params, array_fill(0, substr_count($emailCondition, '?'), $matchEmail));
+            if ($userId <= 0) {
+                if ($emailCondition === null) {
+                    continue;
+                }
+                $where = $emailCondition;
+                $params = array_fill(0, substr_count($emailCondition, '?'), $matchEmail);
+            } else {
+                $where = $userCondition;
+                $params = array_fill(0, substr_count($userCondition, '?'), $userId);
+                if ($emailCondition !== null && $matchEmail !== '') {
+                    $where = '(' . $userCondition . ') OR ' . $emailCondition;
+                    $params = array_merge($params, array_fill(0, substr_count($emailCondition, '?'), $matchEmail));
+                }
             }
 
             try {

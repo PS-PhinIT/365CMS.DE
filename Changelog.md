@@ -47,7 +47,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.17 — in Entwicklung (Stand 06.12.2026) - Patch Release (Audit AP-17)
+### v4.2.17 — in Entwicklung (Stand 07.12.2026) - Patch Release (Audit AP-17)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
@@ -56,6 +56,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.17** | 🛡️ security | AP-17 Datenschutz und Compliance / Konten, 404-Monitor | **Zwei Datenschutz-Befunde:** (1) Der 404-Monitor speicherte die volle Client-IP, ohne sie irgendwo zu verwenden; sie wird jetzt wie bei Seitenaufrufen und Kommentaren gekürzt (IPv4 letztes Oktett, IPv6 48 Bit). (2) Beim endgültigen Löschen eines Kontos blieben Sitzungsregister, Passkeys, SSO-Verknüpfungen, Passwort-Verlauf, Abos samt Nutzung, Gruppenzuordnung und KI-Nutzung stehen, weil nur `user_meta`, `favorites` und `notifications` per Fremdschlüssel mitgehen. Neue Klasse `UserDataEraser` löscht diese acht Tabellen im Zweig „endgültig löschen“ (Bestellungen, Rechnungen, Protokolle und Inhalte bleiben). Bericht: [FOLGEAUDIT-AP-17](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-17-2026-11-23.md). |
 | **4.2.17** | 🛡️ security | Selbstauskunft | Der Datenexport unter `/member/privacy` ließ Kern-Tabellen ohne eigenen Hook aus: eigene Kommentare, Favoriten, Benachrichtigungen, Nachrichten, Bestellungen, Abos samt Nutzung, Feed-Abos, Gruppen, SSO-Verknüpfungen, Passkeys und Sitzungen. Neue Klasse `UserDataExporter` ergänzt sie mit fest benannten Spalten (keine Sitzungsinhalte, Passkey-Schlüssel oder Anbieter-Kennungen); Gast-Kommentare und Gast-Bestellungen nur über die bestätigte Adresse. |
 | **4.2.17** | 🛡️ security | Löschfristen | Das Sicherheitsprotokoll (IP-Adresse und Browserkennung von Abweisungen durch Firewall, Antispam, Formulare und Community) wurde nur gelöscht, solange die Firewall eingeschaltet war. Neue Regel `security_log` im täglichen Löschlauf (7 Tage, über `cms_data_retention_days` änderbar), sichtbar unter *Rechtliches → Löschfristen*. |
+| **4.2.17** | 🛡️ security | Admin-Auskunft | Beim Abschließen einer Auskunft unter *Rechtliches → Auskunft & Löschen* entsteht jetzt auch eine Datei mit den Kontodaten des Kerns (Konto, Profilfelder, Einstellungen, Kommentare, Bestellungen, Abos, Sitzungen usw.), bisher kamen nur die Dateien der Funktionsbereiche. Ohne Konto enthält sie Gast-Kommentare und Gast-Bestellungen der Adresse. Ablage im privaten Speicher, Download nur im Admin, Löschung nach 30 Tagen. Selbst- und Admin-Auskunft enthalten zusätzlich die KI-Nutzung (Kontingent-Zähler). Die Bereinigung beim endgültigen Löschen ist auf MariaDB nachgeprüft. |
 
 ---
 

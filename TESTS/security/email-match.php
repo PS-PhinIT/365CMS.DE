@@ -74,7 +74,7 @@ T::run('E-Mail-Zuordnung: Selbstauskunft, Löschung und Newsletter-Bereich nutze
     $member = $read('core/Services/MemberService.php');
     T::check(
         str_contains($member, "applyFilters('cms_member_export_data', \$export, \$userId, \$matchEmail)")
-            && str_contains($member, '$matchEmail = EmailVerificationService::getInstance()->matchableEmail($userId'),
+            && str_contains($member, '$matchEmail ??= EmailVerificationService::getInstance()->matchableEmail($userId'),
         'Selbstauskunft übergibt den Filtern nur die geprüfte Adresse'
     );
     T::check(!str_contains($member, "'cms_member_export_data', \$export, \$userId, (string)"), 'Selbstauskunft reicht die Konto-Adresse nicht mehr ungeprüft durch');
