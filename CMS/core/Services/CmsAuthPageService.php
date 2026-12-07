@@ -633,7 +633,7 @@ final class CmsAuthPageService
             self::FORGOT_PASSWORD_REQUEST_RATE_LIMIT_WINDOW
         )) {
             $this->logger->warning('Passwort-Reset-Anfrage wegen Rate-Limit geblockt.', [
-                'ip' => $clientIp,
+                'ip' => TrackingService::anonymizeIp($clientIp),
                 'email' => $email,
             ]);
 
@@ -650,7 +650,7 @@ final class CmsAuthPageService
             self::FORGOT_PASSWORD_REQUEST_RATE_LIMIT_WINDOW
         )) {
             $this->logger->warning('Passwort-Reset-Anfrage wegen konto-bezogenem Rate-Limit geblockt.', [
-                'ip' => $clientIp,
+                'ip' => TrackingService::anonymizeIp($clientIp),
                 'email' => $normalizedEmail,
             ]);
 
@@ -748,7 +748,7 @@ final class CmsAuthPageService
             max(self::FORGOT_PASSWORD_RESET_RATE_LIMIT_WINDOW, LoginThrottleSettings::lockoutSeconds())
         )) {
             $this->logger->warning('Passwort-Reset wegen Rate-Limit geblockt.', [
-                'ip' => $clientIp,
+                'ip' => TrackingService::anonymizeIp($clientIp),
             ]);
 
             return ['success' => false, 'message' => 'Zu viele Reset-Versuche. Bitte warte einige Minuten und versuche es erneut.'];
@@ -761,7 +761,7 @@ final class CmsAuthPageService
             self::FORGOT_PASSWORD_RESET_TOKEN_RATE_LIMIT_WINDOW
         )) {
             $this->logger->warning('Passwort-Reset wegen token-bezogenem Rate-Limit geblockt.', [
-                'ip' => $clientIp,
+                'ip' => TrackingService::anonymizeIp($clientIp),
                 'token_hash' => $tokenRateLimitKey,
             ]);
 
