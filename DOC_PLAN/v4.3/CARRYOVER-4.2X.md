@@ -47,7 +47,7 @@ Spalte „Braucht“: was zur Prüfung nötig ist und im Repository allein nicht
 | AP-12.1–12.6, 12.8, 42X-02 | Abfragebudget, EXPLAIN, Cache, Last mit 10 000 Themen / 500 000 Beiträgen; Community-Pläne auf MySQL 8 (AP-12, INFO-4) | MariaDB/MySQL mit Lastdaten |
 | AP-13.3 (Rest) | 13.1, 13.6 und Hook-Listener erledigt (07.12.2026); offen nur Einstellungen mit modul-eigenem Speicherweg | – (statisch) |
 | AP-14.3 | `role=alert`, Pflichtfelder, Zoom 200 %, Fokusrahmen | Browser, Bildschirmleser |
-| AP-15.2–15.4, 15.7 | Fehlerbehandlung, Logging, Struktur, CI-Befunde | – (statisch) |
+| AP-15.2–15.4 | Fehlerbehandlung (Vorlagen, Router), Logging-Stufen und Rotation, Struktur; 15.7 erledigt (07.12.2026), Semgrep noch nicht blockierend | – (statisch) |
 | AP-17.5, 17.6 | Rechtstext-Generator, Erreichbarkeit der Pflichtseiten | Testinstallation |
 | AP-19.2–19.4 | erledigt 07.12.2026 (Quoten-Deadlock TMP-AP19-1 behoben); offen nur ein Lauf mit Anbieter-Antwort, die Anweisungen einschleust | KI-Anbieter-Attrappe |
 | AP-20.2–20.4 | Importe, Feeds/Sitemap, Downloads | Testinstallation |

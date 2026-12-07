@@ -16,7 +16,7 @@
 | 15.4 Struktur | offen | Nicht geprüft. | Mehrfach vorhandene Sicherheitslogik (siehe AP-20, INFO-2: fünf CSV-Schutzfunktionen). |
 | 15.5 CDN, Laufzeit-Netz | ja (Teil) | Skriptsuche über Kern, Themes, Ansichten, Admin, Mitglieder, Installer: Fremdhosts nur für Google Fonts, im Theme nur bei Einstellung `google_fonts` (Standard aus) und ohne lokale Schriften (`themes/cms-default/functions.php:100–125, 185–205`); Admin-Schriftverwaltung erlaubt nur `fonts.googleapis.com` und `fonts.gstatic.com` (`FontManagerModule.php:26`). Die CSP erlaubt beide Hosts immer (`Security.php:115–117`, siehe AP-04). | Lizenzen der Bündel (AP-16). |
 | 15.6 Tests | ja (Teil) | Alle in diesem Audit neu angelegten Regelprüfungen haben eine Gegenprobe (Mutante, ohne Korrektur rot). Alle 66 Suiten laufen ohne Netz; die Suiten mit Datenbank überspringen sich ohne Variablen. | Zeit- und Zufallsabhängigkeit: `community-performance` war einmal in der CI rot und lokal nie reproduzierbar (Ursache offen). |
-| 15.7 CI-Befunde | ja (Teil, Nachtrag 07.12.2026) | Trivy: Spiegel-Manifeste `composer.lock` und `package-lock.json` ohne Schwachstelle ab HIGH (blockierend) und ohne Schwachstelle in den übrigen Stufen, Geheimnis-Suche ohne Treffer. Semgrep lief nicht (TMP-AP15-4, umgesetzt). CodeQL (JavaScript, Actions) grün; die einzelnen Warnungen sind mit den Rechten dieser Prüfung nicht abrufbar. | Erste Funde des erneuerten Semgrep-Jobs bewerten, danach blockierend schalten; CodeQL-Warnungen in der Repository-Ansicht durchsehen. |
+| 15.7 CI-Befunde | ja (Nachtrag 07.12.2026) | Trivy: Spiegel-Manifeste `composer.lock` und `package-lock.json` ohne Schwachstelle ab HIGH (blockierend) und ohne Schwachstelle in den übrigen Stufen, Geheimnis-Suche ohne Treffer. Semgrep lief nicht (TMP-AP15-4, umgesetzt); erster Lauf des erneuerten Jobs: 128 Regeln, 1 313 Dateien, 55 Funde an 28 Stellen, alle bewertet, keiner echt (INFO-5). CodeQL (JavaScript, Actions) grün; einzelne Warnungen sind mit den Rechten dieser Prüfung nicht abrufbar. | Semgrep blockierend schalten, sobald die bewerteten Stellen mit `nosemgrep` und Begründung markiert sind oder nur neue Funde eines Pull Requests zählen; CodeQL-Warnungen in der Repository-Ansicht durchsehen. |
 
 ## Abweichungen
 
@@ -50,9 +50,10 @@
 ## Hinweise ohne Änderung
 
 - **INFO-1:** 289 `catch`-Blöcke ohne Behandlung (210 leer, 79 nur Kommentar) sind viele; die meisten schützen Nebenwirkungen (Protokoll, Cache) und sind bewusst leise. Eine Durchsicht sollte die Blöcke um Schreib- und Löschpfade zuerst nehmen.
+- **INFO-5 (07.12.2026, Semgrep-Funde):** 55 Funde, keiner ausnutzbar. `tainted-sql-string` (6 Stellen in `ApiRouter`, `ThemeRouter`, `FeedService`, `InstallerController`): `LIMIT`/`OFFSET` als Ganzzahl, Sortierspalte und Richtung aus festen Listen, Werte über Platzhalter, Sprachfilter nur nach `^[a-z]{2}(-[a-z]{2})?$` (`ContentLocalizationService.php:68–100`); die Installer-Stelle ist eine Fehlermeldung, kein SQL. `tainted-filename` (8): Exporte nur über Dateinamensmuster im privaten Speicher (`InvoicePrivacy::exportPath`, `AccountPrivacyExport`, `ContentExchangeService::exportFile`), Medien über `realpath` im Upload-Verzeichnis, Feed-Cache über Hash, Einstellungs-Reiter über feste Liste, Importer-Bericht über `validate_report_path`. `echoed-request` (13): JSON-Antworten mit `Content-Type: application/json`, Ausgaben über `$e()`/`htmlspecialchars`, Ganzzahlen und `number_format`. `detected-bcrypt-hash` (1): absichtlicher Vergleichs-Hash gegen Zeitmessung bei unbekanntem Benutzer (`Auth.php:27`).
 
 ## Testlauf und Übergabe
 
 Skriptsuchen (`token_get_all`, reguläre Ausdrücke); Gesamtlauf aller Suiten grün, auch mit MariaDB 10.11.
 
-**Offen:** 15.2 (Vorlagen, Router, `false`-Rückgaben), 15.3 (Stufen, Rotation), 15.4, 15.7; PHP 8.4/8.5-Lauf (CI hat 8.4 und 8.5).
+**Offen:** 15.2 (Vorlagen, Router, `false`-Rückgaben), 15.3 (Stufen, Rotation), 15.4; Semgrep blockierend schalten (15.7); PHP 8.4/8.5-Lauf (CI hat 8.4 und 8.5).
