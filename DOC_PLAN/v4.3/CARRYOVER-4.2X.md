@@ -54,7 +54,7 @@ Spalte „Braucht“: was zur Prüfung nötig ist und im Repository allein nicht
 | 42X-01 | Integration in das externe `cms-phinit`-Theme | externes Theme |
 | 42X-04 | Screenreader-Sampling | NVDA/VoiceOver |
 | 42X-05 | Bild-Einbettung im Community-Editor | Browser |
-| 42X-07 | Umfragen Ende-zu-Ende | Testinstallation, Browser |
+| 42X-07 | geklärt (07.12.2026): Umfragen nur vorbereitet, Funktion folgt mit Community P2 | – |
 | 42X-08 bis 42X-14 | Regressionsmatrix (Schema, Rollen/SSO, Captcha, Medien, Weiterleitungen, Zahlungen, Community-Datenschutz) | je Zeile |
 
 ## Fortschreibung

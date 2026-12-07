@@ -113,13 +113,14 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.11 — in Entwicklung (Stand 24.11.2026) - Patch Release (Audit AP-11)
+### v4.2.11 — in Entwicklung (Stand 07.12.2026) - Patch Release (Audit AP-11)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
 | **4.2.11** | 🔎 audit | AP-11 Community-Modul | **Prüfbericht ohne Codeänderung:** Alle 24 `community-*`-Suiten laufen gegen MariaDB 10.11 grün; die Konto-Löschung mit den Community-Hooks wurde gemessen. Eine eigene Durchsicht der 15 Prüfpunkte steht aus. Bericht: [FOLGEAUDIT-AP-11](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-11-2026-11-23.md). |
+| **4.2.11** | 📝 docs | Community / Umfragen | **Richtigstellung zu 4.2.0:** Umfragen sind in 4.2.0 nur vorbereitet (Tabellen, Rechte, Export und Löschung), es gibt noch keine Funktion zum Anlegen, Abstimmen oder Anzeigen. Die Funktion folgt mit Community P2. Die Rechte „Umfrage“ und „Abstimmen“ in der Rechte-Matrix sind entsprechend gekennzeichnet. |
 
 ---
 

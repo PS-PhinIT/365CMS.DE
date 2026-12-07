@@ -39,7 +39,9 @@ nicht zwingend mit dem Core-Vertrag verbunden ist.
 
 ### 42X-07 – Umfragen: Ist-Stand und Vertrag eindeutig machen
 
-**Priorität:** MUST · **Status:** VERIFY
+**Priorität:** MUST · **Status:** [x] geklärt am 07.12.2026
+
+**Ergebnis:** Umfragen sind in 4.2.0 nur vorbereitet: Tabellen, Rechte (`poll`, `vote`), Export der eigenen Stimmen, Löschung und Papierkorb. Anlegen, Bearbeiten, Abstimmen und Anzeigen fehlen vollständig. Das ist kein Fehler im Vorhandenen, sondern fehlender Umfang; er bleibt in Community P2 (WP-C15). Die 4.2.0-Ankündigung im Changelog wurde in 4.2.11 richtiggestellt, die beiden Rechte sind in der Oberfläche als „folgt mit Community P2“ gekennzeichnet ([Prüfbericht AP-11, TMP-AP11-1](../audit/audit_2026-11-23/FOLGEAUDIT-AP-11-2026-11-23.md)). Die folgende Prüfliste gilt für die P2-Umsetzung.
 
 Die v27-Tabellen, Berechtigungsprüfungen und Changelog behaupten Umfragen,
 während die Community-Roadmap Umfragen weiterhin unter P2 führt. Vor einem

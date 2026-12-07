@@ -4,6 +4,8 @@
 
 **Ergebnis:** Keine eigene Durchsicht des Moduls in diesem Lauf. Mit echter Datenbank laufen alle 24 `community-*`-Suiten grün; ein Datenschutz-Punkt wurde mit Messung bestätigt.
 
+**Nachtrag 07.12.2026:** Umfragen geprüft (42X-07): Im Code gibt es nur Tabellen, Rechte, Export und Löschpfade, keine Funktion zum Anlegen, Abstimmen oder Anzeigen. Ein Befund (TMP-AP11-1, LOW): Die 4.2.0-Ankündigung und die Rechte-Oberfläche versprechen Umfragen, die es nicht gibt. Korrigiert in Oberfläche und Changelog.
+
 ## Prüfpunktmatrix
 
 | ID | Status | Nachweis | Fehlender Nachweis / Folgeschritt |
@@ -26,10 +28,16 @@
 
 ## Abweichungen
 
-Keine.
+### TMP-AP11-1 · Umfragen angekündigt, aber nicht vorhanden (LOW, umgesetzt)
+
+- **Fundstellen:** `Changelog.md` (Abschnitt 4.2.0: „… Reaktionen, Umfragen, Abos …“); Rechte `poll` und `vote` in `CMS/core/Services/Community/Support/Settings.php:78, 112–116` und in der Rechte-Matrix `CMS/admin/views/community/index.php:475–476, 629`.
+- **Ist-Stand:** Tabellen `community_polls`, `community_poll_options`, `community_poll_votes` (Schema v27), Spalte `community_topics.has_poll`, Rechteprüfung über `CommunityAccess::CONTENT_ACTIONS`, Export der eigenen Stimmen und Löschung (`CommunityPrivacy.php:101, 319`), Aufräumen im Papierkorb (`TrashRepository.php:42–44`). Kein Dienst, keine Route, keine Vorlage und kein JavaScript zum Anlegen, Bearbeiten, Abstimmen oder Anzeigen einer Umfrage (Skriptsuche nach `poll`, `community_poll`, `has_poll` in `CMS/`). `has_poll` wird nirgends gesetzt.
+- **Auswirkung:** Betreiber vergeben Rechte, die nichts bewirken, und erwarten eine Funktion, die fehlt. Kein Sicherheits- oder Datenrisiko.
+- **Korrektur:** Bezeichnungen der beiden Rechte in Deutsch und Englisch als „folgt mit Community P2“ gekennzeichnet; Changelog 4.2.11 stellt die 4.2.0-Ankündigung richtig. Die Funktion selbst bleibt Umfang von Community P2 (WP-C15 in `DOC_PLAN/v4.2/ROADMAP.md`), weil sie Anlegen, Bearbeiten, Abstimmen, Ergebnisse, Ablauf und Oberfläche umfasst und kein Fehler im Vorhandenen ist.
+- **Regression:** keine eigene; die Suite `community-settings` prüft die Übersetzungsschlüssel weiter. **Status:** umgesetzt. **Konfidenz:** hoch.
 
 ## Testlauf und Übergabe
 
 Alle 24 Suiten `community-*` einzeln im Gesamtlauf mit MariaDB 10.11: 0 fehlgeschlagen. Die Suiten decken die Prüfpunkte weitgehend ab (mit Mutanten); dieser Bericht ersetzt keine Durchsicht der 15 Punkte.
 
-**Offen:** alle Punkte außer 11.6 (Teil) für eine eigene Durchsicht; Browser-Prüfung.
+**Offen:** alle Punkte außer 11.6 (Teil) für eine eigene Durchsicht; Browser-Prüfung; Umfragen als Funktion (Community P2).
