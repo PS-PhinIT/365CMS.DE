@@ -108,3 +108,47 @@ jobs:
 
       - name: Test-Suiten (statisch, ohne Datenbank)
         run: php TESTS/run-all.php
+
+  database-tests:
+    # 42X-03: Schema, Upgrades, Community-Pfade und Zeichensatz gegen eine echte Datenbank. Die Suiten mit
+    # Datenbankbezug laufen nur mit CMS_TEST_DB_* (sonst überspringen sie sich), deshalb ein eigener Job.
+    # MySQL 8.0 ist zur Beobachtung dabei (Audit AP-10) und lässt den Lauf nicht scheitern.
+    name: Test-Suiten mit ${{ matrix.db.name }}
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.db.experimental }}
+    strategy:
+      fail-fast: false
+      matrix:
+        db:
+          - { name: 'MariaDB 10.11', image: 'mariadb:10.11', experimental: false }
+          - { name: 'MySQL 8.0', image: 'mysql:8.0', experimental: true }
+
+    services:
+      db:
+        image: ${{ matrix.db.image }}
+        env:
+          MARIADB_ROOT_PASSWORD: cmstest
+          MYSQL_ROOT_PASSWORD: cmstest
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pcmstest || mariadb-admin ping -h 127.0.0.1 -uroot -pcmstest"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_mysql, pdo_sqlite, mbstring, intl, gd, zip, sodium
+
+      - name: Test-Suiten mit Datenbank
+        env:
+          CMS_TEST_DB_HOST: 127.0.0.1
+          CMS_TEST_DB_USER: root
+          CMS_TEST_DB_PASS: cmstest
+        run: php TESTS/run-all.php
