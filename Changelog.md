@@ -154,13 +154,14 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.7 — in Entwicklung (Stand 24.11.2026) - Patch Release (Audit AP-07)
+### v4.2.7 — in Entwicklung (Stand 07.12.2026) - Patch Release (Audit AP-07)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
 | **4.2.7** | 🛡️ security | AP-07 Kryptografie, Geheimnisse, Konfiguration / Installer | **Konfiguration mit Standardrechten:** Der Installer legte `config/app.php` (Datenbankpasswort, `AUTH_KEY`, `SECURE_AUTH_KEY`, `JWT_SECRET`) und die Sicherungskopie `config/app.backup-*.php` bei üblicher Umask mit 0644 an, also für alle Konten des Servers lesbar. Beide Dateien werden jetzt vor dem Schreiben der Geheimnisse auf 0640 gesetzt, wie es das Einstellungsmodul beim späteren Schreiben schon tat. Bericht: [FOLGEAUDIT-AP-07](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-07-2026-11-23.md). |
+| **4.2.7** | 🔎 audit | Geheimnisse in Protokollen, Exporten und Sicherungen | **Nachprüfung ohne Codeänderung:** SMTP-, Azure-, Stripe-, KI- und Webhook-Geheimnisse sowie das Cron-Token stehen weder im Klartext in der Datenbank noch in Logdateien, Audit-Log, Diagnosebericht oder Datenbanksicherung. Hinweis für den Betrieb: Sicherungen enthalten die Werte verschlüsselt, den Schlüssel in `config/app.php` aber nicht; diese Datei gesondert sichern. |
 
 ---
 
