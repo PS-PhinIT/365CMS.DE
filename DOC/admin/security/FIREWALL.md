@@ -1,11 +1,13 @@
 # 365CMS Projektdokumentation | Admin: Firewall
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.0 | **Status:** Stable
+> **Stand:** 2026-12-07 | **Version:** 4.2.0 | **Status:** Stable
 > **Route:** `/admin/firewall` (Alt-Route `/admin/cms-firewall` leitet um) | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_firewall` | **Core-Modul:** `security`
 
 ## English (summary)
 
 The application firewall runs on every web request (`Bootstrap` → `CMS\Services\SecurityRuntimeService::handleRequest()`). It evaluates rules from `cms_firewall_rules` (types `block_ip`, `block_range`, `allow_ip`, `block_ua`, `block_country`; mode `enforce` or `simulate`), applies an IP rate limit and logs events to `cms_security_log`. IPs with an `allow_ip` rule and signed-in accounts with `manage_settings` are exempt from the rate limit and its automatic blocks; manual block rules still apply to them. Admin page: `CMS/admin/firewall.php` → `CMS/admin/modules/security/FirewallModule.php` → `CMS/admin/views/security/firewall.php`. Actions: `save_settings`, `apply_baseline_profile`, `add_rule`, `delete_rule`, `toggle_rule`, `set_rule_mode`.
+
+The firewall limits requests per IP and minute; it does not inspect content. Comment and form spam is handled by [ANTISPAM.md](ANTISPAM.md).
 
 ## Deutsch
 

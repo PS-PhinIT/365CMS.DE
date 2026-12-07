@@ -101,13 +101,14 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.12 — in Entwicklung (Stand 24.11.2026) - Patch Release (Audit AP-12)
+### v4.2.12 — in Entwicklung (Stand 07.12.2026) - Patch Release (Audit AP-12)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
-| **4.2.12** | 🔎 audit | AP-12 Geschwindigkeit, Skalierung, Missbrauchslast | **Prüfbericht ohne Codeänderung:** Drosselung von Suche, Anmeldung, Registrierung, Kommentaren, Formularen, Newsletter, Web-Vitals und Community, Größenkappung und Aufräumen des 404-Monitors sowie die Paginierung des Redirect-Managers ohne Befund; Abfragen, Indizes, Cache, Cron und Lighthouse stehen offen. Bericht: [FOLGEAUDIT-AP-12](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-12-2026-11-23.md). |
+| **4.2.12** | 🔎 audit | AP-12 Geschwindigkeit, Skalierung, Missbrauchslast | **Prüfbericht, Nachtrag mit Codeänderung (Kommentar-Spam):** Drosselung von Suche, Anmeldung, Registrierung, Kommentaren, Formularen, Newsletter, Web-Vitals und Community, Größenkappung und Aufräumen des 404-Monitors sowie die Paginierung des Redirect-Managers ohne Befund; Abfragen, Indizes, Cache, Cron und Lighthouse stehen offen. Bericht: [FOLGEAUDIT-AP-12](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-12-2026-11-23.md). |
+| **4.2.12** | 🛡️ security | Kommentar-Spam | Spam-Kommentare kamen trotz AntiSpam durch. (1) AntiSpam war ab Werk aus, solange die Einstellungen nie gespeichert wurden; jetzt ist es ab Werk an (ein gespeichertes „aus“ bleibt). (2) Die Mindestzeit galt nur, wenn der Bot die Startzeit selbst mitschickte; jetzt zählt nur die signierte Startzeit aus dem Formular, fehlt sie, wird abgewiesen. (3) Das Lockfeld war im Standard-Theme sichtbar, weil `.visually-hidden` fehlte. (4) „Als Spam markieren“ sperrt jetzt Absenderadresse (180 Tage) und IP (14 Tage) für neue Kommentare, Blacklist-Domains treffen auch verlinkte Rechner samt Subdomains, Links ab `www.` zählen zum Linklimit, und ein zweites Lockfeld `url` fängt Bots, die das Website-Feld ausfüllen. Eigene Themes geben `comment_started_at` signiert aus (`FormSpamGuard::timestampToken('comment-post|<id>')`). |
 
 ---
 

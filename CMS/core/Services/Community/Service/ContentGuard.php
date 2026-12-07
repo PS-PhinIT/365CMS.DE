@@ -437,7 +437,7 @@ final class ContentGuard
 
     /**
      * Core-Antispam (`use_core_antispam`, nur mit Web-Anfrage). Inhalt: Titel, Text und Hosts ohne unsichtbare Zeichen und ohne die
-     * Schemata `http(s)://`/`ftp://` (die Linkgrenze der Community ersetzt `antispam_max_links`; Hostnamen bleiben für die Sperrliste
+     * Schemata `http(s)://`/`ftp://` (die Linkgrenze der Community ersetzt `antispam_max_links`, ausdrücklich per `skip_link_limit`; Hostnamen bleiben für die Sperrliste
      * sichtbar). Eine Ausnahme lässt den Beitrag durch (fail-open) und wird protokolliert.
      *
      * @param array{title: ?string, body: string, hosts: list<string>} $input
@@ -460,6 +460,7 @@ final class ContentGuard
             'source' => 'community',
             'honeypot_value' => '',
             'started_at' => 0,
+            'skip_link_limit' => true,
         ];
 
         try {

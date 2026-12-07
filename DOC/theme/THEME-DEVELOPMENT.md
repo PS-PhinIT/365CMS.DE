@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Theme-Entwicklung (Referenz)
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.0 | **Referenz-Theme:** `cms-default` 1.1.0 | **Status:** Stable
+> **Stand:** 2026-12-07 | **Version:** 4.2.0 | **Referenz-Theme:** `cms-default` 1.1.0 | **Status:** Stable
 
 ## English (summary)
 
@@ -138,6 +138,7 @@ Health-Check beim Aktivieren (`ThemeManager::healthCheckTheme()`): `style.css` v
 - **EditorJS Block Vorlagen.** Der Block „Vorlagen“ wird serverseitig zu normalem Block-HTML aufgelöst; Themes stylen keine eigene Wrapper-Klasse, sondern die enthaltenen Blöcke.
 - **Plugin-Adminseiten** nutzen den Layout-Vertrag aus `admin/partials/plugin-workspace.php` (`CMS_PLUGIN_WORKSPACE_VERSION`, Container `.cms-plugin-admin-content`, Kurzadresse `/admin/plugins/<plugin>`); das betrifft das Admin-Layout, nicht das Frontend-Theme. Details in [../plugins/PLUGIN-DEVELOPMENT.md](../plugins/PLUGIN-DEVELOPMENT.md#plugin-layout-vertrag).
 - **Captcha bei Registrierung.** Ist unter *Anmeldeseite → Registrierung* `register_captcha` aktiv, muss jede Registrierungsseite innerhalb des `<form>` das Fragment `cms_captcha_field('register', 'pow')` ausgeben. Die Assets werden durch `cms_captcha_asset_tags()` geladen. Das Standard-Theme (`register.php`) und die CMS-Anmeldeseite erfüllen das. Der Browser löst den selbst gehosteten Proof-of-Work; ohne JavaScript/Web Crypto bleibt eine Rechenaufgabe. `PublicRouter` prüft den Kontext `register` vor dem Konto-Anlegen; ohne die Felder kann ein eigenes Theme die Registrierungsanfrage nicht erfolgreich senden.
+- **Kommentarformular.** Neben `post_id`, `csrf_token`, `author`, `email` und `comment` gehören die Lockfelder `comment_hp` und `url` (unsichtbar, `aria-hidden`, `tabindex="-1"`) und `comment_started_at` mit `FormSpamGuard::timestampToken('comment-post|' . $postId)` ins Formular. Eine unsignierte Zahl (`time()`) als Startzeit wird seit 4.2.12 nicht mehr anerkannt; ohne gültige Startzeit lehnt die Mindestzeit-Prüfung angemeldete Nutzer ab, Gäste nutzen ersatzweise ihr signiertes `csrf_token`. Die Klasse `visually-hidden` muss das Theme definieren (`cms-default`: gleiche Regel wie `.sr-only`). Details: [../admin/security/ANTISPAM.md](../admin/security/ANTISPAM.md#kommentare).
 - **Captcha in eigenen Formularen.** Für beliebige Formulare gilt derselbe Vertrag: zuerst ein stabiler, eindeutiger Kontext, dann im Formular `cms_captcha_field($context, $provider)` und serverseitig `CaptchaService::instance()->verify($_POST, $context)`. Verfahren: `pow`, `image` oder `math`; nicht verfügbare Auswahl fällt auf `math`. Details: [../admin/security/ANTISPAM.md](../admin/security/ANTISPAM.md).
 - **Bilder in eigenen Vorlagen.** Der Core entfernt Metadaten erhaltener Originale ohne Reencode. Für eigene GD-Verarbeitung gilt: JPEG-EXIF wird nur aus JPEG gelesen, alle acht Orientierungen vor dem Speichern auf Pixel anwenden (`ImageOrientation::orient()`) und `imagesavealpha(true)` setzen. PNG-`eXIf`/WebP-EXIF wird nicht über diesen GD-Leser ausgewertet.
 

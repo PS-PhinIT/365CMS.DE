@@ -31,11 +31,13 @@ T::run('PERF cache:2: Kommentarformular startet für anonyme Besucher keine Sess
     T::check(str_contains($handler, '$this->verifyCommentToken($this->requestString($_POST[\'csrf_token\'] ?? \'\', 128), $postId, isset($currentUser->id) && (int) $currentUser->id > 0)'), 'handleCommentPost nutzt die kombinierte Prüfung');
 
     $single = $src('themes/cms-default/blog-single.php');
-    T::check(str_contains($single, "if (!\$isLoggedInCommentAuthor && class_exists('\\\\CMS\\\\Services\\\\Forms\\\\FormSpamGuard')) {")
+    // Audit 4.2.0 (AP-12): dasselbe signierte Token dient zugleich als Startzeit (`comment_started_at`)
+    T::check(str_contains($single, "if (!\$isLoggedInCommentAuthor && \$commentStartedAt !== '') {")
         && str_contains($single, "FormSpamGuard::timestampToken('comment-post|' . (int) (\$post->id ?? 0))"), 'Template: anonymes Formular mit signiertem Token');
     T::check(str_contains($single, 'name="comment_hp"') && str_contains($single, 'name="comment_started_at"'), 'Honeypot und Startzeit bleiben im Formular');
     $comments = $src('core/Services/CommentService.php');
-    T::check(str_contains($comments, "'honeypot_value' => (string) (\$_POST['comment_hp'] ?? '')") && str_contains($comments, "'started_at' => (int) (\$_POST['comment_started_at'] ?? 0)"), 'Honeypot- und Zeitprüfung im CommentService unverändert');
+    // Audit 4.2.0 (AP-12): Honeypots und signierte Startzeit (Verhalten geprüft in der Sicherheitssuite)
+    T::check(str_contains($comments, "public const HONEYPOT_FIELDS = ['comment_hp', 'url'];") && str_contains($comments, "'started_at' => \$this->signedStartTime(\$postId) ?? 0"), 'Honeypot- und Zeitprüfung im CommentService');
 });
 
 T::run('PERF cwv:0: CSP-Runtime im Theme nicht render-blockierend', static function () use ($src): void {

@@ -609,7 +609,7 @@ T::run('screen(): Core-Antispam (S5): Kontext ohne Schemata, mit Hosts und Konto
     T::same([[
         'content' => "Mein Titel\nBesuche evil.example/a und www.x.example oder files.example/f jetzt\nevil.example\nwww.x.example",
         'email' => 'anna@example.test', 'author_name' => 'Anna A.', 'ip_address' => '203.0.113.77', 'user_agent' => 'Testbrowser/1.0',
-        'source' => 'community', 'honeypot_value' => '', 'started_at' => 0,
+        'source' => 'community', 'honeypot_value' => '', 'started_at' => 0, 'skip_link_limit' => true,
     ]], $w->antispamCalls, 'Kontext: Titel, Text ohne http(s)/ftp-Schemata, Hosts, E-Mail, Anzeigename, IP, User-Agent, source = community');
 
     $w->db->execute('UPDATE cms_users SET display_name = ? WHERE id = ?', ['', $w->user]);
