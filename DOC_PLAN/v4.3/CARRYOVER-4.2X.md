@@ -44,12 +44,12 @@ Spalte „Braucht“: was zur Prüfung nötig ist und im Repository allein nicht
 | AP-06.5–06.7 | präparierte Archive und Bilder, Kontingente, Sicherungen | Testinstallation |
 | AP-08.3–08.8 | Abos, Rechnungen unter Last, Bestellnummer, Zeitzonen, Test-/Live-Modus | Anbieter-Sandbox (Stripe, Mollie) |
 | AP-11 | Community-Durchsicht (alle Punkte außer 11.6) | Testinstallation, Browser |
-| AP-12.1–12.6, 12.8, 42X-02 | Abfragebudget, EXPLAIN, Cache, Last mit 10 000 Themen / 500 000 Beiträgen | MariaDB/MySQL mit Lastdaten |
-| AP-13.1, 13.3, 13.6 | Routen ohne Handler, tote Einstellungen, Formulare ohne Auswertung; verwaiste Hook-Listener | – (statisch) |
+| AP-12.1–12.6, 12.8, 42X-02 | Abfragebudget, EXPLAIN, Cache, Last mit 10 000 Themen / 500 000 Beiträgen; Community-Pläne auf MySQL 8 (AP-12, INFO-4) | MariaDB/MySQL mit Lastdaten |
+| AP-13.3 (Rest) | 13.1, 13.6 und Hook-Listener erledigt (07.12.2026); offen nur Einstellungen mit modul-eigenem Speicherweg | – (statisch) |
 | AP-14.3 | `role=alert`, Pflichtfelder, Zoom 200 %, Fokusrahmen | Browser, Bildschirmleser |
 | AP-15.2–15.4, 15.7 | Fehlerbehandlung, Logging, Struktur, CI-Befunde | – (statisch) |
 | AP-17.5, 17.6 | Rechtstext-Generator, Erreichbarkeit der Pflichtseiten | Testinstallation |
-| AP-19.2–19.4 | KI: Prompt-Injection, Quoten, Datenabfluss | KI-Anbieter-Attrappe |
+| AP-19.2–19.4 | erledigt 07.12.2026 (Quoten-Deadlock TMP-AP19-1 behoben); offen nur ein Lauf mit Anbieter-Antwort, die Anweisungen einschleust | KI-Anbieter-Attrappe |
 | AP-20.2–20.4 | Importe, Feeds/Sitemap, Downloads | Testinstallation |
 | 42X-01 | Integration in das externe `cms-phinit`-Theme | externes Theme |
 | 42X-04 | Screenreader-Sampling | NVDA/VoiceOver |

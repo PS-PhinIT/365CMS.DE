@@ -16,7 +16,7 @@
 | 15.4 Struktur | offen | Nicht geprüft. | Mehrfach vorhandene Sicherheitslogik (siehe AP-20, INFO-2: fünf CSV-Schutzfunktionen). |
 | 15.5 CDN, Laufzeit-Netz | ja (Teil) | Skriptsuche über Kern, Themes, Ansichten, Admin, Mitglieder, Installer: Fremdhosts nur für Google Fonts, im Theme nur bei Einstellung `google_fonts` (Standard aus) und ohne lokale Schriften (`themes/cms-default/functions.php:100–125, 185–205`); Admin-Schriftverwaltung erlaubt nur `fonts.googleapis.com` und `fonts.gstatic.com` (`FontManagerModule.php:26`). Die CSP erlaubt beide Hosts immer (`Security.php:115–117`, siehe AP-04). | Lizenzen der Bündel (AP-16). |
 | 15.6 Tests | ja (Teil) | Alle in diesem Audit neu angelegten Regelprüfungen haben eine Gegenprobe (Mutante, ohne Korrektur rot). Alle 66 Suiten laufen ohne Netz; die Suiten mit Datenbank überspringen sich ohne Variablen. | Zeit- und Zufallsabhängigkeit: `community-performance` war einmal in der CI rot und lokal nie reproduzierbar (Ursache offen). |
-| 15.7 CI-Befunde | offen | Nicht geprüft. | Ergebnisse von Semgrep und Trivy bewerten. |
+| 15.7 CI-Befunde | ja (Teil, Nachtrag 07.12.2026) | Trivy: Spiegel-Manifeste `composer.lock` und `package-lock.json` ohne Schwachstelle ab HIGH (blockierend) und ohne Schwachstelle in den übrigen Stufen, Geheimnis-Suche ohne Treffer. Semgrep lief nicht (TMP-AP15-4, umgesetzt). CodeQL (JavaScript, Actions) grün; die einzelnen Warnungen sind mit den Rechten dieser Prüfung nicht abrufbar. | Erste Funde des erneuerten Semgrep-Jobs bewerten, danach blockierend schalten; CodeQL-Warnungen in der Repository-Ansicht durchsehen. |
 
 ## Abweichungen
 
@@ -38,6 +38,14 @@
 - **Ablauf:** Bei Überschreiten der Ratenbegrenzung stand die volle Client-IP im Kontext der Warnung und damit in `logs/auth.*-YYYY-MM-DD.log` (Löschung nach 30 Tagen über die Regel `log_files`). Für die Abwehr genügt die Ratenbegrenzung selbst; Nachweise führt das Sicherheitsprotokoll.
 - **Korrektur:** Die Adresse wird wie bei Seitenaufrufen gekürzt (`TrackingService::anonymizeIp`, IPv4 letztes Oktett, IPv6 48 Bit).
 - **Regression:** `TESTS/security/log-ip.php` (Anzahl und Form der sechs Meldungen, Kürzung); Mutante mit voller IP schlägt fehl. **Status:** umgesetzt. **Konfidenz:** hoch.
+
+### TMP-AP15-4 · Semgrep-Job in der CI prüfte nichts und meldete Erfolg (MEDIUM, umgesetzt)
+
+- **Fundstelle:** `.github/workflows/security.yml`, Job `semgrep` (bis 07.12.2026: `returntocorp/semgrep-action`, Konfiguration `auto`).
+- **Ist-Stand:** Die Aktion ist eingestellt und startet Semgrep 1.36.0 (2023). Beim Laden der aktuellen Registerregeln bricht diese Version mit `ValueError: invalid rule severity value: MEDIUM` ab; der Job endet trotzdem grün. Im Protokoll des Laufs vom 07.12.2026 steht der Abbruch, ein Ergebnis gibt es nicht.
+- **Auswirkung:** Die statische Sicherheitsprüfung für PHP und JavaScript war wirkungslos, während die Prüfliste sie als bestanden zeigte. Wie lange schon, ist aus dem Repository nicht ablesbar.
+- **Korrektur:** Job läuft im offiziellen Image `semgrep/semgrep:1.186.0` (per Digest festgelegt) mit festen Regelpaketen `p/php`, `p/javascript`, `p/secrets`, ohne Metrik-Übertragung; gebündelte Fremdbibliotheken und Testcode ausgenommen. Ein Abbruch von Semgrep lässt den Job jetzt scheitern. Funde blockieren vorerst nicht, bis sie bewertet sind (siehe 15.7).
+- **Status:** umgesetzt. **Konfidenz:** hoch.
 
 ## Hinweise ohne Änderung
 
