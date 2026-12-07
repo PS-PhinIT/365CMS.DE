@@ -92,13 +92,14 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.13 — in Entwicklung (Stand 24.11.2026) - Patch Release (Audit AP-13)
+### v4.2.13 — in Entwicklung (Stand 07.12.2026) - Patch Release (Audit AP-13)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
 | **4.2.13** | 🔎 audit | AP-13 Fehlende Funktionen, Verweise, Konsistenz | **Prüfbericht, Doku ergänzt:** Hook-Referenz (139 Namen, 8 ohne Eintrag und begründet), Sprachdateien (3 950 Schlüssel, deckungsgleich), `use`-Verweise und Platzhalter ohne Befund. `Media/ImagePixelLimit` steht jetzt in `FILELIST.md` und `CMSFILESTRUCTUR.md`, `CMS_MAX_IMAGE_PIXELS` in `INSTALLATION.md`. Bericht: [FOLGEAUDIT-AP-13](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-13-2026-11-23.md). |
+| **4.2.13** | 🔧 fix | Hooks / Plugin `cms-importer` | **Verwaiste Hook-Listener geprüft:** Jeder dokumentierte Hook hat einen Auslöser. Das Plugin `cms-importer` registrierte fünf Listener an `admin_ajax_*`-Hooks, die der Kern nie auslöst; die Registrierungen sind entfernt, Upload, Vorschau, Ordner-Import und Bericht laufen unverändert über die Import-Seite. |
 
 ---
 

@@ -6,12 +6,14 @@ gesamten Bereichs. Es wurden keine Browser, Konten oder Produktivsysteme verwend
 
 **Ergebnis:** Kein Befund in Code und Sprachdateien. Beim Prüfen von 13.7 fehlten meine eigenen neuen Einträge in Inventaren und Konfigurationsdoku (AP-06); sie sind nachgetragen.
 
+**Nachtrag 07.12.2026:** Verwaiste Hook-Listener geprüft: Jeder in der Hook-Referenz genannte Hook hat einen Auslöser. Tote Registrierungen gab es nur im Plugin `cms-importer` (fünf `admin_ajax_*`-Listener, die der Kern nie auslöst); sie sind entfernt (TMP-AP13-1, INFO).
+
 ## Prüfpunktmatrix
 
 | ID | Status | Nachweis | Fehlender Nachweis / Folgeschritt |
 |---|---|---|---|
 | 13.1 Routen, Menüs | offen | Nicht neu geprüft; die Suiten `admin-menu`, `theme-contract` laufen grün. | Jeder Menüpunkt mit Handler und Recht. |
-| 13.2 Hooks | ja (Teil) | 139 Hook-Namen als Zeichenkette im Code; alle bis auf 8 stehen in `DOC/core/HOOKS-REFERENCE.md`. Die 8: fünf `admin_ajax_cms_importer_*` (Plugin `cms-importer`), die dynamischen Präfixe `cms_init_<Modus>` (`Bootstrap.php:1030`) und `cms_localized_<Typ>_payload` (`ContentLocalizationService.php:324`) sowie `phinit_head_meta_data` (der Kern registriert einen Listener für diesen Filter des Themes, `SEOService.php:373`). | Verwaiste Listener (Referenz nennt Hooks ohne Auslöser) nicht geprüft. |
+| 13.2 Hooks | ja (Nachtrag 07.12.2026) | 139 Hook-Namen als Zeichenkette im Code; alle bis auf 8 stehen in `DOC/core/HOOKS-REFERENCE.md`. Die 8: fünf `admin_ajax_cms_importer_*` (Plugin `cms-importer`, inzwischen entfernt, TMP-AP13-1), die dynamischen Präfixe `cms_init_<Modus>` (`Bootstrap.php:1030`) und `cms_localized_<Typ>_payload` (`ContentLocalizationService.php:324`) sowie `phinit_head_meta_data` (der Kern registriert einen Listener für diesen Filter des externen Themes, `SEOService.php:373`). Gegenrichtung per Skript: 59 registrierte Hook-Namen gegen alle Auslöser (`doAction`, `doActionIsolated`, `applyFilters`, Konstanten wie `Events::POST_DELETED`, `AbstractContentTrashProvider::deletedHook()`, `OffsiteBackupService::fire()`, `RolesModule::announceRole()`): ohne Auslöser im Repository nur die fünf Importer-Listener und `phinit_head_meta_data`. Alle 216 Namen der Referenz kommen im Code vor; die fünf ohne wörtliche Zeichenkette sind dynamisch gebildet (`cms_init_api/cli/web`, `cms_localized_page_payload`) oder ein Seitenschlüssel (`plugin_newsletter`). | – |
 | 13.3 Einstellungen | offen | Nicht geprüft. | Option ohne Leser oder ohne Oberfläche. |
 | 13.4 Sprachschlüssel | ja | `CMS/lang/de.yaml` und `en.yaml`: je 3 950 Schlüssel, keine nur auf einer Seite, keine abweichenden Platzhalter, keine leeren englischen Werte. | 1 106 Schlüssel ohne wörtlichen Verweis im Code (INFO-1). |
 | 13.5 Verweise | ja (Stichprobe) | Alle 1 963 `use CMS\…`-Anweisungen außerhalb von `vendor`, `assets`, `plugins`, `themes` zeigen auf vorhandene Dateien, bis auf 35: 34 gehören dem Bündel `CMS\Vendor\League\CommonMark` (zwei davon per `class_exists()` über den Autoloader geladen) und eine dem Mitglieder-Controller, der vor der `use`-Anweisung eingebunden wird (`member/dashboard.php`). | Verweise auf Funktionen und Methoden nicht geprüft. |
@@ -20,6 +22,13 @@ gesamten Bereichs. Es wurden keine Browser, Konten oder Produktivsysteme verwend
 | 13.8 Platzhalter | ja | Keine `TODO`, `FIXME`, `XXX`, `HACK` im ausgelieferten PHP und JS von Kern, Admin, Mitgliederbereich, Installer und Themes. | – |
 
 ## Abweichungen
+
+### TMP-AP13-1 · Tote Hook-Registrierungen im Plugin `cms-importer` (INFO, umgesetzt)
+
+- **Fundstelle:** `CMS/plugins/cms-importer/includes/class-admin.php:109–114` (bis 07.12.2026).
+- **Ist-Stand:** Das Plugin meldete `handle_ajax_upload`, `handle_ajax_preview`, `handle_ajax_folder_import`, `handle_ajax_scan_folder` und `handle_download_report` an den Hooks `admin_ajax_cms_importer_*` an. Der Kern löst keine `admin_ajax_*`-Hooks aus (Skriptsuche, auch dynamisch). Erreicht werden die Methoden über `render_import_page()` (POST `cms_action`, GET `action=download_report`).
+- **Auswirkung:** keine; toter Code, der eine zweite Einstiegsstelle vortäuscht.
+- **Korrektur:** die fünf Registrierungen entfernt, Kommentar verweist auf die tatsächliche Verarbeitung. Verhalten unverändert. **Status:** umgesetzt. **Konfidenz:** hoch.
 
 Keine im Code. Die Doku-Lücke (Inventare, Konfigurationskonstante) ist geschlossen.
 
@@ -31,4 +40,4 @@ Keine im Code. Die Doku-Lücke (Inventare, Konfigurationskonstante) ist geschlos
 
 Skriptsuchen (Hooks, Sprachdateien mit PyYAML, `use`-Auflösung); Gesamtlauf aller Suiten grün.
 
-**Offen:** 13.1, 13.3, 13.6 vollständig; verwaiste Hook-Listener.
+**Offen:** 13.1, 13.3, 13.6 vollständig.

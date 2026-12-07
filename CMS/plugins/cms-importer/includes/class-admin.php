@@ -106,12 +106,8 @@ class CMS_Importer_Admin
             [$this, 'render_log_page']
         );
 
-        // AJAX-Handler
-        CMS\Hooks::addAction('admin_ajax_cms_importer_upload',        [$this, 'handle_ajax_upload']);
-        CMS\Hooks::addAction('admin_ajax_cms_importer_preview',       [$this, 'handle_ajax_preview']);
-        CMS\Hooks::addAction('admin_ajax_cms_importer_folder_import', [$this, 'handle_ajax_folder_import']);
-        CMS\Hooks::addAction('admin_ajax_cms_importer_scan_folder',   [$this, 'handle_ajax_scan_folder']);
-        CMS\Hooks::addAction('admin_ajax_cms_importer_download_report', [$this, 'handle_download_report']);
+        // AJAX-Anfragen und Bericht-Downloads verarbeitet render_import_page() selbst (POST `cms_action`, GET
+        // `action=download_report`); der Kern kennt keine `admin_ajax_*`-Hooks (Audit 4.2.0, AP-13).
 
         // Import-Ordner sicherstellen
         $this->ensure_import_dir();
