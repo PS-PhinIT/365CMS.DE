@@ -1,6 +1,6 @@
 # 365CMS 4.3: Quellen
 
-> **Abrufstand:** 2026-11-23
+> **Abrufstand:** 2026-11-23 | **Code-Abgleich:** 2026-12-07
 
 ## Lokale Planungsquellen
 
@@ -15,6 +15,28 @@
 | [../../DOC/core/STATUS.md](../../DOC/core/STATUS.md) | Laufzeitstand 4.2.0 |
 | [../../DOC/core/DATABASE-SCHEMA.md](../../DOC/core/DATABASE-SCHEMA.md) | Schema-v27-Vertrag |
 | [../../Changelog.md](../../Changelog.md) | ausgelieferte Funktionen und Korrekturen |
+
+## Code-Anker 4.2.0 (nachgeprüft 07.12.2026)
+
+Pfade relativ zu `CMS/`. Die Zeilenangaben gelten für den Stand des Audits 4.2.0 und dienen als Einstieg.
+
+| Thema | Fundstelle |
+|---|---|
+| Cron-Einstieg, Update-Sperre, Token, Argumente | `cron.php:7–36, 80–93, 231–318` |
+| Cron-Runner, Tasks, Sperren, Zeitbudget, Status | `core/Services/CronRunnerService.php:24–25, 40–43, 58, 99, 416–427, 464–484, 523–526, 636–655` |
+| Datenbank-Update | `update.php:29–79`, `core/DatabaseUpdateRunner.php:44, 82, 127` |
+| Schema-Version | `core/SchemaManager.php:44`, `core/MigrationManager.php:33` |
+| Bootstrap im CLI-Modus | `core/Bootstrap.php:63–67, 375–377, 520–533` |
+| Core-Update, Vorprüfung, Sperren | `core/Services/UpdateService.php:39–48, 145, 1251, 1723, 1961–1979, 2440`; `admin/modules/system/UpdatesModule.php:356–470, 497, 587` |
+| Sicherung, Offsite | `core/Services/BackupService.php:138, 234, 776, 1030, 1099, 2544`; `core/Services/Backup/OffsiteBackupService.php:34–36, 207, 272, 512` |
+| Mail-Warteschlange | `core/Services/MailQueueService.php:73–79, 357, 510, 539, 581, 679`; Admin ohne Sperre `admin/modules/system/MailSettingsModule.php:413` |
+| Sicherheitsalarme | `core/Services/SecurityAlertService.php:16–40, 85, 227, 483–509, 664–713` |
+| Admin-Hinweise | `core/Services/AdminNoticeService.php:27–32, 54, 63` |
+| Monitoring-Mail-Einstellungen | `admin/system-monitor-page.php:18, 77–79`, `admin/views/system/email-alerts.php` |
+| Webhooks | `core/Services/Webhooks/WebhookService.php:35–45, 100–123, 272, 318, 535` |
+| Audit, Logger | `core/AuditLogger.php:27–35, 64, 280`; `core/Logger.php:194–209, 226` |
+| Hooks | `core/Hooks.php:46, 74, 178` |
+| Löschfristen | `core/Services/DataRetentionService.php:33–59, 126, 173, 335` |
 
 ## Offizielle externe Quellen
 
