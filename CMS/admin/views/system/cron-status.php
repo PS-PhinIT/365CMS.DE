@@ -142,6 +142,11 @@ $renderSparkline = static function (array $points, string $strokeColor, string $
 							Schedule: <code><?php echo htmlspecialchars((string) ($lastRun['schedule_expression'] ?? '0 * * * *')); ?></code>
 							· <?php echo htmlspecialchars((string) ($lastRun['scheduler'] ?? 'fallback-interval')); ?>
 						</div>
+						<?php if (is_array($lastRun['failure'] ?? null)): $cronFailure = $lastRun['failure']; ?>
+							<div class="text-danger mt-2 small">
+								<strong>Letzter Lauf fehlgeschlagen</strong><?php if (($cronFailure['at'] ?? '') !== ''): ?> (<?php echo htmlspecialchars((string) $cronFailure['at']); ?><?php if (($cronFailure['task'] ?? '') !== ''): ?>, Aufgabe <code><?php echo htmlspecialchars((string) $cronFailure['task']); ?></code><?php endif; ?>)<?php endif; ?><?php if (($cronFailure['error'] ?? '') !== ''): ?>: <?php echo htmlspecialchars((string) $cronFailure['error']); ?><?php endif; ?>
+							</div>
+						<?php endif; ?>
 					</div>
 				</div>
 			</div>
