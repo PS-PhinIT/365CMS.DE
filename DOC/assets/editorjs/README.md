@@ -129,7 +129,7 @@ Damit entsteht ein WordPress-ähnliches Blockgefühl, während Sanitizer, Render
 | `hyperlink.umd.js` | [`editorjs-hyperlink`](https://www.npmjs.com/package/editorjs-hyperlink) | https://github.com/trinhtam/editorjs-hyperlink |
 | `text-color.umd.js` | [`editorjs-text-color-plugin`](https://www.npmjs.com/package/editorjs-text-color-plugin) | https://github.com/flaming-cl/editorjs-text-color-plugin |
 | `spoiler.umd.js` | [`@iizotikov/editor-js-tg-spoiler`](https://www.npmjs.com/package/@iizotikov/editor-js-tg-spoiler) | https://github.com/izotikov/editor-js-tg-spoiler |
-| `anchor.umd.js` | [`editorjs-anchor`](https://www.npmjs.com/package/editorjs-anchor) | https://github.com/VolgaIgor/editorjs-anchor |
+| `anchor.umd.js` | [`@coolbytes/editorjs-anchor`](https://www.npmjs.com/package/@coolbytes/editorjs-anchor) | https://github.com/CoolBytesIN/editorjs-anchor |
 | `alignment-tune.umd.js` | [`editorjs-text-alignment-blocktune`](https://www.npmjs.com/package/editorjs-text-alignment-blocktune) | https://github.com/kaaaaaaaaaaai/editorjs-alignment-blocktune |
 | `indent-tune.umd.js` | [`editorjs-indent-tune`](https://www.npmjs.com/package/editorjs-indent-tune) | https://github.com/sebmeister2077/editorjs-indent-tune |
 | `text-variant-tune.umd.js` | [`@editorjs/text-variant-tune`](https://www.npmjs.com/package/@editorjs/text-variant-tune) | https://github.com/editor-js/text-variant-tune |
@@ -137,4 +137,4 @@ Damit entsteht ein WordPress-ähnliches Blockgefühl, während Sanitizer, Render
 | `undo.umd.js` | [`editorjs-undo`](https://www.npmjs.com/package/editorjs-undo) | https://github.com/kommitters/editorjs-undo |
 | `drag-drop.umd.js` | [`editorjs-drag-drop`](https://www.npmjs.com/package/editorjs-drag-drop) | https://github.com/kommitters/editorjs-drag-drop |
 
-Hinweis: `delimiter.umd.js` stammt aus `@coolbytes/editorjs-delimiter` (Varianten `line`/`dash`/`star`), nicht aus `@editorjs/delimiter`; die Datei entspricht dem npm-Build 1.0.4 (`dist/bundle.js` ohne `sourceMappingURL`-Kommentar, Abgleich 2026-11-13).
+Hinweis: `delimiter.umd.js` stammt aus `@coolbytes/editorjs-delimiter` (Varianten `line`/`dash`/`star`), nicht aus `@editorjs/delimiter`; die Datei entspricht dem npm-Build 1.0.4 (`dist/bundle.js` ohne `sourceMappingURL`-Kommentar) bis auf die Standard-Linienbreite (35 statt 25, Abgleich 08.12.2026); `editor-init.js` setzt `defaultLineWidth: 35` ohnehin selbst. Ebenso stammt `anchor.umd.js` aus `@coolbytes/editorjs-anchor` 1.0.8 (unverändert), nicht aus `editorjs-anchor`.

@@ -61,15 +61,16 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.16 — in Entwicklung (Stand 06.12.2026) - Patch Release (Audit AP-16)
+### v4.2.16 — in Entwicklung (Stand 08.12.2026) - Patch Release (Audit AP-16)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
-| **4.2.16** | 🔎 audit | AP-16 Drittbibliotheken und Lieferkette | **Prüfbericht:** Der Sicherheits-Workflow (nur Leserechte, Actions auf Commit-SHA gepinnt, keine Secrets) und die Bundles ohne feste externe Aufrufe wurden ohne Befund geprüft; Nach neuen Meldungen von Trivy und `composer audit` wurden drei mitgelieferte Bibliotheken aktualisiert (folgende Zeilen). Die Parser-Bibliotheken (XML, YAML, Markdown, PDF) sind ohne Befund; der Abgleich der übrigen Bundles mit Upstream steht offen. Bericht: [FOLGEAUDIT-AP-16](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-16-2026-11-23.md). |
+| **4.2.16** | 🔎 audit | AP-16 Drittbibliotheken und Lieferkette | **Prüfbericht:** Der Sicherheits-Workflow (nur Leserechte, Actions auf Commit-SHA gepinnt, keine Secrets) und die Bundles ohne feste externe Aufrufe wurden ohne Befund geprüft; Nach neuen Meldungen von Trivy und `composer audit` wurden drei mitgelieferte Bibliotheken aktualisiert (folgende Zeilen). Die Parser-Bibliotheken (XML, YAML, Markdown, PDF) sind ohne Befund. Nachtrag 08.12.2026: Alle mitgelieferten PHP- und Browser-Bibliotheken wurden Datei für Datei mit den Upstream-Paketen abgeglichen; Abweichungen sind dokumentierte Anpassungen (folgende Zeile zu `anchor.umd.js`). Bericht: [FOLGEAUDIT-AP-16](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-16-2026-11-23.md). |
 | **4.2.16** | 🛡️ security | Mailversand | Mit Verschlüsselung „TLS“ im Mail-Setup ließ sich die verlangte Verschlüsselung durch einen Angreifer zwischen Webserver und SMTP-Server aushebeln: Lehnte er `EHLO` ab, wich die mitgelieferte `symfony/mailer` 8.1.7 auf `HELO` aus und verband sich ohne TLS, SMTP-Passwort und Mails liefen dann im Klartext; hinter die STARTTLS-Antwort geschobene Daten wurden nicht verworfen (CVE-2026-133751, CVE-2026-133755). Aktualisiert auf 8.1.12. |
 | **4.2.16** | 🛡️ security | Bibliotheken | Vorsorglich aktualisiert: DOMPurify 3.4.17 → 3.5.0 (CVE-2026-144292, CVE-2026-140391) und `symfony/serializer` 8.1.11 → 8.1.12 (CVE-2026-133761, CVE-2026-133752; nur über die AI-Plattform genutzt, kein CSV-Import). Manifeste und Lockfiles für die Schwachstellenprüfung sowie die Asset-Dokumentation nachgezogen. |
+| **4.2.16** | 🔧 fix | Bibliotheken / Lieferkette | **Schwachstellenprüfung überwachte für den Editor-Anker das falsche Paket:** `CMS/assets/editorjs/anchor.umd.js` ist der unveränderte Build von `@coolbytes/editorjs-anchor` 1.0.8, Manifest und Doku nannten das gleichnamige Paket `editorjs-anchor` 1.1.3. Eine Lücke im ausgelieferten Paket wäre nicht gemeldet worden. Manifest, Lockdatei und Doku korrigiert, eine automatische Prüfung gleicht Manifest und Bundle ab. Außerdem in der Doku nachgetragen: `delimiter.umd.js` weicht in der Standard-Linienbreite vom npm-Build ab. Bericht: [FOLGEAUDIT-AP-16](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-16-2026-11-23.md), AP16-4. |
 
 ---
 

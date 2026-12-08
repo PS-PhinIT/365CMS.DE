@@ -217,8 +217,17 @@ T::run('Abhängigkeiten: npm-Manifest, Lockdatei und JS-Bundles stimmen überein
         T::same($m[1] ?? '', (string) ($pins[$package] ?? ''), $package . ': Version im Bundle entspricht dem Manifest');
     }
 
+    // anchor.umd.js ist der Build von @coolbytes/editorjs-anchor (Global „Anchor“), nicht von editorjs-anchor
+    // (Global „AnchorTune“); bis 4.2.15 überwachte das Manifest das falsche Paket (Audit AP-16.2).
+    $anchor = $depsRead('CMS/assets/editorjs/anchor.umd.js');
+    T::check(
+        str_contains($anchor, 'define("Anchor",[],t)') && !str_contains($anchor, 'AnchorTune')
+            && isset($pins['@coolbytes/editorjs-anchor']) && !isset($pins['editorjs-anchor']),
+        'anchor.umd.js: Manifest überwacht das Paket, aus dem das Bundle stammt'
+    );
+
     $documented = $depsDocVersions();
-    $localBuilds = ['@editorjs/link', 'editorjs-hyperlink', 'editorjs-anchor', 'bootstrap', '@popperjs/core'];
+    $localBuilds =['@editorjs/link', 'editorjs-hyperlink', 'bootstrap', '@popperjs/core'];
     foreach ($pins as $package => $version) {
         if (in_array($package, $localBuilds, true)) {
             continue; // lokal gebaut bzw. in tabler.min.js enthalten: keine eigene Tabellenzeile mit exakter Version

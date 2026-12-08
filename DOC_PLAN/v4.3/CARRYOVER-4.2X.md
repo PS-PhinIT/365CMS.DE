@@ -1,6 +1,6 @@
 # 365CMS 4.3: Übernahme offener 4.2.x-Punkte
 
-> **Stand:** 2026-12-07 | **Quellen:** [Audit 4.2.0](../audit/AUDIT-KATALOG-4.2.0.md) (Berichte unter `../audit/audit_2026-11-23/`), [v4.2.X-Katalog](../v4.2.X/CATALOG.md) | **Regel:** [D43-10](DECISIONS.md#d43-10--abnahme-der-offenen-42x-punkte)
+> **Stand:** 2026-12-08 | **Quellen:** [Audit 4.2.0](../audit/AUDIT-KATALOG-4.2.0.md) (Berichte unter `../audit/audit_2026-11-23/`), [v4.2.X-Katalog](../v4.2.X/CATALOG.md) | **Regel:** [D43-10](DECISIONS.md#d43-10--abnahme-der-offenen-42x-punkte)
 
 Offene Punkte bleiben in der 4.2.x-Linie und werden nicht als 4.3-Funktion umbenannt. Diese Liste legt fest, welche
 davon **vor 4.3.0 geschlossen** sein müssen (Gate), welche 4.3 selbst **mit erledigt** (die neue Funktion deckt den
@@ -23,7 +23,7 @@ Spalte „Braucht“: was zur Prüfung nötig ist und im Repository allein nicht
 | AP-20.5 | Externe Dienste: Zeitlimit, Fehlerfall, isolierter Ausfall | Alarmquellen (Offsite, Update-Server) | S3-, Update-Endpunkt-Attrappe | V43-04 |
 | 42X-03 | **geschlossen 07.12.2026:** MariaDB-Prüflauf in der CI (Job „Test-Suiten mit MariaDB 10.11“, grün) | Schema v28 wird auf MariaDB abgenommen | – | – |
 | 42X-06 | Signierte Update-Pakete (Entscheidung, ob 4.2.x oder 4.3) | `update:preflight` prüft Signatur, sobald vorhanden | Schlüsselverteilung | V43-03 |
-| AP-16.2 | Herkunft und Prüfsummen der übrigen Bundles | Lieferkette | Upstream-Archive | – |
+| AP-16.2 | **geschlossen 08.12.2026:** alle Bibliotheken mit Upstream abgeglichen; Abweichungen dokumentiert, falsches Paket im Manifest für `anchor.umd.js` korrigiert (AP16-4) | Lieferkette | – | – |
 
 ## Durch 4.3 mit erledigt
 
