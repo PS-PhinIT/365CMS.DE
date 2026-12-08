@@ -588,6 +588,40 @@ T::run('Rollen-Synchronisation bestehender Konten', static function () use ($cla
     T::same('editor', $manual->users[6]->role, 'manuell verknüpfte Konten werden nie synchronisiert');
 });
 
+// 42X-09: `moderator` (Systemrolle seit 4.2.0) nur über eine ausdrückliche Mapping-Regel, nie als Standardrolle; ohne Regel stuft die
+// Synchronisation über SSO angelegte Moderatoren auf die Standardrolle herab (Update-Hinweis in SSO-ENTRA.md §2).
+T::run('Rolle moderator: Mapping-Regel, Standardrolle, Synchronisation', static function () use ($claims, $linkSettings, $roles): void {
+    $withModerator = [...$roles, 'moderator'];
+    $mapping = [['type' => 'role', 'value' => 'CMS.Moderator', 'role' => 'moderator']];
+    $settings = static fn (array $overrides = []): array => EntraSettings::normalize(array_merge([
+        'enabled' => '1', 'tenant_id' => TENANT, 'client_id' => CLIENT, 'client_secret_set' => true, 'auto_link' => '1', 'allowed_domains' => 'contoso.example',
+    ], $overrides), $withModerator);
+    T::same($mapping, $settings(['role_mapping' => $mapping])['role_mapping'], 'Mapping-Regel auf moderator bleibt nach normalize() erhalten');
+    T::same([], EntraSettings::normalize(['role_mapping' => $mapping], $roles)['role_mapping'], 'ohne bekannte Rolle moderator wird die Regel verworfen');
+
+    $store = new MemoryIdentityStore();
+    $linker = new IdentityLinker($store);
+    $result = $linker->resolveLogin($claims(['roles' => ['CMS.Moderator']]), $settings(['auto_provision' => '1', 'role_mapping' => $mapping]), [], $withModerator);
+    T::same('moderator', $store->users[$result['user_id'] ?? 0]->role ?? null, 'Provisioning mit Regel → moderator');
+    $result = $linker->resolveLogin($claims(['oid' => '0a0b0c0d-1111-2222-3333-000000000009', 'email' => 'neu@contoso.example']), ['default_role' => 'moderator', 'auto_provision' => true] + $settings(['auto_provision' => '1']), [], $withModerator);
+    T::same('member', $store->users[$result['user_id'] ?? 0]->role ?? null, 'nicht normalisierte Standardrolle moderator → member (IdentityLinker::defaultRole)');
+
+    $sync = new MemoryIdentityStore();
+    $sync->addUser(7, 'erika@contoso.example', 'moderator');
+    $sync->createIdentity(7, 'entra', TENANT, OID, '', true);
+    $result = (new IdentityLinker($sync))->resolveLogin($claims(['roles' => ['CMS.Moderator']]), $settings(['sync_roles' => '1', 'role_mapping' => $mapping]), [], $withModerator);
+    T::same([null, 'moderator'], [$result['role_change'] ?? null, $sync->users[7]->role], 'Synchronisation mit passender Regel: moderator bleibt, keine Meldung');
+    $result = (new IdentityLinker($sync))->resolveLogin($claims(), $settings(['sync_roles' => '1', 'role_mapping' => $mapping]), [], $withModerator);
+    T::same([['from' => 'moderator', 'to' => 'member'], 'member'], [$result['role_change'] ?? null, $sync->users[7]->role], 'Synchronisation ohne Regeltreffer: Herabstufung auf die Standardrolle');
+    $result = (new IdentityLinker($sync))->resolveLogin($claims(['roles' => ['CMS.Moderator']]), $settings(['sync_roles' => '1', 'role_mapping' => $mapping]), [], $withModerator);
+    T::same([['from' => 'member', 'to' => 'moderator'], 'moderator'], [$result['role_change'] ?? null, $sync->users[7]->role], 'Synchronisation mit Regeltreffer: Hochstufung auf moderator (ohne Admin-Erlaubnis)');
+
+    // Auto-Link: Groß-/Kleinschreibung der gespeicherten Rolle spielt keine Rolle.
+    $auto = new MemoryIdentityStore();
+    $auto->addUser(2, 'erika@contoso.example', 'Moderator');
+    T::same('link_conflict', (new IdentityLinker($auto))->resolveLogin($claims(['email' => 'erika@contoso.example', 'xms_edov' => true]), $settings(), [], $withModerator)['reason'] ?? null, 'Rolle „Moderator“ (Großschreibung) wird nicht automatisch verknüpft');
+});
+
 T::run('Aktive Verknüpfung', static function () use ($claims): void {
     $store = new MemoryIdentityStore();
     $store->addUser(1, 'admin@contoso.example', 'admin');

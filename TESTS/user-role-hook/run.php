@@ -105,6 +105,10 @@ function urhMutants(): array
     $loggerCall = "Logger::instance()->withChannel('user.service')->warning('Ein Verbraucher von user_role_changed ist fehlgeschlagen.', [";
     $renameCall = "\$this->announceRoleChanges(\$affectedUserIds, \$currentRole, \$newRole, UserService::ROLE_SOURCE_ROLE_RENAMED);";
     $deleteCall = "\$this->announceRoleChanges(\$affectedUserIds, \$role, \$fallbackRole, UserService::ROLE_SOURCE_ROLE_DELETED);";
+    $roleRenamedCall = "\$this->announceRole('cms_role_renamed', \$currentRole, \$newRole);";
+    $roleIsolatedOpen = '\\CMS\\Hooks::doActionIsolated($hook, static function (\\Throwable $e) use ($hook): void {';
+    $roleIsolatedClose = '}, $role, $other);';
+    $roleDeletedCall = "\$this->announceRole('cms_role_deleted', \$role, \$fallbackRole);";
 
     return [
         'update-ohne-meldung' => ['file' => $users, 'rule' => 'updateUser meldet den Wechsel', 'edits' => [[$updateCall, '']]],
@@ -133,6 +137,29 @@ function urhMutants(): array
         ]],
         'loeschen-falsche-ersatzrolle' => ['file' => $roles, 'rule' => 'Löschen meldet die tatsächliche Ersatzrolle', 'edits' => [[$deleteCall, "\$this->announceRoleChanges(\$affectedUserIds, \$role, 'member', UserService::ROLE_SOURCE_ROLE_DELETED);"]]],
         'konten-ohne-sperre' => ['file' => $roles, 'rule' => 'FOR UPDATE hält die Konten bis zum Commit fest', 'db' => true, 'edits' => [[' ORDER BY id ASC FOR UPDATE', ' ORDER BY id ASC']]],
+        // 42X-09: Rollen-Hooks cms_role_renamed/cms_role_deleted zur Laufzeit.
+        'rollenhook-vor-kontomeldungen' => ['file' => $roles, 'rule' => 'cms_role_renamed erst nach den user_role_changed des Vorgangs', 'edits' => [
+            [$roleRenamedCall, ''],
+            [$renameCall, $roleRenamedCall . "\n            " . $renameCall],
+        ]],
+        'rollenhook-vor-commit' => ['file' => $roles, 'rule' => 'cms_role_renamed erst nach dem Commit', 'edits' => [
+            [$roleRenamedCall, ''],
+            ['if ($permissionStatement->rowCount() < 1 && $userStatement->rowCount() < 1) {', $roleRenamedCall . "\n            " . 'if ($permissionStatement->rowCount() < 1 && $userStatement->rowCount() < 1) {'],
+        ]],
+        'rollenhook-ohne-loeschmeldung' => ['file' => $roles, 'rule' => 'Löschen meldet cms_role_deleted', 'edits' => [[$roleDeletedCall, '']]],
+        'rollenhook-angefragte-ersatzrolle' => ['file' => $roles, 'rule' => 'cms_role_deleted nennt die wirksame Ersatzrolle', 'edits' => [[$roleDeletedCall, "\$this->announceRole('cms_role_deleted', \$role, (string) (\$post['fallback_role'] ?? ''));"]]],
+        'rollenhook-verbraucher-wirft-durch' => ['file' => $roles, 'rule' => 'werfender Verbraucher eines Rollen-Hooks kippt das Ergebnis nicht', 'edits' => [
+            [$roleIsolatedOpen, '\\CMS\\Hooks::doAction($hook, $role, $other); $unused = static function (\\Throwable $e) use ($hook): void {'],
+            [$roleIsolatedClose, '};'],
+        ]],
+        // 42X-09: jeder Verbraucher einzeln abgesichert; der alte Stand (ein try um alle) hielt spätere Verbraucher (CommunityHooks) auf.
+        'rollenhook-nicht-isoliert' => ['file' => $roles, 'rule' => 'ein werfender Verbraucher eines Rollen-Hooks hält die späteren nicht auf', 'edits' => [
+            [$roleIsolatedOpen, 'try { \\CMS\\Hooks::doAction($hook, $role, $other); } catch (\\Throwable $e) {'],
+            [$roleIsolatedClose, '}'],
+        ]],
+        'rollenhook-fehler-nicht-protokolliert' => ['file' => $roles, 'rule' => 'Fehler eines Verbrauchers eines Rollen-Hooks wird protokolliert', 'edits' => [
+            [$roleIsolatedOpen, $roleIsolatedOpen . ' return;'],
+        ]],
     ];
 }
 
@@ -674,6 +701,94 @@ function urhBehaviour(string $backend, string $label): void
 
         $result = $f->roles->deleteRole(['role_slug' => 'alt', 'fallback_role' => 'member']);
         $same([true, [[2, 'alt', 'member', 'role_deleted']]], [$result['success'] ?? null, $f->events()], 'erneuter Aufruf nach dem Fehler meldet das Konto');
+    });
+
+    // 42X-09: Rollen-Hooks zur Laufzeit (bisher nur Quelltextvergleich in community-admin): je Vorgang genau einmal, mit den
+    // dokumentierten Argumenten, nach allen user_role_changed des Vorgangs, nach dem Commit, nie bei Ablehnung, Fehler oder ohne Änderung;
+    // ein werfender Verbraucher ändert den Erfolg nicht und wird protokolliert (HOOKS-REFERENCE.md).
+    T::run("[{$label}] cms_role_renamed/cms_role_deleted: einmal, nach user_role_changed und nach dem Commit", static function () use ($backend, $same): void {
+        $observe = static function (UrhFixture $f): \ArrayObject {
+            $log = new \ArrayObject();
+            $pdo = $f->db->getPdo();
+            Hooks::addAction('user_role_changed', static function (...$arguments) use ($log): void {
+                $log[] = ['user_role_changed', $arguments[0]];
+            }, 30);
+            foreach (['cms_role_renamed', 'cms_role_deleted'] as $hook) {
+                Hooks::addAction($hook, static function (...$arguments) use ($log, $hook, $pdo): void {
+                    $log[] = [$hook, $arguments, $pdo->inTransaction(), $pdo->query("SELECT COUNT(*) FROM cms_role_permissions WHERE role = " . $pdo->quote((string) $arguments[0]))->fetchColumn()];
+                });
+            }
+
+            return $log;
+        };
+
+        $f = new UrhFixture($backend, [1 => 'custom', 2 => 'custom', 3 => 'member'], ['custom']);
+        $log = $observe($f);
+        $result = $f->roles->updateRole(['current_role' => 'custom', 'role_slug' => 'Partner']);
+        $same(true, $result['success'] ?? null, 'Umbenennen gelingt: ' . ($result['error'] ?? ''));
+        $same(
+            [['user_role_changed', 1], ['user_role_changed', 2], ['cms_role_renamed', ['custom', 'partner'], false, 0]],
+            $log->getArrayCopy(),
+            'Umbenennen: erst je Konto user_role_changed, dann genau einmal cms_role_renamed(alt, neu) mit bereinigtem Slug, nach dem Commit (alte Rechtezeilen schon weg)'
+        );
+        $log->exchangeArray([]);
+        foreach ([['partner', 'partner', 'gleicher Name'], ['member', 'x', 'Systemrolle'], ['moderator', 'x', 'Systemrolle moderator'], ['partner', 'Moderator', 'Ziel moderator'], ['partner', 'editor', 'Zielrolle existiert'], ['gibt-es-nicht', 'y', 'unbekannte Rolle']] as [$from, $to, $case]) {
+            $f->roles->updateRole(['current_role' => $from, 'role_slug' => $to]);
+            $same([], $log->getArrayCopy(), $case . ': kein Rollen-Hook');
+        }
+        $f->db->failOn = ['/UPDATE\s+\S*users\s+SET\s+role/'];
+        $f->roles->updateRole(['current_role' => 'partner', 'role_slug' => 'neu']);
+        $f->db->failOn = [];
+        $same([], $log->getArrayCopy(), 'Fehler in der Transaktion: kein Rollen-Hook');
+
+        $f = new UrhFixture($backend, [1 => 'partner', 2 => 'member', 3 => 'partner'], ['partner']);
+        $log = $observe($f);
+        $result = $f->roles->deleteRole(['role_slug' => 'partner', 'fallback_role' => 'gibt-es-nicht']);
+        $same(true, $result['success'] ?? null, 'Löschen gelingt: ' . ($result['error'] ?? ''));
+        $same(
+            [['user_role_changed', 1], ['user_role_changed', 3], ['cms_role_deleted', ['partner', 'member'], false, 0]],
+            $log->getArrayCopy(),
+            'Löschen: erst je Konto user_role_changed, dann genau einmal cms_role_deleted(Rolle, wirksame Ersatzrolle), nach dem Commit'
+        );
+        $log->exchangeArray([]);
+        foreach ([['moderator', 'member', 'Systemrolle moderator'], ['admin', 'member', 'Systemrolle admin'], ['gibt-es-nicht', 'member', 'unbekannte Rolle']] as [$role, $fallback, $case]) {
+            $f->roles->deleteRole(['role_slug' => $role, 'fallback_role' => $fallback]);
+            $same([], $log->getArrayCopy(), $case . ': kein Rollen-Hook');
+        }
+        $f = new UrhFixture($backend, [1 => 'alt'], ['alt']);
+        $log = $observe($f);
+        $f->roles->deleteRole(['role_slug' => 'alt', 'fallback_role' => 'moderator']);
+        $f->db->failOn = ['/DELETE\s+FROM\s+\S*role_permissions/'];
+        $f->roles->deleteRole(['role_slug' => 'alt', 'fallback_role' => 'member']);
+        $f->db->failOn = [];
+        $same([], $log->getArrayCopy(), 'Ersatzrolle moderator bzw. Fehler in der Transaktion: kein Rollen-Hook');
+
+        // Werfender Verbraucher: Erfolg bleibt, Protokolleintrag auf admin.roles, nachfolgende Verbraucher laufen nicht (doAction).
+        foreach ([['cms_role_renamed', 'updateRole', ['current_role' => 'alt', 'role_slug' => 'neu']], ['cms_role_deleted', 'deleteRole', ['role_slug' => 'alt', 'fallback_role' => 'member']]] as [$hook, $method, $post]) {
+            $f = new UrhFixture($backend, [1 => 'alt'], ['alt']);
+            Hooks::addAction($hook, static function (): void {
+                throw new \RuntimeException('Verbraucher kaputt');
+            });
+            $result = $f->roles->{$method}($post);
+            $same(true, $result['success'] ?? null, $hook . ': werfender Verbraucher, Ergebnis bleibt „gelungen“');
+            $same(1, substr_count(urhLogText(), 'Ein Verbraucher von ' . $hook . ' ist fehlgeschlagen.'), $hook . ': Verbraucherfehler wird protokolliert');
+        }
+
+        // Ein werfender Verbraucher mit früherer Priorität (z. B. ein Plugin) darf die übrigen nicht aufhalten: sonst schreibt
+        // FeatureHooks\CommunityHooks die Forenrechte nicht um bzw. löscht sie nicht, und eine spätere Rolle mit demselben Slug erbt sie.
+        foreach ([['cms_role_renamed', 'updateRole', ['current_role' => 'alt', 'role_slug' => 'neu'], ['alt', 'neu']], ['cms_role_deleted', 'deleteRole', ['role_slug' => 'alt', 'fallback_role' => 'member'], ['alt', 'member']]] as [$hook, $method, $post, $arguments]) {
+            $f = new UrhFixture($backend, [1 => 'alt'], ['alt']);
+            $later = new \ArrayObject();
+            Hooks::addAction($hook, static function (): void {
+                throw new \RuntimeException('Plugin-Verbraucher kaputt');
+            }, 5);
+            Hooks::addAction($hook, static function (...$args) use ($later): void {
+                $later[] = $args;
+            }, 10);
+            $result = $f->roles->{$method}($post);
+            $same([true, [$arguments]], [$result['success'] ?? null, $later->getArrayCopy()], $hook . ': ein früher werfender Verbraucher hält die späteren nicht auf (jeder Verbraucher einzeln abgesichert)');
+            $same(1, substr_count(urhLogText(), 'Ein Verbraucher von ' . $hook . ' ist fehlgeschlagen.'), $hook . ': der Fehler des frühen Verbrauchers wird protokolliert');
+        }
     });
 
     T::run("[{$label}] RolesModule::deleteRole: werfender Verbraucher", static function () use ($backend, $same): void {
