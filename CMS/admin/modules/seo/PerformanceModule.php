@@ -2188,6 +2188,10 @@ final class PerformanceModule
         return basename($normalizedPath);
     }
 
+    /**
+     * Audit 4.2.0 (AP-15, 15.4): zentrale Kürzung (TrackingService) statt eigener Kopie; die Kopie zeigte IPv6 in
+     * verkürzter Schreibweise (`2001:db8::1`) vollständig an.
+     */
     private function maskIpAddress(string $ip): string
     {
         $ip = trim($ip);
@@ -2195,20 +2199,8 @@ final class PerformanceModule
             return '';
         }
 
-        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
-            $parts = explode('.', $ip);
-            if (count($parts) === 4) {
-                $parts[3] = '0';
-
-                return implode('.', $parts);
-            }
-        }
-
-        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
-            $segments = explode(':', $ip);
-            $segments = array_pad(array_slice($segments, 0, 4), 4, '');
-
-            return implode(':', $segments) . '::';
+        if (filter_var($ip, FILTER_VALIDATE_IP) !== false) {
+            return \CMS\Services\TrackingService::anonymizeIp($ip);
         }
 
         return $this->sanitizeAuditString($ip, 64);

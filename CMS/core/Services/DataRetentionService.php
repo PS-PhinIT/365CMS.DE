@@ -563,6 +563,10 @@ final class DataRetentionService
             return 0;
         }
 
+        if (!$countOnly && defined('CMS_ERROR_LOG')) {
+            self::rotateErrorLog($logPath, (string) CMS_ERROR_LOG, date('Y-m-d'));
+        }
+
         $files = glob($logPath . '*.log');
         if (!is_array($files)) {
             return 0;
@@ -581,6 +585,41 @@ final class DataRetentionService
         }
 
         return $deleted;
+    }
+
+    /**
+     * Audit 4.2.0 (AP-15, 15.3): Das PHP-Fehlerlog (`CMS_ERROR_LOG`, Standard `logs/error.log`) hatte weder Rotation noch
+     * Frist und wuchs unbegrenzt. Der Tageslauf benennt es in `<name>-JJJJ-MM-TT.log` um; ab dann gilt die Frist der
+     * Tages-Logdateien. PHP öffnet die Datei für jeden Eintrag neu, der nächste Fehler legt sie wieder an.
+     * Nur für eine nicht leere Datei direkt im Log-Verzeichnis und nur einmal je Tag (Ziel existiert → nichts tun).
+     */
+    public static function rotateErrorLog(string $logDir, string $errorLogFile, string $date): bool
+    {
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) !== 1 || !is_file($errorLogFile) || is_link($errorLogFile)) {
+            return false;
+        }
+
+        $name = basename($errorLogFile);
+        if (preg_match('/^([a-z0-9_.-]+)\.log$/', $name, $matches) !== 1 || preg_match('/-\d{4}-\d{2}-\d{2}$/', $matches[1]) === 1) {
+            return false;
+        }
+
+        $dir = realpath(dirname($errorLogFile));
+        if ($dir === false || $dir !== realpath(rtrim($logDir, '/\\'))) {
+            return false;
+        }
+
+        clearstatcache(true, $errorLogFile);
+        if ((int) @filesize($errorLogFile) <= 0) {
+            return false;
+        }
+
+        $target = $dir . DIRECTORY_SEPARATOR . $matches[1] . '-' . $date . '.log';
+        if (file_exists($target)) {
+            return false;
+        }
+
+        return @rename($errorLogFile, $target);
     }
 
     private function logFailure(string $area, \Throwable $e): void
