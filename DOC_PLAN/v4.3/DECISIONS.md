@@ -1,14 +1,17 @@
 # 365CMS 4.3: Entscheidungen
 
-| ID | Entscheidung | Erforderlicher Beschluss |
-|---|---|---|
-| D43-01 | CLI-Unterbefehle | Namen, Exitcodes, JSON/Text, Idempotenz und Schreibschutz |
-| D43-02 | CLI-Rechte | ausführender OS-Benutzer, Admin-Audit, Bestätigung destruktiver Befehle |
-| D43-03 | Secret-Eingabe | Prompt, Environment, Datei-Descriptor; Log-/History-Vermeidung |
-| D43-04 | Alert-Ereignis | Schwere, Quelle, Deduplizierungsschlüssel und redigierter Kontext |
-| D43-05 | Alert-Kanäle | Mail, Webhook, Admin, optional externe Senke; Cooldown und Fehlerverhalten |
-| D43-06 | Worker-Vertrag | Cron/Admin/CLI-Sperren, Fortschritt, Timeout und Wiederaufnahme |
-| D43-07 | 4.4-Grenze | keine Custom-Field-, Sprach-, Preview- oder Integrationsschema-Migration in 4.3 |
+> **Stand:** 2026-12-08 | **Status:** W0 abgeschlossen, alle Entscheidungen D43-01 … D43-07 festgelegt
+> Änderungen an einer Entscheidung nur mit neuem Datum in dieser Tabelle und Anpassung der betroffenen Spezifikation.
+
+| ID | Thema | Entscheidung | Begründung | Festgelegt in |
+|---|---|---|---|---|
+| D43-01 | CLI-Unterbefehle | Namensschema `<bereich>:<aktion>`; 4.3.0 liefert `system:health`, `schema:status|update`, `cache:clear`, `cron:run`, `queue:status|work|release-stale`, `search:reindex`, `backup:create|list|verify`, `retention:run`, `user:create`, `user:reset-password`, `alerts:list|test|resolve`. Text als Vorgabe, `--json` mit genau einem Objekt. Exitcodes 0/1/2/3/69/75/77. **Kein** Restore, Löschen von Benutzern, Plugin-/Theme-/Core-Installation, SQL oder Einstellungs-Schreiben in 4.3. | deckt die W2-Prioritäten ab; Exitcode 75 ist bereits in `cron.php` eingeführt; die ausgeschlossenen Befehle brauchen ein eigenes Rückfallkonzept | [SPEC-CLI §3–4](SPEC-CLI.md#3-ausgabe-und-exitcodes) |
+| D43-02 | CLI-Rechte | Wer die Shell des Webspace-Benutzers hat, ist Betreiber; es gibt keine zusätzliche CMS-Anmeldung. `root` wird ohne `--allow-root` abgelehnt; abweichender Besitzer von `config.php` erzeugt eine Warnung. Jeder Schreibbefehl wird mit `source=cli` und OS-Benutzer auditiert. Destruktive Befehle brauchen `--yes` oder eine Terminal-Bestätigung. | Shell-Zugriff erlaubt ohnehin das Lesen von `config.php`; eine CMS-Anmeldung in der CLI wäre Scheinsicherheit und würde Passwörter in Skripte zwingen | [SPEC-CLI §2, §5](SPEC-CLI.md#5-sicherheit) |
+| D43-03 | Secret-Eingabe | Nur `--password-stdin` (Terminal ohne Echo). Keine Passwörter als Argument oder Umgebungsvariable; `--send-link` als Alternative beim Zurücksetzen. | Prozessliste, Shell-History und `/proc/<pid>/environ` sind für andere Benutzer bzw. Protokolle lesbar | [SPEC-CLI §5](SPEC-CLI.md#5-sicherheit) |
+| D43-04 | Alert-Ereignis | `AlertEvent` mit Schlüssel `<quelle>.<ereignis>[:<ausprägung>]` (≤ 120), Schwere `info`/`warning`/`critical`, Quelle, Titel, Meldung, redigierter Kontext (≤ 4 KB). Deduplizierung je Schlüssel in `alert_state`; Erhöhung der Schwere umgeht den Cooldown. | drei Stufen genügen und lassen sich 1:1 auf Admin-Hinweise abbilden; ein Schlüssel je Ursache ermöglicht Entwarnung | [SPEC-ALERTING §2, §4](SPEC-ALERTING.md#2-ereignis) |
+| D43-05 | Alert-Kanäle | Mail (Warteschlange, Direktversand bei `critical` und gestörter Warteschlange), Webhook (`alert.raised`, `alert.resolved`), Admin-Hinweis bis Bestätigung. Cooldown 240/60/15 min je Schwere, globale Bremse 30 Mails/h. Externe Senken (Slack, Teams, PagerDuty) nur über Webhook, nicht als eigene Kanäle. Kanalfehler lösen keinen Alert aus. | vorhandene, signierte Webhooks decken externe Dienste ab, ohne neue Zugangsdaten im Core | [SPEC-ALERTING §5](SPEC-ALERTING.md#5-kanäle-d43-05) |
+| D43-06 | Worker-Vertrag | `OperationResult` (sieben Status mit fester Abbildung auf HTTP und Exitcode), `OperationLock` (bestehende Cron-Sperrdateien plus `backup`, `schema-update`, `search-reindex`, `retention`), `Preflight` (Update-Sperre, DB, Schema, Schreibrechte, Plattform, Wartung). Keine persistente Fortschrittstabelle; Batches sind idempotent und setzen bei erneutem Aufruf fort. | schließt die Lücke paralleler Backups/Retention aus Admin und Cron mit minimalem Code; `cron.php` bleibt kompatibel | [SPEC-WORKER](SPEC-WORKER.md) |
+| D43-07 | 4.4-Grenze | Schema v28 enthält ausschließlich `alert_state` und die Capability `alerts.manage`. Keine Feld-, Sprach-, Vorschau- oder Integrationsschema-Änderung in 4.3. V43-06 (Konfigurations-Snapshots) wird nicht in 4.3 umgesetzt und mit Config-as-Code in 4.4 neu bewertet. | Vorab-Migrationen ohne Verbraucher erzeugen Upgrade-Risiko ohne Nutzen | [CATALOG.md](CATALOG.md) |
 
 Die früher vorgesehenen Entscheidungen zu Custom Fields, N-Sprachen, Live Preview
-und Managed API liegen jetzt in [../v4.4/DECISIONS.md](../v4.4/DECISIONS.md).
+und Managed API liegen in [../v4.4/DECISIONS.md](../v4.4/DECISIONS.md).

@@ -2,6 +2,7 @@
 > **Stand:** 2026-11-23 | **Ziel-Version:** ~~4.1.0~~ → **4.3.0** (verschoben am 15.11.2026) | **Status:** Spezifikation, **Umsetzung in 4.3.0** (CLI und Alerting; Webhook-Ereignis `alert.raised`, Hook `cms_alert_raised`) | **Übersicht:** [README.md](README.md)
 > **Dokumentenklasse:** Historische 4.1.0-Baseline; aktueller Produktstand ist 4.2.0 / Schema v27. Siehe [../STATUS.md](../STATUS.md).
 > **Offener Status:** 🟡 CLI und Alerting sind verbindlich nach 4.3.0 verschoben.
+> **Maßgeblich seit 08.12.2026:** [v4.3/SPEC-CLI.md](../v4.3/SPEC-CLI.md), [v4.3/SPEC-ALERTING.md](../v4.3/SPEC-ALERTING.md), [v4.3/SPEC-WORKER.md](../v4.3/SPEC-WORKER.md). Dieses Dokument bleibt als Baseline; bei Abweichungen gelten die 4.3-Spezifikationen.
 
 ## English (summary)
 

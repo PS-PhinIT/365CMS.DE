@@ -1,6 +1,6 @@
 # 365CMS 4.3: Quellen
 
-> **Abrufstand:** 2026-11-23
+> **Abrufstand externe Quellen:** 2026-11-23 | **Lokale Evidenz geprüft:** 2026-12-08 (`main` nach `12701b8`)
 
 ## Lokale Planungsquellen
 
@@ -15,6 +15,20 @@
 | [../../DOC/core/STATUS.md](../../DOC/core/STATUS.md) | Laufzeitstand 4.2.0 |
 | [../../DOC/core/DATABASE-SCHEMA.md](../../DOC/core/DATABASE-SCHEMA.md) | Schema-v27-Vertrag |
 | [../../Changelog.md](../../Changelog.md) | ausgelieferte Funktionen und Korrekturen |
+| [../audit/AUDIT-KATALOG-4.2.0.md](../audit/AUDIT-KATALOG-4.2.0.md) | AP-12 (Cron/Queues), AP-18 (`cli.php` nur CLI) als Prüfmaßstab |
+
+## Code-Evidenz für die Spezifikationen
+
+| Stelle | Verwendet in |
+|---|---|
+| `CMS/cron.php` (Update-Sperre, Exitcode 75, Token-Web-Modus) | [SPEC-CLI §1–2](SPEC-CLI.md) |
+| `CMS/core/Services/CronRunnerService.php` (`.cron-run.lock`, `.cron-mail.lock`, `WEB_TIME_LIMIT_SECONDS`, `recordRunStatus()`) | [SPEC-WORKER §1, §3](SPEC-WORKER.md), [SPEC-ALERTING §3](SPEC-ALERTING.md) |
+| `CMS/core/Services/SecurityAlertService.php` (Schwellen, Cooldown, `maskIpAddress()`) | [SPEC-ALERTING §1, §6](SPEC-ALERTING.md) |
+| `CMS/core/Services/AdminNoticeService.php` (`registerCheck()`, `makeNotice()`) | [SPEC-ALERTING §5](SPEC-ALERTING.md) |
+| `CMS/core/Services/Webhooks/WebhookService.php` (`EVENTS`, `dispatch()`, `cms_webhook_endpoint_disabled`) | [SPEC-ALERTING §1, §3, §5](SPEC-ALERTING.md) |
+| `CMS/core/AuditLogger.php` (`log()` mit Sitzungsbenutzer) | [SPEC-CLI §1, §5](SPEC-CLI.md) |
+| `CMS/core/Database.php` (Sitzungszeitzone = PHP-Offset) | [SPEC-ALERTING §4](SPEC-ALERTING.md) |
+| `BackupService`, `DataRetentionService`, `SearchService`, `MailQueueService`, `DatabaseUpdateRunner`, `UserService`, `CacheManager`, `OpcacheWarmupService` (öffentliche Methoden) | [SPEC-CLI §4](SPEC-CLI.md) |
 
 ## Offizielle externe Quellen
 
