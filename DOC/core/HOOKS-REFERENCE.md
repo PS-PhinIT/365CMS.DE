@@ -249,8 +249,8 @@ Vorgesehen, in 4.2.0 nicht ausgelöst (P2): Name, Konstante und Signatur stehen 
 | Hook | Typ | Argumente |
 |---|---|---|
 | `cms_cron_mail_queue` | Action | `$context` |
-| `cms_cron_hourly` | Action | – |
-| `cms_cron_daily` | Action | – |
+| `cms_cron_hourly` | Action | –; jeder Listener läuft einzeln abgesichert: wirft einer, laufen die übrigen weiter, der Fehler steht im Log-Kanal `cron` und der Cron-Lauf gilt als fehlgeschlagen |
+| `cms_cron_daily` | Action | –; Fehlerbehandlung wie `cms_cron_hourly` |
 | `cms_backup_created` | Action | `string $backupName`; nach jedem erfolgreichen vollen oder Datenbank-Backup |
 | `cms_backup_offsite_uploaded` | Action | `string $backupName, int $bytes`; Offsite-Kopie erfolgreich |
 | `cms_backup_offsite_failed` | Action | `string $backupName, string $error`; Offsite-Kopie fehlgeschlagen, Fehler ohne Zugangsdaten |

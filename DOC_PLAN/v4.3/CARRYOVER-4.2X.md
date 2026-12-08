@@ -19,7 +19,7 @@ Spalte „Braucht“: was zur Prüfung nötig ist und im Repository allein nicht
 | AP-17.2 | Consent: Tracking erst nach Zustimmung | Datenschutz | Browser | – |
 | AP-18.4 | Sicherung und Wiederherstellung praktisch getestet, Offsite, Update-Rückfall | `backup:*`-Befehle, Alarm `backup.*` | Testinstallation, S3-kompatibles Ziel | V43-01, V43-04 |
 | AP-18.5 | Monitoring-, Status- und Fehlerberichte ohne Datenabfluss | `status`, `diagnose`, Alarme | – | V43-05 |
-| AP-20.1 | Mail: TLS, Header-Injection, Warteschlange, Absender-Spoofing | Mail-Kanal der Alarme | SMTP-Testserver | V43-02 |
+| AP-20.1 | **geschlossen 07.12.2026:** TLS (AP-16, Schein-SMTP-Server), Header-Bereinigung, Warteschlange (TMP-AP20-1), Absender nur aus Konfiguration | Mail-Kanal der Alarme | – | V43-02 |
 | AP-20.5 | Externe Dienste: Zeitlimit, Fehlerfall, isolierter Ausfall | Alarmquellen (Offsite, Update-Server) | S3-, Update-Endpunkt-Attrappe | V43-04 |
 | 42X-03 | **geschlossen 07.12.2026:** MariaDB-Prüflauf in der CI (Job „Test-Suiten mit MariaDB 10.11“, grün) | Schema v28 wird auf MariaDB abgenommen | – | – |
 | 42X-06 | Signierte Update-Pakete (Entscheidung, ob 4.2.x oder 4.3) | `update:preflight` prüft Signatur, sobald vorhanden | Schlüsselverteilung | V43-03 |
@@ -32,8 +32,7 @@ Spalte „Braucht“: was zur Prüfung nötig ist und im Repository allein nicht
 | AP-12.7 (Teil) | Admin „Jetzt verarbeiten“ ohne Warteschlangen-Sperre | Sperre `mail-queue` ([WORKER-PREFLIGHT.md](WORKER-PREFLIGHT.md#sperrnamen)) |
 | AP-09.3 (Teil) | keine Sicherung vor Update | `Preflight::run('update')` warnt, `schema:update --backup` |
 | AP-18.4 (Teil) | Sicherung ohne Fehler-Hook | `cms_backup_failed`, Alarm `backup.failed:*` |
-| AP-15.2 (Teil) | Cron bricht bei einem werfenden Callback ab | `doActionIsolated` im Cron |
-| 42X-15 (Teil) | Fehlerisolierung der Hooks | wie oben, für `cms_cron_hourly`/`cms_cron_daily` |
+| AP-15.2 (Teil), 42X-15 (Teil) | Cron-Fehlerisolierung: in 4.2.15 umgesetzt (07.12.2026); 4.3 ergänzt nur den Alarm | Alarm `cron.callback_failed:<hook>` |
 
 ## Unabhängig (blockiert 4.3.0 nicht)
 
@@ -55,7 +54,7 @@ Spalte „Braucht“: was zur Prüfung nötig ist und im Repository allein nicht
 | 42X-04 | Screenreader-Sampling | NVDA/VoiceOver |
 | 42X-05 | Bild-Einbettung im Community-Editor | Browser |
 | 42X-07 | geklärt (07.12.2026): Umfragen nur vorbereitet, Funktion folgt mit Community P2 | – |
-| 42X-08 bis 42X-14 | Regressionsmatrix (Schema, Rollen/SSO, Captcha, Medien, Weiterleitungen, Zahlungen, Community-Datenschutz) | je Zeile |
+| 42X-08 bis 42X-14 | Regressionsmatrix: automatisch abgedeckt und in der CI mit MariaDB grün (07.12.2026), kein Befund; offen nur 42X-11 Pfadvergleich Original/Derivat | Testinstallation (42X-11) |
 
 ## Fortschreibung
 

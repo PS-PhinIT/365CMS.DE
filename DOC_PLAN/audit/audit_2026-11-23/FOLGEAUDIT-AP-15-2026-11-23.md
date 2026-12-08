@@ -47,6 +47,13 @@
 - **Korrektur:** Job läuft im offiziellen Image `semgrep/semgrep:1.186.0` (per Digest festgelegt) mit festen Regelpaketen `p/php`, `p/javascript`, `p/secrets`, ohne Metrik-Übertragung; gebündelte Fremdbibliotheken und Testcode ausgenommen. Ein Abbruch von Semgrep lässt den Job jetzt scheitern. Funde blockieren vorerst nicht, bis sie bewertet sind (siehe 15.7).
 - **Status:** umgesetzt. **Konfidenz:** hoch.
 
+### TMP-AP15-5 · Ein werfender Cron-Listener hält alle übrigen auf (LOW, umgesetzt)
+
+- **Fundstelle:** `CMS/core/Services/CronRunnerService.php`, `runHourlyHooks()` und `runDailyHooks()` (bis 07.12.2026 `Hooks::doAction()`).
+- **Ist-Stand:** Warf ein Listener von `cms_cron_hourly`, lief kein weiterer Listener, und die Ausnahme brach den ganzen Lauf ab, also auch die Mail-Warteschlange nach dem stündlichen Teil und den Feed-Abruf. Bei `cms_cron_daily` fing ein `try` um den ganzen Hook die Ausnahme, die übrigen Listener (Aufbewahrung, Sicherung, Wiedervorlagen) liefen trotzdem nicht. Ein einziges fehlerhaftes Plugin legte so Kernaufgaben still.
+- **Korrektur:** Beide Hooks laufen über `Hooks::doActionIsolated()`: wirft ein Listener, wird er im Kanal `cron` protokolliert (Hook, Ausnahmeklasse), die übrigen laufen weiter, der Schritt meldet `success: false` mit Anzahl. Damit greifen Lauf-Status und Admin-Hinweis wie bisher. Zeitstempel weiter vor den Listenern.
+- **Nachweis:** Auf MariaDB mit zwei Listenern je Hook, der erste wirft: beide zweiten Listener liefen, beide Schritte meldeten einen gescheiterten Listener, zwei Warnungen im Log. Vertragsprüfung der Cron-Reihenfolge angepasst, mit Gegenprobe (Rückbau auf `doAction` wird rot). **Status:** umgesetzt. **Konfidenz:** hoch.
+
 ## Hinweise ohne Änderung
 
 - **INFO-1:** 289 `catch`-Blöcke ohne Behandlung (210 leer, 79 nur Kommentar) sind viele; die meisten schützen Nebenwirkungen (Protokoll, Cache) und sind bewusst leise. Eine Durchsicht sollte die Blöcke um Schreib- und Löschpfade zuerst nehmen.
