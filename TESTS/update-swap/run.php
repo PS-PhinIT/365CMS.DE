@@ -2,6 +2,8 @@
 /**
  * Tests für den Verzeichnistausch beim Core-Update (UpdateService::swapDirectoryContentsWithRollback) ohne Datenbank.
  *
+ * Seit 4.2.9 startet die Suite zusätzlich `signature.php` (42X-06, signierte Core-Update-Pakete).
+ *
  * Aufruf aus dem Repository-Wurzelverzeichnis: php TESTS/update-swap/run.php [-v]
  */
 
@@ -224,6 +226,18 @@ T::run('Fehler beim Tausch stellt den alten Stand vollständig wieder her', stat
     T::same($sourceBefore, swapTestRead($base . '/source'), 'Staging-Inhalt liegt wieder vollständig im Staging');
 
     swapTestRemove($base);
+});
+
+// 42X-06 (4.2.9): signierte Core-Update-Pakete. Eigener Prozess, weil die Prüfungen die Konstanten aus config/app.php je
+// Szenario anders setzen und Mutanten über TESTS/lib/Mutant.php laden (eigenes Skript, damit die Suitenzahl gleich bleibt).
+T::run('42X-06: Signaturprüfung der Core-Pakete (signature.php)', static function (): void {
+    $command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/signature.php') . (T::$verbose ? ' -v' : '');
+    exec($command . ' 2>&1', $output, $exitCode);
+    if ($exitCode !== 0 || T::$verbose) {
+        echo implode(PHP_EOL, $output) . PHP_EOL;
+    }
+    $summary = (string) (preg_grep('/^Bestanden: /', $output) ? array_values(preg_grep('/^Bestanden: /', $output))[0] : '');
+    T::check($exitCode === 0, 'signature.php grün', $summary !== '' ? $summary : 'Exit ' . $exitCode);
 });
 
 T::finish();

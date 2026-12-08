@@ -137,7 +137,8 @@ Container-Aliase: `db`, `logger`, `cache`, `purifier`, `mail`, `settings`, `mail
 | `Payments\PaymentService` | Zahlungen: Stripe/Mollie-Checkout, signierte Webhooks als einzige Quelle, Idempotenz über `payment_events`, Abo-Aktivierung und -Verlängerung ([PAYMENTS.md](../admin/subscription/PAYMENTS.md)) |
 | `Webhooks\WebhookService` | Ausgehende Webhooks: Empfänger mit verschlüsseltem Geheimnis, Warteschlange `webhook_deliveries`, signierte Zustellung im Cron, Wiederholungen, Deaktivieren bei 410/20 Fehlschlägen ([WEBHOOKS.md](../admin/system-settings/WEBHOOKS.md)) |
 | `Backup\OffsiteBackupService` (+ `S3Client`, `S3Config`, `SigV4Signer`) | Offsite-Kopien auf S3-kompatible Ziele: nur verschlüsselte Backups, Multipart, Status `backup_offsite_uploads`, Nachholen per Cron, Aufbewahrung, Verbindungstest; SigV4 ohne SDK |
-| `UpdateService` | Update-Prüfung und -Installation, Systemvoraussetzungen |
+| `UpdateService` | Update-Prüfung und -Installation, Systemvoraussetzungen; Core-Pakete seit 4.2.9 mit Signaturprüfung vor dem Entpacken |
+| `Security\UpdateSignatureVerifier`, `Security\UpdateTrustAnchors` | seit 4.2.9: Ed25519-Signaturen der Core-Update-Pakete (kanonische Nachricht aus Paket, Typ, Version, SHA-256), Vertrauensanker im Code plus `CMS_UPDATE_TRUST_ANCHORS`, Modus `CMS_UPDATE_SIGNATURE_MODE` ([SECURITY.md](SECURITY.md) §8a) |
 | `CronRunnerService`, `CronExpressionAdapter` | Cron-Tasks und -Ausdrücke |
 | `OpcacheWarmupService` | OPcache-Vorwärmen |
 | `AssetOptimizerService` | Asset-Versionierung/Minifizierung |
