@@ -78,7 +78,8 @@ T::run('SEC-410-16/19/23: Passwortvergabe', static function () use ($auditSource
 T::run('SEC-410-20/21/24 und JSON-Konfiguration', static function () use ($auditSource): void {
     $downloads = $auditSource('core/Services/Downloads/DownloadService.php');
     T::check(str_contains($downloads, '$knownLevel = in_array($level, DownloadSettings::ACCESS_LEVELS, true);') && str_contains($downloads, "if (!\$knownLevel) {\n            return self::ACCESS_ROLE;"), 'Downloads: unbekannte Zugriffsstufe sperrt');
-    T::check(str_contains($auditSource('admin/modules/downloads/DownloadsModule.php'), "['=', '+', '-', '@', \"\\t\", \"\\r\"]"), 'Download-Statistik: CSV-Formel-Injection abgefangen');
+    // Seit Audit 4.2.0 (AP-20) über die zentrale Prüfung, siehe csv-exports.php
+    T::check(str_contains($auditSource('admin/modules/downloads/DownloadsModule.php'), 'CsvExchange::sanitizeCell('), 'Download-Statistik: CSV-Formel-Injection abgefangen');
     foreach (['admin/views/legal/cookies.php', 'admin/views/legal/data-requests.php', 'admin/views/plugins/marketplace.php'] as $view) {
         $source = $auditSource($view);
         preg_match_all('/<script type="application\/json"[^>]*><\?php echo json_encode\(([^;]+)\); \?><\/script>/', $source, $matches);

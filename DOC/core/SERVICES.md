@@ -82,6 +82,9 @@ Container-Aliase: `db`, `logger`, `cache`, `purifier`, `mail`, `settings`, `mail
 | Service | Aufgabe |
 |---|---|
 | `UserService` | Benutzer-CRUD, Sammelaktionen, Rollen, Statistik |
+| `AccountPrivacyExport` | Schreibt beim Abschließen einer Admin-Auskunft die Kern-Datei mit den Kontodaten (`privacy/account-exports/`, 30 Tage); ohne Konto nur Gast-Kommentare und -Bestellungen. Download nur über geprüften Dateinamen |
+| `UserDataEraser` | Räumt beim endgültigen Löschen eines Kontos die Tabellen ohne Fremdschlüssel auf (Sitzungsregister, Passkeys, SSO-Verknüpfungen, Passwort-Verlauf, Abos samt Nutzung, Gruppen, KI-Nutzung); Bestellungen, Rechnungen, Protokolle und Inhalte bleiben |
+| `UserDataExporter` | Liefert für die Selbstauskunft (`MemberService::exportUserData()`) und die Admin-Auskunft (`AccountPrivacyExport`) die Kern-Tabellen ohne eigenen Hook: Kommentare, Favoriten, Benachrichtigungen, Nachrichten, Bestellungen, Abos samt Nutzung, Feed-Abos, Gruppen, SSO-Verknüpfungen, Passkeys, Sitzungen und KI-Nutzung. Nur benannte Spalten (keine Sitzungsinhalte, Passkey-Schlüssel oder Anbieter-Kennungen), je Abschnitt höchstens 5 000 Zeilen; Gast-Kommentare und -Bestellungen nur über die bestätigte Adresse |
 | `MemberContentService` | Inhalte eines Mitglieds: `getContentStats()`, `getRecentComments()`, `getFavoritePosts()`, `isFavorite()`, `toggleFavorite()`, `removeFavorite()` |
 | `MemberService` | Profil, Privatsphäre, Datenexport, Löschantrag, Sicherheitsempfehlungen; Request-Cache für `getUserMeta()` (`flushUserMetaCache()`), `getRecentActivity()`, `getMemberOrders()`, `resolveMessageRecipientId()`, `setUserMeta()` |
 | `MessageService` | Nachrichten zwischen Mitgliedern; legt beim Senden eine Benachrichtigung `message` für den Empfänger an |

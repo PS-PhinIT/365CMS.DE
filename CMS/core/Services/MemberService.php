@@ -597,6 +597,27 @@ class MemberService
      */
     public function exportUserData(int $userId): ?array
     {
+        $export = $this->exportCoreUserData($userId);
+        if ($export === null) {
+            return null;
+        }
+        $matchEmail = (string) ($export['_match_email'] ?? '');
+        unset($export['_match_email']);
+        $filtered = \CMS\Hooks::applyFilters('cms_member_export_data', $export, $userId, $matchEmail);
+
+        return is_array($filtered) ? $filtered : $export;
+    }
+
+    /**
+     * Kern-Teil der Auskunft ohne die Daten der Funktionsbereiche (`cms_member_export_data`): Konto, Profilfelder,
+     * Einstellungen und die Kern-Tabellen aus `UserDataExporter`. Genutzt von der Selbstauskunft und der Admin-Auskunft
+     * (`AccountPrivacyExport`). `$matchEmail` null = bestätigte Adresse des Kontos (`matchableEmail`).
+     * Rückgabe enthält `_match_email` (die verwendete Adresse) für den Aufrufer.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function exportCoreUserData(int $userId, ?string $matchEmail = null): ?array
+    {
         $user = $this->db->get_row(
             "SELECT id, username, email, role, status, created_at FROM {$this->prefix}users WHERE id = ?",
             [$userId]
@@ -617,10 +638,13 @@ class MemberService
         // Funktionsbereiche ergänzen ihre Daten der Person (z. B. Formulareingänge, Newsletter-Abonnement).
         // Die Adresse geht nur mit, wenn sie nachweislich bestätigt ist – sonst ließen sich mit einem Konto auf
         // eine fremde Adresse deren anonym erfasste Daten abrufen. Ohne Nachweis ('') zählt nur die user_id.
-        $matchEmail = EmailVerificationService::getInstance()->matchableEmail($userId, (string) ($user->email ?? ''));
-        $filtered = \CMS\Hooks::applyFilters('cms_member_export_data', $export, $userId, $matchEmail);
+        $matchEmail ??= EmailVerificationService::getInstance()->matchableEmail($userId, (string) ($user->email ?? ''));
+        // Audit 4.2.0 (AP-17): Kern-Tabellen ohne eigenen Hook (Kommentare, Favoriten, Benachrichtigungen, Nachrichten,
+        // Bestellungen, Abos, Feed-Abos, Gruppen, SSO, Passkeys, Sitzungen, KI-Nutzung) gehören ebenfalls zur Auskunft.
+        $export += UserDataExporter::collect($this->db->getPdo(), $this->prefix, $userId, $matchEmail);
+        $export['_match_email'] = $matchEmail;
 
-        return is_array($filtered) ? $filtered : $export;
+        return $export;
     }
 
     /**

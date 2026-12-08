@@ -1,51 +1,53 @@
 # 365CMS 4.3: Lieferplan
 
-> **Stand:** 2026-11-23 | **Kernziel:** CLI + Alerting
+> **Stand:** 2026-12-07 | **Kernziel:** CLI + Alerting | **Arbeitspakete:** [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md)
 
 ## W0 – Entscheidungen
 
-- [CLI-Spezifikation](../v4.1/06-CLI-ALERTING.md) gegen 4.2.0-Code verifizieren.
-- Unterbefehle, Rechte, Exitcodes, Audit und Secret-Eingabe freigeben.
-- Alertquellen, Schwere, Deduplizierung, Cooldown und Kanäle freigeben.
-- 4.4-Verträge ausdrücklich als Folgearbeit kennzeichnen; keine Vorab-Migration.
+- [x] CLI-/Alerting-Spezifikation aus [../v4.1/06-CLI-ALERTING.md](../v4.1/06-CLI-ALERTING.md) gegen 4.2.0-Code
+  verifiziert (07.12.2026); Abweichungen in [ARCHITECTURE.md, Ist-Stand](ARCHITECTURE.md#ist-stand-420), neue
+  Fassung in [CLI.md](CLI.md) und [ALERTING.md](ALERTING.md).
+- [ ] Vorschläge D43-01 bis D43-06, D43-08 bis D43-10 in [DECISIONS.md](DECISIONS.md) freigeben.
+- [x] MariaDB-Lauf in der CI (42X-03) vor Beginn von W1 (erledigt 07.12.2026).
+- 4.4-Verträge ausdrücklich als Folgearbeit kennzeichnen; keine Vorab-Migration ([D43-07](DECISIONS.md#d43-07--44-grenze)).
 
-## W1 – Gemeinsamer Betriebsvertrag
+## W1 – Gemeinsamer Betriebsvertrag (W1.1–W1.5)
 
-- CLI-Bootstrap ohne Web-SAPI;
-- Schreib-/Lesebefehl-Klassen;
-- gemeinsamer Preflight für UI, CLI und Cron;
-- standardisierte Statusobjekte und Exitcodes;
-- redigierter Diagnose-Kontext.
+- benannte Sperren unter `cache/locks/`, nachgezogen für Admin-Warteschlange, Datenbank-Update, Sicherung,
+  Löschfristen und Core-Update;
+- gemeinsamer Preflight für Admin, Konsole und Cron (Update-Prüfungen aus `UpdatesModule` verschoben);
+- `RunResult`, `OpsContext` und `Redactor`;
+- Fehlerisolierung im Cron, Hook `cms_backup_failed`, Audit im Datenbank-Update.
 
-**Gate:** Backup-, Update-, Cache-, Queue- und Diagnosepfade sind über CLI und
-Admin konsistent.
+**Gate:** Sicherungs-, Update-, Cache-, Warteschlangen- und Diagnosepfade sind über Konsole und Admin konsistent.
 
-## W2 – CLI-Befehle
+## W2 – Konsole (W2.0–W2.5)
 
-Priorität:
+1. Rahmen: `cli.php`, Parser, Hilfe, Exitcodes, JSON, Audit, root-Sperre, `--no-plugins`, Webserver-Regeln;
+2. `status`, `check`, `diagnose`, Wartung, Cache, Cron, Warteschlange;
+3. Schema, Update-Vorprüfung, Sicherung (erstellen, auflisten, prüfen, Offsite);
+4. Suche, Sitemap, Webhooks, Löschfristen, Konten (mit expliziter Bestätigung, Passwörter nur über STDIN);
+5. `backup:restore` nur nach [D43-08](DECISIONS.md#d43-08--update-und-wiederherstellung-über-die-konsole);
+6. Plugin-Befehle über `cms_cli_commands`.
 
-1. `status`, `check`, `cache`, `cron`, `queue`;
-2. Backup, Restore-Vorprüfung, Datenbank-Update;
-3. ausgewählte Content-/Benutzer-Wartung mit expliziter Bestätigung;
-4. JSON-Ausgabe für CI und Automation.
+Kein Befehl setzt ein Web-Login, Session-Cookie oder Klartext-Passwort als Argument voraus.
 
-Kein Befehl darf ein Web-Login, Session-Cookie oder ungeschütztes Klartext-Passwort
-voraussetzen.
+## W3 – Alerting (W3.0–W3.6)
 
-## W3 – Alerting
-
-- `alert.raised` und normalisiertes Eventobjekt;
-- deduplizierter Zustand, Cooldown und Wiederkehr;
-- Mail/Webhook/Admin-Systemhinweis;
-- Quellzuordnung für Cron, Backup, Update, Mail, Firewall und Speicher;
-- Testfail für Secret-/PII-Lecks.
+- Schema v28 mit `alert_state` und Recht `manage_alerts`;
+- `AlertService` mit Entprellung, Cooldown je Schwere, Mail-Budget, Entwarnung und Rekursionsschutz;
+- Kanäle Mail, Webhook `alert.raised`, Admin-Hinweis; Hook `cms_alert_raised`;
+- Quellen für Cron, Sicherung, Offsite, Update, Schema, Mail-Warteschlange, Sicherheits-Scan, Webhook und Speicher;
+- Admin-Seite *Monitoring → Alarme* und Konsolenbefehle `alerts:*`;
+- Testfälle für Secret- und Personenbezugs-Lecks.
 
 ## W4 – Betriebsabnahme
 
 - erfolgreiche, fehlerhafte, abgebrochene und blockierte Befehle;
 - Datenbankausfall und fehlende Erweiterungen;
-- Queue-Locks und lange Jobs;
-- Alert-Spam, doppelte Kanäle und Kanalfehler;
+- Warteschlangen-Sperren und lange Jobs;
+- Alarmflut, doppelte Kanäle und Kanalfehler;
+- Gate-Punkte aus [CARRYOVER-4.2X.md](CARRYOVER-4.2X.md);
 - Releasepaket, Doku und Changelog.
 
 ## Nach 4.4 verschoben
@@ -61,6 +63,7 @@ voraussetzen.
 |---|---|
 | Sicherheit | Web-SAPI gesperrt, Audit, keine Secrets, bestätigte destruktive Befehle |
 | Zuverlässigkeit | Timeout, Lock, Retry und Teilfehler sind reproduzierbar |
-| Kompatibilität | 4.2.0-Web/Admin/CLI-fremde Installation wird nicht verändert |
-| Tests | `php TESTS/run-all.php` und neue CLI/Alert-Suiten |
+| Kompatibilität | bestehende Aufrufe von `cron.php` und `update.php` (Crontab, Web-Cron, Admin) verhalten sich wie in 4.2.0 |
+| Tests | Gesamtlauf mit den neuen Suiten `cli`, `ops`, `alerting`; MariaDB in der CI ([TEST-PLAN.md](TEST-PLAN.md#freigabe)) |
+| Übernahme | Gate-Punkte aus [CARRYOVER-4.2X.md](CARRYOVER-4.2X.md) geschlossen oder angenommen |
 | Release | Version, Schema, Manifeste und Changelog konsistent |

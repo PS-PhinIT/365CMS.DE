@@ -81,7 +81,10 @@ final class NewsletterMailer
         $unsubscribe = $subscriber !== null ? self::unsubscribeUrl((string) $subscriber['optin_token'], $locale) : NewsletterI18n::url('/newsletter', $locale);
         $vars = self::vars($subscriber ?? [], $locale, $unsubscribe, '');
 
-        return self::replace(self::content($campaign)['html'], $vars, true);
+        // Audit 4.2.0 (AP-04, 04.10): Die Webansicht steht im Layout der öffentlichen Seite. Wie Beiträge und Seiten wird der Inhalt
+        // bei jeder Ausgabe bereinigt, nicht nur beim Speichern: ältere Bestände (Übernahme aus dem früheren Plugin) und direkt
+        // geschriebene Daten liefen sonst ungefiltert in die Seite, geschützt nur durch die CSP.
+        return self::replace(NewsletterRepository::html(self::content($campaign)['html']), $vars, true);
     }
 
     /**

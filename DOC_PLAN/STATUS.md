@@ -1,6 +1,6 @@
 # 365CMS Planungsstand
 
-> **Stand:** 2026-11-23 | **Aktueller Release:** 4.2.0 | **Aktuelles Schema:** v27
+> **Stand:** 2026-12-07 | **Aktueller Release:** 4.2.0 | **Aktuelles Schema:** v27
 
 Dieses Dokument ist die zentrale Statusquelle für alle Pläne und Spezifikationen unter `DOC_PLAN/`.
 Historische Entwurfs-, PR- und Zielversionsangaben in den Unterlagen beschreiben ihren damaligen Stand;
@@ -8,13 +8,14 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 
 ## Gesamtstatus
 
-| Bereich | Status am 23.11.2026 | Nächster Umfang |
+| Bereich | Status am 07.12.2026 | Nächster Umfang |
 |---|---|---|
 | Operative Workflows | ✅ auf 4.2.0 abgeglichen | Nur bei Produktänderungen fortschreiben |
 | Admin-Menü/Profile | ✅ ausgeliefert | Regressionsprüfung bei neuen Admin-Seiten |
 | Integrierte Plugins | ✅ 4.0.0-Parität hergestellt | Abweichungen nur als neue Anforderung behandeln |
 | v4.1 Bereiche 1–5 | ✅ in 4.1.0 ausgeliefert | v26 bleibt historische Schema-Basis |
-| v4.1 Bereich 6: CLI/Alerting | 🟡 für 4.3.0 eingeplant | Zentrale CLI und `alert.raised` |
+| v4.1 Bereich 6: CLI/Alerting | 🟡 für 4.3.0 spezifiziert | Entscheidungen D43-01 bis D43-10 freigeben, dann Umsetzung W1–W4 |
+| Audit 4.2.0 (AP-01 bis AP-20) | 🟡 Prüfberichte vorhanden, Befunde in 4.2.1–4.2.20 | Offene Punkte nach [v4.3/CARRYOVER-4.2X.md](v4.3/CARRYOVER-4.2X.md) |
 | Community P1 | ✅ in 4.2.0 ausgeliefert, Schema v27 | Fehlerbehebungen und Abnahme fortführen |
 | Community P2/P3 | 🟡 offen | Siehe Community-Roadmap |
 | Freigabe-Ablauf (Inhaltsplattform A) | ✅ in 4.1.0 ausgeliefert | Wartung und Erweiterung |
@@ -27,10 +28,14 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 
 ### Release 4.3.0
 
+- [x] Spezifikation von Konsole, Alarmen, Betriebsvertrag, Schema v28, Sicherheit, Tests und Umsetzungsplan
+  ([v4.3/README.md](v4.3/README.md), 07.12.2026).
+- [ ] Entscheidungen D43-01 bis D43-06 und D43-08 bis D43-10 freigeben ([v4.3/DECISIONS.md](v4.3/DECISIONS.md)).
 - [ ] Zentrale CLI `CMS/cli.php` mit sicher freigegebenen Unterbefehlen.
-- [ ] Echtzeit-Alerting mit Hook `alert.raised`.
-- [ ] Betriebs- und Berechtigungskonzept für CLI und Alert-Kanäle.
-- [ ] Automatisierte Tests, Dokumentation und Release-Nachweise für beide Punkte.
+- [ ] Echtzeit-Alerting: Webhook-Ereignis `alert.raised`, Hook `cms_alert_raised`.
+- [ ] Gemeinsame Sperren, Vorprüfung und Laufergebnisse für Konsole, Cron und Admin.
+- [ ] Automatisierte Tests, Dokumentation und Release-Nachweise für alle Punkte.
+- [ ] Gate-Punkte aus der 4.2.x-Linie geschlossen oder angenommen ([v4.3/CARRYOVER-4.2X.md](v4.3/CARRYOVER-4.2X.md)).
 
 ### Inhaltsplattform
 

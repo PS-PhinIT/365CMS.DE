@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: DSGVO-Anfragen (Auskunft & Löschung)
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.0 | **Status:** Stable
+> **Stand:** 2026-12-07 | **Version:** 4.2.0 | **Status:** Stable
 > **Route:** `/admin/data-requests` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_data_requests` | **Core-Modul:** `legal`
 
 ## English (summary)
@@ -18,7 +18,7 @@ Both use a 30-day deadline with a warning 7 days before it expires. Members can 
 
 | Weg | Ergebnis |
 |---|---|
-| Mitglied → `/member/privacy` → „Daten exportieren“ (`privacy_export`) | Sofortiger JSON-Download (`member-export-<id>.json`) über `MemberService::exportUserData()`: keine Admin-Bearbeitung nötig |
+| Mitglied → `/member/privacy` → „Daten exportieren“ (`privacy_export`) | Sofortiger JSON-Download (`member-export-<id>.json`) über `MemberService::exportUserData()`: keine Admin-Bearbeitung nötig. Enthält Konto, Profilfelder und Einstellungen, über `UserDataExporter` Kommentare, Favoriten, Benachrichtigungen, Nachrichten, Bestellungen, Abos, Feed-Abos, Gruppen, SSO-Verknüpfungen, Passkeys (Name, Zeitpunkte), Sitzungen (IP, Browser, Zeitpunkte) und KI-Nutzung (Kontingent-Zähler je Zeitraum), dazu die Bereiche, die sich über `cms_member_export_data` anmelden (Rechnungen, Newsletter, Formulare, Community) |
 | Mitglied → `/member/privacy` → „Konto löschen“ (`privacy_delete_request`) | Datensatz in `cms_privacy_requests` (`type = deletion`, `execute_after = jetzt + 30 Tage`) |
 | Anfrage per E-Mail/Post | Bearbeitung und Dokumentation über diese Seite (Exportanfrage `type = export`) |
 
@@ -36,10 +36,19 @@ Both use a 30-day deadline with a warning 7 days before it expires. Members can 
 | Aktion | Wirkung |
 |---|---|
 | `process` | Status `processing`, Zeitpunkt `processed_at` |
-| `complete` | Status `completed`; löst den Hook `dsgvo_export_data` (`$userId`, `$email`) aus, über den Plugins ihre Daten beisteuern können |
+| `complete` | Status `completed`; schreibt die Kern-Datei mit den Kontodaten (`AccountPrivacyExport`, siehe unten) und löst den Hook `dsgvo_export_data` (`$userId`, `$email`) aus, über den Funktionsbereiche und Plugins ihre eigenen Dateien beisteuern |
 | `reject` | Status `rejected` mit Begründung (`reject_reason`) |
 | `escalate` | Eskalations-E-Mail an die Admin-Adresse über die Mail-Queue |
 | `delete` | Anfrage entfernen |
+
+### Export-Datei mit den Kontodaten
+
+Beim Abschließen einer Auskunft legt `AccountPrivacyExport` eine JSON-Datei `account-<Datum>-<Zeit>-<Kennung>.json` im privaten Speicher (`privacy/account-exports/`) ab. Sie enthält dieselben Kerndaten wie die Selbstauskunft unter `/member/privacy`: Konto, Profilfelder, Datenschutz- und Benachrichtigungs-Einstellungen sowie die Abschnitte aus `UserDataExporter` (Kommentare, Favoriten, Benachrichtigungen, Nachrichten, Bestellungen, Abos, Feed-Abos, Gruppen, SSO-Verknüpfungen, Passkeys, Sitzungen, KI-Nutzung). Passwort-Hashes, Sitzungsinhalte, Passkey-Schlüssel und Anbieter-Kennungen sind nicht enthalten.
+
+- **Ohne Konto** (Anfrage per Post oder E-Mail): Die Datei enthält nur die Abschnitte mit Adressbezug, also Gast-Kommentare und Gast-Bestellungen. Liefert die Adresse nichts, wird keine Datei angelegt; die Erfolgsmeldung nennt dann keinen Dateinamen.
+- **Download:** Die Liste „Export-Dateien: Kontodaten“ unter der Auskunftstabelle zeigt die letzten 20 Dateien. Der Download prüft den Dateinamen gegen ein festes Muster und sendet die Datei mit `Cache-Control: no-store`.
+- **Aufbewahrung:** Dateien werden nach 30 Tagen beim nächsten Export entfernt. Jeder Export wird im Audit-Log als `legal.privacy.account_export` vermerkt.
+- Funktionsbereiche wie Community, Formulare, Newsletter und Rechnungen legen weiterhin eigene Dateien über `dsgvo_export_data` an (siehe unten).
 
 ### Aktionen: Löschung (`scope=deletion`)
 

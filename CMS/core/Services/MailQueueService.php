@@ -542,6 +542,22 @@ class MailQueueService
         $cutoff = date('Y-m-d H:i:s', time() - $lockTimeoutSeconds);
 
         try {
+            // Audit 4.2.0 (AP-20): Ein Job, dessen Versand den Worker hart abbricht (Speicher- oder Zeitlimit, z. B.
+            // durch einen großen Anhang), bleibt auf „processing“ hängen. Freigeben ohne Blick auf die Versuche hieße
+            // endlos wiederholen, und jeder Lauf bräche an derselben Stelle ab. Versuche sind beim Übernehmen gezählt.
+            $poisoned = $this->db->execute(
+                "UPDATE {$this->prefix}mail_queue
+                 SET status = 'failed', locked_at = NULL, available_at = NULL, error_category = 'stale_lock',
+                     last_error = 'Versand mehrfach abgebrochen (Worker beendet), keine weiteren Versuche.'
+                 WHERE status = 'processing' AND locked_at IS NOT NULL AND locked_at < ? AND attempts >= max_attempts",
+                [$cutoff]
+            )->rowCount();
+            if ($poisoned > 0) {
+                $this->logger->warning('Mail-Queue: abgebrochene Jobs ohne verbleibende Versuche endgültig fehlgeschlagen.', [
+                    'jobs' => $poisoned,
+                ]);
+            }
+
             $stmt = $this->db->execute(
                 "UPDATE {$this->prefix}mail_queue
                  SET status = 'pending', locked_at = NULL, available_at = NOW(), error_category = COALESCE(error_category, 'stale_lock'), last_error = COALESCE(last_error, 'Stale Job automatisch freigegeben.')
@@ -549,7 +565,7 @@ class MailQueueService
                 [$cutoff]
             );
 
-            return $stmt->rowCount();
+            return $poisoned + $stmt->rowCount();
         } catch (\Throwable $e) {
             $this->logger->warning('Stale Mail-Queue-Jobs konnten nicht freigegeben werden', [
                 'exception' => $e,

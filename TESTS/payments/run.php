@@ -419,6 +419,9 @@ T::run('Audit 4.1.0: atomarer Zustandswechsel, Wiederholung nach Fehler, Verlän
     $fail['on'] = false;
     T::same(200, $service->handleWebhook('stripe', pyStripeHeaders($body), $body)['status'], 'Wiederholung → 200');
     T::same(['paid', 1], [pyOrderRow($db, $orderId)['status'], count($assigned)], 'Wiederholung bezahlt die Bestellung und weist das Abo zu');
+    $source = pySource('core/Services/Payments/PaymentService.php');
+    T::check(preg_match('/payment_events WHERE id = \\?", \\[\\(int\\) \\$rowId\\]\\);\\s*\\} catch \\(\\\\Throwable \\$cleanup\\) \\{.*?->critical\\(/s', $source) === 1,
+        'Audit 4.2.0 (AP-15): scheitert das Entfernen des Ereignisses, wird das kritisch protokolliert (sonst verwirft die Wiederholung es still)');
 
     // SEC-410-05: Verlängerung mit abweichender Währung steht sichtbar am Ereignis.
     $f['clock']['now'] = PY_NOW + 86400 * 30;

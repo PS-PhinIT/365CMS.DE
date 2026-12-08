@@ -29,6 +29,23 @@ function cms_admin_data_requests_can_mutate(): bool
         && Auth::instance()->hasCapability(CMS_ADMIN_DATA_REQUESTS_WRITE_CAPABILITY);
 }
 
+// DSGVO-Auskunft: Kern-Datei mit Kontodaten (Name streng geprüft, liegt im privaten Speicher).
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && isset($_GET['account_export'])) {
+    $cmsAccountExport = cms_admin_data_requests_can_access() && is_string($_GET['account_export'])
+        ? \CMS\Services\AccountPrivacyExport::exportPath($_GET['account_export'])
+        : null;
+    if ($cmsAccountExport !== null) {
+        header('Content-Type: application/json; charset=utf-8');
+        header('Content-Disposition: attachment; filename="' . basename($cmsAccountExport) . '"');
+        header('Cache-Control: no-store, private');
+        header('X-Content-Type-Options: nosniff');
+        readfile($cmsAccountExport);
+        exit;
+    }
+    header('Location: /admin/data-requests', true, 303);
+    exit;
+}
+
 /** @return array<string, array<string, true>> */
 function cms_admin_data_requests_allowed_actions_by_scope(): array
 {

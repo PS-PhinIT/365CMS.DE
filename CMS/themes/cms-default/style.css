@@ -2597,7 +2597,9 @@ footer, .site-footer { background: var(--ink); color: rgba(255,255,255,.5); marg
   text-decoration: none;
 }
 .skip-link:focus { top: .75rem; }
-.sr-only {
+/* .visually-hidden: gleiche Wirkung (Lockfelder des Kommentarformulars waren ohne diese Regel sichtbar) */
+.sr-only,
+.visually-hidden {
   position: absolute !important;
   width: 1px; height: 1px;
   padding: 0; margin: -1px;

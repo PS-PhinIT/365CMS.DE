@@ -136,7 +136,7 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | `dsgvo_delete_data` | Action | `$userId, $email` (unmittelbar vor der endgültigen Kontolöschung: Plugins löschen hier ihre Daten) |
 | `performance_cache_purged` | Action | `'all', $report` |
 | `performance_cdn_purge_requested` | Action | `$payload` (CDN-Purge durch Plugin) |
-| `cms_data_retention_days` | Filter | `$days`: Tage je Bereich (`page_views`, `core_web_vitals`, `not_found_logs`, `log_files`, `activity_log`, `audit_log`); 0 = nicht löschen, sonst mindestens 7 Tage (Protokolle 90), höchstens 3650 (`DataRetentionService::getRetentionDays()`) |
+| `cms_data_retention_days` | Filter | `$days`: Tage je Bereich (`page_views`, `core_web_vitals`, `not_found_logs`, `log_files`, `activity_log`, `audit_log`, `security_log`); 0 = nicht löschen, sonst mindestens 7 Tage (Protokolle 90), höchstens 3650 (`DataRetentionService::getRetentionDays()`) |
 | `cms_mail_retention_days` | Filter | `array{mail_queue:int, mail_log:int} $days` | Löschfristen der Mail-Warteschlange (Standard 30 Tage) und des Mail-Protokolls (Standard 90 Tage) für `MailRetention`; 0 = nicht löschen, sonst 7 bis 3650 Tage |
 | `cms_feature_usage_retention_days` | Filter | `int $days` | Löschfrist der Nutzungsstatistik (`FeatureUsageService`, Standard 180 Tage); 0 = nie, sonst 7 bis 3650 Tage |
 | `theme_customizer_save` | Action | `$themeSlug, $tab, $sections, $context` |

@@ -1,6 +1,6 @@
 # 365CMS 4.2.x: Katalog
 
-> **Stand:** 2026-11-23 | **Baseline:** 4.2.0 / Schema v27
+> **Stand:** 2026-12-07 | **Baseline:** 4.2.0 / Schema v27
 
 ## A. Verbindliche Restabnahme
 
@@ -8,7 +8,7 @@
 |---|---|---|---|---|---|
 | 42X-01 | MUST | [ ] | Core-Vorlagen gegen das reale externe `cms-phinit`-Theme integrieren und abnehmen | [v4.2/ROADMAP.md](../v4.2/ROADMAP.md), WP-C10 | Community bleibt im Fremd-Theme optisch, barrierefrei und funktional nutzbar; Overrides dokumentiert |
 | 42X-02 | MUST | [ ] | 10.000 Themen / 500.000 Beiträge auf realer MariaDB/MySQL messen | [v4.2/ROADMAP.md](../v4.2/ROADMAP.md), WP-C13 | reproduzierbarer Lastlauf, Abfragebudget, EXPLAIN-Befunde und Schwellenwerte dokumentiert |
-| 42X-03 | MUST | [ ] | MariaDB-Prüflauf in CI verankern | [v4.2/ROADMAP.md](../v4.2/ROADMAP.md), WP-C13 | Schema, Upgrades, Community-Pfade und Zeichensatzkollation gegen MariaDB geprüft |
+| 42X-03 | MUST | [x] | MariaDB-Prüflauf in CI verankern | [v4.2/ROADMAP.md](../v4.2/ROADMAP.md), WP-C13 | Schema, Upgrades, Community-Pfade und Zeichensatzkollation gegen MariaDB geprüft. **Erledigt 07.12.2026:** CI-Job „Test-Suiten mit MariaDB 10.11“ (Workflow `security.yml`) führt alle Suiten mit Datenbank aus, erster Lauf grün; Ausgangsstände für die Upgrade-Prüfung kommen aus den Release-Tags. MySQL 8.0 läuft als Beobachtungsjob mit ([Prüfbericht AP-10](../audit/audit_2026-11-23/FOLGEAUDIT-AP-10-2026-11-23.md)). |
 | 42X-04 | MUST | [ ] | manuelles Screenreader-Sampling dokumentieren | [v4.2/ROADMAP.md](../v4.2/ROADMAP.md), WP-C13 | Start, Forum, Thema, Schreiben, Vorschau, Moderation und Fehlerdialoge mit nachvollziehbarem Protokoll |
 | 42X-05 | SHOULD | [ ] | Bild-Einbettung im visuellen Community-Editor prüfen bzw. schließen | [v4.2/ROADMAP.md](../v4.2/ROADMAP.md), WP-C4 | Upload, bestehender Anhang, Vorschau, Markdown-Quelle und Rechteprüfung funktionieren konsistent |
 
@@ -39,7 +39,9 @@ nicht zwingend mit dem Core-Vertrag verbunden ist.
 
 ### 42X-07 – Umfragen: Ist-Stand und Vertrag eindeutig machen
 
-**Priorität:** MUST · **Status:** VERIFY
+**Priorität:** MUST · **Status:** [x] geklärt am 07.12.2026
+
+**Ergebnis:** Umfragen sind in 4.2.0 nur vorbereitet: Tabellen, Rechte (`poll`, `vote`), Export der eigenen Stimmen, Löschung und Papierkorb. Anlegen, Bearbeiten, Abstimmen und Anzeigen fehlen vollständig. Das ist kein Fehler im Vorhandenen, sondern fehlender Umfang; er bleibt in Community P2 (WP-C15). Die 4.2.0-Ankündigung im Changelog wurde in 4.2.11 richtiggestellt, die beiden Rechte sind in der Oberfläche als „folgt mit Community P2“ gekennzeichnet ([Prüfbericht AP-11, TMP-AP11-1](../audit/audit_2026-11-23/FOLGEAUDIT-AP-11-2026-11-23.md)). Die folgende Prüfliste gilt für die P2-Umsetzung.
 
 Die v27-Tabellen, Berechtigungsprüfungen und Changelog behaupten Umfragen,
 während die Community-Roadmap Umfragen weiterhin unter P2 führt. Vor einem

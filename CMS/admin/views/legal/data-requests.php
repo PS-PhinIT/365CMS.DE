@@ -205,6 +205,18 @@ $dataRequestsConfig = [
                             </tbody>
                         </table>
                     </div>
+                <?php $accountExports = (array) ($privacyData['account_exports'] ?? []); ?>
+                <?php if ($accountExports !== []): ?>
+                <div class="card-body border-top">
+                    <h4 class="mb-2">Export-Dateien: Kontodaten</h4>
+                    <p class="text-secondary small mb-2">Beim Abschließen einer Auskunft entsteht eine Datei mit Konto, Profilfeldern, Einstellungen, Kommentaren, Bestellungen, Abos, Sitzungen, KI-Nutzung und weiteren Kerndaten (ohne Konto: nur Daten zur Adresse). Community, Formulare, Newsletter und Rechnungen legen ihre Dateien in ihrem eigenen Bereich ab. Löschung nach 30 Tagen.</p>
+                    <ul class="list-unstyled mb-0">
+                        <?php foreach (array_slice($accountExports, 0, 20) as $accountExport): ?>
+                        <li><a href="/admin/data-requests?account_export=<?php echo rawurlencode((string) $accountExport['name']); ?>"><code><?php echo htmlspecialchars((string) $accountExport['name'], ENT_QUOTES, 'UTF-8'); ?></code></a> <span class="text-secondary">(<?php echo htmlspecialchars((string) $accountExport['created_at'], ENT_QUOTES, 'UTF-8'); ?>)</span></li>
+                        <?php endforeach; ?>
+                    </ul>
+                </div>
+                <?php endif; ?>
                 </div>
             </div>
 
