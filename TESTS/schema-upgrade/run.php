@@ -147,11 +147,33 @@ if ($sqlMode !== '') {
 }
 
 try {
-    // Quellen: aktueller Stand, ausgeliefertes 4.0.0, optional 3.5.x aus dem Git-Tag.
+    // Quellen: aktueller Stand, ausgelieferte Pakete 4.0.0, 4.1.8 und 4.2.0 (sonst Git-Tags), optional 3.5.x aus dem Git-Tag.
     $copyTree($repo . '/CMS', $tmp . '/v41');
     $zip = new ZipArchive();
     $sources = [];
-    if ($zip->open($repo . '/RELEASE/365CMS-4.0.0-full.zip') === true) {
+    // 42X-08: Ausgangspakete. Liegt ein Paket nicht mehr unter RELEASE/ (seit 4.2.0 nur der aktuelle Stand), kommt es aus dem Commit
+    // vor seiner Löschung, geprüft gegen die SHA256SUMS desselben Commits. Ein flacher Checkout (CI) hat die Historie nicht: dann
+    // 4.0.0 aus dem Git-Tag, 4.1.8 entfällt mit Hinweis.
+    $releasePackage = static function (string $version) use ($repo, $tmp): ?string {
+        $file = $repo . '/RELEASE/365CMS-' . $version . '-full.zip';
+        if (is_file($file)) {
+            return $file;
+        }
+        $git = 'git -C ' . escapeshellarg($repo) . ' ';
+        $deletedIn = trim((string) shell_exec($git . 'log -1 --format=%H --diff-filter=D -- ' . escapeshellarg('RELEASE/365CMS-' . $version . '-full.zip') . ' 2>/dev/null'));
+        if (preg_match('/^[0-9a-f]{40}$/', $deletedIn) !== 1) {
+            return null;
+        }
+        $target = $tmp . '/365CMS-' . $version . '-full.zip';
+        @mkdir($tmp, 0755, true);
+        shell_exec($git . 'show ' . escapeshellarg($deletedIn . '^:RELEASE/365CMS-' . $version . '-full.zip') . ' > ' . escapeshellarg($target) . ' 2>/dev/null');
+        $sums = (string) shell_exec($git . 'show ' . escapeshellarg($deletedIn . '^:RELEASE/365CMS-' . $version . '-SHA256SUMS.txt') . ' 2>/dev/null');
+        $expected = preg_match('/^([0-9a-f]{64})\s+365CMS-' . preg_quote($version, '/') . '-full\.zip$/m', $sums, $match) === 1 ? $match[1] : '';
+
+        return is_file($target) && $expected !== '' && hash_equals($expected, (string) hash_file('sha256', $target)) ? $target : null;
+    };
+    $package400 = $releasePackage('4.0.0');
+    if ($package400 !== null && $zip->open($package400) === true) {
         $zip->extractTo($tmp . '/v40');
         $zip->close();
         $sources['4.0.0 (v25)'] = $tmp . '/v40/365CMS-4.0.0/CMS';
@@ -164,11 +186,36 @@ try {
         }
     }
     // Schritt v26 → v27 (Community-Modul): das zuletzt ausgelieferte Paket vor der Schema-Anhebung.
-    if ($zip->open($repo . '/RELEASE/365CMS-4.1.8-full.zip') === true) {
+    $package418 = $releasePackage('4.1.8');
+    if ($package418 !== null && $zip->open($package418) === true) {
         $zip->extractTo($tmp . '/v418');
         $zip->close();
         $sources['4.1.8 (v26)'] = $tmp . '/v418/365CMS-4.1.8/CMS';
     }
+    // 42X-08: Update von 4.2.0 (v27, gleiche Marke) auf den aktuellen Stand: das ausgelieferte Paket, sonst der Git-Tag V4.2.0.
+    $package420 = $releasePackage('4.2.0');
+    if ($package420 !== null && $zip->open($package420) === true) {
+        $zip->extractTo($tmp . '/v420');
+        $zip->close();
+        if (is_dir($tmp . '/v420/365CMS-4.2.0/CMS')) {
+            $sources['4.2.0 (v27)'] = $tmp . '/v420/365CMS-4.2.0/CMS';
+        }
+    }
+    if (!isset($sources['4.2.0 (v27)']) && trim((string) shell_exec('git -C ' . escapeshellarg($repo) . ' rev-parse -q --verify V4.2.0 2>/dev/null')) !== '') {
+        @mkdir($tmp . '/v420tag', 0755, true);
+        shell_exec('git -C ' . escapeshellarg($repo) . ' archive V4.2.0 CMS | tar -x -C ' . escapeshellarg($tmp . '/v420tag'));
+        if (is_dir($tmp . '/v420tag/CMS')) {
+            $sources['4.2.0 (v27)'] = $tmp . '/v420tag/CMS';
+        }
+    }
+    T::run('Ausgangsstände für die Upgrade-Prüfung', static function () use ($sources): void {
+        foreach (['4.0.0 (v25)', '4.1.8 (v26)', '4.2.0 (v27)'] as $label) {
+            if (!isset($sources[$label])) {
+                T::info('übersprungen: Ausgangsstand ' . $label . ' weder als Paket unter RELEASE/ (oder in der Git-Historie) noch als Git-Tag vorhanden');
+            }
+        }
+        T::check(true, 'vorhanden: ' . implode(', ', array_keys($sources)));
+    });
     $tagCheck = (string) shell_exec('git -C ' . escapeshellarg($repo) . ' rev-parse -q --verify V3.5.00 2>/dev/null');
     if (trim($tagCheck) !== '') {
         @mkdir($tmp . '/v35', 0755, true);
@@ -240,7 +287,8 @@ try {
             // Rolle „moderator“ bleiben, wie sie sind.
             // role_permissions legt erst der Core der jeweiligen Version an (4.0.0: lazy); gleiche Definition wie roles.php.
             $pdo->exec("CREATE TABLE IF NOT EXISTS `{$db}`.cms_role_permissions (id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, role VARCHAR(50) NOT NULL, capability VARCHAR(100) NOT NULL, granted TINYINT(1) NOT NULL DEFAULT 0, UNIQUE KEY uk_role_cap (role, capability)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
-            $pdo->exec("INSERT INTO `{$db}`.cms_role_permissions (role, capability, granted) VALUES ('member', 'community.participate', 0), ('moderator', 'community.moderate', 0), ('moderator', 'comments.view', 1)");
+            // Ab 4.2.0 hat der alte Code die Rechte schon eingetragen: dann ist das der ausdrückliche Entzug durch den Betreiber.
+            $pdo->exec("INSERT INTO `{$db}`.cms_role_permissions (role, capability, granted) VALUES ('member', 'community.participate', 0), ('moderator', 'community.moderate', 0), ('moderator', 'comments.view', 1) ON DUPLICATE KEY UPDATE granted = VALUES(granted)");
 
             $boot = $step($tmp . '/v41', $db, 'boot');
             T::same($target, $boot['schema'] ?? '', 'erster Request hebt die Schema-Marke auf ' . $target);
@@ -277,6 +325,45 @@ try {
             $step($tmp . '/v41', $db, 'update');
             T::same($upgraded, $structure($db), 'zweites Datenbank-Update ändert nichts (idempotent)');
             T::same($before, $communityCapabilities($pdo, $db), 'zweites Datenbank-Update ändert die Rechte nicht (einmalig)');
+        });
+    }
+
+    // 42X-08 Rückfall: Nach dem Update wird der alte Code zurückgespielt (Code-Rollback ohne Datenbank-Rücksicherung). Der alte Code darf
+    // die höhere Marke nicht überschreiben und die Struktur nicht verändern; sein Datenbank-Update verweigert einen Schema-Downgrade
+    // (v26) bzw. läuft ohne Änderung (v27). Danach findet der aktuelle Code nichts Fehlendes.
+    foreach (['4.1.8 (v26)', '4.2.0 (v27)'] as $label) {
+        if (!isset($sources[$label])) {
+            continue;
+        }
+        T::run('Rückfall auf den Code von ' . $label . ' nach dem Update auf ' . $target, static function () use ($createDb, $step, $tmp, $prefix, $pdo, $sources, $label, $target, $structure, $communityCapabilities): void {
+            $db = $prefix . 'rollback' . preg_replace('/[^0-9]/', '', strstr($label, ' ', true) ?: $label);
+            $createDb($db);
+            $old = $step($sources[$label], $db, 'install');
+            T::same([], $old['install_errors'] ?? ['?'], $label . ': Ausgangsstand installiert');
+            $pdo->exec("INSERT INTO `{$db}`.cms_posts (title, slug, content, status, author_id, created_at, published_at) VALUES ('Vor dem Update', 'rb-1', '{}', 'published', 1, NOW(), NOW())");
+            $update = $step($tmp . '/v41', $db, 'update');
+            T::check(!empty($update['success']), 'Datenbank-Update auf ' . $target . ' meldet Erfolg', (string) ($update['message'] ?? ''));
+            $upgraded = $structure($db);
+            $rights = $communityCapabilities($pdo, $db);
+
+            $boot = $step($sources[$label], $db, 'boot');
+            T::same($target, $boot['schema'] ?? '', 'alter Code: Schema-Marke bleibt ' . $target);
+            T::same([], $boot['errors'] ?? ['?'], 'alter Code: erster Request ohne Fehler im Log');
+            T::same($upgraded, $structure($db), 'alter Code verändert die Struktur nicht');
+            $oldUpdate = $step($sources[$label], $db, 'update');
+            if (str_contains($label, '(v26)')) {
+                T::check(empty($oldUpdate['success']) && str_contains((string) ($oldUpdate['message'] ?? ''), 'Downgrade'), 'altes Datenbank-Update verweigert den Schema-Downgrade', (string) ($oldUpdate['message'] ?? ''));
+            } else {
+                T::check(!empty($oldUpdate['success']), 'Datenbank-Update des alten Codes (gleiche Marke) meldet Erfolg', (string) ($oldUpdate['message'] ?? ''));
+            }
+            T::same($target, (string) $pdo->query("SELECT option_value FROM `{$db}`.cms_settings WHERE option_name = 'db_schema_version'")->fetchColumn(), 'Marke nach dem alten Datenbank-Update unverändert ' . $target);
+            T::same($upgraded, $structure($db), 'altes Datenbank-Update verändert die Struktur nicht');
+            T::same($rights, $communityCapabilities($pdo, $db), 'Rechte community.* unverändert');
+            T::same(1, (int) $pdo->query("SELECT COUNT(*) FROM `{$db}`.cms_posts WHERE slug = 'rb-1'")->fetchColumn(), 'Bestandsdaten erhalten');
+
+            $status = $step($tmp . '/v41', $db, 'status');
+            T::same([], $status['missing'] ?? ['?'], 'aktueller Code danach: Integritätsprüfung, nichts fehlt');
+            T::same(false, $status['update_required'] ?? null, 'aktueller Code danach: kein Datenbank-Update nötig');
         });
     }
 
