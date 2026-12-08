@@ -6,6 +6,8 @@ gesamten Bereichs. Es wurden keine Browser, Konten oder Produktivsysteme verwend
 
 **Ergebnis:** Ein Befund (MEDIUM, umgesetzt): Rasterbilder wurden ohne Pixelgrenze dekodiert (Dekompressionsbombe). Die übrigen gelesenen Pfade sind in Ordnung; drei Punkte bleiben teilweise offen.
 
+**Nachtrag 08.12.2026:** 06.7 praktisch gegen MariaDB 10.11 geprüft (Suite `TESTS/backup-restore`, Einzelheiten im [AP-18-Bericht](FOLGEAUDIT-AP-18-2026-11-23.md), Punkt 18.4). Verschlüsselte Backups enthalten keinen Klartext, die Wiederherstellung prüft Prüfsumme und Authentifizierung vor jeder Änderung, manipulierte Archive werden abgelehnt, Offsite gehen nur verschlüsselte Objekte hinaus. Die Befunde zur Wiederherstellung (Zeitstempel, Teil-Restore, Bezeichner) stehen als TMP-AP18-4 bis TMP-AP18-6 im AP-18-Bericht und sind umgesetzt.
+
 ## Prüfpunktmatrix
 
 | ID | Status | Nachweis | Fehlender Nachweis / Folgeschritt |
@@ -16,7 +18,7 @@ gesamten Bereichs. Es wurden keine Browser, Konten oder Produktivsysteme verwend
 | 06.4 Auslieferung | ja | `Range`-Auswertung per Aufruf: `bytes=0-`, `bytes=-5`, `5-2`, `0-0,5-9`, `-0`, Überlauf, Groß-/Kleinschreibung, leere Datei liefern gültige Bereiche oder Fehler (`MediaDeliveryService.php:743–800`, `DownloadSecurity::parseRange`); Dateiname im Header ohne Zeilenumbruch und Anführungszeichen (`:buildSafeFilename`, `DownloadSecurity::contentDisposition`, `AttachmentController::disposition`). | Mehrfachbereiche liefern 416 statt der vollen Datei (zulässig, INFO). |
 | 06.5 Archive, Importe | ja (Stichprobe) | Prüfer mit Anzahl-, Namens-, Größen- und Pfadregeln in `PluginManager.php:743–790`, `UpdateService.php:2011–2040`, `BackupService.php:1712–1760`, `ContentExchangeService.php:598–`, `DocumentationGithubZipSync.php:429–470` (Prüfung in AP-03 gelesen). | Keine präparierten Archive ausgeführt; `cms-importer` nicht geprüft. |
 | 06.6 Kontingente, Verwaiste | offen | Nicht geprüft. | Wettlauf Upload ↔ Zuordnung, Aufräumen nach 24 Stunden (Community). |
-| 06.7 Backups | offen (Teil bestätigt) | Offsite-Aufbewahrung löscht nur Backups aus der eigenen Statustabelle, nie das neueste (`CMS/core/Services/Backup/OffsiteBackupService.php:335–415`); Prüfsummen im Manifest (`BackupService.php:159–175`); Verschlüsselung mit eigenem Kontext (`CryptoService::CONTEXT_BACKUP`); `backups/.htaccess` verweigert den Zugriff. | Wiederherstellung mit manipuliertem Archiv; der Standardpfad liegt im Webroot (nur `.htaccess`), Hinweis im Admin vorhanden (`BackupService.php:2512`), AP-18. |
+| 06.7 Backups | ja, mit Befunden (Nachtrag 08.12.2026) | Offsite-Aufbewahrung löscht nur Backups aus der eigenen Statustabelle, nie das neueste (`CMS/core/Services/Backup/OffsiteBackupService.php:335–415`); Prüfsummen im Manifest (`BackupService.php:159–175`); Verschlüsselung mit eigenem Kontext (`CryptoService::CONTEXT_BACKUP`); `backups/.htaccess` verweigert den Zugriff. Praktisch gemessen (`TESTS/backup-restore`): `.enc`-Dateien ohne Klartext daneben; gekipptes Bit, gekürzte Datei, fehlendes Manifest, Klartext statt `.enc` und veränderte `.enc` mit nachgerechneter Prüfsumme werden vor jeder Änderung abgelehnt; fremder Schlüssel ebenso; Ablage außerhalb des Webroots wird erkannt; Offsite-Kopie (nachgebildetes S3-Ziel) enthält nur verschlüsselte Objekte und lässt sich zurückspielen. Befunde zur Wiederherstellung: TMP-AP18-4 bis TMP-AP18-6 (AP-18-Bericht). | Namen sind Zeitstempel und damit erratbar (AP-18, INFO-7; Schutz über Ablage, Sperre, Verschlüsselung). Echtes S3-Ziel offen (AP-18.4). |
 
 ## Abweichungen
 
@@ -32,4 +34,4 @@ gesamten Bereichs. Es wurden keine Browser, Konten oder Produktivsysteme verwend
 
 PHP 8.3.6 CLI unter Linux. `media-images`, `media-avif`, `media-usage`, `community-uploads`, `s3-backup`, `security`: grün.
 
-**Offen:** 06.6, Teile von 06.5 und 06.7, präparierte Archive und Bilder (Animation, Alpha, 16-Bit) im Browser bzw. mit MariaDB.
+**Offen:** 06.6, Teile von 06.5, präparierte Archive und Bilder (Animation, Alpha, 16-Bit) im Browser bzw. mit MariaDB; zu 06.7 nur noch ein echtes S3-kompatibles Ziel (Nachtrag 08.12.2026).
