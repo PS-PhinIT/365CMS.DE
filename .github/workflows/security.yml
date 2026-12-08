@@ -22,13 +22,22 @@ jobs:
   semgrep:
     name: Semgrep
     runs-on: ubuntu-latest
+    # Die frühere returntocorp/semgrep-action (Semgrep 1.36) brach beim Laden der aktuellen Regeln ab
+    # („invalid rule severity value: MEDIUM“) und meldete trotzdem Erfolg (Audit 4.2.0, AP-15).
+    container:
+      image: semgrep/semgrep:1.186.0@sha256:6e1b04340e60e910fbb4ddbf3c857ab0918f064417ad5ac530014ccb3cf8c8f1
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: returntocorp/semgrep-action@713efdd345f3035192eaa63f56867b88e63e4e5d # v1
-        with:
-          config: auto
+      # Feste Regelpakete statt „auto“ (das setzt Metrik-Übertragung voraus). Gebündelte Fremdbibliotheken
+      # und Testcode sind ausgenommen. Vorerst ohne --error: Die Funde werden zuerst bewertet.
+      - name: Semgrep (PHP, JavaScript, Secrets)
+        run: >-
+          semgrep scan --metrics=off --disable-version-check
+          --config p/php --config p/javascript --config p/secrets
+          --exclude 'CMS/assets' --exclude 'CMS/vendor' --exclude '*/vendor/*' --exclude 'TESTS'
+          --exclude '*.min.js'
 
   trivy-fs:
     name: Trivy Filesystem Scan
@@ -107,4 +116,52 @@ jobs:
           echo "$(grep -c 'No syntax errors' lint.log) Dateien ohne Syntaxfehler"
 
       - name: Test-Suiten (statisch, ohne Datenbank)
+        run: php TESTS/run-all.php
+
+  database-tests:
+    # 42X-03: Schema, Upgrades, Community-Pfade und Zeichensatz gegen eine echte Datenbank. Die Suiten mit
+    # Datenbankbezug laufen nur mit CMS_TEST_DB_* (sonst überspringen sie sich), deshalb ein eigener Job.
+    # MySQL 8.0 ist zur Beobachtung dabei (Audit AP-10) und lässt den Lauf nicht scheitern.
+    name: Test-Suiten mit ${{ matrix.db.name }}
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.db.experimental }}
+    strategy:
+      fail-fast: false
+      matrix:
+        db:
+          - { name: 'MariaDB 10.11', image: 'mariadb:10.11', experimental: false }
+          - { name: 'MySQL 8.0', image: 'mysql:8.0', experimental: true }
+
+    services:
+      db:
+        image: ${{ matrix.db.image }}
+        env:
+          MARIADB_ROOT_PASSWORD: cmstest
+          MYSQL_ROOT_PASSWORD: cmstest
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pcmstest || mariadb-admin ping -h 127.0.0.1 -uroot -pcmstest"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Ausgangsstände für die Upgrade-Prüfung (4.0.0 → v27, 3.5 → 4.x); ohne die Tags überspringt die Suite diese Fälle.
+      - name: Release-Tags für Upgrade-Prüfung
+        run: git fetch --no-tags --depth=1 origin 'refs/tags/V4.0.0:refs/tags/V4.0.0' 'refs/tags/V3.5.00:refs/tags/V3.5.00'
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_mysql, pdo_sqlite, mbstring, intl, gd, zip, sodium
+
+      - name: Test-Suiten mit Datenbank
+        env:
+          CMS_TEST_DB_HOST: 127.0.0.1
+          CMS_TEST_DB_USER: root
+          CMS_TEST_DB_PASS: cmstest
         run: php TESTS/run-all.php

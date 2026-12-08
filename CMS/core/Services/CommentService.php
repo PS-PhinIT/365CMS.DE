@@ -31,6 +31,10 @@ class CommentService
     private const MAX_CONTENT_LENGTH = 5000;
     private const MAX_LIST_LIMIT = 200;
     private const MAX_FILTER_SEARCH_LENGTH = 80;
+    /** Unsichtbare Lockfelder des Kommentarformulars (ausgefüllt = Bot). */
+    public const HONEYPOT_FIELDS = ['comment_hp', 'url'];
+    /** Formularschlüssel der signierten Startzeit: `FormSpamGuard::timestampToken(START_TOKEN_PREFIX . $postId)`. */
+    public const START_TOKEN_PREFIX = 'comment-post|';
     private const FLOOD_WINDOW_MINUTES = 15;
     private const MAX_COMMENTS_PER_WINDOW = 5;
     private const IP_RETENTION_BATCH_SIZE = 500;
@@ -145,7 +149,7 @@ class CommentService
             return false;
         }
 
-        if ($this->isRejectedByAntispam((string) $validatedEmail, $normalizedIp, $authorName, $cleanContent)) {
+        if ($this->isRejectedByAntispam($postId, (string) $validatedEmail, $normalizedIp, $authorName, $cleanContent)) {
             $this->logFailure('comments.create.antispam_rejected', 'Kommentar durch AntiSpam-Regel verworfen.', [
                 'post_id' => $postId,
                 'user_id' => $userId,
@@ -696,11 +700,24 @@ class CommentService
         return $count >= self::MAX_COMMENTS_PER_WINDOW;
     }
 
-    private function isRejectedByAntispam(string $email, string $ipAddress, string $authorName, string $content): bool
+    /**
+     * Honeypots: `comment_hp` und das Lockfeld `url` („Website“, wie in verbreiteten Kommentarformularen), beide unsichtbar.
+     * Die Startzeit zählt nur signiert (`FormSpamGuard::timestampToken('comment-post|<id>')` in `comment_started_at`
+     * oder das signierte Formular-Token anonymer Besucher); eine frei gesendete Zahl oder ein fehlendes Feld setzt
+     * die Mindestzeit nicht mehr außer Kraft.
+     */
+    private function isRejectedByAntispam(int $postId, string $email, string $ipAddress, string $authorName, string $content): bool
     {
+        $honeypot = '';
+        foreach (self::HONEYPOT_FIELDS as $field) {
+            $value = $_POST[$field] ?? '';
+            $honeypot .= is_scalar($value) ? trim((string) $value) : 'x';
+        }
+
         $result = AntispamService::getInstance()->evaluate([
-            'honeypot_value' => (string) ($_POST['comment_hp'] ?? ''),
-            'started_at' => (int) ($_POST['comment_started_at'] ?? 0),
+            'honeypot_value' => $honeypot,
+            'started_at' => $this->signedStartTime($postId) ?? 0,
+            'require_started_at' => true,
             'email' => $email,
             'ip_address' => $ipAddress,
             'author_name' => $authorName,
@@ -710,6 +727,23 @@ class CommentService
         ]);
 
         return !empty($result['rejected']);
+    }
+
+    /** Signierte Startzeit des Formulars oder null (fehlt, gefälscht, abgelaufen oder für einen anderen Beitrag). */
+    private function signedStartTime(int $postId): ?int
+    {
+        foreach (['comment_started_at', 'csrf_token'] as $field) {
+            $value = $_POST[$field] ?? '';
+            if (!is_string($value) || $value === '') {
+                continue;
+            }
+            $time = Forms\FormSpamGuard::verifyTimestamp($value, self::START_TOKEN_PREFIX . $postId);
+            if ($time !== null) {
+                return $time;
+            }
+        }
+
+        return null;
     }
 
 

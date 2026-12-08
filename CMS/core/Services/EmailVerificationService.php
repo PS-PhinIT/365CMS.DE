@@ -271,7 +271,7 @@ final class EmailVerificationService
 
         $clientIp = Security::getClientIp();
         if (!Security::checkDbRateLimit($clientIp, 'email_verify', self::VERIFY_IP_LIMIT, self::VERIFY_IP_WINDOW)) {
-            $this->logger->warning('E-Mail-Bestätigung wegen Rate-Limit geblockt.', ['ip' => $clientIp]);
+            $this->logger->warning('E-Mail-Bestätigung wegen Rate-Limit geblockt.', ['ip' => TrackingService::anonymizeIp($clientIp)]);
             return ['success' => false, 'message' => 'Zu viele Bestätigungsversuche. Bitte versuchen Sie es in einigen Minuten erneut.'];
         }
         Security::recordDbRateLimitAttempt($clientIp, 'email_verify');

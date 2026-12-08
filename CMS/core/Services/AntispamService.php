@@ -12,6 +12,10 @@ if (!defined('ABSPATH')) {
 
 final class AntispamService
 {
+    /** Tage, die ein als Spam markierter Kommentar Absenderadresse bzw. IP für neue Kommentare sperrt. */
+    public const SPAM_MEMORY_EMAIL_DAYS = 180;
+    public const SPAM_MEMORY_IP_DAYS = 14;
+
     private const SETTING_KEYS = [
         'antispam_enabled',
         'antispam_honeypot',
@@ -54,6 +58,10 @@ final class AntispamService
 
         $minimumSeconds = max(0, min(60, (int) ($settings['antispam_min_time'] ?? 0)));
         $startedAt = (int) ($context['started_at'] ?? 0);
+        // Ohne (gültige) Startzeit wäre die Mindestzeit wirkungslos: Bots lassen das Feld einfach weg.
+        if ($minimumSeconds > 0 && $startedAt <= 0 && !empty($context['require_started_at'])) {
+            return $this->rejectAndLog('missing_timestamp', 'Das Formular ist abgelaufen. Bitte laden Sie die Seite neu und senden Sie es erneut.', $context);
+        }
         if ($minimumSeconds > 0 && $startedAt > 0 && time() - $startedAt < $minimumSeconds) {
             return $this->rejectAndLog('minimum_time', 'Bitte warten Sie einen Moment und senden Sie das Formular erneut.', $context);
         }
@@ -65,7 +73,8 @@ final class AntispamService
 
         $content = trim((string) ($context['content'] ?? ''));
         $maxLinks = max(0, min(50, (int) ($settings['antispam_max_links'] ?? 0)));
-        if ($maxLinks > 0 && $this->countLinks($content) > $maxLinks) {
+        // `skip_link_limit`: Aufrufer mit eigener Linkgrenze (Community) – die Zählung ab `www.` würde sie sonst unterlaufen.
+        if ($maxLinks > 0 && empty($context['skip_link_limit']) && $this->countLinks($content) > $maxLinks) {
             return $this->rejectAndLog('max_links', 'Zu viele Links in der Anfrage.', $context);
         }
 
@@ -75,6 +84,10 @@ final class AntispamService
 
         if ($this->matchesSpamBlacklist($email, $ipAddress, $authorName, $content)) {
             return $this->rejectAndLog('blacklist', 'Die Anfrage wurde aus Sicherheitsgründen blockiert.', $context);
+        }
+
+        if (($context['source'] ?? '') === 'comment' && $this->isKnownCommentSpammer($email, $ipAddress)) {
+            return $this->rejectAndLog('known_spammer', 'Die Anfrage wurde aus Sicherheitsgründen blockiert.', $context);
         }
 
         return $this->allow();
@@ -95,8 +108,9 @@ final class AntispamService
             self::SETTING_KEYS
         ) ?: [];
 
+        // Ab Werk aktiv: Ohne gespeicherte Einstellung lief bisher jede Einsendung ungeprüft durch.
         $settings = [
-            'antispam_enabled' => '0',
+            'antispam_enabled' => '1',
             'antispam_honeypot' => '1',
             'antispam_min_time' => '3',
             'antispam_max_links' => '3',
@@ -113,14 +127,75 @@ final class AntispamService
         return $settings;
     }
 
+    /** Links mit Schema, protokollrelative Links in `href` und Adressen ab `www.` ohne Schema. */
+    private const LINK_PATTERN = '~(?:\\bhttps?://|href\\s*=\\s*["\']?//|(?<![\\w./@-])www\\.)~i';
+
+    /** Rechner hinter Links (`https://host`, `//host`, `www.host`), klein geschrieben. */
+    private const LINK_HOST_PATTERN = '~(?:\\bhttps?:|href\\s*=\\s*["\']?)//(?:[^\\s/@"\'<>]*@)?([a-z0-9.-]+)|(?<![\\w./@-])(www\\.[a-z0-9.-]+)~i';
+
     private function countLinks(string $content): int
     {
-        $count = preg_match_all('/https?:\/\//i', $content, $matches);
-        if ($count === false) {
-            return 0;
+        $count = preg_match_all(self::LINK_PATTERN, $content);
+
+        return $count === false ? 0 : $count;
+    }
+
+    /** @return list<string> */
+    private function linkHosts(string $content): array
+    {
+        if (preg_match_all(self::LINK_HOST_PATTERN, $content, $matches, PREG_SET_ORDER) === false) {
+            return [];
         }
 
-        return $count;
+        $hosts = [];
+        foreach ($matches as $match) {
+            $host = strtolower(trim((string) (($match[1] ?? '') !== '' ? $match[1] : ($match[2] ?? '')), '.'));
+            if ($host !== '') {
+                $hosts[$host] = true;
+            }
+        }
+
+        return array_keys($hosts);
+    }
+
+    /** Gleiche Domain oder Subdomain davon (`mail.spam.example` passt zu `spam.example`). */
+    private function hostMatchesDomain(string $host, string $domain): bool
+    {
+        return $host !== '' && $domain !== '' && ($host === $domain || str_ends_with($host, '.' . $domain));
+    }
+
+    /**
+     * Kommentare von Absendern, deren Kommentar die Moderation bereits als Spam markiert hat: gleiche Adresse
+     * (SPAM_MEMORY_EMAIL_DAYS) oder gleiche IP (SPAM_MEMORY_IP_DAYS, kürzer wegen wechselnder und geteilter Adressen).
+     * Wird der Kommentar aus „Spam“ herausgenommen, gilt die Sperre nicht mehr.
+     */
+    private function isKnownCommentSpammer(string $email, string $ipAddress): bool
+    {
+        $conditions = [];
+        $params = [];
+        $email = strtolower(trim($email));
+        if ($email !== '') {
+            $conditions[] = '(LOWER(author_email) = ? AND post_date >= ?)';
+            $params[] = $email;
+            $params[] = date('Y-m-d H:i:s', time() - self::SPAM_MEMORY_EMAIL_DAYS * 86400);
+        }
+        if ($ipAddress !== '') {
+            $conditions[] = '(author_ip = ? AND post_date >= ?)';
+            $params[] = $ipAddress;
+            $params[] = date('Y-m-d H:i:s', time() - self::SPAM_MEMORY_IP_DAYS * 86400);
+        }
+        if ($conditions === []) {
+            return false;
+        }
+
+        try {
+            return (int) ($this->db->get_var(
+                "SELECT COUNT(*) FROM {$this->prefix}comments WHERE status = 'spam' AND (" . implode(' OR ', $conditions) . ')',
+                $params
+            ) ?? 0) > 0;
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     private function matchesSpamBlacklist(string $email, string $ipAddress, string $authorName, string $content): bool
@@ -140,6 +215,7 @@ final class AntispamService
         $haystack = $this->lowerUtf8($authorName . "\n" . strip_tags($content));
         $email = strtolower(trim($email));
         $emailDomain = str_contains($email, '@') ? substr((string) strrchr($email, '@'), 1) : '';
+        $linkHosts = null;
 
         foreach ($rows as $row) {
             $type = (string) ($row->type ?? '');
@@ -156,8 +232,15 @@ final class AntispamService
                 return true;
             }
 
-            if ($type === 'domain' && $emailDomain !== '' && hash_equals(strtolower($value), strtolower($emailDomain))) {
-                return true;
+            if ($type === 'domain') {
+                // Absenderdomain und verlinkte Rechner, jeweils samt Subdomains
+                $domain = strtolower($value);
+                $linkHosts ??= $this->linkHosts($content);
+                foreach ([$emailDomain, ...$linkHosts] as $host) {
+                    if ($this->hostMatchesDomain($host, $domain)) {
+                        return true;
+                    }
+                }
             }
 
             if ($type === 'word' && $this->containsUtf8($haystack, $this->lowerUtf8($value))) {

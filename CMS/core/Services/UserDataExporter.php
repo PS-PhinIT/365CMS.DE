@@ -1,0 +1,105 @@
+<?php
+/**
+ * Sammelt für die Selbstauskunft (`MemberService::exportUserData()`, `/member/privacy`) die Personendaten des Kontos
+ * aus Kern-Tabellen, die kein Funktionsbereich über `cms_member_export_data` beisteuert: Kommentare, Favoriten,
+ * Benachrichtigungen, Nachrichten, Bestellungen, Abos samt Nutzung, Feed-Abos, Gruppen, SSO-Verknüpfungen, Passkeys,
+ * Sitzungen und KI-Nutzung (Zähler je Zeitraum und Anbieter, keine Eingaben).
+ *
+ * Ausgegeben werden nur benannte Spalten. Geheimnisse und technische Schlüssel bleiben draußen (Sitzungs-ID und
+ * -Inhalt, Passkey-Schlüssel, Kennungen beim Zahlungsanbieter). Je Abschnitt höchstens MAX_ROWS Zeilen, neueste zuerst;
+ * gekürzte Abschnitte stehen in `_truncated`. Fehlende Tabellen (Altinstallation, Funktion nie genutzt) werden
+ * übersprungen.
+ *
+ * @package CMSv2\Core\Services
+ */
+
+declare(strict_types=1);
+
+namespace CMS\Services;
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+final class UserDataExporter
+{
+    public const MAX_ROWS = 5000;
+
+    /**
+     * Abschnitt => [Tabelle ohne Präfix, Spalten, Bedingung für das Konto, Bedingung zusätzlich über die bestätigte
+     * E-Mail-Adresse oder null, Sortierspalte]. `?` in den Bedingungen steht für die Konto-ID bzw. die Adresse.
+     */
+    public const SECTIONS = [
+        'comments' => ['comments', ['id', 'post_id', 'author', 'author_email', 'author_ip', 'content', 'status', 'post_date', 'modified_at', 'edited_at'], 'user_id = ?', 'author_email = ?', 'id'],
+        'favorites' => ['favorites', ['post_id', 'created_at'], 'user_id = ?', null, 'id'],
+        'notification_history' => ['notifications', ['type', 'title', 'message', 'url', 'event_count', 'is_read', 'read_at', 'created_at'], 'user_id = ?', null, 'id'],
+        'messages' => ['messages', ['id', 'sender_id', 'recipient_id', 'subject', 'body', 'is_read', 'read_at', 'parent_id', 'created_at'], '(sender_id = ? OR recipient_id = ?)', null, 'id'],
+        'orders' => ['orders', ['order_number', 'plan_id', 'customer_name', 'customer_email', 'forename', 'lastname', 'company', 'email', 'phone', 'street', 'zip', 'city', 'country', 'contact_data', 'notes', 'amount', 'tax_amount', 'total_amount', 'currency', 'status', 'payment_method', 'billing_cycle', 'provider', 'paid_at', 'created_at', 'updated_at'], 'user_id = ?', '(email = ? OR customer_email = ?)', 'id'],
+        'subscriptions' => ['user_subscriptions', ['plan_id', 'status', 'billing_cycle', 'start_date', 'end_date', 'next_billing_date', 'current_period_end', 'cancelled_at', 'provider', 'created_at', 'updated_at'], 'user_id = ?', null, 'id'],
+        'subscription_usage' => ['subscription_usage', ['resource_type', 'current_count', 'last_updated'], 'user_id = ?', null, 'id'],
+        'feed_subscriptions' => ['feeds_subscriptions', ['source_ids', 'frequency', 'daily_mode', 'weekly_day', 'weekly_time', 'language', 'is_active', 'last_sent_at', 'created_at', 'updated_at'], 'user_id = ?', null, 'id'],
+        'groups' => ['user_group_members', ['group_id', 'joined_at'], 'user_id = ?', null, 'id'],
+        'sso_identities' => ['user_identities', ['provider', 'tenant_id', 'subject', 'email_at_link', 'provisioned', 'linked_at', 'last_login_at'], 'user_id = ?', null, 'id'],
+        'passkeys' => ['passkey_credentials', ['name', 'aaguid', 'user_verified', 'created_at', 'last_used_at'], 'user_id = ?', null, 'id'],
+        'sessions' => ['sessions', ['ip_address', 'user_agent', 'created_at', 'last_activity', 'expires_at'], 'user_id = ?', null, 'last_activity'],
+        'ai_usage' => ['ai_quota_usage', ['scope_name', 'period_key', 'provider_id', 'request_count', 'character_count', 'created_at', 'updated_at'], 'user_id = ?', null, 'id'],
+    ];
+
+    /**
+     * Ohne Konto (`$userId` 0, Auskunft per Post oder E-Mail) nur die Abschnitte mit Adressbezug (Gast-Kommentare,
+     * Gast-Bestellungen) über `$matchEmail`.
+     *
+     * @param string $matchEmail bestätigte Adresse des Kontos oder '' (dann zählt nur die Konto-ID)
+     * @return array<string, mixed> Abschnitt => Zeilen; fehlende Tabellen fehlen im Ergebnis
+     */
+    public static function collect(\PDO $pdo, string $prefix, int $userId, string $matchEmail = '', int $maxRows = self::MAX_ROWS): array
+    {
+        $matchEmail = trim($matchEmail);
+        if (($userId <= 0 && $matchEmail === '') || preg_match('/^[A-Za-z0-9_]*$/', $prefix) !== 1) {
+            return [];
+        }
+
+        $maxRows = max(1, $maxRows);
+        $export = [];
+        $truncated = [];
+        foreach (self::SECTIONS as $section => [$table, $columns, $userCondition, $emailCondition, $order]) {
+            if ($userId <= 0) {
+                if ($emailCondition === null) {
+                    continue;
+                }
+                $where = $emailCondition;
+                $params = array_fill(0, substr_count($emailCondition, '?'), $matchEmail);
+            } else {
+                $where = $userCondition;
+                $params = array_fill(0, substr_count($userCondition, '?'), $userId);
+                if ($emailCondition !== null && $matchEmail !== '') {
+                    $where = '(' . $userCondition . ') OR ' . $emailCondition;
+                    $params = array_merge($params, array_fill(0, substr_count($emailCondition, '?'), $matchEmail));
+                }
+            }
+
+            try {
+                $statement = $pdo->prepare(
+                    'SELECT ' . implode(', ', $columns) . ' FROM ' . $prefix . $table
+                    . ' WHERE ' . $where . ' ORDER BY ' . $order . ' DESC LIMIT ' . ($maxRows + 1)
+                );
+                $statement->execute($params);
+                $rows = $statement->fetchAll(\PDO::FETCH_ASSOC);
+            } catch (\PDOException) {
+                continue;
+            }
+
+            if (count($rows) > $maxRows) {
+                $rows = array_slice($rows, 0, $maxRows);
+                $truncated[] = $section;
+            }
+            $export[$section] = $rows;
+        }
+
+        if ($truncated !== []) {
+            $export['_truncated'] = $truncated;
+        }
+
+        return $export;
+    }
+}

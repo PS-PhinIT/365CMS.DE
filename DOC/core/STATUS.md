@@ -42,7 +42,7 @@ Runtime snapshot verified against 4.2.0 on 2026-11-23. The Community module is i
 | KI-Dienste | produktiv (nur Admin, keine Auto-Veröffentlichung) | [../ai/AI-SERVICES.md](../ai/AI-SERVICES.md) |
 | Backups, Updates, Monitoring, Cron | produktiv, mit S3-Offsite-Kopien | [../admin/system-settings/](../admin/system-settings/README.md) |
 | Ausgehende Webhooks | produktiv | [../admin/system-settings/WEBHOOKS.md](../admin/system-settings/WEBHOOKS.md) |
-| Zentrale CLI (`CMS/cli.php`), Echtzeit-Alerting (`alert.raised`) | **geplant für 4.3.0**, Spezifikation freigegeben (08.12.2026) | [../../DOC_PLAN/v4.3/README.md](../../DOC_PLAN/v4.3/README.md) |
+| Zentrale CLI (`CMS/cli.php`), Echtzeit-Alerting (`alert.raised`) | **geplant für 4.3.0**, Planung vollständig, Entscheidungen D43-01 … D43-10 zur Freigabe offen | [../../DOC_PLAN/v4.3/README.md](../../DOC_PLAN/v4.3/README.md) |
 | Community-Modul (Forum, Moderation, Anhänge, Benachrichtigungen) | produktiv; Kernmodul `community`, Schema `v27`, standardmäßig deaktiviert | [../member/COMMUNITY.md](../member/COMMUNITY.md), [../admin/community/README.md](../admin/community/README.md) |
 | JSON-API | lesend + Admin-Listen, Session oder optional Bearer-Token (`JWT_SECRET`) | [API-REFERENCE.md](API-REFERENCE.md) |
 

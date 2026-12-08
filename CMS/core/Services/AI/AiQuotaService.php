@@ -14,6 +14,7 @@ final class AiQuotaService
     private const USER_DAILY_REQUESTS = 'user_daily_requests';
     private const USER_DAILY_CHARACTERS = 'user_daily_characters';
     private const PROVIDER_MONTHLY_REQUESTS = 'provider_monthly_requests';
+    private const LOCK_RETRY_ATTEMPTS = 3;
 
     private Database $db;
     private string $table;
@@ -56,51 +57,7 @@ final class AiQuotaService
             $reservations[] = [self::USER_DAILY_CHARACTERS, $today, $userId, '', 0, $characterCount];
         }
 
-        usort($reservations, static fn (array $left, array $right): int => implode('|', $left) <=> implode('|', $right));
-
-        $pdo = $this->db->getPdo();
-        try {
-            $pdo->beginTransaction();
-
-            foreach ($reservations as [$scope, $period, $reservedUserId, $reservedProviderId, $requests, $characters]) {
-                $this->db->execute(
-                    "INSERT IGNORE INTO {$this->table} (scope_name, period_key, user_id, provider_id, request_count, character_count, updated_at)
-                     VALUES (?, ?, ?, ?, 0, 0, NOW())",
-                    [$scope, $period, $reservedUserId, $reservedProviderId]
-                );
-
-                $row = $this->db->get_row(
-                    "SELECT request_count, character_count
-                     FROM {$this->table}
-                     WHERE scope_name = ? AND period_key = ? AND user_id = ? AND provider_id = ?
-                     FOR UPDATE",
-                    [$scope, $period, $reservedUserId, $reservedProviderId]
-                );
-                $currentValue = $scope === self::USER_DAILY_CHARACTERS
-                    ? (int) ($row->character_count ?? 0)
-                    : (int) ($row->request_count ?? 0);
-                $increment = $scope === self::USER_DAILY_CHARACTERS ? $characters : $requests;
-
-                if ($currentValue + $increment > $limits[$scope]) {
-                    throw new \RuntimeException($this->getLimitMessage($scope));
-                }
-
-                $this->db->execute(
-                    "UPDATE {$this->table}
-                     SET request_count = request_count + ?, character_count = character_count + ?, updated_at = NOW()
-                     WHERE scope_name = ? AND period_key = ? AND user_id = ? AND provider_id = ?",
-                    [$requests, $characters, $scope, $period, $reservedUserId, $reservedProviderId]
-                );
-            }
-
-            $pdo->commit();
-        } catch (\Throwable $e) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
-            }
-
-            throw $e;
-        }
+        $this->reserveRows($reservations, $limits);
     }
 
     /**
@@ -186,14 +143,43 @@ final class AiQuotaService
     {
         usort($reservations, static fn (array $left, array $right): int => implode('|', $left) <=> implode('|', $right));
 
+        // Audit 4.2.0 (AP-19): Gleichzeitige Anfragen teilen sich die Anbieterzeile. Ein Deadlock ist kein
+        // Kontingentfehler; die Reservierung wird kurz wiederholt, bevor die Anfrage scheitert.
+        for ($attempt = 1; ; ++$attempt) {
+            try {
+                $this->reserveRowsOnce($reservations, $limits);
+                return;
+            } catch (\PDOException $e) {
+                if ($attempt >= self::LOCK_RETRY_ATTEMPTS || !self::isDeadlock($e)) {
+                    throw $e;
+                }
+                usleep(random_int(5000, 20000) * $attempt);
+            }
+        }
+    }
+
+    private static function isDeadlock(\PDOException $e): bool
+    {
+        return (string) $e->getCode() === '40001' || (int) ($e->errorInfo[1] ?? 0) === 1213;
+    }
+
+    /**
+     * @param list<array{0:string,1:string,2:int,3:string,4:int,5:int}> $reservations
+     * @param array<string, int> $limits
+     */
+    private function reserveRowsOnce(array $reservations, array $limits): void
+    {
         $pdo = $this->db->getPdo();
         try {
             $pdo->beginTransaction();
 
             foreach ($reservations as [$scope, $period, $reservedUserId, $reservedProviderId, $requests, $characters]) {
+                // ON DUPLICATE KEY sperrt die vorhandene Zeile exklusiv; das frühere Einfügen mit IGNORE nahm eine geteilte Sperre, deren
+                // Hochstufung in der folgenden Sperrabfrage zwei gleichzeitige Reservierungen gegenseitig blockiert.
                 $this->db->execute(
-                    "INSERT IGNORE INTO {$this->table} (scope_name, period_key, user_id, provider_id, request_count, character_count, updated_at)
-                     VALUES (?, ?, ?, ?, 0, 0, NOW())",
+                    "INSERT INTO {$this->table} (scope_name, period_key, user_id, provider_id, request_count, character_count, updated_at)
+                     VALUES (?, ?, ?, ?, 0, 0, NOW())
+                     ON DUPLICATE KEY UPDATE id = id",
                     [$scope, $period, $reservedUserId, $reservedProviderId]
                 );
 

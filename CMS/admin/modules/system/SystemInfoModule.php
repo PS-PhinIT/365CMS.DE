@@ -2006,6 +2006,17 @@ class SystemInfoModule
             $scheduleExpression = '0 * * * *';
         }
         $lastRun = $this->getCronLastRunState($scheduleExpression);
+        // Audit 4.2.0 (AP-13): Der Admin-Hinweis „Cron-Lauf fehlgeschlagen“ führt hierher; die gespeicherte Ursache
+        // (fehlgeschlagene Schritte oder Ausnahmeklasse, nie Meldungstexte) stand bisher auf keiner Seite.
+        $cronSettings = SettingsService::getInstance();
+        if ($cronSettings->getString('cron', 'last_run_status', '') === 'failed') {
+            $failedAt = (int) $cronSettings->getString('cron', 'last_run_at', '0');
+            $lastRun['failure'] = [
+                'at' => $failedAt > 0 ? date('Y-m-d H:i:s', $failedAt) : '',
+                'task' => $cronSettings->getString('cron', 'last_run_task', ''),
+                'error' => $cronSettings->getString('cron', 'last_error', ''),
+            ];
+        }
         $cronToken = (string) ($queueConfig['cron_token'] ?? '');
         $cronWebPath = '/cron.php';
         $cronBaseUrl = defined('SITE_URL') ? rtrim((string) SITE_URL, '/') . $cronWebPath : '';

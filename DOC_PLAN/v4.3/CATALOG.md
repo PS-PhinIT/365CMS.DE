@@ -1,37 +1,28 @@
 # 365CMS 4.3: Releasekatalog
 
-> **Stand:** 2026-12-08 | **Baseline:** 4.2.0 (plus 4.2.x-Audit-Patches) | **Ziel:** 4.3.0 / Schema v28
+> **Stand:** 2026-12-07 | **Baseline:** 4.2.0 | **Ziel:** 4.3.0 / Schema v28
 
 4.3 ist der Betriebsrelease für zentrale Wartung und Alerting. Größere
 Inhalts-, Editor- und API-Funktionen sind nach 4.4.0 verschoben.
 
-Statusspalten: **Spez.** = Spezifikation (✅ freigegeben), **Code** = Umsetzung (`[ ]` offen, `[~]` in Arbeit, `[x]` fertig).
-
 ## Verbindlicher Kern
 
-| ID | Pri. | Spez. | Code | Fähigkeit | Spezifikation | Abnahme |
+| ID | Pri. | Status | Fähigkeit | Abnahme | Spezifikation | Pakete |
 |---|---|---|---|---|---|---|
-| V43-01 | MUST | ✅ | [ ] | Zentrale CLI unter `CMS/cli.php` | [SPEC-CLI.md](SPEC-CLI.md) | sichere Unterbefehle, Web-SAPI-Sperre, Exitcodes, JSON-/Textmodus, Audit |
-| V43-02 | MUST | ✅ | [ ] | Echtzeit-Alerting über `alert.raised` | [SPEC-ALERTING.md](SPEC-ALERTING.md) §2, §4, §5 | Deduplizierung, Cooldown, sichere Kanäle, `alert_state`, Tests |
-| V43-03 | MUST | ✅ | [ ] | Gemeinsames Preflight-/Worker-Modell | [SPEC-WORKER.md](SPEC-WORKER.md) | CLI, Cron und Admin verwenden dieselben Sperren, Limits, Exit-/Statuswerte |
-| V43-04 | SHOULD | ✅ | [ ] | Betriebsreife Alert-Quellen | [SPEC-ALERTING.md](SPEC-ALERTING.md) §3 | Cron, Backup, Update, Mail-Queue, Firewall/Sicherheit, Offsite-Upload, Webhook, Speicher, Schema |
-| V43-05 | SHOULD | ✅ | [ ] | Redigierte Betriebsdiagnostik | [SPEC-ALERTING.md](SPEC-ALERTING.md) §6, [SPEC-CLI.md](SPEC-CLI.md) §5 | Alert-/CLI-Kontext enthält keine Secrets, Tokens oder personenbezogenen Inhalte |
+| V43-01 | MUST | [ ] spezifiziert | Zentrale CLI unter `CMS/cli.php` | sichere Unterbefehle, Web-SAPI-Sperre, Exitcodes 0/1/2/3/4/75, JSON-/Textmodus, Audit mit `source=cli` | [CLI.md](CLI.md) | W2.0–W2.5 |
+| V43-02 | MUST | [ ] spezifiziert | Echtzeit-Alerting: Webhook-Ereignis `alert.raised`, Hook `cms_alert_raised` | Entprellung, Cooldown je Schwere, Mail-Budget, Rekursionsschutz, `alert_state` (v28), Tests | [ALERTING.md](ALERTING.md), [DATA-MODEL.md](DATA-MODEL.md) | W3.0–W3.2, W3.5, W3.6 |
+| V43-03 | MUST | [ ] spezifiziert | Gemeinsames Preflight-/Worker-Modell | CLI, Cron und Admin verwenden dieselben Sperren (`cache/locks/`), Vorprüfungen, Zeitbudgets und `RunResult` | [WORKER-PREFLIGHT.md](WORKER-PREFLIGHT.md) | W1.1–W1.3, W1.5 |
+| V43-04 | SHOULD | [ ] spezifiziert | Betriebsreife Alert-Quellen | Cron (Fehler, Ausfall, Callback), Sicherung (Fehler, Alter), Offsite, Update, Schema, Mail-Warteschlange, Sicherheits-Scan, Webhook, Speicher | [ALERTING.md, Quellen](ALERTING.md#quellen) | W3.3, W3.4 |
+| V43-05 | SHOULD | [ ] spezifiziert | Redigierte Betriebsdiagnostik | Alert-/CLI-Kontext und Diagnosebericht enthalten keine Secrets, Tokens oder personenbezogenen Inhalte | [SECURITY-PRIVACY.md](SECURITY-PRIVACY.md), [ALERTING.md, Kontext](ALERTING.md#kontext) | W1.4 |
 
-## Unterstützende Kandidaten (entschieden)
+## Unterstützende Kandidaten
 
-| ID | Pri. | Entscheidung | Umsetzung |
-|---|---|---|---|
-| V43-06 | – | **OUT für 4.3** (D43-07): Maschinenlesbare Konfigurations-Snapshots werden mit Config-as-Code in 4.4 neu bewertet | – |
-| V43-07 | SHOULD | **angenommen** als `php CMS/cli.php system:health --json` (Ampel je Abschnitt, Exitcode für Monitoring); keine zweite Monitoring-Plattform | Teil von V43-01 |
-| V43-08 | COULD | **angenommen, eingeschränkt**: `system:health --section=performance` liest vorhandene Werte (`PerformanceSafetyNetService`, `CoreWebVitalsService`, Cache-Status); kein neuer Cache-Vertrag | Teil von V43-01, darf entfallen |
-| V43-09 | COULD | bleibt optional: nur kleine, abgegrenzte Community-P2-Teile nach Priorisierung in [STATUS.md](../STATUS.md); keine 4.4-Content-Migration voraussetzen | separat |
-
-## Vorbedingungen aus der 4.2.x-Linie
-
-4.3.0 baut auf dem Stand nach dem Audit 4.2.0 (AP-01 … AP-20, Versionen 4.2.1 … 4.2.20) auf. Offene 4.2.x-Punkte
-(42X-01 … 42X-06, siehe [../v4.2.X/CATALOG.md](../v4.2.X/CATALOG.md)) blockieren 4.3.0 nicht, werden aber nicht in
-4.3 umetikettiert. Ausnahme: Befunde aus AP-09 und AP-18, die `cron.php`, Sperren oder Betriebsdiagnose betreffen,
-werden vor W1 eingearbeitet, weil der Worker-Vertrag darauf aufsetzt.
+| ID | Pri. | Status | Fähigkeit | Grenze |
+|---|---|---|---|---|
+| V43-06 | SHOULD | PROPOSED | Maschinenlesbare Konfigurations-Snapshots | nur Betriebsstatus und nach Freigabe; Secrets bleiben ausgeschlossen. Teilweise durch `status --json` und `diagnose` abgedeckt; eigener Export erst nach Bedarf |
+| V43-07 | SHOULD | PROPOSED | Einheitlicher Diagnose-/Health-Export | keine zweite Monitoring-Plattform. Vorschlag: `status --json --exit-on=` als Monitoring-Schnittstelle, `/health` bleibt minimal |
+| V43-08 | COULD | PROPOSED | Cache-/Query-Budget im CLI-Report | kein neuer Cache-Vertrag; nur beobachtbar machen |
+| V43-09 | COULD | [ ] | Community-P2-Nachlauf | nur kleine, sauber abgegrenzte Moderations-/Benachrichtigungsteile; keine 4.4-Content-Migration voraussetzen |
 
 ## Nach 4.4 verschoben
 
@@ -54,24 +45,18 @@ ersten Marktsichtung nicht als 4.3-Umfang. Maßgeblich sind
 - Live-Preview im Editor;
 - neue Integrationsschlüssel, Client Credentials oder OpenAPI;
 - GraphQL;
-- neue Commerce-, Mitglieder- oder Community-Domänen;
-- Restore, Core-/Plugin-Installation und Einstellungs-Schreiben über die CLI;
-- eigene Kanäle für Slack/Teams/PagerDuty (nur über Webhook).
+- neue Commerce-, Mitglieder- oder Community-Domänen.
 
 ## Abnahme
 
-```bash
-php TESTS/run-all.php
-php TESTS/worker/run.php
-php TESTS/cli/run.php
-php TESTS/alerting/run.php
-php TESTS/schema-v28/run.php
-```
+Testfälle und Freigabekriterien: [TEST-PLAN.md](TEST-PLAN.md). Gesamtlauf aller Suiten einschließlich der neuen
+Suiten `cli`, `ops` und `alerting` auf PHP 8.4 und 8.5, MariaDB-Lauf in der CI.
 
-Zusätzlich (Details in [TEST-PLAN.md](TEST-PLAN.md)):
+Zusätzlich:
 
 - jede Schreiboperation über CLI wird auditiert;
-- Web-Aufruf von `cli.php` wird abgelehnt (PHP und Webserver-Regel);
+- Web-Aufruf von `cli.php` wird abgelehnt;
 - Cron/Admin/CLI teilen Sperr-, Retry- und Zeitbudgetregeln;
-- Alerting ist dedupliziert, gebremst und enthält keine Secrets;
-- der 4.3-Release enthält keine vorbereitende, aber unvollständige 4.4-Schemaänderung.
+- Alerting ist dedupliziert und enthält keine Secrets;
+- der 4.3-Release enthält keine vorbereitende, aber unvollständige 4.4-Schemaänderung;
+- die Gate-Punkte aus [CARRYOVER-4.2X.md](CARRYOVER-4.2X.md) sind geschlossen oder vom Betreiber angenommen.

@@ -111,6 +111,7 @@ class PrivacyRequestsModule
 
         return [
             'requests' => $enrichedRequests,
+            'account_exports' => \CMS\Services\AccountPrivacyExport::listExports(),
             'stats'    => [
                 'total'      => count($requests),
                 'pending'    => $pending,
@@ -177,6 +178,8 @@ class PrivacyRequestsModule
             }
             \CMS\Hooks::doAction('dsgvo_export_data', $request->user_id, $matchEmail);
         }
+        // Audit 4.2.0 (AP-17, INFO-3): Kontodaten des Kerns als eigene Datei (wie die Selbstauskunft, ohne Funktionsbereiche).
+        $accountFile = \CMS\Services\AccountPrivacyExport::handleExport((int) ($request->user_id ?? 0), (string) ($matchEmail ?? ''));
 
         $this->db->update('privacy_requests', [
             'status'       => 'completed',
@@ -194,6 +197,7 @@ class PrivacyRequestsModule
         );
 
         return ['success' => true, 'message' => 'Auskunft erteilt und als abgeschlossen markiert.'
+            . ($accountFile !== '' ? ' Kontodaten: ' . $accountFile . ' (unten unter „Export-Dateien“).' : '')
             . ($emailSkipped ? ' Hinweis: Die Adresse des Kontos war nicht bestätigt – Daten ohne Kontobezug wurden nicht einbezogen.' : '')];
     }
 

@@ -347,8 +347,12 @@ $relatedPosts = ($showRelated && function_exists('meridian_get_related_posts'))
           // Release-Prüfung 4.1.0 (PERF, cache:2): Anonyme Besucher erhalten ein zustandsloses, signiertes Token
           // (HMAC über Beitrags-ID und Ausgabezeit), damit die Beitragsansicht keine Session startet und öffentlich
           // cachebar bleibt. Angemeldete Nutzer behalten das sitzungsgebundene CSRF-Token.
-          if (!$isLoggedInCommentAuthor && class_exists('\\CMS\\Services\\Forms\\FormSpamGuard')) {
-              $commentCsrf = \CMS\Services\Forms\FormSpamGuard::timestampToken('comment-post|' . (int) ($post->id ?? 0));
+          // Signierte Startzeit (Mindestzeit-Prüfung im CommentService); eine frei gesendete Zahl zählt dort nicht.
+          $commentStartedAt = class_exists('\\CMS\\Services\\Forms\\FormSpamGuard')
+              ? \CMS\Services\Forms\FormSpamGuard::timestampToken('comment-post|' . (int) ($post->id ?? 0))
+              : '';
+          if (!$isLoggedInCommentAuthor && $commentStartedAt !== '') {
+              $commentCsrf = $commentStartedAt;
           } elseif (class_exists('\\CMS\\Security')) {
               $commentCsrf = \CMS\Security::instance()->generateToken('comment_' . ($post->id ?? 0));
           }
@@ -357,7 +361,8 @@ $relatedPosts = ($showRelated && function_exists('meridian_get_related_posts'))
            <input type="hidden" name="post_id" value="<?php echo (int) ($post->id ?? 0); ?>">
            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($commentCsrf, ENT_QUOTES, 'UTF-8'); ?>">
            <input type="text" name="comment_hp" value="" tabindex="-1" autocomplete="off" aria-hidden="true" class="visually-hidden">
-           <input type="hidden" name="comment_started_at" value="<?php echo time(); ?>">
+           <div class="visually-hidden" aria-hidden="true"><label>Website <input type="text" name="url" value="" tabindex="-1" autocomplete="off"></label></div>
+           <input type="hidden" name="comment_started_at" value="<?php echo htmlspecialchars($commentStartedAt, ENT_QUOTES, 'UTF-8'); ?>">
            <div class="form-2col">
               <div class="form-field"><label><?php echo esc_html(meridian_t('theme.comments.name')); ?> <span class="form-required">*</span></label><input type="text" name="author" placeholder="<?php echo esc_attr(meridian_t('theme.comments.name_placeholder')); ?>" required maxlength="100" autocomplete="name" value="<?php echo htmlspecialchars($commentFormValues['author'], ENT_QUOTES, 'UTF-8'); ?>"<?php echo $isLoggedInCommentAuthor ? ' readonly' : ''; ?>></div>
               <div class="form-field"><label><?php echo esc_html(meridian_t('theme.comments.email')); ?> <span class="form-required">*</span></label><input type="email" name="email" placeholder="<?php echo esc_attr(meridian_t('theme.comments.email_placeholder')); ?>" required maxlength="200" autocomplete="email" value="<?php echo htmlspecialchars($commentFormValues['email'], ENT_QUOTES, 'UTF-8'); ?>"<?php echo $isLoggedInCommentAuthor ? ' readonly' : ''; ?>></div>

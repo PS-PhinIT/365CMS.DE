@@ -220,7 +220,7 @@ final class EmailChangeService
 
         $clientIp = Security::getClientIp();
         if (!Security::checkDbRateLimit($clientIp, 'email_change_confirm', self::CONFIRM_IP_LIMIT, self::CONFIRM_IP_WINDOW)) {
-            $this->logger->warning('Bestätigung der E-Mail-Änderung wegen Rate-Limit geblockt.', ['ip' => $clientIp]);
+            $this->logger->warning('Bestätigung der E-Mail-Änderung wegen Rate-Limit geblockt.', ['ip' => TrackingService::anonymizeIp($clientIp)]);
             return ['success' => false, 'message' => 'Zu viele Bestätigungsversuche. Bitte versuche es in einigen Minuten erneut.'];
         }
         Security::recordDbRateLimitAttempt($clientIp, 'email_change_confirm');

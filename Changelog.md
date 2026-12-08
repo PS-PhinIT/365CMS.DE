@@ -14,6 +14,174 @@
 
 ---
 
+### v4.2.20 — in Entwicklung (Stand 06.12.2026) - Patch Release (Audit AP-20)
+
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+
+| Version | Typ | Bereich | Beschreibung |
+|---------|-----|---------|--------------|
+| **4.2.20** | 🔎 audit | AP-20 Integrationen und Austausch | **Prüfbericht:** SMTP-Verschlüsselung und Zeitlimits, CSV-Formelschutz in allen Exporten und Sitemaps nur mit veröffentlichten, indexierbaren Inhalten ohne Befund; Hinweise zu SMTP ohne Auto-TLS bei „keine Verschlüsselung“ und zu fünf verschiedenen CSV-Schutzfunktionen. Bericht: [FOLGEAUDIT-AP-20](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-20-2026-11-23.md). |
+| **4.2.20** | 🔴 fix | Mail-Warteschlange | Ein Mail-Job, dessen Versand den Worker hart abbricht (Speicher- oder Zeitlimit, etwa bei großem Anhang), wurde nach dem Lock-Timeout immer wieder freigegeben, ohne die maximale Versuchszahl zu beachten; er lief endlos und brach jeden Queue-Lauf an derselben Stelle ab. Hängende Jobs mit aufgebrauchten Versuchen gelten bei der Freigabe jetzt als endgültig fehlgeschlagen (`stale_lock`). |
+| **4.2.20** | 🛡️ security | CSV-Exporte | Die Exporte für Formulareinsendungen, Newsletter-Abonnenten und Download-Statistik prüften nur das erste Zeichen auf Formelzeichen; führende Leerzeichen und Vollbreiten-Zeichen (`＝＋－＠`) gingen durch. Alle drei nutzen jetzt `CsvExchange::sanitizeCell()` wie die übrigen Exporte (Präfix Tabulator statt `'`). XML-Importe (WordPress, Feeds, OPML) lösen keine externen Entitäten auf; dafür gibt es eine neue Schutzprüfung. |
+
+---
+
+### v4.2.19 — in Entwicklung (Stand 24.11.2026) - Patch Release (Audit AP-19)
+
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+
+| Version | Typ | Bereich | Beschreibung |
+|---------|-----|---------|--------------|
+| **4.2.19** | 🔎 audit | AP-19 KI-Funktionen | **Prüfbericht ohne Codeänderung:** Anbieter-Aufrufe laufen über den SSRF-sicheren HTTP-Client mit Zeitlimit; Prompt-Injection, Quoten und Datenschutz-Richtlinie sind nicht geprüft und im Bericht offen geführt. Bericht: [FOLGEAUDIT-AP-19](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-19-2026-11-23.md). |
+| **4.2.19** | 🔧 fix | KI-Kontingente bei gleichzeitigen Anfragen | Gleichzeitige KI-Anfragen brachen auf MariaDB/MySQL mit Deadlock ab, obwohl das Kontingent frei war (gemessen: 8 parallele Benutzer, 55 bis 62 von 80 Anfragen gescheitert). Zählerzeilen werden jetzt mit exklusiver Sperre angelegt, eine Reservierung nach Deadlock kurz wiederholt. Danach 80 von 80 reserviert, Limits exakt eingehalten. Prompt-Injection-Schutz und Datenweitergabe geprüft, ohne Befund. Bericht: [FOLGEAUDIT-AP-19](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-19-2026-11-23.md), TMP-AP19-1. |
+
+---
+
+### v4.2.18 — in Entwicklung (Stand 06.12.2026) - Patch Release (Audit AP-18)
+
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+
+| Version | Typ | Bereich | Beschreibung |
+|---------|-----|---------|--------------|
+| **4.2.18** | 🔎 audit | AP-18 Betrieb, Härtung, Wiederherstellung | **Prüfbericht, eine Schutzprüfung neu:** Webserver-Sperren (`.htaccess`, nginx-Beispiel), `ABSPATH`-Schutz in 997 von 1 001 PHP-Dateien, `cron.php` und `update.php` ohne Befund; die Mindest-PHP-Version steht in `config.php`, Installer und `Version::MIN_PHP` und wird jetzt per Test gleich gehalten. Sicherung und Wiederherstellung wurden nicht praktisch getestet. Bericht: [FOLGEAUDIT-AP-18](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-18-2026-11-23.md). |
+| **4.2.18** | 🛡️ security | Webserver-Regeln | Editor-Sicherungen mit `~` am Ende (`index.php~`) lieferte Apache als Quelltext aus; die Sperre kannte nur `.bak`, `.old`, `.orig` und ähnliche Endungen. `.htaccess` und das nginx-Beispiel in der Installationsanleitung sperren jetzt auch `~`. Gegen einen laufenden Apache 2.4 mit mod_php nachgemessen, dazu die übrigen Sperren (`config/`, `logs/`, `uploads/*.php` usw.) ohne Befund. |
+
+---
+
+### v4.2.17 — in Entwicklung (Stand 07.12.2026) - Patch Release (Audit AP-17)
+
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+
+| Version | Typ | Bereich | Beschreibung |
+|---------|-----|---------|--------------|
+| **4.2.17** | 🛡️ security | AP-17 Datenschutz und Compliance / Konten, 404-Monitor | **Zwei Datenschutz-Befunde:** (1) Der 404-Monitor speicherte die volle Client-IP, ohne sie irgendwo zu verwenden; sie wird jetzt wie bei Seitenaufrufen und Kommentaren gekürzt (IPv4 letztes Oktett, IPv6 48 Bit). (2) Beim endgültigen Löschen eines Kontos blieben Sitzungsregister, Passkeys, SSO-Verknüpfungen, Passwort-Verlauf, Abos samt Nutzung, Gruppenzuordnung und KI-Nutzung stehen, weil nur `user_meta`, `favorites` und `notifications` per Fremdschlüssel mitgehen. Neue Klasse `UserDataEraser` löscht diese acht Tabellen im Zweig „endgültig löschen“ (Bestellungen, Rechnungen, Protokolle und Inhalte bleiben). Bericht: [FOLGEAUDIT-AP-17](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-17-2026-11-23.md). |
+| **4.2.17** | 🛡️ security | Selbstauskunft | Der Datenexport unter `/member/privacy` ließ Kern-Tabellen ohne eigenen Hook aus: eigene Kommentare, Favoriten, Benachrichtigungen, Nachrichten, Bestellungen, Abos samt Nutzung, Feed-Abos, Gruppen, SSO-Verknüpfungen, Passkeys und Sitzungen. Neue Klasse `UserDataExporter` ergänzt sie mit fest benannten Spalten (keine Sitzungsinhalte, Passkey-Schlüssel oder Anbieter-Kennungen); Gast-Kommentare und Gast-Bestellungen nur über die bestätigte Adresse. |
+| **4.2.17** | 🛡️ security | Löschfristen | Das Sicherheitsprotokoll (IP-Adresse und Browserkennung von Abweisungen durch Firewall, Antispam, Formulare und Community) wurde nur gelöscht, solange die Firewall eingeschaltet war. Neue Regel `security_log` im täglichen Löschlauf (7 Tage, über `cms_data_retention_days` änderbar), sichtbar unter *Rechtliches → Löschfristen*. |
+| **4.2.17** | 🛡️ security | Admin-Auskunft | Beim Abschließen einer Auskunft unter *Rechtliches → Auskunft & Löschen* entsteht jetzt auch eine Datei mit den Kontodaten des Kerns (Konto, Profilfelder, Einstellungen, Kommentare, Bestellungen, Abos, Sitzungen usw.), bisher kamen nur die Dateien der Funktionsbereiche. Ohne Konto enthält sie Gast-Kommentare und Gast-Bestellungen der Adresse. Ablage im privaten Speicher, Download nur im Admin, Löschung nach 30 Tagen. Selbst- und Admin-Auskunft enthalten zusätzlich die KI-Nutzung (Kontingent-Zähler). Die Bereinigung beim endgültigen Löschen ist auf MariaDB nachgeprüft. |
+
+---
+
+### v4.2.16 — in Entwicklung (Stand 06.12.2026) - Patch Release (Audit AP-16)
+
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+
+| Version | Typ | Bereich | Beschreibung |
+|---------|-----|---------|--------------|
+| **4.2.16** | 🔎 audit | AP-16 Drittbibliotheken und Lieferkette | **Prüfbericht:** Der Sicherheits-Workflow (nur Leserechte, Actions auf Commit-SHA gepinnt, keine Secrets) und die Bundles ohne feste externe Aufrufe wurden ohne Befund geprüft; Nach neuen Meldungen von Trivy und `composer audit` wurden drei mitgelieferte Bibliotheken aktualisiert (folgende Zeilen). Die Parser-Bibliotheken (XML, YAML, Markdown, PDF) sind ohne Befund; der Abgleich der übrigen Bundles mit Upstream steht offen. Bericht: [FOLGEAUDIT-AP-16](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-16-2026-11-23.md). |
+| **4.2.16** | 🛡️ security | Mailversand | Mit Verschlüsselung „TLS“ im Mail-Setup ließ sich die verlangte Verschlüsselung durch einen Angreifer zwischen Webserver und SMTP-Server aushebeln: Lehnte er `EHLO` ab, wich die mitgelieferte `symfony/mailer` 8.1.7 auf `HELO` aus und verband sich ohne TLS, SMTP-Passwort und Mails liefen dann im Klartext; hinter die STARTTLS-Antwort geschobene Daten wurden nicht verworfen (CVE-2026-133751, CVE-2026-133755). Aktualisiert auf 8.1.12. |
+| **4.2.16** | 🛡️ security | Bibliotheken | Vorsorglich aktualisiert: DOMPurify 3.4.17 → 3.5.0 (CVE-2026-144292, CVE-2026-140391) und `symfony/serializer` 8.1.11 → 8.1.12 (CVE-2026-133761, CVE-2026-133752; nur über die AI-Plattform genutzt, kein CSV-Import). Manifeste und Lockfiles für die Schwachstellenprüfung sowie die Asset-Dokumentation nachgezogen. |
+
+---
+
+### v4.2.15 — in Entwicklung (Stand 07.12.2026) - Patch Release (Audit AP-15)
+
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+
+| Version | Typ | Bereich | Beschreibung |
+|---------|-----|---------|--------------|
+| **4.2.15** | 🔎 audit | AP-15 Best Practice und Codequalität | **Prüfbericht, drei Dateien entfernt:** Keine implizit nullable Parameter, `strict_types` fast überall; die leeren, nirgends eingebundenen Dateien `admin/views/security/.in.audit.php`, `admin/views/seo/.in.analytics.php` und `admin/views/system/.in.info.php` sind aus dem Paket entfernt. Bericht: [FOLGEAUDIT-AP-15](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-15-2026-11-23.md). |
+| **4.2.15** | 🔧 fix | Zahlungen / Webhooks | Scheiterte nach einem internen Fehler beim Zahlungs-Webhook auch das Entfernen des Ereignisses, blieb das unbemerkt, und die Wiederholung des Anbieters wurde als Duplikat verworfen. Der Fall wird jetzt als kritisch protokolliert (auch im Audit-Log), damit die Bestellung geprüft werden kann. |
+| **4.2.15** | 🛡️ security | Logdateien / Anmeldung | Meldungen der Ratenbegrenzung bei Passwort-Reset, E-Mail-Bestätigung und E-Mail-Änderung schrieben die volle IP-Adresse in die Logdateien. Sie wird jetzt wie bei Seitenaufrufen gekürzt; volle Adressen stehen nur noch im Sicherheitsprotokoll (7 Tage) und im Audit-Log. |
+| **4.2.15** | 🛡️ security | CI / Semgrep | **Statische Sicherheitsprüfung lief nicht:** Die eingestellte `semgrep-action` startete Semgrep 1.36, das an den aktuellen Regeln abbrach, und der Job meldete trotzdem Erfolg. Der Job nutzt jetzt das offizielle Semgrep-Image in fester Version mit den Regelpaketen für PHP, JavaScript und Geheimnisse, ohne Metrik-Übertragung; ein Abbruch lässt ihn scheitern. Erster Lauf: 55 Funde, alle bewertet, keiner ausnutzbar. Trivy geprüft: keine Schwachstellen, keine Geheimnisse. Bericht: [FOLGEAUDIT-AP-15](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-15-2026-11-23.md), TMP-AP15-4. |
+
+---
+
+### v4.2.14 — in Entwicklung (Stand 24.11.2026) - Patch Release (Audit AP-14)
+
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+
+| Version | Typ | Bereich | Beschreibung |
+|---------|-----|---------|--------------|
+| **4.2.14** | ♿ accessibility | AP-14 Barrierefreiheit und Oberfläche / Admin, Mitgliederbereich, Theme | **Erstmals mit laufender Seite und axe-core gemessen.** (1) Farbkontrast: Hilfstexte (`#94a3b8`, `#9ca3af`, `#737373`, `#6b7280`) und helle Abzeichen `bg-*-lt` erreichten 1,8:1 bis 4,4:1 statt 4,5:1 (151 Stellen auf 25 Seiten); die Tokens `--color-text-secondary` und `--color-text-tertiary` waren nirgends definiert und sind es jetzt; neue gemeinsame Datei `assets/css/a11y-contrast.css`. (2) Mitgliederseiten scrollten bei 320 px um 4 px seitlich (Gutter `g-4` gegen 8 px Containerrand). (3) Link auf der Kontaktseite mit 2,8:1 nutzt jetzt `--accent-text`. (4) 27 von 32 Dialogen im Admin hatten keinen zugänglichen Namen; `admin.js` setzt beim Öffnen `aria-labelledby` auf den Titel. Nachmessung: 0 axe-Verstöße auf 23 Seiten; Tabulator-Lauf auf zehn Seiten ohne Befund. Bericht: [FOLGEAUDIT-AP-14](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-14-2026-11-23.md). |
+
+---
+
+### v4.2.13 — in Entwicklung (Stand 07.12.2026) - Patch Release (Audit AP-13)
+
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+
+| Version | Typ | Bereich | Beschreibung |
+|---------|-----|---------|--------------|
+| **4.2.13** | 🔎 audit | AP-13 Fehlende Funktionen, Verweise, Konsistenz | **Prüfbericht, Doku ergänzt:** Hook-Referenz (139 Namen, 8 ohne Eintrag und begründet), Sprachdateien (3 950 Schlüssel, deckungsgleich), `use`-Verweise und Platzhalter ohne Befund. `Media/ImagePixelLimit` steht jetzt in `FILELIST.md` und `CMSFILESTRUCTUR.md`, `CMS_MAX_IMAGE_PIXELS` in `INSTALLATION.md`. Bericht: [FOLGEAUDIT-AP-13](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-13-2026-11-23.md). |
+| **4.2.13** | 🔧 fix | Hooks / Plugin `cms-importer` | **Verwaiste Hook-Listener geprüft:** Jeder dokumentierte Hook hat einen Auslöser. Das Plugin `cms-importer` registrierte fünf Listener an `admin_ajax_*`-Hooks, die der Kern nie auslöst; die Registrierungen sind entfernt, Upload, Vorschau, Ordner-Import und Bericht laufen unverändert über die Import-Seite. |
+| **4.2.13** | 🔧 fix | Monitoring / Cron-Status | **Ursache eines fehlgeschlagenen Cron-Laufs sichtbar:** Der Admin-Hinweis „Cron-Lauf fehlgeschlagen“ verweist auf die Cron-Statusseite; dort steht jetzt, wann welche Aufgabe scheiterte und woran (fehlgeschlagene Schritte oder Ausnahmeklasse). Vorher wurde die Ursache gespeichert, aber nirgends angezeigt. Außerdem geprüft, ohne Befund: alle 125 Menüeinträge mit Seite und Rechteprüfung, alle 370 Formularaktionen mit Auswertung. Bericht: [FOLGEAUDIT-AP-13](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-13-2026-11-23.md), TMP-AP13-2. |
+
+---
+
+### v4.2.12 — in Entwicklung (Stand 07.12.2026) - Patch Release (Audit AP-12)
+
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+
+| Version | Typ | Bereich | Beschreibung |
+|---------|-----|---------|--------------|
+| **4.2.12** | 🔎 audit | AP-12 Geschwindigkeit, Skalierung, Missbrauchslast | **Prüfbericht, Nachtrag mit Codeänderung (Kommentar-Spam):** Drosselung von Suche, Anmeldung, Registrierung, Kommentaren, Formularen, Newsletter, Web-Vitals und Community, Größenkappung und Aufräumen des 404-Monitors sowie die Paginierung des Redirect-Managers ohne Befund; Abfragen, Indizes, Cache, Cron und Lighthouse stehen offen. Bericht: [FOLGEAUDIT-AP-12](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-12-2026-11-23.md). |
+| **4.2.12** | 🛡️ security | Kommentar-Spam | Spam-Kommentare kamen trotz AntiSpam durch. (1) AntiSpam war ab Werk aus, solange die Einstellungen nie gespeichert wurden; jetzt ist es ab Werk an (ein gespeichertes „aus“ bleibt). (2) Die Mindestzeit galt nur, wenn der Bot die Startzeit selbst mitschickte; jetzt zählt nur die signierte Startzeit aus dem Formular, fehlt sie, wird abgewiesen. (3) Das Lockfeld war im Standard-Theme sichtbar, weil `.visually-hidden` fehlte. (4) „Als Spam markieren“ sperrt jetzt Absenderadresse (180 Tage) und IP (14 Tage) für neue Kommentare, Blacklist-Domains treffen auch verlinkte Rechner samt Subdomains, Links ab `www.` zählen zum Linklimit, und ein zweites Lockfeld `url` fängt Bots, die das Website-Feld ausfüllen. Eigene Themes geben `comment_started_at` signiert aus (`FormSpamGuard::timestampToken('comment-post|<id>')`). |
+
+---
+
+### v4.2.11 — in Entwicklung (Stand 07.12.2026) - Patch Release (Audit AP-11)
+
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+
+| Version | Typ | Bereich | Beschreibung |
+|---------|-----|---------|--------------|
+| **4.2.11** | 🔎 audit | AP-11 Community-Modul | **Prüfbericht ohne Codeänderung:** Alle 24 `community-*`-Suiten laufen gegen MariaDB 10.11 grün; die Konto-Löschung mit den Community-Hooks wurde gemessen. Eine eigene Durchsicht der 15 Prüfpunkte steht aus. Bericht: [FOLGEAUDIT-AP-11](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-11-2026-11-23.md). |
+| **4.2.11** | 📝 docs | Community / Umfragen | **Richtigstellung zu 4.2.0:** Umfragen sind in 4.2.0 nur vorbereitet (Tabellen, Rechte, Export und Löschung), es gibt noch keine Funktion zum Anlegen, Abstimmen oder Anzeigen. Die Funktion folgt mit Community P2. Die Rechte „Umfrage“ und „Abstimmen“ in der Rechte-Matrix sind entsprechend gekennzeichnet. |
+
+---
+
+### v4.2.10 — in Entwicklung (Stand 24.11.2026) - Patch Release (Audit AP-10)
+
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+
+| Version | Typ | Bereich | Beschreibung |
+|---------|-----|---------|--------------|
+| **4.2.10** | 🔎 audit | AP-10 Datenbank: Schema, Migration, Konsistenz, Wettläufe | **Erstmals gegen MariaDB 10.11 geprüft:** alle 66 Suiten grün, frisches Schema mit 119 InnoDB-Tabellen durchgängig in `utf8mb4_unicode_ci`, Löschkaskaden und Aufräumregeln gemessen. Testcode: `schema-upgrade` stürzte mit gesetzten Datenbank-Variablen ab, weil die alten Release-Pakete fehlen; der Ausgangsstand 4.0.0 kommt jetzt aus dem Git-Tag `V4.0.0`, fehlende Quellen überspringen die Prüfung mit Hinweis. Bericht: [FOLGEAUDIT-AP-10](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-10-2026-11-23.md). |
+| **4.2.10** | ⬜ chore | CI: Test-Suiten mit Datenbank (42X-03) | Neuer Job im Workflow `security.yml`: alle Suiten laufen mit einer MariaDB 10.11 als Dienst-Container, damit Schema, Upgrades, Community-Pfade und Kollation bei jedem Pull Request gegen eine echte Datenbank geprüft werden. Die Release-Tags `V4.0.0` und `V3.5.00` werden für die Upgrade-Prüfung nachgeladen. MySQL 8.0 läuft als zweiter Job zur Beobachtung mit; erster Lauf 65 von 66 Suiten grün, die Abweichungen betreffen nur Abfragepläne der Community (Prüfbericht AP-12, INFO-4). |
+
+---
+
+### v4.2.9 — in Entwicklung (Stand 24.11.2026) - Patch Release (Audit AP-09)
+
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+
+| Version | Typ | Bereich | Beschreibung |
+|---------|-----|---------|--------------|
+| **4.2.9** | 🔎 audit | AP-09 Installation, Update, Marketplace, Plugins, Themes | **Prüfbericht, nur ein Kommentar angepasst:** Installer-Sperre, Pflicht-Prüfsumme und Host-Liste beim Update, Downgrade-Schutz, Marketplace-Prüfsummen und das Release-Paket (Prüfsummen, keine Geheimnisse) ohne Befund; der Docblock von `UpdateService::downloadAndInstallUpdate()` nennt die Prüfsumme jetzt als Pflicht, wie es der Code schon verlangt. Bericht: [FOLGEAUDIT-AP-09](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-09-2026-11-23.md). |
+
+---
+
+### v4.2.8 — in Entwicklung (Stand 24.11.2026) - Patch Release (Audit AP-08)
+
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+
+| Version | Typ | Bereich | Beschreibung |
+|---------|-----|---------|--------------|
+| **4.2.8** | 🔎 audit | AP-08 Zahlungen, Abos, Bestellungen, Webhooks | **Prüfbericht ohne Codeänderung:** Signaturprüfung der Anbieter-Callbacks, Idempotenz je Ereignis-ID, Betrags- und Währungsabgleich, Rechnungs-Nummernkreis und Webhook-Zustellung wurden im gelesenen Umfang ohne Befund geprüft; Zustandsautomat, Bestellnummern, Zeitzonen und Modus-Trennung stehen offen. Bericht: [FOLGEAUDIT-AP-08](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-08-2026-11-23.md). |
+
+---
+
+### v4.2.7 — in Entwicklung (Stand 07.12.2026) - Patch Release (Audit AP-07)
+
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+
+| Version | Typ | Bereich | Beschreibung |
+|---------|-----|---------|--------------|
+| **4.2.7** | 🛡️ security | AP-07 Kryptografie, Geheimnisse, Konfiguration / Installer | **Konfiguration mit Standardrechten:** Der Installer legte `config/app.php` (Datenbankpasswort, `AUTH_KEY`, `SECURE_AUTH_KEY`, `JWT_SECRET`) und die Sicherungskopie `config/app.backup-*.php` bei üblicher Umask mit 0644 an, also für alle Konten des Servers lesbar. Beide Dateien werden jetzt vor dem Schreiben der Geheimnisse auf 0640 gesetzt, wie es das Einstellungsmodul beim späteren Schreiben schon tat. Bericht: [FOLGEAUDIT-AP-07](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-07-2026-11-23.md). |
+| **4.2.7** | 🔎 audit | Geheimnisse in Protokollen, Exporten und Sicherungen | **Nachprüfung ohne Codeänderung:** SMTP-, Azure-, Stripe-, KI- und Webhook-Geheimnisse sowie das Cron-Token stehen weder im Klartext in der Datenbank noch in Logdateien, Audit-Log, Diagnosebericht oder Datenbanksicherung. Hinweis für den Betrieb: Sicherungen enthalten die Werte verschlüsselt, den Schlüssel in `config/app.php` aber nicht; diese Datei gesondert sichern. |
+
+---
+
+### v4.2.6 — in Entwicklung (Stand 24.11.2026) - Patch Release (Audit AP-06)
+
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+
+| Version | Typ | Bereich | Beschreibung |
+|---------|-----|---------|--------------|
+| **4.2.6** | 🛡️ security | AP-06 Uploads, Medien, Dateien, Backups / Bildverarbeitung | **Pixelgrenze gegen Dekompressionsbomben:** Rasterbilder wurden nach der Größenprüfung in Bytes ohne Grenze der Pixelzahl dekodiert; ein 420 KB großes PNG mit 12 000 × 12 000 Pixeln belegte 993 MB (außerhalb des PHP-Speicherlimits, GD). Der Upload lehnt Bilder über 50 Megapixel ab (`CMS_MAX_IMAGE_PIXELS` änderbar), und alle vier Bild-Lader (`ImageProcessor`, `ImageService`, `MediaService`) prüfen den Dateikopf vor dem Dekodieren. Bericht: [FOLGEAUDIT-AP-06](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-06-2026-11-23.md). |
+
+---
+
 ### v4.2.5 — in Entwicklung (Stand 23.11.2026) - Patch Release (Audit AP-05)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
@@ -31,6 +199,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
 | **4.2.4** | 🛡️ security | AP-04 Ausgabe: XSS, CSP, Vorlagen / Admin-Oberfläche | **Leerzustand von Tabellen** (`initGlobalEmptyTablePattern()` in `assets/js/admin.js`): Der aus einer `colspan`-Zelle gelesene Text („Keine … vorhanden“) wurde per `innerHTML` wieder eingesetzt; nach `textContent` sind darin enthaltene spitze Klammern entmaskiert und wären als HTML ausgewertet worden. Der HTML-Baustein ist jetzt fest, die Beschriftung wird per `textContent` gesetzt. Ein Weg mit ungefiltertem Fremdtext in einer solchen Zelle wurde nicht gefunden (Härtung; zusätzlich schützen CSP und Trusted Types). Alle übrigen Prüfpunkte (Escaping, Bereinigung beim Ausgeben, CSP, JSON-LD, Dateiauslieferung, Fehlerausgaben) ohne Befund. Bericht: [FOLGEAUDIT-AP-04](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-04-2026-11-23.md). |
+| **4.2.4** | 🛡️ security | AP-04 Ausgabe: XSS, CSP, Vorlagen / Newsletter-Webansicht | **Webansicht einer Kampagne bereinigt bei der Ausgabe** (`/newsletter/issue/<id>`): Kampagnen-HTML wurde nur beim Speichern im Admin bereinigt und in der öffentlichen Webansicht unverändert ausgegeben; ältere oder direkt geschriebene Inhalte liefen ungefiltert in die Seite, geschützt nur durch die CSP. `NewsletterMailer::renderWebVersion()` bereinigt jetzt bei jeder Ausgabe wie bei Beiträgen und Seiten. Bericht: [FOLGEAUDIT-AP-04](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-04-2026-11-23.md). |
 
 ---
 
