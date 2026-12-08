@@ -1940,7 +1940,7 @@ class SystemInfoModule
                 'generated_at' => date('c'),
                 'cms_version' => defined('CMS_VERSION') ? (string) CMS_VERSION : (defined('CMS\\Version::CURRENT') ? (string) \CMS\Version::CURRENT : 'unknown'),
                 'report_type' => 'diagnostic-export',
-                'redaction_notice' => 'Sensible Werte wie Token, Passwörter, Secrets, Autorisierungsdaten und Credentials wurden serverseitig redigiert.',
+                'redaction_notice' => 'Sensible Werte wie Token, Passwörter, Secrets, Autorisierungsdaten und Credentials wurden serverseitig redigiert; E-Mail-Adressen (nur Domain) und IP-Adressen (IPv4 letztes Oktett, IPv6 48 Bit) sind gekürzt.',
                 'cms_log_file_count' => count((array) ($logs['cms_log_summary']['files'] ?? [])),
             ],
             'system_info' => $systemInfo,
@@ -3218,6 +3218,25 @@ class SystemInfoModule
         $value = preg_replace('/(Authorization:\s*)(.+)$/imu', '$1[redacted]', $value) ?? $value;
         $value = preg_replace('/(Bearer\s+)[A-Za-z0-9._\-~=+\/]+/u', '$1[redacted]', $value) ?? $value;
 
-        return $value;
+        return $this->maskDiagnosticPersonalData($value);
+    }
+
+    /**
+     * Audit 4.2.0 (AP-18.5): Der Bericht ist zur Weitergabe gedacht (Support). Logzeilen enthalten E-Mail-Adressen
+     * (Ratenbegrenzung Passwort-Reset) und teils volle Client-IPs (Altroute media-proxy, Web-Cron ohne HTTPS).
+     * E-Mail: Domain bleibt lesbar; IP: gekürzt wie bei Seitenaufrufen (TrackingService::anonymizeIp).
+     */
+    private function maskDiagnosticPersonalData(string $value): string
+    {
+        $value = preg_replace('/[A-Za-z0-9._%+\-]+@((?:[A-Za-z0-9\-]+\.)+[A-Za-z]{2,})/u', '***@$1', $value) ?? $value;
+
+        $anonymize = static function (array $match): string {
+            return filter_var($match[0], FILTER_VALIDATE_IP) !== false
+                ? \CMS\Services\TrackingService::anonymizeIp($match[0])
+                : $match[0];
+        };
+        $value = preg_replace_callback('/(?<![0-9A-Za-z_:.])(?=[0-9A-Fa-f]*:[0-9A-Fa-f]*:)[0-9A-Fa-f:]{2,39}(?![0-9A-Za-z_:]|\.\d)/u', $anonymize, $value) ?? $value;
+
+        return preg_replace_callback('/(?<![0-9.])\d{1,3}(?:\.\d{1,3}){3}(?![0-9]|\.\d)/u', $anonymize, $value) ?? $value;
     }
 }
