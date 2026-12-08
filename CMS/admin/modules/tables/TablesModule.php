@@ -49,7 +49,6 @@ class TablesModule
         'aria_label'         => '',
         'allow_export_csv'   => true,
         'allow_export_json'  => false,
-        'allow_export_excel' => false,
         'enable_search'      => true,
         'enable_sorting'     => true,
         'enable_pagination'  => true,
@@ -266,7 +265,6 @@ class TablesModule
         $settings['caption'] = $this->sanitizeText((string) ($settings['caption'] ?? ''), 255);
         $settings['aria_label'] = $this->sanitizeText((string) ($settings['aria_label'] ?? ''), 255);
         $settings['page_size'] = $this->normalizeInteger((int) ($settings['page_size'] ?? 10), 5, 100, 10);
-        $settings['allow_export_excel'] = false;
 
         $contentSource = SiteTableContentSource::normalizeSettings(
             isset($post['setting_content_source_enabled']),
@@ -577,7 +575,6 @@ class TablesModule
         $settings['caption'] = $this->sanitizeText((string) ($settings['caption'] ?? ''), 255);
         $settings['aria_label'] = $this->sanitizeText((string) ($settings['aria_label'] ?? ''), 255);
         $settings['page_size'] = $this->normalizeInteger((int) ($settings['page_size'] ?? 10), 5, 100, 10);
-        $settings['allow_export_excel'] = false;
         $settings['content_source_enabled'] = $contentSource['enabled'];
         $settings['content_source_mode'] = $contentSource['mode'];
         $settings['content_source_item_keys'] = $contentSource['item_keys'];
