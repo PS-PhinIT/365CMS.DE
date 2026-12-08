@@ -5,7 +5,7 @@
 
 ## English (summary)
 
-`/admin/updates` (`CMS/admin/updates.php` → `CMS/admin/modules/system/UpdatesModule.php` → `CMS\Services\UpdateService`, view `CMS/admin/views/system/updates.php`) checks and installs updates for the core, plugins and the active theme, and runs pending database migrations (`DatabaseUpdateRunner`). Packages must come from allow-listed hosts and carry a SHA-256 checksum; core updates preserve `backups/`, `cache/`, `config/`, `config.php`, `logs/` and `uploads/`; in `plugins/` and `themes/` only the bundled folders (`cms-importer`, `cms-default`) are replaced, so plugins and themes installed later stay in place (since 4.0.0, an update from 3.x still runs the old updater, which replaces both folders completely). Actions: `check_updates`, `run_database_update`, `install_core`, `install_plugin`, `install_theme`. Since 4.0.0, a core manifest with `"critical": true` is shown as a red "critical update" alert.
+`/admin/updates` (`CMS/admin/updates.php` → `CMS/admin/modules/system/UpdatesModule.php` → `CMS\Services\UpdateService`, view `CMS/admin/views/system/updates.php`) checks and installs updates for the core, plugins and the active theme, and runs pending database migrations (`DatabaseUpdateRunner`). Packages must come from allow-listed hosts and carry a SHA-256 checksum; core updates preserve `backups/`, `cache/`, `config/`, `config.php`, `logs/` and `uploads/`; in `plugins/` and `themes/` only the bundled folders (`cms-importer`, `cms-default`) are replaced, so plugins and themes installed later stay in place (since 4.0.0, an update from 3.x still runs the old updater, which replaces both folders completely). Actions: `check_updates`, `run_database_update`, `install_core`, `install_plugin`, `install_theme`. Since 4.0.0, a core manifest with `"critical": true` is shown as a red "critical update" alert. Since 4.2.9 the core manifest may carry Ed25519 signatures (`signatures`); they are checked against trust anchors shipped in the code before the archive is opened and enforced once an anchor exists (`CMS_UPDATE_SIGNATURE_MODE`, see [../../core/SECURITY.md](../../core/SECURITY.md) §8a). Until then the pre-flight check shows the notice "no trust anchor".
 
 ## Deutsch
 
@@ -17,7 +17,7 @@
 | Datenbank | installierte und Ziel-Schema-Version (`SchemaManager::SCHEMA_VERSION = v27`), Downgrade-Erkennung |
 | Plugins | installierte vs. verfügbare Versionen aus der Plugin-Registry |
 | Theme | aktives Theme vs. Marktplatz-Version |
-| Systemvoraussetzungen | PHP-Version, MySQL/MariaDB-Version, Erweiterungen (`pdo`, `pdo_mysql`, `mbstring`, `json`, `curl`, `gd`, `zip`), Schreibrechte (`uploads`, `cache`, `logs`, Backup-Verzeichnis: `backups` bzw. seit 4.0.0 `CMS_BACKUP_PATH` –, `assets`), freier Speicherplatz |
+| Systemvoraussetzungen | PHP-Version, MySQL/MariaDB-Version, Erweiterungen (`pdo`, `pdo_mysql`, `mbstring`, `json`, `curl`, `gd`, `zip`, seit 4.2.9 empfohlen `sodium`), Schreibrechte (`uploads`, `cache`, `logs`, Backup-Verzeichnis: `backups` bzw. seit 4.0.0 `CMS_BACKUP_PATH` –, `assets`), freier Speicherplatz |
 | Historie | letzte Update-Vorgänge |
 
 ### Update-Quellen
@@ -51,17 +51,33 @@ Erlaubte Hosts: `365cms.de`, `www.365cms.de`, `365network.de`, `www.365network.d
   "changelog_url": "https://raw.githubusercontent.com/PS-PhinIT/365CMS.DE/main/Changelog.md",
   "checksum_sha256": "<64 Hex-Zeichen>",
   "notes": "…",
-  "critical": false
+  "critical": false,
+  "signatures": [
+    { "scheme": "365cms-update-signature-v1", "key_id": "<Schlüsselkennung>", "signature": "<Base64, 64 Byte>" }
+  ]
 }
 ```
 
-`checksum_sha256` (alternativ `sha256`) ist für die automatische Installation Pflicht; ohne gültige Prüfsumme bietet die Seite nur die manuelle Installation an. `critical` kennzeichnet Sicherheitsupdates (`true`, `1`, `"yes"` oder `"ja"`; fehlend, Listen und andere Werte gelten als „nein“).
+`checksum_sha256` (alternativ `sha256`) ist für die automatische Installation Pflicht; ohne gültige Prüfsumme bietet die Seite nur die manuelle Installation an. `critical` kennzeichnet Sicherheitsupdates (`true`, `1`, `"yes"` oder `"ja"`; fehlend, Listen und andere Werte gelten als „nein“). `signatures` (seit 4.2.9, optional, höchstens vier Einträge, auch als einzelnes Objekt `signature`) enthält Ed25519-Signaturen über Paketname, Pakettyp `update`, Version und SHA-256; erzeugt werden sie beim Release-Schnitt mit `RELEASE/tools/sign-update.php`, das zusätzlich `<paket>.zip.sig` schreibt. Updater vor 4.2.9 ignorieren das Feld.
+
+### Signaturprüfung (seit 4.2.9)
+
+| Zustand | Vorabprüfung „Signaturprüfung Core-Updates“ | Core-Installation |
+|---|---|---|
+| kein Vertrauensanker (Auslieferung 4.2.9), kein Modus gesetzt | Info „Kein Vertrauensanker hinterlegt“ | wie 4.2.0: nur SHA-256; Audit `updates.install.signature_unverified` |
+| Anker vorhanden (Standard `enforce`) | OK „Erzwungen (n gültige Schlüssel)“; Zeile „Paketsignatur“ am Core-Update | nur mit gültiger Signatur; sonst gesperrt bzw. Abbruch vor dem Entpacken, Audit `updates.install.signature_rejected` |
+| alle Anker abgelaufen/widerrufen/fehlerhaft oder sodium fehlt | Hinweis | gesperrt (manuelles Update mit dem Vollpaket) |
+| `CMS_UPDATE_SIGNATURE_MODE` = `warn` | Hinweis (auch in der Warnzentrale) | installiert, Fehler nur protokolliert |
+| `CMS_UPDATE_SIGNATURE_MODE` = `off` | Hinweis (auch in der Warnzentrale) | ohne Signaturprüfung |
+| `CMS_UPDATE_SIGNATURE_MODE` = `enforce` ohne Anker | Hinweis | gesperrt |
+
+Die Vorabprüfung prüft die Signatur bereits gegen Version und Prüfsumme aus dem Manifest; maßgeblich ist die zweite Prüfung der heruntergeladenen Datei. Unabhängig vom Modus installiert der Updater nur Core-Versionen, die neuer als die installierte sind. Plugins und Themes werden nicht signiert. Schlüsselerzeugung, Rotation, Widerruf und Rollback: [../../core/SECURITY.md](../../core/SECURITY.md) §8a.
 
 ### Installation (`install_core`, `install_plugin`, `install_theme`)
 
 1. **Preflight:** Systemvoraussetzungen, Schreibrechte, mindestens 1 GB freier Speicher (Warnung unter 2 GB).
 2. **Download** nur von erlaubten Hosts.
-3. **Integrität:** Ohne gültige SHA-256-Prüfsumme (64 Hex-Zeichen) wird abgebrochen (`updates.install.integrity_hash_missing`); abweichender Hash bricht ebenfalls ab.
+3. **Integrität:** Ohne gültige SHA-256-Prüfsumme (64 Hex-Zeichen) wird abgebrochen (`updates.install.integrity_hash_missing`); abweichender Hash bricht ebenfalls ab. Beim Core folgen vor dem Öffnen des Archivs die Versionsprüfung (nur neuere Versionen, `updates.install.core_not_newer`) und die Signaturprüfung (siehe oben).
 4. **Entpacken** mit Grenzen: 5000 Einträge, 256 MB je Datei, 512 MB entpackt.
 5. **Austausch:** Beim Core bleiben `backups/`, `cache/`, `config/`, `config.php`, `logs/`, `marketplace/`, `private/` und `uploads/` unangetastet; ein Paket, das einen dieser Pfade enthält, wird abgelehnt. `marketplace/` enthält auf Marketplace-Hosts die Feeds des Plugins cms-marketplace und die veröffentlichten Pakete. Der Updater von 4.0.0 kennt diesen Schutz noch nicht und löscht `marketplace/` beim Update auf 4.1.0: Marketplace-Hosts sichern den Ordner vorher. In `plugins/` und `themes/` ersetzt das Update nur die mitgelieferten Ordner (`cms-importer`, `cms-default`); nachinstallierte Plugins und eigene Themes bleiben erhalten und werden bei einem Fehler mit zurückgerollt. Das gilt ab 4.0.0. Beim Update von 3.x auf 4.0.0 arbeitet noch der Updater der alten Version und ersetzt beide Ordner vollständig: Plugins und Themes, die nicht im Paket enthalten sind, vorher sichern und danach wieder einspielen. Die Plugins `cms-feed`, `cms-downloads` und `cms-contact` sind ab 4.0.0 Teil des Cores; ihre Daten werden aus der Datenbank und `uploads/` übernommen und brauchen keine Plugin-Dateien mehr.
 6. Protokoll in der Update-Historie und im Audit-Log. Der Bootstrap erkennt beim nächsten Aufruf geänderte Dateien und wärmt den OPcache für die 30 wichtigsten Dateien vor (`OpcacheWarmupService::maybeWarmAfterDeploy()`).

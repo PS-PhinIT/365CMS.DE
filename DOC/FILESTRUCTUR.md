@@ -47,7 +47,7 @@ Verified top-level entries of this repository:
 |---|---|---|
 | `CMS/` | directory | **productive runtime** (web root in typical deployments) |
 | `DOC/` | directory | public project documentation |
-| `RELEASE/` | directory | release packages and checksums; current release documentation is `README-4.2.0.md` |
+| `RELEASE/` | directory | release packages and checksums; current release documentation is `README-4.2.0.md`; `tools/sign-update.php` creates keys, signs and verifies packages (since 4.2.9) |
 | `SCREENSHOTS/` | directory | screenshots |
 | `.github/` | directory | `CODEOWNERS`, `SECURITY`, `dependabot.yml`, `workflows/security.yml`, `deps/` (dependency manifests for the scans) |
 | `.oss-scanner/` | directory | `Dockerfile`, `threat_model.md` |
@@ -69,7 +69,7 @@ Verifizierte Top-Level-Einträge dieses Repositories:
 |---|---|---|
 | `CMS/` | Verzeichnis | **produktive Runtime** (in typischen Deployments das Webroot) |
 | `DOC/` | Verzeichnis | öffentliche Projektdokumentation |
-| `RELEASE/` | Verzeichnis | Release-Pakete und Prüfsummen; aktuelle Release-Dokumentation: `README-4.2.0.md` |
+| `RELEASE/` | Verzeichnis | Release-Pakete und Prüfsummen; aktuelle Release-Dokumentation: `README-4.2.0.md`; `tools/sign-update.php` erzeugt Schlüssel, signiert und prüft Pakete (seit 4.2.9) |
 | `SCREENSHOTS/` | Verzeichnis | Screenshots |
 | `.github/` | Verzeichnis | `CODEOWNERS`, `SECURITY`, `dependabot.yml`, `workflows/security.yml`, `deps/` (Abhängigkeitsmanifeste für die Scans) |
 | `.oss-scanner/` | Verzeichnis | `Dockerfile`, `threat_model.md` |

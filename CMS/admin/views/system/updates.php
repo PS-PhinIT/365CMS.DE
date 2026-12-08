@@ -31,6 +31,7 @@ if (!function_exists('cms_admin_updates_render_preflight_badge')) {
         return match ($status) {
             'ok' => '<span class="badge bg-success-lt text-success">OK</span>',
             'blocked' => '<span class="badge bg-danger-lt text-danger">Blockiert</span>',
+            'info' => '<span class="badge bg-azure-lt text-azure">Info</span>',
             default => '<span class="badge bg-warning-lt text-warning">Hinweis</span>',
         };
     }
@@ -211,6 +212,10 @@ if (!function_exists('cms_admin_updates_render_preflight_badge')) {
                         </button>
                     </form>
                 </div>
+                <?php foreach ((array) ($corePreflight['checks'] ?? []) as $coreCheck): ?>
+                    <?php if (!is_array($coreCheck) || ($coreCheck['label'] ?? '') !== 'Paketsignatur') { continue; } ?>
+                    <div class="text-secondary small mt-3"><strong>Paketsignatur:</strong> <?php echo cms_admin_updates_render_preflight_badge((string) ($coreCheck['status'] ?? 'warning')); ?> <?php echo htmlspecialchars((string) ($coreCheck['current'] ?? '')); ?></div>
+                <?php endforeach; ?>
                 <?php if (empty($core['install_supported']) && !empty($core['manual_reason'])): ?>
                     <div class="text-secondary small mt-3"><strong>Manuelle Installation erforderlich:</strong> <?php echo htmlspecialchars((string) $core['manual_reason']); ?></div>
                 <?php endif; ?>

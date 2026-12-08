@@ -1446,7 +1446,8 @@ class SystemInfoModule
 
             $globalPreflight = is_array($preflight['global'] ?? null) ? $preflight['global'] : [];
             foreach ((array)($globalPreflight['checks'] ?? []) as $check) {
-                if (!is_array($check) || ($check['status'] ?? 'ok') === 'ok') {
+                // `info` (z. B. Signaturprüfung ohne ausgelieferten Anker, 42X-06) steht nur auf der Update-Seite.
+                if (!is_array($check) || in_array($check['status'] ?? 'ok', ['ok', 'info'], true)) {
                     continue;
                 }
 
