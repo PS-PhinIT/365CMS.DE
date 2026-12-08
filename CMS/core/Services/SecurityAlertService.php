@@ -783,9 +783,12 @@ final class SecurityAlertService
         }
 
         if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
-            $parts = explode(':', $ip);
-            $parts = array_slice($parts, 0, 4);
-            return implode(':', $parts) . '::x';
+            // Audit 4.2.0 (AP-18.5): Über die Binärform kürzen. Das Zerlegen am Doppelpunkt ließ komprimierte Adressen
+            // („2001:db8::1“) vollständig in der Mail stehen. 48 Bit wie TrackingService::anonymizeIp().
+            $binary = inet_pton($ip);
+            $prefix = $binary !== false ? inet_ntop(substr($binary, 0, 6) . str_repeat("\x00", 10)) : false;
+
+            return is_string($prefix) ? rtrim($prefix, ':') . '::x' : 'unbekannt';
         }
 
         return 'unbekannt';

@@ -25,7 +25,7 @@ Diagnostic screens are rendered by `CMS/admin/system-monitor-page.php` (sections
 | `optimize_db` | `OPTIMIZE TABLE` für CMS-Tabellen |
 | `create_tables` | fehlende Tabellen aus `SchemaManager` anlegen |
 | `repair_tables` | jede Tabelle mit `CHECK TABLE` prüfen und nur auffällige reparieren (ausdrückliche Tabellenprüfung; kann bei großen Tabellen dauern) |
-| `export_diagnostic_report` | Diagnosebericht (System, Datenbank, letzte Logs) als Datei herunterladen: zum Weitergeben an den Support |
+| `export_diagnostic_report` | Diagnosebericht (System, Datenbank, letzte Logs) als Datei herunterladen: zum Weitergeben an den Support. Geheimnisse (Token, Passwörter, Schlüssel, `Authorization`, Cron-Token in URLs) sind redigiert; seit 4.2.18 sind E-Mail-Adressen auf die Domain (`***@example.org`) und IP-Adressen wie bei Seitenaufrufen gekürzt (IPv4 letztes Oktett, IPv6 48 Bit). Absolute Serverpfade und Hostname bleiben enthalten |
 | `clear_error_reports` | Fehlerreports löschen |
 
 ### Diagnose: Assets (`/admin/monitor-assets`)
