@@ -37,7 +37,7 @@ The monitoring pages are tiles in the category *Monitore*: on the **Website-Zust
 | `security_alert_window_minutes` | 60 | Betrachtungsfenster |
 | `security_alert_cooldown_minutes` | 180 | Mindestabstand zwischen gleichen Alarmen |
 
-Die Sicherheitsalarm-Mail nennt Anzahl, Schwelle und bis zu fünf Beispiele je Typ mit gekürzter IP-Adresse (IPv4 `203.0.113.x`, IPv6 die ersten 48 Bit, `2001:db8:85a3::x`), Grund bzw. Regel und Pfad ohne Query-String; keine Tokens, Formulardaten oder Konten.
+Die Sicherheitsalarm-Mail nennt Anzahl, Schwelle und bis zu fünf Beispiele je Typ mit gekürzter IP-Adresse (IPv4 `203.0.113.0`, IPv6 die ersten 48 Bit, `2001:db8:85a3::`; zentral über `TrackingService::anonymizeIp()`), Grund bzw. Regel und Pfad ohne Query-String; keine Tokens, Formulardaten oder Konten.
 
 ### Cron
 

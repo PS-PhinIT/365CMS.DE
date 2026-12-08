@@ -768,29 +768,19 @@ final class SecurityAlertService
         return function_exists('mb_substr') ? mb_substr($path, 0, 120) : substr($path, 0, 120);
     }
 
+    /**
+     * Audit 4.2.0 (AP-15, 15.4): zentrale Kürzung statt eigener Kopie. Die Kopie zerlegte IPv6 an `:` und nahm die
+     * ersten vier Teile; bei verkürzter Schreibweise (`2001:db8::1`) stand so die volle Adresse in der Warnmail.
+     */
     private function maskIpAddress(string $ip): string
     {
-        if (!filter_var($ip, FILTER_VALIDATE_IP)) {
+        $ip = trim($ip);
+        if (filter_var($ip, FILTER_VALIDATE_IP) === false) {
             return 'unbekannt';
         }
 
-        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
-            $parts = explode('.', $ip);
-            if (count($parts) === 4) {
-                $parts[3] = 'x';
-                return implode('.', $parts);
-            }
-        }
+        $masked = TrackingService::anonymizeIp($ip);
 
-        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
-            // Audit 4.2.0 (AP-18.5): Über die Binärform kürzen. Das Zerlegen am Doppelpunkt ließ komprimierte Adressen
-            // („2001:db8::1“) vollständig in der Mail stehen. 48 Bit wie TrackingService::anonymizeIp().
-            $binary = inet_pton($ip);
-            $prefix = $binary !== false ? inet_ntop(substr($binary, 0, 6) . str_repeat("\x00", 10)) : false;
-
-            return is_string($prefix) ? rtrim($prefix, ':') . '::x' : 'unbekannt';
-        }
-
-        return 'unbekannt';
+        return $masked !== '' ? $masked : 'unbekannt';
     }
 }

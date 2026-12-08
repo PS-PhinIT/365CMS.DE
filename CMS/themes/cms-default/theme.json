@@ -182,12 +182,6 @@
           "default": true,
           "description": "Zeigt die rechte Sidebar auf Blog- und Startseite an"
         },
-        "show_category_bar": {
-          "label": "Kategorie-Leiste anzeigen",
-          "type": "checkbox",
-          "default": true,
-          "description": "Navigationsleiste mit Kategorien unterhalb des Headers"
-        },
         "sticky_header": {
           "label": "Sticky Header",
           "type": "checkbox",

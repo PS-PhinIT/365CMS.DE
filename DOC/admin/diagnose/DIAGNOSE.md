@@ -43,7 +43,7 @@ Viele Admin-Fehlermeldungen bieten „Fehler melden“ an. Der Bericht wird übe
 | Übersicht | `/admin/logs` | Kennzahlen, letzte Ereignisse aller Quellen. Das Badge `logs` zeigt neue Fehler auf der Kachel und summiert am Sidebar-Link *Website-Zustand* bzw. *Berichte*. | `clear_all_cms_logs`, `export_diagnostic_report`, `run_audit`, `clear_log` |
 | Operativer Log | `/admin/logs/operational` | Einträge aus den Kanal-Logdateien (Warnung und höher) | `clear_all_cms_logs` |
 | Sicherheits-Audit-Log | `/admin/logs/security-audit` | `cms_audit_log` (Anmeldungen, Rollen, Plugins, Themes, Einstellungen, Sicherheit) | `run_audit`, `clear_log` (älter als 30 Tage) |
-| PHP-Fehlerlog | `/admin/logs/php-errors` | `CMS_ERROR_LOG` (Standard `CMS/logs/error.log`) | `clear_logs` |
+| PHP-Fehlerlog | `/admin/logs/php-errors` | `CMS_ERROR_LOG` (Standard `CMS/logs/error.log`), Einträge seit dem letzten Tageslauf; ältere Tage als `error-JJJJ-MM-TT.log` unter *Kanal-Logs* | `clear_logs` |
 | Kanal-Logs & Update-Historie | `/admin/logs/channels` | einzelne Logdateien je Kanal (`?log_file=`), Update-Historie | `clear_cms_log` |
 
 `/admin/cms-logs` leitet auf `/admin/logs` um (Alias für alte Links).
@@ -52,10 +52,10 @@ Viele Admin-Fehlermeldungen bieten „Fehler melden“ an. Der Bericht wird übe
 
 | Komponente | Ziel | Hinweise |
 |---|---|---|
-| `CMS\Logger` | `CMS/logs/<kanal>-JJJJ-MM-TT.log` | Kanäle über `Logger::instance()->withChannel('admin.posts')`; Mindest-Level `WARNING`, mit `CMS_DEBUG` `DEBUG` oder per Konstante `LOG_LEVEL`; ab `CRITICAL` zusätzlich ins Audit-Log |
+| `CMS\Logger` | `CMS/logs/<kanal>-JJJJ-MM-TT.log` | Kanäle über `Logger::instance()->withChannel('admin.posts')`; Mindest-Level `WARNING`, mit `CMS_DEBUG` `DEBUG` oder per Konstante `LOG_LEVEL` (Groß-/Kleinschreibung egal; ein unbekannter Wert gilt als nicht gesetzt); ab `CRITICAL` zusätzlich ins Audit-Log |
 | `CMS\AuditLogger` | `cms_audit_log` | Kategorien `auth`, `content`, `theme`, `plugin`, `user`, `setting`, `media`, `system`, `security` |
 | Sicherheitsereignisse | `cms_security_log` | Firewall, Anti-Spam |
-| PHP-Fehler | `CMS_ERROR_LOG` | per `ini_set('error_log', …)` |
+| PHP-Fehler | `CMS_ERROR_LOG` | per `ini_set('error_log', …)`; der Tageslauf der Datenaufbewahrung benennt eine nicht leere Datei im Log-Verzeichnis in `error-JJJJ-MM-TT.log` um, danach gilt die Frist der Tages-Logdateien (30 Tage) |
 
 Geheimnisse, Tokens und vollständige Inhalte werden nicht protokolliert; Logtexte werden gekürzt und von Steuerzeichen bereinigt.
 

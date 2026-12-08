@@ -14,13 +14,13 @@ T::run('AP-18 / 18.5: Sicherheitsalarm-Mail kürzt IP-Adressen (auch komprimiert
     $service = (new ReflectionClass(SecurityAlertService::class))->newInstanceWithoutConstructor();
     $mask = static fn (string $ip): string => (string) (new ReflectionMethod(SecurityAlertService::class, 'maskIpAddress'))->invoke($service, $ip);
 
-    T::same('203.0.113.x', $mask('203.0.113.77'), 'IPv4: letztes Oktett ersetzt');
-    T::same('2001:db8:85a3::x', $mask('2001:db8:85a3:8d3:1319:8a2e:370:7348'), 'IPv6 ausgeschrieben: 48 Bit');
+    T::same('203.0.113.0', $mask('203.0.113.77'), 'IPv4: letztes Oktett ersetzt (zentral über TrackingService::anonymizeIp)');
+    T::same('2001:db8:85a3::', $mask('2001:db8:85a3:8d3:1319:8a2e:370:7348'), 'IPv6 ausgeschrieben: 48 Bit');
     foreach (['2001:db8::1', '2001:db8::abcd:1234', '2a02:8070::77', 'fe80::1:2:3:4'] as $ip) {
         $masked = $mask($ip);
         $tail = substr($ip, strrpos($ip, ':') + 1);
         T::check(!str_contains($masked, $ip) && !str_ends_with(rtrim($masked, ':x'), ':' . $tail), 'IPv6 komprimiert ' . $ip . ': Schnittstellenteil nicht in der Mail', $masked);
-        T::check(str_ends_with($masked, '::x'), 'IPv6 komprimiert ' . $ip . ': gekürzt markiert', $masked);
+        T::check(str_ends_with($masked, '::'), 'IPv6 komprimiert ' . $ip . ': auf 48 Bit gekürzt', $masked);
     }
     T::same('unbekannt', $mask('kein-ip'), 'ungültige Adresse');
 });

@@ -18,7 +18,7 @@ where the data lives; comment IP retention is configured on this page.
 | Seitenaufrufe | `page_views` | 365 Tage | Löschen | Filter `cms_data_retention_days` |
 | Core Web Vitals | `core_web_vitals` | 90 Tage | Löschen | Filter |
 | 404-Monitor | `not_found_logs` | 90 Tage | Löschen | Filter |
-| Tages-Logdateien | `log_files` | 30 Tage | Löschen | Filter |
+| Tages-Logdateien (auch das PHP-Fehlerlog, das der Tageslauf als `error-JJJJ-MM-TT.log` ablegt) | `log_files` | 30 Tage | Löschen | Filter |
 | Aktivitäts-/Audit-Protokoll | `activity_log`, `audit_log` | nie | Löschen | Sicherheit → Sicherheits-Audit |
 | Sicherheitsprotokoll (Abweisungen von Firewall, Antispam, Formularen und Community mit IP und Browserkennung) | `security_log` | 7 Tage | Löschen, auch bei ausgeschalteter Firewall | Filter |
 | Suchbegriff-Statistik | `search_terms` | 365 Tage | Löschen | Suchindex → Einstellungen |

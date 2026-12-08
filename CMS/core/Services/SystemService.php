@@ -1003,7 +1003,16 @@ class SystemService {
             fclose($handle);
         }
 
-        $lines = preg_split('/\R/u', $content) ?: [];
+        // Audit 4.2.0 (AP-15, 15.2): Der Schnitt bei 2 MB kann mitten in einem UTF-8-Zeichen liegen, und das PHP-Fehlerlog
+        // enthält ungeprüfte Bytes. Ungültiges UTF-8 ließ preg_split(/u) mit false enden – die Ansicht blieb leer.
+        $content = function_exists('mb_scrub') ? mb_scrub($content, 'UTF-8') : (string) iconv('UTF-8', 'UTF-8//IGNORE', $content);
+        $lines = preg_split('/\R/u', $content);
+        if (!is_array($lines)) {
+            $lines = preg_split('/\r\n|\r|\n/', $content) ?: [];
+        }
+        if ($offset > 0) {
+            array_shift($lines); // angeschnittene erste Zeile
+        }
         $lines = array_values(array_filter($lines, static fn(string $line): bool => trim($line) !== ''));
         $lines = array_slice($lines, -$limit);
 

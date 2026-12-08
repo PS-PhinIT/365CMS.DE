@@ -591,27 +591,39 @@ final class PerformanceModule
         );
 
         $settings = self::DEFAULT_SETTINGS;
-        $foundKeys = [];
         foreach ($rows as $row) {
             $name = (string)($row->option_name ?? '');
             if ($name !== '' && array_key_exists($name, $settings)) {
                 $settings[$name] = (string)($row->option_value ?? '');
-                $foundKeys[$name] = true;
             }
         }
 
-        if (!isset($foundKeys['perf_webp_uploads']) || !isset($foundKeys['perf_strip_exif'])) {
-            try {
-                $mediaSettings = MediaService::getInstance()->getSettings();
-                if (!isset($foundKeys['perf_webp_uploads'])) {
-                    $settings['perf_webp_uploads'] = !empty($mediaSettings['auto_webp']) ? '1' : '0';
-                }
-                if (!isset($foundKeys['perf_strip_exif'])) {
-                    $settings['perf_strip_exif'] = !empty($mediaSettings['strip_exif']) ? '1' : '0';
-                }
-            } catch (\Throwable) {
-                // Defaults bleiben erhalten, wenn die Medienkonfiguration nicht lesbar ist.
-            }
+        try {
+            $settings = self::applyMediaUploadFlags($settings, MediaService::getInstance()->getSettings());
+        } catch (\Throwable) {
+            // Gespeicherte Werte bzw. Defaults bleiben, wenn die Medienkonfiguration nicht lesbar ist.
+        }
+
+        return $settings;
+    }
+
+    /**
+     * Audit 4.2.0 (AP-13, 13.3): WebP beim Upload und EXIF-Entfernung wirken nur über die Medien-Einstellungen
+     * (`config/media-settings.json`, `auto_webp`/`strip_exif`); `perf_webp_uploads`/`perf_strip_exif` sind deren Spiegel.
+     * Bisher galt der Spiegel, sobald er einmal gespeichert war: Nach einer Änderung unter Medien → Einstellungen zeigte
+     * diese Seite den alten Stand, und das nächste Speichern hier schrieb ihn in die Medien-Einstellungen zurück.
+     *
+     * @param array<string, string> $settings
+     * @param array<string, mixed>  $mediaSettings
+     * @return array<string, string>
+     */
+    private static function applyMediaUploadFlags(array $settings, array $mediaSettings): array
+    {
+        if (array_key_exists('auto_webp', $mediaSettings)) {
+            $settings['perf_webp_uploads'] = !empty($mediaSettings['auto_webp']) ? '1' : '0';
+        }
+        if (array_key_exists('strip_exif', $mediaSettings)) {
+            $settings['perf_strip_exif'] = !empty($mediaSettings['strip_exif']) ? '1' : '0';
         }
 
         return $settings;
@@ -2188,6 +2200,10 @@ final class PerformanceModule
         return basename($normalizedPath);
     }
 
+    /**
+     * Audit 4.2.0 (AP-15, 15.4): zentrale Kürzung (TrackingService) statt eigener Kopie; die Kopie zeigte IPv6 in
+     * verkürzter Schreibweise (`2001:db8::1`) vollständig an.
+     */
     private function maskIpAddress(string $ip): string
     {
         $ip = trim($ip);
@@ -2195,20 +2211,8 @@ final class PerformanceModule
             return '';
         }
 
-        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
-            $parts = explode('.', $ip);
-            if (count($parts) === 4) {
-                $parts[3] = '0';
-
-                return implode('.', $parts);
-            }
-        }
-
-        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
-            $segments = explode(':', $ip);
-            $segments = array_pad(array_slice($segments, 0, 4), 4, '');
-
-            return implode(':', $segments) . '::';
+        if (filter_var($ip, FILTER_VALIDATE_IP) !== false) {
+            return \CMS\Services\TrackingService::anonymizeIp($ip);
         }
 
         return $this->sanitizeAuditString($ip, 64);

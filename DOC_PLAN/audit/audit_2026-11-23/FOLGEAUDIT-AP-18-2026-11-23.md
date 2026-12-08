@@ -48,7 +48,7 @@ Laufzeitmessung (Apache 2.4.58, mod_php 8.3, mod_rewrite, `AllowOverride All`, T
 - **Fundstelle:** `CMS/core/Services/SecurityAlertService.php:771–791` (`maskIpAddress()`), verwendet für die Beispiele der Alarm-Mail (`buildBruteforceDetailLines`, `buildAntispamDetailLines`, `buildFirewallDetailLines`).
 - **Ablauf:** IPv6 wurde am Doppelpunkt zerlegt und nach vier Teilen abgeschnitten. Komprimierte Schreibweise (so liefert sie `REMOTE_ADDR`) hat weniger Teile: `2001:db8::1` → `2001:db8::1::x`, `2a02:8070::77` → `2a02:8070::77::x`, also die volle Adresse plus Anhang. Eingabe: Fehlversuche, Antispam- oder Firewall-Treffer von einer solchen Adresse über der Schwelle → die Mail an die Monitoring-Adresse nennt die Adresse vollständig. Ausgeschriebene Adressen behielten 64 Bit.
 - **Auswirkung:** Personenbezogene Daten verlassen das System per Mail, obwohl die Mail laut eigenem Text „datensparsam“ ist und das Kürzen beabsichtigt war. IPv4 war richtig gekürzt.
-- **Korrektur:** Kürzen über die Binärform (`inet_pton`/`inet_ntop`) auf 48 Bit wie `TrackingService::anonymizeIp()` (z. B. `2001:db8:85a3::x`).
+- **Korrektur:** Kürzen auf 48 Bit. Zusammengeführt mit TMP-AP15 (15.4): `maskIpAddress()` ruft jetzt zentral `TrackingService::anonymizeIp()` auf (z. B. `2001:db8:85a3::`, IPv4 `203.0.113.0`) statt einer eigenen Kopie.
 - **Regression:** `TESTS/security/monitoring-reports.php` (komprimierte und ausgeschriebene IPv6, IPv4, ungültige Eingabe); ohne die Korrektur rot. **Status:** umgesetzt. **Konfidenz:** hoch.
 
 ### TMP-AP18-3 · Diagnosebericht enthält E-Mail- und volle IP-Adressen aus Logzeilen (LOW, umgesetzt)
