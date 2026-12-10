@@ -63,7 +63,9 @@ final class ComposeController
         $locale = I18n::requestLocale();
         $forum = (new ForumRepository())->findBySlug($slug, $locale);
         $viewer = $page->currentViewerId();
-        if ($forum === null || ($viewer !== null && !CommunityAccess::instance()->can($viewer, 'read', ['forum_id' => (int) $forum['id']])->allowed)) {
+        // Auch für Gäste erst die Leseprüfung (AP-11, TMP-AP11-3): ein nicht lesbares Forum antwortet wie ein unbekanntes mit 404,
+        // erst danach folgt für lesbare Foren der Hinweis zur Anmeldung (401).
+        if ($forum === null || !CommunityAccess::instance()->can($viewer, 'read', ['forum_id' => (int) $forum['id']])->allowed) {
             $page->showNotFound();
 
             return;

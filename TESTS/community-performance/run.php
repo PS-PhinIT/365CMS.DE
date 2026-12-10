@@ -476,4 +476,18 @@ T::run('Einbindung (Quelltext): Lesecontroller öffnen den Bereich, Schreibwege 
     }
 });
 
+T::run('Neues Thema (AP-11, TMP-AP11-3): nicht lesbares Forum antwortet Gästen wie ein unbekanntes (404), lesbares mit Anmeldehinweis (401)', static function (): void {
+    $w = CommunityPages::create();
+    try {
+        $w->db->forum(['title' => 'Intern', 'slug' => 'intern', 'status' => 'hidden']);
+        $state = static fn (array $page): array => [$page['view'], $page['status']];
+        T::same(['not-found', 404], $state($w->request('/forum/gibt-es-nicht/neues-thema')), 'Gast, unbekanntes Forum: 404');
+        T::same(['not-found', 404], $state($w->request('/forum/intern/neues-thema')), 'Gast, verborgenes Forum: 404 wie unbekannt (vorher 401: Existenz erkennbar)');
+        T::same(['compose', 401], $state($w->request('/forum/technik/neues-thema')), 'Gast, lesbares Forum: Anmeldehinweis 401');
+        T::same(['not-found', 404], $state($w->request('/forum/intern/neues-thema', 'member')), 'Mitglied, verborgenes Forum: 404');
+    } finally {
+        $w->close();
+    }
+});
+
 T::finish();
