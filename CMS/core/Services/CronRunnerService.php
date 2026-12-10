@@ -523,7 +523,20 @@ final class CronRunnerService
         $executedAt = date('Y-m-d H:i:s');
         $settings->set('cron', 'hourly_last_run', $executedAt, false, 0);
 
-        Hooks::doAction('cms_cron_hourly');
+        $failedCallbacks = $this->runCronHookIsolated('cms_cron_hourly');
+        if ($failedCallbacks > 0) {
+            return [
+                'success' => false,
+                'executed' => true,
+                'skipped' => false,
+                'executed_at' => $executedAt,
+                'failed_callbacks' => $failedCallbacks,
+                'error' => 'Stündlicher Hook: ' . $failedCallbacks . ' Callback(s) fehlgeschlagen. Details wurden intern protokolliert.',
+                'schedule_expression' => $scheduleExpression,
+                'scheduler' => $isDueResult['scheduler'],
+                'next_due_in_seconds' => $this->computeNextDueInSeconds($cronAdapter, $scheduleExpression, time()),
+            ];
+        }
 
         return [
             'success' => true,
@@ -534,6 +547,28 @@ final class CronRunnerService
             'scheduler' => $isDueResult['scheduler'],
             'next_due_in_seconds' => $this->computeNextDueInSeconds($cronAdapter, $scheduleExpression, time()),
         ];
+    }
+
+    /**
+     * Audit 4.2.0 (42X-15): Jeder Listener eines Cron-Hooks läuft einzeln abgesichert. Wirft einer, laufen die übrigen
+     * weiter (vorher brach der erste werfende Listener den ganzen Hook ab, stündlich sogar den restlichen Lauf); der
+     * Fehler wird protokolliert und der Schritt als fehlgeschlagen gemeldet.
+     *
+     * @return int Anzahl der gescheiterten Listener
+     */
+    private function runCronHookIsolated(string $hook): int
+    {
+        $failed = 0;
+        Hooks::doActionIsolated($hook, function (\Throwable $e) use ($hook, &$failed): void {
+            ++$failed;
+            \CMS\Logger::instance()->withChannel('cron')->warning('Cron hook callback failed.', [
+                'hook' => $hook,
+                'exception_class' => get_class($e),
+                'exception_message' => $this->truncateForLog($e->getMessage()),
+            ]);
+        });
+
+        return $failed;
     }
 
     private function getHourlyScheduleExpression(SettingsService $settings): string
@@ -636,19 +671,14 @@ final class CronRunnerService
         $executedAt = date('Y-m-d H:i:s');
         $settings->set('cron', 'daily_last_run', $executedAt, false, 0);
 
-        try {
-            Hooks::doAction('cms_cron_daily');
-        } catch (\Throwable $e) {
-            \CMS\Logger::instance()->withChannel('cron')->warning('Cron daily hook failed.', [
-                'exception_class' => get_class($e),
-                'exception_message' => $this->truncateForLog($e->getMessage()),
-            ]);
-
+        $failedCallbacks = $this->runCronHookIsolated('cms_cron_daily');
+        if ($failedCallbacks > 0) {
             return [
                 'success' => false,
-                'executed' => false,
+                'executed' => true,
                 'skipped' => false,
-                'error' => 'Täglicher Hook fehlgeschlagen. Details wurden intern protokolliert.',
+                'failed_callbacks' => $failedCallbacks,
+                'error' => 'Täglicher Hook: ' . $failedCallbacks . ' Callback(s) fehlgeschlagen. Details wurden intern protokolliert.',
                 'schedule_expression' => $scheduleExpression,
                 'scheduler' => $isDueResult['scheduler'],
             ];

@@ -138,7 +138,7 @@ Hinweise zum Abgleich:
 | Editor.js-Tool | `@editorjs/quote` | `CMS/assets/editorjs/quote.umd.js` | 2.7.6 (lokal angepasst) | 2.7.6 | MIT | [npmjs.com/package/@editorjs/quote](https://www.npmjs.com/package/@editorjs/quote) | [editor-js/quote](https://github.com/editor-js/quote) |
 | Editor.js-Tool | `@editorjs/code` | `CMS/assets/editorjs/code.umd.js` | 2.9.4 (lokal angepasst) | 2.9.4 | MIT | [npmjs.com/package/@editorjs/code](https://www.npmjs.com/package/@editorjs/code) | [editor-js/code](https://github.com/editor-js/code) |
 | Editor.js-Tool | `@editorjs/table` | `CMS/assets/editorjs/table.umd.js` | 2.4.5 | 2.4.6 | MIT | [npmjs.com/package/@editorjs/table](https://www.npmjs.com/package/@editorjs/table) | [editor-js/table](https://github.com/editor-js/table) |
-| Editor.js-Tool | `@coolbytes/editorjs-delimiter` | `CMS/assets/editorjs/delimiter.umd.js` | 1.0.4 | 1.0.4 | MIT | [npmjs.com/package/@coolbytes/editorjs-delimiter](https://www.npmjs.com/package/@coolbytes/editorjs-delimiter) | [CoolBytesIN/editorjs-delimiter](https://github.com/CoolBytesIN/editorjs-delimiter) |
+| Editor.js-Tool | `@coolbytes/editorjs-delimiter` | `CMS/assets/editorjs/delimiter.umd.js` | 1.0.4 (lokal angepasst: Standard-Linienbreite 35 statt 25) | 1.0.4 | MIT | [npmjs.com/package/@coolbytes/editorjs-delimiter](https://www.npmjs.com/package/@coolbytes/editorjs-delimiter) | [CoolBytesIN/editorjs-delimiter](https://github.com/CoolBytesIN/editorjs-delimiter) |
 | Editor.js-Tool | `@editorjs/embed` | `CMS/assets/editorjs/embed.umd.js` | 2.8.0 (lokal angepasst) | 2.8.0 | MIT | [npmjs.com/package/@editorjs/embed](https://www.npmjs.com/package/@editorjs/embed) | [editor-js/embed](https://github.com/editor-js/embed) |
 | Editor.js-Tool | `@editorjs/link` | `CMS/assets/editorjs/link.umd.js` | lokal gebaut (Basis ≈ 2.6.2, nicht exakt zuordenbar, ohne `new Function`) | 2.6.2 | MIT | [npmjs.com/package/@editorjs/link](https://www.npmjs.com/package/@editorjs/link) | [editor-js/link](https://github.com/editor-js/link) |
 | Editor.js-Tool | `@editorjs/attaches` | `CMS/assets/editorjs/attaches.umd.js` | 1.3.2 (lokal angepasst, ohne `new Function`) | 1.3.2 | MIT | [npmjs.com/package/@editorjs/attaches](https://www.npmjs.com/package/@editorjs/attaches) | [editor-js/attaches](https://github.com/editor-js/attaches) |
@@ -151,7 +151,7 @@ Hinweise zum Abgleich:
 | Editor.js-Tool | `editorjs-hyperlink` | `CMS/assets/editorjs/hyperlink.umd.js` | lokal gebaut (Basis ≈ 1.0.6, nicht exakt zuordenbar) | 1.0.6 | MIT | [npmjs.com/package/editorjs-hyperlink](https://www.npmjs.com/package/editorjs-hyperlink) | [trinhtam/editorjs-hyperlink](https://github.com/trinhtam/editorjs-hyperlink) |
 | Editor.js-Tool | `editorjs-text-color-plugin` | `CMS/assets/editorjs/text-color.umd.js` | 2.0.4 | 2.0.4 | MIT | [npmjs.com/package/editorjs-text-color-plugin](https://www.npmjs.com/package/editorjs-text-color-plugin) | [flaming-cl/editorjs-text-color-plugin](https://github.com/flaming-cl/editorjs-text-color-plugin) |
 | Editor.js-Tool | `@iizotikov/editor-js-tg-spoiler` | `CMS/assets/editorjs/spoiler.umd.js` | 1.0.6 | 1.0.6 | MIT | [npmjs.com/package/@iizotikov/editor-js-tg-spoiler](https://www.npmjs.com/package/@iizotikov/editor-js-tg-spoiler) | [izotikov/editor-js-tg-spoiler](https://github.com/izotikov/editor-js-tg-spoiler) |
-| Editor.js-Tune | `editorjs-anchor` | `CMS/assets/editorjs/anchor.umd.js` | lokal gebaut (Basis ≈ 1.1.3, nicht exakt zuordenbar) | 1.1.3 | MIT | [npmjs.com/package/editorjs-anchor](https://www.npmjs.com/package/editorjs-anchor) | [VolgaIgor/editorjs-anchor](https://github.com/VolgaIgor/editorjs-anchor) |
+| Editor.js-Tune | `@coolbytes/editorjs-anchor` | `CMS/assets/editorjs/anchor.umd.js` | 1.0.8 | 1.0.8 | MIT | [npmjs.com/package/@coolbytes/editorjs-anchor](https://www.npmjs.com/package/@coolbytes/editorjs-anchor) | [CoolBytesIN/editorjs-anchor](https://github.com/CoolBytesIN/editorjs-anchor) |
 | Editor.js-Tune | `editorjs-text-alignment-blocktune` | `CMS/assets/editorjs/alignment-tune.umd.js` | 1.0.3 | 1.0.3 | MIT | [npmjs.com/package/editorjs-text-alignment-blocktune](https://www.npmjs.com/package/editorjs-text-alignment-blocktune) | [kaaaaaaaaaaai/editorjs-alignment-blocktune](https://github.com/kaaaaaaaaaaai/editorjs-alignment-blocktune) |
 | Editor.js-Tune | `editorjs-indent-tune` | `CMS/assets/editorjs/indent-tune.umd.js` | 1.4.4 | 1.4.4 | MIT | [npmjs.com/package/editorjs-indent-tune](https://www.npmjs.com/package/editorjs-indent-tune) | [sebmeister2077/editorjs-indent-tune](https://github.com/sebmeister2077/editorjs-indent-tune) |
 | Editor.js-Tune | `@editorjs/text-variant-tune` | `CMS/assets/editorjs/text-variant-tune.umd.js` | 1.0.3 | 1.0.3 | MIT | [npmjs.com/package/@editorjs/text-variant-tune](https://www.npmjs.com/package/@editorjs/text-variant-tune) | [editor-js/text-variant-tune](https://github.com/editor-js/text-variant-tune) |
@@ -192,7 +192,7 @@ Die Bundles unter `CMS/assets/` und `CMS/vendor/dompdf/` sind Kopien ohne Lockfi
 3. Spalte *Runtime-Stand* in diesem Dokument und in `ASSET.md` nachziehen, dann die automatischen Tests ausführen.
 4. Nur CommonMark-Bündel: Bündel und `LICENSE` mit `.github/deps/build-commonmark-bundle.php` neu bauen, Prüfsummen in `DOC/assets/commonmark/README.md` eintragen und `ContentRenderer::VERSION` erhöhen (Ablauf dort).
 
-Grenzen: Die lokal gebauten Editor.js-Plugins `link`, `hyperlink` und `anchor` sind keinem Upstream-Build exakt zuordenbar und mit dem nächstliegenden Stand eingetragen. Ein Dependabot-PR ändert nur das Manifest, nie die Kopie unter `CMS/assets/`; das Bundle muss von Hand aktualisiert werden.
+Grenzen: Die lokal gebauten Editor.js-Plugins `link` und `hyperlink` sind keinem Upstream-Build exakt zuordenbar und mit dem nächstliegenden Stand eingetragen (Abgleich 08.12.2026: jeweils der eingetragenen Version am nächsten, `hyperlink` ohne die `eval`-Aufrufe des npm-Builds). `anchor.umd.js` ist der unveränderte npm-Build von `@coolbytes/editorjs-anchor` 1.0.8; bis 4.2.15 stand hier fälschlich das gleichnamige Paket `editorjs-anchor`. Ein Dependabot-PR ändert nur das Manifest, nie die Kopie unter `CMS/assets/`; das Bundle muss von Hand aktualisiert werden.
 
 ---
 
@@ -299,7 +299,7 @@ Abgleich mit `CMS/assets/`, `CMS/assets/autoload.php` und `CMS/core/VendorRegist
 | `webauthn` | 2.2.0 | `Auth/Passkey/WebAuthnAdapter.php` |
 | `ldaprecord` | 4.0.8 | `Auth/LDAP/LdapAuthProvider.php` |
 | `php-jwt` | 7.2.1 | `Services/JwtService.php` (von keiner Core-Route genutzt) |
-| `melbahja-seo` | 3.0.3 (4 Dateien lokal angepasst) | `SeoSchemaRenderer`, `SitemapService`, `IndexingService`, SEO-Suite |
+| `melbahja-seo` | 3.0.3 (5 Dateien lokal angepasst) | `SeoSchemaRenderer`, `SitemapService`, `IndexingService`, SEO-Suite |
 | `mailer` / `mime` | 8.1.12 / 8.1.10 | `MailService` |
 | `translation` / `yaml` | 8.1.5 / 8.1.11 | `TranslationService` (Kataloge `CMS/lang/*.yaml`) |
 | `tntsearch` | 5.3.0 | `SearchService` (Index `cache/search/`); die Seitensuche `/search` nutzt seit 3.4.06 `SiteSearchService` |

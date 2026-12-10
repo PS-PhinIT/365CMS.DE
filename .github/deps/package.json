@@ -4,6 +4,7 @@
   "private": true,
   "description": "Nur Überwachung (Dependabot/Trivy): exakte Stände der unter CMS/assets/ kopierten JS-Bundles. Wird nie installiert; bei jedem Bundle-Update mitpflegen (siehe DOC/assets/README.md).",
   "dependencies": {
+    "@coolbytes/editorjs-anchor": "1.0.8",
     "@coolbytes/editorjs-delimiter": "1.0.4",
     "@editorjs/attaches": "1.3.2",
     "@editorjs/code": "2.9.4",
@@ -29,7 +30,6 @@
     "bootstrap": "5.3.8",
     "dompurify": "3.5.0",
     "editorjs-alert": "1.1.4",
-    "editorjs-anchor": "1.1.3",
     "editorjs-collapsible-block": "1.0.1",
     "editorjs-drag-drop": "1.1.16",
     "editorjs-hyperlink": "1.0.6",

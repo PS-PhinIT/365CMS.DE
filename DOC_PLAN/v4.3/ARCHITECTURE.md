@@ -90,7 +90,7 @@ Nachgeprüft am 07.12.2026 gegen den Code (Zeilenangaben relativ zu `CMS/`):
 | Datenbank-Update | `DatabaseUpdateRunner::run()` ohne Sperre und Audit, Fehler nur `error_log` (`DatabaseUpdateRunner.php:82, 127`) | Sperre, Audit, Alarm |
 | Backup | keine Sperre, kein Fehler-Hook, kein gespeicherter Fehlerdatensatz; Erfolg: Hook `cms_backup_created` | Sperre, Hook `cms_backup_failed`, Alarm |
 | Core-Update | `flock` auf `cache/.update-install.lock`, Wartungssperre `cache/.update.lock`; keine Sicherung vor dem Update; Schema-Update nach Core-Install nicht automatisch | Preflight schlägt Sicherung vor; Schema-Status nach Install prüfen |
-| Cron-Fehler | stündlich `Hooks::doAction` (eine Ausnahme bricht den Lauf), täglich try/catch um den ganzen Block; `doActionIsolated` existiert, wird nicht genutzt | Fehlerisolierung je Callback, Alarm je Task |
+| Cron-Fehler | seit 4.2.15 je Listener über `Hooks::doActionIsolated()` (vorher brach eine Ausnahme stündlich den Lauf, täglich den ganzen Hook ab); Fehler nur im Log und als „Fehlgeschlagene Schritte“, kein Alarm | Fehlerisolierung je Callback, Alarm je Task |
 | Sicherheitsalarme | `SecurityAlertService`: eigene Schwellen, Cooldown in `security_alerts.last_sent`, nur Mail | wird Quelle von `AlertService`, Einstellungen bleiben |
 | Admin-Hinweise | `AdminNoticeService` berechnet bei jedem Lesen (Cache 300 s), nichts persistent | Alarmkanal „Admin-Hinweis“ liest `alert_state` |
 | Webhooks | Ereignisnamen erweiterbar über `cms_webhook_event` (Muster erlaubt `alert.raised`); Zustellung nur über Cron (`deliverDue`, 20 s) | Kanal „Webhook“ |

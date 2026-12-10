@@ -23,7 +23,7 @@ Pfade relativ zu `CMS/`. Die Zeilenangaben gelten für den Stand des Audits 4.2.
 | Thema | Fundstelle |
 |---|---|
 | Cron-Einstieg, Update-Sperre, Token, Argumente | `cron.php:7–36, 80–93, 231–318` |
-| Cron-Runner, Tasks, Sperren, Zeitbudget, Status | `core/Services/CronRunnerService.php:24–25, 40–43, 58, 99, 416–427, 464–484, 523–526, 636–655` |
+| Cron-Runner, Tasks, Sperren, Zeitbudget, Status | `core/Services/CronRunnerService.php:24–25, 40–43, 58, 99, 416–427, 464–484, 523–540, 559–572, 671–689` |
 | Datenbank-Update | `update.php:29–79`, `core/DatabaseUpdateRunner.php:44, 82, 127` |
 | Schema-Version | `core/SchemaManager.php:44`, `core/MigrationManager.php:33` |
 | Bootstrap im CLI-Modus | `core/Bootstrap.php:63–67, 375–377, 520–533` |
