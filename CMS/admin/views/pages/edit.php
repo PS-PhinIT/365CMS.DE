@@ -162,7 +162,9 @@ $extractEditorPlainText = static function (string $rawContent): string {
     foreach ($decoded['blocks'] as $block) {
         $data = is_array($block['data'] ?? null) ? $block['data'] : [];
         foreach (['text', 'message', 'title', 'code', 'caption', 'content', 'html'] as $key) {
-            $value = isset($data[$key]) ? trim((string) $data[$key]) : '';
+            // Audit 4.2.0 (AP-15): Tabellenblöcke führen `content` als Array („Array to string conversion“, Text „Array“).
+            $rawValue = $data[$key] ?? '';
+            $value = is_scalar($rawValue) ? trim((string) $rawValue) : '';
             if ($value !== '') {
                 $parts[] = trim(strip_tags(str_replace('<br>', "\n", $value)));
                 break;

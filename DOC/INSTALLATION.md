@@ -247,6 +247,8 @@ If you configure by hand, replace **every** placeholder.
 | `CMS_BACKUP_PATH` | since 4.0.0: backup directory (empty → `CMS/backups/`); recommended: absolute path outside the web root, see [admin/system-settings/BACKUP.md](admin/system-settings/BACKUP.md) |
 | `CMS_MAX_IMAGE_PIXELS` | optional, since 4.2.6: maximum pixel count (width × height) for raster images before decoding; default `50000000` (50 megapixels), minimum `1000000`. Larger uploads are rejected (`image_too_large`) |
 | `CMS_PRIVATE_PATH` | since 4.0.0: private storage for protected downloads, form uploads and import/export files (`PrivateStorageService`); absolute path, empty or relative → `CMS/private/`. Recommended: outside the web root. Every folder gets `.htaccess` (`Require all denied`) and an empty `index.html` |
+| `CMS_UPDATE_SIGNATURE_MODE` | since 4.2.9, optional: signature check of core update packages, `enforce` \| `warn` \| `off`; unset → `enforce` as soon as a trust anchor exists, otherwise SHA-256 only as in 4.2.0. Set `warn`/`off` only temporarily, see [core/SECURITY.md](core/SECURITY.md) §8a |
+| `CMS_UPDATE_TRUST_ANCHORS` | since 4.2.9, optional: additional Ed25519 public keys for core updates or revocations of shipped keys (list of `key_id`, `public_key`, `valid_from`, `valid_until`, `revoked`), see [core/SECURITY.md](core/SECURITY.md) §8a |
 
 Example for a key:
 
@@ -288,6 +290,8 @@ Bei manueller Einrichtung **alle** Platzhalter ersetzen.
 | `CMS_ENCRYPTION_KEYS_PREVIOUS` | seit 4.0.0: frühere Schlüssel, durch Komma getrennt, für den Schlüsselwechsel |
 | `CMS_BACKUP_PATH` | seit 4.0.0: Backup-Verzeichnis (leer → `CMS/backups/`); empfohlen: absoluter Pfad außerhalb des Webroots, siehe [admin/system-settings/BACKUP.md](admin/system-settings/BACKUP.md) |
 | `CMS_PRIVATE_PATH` | seit 4.0.0: privater Speicher für geschützte Downloads, Formular-Uploads und Import-/Exportdateien (`PrivateStorageService`); absoluter Pfad, leer oder relativ → `CMS/private/`. Empfohlen: außerhalb des Webroots. Jeder Ordner erhält `.htaccess` (`Require all denied`) und eine leere `index.html` |
+| `CMS_UPDATE_SIGNATURE_MODE` | seit 4.2.9, optional: Signaturprüfung der Core-Update-Pakete, `enforce` \| `warn` \| `off`; nicht gesetzt → `enforce`, sobald ein Vertrauensanker hinterlegt ist, sonst nur SHA-256 wie in 4.2.0. `warn`/`off` nur vorübergehend setzen, siehe [core/SECURITY.md](core/SECURITY.md) §8a |
+| `CMS_UPDATE_TRUST_ANCHORS` | seit 4.2.9, optional: zusätzliche öffentliche Ed25519-Schlüssel für Core-Updates oder Widerruf ausgelieferter Schlüssel (Liste aus `key_id`, `public_key`, `valid_from`, `valid_until`, `revoked`), siehe [core/SECURITY.md](core/SECURITY.md) §8a |
 
 Beispiel für einen Key:
 

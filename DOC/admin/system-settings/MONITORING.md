@@ -17,7 +17,7 @@ The monitoring pages are tiles in the category *Monitore*: on the **Website-Zust
 | `/admin/monitor-cron-status` | Letzte Läufe je Task, Ursache des letzten Fehlschlags (Aufgabe, fehlgeschlagene Schritte oder Ausnahmeklasse), Cron-URL/CLI-Befehl, Verlauf | `run_cron_direct`, `run_cron_loopback` |
 | `/admin/monitor-disk-usage` | Belegung von Uploads, Cache, Logs, Backups, Datenbank; Schwellwert `monitor_disk_threshold_percent` (85 %) | – |
 | `/admin/monitor-scheduled-tasks` | Registrierte `cms_cron_*`-Hooks und Zeitpläne | – |
-| `/admin/monitor-health-check` | Gesamtprüfung (Datenbank, Dateisystem, PHP, Sicherheit, Performance über `StatusService`), optional Abfrage eines externen Health-Endpunkts. Antwortzeit und Health-Endpunkt nutzen dieselben Cache-Werte (10 min) wie die Warnzentrale | „Jetzt prüfen“ (`?measure=now`) |
+| `/admin/monitor-health-check` | Gesamtprüfung (Datenbankverbindung, Schreibrechte für `cache`, `uploads` und `logs`, Antwortzeit, Speicherbelegung), optional Abfrage eines externen Health-Endpunkts. Antwortzeit und Health-Endpunkt nutzen dieselben Cache-Werte (10 min) wie die Warnzentrale | „Jetzt prüfen“ (`?measure=now`) |
 | `/admin/monitor-email-alerts` | Alarm-E-Mails für Monitoring und Sicherheit | `save_monitoring_alerts`, `send_monitoring_test_email` |
 | `/admin/monitor-warnings` | **Warnzentrale**: gesammelte Warnungen aus allen Bereichen. Update-Warnungen lesen seit 4.1.0 nur die zwischengespeicherten Update-Prüfungen (kein Remote-Abruf), der Medien-Scan gilt 30 min | `ignore_warning_center_warning`, `snooze_warning_center_warning` (1/3/7/14/30 Tage), `restore_warning_center_warning` |
 
@@ -36,6 +36,8 @@ The monitoring pages are tiles in the category *Monitore*: on the **Website-Zust
 | `security_alert_firewall_threshold` | 10 | Firewall-Blockaden im Fenster |
 | `security_alert_window_minutes` | 60 | Betrachtungsfenster |
 | `security_alert_cooldown_minutes` | 180 | Mindestabstand zwischen gleichen Alarmen |
+
+Die Sicherheitsalarm-Mail nennt Anzahl, Schwelle und bis zu fünf Beispiele je Typ mit gekürzter IP-Adresse (IPv4 `203.0.113.0`, IPv6 die ersten 48 Bit, `2001:db8:85a3::`; zentral über `TrackingService::anonymizeIp()`), Grund bzw. Regel und Pfad ohne Query-String; keine Tokens, Formulardaten oder Konten.
 
 ### Cron
 

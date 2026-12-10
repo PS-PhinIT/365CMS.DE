@@ -15,6 +15,7 @@ use CMS\AuditLogger;
 use CMS\Database;
 use CMS\DatabaseUpdateRunner;
 use CMS\Logger;
+use CMS\Services\Security\UpdateSignatureVerifier;
 use CMS\Services\UpdateService;
 
 class UpdatesModule
@@ -128,7 +129,8 @@ class UpdatesModule
                 ABSPATH,
                 'core',
                 '365CMS',
-                $version
+                $version,
+                array_values(array_filter((array) ($check['signatures'] ?? []), 'is_array'))
             );
 
             if (!empty($result['success'])) {
@@ -452,6 +454,10 @@ class UpdatesModule
         }
         $globalBlockingMessages = array_values(array_unique($globalBlockingMessages));
 
+        // 42X-06: Zustand der Signaturprüfung. Betrifft nur Core-Pakete und sperrt deshalb nie global (Status ok/info/warning).
+        $signatureVerifier = UpdateSignatureVerifier::fromEnvironment();
+        $globalChecks[] = $this->buildSignatureStateCheck($signatureVerifier);
+
         $pluginPreflight = [];
         foreach ($plugins as $slug => $plugin) {
             $pluginPreflight[$slug] = $this->buildComponentPreflight('plugin', (array) $plugin, $requirements, $globalBlockingMessages);
@@ -463,7 +469,7 @@ class UpdatesModule
                 'checks' => $globalChecks,
                 'blocking_messages' => $globalBlockingMessages,
             ],
-            'core' => $this->buildComponentPreflight('core', $core, $requirements, $globalBlockingMessages),
+            'core' => $this->buildComponentPreflight('core', $core, $requirements, $globalBlockingMessages, $signatureVerifier),
             'theme' => $this->buildComponentPreflight('theme', $theme, $requirements, $globalBlockingMessages),
             'plugins' => $pluginPreflight,
         ];
@@ -494,10 +500,18 @@ class UpdatesModule
         }
     }
 
-    private function buildComponentPreflight(string $component, array $payload, array $requirements, array $globalBlockingMessages): array
+    private function buildComponentPreflight(string $component, array $payload, array $requirements, array $globalBlockingMessages, ?UpdateSignatureVerifier $signatureVerifier = null): array
     {
         $checks = [];
         $blockingMessages = $globalBlockingMessages;
+
+        if ($component === 'core' && $signatureVerifier !== null && !empty($payload['update_available'])) {
+            $signatureCheck = $this->buildCoreSignatureCheck($signatureVerifier, $payload);
+            $checks[] = $signatureCheck;
+            if ($signatureCheck['status'] === 'blocked') {
+                $blockingMessages[] = 'Paketsignatur: ' . $signatureCheck['instruction'];
+            }
+        }
 
         foreach ($this->getTargetChecksForComponent($component, $requirements) as $targetCheck) {
             if (!is_array($targetCheck)) {
@@ -560,6 +574,86 @@ class UpdatesModule
             'ready' => $blockingMessages === [],
             'checks' => $checks,
             'blocking_messages' => $blockingMessages,
+        ];
+    }
+
+    /**
+     * Zeile „Signaturprüfung Core-Updates“ der globalen Vorabprüfung (42X-06): ok nur bei erzwungener Prüfung mit gültigem
+     * Anker; `info`, solange noch kein Anker ausgeliefert ist (Verhalten wie 4.2.0); sonst Hinweis.
+     *
+     * @return array{label: string, current: string, required: string, status: string, instruction: string}
+     */
+    private function buildSignatureStateCheck(UpdateSignatureVerifier $verifier): array
+    {
+        $state = $verifier->describe();
+        $invalidMode = $state['configured_mode_valid'] ? '' : ' Unbekannter Wert in CMS_UPDATE_SIGNATURE_MODE wird ignoriert.';
+
+        [$current, $status, $instruction] = match ($state['mode']) {
+            UpdateSignatureVerifier::MODE_UNCONFIGURED => [
+                'Kein Vertrauensanker hinterlegt',
+                'info',
+                'Core-Updates werden wie bisher nur über die SHA-256-Prüfsumme des Manifests geprüft. Die Signaturprüfung wird mit dem ersten öffentlichen Release-Schlüssel des Herausgebers automatisch erzwungen.',
+            ],
+            UpdateSignatureVerifier::MODE_OFF => [
+                'Abgeschaltet (CMS_UPDATE_SIGNATURE_MODE = off)',
+                'warning',
+                'Signaturen von Core-Paketen werden nicht geprüft. Nur vorübergehend nutzen und den Eintrag in config/app.php danach entfernen.',
+            ],
+            UpdateSignatureVerifier::MODE_WARN => [
+                'Nur Warnung (CMS_UPDATE_SIGNATURE_MODE = warn)',
+                'warning',
+                'Ungültig signierte oder unsignierte Core-Pakete werden installiert und nur protokolliert. Für vollen Schutz den Eintrag in config/app.php entfernen.',
+            ],
+            default => $state['anchors_usable'] > 0 && $state['sodium']
+                ? ['Erzwungen (' . $state['anchors_usable'] . ' gültige Schlüssel)', 'ok', 'Nur Core-Pakete mit gültiger Signatur eines hinterlegten Schlüssels werden installiert.']
+                : [
+                    $state['sodium'] ? 'Erzwungen, aber kein gültiger Schlüssel' : 'Erzwungen, aber sodium fehlt',
+                    'warning',
+                    $state['sodium']
+                        ? 'Alle hinterlegten Schlüssel sind abgelaufen, widerrufen oder fehlerhaft; automatische Core-Updates sind gesperrt. Core manuell mit dem Vollpaket aktualisieren (Signatur vorher mit RELEASE/tools/sign-update.php verify prüfen).'
+                        : 'PHP-Erweiterung sodium aktivieren; ohne sie sind automatische Core-Updates gesperrt.',
+                ],
+        };
+
+        return [
+            'label' => 'Signaturprüfung Core-Updates',
+            'current' => $current,
+            'required' => 'Erzwungen',
+            'status' => $status,
+            'instruction' => $instruction . $invalidMode,
+        ];
+    }
+
+    /**
+     * Prüft die Signatur des angebotenen Core-Pakets schon gegen das Manifest (Version und SHA-256). Maßgeblich bleibt die
+     * Prüfung der heruntergeladenen Datei in UpdateService; diese Zeile zeigt das Ergebnis vor dem Klick.
+     *
+     * @param array<string, mixed> $payload
+     * @return array{label: string, current: string, required: string, status: string, instruction: string}
+     */
+    private function buildCoreSignatureCheck(UpdateSignatureVerifier $verifier, array $payload): array
+    {
+        $verdict = $verifier->evaluate(
+            UpdateSignatureVerifier::CORE_PACKAGE,
+            UpdateSignatureVerifier::TYPE_UPDATE,
+            (string) ($payload['latest_version'] ?? ''),
+            strtolower((string) ($payload['sha256'] ?? '')),
+            array_values(array_filter((array) ($payload['signatures'] ?? []), 'is_array'))
+        );
+
+        $status = match (true) {
+            !$verdict['accepted'] => 'blocked',
+            $verdict['verified'] => 'ok',
+            $verdict['mode'] === UpdateSignatureVerifier::MODE_UNCONFIGURED => 'info',
+            default => 'warning',
+        };
+
+        return [
+            'label' => 'Paketsignatur',
+            'current' => $verdict['verified'] ? 'Gültig (Schlüssel ' . $verdict['key_id'] . ')' : $verdict['message'],
+            'required' => $verdict['mode'] === UpdateSignatureVerifier::MODE_ENFORCE ? 'Gültige Signatur' : 'Gültige Signatur (nicht erzwungen)',
+            'status' => $status,
+            'instruction' => $verdict['message'],
         ];
     }
 

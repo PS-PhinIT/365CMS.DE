@@ -51,6 +51,9 @@ foreach (['backups', 'cache', 'config', 'config.php', 'logs', 'marketplace', 'up
 release340Assert(str_contains($updateService, 'acquireInstallLock'), 'UpdateService serialisiert parallele Installationen nicht.');
 release340Assert(str_contains($updateService, 'integrity_hash_missing'), 'UpdateService akzeptiert Pakete ohne SHA-256-Prüfsumme.');
 release340Assert(str_contains($updateService, 'installationCompleted'), 'UpdateService schützt Recovery-Backups nach fehlgeschlagenem Swap nicht.');
+// 42X-06 (4.2.9): Signaturprüfung des Core-Pakets vor dem Entpacken, Werkzeug für den Release-Schnitt.
+release340Assert(str_contains($updateService, 'verifyPackageBeforeExtraction') && str_contains($updateService, 'updates.install.signature_rejected'), 'UpdateService prüft die Paketsignatur nicht.');
+release340Assert(is_file($root . 'RELEASE/tools/sign-update.php'), 'Werkzeug RELEASE/tools/sign-update.php fehlt.');
 
 // Die Paketprüfung gilt dem aktuellen Release (Version::CURRENT), nicht fest 3.4.0: ältere Pakete liegen nicht mehr in RELEASE/.
 $versionSource = file_get_contents($cms . 'core/Version.php');
@@ -111,4 +114,41 @@ if (class_exists(ZipArchive::class)) {
     }
 }
 
-echo "365CMS release package tests passed (" . $release . ").\n";
+// 42X-06 (4.2.9): Signaturen des Release-Pakets. Pflicht, sobald der Code einen Vertrauensanker ausliefert; vorhandene
+// Signaturen (Manifest `signatures`, `<paket>.zip.sig`) müssen in jedem Fall zum Paket passen.
+$signatureNote = 'unsigniert, kein Vertrauensanker im Code';
+if (function_exists('sodium_crypto_sign_verify_detached')) {
+    if (!defined('ABSPATH')) {
+        define('ABSPATH', $cms);
+    }
+    require_once $cms . 'core/Services/Security/UpdateTrustAnchors.php';
+    require_once $cms . 'core/Services/Security/UpdateSignatureVerifier.php';
+    $codeAnchors = \CMS\Services\Security\UpdateTrustAnchors::merge(\CMS\Services\Security\UpdateTrustAnchors::ANCHORS, []);
+    $releaseVerifier = new \CMS\Services\Security\UpdateSignatureVerifier($codeAnchors, 'enforce');
+    $manifestFile = $root . 'RELEASE' . DIRECTORY_SEPARATOR . '365CMS-' . $release . '-update.json';
+    $releaseManifest = is_file($manifestFile) ? json_decode((string) file_get_contents($manifestFile), true) : null;
+    $signatureSources = [
+        'update.json' => [$updateZip, 'update', is_array($releaseManifest) ? $releaseManifest : []],
+    ];
+    foreach (['update' => $updateZip, 'full' => $fullZip] as $packageType => $packageFile) {
+        $sigData = is_file($packageFile . '.sig') ? json_decode((string) file_get_contents($packageFile . '.sig'), true) : null;
+        if (is_array($sigData)) {
+            release340Assert(($sigData['type'] ?? '') === $packageType && ($sigData['version'] ?? '') === $release, 'Signaturdatei passt nicht zu Typ/Version: ' . basename($packageFile) . '.sig');
+            $signatureSources[basename($packageFile) . '.sig'] = [$packageFile, $packageType, $sigData];
+        } elseif ($codeAnchors !== []) {
+            release340Assert(false, 'Vertrauensanker vorhanden, aber Signaturdatei fehlt: ' . basename($packageFile) . '.sig');
+        }
+    }
+    foreach ($signatureSources as $label => [$packageFile, $packageType, $source]) {
+        $signatures = \CMS\Services\Security\UpdateSignatureVerifier::extractSignatures($source);
+        if ($signatures === [] && $codeAnchors === []) {
+            continue;
+        }
+        release340Assert($codeAnchors !== [], 'Signatur in ' . $label . ', aber kein Vertrauensanker im Code (UpdateTrustAnchors::ANCHORS).');
+        $verdict = $releaseVerifier->verify(\CMS\Services\Security\UpdateSignatureVerifier::CORE_PACKAGE, $packageType, $release, (string) hash_file('sha256', $packageFile), $signatures);
+        release340Assert($verdict['status'] === 'valid', 'Signatur ungültig (' . $label . '): ' . $verdict['message']);
+        $signatureNote = 'Signaturen gültig';
+    }
+}
+
+echo "365CMS release package tests passed (" . $release . ", " . $signatureNote . ").\n";

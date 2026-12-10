@@ -482,15 +482,15 @@ class RolesModule
 
     /**
      * Hooks `cms_role_renamed($oldSlug, $newSlug)` und `cms_role_deleted($slug, $fallbackSlug)` (4.2.0): einmal je Vorgang, nach dem
-     * Commit. Ein Fehler eines Verbrauchers wird protokolliert und ändert das Ergebnis nicht.
+     * Commit. Ein Fehler eines Verbrauchers wird protokolliert und ändert das Ergebnis nicht. 42X-09: Jeder Verbraucher läuft einzeln
+     * abgesichert (`Hooks::doActionIsolated()`); ein früher werfender Verbraucher hält die übrigen nicht auf, sonst blieben die
+     * Forenrechte der Rolle (`FeatureHooks\CommunityHooks`) stehen und eine spätere Rolle mit demselben Slug erbte sie.
      */
     private function announceRole(string $hook, string $role, string $other): void
     {
-        try {
-            \CMS\Hooks::doAction($hook, $role, $other);
-        } catch (\Throwable $e) {
+        \CMS\Hooks::doActionIsolated($hook, static function (\Throwable $e) use ($hook): void {
             Logger::instance()->withChannel('admin.roles')->warning('Ein Verbraucher von ' . $hook . ' ist fehlgeschlagen.', ['exception' => $e]);
-        }
+        }, $role, $other);
     }
 
     /**

@@ -17,6 +17,7 @@ use CMS\Http\Client as HttpClient;
 use CMS\Json;
 use CMS\Logger;
 use CMS\PluginManager;
+use CMS\Services\Security\UpdateSignatureVerifier;
 use CMS\ThemeManager;
 use CMS\Version;
 
@@ -172,6 +173,8 @@ class UpdateService
                     'sha256' => $sha256,
                     'install_supported' => $downloadUrl !== '' && $sha256 !== '',
                     'manual_reason' => $sha256 === '' ? 'Automatische Installation benötigt eine gültige SHA-256-Prüfsumme im Update-Manifest.' : '',
+                    // 42X-06: Ed25519-Signaturen des Pakets; geprüft wird erst gegen die heruntergeladene Datei.
+                    'signatures' => UpdateSignatureVerifier::extractSignatures($marketplaceRelease),
                     'release_notes' => (string) ($marketplaceRelease['notes'] ?? ''),
                     'purchase_url' => $this->resolveAllowedUpdateUrl((string) ($marketplaceRelease['purchase_url'] ?? '')),
                     'is_paid' => $this->normalizeBooleanValue($marketplaceRelease['is_paid'] ?? false),
@@ -1235,7 +1238,8 @@ class UpdateService
      *
      * Ablauf:
      *  1. Download der ZIP-Datei in einen temporären Pfad
-     *  2. SHA-256-Prüfsumme verifizieren (Abbruch bei Mismatch)
+     *  2. SHA-256-Prüfsumme verifizieren (Abbruch bei Mismatch); beim Core zusätzlich Version (kein Downgrade) und
+     *     Ed25519-Signatur prüfen (42X-06) – beides vor dem Öffnen des Archivs
      *  3. ZIP in ein Staging-Verzeichnis extrahieren und Paketwurzel bestimmen
      *  4. Ziel per atomarem Directory-Swap oder per Rollback-fähigem Inhalts-Swap austauschen
      *  5. Temporäre Artefakte löschen
@@ -1245,8 +1249,10 @@ class UpdateService
      * @param  string $targetDir    Absoluter Ziel-Pfad (z. B. PLUGIN_PATH . 'my-plugin/')
      * @param  string $type         'plugin' | 'theme' | 'core' für Logging
      * @param  string $name         Name des Pakets für Logging
-     * @param  string $version      Neue Versionsnummer für Logging
-     * @return array{success: bool, message: string, sha256_verified: bool}
+     * @param  string $version      Neue Versionsnummer (Core: Teil der signierten Nachricht)
+     * @param  list<array{scheme?: string, key_id?: string, signature?: string}> $signatures Signaturen aus dem Core-Manifest
+     *         (UpdateSignatureVerifier::extractSignatures()); nur für `core` ausgewertet
+     * @return array{success: bool, message: string, sha256_verified: bool, signature_verified?: bool}
      */
     public function downloadAndInstallUpdate(
         string $downloadUrl,
@@ -1254,7 +1260,8 @@ class UpdateService
         string $targetDir,
         string $type,
         string $name,
-        string $version
+        string $version,
+        array $signatures = []
     ): array {
         $sha256 = strtolower(trim($sha256));
         if (preg_match('/^[0-9a-f]{64}$/', $sha256) !== 1) {
@@ -1361,9 +1368,11 @@ class UpdateService
                 throw new \RuntimeException('Temporäre Datei nicht beschreibbar: ' . $tmpFile);
             }
 
-            if (!$this->verifyDownloadIntegrity($tmpFile, $sha256)) {
+            // Prüfsumme, Version und Signatur vor dem ersten Zugriff auf das Archiv (42X-06).
+            $packageCheck = $this->verifyPackageBeforeExtraction($tmpFile, $sha256, $type, $name, $version, $signatures);
+            if ($packageCheck['rejected'] !== null) {
                 if (file_exists($tmpFile)) { unlink($tmpFile); }
-                return ['success' => false, 'message' => 'SHA-256-Prüfsumme stimmt nicht überein! Update abgebrochen.', 'sha256_verified' => false];
+                return $packageCheck['rejected'];
             }
             $sha256Verified = true;
 
@@ -1431,7 +1440,12 @@ class UpdateService
                 $this->clearCacheEntry('core_update_check');
             }
 
-            return ['success' => true, 'message' => "Update {$name} v{$version} erfolgreich installiert.", 'sha256_verified' => $sha256Verified];
+            return [
+                'success' => true,
+                'message' => "Update {$name} v{$version} erfolgreich installiert.",
+                'sha256_verified' => $sha256Verified,
+                'signature_verified' => $packageCheck['signature_verified'],
+            ];
 
         } catch (\Throwable $e) {
             if (file_exists($tmpFile)) { unlink($tmpFile); } // M-03
@@ -1475,6 +1489,96 @@ class UpdateService
 
             $this->releaseInstallLock($lockHandle);
         }
+    }
+
+    /**
+     * Prüfungen der heruntergeladenen Datei, bevor das Archiv geöffnet oder entpackt wird.
+     *
+     * Alle Typen: SHA-256 gegen den Manifestwert. Core zusätzlich (42X-06): Die Version muss neuer als die installierte
+     * sein (eine alte, echt signierte Version ist so kein Downgrade-Weg) und die Ed25519-Signatur muss im Modus
+     * `enforce` zu Paket, Version und tatsächlicher Prüfsumme passen. Plugins und Themes werden (noch) nicht signiert.
+     *
+     * @param list<array{scheme?: string, key_id?: string, signature?: string}> $signatures
+     * @return array{rejected: ?array{success: bool, message: string, sha256_verified: bool}, signature_verified: bool}
+     */
+    private function verifyPackageBeforeExtraction(string $packageFile, string $sha256, string $type, string $name, string $version, array $signatures): array
+    {
+        if (!$this->verifyDownloadIntegrity($packageFile, $sha256)) {
+            return [
+                'rejected' => ['success' => false, 'message' => 'SHA-256-Prüfsumme stimmt nicht überein! Update abgebrochen.', 'sha256_verified' => false],
+                'signature_verified' => false,
+            ];
+        }
+
+        if ($type !== 'core') {
+            return ['rejected' => null, 'signature_verified' => false];
+        }
+
+        $installedVersion = defined('CMS_VERSION') ? (string) CMS_VERSION : Version::CURRENT;
+        if (!version_compare($version, $installedVersion, '>')) {
+            return [
+                'rejected' => $this->failInstallResult(
+                    'updates.install.core_not_newer',
+                    'Update abgebrochen: Das Core-Paket ist nicht neuer als die installierte Version ' . $installedVersion . '.',
+                    ['type' => $type, 'name' => $name, 'version' => $version, 'installed_version' => $installedVersion]
+                ),
+                'signature_verified' => false,
+            ];
+        }
+
+        $actualSha256 = strtolower((string) hash_file('sha256', $packageFile));
+        $verdict = UpdateSignatureVerifier::fromEnvironment()->evaluate(
+            UpdateSignatureVerifier::CORE_PACKAGE,
+            UpdateSignatureVerifier::TYPE_UPDATE,
+            $version,
+            $actualSha256,
+            $signatures
+        );
+        $context = [
+            'type' => $type,
+            'name' => $name,
+            'version' => $version,
+            'signature_mode' => $verdict['mode'],
+            'signature_status' => $verdict['status'],
+            'key_id' => $verdict['key_id'],
+            'package_sha256' => $actualSha256,
+        ];
+
+        if (!$verdict['accepted']) {
+            return [
+                'rejected' => $this->failInstallResult(
+                    'updates.install.signature_rejected',
+                    'Update abgebrochen: ' . $verdict['message'],
+                    $context
+                ),
+                'signature_verified' => false,
+            ];
+        }
+
+        if ($verdict['verified']) {
+            \CMS\AuditLogger::instance()->log(
+                \CMS\AuditLogger::CAT_SYSTEM,
+                'updates.install.signature_verified',
+                'Signatur des Core-Pakets ' . $version . ' geprüft (Schlüssel ' . $verdict['key_id'] . ').',
+                'updates',
+                null,
+                $context,
+                'info'
+            );
+        } else {
+            Logger::instance()->withChannel('updates.service')->warning('Core update package installed without a verified signature.', $context);
+            \CMS\AuditLogger::instance()->log(
+                \CMS\AuditLogger::CAT_SYSTEM,
+                'updates.install.signature_unverified',
+                'Core-Paket ' . $version . ' ohne gültige Signatur installiert (Modus ' . $verdict['mode'] . '): ' . $verdict['message'],
+                'updates',
+                null,
+                $context,
+                'warning'
+            );
+        }
+
+        return ['rejected' => null, 'signature_verified' => $verdict['verified']];
     }
 
     /** Setzt die Update-Sperre für die Einstiegsdateien und liefert ihren Pfad. */
@@ -1773,6 +1877,7 @@ class UpdateService
             'zip' => ['label' => 'zip', 'required' => true, 'instruction' => 'PHP-Erweiterung zip für Update-Pakete aktivieren.'],
             'curl' => ['label' => 'curl', 'required' => true, 'instruction' => 'PHP-Erweiterung curl für Update-Checks und Downloads aktivieren.'],
             'gd' => ['label' => 'GD', 'required' => false, 'instruction' => 'PHP-Erweiterung GD für Bild- und Medienfunktionen aktivieren.'],
+            'sodium' => ['label' => 'sodium', 'required' => false, 'instruction' => 'PHP-Erweiterung sodium aktivieren (Prüfung signierter Core-Updates, verschlüsselte Backups).'],
         ];
 
         $extensions = [];
