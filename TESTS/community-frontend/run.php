@@ -33,6 +33,7 @@ require_once dirname(__DIR__) . '/lib/TestRunner.php';
 require_once dirname(__DIR__) . '/lib/CommunityTestDatabase.php';
 
 use CMS\Services\Community\Http\AttachmentController;
+use CMS\Services\Community\Repository\PostRepository;
 use CMS\Services\Community\Repository\TopicRepository;
 use CMS\Services\Community\Service\AccessDecision;
 use CMS\Services\Community\Service\PostService;
@@ -148,6 +149,41 @@ T::run('cursorForPage', static function (): void {
     $page2 = $posts->listPage(null, $topic, $posts->cursorForPage($topic, 2));
     T::same(true, $page2['success'], 'listPage mit dem Cursor gelingt');
     T::same(3, count(array_filter($page2['items'], static fn (array $i): bool => ($i['status'] ?? '') === 'published')), 'Seite 2 zeigt die übrigen drei veröffentlichten Beiträge');
+});
+
+T::run('cursorForPage hinter POSITION_MAX (42X-02-B1)', static function (): void {
+    // Thema mit mehr veröffentlichten Beiträgen als POSITION_MAX: Seiten, Weiter-Links und Dauerlinks zeigen auf Positionen dahinter.
+    $db = CommunityTestDatabase::create();
+    $forum = $db->forum();
+    $topic = $db->topic(['forum' => $forum]);
+    $max = PostRepository::POSITION_MAX;
+    $insert = static function (int $count, string $status) use ($db, $forum, $topic): void {
+        $db->getPdo()->exec(
+            'WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ' . $count . ') '
+            . 'INSERT INTO cms_community_posts (topic_id, forum_id, user_id, is_first_post, status, body, created_at, updated_at) '
+            . "SELECT {$topic}, {$forum}, NULL, 0, '{$status}', 'Beitrag', '2026-12-01 10:00:00', '2026-12-01 10:00:00' FROM n"
+        );
+    };
+    $insert($max + 400, 'published');
+    $insert(3, 'hidden');                    // nicht veröffentlicht: zählen nicht mit
+    $insert(70, 'published');               // letzte Seite nicht voll
+    $published = $db->getPdo()->query("SELECT id FROM cms_community_posts WHERE topic_id = {$topic} AND status = 'published' ORDER BY id")->fetchAll(\PDO::FETCH_COLUMN);
+    $total = count($published);
+    $repo = new PostRepository($db);
+    $allow = static fn (?int $user, string $action, array $ctx): AccessDecision => AccessDecision::allow();
+    $posts = new PostService($db, Settings::fromArray(['posts_per_page' => 100]), static fn (): int => 1800000000, $allow);  // Höchstwert der Einstellung
+
+    T::same((int) $published[$max - 1], $repo->idAtPosition($topic, $max), 'Position POSITION_MAX: wie bisher von vorn');
+    T::same((int) $published[$max], $repo->idAtPosition($topic, $max + 1), 'Position POSITION_MAX + 1 wird aufgelöst (vorher null, Seite 404)');
+    T::same((int) $published[$total - 1], $repo->idAtPosition($topic, $total), 'letzte Position wird aufgelöst');
+    T::same(null, $repo->idAtPosition($topic, $total + 1), 'hinter dem Ende: null');
+    $lastPage = (int) ceil($total / 100);
+    T::same((int) $published[($lastPage - 1) * 100 - 1], $posts->cursorForPage($topic, $lastPage), 'letzte Seite ' . $lastPage . ' hat einen Cursor');
+    T::same(null, $posts->cursorForPage($topic, $lastPage + 1), 'Seite hinter dem Ende: kein Cursor (404)');
+    $page = $posts->listPage(null, $topic, $posts->cursorForPage($topic, $lastPage));
+    T::same(array_map('intval', array_slice($published, ($lastPage - 1) * 100)), array_map(static fn (array $i): int => (int) $i['id'], array_values(array_filter($page['items'] ?? [], static fn (array $i): bool => $i['status'] === 'published'))), 'letzte Seite zeigt die restlichen Beiträge');
+    // Dauerlink: Seite des letzten Beitrags ist eine auflösbare Seite.
+    T::same($lastPage, $posts->pageOf($topic, (int) $published[$total - 1]), 'Dauerlink des letzten Beitrags zeigt auf die letzte Seite');
 });
 
 T::run('Globale Listen', static function (): void {
