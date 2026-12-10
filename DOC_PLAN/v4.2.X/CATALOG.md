@@ -1,6 +1,6 @@
 # 365CMS 4.2.x: Katalog
 
-> **Stand:** 2026-12-07 | **Baseline:** 4.2.0 / Schema v27
+> **Stand:** 2026-12-10 | **Baseline:** 4.2.0 / Schema v27
 
 ## A. Verbindliche Restabnahme
 
@@ -21,9 +21,20 @@ ausdrücklich dokumentierte P1-Abnahmen ab.
 
 **Priorität:** MUST als Sicherheitsziel; Umsetzung nur, wenn Signaturprüfung und
 Schlüsselverteilung rückwärtskompatibel ausrollbar sind.
+**Status:** [x] umgesetzt am 08.12.2026 (4.2.9, [Nachweis](nachweise/42X-06-2026-12-08.md)); wirksam erst mit dem
+ersten Vertrauensanker (Betreiberschritt, siehe unten).
 
-**Offener Stand:** SHA-256-Prüfung ist vorhanden, stammt aber aus derselben
+**Ausgangsstand:** SHA-256-Prüfung ist vorhanden, stammt aber aus derselben
 Update-Quelle wie das Paket. Die separate Signatur fehlt.
+
+**Umsetzung:** Ed25519-Signatur (libsodium) über Paket, Typ, Version und SHA-256, geprüft vor dem Entpacken
+gegen Vertrauensanker im Code (`UpdateTrustAnchors`, getrennt vom Feed, ergänzbar und widerrufbar über
+`CMS_UPDATE_TRUST_ANCHORS`). Modus `CMS_UPDATE_SIGNATURE_MODE` (`enforce`/`warn`/`off`); ohne Anker Verhalten wie
+4.2.0 mit Hinweis in der Update-Vorabprüfung. Audit-Einträge `updates.install.signature_*`, Werkzeug
+`RELEASE/tools/sign-update.php`, `TESTS/release-package` verlangt Signaturen, sobald ein Anker ausgeliefert wird.
+Ablauf für Schlüssel, Rotation, Widerruf und Rollback: `DOC/core/SECURITY.md` §8a.
+**Offen (Betreiber):** Release-Schlüssel offline erzeugen, Anker eintragen, erstes Release signieren. Bis dahin
+schützt nur SHA-256. Installationen bis 4.2.8 spielen 4.2.9 noch ohne Signaturprüfung ein.
 
 **4.2.x-Scope:**
 
@@ -63,16 +74,16 @@ Die folgenden Einträge sind **keine vorab bestätigten Fehler**. Sie werden nur
 reproduzierbarem Befund oder bei einem fehlschlagenden Regressionstest in einen
 Patch aufgenommen.
 
-| ID | Pri. | Bereich | Pflichtprüfung vor Einstufung |
-|---|---|---|---|
-| 42X-08 | MUST | Schema v27 / Upgrade | Neuinstallation, Upgrade v26/v27, reparierte Schema-Elemente, `capabilities_v27`, 118/28/284/65-Vertrag |
-| 42X-09 | MUST | Rollen / SSO | `moderator`, Auto-Link-Ausschluss, Rollen-Mapping, `cms_role_renamed`, `cms_role_deleted`, `user_role_changed` |
-| 42X-10 | SHOULD | Captcha | `pow`/`image`/`math`, Fallback, Einmalverbrauch, Kontext, Registrierung, Formulare, Community, JS-Ausfall |
-| 42X-11 | SHOULD | Medien | verlustfreier Strip, ICC/Ausrichtung, 8 EXIF-Orientierungen, Alpha, Original-vs.-Derivat-Pfade |
-| 42X-12 | SHOULD | Redirects | 250/Seite, stabile Reihenfolge, kein Hintergrund-Reload, `updated_at` bei Treffer unverändert |
-| 42X-13 | MUST | Payments | provisorische/finale Bestellnummer, Webhook-Idempotenz, Refund, `current_period_end` UTC, lokale Kern-Zeitspalten |
-| 42X-14 | MUST | Community-Privacy | `anonymize`/`delete`, `deleted_at`, Export, Papierkorb, 24-h-verwaiste Anhänge, aktive Fristen bei Modul `off` |
-| 42X-15 | SHOULD | Hooks | Triggerreihenfolge, Parameter, Commit-Nähe, Fehlerisolierung und Dokumentation der 4.2-Hooks |
+| ID | Pri. | Status | Bereich | Pflichtprüfung vor Einstufung | Ergebnis |
+|---|---|---|---|---|---|
+| 42X-08 | MUST | [x] | Schema v27 / Upgrade | Neuinstallation, Upgrade v26/v27, reparierte Schema-Elemente, `capabilities_v27`, 118/28/284/65-Vertrag | Vertrag gegen Code und MariaDB bestätigt; `schema-upgrade` um v26, v27 und Rückfall auf alten Code erweitert (749 → 1009 Prüfungen); kein Befund ([Nachweis](nachweise/42X-08-2026-12-08.md)) |
+| 42X-09 | MUST | [x] | Rollen / SSO | `moderator`, Auto-Link-Ausschluss, Rollen-Mapping, `cms_role_renamed`, `cms_role_deleted`, `user_role_changed` | Ein Befund (LOW, behoben 4.2.2): ein werfender Verbraucher von `cms_role_renamed`/`cms_role_deleted` verhinderte die Community-Bereinigung; jetzt `doActionIsolated()` ([Nachweis](nachweise/42X-09-2026-12-08.md)). `user_role_changed` ohne Isolation bleibt für 4.3 |
+| 42X-10 | SHOULD | [ ] | Captcha | `pow`/`image`/`math`, Fallback, Einmalverbrauch, Kontext, Registrierung, Formulare, Community, JS-Ausfall | offen |
+| 42X-11 | SHOULD | [ ] | Medien | verlustfreier Strip, ICC/Ausrichtung, 8 EXIF-Orientierungen, Alpha, Original-vs.-Derivat-Pfade | offen |
+| 42X-12 | SHOULD | [ ] | Redirects | 250/Seite, stabile Reihenfolge, kein Hintergrund-Reload, `updated_at` bei Treffer unverändert | offen |
+| 42X-13 | MUST | [ ] | Payments | provisorische/finale Bestellnummer, Webhook-Idempotenz, Refund, `current_period_end` UTC, lokale Kern-Zeitspalten | offen |
+| 42X-14 | MUST | [ ] | Community-Privacy | `anonymize`/`delete`, `deleted_at`, Export, Papierkorb, 24-h-verwaiste Anhänge, aktive Fristen bei Modul `off` | offen |
+| 42X-15 | SHOULD | [x] | Hooks | Triggerreihenfolge, Parameter, Commit-Nähe, Fehlerisolierung und Dokumentation der 4.2-Hooks | 37 neue Hooks inventarisiert, 2788 Auslösungen auf MariaDB, keine in einer Transaktion; Doku dreier Community-Events korrigiert ([Nachweis](nachweise/42X-15-2026-12-08.md)) |
 
 Ein Patch erhält nur die konkrete, nachgewiesene Korrektur. Kein Eintrag aus dieser
 Matrix rechtfertigt eine pauschale Neuimplementierung.

@@ -37,7 +37,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.18 — in Entwicklung (Stand 06.12.2026) - Patch Release (Audit AP-18)
+### v4.2.18 — in Entwicklung (Stand 08.12.2026) - Patch Release (Audit AP-18)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
@@ -45,6 +45,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 |---------|-----|---------|--------------|
 | **4.2.18** | 🔎 audit | AP-18 Betrieb, Härtung, Wiederherstellung | **Prüfbericht, eine Schutzprüfung neu:** Webserver-Sperren (`.htaccess`, nginx-Beispiel), `ABSPATH`-Schutz in 997 von 1 001 PHP-Dateien, `cron.php` und `update.php` ohne Befund; die Mindest-PHP-Version steht in `config.php`, Installer und `Version::MIN_PHP` und wird jetzt per Test gleich gehalten. Sicherung und Wiederherstellung wurden nicht praktisch getestet. Bericht: [FOLGEAUDIT-AP-18](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-18-2026-11-23.md). |
 | **4.2.18** | 🛡️ security | Webserver-Regeln | Editor-Sicherungen mit `~` am Ende (`index.php~`) lieferte Apache als Quelltext aus; die Sperre kannte nur `.bak`, `.old`, `.orig` und ähnliche Endungen. `.htaccess` und das nginx-Beispiel in der Installationsanleitung sperren jetzt auch `~`. Gegen einen laufenden Apache 2.4 mit mod_php nachgemessen, dazu die übrigen Sperren (`config/`, `logs/`, `uploads/*.php` usw.) ohne Befund. |
+| **4.2.18** | 🛡️ security | AP-18 Betrieb, Härtung, Wiederherstellung / Monitoring | **Berichte ohne Datenabfluss (18.5, Nachtrag 08.12.2026):** Öffentliche Status-/Health-Endpunkte, `cron.php` und Fehlerseiten geben nur `ok`/`error` aus; Admin-Exporte verlangen `manage_settings` und CSRF. Die Sicherheitsalarm-Mail kürzte komprimierte IPv6-Adressen (`2001:db8::1`) nicht und kürzt jetzt über die Binärform auf 48 Bit; der Diagnosebericht für den Support enthielt E-Mail-Adressen und volle Client-IPs aus Logzeilen, beide werden jetzt gekürzt (Domain bzw. letztes Oktett/48 Bit). Bericht: [FOLGEAUDIT-AP-18](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-18-2026-11-23.md). |
+| **4.2.18** | 🔴 fix | AP-18 Sicherung und Wiederherstellung | **Praktisch gegen MariaDB 10.11 geprüft (neue Suite `backup-restore`):** Wiederherstellungen in einer anderen Sitzungszone (Zeitumstellung, Umzug) verschoben alle `TIMESTAMP`-Werte; der Dump wird jetzt in UTC geschrieben. Scheiterte ein Dump mittendrin, blieb ein Teil-Restore zurück; jetzt wird der Rollback-Snapshot sofort zurückgespielt, und ein Dump ohne Abschlusszeile gilt als gekürzt. Spaltennamen mit `'` brachen die Wiederherstellung ab, Tabellen mit Bindestrich fehlten im Backup. Beschädigte, gekürzte und manipulierte Backups sowie ein fehlender Schlüssel werden ohne Änderung an der Datenbank abgelehnt ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-18-2026-11-23.md), TMP-AP18-4 bis -6) |
+| **4.2.18** | 🔵 docs | AP-06.7 Backups | Nachtrag 08.12.2026: 06.7 mit den Messungen aus AP-18.4 geschlossen; offen bleibt nur ein echtes S3-kompatibles Ziel ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-06-2026-11-23.md)) |
 
 ---
 
@@ -73,7 +76,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.15 — in Entwicklung (Stand 07.12.2026) - Patch Release (Audit AP-15)
+### v4.2.15 — in Entwicklung (Stand 08.12.2026) - Patch Release (Audit AP-15)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
@@ -83,6 +86,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.15** | 🔧 fix | Zahlungen / Webhooks | Scheiterte nach einem internen Fehler beim Zahlungs-Webhook auch das Entfernen des Ereignisses, blieb das unbemerkt, und die Wiederholung des Anbieters wurde als Duplikat verworfen. Der Fall wird jetzt als kritisch protokolliert (auch im Audit-Log), damit die Bestellung geprüft werden kann. |
 | **4.2.15** | 🛡️ security | Logdateien / Anmeldung | Meldungen der Ratenbegrenzung bei Passwort-Reset, E-Mail-Bestätigung und E-Mail-Änderung schrieben die volle IP-Adresse in die Logdateien. Sie wird jetzt wie bei Seitenaufrufen gekürzt; volle Adressen stehen nur noch im Sicherheitsprotokoll (7 Tage) und im Audit-Log. |
 | **4.2.15** | 🛡️ security | CI / Semgrep | **Statische Sicherheitsprüfung lief nicht:** Die eingestellte `semgrep-action` startete Semgrep 1.36, das an den aktuellen Regeln abbrach, und der Job meldete trotzdem Erfolg. Der Job nutzt jetzt das offizielle Semgrep-Image in fester Version mit den Regelpaketen für PHP, JavaScript und Geheimnisse, ohne Metrik-Übertragung; ein Abbruch lässt ihn scheitern. Erster Lauf: 55 Funde, alle bewertet, keiner ausnutzbar. Trivy geprüft: keine Schwachstellen, keine Geheimnisse. Bericht: [FOLGEAUDIT-AP-15](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-15-2026-11-23.md), TMP-AP15-4. |
+| **4.2.15** | 🛡️ security | AP-15 Fehlerbehandlung und Logging (Nachtrag) | Log-Ansicht bleibt bei ungültigem UTF-8 und angeschnittenen großen Dateien lesbar; error.log täglich rotiert und unter Löschfrist; LOG_LEVEL unabhängig von Groß-/Kleinschreibung; IPv6 in Warnmails/Performance-Audit zentral über `TrackingService::anonymizeIp()` gekürzt; Download-CSV ohne doppelten Formelschutz ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-15-2026-11-23.md)) |
 
 ---
 
@@ -96,7 +100,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.13 — in Entwicklung (Stand 07.12.2026) - Patch Release (Audit AP-13)
+### v4.2.13 — in Entwicklung (Stand 08.12.2026) - Patch Release (Audit AP-13)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
@@ -105,6 +109,8 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.13** | 🔎 audit | AP-13 Fehlende Funktionen, Verweise, Konsistenz | **Prüfbericht, Doku ergänzt:** Hook-Referenz (139 Namen, 8 ohne Eintrag und begründet), Sprachdateien (3 950 Schlüssel, deckungsgleich), `use`-Verweise und Platzhalter ohne Befund. `Media/ImagePixelLimit` steht jetzt in `FILELIST.md` und `CMSFILESTRUCTUR.md`, `CMS_MAX_IMAGE_PIXELS` in `INSTALLATION.md`. Bericht: [FOLGEAUDIT-AP-13](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-13-2026-11-23.md). |
 | **4.2.13** | 🔧 fix | Hooks / Plugin `cms-importer` | **Verwaiste Hook-Listener geprüft:** Jeder dokumentierte Hook hat einen Auslöser. Das Plugin `cms-importer` registrierte fünf Listener an `admin_ajax_*`-Hooks, die der Kern nie auslöst; die Registrierungen sind entfernt, Upload, Vorschau, Ordner-Import und Bericht laufen unverändert über die Import-Seite. |
 | **4.2.13** | 🔧 fix | Monitoring / Cron-Status | **Ursache eines fehlgeschlagenen Cron-Laufs sichtbar:** Der Admin-Hinweis „Cron-Lauf fehlgeschlagen“ verweist auf die Cron-Statusseite; dort steht jetzt, wann welche Aufgabe scheiterte und woran (fehlgeschlagene Schritte oder Ausnahmeklasse). Vorher wurde die Ursache gespeichert, aber nirgends angezeigt. Außerdem geprüft, ohne Befund: alle 125 Menüeinträge mit Seite und Rechteprüfung, alle 370 Formularaktionen mit Auswertung. Bericht: [FOLGEAUDIT-AP-13](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-13-2026-11-23.md), TMP-AP13-2. |
+| **4.2.13** | 🔴 fix | AP-13 Einstellungen mit eigenem Speicherweg (Nachtrag) | Inventar der 15 Module mit eigenem Speicherweg; Performance-Seite speichert WebP/EXIF wieder; tote Optionen `allow_export_excel` und `layout.show_category_bar` entfernt; `contact_*`/`hub_*` werden vom externen Theme cms-phinit gelesen ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-13-2026-11-23.md)) |
+| **4.2.13** | 🔵 docs | 42X-15 Hooks | Inventar der 37 neuen 4.2-Hooks, Auslösung nach dem Commit gemessen (2788 Auslösungen, keine in einer Transaktion); Doku von `topic_restored`, `topic_deleted` (`purged`) und `subscription_changed` an den Code angeglichen ([Nachweis](DOC_PLAN/v4.2.X/nachweise/42X-15-2026-12-08.md)) |
 
 ---
 
@@ -130,7 +136,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.10 — in Entwicklung (Stand 24.11.2026) - Patch Release (Audit AP-10)
+### v4.2.10 — in Entwicklung (Stand 08.12.2026) - Patch Release (Audit AP-10)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
@@ -138,16 +144,18 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 |---------|-----|---------|--------------|
 | **4.2.10** | 🔎 audit | AP-10 Datenbank: Schema, Migration, Konsistenz, Wettläufe | **Erstmals gegen MariaDB 10.11 geprüft:** alle 66 Suiten grün, frisches Schema mit 119 InnoDB-Tabellen durchgängig in `utf8mb4_unicode_ci`, Löschkaskaden und Aufräumregeln gemessen. Testcode: `schema-upgrade` stürzte mit gesetzten Datenbank-Variablen ab, weil die alten Release-Pakete fehlen; der Ausgangsstand 4.0.0 kommt jetzt aus dem Git-Tag `V4.0.0`, fehlende Quellen überspringen die Prüfung mit Hinweis. Bericht: [FOLGEAUDIT-AP-10](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-10-2026-11-23.md). |
 | **4.2.10** | ⬜ chore | CI: Test-Suiten mit Datenbank (42X-03) | Neuer Job im Workflow `security.yml`: alle Suiten laufen mit einer MariaDB 10.11 als Dienst-Container, damit Schema, Upgrades, Community-Pfade und Kollation bei jedem Pull Request gegen eine echte Datenbank geprüft werden. Die Release-Tags `V4.0.0` und `V3.5.00` werden für die Upgrade-Prüfung nachgeladen. MySQL 8.0 läuft als zweiter Job zur Beobachtung mit; erster Lauf 65 von 66 Suiten grün, die Abweichungen betreffen nur Abfragepläne der Community (Prüfbericht AP-12, INFO-4). |
+| **4.2.10** | 🔵 docs | 42X-08 Schema v27 / Upgrade | Vertrag 118/28/284/65 gegen Code und MariaDB bestätigt; Upgrade-Prüfung um v26 (4.1.8), v27 (4.2.0) und Rückfall auf alten Code erweitert ([Nachweis](DOC_PLAN/v4.2.X/nachweise/42X-08-2026-12-08.md)) |
 
 ---
 
-### v4.2.9 — in Entwicklung (Stand 24.11.2026) - Patch Release (Audit AP-09)
+### v4.2.9 — in Entwicklung (Stand 08.12.2026) - Patch Release (Audit AP-09)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
 | **4.2.9** | 🔎 audit | AP-09 Installation, Update, Marketplace, Plugins, Themes | **Prüfbericht, nur ein Kommentar angepasst:** Installer-Sperre, Pflicht-Prüfsumme und Host-Liste beim Update, Downgrade-Schutz, Marketplace-Prüfsummen und das Release-Paket (Prüfsummen, keine Geheimnisse) ohne Befund; der Docblock von `UpdateService::downloadAndInstallUpdate()` nennt die Prüfsumme jetzt als Pflicht, wie es der Code schon verlangt. Bericht: [FOLGEAUDIT-AP-09](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-09-2026-11-23.md). |
+| **4.2.9** | 🛡️ security | 42X-06 (OFFEN-27) | Signierte Core-Update-Pakete: Ed25519-Signatur (libsodium) über Paket, Typ, Version und SHA-256, Prüfung vor dem Entpacken gegen Vertrauensanker im Code (`UpdateTrustAnchors`, ergänzbar per `CMS_UPDATE_TRUST_ANCHORS`), Modus `CMS_UPDATE_SIGNATURE_MODE` (enforce/warn/off; ohne Anker wie 4.2.0 mit Hinweis), Update-Vorabprüfung und Audit-Log, Werkzeug `RELEASE/tools/sign-update.php`, Ablauf für Schlüssel, Rotation, Widerruf und Rollback in `DOC/core/SECURITY.md` §8a ([Nachweis](DOC_PLAN/v4.2.X/nachweise/42X-06-2026-12-08.md)) |
 
 ---
 
@@ -161,7 +169,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.7 — in Entwicklung (Stand 07.12.2026) - Patch Release (Audit AP-07)
+### v4.2.7 — in Entwicklung (Stand 08.12.2026) - Patch Release (Audit AP-07)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
@@ -169,6 +177,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 |---------|-----|---------|--------------|
 | **4.2.7** | 🛡️ security | AP-07 Kryptografie, Geheimnisse, Konfiguration / Installer | **Konfiguration mit Standardrechten:** Der Installer legte `config/app.php` (Datenbankpasswort, `AUTH_KEY`, `SECURE_AUTH_KEY`, `JWT_SECRET`) und die Sicherungskopie `config/app.backup-*.php` bei üblicher Umask mit 0644 an, also für alle Konten des Servers lesbar. Beide Dateien werden jetzt vor dem Schreiben der Geheimnisse auf 0640 gesetzt, wie es das Einstellungsmodul beim späteren Schreiben schon tat. Bericht: [FOLGEAUDIT-AP-07](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-07-2026-11-23.md). |
 | **4.2.7** | 🔎 audit | Geheimnisse in Protokollen, Exporten und Sicherungen | **Nachprüfung ohne Codeänderung:** SMTP-, Azure-, Stripe-, KI- und Webhook-Geheimnisse sowie das Cron-Token stehen weder im Klartext in der Datenbank noch in Logdateien, Audit-Log, Diagnosebericht oder Datenbanksicherung. Hinweis für den Betrieb: Sicherungen enthalten die Werte verschlüsselt, den Schlüssel in `config/app.php` aber nicht; diese Datei gesondert sichern. |
+| **4.2.7** | 🛡️ security | AP-07 Kryptografie, Geheimnisse, Konfiguration / Zeit | **Token-Ablauf (07.6, Nachtrag 08.12.2026) ohne Befund:** Alle Token mit Ablauf (Passwort-Reset, E-Mail-Bestätigung und -Änderung, Vorschau, Download, JWT, Entra, TOTP, Passkey, SSO, CSRF, Captcha) prüfen durchgehend in einer Zeitbasis; Toleranzen 30–120 s, wo eine fremde Uhr beteiligt ist. Hinweise zu Sommerzeit-Rückstellung und `TIMESTAMP`-Spalten im Bericht. Bericht: [FOLGEAUDIT-AP-07](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-07-2026-11-23.md). |
 
 ---
 
@@ -213,13 +222,14 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.2 — in Entwicklung (Stand 23.11.2026) - Patch Release (Audit AP-02)
+### v4.2.2 — in Entwicklung (Stand 08.12.2026) - Patch Release (Audit AP-02)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
 | **4.2.2** | 🛡️ security | AP-02 Autorisierung, Rollen, Objektzugriff | **Rollen löschen:** Als Ersatzrolle sind `admin` und `moderator` serverseitig nicht erlaubt (`RolesModule::deleteRole()`), damit das Löschen einer Rolle nicht still eine ganze Gruppe zu Administratoren oder Moderatoren macht; das Auswahlfeld zeigt beide nicht mehr. Nachprüfung: alle 43 dünnen Admin-Einstiege laden einen der sechs gemeinsamen Rahmen mit Admin-, Capability- und CSRF-Prüfung. Bericht: [FOLGEAUDIT-AP-02](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-02-2026-11-23.md). |
+| **4.2.2** | 🛡️ security | 42X-09 Rollen / SSO | `cms_role_renamed`/`cms_role_deleted` sichern jeden Verbraucher einzeln ab – ein werfendes Plugin ließ sonst Forenrechte am alten Rollen-Slug stehen, die eine neu angelegte gleichnamige Rolle erbte; Moderator-Regeln für SSO-Zuordnung, Standardrolle und Synchronisation getestet ([Nachweis](DOC_PLAN/v4.2.X/nachweise/42X-09-2026-12-08.md)) |
 
 ---
 
