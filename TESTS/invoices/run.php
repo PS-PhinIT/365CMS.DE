@@ -693,6 +693,19 @@ T::run('Hooks aus Bereich 5a, Menü, Aufbewahrung', static function (): void {
     $row = $f['db']->get_row('SELECT * FROM cms_invoices WHERE order_id = ?', [$renewal]);
     T::same(['2026-11-15', '2027-11-15', '1190'], [(string) ($row->service_period_start ?? ''), (string) ($row->service_period_end ?? ''), (string) (int) ($row->gross_total ?? 0)], 'cms_subscription_renewed: Rechnung mit Leistungszeitraum der Verlängerung');
 
+    // Audit 4.2.0 (TMP-AP08-2): Testkäufe verbrauchen keine Nummer im fortlaufenden Kreis.
+    $sequence = (string) $f['db']->get_var('SELECT next_number FROM cms_invoice_sequences ORDER BY sequence_key LIMIT 1');
+    $testOrder = invOrder($f['db'], ['user_id' => 11]);
+    Hooks::doAction('cms_payment_succeeded', $testOrder, 'stripe', ['id' => 'evt_t', 'test_mode' => true]);
+    T::same(0, (int) $f['db']->get_var('SELECT COUNT(*) FROM cms_invoices WHERE order_id = ?', [$testOrder]), 'Zahlung im Testmodus: keine automatische Rechnung');
+    $testRenewal = invOrder($f['db'], ['user_id' => 11, 'paid_at' => '2026-11-15 03:00:00']);
+    Hooks::doAction('cms_subscription_renewed', 3, 11, $testRenewal, strtotime('2026-12-15 03:00:00'), true);
+    T::same(0, (int) $f['db']->get_var('SELECT COUNT(*) FROM cms_invoices WHERE order_id = ?', [$testRenewal]), 'Verlängerung im Testmodus: keine automatische Rechnung');
+    T::same($sequence, (string) $f['db']->get_var('SELECT next_number FROM cms_invoice_sequences ORDER BY sequence_key LIMIT 1'), 'Nummernkreis unverändert');
+    $liveOrder = invOrder($f['db'], ['user_id' => 13]);
+    Hooks::doAction('cms_payment_succeeded', $liveOrder, 'stripe', ['id' => 'evt_l', 'test_mode' => false]);
+    T::same(1, (int) $f['db']->get_var('SELECT COUNT(*) FROM cms_invoices WHERE order_id = ?', [$liveOrder]), 'Zahlung im Live-Modus: Rechnung wie bisher');
+
     $f['settings']['auto_create'] = '0';
     $manual = invOrder($f['db']);
     Hooks::doAction('cms_payment_succeeded', $manual, 'mollie', []);

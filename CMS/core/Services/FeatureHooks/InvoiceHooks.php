@@ -6,8 +6,10 @@
  *
  * Vertrag mit Bereich 5a (Zahlungen):
  * - `cms_payment_succeeded(int $orderId, string $provider, array $event)` nach einer bezahlten Erstbestellung,
- * - `cms_subscription_renewed(int $subscriptionRowId, int $userId, int $renewalOrderId, int $periodEndTimestamp)`
+ * - `cms_subscription_renewed(int $subscriptionRowId, int $userId, int $renewalOrderId, int $periodEndTimestamp, bool $testMode)`
  *   nach einer Verlängerung (eigene bezahlte Zeile in `orders`).
+ * Zahlungen im Testmodus (`$event['test_mode']` bzw. `$testMode`) erzeugen keine automatische Rechnung (Audit 4.2.0,
+ * TMP-AP08-2): Testkäufe verbrauchten sonst Nummern im fortlaufenden Rechnungskreis, die nur per Storno zu bereinigen sind.
  *
  * @package CMSv2\Core\Services
  */
@@ -90,9 +92,13 @@ final class InvoiceHooks
 
     public static function onPaymentSucceeded(mixed $orderId = 0, mixed $provider = '', mixed $event = []): void
     {
-        self::guard(static function () use ($orderId): void {
+        self::guard(static function () use ($orderId, $event): void {
             $service = InvoiceService::getInstance();
             if ($service->settings()['auto_create'] !== '1') {
+                return;
+            }
+            if (is_array($event) && !empty($event['test_mode'])) {
+                self::skipTestPayment((int) $orderId);
                 return;
             }
             $result = $service->createForOrder((int) $orderId, ['source' => 'payment']);
@@ -102,11 +108,15 @@ final class InvoiceHooks
         });
     }
 
-    public static function onSubscriptionRenewed(mixed $subscriptionRowId = 0, mixed $userId = 0, mixed $renewalOrderId = 0, mixed $periodEnd = 0): void
+    public static function onSubscriptionRenewed(mixed $subscriptionRowId = 0, mixed $userId = 0, mixed $renewalOrderId = 0, mixed $periodEnd = 0, mixed $testMode = false): void
     {
-        self::guard(static function () use ($renewalOrderId, $periodEnd): void {
+        self::guard(static function () use ($renewalOrderId, $periodEnd, $testMode): void {
             $service = InvoiceService::getInstance();
             if ($service->settings()['auto_create'] !== '1') {
+                return;
+            }
+            if ($testMode === true) {
+                self::skipTestPayment((int) $renewalOrderId);
                 return;
             }
             $options = ['source' => 'renewal'];
@@ -118,6 +128,11 @@ final class InvoiceHooks
                 Logger::instance()->withChannel('invoices')->warning('Rechnung zur Verlängerung nicht erstellt.', ['order' => (int) $renewalOrderId, 'error' => (string) ($result['error'] ?? '')]);
             }
         });
+    }
+
+    private static function skipTestPayment(int $orderId): void
+    {
+        Logger::instance()->withChannel('invoices')->info('Keine automatische Rechnung: Zahlung im Testmodus.', ['order' => $orderId]);
     }
 
     /**

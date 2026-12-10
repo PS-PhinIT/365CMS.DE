@@ -104,6 +104,14 @@
 - **Korrektur:** `banLocked()` zählt Sperren mit, die binnen `COVER_TOLERANCE` (300 s) nach dem eigenen Zeitpunkt beginnen (`activeList(…, $startsUntilUtc)`); geplante Sperren mit späterem Beginn decken weiterhin nicht. Die Uhr wird weiter genau einmal je öffentlicher Methode gelesen (Vertrag der Suite `community-sanctions`).
 - **Regression:** `TESTS/community-sanctions/run.php`, Abschnitt M („Wettlauf: Sperre des Ersten beginnt 2 s nach dem Zeitpunkt des Wartenden“), deterministisch über einen Hook vor der Statistiksperre; ohne die Korrektur `["neu", 2]` statt `["already_banned", 1]`. **Status:** umgesetzt. **Konfidenz:** hoch.
 
+### TMP-AP10-11 · Empfänger eines Abos: MySQL 8.0 liest für Folgeseiten über den Primärschlüssel (LOW, umgesetzt)
+
+- **Fundstelle:** `CMS/core/Services/Community/Repository/SubscriptionRepository.php`, `recipients()`.
+- **Ablauf:** Die Empfängerliste eines Themas oder Forums wird seitenweise gelesen (`WHERE target_type = ? AND target_id = ? AND mode = ? AND user_id > ? ORDER BY user_id`). Im CI-Job mit MySQL 8.0 (Commit 3433f3f1, nur Doku geändert; derselbe Code war im Lauf davor grün) wählte der Planer für die Folgeseite `range` über den Primärschlüssel (`user_id > ?`) und las 9486 Zeilen statt höchstens 220. Die Wahl hängt an der Statistik und ließ sich lokal mit MySQL 8.0.46 nicht nachstellen.
+- **Auswirkung:** Bei vielen Abonnenten wächst jede Folgeseite der Benachrichtigung mit der Zahl aller Abos, nicht mit der Seitengröße. Ergebnis und Reihenfolge bleiben richtig.
+- **Korrektur:** Indexvorgabe `idx_community_subscriptions_target` (`AbstractRepository::forceIndex()`); der Index enthält über den Primärschlüssel auch `user_id` und liefert `range` ohne Filesort.
+- **Regression:** `TESTS/community-db/sections-notify.php`, „Empfänger Thema (Folgeseite)“ (EXPLAIN, MariaDB und MySQL); dazu eine Quellprüfung in `TESTS/community-repositories/part-2b-content.php`, die ohne die Vorgabe fehlschlägt.
+
 ## Hinweise ohne Änderung
 
 - **INFO-1:** Die CI läuft offenbar ohne Datenbankvariablen; die Suiten mit MariaDB (u. a. alle 24 `community-*`, `schema-upgrade`, `invoices`, `webhooks`) überspringen sich dort. Ein MariaDB-Dienst in der CI würde sie ausführen (hier: 66 von 66 grün mit MariaDB 10.11).

@@ -88,7 +88,7 @@ Pfade relativ zu `CMS/`. `assets/css/`, `assets/js/`, `assets/images/` und `asse
 | `phpstan/phpdoc-parser` | `assets/phpstan-phpdoc-parser/` | 2.3.5 | MIT | `assets/phpstan-phpdoc-parser/LICENSE` | [github.com/phpstan/phpdoc-parser](https://github.com/phpstan/phpdoc-parser) |
 | `webmozart/assert` | `assets/webmozart-assert/` | 1.12.1 | MIT | `assets/webmozart-assert/LICENSE` | [github.com/webmozarts/assert](https://github.com/webmozarts/assert) |
 | `doctrine/deprecations` | `assets/doctrine-deprecations/` | 1.1.6 | MIT | `assets/doctrine-deprecations/LICENSE` | [github.com/doctrine/deprecations](https://github.com/doctrine/deprecations) |
-| `nesbot/carbon` | `assets/Carbon/` | 3.14.2 | MIT | `licenses/carbon.txt` | [github.com/CarbonPHP/carbon](https://github.com/CarbonPHP/carbon) |
+| `nesbot/carbon` | `assets/Carbon/` | 3.15.2 | MIT | `licenses/carbon.txt` | [github.com/CarbonPHP/carbon](https://github.com/CarbonPHP/carbon) |
 | `symfony/clock` | `assets/clock/` | 8.1.0 | MIT | `assets/clock/LICENSE` | [github.com/symfony/clock](https://github.com/symfony/clock) |
 | `symfony/contracts (service, translation, event-dispatcher, http-client, deprecation)` | `assets/symfony-contracts/` | 3.6.1 | MIT | `assets/symfony-contracts/LICENSE` | [github.com/symfony/contracts](https://github.com/symfony/contracts) |
 | `symfony/polyfill-mbstring` | `assets/polyfill-mbstring/` | 1.43.0 | MIT | `assets/polyfill-mbstring/LICENSE` | [github.com/symfony/polyfill-mbstring](https://github.com/symfony/polyfill-mbstring) |
