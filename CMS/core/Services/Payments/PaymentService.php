@@ -13,7 +13,8 @@
  *   bei automatischer Verlängerung die Abo-ID des Anbieters speichern (Mollie: Abo hier anlegen). Verlängerungen
  *   verschieben das Periodenende und legen eine bezahlte Folgebestellung an (Grundlage der Rechnung).
  * - Ereignisse: `cms_payment_succeeded` (orderId, provider, event), `cms_payment_failed` (orderId|0, provider, event),
- *   `cms_subscription_renewed` (subscriptionRowId, userId, renewalOrderId, periodEnd), `cms_subscription_ended`.
+ *   `cms_subscription_renewed` (subscriptionRowId, userId, renewalOrderId, periodEnd, testMode), `cms_subscription_ended`.
+ *   `cms_payment_succeeded` trägt im Ereignis `test_mode` (Testmodus der Zahlungseinstellungen beim Verarbeiten).
  *
  * @package CMSv2\Core\Services\Payments
  */
@@ -461,7 +462,8 @@ final class PaymentService
         }
 
         $error = $this->activateSubscription($provider, $event, $order, $now);
-        Hooks::doAction('cms_payment_succeeded', $orderId, $provider, $event);
+        // Audit 4.2.0 (TMP-AP08-2): Der Modus steht am Ereignis, damit Testzahlungen keine Rechnungsnummer verbrauchen.
+        Hooks::doAction('cms_payment_succeeded', $orderId, $provider, $event + ['test_mode' => $this->settings->testMode()]);
 
         return ['status' => 'processed', 'order_id' => $orderId] + ($error !== '' ? ['error' => $error] : []);
     }
@@ -545,15 +547,33 @@ final class PaymentService
             return ['status' => 'failed', 'error' => (string) ($found['error'] ?? '')];
         }
         $orderId = (int) $order['id'];
-        if (!self::canTransition((string) $order['status'], $status)) {
+        if (!self::canTransition((string) $order['status'], $status) || !$this->transition($orderId, $status)) {
             return ['status' => 'ignored', 'order_id' => $orderId];
         }
-        $this->db->update('orders', ['status' => $status], ['id' => $orderId]);
         if ($status === 'failed') {
             Hooks::doAction('cms_payment_failed', $orderId, $provider, $event);
         }
 
         return ['status' => 'processed', 'order_id' => $orderId];
+    }
+
+    /**
+     * Audit 4.2.0 (TMP-AP08-1): Zustandswechsel als bedingtes UPDATE wie bei „bezahlt“ (SEC-410-03). Zwei gleichzeitige
+     * Ereignisse mit verschiedenem Ziel (bezahlt gegen fehlgeschlagen oder abgelaufen, Erstattung gegen Rückbuchung) lasen
+     * beide den alten Stand; das spätere überschrieb danach den Zustand des früheren (paid → failed) bzw. verarbeitete die
+     * Erstattung ein zweites Mal. Nur die Anfrage, die die Zeile tatsächlich umstellt, fährt fort.
+     */
+    private function transition(int $orderId, string $to): bool
+    {
+        $from = array_keys(array_filter(self::TRANSITIONS, static fn (array $targets): bool => in_array($to, $targets, true)));
+        if ($from === []) {
+            return false;
+        }
+
+        return $this->db->execute(
+            "UPDATE {$this->prefix}orders SET status = ? WHERE id = ? AND status IN (" . implode(', ', array_fill(0, count($from), '?')) . ')',
+            [$to, $orderId, ...$from]
+        )->rowCount() === 1;
     }
 
     /**
@@ -605,7 +625,7 @@ final class PaymentService
 
         $mismatch = '';
         $renewalOrderId = $this->createRenewalOrder($provider, $event, $subscription, $now, $mismatch);
-        Hooks::doAction('cms_subscription_renewed', (int) $subscription['id'], (int) $subscription['user_id'], $renewalOrderId, $periodEnd);
+        Hooks::doAction('cms_subscription_renewed', (int) $subscription['id'], (int) $subscription['user_id'], $renewalOrderId, $periodEnd, $this->settings->testMode());
 
         // SEC-410-05: Der Anbieter hat abgebucht, die Laufzeit gilt. Weicht Betrag oder Währung von der Vorlage ab,
         // steht das sichtbar am Ereignis (Zahlungen → Ereignisse), damit die Rechnung geprüft wird.
@@ -761,10 +781,9 @@ final class PaymentService
             }
         }
         $orderId = (int) $order['id'];
-        if (!self::canTransition((string) $order['status'], 'refunded')) {
+        if (!self::canTransition((string) $order['status'], 'refunded') || !$this->transition($orderId, 'refunded')) {
             return ['status' => 'ignored', 'order_id' => $orderId];
         }
-        $this->db->update('orders', ['status' => 'refunded'], ['id' => $orderId]);
 
         $reason = ($event['reason'] ?? '') === 'chargeback' ? 'Rückbuchung beim Zahlungsanbieter' : 'Erstattung beim Zahlungsanbieter';
         try {

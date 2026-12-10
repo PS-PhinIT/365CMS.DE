@@ -15,7 +15,7 @@ Online payments for the checkout (`orders.php`) through **Stripe** (Checkout Ses
 2. **Stripe:** Secret Key (`sk_test_…` bzw. eingeschränkter Schlüssel `rk_test_…`) eintragen. Im Stripe-Dashboard unter *Entwickler → Webhooks* die angezeigte Webhook-URL mit den aufgeführten Ereignissen anlegen und das Signatur-Geheimnis (`whsec_…`) übernehmen.
 3. **Mollie:** API-Key (`test_…`) eintragen. Die Webhook-URL wird bei jeder Zahlung mitgegeben.
 4. Unter *Abos → Pakete* bei „Zahlungsmethoden“ Stripe, Mollie, PayPal (über Mollie) oder „Alle“ wählen. Nicht eingerichtete Anbieter blendet der Checkout aus; „Rechnung“ bleibt immer möglich.
-5. Testkauf durchführen, unter „Letzte Anbieter-Ereignisse“ prüfen, dann Live-Schlüssel eintragen und den Testmodus ausschalten.
+5. Testkauf durchführen, unter „Letzte Anbieter-Ereignisse“ prüfen, dann Live-Schlüssel eintragen und den Testmodus ausschalten. Testkäufe erzeugen keine automatische Rechnung, damit der Rechnungsnummernkreis frei von Testbelegen bleibt.
 
 Leere Schlüsselfelder behalten den gespeicherten Wert. Formate werden geprüft, damit Test- und Live-Schlüssel nicht vertauscht werden. Ein eingeschalteter Anbieter ohne vollständige Schlüssel im aktuellen Modus wird nicht gespeichert.
 
