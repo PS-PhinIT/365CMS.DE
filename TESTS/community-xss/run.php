@@ -1,6 +1,6 @@
 <?php
 /**
- * Community-XSS (PR #2b; Vertrag DESIGN-2b §7.1/§7.1a, Entwurf render §6.1 C): Korpus X1 bis X41 gegen den Renderer-Kern.
+ * Community-XSS (PR #2b; Vertrag DESIGN-2b §7.1/§7.1a, Entwurf render §6.1 C): Korpus X1 bis X55 gegen den Renderer-Kern.
  *
  * Je Fall zwei Stufen:
  *   1. ganze Kette `ContentRenderer::render()` mit Purifier-Profil `community`: DOM-Prüfung, nur Elemente, Attribute und Klassen
@@ -73,7 +73,7 @@ function cxRenderer(?\Closure $purify = null): ContentRenderer
 }
 
 /**
- * Korpus X1 bis X41 (SECURITY-PRIVACY T3, Karte render §7; X41 Nachbesserung N1).
+ * Korpus X1 bis X55 (SECURITY-PRIVACY T3, Karte render §7; X41 Nachbesserung N1).
  *
  * @return array<string, string>
  */
@@ -121,6 +121,21 @@ function cxCorpus(): array
         'X39 Bild-Titel' => '![a](attachment:5 "t\" onerror=\"alert(1)")',
         'X40 Autolink mit Anführungszeichen' => 'https://x.example/"><script>alert(1)</script> www.x.example/"onmouseover=alert(1)',
         'X41 Schema ohne Schrägstriche' => '[a](https:-login.example/k) <https:-login.example/k> [b](https:%65vil.example/) [c](https:/evil.example/x) [d](https:\\\\evil.example/y) ![e](https:evil.example/e.png)',
+        // Audit 4.2.0 (AP-04.3): Erweiterung nach Katalog (Roh-HTML, Linkschemata, Bild-Hosts, Zitat-Marker).
+        'X42 unsichtbare Zeichen im Schema' => "[a](\u{200B}javascript:alert(1)) [b](java\u{00AD}script:alert(1)) [c](\u{FEFF}javascript:alert(1)) [d](<\u{00A0}javascript:alert(1)>)",
+        'X43 Vollbreite und Prozent im Schema' => '[a](ｊａｖａｓｃｒｉｐｔ:alert(1)) [b](%6Aavascript:alert(1)) [c](java&#0000115;cript:alert(1)) [d](&#x09;javascript:alert(1))',
+        'X44 Bild-Host über Benutzerangabe' => '![a](https://forum.example@evil.example/x.png) ![b](https://forum.example.evil.example/x.png) ![c](https://evil.example\\@forum.example/x.png) ![d](//forum.example%2F@evil.example/x.png)',
+        'X45 Bild-Host Schreibweisen' => '![a](HTTPS://EVIL.EXAMPLE/x.png) ![b](https://forum.example:8443@evil.example/) ![c](https://xn--frum-1ra.example/x.png) ![d](https://forum.example./x.png) ![e](///evil.example/x.png)',
+        'X46 Bild in Link und Link in Bild' => '[![a](https://evil.example/x.png)](javascript:alert(1)) ![[b](javascript:alert(2))](attachment:5) [![c](attachment:5)](https://x.example)',
+        'X47 Marker in Code, Liste, Überschrift und Tabelle' => "`[quote=post:5]`\n\n```\n> [quote=post:5]\n```\n\n- > [quote=post:5]\n\n### [quote=post:5]\n\n| > [quote=post:6] |\n|---|\n| x |",
+        'X48 Marker mit fremder Nummer' => "> [quote=post:05]\n\n> [quote=post:-1]\n\n> [quote=post:99999999999999999999]\n\n> [quote=post:5\" onclick=\"alert(1)]\n\n> [QUOTE=POST:5]\n\n> [quote=post:5 ]",
+        'X49 Marker im Spoiler und Spoiler im Zitat' => ">! > [quote=post:5]\n>! x\n\n> [quote=post:6]\n> >! <script>alert(1)</script>",
+        'X50 Rohtext-Elemente' => "<textarea><img src=x onerror=alert(1)></textarea>\n\n<noscript><p title=\"</noscript><img src=x onerror=alert(2)>\"></noscript>\n\n<xmp><script>alert(3)</script></xmp>\n\n<template><script>alert(4)</script></template>\n\n<plaintext><b>x",
+        'X51 CDATA, Deklaration, Verarbeitungsanweisung' => "<![CDATA[<script>alert(1)</script>]]>\n\n<!DOCTYPE html><html><body onload=alert(2)>\n\n<?xml-stylesheet href=\"https://evil.example/x.xsl\"?>",
+        'X52 Formular und Medien' => '<form action="https://evil.example"><button formaction="javascript:alert(1)">x</button></form> <video><source onerror=alert(2)></video> <audio src=x onerror=alert(3)> <embed src="javascript:alert(4)"> <object data="data:text/html,x">',
+        'X53 Mention mit HTML' => '@admin<script>alert(1)</script> @x"onmouseover="alert(1) @<img src=x onerror=alert(2)> [@admin](javascript:alert(3))',
+        'X54 Listenstart und Tabellenausrichtung' => "99999999999999999999. x\n\n0. y\n\n| a | b |\n|:--|--:|\n| <b onclick=alert(1)>x</b> | `<script>` |",
+        'X55 Mail-Autolink und mailto' => '<x@y.example"onmouseover=alert(1)> <javascript:alert(1)@y.example> [a](mailto:x@y.example?body=<script>) [b](MAILTO:javascript:alert(1))',
     ];
 }
 
@@ -237,7 +252,7 @@ function cxUnsafeTarget(string $html): bool
     return false;
 }
 
-T::run('Korpus X1 bis X41: ganze Kette (Profil community), DOM-Prüfung', static function (): void {
+T::run('Korpus X1 bis X55: ganze Kette (Profil community), DOM-Prüfung', static function (): void {
     $renderer = cxRenderer();
     T::check(count(cxCorpus()) >= 30, 'Korpus hat mindestens 30 Fälle (' . count(cxCorpus()) . ')');
     foreach (cxCorpus() as $name => $markdown) {
@@ -248,7 +263,7 @@ T::run('Korpus X1 bis X41: ganze Kette (Profil community), DOM-Prüfung', static
     }
 });
 
-T::run('Korpus X1 bis X41: CommonMark-Stufe allein (ohne Purifier), kein Roh-HTML, keine unsicheren Ziele, keine fremde Sprachklasse', static function (): void {
+T::run('Korpus X1 bis X55: CommonMark-Stufe allein (ohne Purifier), kein Roh-HTML, keine unsicheren Ziele, keine fremde Sprachklasse', static function (): void {
     $renderer = cxRenderer(static fn (string $html): ?string => $html);
     foreach (cxCorpus() as $name => $markdown) {
         $html = (string) $renderer->render($markdown, ['post_id' => 10, 'uploader_id' => 7])['html'];
@@ -286,6 +301,24 @@ T::run('Gezielte Erwartungen: Zitat-Blöcke nur aus echten Markern, Roh-HTML sic
     T::check(str_contains($render($corpus['X21 Marker als Link']), 'data-quote-post="5"') && !str_contains($render($corpus['X21 Marker als Link']), 'javascript'), 'X21: Markerzeile als Referenzlink wird entfernt, kein javascript-Ziel');
     $anchors = array_values(array_filter(cxElements($render($corpus['X25 Titel mit Anführungszeichen'])), static fn (array $e): bool => $e[0] === 'a'));
     T::same([['href' => 'https://x.example', 'title' => 't" onmouseover="alert(1)'], ['href' => 'https://x.example', 'title' => 'u" onclick="alert(2)']], array_map(static fn (array $e): array => $e[1], $anchors), 'X25: Anführungszeichen bleiben im Titel, kein weiteres Attribut');
+
+    // Audit 4.2.0 (AP-04.3): Erwartungen zu X42 bis X55.
+    foreach (['X47 Marker in Code, Liste, Überschrift und Tabelle', 'X48 Marker mit fremder Nummer'] as $name) {
+        T::same(0, cxQuoteBlocks($render($corpus[$name])), $name . ': kein Zitat-Block (nur ein Marker als erste Zeile eines Zitats auf oberster Ebene mit gültiger Nummer zählt)');
+    }
+    T::same(1, cxQuoteBlocks($render($corpus['X49 Marker im Spoiler und Spoiler im Zitat'])), 'X49: Marker im Spoiler zählt nicht, echter Marker außen genau ein Zitat-Block');
+    foreach (['X50 Rohtext-Elemente' => ['&lt;textarea&gt;', '&lt;noscript&gt;', '&lt;xmp&gt;', '&lt;template&gt;', '&lt;plaintext&gt;'], 'X51 CDATA, Deklaration, Verarbeitungsanweisung' => ['&lt;![CDATA[', '&lt;!DOCTYPE html&gt;', '&lt;?xml-stylesheet'],
+        'X52 Formular und Medien' => ['&lt;form ', '&lt;video&gt;', '&lt;audio ', '&lt;embed ', '&lt;object ']] as $name => $needles) {
+        $html = $render($corpus[$name]);
+        T::same($needles, array_values(array_filter($needles, static fn (string $n): bool => str_contains($html, $n))), $name . ': Roh-HTML bleibt sichtbarer Text', $html);
+    }
+    foreach (['X44 Bild-Host über Benutzerangabe', 'X45 Bild-Host Schreibweisen'] as $name) {
+        $full = cxRenderer()->render($corpus[$name], ['post_id' => 10, 'uploader_id' => 7]);
+        T::check(!str_contains((string) $full['html'], '<img'), $name . ': kein eingebettetes Bild (nur Anhänge werden Bilder)', (string) $full['html']);
+        T::check(in_array('evil.example', $full['stats']['hosts'], true), $name . ': fremder Host evil.example in Stats.hosts', json_encode($full['stats']['hosts']));
+    }
+    T::same([], array_values(array_filter(cxElements($render($corpus['X46 Bild in Link und Link in Bild'])), static fn (array $e): bool => $e[0] === 'img' && ($e[1]['src'] ?? '') !== '/forum/anhang/5')), 'X46: Bilder nur aus dem eigenen Anhang');
+    T::same([['a', []]], array_values(array_filter(cxElements($render($corpus['X53 Mention mit HTML'])), static fn (array $e): bool => $e[0] === 'a')), 'X53: Erwähnung mit HTML bleibt Text, javascript-Link ohne href');
 
     // X41 über die ganze Kette: der Purifier ergänzt einen fehlenden Host durch den Site-Host und hängt den Pfad direkt an.
     $full = cxRenderer()->render($corpus['X41 Schema ohne Schrägstriche'], ['post_id' => 10, 'uploader_id' => 7]);
