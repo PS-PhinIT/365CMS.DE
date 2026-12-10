@@ -3389,14 +3389,15 @@ T::run('B21: wiederholtes Löschen eines Themas ist mit der echten CommunityAcce
 
 T::run('B46: jeder Fehlercode in Codes::ERRORS wird irgendwo erzeugt (keine toten Codes samt Sprachschlüsseln)', static function (): void {
     $produced = '';
-    foreach (['Service', 'Repository'] as $folder) {
+    // Http seit AP-11: quote_hidden erzeugt ComposeController (TMP-AP11-4).
+    foreach (['Service', 'Repository', 'Http'] as $folder) {
         foreach (glob(ABSPATH . 'core/Services/Community/' . $folder . '/*.php') ?: [] as $file) {
             $produced .= ccCodeWithoutComments((string) file_get_contents($file));
         }
     }
     T::same([], array_values(array_diff(CC_PENDING_CODES_2B, Codes::ERRORS)), 'Warteliste CC_PENDING_CODES_2B: nur registrierte Codes');
     $dead = array_values(array_filter(Codes::ERRORS, static fn (string $code): bool => !in_array($code, CC_PENDING_CODES_2B, true) && !str_contains($produced, "'" . $code . "'")));
-    T::same([], $dead, 'alle Codes aus Codes::ERRORS kommen als Zeichenkette im Quelltext der Dienste oder Repositories vor (außer der Warteliste)');
+    T::same([], $dead, 'alle Codes aus Codes::ERRORS kommen als Zeichenkette im Quelltext der Dienste, Repositories oder Controller vor (außer der Warteliste)');
     $producedPending = array_values(array_filter(CC_PENDING_CODES_2B, static fn (string $code): bool => str_contains($produced, "'" . $code . "'")));
     if ($producedPending !== []) {
         T::info('Warteliste: schon erzeugt, im J-Schritt streichen: ' . implode(', ', $producedPending));

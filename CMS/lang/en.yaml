@@ -3442,6 +3442,7 @@ default:
   "community.error.attachment_not_found": "The attachment was not found or does not belong to this post."
   "community.error.storage_error": "The file could not be stored."
   "community.error.query_too_short": "Please enter at least one search term with two characters."
+  "community.error.quote_hidden": "This post quotes an area you cannot see. Only its author or someone who can read the source can edit it."
   "community.quote.hidden": "[Quote from an area you cannot see]"
   "community.quote.removed": "[Quote removed]"
   "community.quote.source": "Go to the quoted post"

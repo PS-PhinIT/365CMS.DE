@@ -3442,6 +3442,7 @@ default:
   "community.error.attachment_not_found": "Der Anhang wurde nicht gefunden oder gehört nicht zu diesem Beitrag."
   "community.error.storage_error": "Die Datei konnte nicht gespeichert werden."
   "community.error.query_too_short": "Bitte gib mindestens einen Suchbegriff mit zwei Zeichen ein."
+  "community.error.quote_hidden": "Dieser Beitrag zitiert einen Bereich, den du nicht sehen kannst. Bearbeiten kann ihn nur, wer ihn verfasst hat oder die Quelle lesen darf."
   "community.quote.hidden": "[Zitat aus einem nicht sichtbaren Bereich]"
   "community.quote.removed": "[Zitat entfernt]"
   "community.quote.source": "Zum zitierten Beitrag"
