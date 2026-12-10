@@ -14,7 +14,7 @@
 
 ---
 
-### v4.2.20 — in Entwicklung (Stand 06.12.2026) - Patch Release (Audit AP-20)
+### v4.2.20 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-20)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
@@ -23,6 +23,10 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.20** | 🔎 audit | AP-20 Integrationen und Austausch | **Prüfbericht:** SMTP-Verschlüsselung und Zeitlimits, CSV-Formelschutz in allen Exporten und Sitemaps nur mit veröffentlichten, indexierbaren Inhalten ohne Befund; Hinweise zu SMTP ohne Auto-TLS bei „keine Verschlüsselung“ und zu fünf verschiedenen CSV-Schutzfunktionen. Bericht: [FOLGEAUDIT-AP-20](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-20-2026-11-23.md). |
 | **4.2.20** | 🔴 fix | Mail-Warteschlange | Ein Mail-Job, dessen Versand den Worker hart abbricht (Speicher- oder Zeitlimit, etwa bei großem Anhang), wurde nach dem Lock-Timeout immer wieder freigegeben, ohne die maximale Versuchszahl zu beachten; er lief endlos und brach jeden Queue-Lauf an derselben Stelle ab. Hängende Jobs mit aufgebrauchten Versuchen gelten bei der Freigabe jetzt als endgültig fehlgeschlagen (`stale_lock`). |
 | **4.2.20** | 🛡️ security | CSV-Exporte | Die Exporte für Formulareinsendungen, Newsletter-Abonnenten und Download-Statistik prüften nur das erste Zeichen auf Formelzeichen; führende Leerzeichen und Vollbreiten-Zeichen (`＝＋－＠`) gingen durch. Alle drei nutzen jetzt `CsvExchange::sanitizeCell()` wie die übrigen Exporte (Präfix Tabulator statt `'`). XML-Importe (WordPress, Feeds, OPML) lösen keine externen Entitäten auf; dafür gibt es eine neue Schutzprüfung. |
+| **4.2.20** | 🔴 fix | LDAP | LDAP-Konfiguration passend zu LdapRecord 3 (ldaps über `use_tls`, StartTLS über `use_starttls`), Zeitlimit auch für StartTLS, Bind und Suche, optional `LDAP_TIMEOUT` ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-20-2026-11-23.md), TMP-AP20-3) |
+| **4.2.20** | 🔴 fix | Backup | S3-Zeitlimit richtet sich nach der Nutzlast (30 s plus 1 s je 64 KB, höchstens 300 s); Verbindungstest und kleine Anfragen hängen nicht mehr 300 s ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-20-2026-11-23.md), TMP-AP20-4) |
+| **4.2.20** | 🛡️ security | Logging | Log maskiert auch zusammengesetzte Geheimnis-Namen (`client_secret=`, `access_token=`, `secret_key=`) und JSON-Schreibweise ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-20-2026-11-23.md), TMP-AP20-5) |
+| **4.2.20** | 🔎 audit | Integrationen | Nachtrag 20.5: Ausfall von Entra, Graph, Azure-Mail, Stripe, Mollie, S3 und LDAP mit lokalen Attrappen nachgestellt, öffentliche Seiten unberührt ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-20-2026-11-23.md), INFO-3 bis INFO-6) |
 
 ---
 
@@ -169,7 +173,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.9 — in Entwicklung (Stand 08.12.2026) - Patch Release (Audit AP-09)
+### v4.2.9 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-09)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
@@ -177,6 +181,11 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 |---------|-----|---------|--------------|
 | **4.2.9** | 🔎 audit | AP-09 Installation, Update, Marketplace, Plugins, Themes | **Prüfbericht, nur ein Kommentar angepasst:** Installer-Sperre, Pflicht-Prüfsumme und Host-Liste beim Update, Downgrade-Schutz, Marketplace-Prüfsummen und das Release-Paket (Prüfsummen, keine Geheimnisse) ohne Befund; der Docblock von `UpdateService::downloadAndInstallUpdate()` nennt die Prüfsumme jetzt als Pflicht, wie es der Code schon verlangt. Bericht: [FOLGEAUDIT-AP-09](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-09-2026-11-23.md). |
 | **4.2.9** | 🛡️ security | 42X-06 (OFFEN-27) | Signierte Core-Update-Pakete: Ed25519-Signatur (libsodium) über Paket, Typ, Version und SHA-256, Prüfung vor dem Entpacken gegen Vertrauensanker im Code (`UpdateTrustAnchors`, ergänzbar per `CMS_UPDATE_TRUST_ANCHORS`), Modus `CMS_UPDATE_SIGNATURE_MODE` (enforce/warn/off; ohne Anker wie 4.2.0 mit Hinweis), Update-Vorabprüfung und Audit-Log, Werkzeug `RELEASE/tools/sign-update.php`, Ablauf für Schlüssel, Rotation, Widerruf und Rollback in `DOC/core/SECURITY.md` §8a ([Nachweis](DOC_PLAN/v4.2.X/nachweise/42X-06-2026-12-08.md)) |
+| **4.2.9** | 🔴 fix | Updates | Gescheitertes Core-Update hinterlässt keine leere Wartungssperre mehr; die Seite stand sonst 60 Minuten auf 503 ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-09-2026-11-23.md), TMP-AP09-1) |
+| **4.2.9** | 🔴 fix | Updates | Entpacktes Update-Paket wird je Eintrag auf Größe und CRC32 geprüft; voller Datenträger oder beschädigter Eintrag brechen vor dem Tausch ab (vorher wurde eine leere Datei „erfolgreich“ installiert) ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-09-2026-11-23.md), TMP-AP09-2) |
+| **4.2.9** | 🔴 fix | Updates | Rollback verwirft nur kopierte Einstiegsdateien und entfernt das leere Rollback-Verzeichnis; keine falsche Meldung „nicht vollständig zurückgerollt“ ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-09-2026-11-23.md), TMP-AP09-3) |
+| **4.2.9** | 🔴 fix | Datenbank | Gescheiterte Migrationsschritte werden in `db_migration_failures` festgehalten; Integritätsprüfung und Datenbank-Update melden sie, das Update bleibt ausstehend ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-09-2026-11-23.md), TMP-AP09-4) |
+| **4.2.9** | 🔎 audit | Updates | Nachtrag 09.2, 09.3, 09.4: Update-Fehlerfälle, Tausch und Plugin-Aktivierungsrechte gegen Testinstallationen auf MariaDB geprüft; Sicherung vor dem Update und ein Tauschjournal folgen mit 4.3 ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-09-2026-11-23.md), INFO-3 bis INFO-6) |
 
 ---
 

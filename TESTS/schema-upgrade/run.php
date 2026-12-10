@@ -293,6 +293,8 @@ try {
             $boot = $step($tmp . '/v41', $db, 'boot');
             T::same($target, $boot['schema'] ?? '', 'erster Request hebt die Schema-Marke auf ' . $target);
             T::same([], $boot['errors'] ?? ['?'], 'automatische Migration ohne Fehler');
+            // TMP-AP09-4 (Audit 4.2.0): Kein Migrationsschritt des Upgrade-Pfads scheitert unerwartet (Option bleibt leer).
+            T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM `{$db}`.cms_settings WHERE option_name = 'db_migration_failures'")->fetchColumn(), 'kein gescheiterter Migrationsschritt festgehalten (db_migration_failures)');
             $update = $step($tmp . '/v41', $db, 'update');
             T::check(!empty($update['success']), 'Datenbank-Update meldet Erfolg', (string) ($update['message'] ?? ''));
             T::same([], $step($tmp . '/v41', $db, 'status')['missing'] ?? ['?'], 'Integritätsprüfung: nichts fehlt');

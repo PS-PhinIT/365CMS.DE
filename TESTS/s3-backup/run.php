@@ -391,6 +391,79 @@ T::run('Verbindungstest', static function (): void {
     T::check(empty($result['success']) && str_contains((string) $result['error'], 'Löschrecht'), 'fehlendes Löschrecht wird gemeldet');
 });
 
+T::run('AP-20 / 20.5: Zeitlimit des Standard-Transports richtet sich nach der Nutzlast', static function (): void {
+    // Kindprozess mit aufzeichnendem CMS\Http\Client: so läuft der echte Standard-Transport des S3Client, ohne Netz.
+    $abspath = var_export(ABSPATH, true);
+    $script = <<<PHP
+        <?php
+        declare(strict_types=1);
+        namespace CMS\Http {
+            final class Client
+            {
+                public static array \$timeouts = [];
+                private static ?self \$instance = null;
+                public static function getInstance(): self { return self::\$instance ??= new self(); }
+                private function record(string \$method, array \$options): array
+                {
+                    self::\$timeouts[] = \$method . ':' . (int) (\$options['timeout'] ?? 0);
+                    return ['success' => false, 'status' => 0, 'headers' => [], 'body' => '', 'error' => 'Labor: keine Verbindung'];
+                }
+                public function get(string \$url, array \$options = []): array { return \$this->record('GET', \$options); }
+                public function head(string \$url, array \$options = []): array { return \$this->record('HEAD', \$options); }
+                public function delete(string \$url, array \$options = []): array { return \$this->record('DELETE', \$options); }
+                public function put(string \$url, string \$body, array \$options = []): array { return \$this->record('PUT', \$options); }
+                public function post(string \$url, string \$body, array \$options = []): array { return \$this->record('POST', \$options); }
+            }
+        }
+        namespace {
+            define('ABSPATH', {$abspath});
+            spl_autoload_register(static function (string \$class): void {
+                \$file = ABSPATH . 'core/' . str_replace('\\\\', '/', substr(\$class, 4)) . '.php';
+                if (str_starts_with(\$class, 'CMS\\\\') && is_file(\$file)) { require \$file; }
+            });
+            \$config = CMS\Services\Backup\S3Config::fromArray(['endpoint' => 's3.example.com', 'bucket' => 'b', 'access_key' => 'AK', 'secret_key' => 'SK', 'path_style' => '1']);
+            \$client = new CMS\Services\Backup\S3Client(\$config);
+            \$file = tempnam(sys_get_temp_dir(), 'cms-s3t-');
+            file_put_contents(\$file, 'Verbindungstest');
+            \$client->putObject('a.txt', \$file, 'text/plain');
+            \$client->headObject('a.txt');
+            \$client->deleteObject('a.txt');
+            \$client->createMultipartUpload('b.bin', 'application/octet-stream');
+            \$client->uploadPart('b.bin', 'u1', 1, str_repeat('x', 1024 * 1024));
+            \$client->uploadPart('b.bin', 'u1', 2, str_repeat('x', 32 * 1024 * 1024));
+            @unlink(\$file);
+            echo json_encode(CMS\Http\Client::\$timeouts);
+        }
+        PHP;
+    $file = tempnam(sys_get_temp_dir(), 'cms-s3-timeout-');
+    if ($file === false || !function_exists('proc_open')) {
+        T::info('Kein Kindprozess möglich: Prüfung übersprungen');
+
+        return;
+    }
+    file_put_contents($file, $script);
+    $process = proc_open([PHP_BINARY, '-d', 'memory_limit=256M', $file], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    $output = (string) stream_get_contents($pipes[1]);
+    $errors = (string) stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    proc_close($process);
+    @unlink($file);
+    $seen = json_decode($output, true);
+    T::check(is_array($seen), 'Kindprozess lieferte die Zeitlimits', mb_substr($output . $errors, 0, 300));
+    $seen = is_array($seen) ? $seen : [];
+    $limit = static function (string $method) use ($seen): array {
+        return array_values(array_map(static fn (string $entry): int => (int) explode(':', $entry)[1], array_filter($seen, static fn (string $entry): bool => str_starts_with($entry, $method . ':'))));
+    };
+    $put = $limit('PUT');
+    T::same(30, $put[0] ?? null, 'kleiner PUT (Verbindungstest): 30 s statt 300 s');
+    T::same([30], array_values(array_unique($limit('HEAD'))), 'HEAD: 30 s');
+    T::same([30], array_values(array_unique($limit('DELETE'))), 'DELETE: 30 s');
+    T::same([30], array_values(array_unique($limit('POST'))), 'Multipart-Beginn (POST ohne Nutzlast): 30 s');
+    T::check(in_array(46, $put, true), 'Teil mit 1 MB: 46 s (30 s plus 1 s je 64 KB)', implode(', ', $put));
+    T::check(in_array(S3Client::TIMEOUT_MAX, $put, true) && max($put ?: [0]) === 300, 'Teil mit 32 MB: weiterhin 300 s', implode(', ', $put));
+});
+
 T::run('Einbindung (Quelltext)', static function (): void {
     $backup = s3Source('core/Services/BackupService.php');
     T::same(2, substr_count($backup, '$this->notifyBackupCreated($backupName);'), 'cms_backup_created nach vollem und Datenbank-Backup');

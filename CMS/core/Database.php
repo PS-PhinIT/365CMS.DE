@@ -124,9 +124,12 @@ class Database implements DatabaseInterface
      * Create required tables (Public wrapper for repair)
      * H-10: Delegiert an MigrationManager
      */
-    public function repairTables(): void
+    /**
+     * @return list<string> unerwartete Fehler der Migrationsschritte (leer = ohne Fehler), siehe MigrationManager::failures()
+     */
+    public function repairTables(): array
     {
-        (new MigrationManager($this))->repairTables();
+        return (new MigrationManager($this))->repairTables();
     }
 
 
