@@ -264,6 +264,9 @@ async function newPage(browser, name, errors) {
         await page.waitForSelector('.cms-community-editor__visual .sun-editor', { timeout: 15000 });
         const area = '.cms-community-editor__visual [contenteditable="true"]';
         const images = () => page.locator(area + ' img').count();
+        // 42X-04: die Pfeilknöpfe neben Liste und Codeblock haben einen zugänglichen Namen (axe button-name)
+        const arrows = await page.locator('.sun-editor .se-sub-arrow-btn').evaluateAll((list) => list.map((btn) => btn.getAttribute('aria-label') || ''));
+        check(arrows.length >= 3 && arrows.every((label) => label.trim() !== ''), '42X-04: Pfeilknöpfe der Werkzeugleiste mit aria-label', JSON.stringify(arrows));
         const png = Buffer.from('89504e470d0a1a0a', 'hex');
         await page.setInputFiles('#cc-files', { name: 'a.png', mimeType: 'image/png', buffer: png });
         await page.waitForFunction((sel) => document.querySelectorAll(sel + ' img').length === 1, area, { timeout: 5000 }).catch(() => undefined);

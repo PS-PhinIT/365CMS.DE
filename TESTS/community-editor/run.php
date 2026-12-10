@@ -47,6 +47,7 @@ T::run('Vorlage, Controller und Module (Quelltext)', static function () use ($re
     T::check(preg_match("/elementBlacklist: '[^']*'/", $editor, $blacklist) === 1 && !str_contains($blacklist[0], 'img') && str_contains($editor, "img: 'src|alt'"), '42X-05: SunEditor lässt img nur mit src und alt zu');
     T::check(preg_match("/const id = attachmentIdOf\(img\.getAttribute\('src'\), attachmentBase\);\s+if \(id === null\) \{\s+img\.remove\(\);/", $editor) === 1, '42X-05: fremde Bilder entfernt sync() aus dem Editor (was er zeigt, wird gespeichert)');
     T::check(str_contains($editor, 'keepsRefs(parts.rest, content)'), '42X-05: Wechsel in den visuellen Editor nur, wenn jeder attachment-Verweis die Vorschau übersteht');
+    T::check(str_contains($editor, ".se-sub-arrow-btn:not([aria-label])") && str_contains($editor, "arrow.setAttribute('aria-label'"), '42X-04: Pfeilknöpfe der SunEditor-Werkzeugleiste erhalten einen zugänglichen Namen');
     T::check(!str_contains($editor, '.html.insert('), '42X-05: kein html.insert() (SunEditor ersetzt dabei Zeilen, die nur ein Bild enthalten)');
     T::check(str_contains($bridge, 'export function attachmentIdOf(') && str_contains($bridge, 'export function attachmentRefs(') && preg_match("/const SKIP = new Set\\([^)]*'IMG'/", $bridge) !== 1, '42X-05: md-bridge kennt Anhangsadressen, IMG steht nicht mehr in SKIP');
 

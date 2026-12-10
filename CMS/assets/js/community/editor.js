@@ -160,7 +160,7 @@ function createEditor(sun) {
         return resolved;
     }));
 
-    return sun.create(ui.visualArea, {
+    const instance = sun.create(ui.visualArea, {
         lang: window.SUNEDITOR_LANG && window.SUNEDITOR_LANG.de ? window.SUNEDITOR_LANG.de : undefined,
         height: '18rem',
         width: '100%',
@@ -181,6 +181,14 @@ function createEditor(sun) {
             },
         },
     });
+    // 42X-04: SunEditor gibt den Pfeilknöpfen neben Liste und Codeblock keinen zugänglichen Namen (der Tooltip ist versteckt).
+    ui.visualHost.querySelectorAll('.se-sub-arrow-btn:not([aria-label])').forEach((arrow) => {
+        const text = (arrow.querySelector('.se-tooltip-text') || arrow).textContent.trim();
+        const main = arrow.closest('li') && arrow.closest('li').querySelector('.se-side-btn-a');
+        arrow.setAttribute('aria-label', main && main.getAttribute('aria-label') === text ? `${text}: Optionen` : text || 'Optionen');
+    });
+
+    return instance;
 }
 
 function html() {

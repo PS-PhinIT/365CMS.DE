@@ -38,7 +38,8 @@
 .cms-community-form__actions { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; }
 .cms-community-actions { display: flex; flex-wrap: wrap; gap: .75rem; margin: 0 0 1rem; }
 button.cms-community-button { background: transparent; color: inherit; font: inherit; cursor: pointer; }
-.cms-community-post__actions { display: flex; gap: 1rem; margin-top: .5rem; font-size: .9rem; }
+.cms-community-post__actions { display: flex; gap: 1rem; margin-top: .5rem; font-size: .9rem; background: none; color: inherit; }
+.cms-community-post__actions a { color: var(--cc-accent); }
 .cms-community-reactions { display: flex; flex-wrap: wrap; gap: .25rem; margin-top: .5rem; }
 .cms-community-reactions button, .cms-community-toolbar button { min-height: 1.75rem; padding: .125rem .5rem; border: 1px solid var(--cc-border); border-radius: 999px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .cms-community-reactions button[aria-pressed="true"], .cms-community-toolbar button[aria-pressed="true"] { border-color: var(--cc-accent); background: color-mix(in srgb, var(--cc-accent) 15%, transparent); }
