@@ -37,7 +37,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.18 — in Entwicklung (Stand 08.12.2026) - Patch Release (Audit AP-18)
+### v4.2.18 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-18)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
@@ -48,6 +48,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.18** | 🛡️ security | AP-18 Betrieb, Härtung, Wiederherstellung / Monitoring | **Berichte ohne Datenabfluss (18.5, Nachtrag 08.12.2026):** Öffentliche Status-/Health-Endpunkte, `cron.php` und Fehlerseiten geben nur `ok`/`error` aus; Admin-Exporte verlangen `manage_settings` und CSRF. Die Sicherheitsalarm-Mail kürzte komprimierte IPv6-Adressen (`2001:db8::1`) nicht und kürzt jetzt über die Binärform auf 48 Bit; der Diagnosebericht für den Support enthielt E-Mail-Adressen und volle Client-IPs aus Logzeilen, beide werden jetzt gekürzt (Domain bzw. letztes Oktett/48 Bit). Bericht: [FOLGEAUDIT-AP-18](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-18-2026-11-23.md). |
 | **4.2.18** | 🔴 fix | AP-18 Sicherung und Wiederherstellung | **Praktisch gegen MariaDB 10.11 geprüft (neue Suite `backup-restore`):** Wiederherstellungen in einer anderen Sitzungszone (Zeitumstellung, Umzug) verschoben alle `TIMESTAMP`-Werte; der Dump wird jetzt in UTC geschrieben. Scheiterte ein Dump mittendrin, blieb ein Teil-Restore zurück; jetzt wird der Rollback-Snapshot sofort zurückgespielt, und ein Dump ohne Abschlusszeile gilt als gekürzt. Spaltennamen mit `'` brachen die Wiederherstellung ab, Tabellen mit Bindestrich fehlten im Backup. Beschädigte, gekürzte und manipulierte Backups sowie ein fehlender Schlüssel werden ohne Änderung an der Datenbank abgelehnt ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-18-2026-11-23.md), TMP-AP18-4 bis -6) |
 | **4.2.18** | 🔵 docs | AP-06.7 Backups | Nachtrag 08.12.2026: 06.7 mit den Messungen aus AP-18.4 geschlossen; offen bleibt nur ein echtes S3-kompatibles Ziel ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-06-2026-11-23.md)) |
+| **4.2.18** | 🔴 fix | AP-18 Sicherung und Wiederherstellung | **MySQL 8.0: Zeitstempel fehlten im Backup.** MySQL 8.0 markiert jede Spalte mit `DEFAULT CURRENT_TIMESTAMP` als `DEFAULT_GENERATED`; der Dump hielt sie deshalb für berechnete Spalten und ließ sie weg. Nach einer Wiederherstellung trugen Beiträge, Benutzer, Bestellungen und Protokolle den Zeitpunkt des Einspielens. Berechnete Spalten werden jetzt über `VIRTUAL`/`STORED`/`PERSISTENT` erkannt; `backup-restore` läuft gegen MariaDB 10.11 und MySQL 8.0 grün ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-18-2026-11-23.md), TMP-AP18-7) |
 
 ---
 
