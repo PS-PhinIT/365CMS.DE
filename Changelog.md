@@ -186,6 +186,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.10** | 🔴 fix | Community | Erledigen von Meldungen sperrt auf MySQL 8.0 nur die gewählten Meldungen, neue Meldungen warten nicht mehr ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-10-2026-11-23.md), TMP-AP10-7) |
 | **4.2.10** | ⬜ chore | Tests | Deadlock-Zähler auch auf MySQL 8.0; neue Abschnitte zu Deadlock-Wiederholung, Zählern unter Parallelität und Zeit; `community-db` läuft auf MySQL 8.0 grün ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-10-2026-11-23.md), TMP-AP10-4) |
 | **4.2.10** | 🔴 fix | Community-Sperren | Sperrten mehrere Moderatoren dasselbe Mitglied gleichzeitig über einen Sekundenwechsel hinweg, entstand eine zweite Sperre mit zweitem Hook und zweiter Benachrichtigung; Sperren, die binnen der Toleranz beginnen, decken jetzt ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-10-2026-11-23.md), TMP-AP10-10) |
+| **4.2.10** | 🟠 perf | Community / Datenbank | **Empfänger eines Abos lesen auch unter MySQL 8.0 nur über ihren Index (TMP-AP10-11):** Der CI-Lauf mit MySQL 8.0 zeigte, dass der Planer für Folgeseiten der Empfängerliste den Primärschlüssel wählen kann und dann 9486 statt höchstens 220 Zeilen liest. `SubscriptionRepository::recipients()` gibt jetzt `idx_community_subscriptions_target` vor; Quellprüfung in `community-repositories` ergänzt. |
 
 ---
 

@@ -130,7 +130,9 @@ final class SubscriptionRepository extends AbstractRepository
 
     /**
      * Abonnenten eines Ziels mit Modus, aufsteigend nach Mitglied ab `$afterUserId` (ausschließlich), Index
-     * `idx_community_subscriptions_target` samt Primärschlüssel (kein Filesort).
+     * `idx_community_subscriptions_target` samt Primärschlüssel (kein Filesort). Der Index ist vorgegeben: MySQL 8.0 nahm für
+     * Folgeseiten je nach Statistik `range` über den Primärschlüssel (`user_id > ?`) und las 9486 statt höchstens 220 Zeilen
+     * (CI, community-db „Empfänger Thema (Folgeseite)“; Audit AP-10, TMP-AP10-11).
      *
      * @return list<array{user_id: int, notified_at: ?string}>
      */
@@ -144,7 +146,7 @@ final class SubscriptionRepository extends AbstractRepository
             throw new \InvalidArgumentException('Ungültiger Cursor der Empfänger.');
         }
         $rows = $this->fetchAll(
-            'SELECT user_id, notified_at FROM ' . $this->table(self::SUBSCRIPTIONS)
+            'SELECT user_id, notified_at FROM ' . $this->table(self::SUBSCRIPTIONS) . self::forceIndex('idx_community_subscriptions_target')
             . ' WHERE target_type = ? AND target_id = ? AND mode = ? AND user_id > ? ORDER BY user_id ASC LIMIT ?',
             [$targetType, $targetId, $mode, $afterUserId, $limit]
         );
