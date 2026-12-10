@@ -1409,8 +1409,24 @@ class Router
             return;
         }
 
-        $html = $pdf->wrapTemplate($title, $htmlContent);
-        $safeFilename = preg_replace('/[^a-zA-Z0-9_\-]/', '_', mb_substr($title, 0, 80)) . '.pdf';
-        $pdf->streamFromHtml($html, $safeFilename);
+        // Audit 4.2.0 (AP-12.6): höchstens PdfService::RENDER_SLOTS Erzeugungen gleichzeitig; sonst 503 mit Retry-After statt
+        // weiterer Dompdf-Läufe (je langer Beitrag rund 2 s und 120 MB), die Gäste beliebig parallel anstoßen konnten.
+        $slot = $pdf->acquireRenderSlot();
+        if ($slot === null) {
+            http_response_code(503);
+            header('Retry-After: 10');
+            header('Cache-Control: no-store');
+            header('Content-Type: text/plain; charset=UTF-8');
+            echo 'Die PDF-Erzeugung ist gerade ausgelastet. Bitte in einigen Sekunden erneut versuchen.';
+            return;
+        }
+
+        try {
+            $html = $pdf->wrapTemplate($title, $htmlContent);
+            $safeFilename = preg_replace('/[^a-zA-Z0-9_\-]/', '_', mb_substr($title, 0, 80)) . '.pdf';
+            $pdf->streamFromHtml($html, $safeFilename);
+        } finally {
+            $pdf->releaseRenderSlot($slot);
+        }
     }
 }

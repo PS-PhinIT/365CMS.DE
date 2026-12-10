@@ -312,3 +312,24 @@ T::run('Datei-Cache unter parallelen Anfragen: Leser sehen nie halbe Einträge (
     T::check($misses <= max(5, intdiv($hits, 100)), 'praktisch keine Fehlversuche neben dem Schreiber (' . $misses . ' bei ' . $hits . ' Treffern)');
     T::same([], glob($root . 'cache/*.tmp') ?: [], 'keine temporären Dateien zurückgelassen');
 });
+
+T::run('Öffentliche PDF-Ansicht: höchstens zwei Erzeugungen gleichzeitig (AP-12.6)', static function () use ($cmsRoot): void {
+    $pdf = (new \ReflectionClass(\CMS\Services\PdfService::class))->newInstanceWithoutConstructor();
+    T::same(2, \CMS\Services\PdfService::RENDER_SLOTS, 'zwei Plätze je Installation');
+    $first = $pdf->acquireRenderSlot();
+    $second = $pdf->acquireRenderSlot();
+    T::check(is_resource($first) && is_resource($second), 'zwei Erzeugungen erhalten je einen Platz (Dateisperre unter cache/)');
+    T::same(null, $pdf->acquireRenderSlot(), 'dritte gleichzeitige Erzeugung erhält keinen Platz');
+    $pdf->releaseRenderSlot($first);
+    $third = $pdf->acquireRenderSlot();
+    T::check(is_resource($third), 'nach dem Ende einer Erzeugung ist der Platz wieder frei');
+    $pdf->releaseRenderSlot($second);
+    $pdf->releaseRenderSlot($third);
+
+    $router = (string) file_get_contents($cmsRoot . 'core/Router.php');
+    $method = substr($router, (int) strpos($router, 'public function streamContentAsPdf('), 2000);
+    $acquire = strpos($method, '$slot = $pdf->acquireRenderSlot();');
+    T::check($acquire !== false && $acquire < (int) strpos($method, '$pdf->streamFromHtml('), 'Router holt den Platz vor Dompdf');
+    T::check(str_contains($method, 'http_response_code(503);') && str_contains($method, "header('Retry-After: 10');"), 'ohne Platz: 503 mit Retry-After');
+    T::check(preg_match('/finally \{\s*\$pdf->releaseRenderSlot\(\$slot\);/', $method) === 1, 'Platz wird auch bei einem Fehler freigegeben');
+});
