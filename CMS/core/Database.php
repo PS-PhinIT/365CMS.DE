@@ -208,6 +208,12 @@ class Database implements DatabaseInterface
             }
         }
 
+        // Audit 4.2.0 (AP-12.1): Rechte je Rolle sind je Anfrage gemerkt (cms_load_role_capabilities()); jede Änderung verwirft sie.
+        if (preg_match('/`?' . preg_quote($this->prefix, '/') . 'role_permissions`?(?![a-z0-9_])/i', $sql) === 1
+            && function_exists('cms_flush_role_capability_cache')) {
+            \cms_flush_role_capability_cache();
+        }
+
         // RSS-Feed-Cache (Services\FeedService::serveRssFeed) auch bei Massenänderungen und Taxonomie-Pflege
         // verwerfen, die keine Inhalts-Hooks auslösen; der Aufrufzähler (`views = views + 1`) zählt nicht.
         if (preg_match('/`?' . preg_quote($this->prefix, '/') . '(?:posts|post_categories|post_category_rel|post_tags|post_tag_rel)`?(?![a-z0-9_])/i', $sql) === 1

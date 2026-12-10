@@ -45,7 +45,7 @@ Container-Aliase: `db`, `logger`, `cache`, `purifier`, `mail`, `settings`, `mail
 | `SiteTableService` + `SiteTable\…` | Tabellen und Hub-Sites rendern, Shortcodes, Export |
 | `LandingPageService` + `Landing\…` | Landingpage-Daten, Plugin-Overrides |
 | `ThemeCustomizer` | Theme-Optionen speichern/lesen, CSS generieren, Import/Export |
-| `TranslationService` | UI-Übersetzungen (`CMS/lang/*.yaml`, Symfony Translation) |
+| `TranslationService` | UI-Übersetzungen (`CMS/lang/*.yaml`, Symfony Translation); geparste Kataloge im CacheManager, neu gelesen bei geänderter Sprachdatei |
 | `PdfService` | PDF-Erzeugung mit Dompdf (`CMS/vendor/dompdf/`) |
 | `FeedService` | öffentlicher RSS-2.0-Feed `/feed` mit Kategorie-, Tag- und Sprachvarianten (`serveRssFeed()`, Einstellungen `feeds.*`, ETag/304, Cache-Invalidierung über `FeatureHooks\FeedHooks`, [FEEDS.md](../admin/system-settings/FEEDS.md)) sowie natives RSS/Atom-Parsing für Plugins/Widgets |
 
@@ -67,7 +67,7 @@ Container-Aliase: `db`, `logger`, `cache`, `purifier`, `mail`, `settings`, `mail
 
 | Service | Aufgabe |
 |---|---|
-| `Media\MediaUsageIndex` (+ `MediaPathNormalizer`, `MediaReferenceExtractor`, `Media\Usage\*`, `MediaUsageRebuildService`) | Verwendungsnachweis: Tabelle `media_usage`, `reindexContent()`/`removeContent()` über die Inhalts-Hooks, Neuaufbau in Schritten (Auftrag `media_usage`), `usageMap()` im Format von `MediaUsageService::buildUsageMap()` (das nach dem ersten Aufbau delegiert), `unusedMedia()`; Extraktoren für Beiträge, Seiten, Hub-Sites, Downloads, Formulare und Design, weitere über `cms_register_media_reference_extractors` ([MEDIA.md](../admin/media/MEDIA.md)) |
+| `Media\MediaUsageIndex` (+ `MediaPathNormalizer`, `MediaReferenceExtractor`, `Media\Usage\*`, `MediaUsageRebuildService`) | Verwendungsnachweis: Tabelle `media_usage`, `reindexContent()`/`removeContent()` über die Inhalts-Hooks, Neuaufbau in Schritten (Auftrag `media_usage`), `usageMap()` im Format von `MediaUsageService::buildUsageMap()` (das nach dem ersten Aufbau delegiert), `unusedMedia()`; Extraktoren für Beiträge, Seiten, Hub-Sites, Downloads, Formulare und Design (Beiträge und Seiten liefern über `MediaReferenceTitles::describeMany()` Titel vieler Inhalte in einer Abfrage), weitere über `cms_register_media_reference_extractors` ([MEDIA.md](../admin/media/MEDIA.md)) |
 | `Media\AvifDerivativeService`, `Media\AvifRegenerationService` | AVIF-Fassungen: Probe-Kodierung → Option `media_capabilities`, Erzeugung je Bildgröße nur wenn kleiner als WebP, Pixel-Budget 25 MP, `pictureSources()`/`pictureHtml()` für `<picture>`, Derivate beim Löschen; Auftrag `media_avif` (Schritte à 20) unter *Medien-Werkzeuge*; Hook `cms_media_derivative_created` ([MEDIA-TOOLS.md](../admin/media/MEDIA-TOOLS.md)) |
 | `Media\ImageOrientation`, `Media\ImageMetadataStripper` | EXIF-Ausrichtung (alle acht Werte, `exif_read_data`, nur JPEG) vor jedem Neukodieren, Skalieren und vor WebP-, AVIF- und Vorschaubildern; `strip_exif` ohne Neukodierung für erhaltene Originale (JPEG, PNG, WebP: EXIF/GPS, XMP, IPTC, Kommentare und angehängte Daten entfernt, Farbprofil und Ausrichtung bleiben) ([MEDIA.md](../admin/media/MEDIA.md)) |
 | `MediaService` (+ `Media\MediaRepository`, `Media\UploadHandler`, `Media\ImageProcessor`) | Dateisystem-Bibliothek, Metadaten, Kategorien/Tags, Upload-Regeln, `.htaccess`-Schutz. Metadaten-Schreibzugriffe nur über `MediaRepository::updateMeta()` (Dateisperre) bzw. `setFileMeta()`/`mergeFileMeta()` je Datei |

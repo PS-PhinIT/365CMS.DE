@@ -309,7 +309,35 @@ function cms_ensure_role_permissions_table(?\CMS\Database $db = null): void {
 }
 
 /**
+ * Audit 4.2.0 (AP-12.1/12.3): Zwischenspeicher der Rechte je Rolle für die laufende Anfrage (Rolle => Capability-Matrix).
+ * Geleert von cms_flush_role_capability_cache(); `Database::noteWrite()` ruft das bei jedem Schreibzugriff auf
+ * `role_permissions` auf, gleich über welchen Weg (Rollenverwaltung, Community, Migration).
+ *
+ * @internal
+ * @return array<string, array<string, bool>>
+ */
+function &cms_role_capability_memo(): array {
+    static $memo = [];
+
+    return $memo;
+}
+
+/**
+ * Verwirft die in dieser Anfrage geladenen Rechte aller Rollen.
+ */
+function cms_flush_role_capability_cache(): void {
+    $memo = &cms_role_capability_memo();
+    $memo = [];
+}
+
+/**
  * Lädt die Capability-Matrix einer Rolle aus DB + Default-Fallbacks.
+ *
+ * Audit 4.2.0 (AP-12.1/12.3): Je Anfrage und Rolle wird die Tabelle nur einmal gelesen; vorher lief bei jeder Rechteprüfung
+ * eines angemeldeten Kontos (`Auth::hasCapability()`) ein `CREATE TABLE IF NOT EXISTS` und ein SELECT, in der Benutzerliste
+ * je Zeile. Die Tabelle legen Installer und Schema-Migration an; nur wenn das Lesen scheitert, wird sie wie bisher angelegt
+ * und einmal neu gelesen. Innerhalb einer offenen Transaktion wird immer frisch gelesen (Community: erneute Prüfung nach der
+ * Forumsperre) und nichts gemerkt.
  */
 function cms_load_role_capabilities(string $role): array {
     $role = cms_normalize_role_slug($role);
@@ -321,12 +349,20 @@ function cms_load_role_capabilities(string $role): array {
     $capabilities = $definitions[$role]['capabilities'] ?? [];
 
     try {
-        cms_ensure_role_permissions_table();
         $db = \CMS\Database::instance();
-        $rows = $db->get_results(
-            "SELECT capability, granted FROM {$db->prefix()}role_permissions WHERE role = ?",
-            [$role]
-        ) ?: [];
+        $inTransaction = $db->getPdo()->inTransaction();
+        $memo = &cms_role_capability_memo();
+        if (!$inTransaction && isset($memo[$role])) {
+            return $memo[$role];
+        }
+
+        $sql = "SELECT capability, granted FROM {$db->prefix()}role_permissions WHERE role = ?";
+        try {
+            $rows = $db->get_results($sql, [$role]) ?: [];
+        } catch (\Throwable) {
+            cms_ensure_role_permissions_table($db);
+            $rows = $db->get_results($sql, [$role]) ?: [];
+        }
 
         foreach ($rows as $row) {
             $capability = cms_normalize_role_capability((string) ($row->capability ?? ''));
@@ -335,6 +371,10 @@ function cms_load_role_capabilities(string $role): array {
             }
 
             $capabilities[$capability] = !empty($row->granted);
+        }
+
+        if (!$inTransaction) {
+            $memo[$role] = $capabilities;
         }
     } catch (\Throwable) {
     }
