@@ -100,6 +100,8 @@ Eigene Kategorien anlegen/löschen (Name und Slug max. 80 Zeichen). Systemkatego
 
 **Ausrichtung:** GD verwirft beim Kodieren alle Metadaten. Vor jedem Neukodieren, Skalieren und vor dem Erzeugen von WebP-, AVIF- und Vorschaubildern wendet `Media\ImageOrientation` die EXIF-Ausrichtung eines **JPEG** auf die Pixel an. `read()` prüft die JPEG-Signatur und nutzt `exif_read_data`, daher nur mit `ext-exif`; ohne Erweiterung oder bei Fehlern gilt Orientierung 1. `apply()` bildet alle acht Werte ab, einschließlich horizontaler/vertikaler Spiegelungen und der Drehungen; Werte 5–8 tauschen Breite und Höhe. Hochformat-Fotos erscheinen dadurch in allen neu kodierten Fassungen aufrecht und ihre Maximalmaße gelten nach der Korrektur. `ImageService`, `ImageProcessor` und `AvifDerivativeService` verwenden denselben Dienst. GD bzw. `exif_read_data` lesen in diesem Weg weder PNG-`eXIf` noch WebP-EXIF; dort kann nur das unbehandelte, erhaltene Original auf sein Ausrichtungs-Tag vertrauen.
 
+**Farbprofil:** Nur die ohne Neukodierung bereinigten Originale behalten das ICC-Profil. GD schreibt keine Profile: Neu kodierte Originale (zweite Tabellenzeile) und alle Derivate (WebP, AVIF, Vorschaubilder) enthalten keins und werden als sRGB dargestellt; Bilder in einem größeren Farbraum (z. B. Display P3) können dort blasser wirken.
+
 **Transparenz:** Vor dem Speichern setzt die Verarbeitung `imagesavealpha(true)`; der gemeinsame Neu-Kodierpfad deaktiviert zusätzlich `imagealphablending`. RGBA-PNGs wie Logos bleiben transparent, auch nach Drehen, Skalieren oder Bildersatz. Halbtransparente Pixel bleiben erhalten; Palettenbilder behalten ihren transparenten Index. Dasselbe Alpha-Setup wird beim WebP-/AVIF-Derivat angewendet.
 
 ### Nachträgliche Bildverarbeitung
@@ -111,7 +113,7 @@ Eigene Kategorien anlegen/löschen (Name und Slug max. 80 Zeichen). Systemkatego
 1. Anzahl (≤ 20) und Gesamtgröße (≤ 100 MB) des Batches, Dateinamenslänge (≤ 180).
 2. Erweiterung gegen `allowed_types`; gefährliche Endungen (`php`, `php3`–`php5`, `phtml`, `phar`, `exe`, `com`, `bat`, `cmd`, `ps1`, `sh`, `pl`, `cgi`, `jar`, `msi`, `vbs`, `scr`, `dll`, `asp`, `aspx`, `jspx`) werden abgelehnt, solange `block_dangerous_types` aktiv ist.
 3. MIME-Typ via `finfo` gegen die Erweiterung; Bilder werden bei `validate_image_content` dekodiert.
-4. Dateiname bereinigen und eindeutig machen, dann Bildverarbeitung (Metadaten entfernen und EXIF-Ausrichtung anwenden, siehe „Metadaten, Ausrichtung und Transparenz“; skalieren, WebP, Thumbnails).
+4. Dateiname bereinigen und eindeutig machen (bei JPEG, PNG, GIF und WebP gilt der Dateistamm als belegt, wenn im Ordner schon ein Bild eines dieser Formate mit gleichem Stamm liegt: `urlaub.jpg` neben `urlaub.webp` wird zu `urlaub-1.jpg`, weil die WebP-Begleitdatei sonst das vorhandene WebP-Original überschriebe; ohne `unique_filenames` wird der Upload abgelehnt), dann Bildverarbeitung (Metadaten entfernen und EXIF-Ausrichtung anwenden, siehe „Metadaten, Ausrichtung und Transparenz“; skalieren, WebP, Thumbnails).
 
 ### Auslieferung geschützter Dateien
 
