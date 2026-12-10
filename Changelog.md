@@ -125,7 +125,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.11 — in Entwicklung (Stand 07.12.2026) - Patch Release (Audit AP-11)
+### v4.2.11 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-11)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
@@ -133,6 +133,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 |---------|-----|---------|--------------|
 | **4.2.11** | 🔎 audit | AP-11 Community-Modul | **Prüfbericht ohne Codeänderung:** Alle 24 `community-*`-Suiten laufen gegen MariaDB 10.11 grün; die Konto-Löschung mit den Community-Hooks wurde gemessen. Eine eigene Durchsicht der 15 Prüfpunkte steht aus. Bericht: [FOLGEAUDIT-AP-11](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-11-2026-11-23.md). |
 | **4.2.11** | 📝 docs | Community / Umfragen | **Richtigstellung zu 4.2.0:** Umfragen sind in 4.2.0 nur vorbereitet (Tabellen, Rechte, Export und Löschung), es gibt noch keine Funktion zum Anlegen, Abstimmen oder Anzeigen. Die Funktion folgt mit Community P2. Die Rechte „Umfrage“ und „Abstimmen“ in der Rechte-Matrix sind entsprechend gekennzeichnet. |
+| **4.2.11** | 🛡️ security | 42X-14 Community / Datenschutz | Die Datenauskunft gibt Bearbeitern (Moderation) keine Vorfassungen fremder Beiträge mehr heraus und enthält dafür die Vorfassungen eigener, moderierter Beiträge; eigene Bearbeitungen fremder Beiträge erscheinen nur als `edits_on_other_posts` ohne Text. Löschmodi, `deleted_at`, Papierkorb, verwaiste Anhänge nach 24 h und Löschfristen bei Modul „aus“ im echten Tageslauf auf MariaDB geprüft ([Nachweis](DOC_PLAN/v4.2.X/nachweise/42X-14-2026-12-08.md)) |
 
 ---
 
@@ -159,13 +160,14 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.8 — in Entwicklung (Stand 24.11.2026) - Patch Release (Audit AP-08)
+### v4.2.8 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-08)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
 | **4.2.8** | 🔎 audit | AP-08 Zahlungen, Abos, Bestellungen, Webhooks | **Prüfbericht ohne Codeänderung:** Signaturprüfung der Anbieter-Callbacks, Idempotenz je Ereignis-ID, Betrags- und Währungsabgleich, Rechnungs-Nummernkreis und Webhook-Zustellung wurden im gelesenen Umfang ohne Befund geprüft; Zustandsautomat, Bestellnummern, Zeitzonen und Modus-Trennung stehen offen. Bericht: [FOLGEAUDIT-AP-08](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-08-2026-11-23.md). |
+| **4.2.8** | 🔴 fix | 42X-13 Payments / Mitgliederbereich | „Nächste Verlängerung“ rechnet `current_period_end` (UTC) in Ortszeit um und zeigt das Datum nicht mehr ein bis zwei Stunden zu früh. Bestellnummern unter Wettlauf, Webhook-Idempotenz, Erstattung und Sommerzeit auf MariaDB geprüft; `PAYMENTS.md` beschreibt die Grenze TIMESTAMP/DATETIME beim Zeitwechsel ([Nachweis](DOC_PLAN/v4.2.X/nachweise/42X-13-2026-12-08.md)) |
 
 ---
 
@@ -181,13 +183,14 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.6 — in Entwicklung (Stand 24.11.2026) - Patch Release (Audit AP-06)
+### v4.2.6 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-06)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
 | **4.2.6** | 🛡️ security | AP-06 Uploads, Medien, Dateien, Backups / Bildverarbeitung | **Pixelgrenze gegen Dekompressionsbomben:** Rasterbilder wurden nach der Größenprüfung in Bytes ohne Grenze der Pixelzahl dekodiert; ein 420 KB großes PNG mit 12 000 × 12 000 Pixeln belegte 993 MB (außerhalb des PHP-Speicherlimits, GD). Der Upload lehnt Bilder über 50 Megapixel ab (`CMS_MAX_IMAGE_PIXELS` änderbar), und alle vier Bild-Lader (`ImageProcessor`, `ImageService`, `MediaService`) prüfen den Dateikopf vor dem Dekodieren. Bericht: [FOLGEAUDIT-AP-06](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-06-2026-11-23.md). |
+| **4.2.6** | 🔴 fix | 42X-11 Medien / Upload | Eine WebP-Begleitdatei überschreibt kein gleichnamiges WebP-Original mehr: Bei JPEG/PNG/GIF/WebP gilt ein Dateistamm als belegt, wenn im Ordner schon ein Bild dieser Formate liegt (`urlaub.jpg` neben `urlaub.webp` → `urlaub-1.jpg`). Verlustfreier Metadaten-Strip, ICC, alle 8 EXIF-Ausrichtungen, Alpha, private Pfade und Dekompressionsbombe zur Laufzeit geprüft ([Nachweis](DOC_PLAN/v4.2.X/nachweise/42X-11-2026-12-08.md)) |
 
 ---
 
