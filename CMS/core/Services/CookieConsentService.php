@@ -72,6 +72,8 @@ final class CookieConsentService
             'rejectText' => $this->getSetting('cookie_reject_text', 'Ablehnen'),
             'essentialText' => $this->getSetting('cookie_essential_text', 'Nur Essenzielle'),
             'policyUrl' => $this->sanitizeUrl($this->getSetting('cookie_policy_url', '/datenschutz')),
+            // Audit 4.2.0 (AP-17.6): Impressum im Banner, weil der Banner die Links im Seitenfuß verdeckt.
+            'imprintUrl' => Legal\LegalPageLinks::published()['imprint']['path'] ?? '',
             'preferencesUrl' => SITE_URL . '/cookie-einstellungen',
             'categories' => $consentConfig['categories'],
             'sections' => $consentConfig['sections'],
