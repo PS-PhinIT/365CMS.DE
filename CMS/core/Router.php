@@ -282,7 +282,8 @@ class Router
         // `/cms-verify-email`, `/cms-confirm-email-change`: Die Bestätigungsseite wird aus dem Mailprogramm ohne Sitzung
         // geöffnet (Sitzungs-Cookie ist SameSite=Strict); geschützt ist der POST über den geheimen Bestätigungs-Token.
         // `/payments/webhook/`: Aufrufe der Zahlungsanbieter ohne Sitzung; geprüft wird die Signatur bzw. der Abruf beim Anbieter.
-        $csrfBypassPrefixes = ['/contact/', '/newsletter/', '/payments/webhook/'];
+        // `/cms-community-unsubscribe/`: Abmeldelink der Community-Mails, geschützt über das HMAC-Token; One-Click (RFC 8058) ohne Sitzung.
+        $csrfBypassPrefixes = ['/contact/', '/newsletter/', '/payments/webhook/', '/cms-community-unsubscribe/'];
         $csrfBypassExact = ['/login', '/register', '/forgot-password', '/cms-login', '/cms-register', '/cms-password-forgot', '/cms-verify-email', '/cms-confirm-email-change', '/logout', '/contact', '/kontakt', '/comments/post', '/mfa-challenge', '/mfa-setup', '/mfa-disable'];
             $isThemeFavoriteToggle = $method === 'POST'
                 && (string) ($_POST['phinit_toggle_favorite'] ?? '') === '1'

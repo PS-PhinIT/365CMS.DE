@@ -5,7 +5,7 @@
  *
  * Themen und Beiträge lösen über die ID auf (`/forum/thema/12-titel`); ein abweichender Slug führt später per 301 auf die
  * kanonische Adresse. Foren tragen ihren Slug (`slug` bzw. `slug_en`) im Pfad. Der Abmeldelink der Mails liegt außerhalb von
- * `base_path` und ohne Sprachpräfix (`/cms-community-unsubscribe/<token>`); die Routen dazu folgen in PR #4.
+ * `base_path` und ohne Sprachpräfix (`/cms-community-unsubscribe/<token>`); die Routen meldet `CommunityListeners` an (AP-11).
  *
  * @package CMSv2\Core\Services\Community
  */

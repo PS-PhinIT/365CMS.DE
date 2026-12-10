@@ -6,7 +6,7 @@
  *
  * Abschnitte (Besitzer): diese Datei D (W2): A Tor, B Rechte-Matrix (Index und LIKE), C Grenzen, D Ergebnis, E LIKE, F Pflege (direkt
  * über `queuePosts`/`queueTopic`/`flushQueue`/`reconcile`/Neuaufbau), G ähnliche Themen, H Sitemap, I Medienextraktor, J Uhr, K Dateinamen
- * und Status. Die Listener-Fälle (`SEARCH_TOPIC_EVENTS`, Anmeldung über `CommunityHooks`) schreibt H in W3 (`part-hooks.php`, K42).
+ * und Status. Die Listener (`CommunityListeners`, AP-11) prüft H über den Quelltext; die Wirkung über Hooks steht in `community-notify/part-hooks.php`.
  * Prüfkürzel SECURITY-PRIVACY D1 (Suche), T3 (Thementitel, Suchauszug: Klartext, Escaping in PR #4).
  *
  * DB-frei (SQLite-Double), echte `CommunityAccess` (Rechte aus Rollen), TNT-Index im Temp-Ordner, Zone Europe/Berlin.
@@ -1046,8 +1046,13 @@ T::run('H Sitemap: Gastsicht, ohne interne, versteckte, Verweis-, leere und unsi
     $big->db->sqlite->commit();
     T::same(5000, count($big->search->sitemapEntries()), 'höchstens 5000 Einträge');
 
-    $hooks = (string) file_get_contents(ABSPATH . 'core/Services/FeatureHooks/CommunityHooks.php');
-    T::check(!str_contains($hooks, 'cms_sitemap_entries'), 'CommunityHooks meldet cms_sitemap_entries nicht an (PR #4)');
+    // AP-11 (TMP-AP11-2): angemeldet wird der Filter in CommunityListeners (hinter dem Modul-Gate); die Wirkung prüft community-notify.
+    $listeners = (string) file_get_contents(ABSPATH . 'core/Services/Community/CommunityListeners.php');
+    T::check(str_contains($listeners, "Hooks::addFilter('cms_sitemap_entries'") && str_contains($listeners, 'CommunitySearch::instance()->sitemapEntries()'), 'CommunityListeners meldet cms_sitemap_entries mit sitemapEntries() an');
+    T::check(
+        str_contains($listeners, "'cms_cron_hourly'") && str_contains($listeners, 'CommunitySearch::instance()->reconcile()') && str_contains($listeners, 'SEARCH_TOPIC_EVENTS') && str_contains($listeners, 'SEARCH_POST_EVENTS'),
+        'CommunityListeners pflegt den Suchindex (Ereignisse und stündlich reconcile())'
+    );
 });
 
 // ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
