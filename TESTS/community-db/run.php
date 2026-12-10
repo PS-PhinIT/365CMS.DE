@@ -298,9 +298,10 @@ function cdbAudit(\CMS\Database $db): array
         // „Letzter Beitrag“ des Forums: das Thema mit der jüngsten Aktivität (so bestimmt es das Löschen neu) oder – bei gleicher
         // Sekunde – der Beitrag mit der größten ID (so setzt es das Schreiben); beide Lesarten sind in sich stimmig.
         $last = $one("SELECT id, last_post_id, last_post_at, last_poster_id FROM cms_community_topics WHERE forum_id = ? AND status = 'published' ORDER BY last_post_at DESC, id DESC LIMIT 1", [$id]);
-        $byTopic = $last === null ? [null, null, null, null] : [(int) $last['last_post_id'], (string) $last['last_post_at'], (int) $last['id'], (int) $last['last_poster_id']];
+        // Anonymisierte Autoren (DSGVO-Löschung) stehen als NULL im Forum wie im Thema, nicht als 0.
+        $byTopic = $last === null ? [null, null, null, null] : [(int) $last['last_post_id'], (string) $last['last_post_at'], (int) $last['id'], $last['last_poster_id'] === null ? null : (int) $last['last_poster_id']];
         $newest = $one("SELECT p.id, p.topic_id, p.user_id, t.last_post_at FROM cms_community_posts p JOIN cms_community_topics t ON t.id = p.topic_id WHERE p.forum_id = ? AND p.status = 'published' AND t.status = 'published' ORDER BY p.id DESC LIMIT 1", [$id]);
-        $byPost = $newest === null ? [null, null, null, null] : [(int) $newest['id'], null, (int) $newest['topic_id'], (int) $newest['user_id']];
+        $byPost = $newest === null ? [null, null, null, null] : [(int) $newest['id'], null, (int) $newest['topic_id'], $newest['user_id'] === null ? null : (int) $newest['user_id']];
         $actual = [
             $f['last_post_id'] === null ? null : (int) $f['last_post_id'],
             $f['last_post_at'] === null ? null : (string) $f['last_post_at'],
