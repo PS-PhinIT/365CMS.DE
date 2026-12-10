@@ -293,6 +293,12 @@ function cms_ensure_role_permissions_table(?\CMS\Database $db = null): void {
     // DB-410-02: SchemaManager/MigrationManager laufen im Konstruktor von Database – dort die eigene Verbindung
     // übergeben, sonst baut Database::instance() rekursiv neue Verbindungen auf (bis „Too many connections“).
     $db ??= \CMS\Database::instance();
+    // 42X-01: CREATE TABLE beendet unter MySQL/MariaDB eine offene Transaktion (impliziter COMMIT, auch mit IF NOT EXISTS).
+    // Rechteprüfungen laufen in Transaktionen (CommunityAccess in TopicService/PostService); dort keine DDL. Die Tabelle legen
+    // Installation und SchemaManager außerhalb einer Transaktion an; fehlt sie doch, liefert die Abfrage danach die Standardrechte.
+    if ($db->getPdo()->inTransaction()) {
+        return;
+    }
     $db->getPdo()->exec("CREATE TABLE IF NOT EXISTS {$db->prefix()}role_permissions (
         id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
         role       VARCHAR(50) NOT NULL,
