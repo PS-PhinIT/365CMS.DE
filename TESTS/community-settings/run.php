@@ -1105,6 +1105,7 @@ T::run('Modul community: Modul-Eintrag, Gate, Registry, CommunityHooks', static 
     CommunityModule::setGate(static fn (): bool => false);
     CommunityHooks::register();
     T::check(!Hooks::hasAction('user_role_changed') && !Hooks::hasAction('user_email_verified'), 'Modul aus: keine Listener angemeldet');
+    T::check(!Hooks::hasAction(\CMS\Services\Community\Support\Events::TOPIC_CREATED) && !Hooks::hasAction('cms_cron_mail_queue') && !Hooks::hasAction(\CMS\Services\Media\MediaUsageIndex::REGISTER_ACTION) && Hooks::getCallbacks('cms_sitemap_entries', 'filter') === [], 'Modul aus: keine Anbindung (Auto-Abo, Zustellung, Mediathek, Sitemap; AP-11, TMP-AP11-2)');
     CommunityModule::setGate(static function (): bool {
         throw new \RuntimeException('kaputt');
     });
@@ -1126,6 +1127,13 @@ T::run('Modul community: Modul-Eintrag, Gate, Registry, CommunityHooks', static 
     T::check(Hooks::hasAction('user_role_changed') && Hooks::hasAction('user_email_verified'), 'Modul an: Listener für user_role_changed und user_email_verified');
     T::check(Hooks::hasAction('cms_cron_daily') && Hooks::hasAction('dsgvo_export_data') && Hooks::hasAction('dsgvo_delete_data'), 'Löschfristen (Cron) und DSGVO-Hooks sind angemeldet (PR #5)');
     T::check(Hooks::hasAction('register_routes'), 'Modul an: Leseseiten melden ihre Routen an (PR #4)');
+    T::check(
+        Hooks::hasAction(\CMS\Services\Community\Support\Events::TOPIC_CREATED) && Hooks::hasAction(\CMS\Services\Community\Support\Events::POST_CREATED)
+            && Hooks::hasAction('cms_cron_mail_queue') && Hooks::hasAction(\CMS\Services\Media\MediaUsageIndex::REGISTER_ACTION)
+            && Hooks::getCallbacks('cms_sitemap_entries', 'filter') !== [],
+        'Modul an: CommunityListeners meldet Auto-Abo, Zustellaufträge, Zustell-Cron, Mediathek und Sitemap an (AP-11, TMP-AP11-2)'
+    );
+    T::check(str_contains($hooksSourceGate = csRead(ABSPATH . 'core/Services/FeatureHooks/CommunityHooks.php'), 'CommunityListeners::register()') && strpos($hooksSourceGate, 'CommunityModule::isEnabled()') < strpos($hooksSourceGate, 'CommunityListeners::register()'), 'Quelltext: CommunityListeners::register() steht hinter dem Modul-Gate');
 
     $hooksSource = csRead(ABSPATH . 'core/Services/FeatureHooks/CommunityHooks.php');
     T::check(
@@ -1362,6 +1370,9 @@ define('CS_EXTRA_KEYS', [
     'community.view.search.apply', 'community.view.search.hint', 'community.view.search.too_short', 'community.view.search.rate_limited', 'community.view.search.login',
     'community.view.search.unavailable', 'community.view.search.guest_unavailable', 'community.view.search.no_hits', 'community.view.search.found', 'community.view.search.found_truncated',
     'community.view.not_found.heading', 'community.view.not_found.text', 'community.view.not_found.back',
+    // AP-11 (TMP-AP11-2): Abmeldeseite der Mails (UnsubscribeController)
+    'community.unsubscribe.heading', 'community.unsubscribe.question.topic', 'community.unsubscribe.question.forum', 'community.unsubscribe.question.all',
+    'community.unsubscribe.submit', 'community.unsubscribe.done.topic', 'community.unsubscribe.done.forum', 'community.unsubscribe.done.all', 'community.unsubscribe.failed',
     'community.js.offline', 'community.js.expired', 'community.js.unexpected', 'community.js.subscribed', 'community.js.unsubscribed', 'community.js.report_title',
     'community.js.reason', 'community.js.reason_required', 'community.js.note', 'community.js.reported',
     // 4.2.0: Verwaltung (Community-Admin)
@@ -1460,11 +1471,12 @@ define('CS_EXTRA_KEYS', [
 
 T::run('Zusatzschlüssel CS_EXTRA_KEYS: Zahlen und Ableitung aus den Diensten', static function (): void {
     $group = static fn (string $prefix): array => array_values(array_filter(CS_EXTRA_KEYS, static fn (string $key): bool => str_starts_with($key, $prefix)));
-    T::same(496, count(CS_EXTRA_KEYS), '496 Zusatzschlüssel (63 aus PR #2b, 12 für den Papierkorb aus PR #5, 139 für die Oberfläche und 282 für die Verwaltung in 4.2.0)');
+    T::same(505, count(CS_EXTRA_KEYS), '505 Zusatzschlüssel (63 aus PR #2b, 12 für den Papierkorb aus PR #5, 139 für die Oberfläche und 282 für die Verwaltung in 4.2.0, 9 für die Abmeldeseite aus AP-11)');
+    T::same(9, count($group('community.unsubscribe.')), 'AP-11: Abmeldeseite 9');
     T::same([35, 4, 14, 76, 10, 282], [count($group('community.compose.')), count($group('community.read.')), count($group('community.member.')), count($group('community.view.')), count($group('community.js.')), count($group('community.admin.'))], '4.2.0: Schreibformular 35, Gelesen 4, Mitgliederbereich 14, Leseseiten 76, Skript 10, Verwaltung 282');
     T::same(count(CS_EXTRA_KEYS), count(array_unique(CS_EXTRA_KEYS)), 'Zusatzschlüssel eindeutig');
     T::same([3, 5, 4, 2, 35, 14, 12], [count($group('community.quote.')), count($group('community.report.reason.')), count($group('community.report.status.')), count($group('community.ban.scope.')), count($group('community.notify.')), count($group('community.mail.')), count($group('community.trash.'))], 'Gruppen: Zitat 3, Gründe 5, Status 4, Umfang 2, Hinweise 35, Mails 14, Papierkorb 12');
-    T::same(95, count(Codes::ACCESS_REASONS) - 23 + count(Codes::ERRORS) - 16 + count(CS_EXTRA_KEYS) - count($group('community.trash.')) - (139 + 282), '95 neue Schlüssel je Sprache in PR #2b (5 Gründe, 27 Codes, 63 Zusatzschlüssel)');
+    T::same(95, count(Codes::ACCESS_REASONS) - 23 + count(Codes::ERRORS) - 16 - 1 /* quote_hidden aus AP-11 */ + count(CS_EXTRA_KEYS) - count($group('community.trash.')) - count($group('community.unsubscribe.')) - (139 + 282), '95 neue Schlüssel je Sprache in PR #2b (5 Gründe, 27 Codes, 63 Zusatzschlüssel)');
     // Abgeleitete Gruppen: Werte und Reihenfolge der Dienste (= Repository-Konstanten), Sprachschlüssel in derselben Folge.
     $derived = [
         'community.report.reason.' => [\CMS\Services\Community\Service\ReportService::REASONS, \CMS\Services\Community\Repository\ReportRepository::REASONS, 'ReportService::REASONS'],

@@ -476,4 +476,45 @@ T::run('Einbindung (Quelltext): Lesecontroller öffnen den Bereich, Schreibwege 
     }
 });
 
+T::run('Neues Thema (AP-11, TMP-AP11-3): nicht lesbares Forum antwortet Gästen wie ein unbekanntes (404), lesbares mit Anmeldehinweis (401)', static function (): void {
+    $w = CommunityPages::create();
+    try {
+        $w->db->forum(['title' => 'Intern', 'slug' => 'intern', 'status' => 'hidden']);
+        $state = static fn (array $page): array => [$page['view'], $page['status']];
+        T::same(['not-found', 404], $state($w->request('/forum/gibt-es-nicht/neues-thema')), 'Gast, unbekanntes Forum: 404');
+        T::same(['not-found', 404], $state($w->request('/forum/intern/neues-thema')), 'Gast, verborgenes Forum: 404 wie unbekannt (vorher 401: Existenz erkennbar)');
+        T::same(['compose', 401], $state($w->request('/forum/technik/neues-thema')), 'Gast, lesbares Forum: Anmeldehinweis 401');
+        T::same(['not-found', 404], $state($w->request('/forum/intern/neues-thema', 'member')), 'Mitglied, verborgenes Forum: 404');
+    } finally {
+        $w->close();
+    }
+});
+
+T::run('Bearbeiten (AP-11, TMP-AP11-4): Zitat aus einem nicht lesbaren Forum erscheint im Formular nicht im Klartext', static function (): void {
+    $w = CommunityPages::create();
+    try {
+        $db = $w->db;
+        $w->ids['mod'] = $db->user(['username' => 'moritz', 'display_name' => 'Moritz Moderator']);
+        $db->execute('INSERT INTO cms_community_forum_moderators (forum_id, subject_type, subject_id, include_children) VALUES (?, ?, ?, 1)', [$w->ids['forum'], 'user', $w->ids['mod']]);
+        $hidden = $db->forum(['title' => 'Intern', 'slug' => 'intern', 'status' => 'hidden']);
+        $secretTopic = $db->topic(['forum' => $hidden, 'user' => $w->ids['admin'], 'title' => 'Intern', 'slug' => 'intern']);
+        $secret = $db->post(['topic' => $secretTopic, 'user' => $w->ids['admin'], 'first' => true, 'body' => 'GEHEIMQUELLE']);
+        $quoting = $db->post(['topic' => $w->ids['long'], 'user' => $w->ids['member'], 'body' => "> [quote=post:{$secret}]\n> GEHEIMZITAT\n\nEigener Text", 'created_at' => gmdate('Y-m-d H:i:s', 1800000000 - 60)]);
+        $plain = $db->post(['topic' => $w->ids['long'], 'user' => $w->ids['member'], 'body' => 'Ohne Zitat', 'created_at' => gmdate('Y-m-d H:i:s', 1800000000 - 60)]);
+        $path = '/forum/beitrag/' . $quoting . '/bearbeiten';
+
+        $mod = $w->request($path, 'mod');
+        T::same(['compose', 403, true, ''], [$mod['view'], $mod['status'], $mod['vars']['readonly'] ?? null, $mod['vars']['body'] ?? null], 'Forum-Moderator ohne Leserecht an der Quelle: 403, nur lesen, kein Text');
+        T::check(!str_contains((string) json_encode($mod['vars']), 'GEHEIMZITAT'), 'Zitattext steht in keiner Variable der Vorlage', implode(', ', array_keys(array_filter($mod['vars'], static fn (mixed $v): bool => str_contains((string) json_encode($v), 'GEHEIMZITAT')))));
+        T::check(str_contains((string) ($mod['vars']['error'] ?? ''), 'nicht sehen'), 'Grund quote_hidden wird genannt', (string) ($mod['vars']['error'] ?? ''));
+        T::same(['compose', 200], [$w->request('/forum/beitrag/' . $plain . '/bearbeiten', 'mod')['view'], $w->request('/forum/beitrag/' . $plain . '/bearbeiten', 'mod')['status']], 'Gegenprobe: Beitrag ohne Zitat bearbeitet der Moderator weiter');
+        foreach (['member' => 'Autor', 'admin' => 'Admin (liest die Quelle)'] as $viewer => $label) {
+            $page = $w->request($path, $viewer);
+            T::check($page['status'] === 200 && str_contains((string) ($page['vars']['body'] ?? ''), 'GEHEIMZITAT'), $label . ': Formular mit vollem Text', $page['status'] . ' ' . ($page['vars']['error'] ?? '') . ' ' . substr((string) ($page['vars']['body'] ?? ''), 0, 80));
+        }
+    } finally {
+        $w->close();
+    }
+});
+
 T::finish();

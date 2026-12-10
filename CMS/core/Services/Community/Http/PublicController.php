@@ -36,7 +36,7 @@ if (!defined('ABSPATH')) {
 
 final class PublicController
 {
-    private const VIEWS = ['index', 'forum', 'topic', 'not-found', 'compose', 'listing', 'search', 'member'];
+    private const VIEWS = ['index', 'forum', 'topic', 'not-found', 'compose', 'listing', 'search', 'member', 'unsubscribe'];
 
     private static ?self $instance = null;
 

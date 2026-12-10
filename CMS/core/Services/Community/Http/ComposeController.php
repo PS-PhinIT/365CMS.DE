@@ -63,7 +63,9 @@ final class ComposeController
         $locale = I18n::requestLocale();
         $forum = (new ForumRepository())->findBySlug($slug, $locale);
         $viewer = $page->currentViewerId();
-        if ($forum === null || ($viewer !== null && !CommunityAccess::instance()->can($viewer, 'read', ['forum_id' => (int) $forum['id']])->allowed)) {
+        // Auch für Gäste erst die Leseprüfung (AP-11, TMP-AP11-3): ein nicht lesbares Forum antwortet wie ein unbekanntes mit 404,
+        // erst danach folgt für lesbare Foren der Hinweis zur Anmeldung (401).
+        if ($forum === null || !CommunityAccess::instance()->can($viewer, 'read', ['forum_id' => (int) $forum['id']])->allowed) {
             $page->showNotFound();
 
             return;
@@ -217,6 +219,21 @@ final class ComposeController
             }
             $form['error'] = self::errorText(['error' => $decision->reason]);
             $form['readonly'] = true;
+            // Nur lesen: die Vorlage zeigt keinen Text, also bekommt sie auch keinen (Theme-Overrides, AP-11).
+            $form['body'] = '';
+            $form['post'] = array_diff_key($post, ['body' => true, 'body_html' => true]);
+            $this->show($form, $locale, 403);
+
+            return;
+        }
+        if ($decision->allowed && (int) ($post['user_id'] ?? 0) !== $viewer && self::hidesQuotes($viewer, (string) ($post['body'] ?? ''))) {
+            // AP-11 (TMP-AP11-4): Das Formular zeigt den Rohtext. Zitiert er einen Beitrag, den der Bearbeiter nicht lesen darf (etwa ein
+            // Forum-Moderator einen Beitrag aus einem internen Forum), bliebe der Zitattext sonst sichtbar, den die Leseseiten ersetzen.
+            // Kein Formular, auch kein Speichern: ein maskierter Text würde das Zitat beim Speichern zerstören.
+            $form['body'] = '';
+            $form['post'] = array_diff_key($post, ['body' => true, 'body_html' => true]);
+            $form['error'] = self::errorText(['error' => 'quote_hidden']);
+            $form['readonly'] = true;
             $this->show($form, $locale, 403);
 
             return;
@@ -249,6 +266,18 @@ final class ComposeController
     }
 
     // ── Hilfen ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+    /** Enthält der Text Zitatblöcke, die die Leseseiten für dieses Mitglied ersetzen (Quelle nicht lesbar, ausgeblendet oder gelöscht)? */
+    private static function hidesQuotes(int $viewer, string $body): bool
+    {
+        $refs = QuoteService::extractRefs($body);
+        if ($refs === []) {
+            return false;
+        }
+        $states = QuoteService::instance()->resolveMany($viewer, $refs);
+
+        return QuoteService::neutralize($body, static fn (int $id): bool|string => $states[$id] ?? false) !== $body;
+    }
 
     /** @param array<string, mixed> $form */
     private function show(array $form, string $locale, int $status = 200): void
