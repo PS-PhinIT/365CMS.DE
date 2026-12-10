@@ -52,9 +52,11 @@ const CM_LEGACY_SUITES = ['community-repositories', 'community-access', 'communi
  * Suiten ohne Mutanten-Haken (`Mutant::load`) bzw. der Treiber selbst; sie stehen nie in CM_SUITES.
  * `community-admin` (PR #3) prüft Dateien unter `CMS/admin/`, die keine erlaubten Mutanten-Ziele sind (nur Oberfläche und Quelltextprüfung);
  * `community-editor` prüft Skripte, Vorlage und einen Browser (kein PHP-Ziel mit `Mutant::load`); `community-a11y` prüft Vorlagen, Stile, Skripte und
- * die Regeln von `TESTS/lib/A11yRules.php` im Browser (Regelwerk mit eigener Gegenprobe an fehlerhaften Dokumenten in der Suite).
+ * die Regeln von `TESTS/lib/A11yRules.php` im Browser (Regelwerk mit eigener Gegenprobe an fehlerhaften Dokumenten in der Suite);
+ * `community-load` (42X-02) ist eine Messung auf MariaDB, die nur mit `CMS_TEST_LOAD=1` läuft (sonst übersprungen, jede Mutante überlebte);
+ * die Regeln ihrer Befunde prüfen `community-frontend` und `community-performance` mit eigenen Mutanten.
  */
-const CM_EXCLUDED_SUITES = ['community-mutants', 'community-settings', 'community-admin', 'community-editor', 'community-a11y'];
+const CM_EXCLUDED_SUITES = ['community-mutants', 'community-settings', 'community-admin', 'community-editor', 'community-a11y', 'community-load'];
 
 /** Weitere Suiten mit Mutanten-Haken (`Mutant::load`) außerhalb des Musters `community-*`. */
 /** `payments`: Audit 4.2.0 (AP-08, Bestellnummer und Zeitzone der Zahlungen). */

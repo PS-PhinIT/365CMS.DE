@@ -11,7 +11,9 @@
  * Spezifikation (TEST-PLAN §3): „≤ 6 bei warmem Cache“. Im selben Prozess nach einer früheren Anfrage (warme Zwischenspeicher der Dienste)
  * erfüllen Startseite (2), Thema Seite 1 (6), Liste (3) und Suche (5) die Vorgabe; das Forum (7) und Folgeseiten eines Themas (7, die Seite wird
  * über die Position des Beitrags aufgelöst) liegen eine Abfrage darüber. Der Lasttest mit 10.000 Themen und 500.000 Beiträgen gegen MariaDB
- * (EXPLAIN, Seitengrenzen) läuft in `TESTS/community-db`; hier wird die Datenmenge verfünfzehnfacht und die Abfragezahl verglichen.
+ * (Kernseiten über die echten Dienste, Budgets dieser Suite, EXPLAIN, Handler-Zähler, Laufzeit) ist `TESTS/community-load` (42X-02, nur
+ * mit `CMS_TEST_LOAD=1`); `TESTS/community-db` prüft die Pläne einzelner Abfragen. Hier wird die Datenmenge verfünfzehnfacht und die
+ * Abfragezahl verglichen.
  *
  *   php TESTS/community-performance/run.php [-v]
  */

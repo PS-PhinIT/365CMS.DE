@@ -118,7 +118,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.12 — in Entwicklung (Stand 07.12.2026) - Patch Release (Audit AP-12)
+### v4.2.12 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-12)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
@@ -126,6 +126,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 |---------|-----|---------|--------------|
 | **4.2.12** | 🔎 audit | AP-12 Geschwindigkeit, Skalierung, Missbrauchslast | **Prüfbericht, Nachtrag mit Codeänderung (Kommentar-Spam):** Drosselung von Suche, Anmeldung, Registrierung, Kommentaren, Formularen, Newsletter, Web-Vitals und Community, Größenkappung und Aufräumen des 404-Monitors sowie die Paginierung des Redirect-Managers ohne Befund; Abfragen, Indizes, Cache, Cron und Lighthouse stehen offen. Bericht: [FOLGEAUDIT-AP-12](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-12-2026-11-23.md). |
 | **4.2.12** | 🛡️ security | Kommentar-Spam | Spam-Kommentare kamen trotz AntiSpam durch. (1) AntiSpam war ab Werk aus, solange die Einstellungen nie gespeichert wurden; jetzt ist es ab Werk an (ein gespeichertes „aus“ bleibt). (2) Die Mindestzeit galt nur, wenn der Bot die Startzeit selbst mitschickte; jetzt zählt nur die signierte Startzeit aus dem Formular, fehlt sie, wird abgewiesen. (3) Das Lockfeld war im Standard-Theme sichtbar, weil `.visually-hidden` fehlte. (4) „Als Spam markieren“ sperrt jetzt Absenderadresse (180 Tage) und IP (14 Tage) für neue Kommentare, Blacklist-Domains treffen auch verlinkte Rechner samt Subdomains, Links ab `www.` zählen zum Linklimit, und ein zweites Lockfeld `url` fängt Bots, die das Website-Feld ausfüllen. Eigene Themes geben `comment_started_at` signiert aus (`FormSpamGuard::timestampToken('comment-post|<id>')`). |
+| **4.2.12** | 🔴 fix | 42X-02 Lasttest 10.000 Themen / 500.000 Beiträge (MariaDB) | Neue Suite `TESTS/community-load` (läuft nur mit `CMS_TEST_LOAD=1`): Kernseiten über die echten Dienste gegen das Abfragebudget, `EXPLAIN`, Handler-Zähler und Laufzeit mit dokumentierten Schwellen, kein fehlender Index. Behoben: Seiten, Weiter-Links und Dauerlinks hinter Position 5.000 eines Themas lieferten 404 (`PostRepository::idAtPosition()` löst jetzt vom Ende her auf). Admin-Übersicht (lineare Zählung) und Einzelabfragen der Moderationsansicht gehen als Vorschlag in 4.3. [Nachweis](DOC_PLAN/v4.2.X/nachweise/42X-02-2026-12-08.md) |
 
 ---
 
@@ -293,7 +294,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.0** | 🔴 fix | Community / Barrierefreiheit (WCAG) | Behobene Axe-Core-Befunde: vollständige `aria-label`-Texte für Reaktionen, Entfernung doppelter `<main>`-Landmarks, lesbare Hell-/Dunkelmodus-Kontraste, unterstrichene Links im Beitragstext, responsives Suchfeld (320 px), Fokus-Rückgabe nach Dialogen und min. 28 px Klickflächen. |
 | **4.2.0** | 🟠 perf | Community / Abfrageoptimierung | Anfragebezogener Cache (`ReadScope`), Vorladen von Beitragsseiten, Sammelabfragen im Mitgliederbereich (Reduktion von bis zu 54 auf 5–23 Abfragen) sowie zweistufiges Keyset-Paging in großen Foren (Reduktion von > 6.000 auf ~53 Lesezugriffe). |
 | **4.2.0** | 🔵 docs | Dokumentation & Update-Hinweise | Audit-Katalog & Bericht (`AUDIT-4.2.0-2026-11-23.md`), `HANDOFF-PR2-PR5.md`, Aktualisierung von `DATABASE-SCHEMA.md`, `RBAC.md`, `SSO-ENTRA.md`, `HOOKS-REFERENCE.md` und `MEDIA.md` sowie Migrationshinweise für bestehende `moderator`-Rollen und Rechtetemplates. |
-| **4.2.0** | ⬜ chore | Tests, Marketplace & Release | Erweiterung auf 66 Test-Suiten (u. a. `schema-v27`, `captcha`, `community-*`, `media-images`, `slugs`, Umbenennung zu `release-package`) inkl. Mutanten-Tests; `php TESTS/run-all.php` führt 67 Suiten aus (seit 4.2.18 mit `backup-restore`). Entfernung statischer Feeds aus `CMS/marketplace/` und Paketierung von **v4.2.0** (`365CMS-4.2.0-update.zip` & `-full.zip`). |
+| **4.2.0** | ⬜ chore | Tests, Marketplace & Release | Erweiterung auf 66 Test-Suiten (u. a. `schema-v27`, `captcha`, `community-*`, `media-images`, `slugs`, Umbenennung zu `release-package`) inkl. Mutanten-Tests; `php TESTS/run-all.php` führt 68 Suiten aus (seit 4.2.12 mit `community-load`, seit 4.2.18 mit `backup-restore`). Entfernung statischer Feeds aus `CMS/marketplace/` und Paketierung von **v4.2.0** (`365CMS-4.2.0-update.zip` & `-full.zip`). |
 
 ### v4.1.9 — 17.11.2026 - Patch Release
 
