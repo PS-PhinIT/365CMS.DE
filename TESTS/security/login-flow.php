@@ -93,3 +93,26 @@ T::run('AP-01 / 01.1: Rollenwechsel erneuert die Sitzung und setzt die Höchstda
     T::check(str_contains($rotateBody, 'session_regenerate_id(true);') && str_contains($rotateBody, "\$_SESSION['user_role'] = \$currentRole;"), 'Rotation: neue ID (alte gelöscht) und neue Rolle in der Sitzung');
     T::check(preg_match("/if \\(\\\$roleDecision === 'expire'\\) \\{\\s*\\\$this->forceExpireSession\\(\\);\\s*return;/", $body) === 1, 'zu alte Sitzung für die neue Rolle wird beendet');
 });
+
+T::run('AP-01 / 01.5: Passkey-Antworten nur von der Origin der Website (TMP-AP01-4)', static function (): void {
+    // Gemessen mit selbst signierten Antworten: Die Bibliothek nahm eine gültig signierte Anmeldung mit Origin
+    // http://localhost:9999 an, weil sie nur den Host gegen die RP-ID prüft (Subdomains und andere Ports eingeschlossen).
+    $adapter = \CMS\Auth\Passkey\WebAuthnAdapter::class;
+    $client = static fn(string $origin): string => (string) json_encode(['type' => 'webauthn.get', 'challenge' => 'x', 'origin' => $origin]);
+
+    T::same('https://example.test', $adapter::expectedOrigin('https://example.test/'), 'Origin ohne Pfad');
+    T::same('https://example.test', $adapter::expectedOrigin('https://Example.TEST:443/cms'), 'Standardport und Großschreibung');
+    T::same('http://localhost:8151', $adapter::expectedOrigin('http://localhost:8151'), 'eigener Port bleibt');
+    T::check($adapter::isExpectedOrigin($client('https://example.test'), 'https://example.test/cms'), 'eigene Origin angenommen');
+    foreach (['https://evil.example.test', 'https://example.test:8443', 'http://example.test', 'https://example.test.evil', 'https://evilexample.test', 'android:apk-key-hash:abc', ''] as $origin) {
+        T::check(!$adapter::isExpectedOrigin($client($origin), 'https://example.test'), 'abgelehnt: ' . ($origin === '' ? '(leer)' : $origin));
+    }
+    T::check(!$adapter::isExpectedOrigin('kein json', 'https://example.test'), 'abgelehnt: kein JSON');
+
+    $source = (string) file_get_contents(ABSPATH . 'core/Auth/Passkey/WebAuthnAdapter.php');
+    foreach (['processCreate(' => 'Registrierung', 'processGet(' => 'Anmeldung'] as $call => $label) {
+        $callPos = strpos($source, '$wa->' . $call);
+        $checkPos = $callPos !== false ? strrpos(substr($source, 0, $callPos), 'if (!self::isExpectedOrigin($clientDataJSON, (string) SITE_URL)) {') : false;
+        T::check($checkPos !== false && $callPos - $checkPos < 400, $label . ': Origin wird vor der Bibliothek geprüft');
+    }
+});
