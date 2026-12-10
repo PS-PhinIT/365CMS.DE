@@ -33,6 +33,7 @@ spl_autoload_register(static function (string $class): void {
 });
 
 require_once dirname(__DIR__) . '/lib/TestRunner.php';
+require_once dirname(__DIR__) . '/lib/MariaDbTestDatabase.php';
 
 use CMS\Database;
 use CMS\Hooks;
@@ -245,6 +246,79 @@ function invOrder(Database $db, array $overrides = []): int
 
 // ─────────────────────────────────────────────────────────────────────────────
 
+/** Tabellen der Rechnungen auf MariaDB/MySQL: die echte DDL des Dienstes, dazu Bestellungen und Tarife wie in der SQLite-Attrappe. */
+function invMysqlSchema(PDO $pdo): void
+{
+    foreach (I::schemaQueries('cms_') as $sql) {
+        $pdo->exec($sql);
+    }
+    $pdo->exec("CREATE TABLE cms_orders (id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, order_number VARCHAR(60) UNIQUE, user_id INT UNSIGNED, plan_id INT UNSIGNED,
+        customer_name VARCHAR(190), customer_email VARCHAR(190), amount DECIMAL(10,2) DEFAULT 0, tax_amount DECIMAL(10,2) DEFAULT 0, total_amount DECIMAL(10,2) DEFAULT 0,
+        currency VARCHAR(3) DEFAULT 'EUR', status VARCHAR(20) DEFAULT 'pending', payment_method VARCHAR(40), billing_cycle VARCHAR(20) DEFAULT 'monthly', payment_ref VARCHAR(190),
+        notes TEXT, contact_data TEXT, forename VARCHAR(100), lastname VARCHAR(100), company VARCHAR(190), email VARCHAR(190), phone VARCHAR(60), street VARCHAR(190), zip VARCHAR(20), city VARCHAR(100),
+        country VARCHAR(100), provider VARCHAR(40), provider_checkout_id VARCHAR(190), paid_at DATETIME, created_at DATETIME, updated_at DATETIME) ENGINE=InnoDB");
+    $pdo->exec('CREATE TABLE cms_subscription_plans (id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, name VARCHAR(100)) ENGINE=InnoDB');
+    $pdo->exec("INSERT INTO cms_subscription_plans (id, name) VALUES (1, 'Pro')");
+}
+
+// Worker für den Paralleltest gegen MariaDB/MySQL (AP-10.2): eigene Verbindung je Prozess, Start über eine Signaldatei.
+//   php TESTS/invoices/run.php --db-worker <datenbank> <ablage> <startdatei> <ergebnisdatei> <bestell-ids, kommagetrennt>
+if (($argv[1] ?? '') === '--db-worker') {
+    [, , $workerDb, $workerDir, $workerStart, $workerOut, $workerOrders] = $argv;
+    $fixture = invFixture(INV_SELLER, [], invDatabase(null, MariaDbTestDatabase::connect($workerDb)), $workerDir);
+    $deadline = microtime(true) + 30;
+    while (!is_file($workerStart) && microtime(true) < $deadline) {
+        usleep(2000);
+    }
+    $results = [];
+    foreach (array_map('intval', explode(',', $workerOrders)) as $orderId) {
+        $result = $fixture['service']->createForOrder($orderId);
+        $results[] = ['order' => $orderId, 'success' => !empty($result['success']), 'existing' => !empty($result['existing']), 'number' => (string) ($result['invoice']['invoice_number'] ?? ''), 'error' => (string) ($result['error'] ?? '')];
+    }
+    file_put_contents($workerOut, json_encode($results));
+    exit(0);
+}
+
+/**
+ * Startet `$workers` Prozesse mit je einer Liste von Bestellungen, gibt das Startsignal gleichzeitig und liefert die Ergebnisse
+ * aller Prozesse (Bestellung, Erfolg, Nummer, Fehler) und die Zahl der Deadlocks des Servers während des Laufs.
+ *
+ * @param list<list<int>> $ordersPerWorker
+ * @return array{results: list<array<string, mixed>>, deadlocks: int, problems: list<string>}
+ */
+function invRace(string $database, string $dir, array $ordersPerWorker): array
+{
+    $deadlocks = static fn (): int => MariaDbTestDatabase::serverDeadlocks();
+    $before = $deadlocks();
+    $start = $dir . '/start-' . bin2hex(random_bytes(4));
+    $procs = [];
+    foreach ($ordersPerWorker as $i => $orders) {
+        $out = $dir . '/out-' . $i . '-' . bin2hex(random_bytes(4)) . '.json';
+        $cmd = [PHP_BINARY, __FILE__, '--db-worker', $database, $dir, $start, $out, implode(',', $orders)];
+        $proc = proc_open($cmd, [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['pipe', 'w']], $pipes);
+        $procs[] = [$proc, $pipes, $out];
+    }
+    usleep(400000);
+    touch($start);
+    $results = [];
+    $problems = [];
+    foreach ($procs as [$proc, $pipes, $out]) {
+        $stderr = stream_get_contents($pipes[2]);
+        fclose($pipes[2]);
+        $code = proc_close($proc);
+        $decoded = is_file($out) ? json_decode((string) file_get_contents($out), true) : null;
+        if ($code !== 0 || !is_array($decoded)) {
+            $problems[] = 'Prozess endete mit ' . $code . ': ' . trim((string) $stderr);
+            continue;
+        }
+        array_push($results, ...$decoded);
+        @unlink($out);
+    }
+    @unlink($start);
+
+    return ['results' => $results, 'deadlocks' => $deadlocks() - $before, 'problems' => $problems];
+}
+
 T::run('Nummernformat und Nummernkreis (reine Regeln)', static function (): void {
     $ts = strtotime('2026-03-05 12:00:00');
     T::same('RE-2026-00042', I::formatNumber('RE-{YYYY}-{NNNNN}', 42, $ts), 'RE-{YYYY}-{NNNNN}');
@@ -382,6 +456,47 @@ T::run('Nummernkreis unter Parallelität (zwei Transaktionen, zwei Verbindungen)
     $second = $b['service']->createForOrder($orderC);
     T::check(!empty($first['success']) && !empty($second['existing']) && $second['invoice']['id'] === $first['invoice']['id'], 'gleiche Bestellung parallel: genau eine Rechnung');
     T::same(1, (int) $a['db']->get_var('SELECT COUNT(*) FROM cms_invoices WHERE order_id = ?', [$orderC]), 'eine Zeile für die Bestellung');
+});
+
+T::run('Nummernkreis auf MariaDB/MySQL: acht Prozesse vergeben gleichzeitig (Sperre, Deadlock-Wiederholung, AP-10.2)', static function (): void {
+    if (!MariaDbTestDatabase::configured()) {
+        T::info(MariaDbTestDatabase::skipNotice());
+
+        return;
+    }
+    global $invTempDirs;
+    $dir = sys_get_temp_dir() . '/cms-invoices-db-' . bin2hex(random_bytes(4));
+    $invTempDirs[] = $dir;
+    mkdir($dir, 0750, true);
+    $mariadb = MariaDbTestDatabase::create();
+    $pdo = $mariadb->getPdo();
+    invMysqlSchema($pdo);
+    $db = invDatabase(null, $pdo);
+    $workers = 8;
+    $perWorker = 5;
+    // Runde 1: der Kreis des Jahres existiert noch nicht (erste Rechnung des Jahres, die Zeile entsteht im Wettlauf).
+    // Runde 2: der Kreis existiert; jede Vergabe sperrt dieselbe Zeile.
+    $total = 0;
+    foreach ([1 => 1, 2 => $perWorker] as $round => $count) {
+        $orders = [];
+        for ($w = 0; $w < $workers; $w++) {
+            for ($i = 0; $i < $count; $i++) {
+                $orders[$w][] = invOrder($db);
+            }
+        }
+        $race = invRace($mariadb->databaseName, $dir, $orders);
+        $total += $workers * $count;
+        $failed = array_values(array_filter($race['results'], static fn (array $r): bool => !$r['success'] || $r['existing']));
+        T::info("Runde {$round}: Deadlocks des Servers {$race['deadlocks']}");
+        T::same([], $race['problems'], "Runde {$round}: alle Prozesse laufen durch");
+        T::same([], array_map(static fn (array $r): string => $r['order'] . ': ' . $r['error'], $failed), "Runde {$round}: jede der " . ($workers * $count) . ' Vergaben gelingt (keine „Datenbank belegt“)');
+        $numbers = array_map('intval', $pdo->query("SELECT sequence_number FROM cms_invoices WHERE sequence_key = 'RE-2026-#' ORDER BY sequence_number")->fetchAll(PDO::FETCH_COLUMN));
+        T::same(range(1, $total), $numbers, "Runde {$round}: Nummern 1 bis {$total} lückenlos und je einmal");
+        T::same($total + 1, (int) $pdo->query("SELECT next_number FROM cms_invoice_sequences WHERE sequence_key = 'RE-2026-#'")->fetchColumn(), "Runde {$round}: Zähler steht auf " . ($total + 1));
+        T::same($total, count(glob($dir . '/invoices/2026/*.pdf') ?: []), "Runde {$round}: je Rechnung genau ein PDF, keine verwaiste Datei");
+        T::check($race['deadlocks'] === 0, "Runde {$round}: kein Deadlock (die Vergabe sperrt die Zeile des Kreises direkt, ohne vorherige Lesesperre)", (string) $race['deadlocks']);
+    }
+    $mariadb->dispose();
 });
 
 T::run('Pflichtangaben § 14 UStG im PDF (Text-Ebene des Renderers)', static function (): void {

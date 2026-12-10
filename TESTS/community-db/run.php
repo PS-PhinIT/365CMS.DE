@@ -446,18 +446,10 @@ function cdbLogs(): string
     return $text;
 }
 
-/** Zahl der Deadlocks des Servers seit Start (globaler Zähler). */
+/** Zahl der Deadlocks des Servers seit Start (globaler Zähler, auch auf MySQL 8, siehe MariaDbTestDatabase::serverDeadlocks()). */
 function cdbDeadlocks(): int
 {
-    $pdo = new \PDO(
-        'mysql:host=' . getenv('CMS_TEST_DB_HOST') . ';charset=utf8mb4',
-        (string) getenv('CMS_TEST_DB_USER'),
-        (string) getenv('CMS_TEST_DB_PASS'),
-        [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]
-    );
-    $row = $pdo->query("SHOW GLOBAL STATUS LIKE 'Innodb_deadlocks'")->fetch(\PDO::FETCH_NUM);
-
-    return $row === false ? 0 : (int) $row[1];
+    return MariaDbTestDatabase::serverDeadlocks();
 }
 
 /**
