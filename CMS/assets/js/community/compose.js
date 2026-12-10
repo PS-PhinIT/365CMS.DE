@@ -49,7 +49,10 @@ if (root && textarea && form) {
 
     const insertAtCursor = (snippet) => {
         if (visual()) {
-            say(t('visual_hint'), false);
+            // Der visuelle Editor (editor.js) übernimmt das Einfügen; ohne ihn bleibt der Hinweis auf die Markdown-Ansicht.
+            if (textarea.dispatchEvent(new CustomEvent('cc:insert', { cancelable: true, detail: { markdown: snippet } }))) {
+                say(t('visual_hint'), false);
+            }
             return;
         }
         const start = textarea.selectionStart ?? textarea.value.length;
@@ -152,6 +155,7 @@ if (root && textarea && form) {
                 }
                 const pattern = `(attachment:${item.dataset.ccAttachment})`;
                 textarea.value = textarea.value.split('\n').filter((line) => !line.includes(pattern)).join('\n');
+                textarea.dispatchEvent(new CustomEvent('cc:remove', { detail: { id: Number(item.dataset.ccAttachment) } }));
                 item.remove();
                 say('', false);
             }

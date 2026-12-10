@@ -204,6 +204,15 @@ final class Urls
         );
     }
 
+    /**
+     * Präfix der Anhangsadressen (`/forum/anhang/`), wie `attachment()` ohne ID. Der visuelle Editor führt Bilder und Links unter diesem
+     * Pfad wieder auf `attachment:ID` zurück (4.2.11, 42X-05).
+     */
+    public static function attachmentBase(string $locale = 'de'): string
+    {
+        return FeedI18n::path(self::basePath() . '/' . self::segment('attachment', $locale) . '/', $locale);
+    }
+
     /** Abmeldelink einer Mail: `/cms-community-unsubscribe/<token>` (Token URL-kodiert). */
     public static function unsubscribe(string $token): string
     {

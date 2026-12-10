@@ -2527,6 +2527,31 @@ if (MariaDbTestDatabase::configured()) {
             $db->dispose();
         }
     });
+
+    T::run('MariaDB: Rollenrechte nachlesen beendet keine Schreibtransaktion (kein impliziter COMMIT, 42X-05)', static function (): void {
+        require_once ABSPATH . 'includes/functions/roles.php';
+        $db = MariaDbTestDatabase::create();
+        try {
+            $pdo = $db->getPdo();
+            $pdo->beginTransaction();
+            $db->execute('INSERT INTO cms_community_categories (title, slug, created_at, updated_at) VALUES (?, ?, ?, ?)', ['Wird zurückgerollt', 'rueckrollen', rt(), rt()]);
+            // Wie can(fresh) in TopicService::create() nach der Forumsperre: Rechte der Rolle lesen (cms_ensure_role_permissions_table()).
+            cms_ensure_role_permissions_table($db);
+            T::check($pdo->inTransaction(), 'Transaktion nach dem Nachlesen der Rollenrechte noch offen');
+            $rolledBack = true;
+            try {
+                $pdo->rollBack();
+            } catch (\PDOException) {
+                $rolledBack = false;
+            }
+            T::check($rolledBack, 'rollBack() ohne „There is no active transaction“');
+            T::same(0, (int) $db->get_var("SELECT COUNT(*) FROM cms_community_categories WHERE slug = 'rueckrollen'"), 'die Zeile der Transaktion ist zurückgenommen (nicht vorzeitig gespeichert)');
+            cms_ensure_role_permissions_table($db);
+            T::check($db->tableExists('cms_role_permissions'), 'außerhalb einer Transaktion wird role_permissions weiter sichergestellt');
+        } finally {
+            $db->dispose();
+        }
+    });
 }
 
 // Teildateien je Repository-Gruppe (Vertrag DESIGN-2b §1 Nr. 6; je Datei genau ein Besitzer), alphabetisch.

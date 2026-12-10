@@ -67,7 +67,8 @@ T::run('Dateien der Community: schlank, ohne Schriften, ohne fremde Adressen', s
     // [Datei, Obergrenze roh, Obergrenze gzip] in Bytes
     foreach ([
         ['css/community.css', 9000, 2500], ['js/community/community.js', 11000, 3200], ['css/captcha.css', 2000, 800], ['js/captcha/captcha.js', 5000, 2000],
-        ['js/community/editor.js', 12000, 4000], ['js/community/md-bridge.js', 12000, 4400],
+        // 42X-05 (4.2.11): Anhangsbilder im visuellen Editor (Einfügen, Verwerfen, Rückweg attachment:ID) heben editor.js und md-bridge.js an
+        ['js/community/editor.js', 16000, 5400], ['js/community/md-bridge.js', 14000, 5000],
     ] as [$file, $raw, $gz]) {
         $content = (string) file_get_contents(ABSPATH . 'assets/' . $file);
         T::check(strlen($content) <= $raw, $file . ': ' . strlen($content) . ' Byte roh (höchstens ' . $raw . ')');

@@ -94,13 +94,14 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.14 — in Entwicklung (Stand 24.11.2026) - Patch Release (Audit AP-14)
+### v4.2.14 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-14)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
 | **4.2.14** | ♿ accessibility | AP-14 Barrierefreiheit und Oberfläche / Admin, Mitgliederbereich, Theme | **Erstmals mit laufender Seite und axe-core gemessen.** (1) Farbkontrast: Hilfstexte (`#94a3b8`, `#9ca3af`, `#737373`, `#6b7280`) und helle Abzeichen `bg-*-lt` erreichten 1,8:1 bis 4,4:1 statt 4,5:1 (151 Stellen auf 25 Seiten); die Tokens `--color-text-secondary` und `--color-text-tertiary` waren nirgends definiert und sind es jetzt; neue gemeinsame Datei `assets/css/a11y-contrast.css`. (2) Mitgliederseiten scrollten bei 320 px um 4 px seitlich (Gutter `g-4` gegen 8 px Containerrand). (3) Link auf der Kontaktseite mit 2,8:1 nutzt jetzt `--accent-text`. (4) 27 von 32 Dialogen im Admin hatten keinen zugänglichen Namen; `admin.js` setzt beim Öffnen `aria-labelledby` auf den Titel. Nachmessung: 0 axe-Verstöße auf 23 Seiten; Tabulator-Lauf auf zehn Seiten ohne Befund. Bericht: [FOLGEAUDIT-AP-14](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-14-2026-11-23.md). |
+| **4.2.14** | 🔴 fix | 42X-04 Community-Barrierefreiheit | Die Pfeilknöpfe der Editor-Werkzeugleiste haben einen zugänglichen Namen. Die Beitragsaktionen übernehmen nicht mehr die dunkle footer-Gestaltung des Themes (Kontrast). Der Melden- und Moderationsdialog ist über seine Überschrift benannt. [Nachweis](DOC_PLAN/v4.2.X/nachweise/42X-04-2026-12-08.md) |
 
 ---
 
@@ -127,6 +128,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.12** | 🔎 audit | AP-12 Geschwindigkeit, Skalierung, Missbrauchslast | **Prüfbericht, Nachtrag mit Codeänderung (Kommentar-Spam):** Drosselung von Suche, Anmeldung, Registrierung, Kommentaren, Formularen, Newsletter, Web-Vitals und Community, Größenkappung und Aufräumen des 404-Monitors sowie die Paginierung des Redirect-Managers ohne Befund; Abfragen, Indizes, Cache, Cron und Lighthouse stehen offen. Bericht: [FOLGEAUDIT-AP-12](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-12-2026-11-23.md). |
 | **4.2.12** | 🛡️ security | Kommentar-Spam | Spam-Kommentare kamen trotz AntiSpam durch. (1) AntiSpam war ab Werk aus, solange die Einstellungen nie gespeichert wurden; jetzt ist es ab Werk an (ein gespeichertes „aus“ bleibt). (2) Die Mindestzeit galt nur, wenn der Bot die Startzeit selbst mitschickte; jetzt zählt nur die signierte Startzeit aus dem Formular, fehlt sie, wird abgewiesen. (3) Das Lockfeld war im Standard-Theme sichtbar, weil `.visually-hidden` fehlte. (4) „Als Spam markieren“ sperrt jetzt Absenderadresse (180 Tage) und IP (14 Tage) für neue Kommentare, Blacklist-Domains treffen auch verlinkte Rechner samt Subdomains, Links ab `www.` zählen zum Linklimit, und ein zweites Lockfeld `url` fängt Bots, die das Website-Feld ausfüllen. Eigene Themes geben `comment_started_at` signiert aus (`FormSpamGuard::timestampToken('comment-post|<id>')`). |
 | **4.2.12** | 🔴 fix | 42X-02 Lasttest 10.000 Themen / 500.000 Beiträge (MariaDB) | Neue Suite `TESTS/community-load` (läuft nur mit `CMS_TEST_LOAD=1`): Kernseiten über die echten Dienste gegen das Abfragebudget, `EXPLAIN`, Handler-Zähler und Laufzeit mit dokumentierten Schwellen, kein fehlender Index. Behoben: Seiten, Weiter-Links und Dauerlinks hinter Position 5.000 eines Themas lieferten 404 (`PostRepository::idAtPosition()` löst jetzt vom Ende her auf). Admin-Übersicht (lineare Zählung) und Einzelabfragen der Moderationsansicht gehen als Vorschlag in 4.3. [Nachweis](DOC_PLAN/v4.2.X/nachweise/42X-02-2026-12-08.md) |
+| **4.2.12** | 🔵 docs | 42X-12 Weiterleitungen | Laufzeitnachweis mit 620 Regeln: 250 je Seite, stabile und vollständige Reihenfolge, kein Nachladen im Hintergrund, updated_at bei Treffern unverändert, ohne Befund. [Nachweis](DOC_PLAN/v4.2.X/nachweise/42X-12-2026-12-08.md) |
 
 ---
 
@@ -139,6 +141,8 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.11** | 🔎 audit | AP-11 Community-Modul | **Prüfbericht ohne Codeänderung:** Alle 24 `community-*`-Suiten laufen gegen MariaDB 10.11 grün; die Konto-Löschung mit den Community-Hooks wurde gemessen. Eine eigene Durchsicht der 15 Prüfpunkte steht aus. Bericht: [FOLGEAUDIT-AP-11](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-11-2026-11-23.md). |
 | **4.2.11** | 📝 docs | Community / Umfragen | **Richtigstellung zu 4.2.0:** Umfragen sind in 4.2.0 nur vorbereitet (Tabellen, Rechte, Export und Löschung), es gibt noch keine Funktion zum Anlegen, Abstimmen oder Anzeigen. Die Funktion folgt mit Community P2. Die Rechte „Umfrage“ und „Abstimmen“ in der Rechte-Matrix sind entsprechend gekennzeichnet. |
 | **4.2.11** | 🛡️ security | 42X-14 Community / Datenschutz | Die Datenauskunft gibt Bearbeitern (Moderation) keine Vorfassungen fremder Beiträge mehr heraus und enthält dafür die Vorfassungen eigener, moderierter Beiträge; eigene Bearbeitungen fremder Beiträge erscheinen nur als `edits_on_other_posts` ohne Text. Löschmodi, `deleted_at`, Papierkorb, verwaiste Anhänge nach 24 h und Löschfristen bei Modul „aus“ im echten Tageslauf auf MariaDB geprüft ([Nachweis](DOC_PLAN/v4.2.X/nachweise/42X-14-2026-12-08.md)) |
+| **4.2.11** | 🔴 fix | 42X-05 Community-Schreibweg | Beim Nachlesen der Rollenrechte lief CREATE TABLE mitten in der Schreibtransaktion. MariaDB/MySQL beenden die Transaktion dabei automatisch (impliziter COMMIT). Folge: Jede Antwort und jedes neue Thema eines Mitglieds endete mit 422, obwohl der Beitrag gespeichert war, und die Sperren gegen gleichzeitiges Schreiben waren aufgehoben. In offenen Transaktionen läuft jetzt kein DDL mehr. [Nachweis](DOC_PLAN/v4.2.X/nachweise/42X-05-2026-12-08.md) |
+| **4.2.11** | 🟢 feat | 42X-05 Community-Editor | Bilder eigener Anhänge erscheinen im visuellen Editor. Hochladen, „Einfügen“ und „Verwerfen“ wirken dort direkt, gespeichert wird weiter ![Alt](attachment:ID). Fremde Bilder entfallen, und Anhänge ohne Leserecht halten den Text in der Markdown-Ansicht. [Nachweis](DOC_PLAN/v4.2.X/nachweise/42X-05-2026-12-08.md) |
 
 ---
 
@@ -241,13 +245,14 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.1 — in Entwicklung (Stand 23.11.2026) - Patch Release (Audit AP-01)
+### v4.2.1 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-01)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
 | **4.2.1** | 🛡️ security | AP-01 Anmeldung und Sitzung | **Passwort-Hashes mit alten Kosten werden beim Login aufgefrischt** (`Security::passwordNeedsRehash()`, Compare-and-Swap auf `users.password`, ein gleichzeitiger Passwortwechsel wird nicht überschrieben); der Rehash läuft erst nach bestandener MFA-Weiche und Statusprüfung, weil der Sitzungs- und Token-Fingerprint am Hash hängt und ein Rehash alle anderen Sitzungen und API-Tokens des Kontos beendet (Nachprüfung, bisher schon vor der MFA). **TOTP-Verbrauch:** Kann `AuthManager::claimTotpCode()` den Verbrauch nicht bestätigen (Speicherfehler), gilt der Code als abgelehnt und der Fehler wird ohne Code und Hash protokolliert (vorher: Anmeldung ohne Replay-Sperre). Bericht: [FOLGEAUDIT-AP-01](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-01-2026-11-23.md). |
+| **4.2.1** | 🔵 docs | 42X-10 Captcha | Laufzeitnachweis für pow, image und math in Community, Registrierung und Formularen (Rückfall, einmalige Verwendung, Kontext, Ablauf, ohne JavaScript, gleichzeitiges Absenden), ohne Befund. [Nachweis](DOC_PLAN/v4.2.X/nachweise/42X-10-2026-12-08.md) |
 
 ---
 

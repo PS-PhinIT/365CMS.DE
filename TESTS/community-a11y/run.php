@@ -229,7 +229,9 @@ T::run('Aufbau der Themenseite: Landmarken, Überschrift, Beiträge, Reaktionen,
         // Melden-Dialog (Vorlage im Skript): ein <dialog> mit Name, Beschriftungen und Schließen per Escape
         $html = $w->html($page);
         T::check(substr_count($html, '<dialog id="cc-dialog"') === 1 && str_contains($js, 'dialog.showModal()'), 'der Melden-Dialog ist ein modales <dialog> (showModal: Hintergrund inert, Escape schließt)');
-        T::check(preg_match('/<dialog[^>]*>\s*<form method="dialog">\s*<h2 data-cc-title>/', $html) === 1, 'Dialog: Überschrift im Dialog, Formular mit method="dialog"');
+        T::check(preg_match('/<dialog[^>]*>\s*<form method="dialog">\s*<h2 id="cc-dialog-title" data-cc-title>/', $html) === 1, 'Dialog: Überschrift im Dialog, Formular mit method="dialog"');
+        // 42X-04: ohne Verweis kündigen Screenreader nur „Dialog“ an (ARIA-Snapshot: `dialog:` ohne Namen); der Name ist die Überschrift
+        T::check(str_contains($html, '<dialog id="cc-dialog" class="cms-community-dialog" aria-labelledby="cc-dialog-title">'), 'Dialog: zugänglicher Name über aria-labelledby auf die Überschrift');
         T::check(str_contains($js, "createElement('label')") && str_contains($js, 'label.appendChild(input)'), 'community.js: Felder des Dialogs stecken in ihrem <label> (Beschriftung ohne ID-Verweis)');
         T::check(str_contains($js, 'const opener = document.activeElement;') && str_contains($js, 'opener.focus()'), 'community.js: der Fokus kehrt nach dem Schließen zum auslösenden Element zurück (WCAG 2.4.3)');
     } finally {
@@ -353,6 +355,17 @@ T::run('Stile (community.css): Fokus, Links im Text, Bewegung, Dunkelmodus ohne 
     // Bedienelemente haben eine Zielgröße (WCAG 2.2, 2.5.8): Schaltflächen der Reaktionen und der Werkzeugleiste mindestens 24 px hoch
     $target = preg_match('/\.cms-community-reactions button[^{]*\{[^}]*min-height\s*:\s*([0-9.]+)rem/', $withoutComments, $m) === 1 ? (float) $m[1] * 16 : 0.0;
     T::check($target >= 24, 'Schaltflächen der Reaktionen und der Werkzeugleiste: Zielgröße mindestens 24 px (min-height ' . $target . ' px)');
+    // 42X-04: Themes gestalten das Element <footer> oft global als Seitenfuß (cms-default: dunkle Fläche). Jedes <footer>/<header> der
+    // Community-Vorlagen setzt deshalb Fläche und Textfarbe selbst zurück; sonst stehen „Melden“, „Ausblenden“ usw. auf Schwarz (Kontrast 3,4:1).
+    foreach (glob(ABSPATH . 'views/community/{,partials/}*.php', GLOB_BRACE) ?: [] as $view) {
+        preg_match_all('/<footer class="([a-z0-9_-]+)/', (string) file_get_contents($view), $footers);
+        foreach ($footers[1] as $class) {
+            $rule = preg_match('/\.' . preg_quote($class, '/') . '\s*\{([^}]*)\}/', $withoutComments, $m) === 1 ? $m[1] : '';
+            T::check(preg_match('/background\s*:\s*(none|transparent)/', $rule) === 1 && preg_match('/(^|;)\s*color\s*:\s*inherit/', $rule) === 1, basename($view) . ': <footer class="' . $class . '"> setzt Fläche und Textfarbe des Themes zurück');
+            // … und Links darin bekommen eine eigene Farbe (cms-default: `footer a { color: #9a9a94 }`, auf Weiß 2,8:1)
+            T::check(preg_match('/\.' . preg_quote($class, '/') . '\s+a\s*\{[^}]*color\s*:/', $withoutComments) === 1, basename($view) . ': Links in <footer class="' . $class . '"> mit eigener Farbe');
+        }
+    }
 });
 
 // ── Browser ────────────────────────────────────────────────────────────────────────────────────────────────────
