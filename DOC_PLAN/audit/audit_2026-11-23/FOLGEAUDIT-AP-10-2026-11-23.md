@@ -108,4 +108,6 @@
 
 PHP 8.3.6 CLI, MariaDB 10.11.14 (Ubuntu-Paket, lokal). `php TESTS/run-all.php` mit den Variablen: 66 von 66 grün.
 
-**Offen:** 10.2, 10.3, 10.6 vollständig; MySQL 8: `EXPLAIN`-Erwartungen der Community je Datenbank (AP-12, INFO-4); Schritt 4.1.8 → 4.2.0 ohne Quelle.
+Nachtrag 10.12.2026: PHP 8.3.6 CLI, eigene Server MariaDB 10.11.14 und MySQL 8.0.46. `php TESTS/run-all.php` ohne Datenbank, mit MySQL 8.0 und mit MariaDB: je 68 von 68 Suiten grün. `community-db`: MySQL 1121, MariaDB 1120 bestanden, 0 fehlgeschlagen. `community-mutants` (quick): 178 von 178 Mutanten erkannt; angepasst wurden die Suchtexte von `db-list-stream-select-star` und `privacy-ip-hash-kept`, keine Mutante kam hinzu. Neue Abschnitte in `community-db`: `tx-deadlock`, `counters-lifecycle`, `counters-floor`, `counters-erase-pair`, `counters-erase-lock`, `counters-erase-race`, `time-session`, `time-keyset`; in `invoices` der Paralleltest des Nummernkreises. Gegenproben je Befund siehe dort.
+
+**Offen:** Schritt 4.1.8 → 4.2.0 ohne Quelle; Rechnungs-Storno und Gutschrift unter Parallelität; Werkzeug zum Neuberechnen der Community-Zähler (INFO-3); Sitzungszone über Zeitumstellungen und Zonen über +13:00 (INFO-4, INFO-5); 10.8 Reconnect und Timeouts.
