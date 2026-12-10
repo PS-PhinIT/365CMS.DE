@@ -114,6 +114,7 @@ T::run('Abmeldelink (AP-11): Route mit Punkten im Token, One-Click-POST bestellt
         $parts = $match->invoke($core, UnsubscribeController::PATTERN, '/cms-community-unsubscribe/' . $token);
         T::same(explode('.', $token), $parts, 'Router trifft das Token {uid}.t{id}.{sig} (Parameter ohne Punkt)');
         T::same(false, $match->invoke($core, UnsubscribeController::PATTERN, '/cms-community-unsubscribe/' . str_replace('.', 'x', $token)), 'andere Trennzeichen treffen nicht');
+        T::check(str_contains((string) file_get_contents(ABSPATH . 'core/Router.php'), "'/cms-community-unsubscribe/'"), 'Router: POST des Abmeldelinks ohne Formular-Token (One-Click kommt ohne Sitzung)');
 
         $call = static function (array $parts) use ($router): string {
             $_POST = ['List-Unsubscribe' => 'One-Click'];
