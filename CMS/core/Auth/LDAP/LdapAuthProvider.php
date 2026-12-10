@@ -7,7 +7,7 @@
  *
  * Konfiguration über Konstanten in config/app.php:
  *   LDAP_HOST, LDAP_PORT, LDAP_BASE_DN, LDAP_USERNAME, LDAP_PASSWORD,
- *   LDAP_USE_SSL, LDAP_USE_TLS, LDAP_FILTER, LDAP_DEFAULT_ROLE
+ *   LDAP_USE_SSL (ldaps), LDAP_USE_TLS (StartTLS), LDAP_FILTER, LDAP_DEFAULT_ROLE, optional LDAP_TIMEOUT (Sekunden)
  *
  * @package CMSv2\Core\Auth\LDAP
  */
@@ -27,6 +27,9 @@ use LdapRecord\Auth\BindException;
 
 final class LdapAuthProvider
 {
+    /** Sekunden für Verbindungsaufbau und jede synchrone LDAP-Operation (überschreibbar mit `LDAP_TIMEOUT`, 1 bis 60). */
+    public const DEFAULT_TIMEOUT = 5;
+
     private static ?self $instance = null;
 
     private ?Connection $connection = null;
@@ -370,19 +373,42 @@ final class LdapAuthProvider
             return $this->connection;
         }
 
-        $config = [
-            'hosts'    => [LDAP_HOST],
-            'port'     => defined('LDAP_PORT')     ? (int)LDAP_PORT     : 389,
-            'base_dn'  => LDAP_BASE_DN,
-            'username' => defined('LDAP_USERNAME')  ? LDAP_USERNAME      : '',
-            'password' => defined('LDAP_PASSWORD')  ? LDAP_PASSWORD      : '',
-            'use_ssl'  => defined('LDAP_USE_SSL')   ? (bool)LDAP_USE_SSL : false,
-            'use_tls'  => defined('LDAP_USE_TLS')   ? (bool)LDAP_USE_TLS : true,
-        ];
-
-        $this->connection = new Connection($config);
+        $this->connection = new Connection(self::connectionConfig());
 
         return $this->connection;
+    }
+
+    /**
+     * Konfiguration für LdapRecord\Connection aus den Konstanten `LDAP_*`.
+     *
+     * Audit 4.2.0 (AP-20, TMP-AP20-3): LdapRecord 3 kennt `use_tls` (ldaps://) und `use_starttls`; der bisherige
+     * Schlüssel `use_ssl` ließ den Konstruktor mit „Option use_ssl does not exist“ scheitern, LDAP-Test und
+     * Erstsynchronisierung brachen deshalb immer ab. `LDAP_USE_SSL` wählt ldaps, sonst `LDAP_USE_TLS` StartTLS.
+     * `timeout` begrenzt den Verbindungsaufbau, `LDAP_OPT_TIMEOUT` jede synchrone Operation (StartTLS, Bind, Suche),
+     * damit ein Server, der die Verbindung annimmt und nicht antwortet, den Admin-Request nicht unbegrenzt festhält.
+     *
+     * @return array<string, mixed>
+     */
+    public static function connectionConfig(): array
+    {
+        $ssl = defined('LDAP_USE_SSL') && (bool) LDAP_USE_SSL;
+        $timeout = defined('LDAP_TIMEOUT') ? max(1, min(60, (int) LDAP_TIMEOUT)) : self::DEFAULT_TIMEOUT;
+        $options = [];
+        if (defined('LDAP_OPT_TIMEOUT')) {
+            $options[LDAP_OPT_TIMEOUT] = $timeout;
+        }
+
+        return [
+            'hosts'        => [LDAP_HOST],
+            'port'         => defined('LDAP_PORT') ? (int) LDAP_PORT : ($ssl ? 636 : 389),
+            'base_dn'      => LDAP_BASE_DN,
+            'username'     => defined('LDAP_USERNAME') ? LDAP_USERNAME : '',
+            'password'     => defined('LDAP_PASSWORD') ? LDAP_PASSWORD : '',
+            'use_tls'      => $ssl,
+            'use_starttls' => !$ssl && (defined('LDAP_USE_TLS') ? (bool) LDAP_USE_TLS : true),
+            'timeout'      => $timeout,
+            'options'      => $options,
+        ];
     }
 
     // ── Hilfsmethoden ────────────────────────────────────────────────────────

@@ -90,7 +90,11 @@ define('LDAP_USE_SSL', false);
 define('LDAP_USE_TLS', true);
 define('LDAP_FILTER', '(sAMAccountName={username})');
 define('LDAP_DEFAULT_ROLE', 'member');
+// optional: Sekunden für Verbindungsaufbau und jede LDAP-Operation (1 bis 60, Standard 5)
+define('LDAP_TIMEOUT', 5);
 ```
+
+`LDAP_USE_SSL = true` verbindet über ldaps (üblich Port 636), sonst schaltet `LDAP_USE_TLS = true` die Verbindung auf Port 389 per StartTLS um; sind beide `false`, läuft die Verbindung unverschlüsselt. Antwortet der Server nicht, brechen Verbindungstest und Erstsynchronisierung nach `LDAP_TIMEOUT` Sekunden mit einer Fehlermeldung ab, statt den Admin-Request festzuhalten.
 
 Der Button **„LDAP-Erstsynchronisierung“** (`action=sync_ldap`) legt bis zu **250** Verzeichnisbenutzer mit `LDAP_DEFAULT_ROLE` an. Das Ergebnis wird im Audit-Log (`user_settings.ldap.sync`) protokolliert. Der Button ist deaktiviert, solange LDAP nicht vollständig konfiguriert ist.
 

@@ -338,7 +338,14 @@ class Logger implements LoggerInterface
     {
         $value = preg_replace('/([?&](?:token|csrf_token|nonce|key|secret|password|pass)=)[^&\s]+/i', '$1***', $value) ?? $value;
         $value = preg_replace('/\b(Bearer\s+)[A-Za-z0-9._~+\/-]+=*/i', '$1***', $value) ?? $value;
-        $value = preg_replace('/\b(password|passwd|secret|token|credential|api[_-]?key)(\s*[=:]\s*)[^\s&]+/i', '$1$2***', $value) ?? $value;
+        // Audit 4.2.0 (AP-20, TMP-AP20-5): auch zusammengesetzte Namen (`client_secret=`, `access_token:`, `secret_key=`)
+        // und JSON-Schreibweise (`"client_secret":"…"`). Bisher verlangte `\b` eine Wortgrenze direkt vor `secret`, ein
+        // Fehlertext der Gegenstelle mit `client_secret=…` landete deshalb im Klartext im Log.
+        $value = preg_replace(
+            '/\b([A-Za-z0-9_-]*(?:password|passwd|passphrase|secret|token|credential|api[_-]?key|(?:secret|private|access)[_-]?key))(["\']?\s*[=:]\s*["\']?)[^\s&"\',}]+/i',
+            '$1$2***',
+            $value
+        ) ?? $value;
 
         return $value;
     }
