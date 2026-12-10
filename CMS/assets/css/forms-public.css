@@ -7,6 +7,9 @@
 .cms-form {
   --cms-form-accent: var(--accent, #1d4ed8);
   --cms-form-link: var(--accent-text, var(--cms-form-accent));
+  /* Fokusrahmen mit mindestens 3:1 gegen die Fläche (WCAG 1.4.11, Audit 4.2.0, AP-14, Punkt 14.3): der Akzent des Standard-Themes
+     (#c0862a) erreicht auf dem Seitengrund #f7f6f2 nur 2,9:1, seine Textfarbe --accent-text (#8f5f15) 5,1:1. */
+  --cms-form-focus: var(--accent-text, var(--cms-form-accent));
   --cms-form-button: var(--ink, #1f2328);
   --cms-form-radius: var(--r, 8px);
   --cms-form-ink: var(--ink, #1f2328);
@@ -101,9 +104,9 @@ input[type="file"].cms-form__input {
 .cms-form__input:focus,
 .cms-form__choice input:focus-visible,
 .cms-form__check input:focus-visible {
-  outline: 2px solid var(--cms-form-accent);
+  outline: 2px solid var(--cms-form-focus);
   outline-offset: 1px;
-  border-color: var(--cms-form-accent);
+  border-color: var(--cms-form-focus);
 }
 
 .cms-form__input:disabled {

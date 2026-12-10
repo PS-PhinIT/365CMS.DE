@@ -41,3 +41,14 @@
 .btn-outline-danger:not(:hover):not(:focus):not(:active):not(.active) {
     color: color-mix(in srgb, var(--tblr-danger) 80%, #000);
 }
+
+/* Sekundärfarbe (#737373) auf getönten Flächen, 4,4:1 (Audit 4.2.0, AP-14, Punkt 14.3): Text der Hinweisflächen `alert-secondary`
+   auf #f7f6f4 (Benutzerformular im Admin) und Umriss-Buttons `btn-outline-secondary` in einer Info-Fläche auf #f0f9ff (Profil,
+   ausstehende Adressänderung). Flächen, Rahmen und die Zustände Hover, Fokus und aktiv bleiben; der Text nutzt die gedämpfte Farbe. */
+.alert-secondary {
+    --tblr-alert-color: var(--cms-a11y-muted);
+}
+
+.btn-outline-secondary:not(:hover):not(:focus):not(:active):not(.active) {
+    color: var(--cms-a11y-muted);
+}
