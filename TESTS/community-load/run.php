@@ -112,8 +112,9 @@ function allowedQueries(array $size): array
         ['/^SELECT id FROM cms_community_posts WHERE topic_id = \? AND status = \'published\' ORDER BY id (?:ASC|DESC) LIMIT \?$/', PostRepository::POSITION_MAX + 50, 25.0, 'Position der Seite (idAtPosition: höchstens POSITION_MAX Einträge des Index topic_id/status/id)'],
         // Dauerlink, „ungelesen“ und Seiten hinter POSITION_MAX: Zählung im Index eines Themas (wächst mit der Größe dieses Themas).
         ['/^SELECT COUNT\(\*\) FROM cms_community_posts WHERE topic_id = \? AND status = \'published\'(?: AND id < \?)?$/', 12000, 25.0, 'Position eines Beitrags (Zählung im Index eines Themas)'],
-        // LIKE-Rückfall der Suche ohne Index (nur Mitglieder): bis LIKE_WINDOW jüngste Beiträge in Stücken zu 5000 IDs (Entwurf CommunitySearch).
-        ['/^SELECT p\.id, p\.topic_id, p\.user_id, p\.is_first_post, p\.created_at, t\.forum_id, t\.title, t\.slug, t\.solution_post_id, p\.body FROM cms_community_posts p INNER JOIN cms_community_topics t ON t\.id = p\.topic_id WHERE p\.id > \? AND p\.id <= \?/', 10500, 60.0, 'LIKE-Rückfall der Suche ohne Index (Fenster von 5000 IDs je Anweisung, Primärschlüssel-Bereich)'],
+        // LIKE-Rückfall der Suche ohne Index (nur Mitglieder): bis LIKE_WINDOW jüngste Beiträge in Stücken zu 5000 IDs (Entwurf CommunitySearch);
+        // seit TMP-AP10-5 mit Indexvorgabe FORCE INDEX (PRIMARY).
+        ['/^SELECT p\.id, p\.topic_id, p\.user_id, p\.is_first_post, p\.created_at, t\.forum_id, t\.title, t\.slug, t\.solution_post_id, p\.body FROM cms_community_posts p(?: FORCE INDEX \(PRIMARY\))? INNER JOIN cms_community_topics t ON t\.id = p\.topic_id WHERE p\.id > \? AND p\.id <= \?/', 10500, 60.0, 'LIKE-Rückfall der Suche ohne Index (Fenster von 5000 IDs je Anweisung, Primärschlüssel-Bereich)'],
         // Admin-Übersicht: Zählung aller veröffentlichten Themen und Beiträge (Befund 42X-02-B2, Vorschlag 4.3: Zähler der Foren).
         ['/^SELECT COUNT\(\*\) FROM cms_community_posts WHERE status = \'published\'$/', (int) ($size['posts'] * 1.1), 400.0, 'Befund B2: Admin-Übersicht zählt alle veröffentlichten Beiträge'],
         ['/^SELECT COUNT\(\*\) FROM cms_community_topics WHERE status = \'published\'$/', (int) ($size['topics'] * 1.1), 50.0, 'Befund B2: Admin-Übersicht zählt alle veröffentlichten Themen'],
@@ -131,7 +132,8 @@ function comparableCount(array $queries): array
 {
     $windows = 0;
     foreach ($queries as $sql) {
-        if (preg_match('/^\s*SELECT p\.id, p\.topic_id, p\.user_id, p\.is_first_post, p\.created_at, t\.forum_id, t\.title, t\.slug, t\.solution_post_id, p\.body FROM cms_community_posts p INNER JOIN/', preg_replace('/\s+/', ' ', $sql)) === 1) {
+        // Seit TMP-AP10-5 mit FORCE INDEX (PRIMARY); das SQLite-Double der kleinen Welt entfernt die Vorgabe.
+        if (preg_match('/^\s*SELECT p\.id, p\.topic_id, p\.user_id, p\.is_first_post, p\.created_at, t\.forum_id, t\.title, t\.slug, t\.solution_post_id, p\.body FROM cms_community_posts p(?: FORCE INDEX \(PRIMARY\))? INNER JOIN/', preg_replace('/\s+/', ' ', $sql)) === 1) {
             $windows++;
         }
     }
@@ -873,9 +875,11 @@ function loadCases(CommunityPages $w, array $data): array
         }, null, [], 7, 'service', 200, true],
         ['Liste „neu“ (Gast)', 'page', '/forum/neu', null, [], 'Liste „neu“ (Gast)', 'listing', 200, true],
         ['Liste „neu“ (Mitglied)', 'page', '/forum/neu', 'member', [], 10, 'listing', 200, true],
-        ['Liste „aktiv“ (Gast)', 'page', '/forum/aktiv', null, [], 'Liste „neu“ (Gast)', 'listing', 200, true],
-        ['Liste „unbeantwortet“ (Gast)', 'page', '/forum/unbeantwortet', null, [], 'Liste „neu“ (Gast)', 'listing', 200, true],
-        ['Liste „unbeantwortet“ Folgeseite (Gast)', 'page', '/forum/unbeantwortet', null, ['nach' => $unanswered], 'Liste „neu“ (Gast)', 'listing', 200, true],
+        // Audit AP-10 (TMP-AP10-5): „aktiv“ und „unbeantwortet“ lesen in zwei Schritten (IDs über idx_community_topics_activity, Zeilen über
+        // den Primärschlüssel), damit MySQL 8.0 nicht über alle Themen sortiert; eine Abfrage mehr als „neu“ (Budget 4), Nachmessung AP-11.13.
+        ['Liste „aktiv“ (Gast)', 'page', '/forum/aktiv', null, [], 5, 'listing', 200, true],
+        ['Liste „unbeantwortet“ (Gast)', 'page', '/forum/unbeantwortet', null, [], 5, 'listing', 200, true],
+        ['Liste „unbeantwortet“ Folgeseite (Gast)', 'page', '/forum/unbeantwortet', null, ['nach' => $unanswered], 5, 'listing', 200, true],
         ['Suche ohne Index (Gast)', 'page', '/forum/suche', null, ['q' => 'Einrichtung'], 'Suche (Gast)', 'search', 200, true],
         ['Suche ohne Index, LIKE, häufiges Wort (Mitglied)', 'page', '/forum/suche', 'member', ['q' => 'Einrichtung'], 17, 'search', 200, true],
         ['Suche ohne Index, LIKE, seltenes Wort (Mitglied)', 'page', '/forum/suche', 'member', ['q' => 'Zeitsynchronisation'], 24, 'search', 200, true],

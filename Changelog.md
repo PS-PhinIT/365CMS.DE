@@ -168,6 +168,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.11** | 🛡️ security | Community | „Neues Thema“ verrät Gästen nicht mehr, ob ein privates oder verborgenes Forum existiert (404 wie bei unbekannten Foren statt 401) ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-11-2026-11-23.md), TMP-AP11-3) |
 | **4.2.11** | 🛡️ security | Community | Das Bearbeitungsformular zeigt Moderatoren keine Zitate aus Foren mehr, die sie nicht lesen dürfen; solche Beiträge bearbeiten nur Autor und Leseberechtigte ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-11-2026-11-23.md), TMP-AP11-4) |
 | **4.2.11** | 🔎 audit | Community | Rechte-Matrix (9 Rollen, rund 280 Adressen, JSON-API), Zeit- und Längenvergleich, Parallelzugriffe, Zähler, Modul aus und zwei gleichzeitige Zustell-Läufe gegen MariaDB geprüft; sieben Hinweise ohne Datenrisiko ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-11-2026-11-23.md)) |
+| **4.2.11** | 🔎 audit | Community | Lasttest `community-load` nach TMP-AP10-5/-6 auf MariaDB 10.11 und MySQL 8.0 je 360/360 grün; Suite an zweistufige Listen und `FORCE INDEX (PRIMARY)` der LIKE-Fenster angepasst ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-11-2026-11-23.md)) |
 
 ---
 
@@ -214,6 +215,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 |---------|-----|---------|--------------|
 | **4.2.8** | 🔎 audit | AP-08 Zahlungen, Abos, Bestellungen, Webhooks | **Prüfbericht ohne Codeänderung:** Signaturprüfung der Anbieter-Callbacks, Idempotenz je Ereignis-ID, Betrags- und Währungsabgleich, Rechnungs-Nummernkreis und Webhook-Zustellung wurden im gelesenen Umfang ohne Befund geprüft; Zustandsautomat, Bestellnummern, Zeitzonen und Modus-Trennung stehen offen. Bericht: [FOLGEAUDIT-AP-08](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-08-2026-11-23.md). |
 | **4.2.8** | 🔴 fix | 42X-13 Payments / Mitgliederbereich | „Nächste Verlängerung“ rechnet `current_period_end` (UTC) in Ortszeit um und zeigt das Datum nicht mehr ein bis zwei Stunden zu früh. Bestellnummern unter Wettlauf, Webhook-Idempotenz, Erstattung und Sommerzeit auf MariaDB geprüft; `PAYMENTS.md` beschreibt die Grenze TIMESTAMP/DATETIME beim Zeitwechsel ([Nachweis](DOC_PLAN/v4.2.X/nachweise/42X-13-2026-12-08.md)) |
+| **4.2.8** | 🔴 fix | Zahlungen | Zustandswechsel `failed`, `cancelled` und `refunded` als bedingtes UPDATE; gleichzeitige Anbieter-Ereignisse setzen bezahlte Bestellungen nicht mehr zurück und verbuchen Erstattungen nicht doppelt ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-08-2026-11-23.md), TMP-AP08-1) |
+| **4.2.8** | 🔴 fix | Rechnungen | Zahlungen und Verlängerungen im Testmodus erzeugen keine automatische Rechnung mehr; Testkäufe verbrauchen keine Nummer im Rechnungskreis (`test_mode` am Ereignis, Argument `$testMode` an `cms_subscription_renewed`) ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-08-2026-11-23.md), TMP-AP08-2) |
+| **4.2.8** | 🔎 audit | Zahlungen | Nachtrag 08.3 bis 08.8 an einer Testinstallation mit Anbieter-Attrappe: Abo-Zustände, Rechnungszugriff und PDF-Grenzen, ausgehende Webhooks (Wiederholung, Abschaltung, SSRF), Test-/Live-Modus ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-08-2026-11-23.md)) |
 
 ---
 
@@ -252,7 +256,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.4 — in Entwicklung (Stand 23.11.2026) - Patch Release (Audit AP-04)
+### v4.2.4 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-04)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
@@ -260,6 +264,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 |---------|-----|---------|--------------|
 | **4.2.4** | 🛡️ security | AP-04 Ausgabe: XSS, CSP, Vorlagen / Admin-Oberfläche | **Leerzustand von Tabellen** (`initGlobalEmptyTablePattern()` in `assets/js/admin.js`): Der aus einer `colspan`-Zelle gelesene Text („Keine … vorhanden“) wurde per `innerHTML` wieder eingesetzt; nach `textContent` sind darin enthaltene spitze Klammern entmaskiert und wären als HTML ausgewertet worden. Der HTML-Baustein ist jetzt fest, die Beschriftung wird per `textContent` gesetzt. Ein Weg mit ungefiltertem Fremdtext in einer solchen Zelle wurde nicht gefunden (Härtung; zusätzlich schützen CSP und Trusted Types). Alle übrigen Prüfpunkte (Escaping, Bereinigung beim Ausgeben, CSP, JSON-LD, Dateiauslieferung, Fehlerausgaben) ohne Befund. Bericht: [FOLGEAUDIT-AP-04](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-04-2026-11-23.md). |
 | **4.2.4** | 🛡️ security | AP-04 Ausgabe: XSS, CSP, Vorlagen / Newsletter-Webansicht | **Webansicht einer Kampagne bereinigt bei der Ausgabe** (`/newsletter/issue/<id>`): Kampagnen-HTML wurde nur beim Speichern im Admin bereinigt und in der öffentlichen Webansicht unverändert ausgegeben; ältere oder direkt geschriebene Inhalte liefen ungefiltert in die Seite, geschützt nur durch die CSP. `NewsletterMailer::renderWebVersion()` bereinigt jetzt bei jeder Ausgabe wie bei Beiträgen und Seiten. Bericht: [FOLGEAUDIT-AP-04](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-04-2026-11-23.md). |
+| **4.2.4** | 🔎 audit | Community | XSS-Korpus `community-xss` um X42 bis X55 erweitert; Browserprüfung von Vorschau, Beitrag, Zitat, Suche, Benachrichtigung und Mailtext ohne Skriptausführung ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-04-2026-11-23.md)) |
 
 ---
 

@@ -44,8 +44,8 @@ des Betreibers und ist in der letzten Spalte benannt.
 | AP-01 | erledigt: alle zehn Prüfpunkte zur Laufzeit (Browser mit virtuellem Authenticator, OIDC-Attrappe, OpenLDAP); acht Befunde behoben (TMP-AP01-1 bis 8) | – | – |
 | AP-02.4 | offen | Site-Kontext (Darstellung, keine Datenisolation): Entscheidung | Betreiber |
 | AP-06.5–06.7 | 06.6 erledigt (Mitglieder-Kontingent, TMP-AP06-2); 06.7 erledigt bis auf das echte Ziel | 06.5 präparierte Bilder (Animation, 16 Bit) im Browser; echtes S3-Ziel | S3-Ziel |
-| AP-08.3–08.8 | in Prüfung (10.12.2026); 08.4 und 08.7 teilweise | 08.3, 08.5, 08.6, 08.8; Nummernkreis unter Last | Anbieter-Sandbox (Stripe, Mollie) |
-| AP-11 | erledigt bis auf Browser-Reste: Ereignisse angebunden, Abmeldelink (RFC 8058), Rechte (TMP-AP11-2 bis 4) | 11.10 verwaiste Uploads, 11.11 Massenaktionen im Browser; INFO-5 `touchSeen()` (Entscheidung zum Schreibbudget) | Browser |
+| AP-08.3–08.8 | erledigt 10.12.2026 mit Anbieter-Attrappe: Zustandswechsel atomar (TMP-AP08-1), keine Rechnung aus Testkäufen (TMP-AP08-2), Webhooks, Test-/Live-Modus | Stripe-Erstattung einer Abo-Folgerechnung, Mollie live; Entscheidungen INFO-1 bis INFO-6 | Anbieter-Sandbox (Stripe, Mollie) |
+| AP-11 | erledigt bis auf Browser-Reste: Ereignisse angebunden, Abmeldelink (RFC 8058), Rechte (TMP-AP11-2 bis 4); 11.12 XSS im Browser und 11.13 Last auf MariaDB und MySQL 8.0 erledigt | 11.10 verwaiste Uploads, 11.11 Massenaktionen im Browser; INFO-5 `touchSeen()` (Entscheidung zum Schreibbudget) | Browser |
 | AP-12.1–12.6, 12.8, 42X-02 | 42X-02 erledigt (Lastlauf auf MariaDB); 12.1, 12.3, 12.4, 12.6, 12.8 in Prüfung (10.12.2026) | Webhook-Zustellung praktisch (INFO-9), Captcha für Kommentare (INFO-3) | – |
 | AP-13.3 (Rest) | Prüfpunkte erledigt | Optionen ohne Oberfläche (INFO-2 bis 4): Produktentscheidung | Betreiber |
 | AP-14.3 | erledigt im Browser (Fehlermeldungen, Pflichtfelder, Zoom 200 %, Fokus; TMP-AP14-5 bis 7) | Bildschirmleser (mit 42X-04) | NVDA/VoiceOver |
