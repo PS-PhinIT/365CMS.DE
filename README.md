@@ -12,6 +12,7 @@
 [![Database](https://img.shields.io/badge/MySQL%20%2F%20MariaDB-PDO%20(v26)-4479A1?style=flat-square&logo=mysql&logoColor=white)](#requirements)
 [![Security](https://img.shields.io/badge/Security-CSP%20%7C%20Trusted%20Types%20%7C%20WebAuthn-success?style=flat-square)](#core-capabilities)
 [![Website](https://img.shields.io/badge/Website-365cms.de-0ea5e9?style=flat-square)](https://365cms.de/)
+[![License](https://img.shields.io/badge/License-AGPL--3.0--or--later-orange?style=flat-square)](LICENSE)
 
 [🌐 Official Website](https://365cms.de/) • [📖 Documentation](DOC/README.md) • [🚀 Quick Start](#quick-start) • [🇩🇪 Deutsche Version](#deutsch)
 
@@ -145,6 +146,10 @@ Most traditional CMS platforms either drown in legacy plugin dependencies and bl
 - **Contributing:** Keep pull requests focused, document behavioral changes in [`DOC/`](DOC/) and [`Changelog.md`](Changelog.md), and run both `php -l` and the test suite before opening a PR. Please adhere to our [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
 - **Security Disclosures:** Please report security vulnerabilities **privately** to the maintainers instead of publishing exploit details in public issues.
 
+### ⚖️ License
+
+365CMS is licensed under the **GNU Affero General Public License v3.0 or later** (`AGPL-3.0-or-later`, full text in [`LICENSE`](LICENSE)). The licence follows the bundled third-party components: `poliander/cron` is GPL-3.0-or-later, so the whole work must be distributed under GPL-3.0-compatible terms. You may use, modify and distribute 365CMS, also commercially, as long as you pass on the source code under the same licence; if you run a **modified** version as a website, you must offer its source code to your users (AGPL §13). Bundled components keep their own licences (MIT, BSD, ISC, Apache-2.0, LGPL, SIL OFL); list and licence texts: [`CMS/THIRD-PARTY-NOTICES.md`](CMS/THIRD-PARTY-NOTICES.md) and `CMS/licenses/`. Versions up to 4.2.0 were published under different terms (root: MIT, `CMS/LICENSE`: source-available, no-resale).
+
 ---
 ---
 
@@ -265,6 +270,10 @@ Klassische CMS-Systeme leiden häufig unter aufgeblähten Plugin-Abhängigkeiten
 
 - **Mitwirken:** Bitte Änderungen fokussiert halten, Verhaltensänderungen in [`DOC/`](DOC/) und [`Changelog.md`](Changelog.md) dokumentieren sowie vor einem Pull Request sowohl die PHP-Syntax (`php -l`) als auch die Test-Suite ausführen. Es gilt der [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
 - **Sicherheitslücken melden:** Bitte melden Sie Sicherheitsprobleme **privat** an die Maintainer, statt Exploit-Details in einem öffentlichen Issue zu veröffentlichen.
+
+### ⚖️ Lizenz
+
+365CMS steht unter der **GNU Affero General Public License v3.0 oder später** (`AGPL-3.0-or-later`, Volltext in [`LICENSE`](LICENSE)). Die Lizenz richtet sich nach den eingebundenen Fremdkomponenten: `poliander/cron` steht unter GPL-3.0-or-later, das Gesamtwerk darf deshalb nur unter GPL-3.0-kompatiblen Bedingungen weitergegeben werden. Nutzung, Änderung und Weitergabe sind erlaubt, auch kommerziell, solange der Quellcode unter derselben Lizenz mitgegeben wird; wer eine **geänderte** Fassung als Website betreibt, muss den Nutzern deren Quellcode anbieten (AGPL §13). Eingebundene Komponenten behalten ihre eigene Lizenz (MIT, BSD, ISC, Apache-2.0, LGPL, SIL OFL); Liste und Lizenztexte: [`CMS/THIRD-PARTY-NOTICES.md`](CMS/THIRD-PARTY-NOTICES.md) und `CMS/licenses/`. Versionen bis 4.2.0 wurden mit anderen Lizenzangaben veröffentlicht (Wurzel: MIT, `CMS/LICENSE`: Source-Available, No-Resale).
 
 ---
 

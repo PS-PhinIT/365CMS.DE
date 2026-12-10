@@ -64,7 +64,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.16 — in Entwicklung (Stand 08.12.2026) - Patch Release (Audit AP-16)
+### v4.2.16 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-16)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
@@ -74,6 +74,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.16** | 🛡️ security | Mailversand | Mit Verschlüsselung „TLS“ im Mail-Setup ließ sich die verlangte Verschlüsselung durch einen Angreifer zwischen Webserver und SMTP-Server aushebeln: Lehnte er `EHLO` ab, wich die mitgelieferte `symfony/mailer` 8.1.7 auf `HELO` aus und verband sich ohne TLS, SMTP-Passwort und Mails liefen dann im Klartext; hinter die STARTTLS-Antwort geschobene Daten wurden nicht verworfen (CVE-2026-133751, CVE-2026-133755). Aktualisiert auf 8.1.12. |
 | **4.2.16** | 🛡️ security | Bibliotheken | Vorsorglich aktualisiert: DOMPurify 3.4.17 → 3.5.0 (CVE-2026-144292, CVE-2026-140391) und `symfony/serializer` 8.1.11 → 8.1.12 (CVE-2026-133761, CVE-2026-133752; nur über die AI-Plattform genutzt, kein CSV-Import). Manifeste und Lockfiles für die Schwachstellenprüfung sowie die Asset-Dokumentation nachgezogen. |
 | **4.2.16** | 🔧 fix | Bibliotheken / Lieferkette | **Schwachstellenprüfung überwachte für den Editor-Anker das falsche Paket:** `CMS/assets/editorjs/anchor.umd.js` ist der unveränderte Build von `@coolbytes/editorjs-anchor` 1.0.8, Manifest und Doku nannten das gleichnamige Paket `editorjs-anchor` 1.1.3. Eine Lücke im ausgelieferten Paket wäre nicht gemeldet worden. Manifest, Lockdatei und Doku korrigiert, eine automatische Prüfung gleicht Manifest und Bundle ab. Außerdem in der Doku nachgetragen: `delimiter.umd.js` weicht in der Standard-Linienbreite vom npm-Build ab. Bericht: [FOLGEAUDIT-AP-16](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-16-2026-11-23.md), AP16-4. |
+| **4.2.16** | ⬜ chore | Lizenz | **365CMS steht jetzt unter `AGPL-3.0-or-later`** (`LICENSE` und `CMS/LICENSE` mit dem AGPL-3.0-Text). Bisher nannten die Wurzel MIT und `CMS/LICENSE` eine eigene „Source-Available, No-Resale“-Lizenz; beides passte nicht zu `poliander/cron` (GPL-3.0-or-later), das keine zusätzlichen Einschränkungen zulässt. Neu: `CMS/THIRD-PARTY-NOTICES.md` mit allen 95 eingebundenen Komponenten, Lizenz und Fundort des Lizenztexts; fehlende Lizenztexte (u. a. HTMLPurifier LGPL-2.1, poliander/cron GPL-3.0, Editor.js Apache-2.0 und 27 Tools, Tabler, Bootstrap, Popper, DejaVu-Schriften) unter `CMS/licenses/`. Schutzprüfung `TESTS/security/licenses.php`. Versionen bis 4.2.0 bleiben unter ihren damaligen Bedingungen |
 
 ---
 

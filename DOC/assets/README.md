@@ -52,6 +52,8 @@
 
 Vollständige Liste aller **Fremd-Assets** unter `CMS/assets/` und `CMS/vendor/` mit offizieller Website und GitHub-Repository. Interne 365CMS-Dateien (`css/`, `js/`, `images/`, `autoload.php`) sind nicht enthalten.
 
+**Lizenzen:** 365CMS steht unter `AGPL-3.0-or-later` (seit 4.2.16, wegen `poliander/cron` unter GPL-3.0-or-later). Lizenztexte und Hinweise aller Komponenten: [`CMS/THIRD-PARTY-NOTICES.md`](../../CMS/THIRD-PARTY-NOTICES.md), fehlende Texte unter `CMS/licenses/`. Neue Komponenten brauchen eine Lizenz, die mit AGPL-3.0 vereinbar ist; eine automatische Prüfung (Suite `security`) gleicht das mit der Spalte *Lizenz* der Tabellen unten ab.
+
 Geprüft am **2026-11-13**: Die Spalte *Runtime-Stand* wurde per Datei-Abgleich gegen die Upstream-Tags (PHP: Git-Blob-Hashes aller `.php`-Dateien je Tag; JS: SHA-256 der Build-Artefakte aus den npm-Paketen) bestimmt, nicht mehr nur aus Paket-Metadaten übernommen. Frühere Angaben „Snapshot“ bzw. „aktuelle Stable“ sind damit durch exakte Versionen ersetzt; „lokal angepasst“ heißt: Upstream-Build dieser Version mit 365CMS-Änderungen (Datei nicht bytegleich). Die Spalte *Upstream aktuell* nennt den neuesten Stable-Stand auf Packagist bzw. npm zum Prüfzeitpunkt; sie ist ein Hinweis für das nächste Update, kein Pflicht-Upgrade. Für keinen Runtime-Stand war am Prüftag ein Advisory gelistet (`composer audit --locked` und `npm audit --package-lock-only` in `.github/deps/`). Wo ein Projekt keine eigene Website hat, steht die Packagist- bzw. npm-Seite.
 
 Hinweise zum Abgleich:

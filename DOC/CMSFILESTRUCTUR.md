@@ -102,14 +102,15 @@ Verified files in `CMS/`:
 - `cron.php`
 - `index.php`
 - `install.php`
-- `LICENSE`
+- `LICENSE` (AGPL-3.0-or-later)
 - `orders.php`
+- `THIRD-PARTY-NOTICES.md` (Lizenzen der eingebundenen Komponenten / third-party licences)
 - `update.json`
 - `update.php`
 
 Not versioned / nicht versioniert: `robots.txt`, written at runtime when saved under SEO → Sitemap & robots.txt / wird zur Laufzeit erzeugt, wenn sie unter SEO → Sitemap & robots.txt gespeichert wird.
 
-Versioned directories at this level: `admin`, `assets`, `backups`, `config`, `core`, `includes`, `install`, `lang`, `logs`, `member`, `plugins`, `themes`, `uploads`, `vendor`, `views`. `cache/` can be created at runtime.
+Versioned directories at this level: `admin`, `assets`, `backups`, `config`, `core`, `includes`, `install`, `lang`, `licenses`, `logs`, `member`, `plugins`, `themes`, `uploads`, `vendor`, `views`. `cache/` can be created at runtime.
 
 ---
 
