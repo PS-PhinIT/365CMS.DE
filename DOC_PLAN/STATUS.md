@@ -1,6 +1,6 @@
 # 365CMS Planungsstand
 
-> **Stand:** 2026-12-07 | **Aktueller Release:** 4.2.0 | **Aktuelles Schema:** v27
+> **Stand:** 2026-12-10 | **Aktueller Release:** 4.2.0 | **Aktuelles Schema:** v27
 
 Dieses Dokument ist die zentrale Statusquelle für alle Pläne und Spezifikationen unter `DOC_PLAN/`.
 Historische Entwurfs-, PR- und Zielversionsangaben in den Unterlagen beschreiben ihren damaligen Stand;
@@ -8,15 +8,15 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 
 ## Gesamtstatus
 
-| Bereich | Status am 07.12.2026 | Nächster Umfang |
+| Bereich | Status am 10.12.2026 | Nächster Umfang |
 |---|---|---|
 | Operative Workflows | ✅ auf 4.2.0 abgeglichen | Nur bei Produktänderungen fortschreiben |
 | Admin-Menü/Profile | ✅ ausgeliefert | Regressionsprüfung bei neuen Admin-Seiten |
 | Integrierte Plugins | ✅ 4.0.0-Parität hergestellt | Abweichungen nur als neue Anforderung behandeln |
 | v4.1 Bereiche 1–5 | ✅ in 4.1.0 ausgeliefert | v26 bleibt historische Schema-Basis |
 | v4.1 Bereich 6: CLI/Alerting | 🟡 für 4.3.0 spezifiziert | Entscheidungen D43-01 bis D43-10 freigeben, dann Umsetzung W1–W4 |
-| Audit 4.2.0 (AP-01 bis AP-20) | 🟡 Prüfberichte vorhanden, Befunde in 4.2.1–4.2.20 | Offene Punkte nach [v4.3/CARRYOVER-4.2X.md](v4.3/CARRYOVER-4.2X.md) |
-| Community P1 | ✅ in 4.2.0 ausgeliefert, Schema v27 | Fehlerbehebungen und Abnahme fortführen |
+| Audit 4.2.0 (AP-01 bis AP-20) | ✅ alle Prüfpunkte geprüft, Befunde in 4.2.1–4.2.20 behoben; Gate vor 4.3.0 geschlossen | Reste mit Fremdsystem, Mensch oder Betreiberentscheidung nach [v4.3/CARRYOVER-4.2X.md](v4.3/CARRYOVER-4.2X.md) |
+| Community P1 | ✅ in 4.2.0 ausgeliefert, Schema v27; Abnahme 42X-01 bis 42X-15 abgeschlossen | Screenreader-Stichprobe (42X-04), Theme-Patch im externen Theme (42X-01) |
 | Community P2/P3 | 🟡 offen | Siehe Community-Roadmap |
 | Freigabe-Ablauf (Inhaltsplattform A) | ✅ in 4.1.0 ausgeliefert | Wartung und Erweiterung |
 | Felder/Typen (Inhaltsplattform B) | 🔴 für 4.4.0 eingeplant | Custom-Field- und Typ-Vertrag freigeben |
@@ -35,7 +35,8 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 - [ ] Echtzeit-Alerting: Webhook-Ereignis `alert.raised`, Hook `cms_alert_raised`.
 - [ ] Gemeinsame Sperren, Vorprüfung und Laufergebnisse für Konsole, Cron und Admin.
 - [ ] Automatisierte Tests, Dokumentation und Release-Nachweise für alle Punkte.
-- [ ] Gate-Punkte aus der 4.2.x-Linie geschlossen oder angenommen ([v4.3/CARRYOVER-4.2X.md](v4.3/CARRYOVER-4.2X.md)).
+- [x] Gate-Punkte aus der 4.2.x-Linie geschlossen ([v4.3/CARRYOVER-4.2X.md](v4.3/CARRYOVER-4.2X.md), 10.12.2026);
+  offen bleibt nur der Ed25519-Schlüssel des Betreibers für 42X-06.
 
 ### Inhaltsplattform
 
@@ -60,9 +61,11 @@ Diese Punkte sind für 4.4 in [v4.4/README.md](v4.4/README.md) zusammengeführt.
 - [ ] P2: Umfragen, ähnliche Themen, E-Mail-Digests, Erwähnungen, Lesezeichen und Ignorieren/Online-Status.
 - [ ] P2: Verwarnungsoberfläche sowie Zusammenführen/Teilen von Themen.
 - [ ] P3: Erweiterungen aus dem Community-Plan, nach gesonderter Priorisierung.
-- [ ] Integration in das externe `cms-phinit`-Theme und Prüfung gegen das reale Theme.
-- [ ] Lasttest mit realistisch großer MariaDB- bzw. MySQL-Datenmenge.
-- [ ] MariaDB-Prüfung in der CI sowie manuelles Screenreader-Sampling dokumentieren.
+- [x] Integration in das externe `cms-phinit`-Theme und Prüfung gegen das reale Theme (42X-01, 08.12.2026);
+  der Theme-Patch muss noch im Theme-Repository eingespielt werden.
+- [x] Lasttest mit 10.000 Themen und 500.000 Beiträgen auf MariaDB (42X-02, Suite `community-load`).
+- [x] MariaDB-Prüfung in der CI (42X-03).
+- [ ] Manuelles Screenreader-Sampling mit NVDA und VoiceOver (42X-04, Protokollvorlage vorhanden).
 
 ## Statusregeln
 
