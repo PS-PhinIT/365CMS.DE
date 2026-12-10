@@ -662,7 +662,8 @@ $showcase = is_array($showcase ?? null) ? $showcase : null;
                                 clearError();
 
                                 try {
-                                    const publicKey = Object.assign({}, optionsJson);
+                                    // WebAuthn::getGetArgs() liefert {"publicKey": {...}} (wie bei der Registrierung in member/passkey.js).
+                                    const publicKey = Object.assign({}, optionsJson.publicKey && typeof optionsJson.publicKey === 'object' ? optionsJson.publicKey : optionsJson);
                                     if (typeof publicKey.challenge === 'string') {
                                         publicKey.challenge = fromBase64Url(publicKey.challenge);
                                     }

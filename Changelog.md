@@ -27,6 +27,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.20** | 🔴 fix | Backup | S3-Zeitlimit richtet sich nach der Nutzlast (30 s plus 1 s je 64 KB, höchstens 300 s); Verbindungstest und kleine Anfragen hängen nicht mehr 300 s ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-20-2026-11-23.md), TMP-AP20-4) |
 | **4.2.20** | 🛡️ security | Logging | Log maskiert auch zusammengesetzte Geheimnis-Namen (`client_secret=`, `access_token=`, `secret_key=`) und JSON-Schreibweise ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-20-2026-11-23.md), TMP-AP20-5) |
 | **4.2.20** | 🔎 audit | Integrationen | Nachtrag 20.5: Ausfall von Entra, Graph, Azure-Mail, Stripe, Mollie, S3 und LDAP mit lokalen Attrappen nachgestellt, öffentliche Seiten unberührt ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-20-2026-11-23.md), INFO-3 bis INFO-6) |
+| **4.2.20** | 🔎 audit | Downloads, Wissensdatenbank | Rechte, Pfade, Zähler und Ausgabe zur Laufzeit geprüft, ohne Befund ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-20-2026-11-23.md), 20.4) |
 
 ---
 
@@ -113,6 +114,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 |---------|-----|---------|--------------|
 | **4.2.14** | ♿ accessibility | AP-14 Barrierefreiheit und Oberfläche / Admin, Mitgliederbereich, Theme | **Erstmals mit laufender Seite und axe-core gemessen.** (1) Farbkontrast: Hilfstexte (`#94a3b8`, `#9ca3af`, `#737373`, `#6b7280`) und helle Abzeichen `bg-*-lt` erreichten 1,8:1 bis 4,4:1 statt 4,5:1 (151 Stellen auf 25 Seiten); die Tokens `--color-text-secondary` und `--color-text-tertiary` waren nirgends definiert und sind es jetzt; neue gemeinsame Datei `assets/css/a11y-contrast.css`. (2) Mitgliederseiten scrollten bei 320 px um 4 px seitlich (Gutter `g-4` gegen 8 px Containerrand). (3) Link auf der Kontaktseite mit 2,8:1 nutzt jetzt `--accent-text`. (4) 27 von 32 Dialogen im Admin hatten keinen zugänglichen Namen; `admin.js` setzt beim Öffnen `aria-labelledby` auf den Titel. Nachmessung: 0 axe-Verstöße auf 23 Seiten; Tabulator-Lauf auf zehn Seiten ohne Befund. Bericht: [FOLGEAUDIT-AP-14](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-14-2026-11-23.md). |
 | **4.2.14** | 🔴 fix | 42X-04 Community-Barrierefreiheit | Die Pfeilknöpfe der Editor-Werkzeugleiste haben einen zugänglichen Namen. Die Beitragsaktionen übernehmen nicht mehr die dunkle footer-Gestaltung des Themes (Kontrast). Der Melden- und Moderationsdialog ist über seine Überschrift benannt. [Nachweis](DOC_PLAN/v4.2.X/nachweise/42X-04-2026-12-08.md) |
+| **4.2.14** | 🔴 fix | Mitgliederbereich | Kein seitliches Scrollen mehr bei Zoom 200 % (576 bis 991 px) ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-14-2026-11-23.md), TMP-AP14-5) |
+| **4.2.14** | 🔴 fix | Formulare | Fokusrahmen der Formularfelder mit mindestens 3:1 gegen die Fläche ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-14-2026-11-23.md), TMP-AP14-6) |
+| **4.2.14** | 🔴 fix | Admin, Mitgliederbereich | Sekundärtext in Hinweisflächen und Umriss-Buttons erreicht 4,5:1 ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-14-2026-11-23.md), TMP-AP14-7) |
 
 ---
 
@@ -231,6 +235,8 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 |---------|-----|---------|--------------|
 | **4.2.6** | 🛡️ security | AP-06 Uploads, Medien, Dateien, Backups / Bildverarbeitung | **Pixelgrenze gegen Dekompressionsbomben:** Rasterbilder wurden nach der Größenprüfung in Bytes ohne Grenze der Pixelzahl dekodiert; ein 420 KB großes PNG mit 12 000 × 12 000 Pixeln belegte 993 MB (außerhalb des PHP-Speicherlimits, GD). Der Upload lehnt Bilder über 50 Megapixel ab (`CMS_MAX_IMAGE_PIXELS` änderbar), und alle vier Bild-Lader (`ImageProcessor`, `ImageService`, `MediaService`) prüfen den Dateikopf vor dem Dekodieren. Bericht: [FOLGEAUDIT-AP-06](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-06-2026-11-23.md). |
 | **4.2.6** | 🔴 fix | 42X-11 Medien / Upload | Eine WebP-Begleitdatei überschreibt kein gleichnamiges WebP-Original mehr: Bei JPEG/PNG/GIF/WebP gilt ein Dateistamm als belegt, wenn im Ordner schon ein Bild dieser Formate liegt (`urlaub.jpg` neben `urlaub.webp` → `urlaub-1.jpg`). Verlustfreier Metadaten-Strip, ICC, alle 8 EXIF-Ausrichtungen, Alpha, private Pfade und Dekompressionsbombe zur Laufzeit geprüft ([Nachweis](DOC_PLAN/v4.2.X/nachweise/42X-11-2026-12-08.md)) |
+| **4.2.6** | 🛡️ security | Medien | Speicherkontingent je Mitglied für Uploads über /api/upload (`CMS_MEMBER_UPLOAD_QUOTA_MB`, Standard 200 MB), Prüfung und Ablage unter einer Sperre je Mitglied; vorher wurden beliebig viele Dateien angenommen ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-06-2026-11-23.md), TMP-AP06-2) |
+| **4.2.6** | 🔎 audit | Community | Zuordnung von Anhängen und Aufräumen nach 24 Stunden im Wettlauf gegen MariaDB geprüft, neue Abschnitte `race-claim-same` und `race-claim-purge` ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-06-2026-11-23.md), 06.6) |
 
 ---
 
@@ -284,6 +290,14 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 |---------|-----|---------|--------------|
 | **4.2.1** | 🛡️ security | AP-01 Anmeldung und Sitzung | **Passwort-Hashes mit alten Kosten werden beim Login aufgefrischt** (`Security::passwordNeedsRehash()`, Compare-and-Swap auf `users.password`, ein gleichzeitiger Passwortwechsel wird nicht überschrieben); der Rehash läuft erst nach bestandener MFA-Weiche und Statusprüfung, weil der Sitzungs- und Token-Fingerprint am Hash hängt und ein Rehash alle anderen Sitzungen und API-Tokens des Kontos beendet (Nachprüfung, bisher schon vor der MFA). **TOTP-Verbrauch:** Kann `AuthManager::claimTotpCode()` den Verbrauch nicht bestätigen (Speicherfehler), gilt der Code als abgelehnt und der Fehler wird ohne Code und Hash protokolliert (vorher: Anmeldung ohne Replay-Sperre). Bericht: [FOLGEAUDIT-AP-01](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-01-2026-11-23.md). |
 | **4.2.1** | 🔵 docs | 42X-10 Captcha | Laufzeitnachweis für pow, image und math in Community, Registrierung und Formularen (Rückfall, einmalige Verwendung, Kontext, Ablauf, ohne JavaScript, gleichzeitiges Absenden), ohne Befund. [Nachweis](DOC_PLAN/v4.2.X/nachweise/42X-10-2026-12-08.md) |
+| **4.2.1** | 🔴 fix | Anmeldung | Rollenwechsel erneuert die Sitzungs-ID und beendet für die neue Rolle zu alte Sitzungen ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-01-2026-11-23.md), TMP-AP01-1) |
+| **4.2.1** | 🛡️ security | Anmeldung | IP-Grenze von Passwort-Login und Re-Authentifizierung hält auch bei gleichzeitigen Anfragen ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-01-2026-11-23.md), TMP-AP01-2) |
+| **4.2.1** | 🔴 fix | Passkey | Anmeldung per Passkey auf der CMS-Anmeldeseite funktioniert wieder ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-01-2026-11-23.md), TMP-AP01-3) |
+| **4.2.1** | 🛡️ security | Passkey | Origin der WebAuthn-Antwort muss exakt der Website entsprechen ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-01-2026-11-23.md), TMP-AP01-4) |
+| **4.2.1** | 🔴 fix | LDAP | Verbindung mit der gebündelten LdapRecord-Fassung, StartTLS und ldaps richtig zugeordnet; derselbe Fehler wie TMP-AP20-3, beide Korrekturen vereint ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-01-2026-11-23.md), TMP-AP01-5) |
+| **4.2.1** | 🛡️ security | LDAP | Abgleich übernimmt per E-Mail keine privilegierten oder anders zugeordneten Konten ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-01-2026-11-23.md), TMP-AP01-6) |
+| **4.2.1** | 🛡️ security | E-Mail-Änderung | Bestätigungslink gilt nur für die Adresse, an die er ging ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-01-2026-11-23.md), TMP-AP01-7) |
+| **4.2.1** | 🔴 fix | Registrierung | Wettlauf um eine Adresse liefert dieselbe Antwort wie eine belegte Adresse ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-01-2026-11-23.md), TMP-AP01-8) |
 
 ---
 

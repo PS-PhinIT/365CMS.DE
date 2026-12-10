@@ -2,6 +2,7 @@
 /**
  * Audit 4.2.0 (AP-14, Punkt 14.4): Farbwerte für Hilfstexte und Abzeichen erreichen auf hellen Flächen den
  * Mindestkontrast 4,5:1 (WCAG 2.1 AA), und die schmale Ansicht (320 px) der Mitgliederseiten scrollt nicht seitlich.
+ * Punkt 14.3: Reflow bis unter 992 px (Zoom 200 %), Fokusrahmen der Formularfelder 3:1, Sekundärtext auf getönten Flächen.
  * Quelltextverträge gegen die Stylesheets; ohne Datenbank und ohne Browser.
  * Wird von TESTS/functions/run.php eingebunden.
  */
@@ -75,9 +76,11 @@ T::run('AP-14 / 14.4: Helle Abzeichen (bg-*-lt) haben dunklen Text, Admin und Mi
     }
 });
 
-T::run('AP-14 / 14.4: Mitgliederseiten laufen bei 320 px nicht über den Containerrand (Reflow)', static function (): void {
+T::run('AP-14 / 14.4 und 14.3: Mitgliederseiten laufen von 320 px bis unter 992 px (Zoom 200 %) nicht über den Containerrand', static function (): void {
     $css = str_replace("\r\n", "\n", (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/assets/css/member-dashboard.css'));
-    $found = preg_match('/@media \(max-width: 575\.98px\) \{\s*\.container-xl > \.row\.g-4,\s*\.member-dashboard > \.row\.g-4 \{\s*--tblr-gutter-x: 1rem;\s*--bs-gutter-x: 1rem;/', $css) === 1;
+    // 14.3 (TMP-AP14-5): Der Containerrand bleibt bis zur festen Sidebar (992 px) 8 px breit; vorher galt die Regel nur unter 576 px,
+    // bei 576 bis 991 px (Zoom 200 % auf 1280 px) blieben 4 px horizontales Scrollen.
+    $found = preg_match('/@media \(max-width: 991\.98px\) \{\s*\.container-xl > \.row\.g-4,\s*\.member-dashboard > \.row\.g-4 \{\s*--tblr-gutter-x: 1rem;\s*--bs-gutter-x: 1rem;/', $css) === 1;
     T::check($found, 'Zeilen mit g-4 nutzen auf schmalen Schirmen ein Gutter von 1 rem (= Containerrand), nicht 1,5 rem');
 });
 
@@ -90,5 +93,27 @@ T::run('AP-14 / 14.4: Links der Kontaktseite nutzen die Textfarbe des Akzents (A
     T::check(preg_match('/--accent-text:\s*(#[0-9a-fA-F]{6})/', $style, $m) === 1, '--accent-text ist definiert');
     foreach (['#ffffff', '#f2f1ec', '#fdf3e3'] as $surface) {
         T::check(isset($m[1]) && a11yContrast($m[1], $surface) >= 4.5, sprintf('--accent-text %s auf %s: %.2f:1', $m[1] ?? '?', $surface, isset($m[1]) ? a11yContrast($m[1], $surface) : 0.0));
+    }
+});
+
+T::run('AP-14 / 14.3: Fokusrahmen der Formularfelder erreicht 3:1 auf den Flächen des Standard-Themes (TMP-AP14-6)', static function (): void {
+    $root = dirname(__DIR__, 2) . '/CMS';
+    $forms = str_replace("\r\n", "\n", (string) file_get_contents($root . '/assets/css/forms-public.css'));
+    T::check(str_contains($forms, '--cms-form-focus: var(--accent-text, var(--cms-form-accent));'), 'forms-public.css: Fokusfarbe aus der Textfarbe des Akzents');
+    T::check(preg_match('/\.cms-form__input:focus,\s*\.cms-form__choice input:focus-visible,\s*\.cms-form__check input:focus-visible \{\s*outline: 2px solid var\(--cms-form-focus\);/', $forms) === 1, 'Felder, Auswahl und Häkchen nutzen die Fokusfarbe für den Umriss');
+    $style = (string) file_get_contents($root . '/themes/cms-default/style.css');
+    preg_match('/--accent-text:\s*(#[0-9a-fA-F]{6})/', $style, $m);
+    foreach (['#ffffff', '#f7f6f2', '#f2f1ec', '#fdf3e3'] as $surface) {
+        T::check(isset($m[1]) && a11yContrast($m[1], $surface) >= 3.0, sprintf('Fokusrahmen %s auf %s: %.2f:1 (Soll 3:1)', $m[1] ?? '?', $surface, isset($m[1]) ? a11yContrast($m[1], $surface) : 0.0));
+    }
+});
+
+T::run('AP-14 / 14.3: Sekundärtext auf getönten Flächen (alert-secondary, btn-outline-secondary) erreicht 4,5:1 (TMP-AP14-7)', static function (): void {
+    $shared = str_replace("\r\n", "\n", (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/assets/css/a11y-contrast.css'));
+    T::check(preg_match('/\.alert-secondary \{\s*--tblr-alert-color: var\(--cms-a11y-muted\);/', $shared) === 1, '.alert-secondary: Text in --cms-a11y-muted statt #737373 (4,4:1 auf #f7f6f4)');
+    T::check(preg_match('/\.btn-outline-secondary:not\(:hover\):not\(:focus\):not\(:active\):not\(\.active\) \{\s*color: var\(--cms-a11y-muted\);/', $shared) === 1, '.btn-outline-secondary im Ruhezustand in --cms-a11y-muted (4,4:1 auf #f0f9ff)');
+    preg_match('/--cms-a11y-muted:\s*(#[0-9a-fA-F]{6})\s*;/', $shared, $m);
+    foreach (['#f7f6f4', '#f0f9ff'] as $surface) {
+        T::check(isset($m[1]) && a11yContrast($m[1], $surface) >= 4.5, sprintf('--cms-a11y-muted %s auf %s: %.2f:1', $m[1] ?? '?', $surface, isset($m[1]) ? a11yContrast($m[1], $surface) : 0.0));
     }
 });

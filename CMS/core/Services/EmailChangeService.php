@@ -81,6 +81,15 @@ final class EmailChangeService
     }
 
     /**
+     * Gespeicherter Hash eines Bestätigungslinks, gebunden an die Adresse, an die er ging (Groß-/Kleinschreibung egal).
+     * Ein Token passt damit nur zu genau dieser ausstehenden Adresse.
+     */
+    public static function tokenHash(string $token, string $email): string
+    {
+        return hash('sha256', strtolower(trim($token)) . "\n" . strtolower(trim($email)));
+    }
+
+    /**
      * Fordert die Änderung an: Bestätigungslink an die neue, Hinweis an die bisherige Adresse.
      *
      * Gehört die neue Adresse bereits einem anderen Konto, antwortet der Mitgliederbereich wie sonst
@@ -130,7 +139,7 @@ final class EmailChangeService
 
         $token = bin2hex(random_bytes(32));
         $this->setMeta($userId, self::META_PENDING, $newEmail);
-        $this->setMeta($userId, self::META_TOKEN, hash('sha256', $token));
+        $this->setMeta($userId, self::META_TOKEN, self::tokenHash($token, $newEmail));
         $this->setMeta($userId, self::META_EXPIRES, (string) (time() + self::TOKEN_TTL_SECONDS));
 
         $delivered = $addressInUse
@@ -185,8 +194,9 @@ final class EmailChangeService
         }
 
         try {
+            $pendingEmail = (string) ($this->getMeta($userId, self::META_PENDING) ?? '');
             $storedHash = (string) ($this->getMeta($userId, self::META_TOKEN) ?? '');
-            if ($storedHash !== '' && hash_equals($storedHash, hash('sha256', $token))) {
+            if ($storedHash !== '' && $pendingEmail !== '' && hash_equals($storedHash, self::tokenHash($token, $pendingEmail))) {
                 return (int) ($this->getMeta($userId, self::META_EXPIRES) ?? 0) < time()
                     ? ['success' => false, 'message' => 'Dieser Bestätigungslink ist abgelaufen. Bitte fordere die Änderung erneut an.', 'pending' => false]
                     : ['success' => true, 'message' => '', 'pending' => true];
@@ -226,8 +236,12 @@ final class EmailChangeService
         Security::recordDbRateLimitAttempt($clientIp, 'email_change_confirm');
 
         try {
+            // Adresse zuerst lesen und mit dem Token gegen den Hash prüfen: Der Hash gilt nur für die Adresse,
+            // an die der Link ging. Eine gleichzeitige neue Anforderung (andere Adresse) kann so nicht mit dem
+            // alten Link übernommen werden.
+            $newEmail = (string) ($this->getMeta($userId, self::META_PENDING) ?? '');
             $storedHash = (string) ($this->getMeta($userId, self::META_TOKEN) ?? '');
-            if ($storedHash === '' || !hash_equals($storedHash, hash('sha256', $token))) {
+            if ($storedHash === '' || $newEmail === '' || !hash_equals($storedHash, self::tokenHash($token, $newEmail))) {
                 return $invalid;
             }
 
@@ -236,7 +250,6 @@ final class EmailChangeService
                 return ['success' => false, 'message' => 'Dieser Bestätigungslink ist abgelaufen. Bitte fordere die Änderung erneut an.'];
             }
 
-            $newEmail = (string) ($this->getMeta($userId, self::META_PENDING) ?? '');
             $user = $this->findUser($userId);
             if ($user === null || self::validateAddress($newEmail) !== true) {
                 $this->clearPending($userId);
