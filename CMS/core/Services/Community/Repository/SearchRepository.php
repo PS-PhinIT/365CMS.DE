@@ -75,7 +75,8 @@ final class SearchRepository extends AbstractRepository
      * LIKE-Rückfall ohne Index (nur für Mitglieder): Beiträge mit `$minPostId < id ≤ $maxPostId`, je Muster `body` oder (erster Beitrag)
      * Titel, alle Muster mit UND, absteigend nach ID. Muster aus `likePattern()` (Escape `!`). Form wie `verify()` plus `body`.
      * `$limit` 1 bis 1000. Der Dienst fragt das Fenster in Stücken ab: Bei einem schmalen ID-Bereich liest MariaDB über PRIMARY; bei einem
-     * breiten wählte sie in der Messung zuerst die Themen der lesbaren Foren (alle, unabhängig vom Fenster).
+     * breiten wählte sie in der Messung zuerst die Themen der lesbaren Foren (alle, unabhängig vom Fenster). PRIMARY ist vorgegeben
+     * (MySQL 8.0 nahm sonst zeitweise den Statusindex über alle veröffentlichten Beiträge).
      *
      * @param list<string> $patterns
      * @param list<int> $forumIds
@@ -96,7 +97,9 @@ final class SearchRepository extends AbstractRepository
             $match .= " AND (p.body LIKE ? ESCAPE '!' OR (p.is_first_post = 1 AND t.title LIKE ? ESCAPE '!'))";
             array_push($matchParams, $pattern, $pattern);
         }
-        $sql = 'SELECT ' . self::HIT_COLUMNS . ', p.body FROM ' . $this->table(self::POSTS) . ' p INNER JOIN ' . $this->table(self::TOPICS) . ' t ON t.id = p.topic_id'
+        // Indexvorgabe PRIMARY: MySQL 8.0 wählte je nach Statistik idx_community_posts_queue (`status`) über alle veröffentlichten
+        // Beiträge mit Filesort statt des ID-Fensters (Audit AP-10, TMP-AP10-5).
+        $sql = 'SELECT ' . self::HIT_COLUMNS . ', p.body FROM ' . $this->table(self::POSTS) . ' p' . self::forceIndex('PRIMARY') . ' INNER JOIN ' . $this->table(self::TOPICS) . ' t ON t.id = p.topic_id'
             . ' WHERE p.id > ?' . ($maxPostId !== null ? ' AND p.id <= ?' : '') . self::RIGHTS . self::placeholders(count($forumIds)) . ')' . $where . $match
             . ' ORDER BY p.id DESC LIMIT ?';
         $bounds = $maxPostId !== null ? [max(0, $minPostId), $maxPostId] : [max(0, $minPostId)];

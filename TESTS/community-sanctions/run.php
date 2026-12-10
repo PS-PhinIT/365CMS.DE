@@ -873,7 +873,7 @@ T::run('J Erledigen unter der Sperre: Bereich frisch, keine offene Zeile ⇒ rep
     $w = new CsnWorld();
     $fm = $w->forumModerator($w->forum);
     $id = (int) $w->reports->create($w->member(), 'post', $w->reply, 'spam')['report_id'];
-    $w->db->beforeExecute['/FROM cms_community_reports WHERE id IN \(.*FOR UPDATE$/'] = static function () use ($w): void {
+    $w->db->beforeExecute['/FROM cms_community_reports(?: FORCE INDEX \(PRIMARY\))? WHERE id IN \(.*FOR UPDATE$/'] = static function () use ($w): void {
         $w->db->execute('DELETE FROM cms_community_forum_moderators');
     };
     T::same(['success' => false, 'error' => 'no_permission'], $w->reports->resolve($fm, $id, 'valid'), 'Forum-Moderator verliert den Bereich zwischen Vorprüfung und Sperre ⇒ no_permission');
@@ -882,7 +882,7 @@ T::run('J Erledigen unter der Sperre: Bereich frisch, keine offene Zeile ⇒ rep
     $c = new CsnWorld();
     $cm = $c->member('moderator');
     $cid = (int) $c->reports->create($c->member(), 'post', $c->reply, 'spam')['report_id'];
-    $c->db->beforeExecute['/FROM cms_community_reports WHERE id IN \(.*FOR UPDATE$/'] = static function () use ($c, $cid): void {
+    $c->db->beforeExecute['/FROM cms_community_reports(?: FORCE INDEX \(PRIMARY\))? WHERE id IN \(.*FOR UPDATE$/'] = static function () use ($c, $cid): void {
         $c->db->execute("UPDATE cms_community_reports SET status = 'invalid', handled_by = 1 WHERE id = ?", [$cid]);
     };
     $c->hooks = [];

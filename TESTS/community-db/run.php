@@ -1879,7 +1879,8 @@ function cdbMeasure(MariaDbTestDatabase $db, \Closure $call): array
         $stmt = $pdo->prepare('EXPLAIN ' . $statement['sql']);
         cdbBind($stmt, $statement['params']);
         $stmt->execute();
-        $plans[] = ['sql' => preg_replace('/\s+/', ' ', $statement['sql']), 'rows' => $stmt->fetchAll(\PDO::FETCH_ASSOC)];
+        // Die Indexvorgabe (` FORCE INDEX (…)`, AbstractRepository::forceIndex()) zählt nicht zur Abfrageform.
+        $plans[] = ['sql' => preg_replace(['/ FORCE INDEX \([A-Za-z0-9_]+\)/', '/\s+/'], ['', ' '], $statement['sql']), 'rows' => $stmt->fetchAll(\PDO::FETCH_ASSOC)];
     }
 
     return ['result' => $result, 'reads' => array_sum($diff) - ($diff['Handler_read_rnd_next'] ?? 0), 'scan' => $diff['Handler_read_rnd_next'] ?? 0, 'plans' => $plans];
@@ -1977,13 +1978,18 @@ cdbSection('explain', 'EXPLAIN-Gate: Listen, Position, Dubletten- und Zählabfra
     // `id IN (…)`. Mit SELECT * wich MariaDB 10.11 mit Rechtefilter auf Folgeseiten auf ref bzw. index_merge mit Filesort aus (755
     // Lesezugriffe an Position 1500), ohne Rechtefilter bei größeren Datenmengen und einem Cursor im ersten Viertel der Liste auf ref
     // (Abschnitt explain-unanswered; in diesen Daten tritt das nicht auf).
-    $unansweredIds = 'SELECT id, created_at FROM cms_community_topics WHERE status = ? AND reply_count = 0';
+    // Mit Indexvorgabe wie TopicRepository::listGlobal(): ohne sie nahm MySQL 8.0 mit Rechtefilter idx_community_topics_unanswered
+    // und sortierte die Treffer der Foren (389 Lesezugriffe an Position 1500, TMP-AP10-6).
+    $unansweredIds = 'SELECT id, created_at FROM cms_community_topics FORCE INDEX (idx_community_topics_unanswered_all) WHERE status = ? AND reply_count = 0';
     $byCreated = ' ORDER BY created_at DESC, id DESC LIMIT ?';
     $createdKeyset = ' AND (created_at < ? OR (created_at = ? AND id < ?))';
     $readable = array_slice($data['forums'], 0, 15);
     $readableIn = ' AND forum_id IN (' . implode(', ', array_fill(0, count($readable), '?')) . ')';
     $unansweredRow = $db->execute($unansweredIds . ' ORDER BY created_at DESC, id DESC LIMIT 1 OFFSET 1500', ['published'])->fetch(\PDO::FETCH_ASSOC);
     $readableRow = $db->execute($unansweredIds . $readableIn . ' ORDER BY created_at DESC, id DESC LIMIT 1 OFFSET 1500', ['published', ...$readable])->fetch(\PDO::FETCH_ASSOC);
+    $activeRow = $db->execute("SELECT last_post_at, id FROM cms_community_topics WHERE status = 'published'" . $readableIn . ' ORDER BY last_post_at DESC, id DESC LIMIT 1 OFFSET 1500', $readable)->fetch(\PDO::FETCH_ASSOC);
+    $activeCursor = new Cursor((string) $activeRow['last_post_at'], (int) $activeRow['id']);
+    $newCursor = new Cursor('1970-01-01 00:00:00', (int) cdbScalar($db, "SELECT id FROM cms_community_topics WHERE status = 'published'" . $readableIn . ' ORDER BY id DESC LIMIT 1 OFFSET 1500', $readable));
     // „ungelöst“ (HANDOFF §2 Nr. 10): die IDs über den überdeckenden Index (nur Indexzugriff) und, wie in listForum(), die
     // ungelösten Themen mit abgelaufener Anheftung (is_pinned = 1 bis zum Cron); beide auf 21 begrenzt und nach (last_post_at, id)
     // zusammengeführt, danach die Zeilen der ID-Abfrage über den Primärschlüssel. Ohne die zweite Abfrage fehlte die abgelaufene
@@ -2056,6 +2062,12 @@ cdbSection('explain', 'EXPLAIN-Gate: Listen, Position, Dubletten- und Zählabfra
         'Unbeantwortet global, Folgeseite (Keyset, Position 1500, IDs)' => [static fn () => $db->execute($unansweredIds . $createdKeyset . $byCreated, ['published', $unansweredRow['created_at'], $unansweredRow['created_at'], (int) $unansweredRow['id'], 21])->fetchAll(), ['keys' => $unansweredAll, 'covering' => true, 'maxReads' => 100, 'statements' => 1]],
         'Unbeantwortet in lesbaren Foren (forum_id IN, 15 von 20 Foren), erste Seite (IDs)' => [static fn () => $db->execute($unansweredIds . $readableIn . $byCreated, ['published', ...$readable, 21])->fetchAll(), ['keys' => $unansweredAll, 'maxReads' => 100, 'statements' => 1]],
         'Unbeantwortet in lesbaren Foren, Folgeseite (Keyset, Position 1500, IDs)' => [static fn () => $db->execute($unansweredIds . $readableIn . $createdKeyset . $byCreated, ['published', ...$readable, $readableRow['created_at'], $readableRow['created_at'], (int) $readableRow['id'], 21])->fetchAll(), ['keys' => $unansweredAll, 'maxReads' => 100, 'statements' => 1]],
+        // Die Repository-Methode selbst (TMP-AP10-6): vorher SELECT * in einem Schritt (ref bzw. Filesort, Lesezugriffe wuchsen mit der
+        // Position), jetzt IDs über den Index und die Zeilen über den Primärschlüssel; „neu“ bleibt ein Schritt über PRIMARY.
+        'listGlobal unanswered, lesbare Foren, Folgeseite (Position 1500)' => [static fn () => $topics->listGlobal('unanswered', $readable, new Cursor((string) $readableRow['created_at'], (int) $readableRow['id']), 20), ['keys' => $unansweredAll, 'maxReads' => 150, 'statements' => 2]],
+        'listGlobal unanswered, alle Foren, Folgeseite (Position 1500)' => [static fn () => $topics->listGlobal('unanswered', $data['forums'], new Cursor((string) $unansweredRow['created_at'], (int) $unansweredRow['id']), 20), ['keys' => $unansweredAll, 'maxReads' => 150, 'statements' => 2]],
+        'listGlobal active, lesbare Foren, Folgeseite (Position 1500)' => [static fn () => $topics->listGlobal('active', $readable, $activeCursor, 20), ['keys' => ['idx_community_topics_activity'], 'maxReads' => 150, 'statements' => 2]],
+        'listGlobal new, lesbare Foren, Folgeseite (Position 1500)' => [static fn () => $topics->listGlobal('new', $readable, $newCursor, 20), ['keys' => ['PRIMARY'], 'maxReads' => 150, 'statements' => 1]],
         // Vorher: idx_community_topics_forum_list liest das ganze Forum (etwa 900 Einträge plus Zeilenzugriffe) für 15 Treffer. Die
         // abgelaufenen Anheftungen liest die Pin-Abfrage über idx_community_topics_forum_list oder idx_community_topics_solved.
         'Ungelöst im Q&A-Forum (etwa 15 von 900, dazu eine abgelaufene Anheftung), erste Seite' => [static fn () => $unsolvedPage($data['qa'], null), ['keys' => $solvedIndex, 'expiredKeys' => [...$forumList, ...$solvedIndex], 'coveringIds' => true, 'maxReads' => 80, 'statements' => 3]],
@@ -2100,6 +2112,18 @@ cdbSection('explain', 'EXPLAIN-Gate: Listen, Position, Dubletten- und Zählabfra
     T::same([true, true], [count($first->items) > 20, $first->next !== null], 'erste Seite: angepinnte Themen vor 20 Stromthemen, weitere Seite vorhanden');
     $deepPage = $measured['Themenliste Folgeseite tief (Position 700)']['result'];
     T::same([20, true], [count($deepPage->items), $deepPage->next !== null], 'tiefe Seite: 20 Themen, weitere Seite vorhanden');
+    // listGlobal(): dieselben Themen in derselben Reihenfolge wie eine einfache Abfrage ab dem Cursor, Folgecursor vorhanden.
+    $globalExpected = [
+        'listGlobal unanswered, lesbare Foren, Folgeseite (Position 1500)' => ["reply_count = 0 AND forum_id IN (" . implode(', ', $readable) . ") AND (created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC", [$readableRow['created_at'], $readableRow['created_at'], (int) $readableRow['id']]],
+        'listGlobal unanswered, alle Foren, Folgeseite (Position 1500)' => ["reply_count = 0 AND forum_id IN (" . implode(', ', $data['forums']) . ") AND (created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC", [$unansweredRow['created_at'], $unansweredRow['created_at'], (int) $unansweredRow['id']]],
+        'listGlobal active, lesbare Foren, Folgeseite (Position 1500)' => ["forum_id IN (" . implode(', ', $readable) . ") AND (last_post_at < ? OR (last_post_at = ? AND id < ?)) ORDER BY last_post_at DESC, id DESC", [$activeCursor->at, $activeCursor->at, $activeCursor->id]],
+        'listGlobal new, lesbare Foren, Folgeseite (Position 1500)' => ["forum_id IN (" . implode(', ', $readable) . ") AND id < ? ORDER BY id DESC", [$newCursor->id]],
+    ];
+    foreach ($globalExpected as $label => [$condition, $params]) {
+        $expectedIds = array_map('intval', array_column($db->execute("SELECT id FROM cms_community_topics WHERE status = 'published' AND {$condition} LIMIT 20", $params)->fetchAll(\PDO::FETCH_ASSOC), 'id'));
+        $page = $measured[$label]['result'];
+        T::same([20, $expectedIds, true], [count($page->items), array_map(static fn (array $row): int => (int) $row['id'], $page->items), $page->next !== null], $label . ': 20 Themen in der Reihenfolge der Liste, weitere Seite vorhanden');
+    }
     // Zweiter Schritt der ID-Abfragen: Zeilen über den Primärschlüssel.
     $idPages = [
         'Unbeantwortet global, erste Seite (IDs)' => ['global, erste Seite', null, null],
@@ -2206,6 +2230,14 @@ cdbSection('explain-unanswered', 'EXPLAIN-Gate: globale Liste „Unbeantwortet�
         $page = $pageIds === [] ? [] : $db->execute('SELECT * FROM cms_community_topics WHERE id IN (' . implode(', ', array_fill(0, count($pageIds), '?')) . ')', $pageIds)->fetchAll();
         T::same([21, []], [count($page), array_values(array_filter($page, static fn (object $topic): bool => (int) $topic->reply_count !== 0 || $topic->status !== 'published' || [(string) $topic->created_at, (int) $topic->id] >= [(string) $row['created_at'], (int) $row['id']]))], $label . ': 21 veröffentlichte Themen ohne Antwort hinter dem Cursor');
         T::same(array_map(static fn (object $topic): int => (int) $topic->id, $star['result']), $pageIds, $label . ': dieselben Themen in derselben Reihenfolge wie mit SELECT *');
+
+        // Die Repository-Methode (TMP-AP10-6): vorher SELECT * in einem Schritt (an Position 1500: 1522 Lesezugriffe auf MariaDB
+        // und MySQL), jetzt die ID-Abfrage mit Indexvorgabe und die Zeilen über den Primärschlüssel.
+        $repo = new TopicRepository($db);
+        $global = cdbMeasure($db, static fn () => $repo->listGlobal('unanswered', range(1, 46), new Cursor((string) $row['created_at'], (int) $row['id']), 20));
+        T::info('listGlobal(unanswered), Position ' . $position . ': ' . $global['reads'] . ' Lesezugriffe; ' . implode(' | ', array_map(static fn (array $plan): string => ($plan['rows'][0]['type'] ?? '-') . ':' . ($plan['rows'][0]['key'] ?? 'NULL'), $global['plans'])));
+        T::same([], cdbPlanProblems($global, ['keys' => ['idx_community_topics_unanswered_all'], 'maxReads' => 150, 'statements' => 2]), 'listGlobal(unanswered), Position ' . $position . ': IDs über den Index, Zeilen über den Primärschlüssel, wenige Lesezugriffe');
+        T::same(['range', array_slice($pageIds, 0, 20)], [$global['plans'][0]['rows'][0]['type'] ?? null, array_map(static fn (array $topic): int => (int) $topic['id'], $global['result']->items)], 'listGlobal(unanswered), Position ' . $position . ': range über den Keyset, dieselben 20 Themen');
     }
     $db->dispose();
 });
