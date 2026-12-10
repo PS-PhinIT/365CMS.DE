@@ -20,7 +20,14 @@ async function main() {
     const rows = [];
     try {
         for (const p of pages) {
-            const lhr = (await lighthouse(base + p, { port: chrome.port, output: 'json', logLevel: 'error', onlyCategories: ['performance'] })).lhr;
+            // Ein Laufzeitfehler von Lighthouse selbst (z. B. NO_NAVSTART unter Last) ist kein Messwert: bis zu zwei weitere Versuche.
+            let lhr;
+            for (let attempt = 0; attempt < 3; attempt++) {
+                lhr = (await lighthouse(base + p, { port: chrome.port, output: 'json', logLevel: 'error', onlyCategories: ['performance'] })).lhr;
+                if (!lhr.runtimeError) {
+                    break;
+                }
+            }
             const audit = (id) => lhr.audits[id] || {};
             const weights = {};
             for (const item of ((audit('network-requests').details || {}).items || [])) {
