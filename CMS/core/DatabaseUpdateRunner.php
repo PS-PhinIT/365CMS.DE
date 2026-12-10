@@ -95,7 +95,12 @@ final class DatabaseUpdateRunner
         try {
             // repairTables() löscht nur die Schema-Flag-Datei und führt die zentralen,
             // idempotenten CREATE-/ALTER-Migrationen erneut aus. Es löscht keine Daten.
-            $this->db->repairTables();
+            $failures = $this->db->repairTables();
+            if ($failures !== []) {
+                // TMP-AP09-4: Ein gescheiterter Migrationsschritt ist ein gescheitertes Update, auch wenn die Integritätsprüfung
+                // das betroffene Element nicht kennt. Die Installationsversion bleibt dann unverändert, das Update gilt als ausstehend.
+                throw new \RuntimeException('Migrationsschritte fehlgeschlagen (' . count($failures) . '): ' . implode(' | ', array_slice($failures, 0, 5)));
+            }
             $missing = $this->missingSchemaElements();
             if ($missing !== []) {
                 throw new \RuntimeException('Das Zielschema ist nach der Migration nicht vollständig verfügbar: ' . implode(', ', array_slice($missing, 0, 20)));
@@ -274,6 +279,22 @@ final class DatabaseUpdateRunner
         $statusType = $columns[$prefix . 'posts']['status'] ?? '';
         if ($statusType === '' || SchemaManager::postStatusColumnNeedsWidening($statusType)) {
             $missing[] = 'column:posts.status (VARCHAR(20))';
+        }
+
+        // TMP-AP09-4 (Audit 4.2.0, AP-09): Ein Migrationsschritt ist zuletzt gescheitert (MigrationManager::FAILURES_OPTION).
+        // Ohne diesen Eintrag galt das Schema als vollständig, wenn das Element des Schritts in keiner Integritätsliste steht.
+        if (isset($known[$prefix . 'settings'])) {
+            try {
+                $failed = json_decode((string) $this->db->get_var(
+                    'SELECT option_value FROM ' . $prefix . 'settings WHERE option_name = ?',
+                    [MigrationManager::FAILURES_OPTION]
+                ), true);
+                if (is_array($failed) && !empty($failed['failures'])) {
+                    $missing[] = 'migration:' . count((array) $failed['failures']) . ' Schritt(e) fehlgeschlagen';
+                }
+            } catch (\Throwable) {
+                $missing[] = 'schema:unreadable';
+            }
         }
 
         // v27: Der einmalige Rechte-Schritt (capabilities_v27) setzt seinen Marker erst nach dem Eintragen; fehlt er,

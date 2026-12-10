@@ -25,12 +25,17 @@ class MigrationManager
 {
     private Database $db;
     private string $prefix;
+    /** @var list<string> Unerwartete Fehler des letzten run() (gekürzt), siehe failures() */
+    private array $failures = [];
 
     /**
      * Aktuelle Schema-Version – erhöhen wenn neue Migrations hinzukommen.
      * Wird in cms_settings (option_name = 'db_schema_version') gespeichert.
      */
     public const SCHEMA_VERSION = 'v27'; // Release 4.2.0, Community-Modul (siehe SchemaManager::SCHEMA_VERSION)
+
+    /** Option mit den Fehlern des letzten Migrationslaufs (JSON), siehe failures(). */
+    public const FAILURES_OPTION = 'db_migration_failures';
 
     public function __construct(Database $db)
     {
@@ -42,8 +47,10 @@ class MigrationManager
      * Vollständige DB-Reparatur:
      * - Flag löschen → createTables() wird erneut ausgeführt
      * - Migrations laufen sowieso durch createTables → hier nur repairTables-Wrapper
+     *
+     * @return list<string> unerwartete Fehler der erzwungenen Migrationen (leer = alle Schritte ohne Fehler)
      */
-    public function repairTables(): void
+    public function repairTables(): array
     {
         $schemaManager = new SchemaManager($this->db);
 
@@ -62,6 +69,21 @@ class MigrationManager
         // bei bereits gespeicherter Zielversion aus – sonst ergänzt sie Spalten, die nur hier angelegt werden
         // (z. B. login_attempts.action, mail_queue.locked_at), nie wieder.
         $this->run(true);
+
+        return $this->failures;
+    }
+
+    /**
+     * Audit 4.2.0 (AP-09, TMP-AP09-4): Fehler des letzten run(), die nicht zu den erwarteten Meldungen idempotenter
+     * Schritte gehören (Spalte/Index/Tabelle existiert bereits usw.). Sie werden zusätzlich in der Option
+     * FAILURES_OPTION festgehalten, bis ein fehlerfreier Lauf sie löscht; DatabaseUpdateRunner meldet das Schema so lange
+     * als unvollständig.
+     *
+     * @return list<string>
+     */
+    public function failures(): array
+    {
+        return $this->failures;
     }
 
     /**
@@ -73,6 +95,7 @@ class MigrationManager
      */
     public function run(bool $force = false): void
     {
+        $this->failures = [];
         $currentVersion = $this->getCurrentVersion();
         if ($currentVersion !== '' && preg_match('/^v\d+$/i', $currentVersion) !== 1) {
             error_log('MigrationManager: Unbekannte Schema-Version wird nicht automatisch überschrieben: ' . $currentVersion);
@@ -302,6 +325,7 @@ class MigrationManager
                     !str_contains($msg, 'check that column/key exists')
                 ) {
                     error_log('MigrationManager: ' . $msg);
+                    $this->failures[] = mb_substr(trim((string) preg_replace('/\s+/', ' ', $msg)), 0, 300);
                 }
             }
         }
@@ -335,8 +359,35 @@ class MigrationManager
             error_log('MigrationManager: capabilities_v27: ' . $e->getMessage());
         }
 
-        // Version nach erfolgreichem Durchlauf persistieren
+        // Version persistieren. Sie wird auch nach einem gescheiterten Schritt geschrieben, sonst liefe der ganze Durchlauf
+        // bei jedem Request erneut (Bootstrap ruft run() je Request auf). TMP-AP09-4: Bisher fiel ein gescheiterter Schritt
+        // ohne Eintrag in den Integritätslisten (DatabaseUpdateRunner::missingSchemaElements) danach nicht mehr auf, und das
+        // Datenbank-Update meldete Erfolg. Die Fehler stehen deshalb in FAILURES_OPTION, bis ein fehlerfreier Lauf sie löscht.
         $this->saveVersion(self::SCHEMA_VERSION);
+        $this->saveFailures();
+    }
+
+    private function saveFailures(): void
+    {
+        try {
+            $pdo = $this->db->getPdo();
+            if ($this->failures === []) {
+                $pdo->prepare("DELETE FROM `{$this->prefix}settings` WHERE option_name = ?")->execute([self::FAILURES_OPTION]);
+
+                return;
+            }
+            $value = (string) json_encode([
+                'schema' => self::SCHEMA_VERSION,
+                'at' => date('Y-m-d H:i:s'),
+                'failures' => array_slice(array_values(array_unique($this->failures)), 0, 20),
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+            $pdo->prepare(
+                "INSERT INTO `{$this->prefix}settings` (option_name, option_value, autoload) VALUES (?, ?, 0)
+                 ON DUPLICATE KEY UPDATE option_value = VALUES(option_value)"
+            )->execute([self::FAILURES_OPTION, $value]);
+        } catch (\Throwable $e) {
+            error_log('MigrationManager: Fehlerliste konnte nicht gespeichert werden: ' . $e->getMessage());
+        }
     }
 
     /**

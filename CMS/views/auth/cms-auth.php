@@ -662,7 +662,8 @@ $showcase = is_array($showcase ?? null) ? $showcase : null;
                                 clearError();
 
                                 try {
-                                    const publicKey = Object.assign({}, optionsJson);
+                                    // WebAuthn::getGetArgs() liefert {"publicKey": {...}} (wie bei der Registrierung in member/passkey.js).
+                                    const publicKey = Object.assign({}, optionsJson.publicKey && typeof optionsJson.publicKey === 'object' ? optionsJson.publicKey : optionsJson);
                                     if (typeof publicKey.challenge === 'string') {
                                         publicKey.challenge = fromBase64Url(publicKey.challenge);
                                     }
@@ -818,7 +819,7 @@ $showcase = is_array($showcase ?? null) ? $showcase : null;
                     <p><a href="<?php echo htmlspecialchars($forgotUrl, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($footerForgotText, ENT_QUOTES, 'UTF-8'); ?></a></p>
                 <?php endif; ?>
                 <p><a href="<?php echo htmlspecialchars($homeUrl, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($footerHomeText, ENT_QUOTES, 'UTF-8'); ?></a></p>
-                <?php if (!empty($legalLinks['imprint']['url']) || !empty($legalLinks['privacy']['url']) || !empty($legalLinks['terms']['url'])): ?>
+                <?php if (!empty($legalLinks['imprint']['url']) || !empty($legalLinks['privacy']['url']) || !empty($legalLinks['terms']['url']) || !empty($legalLinks['accessibility']['url'])): ?>
                     <p>
                         <?php if (!empty($legalLinks['imprint']['url'])): ?>
                             <a href="<?php echo htmlspecialchars((string) $legalLinks['imprint']['url'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars((string) $legalLinks['imprint']['title'], ENT_QUOTES, 'UTF-8'); ?></a>
@@ -830,6 +831,10 @@ $showcase = is_array($showcase ?? null) ? $showcase : null;
                         <?php if (!empty($legalLinks['terms']['url'])): ?>
                             <?php echo (!empty($legalLinks['imprint']['url']) || !empty($legalLinks['privacy']['url'])) ? ' · ' : ''; ?>
                             <a href="<?php echo htmlspecialchars((string) $legalLinks['terms']['url'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars((string) $legalLinks['terms']['title'], ENT_QUOTES, 'UTF-8'); ?></a>
+                        <?php endif; ?>
+                        <?php if (!empty($legalLinks['accessibility']['url'])): ?>
+                            <?php echo (!empty($legalLinks['imprint']['url']) || !empty($legalLinks['privacy']['url']) || !empty($legalLinks['terms']['url'])) ? ' · ' : ''; ?>
+                            <a href="<?php echo htmlspecialchars((string) $legalLinks['accessibility']['url'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars((string) $legalLinks['accessibility']['title'], ENT_QUOTES, 'UTF-8'); ?></a>
                         <?php endif; ?>
                     </p>
                 <?php endif; ?>

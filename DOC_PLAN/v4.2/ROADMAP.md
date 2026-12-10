@@ -86,7 +86,7 @@ flowchart LR
 | WP-C1 Modul-Gerüst & Schema v27 | ✅ | Schema v27, 28 `community_*`-Tabellen, Capabilities, Rolle `moderator`, Modul, Einstellungen, Sprachschlüssel und Admin-Katalog ausgeliefert (`TESTS/schema-v27`, `TESTS/community-settings`, `TESTS/user-role-hook`) |
 | WP-C2 Struktur & Rechte | ✅ | PR #2a (#178): `CommunityAccess` (Rechte je Forum mit Vererbung, Forum-Moderatoren, Sperren, Vertrauensstufen P1), Repositories für Kategorien und Foren (`TESTS/community-access`, `TESTS/community-repositories`, Gegenprobe `TESTS/community-mutants`). PR #3 und 4.2.0: Admin „Struktur“ mit Ziehen und Pfeiltasten, Löschen leerer Kategorien und Foren, Benutzergruppen als Subjekt der Rechte-Matrix (`TESTS/community-admin`) |
 | WP-C3 Themen, Beiträge, Gelesen-Status | ✅ | Dienste, Keyset-Listen, öffentliche Routen, Permalinks und Gelesen-Status in 4.2.0 ausgeliefert (`TESTS/community-content`, `TESTS/community-frontend`) |
-| WP-C4 Editor & Rendering | 🟡 | PR #2b (Renderer, `PurifierService`-Profil `community`, Vorschau), PR #4 (visueller Editor: SunEditor mit Markdown-Brücke). 4.2.0: Upload per Auswahl, Ziehen und Einfügen, Live-Vorschau, lokale und Server-Entwürfe (`compose.js`, `DraftService`). Offen: Bilder im visuellen Editor (Einbettung in der Markdown-Ansicht) |
+| WP-C4 Editor & Rendering | ✅ | PR #2b (Renderer, `PurifierService`-Profil `community`, Vorschau), PR #4 (visueller Editor: SunEditor mit Markdown-Brücke). 4.2.0: Upload per Auswahl, Ziehen und Einfügen, Live-Vorschau, lokale und Server-Entwürfe (`compose.js`, `DraftService`). 4.2.11 (42X-05): Bilder eigener Anhänge im visuellen Editor (Upload, Einfügen, Vorschau, Markdown-Quelle, Rechteprüfung), [Nachweis](../v4.2.X/nachweise/42X-05-2026-12-08.md) |
 | WP-C5 Sicherheit, Spam, Captcha, Warteschlange | ✅ | PR #2b (`ContentGuard`: Antispam-Schichten, Wortfilter, Raten, Freigabe-Warteschlange; `TESTS/community-spam`). PR #188: `Security\CaptchaService` (E7) mit `Service\CaptchaGate`; PR #189: `WriteGate` verdrahtet `ContentGuard` im Schreibweg (`TESTS/captcha`, `TESTS/community-captcha`) |
 | WP-C6 Moderation & Meldungen | ✅ | PR #2b und #3 (`ModerationService`, `ReportService`, `BanService`, Admin-Seiten; `TESTS/community-moderation`, `community-sanctions`, `community-admin`) |
 | WP-C7 Interaktion & Mitgliederbereich | ✅ | PR #2b und #4 (Abos, Benachrichtigungen, Reaktionen, Lösung, Ränge, Mitgliederbereich `/member/plugin/community`). 4.2.0: öffentliches Profil `/forum/mitglieder/{id}` (`ProfileService`), Signaturen, „Alles als gelesen markieren“ |
@@ -102,7 +102,7 @@ flowchart LR
 
 ### 6. Eindeutig offener Restumfang
 
-- [ ] WP-C4: Bild-Einbettung im visuellen Editor prüfen bzw. ergänzen.
+- [x] WP-C4: Bild-Einbettung im visuellen Editor prüfen bzw. ergänzen (4.2.11, 42X-05).
 - [ ] WP-C10: Core-Vorlagen gegen das externe `cms-phinit`-Theme integrieren und abnehmen.
 - [ ] WP-C13: MariaDB-Lasttest, CI-Lauf und manuelles Screenreader-Sampling.
 - [ ] WP-C14: P2-Moderation (Vertrauensstufen, Verwarnungen, Zusammenführen/Teilen).

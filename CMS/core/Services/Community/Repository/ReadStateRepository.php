@@ -204,12 +204,14 @@ final class ReadStateRepository extends AbstractRepository
 
     /**
      * ID des ersten veröffentlichten Beitrags eines Themas nach `$afterPostId` („zum ersten ungelesenen Beitrag“); null,
-     * wenn es keinen gibt. Index `idx_community_posts_topic`.
+     * wenn es keinen gibt. Index `idx_community_posts_topic` (Vorgabe für MySQL 8: sonst wählte es den Primärschlüssel ab
+     * `$afterPostId` und filterte das Thema, in einem älteren Thema über alle jüngeren Beiträge der Tabelle; TMP-AP10-5).
      */
     public function firstUnread(int $topicId, int $afterPostId): ?int
     {
+        $posts = $this->table(self::POSTS);
         $id = $this->fetchValue(
-            'SELECT id FROM ' . $this->table(self::POSTS) . " WHERE topic_id = ? AND status = 'published' AND id > ? ORDER BY id ASC LIMIT 1",
+            "SELECT id FROM {$posts}" . self::forceIndex('idx_community_posts_topic') . " WHERE topic_id = ? AND status = 'published' AND id > ? ORDER BY id ASC LIMIT 1",
             [$topicId, max(0, $afterPostId)]
         );
 

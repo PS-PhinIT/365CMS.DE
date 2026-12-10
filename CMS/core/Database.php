@@ -124,9 +124,12 @@ class Database implements DatabaseInterface
      * Create required tables (Public wrapper for repair)
      * H-10: Delegiert an MigrationManager
      */
-    public function repairTables(): void
+    /**
+     * @return list<string> unerwartete Fehler der Migrationsschritte (leer = ohne Fehler), siehe MigrationManager::failures()
+     */
+    public function repairTables(): array
     {
-        (new MigrationManager($this))->repairTables();
+        return (new MigrationManager($this))->repairTables();
     }
 
 
@@ -203,6 +206,12 @@ class Database implements DatabaseInterface
             if (class_exists(Services\SettingsService::class, false)) {
                 Services\SettingsService::flushGroupCache();
             }
+        }
+
+        // Audit 4.2.0 (AP-12.1): Rechte je Rolle sind je Anfrage gemerkt (cms_load_role_capabilities()); jede Änderung verwirft sie.
+        if (preg_match('/`?' . preg_quote($this->prefix, '/') . 'role_permissions`?(?![a-z0-9_])/i', $sql) === 1
+            && function_exists('cms_flush_role_capability_cache')) {
+            \cms_flush_role_capability_cache();
         }
 
         // RSS-Feed-Cache (Services\FeedService::serveRssFeed) auch bei Massenänderungen und Taxonomie-Pflege

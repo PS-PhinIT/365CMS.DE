@@ -11,6 +11,7 @@ namespace CMS\Services\Media\Usage;
 
 use CMS\Database;
 use CMS\Services\Media\MediaReferenceExtractor;
+use CMS\Services\Media\MediaReferenceTitles;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -19,7 +20,7 @@ if (!defined('ABSPATH')) {
 /**
  * Beiträge und Seiten: Beitragsbild, Inhalt (DE/EN, Editor.js oder HTML), Auszug.
  */
-final class ContentTableReferenceExtractor implements MediaReferenceExtractor
+final class ContentTableReferenceExtractor implements MediaReferenceExtractor, MediaReferenceTitles
 {
     public function __construct(
         private readonly string $type,
@@ -85,6 +86,38 @@ final class ContentTableReferenceExtractor implements MediaReferenceExtractor
                 ['context' => 'content_en', 'value' => (string) ($row->excerpt_en ?? '')],
             ],
         ];
+    }
+
+    /**
+     * Audit 4.2.0 (AP-12.1): nur Titel und Slug vieler Inhalte in einer Abfrage, ohne Inhaltsspalten.
+     *
+     * @param list<int> $ids
+     * @return array<int, array{title:string, edit_url:string}>
+     */
+    public function describeMany(array $ids): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0)));
+        if ($ids === []) {
+            return [];
+        }
+
+        $db = Database::instance();
+        $described = [];
+        foreach (array_chunk($ids, 500) as $chunk) {
+            $rows = $db->get_results(
+                "SELECT id, title, slug FROM {$db->getPrefix()}{$this->table} WHERE id IN (" . implode(',', array_fill(0, count($chunk), '?')) . ')',
+                $chunk
+            ) ?: [];
+            foreach ($rows as $row) {
+                $id = (int) $row->id;
+                $described[$id] = [
+                    'title' => self::title((string) ($row->title ?? ''), (string) ($row->slug ?? ''), $this->label, $id),
+                    'edit_url' => $this->editUrl . $id,
+                ];
+            }
+        }
+
+        return $described;
     }
 
     public static function title(string $title, string $slug, string $label, int $id): string

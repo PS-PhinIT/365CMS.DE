@@ -706,8 +706,10 @@ T::run('Inhalts-Repositories (PR #2b): Spaltenlisten, einzige Lesestelle von ip_
     $source = rSource('core/Services/Community/Repository/PostRepository.php');
     T::same(1, substr_count($source, "'SELECT id, ip_hash FROM '"), 'die Lesestelle ist ipHashes()');
 
+    $subscriptions = rSource('core/Services/Community/Repository/SubscriptionRepository.php');
+    T::check(str_contains($subscriptions, '\'SELECT user_id, notified_at FROM \' . $this->table(self::SUBSCRIPTIONS) . self::forceIndex(\'idx_community_subscriptions_target\')'), 'Empfänger eines Ziels nur über idx_community_subscriptions_target (MySQL 8 nahm für Folgeseiten den Primärschlüssel, TMP-AP10-11)');
     $topics = rSource('core/Services/Community/Repository/TopicRepository.php');
-    T::check(str_contains($topics, "SELECT id, last_post_at FROM {\$table} WHERE forum_id = ? AND status = ? AND is_pinned = 0"), 'listForum bleibt zweistufig (erst id und last_post_at über den Index, dann die Zeilen; HANDOFF §2 Nr. 10)');
+    T::check(str_contains($topics, "\"SELECT id, last_post_at FROM {\$table}\" . self::forceIndex('idx_community_topics_forum_list') . \" WHERE forum_id = ? AND status = ? AND is_pinned = 0"), 'listForum bleibt zweistufig (erst id und last_post_at über den Index, dann die Zeilen; HANDOFF §2 Nr. 10), Indexvorgabe für MySQL 8 (TMP-AP10-5)');
     $catalog = require dirname(__DIR__) . '/community-mutants/catalog-2b-repo-content.php';
     foreach ($catalog as $name => $row) {
         T::same(1, substr_count(rSource($row[0]), $row[1]), 'Pflichtschreibweise der Mutante ' . $name . ' steht genau einmal in ' . basename($row[0]));

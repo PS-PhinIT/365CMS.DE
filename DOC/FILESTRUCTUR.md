@@ -51,7 +51,7 @@ Verified top-level entries of this repository:
 | `SCREENSHOTS/` | directory | screenshots |
 | `.github/` | directory | `CODEOWNERS`, `SECURITY`, `dependabot.yml`, `workflows/security.yml`, `deps/` (dependency manifests for the scans) |
 | `.oss-scanner/` | directory | `Dockerfile`, `threat_model.md` |
-| `LICENSE` | file | licence |
+| `LICENSE` | file | licence (AGPL-3.0-or-later); third-party licences in `CMS/THIRD-PARTY-NOTICES.md` |
 | `README.md` | file | public project README |
 | `Changelog.md` | file | project changelog |
 | `CODE_OF_CONDUCT.md` | file | code of conduct |
@@ -73,7 +73,7 @@ Verifizierte Top-Level-Einträge dieses Repositories:
 | `SCREENSHOTS/` | Verzeichnis | Screenshots |
 | `.github/` | Verzeichnis | `CODEOWNERS`, `SECURITY`, `dependabot.yml`, `workflows/security.yml`, `deps/` (Abhängigkeitsmanifeste für die Scans) |
 | `.oss-scanner/` | Verzeichnis | `Dockerfile`, `threat_model.md` |
-| `LICENSE` | Datei | Lizenz |
+| `LICENSE` | Datei | Lizenz (AGPL-3.0-or-later); Fremdlizenzen in `CMS/THIRD-PARTY-NOTICES.md` |
 | `README.md` | Datei | öffentliches Projekt-README |
 | `Changelog.md` | Datei | Projekt-Changelog |
 | `CODE_OF_CONDUCT.md` | Datei | Verhaltenskodex |

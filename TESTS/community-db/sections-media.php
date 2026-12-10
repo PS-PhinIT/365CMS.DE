@@ -6,6 +6,10 @@
  *  race-upload-quota  6 Prozesse eines Mitglieds am Tageskontingent 3, je ein Upload: genau 3 Zeilen und 3 Dateien, die übrigen
  *                     `trust_limit`, keine Zwischendatei, kein `db_error`; drei Runden. Die Tageszählung in der Transaktion wartet je
  *                     Prozess 100 ms, damit ein Kontingent ohne Statistiksperre sicher überschritten würde (Mutante `upload-quota-unlocked`).
+ *  race-claim-same    (Audit 4.2.0 AP-06.6) 4 Prozesse antworten mit demselben verwaisten Anhang: genau eine Antwort angenommen, der
+ *                     Anhang hängt an ihr, abgelehnte Antworten legen keinen Beitrag an; drei Runden. Aktion `media.reply-attach`.
+ *  race-claim-purge   (Audit 4.2.0 AP-06.6) Antwort mit einem über 24 Stunden alten verwaisten Anhang gleichzeitig mit `purgeOrphans()`
+ *                     (Start um 0 bis 140 ms versetzt): angenommen ⇒ zugeordnet und Datei vorhanden, abgelehnt ⇒ Zeile und Datei entfernt.
  *  media-bulk-api     Mengen-API `readableForumIds()` = `can(read)` je Forum für Gast, Mitglied, Gruppe, Forum-Moderator, globale Moderation
  *                     und Admin, bei 50 und 200 Foren mit Rechte-Zeilen, Unterforen, verborgenen Foren und Kategorien; Abfragezahl je
  *                     Aufruf höchstens 10 und unabhängig von der Forenzahl.
@@ -114,7 +118,98 @@ cdbSection('race-upload-quota', 'race-upload-quota: 6 gleichzeitige Uploads am T
     $db->dispose();
 });
 
-cdbSection('media-bulk-api', 'media-bulk-api: readableForumIds() = can(read) je Forum, höchstens 10 Abfragen unabhängig von der Forenzahl (medien §2.8)', static function (): void {
+/**
+ * Verwaister Textanhang eines Mitglieds mit Datei unter `$dir` (Audit 4.2.0 AP-06.6). `$age`: Alter in Sekunden.
+ *
+ * @return array{id: int, path: string}
+ */
+function cdbMediaOrphan(MariaDbTestDatabase $db, int $user, string $dir, int $age): array
+{
+    $hex = bin2hex(random_bytes(16));
+    $relative = gmdate('Y/m') . '/' . $hex . '.txt';
+    @mkdir($dir . '/' . gmdate('Y/m'), 0700, true);
+    file_put_contents($dir . '/' . $relative, "Anhang\n");
+    $db->getPdo()->prepare('INSERT INTO cms_community_attachments (post_id, user_id, storage_path, original_name, mime_type, extension, file_size, sha256, has_preview, upload_token, created_at)
+        VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)')->execute([$user, $relative, 'a.txt', 'text/plain', 'txt', 7, str_repeat('0', 64), $hex, gmdate('Y-m-d H:i:s', time() - $age)]);
+
+    return ['id' => (int) $db->getPdo()->lastInsertId(), 'path' => $dir . '/' . $relative];
+}
+
+cdbSection('race-claim-same', 'race-claim-same: vier gleichzeitige Antworten mit demselben verwaisten Anhang ordnen ihn genau einmal zu (Audit 4.2.0 AP-06.6)', static function (): void {
+    $db = MariaDbTestDatabase::create();
+    $forum = $db->forum();
+    $problems = [];
+    $summary = [];
+    foreach ([1, 2, 3] as $round) {
+        $user = $db->user();
+        $topic = $db->topic(['forum' => $forum, 'user' => $user]);
+        $dir = sys_get_temp_dir() . '/cms-cdb-claim-' . getmypid() . '-' . $round;
+        cdbMediaRemoveTree($dir);
+        $orphan = cdbMediaOrphan($db, $user, $dir, 60);
+        $postsBefore = (int) cdbScalar($db, 'SELECT COUNT(*) FROM cms_community_posts WHERE topic_id = ?', [$topic]);
+        $jobs = [];
+        for ($i = 0; $i < 4; $i++) {
+            $jobs[] = ['action' => 'media.reply-attach', 'settings' => CDB_NOLIMIT_SETTINGS + ['attachment_types' => ['txt' => 1]], 'args' => ['user' => $user, 'topic' => $topic, 'ids' => [$orphan['id']], 'body' => 'Antwort ' . $i . ' mit Anhang']];
+        }
+        $results = cdbRace($db, $jobs);
+        array_push($problems, ...cdbProcessProblems($results));
+        $winners = array_values(array_filter($results, static fn (array $r): bool => ($r['result']['success'] ?? null) === true));
+        $errors = array_values(array_unique(array_map(static fn (array $r): string => (string) ($r['result']['error'] ?? ''), array_filter($results, static fn (array $r): bool => ($r['result']['success'] ?? null) !== true))));
+        $postId = (int) cdbScalar($db, 'SELECT post_id FROM cms_community_attachments WHERE id = ?', [$orphan['id']]);
+        $postsAfter = (int) cdbScalar($db, 'SELECT COUNT(*) FROM cms_community_posts WHERE topic_id = ?', [$topic]);
+        $summary[] = count($winners) . ' angenommen, abgelehnt mit ' . implode('/', $errors);
+        T::same(1, count($winners), 'Runde ' . $round . ': genau eine Antwort mit dem Anhang angenommen');
+        T::same((int) ($winners[0]['result']['post_id'] ?? -1), $postId, 'Runde ' . $round . ': der Anhang hängt an genau dieser Antwort');
+        T::same($postsBefore + 1, $postsAfter, 'Runde ' . $round . ': abgelehnte Antworten legen keinen Beitrag an');
+        T::check(is_file($orphan['path']), 'Runde ' . $round . ': Datei bleibt');
+        cdbMediaRemoveTree($dir);
+    }
+    T::same([], $problems, 'keine Ausnahme, kein db_error, keine offene Transaktion');
+    T::info('race-claim-same (4 Prozesse, ein Anhang): ' . implode('; ', $summary));
+    $db->dispose();
+});
+
+cdbSection('race-claim-purge', 'race-claim-purge: Zuordnung und Aufräumen nach 24 Stunden gleichzeitig: entweder zugeordnet mit Datei oder ganz entfernt (Audit 4.2.0 AP-06.6)', static function (): void {
+    $db = MariaDbTestDatabase::create();
+    $forum = $db->forum();
+    $problems = [];
+    $outcomes = ['zugeordnet' => 0, 'entfernt' => 0];
+    // Das Aufräumen startet je Runde später (0 bis 140 ms), damit beide Reihenfolgen vorkommen.
+    for ($round = 1; $round <= 8; $round++) {
+        $user = $db->user();
+        $topic = $db->topic(['forum' => $forum, 'user' => $user]);
+        $dir = sys_get_temp_dir() . '/cms-cdb-purge-' . getmypid() . '-' . $round;
+        cdbMediaRemoveTree($dir);
+        // Älter als 24 Stunden: Das Aufräumen darf ihn entfernen, solange er verwaist ist.
+        $orphan = cdbMediaOrphan($db, $user, $dir, AttachmentService::ORPHAN_SECONDS + 3600);
+        $settings = CDB_NOLIMIT_SETTINGS + ['attachment_types' => ['txt' => 1]];
+        $jobs = [
+            ['action' => 'media.reply-attach', 'settings' => $settings, 'args' => ['user' => $user, 'topic' => $topic, 'ids' => [$orphan['id']], 'body' => 'Antwort in Runde ' . $round]],
+            ['action' => 'media.purge', 'settings' => $settings, 'args' => ['dir' => $dir, 'now' => time(), 'delay_ms' => ($round - 1) * 20]],
+        ];
+        $results = cdbRace($db, $jobs);
+        array_push($problems, ...cdbProcessProblems($results));
+        $reply = array_values(array_filter($results, static fn (array $r): bool => array_key_exists('post_id', (array) ($r['result'] ?? [])) || isset($r['result']['error'])))[0]['result'] ?? [];
+        $row = $db->getPdo()->query('SELECT post_id FROM cms_community_attachments WHERE id = ' . $orphan['id'])->fetch(\PDO::FETCH_ASSOC);
+        $file = is_file($orphan['path']);
+        if (($reply['success'] ?? null) === true) {
+            $outcomes['zugeordnet']++;
+            T::same([(int) $reply['post_id'], true], [(int) ($row['post_id'] ?? 0), $file], 'Runde ' . $round . ': Antwort angenommen, Anhang zugeordnet und Datei vorhanden');
+        } else {
+            $outcomes['entfernt']++;
+            T::same([false, false], [$row !== false, $file], 'Runde ' . $round . ': Antwort abgelehnt (' . ($reply['error'] ?? '?') . '), Zeile und Datei entfernt');
+        }
+        cdbMediaRemoveTree($dir);
+    }
+    T::same([], $problems, 'keine Ausnahme, kein db_error, keine offene Transaktion');
+    T::info('race-claim-purge (8 Runden): ' . $outcomes['zugeordnet'] . ' zugeordnet, ' . $outcomes['entfernt'] . ' entfernt');
+    if ($outcomes['zugeordnet'] === 0 || $outcomes['entfernt'] === 0) {
+        T::info('race-claim-purge: in diesem Lauf nur eine Reihenfolge beobachtet (Zeitverhalten des Servers)');
+    }
+    $db->dispose();
+});
+
+cdbSection('media-bulk-api','media-bulk-api: readableForumIds() = can(read) je Forum, höchstens 10 Abfragen unabhängig von der Forenzahl (medien §2.8)', static function (): void {
     $counts = [];
     foreach ([50, 200] as $size) {
         $db = MariaDbTestDatabase::create();

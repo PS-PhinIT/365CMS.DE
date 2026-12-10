@@ -26,6 +26,9 @@ final class S3Client
     public const MAX_PARTS = 10000;
     public const PART_ATTEMPTS = 3;
     private const MAX_XML_BYTES = 5 * 1024 * 1024;
+    /** Zeitlimit je Anfrage in Sekunden: Grundwert, Zuschlag je 64 KB Nutzlast, Obergrenze (siehe requestTimeout()). */
+    public const TIMEOUT_BASE = 30;
+    public const TIMEOUT_MAX = 300;
 
     /** @var \Closure(string, string, array<string, string>, ?string): array{success: bool, status: int, headers: array<string, string>, body: string, error?: string} */
     private \Closure $transport;
@@ -282,6 +285,19 @@ final class S3Client
         return $xml instanceof \SimpleXMLElement ? $xml : null;
     }
 
+    /**
+     * Zeitlimit für eine Anfrage nach Größe der Nutzlast.
+     *
+     * Audit 4.2.0 (AP-20, TMP-AP20-4): Bisher galten für jede Anfrage 300 s, auch für HEAD, DELETE, Listen, den Beginn
+     * eines Multipart-Uploads und den Verbindungstest. Ein Speicher, der die Verbindung annimmt und nicht antwortet,
+     * hielt so den Admin-Request („Verbindung prüfen“, Backup anlegen mit Offsite-Kopie) fünf Minuten fest. Jetzt
+     * 30 s plus 1 s je 64 KB Nutzlast (mindestens 64 KB/s), höchstens 300 s: Teile ab etwa 17 MB behalten 300 s.
+     */
+    public static function requestTimeout(?string $body): int
+    {
+        return min(self::TIMEOUT_MAX, self::TIMEOUT_BASE + intdiv(strlen((string) $body), 65536));
+    }
+
     // ── Intern ──────────────────────────────────────────────────────────────────────────────────────────────────
 
     /**
@@ -334,7 +350,7 @@ final class S3Client
                 }
                 $lines[] = $name . ': ' . $value;
             }
-            $options = ['headers' => $lines, 'timeout' => 300, 'connectTimeout' => 10, 'maxBytes' => self::MAX_XML_BYTES];
+            $options = ['headers' => $lines, 'timeout' => self::requestTimeout($body), 'connectTimeout' => 10, 'maxBytes' => self::MAX_XML_BYTES];
             if ($config->allowPrivateHost) {
                 $options['allowedPrivateHosts'] = [$config->hostname()];
             }

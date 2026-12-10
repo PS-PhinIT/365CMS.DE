@@ -7,7 +7,7 @@
  *
  * Konfiguration über Konstanten in config/app.php:
  *   LDAP_HOST, LDAP_PORT, LDAP_BASE_DN, LDAP_USERNAME, LDAP_PASSWORD,
- *   LDAP_USE_SSL, LDAP_USE_TLS, LDAP_FILTER, LDAP_DEFAULT_ROLE
+ *   LDAP_USE_SSL (ldaps), LDAP_USE_TLS (StartTLS), LDAP_FILTER, LDAP_DEFAULT_ROLE, optional LDAP_TIMEOUT (Sekunden)
  *
  * @package CMSv2\Core\Auth\LDAP
  */
@@ -27,6 +27,9 @@ use LdapRecord\Auth\BindException;
 
 final class LdapAuthProvider
 {
+    /** Sekunden für Verbindungsaufbau und jede synchrone LDAP-Operation (überschreibbar mit `LDAP_TIMEOUT`, 1 bis 60). */
+    public const DEFAULT_TIMEOUT = 5;
+
     private static ?self $instance = null;
 
     private ?Connection $connection = null;
@@ -135,7 +138,25 @@ final class LdapAuthProvider
         }
 
         // Bestehenden Benutzer suchen (via E-Mail oder LDAP-Meta)
-        $existingUserId = $this->findExistingUserId($email, (string)($ldapUser['dn'] ?? ''));
+        $existing = $this->findExistingUser($email, (string)($ldapUser['dn'] ?? ''));
+        $existingUserId = $existing['id'] ?? null;
+
+        // Über die E-Mail-Adresse nur unprivilegierte Konten ohne andere Verzeichniszuordnung übernehmen
+        // (wie die automatische Verknüpfung bei Entra-SSO). Sonst bestimmte ein Verzeichniseintrag mit der
+        // Adresse eines lokalen Admins, wessen Konto er übernimmt.
+        if ($existing !== null && $existing['via'] === 'email'
+            && !self::mayAdoptByEmail($existing['role'], $existing['ldap_dn'])) {
+            \CMS\Logger::instance()->withChannel('ldap')->warning('LDAP user sync skipped: e-mail matches a privileged or differently linked local account.', [
+                'user_id' => $existing['id'],
+                'ldap_dn' => (string) ($ldapUser['dn'] ?? ''),
+            ]);
+            return [
+                'success' => false,
+                'action' => 'skipped',
+                'user_id' => null,
+                'message' => 'LDAP-Eintrag übersprungen: Die E-Mail-Adresse gehört zu einem lokalen Konto mit erweiterten Rechten oder einer anderen Verzeichniszuordnung.',
+            ];
+        }
 
         if ($existingUserId !== null) {
             // Nur Name aktualisieren
@@ -370,19 +391,58 @@ final class LdapAuthProvider
             return $this->connection;
         }
 
-        $config = [
-            'hosts'    => [LDAP_HOST],
-            'port'     => defined('LDAP_PORT')     ? (int)LDAP_PORT     : 389,
-            'base_dn'  => LDAP_BASE_DN,
-            'username' => defined('LDAP_USERNAME')  ? LDAP_USERNAME      : '',
-            'password' => defined('LDAP_PASSWORD')  ? LDAP_PASSWORD      : '',
-            'use_ssl'  => defined('LDAP_USE_SSL')   ? (bool)LDAP_USE_SSL : false,
-            'use_tls'  => defined('LDAP_USE_TLS')   ? (bool)LDAP_USE_TLS : true,
-        ];
-
-        $this->connection = new Connection($config);
+        $this->connection = new Connection(self::connectionConfig());
 
         return $this->connection;
+    }
+
+    /**
+     * Konfiguration für LdapRecord\Connection aus den Konstanten `LDAP_*`.
+     *
+     * Audit 4.2.0 (AP-20, TMP-AP20-3): LdapRecord 3 kennt `use_tls` (ldaps://) und `use_starttls`; der bisherige
+     * Schlüssel `use_ssl` ließ den Konstruktor mit „Option use_ssl does not exist“ scheitern, LDAP-Test und
+     * Erstsynchronisierung brachen deshalb immer ab. `LDAP_USE_SSL` wählt ldaps, sonst `LDAP_USE_TLS` StartTLS.
+     * `timeout` begrenzt den Verbindungsaufbau, `LDAP_OPT_TIMEOUT` jede synchrone Operation (StartTLS, Bind, Suche),
+     * damit ein Server, der die Verbindung annimmt und nicht antwortet, den Admin-Request nicht unbegrenzt festhält.
+     *
+     * @return array<string, mixed>
+     */
+    public static function connectionConfig(): array
+    {
+        $ssl = defined('LDAP_USE_SSL') && (bool) LDAP_USE_SSL;
+        $timeout = defined('LDAP_TIMEOUT') ? max(1, min(60, (int) LDAP_TIMEOUT)) : self::DEFAULT_TIMEOUT;
+        $options = [];
+        if (defined('LDAP_OPT_TIMEOUT')) {
+            $options[LDAP_OPT_TIMEOUT] = $timeout;
+        }
+
+        return [
+            'hosts'        => [LDAP_HOST],
+            'port'         => defined('LDAP_PORT') ? (int) LDAP_PORT : ($ssl ? 636 : 389),
+            'base_dn'      => LDAP_BASE_DN,
+            'username'     => defined('LDAP_USERNAME') ? LDAP_USERNAME : '',
+            'password'     => defined('LDAP_PASSWORD') ? LDAP_PASSWORD : '',
+        ] + self::transportOptions($ssl, defined('LDAP_USE_TLS') ? (bool) LDAP_USE_TLS : true) + [
+            'timeout'      => $timeout,
+            'options'      => $options,
+        ];
+    }
+
+    /**
+     * Übersetzt die CMS-Schalter in die Optionen der gebündelten LdapRecord-Fassung (Audit AP-01, TMP-AP01-5; AP-20, TMP-AP20-3).
+     *
+     * LdapRecord kennt kein `use_ssl` mehr (die Verbindung scheiterte sonst mit „Option use_ssl does not exist“):
+     * `use_tls` bedeutet dort ldaps://, `use_starttls` die Aufwertung einer ldap://-Verbindung.
+     * `LDAP_USE_SSL` steht im CMS für ldaps://, `LDAP_USE_TLS` für StartTLS.
+     *
+     * @return array{use_tls: bool, use_starttls: bool}
+     */
+    public static function transportOptions(bool $useSsl, bool $useStartTls): array
+    {
+        return [
+            'use_tls' => $useSsl,
+            'use_starttls' => !$useSsl && $useStartTls,
+        ];
     }
 
     // ── Hilfsmethoden ────────────────────────────────────────────────────────
@@ -407,7 +467,20 @@ final class LdapAuthProvider
         return (string)$value;
     }
 
-    private function findExistingUserId(string $email, string $dn): ?int
+    /**
+     * Darf ein über die E-Mail-Adresse gefundenes lokales Konto dem Verzeichniseintrag zugeordnet werden?
+     * Nicht bei Rollen mit erweiterten Rechten und nicht, wenn das Konto schon einem anderen DN zugeordnet ist.
+     */
+    public static function mayAdoptByEmail(string $role, string $linkedDn): bool
+    {
+        return $linkedDn === ''
+            && !in_array(strtolower(trim($role)), \CMS\Auth\SSO\IdentityLinker::PRIVILEGED_ROLES, true);
+    }
+
+    /**
+     * @return array{id: int, via: string, role: string, ldap_dn: string}|null
+     */
+    private function findExistingUser(string $email, string $dn): ?array
     {
         $db = Database::instance();
         $prefix = $db->getPrefix();
@@ -419,17 +492,27 @@ final class LdapAuthProvider
             $stmt->execute([$dn]);
             $metaRow = $stmt->fetch();
             if ($metaRow && isset($metaRow->user_id)) {
-                return (int)$metaRow->user_id;
+                return ['id' => (int)$metaRow->user_id, 'via' => 'dn', 'role' => '', 'ldap_dn' => $dn];
             }
         }
 
         $stmt = $db->prepare(
-            "SELECT id FROM {$prefix}users WHERE email = ? LIMIT 1"
+            "SELECT u.id, u.role, m.meta_value AS ldap_dn FROM {$prefix}users u
+             LEFT JOIN {$prefix}user_meta m ON m.user_id = u.id AND m.meta_key = 'ldap_dn'
+             WHERE u.email = ? LIMIT 1"
         );
         $stmt->execute([$email]);
         $userRow = $stmt->fetch();
+        if (!$userRow || !isset($userRow->id)) {
+            return null;
+        }
 
-        return $userRow && isset($userRow->id) ? (int)$userRow->id : null;
+        return [
+            'id' => (int)$userRow->id,
+            'via' => 'email',
+            'role' => (string)($userRow->role ?? ''),
+            'ldap_dn' => (string)($userRow->ldap_dn ?? ''),
+        ];
     }
 
     private function buildDirectorySyncFilter(): string

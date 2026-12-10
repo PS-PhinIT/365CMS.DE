@@ -105,7 +105,7 @@ $step = static function (string $db, string $action, string $name = '', array $o
 };
 
 /**
- * Inhalt einer Datenbank: je Tabelle Struktur (SHOW CREATE TABLE ohne AUTO_INCREMENT-Zähler) und alle Zeilen (in UTC,
+ * Inhalt einer Datenbank: je Tabelle Struktur (SHOW CREATE TABLE ohne AUTO_INCREMENT-Zähler, Spalten-Zeichensatz über COLLATE) und alle Zeilen (in UTC,
  * jeder Wert hexadezimal, NULL unterscheidbar), sortiert. Die Protokollzeilen `backup_log_*` schreibt der Dienst erst
  * nach dem Dump; sie bleiben außen vor.
  *
@@ -126,7 +126,10 @@ $snapshot = static function (string $db) use ($host, $user, $pass): array {
         $where = $table === 'cms_settings' ? " WHERE option_name NOT LIKE 'backup\\_log\\_%'" : '';
         $rows = array_map(static fn (array $row): string => (string) json_encode($row), $pdo->query("SELECT {$select} FROM {$quoted}{$where}")->fetchAll(PDO::FETCH_NUM));
         sort($rows);
-        $tables[(string) $table] = ['create' => (string) preg_replace('/ AUTO_INCREMENT=\d+/', '', $create), 'rows' => $rows];
+        // MySQL 8.0 schreibt bei Spalten zusätzlich `CHARACTER SET x` vor dasselbe `COLLATE`, wenn die Standard-Kollation der
+        // Datenbank abweicht (Wiederherstellung in eine frisch angelegte Datenbank); Zeichensatz und Kollation sind gleich.
+        $create = (string) preg_replace(['/ AUTO_INCREMENT=\d+/', '/ CHARACTER SET \w+ COLLATE /'], ['', ' COLLATE '], $create);
+        $tables[(string) $table] = ['create' => $create, 'rows' => $rows];
     }
     ksort($tables);
 

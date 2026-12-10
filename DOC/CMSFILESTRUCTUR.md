@@ -102,14 +102,15 @@ Verified files in `CMS/`:
 - `cron.php`
 - `index.php`
 - `install.php`
-- `LICENSE`
+- `LICENSE` (AGPL-3.0-or-later)
 - `orders.php`
+- `THIRD-PARTY-NOTICES.md` (Lizenzen der eingebundenen Komponenten / third-party licences)
 - `update.json`
 - `update.php`
 
 Not versioned / nicht versioniert: `robots.txt`, written at runtime when saved under SEO → Sitemap & robots.txt / wird zur Laufzeit erzeugt, wenn sie unter SEO → Sitemap & robots.txt gespeichert wird.
 
-Versioned directories at this level: `admin`, `assets`, `backups`, `config`, `core`, `includes`, `install`, `lang`, `logs`, `member`, `plugins`, `themes`, `uploads`, `vendor`, `views`. `cache/` can be created at runtime.
+Versioned directories at this level: `admin`, `assets`, `backups`, `config`, `core`, `includes`, `install`, `lang`, `licenses`, `logs`, `member`, `plugins`, `themes`, `uploads`, `vendor`, `views`. `cache/` can be created at runtime.
 
 ---
 
@@ -182,7 +183,7 @@ Identität, Medien, Redaktion, Betrieb / Identity, media, editorial, operations:
 
 - `Services/Community/` (community module / Community-Modul, 4.2.0): `Support/` (settings, capabilities, URLs, rendering, cursor, transaction and read-scope helpers), `Repository/` (categories, forums, topics, posts, read states, members, bans, reports, subscriptions, reactions, attachments, drafts, trash and search), `Service/` (access, writing, moderation, sanctions, notifications, reactions, ranks, uploads, drafts, profiles, search and media extraction), and `Http/` (`PublicController`, `ComposeController`, `AttachmentController`, `ApiController`). Root integration files include `CommunityContentProvider`, `CommunityLegal`, `CommunityMemberSection`, `CommunityPrivacy` and `CommunityRetention`. Betrieb und Architektur: [admin/community/README.md](admin/community/README.md), [member/COMMUNITY.md](member/COMMUNITY.md).
 - `Services/Security/`, `PasswordPolicyService.php` (password policy, history, maximum age / Passwort-Richtlinie, Historie, Höchstalter), `MfaEnforcementService.php` (role-based MFA enforcement / rollenbasierter MFA-Zwang; gate: `Router::enforceAccountGates()`), `UpdateSignatureVerifier.php`, `UpdateTrustAnchors.php` (signed core update packages, trust anchors / signierte Core-Update-Pakete, Vertrauensanker, 4.2.9)
-- `Services/Media/` additions, `AvifDerivativeService.php`, `AvifRegenerationService.php` (AVIF), `ImageOrientation.php` (EXIF orientation for GD output / EXIF-Ausrichtung für GD-Ausgaben), `ImagePixelLimit.php` (pixel limit before decoding / Pixelgrenze vor dem Dekodieren), `ImageMetadataStripper.php` (`strip_exif` without re-encoding / ohne Neukodierung), `MediaUsageIndex.php`, `MediaUsageRebuildService.php`, `MediaUsageStoreInterface.php`, `DatabaseMediaUsageStore.php`, `MediaPathNormalizer.php`, `MediaReferenceExtractor.php` (interface) and `Usage/` (`ContentTableReferenceExtractor`, `DownloadReferenceExtractor`, `FormReferenceExtractor`, `HubSiteReferenceExtractor`, `ThemeReferenceExtractor`)
+- `Services/Media/` additions, `AvifDerivativeService.php`, `AvifRegenerationService.php` (AVIF), `ImageOrientation.php` (EXIF orientation for GD output / EXIF-Ausrichtung für GD-Ausgaben), `ImagePixelLimit.php` (pixel limit before decoding / Pixelgrenze vor dem Dekodieren), `ImageMetadataStripper.php` (`strip_exif` without re-encoding / ohne Neukodierung), `MediaUsageIndex.php`, `MediaUsageRebuildService.php`, `MediaUsageStoreInterface.php`, `DatabaseMediaUsageStore.php`, `MediaPathNormalizer.php`, `MediaReferenceExtractor.php` (interface), `MediaReferenceTitles.php` (optional interface: titles of many items in one query / Titel vieler Inhalte in einer Abfrage) and `Usage/` (`ContentTableReferenceExtractor`, `DownloadReferenceExtractor`, `FormReferenceExtractor`, `HubSiteReferenceExtractor`, `ThemeReferenceExtractor`)
 - `Services/Content/`, `ContentStatus.php` (status values incl. `pending`), `ContentWorkflow.php` (four-eyes review, preview links / Vier-Augen-Prinzip, Vorschau-Links), `ContentExpiryService.php` (expiry and review reminders / Ablauf und Wiedervorlage)
 - `Services/ReusableBlocks/`, `ReusableBlock.php`, `ReusableBlockService.php`, `ReusableBlockMediaExtractor.php` (EditorJS block templates / EditorJS Block Vorlagen)
 - `Services/Backup/`, `OffsiteBackupService.php`, `S3Client.php`, `S3Config.php`, `SigV4Signer.php` (S3-compatible offsite backups / S3-kompatible Offsite-Backups)
@@ -432,7 +433,7 @@ ES modules without build step / ES-Module ohne Build-Schritt (since/seit 4.0.0):
 
 - `admin-shell/`: `api.js`, `dom.js`, `drawer.js`, `recent-links.js`, `shell.js`, `sidebar.js`, `site-switcher.js`, `toolbar.js`, `user-menu.js`
 - `captcha/`: `captcha.js` (proof-of-work widget of the core captcha service, solves SHA-256 in the browser and hides the arithmetic alternative while it works / Proof-of-Work-Widget des Captcha-Dienstes, löst SHA-256 im Browser und blendet die Rechenaufgabe aus, solange es arbeitet)
-- `community/`: `community.js` (reactions, subscription, report, moderation, solution, preview of the forum / Reaktionen, Abo, Melden, Moderation, Lösung, Vorschau), `editor.js` (visual editor with SunEditor in the write form / visueller Editor im Schreibformular), `md-bridge.js` (HTML → Markdown bridge / Brücke HTML → Markdown), `compose.js` (attachments by file selection, drag & drop and paste, live preview, local and server drafts in the write form / Anhänge per Dateiauswahl, Ziehen und Einfügen, Live-Vorschau, lokale und Server-Entwürfe im Schreibformular)
+- `community/`: `community.js` (reactions, subscription, report, moderation, solution, preview of the forum / Reaktionen, Abo, Melden, Moderation, Lösung, Vorschau), `editor.js` (visual editor with SunEditor in the write form, incl. images of own attachments / visueller Editor im Schreibformular, mit Bildern eigener Anhänge), `md-bridge.js` (HTML → Markdown bridge / Brücke HTML → Markdown), `compose.js` (attachments by file selection, drag & drop and paste, live preview, local and server drafts in the write form / Anhänge per Dateiauswahl, Ziehen und Einfügen, Live-Vorschau, lokale und Server-Entwürfe im Schreibformular)
 - `editor-blocks/`: `block-preview.js`, `download-block.js`, `form-block.js`, `reusable-block.js` (Block „Vorlagen“)
 - `member/`: `media.js`, `passkey.js`, `uploads.js` (loaded on demand by `member-dashboard.js` / bei Bedarf von `member-dashboard.js` geladen)
 - `post-editor/`: `autosave.js`, `checklist.js`, `dialog.js`, `editor.js`, `focus-mode.js`, `revisions.js`

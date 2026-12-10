@@ -256,9 +256,9 @@ Vorgesehen, in 4.2.0 nicht ausgelöst (P2): Name, Konstante und Signatur stehen 
 | `cms_backup_offsite_failed` | Action | `string $backupName, string $error`; Offsite-Kopie fehlgeschlagen, Fehler ohne Zugangsdaten |
 | `cms_content_status_changed` | Action | `string $type, int $id, string $from, string $to, int $userId`; jeder Statuswechsel von Beiträgen/Seiten beim Speichern, in der Freigabe und in Sammelaktionen |
 | `cms_webhook_event` | Filter | `array<string,string> $events`; weitere Webhook-Ereignisse `bereich.aktion => Bezeichnung` |
-| `cms_payment_succeeded` | Aktion | `int $orderId, string $provider, array $event`; Bestellung per Anbieter-Webhook bezahlt |
+| `cms_payment_succeeded` | Aktion | `int $orderId, string $provider, array $event`; Bestellung per Anbieter-Webhook bezahlt; `$event['test_mode']` ist `true`, wenn der Testmodus der Zahlungen aktiv ist |
 | `cms_payment_failed` | Aktion | `int $orderId` (bei fehlgeschlagener Abo-Verlängerung seit 4.1.9 die letzte Bestellung des Abos, nur ohne Vorlage 0), `string $provider, array $event` (bei Verlängerungen mit `renewal => true`, `subscription_row_id`) |
-| `cms_subscription_renewed` | Aktion | `int $subscriptionRowId, int $userId, int $renewalOrderId, int $periodEnd` |
+| `cms_subscription_renewed` | Aktion | `int $subscriptionRowId, int $userId, int $renewalOrderId, int $periodEnd, bool $testMode` |
 | `cms_subscription_ended` | Aktion | `int $subscriptionRowId, int $userId, string $provider`; Abo beim Anbieter beendet |
 | `cms_payment_refunded` | Aktion | `int $orderId, string $provider, array<string,mixed> $event` | Vollständige Erstattung oder Rückbuchung; nach Statuswechsel zu `refunded`, Storno-Rechnung und Beenden des zugehörigen Abos (`cms_subscription_ended` läuft vorher). Das normalisierte `$event` enthält die Anbieter-Ereignisdaten; Teilerstattungen lösen den Hook nicht aus. |
 | `cms_subscription_renewal_unbilled` | Aktion | `int $subscriptionRowId, int $userId, string $provider, array $event`; Verlängerung verbucht, aber keine Folgebestellung/Rechnung möglich (keine bezahlte oder erstattete Vorlagebestellung; seit 4.1.9) |

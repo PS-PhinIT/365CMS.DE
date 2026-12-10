@@ -5,7 +5,7 @@
  *
  * Themen und Beiträge lösen über die ID auf (`/forum/thema/12-titel`); ein abweichender Slug führt später per 301 auf die
  * kanonische Adresse. Foren tragen ihren Slug (`slug` bzw. `slug_en`) im Pfad. Der Abmeldelink der Mails liegt außerhalb von
- * `base_path` und ohne Sprachpräfix (`/cms-community-unsubscribe/<token>`); die Routen dazu folgen in PR #4.
+ * `base_path` und ohne Sprachpräfix (`/cms-community-unsubscribe/<token>`); die Routen meldet `CommunityListeners` an (AP-11).
  *
  * @package CMSv2\Core\Services\Community
  */
@@ -202,6 +202,15 @@ final class Urls
             self::basePath() . '/' . self::segment('attachment', $locale) . '/' . $id . ($preview ? '/' . self::segment('preview', $locale) : ''),
             $locale
         );
+    }
+
+    /**
+     * Präfix der Anhangsadressen (`/forum/anhang/`), wie `attachment()` ohne ID. Der visuelle Editor führt Bilder und Links unter diesem
+     * Pfad wieder auf `attachment:ID` zurück (4.2.11, 42X-05).
+     */
+    public static function attachmentBase(string $locale = 'de'): string
+    {
+        return FeedI18n::path(self::basePath() . '/' . self::segment('attachment', $locale) . '/', $locale);
     }
 
     /** Abmeldelink einer Mail: `/cms-community-unsubscribe/<token>` (Token URL-kodiert). */

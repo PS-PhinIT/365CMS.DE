@@ -107,9 +107,9 @@ $pageUrl = static fn (int $n): string => Urls::topic((int) $topic['id'], (string
         </nav>
     <?php endif; ?>
     <?php if (!empty($api)): ?>
-        <dialog id="cc-dialog" class="cms-community-dialog">
+        <dialog id="cc-dialog" class="cms-community-dialog" aria-labelledby="cc-dialog-title">
             <form method="dialog">
-                <h2 data-cc-title></h2>
+                <h2 id="cc-dialog-title" data-cc-title></h2>
                 <div data-cc-fields></div>
                 <menu><button value="cancel" formnovalidate><?= $e(I18n::t('community.view.cancel')) ?></button><button value="ok"><?= $e(I18n::t('community.view.send')) ?></button></menu>
             </form>
