@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Theme-Entwicklung: Übersicht
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.0 | **Referenz-Theme:** `cms-default` 1.1.0
+> **Stand:** 2026-12-08 | **Version:** 4.2.0 | **Referenz-Theme:** `cms-default` 1.1.0
 
 ## English (summary)
 
@@ -11,7 +11,7 @@ Documentation for building 365CMS themes. Themes live in `CMS/themes/<slug>/` an
 | Dokument | Inhalt |
 |---|---|
 | [LEITFADEN.md](LEITFADEN.md) | **Einstieg:** Schritt-für-Schritt-Leitfaden – was wo liegt, wann der Core was lädt und ausgibt, Minimal-Theme zum Kopieren, Rezepte, häufige Fehler |
-| [THEME-DEVELOPMENT.md](THEME-DEVELOPMENT.md) | Theme-Vertrag: Aufbau, `theme.json`, Templates und Daten, Hooks, CSP, Datenschutz, Customizer, Versionierung |
+| [THEME-DEVELOPMENT.md](THEME-DEVELOPMENT.md) | Theme-Vertrag: Aufbau, `theme.json`, Templates und Daten, Hooks, CSP, Datenschutz, Customizer, Versionierung, zulässige Overrides der Community-Vorlagen (§10) |
 | [DEVELOPMENT.md](DEVELOPMENT.md) | Praktischer Ablauf: Kopie von `cms-default`, lokale Entwicklung, Release-Prüfliste, Auslieferung |
 | [COMPONENTS.md](COMPONENTS.md) | Templates, Partials und Helfer von `cms-default`, wiederverwendbare Core-Komponenten |
 | [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md) | Design-Tokens, Customizer-Zuordnung, Schriften, Admin-UI (Tabler) |

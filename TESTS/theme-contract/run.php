@@ -3,7 +3,8 @@
  * 365CMS 3.4 – Theme-Vertrag (CSP, Layout-Hooks, Versionen)
  *
  * Aufruf: php TESTS/theme-contract/run.php [weitere Theme-Wurzelverzeichnisse …]
- * Ohne Argumente werden die mitgelieferten Themes unter CMS/themes geprüft.
+ * Ohne Argumente werden die mitgelieferten Themes unter CMS/themes geprüft, dazu eine Gegenprobe der statischen Prüfung an einem
+ * Beispiel-Theme und der Variablenvertrag der Community-Vorlagen (42X-01, siehe DOC/theme/THEME-DEVELOPMENT.md §10).
  */
 declare(strict_types=1);
 
@@ -65,6 +66,11 @@ foreach ($roots as $root) {
                 continue;
             }
             $relative = substr(str_replace('\\', '/', $path), strlen(str_replace('\\', '/', $dir)) + 1);
+            // Eigene Tests eines Themes (Wurzelordner tests/) sind keine Vorlagen; ihre Fixtures enthalten absichtlich Inline-Skript
+            // (42X-01: 25 Fehlmeldungen gegen cms-phinit). Unterordner gleichen Namens an anderer Stelle bleiben geprüft.
+            if (str_starts_with($relative, 'tests/')) {
+                continue;
+            }
             $code = $read($path);
 
             if ($ext === 'php') {
@@ -137,6 +143,95 @@ foreach ($roots as $root) {
 
 if ($themeCount === 0) {
     $fail('Keine Themes gefunden in: ' . implode(', ', $roots));
+}
+
+if (array_slice($argv, 1) === []) {
+    // ── 3) Gegenprobe der statischen Prüfung an einem Beispiel-Theme (eigener Prozess) ─────────────────────────────
+    // Inline-Skript ohne Nonce in einer Vorlage wird gemeldet, dasselbe in tests/ (Fixtures des Themes) nicht.
+    $fixture = sys_get_temp_dir() . '/cms-theme-contract-' . getmypid();
+    $files = [
+        'probe/theme.json' => '{"name":"Probe","version":"1.0.0"}',
+        'probe/header.php' => "<?php cms_csp_runtime_tags(); ?>\n",
+        'probe/footer.php' => "<?php \\CMS\\Hooks::doAction('body_end'); ?>\n",
+        'probe/partials/box.php' => "<div><script>window.x = 1;</script></div>\n",
+        'probe/tests/fixture.php' => "<div><script>window.y = 2;</script></div>\n",
+    ];
+    foreach ($files as $name => $content) {
+        @mkdir(dirname($fixture . '/' . $name), 0777, true);
+        file_put_contents($fixture . '/' . $name, $content);
+    }
+    $out = [];
+    exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' ' . escapeshellarg($fixture) . ' 2>&1', $out, $code);
+    $report = implode("\n", $out);
+    if ($code !== 1 || !str_contains($report, 'probe/partials/box.php: Inline-Tag ohne CSP-Nonce') || str_contains($report, 'probe/tests/')) {
+        $fail("Gegenprobe (Beispiel-Theme): Vorlage gemeldet, tests/ nicht erwartet; Ausgabe:\n" . $report);
+    }
+    foreach (array_reverse(array_keys($files)) as $name) {
+        @unlink($fixture . '/' . $name);
+        @rmdir(dirname($fixture . '/' . $name));
+    }
+    @rmdir($fixture . '/probe');
+    @rmdir($fixture);
+
+    // ── 4) Community-Vorlagen: jede im Kopfkommentar dokumentierte Variable ist in jedem Modus gesetzt ─────────────
+    // Theme-Overrides (`themes/<slug>/community/<ansicht>.php`) lesen sie ohne isset() (42X-01: cms-phinit las $topic beim
+    // neuen Thema und $forum bei der Antwort, beides fehlte). Seiten über das SQLite-Double wie in community-a11y.
+    if (!extension_loaded('pdo_sqlite')) {
+        echo 'Community-Vorlagen übersprungen: pdo_sqlite fehlt.' . PHP_EOL;
+    } else {
+        define('CMS_DEBUG', false);
+        define('LOG_LEVEL', 'warning');
+        define('LOG_PATH', sys_get_temp_dir() . '/cms-tests-logs-theme-contract-' . getmypid() . '/');
+        date_default_timezone_set('Europe/Berlin');
+        require_once dirname(__DIR__) . '/lib/Mutant.php';
+        spl_autoload_register(static function (string $class): void {
+            if (str_starts_with($class, 'CMS\\')) {
+                $file = ABSPATH . 'core/' . str_replace('\\', '/', substr($class, 4)) . '.php';
+                if (is_file($file)) {
+                    Mutant::load($file);
+                }
+            }
+        });
+        require_once dirname(__DIR__) . '/lib/CommunityTestDatabase.php';
+        require_once dirname(__DIR__) . '/lib/CommunityPages.php';
+        require_once ABSPATH . 'assets/autoload.php';
+
+        $documented = static function (string $view) use ($read): array {
+            preg_match('#/\*\*.*?\*/#s', $read(ABSPATH . 'views/community/' . $view . '.php'), $doc);
+            preg_match_all('/\$([a-z_]+)/', $doc[0] ?? '', $names);
+
+            return array_values(array_diff(array_unique($names[1]), ['e']));
+        };
+        $w = CommunityPages::create(['topics' => 3, 'replies' => 2]);
+        try {
+            $long = (int) $w->ids['long'];
+            // Profil nur für Konten mit Beiträgen (ProfileService): Zähler für den Autor des langen Themas
+            $w->db->stats((int) $w->ids['author'], ['topic_count' => 1, 'post_count' => 21]);
+            $requests = [
+                ['/forum', null], ['/forum', 'member'], ['/forum/technik', 'member'], ['/forum/thema/' . $long . '-langer-austausch', 'member'],
+                ['/forum/neu', null], ['/forum/suche', null], ['/forum/mitglieder/' . (int) $w->ids['author'], null], ['/forum/gibtsnicht', null],
+                // Schreibseite in allen Modi: neues Thema, Antwort, Bearbeiten, ohne Konto (nur lesend)
+                ['/forum/technik/neues-thema', 'member'], ['/forum/thema/' . $long . '/antworten', 'member'],
+                ['/forum/beitrag/' . (int) $w->ids['long_first'] . '/bearbeiten', 'admin'], ['/forum/technik/neues-thema', null],
+            ];
+            $seen = [];
+            foreach ($requests as [$path, $viewer]) {
+                $page = $w->request($path, $viewer);
+                $seen[$page['view']] = true;
+                $missing = array_filter($documented($page['view']), static fn (string $name): bool => !array_key_exists($name, $page['vars']));
+                if ($missing !== []) {
+                    $fail("Community-Vorlage {$page['view']}.php ($path, " . ($viewer ?? 'Gast') . '): dokumentierte Variablen fehlen: $' . implode(', $', $missing));
+                }
+            }
+            foreach (['index', 'forum', 'topic', 'compose', 'listing', 'search', 'member', 'not-found'] as $view) {
+                if (!isset($seen[$view])) {
+                    $fail("Community-Vorlage $view.php wurde von keiner Anfrage gerendert (Testaufbau prüfen).");
+                }
+            }
+        } finally {
+            $w->close();
+        }
+    }
 }
 
 if ($failures !== []) {

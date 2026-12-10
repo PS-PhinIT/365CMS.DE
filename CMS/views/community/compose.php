@@ -9,7 +9,9 @@ if (!defined('ABSPATH')) {
  * Community – Formular für neues Thema, Antwort und Bearbeiten (POST an dieselbe Adresse, 303 zurück).
  * Variablen: $mode (new|reply|edit), $heading, $submit_label, $cancel_url, $show_title, $title, $body, $reason, $seen (letzter bekannter
  * Beitrag, nur Antwort), $edit_count (nur Bearbeiten), $quote (Beitrag, der zitiert wird, oder 0), $error, $new_posts, $readonly (nur Hinweis,
- * kein Formular), $api (JSON-API oder null), $editor (visueller Editor: mode, css, js, lang, attachments; oder null), $captcha (HTML der Captcha-Aufgabe oder leer), $login_url, $token (einmaliges form_guard-Token), $topic, $forum, $locale, $e.
+ * kein Formular), $api (JSON-API oder null), $editor (visueller Editor: mode, css, js, lang, attachments; oder null), $captcha (HTML der Captcha-Aufgabe oder leer), $login_url (leer außer im Nur-Lesen-Zustand), $token (einmaliges form_guard-Token), $topic (Thema bei Antwort und Bearbeiten, sonst null),
+ * $forum (Forum beim neuen Thema, sonst null), $post (Beitrag beim Bearbeiten, sonst null), $locale, $e. Alle genannten Variablen sind in jedem Modus
+ * gesetzt (Theme-Overrides unter `themes/<slug>/community/compose.php`, DOC/theme/THEME-DEVELOPMENT.md §10).
  * Anhänge: $upload_token (Formular-Kennung), $pending_attachments (hochgeladen, noch nicht zugeordnet), $post_attachments (beim Bearbeiten),
  * $remove_attachments (angekreuzte IDs). Entwürfe: lokal im Browser (alle Modi) und auf dem Server (neues Thema, Antwort).
  */

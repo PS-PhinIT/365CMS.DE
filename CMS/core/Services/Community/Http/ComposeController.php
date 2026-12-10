@@ -258,6 +258,9 @@ final class ComposeController
 
             return;
         }
+        // Vertrag der Vorlage (Kopfkommentar von views/community/compose.php): jede dokumentierte Variable ist in jedem Modus gesetzt,
+        // damit Theme-Overrides sie ohne `isset()` lesen können (42X-01: `cms-phinit` las `$topic` beim neuen Thema und `$forum` bei der Antwort).
+        $form += ['topic' => null, 'forum' => null, 'post' => null, 'quote' => 0, 'readonly' => false, 'login_url' => '', 'remove_attachments' => []];
         $form['token'] = Security::instance()->generateToken('form_guard');
         $form['locale'] = $locale;
         $form += $this->attachmentState($form);

@@ -355,15 +355,22 @@ T::run('Stile (community.css): Fokus, Links im Text, Bewegung, Dunkelmodus ohne 
     // Bedienelemente haben eine Zielgröße (WCAG 2.2, 2.5.8): Schaltflächen der Reaktionen und der Werkzeugleiste mindestens 24 px hoch
     $target = preg_match('/\.cms-community-reactions button[^{]*\{[^}]*min-height\s*:\s*([0-9.]+)rem/', $withoutComments, $m) === 1 ? (float) $m[1] * 16 : 0.0;
     T::check($target >= 24, 'Schaltflächen der Reaktionen und der Werkzeugleiste: Zielgröße mindestens 24 px (min-height ' . $target . ' px)');
-    // 42X-04: Themes gestalten das Element <footer> oft global als Seitenfuß (cms-default: dunkle Fläche). Jedes <footer>/<header> der
-    // Community-Vorlagen setzt deshalb Fläche und Textfarbe selbst zurück; sonst stehen „Melden“, „Ausblenden“ usw. auf Schwarz (Kontrast 3,4:1).
+    // Listen im Beitragstext: eigene Einrückung, damit ein globaler Reset des Themes (cms-default: `* { margin: 0; padding: 0 }`)
+    // die Aufzählungszeichen nicht außerhalb des Beitrags stehen lässt (42X-01)
+    T::check(preg_match('/\.cms-community-post__body ul,\s*\.cms-community-post__body ol\s*\{[^}]*padding-left\s*:\s*[1-9]/', $withoutComments) === 1, 'Listen im Beitragstext sind eingerückt (unabhängig vom Reset des Themes)');
+    // Themes gestalten `header`/`footer` oft über den Elementnamen (cms-default: `footer { background: var(--ink); color: … }`).
+    // Kopf- und Fußzeilen in den Vorlagen setzen Fläche und Textfarbe über ihre Klasse selbst (42X-01/42X-04: schwarze Aktionsleiste im Standard-Theme, Kontrast 3,4:1).
     foreach (glob(ABSPATH . 'views/community/{,partials/}*.php', GLOB_BRACE) ?: [] as $view) {
-        preg_match_all('/<footer class="([a-z0-9_-]+)/', (string) file_get_contents($view), $footers);
-        foreach ($footers[1] as $class) {
-            $rule = preg_match('/\.' . preg_quote($class, '/') . '\s*\{([^}]*)\}/', $withoutComments, $m) === 1 ? $m[1] : '';
-            T::check(preg_match('/background\s*:\s*(none|transparent)/', $rule) === 1 && preg_match('/(^|;)\s*color\s*:\s*inherit/', $rule) === 1, basename($view) . ': <footer class="' . $class . '"> setzt Fläche und Textfarbe des Themes zurück');
-            // … und Links darin bekommen eine eigene Farbe (cms-default: `footer a { color: #9a9a94 }`, auf Weiß 2,8:1)
-            T::check(preg_match('/\.' . preg_quote($class, '/') . '\s+a\s*\{[^}]*color\s*:/', $withoutComments) === 1, basename($view) . ': Links in <footer class="' . $class . '"> mit eigener Farbe');
+        preg_match_all('/<(header|footer)\s+class="([a-z0-9_-]+)/', (string) file_get_contents($view), $found, PREG_SET_ORDER);
+        foreach ($found as [, $tag, $class]) {
+            $rule = preg_match('/\.' . preg_quote($class, '/') . '\s*\{([^}]*)\}/', $withoutComments, $r) === 1 ? $r[1] : '';
+            T::check(preg_match('/(^|;)\s*background\s*:\s*none\b/', $rule) === 1 && preg_match('/(^|;)\s*color\s*:\s*inherit\b/', $rule) === 1,
+                "<{$tag} class=\"{$class}\"> (" . basename($view) . '): Regel setzt background: none und color: inherit gegen Element-Regeln des Themes');
+            if ($tag === 'footer') {
+                // cms-default färbt zusätzlich `footer a` für den dunklen Fußbereich (hellgrau, auf Weiß 2,8:1)
+                T::check(preg_match('/\.' . preg_quote($class, '/') . '\s+a\s*\{[^}]*(^|;|\s)color\s*:/', $withoutComments) === 1,
+                    "<footer class=\"{$class}\"> (" . basename($view) . '): Links erhalten ihre Farbe aus der Core-Regel, nicht aus `footer a` des Themes');
+            }
         }
     }
 });

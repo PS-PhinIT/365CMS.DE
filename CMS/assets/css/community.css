@@ -20,12 +20,13 @@
 .cms-community-post { background: var(--cc-bg); border: 1px solid var(--cc-border); border-radius: .5rem; padding: .75rem 1rem; }
 .cms-community-post:target { outline: 2px solid var(--cc-accent); }
 .cms-community-post--placeholder { color: var(--cc-muted); font-style: italic; }
-.cms-community-post__head { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: baseline; margin-bottom: .5rem; }
+.cms-community-post__head { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: baseline; margin-bottom: .5rem; background: none; color: inherit; }
 .cms-community-post__date, .cms-community-post__edited { color: var(--cc-muted); font-size: .85rem; }
 .cms-community-post__body { overflow-wrap: anywhere; }
 .cms-community-post__body a { text-decoration: underline; }
 .cms-community-post__body img { max-width: 100%; height: auto; }
 .cms-community-post__body pre { overflow: auto; }
+.cms-community-post__body ul, .cms-community-post__body ol { margin: .5rem 0; padding-left: 1.5rem; } /* Themes mit globalem Reset (cms-default: * { padding: 0 }) ließen die Aufzählungszeichen über den Rand hängen (42X-01) */
 .cms-community-post__body blockquote { margin: .5rem 0; padding: .25rem .75rem; border-left: 3px solid var(--cc-border); color: var(--cc-muted); }
 .cms-community-pager { display: flex; gap: 1rem; align-items: center; justify-content: center; margin: 1.5rem 0; }
 .cms-community-button { display: inline-block; padding: .5rem 1rem; border: 1px solid var(--cc-accent); border-radius: .375rem; text-decoration: none; }
@@ -38,8 +39,9 @@
 .cms-community-form__actions { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; }
 .cms-community-actions { display: flex; flex-wrap: wrap; gap: .75rem; margin: 0 0 1rem; }
 button.cms-community-button { background: transparent; color: inherit; font: inherit; cursor: pointer; }
+/* header/footer der Beiträge: Themes gestalten diese Elemente oft global (cms-default: dunkler footer, `footer a` hellgrau), daher Fläche, Farbe und Linkfarbe hier fest (42X-01). */
 .cms-community-post__actions { display: flex; gap: 1rem; margin-top: .5rem; font-size: .9rem; background: none; color: inherit; }
-.cms-community-post__actions a { color: var(--cc-accent); }
+.cms-community-post__actions a { color: var(--cc-accent); text-decoration: underline; }
 .cms-community-reactions { display: flex; flex-wrap: wrap; gap: .25rem; margin-top: .5rem; }
 .cms-community-reactions button, .cms-community-toolbar button { min-height: 1.75rem; padding: .125rem .5rem; border: 1px solid var(--cc-border); border-radius: 999px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .cms-community-reactions button[aria-pressed="true"], .cms-community-toolbar button[aria-pressed="true"] { border-color: var(--cc-accent); background: color-mix(in srgb, var(--cc-accent) 15%, transparent); }
