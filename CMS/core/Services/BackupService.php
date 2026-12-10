@@ -38,6 +38,9 @@ class BackupService
     private const DEFAULT_BACKUP_DIRECTORY = 'backups';
     private const ENCRYPTED_FILE_SUFFIX = '.enc';
     private const ENCRYPTION_FORMAT = 'cmsenc2';
+    /** Erste Zeile und letzte Anweisung jedes Dumps dieses Dienstes; fehlt die letzte, ist die Datei gekürzt. */
+    private const DUMP_HEADER = '-- CMS Database Backup';
+    private const DUMP_FOOTER = 'SET FOREIGN_KEY_CHECKS=1';
     /** Punkt-Präfix: collectBackupCandidates() listet Arbeitsverzeichnisse nicht als Backups. */
     private const DECRYPT_WORKSPACE_PREFIX = '.decrypt-';
     private const DECRYPT_WORKSPACE_MAX_AGE_SECONDS = 21600;
@@ -320,17 +323,35 @@ class BackupService
      */
     private function writeDatabaseDumpToWriter(callable $writer): void
     {
-        $writer("-- CMS Database Backup\n");
+        // Audit 4.2.0 AP-18.4: TIMESTAMP-Spalten in UTC lesen und den Dump in UTC einspielen. Die Sitzungszone folgt sonst
+        // date('P') (Database::connect()); nach Zeitumstellung oder Umzug verschob die Wiederherstellung alle Zeitstempel.
+        $restoreSession = $this->preserveSessionState($this->db->getPdo());
+        try {
+            $this->db->getPdo()->exec("SET time_zone = '+00:00'");
+            $this->writeDatabaseDumpBody($writer);
+        } finally {
+            $restoreSession();
+        }
+    }
+
+    /**
+     * @param callable(string): void $writer
+     */
+    private function writeDatabaseDumpBody(callable $writer): void
+    {
+        $writer(self::DUMP_HEADER . "\n");
         $writer("-- Generated: " . date('Y-m-d H:i:s') . "\n");
         $writer("-- Database: " . DB_NAME . "\n\n");
         $writer("SET FOREIGN_KEY_CHECKS=0;\n");
-        $writer("SET SQL_MODE=\"NO_AUTO_VALUE_ON_ZERO\";\n\n");
+        $writer("SET SQL_MODE=\"NO_AUTO_VALUE_ON_ZERO\";\n");
+        $writer("SET time_zone = '+00:00';\n\n");
 
         $stmt = $this->db->query('SHOW TABLES');
         $tables = $stmt->fetchAll(\PDO::FETCH_COLUMN);
 
         foreach ($tables as $table) {
-            if (!is_string($table) || $table === '' || preg_match('/^[A-Za-z0-9_]+$/', $table) !== 1) {
+            // Jeder Tabellenname wird gequotet; bis 4.2.17 fehlten Tabellen mit z. B. Bindestrich stillschweigend im Backup.
+            if (!is_string($table) || $table === '') {
                 continue;
             }
 
@@ -341,7 +362,7 @@ class BackupService
                 continue;
             }
 
-            $writer("-- Table: {$table}\n");
+            $writer('-- Table: ' . str_replace(["\r", "\n"], ' ', $quotedTable) . "\n");
             $writer("DROP TABLE IF EXISTS {$quotedTable};\n");
             $writer($create['Create Table'] . ";\n\n");
 
@@ -381,7 +402,42 @@ class BackupService
             }
         }
 
-        $writer("SET FOREIGN_KEY_CHECKS=1;\n");
+        $writer(self::DUMP_FOOTER . ";\n");
+    }
+
+    /**
+     * Sichert Zeitzone, sql_mode und Fremdschlüsselprüfung der Sitzung (MySQL/MariaDB) und liefert die Wiederherstellung.
+     * Dump und Wiederherstellung setzen diese Werte; der Rest des Requests muss danach mit den alten weiterlaufen.
+     *
+     * @return \Closure(): void
+     */
+    private function preserveSessionState(\PDO $pdo): \Closure
+    {
+        try {
+            if ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) !== 'mysql') {
+                return static function (): void {
+                };
+            }
+
+            $state = $pdo->query('SELECT @@SESSION.time_zone, @@SESSION.sql_mode, @@SESSION.foreign_key_checks')->fetch(\PDO::FETCH_NUM);
+        } catch (\Throwable) {
+            return static function (): void {
+            };
+        }
+
+        return static function () use ($pdo, $state): void {
+            if (!is_array($state) || count($state) !== 3) {
+                return;
+            }
+
+            try {
+                // foreign_key_checks nimmt keinen gebundenen Wert an (MariaDB 1231), daher als Literal 0/1.
+                $statement = $pdo->prepare('SET SESSION time_zone = ?, SESSION sql_mode = ?, SESSION foreign_key_checks = ' . ((int) $state[2] === 0 ? '0' : '1'));
+                $statement->execute([(string) $state[0], (string) $state[1]]);
+            } catch (\Throwable $e) {
+                Logger::instance()->withChannel('backup')->warning('Sitzungswerte konnten nicht zurückgesetzt werden.', ['exception' => $e->getMessage()]);
+            }
+        };
     }
 
     /**
@@ -1073,7 +1129,12 @@ class BackupService
             $rollbackName = (string) $rollbackBackup['name'];
 
             if ($databaseSource !== '') {
-                $this->restoreDatabaseDump($databaseSource);
+                try {
+                    $this->restoreDatabaseDump($databaseSource);
+                } catch (\Throwable $e) {
+                    // Audit 4.2.0 AP-18.4: Ein Dump, der mittendrin scheitert, hinterließ einen Teil-Restore.
+                    throw $this->rollbackFailedDatabaseRestore($rollbackName, $e);
+                }
                 $restoredDatabase = true;
             }
 
@@ -1091,6 +1152,45 @@ class BackupService
             'restored_files' => $restoredFiles,
             'rollback_backup' => $rollbackName,
         ];
+    }
+
+    /**
+     * Spielt nach einer gescheiterten Datenbank-Wiederherstellung den Rollback-Snapshot ein (Stand unmittelbar davor) und
+     * liefert die Ausnahme für den Aufrufer. Tabellen, die nur das gescheiterte Backup kannte, bleiben bestehen.
+     */
+    private function rollbackFailedDatabaseRestore(string $rollbackName, \Throwable $cause): \RuntimeException
+    {
+        $workspace = null;
+        $reason = $this->sanitizeValidationMessage($cause->getMessage());
+
+        try {
+            $record = $this->findBackupRecord($rollbackName);
+            $path = $record !== null ? $this->resolveBackupDatabasePath($record) : '';
+            if ($record === null || $path === '') {
+                throw new \RuntimeException('Rollback-Snapshot enthält keinen Datenbank-Dump.');
+            }
+
+            $this->assertBackupPartIntegrity('Rollback-Snapshot', $path, (string) ($record['checksums']['database']['value'] ?? ''));
+            $this->restoreDatabaseDump($this->resolveReadableBackupPart('Rollback-Snapshot', $record, $path, $workspace)['path']);
+            Logger::instance()->withChannel('backup')->error('Database restore failed; rollback snapshot was restored.', [
+                'rollback_backup' => $rollbackName,
+                'exception' => $cause,
+            ]);
+
+            return new \RuntimeException('Datenbank-Wiederherstellung fehlgeschlagen; der vorherige Stand wurde aus dem Rollback-Snapshot '
+                . $rollbackName . ' zurückgespielt. Ursache: ' . $reason, 0, $cause);
+        } catch (\Throwable $rollbackError) {
+            Logger::instance()->withChannel('backup')->critical('Database restore and automatic rollback failed.', [
+                'rollback_backup' => $rollbackName,
+                'exception' => $cause,
+                'rollback_exception' => $rollbackError->getMessage(),
+            ]);
+
+            return new \RuntimeException('Datenbank-Wiederherstellung fehlgeschlagen, automatischer Rückfall ebenfalls – Rollback-Snapshot '
+                . $rollbackName . ' manuell wiederherstellen. Ursache: ' . $reason, 0, $cause);
+        } finally {
+            $this->removeDecryptWorkspace($workspace);
+        }
     }
 
     /**
@@ -1343,7 +1443,13 @@ class BackupService
             throw new \RuntimeException('Backup-Dump ist nicht lesbar.');
         }
 
-        $this->executeSqlBackupFileOnConnection($this->db->getPdo(), $filePath);
+        // Der Dump setzt sql_mode, time_zone und foreign_key_checks; danach gelten wieder die Werte der Sitzung.
+        $restoreSession = $this->preserveSessionState($this->db->getPdo());
+        try {
+            $this->executeSqlBackupFileOnConnection($this->db->getPdo(), $filePath);
+        } finally {
+            $restoreSession();
+        }
     }
 
     private function restoreFilesArchive(string $archivePath): void
@@ -1472,6 +1578,7 @@ class BackupService
         $serverPdo = null;
         $restorePdo = null;
         $temporaryDatabase = '';
+        $importing = false;
 
         try {
             $serverPdo = $this->createServerLevelPdoConnection();
@@ -1485,7 +1592,9 @@ class BackupService
             $serverPdo->exec('CREATE DATABASE `' . $temporaryDatabase . '` CHARACTER SET ' . $charset . $collation);
             $restorePdo = $this->createDatabaseLevelPdoConnection($temporaryDatabase);
 
+            $importing = true;
             $this->executeSqlBackupFileOnConnection($restorePdo, $databasePath);
+            $importing = false;
             $comparison = $this->buildTemporaryRestoreComparison($restorePdo, $criticalTables);
 
             return [
@@ -1501,11 +1610,13 @@ class BackupService
                 'message' => $e->getMessage(),
             ]);
 
+            // Audit 4.2.0 AP-18.4: Scheitert der Dump selbst (nicht Rechte oder Verbindung), ist das Backup nicht einspielbar.
             return [
                 'requested' => true,
                 'performed' => false,
-                'status' => 'warning',
-                'message' => 'Restore-Dry-Run konnte nicht vollständig durchgeführt werden: ' . $this->sanitizeValidationMessage($e->getMessage()),
+                'status' => $importing ? 'blocked' : 'warning',
+                'message' => ($importing ? 'Restore-Dry-Run fehlgeschlagen, der Dump lässt sich nicht einspielen: ' : 'Restore-Dry-Run konnte nicht vollständig durchgeführt werden: ')
+                    . $this->sanitizeValidationMessage($e->getMessage()),
                 'tables' => [],
             ];
         } finally {
@@ -1530,16 +1641,36 @@ class BackupService
         $this->executeSqlStreamOnConnection($pdo, [$sql]);
     }
 
+    /**
+     * Spielt einen Dump ein. Dumps dieses Dienstes (Kopfzeile DUMP_HEADER) müssen mit DUMP_FOOTER enden; sonst ist die
+     * Datei gekürzt (z. B. Altformat ohne Prüfsumme, abgebrochene Übertragung) und der Aufrufer muss den Stand zurücksetzen.
+     */
     private function executeSqlBackupFileOnConnection(\PDO $pdo, string $filePath): void
     {
-        $this->executeSqlStreamOnConnection($pdo, $this->createBackupLineReader($filePath));
+        $result = $this->executeSqlStreamOnConnection($pdo, $this->createBackupLineReader($filePath));
+
+        if (str_starts_with($result['first'], self::DUMP_HEADER)
+            && ($result['unterminated'] || strcasecmp($result['last'], self::DUMP_FOOTER) !== 0)
+        ) {
+            throw new \RuntimeException('Datenbank-Dump ist unvollständig (Abschlusszeile fehlt) – Datei gekürzt oder beim Schreiben abgebrochen.');
+        }
     }
 
-    private function executeSqlStreamOnConnection(\PDO $pdo, iterable $chunks): void
+    /**
+     * Zerlegt SQL an Semikolons außerhalb von Zeichenketten und `Bezeichnern` und führt jede Anweisung aus.
+     *
+     * @param iterable<mixed> $chunks
+     * @return array{first: string, last: string, unterminated: bool} erste und letzte ausgeführte Anweisung
+     */
+    private function executeSqlStreamOnConnection(\PDO $pdo, iterable $chunks): array
     {
         $statement = '';
+        $first = null;
+        $last = '';
         $inSingleQuote = false;
         $inDoubleQuote = false;
+        // Audit 4.2.0 AP-18.4: Anführungszeichen und Semikolons in `Bezeichnern` (z. B. Spalte `it's`) beenden nichts.
+        $inBacktick = false;
         $isEscaped = false;
 
         foreach ($chunks as $chunk) {
@@ -1555,6 +1686,17 @@ class BackupService
                 if ($isEscaped) {
                     $statement .= $char;
                     $isEscaped = false;
+                    continue;
+                }
+
+                if ($char === '`' && !$inSingleQuote && !$inDoubleQuote) {
+                    $inBacktick = !$inBacktick;
+                    $statement .= $char;
+                    continue;
+                }
+
+                if ($inBacktick) {
+                    $statement .= $char;
                     continue;
                 }
 
@@ -1580,6 +1722,8 @@ class BackupService
                     $trimmed = trim($statement);
                     if ($trimmed !== '') {
                         $pdo->exec($trimmed);
+                        $first ??= $trimmed;
+                        $last = $trimmed;
                     }
 
                     $statement = '';
@@ -1590,10 +1734,15 @@ class BackupService
             }
         }
 
+        $unterminated = $inSingleQuote || $inDoubleQuote || $inBacktick || $isEscaped;
         $trimmed = trim($statement);
         if ($trimmed !== '') {
             $pdo->exec($trimmed);
+            $first ??= $trimmed;
+            $last = $trimmed;
         }
+
+        return ['first' => (string) $first, 'last' => $last, 'unterminated' => $unterminated];
     }
 
     private function createServerLevelPdoConnection(): \PDO

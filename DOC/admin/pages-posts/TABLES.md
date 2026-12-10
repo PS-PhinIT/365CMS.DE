@@ -53,7 +53,7 @@ Reusable data tables are managed at `/admin/site-tables` (`CMS/admin/site-tables
 | `responsive`, `caption`, `aria_label` | – | Barrierefreiheit und mobile Darstellung |
 | `enable_search`, `enable_sorting`, `enable_pagination`, `page_size` | an, an, an, 10 | Interaktive Funktionen (Grid.js-basierte Darstellung im Theme) |
 | `highlight_rows` | aus | Zeilen hervorheben |
-| `allow_export_csv` / `allow_export_json` / `allow_export_excel` | an / aus / aus | Download-Buttons; Export über `/site-table/export/<id>/<csv\|json\|excel>` |
+| `allow_export_csv` / `allow_export_json` | an / aus | Download-Buttons; Export über `/site-table/export/<id>/<csv\|json>` (einen Excel-Export gibt es nicht; die frühere, stets ausgeschaltete Option `allow_export_excel` ist seit 4.2.13 entfernt) |
 | `custom_css` | leer | Zusätzliche Styles für diese Tabelle |
 | `content_source_enabled`, `content_source_mode` (`items`), `content_source_item_keys`, `content_source_category_id` | aus | Tabelle aus CMS-Inhalten (z. B. Beiträge einer Kategorie) füllen |
 

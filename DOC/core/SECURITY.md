@@ -4,7 +4,7 @@
 
 ## English (summary)
 
-Security is layered: transport (HTTPS redirect strategy, HSTS), response headers and a nonce-based CSP with Trusted Types (`CMS\Security`), hardened sessions (HttpOnly, Secure, SameSite=Strict, strict mode, ID regeneration, role-based lifetimes, device binding), authentication with per-IP rate limiting and a growing per-account delay, sign-out everywhere (`Auth::revokeAllSessions()`), confirmed email changes (`EmailChangeService`), MFA (TOTP, backup codes), passkeys and LDAP (`CMS\Auth`, `CMS\Auth\AuthManager`), per-action one-time CSRF tokens (1 h TTL, 20 per action), a global CSRF guard for public POST requests, proxy/CDN-aware client IP detection (`TrustedProxyService`), an application firewall (`SecurityRuntimeService`), anti-spam, prepared statements, HTML sanitising (HTMLPurifier, Editor.js sanitizer), upload validation, encrypted secrets and audit logging. Release 4.2.0 adds the local `CaptchaService`: self-hosted proof-of-work, GD image and math providers with a session-bound two-hour, single-use task; integrations cover high-protection forms (`FormSpamGuard`), registration and community compose (`CaptchaGate`). Images now strip metadata without reencoding where the original is preserved, while GD reencoding applies all EXIF orientations and retains alpha.
+Security is layered: transport (HTTPS redirect strategy, HSTS), response headers and a nonce-based CSP with Trusted Types (`CMS\Security`), hardened sessions (HttpOnly, Secure, SameSite=Strict, strict mode, ID regeneration, role-based lifetimes, device binding), authentication with per-IP rate limiting and a growing per-account delay, sign-out everywhere (`Auth::revokeAllSessions()`), confirmed email changes (`EmailChangeService`), MFA (TOTP, backup codes), passkeys and LDAP (`CMS\Auth`, `CMS\Auth\AuthManager`), per-action one-time CSRF tokens (1 h TTL, 20 per action), a global CSRF guard for public POST requests, proxy/CDN-aware client IP detection (`TrustedProxyService`), an application firewall (`SecurityRuntimeService`), anti-spam, prepared statements, HTML sanitising (HTMLPurifier, Editor.js sanitizer), upload validation, encrypted secrets and audit logging. Release 4.2.0 adds the local `CaptchaService`: self-hosted proof-of-work, GD image and math providers with a session-bound two-hour, single-use task; integrations cover high-protection forms (`FormSpamGuard`), registration and community compose (`CaptchaGate`). Images now strip metadata without reencoding where the original is preserved, while GD reencoding applies all EXIF orientations and retains alpha. Since 4.2.9 core update packages can carry an Ed25519 signature (libsodium) over package name, type, version and SHA-256; the public keys (trust anchors) ship in the code (`UpdateTrustAnchors`), separate from the update feed, and are enforced as soon as one is present (`CMS_UPDATE_SIGNATURE_MODE`, §8a). Key generation and signing: `RELEASE/tools/sign-update.php`.
 
 ## Deutsch
 
@@ -131,7 +131,64 @@ Rollen- und Rechtemodell: [../admin/users-groups/RBAC.md](../admin/users-groups/
   - **Rotation:** neuen Schlüssel in `CMS_ENCRYPTION_KEY`, den bisherigen in `CMS_ENCRYPTION_KEYS_PREVIOUS` (Komma-Liste). Werte mit älterer Schlüssel-ID werden beim Lesen und einmal je Schlüsselstand beim Start (`Bootstrap::migrateStoredSecrets()`) neu verschlüsselt. Wird ein Schlüssel entfernt, der noch gebraucht wird, sind die betroffenen Secrets nicht mehr lesbar und müssen neu eingegeben bzw. MFA neu eingerichtet werden.
   - **Altwerte:** AES-256-CBC-Werte (`enc:` ohne `v2`, aus Versionen vor 4.0.0) und Klartext-TOTP-Secrets werden automatisch übernommen und neu verschlüsselt.
 - Backups können verschlüsselt werden (libsodium secretstream, gleicher Schlüsselring) und außerhalb des Webroots liegen (`CMS_BACKUP_PATH`), siehe [../admin/system-settings/BACKUP.md](../admin/system-settings/BACKUP.md).
-- ZIP-Verarbeitung (Updates, Marketplace, Backups): Grenzen für Einträge/Größe, Pfadprüfung, SHA-256-Pflicht.
+- ZIP-Verarbeitung (Updates, Marketplace, Backups): Grenzen für Einträge/Größe, Pfadprüfung, SHA-256-Pflicht; Core-Pakete zusätzlich mit Signaturprüfung (§8a).
+
+### 8a. Signierte Core-Update-Pakete (seit 4.2.9, 42X-06)
+
+Die SHA-256-Prüfsumme steht im selben Manifest wie die Download-Adresse; wer den Feed kontrolliert, kann beides tauschen. Die Signatur schließt diese Lücke, weil der Prüfschlüssel nicht aus dem Feed kommt.
+
+| Baustein | Umsetzung |
+|---|---|
+| Verfahren | Ed25519, detached (libsodium `sodium_crypto_sign_verify_detached`), Klasse `CMS\Services\Security\UpdateSignatureVerifier` |
+| Signierte Nachricht | `365cms-update-signature-v1`, `package:365cms-core`, `type:update` bzw. `type:full`, `version:<x.y.z>`, `sha256:<64 hex>` – je eine Zeile, LF. Eine Signatur gilt damit nur für genau dieses Paket dieser Version; Signaturen anderer Versionen, des Vollpakets oder anderer Dateien passen nicht. |
+| Ablage der Signatur | Manifest `update.json`, Feld `signatures` (Liste aus `scheme`, `key_id`, `signature` in Base64, höchstens vier) und als `<paket>.zip.sig` neben dem Paket |
+| Vertrauensanker | öffentliche Schlüssel in `CMS\Services\Security\UpdateTrustAnchors::ANCHORS` (im Code, getrennt vom Feed) mit `key_id`, `public_key`, `valid_from`, `valid_until` (UTC, einschließlich), `revoked`. Selbsthoster ergänzen Anker oder widerrufen Code-Anker in `config/app.php` mit `CMS_UPDATE_TRUST_ANCHORS`; Schlüssel und Laufzeit eines Code-Ankers lassen sich dort nicht ändern. **Stand 4.2.9: Liste leer** – der Herausgeber hat noch keinen Release-Schlüssel erzeugt. |
+| Zeitpunkt | nach Download und SHA-256-Prüfung, **vor** dem Öffnen und Entpacken des Archivs (`UpdateService::verifyPackageBeforeExtraction()`); zusätzlich muss die Version neuer als die installierte sein. |
+| Modus | `CMS_UPDATE_SIGNATURE_MODE` in `config/app.php`: `enforce` (Standard, sobald ein Anker eingetragen ist – auch wenn alle abgelaufen oder widerrufen sind), `warn` (prüfen, nur protokollieren), `off` (nicht prüfen). Ohne Anker und ohne Angabe: Verhalten wie 4.2.0 (nur SHA-256) mit Hinweis „Kein Vertrauensanker hinterlegt“ in der Update-Vorabprüfung. Ein ausdrückliches `enforce` ohne Anker sperrt automatische Core-Updates. |
+| Protokoll | Audit-Log `updates.install.signature_verified` (info, mit `key_id`), `updates.install.signature_unverified` (warning: Modus `warn`/`off`/ohne Anker), `updates.install.signature_rejected` und `updates.install.core_not_newer` (error, Installation abgebrochen) |
+| Umfang | nur Core-Pakete. Plugin- und Theme-Pakete aus dem Marketplace bleiben bei SHA-256 (42X-06, „nicht im Scope“). |
+
+**Schlüssel erzeugen (Herausgeber, einmalig):** auf einem vertrauenswürdigen Rechner ohne Repository-Checkout im Zielordner
+
+```bash
+php RELEASE/tools/sign-update.php keygen --key-id=365cms-release-2027a --out-dir=/media/offline-stick --valid-from=2027-01-01 --valid-until=2029-12-31
+```
+
+Das Werkzeug schreibt `<key_id>.secret.json` (Rechte 0600) und `<key_id>.pub.json`, verweigert Zielordner innerhalb des Repositorys und gibt den Eintrag für `UpdateTrustAnchors::ANCHORS` aus. Den Eintrag per Pull Request übernehmen; das Release mit dem ersten Anker muss selbst schon signiert sein (die Release-Paket-Prüfung der Test-Suiten verlangt dann gültige Signaturen für Update- und Vollpaket).
+
+**Privaten Schlüssel ablegen:** nur offline (verschlüsselter Datenträger, zweite Kopie getrennt verwahrt), nie im Repository, nie auf Webservern oder in CI-Variablen. Zum Signieren wird er nur aus einer Datei oder von STDIN gelesen, nie als Argument (Prozessliste, Shell-Historie); das Werkzeug lehnt `--secret-key=…` ab.
+
+**Release-Schnitt:** nach dem Bau der Pakete und `SHA256SUMS`
+
+```bash
+php RELEASE/tools/sign-update.php sign --key-id=365cms-release-2027a --secret-key-file=- --package=RELEASE/365CMS-<v>-update.zip --version=<v> --type=update --manifest=RELEASE/365CMS-<v>-update.json < /media/offline-stick/365cms-release-2027a.secret.json
+php RELEASE/tools/sign-update.php sign --key-id=365cms-release-2027a --secret-key-file=- --package=RELEASE/365CMS-<v>-full.zip --version=<v> --type=full < /media/offline-stick/365cms-release-2027a.secret.json
+php RELEASE/tools/sign-update.php verify --package=RELEASE/365CMS-<v>-update.zip --manifest=RELEASE/365CMS-<v>-update.json
+```
+
+`sign` prüft, dass Manifest-Version und -Prüfsumme zum Paket passen, ergänzt `signatures` im Manifest (vorhandene Signaturen anderer Schlüssel bleiben) und schreibt `.sig`. `verify` ohne `--public-key*` prüft gegen die Anker im Code. Betreiber prüfen ein manuell geladenes Paket ebenso (`verify --package=… --sig=…`).
+
+**Rotation (geplant):**
+
+1. Neues Schlüsselpaar erzeugen und als zweiten Anker eintragen (`valid_from` = Umstellungstag); dem alten Anker ein `valid_until` geben. Empfohlen: mindestens zwölf Monate Überlappung.
+2. Solange beide gültig sind, jedes Release mit **beiden** Schlüsseln signieren (`sign` zweimal). Installationen, die nur den alten Anker kennen, prüfen dessen Signatur; neuere prüfen eine von beiden.
+3. Nach Ablauf den alten Anker auf `revoked => true` setzen (nicht löschen, damit `enforce` nicht wegen leerer Liste wegfällt, und damit die Kennung nicht neu vergeben wird).
+4. Installationen, die bis zum Ablauf des alten Schlüssels kein Update eingespielt haben, lehnen neue Pakete ab (`abgelaufen`); sie werden einmal manuell mit dem Vollpaket aktualisiert (vorher `verify`).
+
+**Widerruf bei Kompromittierung:**
+
+1. Sofort ein neues Schlüsselpaar erzeugen; Release-Signierung mit dem kompromittierten Schlüssel einstellen.
+2. Notfall-Release mit `revoked => true` für den alten und dem neuen Anker; signiert mit dem neuen **und** – nur dieses eine Mal – dem alten Schlüssel, damit bestehende Installationen es annehmen. Danach lehnen sie alles ab, was nur der alte Schlüssel signiert.
+3. Sicherheitshinweis veröffentlichen: Betreiber, die nicht auf das Notfall-Release warten wollen, tragen in `config/app.php` `define('CMS_UPDATE_TRUST_ANCHORS', [['key_id' => '<alt>', 'revoked' => true], ['key_id' => '<neu>', 'public_key' => '<Base64>']]);` ein.
+4. Grenze: Bis eine Installation den Widerruf kennt, nimmt sie Pakete mit gültiger Signatur des alten Schlüssels an. Ein Angreifer braucht dafür zusätzlich den Feed oder den Download-Host (HTTPS, Host-Liste).
+
+**Rollback:**
+
+- Signaturprüfung blockiert ein berechtigtes Update (z. B. falscher Anker im Release): vorübergehend `define('CMS_UPDATE_SIGNATURE_MODE', 'warn');` in `config/app.php`, Update einspielen, Eintrag danach entfernen; der Audit-Log vermerkt jede ungeprüfte Installation. Alternativ den richtigen Anker über `CMS_UPDATE_TRUST_ANCHORS` ergänzen.
+- Fehlerhafte Signatur im Feed: Paket bleibt, nur Manifest und `.sig` neu signieren und veröffentlichen; Installationen holen das Manifest nach höchstens einer Stunde (oder „Jetzt prüfen“).
+- Code-Rückkehr nach einem fehlgeschlagenen Tausch übernimmt weiterhin der atomare Tausch mit Rücksicherung ([../admin/system-settings/UPDATES.md](../admin/system-settings/UPDATES.md)).
+
+**Alte, unsignierte Pakete (4.1.x, 4.2.0–4.2.8):** Installationen bis 4.2.8 kennen keine Signaturprüfung und spielen 4.2.9 wie bisher nur mit SHA-256 ein (Einstieg in die Vertrauenskette). Ab 4.2.9 ohne Anker gilt dasselbe. Ab dem ersten ausgelieferten Anker lehnt der Updater unsignierte Pakete ab; ältere Pakete scheiden ohnehin aus, weil der Updater nur neuere Versionen installiert (`updates.install.core_not_newer`). Manifeste mit `signatures` sind für ältere Updater unschädlich (unbekannte Felder werden ignoriert).
 
 ### 9. Protokollierung
 

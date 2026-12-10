@@ -87,7 +87,10 @@ class Logger implements LoggerInterface
     {
         $this->channel  = $this->sanitizeChannel($channel);
         $this->logPath  = defined('LOG_PATH')  ? LOG_PATH  : (ABSPATH . 'logs/');
-        $this->minLevel = defined('LOG_LEVEL') ? LOG_LEVEL : (CMS_DEBUG ? self::DEBUG : self::WARNING);
+        $this->minLevel = self::resolveMinLevel(
+            defined('LOG_LEVEL') ? LOG_LEVEL : null,
+            defined('CMS_DEBUG') && CMS_DEBUG
+        );
 
         // Sicherstellen dass das Log-Verzeichnis existiert
         if (!is_dir($this->logPath)) {
@@ -228,6 +231,22 @@ class Logger implements LoggerInterface
         $clone          = clone $this;
         $clone->channel = $this->sanitizeChannel($channel);
         return $clone;
+    }
+
+    /**
+     * Mindest-Level aus der Konstante `LOG_LEVEL`. Audit 4.2.0 (AP-15, 15.3): Groß-/Kleinschreibung und Leerraum
+     * werden ignoriert; ein unbekannter Wert fällt auf den Standard zurück (sonst Gewicht 0 = alles bis `debug`).
+     */
+    public static function resolveMinLevel(mixed $configured, bool $debug): string
+    {
+        $default = $debug ? self::DEBUG : self::WARNING;
+        if (!is_string($configured)) {
+            return $default;
+        }
+
+        $level = strtolower(trim($configured));
+
+        return isset(self::LEVEL_WEIGHT[$level]) ? $level : $default;
     }
 
     // ── Private Helfer ────────────────────────────────────────────────────

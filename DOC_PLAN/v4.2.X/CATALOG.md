@@ -83,7 +83,7 @@ ICC und Alpha, Weiterleitungen mit Seitengröße und unverändertem `updated_at`
 und UTC-Periodenende, Community-Anonymisierung, Papierkorb und Fristen). Alle laufen seit 42X-03 in der CI gegen MariaDB 10.11
 grün; kein reproduzierbarer Befund, kein Patch nötig. Offen bleibt bei 42X-11 der Pfadvergleich Original gegen Derivat
 (nur mit Testinstallation prüfbar). 42X-15: Ein werfender Listener in `cms_cron_hourly` oder `cms_cron_daily` brach den Hook
-bzw. den restlichen Lauf ab; seit 4.2.15 läuft jeder Listener einzeln abgesichert ([Prüfbericht AP-15, TMP-AP15-5](../audit/audit_2026-11-23/FOLGEAUDIT-AP-15-2026-11-23.md)).
+bzw. den restlichen Lauf ab; seit 4.2.15 läuft jeder Listener einzeln abgesichert ([Prüfbericht AP-15, TMP-AP15-11](../audit/audit_2026-11-23/FOLGEAUDIT-AP-15-2026-11-23.md)).
 
 ## D. Ausschlüsse
 

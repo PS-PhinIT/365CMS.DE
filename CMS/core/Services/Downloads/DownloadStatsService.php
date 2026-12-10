@@ -16,6 +16,7 @@ declare(strict_types=1);
 namespace CMS\Services\Downloads;
 
 use CMS\Logger;
+use CMS\Services\CsvExchange;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -433,7 +434,8 @@ final class DownloadStatsService
     }
 
     /**
-     * CSV-Zeilen (Kopfzeile + Werte) für den Zeitraum: Tag, Download, Version, Quelle, Abrufe.
+     * CSV-Zeilen (Kopfzeile + Werte) für den Zeitraum: Tag, Download, Version, Quelle, Abrufe. Rohwerte; den Formelschutz
+     * setzt der Export (`CsvExchange::sanitizeCell()`, DownloadsModule::streamStatsCsv()).
      *
      * @return list<list<string|int>>
      */
@@ -478,12 +480,12 @@ final class DownloadStatsService
             $rows[] = [
                 $row['date'],
                 $row['download_id'],
-                self::csvCell($item !== null ? (string) $item['title'] : ''),
+                $item !== null ? (string) $item['title'] : '',
                 $item !== null ? (string) $item['slug'] : '',
-                self::csvCell($versions[$row['version_id']] ?? ''),
+                $versions[$row['version_id']] ?? '',
                 $row['source_type'],
                 $row['source_id'],
-                self::csvCell($titles[$row['source_type'] . ':' . $row['source_id']] ?? ''),
+                $titles[$row['source_type'] . ':' . $row['source_id']] ?? '',
                 $row['hits'],
             ];
         }
@@ -493,10 +495,16 @@ final class DownloadStatsService
 
     /**
      * Schutz vor Formel-Injektion in Tabellenkalkulationen.
+     *
+     * Audit 4.2.0 (AP-15, 15.4): verweist auf die zentrale Prüfung. Die frühere eigene Variante (Apostroph vor `=`, `+`,
+     * `-`, `@`) lief zusätzlich zu `CsvExchange::sanitizeCell()` im Export, sodass Titel wie „-Rabatt“ mit sichtbarem
+     * Apostroph in der Datei standen. csvRows() liefert Rohwerte; geschützt wird einmal beim Schreiben.
+     *
+     * @deprecated 4.2.15 CsvExchange::sanitizeCell() verwenden.
      */
     public static function csvCell(string $value): string
     {
-        return $value !== '' && in_array($value[0], ['=', '+', '-', '@', "\t", "\r"], true) ? "'" . $value : $value;
+        return CsvExchange::sanitizeCell($value);
     }
 
     /**

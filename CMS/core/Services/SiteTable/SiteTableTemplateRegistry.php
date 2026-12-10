@@ -18,7 +18,6 @@ final class SiteTableTemplateRegistry
         'aria_label' => '',
         'allow_export_csv' => true,
         'allow_export_json' => false,
-        'allow_export_excel' => false,
         'content_mode' => 'table',
         'hub_slug' => '',
         'hub_template' => 'general-it',
