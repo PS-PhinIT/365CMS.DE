@@ -8,6 +8,8 @@
  * - Erledigen in zwei Schritten (Vertrag §3.7, §4.4, Kritik R11): `openIdsForTarget()` liest die IDs im Autocommit vor der Transaktion
  *   (`idx_community_reports_target`), `lockOpenByIds()` sperrt sie als erste Anweisung über PRIMARY und prüft dabei erneut, dass sie
  *   offen sind. Eine Sperre über PRIMARY trifft nur vorhandene Zeilen (keine Lückensperre): neue Meldungen zum selben Ziel warten nicht.
+ *   Die Indexvorgabe PRIMARY ist nötig: MySQL 8.0 wählte bei wenigen Meldungen `idx_community_reports_open` (`status`) und sperrte
+ *   damit alle offenen Meldungen samt Lücke (Audit AP-10, TMP-AP10-7).
  * - Umhängen (`reassignTopic()`, `reassignPosts()`) ruft die Moderation in ihrer Transaktion nach allen Sperren der Ebenen 1 bis 5 auf;
  *   es ändert nur offene Meldungen, erledigte behalten ihr Forum.
  * - Zielarten, Gründe und Status kommen aus TARGET_TYPES, REASONS und STATUSES; ein anderer Wert ist ein Programmfehler
@@ -216,7 +218,7 @@ final class ReportRepository extends AbstractRepository
         $locked = [];
         foreach (self::batches($ids) as $batch) {
             $rows = $this->fetchAll(
-                'SELECT id, reporter_id, forum_id FROM ' . $this->table(self::TABLE) . ' WHERE id IN (' . self::placeholders(count($batch)) . ")"
+                'SELECT id, reporter_id, forum_id FROM ' . $this->table(self::TABLE) . self::forceIndex('PRIMARY') . ' WHERE id IN (' . self::placeholders(count($batch)) . ")"
                 . " AND status = 'open' ORDER BY id ASC" . self::forUpdate(),
                 $batch
             );

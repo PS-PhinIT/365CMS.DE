@@ -707,7 +707,7 @@ T::run('Inhalts-Repositories (PR #2b): Spaltenlisten, einzige Lesestelle von ip_
     T::same(1, substr_count($source, "'SELECT id, ip_hash FROM '"), 'die Lesestelle ist ipHashes()');
 
     $topics = rSource('core/Services/Community/Repository/TopicRepository.php');
-    T::check(str_contains($topics, "SELECT id, last_post_at FROM {\$table} WHERE forum_id = ? AND status = ? AND is_pinned = 0"), 'listForum bleibt zweistufig (erst id und last_post_at über den Index, dann die Zeilen; HANDOFF §2 Nr. 10)');
+    T::check(str_contains($topics, "\"SELECT id, last_post_at FROM {\$table}\" . self::forceIndex('idx_community_topics_forum_list') . \" WHERE forum_id = ? AND status = ? AND is_pinned = 0"), 'listForum bleibt zweistufig (erst id und last_post_at über den Index, dann die Zeilen; HANDOFF §2 Nr. 10), Indexvorgabe für MySQL 8 (TMP-AP10-5)');
     $catalog = require dirname(__DIR__) . '/community-mutants/catalog-2b-repo-content.php';
     foreach ($catalog as $name => $row) {
         T::same(1, substr_count(rSource($row[0]), $row[1]), 'Pflichtschreibweise der Mutante ' . $name . ' steht genau einmal in ' . basename($row[0]));

@@ -240,8 +240,9 @@ final class TopicRepository extends AbstractRepository
         }
         $order = ' ORDER BY last_post_at DESC, id DESC LIMIT ?';
 
+        // Indexvorgabe: MySQL 8 nahm sonst `ref` mit dem Keyset als Filter, die Lesezugriffe wuchsen mit der Position (TMP-AP10-5).
         $stream = $this->fetchAll(
-            "SELECT id, last_post_at FROM {$table} WHERE forum_id = ? AND status = ? AND is_pinned = 0{$keyset}{$order}",
+            "SELECT id, last_post_at FROM {$table}" . self::forceIndex('idx_community_topics_forum_list') . " WHERE forum_id = ? AND status = ? AND is_pinned = 0{$keyset}{$order}",
             [$forumId, $status, ...$keysetParams, $limit + 1]
         );
         // Abgelaufene Anheftung: gehört zum Strom und wird mit ihm nach (Zeit, ID) zusammengeführt. Beide Teillisten sind auf
@@ -319,6 +320,8 @@ final class TopicRepository extends AbstractRepository
      * - `new`: jüngste zuerst nach ID (Primärschlüssel rückwärts; die ID wächst mit `created_at`),
      * - `active`: jüngste Aktivität zuerst (`last_post_at`, `id`; Index `idx_community_topics_activity`),
      * - `unanswered`: ohne Antwort, jüngste zuerst (`created_at`, `id`; Index `idx_community_topics_unanswered_all`).
+     * `unanswered` und `active` in zwei Schritten wie `listForum()` (IDs über den Index, dann die Zeilen über den Primärschlüssel;
+     * TMP-AP10-6).
      * Cursor: bei `new` nur die ID (`Cursor` mit beliebiger Zeit), sonst Zeit und ID der letzten Zeile. Leere Forenliste: leere Seite ohne
      * Abfrage. Die Rechtefilterung der Foren übernimmt der Aufrufer (`CommunityAccess::readableForumIds()`).
      *
@@ -351,16 +354,51 @@ final class TopicRepository extends AbstractRepository
             }
         }
         $order = $kind === 'new' ? 'id DESC' : "{$column} DESC, id DESC";
-        $rows = $this->fetchAll("SELECT * FROM {$table} WHERE {$where} ORDER BY {$order} LIMIT ?", [...$params, $limit + 1]);
-        $more = count($rows) > $limit;
-        $rows = array_slice($rows, 0, $limit);
-        $last = $rows === [] ? null : $rows[count($rows) - 1];
+        if ($kind === 'new') {
+            // Primärschlüssel rückwärts ab dem Cursor (range auf beiden Datenbanken): eine Abfrage, Budget der Liste „neu“.
+            $rows = $this->fetchAll("SELECT * FROM {$table} WHERE {$where} ORDER BY {$order} LIMIT ?", [...$params, $limit + 1]);
+            $more = count($rows) > $limit;
+            $rows = array_slice($rows, 0, $limit);
+            $last = $rows === [] ? null : $rows[count($rows) - 1];
+
+            return new Page($rows, $more && $last !== null ? (new Cursor('1970-01-01 00:00:00', (int) $last['id']))->encode() : null);
+        }
+        // `unanswered` und `active` in zwei Schritten wie listForum(): erst `id` und Sortierspalte über den Index, dann die Zeilen
+        // über den Primärschlüssel. Mit `SELECT *` wählten MariaDB 10.11 und MySQL 8.0 bei einem Cursor `ref` statt `range` und
+        // lasen bis zur Cursor-Position („Unbeantwortet“ an Position 1500: 1522 statt 22 Lesezugriffe); MySQL nahm mit
+        // `forum_id IN (…)` zudem idx_community_topics_unanswered und sortierte alle Treffer der Foren; MariaDB las „aktiv“ an
+        // Position 1500 über `ref` (2052 statt 46 Lesezugriffe; Audit AP-10, TMP-AP10-6).
+        // Indexvorgabe: sonst `ref` über `status` (MariaDB, „aktiv“) bzw. idx_community_topics_unanswered mit Filesort (MySQL).
+        $force = self::forceIndex($kind === 'unanswered' ? 'idx_community_topics_unanswered_all' : 'idx_community_topics_activity');
+        $stream = $this->fetchAll("SELECT id, {$column} FROM {$table}{$force} WHERE {$where} ORDER BY {$order} LIMIT ?", [...$params, $limit + 1]);
+        $more = count($stream) > $limit;
+        $stream = array_slice($stream, 0, $limit);
+        $last = $stream === [] ? null : $stream[count($stream) - 1];
         $next = null;
         if ($more && $last !== null) {
-            $next = (new Cursor($kind === 'new' ? '1970-01-01 00:00:00' : (string) $last[$column], (int) $last['id']))->encode();
+            $next = (new Cursor((string) $last[$column], (int) $last['id']))->encode();
         }
 
-        return new Page($rows, $next);
+        // Zweiter Schritt: die Zeilen über den Primärschlüssel, nur solange sie noch sichtbar sind (Status und Forum; sonst fehlen
+        // sie auf dieser Seite, der Cursor bleibt der des ersten Schritts). `reply_count` prüft allein der erste Schritt: ein
+        // Thema, das zwischen beiden Abfragen seine erste Antwort erhält, erscheint dieses eine Mal noch unter „Unbeantwortet“.
+        $ids = array_map(static fn (array $entry): int => (int) $entry['id'], $stream);
+        $rows = [];
+        if ($ids !== []) {
+            foreach ($this->fetchAll("SELECT * FROM {$table} WHERE id IN (" . self::placeholders(count($ids)) . ')', $ids) as $row) {
+                if ((string) $row['status'] === 'published' && in_array((int) $row['forum_id'], $forumIds, true)) {
+                    $rows[(int) $row['id']] = $row;
+                }
+            }
+        }
+        $items = [];
+        foreach ($ids as $id) {
+            if (isset($rows[$id])) {
+                $items[] = $rows[$id];
+            }
+        }
+
+        return new Page($items, $next);
     }
 
     /**

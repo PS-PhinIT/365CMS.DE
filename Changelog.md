@@ -142,6 +142,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.12** | 🔵 docs | 42X-12 Weiterleitungen | Laufzeitnachweis mit 620 Regeln: 250 je Seite, stabile und vollständige Reihenfolge, kein Nachladen im Hintergrund, updated_at bei Treffern unverändert, ohne Befund. [Nachweis](DOC_PLAN/v4.2.X/nachweise/42X-12-2026-12-08.md) |
 | **4.2.12** | 🔴 fix | Mail-Queue | Ist der Mail-Server nicht erreichbar, bricht der Batch nach dem ersten Job ab; vorher wartete der Cron-Lauf je Job bis zum SMTP-Timeout (15 s), hielt die Cron-Sperre und überschritt das Web-Zeitbudget ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-12-2026-11-23.md), TMP-AP12-5) |
 | **4.2.12** | 🔎 audit | Cron, Warteschlangen | Parallele Cron-Läufe, Admin-Versand, Backoff, Prozessabbruch und Wiederaufnahme mit MariaDB und SMTP-Attrappe geprüft, keine doppelte Zustellung; Community-Benachrichtigungen und Neu-Render-Job waren nicht angemeldet (TMP-AP12-6, behoben unter AP-11 als TMP-AP11-2) ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-12-2026-11-23.md)) |
+| **4.2.12** | 🔎 audit | Datenbank/MySQL 8 | Community-Pläne auf MySQL 8.0 nachgemessen, INFO-4 erledigt; Prüfregeln für Impossible WHERE und Index-Schnitt ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-12-2026-11-23.md), INFO-10) |
 
 ---
 
@@ -165,7 +166,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.10 — in Entwicklung (Stand 08.12.2026) - Patch Release (Audit AP-10)
+### v4.2.10 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-10)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
@@ -174,6 +175,11 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.10** | 🔎 audit | AP-10 Datenbank: Schema, Migration, Konsistenz, Wettläufe | **Erstmals gegen MariaDB 10.11 geprüft:** alle 66 Suiten grün, frisches Schema mit 119 InnoDB-Tabellen durchgängig in `utf8mb4_unicode_ci`, Löschkaskaden und Aufräumregeln gemessen. Testcode: `schema-upgrade` stürzte mit gesetzten Datenbank-Variablen ab, weil die alten Release-Pakete fehlen; der Ausgangsstand 4.0.0 kommt jetzt aus dem Git-Tag `V4.0.0`, fehlende Quellen überspringen die Prüfung mit Hinweis. Bericht: [FOLGEAUDIT-AP-10](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-10-2026-11-23.md). |
 | **4.2.10** | ⬜ chore | CI: Test-Suiten mit Datenbank (42X-03) | Neuer Job im Workflow `security.yml`: alle Suiten laufen mit einer MariaDB 10.11 als Dienst-Container, damit Schema, Upgrades, Community-Pfade und Kollation bei jedem Pull Request gegen eine echte Datenbank geprüft werden. Die Release-Tags `V4.0.0` und `V3.5.00` werden für die Upgrade-Prüfung nachgeladen. MySQL 8.0 läuft als zweiter Job zur Beobachtung mit; erster Lauf 65 von 66 Suiten grün, die Abweichungen betreffen nur Abfragepläne der Community (Prüfbericht AP-12, INFO-4). |
 | **4.2.10** | 🔵 docs | 42X-08 Schema v27 / Upgrade | Vertrag 118/28/284/65 gegen Code und MariaDB bestätigt; Upgrade-Prüfung um v26 (4.1.8), v27 (4.2.0) und Rückfall auf alten Code erweitert ([Nachweis](DOC_PLAN/v4.2.X/nachweise/42X-08-2026-12-08.md)) |
+| **4.2.10** | 🔴 fix | Rechnungen | Nummernkreis ohne Deadlock: die Zeile des Kreises entsteht vor der Transaktion, gleichzeitige Rechnungen fallen nicht mehr aus ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-10-2026-11-23.md), TMP-AP10-3) |
+| **4.2.10** | 🔴 fix | Community/DSGVO | Löschung eines Mitglieds wiederholt Anweisungen bei Deadlock, sperrt beim Anonymisieren nur die betroffenen Zeilen und bucht Reaktionen nur einmal zurück; vorher blieb bei einem Deadlock ein halb anonymisiertes Konto zurück ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-10-2026-11-23.md), TMP-AP10-8, TMP-AP10-9) |
+| **4.2.10** | 🟠 perf | Community | Forenliste, erster ungelesener Beitrag und Kandidatensuche geben ihren Index vor, globale Listen „aktiv“ und „unbeantwortet“ lesen in zwei Schritten: Cursor-Seiten lesen auf MySQL 8.0 und MariaDB nur die Seite ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-10-2026-11-23.md), TMP-AP10-5, TMP-AP10-6) |
+| **4.2.10** | 🔴 fix | Community | Erledigen von Meldungen sperrt auf MySQL 8.0 nur die gewählten Meldungen, neue Meldungen warten nicht mehr ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-10-2026-11-23.md), TMP-AP10-7) |
+| **4.2.10** | ⬜ chore | Tests | Deadlock-Zähler auch auf MySQL 8.0; neue Abschnitte zu Deadlock-Wiederholung, Zählern unter Parallelität und Zeit; `community-db` läuft auf MySQL 8.0 grün ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-10-2026-11-23.md), TMP-AP10-4) |
 
 ---
 
