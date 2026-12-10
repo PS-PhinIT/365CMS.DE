@@ -57,13 +57,19 @@ function invSqliteSchema(string $mysql): string
     return $sql;
 }
 
-function invDatabase(?string $file = null): Database
+function invDatabase(?string $file = null, ?PDO $pdo = null): Database
 {
-    return new class ($file) extends Database {
+    return new class ($file, $pdo) extends Database {
         public PDO $sqlite;
 
-        public function __construct(?string $file)
+        /** @param PDO|null $pdo echte Verbindung (MariaDB/MySQL, Tabellen legt der Aufrufer an); sonst SQLite */
+        public function __construct(?string $file, ?PDO $pdo)
         {
+            if ($pdo !== null) {
+                $this->sqlite = $pdo;
+
+                return;
+            }
             $this->sqlite = new PDO($file !== null ? 'sqlite:' . $file : 'sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_TIMEOUT => 0]);
             $exists = (int) $this->sqlite->query("SELECT COUNT(*) FROM sqlite_master WHERE name = 'cms_invoices'")->fetchColumn() > 0;
             if ($exists) {
@@ -84,7 +90,10 @@ function invDatabase(?string $file = null): Database
         public function execute(string $sql, array $params = []): \PDOStatement
         {
             $stmt = $this->sqlite->prepare($sql);
-            $stmt->execute(array_values($params));
+            foreach (array_values($params) as $i => $value) {
+                $stmt->bindValue($i + 1, $value, is_int($value) ? PDO::PARAM_INT : ($value === null ? PDO::PARAM_NULL : PDO::PARAM_STR));
+            }
+            $stmt->execute();
 
             return $stmt;
         }
