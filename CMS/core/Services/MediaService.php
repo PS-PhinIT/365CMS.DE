@@ -1467,6 +1467,15 @@ class MediaService {
     }
 
     /**
+     * Audit 4.2.0 (AP-12.3): nur die Unterordner eines Ordners, ohne Dateien zu lesen.
+     *
+     * @return list<array{name: string, path: string}>|WP_Error
+     */
+    public function getFolders(string $path = ''): array|WP_Error {
+        return $this->repository->getFolders($path);
+    }
+
+    /**
      * Read-only recursive inventory of managed media files.
      *
      * The result is intentionally capped so admin analysis views stay bounded

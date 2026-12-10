@@ -289,7 +289,30 @@ final class MediaUsageIndex
 
         $extractors = $this->extractors();
         $described = [];
-        foreach ($this->store->rowsForPaths(array_keys($lookup)) as $row) {
+        $rows = $this->store->rowsForPaths(array_keys($lookup));
+
+        // Audit 4.2.0 (AP-12.1): Titel je Inhaltsart in einer Abfrage, wo der Extraktor das anbietet (Beiträge, Seiten); sonst wie
+        // bisher einzeln über load().
+        $idsByType = [];
+        foreach ($rows as $row) {
+            $idsByType[$row['content_type']][$row['content_id']] = $row['content_id'];
+        }
+        foreach ($idsByType as $type => $ids) {
+            $extractor = $extractors[$type] ?? null;
+            if (!$extractor instanceof MediaReferenceTitles) {
+                continue;
+            }
+            $titles = $extractor->describeMany(array_values($ids));
+            foreach ($ids as $id) {
+                $described[$type . ':' . $id] = isset($titles[$id]) ? [
+                    'label' => $extractor->label(),
+                    'title' => (string) $titles[$id]['title'],
+                    'edit_url' => (string) $titles[$id]['edit_url'],
+                ] : null;
+            }
+        }
+
+        foreach ($rows as $row) {
             $type = $row['content_type'];
             $id = $row['content_id'];
             $key = $type . ':' . $id;

@@ -26,6 +26,9 @@ final class PdfService
     /** Dompdf-Autoloader geladen? */
     private bool $loaded = false;
 
+    /** Audit 4.2.0 (AP-12.6): gleichzeitige PDF-Erzeugungen je Installation (acquireRenderSlot()). */
+    public const RENDER_SLOTS = 2;
+
     /** Standard-Papierformat */
     private string $paperSize = 'A4';
 
@@ -72,6 +75,43 @@ final class PdfService
 
         $disposition = $inline ? 'inline' : 'attachment';
         $dompdf->stream($filename, ['Attachment' => !$inline]);
+    }
+
+    /**
+     * Audit 4.2.0 (AP-12.6): Platz für eine PDF-Erzeugung. Dompdf braucht für einen langen Beitrag (rund 140 KB Inhalt mit
+     * Tabelle) etwa 2 s Rechenzeit und 120 MB Speicher; die öffentliche PDF-Ansicht (`?pdf=1`) kann jeder Besucher beliebig oft
+     * parallel anstoßen. Höchstens RENDER_SLOTS Erzeugungen laufen gleichzeitig (Dateisperren unter `cache/`, gelten für alle
+     * PHP-Prozesse der Installation).
+     *
+     * @return resource|true|null Sperre zum Freigeben, true ohne nutzbares `cache/` (keine Begrenzung möglich), null wenn alle
+     *                            Plätze belegt sind
+     */
+    public function acquireRenderSlot(): mixed
+    {
+        $dir = defined('ABSPATH') ? ABSPATH . 'cache/' : '';
+        $opened = false;
+        for ($slot = 0; $slot < self::RENDER_SLOTS; $slot++) {
+            $handle = $dir !== '' ? @fopen($dir . 'pdf-render-' . $slot . '.lock', 'c') : false;
+            if ($handle === false) {
+                continue;
+            }
+            $opened = true;
+            if (flock($handle, LOCK_EX | LOCK_NB)) {
+                return $handle;
+            }
+            fclose($handle);
+        }
+
+        return $opened ? null : true;
+    }
+
+    /** @param resource|true|null $slot Rückgabe von acquireRenderSlot() */
+    public function releaseRenderSlot(mixed $slot): void
+    {
+        if (is_resource($slot)) {
+            flock($slot, LOCK_UN);
+            fclose($slot);
+        }
     }
 
     /**

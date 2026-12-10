@@ -28,6 +28,9 @@ final class WebAuthnAdapter
     private static ?self $instance = null;
     private ?WebAuthn $webAuthn = null;
     private ?int $lastSignatureCounter = null;
+    /** Spalten von `passkey_credentials` nach synchronizeCredentialsSchema(). */
+    private const CREDENTIAL_COLUMNS = ['id', 'user_id', 'credential_id', 'public_key', 'sign_count', 'aaguid', 'attestation_fmt', 'name', 'created_at', 'last_used_at', 'user_verified'];
+
     private ?bool $credentialsTableAvailable = null;
     /** @var array<string, bool>|null */
     private ?array $credentialsTableColumns = null;
@@ -436,6 +439,25 @@ final class WebAuthnAdapter
             return $this->credentialsTableAvailable;
         }
 
+        // Audit 4.2.0 (AP-12.3): Tabelle und Spalten einmal je Codestand abgleichen statt bei jeder Anfrage mit Passkey-Bezug
+        // (Mitgliederbereich, Sicherheit, Anmeldung: je Anfrage `SHOW TABLES` und `SHOW COLUMNS`). Ist der Abgleich für diesen
+        // Codestand erledigt, sind alle Spalten von synchronizeCredentialsSchema() vorhanden.
+        $checked = false;
+        Database::instance()->runSchemaOnce('passkey_credentials', __FILE__, function () use (&$checked): bool {
+            $checked = true;
+
+            return $this->checkCredentialsTable();
+        });
+        if (!$checked) {
+            $this->credentialsTableAvailable = true;
+            $this->credentialsTableColumns = array_fill_keys(self::CREDENTIAL_COLUMNS, true);
+        }
+
+        return (bool) $this->credentialsTableAvailable;
+    }
+
+    private function checkCredentialsTable(): bool
+    {
         $db = Database::instance();
         $table = $db->getPrefix() . 'passkey_credentials';
 

@@ -15,7 +15,7 @@
 
 ## Verwendung in 365CMS
 
-- zentrale Nutzung in `CMS/core/Services/TranslationService.php`: Kataloge werden per Symfony Yaml geparst und je Domain über den `ArrayLoader` registriert (der `YamlFileLoader` würde `default:` zu `default.Key` abflachen)
+- zentrale Nutzung in `CMS/core/Services/TranslationService.php`: Kataloge werden per Symfony Yaml geparst und je Domain über den `ArrayLoader` registriert (der `YamlFileLoader` würde `default:` zu `default.Key` abflachen). Der geparste Katalog liegt im CacheManager (Schlüssel `lang_catalog_<Sprache>_<Prüfsumme>` aus Pfad, Änderungszeit und Größe der Sprachdatei, 24 Stunden); eine geänderte Sprachdatei wird beim nächsten Aufruf neu gelesen, „Cache leeren“ leert auch die Kataloge
 - unbekannte Keys laufen über `MessageCatalogue::has()` direkt in den Fallback-Katalog
 - zusätzlich Basis der Carbon-Lokalisierung
 
