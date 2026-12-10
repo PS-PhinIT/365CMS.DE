@@ -59,6 +59,6 @@ Anbieter-Ereignisse klären: die Stripe-Erstattung einer Abo-Folgerechnung (Rest
 
 PHP 8.3.6 CLI unter Linux. Funktionsaufrufe für `StripeGateway::verifySignature()` und `AbstractGateway::amountCents()`; die Suiten `payments`, `invoices`, `webhooks` bleiben im Gesamtlauf grün.
 
-Nachtrag 10.12.2026: Testinstallation (Web-Installer, MariaDB 10.11.14, PHP-Server mit 8 Workern, Playwright/Chromium) mit lokaler Attrappe der Anbieter und einem lokalen Webhook-Empfänger. Suiten nach den Korrekturen: `payments` 155, `invoices` 198, `webhooks` 73 bestanden, 0 fehlgeschlagen; Gegenproben ohne Korrektur siehe TMP-AP08-1 und TMP-AP08-2. `php TESTS/run-all.php` grün (siehe Übergabe des Arbeitspakets).
+Nachtrag 10.12.2026: Testinstallation (Web-Installer, MariaDB 10.11.14, PHP-Server mit 8 Workern, Playwright/Chromium) mit lokaler Attrappe der Anbieter und einem lokalen Webhook-Empfänger. Suiten nach den Korrekturen: `payments` 155, `invoices` 198, `webhooks` 73 bestanden, 0 fehlgeschlagen; Gegenproben ohne Korrektur siehe TMP-AP08-1 und TMP-AP08-2. `php TESTS/run-all.php` nach dem Abgleich mit dem Integrationszweig: 68 von 68 Suiten grün.
 
 **Offen:** Stripe-Erstattung einer Abo-Folgerechnung gegen echte Stripe-Ereignisse (Sandbox, Rest 42X-13); Mollie im Live-Modus nur gegen die Attrappe geprüft; Löschfrist für alte offene Zustellungen nur im Code; INFO-1 bis INFO-6 als Entscheidungen.
