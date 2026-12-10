@@ -64,7 +64,8 @@ T::run('Registrierung: Benutzernamen-Prüfung verrät keine registrierte Adresse
     $existing = strpos($register, 'if ($existingUserId > 0)');
     $reserve = strpos($register, '$this->reserveRegistration($username, $email, $password)');
     T::check(
-        substr_count($register, '$this->claimRegistrationSlot($email)') === 2
+        // 3: belegte Adresse, echte Registrierung, im Wettlauf belegte Adresse (TMP-AP01-8)
+        substr_count($register, '$this->claimRegistrationSlot($email)') === 3
             && strpos($register, 'if ($this->claimRegistrationSlot($email))') < $reserve,
         'Reservierungen sind je Adresse begrenzt; die echte Registrierung zählt gleich mit'
     );

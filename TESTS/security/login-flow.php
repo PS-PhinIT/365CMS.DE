@@ -168,3 +168,20 @@ T::run('AP-01 / 01.7: LDAP-Abgleich übernimmt per E-Mail keine privilegierten K
     $skip = $guard !== false ? substr($source, $guard, 900) : '';
     T::check(str_contains($skip, "'action' => 'skipped'") && str_contains($skip, "'user_id' => null"), 'abgelehnte Übernahme liefert kein Konto');
 });
+
+T::run('AP-01 / 01.9: Registrierung im Wettlauf um eine Adresse antwortet wie bei belegter Adresse (TMP-AP01-8)', static function (): void {
+    // Gemessen: Registrierung und Bestätigung einer Adressänderung gleichzeitig; in 3 von 6 Läufen lehnte der
+    // eindeutige Index das Einfügen ab und die Registrierung meldete „Registrierung fehlgeschlagen.“ statt der
+    // üblichen Antwort für belegte Adressen.
+    $source = (string) file_get_contents(ABSPATH . 'core/Auth.php');
+    $start = strpos($source, 'public function register(array $data)');
+    $end = strpos($source, 'public function isEmailVerificationRequired(');
+    $body = $start !== false && $end !== false ? substr($source, $start, $end - $start) : '';
+    $insert = strpos($body, "\$userId = \$db->insert('users', [");
+    $race = strpos($body, '$raceUserId = (int) $db->get_var(');
+    $fail = strrpos($body, "return 'Registrierung fehlgeschlagen.';");
+    T::check($insert !== false && $race !== false && $fail !== false && $insert < $race && $race < $fail, 'nach gescheitertem Einfügen wird die Adresse erneut geprüft');
+    $raceBody = $race !== false ? substr($body, $race, 900) : '';
+    T::check(preg_match('/notifyExistingAccountOfRegistration\(\$raceUserId, \$email\);\s*return true;/', $raceBody) === 1, 'belegte Adresse: Hinweis an den Inhaber, gleiche Antwort wie sonst');
+    T::check(str_contains($raceBody, "return 'Benutzername bereits vergeben.';"), 'belegter Name: dieselbe Meldung wie bei der Vorprüfung');
+});

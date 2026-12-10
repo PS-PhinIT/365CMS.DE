@@ -101,3 +101,25 @@ T::run('Bestätigungslinks: Seite mit Schaltfläche, Token im Formular, POST ohn
         }
     }
 });
+
+T::run('AP-01 / 01.9: Link der Adressänderung gilt nur für die Adresse, an die er ging (TMP-AP01-7)', static function (): void {
+    // Gemessen auf MariaDB: Bestätigung des Links an X gleichzeitig mit einer neuen Anforderung (Y) übernahm in
+    // 2 von rund 280 Läufen Y ohne Bestätigung; nachgestellt (Y gespeichert, Hash noch der des Links an X) jedes Mal.
+    $service = \CMS\Services\EmailChangeService::class;
+    $token = str_repeat('ab', 32);
+    T::check($service::tokenHash($token, 'x@example.test') !== $service::tokenHash($token, 'y@example.test'), 'gleicher Token, andere Adresse: anderer Hash');
+    T::same($service::tokenHash($token, 'X@Example.test'), $service::tokenHash(strtoupper($token), ' x@example.test'), 'Schreibweise von Adresse und Token egal');
+    T::check($service::tokenHash($token, 'x@example.test') !== hash('sha256', $token), 'nicht mehr der reine Token-Hash');
+
+    $source = (string) file_get_contents(ABSPATH . 'core/Services/EmailChangeService.php');
+    $request = emailLinkMethod($source, 'request');
+    T::check(str_contains($request, 'self::tokenHash($token, $newEmail)') && !str_contains($request, "hash('sha256', \$token)"), 'request() speichert den an die Adresse gebundenen Hash');
+    foreach (['confirm' => '$newEmail', 'peek' => '$pendingEmail'] as $method => $var) {
+        $body = emailLinkMethod($source, $method);
+        $read = strpos($body, $var . ' = (string) ($this->getMeta($userId, self::META_PENDING)');
+        $compare = strpos($body, 'self::tokenHash($token, ' . $var . ')');
+        T::check($read !== false && $compare !== false && $read < $compare && !str_contains($body, "hash('sha256', \$token)"), $method . '(): Hash mit der ausstehenden Adresse verglichen');
+    }
+    $confirm = emailLinkMethod($source, 'confirm');
+    T::check(substr_count($confirm, 'self::META_PENDING') === 1, 'confirm() liest die Adresse genau einmal (dieselbe wird übernommen)');
+});

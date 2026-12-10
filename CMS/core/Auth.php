@@ -780,7 +780,26 @@ class Auth
             Hooks::doAction('user_registered', (int) $userId);
             return true;
         }
-        
+
+        // Ein gleichzeitiger Vorgang (zweite Registrierung, bestätigte Adressänderung) kann Adresse oder Namen
+        // zwischen Prüfung und Einfügen belegt haben; der eindeutige Index lehnt dann ab. Die Antwort folgt
+        // dem Ergebnis, nicht dem Zeitpunkt: belegte Adresse wie oben (keine Auskunft), belegter Name wie oben.
+        $raceUserId = (int) $db->get_var(
+            "SELECT id FROM {$db->getPrefix()}users WHERE email = ? LIMIT 1",
+            [$email]
+        );
+        if ($raceUserId > 0) {
+            if ($this->claimRegistrationSlot($email)) {
+                $this->reserveRegistration($username, $email, $password);
+            }
+            $this->notifyExistingAccountOfRegistration($raceUserId, $email);
+
+            return true;
+        }
+        if ((int) $db->get_var("SELECT COUNT(*) FROM {$db->getPrefix()}users WHERE username = ?", [$username]) > 0) {
+            return 'Benutzername bereits vergeben.';
+        }
+
         return 'Registrierung fehlgeschlagen.';
     }
 
