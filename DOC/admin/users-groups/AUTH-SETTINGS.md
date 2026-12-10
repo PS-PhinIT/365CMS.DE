@@ -92,7 +92,9 @@ define('LDAP_FILTER', '(sAMAccountName={username})');
 define('LDAP_DEFAULT_ROLE', 'member');
 ```
 
-Der Button **„LDAP-Erstsynchronisierung“** (`action=sync_ldap`) legt bis zu **250** Verzeichnisbenutzer mit `LDAP_DEFAULT_ROLE` an. Das Ergebnis wird im Audit-Log (`user_settings.ldap.sync`) protokolliert. Der Button ist deaktiviert, solange LDAP nicht vollständig konfiguriert ist.
+`LDAP_USE_TLS` wertet eine `ldap://`-Verbindung per StartTLS auf, `LDAP_USE_SSL` verbindet über `ldaps://` (dann ohne zusätzliches StartTLS, Port meist 636). Das Serverzertifikat prüft die LDAP-Bibliothek des Systems gegen die dort hinterlegten Zertifizierungsstellen (`TLS_CACERT` in `ldap.conf`) und gegen den Hostnamen aus `LDAP_HOST`; ein nicht vertrauenswürdiges oder unpassendes Zertifikat beendet die Verbindung vor jeder Anmeldung. Sind beide Schalter aus, laufen Dienstkonto- und Benutzerpasswörter unverschlüsselt.
+
+Der Button **„LDAP-Erstsynchronisierung“** (`action=sync_ldap`) legt bis zu **250** Verzeichnisbenutzer mit `LDAP_DEFAULT_ROLE` an. Ein bestehendes lokales Konto wird einem Verzeichniseintrag über den gespeicherten DN zugeordnet, über die E-Mail-Adresse nur dann, wenn es noch keinem anderen DN zugeordnet ist und keine Rolle mit erweiterten Rechten (`admin`, `editor`, `author`, `moderator`) hat; andere Treffer werden übersprungen und im Kanal `ldap` protokolliert. Das Ergebnis wird im Audit-Log (`user_settings.ldap.sync`) protokolliert. Der Button ist deaktiviert, solange LDAP nicht vollständig konfiguriert ist.
 
 > **Hinweis:** Das Speichern unter `/admin/settings` ändert in `config/app.php` nur `SITE_NAME`, `SITE_URL`, `ADMIN_EMAIL` und `CMS_DEBUG`; `LDAP_*` und `JWT_*` bleiben erhalten. Nur wenn eine dieser vier Konstanten fehlt oder mehrfach definiert ist, erzeugt das CMS die Datei aus der Vorlage neu und setzt `LDAP_*`/`JWT_*` auf leere Standardwerte; die vorherige Fassung liegt dann als `config/app.backup-<Datum>.php` vor ([../system-settings/SYSTEM.md](../system-settings/SYSTEM.md#speichern-und-configappphp)).
 

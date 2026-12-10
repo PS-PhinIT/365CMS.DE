@@ -116,3 +116,55 @@ T::run('AP-01 / 01.5: Passkey-Antworten nur von der Origin der Website (TMP-AP01
         T::check($checkPos !== false && $callPos - $checkPos < 400, $label . ': Origin wird vor der Bibliothek geprüft');
     }
 });
+
+T::run('AP-01 / 01.7: LDAP-Verbindung mit der gebündelten LdapRecord-Fassung (TMP-AP01-5)', static function (): void {
+    // Gemessen gegen einen isolierten OpenLDAP: Jede Verbindung scheiterte mit „Option use_ssl does not exist“,
+    // weil die gebündelte LdapRecord-Fassung `use_ssl` nicht mehr kennt und `use_tls` dort ldaps:// bedeutet.
+    spl_autoload_register(static function (string $class): void {
+        if (str_starts_with($class, 'LdapRecord\\')) {
+            $file = ABSPATH . 'assets/ldaprecord/' . str_replace('\\', '/', substr($class, 11)) . '.php';
+            if (is_file($file)) {
+                require $file;
+            }
+        }
+    });
+    $provider = \CMS\Auth\LDAP\LdapAuthProvider::class;
+    T::same(['use_tls' => false, 'use_starttls' => true], $provider::transportOptions(false, true), 'Standard (LDAP_USE_TLS): StartTLS auf ldap://');
+    T::same(['use_tls' => true, 'use_starttls' => false], $provider::transportOptions(true, true), 'LDAP_USE_SSL: ldaps://, kein zusätzliches StartTLS');
+    T::same(['use_tls' => true, 'use_starttls' => false], $provider::transportOptions(true, false), 'nur LDAP_USE_SSL: ldaps://');
+    T::same(['use_tls' => false, 'use_starttls' => false], $provider::transportOptions(false, false), 'beides aus: unverschlüsselt (ausdrücklich konfiguriert)');
+
+    $base = ['hosts' => ['ldap.example.test'], 'port' => 389, 'base_dn' => 'dc=example,dc=test', 'username' => 'cn=svc', 'password' => 'x'];
+    foreach ([[false, true], [true, false]] as [$ssl, $tls]) {
+        try {
+            new \LdapRecord\Configuration\DomainConfiguration($base + $provider::transportOptions($ssl, $tls));
+            $accepted = true;
+        } catch (\Throwable) {
+            $accepted = false;
+        }
+        T::check($accepted, 'LdapRecord nimmt die Optionen an (ssl=' . var_export($ssl, true) . ', tls=' . var_export($tls, true) . ')');
+    }
+
+    $source = (string) file_get_contents(ABSPATH . 'core/Auth/LDAP/LdapAuthProvider.php');
+    $start = strpos($source, 'private function getConnection(');
+    $body = $start !== false ? substr($source, $start, 1200) : '';
+    T::check(str_contains($body, '] + self::transportOptions(') && !str_contains($body, "'use_ssl'") && !str_contains($body, "'use_tls'  =>"), 'getConnection() übergibt nur die Optionen aus transportOptions()');
+});
+
+T::run('AP-01 / 01.7: LDAP-Abgleich übernimmt per E-Mail keine privilegierten Konten (TMP-AP01-6)', static function (): void {
+    // Gemessen: Ein Verzeichniseintrag mit der Adresse des lokalen Admins wurde dessen Konto zugeordnet
+    // (Anzeigename überschrieben, ldap_dn gesetzt); eine LDAP-Anmeldung hätte die Admin-Sitzung geöffnet.
+    $provider = \CMS\Auth\LDAP\LdapAuthProvider::class;
+    T::check($provider::mayAdoptByEmail('member', ''), 'Mitglied ohne Zuordnung: Übernahme erlaubt');
+    foreach (['admin', 'Admin ', 'editor', 'author', 'moderator'] as $role) {
+        T::check(!$provider::mayAdoptByEmail($role, ''), 'Rolle ' . trim($role) . ': keine Übernahme per E-Mail');
+    }
+    T::check(!$provider::mayAdoptByEmail('member', 'uid=andere,ou=people,dc=example,dc=test'), 'Konto mit anderem DN: keine Übernahme');
+
+    $source = (string) file_get_contents(ABSPATH . 'core/Auth/LDAP/LdapAuthProvider.php');
+    $guard = strpos($source, "if (\$existing !== null && \$existing['via'] === 'email'\n            && !self::mayAdoptByEmail(\$existing['role'], \$existing['ldap_dn'])) {");
+    $update = strpos($source, 'UPDATE {$prefix}users SET display_name = ?');
+    T::check($guard !== false && $update !== false && $guard < $update, 'Prüfung steht vor der Aktualisierung des lokalen Kontos');
+    $skip = $guard !== false ? substr($source, $guard, 900) : '';
+    T::check(str_contains($skip, "'action' => 'skipped'") && str_contains($skip, "'user_id' => null"), 'abgelehnte Übernahme liefert kein Konto');
+});
