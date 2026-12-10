@@ -858,6 +858,14 @@ class MediaService {
         }
     }
 
+    /** Belegter Speicher eines verwalteten Ordners in Byte (Kontingent der Mitglieder-Uploads); 0 bei ungültigem Pfad. */
+    public function managedDirectoryBytes(string $relativePath): int
+    {
+        $absolutePath = $this->resolveManagedAbsolutePath($relativePath);
+
+        return $absolutePath instanceof WP_Error ? 0 : Media\MemberUploadQuota::directoryBytes($absolutePath);
+    }
+
     private function resolveManagedAbsolutePath(string $relativePath): string|WP_Error
     {
         $normalizedRelativePath = $this->normalizeManagedRelativePath($relativePath);

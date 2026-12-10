@@ -79,4 +79,26 @@ return [
 
         return $service->upload((int) $args['user'], ['name' => 'notiz.txt', 'tmp_name' => $source, 'error' => UPLOAD_ERR_OK, 'size' => 17], ['topic_id' => (int) $args['topic']], (string) $args['token']);
     },
+    // Audit 4.2.0 AP-06.6: Zuordnung beim Antworten (`PostService::reply()` mit `attachments`), Argumente `user`, `topic`, `ids`, `body`
+    // (verschieden je Prozess, sonst fasst die Idempotenz gleiche Antworten zu einer zusammen).
+    'media.reply-attach' => static function (array $args) use ($posts): array {
+        return $posts->reply((int) $args['user'], (int) $args['topic'], (string) $args['body'], ['attachments' => array_map('intval', (array) $args['ids'])]);
+    },
+    // Audit 4.2.0 AP-06.6: Aufräumen verwaister Anhänge (`purgeOrphans()`), Ablage unter `dir`, Uhr `now` (Unix-Zeit), Start nach `delay_ms`.
+    'media.purge' => static function (array $args) use ($db, $settings): array {
+        usleep(max(0, (int) ($args['delay_ms'] ?? 0)) * 1000);
+        $dir = rtrim((string) $args['dir'], '/') . '/';
+        $service = new AttachmentService(
+            $db,
+            $settings,
+            static fn (): int => (int) $args['now'],
+            null,
+            null,
+            null,
+            static fn (string $relDir): string => $dir . $relDir . '/',
+            static fn (string $relPath): ?string => is_file($dir . $relPath) ? $dir . $relPath : null
+        );
+
+        return ['success' => true, 'removed' => $service->purgeOrphans()];
+    },
 ];

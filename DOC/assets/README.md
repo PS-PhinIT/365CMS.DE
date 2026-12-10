@@ -38,7 +38,7 @@
 | AI | `symfony/ai-platform` | `0.14.1` (nur Basis, ohne `Bridge/`) | AI-Plattform-Grundvertrag / Core-Adapter-Basis | System / AI Services |
 | AI (transitiv) | `serializer`, `property-info`, `property-access`, `type-info`, `uid`, `string`, `event-dispatcher` | `serializer` 8.1.12, `property-info`/`type-info`/`uid` 8.1.8, `string` 8.1.7, `event-dispatcher` 8.1.5, `property-access` 8.1.4 | Abhängigkeiten der AI Platform | Transitiv |
 | AI (transitiv) | `oskarstark-enum-helper`, `phpdocumentor-*`, `phpstan-phpdoc-parser`, `webmozart-assert`, `doctrine-deprecations` | `enum-helper` 1.8.4, `reflection-common` 2.2.0, `reflection-docblock` 5.6.7, `type-resolver` 1.12.0, `phpdoc-parser` 2.3.5, `webmozart/assert` 1.12.1, `doctrine/deprecations` 1.1.6 | Abhängigkeiten der AI Platform | Transitiv |
-| Util | `Carbon` | `3.14.2` (`src/Carbon` + `lazy/Carbon`) | Datum / Zeit | System |
+| Util | `Carbon` | `3.15.2` (`src/Carbon` + `lazy/Carbon`) | Datum / Zeit | System |
 | Util | `clock` + `psr/Clock` | `8.1.0` / `1.0.0` | Clock-Abstraktion für Carbon / AI | Transitiv |
 | Util | `psr` | `Log` 3.0.2, `EventDispatcher` 1.0.0, `Container` 2.0.2, `Clock` 1.0.0, `SimpleCache` 3.0.0 | PSR-Interfaces | Transitiv |
 | Util | `symfony-contracts` | `3.6.1` | Service-/Translation-/EventDispatcher-/HttpClient-/Deprecation-Contracts | Transitiv |
@@ -59,7 +59,7 @@ Geprüft am **2026-11-13**: Die Spalte *Runtime-Stand* wurde per Datei-Abgleich 
 Hinweise zum Abgleich:
 
 - `firebase/php-jwt` wird inzwischen unter **`googleapis/php-jwt`** gepflegt; der Paketname auf Packagist bleibt `firebase/php-jwt`.
-- `nesbot/carbon` liegt inzwischen unter **`CarbonPHP/carbon`**, die Doku unter `carbonphp.github.io/carbon`.
+- `nesbot/carbon` liegt inzwischen unter **`CarbonPHP/carbon`**, die Doku unter `carbonphp.github.io/carbon`. Am 10.12.2026 wegen zweier Advisories (quadratische Laufzeit in `isoFormat()` und `CarbonInterval::fromString()`, betroffen bis 3.15.1) auf 3.15.2 angehoben; die neue Abhängigkeit `symfony/polyfill-time` wird nicht gebündelt und steht deshalb in `.github/deps/composer.json` unter `replace`.
 - `symfony/ai-platform` ist ein Read-only-Split des Monorepos [symfony/ai](https://github.com/symfony/ai); Issues und PRs gehen dorthin.
 - Die Symfony-Contracts werden aus dem Sammel-Repo `symfony/contracts` übernommen (Unterordner `Deprecation`, `EventDispatcher`, `HttpClient`, `Service`, `Translation`).
 - `psr/simple-cache` wird nur von `ldaprecord` benötigt und fehlte bisher in den Listen.
@@ -113,7 +113,7 @@ Hinweise zum Abgleich:
 | AI (transitiv) | `phpstan/phpdoc-parser` | `CMS/assets/phpstan-phpdoc-parser/` | 2.3.5 | 2.4.1 | MIT | [phpstan.org](https://phpstan.org/) | [phpstan/phpdoc-parser](https://github.com/phpstan/phpdoc-parser) |
 | AI (transitiv) | `webmozart/assert` | `CMS/assets/webmozart-assert/` | 1.12.1 | 2.5.0 | MIT | [packagist.org/packages/webmozart/assert](https://packagist.org/packages/webmozart/assert) | [webmozarts/assert](https://github.com/webmozarts/assert) |
 | AI (transitiv) | `doctrine/deprecations` | `CMS/assets/doctrine-deprecations/` | 1.1.6 | 1.2.0 | MIT | [doctrine-project.org](https://www.doctrine-project.org/) | [doctrine/deprecations](https://github.com/doctrine/deprecations) |
-| Util | `nesbot/carbon` | `CMS/assets/Carbon/` | 3.14.2 | 3.15.1 | MIT | [carbonphp.github.io/carbon](https://carbonphp.github.io/carbon/) | [CarbonPHP/carbon](https://github.com/CarbonPHP/carbon) |
+| Util | `nesbot/carbon` | `CMS/assets/Carbon/` | 3.15.2 | 3.15.2 | MIT | [carbonphp.github.io/carbon](https://carbonphp.github.io/carbon/) | [CarbonPHP/carbon](https://github.com/CarbonPHP/carbon) |
 | Util | `symfony/clock` | `CMS/assets/clock/` | 8.1.0 | 8.1.9 | MIT | [symfony.com/components/Clock](https://symfony.com/components/Clock) | [symfony/clock](https://github.com/symfony/clock) |
 | Util | `symfony/contracts (service, translation, event-dispatcher, http-client, deprecation)` | `CMS/assets/symfony-contracts/` | 3.6.1 | 3.8.1 | MIT | [symfony.com](https://symfony.com/) | [symfony/contracts](https://github.com/symfony/contracts) |
 | Util | `symfony/polyfill-mbstring` | `CMS/assets/polyfill-mbstring/` | 1.43.0 | 1.43.3 | MIT | [symfony.com/components/Polyfill Mbstring](https://symfony.com/components/Polyfill%20Mbstring) | [symfony/polyfill-mbstring](https://github.com/symfony/polyfill-mbstring) |
@@ -306,7 +306,7 @@ Abgleich mit `CMS/assets/`, `CMS/assets/autoload.php` und `CMS/core/VendorRegist
 | `translation` / `yaml` | 8.1.5 / 8.1.11 | `TranslationService` (Kataloge `CMS/lang/*.yaml`) |
 | `tntsearch` | 5.3.0 | `SearchService` (Index `cache/search/`); die Seitensuche `/search` nutzt seit 3.4.06 `SiteSearchService` |
 | `commonmark` (Bündel) | 2.10.7 (4.2.0) | `Community\Support\ContentRenderer` (Markdown der Community) über `assets/autoload.php` (Präfixe `CMS\Vendor\…`); Probe in `VendorRegistry` |
-| `Carbon` | 3.14.2 | `time_ago()` in `includes/functions/redirects-auth.php` |
+| `Carbon` | 3.15.2 | `time_ago()` in `includes/functions/redirects-auth.php` |
 | `suneditor` | 3.4.3 | `EditorService` (Member-Profil), nur bei `setting_editor_type = suneditor` |
 | `dompdf` | 3.1.6 | `CMS/vendor/dompdf/`, `PdfService` (z. B. PDF-Export im Router) |
 | `images/` | 13 PNG + `plugin-not-found.svg` | Logos, Dashboard-Icons, Member-Platzhalter |

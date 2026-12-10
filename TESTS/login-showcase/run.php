@@ -320,6 +320,46 @@ T::run('LS-08 … LS-13: Core-Loginseite (Modus cms)', static function () use ($
     T::check(!str_contains($html, 'style="'), 'keine style-Attribute in der Loginseite');
     T::check(!str_contains($html, 'window.alert'), 'kein window.alert im Passkey-Skript');
     T::check(str_contains($html, 'id="cms-passkey-message" class="cms-auth-passkey-message" role="alert"'), 'Inline-Meldung mit role=alert für Passkey-Fehler');
+
+    // Audit 4.2.0 (AP-01.5, TMP-AP01-3): Das Anmeldeskript muss die Optionen in der Form verarbeiten, die der Server ausgibt
+    // (WebAuthn::getGetArgs() → {"publicKey": {...}}, json_encode wie PublicRouter::renderLogin()). Vorher reichte das Skript das
+    // Hüllobjekt an navigator.credentials.get() weiter; ohne challenge brach jede Passkey-Anmeldung im Browser ab.
+    require_once ABSPATH . 'assets/webauthn/WebAuthn.php';
+    $webAuthn = new \lbuchs\WebAuthn\WebAuthn('Test', 'cms.example', null, true);
+    $serverOptions = json_encode($webAuthn->getGetArgs([], 60), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?: '{}';
+    T::check(str_contains($serverOptions, '"publicKey":{') && str_contains($serverOptions, '"challenge":"'), 'Server-Optionen: Hülle publicKey mit challenge (Bibliotheksformat)');
+    $node = trim((string) shell_exec('command -v node 2>/dev/null'));
+    $loginHtml = $renderView($settings, 'login', ['available' => true, 'options_json' => $serverOptions]);
+    if ($node === '') {
+        T::info('node fehlt: das Passkey-Anmeldeskript wird nicht ausgeführt');
+    } elseif (preg_match('#<script[^>]*>\s*(\(function \(\) \{\s*const button = document\.getElementById\(\'cms-passkey-button\'\).*?)</script>#s', $loginHtml, $passkeyScript) !== 1) {
+        T::check(false, 'Passkey-Anmeldeskript in der Loginseite gefunden');
+    } else {
+        $prelude = <<<'JS'
+let handler = null, submitted = false, request = null;
+const field = () => ({ value: '' });
+const fields = { '[name="client_data_json"]': field(), '[name="authenticator_data"]': field(), '[name="signature"]': field(), '[name="credential_id"]': field() };
+const nodes = {
+  'cms-passkey-button': { disabled: false, focus() {}, addEventListener(type, fn) { handler = fn; } },
+  'cms-passkey-form': { querySelector: (s) => fields[s], requestSubmit() { submitted = true; } },
+  'cms-passkey-message': { className: '', textContent: '', dataset: {} },
+};
+globalThis.window = { PublicKeyCredential: function () {} };
+globalThis.document = { getElementById: (id) => nodes[id] || null };
+Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { credentials: { get: async (arg) => {
+  request = arg;
+  if (!(arg.publicKey.challenge instanceof ArrayBuffer)) { throw new TypeError('challenge fehlt'); }
+  const b = (n) => new Uint8Array([n]).buffer;
+  return { id: 'cred-1', response: { clientDataJSON: b(1), authenticatorData: b(2), signature: b(3) } };
+} } } });
+JS;
+        $epilogue = "\n(async () => { await handler(); console.log(JSON.stringify({ challenge: request && request.publicKey.challenge instanceof ArrayBuffer ? request.publicKey.challenge.byteLength : null, rpId: request ? request.publicKey.rpId || null : null, submitted, credential: fields['[name=\"credential_id\"]'].value, error: nodes['cms-passkey-message'].textContent })); })();\n";
+        $file = sys_get_temp_dir() . '/cms-login-passkey-' . getmypid() . '.js';
+        file_put_contents($file, $prelude . "\n" . $passkeyScript[1] . $epilogue);
+        $result = json_decode(trim((string) shell_exec(escapeshellarg($node) . ' ' . escapeshellarg($file) . ' 2>&1')), true);
+        @unlink($file);
+        T::same(['challenge' => 32, 'rpId' => 'cms.example', 'submitted' => true, 'credential' => 'cred-1', 'error' => ''], $result, 'Passkey-Anmeldeskript: challenge als ArrayBuffer an navigator.credentials.get(), Formular abgeschickt');
+    }
     T::check(preg_match('/<aside class="cms-auth-panel" aria-hidden="true">(.*?)<\/aside>/s', $html, $aside) === 1 && !str_contains($aside[1], '<a ') && !str_contains($aside[1], '<h1'), 'aria-hidden-Panel ohne Links und ohne doppelte h1');
     T::same(1, substr_count($html, '<h1'), 'genau eine h1');
     T::check(str_contains($html, 'background-image: linear-gradient(160deg, var(--cms-auth-bg-start) 0%, var(--cms-auth-bg-end) 100%)'), 'Hintergrundverlauf angewendet');
