@@ -45,8 +45,14 @@ T::run('Passwortänderung: aktuelles Passwort läuft über das Re-Auth-Limit', s
 
     $auth = (string) file_get_contents(ABSPATH . 'core/Auth.php');
     $start = (int) strpos($auth, 'public function verifyCurrentPassword(');
-    $verify = substr($auth, $start, 1400);
-    T::check(str_contains($verify, "checkDbRateLimit(\$clientIp, 'reauth', 10, 900)"), 'Re-Auth-Limit: 10 Fehlversuche je IP in 15 Minuten');
+    $verify = substr($auth, $start, (int) strpos($auth, 'public function isMfaEnabled(') - $start);
+    T::check(str_contains($verify, "checkDbRateLimit(\$clientIp, 'reauth', 10 + 1, 900)"), 'Re-Auth-Limit: 10 Fehlversuche je IP in 15 Minuten (eigener Eintrag mitgezählt)');
+    // Audit 4.2.0 (AP-01.2, TMP-AP01-2): Versuch vor der Passwortprüfung eintragen, nur bei Erfolg oder Abweisung zurücknehmen.
+    $record = strpos($verify, "Security::recordDbRateLimitAttempt(\$clientIp, 'reauth', \$reauthKey);");
+    $check = strpos($verify, "checkDbRateLimit(\$clientIp, 'reauth'");
+    $hashCheck = strpos($verify, 'Security::verifyPassword($password, $hash)');
+    T::check($record !== false && $check !== false && $hashCheck !== false && $record < $check && $check < $hashCheck, 'Re-Auth: Eintrag vor Limitprüfung und Passwortprüfung (kein Wettlauf)');
+    T::check(substr_count($verify, "releaseDbRateLimitAttempt(\$clientIp, 'reauth', \$reauthKey)") === 2, 'Re-Auth: nur Abweisung und Erfolg nehmen den eigenen Eintrag zurück');
     T::check(str_contains($verify, "'reauth_failed'"), 'Fehlversuch wird im Audit-Log festgehalten');
 });
 

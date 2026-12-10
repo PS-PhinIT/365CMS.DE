@@ -46,3 +46,50 @@ T::run('AP-01 / 01.10: Ziel nach der Anmeldung ist immer ein lokaler Pfad dieser
     T::same('/member', (string) $normalize->invoke($router, 'https://evil.test/member'), 'fremder Host fällt auf den Mitgliederbereich zurück');
     T::same('/member', (string) $normalize->invoke($router, ''), 'leeres Ziel: Mitgliederbereich');
 });
+
+T::run('AP-01 / 01.2: IP-Grenze des Passwort-Logins ohne Wettlauf (TMP-AP01-2)', static function (): void {
+    // Gemessen auf MariaDB: 30 gleichzeitige Fehlversuche einer IP führten 9 Passwortprüfungen aus (Grenze 5), weil alle
+    // Anfragen vor dem ersten Eintrag zählten. Jetzt: Eintrag vor der Prüfung, Grenze + 1 mit eigenem Eintrag, Rücknahme
+    // bei Abweisung und bei allem, was kein Fehlversuch ist.
+    $auth = (string) file_get_contents(ABSPATH . 'core/Auth.php');
+    $start = (int) strpos($auth, 'public function login(');
+    $login = substr($auth, $start, (int) strpos($auth, 'private function loginWithReservedAttempt(') - $start);
+    $inner = substr($auth, (int) strpos($auth, 'private function loginWithReservedAttempt('), 9000);
+    $inner = substr($inner, 0, (int) strpos($inner, "\n    }\n"));
+
+    $record = strpos($login, "Security::recordDbRateLimitAttempt(\$clientIp, 'login', \$username);");
+    $check = strpos($login, "checkDbRateLimit(\$clientIp, 'login', \$maxLoginAttempts + 1, \$loginLockout)");
+    $delegate = strpos($login, 'return $this->loginWithReservedAttempt($username, $password, $remember);');
+    T::check($record !== false && $check !== false && $delegate !== false && $record < $check && $check < $delegate, 'login(): Eintrag vor der Limitprüfung, beides vor der Passwortprüfung');
+    T::check(preg_match("/finally \\{\\s*if \\(!\\\$this->loginAttemptCounts\\) \\{\\s*Security::releaseDbRateLimitAttempt\\(\\\$clientIp, 'login', \\\$username\\);/", $login) === 1, 'login(): Eintrag wird zurückgenommen, wenn der Versuch kein Fehlversuch war (finally)');
+    T::same(2, substr_count($login, "releaseDbRateLimitAttempt(\$clientIp, 'login', \$username)"), 'login(): Rücknahme nur bei Abweisung und im finally');
+    T::same(2, substr_count($inner, '$this->loginAttemptCounts = true;'), 'nur unbekanntes Konto und falsches Passwort zählen als Fehlversuch');
+    T::check(!str_contains($inner, 'checkDbRateLimit(') && !str_contains($inner, "'login', ") && !str_contains($auth, 'function logLoginAttempt('), 'kein zweiter, nachträglicher Eintrag nach der Passwortprüfung');
+    T::check(strpos($inner, '$this->loginAttemptCounts = true;') < strpos($inner, "return 'Ungültige Anmeldedaten.';", (int) strpos($inner, 'if (!$user)')), 'Fehlversuch wird vor der Antwort markiert');
+});
+
+T::run('AP-01 / 01.1: Rollenwechsel erneuert die Sitzung und setzt die Höchstdauer der neuen Rolle durch (TMP-AP01-1)', static function (): void {
+    $lifetimes = ['admin' => 8 * 3600, 'member' => 30 * 86400];
+    $now = 2_000_000_000;
+    $decide = static fn(string $sessionRole, string $currentRole, int $age): string
+        => \CMS\Auth::sessionRoleDecision($sessionRole, $currentRole, $now - $age, $now, $lifetimes);
+
+    T::same('keep', $decide('member', 'member', 10 * 86400), 'unveränderte Rolle: Sitzung bleibt');
+    T::same('keep', $decide('admin', '', 60), 'Rolle des Kontos unbekannt: keine Entscheidung');
+    T::same('rotate', $decide('member', 'admin', 3600), 'Beförderung innerhalb von 8 Stunden: neue Sitzungs-ID');
+    T::same('expire', $decide('member', 'admin', 9 * 3600), 'Beförderung einer 9 Stunden alten Mitgliedssitzung: Sitzung endet (Admin-Höchstdauer)');
+    T::same('rotate', $decide('admin', 'member', 9 * 3600), 'Rückstufung: neue Sitzungs-ID, Mitgliedsdauer gilt');
+    T::same('rotate', $decide('member', 'moderator', 60), 'Wechsel zwischen Nicht-Admin-Rollen: neue Sitzungs-ID');
+    T::same('expire', \CMS\Auth::sessionRoleDecision('member', 'admin', 0, $now, $lifetimes), 'fehlender Startzeitpunkt: Sitzung endet');
+
+    // Die Entscheidung muss in der Sitzungsprüfung wirken: Rotation mit Löschung der alten ID, Rolle in der Sitzung nachgezogen.
+    $source = (string) file_get_contents(ABSPATH . 'core/Auth.php');
+    $start = strpos($source, 'private function checkSession(');
+    $end = strpos($source, 'public static function sessionRoleDecision(');
+    $body = $start !== false && $end !== false ? substr($source, $start, $end - $start) : '';
+    T::check(str_contains($body, 'self::sessionRoleDecision($role, $currentRole, $sessionStart, time(), $this->getConfiguredSessionLifetimes())'), 'checkSession() vergleicht Sitzungsrolle und Kontorolle');
+    $rotate = strpos($body, "if (\$roleDecision === 'rotate') {");
+    $rotateBody = $rotate !== false ? substr($body, $rotate, 600) : '';
+    T::check(str_contains($rotateBody, 'session_regenerate_id(true);') && str_contains($rotateBody, "\$_SESSION['user_role'] = \$currentRole;"), 'Rotation: neue ID (alte gelöscht) und neue Rolle in der Sitzung');
+    T::check(preg_match("/if \\(\\\$roleDecision === 'expire'\\) \\{\\s*\\\$this->forceExpireSession\\(\\);\\s*return;/", $body) === 1, 'zu alte Sitzung für die neue Rolle wird beendet');
+});
