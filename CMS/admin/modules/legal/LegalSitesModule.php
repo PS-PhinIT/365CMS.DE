@@ -1572,7 +1572,10 @@ class LegalSitesModule
     {
         $templateProfile = $this->getTemplateProfileConfig($profile);
 
-        return '<p><strong>Technische Vorlage – bitte prüfen:</strong> Dieses ' . $this->escape($templateLabel) . ' wurde aus dem Profil <em>' . $this->escape($templateProfile['label']) . '</em> in Version ' . $this->escape(self::TEMPLATE_VERSION) . ' erzeugt. Es ist ein überprüfbares Grundgerüst mit Platzhaltern und projektspezifischen Bausteinen und ersetzt keine individuelle rechtliche Beratung.</p>';
+        // Audit 4.2.0 (AP-17.5): Die Bezeichnungen haben verschiedene Genera (das Impressum, die Datenschutzerklärung,
+        // der Widerrufs-Hinweis). „Dieses Datenschutzerklärung“ stand so auf veröffentlichten Seiten; die Vorlage wird
+        // deshalb über „Die Vorlage „…““ benannt, deren Genus feststeht.
+        return '<p><strong>Technische Vorlage – bitte prüfen:</strong> Die Vorlage „' . $this->escape($templateLabel) . '“ wurde aus dem Profil <em>' . $this->escape($templateProfile['label']) . '</em> in Version ' . $this->escape(self::TEMPLATE_VERSION) . ' erzeugt. Sie ist ein überprüfbares Grundgerüst mit Platzhaltern und projektspezifischen Bausteinen und ersetzt keine individuelle rechtliche Beratung.</p>';
     }
 
     /** @return list<string> */

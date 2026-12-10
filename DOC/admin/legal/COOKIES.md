@@ -49,6 +49,9 @@ Durchsucht `CMS/themes/`, `CMS/includes/` und `CMS/assets/js/` sowie die Analyti
 2. Der Besucher wählt Kategorien; die Entscheidung wird als Cookie `cc_cookie` (Pfad `/`, `SameSite=Lax`, `Secure` unter HTTPS) gespeichert.
 3. Server- und Clientseite fragen die Zustimmung ab: `CookieConsentService::hasConsentForCategory('analytics')` bzw. `hasConsentForService('youtube')`. `SeoAnalyticsRenderer` lädt GA4/Matomo/GTM/Pixel nur mit Zustimmung.
 4. `/cookie-einstellungen` zeigt die Einstellungsseite zum Ändern oder Widerrufen.
+5. Widerruf: Nimmt der Besucher eine Kategorie zurück, deren Anbieter auf der Seite schon geladen ist, löscht `cms-analytics.js` dessen Cookies (Matomo `_pk_*`, Google `_ga*`, `_gid`, `_gat*`, `_gcl_*`, Meta `_fbp`, `_fbc`) und lädt die Seite neu.
+
+Im Dialog „Auswahl anpassen“ sind optionale Kategorien nicht vorausgewählt; „Auswahl speichern“ ohne Änderung speichert nur die notwendigen Cookies.
 
 ### Plugin- und Theme-Integration
 

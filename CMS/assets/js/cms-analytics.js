@@ -148,7 +148,59 @@
         });
     }
 
-    window.addEventListener('cms-cookie-consent-change', run);
+    // Audit 4.2.0 (AP-17.2): Cookies der eingebauten Anbieter (erstes Zeichen nach dem Präfix beliebig, z. B. _pk_id.1.abcd).
+    var providerCookies = {
+        matomo: [/^_pk_/, /^mtm_/, /^MATOMO_SESSID$/],
+        ga4: [/^_ga$/, /^_ga_/, /^_gid$/, /^_gat/],
+        gtm: [/^_ga$/, /^_ga_/, /^_gid$/, /^_gat/, /^_gcl_/],
+        metaPixel: [/^_fbp$/, /^_fbc$/]
+    };
+
+    function expireCookie(name) {
+        var host = window.location.hostname;
+        var parts = host.split('.');
+        var domains = [''];
+        for (var i = 0; i < parts.length - 1; i++) {
+            domains.push('; domain=.' + parts.slice(i).join('.'));
+        }
+        domains.forEach(function (domain) {
+            document.cookie = name + '=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/' + domain;
+        });
+    }
+
+    // Audit 4.2.0 (AP-17.2): Widerruf wirkt sofort. Wird eine Kategorie zurückgenommen, deren Anbieter auf dieser
+    // Seite schon läuft, werden dessen Cookies gelöscht und die Seite neu geladen; ein geladenes Skript lässt sich
+    // nicht anders anhalten. Ohne laufenden Anbieter genügt es, beim nächsten Seitenaufruf nichts zu laden.
+    function revokeIfNeeded(event) {
+        var categories = acceptedCategories(event && event.detail);
+        var revoked = Object.keys(started).filter(function (key) {
+            return started[key] && providers[key] && categories.indexOf(providers[key].category) === -1;
+        });
+        if (revoked.length === 0) {
+            return false;
+        }
+        var names = document.cookie ? document.cookie.split('; ').map(function (part) {
+            return part.split('=')[0];
+        }) : [];
+        revoked.forEach(function (key) {
+            started[key] = false;
+            (providerCookies[key] || []).forEach(function (pattern) {
+                names.forEach(function (name) {
+                    if (pattern.test(name)) {
+                        expireCookie(name);
+                    }
+                });
+            });
+        });
+        window.location.reload();
+        return true;
+    }
+
+    window.addEventListener('cms-cookie-consent-change', function (event) {
+        if (!revokeIfNeeded(event)) {
+            run(event);
+        }
+    });
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', function () {
             run(null);
