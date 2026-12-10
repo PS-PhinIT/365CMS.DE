@@ -1397,7 +1397,11 @@ class UpdateService
                 throw new \RuntimeException('Update-Paket konnte nicht in das Staging-Verzeichnis entpackt werden.');
             }
 
-            $zip->close();
+            try {
+                $this->assertExtractedEntriesComplete($zip, $stagingRoot);
+            } finally {
+                $zip->close();
+            }
 
             $installSource = $this->resolveSafeStagedDirectory($stagingRoot, $this->detectExtractedInstallRoot($stagingRoot));
             if ($installSource === '') {
@@ -1591,6 +1595,11 @@ class UpdateService
         }
 
         if (file_put_contents($lockFile, (string) (time() + self::UPDATE_MAINTENANCE_LOCK_TTL), LOCK_EX) === false) {
+            // Audit 4.2.0 (AP-09, TMP-AP09-1): Scheitert das Schreiben (Datenträger voll, Quota), bleibt sonst eine leere
+            // Sperrdatei liegen. Die Einstiegsdateien werten eine leere Sperre als 60 Minuten gültig: Die Seite stand nach
+            // dem abgebrochenen Update eine Stunde auf 503, obwohl nichts getauscht wurde.
+            @unlink($lockFile);
+            clearstatcache(true, $lockFile);
             throw new \RuntimeException('Update-Sperre konnte nicht gesetzt werden: ' . $lockFile);
         }
 
@@ -2167,6 +2176,42 @@ class UpdateService
         return $hasEntries;
     }
 
+    /**
+     * Audit 4.2.0 (AP-09, TMP-AP09-2): ZipArchive::extractTo() meldet Erfolg, auch wenn ein Eintrag nicht vollständig
+     * geschrieben wurde (Datenträger voll, Dateigrößen- oder Quota-Grenze) oder seine Daten beschädigt sind (CRC-Fehler);
+     * die Datei bleibt dann leer oder gekürzt, und der Tausch installierte sie als „erfolgreiches“ Update. Deshalb vor dem
+     * Tausch Größe und CRC32 jeder entpackten Datei mit dem Inhaltsverzeichnis des Archivs vergleichen.
+     */
+    private function assertExtractedEntriesComplete(\ZipArchive $zip, string $stagingRoot): void
+    {
+        $root = rtrim($stagingRoot, '/\\') . DIRECTORY_SEPARATOR;
+        for ($index = 0; $index < $zip->numFiles; $index++) {
+            $stat = $zip->statIndex($index);
+            if (!is_array($stat) || !is_string($stat['name'] ?? null) || $stat['name'] === '') {
+                throw new \RuntimeException('Update-Paket wurde nicht vollständig entpackt (Eintrag ' . $index . ' nicht lesbar).');
+            }
+
+            $name = $stat['name'];
+            $path = $root . str_replace('/', DIRECTORY_SEPARATOR, rtrim($name, '/'));
+            clearstatcache(true, $path);
+            if (str_ends_with($name, '/')) {
+                if (!is_dir($path)) {
+                    throw new \RuntimeException('Update-Paket wurde nicht vollständig entpackt: ' . $name);
+                }
+                continue;
+            }
+
+            if (!is_file($path) || is_link($path) || filesize($path) !== (int) ($stat['size'] ?? -1)) {
+                throw new \RuntimeException('Update-Paket wurde nicht vollständig entpackt: ' . $name);
+            }
+
+            $expectedCrc = sprintf('%08x', ((int) ($stat['crc'] ?? 0)) & 0xFFFFFFFF);
+            if (!hash_equals($expectedCrc, (string) hash_file('crc32b', $path))) {
+                throw new \RuntimeException('Entpackte Datei weicht vom Update-Paket ab (CRC32): ' . $name);
+            }
+        }
+    }
+
     private function createAdjacentTemporaryDirectory(string $parentDir, string $prefix): string
     {
         $path = $this->buildAdjacentTemporaryPath($parentDir, $prefix);
@@ -2334,6 +2379,8 @@ class UpdateService
         }
 
         $backedUpEntries = [];
+        /** @var array<string, true> $copiedEntries Dateien, die nur als Kopie gesichert sind (Original bleibt bis zum rename() im Ziel) */
+        $copiedEntries = [];
         $movedEntries = [];
         $preservedCoreEntries = $type === 'core'
             ? self::RUNTIME_CORE_ENTRIES
@@ -2401,6 +2448,7 @@ class UpdateService
                         throw new \RuntimeException('Bestehende Datei konnte nicht ins Rollback-Verzeichnis kopiert werden: ' . $entry);
                     }
                     $backedUpEntries[] = $entry;
+                    $copiedEntries[$entry] = true;
                 }
 
                 if (!$this->moveUpdateEntry($sourceDir, $targetDir, $entry)) {
@@ -2424,6 +2472,14 @@ class UpdateService
             foreach (array_reverse($backedUpEntries) as $entry) {
                 $current = $backupPath . DIRECTORY_SEPARATOR . $entry;
 
+                // Audit 4.2.0 (AP-09, TMP-AP09-3): Eine nur kopierte Einstiegsdatei, deren rename() gescheitert ist, liegt
+                // unverändert im Ziel. Die Kopie zurückzuschieben ist unnötig und scheitert, wenn die Datei schreibgeschützt
+                // ist; das meldete eine „unvollständige Wiederherstellung“ für eine unveränderte Installation.
+                if (isset($copiedEntries[$entry]) && !in_array($entry, $movedEntries, true)) {
+                    @unlink($current);
+                    continue;
+                }
+
                 if (file_exists($current) || is_link($current)) {
                     if (!$this->moveUpdateEntry($backupPath, $targetDir, $entry)) {
                         $rollbackFailures[] = 'Backup-Eintrag konnte nicht wiederhergestellt werden: ' . $entry;
@@ -2440,12 +2496,36 @@ class UpdateService
                 );
             }
 
+            // TMP-AP09-3: Nach vollständiger Wiederherstellung enthält das Rollback-Verzeichnis nur noch leere Ordner;
+            // sonst blieb nach jedem gescheiterten Versuch ein `365cms_upd_backup_*` neben der Installation liegen.
+            if (!$this->directoryContainsFiles($backupPath)) {
+                $this->removeDirectory($backupPath);
+            }
+
             throw $e;
         }
 
         if (is_dir($backupPath)) {
             $this->removeDirectory($backupPath);
         }
+    }
+
+    private function directoryContainsFiles(string $directory): bool
+    {
+        if (!is_dir($directory)) {
+            return false;
+        }
+        try {
+            foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($directory, \FilesystemIterator::SKIP_DOTS)) as $item) {
+                if (!$item instanceof \SplFileInfo || !$item->isDir() || $item->isLink()) {
+                    return true;
+                }
+            }
+        } catch (\UnexpectedValueException) {
+            return true;
+        }
+
+        return false;
     }
 
     /** Verschiebt `$relative` von `$fromRoot` nach `$toRoot` und legt fehlende Elternordner an. */
