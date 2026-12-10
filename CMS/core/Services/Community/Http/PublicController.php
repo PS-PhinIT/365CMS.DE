@@ -628,6 +628,8 @@ final class PublicController
             'css' => cms_asset_url('suneditor/css/suneditor.min.css'),
             'js' => cms_asset_url('suneditor/suneditor.min.js'),
             'lang' => cms_asset_url('suneditor/lang/de.js'),
+            // Anhänge rendert die Vorschau immer unter der deutschen Adresse (ContentRenderer, sprachfreier Cache).
+            'attachments' => Urls::attachmentBase(),
         ] : null;
         $this->meta['editor'] = $vars['editor'] !== null;
         // Captcha im Schreibformular (Core-Dienst): Skript und Stil nur, wenn das Formular eine Aufgabe enthält.

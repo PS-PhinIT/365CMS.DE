@@ -28,7 +28,23 @@ function check(ok, label, detail) {
 /** Minimaler Ersatz für die Vorschau des Servers: nur die Fälle der Prüfung. */
 function previewFor(markdown) {
     const map = { 'Hallo **Welt**': '<p>Hallo <strong>Welt</strong></p>', 'Erste Zeile\n\nZweite *Zeile*': '<p>Erste Zeile</p><p>Zweite <em>Zeile</em></p>' };
-    return map[markdown] ?? '<p>' + markdown.replace(/[<>&]/g, '') + '</p>';
+    if (map[markdown] !== undefined) {
+        return map[markdown];
+    }
+    if (!markdown.includes('](attachment:')) {
+        return '<p>' + markdown.replace(/[<>&]/g, '') + '</p>';
+    }
+    // 42X-05, wie der ContentRenderer: eigene Anhänge (hier IDs unter 100) als Bild, fremde (ab 100) nur als Alternativtext.
+    return markdown.split(/\n{2,}/).map((block) => '<p>' + block.replace(/[<>&]/g, '').replace(/!\[([^\]]*)\]\(attachment:(\d+)\)/g, (all, alt, id) => (Number(id) < 100 ? `<img src="/forum/anhang/${id}" alt="${alt}" width="64" height="48" loading="lazy">` : alt)) + '</p>').join('');
+}
+
+/** 42X-05: Upload-Attrappe (`/forum/api/anhang`) mit fortlaufenden IDs ab 50, Antwort wie ApiController::upload(). */
+let nextAttachment = 50;
+function uploadFor(body) {
+    const name = (/filename="([^"]*)"/.exec(body) || [])[1] || 'datei';
+    const id = nextAttachment++;
+    const image = /\.(png|jpe?g|gif|webp)$/i.test(name);
+    return { success: true, attachment: { id, name, is_image: image }, markdown: (image ? '!' : '') + `[${name}](attachment:${id})` };
 }
 
 /**
@@ -45,6 +61,11 @@ const server = http.createServer((req, res) => {
         req.on('data', (chunk) => { body += chunk; });
         req.on('end', () => {
             const params = new URLSearchParams(body);
+            if (/\/(anhang|anhang-entfernen|entwurf)$/.test(url.pathname)) {
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify(url.pathname.endsWith('/anhang') ? uploadFor(body) : { success: true }));
+                return;
+            }
             if (url.pathname.endsWith('/vorschau')) {
                 res.writeHead(200, { 'Content-Type': 'application/json' });
                 res.end(JSON.stringify({ success: true, html: previewFor(params.get('body') || '') }));
@@ -54,6 +75,12 @@ const server = http.createServer((req, res) => {
             res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
             res.end('gespeichert');
         });
+        return;
+    }
+    if (/^\/forum\/anhang\/\d+$/.test(url.pathname)) {
+        // 42X-05: Anhangsbild (1×1 PNG) für die Bilder im visuellen Editor
+        res.writeHead(200, { 'Content-Type': 'image/png' });
+        res.end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));
         return;
     }
     if (url.pathname.startsWith('/assets/')) {
@@ -84,7 +111,7 @@ const server = http.createServer((req, res) => {
 <script src="/assets/dompurify/purify.min.js" nonce="${nonce}"></script>
 <script src="/assets/js/cms-csp-runtime.js" nonce="${nonce}"></script>
 <script type="module" src="/assets/js/community/community.js"></script>
-<script type="module" src="/assets/js/community/editor.js"></script>`;
+<script type="module" src="/assets/js/community/editor.js"></script>` + (name === 'upload.html' ? '\n<script type="module" src="/assets/js/community/compose.js"></script>' : '');
     const html = '<!doctype html><html lang="de"><head><meta charset="utf-8">' + head + '</head><body>' + fs.readFileSync(file, 'utf8') + '</body></html>';
     res.writeHead(200, { 'Content-Type': types['.html'], 'Content-Security-Policy': csp });
     res.end(html);
@@ -112,7 +139,7 @@ async function newPage(browser, name, errors) {
         const errors = [];
         const page = await newPage(browser, 'new.html', errors);
         const cases = await page.evaluate(async () => {
-            const { htmlToMarkdown, splitQuotePrefix, isVisualSafe, escapeText } = await import('/assets/js/community/md-bridge.js');
+            const { htmlToMarkdown, splitQuotePrefix, isVisualSafe, escapeText, attachmentRefs } = await import('/assets/js/community/md-bridge.js');
             const t = (html) => htmlToMarkdown(html);
             return {
                 bold: t('<p>Hallo <strong>Welt</strong> und <em>du</em> <s>nicht</s></p>'),
@@ -140,6 +167,12 @@ async function newPage(browser, name, errors) {
                 split3: splitQuotePrefix('> normales Zitat\n\nAntwort'),
                 safe: [isVisualSafe('Einfacher *Text*\n\n- a\n- b'), isVisualSafe('| a | b |\n|---|---|'), isVisualSafe('![bild](x)'), isVisualSafe('- [ ] todo'), isVisualSafe('<b>x</b>'), isVisualSafe('    code'), isVisualSafe('Text [quote=post:3]'), isVisualSafe('Satz mit 3 < 4 und a > b')],
                 esc: escapeText('a_b *c* https://x.y/a_b'),
+                // 42X-05: Anhänge (Bild, Vorschau-Adresse, Datei-Link) werden wieder attachment:ID, alles andere entfällt
+                attach: htmlToMarkdown('<p>a <img src="/forum/anhang/12" alt="b[1]"> <img src="/forum/anhang/13/vorschau" alt="c"></p><p><img src="https://evil.example/forum/anhang/9" alt="x"><img src="data:image/png;base64,AA" alt="d"><img src="/forum/anhang/16?x=1" alt="q"> <a href="/forum/anhang/14">datei.pdf</a> <a href="https://x.example/"><img src="/forum/anhang/15" alt="im Link"></a></p>', { attachmentBase: '/forum/anhang/' }),
+                noBase: htmlToMarkdown('<p><img src="/forum/anhang/12" alt="b"></p>'),
+                altEscape: htmlToMarkdown('<p><img src="/forum/anhang/7" alt="a\\b `c` <d>"></p>', { attachmentBase: '/forum/anhang/' }),
+                safeAttach: [isVisualSafe('Text\n\n![bild.png](attachment:12)'), isVisualSafe('[![a](attachment:1)](https://x.y)'), isVisualSafe('![a](attachment:1) ![b](https://x.y/b.png)'), isVisualSafe('[mehr ![a](attachment:1)](x)')],
+                refs: attachmentRefs('![a](attachment:3) [b](attachment:1) ![c](attachment:3) [d](attachment:0)'),
             };
         });
         check(cases.bold === 'Hallo **Welt** und *du* ~~nicht~~', 'bold/italic/strike', cases.bold);
@@ -167,6 +200,11 @@ async function newPage(browser, name, errors) {
         check(cases.split3.prefix === '', 'normales Zitat ohne Marker bleibt im Text', JSON.stringify(cases.split3));
         check(JSON.stringify(cases.safe) === JSON.stringify([true, false, false, false, false, false, false, true]), 'isVisualSafe', JSON.stringify(cases.safe));
         check(cases.esc === 'a\\_b \\*c\\* https://x.y/a_b', 'escapeText', cases.esc);
+        check(cases.attach === 'a ![b(1)](attachment:12) ![c](attachment:13)\n\n[datei.pdf](attachment:14) ![im Link](attachment:15)', '42X-05: Anhangsbilder und -links werden attachment:ID; fremde Hosts, data:, Abfrageteile und der Link um ein Bild entfallen', JSON.stringify(cases.attach));
+        check(cases.noBase === '', '42X-05: ohne Anhangspfad entfallen Bilder wie bisher', JSON.stringify(cases.noBase));
+        check(cases.altEscape === '![a\\\\b \\`c\\` \\<d\\>](attachment:7)', '42X-05: Alternativtext ohne Zeichen, die das Bild-Markdown aufbrechen', JSON.stringify(cases.altEscape));
+        check(JSON.stringify(cases.safeAttach) === JSON.stringify([true, false, false, false]), '42X-05: isVisualSafe erlaubt nur eigene Anhangsbilder (nicht im Link, keine fremden Bilder)', JSON.stringify(cases.safeAttach));
+        check(JSON.stringify(cases.refs) === JSON.stringify([1, 3]), '42X-05: attachmentRefs', JSON.stringify(cases.refs));
         // Die Fälle „drop“ füttern absichtlich feindliches HTML: DOMPurify parst es in einem inerten Dokument, dabei meldet der Browser die
         // blockierten Handler und Stile des CSP. Das ist Rauschen des Tests, kein Verhalten der Seite.
         const bridgeErrors = realErrors(errors).filter((text) => !/Executing inline event handler violates/.test(text));
@@ -216,6 +254,47 @@ async function newPage(browser, name, errors) {
         const foreign = violations.filter((entry) => !/^style-src/.test(entry));
         check(foreign.length === 0, 'visuell: keine CSP-Verletzung außer dem style-Attribut von SunEditor', foreign.join(' | '));
         check(realErrors(errors).length === 0, 'visuell: keine Konsolenfehler (inklusive Trusted Types)', realErrors(errors).join(' | '));
+        await page.close();
+    }
+
+    // ── 42X-05: Anhänge im visuellen Editor (Upload, vorhandener Anhang, Verwerfen, Moduswechsel, fremder Anhang) ──
+    {
+        const errors = [];
+        const page = await newPage(browser, 'upload.html', errors);
+        await page.waitForSelector('.cms-community-editor__visual .sun-editor', { timeout: 15000 });
+        const area = '.cms-community-editor__visual [contenteditable="true"]';
+        const images = () => page.locator(area + ' img').count();
+        const png = Buffer.from('89504e470d0a1a0a', 'hex');
+        await page.setInputFiles('#cc-files', { name: 'a.png', mimeType: 'image/png', buffer: png });
+        await page.waitForFunction((sel) => document.querySelectorAll(sel + ' img').length === 1, area, { timeout: 5000 }).catch(() => undefined);
+        await page.setInputFiles('#cc-files', { name: 'b.png', mimeType: 'image/png', buffer: png });
+        await page.waitForFunction((sel) => document.querySelectorAll(sel + ' img').length === 2, area, { timeout: 5000 }).catch(() => undefined);
+        let value = await page.locator('#cc-body').inputValue();
+        const first = /attachment:(\d+)/.exec(value);
+        check(/^!\[a\.png\]\(attachment:\d+\)\n\n!\[b\.png\]\(attachment:\d+\)$/.test(value), '42X-05: zwei Uploads im visuellen Modus stehen nacheinander im Text (der zweite ersetzt den ersten nicht)', JSON.stringify(value));
+        const sources = await page.locator(area + ' img').evaluateAll((list) => list.map((img) => img.getAttribute('src')));
+        check(sources.length === 2 && sources.every((src) => /^\/forum\/anhang\/\d+$/.test(src)), '42X-05: Bilder im Editor zeigen auf die Anhangsadresse', JSON.stringify(sources));
+        check(!/Markdown-Ansicht/.test(await page.locator('#cc-status').textContent()), '42X-05: kein Verweis auf die Markdown-Ansicht nach dem Upload');
+        await page.click('[data-cc-attachment="41"] [data-cc-attachment-insert]');
+        await page.waitForFunction((sel) => document.querySelectorAll(sel + ' img').length === 3, area, { timeout: 3000 }).catch(() => undefined);
+        value = await page.locator('#cc-body').inputValue();
+        check(value.endsWith('![vorhanden.png](attachment:41)') && (await images()) === 3, '42X-05: „Einfügen“ eines vorhandenen Anhangs im visuellen Modus', JSON.stringify(value));
+        await page.click(`[data-cc-attachment="${first ? first[1] : 0}"] [data-cc-attachment-discard]`);
+        await page.waitForFunction((sel) => document.querySelectorAll(sel + ' img').length === 2, area, { timeout: 3000 }).catch(() => undefined);
+        value = await page.locator('#cc-body').inputValue();
+        check(!value.includes('a.png') && (await images()) === 2, '42X-05: „Verwerfen“ entfernt das Bild auch im visuellen Editor', JSON.stringify(value));
+        await page.click('.cms-community-editor__tabs button[data-mode="markdown"]');
+        const source = await page.locator('#cc-body').inputValue();
+        await page.click('.cms-community-editor__tabs button[data-mode="visual"]');
+        await page.waitForFunction(() => document.getElementById('cc-body').hidden, null, { timeout: 5000 }).catch(() => undefined);
+        check(!(await page.locator('#cc-body').isVisible()) && (await images()) === 2, '42X-05: Quelle mit eigenen Anhangsbildern öffnet im visuellen Editor');
+        await page.click('.cms-community-editor__tabs button[data-mode="markdown"]');
+        check((await page.locator('#cc-body').inputValue()) === source, '42X-05: Markdown → Visuell → Markdown ohne Verlust', JSON.stringify([source, await page.locator('#cc-body').inputValue()]));
+        await page.fill('#cc-body', 'Fremd: ![x](attachment:120)');
+        await page.click('.cms-community-editor__tabs button[data-mode="visual"]');
+        await page.waitForTimeout(800);
+        check(await page.locator('#cc-body').isVisible() && (await page.locator('#cc-body').inputValue()) === 'Fremd: ![x](attachment:120)', '42X-05: Anhang, den die Vorschau nicht einbettet, bleibt in der Markdown-Ansicht (Verweis geht nicht verloren)');
+        check(realErrors(errors).length === 0, '42X-05: keine Konsolenfehler', realErrors(errors).join(' | '));
         await page.close();
     }
 

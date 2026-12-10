@@ -4,10 +4,14 @@
  * Das Forum speichert Markdown (CommonMark + GFM, ohne Roh-HTML); der Server rendert und bereinigt. Der visuelle Editor ist nur eine
  * Eingabehilfe im Browser: `htmlToMarkdown()` bildet den kleinen Umfang ab, den die Werkzeugleiste anbietet (Absätze, Überschriften,
  * fett, kursiv, durchgestrichen, Code, Links, Listen, Zitate, Codeblöcke, Trennlinie). Alles andere wird entfaltet (nur der Text bleibt),
- * Skripte, Stile und Frames entfallen. Links nur mit http, https, mailto oder relativ. Die Funktionen sind rein und ohne Abhängigkeiten.
+ * Skripte, Stile und Frames entfallen. Links nur mit http, https, mailto oder relativ. Bilder und Links auf eigene Anhänge (Adresse unter
+ * `attachmentBase`, z. B. `/forum/anhang/`) werden wieder `attachment:ID` (4.2.11); andere Bilder entfallen. Die Funktionen sind rein und ohne
+ * Abhängigkeiten.
  */
 
-const SKIP = new Set(['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'TEMPLATE', 'NOSCRIPT', 'IMG', 'VIDEO', 'AUDIO', 'SVG']);
+const SKIP = new Set(['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'TEMPLATE', 'NOSCRIPT', 'VIDEO', 'AUDIO', 'SVG']);
+/** Eingebettetes Anhangsbild in der Quelle (Alternativtext ohne Klammern), wie es Upload und Formular erzeugen. */
+const ATTACHMENT_IMAGE = /!\[[^[\]\n]*\]\(attachment:[1-9]\d{0,9}\)/g;
 const BLOCKS = new Set(['P', 'DIV', 'SECTION', 'ARTICLE', 'HEADER', 'FOOTER', 'FIGURE', 'FIGCAPTION', 'TABLE', 'THEAD', 'TBODY', 'TFOOT', 'TR', 'DL', 'DT', 'DD']);
 const URL_PATTERN = /https?:\/\/[^\s<>]+/g;
 
@@ -47,6 +51,45 @@ function safeUrl(value) {
     } catch (error) {
         return null;
     }
+}
+
+/**
+ * ID eines Anhangs aus einer Adresse unter `base` (`/forum/anhang/12`, auch `…/12/vorschau` und absolut auf demselben Host), sonst null.
+ *
+ * @param {string|null} value
+ * @param {string} base
+ * @returns {number|null}
+ */
+export function attachmentIdOf(value, base) {
+    if (!base || !value) {
+        return null;
+    }
+    try {
+        const url = new URL(String(value).trim(), document.baseURI);
+        if (url.origin !== new URL(document.baseURI).origin || url.search !== '' || url.hash !== '' || !url.pathname.startsWith(base)) {
+            return null;
+        }
+        const match = /^([1-9]\d{0,9})(?:\/[a-z-]+)?$/.exec(url.pathname.slice(base.length));
+
+        return match ? Number(match[1]) : null;
+    } catch (error) {
+        return null;
+    }
+}
+
+/**
+ * IDs aller `attachment:ID` einer Markdown-Quelle (Bilder und Links), aufsteigend ohne Dubletten.
+ *
+ * @param {string} source
+ * @returns {number[]}
+ */
+export function attachmentRefs(source) {
+    const ids = new Set();
+    for (const match of String(source || '').matchAll(/\]\(attachment:([1-9]\d{0,9})\)/g)) {
+        ids.add(Number(match[1]));
+    }
+
+    return [...ids].sort((a, b) => a - b);
 }
 
 function encodeUrl(value) {
@@ -194,9 +237,21 @@ function walk(node, state) {
             return wrap('~~', inline(node, state));
         case 'CODE':
             return node.textContent.trim() === '' ? '' : inlineCode(node.textContent);
+        case 'IMG': {
+            const id = attachmentIdOf(node.getAttribute('src'), state.attachmentBase);
+            // Alternativtext ohne Zeichen, die das Bild-Markdown aufbrechen (Klammern, Umbruch, Backslash, Code, HTML).
+            const alt = (node.getAttribute('alt') || '').replace(/\[/g, '(').replace(/\]/g, ')').replace(/\s+/g, ' ').replace(/[\\`<>]/g, '\\$&').trim();
+
+            return id === null ? '' : `![${alt}](attachment:${id})`;
+        }
         case 'A': {
             const text = inline(node, state);
-            const url = safeUrl(node.getAttribute('href'));
+            const id = attachmentIdOf(node.getAttribute('href'), state.attachmentBase);
+            // Ein Bild im Link zeigt der Server nur als Text: das Bild bleibt, der Link entfällt.
+            if (id !== null && !node.querySelector('img') && text.trim() !== '') {
+                return `[${text.trim()}](attachment:${id})`;
+            }
+            const url = node.querySelector('img') ? null : safeUrl(node.getAttribute('href'));
             if (url === null || text.trim() === '') {
                 return text;
             }
@@ -220,15 +275,17 @@ function walk(node, state) {
 }
 
 /**
- * HTML aus dem Editor → Markdown. Wirft nie: bei einem Fehler kommt der reine Text zurück.
+ * HTML aus dem Editor → Markdown. Wirft nie: bei einem Fehler kommt der reine Text zurück. `options.attachmentBase`: Pfad der
+ * Anhangsadressen (ohne: Bilder entfallen, Anhangslinks bleiben gewöhnliche Links).
  *
  * @param {string} html
+ * @param {{attachmentBase?: string}} [options]
  * @returns {string}
  */
-export function htmlToMarkdown(html) {
+export function htmlToMarkdown(html, options = {}) {
     try {
         const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
-        const markdown = blocks(doc.body, { pre: false, inList: false });
+        const markdown = blocks(doc.body, { pre: false, inList: false, attachmentBase: String(options.attachmentBase || '') });
 
         return markdown.replace(/\n{3,}/g, '\n\n').trim();
     } catch (error) {
@@ -260,14 +317,19 @@ export function splitQuotePrefix(source) {
 }
 
 /**
- * Lässt sich die Markdown-Quelle ohne Verlust im visuellen Editor darstellen? Tabellen, Bilder, Aufgabenlisten, Fußnoten, Roh-HTML,
- * eingerückte Codeblöcke und Zitatmarker im Text brauchen die Markdown-Ansicht.
+ * Lässt sich die Markdown-Quelle ohne Verlust im visuellen Editor darstellen? Tabellen, fremde Bilder, Bilder in Links, Aufgabenlisten,
+ * Fußnoten, Roh-HTML, eingerückte Codeblöcke und Zitatmarker im Text brauchen die Markdown-Ansicht. Eingebettete Anhänge
+ * (`![name](attachment:ID)`) kann der visuelle Editor darstellen.
  *
  * @param {string} source
  * @returns {boolean}
  */
 export function isVisualSafe(source) {
-    const text = String(source || '');
+    const raw = String(source || '');
+    if (/\[[^\]\n]*!\[/.test(raw)) {
+        return false;
+    }
+    const text = raw.replace(ATTACHMENT_IMAGE, '');
 
     return !/(^|\n)\s*\|.*\|\s*(\n|$)|!\[|(^|\n)\s*[-*+]\s+\[[ xX]\]|\[\^|<[a-zA-Z!\/]|(^|\n) {4,}\S|\[quote=post:|(^|\n)\s*(\d+\.|[-*+])\s+(\d+\.|[-*+])\s/.test(text);
 }

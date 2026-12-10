@@ -3,12 +3,13 @@
  *
  * Progressive Erweiterung: ohne dieses Skript bleibt das Textfeld `#cc-body` mit Markdown. Das Forum speichert weiter Markdown; der visuelle
  * Editor schreibt über `md-bridge.js` in dasselbe Textfeld zurück, der Server rendert und bereinigt wie bisher (Vorschau, Zitate,
- * Bearbeitungsverlauf, Suche ändern sich nicht). Zwei Ansichten: „Visuell“ und „Markdown“ (Quelle, ohne Verlust). Was die Werkzeugleiste
- * nicht kennt (Tabellen, Bilder, Zitatmarker, Roh-HTML), bleibt in der Markdown-Ansicht; ein führendes Zitat (`?zitat=`) bleibt unverändert
+ * Bearbeitungsverlauf, Suche ändern sich nicht). Zwei Ansichten: „Visuell“ und „Markdown“ (Quelle, ohne Verlust). Eigene Anhänge bettet der
+ * visuelle Editor ein (4.2.11: Upload und „Einfügen“ über die Vorschau des Servers, Rückweg `attachment:ID`). Was die Werkzeugleiste
+ * nicht kennt (Tabellen, fremde Bilder, Zitatmarker, Roh-HTML), bleibt in der Markdown-Ansicht; ein führendes Zitat (`?zitat=`) bleibt unverändert
  * und wird über dem Editor angezeigt. Beim Absenden wird der Stand zurückgeschrieben. Fehlt SunEditor oder schlägt etwas fehl, bleibt das
  * Textfeld bedienbar. Kein Inline-Skript, keine externen Ressourcen; Skripte und Stile kommen vom eigenen Server.
  */
-import { htmlToMarkdown, isVisualSafe, splitQuotePrefix } from './md-bridge.js';
+import { attachmentIdOf, attachmentRefs, htmlToMarkdown, isVisualSafe, splitQuotePrefix } from './md-bridge.js';
 // Anhänge, Live-Vorschau und Entwürfe des Formulars (eigenständig, auch ohne visuellen Editor wirksam).
 import './compose.js';
 
@@ -21,6 +22,18 @@ let mode = 'markdown';
 let prefix = '';
 let ui = null;
 const wasRequired = textarea ? textarea.required : false;
+// Pfad der Anhangsadressen (`/forum/anhang/`): Bilder im Editor werden darüber wieder zu `attachment:ID`.
+const attachmentBase = root ? root.dataset.ccAttachmentBase || '' : '';
+const toMarkdown = (value) => htmlToMarkdown(value, { attachmentBase });
+/** Bleiben alle `attachment:ID` der Quelle im HTML der Vorschau erhalten (eigener, gültiger Anhang)? */
+const keepsRefs = (markdown, content) => attachmentRefs(markdown).every((id) => attachmentRefs(toMarkdown(content)).includes(id));
+// Alternativtexte der Anhangsbilder aus der Quelle: SunEditor kürzt alt-Werte mit „name=“ darin (Dateinamen); sync() setzt sie zurück.
+const alts = new Map();
+const rememberAlts = (markdown) => {
+    for (const match of markdown.matchAll(/!\[([^[\]\n]*)\]\(attachment:(\d+)\)/g)) {
+        alts.set(Number(match[2]), match[1]);
+    }
+};
 
 function say(text, isError) {
     const status = document.getElementById('cc-status');
@@ -156,9 +169,10 @@ function createEditor(sun) {
         charCounter: false,
         statusbar: false,
         // Nur das, was das Markdown des Forums kennt; alles andere filtert SunEditor schon beim Einfügen.
-        attributeWhitelist: { a: 'href|title' },
+        attributeWhitelist: { a: 'href|title', img: 'src|alt' },
         attributeBlacklist: { '*': 'style|class|id|data-se-iframe-holder|data-se-iframe-holder-attrs' },
-        elementBlacklist: 'iframe|script|style|object|embed|img|video|audio|table',
+        // Bilder sind erlaubt, bleiben aber nur als eigener Anhang erhalten (sync() entfernt alle anderen).
+        elementBlacklist: 'iframe|script|style|object|embed|video|audio|table',
         blockStyle: { items: ['p', 'h2', 'h3', 'h4'] },
         image: { createFileInput: false },
         events: {
@@ -178,7 +192,16 @@ function sync() {
     if (mode !== 'visual' || !editor) {
         return;
     }
-    const markdown = htmlToMarkdown(html());
+    // Fremde Bilder (eingefügt, data:) zeigt der Editor nicht an: das Forum speichert sie nicht.
+    ui.visualHost.querySelectorAll('[contenteditable] img').forEach((img) => {
+        const id = attachmentIdOf(img.getAttribute('src'), attachmentBase);
+        if (id === null) {
+            img.remove();
+        } else if (alts.has(id)) {
+            img.setAttribute('alt', alts.get(id));
+        }
+    });
+    const markdown = toMarkdown(html());
     textarea.value = prefix !== '' ? (markdown !== '' ? `${prefix}\n\n${markdown}` : `${prefix}\n\n`) : markdown;
     // Live-Vorschau und Entwürfe (compose.js) hören auf das Textfeld.
     textarea.dispatchEvent(new Event('input', { bubbles: true }));
@@ -198,6 +221,11 @@ async function showVisual(source) {
     if (parts.rest.trim() !== '') {
         content = await previewHtml(parts.rest);
     }
+    if (!keepsRefs(parts.rest, content)) {
+        say('Dieser Text verweist auf einen Anhang, den der visuelle Editor nicht darstellen kann. Bitte die Markdown-Ansicht verwenden.', true);
+        return false;
+    }
+    rememberAlts(parts.rest);
     prefix = parts.prefix;
     ui.prefixBox.textContent = prefix !== '' ? prefix.replace(/^>\s?/gm, '').replace(/^\[quote=post:\d+\]\n?/, '') : '';
     ui.prefixBox.hidden = prefix === '';
@@ -224,8 +252,76 @@ function showMarkdown() {
     say('', false);
 }
 
+/**
+ * Anhang aus compose.js im visuellen Editor einfügen (`![name](attachment:ID)` als Bild, `[name](attachment:ID)` als Link), wie in der
+ * Markdown-Ansicht als eigener Absatz hinter dem Absatz mit der Schreibmarke (sonst am Ende). Direkt im DOM: `html.insert()` von SunEditor
+ * ersetzt eine Zeile, die nur ein Bild enthält, und ein zweiter Upload überschrieb so den ersten. Ohne Umweg über die Vorschau (deren
+ * Drosselung träfe jeden Upload); Rechte prüft der Server beim Abruf und beim Speichern.
+ */
+function insertVisual(markdown) {
+    const match = /^(!?)\[([^[\]\n]*)\]\(attachment:([1-9]\d{0,9})\)$/.exec(markdown.trim());
+    const area = ui.visualHost.querySelector('[contenteditable]');
+    if (!match || attachmentBase === '' || !area) {
+        say('Der Anhang ließ sich nicht im visuellen Editor einfügen. In der Markdown-Ansicht geht es mit „Einfügen“.', true);
+        return;
+    }
+    const node = document.createElement(match[1] ? 'img' : 'a');
+    if (match[1]) {
+        node.setAttribute('src', attachmentBase + match[3]);
+        node.setAttribute('alt', match[2]);
+        alts.set(Number(match[3]), match[2]);
+    } else {
+        node.setAttribute('href', attachmentBase + match[3]);
+        node.textContent = match[2];
+    }
+    const block = document.createElement('p');
+    block.appendChild(node);
+    const selection = window.getSelection();
+    let line = selection && selection.rangeCount && area.contains(selection.anchorNode) ? selection.anchorNode : null;
+    while (line && line.parentNode !== area) {
+        line = line.parentNode;
+    }
+    if (line && line.textContent.trim() === '' && !line.querySelector('img, a')) {
+        line.replaceWith(block);
+    } else if (line) {
+        line.after(block);
+    } else {
+        area.appendChild(block);
+    }
+    if (selection) {
+        const range = document.createRange();
+        range.selectNodeContents(block);
+        range.collapse(false);
+        selection.removeAllRanges();
+        selection.addRange(range);
+    }
+    sync();
+}
+
+/** Verworfenen Anhang auch im visuellen Editor entfernen (Bild oder Link). */
+function removeVisual(id) {
+    ui.visualHost.querySelectorAll('[contenteditable] img, [contenteditable] a').forEach((node) => {
+        if (attachmentIdOf(node.getAttribute(node.tagName === 'IMG' ? 'src' : 'href'), attachmentBase) === id) {
+            node.remove();
+        }
+    });
+    sync();
+}
+
 async function boot() {
     ui = buildUi();
+    // Ereignisse von compose.js: im visuellen Modus übernimmt der Editor (preventDefault), sonst das Textfeld.
+    textarea.addEventListener('cc:insert', (event) => {
+        if (mode === 'visual' && editor) {
+            event.preventDefault();
+            insertVisual(String(event.detail.markdown || ''));
+        }
+    });
+    textarea.addEventListener('cc:remove', (event) => {
+        if (mode === 'visual' && editor) {
+            removeVisual(Number(event.detail.id));
+        }
+    });
     const initial = root.dataset.ccEditor === 'visual';
     textarea.value = textarea.value.replace(/\r\n?/g, '\n');
     ui.tabs.forEach((tab) => tab.addEventListener('click', async () => {

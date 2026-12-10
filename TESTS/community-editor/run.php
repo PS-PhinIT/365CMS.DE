@@ -42,7 +42,16 @@ T::run('Vorlage, Controller und Module (Quelltext)', static function () use ($re
     T::check(!str_contains($read('assets/js/community/community.js'), 'suneditor'), 'community.js bleibt unabhängig vom Editor');
     T::check(strpos($editor, 'if (root && textarea && form)') > strpos($editor, 'let editor = null;'), 'editor.js: Start erst nach den Deklarationen (kein TDZ-Fehler)');
 
+    // 42X-05 (4.2.11): Bilder eigener Anhänge im visuellen Editor
+    T::check(str_contains($controller, "'attachments' => Urls::attachmentBase()") && str_contains($compose, 'data-cc-attachment-base="<?= $e($editor[\'attachments\'] ?? \'\') ?>"'), '42X-05: Vorlage gibt den Anhangspfad an den Editor (Rückweg Bild → attachment:ID)');
+    T::check(preg_match("/elementBlacklist: '[^']*'/", $editor, $blacklist) === 1 && !str_contains($blacklist[0], 'img') && str_contains($editor, "img: 'src|alt'"), '42X-05: SunEditor lässt img nur mit src und alt zu');
+    T::check(preg_match("/const id = attachmentIdOf\(img\.getAttribute\('src'\), attachmentBase\);\s+if \(id === null\) \{\s+img\.remove\(\);/", $editor) === 1, '42X-05: fremde Bilder entfernt sync() aus dem Editor (was er zeigt, wird gespeichert)');
+    T::check(str_contains($editor, 'keepsRefs(parts.rest, content)'), '42X-05: Wechsel in den visuellen Editor nur, wenn jeder attachment-Verweis die Vorschau übersteht');
+    T::check(!str_contains($editor, '.html.insert('), '42X-05: kein html.insert() (SunEditor ersetzt dabei Zeilen, die nur ein Bild enthalten)');
+    T::check(str_contains($bridge, 'export function attachmentIdOf(') && str_contains($bridge, 'export function attachmentRefs(') && preg_match("/const SKIP = new Set\\([^)]*'IMG'/", $bridge) !== 1, '42X-05: md-bridge kennt Anhangsadressen, IMG steht nicht mehr in SKIP');
+
     $composeJs = $read('assets/js/community/compose.js');
+    T::check(str_contains($composeJs, "new CustomEvent('cc:insert', { cancelable: true") && str_contains($composeJs, "new CustomEvent('cc:remove'") && str_contains($editor, "addEventListener('cc:insert'") && str_contains($editor, "addEventListener('cc:remove'"), '42X-05: Einfügen und Verwerfen im visuellen Modus über cc:insert/cc:remove');
     T::check(str_contains($compose, "data-cc-local-draft=\"<?= \$e('cc-draft:'"), 'compose: lokaler Entwurfsschlüssel mit Präfix cc-draft:');
     T::check(str_contains($composeJs, 'LOCAL_DRAFT_TTL = 30 * 24 * 60 * 60 * 1000') && str_contains($composeJs, "key.startsWith('cc-draft:') && expired(") && str_contains($composeJs, 'at: Date.now()'), 'compose.js: lokale Entwürfe tragen einen Zeitstempel und verfallen nach 30 Tagen (COM-UX-05)');
     T::check(strpos($composeJs, 'stale.forEach') < strpos($composeJs, 'const local = (() =>'), 'compose.js: Aufräumen vor dem Angebot des lokalen Entwurfs');
@@ -60,7 +69,7 @@ T::run('Browser (Chromium, Playwright)', static function (): void {
     @mkdir($dir, 0700, true);
     exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/render.php') . ' ' . escapeshellarg($dir) . ' 2>&1', $renderOut, $renderCode);
     T::same(0, $renderCode, 'Vorlage wird für die Browser-Prüfung gerendert', implode("\n", $renderOut));
-    T::check(is_file($dir . '/new.html') && is_file($dir . '/reply.html') && is_file($dir . '/edit.html'), 'drei Seiten gerendert');
+    T::check(is_file($dir . '/new.html') && is_file($dir . '/reply.html') && is_file($dir . '/edit.html') && is_file($dir . '/upload.html'), 'vier Seiten gerendert');
     $output = [];
     exec(escapeshellarg($node) . ' ' . escapeshellarg(__DIR__ . '/browser.cjs') . ' ' . escapeshellarg($dir) . ' 2>&1', $output, $code);
     $text = implode("\n", $output);
