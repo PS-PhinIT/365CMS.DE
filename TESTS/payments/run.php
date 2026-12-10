@@ -623,4 +623,22 @@ T::run('Audit 4.2.0: Zeitzone der Abo-Spalten (DB-420-02)', static function (): 
     }
 });
 
+T::run('42X-13: Hinweis „Nächste Verlängerung“ rechnet current_period_end (UTC) in Ortszeit um', static function (): void {
+    $previous = date_default_timezone_get();
+    date_default_timezone_set('Europe/Berlin');
+    try {
+        $manager = (new \ReflectionClass(\CMS\SubscriptionManager::class))->newInstanceWithoutConstructor();
+        $due = static fn (array $row): ?\DateTimeImmutable => \Closure::bind(fn () => $this->resolveSubscriptionDueDate($row), $manager, \CMS\SubscriptionManager::class)();
+        // Periodenende 28.03.2027 23:30 UTC liegt nach der Umstellung auf Sommerzeit: Ortszeit 29.03.2027 01:30 (CEST).
+        $row = ['current_period_end' => '2027-03-28 23:30:00', 'end_date' => '2027-03-29 01:30:00', 'next_billing_date' => '2027-03-29 01:30:00'];
+        T::same('2027-03-29 01:30', $due($row)?->format('Y-m-d H:i'), 'UTC-Periodenende als Ortszeit (Tag und Stunde wie end_date)');
+        T::same('Europe/Berlin', $due($row)?->getTimezone()->getName(), 'Ergebnis in der Zeitzone von PHP');
+        T::same('2026-12-01 10:00', $due(['current_period_end' => '2026-12-01 09:00:00'])?->format('Y-m-d H:i'), 'Winterzeit: +1 Stunde');
+        T::same('2026-12-24 00:00', $due(['end_date' => '2026-12-24 00:00:00'])?->format('Y-m-d H:i'), 'ohne current_period_end: end_date unverändert (Ortszeit)');
+        T::same('2026-12-24 00:00', $due(['current_period_end' => 'kein Datum', 'end_date' => '2026-12-24 00:00:00'])?->format('Y-m-d H:i'), 'ungültiges current_period_end: Rückfall auf end_date');
+    } finally {
+        date_default_timezone_set($previous);
+    }
+});
+
 T::finish();

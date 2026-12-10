@@ -63,6 +63,10 @@ Die Unix-Zeitstempel von Stripe/Mollie beschreiben instanztlose Zeitpunkte. `use
 
 Dasselbe Ablaufdatum kann deshalb in `current_period_end` und in `end_date`/`next_billing_date` bei einer von UTC abweichenden Zone eine andere Uhrzeit zeigen; es bleibt derselbe Zeitpunkt. `payment_events` wird getrennt davon in UTC protokolliert. Provider-Ende wird nie vor dem Speichern in Ortszeit umgerechnet, und die Ortszeitspalten werden nicht mit UTC-Zeichenketten befüllt.
 
+Für die Anzeige rechnet die Mitgliederseite (*Abonnement*, Hinweis „Nächste Verlängerung“) `current_period_end` aus UTC in die PHP-Zeitzone um; nur ohne gültigen Wert greift sie auf `next_billing_date`/`end_date` zurück.
+
+**Grenze beim Sommerzeitwechsel:** Die Datenbank-Sitzungszone ist ein fester Versatz (`date('P')` beim Verbindungsaufbau, z. B. `+01:00`), keine benannte Zone. `orders.created_at`/`updated_at` sind `TIMESTAMP`-Spalten und werden beim Lesen in den Versatz der lesenden Sitzung umgerechnet; `orders.paid_at` und die Datumsspalten von `user_subscriptions` sind `DATETIME` und behalten die Ortszeit zum Schreibzeitpunkt. Eine Bestellung aus der Winterzeit zeigt deshalb, im Sommer gelesen, `created_at` eine Stunde nach `paid_at`, obwohl beides derselbe Zeitpunkt war. Vergleiche mit `NOW()` innerhalb einer Sitzung bleiben korrekt; die einheitliche Behandlung (benannte Zone oder UTC für alle Spalten) ist für 4.3 vorgesehen.
+
 PayPal direkt (ohne Mollie) ist nicht angebunden. Rechnungen: Bereich 5b.
 
 ### Technik

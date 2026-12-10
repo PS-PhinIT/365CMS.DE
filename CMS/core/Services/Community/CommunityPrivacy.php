@@ -91,7 +91,10 @@ final class CommunityPrivacy
         $sections = [
             'topics' => "SELECT id, forum_id, title, status, created_at, reply_count FROM {$p}community_topics WHERE user_id = ? ORDER BY id ASC",
             'posts' => "SELECT id, topic_id, forum_id, status, body, created_at, edited_at, edit_count, reaction_count FROM {$p}community_posts WHERE user_id = ? ORDER BY id ASC",
-            'revisions' => "SELECT post_id, title, body, edit_reason, created_at FROM {$p}community_post_revisions WHERE edited_by = ? ORDER BY id ASC",
+            // 42X-14 (4.2.11): Eine Revision ist die Vorfassung des Beitrags, also Text seines Autors. Früher nach `edited_by`: Wer
+            // fremde Beiträge bearbeitet hatte (Moderation), bekam deren alten Text; eigene, von der Moderation bearbeitete fehlten.
+            'revisions' => "SELECT r.post_id, r.title, r.body, r.edit_reason, r.created_at FROM {$p}community_post_revisions r INNER JOIN {$p}community_posts p ON p.id = r.post_id WHERE p.user_id = ? ORDER BY r.id ASC",
+            'edits_on_other_posts' => "SELECT r.post_id, r.edit_reason, r.created_at FROM {$p}community_post_revisions r INNER JOIN {$p}community_posts p ON p.id = r.post_id WHERE r.edited_by = ? AND (p.user_id IS NULL OR p.user_id <> r.edited_by) ORDER BY r.id ASC",
             'attachments' => "SELECT id, post_id, original_name, mime_type, file_size, created_at FROM {$p}community_attachments WHERE user_id = ? ORDER BY id ASC",
             'drafts' => "SELECT target_type, target_id, title, body, updated_at FROM {$p}community_drafts WHERE user_id = ? ORDER BY updated_at ASC",
             'reactions' => "SELECT post_id, reaction, created_at FROM {$p}community_reactions WHERE user_id = ? ORDER BY post_id ASC",
