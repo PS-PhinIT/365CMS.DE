@@ -184,7 +184,9 @@ final class BanService
             return self::failure('ban_forbidden');
         }
         $endsAt = $durationSeconds === null ? null : self::utc($nowTs + $durationSeconds);
-        foreach ($this->bans->activeList($userId, $now) as $existing) {
+        // Auch Sperren, die binnen COVER_TOLERANCE nach unserem Zeitpunkt beginnen: Unser Zeitpunkt stammt von vor dem Warten auf
+        // die Statistiksperre; wer zuerst sperrte, trug einen späteren (MySQL 8.0 in der CI: 2 statt 1 Sperre bei 8 Moderatoren).
+        foreach ($this->bans->activeList($userId, $now, self::utc($nowTs + self::COVER_TOLERANCE)) as $existing) {
             if (!$this->covers($existing, $scope, $durationSeconds, $nowTs)) {
                 continue;
             }

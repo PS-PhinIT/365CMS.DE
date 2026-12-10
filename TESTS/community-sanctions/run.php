@@ -1133,6 +1133,20 @@ T::run('M Sperren, Schreiben: Zeile, Protokoll ohne Notiz, Hook, forgetUser, Dec
     T::same('neu', $cover(['scope' => 'full', 'starts_at' => csnUtc(-86400 * 10), 'ends_at' => csnUtc(-60), 'created_at' => csnUtc(-86400 * 10)], 'write', 3600), 'abgelaufene Sperre deckt nicht');
     T::same('neu', $cover(['scope' => 'full', 'starts_at' => csnUtc(3600), 'ends_at' => null, 'created_at' => csnUtc(-60)], 'write', 3600), 'geplante Sperre deckt nicht');
 
+    // Wettlauf (MySQL 8.0 in der CI: 8 Moderatoren, 2 Sperren): Der wartende Moderator trägt den Zeitpunkt von vor der Statistiksperre,
+    // die Sperre dessen, der zuerst kam, beginnt zwei Sekunden „später“. Sie deckt trotzdem (Beginn binnen COVER_TOLERANCE).
+    $race = new CsnWorld();
+    $first = $race->member('moderator');
+    $waiting = $race->member('moderator');
+    $raceUser = $race->member();
+    $race->db->beforeExecute['/community_user_stats WHERE user_id = \? LIMIT 1 FOR UPDATE$/'] = static function () use ($race, $raceUser, $first): void {
+        unset($race->db->beforeExecute['/community_user_stats WHERE user_id = \? LIMIT 1 FOR UPDATE$/']);
+        $race->db->ban(['user' => $raceUser, 'scope' => 'write', 'issued_by' => $first, 'starts_at' => csnUtc(2), 'ends_at' => csnUtc(2 + 7 * 86400), 'created_at' => csnUtc(2)]);
+    };
+    $raced = $race->bans->ban($waiting, $raceUser, 'write', 7 * 86400, 'Spam');
+    T::same(['already_banned', 1], [$raced['error'] ?? 'neu', $race->db->count('community_bans', ['user_id' => $raceUser])], 'Wettlauf: Sperre des Ersten beginnt 2 s nach dem Zeitpunkt des Wartenden ⇒ already_banned, eine Zeile');
+    T::same('neu', $cover(['scope' => 'full', 'starts_at' => csnUtc(BanService::COVER_TOLERANCE + 60), 'ends_at' => null, 'created_at' => csnUtc(-60)], 'write', 3600), 'Sperre, die erst nach der Toleranz beginnt, deckt weiterhin nicht');
+
     // Rechte und Rang frisch unter der Sperre
     $fr = new CsnWorld();
     $frm = $fr->member('moderator');

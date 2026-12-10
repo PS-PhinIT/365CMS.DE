@@ -69,14 +69,17 @@ final class BanRepository extends AbstractRepository
 
     /**
      * Alle wirksamen Sperren eines Mitglieds, aufsteigend nach ID (Deckungsprüfung beim Sperren). Index `idx_community_bans_user`.
+     * `$startsUntilUtc` (Standard: `$nowUtc`) zählt auch Sperren mit, die bis dahin beginnen: Beim Sperren unter der Statistiksperre
+     * trägt ein wartender Moderator den Zeitpunkt von vor der Wartezeit; die Sperre dessen, der zuerst kam, beginnt dann einige
+     * Sekunden „später“ und muss trotzdem decken.
      *
      * @return list<array{id: int, scope: string, ends_at: string|null, issued_by: int|null, created_at: string}>
      */
-    public function activeList(int $userId, string $nowUtc): array
+    public function activeList(int $userId, string $nowUtc, ?string $startsUntilUtc = null): array
     {
         $rows = $this->fetchAll(
             'SELECT id, scope, ends_at, issued_by, created_at FROM ' . $this->table(self::TABLE) . ' WHERE user_id = ? AND ' . self::ACTIVE . ' ORDER BY id ASC',
-            [$userId, $nowUtc, $nowUtc]
+            [$userId, $startsUntilUtc ?? $nowUtc, $nowUtc]
         );
 
         return array_map(static fn (array $row): array => [
