@@ -279,3 +279,36 @@ T::run('Kategorie-Leiste: Beitragszahlen aus dem Übersichts-Cache (AP-12.1)', s
     T::check(str_contains($body, '->getPublishedCategoryPostCounts('), 'Standard-Theme nutzt die gecachten Zahlen');
     T::check(!str_contains($body, 'post_category_rel'), 'Standard-Theme liest nicht mehr alle Zuordnungen je Seitenaufruf');
 });
+
+T::run('Datei-Cache unter parallelen Anfragen: Leser sehen nie halbe Einträge (AP-12.4)', static function () use ($cmsRoot, $contractRoot): void {
+    if (!function_exists('popen')) {
+        T::info('popen fehlt, übersprungen');
+
+        return;
+    }
+    // Gleiches ABSPATH wie dieser Prozess (gleicher HMAC-Schlüssel); der Eintrag liegt vor dem Start gültig vor.
+    $root = $contractRoot;
+    \CMS\CacheManager::instance()->set('race_key', ['default' => array_fill(0, 6000, str_repeat('x', 40))], 600);
+    $worker = static fn (string $role): string => escapeshellarg(PHP_BINARY) . ' -d apc.enable_cli=0 ' . escapeshellarg(__DIR__ . '/cache-race-worker.php')
+        . ' ' . escapeshellarg(rtrim($cmsRoot, '/')) . ' ' . escapeshellarg($root) . ' ' . $role;
+    // Ein Prozess schreibt den Eintrag eine Sekunde lang ständig neu, drei lesen ihn gleichzeitig.
+    $writer = popen($worker('writer'), 'r');
+    $readers = [];
+    foreach ([1, 2, 3] as $_) {
+        $readers[] = popen($worker('reader'), 'r');
+    }
+    $hits = $misses = $alarms = 0;
+    foreach ($readers as $reader) {
+        [$h, $m, $a] = array_map('intval', explode(' ', trim((string) stream_get_contents($reader))) + [0, 0, 0]);
+        pclose($reader);
+        $hits += $h;
+        $misses += $m;
+        $alarms += $a;
+    }
+    pclose($writer);
+    T::info(sprintf('drei Leser neben einem Schreiber: %d Treffer, %d Fehlversuche, %d HMAC-Alarme', $hits, $misses, $alarms));
+    T::check($hits > 0, 'Leser finden den Eintrag');
+    T::same(0, $alarms, 'kein HMAC-Alarm durch halb geschriebene Dateien (vorher: Leser sahen gekürzte Dateien und löschten sie)');
+    T::check($misses <= max(5, intdiv($hits, 100)), 'praktisch keine Fehlversuche neben dem Schreiber (' . $misses . ' bei ' . $hits . ' Treffern)');
+    T::same([], glob($root . 'cache/*.tmp') ?: [], 'keine temporären Dateien zurückgelassen');
+});
