@@ -403,6 +403,17 @@ class SubscriptionManager
     private function resolveSubscriptionDueDate(array $subscription): ?\DateTimeImmutable
     {
         // FUN-410-28: Bei Abos mit Anbieter-Verlängerung ist `current_period_end` das Laufzeitende der bezahlten Periode.
+        // 42X-13 (4.2.8): `current_period_end` steht seit DB-420-02 in UTC, die übrigen Spalten in Ortszeit. Ohne
+        // Umrechnung zeigte die Mitgliederseite das UTC-Datum als Ortszeit (z. B. 28.03. 23:30 statt 29.03. 01:30).
+        $periodEnd = trim((string) ($subscription['current_period_end'] ?? ''));
+        if ($periodEnd !== '') {
+            try {
+                return (new \DateTimeImmutable($periodEnd, new \DateTimeZone('UTC')))
+                    ->setTimezone(new \DateTimeZone(date_default_timezone_get()));
+            } catch (\Throwable) {
+                // ungültiger Wert: wie bisher auf die Ortszeit-Spalten zurückfallen
+            }
+        }
         $candidates = [
             (string) ($subscription['current_period_end'] ?? ''),
             (string) ($subscription['next_billing_date'] ?? ''),
