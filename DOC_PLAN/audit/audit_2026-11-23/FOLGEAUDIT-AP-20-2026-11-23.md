@@ -12,7 +12,7 @@ gesamten Bereichs. Es wurden keine Browser, Konten oder Produktivsysteme verwend
 
 | ID | Status | Nachweis | Fehlender Nachweis / Folgeschritt |
 |---|---|---|---|
-| 20.1 Mail | ja, mit Befund | SMTP mit `setRequireTls(true)` bei „tls“ und implizitem TLS bei „ssl“ (`CMS/core/Services/MailService.php:507–525`), Zertifikatsprüfung nicht abgeschaltet (kein `verify_peer`), Zeitlimit (`SMTP_TIMEOUT_SECONDS`), Header-Bereinigung (`sanitizeHeaderValue`, AP-03). Warteschlange: höchstens 1–20 Versuche, Wiederholung nur bei vorübergehenden Fehlern, Drosselung pausiert den Lauf; Befund TMP-AP20-1. Hinweis INFO-1. | Absender-Spoofing. |
+| 20.1 Mail | ja, mit Befund | SMTP mit `setRequireTls(true)` bei „tls“ und implizitem TLS bei „ssl“ (`CMS/core/Services/MailService.php:507–525`), Zertifikatsprüfung nicht abgeschaltet (kein `verify_peer`), Zeitlimit (`SMTP_TIMEOUT_SECONDS`), Header-Bereinigung (`sanitizeHeaderValue`, AP-03). Warteschlange: höchstens 1–20 Versuche, Wiederholung nur bei vorübergehenden Fehlern, Drosselung pausiert den Lauf; Befund TMP-AP20-1. Hinweis INFO-1. Absender (Nachtrag 07.12.2026): `From` kommt immer aus der Konfiguration (`MailService.php:373–378`, Formulare aus der Formular-Einstellung `from_email`, `Forms/FormMailer.php:307–315`); Angaben von Besuchern stehen nur in `Reply-To` (`FormMailer.php:98`), nie im Absender, also kein Spoofing über Formulare. | – |
 | 20.2 Importe | ja, mit Befund | CSV-Formelschutz: seit dem Nachtrag in allen Exporten über `CsvExchange::sanitizeCell()` bzw. die gleichwertige Prüfung in `OrdersModule.php` (TMP-AP20-2). XML: WordPress-Import (`class-xml-parser.php`), Feeds (`FeedService::parseFeedXml()`) und OPML lösen keine externen Entitäten auf und brechen bei Entity-Vervielfachung ab (libxml 2.9.14, nachgestellt); OPML lehnt `DOCTYPE` ganz ab. WordPress-Import mit 50-MB-Grenze. | Zeichensatz, Dubletten und Wiederholbarkeit der Importe; PERF-410-49 (WXR in einer Anfrage) bleibt offen. |
 | 20.3 Feeds, Sitemap | ja (Teil) | Sitemaps nur mit Status „published“ und `robots_index` (`SeoSitemapService.php:504, 596, 746, 774`); Feed-Kopf mit `X-Robots-Tag` (`FeedService.php:194`). | Auswahl der Feed-Beiträge im Einzelnen, Bereinigung der Feed-Inhalte. |
 | 20.4 Downloads, Wissensdatenbank | offen | Auslieferung siehe AP-06 und AP-04; Rechte je Eintrag in `DownloadService::computeAccessState()` (AP-09, INFO-1). | Zähler, Rechte der Wissensdatenbank. |
@@ -46,4 +46,4 @@ gesamten Bereichs. Es wurden keine Browser, Konten oder Produktivsysteme verwend
 
 Quelltextlesung; Gesamtlauf aller Suiten grün.
 
-**Offen:** 20.1 Absender-Spoofing; 20.2 Zeichensatz, Dubletten, Wiederholbarkeit; 20.3, 20.4, 20.5 im Ausfallfall.
+**Offen:** 20.2 Zeichensatz, Dubletten, Wiederholbarkeit; 20.3, 20.4, 20.5 im Ausfallfall.

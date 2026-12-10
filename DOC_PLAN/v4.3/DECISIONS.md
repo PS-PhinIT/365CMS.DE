@@ -92,8 +92,8 @@ v28 enthält nur `alert_state` und das Recht `manage_alerts`.
 
 ## D43-09 · Alarmquellen im Umfang
 
-- **Vorschlag:** Alle Quellen aus [ALERTING.md](ALERTING.md#quellen) in 4.3. Zwei davon brauchen kleine Eingriffe in
-  4.2-Code: Hook `cms_backup_failed` in `BackupService` und `doActionIsolated` im Cron. Plugins melden über
+- **Vorschlag:** Alle Quellen aus [ALERTING.md](ALERTING.md#quellen) in 4.3. Einer davon braucht einen kleinen Eingriff in
+  4.2-Code: Hook `cms_backup_failed` in `BackupService`; `doActionIsolated` im Cron ist seit 4.2.15 vorhanden. Plugins melden über
   `AlertService::raise()` mit Quelle `plugin:<slug>`.
 
 ## D43-10 · Abnahme der offenen 4.2.x-Punkte

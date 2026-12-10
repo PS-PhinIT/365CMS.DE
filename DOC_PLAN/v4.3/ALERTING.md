@@ -136,7 +136,7 @@ Für jede Quelle: Schlüssel, Schwere, Auslöser (Code-Stelle 4.2.0) und Entwarn
 |---|---|---|---|
 | `cron.failed:<task>` | error | `CronRunnerService::run()` endet mit `success=false` (Status in `cron.last_status`) | nächster erfolgreicher Lauf derselben Task |
 | `cron.stale` | error | Prüfer: `cron.last_run_at` älter als 2 × Intervall von `hourly` (Standard 2 h) | nächster Lauf |
-| `cron.callback_failed:<hook>` | warning | einzelner Callback wirft (nach Umstellung auf `doActionIsolated`), Hook-Name ohne Argumente | nächster fehlerfreier Lauf des Hooks |
+| `cron.callback_failed:<hook>` | warning | einzelner Callback wirft (Isolierung seit 4.2.15, `CronRunnerService::runCronHookIsolated()`), Hook-Name ohne Argumente | nächster fehlerfreier Lauf des Hooks |
 | `backup.failed:<typ>` | error | neuer Hook `cms_backup_failed` in `BackupService` (heute nur Logger) | nächste erfolgreiche Sicherung des Typs (`cms_backup_created`) |
 | `backup.stale` | warning | Prüfer: letzte Sicherung älter als `alerts.backup_max_age_hours` (Standard 26 h; nur wenn mindestens eine Sicherung existiert oder ein Zeitplan eingerichtet ist) | neue Sicherung |
 | `offsite.failed` | error | Hook `cms_backup_offsite_failed` (`OffsiteBackupService::fail()`) | `cms_backup_offsite_uploaded` |

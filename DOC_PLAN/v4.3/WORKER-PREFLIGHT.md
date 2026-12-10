@@ -89,9 +89,9 @@ Bestehende Rückgaben (`CronRunnerService::run()` mit `success`/`error_code`, `D
 
 ## Fehlerisolierung im Cron
 
-- `cms_cron_hourly` und `cms_cron_daily` laufen über `Hooks::doActionIsolated()`: ein werfender Callback wird
-  protokolliert (Kanal `cron`, Hook-Name, Callback-Bezeichnung, Ausnahme-Klasse) und meldet
-  `cron.callback_failed:<hook>`; die übrigen Callbacks laufen weiter.
+- `cms_cron_hourly` und `cms_cron_daily` laufen seit 4.2.15 über `Hooks::doActionIsolated()`: ein werfender Callback
+  wird protokolliert (Kanal `cron`, Hook-Name, Ausnahme-Klasse), die übrigen laufen weiter, der Schritt gilt als
+  fehlgeschlagen. 4.3 ergänzt die Callback-Bezeichnung im Log und den Alarm `cron.callback_failed:<hook>`.
 - `cron.hourly_last_run`/`cron.daily_last_run` werden weiterhin vor den Callbacks geschrieben (kein Doppellauf bei
   Abbruch), der Status danach.
 - Kein automatisches Wiederholen auf Runner-Ebene; Dienste mit eigener Wiederholung (Mail, Webhooks, Offsite)

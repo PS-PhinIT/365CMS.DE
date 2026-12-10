@@ -88,6 +88,19 @@ Patch aufgenommen.
 Ein Patch erhält nur die konkrete, nachgewiesene Korrektur. Kein Eintrag aus dieser
 Matrix rechtfertigt eine pauschale Neuimplementierung.
 
+**Stand 07.12.2026:** Für 42X-08 bis 42X-14 hat jede Pflichtprüfung eine automatische Regressionsprüfung (Schema-Vertrag und
+Upgrade ab 4.0.0 und v26, Rollen- und SSO-Hooks samt Commit-Nähe, Captcha-Arten mit Einmalverbrauch, EXIF-Orientierungen,
+ICC und Alpha, Weiterleitungen mit Seitengröße und unverändertem `updated_at`, Bestellnummer, Webhook-Idempotenz, Erstattung
+und UTC-Periodenende, Community-Anonymisierung, Papierkorb und Fristen). Alle laufen seit 42X-03 in der CI gegen MariaDB 10.11
+grün; kein reproduzierbarer Befund, kein Patch nötig. Offen bleibt bei 42X-11 der Pfadvergleich Original gegen Derivat
+(nur mit Testinstallation prüfbar). 42X-15: Ein werfender Listener in `cms_cron_hourly` oder `cms_cron_daily` brach den Hook
+bzw. den restlichen Lauf ab; seit 4.2.15 läuft jeder Listener einzeln abgesichert ([Prüfbericht AP-15, TMP-AP15-11](../audit/audit_2026-11-23/FOLGEAUDIT-AP-15-2026-11-23.md)).
+
+**Nachtrag 08.12.2026:** Die Laufzeitprüfung gegen eine Testinstallation mit MariaDB 10.11 ging über die automatischen
+Regressionsprüfungen hinaus und fand trotzdem Fehler in 42X-09, 42X-11, 42X-13 und 42X-14, alle behoben (Spalte
+*Ergebnis*, Nachweise unter [`nachweise/`](nachweise/)). Der Pfadvergleich Original gegen Derivat bei 42X-11 ist damit
+erledigt.
+
 ## D. Ausschlüsse
 
 Folgende Punkte sind **nicht** Bestandteil von 4.2.x:

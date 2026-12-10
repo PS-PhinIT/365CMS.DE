@@ -21,7 +21,7 @@ Größen: **S** bis 1 Tag, **M** 2–3 Tage, **L** 4–5 Tage (eine Person, inkl
 | W1.2 | Sperren nachziehen: Admin-Warteschlange, `DatabaseUpdateRunner`, `BackupService`, `DataRetentionService`, `UpdateService` | `MailSettingsModule.php`, `DatabaseUpdateRunner.php`, `BackupService.php`, `DataRetentionService.php`, `UpdateService.php` | M | W1.1 |
 | W1.3 | `Preflight` mit Profilen; Update-Prüfungen aus `UpdatesModule` verschieben | `core/Ops/Preflight.php`, `admin/modules/system/UpdatesModule.php` | M | W1.1 |
 | W1.4 | `RunResult`, `OpsContext`, `Redactor`; Audit-Metadaten `source` | `core/Ops/*.php`, `AuditLogger.php` (nur Metadaten-Zusammenführung) | M | – |
-| W1.5 | Cron-Fehlerisolierung (`doActionIsolated`), Hook `cms_backup_failed`, Audit und Fehlerlog in `DatabaseUpdateRunner` | `CronRunnerService.php`, `BackupService.php`, `DatabaseUpdateRunner.php` | S | – |
+| W1.5 | Alarm-Anbindung der Cron-Fehlerisolierung (Isolierung selbst seit 4.2.15), Hook `cms_backup_failed`, Audit und Fehlerlog in `DatabaseUpdateRunner` | `CronRunnerService.php`, `BackupService.php`, `DatabaseUpdateRunner.php` | S | – |
 
 **Gate W1:** Sperr- und Preflight-Fälle aus dem [Testplan](TEST-PLAN.md#sperren-und-vorprüfung-ops) grün; Admin- und
 Cron-Verhalten unverändert bis auf die nachgezogenen Sperren.

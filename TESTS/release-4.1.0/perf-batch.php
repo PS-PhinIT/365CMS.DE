@@ -137,11 +137,14 @@ T::run('PERF batch:2: Zeitbudget und Zeitstempel des Web-Crons', static function
     T::check(str_contains($code, 'if (PHP_SAPI === \'cli\') {'), 'CLI bleibt unverändert');
     foreach (['hourly' => 'cms_cron_hourly', 'daily' => 'cms_cron_daily'] as $kind => $hook) {
         $stamp = strpos($code, "\$settings->set('cron', '{$kind}_last_run', \$executedAt, false, 0);");
-        $action = strpos($code, "Hooks::doAction('{$hook}');");
+        $action = strpos($code, "\$this->runCronHookIsolated('{$hook}');");
         T::check($stamp !== false && $action !== false && $stamp < $action, "{$kind}_last_run wird vor den Hooks gesetzt");
         T::same(1, substr_count($code, "'{$kind}_last_run', \$executedAt"), "{$kind}_last_run genau einmal gesetzt");
     }
     T::same(3, substr_count($code, '$this->extendTimeLimitForWeb();'), 'Budget bei Start, vor stündlichen und vor täglichen Hooks');
+    // Audit 4.2.0 (42X-15): ein werfender Listener hält die übrigen nicht auf, der Schritt gilt als fehlgeschlagen.
+    T::check(!str_contains($code, "Hooks::doAction('cms_cron_hourly')") && !str_contains($code, "Hooks::doAction('cms_cron_daily')"), 'Cron-Hooks laufen nicht mehr ungesichert über doAction');
+    T::check(str_contains($code, "Hooks::doActionIsolated(\$hook, function (\\Throwable \$e) use (\$hook, &\$failed): void {"), 'Cron-Hooks laufen je Listener abgesichert');
 });
 
 T::run('PERF batch:3: Datenbank-Backup ungepuffert gestreamt', static function () use ($src, $perfBatchSqliteDb, $perfBatchInstance, $perfBatchCall): void {
