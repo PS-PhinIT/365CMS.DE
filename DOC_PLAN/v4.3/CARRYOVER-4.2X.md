@@ -43,7 +43,7 @@ fehlt, braucht ein echtes Fremdsystem oder einen Schlüssel des Betreibers und i
 |---|---|---|---|
 | AP-01 | erledigt: alle zehn Prüfpunkte zur Laufzeit (Browser mit virtuellem Authenticator, OIDC-Attrappe, OpenLDAP); acht Befunde behoben (TMP-AP01-1 bis 8) | – | – |
 | AP-02.4 | entschieden 13.12.2026: Site-Kontext ist Darstellung, keine Datenisolation; dokumentiert ([MULTISITES.md](../../DOC/admin/system-settings/MULTISITES.md), [KLARSTELLUNGEN.md](../KLARSTELLUNGEN.md)) und mit `TESTS/security/site-context.php` festgehalten | – | – |
-| AP-05 | erledigt bis auf Browser-Reste | Vorschau-Rahmen unter Apache mit PHP-FPM im Browser (TMP-AP05-1); CORP für Newsletter-Bilder (INFO-3): Entscheidung | Apache-Testinstallation, Betreiber |
+| AP-05 | erledigt 13.12.2026: Vorschau-Rahmen und Header unter Apache 2.4 mit PHP-FPM im Browser, TMP-AP05-3 bis 7 behoben; CORP für öffentliche Bilder entschieden (INFO-3) | – | – |
 | AP-06.5–06.7 | 06.6 erledigt (TMP-AP06-2); 06.7 erledigt mit S3-kompatiblem Ziel, Aufbewahrung nach Sicherungszeit (TMP-AP06-3, 13.12.2026) | 06.5 präparierte Archive im Browser; TMP-AP06-4 (0-Byte-WebP ab 16384 px), TMP-AP06-5 (`Content-Length` leerer Datei) | Testinstallation |
 | AP-07 | erledigt | Rotation mit echter Schlüsseländerung | Testinstallation |
 | AP-08.3–08.8 | erledigt 10.12.2026 mit Anbieter-Attrappe: Zustandswechsel atomar (TMP-AP08-1), keine Rechnung aus Testkäufen (TMP-AP08-2), Webhooks, Test-/Live-Modus; **Entscheidung 13.12.2026:** die Attrappe genügt als Abnahme | Entscheidungen INFO-1 bis INFO-6; Löschfrist alter offener Zustellungen nur im Code geprüft | Betreiber |
@@ -55,8 +55,8 @@ fehlt, braucht ein echtes Fremdsystem oder einen Schlüssel des Betreibers und i
 | AP-14.3 | erledigt im Browser (Fehlermeldungen, Pflichtfelder, Zoom 200 %, Fokus; TMP-AP14-5 bis 7) | Bildschirmleser (mit 42X-04) | NVDA/VoiceOver |
 | AP-14 | erledigt im Browser für Formulare | weitere Seiten mit Inhalt, Kontrast des Fokusrahmens außerhalb der Formulare | Browser |
 | AP-15.2–15.4 | erledigt 08.12.2026; Semgrep blockierend seit 13.12.2026 | CodeQL-Warnungen in der Repository-Ansicht sichten | Lesezugriff Code-Scanning |
-| AP-16.3 | Bibliotheken abgeglichen | Verhalten unter Trusted Types im Browser | Browser |
-| AP-17.5, 17.6 | erledigt: Rechtstext-Hinweis, Pflichtseiten auch im Wartungsmodus erreichbar; Kommentare gelöschter Konten werden anonymisiert (INFO-1, 13.12.2026) | Einbettungen mit Einwilligung (INFO-4), Funktionsnutzung Angemeldeter (INFO-6), Vorbelegung der Profilschalter (INFO-7) | Betreiber |
+| AP-16.3 | erledigt 13.12.2026: Trusted Types im Browser auf öffentlichen Seiten, Mitgliederbereich und allen Admin-Seiten ohne Verstoß; TMP-AP16-6 und 7 behoben | Editor.js-Kernfehler bei Enter in der Bildunterschrift eines Embeds (INFO-6, Pflege der Bundles) | – |
+| AP-17.5, 17.6 | erledigt: Rechtstext-Hinweis, Pflichtseiten auch im Wartungsmodus erreichbar; Kommentare gelöschter Konten werden anonymisiert (INFO-1); Einbettungen als Zwei-Klick-Platzhalter (INFO-4), Funktionsnutzung nur mit Einwilligung (INFO-6), Profilschalter mit Abgleich der Einstellungen (INFO-7); Rechtstexte mit Editor.js und Haken „Rechtstexte geprüft“ (alle 13.12.2026) | – | – |
 | AP-19.2–19.4 | erledigt 07.12.2026 | ein Lauf mit Anbieter-Antwort, die Anweisungen einschleust | KI-Anbieter-Attrappe |
 | AP-20 (PERF-410-49) | nachgestellt 13.12.2026: WXR-Import mit 5600 Einträgen läuft hinter nginx nach 60 s in 504 | Import in zeitbegrenzte Schritte teilen | – |
 | AP-20.2–20.5 | 20.4 erledigt ohne Befund (INFO-7) | 20.2 CSV mit Latin-1 und BOM, Dubletten, Wiederholbarkeit; 20.3 Feeds/Sitemap; gemeinsame Maske für Fremdtexte (INFO-3); LDAP-Anmeldung auf der Login-Seite (INFO-4): Entscheidung; viele hängende Webhooks | Testinstallation |
