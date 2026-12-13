@@ -36,7 +36,7 @@ final class FormMailer
     private const DOMAIN_PATTERN = '~(?<![@\w.-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}(?![\w-])(?:/[^\s<>"\']*)?~iu';
 
     /**
-     * Empfänger: Formular → Theme-Option `contact_email` → `forms.default_recipient` → ADMIN_EMAIL.
+     * Empfänger: Formular → Option `contact_email` (Einstellungen › Allgemein › Kontaktangaben) → `forms.default_recipient` → ADMIN_EMAIL.
      *
      * @param array<string, mixed> $form
      * @return list<string>

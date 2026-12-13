@@ -117,6 +117,7 @@ $kbHidden = '<input type="hidden" name="csrf_token" value="' . $kbE($csrfToken) 
                         <?= $kbSwitch('show_category_sidebar', 'knowledgebase.admin.set_show_categories') ?>
                         <?= $kbSwitch('show_keyword_badges', 'knowledgebase.admin.set_show_keywords') ?>
                         <?= $kbSwitch('show_related_entries', 'knowledgebase.admin.set_show_related') ?>
+                        <?= $kbSwitch('enable_structured_data', 'knowledgebase.admin.set_structured_data') ?>
                     </div>
                     <div class="col-md-6 col-lg-3"><?= $kbNum('related_posts_limit', 'knowledgebase.admin.set_related_posts', 3, 6) ?></div>
                 </div>

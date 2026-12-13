@@ -257,6 +257,34 @@ $settingsHeading = $currentTab === 'content' ? 'Beiträge & Sites – Einstellun
                                 </div>
                             </div>
                         </div>
+                        <div class="card mb-4">
+                            <div class="card-header"><h3 class="card-title">Kontaktangaben</h3></div>
+                            <div class="card-body">
+                                <p class="text-secondary small" id="fld-contact-hint">Erscheinen auf der Kontaktseite des Standard-Themes. Die Empfänger-Adresse erhält Kontaktformulare ohne eigenen Empfänger und steht im Sperrhinweis der Community; leer bedeutet: Rückfall auf die Standard-Empfängeradresse der Formulare bzw. die Admin-E-Mail.</p>
+                                <div class="row">
+                                    <div class="col-md-6 mb-3">
+                                        <label for="fld-contact_email" class="form-label">Empfänger-E-Mail für Kontaktanfragen</label>
+                                        <input id="fld-contact_email" type="email" name="contact_email" class="form-control" autocomplete="email" maxlength="190" value="<?php echo htmlspecialchars((string) ($s['contact_email'] ?? '')); ?>" aria-describedby="fld-contact-hint">
+                                    </div>
+                                    <div class="col-md-6 mb-3">
+                                        <label for="fld-contact_email_display" class="form-label">Angezeigte E-Mail</label>
+                                        <input id="fld-contact_email_display" type="email" name="contact_email_display" class="form-control" autocomplete="email" maxlength="190" value="<?php echo htmlspecialchars((string) ($s['contact_email_display'] ?? '')); ?>">
+                                    </div>
+                                    <div class="col-md-6 mb-3">
+                                        <label for="fld-contact_phone" class="form-label">Telefon</label>
+                                        <input id="fld-contact_phone" type="tel" name="contact_phone" class="form-control" autocomplete="tel" maxlength="60" value="<?php echo htmlspecialchars((string) ($s['contact_phone'] ?? '')); ?>">
+                                    </div>
+                                    <div class="col-md-6 mb-3">
+                                        <label for="fld-contact_hours" class="form-label">Erreichbarkeit</label>
+                                        <textarea id="fld-contact_hours" name="contact_hours" class="form-control" rows="2" maxlength="500"><?php echo htmlspecialchars((string) ($s['contact_hours'] ?? '')); ?></textarea>
+                                    </div>
+                                    <div class="col-12">
+                                        <label for="fld-contact_address" class="form-label">Anschrift</label>
+                                        <textarea id="fld-contact_address" name="contact_address" class="form-control" rows="3" maxlength="500" autocomplete="street-address"><?php echo htmlspecialchars((string) ($s['contact_address'] ?? '')); ?></textarea>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
                     </div>
 
                     <div class="tab-pane fade" id="pane-localization" role="tabpanel" aria-labelledby="tab-localization" tabindex="0">
