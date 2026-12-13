@@ -136,7 +136,7 @@ require __DIR__ . '/../partials/flash-alert.php';
                                         <input type="hidden" name="action" value="<?php echo $isActive ? 'deactivate' : 'activate'; ?>">
                                         <input type="hidden" name="slug" value="<?php echo htmlspecialchars($p['slug']); ?>">
                                         <label class="form-check form-switch m-0" title="<?php echo $isActive ? 'Plugin deaktivieren' : 'Plugin aktivieren'; ?>">
-                                            <input class="form-check-input js-plugin-toggle-submit" type="checkbox" <?php echo $isActive ? 'checked' : ''; ?>>
+                                            <input class="form-check-input js-plugin-toggle-submit" type="checkbox" aria-label="<?php echo htmlspecialchars(($isActive ? 'Plugin deaktivieren: ' : 'Plugin aktivieren: ') . (string) ($p['name'] ?? $p['slug']), ENT_QUOTES, 'UTF-8'); ?>" <?php echo $isActive ? 'checked' : ''; ?>>
                                         </label>
                                     </form>
                                     <span class="admin-plugin-toggle-status js-plugin-toggle-status <?php echo $isActive ? 'is-active' : 'is-inactive'; ?>">

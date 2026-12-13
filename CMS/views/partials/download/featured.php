@@ -76,7 +76,7 @@ foreach ($dl['properties'] as $property) {
             <?php if ($dl['locked']) : ?>
                 <?php echo DownloadRenderer::lockNotice($dl); ?>
             <?php else : ?>
-                <a class="cms-dl__button cms-dl__button--large" href="<?php echo esc_attr(esc_url((string) $dl['url'])); ?>" rel="nofollow"<?php echo $dl['track_source'] ? ' data-cms-dl-src' : ''; ?> aria-label="<?php echo esc_attr((string) $dl['aria_label']); ?>"><?php echo esc_html((string) $dl['button_label']); ?><?php if (!empty($options['showSize']) && $dl['size_label'] !== '') : ?> <span class="cms-dl__button-meta"><?php echo esc_html((string) $dl['size_label']); ?></span><?php endif; ?></a>
+                <a class="cms-dl__button cms-dl__button--large" href="<?php echo esc_attr(esc_url((string) $dl['url'])); ?>" rel="nofollow"<?php echo $dl['track_source'] ? ' data-cms-dl-src' : ''; ?> aria-label="<?php echo esc_attr(!empty($options['showSize']) && $dl['size_label'] !== '' && (string) ($dl['aria_label_sized'] ?? '') !== '' ? (string) $dl['aria_label_sized'] : (string) $dl['aria_label']); ?>"><?php echo esc_html((string) $dl['button_label']); ?><?php if (!empty($options['showSize']) && $dl['size_label'] !== '') : ?> <span class="cms-dl__button-meta"><?php echo esc_html((string) $dl['size_label']); ?></span><?php endif; ?></a>
             <?php endif; ?>
             <?php if (!empty($options['showChangelog'])) : ?>
                 <a class="cms-dl__link" href="<?php echo esc_attr(esc_url((string) $dl['single_url'] . '#changelog')); ?>"><?php echo esc_html(__('downloads.link.changelog')); ?></a>

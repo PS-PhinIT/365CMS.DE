@@ -16,7 +16,7 @@ if (!defined('ABSPATH')) {
 $nlLocale = $newsletter['locale'];
 $nlE = static fn (string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
 ?>
-<main class="cms-newsletter cms-newsletter--issue">
+<div class="cms-newsletter cms-newsletter--issue">
     <?php if ($newsletter['campaign'] === null): ?>
         <h1 class="cms-newsletter__title"><?= $nlE($newsletter['title']) ?></h1>
         <p><?= $nlE(NewsletterI18n::t('newsletter.public.not_found_text', $nlLocale)) ?></p>
@@ -30,4 +30,4 @@ $nlE = static fn (string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8'
         </article>
     <?php endif; ?>
     <p><a href="<?= $nlE(NewsletterI18n::path('/newsletter', $nlLocale)) ?>"><?= $nlE(NewsletterI18n::t('newsletter.public.back', $nlLocale)) ?></a></p>
-</main>
+</div>

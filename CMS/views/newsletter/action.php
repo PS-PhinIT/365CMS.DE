@@ -19,7 +19,7 @@ $nlE = static fn (string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8'
 $nlT = static fn (string $k): string => $nlE(NewsletterI18n::t($k, $nlLocale));
 $nlAction = $newsletter['action'] === 'unsubscribe' ? 'unsubscribe' : 'confirm';
 ?>
-<main class="cms-newsletter cms-newsletter--action">
+<div class="cms-newsletter cms-newsletter--action">
     <h1 class="cms-newsletter__title"><?= $nlE($newsletter['title']) ?></h1>
     <?php if ($newsletter['valid']): ?>
         <p class="cms-newsletter__lead"><?= $nlT('newsletter.public.' . $nlAction . '_text') ?></p>
@@ -30,4 +30,4 @@ $nlAction = $newsletter['action'] === 'unsubscribe' ? 'unsubscribe' : 'confirm';
         <div class="cms-newsletter__notice cms-newsletter__notice--error" role="alert"><?= $nlT('newsletter.notice.expired') ?></div>
     <?php endif; ?>
     <p><a href="<?= $nlE(NewsletterI18n::path('/newsletter', $nlLocale)) ?>"><?= $nlT('newsletter.public.back') ?></a></p>
-</main>
+</div>

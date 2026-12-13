@@ -52,6 +52,10 @@
             wrapper.setAttribute('data-pswp-width', img.naturalWidth || 1200);
             wrapper.setAttribute('data-pswp-height', img.naturalHeight || 800);
             wrapper.style.cursor = 'zoom-in';
+            // Bild ohne Alternativtext (dekorativ oder ohne Bildunterschrift): Der Link braucht trotzdem einen Namen (WCAG 2.4.4/4.1.2).
+            if (!(img.getAttribute('alt') || '').trim()) {
+                wrapper.setAttribute('aria-label', (document.documentElement.lang || '').toLowerCase().startsWith('en') ? 'Enlarge image' : 'Bild vergrößern');
+            }
 
             // Load actual dimensions after image is loaded
             if (!img.complete) {

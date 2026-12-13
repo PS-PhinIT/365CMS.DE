@@ -194,7 +194,7 @@ foreach ($workOverviewWidgets as $widgetKey => $widget) {
                             <?php endif; ?>
                         </div>
                     </div>
-                    <a class="btn-close" data-bs-dismiss="alert" aria-label="Schließen"></a>
+                    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Schließen"></button>
                 </div>
             <?php endforeach;
         endif;

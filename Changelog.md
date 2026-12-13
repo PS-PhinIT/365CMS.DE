@@ -145,6 +145,14 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.14** | 🔴 fix | Mitgliederbereich | Kein seitliches Scrollen mehr bei Zoom 200 % (576 bis 991 px) ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-14-2026-11-23.md), TMP-AP14-5) |
 | **4.2.14** | 🔴 fix | Formulare | Fokusrahmen der Formularfelder mit mindestens 3:1 gegen die Fläche ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-14-2026-11-23.md), TMP-AP14-6) |
 | **4.2.14** | 🔴 fix | Admin, Mitgliederbereich | Sekundärtext in Hinweisflächen und Umriss-Buttons erreicht 4,5:1 ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-14-2026-11-23.md), TMP-AP14-7) |
+| **4.2.14** | 🔴 fix | Theme | Seitenfuß nur über `.site-footer` gestaltet, Rechtslinks im Mitgliederbereich und Karten-Fußzeilen erreichen ausreichenden Kontrast ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-14-2026-11-23.md), TMP-AP14-8) |
+| **4.2.14** | 🔴 fix | Theme | Fokusrahmen von „Nach oben“, Newsletter-Feld und Einbettung mindestens 3:1, mobiles Menü hält den Fokus und gibt ihn beim Schließen zurück ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-14-2026-11-23.md), TMP-AP14-9) |
+| **4.2.14** | 🔴 fix | Editor.js | Checkliste mit Label, Tabellenbereich per Tastatur erreichbar und nummeriert benannt, Tabellenkopf und Nebentext mit 4,5:1, Lightbox-Link benannt ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-14-2026-11-23.md), TMP-AP14-10) |
+| **4.2.14** | 🔴 fix | Downloads, Wissensdatenbank, Community | Kontrast, Linknamen mit Dateigröße, leerer Tooltip ausgeblendet, kein zweites `main`-Element, Reflow bei 320 px ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-14-2026-11-23.md), TMP-AP14-11) |
+| **4.2.14** | 🔴 fix | Admin | Tabler-Statusfarben, Badges, Alerts, Hilfstexte und Avatare erreichen 4,5:1 ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-14-2026-11-23.md), TMP-AP14-12) |
+| **4.2.14** | 🔴 fix | Admin | Namen und Rollen für Schalter, Schließen-Knöpfe und Editor-Blöcke, scrollbare Bereiche per Tastatur erreichbar, Zielgröße 24 px, Tabellenverwaltung per Pfeiltasten sortierbar ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-14-2026-11-23.md), TMP-AP14-13) |
+| **4.2.14** | 🔴 fix | Admin | Kein waagerechtes Scrollen bei 320 px in Kartenköpfen, Rastern, Customizer und Medienfilter ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-14-2026-11-23.md), TMP-AP14-14) |
+| **4.2.14** | 🔎 audit | Barrierefreiheit | Nachtrag 13.12.2026: 514 Ansichten hell und dunkel bei 1280 und 320 px sowie 2401 Fokusstopps gemessen ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-14-2026-11-23.md)) |
 
 ---
 

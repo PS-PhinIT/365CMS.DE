@@ -1248,10 +1248,11 @@
             button.appendChild(icon);
             button.appendChild(text);
 
+            // Name aus der sichtbaren Beschriftung, die Beschreibung kommt über title als zugängliche Beschreibung.
+            // Ein aria-label wich bei Symbolen wie „H2“ vom sichtbaren Text ab (WCAG 2.5.3, AP-14).
             if (item.description) {
                 button.title = item.description;
             }
-            button.setAttribute('aria-label', item.description ? item.label + ' – ' + item.description : item.label);
 
             button.addEventListener('click', function (event) {
                 var index;
@@ -1487,6 +1488,35 @@
             });
         }
 
+        // Fremdpakete für Editor.js rendern Bedienelemente ohne zugänglichen Namen (Einbettung: iframe ohne title,
+        // Anhang: Download-Link nur mit Symbol, Akkordeon: div mit aria-label ohne Rolle). Nur Attribute werden ergänzt;
+        // der Beobachter achtet auf childList, Attributänderungen lösen also kein erneutes Rendern aus (AP-14).
+        function patchVendorBlockA11y(holder) {
+            Array.prototype.forEach.call(holder.querySelectorAll('iframe.embed-tool__content:not([title])'), function (frame) {
+                frame.setAttribute('title', 'Eingebetteter Inhalt');
+            });
+            Array.prototype.forEach.call(holder.querySelectorAll('a.cdx-attaches__download-button:not([aria-label])'), function (link) {
+                var block = link.closest('.cdx-attaches');
+                var titleNode = block ? block.querySelector('.cdx-attaches__title') : null;
+                var name = titleNode ? (titleNode.textContent || '').trim() : '';
+                link.setAttribute('aria-label', name !== '' ? 'Datei öffnen: ' + name : 'Datei öffnen');
+            });
+            Array.prototype.forEach.call(holder.querySelectorAll('.accordion-settings:not([role])'), function (toggle) {
+                toggle.setAttribute('role', 'button');
+                toggle.setAttribute('tabindex', '0');
+                toggle.removeAttribute('type');
+                if (!toggle.dataset.cmsKeyboard) {
+                    toggle.dataset.cmsKeyboard = '1';
+                    toggle.addEventListener('keydown', function (event) {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault();
+                            toggle.click();
+                        }
+                    });
+                }
+            });
+        }
+
         function renderEditorBlockUi(definition, editorEntry) {
             var holder = getElement(definition.holderId);
             var state = getEditorUiState(definition.holderId);
@@ -1502,6 +1532,7 @@
                 return;
             }
 
+            patchVendorBlockA11y(holder);
             blocks = holder.querySelectorAll('.ce-block');
             isLargeDocument = blocks.length > CMS_EDITOR_INLINE_INSERT_MAX_BLOCKS;
             holder.classList.toggle('cms-editor-large-document', isLargeDocument);

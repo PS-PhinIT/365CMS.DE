@@ -86,7 +86,7 @@ $esc = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT
                                     </span>
                                     <span class="cms-assignment-table__bulk">
                                         <button type="button" class="btn btn-sm btn-outline-secondary" data-assignment-bulk="all" data-site="<?= $esc($siteKey) ?>" aria-label="Alle Plugins in <?= $esc($siteLabel) ?> anzeigen">Alle</button>
-                                        <button type="button" class="btn btn-sm btn-outline-secondary" data-assignment-bulk="none" data-site="<?= $esc($siteKey) ?>" aria-label="Kein Plugin in <?= $esc($siteLabel) ?> anzeigen">Keine</button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" data-assignment-bulk="none" data-site="<?= $esc($siteKey) ?>" aria-label="Keine Plugins in <?= $esc($siteLabel) ?> anzeigen">Keine</button>
                                     </span>
                                 </th>
                             <?php endforeach; ?>

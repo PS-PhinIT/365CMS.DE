@@ -730,7 +730,7 @@ body.admin-body .gridjs-cms .gridjs-table th.gridjs-action-cell {
     font-weight: 700;
     letter-spacing: 0.08em;
     text-transform: uppercase;
-    color: #7b8ca4;
+    color: var(--cms-a11y-muted, #596373); /* #7b8ca4 lag bei 3,2:1 (AP-14) */
 }
 
 .security-panel-card .card-title-meta {

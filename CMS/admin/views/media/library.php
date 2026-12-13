@@ -907,7 +907,7 @@ if ($modifiedFilter !== 'all') {
                                             <td class="media-col-actions">
                                                 <?php if (empty($folder['is_system'])): ?>
                                                     <div class="media-row-actions">
-                                                        <div class="media-row-quick-actions" aria-hidden="true">
+                                                        <div class="media-row-quick-actions">
                                                             <button type="button" class="btn btn-icon btn-sm btn-ghost-secondary js-media-open-rename" data-bs-toggle="modal" data-bs-target="#mediaRenameModal" data-media-path="<?php echo htmlspecialchars($folderPath, ENT_QUOTES); ?>" data-media-name="<?php echo htmlspecialchars((string)($folder['name'] ?? ''), ENT_QUOTES); ?>" data-media-kind="Ordner" aria-label="Ordner umbenennen">
                                                                 <i class="ti ti-edit" aria-hidden="true"></i>
                                                             </button>
@@ -1003,7 +1003,7 @@ if ($modifiedFilter !== 'all') {
                                             <td class="text-secondary"><?php echo htmlspecialchars((string)($file['modified_label'] ?? '—')); ?></td>
                                             <td class="media-col-actions">
                                                 <div class="media-row-actions">
-                                                    <div class="media-row-quick-actions" aria-hidden="true">
+                                                    <div class="media-row-quick-actions">
                                                         <button type="button" class="btn btn-icon btn-sm btn-ghost-secondary js-media-open-rename" data-bs-toggle="modal" data-bs-target="#mediaRenameModal" data-media-path="<?php echo htmlspecialchars($filePath, ENT_QUOTES); ?>" data-media-name="<?php echo htmlspecialchars((string)($file['name'] ?? ''), ENT_QUOTES); ?>" data-media-kind="Datei" aria-label="Datei umbenennen">
                                                             <i class="ti ti-edit" aria-hidden="true"></i>
                                                         </button>

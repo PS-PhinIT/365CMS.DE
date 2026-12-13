@@ -334,7 +334,7 @@ $postsHasMultipleAuthors = count($postsAuthorKeys) > 1;
                                     <td>
                                         <div class="content-listing-author">
                                             <span class="content-listing-author__avatar"
-                                                  style="background-color:hsl(<?php echo $postAuthorHue; ?> 45% 42%);"
+                                                  style="background-color:hsl(<?php echo $postAuthorHue; ?> 45% 32%);"
                                                   title="<?php echo htmlspecialchars($postAuthorEmail !== '' ? $postAuthorEmail : $postAuthor, ENT_QUOTES, 'UTF-8'); ?>">
                                                 <?php echo htmlspecialchars($postAuthorInitials !== '' ? $postAuthorInitials : 'NA', ENT_QUOTES, 'UTF-8'); ?>
                                             </span>

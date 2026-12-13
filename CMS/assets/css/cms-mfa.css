@@ -33,7 +33,7 @@
 
 .cms-mfa-lead {
     margin: 0 0 1.5rem;
-    color: #64748b;
+    color: #596373;
 }
 
 .cms-mfa-alert {
@@ -92,7 +92,7 @@
 
 .cms-mfa-hint {
     margin: 0 0 1.25rem;
-    color: #64748b;
+    color: #596373;
     font-size: .875rem;
 }
 
@@ -136,6 +136,6 @@
 }
 
 .cms-mfa-back a {
-    color: #64748b;
+    color: #596373;
     font-size: .875rem;
 }

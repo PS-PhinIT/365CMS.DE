@@ -325,7 +325,7 @@ $pagesHasMultipleAuthors = count($pagesAuthorKeys) > 1;
                                     <td>
                                         <div class="content-listing-author">
                                             <span class="content-listing-author__avatar"
-                                                  style="background-color:hsl(<?= $pageAuthorHue ?> 45% 42%);"
+                                                  style="background-color:hsl(<?= $pageAuthorHue ?> 45% 32%);"
                                                   title="<?= htmlspecialchars($pageAuthorEmail !== '' ? $pageAuthorEmail : $pageAuthor, ENT_QUOTES, 'UTF-8') ?>">
                                                 <?= htmlspecialchars($pageAuthorInitials !== '' ? $pageAuthorInitials : 'NA', ENT_QUOTES, 'UTF-8') ?>
                                             </span>

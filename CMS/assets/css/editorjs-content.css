@@ -182,7 +182,7 @@
 .editorjs-quote cite {
     display: block;
     margin-top: .65rem;
-    color: var(--text-secondary, #64748b);
+    color: var(--text-secondary, #596373);
     font-size: .92em;
 }
 
@@ -281,7 +281,21 @@
 
 .editorjs-table th {
     background: var(--bg-secondary, #f8fafc);
+    /* Eigene Textfarbe: Themes färben `th` für dunkle Kopfzeilen hell (cms-default: weiß auf #f8fafc, 1,03:1). */
+    color: var(--text-primary, var(--ink, #1e293b));
     font-weight: 700;
+}
+
+/* Breite Tabellen scrollen seitlich; der Rahmen ist per Tastatur erreichbar (tabindex im Renderer) und zeigt den Fokus. */
+.editorjs-table:focus-visible {
+    outline: 2px solid var(--accent-text, var(--primary-color, #1d4ed8));
+    outline-offset: 2px;
+}
+
+/* Eingebettete Inhalte: Fokus im Rahmen sichtbar machen (der Fokus liegt im fremden Dokument, WCAG 2.4.7). */
+.editorjs-embed__frame:focus-within {
+    outline: 2px solid var(--accent-text, var(--primary-color, #1d4ed8));
+    outline-offset: 2px;
 }
 
 .editorjs-image {
@@ -396,7 +410,7 @@
 .editorjs-carousel figcaption,
 .editorjs-mermaid figcaption {
     margin-top: .65rem;
-    color: var(--text-secondary, #64748b);
+    color: var(--text-secondary, #596373);
     font-size: .92em;
     line-height: 1.55;
 }
@@ -418,7 +432,7 @@
     align-items: center;
     gap: .35rem;
     margin-top: .35rem;
-    color: var(--text-secondary, #64748b);
+    color: var(--text-secondary, #596373);
     font-size: .72rem;
     font-weight: 700;
     line-height: 1.4;
@@ -823,7 +837,7 @@
 .editorjs-link__content small {
     display: block;
     margin-top: .35rem;
-    color: var(--text-secondary, #64748b);
+    color: var(--text-secondary, #596373);
     overflow-wrap: anywhere;
 }
 
@@ -1168,7 +1182,7 @@
     font: 700 .74rem/1.2 var(--font-sans, system-ui, sans-serif);
     letter-spacing: .06em;
     text-transform: uppercase;
-    color: #64748b;
+    color: #596373;
 }
 
 .editorjs-api-endpoint pre {

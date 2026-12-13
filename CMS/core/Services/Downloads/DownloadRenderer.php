@@ -428,6 +428,11 @@ final class DownloadRenderer
             'aria_label' => $isExternal
                 ? sprintf(__('downloads.aria.external'), $title, $fileName)
                 : sprintf(__('downloads.aria.download'), $title, $fileName !== '' ? $fileName : $title, $sizeLabel !== '' ? $sizeLabel : '–'),
+            // Schaltfläche mit sichtbarer Größe („Herunterladen 2,0 KB“): Der Name enthält den sichtbaren Text in derselben
+            // Reihenfolge (WCAG 2.5.3, Audit 4.2.0, AP-14).
+            'aria_label_sized' => !$isExternal && $sizeLabel !== ''
+                ? sprintf(__('downloads.aria.download_sized'), $title, $fileName !== '' ? $fileName : $title, $sizeLabel)
+                : '',
             'badge' => $isNew ? 'new' : 'updated',
             'badge_label' => $isNew ? __('downloads.badge.new') : sprintf(__('downloads.badge.updated'), $updatedLabel),
             'status' => (string) ($item['status'] ?? ''),

@@ -52,3 +52,88 @@
 .btn-outline-secondary:not(:hover):not(:focus):not(:active):not(.active) {
     color: var(--cms-a11y-muted);
 }
+
+/* Nachtrag 13.12.2026 (AP-14, TMP-AP14-12): weitere Tabler-Statusfarben als Text auf Weiß und hellen Flächen.
+   Tabler setzt `.text-*` mit `!important` auf die reine Farbe der Variante (Gelb #f59f00 = 2,1:1, Azur, Cyan, Orange
+   und Türkis um 3:1, Rot #d63939 auf #f7f6f4 = 4,3:1). Die Mischung mit Schwarz hebt jede Farbe auf mindestens 5:1. */
+.text-warning,
+.text-yellow {
+    color: color-mix(in srgb, var(--tblr-warning) 55%, #000) !important;
+}
+
+.text-orange { color: color-mix(in srgb, var(--tblr-orange) 62%, #000) !important; }
+.text-azure { color: color-mix(in srgb, var(--tblr-azure) 62%, #000) !important; }
+.text-info { color: color-mix(in srgb, var(--tblr-info) 62%, #000) !important; }
+.text-cyan { color: color-mix(in srgb, var(--tblr-cyan) 62%, #000) !important; }
+.text-teal { color: color-mix(in srgb, var(--tblr-teal) 62%, #000) !important; }
+.text-lime { color: color-mix(in srgb, var(--tblr-lime) 62%, #000) !important; }
+
+.text-danger,
+.text-red {
+    color: color-mix(in srgb, var(--tblr-danger) 85%, #000) !important;
+}
+
+/* Gefüllte Abzeichen und Avatare mit weißer Schrift (Erfolg #2fb344 = 2,6:1, Warnung 2,0:1, Info und Orange 2,9:1,
+   Gefahr 4,5:1): die Fläche wird abgedunkelt, die Schrift bleibt weiß. Mit `text-dark` bleibt die helle Fläche stehen,
+   dunkle Schrift erreicht dort schon über 7:1. */
+:is(.badge, .avatar):is(.bg-success, .bg-green):not(.text-dark) { background-color: color-mix(in srgb, var(--tblr-success) 62%, #000) !important; }
+:is(.badge, .avatar):is(.bg-warning, .bg-yellow):not(.text-dark) { background-color: color-mix(in srgb, var(--tblr-warning) 55%, #000) !important; }
+:is(.badge, .avatar):is(.bg-info, .bg-azure):not(.text-dark) { background-color: color-mix(in srgb, var(--tblr-info) 62%, #000) !important; }
+:is(.badge, .avatar).bg-cyan:not(.text-dark) { background-color: color-mix(in srgb, var(--tblr-cyan) 62%, #000) !important; }
+:is(.badge, .avatar).bg-teal:not(.text-dark) { background-color: color-mix(in srgb, var(--tblr-teal) 62%, #000) !important; }
+:is(.badge, .avatar).bg-orange:not(.text-dark) { background-color: color-mix(in srgb, var(--tblr-orange) 62%, #000) !important; }
+:is(.badge, .avatar).bg-lime:not(.text-dark) { background-color: color-mix(in srgb, var(--tblr-lime) 62%, #000) !important; }
+:is(.badge, .avatar):is(.bg-danger, .bg-red):not(.text-dark) { background-color: color-mix(in srgb, var(--tblr-danger) 85%, #000) !important; }
+
+/* Helle Karte `bg-light-lt`: Tabler setzt die Schrift auf die helle Variante (#fcfdfe auf Weiß, 1,0:1). */
+.bg-light-lt { color: var(--tblr-body-color) !important; }
+
+/* Gefüllte Buttons, deren Variante mit weißer Schrift unter 4,5:1 bleibt (Türkis #0ca678 = 3,0:1). */
+.btn-teal { --tblr-btn-variant: color-mix(in srgb, var(--tblr-teal) 62%, #000); --tblr-btn-variant-darken: color-mix(in srgb, var(--tblr-teal) 52%, #000); }
+.btn-cyan { --tblr-btn-variant: color-mix(in srgb, var(--tblr-cyan) 62%, #000); --tblr-btn-variant-darken: color-mix(in srgb, var(--tblr-cyan) 52%, #000); }
+.btn-lime { --tblr-btn-variant: color-mix(in srgb, var(--tblr-lime) 62%, #000); --tblr-btn-variant-darken: color-mix(in srgb, var(--tblr-lime) 52%, #000); }
+
+/* Umriss- und Geisterbuttons im Ruhezustand (Erfolg 2,4:1 auf #f1f0ee, Geister-Rot 4,5:1 auf #fbfaf9). */
+.btn-outline-success:not(:hover):not(:focus):not(:active):not(.active) {
+    color: color-mix(in srgb, var(--tblr-success) 62%, #000);
+}
+
+.btn-ghost-danger:not(:hover):not(:focus):not(:active):not(.active) {
+    color: color-mix(in srgb, var(--tblr-danger) 80%, #000);
+}
+
+/* Hinweisflächen: der Text nimmt die abgedunkelte Farbe, Fläche und Rahmen bleiben aus der reinen Variante gemischt. */
+:is(.alert-info, .alert-azure, .alert-cyan, .alert-teal, .alert-success, .alert-green, .alert-orange, .alert-lime) {
+    --tblr-alert-color: color-mix(in srgb, var(--tblr-alert-variant-color) 62%, #000);
+}
+
+:is(.alert-warning, .alert-yellow) {
+    --tblr-alert-color: color-mix(in srgb, var(--tblr-alert-variant-color) 55%, #000);
+}
+
+:is(.alert-danger, .alert-red) {
+    --tblr-alert-color: color-mix(in srgb, var(--tblr-alert-variant-color) 85%, #000);
+}
+
+/* Avatare ohne Farbklasse zeigen die Initialen in `--tblr-secondary` (#737373 auf #f7f6f4 = 4,4:1). */
+.avatar:not([class*="bg-"]) {
+    color: var(--cms-a11y-muted);
+}
+
+/* Zwischenüberschriften `subheader` nutzen `--tblr-secondary` (#737373 auf #f7f6f4 = 4,4:1). */
+.subheader {
+    color: var(--cms-a11y-muted);
+}
+
+/* Textlinks ohne eigene Klasse in Hinweisen und Fließtext: Tabler nimmt die Unterstreichung weg, die Linkfarbe hebt sich
+   vom Umgebungstext aber nicht um 3:1 ab (WCAG 1.4.1, axe link-in-text-block). */
+:is(p, li, dd, .small, .form-hint, .text-secondary, .text-muted, .alert) > a:not([class]) {
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+}
+
+/* Fokusrahmen für seitlich scrollbare Bereiche, die das Skript a11y-scroll-regions.js fokussierbar macht. */
+[data-cms-scroll-region="1"]:focus-visible {
+    outline: 2px solid var(--tblr-primary, #066fd1);
+    outline-offset: 2px;
+}

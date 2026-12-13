@@ -193,6 +193,16 @@
     text-decoration: none;
 }
 
+/* Themes färben Links im Inhalt mit höherer Spezifität (cms-default: `.page-content a`, Akzentfarbe und Unterstreichung):
+   Die Schaltfläche zeigte braune Schrift auf Blau (1,1:1). Farbe und Unterstreichung der Schaltfläche gelten daher auch dort
+   (WCAG 1.4.3, Audit 4.2.0, AP-14). */
+:is(.cms-dl, .cms-dl-single) a.cms-dl__button,
+:is(.cms-dl, .cms-dl-single) a.cms-dl__button:hover,
+:is(.cms-dl, .cms-dl-single) a.cms-dl__button:focus-visible {
+    color: var(--cms-dl-accent-contrast);
+    text-decoration: none;
+}
+
 .cms-dl__button--small {
     padding: 0.4rem 0.8rem;
     font-size: 0.875rem;
@@ -205,7 +215,7 @@
 
 .cms-dl__button-meta {
     font-weight: 400;
-    opacity: 0.85;
+    /* volle Deckkraft: mit 0,85 lag die Größe auf der Schaltfläche bei 4,2:1 (AP-14) */
 }
 
 .cms-dl__link {

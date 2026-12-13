@@ -79,7 +79,7 @@ $estimateRelatedReadTime = static function (array $post): int {
 };
 ?>
 
-<main class="cms-kb-content cms-kb-content--single <?php echo htmlspecialchars(implode(' ', $singleDesignClasses), ENT_QUOTES, 'UTF-8'); ?>">
+<div class="cms-kb-content cms-kb-content--single <?php echo htmlspecialchars(implode(' ', $singleDesignClasses), ENT_QUOTES, 'UTF-8'); ?>">
     <?php if ($structuredDataJson !== ''): ?>
         <script type="application/ld+json"><?php echo $structuredDataJson; ?></script>
     <?php endif; ?>
@@ -197,4 +197,4 @@ $estimateRelatedReadTime = static function (array $post): int {
             <a class="cms-kb-entry__cta" href="<?php echo htmlspecialchars($kbUrl, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($t('back_to_overview', '← Zurück zur Übersicht'), ENT_QUOTES, 'UTF-8'); ?></a>
         </footer>
     </article>
-</main>
+</div><!-- /.cms-kb-content: kein zweites <main>, das Theme liefert die Hauptregion (Audit 4.2.0, AP-14) -->

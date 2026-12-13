@@ -22,13 +22,17 @@ $meta = array_values(array_filter([
     (string) $dl['file_name'],
     !empty($options['showSize']) ? (string) $dl['size_label'] : '',
 ], static fn (string $part): bool => $part !== ''));
+// Name mit dem sichtbaren Text am Anfang („Herunterladen werkzeug.zip · 2,0 KB: Titel“), WCAG 2.5.3 (Audit 4.2.0, AP-14).
+$ariaLabel = $meta !== []
+    ? (string) $dl['button_label'] . ' ' . implode(' · ', $meta) . ': ' . (string) $dl['title']
+    : (string) $dl['aria_label'];
 ?>
 <div class="cms-dl cms-dl--button<?php echo $dl['locked'] ? ' is-locked' : ''; ?>">
     <?php if ($dl['locked']) : ?>
         <span class="cms-dl-button__title"><?php echo esc_html((string) $dl['title']); ?></span>
         <?php echo DownloadRenderer::lockNotice($dl); ?>
     <?php else : ?>
-        <a class="cms-dl__button" href="<?php echo esc_attr(esc_url((string) $dl['url'])); ?>" rel="nofollow"<?php echo $dl['track_source'] ? ' data-cms-dl-src' : ''; ?> aria-label="<?php echo esc_attr((string) $dl['aria_label']); ?>">
+        <a class="cms-dl__button" href="<?php echo esc_attr(esc_url((string) $dl['url'])); ?>" rel="nofollow"<?php echo $dl['track_source'] ? ' data-cms-dl-src' : ''; ?> aria-label="<?php echo esc_attr($ariaLabel); ?>">
             <?php echo DownloadRenderer::iconSvg('download'); ?>
             <span class="cms-dl-button__label"><?php echo esc_html((string) $dl['button_label']); ?></span>
             <?php if ($meta !== []) : ?>

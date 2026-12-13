@@ -124,6 +124,6 @@ $errorContext = is_array($errorContext) ? $errorContext : [];
         </div>
     </div>
     <?php if ($alertDismissible): ?>
-        <a class="btn-close" data-bs-dismiss="alert" aria-label="Schließen"></a>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Schließen"></button>
     <?php endif; ?>
 </div>
