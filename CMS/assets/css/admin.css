@@ -8419,8 +8419,20 @@ button.content-shortcode-chip {
     pointer-events: none;
 }
 
-.admin-legal-sites-global-save .btn {
+.admin-legal-sites-global-save .btn,
+.admin-legal-sites-global-save .legal-review-confirmation,
+.admin-legal-sites-global-save .alert {
     pointer-events: auto;
+}
+
+/* Rechtstexte mit EditorJS (AP-17.5, Nachtrag 13.12.2026) */
+.legal-sites-editor {
+    padding: 0.75rem 1rem;
+    min-height: 15rem;
+}
+
+.legal-sites-editor[data-editor-state="error"] {
+    border-color: var(--color-border-danger, #d63939) !important;
 }
 
 .legal-sites-profile-tabs {

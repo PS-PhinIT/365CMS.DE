@@ -11,8 +11,11 @@ if (!defined('ABSPATH')) {
 }
 
 use CMS\Auth;
+use CMS\Security;
 use CMS\Services\CoreModuleService;
+use CMS\Services\EditorJsService;
 use CMS\Services\Legal\AccessibilityStatementService;
+use CMS\Services\Legal\LegalTextContent;
 
 const CMS_ADMIN_LEGAL_SITES_READ_CAPABILITY = 'manage_settings';
 const CMS_ADMIN_LEGAL_SITES_WRITE_CAPABILITY = 'manage_settings';
@@ -84,7 +87,9 @@ const CMS_ADMIN_LEGAL_SITES_PROFILE_BOOLEAN_KEYS = [
     'legal_profile_has_shop',
     'legal_profile_has_editorial_content',
 ];
-const CMS_ADMIN_LEGAL_SITES_MAX_LEGAL_HTML_LENGTH = 60000;
+// Rechtstexte kommen als EditorJS-JSON (oder als Bestands-HTML aus dem Ersatzfeld); geprüft und begrenzt wird im Modul.
+const CMS_ADMIN_LEGAL_SITES_MAX_LEGAL_CONTENT_LENGTH = LegalTextContent::MAX_LENGTH;
+const CMS_ADMIN_LEGAL_SITES_REVIEW_FIELD = 'legal_reviewed';
 const CMS_ADMIN_LEGAL_SITES_MAX_PROFILE_VALUE_LENGTH = 500;
 const CMS_ADMIN_LEGAL_SITES_MAX_PROFILE_TEXTAREA_LENGTH = 4000;
 const CMS_ADMIN_LEGAL_SITES_SESSION_OLD_SAVE_KEY = 'legal_sites_save_old';
@@ -167,17 +172,23 @@ function cms_admin_legal_sites_normalize_text(mixed $value, int $maxLength = 400
     return cms_admin_legal_sites_substring($normalizedValue, 0, $maxLength);
 }
 
-function cms_admin_legal_sites_normalize_html(mixed $value, int $maxLength = CMS_ADMIN_LEGAL_SITES_MAX_LEGAL_HTML_LENGTH): string
+/**
+ * Rohinhalt eines Rechtstexts (EditorJS-JSON aus dem Editor oder HTML aus dem Ersatzfeld). Nicht kürzen: ein gekürztes
+ * JSON wäre kaputt. Ein Zeichen über der Grenze bleibt erhalten, damit das Modul den zu langen Text ablehnt statt ihn
+ * stillschweigend abzuschneiden; die Bereinigung (Blöcke, Sanitizer, frühere Hinweise) übernimmt `LegalTextContent`.
+ */
+function cms_admin_legal_sites_normalize_content(mixed $value, int $maxLength = CMS_ADMIN_LEGAL_SITES_MAX_LEGAL_CONTENT_LENGTH): string
 {
-    $normalizedValue = (string) $value;
+    $normalizedValue = is_string($value) ? $value : '';
     $normalizedValue = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]+/u', '', $normalizedValue) ?? '';
 
-    $normalizedValue = cms_admin_legal_sites_substring($normalizedValue, 0, $maxLength);
+    return cms_admin_legal_sites_substring($normalizedValue, 0, $maxLength + 1);
+}
 
-    return sanitize_html(
-        strip_tags($normalizedValue, '<p><a><strong><em><ul><ol><li><br><h2><h3><h4>'),
-        'default'
-    );
+/** Haken „Rechtstexte geprüft“: nur der Wert `1` zählt, nichts ist vorbelegt. */
+function cms_admin_legal_sites_normalize_reviewed(array $post): string
+{
+    return (string) ($post[CMS_ADMIN_LEGAL_SITES_REVIEW_FIELD] ?? '') === '1' ? '1' : '';
 }
 
 /** @return array<string, mixed> */
@@ -187,7 +198,7 @@ function cms_admin_legal_sites_normalize_save_payload(array $post): array
 
     foreach (CMS_ADMIN_LEGAL_SITES_LEGAL_KEYS as $key) {
         if (array_key_exists($key, $post)) {
-            $normalized[$key] = cms_admin_legal_sites_normalize_html($post[$key] ?? '');
+            $normalized[$key] = cms_admin_legal_sites_normalize_content($post[$key] ?? '');
         }
     }
 
@@ -196,6 +207,12 @@ function cms_admin_legal_sites_normalize_save_payload(array $post): array
             $normalized[$key] = (string) cms_admin_legal_sites_normalize_positive_id($post[$key] ?? 0);
         }
     }
+
+    $publishType = cms_admin_legal_sites_normalize_template_type(['template_type' => $post['publish_type'] ?? '']);
+    if ($publishType !== '') {
+        $normalized['publish_type'] = $publishType;
+    }
+    $normalized[CMS_ADMIN_LEGAL_SITES_REVIEW_FIELD] = cms_admin_legal_sites_normalize_reviewed($post);
 
     return $normalized;
 }
@@ -242,6 +259,7 @@ function cms_admin_legal_sites_normalize_accessibility_payload(array $post): arr
 
     $normalized['footer_link'] = !empty($post['a11y_footer_link']) ? '1' : '0';
     $normalized['update_page'] = !empty($post['a11y_update_page']) ? '1' : '0';
+    $normalized[CMS_ADMIN_LEGAL_SITES_REVIEW_FIELD] = cms_admin_legal_sites_normalize_reviewed($post);
 
     return $normalized;
 }
@@ -255,6 +273,10 @@ function cms_admin_legal_sites_normalize_action_payload(string $action, array $p
         'save_accessibility' => cms_admin_legal_sites_normalize_accessibility_payload($post),
         'generate', 'create_page' => [
             'template_type' => cms_admin_legal_sites_normalize_template_type($post),
+            CMS_ADMIN_LEGAL_SITES_REVIEW_FIELD => cms_admin_legal_sites_normalize_reviewed($post),
+        ],
+        'create_all_pages', 'review_accessibility' => [
+            CMS_ADMIN_LEGAL_SITES_REVIEW_FIELD => cms_admin_legal_sites_normalize_reviewed($post),
         ],
         default => [],
     };
@@ -287,14 +309,16 @@ function cms_admin_legal_sites_handle_action(
     int $userId,
     string $templateType = ''
 ): array {
+    $reviewed = (string) ($post[CMS_ADMIN_LEGAL_SITES_REVIEW_FIELD] ?? '') === '1';
+
     return match ($action) {
-        'save' => $module->save($post),
+        'save' => $module->save($post, $userId),
         'save_profile' => $module->saveProfile($post),
-        'generate' => $module->generateTemplate($templateType),
-        'create_page' => $module->createOrUpdatePage($templateType, $userId),
-        'create_all_pages' => $module->createOrUpdateAllPages($userId),
+        'generate' => $module->generateTemplate($templateType, $reviewed),
+        'create_page' => $module->createOrUpdatePage($templateType, $userId, $reviewed),
+        'create_all_pages' => $module->createOrUpdateAllPages($userId, $reviewed),
         'save_accessibility' => $module->saveAccessibility($post, $userId),
-        'review_accessibility' => $module->markAccessibilityReviewed($userId),
+        'review_accessibility' => $module->markAccessibilityReviewed($userId, $reviewed),
         default => ['success' => false, 'error' => 'Unbekannte Aktion.'],
     };
 }
@@ -327,6 +351,7 @@ function cms_admin_legal_sites_sync_save_state(string $action, array $payload, a
     }
 
     if ($payload !== []) {
+        unset($payload[CMS_ADMIN_LEGAL_SITES_REVIEW_FIELD]);
         $_SESSION[CMS_ADMIN_LEGAL_SITES_SESSION_OLD_SAVE_KEY] = $payload;
     }
 }
@@ -431,16 +456,28 @@ function cms_admin_legal_sites_build_failure_result(string $message, string $err
     ];
 }
 
+/**
+ * Rechtstexte werden mit EditorJS bearbeitet: dieselben Bundles, Werkzeuge und dieselbe Factory (`createCmsEditor`) wie im
+ * Seiten-Editor, danach die Bindung der Legal-Sites-Formulare.
+ *
+ * @return array{css: list<string>, js: list<string>}
+ */
+function cms_admin_legal_sites_page_assets(): array
+{
+    $assets = EditorJsService::getInstance()->getPageAssets();
+    $assets['css'] = array_values($assets['css'] ?? []);
+    $assets['js'] = array_values($assets['js'] ?? []);
+    $assets['js'][] = cms_asset_url('js/admin-legal-sites.js');
+
+    return $assets;
+}
+
 $sectionPageConfig = [
     'route_path' => CMS_ADMIN_LEGAL_SITES_ROUTE_PATH,
     'view_file' => __DIR__ . '/views/legal/sites.php',
     'page_title' => 'Legal Sites',
     'active_page' => 'legal-sites',
-    'page_assets' => [
-        'js' => [
-            cms_asset_url('js/admin-legal-sites.js'),
-        ],
-    ],
+    'page_assets' => cms_admin_legal_sites_page_assets(),
     'csrf_action' => 'admin_legal_sites',
     'module_file' => __DIR__ . '/modules/legal/LegalSitesModule.php',
     'module_factory' => static fn (): LegalSitesModule => new LegalSitesModule(),
@@ -449,6 +486,7 @@ $sectionPageConfig = [
         $data = cms_admin_legal_sites_apply_old_save($data);
         $data = cms_admin_legal_sites_apply_old_accessibility($data);
         $data['templates'] = cms_admin_legal_sites_templates($module);
+        $data['editor_media_token'] = Security::instance()->generateToken('editorjs_media');
 
         return $data;
     },

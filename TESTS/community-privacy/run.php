@@ -449,7 +449,7 @@ T::run('Legal-Baustein: Abschnitt „Forum (Community)“ der Datenschutzerklär
     T::check($community !== false && $community > strpos($body, '8. Kommentare und Beiträge') && $community < strpos($body, '9. Analyse und Reichweitenmessung'), 'Datenschutztext: der Abschnitt steht zwischen 8 und 9');
     $helper = substr($module, (int) strpos($module, 'private function buildCommunityPrivacySection'), 900);
     T::check(str_contains($helper, 'CommunityModule::isEnabled()') && str_contains($helper, 'catch (\Throwable') && str_contains($helper, "return '';"), 'nur bei aktivem Modul; ein Fehler lässt den Abschnitt weg');
-    T::check(str_contains($module, "TEMPLATE_VERSION = '2026.11.22'"), 'Vorlagenversion angehoben (Betreiber werden auf die geänderte Vorlage hingewiesen)');
+    T::check(str_contains($module, "TEMPLATE_VERSION = '2026.12.13'"), 'Vorlagenversion angehoben (Betreiber werden auf die geänderte Vorlage hingewiesen)');
     $source = (string) file_get_contents(ABSPATH . 'core/Services/Community/CommunityLegal.php');
     T::check(!preg_match('~https?://~', (string) preg_replace('~/\*.*?\*/~s', '', $source)), 'der Baustein nennt keinen Drittanbieter und keine Adresse');
 });

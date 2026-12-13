@@ -77,6 +77,12 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.17** | 🔴 fix | Rechtstexte | Prüfhinweis generierter Rechtstexte grammatisch korrigiert („Die Vorlage „…“ wurde …“) ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-17-2026-11-23.md), TMP-AP17-10) |
 | **4.2.17** | 🔎 audit | Consent, Rechtstexte | Consent, Rechtstext-Generator und Erreichbarkeit der Pflichtseiten im Browser geprüft (Gast, Mitglied, Wartungsmodus); vor der Entscheidung keine Dritt-Anfrage ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-17-2026-11-23.md), Nachtrag 10.12.2026) |
 | **4.2.17** | 🛡️ security | Datenschutz | Kommentare gelöschter Konten und Gast-Kommentare aus Löschanträgen verlieren Name, E-Mail, IP und Kontobezug, der Text bleibt ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-17-2026-11-23.md), INFO-1) |
+| **4.2.17** | 🔴 fix | Rechtstexte | Generierte Rechtstexte enthalten keinen Prüf- und Herkunftshinweis mehr („Technische Vorlage – bitte prüfen“, „DACH-Profil“); einmalige Bereinigung gespeicherter Texte und veröffentlichter Seiten mit Revision und Audit-Eintrag, Vorlagenversion 2026.12.13 ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-17-2026-11-23.md), TMP-AP17-11) |
+| **4.2.17** | 🔴 fix | Rechtstexte | „Seite erstellen“ veröffentlicht den gespeicherten, geprüften Text statt ihn mit der Vorlage zu überschreiben ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-17-2026-11-23.md), TMP-AP17-12) |
+| **4.2.17** | 🟢 feat | Rechtstexte | Alle Rechtstexte unter `/admin/legal-sites` im Block-Editor (Editor.js), gespeichert als JSON mit Blockliste, Sanitizer und Längengrenze; Bestands-HTML wird verlustfrei umgewandelt ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-17-2026-11-23.md), TMP-AP17-12) |
+| **4.2.17** | 🛡️ security | Rechtstexte | Speichern und Veröffentlichen von Rechtstexten nur mit dem Haken „Rechtstexte geprüft“; Prüfvermerk je Bereich („geprüft am … von …“) und Audit-Eintrag `legal.texts.reviewed` ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-17-2026-11-23.md), TMP-AP17-12) |
+| **4.2.17** | 🟢 feat | Rechtstexte | Profilformular zeigt die erkannten Website-Funktionen und warnt bei Abweichung; Übernahme nur ins Formular ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-17-2026-11-23.md), INFO-7) |
+| **4.2.17** | 🔵 docs | Rechtstexte | `DOC/admin/legal` (LEGAL, ACCESSIBILITY) und Admin-Hilfe zu Block-Editor, Pflicht-Haken und Bereinigung ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-17-2026-11-23.md), TMP-AP17-11) |
 
 ---
 
