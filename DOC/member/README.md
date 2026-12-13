@@ -1,7 +1,7 @@
 # 365CMS Projektdokumentation | Mitgliederbereich
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
-> **Kurzbeschreibung:** Vollständige Referenz des privaten Member-Bereichs mit Seiten, Routing, Einstellungen, Erweiterungspunkten, Sicherheit und Fallbacks. Die Angaben entsprechen dem Code-Stand von Version 4.2.0.
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
+> **Kurzbeschreibung:** Vollständige Referenz des privaten Member-Bereichs mit Seiten, Routing, Einstellungen, Erweiterungspunkten, Sicherheit und Fallbacks. Die Angaben entsprechen dem Code-Stand von Version 4.2.24.
 
 # 365CMS Member Area
 
@@ -21,7 +21,8 @@ The member area is the private, authenticated workspace for profile data, securi
 | Media | `/member/media` | Browse the personal file tree, upload, rename, move, and delete where enabled |
 | Favourites | `/member/favorites` | Review saved content |
 | Privacy | `/member/privacy` | Manage privacy choices and submit data requests |
-| Subscription | `/member/subscription` | View package, limits, renewal, and orders when the module is enabled |
+| Subscription | `/member/subscription` | View package, limits, renewal, and orders when the module is enabled; cancel at the end of the paid period |
+| Invoices | `/member/subscription/invoices` | List and download own invoices (`/member/invoices/{id}`, owner check), shown with the subscription module |
 | Plugin area | `/member/plugin/{slug}[/{action}[/{id}]]` | Use a registered plugin section |
 
 All pages require a logged-in session. A failed authentication check redirects to the configured public login page and preserves the original request in `redirect`.
@@ -58,7 +59,8 @@ Der Member-Bereich ist der private, authentifizierte Arbeitsbereich für Profil,
 | Medien | `/member/media` | Eigene Dateien und Ordner durchsuchen, hochladen, umbenennen, verschieben und löschen, sofern erlaubt |
 | Favoriten | `/member/favorites` | Gespeicherte Inhalte prüfen |
 | Datenschutz | `/member/privacy` | Datenschutzoptionen und Datenanfragen |
-| Abonnement | `/member/subscription` | Paket, Limits, Verlängerung und Bestellungen bei aktivem Modul |
+| Abonnement | `/member/subscription` | Paket, Limits, Verlängerung und Bestellungen bei aktivem Modul; Kündigung zum Ende der bezahlten Periode |
+| Rechnungen | `/member/subscription/invoices` | Eigene Rechnungen ansehen und herunterladen (`/member/invoices/{id}`, nur für den Eigentümer), bei aktivem Abo-Modul |
 | Plugin-Bereich | `/member/plugin/{slug}[/{action}[/{id}]]` | Registrierte Plugin-Funktionen nutzen |
 
 Alle Seiten benötigen eine eingeloggte Sitzung. Bei fehlender Authentifizierung erfolgt eine Weiterleitung zur konfigurierten öffentlichen Login-Seite mit der ursprünglichen Anfrage im Parameter `redirect`.
@@ -90,19 +92,22 @@ Alle Formulare senden `POST` an die eigene Seite mit Feld `action` und `csrf_tok
 | | `backup_generate` | neue Backup-Codes erzeugen (alte werden ungültig) |
 | | `passkey_register` / `passkey_delete` | Passkey (WebAuthn) hinzufügen bzw. entfernen |
 | | `sessions_revoke_all` | „Überall sonst abmelden“: alle anderen Sitzungen beenden und API-Tokens ungültig machen (aktuelles Passwort) |
+| | `sso_link` / `sso_unlink` | Microsoft-Konto (Entra ID) verknüpfen bzw. trennen, jeweils mit aktuellem Passwort; Trennen ist gesperrt, solange die lokale Anmeldung des Kontos eingeschränkt ist |
 | `/member/notifications` | `notifications_save` | E-Mail-Benachrichtigungen (Sicherheit, Updates, Marketing), Browser-/Desktop-/Mobil-Hinweise, Häufigkeit, neue Funktionen/Aktionen |
-| `/member/messages` | `message_send` | Nachricht an Benutzer-ID, Benutzername, E-Mail-Adresse oder Anzeigenamen senden (in dieser Reihenfolge; ein Anzeigename nur, wenn ihn genau ein aktives Konto trägt), Antwort über `parent_id` (Thread) |
+| `/member/messages` | `message_send` | Nachricht an Benutzer-ID, Benutzername, E-Mail-Adresse oder Anzeigenamen senden (in dieser Reihenfolge; ein Anzeigename nur, wenn ihn genau ein aktives Konto trägt), Antwort über `parent_id` (Thread); Versand ist pro Konto mengenbegrenzt |
+| | `message_delete` | eigene Nachricht löschen (`message_id`) |
 | `/member/media` | `media_folder_create`, `media_folder_delete`, `media_delete`, `media_rename`, `media_move` | eigene Dateien unter `uploads/member/user-<id>/` verwalten; Löschen nur bei `member_delete_own` |
-| | Upload | per JavaScript an `POST /api/upload` (nur wenn `member_uploads_enabled`), Größe/Typen laut Medien-Einstellungen (`member_max_upload_size`, `member_allowed_types`) |
+| | Upload | per JavaScript an `POST /api/upload` (nur wenn `member_uploads_enabled`), Größe/Typen laut Medien-Einstellungen (`member_max_upload_size`, `member_allowed_types`); seit 4.2.6 zusätzlich ein Speicherkontingent je Mitglied (Standard 200 MB, Konstante `CMS_MEMBER_UPLOAD_QUOTA_MB` in `config/app.php`, `0` hebt die Grenze auf) |
 | `/member/privacy` | `privacy_save` | Profil-Sichtbarkeit, öffentliche Felder, E-Mail anzeigen, Aktivitäten anzeigen |
-| | `privacy_export` | sofortiger JSON-Download aller eigenen Daten (`member-export-<id>.json`); Zugangsgeheimnisse (MFA-/TOTP-Secrets, Backup-Codes, Passkey-, LDAP-, Token- und Passwort-Metadaten) sind ausgenommen |
-| | `privacy_delete_request` | Löschantrag: Status `pending_deletion`, Ausführung frühestens nach 30 Tagen durch Administratoren ([../admin/legal/DELETION-REQUESTS.md](../admin/legal/DELETION-REQUESTS.md)) |
+| | `privacy_export` | sofortiger JSON-Download aller eigenen Daten (`member-export-<id>.json`): Konto, Profilfelder, Einstellungen, seit 4.2.17 auch die Kern-Tabellen aus `UserDataExporter` (Kommentare, Favoriten, Benachrichtigungen, Nachrichten, Bestellungen, Abos, Gruppen, SSO-Verknüpfungen, Passkeys, Sitzungen) sowie Daten der Funktionsbereiche über den Filter `cms_member_export_data`; Zugangsgeheimnisse (MFA-/TOTP-Secrets, Backup-Codes, Passkey-, LDAP-, Token- und Passwort-Metadaten) sind ausgenommen |
+| | `privacy_delete_request` | Löschantrag mit aktuellem Passwort: Status `pending_deletion`, Ausführung frühestens nach 30 Tagen durch Administratoren ([../admin/legal/DELETION-REQUESTS.md](../admin/legal/DELETION-REQUESTS.md)) |
 | `/member/favorites` | – | Liste gemerkter Beiträge/Seiten (Merken über das Theme) |
-| `/member/subscription` | – | aktuelles Paket, Limits/Nutzung, Verlängerungshinweise, eigene Bestellungen (nur angemeldet aufgegebene, also mit `user_id` des Kontos; Gastbestellungen mit derselben E-Mail-Adresse werden seit 4.0.0 dem Konto zugeordnet, sobald die Adresse bestätigt ist: per Link aus der Registrierung (`/cms-verify-email`) oder nach einer bestätigten E-Mail-Änderung; bis dahin bleiben sie nur unter *Aboverwaltung → Bestellungen & Zuweisung* sichtbar) |
+| `/member/subscription` | `cancel_subscription` | Kündigung zum Ende der bezahlten Periode (Token `member_subscription_cancel`, Bestätigungsfeld `confirm_cancel`) |
+| | – | aktuelles Paket, Limits/Nutzung, Verlängerungshinweise, eigene Bestellungen (nur angemeldet aufgegebene, also mit `user_id` des Kontos; Gastbestellungen mit derselben E-Mail-Adresse werden seit 4.0.0 dem Konto zugeordnet, sobald die Adresse bestätigt ist: per Link aus der Registrierung (`/cms-verify-email`) oder nach einer bestätigten E-Mail-Änderung; bis dahin bleiben sie nur unter *Aboverwaltung → Bestellungen & Zuweisung* sichtbar) |
 
 ### Menü
 
-Reihenfolge: Dashboard (falls aktiv) · Profil · Sicherheit · Benachrichtigungen · Nachrichten · Dateien · Favoriten · Datenschutz · Abo & Bestellungen (falls sichtbar) · Plugin-Bereiche · „Adminmenü“ (nur Administratoren). Plugins erweitern das Menü über `PluginDashboardRegistry` bzw. den Filter `member_menu_items`.
+Reihenfolge: Dashboard (falls aktiv) · Profil · Sicherheit · Benachrichtigungen · Nachrichten · Dateien · Favoriten · Datenschutz · Abo & Bestellungen (falls sichtbar) · Rechnungen (bei aktivem Abo-Modul, über `member_menu_items`) · Plugin-Bereiche · „Adminmenü“ (nur Administratoren). Plugins erweitern das Menü über `PluginDashboardRegistry` bzw. den Filter `member_menu_items`.
 
 ### Theme-Overrides
 

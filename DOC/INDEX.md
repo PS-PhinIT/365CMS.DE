@@ -1,41 +1,81 @@
 # 365CMS Projektdokumentation | INDEX
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable | **Schema:** v27
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable | **Schema:** v27
 
 ## Table of contents | Inhaltsverzeichnis
 
-- [Quick start](#quick-start--schnellstart)
+- [Start here](#start-here--einstieg)
+- [Files in DOC/](#files-in-doc--dateien-in-doc)
+- [Installation and operation](#installation-and-operation--installation-und-betrieb)
 - [Core](#core--kernsystem)
 - [Admin](#admin--admin-bereich)
+- [AI](#ai--ki-dienste)
 - [Member](#member--mitgliederbereich)
-- [Themes and plugins](#themes-and-plugins--themes-und-plugins)
-- [Assets, workflows and audits](#assets-workflows-and-audits--assets-workflows-und-audits)
-- [Release 4.2.0](#release-420--stand-und-spezifikationen)
-- [Further documents](#further-documents--weitere-dokumente)
-- [Task shortcuts](#task-shortcuts--direktlinks-für-häufige-aufgaben)
+- [Themes](#themes--theme-entwicklung)
+- [Plugins](#plugins--plugin-entwicklung)
+- [Assets](#assets--bibliotheken-und-eigene-assets)
+- [Workflows](#workflows--abläufe)
+- [Status, releases and audits](#status-releases-and-audits--stand-releases-und-audits)
+- [Further admin documents](#further-admin-documents--weitere-admin-dokumente)
 
 ---
 
-## Quick start | Schnellstart
+## Start here | Einstieg
 
 **English**
 
-Use this index to reach the canonical documents. Product version in code is `4.2.0` (schema `v27`). Runtime lives in [`CMS/`](../CMS/). Documentation lives in [`DOC/`](./). Open items are listed in [core/STATUS.md](core/STATUS.md).
+This index lists every document under `DOC/`. The current version is `4.2.24` (documentation update, feature state 4.2.23, schema `v27`). Runtime code lives in [`CMS/`](../CMS/). The overview with the recommended reading order is [README.md](README.md).
 
 **Deutsch**
 
-Dieser Index führt zu den kanonischen Dokumenten. Die Produktversion im Code ist `4.2.0` (Schema `v27`). Die Runtime liegt in [`CMS/`](../CMS/). Die Dokumentation liegt in [`DOC/`](./). Offene Punkte stehen in [core/STATUS.md](core/STATUS.md).
+Dieser Index führt jedes Dokument unter `DOC/`. Aktuell ist Version `4.2.24` (Dokumentationsstand, Funktionsstand 4.2.23, Schema `v27`). Der Code liegt in [`CMS/`](../CMS/). Den Überblick mit Lesereihenfolge enthält [README.md](README.md).
 
-| Goal / Ziel | Document / Dokument |
+| Task / Aufgabe | Start / Einstieg | Next / danach |
+|---|---|---|
+| Install 365CMS / installieren | [INSTALLATION.md](INSTALLATION.md) | [workflow/UPDATE-DEPLOYMENT-WORKFLOW.md](workflow/UPDATE-DEPLOYMENT-WORKFLOW.md) |
+| Update / aktualisieren | [admin/system-settings/UPDATES.md](admin/system-settings/UPDATES.md) | [admin/system-settings/BACKUP.md](admin/system-settings/BACKUP.md) |
+| Run the site in the admin / Website im Admin betreiben | [admin/README.md](admin/README.md) | [admin/GUIDE.md](admin/GUIDE.md) |
+| Edit content / Inhalte pflegen | [admin/pages-posts/README.md](admin/pages-posts/README.md) | [workflow/CONTENT-MANAGEMENT-WORKFLOW.md](workflow/CONTENT-MANAGEMENT-WORKFLOW.md) |
+| Member area / Mitgliederbereich | [member/README.md](member/README.md) | [member/COMMUNITY.md](member/COMMUNITY.md) |
+| Develop a theme / Theme entwickeln | [theme/LEITFADEN.md](theme/LEITFADEN.md) | [theme/THEME-DEVELOPMENT.md](theme/THEME-DEVELOPMENT.md) |
+| Develop a plugin / Plugin entwickeln | [plugins/LEITFADEN.md](plugins/LEITFADEN.md) | [plugins/PLUGIN-DEVELOPMENT.md](plugins/PLUGIN-DEVELOPMENT.md) |
+| Understand the core / Kern verstehen | [core/ARCHITECTURE.md](core/ARCHITECTURE.md) | [DEVLIST.md](DEVLIST.md) |
+| Hooks | [core/HOOKS-REFERENCE.md](core/HOOKS-REFERENCE.md) | [core/API-REFERENCE.md](core/API-REFERENCE.md) |
+| Security (CSRF, XSS, CSP) / Sicherheit | [core/SECURITY.md](core/SECURITY.md) | [member/MEMBER-SECURITY.md](member/MEMBER-SECURITY.md) |
+| Login / reset / registration branding | [admin/themes-design/CMS-LOGINPAGE.md](admin/themes-design/CMS-LOGINPAGE.md) | |
+| Mail / SMTP / Graph | [admin/system-settings/MAIL.md](admin/system-settings/MAIL.md) | |
+| Enable or disable modules / Module schalten | [admin/system-settings/MODULES.md](admin/system-settings/MODULES.md) | |
+| AI services / KI-Dienste | [ai/AI-SERVICES.md](ai/AI-SERVICES.md) | [admin/system-settings/AI-SERVICES.md](admin/system-settings/AI-SERVICES.md) |
+| Libraries and assets / Bibliotheken und Assets | [assets/README.md](assets/README.md) | [assets/ASSET.md](assets/ASSET.md) |
+| Known gaps / bekannte Lücken | [core/STATUS.md](core/STATUS.md) | [../Changelog.md](../Changelog.md) |
+
+---
+
+## Files in DOC/ | Dateien in DOC/
+
+| Document / Dokument | Purpose / Zweck |
 |---|---|
-| Project overview | [README.md](README.md) |
-| Developer reference | [DEVLIST.md](DEVLIST.md) |
-| Runtime structure map | [FILELIST.md](FILELIST.md) |
-| Repository layout | [FILESTRUCTUR.md](FILESTRUCTUR.md) |
-| CMS runtime inventory | [CMSFILESTRUCTUR.md](CMSFILESTRUCTUR.md) |
-| Installation | [INSTALLATION.md](INSTALLATION.md) |
-| Root README | [../README.md](../README.md) |
-| Changelog | [../Changelog.md](../Changelog.md) |
-| Status / known gaps | [core/STATUS.md](core/STATUS.md), [DOC_PLAN/audit/README.md](../DOC_PLAN/audit/README.md) |
+| [README.md](README.md) | Overview and reading order / Überblick und Lesereihenfolge |
+| [INDEX.md](INDEX.md) | This index / dieser Index |
+| [INSTALLATION.md](INSTALLATION.md) | Requirements, installer, configuration, web server, update packages / Voraussetzungen, Installer, Konfiguration, Webserver, Update-Pakete |
+| [DEVLIST.md](DEVLIST.md) | Developer reference: platform, contracts, pitfalls / Entwicklerreferenz |
+| [FILELIST.md](FILELIST.md) | Runtime structure map / Strukturkarte der Runtime |
+| [CMSFILESTRUCTUR.md](CMSFILESTRUCTUR.md) | File inventory of `CMS/` with counts / Dateiinventar von `CMS/` |
+| [FILESTRUCTUR.md](FILESTRUCTUR.md) | Repository and documentation layout / Aufbau von Repository und Doku |
+| [../README.md](../README.md) | Root README |
+| [../Changelog.md](../Changelog.md) | Changelog (leading file for release changes / führende Datei für Release-Änderungen) |
+
+---
+
+## Installation and operation | Installation und Betrieb
+
+| Document / Dokument | Purpose / Zweck |
+|---|---|
+| [INSTALLATION.md](INSTALLATION.md) | Installation, configuration constants, Apache/nginx, update packages |
+| [workflow/UPDATE-DEPLOYMENT-WORKFLOW.md](workflow/UPDATE-DEPLOYMENT-WORKFLOW.md) | Update and deployment step by step / Update und Deployment Schritt für Schritt |
+| [admin/system-settings/UPDATES.md](admin/system-settings/UPDATES.md) | Admin page *Updates*, `update.json`, checksum and signature check |
+| [admin/system-settings/BACKUP.md](admin/system-settings/BACKUP.md) | Backups, offsite copies, restore |
+| [admin/system-settings/MONITORING.md](admin/system-settings/MONITORING.md) | Monitoring |
+| [admin/system-settings/SYSTEM.md](admin/system-settings/SYSTEM.md) | General settings, cron |
 
 ---
 
@@ -43,7 +83,7 @@ Dieser Index führt zu den kanonischen Dokumenten. Die Produktversion im Code is
 
 **English**
 
-Core documents describe bootstrap, routing, schema, services, hooks, APIs, and security.
+Core documents describe bootstrap, routing, schema, services, hooks, APIs and security.
 
 **Deutsch**
 
@@ -54,13 +94,13 @@ Die Core-Dokumente beschreiben Bootstrap, Routing, Schema, Services, Hooks, APIs
 | [core/README.md](core/README.md) | Core documentation entry |
 | [core/ARCHITECTURE.md](core/ARCHITECTURE.md) | Bootstrap, routing, services, modules |
 | [core/CORE-CLASSES.md](core/CORE-CLASSES.md) | Central core classes |
-| [core/DATABASE-SCHEMA.md](core/DATABASE-SCHEMA.md) | Base schema and module tables for the released schema `v27`; schema definitions in `SchemaManager.php` are authoritative |
+| [core/DATABASE-SCHEMA.md](core/DATABASE-SCHEMA.md) | Base schema and module tables for schema `v27`; the definitions in `SchemaManager.php` are authoritative |
 | [core/HOOKS-REFERENCE.md](core/HOOKS-REFERENCE.md) | Actions, filters, integration points |
 | [core/API-REFERENCE.md](core/API-REFERENCE.md) | Technical interfaces |
 | [core/SERVICES.md](core/SERVICES.md) | Service layer |
 | [core/CONTENT-TYPE-PROVIDERS.md](core/CONTENT-TYPE-PROVIDERS.md) | Content type providers for trash, export/import and search |
 | [core/SECURITY.md](core/SECURITY.md) | Core security model |
-| [core/STATUS.md](core/STATUS.md) | Implementation and operations status |
+| [core/STATUS.md](core/STATUS.md) | Implementation and operations status, open items |
 | [core/STRUCTURE.md](core/STRUCTURE.md) | Core structure notes |
 
 ---
@@ -69,11 +109,11 @@ Die Core-Dokumente beschreiben Bootstrap, Routing, Schema, Services, Hooks, APIs
 
 **English**
 
-Admin docs follow `CMS/admin/` (entry PHP files, `modules/`, `views/`, `partials/`). Login branding is `/admin/cms-loginpage`. Runtime logs are `/admin/cms-logs`.
+Admin docs follow `CMS/admin/` (entry PHP files, `modules/`, `views/`, `partials/`). Login branding is `/admin/cms-loginpage`, runtime logs are `/admin/cms-logs`.
 
 **Deutsch**
 
-Die Admin-Dokumente folgen `CMS/admin/` (PHP-Einstiege, `modules/`, `views/`, `partials/`). Auth-Branding liegt unter `/admin/cms-loginpage`. Laufzeitlogs liegen unter `/admin/cms-logs`.
+Die Admin-Dokumente folgen `CMS/admin/` (PHP-Einstiege, `modules/`, `views/`, `partials/`). Das Branding der Anmeldeseiten liegt unter `/admin/cms-loginpage`, die Laufzeitlogs unter `/admin/cms-logs`.
 
 | Document / Dokument | Purpose / Zweck |
 |---|---|
@@ -85,7 +125,7 @@ Die Admin-Dokumente folgen `CMS/admin/` (PHP-Einstiege, `modules/`, `views/`, `p
 | [admin/ADMIN-API-AJAX.md](admin/ADMIN-API-AJAX.md) | Admin API / AJAX (incl. `/admin/admin-ui`, `/admin/post-editor-api`) |
 | [admin/PRUEF-CHECKLISTE.md](admin/PRUEF-CHECKLISTE.md) | Admin review checklist |
 
-### Admin areas | Wichtige Teilbereiche
+### Admin areas | Teilbereiche
 
 | Area / Bereich | Document / Dokument |
 |---|---|
@@ -139,27 +179,33 @@ Die Admin-Dokumente folgen `CMS/admin/` (PHP-Einstiege, `modules/`, `views/`, `p
 | Subscriptions | [admin/subscription/SUBSCRIPTION-SYSTEM.md](admin/subscription/SUBSCRIPTION-SYSTEM.md) |
 | Member dashboard (admin) | [admin/member/README.md](admin/member/README.md) |
 
-### AI
+
+The remaining admin sub-pages are listed under [Further admin documents](#further-admin-documents--weitere-admin-dokumente). / Die übrigen Admin-Unterseiten stehen unter [Weitere Admin-Dokumente](#further-admin-documents--weitere-admin-dokumente).
+
+---
+
+## AI | KI-Dienste
 
 **English**
 
-Canonical AI concept documentation, including provider scope and Editor.js translation, is [ai/AI-SERVICES.md](ai/AI-SERVICES.md). Related: [ai/AI-ASSETS.md](ai/AI-ASSETS.md).
+The canonical AI concept, including provider scope and Editor.js translation, is [ai/AI-SERVICES.md](ai/AI-SERVICES.md).
 
 **Deutsch**
 
-Die kanonische AI-Konzeptdokumentation mit Provider-Scope und Editor.js-Übersetzung ist [ai/AI-SERVICES.md](ai/AI-SERVICES.md). Ergänzend: [ai/AI-ASSETS.md](ai/AI-ASSETS.md).
+Das kanonische KI-Konzept mit Anbieter-Scope und Editor.js-Übersetzung steht in [ai/AI-SERVICES.md](ai/AI-SERVICES.md).
+
+| Document / Dokument | Purpose / Zweck |
+|---|---|
+| [ai/AI-SERVICES.md](ai/AI-SERVICES.md) | AI services concept, providers, translation |
+| [ai/AI-ASSETS.md](ai/AI-ASSETS.md) | AI libraries and assets |
+| [admin/system-settings/AI-SERVICES.md](admin/system-settings/AI-SERVICES.md) | Admin settings for AI services |
+| [admin/ai/AI-SERVICES.md](admin/ai/AI-SERVICES.md) | Admin pages of the AI services |
 
 ---
 
 ## Member | Mitgliederbereich
 
-**English**
-
-Member documentation is **not** limited to a single README. These files exist:
-
-**Deutsch**
-
-Die Member-Dokumentation ist **nicht** nur in einer README gebündelt. Diese Dateien existieren:
+Runtime files are under [`CMS/member/`](../CMS/member/). / Die Runtime-Dateien liegen unter [`CMS/member/`](../CMS/member/).
 
 | Document / Dokument | Purpose / Zweck |
 |---|---|
@@ -169,78 +215,137 @@ Die Member-Dokumentation ist **nicht** nur in einer README gebündelt. Diese Dat
 | [member/MEMBER-ROUTES.md](member/MEMBER-ROUTES.md) | Member routes |
 | [member/MEMBER-SECURITY.md](member/MEMBER-SECURITY.md) | Member security |
 
-Runtime files are under [`CMS/member/`](../CMS/member/).
-
 ---
 
-## Themes and plugins | Themes und Plugins
+## Themes | Theme-Entwicklung
 
 **English**
 
-Runtime currently loads themes from `CMS/themes/` (`cms-default`) and plugins from `CMS/plugins/` (`cms-importer`). Separate workspace repos `365CMS.DE-THEME` and `365CMS.DE-PLUGINS` are source trees, not automatic runtime paths.
+The runtime loads themes only from `CMS/themes/` (shipped: `cms-default`). The separate repository `365CMS.DE-THEME` is a source tree, not a runtime path.
 
 **Deutsch**
 
-Die Runtime lädt Themes aus `CMS/themes/` (`cms-default`) und Plugins aus `CMS/plugins/` (`cms-importer`). Die separaten Workspace-Repos `365CMS.DE-THEME` und `365CMS.DE-PLUGINS` sind Quellbäume, keine automatischen Runtime-Pfade.
+Die Runtime lädt Themes nur aus `CMS/themes/` (ausgeliefert: `cms-default`). Das separate Repository `365CMS.DE-THEME` ist ein Quellbaum, kein Runtime-Pfad.
 
 | Document / Dokument | Purpose / Zweck |
 |---|---|
-| [theme/README.md](theme/README.md) | Theme system |
 | [theme/LEITFADEN.md](theme/LEITFADEN.md) | Theme development step by step (start here) |
+| [theme/README.md](theme/README.md) | Theme system |
 | [theme/THEME-DEVELOPMENT.md](theme/THEME-DEVELOPMENT.md) | Theme creation |
 | [theme/DEVELOPMENT.md](theme/DEVELOPMENT.md) | Theme development notes |
 | [theme/DESIGN-SYSTEM.md](theme/DESIGN-SYSTEM.md) | Design system |
 | [theme/COMPONENTS.md](theme/COMPONENTS.md) | Components |
 | [theme/JAVASCRIPT.md](theme/JAVASCRIPT.md) | Theme JavaScript |
-| [plugins/LEITFADEN.md](plugins/LEITFADEN.md) | Plugin development step by step (start here) |
-| [plugins/GUIDE.md](plugins/GUIDE.md) | Plugin quick start |
-| [plugins/PLUGIN-DEVELOPMENT.md](plugins/PLUGIN-DEVELOPMENT.md) | Full plugin guide |
-| [plugins/PLUGIN-MARKETPLACE.md](plugins/PLUGIN-MARKETPLACE.md) | Plugin marketplace |
 
 ---
 
-## Assets, workflows and audits | Assets, Workflows und Audits
+## Plugins | Plugin-Entwicklung
 
 **English**
 
-Asset docs live under [`assets/`](assets/), not in the `DOC/` root. For technical facts, prefer `DEVLIST.md`, `FILELIST.md`, and the nearest core/admin/asset document.
+The runtime loads plugins only from `CMS/plugins/` (shipped: `cms-importer`). The separate repository `365CMS.DE-PLUGINS` is a source tree, not a runtime path.
 
 **Deutsch**
 
-Asset-Dokumente liegen unter [`assets/`](assets/), nicht in der `DOC/`-Wurzel. Für technische Aussagen haben `DEVLIST.md`, `FILELIST.md` und die jeweils bereichsnahen Core-/Admin-/Asset-Dokumente Vorrang.
-
-| Area / Bereich | Documents / Dokumente |
-|---|---|
-| Assets | [assets/ASSET.md](assets/ASSET.md), [assets/README.md](assets/README.md) |
-| Audits | Full audit 2026-10-14 (security, speed, mass requests, functions, references, GUI): [audit_2026-10-14/GESAMTAUDIT-2026-10-14.md](../DOC_PLAN/audit/audit_2026-10-14/GESAMTAUDIT-2026-10-14.md), follow-up audit: [audit_2026-10-14/Readme.md](../DOC_PLAN/audit/audit_2026-10-14/Readme.md); follow-up audit 2026-11-08 (3.5.6 → 4.0.0: security, libraries, functions, backups, status displays): [audit/audits/FOLGEAUDIT-2026-11-08.md](../DOC_PLAN/audit/audits/FOLGEAUDIT-2026-11-08.md); release audit 4.1.0: [audit/audits/RELEASEAUDIT-2026-11-15_4.1.0.md](../DOC_PLAN/audit/audits/RELEASEAUDIT-2026-11-15_4.1.0.md); runtime check: `/admin/security-audit` ([admin/security/SECURITY-AUDIT.md](admin/security/SECURITY-AUDIT.md)); open gaps: [core/STATUS.md](core/STATUS.md) |
-
----
-
-## Release 4.2.0 | Stand und Spezifikationen
-
-**English**
-
-**4.2.0** (schema `v27`) is released. The Community module and its admin, member, public, privacy, moderation, upload, search and notification paths are present in `CMS/`.
-
-**Deutsch**
-
-**4.2.0** (Schema `v27`) ist veröffentlicht. Das Community-Modul und die Pfade für Admin, Mitglieder, Öffentlichkeit, Datenschutz, Moderation, Upload, Suche und Benachrichtigungen sind in `CMS/` vorhanden.
+Die Runtime lädt Plugins nur aus `CMS/plugins/` (ausgeliefert: `cms-importer`). Das separate Repository `365CMS.DE-PLUGINS` ist ein Quellbaum, kein Runtime-Pfad.
 
 | Document / Dokument | Purpose / Zweck |
 |---|---|
-| [admin/community/README.md](admin/community/README.md) | Community-Administration, Berechtigungen, Betrieb, Datenschutz und Moderation |
-| [member/COMMUNITY.md](member/COMMUNITY.md) | Öffentliche und mitgliederbezogene Community-Nutzung |
-| [core/DATABASE-SCHEMA.md](core/DATABASE-SCHEMA.md) | Schema `v27` und Integritätsvertrag |
-| [core/SERVICES.md](core/SERVICES.md), [core/HOOKS-REFERENCE.md](core/HOOKS-REFERENCE.md) | Community-Services, APIs und Erweiterungspunkte |
-| [DEVLIST.md](DEVLIST.md) | Architecture contracts and development list (incl. 4.2.0 plan) |
+| [plugins/LEITFADEN.md](plugins/LEITFADEN.md) | Plugin development step by step (start here) |
+| [plugins/GUIDE.md](plugins/GUIDE.md) | Plugin quick start |
+| [plugins/PLUGIN-DEVELOPMENT.md](plugins/PLUGIN-DEVELOPMENT.md) | Full plugin guide |
+| [plugins/PLUGIN-MARKETPLACE.md](plugins/PLUGIN-MARKETPLACE.md) | Plugin marketplace (registry, packages) |
 
 ---
 
-## Further documents | Weitere Dokumente
+## Assets | Bibliotheken und eigene Assets
+
+**English**
+
+Asset documents live under [`assets/`](assets/). [assets/README.md](assets/README.md) lists every bundled library with its version; [assets/ASSET.md](assets/ASSET.md) describes paths, update rules and the CSS/JS architecture.
+
+**Deutsch**
+
+Die Asset-Dokumente liegen unter [`assets/`](assets/). [assets/README.md](assets/README.md) führt jede gebündelte Bibliothek mit Version; [assets/ASSET.md](assets/ASSET.md) beschreibt Pfade, Update-Regeln und den Aufbau von CSS und JavaScript.
+
+| Document / Dokument | Purpose / Zweck |
+|---|---|
+| [assets/README.md](assets/README.md) | Library overview, upstream sources, version monitoring |
+| [assets/ASSET.md](assets/ASSET.md) | Runtime bundles, synchronisation rules, CSS/JS architecture |
+| [assets/css/README.md](assets/css/README.md) | Own stylesheets / eigene Stylesheets |
+| [assets/js/README.md](assets/js/README.md) | Own scripts and ES modules / eigene Skripte und ES-Module |
+| [assets/editorjs/README.md](assets/editorjs/README.md) | Editor.js: tools, core blocks (timeline, incidents), sanitizer contract |
+| [assets/images/README.md](assets/images/README.md) | Own image assets / eigene Bilddateien |
+| [assets/carbon/README.md](assets/carbon/README.md) | Carbon |
+| [assets/commonmark/README.md](assets/commonmark/README.md) | league/commonmark (Community Markdown) |
+| [assets/cron/README.md](assets/cron/README.md) | Cron library (poliander/cron) |
+| [assets/dompurify/README.md](assets/dompurify/README.md) | DOMPurify |
+| [assets/htmlpurifier/README.md](assets/htmlpurifier/README.md) | HTMLPurifier |
+| [assets/ldaprecord/README.md](assets/ldaprecord/README.md) | LdapRecord |
+| [assets/mailer/README.md](assets/mailer/README.md) | Symfony Mailer |
+| [assets/melbahja-seo/README.md](assets/melbahja-seo/README.md) | melbahja-seo |
+| [assets/mime/README.md](assets/mime/README.md) | Symfony Mime |
+| [assets/photoswipe/README.md](assets/photoswipe/README.md) | PhotoSwipe |
+| [assets/php-jwt/README.md](assets/php-jwt/README.md) | firebase/php-jwt |
+| [assets/psr/README.md](assets/psr/README.md) | PSR interfaces |
+| [assets/suneditor/README.md](assets/suneditor/README.md) | SunEditor |
+| [assets/tabler/README.md](assets/tabler/README.md) | Tabler Core |
+| [assets/tntsearch/README.md](assets/tntsearch/README.md) | TNTSearch |
+| [assets/translation/README.md](assets/translation/README.md) | Symfony Translation |
+| [assets/twofactorauth/README.md](assets/twofactorauth/README.md) | RobThree TwoFactorAuth |
+| [assets/webauthn/README.md](assets/webauthn/README.md) | lbuchs/WebAuthn |
+
+---
+
+## Workflows | Abläufe
+
+**English**
+
+Step-by-step procedures that span several areas.
+
+**Deutsch**
+
+Abläufe Schritt für Schritt, die mehrere Bereiche berühren.
+
+| Document / Dokument | Purpose / Zweck |
+|---|---|
+| [workflow/CONTENT-MANAGEMENT-WORKFLOW.md](workflow/CONTENT-MANAGEMENT-WORKFLOW.md) | Pages and posts from draft to publication / Seiten und Beiträge vom Entwurf bis zur Veröffentlichung |
+| [workflow/MEDIA-UPLOAD-WORKFLOW.md](workflow/MEDIA-UPLOAD-WORKFLOW.md) | Upload paths, validation, delivery / Upload-Wege, Prüfung, Auslieferung |
+| [workflow/API-INTEGRATION-WORKFLOW.md](workflow/API-INTEGRATION-WORKFLOW.md) | Using the JSON API and adding plugin routes / JSON-API nutzen und Plugin-Routen anlegen |
+| [workflow/MARKETPLACE-WORKFLOW.md](workflow/MARKETPLACE-WORKFLOW.md) | Installing and publishing plugins and themes / Plugins und Themes installieren und veröffentlichen |
+| [workflow/UPDATE-DEPLOYMENT-WORKFLOW.md](workflow/UPDATE-DEPLOYMENT-WORKFLOW.md) | Update, manual deployment, rollback / Update, manuelles Deployment, Rückfall |
+
+---
+
+## Status, releases and audits | Stand, Releases und Audits
+
+**English**
+
+Version `4.2.24` (2026-12-13) only changes documentation; the feature state is 4.2.23. Schema `v27` has been unchanged since 4.2.0, which introduced the Community module. Changes per release are in [../Changelog.md](../Changelog.md); release packages and their notes are in `RELEASE/`. Audit reports live in `DOC_PLAN/audit/`, outside the public documentation.
+
+**Deutsch**
+
+Version `4.2.24` (13.12.2026) ändert nur Dokumentation; der Funktionsstand ist 4.2.23. Das Schema `v27` ist seit 4.2.0 unverändert, mit dem das Community-Modul kam. Änderungen je Release stehen in [../Changelog.md](../Changelog.md), Release-Pakete und ihre Hinweise unter `RELEASE/`. Prüfberichte liegen unter `DOC_PLAN/audit/`, außerhalb der öffentlichen Dokumentation.
+
+| Document / Dokument | Purpose / Zweck |
+|---|---|
+| [core/STATUS.md](core/STATUS.md) | Release state, open items / Release-Stand, offene Punkte |
+| [../Changelog.md](../Changelog.md) | Changes per release / Änderungen je Release |
+| [admin/community/README.md](admin/community/README.md) | Community module (4.2.0): administration, permissions, privacy, moderation |
+| [admin/security/SECURITY-AUDIT.md](admin/security/SECURITY-AUDIT.md) | Runtime security check `/admin/security-audit` |
+| [DOC_PLAN/audit/README.md](../DOC_PLAN/audit/README.md) | Audit overview / Übersicht der Prüfberichte |
+| [AUDIT-KATALOG-4.2.0.md](../DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md) | Audit catalogue 4.2.0 (work package n is version 4.2.n) / Audit-Katalog 4.2.0 |
+| [GESAMTAUDIT-2026-10-14.md](../DOC_PLAN/audit/audit_2026-10-14/GESAMTAUDIT-2026-10-14.md) | Full audit 2026-10-14 (security, speed, mass requests, functions, references, GUI) |
+| [FOLGEAUDIT-2026-11-08.md](../DOC_PLAN/audit/audits/FOLGEAUDIT-2026-11-08.md) | Follow-up audit 3.5.6 → 4.0.0 |
+| [RELEASEAUDIT-2026-11-15_4.1.0.md](../DOC_PLAN/audit/audits/RELEASEAUDIT-2026-11-15_4.1.0.md) | Release audit 4.1.0 |
+
+---
+
+## Further admin documents | Weitere Admin-Dokumente
 
 **English** / **Deutsch**
 
-Complete list of all documents not linked above (area READMEs link their sub-pages as well). / Vollständige Liste aller Dokumente, die oben nicht einzeln verlinkt sind (die Bereichs-READMEs verlinken ihre Unterseiten zusätzlich).
+Admin pages not listed above; the area READMEs link them as well. / Admin-Seiten, die oben nicht einzeln stehen; die Bereichs-READMEs verlinken sie zusätzlich.
 
 **`admin/ai/`**
 
@@ -327,69 +432,3 @@ Complete list of all documents not linked above (area READMEs link their sub-pag
 - [admin/users-groups/GROUPS.md](admin/users-groups/GROUPS.md): Admin, Gruppen
 - [admin/users-groups/USERS.md](admin/users-groups/USERS.md): Admin, Benutzer
 
-**`assets/`**
-
-- [assets/carbon/README.md](assets/carbon/README.md): Carbon
-- [assets/cron/README.md](assets/cron/README.md): Cron Library (poliander/cron 3.3.1)
-- [assets/css/README.md](assets/css/README.md): Interne CSS-Assets
-- [assets/dompurify/README.md](assets/dompurify/README.md): DOMPurify
-- [assets/editorjs/README.md](assets/editorjs/README.md): Editor.js
-- [assets/htmlpurifier/README.md](assets/htmlpurifier/README.md): HTMLPurifier
-- [assets/images/README.md](assets/images/README.md): Interne Bild-Assets
-- [assets/js/README.md](assets/js/README.md): Interne JavaScript-Assets
-- [assets/ldaprecord/README.md](assets/ldaprecord/README.md): LdapRecord
-- [assets/mailer/README.md](assets/mailer/README.md): Symfony Mailer
-- [assets/melbahja-seo/README.md](assets/melbahja-seo/README.md): melbahja-seo
-- [assets/mime/README.md](assets/mime/README.md): Symfony Mime
-- [assets/photoswipe/README.md](assets/photoswipe/README.md): PhotoSwipe
-- [assets/php-jwt/README.md](assets/php-jwt/README.md): firebase/php-jwt
-- [assets/psr/README.md](assets/psr/README.md): PSR-Interfaces
-- [assets/suneditor/README.md](assets/suneditor/README.md): SunEditor
-- [assets/tabler/README.md](assets/tabler/README.md): Tabler Core
-- [assets/tntsearch/README.md](assets/tntsearch/README.md): TNTSearch
-- [assets/translation/README.md](assets/translation/README.md): Symfony Translation
-- [assets/twofactorauth/README.md](assets/twofactorauth/README.md): RobThree TwoFactorAuth
-- [assets/webauthn/README.md](assets/webauthn/README.md): lbuchs/WebAuthn
-
-**`audit/`**
-
-- [audit/audits/RELEASEAUDIT-2026-11-15_4.1.0.md](../DOC_PLAN/audit/audits/RELEASEAUDIT-2026-11-15_4.1.0.md): Release-Prüfung 4.1.0
-- [audit/audits/FOLGEAUDIT-2026-11-09.md](../DOC_PLAN/audit/audits/FOLGEAUDIT-2026-11-09.md): Folgeaudit 2026-11-09
-- [audit/audits/FOLGEAUDIT-2026-11-12.md](../DOC_PLAN/audit/audits/FOLGEAUDIT-2026-11-12.md): Folgeaudit 2026-11-12
-- [audit_2026-10-14/FOLGEAUDIT-FUNKTIONEN-2026-10-14.md](../DOC_PLAN/audit/audit_2026-10-14/FOLGEAUDIT-FUNKTIONEN-2026-10-14.md): 365CMS, Gesamtaudit 2026-10-14 | Funktionen und Verweise
-- [audit_2026-10-14/FOLGEAUDIT-BARRIEREFREIHEIT-2026-10-14.md](../DOC_PLAN/audit/audit_2026-10-14/FOLGEAUDIT-BARRIEREFREIHEIT-2026-10-14.md): 365CMS, Gesamtaudit 2026-10-14 | GUI und Barrierefreiheit
-- [audit_2026-10-14/FOLGEAUDIT-PERFORMANCE-2026-10-14.md](../DOC_PLAN/audit/audit_2026-10-14/FOLGEAUDIT-PERFORMANCE-2026-10-14.md): 365CMS, Gesamtaudit 2026-10-14 | Geschwindigkeit und Massenanfragen
-- [audit_2026-10-14/FOLGEAUDIT-PRUEFKATALOG-2026-10-14.md](../DOC_PLAN/audit/audit_2026-10-14/FOLGEAUDIT-PRUEFKATALOG-2026-10-14.md): 365CMS, Gesamtaudit 2026-10-14 | Prüfkatalog und Methodik
-- [audit_2026-10-14/FOLGEAUDIT-SICHERHEIT-2026-10-14.md](../DOC_PLAN/audit/audit_2026-10-14/FOLGEAUDIT-SICHERHEIT-2026-10-14.md): 365CMS, Gesamtaudit 2026-10-14 | Sicherheit
----
-
-## Task shortcuts | Direktlinks für häufige Aufgaben
-
-**English**
-
-Common tasks and the document that should be opened first.
-
-**Deutsch**
-
-Häufige Aufgaben und das Dokument, das zuerst geöffnet werden sollte.
-
-| Task / Aufgabe | Document / Dokument |
-|---|---|
-| First install | [INSTALLATION.md](INSTALLATION.md) |
-| Admin overview | [admin/README.md](admin/README.md) |
-| Media management | [admin/media/README.md](admin/media/README.md) |
-| Member area | [member/README.md](member/README.md) |
-| Login / reset / registration branding | [admin/themes-design/CMS-LOGINPAGE.md](admin/themes-design/CMS-LOGINPAGE.md) |
-| Secure uploads | [admin/media/MEDIA.md](admin/media/MEDIA.md) |
-| Plugin development | [plugins/LEITFADEN.md](plugins/LEITFADEN.md) → [plugins/PLUGIN-DEVELOPMENT.md](plugins/PLUGIN-DEVELOPMENT.md) |
-| Theme development | [theme/LEITFADEN.md](theme/LEITFADEN.md) → [theme/THEME-DEVELOPMENT.md](theme/THEME-DEVELOPMENT.md) |
-| Hooks | [core/HOOKS-REFERENCE.md](core/HOOKS-REFERENCE.md) |
-| Security (CSRF / XSS) | [core/SECURITY.md](core/SECURITY.md) |
-| Asset status | [assets/README.md](assets/README.md) |
-| AI services concept | [ai/AI-SERVICES.md](ai/AI-SERVICES.md) |
-| Status / known gaps | [core/STATUS.md](core/STATUS.md) |
-| System status | [core/STATUS.md](core/STATUS.md) |
-| Mail / SMTP / Graph | [admin/system-settings/MAIL.md](admin/system-settings/MAIL.md) |
-| Enable / disable modules | [admin/system-settings/MODULES.md](admin/system-settings/MODULES.md) |
-| Plugin marketplace | [plugins/PLUGIN-MARKETPLACE.md](plugins/PLUGIN-MARKETPLACE.md) |
-| Update / deployment | [admin/system-settings/UPDATES.md](admin/system-settings/UPDATES.md) |

@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Monitoring, Cron & Benachrichtigungen
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 > **Routen:** `/admin/monitor-response-time`, `/admin/monitor-cron-status`, `/admin/monitor-disk-usage`, `/admin/monitor-scheduled-tasks`, `/admin/monitor-health-check`, `/admin/monitor-email-alerts`, `/admin/monitor-warnings` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_system_info`
 
 ## English (summary)
@@ -29,7 +29,7 @@ The monitoring pages are tiles in the category *Monitore*: on the **Website-Zust
 | `monitor_alert_email` | leer (Admin-E-Mail) | Empfänger |
 | `monitor_response_threshold_ms` | 800 | Alarm bei langsamer Antwort |
 | `monitor_disk_threshold_percent` | 85 | Alarm bei Speicherbelegung |
-| `monitor_health_endpoint_enabled` / `_path` | aus / `/health` | Health-Endpunkt mitprüfen. Seit 3.4.12 stellt der Core `GET /health` bereit (JSON `status`/`database`, nur bei aktivierter Option, sonst 404); ein abweichender Pfad muss vom Webserver oder einem Plugin bereitgestellt werden |
+| `monitor_health_endpoint_enabled` / `_path` | aus / `/health` | Health-Endpunkt mitprüfen. Seit 3.4.12 stellt der Core `GET /health` bereit (JSON `status`/`database` mit den Werten `ok` oder `error`, HTTP 200 bzw. 503; bei abgeschalteter Option 404, außer die Datenbank ist nicht erreichbar); ein abweichender Pfad muss vom Webserver oder einem Plugin bereitgestellt werden |
 | `security_email_notifications_enabled` | aus | Sicherheitsalarme |
 | `security_alert_bruteforce_threshold` | 15 | fehlgeschlagene Logins im Fenster |
 | `security_alert_antispam_threshold` | 10 | Anti-Spam-Ablehnungen im Fenster |
@@ -61,14 +61,14 @@ Optionen: `--task=<all|mail-queue|hourly|daily|feeds|cms_cron_…>`, `--limit=1.
 | Task | Hook | Was passiert (Core) |
 |---|---|---|
 | `mail-queue` | `cms_cron_mail_queue` | fällige Mails versenden; stößt standardmäßig auch fällige Hourly-/Daily-Läufe an (`cron.mail_queue_triggers_hourly/daily`) |
-| `hourly` | `cms_cron_hourly` (Zeitplan `0 * * * *`) | Broken-Link-Scan, SEO-Trend-Snapshot, Monitoring-Trend-Snapshot, Sicherheitsalarm-Scan |
-| `daily` | `cms_cron_daily` (Zeitplan `15 2 * * *`) | Sitemap-Bundle neu erzeugen |
-| `feeds` | `cms_cron_feeds` | Feed-Aktualisierung durch Plugins |
+| `hourly` | `cms_cron_hourly` (Zeitplan `0 * * * *`) | Broken-Link-Scan, SEO-Trend-Snapshot, Monitoring-Trend-Snapshot, Sicherheitsalarm-Scan, IndexNow-Übermittlung, Sitemap-Prüfung für live gegangene geplante Beiträge; dazu die Listener der Funktionsbereiche (u. a. Feed-Abruf, Newsletter, Suchindex, Webhook-Zustellung, Ablauf von Inhalten, Medien, Community-Benachrichtigungen) |
+| `daily` | `cms_cron_daily` (Zeitplan `15 2 * * *`) | Sitemap-Bundle neu erzeugen, Löschfristen (`DataRetentionService`), Offsite-Nachholung der Backups und weitere Tagesaufgaben der Funktionsbereiche |
+| `feeds` | `cms_cron_feeds` | Feed-Aktualisierung durch Plugins (der Core-Feed-Abruf hängt an `cms_cron_mail_queue`/`cms_cron_hourly`) |
 | `cms_cron_<name>` | beliebig | eigene Plugin-Hooks |
 
 `run_cron_direct` führt den Lauf im aktuellen Request aus, `run_cron_loopback` ruft `cron.php` per HTTP mit Token auf (prüft damit auch die Erreichbarkeit).
 
-Seit 4.0.0 hält `CronRunnerService` den letzten Lauf in der Einstellungsgruppe `cron` fest: `last_run_at` (Unix-Zeit), `last_run_status` (`ok`/`failed`), `last_run_task` und `last_error` (fehlgeschlagene Schritte bzw. Ausnahmeklasse, max. 300 Zeichen). Ein Lauf gilt als fehlgeschlagen, wenn ein Schritt `success: false` meldet oder eine Ausnahme auftritt.
+Seit 4.0.0 hält `CronRunnerService` den letzten Lauf in der Einstellungsgruppe `cron` fest: `last_run_at` (Unix-Zeit), `last_run_status` (`ok`/`failed`), `last_run_task` und `last_error` (fehlgeschlagene Schritte bzw. Ausnahmeklasse, max. 300 Zeichen). Ein Lauf gilt als fehlgeschlagen, wenn ein Schritt `success: false` meldet oder eine Ausnahme auftritt. Seit 4.2.15 läuft jeder Listener von `cms_cron_hourly` und `cms_cron_daily` einzeln abgesichert: Wirft einer, laufen die übrigen Listener sowie Mail-Warteschlange und Feed-Abruf weiter; der Fehler steht im Log-Kanal `cron`, und der Lauf wird als fehlgeschlagen gemeldet. Seit 4.2.13 zeigt `/admin/monitor-cron-status` die Ursache an, und der Admin-Hinweis „Cron-Lauf fehlgeschlagen“ verlinkt dorthin.
 
 ### Systemhinweise in der Seitenleiste
 

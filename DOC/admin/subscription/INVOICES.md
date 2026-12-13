@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Rechnungen
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** veröffentlicht
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** veröffentlicht
 > **Route:** `/admin/invoices` | **Capability:** `invoices.view` | **CSRF-Aktion:** `admin_invoices`
 
 ## English (summary)
@@ -30,6 +30,7 @@ Legally compliant invoices for German VAT law (§ 14 UStG). An invoice is create
 - **Startnummer** gilt nur für *neue* Kreise (z. B. Übernahme aus einem Altsystem). Ein laufender Kreis zählt nie zurück.
 - **Storno-Rechnungen** haben ein eigenes Format (Standard `ST-{YYYY}-{NNNNN}`). Gleiches Format wie Rechnungen = gemeinsamer Kreis.
 - **Lückenlos:** Sperre auf die Zeile in `invoice_sequences` (`SELECT … FOR UPDATE`), dann Pflichtangaben, PDF, Datei, Rechnungszeile und Zählererhöhung (mit Vergleich des alten Werts) in **einer** Transaktion. Scheitert ein Schritt (z. B. Dompdf), wird alles zurückgerollt und die Datei entfernt; die Nummer bleibt frei. Läuft der Aufruf bereits in einer Transaktion (z. B. im Zahlungsablauf), nutzt der Dienst einen Savepoint.
+- **Gleichzeitige Vergaben (seit 4.2.10):** Die Zeile eines neuen Kreises entsteht vor der Transaktion; gleichzeitige Rechnungen geraten dadurch nicht mehr in einen Deadlock. Innerhalb einer fremden Transaktion (Webhook) legt der erste Beleg die Zeile per Upsert an statt mit einer Lückensperre.
 - **Nie wiederverwendet:** Der Zähler sinkt nie; `UNIQUE (invoice_number)` und `UNIQUE (sequence_key, sequence_number)` sichern zusätzlich in der Datenbank ab. Die Vorschau *Nächste Nummer* vergibt nichts.
 
 ### Pflichtangaben (§ 14 Abs. 4 UStG)

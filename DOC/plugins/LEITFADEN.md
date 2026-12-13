@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Plugin-Entwicklung: Leitfaden Schritt für Schritt
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 
 ## English (summary)
 
@@ -10,7 +10,7 @@ Step-by-step guide for plugin developers: what a plugin is, where every file liv
 
 ### 1. Was ist ein Plugin?
 
-Ein Plugin erweitert 365CMS um eine Funktion, ohne den Core zu ändern: eigene Admin-Seiten, öffentliche Seiten unter eigener Adresse, Reiter im Mitgliederbereich, eigene Tabellen, Einträge in Suche und Sitemap. Es hängt sich dazu an **Hooks** (Aktionen und Filter) und ruft Core-Dienste auf. Plugin-Code läuft mit denselben Rechten wie der Core – deshalb prüft der Core ein Plugin vor der Aktivierung und deaktiviert es selbst, wenn es abstürzt.
+Ein Plugin erweitert 365CMS um eine Funktion, ohne den Core zu ändern: eigene Admin-Seiten, öffentliche Seiten unter eigener Adresse, Reiter im Mitgliederbereich, eigene Tabellen, Einträge in Suche und Sitemap. Es hängt sich dazu an **Hooks** (Aktionen und Filter) und ruft Core-Dienste auf. Plugin-Code läuft mit denselben Rechten wie der Core; deshalb prüft der Core ein Plugin vor der Aktivierung und deaktiviert es selbst, wenn es abstürzt.
 
 ### 2. Wo liegt was?
 
@@ -44,7 +44,7 @@ Kopfkommentar der Startdatei (der Core liest diese Felder):
 
 #### 3.1 Bei jeder Anfrage
 
-Aktive Plugins werden **bei jeder Anfrage** geladen – im Frontend, im Admin, bei API-Aufrufen und im Cron. Deshalb: In der Startdatei nur Konstanten setzen, Klassen einbinden und Hooks anmelden. Die eigentliche Arbeit passiert in den Hook-Funktionen.
+Aktive Plugins werden **bei jeder Anfrage** geladen: im Frontend, im Admin, bei API-Aufrufen und im Cron. Deshalb: In der Startdatei nur Konstanten setzen, Klassen einbinden und Hooks anmelden. Die eigentliche Arbeit passiert in den Hook-Funktionen.
 
 | Schritt | Was der Core tut | Hooks für Ihr Plugin |
 |---|---|---|
@@ -54,10 +54,10 @@ Aktive Plugins werden **bei jeder Anfrage** geladen – im Frontend, im Admin, b
 | 4 | Core ist bereit | **`cms_init`** (hier initialisieren), danach `cms_init_web`, `cms_init_admin`, `cms_init_api` oder `cms_init_cli` |
 | 5 | Routen festlegen | `cms_before_route`, **`register_routes`** (bekommt den Router: eigene Adressen anmelden) |
 | 6 | im Admin: Menü aufbauen | **`cms_admin_menu`** (Admin-Seiten anmelden) |
-| 7 | Seite ausgeben | Frontend: `head`, `before_footer`, `body_end`; Admin: `admin_head`, `admin_body_end`; Mitgliederbereich: `member_dashboard_init`, `member_menu_items` |
+| 7 | Seite ausgeben | Frontend: `head`, `body_start`, `before_footer`, `body_end`; Admin: `admin_head`, `admin_body_end`; Mitgliederbereich: `member_dashboard_init`, `member_menu_items` |
 | 8 | Antwort fertig | `cms_after_route` |
 
-Zeitgesteuerte Arbeit hängt an den Cron-Hooks `cms_cron_hourly` und `cms_cron_daily`.
+Zeitgesteuerte Arbeit hängt an den Cron-Hooks `cms_cron_hourly` und `cms_cron_daily`. Seit 4.2.15 läuft dort jeder Listener einzeln abgesichert: Wirft Ihr Listener, laufen die übrigen weiter, der Cron-Lauf gilt aber als fehlgeschlagen und der Fehler steht im Log-Kanal `cron`.
 
 #### 3.2 Lebenszyklus
 
@@ -282,7 +282,7 @@ Zustandsänderungen nur per POST, nie per GET-Link.
 #### Öffentliche Adressen
 
 - Im Hook `register_routes`: `$router->addRoute('GET', '/pfad/:name', $callback)`. Platzhalter `:name` passt auf Buchstaben, Ziffern, `_` und `-` und wird als Argument übergeben; `:year` nur auf vier Ziffern, `:month`/`:day` auf ein bis zwei Ziffern.
-- Die Seite im Theme-Rahmen ausgeben: `ThemeManager::instance()->render('page', ['page' => [...]])` – dann passen Kopf, Fuß, CSP und SEO automatisch.
+- Die Seite im Theme-Rahmen ausgeben: `ThemeManager::instance()->render('page', ['page' => [...]])`; dann passen Kopf, Fuß, CSP und SEO automatisch.
 - Englische Adressen (`/en/…`): Helfer `cms_plugin_public_language()`, `cms_plugin_public_localized_path()`.
 - Titel und Beschreibung je Seite: `\CMS\Services\SEOService::getInstance()->setRequestMeta(['title' => …, 'description' => …])`.
 
@@ -313,7 +313,7 @@ Zustandsänderungen nur per POST, nie per GET-Link.
 - Admin: Hooks `admin_head` und `admin_body_end`.
 - Adresse der eigenen Dateien: `/plugins/<slug>/assets/…`.
 - Klassennamen mit Plugin-Präfix (`.hallo-welt-karte`), keine allgemeinen Klassen wie `.card` überschreiben.
-- Keine Inline-Skripte ohne Nonce, keine `onclick=`-Attribute (CSP). Für einfache Rückfragen das Core-Attribut `data-cms-confirm="Wirklich löschen?"` nutzen.
+- Keine Inline-Skripte ohne Nonce, keine `onclick=`-Attribute und keine `style`-Attribute (CSP ohne `'unsafe-inline'`; per JavaScript gesetzte `style`-Attribute blockiert der Browser immer, Werte per `element.style.setProperty()` setzen). Für einfache Rückfragen das Core-Attribut `data-cms-confirm="Wirklich löschen?"` nutzen.
 
 #### Suche, Sitemap, Datenschutz
 
@@ -321,7 +321,7 @@ Zustandsänderungen nur per POST, nie per GET-Link.
 |---|---|---|
 | Treffer in der Website-Suche | Filter `search_results` | Treffer mit `title`, `url`, optional `excerpt`, `_type`, `date` anhängen |
 | Adressen in der Sitemap | Filter `cms_sitemap_entries` | Einträge `['url' => 'pfad', 'lastmod' => …]` anhängen, nur indexierbare Seiten |
-| DSGVO-Auskunft | Aktion `dsgvo_export_data` | Daten des Kontos `$userId` zur Auskunft beitragen |
+| DSGVO-Auskunft | Aktion `dsgvo_export_data`, Filter `cms_member_export_data` | Daten des Kontos `$userId` zur Auskunft (Admin) bzw. Selbstauskunft unter `/member/privacy` beitragen |
 | DSGVO-Löschung | Aktion `dsgvo_delete_data` | Daten des Kontos löschen, bevor das Konto gelöscht wird |
 | Aufräumen nach Frist | Aktion `cms_cron_daily` | alte Zeilen eigener Tabellen löschen |
 
@@ -332,7 +332,7 @@ Alle Hooks mit Argumenten: [../core/HOOKS-REFERENCE.md](../core/HOOKS-REFERENCE.
 - **Sicherheitsscan beim Aktivieren:** Jede PHP-Datei des Plugins muss fehlerfrei sein und darf die Funktionen `eval`, `exec`, `shell_exec`, `system`, `passthru`, `popen`, `proc_open` und `pcntl_exec` nicht aufrufen. Methodenaufrufe wie `$pdo->exec()` sind erlaubt. Ein Treffer bricht die Aktivierung mit Datei und Funktionsname ab.
 - **Absturzschutz:** Wirft die Startdatei beim Laden einen Fehler, deaktiviert der Core das Plugin und protokolliert den Grund.
 - **Rechte:** Admin-Seiten nur für Administratoren; jede schreibende Aktion prüft Capability **und** CSRF-Token auf dem Server.
-- **CSP:** wie bei Themes – Skripte in Dateien, Nonce für unvermeidbare Inline-Blöcke (`Security::instance()->nonceAttr()`).
+- **CSP:** wie bei Themes: Skripte in Dateien, Nonce für unvermeidbare Inline-Blöcke (`Security::instance()->nonceAttr()`), keine `style`-Attribute ([../theme/THEME-DEVELOPMENT.md §5](../theme/THEME-DEVELOPMENT.md#5-sicherheit--csp)).
 - **Ausgaben maskieren:** `htmlspecialchars($wert, ENT_QUOTES, 'UTF-8')` bzw. `esc_html()`, `esc_attr()`, `esc_url()` für alles, was aus Anfrage oder Datenbank kommt.
 - **Eingaben prüfen:** `$_POST`/`$_GET`-Werte können Arrays sein; vor der Verarbeitung mit `is_string()` prüfen und in der Länge begrenzen.
 

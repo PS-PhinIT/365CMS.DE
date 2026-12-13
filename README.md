@@ -1,281 +1,274 @@
 <div align="center">
 
-<img src="https://365cms.de/assets/images/LOGO_365CMS-wo_Text-75px.png" />
+<img src="https://365cms.de/assets/images/LOGO_365CMS-wo_Text-75px.png" alt="365CMS logo" width="75" />
 
 # 365CMS
 
-**A modern, framework-less, security-first PHP 8.4+ CMS & Portal Platform.**  
-*Zero bloat. Full enterprise security. All-in-one core (Forms, Newsletter, Knowledgebase, Downloads & Feeds).*
+**Self-hosted PHP CMS for websites, blogs and member portals.**<br>
+No framework, no build step, no Composer run on the server.
 
-[![Version](https://img.shields.io/badge/Version-4.2.23%20Stable-blue?style=flat-square)](https://github.com/DEIN-USER/365CMS/releases)
-[![PHP Version](https://img.shields.io/badge/PHP-8.4.1%2B-777BB4?style=flat-square&logo=php&logoColor=white)](https://www.php.net/)
-[![Database](https://img.shields.io/badge/MySQL%20%2F%20MariaDB-PDO%20(v26)-4479A1?style=flat-square&logo=mysql&logoColor=white)](#requirements)
-[![Security](https://img.shields.io/badge/Security-CSP%20%7C%20Trusted%20Types%20%7C%20WebAuthn-success?style=flat-square)](#core-capabilities)
-[![Website](https://img.shields.io/badge/Website-365cms.de-0ea5e9?style=flat-square)](https://365cms.de/)
-[![License](https://img.shields.io/badge/License-AGPL--3.0--or--later-orange?style=flat-square)](LICENSE)
+[![Version](https://img.shields.io/badge/version-4.2.24-2563eb?style=flat-square)](https://github.com/PS-PhinIT/365CMS.DE/releases)
+[![PHP](https://img.shields.io/badge/PHP-8.4.1%2B-777BB4?style=flat-square&logo=php&logoColor=white)](https://www.php.net/)
+[![Database](https://img.shields.io/badge/MySQL%20%7C%20MariaDB-utf8mb4-4479A1?style=flat-square&logo=mysql&logoColor=white)](#requirements)
+[![License](https://img.shields.io/badge/license-AGPL--3.0--or--later-orange?style=flat-square)](LICENSE)
+[![Security](https://github.com/PS-PhinIT/365CMS.DE/actions/workflows/security.yml/badge.svg)](https://github.com/PS-PhinIT/365CMS.DE/actions/workflows/security.yml)
+[![Website](https://img.shields.io/badge/website-365cms.de-0ea5e9?style=flat-square)](https://365cms.de/)
 
-[🌐 Official Website](https://365cms.de/) • [📖 Documentation](DOC/README.md) • [🚀 Quick Start](#quick-start) • [🇩🇪 Deutsche Version](#deutsch)
+[Website](https://365cms.de/) · [Documentation](DOC/README.md) · [Quick start](#quick-start) · [Changelog](Changelog.md) · [Deutsch](#deutsch)
 
 </div>
 
----
-
 <p align="center">
-  <img src="SCREENSHOTS/365CMS-Dashboard_1.png" alt="365CMS Admin Dashboard" width="100%" />
+  <img src="SCREENSHOTS/365CMS-Dashboard_1.png" alt="365CMS admin dashboard" width="100%" />
 </p>
 
-| Posting List | Block Editor (New Post) | Media Library | Website Health |
+| Posts | Block editor | Media library | Site health |
 |:---:|:---:|:---:|:---:|
-| ![365CMS Post List](SCREENSHOTS/365CMS-PostList_1.png) | ![365CMS New Posting](SCREENSHOTS/365CMS-NewPost_1.png) | ![365CMS Mediathek](SCREENSHOTS/365CMS-Medien_1.png) | ![365CMS Website Health](SCREENSHOTS/365CMS-Website-Zustand_1.png) |
+| ![Post list](SCREENSHOTS/365CMS-PostList_1.png) | ![Editing a new post](SCREENSHOTS/365CMS-NewPost_1.png) | ![Media library](SCREENSHOTS/365CMS-Medien_1.png) | ![Site health](SCREENSHOTS/365CMS-Website-Zustand_1.png) |
 
----
+## Contents
 
-## English
+- [What is 365CMS?](#what-is-365cms)
+- [Features](#features)
+- [Requirements](#requirements)
+- [Quick start](#quick-start)
+- [Updating](#updating)
+- [Documentation](#documentation)
+- [Project layout](#project-layout)
+- [Themes and plugins](#themes-and-plugins)
+- [Contributing and tests](#contributing-and-tests)
+- [Reporting security issues](#reporting-security-issues)
+- [License](#license)
+- [Changelog](#changelog)
+- [Deutsch](#deutsch)
 
-### ✨ Why 365CMS?
+## What is 365CMS?
 
-Most traditional CMS platforms either drown in legacy plugin dependencies and bloat or require complex Node.js/Docker build pipelines just to run a website. **365CMS** bridges the gap between lightweight performance and enterprise-grade capabilities:
+365CMS is a content management system written in plain PHP. It runs on ordinary hosting with PHP and MySQL or MariaDB: upload the `CMS/` folder, open the web installer, done. The admin uses native ES modules, so there is no Node.js toolchain and no bundling step.
 
-- ⚡ **Framework-less & High Performance:** Built on clean, modern PHP `8.4.1+` with zero external framework overhead, anonymous lazy sessions (CDN/proxy cacheable), automated OPcache warmup, and native ES modules without a build step.
-- 🔋 **Batteries Included (No Plugin Tax):** Essential portal features ship directly in the core—including a **Form Builder**, **Double-Opt-In Newsletter**, **Knowledgebase & Auto-Linking Glossary**, **Versioned Download Manager**, and **RSS Feed Aggregator**.
-- 🛡️ **Security & Hardening by Default:** Strict Content Security Policy (CSP) with request nonces and **Trusted Types** runtime, authenticated encryption (`XChaCha20-Poly1305`), Passkeys (WebAuthn), TOTP MFA, LDAP/Active Directory, SSRF-protected HTTP client, and an integrated Security Audit suite.
-- 🇪🇺 **Privacy, GDPR & Accessibility Native:** Consent-gated analytics (GA4, GTM, Matomo), local WOFF2 font hosting, automated data retention rules with dry-run previews, GDPR self-export/deletion workflows, and a WCAG 2.1 AA / EN 301 549 accessibility statement generator.
-- 🆕 **New in 4.2.0:** Community forum module (`/forum`, switchable core module, schema `v27`): categories and forums with a permission matrix, topics and posts with Markdown and a visual editor (uploads, drafts, preview), reactions, subscriptions, reports and moderation, search and SEO (structured data), member area and public profile, GDPR export/erasure and retention rules; local captcha service for forms and registration.
-- 🛡️ **New in 4.2.21 (13.12.2026, completes the audit of 4.2.0; 4.2.22 on the same day: saving a legal text also updates its assigned page; 4.2.23: incident timeline block):** audit of 4.2.0 along the twenty work packages of the [audit catalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md); work package *n* is version 4.2.*n*, reports in [`DOC_PLAN/audit/`](DOC_PLAN/audit/README.md), entries in the [Changelog](Changelog.md). Versions 4.2.1 to 4.2.20 ship together with 4.2.21; schema stays `v27`. Legal texts are edited with Editor.js and must be confirmed as reviewed before saving. New Editor.js blocks "Zeitleiste" (timeline, up to 25 entries, six layouts) and, since 4.2.23, "Vorfallsanzeige" (incident timeline for outages, vulnerabilities with CVE/CVSS, maintenance and updates, with frontend filter).
-- 🛠️ **4.1.1 – 4.1.8:** patch releases from the 4.1.0 release audit (security, database/upgrade path, functional fixes, PHP 8.4/8.5 regressions, performance and caching); see [`DOC_PLAN/audit/audits/RELEASEAUDIT-2026-11-15_4.1.0.md`](DOC_PLAN/audit/audits/RELEASEAUDIT-2026-11-15_4.1.0.md).
-- 🆕 **New in 4.1.0:** Microsoft Entra ID single sign-on (OIDC/PKCE), configurable password policy and role-based MFA enforcement, AVIF derivatives with `<picture>` output and a media usage index, four-eyes review with expiring preview links, reusable EditorJS block templates, content expiry & review reminders, S3-compatible offsite backups, outbound webhooks and online payments (Stripe, Mollie). Details: [`Changelog.md`](Changelog.md) · [`DOC/README.md`](DOC/README.md).
-- 🧱 **Modern Editorial Experience:** Powered by a heavily customized **Editor.js** canvas with block-level revisions & diffs, enforced publish checklists, distraction-free focus mode, editorial calendar, native DE/EN content workflows, and optional admin-only AI assistance.
+It is built for people who run a company site, a technical blog or a member portal and do not want to assemble the basics from a dozen plugins. Forms, newsletter, knowledge base, downloads, feed aggregator and a community forum ship in the core. Security measures such as a strict Content Security Policy, passkeys and per-role MFA are part of the core as well.
 
----
+Current version: **4.2.24**, released `2026-12-13`. Release 4.2.24 updates README, documentation and changelog; the code is the same as in 4.2.23.
 
-### 📊 Key Facts & Architecture
+## Features
 
-| Key Fact | Details |
-| :--- | :--- |
-| **Core Version** | `4.2.23` ([`CMS/core/Version.php`](CMS/core/Version.php), released `2026-12-13`, status `stable`) |
-| **PHP Requirement** | `8.4.1+` enforced (`CMS\Version::MIN_PHP`, `CMS_MIN_PHP_VERSION`) |
-| **Database** | MySQL `8.0+` / MariaDB `10.6+` via PDO (`utf8mb4`), table prefix `cms_`, schema `v26` (90 tables) |
-| **Architecture** | Modular DI container (`CMS\Container`), specialized routers (`Web`, `Admin`, `Member`, `API`, `CLI`), event-driven hooks |
-| **Frontend & Admin UI** | Tabler-based responsive admin shell, zero-build ES modules (`admin-shell/`, `post-editor/`, `editor-blocks/`), local WOFF2 fonts |
-| **Shipped Theme & Plugin** | `cms-default` (*Meridian CMS Default*) & `cms-importer` (*WordPress XML Importer*) |
-| **Quality Assurance** | Automated test suites without database + CI security scanning |
+### Content and editor
 
----
+- Pages and posts in a customised [Editor.js](https://editorjs.io/) editor with more than 30 block types: columns, accordion, code tabs, Mermaid diagrams, tables, galleries, forms, downloads, reusable blocks and more. SunEditor remains available as a legacy option.
+- **Timeline** block (Zeitleiste): up to 25 entries with text, image or video, six layouts. See [TIMELINE.md](DOC/admin/pages-posts/TIMELINE.md).
+- **Incident** block (Vorfallsanzeige): outages, vulnerabilities with CVE and CVSS, maintenance and updates of a provider, up to 50 incidents per block. Visitors filter by severity, type and status. See [INCIDENTS.md](DOC/admin/pages-posts/INCIDENTS.md).
+- Revisions with block diff and restore, a publish checklist (featured image, category, meta description of 120 to 160 characters), four-eyes review with expiring preview links, editorial calendar, scheduled publishing, expiry and review reminders.
+- Media library with WebP and AVIF variants delivered as `<picture>`, usage index, author and licence fields, removal of EXIF and GPS data on upload.
+- Trash for content, media and portal data; ZIP export and import of content between installations.
 
-### 🚀 Core Capabilities
+### Portal features in the core
 
-| Area | Current Runtime Capabilities |
-| :--- | :--- |
-| **Content & Editorial** | Pages, posts, **Editor.js** blocks (SunEditor legacy fallback), block-level revisions with visual diff & restore, enforced publish checklists (featured image, category, 120–160 char meta description), focus mode, editorial calendar with drag & drop, scheduled publishing, native **DE/EN** localization, hub sites, interactive site tables, and automatic TOC. |
-| **Built-in Portal Modules** | **Forms** (15 field types, spam protection, private file uploads, CSV export), **Newsletter** (double opt-in, templates, segments, cron batch sending, RFC 8058 one-click unsubscribe), **Knowledgebase** (glossary with automatic content linking & tooltips, CSV packages), **Downloads** (versioning, IP rate limiting, private storage delivery), and **Feed Aggregator** (OPML import/export, hourly digests). |
-| **Administration & MultiSites** | Customizable sidebar profiles (*Classic*, *Structured*, or drag-and-drop *Custom Layout* with JSON import/export), **MultiSites** admin context switcher (per-domain accent colors, plugin assignment, custom menus; presentation only, no separation of data or rights), tile-based configuration pages, and live administrator system notices (cron, backups, updates). |
-| **Member Area (`/member`)** | Self-service dashboard, rich profile editor, security center (Passkeys/WebAuthn, TOTP MFA with backup codes, active session & API token revocation), private media storage, internal messaging, notifications, favorites, subscriptions, GDPR data export, and plugin sections. |
-| **SEO & Legal Compliance** | Dynamic XML sitemaps (posts, pages, images, news, plugins, glossary), IndexNow API integration, 301 redirect manager & 404 monitor, Schema.org JSON-LD, consent-gated analytics (GA4, GTM, Matomo, Meta Pixel), cookie manager, legal text generator (Imprint, Privacy, Accessibility), and automated data retention rules. |
-| **Security & Hardening** | Per-action CSRF tokens, granular RBAC capability matrix, CSP with nonces & **Trusted Types** DOM sanitizer, IP & account-level login throttling, TOTP MFA, WebAuthn/Passkeys, LDAP/Active Directory authentication, encrypted backups (`libsodium` / `XChaCha20-Poly1305`), private storage outside web root (`CMS_PRIVATE_PATH`), and comprehensive audit logging. |
-| **Admin-Only AI (Optional)** | Block-by-block Editor.js translation and SEO metadata generation with strict provider allowlists, SSRF protection, and atomic daily/monthly token quotas. *Strictly admin-only—zero public AI routes or automatic publishing.* |
-| **Operations & Extensions** | 6-step web installer, CLI & web cron runner (`cron.php`), SMTP & Microsoft Graph OAuth2 mail queue, ZIP content import/export (`365cms-content-exchange`), SHA-256-verified plugin/theme marketplace, and incremental schema migrations. |
+| Module | What it does |
+|:---|:---|
+| Forms | Form builder with 15 field types, spam protection, private file uploads, CSV export |
+| Newsletter | Double opt-in, templates, segments, batch sending via cron, one-click unsubscribe (RFC 8058) |
+| Knowledge base | Glossary with automatic linking and tooltips in posts and pages, CSV packages |
+| Downloads | Versions, delivery from private storage, rate limit per IP, statistics |
+| Feed aggregator | RSS sources, OPML import and export, email digests |
+| Community | Forum with categories, permission matrix, moderation, reactions, subscriptions, search (optional module, off by default) |
+| Member area | `/member` with profile, security settings, private media, messages, notifications, GDPR export |
+| Payments | Orders and invoices with Stripe and Mollie |
 
----
+### Security
 
-### 📋 Requirements
+- Content Security Policy with per-request nonces and Trusted Types, CSRF tokens per action
+- Roles with a capability matrix, login throttling per IP and per account, configurable password policy with history
+- TOTP, passkeys (WebAuthn) and MFA enforcement per role
+- Sign-in through LDAP / Active Directory or Microsoft Entra ID (OIDC with PKCE)
+- Secrets and backups encrypted with libsodium (XChaCha20-Poly1305), private storage outside the web root
+- Outbound HTTP with SSRF checks, audit log, built-in security audit page, local captcha without third-party services
 
-- **PHP:** `8.4.1+` with extensions `pdo`, `pdo_mysql`, `mbstring`, `json`, `openssl`, `curl`, `gd`, `zip`, `fileinfo`
-- **Database:** MySQL `8.0+` or MariaDB `10.6+` (`utf8mb4` via PDO)
-- **Web Server:** Apache 2.4 (`mod_rewrite` + `.htaccess`) or Nginx (`try_files` + security location blocks) serving `CMS/`
-- **Filesystem Permissions:** Writable directories for `config/`, `uploads/`, `cache/`, `logs/`, `backups/`, and `private/` (or custom paths via `CMS_BACKUP_PATH` / `CMS_PRIVATE_PATH`)
+### Performance
 
----
+- No framework bootstrap; anonymous GET requests start a session only when one is needed
+- OPcache warmup after deployments
+- Block assets load only on pages that use the block
+- Search index with stemming for 11 languages; keyset pagination in the forum
 
-### ⚡ Quick Start
+### Languages
 
-1. **Deploy Runtime:** Upload the contents of [`CMS/`](CMS/) to your web root (or configure your virtual host document root to point directly to `CMS/`).
-2. **Run Web Installer:** Open `https://your-domain.tld/install.php` in your browser and complete the 6-step wizard (system check, database connection, site & core modules, admin sidebar profile, administrator account, completion).
-3. **Automatic Lockdown:** The installer generates cryptographic keys (`AUTH_KEY`, `CMS_ENCRYPTION_KEY`), writes `CMS/config/app.php`, initializes schema `v26`, and locks itself automatically.
-4. **Initial Setup:** Log in at `/cms-login`, open `/admin`, and configure mail delivery (SMTP / Microsoft Graph), backup storage (`CMS_BACKUP_PATH`), and run the **Security Audit** (`/admin/security-audit`).
-5. **Schedule Cron:** Set up a recurring cron job (recommended: every 5–15 minutes or hourly) for mail queues, digests, search indexing, and data retention:
-   ```bash
-   php /path/to/CMS/cron.php --task=all
-   ```
+- German and English content per page and post (own title, slug and text), English routes under `/en/`
+- Translation status page; optional AI translation that only creates a preview
+- Admin interface in German and English
 
-> **Production Security Note:** Never ship installation-specific directories (`config/`, `uploads/`, `cache/`, `logs/`, `backups/`, `private/`) in release archives. See [`DOC/INSTALLATION.md`](DOC/INSTALLATION.md) for Nginx configuration snippets, permission hardening, and production checklists.
+### Extensibility
 
----
+- Themes and plugins with action and filter hooks; a WordPress XML importer is included
+- Marketplace for plugins and themes; packages come from allowlisted hosts and are checked against SHA-256
+- JSON API, outbound webhooks, S3-compatible offsite backups
 
-### 🏗️ Repository & Runtime Architecture
+### Administration
 
-```text
-365CMS/
-├── CMS/                  # Productive application runtime (point web root here)
-│   ├── admin/            # Backend entry points, domain modules, views & settings tabs
-│   ├── assets/           # CSS, zero-build ES modules, local WOFF2 fonts & vendor libraries
-│   ├── config/           # Configuration template (app.php) & media settings
-│   ├── core/             # Bootstrap, DI container, routers, services, auth & schema (v26)
-│   ├── includes/         # Global helpers & WordPress compatibility layer
-│   ├── install/          # 6-step web installer & CLI/Web database updater
-│   ├── lang/             # UI localization catalogs (de.yaml, en.yaml)
-│   ├── member/           # Frontend member portal (/member)
-│   ├── plugins/          # Installed plugins (ships with cms-importer)
-│   └── themes/           # Installed themes (ships with cms-default / Meridian)
-├── DOC/                  # Comprehensive bilingual documentation & audit reports
-├── RELEASE/              # Official release ZIPs (-full, -update) & SHA-256 checksums
-└── SCREENSHOTS/          # UI & dashboard screenshots
+- Sidebar profiles (classic, structured or custom with JSON import and export)
+- MultiSites switcher with accent colour, plugin assignment and menus per site. This is presentation only, with no separation of data or rights.
+- SEO: XML sitemaps, IndexNow, redirects and 404 monitor, schema.org JSON-LD
+- Privacy: consent-gated analytics (GA4, GTM, Matomo, Meta Pixel), cookie manager, retention rules with dry run, GDPR export and erasure, generator for legal texts and the accessibility statement
+- Operations: cron runner, mail queue via SMTP or Microsoft Graph, backups, update center
+- Optional AI assistance for admins (translation, drafts, SEO metadata) with provider allowlist and quotas; no public AI routes, nothing is published automatically
+
+## Requirements
+
+| Component | Requirement |
+|:---|:---|
+| PHP | PHP `8.4.1+`, enforced at startup. Extensions: `pdo_mysql`, `mbstring`, `json`, `openssl`; for some features `curl`, `gd`, `zip`, `fileinfo`, `intl`; `sodium` recommended |
+| Database | MySQL or MariaDB via PDO, `utf8mb4`. Recommended: MySQL 8.0+ or MariaDB 10.6+ (the installer does not check the version) |
+| Web server | Apache 2.4 with `mod_rewrite`, or Nginx with `try_files` and the rules from [INSTALLATION.md](DOC/INSTALLATION.md) |
+| File system | Write access to `config/`, `uploads/`, `cache/`, `logs/`, `backups/`, `private/` |
+| Cron | At least hourly |
+
+## Quick start
+
+**1. Get the code.** Clone the repository or download a full package (`365CMS-<version>-full.zip`) from [Releases](https://github.com/PS-PhinIT/365CMS.DE/releases) or [`RELEASE/`](RELEASE/).
+
+```bash
+git clone https://github.com/PS-PhinIT/365CMS.DE.git
 ```
 
----
+**2. Point the web root to `CMS/`**, or upload the contents of `CMS/` to your web root.
 
-### 📚 Documentation
+**3. Run the installer** at `https://example.com/install.php`. It has six steps: system check, database, site and core modules, admin sidebar profile, administrator account, finish. The installer writes `config/app.php` with generated keys, creates database schema `v27` (118 tables) and locks itself with `config/install.lock`.
 
-| Topic | Link |
-| :--- | :--- |
-| **Documentation Hub & Index** | [`DOC/README.md`](DOC/README.md) · [`DOC/INDEX.md`](DOC/INDEX.md) |
-| **Installation & Server Hardening** | [`DOC/INSTALLATION.md`](DOC/INSTALLATION.md) |
-| **Architecture & Core Services** | [`DOC/core/ARCHITECTURE.md`](DOC/core/ARCHITECTURE.md) · [`DOC/core/SERVICES.md`](DOC/core/SERVICES.md) · [`DOC/DEVLIST.md`](DOC/DEVLIST.md) |
-| **Database Schema & Hooks** | [`DOC/core/DATABASE-SCHEMA.md`](DOC/core/DATABASE-SCHEMA.md) · [`DOC/core/HOOKS-REFERENCE.md`](DOC/core/HOOKS-REFERENCE.md) |
-| **Admin Guide & Menu Profiles** | [`DOC/admin/GUIDE.md`](DOC/admin/GUIDE.md) · [`DOC/admin/ADMIN-MENU.md`](DOC/admin/ADMIN-MENU.md) |
-| **Plugin & Theme Development** | [`DOC/plugins/PLUGIN-DEVELOPMENT.md`](DOC/plugins/PLUGIN-DEVELOPMENT.md) · [`DOC/theme/THEME-DEVELOPMENT.md`](DOC/theme/THEME-DEVELOPMENT.md) |
-| **Operational Workflows** | [`DOC_PLAN/`](DOC_PLAN/) |
-| **Security & Audit Reports** | [`DOC/core/SECURITY.md`](DOC/core/SECURITY.md) · [`DOC_PLAN/audit/README.md`](DOC_PLAN/audit/README.md) |
-| **Releases & Changelog** | [`RELEASE/README-4.2.23.md`](RELEASE/README-4.2.23.md) · [`RELEASE/README-4.2.23.md`](RELEASE/README-4.2.23.md) · [`RELEASE/README-4.2.22.md`](RELEASE/README-4.2.22.md) · [`RELEASE/README-4.2.21.md`](RELEASE/README-4.2.21.md) · [`RELEASE/README-4.2.0.md`](RELEASE/README-4.2.0.md) · [`Changelog.md`](Changelog.md) |
-| **Roadmap 4.2.0 / 4.3.0 / 4.4.0** | [Community module (4.2.0, schema `v27`)](DOC_PLAN/v4.2/README.md) · [CLI & alerting (4.3.0, specification)](DOC_PLAN/v4.3/README.md) · [Content platform (4.4.0)](DOC_PLAN/v4.4/README.md) · [`DOC/DEVLIST.md`](DOC/DEVLIST.md) |
-| **Community Guidelines** | [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) |
+**4. Log in** at `/cms-login`, open `/admin`, set up mail delivery and backups, then run the security audit at `/admin/security-audit`.
 
----
+**5. Add a cron job** for mail queue, digests, search index and retention rules:
 
-### 🤝 Contributing & Security Policy
+```bash
+*/15 * * * * php /path/to/CMS/cron.php --task=all
+```
 
-- **Contributing:** Keep pull requests focused, document behavioral changes in [`DOC/`](DOC/) and [`Changelog.md`](Changelog.md), and run both `php -l` and the test suite before opening a PR. Please adhere to our [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
-- **Security Disclosures:** Please report security vulnerabilities **privately** to the maintainers instead of publishing exploit details in public issues.
+> [!IMPORTANT]
+> Nginx ignores `.htaccess`. Block `config/`, `private/`, `logs/` and `backups/` yourself; the rules are in [INSTALLATION.md](DOC/INSTALLATION.md).
 
-### ⚖️ License
+## Updating
 
-365CMS is licensed under the **GNU Affero General Public License v3.0 or later** (`AGPL-3.0-or-later`, full text in [`LICENSE`](LICENSE)). The licence follows the bundled third-party components: `poliander/cron` is GPL-3.0-or-later, so the whole work must be distributed under GPL-3.0-compatible terms. You may use, modify and distribute 365CMS, also commercially, as long as you pass on the source code under the same licence; if you run a **modified** version as a website, you must offer its source code to your users (AGPL §13). Bundled components keep their own licences (MIT, BSD, ISC, Apache-2.0, LGPL, SIL OFL); list and licence texts: [`CMS/THIRD-PARTY-NOTICES.md`](CMS/THIRD-PARTY-NOTICES.md) and `CMS/licenses/`. Versions up to 4.2.0 were published under different terms (root: MIT, `CMS/LICENSE`: source-available, no-resale).
+**From the admin.** *Admin > Updates* (`/admin/updates`) reads the update manifest `update.json` from 365cms.de, with GitHub as fallback. The updater downloads only from allowlisted hosts, checks the SHA-256 checksum from the manifest and installs only newer versions. `config/`, `uploads/`, `private/`, `backups/`, `logs/` and `cache/` stay untouched. Afterwards run the database update on the same page.
 
----
+**By hand.** Each release in [`RELEASE/`](RELEASE/) consists of:
+
+| File | Content |
+|:---|:---|
+| `365CMS-<version>-update.zip` | Code only, for existing installations |
+| `365CMS-<version>-full.zip` | Complete package for new installations |
+| `365CMS-<version>-SHA256SUMS.txt` | Checksums of both archives |
+| `README-<version>.md` | Release notes and update hints |
+
+```bash
+# in the folder with the downloaded packages
+sha256sum -c --ignore-missing 365CMS-4.2.24-SHA256SUMS.txt
+
+# after copying the new code, in the installation's CMS/ folder
+php update.php --status    # show the database status
+php update.php             # run pending migrations
+```
+
+Packages are not signed at the moment. The updater can verify Ed25519 signatures, but no trust anchor ships, so it checks host, checksum and version. Create a backup before every update. Details: [UPDATES.md](DOC/admin/system-settings/UPDATES.md) and [UPDATE-DEPLOYMENT-WORKFLOW.md](DOC/workflow/UPDATE-DEPLOYMENT-WORKFLOW.md).
+
+## Documentation
+
+| Topic | Where |
+|:---|:---|
+| Overview and index | [DOC/README.md](DOC/README.md) · [DOC/INDEX.md](DOC/INDEX.md) |
+| Installation and server setup | [DOC/INSTALLATION.md](DOC/INSTALLATION.md) |
+| Architecture and services | [ARCHITECTURE.md](DOC/core/ARCHITECTURE.md) · [SERVICES.md](DOC/core/SERVICES.md) |
+| Database schema and hooks | [DATABASE-SCHEMA.md](DOC/core/DATABASE-SCHEMA.md) · [HOOKS-REFERENCE.md](DOC/core/HOOKS-REFERENCE.md) |
+| Security model | [SECURITY.md](DOC/core/SECURITY.md) |
+| Admin guide | [GUIDE.md](DOC/admin/GUIDE.md) · [ADMIN-MENU.md](DOC/admin/ADMIN-MENU.md) |
+| Plugin and theme development | [PLUGIN-DEVELOPMENT.md](DOC/plugins/PLUGIN-DEVELOPMENT.md) · [THEME-DEVELOPMENT.md](DOC/theme/THEME-DEVELOPMENT.md) |
+
+Most documents contain an English and a German part.
+
+## Project layout
+
+```text
+365CMS.DE/
+├── CMS/              application, point the web root here
+│   ├── admin/        admin pages, modules and views
+│   ├── assets/       CSS, ES modules, fonts, bundled libraries
+│   ├── config/       configuration template
+│   ├── core/         bootstrap, container, routers, services, schema
+│   ├── includes/     global helpers
+│   ├── install/      web installer
+│   ├── lang/         UI translations (de.yaml, en.yaml)
+│   ├── member/       member area
+│   ├── plugins/      cms-importer
+│   └── themes/       cms-default
+├── DOC/              documentation
+├── DOC_PLAN/         plans, audits, roadmap
+├── RELEASE/          update and full packages with SHA-256 sums
+└── SCREENSHOTS/
+```
+
+## Themes and plugins
+
+The core ships with one theme and one plugin:
+
+- `cms-default` (Meridian CMS Default), the default theme
+- `cms-importer`, imports WordPress XML exports
+
+Further themes and plugins live in separate repositories that are not public at the moment:
+
+- **PS-PhinIT/365CMS.DE-PhinIT_THEME**: `cms-phinit` (IT blog), `cms-showcase` (product site for 365CMS), `cms-365network`
+- **PS-PhinIT/365CMS.DE-PhinIT_PLUGINS**: among others `cms-marketplace`, `cms-helpdocs`, `cms-verein` and several Microsoft 365 plugins
+
+To build your own, start with [THEME-DEVELOPMENT.md](DOC/theme/THEME-DEVELOPMENT.md) and [PLUGIN-DEVELOPMENT.md](DOC/plugins/PLUGIN-DEVELOPMENT.md).
+
+## Contributing and tests
+
+Pull requests are welcome. Keep them focused, describe changed behaviour in `DOC/` and in [Changelog.md](Changelog.md), and follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+Before you open a pull request, run `php -l` on changed files and the test runner `run-all.php` (69 suites, most of them without a database). The [security workflow](.github/workflows/security.yml) runs Semgrep, Trivy, a PHP lint and all tests against MariaDB 10.11 and MySQL 8.0.
+
+## Reporting security issues
+
+Please do not open public issues for vulnerabilities. Send a private report to **security@365cms.de** with affected version, steps to reproduce and impact. Details and a fallback contact are in [SECURITY.md](.github/SECURITY.md). Security fixes are provided for the latest stable release.
+
+## License
+
+365CMS is licensed under the GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`), see [LICENSE](LICENSE). You may use, change and redistribute it, also commercially, as long as you pass on the source under the same licence. If you run a modified version as a website, you must offer its source code to its users (AGPL section 13).
+
+Bundled components keep their own licences (MIT, BSD, ISC, Apache-2.0, LGPL, SIL OFL); `poliander/cron` is GPL-3.0-or-later, which is why the project as a whole uses the AGPL. List and licence texts: [THIRD-PARTY-NOTICES.md](CMS/THIRD-PARTY-NOTICES.md) and `CMS/licenses/`. Versions up to 4.2.0 were published under different terms.
+
+## Changelog
+
+All changes are listed in [Changelog.md](Changelog.md) (German). Release notes per package are in `RELEASE/README-<version>.md`, for example [README-4.2.24.md](RELEASE/README-4.2.24.md).
+
 ---
 
 <a name="deutsch"></a>
 
-## 🇩🇪 Deutsch
+## Deutsch
 
-### ✨ Warum 365CMS?
+**365CMS** ist ein selbst gehostetes CMS in PHP ohne Framework und ohne Build-Schritt, für Firmenwebsites, Fachblogs und Mitgliederportale. Formulare, Newsletter, Knowledgebase, Downloads, Feed-Aggregator und ein Community-Forum gehören zum Core. Aktuell ist Version **4.2.24** vom 13.12.2026; sie erneuert README, Dokumentation und Changelog, der Code entspricht 4.2.23.
 
-Klassische CMS-Systeme leiden häufig unter aufgeblähten Plugin-Abhängigkeiten, veralteten Sicherheitskonzepten oder komplexen Build-Pipelines (Node.js, Docker, Composer-Zwang auf dem Zielserver). **365CMS** verbindet maximale Performance mit echter Enterprise-Sicherheit und einem vollwertigen Funktionsumfang direkt im Core:
+**Auf einen Blick**
 
-- ⚡ **Frameworkfrei & extrem schnell:** Saubere, moderne PHP-`8.4.1+`-Architektur ohne externen Framework-Overhead, mit Lazy-Sessions für anonyme Besucher (optimal für CDN/Reverse-Proxy-Caching), automatischem OPcache-Warmup und nativen ES-Modulen ohne Build-Schritt.
-- 🔋 **Alles im Core enthalten (keine Plugin-Steuer):** Wichtige Portal-Funktionen sind bereits fest integriert – darunter **Formular-Baukasten**, **Double-Opt-In-Newsletter**, **Knowledgebase & Glossar**, **Download-Manager** sowie ein **RSS-Feed-Aggregator**.
-- 🛡️ **Sicherheit ab Werk (Security-First):** Strikte Content Security Policy (CSP) mit Request-Nonces und **Trusted Types**, authentifizierte Verschlüsselung (`XChaCha20-Poly1305`), Passkeys (WebAuthn), TOTP-MFA, LDAP/Active Directory, SSRF-geschützter HTTP-Client und ein integriertes Sicherheits-Audit.
-- 🇪🇺 **DSGVO- & Barrierefreiheits-nativ:** Einwilligungsgesteuerte Analytics (GA4, GTM, Matomo), lokales WOFF2-Font-Hosting, automatisierte Löschfristen mit Probelauf, DSGVO-Selbstauskunft/-Löschung und Generator für Barrierefreiheitserklärungen (WCAG 2.1 AA / EN 301 549).
-- 🧱 **Moderne Redaktion:** Angepasster **Editor.js**-Blockeditor mit Block-Revisionen & Diff-Ansicht, erzwungener Veröffentlichungs-Checkliste, ablenkungsfreiem Fokusmodus, Redaktionskalender, nativer DE/EN-Mehrsprachigkeit sowie optionaler Admin-KI.
+- Editor.js mit mehr als 30 Blocktypen, darunter **Zeitleiste** (bis 25 Einträge, sechs Darstellungen) und **Vorfallsanzeige** (Ausfälle, Sicherheitslücken mit CVE und CVSS, Wartungen und Updates eines Anbieters, mit Filter im Frontend)
+- Revisionen mit Blockvergleich, Veröffentlichungs-Checkliste, Vier-Augen-Freigabe, Redaktionskalender
+- Inhalte auf Deutsch und Englisch je Seite und Beitrag, Oberfläche in beiden Sprachen
+- CSP mit Nonces und Trusted Types, Passkeys, TOTP, MFA-Pflicht je Rolle, LDAP und Microsoft Entra ID
+- Verschlüsselte Geheimnisse und Backups (libsodium), privater Speicher außerhalb des Webroots
+- MultiSites-Umschalter mit Akzentfarbe, Plugin-Zuweisung und Menüs je Site; nur Darstellung, keine Trennung von Daten oder Rechten
+- Einwilligungsgesteuerte Analytics, Löschfristen mit Probelauf, DSGVO-Auskunft und -Löschung, Generator für Rechtstexte und Barrierefreiheitserklärung
 
----
+**Voraussetzungen:** PHP 8.4.1 oder neuer, MySQL oder MariaDB über PDO (empfohlen MySQL 8.0+ oder MariaDB 10.6+), Apache 2.4 oder Nginx, Cronjob mindestens stündlich.
 
-### 📊 Eckdaten & Architektur
+**Installation:** Webroot auf `CMS/` zeigen lassen, `https://ihre-domain.tld/install.php` aufrufen und die sechs Schritte durchlaufen. Danach unter `/cms-login` anmelden, Mailversand und Backups einrichten und das Sicherheits-Audit ausführen. Cron:
 
-| Eckdaten | Details |
-| :--- | :--- |
-| **Core-Version** | `4.2.23` ([`CMS/core/Version.php`](CMS/core/Version.php), veröffentlicht `2026-12-13`, Status `stable`) |
-| **PHP-Voraussetzung** | `8.4.1+` erzwungen (`CMS\Version::MIN_PHP`, `CMS_MIN_PHP_VERSION`) |
-| **Datenbank** | MySQL `8.0+` / MariaDB `10.6+` über PDO (`utf8mb4`), Tabellenpräfix `cms_`, Schema `v26` (90 Tabellen) |
-| **Architektur** | Modularer DI-Container (`CMS\Container`), spezialisierte Router (`Web`, `Admin`, `Member`, `API`, `CLI`), Event-Hooks |
-| **Admin- & Frontend-UI** | Responsive Tabler-Admin-Shell, ES-Module ohne Build-Schritt (`admin-shell/`, `post-editor/`, `editor-blocks/`), lokale WOFF2-Schriften |
-| **Standard-Theme & Plugin** | `cms-default` (*Meridian CMS Default*) & `cms-importer` (*WordPress XML-Importer*) |
-| **Qualitätssicherung** | Automatisierte Tests ohne Datenbank + automatisierte CI-Sicherheitsprüfungen |
-
----
-
-### 🚀 Zentrale Funktionen im Überblick
-
-| Bereich | Aktuelle Runtime-Funktionen |
-| :--- | :--- |
-| **Inhalte & Redaktion** | Seiten, Beiträge, **Editor.js**-Blöcke (SunEditor als Legacy-Option), Beitragsrevisionen mit Block-Vergleich und Wiederherstellung, Veröffentlichungs-Checkliste (Beitragsbild, Kategorie, Meta-Beschreibung 120–160 Zeichen), Fokusmodus, Redaktionskalender mit Drag & Drop, geplante Veröffentlichung, native **DE/EN**-Inhalte, Hub-Sites, interaktive Site-Tabellen und Inhaltsverzeichnis. |
-| **Integrierte Portal-Module** | **Formulare** (15 Feldtypen, Spamschutz, privater Datei-Upload, CSV-Export), **Newsletter** (Double-Opt-In, Vorlagen, Segmente, Cron-Stapelversand, RFC-8058-Abmeldung), **Knowledgebase** (Glossar mit automatischer Verlinkung & Tooltips, CSV-Pakete), **Downloads** (Versionierung, IP-Rate-Limit, Auslieferung aus privatem Speicher) und **Feed-Aggregator** (OPML-Import/-Export, stündliche Digests). |
-| **Administration & MultiSites** | Anpassbare Sidebar-Profile (*Klassisch*, *Strukturiert* oder eigenes Drag-&-Drop-Layout mit JSON-Import/-Export), **MultiSites**-Kontextumschalter (Akzentfarben, Plugin-Zuweisung und Menüs je Site; nur Darstellung, keine Trennung von Daten oder Rechten), Kachel-Einstellungsseiten und Live-Systemhinweise (Cron, Backups, Updates). |
-| **Mitgliederbereich (`/member`)** | Self-Service-Dashboard, Profil-Editor, Sicherheitscenter (Passkeys/WebAuthn, TOTP-MFA mit Backup-Codes, Widerruf aktiver Sitzungen & API-Tokens), privater Medienspeicher, interne Nachrichten, Benachrichtigungen, Favoriten, Abos, DSGVO-Datenexport und Plugin-Bereiche. |
-| **SEO & Recht** | Dynamische XML-Sitemaps (Beiträge, Seiten, Bilder, News, Plugins, Glossar), IndexNow-Integration, 301-Weiterleitungen & 404-Monitor, Schema.org JSON-LD, einwilligungsgesteuerte Analytics (GA4, GTM, Matomo, Meta Pixel), Cookie-Manager, Rechtstexte-Generator (Impressum, Datenschutz, Barrierefreiheit) und automatisierte Löschfristen. |
-| **Sicherheit & Härtung** | CSRF-Token je Aktion, granulare RBAC-Rechtematrix, CSP mit Nonces & **Trusted Types** DOM-Sanitizer, IP- & Konto-basiertes Login-Rate-Limit, TOTP-MFA, WebAuthn/Passkeys, LDAP/Active Directory, verschlüsselte Backups (`libsodium` / `XChaCha20-Poly1305`), privater Speicher außerhalb des Webroots (`CMS_PRIVATE_PATH`) und lückenloses Audit-Log. |
-| **KI (optional, nur Admin)** | Blockweise Editor.js-Übersetzung und SEO-Metadaten-Assistent mit strikten Provider-Allowlists, SSRF-Schutz und atomaren Tages-/Monats-Quotas. *Ausschließlich im Admin – keine öffentlichen AI-Routen oder automatische Veröffentlichung.* |
-| **Betrieb & Erweiterungen** | 6-stufiger Web-Installer, CLI- & Web-Cron (`cron.php`), SMTP- & Microsoft-Graph-OAuth2-Mail-Queue, ZIP-Content-Import/-Export (`365cms-content-exchange`), SHA-256-geprüfter Plugin-/Theme-Marketplace und inkrementelle Schema-Migrationen. |
-
----
-
-### 📋 Systemvoraussetzungen
-
-- **PHP:** `8.4.1+` mit den Erweiterungen `pdo`, `pdo_mysql`, `mbstring`, `json`, `openssl`, `curl`, `gd`, `zip`, `fileinfo`
-- **Datenbank:** MySQL `8.0+` oder MariaDB `10.6+` über PDO (`utf8mb4`)
-- **Webserver:** Apache 2.4 (`mod_rewrite` + `.htaccess`) oder Nginx (`try_files` + Sicherheits-Location-Blöcke), der `CMS/` ausliefert
-- **Dateirechte:** Beschreibbare Verzeichnisse für `config/`, `uploads/`, `cache/`, `logs/`, `backups/` und `private/` (oder eigene Pfade über `CMS_BACKUP_PATH` / `CMS_PRIVATE_PATH`)
-
----
-
-### ⚡ Schnellstart
-
-1. **Runtime bereitstellen:** Den Inhalt von [`CMS/`](CMS/) in den Webroot kopieren (oder das Document-Root des Virtual Hosts direkt auf `CMS/` zeigen lassen).
-2. **Web-Installer starten:** `https://ihre-domain.tld/install.php` im Browser öffnen und den 6-stufigen Assistenten durchlaufen (Systemprüfung, Datenbank, Website & Core-Module, Admin-Layout, Administrator-Konto, Abschluss).
-3. **Automatische Absicherung:** Der Installer erzeugt kryptografische Schlüssel (`AUTH_KEY`, `CMS_ENCRYPTION_KEY`), schreibt `CMS/config/app.php`, richtet Schema `v26` ein und sperrt sich anschließend selbst.
-4. **Ersteinrichtung:** Unter `/cms-login` anmelden, `/admin` öffnen, Mailversand (SMTP / Microsoft Graph) und Backup-Pfad (`CMS_BACKUP_PATH`) konfigurieren sowie das **Sicherheits-Audit** (`/admin/security-audit`) ausführen.
-5. **Cronjob einrichten:** Einen regelmäßigen Cronjob (empfohlen: alle 5–15 Minuten oder stündlich) für Mail-Queue, Digests, Suchindex und Löschfristen anlegen:
-   ```bash
-   php /pfad/zu/CMS/cron.php --task=all
-   ```
-
-> **Sicherheitshinweis für Produktion:** Installationsspezifische Verzeichnisse (`config/`, `uploads/`, `cache/`, `logs/`, `backups/`, `private/`) gehören niemals in ein Release-Archiv. Details zu Nginx-Regeln, Dateirechten und Produktions-Checklisten finden sich in [`DOC/INSTALLATION.md`](DOC/INSTALLATION.md).
-
----
-
-### 🏗️ Repository- & Runtime-Struktur
-
-```text
-365CMS/
-├── CMS/                  # Produktive Laufzeitumgebung (Webroot hierher zeigen lassen)
-│   ├── admin/            # Backend-Einstiege, Fachmodule, Views & Einstellungs-Tabs
-│   ├── assets/           # CSS, ES-Module ohne Build-Schritt, lokale WOFF2-Fonts & Libraries
-│   ├── config/           # Konfigurationsvorlage (app.php) & Medien-Einstellungen
-│   ├── core/             # Bootstrap, DI-Container, Router, Services, Auth & Schema (v26)
-│   ├── includes/         # Globale Helfer & WordPress-Kompatibilitätsschicht
-│   ├── install/          # 6-stufiger Web-Installer & CLI-/Web-Datenbank-Updater
-│   ├── lang/             # Sprachkataloge für die Oberfläche (de.yaml, en.yaml)
-│   ├── member/           # Mitgliederbereich (/member)
-│   ├── plugins/          # Installierte Plugins (inkl. cms-importer)
-│   └── themes/           # Installierte Themes (inkl. cms-default / Meridian)
-├── DOC/                  # Umfassende zweisprachige Dokumentation & Audit-Berichte
-├── RELEASE/              # Offizielle Release-Pakete (-full, -update) & SHA-256-Prüfsummen
-└── SCREENSHOTS/          # UI- & Dashboard-Screenshots
+```bash
+*/15 * * * * php /pfad/zu/CMS/cron.php --task=all
 ```
 
----
+**Update:** Über *Admin > Updates* oder von Hand mit den Paketen aus [`RELEASE/`](RELEASE/). Vorher die SHA-256-Prüfsumme mit der Datei `SHA256SUMS.txt` vergleichen. Die Pakete sind derzeit nicht signiert. Vor jedem Update ein Backup anlegen.
 
-### 📚 Dokumentation
+**Dokumentation:** [DOC/README.md](DOC/README.md), Installation in [DOC/INSTALLATION.md](DOC/INSTALLATION.md). Die meisten Dokumente haben einen englischen und einen deutschen Teil.
 
-| Thema | Link |
-| :--- | :--- |
-| **Dokumentations-Einstieg & Index** | [`DOC/README.md`](DOC/README.md) · [`DOC/INDEX.md`](DOC/INDEX.md) |
-| **Installation & Server-Härtung** | [`DOC/INSTALLATION.md`](DOC/INSTALLATION.md) |
-| **Architektur & Core-Services** | [`DOC/core/ARCHITECTURE.md`](DOC/core/ARCHITECTURE.md) · [`DOC/core/SERVICES.md`](DOC/core/SERVICES.md) · [`DOC/DEVLIST.md`](DOC/DEVLIST.md) |
-| **Datenbankschema & Hooks** | [`DOC/core/DATABASE-SCHEMA.md`](DOC/core/DATABASE-SCHEMA.md) · [`DOC/core/HOOKS-REFERENCE.md`](DOC/core/HOOKS-REFERENCE.md) |
-| **Admin-Leitfaden & Menü-Profile** | [`DOC/admin/GUIDE.md`](DOC/admin/GUIDE.md) · [`DOC/admin/ADMIN-MENU.md`](DOC/admin/ADMIN-MENU.md) |
-| **Plugin- & Theme-Entwicklung** | [`DOC/plugins/PLUGIN-DEVELOPMENT.md`](DOC/plugins/PLUGIN-DEVELOPMENT.md) · [`DOC/theme/THEME-DEVELOPMENT.md`](DOC/theme/THEME-DEVELOPMENT.md) |
-| **Operative Workflows** | [`DOC_PLAN/`](DOC_PLAN/) |
-| **Sicherheit & Audit-Berichte** | [`DOC/core/SECURITY.md`](DOC/core/SECURITY.md) · [`DOC_PLAN/audit/README.md`](DOC_PLAN/audit/README.md) |
-| **Release-Pakete & Changelog** | [`RELEASE/README-4.2.22.md`](RELEASE/README-4.2.22.md) · [`RELEASE/README-4.2.21.md`](RELEASE/README-4.2.21.md) · [`RELEASE/README-4.2.0.md`](RELEASE/README-4.2.0.md) · [`Changelog.md`](Changelog.md) |
-| **Roadmap 4.2.0 / 4.3.0 / 4.4.0** | [Community-Modul (4.2.0, Schema `v27`)](DOC_PLAN/v4.2/README.md) · [CLI & Alerting (4.3.0, Spezifikation)](DOC_PLAN/v4.3/README.md) · [Inhaltsplattform (4.4.0)](DOC_PLAN/v4.4/README.md) · [`DOC/DEVLIST.md`](DOC/DEVLIST.md) |
-| **Verhaltenskodex** | [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) |
+**Sicherheitslücken** bitte nicht öffentlich melden, sondern vertraulich an **security@365cms.de** (Details in [SECURITY.md](.github/SECURITY.md)).
 
----
+**Lizenz:** GNU Affero General Public License v3.0 oder später (`AGPL-3.0-or-later`), Volltext in [LICENSE](LICENSE). Wer eine geänderte Fassung als Website betreibt, muss den Nutzern deren Quellcode anbieten. Fremdkomponenten behalten ihre eigene Lizenz, siehe [THIRD-PARTY-NOTICES.md](CMS/THIRD-PARTY-NOTICES.md).
 
-### 🤝 Mitwirken & Sicherheit
-
-- **Mitwirken:** Bitte Änderungen fokussiert halten, Verhaltensänderungen in [`DOC/`](DOC/) und [`Changelog.md`](Changelog.md) dokumentieren sowie vor einem Pull Request sowohl die PHP-Syntax (`php -l`) als auch die Test-Suite ausführen. Es gilt der [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
-- **Sicherheitslücken melden:** Bitte melden Sie Sicherheitsprobleme **privat** an die Maintainer, statt Exploit-Details in einem öffentlichen Issue zu veröffentlichen.
-
-### ⚖️ Lizenz
-
-365CMS steht unter der **GNU Affero General Public License v3.0 oder später** (`AGPL-3.0-or-later`, Volltext in [`LICENSE`](LICENSE)). Die Lizenz richtet sich nach den eingebundenen Fremdkomponenten: `poliander/cron` steht unter GPL-3.0-or-later, das Gesamtwerk darf deshalb nur unter GPL-3.0-kompatiblen Bedingungen weitergegeben werden. Nutzung, Änderung und Weitergabe sind erlaubt, auch kommerziell, solange der Quellcode unter derselben Lizenz mitgegeben wird; wer eine **geänderte** Fassung als Website betreibt, muss den Nutzern deren Quellcode anbieten (AGPL §13). Eingebundene Komponenten behalten ihre eigene Lizenz (MIT, BSD, ISC, Apache-2.0, LGPL, SIL OFL); Liste und Lizenztexte: [`CMS/THIRD-PARTY-NOTICES.md`](CMS/THIRD-PARTY-NOTICES.md) und `CMS/licenses/`. Versionen bis 4.2.0 wurden mit anderen Lizenzangaben veröffentlicht (Wurzel: MIT, `CMS/LICENSE`: Source-Available, No-Resale).
-
----
-
-<div align="center">
-
-**If you find 365CMS useful, please consider giving it a ⭐ on GitHub!**  
-*Gefällt Ihnen 365CMS? Wir freuen uns über einen ⭐ auf GitHub!*
-
-</div>
+**Changelog:** [Changelog.md](Changelog.md)

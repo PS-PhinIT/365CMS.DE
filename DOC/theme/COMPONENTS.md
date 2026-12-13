@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Theme: Komponenten & Helfer
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Referenz-Theme:** `cms-default` 1.1.0
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Referenz-Theme:** `cms-default` 1.1.1
 
 ## English (summary)
 
@@ -60,6 +60,8 @@ Die Theme-Klasse `MeridianCMSDefaultTheme` registriert: Preconnect/Fonts/Styles/
 | Favoriten | POST mit `phinit_toggle_favorite`, `favorite_content_type`, `favorite_content_id`, Token `phinit_favorite_<typ>_<id>` |
 | Logout | `<form method="post" action="/logout">` mit `csrf_token` aus `Security::generateToken('logout')` |
 | Consent | `CookieConsentService`: eigener Banner nur, wenn nicht extern verwaltet |
+| Editor.js-Blöcke | Zeitleiste (`.cms-timeline`) und Vorfallsanzeige (`.cms-incidents`) kommen als fertiges HTML im Inhalt; Styles und Skripte lädt der Core über `head`/`body_end`, Farben über Theme-Variablen ([THEME-DEVELOPMENT.md §9](THEME-DEVELOPMENT.md#9-änderungen-für-themes-in-420)) |
+| Einbettungen | Editor.js-Embeds (YouTube, Vimeo, Google Maps) als Zwei-Klick-Platzhalter; `iframe` erst nach Klick oder Einwilligung „Externe Medien“ |
 | PDF-Export | `?pdf=1` an einer Seiten- oder Beitrags-URL liefert die Seite als PDF (`Router::streamContentAsPdf()`, Dompdf): im Theme als „PDF“-Link anbieten. Höchstens zwei Erzeugungen laufen gleichzeitig; weitere Aufrufe erhalten 503 mit `Retry-After: 10` |
 
 ### Regeln

@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | FILELIST
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable | **Schema:** v27
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable | **Schema:** v27
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -27,13 +27,13 @@
 
 This file is the **readable structure map**. It answers: where does something live, what does the running CMS load, and which paths matter when you change code.
 
-Product version in code: `4.2.0`. PHP: 8.4.1+. Schema: `v27`.
+Product version in code: `4.2.24` (`CMS/core/Version.php`; feature state 4.2.23). PHP: 8.4.1+. Schema: `v27`.
 
 **Deutsch**
 
 Diese Datei ist die **lesbare Strukturkarte**. Sie beantwortet: wo liegt etwas, was lädt das laufende CMS, und welche Pfade zählen bei Änderungen.
 
-Produktversion im Code: `4.2.0`. PHP: 8.4.1+. Schema: `v27`.
+Produktversion im Code: `4.2.24` (`CMS/core/Version.php`; Funktionsstand 4.2.23). PHP: 8.4.1+. Schema: `v27`.
 
 ### 1.1 Workspace context | Workspace-Kontext
 
@@ -63,7 +63,9 @@ Das CMS lädt Themes und Plugins nur aus `CMS/themes/` und `CMS/plugins/`.
 |---|---|
 | `CMS/` | productive application runtime |
 | `DOC/` | documentation |
-| `RELEASE/` | release zips and checksums; `tools/sign-update.php` signs and verifies packages (4.2.9) |
+| `RELEASE/` | release packages per version (`365CMS-<version>-update.zip`, `-full.zip`, `-update.json`, `-SHA256SUMS.txt`, `README-<version>.md`); unsigned since 4.2.21. `tools/sign-update.php` signs and verifies packages (4.2.9) once signing is used again |
+| `DOC_PLAN/` | internal planning and audit reports (not part of the public documentation) |
+| `LICENSE` | licence (AGPL-3.0-or-later) |
 | `SCREENSHOTS/` | screenshots |
 | `CODE_OF_CONDUCT.md` | code of conduct |
 | `README.md` | public README |
@@ -107,7 +109,8 @@ Regel: **immer klären, ob gerade Runtime, Doku oder Quellkontext bearbeitet wir
 | `lang/` | `de.yaml`, `en.yaml` |
 | `vendor/` | extra vendor (`dompdf`) |
 | `views/` | extra views |
-| `uploads/`, `logs/`, `backups/` | storage / ops; `cache/` is created at runtime when needed |
+| `uploads/`, `logs/`, `backups/` | storage / ops; `cache/` and `private/` are created at runtime when needed |
+| `licenses/`, `LICENSE`, `THIRD-PARTY-NOTICES.md` | licences |
 
 Hotspots: `core/Bootstrap.php`, `core/Security.php`, `core/ThemeManager.php`, `core/PluginManager.php`, `admin/`, `assets/js/`, `member/includes/class-member-controller.php`.
 
@@ -191,10 +194,11 @@ Root classes, Auth, Routing, and the service list are inventoried in [CMSFILESTR
 | Extension points | `FeatureHooks\Registry`, `BatchJobService`, `PrivateStorageService`, `IntegratedPluginService`, `PluginMigration\PluginMigrator`, `Retention\RetentionRule`, `EditorJs\EditorJsBlockRegistry`, `ContentTypes\ContentTypeRegistry` ([core/CONTENT-TYPE-PROVIDERS.md](core/CONTENT-TYPE-PROVIDERS.md)) |
 | Identity & security | `Security/PasswordPolicyService`, `Security/MfaEnforcementService`, `Security/UpdateSignatureVerifier` + `Security/UpdateTrustAnchors` (signed core updates, 4.2.9), `Auth/SSO/` (Entra ID), `Routing/SsoRouter` |
 | Media | `Media/AvifDerivativeService`, `Media/AvifRegenerationService`, `Media/ImageOrientation`, `Media/ImagePixelLimit`, `Media/ImageMetadataStripper`, `Media/MediaUsageIndex`, `Media/MediaReferenceExtractor`, `Media/Usage/` |
-| Editorial | `Content/ContentStatus`, `Content/ContentWorkflow`, `Content/ContentExpiryService`, `ReusableBlocks/ReusableBlockService` |
+| Editorial | `Content/ContentStatus`, `Content/ContentWorkflow`, `Content/ContentExpiryService`, `ReusableBlocks/ReusableBlockService`, `Legal/LegalTextContent` (legal texts in Editor.js, 4.2.17) |
+| Editor.js core blocks | `EditorJs/EditorJsBlockRegistry` with `Timeline/TimelineBlock` (4.2.21), `Incident/IncidentBlock` (4.2.23), download, form and template blocks; tool scripts in `assets/js/editor-blocks/` |
 | Operations | `Backup/OffsiteBackupService` (+ `S3Client`, `SigV4Signer`), `Webhooks/WebhookService`, `Payments/PaymentService` (Stripe, Mollie), `Routing/PaymentRouter` |
 | Landing | `LandingPageService` + `Services/Landing/` |
-| AI | `Services/AI/` (admin-only in 3.5.0) |
+| AI | `Services/AI/` (admin area only) |
 | Member | `AccountPrivacyExport` (Kern-Datei der Admin-Auskunft), `MemberService`, `MessageService`, `UserDataEraser` (Aufräumen beim endgültigen Löschen eines Kontos), `UserDataExporter` (Kern-Tabellen für Selbst- und Admin-Auskunft) |
 | Ops | `BackupService`, `UpdateService`, `StatusService`, `SystemService` |
 
@@ -260,11 +264,11 @@ Die Ordner `cookieconsent`, `elfinder`, `filepond` und `msgraph` liegen in diese
 
 **English**
 
-Current pages include dashboard, favorites, media, messages, notifications, plugin-section, privacy, profile, security and subscription. The Community is loaded through the plugin-section registry, controller `member/includes/class-member-controller.php`, router `core/Routing/MemberRouter.php`, and Community services.
+Current pages include dashboard, favorites, invoices, media, messages, notifications, plugin-section, privacy, profile, security and subscription. The Community is loaded through the plugin-section registry, controller `member/includes/class-member-controller.php`, router `core/Routing/MemberRouter.php`, and Community services.
 
 **Deutsch**
 
-Aktuelle Seiten sind Dashboard, Favoriten, Medien, Nachrichten, Benachrichtigungen, Plugin-Bereich, Datenschutz, Profil, Sicherheit und Abo. Die Community wird über die Plugin-Section-Registry, `member/includes/class-member-controller.php`, `core/Routing/MemberRouter.php` und die Community-Dienste geladen.
+Aktuelle Seiten sind Dashboard, Favoriten, Rechnungen, Medien, Nachrichten, Benachrichtigungen, Plugin-Bereich, Datenschutz, Profil, Sicherheit und Abo. Die Community wird über die Plugin-Section-Registry, `member/includes/class-member-controller.php`, `core/Routing/MemberRouter.php` und die Community-Dienste geladen.
 
 ---
 
@@ -305,7 +309,9 @@ Geladen durch `PluginManager` aus `CMS/plugins/<slug>/`. Derzeit installiert: nu
 | `CMS/cache/` | runtime-created cache, when enabled |
 | `CMS/install/` | 10 installer files (six steps, including "Admin layout") |
 | `CMS/vendor/` | `dompdf` only in this tree: **no TCPDF** |
-| `CMS/views/` | extra views: `auth/`, `downloads/`, `feeds/`, `knowledgebase/`, `newsletter/`, `partials/` |
+| `CMS/views/` | extra views: `auth/`, `community/`, `downloads/`, `feeds/`, `knowledgebase/`, `member/`, `newsletter/`, `partials/` |
+| `CMS/private/` | private storage (`CMS_PRIVATE_PATH`), created at runtime |
+| `CMS/licenses/` | licence texts of bundled components |
 | `CMS/backups/` | local backups, protected |
 
 ---
@@ -316,17 +322,17 @@ Geladen durch `PluginManager` aus `CMS/plugins/<slug>/`. Derzeit installiert: nu
 
 Canonical `DOC/` files: `README.md`, `INDEX.md`, `INSTALLATION.md`, `DEVLIST.md`, `FILELIST.md`, `FILESTRUCTUR.md`, `CMSFILESTRUCTUR.md`.
 
-Subfolders: `admin/`, `ai/`, `assets/`, `audit/`, `core/`, `member/`, `plugins/`, `theme/`.
+Subfolders: `admin/`, `ai/`, `assets/`, `core/`, `member/`, `plugins/`, `theme/`, `workflow/`.
 
-Asset Markdown is under `DOC/assets/`. The audit reports are in `DOC_PLAN/audit/`; open gaps are tracked in `core/STATUS.md`.
+Asset Markdown is under `DOC/assets/`. The audit reports are in `DOC_PLAN/audit/`; open gaps are tracked in `core/STATUS.md`. [INDEX.md](INDEX.md) lists every document.
 
 **Deutsch**
 
 Kanonische `DOC/`-Dateien: `README.md`, `INDEX.md`, `INSTALLATION.md`, `DEVLIST.md`, `FILELIST.md`, `FILESTRUCTUR.md`, `CMSFILESTRUCTUR.md`.
 
-Unterordner: `admin/`, `ai/`, `assets/`, `audit/`, `core/`, `member/`, `plugins/`, `theme/`.
+Unterordner: `admin/`, `ai/`, `assets/`, `core/`, `member/`, `plugins/`, `theme/`, `workflow/`.
 
-Asset-Markdown liegt unter `DOC/assets/`. Die Prüfberichte liegen unter `DOC_PLAN/audit/`; offene Lücken stehen in `core/STATUS.md`.
+Asset-Markdown liegt unter `DOC/assets/`. Die Prüfberichte liegen unter `DOC_PLAN/audit/`; offene Lücken stehen in `core/STATUS.md`. [INDEX.md](INDEX.md) führt jedes Dokument.
 
 ---
 
@@ -351,7 +357,7 @@ Asset-Markdown liegt unter `DOC/assets/`. Die Prüfberichte liegen unter `DOC_PL
 | Themes | `CMS/core/ThemeManager.php`, `CMS/themes/` |
 | Plugins | `CMS/core/PluginManager.php`, `CMS/plugins/` |
 | Redirects / 404 | `CMS/admin/modules/seo/`, `CMS/assets/js/admin-seo-redirects.js` |
-| EditorJS | `CMS/assets/js/admin-content-editor.js`, `CMS/core/Services/EditorJs/`, `CMS/assets/editorjs/` |
+| EditorJS | `CMS/assets/js/admin-content-editor.js`, `CMS/assets/js/editor-init.js`, `CMS/core/Services/EditorJs/`, `CMS/assets/editorjs/`, core blocks in `CMS/assets/js/editor-blocks/` |
 | Member | `CMS/member/`, `CMS/core/Routing/MemberRouter.php` |
 | Admin UI | `CMS/admin/modules/`, `CMS/admin/views/`, `CMS/assets/js/admin*.js` |
 | Admin shell / sidebar | `CMS/admin/partials/`, `CMS/core/Services/AdminNavigationService.php`, `CMS/assets/css/admin-shell.css`, `CMS/assets/js/admin-shell/` |

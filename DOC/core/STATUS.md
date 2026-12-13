@@ -1,10 +1,10 @@
 # 365CMS Projektdokumentation | Core: Implementierungsstatus
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.23 | **Schema:** v27 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Schema:** v27 | **Status:** Stable
 
 ## English (summary)
 
-Runtime snapshot verified against 4.2.0 on 2026-11-23; 4.2.21 to 4.2.23 (2026-12-13) add the audit fixes of 4.2.1 to 4.2.20, the legal-text fixes and the incident timeline block without a schema change. The Community module is implemented as a core module with public and member routes, admin management, Community-specific access/moderation services, retention/privacy integration and schema `v27`. Lists use keyset pagination without `OFFSET`; Community values are stored in UTC and access decisions fail closed.
+Runtime snapshot verified against 4.2.0 on 2026-11-23; 4.2.21 to 4.2.23 (2026-12-13) add the audit fixes of 4.2.1 to 4.2.20, the legal-text fixes and the Editor.js blocks “Zeitleiste” (timeline) and “Vorfallsanzeige” (incidents) without a schema change; 4.2.24 only updates documentation. The Community module is implemented as a core module with public and member routes, admin management, Community-specific access/moderation services, retention/privacy integration and schema `v27`. Lists use keyset pagination without `OFFSET`; Community values are stored in UTC and access decisions fail closed.
 
 ## Deutsch
 
@@ -12,12 +12,12 @@ Runtime snapshot verified against 4.2.0 on 2026-11-23; 4.2.21 to 4.2.23 (2026-12
 
 | Merkmal | Wert | Quelle |
 |---|---|---|
-| Core-Version | `4.2.23`, Release `2026-12-13`, Status `stable` | `CMS/core/Version.php`, `CMS/update.json` |
+| Core-Version | `4.2.24`, Release `2026-12-13`, Status `stable` (4.2.24 ändert nur Dokumentation; Funktionsstand 4.2.23) | `CMS/core/Version.php`, `CMS/update.json` |
 | Schema | `v27` (118 Tabellen: 90 bis `v26` plus 28 des Community-Moduls, `FEATURE_TABLES_V27`) | `SchemaManager::SCHEMA_VERSION`, `MigrationManager::SCHEMA_VERSION`, `SchemaManager::FEATURE_TABLES_V26`, `SchemaManager::FEATURE_TABLES_V27`, [DATABASE-SCHEMA.md](DATABASE-SCHEMA.md) |
 | PHP | ≥ 8.4.1 | `CMS_MIN_PHP_VERSION` in `CMS/config.php` und `CMS\Version::MIN_PHP` (es zählt das Maximum, `Version::minimumPhp()`), `min_php` in `update.json` |
 | Datenbank | MySQL ≥ 5.7 / MariaDB (empfohlen MySQL 8.0+ / MariaDB 10.6+) | Update-Preflight |
-| Standard-Theme | `cms-default` 1.1.0 („Meridian CMS Default“) | `CMS/themes/cms-default/theme.json` |
-| Mitgeliefertes Plugin | `cms-importer` 3.0.3 | `CMS/plugins/cms-importer/cms-importer.php` |
+| Standard-Theme | `cms-default` 1.1.1 („Meridian CMS Default“) | `CMS/themes/cms-default/theme.json` |
+| Mitgeliefertes Plugin | `cms-importer` 3.1.1 | `CMS/plugins/cms-importer/cms-importer.php` |
 | Änderungshistorie | alle Releases | [../../Changelog.md](../../Changelog.md) |
 
 
@@ -28,6 +28,7 @@ Runtime snapshot verified against 4.2.0 on 2026-11-23; 4.2.21 to 4.2.23 (2026-12
 | Seiten/Beiträge (DE/EN, Revisionen mit Vergleich/Wiederherstellen, Planung, Veröffentlichungs-Checkliste, Autosave) | produktiv | [../admin/pages-posts/](../admin/pages-posts/README.md) |
 | Admin-Oberfläche (Seitenleiste, Site-Umschalter, Plugin-Zuweisung je Site, Systemhinweise) | produktiv | [../admin/README.md](../admin/README.md) |
 | Editor.js / SunEditor | produktiv | [../assets/editorjs/README.md](../assets/editorjs/README.md) |
+| Editor.js-Blöcke „Zeitleiste“ (seit 4.2.21) und „Vorfallsanzeige“ (seit 4.2.23) | produktiv | [../admin/pages-posts/TIMELINE.md](../admin/pages-posts/TIMELINE.md), [../admin/pages-posts/INCIDENTS.md](../admin/pages-posts/INCIDENTS.md) |
 | Medien (Bibliothek, WebP, Thumbnails) | produktiv | [../admin/media/MEDIA.md](../admin/media/MEDIA.md) |
 | Medien: AVIF-Fassungen, `<picture>`-Ausgabe, Verwendungsnachweis | produktiv | [../admin/media/MEDIA-TOOLS.md](../admin/media/MEDIA-TOOLS.md) |
 | Vier-Augen-Prinzip, Vorschau-Links, EditorJS Block Vorlagen, Ablauf und Wiedervorlage | produktiv | [../admin/pages-posts/REVIEW.md](../admin/pages-posts/REVIEW.md), [../admin/pages-posts/BLOCK-TEMPLATES.md](../admin/pages-posts/BLOCK-TEMPLATES.md), [../admin/pages-posts/EDITORIAL-CALENDAR.md](../admin/pages-posts/EDITORIAL-CALENDAR.md) |
@@ -50,7 +51,7 @@ Runtime snapshot verified against 4.2.0 on 2026-11-23; 4.2.21 to 4.2.23 (2026-12
 
 | Punkt | Stand | Weiterführend |
 |---|---|---|
-| Signierte Update-Pakete (OFFEN-27) | offen; Prüfsumme (SHA-256) wird bereits erzwungen | [../audit/FOLGEAUDIT-2026-11-09.md](../../DOC_PLAN/audit/audits/FOLGEAUDIT-2026-11-09.md) |
+| Signierte Update-Pakete (OFFEN-27) | Signaturprüfung seit 4.2.9 im Code ([SECURITY.md](SECURITY.md) §8a); noch kein Vertrauensanker hinterlegt, die Pakete sind unsigniert, geprüft wird die SHA-256-Prüfsumme | [../audit/FOLGEAUDIT-2026-11-09.md](../../DOC_PLAN/audit/audits/FOLGEAUDIT-2026-11-09.md) |
 | Zentrale CLI und Echtzeit-Alerting | Release 4.3.0 | [../../DOC_PLAN/v4.3/README.md](../../DOC_PLAN/v4.3/README.md) |
 | E-Rechnung (ZUGFeRD/XRechnung) | nicht enthalten | [../admin/subscription/INVOICES.md](../admin/subscription/INVOICES.md) |
 

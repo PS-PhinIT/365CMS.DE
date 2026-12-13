@@ -1,6 +1,6 @@
 <?php
 /**
- * Release-Prüfung 4.1.0, Entscheidungen in 4.1.6: DOC-410-01, FUN-410-17/18/19, SEC-410-26, PERF-410-47/48.
+ * Release-Prüfung 4.1.0, Entscheidungen in 4.1.6 (DOC-410-01 seit 4.2.24: Changelog-Format): FUN-410-17/18/19, SEC-410-26, PERF-410-47/48.
  * Wird von run.php eingebunden ($src, $root, ABSPATH, Autoloader).
  */
 
@@ -55,18 +55,21 @@ T::run('PERF-410-47/48: Importer-Bilder, AVIF nach der Antwort', static function
     T::check(str_contains($media, 'self::$deferredAvifPaths[$absolutePath] = true;') && str_contains($media, 'session_write_close();'), 'Upload: AVIF nach der Antwort, Session vorher frei');
 });
 
-T::run('DOC-410-01: Anzahl der Test-Suiten im Changelog', static function () use ($root): void {
+T::run('DOC-410-01: Changelog nach Keep a Changelog, aktuelle Version mit Datum', static function () use ($root): void {
+    // Seit 4.2.24 folgt der Changelog „Keep a Changelog“; die früheren Prüfungen auf wörtliche Suiten-Angaben entfallen.
     $changelog = (string) file_get_contents(dirname($root) . '/Changelog.md');
-    T::check(str_contains($changelog, '`php TESTS/run-all.php` führt 32 Suiten aus (in 4.1.6 korrigiert'), '4.1.0 nennt 32 Suiten');
-    // Der Eintrag 4.1.5 hält den Stand dieses Releases fest (35 Suiten); spätere Releases fügen Suiten hinzu (4.2.0: schema-v27),
-    // ohne den historischen Eintrag umzuschreiben. Geprüft wird die Zahl von 4.1.5 und dass es seitdem nicht weniger wurden.
     $suites = count(glob(dirname($root) . '/TESTS/*/run.php') ?: []);
-    T::check(str_contains($changelog, '`php TESTS/run-all.php` führt 35 Suiten aus: zu den 32 aus 4.1.0'), '4.1.5 nennt 35 Suiten (Stand des Releases)');
     T::check($suites >= 35, "seit 4.1.5 sind keine Suiten weggefallen ({$suites})");
-    // Der laufende Entwicklungsabschnitt nennt die aktuelle Zahl (4.2.0: schema-v27 kam hinzu).
-    if (preg_match('/^### v4\.2\.0\b.*?(?=^### v)/ms', $changelog, $section) === 1) {
-        T::check(str_contains($section[0], "`php TESTS/run-all.php` führt {$suites} Suiten aus"), "v4.2.0 nennt die aktuelle Suitenzahl ({$suites})");
-    }
+    T::check(str_contains($changelog, "\n## [Unreleased]\n"), 'Abschnitt [Unreleased] vorhanden');
+    $current = \CMS\Version::CURRENT;
+    T::check(str_contains($changelog, '## [' . $current . '] - ' . \CMS\Version::RELEASE_DATE), "aktuelle Version {$current} mit Datum " . \CMS\Version::RELEASE_DATE);
+    preg_match_all('/^## \[([^\]]+)\](.*)$/m', $changelog, $headings, PREG_SET_ORDER);
+    $bad = array_filter($headings, static fn (array $h): bool => $h[1] !== 'Unreleased' && preg_match('/^ - \d{4}-\d{2}-\d{2}$/', $h[2]) !== 1);
+    T::check(count($headings) > 200 && $bad === [], 'jede Version hat ein ISO-Datum (' . count($headings) . ' Überschriften, ' . count($bad) . ' ohne Datum)');
+    preg_match_all('/^### (.+)$/m', $changelog, $categories);
+    $unknown = array_diff(array_unique($categories[1]), ['Hinzugefügt', 'Geändert', 'Veraltet', 'Entfernt', 'Behoben', 'Sicherheit']);
+    T::check($unknown === [], 'nur die Kategorien von Keep a Changelog: ' . implode(', ', $unknown));
+    T::check(preg_match('/\]\(|https?:\/\/|DOC\//', $changelog) !== 1, 'keine Links und keine Verweise auf andere Dokumente');
 });
 
 T::run('FUN-410-34/35: Wissensdatenbank-Import, Feed-Aufbewahrung', static function () use ($src): void {

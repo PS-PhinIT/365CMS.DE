@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Admin-Menü (Profile, Editor, Plugin-Plätze)
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 > **Verbindliche Bäume:** [ADMIN-MENU-PROFILE.md](../../DOC_PLAN/ADMIN-MENU-PROFILE.md) · **Entscheidungen:** [KLARSTELLUNGEN.md §7](../../DOC_PLAN/KLARSTELLUNGEN.md)
 
 ## English (summary)
@@ -118,6 +118,8 @@ Unzulässige Zeichen im Slug werden durch `-` ersetzt. Administratoren können P
 | `seo` | SEO ¹ | | `extend` | Erweitern (**Auffanggruppe**) |
 | `users` | Benutzer | | `people` | Personen |
 | `members` | Mitgliederbereich ¹ (Kacheln) | | `members` | Mitgliederbereich ¹ (Kacheln) |
+| `community` | Community ¹ (Moderation) | | `community` | Community ¹ (Moderation) |
+| `community-setup` | Community-Verwaltung ¹ | | `community-setup` | Community-Verwaltung ¹ |
 | `subscriptions` | Abos ¹ | | `subscriptions` | Abos ¹ |
 | `tools` | Werkzeuge | | `configuration` | Konfiguration (Kacheln, Startseite) |
 | `settings` | Einstellungen (Kacheln, Startseite) | | `reports` | Berichte (Kacheln) |
@@ -189,6 +191,8 @@ Unbekannte Core-IDs und doppelte Einträge werden mit Warnung verworfen, verscha
 | `privacy_requests` | DSGVO-Anfragen (Auskunft und Löschung) mit Status `pending` oder `processing` |
 | `logs` | ungelesene Protokoll-Hinweise aus dem Sidebar-Kontext |
 | `form_submissions` | neue Formular-Eingänge; die Formular-Verwaltung meldet den Zähler über `register()` an |
+| `content_pending_posts`, `content_pending_pages` | zur Prüfung eingereichte Beiträge bzw. Seiten, die das Konto freigeben dürfte (Vier-Augen-Prinzip, [pages-posts/REVIEW.md](pages-posts/REVIEW.md)) |
+| `community_queue`, `community_reports` | wartende Community-Beiträge und offene Meldungen im Moderationsbereich des Kontos ([community/README.md](community/README.md)) |
 
 Gruppen und Kachel-Links zeigen die Summe der Badges ihrer Einträge. So erscheinen offene DSGVO-Anfragen auch am Sidebar-Link „Einstellungen“ bzw. „Konfiguration“.
 

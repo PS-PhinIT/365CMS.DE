@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | KI-Dienste
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
 > **Kurzbeschreibung:** Complete user and technical documentation for the protected 365CMS AI Services, including administration, translation, content drafts, SEO metadata, provider policies, quotas, security, and integration assets.
 
 # 365CMS AI Services
@@ -506,7 +506,7 @@ Templates are an editorial control surface, not a security bypass. Runtime code 
 
 ### 23. Quota and execution semantics
 
-`AiExecutionService` reserves user operations and actual provider calls atomically through `AiQuotaService`. A logical operation can contain multiple batches. Retries and fallback provider calls are accounted for according to the quota service rules.
+`AiExecutionService` reserves user operations and actual provider calls atomically through `AiQuotaService`. A logical operation can contain multiple batches. Retries and fallback provider calls are accounted for according to the quota service rules. Counter rows (`ai_quota_usage`) are created and updated under an exclusive row lock in a fixed order; since 4.2.19 a deadlock between concurrent requests is retried up to three times instead of failing the request.
 
 Transient failures include timeout-style failures, HTTP 429, and HTTP 5xx responses. The configured retry count is clamped to a maximum of two. Non-transient failures are surfaced immediately. A fallback is attempted only when:
 
@@ -529,6 +529,8 @@ The default model does not store:
 - hidden system instructions.
 
 Retention is configurable. Content hashes may be stored when enabled, but a hash is not a substitute for a legal privacy assessment.
+
+Since 4.2.17 the per-user quota counters (`ai_quota_usage`) are part of the self-service and admin data export (`UserDataExporter`, key `ai_usage`) and are deleted together with the account.
 
 ### 25. Security controls
 
@@ -1028,7 +1030,7 @@ Vorlagen sind keine Sicherheitsumgehung. Die Runtime ergänzt Regeln für untrus
 
 ### 23. Quota- und Ausführungssemantik
 
-`AiExecutionService` reserviert Benutzeroperationen und reale Provideraufrufe atomar über `AiQuotaService`. Retries und Fallbacks werden nach den Regeln des Quota-Service berücksichtigt.
+`AiExecutionService` reserviert Benutzeroperationen und reale Provideraufrufe atomar über `AiQuotaService`. Retries und Fallbacks werden nach den Regeln des Quota-Service berücksichtigt. Die Zählerzeilen (`ai_quota_usage`) entstehen und ändern sich unter exklusiver Zeilensperre in fester Reihenfolge; seit 4.2.19 wird ein Deadlock zwischen gleichzeitigen Anfragen bis zu dreimal wiederholt, statt die Anfrage abzubrechen.
 
 Transiente Fehler umfassen Timeouts, HTTP 429 und HTTP 5xx. Der Retry-Wert wird auf höchstens zwei begrenzt. Nicht-transiente Fehler werden sofort weitergegeben. Ein Fallback ist nur bei konfiguriertem anderem Provider, transientem Primärfehler, erfolgreicher Policy-/Readiness-/Locale-Prüfung und erfolgreicher Quota-Reservierung zulässig.
 
@@ -1045,6 +1047,8 @@ Standardmäßig werden nicht gespeichert:
 - versteckte Systemanweisungen.
 
 Die Aufbewahrungsdauer ist konfigurierbar. Inhaltshashes können optional gespeichert werden, ersetzen aber keine Datenschutzprüfung.
+
+Seit 4.2.17 sind die Kontingentzähler je Benutzer (`ai_quota_usage`) Teil der Selbst- und Admin-Auskunft (`UserDataExporter`, Schlüssel `ai_usage`) und werden mit dem Konto gelöscht.
 
 ### 25. Sicherheitsmaßnahmen
 

@@ -1,69 +1,74 @@
 # 365CMS Projektdokumentation | README
-> **Stand:** 2026-12-13 | **Version:** 4.2.23 | **Status:** Stable | **Schema:** v27
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable | **Schema:** v27
 
 ## English (summary)
 
-This folder is the public documentation tree for 365CMS; runtime code lives in [`CMS/`](../CMS/). Core version `4.2.23` ([`CMS/core/Version.php`](../CMS/core/Version.php), released 2026-12-13, `stable`), PHP 8.4.1+, schema `v27`. Most documents contain a short English summary followed by a detailed German section.
+This folder is the public documentation of 365CMS; the runtime code lives in [`CMS/`](../CMS/). Current version `4.2.24` (`CMS/core/Version.php`, released 2026-12-13, documentation update on top of the feature state of 4.2.23), PHP 8.4.1+, MySQL or MariaDB, database schema `v27`. Start with [INSTALLATION.md](INSTALLATION.md) to set up a site, [admin/README.md](admin/README.md) to run it, [theme/LEITFADEN.md](theme/LEITFADEN.md) or [plugins/LEITFADEN.md](plugins/LEITFADEN.md) to extend it and [core/ARCHITECTURE.md](core/ARCHITECTURE.md) to understand the core. [INDEX.md](INDEX.md) lists every document. Most documents contain a short English summary followed by a detailed German section.
 
 ## Deutsch
 
-### Womit ihr anfangen solltet
+### Wo fange ich an?
 
-| Wenn ihr … | dann startet hier |
+| Aufgabe | Einstieg | danach |
+|---|---|---|
+| 365CMS installieren | [INSTALLATION.md](INSTALLATION.md) | [workflow/UPDATE-DEPLOYMENT-WORKFLOW.md](workflow/UPDATE-DEPLOYMENT-WORKFLOW.md) |
+| Update einspielen | [admin/system-settings/UPDATES.md](admin/system-settings/UPDATES.md) | [admin/system-settings/BACKUP.md](admin/system-settings/BACKUP.md) |
+| Website im Admin betreiben | [admin/README.md](admin/README.md) | [admin/GUIDE.md](admin/GUIDE.md), [admin/ADMIN-MENU.md](admin/ADMIN-MENU.md) |
+| Inhalte pflegen (Seiten, Beiträge, Editor.js-Blöcke) | [admin/pages-posts/README.md](admin/pages-posts/README.md) | [workflow/CONTENT-MANAGEMENT-WORKFLOW.md](workflow/CONTENT-MANAGEMENT-WORKFLOW.md) |
+| Mitgliederbereich und Community betreuen | [member/README.md](member/README.md) | [member/COMMUNITY.md](member/COMMUNITY.md), [admin/community/README.md](admin/community/README.md) |
+| Theme entwickeln | [theme/LEITFADEN.md](theme/LEITFADEN.md) | [theme/THEME-DEVELOPMENT.md](theme/THEME-DEVELOPMENT.md) |
+| Plugin entwickeln | [plugins/LEITFADEN.md](plugins/LEITFADEN.md) | [plugins/PLUGIN-DEVELOPMENT.md](plugins/PLUGIN-DEVELOPMENT.md) |
+| Den Kern verstehen (Bootstrap, Routing, Services) | [core/ARCHITECTURE.md](core/ARCHITECTURE.md) | [core/README.md](core/README.md), [DEVLIST.md](DEVLIST.md) |
+| Hooks, API, Tabellen nachschlagen | [core/HOOKS-REFERENCE.md](core/HOOKS-REFERENCE.md) | [core/API-REFERENCE.md](core/API-REFERENCE.md), [core/DATABASE-SCHEMA.md](core/DATABASE-SCHEMA.md) |
+| Sicherheit prüfen | [core/SECURITY.md](core/SECURITY.md) | [member/MEMBER-SECURITY.md](member/MEMBER-SECURITY.md), [admin/security/README.md](admin/security/README.md) |
+| KI-Funktionen einrichten | [ai/AI-SERVICES.md](ai/AI-SERVICES.md) | [admin/system-settings/AI-SERVICES.md](admin/system-settings/AI-SERVICES.md) |
+| Bibliotheken und Assets prüfen | [assets/README.md](assets/README.md) | [assets/ASSET.md](assets/ASSET.md) |
+| Bekannte Lücken und Release-Stand | [core/STATUS.md](core/STATUS.md) | [../Changelog.md](../Changelog.md) |
+| Alle Dokumente | [INDEX.md](INDEX.md) | |
+
+### Ordner der Dokumentation
+
+| Ordner | Inhalt | Einstieg |
+|---|---|---|
+| [`core/`](core/) | Architektur, Bootstrap und Routing, Kernklassen, Services, Hooks, Datenbank, API, Sicherheit, Status | [core/README.md](core/README.md) |
+| [`admin/`](admin/) | jede Admin-Seite nach Fachbereich: Inhalte, Medien, Benutzer, Abos, Design, SEO, Performance, Sicherheit, Recht, System, Diagnose, Plugins, Community | [admin/README.md](admin/README.md) |
+| [`member/`](member/) | Mitgliederbereich `/member`: Routen, Dashboard, Plugin-Bereiche, Sicherheit, Community für Mitglieder | [member/README.md](member/README.md) |
+| [`theme/`](theme/) | Theme-Entwicklung, Templates, JavaScript, Komponenten, Design-System | [theme/README.md](theme/README.md) |
+| [`plugins/`](plugins/) | Plugin-Entwicklung, Schnellstart, Marketplace | [plugins/LEITFADEN.md](plugins/LEITFADEN.md) |
+| [`ai/`](ai/) | KI-Dienste, Anbieter, Assets | [ai/AI-SERVICES.md](ai/AI-SERVICES.md) |
+| [`assets/`](assets/) | gebündelte Bibliotheken unter `CMS/assets/` und `CMS/vendor/dompdf/`, eigene CSS-/JS-Dateien, Editor.js | [assets/README.md](assets/README.md) |
+| [`workflow/`](workflow/) | Abläufe über mehrere Bereiche: Inhalte, Medien-Upload, API, Marketplace, Update und Deployment | [INDEX.md](INDEX.md#workflows--abläufe) |
+
+Dateien direkt in `DOC/`:
+
+| Datei | Inhalt |
 |---|---|
-| das System neu aufsetzt | [INSTALLATION.md](INSTALLATION.md) |
-| ein Update oder Deployment plant | [admin/system-settings/UPDATES.md](admin/system-settings/UPDATES.md) |
-| die Architektur verstehen wollt | [core/ARCHITECTURE.md](core/ARCHITECTURE.md) |
-| den Release-/Qualitätsstand und bekannte Lücken sucht | [core/STATUS.md](core/STATUS.md) |
-| das Admin-Panel nutzt | [admin/README.md](admin/README.md) · [admin/GUIDE.md](admin/GUIDE.md) |
-| den Mitgliederbereich betreut | [member/README.md](member/README.md) |
-| Plugins entwickelt | [plugins/LEITFADEN.md](plugins/LEITFADEN.md) → [plugins/PLUGIN-DEVELOPMENT.md](plugins/PLUGIN-DEVELOPMENT.md) |
-| Themes entwickelt | [theme/LEITFADEN.md](theme/LEITFADEN.md) → [theme/THEME-DEVELOPMENT.md](theme/THEME-DEVELOPMENT.md) |
-| die API oder eigene Endpunkte nutzt | [core/API-REFERENCE.md](core/API-REFERENCE.md) |
-| Hooks sucht | [core/HOOKS-REFERENCE.md](core/HOOKS-REFERENCE.md) |
-| Tabellen sucht | [core/DATABASE-SCHEMA.md](core/DATABASE-SCHEMA.md) |
-| Sicherheitsmechanismen prüft | [core/SECURITY.md](core/SECURITY.md) · [member/MEMBER-SECURITY.md](member/MEMBER-SECURITY.md) |
-| KI-Funktionen konfiguriert | [ai/AI-SERVICES.md](ai/AI-SERVICES.md) · [admin/system-settings/AI-SERVICES.md](admin/system-settings/AI-SERVICES.md) |
-| Bibliotheken/Assets prüft | [assets/README.md](assets/README.md) |
-| Dateien/Struktur sucht | [FILELIST.md](FILELIST.md) · [FILESTRUCTUR.md](FILESTRUCTUR.md) · [CMSFILESTRUCTUR.md](CMSFILESTRUCTUR.md) · [DEVLIST.md](DEVLIST.md) |
-| alle Dokumente sehen wollt | [INDEX.md](INDEX.md) |
+| [INDEX.md](INDEX.md) | Verzeichnis aller Dokumente |
+| [INSTALLATION.md](INSTALLATION.md) | Voraussetzungen, Installer, Konfiguration, Webserver, Update-Pakete |
+| [DEVLIST.md](DEVLIST.md) | Entwicklerreferenz: Plattform, Verträge, Stolperfallen |
+| [FILELIST.md](FILELIST.md) | Strukturkarte der Runtime unter `CMS/` |
+| [CMSFILESTRUCTUR.md](CMSFILESTRUCTUR.md) | Dateiinventar von `CMS/` mit Zahlen je Bereich |
+| [FILESTRUCTUR.md](FILESTRUCTUR.md) | Aufbau des Repositorys und des Dokumentationsbaums |
 
-### Eckdaten 4.2.23
+### Eckdaten
 
-- Version `4.2.23` (Release `2026-12-13`), Schema `v27`, PHP `8.4.1+`, Tabellenpräfix `cms_`
-- `CMS/core/Version.php`: `CURRENT = '4.2.23'`, `RELEASE_DATE = '2026-12-13'`, `STATUS = 'stable'`; `SchemaManager::SCHEMA_VERSION = 'v27'`
-- Das vollständige Community-Modul ist im Core enthalten, standardmäßig deaktiviert; Konfiguration und Betrieb sind unter [admin/community/README.md](admin/community/README.md) und [member/COMMUNITY.md](member/COMMUNITY.md) beschrieben.
-- Konfiguration: `CMS/config/app.php` (vom Installer erzeugt); `CMS/config.php` ist nur ein Stub
-- Bootstrap-Modi `cli`, `api`, `admin`, `web`; je Request wird nur die passende Routengruppe geladen
-- Adminbereich nur für Rolle `admin`; Capabilities steuern die einzelnen Seiten
-- Änderungen je Release: [../Changelog.md](../Changelog.md) (führende Datei)
+- Version `4.2.24` vom 13.12.2026 (ändert nur Dokumentation); der Funktionsstand entspricht 4.2.23. Schema `v27` (unverändert seit 4.2.0), PHP 8.4.1+, MySQL oder MariaDB, Tabellenpräfix `cms_`.
+- `CMS/core/Version.php`: `RELEASE_DATE = '2026-12-13'`, `STATUS = 'stable'`; `SchemaManager::SCHEMA_VERSION = 'v27'`.
+- Konfiguration: `CMS/config/app.php` (vom Installer erzeugt); `CMS/config.php` ist ein Stub.
+- Bootstrap-Modi `cli`, `api`, `admin`, `web`; je Request wird nur die passende Routengruppe geladen.
+- Der Adminbereich verlangt die Rolle `admin`, Capabilities steuern die einzelnen Seiten. Seit 4.1.6 lassen sich *Zahlungen*, *Rechnungen*, *EditorJS Block Vorlagen* und *Webhooks* über ihre Capability auch an andere Rollen vergeben.
+- Das Community-Modul (Forum) ist im Core enthalten und standardmäßig ausgeschaltet: [admin/community/README.md](admin/community/README.md), [member/COMMUNITY.md](member/COMMUNITY.md).
+- Neu in der 4.2-Linie: Editor.js-Blöcke „Zeitleiste“ (4.2.21, [admin/pages-posts/TIMELINE.md](admin/pages-posts/TIMELINE.md)) und „Vorfallsanzeige“ (4.2.23, [admin/pages-posts/INCIDENTS.md](admin/pages-posts/INCIDENTS.md)); Rechtstexte im Block-Editor mit Prüfhaken (4.2.17, 4.2.22, [admin/legal/LEGAL.md](admin/legal/LEGAL.md)); Korrekturen aus dem Audit von 4.2.0 (4.2.1 bis 4.2.20, ausgeliefert mit 4.2.21).
+- Update-Pakete liegen seit 4.2.21 unsigniert unter `RELEASE/`; der Updater prüft Host, SHA-256-Prüfsumme und Versionsstand ([INSTALLATION.md](INSTALLATION.md#updates--aktualisieren), [admin/system-settings/UPDATES.md](admin/system-settings/UPDATES.md)).
 
-### Dokumentationsbereiche
-
-| Ordner | Inhalt |
-|---|---|
-| [`core/`](core/) | Architektur, Bootstrap/Routing, Klassen, Services, Hooks, Datenbank, API, Sicherheit, Status |
-| [`admin/`](admin/) | Jede Admin-Seite nach Fachbereich (Inhalte, Medien, Benutzer, Abos, Design, SEO, Performance, Sicherheit, Recht, System, Diagnose, Plugins; Seitenleisten-Profile siehe [admin/README.md](admin/README.md) und [admin/ADMIN-MENU.md](admin/ADMIN-MENU.md)) inkl. [MAIL.md](admin/system-settings/MAIL.md), [MODULES.md](admin/system-settings/MODULES.md) und [MULTISITES.md](admin/system-settings/MULTISITES.md) |
-| [`member/`](member/) | Mitgliederbereich: Routen, Dashboard, Plugin-Registry, Sicherheit |
-| [`theme/`](theme/) | Theme-Entwicklung, Templates, JavaScript, Komponenten, Design-System |
-| [`plugins/`](plugins/) | Quick Start, Entwicklerhandbuch, Marketplace |
-| [`ai/`](ai/) | AI Services, Provider, Assets |
-| [`assets/`](assets/) | Gebündelte Bibliotheken unter `CMS/assets/` und `CMS/vendor/dompdf/` |
-
-### Release- und Prüfstatus
-
-- **4.2.23 / v27** ist veröffentlicht (13.12.2026; 4.2.21 mit den Audit-Korrekturen, 4.2.22 und 4.2.23 am selben Tag, 4.2.0 am 23.11.2026). Der ausgelieferte Stand des Community-Moduls ist in [admin/community/README.md](admin/community/README.md), [member/COMMUNITY.md](member/COMMUNITY.md), [core/DATABASE-SCHEMA.md](core/DATABASE-SCHEMA.md) und [core/HOOKS-REFERENCE.md](core/HOOKS-REFERENCE.md) dokumentiert.
-- Frühere Versionen und ihre Korrekturen sind historische Einträge in [../Changelog.md](../Changelog.md) und den datierten Dokumenten unter [audit/](../DOC_PLAN/audit/audits/), nicht der aktuelle Produktstand.
-- Nicht angekündigte Folgefunktionen werden nicht als zugesagter Roadmap-Stand geführt.
-- Automatisierte Tests sind im Repository versioniert und laufen in der CI; die Dokumentation nennt keine einzelnen Test-Suiten.
-
-### Wichtige Hinweise
+### Hinweise
 
 - **Konfiguration:** `CMS/index.php` lädt `config/app.php` vor `config.php`. Eigene Konstanten deshalb in `config/app.php` pflegen und nach jedem Installer-Lauf prüfen.
-- **Wartungsmodus:** Seit 3.4.12 liefert der Router Besuchern HTTP 503; Admins und Login-Routen bleiben erreichbar.
-- **Offene Punkte:** [core/STATUS.md](core/STATUS.md) (Abschnitt „Offene Punkte“).
-- **Audits:** Prüfberichte unter [audit/README.md](../DOC_PLAN/audit/README.md); Laufzeit-Sicherheitsprüfungen über `/admin/security-audit` ([admin/security/](admin/security/)).
-- **Release-Änderungen:** [../Changelog.md](../Changelog.md) ist die führende Datei; der Codezustand in `CMS/` und das Schema in `SchemaManager` haben Vorrang gegenüber älteren Planungsnotizen.
+- **Wartungsmodus:** Seit 3.4.12 liefert der Router Besuchern HTTP 503; Admins und Login-Routen bleiben erreichbar, seit 4.2.17 auch Impressum, Datenschutzerklärung und Barrierefreiheitserklärung.
+- **Release-Änderungen:** [../Changelog.md](../Changelog.md) ist die führende Datei. Der Code in `CMS/` und das Schema in `SchemaManager` haben Vorrang vor älteren Planungsnotizen; nicht angekündigte Folgefunktionen gelten nicht als zugesagt.
+- **Offene Punkte:** [core/STATUS.md](core/STATUS.md), Abschnitt „Offene Punkte“.
+- **Audits:** Prüfberichte unter [DOC_PLAN/audit/README.md](../DOC_PLAN/audit/README.md); Laufzeitprüfung im Admin unter `/admin/security-audit` ([admin/security/SECURITY-AUDIT.md](admin/security/SECURITY-AUDIT.md)). Frühere Versionen und ihre Korrekturen sind historische Einträge, nicht der aktuelle Produktstand.
+- **Tests:** Automatisierte Tests sind im Repository versioniert und laufen in der CI; die Dokumentation nennt keine einzelnen Test-Suiten.
 
 ### Verwandte Einstiege
 

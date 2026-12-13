@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Performance
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 
 ## English (summary)
 
@@ -21,4 +21,4 @@ Alle Seiten: [PERFORMANCE.md](PERFORMANCE.md). Messung im Frontend (Core Web Vit
 
 **Sicherheitsnetz:** Cache-Bereinigung, Datenbankwartung und WebP-Konvertierung lassen sich innerhalb einer Stunde zurückrollen (Snapshots unter `CMS/backups/performance-rollbacks/`).
 
-Bildoptimierung in 4.2.0: JPEG-EXIF wird für GD-Ausgaben in allen acht Ausrichtungen auf die Pixel angewendet; `imagesavealpha(true)` erhält Transparenz. `strip_exif` reinigt erhaltene JPEG/PNG/WebP-Originale ohne Reencode und behält ICC-Profil/Ausrichtung. Gezielter
+Bildoptimierung in 4.2.0: JPEG-EXIF wird für GD-Ausgaben in allen acht Ausrichtungen auf die Pixel angewendet; `imagesavealpha(true)` erhält Transparenz. `strip_exif` reinigt erhaltene JPEG/PNG/WebP-Originale ohne Reencode und behält ICC-Profil/Ausrichtung. Details: [../media/MEDIA.md](../media/MEDIA.md#metadaten-ausrichtung-und-transparenz).

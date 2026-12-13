@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Theme: Design-System
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Referenz-Theme:** `cms-default` 1.1.0 („Meridian“)
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Referenz-Theme:** `cms-default` 1.1.1 („Meridian“)
 
 ## English (summary)
 
@@ -12,10 +12,10 @@ There are two visual systems: the **frontend theme** (here `cms-default`, a sing
 
 | Gruppe | Variablen (Standard) |
 |---|---|
-| Text | `--ink` `#1a1a18`, `--ink-soft` `#3d3d3a`, `--ink-muted` `#7a7a74`, `--ink-ghost` `#b8b8b0` |
+| Text | `--ink` `#1a1a18`, `--ink-soft` `#3d3d3a`, `--ink-muted` `#6b6b65`, `--ink-ghost` `#6e6e68` (seit 4.2.14 dunkler, Kontrast mindestens 4,5:1) |
 | Flächen | `--ground` `#f7f6f2` (warmes Off-White), `--surface` `#ffffff`, `--surface-tint` `#f2f1ec` |
 | Linien | `--rule` `#e2e0d8`, `--rule-heavy` `#c8c6bc` |
-| Akzent | `--accent` `#c0862a` (Deep Amber), `--accent-light`, `--accent-mid`; zur Laufzeit zusätzlich `--accent-dark` |
+| Akzent | `--accent` `#c0862a` (Deep Amber), `--accent-text` `#8f5f15` (Akzent als Textfarbe, WCAG AA auf hellen Flächen), `--accent-light`, `--accent-mid`; zur Laufzeit zusätzlich `--accent-dark` |
 | Code | `--code-bg` `#1e1e1c`, `--code-border` `#2e2e2a` |
 | Tags | `--tag-bg` `#edece6`, `--tag-color` `#5a5a52` |
 | Schrift | `--font-serif` Libre Baskerville, `--font-sans` DM Sans, `--font-mono` DM Mono |
@@ -53,8 +53,8 @@ Grundtypografie: 15 px, Zeilenhöhe 1,6, Sticky-Footer-Layout (`body` als Flex-S
 ### Gestaltungsregeln
 
 1. Farben, Abstände, Radien ausschließlich über Variablen: dann greifen Customizer-Änderungen überall.
-2. Kontraste mindestens WCAG AA (Text auf `--ground`/`--surface`).
-3. Keine Inline-`style`-Attribute in neuen Templates (CSP); falls unvermeidbar, schreibt der Core sie in Nonce-Klassen um.
+2. Kontraste mindestens WCAG AA (Text 4,5:1 auf `--ground`/`--surface`), Fokusrahmen und Formularränder mindestens 3:1 (WCAG 1.4.11); `cms-default` erfüllt das seit 4.2.14. Den Seitenfuß gestaltet `cms-default` nur über `.site-footer`, nicht über das Element `footer`, damit Fußzeilen in Inhalten (z. B. Community-Beiträge) ihre eigenen Farben behalten.
+3. Keine Inline-`style`-Attribute (CSP ohne `'unsafe-inline'`); der Core schreibt sie nur in vollständigen HTML-Seiten in Nonce-Klassen um, nicht in AJAX-Antworten oder per JavaScript gesetzt ([THEME-DEVELOPMENT.md §5](THEME-DEVELOPMENT.md#5-sicherheit--csp)).
 4. Responsiv: Breakpoint des mobilen Menüs bei 720 px.
 
 ### Verwandte Dokumente

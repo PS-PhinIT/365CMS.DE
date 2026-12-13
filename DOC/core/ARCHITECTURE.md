@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Architektur
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Schema:** v27 | **PHP:** ≥ 8.4.1
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Schema:** v27 | **PHP:** ≥ 8.4.1
 
 ## English (summary)
 
@@ -83,6 +83,8 @@ Der Modus steht als `CMS_MODE` zur Verfügung; zusätzlich wird `cms_init_<modus
 | `/api` | `Routing\ApiRouter` |
 | `/admin` | `Routing\AdminRouter` |
 | `/member`, `/dashboard` | `Routing\MemberRouter` |
+| `/cms-login/sso/` | `Routing\PublicRouter` + `Routing\SsoRouter` + `Routing\ThemeRouter` (seit 4.1.0) |
+| `/payments/` | `Routing\PublicRouter` + `Routing\PaymentRouter` + `Routing\ThemeRouter` (seit 4.1.0) |
 | sonst | `Routing\PublicRouter` + `Routing\ThemeRouter` |
 
 Plugins ergänzen Routen im Hook `register_routes` (`$router->addRoute('GET', '/mein-pfad', $callback)`; Platzhalter `:name`).
@@ -93,10 +95,11 @@ Plugins ergänzen Routen im Hook `register_routes` (`$router->addRoute('GET', '/
 2. Cache-Header setzen (öffentlich/privat, siehe [../admin/performance/PERFORMANCE.md](../admin/performance/PERFORMANCE.md)).
 3. Hub-Alias-Domains umleiten.
 4. Weiterleitungsregeln prüfen (`RedirectService::findRedirect()`).
-5. **Globaler CSRF-Schutz** für `POST/PUT/PATCH/DELETE` außerhalb von `/api`, `/admin`, `/member`: Token `csrf_token` der Aktion `form_guard` erforderlich (Ausnahmen: Login/Registrierung/Passwort, Logout, Kontakt, Kommentare, MFA, Theme-Favoriten mit eigenem Token). Fehlender Token → 404, ungültiger → 403.
-6. Exakter Routentreffer → Muster-Treffer (`/pfad/:param`).
-7. Landing-Alias, dann **dynamische Auflösung**: zuerst Hub-Site per Slug, dann Seite per Slug (DE/EN), beide werden über das Theme-Template `page` gerendert. Beiträge laufen über die vom `ThemeRouter` registrierte Permalink-Route (`PermalinkService`).
-8. Sonst `render404()` (404-Protokoll, Theme-Template `404.php`).
+5. Unter `/api` optionale Bearer-Anmeldung (`Auth::authenticateBearerToken()`), danach die Konto-Weiche `enforceAccountGates()` (abgelaufenes Passwort, MFA-Zwang je Rolle; seit 4.1.0).
+6. **Globaler CSRF-Schutz** für `POST/PUT/PATCH/DELETE` außerhalb von `/api`, `/admin`, `/member`: Token `csrf_token` der Aktion `form_guard` erforderlich (Ausnahmen: Login/Registrierung/Passwort, Logout, Kontakt, Kommentare, MFA, Theme-Favoriten mit eigenem Token). Fehlender Token → 404, ungültiger → 403. Ohne Token laufen außerdem `/contact/`, `/newsletter/`, `/cms-community-unsubscribe/` und `/payments/webhook/` (eigene Prüfung bzw. Signatur des Zahlungsanbieters).
+7. Exakter Routentreffer → Muster-Treffer (`/pfad/:param`).
+8. Landing-Alias, dann **dynamische Auflösung**: zuerst Hub-Site per Slug, dann Seite per Slug (DE/EN), beide werden über das Theme-Template `page` gerendert. Beiträge laufen über die vom `ThemeRouter` registrierte Permalink-Route (`PermalinkService`).
+9. Sonst `render404()` (404-Protokoll, Theme-Template `404.php`).
 
 `HEAD` wird wie `GET` behandelt. `Router::redirect()` erlaubt nur interne bzw. zulässige Ziele.
 

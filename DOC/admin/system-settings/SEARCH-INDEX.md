@@ -1,10 +1,10 @@
 # 365CMS: Admin: Suchindex
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 
 ## English (summary)
 
-*System → Tools → Search index* (`/admin/search-index`, capability `manage_search_index`) shows the index status per
+*Search index* (`/admin/search-index`, capability `manage_search_index`; sidebar group *Werkzeuge* in the Classic profile, tile on *Konfiguration* in Structured) shows the index status per
 content language, rebuilds the index in batches (the frontend keeps searching the old index until the rebuild is
 finished) and evaluates anonymous search terms (top terms, terms without results). Hub sites are not indexed.
 

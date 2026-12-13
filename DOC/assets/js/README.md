@@ -1,6 +1,6 @@
 # Interne JavaScript-Assets
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 > **English summary:** `CMS/assets/js/` holds internal 365CMS scripts for the admin, frontend helpers and integrations (plus ES modules without a build step). Details in German below.
 
 ## Kurzbeschreibung
@@ -15,6 +15,26 @@ Der Ordner `CMS/assets/js/` enthält interne 365CMS-Skripte für Admin, Frontend
 
 - u. a. `photoswipe-init.js`, `editor-init.js`, `site-tables.js`
 - zentrale Ergänzung zu externen Bibliotheken
+- ES-Module ohne Build-Schritt in `admin-shell/`, `captcha/`, `community/`, `editor-blocks/`, `member/` und `post-editor/`; vollständige Dateiliste: [../../CMSFILESTRUCTUR.md](../../CMSFILESTRUCTUR.md#assets)
+
+## Editor.js-Blöcke (`editor-blocks/`)
+
+Die Core-Blöcke registrieren sich serverseitig in `EditorJsBlockRegistry` (Sanitizer, Renderer, Tool-Skript). `EditorJsAssetService` lädt die Tool-Skripte nach den Editor.js-Bundles und `editor-blocks/block-preview.js`, vor `editor-init.js`.
+
+| Datei | Block (`type`) | Hinweise |
+|---|---|---|
+| `download-block.js` | Download (`download`) | |
+| `form-block.js` | Formular (`form`) | |
+| `reusable-block.js` | Vorlagen (`reusableBlock`) | |
+| `timeline-block.js` | Zeitleiste (`timeline`, 4.2.21) | bis 25 Einträge; lädt `css/timeline-editor.css` |
+| `incident-block.js` | Vorfallsanzeige (`incidents`, 4.2.23) | bis 50 Vorfälle je Block, je Vorfall bis 6 Links und 20 Statusmeldungen; lädt `css/incidents-editor.css` |
+
+Frontend-Skripte der Blöcke, nur auf Seiten mit dem jeweiligen Block geladen (`TimelineHooks`, `IncidentHooks`):
+
+- `timeline.js`: Einblenden beim Scrollen und Fortschrittslinie bei vertikalen Darstellungen; horizontale Darstellung als Zeitachse mit Tabs (Maus, Fokus, Antippen, Pfeiltasten, Pos1/Ende). Ohne JavaScript bleibt die Zeitleiste lesbar. API: `window.CmsTimeline.init([wurzel])`.
+- `incidents.js`: Filterleiste nach Schweregrad, Art, Status und „nur offene Vorfälle“ mit Zähler (`aria-live`), wenn der Block `data-cms-incidents-filter="1"` trägt; ausgeblendet wird über das `hidden`-Attribut. Ohne JavaScript bleibt die Liste vollständig. API: `window.CmsIncidents.init([wurzel])`.
+
+Beide Skripte setzen Laufzeitwerte über das CSSOM und nie als `style`-Attribut (CSP).
 
 ## Admin-Helfer
 

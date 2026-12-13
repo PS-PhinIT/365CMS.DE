@@ -1,7 +1,7 @@
 # 365CMS Projektdokumentation | Mitglieder-Dashboard
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
-> **Kurzbeschreibung:** Referenz für Dashboard-Runtime, Bereiche, Widgets, Reihenfolge, Plugin-Integration, Benachrichtigungen, Favoriten und Sprachtexte des Core-Mitgliederbereichs in Version 4.2.0.
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
+> **Kurzbeschreibung:** Referenz für Dashboard-Runtime, Bereiche, Widgets, Reihenfolge, Plugin-Integration, Benachrichtigungen, Favoriten und Sprachtexte des Core-Mitgliederbereichs (Code-Stand 4.2.24).
 
 # 365CMS Member Dashboard
 
@@ -22,7 +22,7 @@ If `dashboard_enabled` is false, `/member` and `/member/dashboard` redirect dire
 | `widgets` | Allowlist of core widgets `profile`, `activity`, `messages`, `bookmarks`, `notifications`, `quick_links`, `statistics`; never saved = all visible |
 | `frontend_modules` | Additional switches `show_quickstart`, `show_stats`, `show_custom_widgets`, `show_plugin_widgets`, `show_onboarding_panel`, `show_notifications_panel` |
 | `onboarding.require_profile_completion` | While a required profile field is empty: notice on every member page, `/member/messages` and `/member/media` redirect to the profile |
-| `notifications.center_enabled`, `types`, `empty_text` | In-app notification centre and type filter; `email_enabled`, `digest_frequency`, `sender_name` are stored but no e-mail is sent yet |
+| `notifications.center_enabled`, `types`, `empty_text` | In-app notification centre and type filter; `email_enabled`, `digest_frequency`, `sender_name` are stored, but the core sends no notification e-mails |
 | `dashboard_footer_text` | Optional plain footer text (max. 200 characters) |
 
 Plugin widgets come from `PluginDashboardRegistry::getDashboardWidgets()`. `MemberController::sanitizeDashboardWidget()` passes `html` (already escaped markup from a trusted render callback) unchanged and reduces `anchor` to `[a-z0-9_-]`. With `html`, the dashboard renders `<div class="member-widget member-widget--custom">` plus the markup (which carries its own root id); otherwise a tile with badge, statistics, open link and `admin_link`.
@@ -51,7 +51,7 @@ Ist das Dashboard abgeschaltet, führen `/member` und `/member/dashboard` mit ei
 | `frontend_modules` | Zusätzliche Schalter je Bereich (beide Bedingungen müssen erfüllt sein) |
 | `onboarding.require_profile_completion` | Solange ein Pflichtfeld leer ist: Hinweis auf allen Member-Seiten, `/member/messages` und `/member/media` leiten mit Meldung auf das Profil um (`MemberController::PROFILE_GATED_PAGES`) |
 | `notifications.center_enabled`, `types`, `empty_text` | Benachrichtigungszentrale und Typfilter (`messages`, `community` = Kommentare/Termine, `system`, `billing`, `security`) |
-| `notifications.email_enabled`, `digest_frequency`, `sender_name` | werden gespeichert; ein E-Mail-Versand ist in 4.0.0 noch nicht angebunden (Hinweis im Admin) |
+| `notifications.email_enabled`, `digest_frequency`, `sender_name` | werden gespeichert; der Core versendet keine Benachrichtigungs-E-Mails (Hinweis im Admin) |
 | `dashboard_footer_text` | optionaler Fußzeilentext (reiner Text, max. 200 Zeichen) |
 | `design` | Farben als CSS-Variablen `--member-*` im Nonce-`<style>`-Block |
 
@@ -67,7 +67,7 @@ Ist das Dashboard abgeschaltet, führen `/member` und `/member/dashboard` mit ei
 | `CMS\Member\MemberSanitizer` | gemeinsame Prüfungen für Farbe, Link, Asset, Text, Datum, Telefon, Anker, Benachrichtigungs-URL |
 | `CMS\Member\MemberI18n` | `t($key, $params)`, `locale()`, `formatDate()`, `relative()` |
 
-`NotificationService::create()` akzeptiert die Typen `system|message|comment|event`, bereinigt Titel/Text, lässt als URL nur lokale Pfade oder http(s) zu und legt nichts an, wenn das Mitglied den Typ abbestellt hat (`notify_messages`, `notify_comments`, `notify_events`; `system` immer). Nach dem Anlegen feuert die Action `cms_member_notification_created` (`$id, $userId, $type`). Auf `/member/notifications` markieren die Aktionen `notification_mark_read` und `notifications_mark_all_read` (CSRF `member_notifications_read`, PRG) Einträge als gelesen.
+`NotificationService::create()` akzeptiert die Typen `system|message|comment|event`, bereinigt Titel/Text, lässt als URL nur lokale Pfade oder http(s) zu und legt nichts an, wenn das Mitglied den Typ abbestellt hat (`notify_messages`, `notify_comments`, `notify_events`; `system` immer). Die Community nutzt zusätzlich Typen `community.*` und `notifyGrouped()`: Ungelesene Meldungen mit demselben `group_key` werden zu einem Eintrag gebündelt und `event_count` hochgezählt (Spalten seit Schema v27); `markGroupRead()` markiert eine Gruppe als gelesen. Nach dem Anlegen feuert die Action `cms_member_notification_created` (`$id, $userId, $type`). Auf `/member/notifications` markieren die Aktionen `notification_mark_read` und `notifications_mark_all_read` (CSRF `member_notifications_read`, PRG) Einträge als gelesen.
 
 Favoriten: Die Tabelle `favorites` enthält nur `user_id`/`post_id`; Titel und Permalink kommen per Join aus `posts` (nur veröffentlicht, nicht im Papierkorb) über `PermalinkService::buildPostPath()`. `POST /member/favorites` mit `action=favorite_toggle|favorite_remove`, `post_id`, `csrf_token` (`MemberController::csrfToken('favorites_action')`) und optional `return_to` (nur lokaler Pfad) merkt oder entfernt einen Beitrag.
 

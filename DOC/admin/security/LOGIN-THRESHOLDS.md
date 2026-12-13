@@ -1,6 +1,6 @@
 # 365CMS: Admin: Login & Sperren
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 
 ## English (summary)
 
@@ -22,7 +22,8 @@ TOTP or a user-verified passkey are confined to the MFA setup until they add a f
   erlaubten Bereichs werden begrenzt. *Wieder Werte aus config/app.php verwenden* entfernt die Einstellung.
 - Gezählt werden Fehlversuche je IP-Adresse in der Tabelle `login_attempts`. Das gilt für die Admin- und die
   Mitglieder-Anmeldung (`Auth::login()`); die Passwort-Zurücksetzung per Link wird höchstens so großzügig begrenzt wie
-  der Login. Die zusätzliche Verzögerung je Konto nach 5 Fehlversuchen bleibt unabhängig davon aktiv.
+  der Login. Die zusätzliche Verzögerung je Konto nach 5 Fehlversuchen bleibt unabhängig davon aktiv. Seit 4.2.1 hält
+  die IP-Grenze von Passwort-Login und Re-Authentifizierung auch bei gleichzeitigen Anfragen.
 - Änderungen werden im Audit-Log festgehalten (`security.login_thresholds_updated`).
 - Dienst: `CMS\Services\LoginThrottleSettings` (`maxAttempts()`, `lockoutSeconds()`, `describe()`, `save()`).
 
@@ -59,8 +60,9 @@ Vorher/Nachher). Standard: keine Rolle.
 - **Wirkung:** Ein angemeldetes Konto einer gewählten Rolle ohne anerkannten zweiten Faktor erreicht nur noch
   `/mfa-setup`, `/member/security` (TOTP einrichten, Passkey registrieren), `/logout` und statische Assets. Alle anderen
   Seiten leiten mit 303 auf `/mfa-setup` um, API-Aufrufe mit Sitzung erhalten `403 {"error":"mfa_setup_required"}`.
-  Aufrufe mit Bearer-Token (API-Clients) sind ausgenommen. Die erste Umleitung je Sitzung schreibt
-  `mfa_enforcement_redirect` ins Audit-Log.
+  Aufrufe mit Bearer-Token (API-Clients) sind ausgenommen. Seit 4.1.1 gilt der Zwang auch für die direkt ausgelieferten
+  Einstiegsdateien `update.php` und `orders.php` (`MfaEnforcementService::enforceOnEntryPoint()`). Die erste Umleitung je
+  Sitzung schreibt `mfa_enforcement_redirect` ins Audit-Log.
 - **Anerkannte Faktoren:** aktive Authenticator-App (TOTP) oder ein Passkey mit User Verification (PIN/Biometrie,
   `passkey_credentials.user_verified = 1`). Passkeys aus der Zeit vor 4.1.0 zählen nach der nächsten Anmeldung mit
   PIN/Biometrie. Eine Entra-ID-Anmeldung mit MFA-Nachweis (`amr`) gilt nur für die laufende Sitzung ([SSO-ENTRA.md](SSO-ENTRA.md)).

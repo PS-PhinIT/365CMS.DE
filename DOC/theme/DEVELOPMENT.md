@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Theme: Entwicklungsablauf
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 
 ## English (summary)
 
@@ -24,14 +24,16 @@ Practical workflow for building or changing a theme: start from `cms-default` (c
 ### 3. Prüfliste vor dem Release
 
 - [ ] Alle Templates aus `theme.json` existieren; `index.php`-Fallback vorhanden.
-- [ ] `head` im `<head>`, `body_end` vor `</body>`, `cms_csp_runtime_tags()` als erstes Skript.
+- [ ] `head` im `<head>`, `body_start` direkt nach `<body>`, `body_end` vor `</body>`, `cms_csp_runtime_tags()` als erstes Skript.
+- [ ] Keine `style`-Attribute im eigenen Markup oder per JavaScript (Konsole ohne `style-src-attr`-Meldungen).
 - [ ] Keine Inline-Skripte ohne Nonce, keine `on*`-Attribute, keine externen Skripte ohne Freigabe und Consent.
 - [ ] Ausgaben escaped; Formulare mit CSRF-Token (`form_guard`, `logout`, `comment_<id>`).
 - [ ] Ist `register_captcha` aktiv, gibt die Registrierungsseite `cms_captcha_field('register', 'pow')` und `cms_captcha_asset_tags()` aus; Serverprüfung bleibt Kontext `register`.
 - [ ] Eigene Bilderzeugung nutzt für JPEG alle acht EXIF-Orientierungen, speichert mit `imagesavealpha(true)` und behandelt PNG-/WebP-EXIF nicht so, als wäre es vom GD-EXIF-Leser unterstützt.
 - [ ] Lokale Schriften und externer Consent werden respektiert.
 - [ ] Startseite in beiden Modi (`posts`, `landing`), Suche, Archive (`/kategorie`, `/tag`), 404, EN-Pfade (`/en/…`) geprüft.
-- [ ] Mobile Navigation (≤ 720 px) und Tastaturbedienung geprüft.
+- [ ] Mobile Navigation (≤ 720 px) und Tastaturbedienung geprüft; kein seitliches Scrollen bei 320 px Breite und 200 % Zoom, Kontrast Text 4,5:1, Fokusrahmen 3:1.
+- [ ] Beitrag mit den Editor.js-Blöcken Zeitleiste und Vorfallsanzeige sowie einer Einbettung (Zwei-Klick-Platzhalter) geprüft.
 - [ ] Versionsnummer in `style.css`, `theme.json`, `update.json`, `functions.php` identisch; Changelog in `update.json` ergänzt.
 - [ ] Sicherheits-Audit ohne neue Befunde zu Fremd-Assets.
 - [ ] Die automatischen Tests des Repositories sind grün (sie prüfen den Theme-Vertrag für jedes Theme unter `CMS/themes/`).

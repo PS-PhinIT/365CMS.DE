@@ -1,10 +1,10 @@
 # 365CMS Projektdokumentation | Admin: Info
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 
 ## English (summary)
 
-This folder documents the read-only system overview at `/admin/info` (first entry of the *Diagnose* group). See [INFO.md](INFO.md).
+This folder documents the read-only system overview at `/admin/info` (*Systeminfo*, a tile of *Website-Zustand* in profile *Classic* or *Berichte* in profile *Structured*). See [INFO.md](INFO.md).
 
 ## Deutsch
 

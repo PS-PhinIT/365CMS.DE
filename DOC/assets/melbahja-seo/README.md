@@ -1,33 +1,29 @@
 # melbahja-seo
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
-> **English summary:** melbahja-seo is documented as a placeholder; it is currently not a present runtime bundle. Details in German below.
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
+> **English summary:** melbahja/seo 3.0.3 (five files adapted locally) builds JSON-LD schema, sitemaps and the Google Indexing API requests. Details in German below.
 
 ## Kurzbeschreibung
 
-`melbahja-seo` ist in 365CMS aktuell **kein vorhandenes Runtime-Bundle**, wird aber als dokumentierter Platzhalter für ältere Bestandslisten und mögliche künftige SEO-/Schema-Migrationen geführt.
+`melbahja/seo` ist als Runtime-Bundle eingebunden und liefert die Bausteine für strukturierte Daten (Schema.org/JSON-LD), XML-Sitemaps und Anfragen an die Google Indexing API.
 
 ## Quellordner
 
-- Erwartet: `CMS/assets/melbahja-seo/`
-- Ist-Zustand: Pfad fehlt derzeit im Runtime-Baum
+- `CMS/assets/melbahja-seo/src/`
+- Autoload über `CMS/assets/autoload.php` (Präfix `Melbahja\Seo\`), Diagnose über `CMS/core/VendorRegistry.php`
 
 ## Verwendung in 365CMS
 
-- Eingebunden in: derzeit **nirgends**
-- Funktion: keine aktive Runtime-Funktion; `CMS/core/Services/SEOService.php` erzeugt Schema-/Meta-Daten aktuell manuell
+- `CMS/core/Services/SEO/SeoSchemaRenderer.php`: Schema-Ausgabe (`Melbahja\Seo\Schema`)
+- `CMS/core/Services/SitemapService.php`: Sitemaps (`Melbahja\Seo\Sitemap`)
+- `CMS/core/Services/IndexingService.php`: Google Indexing API (`GoogleIndexer`)
+- Admin: SEO-Suite (`CMS/admin/modules/seo/SeoSuiteModule.php`, View `admin/views/seo/schema.php`)
 
-## Abhängigkeiten
+## Stand
 
-- Benötigt: –
-- Wird benötigt von: –
+- Version `3.0.3` mit fünf lokal angepassten Dateien (`src/Utils/Utils.php`, `src/Utils/HttpClient.php` ohne `curl_close()`, `src/Sitemap/LinksBuilder.php`, `src/Sitemap/IndexBuilder.php`, `src/Interfaces/SitemapBuilderInterface.php`); Abgleich und Upstream siehe [../README.md](../README.md)
 
 ## Website / GitHub
 
 - Website: https://packagist.org/packages/melbahja/seo
 - GitHub: https://github.com/melbahja/seo
-
-## Stand
-
-- Zuletzt geprüft: 2026-03-08
-- Version: nicht vorhanden / nicht eingebunden

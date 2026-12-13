@@ -1,6 +1,6 @@
 # 365CMS: Admin: Anmeldung mit Microsoft Entra ID (SSO)
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable | **Community-Systemrolle:** `moderator` wird vom Auto-Link/Standardrollenpfad ausgeschlossen | **Spezifikation:** [01-IDENTITY.md §1c](../../../DOC_PLAN/v4.1/01-IDENTITY.md)
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable | **Community-Systemrolle:** `moderator` wird vom Auto-Link/Standardrollenpfad ausgeschlossen | **Spezifikation:** [01-IDENTITY.md §1c](../../../DOC_PLAN/v4.1/01-IDENTITY.md)
 
 ## English (summary)
 
@@ -18,7 +18,7 @@ encrypted and never shown again. No tokens are stored.
 ### 1. App-Registrierung in Entra ID
 
 1. *Entra Admin Center → App-Registrierungen → Neue Registrierung*, unterstützte Kontotypen: **nur dieses Organisationsverzeichnis** (Single-Tenant, empfohlen).
-2. **Umleitungs-URI** (Plattform *Web*): `https://<deine-site>/cms-login/sso/entra/callback`: die exakte Adresse steht oben im Tab.
+2. **Umleitungs-URI** (Plattform *Web*): `https://<deine-site>/cms-login/sso/entra/callback`; die exakte Adresse steht oben im Tab.
 3. *Zertifikate & Geheimnisse → Neuer geheimer Clientschlüssel*: Wert sofort kopieren, Ablaufdatum notieren.
 4. *Token-Konfiguration → Optionalen Anspruch hinzufügen (ID)*: `email`; für die automatische Verknüpfung zusätzlich `xms_edov`.
 5. Für das Rollen-Mapping **App-Rollen** anlegen (*App-Rollen → App-Rolle erstellen*, z. B. `CMS.Editor`) und unter *Unternehmensanwendungen → Benutzer und Gruppen* zuweisen. Gruppen-IDs (`groups`-Claim) gehen auch, liefern aber ab 200 Gruppen nur einen Verweis (Overage), dann wertet 365CMS nur App-Rollen aus.
@@ -35,7 +35,7 @@ encrypted and never shown again. No tokens are stored.
 | Weitere erlaubte Tenants | Multi-Tenant nur mit Allowlist (Autorität `organizations`); die automatische Verknüpfung ist dann aus |
 | Bestehende Konten automatisch verknüpfen | Standard aus; Bedingungen siehe §3 |
 | Neue Konten anlegen | Standard aus; Konto mit Standardrolle oder Rolle aus dem Mapping, zufälliges Passwort. Die Standardrolle ist nie `admin` oder `moderator`: beide nur über eine ausdrückliche Mapping-Regel |
-| Lokale Anmeldung (Passwort, Passkey, LDAP) | `all` · `disabled_for_linked` (verknüpfte Konten nur über Microsoft) · `admins_only` (lokal nur noch Admins). Gilt für **jeden** Weg an Microsoft vorbei: Passwort, Passkey und LDAP –, damit Conditional Access und das Deaktivieren eines Kontos in Entra auch im CMS wirken; ein vorher angelegter Passkey öffnet das Konto dann nicht mehr. Beim Einschalten enden laufende lokal begonnene Sitzungen betroffener Konten mit ihrer nächsten Anfrage (Audit `session_local_login_ended`); über Microsoft begonnene Sitzungen laufen weiter. Der wirksame Modus liegt als automatisch geladene Option `auth_entra.local_login_enforced` vor, die Prüfung kostet keine zusätzliche Datenbankabfrage (nur bei `disabled_for_linked` eine je Anfrage eines Nicht-Admins). Admins behalten immer den lokalen Notfallzugang; wirkt nur, solange SSO eingerichtet ist |
+| Lokale Anmeldung (Passwort, Passkey, LDAP) | `all` · `disabled_for_linked` (verknüpfte Konten nur über Microsoft) · `admins_only` (lokal nur noch Admins). Gilt für **jeden** Weg an Microsoft vorbei (Passwort, Passkey und LDAP), damit Conditional Access und das Deaktivieren eines Kontos in Entra auch im CMS wirken; ein vorher angelegter Passkey öffnet das Konto dann nicht mehr. Beim Einschalten enden laufende lokal begonnene Sitzungen betroffener Konten mit ihrer nächsten Anfrage (Audit `session_local_login_ended`); über Microsoft begonnene Sitzungen laufen weiter. Der wirksame Modus liegt als automatisch geladene Option `auth_entra.local_login_enforced` vor, die Prüfung kostet keine zusätzliche Datenbankabfrage (nur bei `disabled_for_linked` eine je Anfrage eines Nicht-Admins). Admins behalten immer den lokalen Notfallzugang; wirkt nur, solange SSO eingerichtet ist |
 | MFA aus Entra anerkennen | `amr` mit `mfa`, `ngcmfa`, `fido` oder `rsa` gilt für die Sitzung als zweiter Faktor (MFA-Zwang aus [LOGIN-THRESHOLDS.md](LOGIN-THRESHOLDS.md)) |
 | Rollen-Mapping | erste passende Zeile gewinnt; `admin` nur mit „Admin-Rolle erlauben“ |
 | Rollen synchronisieren | nur für über SSO angelegte Konten; Herabstufen erlaubt: ohne Mapping-Treffer gilt die Standardrolle |

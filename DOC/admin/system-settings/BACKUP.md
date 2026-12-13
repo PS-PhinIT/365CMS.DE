@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Backup & Restore
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 > **Route:** `/admin/backups` (Alt-Route `/admin/backup` leitet um) | **Capability:** `manage_settings` oder `manage_system` | **CSRF-Aktion:** `admin_backups`
 
 ## English (summary)
@@ -93,6 +93,7 @@ Seit 4.2.18 (Audit AP-18.4, gegen MariaDB 10.11 erprobt):
 - **Bezeichner:** Tabellen mit Zeichen außer `A–Z`, `a–z`, `0–9`, `_` (z. B. Bindestrich) werden mitgesichert; Spaltennamen mit `'`, `"` oder `;` lassen die Wiederherstellung nicht mehr scheitern.
 - **Kein Teil-Restore:** Scheitert das Einspielen des Dumps mittendrin (z. B. gekürzter Dump im Altformat ohne Prüfsumme, zu kleines `max_allowed_packet` auf dem Zielserver), spielt das CMS den Rollback-Snapshot sofort zurück und meldet beides. Ein Dump des CMS ohne Abschlusszeile `SET FOREIGN_KEY_CHECKS=1` gilt als gekürzt. Scheitert auch der Rückfall, nennt die Meldung den Snapshot zur manuellen Wiederherstellung. Tabellen, die nur das gescheiterte Backup kannte, bleiben bestehen.
 - **Trockenlauf:** Lässt sich der Dump in der temporären Datenbank nicht einspielen, meldet die Prüfung „Blockiert“ statt nur einer Warnung. Fehlt das Recht `CREATE DATABASE`, bleibt es bei einer Warnung.
+- **MySQL 8.0:** Spalten mit `DEFAULT CURRENT_TIMESTAMP` (von MySQL 8.0 als `DEFAULT_GENERATED` markiert) hielt der Dump bis 4.2.18 für berechnete Spalten und ließ sie weg; nach einer Wiederherstellung trugen Beiträge, Benutzer, Bestellungen und Protokolle den Zeitpunkt des Einspielens. Berechnete Spalten werden jetzt über ihren Ausdruck erkannt.
 - Nach der Wiederherstellung gelten für den Rest des Requests wieder Zeitzone, `sql_mode` und Fremdschlüsselprüfung der Sitzung.
 
 Vor 4.0.0 lagen die Grenzen bei 5000 Einträgen und 512 MB; größere Archive, die das CMS selbst erstellt hatte, ließen sich nicht zurückspielen.
@@ -103,7 +104,7 @@ Seite **Backup-Einstellungen** (`/admin/backup-settings`, Menü *Einstellungen*;
 
 - **Verschlüsselung** neuer Backups (derselbe Schalter wie auf der Backup-Seite, mit Audit-Eintrag).
 - **Offsite-Ziel (S3-kompatibel):** AWS S3, Cloudflare R2, Hetzner Object Storage, MinIO u. a. Felder: Endpunkt (nur Host), Region, Bucket, Präfix, Zugangsschlüssel, geheimer Schlüssel (verschlüsselt gespeichert, nur schreibbar, leer lassen behält ihn), Path-Style, Teilgröße (5–64 MB), Speicherklasse, Aufbewahrung offsite („letzte N“ und/oder „nicht älter als D Tage“, 0 = aus). Für MinIO im eigenen Netz lassen sich genau dieser private Host und nur dann auch HTTP freigeben. Die Aufbewahrung richtet sich nach dem Zeitpunkt im Backup-Namen; ein später nachgeholtes älteres Backup verdrängt deshalb nicht das neueste.
-- **Verbindung prüfen:** schreibt, liest (HEAD) und löscht ein Testobjekt.
+- **Verbindung prüfen:** schreibt, liest (HEAD) und löscht ein Testobjekt. Das Zeitlimit je Anfrage richtet sich seit 4.2.20 nach der Nutzlast (30 s plus 1 s je 64 KB, höchstens 300 s, Verbindungsaufbau 10 s); Verbindungstest und kleine Anfragen hängen nicht mehr bis zu 300 s.
 - **Offsite-Status** je Backup (gesichert, läuft, fehlgeschlagen mit Grund, entfernt) und „Jetzt offsite kopieren“.
 - Recht: Lesen mit `manage_settings`/`manage_system`, Ändern, Prüfen und Hochladen zusätzlich `backups.offsite` (Admins haben es).
 

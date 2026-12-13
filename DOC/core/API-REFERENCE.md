@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: API-Referenz
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 
 ## English (summary)
 
@@ -12,7 +12,7 @@ The JSON API is registered by `CMS\Routing\ApiRouter` (`CMS/core/Routing/ApiRout
 
 | Methode | Route | Zugriff | Antwort |
 |---|---|---|---|
-| GET | `/api/v1/status` | öffentlich | `{"status":"ok","version":"4.2.0"}` |
+| GET | `/api/v1/status` | öffentlich | `{"status":"ok"}`; das Feld `version` (z. B. `"4.2.24"`) nur für angemeldete Administratoren |
 | GET | `/api/v1/pages?q=<suche>` | angemeldet | `{"data":[…]}`: Seitensuche (`PageManager::search()`, leere Suche → leere Liste) |
 | GET | `/api/v1/pages/:slug` | angemeldet | `{"data":{…}}` oder `404 {"error":"Page not found"}` |
 | POST | `/api/v1/analytics/web-vitals` | gleiche Herkunft | `204` |
@@ -72,6 +72,7 @@ Plugins registrieren Routen im Hook `register_routes`. Für JSON-Endpunkte unter
 - **Aktivierung:** nur wenn `JWT_SECRET` in `config/app.php` gesetzt ist (mindestens 32 Zeichen). Der `AUTH_KEY`-Fallback von `JwtService` schaltet die API-Anmeldung **nicht** frei. Ohne Secret antworten die Token-Routen mit 404.
 - **Token holen:** `POST /api/v1/auth/token` aus einer angemeldeten Browser-Session (Login inkl. MFA) mit gleicher Herkunft. Ein reiner Passwort-Login per API ist bewusst nicht vorgesehen, weil er die Zwei-Faktor-Anmeldung umgehen würde.
 - **Verwenden:** `Authorization: Bearer <access_token>` auf `/api/*`. `Router::dispatch()` ruft dafür `Auth::authenticateBearerToken()` auf; der Benutzer muss aktiv sein, Refresh-Tokens werden als Access-Token abgelehnt. Es entsteht keine Session.
+- **Konto-Weiche (seit 4.1.1):** Access- und Refresh-Token werden abgelehnt, solange für das Konto MFA-Zwang ohne anerkannten Faktor, ein abgelaufenes Passwort oder die SSO-Option „Lokale Anmeldung“ gilt. Die Tokens tragen dafür die Herkunft der Sitzung (Claims `sso`, `smfa`).
 - **Erneuern:** `POST /api/v1/auth/refresh` mit `refresh_token` (Laufzeit 30 Tage). Das Konto muss weiterhin aktiv sein.
 - **Widerruf:** Tokens sind zustandslos. Sperren des Kontos (Status ≠ `active`) entwertet sie sofort. Seit 3.5.0 tragen Access- und Refresh-Token den Claim `pwf` (Fingerabdruck des aktuellen Passwort-Hashes): Eine Passwortänderung oder ein Passwort-Reset entwertet alle Tokens des Kontos. Seit 4.0.0 fließt zusätzlich die Token-Version des Kontos (`user_meta.auth_token_version`) in `pwf` ein: „Überall abmelden“ in der Benutzerverwaltung bzw. „Überall sonst abmelden“ im Mitgliederbereich (`Auth::revokeAllSessions()`) entwertet alle Tokens, ohne das Passwort zu ändern; Tokens ohne `pwf` (ausgestellt vor 3.5.0) werden abgelehnt und müssen neu geholt werden. Der Client erkennt solche Tokens an der 401-Antwort mit dem Header `WWW-Authenticate: Bearer error="invalid_token", error_description="Token issued before 365CMS 3.5.0 …"`; `POST /api/v1/auth/refresh` meldet zusätzlich im JSON-Feld `error`, dass eine neue Anmeldung über `POST /api/v1/auth/token` nötig ist. Alle Tokens lassen sich zusätzlich durch Ändern von `JWT_SECRET` ungültig machen. Laufzeit über `JWT_TTL` (Standard 3600 s).
 - Endpunkte mit CSRF-Pflicht (`/api/upload`, `/api/v1/admin/*/test`) verlangen auch bei Bearer-Anmeldung ihr CSRF-Token.

@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Webhooks
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** veröffentlicht
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** veröffentlicht
 > **Route:** `/admin/webhooks` | **Capability:** `webhooks.manage` | **CSRF-Aktion:** `admin_webhooks`
 
 ## English (summary)
@@ -41,11 +41,11 @@ Empfänger prüfen: `hex(HMAC-SHA256(geheimnis, timestamp + "." + body)) == sign
 
 - **2xx** = zugestellt. Sonst bis zu 5 Wiederholungen nach 1, 5, 30, 120 und 720 Minuten, danach „aufgegeben“.
 - **410 Gone** deaktiviert den Empfänger sofort; **20 Fehlschläge in Folge** ebenfalls (Hook `cms_webhook_endpoint_disabled`).
-- Zugestellt wird nur im Cron (`cms_cron_mail_queue` minütlich, sonst `cms_cron_hourly`), nie während einer Seitenanfrage.
+- Zugestellt wird nur im Cron (`cms_cron_mail_queue` minütlich, sonst `cms_cron_hourly`), nie während einer Seitenanfrage. Seit 4.2.12 übernimmt ein Lauf die Zustellung vor dem Senden; „Test senden“ und ein gleichzeitiger Cron-Lauf senden dasselbe Ereignis nicht doppelt.
 
 ### Technik
 
-`CMS\Services\Webhooks\WebhookService`, `FeatureHooks\WebhookHooks`, Tabellen `cms_webhook_endpoints`, `cms_webhook_deliveries` ([DATABASE-SCHEMA.md](../../core/DATABASE-SCHEMA.md)), Löschfrist `webhooks.deliveries` (30 Tage, nur zugestellte und aufgegebene),
+`CMS\Services\Webhooks\WebhookService`, `FeatureHooks\WebhookHooks`, Tabellen `cms_webhook_endpoints`, `cms_webhook_deliveries` ([DATABASE-SCHEMA.md](../../core/DATABASE-SCHEMA.md)), Löschfrist `webhooks.deliveries` (30 Tage, nur zugestellte und aufgegebene).
 
 ### Verwandte Dokumente
 

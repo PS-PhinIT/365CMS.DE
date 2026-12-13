@@ -1,0 +1,529 @@
+From b1df8c675dcb0d8145626b3f5a5a3e58940b2e15 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 13 Dec 2026 16:11:26 +0000
+Subject: [PATCH] =?UTF-8?q?cms-showcase=201.9.0:=20=C3=B6ffentliche=20Text?=
+ =?UTF-8?q?e=20auf=20365CMS=204.2.24?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Ankündigung, Hero, Funktionskacheln, Rollen, Sicherheit, Release-Notes
+(4.2.21 bis 4.2.24), Installation mit SHA-256-Prüfung und richtigem
+Paketpfad, FAQ (neu: Lizenz). theme.json, update.json, CHANGELOG,
+README und Prüfbericht auf Stand 4.2.24.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01EhWXsZLYiPhVVWHVMxkpTc
+---
+ cms-showcase/404.php                          |  2 +-
+ cms-showcase/CHANGELOG.md                     | 13 +++
+ .../DOC/audit/AUDIT-2026-12-13-CORE-4.2.24.md | 38 +++++++++
+ cms-showcase/README.md                        | 11 +--
+ cms-showcase/blog.php                         |  2 +-
+ cms-showcase/data/releases.php                | 46 ++++++++--
+ cms-showcase/footer.php                       |  2 +-
+ cms-showcase/functions.php                    |  2 +-
+ cms-showcase/home.php                         |  6 +-
+ cms-showcase/style.css                        |  6 +-
+ cms-showcase/theme.json                       | 84 ++++++++++---------
+ cms-showcase/update.json                      |  7 +-
+ 12 files changed, 155 insertions(+), 64 deletions(-)
+ create mode 100644 cms-showcase/DOC/audit/AUDIT-2026-12-13-CORE-4.2.24.md
+
+diff --git a/cms-showcase/404.php b/cms-showcase/404.php
+index bffcc78..2ecf46b 100644
+--- a/cms-showcase/404.php
++++ b/cms-showcase/404.php
+@@ -22,7 +22,7 @@ if (!headers_sent()) {
+         <p class="sc-notfound__code" aria-hidden="true">404</p>
+         <p class="sc-eyebrow sc-eyebrow--light">Seite nicht gefunden</p>
+         <h1 class="sc-notfound__title" id="sc-notfound-title">Diese Seite ist nicht Teil des <span class="sc-grad-text">Releases</span>.</h1>
+-        <p class="sc-notfound__text">Vielleicht wurde sie verschoben oder die Adresse hat sich geändert. Die Suche hilft weiter – oder Sie starten auf der Produktseite.</p>
++        <p class="sc-notfound__text">Vielleicht wurde sie verschoben oder die Adresse hat sich geändert. Die Suche hilft weiter, oder Sie starten auf der Produktseite.</p>
+         <?php showcase_search_form('sc-search-404', '', 'hero'); ?>
+         <p class="sc-notfound__actions">
+             <?php echo showcase_button('Zur Startseite', '/', 'primary', 'arrow'); ?>
+diff --git a/cms-showcase/CHANGELOG.md b/cms-showcase/CHANGELOG.md
+index 93618b1..31e0654 100644
+--- a/cms-showcase/CHANGELOG.md
++++ b/cms-showcase/CHANGELOG.md
+@@ -1,5 +1,18 @@
+ # Changelog
+ 
++## 1.9.0 – 2026-12-13
++
++Öffentliche Texte für 365CMS **4.2.24** (Dokumentationsrelease, Funktionsstand 4.2.23). Quellen: `Changelog.md` (4.0.0 bis 4.2.23), `README.md`, `CMS/core/Version.php`, `CMS/update.json` und der Installer des Cores. Bericht: [DOC/audit/AUDIT-2026-12-13-CORE-4.2.24.md](DOC/audit/AUDIT-2026-12-13-CORE-4.2.24.md).
++
++- **Release Notes (`data/releases.php`):** Neue Einträge 4.2.24, 4.2.23 (Vorfallsanzeige), 4.2.22 (Rechtstexte) und 4.2.21 (Abschluss des Audits von 4.2.0, Zeitleiste, Zwei-Klick-Einbettungen). 4.2.0 hat sein Datum (23.11.2026) und nennt das Captcha ohne Drittanbieter. Die Audit-Versionen 4.2.1 bis 4.2.20 erscheinen nicht einzeln, weil sie nur gesammelt mit 4.2.21 ausgeliefert wurden.
++- **Standardtexte (`theme.json`):** Ankündigung auf 4.2.24; Hero nennt den Newsletter, neuer Vertrauenspunkt „Quelloffen unter AGPL-3.0“; Kachel 1 (über 30 Blocktypen, Zeitleiste, Vorfallsanzeige), Kachel 3 (Captcha ohne Drittanbieter), Kachel 4 (Zwei-Klick-Einbettungen, Rechtstexte mit Prüfvermerk, Löschfristen), Kachel 6 „Formulare, Newsletter & Downloads“; Modul-Liste um Zeitleiste, Vorfallsanzeige, Newsletter, Wissensdatenbank & Glossar, Rechtstexte mit Prüfvermerk, Zwei-Klick-Einbettungen und Captcha ergänzt; Rollen-Tabs und Sicherheitspunkte (SHA-256-Prüfung der Update-Pakete, abgeschlossenes Audit) ergänzt; Release 1–3 (Quelle „Eigene Einträge“) auf 4.2.24 / 4.2.23 / 4.2.21.
++- **Installation:** Voraussetzungen mit MySQL 8.0+ / MariaDB 10.6+ und den PHP-Erweiterungen aus der Core-Dokumentation; neuer Schritt „Prüfsumme vergleichen“. Das Terminal-Beispiel prüft `365CMS-4.2.24-SHA256SUMS.txt` und berücksichtigt den Ordner `365CMS-<Version>/` im Paket: Bisher hätte `unzip … -d /var/www/365cms` den Webroot unter `/var/www/365cms/365CMS-<Version>/CMS` angelegt, nicht unter `/var/www/365cms/CMS`.
++- **FAQ:** Antwort 3 beschreibt die Pflicht-Prüfsumme des Update-Centers, Frage 5 nennt Newsletter und Wissensdatenbank im Core, neue Frage 8 zur Lizenz (AGPL-3.0-or-later). Die Startseite zeigt jetzt bis zu 8 Fragen.
++- **Sprache:** Gedankenstriche im Fließtext von Hero, Funktionskacheln, FAQ, Installation, Footer („Mit 365CMS gebaut: …“), 404-Seite, Blog-Hinweis bei zu hoher Seitenzahl und Theme-Beschreibung durch Punkt, Komma oder Doppelpunkt ersetzt; „sorgen für wartbaren Code“ umformuliert.
++- **Startseite:** Rückfallversion der Dashboard-Vorschau 4.2.24, Rückfall der Funktionsüberschrift wie in `theme.json`.
++- **Hinweis:** Neue Standardtexte gelten nur für Customizer-Felder, die noch nie gespeichert wurden. Bestehende Installationen übernehmen sie über „Zurücksetzen“ des jeweiligen Felds. Die Release Notes (Quelle „Automatisch“) wechseln ohne Zutun.
++- **Version:** `style.css`, `theme.json`, `update.json`, `SHOWCASE_THEME_VERSION` und README auf 1.9.0, `tested_up_to` 4.2.24. `requires_cms` bleibt 3.4.00, weil das Theme 4.x-Klassen (Community) nur nach `class_exists()` nutzt.
++
+ ## 1.8.0 – 2026-11-23
+ 
+ Inhalte für 365CMS **4.2** (Core-Stand: 4.1.8 stabil, 4.2.0 in Entwicklung). Quelle: Changelog des Cores.
+diff --git a/cms-showcase/DOC/audit/AUDIT-2026-12-13-CORE-4.2.24.md b/cms-showcase/DOC/audit/AUDIT-2026-12-13-CORE-4.2.24.md
+new file mode 100644
+index 0000000..80ba5e1
+--- /dev/null
++++ b/cms-showcase/DOC/audit/AUDIT-2026-12-13-CORE-4.2.24.md
+@@ -0,0 +1,38 @@
++# 365CMS Showcase – Anpassung an 365CMS 4.2.24 (13.12.2026)
++
++> **Theme-Version:** Befunde erhoben gegen 1.8.0, umgesetzt in **1.9.0**
++> **Core-Bezug:** 365CMS **4.2.24** (`PS-PhinIT/365CMS.DE`, `main`; Dokumentationsrelease, Funktionsstand 4.2.23): `CMS/core/Version.php`, `CMS/core/Security.php` (CSP), `CMS/core/SchemaManager.php` (Schema `v27`), `CMS/core/Services/UpdateService.php` (Prüfsumme), `CMS/core/Services/EditorJs/EditorJsSanitizer.php` (Blocktypen), `CMS/install/` (Systemprüfung), `CMS/update.json`, `Changelog.md` (4.0.0 bis 4.2.23), `README.md`, `RELEASE/365CMS-4.2.23-*` (Paketaufbau)
++> **Prüfbereiche:** Öffentliche Standardtexte, Release Notes, Installationsanleitung, Core-Schnittstellen des Themes
++
++Vorheriger Prüfstand: [AUDIT-2026-11-12-CORE-4.0.0.md](AUDIT-2026-11-12-CORE-4.0.0.md).
++
++## Methodik
++
++1. Changelog 4.0.0 bis 4.2.23 auf Neuerungen gefiltert, die für Besucher der Produktseite sichtbar oder interessant sind (Funktionen, Datenschutz, Sicherheit, Lizenz).
++2. Jede Aussage der Standardtexte gegen Code oder Core-Dokumentation geprüft, etwa die Zahl der Editor.js-Blocktypen (31 fest erlaubte plus 5 registrierte), die Pflicht-Prüfsumme in `UpdateService::verifyDownloadIntegrity()`, die Systemprüfung des Installers (PHP 8.4.1, `pdo_mysql`, Schreibrechte) und den CSP-Header in `Security.php`.
++3. Alle vom Theme aufgerufenen Core-Klassen, -Methoden und `cms_*`/`theme_*`-Funktionen (29 statische Aufrufe) im Quelltext 4.2.24 nachgeschlagen: alle vorhanden.
++4. `php -l` über alle PHP-Dateien, JSON-Validierung von `theme.json` und `update.json`.
++5. Nicht durchgeführt: Lauf gegen eine echte 365CMS-4.2-Instanz, Lighthouse/axe.
++
++Legende Schwere: 🔴 hoch · 🟠 mittel · 🟡 niedrig. Status: ✅ umgesetzt in 1.9.0 · ⚪ geprüft, keine Änderung nötig.
++
++## Befunde
++
++| ID | Schwere | Bereich | Befund | Umsetzung | Status |
++|---|---|---|---|---|---|
++| INS-01 | 🟠 | Installation | Das Terminal-Beispiel entpackte mit `unzip … -d /var/www/365cms` und nannte `/var/www/365cms/CMS` als Webroot. Die Pakete enthalten aber den Ordner `365CMS-<Version>/CMS/`, der Webroot läge also eine Ebene tiefer. | Beispiel prüft zuerst `365CMS-4.2.24-SHA256SUMS.txt`, entpackt und verschiebt `365CMS-4.2.24/CMS` nach `/var/www/365cms`. Neuer Schritt „Prüfsumme vergleichen“. | ✅ |
++| INS-02 | 🟡 | Installation | Voraussetzungen nannten nur „MySQL- oder MariaDB-kompatible Datenbank“ und `pdo_mysql`; die Core-Dokumentation verlangt MySQL 8.0+ / MariaDB 10.6+ und weitere PHP-Erweiterungen. „Der Installer prüft alle Voraussetzungen“ ging über die tatsächliche Prüfung hinaus. | Versionen und Erweiterungen ergänzt; Text nennt die geprüften Punkte (PHP-Version, Datenbanktreiber, Schreibrechte). | ✅ |
++| CNT-01 | 🟠 | Release Notes | Die Liste endete bei 4.2.0 ohne Datum. Bei einer Installation mit 4.2.24 zeigte „Was ist neu?“ 4.2.0, 4.1.8 und 4.1.7. | Einträge 4.2.24, 4.2.23, 4.2.22, 4.2.21; 4.2.0 mit Datum 23.11.2026. | ✅ |
++| CNT-02 | 🟡 | Inhalte | Neue Funktionen fehlten: Editor.js-Blöcke Zeitleiste und Vorfallsanzeige, Rechtstexte im Block-Editor mit Pflicht-Haken, Zwei-Klick-Einbettungen, Captcha ohne Drittanbieter, Newsletter und Wissensdatenbank im Core, abgeschlossenes Audit von 4.2.0. „über 28 Werkzeuge“ war veraltet. | Ankündigung, Hero, Kacheln 1/3/4/5/6, Modul-Liste, Rollen-Tabs, Sicherheitspunkte, FAQ 3/5 angepasst. | ✅ |
++| CNT-03 | 🟡 | Inhalte | Seit 4.2.16 (ausgeliefert mit 4.2.21) steht 365CMS unter `AGPL-3.0-or-later`; die Produktseite nannte keine Lizenz. | Vertrauenspunkt „Quelloffen unter AGPL-3.0“ und FAQ 8. Die Startseite zeigt bis zu 8 Fragen. | ✅ |
++| CNT-04 | 🟡 | Sprache | Gedankenstriche im Fließtext (Hero, Kacheln, FAQ, Installation, Footer, Theme-Beschreibung) und die Floskel „sorgen für wartbaren Code“. | Durch Punkt oder Doppelpunkt ersetzt, umformuliert. | ✅ |
++| CHK-01 | ⚪ | Update-Pakete | Seit 4.2.21 sind die Pakete nicht signiert; geprüft wird die SHA-256-Prüfsumme. | Texte nennen nur die Prüfsumme, keine Signatur. | ⚪ |
++| CHK-02 | ⚪ | Sicherheits-Header | Das Header-Beispiel (`trusted-types cms365 default sanitize-html dompurify`, `x-frame-options: DENY`, COOP) entspricht `Security.php`. | – | ⚪ |
++| CHK-03 | ⚪ | Mindestversion | Community-Klassen (4.2) nutzt das Theme nur nach `class_exists()`. | `requires_cms` bleibt 3.4.00. | ⚪ |
++
++## Offene Punkte
++
++- Das Terminal-Beispiel nennt `365CMS-4.2.24-full.zip` und `365CMS-4.2.24-SHA256SUMS.txt`. Beide Dateien müssen mit dem Core-Release 4.2.24 veröffentlicht werden; bis dahin endet die Liste unter `RELEASE/` bei 4.2.23.
++- Neue Standardtexte erscheinen nur in Customizer-Feldern, die nie gespeichert wurden. Auf bestehenden Installationen die Felder „Zurücksetzen“ oder die Texte von Hand übernehmen.
++- Kennzahl „70+ Admin-Bereiche“ wurde nicht neu gezählt.
++- Laufzeitprüfung gegen eine Instanz mit 4.2.24 steht aus.
+diff --git a/cms-showcase/README.md b/cms-showcase/README.md
+index 63e04a9..acda9bf 100644
+--- a/cms-showcase/README.md
++++ b/cms-showcase/README.md
+@@ -1,10 +1,10 @@
+ # 365CMS Showcase – Produkt-Theme für 365CMS
+ 
+-**Version:** 1.8.0
+-**Ziel:** 365CMS 3.4.00+ (getestet mit 4.0.0) · PHP 8.4
++**Version:** 1.9.0
++**Ziel:** 365CMS 3.4.00+ (getestet mit 4.2.24) · PHP 8.4
+ **Slug:** `cms-showcase`
+ **Kategorie:** Produktseite / Landingpage / Dokumentation
+-**Letzter Prüfstand:** Kompatibilität mit 365CMS 4.0.0, 12.11.2026 – [DOC/audit/AUDIT-2026-11-12-CORE-4.0.0.md](DOC/audit/AUDIT-2026-11-12-CORE-4.0.0.md)
++**Letzter Prüfstand:** Texte und Core-Schnittstellen gegen 365CMS 4.2.24, 13.12.2026: [DOC/audit/AUDIT-2026-12-13-CORE-4.2.24.md](DOC/audit/AUDIT-2026-12-13-CORE-4.2.24.md) (davor: [4.0.0](DOC/audit/AUDIT-2026-11-12-CORE-4.0.0.md))
+ 
+ Ein Theme, das **365CMS selbst präsentiert** – gedacht für die Produktwebsite, Demo-Instanzen
+ oder Partnerseiten. Es nutzt die Markenfarben von 365CMS, zeigt das mitgelieferte Logo des
+@@ -28,7 +28,8 @@ in einer Galerie vor.
+   Core-Version aus `data/releases.php`. Unter *Startseite: Neuigkeiten → Quelle* lassen sich eigene
+   Einträge (Release 1–3) wählen; sie gelten, solange Release 1 nicht älter als der Core ist.
+   Plugins können die Liste über den Filter `showcase_release_notes` ändern.
+-  Neue Core-Version: Eintrag oben in `data/releases.php` ergänzen.
++  Neue Core-Version: Eintrag oben in `data/releases.php` ergänzen. Mitgeliefert sind 3.5.0 bis 4.2.24; die Audit-Versionen
++  4.2.1 bis 4.2.20 fehlen bewusst, weil der Core sie nur gesammelt mit 4.2.21 ausgeliefert hat.
+ - Wörter in `*Sternchen*` erhalten in Überschriften den Farbverlauf aus dem Logo.
+ 
+ ## Templates
+@@ -95,7 +96,7 @@ einen zentrierten Inhaltsbereich:
+ | `sc_themes` | Theme-Galerie (Anzahl, Texte, Link) |
+ | `sc_releases` | Drei Releases mit Highlights, Blog-Teaser |
+ | `sc_install` | Voraussetzungen, Schritte, Terminal, Download- und Anleitungs-Link |
+-| `sc_faq` | Sechs Fragen und Antworten |
++| `sc_faq` | Bis zu acht Fragen und Antworten (Standard: Daten, WordPress-Umzug, Updates, Sprachen, integrierte Module, Anmeldung, Forum, Lizenz) |
+ | `sc_cta` | Abschluss-Band |
+ | `footer` | Kurzbeschreibung, Versionsanzeige, Copyright |
+ | `advanced` | Eigenes CSS (wird gefiltert), Tracking: GA4-Mess-ID, Code im `<head>` und vor `</body>`, CSP-Freigaben für Tracking-Hosts |
+diff --git a/cms-showcase/blog.php b/cms-showcase/blog.php
+index cb2b542..e64252f 100644
+--- a/cms-showcase/blog.php
++++ b/cms-showcase/blog.php
+@@ -123,7 +123,7 @@ $formAction = (string) (parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP
+         <?php endif; ?>
+     <?php elseif ($pageOutOfRange) : ?>
+         <div class="sc-empty">
+-            <p>Diese Seite gibt es nicht – die Liste umfasst <?php echo (int) $totalPages; ?> <?php echo $totalPages === 1 ? 'Seite' : 'Seiten'; ?>.</p>
++            <p>Diese Seite gibt es nicht. Die Liste umfasst <?php echo (int) $totalPages; ?> <?php echo $totalPages === 1 ? 'Seite' : 'Seiten'; ?>.</p>
+             <a class="sc-more" href="<?php echo showcase_e($formAction); ?>"><span>Zur ersten Seite</span><?php echo showcase_icon('arrow'); ?></a>
+         </div>
+     <?php elseif ($posts === []) : ?>
+diff --git a/cms-showcase/data/releases.php b/cms-showcase/data/releases.php
+index ce941b4..a6b8fad 100644
+--- a/cms-showcase/data/releases.php
++++ b/cms-showcase/data/releases.php
+@@ -20,14 +20,50 @@ if (!defined('ABSPATH')) {
+ 
+ return [
+     [
+-        // Noch nicht veröffentlicht (Stand 22.11.2026): Die Karte erscheint, sobald der Core 4.2.0 installiert ist.
+-        // Datum nach der Veröffentlichung ergänzen (TT.MM.JJJJ).
++        // Dokumentationsrelease, Funktionsstand 4.2.23.
++        'version' => '4.2.24',
++        'date' => '13.12.2026',
++        'items' => [
++            'Dokumentationsrelease: Handbücher zu Rechtstexten, Seiten, Beiträgen, Updates und Sicherheit auf dem Funktionsstand von 4.2.23',
++            'Enthält alle Neuerungen seit 4.2.0, darunter die Editor.js-Blöcke Zeitleiste und Vorfallsanzeige',
++            'Datenbankschema unverändert (v27)',
++        ],
++    ],
++    [
++        'version' => '4.2.23',
++        'date' => '13.12.2026',
++        'items' => [
++            'Neuer Editor.js-Block „Vorfallsanzeige“: Zeitstrahl für Ausfälle, Sicherheitslücken, Wartungen und Updates eines Anbieters',
++            'Je Vorfall Zeitraum, Schweregrad, Status, betroffene Dienste, CVE-Kennungen und CVSS-Wert',
++            'Darstellungen Zeitstrahl, Kompakt und Kacheln mit Filter nach Schweregrad, Art und Status',
++        ],
++    ],
++    [
++        'version' => '4.2.22',
++        'date' => '13.12.2026',
++        'items' => [
++            'Rechtstexte: „Bereich speichern“ übernimmt den geprüften Text auch in die zugeordnete Seite',
++            'Rechtstexte erlauben dieselben Editor.js-Blöcke wie Seiten, etwa Spalten, Bild, Button und Akkordeon',
++        ],
++    ],
++    [
++        // Enthält die Audit-Versionen 4.2.1 bis 4.2.20, die nicht einzeln veröffentlicht wurden.
++        'version' => '4.2.21',
++        'date' => '13.12.2026',
++        'items' => [
++            'Audit von 4.2.0 abgeschlossen: Korrekturen bei Anmeldung, Rechten, Uploads, Sicherungen, Zahlungen, Datenschutz und Barrierefreiheit',
++            'Neuer Editor.js-Block „Zeitleiste“ mit bis zu 25 Einträgen und sechs Darstellungen',
++            'Rechtstexte im Block-Editor, Speichern nur mit dem Haken „Rechtstexte geprüft“',
++            'YouTube, Vimeo und Google Maps laden erst nach Klick oder Einwilligung',
++        ],
++    ],
++    [
+         'version' => '4.2.0',
+-        'date' => '',
++        'date' => '23.11.2026',
+         'items' => [
+             'Community-Forum als Kernmodul mit Kategorien, Foren, Zitaten, Reaktionen und Lösungsmarkierung',
+             'Moderation mit Freigaben, Meldungen, Sperren und neuer Rolle „Moderator“',
+-            'Forum-Rechte je Rolle, Gruppe und Vertrauensstufe, Löschfristen und Papierkorb für Themen',
++            'Captcha ohne Drittanbieter: Proof-of-Work, Bild-Captcha oder Rechenaufgabe',
+             'Medien: Transparenz und Ausrichtung bleiben erhalten, EXIF-Entfernung wirkt bei allen Uploads',
+         ],
+     ],
+@@ -53,7 +89,7 @@ return [
+         'date' => '15.11.2026',
+         'items' => [
+             'Umbenennen und Verschieben von Medien nimmt Größen sowie WebP- und AVIF-Fassungen mit',
+-            'AVIF-Fassungen entstehen nach der Antwort – Uploads bleiben schnell',
++            'AVIF-Fassungen entstehen nach der Antwort, Uploads bleiben schnell',
+         ],
+     ],
+     [
+diff --git a/cms-showcase/footer.php b/cms-showcase/footer.php
+index 1086e04..b64f8fd 100644
+--- a/cms-showcase/footer.php
++++ b/cms-showcase/footer.php
+@@ -99,7 +99,7 @@ $showCta = showcase_flag('sc_cta', 'show_cta', true) && showcase_text('sc_cta',
+ 
+     <div class="sc-container sc-footer__bottom">
+         <p><?php echo showcase_e($copyright); ?></p>
+-        <p class="sc-footer__made">Mit <span class="sc-grad-text">365CMS</span> gebaut – sicher, schnell und selbst gehostet.</p>
++        <p class="sc-footer__made">Mit <span class="sc-grad-text">365CMS</span> gebaut: sicher, schnell und selbst gehostet.</p>
+         <a class="sc-footer__top" href="#top"><?php echo showcase_icon('up'); ?><span>Nach oben</span></a>
+     </div>
+ </footer>
+diff --git a/cms-showcase/functions.php b/cms-showcase/functions.php
+index 2845904..8328c86 100644
+--- a/cms-showcase/functions.php
++++ b/cms-showcase/functions.php
+@@ -16,7 +16,7 @@ if (!defined('ABSPATH')) {
+ }
+ 
+ if (!defined('SHOWCASE_THEME_VERSION')) {
+-    define('SHOWCASE_THEME_VERSION', '1.8.0');
++    define('SHOWCASE_THEME_VERSION', '1.9.0');
+ }
+ 
+ // Forum (Core-Modul Community, 365CMS ab 4.2.0): Helfer für die Overrides unter community/.
+diff --git a/cms-showcase/home.php b/cms-showcase/home.php
+index 6fecbcc..f12c98a 100644
+--- a/cms-showcase/home.php
++++ b/cms-showcase/home.php
+@@ -40,7 +40,7 @@ $news = $newsCount > 0 ? showcase_get_posts(['limit' => $newsCount]) : [];
+ $requirements = showcase_lines(showcase_text('sc_install', 'requirements'));
+ $steps = showcase_lines(showcase_text('sc_install', 'steps'));
+ 
+-$faqs = showcase_flag('sc_faq', 'show_faq', true) ? showcase_numbered('sc_faq', 'faq', 7, ['q' => '', 'a' => ''], 'q') : [];
++$faqs = showcase_flag('sc_faq', 'show_faq', true) ? showcase_numbered('sc_faq', 'faq', 8, ['q' => '', 'a' => ''], 'q') : [];
+ $faqs = array_values(array_filter($faqs, static fn(array $faq): bool => $faq['a'] !== ''));
+ ?>
+ 
+@@ -117,7 +117,7 @@ $faqs = array_values(array_filter($faqs, static fn(array $faq): bool => $faq['a'
+                                     <small>Systemstatus</small>
+                                     <ul>
+                                         <li><span>PHP</span><b>8.4.1</b></li>
+-                                        <li><span>CMS</span><b><?php echo showcase_e($core['version'] !== '' ? $core['version'] : '4.2.0'); ?></b></li>
++                                        <li><span>CMS</span><b><?php echo showcase_e($core['version'] !== '' ? $core['version'] : '4.2.24'); ?></b></li>
+                                         <li><span>Datenbank</span><b>MariaDB</b></li>
+                                     </ul>
+                                 </div>
+@@ -156,7 +156,7 @@ $faqs = array_values(array_filter($faqs, static fn(array $faq): bool => $faq['a'
+ <?php if ($features !== []) : ?>
+     <section class="sc-section" id="funktionen" aria-labelledby="sc-features-title">
+         <div class="sc-container">
+-            <?php showcase_section_head(showcase_text('sc_features', 'features_eyebrow'), showcase_text('sc_features', 'features_heading', 'Alles an Bord – ohne *Plugin-Zoo*.'), showcase_text('sc_features', 'features_text'), 'sc-features-title'); ?>
++            <?php showcase_section_head(showcase_text('sc_features', 'features_eyebrow'), showcase_text('sc_features', 'features_heading', 'Alles an Bord, ohne *Plugin-Zoo*.'), showcase_text('sc_features', 'features_text'), 'sc-features-title'); ?>
+             <ul class="sc-features">
+                 <?php foreach ($features as $feature) : ?>
+                     <li class="sc-feature" data-sc-reveal>
+diff --git a/cms-showcase/style.css b/cms-showcase/style.css
+index b0d8a77..397c61d 100644
+--- a/cms-showcase/style.css
++++ b/cms-showcase/style.css
+@@ -3,11 +3,11 @@ Theme Name: 365CMS Showcase
+ Theme URI: https://365cms.de
+ Author: PHINIT.DE / Andreas Hepp
+ Author URI: https://phinit.de
+-Description: Produkt-Theme, das 365CMS selbst präsentiert – dunkler Hero mit Dashboard-Vorschau, Funktionsübersicht, Rollen-Tabs, Sicherheitskonzept, Entwickler-Bereich mit Code-Beispiel, automatische Theme-Galerie, Release Notes, Installationsanleitung, FAQ und Dokumentationsseiten mit Inhaltsverzeichnis.
+-Version: 1.8.0
++Description: Produkt-Theme, das 365CMS selbst präsentiert: dunkler Hero mit Dashboard-Vorschau, Funktionsübersicht, Rollen-Tabs, Sicherheitskonzept, Entwickler-Bereich mit Code-Beispiel, automatische Theme-Galerie, Release Notes, Installationsanleitung, FAQ und Dokumentationsseiten mit Inhaltsverzeichnis.
++Version: 1.9.0
+ Requires PHP: 8.4
+ Requires CMS: 3.4.00
+-Tested up to CMS: 4.0.0
++Tested up to CMS: 4.2.24
+ License: GPL-2.0-or-later
+ Text Domain: cms-showcase
+ Tags: 365cms, produkt, landingpage, software, saas, dokumentation, release-notes, responsive, dark-mode
+diff --git a/cms-showcase/theme.json b/cms-showcase/theme.json
+index cf9ba4f..f605627 100644
+--- a/cms-showcase/theme.json
++++ b/cms-showcase/theme.json
+@@ -1,12 +1,12 @@
+ {
+     "name": "365CMS Showcase",
+     "slug": "cms-showcase",
+-    "version": "1.8.0",
++    "version": "1.9.0",
+     "requires_cms": "3.4.00",
+     "requires_php": "8.4",
+-    "tested_up_to": "4.0.0",
++    "tested_up_to": "4.2.24",
+     "author": "PHINIT.DE / Andreas Hepp",
+-    "description": "Produkt-Theme, das 365CMS selbst präsentiert – dunkler Hero mit Dashboard-Vorschau, Funktionsübersicht, Rollen-Tabs, Sicherheitskonzept, Entwickler-Bereich mit Code-Beispiel, automatische Theme-Galerie aller installierten Themes, Release-Highlights, Installationsanleitung, FAQ sowie Dokumentationsseiten mit Inhaltsverzeichnis.",
++    "description": "Produkt-Theme, das 365CMS selbst präsentiert: dunkler Hero mit Dashboard-Vorschau, Funktionsübersicht, Rollen-Tabs, Sicherheitskonzept, Entwickler-Bereich mit Code-Beispiel, automatische Theme-Galerie aller installierten Themes, Release-Highlights, Installationsanleitung, FAQ sowie Dokumentationsseiten mit Inhaltsverzeichnis.",
+     "textdomain": "cms-showcase",
+     "template": "cms-showcase",
+     "tags": ["365cms", "produkt", "landingpage", "software", "saas", "dokumentation", "release-notes", "responsive", "dark-mode"],
+@@ -125,7 +125,7 @@
+             "settings": {
+                 "show_announce": { "label": "Ankündigungsleiste anzeigen", "type": "checkbox", "default": true },
+                 "announce_badge": { "label": "Badge", "type": "text", "default": "Neu" },
+-                "announce_text": { "label": "Text", "type": "text", "default": "365CMS 4.2 – Community-Forum mit Moderation, Anmeldung mit Microsoft Entra ID, Vier-Augen-Prinzip, Zahlungen und Offsite-Backups." },
++                "announce_text": { "label": "Text", "type": "text", "default": "365CMS 4.2.24: Editor.js-Blöcke Zeitleiste und Vorfallsanzeige, Rechtstexte im Block-Editor mit Prüfvermerk, Community-Forum und abgeschlossenes Audit von 4.2.0." },
+                 "announce_link_label": { "label": "Link: Text", "type": "text", "default": "Was ist neu?" },
+                 "announce_link_url": { "label": "Link: Ziel", "type": "text", "default": "/#neuigkeiten" }
+             }
+@@ -135,13 +135,13 @@
+             "settings": {
+                 "hero_eyebrow": { "label": "Kicker", "type": "text", "default": "Selbst gehostet · PHP 8.4.1 · Made for Security" },
+                 "hero_title": { "label": "Überschrift", "type": "text", "default": "Das *sichere* CMS für Websites, Portale und Mitglieder.", "description": "Wörter in *Sternchen* erhalten den Farbverlauf." },
+-                "hero_text": { "label": "Einleitung", "type": "textarea", "default": "365CMS vereint Block-Editor, Redaktionskalender, Formulare, SEO-Suite, Mitgliederbereich, Community-Forum, Datenschutz-Werkzeuge und ein durchdachtes Sicherheitskonzept – schnell installiert und vollständig auf Ihrem eigenen Server." },
++                "hero_text": { "label": "Einleitung", "type": "textarea", "default": "365CMS vereint Block-Editor, Redaktionskalender, Formulare, Newsletter, SEO-Suite, Mitgliederbereich, Community-Forum, Datenschutz-Werkzeuge und ein mehrstufiges Sicherheitskonzept. Es läuft vollständig auf Ihrem eigenen Server und ist in wenigen Minuten installiert." },
+                 "primary_label": { "label": "Button 1: Text", "type": "text", "default": "Jetzt installieren" },
+                 "primary_url": { "label": "Button 1: Ziel", "type": "text", "default": "#installation" },
+                 "secondary_label": { "label": "Button 2: Text", "type": "text", "default": "Funktionen entdecken" },
+                 "secondary_url": { "label": "Button 2: Ziel", "type": "text", "default": "#funktionen" },
+                 "show_version": { "label": "Aktuelle Core-Version als Badge anzeigen", "type": "checkbox", "default": true },
+-                "trust_points": { "label": "Vertrauenspunkte (eine Zeile je Punkt)", "type": "textarea", "default": "Ihre Daten bleiben auf Ihrem Server\nDSGVO-Werkzeuge bereits integriert\nGeheimnisse verschlüsselt, Updates mit SHA-256-Prüfsumme" },
++                "trust_points": { "label": "Vertrauenspunkte (eine Zeile je Punkt)", "type": "textarea", "default": "Ihre Daten bleiben auf Ihrem Server\nDSGVO-Werkzeuge bereits integriert\nGeheimnisse verschlüsselt, Updates mit SHA-256-Prüfsumme\nQuelloffen unter AGPL-3.0" },
+                 "hero_image": { "label": "Screenshot statt Dashboard-Vorschau (optional)", "type": "image", "default": "", "description": "Ohne Bild zeigt der Hero eine gezeichnete Vorschau des 365CMS-Dashboards." },
+                 "hero_image_alt": { "label": "Alternativtext des Screenshots", "type": "text", "default": "Screenshot des 365CMS-Administrationsbereichs", "description": "Beschreibt den Screenshot für Screenreader und Suchmaschinen." }
+             }
+@@ -164,37 +164,37 @@
+             "description": "Neun Funktionskacheln und eine Liste weiterer Module. Leere Kacheln werden ausgeblendet.",
+             "settings": {
+                 "features_eyebrow": { "label": "Kicker", "type": "text", "default": "Funktionen" },
+-                "features_heading": { "label": "Überschrift", "type": "text", "default": "Alles an Bord – ohne *Plugin-Zoo*." },
+-                "features_text": { "label": "Einleitung", "type": "textarea", "default": "Was bei anderen Systemen erst über Dutzende Erweiterungen zusammengesteckt wird, ist in 365CMS fester Bestandteil des Kerns – aufeinander abgestimmt und gemeinsam gewartet." },
++                "features_heading": { "label": "Überschrift", "type": "text", "default": "Alles an Bord, ohne *Plugin-Zoo*." },
++                "features_text": { "label": "Einleitung", "type": "textarea", "default": "Was bei anderen Systemen erst über Dutzende Erweiterungen zusammengesteckt wird, ist in 365CMS fester Bestandteil des Kerns. Die Module sind aufeinander abgestimmt und werden gemeinsam gewartet." },
+                 "feature_1_title": { "label": "Kachel 1: Titel", "type": "text", "default": "Block-Editor" },
+-                "feature_1_text": { "label": "Kachel 1: Text", "type": "textarea", "default": "Editor.js mit Tabellen, Galerien, Formularen, Downloads und Code – mit Autosave, Revisionsvergleich, Fokusmodus, Veröffentlichungs-Checkliste, Vier-Augen-Prinzip und wiederverwendbaren Block-Vorlagen." },
++                "feature_1_text": { "label": "Kachel 1: Text", "type": "textarea", "default": "Editor.js mit über 30 Blocktypen, darunter Tabellen, Galerien, Formulare, Downloads, Code, Zeitleiste und Vorfallsanzeige. Dazu Autosave, Revisionsvergleich, Fokusmodus, Veröffentlichungs-Checkliste, Vier-Augen-Prinzip und Block-Vorlagen." },
+                 "feature_1_icon": { "label": "Kachel 1: Symbol", "type": "select", "options": { "blocks": "Blöcke", "search": "SEO", "shield": "Schild", "lock": "Schloss", "users": "Personen", "palette": "Palette", "puzzle": "Puzzle", "gauge": "Tacho", "sparkles": "KI", "server": "Server", "globe": "Globus", "cloud": "Cloud", "key": "Schlüssel", "layers": "Ebenen", "chart": "Diagramm", "mail": "Brief" }, "default": "blocks" },
+                 "feature_2_title": { "label": "Kachel 2: Titel", "type": "text", "default": "SEO-Suite" },
+                 "feature_2_text": { "label": "Kachel 2: Text", "type": "textarea", "default": "SEO-Dashboard und -Prüfung, Meta- und Social-Daten, strukturierte Daten, Sitemap & robots.txt, Weiterleitungen und 404-Monitor." },
+                 "feature_2_icon": { "label": "Kachel 2: Symbol", "type": "select", "options": { "blocks": "Blöcke", "search": "SEO", "shield": "Schild", "lock": "Schloss", "users": "Personen", "palette": "Palette", "puzzle": "Puzzle", "gauge": "Tacho", "sparkles": "KI", "server": "Server", "globe": "Globus", "cloud": "Cloud", "key": "Schlüssel", "layers": "Ebenen", "chart": "Diagramm", "mail": "Brief" }, "default": "search" },
+                 "feature_3_title": { "label": "Kachel 3: Titel", "type": "text", "default": "Sicherheit im Kern" },
+-                "feature_3_text": { "label": "Kachel 3: Text", "type": "textarea", "default": "Content-Security-Policy mit Nonces und Trusted Types, verschlüsselte Geheimnisse, Anmeldung mit Microsoft Entra ID, MFA-Zwang je Rolle, Rollen & Rechte, Firewall und Audit-Log." },
++                "feature_3_text": { "label": "Kachel 3: Text", "type": "textarea", "default": "Content-Security-Policy mit Nonces und Trusted Types, verschlüsselte Geheimnisse, Anmeldung mit Microsoft Entra ID, MFA-Zwang je Rolle, Captcha ohne Drittanbieter, Rollen & Rechte, Firewall und Audit-Log." },
+                 "feature_3_icon": { "label": "Kachel 3: Symbol", "type": "select", "options": { "blocks": "Blöcke", "search": "SEO", "shield": "Schild", "lock": "Schloss", "users": "Personen", "palette": "Palette", "puzzle": "Puzzle", "gauge": "Tacho", "sparkles": "KI", "server": "Server", "globe": "Globus", "cloud": "Cloud", "key": "Schlüssel", "layers": "Ebenen", "chart": "Diagramm", "mail": "Brief" }, "default": "shield" },
+                 "feature_4_title": { "label": "Kachel 4: Titel", "type": "text", "default": "Datenschutz" },
+-                "feature_4_text": { "label": "Kachel 4: Text", "type": "textarea", "default": "Cookie-Manager mit Einwilligungen, lokal gespeicherte Schriften, Rechtsseiten sowie Auskunfts- und Löschanfragen direkt im Admin." },
++                "feature_4_text": { "label": "Kachel 4: Text", "type": "textarea", "default": "Cookie-Manager mit Einwilligungen, YouTube, Vimeo und Google Maps erst nach Klick, lokal gespeicherte Schriften, Rechtstexte im Block-Editor mit Prüfvermerk sowie Auskunft, Löschanfragen und Löschfristen direkt im Admin." },
+                 "feature_4_icon": { "label": "Kachel 4: Symbol", "type": "select", "options": { "blocks": "Blöcke", "search": "SEO", "shield": "Schild", "lock": "Schloss", "users": "Personen", "palette": "Palette", "puzzle": "Puzzle", "gauge": "Tacho", "sparkles": "KI", "server": "Server", "globe": "Globus", "cloud": "Cloud", "key": "Schlüssel", "layers": "Ebenen", "chart": "Diagramm", "mail": "Brief" }, "default": "lock" },
+                 "feature_5_title": { "label": "Kachel 5: Titel", "type": "text", "default": "Mitglieder & Community" },
+-                "feature_5_text": { "label": "Kachel 5: Text", "type": "textarea", "default": "Eigenes Member-Dashboard mit Profil-Feldern, Kontaktanfragen, Feed-Abos, Sitzungsverwaltung sowie Paketen und Abos – plus Community-Forum mit Moderation und Vertrauensstufen." },
++                "feature_5_text": { "label": "Kachel 5: Text", "type": "textarea", "default": "Eigenes Member-Dashboard mit Profil-Feldern, Kontaktanfragen, Feed-Abos, Sitzungsverwaltung sowie Paketen und Abos. Dazu ein Community-Forum mit Moderation und Vertrauensstufen." },
+                 "feature_5_icon": { "label": "Kachel 5: Symbol", "type": "select", "options": { "blocks": "Blöcke", "search": "SEO", "shield": "Schild", "lock": "Schloss", "users": "Personen", "palette": "Palette", "puzzle": "Puzzle", "gauge": "Tacho", "sparkles": "KI", "server": "Server", "globe": "Globus", "cloud": "Cloud", "key": "Schlüssel", "layers": "Ebenen", "chart": "Diagramm", "mail": "Brief" }, "default": "users" },
+-                "feature_6_title": { "label": "Kachel 6: Titel", "type": "text", "default": "Formulare & Downloads" },
+-                "feature_6_text": { "label": "Kachel 6: Text", "type": "textarea", "default": "Formular-Baukasten mit 15 Feldtypen, Spam-Schutz und Löschfristen, Download-Verwaltung mit Versionen und Statistik – direkt im Core." },
++                "feature_6_title": { "label": "Kachel 6: Titel", "type": "text", "default": "Formulare, Newsletter & Downloads" },
++                "feature_6_text": { "label": "Kachel 6: Text", "type": "textarea", "default": "Formular-Baukasten mit 15 Feldtypen, Spam-Schutz und Löschfristen, Newsletter mit Double-Opt-In und Segmenten, Download-Verwaltung mit Versionen und Statistik. Alles direkt im Core." },
+                 "feature_6_icon": { "label": "Kachel 6: Symbol", "type": "select", "options": { "blocks": "Blöcke", "search": "SEO", "shield": "Schild", "lock": "Schloss", "users": "Personen", "palette": "Palette", "puzzle": "Puzzle", "gauge": "Tacho", "sparkles": "KI", "server": "Server", "globe": "Globus", "cloud": "Cloud", "key": "Schlüssel", "layers": "Ebenen", "chart": "Diagramm", "mail": "Brief" }, "default": "mail" },
+                 "feature_7_title": { "label": "Kachel 7: Titel", "type": "text", "default": "Redaktion & Feeds" },
+-                "feature_7_text": { "label": "Kachel 7: Text", "type": "textarea", "default": "Redaktionskalender mit Drag & Drop, Übersetzungsstatus DE/EN, Zeitleiste aller Änderungen und Feed-Aggregator mit E-Mail-Digests." },
++                "feature_7_text": { "label": "Kachel 7: Text", "type": "textarea", "default": "Redaktionskalender mit Drag & Drop, Übersetzungsstatus DE/EN, Verlauf aller Änderungen und Feed-Aggregator mit E-Mail-Digests." },
+                 "feature_7_icon": { "label": "Kachel 7: Symbol", "type": "select", "options": { "blocks": "Blöcke", "search": "SEO", "shield": "Schild", "lock": "Schloss", "users": "Personen", "palette": "Palette", "puzzle": "Puzzle", "gauge": "Tacho", "sparkles": "KI", "server": "Server", "globe": "Globus", "cloud": "Cloud", "key": "Schlüssel", "layers": "Ebenen", "chart": "Diagramm", "mail": "Brief" }, "default": "layers" },
+                 "feature_8_title": { "label": "Kachel 8: Titel", "type": "text", "default": "KI-Assistenz" },
+-                "feature_8_text": { "label": "Kachel 8: Text", "type": "textarea", "default": "Übersetzung, Inhalts- und SEO-Assistent mit Provider-Policy, Quotas und Vorschau – auch mit lokal betriebenen Modellen, ohne automatische Veröffentlichung." },
++                "feature_8_text": { "label": "Kachel 8: Text", "type": "textarea", "default": "Übersetzung, Inhalts- und SEO-Assistent mit Provider-Policy, Quotas und Vorschau. Auch mit lokal betriebenen Modellen und ohne automatische Veröffentlichung." },
+                 "feature_8_icon": { "label": "Kachel 8: Symbol", "type": "select", "options": { "blocks": "Blöcke", "search": "SEO", "shield": "Schild", "lock": "Schloss", "users": "Personen", "palette": "Palette", "puzzle": "Puzzle", "gauge": "Tacho", "sparkles": "KI", "server": "Server", "globe": "Globus", "cloud": "Cloud", "key": "Schlüssel", "layers": "Ebenen", "chart": "Diagramm", "mail": "Brief" }, "default": "sparkles" },
+                 "feature_9_title": { "label": "Kachel 9: Titel", "type": "text", "default": "Betrieb & Monitoring" },
+                 "feature_9_text": { "label": "Kachel 9: Text", "type": "textarea", "default": "Neue Administration mit MultiSites und Systemhinweisen, verschlüsselte Backups mit S3-Offsite-Kopie, Webhooks, Update-Center, Cron und Monitoring." },
+                 "feature_9_icon": { "label": "Kachel 9: Symbol", "type": "select", "options": { "blocks": "Blöcke", "search": "SEO", "shield": "Schild", "lock": "Schloss", "users": "Personen", "palette": "Palette", "puzzle": "Puzzle", "gauge": "Tacho", "sparkles": "KI", "server": "Server", "globe": "Globus", "cloud": "Cloud", "key": "Schlüssel", "layers": "Ebenen", "chart": "Diagramm", "mail": "Brief" }, "default": "server" },
+                 "modules_heading": { "label": "Überschrift der Modul-Liste", "type": "text", "default": "Und das ist erst der Anfang:" },
+-                "modules": { "label": "Weitere Module (kommagetrennt)", "type": "textarea", "default": "Hub-Sites, MultiSites, Plugin-Zuweisung, Tabellen, Inhaltsverzeichnis, Kommentare, Papierkorb, Letzte Änderungen, Übersetzungen, Medien-Werkzeuge, Medien-Check, Rollen & Rechte, Gruppen, Mitglieder-Onboarding, Profil-Felder, Pakete & Abos, Community-Forum, Moderation & Sperren, Zahlungen & Rechnungen, Webhooks, Themes & Customizer, Landingpage, Schriftverwaltung, Theme-Explorer, Strukturierte Daten, Sitemap & robots.txt, IndexNow, Weiterleitungen, 404-Monitor, Cookie-Manager, Auskunft & Löschen, Löschfristen, Anti-Spam, Firewall, Sicherheits-Audit, Mail & Azure OAuth2, LDAP-Anmeldung, Passkeys & TOTP, Entra-ID-Anmeldung, Block-Vorlagen, Vorschau-Links, Backup & Restore, Update-Center, Cron-Job-Status, Antwortzeit-Monitoring, Systeminfo, WordPress-Importer, PDF-Export" }
++                "modules": { "label": "Weitere Module (kommagetrennt)", "type": "textarea", "default": "Hub-Sites, MultiSites, Plugin-Zuweisung, Tabellen, Zeitleiste, Vorfallsanzeige, Inhaltsverzeichnis, Kommentare, Newsletter, Wissensdatenbank & Glossar, Papierkorb, Letzte Änderungen, Übersetzungen, Medien-Werkzeuge, Medien-Check, Rollen & Rechte, Gruppen, Mitglieder-Onboarding, Profil-Felder, Pakete & Abos, Community-Forum, Moderation & Sperren, Zahlungen & Rechnungen, Webhooks, Themes & Customizer, Landingpage, Schriftverwaltung, Theme-Explorer, Strukturierte Daten, Sitemap & robots.txt, IndexNow, Weiterleitungen, 404-Monitor, Cookie-Manager, Auskunft & Löschen, Löschfristen, Rechtstexte mit Prüfvermerk, Zwei-Klick-Einbettungen, Anti-Spam, Captcha ohne Drittanbieter, Firewall, Sicherheits-Audit, Mail & Azure OAuth2, LDAP-Anmeldung, Passkeys & TOTP, Entra-ID-Anmeldung, Block-Vorlagen, Vorschau-Links, Backup & Restore, Update-Center, Cron-Job-Status, Antwortzeit-Monitoring, Systeminfo, WordPress-Importer, PDF-Export" }
+             }
+         },
+         "sc_roles": {
+@@ -205,15 +205,15 @@
+                 "tab_1_label": { "label": "Tab 1: Beschriftung", "type": "text", "default": "Redaktion" },
+                 "tab_1_title": { "label": "Tab 1: Titel", "type": "text", "default": "Schreiben statt suchen" },
+                 "tab_1_text": { "label": "Tab 1: Text", "type": "textarea", "default": "Der Block-Editor denkt in Inhalten statt in HTML. Redaktionskalender, Autosave und Revisionen mit Block-Vergleich behalten Redaktionen jederzeit im Griff." },
+-                "tab_1_points": { "label": "Tab 1: Stichpunkte (eine Zeile je Punkt)", "type": "textarea", "default": "Editor.js mit über 28 Werkzeugen, Fokusmodus und Veröffentlichungs-Checkliste\nRedaktionskalender mit Monats- und Wochenansicht\nAutosave und Revisionen mit Block-Vergleich und Wiederherstellung\nÜbersetzungsstatus DE/EN, auf Wunsch mit KI-Übersetzung\nVier-Augen-Prinzip, Ablaufdatum und Vorschau-Links ohne Login" },
++                "tab_1_points": { "label": "Tab 1: Stichpunkte (eine Zeile je Punkt)", "type": "textarea", "default": "Editor.js mit über 30 Blocktypen, Fokusmodus und Veröffentlichungs-Checkliste\nZeitleiste in sechs Darstellungen, Vorfallsanzeige mit CVE und CVSS\nRedaktionskalender mit Monats- und Wochenansicht\nAutosave und Revisionen mit Block-Vergleich und Wiederherstellung\nÜbersetzungsstatus DE/EN, auf Wunsch mit KI-Übersetzung\nVier-Augen-Prinzip, Ablaufdatum und Vorschau-Links ohne Login" },
+                 "tab_2_label": { "label": "Tab 2: Beschriftung", "type": "text", "default": "Administration" },
+                 "tab_2_title": { "label": "Tab 2: Titel", "type": "text", "default": "Alles im Blick, nichts dem Zufall überlassen" },
+                 "tab_2_text": { "label": "Tab 2: Text", "type": "textarea", "default": "Die neue Administration zeigt Systemstatus, Sicherheit und offene Aufgaben auf einen Blick. Rollen, Rechte und Protokolle machen jede Änderung nachvollziehbar." },
+-                "tab_2_points": { "label": "Tab 2: Stichpunkte (eine Zeile je Punkt)", "type": "textarea", "default": "Einklappbare Seitenleiste mit Site-Umschalter für MultiSites\nSystemhinweise zu Cron, Backups und Updates\nRollen & Rechte mit klarer Berechtigungsmatrix\nSicherheits-Audit, Firewall und Anti-Spam\nCommunity-Moderation mit eigener Rolle „Moderator“ ohne Admin-Zugang" },
++                "tab_2_points": { "label": "Tab 2: Stichpunkte (eine Zeile je Punkt)", "type": "textarea", "default": "Einklappbare Seitenleiste mit Site-Umschalter für MultiSites\nSystemhinweise zu Cron, Backups und Updates\nRollen & Rechte mit klarer Berechtigungsmatrix\nRechtstexte nur mit dem Haken „Rechtstexte geprüft“ speichern\nSicherheits-Audit, Firewall und Anti-Spam\nCommunity-Moderation mit eigener Rolle „Moderator“ ohne Admin-Zugang" },
+                 "tab_3_label": { "label": "Tab 3: Beschriftung", "type": "text", "default": "Entwicklung" },
+                 "tab_3_title": { "label": "Tab 3: Titel", "type": "text", "default": "Sauberer Code, klare Verträge" },
+-                "tab_3_text": { "label": "Tab 3: Text", "type": "textarea", "default": "Themes und Plugins nutzen Hooks, Services und einen dokumentierten Template-Vertrag. Strikte Typen, PHP 8.4.1 und gemeinsame Core-Bausteine sorgen für wartbaren Code." },
+-                "tab_3_points": { "label": "Tab 3: Stichpunkte (eine Zeile je Punkt)", "type": "textarea", "default": "Hooks & Filter für Head, Footer, Menüs und Inhalte\nEigene Editor.js-Blöcke über die Block-Registry\nHintergrundaufträge in Schritten mit dem BatchJobService\nTheme-Customizer direkt aus der theme.json" }
++                "tab_3_text": { "label": "Tab 3: Text", "type": "textarea", "default": "Themes und Plugins nutzen Hooks, Services und einen dokumentierten Template-Vertrag. Strikte Typen, PHP 8.4.1 und gemeinsame Core-Bausteine halten den Code wartbar." },
++                "tab_3_points": { "label": "Tab 3: Stichpunkte (eine Zeile je Punkt)", "type": "textarea", "default": "Hooks & Filter für Head, Footer, Menüs und Inhalte\nEigene Editor.js-Blöcke über die Block-Registry\nVorlagen des Community-Forums im Theme überschreibbar\nHintergrundaufträge in Schritten mit dem BatchJobService\nTheme-Customizer direkt aus der theme.json" }
+             }
+         },
+         "sc_security": {
+@@ -223,7 +223,7 @@
+                 "security_eyebrow": { "label": "Kicker", "type": "text", "default": "Sicherheit" },
+                 "security_heading": { "label": "Überschrift", "type": "text", "default": "Sicherheit ist bei 365CMS *kein Plugin*." },
+                 "security_text": { "label": "Text", "type": "textarea", "default": "Jede Antwort wird mit einer strikten Content-Security-Policy ausgeliefert: Inline-Code nur mit Request-Nonce, HTML-Zuweisungen nur über Trusted Types. Dazu kommen verschlüsselte Geheimnisse, gehärtete Sessions, Uploads und Webserver-Regeln." },
+-                "security_points": { "label": "Stichpunkte (eine Zeile je Punkt)", "type": "textarea", "default": "Content-Security-Policy mit Request-Nonce\nTrusted Types mit DOMPurify-Policy\nVerschlüsselte Geheimnisse mit Schlüsselring\nMFA mit TOTP und Passkeys (WebAuthn)\nMicrosoft-Anmeldung mit PKCE, MFA-Zwang je Rolle und Passwort-Richtlinie\nAnmeldeverzögerung und „Überall abmelden“\nFirewall, Anti-Spam und Sicherheits-Audit" }
++                "security_points": { "label": "Stichpunkte (eine Zeile je Punkt)", "type": "textarea", "default": "Content-Security-Policy mit Request-Nonce\nTrusted Types mit DOMPurify-Policy\nVerschlüsselte Geheimnisse mit Schlüsselring\nMFA mit TOTP und Passkeys (WebAuthn)\nMicrosoft-Anmeldung mit PKCE, MFA-Zwang je Rolle und Passwort-Richtlinie\nAnmeldeverzögerung und „Überall abmelden“\nCaptcha ohne Drittanbieter: Proof-of-Work, Bild oder Rechenaufgabe\nFirewall, Anti-Spam und Sicherheits-Audit\nUpdate-Pakete nur mit passender SHA-256-Prüfsumme\nAudit von 4.2.0 in 20 Arbeitspaketen abgeschlossen" }
+             }
+         },
+         "sc_dev": {
+@@ -263,15 +263,15 @@
+                 "releases_eyebrow": { "label": "Kicker", "type": "text", "default": "Release Notes" },
+                 "releases_heading": { "label": "Überschrift", "type": "text", "default": "Was ist *neu*?" },
+                 "releases_source": { "label": "Quelle der Release Notes", "type": "select", "options": { "auto": "Automatisch (passend zur installierten Core-Version)", "custom": "Eigene Einträge (Release 1–3)" }, "default": "auto", "description": "Automatisch: die drei neuesten Versionen bis zur installierten 365CMS-Version, mitgeliefert mit dem Theme. Eigene Einträge gelten nur, solange Release 1 mindestens der installierten Core-Version entspricht – danach greift wieder die automatische Liste." },
+-                "release_1_version": { "label": "Release 1: Version", "type": "text", "default": "4.2.0" },
+-                "release_1_date": { "label": "Release 1: Datum", "type": "text", "default": "" },
+-                "release_1_items": { "label": "Release 1: Highlights (eine Zeile je Punkt)", "type": "textarea", "default": "Community-Forum als Kernmodul mit Kategorien, Foren, Zitaten, Reaktionen und Lösungsmarkierung\nModeration mit Freigaben, Meldungen, Sperren und neuer Rolle „Moderator“\nForum-Rechte je Rolle, Gruppe und Vertrauensstufe, Löschfristen und Papierkorb für Themen\nMedien: Transparenz und Ausrichtung bleiben erhalten, EXIF-Entfernung wirkt bei allen Uploads" },
+-                "release_2_version": { "label": "Release 2: Version", "type": "text", "default": "4.1.8" },
+-                "release_2_date": { "label": "Release 2: Datum", "type": "text", "default": "15.11.2026" },
+-                "release_2_items": { "label": "Release 2: Highlights (eine Zeile je Punkt)", "type": "textarea", "default": "Feed-Aufbewahrung unter 7 Tagen wird angehoben, damit der Wochen-Digest vollständig bleibt\nSicherheitskorrekturen seit 4.1.1 als kritisches Update gekennzeichnet" },
+-                "release_3_version": { "label": "Release 3: Version", "type": "text", "default": "4.1.0" },
+-                "release_3_date": { "label": "Release 3: Datum", "type": "text", "default": "15.11.2026" },
+-                "release_3_items": { "label": "Release 3: Highlights (eine Zeile je Punkt)", "type": "textarea", "default": "Anmeldung mit Microsoft Entra ID, MFA-Zwang je Rolle und Passwort-Richtlinie\nVier-Augen-Prinzip, Ablaufdatum, Vorschau-Links und Block-Vorlagen\nZahlungen mit Stripe und Mollie, Rechnungen nach § 14 UStG\nOffsite-Backups, ausgehende Webhooks und AVIF-Bilder" },
++                "release_1_version": { "label": "Release 1: Version", "type": "text", "default": "4.2.24" },
++                "release_1_date": { "label": "Release 1: Datum", "type": "text", "default": "13.12.2026" },
++                "release_1_items": { "label": "Release 1: Highlights (eine Zeile je Punkt)", "type": "textarea", "default": "Dokumentationsrelease: Handbücher zu Rechtstexten, Seiten, Beiträgen, Updates und Sicherheit auf dem Funktionsstand von 4.2.23\nEnthält alle Neuerungen seit 4.2.0, darunter die Editor.js-Blöcke Zeitleiste und Vorfallsanzeige\nDatenbankschema unverändert (v27)" },
++                "release_2_version": { "label": "Release 2: Version", "type": "text", "default": "4.2.23" },
++                "release_2_date": { "label": "Release 2: Datum", "type": "text", "default": "13.12.2026" },
++                "release_2_items": { "label": "Release 2: Highlights (eine Zeile je Punkt)", "type": "textarea", "default": "Neuer Editor.js-Block „Vorfallsanzeige“: Zeitstrahl für Ausfälle, Sicherheitslücken, Wartungen und Updates eines Anbieters\nJe Vorfall Zeitraum, Schweregrad, Status, betroffene Dienste, CVE-Kennungen und CVSS-Wert\nDarstellungen Zeitstrahl, Kompakt und Kacheln mit Filter im Frontend" },
++                "release_3_version": { "label": "Release 3: Version", "type": "text", "default": "4.2.21" },
++                "release_3_date": { "label": "Release 3: Datum", "type": "text", "default": "13.12.2026" },
++                "release_3_items": { "label": "Release 3: Highlights (eine Zeile je Punkt)", "type": "textarea", "default": "Audit von 4.2.0 abgeschlossen: Korrekturen bei Anmeldung, Rechten, Uploads, Sicherungen, Zahlungen, Datenschutz und Barrierefreiheit\nNeuer Editor.js-Block „Zeitleiste“ mit bis zu 25 Einträgen und sechs Darstellungen\nRechtstexte im Block-Editor, Speichern nur mit dem Haken „Rechtstexte geprüft“\nYouTube, Vimeo und Google Maps laden erst nach Klick oder Einwilligung" },
+                 "show_news": { "label": "Neueste Blogbeiträge darunter anzeigen", "type": "checkbox", "default": true },
+                 "news_heading": { "label": "Überschrift Blog", "type": "text", "default": "Aus dem Blog" },
+                 "news_count": { "label": "Anzahl Blogbeiträge", "type": "number", "default": 3, "min": 0, "max": 6 }
+@@ -282,10 +282,10 @@
+             "settings": {
+                 "install_eyebrow": { "label": "Kicker", "type": "text", "default": "Installation" },
+                 "install_heading": { "label": "Überschrift", "type": "text", "default": "In wenigen Minuten *startklar*." },
+-                "install_text": { "label": "Text", "type": "textarea", "default": "Paket hochladen, Installer im Browser öffnen, Datenbank eintragen – fertig. Der Installer prüft alle Voraussetzungen, bevor er etwas verändert." },
+-                "requirements": { "label": "Voraussetzungen (eine Zeile je Punkt)", "type": "textarea", "default": "PHP 8.4.1 oder neuer\nPDO mit pdo_mysql\nMySQL- oder MariaDB-kompatible Datenbank\nWebserver mit dem Verzeichnis CMS/ als Webroot\nSchreibrechte für Konfiguration, Cache, Logs, Uploads und Backups" },
+-                "steps": { "label": "Schritte (eine Zeile je Schritt)", "type": "textarea", "default": "Inhalt von CMS/ in den Webroot kopieren\ninstall.php im Browser öffnen\nDatenbank, Website und Administrator eintragen\nSchema installieren lassen\nCMS_ENCRYPTION_KEY sichern, Installer gesperrt lassen" },
+-                "terminal": { "label": "Terminal-Beispiel", "type": "textarea", "default": "unzip 365CMS-4.2.0-full.zip -d /var/www/365cms\nchown -R www-data:www-data /var/www/365cms\n# Webroot auf /var/www/365cms/CMS setzen, dann:\nhttps://ihre-domain.de/install.php" },
++                "install_text": { "label": "Text", "type": "textarea", "default": "Paket hochladen, Installer im Browser öffnen, Datenbank eintragen. Der Installer prüft PHP-Version, Datenbanktreiber und Schreibrechte, bevor er etwas verändert, und sperrt sich nach der Einrichtung selbst." },
++                "requirements": { "label": "Voraussetzungen (eine Zeile je Punkt)", "type": "textarea", "default": "PHP 8.4.1 oder neuer\nPHP-Erweiterungen pdo_mysql, mbstring, openssl, curl, gd, zip und fileinfo\nMySQL 8.0+ oder MariaDB 10.6+ (utf8mb4)\nWebserver mit dem Verzeichnis CMS/ als Webroot\nSchreibrechte für Konfiguration, Cache, Logs, Uploads und Backups" },
++                "steps": { "label": "Schritte (eine Zeile je Schritt)", "type": "textarea", "default": "Prüfsumme des Pakets mit der Datei SHA256SUMS vergleichen\nInhalt von CMS/ in den Webroot kopieren\ninstall.php im Browser öffnen, Systemprüfung abwarten\nDatenbank, Website mit Core-Modulen und Administrator eintragen\nDatenbankschema (v27) installieren lassen\nCMS_ENCRYPTION_KEY sichern, der Installer bleibt gesperrt" },
++                "terminal": { "label": "Terminal-Beispiel", "type": "textarea", "default": "sha256sum -c --ignore-missing 365CMS-4.2.24-SHA256SUMS.txt\nunzip 365CMS-4.2.24-full.zip\nmv 365CMS-4.2.24/CMS /var/www/365cms\nchown -R www-data:www-data /var/www/365cms\n# Webroot auf /var/www/365cms setzen, dann:\nhttps://ihre-domain.de/install.php" },
+                 "download_label": { "label": "Download-Button: Text", "type": "text", "default": "365CMS herunterladen" },
+                 "download_url": { "label": "Download-Button: Ziel", "type": "text", "default": "https://github.com/PS-PhinIT/365CMS.DE" },
+                 "docs_label": { "label": "Anleitung: Text", "type": "text", "default": "Installationsanleitung" },
+@@ -298,19 +298,21 @@
+                 "show_faq": { "label": "FAQ anzeigen", "type": "checkbox", "default": true },
+                 "faq_heading": { "label": "Überschrift", "type": "text", "default": "Häufige Fragen" },
+                 "faq_1_q": { "label": "Frage 1", "type": "text", "default": "Wo werden meine Daten gespeichert?" },
+-                "faq_1_a": { "label": "Antwort 1", "type": "textarea", "default": "Ausschließlich auf Ihrem eigenen Server. 365CMS ist selbst gehostet – Inhalte, Mitglieder, Medien und Protokolle verlassen Ihre Infrastruktur nur, wenn Sie das ausdrücklich einrichten." },
++                "faq_1_a": { "label": "Antwort 1", "type": "textarea", "default": "Ausschließlich auf Ihrem eigenen Server. 365CMS ist selbst gehostet: Inhalte, Mitglieder, Medien und Protokolle verlassen Ihre Infrastruktur nur, wenn Sie das ausdrücklich einrichten." },
+                 "faq_2_q": { "label": "Frage 2", "type": "text", "default": "Kann ich von WordPress umziehen?" },
+                 "faq_2_a": { "label": "Antwort 2", "type": "textarea", "default": "Ja. Der mitgelieferte Importer übernimmt WordPress-WXR-Exporte mit Beiträgen, Seiten, Kommentaren, Bildern und SEO-Metadaten und legt passende Weiterleitungen an." },
+                 "faq_3_q": { "label": "Frage 3", "type": "text", "default": "Wie laufen Updates ab?" },
+-                "faq_3_a": { "label": "Antwort 3", "type": "textarea", "default": "Über das integrierte Update-Center. Update-Pakete tragen eine SHA-256-Prüfsumme, kritische Updates sind gekennzeichnet. Beim Core-Update bleiben Konfiguration, Uploads, Cache, Logs und Backups erhalten – ab 4.0 auch nachinstallierte Plugins und eigene Themes." },
++                "faq_3_a": { "label": "Antwort 3", "type": "textarea", "default": "Über das integrierte Update-Center. Es installiert ein Paket nur, wenn dessen SHA-256-Prüfsumme stimmt; kritische Updates sind gekennzeichnet. Beim Core-Update bleiben Konfiguration, Uploads, Cache, Logs und Backups erhalten, seit 4.0 auch nachinstallierte Plugins und eigene Themes." },
+                 "faq_4_q": { "label": "Frage 4", "type": "text", "default": "Unterstützt 365CMS mehrere Sprachen?" },
+-                "faq_4_a": { "label": "Antwort 4", "type": "textarea", "default": "Seiten und Beiträge lassen sich auf Deutsch und Englisch pflegen – auf Wunsch mit KI-Übersetzung Block für Block und Vorschau vor der Übernahme." },
+-                "faq_5_q": { "label": "Frage 5", "type": "text", "default": "Brauche ich Plugins für Formulare, Downloads oder Feeds?" },
+-                "faq_5_a": { "label": "Antwort 5", "type": "textarea", "default": "Nein. Seit 365CMS 4.0 sind Formulare, Downloads und der Feed-Aggregator Teil des Cores. Daten der bisherigen Plugins cms-contact, cms-downloads und cms-feed werden automatisch übernommen. Eigene Erweiterungen docken weiterhin über Hooks und Services an." },
++                "faq_4_a": { "label": "Antwort 4", "type": "textarea", "default": "Seiten und Beiträge lassen sich auf Deutsch und Englisch pflegen, auf Wunsch mit KI-Übersetzung Block für Block und Vorschau vor der Übernahme." },
++                "faq_5_q": { "label": "Frage 5", "type": "text", "default": "Brauche ich Plugins für Formulare, Newsletter, Downloads oder Feeds?" },
++                "faq_5_a": { "label": "Antwort 5", "type": "textarea", "default": "Nein. Seit 365CMS 4.0 sind Formulare, Newsletter, Wissensdatenbank, Downloads und der Feed-Aggregator Teil des Cores. Daten der bisherigen Plugins cms-contact, cms-newsletter, cms-knowledgebase, cms-downloads und cms-feed werden automatisch übernommen. Eigene Erweiterungen docken weiterhin über Hooks und Services an." },
+                 "faq_6_q": { "label": "Frage 6", "type": "text", "default": "Welche Anmeldeverfahren gibt es?" },
+                 "faq_6_a": { "label": "Antwort 6", "type": "textarea", "default": "Neben Benutzername und Passwort unterstützt 365CMS Zwei-Faktor-Anmeldung per TOTP, Passkeys (WebAuthn), die Anbindung an LDAP und die Anmeldung mit Microsoft Entra ID (OpenID Connect). Die lokale Anmeldung lässt sich bei Bedarf einschränken. Mitglieder können sich zudem auf allen anderen Geräten abmelden." },
+                 "faq_7_q": { "label": "Frage 7", "type": "text", "default": "Gibt es ein Forum oder eine Community-Funktion?" },
+-                "faq_7_a": { "label": "Antwort 7", "type": "textarea", "default": "Ja, seit 365CMS 4.2 als Kernmodul. Es ist standardmäßig ausgeschaltet und lässt sich bei den Modulen aktivieren. Es bietet Kategorien und Foren mit Rechten je Rolle, Gruppe und Vertrauensstufe, Antworten mit Zitaten, Reaktionen, Lösungsmarkierung sowie Moderation mit Freigaben, Meldungen und Sperren. Eigene Themes können die Vorlagen unter community/ überschreiben." }
++                "faq_7_a": { "label": "Antwort 7", "type": "textarea", "default": "Ja, seit 365CMS 4.2 als Kernmodul. Es ist standardmäßig ausgeschaltet und lässt sich bei den Modulen aktivieren. Es bietet Kategorien und Foren mit Rechten je Rolle, Gruppe und Vertrauensstufe, Antworten mit Zitaten, Reaktionen, Lösungsmarkierung sowie Moderation mit Freigaben, Meldungen und Sperren. Eigene Themes können die Vorlagen unter community/ überschreiben." },
++                "faq_8_q": { "label": "Frage 8", "type": "text", "default": "Unter welcher Lizenz steht 365CMS?" },
++                "faq_8_a": { "label": "Antwort 8", "type": "textarea", "default": "365CMS steht unter der GNU Affero General Public License v3.0 oder später (AGPL-3.0-or-later). Der Quelltext liegt öffentlich auf GitHub. Den Lizenztext enthält die Datei LICENSE im Paket, die eingebundenen Fremdkomponenten listet THIRD-PARTY-NOTICES.md." }
+             }
+         },
+         "sc_cta": {
+diff --git a/cms-showcase/update.json b/cms-showcase/update.json
+index 32b91d1..7c02b6a 100644
+--- a/cms-showcase/update.json
++++ b/cms-showcase/update.json
+@@ -3,14 +3,15 @@
+   "name": "365CMS Showcase",
+   "type": "theme",
+   "license": "free",
+-  "version": "1.8.0",
++  "version": "1.9.0",
+   "min_cms_version": "3.4.00",
+   "min_php": "8.4",
+   "requires_php": "8.4",
+-  "released": "2026-11-23",
++  "released": "2026-12-13",
+   "download_url": "",
+   "checksum_sha256": "",
+   "changelog": {
++    "1.9.0": "Inhalte auf 365CMS 4.2.24: Ankündigung, Hero (Newsletter, Lizenz AGPL-3.0), Funktionskacheln und Modul-Liste mit Zeitleiste, Vorfallsanzeige, Rechtstexten im Block-Editor, Zwei-Klick-Einbettungen und Captcha ohne Drittanbieter, Rollen-Tabs, Sicherheitspunkte (SHA-256-Prüfung, abgeschlossenes Audit von 4.2.0). Release Notes 4.2.24, 4.2.23, 4.2.22 und 4.2.21, Datum von 4.2.0. Installation: Voraussetzungen mit Datenbankversionen und PHP-Erweiterungen, Prüfsummen-Schritt, Terminal-Beispiel 365CMS-4.2.24-full.zip passend zum Aufbau des Pakets. FAQ: Updates, integrierte Module, neue Frage 8 zur Lizenz. Texte ohne Gedankenstriche. tested_up_to 4.2.24.",
+     "1.8.0": "Inhalte auf 365CMS 4.2: Ankündigung, Hero, Funktionskacheln (Mitglieder & Community, Vier-Augen-Prinzip, Block-Vorlagen, Offsite-Backups, Webhooks), Modul-Liste, Rollen-Tabs, Sicherheitspunkte (Microsoft Entra ID, MFA-Zwang je Rolle), FAQ (Anmeldeverfahren, neue Frage zum Community-Forum), Installationsbeispiel 365CMS-4.2.0-full.zip. Release Notes: 4.2.0 (erscheint, sobald der Core 4.2.0 meldet) sowie 4.1.0, 4.1.1, 4.1.5 bis 4.1.8.",
+     "1.7.0": "Forum (365CMS-Core-Modul Community ab 4.2.0): Theme-Overrides unter community/ (Startseite, Forum, Thema, Editor, Listen, Suche, 404) mit css/forum.css und js/forum.js, nur auf Forum-Seiten geladen. Kategorien einklappbar, Filter und Sortierung, Zitieren in die Schnellantwort, Live-Vorschau, Rang und Abzeichen, Dateianhänge und Umfrage (Anzeige), Deutsch und Englisch. Hauptmenü ergänzt Forum, sobald das Modul aktiv ist; dunkles Design folgt dem Umschalter des Themes.",
+     "1.6.0": "Was ist neu?: Release Notes kommen automatisch aus data/releases.php (365CMS 3.5.0 bis 4.0.0) und zeigen die drei neuesten Versionen bis zur installierten Core-Version. Veraltete Customizer-Einträge werden nicht mehr angezeigt. Neue Einstellung Startseite: Neuigkeiten → Quelle der Release Notes (Automatisch / Eigene Einträge); eigene Einträge gelten, solange Release 1 nicht älter als der Core ist. Filter showcase_release_notes.",
+@@ -24,5 +25,5 @@
+     "1.0.0": "Erstveröffentlichung: Produkt-Theme, das 365CMS selbst präsentiert. Ankündigungsleiste, dunkler Hero mit gezeichneter Dashboard-Vorschau (oder eigenem Screenshot), Core-Version live aus dem System, Kennzahlen, neun Funktionskacheln plus Modul-Liste, Rollen-Tabs (Redaktion, Administration, Entwicklung) nach WAI-ARIA, Sicherheitsbereich mit echten Security-Headern, Entwickler-Bereich mit per PHP-Tokenizer hervorgehobenem Code-Beispiel und Kopierfunktion, automatische Galerie aller installierten Themes mit Farbvorschau aus deren theme.json, Release Notes, Blog-Teaser, Installationsanleitung mit Terminal, FAQ und Abschluss-Band. Dokumentationsseiten mit Inhaltsverzeichnis, Blog mit Kategorie-Filter, Beitragsseite mit Teilen-Links, Suche, 404 und eigenständige Fehlerseite. SEO über das Core-SEO-Modul, CSP-Nonce, lokale Schriften (local_font_slugs) und vollständiger Customizer."
+   },
+   "requires_cms": "3.4.00",
+-  "tested_up_to": "4.0.0"
++  "tested_up_to": "4.2.24"
+ }
+-- 
+2.43.0
+

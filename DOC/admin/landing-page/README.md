@@ -1,10 +1,10 @@
 # 365CMS Projektdokumentation | Admin: Landingpage
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 
 ## English (summary)
 
-This folder documents the landing page editor at `/admin/landing-page` (sidebar *Themes & Design → Landingpage*). See [LANDING-PAGE.md](LANDING-PAGE.md).
+This folder documents the landing page editor at `/admin/landing-page` (sidebar *Design → Landingpage*). See [LANDING-PAGE.md](LANDING-PAGE.md).
 
 ## Deutsch
 

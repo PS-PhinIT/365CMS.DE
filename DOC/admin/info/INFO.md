@@ -1,11 +1,11 @@
 # 365CMS Projektdokumentation | Admin: Diagnose-Übersicht (Info)
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 > **Route:** `/admin/info` (Alt-Routen `/admin/system`, `/admin/system-info` leiten um) | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_system_info`
 
 ## English (summary)
 
-`/admin/info` is the first page of the *Diagnose* group. `CMS/admin/info.php` sets the section `info` and includes `CMS/admin/system-monitor-page.php`; data comes from `SystemInfoModule::getInfoData()` / `CMS\Services\SystemService` and is rendered by `CMS/admin/views/system/info.php`. It is read-only and shows CMS/PHP/server data, database status, directory permissions and sizes, content statistics and a security summary.
+`/admin/info` (*Systeminfo*) is a tile of the *Website-Zustand* page (profile *Classic*) or *Berichte* (profile *Structured*). `CMS/admin/info.php` sets the section `info` and includes `CMS/admin/system-monitor-page.php`; data comes from `SystemInfoModule::getInfoData()` / `CMS\Services\SystemService` and is rendered by `CMS/admin/views/system/info.php`. It is read-only and shows CMS/PHP/server data, database status, directory permissions and sizes, content statistics and a security summary.
 
 ## Deutsch
 

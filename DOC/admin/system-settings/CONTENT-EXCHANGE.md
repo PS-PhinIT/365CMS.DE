@@ -1,10 +1,10 @@
 # 365CMS: Admin: Import/Export von Inhalten
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 
 ## English (summary)
 
-*System → Tools → Import/Export* (`/admin/content-exchange`, capability `import_export`) exports categories, tags,
+*Import/Export* (`/admin/content-exchange`, capability `import_export`; sidebar group *Werkzeuge* in the Classic profile, tile on *Konfiguration* in Structured) exports categories, tags,
 media, forms, pages, posts and hub sites as a ZIP archive and imports such an archive into this installation. The
 export runs in steps; the archive is kept for 48 hours in private storage. The import validates the upload (structure,
 file names, size, schema version, SHA-256 checksums), shows a preview with new, existing and invalid entries and then

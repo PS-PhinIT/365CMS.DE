@@ -1,10 +1,10 @@
 # 365CMS Projektdokumentation | Admin: Themes & Gestaltung
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 
 ## English (summary)
 
-This folder documents the admin area **Themes & Design** (*Themes & Gestaltung*). It covers theme management, the theme customizer (`/admin/theme-editor`), the theme file explorer, menus, the landing page, the font manager, the CMS login page and the theme marketplace. All pages require role `admin` and capability `manage_settings`.
+This folder documents the admin group **Design**. It covers theme management, the theme customizer (`/admin/theme-editor`), the theme file explorer, menus, the landing page, the font manager, the CMS login page and the theme marketplace. All pages require role `admin` and capability `manage_settings`.
 
 ## Deutsch
 
@@ -12,20 +12,20 @@ This folder documents the admin area **Themes & Design** (*Themes & Gestaltung*)
 
 | Menüpunkt | Route | Dokument |
 |---|---|---|
-| Theme-Verwaltung | `/admin/themes` | [MARKETPLACE.md](MARKETPLACE.md#theme-verwaltung-adminthemes) |
-| Theme-Editor (Customizer) | `/admin/theme-editor` | [CUSTOMIZER.md](CUSTOMIZER.md) |
+| Themes | `/admin/themes` | [MARKETPLACE.md](MARKETPLACE.md#theme-verwaltung-adminthemes) |
+| Theme-Editor (Customizer des aktiven Themes) | `/admin/theme-editor` | [CUSTOMIZER.md](CUSTOMIZER.md) |
 | Theme-Explorer (Dateieditor) | `/admin/theme-explorer` | [EDITOR.md](EDITOR.md) |
-| Theme-Menü | `/admin/menu-editor` | [MENUS.md](MENUS.md) |
+| Menüs | `/admin/menu-editor` | [MENUS.md](MENUS.md) |
 | Landingpage | `/admin/landing-page` | [../landing-page/LANDING-PAGE.md](../landing-page/LANDING-PAGE.md) |
-| Schriftverwaltung | `/admin/font-manager` | [FONTS.md](FONTS.md) |
-| CMS-Loginseite | `/admin/cms-loginpage` | [CMS-LOGINPAGE.md](CMS-LOGINPAGE.md) |
+| Schriften | `/admin/font-manager` | [FONTS.md](FONTS.md) |
+| Login-Seite | `/admin/cms-loginpage` | [CMS-LOGINPAGE.md](CMS-LOGINPAGE.md) |
 | Theme-Marktplatz | `/admin/theme-marketplace` (nur wenn `marketplace_enabled`) | [MARKETPLACE.md](MARKETPLACE.md) |
 
 ### Weiterleitungen und Alt-Routen
 
 | Alte Route | Ziel |
 |---|---|
-| `/admin/design-settings` | `/admin/theme-editor` ([EDITOR.md](EDITOR.md)) |
+| `/admin/design-settings` | `/admin/theme-editor` ([CUSTOMIZER.md](CUSTOMIZER.md)) |
 | `/admin/theme-settings` | `/admin/settings` |
 | `/admin/theme-customizer` | `/admin/theme-editor` |
 | `/admin/menus` | `/admin/menu-editor` |
@@ -33,7 +33,7 @@ This folder documents the admin area **Themes & Design** (*Themes & Gestaltung*)
 
 ### Mitgeliefertes Theme
 
-`CMS/themes/cms-default/`, „Meridian CMS Default“, Version **1.1.0** (`theme.json`). Es bringt einen eigenen Customizer (`admin/customizer.php`) mit neun Bereichen und registriert acht Menüpositionen. Entwicklung eigener Themes: [../../theme/THEME-DEVELOPMENT.md](../../theme/THEME-DEVELOPMENT.md).
+`CMS/themes/cms-default/`, „Meridian CMS Default“, Version **1.1.1** (`theme.json`). Es bringt einen eigenen Customizer (`admin/customizer.php`) mit zehn Bereichen ([CUSTOMIZER.md](CUSTOMIZER.md)) und registriert acht Menüpositionen. Die Editor.js-Blöcke „Zeitleiste“ und „Vorfallsanzeige“ bringen eigene Stylesheets mit (`assets/css/timeline.css`, `incidents.css`), die nur auf Seiten mit dem Block geladen werden und die Akzentfarbe des Themes übernehmen ([../pages-posts/TIMELINE.md](../pages-posts/TIMELINE.md), [../pages-posts/INCIDENTS.md](../pages-posts/INCIDENTS.md)). Entwicklung eigener Themes: [../../theme/THEME-DEVELOPMENT.md](../../theme/THEME-DEVELOPMENT.md).
 
 ### Hinweis zu DASHBOARD-WIDGETS.md
 

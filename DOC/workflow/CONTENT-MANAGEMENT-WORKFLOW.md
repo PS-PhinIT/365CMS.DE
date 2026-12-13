@@ -1,10 +1,10 @@
 # 365CMS Projektdokumentation | Workflow: Content Management
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable | **Statusquelle:** [STATUS.md](../../DOC_PLAN/STATUS.md)
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable | **Statusquelle:** [STATUS.md](../../DOC_PLAN/STATUS.md)
 > **Quellen:** `CMS/admin/pages.php`, `CMS/admin/posts.php`, `CMS/admin/modules/pages/PagesModule.php`, `CMS/admin/modules/posts/PostsModule.php`, `CMS/admin/views/pages/`, `CMS/admin/views/posts/`, `CMS/core/PageManager.php`, `CMS/core/Services/EditorJsService.php`, `CMS/core/Services/PostPublishChecklistService.php`, `CMS/core/Services/PostRevisionService.php`, `CMS/includes/functions/options-runtime.php`
 
 ## English (summary)
 
-Pages (`/admin/pages`, capability `manage_pages`) and posts (`/admin/posts`, `edit_all_posts` or `edit_own_posts`) share one editorial flow: draft in Editor.js (German and optional English fields), set SEO data, choose a featured image, save (each save creates a revision; saved posts are also autosaved), then publish. Since 4.0.0 publishing or scheduling a post requires the publish checklist (featured image, meta description with 120–160 characters, category), enforced in the editor and on the server. A post with status `published` and a future `published_at` is *scheduled* and stays invisible in frontend, archives, search and sitemap until the date is reached (`cms_post_publication_where()`). Bulk actions process at most 200 IDs per request; deletions are permanent (no trash). Optional AI helpers translate DE→EN and generate SEO metadata, but never publish automatically.
+Pages (`/admin/pages`, capability `manage_pages`) and posts (`/admin/posts`, `edit_all_posts` or `edit_own_posts`) share one editorial flow: draft in Editor.js (German and optional English fields), set SEO data, choose a featured image, save (each save creates a revision; saved posts are also autosaved), then publish. Since 4.0.0 publishing or scheduling a post requires the publish checklist (featured image, meta description with 120–160 characters, category), enforced in the editor and on the server. A post with status `published` and a future `published_at` is *scheduled* and stays invisible in frontend, archives, search and sitemap until the date is reached (`cms_post_publication_where()`). Bulk actions process at most 200 IDs per request; deleting moves pages and posts to the trash (`/admin/trash`), permanent deletion is a separate step. Optional AI helpers translate DE→EN and generate SEO metadata, but never publish automatically.
 
 ## Deutsch
 
@@ -17,12 +17,12 @@ Pages (`/admin/pages`, capability `manage_pages`) and posts (`/admin/posts`, `ed
 | Nur eigene Beiträge | `edit_own_posts` |
 | Kommentare ansehen/moderieren/löschen | `comments.view`, `comments.moderate`, `comments.delete` (siehe [admin/pages-posts/COMMENTS.md](../admin/pages-posts/COMMENTS.md)) |
 
-Der Adminbereich setzt zusätzlich die Rolle `admin` voraus (`Auth::isAdmin()`); Redakteure ohne Admin-Rolle haben keinen Zugriff auf `/admin`.
+Der Adminbereich setzt zusätzlich die Rolle `admin` voraus (`Auth::isAdmin()`); Redakteure ohne Admin-Rolle erreichen von den Inhaltsseiten nur *EditorJS Block Vorlagen* (Capability `blocks.reusable`, seit 4.1.6).
 
 ### Ablauf: neuer Beitrag
 
 1. **Anlegen:** `/admin/posts?action=edit` öffnen. Titel eingeben: der Slug wird beim Speichern aus dem Titel erzeugt, wenn das Feld leer bleibt.
-2. **Inhalt:** Editor.js-Blöcke (Absatz, Überschrift, Liste, Bild, Tabelle, Code, Zitat …). Bilder über die Medienauswahl oder Upload (`/api/media`, Token `editorjs_media`).
+2. **Inhalt:** Editor.js-Blöcke (Absatz, Überschrift, Liste, Bild, Tabelle, Code, Zitat …) sowie die Core-Blöcke Download, Formular, Vorlagen, Zeitleiste ([TIMELINE.md](../admin/pages-posts/TIMELINE.md)) und Vorfallsanzeige ([INCIDENTS.md](../admin/pages-posts/INCIDENTS.md)). Bilder über die Medienauswahl oder Upload (`/api/media`, Token `editorjs_media`).
 3. **Einordnung:** Hauptkategorie + weitere Kategorien, Tags (kommagetrennt), Auszug (Teaser für Archive, Feeds, Suche).
 4. **Beitragsbild** über den Featured-Image-Picker; Referenzen werden normalisiert.
 5. **SEO:** Meta-Titel/-Beschreibung (Platzhalter wie `%title%`, `%%sitename%%` werden seit 3.4.08 bei der Ausgabe aufgelöst); erweiterte Felder (Canonical, Robots, OG, Schema-Typ, Sitemap) nur bei aktivem Modul `seo`.
@@ -40,8 +40,8 @@ Wie oben, jedoch ohne Datum, Tags und Auszug. Zusätzliche Felder: „Titel ausb
 
 | Bereich | Aktionen |
 |---|---|
-| Seiten | `publish`, `draft`, `set_category`, `clear_category`, `delete` |
-| Beiträge | `publish`, `draft`, `set_category`, `clear_category`, `set_author_display_name`, `clear_author_display_name`, `delete` |
+| Seiten | `publish`, `draft`, `set_category`, `clear_category`, `delete`/`trash` (in den Papierkorb), `restore`, `delete_permanently` |
+| Beiträge | `publish`, `draft`, `set_category`, `clear_category`, `set_author_display_name`, `clear_author_display_name`, `delete`/`trash` (in den Papierkorb), `restore`, `delete_permanently` |
 
 Pro Anfrage höchstens 200 IDs; unbekannte IDs werden übersprungen. Mit `edit_own_posts` wirken Sammelaktionen nur auf eigene Beiträge.
 

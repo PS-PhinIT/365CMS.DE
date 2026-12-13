@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Core-Module (Feature-Schalter)
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 > **Route:** `/admin/modules` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_modules`
 
 ## English (summary)
@@ -22,7 +22,7 @@
 | `performance` | Performance | `performance`, `performance-cache`, `-media`, `-database`, `-settings`, `-sessions` | – | – |
 | `subscriptions` | Aboverwaltung Core | – | – | `subscription_enabled` |
 | `subscription_admin_packages` | Pakete & Abo-Einstellungen | `packages` | `subscriptions` | – |
-| `subscription_admin_orders` | Bestellungen & Zuweisung | `orders` | `subscriptions` | – |
+| `subscription_admin_orders` | Bestellungen & Zuweisung | `orders`, `payments`, `invoices` | `subscriptions` | – |
 | `subscription_admin_settings` | Abo-Einstellungen | `subscription-settings` | `subscriptions` | – |
 | `subscription_limits` | Paketlimits & Zugriffsgates | – | `subscriptions` | `subscription_limits_enabled` |
 | `subscription_member_area` | Member-Abo-Bereich | – | `subscriptions` | `subscription_member_area_enabled` |

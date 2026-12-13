@@ -1,10 +1,10 @@
 # 365CMS Projektdokumentation | Workflow: Update und Deployment
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable | **Statusquelle:** [STATUS.md](../../DOC_PLAN/STATUS.md)
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable | **Statusquelle:** [STATUS.md](../../DOC_PLAN/STATUS.md)
 > **Quellen:** `CMS/admin/updates.php`, `CMS/admin/modules/system/UpdatesModule.php`, `CMS/core/Services/UpdateService.php`, `CMS/core/Services/BackupService.php`, `CMS/core/Services/OpcacheWarmupService.php`, `CMS/core/SchemaManager.php`, `CMS/install.php`, `CMS/install/`, `CMS/update.json`
 
 ## English (summary)
 
-Recommended order for every release: **backup → check → core → database → plugins/theme → verify**. The admin page `/admin/updates` reads the core source (`core_update_url`, default `https://365cms.de/marketplace/core/365cms/update.json`, GitHub fallback), plugin registry and theme marketplace (results cached one hour). Installation is refused without a valid SHA-256 checksum; archives are extracted with limits (5,000 entries, 256 MB per file, 512 MB total). Core swaps preserve `backups/`, `cache/`, `config/`, `config.php`, `logs/`, `uploads/` and, since 4.0.0, plugins and themes that are not part of the package (only the bundled `cms-importer` and `cms-default` are replaced; an update from 3.x still runs the old updater, which replaces `plugins/` and `themes/` completely, so back up extra plugins and themes first). Keep a separate copy of `config/app.php`; it holds `CMS_ENCRYPTION_KEY`, without which encrypted settings, TOTP secrets and encrypted backups cannot be read. Afterwards run the database update to the current schema `v27`. For manual deployments (Git/SFTP) the same rules apply: never overwrite `config/` and `uploads/`, then open `/admin/updates` and run the database update. During the file swap, `index.php`, `cron.php` and `orders.php` answer with 503 + `Retry-After` while `CMS/cache/.update.lock` exists.
+Recommended order for every release: **backup → check → core → database → plugins/theme → verify**. The admin page `/admin/updates` reads the core source (`core_update_url`, default `https://365cms.de/marketplace/core/365cms/update.json`, GitHub fallback), plugin registry and theme marketplace (results cached one hour). Installation is refused without a valid SHA-256 checksum; since 4.2.21 the release packages are unsigned, so host, checksum and version are what the updater verifies. Archives are extracted with limits (5,000 entries, 256 MB per file, 512 MB total). Core swaps preserve `backups/`, `cache/`, `config/`, `config.php`, `logs/`, `marketplace/`, `private/`, `uploads/` and, since 4.0.0, plugins and themes that are not part of the package (only the bundled `cms-importer` and `cms-default` are replaced; an update from 3.x still runs the old updater, which replaces `plugins/` and `themes/` completely, so back up extra plugins and themes first). Keep a separate copy of `config/app.php`; it holds `CMS_ENCRYPTION_KEY`, without which encrypted settings, TOTP secrets and encrypted backups cannot be read. Afterwards run the database update to the current schema `v27`. For manual deployments (Git/SFTP) the same rules apply: never overwrite `config/`, `private/` and `uploads/`, then open `/admin/updates` and run the database update. During the file swap, `index.php`, `cron.php` and `orders.php` answer with 503 + `Retry-After` while `CMS/cache/.update.lock` exists.
 
 ## Deutsch
 
@@ -18,9 +18,9 @@ Recommended order for every release: **backup → check → core → database �
 ### A) Update über das Admin-Panel
 
 1. **Backup:** `/admin/backups` → „Vollständiges Backup“ (`create_full`), anschließend `validate`.
-2. **Prüfen:** `/admin/updates` → `check_updates` (erzwingt eine neue Abfrage statt des 1-Stunden-Caches). Release-Notizen und [Changelog](../../Changelog.md) lesen; `critical: true` beachten.
-3. **Core installieren** (`install_core`): Preflight → Download (nur erlaubte Hosts) → SHA-256-Prüfung → seit 4.2.9 Versions- und Signaturprüfung (sobald ein Vertrauensanker hinterlegt ist, [core/SECURITY.md](../core/SECURITY.md) §8a) → Entpacken in Staging → Austausch. Geschützt bleiben `backups/`, `cache/`, `config/`, `config.php`, `logs/`, `marketplace/`, `private/`, `uploads/`. Marketplace-Hosts sichern `marketplace/` vor dem Update von 4.0.0, weil dort noch der alte Updater läuft. In `plugins/` und `themes/` werden ab 4.0.0 nur die mitgelieferten Ordner (`cms-importer`, `cms-default`) ersetzt, nachinstallierte Plugins und eigene Themes bleiben. Beim Update von 3.x auf 4.0.0 läuft noch der alte Updater, der beide Ordner vollständig ersetzt: zusätzliche Plugins und Themes vorher sichern.
-4. **Datenbank aktualisieren** (`run_database_update`): `DatabaseUpdateRunner` führt die Migrationen erneut aus und schreibt `installed_cms_version`, `installed_cms_schema_version`, `db_schema_version`. Ein Downgrade (Datenbank neuer als Code) wird nicht automatisch durchgeführt.
+2. **Prüfen:** `/admin/updates` → `check_updates` (erzwingt eine neue Abfrage statt des 1-Stunden-Caches). Release-Notizen (`RELEASE/README-<Version>.md`) und [Changelog](../../Changelog.md) lesen; `critical: true` beachten.
+3. **Core installieren** (`install_core`): Preflight → Download (nur erlaubte Hosts) → SHA-256-Prüfung → seit 4.2.9 Versionsprüfung (nur neuere Versionen) und Signaturprüfung, sobald ein Vertrauensanker hinterlegt ist ([core/SECURITY.md](../core/SECURITY.md) §8a; die Pakete sind seit 4.2.21 unsigniert, es gilt die SHA-256-Prüfung) → Entpacken in Staging → Austausch. Geschützt bleiben `backups/`, `cache/`, `config/`, `config.php`, `logs/`, `marketplace/`, `private/`, `uploads/`. Marketplace-Hosts sichern `marketplace/` vor dem Update von 4.0.0, weil dort noch der alte Updater läuft. In `plugins/` und `themes/` werden ab 4.0.0 nur die mitgelieferten Ordner (`cms-importer`, `cms-default`) ersetzt, nachinstallierte Plugins und eigene Themes bleiben. Beim Update von 3.x auf 4.0.0 läuft noch der alte Updater, der beide Ordner vollständig ersetzt: zusätzliche Plugins und Themes vorher sichern.
+4. **Datenbank aktualisieren** (`run_database_update`): `DatabaseUpdateRunner` führt die Migrationen erneut aus und schreibt `installed_cms_version`, `installed_cms_schema_version`, `db_schema_version`. Ein Downgrade (Datenbank neuer als Code) wird nicht automatisch durchgeführt. Auch ohne Schemaänderung (4.2.21 bis 4.2.24) `/admin/updates` einmal öffnen: Die Schema-Prüfung legt fehlende Indizes an.
 5. **Plugins/Theme** (`install_plugin`, `install_theme`) in dieser Reihenfolge aktualisieren.
 6. **Nacharbeiten:** Cache leeren (`/admin/performance-cache`), Sicherheits-Audit (`/admin/security-audit`), Systemprüfung (`/admin/info`, `/admin/diagnose`), Stichprobe im Frontend. Der Bootstrap erkennt geänderte Dateien und wärmt den OPcache vor (`OpcacheWarmupService::maybeWarmAfterDeploy()`).
 
@@ -28,9 +28,9 @@ Recommended order for every release: **backup → check → core → database �
 
 ### B) Manuelles Deployment (Git, SFTP, CI)
 
-1. Wartungsfenster ankündigen; Backup wie oben. Das Paket vorher prüfen: `sha256sum -c 365CMS-<v>-SHA256SUMS.txt` und, sobald Pakete signiert werden, mit dem Werkzeug aus dem Repository `php RELEASE/tools/sign-update.php verify --package=365CMS-<v>-full.zip` (prüft die `.sig` gegen die Anker im Code des Checkouts, [core/SECURITY.md](../core/SECURITY.md) §8a).
+1. Wartungsfenster ankündigen; Backup wie oben. Das Paket vorher prüfen: `sha256sum -c 365CMS-<v>-SHA256SUMS.txt` (die Pakete sind seit 4.2.21 unsigniert) und, sobald Pakete wieder signiert werden, mit dem Werkzeug aus dem Repository `php RELEASE/tools/sign-update.php verify --package=365CMS-<v>-full.zip` (prüft die `.sig` gegen die Anker im Code des Checkouts, [core/SECURITY.md](../core/SECURITY.md) §8a).
 2. **Update-Sperre setzen:** leere Datei `CMS/cache/.update.lock` anlegen (per FTP neu erstellen, nicht mit altem Zeitstempel hochladen; per Shell `touch CMS/cache/.update.lock`). Sie gilt 60 Minuten; längere Übertragungen zwischendurch erneut anlegen. Das erste Einspielen einer Version mit Sperrprüfung ist noch ungeschützt, weil die alte `index.php` die Datei nicht kennt.
-3. Neue Dateien nach `CMS/` übertragen, **ohne** `config/`, `config.php`, `uploads/`, `cache/`, `logs/`, `backups/` zu überschreiben. Bei Git-basierten Deployments diese Pfade außerhalb der Arbeitskopie halten oder ignorieren.
+3. Neue Dateien nach `CMS/` übertragen, **ohne** `config/`, `config.php`, `uploads/`, `private/`, `cache/`, `logs/`, `backups/` und (auf Marketplace-Hosts) `marketplace/` zu überschreiben. Bei Git-basierten Deployments diese Pfade außerhalb der Arbeitskopie halten oder ignorieren.
 4. Datei-Rechte prüfen (Webserver-Benutzer muss `uploads/`, `cache/`, `logs/` und das Backup-Verzeichnis, `backups/` bzw. `CMS_BACKUP_PATH`, schreiben können).
 5. OPcache leeren (PHP-FPM-Reload) oder auf die automatische Erkennung im Bootstrap vertrauen.
 6. **Update-Sperre entfernen:** `CMS/cache/.update.lock` löschen.
@@ -43,7 +43,8 @@ Beispiel (rsync):
 ssh user@server 'touch /var/www/365cms/cache/.update.lock'
 rsync -av --delete \
   --exclude 'config/' --exclude 'config.php' \
-  --exclude 'uploads/' --exclude 'cache/' --exclude 'logs/' --exclude 'backups/' \
+  --exclude 'uploads/' --exclude 'private/' --exclude 'cache/' --exclude 'logs/' --exclude 'backups/' \
+  --exclude 'marketplace/' \
   ./CMS/ user@server:/var/www/365cms/
 ssh user@server 'rm -f /var/www/365cms/cache/.update.lock'
 ```
@@ -56,7 +57,7 @@ ssh user@server 'rm -f /var/www/365cms/cache/.update.lock'
 
 ### D) Rückfall (Rollback)
 
-1. Dateien aus dem Backup bzw. Vorversion zurückspielen (ohne `config/`, `uploads/`).
+1. Dateien aus dem Backup bzw. der Vorversion zurückspielen (ohne `config/`, `private/`, `uploads/`). Das Vollpaket der Vorversion liegt unter `RELEASE/365CMS-<Version>-full.zip`.
 2. Datenbank aus dem `database_*.sql[.gz]`-Dump über `/admin/backups` → `restore` wiederherstellen (vorher `validate`).
 3. Cache leeren, Anmeldung und Kernseiten prüfen.
 

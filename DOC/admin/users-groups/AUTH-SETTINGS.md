@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Benutzer- & Auth-Einstellungen
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 > **Route:** `/admin/user-settings` | **Capability:** `manage_users` | **CSRF-Aktion:** `admin_user_settings`
 
 ## English (summary)
@@ -11,9 +11,9 @@
 - Since 4.0.0, `member_email_verification` is enforced: new registrations get the status `unverified` and a confirmation link (`/cms-verify-email`, valid for 48 hours, single use). The link opens a page with the button **E-Mail-Adresse bestätigen**; only pressing it (POST) confirms the address, so mail filters that fetch links cannot confirm it. They can sign in only after confirming. A completed password reset also confirms the address.
 - Since 4.0.0, registering with an e-mail address that already has an account shows the same success message as a new registration; the owner of the address gets a notice instead (at most 3 per address and hour). Username conflicts are still reported. Full protection requires `member_email_verification`.
 - Since 4.0.0, failed logins are also counted per account (independent of the IP): after 5 failures within 15 minutes each further attempt is delayed by 1, 2, 4, 8, 16 and at most 30 seconds.
-- Read-only status: login protection (`MAX_LOGIN_ATTEMPTS`, `LOGIN_TIMEOUT`), password policy (12 characters, upper/lower case, digit, special character), session lifetimes, providers (password, TOTP, backup codes, passkeys/WebAuthn, LDAP), JWT.
+- Read-only status: effective login protection and password policy (both set under *Settings → Security*, see [../security/LOGIN-THRESHOLDS.md](../security/LOGIN-THRESHOLDS.md)), session lifetimes, providers (password, TOTP, backup codes, passkeys/WebAuthn, LDAP), JWT.
 - Action `sync_ldap` imports up to 250 directory users.
-- Provider credentials (LDAP, JWT, SMTP) are constants in `CMS/config/app.php`, never stored in the database.
+- LDAP and JWT credentials are constants in `CMS/config/app.php`; SMTP credentials are stored encrypted via `/admin/mail-settings`.
 
 ## Deutsch
 
@@ -51,15 +51,15 @@ Den vollen Schutz gegen das Ausprobieren von Adressen gibt es nur mit aktiver E-
 
 | Wert | Quelle | Standard |
 |---|---|---|
-| Max. Fehlversuche | `MAX_LOGIN_ATTEMPTS` in `config/app.php` | 5 |
-| Sperrdauer | `LOGIN_TIMEOUT` | 300 s |
+| Max. Fehlversuche | `LoginThrottleSettings::maxAttempts()`: Einstellung unter *Einstellungen → Sicherheit* (3–20), sonst `MAX_LOGIN_ATTEMPTS` aus `config/app.php` | 5 |
+| Sperrdauer | `LoginThrottleSettings::lockoutSeconds()`: Einstellung (60–3600 s), sonst `LOGIN_TIMEOUT` | 300 s |
 | Verzögerung je Konto | `Auth::accountFailureDelaySeconds()` (Aktion `login_account`) | nach 5 Fehlversuchen in 15 min: 1, 2, 4, 8, 16, max. 30 s je weiterem Versuch, unabhängig von der IP; ein richtiges Passwort setzt den Zähler zurück. Seit 4.1.0 ohne `sleep()`: Der erste Versuch startet die Wartezeit in der eigenen Session und antwortet sofort mit „Bitte versuchen Sie es in N Sekunden erneut.“, nach Ablauf ist genau eine Passwortprüfung frei (10 Minuten gültig). Dritte können diese Freigabe nicht verschieben |
-| Passwort-Mindestlänge | `Auth::PASSWORD_POLICY_MIN_LENGTH` | 12 |
-| Zeichenklassen | `Auth::getPasswordPolicyDefinition()` | Groß-, Kleinbuchstabe, Ziffer, Sonderzeichen |
+| Passwort-Mindestlänge | Passwort-Richtlinie (`PasswordPolicyService`, seit 4.1.0 unter *Einstellungen → Sicherheit* einstellbar) | 12 |
+| Zeichenklassen | Passwort-Richtlinie | Groß-, Kleinbuchstabe, Ziffer, Sonderzeichen |
 | Session Admin | Option `perf_session_timeout_admin` | 8 Stunden |
 | Session Mitglied | Option `perf_session_timeout_member` | 30 Tage |
 
-Session-Laufzeiten werden unter `/admin/performance-sessions` geändert ([../performance/PERFORMANCE.md](../performance/PERFORMANCE.md)).
+Die Seite zeigt diese Werte nur an. Login-Sperre und Passwort-Richtlinie werden unter `/admin/settings?tab=security` geändert ([../security/LOGIN-THRESHOLDS.md](../security/LOGIN-THRESHOLDS.md)), Session-Laufzeiten unter `/admin/performance-sessions` ([../performance/PERFORMANCE.md](../performance/PERFORMANCE.md)).
 
 ### Auth-Provider
 
@@ -94,7 +94,7 @@ define('LDAP_DEFAULT_ROLE', 'member');
 define('LDAP_TIMEOUT', 5);
 ```
 
-`LDAP_USE_TLS` wertet eine `ldap://`-Verbindung per StartTLS auf, `LDAP_USE_SSL` verbindet über `ldaps://` (dann ohne zusätzliches StartTLS, Port meist 636). Das Serverzertifikat prüft die LDAP-Bibliothek des Systems gegen die dort hinterlegten Zertifizierungsstellen (`TLS_CACERT` in `ldap.conf`) und gegen den Hostnamen aus `LDAP_HOST`; ein nicht vertrauenswürdiges oder unpassendes Zertifikat beendet die Verbindung vor jeder Anmeldung. Sind beide Schalter aus, laufen Dienstkonto- und Benutzerpasswörter unverschlüsselt. Antwortet der Server nicht, brechen Verbindungstest und Erstsynchronisierung nach `LDAP_TIMEOUT` Sekunden mit einer Fehlermeldung ab, statt den Admin-Request festzuhalten.
+`LDAP_USE_TLS` wertet eine `ldap://`-Verbindung per StartTLS auf, `LDAP_USE_SSL` verbindet über `ldaps://` (dann ohne zusätzliches StartTLS, Port meist 636). Das Serverzertifikat prüft die LDAP-Bibliothek des Systems gegen die dort hinterlegten Zertifizierungsstellen (`TLS_CACERT` in `ldap.conf`) und gegen den Hostnamen aus `LDAP_HOST`; ein nicht vertrauenswürdiges oder unpassendes Zertifikat beendet die Verbindung vor jeder Anmeldung. Sind beide Schalter aus, laufen Dienstkonto- und Benutzerpasswörter unverschlüsselt. Antwortet der Server nicht, brechen Verbindungstest und Erstsynchronisierung nach `LDAP_TIMEOUT` Sekunden mit einer Fehlermeldung ab, statt den Admin-Request festzuhalten. Seit 4.2.20 ist die Konfiguration an die gebündelte LdapRecord 3 angepasst (`LDAP_USE_SSL` wird zu `use_tls`/ldaps, `LDAP_USE_TLS` zu `use_starttls`), und das Zeitlimit gilt auch für StartTLS, Bind und Suche.
 
 Der Button **„LDAP-Erstsynchronisierung“** (`action=sync_ldap`) legt bis zu **250** Verzeichnisbenutzer mit `LDAP_DEFAULT_ROLE` an. Ein bestehendes lokales Konto wird einem Verzeichniseintrag über den gespeicherten DN zugeordnet, über die E-Mail-Adresse nur dann, wenn es noch keinem anderen DN zugeordnet ist und keine Rolle mit erweiterten Rechten (`admin`, `editor`, `author`, `moderator`) hat; andere Treffer werden übersprungen und im Kanal `ldap` protokolliert. Das Ergebnis wird im Audit-Log (`user_settings.ldap.sync`) protokolliert. Der Button ist deaktiviert, solange LDAP nicht vollständig konfiguriert ist.
 
@@ -102,7 +102,7 @@ Der Button **„LDAP-Erstsynchronisierung“** (`action=sync_ldap`) legt bis zu 
 
 ### Sicherheitshinweise
 
-- Zugangsdaten (LDAP-Service-Account, JWT-Secret, SMTP) gehören ausschließlich in `config/app.php` und werden in der Oberfläche nie im Klartext angezeigt.
+- Zugangsdaten für LDAP-Service-Account und JWT-Secret gehören in `config/app.php`; SMTP-Zugangsdaten werden unter `/admin/mail-settings` verschlüsselt gespeichert ([../system-settings/MAIL.md](../system-settings/MAIL.md)). Keines davon zeigt die Oberfläche im Klartext an.
 - Nach Änderungen an Registrierung oder Verifizierung den Ablauf einmal mit einem Testkonto prüfen.
 - Die Anmeldeseite selbst (Branding, Texte) wird unter [../themes-design/CMS-LOGINPAGE.md](../themes-design/CMS-LOGINPAGE.md) gestaltet.
 
