@@ -1,0 +1,816 @@
+/*
+ * Editor.js-Block „Zeitleiste“ (Frontend und Editor-Vorschau).
+ *
+ * Layouts: abwechselnd (vertikal, Datum auf der Gegenseite), linksbündig (vertikal) und horizontal (Zeitachse mit
+ * Detailansicht, ohne JavaScript als waagerecht scrollbare Kartenreihe).
+ * Hover/Fokus: Spotlight auf den Eintrag (übrige Einträge treten zurück), Marker pulsiert, Karte hebt sich,
+ * Datum wird zur Akzentfläche, Bild zoomt. JavaScript (timeline.js) ergänzt Einblenden beim Scrollen und die
+ * Fortschrittslinie. Farben folgen den Design-Tokens des Themes; die letzten Werte sind Rückfallwerte.
+ * CSP: keine style-Attribute im Markup; Laufzeitwerte setzt timeline.js über das CSSOM.
+ */
+.cms-timeline,
+.cms-timeline-notice {
+    --cms-tl-accent: var(--color-primary, var(--accent, var(--primary-color, #2563eb)));
+    --cms-tl-accent-text: var(--color-primary-text, var(--accent-text, var(--cms-tl-accent)));
+    --cms-tl-on-accent: var(--color-on-primary, #fff);
+    --cms-tl-accent-soft: rgba(37, 99, 235, .12);
+    --cms-tl-accent-soft: color-mix(in srgb, var(--cms-tl-accent) 14%, transparent);
+    --cms-tl-text: var(--color-text, var(--ink, inherit));
+    --cms-tl-muted: var(--color-text-muted, var(--ink-muted, #5b6472));
+    --cms-tl-border: var(--color-border, var(--rule, #e2e0d8));
+    --cms-tl-surface: var(--color-surface, var(--surface, #fff));
+    --cms-tl-surface-alt: var(--color-surface-alt, var(--surface-tint, #f4f6f9));
+    --cms-tl-radius: var(--radius-md, 14px);
+    --cms-tl-shadow: 0 1px 2px rgba(15, 23, 42, .05), 0 1px 1px rgba(15, 23, 42, .03);
+    --cms-tl-shadow-hover: 0 18px 40px -18px rgba(15, 23, 42, .35), 0 4px 10px -4px rgba(15, 23, 42, .12);
+    --cms-tl-line: 3px;
+    --cms-tl-dot: 18px;
+    --cms-tl-gutter: 1.35rem;
+    --cms-tl-progress: 0;
+    --cms-tl-ease: cubic-bezier(.2, .8, .2, 1);
+}
+
+.cms-timeline--accent-blue { --cms-tl-accent: #2563eb; --cms-tl-accent-text: #1d4ed8; }
+.cms-timeline--accent-green { --cms-tl-accent: #16a34a; --cms-tl-accent-text: #15803d; }
+.cms-timeline--accent-violet { --cms-tl-accent: #7c3aed; --cms-tl-accent-text: #6d28d9; }
+.cms-timeline--accent-red { --cms-tl-accent: #dc2626; --cms-tl-accent-text: #b91c1c; }
+.cms-timeline--accent-gray { --cms-tl-accent: #64748b; --cms-tl-accent-text: #475569; }
+
+.cms-timeline {
+    box-sizing: border-box;
+    position: relative;
+    margin: 2rem 0;
+    color: var(--cms-tl-text);
+}
+
+.cms-timeline *,
+.cms-timeline *::before,
+.cms-timeline *::after {
+    box-sizing: inherit;
+}
+
+.cms-timeline__title {
+    margin: 0 0 1.5rem;
+    font-size: 1.5rem;
+    line-height: 1.25;
+}
+
+.cms-timeline__sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+/* ── Liste, Linie und Fortschritt ─────────────────────────────────────────────────────────────── */
+.cms-timeline__list {
+    position: relative;
+    display: grid;
+    gap: 1.75rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.cms-timeline__list::before,
+.cms-timeline__list::after {
+    content: "";
+    position: absolute;
+    top: calc(var(--cms-tl-dot) / 2);
+    bottom: 0;
+    left: calc(var(--cms-tl-dot) / 2 - var(--cms-tl-line) / 2);
+    width: var(--cms-tl-line);
+    border-radius: var(--cms-tl-line);
+    background: var(--cms-tl-border);
+}
+
+/* Fortschrittslinie: nur mit JavaScript (timeline.js setzt --cms-tl-progress beim Scrollen). */
+.cms-timeline__list::after {
+    display: none;
+    background: linear-gradient(to bottom, var(--cms-tl-accent), var(--cms-tl-accent));
+    transform: scaleY(var(--cms-tl-progress));
+    transform-origin: top;
+    transition: transform .2s linear;
+}
+
+.cms-timeline.is-enhanced .cms-timeline__list::after {
+    display: block;
+}
+
+/* ── Eintrag (linksbündig und mobil) ──────────────────────────────────────────────────────────── */
+.cms-timeline__item {
+    position: relative;
+    display: grid;
+    grid-template-columns: var(--cms-tl-dot) minmax(0, 1fr);
+    column-gap: var(--cms-tl-gutter);
+    row-gap: .55rem;
+    align-items: start;
+    transition: opacity .35s var(--cms-tl-ease), filter .35s var(--cms-tl-ease), transform .6s var(--cms-tl-ease);
+}
+
+.cms-timeline__marker {
+    position: relative;
+    z-index: 1;
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    display: grid;
+    width: var(--cms-tl-dot);
+    height: var(--cms-tl-dot);
+    margin-top: .2rem;
+    place-items: center;
+}
+
+.cms-timeline__dot {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    border: 3px solid var(--cms-tl-accent);
+    border-radius: 50%;
+    background: var(--cms-tl-surface);
+    box-shadow: 0 0 0 4px var(--cms-tl-surface);
+    transition: transform .3s var(--cms-tl-ease), background-color .3s ease, box-shadow .3s ease;
+}
+
+/* Pulsring beim Überfahren */
+.cms-timeline__dot::after {
+    content: "";
+    position: absolute;
+    inset: -7px;
+    border: 2px solid var(--cms-tl-accent);
+    border-radius: 50%;
+    opacity: 0;
+    transform: scale(.6);
+}
+
+.cms-timeline__date {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: start;
+    display: inline-flex;
+    align-items: center;
+    padding: .28rem .75rem;
+    border-radius: 999px;
+    background: var(--cms-tl-accent-soft);
+    color: var(--cms-tl-accent-text);
+    font-size: .8rem;
+    font-weight: 700;
+    letter-spacing: .04em;
+    line-height: 1.35;
+    text-transform: uppercase;
+    font-variant-numeric: tabular-nums;
+    transition: background-color .3s ease, color .3s ease, transform .3s var(--cms-tl-ease);
+}
+
+.cms-timeline__card {
+    position: relative;
+    grid-column: 2;
+    grid-row: 2;
+    min-width: 0;
+    padding: 1.15rem 1.3rem 1.2rem;
+    border: 1px solid var(--cms-tl-border);
+    border-radius: var(--cms-tl-radius);
+    background: var(--cms-tl-surface);
+    box-shadow: var(--cms-tl-shadow);
+    transition: transform .35s var(--cms-tl-ease), box-shadow .35s var(--cms-tl-ease), border-color .3s ease;
+}
+
+/* Spitze der Karte zur Linie */
+.cms-timeline__card::before {
+    content: "";
+    position: absolute;
+    top: 1.1rem;
+    left: -7px;
+    width: 12px;
+    height: 12px;
+    border-bottom: 1px solid var(--cms-tl-border);
+    border-left: 1px solid var(--cms-tl-border);
+    background: inherit;
+    transform: rotate(45deg);
+    transition: border-color .3s ease;
+}
+
+/* Akzentstreifen, der beim Überfahren einläuft */
+.cms-timeline__card::after {
+    content: "";
+    position: absolute;
+    top: -1px;
+    right: 18px;
+    left: 18px;
+    height: 3px;
+    border-radius: 0 0 3px 3px;
+    background: var(--cms-tl-accent);
+    transform: scaleX(0);
+    transform-origin: left;
+    transition: transform .45s var(--cms-tl-ease);
+}
+
+.cms-timeline__badge {
+    display: inline-block;
+    margin-bottom: .5rem;
+    padding: .15rem .55rem;
+    border-radius: 999px;
+    background: var(--cms-tl-accent);
+    color: var(--cms-tl-on-accent);
+    font-size: .7rem;
+    font-weight: 700;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+}
+
+.cms-timeline__heading {
+    margin: 0 0 .5rem;
+    font-size: 1.15rem;
+    line-height: 1.3;
+}
+
+.cms-timeline__text {
+    color: var(--cms-tl-text);
+    line-height: 1.65;
+    overflow-wrap: anywhere;
+}
+
+.cms-timeline__text > :last-child {
+    margin-bottom: 0;
+}
+
+.cms-timeline__media {
+    margin: .25rem 0 .85rem;
+}
+
+.cms-timeline__frame {
+    display: block;
+    overflow: hidden;
+    border-radius: calc(var(--cms-tl-radius) - 4px);
+    background: var(--cms-tl-surface-alt);
+    aspect-ratio: 16 / 9;
+}
+
+.cms-timeline__frame picture {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.cms-timeline__image {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    filter: saturate(.88);
+    transform: scale(1.001);
+    transition: transform .8s var(--cms-tl-ease), filter .5s ease;
+}
+
+.cms-timeline__video {
+    display: block;
+    width: 100%;
+    max-height: 420px;
+    border-radius: calc(var(--cms-tl-radius) - 4px);
+    background: #000;
+}
+
+.cms-timeline__caption {
+    margin-top: .45rem;
+    color: var(--cms-tl-muted);
+    font-size: .85rem;
+    line-height: 1.45;
+}
+
+.cms-timeline__link {
+    display: inline-flex;
+    gap: .15rem;
+    margin-top: .85rem;
+    color: var(--cms-tl-accent-text);
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.cms-timeline__link span[aria-hidden] {
+    transition: transform .25s var(--cms-tl-ease);
+}
+
+.cms-timeline__link:hover,
+.cms-timeline__link:focus-visible {
+    text-decoration: underline;
+}
+
+.cms-timeline__link:hover span[aria-hidden],
+.cms-timeline__link:focus-visible span[aria-hidden] {
+    transform: translateX(3px);
+}
+
+/* Meilenstein */
+.cms-timeline__item--highlight .cms-timeline__dot {
+    background: var(--cms-tl-accent);
+    transform: scale(1.2);
+}
+
+.cms-timeline__item--highlight .cms-timeline__card {
+    border-color: var(--cms-tl-accent);
+    background: linear-gradient(160deg, var(--cms-tl-accent-soft), transparent 55%), var(--cms-tl-surface);
+}
+
+.cms-timeline__item--highlight .cms-timeline__card::before {
+    border-color: var(--cms-tl-accent);
+    background: var(--cms-tl-surface);
+}
+
+/* Bereits durchlaufene Einträge (timeline.js) */
+.cms-timeline__item.is-passed .cms-timeline__dot {
+    background: var(--cms-tl-accent);
+}
+
+/* ── Hover und Fokus ──────────────────────────────────────────────────────────────────────────── */
+.cms-timeline__item:hover .cms-timeline__card,
+.cms-timeline__item:focus-within .cms-timeline__card,
+.cms-timeline__item.is-active .cms-timeline__card {
+    border-color: var(--cms-tl-accent);
+    box-shadow: var(--cms-tl-shadow-hover);
+    transform: translateY(-4px);
+}
+
+.cms-timeline__item:hover .cms-timeline__card::before,
+.cms-timeline__item:focus-within .cms-timeline__card::before,
+.cms-timeline__item.is-active .cms-timeline__card::before {
+    border-color: var(--cms-tl-accent);
+}
+
+.cms-timeline__item:hover .cms-timeline__card::after,
+.cms-timeline__item:focus-within .cms-timeline__card::after,
+.cms-timeline__item.is-active .cms-timeline__card::after {
+    transform: scaleX(1);
+}
+
+.cms-timeline__item:hover .cms-timeline__dot,
+.cms-timeline__item:focus-within .cms-timeline__dot,
+.cms-timeline__item.is-active .cms-timeline__dot {
+    background: var(--cms-tl-accent);
+    box-shadow: 0 0 0 4px var(--cms-tl-surface), 0 0 0 9px var(--cms-tl-accent-soft);
+    transform: scale(1.35);
+}
+
+.cms-timeline__item:hover .cms-timeline__dot::after,
+.cms-timeline__item:focus-within .cms-timeline__dot::after {
+    animation: cms-timeline-pulse 1.6s var(--cms-tl-ease) infinite;
+}
+
+.cms-timeline__item:hover .cms-timeline__date,
+.cms-timeline__item:focus-within .cms-timeline__date,
+.cms-timeline__item.is-active .cms-timeline__date {
+    background: var(--cms-tl-accent);
+    color: var(--cms-tl-on-accent);
+}
+
+.cms-timeline__item:hover .cms-timeline__image,
+.cms-timeline__item:focus-within .cms-timeline__image,
+.cms-timeline__item.is-active .cms-timeline__image {
+    filter: none;
+    transform: scale(1.06);
+}
+
+/* Spotlight: Beim Überfahren eines Eintrags treten die übrigen zurück (nur Geräte mit Maus). */
+@media (hover: hover) {
+    .cms-timeline__list:has(> .cms-timeline__item:hover) > .cms-timeline__item:not(:hover) {
+        opacity: .5;
+        filter: saturate(.55);
+    }
+}
+
+@keyframes cms-timeline-pulse {
+    0% { opacity: .7; transform: scale(.6); }
+    80%, 100% { opacity: 0; transform: scale(1.6); }
+}
+
+/* ── Abwechselnd (ab Tablet): Karte und Datum wechseln die Seite ──────────────────────────────── */
+@media (min-width: 768px) {
+    .cms-timeline--alternating .cms-timeline__list {
+        gap: 2.25rem;
+    }
+
+    .cms-timeline--alternating .cms-timeline__list::before,
+    .cms-timeline--alternating .cms-timeline__list::after {
+        left: calc(50% - var(--cms-tl-line) / 2);
+    }
+
+    .cms-timeline--alternating .cms-timeline__item {
+        grid-template-columns: minmax(0, 1fr) var(--cms-tl-dot) minmax(0, 1fr);
+        column-gap: 2.25rem;
+    }
+
+    .cms-timeline--alternating .cms-timeline__marker {
+        grid-column: 2;
+        grid-row: 1;
+        margin-top: 1.15rem;
+    }
+
+    .cms-timeline--alternating .cms-timeline__card,
+    .cms-timeline--alternating .cms-timeline__date {
+        grid-row: 1;
+    }
+
+    .cms-timeline--alternating .cms-timeline__date {
+        margin-top: .7rem;
+        padding: 0;
+        border-radius: 0;
+        background: none;
+        color: var(--cms-tl-accent-text);
+        font-size: clamp(1.35rem, 2.6vw, 2.1rem);
+        font-weight: 800;
+        letter-spacing: -.01em;
+        text-transform: none;
+    }
+
+    .cms-timeline--alternating .cms-timeline__item--start .cms-timeline__card { grid-column: 1; }
+    .cms-timeline--alternating .cms-timeline__item--start .cms-timeline__date { grid-column: 3; justify-self: start; }
+    .cms-timeline--alternating .cms-timeline__item--end .cms-timeline__card { grid-column: 3; }
+    .cms-timeline--alternating .cms-timeline__item--end .cms-timeline__date { grid-column: 1; justify-self: end; text-align: right; }
+
+    .cms-timeline--alternating .cms-timeline__item--start .cms-timeline__card::before {
+        right: -7px;
+        left: auto;
+        border: 0;
+        border-top: 1px solid var(--cms-tl-border);
+        border-right: 1px solid var(--cms-tl-border);
+    }
+
+    .cms-timeline--alternating .cms-timeline__item--start.cms-timeline__item--highlight .cms-timeline__card::before,
+    .cms-timeline--alternating .cms-timeline__item--start:hover .cms-timeline__card::before,
+    .cms-timeline--alternating .cms-timeline__item--start:focus-within .cms-timeline__card::before {
+        border-color: var(--cms-tl-accent);
+    }
+
+    .cms-timeline--alternating .cms-timeline__item:hover .cms-timeline__date,
+    .cms-timeline--alternating .cms-timeline__item:focus-within .cms-timeline__date {
+        background: none;
+        color: var(--cms-tl-accent);
+    }
+
+    .cms-timeline--alternating .cms-timeline__item--start:hover .cms-timeline__date,
+    .cms-timeline--alternating .cms-timeline__item--start:focus-within .cms-timeline__date {
+        transform: translateX(-6px) scale(1.06);
+        transform-origin: left center;
+    }
+
+    .cms-timeline--alternating .cms-timeline__item--end:hover .cms-timeline__date,
+    .cms-timeline--alternating .cms-timeline__item--end:focus-within .cms-timeline__date {
+        transform: translateX(6px) scale(1.06);
+        transform-origin: right center;
+    }
+}
+
+/* ── Linksbündig (ab Tablet): Medium links neben dem Text statt in voller Breite ──────────────── */
+@media (min-width: 768px) {
+    .cms-timeline--left .cms-timeline__item--has-media .cms-timeline__card {
+        display: grid;
+        grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+        grid-template-areas:
+            "media badge"
+            "media heading"
+            "media text"
+            "media link";
+        grid-template-rows: auto auto 1fr auto;
+        column-gap: 1.5rem;
+        align-items: start;
+    }
+
+    .cms-timeline--left .cms-timeline__item--has-media .cms-timeline__media { grid-area: media; margin: 0; }
+    .cms-timeline--left .cms-timeline__item--has-media .cms-timeline__badge { grid-area: badge; justify-self: start; }
+    .cms-timeline--left .cms-timeline__item--has-media .cms-timeline__heading { grid-area: heading; }
+    .cms-timeline--left .cms-timeline__item--has-media .cms-timeline__text { grid-area: text; }
+    .cms-timeline--left .cms-timeline__item--has-media .cms-timeline__link { grid-area: link; justify-self: start; }
+}
+
+/* ── Horizontal ohne JavaScript: waagerecht scrollbare Kartenreihe ────────────────────────────── */
+.cms-timeline--horizontal .cms-timeline__list {
+    grid-auto-columns: minmax(250px, 320px);
+    grid-auto-flow: column;
+    gap: 1.5rem;
+    padding: .5rem .25rem 1.25rem;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+}
+
+.cms-timeline--horizontal .cms-timeline__list::before,
+.cms-timeline--horizontal .cms-timeline__list::after {
+    display: none;
+}
+
+.cms-timeline--horizontal .cms-timeline__item {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
+    scroll-snap-align: start;
+}
+
+/* Linienstück je Eintrag bis zum nächsten */
+.cms-timeline--horizontal .cms-timeline__item::before {
+    content: "";
+    position: absolute;
+    top: calc(.2rem + var(--cms-tl-dot) / 2 - var(--cms-tl-line) / 2);
+    right: -1.5rem;
+    left: 0;
+    height: var(--cms-tl-line);
+    background: var(--cms-tl-border);
+}
+
+.cms-timeline--horizontal .cms-timeline__item:last-child::before {
+    right: 0;
+}
+
+.cms-timeline--horizontal .cms-timeline__marker { grid-column: 1; grid-row: 1; }
+.cms-timeline--horizontal .cms-timeline__date { grid-column: 1; grid-row: 2; }
+.cms-timeline--horizontal .cms-timeline__card { grid-column: 1; grid-row: 3; height: 100%; }
+
+.cms-timeline--horizontal .cms-timeline__card::before {
+    display: none;
+}
+
+/* ── Horizontal mit JavaScript: Zeitachse + Detailansicht ─────────────────────────────────────── */
+.cms-timeline__axis-wrap {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: .5rem;
+    margin-bottom: 1.25rem;
+}
+
+.cms-timeline__axis {
+    position: relative;
+    display: flex;
+    gap: 0;
+    padding: .75rem .5rem .5rem;
+    overflow-x: auto;
+    scroll-behavior: smooth;
+    scrollbar-width: thin;
+}
+
+.cms-timeline__axis-track {
+    position: relative;
+    display: flex;
+    flex: 1 0 auto;
+    min-width: 100%;
+}
+
+.cms-timeline__axis-track::before,
+.cms-timeline__axis-track::after {
+    content: "";
+    position: absolute;
+    top: calc(.75rem + var(--cms-tl-dot) / 2 - var(--cms-tl-line) / 2);
+    left: 0;
+    height: var(--cms-tl-line);
+    border-radius: var(--cms-tl-line);
+    background: var(--cms-tl-border);
+}
+
+.cms-timeline__axis-track::before {
+    right: 0;
+}
+
+/* Fortschritt bis zum aktiven Eintrag (timeline.js setzt --cms-tl-axis-fill in px) */
+.cms-timeline__axis-track::after {
+    width: var(--cms-tl-axis-fill, 0px);
+    background: var(--cms-tl-accent);
+    transition: width .45s var(--cms-tl-ease);
+}
+
+.cms-timeline__tab {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    flex: 1 0 7.5rem;
+    justify-items: center;
+    gap: .45rem;
+    min-width: 7.5rem;
+    max-width: 12rem;
+    padding: .75rem .5rem .35rem;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    color: var(--cms-tl-muted);
+    font: inherit;
+    text-align: center;
+    cursor: pointer;
+    transition: color .25s ease;
+}
+
+.cms-timeline__tab:focus-visible {
+    outline: 2px solid var(--cms-tl-accent);
+    outline-offset: 2px;
+}
+
+.cms-timeline__tab-dot {
+    width: var(--cms-tl-dot);
+    height: var(--cms-tl-dot);
+    border: 3px solid var(--cms-tl-accent);
+    border-radius: 50%;
+    background: var(--cms-tl-surface);
+    box-shadow: 0 0 0 4px var(--cms-tl-surface);
+    transition: transform .3s var(--cms-tl-ease), background-color .3s ease, box-shadow .3s ease;
+}
+
+.cms-timeline__tab-date {
+    color: var(--cms-tl-text);
+    font-size: .95rem;
+    font-weight: 700;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+}
+
+.cms-timeline__tab-title {
+    display: -webkit-box;
+    overflow: hidden;
+    font-size: .78rem;
+    line-height: 1.3;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+}
+
+.cms-timeline__tab.is-passed .cms-timeline__tab-dot {
+    background: var(--cms-tl-accent);
+}
+
+.cms-timeline__tab.is-milestone .cms-timeline__tab-dot {
+    transform: scale(1.2);
+    background: var(--cms-tl-accent);
+}
+
+.cms-timeline__tab:hover .cms-timeline__tab-dot {
+    transform: scale(1.25);
+    box-shadow: 0 0 0 4px var(--cms-tl-surface), 0 0 0 8px var(--cms-tl-accent-soft);
+}
+
+.cms-timeline__tab[aria-selected="true"] {
+    color: var(--cms-tl-accent-text);
+}
+
+.cms-timeline__tab[aria-selected="true"] .cms-timeline__tab-date {
+    color: var(--cms-tl-accent-text);
+}
+
+.cms-timeline__tab[aria-selected="true"] .cms-timeline__tab-dot {
+    background: var(--cms-tl-accent);
+    box-shadow: 0 0 0 4px var(--cms-tl-surface), 0 0 0 10px var(--cms-tl-accent-soft);
+    transform: scale(1.45);
+}
+
+.cms-timeline__nav {
+    display: grid;
+    width: 2.25rem;
+    height: 2.25rem;
+    padding: 0;
+    border: 1px solid var(--cms-tl-border);
+    border-radius: 50%;
+    background: var(--cms-tl-surface);
+    color: var(--cms-tl-text);
+    font: inherit;
+    font-size: 1.15rem;
+    line-height: 1;
+    place-items: center;
+    cursor: pointer;
+    transition: border-color .2s ease, color .2s ease, background-color .2s ease;
+}
+
+.cms-timeline__nav:hover:not(:disabled),
+.cms-timeline__nav:focus-visible {
+    border-color: var(--cms-tl-accent);
+    color: var(--cms-tl-accent-text);
+}
+
+.cms-timeline__nav:disabled {
+    opacity: .4;
+    cursor: default;
+}
+
+.cms-timeline--horizontal.is-enhanced .cms-timeline__list {
+    display: block;
+    padding: 0;
+    overflow: visible;
+}
+
+.cms-timeline--horizontal.is-enhanced .cms-timeline__item {
+    display: block;
+}
+
+.cms-timeline--horizontal.is-enhanced .cms-timeline__item[hidden] {
+    display: none;
+}
+
+.cms-timeline--horizontal.is-enhanced .cms-timeline__item::before,
+.cms-timeline--horizontal.is-enhanced .cms-timeline__marker,
+.cms-timeline--horizontal.is-enhanced .cms-timeline__date {
+    display: none;
+}
+
+.cms-timeline--horizontal.is-enhanced .cms-timeline__card {
+    padding: 1.4rem 1.5rem;
+    animation: cms-timeline-enter .45s var(--cms-tl-ease);
+}
+
+.cms-timeline--horizontal.is-enhanced .cms-timeline__item:hover .cms-timeline__card,
+.cms-timeline--horizontal.is-enhanced .cms-timeline__item:focus-within .cms-timeline__card {
+    transform: none;
+}
+
+.cms-timeline__stage-date {
+    display: block;
+    margin-bottom: .35rem;
+    color: var(--cms-tl-accent-text);
+    font-size: clamp(1.4rem, 3vw, 2rem);
+    font-weight: 800;
+    line-height: 1.1;
+}
+
+@media (min-width: 768px) {
+    .cms-timeline--horizontal.is-enhanced .cms-timeline__item--has-media .cms-timeline__card {
+        display: grid;
+        grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+        grid-template-areas:
+            "media date"
+            "media badge"
+            "media heading"
+            "media text"
+            "media link";
+        grid-template-rows: auto auto auto 1fr auto;
+        column-gap: 1.75rem;
+        align-items: start;
+    }
+
+    .cms-timeline--horizontal.is-enhanced .cms-timeline__item--has-media .cms-timeline__media { grid-area: media; margin: 0; }
+    .cms-timeline--horizontal.is-enhanced .cms-timeline__item--has-media .cms-timeline__stage-date { grid-area: date; }
+    .cms-timeline--horizontal.is-enhanced .cms-timeline__item--has-media .cms-timeline__badge { grid-area: badge; justify-self: start; }
+    .cms-timeline--horizontal.is-enhanced .cms-timeline__item--has-media .cms-timeline__heading { grid-area: heading; }
+    .cms-timeline--horizontal.is-enhanced .cms-timeline__item--has-media .cms-timeline__text { grid-area: text; }
+    .cms-timeline--horizontal.is-enhanced .cms-timeline__item--has-media .cms-timeline__link { grid-area: link; }
+}
+
+@keyframes cms-timeline-enter {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: none; }
+}
+
+/* ── Einblenden beim Scrollen (timeline.js, nur vertikal) ─────────────────────────────────────── */
+.cms-timeline.is-reveal .cms-timeline__item:not(.is-visible) {
+    opacity: 0;
+    transform: translateY(28px);
+}
+
+@media (min-width: 768px) {
+    .cms-timeline--alternating.is-reveal .cms-timeline__item--start:not(.is-visible) { transform: translateX(-36px); }
+    .cms-timeline--alternating.is-reveal .cms-timeline__item--end:not(.is-visible) { transform: translateX(36px); }
+}
+
+/* ── Hinweis in der Editor-Vorschau ───────────────────────────────────────────────────────────── */
+.cms-timeline-notice {
+    padding: .85rem 1rem;
+    border: 1px dashed var(--cms-tl-border);
+    border-radius: 10px;
+    color: var(--cms-tl-muted);
+}
+
+/* ── Barrierefreiheit und Druck ───────────────────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+    .cms-timeline *,
+    .cms-timeline *::before,
+    .cms-timeline *::after,
+    .cms-timeline__item {
+        animation: none !important;
+        transition: none !important;
+    }
+
+    .cms-timeline__item:hover .cms-timeline__card,
+    .cms-timeline__item:focus-within .cms-timeline__card,
+    .cms-timeline__item:hover .cms-timeline__image,
+    .cms-timeline__item:focus-within .cms-timeline__image {
+        transform: none;
+    }
+}
+
+@media print {
+    .cms-timeline__axis-wrap {
+        display: none;
+    }
+
+    .cms-timeline__list,
+    .cms-timeline--horizontal .cms-timeline__list {
+        display: grid;
+        grid-auto-flow: row;
+        overflow: visible;
+    }
+
+    .cms-timeline__item,
+    .cms-timeline__item[hidden] {
+        display: grid !important;
+        opacity: 1 !important;
+        transform: none !important;
+        break-inside: avoid;
+    }
+
+    .cms-timeline__card {
+        box-shadow: none;
+    }
+}

@@ -75,6 +75,12 @@ async function closeInserter(page) {
     }
 }
 
+// Klick nach mittigem Einrollen: oben überdeckt sonst die klebende Werkzeugleiste des Editors das Element.
+async function tap(locator) {
+    await locator.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+    await locator.click();
+}
+
 async function savedBlocks(page) {
     await page.waitForTimeout(400);
     return page.evaluate(() => {
@@ -219,6 +225,94 @@ async function savedBlocks(page) {
         page = await openEditor(browser, base, 'type=post&blocks=0');
         const without = await blockChoices(page);
         check(!without.panel.includes('download') && !without.panel.includes('form'), 'ohne Tool-Skripte bietet die Blockauswahl Download/Formular nicht an');
+        await page.close();
+
+        console.log('\n== Zeitleiste im Editor');
+        page = await openEditor(browser, base, 'type=post');
+        const timelineChoices = await blockChoices(page);
+        check(timelineChoices.registered.includes('timeline') && timelineChoices.panel.includes('timeline'), 'Zeitleiste angemeldet und in der Blockauswahl');
+        await page.click('.cms-editor-commandbar [data-role="inserter"]');
+        await page.click('.cms-editor-inserter-panel [data-block="timeline"]');
+        await closeInserter(page);
+        await page.waitForSelector('.cms-tl-editor .cms-tl-editor__entry');
+        const tl = page.locator('.cms-tl-editor').first();
+        check(await tl.locator('.cms-tl-editor__entry').count() === 1, 'neuer Block startet mit einem Eintrag');
+        const first = tl.locator('.cms-tl-editor__entry').first();
+        await first.getByLabel('Jahr').fill('2019');
+        await first.getByLabel('Monat').selectOption('3');
+        await first.getByLabel('Titel').fill('Gründung');
+        await first.getByLabel('Titel').press('Enter');
+        // focus() statt click(): die klebende Werkzeugleiste des Editors kann das Feld im Testfenster überdecken.
+        await first.locator('.cms-tl-editor__text').focus();
+        await page.keyboard.type('Erste Zeile');
+        await page.keyboard.press('Enter');
+        await page.keyboard.type('Zweite Zeile');
+        await tap(first.locator('label', { hasText: 'Bild' }).first());
+        await tap(first.locator('button', { hasText: 'Aus Mediathek' }));
+        await page.waitForSelector('.cms-editorjs-media-picker__item');
+        await tap(page.locator('.cms-editorjs-media-picker__item').nth(1));
+        // Einzelauswahl: der Klick übernimmt das Bild und schließt die Mediathek.
+        await page.waitForSelector('.cms-tl-editor__media-preview img');
+        await tl.locator('select').nth(0).selectOption('left');
+        let blocks = await savedBlocks(page);
+        let timeline = blocks.find((b) => b.type === 'timeline');
+        const savedItem = timeline && timeline.data.items[0];
+        check(!!savedItem && savedItem.year === '2019' && savedItem.month === 3 && savedItem.title === 'Gründung', 'Jahr, Monat und Titel gespeichert');
+        check(!!savedItem && /Erste Zeile<br>Zweite Zeile/.test(savedItem.text), 'Enter im Text erzeugt einen Zeilenumbruch: ' + (savedItem && savedItem.text));
+        check(!!savedItem && savedItem.media.type === 'image' && savedItem.media.url === '/uploads/demo-2.svg' && savedItem.media.alt === 'Beispielbild 2', 'Bild aus der Mediathek mit Alternativtext');
+        check(timeline.data.layout === 'left' && blocks.filter((b) => b.type !== 'timeline' && b.type !== 'paragraph').length === 0, 'Layout gespeichert, Enter legt keinen neuen Block an');
+        if (screens) {
+            await tl.screenshot({ path: path.join(screens, '06-zeitleiste-editor.png') });
+        }
+
+        for (let i = 1; i < 25; i++) {
+            await tap(tl.locator('.cms-tl-editor__add'));
+        }
+        check(await tl.locator('.cms-tl-editor__entry').count() === 25, '25 Einträge möglich');
+        check(await tl.locator('.cms-tl-editor__add').isDisabled() && /25 \/ 25/.test(await tl.locator('.cms-tl-editor__count').textContent()), 'danach ist „Eintrag hinzufügen“ gesperrt');
+        await tl.locator('.cms-tl-editor__entry').nth(24).getByLabel('Jahr').fill('1990');
+        await tap(tl.locator('button', { hasText: 'Nach Datum sortieren' }));
+        blocks = await savedBlocks(page);
+        timeline = blocks.find((b) => b.type === 'timeline');
+        check(timeline.data.items.length === 25 && timeline.data.items[0].year === '1990' && timeline.data.items[1].title === 'Gründung', 'Sortierung nach Datum');
+        page.once('dialog', (dialog) => dialog.accept());
+        await tap(tl.locator('.cms-tl-editor__entry').nth(1).locator('button[aria-label="Eintrag löschen"]'));
+        check(await tl.locator('.cms-tl-editor__entry').count() === 24 && !(await tl.locator('.cms-tl-editor__add').isDisabled()), 'Löschen gibt wieder Platz frei');
+
+        await tap(tl.locator('.cms-tl-editor__preview-toggle'));
+        await page.waitForSelector('.cms-tl-editor__preview .cms-timeline.cms-timeline--left');
+        check(state.lastPreview && state.lastPreview.type === 'timeline', 'Vorschau rendert über den Server-Renderer');
+        const timelineErrors = page.errors.filter((message) => !/updateCurrentInput/.test(message));
+        check(timelineErrors.length === 0, 'keine JavaScript-Fehler der Zeitleiste' + (timelineErrors.length ? ': ' + timelineErrors.join(' | ') : ''));
+        await page.close();
+
+        console.log('\n== Zeitleiste im Frontend');
+        page = await browser.newPage({ viewport: { width: 1200, height: 900 }, deviceScaleFactor: 2 });
+        page.errors = [];
+        page.on('pageerror', (error) => page.errors.push(error.message));
+        await page.goto(base + '/timeline');
+        await page.waitForSelector('.cms-timeline.is-enhanced');
+        check(await page.locator('.cms-timeline').count() === 3, 'drei Layouts gerendert');
+        const horizontal = page.locator('.cms-timeline--horizontal');
+        check(await horizontal.locator('[role="tab"]').count() === 5 && await horizontal.locator('.cms-timeline__item:not([hidden])').count() === 1, 'horizontal: Zeitachse mit Tabs, ein Eintrag sichtbar');
+        await horizontal.scrollIntoViewIfNeeded();
+        await horizontal.locator('[role="tab"]').nth(2).hover();
+        await page.waitForFunction(() => document.querySelectorAll('.cms-timeline--horizontal [role="tab"]')[2].getAttribute('aria-selected') === 'true');
+        check(true, 'Überfahren mit der Maus wählt den Eintrag');
+        await horizontal.locator('[role="tab"]').nth(2).focus();
+        await page.keyboard.press('ArrowRight');
+        check(await horizontal.locator('[role="tab"]').nth(3).getAttribute('aria-selected') === 'true', 'Pfeiltaste wechselt den Eintrag');
+        const alternating = page.locator('.cms-timeline--alternating');
+        await alternating.locator('.cms-timeline__item').nth(2).scrollIntoViewIfNeeded();
+        await alternating.locator('.cms-timeline__item').nth(2).locator('.cms-timeline__card').hover();
+        await page.waitForTimeout(500);
+        const dimmed = await alternating.locator('.cms-timeline__item').nth(1).evaluate((node) => parseFloat(getComputedStyle(node).opacity));
+        check(dimmed < 0.9, 'Spotlight: übrige Einträge treten beim Überfahren zurück');
+        if (screens) {
+            await alternating.screenshot({ path: path.join(screens, '07-zeitleiste-hover.png') });
+            await horizontal.screenshot({ path: path.join(screens, '08-zeitleiste-horizontal.png') });
+        }
+        check(page.errors.length === 0, 'keine JavaScript-Fehler im Frontend');
         await page.close();
 
         console.log('\n== Layouts');

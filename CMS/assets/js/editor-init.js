@@ -5595,6 +5595,24 @@
             var definition = block.definition && typeof block.definition === 'object' ? block.definition : {};
             var toolClass = block.toolClass;
 
+            // Blöcke mit `media: true` (z. B. „Zeitleiste“) erhalten Upload und Mediathek dieses Editors
+            // (gleicher Endpunkt, gleiches CSRF-Token und gleicher Upload-Kontext wie „Bild + Text“).
+            if (block.media === true) {
+                definition = Object.assign({}, definition, {
+                    inlineToolbar: definition.inlineToolbar !== undefined ? definition.inlineToolbar : inlineToolbar,
+                    config: Object.assign({}, definition.config || {}, {
+                        uploadUrl: uploadUrl,
+                        csrfToken: csrfToken,
+                        imageUploader: buildImageUploader(uploadUrl, csrfToken, getUploadContext),
+                        fileUploader: buildFileUploader(uploadUrl, csrfToken, getUploadContext),
+                        validateImageFile: validateEditorImageFile,
+                        openImageLibrary: function (pickerOptions) {
+                            createImageLibraryPicker({ uploadUrl: uploadUrl, csrfToken: csrfToken }, pickerOptions || {});
+                        }
+                    })
+                });
+            }
+
             // Release-Prüfung 4.1.0 (FUN-410-07): „Vorlagen“ nur dort einfügbar, wo der Nutzungsindex die Verwendung kennt.
             if (block.name === REUSABLE_BLOCK_TOOL && !supportsReusableBlockInsert(holder)) {
                 toolClass = withoutToolbox(toolClass);
