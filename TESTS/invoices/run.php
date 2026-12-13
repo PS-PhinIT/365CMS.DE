@@ -62,6 +62,8 @@ function invDatabase(?string $file = null, ?PDO $pdo = null): Database
 {
     return new class ($file, $pdo) extends Database {
         public PDO $sqlite;
+        /** Wird vor jeder Anweisung mit dem SQL aufgerufen (Sperrfolge im Paralleltest erzwingen). */
+        public ?\Closure $beforeExecute = null;
 
         /** @param PDO|null $pdo echte Verbindung (MariaDB/MySQL, Tabellen legt der Aufrufer an); sonst SQLite */
         public function __construct(?string $file, ?PDO $pdo)
@@ -90,6 +92,9 @@ function invDatabase(?string $file = null, ?PDO $pdo = null): Database
 
         public function execute(string $sql, array $params = []): \PDOStatement
         {
+            if ($this->beforeExecute !== null) {
+                ($this->beforeExecute)($sql);
+            }
             $stmt = $this->sqlite->prepare($sql);
             foreach (array_values($params) as $i => $value) {
                 $stmt->bindValue($i + 1, $value, is_int($value) ? PDO::PARAM_INT : ($value === null ? PDO::PARAM_NULL : PDO::PARAM_STR));
@@ -259,21 +264,86 @@ function invMysqlSchema(PDO $pdo): void
         country VARCHAR(100), provider VARCHAR(40), provider_checkout_id VARCHAR(190), paid_at DATETIME, created_at DATETIME, updated_at DATETIME) ENGINE=InnoDB");
     $pdo->exec('CREATE TABLE cms_subscription_plans (id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, name VARCHAR(100)) ENGINE=InnoDB');
     $pdo->exec("INSERT INTO cms_subscription_plans (id, name) VALUES (1, 'Pro')");
+    // Für die Webhook-Läufe (PaymentService::receive()): Ereignisse wie SchemaManager, Abos vereinfacht.
+    $pdo->exec("CREATE TABLE cms_payment_events (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, provider VARCHAR(20) NOT NULL, provider_event_id VARCHAR(255) NOT NULL,
+        type VARCHAR(80) NOT NULL, order_id BIGINT UNSIGNED NULL, status VARCHAR(12) NOT NULL DEFAULT 'received', payload_hash CHAR(64) NOT NULL, error VARCHAR(500) NULL,
+        received_at DATETIME NOT NULL, processed_at DATETIME NULL, UNIQUE KEY uq_payment_events_event (provider, provider_event_id), INDEX idx_payment_events_order (order_id)) ENGINE=InnoDB");
+    $pdo->exec("CREATE TABLE cms_user_subscriptions (id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, user_id INT UNSIGNED, plan_id INT UNSIGNED, status VARCHAR(20) DEFAULT 'active',
+        billing_cycle VARCHAR(20) DEFAULT 'monthly', start_date DATETIME, end_date DATETIME, next_billing_date DATETIME, cancelled_at DATETIME, provider VARCHAR(20),
+        provider_subscription_id VARCHAR(255), current_period_end DATETIME, INDEX idx_user (user_id)) ENGINE=InnoDB");
 }
 
 // Worker für den Paralleltest gegen MariaDB/MySQL (AP-10.2): eigene Verbindung je Prozess, Start über eine Signaldatei.
-//   php TESTS/invoices/run.php --db-worker <datenbank> <ablage> <startdatei> <ergebnisdatei> <bestell-ids, kommagetrennt>
+//   php TESTS/invoices/run.php --db-worker <datenbank> <ablage> <startdatei> <ergebnisdatei> <aufträge, kommagetrennt>
+// Auftrag: `<id>` oder `inv:<id>` = createForOrder(), `cancel:<rechnungs-id>` = createCancellation(),
+// `refund:<bestell-id>` bzw. `chargeback:<bestell-id>` = Erstattung/Rückbuchung über PaymentService::receive() (Transaktion des
+// Webhooks, Storno-Rechnung darin), `paid:<bestell-id>` = Zahlungseingang über receive() (Rechnung über InvoiceHooks).
 if (($argv[1] ?? '') === '--db-worker') {
-    [, , $workerDb, $workerDir, $workerStart, $workerOut, $workerOrders] = $argv;
-    $fixture = invFixture(INV_SELLER, [], invDatabase(null, MariaDbTestDatabase::connect($workerDb)), $workerDir);
+    [, , $workerDb, $workerDir, $workerStart, $workerOut, $workerJobs] = $argv;
+    $workerConnection = new MariaDbTestDatabase(MariaDbTestDatabase::connect($workerDb), $workerDb);
+    $invoiceConnection = invDatabase(null, $workerConnection->getPdo());
+    $barrier = (string) getenv('CMS_INV_BARRIER');
+    if ($barrier !== '') {
+        // Sperrfolge erzwingen: Vor der ersten Sperre des Nummernkreises warten alle Prozesse aufeinander (höchstens 1,5 s).
+        $invoiceConnection->beforeExecute = static function (string $sql) use ($barrier, $invoiceConnection): void {
+            if (!str_contains($sql, 'invoice_sequences') || !str_contains($sql, 'FOR UPDATE')) {
+                return;
+            }
+            $invoiceConnection->beforeExecute = null;
+            touch($barrier . '-' . getmypid());
+            $deadline = microtime(true) + 1.5;
+            while (count(glob($barrier . '-*') ?: []) < 2 && microtime(true) < $deadline) {
+                usleep(1000);
+            }
+            usleep(50000);
+        };
+    }
+    $fixture = invFixture(INV_SELLER, [], $invoiceConnection, $workerDir);
+    I::setInstance($fixture['service']);
+    $fired = [];
+    foreach (['cms_payment_refunded', 'cms_subscription_ended', 'cms_invoice_created'] as $hook) {
+        Hooks::addAction($hook, static function (mixed $id = 0) use (&$fired, $hook): void {
+            $fired[] = $hook . ':' . (int) $id;
+        });
+    }
+    Hooks::addAction('cms_payment_succeeded', [InvoiceHooks::class, 'onPaymentSucceeded']);
+    $payments = new \CMS\Services\Payments\PaymentService(
+        $workerConnection,
+        new \CMS\Services\Payments\PaymentSettings(['stripe_enabled' => '1', 'test_mode' => '0', 'stripe_secret_live' => 'sk_live_abcdefghijklmnop']),
+        [],
+        static fn (): int => strtotime('2026-11-15 10:00:00'),
+        static function (int $userId, int $planId, string $cycle) use ($workerConnection): bool {
+            return (bool) $workerConnection->insert('user_subscriptions', ['user_id' => $userId, 'plan_id' => $planId, 'status' => 'active', 'billing_cycle' => $cycle, 'start_date' => '2026-11-15 10:00:00']);
+        }
+    );
     $deadline = microtime(true) + 30;
     while (!is_file($workerStart) && microtime(true) < $deadline) {
         usleep(2000);
     }
     $results = [];
-    foreach (array_map('intval', explode(',', $workerOrders)) as $orderId) {
-        $result = $fixture['service']->createForOrder($orderId);
-        $results[] = ['order' => $orderId, 'success' => !empty($result['success']), 'existing' => !empty($result['existing']), 'number' => (string) ($result['invoice']['invoice_number'] ?? ''), 'error' => (string) ($result['error'] ?? '')];
+    foreach (explode(',', $workerJobs) as $job) {
+        [$op, $id] = str_contains($job, ':') ? explode(':', $job, 2) : ['inv', $job];
+        $id = (int) $id;
+        $fired = [];
+        $status = '';
+        $result = [];
+        if ($op === 'inv') {
+            $result = $fixture['service']->createForOrder($id);
+        } elseif ($op === 'cancel') {
+            $result = $fixture['service']->createCancellation($id, 'Paralleltest');
+        } else {
+            $event = ['event_id' => 'evt_' . $op . '_' . $id . '_' . getmypid(), 'type' => $op, 'order_id' => $id, 'payment_ref' => 'pi_' . $id, 'checkout_id' => '',
+                'subscription_id' => '', 'amount_cents' => 11900, 'currency' => 'EUR', 'period_end' => null];
+            $event += match ($op) {
+                'refund' => ['kind' => 'refunded', 'reason' => 'refund'],
+                'chargeback' => ['kind' => 'refunded', 'reason' => 'chargeback'],
+                default => ['kind' => 'paid'],
+            };
+            $status = $payments->receive('stripe', $event);
+            $result = ['success' => in_array($status, ['processed', 'ignored', 'duplicate'], true)];
+        }
+        $results[] = ['order' => $id, 'job' => $job, 'success' => !empty($result['success']), 'existing' => !empty($result['existing']), 'status' => $status, 'hooks' => $fired,
+            'number' => (string) ($result['invoice']['invoice_number'] ?? ''), 'error' => (string) ($result['error'] ?? '')];
     }
     file_put_contents($workerOut, json_encode($results));
     exit(0);
@@ -283,7 +353,7 @@ if (($argv[1] ?? '') === '--db-worker') {
  * Startet `$workers` Prozesse mit je einer Liste von Bestellungen, gibt das Startsignal gleichzeitig und liefert die Ergebnisse
  * aller Prozesse (Bestellung, Erfolg, Nummer, Fehler) und die Zahl der Deadlocks des Servers während des Laufs.
  *
- * @param list<list<int>> $ordersPerWorker
+ * @param list<list<int|string>> $ordersPerWorker Bestell-IDs oder Aufträge (`cancel:<id>`, `refund:<id>` …, siehe Worker)
  * @return array{results: list<array<string, mixed>>, deadlocks: int, problems: list<string>}
  */
 function invRace(string $database, string $dir, array $ordersPerWorker): array
@@ -496,6 +566,197 @@ T::run('Nummernkreis auf MariaDB/MySQL: acht Prozesse vergeben gleichzeitig (Spe
         T::same($total, count(glob($dir . '/invoices/2026/*.pdf') ?: []), "Runde {$round}: je Rechnung genau ein PDF, keine verwaiste Datei");
         T::check($race['deadlocks'] === 0, "Runde {$round}: kein Deadlock (die Vergabe sperrt die Zeile des Kreises direkt, ohne vorherige Lesesperre)", (string) $race['deadlocks']);
     }
+    $mariadb->dispose();
+});
+
+T::run('Storno und Erstattung auf MariaDB/MySQL: acht Prozesse gleichzeitig (AP-10, Nachtrag 13.12.2026)', static function (): void {
+    if (!MariaDbTestDatabase::configured()) {
+        T::info(MariaDbTestDatabase::skipNotice());
+
+        return;
+    }
+    global $invTempDirs;
+    $dir = sys_get_temp_dir() . '/cms-invoices-storno-' . bin2hex(random_bytes(4));
+    $invTempDirs[] = $dir;
+    mkdir($dir, 0750, true);
+    $workers = 8;
+    $sequence = static fn (PDO $pdo, string $key): array => array_map('intval', $pdo->query("SELECT sequence_number FROM cms_invoices WHERE sequence_key = '{$key}' ORDER BY sequence_number")->fetchAll(PDO::FETCH_COLUMN));
+    $pdfs = static fn (): int => count(glob($dir . '/invoices/2026/*.pdf') ?: []);
+
+    // A: Admin-Storno. Jeder Prozess storniert alle acht Rechnungen (versetzte Reihenfolge); der Storno-Kreis existiert noch nicht.
+    $mariadb = MariaDbTestDatabase::create();
+    $pdo = $mariadb->getPdo();
+    invMysqlSchema($pdo);
+    $f = invFixture(INV_SELLER, [], invDatabase(null, $pdo), $dir);
+    $invoiceIds = [];
+    for ($i = 0; $i < $workers; $i++) {
+        $invoiceIds[] = (int) $f['service']->createForOrder(invOrder($f['db']))['invoice']['id'];
+    }
+    $jobs = [];
+    for ($w = 0; $w < $workers; $w++) {
+        for ($i = 0; $i < $workers; $i++) {
+            $jobs[$w][] = 'cancel:' . $invoiceIds[($w + $i) % $workers];
+        }
+    }
+    $race = invRace($mariadb->databaseName, $dir, $jobs);
+    $won = array_values(array_filter($race['results'], static fn (array $r): bool => $r['success']));
+    $lost = array_values(array_unique(array_map(static fn (array $r): string => $r['error'], array_filter($race['results'], static fn (array $r): bool => !$r['success']))));
+    T::info('Storno: Deadlocks des Servers ' . $race['deadlocks'] . ', Ablehnungen: ' . implode(' | ', $lost));
+    T::same([], $race['problems'], 'Storno: alle Prozesse laufen durch');
+    T::same($workers, count($won), 'Storno: 64 Versuche, genau 8 gelingen (eines je Rechnung)');
+    T::same([], array_diff($lost, ['Diese Rechnung wurde bereits storniert.', 'Diese Rechnung wurde soeben storniert.']), 'Storno: alle übrigen mit „bereits/soeben storniert“, keine „Datenbank belegt“');
+    T::same(range(1, $workers), $sequence($pdo, 'ST-2026-#'), 'Storno: Nummern ST 1 bis 8 lückenlos und je einmal');
+    T::same($workers + 1, (int) $pdo->query("SELECT next_number FROM cms_invoice_sequences WHERE sequence_key = 'ST-2026-#'")->fetchColumn(), 'Storno: Zähler steht auf 9');
+    T::same($invoiceIds, array_map('intval', $pdo->query('SELECT cancels_invoice_id FROM cms_invoices WHERE cancels_invoice_id IS NOT NULL ORDER BY cancels_invoice_id')->fetchAll(PDO::FETCH_COLUMN)), 'Storno: jede Rechnung genau einmal storniert');
+    T::same(2 * $workers, $pdfs(), 'Storno: je Beleg genau ein PDF, keine verwaiste Datei');
+    $mariadb->dispose();
+    invRemoveDir($dir);
+    mkdir($dir, 0750, true);
+
+    // B: Erstattung per Webhook (Gutschrift über Storno-Rechnung in der Transaktion des Webhooks). Je Bestellung laufen Erstattung
+    // und Rückbuchung in zwei Prozessen gleichzeitig; acht Prozesse, zwei Runden: Storno-Kreis fehlt (erste Storno des Jahres), vorhanden.
+    $mariadb = MariaDbTestDatabase::create();
+    $pdo = $mariadb->getPdo();
+    invMysqlSchema($pdo);
+    $f = invFixture(INV_SELLER, [], invDatabase(null, $pdo), $dir);
+    $total = 0;
+    foreach ([1, 2] as $round) {
+        $orders = [];
+        for ($i = 0; $i < $workers; $i++) {
+            $orderId = invOrder($f['db'], ['payment_ref' => 'pi_tmp']);
+            $f['db']->execute('UPDATE cms_orders SET payment_ref = ? WHERE id = ?', ['pi_' . $orderId, $orderId]);
+            $f['service']->createForOrder($orderId);
+            $f['db']->execute("INSERT INTO cms_user_subscriptions (user_id, plan_id, status) VALUES (?, 1, 'active')", [100 + $orderId]);
+            $f['db']->execute('UPDATE cms_orders SET user_id = ? WHERE id = ?', [100 + $orderId, $orderId]);
+            $orders[] = $orderId;
+        }
+        $jobs = [];
+        foreach ($orders as $i => $orderId) {
+            $jobs[$i][] = 'refund:' . $orderId;
+            $jobs[($i + 1) % $workers][] = 'chargeback:' . $orderId;
+        }
+        $race = invRace($mariadb->databaseName, $dir, $jobs);
+        $total += $workers;
+        $byOrder = [];
+        foreach ($race['results'] as $r) {
+            $byOrder[$r['order']][] = $r['status'];
+        }
+        $refundedHooks = array_merge(...array_map(static fn (array $r): array => array_values(array_filter($r['hooks'], static fn (string $h): bool => str_starts_with($h, 'cms_payment_refunded:'))), $race['results']));
+        T::info("Erstattung Runde {$round}: Deadlocks des Servers {$race['deadlocks']}, Ergebnisse " . json_encode(array_count_values(array_column($race['results'], 'status'))));
+        T::same([], $race['problems'], "Erstattung Runde {$round}: alle Prozesse laufen durch");
+        T::same(array_fill(0, $workers, ['ignored', 'processed']), array_values(array_map(static function (array $s): array {
+            sort($s);
+
+            return $s;
+        }, $byOrder)), "Erstattung Runde {$round}: je Bestellung genau ein Ereignis verarbeitet, das zweite ignoriert (kein „error“)");
+        T::same($workers, count(array_unique($refundedHooks)) === count($refundedHooks) ? count($refundedHooks) : -1, "Erstattung Runde {$round}: cms_payment_refunded genau einmal je Bestellung");
+        $state = $pdo->query('SELECT o.id, o.status, (SELECT COUNT(*) FROM cms_invoices c JOIN cms_invoices i ON c.cancels_invoice_id = i.id WHERE i.order_id = o.id) AS storno,
+            (SELECT status FROM cms_user_subscriptions s WHERE s.user_id = o.user_id) AS abo FROM cms_orders o WHERE o.id IN (' . implode(',', $orders) . ') ORDER BY o.id')->fetchAll(PDO::FETCH_ASSOC);
+        T::same(array_fill(0, $workers, ['refunded', 1, 'cancelled']), array_map(static fn (array $row): array => [$row['status'], (int) $row['storno'], $row['abo']], $state), "Erstattung Runde {$round}: Bestellung erstattet, genau eine Storno-Rechnung, Abo beendet (Zustand passt zusammen)");
+        T::same(range(1, $total), $sequence($pdo, 'ST-2026-#'), "Erstattung Runde {$round}: Storno-Nummern 1 bis {$total} lückenlos");
+        T::check($race['deadlocks'] === 0, "Erstattung Runde {$round}: kein Deadlock", (string) $race['deadlocks']);
+    }
+    T::same(4 * $workers, $pdfs(), 'Erstattung: je Beleg genau ein PDF');
+    $mariadb->dispose();
+    invRemoveDir($dir);
+    mkdir($dir, 0750, true);
+
+    // C: Zahlungseingang per Webhook, erste Rechnung des Jahres (Kreis fehlt), Rechnung über InvoiceHooks in der Transaktion.
+    // Vier Runden mit leerem Kreis (TRUNCATE: eine nur gelöschte Zeile wäre bis zum Purge noch sperrbar und serialisierte die Prozesse).
+    $mariadb = MariaDbTestDatabase::create();
+    $pdo = $mariadb->getPdo();
+    invMysqlSchema($pdo);
+    $db = invDatabase(null, $pdo);
+    foreach ([1, 2, 3, 4] as $round) {
+        $pdo->exec('DELETE FROM cms_invoices');
+        $pdo->exec('TRUNCATE TABLE cms_invoice_sequences');
+        $pdo->exec('DELETE FROM cms_orders');
+        $jobs = [];
+        for ($i = 0; $i < $workers; $i++) {
+            $jobs[$i][] = 'paid:' . invOrder($db, ['status' => 'pending', 'paid_at' => null]);
+        }
+        $race = invRace($mariadb->databaseName, $dir, $jobs);
+        T::info("Zahlung Runde {$round}: Deadlocks des Servers " . $race['deadlocks'] . ', Ergebnisse ' . json_encode(array_count_values(array_column($race['results'], 'status'))));
+        T::same(array_fill(0, $workers, 'processed'), array_column($race['results'], 'status'), "Zahlung Runde {$round}: alle acht Ereignisse verarbeitet");
+        $state = $pdo->query('SELECT o.status, (SELECT COUNT(*) FROM cms_invoices i WHERE i.order_id = o.id) AS n FROM cms_orders o ORDER BY o.id')->fetchAll(PDO::FETCH_ASSOC);
+        T::same(array_fill(0, $workers, ['paid', 1]), array_map(static fn (array $row): array => [$row['status'], (int) $row['n']], $state), "Zahlung Runde {$round}: jede Bestellung bezahlt mit genau einer Rechnung");
+        T::same(range(1, $workers), $sequence($pdo, 'RE-2026-#'), "Zahlung Runde {$round}: Nummern 1 bis 8 lückenlos");
+        T::check($race['deadlocks'] === 0, "Zahlung Runde {$round}: kein Deadlock beim Anlegen des Kreises in der Transaktion des Webhooks", (string) $race['deadlocks']);
+    }
+    // Feste Sperrfolge: zwei Webhooks erreichen die Sperre des fehlenden Kreises gleichzeitig (Barriere vor `FOR UPDATE`).
+    // Mit Lesesperre zuerst (alter Stand) halten beide eine Lückensperre und geraten beim Anlegen sicher in einen Deadlock.
+    $pdo->exec('DELETE FROM cms_invoices');
+    $pdo->exec('TRUNCATE TABLE cms_invoice_sequences');
+    $pdo->exec('DELETE FROM cms_orders');
+    $barrier = $dir . '/barrier-' . bin2hex(random_bytes(3));
+    putenv('CMS_INV_BARRIER=' . $barrier);
+    $race = invRace($mariadb->databaseName, $dir, [['paid:' . invOrder($db, ['status' => 'pending', 'paid_at' => null])], ['paid:' . invOrder($db, ['status' => 'pending', 'paid_at' => null])]]);
+    putenv('CMS_INV_BARRIER');
+    array_map('unlink', glob($barrier . '-*') ?: []);
+    $state = $pdo->query('SELECT o.status, (SELECT COUNT(*) FROM cms_invoices i WHERE i.order_id = o.id) AS n FROM cms_orders o ORDER BY o.id')->fetchAll(PDO::FETCH_ASSOC);
+    T::same([['processed', 'processed'], [['paid', 1], ['paid', 1]], 0], [array_column($race['results'], 'status'), array_map(static fn (array $row): array => [$row['status'], (int) $row['n']], $state), $race['deadlocks']], 'feste Sperrfolge: beide Zahlungen verarbeitet, je eine Rechnung, kein Deadlock');
+    $mariadb->dispose();
+});
+
+T::run('Webhook: Deadlock in einem Folgeschritt rollt die Transaktion zurück, Ereignis endet als Fehler (AP-10, Nachtrag 13.12.2026)', static function (): void {
+    if (!MariaDbTestDatabase::configured()) {
+        T::info(MariaDbTestDatabase::skipNotice());
+
+        return;
+    }
+    $mariadb = MariaDbTestDatabase::create();
+    $pdo = $mariadb->getPdo();
+    invMysqlSchema($pdo);
+    $pdo->exec('CREATE TABLE inv_dl (id INT UNSIGNED NOT NULL PRIMARY KEY, v INT NOT NULL) ENGINE=InnoDB');
+    $pdo->exec('INSERT INTO inv_dl (id, v) VALUES ' . implode(', ', array_map(static fn (int $i): string => "({$i}, 0)", range(1, 600))));
+    $orderId = invOrder(invDatabase(null, $pdo), ['status' => 'pending', 'paid_at' => null]);
+    $payments = new \CMS\Services\Payments\PaymentService(
+        $mariadb,
+        new \CMS\Services\Payments\PaymentSettings(['stripe_enabled' => '1', 'test_mode' => '0', 'stripe_secret_live' => 'sk_live_abcdefghijklmnop']),
+        [],
+        static fn (): int => strtotime('2026-11-15 10:00:00'),
+        static fn (int $userId, int $planId, string $cycle): bool => (bool) $mariadb->insert('user_subscriptions', ['user_id' => $userId, 'plan_id' => $planId, 'status' => 'active'])
+    );
+    $sync = sys_get_temp_dir() . '/cms-inv-dl-' . bin2hex(random_bytes(4));
+    $swallowed = [];
+    // Ein Folgeschritt, der wie InvoiceHooks::guard() jeden Fehler fängt, verliert einen Deadlock gegen eine zweite Verbindung,
+    // die mehr Zeilen hält (der Server wählt die leichtere Transaktion als Opfer: die des Webhooks).
+    $listener = static function () use ($pdo, $sync, $mariadb, &$swallowed): void {
+        $code = '$p = new PDO("mysql:host=" . getenv("CMS_TEST_DB_HOST") . ";dbname=' . $mariadb->databaseName . '", getenv("CMS_TEST_DB_USER"), (string) getenv("CMS_TEST_DB_PASS"), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);'
+            . '$p->beginTransaction(); $p->exec("UPDATE inv_dl SET v = 1 WHERE id >= 2"); touch("' . $sync . '-b");'
+            . '$t = microtime(true) + 10; while (!is_file("' . $sync . '-a") && microtime(true) < $t) { usleep(1000); } usleep(200000);'
+            . 'try { $p->exec("UPDATE inv_dl SET v = 2 WHERE id = 1"); $p->commit(); echo "partner-commit"; } catch (Throwable $e) { echo "partner-" . $e->getCode(); }';
+        $proc = proc_open([PHP_BINARY, '-r', $code], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        try {
+            $pdo->exec('UPDATE inv_dl SET v = 3 WHERE id = 1');
+            $t = microtime(true) + 10;
+            while (!is_file($sync . '-b') && microtime(true) < $t) {
+                usleep(1000);
+            }
+            touch($sync . '-a');
+            $pdo->exec('UPDATE inv_dl SET v = 3 WHERE id = 2');
+        } catch (\PDOException $e) {
+            $swallowed[] = (int) ($e->errorInfo[1] ?? 0);
+        }
+        $swallowed[] = trim((string) stream_get_contents($pipes[1]));
+        proc_close($proc);
+    };
+    Hooks::addAction('cms_payment_succeeded', $listener, 1);
+    $status = $payments->receive('stripe', ['event_id' => 'evt_dl', 'type' => 'checkout.session.completed', 'kind' => 'paid', 'order_id' => $orderId, 'payment_ref' => 'pi_dl',
+        'checkout_id' => '', 'subscription_id' => '', 'amount_cents' => 11900, 'currency' => 'EUR', 'period_end' => null]);
+    Hooks::removeAction('cms_payment_succeeded', $listener, 1);
+    @unlink($sync . '-a');
+    @unlink($sync . '-b');
+    T::same([1213, 'partner-commit'], $swallowed, 'Folgeschritt verliert den Deadlock und fängt ihn; die zweite Verbindung gelingt');
+    T::same('error', $status, 'Ereignis endet als interner Fehler (Antwort 500, der Anbieter wiederholt), nicht als „processed“');
+    T::same(['pending', 0, 0], [
+        (string) $pdo->query("SELECT status FROM cms_orders WHERE id = {$orderId}")->fetchColumn(),
+        (int) $pdo->query('SELECT COUNT(*) FROM cms_user_subscriptions')->fetchColumn(),
+        (int) $pdo->query('SELECT COUNT(*) FROM cms_payment_events')->fetchColumn(),
+    ], 'Bestellung bleibt offen, kein Abo, kein Ereigniseintrag: die Wiederholung verarbeitet die Zahlung neu');
+    $retry = $payments->receive('stripe', ['event_id' => 'evt_dl', 'type' => 'checkout.session.completed', 'kind' => 'paid', 'order_id' => $orderId, 'payment_ref' => 'pi_dl',
+        'checkout_id' => '', 'subscription_id' => '', 'amount_cents' => 11900, 'currency' => 'EUR', 'period_end' => null]);
+    T::same(['processed', 'paid'], [$retry, (string) $pdo->query("SELECT status FROM cms_orders WHERE id = {$orderId}")->fetchColumn()], 'Wiederholung des Anbieters: bezahlt');
     $mariadb->dispose();
 });
 

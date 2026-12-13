@@ -1010,6 +1010,18 @@ final class InvoiceService
             $conflict = null;
             $nested ? $pdo->exec('SAVEPOINT cms_invoice_issue') : $pdo->beginTransaction();
             try {
+                if ($nested && $mysql) {
+                    // Audit 4.2.0 (AP-10, Nachtrag 13.12.2026): Innerhalb der Transaktion eines Webhooks (Rechnung nach
+                    // Zahlungseingang, Storno nach Erstattung) kann die Zeile nicht vorab im Autocommit entstehen. Ein
+                    // `SELECT … FOR UPDATE` auf die fehlende Zeile nahm eine Lückensperre; zwei Webhooks mit dieser Sperre
+                    // gerieten beim INSERT in einen Deadlock, der die ganze Transaktion des Webhooks zurückrollte. Das
+                    // Upsert sperrt die Zeile sofort exklusiv (vorhanden oder neu angelegt), ohne Lücken- oder Lesesperre.
+                    $this->db->execute(
+                        "INSERT INTO {$this->prefix}invoice_sequences (sequence_key, next_number, updated_at) VALUES (?, ?, ?)
+                         ON DUPLICATE KEY UPDATE sequence_key = sequence_key",
+                        [$key, max(1, $startNumber), $stamp]
+                    );
+                }
                 $sequenceNumber = $lockSequence();
                 if ($sequenceNumber === null) {
                     $createSequence();

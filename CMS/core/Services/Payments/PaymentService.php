@@ -345,6 +345,7 @@ final class PaymentService
         try {
             $outcome = $this->process($provider, $event);
             if ($ownTransaction) {
+                self::assertTransactionAlive($pdo);
                 $pdo->commit();
             }
         } catch (\Throwable $e) {
@@ -929,6 +930,21 @@ final class PaymentService
     private static function localTime(int $timestamp): string
     {
         return date('Y-m-d H:i:s', $timestamp);
+    }
+
+    /**
+     * Audit 4.2.0 (AP-10, Nachtrag 13.12.2026): Ein Deadlock in einem Folgeschritt (z. B. Rechnung in `InvoiceHooks`) rollt die
+     * ganze Transaktion auf dem Server zurück; der Folgeschritt fängt den Fehler und meldet nur „nicht erstellt“. PDO kennt
+     * den Abbruch erst nach der nächsten Antwort des Servers, `commit()` lief deshalb ohne Fehler, das Ereignis galt als
+     * verarbeitet, die Bestellung blieb aber offen (Statuswechsel zurückgerollt). Eine Abfrage frischt den Transaktionsstatus
+     * auf; ist die Transaktion weg, endet das Ereignis als interner Fehler (Antwort 500, der Anbieter wiederholt).
+     */
+    private static function assertTransactionAlive(\PDO $pdo): void
+    {
+        $pdo->query('SELECT 1')->closeCursor();
+        if (!$pdo->inTransaction()) {
+            throw new \RuntimeException('Transaktion wurde vom Datenbankserver abgebrochen (Deadlock oder Sperrkonflikt).');
+        }
     }
 
     /**
