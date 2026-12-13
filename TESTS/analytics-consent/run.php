@@ -118,6 +118,59 @@ namespace {
         analyticsAssert($browser['statistik']['external'] === ['stats.example.org/matomo.js'], 'Teilzustimmung lädt andere Anbieter: ' . implode(', ', $browser['statistik']['external']));
         analyticsAssert($browser['widerruf']['cookie'] === ['necessary'] && $browser['widerruf']['neu_geladen'] === 1 && $browser['widerruf']['external'] === [], 'Widerruf lädt nicht neu oder lädt weiter Anbieter.');
         analyticsAssert(!in_array('_pk_id.1.abcd', $browser['widerruf']['cookies'], true) && in_array('eigenes', $browser['widerruf']['cookies'], true), 'Widerruf löscht die Matomo-Cookies nicht oder fremde Cookies mit.');
+        // AP-16.3 (TMP-AP16-6): Ohne gespeicherte Entscheidung rief sich getUserPreferences() endlos selbst auf.
+        analyticsAssert(($browser['ohne']['fehler'] ?? null) === [], 'Seitenfehler ohne Entscheidung: ' . json_encode($browser['ohne']['fehler'] ?? null, JSON_UNESCAPED_UNICODE));
+        analyticsAssert(array_key_exists('prefs', $browser['ohne']) && $browser['ohne']['prefs'] === null, 'getUserPreferences() ohne Entscheidung liefert nicht null.');
+
+        // 8) Audit 4.2.0 (AP-17 INFO-4, AP-16.3): Einbettungen mit Einwilligung unter erzwungener CSP mit Trusted Types.
+        //    Platzhalter aus EmbedConsent; vor dem Klick keine Anfrage beim Anbieter, nach dem Klick genau ein iframe mit der
+        //    datensparsamen Adresse, „künftig ohne Rückfrage“ setzt die Kategorie external_media, Widerruf entlädt.
+        require_once ABSPATH . 'core/Services/EditorJs/EmbedConsent.php';
+        $embeds = [
+            ['https://www.youtube.com/embed/aqz-KE-bpKQ?autoplay=1&start=30', 'Big Buck Bunny', 'Mit Untertitel'],
+            ['https://player.vimeo.com/video/76979871', 'Vimeo-Test', ''],
+            ['https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d2!2d8.5!3d47.9', 'Karte', ''],
+        ];
+        $placeholders = '';
+        foreach ($embeds as [$url, $title, $caption]) {
+            $resolved = \CMS\Services\EditorJs\EmbedConsent::resolve($url);
+            analyticsAssert($resolved !== null, 'Freigegebene Einbettung abgelehnt: ' . $url);
+            $placeholders .= \CMS\Services\EditorJs\EmbedConsent::placeholder($resolved, $url, $title, 640, 360, htmlspecialchars($caption));
+        }
+        $embedInput = tempnam(sys_get_temp_dir(), 'cms-embed-');
+        file_put_contents($embedInput, json_encode([
+            'frameSources' => \CMS\Services\EditorJs\EmbedConsent::FRAME_SOURCES,
+            'placeholders' => $placeholders,
+            'control' => '<iframe src="https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ" title="Kontrolle"></iframe>',
+        ]));
+        $lines = [];
+        exec(escapeshellarg($node) . ' ' . escapeshellarg(__DIR__ . '/embed-browser.cjs') . ' ' . escapeshellarg(rtrim(ABSPATH, '/\\')) . ' ' . escapeshellarg($embedInput) . ' 2>&1', $lines, $exitCode);
+        @unlink($embedInput);
+        $embed = json_decode((string) end($lines), true);
+        analyticsAssert($exitCode === 0 && is_array($embed), 'Browser-Prüfung Einbettungen fehlgeschlagen: ' . implode(' ', $lines));
+        $clean = static function (array $step, string $label): void {
+            analyticsAssert($step['violations'] === [] && $step['errors'] === [], $label . ': CSP-Meldung oder Seitenfehler: ' . json_encode([$step['violations'], $step['errors']], JSON_UNESCAPED_UNICODE));
+        };
+        $youtube = 'https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ?start=30';
+        $all = [$youtube, 'https://player.vimeo.com/video/76979871?dnt=1', 'https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d2!2d8.5!3d47.9'];
+        $srcs = static fn (array $step): array => array_map(static fn (array $f): string => (string) $f['src'], $step['frames']);
+        $clean($embed['vorher'], 'Vor dem Klick');
+        analyticsAssert($embed['vorher']['external'] === [] && $embed['vorher']['frames'] === [] && $embed['vorher']['placeholders'] === 3, 'Vor dem Klick: Anfrage beim Anbieter oder iframe: ' . json_encode($embed['vorher']));
+        analyticsAssert($embed['vorher']['remember'] === 3 && $embed['vorher']['prefs'] === null, 'Vor dem Klick: Option „künftig ohne Rückfrage“ fehlt oder Einwilligung vorhanden.');
+        $clean($embed['klick'], 'Nach dem Klick');
+        analyticsAssert($embed['klick']['frames'] === [['src' => $youtube, 'via' => 'click']], 'Nach dem Klick: falsches iframe: ' . json_encode($embed['klick']['frames']));
+        analyticsAssert(array_values(array_unique($embed['klick']['external'])) === ['www.youtube-nocookie.com/embed/aqz-KE-bpKQ'] && $embed['klick']['cookie'] === null, 'Nach dem Klick: andere Anfragen oder Einwilligung gespeichert: ' . json_encode($embed['klick']));
+        analyticsAssert($embed['neu']['frames'] === [] && $embed['neu']['external'] === [], 'Klick ohne Einwilligung wirkt über das Neuladen hinaus.');
+        $clean($embed['einwilligung'], 'Einwilligung');
+        analyticsAssert($embed['einwilligung']['cookie'] === ['necessary', 'external_media'] && $srcs($embed['einwilligung']) === $all
+            // Chromium wiederholt abgebrochene Rahmen-Navigationen unter Last gelegentlich; geprüft wird die Menge der Ziele.
+            && array_values(array_unique($embed['einwilligung']['external'])) === ['player.vimeo.com/video/76979871', 'www.google.com/maps/embed', 'www.youtube-nocookie.com/embed/aqz-KE-bpKQ'], 'Einwilligung lädt nicht alle Einbettungen: ' . json_encode($embed['einwilligung']));
+        $clean($embed['automatisch'], 'Mit Einwilligung neu geladen');
+        analyticsAssert($srcs($embed['automatisch']) === $all, 'Mit Einwilligung werden die Einbettungen nicht automatisch geladen.');
+        $clean($embed['widerruf'], 'Widerruf');
+        analyticsAssert($embed['widerruf']['frames'] === [] && $embed['widerruf']['placeholders'] === 3 && $embed['widerruf']['cookie'] === ['necessary'], 'Widerruf entlädt die Einbettungen nicht: ' . json_encode($embed['widerruf']));
+        // Kontrolle der Messung: ein iframe im Server-HTML lädt ohne Klick, die Zählung erfasst das.
+        analyticsAssert(array_values(array_unique($embed['kontrolle']['external'])) === ['www.youtube-nocookie.com/embed/aqz-KE-bpKQ'], 'Kontrolle: Anfrage eines Server-iframes nicht erfasst.');
     }
 
     echo "Analytics consent loader tests passed.\n";

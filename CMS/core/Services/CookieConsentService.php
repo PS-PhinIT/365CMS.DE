@@ -204,6 +204,8 @@ final class CookieConsentService
                 'necessary' => ['enabled' => true, 'readOnly' => true, 'services' => []],
                 'analytics' => ['enabled' => false, 'readOnly' => false, 'services' => []],
                 'marketing' => ['enabled' => false, 'readOnly' => false, 'services' => []],
+                // Audit 4.2.0 (AP-17, INFO-4): wie im Cookie-Manager (DEFAULT_CATEGORIES), für Einbettungen mit Einwilligung.
+                'external_media' => ['enabled' => false, 'readOnly' => false, 'services' => []],
             ];
             $sections[] = [
                 'title' => 'Analytics',
@@ -214,6 +216,11 @@ final class CookieConsentService
                 'title' => 'Marketing',
                 'description' => 'Wird für personalisierte Inhalte und Kampagnen verwendet.',
                 'linkedCategory' => 'marketing',
+            ];
+            $sections[] = [
+                'title' => 'Externe Medien',
+                'description' => 'Eingebettete Videos und Karten (YouTube, Vimeo, Google Maps) werden ohne Rückfrage geladen.',
+                'linkedCategory' => 'external_media',
             ];
         }
 

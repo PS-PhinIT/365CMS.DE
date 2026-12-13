@@ -162,10 +162,11 @@ namespace {
         $add('delimiter', ['style' => 'dash']);
         $add('delimiter', ['style' => 'star']);
 
+        // Audit 4.2.0 (AP-17, INFO-4): nur freigegebene Anbieter erhalten einen Rahmen (Platzhalter, iframe erst nach Klick).
         foreach ([[640, 360], [580, 320], [400, 505], [600, 600], [1920, 1080], [1000, 123], [333, 777]] as [$width, $height]) {
-            $add('embed', ['service' => 'youtube', 'source' => 'https://www.youtube.com/watch?v=test', 'embed' => 'https://embed.test/frame?' . $width . 'x' . $height, 'width' => $width, 'height' => $height, 'caption' => "Embed {$width}×{$height}"]);
+            $add('embed', ['service' => 'youtube', 'source' => 'https://www.youtube.com/watch?v=test', 'embed' => 'https://www.youtube.com/embed/f' . $width . 'x' . $height, 'width' => $width, 'height' => $height, 'caption' => "Embed {$width}×{$height}"]);
         }
-        $add('embed', ['service' => 'youtube', 'source' => 'https://example.org/', 'embed' => 'https://embed.test/frame?default', 'caption' => 'Embed ohne Maße']);
+        $add('embed', ['service' => 'youtube', 'source' => 'https://example.org/', 'embed' => 'https://www.youtube.com/embed/fdefault', 'caption' => 'Embed ohne Maße']);
 
         foreach ([0, 8, 40, 75, 200, 'large', 'xs', 5, 37, 113, 199, 250] as $height) {
             $add('paragraph', ['text' => 'Abstand ' . $height . ' folgt']);

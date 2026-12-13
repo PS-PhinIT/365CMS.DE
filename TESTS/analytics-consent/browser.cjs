@@ -47,6 +47,9 @@ const html = '<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>
     return route.fulfill({ contentType: 'text/html; charset=utf-8', body: html });
   });
   const page = await context.newPage();
+  // AP-16.3: Seitenfehler (vorher „Maximum call stack size exceeded“ ohne gespeicherte Entscheidung).
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(String(e.message || e)));
   const cc = async () => {
     const c = (await context.cookies(ORIGIN)).find((x) => x.name === 'cc_cookie');
     return c ? JSON.parse(decodeURIComponent(c.value)).categories : null;
@@ -58,6 +61,8 @@ const html = '<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>
   await page.goto(ORIGIN + '/');
   await settle();
   out.ohne = { external: external.splice(0), banner: await page.locator('[data-cms-consent-button="accept-all"]').first().isVisible() };
+  out.ohne.fehler = pageErrors.splice(0);
+  out.ohne.prefs = await page.evaluate(() => window.CookieConsent.getUserPreferences());
   out.banner_links = await page.locator('.cmp-cookie-banner a[href]').evaluateAll((as) => as.map((a) => a.getAttribute('href')));
 
   await page.locator('[data-cms-consent-button="preferences"]').first().click();
