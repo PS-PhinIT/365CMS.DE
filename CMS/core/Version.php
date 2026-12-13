@@ -9,8 +9,8 @@ if (!defined('ABSPATH')) {
 
 final class Version
 {
-    public const CURRENT = '4.2.0';
-    public const RELEASE_DATE = '2026-11-23';
+    public const CURRENT = '4.2.20';
+    public const RELEASE_DATE = '2026-12-13';
     public const STATUS = 'stable';
 
     /**

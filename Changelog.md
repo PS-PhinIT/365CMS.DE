@@ -14,9 +14,9 @@
 
 ---
 
-### v4.2.20 — in Entwicklung (Stand 13.12.2026) - Patch Release (Audit AP-20)
+### v4.2.20 — 13.12.2026 - Patch Release (Final der 4.2.x-Linie, Audit AP-20; enthält 4.2.1 bis 4.2.19)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**. Die Versionen 4.2.1 bis 4.2.20 werden gemeinsam als **4.2.20** ausgeliefert (`Version::CURRENT` 4.2.20, Pakete `RELEASE/365CMS-4.2.20-*`); ein Update von 4.2.0 enthält alle Abschnitte bis hier. Schema bleibt v27.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -32,9 +32,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.19 — in Entwicklung (Stand 24.11.2026) - Patch Release (Audit AP-19)
+### v4.2.19 — 13.12.2026 - Patch Release (Audit AP-19, ausgeliefert mit 4.2.20)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -43,9 +43,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.18 — in Entwicklung (Stand 13.12.2026) - Patch Release (Audit AP-18)
+### v4.2.18 — 13.12.2026 - Patch Release (Audit AP-18, ausgeliefert mit 4.2.20)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -59,9 +59,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.17 — in Entwicklung (Stand 13.12.2026) - Patch Release (Audit AP-17)
+### v4.2.17 — 13.12.2026 - Patch Release (Audit AP-17, ausgeliefert mit 4.2.20)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -80,9 +80,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.16 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-16)
+### v4.2.16 — 13.12.2026 - Patch Release (Audit AP-16, ausgeliefert mit 4.2.20)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -95,9 +95,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.15 — in Entwicklung (Stand 13.12.2026) - Patch Release (Audit AP-15)
+### v4.2.15 — 13.12.2026 - Patch Release (Audit AP-15, ausgeliefert mit 4.2.20)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -111,9 +111,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.14 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-14)
+### v4.2.14 — 13.12.2026 - Patch Release (Audit AP-14, ausgeliefert mit 4.2.20)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -125,9 +125,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.13 — in Entwicklung (Stand 13.12.2026) - Patch Release (Audit AP-13)
+### v4.2.13 — 13.12.2026 - Patch Release (Audit AP-13, ausgeliefert mit 4.2.20)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -142,9 +142,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.12 — in Entwicklung (Stand 13.12.2026) - Patch Release (Audit AP-12)
+### v4.2.12 — 13.12.2026 - Patch Release (Audit AP-12, ausgeliefert mit 4.2.20)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -173,9 +173,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.11 — in Entwicklung (Stand 13.12.2026) - Patch Release (Audit AP-11)
+### v4.2.11 — 13.12.2026 - Patch Release (Audit AP-11, ausgeliefert mit 4.2.20)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -198,9 +198,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.10 — in Entwicklung (Stand 13.12.2026) - Patch Release (Audit AP-10)
+### v4.2.10 — 13.12.2026 - Patch Release (Audit AP-10, ausgeliefert mit 4.2.20)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -221,9 +221,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.9 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-09)
+### v4.2.9 — 13.12.2026 - Patch Release (Audit AP-09, ausgeliefert mit 4.2.20)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -237,9 +237,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.8 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-08)
+### v4.2.8 — 13.12.2026 - Patch Release (Audit AP-08, ausgeliefert mit 4.2.20)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -251,9 +251,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.7 — in Entwicklung (Stand 08.12.2026) - Patch Release (Audit AP-07)
+### v4.2.7 — 13.12.2026 - Patch Release (Audit AP-07, ausgeliefert mit 4.2.20)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -263,9 +263,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.6 — in Entwicklung (Stand 13.12.2026) - Patch Release (Audit AP-06)
+### v4.2.6 — 13.12.2026 - Patch Release (Audit AP-06, ausgeliefert mit 4.2.20)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -277,9 +277,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.5 — in Entwicklung (Stand 23.11.2026) - Patch Release (Audit AP-05)
+### v4.2.5 — 13.12.2026 - Patch Release (Audit AP-05, ausgeliefert mit 4.2.20)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -287,9 +287,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.4 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-04)
+### v4.2.4 — 13.12.2026 - Patch Release (Audit AP-04, ausgeliefert mit 4.2.20)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -299,9 +299,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.3 — in Entwicklung (Stand 23.11.2026) - Patch Release (Audit AP-03)
+### v4.2.3 — 13.12.2026 - Patch Release (Audit AP-03, ausgeliefert mit 4.2.20)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -309,9 +309,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.2 — in Entwicklung (Stand 13.12.2026) - Patch Release (Audit AP-02)
+### v4.2.2 — 13.12.2026 - Patch Release (Audit AP-02, ausgeliefert mit 4.2.20)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -321,9 +321,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.1 — in Entwicklung (Stand 13.12.2026) - Patch Release (Audit AP-01)
+### v4.2.1 — 13.12.2026 - Patch Release (Audit AP-01, ausgeliefert mit 4.2.20)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -341,7 +341,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.0 — Feature Release (Stand 23.11.2026)
+### v4.2.0 — 23.11.2026 - Feature Release
 
 #### Highlights & Neuerungen im Überblick
 
