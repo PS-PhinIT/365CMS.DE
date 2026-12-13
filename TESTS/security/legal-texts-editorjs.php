@@ -353,6 +353,23 @@ T::run('AP-17 / 17.5: Speichern und Veröffentlichen nur mit „Rechtstexte gepr
         }
         T::same($stored, $page(1)['content'], 'Impressum: gespeicherter (geprüfter) Text, nicht neu generiert');
         T::same('all', ($last = $audit('legal.texts.reviewed')) !== [] && (json_decode((string) end($last)['metadata'], true)['operation'] ?? '') === 'create_all_pages' ? 'all' : 'x', 'Audit-Log: alle Seiten erzeugt');
+
+        // 4.2.22: „Bereich speichern“ (ohne „Seite aktualisieren“) übernimmt den Text in die zugeordnete Seite; Titel, Slug und Status
+        // der Seite bleiben, wie der Betreiber sie gesetzt hat.
+        $imprintPage = (int) $setting('imprint_page_id');
+        $pdo->prepare('UPDATE cms_pages SET title = ?, slug = ? WHERE id = ?')->execute(['Mein Impressum', 'mein-impressum', $imprintPage]);
+        $changedJson = (string) json_encode(['blocks' => [['type' => 'header', 'data' => ['text' => 'Impressum', 'level' => 2]], ['type' => 'paragraph', 'data' => ['text' => 'Neue Anschrift: Nebenstraße 2']]]], JSON_UNESCAPED_UNICODE);
+        $result = $module->save(['legal_imprint' => $changedJson, 'imprint_page_id' => (string) $imprintPage, 'legal_reviewed' => '1'], 7);
+        T::check($result['success'] ?? false, 'Bereich speichern mit zugeordneter Seite: ' . (string) ($result['error'] ?? $result['message'] ?? ''));
+        T::same($setting('legal_imprint'), $page($imprintPage)['content'], 'zugeordnete Seite enthält den gespeicherten Text');
+        T::check(str_contains((string) $page($imprintPage)['content'], 'Nebenstraße 2'), 'neuer Text auf der Seite');
+        T::same(['Mein Impressum', 'mein-impressum', 'published'], [$page($imprintPage)['title'], $page($imprintPage)['slug'], $page($imprintPage)['status']], 'Titel, Slug und Status der Seite unverändert');
+        T::check(in_array('Impressum: Seite „Mein Impressum“ aktualisiert', $result['details'] ?? [], true), 'Meldung nennt die aktualisierte Seite');
+        T::same(1, count($audit('legal.page.content_sync')), 'Audit-Eintrag legal.page.content_sync');
+        $result = $module->save(['legal_imprint' => $changedJson, 'imprint_page_id' => (string) $imprintPage, 'legal_reviewed' => '1'], 7);
+        T::check(in_array('Impressum: Seite „Mein Impressum“ ist bereits aktuell', $result['details'] ?? [], true) && count($audit('legal.page.content_sync')) === 1, 'unveränderter Text: Seite nicht erneut geschrieben');
+        $result = $module->save(['legal_imprint' => $editorJson, 'imprint_page_id' => '0', 'legal_reviewed' => '1'], 7);
+        T::check(($result['success'] ?? false) && str_contains((string) $page($imprintPage)['content'], 'Nebenstraße 2'), 'Zuordnung entfernt: Seite wird nicht mehr geändert');
     } finally {
         $dbRef->setValue(null, $saved[0]);
         $pageRef->setValue(null, $saved[1]);

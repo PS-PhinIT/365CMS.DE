@@ -782,7 +782,7 @@ $legalReviewDate = static function (string $value): string {
                                         </option>
                                     <?php endforeach; ?>
                                 </select>
-                                <small class="form-hint">Ordne eine bestehende Seite zu, die diesen Rechtstext anzeigt.</small>
+                                <small class="form-hint">Ordne eine bestehende Seite zu, die diesen Rechtstext anzeigt. Beim Speichern wird der Text in diese Seite übernommen; Titel und Adresse der Seite bleiben.</small>
                             </div>
                         </div>
                         <div class="mt-3">

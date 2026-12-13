@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Hub-Sites
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.21 | **Status:** Stable
+> **Stand:** 2026-11-23 | **Version:** 4.2.22 | **Status:** Stable
 > **Route:** `/admin/hub-sites` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_hub_sites`
 
 ## English (summary)

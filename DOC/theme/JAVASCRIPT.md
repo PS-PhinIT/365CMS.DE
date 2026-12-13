@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Theme: JavaScript
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.21 | **Referenz-Theme:** `cms-default` 1.1.0
+> **Stand:** 2026-11-23 | **Version:** 4.2.22 | **Referenz-Theme:** `cms-default` 1.1.0
 
 ## English (summary)
 

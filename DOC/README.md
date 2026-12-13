@@ -1,9 +1,9 @@
 # 365CMS Projektdokumentation | README
-> **Stand:** 2026-12-13 | **Version:** 4.2.21 | **Status:** Stable | **Schema:** v27
+> **Stand:** 2026-12-13 | **Version:** 4.2.22 | **Status:** Stable | **Schema:** v27
 
 ## English (summary)
 
-This folder is the public documentation tree for 365CMS; runtime code lives in [`CMS/`](../CMS/). Core version `4.2.21` ([`CMS/core/Version.php`](../CMS/core/Version.php), released 2026-12-13, `stable`), PHP 8.4.1+, schema `v27`. Most documents contain a short English summary followed by a detailed German section.
+This folder is the public documentation tree for 365CMS; runtime code lives in [`CMS/`](../CMS/). Core version `4.2.22` ([`CMS/core/Version.php`](../CMS/core/Version.php), released 2026-12-13, `stable`), PHP 8.4.1+, schema `v27`. Most documents contain a short English summary followed by a detailed German section.
 
 ## Deutsch
 
@@ -28,10 +28,10 @@ This folder is the public documentation tree for 365CMS; runtime code lives in [
 | Dateien/Struktur sucht | [FILELIST.md](FILELIST.md) · [FILESTRUCTUR.md](FILESTRUCTUR.md) · [CMSFILESTRUCTUR.md](CMSFILESTRUCTUR.md) · [DEVLIST.md](DEVLIST.md) |
 | alle Dokumente sehen wollt | [INDEX.md](INDEX.md) |
 
-### Eckdaten 4.2.21
+### Eckdaten 4.2.22
 
-- Version `4.2.21` (Release `2026-12-13`), Schema `v27`, PHP `8.4.1+`, Tabellenpräfix `cms_`
-- `CMS/core/Version.php`: `CURRENT = '4.2.21'`, `RELEASE_DATE = '2026-12-13'`, `STATUS = 'stable'`; `SchemaManager::SCHEMA_VERSION = 'v27'`
+- Version `4.2.22` (Release `2026-12-13`), Schema `v27`, PHP `8.4.1+`, Tabellenpräfix `cms_`
+- `CMS/core/Version.php`: `CURRENT = '4.2.22'`, `RELEASE_DATE = '2026-12-13'`, `STATUS = 'stable'`; `SchemaManager::SCHEMA_VERSION = 'v27'`
 - Das vollständige Community-Modul ist im Core enthalten, standardmäßig deaktiviert; Konfiguration und Betrieb sind unter [admin/community/README.md](admin/community/README.md) und [member/COMMUNITY.md](member/COMMUNITY.md) beschrieben.
 - Konfiguration: `CMS/config/app.php` (vom Installer erzeugt); `CMS/config.php` ist nur ein Stub
 - Bootstrap-Modi `cli`, `api`, `admin`, `web`; je Request wird nur die passende Routengruppe geladen
@@ -52,7 +52,7 @@ This folder is the public documentation tree for 365CMS; runtime code lives in [
 
 ### Release- und Prüfstatus
 
-- **4.2.21 / v27** ist veröffentlicht (13.12.2026, Final der 4.2.x-Linie; 4.2.0 am 23.11.2026). Der ausgelieferte Stand des Community-Moduls ist in [admin/community/README.md](admin/community/README.md), [member/COMMUNITY.md](member/COMMUNITY.md), [core/DATABASE-SCHEMA.md](core/DATABASE-SCHEMA.md) und [core/HOOKS-REFERENCE.md](core/HOOKS-REFERENCE.md) dokumentiert.
+- **4.2.22 / v27** ist veröffentlicht (13.12.2026; 4.2.22 mit den Audit-Korrekturen am selben Tag, 4.2.0 am 23.11.2026). Der ausgelieferte Stand des Community-Moduls ist in [admin/community/README.md](admin/community/README.md), [member/COMMUNITY.md](member/COMMUNITY.md), [core/DATABASE-SCHEMA.md](core/DATABASE-SCHEMA.md) und [core/HOOKS-REFERENCE.md](core/HOOKS-REFERENCE.md) dokumentiert.
 - Frühere Versionen und ihre Korrekturen sind historische Einträge in [../Changelog.md](../Changelog.md) und den datierten Dokumenten unter [audit/](../DOC_PLAN/audit/audits/), nicht der aktuelle Produktstand.
 - Nicht angekündigte Folgefunktionen werden nicht als zugesagter Roadmap-Stand geführt.
 - Automatisierte Tests sind im Repository versioniert und laufen in der CI; die Dokumentation nennt keine einzelnen Test-Suiten.
