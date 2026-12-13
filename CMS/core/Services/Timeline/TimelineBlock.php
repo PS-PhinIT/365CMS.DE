@@ -6,7 +6,7 @@
  * ```
  * {
  *   "title": "Unsere Geschichte",            // optional, reiner Text
- *   "layout": "alternating",                 // alternating | left | horizontal
+ *   "layout": "alternating",                 // alternating | left | horizontal | compact | cards | story
  *   "accent": "theme",                       // theme | blue | green | violet | red | gray
  *   "items": [{
  *     "year": "2019", "month": 3,            // Monat 0 = ohne Monat
@@ -15,7 +15,8 @@
  *     "text": "Inline-<b>HTML</b>",          // wie Absätze bereinigt (Inline-Tags, <br>)
  *     "media": { "type": "image", "url": "/uploads/…", "alt": "…", "caption": "…" },  // image | video
  *     "link": "https://…",                   // optional „Mehr erfahren“
- *     "highlight": false                     // Meilenstein hervorheben
+ *     "highlight": false,                    // Meilenstein hervorheben
+ *     "outlook": false                       // Ausblick: Jahr als „2027+“, als Zukunft abgesetzt
  *   }]
  * }
  * ```
@@ -42,7 +43,7 @@ final class TimelineBlock
     public const TYPE = 'timeline';
     public const SCRIPT = 'js/editor-blocks/timeline-block.js';
     public const MAX_ITEMS = 25;
-    public const LAYOUTS = ['alternating', 'left', 'horizontal'];
+    public const LAYOUTS = ['alternating', 'left', 'horizontal', 'compact', 'cards', 'story'];
     public const ACCENTS = ['theme', 'blue', 'green', 'violet', 'red', 'gray'];
     public const MEDIA_TYPES = ['image', 'video'];
 
@@ -63,6 +64,7 @@ final class TimelineBlock
             'more' => 'Mehr erfahren',
             'empty' => 'Die Zeitleiste hat noch keine Einträge.',
             'milestone' => 'Meilenstein',
+            'outlook' => 'Ausblick',
             'video' => 'Ihr Browser kann dieses Video nicht abspielen.',
         ],
         'en' => [
@@ -70,6 +72,7 @@ final class TimelineBlock
             'more' => 'Learn more',
             'empty' => 'The timeline has no entries yet.',
             'milestone' => 'Milestone',
+            'outlook' => 'Outlook',
             'video' => 'Your browser cannot play this video.',
         ],
     ];
@@ -160,7 +163,7 @@ final class TimelineBlock
     }
 
     /**
-     * Anzeige des Zeitpunkts: eigene Bezeichnung, sonst „März 2019“ bzw. „2019“.
+     * Anzeige des Zeitpunkts: eigene Bezeichnung, sonst „März 2019“ bzw. „2019“; als Ausblick mit „+“ („2027+“).
      *
      * @param array<string, mixed> $item bereinigter Eintrag
      */
@@ -174,11 +177,12 @@ final class TimelineBlock
         $month = (int) ($item['month'] ?? 0);
         $names = self::MONTHS[$lang === 'en' ? 'en' : 'de'];
 
+        $suffix = !empty($item['outlook']) && $year !== '' ? '+' : '';
         if ($month >= 1 && $month <= 12) {
-            return trim($names[$month - 1] . ' ' . $year);
+            return trim($names[$month - 1] . ' ' . $year) . $suffix;
         }
 
-        return $year;
+        return $year . $suffix;
     }
 
     /**
@@ -199,7 +203,7 @@ final class TimelineBlock
 
     /**
      * @param array<string, mixed> $item
-     * @return array{year: string, month: int, label: string, title: string, text: string, media: array{type: string, url: string, alt: string, caption: string}, link: string, highlight: bool}|null
+     * @return array{year: string, month: int, label: string, title: string, text: string, media: array{type: string, url: string, alt: string, caption: string}, link: string, highlight: bool, outlook: bool}|null
      */
     private static function sanitizeItem(array $item): ?array
     {
@@ -227,6 +231,7 @@ final class TimelineBlock
             'media' => self::sanitizeMedia(is_array($item['media'] ?? null) ? $item['media'] : []),
             'link' => self::sanitizeLink(is_string($item['link'] ?? null) ? $item['link'] : ''),
             'highlight' => self::flag($item['highlight'] ?? false),
+            'outlook' => self::flag($item['outlook'] ?? false),
         ];
 
         $hasContent = $clean['year'] !== '' || $clean['label'] !== '' || $clean['title'] !== ''
@@ -275,6 +280,9 @@ final class TimelineBlock
         if ($item['highlight']) {
             $classes[] = 'cms-timeline__item--highlight';
         }
+        if ($item['outlook']) {
+            $classes[] = 'cms-timeline__item--outlook';
+        }
         if ($media['url'] !== '') {
             $classes[] = 'cms-timeline__item--has-media';
         }
@@ -290,8 +298,16 @@ final class TimelineBlock
         }
         $html .= '<article class="cms-timeline__card">';
 
-        if ($item['highlight']) {
-            $html .= '<span class="cms-timeline__badge">' . self::esc($t['milestone']) . '</span>';
+        // Kennzeichnungen gemeinsam, damit Raster-Layouts sie als eine Zeile platzieren.
+        if ($item['highlight'] || $item['outlook']) {
+            $html .= '<p class="cms-timeline__badges">';
+            if ($item['highlight']) {
+                $html .= '<span class="cms-timeline__badge">' . self::esc($t['milestone']) . '</span>';
+            }
+            if ($item['outlook']) {
+                $html .= '<span class="cms-timeline__badge cms-timeline__badge--outlook">' . self::esc($t['outlook']) . '</span>';
+            }
+            $html .= '</p>';
         }
         if ($item['title'] !== '') {
             $html .= '<h4 class="cms-timeline__heading">' . self::esc($item['title']) . '</h4>';

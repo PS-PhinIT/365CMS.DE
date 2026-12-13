@@ -138,6 +138,9 @@
             if (entry.classList.contains('cms-timeline__item--highlight')) {
                 tab.classList.add('is-milestone');
             }
+            if (entry.classList.contains('cms-timeline__item--outlook')) {
+                tab.classList.add('is-outlook');
+            }
             tab.appendChild(el('span', 'cms-timeline__tab-dot'));
             tab.appendChild(el('span', 'cms-timeline__tab-date', date || String(index + 1)));
             if (title) {

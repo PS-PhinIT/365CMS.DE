@@ -137,6 +137,28 @@
     background: #f59f00;
 }
 
+.cms-tl-editor__entry.is-outlook {
+    border-style: dashed;
+}
+
+.cms-tl-editor__entry.is-outlook::before {
+    background: repeating-linear-gradient(to bottom, #206bc4 0 6px, transparent 6px 11px);
+}
+
+.cms-tl-editor__entry.is-highlight.is-outlook::before {
+    background: repeating-linear-gradient(to bottom, #f59f00 0 6px, transparent 6px 11px);
+}
+
+.cms-tl-editor__entry-flag {
+    margin-left: .5rem;
+    padding: .05rem .45rem;
+    border: 1px dashed currentColor;
+    border-radius: 999px;
+    color: var(--cms-tl-ed-accent);
+    font-size: .72rem;
+    font-style: normal;
+}
+
 .cms-tl-editor__entry-bar {
     display: flex;
     align-items: center;
