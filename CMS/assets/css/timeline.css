@@ -318,6 +318,56 @@
     background: var(--cms-tl-surface);
 }
 
+/* Ausblick: Blick in die Zukunft, gestrichelt und offen (auch nicht gefüllt, wenn durchlaufen) */
+.cms-timeline__item--outlook .cms-timeline__card {
+    border-style: dashed;
+    border-color: var(--cms-tl-accent);
+    background: linear-gradient(200deg, var(--cms-tl-accent-soft), transparent 60%), var(--cms-tl-surface);
+}
+
+.cms-timeline__item--outlook .cms-timeline__card::before {
+    border-color: var(--cms-tl-accent);
+    border-style: dashed;
+    background: var(--cms-tl-surface);
+}
+
+.cms-timeline__item--outlook .cms-timeline__dot,
+.cms-timeline__item--outlook.is-passed .cms-timeline__dot {
+    border-style: dashed;
+    background: var(--cms-tl-surface);
+}
+
+.cms-timeline__item--outlook .cms-timeline__date {
+    outline: 1px dashed var(--cms-tl-accent);
+    outline-offset: -1px;
+    background: transparent;
+}
+
+.cms-timeline__badge--outlook {
+    border: 1px dashed var(--cms-tl-accent);
+    background: transparent;
+    color: var(--cms-tl-accent-text);
+}
+
+.cms-timeline__badge + .cms-timeline__badge {
+    margin-left: .35rem;
+}
+
+.cms-timeline--horizontal .cms-timeline__item--outlook::before {
+    background: repeating-linear-gradient(90deg, var(--cms-tl-border) 0 8px, transparent 8px 14px);
+}
+
+.cms-timeline__tab.is-outlook .cms-timeline__tab-dot,
+.cms-timeline__tab.is-outlook.is-passed .cms-timeline__tab-dot {
+    border-style: dashed;
+    background: var(--cms-tl-surface);
+}
+
+.cms-timeline__tab.is-outlook[aria-selected="true"] .cms-timeline__tab-dot {
+    border-style: solid;
+    background: var(--cms-tl-accent);
+}
+
 /* Bereits durchlaufene Einträge (timeline.js) */
 .cms-timeline__item.is-passed .cms-timeline__dot {
     background: var(--cms-tl-accent);
@@ -421,6 +471,12 @@
         font-weight: 800;
         letter-spacing: -.01em;
         text-transform: none;
+    }
+
+    .cms-timeline--alternating .cms-timeline__item--outlook .cms-timeline__date {
+        outline: 0;
+        font-style: italic;
+        opacity: .85;
     }
 
     .cms-timeline--alternating .cms-timeline__item--start .cms-timeline__card { grid-column: 1; }

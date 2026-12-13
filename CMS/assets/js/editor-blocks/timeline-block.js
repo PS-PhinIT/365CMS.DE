@@ -2,7 +2,8 @@
  * Editor.js-Block „Zeitleiste“ (`timeline`): bis zu 25 Einträge (Jahr/Monat) mit Titel, Text und Medium.
  *
  * Blockdaten: { title, layout: alternating|left|horizontal, accent: theme|blue|green|violet|red|gray,
- *   items: [{ year, month, label, title, text, media: { type: image|video, url, alt, caption }, link, highlight }] }
+ *   items: [{ year, month, label, title, text, media: { type: image|video, url, alt, caption }, link, highlight, outlook }] }
+ * „outlook“ (Ausblick) zeigt das Jahr als „2027+“ und setzt den Eintrag als Blick in die Zukunft ab.
  * Der Server bereinigt und rendert (TimelineBlock.php); die Vorschau kommt über window.CMSBlockPreview und nutzt
  * dieselben Frontend-Dateien (css/timeline.css, js/timeline.js).
  *
@@ -51,6 +52,10 @@
         return options.some(function (option) { return option[0] === value; }) ? value : fallback;
     }
 
+    function flag(value) {
+        return value === true || value === 1 || value === '1' || value === 'true';
+    }
+
     function normalizeItem(item) {
         item = item && typeof item === 'object' ? item : {};
         var media = item.media && typeof item.media === 'object' ? item.media : {};
@@ -67,7 +72,8 @@
             text: str(item.text),
             media: { type: url ? (type || 'image') : type, url: url, alt: str(media.alt, 250), caption: str(media.caption, 250) },
             link: str(item.link, 2000).trim(),
-            highlight: item.highlight === true || item.highlight === 1 || item.highlight === '1' || item.highlight === 'true'
+            highlight: flag(item.highlight),
+            outlook: flag(item.outlook)
         };
     }
 
@@ -85,10 +91,11 @@
         if (item.label) {
             return item.label;
         }
+        var suffix = item.outlook && item.year ? '+' : '';
         if (item.year && item.month) {
-            return MONTHS[item.month - 1] + ' ' + item.year;
+            return MONTHS[item.month - 1] + ' ' + item.year + suffix;
         }
-        return item.year;
+        return item.year + suffix;
     }
 
     function isEmptyHtml(html) {
@@ -178,7 +185,8 @@
                     text: { b: true, strong: true, i: true, em: true, u: true, br: true },
                     media: { type: true, url: true, alt: true, caption: true },
                     link: true,
-                    highlight: true
+                    highlight: true,
+                    outlook: true
                 }
             };
         }
@@ -322,6 +330,10 @@
                     thumb.textContent = '▶';
                 }
                 entry.classList.toggle('is-highlight', item.highlight);
+                entry.classList.toggle('is-outlook', item.outlook);
+                if (item.outlook) {
+                    summary.appendChild(el('em', 'cms-tl-editor__entry-flag', 'Ausblick'));
+                }
             };
             updateSummary();
 
@@ -379,7 +391,13 @@
             when.appendChild(this.field('Jahr', year));
             when.appendChild(this.field('Monat', month));
             when.appendChild(this.field('Eigene Bezeichnung', label, 'cms-tl-editor__field--wide'));
+            var outlook = this.checkbox('Als Ausblick (Zukunft) anzeigen', item.outlook, function (checked) {
+                item.outlook = checked;
+                updateSummary();
+            });
+            outlook.title = 'Zeigt das Jahr mit „+“ (z. B. „2030+“) und setzt den Eintrag als Blick in die Zukunft ab';
             when.appendChild(highlight);
+            when.appendChild(outlook);
             body.appendChild(when);
 
             body.appendChild(this.field('Titel', this.input('text', item.title, 'Was ist passiert?', function (value) {
@@ -932,7 +950,8 @@
                         text: isEmptyHtml(item.text) ? '' : item.text,
                         media: media,
                         link: item.link,
-                        highlight: !!item.highlight
+                        highlight: !!item.highlight,
+                        outlook: !!item.outlook
                     };
                 }).filter(function (item) {
                     return item.year || item.label || item.title || item.text || item.media.url;

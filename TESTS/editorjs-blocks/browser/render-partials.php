@@ -110,6 +110,7 @@ if (($argv[1] ?? '') === 'timeline-page') {
         ['year' => '2020', 'month' => 3, 'title' => 'Remote first', 'text' => 'Das ganze Team arbeitet verteilt.<br>Teams wird zur Zentrale.', 'highlight' => true, 'media' => ['type' => 'image', 'url' => '/uploads/demo-2.svg', 'alt' => 'Videokonferenz']],
         ['label' => 'Sommer 2023', 'year' => '2023', 'title' => '365CMS 1.0', 'text' => 'Das eigene CMS geht live.', 'link' => '/ueber-uns'],
         ['year' => '2026', 'month' => 12, 'title' => 'Zeitleiste im Editor', 'text' => 'Bis zu 25 Einträge mit Text und Medien.', 'media' => ['type' => 'image', 'url' => '/uploads/demo-3.svg', 'alt' => 'Zeitleiste']],
+        ['year' => '2028', 'title' => 'Eigene Cloud-Region', 'text' => 'Geplant: Hosting in einem deutschen Rechenzentrum.', 'outlook' => true],
     ];
     echo '<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Zeitleiste</title>'
         . '<link rel="stylesheet" href="/assets/css/editorjs-content.css"><link rel="stylesheet" href="/assets/css/timeline.css">'

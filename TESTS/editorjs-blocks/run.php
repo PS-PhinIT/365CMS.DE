@@ -138,14 +138,16 @@ T::run('Zeitleiste: Bereinigung', static function (): void {
         'media' => ['type' => 'image', 'url' => '/uploads/2019/bild.jpg', 'alt' => '<b>Alt</b>', 'caption' => 'Foto'],
         'link' => 'javascript:alert(1)',
         'highlight' => '1',
+        'outlook' => 'true',
         'evil' => 'x',
     ]]])['items'][0];
-    T::same(['year', 'month', 'label', 'title', 'text', 'media', 'link', 'highlight'], array_keys($item), 'Eintrag: nur bekannte Felder');
+    T::same(['year', 'month', 'label', 'title', 'text', 'media', 'link', 'highlight', 'outlook'], array_keys($item), 'Eintrag: nur bekannte Felder');
     T::same(['2019', 3, 'Frühjahr 2019', 'Müller & Co. x'], [$item['year'], $item['month'], $item['label'], $item['title']], 'Jahr, Monat, Bezeichnung und Titel als reiner Text');
     T::check(!str_contains($item['text'], '<img') && !str_contains($item['text'], 'javascript:') && !str_contains($item['text'], 'onerror'), 'Text ohne Bild, Skript-URL und Event-Handler');
     T::check(str_contains($item['text'], '<b>fett</b>') && str_contains($item['text'], '<br'), 'Inline-Formatierung und Zeilenumbruch bleiben');
     T::same(['image', '/uploads/2019/bild.jpg', 'Alt', 'Foto'], array_values($item['media']), 'Bild mit Alternativtext');
-    T::same(['', true], [$item['link'], $item['highlight']], 'Skript-Link verworfen, Meilenstein als bool');
+    T::same(['', true, true], [$item['link'], $item['highlight'], $item['outlook']], 'Skript-Link verworfen, Meilenstein und Ausblick als bool');
+    T::same(false, $block::sanitize(['items' => [['year' => '2030', 'outlook' => 'ja']]])['items'][0]['outlook'], 'unbekannter Wert für Ausblick gilt als aus');
 
     $odd = $block::sanitize(['items' => [
         ['year' => '20190', 'month' => 13, 'title' => 'A'],
@@ -184,6 +186,7 @@ T::run('Zeitleiste: Ausgabe', static function (): void {
             ['year' => '2019', 'month' => 3, 'title' => 'Gründung', 'text' => 'Start', 'highlight' => true, 'link' => 'https://example.org/x'],
             ['year' => '2021', 'label' => 'Sommer 2021', 'media' => ['type' => 'video', 'url' => '/uploads/clip.webm', 'alt' => 'Clip']],
             ['title' => 'Ohne Datum', 'media' => ['type' => 'image', 'url' => '/uploads/a.jpg', 'alt' => 'Team "A"']],
+            ['year' => '2030', 'title' => 'Nächste Schritte', 'outlook' => true],
         ],
     ]);
     T::check($block::assetsNeeded(), 'gerenderte Zeitleiste fordert Frontend-Assets an');
@@ -192,7 +195,7 @@ T::run('Zeitleiste: Ausgabe', static function (): void {
     T::check(str_contains($html, 'Unsere &quot;Geschichte&quot; &amp; mehr') && str_contains($html, 'aria-labelledby="'), 'Überschrift escaped und als Name der Region');
     T::check(str_contains($html, '<time class="cms-timeline__date" datetime="2019-03">März 2019</time>'), 'Monat und Jahr mit maschinenlesbarem Datum');
     T::check(str_contains($html, 'datetime="2021">Sommer 2021</time>'), 'eigene Bezeichnung mit Jahr als datetime');
-    T::same(3, substr_count($html, '<li class="cms-timeline__item'), 'drei Einträge');
+    T::same(4, substr_count($html, '<li class="cms-timeline__item'), 'vier Einträge');
     T::check(str_contains($html, 'cms-timeline__item--highlight') && str_contains($html, 'cms-timeline__badge'), 'Meilenstein hervorgehoben');
     T::check(str_contains($html, 'target="_blank" rel="noopener noreferrer"'), 'externer Link öffnet in neuem Tab');
     T::check(str_contains($html, '<video class="cms-timeline__video" controls preload="metadata" playsinline src="/uploads/clip.webm" aria-label="Clip">'), 'Video mit Bedienelementen');
@@ -201,6 +204,17 @@ T::run('Zeitleiste: Ausgabe', static function (): void {
     T::same('', $block::dateTimeAttribute(['year' => '', 'month' => 4]), 'ohne Jahr kein datetime');
     T::same('0800-12', $block::dateTimeAttribute(['year' => '800', 'month' => 12]), 'Jahr wird für datetime vierstellig');
     T::same('December 1999', $block::dateLabel(['year' => '1999', 'month' => 12], 'en'), 'englische Monatsnamen');
+
+    // Ausblick: Jahr plus Zukunft
+    T::check(str_contains($html, '<time class="cms-timeline__date" datetime="2030">2030+</time>'), 'Ausblick zeigt das Jahr als „2030+“');
+    T::same(1, substr_count($html, 'cms-timeline__item--outlook'), 'nur der Ausblick-Eintrag trägt die Ausblick-Klasse');
+    T::check(str_contains($html, '<span class="cms-timeline__badge cms-timeline__badge--outlook">Ausblick</span>'), 'Ausblick-Badge');
+    T::same('März 2027+', $block::dateLabel(['year' => '2027', 'month' => 3, 'outlook' => true]), 'Ausblick mit Monat');
+    T::same('Ab 2028', $block::dateLabel(['year' => '2028', 'label' => 'Ab 2028', 'outlook' => true]), 'eigene Bezeichnung ohne „+“');
+    T::same('', $block::dateLabel(['year' => '', 'outlook' => true]), 'ohne Jahr kein einzelnes „+“');
+    $both = $block::render(['items' => [['year' => '2031', 'title' => 'Ziel', 'highlight' => true, 'outlook' => true]]]);
+    T::check(str_contains($both, 'cms-timeline__item--highlight') && str_contains($both, 'cms-timeline__item--outlook') && substr_count($both, 'cms-timeline__badge') >= 2, 'Meilenstein und Ausblick kombinierbar');
+    T::same('Dec 2031+', str_replace('December', 'Dec', $block::dateLabel(['year' => '2031', 'month' => 12, 'outlook' => true], 'en')), 'Ausblick auch englisch mit „+“');
 });
 
 T::run('Zeitleiste: Registrierung und Assets', static function (): void {

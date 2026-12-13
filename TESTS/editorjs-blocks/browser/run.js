@@ -254,12 +254,18 @@ async function savedBlocks(page) {
         // Einzelauswahl: der Klick übernimmt das Bild und schließt die Mediathek.
         await page.waitForSelector('.cms-tl-editor__media-preview img');
         await tl.locator('select').nth(0).selectOption('left');
+        await tap(first.getByLabel('Als Ausblick (Zukunft) anzeigen'));
+        check(/März 2019\+/.test(await first.locator('.cms-tl-editor__entry-summary').innerText()) && await first.evaluate((n) => n.classList.contains('is-outlook')), 'Ausblick im Editor: „März 2019+“ und markiert');
+        if (screens) {
+            await first.screenshot({ path: path.join(screens, '12-zeitleiste-editor-ausblick.png') });
+        }
         let blocks = await savedBlocks(page);
         let timeline = blocks.find((b) => b.type === 'timeline');
         const savedItem = timeline && timeline.data.items[0];
         check(!!savedItem && savedItem.year === '2019' && savedItem.month === 3 && savedItem.title === 'Gründung', 'Jahr, Monat und Titel gespeichert');
         check(!!savedItem && /Erste Zeile<br>Zweite Zeile/.test(savedItem.text), 'Enter im Text erzeugt einen Zeilenumbruch: ' + (savedItem && savedItem.text));
         check(!!savedItem && savedItem.media.type === 'image' && savedItem.media.url === '/uploads/demo-2.svg' && savedItem.media.alt === 'Beispielbild 2', 'Bild aus der Mediathek mit Alternativtext');
+        check(!!savedItem && savedItem.outlook === true && savedItem.highlight === false, 'Ausblick gespeichert');
         check(timeline.data.layout === 'left' && blocks.filter((b) => b.type !== 'timeline' && b.type !== 'paragraph').length === 0, 'Layout gespeichert, Enter legt keinen neuen Block an');
         if (screens) {
             await tl.screenshot({ path: path.join(screens, '06-zeitleiste-editor.png') });
@@ -294,7 +300,7 @@ async function savedBlocks(page) {
         await page.waitForSelector('.cms-timeline.is-enhanced');
         check(await page.locator('.cms-timeline').count() === 3, 'drei Layouts gerendert');
         const horizontal = page.locator('.cms-timeline--horizontal');
-        check(await horizontal.locator('[role="tab"]').count() === 5 && await horizontal.locator('.cms-timeline__item:not([hidden])').count() === 1, 'horizontal: Zeitachse mit Tabs, ein Eintrag sichtbar');
+        check(await horizontal.locator('[role="tab"]').count() === 6 && await horizontal.locator('.cms-timeline__item:not([hidden])').count() === 1, 'horizontal: Zeitachse mit Tabs, ein Eintrag sichtbar');
         await horizontal.scrollIntoViewIfNeeded();
         await horizontal.locator('[role="tab"]').nth(2).hover();
         await page.waitForFunction(() => document.querySelectorAll('.cms-timeline--horizontal [role="tab"]')[2].getAttribute('aria-selected') === 'true');
@@ -311,6 +317,23 @@ async function savedBlocks(page) {
         if (screens) {
             await alternating.screenshot({ path: path.join(screens, '07-zeitleiste-hover.png') });
             await horizontal.screenshot({ path: path.join(screens, '08-zeitleiste-horizontal.png') });
+        }
+        const outlookItem = alternating.locator('.cms-timeline__item--outlook');
+        check(await outlookItem.count() === 1 && (await outlookItem.locator('.cms-timeline__date').innerText()).trim() === '2028+', 'Ausblick zeigt „2028+“');
+        check((await outlookItem.locator('.cms-timeline__badge--outlook').textContent()).trim() === 'Ausblick', 'Ausblick-Badge im Frontend');
+        check(await outlookItem.locator('.cms-timeline__card').evaluate((n) => getComputedStyle(n).borderTopStyle) === 'dashed', 'Ausblick-Karte gestrichelt abgesetzt');
+        check(await horizontal.locator('[role="tab"].is-outlook').count() === 1, 'horizontal: Ausblick-Tab markiert');
+        if (screens) {
+            await outlookItem.scrollIntoViewIfNeeded();
+            await page.waitForTimeout(700);
+            await alternating.screenshot({ path: path.join(screens, '09-zeitleiste-ausblick.png') });
+            await horizontal.locator('[role="tab"].is-outlook').click();
+            await page.waitForTimeout(400);
+            await horizontal.screenshot({ path: path.join(screens, '10-zeitleiste-ausblick-horizontal.png') });
+            const leftTl = page.locator('.cms-timeline--left');
+            await leftTl.locator('.cms-timeline__item--outlook').scrollIntoViewIfNeeded();
+            await page.waitForTimeout(700);
+            await leftTl.locator('.cms-timeline__item--outlook').screenshot({ path: path.join(screens, '11-zeitleiste-ausblick-links.png') });
         }
         check(page.errors.length === 0, 'keine JavaScript-Fehler im Frontend');
         await page.close();
