@@ -18,7 +18,7 @@ if (defined('MERIDIAN_THEME_FUNCTIONS_LOADED')) {
 
 define('MERIDIAN_THEME_FUNCTIONS_LOADED', true);
 
-define('MERIDIAN_THEME_VERSION', '1.1.0');
+define('MERIDIAN_THEME_VERSION', '1.1.1');
 define('MERIDIAN_THEME_DIR',     THEME_PATH . 'cms-default/');
 define('MERIDIAN_THEME_URL',     \CMS\ThemeManager::instance()->getThemeUrl());
 
@@ -524,9 +524,9 @@ class MeridianCMSDefaultTheme
             echo '.article-row + .article-row { margin-top:' . $cardGap . "px; }\n";
 
             // ── Footer ────────────────────────────────────────────────────────
-            echo 'footer, .site-footer { background:' . $esc($footerBg) . '; color:' . $esc($footerText) . "; }\n";
-            echo 'footer a, .site-footer a { color:' . $esc($footerText) . "; }\n";
-            echo 'footer a:hover, .site-footer a:hover, .ft-col a:hover { color:' . $esc($footerAccent) . " !important; }\n";
+            echo '.site-footer { background:' . $esc($footerBg) . '; color:' . $esc($footerText) . "; }\n";
+            echo '.site-footer a { color:' . $esc($footerText) . "; }\n";
+            echo '.site-footer a:hover, .ft-col a:hover { color:' . $esc($footerAccent) . " !important; }\n";
             echo '.ft-col h4, .ft-col h2, .ft-col-title, .footer-col-title { color:' . $esc($footerAccent) . "; }\n";
             echo '.ft-copyright { color:' . $esc($footerText) . "; opacity:.7; }\n";
 

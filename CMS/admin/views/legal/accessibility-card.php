@@ -77,6 +77,7 @@ $a11yCsrf = $a11yEsc($csrfToken ?? '');
                     <form method="post" action="<?php echo $a11yAction; ?>" class="d-inline">
                         <input type="hidden" name="csrf_token" value="<?php echo $a11yCsrf; ?>">
                         <input type="hidden" name="action" value="review_accessibility">
+                        <div class="mb-2"><?php $reviewId = 'legal-review-a11y-confirm'; $reviewHint = ''; require __DIR__ . '/review-confirmation.php'; ?></div>
                         <button type="submit" class="btn btn-outline-primary btn-sm"><?php echo $a11yEsc(__('a11y.review.confirm')); ?></button>
                     </form>
                 </div>
@@ -189,6 +190,7 @@ $a11yCsrf = $a11yEsc($csrfToken ?? '');
                     </label>
                 </div>
             </div>
+            <div class="mt-3"><?php $reviewId = 'legal-review-a11y-save'; $reviewHint = ''; require __DIR__ . '/review-confirmation.php'; ?></div>
             <div class="d-flex gap-2 flex-wrap mt-3">
                 <button type="submit" class="btn btn-primary"><?php echo $a11yEsc(__('a11y.card.save')); ?></button>
             </div>

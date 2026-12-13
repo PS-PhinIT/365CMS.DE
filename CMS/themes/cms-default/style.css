@@ -1,7 +1,7 @@
 /*
 Theme Name: Meridian CMS Default
 Description: Das offizielle CMS-Default Theme – editorial, klar, charakterstark. Warm Off-White + Near-Black + Deep Amber. Ideal für Blogs, Magazine und Wissensportale.
-Version: 1.1.0
+Version: 1.1.1
 Author: PHINIT.DE / Andreas Hepp
 Author URI: https://phinit.de
 Tags: editorial, magazine, blog, responsive, cms, default
@@ -73,8 +73,9 @@ body {
   width: 100%;
 }
 
-/* Verhindert das Schrumpfen von Header/Footer */
-header, footer {
+/* Verhindert das Schrumpfen von Header/Footer. Nur Seitenkopf und Seitenfuß: `<header>`/`<footer>` in Karten, Beiträgen und
+   Modulen (Wissensdatenbank, Community, Downloads) bekamen sonst die dunkle Fußfläche (Audit 4.2.0, AP-14). */
+.site-header, .site-footer {
   flex-shrink: 0;
   width: 100%;
 }
@@ -1377,7 +1378,7 @@ img { display: block; max-width: 100%; }
 /* ═══════════════════════════════════════════
    FOOTER
 ═══════════════════════════════════════════ */
-footer {
+.site-footer {
   background: var(--ink);
   color: rgba(255,255,255,.5);
   margin-top: 4rem;
@@ -1739,7 +1740,8 @@ footer {
 }
 .scroll-top.is-visible { opacity: 1; visibility: visible; transform: none; }
 .scroll-top:hover { color: var(--accent-text); }
-.scroll-top:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Fokus in der Textfarbe des Akzents: #c0862a erreicht auf dem Seitengrund nur 2,9:1 (WCAG 1.4.11, Audit 4.2.0, AP-14) */
+.scroll-top:focus-visible { outline: 2px solid var(--accent-text, var(--accent)); outline-offset: 2px; }
 .container { max-width: var(--max); margin: 0 auto; padding: 0 1.5rem; }
 
 /* === HERO POST === */
@@ -2098,7 +2100,7 @@ footer {
 .comments-login-hint a { color: var(--accent-text, var(--accent)); text-decoration: underline; }
 
 /* === FOOTER === */
-footer, .site-footer { background: var(--ink); color: rgba(255,255,255,.5); margin-top: 4rem; }
+.site-footer { background: var(--ink); color: rgba(255,255,255,.5); margin-top: 4rem; }
 .footer-top-rule { height: 3px; background: var(--accent); }
 .footer-main { max-width: var(--max); margin: 0 auto; padding: 3rem 1.5rem 2rem; display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 3rem; }
 .ft-brand .site-logo-ft { display: inline-flex; align-items: baseline; gap: .3rem; margin-bottom: 1rem; text-decoration: none; }

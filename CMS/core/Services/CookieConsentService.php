@@ -204,6 +204,8 @@ final class CookieConsentService
                 'necessary' => ['enabled' => true, 'readOnly' => true, 'services' => []],
                 'analytics' => ['enabled' => false, 'readOnly' => false, 'services' => []],
                 'marketing' => ['enabled' => false, 'readOnly' => false, 'services' => []],
+                // Audit 4.2.0 (AP-17, INFO-4): wie im Cookie-Manager (DEFAULT_CATEGORIES), für Einbettungen mit Einwilligung.
+                'external_media' => ['enabled' => false, 'readOnly' => false, 'services' => []],
             ];
             $sections[] = [
                 'title' => 'Analytics',
@@ -214,6 +216,11 @@ final class CookieConsentService
                 'title' => 'Marketing',
                 'description' => 'Wird für personalisierte Inhalte und Kampagnen verwendet.',
                 'linkedCategory' => 'marketing',
+            ];
+            $sections[] = [
+                'title' => 'Externe Medien',
+                'description' => 'Eingebettete Videos und Karten (YouTube, Vimeo, Google Maps) werden ohne Rückfrage geladen.',
+                'linkedCategory' => 'external_media',
             ];
         }
 
@@ -525,7 +532,7 @@ final class CookieConsentService
     private function buildPublicConsentPageStyles(): string
     {
         return '<style ' . \CMS\Security::instance()->nonceAttr() . '>'
-            . '.cms-consent-page{--cms-consent-border:#e5e7eb;--cms-consent-text:#0f172a;--cms-consent-muted:#64748b;--cms-consent-bg:#ffffff;--cms-consent-bg-soft:#f8fafc;--cms-consent-accent:#2563eb;display:grid;gap:2rem;margin:0 0 2.5rem;color:var(--cms-consent-text)}'
+            . '.cms-consent-page{--cms-consent-border:#e5e7eb;--cms-consent-text:#0f172a;--cms-consent-muted:#596373;--cms-consent-bg:#ffffff;--cms-consent-bg-soft:#f8fafc;--cms-consent-accent:#2563eb;display:grid;gap:2rem;margin:0 0 2.5rem;color:var(--cms-consent-text)}'
             . '.cms-consent-page *{box-sizing:border-box}'
             . '.cms-consent-hero{display:grid;gap:1.25rem;padding:1.5rem;border:1px solid var(--cms-consent-border);border-radius:24px;background:linear-gradient(135deg,#eff6ff 0%,#ffffff 50%,#f8fafc 100%);box-shadow:0 20px 45px -34px rgba(15,23,42,.45)}'
             . '.cms-consent-kicker{display:inline-flex;align-items:center;gap:.5rem;padding:.35rem .75rem;border-radius:999px;background:rgba(37,99,235,.1);color:var(--cms-consent-accent);font-size:.8rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase}'

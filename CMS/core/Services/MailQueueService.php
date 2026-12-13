@@ -25,6 +25,8 @@ class MailQueueService
     private const SETTINGS_RATE_WINDOW = 'queue_rate_window';
     private const DEFAULT_RATE_LIMIT_PER_MINUTE = 8;
     private const MAX_SUBJECT_LENGTH = 255;
+    /** AP-12 INFO-5: Obergrenze der verdoppelten Wartezeit nach vorübergehenden Fehlern (resolveRetryDelay()). */
+    private const MAX_RETRY_DELAY_SECONDS = 86400;
 
     /**
      * Release-Prüfung 4.1.0 (PERF, batch:1): Quellen für Massenversand (Newsletter, Feed-Digest). Ihre Jobs werden
@@ -463,7 +465,7 @@ class MailQueueService
 
             $error = trim((string) ($result['error'] ?? 'Unbekannter Queue-Fehler'));
             $retryable = !empty($result['retryable']);
-            $delay = $this->resolveRetryDelay($result, $config);
+            $delay = $this->resolveRetryDelay($result, $config, $attemptNumber);
             $errorCategory = (string) ($result['error_category'] ?? 'temporary');
 
             if ($errorCategory === 'throttle') {
@@ -873,16 +875,23 @@ class MailQueueService
      * @param array<string, mixed> $result
      * @param array<string, mixed> $config
      */
-    private function resolveRetryDelay(array $result, array $config): int
+    private function resolveRetryDelay(array $result, array $config, int $attemptNumber = 1): int
     {
         $category = (string) ($result['error_category'] ?? 'temporary');
         $recommended = (int) ($result['recommended_delay'] ?? 0);
+        if ($recommended > 0) {
+            return max(60, $recommended);
+        }
+        if ($category === 'throttle') {
+            return max(60, (int) ($config['throttle_delay_seconds'] ?? 900));
+        }
 
-        $baseDelay = $category === 'throttle'
-            ? (int) ($config['throttle_delay_seconds'] ?? 900)
-            : (int) ($config['retry_delay_seconds'] ?? 300);
+        // AP-12 INFO-5 (entschieden 13.12.2026): Wartezeit verdoppelt sich je Versuch (300, 600, 1.200, 2.400 s bei Standardwerten),
+        // höchstens ein Tag. Vorher fest 300 s: Ein Ausfall des Mail-Servers von 20 Minuten verbrauchte alle fünf Versuche.
+        $base = max(60, (int) ($config['retry_delay_seconds'] ?? 300));
+        $factor = 2 ** min(16, max(0, $attemptNumber - 1));
 
-        return max(60, $recommended > 0 ? $recommended : $baseDelay);
+        return (int) min(self::MAX_RETRY_DELAY_SECONDS, max($base, $base * $factor));
     }
 
     /**

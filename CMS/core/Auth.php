@@ -24,6 +24,7 @@ class Auth
 
     private const DEVICE_COOKIE_NAME = 'cms_device';
     /** bcrypt-Hash (Kosten wie Security::hashPassword) eines festen Werts – nur für Timing-Angleichung. */
+    // nosemgrep: generic.secrets.security.detected-bcrypt-hash.detected-bcrypt-hash -- absichtlicher Vergleichs-Hash eines festen Werts gegen Zeitmessung, kein Geheimnis
     private const LOGIN_TIMING_DUMMY_HASH = '$2y$12$Ka0ROJ/q3DghtbJ2sUBc9eIT4fFu2DpKB2mzGWtsGrJL/X7ZZmwDe';
     private const DEVICE_COOKIE_TTL = 7200;
     private const SESSION_LIFETIME_OPTION_ADMIN = 'perf_session_timeout_admin';

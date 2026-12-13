@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Allgemeine Einstellungen
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.0 | **Status:** Stable
+> **Stand:** 2026-11-23 | **Version:** 4.2.21 | **Status:** Stable
 > **Route:** `/admin/settings` (Tabs `general`, `content`) | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_settings`
 
 ## English (summary)
@@ -16,6 +16,7 @@
 | Bereich | Felder (Option) | Hinweise |
 |---|---|---|
 | Website | Name (`site_name`), Beschreibung (`site_description`), URL (`site_url`), Logo (`site_logo`), Favicon (`site_favicon`), Admin-E-Mail (`admin_email`) | URL muss gültig sein; Logo/Favicon als Medienreferenz |
+| Kontaktangaben (seit 4.2.13) | Empfänger-E-Mail (`contact_email`), angezeigte E-Mail (`contact_email_display`), Telefon (`contact_phone`), Anschrift (`contact_address`), Erreichbarkeit (`contact_hours`) | Ungültige Adressen werden leer gespeichert; Texte ohne HTML, Telefon bis 60, Anschrift und Erreichbarkeit bis 500 Zeichen. Leser: Kontaktseite des Standard-Themes (`/contact`), Empfängerkette des Formular-Mailers (Formular → `contact_email` → *Formulare › Einstellungen* → `ADMIN_EMAIL`) und Sperrhinweis der Community. Bis 4.2.12 gab es kein Eingabefeld; ein externes Theme konnte die Zeilen selbst schreiben, solche Werte bleiben erhalten |
 | Lokalisierung | Sprache (`language`: de, en, fr, es, it, nl, pl, pt), Zeitzone (`timezone`, z. B. Europe/Berlin, Europe/Vienna, Europe/Zurich, UTC …), Datums-/Zeitformat (`date_format`, `time_format`) | |
 | Mail-System | Hinweis und Link auf `/admin/mail-settings` | eigentliche Konfiguration siehe [MAIL.md](MAIL.md) |
 | Inhalte | Beiträge pro Seite (`posts_per_page`, 1–100), Kommentare aktiv (`comments_enabled`) | „Beiträge pro Seite“ gilt seit 4.1.0 für Blog-Übersicht, Kategorie-, Schlagwort- und Autorenarchiv (ohne gespeicherten Wert: Blog 9, Archive 10). Benutzer-/Auth-Optionen liegen unter `/admin/user-settings` |

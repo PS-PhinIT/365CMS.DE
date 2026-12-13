@@ -1,11 +1,11 @@
 # 365CMS Projektdokumentation | Admin: Löschanträge (Art. 17 DSGVO)
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.0 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.21 | **Status:** Stable
 > **Route:** `/admin/data-requests` (Bereich „Löschung“; `/admin/deletion-requests` leitet um) | **Capability:** `manage_settings` | **Core-Modul:** `legal`
 
 ## English (summary)
 
-Erasure requests (`type = deletion` in `cms_privacy_requests`) are handled by `CMS/admin/modules/legal/DeletionRequestsModule.php`. A member request sets `execute_after` to 30 days in the future (cool-down). `execute` refuses to run before that date; afterwards it permanently deletes the user via `UserService::deleteUser($id, true)` and marks the request `completed`. Other actions: `process`, `reject` (with reason), `escalate` (mail to admin), `delete`.
+Erasure requests (`type = deletion` in `cms_privacy_requests`) are handled by `CMS/admin/modules/legal/DeletionRequestsModule.php`. A member request sets `execute_after` to 30 days in the future (cool-down). `execute` refuses to run before that date; afterwards it permanently deletes the user via `UserService::deleteUser($id, true)` and marks the request `completed`. Comments of the account and guest comments with the verified address keep their text but lose name, e-mail, IP and account link (shown as „Gelöschtes Konto“). Other actions: `process`, `reject` (with reason), `escalate` (mail to admin), `delete`.
 
 ## Deutsch
 
@@ -16,7 +16,8 @@ Erasure requests (`type = deletion` in `cms_privacy_requests`) are handled by `C
 3. **Frist:** Bis `execute_after` kann der Antrag noch abgelehnt oder geklärt werden. Die Übersicht warnt 7 Tage vor Fristablauf und markiert überfällige Anträge.
 4. **Ausführung (`execute`):** Erst nach Ablauf der Frist möglich („Die Löschfrist ist noch nicht abgelaufen. Früheste Ausführung ab …“). Dann:
    - zuerst wird der Hook `dsgvo_delete_data` (`$userId`, `$email`) ausgelöst, damit Plugins ihre Daten entfernen,
-   - Benutzerkonto wird endgültig gelöscht (`UserService::deleteUser(..., true)`), Metadaten per Fremdschlüssel,
+   - Kommentare werden anonymisiert: die des Kontos und Gast-Kommentare mit der geprüften Adresse,
+   - Benutzerkonto wird endgültig gelöscht (`UserService::deleteUser(..., true)`), Metadaten per Fremdschlüssel, die übrigen Tabellen mit Kontobezug über `UserDataEraser`,
    - Antrag erhält Status `completed` und `completed_at`,
    - Aktion wird im Audit-Log protokolliert.
 5. **Ablehnung (`reject`):** mit Begründung, z. B. wenn gesetzliche Aufbewahrungspflichten entgegenstehen.
@@ -28,13 +29,13 @@ Erasure requests (`type = deletion` in `cms_privacy_requests`) are handled by `C
 |---|---|
 | Benutzerkonto | gelöscht |
 | `cms_user_meta` (inkl. MFA-Daten), Nachrichten, Favoriten, Benachrichtigungen | per `ON DELETE CASCADE` mitgelöscht |
-| Sessions, Passkeys, Gruppen- und Abo-Zuordnungen | ohne Fremdschlüssel: Sessions laufen ab; verwaiste Zuordnungen bei Bedarf über die jeweiligen Admin-Seiten entfernen |
+| Sitzungsregister, Passkeys, SSO-Verknüpfungen, Passwort-Verlauf, Abos samt Nutzung, Gruppenzuordnung, KI-Nutzung | ohne Fremdschlüssel, werden beim endgültigen Löschen ausdrücklich gelöscht |
 | Beiträge/Seiten des Benutzers | bleiben bestehen (Autor-Zuordnung prüfen, ggf. Anzeigename ändern) |
-| Kommentare | bleiben mit gespeichertem Namen/E-Mail bestehen: bei Bedarf manuell unter `/admin/comments` löschen |
+| Kommentare | Text bleibt, weil Antworten anderer sich darauf beziehen; Name, E-Mail, IP und Kontobezug werden entfernt, der Kommentar erscheint unter „Gelöschtes Konto“. Gast-Kommentare mit der geprüften Adresse ebenso. Soll auch der Text weg, den Kommentar unter `/admin/comments` löschen |
 | Bestellungen (`cms_orders`) | bleiben wegen handels-/steuerrechtlicher Aufbewahrungspflichten bestehen |
 | Logs (Audit, 404, Mail) | werden nach ihren eigenen Aufbewahrungsregeln bereinigt |
 
-Vor der Ausführung prüfen, ob weitere Daten (Kommentare, Plugin-Daten, Uploads unter `uploads/member/user-<id>/`) manuell entfernt werden müssen.
+Vor der Ausführung prüfen, ob weitere Daten (Kommentartexte mit Personenbezug, Plugin-Daten, Uploads unter `uploads/member/user-<id>/`) manuell entfernt werden müssen.
 
 ### Verwandte Dokumente
 

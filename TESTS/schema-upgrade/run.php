@@ -125,6 +125,7 @@ if (!defined('ABSPATH')) {
     define('ABSPATH', $repo . '/CMS/');
 }
 require_once $repo . '/CMS/core/SchemaManager.php';
+require_once $repo . '/CMS/core/Version.php';
 $requiredIndexes = static function (string $db, array $required = \CMS\SchemaManager::REQUIRED_INDEXES) use ($pdo): array {
     $statement = $pdo->prepare('SELECT LOWER(COLUMN_NAME) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND INDEX_NAME = ? ORDER BY SEQ_IN_INDEX');
     $out = [];
@@ -332,7 +333,7 @@ try {
 
     // 42X-08 Rückfall: Nach dem Update wird der alte Code zurückgespielt (Code-Rollback ohne Datenbank-Rücksicherung). Der alte Code darf
     // die höhere Marke nicht überschreiben und die Struktur nicht verändern; sein Datenbank-Update verweigert einen Schema-Downgrade
-    // (v26) bzw. läuft ohne Änderung (v27). Danach findet der aktuelle Code nichts Fehlendes.
+    // (v26) bzw. einen Core-Downgrade (v27 mit älterer Core-Version) oder läuft ohne Änderung (gleiche Version). Danach findet der aktuelle Code nichts Fehlendes.
     foreach (['4.1.8 (v26)', '4.2.0 (v27)'] as $label) {
         if (!isset($sources[$label])) {
             continue;
@@ -353,8 +354,13 @@ try {
             T::same([], $boot['errors'] ?? ['?'], 'alter Code: erster Request ohne Fehler im Log');
             T::same($upgraded, $structure($db), 'alter Code verändert die Struktur nicht');
             $oldUpdate = $step($sources[$label], $db, 'update');
+            $oldVersion = (string) strstr($label, ' ', true);
             if (str_contains($label, '(v26)')) {
                 T::check(empty($oldUpdate['success']) && str_contains((string) ($oldUpdate['message'] ?? ''), 'Downgrade'), 'altes Datenbank-Update verweigert den Schema-Downgrade', (string) ($oldUpdate['message'] ?? ''));
+            } elseif (version_compare(\CMS\Version::CURRENT, $oldVersion, '>')) {
+                // Gleiche Schema-Marke, aber die Datenbank trägt die neuere Core-Version (seit 4.2.21): der alte Code erkennt den
+                // Core-Downgrade und verweigert sein Datenbank-Update, ohne etwas zu ändern.
+                T::check(empty($oldUpdate['success']) && str_contains((string) ($oldUpdate['message'] ?? ''), 'Downgrade'), 'altes Datenbank-Update (gleiche Marke, ältere Core-Version) verweigert den Core-Downgrade', (string) ($oldUpdate['message'] ?? ''));
             } else {
                 T::check(!empty($oldUpdate['success']), 'Datenbank-Update des alten Codes (gleiche Marke) meldet Erfolg', (string) ($oldUpdate['message'] ?? ''));
             }

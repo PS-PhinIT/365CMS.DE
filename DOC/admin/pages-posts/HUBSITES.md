@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Hub-Sites
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.0 | **Status:** Stable
+> **Stand:** 2026-11-23 | **Version:** 4.2.21 | **Status:** Stable
 > **Route:** `/admin/hub-sites` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_hub_sites`
 
 ## English (summary)
@@ -45,10 +45,10 @@ Eine Hub-Site ist eine kuratierte Übersichtsseite (z. B. „Microsoft 365“, �
 | Grunddaten | Name, `hub_slug`, `hub_domains` (eigene Domains), `hub_template` |
 | Hero | `hub_badge` (max. 80), `hub_hero_title` (160), `hub_hero_text` (Rich-Text, 4000), `hub_cta_label` (60), `hub_cta_url` |
 | Meta-Leiste | `hub_meta_audience`, `hub_meta_owner`, `hub_meta_update_cycle`, `hub_meta_focus`, `hub_meta_kpi` |
-| Navigation & Struktur | `hub_links_json` (Schnelllinks), `hub_sections_json` (Abschnitte) |
+| Navigation & Struktur | Schnelllinks und Abschnitte kommen aus dem gewählten Template-Profil (Felder `links`/`sections` je Sprache, *Hub-Sites › Templates*). Die Felder `hub_links_json` und `hub_sections_json` je Hub-Site sind ein reservierter Speicherplatz für Themes: Das Formular bietet sie nicht an, die Ausgabe des Kerns liest sie nicht (`SiteTableTemplateRegistry::resolveHubLinks()`/`resolveHubSections()`), beim Wechsel des Templates werden sie geleert |
 | Karten | Kartenliste (`rows_json`), `hub_feature_cards_json` + `hub_feature_card_interval` (Feature-Karten zwischen normalen Karten, nur bei unterstützenden Templates) |
 | Kartendesign | `hub_card_layout` (`standard`, `feature`, `compact`), `hub_card_image_position` (`top`, `left`, `right`), `hub_card_image_fit` (`cover`, `contain`), `hub_card_image_ratio` (`wide`, `square`, `portrait`), `hub_card_meta_layout` (`split`, `stacked`), Radius, Zeilenabstand, Feature-Bildbreite/-höhe |
-| Sonstiges | `hub_show_author_box` |
+| Sonstiges | `hub_show_author_box`: wirkt nur mit einem Theme, das unter Hub-Sites eine Autorenbox ausgibt (z. B. das externe PHINIT-Theme). Das Standard-Theme `cms-default` liest die Option nicht; der Schalter bleibt dort ohne Wirkung |
 
 Leere Design-Felder übernehmen die Werte des gewählten Template-Profils. Mit „Nach dem Speichern öffentlich öffnen“ springt der Editor direkt auf die Live-Seite.
 

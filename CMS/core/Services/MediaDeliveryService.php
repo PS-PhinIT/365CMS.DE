@@ -224,7 +224,9 @@ final class MediaDeliveryService
 
         $mimeType = $this->detectMimeType($absolutePath);
         $filename = basename($absolutePath);
+        // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename -- Pfad per realpath auf das Upload-Verzeichnis begrenzt (resolveAbsolutePath)
         $filesize = (int) filesize($absolutePath);
+        // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename -- Pfad per realpath auf das Upload-Verzeichnis begrenzt (resolveAbsolutePath)
         $lastModified = filemtime($absolutePath) ?: time();
 
         if ($isPublicCacheProfile && !headers_sent()) {
@@ -265,6 +267,12 @@ final class MediaDeliveryService
                 header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $lastModified) . ' GMT');
             }
             header('Content-Disposition: ' . ($inline ? 'inline' : 'attachment') . '; filename="' . $this->buildSafeFilename($filename) . '"');
+            // Öffentliche Rasterbilder dürfen fremde Websites laden (Newsletter, Webmail, sandboxed
+            // Mail-Vorschau im Admin); gleiche Regel wie CMS/.htaccess für uploads/. Private Dateien,
+            // Anhänge und alle übrigen Typen behalten `same-site` aus dem Core.
+            if ($inline && !$this->isPrivateMemberPath($relativePath)) {
+                header('Cross-Origin-Resource-Policy: cross-origin', true);
+            }
 
             if ($isPartial) {
                 header('Content-Range: bytes ' . $rangeStart . '-' . $rangeEnd . '/' . $filesize);

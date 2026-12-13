@@ -146,7 +146,10 @@ class SchemaManager
 
     /**
      * Indizes (Name => Spalten in Indexreihenfolge), die das Datenbank-Update zusätzlich prüft: `notifications.idx_user_group`
-     * (entsteht beim Update per ALTER) und die nach PR #1 ergänzten Indizes an `community_topics` (HANDOFF §2 Nr. 9).
+     * (entsteht beim Update per ALTER), die nach PR #1 ergänzten Indizes an `community_topics` (HANDOFF §2 Nr. 9) und seit 4.2.12
+     * (AP-12.2) die Indizes für Startseite „Beliebt“ (`posts.status, views`) und die Admin-Listen und -Zähler (`posts.created_at`,
+     * `users.status`, `users.created_at`, `users.last_login`, `form_submissions.created_at`); ohne sie lasen diese Abfragen die ganze
+     * Tabelle und sortierten sie (EXPLAIN auf MariaDB 10.11 und MySQL 8.0).
      * `ensureFeatureSchema()` behandelt jede Tabelle dieser Liste (nach seinen Spaltennachträgen; eine fehlende Tabelle wird
      * übersprungen): Es legt fehlende Indizes an und ersetzt einen gleichnamigen Index mit anderen Spalten. Ein nachträglicher Index
      * braucht deshalb nur diesen Eintrag und die Zeile im CREATE von getSchemaQueries() (gewöhnlicher Index, ganze Spalten in
@@ -159,6 +162,18 @@ class SchemaManager
         'community_topics' => [
             'idx_community_topics_unanswered_all' => ['status', 'reply_count', 'created_at'],
             'idx_community_topics_solved' => ['solved_at', 'forum_id', 'status', 'is_pinned', 'last_post_at'],
+        ],
+        'posts' => [
+            'idx_posts_status_views' => ['status', 'views'],
+            'idx_posts_created' => ['created_at'],
+        ],
+        'users' => [
+            'idx_users_status' => ['status'],
+            'idx_users_created' => ['created_at'],
+            'idx_users_last_login' => ['last_login'],
+        ],
+        'form_submissions' => [
+            'idx_form_submissions_created' => ['created_at'],
         ],
     ];
 
@@ -193,7 +208,10 @@ class SchemaManager
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                 last_login TIMESTAMP NULL,
                 password_changed_at DATETIME NULL DEFAULT NULL,
-                INDEX idx_role (role)
+                INDEX idx_role (role),
+                INDEX idx_users_status (status),
+                INDEX idx_users_created (created_at),
+                INDEX idx_users_last_login (last_login)
             ) ENGINE=InnoDB DEFAULT CHARSET={$c}",
 
             'user_meta' => "CREATE TABLE IF NOT EXISTS {$p}user_meta (
@@ -569,7 +587,9 @@ class SchemaManager
                 INDEX idx_trashed_at (trashed_at),
                 INDEX idx_planned_at (planned_at),
                 INDEX idx_expires (status, expires_at),
-                INDEX idx_review_due (review_due_at)
+                INDEX idx_review_due (review_due_at),
+                INDEX idx_posts_status_views (status, views),
+                INDEX idx_posts_created (created_at)
             ) ENGINE=InnoDB DEFAULT CHARSET={$c}",
 
             'post_revisions' => "CREATE TABLE IF NOT EXISTS {$p}post_revisions (
@@ -1038,6 +1058,7 @@ class SchemaManager
                 INDEX idx_form_submissions_email (sender_email(191)),
                 INDEX idx_form_submissions_user (user_id),
                 INDEX idx_form_submissions_trashed (trashed_at),
+                INDEX idx_form_submissions_created (created_at),
                 CONSTRAINT fk_form_submissions_form FOREIGN KEY (form_id) REFERENCES {$p}form_forms(id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Formulareingänge (FormSubmissionService)'",
 

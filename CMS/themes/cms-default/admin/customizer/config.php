@@ -356,6 +356,13 @@ return [
                 'type' => 'text',
                 'default' => 'Über',
             ],
+            // Audit 4.2.0 (AP-13.3, INFO-3): Option stand nur in theme.json und war ohne Oberfläche.
+            'show_footer_menu_area' => [
+                'label' => 'Oberen Footer-Menübereich anzeigen',
+                'description' => 'Brand-Spalte, Social-Icons und Footer-Menüspalten über der Copyright-Zeile.',
+                'type' => 'checkbox',
+                'default' => true,
+            ],
             'show_social_icons' => [
                 'label' => 'Social Icons anzeigen',
                 'type' => 'checkbox',
@@ -386,6 +393,27 @@ return [
                 'label' => 'YouTube URL',
                 'type' => 'text',
                 'default' => '',
+            ],
+        ],
+    ],
+    // Audit 4.2.0 (AP-13.3, INFO-3): Texte des Newsletter-Widgets (partials/newsletter.php) waren ohne Oberfläche.
+    'newsletter' => [
+        'title' => '✉️ Newsletter-Widget',
+        'sections' => [
+            'widget_title' => [
+                'label' => 'Widget-Titel',
+                'type' => 'text',
+                'default' => 'Kein Artikel verpassen',
+            ],
+            'widget_desc' => [
+                'label' => 'Beschreibung',
+                'type' => 'textarea',
+                'default' => 'Praxiswissen direkt ins Postfach – kein Spam, jederzeit abbestellbar.',
+            ],
+            'widget_btn_text' => [
+                'label' => 'Button-Text',
+                'type' => 'text',
+                'default' => 'Jetzt abonnieren →',
             ],
         ],
     ],

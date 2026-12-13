@@ -39,9 +39,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && is_string($_GET['download
     }
     header('Content-Type: application/zip');
     header('Content-Disposition: attachment; filename="' . basename($cmsExchangeFile) . '"');
+    // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename -- Pfad nur aus ContentExchangeService::exportFile() (Namensmuster, realpath im privaten Speicher)
     header('Content-Length: ' . (string) filesize($cmsExchangeFile));
     header('Cache-Control: no-store');
     header('X-Content-Type-Options: nosniff');
+    // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename -- Pfad nur aus ContentExchangeService::exportFile() (Namensmuster, realpath im privaten Speicher)
     readfile($cmsExchangeFile);
     exit;
 }

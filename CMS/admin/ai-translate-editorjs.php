@@ -81,5 +81,6 @@ $result = $module->handleRequest($_POST, $userId);
 $httpStatus = !empty($result['success']) ? 200 : 422;
 http_response_code($httpStatus);
 
+// nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- JSON-Antwort mit Content-Type application/json
 echo json_encode($result, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
 exit;

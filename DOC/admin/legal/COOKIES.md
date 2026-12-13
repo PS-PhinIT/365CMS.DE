@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Cookie-Manager & Einwilligung
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.0 | **Status:** Stable
+> **Stand:** 2026-11-23 | **Version:** 4.2.21 | **Status:** Stable
 > **Route:** `/admin/cookie-manager` (Alt-Route `/admin/cookies`) | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_cookies` | **Core-Modul:** `legal`
 
 ## English (summary)
@@ -52,6 +52,15 @@ Durchsucht `CMS/themes/`, `CMS/includes/` und `CMS/assets/js/` sowie die Analyti
 5. Widerruf: Nimmt der Besucher eine Kategorie zurück, deren Anbieter auf der Seite schon geladen ist, löscht `cms-analytics.js` dessen Cookies (Matomo `_pk_*`, Google `_ga*`, `_gid`, `_gat*`, `_gcl_*`, Meta `_fbp`, `_fbc`) und lädt die Seite neu.
 
 Im Dialog „Auswahl anpassen“ sind optionale Kategorien nicht vorausgewählt; „Auswahl speichern“ ohne Änderung speichert nur die notwendigen Cookies.
+
+### Einbettungen mit Einwilligung (Externe Medien)
+
+Editor.js-Einbettungen von YouTube, Vimeo und Google Maps gibt der Server nie als `<iframe>` aus, sondern als Platzhalter mit Anbieterhinweis, Schaltfläche „Video laden“ bzw. „Karte laden“ und Link zum Anbieter (`CMS\Services\EditorJs\EmbedConsent`). Erst `CMS/assets/js/cms-embed-consent.js` setzt das `<iframe>`:
+
+- nach einem Klick auf die Schaltfläche, nur für diese Einbettung und diesen Seitenaufruf,
+- oder für alle Einbettungen, wenn im Banner die Kategorie `external_media` (bzw. der Dienst `youtube`, `vimeo` oder `google_maps`) gewählt ist. Bei aktivem Banner bietet der Platzhalter dafür „Externe Medien künftig ohne Rückfrage laden“ an; ein Widerruf entfernt die so geladenen Einbettungen wieder.
+
+Eingebettet wird nur in der datensparsamen Form: YouTube über `www.youtube-nocookie.com`, Vimeo mit `dnt=1`, Google Maps über `www.google.com/maps/embed`. Die CSP erlaubt in `frame-src` genau diese drei Hosts neben der eigenen Website. Andere Dienste (CodePen, X, Instagram usw.) erscheinen als Link. Dasselbe gilt für `<iframe>` dieser drei Anbieter in einem HTML-Block. Ist der Consent-Banner aus, bleibt die Zwei-Klick-Lösung; ohne Kategorie `external_media` fehlt nur die Option „künftig ohne Rückfrage“.
 
 ### Plugin- und Theme-Integration
 

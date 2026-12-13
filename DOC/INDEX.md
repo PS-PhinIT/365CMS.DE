@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | INDEX
-> **Stand:** 2026-11-23 | **Version:** 4.2.0 | **Status:** Stable | **Schema:** v27
+> **Stand:** 2026-11-23 | **Version:** 4.2.21 | **Status:** Stable | **Schema:** v27
 
 ## Table of contents | Inhaltsverzeichnis
 

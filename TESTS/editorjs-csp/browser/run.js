@@ -130,7 +130,7 @@ function createServer() {
             response.writeHead(200, {
                 'Content-Type': 'text/html; charset=utf-8',
                 // Direktiven wie Security::getBaseCspDirectives() + Trusted Types (erzwungen, kein 'unsafe-inline');
-                // nur frame-src ist ergänzt, damit die Embeds des Beispielinhalts laden.
+                // frame-src wie dort ('self' und die Hosts aus EmbedConsent::FRAME_SOURCES).
                 'Content-Security-Policy': [
                     "default-src 'self'",
                     "script-src 'self' 'nonce-" + nonce + "'",
@@ -139,7 +139,7 @@ function createServer() {
                     "font-src 'self' data:",
                     "connect-src 'self'",
                     "media-src 'self' data: blob:",
-                    "frame-src https://embed.test",
+                    "frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com https://www.google.com",
                     "object-src 'none'",
                     "frame-ancestors 'none'",
                     "base-uri 'self'",
@@ -165,7 +165,9 @@ function createServer() {
         }
         if (url.pathname === '/public') {
             const body = '<main class="site-main"><div class="page-content-wrap page-content-wrap--detail"><article class="page-article page-article--detail">'
-                + '<div class="post-body page-content">' + publicHtml + '</div></article></div></main>';
+                + '<div class="post-body page-content">' + publicHtml + '</div></article></div></main>'
+                // Wie der body_end-Hook in Bootstrap.php, sobald EmbedConsent einen Platzhalter ausgegeben hat.
+                + '<script src="/assets/js/cms-embed-consent.js" nonce="__CSP_NONCE__" defer></script>';
             return html(htmlDocument('Öffentliche Ausgabe', ['/themes/cms-default/style.css', '/assets/css/editorjs-content.css'], body, nonce));
         }
         if (url.pathname === '/uploads/csp-fixture/photo.svg' || url.pathname === '/uploads/csp-fixture/portrait.svg') {
@@ -220,7 +222,7 @@ async function checkNoViolations(page, label) {
     const base = 'http://127.0.0.1:' + server.address().port;
     const browser = await chromium.launch();
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
-    await context.route('https://embed.test/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Embed</title>' }));
+    await context.route('https://www.youtube-nocookie.com/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Embed</title>' }));
     await context.addInitScript(() => {
         window.__cspViolations = [];
         document.addEventListener('securitypolicyviolation', (event) => {
@@ -317,6 +319,13 @@ async function checkNoViolations(page, label) {
             console.log('\n# Öffentliche Ausgabe (EditorJsRenderer), ' + width + 'px');
             await page.setViewportSize({ width: width, height: 1000 });
             await page.goto(base + '/public', { waitUntil: 'load' });
+            // Einbettungen erscheinen als Platzhalter (AP-17, INFO-4); gemessen wird nach dem Klick auf „Video laden“.
+            const placeholders = await page.locator('[data-cms-embed-load]').count();
+            for (let i = 0; i < placeholders; i++) {
+                await page.locator('[data-cms-embed]:not([hidden]) [data-cms-embed-load]').first().click();
+            }
+            await page.waitForTimeout(300);
+            check(placeholders === 8 && await page.locator('.editorjs-embed__frame iframe[src^="https://www.youtube-nocookie.com/embed/f"]').count() === 8, (width + 'px: 8 Platzhalter, nach dem Klick 8 iframes von youtube-nocookie.com'));
             const result = await page.evaluate(() => {
                 const px = (value) => Math.round(parseFloat(value) * 100) / 100;
                 const root = document.querySelector('.page-content');

@@ -7,7 +7,7 @@
 **A modern, framework-less, security-first PHP 8.4+ CMS & Portal Platform.**  
 *Zero bloat. Full enterprise security. All-in-one core (Forms, Newsletter, Knowledgebase, Downloads & Feeds).*
 
-[![Version](https://img.shields.io/badge/Version-4.2.0%20Stable-blue?style=flat-square)](https://github.com/DEIN-USER/365CMS/releases)
+[![Version](https://img.shields.io/badge/Version-4.2.21%20Stable-blue?style=flat-square)](https://github.com/DEIN-USER/365CMS/releases)
 [![PHP Version](https://img.shields.io/badge/PHP-8.4.1%2B-777BB4?style=flat-square&logo=php&logoColor=white)](https://www.php.net/)
 [![Database](https://img.shields.io/badge/MySQL%20%2F%20MariaDB-PDO%20(v26)-4479A1?style=flat-square&logo=mysql&logoColor=white)](#requirements)
 [![Security](https://img.shields.io/badge/Security-CSP%20%7C%20Trusted%20Types%20%7C%20WebAuthn-success?style=flat-square)](#core-capabilities)
@@ -41,7 +41,7 @@ Most traditional CMS platforms either drown in legacy plugin dependencies and bl
 - 🛡️ **Security & Hardening by Default:** Strict Content Security Policy (CSP) with request nonces and **Trusted Types** runtime, authenticated encryption (`XChaCha20-Poly1305`), Passkeys (WebAuthn), TOTP MFA, LDAP/Active Directory, SSRF-protected HTTP client, and an integrated Security Audit suite.
 - 🇪🇺 **Privacy, GDPR & Accessibility Native:** Consent-gated analytics (GA4, GTM, Matomo), local WOFF2 font hosting, automated data retention rules with dry-run previews, GDPR self-export/deletion workflows, and a WCAG 2.1 AA / EN 301 549 accessibility statement generator.
 - 🆕 **New in 4.2.0:** Community forum module (`/forum`, switchable core module, schema `v27`): categories and forums with a permission matrix, topics and posts with Markdown and a visual editor (uploads, drafts, preview), reactions, subscriptions, reports and moderation, search and SEO (structured data), member area and public profile, GDPR export/erasure and retention rules; local captcha service for forms and registration.
-- 🛡️ **4.2.1 – 4.2.20 (in development):** audit of 4.2.0 along the twenty work packages of the [audit catalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md); work package *n* is version 4.2.*n*, reports in [`DOC_PLAN/audit/`](DOC_PLAN/audit/README.md), entries in the [Changelog](Changelog.md).
+- 🛡️ **New in 4.2.21 (13.12.2026, final release of the 4.2.x line):** audit of 4.2.0 along the twenty work packages of the [audit catalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md); work package *n* is version 4.2.*n*, reports in [`DOC_PLAN/audit/`](DOC_PLAN/audit/README.md), entries in the [Changelog](Changelog.md). Versions 4.2.1 to 4.2.20 ship together with 4.2.21; schema stays `v27`. Legal texts are edited with Editor.js and must be confirmed as reviewed before saving. New Editor.js block "Zeitleiste" (timeline, up to 25 entries, six layouts).
 - 🛠️ **4.1.1 – 4.1.8:** patch releases from the 4.1.0 release audit (security, database/upgrade path, functional fixes, PHP 8.4/8.5 regressions, performance and caching); see [`DOC_PLAN/audit/audits/RELEASEAUDIT-2026-11-15_4.1.0.md`](DOC_PLAN/audit/audits/RELEASEAUDIT-2026-11-15_4.1.0.md).
 - 🆕 **New in 4.1.0:** Microsoft Entra ID single sign-on (OIDC/PKCE), configurable password policy and role-based MFA enforcement, AVIF derivatives with `<picture>` output and a media usage index, four-eyes review with expiring preview links, reusable EditorJS block templates, content expiry & review reminders, S3-compatible offsite backups, outbound webhooks and online payments (Stripe, Mollie). Details: [`Changelog.md`](Changelog.md) · [`DOC/README.md`](DOC/README.md).
 - 🧱 **Modern Editorial Experience:** Powered by a heavily customized **Editor.js** canvas with block-level revisions & diffs, enforced publish checklists, distraction-free focus mode, editorial calendar, native DE/EN content workflows, and optional admin-only AI assistance.
@@ -52,7 +52,7 @@ Most traditional CMS platforms either drown in legacy plugin dependencies and bl
 
 | Key Fact | Details |
 | :--- | :--- |
-| **Core Version** | `4.2.0` ([`CMS/core/Version.php`](CMS/core/Version.php), released `2026-11-23`, status `stable`) |
+| **Core Version** | `4.2.21` ([`CMS/core/Version.php`](CMS/core/Version.php), released `2026-12-13`, status `stable`) |
 | **PHP Requirement** | `8.4.1+` enforced (`CMS\Version::MIN_PHP`, `CMS_MIN_PHP_VERSION`) |
 | **Database** | MySQL `8.0+` / MariaDB `10.6+` via PDO (`utf8mb4`), table prefix `cms_`, schema `v26` (90 tables) |
 | **Architecture** | Modular DI container (`CMS\Container`), specialized routers (`Web`, `Admin`, `Member`, `API`, `CLI`), event-driven hooks |
@@ -68,7 +68,7 @@ Most traditional CMS platforms either drown in legacy plugin dependencies and bl
 | :--- | :--- |
 | **Content & Editorial** | Pages, posts, **Editor.js** blocks (SunEditor legacy fallback), block-level revisions with visual diff & restore, enforced publish checklists (featured image, category, 120–160 char meta description), focus mode, editorial calendar with drag & drop, scheduled publishing, native **DE/EN** localization, hub sites, interactive site tables, and automatic TOC. |
 | **Built-in Portal Modules** | **Forms** (15 field types, spam protection, private file uploads, CSV export), **Newsletter** (double opt-in, templates, segments, cron batch sending, RFC 8058 one-click unsubscribe), **Knowledgebase** (glossary with automatic content linking & tooltips, CSV packages), **Downloads** (versioning, IP rate limiting, private storage delivery), and **Feed Aggregator** (OPML import/export, hourly digests). |
-| **Administration & MultiSites** | Customizable sidebar profiles (*Classic*, *Structured*, or drag-and-drop *Custom Layout* with JSON import/export), **MultiSites** admin context switcher (per-domain accent colors, plugin assignment, custom menus), tile-based configuration pages, and live administrator system notices (cron, backups, updates). |
+| **Administration & MultiSites** | Customizable sidebar profiles (*Classic*, *Structured*, or drag-and-drop *Custom Layout* with JSON import/export), **MultiSites** admin context switcher (per-domain accent colors, plugin assignment, custom menus; presentation only, no separation of data or rights), tile-based configuration pages, and live administrator system notices (cron, backups, updates). |
 | **Member Area (`/member`)** | Self-service dashboard, rich profile editor, security center (Passkeys/WebAuthn, TOTP MFA with backup codes, active session & API token revocation), private media storage, internal messaging, notifications, favorites, subscriptions, GDPR data export, and plugin sections. |
 | **SEO & Legal Compliance** | Dynamic XML sitemaps (posts, pages, images, news, plugins, glossary), IndexNow API integration, 301 redirect manager & 404 monitor, Schema.org JSON-LD, consent-gated analytics (GA4, GTM, Matomo, Meta Pixel), cookie manager, legal text generator (Imprint, Privacy, Accessibility), and automated data retention rules. |
 | **Security & Hardening** | Per-action CSRF tokens, granular RBAC capability matrix, CSP with nonces & **Trusted Types** DOM sanitizer, IP & account-level login throttling, TOTP MFA, WebAuthn/Passkeys, LDAP/Active Directory authentication, encrypted backups (`libsodium` / `XChaCha20-Poly1305`), private storage outside web root (`CMS_PRIVATE_PATH`), and comprehensive audit logging. |
@@ -135,7 +135,7 @@ Most traditional CMS platforms either drown in legacy plugin dependencies and bl
 | **Plugin & Theme Development** | [`DOC/plugins/PLUGIN-DEVELOPMENT.md`](DOC/plugins/PLUGIN-DEVELOPMENT.md) · [`DOC/theme/THEME-DEVELOPMENT.md`](DOC/theme/THEME-DEVELOPMENT.md) |
 | **Operational Workflows** | [`DOC_PLAN/`](DOC_PLAN/) |
 | **Security & Audit Reports** | [`DOC/core/SECURITY.md`](DOC/core/SECURITY.md) · [`DOC_PLAN/audit/README.md`](DOC_PLAN/audit/README.md) |
-| **Releases & Changelog** | [`RELEASE/README-4.2.0.md`](RELEASE/README-4.2.0.md) · [`Changelog.md`](Changelog.md) |
+| **Releases & Changelog** | [`RELEASE/README-4.2.21.md`](RELEASE/README-4.2.21.md) · [`RELEASE/README-4.2.0.md`](RELEASE/README-4.2.0.md) · [`Changelog.md`](Changelog.md) |
 | **Roadmap 4.2.0 / 4.3.0 / 4.4.0** | [Community module (4.2.0, schema `v27`)](DOC_PLAN/v4.2/README.md) · [CLI & alerting (4.3.0, specification)](DOC_PLAN/v4.3/README.md) · [Content platform (4.4.0)](DOC_PLAN/v4.4/README.md) · [`DOC/DEVLIST.md`](DOC/DEVLIST.md) |
 | **Community Guidelines** | [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) |
 
@@ -173,7 +173,7 @@ Klassische CMS-Systeme leiden häufig unter aufgeblähten Plugin-Abhängigkeiten
 
 | Eckdaten | Details |
 | :--- | :--- |
-| **Core-Version** | `4.2.21 |
+| **Core-Version** | `4.2.21` ([`CMS/core/Version.php`](CMS/core/Version.php), veröffentlicht `2026-12-13`, Status `stable`) |
 | **PHP-Voraussetzung** | `8.4.1+` erzwungen (`CMS\Version::MIN_PHP`, `CMS_MIN_PHP_VERSION`) |
 | **Datenbank** | MySQL `8.0+` / MariaDB `10.6+` über PDO (`utf8mb4`), Tabellenpräfix `cms_`, Schema `v26` (90 Tabellen) |
 | **Architektur** | Modularer DI-Container (`CMS\Container`), spezialisierte Router (`Web`, `Admin`, `Member`, `API`, `CLI`), Event-Hooks |
@@ -189,7 +189,7 @@ Klassische CMS-Systeme leiden häufig unter aufgeblähten Plugin-Abhängigkeiten
 | :--- | :--- |
 | **Inhalte & Redaktion** | Seiten, Beiträge, **Editor.js**-Blöcke (SunEditor als Legacy-Option), Beitragsrevisionen mit Block-Vergleich und Wiederherstellung, Veröffentlichungs-Checkliste (Beitragsbild, Kategorie, Meta-Beschreibung 120–160 Zeichen), Fokusmodus, Redaktionskalender mit Drag & Drop, geplante Veröffentlichung, native **DE/EN**-Inhalte, Hub-Sites, interaktive Site-Tabellen und Inhaltsverzeichnis. |
 | **Integrierte Portal-Module** | **Formulare** (15 Feldtypen, Spamschutz, privater Datei-Upload, CSV-Export), **Newsletter** (Double-Opt-In, Vorlagen, Segmente, Cron-Stapelversand, RFC-8058-Abmeldung), **Knowledgebase** (Glossar mit automatischer Verlinkung & Tooltips, CSV-Pakete), **Downloads** (Versionierung, IP-Rate-Limit, Auslieferung aus privatem Speicher) und **Feed-Aggregator** (OPML-Import/-Export, stündliche Digests). |
-| **Administration & MultiSites** | Anpassbare Sidebar-Profile (*Klassisch*, *Strukturiert* oder eigenes Drag-&-Drop-Layout mit JSON-Import/-Export), **MultiSites**-Kontextumschalter (Akzentfarben, Plugin-Zuweisung und Menüs je Site), Kachel-Einstellungsseiten und Live-Systemhinweise (Cron, Backups, Updates). |
+| **Administration & MultiSites** | Anpassbare Sidebar-Profile (*Klassisch*, *Strukturiert* oder eigenes Drag-&-Drop-Layout mit JSON-Import/-Export), **MultiSites**-Kontextumschalter (Akzentfarben, Plugin-Zuweisung und Menüs je Site; nur Darstellung, keine Trennung von Daten oder Rechten), Kachel-Einstellungsseiten und Live-Systemhinweise (Cron, Backups, Updates). |
 | **Mitgliederbereich (`/member`)** | Self-Service-Dashboard, Profil-Editor, Sicherheitscenter (Passkeys/WebAuthn, TOTP-MFA mit Backup-Codes, Widerruf aktiver Sitzungen & API-Tokens), privater Medienspeicher, interne Nachrichten, Benachrichtigungen, Favoriten, Abos, DSGVO-Datenexport und Plugin-Bereiche. |
 | **SEO & Recht** | Dynamische XML-Sitemaps (Beiträge, Seiten, Bilder, News, Plugins, Glossar), IndexNow-Integration, 301-Weiterleitungen & 404-Monitor, Schema.org JSON-LD, einwilligungsgesteuerte Analytics (GA4, GTM, Matomo, Meta Pixel), Cookie-Manager, Rechtstexte-Generator (Impressum, Datenschutz, Barrierefreiheit) und automatisierte Löschfristen. |
 | **Sicherheit & Härtung** | CSRF-Token je Aktion, granulare RBAC-Rechtematrix, CSP mit Nonces & **Trusted Types** DOM-Sanitizer, IP- & Konto-basiertes Login-Rate-Limit, TOTP-MFA, WebAuthn/Passkeys, LDAP/Active Directory, verschlüsselte Backups (`libsodium` / `XChaCha20-Poly1305`), privater Speicher außerhalb des Webroots (`CMS_PRIVATE_PATH`) und lückenloses Audit-Log. |
@@ -256,7 +256,7 @@ Klassische CMS-Systeme leiden häufig unter aufgeblähten Plugin-Abhängigkeiten
 | **Plugin- & Theme-Entwicklung** | [`DOC/plugins/PLUGIN-DEVELOPMENT.md`](DOC/plugins/PLUGIN-DEVELOPMENT.md) · [`DOC/theme/THEME-DEVELOPMENT.md`](DOC/theme/THEME-DEVELOPMENT.md) |
 | **Operative Workflows** | [`DOC_PLAN/`](DOC_PLAN/) |
 | **Sicherheit & Audit-Berichte** | [`DOC/core/SECURITY.md`](DOC/core/SECURITY.md) · [`DOC_PLAN/audit/README.md`](DOC_PLAN/audit/README.md) |
-| **Release-Pakete & Changelog** | [`RELEASE/README-4.2.0.md`](RELEASE/README-4.2.0.md) · [`Changelog.md`](Changelog.md) |
+| **Release-Pakete & Changelog** | [`RELEASE/README-4.2.21.md`](RELEASE/README-4.2.21.md) · [`RELEASE/README-4.2.0.md`](RELEASE/README-4.2.0.md) · [`Changelog.md`](Changelog.md) |
 | **Roadmap 4.2.0 / 4.3.0 / 4.4.0** | [Community-Modul (4.2.0, Schema `v27`)](DOC_PLAN/v4.2/README.md) · [CLI & Alerting (4.3.0, Spezifikation)](DOC_PLAN/v4.3/README.md) · [Inhaltsplattform (4.4.0)](DOC_PLAN/v4.4/README.md) · [`DOC/DEVLIST.md`](DOC/DEVLIST.md) |
 | **Verhaltenskodex** | [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) |
 

@@ -397,6 +397,7 @@ class UserService {
             // und ohne Fremdschlüssel (Passkeys, SSO-Verknüpfungen, Passwort-Verlauf, Abos, Sitzungsregister …) hier.
             try {
                 UserDataEraser::erase($this->db->getPdo(), $this->prefix, $user_id);
+                UserDataEraser::anonymizeComments($this->db->getPdo(), $this->prefix, $user_id);
             } catch (\Throwable) {
                 // Die Konto-Löschung selbst ist erfolgt; Reste bereinigt der nächste Aufruf bzw. die Datenaufbewahrung.
             }

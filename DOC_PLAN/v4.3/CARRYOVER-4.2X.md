@@ -1,6 +1,6 @@
 # 365CMS 4.3: Übernahme offener 4.2.x-Punkte
 
-> **Stand:** 2026-12-10 | **Quellen:** [Audit 4.2.0](../audit/AUDIT-KATALOG-4.2.0.md) (Berichte unter `../audit/audit_2026-11-23/`), [v4.2.X-Katalog](../v4.2.X/CATALOG.md) | **Regel:** [D43-10](DECISIONS.md#d43-10--abnahme-der-offenen-42x-punkte)
+> **Stand:** 2026-12-13 (4.2.21 freigegeben) | **Quellen:** [Audit 4.2.0](../audit/AUDIT-KATALOG-4.2.0.md) (Berichte unter `../audit/audit_2026-11-23/`), [v4.2.X-Katalog](../v4.2.X/CATALOG.md) | **Regel:** [D43-10](DECISIONS.md#d43-10--abnahme-der-offenen-42x-punkte)
 
 Offene Punkte bleiben in der 4.2.x-Linie und werden nicht als 4.3-Funktion umbenannt. Diese Liste legt fest, welche
 davon **vor 4.3.0 geschlossen** sein müssen (Gate), welche 4.3 selbst **mit erledigt** (die neue Funktion deckt den
@@ -10,22 +10,22 @@ Spalte „Braucht“: was zur Prüfung nötig ist und im Repository allein nicht
 
 ## Gate vor 4.3.0
 
-**Stand 10.12.2026:** Alle Gate-Punkte sind geprüft. Was noch fehlt, braucht ein echtes Fremdsystem oder einen Schlüssel
-des Betreibers und ist in der letzten Spalte benannt.
+**Stand 13.12.2026:** Alle Gate-Punkte sind geprüft; 4.2.21 ist als Abschluss der 4.2.x-Linie freigegeben. Was noch
+fehlt, braucht ein echtes Fremdsystem oder einen Schlüssel des Betreibers und ist in der Spalte „Rest“ benannt.
 
 | Punkt | Stand | Rest | Verweis 4.3 |
 |---|---|---|---|
 | AP-07.4 | **geschlossen 07.12.2026:** Secrets nie in Logs, Fehlern, Exporten, Sicherungen (statisch und mit Testinstallation, `Redactor`) | Rotation mit echter Schlüsseländerung | V43-05 |
 | AP-09.3 | **geschlossen 10.12.2026:** Update mit präparierten Paketen praktisch geprüft; Update-Sperre, CRC32 und Größe je Eintrag, Rückfall bei Fehlern, `db_migration_failures` (TMP-AP09-1 bis 4) | Sicherung vor dem Update (INFO-3) und Wiederherstellung nach Abbruch mitten im Tausch (INFO-4) | V43-03, V43-04 |
 | AP-10.2, 10.3, 10.6 | **geschlossen 10.12.2026:** Transaktionen, Sperrfolge, Zähler und Zeitzonen auf MariaDB 10.11 und MySQL 8.0 mit Parallel-Läufen; Befunde TMP-AP10-3 bis 10 behoben | Storno und Gutschrift unter Parallelität, Zähler-Neuberechnung (INFO-3) | V43-02, V43-03 |
-| AP-12.7 | **geschlossen 10.12.2026:** Cron und Warteschlangen; Netzfehler bricht den Mail-Stapel ab (TMP-AP12-5), Ereignisse der Community angebunden (TMP-AP12-6) | exponentielle Wartezeit (INFO-5) | V43-03 |
+| AP-12.7 | **geschlossen 10.12.2026:** Cron und Warteschlangen; Netzfehler bricht den Mail-Stapel ab (TMP-AP12-5), Ereignisse der Community angebunden (TMP-AP12-6); Wartezeit verdoppelt sich (13.12.2026, TMP-AP12-18) | – | V43-03 |
 | AP-17.2 | **geschlossen 10.12.2026:** Tracking erst nach Zustimmung, im Browser geprüft (TMP-AP17-5 bis 10) | – | – |
-| AP-18.4 | **geschlossen 10.12.2026:** Sicherung und Wiederherstellung praktisch auf MariaDB und MySQL 8.0 (`backup-restore`, TMP-AP18-7) | echtes S3-kompatibles Ziel | V43-01, V43-04 |
+| AP-18.4 | **geschlossen 10.12.2026:** Sicherung und Wiederherstellung praktisch auf MariaDB und MySQL 8.0 (`backup-restore`, TMP-AP18-7); S3-kompatibles Ziel (MinIO) am 13.12.2026 geprüft (TMP-AP06-3) | – | V43-01, V43-04 |
 | AP-18.5 | **geschlossen 08.12.2026:** Status, Diagnose und Fehlerberichte ohne Datenabfluss | einmal mit echten Logzeilen auf einer Testinstallation | V43-05 |
 | AP-20.1 | **geschlossen 07.12.2026:** TLS, Header-Bereinigung, Warteschlange (TMP-AP20-1), Absender nur aus Konfiguration | – | V43-02 |
 | AP-20.5 | **geschlossen 10.12.2026:** Zeitlimit und Fehlerfall externer Dienste mit Attrappen; LDAP-Zeitlimit, S3-Zeitlimit nach Nutzlast, Log-Maske (TMP-AP20-3 bis 5) | gemeinsame Maske für Fremdtexte (INFO-3), viele hängende Webhooks | V43-04 |
 | 42X-03 | **geschlossen 07.12.2026:** MariaDB-Prüflauf in der CI | – | – |
-| 42X-06 | **umgesetzt 08.12.2026 (4.2.9):** Signaturprüfung der Update-Pakete | Ed25519-Schlüssel des Betreibers erzeugen und als Anker hinterlegen | V43-03 |
+| 42X-06 | **umgesetzt 08.12.2026 (4.2.9):** Signaturprüfung der Update-Pakete; **Entscheidung 13.12.2026:** 4.2.21 wird unsigniert ausgeliefert wie 4.2.0, der Anker folgt | Ed25519-Schlüssel des Betreibers erzeugen und als Anker hinterlegen | V43-03 |
 | AP-16.2 | **geschlossen 08.12.2026:** Bibliotheken mit Upstream abgeglichen (AP16-4) | – | – |
 
 ## Durch 4.3 mit erledigt
@@ -39,25 +39,35 @@ des Betreibers und ist in der letzten Spalte benannt.
 
 ## Unabhängig (blockiert 4.3.0 nicht)
 
-| Punkt | Stand 10.12.2026 | Rest | Braucht |
+| Punkt | Stand 13.12.2026 | Rest | Braucht |
 |---|---|---|---|
 | AP-01 | erledigt: alle zehn Prüfpunkte zur Laufzeit (Browser mit virtuellem Authenticator, OIDC-Attrappe, OpenLDAP); acht Befunde behoben (TMP-AP01-1 bis 8) | – | – |
-| AP-02.4 | offen | Site-Kontext (Darstellung, keine Datenisolation): Entscheidung | Betreiber |
-| AP-06.5–06.7 | 06.6 erledigt (Mitglieder-Kontingent, TMP-AP06-2); 06.7 erledigt bis auf das echte Ziel | 06.5 präparierte Bilder (Animation, 16 Bit) im Browser; echtes S3-Ziel | S3-Ziel |
-| AP-08.3–08.8 | erledigt 10.12.2026 mit Anbieter-Attrappe: Zustandswechsel atomar (TMP-AP08-1), keine Rechnung aus Testkäufen (TMP-AP08-2), Webhooks, Test-/Live-Modus | Stripe-Erstattung einer Abo-Folgerechnung, Mollie live; Entscheidungen INFO-1 bis INFO-6 | Anbieter-Sandbox (Stripe, Mollie) |
-| AP-11 | erledigt bis auf Browser-Reste: Ereignisse angebunden, Abmeldelink (RFC 8058), Rechte (TMP-AP11-2 bis 4); 11.12 XSS im Browser und 11.13 Last auf MariaDB und MySQL 8.0 erledigt | 11.10 verwaiste Uploads, 11.11 Massenaktionen im Browser; INFO-5 `touchSeen()` (Entscheidung zum Schreibbudget) | Browser |
-| AP-12.1–12.6, 12.8, 42X-02 | erledigt 10.12.2026: 42X-02 und 11.13 auf MariaDB und MySQL 8.0; 12.1, 12.3, 12.4, 12.6, 12.8 außerhalb der Community mit Suite `core-performance`, acht Befunde behoben (TMP-AP12-7 bis 14) | 12.2 außerhalb der Community: Index für „Beliebt“ (INFO-11) mit Migration; feste Abfragen je Anfrage bündeln (INFO-12); Speicherbedarf einer einzelnen PDF-Erzeugung; `emailDatabaseBackup()` vor einer Anbindung reparieren (INFO-17) | – |
-| AP-13.3 (Rest) | Prüfpunkte erledigt | Optionen ohne Oberfläche (INFO-2 bis 4): Produktentscheidung | Betreiber |
+| AP-02.4 | entschieden 13.12.2026: Site-Kontext ist Darstellung, keine Datenisolation; dokumentiert ([MULTISITES.md](../../DOC/admin/system-settings/MULTISITES.md), [KLARSTELLUNGEN.md](../KLARSTELLUNGEN.md)) und mit `TESTS/security/site-context.php` festgehalten | – | – |
+| AP-05 | erledigt 13.12.2026: Vorschau-Rahmen und Header unter Apache 2.4 mit PHP-FPM im Browser, TMP-AP05-3 bis 7 behoben; CORP für öffentliche Bilder entschieden (INFO-3) | – | – |
+| AP-06.5–06.7 | 06.6 erledigt (TMP-AP06-2); 06.7 erledigt mit S3-kompatiblem Ziel, Aufbewahrung nach Sicherungszeit (TMP-AP06-3, 13.12.2026) | 06.5 präparierte Archive im Browser; TMP-AP06-4 (0-Byte-WebP ab 16384 px), TMP-AP06-5 (`Content-Length` leerer Datei) | Testinstallation |
+| AP-07 | erledigt | Rotation mit echter Schlüsseländerung | Testinstallation |
+| AP-08.3–08.8 | erledigt 10.12.2026 mit Anbieter-Attrappe: Zustandswechsel atomar (TMP-AP08-1), keine Rechnung aus Testkäufen (TMP-AP08-2), Webhooks, Test-/Live-Modus; **Entscheidung 13.12.2026:** die Attrappe genügt als Abnahme | Entscheidungen INFO-1 bis INFO-6; Löschfrist alter offener Zustellungen nur im Code geprüft | Betreiber |
+| AP-09 | erledigt | parallele erste Requests nach dem Tausch (Migration) | Testinstallation |
+| AP-10 | erledigt bis auf INFO-3 | Werkzeug zum Neuberechnen der Community-Zähler; Schritt 4.1.8 → 4.2.0 (kein Tag `V4.1.8`, kein Paket) | Tag oder Paket 4.1.8 |
+| AP-11 | erledigt bis auf Browser-Reste: Ereignisse angebunden, Abmeldelink (RFC 8058), Rechte (TMP-AP11-2 bis 7); INFO-5 `touchSeen()` gedrosselt (13.12.2026) | 11.6 Löschmodi im Einzelnen, 11.10 verwaiste Uploads, 11.11 Massenaktionen, Export und Papierkorb im Browser | Testinstallation, Browser |
+| AP-12.1–12.6, 12.8, 42X-02 | erledigt: 42X-02 und 11.13 auf MariaDB und MySQL 8.0; Suite `core-performance`; Befunde TMP-AP12-7 bis 18 behoben, darunter Indizes über `REQUIRED_INDEXES` (INFO-11), weniger feste Abfragen (INFO-12), PDF-Grenze, `emailDatabaseBackup()` entfernt (INFO-17) | Formulareingänge auf MySQL 8.0 (Hash-Join); Lasttest mit MariaDB außerhalb der Community | MySQL 8.0 |
+| AP-13.3 (Rest) | erledigt 13.12.2026: INFO-2 bis INFO-4 entschieden und umgesetzt (Kontakt-Einstellungen, Customizer, `cms-importer` 3.1.1), tote Theme-Dateien entfernt | – | – |
 | AP-14.3 | erledigt im Browser (Fehlermeldungen, Pflichtfelder, Zoom 200 %, Fokus; TMP-AP14-5 bis 7) | Bildschirmleser (mit 42X-04) | NVDA/VoiceOver |
-| AP-15.2–15.4 | erledigt 08.12.2026 | Semgrep blockierend schalten | – |
-| AP-17.5, 17.6 | erledigt: Rechtstext-Hinweis, Pflichtseiten auch im Wartungsmodus erreichbar | Kommentare (INFO-1), Vorbelegung der Profilschalter (INFO-7): Entscheidung | Betreiber |
+| AP-14 | erledigt 13.12.2026: 514 Ansichten (öffentlich, Mitgliederbereich, Admin; hell/dunkel, 1280 und 320 px) ohne serious/critical, Fokusrahmen überall ≥ 3:1; TMP-AP14-8 bis 14 behoben | Bildschirmleser (42X-04); Textabstände (WCAG 1.4.12); weitere Admin-Dialoge mit Testdaten; 14.5 Sprachformate; Rechtstexte-Ansicht nach dem Umbau auf Editor.js neu messen | NVDA/VoiceOver, Browser |
+| AP-15.2–15.4 | erledigt 08.12.2026; Semgrep blockierend seit 13.12.2026 | CodeQL-Warnungen in der Repository-Ansicht sichten | Lesezugriff Code-Scanning |
+| AP-16.3 | erledigt 13.12.2026: Trusted Types im Browser auf öffentlichen Seiten, Mitgliederbereich und allen Admin-Seiten ohne Verstoß; TMP-AP16-6 und 7 behoben | Editor.js-Kernfehler bei Enter in der Bildunterschrift eines Embeds (INFO-6, Pflege der Bundles) | – |
+| AP-17.5, 17.6 | erledigt: Rechtstext-Hinweis, Pflichtseiten auch im Wartungsmodus erreichbar; Kommentare gelöschter Konten werden anonymisiert (INFO-1); Einbettungen als Zwei-Klick-Platzhalter (INFO-4), Funktionsnutzung nur mit Einwilligung (INFO-6), Profilschalter mit Abgleich der Einstellungen (INFO-7); Rechtstexte mit Editor.js und Haken „Rechtstexte geprüft“ (alle 13.12.2026) | – | – |
 | AP-19.2–19.4 | erledigt 07.12.2026 | ein Lauf mit Anbieter-Antwort, die Anweisungen einschleust | KI-Anbieter-Attrappe |
-| AP-20.2–20.4 | 20.4 erledigt ohne Befund (INFO-7) | 20.2 Zeichensatz, Dubletten, Wiederholbarkeit; 20.3 Feeds/Sitemap; LDAP-Anmeldung auf der Login-Seite (INFO-4): Entscheidung | Testinstallation |
-| 42X-01 | erledigt im Core (4.2.11) | Theme-Patch `nachweise/42X-01-cms-phinit.patch` im Theme-Repository einspielen (T1) | externes Theme |
+| AP-20 (PERF-410-49) | nachgestellt 13.12.2026: WXR-Import mit 5600 Einträgen läuft hinter nginx nach 60 s in 504 | Import in zeitbegrenzte Schritte teilen | – |
+| AP-20.2–20.5 | 20.4 erledigt ohne Befund (INFO-7) | 20.2 CSV mit Latin-1 und BOM, Dubletten, Wiederholbarkeit; 20.3 Feeds/Sitemap; gemeinsame Maske für Fremdtexte (INFO-3); LDAP-Anmeldung auf der Login-Seite (INFO-4): Entscheidung; viele hängende Webhooks | Testinstallation |
+| 42X-01 | erledigt im Core (4.2.11) | Theme-Patch `nachweise/42X-01-cms-phinit.patch` spielt der Betreiber selbst im Theme-Repository ein (Entscheidung 13.12.2026) | externes Theme |
 | 42X-04 | automatisch vorbereitet, drei Befunde behoben | Stichprobe mit NVDA und VoiceOver durch einen Menschen | NVDA/VoiceOver |
 | 42X-05 | erledigt (4.2.11) | – | – |
 | 42X-07 | geklärt (07.12.2026): Umfragen nur vorbereitet, Funktion folgt mit Community P2 | – | – |
-| 42X-08 bis 42X-15 | erledigt 08.12.2026, Befunde behoben | Stripe-Abo-Folgerechnung erstatten (42X-13) | Stripe-Sandbox |
+| 42X-08 bis 42X-15 | erledigt 08.12.2026, Befunde behoben; 42X-13 mit Anbieter-Attrappe abgenommen (Entscheidung 13.12.2026) | 42X-09: Isolation von `user_role_changed` | – |
+
+Alle Reste dieser Tabelle sind in der 4.2.x-Linie dokumentiert und werden als Patch auf 4.2.21 oder mit 4.3 nachgezogen;
+keiner von ihnen ist eine bekannte Sicherheitslücke ohne Gegenmaßnahme.
 
 ## Fortschreibung
 

@@ -364,7 +364,7 @@ $hubPublicEnPath = $hubPublicPath !== '' ? ContentLocalizationService::getInstan
                                 <input class="form-check-input" type="checkbox" name="hub_show_author_box" value="1" <?php echo !empty($settings['hub_show_author_box']) ? 'checked' : ''; ?>>
                                 <span class="form-check-label">Autorenbox unter dieser HubSite anzeigen</span>
                             </label>
-                            <div class="form-hint mt-2">Nutzt die Autorenbox- und Dienstleistungsbereich-Einstellungen aus dem PHINIT-Beitragsbereich und passt die Ausgabe optisch an HubSites an.</div>
+                            <div class="form-hint mt-2">Wirkt nur mit einem Theme, das unter HubSites eine Autorenbox ausgibt (z. B. PHINIT; nutzt dann die Autorenbox- und Dienstleistungsbereich-Einstellungen aus dem Beitragsbereich). Das Standard-Theme ignoriert diesen Schalter.</div>
                         </div>
                     </div>
 

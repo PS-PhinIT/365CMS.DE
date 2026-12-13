@@ -143,6 +143,13 @@
 	margin-top: 0.18rem;
 }
 
+/* Zielgröße mindestens 24 px Höhe (WCAG 2.5.8); die Zeilen lagen bei 15 px und dicht übereinander (AP-14). */
+.dashboard-context-detail-list a {
+	display: inline-block;
+	min-height: 24px;
+	padding-block: 0.25rem;
+}
+
 .dashboard-mini-stat {
 	border: 1px solid var(--tblr-border-color, rgba(15, 23, 42, 0.08));
 	border-radius: 2px;

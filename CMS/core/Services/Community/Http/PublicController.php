@@ -37,6 +37,8 @@ if (!defined('ABSPATH')) {
 final class PublicController
 {
     private const VIEWS = ['index', 'forum', 'topic', 'not-found', 'compose', 'listing', 'search', 'member', 'unsubscribe'];
+    /** Leseseiten, deren Aufruf durch ein Mitglied als Besuch der Community zählt (`ReadStateService::touchSeen()`). */
+    private const SEEN_VIEWS = ['index', 'forum', 'topic', 'listing', 'search', 'member'];
 
     private static ?self $instance = null;
 
@@ -638,6 +640,14 @@ final class PublicController
         // Hinweis aus einem Schreibvorgang (z. B. „wartet auf Freigabe“) einmal anzeigen.
         $vars['flash'] = $_SESSION['community_flash'] ?? null;
         unset($_SESSION['community_flash']);
+        // Besuch vermerken (`last_seen_at`, Tor der Forum-Abos; Audit AP-11 INFO-5): nur Leseseiten im Lesebereich, wo die Statistikzeile
+        // des Mitglieds schon gemerkt ist. Geschrieben wird höchstens einmal je SEEN_INTERVAL (`touchSeen()` liest den Stand vorher).
+        if ($status === 200 && in_array($view, self::SEEN_VIEWS, true) && ReadScope::active()) {
+            $viewer = $this->viewerId();
+            if ($viewer !== null) {
+                ReadStateService::instance()->touchSeen($viewer);
+            }
+        }
         if (self::$sink !== null) {
             (self::$sink)($view, $vars, $meta, $status);
 

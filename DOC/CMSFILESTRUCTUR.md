@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | CMSFILESTRUCTUR
-> **Stand:** 2026-11-23 | **Version:** 4.2.0 | **Status:** Stable | **Schema:** v27
+> **Stand:** 2026-12-13 | **Version:** 4.2.21 | **Status:** Stable | **Schema:** v27
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -61,7 +61,7 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 | `CMS/lang/` | 2 |
 | `CMS/views/` | 30 |
 | `CMS/assets/css/` | 38 stylesheets |
-| `CMS/assets/js/` | 61 scripts + 28 ES modules (`admin-shell/`, `captcha/`, `community/`, `editor-blocks/`, `member/`, `post-editor/`) |
+| `CMS/assets/js/` | 63 scripts + 28 ES modules (`admin-shell/`, `captcha/`, `community/`, `editor-blocks/`, `member/`, `post-editor/`) |
 
 ---
 
@@ -161,7 +161,7 @@ Root-Klassen in `CMS/core/`:
 - `ThemeManager.php`
 - `Totp.php`
 - `VendorRegistry.php`
-- `Version.php` (`CURRENT = '4.2.0'`)
+- `Version.php` (`CURRENT = '4.2.21'`)
 - `WP_Error.php`
 
 Subdirectories:
@@ -370,6 +370,7 @@ Das einzige installierte Runtime-Theme in diesem Baum ist `cms-default`.
 
 ### JavaScript (`CMS/assets/js/`)
 
+- `a11y-scroll-regions.js`
 - `admin-ai-services.js`
 - `admin-batch-runner.js`
 - `admin-comments.js`
@@ -418,6 +419,7 @@ Das einzige installierte Runtime-Theme in diesem Baum ist `cms-default`.
 - `admin.js`
 - `cms-analytics.js`
 - `cms-csp-runtime.js`
+- `cms-embed-consent.js`
 - `cms-inline-actions.js`
 - `cookieconsent-init.js`
 - `downloads.js`

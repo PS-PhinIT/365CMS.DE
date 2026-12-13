@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Backup & Restore
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.0 | **Status:** Stable
+> **Stand:** 2026-11-23 | **Version:** 4.2.21 | **Status:** Stable
 > **Route:** `/admin/backups` (Alt-Route `/admin/backup` leitet um) | **Capability:** `manage_settings` oder `manage_system` | **CSRF-Aktion:** `admin_backups`
 
 ## English (summary)
@@ -102,7 +102,7 @@ Vor 4.0.0 lagen die Grenzen bei 5000 Einträgen und 512 MB; größere Archive, d
 Seite **Backup-Einstellungen** (`/admin/backup-settings`, Menü *Einstellungen*; Link auch auf `/admin/backups`):
 
 - **Verschlüsselung** neuer Backups (derselbe Schalter wie auf der Backup-Seite, mit Audit-Eintrag).
-- **Offsite-Ziel (S3-kompatibel):** AWS S3, Cloudflare R2, Hetzner Object Storage, MinIO u. a. Felder: Endpunkt (nur Host), Region, Bucket, Präfix, Zugangsschlüssel, geheimer Schlüssel (verschlüsselt gespeichert, nur schreibbar, leer lassen behält ihn), Path-Style, Teilgröße (5–64 MB), Speicherklasse, Aufbewahrung offsite („letzte N“ und/oder „nicht älter als D Tage“, 0 = aus). Für MinIO im eigenen Netz lassen sich genau dieser private Host und, nur dann. HTTP freigeben.
+- **Offsite-Ziel (S3-kompatibel):** AWS S3, Cloudflare R2, Hetzner Object Storage, MinIO u. a. Felder: Endpunkt (nur Host), Region, Bucket, Präfix, Zugangsschlüssel, geheimer Schlüssel (verschlüsselt gespeichert, nur schreibbar, leer lassen behält ihn), Path-Style, Teilgröße (5–64 MB), Speicherklasse, Aufbewahrung offsite („letzte N“ und/oder „nicht älter als D Tage“, 0 = aus). Für MinIO im eigenen Netz lassen sich genau dieser private Host und nur dann auch HTTP freigeben. Die Aufbewahrung richtet sich nach dem Zeitpunkt im Backup-Namen; ein später nachgeholtes älteres Backup verdrängt deshalb nicht das neueste.
 - **Verbindung prüfen:** schreibt, liest (HEAD) und löscht ein Testobjekt.
 - **Offsite-Status** je Backup (gesichert, läuft, fehlgeschlagen mit Grund, entfernt) und „Jetzt offsite kopieren“.
 - Recht: Lesen mit `manage_settings`/`manage_system`, Ändern, Prüfen und Hochladen zusätzlich `backups.offsite` (Admins haben es).
@@ -111,7 +111,7 @@ Ablauf: Nach jedem erfolgreichen Backup (Hook `cms_backup_created`) werden die *
 
 ### Externe Ziele (Service-API, älter)
 
-`BackupService` bietet weiterhin `emailDatabaseBackup($email)` (SQL per E-Mail) und `uploadToS3($pfad, $s3Config)` (AWS-SDK oder REST, max. 25 MB). Für Offsite-Kopien dient der oben beschriebene Weg.
+`BackupService` bietet weiterhin `uploadToS3($pfad, $s3Config)` (REST, max. 25 MB), ohne Oberfläche und ohne Cron. Für Offsite-Kopien dient der oben beschriebene Weg. Die frühere Methode `emailDatabaseBackup($email)` ist seit 4.2.12 entfernt: Ein Datenbank-Dump per E-Mail läge unverschlüsselt in einem fremden Postfach, überschreitet schnell die Anhanggrenzen der Mailserver, und bei aktiver Mail-Warteschlange wurde die Sicherung vor dem Versand gelöscht.
 
 ### Empfehlungen
 

@@ -456,12 +456,14 @@ class CMS_Importer_Admin
 
         [$file_path, $filename, $error] = $this->resolve_requested_import_file($_POST);
         if ($error !== null) {
+            // nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- JSON-Antwort mit Content-Type application/json
             echo json_encode(['success' => false, 'error' => $error]);
             exit;
         }
 
         [$message, $type, $result] = $this->process_xml_file($file_path, $filename, 'import');
 
+        // nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- JSON-Antwort mit Content-Type application/json
         echo json_encode($type === 'error'
             ? ['success' => false, 'error' => $message]
             : ['success' => true, 'message' => $message, 'result' => $result]);
@@ -482,12 +484,14 @@ class CMS_Importer_Admin
 
         [$file_path, $filename, $error] = $this->resolve_requested_import_file($_POST);
         if ($error !== null) {
+            // nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- JSON-Antwort mit Content-Type application/json
             echo json_encode(['success' => false, 'error' => $error]);
             exit;
         }
 
         [$message, $type, $result] = $this->process_xml_file($file_path, $filename, 'preview');
 
+        // nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- JSON-Antwort mit Content-Type application/json
         echo json_encode($type === 'error'
             ? ['success' => false, 'error' => $message]
             : ['success' => true, 'message' => $message, 'result' => $result]);
@@ -617,6 +621,7 @@ class CMS_Importer_Admin
 
         $format = strtolower((string) ($_GET['format'] ?? 'html'));
         $path = $this->get_report_path($log_id, $format);
+        // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename -- Pfad aus get_report_path() mit validate_report_path() (Berichtsverzeichnis, feste Endung)
         if (!$path || !file_exists($path)) {
             http_response_code(404);
             echo 'Bericht nicht gefunden.';
@@ -635,7 +640,9 @@ class CMS_Importer_Admin
             header('Content-Security-Policy: sandbox; default-src \'none\'; style-src \'unsafe-inline\'; img-src data:');
         }
         header('X-Content-Type-Options: nosniff');
+        // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename -- Pfad aus get_report_path() mit validate_report_path() (Berichtsverzeichnis, feste Endung)
         header('Content-Length: ' . filesize($path));
+        // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename -- Pfad aus get_report_path() mit validate_report_path() (Berichtsverzeichnis, feste Endung)
         readfile($path);
         exit;
     }

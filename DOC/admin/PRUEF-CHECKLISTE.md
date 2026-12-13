@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Prüf-Checkliste
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.0 | **Status:** Stable
+> **Stand:** 2026-11-23 | **Version:** 4.2.21 | **Status:** Stable
 
 ## English (summary)
 

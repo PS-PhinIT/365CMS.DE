@@ -1019,6 +1019,11 @@
             return appendNormalizedTunes(block, normalizedBlock);
         }
 
+        if (type === 'embed') {
+            normalizedBlock = { type: type, data: normalizeEmbedData(data) };
+            return appendNormalizedTunes(block, normalizedBlock);
+        }
+
         if (type === 'mediaText') {
             normalizedBlock = { type: type, data: normalizeMediaTextData(data) };
             return appendNormalizedTunes(block, normalizedBlock);
@@ -2131,6 +2136,12 @@
                 return;
             }
 
+            // Audit 4.2.0 (AP-16.3): Ein eingefügter Link zu YouTube, Vimeo, Google Maps usw. wird zum Embed-Block. Editor.js
+            // erkennt das über die Muster des Embed-Tools; der Absatz darf den Link dafür nicht selbst als Text einsetzen.
+            if (html === '' && isEmbedServiceUrl(text)) {
+                return;
+            }
+
             var clipboardBlocks = parseCmsBlockClipboardText(text);
             if (clipboardBlocks.length > 0 && insertEditorBlocksFromPaste(api, editable, clipboardBlocks, false)) {
                 event.preventDefault();
@@ -2994,6 +3005,7 @@
             optionsPanel.dataset.cmsEditorUi = 'true';
             optionsPanel.dataset.mutationFree = 'true';
             upload.accept = 'image/*';
+            upload.setAttribute('aria-label', 'Bilddatei hochladen');
             upload.disabled = this.readOnly;
             libraryButton.type = 'button';
             libraryButton.disabled = this.readOnly;
@@ -3397,6 +3409,7 @@
             controls.dataset.cmsEditorUi = 'true';
             controls.dataset.mutationFree = 'true';
             upload.accept = 'image/*';
+            upload.setAttribute('aria-label', 'Bilddateien für die Galerie hochladen');
             upload.multiple = true;
             upload.disabled = this.readOnly;
             libraryButton.type = 'button';
@@ -3866,6 +3879,7 @@
             controls.dataset.cmsEditorUi = 'true';
             controls.dataset.mutationFree = 'true';
             upload.accept = 'image/*';
+            upload.setAttribute('aria-label', 'Bilddatei hochladen');
             upload.disabled = this.readOnly;
             libraryButton.type = 'button';
             libraryButton.disabled = this.readOnly;
@@ -4499,6 +4513,7 @@
             options.dataset.cmsEditorUi = 'true';
             options.dataset.mutationFree = 'true';
             variant.className = 'form-select form-select-sm cms-editorjs-warning__variant';
+            variant.setAttribute('aria-label', 'Art der Hinweisbox');
             variant.disabled = this.readOnly;
             [
                 ['info', 'Info'],
@@ -4583,6 +4598,7 @@
         render() {
             var textarea = document.createElement('textarea');
             textarea.className = 'form-control font-monospace cms-editorjs-code-textarea';
+            textarea.setAttribute('aria-label', 'Code');
             textarea.rows = 1;
             textarea.value = this.data.code || '';
             textarea.readOnly = this.readOnly;
@@ -5131,6 +5147,45 @@
         return stripped;
     }
 
+    /**
+     * Audit 4.2.0 (AP-16.3/AP-17 INFO-4): Die Website bettet nur YouTube (youtube-nocookie.com), Vimeo (dnt=1) und Google
+     * Maps ein (Services\EditorJs\EmbedConsent); frame-src der CSP erlaubt genau diese Hosts. Die Editor-Vorschau nutzt
+     * dieselben Adressen. Für andere Dienste zeigt die Vorschau einen Hinweis statt eines iframes, das die CSP blockieren würde
+     * (auf der Website erscheinen sie als Link).
+     */
+    var CMS_EMBED_FRAME_SERVICES = { youtube: true, vimeo: true, gmaps: true };
+    var cmsEmbedToolClass = null;
+
+    function cmsPrivacyEmbedUrl(service, url) {
+        var value = String(url || '');
+        if (service === 'youtube') {
+            return value.replace(/^https:\/\/(?:www\.)?youtube\.com\/embed\//, 'https://www.youtube-nocookie.com/embed/');
+        }
+        if (service === 'vimeo' && /^https:\/\/player\.vimeo\.com\/video\//.test(value) && !/[?&]dnt=1(?:&|$)/.test(value)) {
+            return value + (value.indexOf('?') === -1 ? '?' : '&') + 'dnt=1';
+        }
+        return value;
+    }
+
+    function normalizeEmbedData(data) {
+        var normalized = Object.assign({}, data);
+        if (typeof normalized.embed === 'string' && typeof normalized.service === 'string') {
+            normalized.embed = cmsPrivacyEmbedUrl(normalized.service, normalized.embed);
+        }
+        return normalized;
+    }
+
+    function isEmbedServiceUrl(text) {
+        var value = String(text || '').trim();
+        var services = cmsEmbedToolClass && cmsEmbedToolClass.services && typeof cmsEmbedToolClass.services === 'object' ? cmsEmbedToolClass.services : null;
+        if (!services || value === '' || /\s/.test(value) || value.length > 2000) {
+            return false;
+        }
+        return Object.keys(services).some(function (key) {
+            return services[key] && services[key].regex instanceof RegExp && services[key].regex.test(value);
+        });
+    }
+
     function patchEmbedServiceTemplates(embedClass) {
         if (embedClass.__cmsTemplatesPatched || typeof embedClass.prepare !== 'function') {
             return;
@@ -5141,7 +5196,15 @@
             var result = originalPrepare.apply(this, arguments);
             var services = embedClass.services && typeof embedClass.services === 'object' ? embedClass.services : {};
             Object.keys(services).forEach(function (key) {
-                if (services[key] && typeof services[key].html === 'string') {
+                if (!services[key]) {
+                    return;
+                }
+                if (typeof services[key].embedUrl === 'string') {
+                    services[key].embedUrl = cmsPrivacyEmbedUrl(key, services[key].embedUrl);
+                }
+                if (!CMS_EMBED_FRAME_SERVICES[key]) {
+                    services[key].html = '<div class="cms-embed-preview-unavailable">Keine Vorschau: Auf der Website erscheint dieser Inhalt als Link zum Anbieter.</div>';
+                } else if (typeof services[key].html === 'string') {
                     services[key].html = embedTemplateWithoutInlineStyle(services[key].html);
                 }
             });
@@ -5149,6 +5212,7 @@
             return result;
         };
         embedClass.__cmsTemplatesPatched = true;
+        cmsEmbedToolClass = embedClass;
     }
 
     function tryResolveToolClass(toolName) {
@@ -5537,7 +5601,15 @@
                     vimeo: true,
                     twitter: true,
                     instagram: true,
-                    codepen: true
+                    codepen: true,
+                    // Audit 4.2.0 (AP-17, INFO-4): Einbettungslink aus Google Maps („Karte teilen“ → „Karte einbetten“).
+                    gmaps: {
+                        regex: /^https:\/\/www\.google\.com\/maps\/embed\?pb=([A-Za-z0-9!._~%:*+,;=@\/-]+)$/,
+                        embedUrl: 'https://www.google.com/maps/embed?pb=<%= remote_id %>',
+                        html: '<iframe height="450" frameborder="0" allowfullscreen></iframe>',
+                        height: 450,
+                        width: 600
+                    }
                 }
             }
         }, availableBlockTunes), false);

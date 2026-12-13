@@ -718,6 +718,16 @@ class Bootstrap
                 Services\CookieConsentService::getInstance()->render();
             }, 20);
 
+            // Audit 4.2.0 (AP-17, INFO-4): Zwei-Klick-Einbettungen laden das iframe erst nach Klick oder Einwilligung.
+            // Nur auf Seiten, deren Inhalt einen Platzhalter enthält; nach dem Consent-Banner (Priorität 20).
+            Hooks::addAction('body_end', static function (): void {
+                if (!Services\EditorJs\EmbedConsent::hasRendered()) {
+                    return;
+                }
+
+                echo '<script src="' . htmlspecialchars(cms_asset_url('js/cms-embed-consent.js'), ENT_QUOTES, 'UTF-8') . '" defer></script>' . "\n";
+            }, 21);
+
             // Analytics: CSP nur für konfigurierte Anbieter öffnen, Loader lädt erst nach Einwilligung
             $analyticsCspReady = false;
             Hooks::addAction('cms_csp_prepare', static function () use (&$analyticsCspReady): void {

@@ -2,13 +2,13 @@
   "slug": "365cms-core",
   "name": "365CMS",
   "type": "core",
-  "version": "4.2.0",
+  "version": "4.2.21",
   "min_php": "8.4.1",
-  "released": "2026-11-23",
+  "released": "2026-12-13",
   "schema_version": "v27",
-  "download_url": "https://365cms.de/marketplace/core/365cms/365CMS-4.2.0-update.zip",
+  "download_url": "https://365cms.de/marketplace/core/365cms/365CMS-4.2.21-update.zip",
   "changelog_url": "https://raw.githubusercontent.com/PS-PhinIT/365CMS.DE/main/Changelog.md",
-  "checksum_sha256": "2f8d4319684c452991bca1aa96e43ebeee7899c92b7f67e52a0c4d24000e512c",
-  "notes": "WICHTIG beim Update von 3.5.x: Der Updater von 3.5.x ersetzt die Ordner plugins/ und themes/ vollständig – nachinstallierte Plugins und eigene Themes vorher sichern und danach wieder hochladen (ab 4.0.0 bleiben sie erhalten); die Daten der Plugins cms-contact, cms-downloads, cms-feed, cms-newsletter und cms-knowledgebase werden automatisch in den Core übernommen. Release 4.2.0 (23.11.2026): neues Kernmodul Community (Forum unter /forum, abschaltbar, löst das Plugin cms-forum ab; Schema v27 mit den Tabellen des Moduls), lokaler Captcha-Dienst des Core (Proof-of-Work, Bild, Rechenaufgabe) für Community-Formulare, Formulare der Antispam-Stufe hoch und die Registrierung, Weiterleitungen im Admin mit 250 Einträgen je Seite. Nach dem Update unter Admin > Updates das Datenbank-Update auf v27 ausführen. Rollen: subscriber, contributor und eigene Rollen erhalten community.view und community.participate nicht automatisch (unter Benutzer > Rollen vergeben); die Rolle moderator ist neu. Stand die Entra-Standardrolle auf einer eigenen Rolle moderator, gilt ab 4.2.0 member. Das Theme cms-phinit bringt die Theme-Anbindung selbst mit.",
-  "critical": false
+  "checksum_sha256": "967e50f581fc691680bcce239ee17681fa175eb5c6c238abbc4fe63f89b1d494",
+  "notes": "WICHTIG beim Update von 3.5.x: Der Updater von 3.5.x ersetzt die Ordner plugins/ und themes/ vollständig – nachinstallierte Plugins und eigene Themes vorher sichern und danach wieder hochladen (ab 4.0.0 bleiben sie erhalten); die Daten der Plugins cms-contact, cms-downloads, cms-feed, cms-newsletter und cms-knowledgebase werden automatisch in den Core übernommen. Release 4.2.21 (13.12.2026): Abschluss der 4.2.x-Linie: enthält 4.2.1 bis 4.2.20 (Korrekturen aus dem Audit von 4.2.0: Anmeldung, Rechte, Eingaben, Header, Uploads, Sicherungen, Zahlungen, Update-Installation, Datenschutz, Barrierefreiheit, Leistung) und den Editor.js-Block „Zeitleiste“. Keine Schemaänderung (v27); nach dem Update Admin > Updates einmal öffnen, die Schema-Prüfung legt fehlende Indizes an. Rechtstexte werden mit Editor.js bearbeitet; Speichern und Veröffentlichen verlangen den Haken „Rechtstexte geprüft“, der frühere Hinweis „Technische Vorlage – bitte prüfen“ wird beim ersten Öffnen von Rechtliches > Rechtstexte entfernt. Einbettungen (YouTube, Vimeo, Google Maps) laden erst nach Klick oder Einwilligung in „Externe Medien“. Das Paket ist nicht signiert; geprüft wird die SHA-256-Prüfsumme.",
+  "critical": true
 }

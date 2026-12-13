@@ -1,7 +1,7 @@
 {
   "name": "Meridian CMS Default",
   "slug": "cms-default",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "author": "PHINIT.DE / Andreas Hepp",
   "description": "Das offizielle CMS-Default Theme – editorial, klar, charakterstark. Warm Off-White + Near-Black + Deep Amber. Ideal für Blogs, Magazine und Wissensportale.",
   "tags": ["editorial", "magazine", "blog", "responsive", "cms", "default"],
@@ -616,43 +616,6 @@
           "type": "text",
           "default": "Jetzt abonnieren →",
           "description": "Text des Anmelde-Buttons"
-        }
-      }
-    },
-
-    "contact": {
-      "label": "Kontaktseite",
-      "description": "Einstellungen für die Kontaktseite (/contact).",
-      "settings": {
-        "contact_email": {
-          "label": "Empfänger-E-Mail",
-          "type": "text",
-          "default": "",
-          "description": "E-Mail-Adresse, an die Kontaktformulare gesendet werden"
-        },
-        "contact_email_display": {
-          "label": "Angezeigte E-Mail",
-          "type": "text",
-          "default": "",
-          "description": "Öffentlich angezeigte Kontakt-E-Mail (kann von Empfänger-Mail abweichen)"
-        },
-        "contact_phone": {
-          "label": "Telefonnummer",
-          "type": "text",
-          "default": "",
-          "description": "Telefonnummer in der Kontakt-Info-Box"
-        },
-        "contact_address": {
-          "label": "Adresse",
-          "type": "textarea",
-          "default": "",
-          "description": "Postalische Adresse (mehrzeilig möglich)"
-        },
-        "contact_hours": {
-          "label": "Erreichbarkeit",
-          "type": "textarea",
-          "default": "",
-          "description": "Erreichbarkeitszeiten, z.B. Mo–Fr 9–17 Uhr"
         }
       }
     }

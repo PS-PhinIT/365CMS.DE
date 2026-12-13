@@ -380,6 +380,24 @@ T::run('Aufbewahrung', static function (): void {
     $second = $f['service']->applyRetention();
     T::same(['full_backup_3'], $second['deleted'], 'zuletzt erfolgreich hochgeladenes Backup bleibt, obwohl es zu alt ist');
     T::check(isset($f['fake']->objects['/backups/site-a/full_backup_2/manifest.json']), 'Objekte des geschützten Backups vorhanden');
+
+    // TMP-AP06-3: Ein älteres Backup, das der Cron nach dem neuesten nachholt, hat die jüngste Änderungszeit beim Ziel.
+    T::same(mktime(2, 0, 0, 12, 15, 2026), O::nameTimestamp('full_backup_2026-12-15_02-00-00'), 'Zeit aus dem Backup-Namen (Ortszeit)');
+    T::same(null, O::nameTimestamp('full_backup_2026-13-15_02-00-00'), 'ungültiges Datum im Namen: keine Zeit');
+    T::same(null, O::nameTimestamp('full_backup_x'), 'Name ohne Zeit: keine Zeit');
+    $g = s3Fixture();
+    $g['settings']['keep_last'] = '1';
+    foreach (['full_backup_2026-12-15_02-00-00' => '2026-12-15T01:00:01.000Z', 'full_backup_2026-12-11_02-00-00' => '2026-12-15T01:05:00.000Z'] as $name => $modified) {
+        s3MakeBackup($g['root'], $name);
+        $g['service']->uploadBackup($name);
+        foreach (['database.sql.gz.enc', 'files.zip.enc', 'manifest.json'] as $file) {
+            $g['fake']->modified['site-a/' . $name . '/' . $file] = $modified;
+        }
+    }
+    $g['db']->execute("UPDATE cms_backup_offsite_uploads SET uploaded_at = '2026-12-15 02:05:00' WHERE backup_name = 'full_backup_2026-12-11_02-00-00'");
+    $late = $g['service']->applyRetention();
+    T::same([], $late['deleted'], 'neuestes Backup bleibt, obwohl ein älteres später hochgeladen wurde (das nachgeholte ist geschützt)');
+    T::check(isset($g['fake']->objects['/backups/site-a/full_backup_2026-12-15_02-00-00/manifest.json']), 'Objekte des neuesten Backups vorhanden');
 });
 
 T::run('Verbindungstest', static function (): void {
@@ -462,6 +480,221 @@ T::run('AP-20 / 20.5: Zeitlimit des Standard-Transports richtet sich nach der Nu
     T::same([30], array_values(array_unique($limit('POST'))), 'Multipart-Beginn (POST ohne Nutzlast): 30 s');
     T::check(in_array(46, $put, true), 'Teil mit 1 MB: 46 s (30 s plus 1 s je 64 KB)', implode(', ', $put));
     T::check(in_array(S3Client::TIMEOUT_MAX, $put, true) && max($put ?: [0]) === 300, 'Teil mit 32 MB: weiterhin 300 s', implode(', ', $put));
+});
+
+/**
+ * Echtes S3-kompatibles Ziel (Audit 4.2.0, AP-06.7 und AP-18.4): läuft nur, wenn CMS_TEST_S3_ENDPOINT, CMS_TEST_S3_BUCKET,
+ * CMS_TEST_S3_ACCESS_KEY und CMS_TEST_S3_SECRET_KEY gesetzt sind (z. B. MinIO). Optional: CMS_TEST_S3_REGION,
+ * CMS_TEST_S3_PRIVATE=1 (Host im eigenen Netz freigeben), CMS_TEST_S3_HTTP=1 (ohne TLS), CMS_TEST_S3_VIRTUAL_HOST=1
+ * (Virtual-Host-Adressierung zusätzlich prüfen), CMS_TEST_S3_NODELETE_ACCESS_KEY/_SECRET_KEY (Konto ohne Löschrecht).
+ * Für ein Ziel mit eigener CA: php -d curl.cainfo=<ca.crt>. Alle Objekte liegen unter einem eigenen Präfix und werden
+ * am Ende gelöscht. Es laufen der echte Standard-Transport (CMS\Http\Client) und die echte SigV4-Signatur.
+ *
+ * @return array<string, string>|null
+ */
+function s3RealTarget(): ?array
+{
+    $env = static fn (string $name): string => trim((string) getenv($name));
+    if ($env('CMS_TEST_S3_ENDPOINT') === '' || $env('CMS_TEST_S3_BUCKET') === '' || $env('CMS_TEST_S3_ACCESS_KEY') === '' || $env('CMS_TEST_S3_SECRET_KEY') === '') {
+        return null;
+    }
+
+    return [
+        'enabled' => '1', 'endpoint' => $env('CMS_TEST_S3_ENDPOINT'), 'region' => $env('CMS_TEST_S3_REGION') ?: 'us-east-1',
+        'bucket' => $env('CMS_TEST_S3_BUCKET'), 'access_key' => $env('CMS_TEST_S3_ACCESS_KEY'), 'secret_key' => $env('CMS_TEST_S3_SECRET_KEY'),
+        'path_style' => '1', 'part_size_mb' => '5', 'allow_private_host' => $env('CMS_TEST_S3_PRIVATE') === '1' ? '1' : '0',
+        'insecure_http' => $env('CMS_TEST_S3_HTTP') === '1' ? '1' : '0', 'keep_last' => '0', 'keep_days' => '0',
+        'prefix' => 'cms-test-' . getmypid() . '-' . bin2hex(random_bytes(3)),
+    ];
+}
+
+/**
+ * Signierte Anfrage an das echte Ziel für Prüfungen, die der Client nicht anbietet (GET eines Objekts, offene Multipart-Uploads).
+ *
+ * @return array{success: bool, status: int, body: string}
+ */
+function s3RealRequest(S3Config $config, string $method, string $url): array
+{
+    $signed = Sig::sign($method, $url, [], Sig::EMPTY_PAYLOAD_HASH, gmdate('Ymd\THis\Z'), $config->region, 's3', $config->accessKey, $config->secretKey);
+    $headers = [];
+    foreach ($signed as $name => $value) {
+        if ($name !== 'host') {
+            $headers[] = $name . ': ' . $value;
+        }
+    }
+    $options = ['headers' => $headers, 'timeout' => 60, 'maxBytes' => 64 * 1024 * 1024];
+    if ($config->allowPrivateHost) {
+        $options['allowedPrivateHosts'] = [$config->hostname()];
+    }
+    $result = $method === 'DELETE' ? \CMS\Http\Client::getInstance()->delete($url, $options) : \CMS\Http\Client::getInstance()->get($url, $options);
+
+    return ['success' => !empty($result['success']), 'status' => (int) ($result['status'] ?? 0), 'body' => (string) ($result['body'] ?? '')];
+}
+
+T::run('AP-06.7 / AP-18.4: echtes S3-kompatibles Ziel (Standard-Transport, SigV4, Multipart, Liste, Aufbewahrung, Fehler)', static function (): void {
+    $target = s3RealTarget();
+    if ($target === null) {
+        T::info('übersprungen: CMS_TEST_S3_ENDPOINT/_BUCKET/_ACCESS_KEY/_SECRET_KEY nicht gesetzt');
+
+        return;
+    }
+    $config = S3Config::fromArray($target);
+    T::same([], $config->validate(), 'Konfiguration des echten Ziels gültig');
+    $client = new S3Client($config);
+    $prefix = $config->prefix;
+    $root = sys_get_temp_dir() . '/cms-s3-real-' . bin2hex(random_bytes(4)) . '/';
+    mkdir($root, 0700, true);
+    $db = s3Database();
+    $settings = new \ArrayObject($target);
+    $service = static fn (?S3Config $override = null): O => new O(
+        $db,
+        $root,
+        static fn (): array => $settings->getArrayCopy(),
+        static fn (S3Config $c): S3Client => new S3Client($override ?? $c)
+    );
+    $cleanup = static function () use ($client, $prefix): void {
+        $listing = $client->listAll($prefix, 20);
+        foreach ($listing['keys'] as $object) {
+            $client->deleteObject($object['key']);
+        }
+    };
+
+    try {
+        // Verbindungstest: schreiben, lesen, löschen; danach liegt nichts mehr unter dem Präfix.
+        $test = $service()->testConnection();
+        T::check(!empty($test['success']), 'Verbindungstest gegen das echte Ziel', (string) json_encode($test, JSON_UNESCAPED_UNICODE));
+        T::same([], $client->listAll($prefix)['keys'], 'Testobjekt des Verbindungstests wieder entfernt');
+
+        // Signatur: falscher geheimer Schlüssel, unbekannter Zugangsschlüssel, Uhr außerhalb des Fensters, unbekannter Bucket.
+        $file = tempnam(sys_get_temp_dir(), 's3r');
+        file_put_contents($file, 'signiert');
+        $wrongSecret = (new S3Client(S3Config::fromArray(['secret_key' => 'falsch-' . $target['secret_key']] + $target)))->putObject($prefix . 'x.txt', $file);
+        T::check(empty($wrongSecret['success']) && str_contains((string) $wrongSecret['error'], 'SignatureDoesNotMatch'), 'falscher geheimer Schlüssel: SignatureDoesNotMatch', (string) ($wrongSecret['error'] ?? ''));
+        T::check(!str_contains((string) $wrongSecret['error'], $target['secret_key']), 'Fehlertext ohne geheimen Schlüssel');
+        $wrongKey = (new S3Client(S3Config::fromArray(['access_key' => 'UNBEKANNT' . bin2hex(random_bytes(4))] + $target)))->putObject($prefix . 'x.txt', $file);
+        T::check(empty($wrongKey['success']) && str_contains((string) $wrongKey['error'], 'InvalidAccessKeyId'), 'unbekannter Zugangsschlüssel: InvalidAccessKeyId', (string) ($wrongKey['error'] ?? ''));
+        $skewed = (new S3Client($config, null, static fn (): int => time() - 3600))->putObject($prefix . 'x.txt', $file);
+        T::check(empty($skewed['success']) && str_contains((string) $skewed['error'], 'RequestTimeTooSkewed'), 'Uhr eine Stunde zurück: RequestTimeTooSkewed', (string) ($skewed['error'] ?? ''));
+        $noBucket = (new S3Client(S3Config::fromArray(['bucket' => 'cms-fehlt-' . bin2hex(random_bytes(3))] + $target)))->putObject($prefix . 'x.txt', $file);
+        T::check(empty($noBucket['success']) && preg_match('/NoSuchBucket|AccessDenied/', (string) $noBucket['error']) === 1, 'unbekannter Bucket: NoSuchBucket bzw. AccessDenied (Konto nur für den eigenen Bucket)', (string) ($noBucket['error'] ?? ''));
+        T::same([], $client->listAll($prefix)['keys'], 'keine Anfrage mit falscher Signatur hat ein Objekt angelegt');
+        $refused = (new S3Client(S3Config::fromArray(['endpoint' => '127.0.0.1:1', 'allow_private_host' => '1'] + $target)))->putObject($prefix . 'x.txt', $file);
+        T::same('Speicher nicht erreichbar.', $refused['error'] ?? null, 'Verbindung verweigert: allgemeine Meldung');
+        @unlink($file);
+
+        // Upload über den Offsite-Dienst: kleines Objekt per PUT, 12 MB als Multipart (Teilgröße 5 MB), Manifest zuletzt.
+        s3MakeBackup($root, 'full_backup_2026-12-12_02-00-00', true, 12 * 1024 * 1024);
+        $upload = $service()->uploadBackup('full_backup_2026-12-12_02-00-00');
+        T::check(!empty($upload['success']) && $upload['files'] === 3, 'verschlüsseltes Backup mit Multipart-Datei hochgeladen', (string) json_encode($upload, JSON_UNESCAPED_UNICODE));
+        $listing = $client->listAll($prefix . 'full_backup_2026-12-12_02-00-00/');
+        $sizes = array_column($listing['keys'], 'size', 'key');
+        T::same(filesize($root . 'full_backup_2026-12-12_02-00-00/files.zip.enc'), $sizes[$prefix . 'full_backup_2026-12-12_02-00-00/files.zip.enc'] ?? null, 'Multipart-Objekt hat die Größe der lokalen Datei');
+        foreach (['database.sql.gz.enc', 'files.zip.enc', 'manifest.json'] as $name) {
+            $get = s3RealRequest($config, 'GET', $config->objectUrl($prefix . 'full_backup_2026-12-12_02-00-00/' . $name));
+            T::check($get['success'] && hash('sha256', $get['body']) === hash_file('sha256', $root . 'full_backup_2026-12-12_02-00-00/' . $name), $name . ': vom Ziel geladen byte-gleich');
+        }
+        T::same('uploaded', (string) $db->get_var("SELECT status FROM cms_backup_offsite_uploads WHERE backup_name = 'full_backup_2026-12-12_02-00-00'"), 'Status uploaded');
+        s3MakeBackup($root, 'full_backup_klartext', false);
+        T::check(empty($service()->uploadBackup('full_backup_klartext')['success']) && $client->listAll($prefix . 'full_backup_klartext/')['keys'] === [], 'Klartext-Backup: nichts beim Ziel');
+
+        // Abgebrochener Multipart-Upload: Teil 2 wird nach dem Signieren verändert, der Speicher lehnt ihn ab (Prüfsumme);
+        // nach drei Versuchen bricht der Client ab, beim Ziel bleibt kein offener Upload und kein Objekt.
+        $default = (new \ReflectionProperty(S3Client::class, 'transport'))->getValue($client);
+        $tampering = new S3Client($config, static function (string $method, string $url, array $headers, ?string $body) use ($default): array {
+            if (str_contains($url, 'partNumber=2&') && $body !== null) {
+                $body[0] = $body[0] === 'x' ? 'y' : 'x';
+            }
+
+            return $default($method, $url, $headers, $body);
+        });
+        $big = tempnam(sys_get_temp_dir(), 's3r');
+        file_put_contents($big, str_repeat('a', 5 * 1024 * 1024) . str_repeat('b', 5 * 1024 * 1024) . 'cc');
+        $failed = $tampering->multipartUpload($prefix . 'abgebrochen.bin', $big, 'application/octet-stream', 5 * 1024 * 1024);
+        T::check(empty($failed['success']) && str_contains((string) $failed['error'], 'Teil 2'), 'veränderter Teil 2 wird vom Ziel abgelehnt');
+        $open = s3RealRequest($config, 'GET', $config->objectUrl('', 'uploads=&prefix=' . rawurlencode($prefix)));
+        T::check($open['success'] && !str_contains($open['body'], '<UploadId>'), 'kein offener Multipart-Upload beim Ziel (abort)', mb_substr($open['body'], 0, 300));
+        T::same(false, $client->headObject($prefix . 'abgebrochen.bin')['exists'], 'kein halbes Objekt');
+        @unlink($big);
+
+        // Auflisten über mehrere Seiten (ListObjectsV2 liefert höchstens 1000 Schlüssel je Seite).
+        $one = tempnam(sys_get_temp_dir(), 's3r');
+        file_put_contents($one, '1');
+        $put = 0;
+        for ($i = 0; $i < 1003; $i++) {
+            $put += !empty($client->putObject($prefix . 'seiten/' . sprintf('%04d', $i) . '.txt', $one, 'text/plain')['success']) ? 1 : 0;
+        }
+        @unlink($one);
+        $pages = $client->listAll($prefix . 'seiten/');
+        T::check($put === 1003 && $pages['success'] && count($pages['keys']) === 1003, 'ListObjectsV2 über zwei Seiten: 1003 Schlüssel', $put . ' / ' . count($pages['keys']));
+        T::same(1003, count(array_unique(array_column($pages['keys'], 'key'))), 'keine Doppelten zwischen den Seiten');
+        foreach ($pages['keys'] as $object) {
+            $client->deleteObject($object['key']);
+        }
+
+        // Aufbewahrung gegen das echte Ziel: letzte 2, fremdes Objekt unter dem Präfix bleibt, Status deleted.
+        foreach (['full_backup_2026-12-13_02-00-00', 'full_backup_2026-12-14_02-00-00'] as $name) {
+            sleep(1);
+            s3MakeBackup($root, $name);
+            T::check(!empty($service()->uploadBackup($name)['success']), $name . ' hochgeladen');
+        }
+        $foreign = tempnam(sys_get_temp_dir(), 's3r');
+        file_put_contents($foreign, 'fremd');
+        $client->putObject($prefix . 'fremde-daten/report.pdf', $foreign);
+        @unlink($foreign);
+        $settings['keep_last'] = '2';
+
+        // Konto ohne Löschrecht: Verbindungstest meldet es, Aufbewahrung löscht nichts und markiert nichts als gelöscht.
+        $noDeleteKey = trim((string) getenv('CMS_TEST_S3_NODELETE_ACCESS_KEY'));
+        $noDeleteSecret = trim((string) getenv('CMS_TEST_S3_NODELETE_SECRET_KEY'));
+        if ($noDeleteKey !== '' && $noDeleteSecret !== '') {
+            $limited = S3Config::fromArray(['access_key' => $noDeleteKey, 'secret_key' => $noDeleteSecret] + $settings->getArrayCopy());
+            $check = $service($limited)->testConnection();
+            T::check(empty($check['success']) && str_contains((string) ($check['error'] ?? ''), 'Löschrecht'), 'Konto ohne Löschrecht: Verbindungstest meldet fehlendes Löschrecht', (string) json_encode($check, JSON_UNESCAPED_UNICODE));
+            $before = array_column($client->listAll($prefix)['keys'], 'key');
+            $limitedRetention = $service($limited)->applyRetention();
+            T::same([], $limitedRetention['deleted'] ?? null, 'ohne Löschrecht: nichts als gelöscht gemeldet');
+            T::same($before, array_column($client->listAll($prefix)['keys'], 'key'), 'ohne Löschrecht: Objekte beim Ziel unverändert');
+            T::same('uploaded', (string) $db->get_var("SELECT status FROM cms_backup_offsite_uploads WHERE backup_name = 'full_backup_2026-12-12_02-00-00'"), 'ohne Löschrecht: Status bleibt uploaded');
+        } else {
+            T::info('Konto ohne Löschrecht nicht angegeben (CMS_TEST_S3_NODELETE_ACCESS_KEY/_SECRET_KEY)');
+        }
+
+        $retention = $service()->applyRetention();
+        T::same(['full_backup_2026-12-12_02-00-00'], $retention['deleted'] ?? null, 'letzte 2 bleiben, das älteste wird beim Ziel gelöscht');
+        T::same([], $client->listAll($prefix . 'full_backup_2026-12-12_02-00-00/')['keys'], 'alle Objekte des ältesten Backups entfernt (auch das Multipart-Objekt)');
+        T::check($client->headObject($prefix . 'fremde-daten/report.pdf')['exists'], 'fremdes Objekt unter dem Präfix bleibt');
+        T::same('deleted', (string) $db->get_var("SELECT status FROM cms_backup_offsite_uploads WHERE backup_name = 'full_backup_2026-12-12_02-00-00'"), 'Status deleted');
+
+        // Nachgeholter Upload eines älteren Backups (täglicher Cron nach dem neuen Backup): Maßgeblich ist die Zeit im
+        // Backup-Namen, nicht der Zeitpunkt des Hochladens. Das neueste Backup darf nicht gelöscht werden.
+        foreach (['full_backup_2026-12-15_02-00-00', 'full_backup_2026-12-11_02-00-00'] as $name) {
+            sleep(1);
+            s3MakeBackup($root, $name);
+            T::check(!empty($service()->uploadBackup($name)['success']), $name . ' hochgeladen (in dieser Reihenfolge)');
+        }
+        $settings['keep_last'] = '1';
+        $late = $service()->applyRetention();
+        T::check($client->headObject($prefix . 'full_backup_2026-12-15_02-00-00/manifest.json')['exists'], 'neuestes Backup bleibt offsite, obwohl ein älteres später hochgeladen wurde', (string) json_encode($late));
+        T::same(['full_backup_2026-12-14_02-00-00', 'full_backup_2026-12-13_02-00-00'], $late['deleted'] ?? null, 'Aufbewahrung ordnet nach der Zeit im Backup-Namen; das zuletzt hochgeladene bleibt geschützt');
+
+        // Virtual-Host-Adressierung (bucket.endpoint) mit demselben Ziel; braucht einen Hostnamen als Endpunkt,
+        // weil „bucket.127.0.0.1“ kein gültiger Name ist (lokal z. B. localhost mit MINIO_DOMAIN=localhost).
+        $vhEndpointHost = (string) parse_url('https://' . $target['endpoint'], PHP_URL_HOST);
+        if (trim((string) getenv('CMS_TEST_S3_VIRTUAL_HOST')) === '1' && filter_var($vhEndpointHost, FILTER_VALIDATE_IP) !== false) {
+            T::info('Virtual-Host-Adressierung übersprungen: Endpunkt ist eine IP-Adresse');
+        } elseif (trim((string) getenv('CMS_TEST_S3_VIRTUAL_HOST')) === '1') {
+            $virtual = S3Config::fromArray(['path_style' => '0'] + $target);
+            $vfile = tempnam(sys_get_temp_dir(), 's3r');
+            file_put_contents($vfile, 'virtual-host');
+            $vclient = new S3Client($virtual);
+            T::check(!empty($vclient->putObject($prefix . 'virtual.txt', $vfile, 'text/plain')['success']) && $vclient->headObject($prefix . 'virtual.txt')['exists'], 'Virtual-Host-Adressierung: PUT und HEAD', $virtual->objectUrl($prefix . 'virtual.txt'));
+            T::check(in_array($prefix . 'virtual.txt', array_column($vclient->listAll($prefix)['keys'], 'key'), true) && $vclient->deleteObject($prefix . 'virtual.txt'), 'Virtual-Host-Adressierung: Liste und DELETE');
+            @unlink($vfile);
+        }
+    } finally {
+        $cleanup();
+        T::same([], $client->listAll($prefix)['keys'], 'Präfix des Testlaufs beim Ziel leer');
+    }
 });
 
 T::run('Einbindung (Quelltext)', static function (): void {

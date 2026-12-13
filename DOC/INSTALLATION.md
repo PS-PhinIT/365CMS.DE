@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | INSTALLATION
-> **Stand:** 2026-11-23 | **Version:** 4.2.0 | **Status:** Stable | **Update:** 2026-11-23
+> **Stand:** 2026-11-23 | **Version:** 4.2.21 | **Status:** Stable | **Update:** 2026-11-23
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -360,13 +360,38 @@ The private cache area stays blocked except public CSS/JS produced by `AssetOpti
 
 Public uploads remain direct URLs. `.htaccess` blocks executable uploads and hidden files, but allows normal files under `uploads/`. Exception: `uploads/member/` (private member files, delivered only through `/media-file` with an owner check) and `uploads/import/` (importer sources) are blocked. Local FontManager fonts under `uploads/fonts/` set WOFF/WOFF2/TTF/OTF MIME types so browsers load them with `X-Content-Type-Options: nosniff`.
 
+Cross-origin loading: every response carries `Cross-Origin-Resource-Policy: same-site`. Public raster images under `uploads/` (PNG, JPEG, GIF, WebP, AVIF, ICO, BMP; not `uploads/member/`, not SVG) and the same images delivered inline via `/media-file` send `cross-origin`, so images in newsletters, webmail and the sandboxed mail preview in the admin load. HTML, SVG, PDF, scripts and all other files stay `same-site`.
+
+PHP-FPM (`proxy_fcgi`): enable `mod_rewrite`, `mod_headers`, `mod_setenvif`, `mod_proxy_fcgi` (optional `mod_expires`, `mod_deflate`/`mod_brotli`) and hand `.php` files to the pool in the virtual host, for example:
+
+```apache
+<Directory /var/www/365cms/CMS>
+    AllowOverride All
+    Require all granted
+</Directory>
+<FilesMatch "\.php$">
+    SetHandler "proxy:unix:/run/php/php8.4-fpm.sock|fcgi://localhost"
+</FilesMatch>
+ServerTokens Prod
+ServerSignature Off
+```
+
+- The CMS sets the security headers per route (for example `X-Frame-Options: SAMEORIGIN` for the newsletter preview and the feed embed page, `Referrer-Policy: no-referrer` on pages with a token in the URL, a report-only CSP in debug mode). `.htaccess` only fills in missing values (`setifempty`). Do not add `Header always set` for `X-Frame-Options`, `Content-Security-Policy`, `Referrer-Policy` or `Cross-Origin-Resource-Policy` in the virtual host; it would replace these exceptions.
+- Apache does not pass the `Authorization` header to PHP-FPM. The shipped `.htaccess` forwards it, so Bearer tokens of the REST API work; if `.htaccess` is not evaluated, use `CGIPassAuth On` in the `<Directory>` block.
+- If PHP-FPM runs as a different user than Apache, Apache must still be able to read the files the CMS writes into `uploads/`. The CMS writes `uploads/.htaccess` and public media with mode `644`; with `640` Apache answers every upload with 403.
+- `Header unset Server` in `.htaccess` cannot remove the server banner; `ServerTokens Prod` belongs in the server configuration.
+
 ### Nginx
 
-Unknown paths must reach `index.php`:
+Unknown paths must reach `index.php`. The admin and member areas always go through the router, as `RewriteRule ^admin/` and `^member/` do in `.htaccess`; otherwise nginx runs `admin/index.php` directly for `/admin/` (empty page) and answers `/member/` with 403:
 
 ```nginx
 location / {
     try_files $uri $uri/ /index.php?$query_string;
+}
+
+location ~ ^/(?:admin|member)(?:/|$) {
+    rewrite ^ /index.php last;
 }
 ```
 
@@ -374,8 +399,9 @@ Do not serve `config/`, `logs/`, `cache/`, `backups/`, `private/` or `core/` as 
 
 ```nginx
 # Private runtime paths, bundled libraries and installer internals
-location ~ ^/cache/optimized-assets/[a-f0-9]{24}\.min\.(?:css|js)$ { try_files $uri =404; }
+location ~ "^/cache/optimized-assets/[a-f0-9]{24}\.min\.(?:css|js)$" { try_files $uri =404; }
 location ~ ^/(?:config|core|logs|backups|cache|private|vendor)(?:/|$) { return 403; }
+location ~* ^/(?:config\.php|composer\.(?:json|lock)|package(?:-lock)?\.json|phpunit\.xml(?:\.dist)?|README(?:\.md)?|Changelog(?:_old)?\.md)$ { return 403; }
 location ~ ^/install/.+\.php$ { return 403; }
 location ~ /\.(?!well-known/) { return 403; }
 location ~ (?:\.(?:bak|old|orig|save|swp|swo|tmp|dist)|~)$ { return 403; }
@@ -384,21 +410,30 @@ location ~ (?:\.(?:bak|old|orig|save|swp|swo|tmp|dist)|~)$ { return 403; }
 location ~ ^/uploads/(?:member|import)(?:/|$) { return 403; }
 location ~ ^/plugins/cms-importer/(?:reports|wp_import|wp_import_files)(?:/|$) { return 403; }
 
-# Never execute scripts from uploads or asset folders
-location ~ ^/(?:uploads|assets)/.*\.(?:php[0-9]?|phtml|phar)$ { return 403; }
+# Never execute scripts from uploads or asset folders; library metadata under assets/ stays private (as in .htaccess)
+location ~* ^/(?:uploads|assets)/.*\.(?:php[0-9]?|phtml|phar)$ { return 403; }
+location ~* ^/assets/.*\.(?:inc|ser|json|lock|md|dist|neon|ya?ml|xml|scss|sh)$ { return 403; }
 ```
 
 Missing static files under `assets/`, `themes/`, `plugins/` and `uploads/` are answered by `.htaccess` with a plain 404 (since 3.5.0), so bot scans for old asset URLs no longer boot the CMS. Nginx equivalent (place after the blocking rules above):
 
 ```nginx
-location ~* ^/(?:assets|themes|plugins|uploads)/.+\.(?:css|js|mjs|map|png|jpe?g|gif|webp|avif|svg|ico|bmp|woff2?|ttf|otf|eot|mp4|webm|mp3|ogg|wav|pdf|zip)$ {
+location ~* ^/(?:assets|themes|plugins)/.+\.(?:css|js|mjs|map|png|jpe?g|gif|webp|avif|svg|ico|bmp|woff2?|ttf|otf|eot|mp4|webm|mp3|ogg|wav|pdf|zip)$ {
     try_files $uri =404;
+    add_header X-Content-Type-Options "nosniff" always;
+}
+
+# Uploads: only existing files, no MIME sniffing, no scripts (headers of .htaccess / uploads/.htaccess)
+location ~ ^/uploads/ {
+    try_files $uri =404;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'" always;
 }
 ```
 
-Nginx evaluates regex locations in order: keep these rules above your `location ~ \.php$` FastCGI handler and the `cache/optimized-assets` rule before the generic private-path rule.
+Nginx evaluates regex locations in order: keep these rules above your `location ~ \.php$` FastCGI handler and the `cache/optimized-assets` rule before the generic private-path rule. A regular expression containing `{` or `}` must be quoted, otherwise `nginx -t` rejects the configuration. Static files get no security headers from 365CMS (only PHP responses do), so the upload location sets `nosniff` and a Content Security Policy without scripts itself, as `.htaccess` does on Apache.
 
-Compression and browser caching: on Apache, `.htaccess` enables Brotli/Deflate and sets `Cache-Control`/`Expires`. Nginx ignores both, and stock Nginx compresses only `text/html` and sends no `Cache-Control` for static files. Without the following rules `style.css` is sent as about 97 KB instead of about 17 KB, and every page view revalidates each asset. Put the compression directives in the `server` (or `http`) block and use the two cache locations in place of the single `try_files $uri =404;` location above:
+Compression and browser caching: on Apache, `.htaccess` enables Brotli/Deflate and sets `Cache-Control`/`Expires`. Nginx ignores both, and stock Nginx compresses only `text/html` and sends no `Cache-Control` for static files. Without the following rules `style.css` is sent as about 97 KB instead of about 17 KB, and every page view revalidates each asset. Put the compression directives in the `server` (or `http`) block and use the two cache locations in place of the `assets|themes|plugins` location above; the uploads cache location goes before the general `^/uploads/` location:
 
 ```nginx
 gzip on;
@@ -415,12 +450,34 @@ location ~* ^/(?:assets|themes|plugins)/.+\.(?:css|js|mjs|map|png|jpe?g|gif|webp
     try_files $uri =404;
     expires 1y;
     add_header Cache-Control "public, max-age=31536000, immutable" always;
+    add_header X-Content-Type-Options "nosniff" always;
 }
 
 # Uploads keep their URL when a file is replaced: short lifetime, never immutable.
-location ~* ^/uploads/.+\.(?:png|jpe?g|gif|webp|avif|svg|ico|bmp|woff2?|ttf|otf|eot|mp4|webm|mp3|ogg|wav|pdf|zip|css|js)$ {
+# Public raster images may be loaded by other sites (newsletters, webmail): CORP cross-origin.
+location ~* ^/uploads/.+\.(?:png|jpe?g|gif|webp|avif|ico|bmp)$ {
     try_files $uri =404;
     add_header Cache-Control "public, max-age=86400, stale-while-revalidate=604800" always;
+    add_header Cross-Origin-Resource-Policy "cross-origin" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'" always;
+}
+# Self-hosted FontManager fonts: usable from other origins, as in .htaccess.
+location ~* ^/uploads/fonts/.+\.(?:css|woff2?|ttf|otf)$ {
+    try_files $uri =404;
+    add_header Cache-Control "public, max-age=86400, stale-while-revalidate=604800" always;
+    add_header Access-Control-Allow-Origin "*" always;
+    add_header Cross-Origin-Resource-Policy "cross-origin" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'" always;
+}
+# All other uploads (SVG, PDF, media, archives, CSS/JS): same site only.
+location ~* ^/uploads/.+\.(?:svg|woff2?|ttf|otf|eot|mp4|webm|mp3|ogg|wav|pdf|zip|css|js)$ {
+    try_files $uri =404;
+    add_header Cache-Control "public, max-age=86400, stale-while-revalidate=604800" always;
+    add_header Cross-Origin-Resource-Policy "same-site" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'" always;
 }
 ```
 
@@ -442,13 +499,38 @@ Der private Cache bleibt gesperrt, ausgenommen öffentliche CSS-/JS-Dateien von 
 
 Öffentliche Uploads bleiben direkte URLs. Die `.htaccess` blockiert ausführbare Uploads und versteckte Dateien, lässt normale Dateien unter `uploads/` aber durch. Ausnahme: `uploads/member/` (private Mitglieder-Dateien, nur über `/media-file` mit Besitzerprüfung) und `uploads/import/` (Importer-Quellen) sind gesperrt. Für lokale FontManager-Schriften unter `uploads/fonts/` werden WOFF/WOFF2/TTF/OTF-MIME-Typen gesetzt, damit Browser sie auch mit `X-Content-Type-Options: nosniff` laden.
 
+Laden von fremden Websites: Jede Antwort trägt `Cross-Origin-Resource-Policy: same-site`. Öffentliche Rasterbilder unter `uploads/` (PNG, JPEG, GIF, WebP, AVIF, ICO, BMP; nicht `uploads/member/`, keine SVG) und dieselben Bilder über `/media-file` mit `disposition=inline` senden `cross-origin`, damit Bilder in Newslettern, im Webmail und in der sandboxed Mail-Vorschau des Admins laden. HTML, SVG, PDF, Skripte und alle übrigen Dateien bleiben `same-site`.
+
+PHP-FPM (`proxy_fcgi`): `mod_rewrite`, `mod_headers`, `mod_setenvif` und `mod_proxy_fcgi` aktivieren (optional `mod_expires`, `mod_deflate`/`mod_brotli`) und `.php`-Dateien im VirtualHost an den Pool übergeben, zum Beispiel:
+
+```apache
+<Directory /var/www/365cms/CMS>
+    AllowOverride All
+    Require all granted
+</Directory>
+<FilesMatch "\.php$">
+    SetHandler "proxy:unix:/run/php/php8.4-fpm.sock|fcgi://localhost"
+</FilesMatch>
+ServerTokens Prod
+ServerSignature Off
+```
+
+- Das CMS setzt die Sicherheits-Header je Route (zum Beispiel `X-Frame-Options: SAMEORIGIN` für die Newsletter-Vorschau und die Einbettungsseite des Feed-Aggregators, `Referrer-Policy: no-referrer` auf Seiten mit Token in der URL, im Debug-Modus eine CSP nur als Report-Only). Die `.htaccess` ergänzt nur fehlende Werte (`setifempty`). Im VirtualHost deshalb kein `Header always set` für `X-Frame-Options`, `Content-Security-Policy`, `Referrer-Policy` oder `Cross-Origin-Resource-Policy` ergänzen, weil es diese Ausnahmen ersetzt.
+- Apache reicht den `Authorization`-Kopf nicht an PHP-FPM weiter. Die ausgelieferte `.htaccess` übernimmt das, damit Bearer-Token der REST-API ankommen; wird die `.htaccess` nicht ausgewertet, `CGIPassAuth On` im `<Directory>`-Block setzen.
+- Läuft PHP-FPM unter einem anderen Benutzer als Apache, muss Apache die Dateien lesen können, die das CMS in `uploads/` schreibt. Das CMS schreibt `uploads/.htaccess` und öffentliche Medien mit `644`; bei `640` beantwortet Apache jeden Upload mit 403.
+- `Header unset Server` in der `.htaccess` entfernt die Serverkennung nicht; `ServerTokens Prod` gehört in die Serverkonfiguration.
+
 ### Nginx
 
-Unbekannte Pfade müssen bei `index.php` landen:
+Unbekannte Pfade müssen bei `index.php` landen. Admin- und Mitgliederbereich laufen immer über den Router, wie `RewriteRule ^admin/` und `^member/` in der `.htaccess`; sonst führt nginx für `/admin/` direkt `admin/index.php` aus (leere Seite) und beantwortet `/member/` mit 403:
 
 ```nginx
 location / {
     try_files $uri $uri/ /index.php?$query_string;
+}
+
+location ~ ^/(?:admin|member)(?:/|$) {
+    rewrite ^ /index.php last;
 }
 ```
 
@@ -456,8 +538,9 @@ location / {
 
 ```nginx
 # Private Runtime-Pfade, gebündelte Libraries und Installer-Interna
-location ~ ^/cache/optimized-assets/[a-f0-9]{24}\.min\.(?:css|js)$ { try_files $uri =404; }
+location ~ "^/cache/optimized-assets/[a-f0-9]{24}\.min\.(?:css|js)$" { try_files $uri =404; }
 location ~ ^/(?:config|core|logs|backups|cache|private|vendor)(?:/|$) { return 403; }
+location ~* ^/(?:config\.php|composer\.(?:json|lock)|package(?:-lock)?\.json|phpunit\.xml(?:\.dist)?|README(?:\.md)?|Changelog(?:_old)?\.md)$ { return 403; }
 location ~ ^/install/.+\.php$ { return 403; }
 location ~ /\.(?!well-known/) { return 403; }
 location ~ (?:\.(?:bak|old|orig|save|swp|swo|tmp|dist)|~)$ { return 403; }
@@ -466,21 +549,30 @@ location ~ (?:\.(?:bak|old|orig|save|swp|swo|tmp|dist)|~)$ { return 403; }
 location ~ ^/uploads/(?:member|import)(?:/|$) { return 403; }
 location ~ ^/plugins/cms-importer/(?:reports|wp_import|wp_import_files)(?:/|$) { return 403; }
 
-# Skripte aus uploads/ und assets/ nie ausführen
-location ~ ^/(?:uploads|assets)/.*\.(?:php[0-9]?|phtml|phar)$ { return 403; }
+# Skripte aus uploads/ und assets/ nie ausführen; Paket-Metadaten der Libraries unter assets/ nicht ausliefern (wie .htaccess)
+location ~* ^/(?:uploads|assets)/.*\.(?:php[0-9]?|phtml|phar)$ { return 403; }
+location ~* ^/assets/.*\.(?:inc|ser|json|lock|md|dist|neon|ya?ml|xml|scss|sh)$ { return 403; }
 ```
 
 Fehlende statische Dateien unter `assets/`, `themes/`, `plugins/` und `uploads/` beantwortet die `.htaccess` seit 3.5.0 direkt mit einer schlanken 404, damit Bot-Scans nach alten Asset-URLs nicht jedes Mal das CMS starten. Nginx-Gegenstück (nach den Sperrregeln oben einfügen):
 
 ```nginx
-location ~* ^/(?:assets|themes|plugins|uploads)/.+\.(?:css|js|mjs|map|png|jpe?g|gif|webp|avif|svg|ico|bmp|woff2?|ttf|otf|eot|mp4|webm|mp3|ogg|wav|pdf|zip)$ {
+location ~* ^/(?:assets|themes|plugins)/.+\.(?:css|js|mjs|map|png|jpe?g|gif|webp|avif|svg|ico|bmp|woff2?|ttf|otf|eot|mp4|webm|mp3|ogg|wav|pdf|zip)$ {
     try_files $uri =404;
+    add_header X-Content-Type-Options "nosniff" always;
+}
+
+# Uploads: nur vorhandene Dateien, kein MIME-Sniffing, keine Skripte (Header wie .htaccess bzw. uploads/.htaccess)
+location ~ ^/uploads/ {
+    try_files $uri =404;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'" always;
 }
 ```
 
-Nginx prüft Regex-Locations in Reihenfolge: Diese Regeln über dem `location ~ \.php$`-FastCGI-Handler platzieren und die `cache/optimized-assets`-Regel vor der allgemeinen Sperrregel.
+Nginx prüft Regex-Locations in Reihenfolge: Diese Regeln über dem `location ~ \.php$`-FastCGI-Handler platzieren und die `cache/optimized-assets`-Regel vor der allgemeinen Sperrregel. Reguläre Ausdrücke mit `{` oder `}` müssen in Anführungszeichen stehen, sonst lehnt `nginx -t` die Konfiguration ab. Statische Dateien erhalten keine Sicherheits-Header vom CMS (nur PHP-Antworten), deshalb setzt die Upload-Location `nosniff` und eine Content Security Policy ohne Skripte selbst, wie die `.htaccess` unter Apache.
 
-Komprimierung und Browser-Cache: Unter Apache aktiviert die `.htaccess` Brotli/Deflate und setzt `Cache-Control`/`Expires`. Nginx wertet beides nicht aus, und ein Standard-Nginx komprimiert nur `text/html` und sendet für statische Dateien kein `Cache-Control`. Ohne die folgenden Regeln geht `style.css` mit rund 97 KB statt rund 17 KB über die Leitung, und jeder Seitenaufruf prüft jedes Asset erneut. Die Komprimierung gehört in den `server`- (oder `http`-)Block, die beiden Cache-Locations ersetzen die einzelne `try_files $uri =404;`-Location oben:
+Komprimierung und Browser-Cache: Unter Apache aktiviert die `.htaccess` Brotli/Deflate und setzt `Cache-Control`/`Expires`. Nginx wertet beides nicht aus, und ein Standard-Nginx komprimiert nur `text/html` und sendet für statische Dateien kein `Cache-Control`. Ohne die folgenden Regeln geht `style.css` mit rund 97 KB statt rund 17 KB über die Leitung, und jeder Seitenaufruf prüft jedes Asset erneut. Die Komprimierung gehört in den `server`- (oder `http`-)Block, die beiden Cache-Locations ersetzen die `assets|themes|plugins`-Location oben; die Upload-Cache-Location steht vor der allgemeinen `^/uploads/`-Location:
 
 ```nginx
 gzip on;
@@ -497,12 +589,34 @@ location ~* ^/(?:assets|themes|plugins)/.+\.(?:css|js|mjs|map|png|jpe?g|gif|webp
     try_files $uri =404;
     expires 1y;
     add_header Cache-Control "public, max-age=31536000, immutable" always;
+    add_header X-Content-Type-Options "nosniff" always;
 }
 
 # Uploads behalten beim Ersetzen ihre URL: kurze Laufzeit, nie immutable.
-location ~* ^/uploads/.+\.(?:png|jpe?g|gif|webp|avif|svg|ico|bmp|woff2?|ttf|otf|eot|mp4|webm|mp3|ogg|wav|pdf|zip|css|js)$ {
+# Öffentliche Rasterbilder dürfen fremde Websites laden (Newsletter, Webmail): CORP cross-origin.
+location ~* ^/uploads/.+\.(?:png|jpe?g|gif|webp|avif|ico|bmp)$ {
     try_files $uri =404;
     add_header Cache-Control "public, max-age=86400, stale-while-revalidate=604800" always;
+    add_header Cross-Origin-Resource-Policy "cross-origin" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'" always;
+}
+# Selbst gehostete Schriften des FontManagers: wie in der .htaccess von fremden Herkünften nutzbar.
+location ~* ^/uploads/fonts/.+\.(?:css|woff2?|ttf|otf)$ {
+    try_files $uri =404;
+    add_header Cache-Control "public, max-age=86400, stale-while-revalidate=604800" always;
+    add_header Access-Control-Allow-Origin "*" always;
+    add_header Cross-Origin-Resource-Policy "cross-origin" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'" always;
+}
+# Alle übrigen Uploads (SVG, PDF, Medien, Archive, CSS/JS): nur dieselbe Site.
+location ~* ^/uploads/.+\.(?:svg|woff2?|ttf|otf|eot|mp4|webm|mp3|ogg|wav|pdf|zip|css|js)$ {
+    try_files $uri =404;
+    add_header Cache-Control "public, max-age=86400, stale-while-revalidate=604800" always;
+    add_header Cross-Origin-Resource-Policy "same-site" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'" always;
 }
 ```
 

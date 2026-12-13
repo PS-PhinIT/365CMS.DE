@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: MultiSites (Admin-Kontext je Domain)
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.0 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.21 | **Status:** Stable
 > **Route:** `/admin/multisites` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_multisites`
 
 ## English (summary)
@@ -15,6 +15,8 @@ MultiSite is **only an admin context**. It controls:
 - which admin-menu layout applies.
 
 Content (pages, posts, hub sites, media, forms, …) is **not** assigned to sites. There are no built-in sites: without stored sites, the main URL (`SITE_URL`) is the only site.
+
+**Not a security boundary.** The site context changes presentation only. It does not isolate data or rights: users, roles and capabilities apply to the whole installation, every admin page and every record stays reachable from every site context, and plugin assignment only hides menu entries. Operators who need separated data or separated administrators run separate installations (own database, own `config/app.php`). This is a deliberate decision (audit 4.2.0, AP-02.4, 13.12.2026).
 
 ## Deutsch
 
@@ -33,6 +35,17 @@ Eine Site-Zuordnung für Inhalte gibt es bewusst nicht ([KLARSTELLUNGEN.md §3](
 - Inhaltstabellen haben keine `site_id`-Spalte. Kalender, Revisionen, Übersetzungen, Suchindex, Export/Import und Statistiken kennen keine Site-Dimension.
 - Absolute URLs (Feeds, Sitemap, Canonicals, Mails) nutzen die bestehende Host- bzw. Hub-Site-Auflösung, nicht die MultiSites-Liste.
 - Es gibt keine fest eingebauten Sites. Ohne gespeicherte Liste gilt eine implizite Site aus `SITE_URL` und dem Site-Namen, mit der Standard-Akzentfarbe `#4f46e5`.
+
+### Keine Daten- und Rechtetrennung
+
+Der Site-Kontext ist **keine Sicherheitsgrenze**. Er ändert nur die Darstellung der Administration und trennt weder Daten noch Rechte:
+
+- Benutzer, Rollen und Rechte gelten für die ganze Installation. Wer Administrator ist, verwaltet alle Sites.
+- Jede Admin-Seite und jeder Datensatz ist aus jedem Site-Kontext erreichbar; der Umschalter wählt nur Farbe, Menü und Plugin-Menüs.
+- Die Plugin-Zuweisung blendet Menüeinträge aus. Eine nicht zugewiesene Plugin-Seite bleibt per Adresse erreichbar und zeigt nur einen Hinweis ([Plugin-Zuweisung](../plugins/PLUGINS.md#plugin-zuweisung)).
+- Wer für verschiedene Organisationen getrennte Daten oder getrennte Administratoren braucht, betreibt getrennte Installationen mit eigener Datenbank und eigener `config/app.php`.
+
+Das ist eine bewusste Entscheidung (Audit 4.2.0, AP-02.4, 13.12.2026; [KLARSTELLUNGEN.md §3](../../../DOC_PLAN/KLARSTELLUNGEN.md)): Eine Datentrennung müsste jede Abfrage serverseitig auf die Site begrenzen und verlangte eine Site-Spalte in allen Inhaltstabellen, die es nach §3 nicht gibt.
 
 ### Aufruf
 

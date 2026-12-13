@@ -16,7 +16,7 @@
 .cms-community-badge { display: inline-block; padding: 0 .5rem; border: 1px solid var(--cc-border); border-radius: 999px; font-size: .8rem; }
 .cms-community-badge--ok { border-color: #1a7f37; }
 @media (min-width: 40rem) { .cms-community-forum, .cms-community-topic { grid-template-columns: 1fr auto; align-items: center; } }
-.cms-community-posts { display: grid; gap: 1rem; }
+.cms-community-posts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; } /* lange Codezeilen: kein Überlauf bei 320 px (AP-14) */
 .cms-community-post { background: var(--cc-bg); border: 1px solid var(--cc-border); border-radius: .5rem; padding: .75rem 1rem; }
 .cms-community-post:target { outline: 2px solid var(--cc-accent); }
 .cms-community-post--placeholder { color: var(--cc-muted); font-style: italic; }
@@ -25,7 +25,7 @@
 .cms-community-post__body { overflow-wrap: anywhere; }
 .cms-community-post__body a { text-decoration: underline; }
 .cms-community-post__body img { max-width: 100%; height: auto; }
-.cms-community-post__body pre { overflow: auto; }
+.cms-community-post__body pre { overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; } /* umbrechen statt seitlich scrollen (AP-14) */
 .cms-community-post__body ul, .cms-community-post__body ol { margin: .5rem 0; padding-left: 1.5rem; } /* Themes mit globalem Reset (cms-default: * { padding: 0 }) ließen die Aufzählungszeichen über den Rand hängen (42X-01) */
 .cms-community-post__body blockquote { margin: .5rem 0; padding: .25rem .75rem; border-left: 3px solid var(--cc-border); color: var(--cc-muted); }
 .cms-community-pager { display: flex; gap: 1rem; align-items: center; justify-content: center; margin: 1.5rem 0; }
@@ -63,6 +63,7 @@ button.cms-community-button { background: transparent; color: inherit; font: inh
 .cms-community-editor__tabs button[aria-pressed="true"] { border-color: var(--cc-accent); background: color-mix(in srgb, var(--cc-accent) 15%, transparent); }
 .cms-community-editor__prefix { margin: 0 0 .5rem; padding: .5rem .75rem; border-left: 3px solid var(--cc-border); color: var(--cc-muted); white-space: pre-wrap; max-height: 10rem; overflow: auto; }
 .cms-community-editor__visual .sun-editor { max-width: 100%; }
+.cms-community-editor__visual .se-tooltip:not(:hover) .se-tooltip-inner { display: none; } /* verborgene Tooltips ragten über den Rand (AP-14) */
 /* SunEditor legt ein Hilfsfeld für den Fokus an und versteckt es per style-Attribut; unter dem CSP des CMS (style-src mit Nonce) wird dieses Attribut blockiert. */
 .__se__focus__temp__ { position: fixed; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; border: 0; padding: 0; }
 .cms-community-post__signature { margin-top: .75rem; padding-top: .5rem; border-top: 1px solid var(--cc-border); color: var(--cc-muted); font-size: .85rem; overflow-wrap: anywhere; }

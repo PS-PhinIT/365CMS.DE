@@ -12,7 +12,8 @@
  *   Horizont wäre jedes alte Thema für ein neues Mitglied ungelesen.
  * - Gäste haben keinen Lesestatus. Geschrieben wird nur, wo das Mitglied lesen darf (`can('read')`).
  * - `touchSeen()` (PR #2b) setzt `community_user_stats.last_seen_at` höchstens einmal je SEEN_INTERVAL: das Tor der Forum-Abos
- *   (eine Mail je Forum bis zum nächsten Besuch, Entwurf interaktion §2.9). PR #4 ruft es je Community-Seite eines Mitglieds.
+ *   (eine Mail je Forum bis zum nächsten Besuch, Entwurf interaktion §2.9). Aufgerufen je Leseseite eines Mitglieds
+ *   (`PublicController::render()`, seit Audit AP-11 INFO-5); ohne fälligen Vermerk ohne Schreibzugriff und ohne weitere Abfrage.
  * - Zeiten sind UTC (`gmdate`); die Uhr wird je Aufruf einmal gelesen. Lesestatus ist unkritisch: ein Datenbankfehler wird
  *   protokolliert und liefert den neutralen Wert (false, 0, leere Karte), er bricht die Seite nicht ab.
  *
@@ -150,6 +151,11 @@ final class ReadStateService
     /**
      * Besuch eines Mitglieds vermerken (`last_seen_at`, Tor der Forum-Abos): höchstens ein Schreibzugriff je SEEN_INTERVAL, ohne
      * Statistikzeile nichts (Abonnenten haben immer eine). `true`, wenn geschrieben wurde. Kein `can()`: eigene Daten.
+     *
+     * Die Leseseiten rufen die Methode bei jedem Aufruf eines Mitglieds (`PublicController::render()`). Sie liest deshalb zuerst die
+     * Statistikzeile (`UserStatsRepository::get()`, im Lesebereich einer Seite schon von der Rechteprüfung gemerkt, also ohne weitere
+     * Abfrage) und schreibt nur, wenn `last_seen_at` fehlt oder älter als SEEN_INTERVAL ist; das UPDATE bleibt bedingt, damit zwei
+     * gleichzeitige Aufrufe nur einmal schreiben (Audit AP-11 INFO-5).
      */
     public function touchSeen(int $userId): bool
     {
@@ -157,8 +163,18 @@ final class ReadStateService
             return false;
         }
         $nowTs = ($this->clock)();
+        $staleBefore = gmdate('Y-m-d H:i:s', $nowTs - self::SEEN_INTERVAL);
         try {
-            return $this->stats->touchSeen($userId, gmdate('Y-m-d H:i:s', $nowTs), gmdate('Y-m-d H:i:s', $nowTs - self::SEEN_INTERVAL));
+            $row = $this->stats->get($userId);
+            if ($row === null) {
+                return false;
+            }
+            $seen = $row['last_seen_at'] ?? null;
+            if (is_string($seen) && $seen !== '' && $seen >= $staleBefore) {
+                return false;
+            }
+
+            return $this->stats->touchSeen($userId, gmdate('Y-m-d H:i:s', $nowTs), $staleBefore);
         } catch (\PDOException | \RuntimeException $e) {
             $this->logFailure('read_state.touch_seen', $e);
 

@@ -5,7 +5,7 @@
  * Datensicherung (Datenbank + Dateien) mit Manifest, SHA-256-Prüfsummen, Validierung und Restore.
  * Speicherort: CMS_BACKUP_PATH (config/app.php, empfohlen außerhalb des Webroots), sonst CMS/backups/.
  * Option „backup_encryption“: Teile werden mit CryptoService (XChaCha20-Poly1305) als *.enc gespeichert.
- * emailDatabaseBackup()/uploadToS3() existieren, sind aber an keine Oberfläche bzw. keinen Cron angebunden.
+ * uploadToS3() existiert, ist aber an keine Oberfläche und keinen Cron angebunden; emailDatabaseBackup() ist seit 4.2.12 entfernt.
  * 
  * @package CMSv2\Core\Services
  */
@@ -586,94 +586,11 @@ class BackupService
         }
     }
     
-    /**
-     * Send database backup via email
-     */
-    public function emailDatabaseBackup(string $email): bool
-    {
-        try {
-            $useCompression = extension_loaded('zlib');
-            $tempFile = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'db_backup_' . time() . '.sql' . ($useCompression ? '.gz' : '');
-            $attachmentName = $useCompression ? 'database_backup.sql.gz' : 'database_backup.sql';
+    // AP-12 INFO-17 (entschieden 13.12.2026): emailDatabaseBackup() entfernt. Ein Datenbank-Dump per E-Mail legt Passwort-Hashes
+    // und personenbezogene Daten unverschlüsselt in ein fremdes Postfach, scheitert an üblichen Anhanggrenzen und verlor bei aktiver
+    // Mail-Warteschlange die Sicherung vor dem Versand (Datei gelöscht, Versand später „Anhang ist nicht lesbar“). Offsite-Kopien
+    // laufen verschlüsselt über Backup\OffsiteBackupService.
 
-            $this->writeDatabaseBackupFile($tempFile, $useCompression);
-
-            $backupSize = is_file($tempFile) ? (int)filesize($tempFile) : 0;
-            
-            $subject = 'CMS Database Backup - ' . date('Y-m-d H:i');
-            $message = "Automatisches Datenbank-Backup vom " . date('Y-m-d H:i:s') . "\n\n";
-            $message .= "CMS Version: " . $this->getCmsVersion() . "\n";
-            $message .= "Backup Größe: " . $this->formatBytes($backupSize);
-            
-            // Send email with attachment
-            $sent = $this->sendEmailWithAttachment(
-                $email,
-                $subject,
-                $message,
-                $tempFile,
-                $attachmentName
-            );
-            
-            // Delete temp file
-            if (is_file($tempFile)) {
-                unlink($tempFile);
-            }
-            
-            if ($sent) {
-                $this->logBackup('email', 'database_' . date('Y-m-d_H-i'), $backupSize);
-            }
-            
-            return $sent;
-        } catch (\Exception $e) {
-            Logger::instance()->withChannel('backup')->error('Database backup email could not be sent.', [
-                'recipient' => $email,
-                'exception' => $e,
-            ]);
-            return false;
-        }
-    }
-    
-    /**
-     * Send email with attachment (delegiert an MailService)
-     */
-    private function sendEmailWithAttachment(
-        string $to,
-        string $subject,
-        string $message,
-        string $filePath,
-        string $fileName
-    ): bool {
-        if (MailQueueService::getInstance()->shouldQueue()) {
-            $result = MailService::getInstance()->queueWithAttachment(
-                $to,
-                $subject,
-                $message,
-                $filePath,
-                $fileName,
-                false,
-                [
-                    'X-365CMS-Test-Source' => 'backup-email',
-                ],
-                null,
-                'backup-email'
-            );
-
-            return !empty($result['success']);
-        }
-
-        return MailService::getInstance()->sendWithAttachment(
-            $to,
-            $subject,
-            $message,
-            $filePath,
-            $fileName,
-            false, // Plain-Text-Nachricht
-            [
-                'X-365CMS-Test-Source' => 'backup-email',
-            ]
-        );
-    }
-    
     /**
      * Upload backup to S3 (AWS, DigitalOcean Spaces, etc.)
      */

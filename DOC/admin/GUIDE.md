@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Bedienleitfaden
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.0 | **Status:** Stable
+> **Stand:** 2026-11-23 | **Version:** 4.2.21 | **Status:** Stable
 
 ## English (summary)
 
@@ -41,7 +41,7 @@ Abmelden über das Benutzermenü im Fußbereich der Seitenleiste (Klick auf den 
 | Farben/Logo/Startseite des Themes | `/admin/theme-editor` |
 | Weiterleitung anlegen, 404-Fehler beheben | `/admin/redirect-manager`, `/admin/not-found-monitor` |
 | Benutzer anlegen/sperren | `/admin/users` |
-| Impressum/Datenschutz erzeugen | `/admin/legal-sites` |
+| Impressum/Datenschutz erzeugen, prüfen und veröffentlichen (Block-Editor, Haken „Rechtstexte geprüft“) | `/admin/legal-sites` ([legal/LEGAL.md](legal/LEGAL.md)) |
 | DSGVO-Anfragen bearbeiten | `/admin/data-requests` |
 | Backup erstellen | `/admin/backups` |
 | Updates einspielen | `/admin/updates` |

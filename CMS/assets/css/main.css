@@ -334,7 +334,7 @@
     --cms-page-title-toc-soft: #f0f9ff;
     --cms-page-title-toc-border: #bae6fd;
     --cms-page-title-toc-text: #0f172a;
-    --cms-page-title-toc-muted: #64748b;
+    --cms-page-title-toc-muted: #596373;
     margin: 1.25rem 0 1.75rem;
     border: 1px solid var(--cms-page-title-toc-border);
     border-left: 4px solid var(--cms-page-title-toc-accent);
@@ -495,14 +495,14 @@
 
 .cms-site-table-description {
     margin: 0.4rem 0 0;
-    color: #64748b;
+    color: #596373;
     font-size: 0.9rem;
 }
 
 .cms-site-table-actions {
     margin-top: 0.6rem;
     font-size: 0.8rem;
-    color: #64748b;
+    color: #596373;
 }
 
 .cms-site-table-actions a {
@@ -565,7 +565,7 @@
 }
 
 .cms-site-table-toolbar__status {
-    color: #64748b;
+    color: #596373;
     font-size: 0.875rem;
 }
 
@@ -578,7 +578,7 @@
 .cms-site-table caption {
     caption-side: bottom;
     padding: 0.875rem 1rem 1rem;
-    color: #64748b;
+    color: #596373;
     font-size: 0.875rem;
     text-align: left;
 }
@@ -622,7 +622,7 @@
     align-items: center;
     justify-content: center;
     min-width: 1.1rem;
-    color: #64748b;
+    color: #596373;
     font-size: 0.85rem;
 }
 
@@ -636,7 +636,7 @@
 }
 
 .cms-site-table__empty {
-    color: #64748b;
+    color: #596373;
     text-align: center;
 }
 

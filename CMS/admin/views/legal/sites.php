@@ -26,13 +26,44 @@ $activeTemplateProfile = (string)($profile['legal_template_profile'] ?? 'dach_de
 $stats = is_array($d['stats'] ?? null) ? $d['stats'] : [];
 $constraints = is_array($d['constraints'] ?? null) ? $d['constraints'] : [];
 $allowedTemplateTypes = array_values(array_filter(array_map('strval', is_array($constraints['allowed_template_types'] ?? null) ? $constraints['allowed_template_types'] : [])));
+$reviewMeta = is_array($d['review_meta'] ?? null) ? $d['review_meta'] : [];
+$detectedFeatures = is_array($d['detected_features'] ?? null) ? $d['detected_features'] : [];
+$noticeCleanup = is_array($d['notice_cleanup'] ?? null) ? $d['notice_cleanup'] : [];
 $legalSitesConfig = [
-    'insertTemplateTitle' => 'Vorlage einfügen?',
-    'insertTemplateMessage' => 'Vorhandener Inhalt wird überschrieben.',
-    'insertTemplateConfirmText' => 'Einfügen',
+    'insertTemplateTitle' => 'Vorlage laden?',
+    'insertTemplateMessage' => 'Der Inhalt im Editor wird durch die Vorlage aus den Standardwerten ersetzt. Gespeichert wird erst mit „Rechtstexte geprüft“ und „Bereich speichern“.',
+    'insertTemplateConfirmText' => 'Vorlage laden',
     'companyHint' => 'Firmenprofil aktiv: Firma und Rechtsform sind Pflichtfelder. Register- und USt.-Angaben sind für das Impressum empfohlen.',
     'privateHint' => 'Privatprofil aktiv: Vor- und Nachname ist Pflicht. Firmenbezogene Felder bleiben optional und können leer bleiben.',
+    'mediaUploadUrl' => '/api/media',
+    'csrfToken' => (string) ($d['editor_media_token'] ?? ''),
+    'editorFailedMessage' => 'Der Block-Editor konnte nicht geladen werden. Speichern ist für diesen Bereich gesperrt, damit kein Text verloren geht. Bitte die Seite neu laden.',
+    'saveAllReviewMessage' => 'Bitte bestätige „Rechtstexte geprüft“ neben „Alle Standardwerte speichern“. Ohne den Haken werden keine Rechtstexte gespeichert oder veröffentlicht.',
 ];
+// INFO-7 (entschieden 13.12.2026): Vorschlag aus den Einstellungen, Warnung bei Abweichung; gespeicherte Schalter bleiben.
+$featureLabels = [
+    'legal_profile_has_cookies' => 'Cookie-/Consent-Banner',
+    'legal_profile_has_registration' => 'Registrierung / Benutzerkonten',
+    'legal_profile_has_comments' => 'Kommentare / Beiträge',
+    'legal_profile_has_analytics' => 'Analyse / Tracking',
+];
+$featureMismatches = [];
+foreach ($detectedFeatures as $featureKey => $detected) {
+    if (!is_array($detected) || !isset($featureLabels[$featureKey])) {
+        continue;
+    }
+    $toggleOn = ($profile[$featureKey] ?? '0') === '1';
+    if (!empty($detected['active']) !== $toggleOn) {
+        $featureMismatches[] = '„' . $featureLabels[$featureKey] . '“ ist ' . ($toggleOn ? 'eingeschaltet' : 'ausgeschaltet') . ', die Website meldet: '
+            . (!empty($detected['active']) ? 'aktiv' : 'nicht aktiv') . ' (' . (string) ($detected['source'] ?? '') . ').';
+    }
+}
+/** Zeitpunkt der Bestätigung „Rechtstexte geprüft“ für die Anzeige (TT.MM.JJJJ HH:MM). */
+$legalReviewDate = static function (string $value): string {
+    $timestamp = strtotime($value);
+
+    return $timestamp !== false ? date('d.m.Y H:i', $timestamp) : $value;
+};
 ?>
 
 <div class="page-header d-print-none admin-redesign-header">
@@ -56,10 +87,12 @@ $legalSitesConfig = [
 
 <div class="page-body admin-legal-sites-page admin-redesign-page">
     <div class="container-xl admin-legal-sites-layout admin-redesign-shell">
-        <div class="admin-legal-sites-global-save mb-3">
-            <button type="button" class="btn btn-primary" id="js-legal-sites-save-all">
+        <div class="admin-legal-sites-global-save mb-3 d-flex flex-wrap gap-3 align-items-start">
+            <button type="button" class="btn btn-primary" id="js-legal-sites-save-all" aria-describedby="legal-review-save-all-hint">
                 Alle Standardwerte speichern &amp; Dokumente aktualisieren
             </button>
+            <?php $reviewId = 'legal-review-save-all'; $reviewHint = ''; require __DIR__ . '/review-confirmation.php'; ?>
+            <div class="alert alert-danger d-none mb-0 w-100" role="alert" id="js-legal-sites-save-all-error"></div>
         </div>
 
         <div class="row row-deck row-cards mb-4 admin-metric-grid">
@@ -77,10 +110,12 @@ $legalSitesConfig = [
         <?php
         $alertData = [
             'type' => 'info',
-            'message' => 'Hinterlege einmal die Standardwerte deines Unternehmens und erzeuge daraus passende Rechtstext-Seiten.',
+            'message' => 'So entstehen die Rechtstexte: Standardwerte hinterlegen, Text im Block-Editor erzeugen, prüfen, bestätigen, speichern.',
             'details' => [
-                'Das spart Klicks und vermeidet Platzhalter-Chaos.',
-                'Impressum und Datenschutz landen damit deutlich näher bei „fertig statt fragwürdig“.',
+                'Die Standardwerte (Reiter oben) füllen die Vorlagen. „Website-Funktionen“ zeigt, welche Funktionen laut Einstellungen aktiv sind.',
+                '„Aus Standardwerten generieren“ lädt die Vorlage nur in den Editor des Bereichs; gespeichert wird dabei nichts.',
+                'Speichern und Veröffentlichen gelingt erst mit dem Haken „Rechtstexte geprüft“. Die Bestätigung wird mit Datum und Benutzer protokolliert.',
+                'Veröffentlicht wird der gespeicherte, geprüfte Text. Die Vorlagen enthalten keinen Prüf- oder Herkunftshinweis.',
             ],
         ];
         $alertDismissible = false;
@@ -91,13 +126,29 @@ $legalSitesConfig = [
             <?php $alertData = $alert; $alertMarginClass = 'mb-4'; require __DIR__ . '/../partials/flash-alert.php'; ?>
         <?php endif; ?>
 
-        <?php if (!empty($constraints['max_legal_html_length']) || !empty($constraints['max_profile_value_length'])): ?>
+        <?php if (!empty($noticeCleanup['settings']) || !empty($noticeCleanup['pages'])): ?>
+            <?php
+            $alertData = [
+                'type' => 'success',
+                'message' => 'Der frühere Hinweis „Technische Vorlage – bitte prüfen …“ wurde aus den Rechtstexten entfernt.',
+                'details' => array_values(array_merge(
+                    array_map(static fn (string $key): string => 'Gespeicherter Text: ' . (string) ($pages[$key]['label'] ?? $key), array_map('strval', (array) ($noticeCleanup['settings'] ?? []))),
+                    array_map(static fn (array $page): string => 'Seite: ' . (string) ($page['title'] ?? '') . ' (ID ' . (int) ($page['id'] ?? 0) . ', vorherige Fassung als Revision gesichert)', (array) ($noticeCleanup['pages'] ?? []))
+                )),
+            ];
+            $alertDismissible = true;
+            $alertMarginClass = 'mb-4';
+            require __DIR__ . '/../partials/flash-alert.php';
+            ?>
+        <?php endif; ?>
+
+        <?php if (!empty($constraints['max_legal_content_length']) || !empty($constraints['max_profile_value_length'])): ?>
             <?php
             $alertData = [
                 'type' => 'secondary',
-                'message' => 'Legal-Sites nutzt sichere Eingabegrenzen für Text- und HTML-Felder.',
+                'message' => 'Legal-Sites nutzt sichere Eingabegrenzen für Text- und Editor-Felder.',
                 'details' => array_values(array_filter([
-                    !empty($constraints['max_legal_html_length']) ? 'HTML pro Bereich: max. ' . number_format((int) $constraints['max_legal_html_length'], 0, ',', '.') . ' Zeichen' : '',
+                    !empty($constraints['max_legal_content_length']) ? 'Inhalt pro Bereich (EditorJS): max. ' . number_format((int) $constraints['max_legal_content_length'], 0, ',', '.') . ' Zeichen' : '',
                     !empty($constraints['max_profile_value_length']) ? 'Kurze Profilfelder: max. ' . number_format((int) $constraints['max_profile_value_length'], 0, ',', '.') . ' Zeichen' : '',
                     !empty($constraints['max_profile_textarea_length']) ? 'Längere Profilfelder: max. ' . number_format((int) $constraints['max_profile_textarea_length'], 0, ',', '.') . ' Zeichen' : '',
                     !empty($constraints['template_version']) ? 'Vorlagenversion: ' . htmlspecialchars((string) $constraints['template_version']) : '',
@@ -132,9 +183,10 @@ $legalSitesConfig = [
                         </div>
                     <?php endif; ?>
                 </div>
-                <form method="post" action="<?php echo htmlspecialchars($legalSitesAdminBaseUrl, ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
+                <form method="post" action="<?php echo htmlspecialchars($legalSitesAdminBaseUrl, ENT_QUOTES, 'UTF-8'); ?>" class="d-flex flex-column gap-2 align-items-stretch">
                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken ?? ''); ?>">
                     <input type="hidden" name="action" value="create_all_pages">
+                    <?php $reviewId = 'legal-review-create-all'; $reviewHint = 'Ich habe die Texte inhaltlich geprüft und an mein Angebot angepasst. Veröffentlicht werden die gespeicherten Texte; leere Bereiche entstehen aus den Standardwerten.'; require __DIR__ . '/review-confirmation.php'; ?>
                     <button type="submit" class="btn btn-primary text-wrap">Alle Rechtstext-Seiten erstellen/aktualisieren</button>
                 </form>
             </div>
@@ -142,6 +194,11 @@ $legalSitesConfig = [
                 <form method="post" action="<?php echo htmlspecialchars($legalSitesAdminBaseUrl, ENT_QUOTES, 'UTF-8'); ?>" data-legal-bulk-save-part="profile">
                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken ?? ''); ?>">
                     <input type="hidden" name="action" value="save_profile">
+                    <?php if ($featureMismatches !== []): ?>
+                        <div class="alert alert-warning py-2 mb-3" role="note">
+                            <?php echo count($featureMismatches); ?> Schalter unter „Website-Funktionen“ <?php echo count($featureMismatches) === 1 ? 'weicht' : 'weichen'; ?> von den Einstellungen der Website ab. Details und Vorschlag im Reiter „Website-Funktionen“.
+                        </div>
+                    <?php endif; ?>
 
                     <ul class="nav nav-tabs card-header-tabs legal-sites-profile-tabs mb-3" role="tablist">
                         <li class="nav-item" role="presentation">
@@ -189,7 +246,11 @@ $legalSitesConfig = [
                                         <div class="text-secondary small pt-md-4" id="legalProfileEntityHint">Wähle aus, ob die Rechtstexte für eine Firma oder eine Privatperson erstellt werden. Die passenden Pflichtfelder werden automatisch gesetzt.</div>
                                     </div>
                                     <div class="col-12">
-                                        <div class="text-secondary small">DACH-Profile liefern versionierte, technische Grundgerüste für Impressum, Datenschutz, Widerruf und AGB-Skelett. Sie ersetzen keine rechtliche Prüfung – sie verhindern nur das berüchtigte „leeres Textfeld und viel Hoffnung“-Problem.</div>
+                                        <div class="text-secondary small">DACH-Profile liefern Grundgerüste für Impressum, Datenschutz, Widerruf und AGB. Die erzeugten Texte enthalten keinen Hinweis auf Profil, Version oder Herkunft; du prüfst und passt sie vor dem Speichern an und bestätigst das mit „Rechtstexte geprüft“.</div>
+                                        <?php $activeProfileNote = (string) ($templateProfiles[$activeTemplateProfile]['jurisdiction_note'] ?? ''); ?>
+                                        <?php if ($activeProfileNote !== ''): ?>
+                                            <div class="text-secondary small mt-1" id="legalTemplateProfileNote"><strong>Hinweis zum gewählten Profil (nur im Admin sichtbar):</strong> <?php echo htmlspecialchars($activeProfileNote, ENT_QUOTES, 'UTF-8'); ?></div>
+                                        <?php endif; ?>
                                     </div>
                                 </div>
                             </div>
@@ -538,6 +599,18 @@ $legalSitesConfig = [
                         <div class="col-12" data-legal-profile-section="features">
                             <div class="border rounded p-3 bg-light-subtle">
                                 <div class="subheader mb-2">Aktive Website-Funktionen</div>
+                                <?php if ($featureMismatches !== []): ?>
+                                    <div class="alert alert-warning mb-3" role="note" id="legalFeatureMismatch">
+                                        <strong>Die Schalter weichen von den Einstellungen der Website ab.</strong>
+                                        <ul class="mb-2 mt-1">
+                                            <?php foreach ($featureMismatches as $mismatch): ?>
+                                                <li><?php echo htmlspecialchars($mismatch, ENT_QUOTES, 'UTF-8'); ?></li>
+                                            <?php endforeach; ?>
+                                        </ul>
+                                        <div class="small mb-2">Gespeicherte Schalter bleiben unverändert, bis du sie selbst änderst und die Standardwerte speicherst. Danach die Datenschutzerklärung aus den Standardwerten neu laden, prüfen und speichern.</div>
+                                        <button type="button" class="btn btn-sm btn-outline-warning" data-legal-apply-detected>Erkannte Einstellungen in die Schalter übernehmen</button>
+                                    </div>
+                                <?php endif; ?>
                                 <div class="row g-3">
                                     <?php
                                     $toggleFields = [
@@ -553,12 +626,19 @@ $legalSitesConfig = [
                                         'legal_profile_has_editorial_content' => 'Magazin / Blog / News (redaktionell-journalistische Inhalte)',
                                     ];
                                     foreach ($toggleFields as $fieldName => $label):
+                                        $detected = is_array($detectedFeatures[$fieldName] ?? null) ? $detectedFeatures[$fieldName] : null;
+                                        $toggleOn = ($profile[$fieldName] ?? '0') === '1';
                                     ?>
                                         <div class="col-sm-6 col-lg-4">
-                                            <label class="form-check">
-                                                <input type="checkbox" class="form-check-input" name="<?php echo htmlspecialchars($fieldName); ?>" value="1" <?php echo ($profile[$fieldName] ?? '0') === '1' ? 'checked' : ''; ?>>
+                                            <label class="form-check mb-0">
+                                                <input type="checkbox" class="form-check-input" name="<?php echo htmlspecialchars($fieldName); ?>" value="1" <?php echo $toggleOn ? 'checked' : ''; ?><?php if ($detected !== null): ?> data-detected-value="<?php echo !empty($detected['active']) ? '1' : '0'; ?>" aria-describedby="legal-detected-<?php echo htmlspecialchars($fieldName); ?>"<?php endif; ?>>
                                                 <span class="form-check-label"><?php echo htmlspecialchars($label); ?></span>
                                             </label>
+                                            <?php if ($detected !== null): ?>
+                                                <div class="small ms-4 <?php echo !empty($detected['active']) !== $toggleOn ? 'text-warning-emphasis fw-semibold' : 'text-secondary'; ?>" id="legal-detected-<?php echo htmlspecialchars($fieldName); ?>">
+                                                    Website: <?php echo !empty($detected['active']) ? 'aktiv' : 'nicht aktiv'; ?> (<?php echo htmlspecialchars((string) ($detected['source'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>)
+                                                </div>
+                                            <?php endif; ?>
                                         </div>
                                     <?php endforeach; ?>
                                 </div>
@@ -592,28 +672,26 @@ $legalSitesConfig = [
         <?php foreach ($tabKeys as $i => $key): $p = $pages[$key] ?? []; ?>
         <div class="col-12 col-xxl-6">
             <?php $templateType = $templateTypes[$key] ?? ''; ?>
-            <?php $defaultTemplate = $templateDefaults[$templateType] ?? ''; ?>
+            <?php $defaultTemplate = (string) ($templateDefaults[$templateType] ?? ''); ?>
             <?php $meta = is_array($templateMeta[$templateType] ?? null) ? $templateMeta[$templateType] : []; ?>
-            <div class="card mb-3 admin-content-card">
+            <?php $review = is_array($reviewMeta[$templateType] ?? null) ? $reviewMeta[$templateType] : []; ?>
+            <?php $isAccessibilityArea = $templateType === 'accessibility'; ?>
+            <?php $areaContent = (string) ($p['content'] ?? ''); ?>
+            <?php $areaHasContent = !\CMS\Services\Legal\LegalTextContent::isEmpty($areaContent); ?>
+            <?php $editorContent = $isAccessibilityArea && $defaultTemplate !== '' ? $defaultTemplate : $areaContent; ?>
+            <?php $areaId = 'legal-' . $key; ?>
+            <div class="card mb-3 admin-content-card" id="<?php echo htmlspecialchars($areaId . '-card', ENT_QUOTES); ?>">
                 <div class="card-header d-flex align-items-center justify-content-between">
                     <div class="d-flex align-items-center gap-2 flex-wrap">
                         <?php echo $tabIcons[$key] ?? ''; ?>
                         <h3 class="card-title mb-0"><?php echo htmlspecialchars($p['label'] ?? ''); ?></h3>
                     </div>
                     <div class="d-flex gap-2 flex-wrap">
-                        <button type="button" class="btn btn-outline-primary btn-sm js-insert-template" data-target="legal-<?php echo htmlspecialchars($key); ?>" data-template="<?php echo htmlspecialchars($defaultTemplate, ENT_QUOTES); ?>">Vorlage einfügen</button>
-                        <form method="post" action="<?php echo htmlspecialchars($legalSitesAdminBaseUrl, ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
-                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken ?? ''); ?>">
-                            <input type="hidden" name="action" value="generate">
-                            <input type="hidden" name="template_type" value="<?php echo htmlspecialchars($templateType); ?>">
-                            <button type="submit" class="btn btn-outline-secondary btn-sm">Aus Standardwerten generieren</button>
-                        </form>
-                        <form method="post" action="<?php echo htmlspecialchars($legalSitesAdminBaseUrl, ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
-                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken ?? ''); ?>">
-                            <input type="hidden" name="action" value="create_page">
-                            <input type="hidden" name="template_type" value="<?php echo htmlspecialchars($templateType); ?>">
-                            <button type="submit" class="btn btn-primary btn-sm">Seite erstellen/aktualisieren</button>
-                        </form>
+                        <?php if ($isAccessibilityArea): ?>
+                            <a class="btn btn-outline-secondary btn-sm" href="#legal-accessibility">Angaben bearbeiten</a>
+                        <?php elseif ($defaultTemplate !== ''): ?>
+                            <button type="button" class="btn btn-outline-secondary btn-sm js-legal-load-template" data-target="<?php echo htmlspecialchars($areaId, ENT_QUOTES); ?>" data-template="<?php echo htmlspecialchars($defaultTemplate, ENT_QUOTES); ?>">Aus Standardwerten generieren</button>
+                        <?php endif; ?>
                     </div>
                 </div>
                 <div class="card-body">
@@ -621,8 +699,14 @@ $legalSitesConfig = [
                         <div class="col-md-4">
                             <div class="border rounded p-3 h-100 bg-light-subtle">
                                 <div class="subheader">Status</div>
-                                <div class="fw-bold mb-2"><?php echo !empty($p['content']) ? 'Inhalt vorhanden' : 'Noch leer'; ?></div>
-                                <div class="text-secondary small"><?php echo !empty($p['content']) ? 'Der Text ist gepflegt und kann einer Seite zugeordnet werden.' : 'Mit einem Klick auf „Vorlage generieren“ wird ein DSGVO-/TMG-Grundgerüst eingefügt.'; ?></div>
+                                <div class="fw-bold mb-2"><?php echo $areaHasContent ? 'Inhalt vorhanden' : 'Noch leer'; ?></div>
+                                <div class="text-secondary small">
+                                    <?php if ($isAccessibilityArea): ?>
+                                        Der Text entsteht aus den Angaben der Karte „Erklärung zur Barrierefreiheit“ und wird hier nur angezeigt.
+                                    <?php else: ?>
+                                        <?php echo $areaHasContent ? 'Der Text ist gepflegt und kann einer Seite zugeordnet werden.' : 'Mit „Aus Standardwerten generieren“ lädst du ein Grundgerüst in den Editor. Gespeichert wird es erst nach deiner Prüfung.'; ?>
+                                    <?php endif; ?>
+                                </div>
                             </div>
                         </div>
                         <div class="col-md-4">
@@ -634,8 +718,12 @@ $legalSitesConfig = [
                         </div>
                         <div class="col-md-4">
                             <div class="border rounded p-3 h-100 bg-light-subtle">
-                                <div class="subheader">Vorlage</div>
-                                <div class="fw-bold mb-2"><?php echo $defaultTemplate !== '' ? 'Standardtext verfügbar' : 'Keine Vorlage'; ?></div>
+                                <div class="subheader">Prüfung</div>
+                                <?php if (!empty($review['at'])): ?>
+                                    <div class="fw-bold mb-2" data-legal-review-status="<?php echo htmlspecialchars($templateType, ENT_QUOTES); ?>">geprüft am <?php echo htmlspecialchars($legalReviewDate((string) $review['at']), ENT_QUOTES, 'UTF-8'); ?> von <?php echo htmlspecialchars((string) ($review['by'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></div>
+                                <?php else: ?>
+                                    <div class="fw-bold mb-2" data-legal-review-status="<?php echo htmlspecialchars($templateType, ENT_QUOTES); ?>">Noch nicht als geprüft bestätigt</div>
+                                <?php endif; ?>
                                 <div class="text-secondary small">Der Generator nutzt deine Standardwerte für Name, Anschrift, Kontakt, Hosting und aktive Website-Funktionen.</div>
                                 <?php if (!empty($meta['version']) || !empty($meta['profile']) || !empty($meta['applied_at'])): ?>
                                     <div class="small text-muted mt-2">
@@ -650,32 +738,39 @@ $legalSitesConfig = [
                         </div>
                     </div>
 
-                    <form method="post" action="<?php echo htmlspecialchars($legalSitesAdminBaseUrl, ENT_QUOTES, 'UTF-8'); ?>" data-legal-bulk-save-part="document">
+                    <form method="post" action="<?php echo htmlspecialchars($legalSitesAdminBaseUrl, ENT_QUOTES, 'UTF-8'); ?>" data-legal-bulk-save-part="document" data-legal-area="<?php echo htmlspecialchars($templateType, ENT_QUOTES); ?>">
                         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken ?? ''); ?>">
                         <input type="hidden" name="action" value="save">
                         <div class="row g-3">
                             <div class="col-12 col-xl-8">
-                                <div class="legal-sites-editor-toggle mb-2" role="tablist" aria-label="Editor-Ansicht">
-                                    <button type="button" class="btn btn-sm btn-outline-primary active" data-legal-view-mode="edit" data-legal-view-target="legal-<?php echo htmlspecialchars($key); ?>">HTML bearbeiten</button>
-                                    <span class="text-secondary small">|</span>
-                                    <button type="button" class="btn btn-sm btn-outline-primary" data-legal-view-mode="preview" data-legal-view-target="legal-<?php echo htmlspecialchars($key); ?>">Vorschau</button>
-                                </div>
-                                <label for="legal-<?php echo htmlspecialchars($key); ?>" class="form-label">Inhalt (HTML)</label>
-                                <textarea name="<?php echo htmlspecialchars($key); ?>" id="legal-<?php echo htmlspecialchars($key); ?>" class="form-control" rows="12" data-legal-html-source><?php echo htmlspecialchars($p['content'] ?? ''); ?></textarea>
-                                <div class="legal-sites-html-preview d-none" data-legal-html-preview></div>
-                                <?php if (!empty($constraints['max_legal_html_length']) || $templateType !== ''): ?>
-                                    <small class="form-hint">
-                                        <?php if (!empty($constraints['max_legal_html_length'])): ?>
-                                            Max. <?php echo number_format((int) $constraints['max_legal_html_length'], 0, ',', '.'); ?> HTML-Zeichen
-                                        <?php endif; ?>
-                                        <?php if (!empty($constraints['max_legal_html_length']) && $templateType !== ''): ?>
-                                            ·
-                                        <?php endif; ?>
-                                        <?php if ($templateType !== ''): ?>
-                                            Generator-Typ: <?php echo htmlspecialchars($templateType); ?>
-                                        <?php endif; ?>
-                                    </small>
+                                <div class="form-label" id="<?php echo htmlspecialchars($areaId . '-label', ENT_QUOTES); ?>">Inhalt<?php echo $isAccessibilityArea ? ' (Anzeige)' : ''; ?></div>
+                                <?php if (!$isAccessibilityArea): ?>
+                                    <input type="hidden" name="<?php echo htmlspecialchars($key); ?>" id="<?php echo htmlspecialchars($areaId, ENT_QUOTES); ?>" value="<?php echo htmlspecialchars($editorContent, ENT_QUOTES, 'UTF-8'); ?>" data-legal-editor-input>
+                                <?php else: ?>
+                                    <input type="hidden" id="<?php echo htmlspecialchars($areaId, ENT_QUOTES); ?>" value="<?php echo htmlspecialchars($editorContent, ENT_QUOTES, 'UTF-8'); ?>" data-legal-editor-input>
                                 <?php endif; ?>
+                                <div class="editorjs-wrap legal-sites-editor border rounded bg-white" id="<?php echo htmlspecialchars($areaId . '-editor_wrap', ENT_QUOTES); ?>" data-editor-state="loading">
+                                    <div
+                                        id="<?php echo htmlspecialchars($areaId . '-editor', ENT_QUOTES); ?>"
+                                        class="editorjs-holder legal-sites-editor__holder"
+                                        role="region"
+                                        aria-labelledby="<?php echo htmlspecialchars($areaId . '-label', ENT_QUOTES); ?>"
+                                        data-legal-editor
+                                        data-legal-editor-input="<?php echo htmlspecialchars($areaId, ENT_QUOTES); ?>"
+                                        data-legal-editor-readonly="<?php echo $isAccessibilityArea ? '1' : '0'; ?>"
+                                    ></div>
+                                </div>
+                                <div class="alert alert-danger d-none mt-2 mb-0" role="alert" data-legal-editor-error></div>
+                                <small class="form-hint">
+                                    <?php if ($isAccessibilityArea): ?>
+                                        Änderungen nimmst du in der Karte „Erklärung zur Barrierefreiheit“ vor; dort wird auch die Seite aktualisiert.
+                                    <?php else: ?>
+                                        Block-Editor wie bei Seiten. Erlaubt sind Textblöcke (Absatz, Überschrift, Liste, Zitat, Tabelle, Hinweis, Trenner).
+                                        <?php if (!empty($constraints['max_legal_content_length'])): ?>
+                                            Max. <?php echo number_format((int) $constraints['max_legal_content_length'], 0, ',', '.'); ?> Zeichen.
+                                        <?php endif; ?>
+                                    <?php endif; ?>
+                                </small>
                             </div>
                             <div class="col-12 col-xl-4">
                                 <label for="legal-page-<?php echo htmlspecialchars($key, ENT_QUOTES); ?>" class="form-label">Zugewiesene Seite</label>
@@ -690,10 +785,16 @@ $legalSitesConfig = [
                                 <small class="form-hint">Ordne eine bestehende Seite zu, die diesen Rechtstext anzeigt.</small>
                             </div>
                         </div>
+                        <div class="mt-3">
+                            <?php $reviewId = 'legal-review-' . $templateType; $reviewHint = ''; require __DIR__ . '/review-confirmation.php'; ?>
+                        </div>
                         <div class="d-flex gap-2 flex-wrap mt-3">
-                            <button type="submit" class="btn btn-outline-primary">Bereich speichern</button>
-                            <?php if (empty($p['content']) && $defaultTemplate !== ''): ?>
-                                <span class="text-secondary small align-self-center">Tipp: Erst Vorlage generieren, dann anpassen.</span>
+                            <button type="submit" class="btn btn-outline-primary"><?php echo $isAccessibilityArea ? 'Zuordnung speichern' : 'Bereich speichern'; ?></button>
+                            <?php if (!$isAccessibilityArea): ?>
+                                <button type="submit" class="btn btn-primary" name="publish_type" value="<?php echo htmlspecialchars($templateType, ENT_QUOTES); ?>">Speichern und Seite erstellen/aktualisieren</button>
+                            <?php endif; ?>
+                            <?php if (!$areaHasContent && $defaultTemplate !== '' && !$isAccessibilityArea): ?>
+                                <span class="text-secondary small align-self-center">Tipp: Erst aus den Standardwerten generieren, dann prüfen und anpassen.</span>
                             <?php endif; ?>
                         </div>
                     </form>

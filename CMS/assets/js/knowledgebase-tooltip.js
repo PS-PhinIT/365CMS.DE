@@ -5,6 +5,8 @@
         var tooltip = document.createElement('div');
         tooltip.className = 'cms-kb-tooltip';
         tooltip.setAttribute('role', 'tooltip');
+        // Leer und unsichtbar nicht im Baum der Hilfsmittel: ein Tooltip ohne Text hat keinen Namen (axe `aria-tooltip-name`).
+        tooltip.hidden = true;
 
         var title = document.createElement('span');
         title.className = 'cms-kb-tooltip__title';
@@ -47,6 +49,7 @@
 
         function hideTooltip() {
             tooltip.classList.remove('is-visible');
+            tooltip.hidden = true;
             activeTarget = null;
         }
 
@@ -60,6 +63,7 @@
 
             titleNode.textContent = title;
             bodyNode.textContent = body;
+            tooltip.hidden = false;
             tooltip.classList.add('is-visible');
             positionTooltip(tooltip, target);
             activeTarget = target;

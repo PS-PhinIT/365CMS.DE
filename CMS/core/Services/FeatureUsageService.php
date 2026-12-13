@@ -105,6 +105,42 @@ final class FeatureUsageService
         return $days <= 0 ? 0 : max(7, min(3650, $days));
     }
 
+    /**
+     * Audit 4.2.0 (AP-17, INFO-6): Ist die Funktionsnutzungsstatistik aktiv? Erfasst wird nur mit Einwilligung in „analytics“,
+     * die es nur bei eingeschaltetem Consent-Banner gibt.
+     */
+    public static function isCollectionActive(): bool
+    {
+        try {
+            return CookieConsentService::getInstance()->isEnabled();
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * Audit 4.2.0 (AP-17, INFO-6): Abschnitt der Datenschutzerklärung zur Funktionsnutzungsstatistik (Vorlage unter
+     * Rechtliches → Rechtstexte). Rein: `$active` und `$retentionDays` kommen vom Aufrufer; inaktiv ergibt einen leeren Text.
+     */
+    public static function privacySection(bool $active, int $retentionDays): string
+    {
+        if (!$active) {
+            return '';
+        }
+
+        $retention = $retentionDays > 0
+            ? 'Die Einträge werden ' . $retentionDays . ' Tage nach der letzten Nutzung gelöscht.'
+            : 'Die Einträge werden ohne feste Frist gespeichert, bis sie im Verwaltungsbereich gelöscht werden.';
+
+        return '<h3>9a. Statistik zur Nutzung von Funktionen</h3>'
+            . '<p>Haben Sie im Consent-Banner der Kategorie „Analytics“ zugestimmt, zählen wir, welche Funktionen im Mitglieder- und '
+            . 'Verwaltungsbereich aufgerufen werden. Gespeichert werden Funktion, Bereich, aufgerufene Adresse, Datum und Anzahl der '
+            . 'Aufrufe sowie die Kennung der Sitzung und, wenn Sie angemeldet sind, die Kennung Ihres Benutzerkontos. Die Auswertung '
+            . 'dient dazu, das Angebot zu verbessern; Rechtsgrundlage ist Ihre Einwilligung (Art. 6 Abs. 1 lit. a DSGVO, § 25 Abs. 1 '
+            . 'TDDDG). Ohne Einwilligung wird nichts gezählt. ' . $retention . ' Sie können die Einwilligung jederzeit in den '
+            . 'Cookie-Einstellungen widerrufen.</p>';
+    }
+
     /** Release-Prüfung 4.1.0 (PERF, batch:10): Trockenlauf, Zeilen außerhalb der Frist (über idx_last_used_at). */
     public function countDue(): int
     {
@@ -172,7 +208,10 @@ final class FeatureUsageService
             $userId = isset($_SESSION['user_id']) ? (int) $_SESSION['user_id'] : null;
         }
 
-        if (($userId === null || $userId <= 0) && !TrackingService::hasAnalyticsConsent()) {
+        // Audit 4.2.0 (AP-17, INFO-6, entschieden 13.12.2026): Funktionsnutzung nur mit Einwilligung in „analytics“, für
+        // Gäste und Angemeldete gleich (vorher wurden Angemeldete ohne Einwilligung mit Konto-ID und Sitzung erfasst).
+        // Ohne aktiven Consent-Banner gibt es keine Einwilligung und damit keine Erfassung.
+        if (!TrackingService::hasAnalyticsConsent()) {
             return false;
         }
 

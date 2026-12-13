@@ -33,7 +33,7 @@ setting effective and tell administrators which behaviour changes.
 ### 2. Paritäts-Checkliste
 
 Legende wie in [PLUGIN-PARITY.md](../PLUGIN-PARITY.md): ✅ gleichwertig oder erweitert · ➖ bewusst weggelassen ·
-🔧 beim Abgleich ergänzt · 🟡 teilweise · ⬜ offen. **Abgleich mit dem Code: 20.11.2026** (Stand 4.2.0 in Entwicklung); „alt → 301“ entfällt mit E6.
+🔧 beim Abgleich ergänzt · 🟡 teilweise · ⬜ offen. **Abgleich mit dem Code: 20.11.2026** (damals Vorabstand von 4.2.0, veröffentlicht am 23.11.2026); „alt → 301“ entfällt mit E6.
 
 | Bereich | Plugin | Core (Ziel) | Status |
 |---|---|---|---|

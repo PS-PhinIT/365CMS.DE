@@ -2435,6 +2435,12 @@ input:checked + .slider:before { transform: translateX(22px); }
     z-index: 10;
 }
 
+/* Fokussierte Felder dürfen nicht hinter der klebenden Speicherleiste verschwinden (WCAG 2.4.11): der Browser hält beim
+   Scrollen zum Fokus unten so viel Abstand, wie Leiste und Abstand hoch sind (AP-14, Nachtrag 13.12.2026). */
+html:has(.sticky-footer, .lp-card.form-actions-card) {
+    scroll-padding-bottom: 7rem;
+}
+
 /* ── Notice / Flash Messages ── */
 .notice {
     padding: 0.65rem 0.9rem;
@@ -4641,6 +4647,16 @@ summary.cms-summary-plain {
     margin: 0 auto;
 }
 
+/* Audit 4.2.0 (AP-16.3): Editor-Vorschau für Dienste, die die Website nur als Link ausgibt (frame-src der CSP). */
+.cms-embed-preview-unavailable {
+    padding: 1rem;
+    border: 1px dashed #94a3b8;
+    border-radius: 8px;
+    background: #f8fafc;
+    color: #334155;
+    font-size: .9rem;
+}
+
 .cms-content-editor-layout .cms-edit-card .card-body,
 .cms-content-editor-layout .cms-edit-card .card-header,
 .cms-content-editor-layout .cms-edit-card .card-footer {
@@ -4790,7 +4806,7 @@ summary.cms-summary-plain {
 
 .cms-editor-commandbar__title span {
     font-size: 0.68rem;
-    color: #64748b;
+    color: var(--cms-a11y-muted, #596373);
     text-transform: uppercase;
     letter-spacing: 0.08em;
 }
@@ -5699,7 +5715,8 @@ summary.cms-summary-plain {
     border-radius: 14px;
     background: transparent;
     box-shadow: none;
-    opacity: 0.2;
+    /* Bedienelemente bleiben im Ruhezustand voll deckend: bei 0.2 lagen Beschriftung und Auswahlfelder bei 1,4:1 (AP-14). */
+    opacity: 1;
     pointer-events: auto;
     transform: none;
 }
@@ -6514,7 +6531,7 @@ summary.cms-summary-plain {
     margin: 0;
     font-size: 0.78rem;
     font-weight: 700;
-    color: var(--tblr-secondary, #64748b);
+    color: var(--cms-a11y-muted, #596373);
 }
 
 @media (max-width: 700px) {
@@ -7533,7 +7550,7 @@ summary.cms-summary-plain {
     padding: 0.05rem 0.28rem;
     border-radius: 2px;
     background: #e5e7eb;
-    color: #6b7280;
+    color: #4b5563; /* 6,1:1 auf #e5e7eb (AP-14) */
     font-size: 11px;
     font-weight: 600;
     line-height: 1.35;
@@ -7758,7 +7775,7 @@ button.content-shortcode-chip {
 
 .content-entity-card-subtitle {
     margin: 0;
-    color: #6b7280;
+    color: var(--cms-a11y-muted, #596373);
     font-size: 0.8rem;
 }
 
@@ -7873,7 +7890,9 @@ button.content-shortcode-chip {
     border-left: 1px solid var(--tblr-border-color, #e6e7e9);
     box-shadow: -12px 0 32px rgba(15, 23, 42, 0.14);
     transform: translateX(100%);
-    transition: transform 220ms ease-out;
+    /* Geschlossen unsichtbar, damit die Tabulatortaste nicht in das verschobene Formular springt (AP-14, aria-hidden-focus). */
+    visibility: hidden;
+    transition: transform 220ms ease-out, visibility 0s linear 220ms;
     z-index: 1020;
     display: flex;
     flex-direction: column;
@@ -7881,6 +7900,8 @@ button.content-shortcode-chip {
 
 .taxonomy-slide-panel.is-open {
     transform: translateX(0);
+    visibility: visible;
+    transition: transform 220ms ease-out, visibility 0s;
 }
 
 .taxonomy-slide-backdrop.is-open {
@@ -8126,7 +8147,7 @@ button.content-shortcode-chip {
 }
 
 .admin-section-toolbar__meta {
-    color: #64748b;
+    color: var(--cms-a11y-muted, #596373);
     font-size: 0.82rem;
     line-height: 1.45;
 }
@@ -8190,7 +8211,7 @@ button.content-shortcode-chip {
     font-size: 0.72rem;
     letter-spacing: 0.04em;
     text-transform: uppercase;
-    color: #64748b;
+    color: var(--cms-a11y-muted, #596373);
 }
 
 .admin-request-toolbar {
@@ -8208,7 +8229,7 @@ button.content-shortcode-chip {
 
 .admin-theme-list-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
     gap: 1.5rem;
 }
 
@@ -8419,8 +8440,20 @@ button.content-shortcode-chip {
     pointer-events: none;
 }
 
-.admin-legal-sites-global-save .btn {
+.admin-legal-sites-global-save .btn,
+.admin-legal-sites-global-save .legal-review-confirmation,
+.admin-legal-sites-global-save .alert {
     pointer-events: auto;
+}
+
+/* Rechtstexte mit EditorJS (AP-17.5, Nachtrag 13.12.2026) */
+.legal-sites-editor {
+    padding: 0.75rem 1rem;
+    min-height: 15rem;
+}
+
+.legal-sites-editor[data-editor-state="error"] {
+    border-color: var(--color-border-danger, #d63939) !important;
 }
 
 .legal-sites-profile-tabs {
@@ -8955,7 +8988,7 @@ body.admin-body .admin-section-toolbar__actions {
 
 .groups-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
     gap: 1rem;
 }
 
@@ -9212,4 +9245,50 @@ body.admin-body .admin-section-toolbar__actions {
 .nav-tabs .nav-link:not(.active):not(.disabled),
 .nav-pills .nav-link:not(.active):not(.disabled) {
     color: var(--cms-a11y-muted, #596373);
+}
+
+/* Editor.js-Bestandteile aus Fremdpaketen mit grauer Schrift unter 4,5:1 (Link-Vorschau #888 = 3,5:1,
+   Platzhalter für unbekannte Blöcke #707684 auf #eff2f5 = 4,1:1); AP-14, Nachtrag 13.12.2026. */
+.editorjs-holder .ce-stub__title,
+.editorjs-holder .ce-stub__subtitle {
+    color: var(--cms-a11y-muted, #596373);
+}
+
+/* Das Paket setzt die Farbe der Link-Vorschau mit !important; nur ein spezifischerer Selektor mit !important greift. */
+.editorjs-holder .link-tool .link-tool__anchor {
+    color: var(--cms-a11y-muted, #596373) !important;
+}
+
+/* Reflow bei 320 px (WCAG 1.4.10, AP-14, Nachtrag 13.12.2026): Kartenköpfe von Tabler brechen nicht um, Aktionen und
+   Formulare ragten dort bis zu 240 px über den Rand. Unter 576 px rutschen sie in eine eigene Zeile, lange
+   Buttonbeschriftungen und Codezeilen brechen um. Datentabellen bleiben in ihrem scrollbaren Rahmen. */
+@media (max-width: 575.98px) {
+    .card-header {
+        flex-wrap: wrap;
+        row-gap: 0.5rem;
+    }
+
+    .card-header > :is(.card-actions, .btn-list, form, .w-100) {
+        flex-wrap: wrap;
+        min-width: 0;
+        max-width: 100%;
+    }
+
+    :is(.card-body, .card-actions, .btn-list) > .btn {
+        max-width: 100%;
+        white-space: normal;
+    }
+
+    .card-body code {
+        overflow-wrap: anywhere;
+    }
+
+    .page-header .col-auto {
+        flex-wrap: wrap;
+        max-width: 100%;
+    }
+
+    .media-filter-search {
+        min-width: 0;
+    }
 }

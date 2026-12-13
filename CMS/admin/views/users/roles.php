@@ -355,7 +355,7 @@ $renderCapabilityDiffList = static function (array $groupedCapabilities) use ($g
                                             <td class="text-center">
                                                 <?php if ($role === 'admin'): ?>
                                                     <input type="hidden" name="permissions[admin][<?php echo htmlspecialchars($cap); ?>]" value="1">
-                                                    <input type="checkbox" class="form-check-input" checked disabled aria-disabled="true" title="Admin hat immer alle Rechte">
+                                                    <input type="checkbox" class="form-check-input" checked disabled aria-disabled="true" title="Admin hat immer alle Rechte" aria-label="<?php echo htmlspecialchars('Admin: ' . ($capLabels[$shortCap] ?? $formatLabel($shortCap)) . ' (immer erlaubt)', ENT_QUOTES, 'UTF-8'); ?>">
                                                 <?php else: ?>
                                                     <?php $isGranted = !empty($permissions[$role][$cap]); ?>
                                                     <label class="roles-permission-toggle"

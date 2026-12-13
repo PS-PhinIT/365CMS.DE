@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Analysen & Tracking
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.0 | **Status:** Stable
+> **Stand:** 2026-11-23 | **Version:** 4.2.21 | **Status:** Stable
 > **Route:** `/admin/analytics` | **Capability:** `manage_settings` oder `view_analytics` | **CSRF-Aktion:** `admin_seo_suite` | **Core-Modul:** `seo`
 
 ## English (summary)
@@ -16,7 +16,7 @@
 | Seitenaufrufe heute / gestern / Woche / Monat / gesamt | `cms_page_views` über `TrackingService` / `AnalyticsService::getVisitorStats()` |
 | Verlauf nach Datum, Top-Seiten, eindeutige Besucher | `TrackingService::getPageViewsByDate()`, `getTopPages()`, `getUniqueVisitors()` |
 | Core Web Vitals (LCP, CLS, INP u. a.) | `cms_core_web_vitals` über `CoreWebVitalsService::getDashboardSummary()` |
-| Nutzung von Admin-Funktionen | `FeatureUsageService` (z. B. aufgerufene Admin-Seiten) |
+| Nutzung von Admin- und Mitglieder-Funktionen | `FeatureUsageService` (z. B. aufgerufene Admin-Seiten), nur mit Einwilligung in `analytics` |
 
 Beiträge mit Veröffentlichungsdatum in der Zukunft werden in Auswertungen nicht als veröffentlicht gezählt.
 
@@ -25,6 +25,7 @@ Beiträge mit Veröffentlichungsdatum in der Zukunft werden in Auswertungen nich
 - **Seitenaufrufe:** `TrackingService::trackPageView()` speichert Seite, Slug, Titel, Benutzer-ID, Session, Referrer, User-Agent und eine **anonymisierte IP** (IPv4: letztes Oktett genullt; IPv6: nur die ersten 48 Bit).
 - **Web Vitals:** `CoreWebVitalsService::renderTrackingScript()` bindet ein kleines Skript ein, das Messwerte an `POST /api/v1/analytics/web-vitals` sendet. Stichprobenrate 1–100 % (`web_vitals_sample_rate`).
 - **Einwilligung:** Beides läuft nur, wenn der Besucher im Consent-Banner die Kategorie `analytics` gewählt hat (`TrackingService::hasAnalyticsConsent()`, Cookie `cc_cookie`), für Gäste und Angemeldete gleich. Ist der Consent-Banner aus (*Rechtliches → Cookie-Manager*), wird nichts erfasst. Bis 4.2.0 galten Angemeldete pauschal als eingewilligt.
+- **Funktionsnutzung:** `FeatureUsageService::trackFeatureUsage()` zählt aufgerufene Admin- und Mitglieder-Funktionen (Funktion, Bereich, Pfad, Datum, Anzahl, Sitzung, Benutzer-ID) ebenfalls nur mit Einwilligung in `analytics`, für Gäste und Angemeldete gleich. Bis 4.2.0 wurden Angemeldete ohne Einwilligung erfasst. Die Vorlage der Datenschutzerklärung (*Rechtliches → Rechtstexte*) enthält bei aktivem Consent-Banner den Abschnitt „9a. Statistik zur Nutzung von Funktionen“ mit der wirksamen Löschfrist (Standard 180 Tage, Filter `cms_feature_usage_retention_days`).
 
 ### Einstellungen (`save_analytics_settings`)
 

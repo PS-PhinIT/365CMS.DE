@@ -14,9 +14,22 @@
 
 ---
 
-### v4.2.20 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-20)
+### v4.2.21 — 13.12.2026 - Patch Release (Final der 4.2.x-Linie; enthält 4.2.1 bis 4.2.20)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Abschluss der 4.2.x-Linie: Die Versionen 4.2.1 bis 4.2.20 (Audit 4.2.0, Arbeitspaket n ist Version 4.2.n) werden gemeinsam mit **4.2.21** ausgeliefert (`Version::CURRENT` 4.2.21, Pakete `RELEASE/365CMS-4.2.21-*`); ein Update von 4.2.0 enthält alle Abschnitte von 4.2.1 bis 4.2.21. Schema bleibt v27.
+
+| Version | Typ | Bereich | Beschreibung |
+|---------|-----|---------|--------------|
+| **4.2.21** | 🟢 feat | Editor / Zeitleiste | Neuer Editor.js-Block „Zeitleiste“ (`timeline`) für Beiträge und Seiten: bis zu 25 Einträge mit Jahr, Monat oder eigener Bezeichnung, Titel, formatiertem Text, Bild oder Video, Link, Meilenstein; Hover- und Fokus-Hervorhebung, Einblenden beim Scrollen, horizontale Zeitachse als Tabs mit Tastatur; Daten beim Speichern und Ausgeben bereinigt (`TimelineBlock::sanitize()`), Ausgabe nur mit Klassen (CSP), `css/timeline.css` und `js/timeline.js` nur auf Seiten mit Zeitleiste ([Doku](DOC/admin/pages-posts/TIMELINE.md)) |
+| **4.2.21** | 🟢 feat | Editor / Zeitleiste | Option „Ausblick“ je Eintrag (Jahr als „2030+“, Kennzeichnung und gestrichelter Stil) und drei weitere Darstellungen: Kompakt (Liste), Kacheln (Raster), Großformat (Story); insgesamt sechs Darstellungen ([Doku](DOC/admin/pages-posts/TIMELINE.md)) |
+| **4.2.21** | ⬜ chore | Release | `Version::CURRENT` 4.2.21 (Release 13.12.2026); `CMS/update.json` mit Version 4.2.21, Schema `v27`, `critical: true` und neuer Prüfsumme; Pakete `RELEASE/365CMS-4.2.21-update.zip` und `-full.zip` mit Manifest, `SHA256SUMS` und `README-4.2.21.md`, unsigniert (Entscheidung 13.12.2026). Die Pakete 4.2.0 bleiben als Ausgangsstand für Upgrade-Prüfungen. |
+| **4.2.21** | ⬜ chore | Release | Theme `cms-default` 1.1.1 (Änderungen aus 4.2.12 bis 4.2.14), Plugin `cms-importer` 3.1.1 (4.2.13); Changelog-Überschriften 4.2.0 bis 4.2.21 mit Datum |
+
+---
+
+### v4.2.20 — 13.12.2026 - Patch Release (Audit AP-20, ausgeliefert mit 4.2.21)
+
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -28,12 +41,13 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.20** | 🛡️ security | Logging | Log maskiert auch zusammengesetzte Geheimnis-Namen (`client_secret=`, `access_token=`, `secret_key=`) und JSON-Schreibweise ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-20-2026-11-23.md), TMP-AP20-5) |
 | **4.2.20** | 🔎 audit | Integrationen | Nachtrag 20.5: Ausfall von Entra, Graph, Azure-Mail, Stripe, Mollie, S3 und LDAP mit lokalen Attrappen nachgestellt, öffentliche Seiten unberührt ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-20-2026-11-23.md), INFO-3 bis INFO-6) |
 | **4.2.20** | 🔎 audit | Downloads, Wissensdatenbank | Rechte, Pfade, Zähler und Ausgabe zur Laufzeit geprüft, ohne Befund ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-20-2026-11-23.md), 20.4) |
+| **4.2.20** | 🔎 audit | Integrationen | WXR-Import als Web-Request hinter nginx gemessen: Zeichensatz, Dubletten und Wiederholbarkeit ohne Befund, PERF-410-49 reproduziert (504 nach 60 s bei 5600 Einträgen), bleibt offen ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-20-2026-11-23.md), PERF-410-49) |
 
 ---
 
-### v4.2.19 — in Entwicklung (Stand 24.11.2026) - Patch Release (Audit AP-19)
+### v4.2.19 — 13.12.2026 - Patch Release (Audit AP-19, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -42,9 +56,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.18 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-18)
+### v4.2.18 — 13.12.2026 - Patch Release (Audit AP-18, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -54,12 +68,13 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.18** | 🔴 fix | AP-18 Sicherung und Wiederherstellung | **Praktisch gegen MariaDB 10.11 geprüft (neue Suite `backup-restore`):** Wiederherstellungen in einer anderen Sitzungszone (Zeitumstellung, Umzug) verschoben alle `TIMESTAMP`-Werte; der Dump wird jetzt in UTC geschrieben. Scheiterte ein Dump mittendrin, blieb ein Teil-Restore zurück; jetzt wird der Rollback-Snapshot sofort zurückgespielt, und ein Dump ohne Abschlusszeile gilt als gekürzt. Spaltennamen mit `'` brachen die Wiederherstellung ab, Tabellen mit Bindestrich fehlten im Backup. Beschädigte, gekürzte und manipulierte Backups sowie ein fehlender Schlüssel werden ohne Änderung an der Datenbank abgelehnt ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-18-2026-11-23.md), TMP-AP18-4 bis -6) |
 | **4.2.18** | 🔵 docs | AP-06.7 Backups | Nachtrag 08.12.2026: 06.7 mit den Messungen aus AP-18.4 geschlossen; offen bleibt nur ein echtes S3-kompatibles Ziel ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-06-2026-11-23.md)) |
 | **4.2.18** | 🔴 fix | AP-18 Sicherung und Wiederherstellung | **MySQL 8.0: Zeitstempel fehlten im Backup.** MySQL 8.0 markiert jede Spalte mit `DEFAULT CURRENT_TIMESTAMP` als `DEFAULT_GENERATED`; der Dump hielt sie deshalb für berechnete Spalten und ließ sie weg. Nach einer Wiederherstellung trugen Beiträge, Benutzer, Bestellungen und Protokolle den Zeitpunkt des Einspielens. Berechnete Spalten werden jetzt über `VIRTUAL`/`STORED`/`PERSISTENT` erkannt; `backup-restore` läuft gegen MariaDB 10.11 und MySQL 8.0 grün ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-18-2026-11-23.md), TMP-AP18-7) |
+| **4.2.18** | 🛡️ security | Webserver/nginx | nginx-Beispiel lädt wieder (`{}`-Regex in Anführungszeichen), leitet `/admin/` und `/member/` über den Router, sperrt Wurzeldateien, Skripte in `uploads/` in jeder Schreibweise und Metadaten unter `assets/`, Uploads mit `nosniff` und CSP ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-18-2026-11-23.md), TMP-AP18-8) |
 
 ---
 
-### v4.2.17 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-17)
+### v4.2.17 — 13.12.2026 - Patch Release (Audit AP-17, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -74,12 +89,21 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.17** | 🔴 fix | Rechtstexte | Pflichtseiten im Fuß des Mitgliederbereichs, Barrierefreiheitserklärung auf den Anmeldeseiten, Impressum im Cookie-Banner und -Dialog ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-17-2026-11-23.md), TMP-AP17-9) |
 | **4.2.17** | 🔴 fix | Rechtstexte | Prüfhinweis generierter Rechtstexte grammatisch korrigiert („Die Vorlage „…“ wurde …“) ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-17-2026-11-23.md), TMP-AP17-10) |
 | **4.2.17** | 🔎 audit | Consent, Rechtstexte | Consent, Rechtstext-Generator und Erreichbarkeit der Pflichtseiten im Browser geprüft (Gast, Mitglied, Wartungsmodus); vor der Entscheidung keine Dritt-Anfrage ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-17-2026-11-23.md), Nachtrag 10.12.2026) |
+| **4.2.17** | 🛡️ security | Datenschutz | Kommentare gelöschter Konten und Gast-Kommentare aus Löschanträgen verlieren Name, E-Mail, IP und Kontobezug, der Text bleibt ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-17-2026-11-23.md), INFO-1) |
+| **4.2.17** | 🔴 fix | Rechtstexte | Generierte Rechtstexte enthalten keinen Prüf- und Herkunftshinweis mehr („Technische Vorlage – bitte prüfen“, „DACH-Profil“); einmalige Bereinigung gespeicherter Texte und veröffentlichter Seiten mit Revision und Audit-Eintrag, Vorlagenversion 2026.12.13 ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-17-2026-11-23.md), TMP-AP17-11) |
+| **4.2.17** | 🔴 fix | Rechtstexte | „Seite erstellen“ veröffentlicht den gespeicherten, geprüften Text statt ihn mit der Vorlage zu überschreiben ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-17-2026-11-23.md), TMP-AP17-12) |
+| **4.2.17** | 🟢 feat | Rechtstexte | Alle Rechtstexte unter `/admin/legal-sites` im Block-Editor (Editor.js), gespeichert als JSON mit Blockliste, Sanitizer und Längengrenze; Bestands-HTML wird verlustfrei umgewandelt ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-17-2026-11-23.md), TMP-AP17-12) |
+| **4.2.17** | 🛡️ security | Rechtstexte | Speichern und Veröffentlichen von Rechtstexten nur mit dem Haken „Rechtstexte geprüft“; Prüfvermerk je Bereich („geprüft am … von …“) und Audit-Eintrag `legal.texts.reviewed` ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-17-2026-11-23.md), TMP-AP17-12) |
+| **4.2.17** | 🟢 feat | Rechtstexte | Profilformular zeigt die erkannten Website-Funktionen und warnt bei Abweichung; Übernahme nur ins Formular ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-17-2026-11-23.md), INFO-7) |
+| **4.2.17** | 🔵 docs | Rechtstexte | `DOC/admin/legal` (LEGAL, ACCESSIBILITY) und Admin-Hilfe zu Block-Editor, Pflicht-Haken und Bereinigung ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-17-2026-11-23.md), TMP-AP17-11) |
+| **4.2.17** | 🛡️ security | Datenschutz | Einbettungen von YouTube, Vimeo und Google Maps als Zwei-Klick-Platzhalter mit Consent-Kategorie „Externe Medien“, `frame-src` genau für diese Hosts, Laden ohne HTML-Senke unter Trusted Types ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-17-2026-11-23.md), INFO-4) |
+| **4.2.17** | 🛡️ security | Datenschutz | Funktionsnutzungsstatistik erfasst Angemeldete nur mit Einwilligung in „analytics“; Datenschutz-Vorlage nennt sie als Abschnitt 9a, solange sie aktiv ist ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-17-2026-11-23.md), INFO-6) |
 
 ---
 
-### v4.2.16 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-16)
+### v4.2.16 — 13.12.2026 - Patch Release (Audit AP-16, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -89,12 +113,15 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.16** | 🔧 fix | Bibliotheken / Lieferkette | **Schwachstellenprüfung überwachte für den Editor-Anker das falsche Paket:** `CMS/assets/editorjs/anchor.umd.js` ist der unveränderte Build von `@coolbytes/editorjs-anchor` 1.0.8, Manifest und Doku nannten das gleichnamige Paket `editorjs-anchor` 1.1.3. Eine Lücke im ausgelieferten Paket wäre nicht gemeldet worden. Manifest, Lockdatei und Doku korrigiert, eine automatische Prüfung gleicht Manifest und Bundle ab. Außerdem in der Doku nachgetragen: `delimiter.umd.js` weicht in der Standard-Linienbreite vom npm-Build ab. Bericht: [FOLGEAUDIT-AP-16](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-16-2026-11-23.md), AP16-4. |
 | **4.2.16** | ⬜ chore | Lizenz | **365CMS steht jetzt unter `AGPL-3.0-or-later`** (`LICENSE` und `CMS/LICENSE` mit dem AGPL-3.0-Text). Bisher nannten die Wurzel MIT und `CMS/LICENSE` eine eigene „Source-Available, No-Resale“-Lizenz; beides passte nicht zu `poliander/cron` (GPL-3.0-or-later), das keine zusätzlichen Einschränkungen zulässt. Neu: `CMS/THIRD-PARTY-NOTICES.md` mit allen 95 eingebundenen Komponenten, Lizenz und Fundort des Lizenztexts; fehlende Lizenztexte (u. a. HTMLPurifier LGPL-2.1, poliander/cron GPL-3.0, Editor.js Apache-2.0 und 27 Tools, Tabler, Bootstrap, Popper, DejaVu-Schriften) unter `CMS/licenses/`. Schutzprüfung `TESTS/security/licenses.php`. Versionen bis 4.2.0 bleiben unter ihren damaligen Bedingungen |
 | **4.2.16** | 🛡️ security | Bibliotheken / Lieferkette | **Carbon auf 3.15.2 angehoben (AP16-5):** Zwei am 10.12.2026 veröffentlichte Meldungen (CVE-2026-141398 und CVE-2026-140253, beide MEDIUM) betreffen Carbon bis 3.15.1. `isoFormat()`/`translatedFormat()` und `CarbonInterval::fromString()` brauchten quadratische Rechenzeit für lange Eingaben. 365CMS übergibt Carbon keine solchen Eingaben (nur `time_ago()` und `ldaprecord`); das Update schließt die Meldung trotzdem. `src/Carbon/` und `lazy/` aus dem Tag 3.15.2, `.github/deps/composer.json` und das Lockfile angepasst; die neue Abhängigkeit `symfony/polyfill-time` wird nicht gebündelt (dort unter `replace`), weil sie nur für ungenutzte `\Time\Duration`-Methoden dient. |
+| **4.2.16** | 🔴 fix | Consent | Consent-Skript rief sich ohne gespeicherte Entscheidung endlos selbst auf („Maximum call stack size exceeded“ auf jeder Theme-Seite) ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-16-2026-11-23.md), TMP-AP16-6) |
+| **4.2.16** | 🔴 fix | Editor | Embed-Vorschau nur mit youtube-nocookie.com, Vimeo (`dnt=1`) und Google Maps statt von der CSP blockierter Rahmen; eingefügte Einbettungslinks werden wieder Embed-Blöcke ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-16-2026-11-23.md), TMP-AP16-7) |
+| **4.2.16** | 🔎 audit | Sicherheit | 16.3 Trusted Types im Browser: öffentliche Seiten, Mitgliederbereich, alle Admin-Seiten und Editor unter erzwungener CSP ohne Verstoß; Browserskript für Testinstallationen ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-16-2026-11-23.md), 16.3) |
 
 ---
 
-### v4.2.15 — in Entwicklung (Stand 08.12.2026) - Patch Release (Audit AP-15)
+### v4.2.15 — 13.12.2026 - Patch Release (Audit AP-15, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -104,12 +131,13 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.15** | 🛡️ security | CI / Semgrep | **Statische Sicherheitsprüfung lief nicht:** Die eingestellte `semgrep-action` startete Semgrep 1.36, das an den aktuellen Regeln abbrach, und der Job meldete trotzdem Erfolg. Der Job nutzt jetzt das offizielle Semgrep-Image in fester Version mit den Regelpaketen für PHP, JavaScript und Geheimnisse, ohne Metrik-Übertragung; ein Abbruch lässt ihn scheitern. Erster Lauf: 55 Funde, alle bewertet, keiner ausnutzbar. Trivy geprüft: keine Schwachstellen, keine Geheimnisse. Bericht: [FOLGEAUDIT-AP-15](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-15-2026-11-23.md), TMP-AP15-4. |
 | **4.2.15** | 🛡️ security | AP-15 Fehlerbehandlung und Logging (Nachtrag) | Log-Ansicht bleibt bei ungültigem UTF-8 und angeschnittenen großen Dateien lesbar; error.log täglich rotiert und unter Löschfrist; LOG_LEVEL unabhängig von Groß-/Kleinschreibung; IPv6 in Warnmails/Performance-Audit zentral über `TrackingService::anonymizeIp()` gekürzt; Download-CSV ohne doppelten Formelschutz ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-15-2026-11-23.md)) |
 | **4.2.15** | 🔧 fix | Cron / Hooks | **Ein fehlerhafter Cron-Listener legt die übrigen nicht mehr still:** Warf ein Listener von `cms_cron_hourly`, liefen weder die anderen Listener noch Mail-Warteschlange und Feed-Abruf danach; bei `cms_cron_daily` fielen die übrigen Listener aus. Jetzt läuft jeder Listener einzeln abgesichert, der Fehler steht im Log-Kanal `cron`, der Lauf gilt als fehlgeschlagen und der Admin-Hinweis erscheint wie bisher. Schließt 42X-15. Bericht: [FOLGEAUDIT-AP-15](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-15-2026-11-23.md), TMP-AP15-5. |
+| **4.2.15** | 🛡️ security | CI | Semgrep blockierend; 55 bewertete Funde mit Regel und Begründung markiert, PHP 8.4/8.5-Lauf bestätigt ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-15-2026-11-23.md), 15.1/15.7) |
 
 ---
 
-### v4.2.14 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-14)
+### v4.2.14 — 13.12.2026 - Patch Release (Audit AP-14, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -118,12 +146,20 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.14** | 🔴 fix | Mitgliederbereich | Kein seitliches Scrollen mehr bei Zoom 200 % (576 bis 991 px) ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-14-2026-11-23.md), TMP-AP14-5) |
 | **4.2.14** | 🔴 fix | Formulare | Fokusrahmen der Formularfelder mit mindestens 3:1 gegen die Fläche ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-14-2026-11-23.md), TMP-AP14-6) |
 | **4.2.14** | 🔴 fix | Admin, Mitgliederbereich | Sekundärtext in Hinweisflächen und Umriss-Buttons erreicht 4,5:1 ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-14-2026-11-23.md), TMP-AP14-7) |
+| **4.2.14** | 🔴 fix | Theme | Seitenfuß nur über `.site-footer` gestaltet, Rechtslinks im Mitgliederbereich und Karten-Fußzeilen erreichen ausreichenden Kontrast ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-14-2026-11-23.md), TMP-AP14-8) |
+| **4.2.14** | 🔴 fix | Theme | Fokusrahmen von „Nach oben“, Newsletter-Feld und Einbettung mindestens 3:1, mobiles Menü hält den Fokus und gibt ihn beim Schließen zurück ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-14-2026-11-23.md), TMP-AP14-9) |
+| **4.2.14** | 🔴 fix | Editor.js | Checkliste mit Label, Tabellenbereich per Tastatur erreichbar und nummeriert benannt, Tabellenkopf und Nebentext mit 4,5:1, Lightbox-Link benannt ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-14-2026-11-23.md), TMP-AP14-10) |
+| **4.2.14** | 🔴 fix | Downloads, Wissensdatenbank, Community | Kontrast, Linknamen mit Dateigröße, leerer Tooltip ausgeblendet, kein zweites `main`-Element, Reflow bei 320 px ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-14-2026-11-23.md), TMP-AP14-11) |
+| **4.2.14** | 🔴 fix | Admin | Tabler-Statusfarben, Badges, Alerts, Hilfstexte und Avatare erreichen 4,5:1 ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-14-2026-11-23.md), TMP-AP14-12) |
+| **4.2.14** | 🔴 fix | Admin | Namen und Rollen für Schalter, Schließen-Knöpfe und Editor-Blöcke, scrollbare Bereiche per Tastatur erreichbar, Zielgröße 24 px, Tabellenverwaltung per Pfeiltasten sortierbar ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-14-2026-11-23.md), TMP-AP14-13) |
+| **4.2.14** | 🔴 fix | Admin | Kein waagerechtes Scrollen bei 320 px in Kartenköpfen, Rastern, Customizer und Medienfilter ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-14-2026-11-23.md), TMP-AP14-14) |
+| **4.2.14** | 🔎 audit | Barrierefreiheit | Nachtrag 13.12.2026: 514 Ansichten hell und dunkel bei 1280 und 320 px sowie 2401 Fokusstopps gemessen ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-14-2026-11-23.md)) |
 
 ---
 
-### v4.2.13 — in Entwicklung (Stand 08.12.2026) - Patch Release (Audit AP-13)
+### v4.2.13 — 13.12.2026 - Patch Release (Audit AP-13, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -132,12 +168,15 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.13** | 🔧 fix | Monitoring / Cron-Status | **Ursache eines fehlgeschlagenen Cron-Laufs sichtbar:** Der Admin-Hinweis „Cron-Lauf fehlgeschlagen“ verweist auf die Cron-Statusseite; dort steht jetzt, wann welche Aufgabe scheiterte und woran (fehlgeschlagene Schritte oder Ausnahmeklasse). Vorher wurde die Ursache gespeichert, aber nirgends angezeigt. Außerdem geprüft, ohne Befund: alle 125 Menüeinträge mit Seite und Rechteprüfung, alle 370 Formularaktionen mit Auswertung. Bericht: [FOLGEAUDIT-AP-13](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-13-2026-11-23.md), TMP-AP13-2. |
 | **4.2.13** | 🔴 fix | AP-13 Einstellungen mit eigenem Speicherweg (Nachtrag) | Inventar der 15 Module mit eigenem Speicherweg; Performance-Seite speichert WebP/EXIF wieder; tote Optionen `allow_export_excel` und `layout.show_category_bar` entfernt; `contact_*`/`hub_*` werden vom externen Theme cms-phinit gelesen ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-13-2026-11-23.md)) |
 | **4.2.13** | 🔵 docs | 42X-15 Hooks | Inventar der 37 neuen 4.2-Hooks, Auslösung nach dem Commit gemessen (2788 Auslösungen, keine in einer Transaktion); Doku von `topic_restored`, `topic_deleted` (`purged`) und `subscription_changed` an den Code angeglichen ([Nachweis](DOC_PLAN/v4.2.X/nachweise/42X-15-2026-12-08.md)) |
+| **4.2.13** | 🟢 feat | Einstellungen | Kontaktangaben mit Oberfläche unter Einstellungen › Allgemein; Customizer-Felder für Footer-Menübereich und Newsletter-Widget, Knowledgebase-Schalter für strukturierte Daten; Hub-Optionen dokumentiert ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-13-2026-11-23.md), INFO-2 bis INFO-4) |
+| **4.2.13** | ⬜ chore | cms-importer | Ungenutzte Option `allow_export_excel` entfernt, Version 3.1.1 ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-13-2026-11-23.md), 13.3) |
+| **4.2.13** | ⬜ chore | Theme | Nie eingebundene Hilfsdateien `cms-default/includes` entfernt; Theme-Vertrag prüft doppelt definierte Funktionen ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-13-2026-11-23.md), TMP-AP13-5) |
 
 ---
 
-### v4.2.12 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-12)
+### v4.2.12 — 13.12.2026 - Patch Release (Audit AP-12, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -157,12 +196,18 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.12** | 🔴 fix | Cache | Datei-Cache schreibt atomar, keine falschen HMAC-Alarme unter Last ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-12-2026-11-23.md), TMP-AP12-13) |
 | **4.2.12** | 🛡️ security | PDF | Öffentliche PDF-Ansicht auf zwei gleichzeitige Erzeugungen begrenzt, sonst 503 mit `Retry-After` ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-12-2026-11-23.md), TMP-AP12-14) |
 | **4.2.12** | 🔎 audit | Tests | Neue Suite `core-performance`: Abfragebudgets je Seite, N+1-Grenze und „keine Schema-Arbeit je Anfrage“ für 30 Seiten außerhalb der Community, auf MariaDB 10.11 und MySQL 8.0 mit gleichen Abfragezahlen ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-12-2026-11-23.md)) |
+| **4.2.12** | 🟠 perf | Datenbank | Indizes für Startseite „Beliebt“, Admin-Beitrags-, Benutzer- und Formularlisten und Benutzerzähler; „heute“ als Bereich statt `DATE()` ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-12-2026-11-23.md), TMP-AP12-15) |
+| **4.2.12** | 🟠 perf | Core | Versionsstände aus dem Options-Cache, Newsletter-Tabellenprüfung einmal je Codestand: 3 bis 4 Abfragen weniger je Seite, 10 im Adminbereich ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-12-2026-11-23.md), TMP-AP12-16) |
+| **4.2.12** | 🛡️ security | PDF | Öffentliche PDF-Ansicht: Inhalte über 300 KB ohne Dompdf, erzeugte PDFs aus `cache/pdf` ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-12-2026-11-23.md), TMP-AP12-14) |
+| **4.2.12** | 🛡️ security | Backup | `emailDatabaseBackup()` entfernt (unverschlüsselter Dump per Mail, Sicherung bei aktiver Warteschlange vor dem Versand gelöscht) ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-12-2026-11-23.md), TMP-AP12-17) |
+| **4.2.12** | 🔴 fix | Webhooks | Zustellung wird vor dem Senden übernommen; „Test senden“ und Cron senden nicht mehr doppelt ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-12-2026-11-23.md), TMP-AP12-18) |
+| **4.2.12** | 🔴 fix | Mail | Wartezeit der Mail-Warteschlange verdoppelt sich je Versuch (höchstens ein Tag) ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-12-2026-11-23.md), INFO-5) |
 
 ---
 
-### v4.2.11 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-11)
+### v4.2.11 — 13.12.2026 - Patch Release (Audit AP-11, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -178,12 +223,16 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.11** | 🛡️ security | Community | Das Bearbeitungsformular zeigt Moderatoren keine Zitate aus Foren mehr, die sie nicht lesen dürfen; solche Beiträge bearbeiten nur Autor und Leseberechtigte ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-11-2026-11-23.md), TMP-AP11-4) |
 | **4.2.11** | 🔎 audit | Community | Rechte-Matrix (9 Rollen, rund 280 Adressen, JSON-API), Zeit- und Längenvergleich, Parallelzugriffe, Zähler, Modul aus und zwei gleichzeitige Zustell-Läufe gegen MariaDB geprüft; sieben Hinweise ohne Datenrisiko ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-11-2026-11-23.md)) |
 | **4.2.11** | 🔎 audit | Community | Lasttest `community-load` nach TMP-AP10-5/-6 auf MariaDB 10.11 und MySQL 8.0 je 360/360 grün; Suite an zweistufige Listen und `FORCE INDEX (PRIMARY)` der LIKE-Fenster angepasst ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-11-2026-11-23.md)) |
+| **4.2.11** | 🟠 perf | Community | Admin-Übersicht liest die Forenzähler statt alle Beiträge zu zählen (rund 494.000 → 1.500 Lesezugriffe bei 500.000 Beiträgen) ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-11-2026-11-23.md), TMP-AP11-5) |
+| **4.2.11** | 🟠 perf | Community | Moderationsansicht lädt nicht veröffentlichte Beiträge einer Seite in einer Sammelabfrage statt einzeln ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-11-2026-11-23.md), TMP-AP11-6) |
+| **4.2.11** | 🔴 fix | Community | Mittlere Seiten von Themen mit mehr als 10.000 Beiträgen antworten wieder statt mit 404 (schrittweise Position über den Index) ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-11-2026-11-23.md), TMP-AP11-7) |
+| **4.2.11** | 🔴 fix | Community | Forum-Abos mailen wieder nach einem Seitenbesuch: `touchSeen()` angebunden, höchstens ein Schreibzugriff je 5 Minuten und Mitglied ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-11-2026-11-23.md), INFO-5) |
 
 ---
 
-### v4.2.10 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-10)
+### v4.2.10 — 13.12.2026 - Patch Release (Audit AP-10, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -197,12 +246,16 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.10** | ⬜ chore | Tests | Deadlock-Zähler auch auf MySQL 8.0; neue Abschnitte zu Deadlock-Wiederholung, Zählern unter Parallelität und Zeit; `community-db` läuft auf MySQL 8.0 grün ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-10-2026-11-23.md), TMP-AP10-4) |
 | **4.2.10** | 🔴 fix | Community-Sperren | Sperrten mehrere Moderatoren dasselbe Mitglied gleichzeitig über einen Sekundenwechsel hinweg, entstand eine zweite Sperre mit zweitem Hook und zweiter Benachrichtigung; Sperren, die binnen der Toleranz beginnen, decken jetzt ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-10-2026-11-23.md), TMP-AP10-10) |
 | **4.2.10** | 🟠 perf | Community / Datenbank | **Empfänger eines Abos lesen auch unter MySQL 8.0 nur über ihren Index (TMP-AP10-11):** Der CI-Lauf mit MySQL 8.0 zeigte, dass der Planer für Folgeseiten der Empfängerliste den Primärschlüssel wählen kann und dann 9486 statt höchstens 220 Zeilen liest. `SubscriptionRepository::recipients()` gibt jetzt `idx_community_subscriptions_target` vor; Quellprüfung in `community-repositories` ergänzt. |
+| **4.2.10** | 🔴 fix | Zahlungen / Rechnungen | Erster Beleg eines Nummernkreises in der Transaktion eines Webhooks sperrt per Upsert statt mit Lückensperre; ein Deadlock in einem Folgeschritt endet als Fehler mit Wiederholung statt als verarbeitete Zahlung mit offener Bestellung ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-10-2026-11-23.md), TMP-AP10-12) |
+| **4.2.10** | 🔴 fix | Datenbank | Sitzungszone folgt einer Zeitumstellung während der Laufzeit; Zonen über +13:00 nutzen die benannte Zone oder den nächsten zulässigen Versatz mit ausgewiesener Abweichung ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-10-2026-11-23.md), TMP-AP10-13) |
+| **4.2.10** | 🔴 fix | Datenbank | Neuaufbau der Verbindung nach `wait_timeout` oder Verbindungsabbruch außerhalb von Transaktionen (Cron, Warteschlange) ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-10-2026-11-23.md), TMP-AP10-14) |
+| **4.2.10** | 🔎 audit | Datenbank | Storno und Erstattung mit acht Prozessen auf MariaDB 10.11 und MySQL 8.0 geprüft ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-10-2026-11-23.md), Nachtrag 13.12.2026) |
 
 ---
 
-### v4.2.9 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-09)
+### v4.2.9 — 13.12.2026 - Patch Release (Audit AP-09, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -216,9 +269,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.8 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-08)
+### v4.2.8 — 13.12.2026 - Patch Release (Audit AP-08, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -230,9 +283,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.7 — in Entwicklung (Stand 08.12.2026) - Patch Release (Audit AP-07)
+### v4.2.7 — 13.12.2026 - Patch Release (Audit AP-07, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -242,9 +295,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.6 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-06)
+### v4.2.6 — 13.12.2026 - Patch Release (Audit AP-06, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -252,22 +305,30 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.6** | 🔴 fix | 42X-11 Medien / Upload | Eine WebP-Begleitdatei überschreibt kein gleichnamiges WebP-Original mehr: Bei JPEG/PNG/GIF/WebP gilt ein Dateistamm als belegt, wenn im Ordner schon ein Bild dieser Formate liegt (`urlaub.jpg` neben `urlaub.webp` → `urlaub-1.jpg`). Verlustfreier Metadaten-Strip, ICC, alle 8 EXIF-Ausrichtungen, Alpha, private Pfade und Dekompressionsbombe zur Laufzeit geprüft ([Nachweis](DOC_PLAN/v4.2.X/nachweise/42X-11-2026-12-08.md)) |
 | **4.2.6** | 🛡️ security | Medien | Speicherkontingent je Mitglied für Uploads über /api/upload (`CMS_MEMBER_UPLOAD_QUOTA_MB`, Standard 200 MB), Prüfung und Ablage unter einer Sperre je Mitglied; vorher wurden beliebig viele Dateien angenommen ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-06-2026-11-23.md), TMP-AP06-2) |
 | **4.2.6** | 🔎 audit | Community | Zuordnung von Anhängen und Aufräumen nach 24 Stunden im Wettlauf gegen MariaDB geprüft, neue Abschnitte `race-claim-same` und `race-claim-purge` ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-06-2026-11-23.md), 06.6) |
+| **4.2.6** | 🔴 fix | Backup/Offsite | Offsite-Aufbewahrung richtet sich nach dem Zeitpunkt im Backup-Namen; ein nachgeholtes älteres Backup löscht nicht mehr das neueste. Prüfung gegen ein echtes S3-kompatibles Ziel (MinIO) über `CMS_TEST_S3_*` ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-06-2026-11-23.md), TMP-AP06-3) |
 
 ---
 
-### v4.2.5 — in Entwicklung (Stand 23.11.2026) - Patch Release (Audit AP-05)
+### v4.2.5 — 13.12.2026 - Patch Release (Audit AP-05, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
 | **4.2.5** | 🛡️ security | AP-05 CSRF, Header, Cookies, Browser-Schutz / Apache-Konfiguration | **Header-Fallback überschrieb den Core** (`.htaccess`): `X-Frame-Options` und `Referrer-Policy` standen als `Header always set` und ersetzten auf Apache die Werte, die der Core je Route bewusst abweichend sendet (`SAMEORIGIN` für die Newsletter-Vorschau im Admin und die Einbettungsseite des Aggregators, `no-referrer` auf Seiten mit Token in der URL). Beide Direktiven sind jetzt `setifempty` (wie CSP und HSTS): Der Core bestimmt den Wert, der Fallback ergänzt nur Antworten ohne Header. Außerdem nennt die `Permissions-Policy` des Core dieselben vier Verbote wie der Fallback (`payment=()` ergänzt). Bericht: [FOLGEAUDIT-AP-05](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-05-2026-11-23.md). |
+| **4.2.5** | 🔴 fix | Medien | `uploads/.htaccess` wird mit `0644` geschrieben; mit `0640` beantwortete Apache unter PHP-FPM jede Upload-Datei mit 403 ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-05-2026-11-23.md), TMP-AP05-3) |
+| **4.2.5** | 🛡️ security | Header | CORP entschieden: öffentliche Rasterbilder unter `uploads/` und über `/media-file` senden `cross-origin` (Newsletter, Webmail, Mail-Vorschau), alles andere bleibt `same-site`; `.htaccess` überschreibt die CORP des Core nicht mehr ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-05-2026-11-23.md), TMP-AP05-4, INFO-3) |
+| **4.2.5** | 🔴 fix | Apache | Upload-Bilder senden nur noch einen `Cache-Control`-Kopf mit der eingestellten Laufzeit ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-05-2026-11-23.md), TMP-AP05-5) |
+| **4.2.5** | 🔴 fix | Apache | Debug-Modus: keine erzwungene Fallback-CSP ohne Nonce neben der Report-Only-CSP des Core ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-05-2026-11-23.md), TMP-AP05-6) |
+| **4.2.5** | 🔴 fix | API | `.htaccess` reicht den `Authorization`-Kopf an PHP-FPM weiter; Bearer-Token der REST-API wirken unter Apache mit PHP-FPM ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-05-2026-11-23.md), TMP-AP05-7) |
+| **4.2.5** | 🔵 docs | Installation | Apache mit PHP-FPM (Module, VirtualHost, Header-Vorrang, `CGIPassAuth`, Dateirechte, `ServerTokens`) und nginx-Upload-Locations mit CORP je Dateityp ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-05-2026-11-23.md), INFO-5) |
+| **4.2.5** | 🔎 audit | AP-05 | Nachtrag 13.12.2026: Vorschau-Rahmen und Sicherheits-Header unter Apache 2.4 mit PHP-FPM im Browser geprüft, TMP-AP05-1 bestätigt ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-05-2026-11-23.md), TMP-AP05-1) |
 
 ---
 
-### v4.2.4 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-04)
+### v4.2.4 — 13.12.2026 - Patch Release (Audit AP-04, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -277,9 +338,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.3 — in Entwicklung (Stand 23.11.2026) - Patch Release (Audit AP-03)
+### v4.2.3 — 13.12.2026 - Patch Release (Audit AP-03, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -287,20 +348,21 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.2 — in Entwicklung (Stand 08.12.2026) - Patch Release (Audit AP-02)
+### v4.2.2 — 13.12.2026 - Patch Release (Audit AP-02, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
 | **4.2.2** | 🛡️ security | AP-02 Autorisierung, Rollen, Objektzugriff | **Rollen löschen:** Als Ersatzrolle sind `admin` und `moderator` serverseitig nicht erlaubt (`RolesModule::deleteRole()`), damit das Löschen einer Rolle nicht still eine ganze Gruppe zu Administratoren oder Moderatoren macht; das Auswahlfeld zeigt beide nicht mehr. Nachprüfung: alle 43 dünnen Admin-Einstiege laden einen der sechs gemeinsamen Rahmen mit Admin-, Capability- und CSRF-Prüfung. Bericht: [FOLGEAUDIT-AP-02](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-02-2026-11-23.md). |
 | **4.2.2** | 🛡️ security | 42X-09 Rollen / SSO | `cms_role_renamed`/`cms_role_deleted` sichern jeden Verbraucher einzeln ab – ein werfendes Plugin ließ sonst Forenrechte am alten Rollen-Slug stehen, die eine neu angelegte gleichnamige Rolle erbte; Moderator-Regeln für SSO-Zuordnung, Standardrolle und Synchronisation getestet ([Nachweis](DOC_PLAN/v4.2.X/nachweise/42X-09-2026-12-08.md)) |
+| **4.2.2** | 🔵 docs | MultiSites | Site-Kontext als reine Darstellung ohne Daten- und Rechtetrennung entschieden und in Admin-Doku, README und Admin-Hilfe beschrieben ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-02-2026-11-23.md), 02.4) |
 
 ---
 
-### v4.2.1 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-01)
+### v4.2.1 — 13.12.2026 - Patch Release (Audit AP-01, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -314,10 +376,11 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.1** | 🛡️ security | LDAP | Abgleich übernimmt per E-Mail keine privilegierten oder anders zugeordneten Konten ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-01-2026-11-23.md), TMP-AP01-6) |
 | **4.2.1** | 🛡️ security | E-Mail-Änderung | Bestätigungslink gilt nur für die Adresse, an die er ging ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-01-2026-11-23.md), TMP-AP01-7) |
 | **4.2.1** | 🔴 fix | Registrierung | Wettlauf um eine Adresse liefert dieselbe Antwort wie eine belegte Adresse ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-01-2026-11-23.md), TMP-AP01-8) |
+| **4.2.1** | 🔎 audit | Anmeldung | Rehash-Wettlauf zweier gleichzeitiger Logins auf MariaDB 10.11 belegt: alle Anmeldungen gültig, Hash danach mit Kosten 12 ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-01-2026-11-23.md), TMP-K02a-3) |
 
 ---
 
-### v4.2.0 — Feature Release (Stand 23.11.2026)
+### v4.2.0 — 23.11.2026 - Feature Release
 
 #### Highlights & Neuerungen im Überblick
 

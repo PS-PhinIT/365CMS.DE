@@ -32,6 +32,7 @@ const CMS_ADMIN_SETTINGS_EXTENSION_TABS = [
 
 $cmsSettingsExtensionTab = (string) ($_GET['tab'] ?? '');
 if (isset(CMS_ADMIN_SETTINGS_EXTENSION_TABS[$cmsSettingsExtensionTab])
+    // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename -- Dateiname aus der festen Liste CMS_ADMIN_SETTINGS_EXTENSION_TABS
     && is_file(__DIR__ . '/settings-tabs/' . CMS_ADMIN_SETTINGS_EXTENSION_TABS[$cmsSettingsExtensionTab])
 ) {
     require __DIR__ . '/settings-tabs/' . CMS_ADMIN_SETTINGS_EXTENSION_TABS[$cmsSettingsExtensionTab];

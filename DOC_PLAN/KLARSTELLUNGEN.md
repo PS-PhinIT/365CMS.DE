@@ -38,6 +38,7 @@ zur Umsetzung und werden hier fortgeschrieben.
   - Plugin-Zuweisung
   - Menü-Layout je Site
 - Die Inhalte von 365network.de laufen über die bestehende **Hub-Site** und bleiben dort.
+- Der Site-Kontext ist **keine Sicherheitsgrenze**: keine Datenisolation, keine Rechtetrennung. Rollen und Rechte gelten für die ganze Installation; die Plugin-Zuweisung blendet nur Menüs aus. Getrennte Daten verlangen getrennte Installationen (Audit 4.2.0, AP-02.4, entschieden 13.12.2026).
 - Die Site-Dimension für Inhalte entfällt überall, wo die Specs „respect site_id“, „per site“, „target site“ oder „site filter“ fordern. Das betrifft Kalender, Revisionen, Übersetzungen, Suchindex, Export/Import, Downloads, Formulare, Feeds und Statistiken.
 - Wo der Host eine Rolle spielt, wird die **bestehende** Host- bzw. Hub-Site-Auflösung genutzt; es wird nichts Neues erfunden. Das gilt für absolute URLs in Feeds, Sitemap und Canonicals, für Download- und Formular-Links sowie für Mails.
 

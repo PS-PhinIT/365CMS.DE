@@ -15,7 +15,7 @@
     --kb-sec-details: #2563eb;
     --kb-sec-benefits: #15803d;
     --kb-sec-notes: #b45309;
-    --kb-sec-neutral: #64748b;
+    --kb-sec-neutral: #596373;
 }
 
 /* ── Übersicht: Hero ─────────────────────────────────────────────── */
@@ -248,11 +248,14 @@
     border-bottom: 2px solid var(--kb-sec-color);
 }
 
+/* Akzent als Textfarbe und als Fläche unter weißer Schrift zu 78 % mit Schwarz gemischt: der Standard #0d9488 erreicht
+   auf Weiß nur 3,7:1, gemischt 5,7:1 (WCAG 1.4.3, Audit 4.2.0, AP-14). Gedämpfter Text #596373 statt #64748b (4,4:1 auf #f7f6f2). */
+
 /* ── Detailseite: Sidebar ────────────────────────────────────────── */
 
 .cms-kb-content.cms-kb-content--single .cms-kb-sidebar__section h2 {
     margin: 0 0 0.6rem;
-    color: var(--kb-accent, #0d9488);
+    color: color-mix(in srgb, var(--kb-accent, #0d9488) 78%, #000);
     font-size: 0.76rem;
     font-weight: 800;
     letter-spacing: 0.06em;
@@ -278,7 +281,7 @@
 }
 
 .cms-kb-content.cms-kb-content--single .cms-kb-sidebar__facts strong {
-    color: var(--text-muted, #64748b);
+    color: var(--text-muted, #596373);
     font-size: 0.74rem;
     font-weight: 700;
     letter-spacing: 0.03em;

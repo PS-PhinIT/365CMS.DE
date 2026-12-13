@@ -346,6 +346,7 @@ final class CommunityMemberSection
             $allowed = $row !== null && isset($readable[$isTopic ? (int) $row['forum_id'] : (int) $item['target_id']]);
             $title = $allowed ? (string) $row['title'] : 'Nicht mehr verfügbar';
             $url = !$allowed ? null : ($isTopic ? Urls::topic((int) $row['id'], (string) ($row['slug'] ?? ''), $locale) : Urls::forum((string) $row['slug'], $locale));
+            // nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- Ausgabe über $e() maskiert
             echo '<tr><td>' . ($url !== null ? '<a href="' . $e($url) . '">' . $e($title) . '</a>' : $e($title)) . '</td><td>' . ($isTopic ? 'Thema' : 'Forum') . '</td><td class="text-end">'
                 . '<form method="post" action="/member/plugin/' . self::SLUG . '" class="d-inline">' . $field
                 . '<input type="hidden" name="community_action" value="unsubscribe"><input type="hidden" name="type" value="' . $e($item['target_type']) . '"><input type="hidden" name="id" value="' . (int) $item['target_id'] . '">'
@@ -353,6 +354,7 @@ final class CommunityMemberSection
         }
         echo '</tbody></table></div>';
         if (!empty($result['next'])) {
+            // nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- Ausgabe über $e() maskiert
             echo '<p><a class="btn" href="/member/plugin/' . self::SLUG . '?tab=abos&amp;nach=' . $e(rawurlencode((string) $result['next'])) . '">Weiter</a></p>';
         }
     }

@@ -193,6 +193,13 @@ class DeletionRequestsModule
             \CMS\Hooks::doAction('dsgvo_delete_data', $request->user_id, $matchEmail);
         }
 
+        // Kommentare: Text bleibt, Name, E-Mail und IP gehen (Konto-Kommentare und Gast-Kommentare mit der geprüften Adresse).
+        try {
+            \CMS\Services\UserDataEraser::anonymizeComments($this->db->getPdo(), $this->prefix, (int) ($request->user_id ?? 0), $matchEmail);
+        } catch (\Throwable) {
+            // Die übrige Löschung läuft weiter; die Kommentarverwaltung erlaubt das Nacharbeiten.
+        }
+
         // Benutzerkonto vollständig löschen wenn vorhanden
         if ($request->user_id) {
             try {

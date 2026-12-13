@@ -6,7 +6,11 @@
  *
  * Bewusst nicht dabei: Bestellungen und Rechnungen (Aufbewahrungspflicht, eigene Hooks `cms_user_deleted` /
  * `dsgvo_delete_data`), Protokolle (Nachweis), Community, Formulare, Newsletter und Feeds (eigene Hooks) sowie
- * Beiträge, Seiten und Kommentare (Inhalt bleibt, siehe Datenschutz-Einstellungen).
+ * Beiträge und Seiten (Inhalt bleibt, siehe Datenschutz-Einstellungen).
+ *
+ * Kommentare (seit 4.2.17): Der Text bleibt stehen, weil Antworten und Zitate anderer sich auf ihn beziehen; Name, E-Mail,
+ * IP und Kontobezug werden entfernt (`anonymizeComments()`), der Kommentar erscheint unter COMMENT_AUTHOR_PLACEHOLDER.
+ * Wer den Text selbst entfernt haben will, löscht den Kommentar in der Kommentarverwaltung.
  *
  * @package CMSv2\Core\Services
  */
@@ -33,6 +37,9 @@ final class UserDataEraser
         'ai_quota_usage',
     ];
 
+    /** Angezeigter Name anonymisierter Kommentare. */
+    public const COMMENT_AUTHOR_PLACEHOLDER = 'Gelöschtes Konto';
+
     /**
      * @return array<string, int> Tabelle (ohne Präfix) => gelöschte Zeilen; fehlende Tabellen fehlen im Ergebnis
      */
@@ -54,5 +61,45 @@ final class UserDataEraser
         }
 
         return $deleted;
+    }
+
+    /**
+     * Entfernt Name, E-Mail, IP und Kontobezug aus den Kommentaren eines Kontos und, wenn eine Adresse angegeben ist,
+     * aus den Gast-Kommentaren mit genau dieser Adresse. Der Text bleibt. Idempotent.
+     *
+     * @return int Zahl der geänderten Kommentare; -1, wenn die Tabelle fehlt
+     */
+    public static function anonymizeComments(\PDO $pdo, string $prefix, int $userId, string $email = ''): int
+    {
+        if (preg_match('/^[A-Za-z0-9_]*$/', $prefix) !== 1) {
+            return 0;
+        }
+        $email = trim($email);
+        $conditions = [];
+        $params = [self::COMMENT_AUTHOR_PLACEHOLDER];
+        if ($userId > 0) {
+            $conditions[] = 'user_id = ?';
+            $params[] = $userId;
+        }
+        if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL) !== false) {
+            // Nur Gast-Kommentare: Kommentare eines anderen Kontos mit gleicher Adresse gehören diesem Konto.
+            $conditions[] = '(user_id IS NULL AND LOWER(author_email) = LOWER(?))';
+            $params[] = $email;
+        }
+        if ($conditions === []) {
+            return 0;
+        }
+
+        try {
+            $statement = $pdo->prepare(
+                'UPDATE ' . $prefix . "comments SET user_id = NULL, author = ?, author_email = '', author_ip = '' WHERE "
+                . implode(' OR ', $conditions)
+            );
+            $statement->execute($params);
+
+            return $statement->rowCount();
+        } catch (\PDOException) {
+            return -1;
+        }
     }
 }
