@@ -68,18 +68,18 @@ cdbSection('time-session', 'time-session: Database::connect() setzt die Sitzungs
             }
             T::check(abs(strtotime((string) $r['utc'] . ' UTC') - strtotime((string) $r['gm'] . ' UTC')) <= 5, $zone . ': UTC_TIMESTAMP() = gmdate()', $r['utc'] . ' / ' . $r['gm']);
             T::same('2036-03-30 01:30:00', (string) $r['stored'], $zone . ': DATETIME bleibt, wie PHP ihn schreibt (keine Umrechnung durch die Sitzungszone)');
-            // MariaDB nimmt Versätze nur von -12:59 bis +13:00 an (MySQL 8.0 bis +14:00): darüber bleibt die Zone des Servers, connect()
-            // protokolliert den Fehler 1298 und läuft weiter (Audit AP-10, INFO-5).
+            // MariaDB nimmt Versätze nur von -12:59 bis +13:00 an (MySQL 8.0 bis +14:00): darüber setzt connect() die benannte Zone oder
+            // den nächsten zulässigen Versatz und weist die Abweichung aus (Audit AP-10, INFO-5; Prüfung im Abschnitt `conn-timezone`).
             $minutes = intdiv((int) $r['php_offset'], 60);
             if (str_contains((string) $r['version'], 'MariaDB') && ($minutes > 13 * 60 || $minutes < -(12 * 60 + 59))) {
                 T::check((string) $r['zone'] !== $r['php'], $zone . ': MariaDB lehnt ' . $r['php'] . ' ab, die Verbindung bleibt nutzbar');
-                T::info($zone . ': MariaDB lehnt die Sitzungszone ' . $r['php'] . ' ab (Fehler 1298), NOW() läuft in ' . $r['zone'] . ' (Audit AP-10, INFO-5)');
+                T::info($zone . ': MariaDB lehnt die Sitzungszone ' . $r['php'] . ' ab (Fehler 1298), NOW() läuft in ' . $r['zone'] . ' (Audit AP-10, INFO-5, siehe conn-timezone)');
                 continue;
             }
             T::same([$r['php'], $r['php_offset']], [(string) $r['zone'], (int) $r['diff']], $zone . ': Sitzungszone = date(\'P\'), NOW() − UTC_TIMESTAMP() = PHP-Versatz');
             T::check(abs(strtotime((string) $r['local'] . ' UTC') - strtotime((string) $r['gm'] . ' UTC') - (int) $r['php_offset']) <= 5, $zone . ': NOW() = PHP-Ortszeit', (string) $r['local']);
             if ($r['summer'] !== $r['php']) {
-                T::info($zone . ': Sitzungszone ' . $r['php'] . ' gilt bis zum Ende der Verbindung; am 1. Juli wäre sie ' . $r['summer'] . ' (Audit AP-10, INFO-4)');
+                T::info($zone . ': Sitzungszone ' . $r['php'] . ', am 1. Juli ' . $r['summer'] . '; die nächste Anweisung nach der Umstellung setzt sie neu (Audit AP-10, INFO-4, siehe conn-timezone)');
             }
         }
     } finally {

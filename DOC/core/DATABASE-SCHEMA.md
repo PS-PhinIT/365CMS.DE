@@ -238,7 +238,9 @@ Die Migration ergänzt nur Spalten (keine Daten werden umgeschrieben oder gelös
 
 Alle Änderungen laufen idempotent über `MigrationManager::run()`.
 
-**Zeitzone (seit 3.4.13):** `CMS\Database` setzt pro Verbindung `SET time_zone` auf den PHP-Offset (`date('P')`), damit `NOW()`/`CURRENT_TIMESTAMP` zu den PHP-seitigen Zeitvergleichen passen.
+**Zeitzone (seit 3.4.13):** `CMS\Database` setzt pro Verbindung `SET time_zone` auf den PHP-Offset (`date('P')`), damit `NOW()`/`CURRENT_TIMESTAMP` zu den PHP-seitigen Zeitvergleichen passen. Seit 4.2.10 folgt die Sitzungszone einer Zeitumstellung während der Laufzeit (Cron, Warteschlange): Ändert sich `date('P')`, setzt die nächste Anweisung die Zone neu. Eine Zone, die eine andere Stelle bewusst gesetzt hat (Datenbank-Sicherung mit `+00:00`), bleibt. MariaDB nimmt Versätze nur von -12:59 bis +13:00 an; für Zonen darüber (Pacific/Kiritimati, Pacific/Chatham im Südsommer) nutzt die Verbindung die benannte Zone, wenn die Zeitzonentabellen des Servers geladen sind (`mariadb-tzinfo-to-sql`), sonst den nächsten zulässigen Versatz. Die verbleibende Abweichung nennen das Fehlerprotokoll und die Systeminformation im Admin.
+
+**Verbindungsabbruch (seit 4.2.10):** War die Verbindung mindestens 5 Sekunden ungenutzt, prüft `CMS\Database` sie vor der nächsten Anweisung und baut sie bei Bedarf neu auf; bricht eine Anweisung mit „server has gone away“ (2006, 2013, 4031, 1927) ab, läuft sie einmal auf einer neuen Verbindung. Beides nur außerhalb einer Transaktion: Eine abgerissene Transaktion ist auf dem Server verworfen, der Fehler geht an den Aufrufer. Wer `getPdo()` über lange Zeit in einer Eigenschaft hält, behält nach einem Neuaufbau die alte Verbindung und sollte die Verbindung je Arbeitsschritt neu holen.
 
 ### Bedarfsweise angelegte Tabellen
 
