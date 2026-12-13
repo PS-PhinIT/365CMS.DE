@@ -12,7 +12,7 @@ verwendet werden.
 2. [Roadmap Inhaltsplattform](ROADMAP-CONTENT-PLATFORM.md) – Freigabe-Workflow, eigene Felder/Typen und weitere Sprachen
 3. [Release 4.1](v4.1/README.md) – ausgelieferte Bereiche 1–5 und der nach 4.3.0 verschobene Bereich 6
 4. [Release 4.2: Community](v4.2/README.md) – ausgeliefertes Community-Modul, P2/P3- und Abnahmerest
-5. [Release 4.2.x](v4.2.X/README.md) – Patches und P1-Abnahmereste
+5. [Release 4.2.x](v4.2/README.md) – Patches und P1-Abnahmereste
 6. [Release 4.3](v4.3/README.md) – CLI und Alerting
 7. [Release 4.4](v4.4/README.md) – Custom Fields/Typen, N Sprachen, Live Preview und Managed API
 

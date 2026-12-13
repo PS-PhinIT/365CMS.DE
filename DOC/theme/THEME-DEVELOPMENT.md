@@ -147,7 +147,7 @@ Health-Check beim Aktivieren (`ThemeManager::healthCheckTheme()`): `style.css` v
 
 ### 10. Community-Vorlagen (Core-Modul, ab 4.2.0)
 
-Die Community (`/forum`) rendert der Core über `PublicController::render()`: `ThemeManager::getHeader(['title' => …, 'error_code' => 404|null])`, dann die Vorlage, dann `getFooter()`. Abgenommen gegen `cms-default` und das externe Theme `cms-phinit` 4.2.11 ([Nachweis 42X-01](../../DOC_PLAN/v4.2.X/nachweise/42X-01-2026-12-08.md)).
+Die Community (`/forum`) rendert der Core über `PublicController::render()`: `ThemeManager::getHeader(['title' => …, 'error_code' => 404|null])`, dann die Vorlage, dann `getFooter()`. Abgenommen gegen `cms-default` und das externe Theme `cms-phinit` 4.2.11 ([Nachweis 42X-01](../../DOC_PLAN/v4.2/nachweise/42X-01-2026-12-08.md)).
 
 **Was ein Theme überschreiben darf**
 

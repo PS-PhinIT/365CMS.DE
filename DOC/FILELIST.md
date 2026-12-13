@@ -324,7 +324,7 @@ Canonical `DOC/` files: `README.md`, `INDEX.md`, `INSTALLATION.md`, `DEVLIST.md`
 
 Subfolders: `admin/`, `ai/`, `assets/`, `core/`, `member/`, `plugins/`, `theme/`, `workflow/`.
 
-Asset Markdown is under `DOC/assets/`. The audit reports are in `DOC_PLAN/audit/`; open gaps are tracked in `core/STATUS.md`. [INDEX.md](INDEX.md) lists every document.
+Asset Markdown is under `DOC/assets/`. Open gaps are tracked in `core/STATUS.md`. [INDEX.md](INDEX.md) lists every document.
 
 **Deutsch**
 
@@ -332,7 +332,7 @@ Kanonische `DOC/`-Dateien: `README.md`, `INDEX.md`, `INSTALLATION.md`, `DEVLIST.
 
 Unterordner: `admin/`, `ai/`, `assets/`, `core/`, `member/`, `plugins/`, `theme/`, `workflow/`.
 
-Asset-Markdown liegt unter `DOC/assets/`. Die Prüfberichte liegen unter `DOC_PLAN/audit/`; offene Lücken stehen in `core/STATUS.md`. [INDEX.md](INDEX.md) führt jedes Dokument.
+Asset-Markdown liegt unter `DOC/assets/`. Offene Lücken stehen in `core/STATUS.md`. [INDEX.md](INDEX.md) führt jedes Dokument.
 
 ---
 

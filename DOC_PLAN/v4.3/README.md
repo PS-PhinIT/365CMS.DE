@@ -65,5 +65,5 @@ vorbereitende Schema- oder Routenänderung, sofern sie nicht für CLI/Alerting n
 ## Schnittstelle zur 4.2.x-Linie
 
 Reproduzierbare 4.2.0-Fehler und P1-Abnahmefehler bleiben in
-[`../v4.2.X/`](../v4.2.X/README.md). Sie werden nicht als 4.3-Feature umetikettiert.
+[`../v4.2/`](../v4.2/README.md). Sie werden nicht als 4.3-Feature umetikettiert.
 Welche davon vor 4.3.0 geschlossen sein müssen, steht in [CARRYOVER-4.2X.md](CARRYOVER-4.2X.md).

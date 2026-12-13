@@ -51,11 +51,11 @@ Runtime snapshot verified against 4.2.0 on 2026-11-23; 4.2.21 to 4.2.23 (2026-12
 
 | Punkt | Stand | Weiterführend |
 |---|---|---|
-| Signierte Update-Pakete (OFFEN-27) | Signaturprüfung seit 4.2.9 im Code ([SECURITY.md](SECURITY.md) §8a); noch kein Vertrauensanker hinterlegt, die Pakete sind unsigniert, geprüft wird die SHA-256-Prüfsumme | [../audit/FOLGEAUDIT-2026-11-09.md](../../DOC_PLAN/audit/audits/FOLGEAUDIT-2026-11-09.md) |
+| Signierte Update-Pakete (OFFEN-27) | Signaturprüfung seit 4.2.9 im Code ([SECURITY.md](SECURITY.md) §8a); noch kein Vertrauensanker hinterlegt, die Pakete sind unsigniert, geprüft wird die SHA-256-Prüfsumme | [SECURITY.md](SECURITY.md) §8a |
 | Zentrale CLI und Echtzeit-Alerting | Release 4.3.0 | [../../DOC_PLAN/v4.3/README.md](../../DOC_PLAN/v4.3/README.md) |
 | E-Rechnung (ZUGFeRD/XRechnung) | nicht enthalten | [../admin/subscription/INVOICES.md](../admin/subscription/INVOICES.md) |
 
-Behobene Befunde früherer Prüfungen stehen im [Changelog](../../Changelog.md) und in den Berichten unter [../audit/](../../DOC_PLAN/audit/README.md). Der datierte [Release-Audit 4.1.0](../../DOC_PLAN/audit/audits/RELEASEAUDIT-2026-11-15_4.1.0.md) ist ein historischer Prüfabschluss der Vorgängerversion; der aktuelle 4.2.0-/v27-Stand wird durch diese Statusseite, das Schema und die Tests verifiziert.
+Behobene Befunde früherer Prüfungen stehen im [Changelog](../../Changelog.md). Der aktuelle 4.2.0-/v27-Stand wird durch diese Statusseite, das Schema und die Tests verifiziert.
 
 ### Community 4.2.0 – umgesetzte Architektur
 
