@@ -4,9 +4,10 @@
  *
  * Audit 4.2.0 (AP-17.5, Nachtrag 13.12.2026): Die Rechtstexte unter `/admin/legal-sites` werden mit EditorJS bearbeitet und
  * als EditorJS-JSON gespeichert, wie Seiteninhalte. Bestandsinhalte (HTML aus der früheren Textarea oder aus dem Generator)
- * überführt der vorhandene `EditorJsContentNormalizer` in Blöcke; gerendert wird über den `EditorJsRenderer`. Für Rechtstexte
- * sind nur Textblöcke erlaubt (keine Roh-HTML-Blöcke, keine Einbettungen fremder Anbieter, keine Spalten mit verschachtelten
- * Blöcken). Der frühere Absatz „Technische Vorlage – bitte prüfen …“ und die Zeile „DACH-Profil: …“ (Herkunft der Vorlage)
+ * überführt der vorhandene `EditorJsContentNormalizer` in Blöcke; gerendert wird über den `EditorJsRenderer`. Seit 4.2.22 sind
+ * für Rechtstexte dieselben Blöcke erlaubt wie für Seiten (auch Abstand, Spalten, Bild, Button, Akkordeon, Bild + Text) und
+ * werden mit demselben `EditorJsSanitizer` bereinigt, denn der Text landet unverändert in der zugeordneten Seite. Verworfen
+ * und gemeldet werden nur Blocktypen, die auch eine Seite nicht speichert. Der frühere Absatz „Technische Vorlage – bitte prüfen …“ und die Zeile „DACH-Profil: …“ (Herkunft der Vorlage)
  * werden bei jedem Speichern und bei der einmaligen Bereinigung entfernt.
  *
  * @package CMSv2\Core\Services\Legal
@@ -29,8 +30,8 @@ final class LegalTextContent
     /** Obergrenze für den gespeicherten bzw. eingehenden Inhalt eines Bereichs (Zeichen, JSON oder Bestands-HTML). */
     public const MAX_LENGTH = 200000;
 
-    /** Erlaubte Blocktypen für Rechtstexte. */
-    public const ALLOWED_BLOCKS = ['paragraph', 'header', 'list', 'quote', 'delimiter', 'table', 'warning', 'alert', 'callout', 'details', 'spacer'];
+    /** Erlaubte Blocktypen für Rechtstexte: dieselben wie für Seiten (seit 4.2.22). */
+    public const ALLOWED_BLOCKS = EditorJsSanitizer::ALLOWED_TYPES;
 
     /** Klartext-Anfänge der früheren Herkunfts- und Prüfhinweise. */
     private const LEGACY_NOTICE_PATTERNS = [
@@ -63,7 +64,7 @@ final class LegalTextContent
                 continue;
             }
             $type = (string) ($block['type'] ?? '');
-            if (!in_array($type, self::ALLOWED_BLOCKS, true)) {
+            if (!EditorJsSanitizer::isAllowedType($type)) {
                 $removedTypes[$type] = true;
                 continue;
             }

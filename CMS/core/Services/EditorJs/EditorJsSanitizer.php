@@ -15,6 +15,19 @@ if (!defined('ABSPATH')) {
 
 final class EditorJsSanitizer
 {
+    /** Blocktypen, die gespeichert werden (zusätzlich die über `EditorJsBlockRegistry` angemeldeten Blöcke). */
+    public const ALLOWED_TYPES = [
+        'paragraph', 'header', 'list', 'checklist', 'quote', 'warning', 'alert',
+        'code', 'raw', 'table', 'image', 'attaches', 'linkTool', 'delimiter',
+        'embed', 'imageGallery', 'carousel', 'columns', 'accordion', 'drawingTool', 'spacer', 'mediaText',
+        'callout', 'terminal', 'codeTabs', 'mermaid', 'apiEndpoint', 'changelog', 'prosCons', 'details', 'button',
+    ];
+
+    public static function isAllowedType(string $type): bool
+    {
+        return $type !== '' && (in_array($type, self::ALLOWED_TYPES, true) || EditorJsBlockRegistry::has($type));
+    }
+
     public function sanitize(string $json): string
     {
         $data = EditorJsContentNormalizer::normalize($json);
@@ -46,15 +59,8 @@ final class EditorJsSanitizer
 
     private function sanitizeBlock(array $block): ?array
     {
-        $allowedTypes = [
-            'paragraph', 'header', 'list', 'checklist', 'quote', 'warning', 'alert',
-            'code', 'raw', 'table', 'image', 'attaches', 'linkTool', 'delimiter',
-            'embed', 'imageGallery', 'carousel', 'columns', 'accordion', 'drawingTool', 'spacer', 'mediaText',
-            'callout', 'terminal', 'codeTabs', 'mermaid', 'apiEndpoint', 'changelog', 'prosCons', 'details', 'button',
-        ];
-
         $type = (string) ($block['type'] ?? '');
-        if (!in_array($type, $allowedTypes, true) && !EditorJsBlockRegistry::has($type)) {
+        if (!self::isAllowedType($type)) {
             return null;
         }
 

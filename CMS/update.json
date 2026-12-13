@@ -2,13 +2,13 @@
   "slug": "365cms-core",
   "name": "365CMS",
   "type": "core",
-  "version": "4.2.21",
+  "version": "4.2.22",
   "min_php": "8.4.1",
   "released": "2026-12-13",
   "schema_version": "v27",
-  "download_url": "https://365cms.de/marketplace/core/365cms/365CMS-4.2.21-update.zip",
+  "download_url": "https://365cms.de/marketplace/core/365cms/365CMS-4.2.22-update.zip",
   "changelog_url": "https://raw.githubusercontent.com/PS-PhinIT/365CMS.DE/main/Changelog.md",
-  "checksum_sha256": "967e50f581fc691680bcce239ee17681fa175eb5c6c238abbc4fe63f89b1d494",
-  "notes": "WICHTIG beim Update von 3.5.x: Der Updater von 3.5.x ersetzt die Ordner plugins/ und themes/ vollständig – nachinstallierte Plugins und eigene Themes vorher sichern und danach wieder hochladen (ab 4.0.0 bleiben sie erhalten); die Daten der Plugins cms-contact, cms-downloads, cms-feed, cms-newsletter und cms-knowledgebase werden automatisch in den Core übernommen. Release 4.2.21 (13.12.2026): Abschluss der 4.2.x-Linie: enthält 4.2.1 bis 4.2.20 (Korrekturen aus dem Audit von 4.2.0: Anmeldung, Rechte, Eingaben, Header, Uploads, Sicherungen, Zahlungen, Update-Installation, Datenschutz, Barrierefreiheit, Leistung) und den Editor.js-Block „Zeitleiste“. Keine Schemaänderung (v27); nach dem Update Admin > Updates einmal öffnen, die Schema-Prüfung legt fehlende Indizes an. Rechtstexte werden mit Editor.js bearbeitet; Speichern und Veröffentlichen verlangen den Haken „Rechtstexte geprüft“, der frühere Hinweis „Technische Vorlage – bitte prüfen“ wird beim ersten Öffnen von Rechtliches > Rechtstexte entfernt. Einbettungen (YouTube, Vimeo, Google Maps) laden erst nach Klick oder Einwilligung in „Externe Medien“. Das Paket ist nicht signiert; geprüft wird die SHA-256-Prüfsumme.",
+  "checksum_sha256": "bc8325ac56f74af7d115bccdfd36cf34a670df85c32ece5d240b7f087fd0ebae",
+  "notes": "WICHTIG beim Update von 3.5.x: Der Updater von 3.5.x ersetzt die Ordner plugins/ und themes/ vollständig – nachinstallierte Plugins und eigene Themes vorher sichern und danach wieder hochladen (ab 4.0.0 bleiben sie erhalten); die Daten der Plugins cms-contact, cms-downloads, cms-feed, cms-newsletter und cms-knowledgebase werden automatisch in den Core übernommen. Release 4.2.22 (13.12.2026): „Bereich speichern“ unter Rechtliches > Rechtstexte übernimmt den geprüften Text auch in die zugeordnete Seite (Titel, Adresse und Status bleiben), und Rechtstexte erlauben dieselben Editor.js-Blöcke wie Seiten (Abstand, Spalten, Bild, Button usw.); nach dem Update jeden Bereich einmal mit „Rechtstexte geprüft“ speichern. Release 4.2.21 (13.12.2026): Abschluss der 4.2.x-Linie: enthält 4.2.1 bis 4.2.20 (Korrekturen aus dem Audit von 4.2.0: Anmeldung, Rechte, Eingaben, Header, Uploads, Sicherungen, Zahlungen, Update-Installation, Datenschutz, Barrierefreiheit, Leistung) und den Editor.js-Block „Zeitleiste“. Keine Schemaänderung (v27); nach dem Update Admin > Updates einmal öffnen, die Schema-Prüfung legt fehlende Indizes an. Rechtstexte werden mit Editor.js bearbeitet; Speichern und Veröffentlichen verlangen den Haken „Rechtstexte geprüft“, der frühere Hinweis „Technische Vorlage – bitte prüfen“ wird beim ersten Öffnen von Rechtliches > Rechtstexte entfernt. Einbettungen (YouTube, Vimeo, Google Maps) laden erst nach Klick oder Einwilligung in „Externe Medien“. Das Paket ist nicht signiert; geprüft wird die SHA-256-Prüfsumme.",
   "critical": true
 }
