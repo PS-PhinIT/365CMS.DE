@@ -28,6 +28,9 @@ final class WebAuthnAdapter
     private static ?self $instance = null;
     private ?WebAuthn $webAuthn = null;
     private ?int $lastSignatureCounter = null;
+    /** Spalten von `passkey_credentials` nach synchronizeCredentialsSchema(). */
+    private const CREDENTIAL_COLUMNS = ['id', 'user_id', 'credential_id', 'public_key', 'sign_count', 'aaguid', 'attestation_fmt', 'name', 'created_at', 'last_used_at', 'user_verified'];
+
     private ?bool $credentialsTableAvailable = null;
     /** @var array<string, bool>|null */
     private ?array $credentialsTableColumns = null;
@@ -49,6 +52,33 @@ final class WebAuthnAdapter
             $this->webAuthn = new WebAuthn($rpName, $rpId, null, true);
         }
         return $this->webAuthn;
+    }
+
+    /**
+     * Audit 4.2.0 (AP-01.5): Origin der Website aus `SITE_URL` (Schema, Host, Port ohne Standardport). Die Bibliothek prüft
+     * nur, ob der Host die RP-ID ist oder darunter liegt; Antworten aus Subdomains oder von anderen Ports desselben Hosts
+     * (dort laufender fremder Dienst, Weiterleitung einer Anmeldung) wären sonst gültig.
+     */
+    public static function expectedOrigin(string $siteUrl): string
+    {
+        $parts = parse_url($siteUrl);
+        $scheme = strtolower((string) ($parts['scheme'] ?? 'https'));
+        $host = strtolower((string) ($parts['host'] ?? ''));
+        $port = isset($parts['port']) ? (int) $parts['port'] : null;
+        if ($port !== null && !($scheme === 'https' && $port === 443) && !($scheme === 'http' && $port === 80)) {
+            $host .= ':' . $port;
+        }
+
+        return $scheme . '://' . $host;
+    }
+
+    /** true, wenn `clientDataJSON.origin` genau die Origin der Website ist (siehe `expectedOrigin()`). */
+    public static function isExpectedOrigin(string $clientDataJSON, string $siteUrl): bool
+    {
+        $data = json_decode($clientDataJSON, true);
+        $origin = is_array($data) && is_string($data['origin'] ?? null) ? strtolower(rtrim($data['origin'], '/')) : '';
+
+        return $origin !== '' && $origin === self::expectedOrigin($siteUrl);
     }
 
     // ── Registrierung ────────────────────────────────────────────────────────
@@ -111,6 +141,10 @@ final class WebAuthnAdapter
         string $challenge,
         string $credentialName = ''
     ): bool|string {
+        if (!self::isExpectedOrigin($clientDataJSON, (string) SITE_URL)) {
+            return 'WebAuthn-Fehler: Die Origin passt nicht zu dieser Website.';
+        }
+
         try {
             $wa = $this->getWebAuthn();
             $challengeBuffer = new ByteBuffer(hex2bin($challenge));
@@ -181,6 +215,10 @@ final class WebAuthnAdapter
         string $challenge,
         int $prevSignCount
     ): bool|string {
+        if (!self::isExpectedOrigin($clientDataJSON, (string) SITE_URL)) {
+            return 'WebAuthn-Fehler: Die Origin passt nicht zu dieser Website.';
+        }
+
         try {
             $wa = $this->getWebAuthn();
             $challengeBuffer = new ByteBuffer(hex2bin($challenge));
@@ -401,6 +439,25 @@ final class WebAuthnAdapter
             return $this->credentialsTableAvailable;
         }
 
+        // Audit 4.2.0 (AP-12.3): Tabelle und Spalten einmal je Codestand abgleichen statt bei jeder Anfrage mit Passkey-Bezug
+        // (Mitgliederbereich, Sicherheit, Anmeldung: je Anfrage `SHOW TABLES` und `SHOW COLUMNS`). Ist der Abgleich für diesen
+        // Codestand erledigt, sind alle Spalten von synchronizeCredentialsSchema() vorhanden.
+        $checked = false;
+        Database::instance()->runSchemaOnce('passkey_credentials', __FILE__, function () use (&$checked): bool {
+            $checked = true;
+
+            return $this->checkCredentialsTable();
+        });
+        if (!$checked) {
+            $this->credentialsTableAvailable = true;
+            $this->credentialsTableColumns = array_fill_keys(self::CREDENTIAL_COLUMNS, true);
+        }
+
+        return (bool) $this->credentialsTableAvailable;
+    }
+
+    private function checkCredentialsTable(): bool
+    {
         $db = Database::instance();
         $table = $db->getPrefix() . 'passkey_credentials';
 

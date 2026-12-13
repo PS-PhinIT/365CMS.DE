@@ -52,6 +52,8 @@ function pyDatabase(): Database
 {
     return new class () extends Database {
         public PDO $sqlite;
+        /** TMP-AP08-1: wird vor jeder Anweisung mit dem SQL aufgerufen (paralleler Schreiber zwischen Lesen und Schreiben). */
+        public ?\Closure $beforeExecute = null;
 
         public function __construct()
         {
@@ -71,6 +73,9 @@ function pyDatabase(): Database
 
         public function execute(string $sql, array $params = []): \PDOStatement
         {
+            if ($this->beforeExecute !== null) {
+                ($this->beforeExecute)($sql);
+            }
             $stmt = $this->sqlite->prepare($sql);
             $stmt->execute(array_values($params));
 
@@ -620,6 +625,97 @@ T::run('Audit 4.2.0: Zeitzone der Abo-Spalten (DB-420-02)', static function (): 
         T::same([date('Y-m-d H:i:s', PY_NOW + 86400 * 30), date('Y-m-d H:i:s', PY_NOW + 86400 * 30)], [(string) ($copy['paid_at'] ?? ''), (string) ($copy['created_at'] ?? '')], 'Folgebestellung in Ortszeit');
     } finally {
         date_default_timezone_set($previous);
+    }
+});
+
+T::run('42X-13: Hinweis „Nächste Verlängerung“ rechnet current_period_end (UTC) in Ortszeit um', static function (): void {
+    $previous = date_default_timezone_get();
+    date_default_timezone_set('Europe/Berlin');
+    try {
+        $manager = (new \ReflectionClass(\CMS\SubscriptionManager::class))->newInstanceWithoutConstructor();
+        $due = static fn (array $row): ?\DateTimeImmutable => \Closure::bind(fn () => $this->resolveSubscriptionDueDate($row), $manager, \CMS\SubscriptionManager::class)();
+        // Periodenende 28.03.2027 23:30 UTC liegt nach der Umstellung auf Sommerzeit: Ortszeit 29.03.2027 01:30 (CEST).
+        $row = ['current_period_end' => '2027-03-28 23:30:00', 'end_date' => '2027-03-29 01:30:00', 'next_billing_date' => '2027-03-29 01:30:00'];
+        T::same('2027-03-29 01:30', $due($row)?->format('Y-m-d H:i'), 'UTC-Periodenende als Ortszeit (Tag und Stunde wie end_date)');
+        T::same('Europe/Berlin', $due($row)?->getTimezone()->getName(), 'Ergebnis in der Zeitzone von PHP');
+        T::same('2026-12-01 10:00', $due(['current_period_end' => '2026-12-01 09:00:00'])?->format('Y-m-d H:i'), 'Winterzeit: +1 Stunde');
+        T::same('2026-12-24 00:00', $due(['end_date' => '2026-12-24 00:00:00'])?->format('Y-m-d H:i'), 'ohne current_period_end: end_date unverändert (Ortszeit)');
+        T::same('2026-12-24 00:00', $due(['current_period_end' => 'kein Datum', 'end_date' => '2026-12-24 00:00:00'])?->format('Y-m-d H:i'), 'ungültiges current_period_end: Rückfall auf end_date');
+    } finally {
+        date_default_timezone_set($previous);
+    }
+});
+
+T::run('Audit 4.2.0 (TMP-AP08-1): failed, cancelled und refunded nur als bedingtes UPDATE', static function (): void {
+    // Paralleler Schreiber: Zwischen dem Lesen der Bestellung und dem Umstellen setzt ein zweites Ereignis (anderer Prozess)
+    // den Zustand. Auf MariaDB gemessen: „bezahlt“ und „fehlgeschlagen“ gleichzeitig ließen bezahlte Bestellungen auf failed
+    // bzw. cancelled zurückfallen; Erstattung und Rückbuchung gleichzeitig verarbeiteten die Erstattung zweimal.
+    $interleave = static function (Database $db, string $set): void {
+        $once = new \ArrayObject(['done' => false]);
+        $db->beforeExecute = static function (string $sql) use ($db, $set, $once): void {
+            if (!$once['done'] && preg_match('/^UPDATE cms_orders SET (status = \?|status = \? WHERE)/', ltrim($sql)) === 1) {
+                $once['done'] = true;
+                $db->sqlite->exec("UPDATE cms_orders SET status = '" . $set . "'");
+            }
+        };
+    };
+    $failedHooks = new \ArrayObject();
+    $refundedHooks = new \ArrayObject();
+    Hooks::addAction('cms_payment_failed', static function (int $orderId) use ($failedHooks): void {
+        $failedHooks[] = $orderId;
+    });
+    Hooks::addAction('cms_payment_refunded', static function (int $orderId) use ($refundedHooks): void {
+        $refundedHooks[] = $orderId;
+    });
+
+    foreach (['checkout.session.async_payment_failed' => 'failed', 'checkout.session.expired' => 'cancelled'] as $type => $target) {
+        $f = pyFixture();
+        $id = pyOrder($f['db'], ['provider' => 'stripe', 'provider_checkout_id' => 'cs_x' . $target]);
+        $interleave($f['db'], 'paid');
+        $body = pyStripeBody('evt_' . $target, $type, ['id' => 'cs_x' . $target, 'metadata' => ['order_id' => (string) $id]]);
+        $f['service']->handleWebhook('stripe', pyStripeHeaders($body), $body);
+        T::same(['paid', 'ignored'], [pyOrderRow($f['db'], $id)['status'], (string) $f['db']->get_var('SELECT status FROM cms_payment_events')],
+            $target . ' nach parallel verbuchter Zahlung: Bestellung bleibt bezahlt, Ereignis ignoriert');
+    }
+    T::same([], $failedHooks->getArrayCopy(), 'kein cms_payment_failed für eine inzwischen bezahlte Bestellung');
+
+    $f = pyFixture();
+    $id = pyOrder($f['db'], ['provider' => 'stripe', 'provider_checkout_id' => 'cs_rr', 'status' => 'paid', 'payment_ref' => 'pi_rr1']);
+    $f['db']->insert('user_subscriptions', ['user_id' => 7, 'plan_id' => 3, 'status' => 'active']);
+    $interleave($f['db'], 'refunded');
+    $body = pyStripeBody('evt_dp_rr', 'charge.dispute.created', ['amount' => 1199, 'payment_intent' => 'pi_rr1', 'currency' => 'eur']);
+    $f['service']->handleWebhook('stripe', pyStripeHeaders($body), $body);
+    T::same(['ignored', 'active'], [(string) $f['db']->get_var('SELECT status FROM cms_payment_events'), (string) $f['db']->get_var('SELECT status FROM cms_user_subscriptions')],
+        'Rückbuchung nach parallel verbuchter Erstattung: ignoriert, nichts ein zweites Mal beendet');
+    T::same([], $refundedHooks->getArrayCopy(), 'cms_payment_refunded nicht ein zweites Mal');
+
+    $f = pyFixture();
+    $id = pyOrder($f['db'], ['provider' => 'stripe', 'provider_checkout_id' => 'cs_ok']);
+    $body = pyStripeBody('evt_ok_failed', 'checkout.session.async_payment_failed', ['id' => 'cs_ok', 'metadata' => ['order_id' => (string) $id]]);
+    $f['service']->handleWebhook('stripe', pyStripeHeaders($body), $body);
+    T::same('failed', pyOrderRow($f['db'], $id)['status'], 'ohne parallelen Schreiber: pending → failed wie bisher');
+});
+
+T::run('Audit 4.2.0 (TMP-AP08-2): Zahlungsereignisse nennen den Testmodus (keine Rechnung aus Testkäufen)', static function (): void {
+    $seen = new \ArrayObject();
+    Hooks::addAction('cms_payment_succeeded', static function (int $orderId, string $provider, array $event) use ($seen): void {
+        $seen['paid'][] = $event['test_mode'] ?? null;
+    });
+    Hooks::addAction('cms_subscription_renewed', static function (int $subId, int $userId, int $orderId, int $end, mixed $testMode = null) use ($seen): void {
+        $seen['renewed'][] = $testMode;
+    });
+    $live = ['test_mode' => '0', 'stripe_secret_live' => 'sk_live_abcdefghijklmnop', 'stripe_webhook_secret_live' => PY_WHSEC, 'mollie_key_live' => 'live_abcdefghijklmnopqrstuvwxyz'];
+    foreach (['Testmodus' => [[], true], 'Live-Modus' => [$live, false]] as $label => [$settings, $expected]) {
+        $seen->exchangeArray([]);
+        $f = pyFixture($settings);
+        $id = pyOrder($f['db'], ['provider' => 'stripe', 'provider_checkout_id' => 'cs_m']);
+        $paid = pyStripeBody('evt_m', 'checkout.session.completed', ['id' => 'cs_m', 'payment_status' => 'paid', 'amount_total' => 1199, 'currency' => 'eur', 'metadata' => ['order_id' => (string) $id], 'subscription' => 'sub_m']);
+        T::same(200, $f['service']->handleWebhook('stripe', pyStripeHeaders($paid), $paid)['status'], $label . ': Zahlung verarbeitet');
+        $f['clock']['now'] = PY_NOW + 86400 * 30;
+        $cycle = pyStripeBody('evt_mr', 'invoice.paid', ['id' => 'in_m2', 'billing_reason' => 'subscription_cycle', 'subscription' => 'sub_m', 'amount_paid' => 1199, 'currency' => 'eur',
+            'lines' => ['data' => [['period' => ['end' => PY_NOW + 86400 * 61]]]]]);
+        $f['service']->handleWebhook('stripe', pyStripeHeaders($cycle, PY_NOW + 86400 * 30), $cycle);
+        T::same(['paid' => [$expected], 'renewed' => [$expected]], $seen->getArrayCopy(), $label . ': test_mode am Zahlungsereignis und an der Verlängerung');
     }
 });
 

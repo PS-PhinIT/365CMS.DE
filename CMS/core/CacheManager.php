@@ -183,7 +183,7 @@ class CacheManager implements CacheInterface
         try {
             $payload = json_encode(['v' => $value, 'e' => time() + $ttl], JSON_THROW_ON_ERROR);
             $hmac    = hash_hmac('sha256', $payload, $this->getHmacKey());
-            return (bool) file_put_contents($file, $hmac . ':' . base64_encode($payload), LOCK_EX);
+            return $this->writeCacheFile($file, $hmac . ':' . base64_encode($payload));
         } catch (\JsonException $e) {
             error_log('CacheManager::set() JSON error: ' . $this->sanitizeDiagnosticText($e->getMessage()));
             return false;
@@ -775,9 +775,39 @@ class CacheManager implements CacheInterface
     }
 
     /**
+     * Audit 4.2.0 (AP-12.4): schreibt eine Cache-Datei atomar (temporäre Datei im selben Verzeichnis, dann `rename()`).
+     * `file_put_contents(LOCK_EX)` kürzt die Datei vor dem Schreiben; get() liest ohne Sperre und sah dabei leere oder halbe
+     * Einträge, verwarf sie als Manipulation (HMAC-Alarm im Fehlerlog) und löschte sie. Unter parallelen Anfragen kam so ein
+     * gerade geschriebener Eintrag kaum zur Geltung. Mit `rename()` sieht ein Leser immer den alten oder den neuen Eintrag.
+     */
+    private function writeCacheFile(string $file, string $contents): bool
+    {
+        try {
+            $temp = $file . '.' . bin2hex(random_bytes(6)) . '.tmp';
+        } catch (\Throwable) {
+            return false;
+        }
+
+        set_error_handler(static fn (): bool => true);
+        try {
+            if (file_put_contents($temp, $contents) !== strlen($contents) || !rename($temp, $file)) {
+                if (is_file($temp)) {
+                    unlink($temp);
+                }
+
+                return false;
+            }
+
+            return true;
+        } finally {
+            restore_error_handler();
+        }
+    }
+
+    /**
      * Release-Prüfung 4.1.0 (PERF, cache:0): Dateien, die dieser Cache selbst schreibt (getCacheFile()).
      * Alles andere im Verzeichnis cache/ (db_*.flag, platform_ok_*.flag, theme_scan_*.ok, .update.lock,
-     * opcache-warmup.*, session_gc_lifetime.cache, Unterordner) gehört anderen Diensten.
+     * opcache-warmup.*, session_gc_lifetime.cache, pdf-render-*.lock, Unterordner) gehört anderen Diensten.
      *
      * @return list<string>
      */

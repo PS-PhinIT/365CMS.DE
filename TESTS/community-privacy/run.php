@@ -222,6 +222,34 @@ T::run('Auskunft', static function (): void {
     T::same(0, CommunityPrivacy::handleDelete(0, 'a@b.c'), 'Löschung ohne Konto: nichts');
 });
 
+T::run('42X-14: Auskunft – Verlauf gehört dem Autor des Beitrags, nicht dem Bearbeiter', static function (): void {
+    $db = CommunityTestDatabase::create();
+    $a = $db->user();
+    $b = $db->user();
+    $mod = $db->user(['role' => 'editor']);
+    $forum = $db->forum();
+    $ta = $db->topic(['forum' => $forum, 'user' => $a]);
+    $tb = $db->topic(['forum' => $forum, 'user' => $b]);
+    $pa = $db->post(['topic' => $ta, 'user' => $a, 'first' => true, 'body' => 'A neu']);
+    $pb = $db->post(['topic' => $tb, 'user' => $b, 'first' => true, 'body' => 'B gekürzt']);
+    // Wie PostService::edit(): Vorfassung des Beitrags, edited_by = wer bearbeitet hat.
+    $rev = static fn (int $post, int $by, string $body) => ins($db, 'community_post_revisions', ['post_id' => $post, 'title' => null, 'body' => $body, 'format' => 'markdown', 'edited_by' => $by, 'edit_reason' => 'Grund ' . $by, 'created_at' => ago(2)]);
+    $rev($pa, $a, 'A alt (selbst bearbeitet)');
+    $rev($pb, $mod, 'B alt mit Telefonnummer');
+    $rev($pa, $mod, 'A vor der Moderation');
+
+    $modData = (new CommunityPrivacy($db))->collect($mod);
+    $modJson = (string) json_encode($modData, JSON_UNESCAPED_UNICODE);
+    T::check(!str_contains($modJson, 'Telefonnummer') && !str_contains($modJson, 'A vor der Moderation'), 'Bearbeiter: kein Text aus fremden Beiträgen');
+    T::same([$pb, $pa], array_column($modData['edits_on_other_posts'] ?? [], 'post_id'), 'Bearbeiter: eigene Bearbeitungen fremder Beiträge (Beitrag, Grund, Zeit)');
+    T::same(['post_id', 'edit_reason', 'created_at'], array_keys($modData['edits_on_other_posts'][0] ?? []), 'Bearbeitungen fremder Beiträge ohne Titel und Text');
+    $aData = (new CommunityPrivacy($db))->collect($a);
+    T::same(['A alt (selbst bearbeitet)', 'A vor der Moderation'], array_column($aData['revisions'] ?? [], 'body'), 'Autor: alle Vorfassungen der eigenen Beiträge, auch nach Moderation');
+    T::check(!isset($aData['edits_on_other_posts']), 'Autor: eigene Bearbeitungen eigener Beiträge zählen nicht als fremde');
+    $bData = (new CommunityPrivacy($db))->collect($b);
+    T::same(['B alt mit Telefonnummer'], array_column($bData['revisions'] ?? [], 'body'), 'Autor B: Vorfassung aus der Moderation');
+});
+
 T::run('Löschung', static function (): void {
     $db = CommunityTestDatabase::create();
     $a = $db->user();

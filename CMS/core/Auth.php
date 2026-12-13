@@ -67,7 +67,9 @@ class Auth
     private bool $bearerAuthenticated = false;
     /** @var array{admin:int,member:int}|null */
     private ?array $sessionLifetimes = null;
-    
+    /** Zählt der laufende Passwort-Login als Fehlversuch für die IP-Grenze? (siehe `login()`) */
+    private bool $loginAttemptCounts = false;
+
     /**
      * Singleton instance
      */
@@ -136,6 +138,28 @@ class Auth
         }
         unset($this->currentUser->password_fingerprint);
 
+        // Audit 4.2.0 (AP-01.1): Rollenwechsel während einer laufenden Sitzung. Die Rolle der Sitzung bestimmt die Höchstdauer;
+        // ohne Abgleich lief eine zum Admin beförderte Mitgliedssitzung mit 30 Tagen statt 8 Stunden weiter, mit derselben ID.
+        if ($this->currentUser !== null) {
+            $currentRole = (string) ($this->currentUser->role ?? '');
+            $roleDecision = self::sessionRoleDecision($role, $currentRole, $sessionStart, time(), $this->getConfiguredSessionLifetimes());
+            if ($roleDecision === 'expire') {
+                $this->forceExpireSession();
+                return;
+            }
+            if ($roleDecision === 'rotate') {
+                $this->removeSessionRegistryEntry();
+                if (!headers_sent()) {
+                    session_regenerate_id(true);
+                }
+                $_SESSION['user_role'] = $currentRole;
+                $role = $currentRole;
+                $maxLifetime = $this->getConfiguredSessionLifetime($role);
+                $this->bindCurrentSessionToDeviceCookie($userId);
+                unset($_SESSION['session_registry_touched_at']);
+            }
+        }
+
         // 4.1.0 (1c): Sperre „Lokale Anmeldung“ eingeschaltet → lokal begonnene Sitzungen betroffener Konten enden mit
         // der nächsten Anfrage; über Microsoft begonnene Sitzungen und Admins bleiben angemeldet.
         if ($this->currentUser !== null
@@ -156,6 +180,28 @@ class Auth
         if ($this->currentUser !== null) {
             $this->touchSessionRegistry((int) $userId, $maxLifetime, $sessionStart);
         }
+    }
+
+    /**
+     * Audit 4.2.0 (AP-01.1): Was geschieht mit einer Sitzung, deren gespeicherte Rolle nicht mehr der Rolle des Kontos entspricht?
+     * `keep`: Rolle unverändert. `expire`: Die Sitzung ist für die neue Rolle bereits zu alt (z. B. Beförderung zum Admin nach
+     * mehr als 8 Stunden Mitgliedssitzung). `rotate`: neue Sitzungs-ID, Rolle und Höchstdauer der Sitzung nachziehen.
+     *
+     * @param array{admin:int,member:int} $lifetimes
+     * @return 'keep'|'rotate'|'expire'
+     */
+    public static function sessionRoleDecision(string $sessionRole, string $currentRole, int $sessionStart, int $now, array $lifetimes): string
+    {
+        if ($currentRole === '' || $currentRole === $sessionRole) {
+            return 'keep';
+        }
+
+        $lifetime = $currentRole === 'admin' ? (int) $lifetimes['admin'] : (int) $lifetimes['member'];
+        if ($sessionStart <= 0 || ($now - $sessionStart) > $lifetime) {
+            return 'expire';
+        }
+
+        return 'rotate';
     }
 
     /**
@@ -374,13 +420,19 @@ class Auth
     public function login(string $username, string $password, bool $remember = false): bool|string
     {
         $security = Security::instance();
-        $db = Database::instance();
-        
+
         // H-05: DB-basiertes Rate-Limiting (schützt auch gegen verteilte Brute-Force)
         // Grenzwerte: Einstellung unter Einstellungen → Login & Sperren, sonst MAX_LOGIN_ATTEMPTS/LOGIN_TIMEOUT.
+        // Audit 4.2.0 (AP-01.2): Den Versuch vor der Passwortprüfung eintragen und nur zurücknehmen, wenn er nicht als
+        // Fehlversuch zählt (wie bei der MFA-Grenze in AuthManager::verifyMfa()). Vorher prüften gleichzeitige Anfragen derselben
+        // IP alle gegen denselben alten Zählerstand und überschritten die Grenze gemeinsam (gemessen: 9 statt 5 Prüfungen).
         $maxLoginAttempts = Services\LoginThrottleSettings::maxAttempts();
         $loginLockout = Services\LoginThrottleSettings::lockoutSeconds();
-        if (!$security->checkDbRateLimit($security->getClientIp(), 'login', $maxLoginAttempts, $loginLockout)) {
+        $clientIp = $security->getClientIp();
+        $username = $this->normalizeLoginIdentifier($username);
+        Security::recordDbRateLimitAttempt($clientIp, 'login', $username);
+        if (!$security->checkDbRateLimit($clientIp, 'login', $maxLoginAttempts + 1, $loginLockout)) {
+            Security::releaseDbRateLimitAttempt($clientIp, 'login', $username);
             AuditLogger::instance()->log(
                 AuditLogger::CAT_SECURITY,
                 'login_blocked',
@@ -393,8 +445,24 @@ class Auth
             $lockoutMinutes = max(1, (int) ceil($loginLockout / 60));
             return 'Zu viele Login-Versuche. Bitte warten Sie ' . $lockoutMinutes . ($lockoutMinutes === 1 ? ' Minute.' : ' Minuten.');
         }
-        
-        $username = $this->normalizeLoginIdentifier($username);
+
+        $this->loginAttemptCounts = false;
+        try {
+            return $this->loginWithReservedAttempt($username, $password, $remember);
+        } finally {
+            if (!$this->loginAttemptCounts) {
+                Security::releaseDbRateLimitAttempt($clientIp, 'login', $username);
+            }
+            $this->loginAttemptCounts = false;
+        }
+    }
+
+    /** Passwort-Login nach eingetragenem Versuch; Fehlversuche setzen `$loginAttemptCounts`, alles andere nimmt den Eintrag zurück. */
+    private function loginWithReservedAttempt(string $username, string $password, bool $remember): bool|string
+    {
+        $security = Security::instance();
+        $db = Database::instance();
+
         if ($username === '' || $password === '') {
             return 'Ungültige Anmeldedaten.';
         }
@@ -424,7 +492,7 @@ class Auth
 
                 return self::EMAIL_UNVERIFIED_MESSAGE;
             }
-            $this->logLoginAttempt($username);
+            $this->loginAttemptCounts = true;
             $this->recordAccountLoginFailure($accountKey);
             // H-01: Fehlgeschlagenen Login protokollieren
             AuditLogger::instance()->loginFailed($username);
@@ -440,7 +508,7 @@ class Auth
             if ($this->isReservedRegistrationLogin($username, $password)) {
                 return self::EMAIL_UNVERIFIED_MESSAGE;
             }
-            $this->logLoginAttempt($username);
+            $this->loginAttemptCounts = true;
             $this->recordAccountLoginFailure($accountKey);
             // H-01: Fehlgeschlagenen Login protokollieren
             AuditLogger::instance()->loginFailed($username);
@@ -712,7 +780,26 @@ class Auth
             Hooks::doAction('user_registered', (int) $userId);
             return true;
         }
-        
+
+        // Ein gleichzeitiger Vorgang (zweite Registrierung, bestätigte Adressänderung) kann Adresse oder Namen
+        // zwischen Prüfung und Einfügen belegt haben; der eindeutige Index lehnt dann ab. Die Antwort folgt
+        // dem Ergebnis, nicht dem Zeitpunkt: belegte Adresse wie oben (keine Auskunft), belegter Name wie oben.
+        $raceUserId = (int) $db->get_var(
+            "SELECT id FROM {$db->getPrefix()}users WHERE email = ? LIMIT 1",
+            [$email]
+        );
+        if ($raceUserId > 0) {
+            if ($this->claimRegistrationSlot($email)) {
+                $this->reserveRegistration($username, $email, $password);
+            }
+            $this->notifyExistingAccountOfRegistration($raceUserId, $email);
+
+            return true;
+        }
+        if ((int) $db->get_var("SELECT COUNT(*) FROM {$db->getPrefix()}users WHERE username = ?", [$username]) > 0) {
+            return 'Benutzername bereits vergeben.';
+        }
+
         return 'Registrierung fehlgeschlagen.';
     }
 
@@ -1099,24 +1186,6 @@ class Auth
     }
     
     /**
-     * Log login attempt (for security tracking)
-     *
-     * H-05: action-Feld für DB-basiertes Rate-Limiting mitschreiben
-     */
-    private function logLoginAttempt(string $username, string $action = 'login'): void
-    {
-        $db = Database::instance();
-        $security = Security::instance();
-        
-        $db->insert('login_attempts', [
-            // Auf die Spaltenbreite normalisiert: lange Kennungen ließen das INSERT scheitern.
-            'username'     => Security::normalizeRateLimitIdentifier($username),
-            'ip_address'   => $security->getClientIp(),
-            'action'       => Security::normalizeRateLimitAction($action),
-        ]);
-    }
-
-    /**
      * Wartezeit vor der Passwortprüfung nach wiederholten Fehlversuchen für ein Konto:
      * die ersten fünf Versuche ohne Verzögerung, danach 1, 2, 4, 8, 16 und höchstens 30 Sekunden.
      */
@@ -1376,18 +1445,22 @@ class Auth
             return 'Bitte das aktuelle Passwort eingeben.';
         }
 
+        // Audit 4.2.0 (AP-01.2): Versuch vor der Prüfung eintragen, damit gleichzeitige Anfragen das Limit nicht gemeinsam überschreiten.
         $clientIp = Security::getClientIp();
-        if (!Security::checkDbRateLimit($clientIp, 'reauth', 10, 900)) {
+        $reauthKey = 'user:' . $userId;
+        Security::recordDbRateLimitAttempt($clientIp, 'reauth', $reauthKey);
+        if (!Security::checkDbRateLimit($clientIp, 'reauth', 10 + 1, 900)) {
+            Security::releaseDbRateLimitAttempt($clientIp, 'reauth', $reauthKey);
             return 'Zu viele Fehlversuche. Bitte in einigen Minuten erneut versuchen.';
         }
 
         $db = Database::instance();
         $hash = (string)($db->get_var("SELECT password FROM {$db->getPrefix()}users WHERE id = ? LIMIT 1", [$userId]) ?? '');
         if ($hash !== '' && Security::verifyPassword($password, $hash)) {
+            Security::releaseDbRateLimitAttempt($clientIp, 'reauth', $reauthKey);
             return true;
         }
 
-        Security::recordDbRateLimitAttempt($clientIp, 'reauth', 'user:' . $userId);
         AuditLogger::instance()->log(
             AuditLogger::CAT_SECURITY,
             'reauth_failed',

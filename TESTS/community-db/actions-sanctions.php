@@ -94,7 +94,7 @@ return [
         return $withHooks($service->create((int) $args['user'], (string) $args['type'], (int) $args['target'], (string) ($args['reason'] ?? 'spam'), (string) ($args['message'] ?? '')));
     },
     'report.resolve' => static function (array $args) use ($db, $settings, $access, $can, $sanctionDispatch, $noModeration, $withHooks, $sanctionHoldingDb, $job): array {
-        $connection = isset($job['resolveHold']) ? $sanctionHoldingDb($db, (array) $job['resolveHold'], '/^SELECT id, reporter_id, forum_id FROM cms_community_reports WHERE id IN \(/') : $db;
+        $connection = isset($job['resolveHold']) ? $sanctionHoldingDb($db, (array) $job['resolveHold'], '/^SELECT id, reporter_id, forum_id FROM cms_community_reports(?: FORCE INDEX \(PRIMARY\))? WHERE id IN \(/') : $db;
         $service = new ReportService($connection, $settings, null, $can, $sanctionDispatch, $access, $noModeration);
 
         return $withHooks($service->resolve((int) $args['moderator'], (int) $args['report'], (string) $args['status'], '', isset($args['up_to']) ? (int) $args['up_to'] : null));

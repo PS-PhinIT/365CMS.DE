@@ -576,6 +576,45 @@ T::run('Rechte: Standardrollen in roles.php', static function () use ($root): vo
     T::same(array_merge(Caps::MODERATOR_BASE, Caps::DEFAULT_GRANTS['moderator']), array_keys($loaded), 'moderator: genau Grundrechte (Code-Standard, keine Zeilen) und Community-Standards');
 });
 
+T::run('Rechte: cms_ensure_role_permissions_table() ohne DDL in einer offenen Transaktion (42X-05)', static function (): void {
+    // CREATE TABLE schließt unter MariaDB/MySQL eine offene Transaktion (impliziter COMMIT). Die Community liest Rollenrechte nach
+    // der Forumsperre in der Schreibtransaktion nach (can(fresh) → cms_load_role_capabilities()): ein neues Thema eines Mitglieds
+    // war damit schon vor dem COMMIT gespeichert, commit() warf „There is no active transaction“ und das Formular zeigte einen Fehler.
+    $pdo = new class ('sqlite::memory:') extends PDO {
+        /** @var list<string> */
+        public array $ddl = [];
+
+        public function exec(string $statement): int|false
+        {
+            $this->ddl[] = $statement;
+
+            return 0;
+        }
+    };
+    $db = new class ($pdo) extends Database {
+        public function __construct(private PDO $connection)
+        {
+        }
+
+        public function getPdo(): PDO
+        {
+            return $this->connection;
+        }
+
+        public function prefix(string $table = ''): string
+        {
+            return 'cms_' . $table;
+        }
+    };
+    $pdo->beginTransaction();
+    cms_ensure_role_permissions_table($db);
+    T::same([], $pdo->ddl, 'in einer offenen Transaktion: kein CREATE TABLE');
+    T::check($pdo->inTransaction(), 'die Transaktion bleibt offen');
+    $pdo->rollBack();
+    cms_ensure_role_permissions_table($db);
+    T::check(count($pdo->ddl) === 1 && str_contains($pdo->ddl[0], 'CREATE TABLE IF NOT EXISTS cms_role_permissions'), 'ohne Transaktion: Tabelle wird wie bisher sichergestellt');
+});
+
 T::run('capabilities_v27: Vergabe, Marker, Idempotenz', static function (): void {
     $expectedAll = [];
     foreach (Caps::DEFAULT_GRANTS as $role => $capabilities) {

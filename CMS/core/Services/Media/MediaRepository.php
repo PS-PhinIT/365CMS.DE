@@ -481,6 +481,36 @@ final class MediaRepository
         return is_dir($fullPath);
     }
 
+    /**
+     * Audit 4.2.0 (AP-12.3): nur die Unterordner eines Ordners (Name und Pfad), ohne Dateien. Für Ordnerbäume wie die
+     * Verschiebe-Ziele der Mediathek; getItems() liest je Datei Größe, Zeit und MIME-Typ (öffnet jede Datei).
+     *
+     * @return list<array{name: string, path: string}>|WP_Error
+     */
+    public function getFolders(string $path = ''): array|WP_Error
+    {
+        $fullPath = $this->resolvePath($path);
+        if ($fullPath instanceof WP_Error) {
+            return $fullPath;
+        }
+
+        if (!is_dir($fullPath)) {
+            return new WP_Error('invalid_path', 'Directory does not exist');
+        }
+
+        $folders = [];
+        foreach (scandir($fullPath) ?: [] as $item) {
+            $item = (string) $item;
+            if ($item === '' || str_starts_with($item, '.') || !is_dir($fullPath . DIRECTORY_SEPARATOR . $item)) {
+                continue;
+            }
+
+            $folders[] = ['name' => $item, 'path' => trim($path . '/' . $item, '/')];
+        }
+
+        return $folders;
+    }
+
     public function getItems(string $path = ''): array|WP_Error
     {
         $fullPath = $this->resolvePath($path);

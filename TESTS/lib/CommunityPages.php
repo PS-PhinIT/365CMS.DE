@@ -11,6 +11,7 @@
  *   Datenbank bleibt; es liefert Ansicht, Variablen, Kopfdaten, Status und die Abfragen (SQL und Parameter).
  * - `html()` setzt die echte Vorlage in ein minimales Dokument (Sprache, Titel, Kopfangaben, Sprunglink, Kopf, `<main>`, Fuß wie im Standard-Theme), das die Browser-Prüfungen laden.
  * - `close()` stellt alle ersetzten Singletons wieder her.
+ * - `onDatabase()` verdrahtet dieselben Seiten auf einer echten MariaDB/MySQL mit eigenen Daten (Lasttest `TESTS/community-load`).
  *
  * Die Beiträge sind schon gerendert (Zwischenspeicher `body_html` warm), damit die Abfragezahl dem Dauerbetrieb entspricht und nicht dem
  * ersten Aufruf je Beitrag (der schreibt das gerenderte HTML zurück).
@@ -52,7 +53,8 @@ final class CommunityPages
         ReactionService::class, SubscriptionService::class, CommunitySearch::class,
     ];
 
-    public CommunityTestDatabase $db;
+    /** SQLite-Attrappe (`create()`) oder echte MariaDB/MySQL (`onDatabase()`, Lasttest `community-load`). */
+    public CommunityTestDatabase|MariaDbTestDatabase $db;
 
     /** @var array<string, int> */
     public array $ids = [];
@@ -94,6 +96,27 @@ final class CommunityPages
         $w->seed((int) ($size['topics'] ?? 24), (int) ($size['replies'] ?? 6));
         $w->wire();
         $w->warm();
+
+        return $w;
+    }
+
+    /**
+     * Dieselbe Verdrahtung auf einer vorhandenen Datenbank (`TESTS/community-load`: echte MariaDB/MySQL mit Lastdaten). `$seed` füllt die
+     * Datenbank und `ids` (mindestens die Konten, als die `request()` und `member()` anfragen); Beiträge sind schon gerendert
+     * (`body_html`, `rendered_version`), es gibt deshalb keinen Aufwärmlauf. Die Tabelle `login_attempts` (Drossel der Suche) legt der Aufrufer an.
+     *
+     * @param \Closure(self): void $seed
+     * @param array<string, mixed> $settings Einstellungen über die Testvorgaben hinaus
+     */
+    public static function onDatabase(MariaDbTestDatabase $db, \Closure $seed, array $settings = []): self
+    {
+        $w = new self();
+        $w->db = $db;
+        CommunityModule::setGate(static fn (): bool => true);
+        $w->previous[Database::class] = CommunityWiring::swap(Database::class, $db);
+        $w->previous[Settings::class] = CommunityWiring::swap(Settings::class, Settings::fromArray($settings + ['guests_can_read' => true, 'require_verified_email' => false]));
+        $seed($w);
+        $w->wire();
 
         return $w;
     }
@@ -157,6 +180,16 @@ final class CommunityPages
         }
 
         return $this->captured + ['queries' => $queries, 'params' => array_values($params), 'writes' => $writes];
+    }
+
+    /**
+     * Wie der Beginn einer neuen Anfrage als `$viewer` (`null` = Gast), ohne Seite: Konto setzen, Dienste frisch. Für Messungen von
+     * Diensten hinter weiterleitenden Seiten und Admin-Listen (`TESTS/community-load`).
+     */
+    public function actAs(?string $viewer): void
+    {
+        $this->asViewer($viewer);
+        $this->freshProcess();
     }
 
     /**
@@ -232,7 +265,9 @@ final class CommunityPages
     public const THEME_CSS = [
         'standard' => 'body{margin:0;background:#f7f6f2;color:#1a1a18;font-family:system-ui,sans-serif;line-height:1.5}a{color:inherit;text-decoration:none}'
             . '.skip-link{position:absolute;left:-9999px;top:0}.skip-link:focus{left:.5rem;top:.5rem;z-index:10;background:#fff;color:#1a1a18;padding:.5rem 1rem;outline:2px solid #8f5f15}'
-            . '.site-header,.site-main,footer{max-width:72rem;margin:0 auto;padding:.5rem 1rem}.primary-nav ul{display:flex;gap:1rem;list-style:none;margin:0;padding:0}footer{color:#4d4d48}',
+            . '.site-header,.site-main,footer{max-width:72rem;margin:0 auto;padding:.5rem 1rem}.primary-nav ul{display:flex;gap:1rem;list-style:none;margin:0;padding:0}'
+            // Wie cms-default (style.css Abschnitt FOOTER, Customizer `footer a`): dunkler Fußbereich über das Element `footer` (42X-01, trifft auch Fußzeilen im Inhalt)
+            . 'footer{background:#1a1a18;color:rgba(255,255,255,.5)}footer a{color:#9a9a94}',
         'dunkel' => ':root{--card-bg:#fff;--text-muted:#566170;--border-color:#d9dee5;--primary:#1d4ed8}'
             . '@media (prefers-color-scheme:dark){:root{--card-bg:#1b2028;--text-muted:#a4adba;--border-color:#343b46;--primary:#8ab4ff}}'
             . 'body{margin:0;background:#fff;color:#1f2933;font-family:system-ui,sans-serif;line-height:1.5}a{color:var(--primary)}'

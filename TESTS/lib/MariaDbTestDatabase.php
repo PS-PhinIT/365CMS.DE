@@ -231,6 +231,26 @@ final class MariaDbTestDatabase extends Database
         return parent::prepare($sql);
     }
 
+    /**
+     * Zahl der Deadlocks des Servers seit Start (globaler Zähler). MariaDB führt `Innodb_deadlocks` als Statusvariable, MySQL 8
+     * nicht (dort `information_schema.INNODB_METRICS`, Zähler `lock_deadlocks`); ohne den Rückgriff zählte ein Lauf gegen MySQL
+     * immer 0 Deadlocks (Audit AP-10, TMP-AP10-4).
+     */
+    public static function serverDeadlocks(): int
+    {
+        $pdo = self::adminConnection();
+        $row = $pdo->query("SHOW GLOBAL STATUS LIKE 'Innodb_deadlocks'")->fetch(\PDO::FETCH_NUM);
+        if ($row !== false) {
+            return (int) $row[1];
+        }
+        $count = $pdo->query("SELECT `COUNT` FROM information_schema.INNODB_METRICS WHERE NAME = 'lock_deadlocks'")->fetchColumn();
+        if ($count === false) {
+            throw new \RuntimeException('Der Server nennt keinen Deadlock-Zähler (weder Innodb_deadlocks noch INNODB_METRICS.lock_deadlocks).');
+        }
+
+        return (int) $count;
+    }
+
     private static function adminConnection(): \PDO
     {
         return new \PDO(

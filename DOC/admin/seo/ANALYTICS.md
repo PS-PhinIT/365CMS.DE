@@ -24,6 +24,7 @@ Beiträge mit Veröffentlichungsdatum in der Zukunft werden in Auswertungen nich
 
 - **Seitenaufrufe:** `TrackingService::trackPageView()` speichert Seite, Slug, Titel, Benutzer-ID, Session, Referrer, User-Agent und eine **anonymisierte IP** (IPv4: letztes Oktett genullt; IPv6: nur die ersten 48 Bit).
 - **Web Vitals:** `CoreWebVitalsService::renderTrackingScript()` bindet ein kleines Skript ein, das Messwerte an `POST /api/v1/analytics/web-vitals` sendet. Stichprobenrate 1–100 % (`web_vitals_sample_rate`).
+- **Einwilligung:** Beides läuft nur, wenn der Besucher im Consent-Banner die Kategorie `analytics` gewählt hat (`TrackingService::hasAnalyticsConsent()`, Cookie `cc_cookie`), für Gäste und Angemeldete gleich. Ist der Consent-Banner aus (*Rechtliches → Cookie-Manager*), wird nichts erfasst. Bis 4.2.0 galten Angemeldete pauschal als eingewilligt.
 
 ### Einstellungen (`save_analytics_settings`)
 

@@ -2066,63 +2066,38 @@ function meridian_load_categories(string $localeAvailability): array
         }
 
         $rows = array_map(static fn(object $category): array => (array) $category, $categories);
-        $postIdsByCategory = [];
-        foreach ($rows as $row) {
-            $categoryId = (int) ($row['id'] ?? 0);
-            if ($categoryId > 0) {
-                $postIdsByCategory[$categoryId] = [];
-            }
-        }
 
-        $primaryRows = $db->get_results(
-            "SELECT p.id AS post_id, p.category_id AS category_id
-             FROM {$prefix}posts p
-             WHERE " . cms_post_publication_where('p') . "
-               AND {$localeAvailability}
-               AND p.category_id IS NOT NULL
-               AND p.category_id > 0"
-        ) ?: [];
-
-        foreach ($primaryRows as $row) {
-            $categoryId = (int) ($row->category_id ?? 0);
-            $postId = (int) ($row->post_id ?? 0);
-            if ($categoryId > 0 && $postId > 0) {
-                $postIdsByCategory[$categoryId][$postId] = true;
-            }
-        }
-
-        $relationRows = $db->get_results(
-            "SELECT p.id AS post_id, pcr.category_id AS category_id
-             FROM {$prefix}post_category_rel pcr
-             INNER JOIN {$prefix}posts p ON p.id = pcr.post_id
-             WHERE " . cms_post_publication_where('p') . "
-               AND {$localeAvailability}"
-        ) ?: [];
-
-        foreach ($relationRows as $row) {
-            $categoryId = (int) ($row->category_id ?? 0);
-            $postId = (int) ($row->post_id ?? 0);
-            if ($categoryId > 0 && $postId > 0) {
-                $postIdsByCategory[$categoryId][$postId] = true;
-            }
-        }
-
+        // Audit 4.2.0 (AP-12.1): Beitragszahlen aus dem gemeinsamen Übersichts-Cache des Cores (verworfen bei jeder Änderung an
+        // Beiträgen und Kategorien, spätestens nach 10 Minuten oder zur nächsten geplanten Veröffentlichung) statt bei jedem
+        // Seitenaufruf alle veröffentlichten Beiträge zu lesen.
+        $counts = (new \CMS\Routing\ThemeArchiveRepository())->getPublishedCategoryPostCounts(
+            meridian_current_request_locale(),
+            $localeAvailability
+        );
         foreach ($rows as &$row) {
-            $categoryId = (int) ($row['id'] ?? 0);
-            $row['post_count_direct'] = count($postIdsByCategory[$categoryId] ?? []);
+            $row['post_count_direct'] = $counts[(int) ($row['id'] ?? 0)] ?? 0;
         }
         unset($row);
 
-        $cats = array_values(array_filter(
-            meridian_build_category_tree_rows($rows),
-            static fn(array $category): bool => trim((string) ($category['slug'] ?? '')) !== ''
-                && ((int) ($category['post_count'] ?? 0)) > 0
-        ));
-
-        return $cats;
+        return meridian_filter_category_tree_rows($rows);
     } catch (\Throwable $e) {
         return [];
     }
+}
+
+/**
+ * Baum der Kategorien mit Beitragszahlen; nur Kategorien mit Slug und mindestens einem Beitrag (auch in Unterkategorien).
+ *
+ * @param array<int,array<string,mixed>> $rows Kategorien mit `post_count_direct`
+ * @return array<int,array<string,mixed>>
+ */
+function meridian_filter_category_tree_rows(array $rows): array
+{
+    return array_values(array_filter(
+        meridian_build_category_tree_rows($rows),
+        static fn(array $category): bool => trim((string) ($category['slug'] ?? '')) !== ''
+            && ((int) ($category['post_count'] ?? 0)) > 0
+    ));
 }
 
 /**

@@ -634,6 +634,27 @@ T::run('ImageService: autoOrient() für alle Werte, Transparenz beim Speichern',
     T::same(127, $alpha($loadPng($png), 5, 5), 'rotate(): Transparenz bleibt (saveImage mit imagesavealpha)');
 });
 
+T::run('42X-11: Dateiname eines Uploads belegt nie die WebP-Begleitdatei eines anderen Originals (und umgekehrt)', static function () use ($instance, $call, $uploads): void {
+    // Früher: „urlaub.jpg“ neben einem hochgeladenen Original „urlaub.webp“ erhielt seinen Namen unverändert; die
+    // WebP-Begleitdatei (`urlaub.webp`) überschrieb dann das fremde Original oder löschte es (Größenvergleich).
+    $handler = $instance(\CMS\Services\Media\UploadHandler::class, []);
+    $dir = $uploads . 'kollision';
+    mkdir($dir, 0777, true);
+    foreach (['urlaub.webp', 'foto.jpg', 'Bild.JPG', 'doc.webp', 'logo.png'] as $existing) {
+        file_put_contents($dir . '/' . $existing, 'x');
+    }
+    $name = static fn (string $file, bool $unique = true): string => ($r = $call($handler, 'createTargetPath', [$dir, $file, $unique])) instanceof \CMS\WP_Error ? 'Fehler:' . $r->get_error_code() : basename($r);
+    T::same('urlaub-1.jpg', $name('urlaub.jpg'), 'JPEG neben fremdem WebP-Original: eigener Name, kein Überschreiben');
+    T::same('urlaub-1.png', $name('urlaub.png'), 'PNG neben fremdem WebP-Original: eigener Name');
+    T::same('foto-1.webp', $name('foto.webp'), 'WebP neben JPEG (dessen Begleitdatei foto.webp wäre): eigener Name');
+    T::same('foto-1.png', $name('foto.png'), 'PNG neben JPEG gleichen Stamms: getrennte Begleitdateien');
+    T::same('Bild-1.webp', $name('Bild.webp'), 'Endung der Quelle in Großbuchstaben (Bild.JPG) zählt mit');
+    T::same('logo-1.gif', $name('logo.gif'), 'GIF neben PNG gleichen Stamms');
+    T::same('doc.pdf', $name('doc.pdf'), 'Nicht-Bilder bleiben unberührt');
+    T::same('neu.jpg', $name('neu.jpg'), 'freier Stamm: Name unverändert');
+    T::same('Fehler:file_exists', $name('urlaub.jpg', false), 'ohne Namenszusatz: Ablehnung statt Überschreiben');
+});
+
 // ── Einbindung (statisch) ───────────────────────────────────────────────────
 
 T::run('Einbindung in Upload-Wege, Oberfläche und Dokumentation', static function () use ($root): void {

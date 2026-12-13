@@ -31,7 +31,9 @@
             Object.keys(config.attributes).forEach(function (key) {
                 var value = config.attributes[key];
 
-                if (value === null || typeof value === 'undefined') {
+                // Audit 4.2.0 (AP-17.2): Boolesche Attribute wirken schon durch ihr Vorhandensein. `false` darf nicht als
+                // checked="false"/disabled="false" gesetzt werden, sonst sind optionale Kategorien vorausgewählt und gesperrt.
+                if (value === null || typeof value === 'undefined' || value === false) {
                     return;
                 }
 
@@ -402,11 +404,21 @@
             text: 'Datenschutzerklärung',
             attributes: { href: policyUrl }
         });
-        var bannerText = createElement('p', { className: 'cmp-cookie-banner__text' }, [
+        // Audit 4.2.0 (AP-17.6): Der Banner liegt über dem Seitenfuß und verdeckt dessen Links. Das Impressum muss
+        // auch vor der Entscheidung erreichbar sein, deshalb steht es neben dem Datenschutz-Link im Banner und im Dialog.
+        var imprintUrl = typeof cfg.imprintUrl === 'string' ? cfg.imprintUrl : '';
+        var imprintLink = function () {
+            return createElement('a', { text: 'Impressum', attributes: { href: imprintUrl } });
+        };
+        var bannerTextChildren = [
             document.createTextNode(cfg.bannerText || 'Wir nutzen Cookies für eine optimale Website-Erfahrung.'),
             document.createTextNode(' '),
             policyLink
-        ]);
+        ];
+        if (imprintUrl !== '') {
+            bannerTextChildren.push(document.createTextNode(' · '), imprintLink());
+        }
+        var bannerText = createElement('p', { className: 'cmp-cookie-banner__text' }, bannerTextChildren);
         var modalBody = createElement('div', { className: 'cmp-cookie-modal__body' }, [renderPreferenceSections()]);
         var closeButton = createElement('button', {
             className: 'cmp-cookie-modal__close',
@@ -476,7 +488,7 @@
                     document.createTextNode('Mehr Details findest du in der '),
                     modalPolicyLink,
                     document.createTextNode('.')
-                ]),
+                ].concat(imprintUrl !== '' ? [document.createTextNode(' '), imprintLink()] : [])),
                 createElement('div', { className: 'cmp-cookie-modal__actions' }, [
                     createElement('button', {
                         className: 'cmp-cookie-button cmp-cookie-button--secondary',

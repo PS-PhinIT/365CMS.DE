@@ -21,6 +21,7 @@ use CMS\Services\AdminMenu\BadgeProvider;
 use CMS\Services\AdminNoticeService;
 use CMS\Services\Community\CommunityContentProvider;
 use CMS\Services\Community\CommunityMemberSection;
+use CMS\Services\Community\CommunityListeners;
 use CMS\Services\Community\CommunityPrivacy;
 use CMS\Services\Community\CommunityRetention;
 use CMS\Services\Community\Http\ApiController;
@@ -96,6 +97,9 @@ final class CommunityHooks
             BadgeProvider::COMMUNITY_REPORTS,
             static fn (): int => self::currentUserId() > 0 ? ReportService::instance()->countOpen(self::currentUserId()) : 0
         );
+
+        // Auto-Abo, Benachrichtigungen, Zustellung, Suchindex, Sitemap, Mediathek, Abmeldelink (Audit AP-11, TMP-AP11-2).
+        self::guard(static fn () => CommunityListeners::register());
 
         // Öffentliche Routen (vor den Beitragsmustern des Routers registrieren).
         Hooks::addAction('register_routes', static function (mixed $router = null): void {

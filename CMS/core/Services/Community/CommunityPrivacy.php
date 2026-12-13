@@ -24,6 +24,14 @@
  * - Wartende Benachrichtigungen mit dem Mitglied als Auslöser: gelöscht.
  * `$userId` leer (reiner E-Mail-Antrag ohne Konto): die Community speichert keine Daten zu E-Mail-Adressen, nichts zu tun.
  *
+ * Gleichzeitigkeit (Audit AP-10, TMP-AP10-8 und TMP-AP10-9): Jede Anweisung läuft als eigene kurze Transaktion über
+ * `Transaction::run()` und wird bei einem Deadlock wiederholt; vorher brach die Löschung an einem Deadlock mit einer zweiten Löschung
+ * oder einer Reaktion ab und ließ das Konto halb anonymisiert zurück (`handleDelete()` protokollierte nur). Eine Reaktion wird erst
+ * gelöscht und nur dann zurückgebucht, wenn diese Anweisung die Zeile tatsächlich entfernt hat; nimmt das Mitglied dieselbe Reaktion
+ * gleichzeitig selbst zurück, sinkt der Zähler sonst zweimal. Spalten ohne Index (`edited_by`, `solved_by`, `last_poster_id`, …)
+ * werden über die IDs der betroffenen Zeilen geändert: ein `UPDATE … WHERE spalte = ?` ohne Index sperrte jede gelesene Zeile der
+ * Tabelle bis zum Ende der Anweisung.
+ *
  * @package CMSv2\Core\Services\Community
  */
 
@@ -37,6 +45,7 @@ use CMS\Logger;
 use CMS\Services\Community\Service\CommunityAccess;
 use CMS\Services\Community\Service\CommunitySearch;
 use CMS\Services\Community\Support\Settings;
+use CMS\Services\Community\Support\Transaction;
 use CMS\Services\PrivateStorageService;
 
 if (!defined('ABSPATH')) {
@@ -49,6 +58,8 @@ final class CommunityPrivacy
     public const EXPORT_KEEP_DAYS = 30;
     public const MAX_ROWS = 20000;
     private const REACTION_BLOCK = 200;
+    /** Zeilen je Änderung beim Anonymisieren (über die IDs). */
+    private const NULL_BLOCK = 500;
     private const FILE_PATTERN = '/^community-\d{8}-\d{6}-[a-f0-9]{12}\.json$/D';
 
     private string $prefix;
@@ -91,7 +102,10 @@ final class CommunityPrivacy
         $sections = [
             'topics' => "SELECT id, forum_id, title, status, created_at, reply_count FROM {$p}community_topics WHERE user_id = ? ORDER BY id ASC",
             'posts' => "SELECT id, topic_id, forum_id, status, body, created_at, edited_at, edit_count, reaction_count FROM {$p}community_posts WHERE user_id = ? ORDER BY id ASC",
-            'revisions' => "SELECT post_id, title, body, edit_reason, created_at FROM {$p}community_post_revisions WHERE edited_by = ? ORDER BY id ASC",
+            // 42X-14 (4.2.11): Eine Revision ist die Vorfassung des Beitrags, also Text seines Autors. Früher nach `edited_by`: Wer
+            // fremde Beiträge bearbeitet hatte (Moderation), bekam deren alten Text; eigene, von der Moderation bearbeitete fehlten.
+            'revisions' => "SELECT r.post_id, r.title, r.body, r.edit_reason, r.created_at FROM {$p}community_post_revisions r INNER JOIN {$p}community_posts p ON p.id = r.post_id WHERE p.user_id = ? ORDER BY r.id ASC",
+            'edits_on_other_posts' => "SELECT r.post_id, r.edit_reason, r.created_at FROM {$p}community_post_revisions r INNER JOIN {$p}community_posts p ON p.id = r.post_id WHERE r.edited_by = ? AND (p.user_id IS NULL OR p.user_id <> r.edited_by) ORDER BY r.id ASC",
             'attachments' => "SELECT id, post_id, original_name, mime_type, file_size, created_at FROM {$p}community_attachments WHERE user_id = ? ORDER BY id ASC",
             'drafts' => "SELECT target_type, target_id, title, body, updated_at FROM {$p}community_drafts WHERE user_id = ? ORDER BY updated_at ASC",
             'reactions' => "SELECT post_id, reaction, created_at FROM {$p}community_reactions WHERE user_id = ? ORDER BY post_id ASC",
@@ -285,6 +299,8 @@ final class CommunityPrivacy
         $p = $this->prefix;
         $counts = [];
         $now = gmdate('Y-m-d H:i:s');
+        // Eine Anweisung als eigene Transaktion: ein Deadlock wiederholt nur sie (die Schritte sind einzeln idempotent).
+        $write = static fn (string $sql, array $params): int => (int) Transaction::run($db, static fn (): int => $db->execute($sql, $params)->rowCount());
 
         // 1. Reaktionen samt Zählern, blockweise (je Reaktion: Beitrag, Thema, Statistik des Autors).
         $counts['reactions'] = 0;
@@ -297,13 +313,20 @@ final class CommunityPrivacy
                 break;
             }
             foreach ($rows as $row) {
-                $down = 'CASE WHEN reaction_count > 0 THEN reaction_count - 1 ELSE 0 END';
-                $db->execute("UPDATE {$p}community_posts SET reaction_count = {$down} WHERE id = ?", [(int) $row['post_id']]);
-                $db->execute("UPDATE {$p}community_topics SET reaction_count = {$down} WHERE id = ?", [(int) $row['topic_id']]);
-                if ($row['author_id'] !== null && (int) $row['author_id'] !== $userId) {
-                    $db->execute("UPDATE {$p}community_user_stats SET reactions_received = CASE WHEN reactions_received > 0 THEN reactions_received - 1 ELSE 0 END, updated_at = ? WHERE user_id = ?", [$now, (int) $row['author_id']]);
-                }
-                $counts['reactions'] += $db->execute("DELETE FROM {$p}community_reactions WHERE post_id = ? AND user_id = ?", [(int) $row['post_id'], $userId])->rowCount();
+                // Erst die Zeile, dann die Zähler, gemeinsam in einer Transaktion: zurückgebucht wird nur, was diese Anweisung entfernt.
+                $counts['reactions'] += (int) Transaction::run($db, static function () use ($db, $p, $row, $userId, $now): int {
+                    if ($db->execute("DELETE FROM {$p}community_reactions WHERE post_id = ? AND user_id = ?", [(int) $row['post_id'], $userId])->rowCount() < 1) {
+                        return 0;
+                    }
+                    $down = 'CASE WHEN reaction_count > 0 THEN reaction_count - 1 ELSE 0 END';
+                    $db->execute("UPDATE {$p}community_posts SET reaction_count = {$down} WHERE id = ?", [(int) $row['post_id']]);
+                    $db->execute("UPDATE {$p}community_topics SET reaction_count = {$down} WHERE id = ?", [(int) $row['topic_id']]);
+                    if ($row['author_id'] !== null && (int) $row['author_id'] !== $userId) {
+                        $db->execute("UPDATE {$p}community_user_stats SET reactions_received = CASE WHEN reactions_received > 0 THEN reactions_received - 1 ELSE 0 END, updated_at = ? WHERE user_id = ?", [$now, (int) $row['author_id']]);
+                    }
+
+                    return 1;
+                });
             }
             if (count($rows) < self::REACTION_BLOCK) {
                 break;
@@ -325,19 +348,19 @@ final class CommunityPrivacy
             'stats' => ["DELETE FROM {$p}community_user_stats WHERE user_id = ?", [$userId]],
         ];
         foreach ($deletes as $name => [$sql, $params]) {
-            $counts[$name] = $db->execute($sql, $params)->rowCount();
+            $counts[$name] = $write($sql, $params);
         }
 
         // 2b. Modus „Beiträge löschen“: Inhalt entfernen, solange der Bezug zum Konto noch besteht (Schritt 3 löst ihn).
         if ($this->eraseMode() === 'delete') {
             $postIds = array_map('intval', $db->execute("SELECT id FROM {$p}community_posts WHERE user_id = ? ORDER BY id ASC", [$userId])->fetchAll(\PDO::FETCH_COLUMN) ?: []);
             $own = "SELECT id FROM {$p}community_posts WHERE user_id = ?";
-            $counts['revisions_deleted'] = $db->execute("DELETE FROM {$p}community_post_revisions WHERE post_id IN ({$own})", [$userId])->rowCount();
-            $counts['attachments_released'] = $db->execute("UPDATE {$p}community_attachments SET post_id = NULL WHERE post_id IN ({$own})", [$userId])->rowCount();
-            $counts['posts_deleted'] = $db->execute(
+            $counts['revisions_deleted'] = $write("DELETE FROM {$p}community_post_revisions WHERE post_id IN ({$own})", [$userId]);
+            $counts['attachments_released'] = $write("UPDATE {$p}community_attachments SET post_id = NULL WHERE post_id IN ({$own})", [$userId]);
+            $counts['posts_deleted'] = $write(
                 "UPDATE {$p}community_posts SET body = '', body_html = '', deleted_at = ?, updated_at = ? WHERE user_id = ? AND deleted_at IS NULL",
                 [$now, $now, $userId]
-            )->rowCount();
+            );
             if ($postIds !== []) {
                 try {
                     ($this->unindex)($postIds);
@@ -347,29 +370,40 @@ final class CommunityPrivacy
             }
         }
 
-        // 3. Anonymisieren (Inhalt und Eintrag bleiben, der Bezug zum Konto entfällt).
+        // 3. Anonymisieren (Inhalt und Eintrag bleiben, der Bezug zum Konto entfällt): Tabelle, Spalte, weitere Zuweisungen. Geändert
+        // wird über die IDs der Zeilen (blockweise, nicht sperrend gelesen), sodass nur diese Zeilen gesperrt werden.
         $nulls = [
-            'topics' => ["UPDATE {$p}community_topics SET user_id = NULL WHERE user_id = ?", [$userId]],
-            'topics_solved_by' => ["UPDATE {$p}community_topics SET solved_by = NULL WHERE solved_by = ?", [$userId]],
-            'topics_last_poster' => ["UPDATE {$p}community_topics SET last_poster_id = NULL WHERE last_poster_id = ?", [$userId]],
-            'topics_trashed_by' => ["UPDATE {$p}community_topics SET trashed_by = NULL WHERE trashed_by = ?", [$userId]],
-            'forums_last_poster' => ["UPDATE {$p}community_forums SET last_poster_id = NULL WHERE last_poster_id = ?", [$userId]],
-            'posts' => ["UPDATE {$p}community_posts SET user_id = NULL, ip_hash = NULL WHERE user_id = ?", [$userId]],
-            'posts_edited_by' => ["UPDATE {$p}community_posts SET edited_by = NULL WHERE edited_by = ?", [$userId]],
-            'revisions' => ["UPDATE {$p}community_post_revisions SET edited_by = NULL WHERE edited_by = ?", [$userId]],
-            'attachments' => ["UPDATE {$p}community_attachments SET user_id = NULL WHERE user_id = ?", [$userId]],
-            'reports_reporter' => ["UPDATE {$p}community_reports SET reporter_id = NULL WHERE reporter_id = ?", [$userId]],
-            'reports_handled_by' => ["UPDATE {$p}community_reports SET handled_by = NULL WHERE handled_by = ?", [$userId]],
-            'warnings_issued_by' => ["UPDATE {$p}community_warnings SET issued_by = NULL WHERE issued_by = ?", [$userId]],
-            'warnings_revoked_by' => ["UPDATE {$p}community_warnings SET revoked_by = NULL WHERE revoked_by = ?", [$userId]],
-            'bans_issued_by' => ["UPDATE {$p}community_bans SET issued_by = NULL WHERE issued_by = ?", [$userId]],
-            'bans_lifted_by' => ["UPDATE {$p}community_bans SET lifted_by = NULL WHERE lifted_by = ?", [$userId]],
-            'badges_granted_by' => ["UPDATE {$p}community_user_badges SET granted_by = NULL WHERE granted_by = ?", [$userId]],
-            'moderation_log' => ["UPDATE {$p}community_moderation_log SET actor_id = NULL WHERE actor_id = ?", [$userId]],
+            'topics' => ['community_topics', 'user_id', ''],
+            'topics_solved_by' => ['community_topics', 'solved_by', ''],
+            'topics_last_poster' => ['community_topics', 'last_poster_id', ''],
+            'topics_trashed_by' => ['community_topics', 'trashed_by', ''],
+            'forums_last_poster' => ['community_forums', 'last_poster_id', ''],
+            'posts' => ['community_posts', 'user_id', ', ip_hash = NULL'],
+            'posts_edited_by' => ['community_posts', 'edited_by', ''],
+            'revisions' => ['community_post_revisions', 'edited_by', ''],
+            'attachments' => ['community_attachments', 'user_id', ''],
+            'reports_reporter' => ['community_reports', 'reporter_id', ''],
+            'reports_handled_by' => ['community_reports', 'handled_by', ''],
+            'warnings_issued_by' => ['community_warnings', 'issued_by', ''],
+            'warnings_revoked_by' => ['community_warnings', 'revoked_by', ''],
+            'bans_issued_by' => ['community_bans', 'issued_by', ''],
+            'bans_lifted_by' => ['community_bans', 'lifted_by', ''],
+            'moderation_log' => ['community_moderation_log', 'actor_id', ''],
         ];
-        foreach ($nulls as $name => [$sql, $params]) {
-            $counts[$name] = $db->execute($sql, $params)->rowCount();
+        foreach ($nulls as $name => [$table, $column, $more]) {
+            $counts[$name] = 0;
+            do {
+                $ids = array_map('intval', $db->execute("SELECT id FROM {$p}{$table} WHERE {$column} = ? ORDER BY id ASC LIMIT " . self::NULL_BLOCK, [$userId])->fetchAll(\PDO::FETCH_COLUMN) ?: []);
+                if ($ids !== []) {
+                    $counts[$name] += $write(
+                        "UPDATE {$p}{$table} SET {$column} = NULL{$more} WHERE id IN (" . implode(', ', array_fill(0, count($ids), '?')) . ") AND {$column} = ?",
+                        [...$ids, $userId]
+                    );
+                }
+            } while (count($ids) === self::NULL_BLOCK);
         }
+        // Abzeichen haben keine eigene ID (Schlüssel Mitglied und Abzeichen); die Tabelle ist klein.
+        $counts['badges_granted_by'] = $write("UPDATE {$p}community_user_badges SET granted_by = NULL WHERE granted_by = ?", [$userId]);
 
         try {
             CommunityAccess::instance()->forgetUser($userId);

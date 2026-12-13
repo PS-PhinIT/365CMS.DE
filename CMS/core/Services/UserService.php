@@ -502,9 +502,10 @@ class UserService {
             array_merge($params, [(int)$args['limit'], (int)$args['offset']])
         );
         
-        // Meta-Daten für jeden User laden
+        // Audit 4.2.0 (AP-12.1): Meta-Daten der ganzen Seite in einer Abfrage statt je Benutzer (vorher 25 Abfragen je Listenseite).
+        $metaByUser = $this->getUserMetaForUsers(array_map(static fn (object $user): int => (int) $user->id, $users));
         foreach ($users as $user) {
-            $user->meta = $this->getUserMeta($user->id);
+            $user->meta = $metaByUser[(int) $user->id] ?? [];
         }
         
         return [
@@ -740,6 +741,33 @@ class UserService {
         return $meta;
     }
     
+    /**
+     * Alle Meta-Daten mehrerer Benutzer in einer Abfrage.
+     *
+     * @param list<int> $userIds
+     * @return array<int, array<string, mixed>> Benutzer-ID => [meta_key => meta_value]
+     */
+    private function getUserMetaForUsers(array $userIds): array
+    {
+        $userIds = array_values(array_unique(array_filter($userIds, static fn (int $id): bool => $id > 0)));
+        if ($userIds === []) {
+            return [];
+        }
+
+        $rows = $this->db->get_results(
+            "SELECT user_id, meta_key, meta_value FROM {$this->prefix}user_meta WHERE user_id IN ("
+                . implode(',', array_fill(0, count($userIds), '?')) . ')',
+            $userIds
+        ) ?: [];
+
+        $meta = [];
+        foreach ($rows as $row) {
+            $meta[(int) $row->user_id][(string) $row->meta_key] = $row->meta_value;
+        }
+
+        return $meta;
+    }
+
     /**
      * User-Meta aktualisieren
      * 

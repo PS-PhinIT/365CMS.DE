@@ -1,0 +1,263 @@
+diff --git a/cms-phinit/assets/css/forum.css b/cms-phinit/assets/css/forum.css
+index 0042f88..b2f00e5 100644
+--- a/cms-phinit/assets/css/forum.css
++++ b/cms-phinit/assets/css/forum.css
+@@ -5,7 +5,7 @@
+ .phf {
+     --phf-navy: #162942;
+     --phf-navy-2: #1d3557;
+-    --phf-gold: #d97706;
++    --phf-gold: #b45309; /* 42X-01: #d97706 erreichte auf Weiß nur 3,2:1 (WCAG 1.4.3) */
+     --phf-gold-2: #f59e0b;
+     --phf-bg: #ffffff;
+     --phf-alt: #f9fafb;
+@@ -14,7 +14,7 @@
+     --phf-muted: #6b7280;
+     --phf-ok: #15803d;
+     --phf-info: #1d4ed8;
+-    --phf-warn: #b45309;
++    --phf-warn: #92400e; /* 42X-01: Abzeichen mit getöntem Grund lag bei 4,4:1 */
+     --phf-danger: #b91c1c;
+     --phf-white: #ffffff;
+     --phf-code-bg: #0f172a;
+@@ -45,6 +45,7 @@ body.dark-mode .phf {
+     --phf-muted: #a7b4c6;
+     --phf-ok: #4ade80;
+     --phf-info: #93c5fd;
++    --phf-gold: #f59e0b;
+     --phf-warn: #fbbf24;
+     --phf-danger: #f87171;
+ }
+@@ -68,7 +69,7 @@ body.dark-mode .phf {
+ .phf-banner__h { margin: 0 0 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--phf-gold-2); }
+ .phf-banner__list { margin: 0; padding: 0; list-style: none; font-size: 12px; }
+ .phf-banner__list li { display: flex; justify-content: space-between; gap: 10px; padding: 1px 0; }
+-.phf-banner__list a { color: var(--phf-white); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.phf-banner__list a { display: block; min-width: 0; line-height: 24px; color: var(--phf-white); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ .phf-banner__list span, .phf-banner__line { color: rgba(255, 255, 255, .6); font-size: 11.5px; white-space: nowrap; }
+ .phf-banner__stats { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; font-size: 12px; }
+ .phf-banner__stats div { display: flex; gap: 6px; }
+@@ -94,7 +95,7 @@ body.dark-mode .phf {
+ .phf-tabs button { padding: 4px 10px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--phf-muted); font: inherit; cursor: pointer; }
+ .phf-tabs button.is-active { color: var(--phf-gold); border-bottom-color: var(--phf-gold-2); font-weight: 600; }
+ .phf-sort select { padding: 3px 6px; border: 1px solid var(--phf-line); border-radius: 4px; background: var(--phf-bg); color: var(--phf-text); font: inherit; font-size: 12px; }
+-.phf-linkbtn { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--phf-info); font: inherit; font-size: 12.5px; cursor: pointer; }
++.phf-linkbtn { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 0; border: 0; background: none; color: var(--phf-info); font: inherit; font-size: 12.5px; cursor: pointer; }
+ .phf-linkbtn:hover { text-decoration: underline; }
+ 
+ /* Buttons & Icons */
+@@ -155,6 +156,7 @@ body.dark-mode .phf .phf-btn--outline { border-color: var(--phf-nav-dark-line);
+ .phf-frow.is-unread .phf-frow__title, .phf-trow.is-unread .phf-trow__title { font-weight: 700; }
+ .phf-frow__desc { margin: 1px 0 0; font-size: 12px; color: var(--phf-muted); }
+ .phf-frow__subs { margin: 2px 0 0; font-size: 11.5px; color: var(--phf-muted); }
++.phf-frow__subs a, .phf-trow__meta a { text-decoration: underline; text-underline-offset: 2px; } /* 42X-01: Link im Fließtext nur farblich abgesetzt (1,4:1) */
+ .phf-frow__counts { display: flex; gap: 16px; margin: 0; grid-column: 2; font-size: 12px; color: var(--phf-muted); }
+ .phf-frow__counts div { display: flex; gap: 4px; }
+ .phf-frow__counts dd { margin: 0; font-weight: 600; color: var(--phf-text); }
+@@ -222,7 +224,7 @@ body.dark-mode .phf .phf-btn--outline { border-color: var(--phf-nav-dark-line);
+ .phf-post__head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 7px 16px; border-bottom: 1px solid var(--phf-line); font-size: 12px; color: var(--phf-muted); }
+ .phf-post__date { color: var(--phf-muted); }
+ .phf-post__tools { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; }
+-.phf-post__num { padding-left: 6px; font-weight: 600; color: var(--phf-muted); }
++.phf-post__num { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; padding-left: 6px; font-weight: 600; color: var(--phf-muted); }
+ .phf-post__body { padding: 12px 16px; }
+ .phf-post__name a { color: inherit; text-decoration: none; }
+ .phf-post__name a:hover { text-decoration: underline; }
+@@ -270,6 +272,7 @@ body.dark-mode .phf .phf-btn--outline { border-color: var(--phf-nav-dark-line);
+ .phf-prose { overflow-wrap: anywhere; font-size: 14px; line-height: 1.6; }
+ .phf-prose > :first-child { margin-top: 0; } .phf-prose > :last-child { margin-bottom: 0; }
+ .phf-prose img { max-width: 100%; height: auto; }
++.phf-prose ul, .phf-prose ol { margin: 8px 0; padding-left: 1.5em; }
+ .phf-prose blockquote { margin: 10px 0; padding: 6px 12px; border-left: 3px solid var(--phf-gold-2); background: var(--phf-alt); color: var(--phf-muted); font-size: 13px; }
+ .phf-prose pre { margin: 10px 0; padding: 12px 14px; overflow: auto; border-radius: 6px; background: var(--phf-code-bg); color: var(--phf-code-fg); font: 12.5px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+ .phf-prose code { padding: 1px 5px; border-radius: 3px; background: var(--phf-alt); font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+@@ -312,7 +315,8 @@ body.dark-mode .phf .phf-btn--outline { border-color: var(--phf-nav-dark-line);
+ .phf-captcha .cms-captcha { margin: 0; border-radius: 6px; background: var(--phf-alt); color: var(--phf-text); font-size: 12.5px; }
+ .phf-captcha .cms-captcha__input { background: var(--phf-bg); color: var(--phf-text); }
+ .phf-options { display: grid; gap: 4px; margin: 0; padding: 0; border: 0; font-size: 12.5px; }
+-.phf-options label { display: flex; align-items: center; gap: 6px; }
++.phf-options label { display: flex; align-items: center; gap: 6px; min-height: 28px; }
++.phf-options input[type='checkbox'] { flex: none; width: 18px; height: 18px; margin: 3px; } /* 42X-01: Zielgröße (WCAG 2.5.8) */
+ .phf-livepreview { padding: 12px 14px; border: 1px dashed var(--phf-line); border-radius: 6px; }
+ .phf-livepreview h3 { margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--phf-muted); }
+ .phf-dialog { max-width: 28rem; width: calc(100% - 32px); border: 1px solid var(--phf-line); border-radius: 8px; background: var(--phf-bg); color: var(--phf-text); }
+diff --git a/cms-phinit/assets/css/member-auth.css b/cms-phinit/assets/css/member-auth.css
+index 417ec93..ae04399 100644
+--- a/cms-phinit/assets/css/member-auth.css
++++ b/cms-phinit/assets/css/member-auth.css
+@@ -1403,6 +1403,53 @@ a.member-overview-card:hover {
+ .member-plugin-body .fw-bold { font-weight: 700; }
+ .member-plugin-body .text-uppercase { text-transform: uppercase; letter-spacing: .04em; }
+ 
++/* Community-Reiter (/member/plugin/community, Core ab 4.2.0): Reiter, Tabellen, Karten, Listen und Flex-Utilities.
++   Ohne diese Regeln erschienen die Reiter als Aufzählung und die Tabellen ohne Abstände (42X-01). */
++.member-plugin-body a:not(.btn) { color: var(--member-link); }
++.member-plugin-body a:not(.btn):hover { color: var(--member-link-hover); }
++.member-plugin-body .nav-tabs {
++    display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 16px; padding: 0; list-style: none;
++    border-bottom: 2px solid var(--member-border);
++}
++.member-plugin-body .nav-item { margin: 0 0 -2px; }
++.member-plugin-body .nav-link {
++    display: inline-flex; align-items: center; min-height: 44px; padding: 8px 14px;
++    border-bottom: 2px solid transparent; color: var(--member-text-secondary); font-weight: 600; text-decoration: none;
++}
++.member-plugin-body .nav-link:hover { color: var(--member-link-hover); border-bottom-color: var(--member-hover-border); }
++.member-plugin-body .nav-link.active,
++.member-plugin-body .nav-link[aria-current] { color: var(--member-text); border-bottom-color: var(--member-primary); }
++.member-plugin-body .h4 { margin: 0 0 12px; font-size: 1.05rem; font-weight: 700; color: var(--member-text); }
++.member-plugin-body .table-responsive { overflow-x: auto; margin: 0 0 16px; }
++.member-plugin-body .table { width: 100%; border-collapse: collapse; font-size: .875rem; }
++.member-plugin-body .table th,
++.member-plugin-body .table td { padding: 10px 12px; border-bottom: 1px solid var(--member-border); text-align: left; vertical-align: middle; }
++.member-plugin-body .table th { color: var(--member-text-secondary); font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
++.member-plugin-body .card { margin: 0 0 16px; border: 1px solid var(--member-border); border-radius: var(--member-radius); background: var(--member-surface); }
++.member-plugin-body .card-body { padding: 16px; }
++.member-plugin-body .list-group { display: grid; margin: 0 0 16px; padding: 0; list-style: none; border: 1px solid var(--member-border); border-radius: var(--member-radius); }
++.member-plugin-body .list-group-item { padding: 10px 14px; border-top: 1px solid var(--member-border); }
++.member-plugin-body .list-group-item:first-child { border-top: 0; }
++.member-plugin-body .bg-body-tertiary { background: var(--member-tint); }
++.member-plugin-body .rounded { border-radius: var(--member-radius-sm); }
++.member-plugin-body .p-2 { padding: 8px; }
++.member-plugin-body .my-2 { margin-top: 8px; margin-bottom: 8px; }
++.member-plugin-body .mt-4 { margin-top: 24px; }
++.member-plugin-body .d-flex { display: flex; }
++.member-plugin-body .d-inline { display: inline; }
++.member-plugin-body .flex-wrap { flex-wrap: wrap; }
++.member-plugin-body .gap-2 { gap: 8px; }
++.member-plugin-body .gap-3 { gap: 16px; }
++.member-plugin-body .vstack { display: flex; flex-direction: column; gap: 8px; }
++.member-plugin-body .w-auto { width: auto; }
++.member-plugin-body .text-end { text-align: right; }
++.member-plugin-body .text-nowrap { white-space: nowrap; }
++.member-plugin-body .text-wrap { white-space: normal; }
++.member-plugin-body .overflow-auto { overflow: auto; }
++.member-plugin-body .form-text { margin-top: 4px; color: var(--member-text-muted); font-size: .8rem; }
++.member-plugin-body .btn-success { background: var(--member-success-bg); color: var(--member-success-fg); border-color: var(--member-success-border); }
++.member-plugin-body .btn-link { padding-left: 0; padding-right: 0; border-color: transparent; background: none; color: var(--member-link); text-decoration: underline; }
++
+ /* ══════════════════════════════════════════════════════════════════
+    Tastaturfokus: einheitlicher Rahmen für Links, Schaltflächen und Aufklapper im Member- und Auth-Bereich.
+    ══════════════════════════════════════════════════════════════════ */
+diff --git a/cms-phinit/assets/js/forum.js b/cms-phinit/assets/js/forum.js
+index 42a8524..c9001c2 100644
+--- a/cms-phinit/assets/js/forum.js
++++ b/cms-phinit/assets/js/forum.js
+@@ -324,8 +324,8 @@
+             const toggle = compose.querySelector('[data-phf-toggle-live]');
+             const show = () => { live.hidden = false; renderLive(); };
+             if (toggle) { toggle.addEventListener('click', () => { live.hidden ? show() : (live.hidden = true); }); }
+-            // Mit Server-Vorschau (Core): Live-Vorschau zeigt sich beim ersten Tippen, die Schaltfläche liefert die endgültige Ansicht.
+-            input.addEventListener('input', () => { if (!toggle && live.hidden && input.value.trim().length > 0) { show(); } }, { once: true });
++            // Mit Server-Vorschau (Core, #cc-preview) bleibt die Live-Vorschau aus: sie kennt nur einen Teil des Markdowns
++            // (kein _kursiv_, keine Tabellen) und stünde abweichend neben der verbindlichen Core-Vorschau (42X-01).
+         }
+         // Anhänge, Einfügen per Ziehen/Einfügen und Entwürfe übernimmt das Skript des Cores (compose.js) über data-cc-* im Formular.
+     }
+diff --git a/cms-phinit/community/compose.php b/cms-phinit/community/compose.php
+index 8c80919..4bb1b06 100644
+--- a/cms-phinit/community/compose.php
++++ b/cms-phinit/community/compose.php
+@@ -22,6 +22,11 @@ if (!defined('ABSPATH')) {
+ 
+ use CMS\Services\Community\Support\Urls;
+ 
++// Cores bis 4.2.10 setzen je Modus nur einen Teil der Variablen (neues Thema ohne $topic, Antwort ohne $forum).
++$forum ??= null;
++$topic ??= null;
++$post ??= null;
++
+ $previewKey = $mode === 'reply' ? 'topic_id' : ($mode === 'edit' ? 'post_id' : 'forum_id');
+ $previewId = $mode === 'reply' ? (int) ($topic['id'] ?? 0) : ($mode === 'edit' ? (int) ($post['id'] ?? 0) : (int) ($forum['id'] ?? 0));
+ $forumTitle = $forum !== null ? ($locale === 'en' && !empty($forum['title_en']) ? (string) $forum['title_en'] : (string) $forum['title']) : '';
+diff --git a/cms-phinit/community/partials/head.php b/cms-phinit/community/partials/head.php
+index 8ad846f..97267da 100644
+--- a/cms-phinit/community/partials/head.php
++++ b/cms-phinit/community/partials/head.php
+@@ -74,7 +74,7 @@ $phfSide = $phf['side'] ?? null;
+             <a class="phf-iconbtn" href="<?= $e(phinit_forum_site_url('/member/notifications')) ?>" title="<?= phinit_forum_t('Benachrichtigungen', $locale) ?>" aria-label="<?= phinit_forum_t('Benachrichtigungen', $locale) ?>"><?= phinit_forum_icon('bell', 16) ?></a>
+             <a class="phf-iconbtn" href="<?= $e(phinit_forum_site_url('/member/messages')) ?>" title="<?= phinit_forum_t('Private Nachrichten', $locale) ?>" aria-label="<?= phinit_forum_t('Private Nachrichten', $locale) ?>"><?= phinit_forum_icon('mail', 16) ?></a>
+             <details class="phf-menu">
+-                <summary class="phf-avatar phf-avatar--sm" aria-label="Benutzermenü: <?= $e($phfViewer['name']) ?>"><?= $e($phfViewer['initials']) ?></summary>
++                <summary class="phf-avatar phf-avatar--sm"><span aria-hidden="true"><?= $e($phfViewer['initials']) ?></span><span class="phf-sr">Benutzermenü: <?= $e($phfViewer['name']) ?></span></summary>
+                 <div class="phf-menu__panel">
+                     <a href="<?= $e(phinit_forum_site_url('/member/profile')) ?>"><?= phinit_forum_t('Mein Profil', $locale) ?></a>
+                     <a href="<?= $e(phinit_forum_site_url('/member/security')) ?>"><?= phinit_forum_t('Einstellungen', $locale) ?></a>
+diff --git a/cms-phinit/header.php b/cms-phinit/header.php
+index e7b6055..600f9ed 100644
+--- a/cms-phinit/header.php
++++ b/cms-phinit/header.php
+@@ -463,7 +463,7 @@ $_memberIconSvg = static function (string $icon): string {
+         <div class="hdr-inner">
+ 
+             <!-- Logo (jetzt in Bar 2, immer sichtbar) -->
+-            <a href="<?php echo htmlspecialchars($_localizedCurrentHomeUrl, ENT_QUOTES); ?>" class="site-logo" aria-label="<?php echo htmlspecialchars(phinit_t('site_home_aria', ['site' => $siteTitle], $_currentLocale), ENT_QUOTES); ?>">
++            <a href="<?php echo htmlspecialchars($_localizedCurrentHomeUrl, ENT_QUOTES); ?>" class="site-logo"<?php if (!empty($_logoUrl) && !$_showLogoText): /* 42X-01: aria-label nur beim reinen Bildlogo, sonst weicht er vom sichtbaren Text ab (WCAG 2.5.3) */ ?> aria-label="<?php echo htmlspecialchars(phinit_t('site_home_aria', ['site' => $siteTitle], $_currentLocale), ENT_QUOTES); ?>"<?php endif; ?>>
+                 <?php if (!empty($_logoUrl)): ?>
+                     <img src="<?php echo htmlspecialchars($_logoUrl, ENT_QUOTES); ?>" alt="<?php echo htmlspecialchars($siteTitle, ENT_QUOTES); ?>" <?php echo phinit_image_loading_attributes(true); ?> <?php echo phinit_image_dimension_attributes($_logoUrl); ?>>
+                     <?php if ($_showLogoText): ?>
+diff --git a/cms-phinit/includes/theme-forum-helpers.php b/cms-phinit/includes/theme-forum-helpers.php
+index f533f34..176a5e6 100644
+--- a/cms-phinit/includes/theme-forum-helpers.php
++++ b/cms-phinit/includes/theme-forum-helpers.php
+@@ -252,6 +252,30 @@ if (!function_exists('phinit_forum_icon')) {
+     }
+ }
+ 
++if (!function_exists('phinit_forum_readable_ids')) {
++    /**
++     * IDs der Foren, die der aktuelle Betrachter lesen darf (Gäste: Rechte der Gastrolle). Fehlt die Rechteprüfung
++     * des Cores oder schlägt sie fehl, gilt nichts als lesbar.
++     *
++     * @return list<int>
++     */
++    function phinit_forum_readable_ids(): array
++    {
++        $access = '\\CMS\\Services\\Community\\Service\\CommunityAccess';
++        if (!class_exists($access)) {
++            return [];
++        }
++        try {
++            $user = class_exists('\\CMS\\Auth') ? \CMS\Auth::getCurrentUser() : null;
++            $userId = is_object($user) && isset($user->id) ? (int) $user->id : null;
++
++            return array_values(array_map('intval', $access::instance()->readableForumIds($userId)));
++        } catch (\Throwable) {
++            return [];
++        }
++    }
++}
++
+ if (!function_exists('phinit_forum_stats')) {
+     /**
+      * Kennzahlen und aktive Themen für Header und Abschlussleiste. Einmal je Request, ein paar einfache Abfragen,
+@@ -280,8 +304,16 @@ if (!function_exists('phinit_forum_stats')) {
+         } catch (\Throwable) {
+         }
+ 
++        // Nur Foren, die der Betrachter lesen darf (CommunityAccess ist die einzige Rechte-Entscheidung des Cores).
++        // Ohne lesbare Foren bleiben Zahlen und „Aktive Themen“ leer, statt interne Themen preiszugeben.
++        $forumIds = phinit_forum_readable_ids();
++        if ($forumIds === []) {
++            return $stats;
++        }
++        $inList = implode(',', array_fill(0, count($forumIds), '?'));
++
+         try {
+-            $row = $db->get_row("SELECT COUNT(*) AS t, COALESCE(SUM(reply_count + 1), 0) AS p FROM {$p}community_topics WHERE status = 'published' AND trashed_at IS NULL");
++            $row = $db->get_row("SELECT COUNT(*) AS t, COALESCE(SUM(reply_count + 1), 0) AS p FROM {$p}community_topics WHERE status = 'published' AND trashed_at IS NULL AND forum_id IN ({$inList})", $forumIds);
+             if ($row !== null) {
+                 $stats['topics'] = (int) $row->t;
+                 $stats['posts'] = (int) $row->p;
+@@ -294,8 +326,9 @@ if (!function_exists('phinit_forum_stats')) {
+                 "SELECT t.id, t.title, t.slug, t.prefix, t.last_post_at, u.username, u.display_name
+                  FROM {$p}community_topics t
+                  LEFT JOIN {$p}users u ON u.id = t.last_poster_id
+-                 WHERE t.status = 'published' AND t.trashed_at IS NULL
+-                 ORDER BY t.last_post_at DESC LIMIT 3"
++                 WHERE t.status = 'published' AND t.trashed_at IS NULL AND t.forum_id IN ({$inList})
++                 ORDER BY t.last_post_at DESC LIMIT 3",
++                $forumIds
+             );
+             foreach ($rows as $r) {
+                 $stats['active'][] = (array) $r;

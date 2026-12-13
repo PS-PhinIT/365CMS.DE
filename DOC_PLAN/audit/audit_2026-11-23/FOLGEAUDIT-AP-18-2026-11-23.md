@@ -12,6 +12,8 @@ gesamten Bereichs. Es wurden keine Browser, Konten oder Produktivsysteme verwend
 
 **Nachtrag 08.12.2026:** 18.4 praktisch gegen MariaDB 10.11 geprüft (neue Suite `TESTS/backup-restore`, läuft im CI-Job „Test-Suiten mit MariaDB 10.11“ mit). `BackupService` hat Datenbank- und Vollbackups ohne und mit Verschlüsselung erzeugt, geprüft (auch mit Restore-Dry-Run) und in leere Datenbanken, nach Datenänderung und aus einer nachgebildeten Offsite-Kopie zurückgespielt. Danach wurden alle Tabellen in Struktur und Zeilen verglichen. Drei Befunde (zweimal MEDIUM, einmal LOW, alle umgesetzt): Wiederherstellungen in einer anderen Sitzungszone verschoben alle `TIMESTAMP`-Werte. Ein Dump, der mittendrin scheiterte, hinterließ einen Teil-Restore ohne Rückfall. Sonderzeichen in Bezeichnern lösten genau das aus oder ließen Tabellen ohne Hinweis aus dem Backup fallen. Beschädigte, gekürzte, ausgetauschte und manipulierte Backups sowie ein fehlender Schlüssel werden abgelehnt; die Ziel-Datenbank bleibt dabei unverändert.
 
+**Nachtrag 10.12.2026:** 18.4 zusätzlich gegen MySQL 8.0.46 geprüft (CI-Job „Test-Suiten mit MySQL 8.0“). Ein Befund (MEDIUM, umgesetzt): Unter MySQL 8.0 fehlten im Dump alle Spalten mit `DEFAULT CURRENT_TIMESTAMP`; nach der Wiederherstellung trugen sie den Zeitpunkt des Einspielens (TMP-AP18-7).
+
 ## Prüfpunktmatrix
 
 | ID | Status | Nachweis | Fehlender Nachweis / Folgeschritt |
@@ -86,6 +88,14 @@ Laufzeitmessung (Apache 2.4.58, mod_php 8.3, mod_rewrite, `AllowOverride All`, T
 - **Korrektur:** Die Zerlegung beachtet `Backticks` (`BackupService.php:1665–1746`); jeder Tabellenname wird gequotet gesichert, der Kommentar `-- Table:` nennt ihn gequotet und ohne Zeilenumbruch (`:352–365`).
 - **Regression:** `TESTS/backup-restore/run.php` (Spalten und Tabelle mit Sonderzeichen im Vergleich), `TESTS/security/backup-restore-sql.php`. Ohne Backtick-Behandlung 23 Fehlschläge, mit altem Namensfilter zehn. **Status:** umgesetzt. **Konfidenz:** hoch.
 
+### TMP-AP18-7 · MySQL 8.0: Zeitstempel mit `DEFAULT CURRENT_TIMESTAMP` fehlen im Dump (MEDIUM, umgesetzt)
+
+- **Fundstelle:** `CMS/core/Services/BackupService.php`, `getGeneratedColumns()` (Stand vor der Korrektur: `EXTRA LIKE '%GENERATED%'`).
+- **Ablauf:** Der Dump lässt berechnete Spalten aus, weil sie sich nicht einfügen lassen. Erkannt wurden sie über `information_schema.COLUMNS.EXTRA LIKE '%GENERATED%'`. MySQL 8.0 trägt dort aber bei jeder Spalte mit `DEFAULT CURRENT_TIMESTAMP` `DEFAULT_GENERATED` ein (MariaDB nicht). Gemessen mit MySQL 8.0.46: `created_at`, `updated_at` und ähnliche Spalten fehlten in allen `INSERT`-Zeilen; nach der Wiederherstellung trugen alle Zeilen den Zeitpunkt des Einspielens. Der Dry-Run meldet nur Zeilenzahlen und fiel deshalb nicht auf.
+- **Auswirkung:** Stille Datenverfälschung bei jedem Backup unter MySQL 8.0: Erstell- und Änderungszeitpunkte von Beiträgen, Benutzern, Bestellungen und Protokollen gingen verloren. MariaDB-Installationen waren nicht betroffen.
+- **Korrektur:** Berechnete Spalten werden über `VIRTUAL`, `STORED` (MySQL) bzw. `PERSISTENT` (MariaDB) erkannt, nicht mehr über `GENERATED`.
+- **Regression:** `TESTS/backup-restore/run.php` gegen MySQL 8.0 (vorher Abweichungen in allen Tabellen mit solchen Spalten, jetzt 111 bestanden), `TESTS/security/backup-restore-sql.php` ohne Datenbank: prüft die Muster gegen die `EXTRA`-Werte beider Server; mit der alten Bedingung zwei Fehlschläge. Der Strukturvergleich der Suite übergeht den Zusatz `CHARACTER SET …` vor `COLLATE`, den MySQL 8.0 nach der Wiederherstellung in `SHOW CREATE TABLE` ausgibt; Zeichensatz und Sortierung sind laut `information_schema` gleich. **Status:** umgesetzt. **Konfidenz:** hoch.
+
 ## Hinweise ohne Änderung
 
 - **INFO-2:** `update.json`, `LICENSE`, `lang/*.yaml` und `themes/*/theme.json` sind öffentlich lesbar; `update.json` und `theme.json` nennen die Version. Für ein quelloffenes CMS mit öffentlichem Update-Kanal vertretbar.
@@ -107,3 +117,5 @@ Nachtrag 08.12.2026: PHP 8.3.6 CLI, ohne Datenbank. `security` grün; die neue P
 Nachtrag 08.12.2026: PHP 8.3.6 CLI unter Linux, MariaDB 10.11.14 als eigene Instanz. `backup-restore` 111 bestanden (ohne die Korrekturen 21 Fehlschläge; jede Teilkorrektur einzeln zurückgenommen macht die Suite rot), `security` mit `backup-restore-sql.php` grün (gegen den alten `BackupService` fünf Fehlschläge), `s3-backup` und `release-4.1.0` grün. Ohne `CMS_TEST_DB_HOST` überspringt sich `backup-restore` mit Hinweis.
 
 **Offen:** 18.4 nur noch für ein echtes S3-kompatibles Ziel (Vorgehen in der Matrix) und den Update-Rückfall (AP-09.3); nginx gegen einen laufenden Server; Diagnosebericht und Alarm-Mail einmal auf einer Testinstallation mit echten Logzeilen erzeugen (Laufzeitgegenprobe zu 18.5).
+
+Nachtrag 10.12.2026: MySQL 8.0.46 als eigene Instanz. `backup-restore` 111 bestanden (vorher Abweichungen bei allen Tabellen mit `DEFAULT CURRENT_TIMESTAMP`), gegen MariaDB 10.11 weiter 111 bestanden; `security` grün (mit alter Bedingung zwei Fehlschläge).

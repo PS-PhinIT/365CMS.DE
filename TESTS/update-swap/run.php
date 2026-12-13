@@ -2,7 +2,8 @@
 /**
  * Tests für den Verzeichnistausch beim Core-Update (UpdateService::swapDirectoryContentsWithRollback) ohne Datenbank.
  *
- * Seit 4.2.9 startet die Suite zusätzlich `signature.php` (42X-06, signierte Core-Update-Pakete).
+ * Seit 4.2.9 startet die Suite zusätzlich `signature.php` (42X-06, signierte Core-Update-Pakete) und `install-failures.php`
+ * (Audit 4.2.0, AP-09.3: gescheiterte Updates hinterlassen eine unveränderte Installation).
  *
  * Aufruf aus dem Repository-Wurzelverzeichnis: php TESTS/update-swap/run.php [-v]
  */
@@ -238,6 +239,18 @@ T::run('42X-06: Signaturprüfung der Core-Pakete (signature.php)', static functi
     }
     $summary = (string) (preg_grep('/^Bestanden: /', $output) ? array_values(preg_grep('/^Bestanden: /', $output))[0] : '');
     T::check($exitCode === 0, 'signature.php grün', $summary !== '' ? $summary : 'Exit ' . $exitCode);
+});
+
+// Audit 4.2.0 (AP-09, 09.3): gescheiterte Updates (Update-Sperre, unvollständiges Entpacken, Wiederherstellung). Eigener
+// Prozess je Szenario wie bei signature.php (ABSPATH und Dateigrößen-Grenze gelten je Prozess).
+T::run('AP-09.3: gescheiterte Core-Updates (install-failures.php)', static function (): void {
+    $command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/install-failures.php') . (T::$verbose ? ' -v' : '');
+    exec($command . ' 2>&1', $output, $exitCode);
+    if ($exitCode !== 0 || T::$verbose) {
+        echo implode(PHP_EOL, $output) . PHP_EOL;
+    }
+    $summary = (string) (preg_grep('/^Bestanden: /', $output) ? array_values(preg_grep('/^Bestanden: /', $output))[0] : '');
+    T::check($exitCode === 0, 'install-failures.php grün', $summary !== '' ? $summary : 'Exit ' . $exitCode);
 });
 
 T::finish();

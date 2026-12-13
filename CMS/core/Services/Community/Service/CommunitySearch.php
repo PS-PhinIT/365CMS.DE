@@ -10,7 +10,7 @@
  * - Pflege: Vormerken je Prozess, Schreiben bei Request-Ende unter `flock(index.lock)`; bei belegter Sperre ins Journal. Der Cron
  *   (`reconcile()`) verarbeitet das Journal, holt neue Beiträge nach und baut bei Bedarf neu auf (BatchJobService). Jeder Schreibweg
  *   setzt den Eintrag auf den Datenbankstand und schreibt in die Live- und, falls vorhanden, die Aufbaudatei.
- * - Sitemap (`sitemapEntries()`): Gastsicht, höchstens SITEMAP_MAX_ENTRIES Einträge; angemeldet wird der Filter erst in PR #4.
+ * - Sitemap (`sitemapEntries()`): Gastsicht, höchstens SITEMAP_MAX_ENTRIES Einträge; den Filter meldet `CommunityListeners` an (AP-11).
  *
  * Sprache des Stemmers und Geheimnis werden erst bei der ersten Nutzung aufgelöst. Keine Datenbanksperren, keine Transaktion.
  *

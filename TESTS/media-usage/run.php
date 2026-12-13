@@ -37,6 +37,7 @@ spl_autoload_register(static function (string $class) use ($root): void {
 
 use CMS\Services\Media\MediaPathNormalizer as Normalizer;
 use CMS\Services\Media\MediaReferenceExtractor;
+use CMS\Services\Media\MediaReferenceTitles;
 use CMS\Services\Media\MediaUsageIndex;
 use CMS\Services\Media\MediaUsageStoreInterface;
 
@@ -269,6 +270,92 @@ T::run('Abfrage für Mediathek und Löschwarnung', static function () use ($make
     T::same(['2026/foto.png', 'docs/handbuch.pdf'], $index->unusedMedia(['2026/bild.jpg', '2026/foto.png', 'docs/handbuch.pdf']), 'unusedMedia');
     T::same(['docs/handbuch.pdf'], $index->unusedMedia(['2026/bild.jpg', '2026/foto.png', 'docs/handbuch.pdf'], 1, 10), 'unusedMedia mit Offset');
     T::same([], $index->usageMap(['../x', '']), 'ungültige Pfade ignoriert');
+});
+
+/**
+ * Extraktor mit Sammelabfrage der Titel (wie Beiträge und Seiten): zählt load() und describeMany().
+ */
+final class TitledArrayExtractor implements MediaReferenceExtractor, MediaReferenceTitles
+{
+    public int $loads = 0;
+    /** @var list<list<int>> */
+    public array $described = [];
+
+    public function __construct(private ArrayExtractor $inner)
+    {
+    }
+
+    public function contentType(): string
+    {
+        return $this->inner->contentType();
+    }
+
+    public function label(): string
+    {
+        return $this->inner->label();
+    }
+
+    public function ids(int $afterId, int $limit): array
+    {
+        return $this->inner->ids($afterId, $limit);
+    }
+
+    public function load(int $id): ?array
+    {
+        $this->loads++;
+
+        return $this->inner->load($id);
+    }
+
+    public function describeMany(array $ids): array
+    {
+        sort($ids);
+        $this->described[] = $ids;
+        $out = [];
+        foreach ($ids as $id) {
+            $item = $this->inner->load($id);
+            if ($item !== null) {
+                $out[$id] = ['title' => $item['title'], 'edit_url' => $item['edit_url']];
+            }
+        }
+
+        return $out;
+    }
+}
+
+T::run('Abfrage für Mediathek: Titel je Inhaltsart gesammelt statt je Inhalt (AP-12.1)', static function () use ($makeIndex): void {
+    $items = [];
+    for ($id = 1; $id <= 12; $id++) {
+        $items[$id] = ['title' => 'Beitrag ' . $id, 'values' => [['context' => 'content', 'value' => '<img src="/uploads/2026/' . ($id % 2 === 0 ? 'bild' : 'foto') . '.jpg">']]];
+    }
+    $items[3]['values'][] = ['context' => 'featured', 'value' => '/uploads/2026/bild.jpg'];
+    $plain = new ArrayExtractor('post', 'Beitrag', $items);
+    $posts = new TitledArrayExtractor(new ArrayExtractor('post', 'Beitrag', $items));
+    $hubs = new ArrayExtractor('hub_site', 'Hub-Site', [9 => ['title' => 'Portal', 'values' => [['context' => 'setting', 'value' => '/uploads/2026/bild.jpg']]]]);
+
+    $reference = $makeIndex(new MemoryUsageStore(), [$plain, $hubs]);
+    $index = $makeIndex($store = new MemoryUsageStore(), [$posts, $hubs]);
+    foreach ([$reference, $index] as $each) {
+        for ($id = 1; $id <= 12; $id++) {
+            $each->reindexContent('post', $id);
+        }
+        $each->reindexContent('hub_site', 9);
+    }
+    $posts->loads = 0;
+
+    $paths = ['2026/bild.jpg', '2026/foto.jpg'];
+    $map = $index->usageMap($paths);
+    T::same(0, $posts->loads, 'keine Einzelabfrage je verwendendem Beitrag (vorher je Beitrag load() mit Inhalt DE/EN)');
+    T::same([range(1, 12)], $posts->described, 'eine Sammelabfrage für alle Beiträge, jede ID einmal');
+    T::same($reference->usageMap($paths), $map, 'Ergebnis gleich dem Weg über load() (Titel, Link, Kontexte, Sortierung, Hub-Site über load())');
+    T::same(8, count($map['2026/bild.jpg']), 'sechs Beiträge, Beitragsbild von Beitrag 3 und die Hub-Site');
+
+    unset($items[4]);
+    $posts = new TitledArrayExtractor(new ArrayExtractor('post', 'Beitrag', $items));
+    $index = $makeIndex($store, [$posts, $hubs]);
+    $ids = array_column($index->usageMap(['2026/bild.jpg'])['2026/bild.jpg'], 'content_id');
+    T::check(!in_array(4, $ids, true) && in_array(6, $ids, true), 'nicht mehr vorhandener Inhalt fehlt in der Sammelantwort und wird nicht angezeigt');
+    T::same(0, $posts->loads, 'fehlende ID führt nicht zurück zu load()');
 });
 
 T::run('Neuaufbau in Schritten mit Bereinigung', static function () use ($makeIndex, $clock): void {

@@ -123,7 +123,31 @@ final class FileUploadService
             );
         }
 
-        $uploadResult = $mediaService->uploadManagedFile($uploadFile, $targetPath, !$isAdmin);
+        // Audit 4.2.0 AP-06.6: Speicherkontingent je Mitglied, Prüfung und Ablage unter einer Sperre je Mitglied.
+        $quotaLock = null;
+        if (!$isAdmin) {
+            $quotaLimit = Media\MemberUploadQuota::limitBytes();
+            if ($quotaLimit > 0) {
+                $quotaLock = Media\MemberUploadQuota::lock($userId);
+                $quotaUsed = $mediaService->managedDirectoryBytes($memberRoot);
+                if (!Media\MemberUploadQuota::allows($quotaUsed, (int) ($uploadFile['size'] ?? 0), $quotaLimit)) {
+                    Media\MemberUploadQuota::release($quotaLock);
+
+                    return $this->errorResponse(
+                        422,
+                        'Dein Speicherplatz für Uploads ist ausgeschöpft (' . intdiv($quotaLimit, 1048576) . ' MB). Lösche nicht mehr benötigte Dateien und versuche es erneut.',
+                        'upload.member_quota_exceeded',
+                        ['user_id' => $userId, 'used_bytes' => $quotaUsed, 'limit_bytes' => $quotaLimit]
+                    );
+                }
+            }
+        }
+
+        try {
+            $uploadResult = $mediaService->uploadManagedFile($uploadFile, $targetPath, !$isAdmin);
+        } finally {
+            Media\MemberUploadQuota::release($quotaLock);
+        }
 
         if ($uploadResult instanceof WP_Error) {
             return $this->errorResponse(

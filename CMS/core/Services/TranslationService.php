@@ -22,6 +22,11 @@ final class TranslationService
 {
     private static ?self $instance = null;
 
+    /** Audit 4.2.0 (AP-12.3): Schlüsselpräfix der Sprachkataloge im CacheManager, Formatstand und Gültigkeit in Sekunden. */
+    public const CATALOG_CACHE_PREFIX = 'lang_catalog_';
+    private const CATALOG_CACHE_FORMAT = '1';
+    private const CATALOG_CACHE_TTL = 86400;
+
     private readonly Database $db;
     private readonly string $prefix;
     private readonly string $langPath;
@@ -170,7 +175,7 @@ final class TranslationService
             if (!is_file($file)) {
                 continue;
             }
-            $this->fallbackCatalog[$locale] = $this->parseCatalogFile($file);
+            $this->fallbackCatalog[$locale] = $this->loadCatalogFile($file);
         }
 
         $translatorClass = '\\Symfony\\Component\\Translation\\Translator';
@@ -200,6 +205,70 @@ final class TranslationService
         } catch (\Throwable) {
             $this->translator = null;
         }
+    }
+
+    /**
+     * Audit 4.2.0 (AP-12.3): Sprachkatalog aus dem CacheManager statt bei jeder Anfrage aus YAML. Das Parsen von `de.yaml` und
+     * `en.yaml` (zusammen rund 500 KB) kostete je Anfrage rund 50 ms; der zwischengespeicherte Katalog lädt in etwa 2 ms (mit
+     * APCu weniger). Der CacheManager prüft jeden Eintrag per HMAC, ein unter `cache/` abgelegter fremder Katalog wird verworfen.
+     * Der Schlüssel enthält Pfad, Änderungszeit und Größe der Quelle: Ein Update der Sprachdatei erzeugt einen neuen Eintrag, der
+     * vorige Eintrag derselben Datei wird dabei gelöscht. Ohne nutzbaren Cache wird wie bisher geparst.
+     *
+     * @return array<string, array<string, string>>
+     */
+    private function loadCatalogFile(string $file): array
+    {
+        $key = $this->catalogCacheKey($file);
+        $cache = null;
+        if ($key !== null) {
+            try {
+                $cache = \CMS\CacheManager::instance();
+                $cached = $cache->get($key);
+                if (is_array($cached) && isset($cached['default']) && is_array($cached['default'])) {
+                    return $cached;
+                }
+            } catch (\Throwable) {
+                $cache = null;
+            }
+        }
+
+        $catalog = $this->parseCatalogFile($file);
+        if ($cache !== null && $key !== null && $catalog['default'] !== []) {
+            try {
+                $index = self::CATALOG_CACHE_PREFIX . 'keys';
+                $keys = $cache->get($index, []);
+                $keys = is_array($keys) ? $keys : [];
+                $previous = $keys[$file] ?? null;
+                if (is_string($previous) && $previous !== $key) {
+                    $cache->delete($previous);
+                }
+                $cache->set($key, $catalog, self::CATALOG_CACHE_TTL);
+                $keys[$file] = $key;
+                $cache->set($index, $keys, self::CATALOG_CACHE_TTL);
+            } catch (\Throwable) {
+            }
+        }
+
+        return $catalog;
+    }
+
+    /** Cache-Schlüssel des Katalogs oder null (Quelle nicht lesbar, kein ABSPATH). */
+    private function catalogCacheKey(string $file): ?string
+    {
+        if (!defined('ABSPATH')) {
+            return null;
+        }
+
+        $mtime = @filemtime($file);
+        $size = @filesize($file);
+        if ($mtime === false || $size === false) {
+            return null;
+        }
+
+        $locale = preg_replace('/[^a-zA-Z0-9_]/', '', pathinfo($file, PATHINFO_FILENAME)) ?? '';
+
+        return self::CATALOG_CACHE_PREFIX . $locale . '_'
+            . hash('crc32b', self::CATALOG_CACHE_FORMAT . '|' . $file . '|' . $mtime . '|' . $size);
     }
 
     /**

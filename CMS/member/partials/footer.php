@@ -12,6 +12,9 @@ $pageAssets = $pageAssets ?? [];
 $pageKey = $pageKey ?? 'dashboard';
 $footerSiteName = function_exists('cms_get_site_name') ? cms_get_site_name() : (defined('SITE_NAME') ? (string) SITE_NAME : '365CMS');
 $footerText = \CMS\Member\MemberSanitizer::text($settings['dashboard_footer_text'] ?? '', 200);
+// Audit 4.2.0 (AP-17.6): Der Mitgliederbereich hat keinen Theme-Fuß; Impressum, Datenschutz und Barrierefreiheit
+// waren hier nicht verlinkt. Die Linkleiste nennt die zugeordneten, veröffentlichten Pflichtseiten.
+$footerLegal = \CMS\Services\Legal\LegalPageLinks::navHtml('member-footer-legal');
 ?>
             </div>
         </main>
@@ -23,6 +26,9 @@ $footerText = \CMS\Member\MemberSanitizer::text($settings['dashboard_footer_text
                     </div>
                     <?php if ($footerText !== ''): ?>
                         <div class="col text-secondary"><?= $e($footerText) ?></div>
+                    <?php endif; ?>
+                    <?php if ($footerLegal !== ''): ?>
+                        <div class="col-12 col-md-auto ms-md-auto text-secondary"><?= $footerLegal ?></div>
                     <?php endif; ?>
                 </div>
             </div>

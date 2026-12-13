@@ -2312,12 +2312,12 @@ class MediaModule
             return;
         }
 
-        $items = $this->service->getItems($path);
-        if ($items instanceof WP_Error) {
+        // Audit 4.2.0 (AP-12.3): nur Ordner lesen; getItems() öffnete für den Baum jede Datei der Mediathek (MIME-Typ).
+        $folders = $this->service->getFolders($path);
+        if ($folders instanceof WP_Error) {
             return;
         }
 
-        $folders = is_array($items['folders'] ?? null) ? $items['folders'] : [];
         usort($folders, static function (array $left, array $right): int {
             return strcasecmp((string) ($left['name'] ?? ''), (string) ($right['name'] ?? ''));
         });

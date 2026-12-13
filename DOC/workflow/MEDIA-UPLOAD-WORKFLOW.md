@@ -4,7 +4,7 @@
 
 ## English (summary)
 
-There are three upload entry points: the admin media library (`/admin/media`, form POST), the generic JSON endpoint `POST /api/upload` (CSRF action `media_action`, field `file` or `filepond`, optional `target_path`) and the Editor.js endpoint `/api/media` (token `editorjs_media`). All of them end in `MediaService` → `UploadHandler`: extension allowlist, dangerous-extension block, `finfo` MIME check, image decoding, filename sanitising/uniqueness, then `ImageProcessor` (resize, WebP, thumbnails). `strip_exif` removes EXIF/GPS, XMP and IPTC on every path: originals that are preserved (media library, member uploads, replace, Editor.js images) are cleaned without re-encoding (`ImageMetadataStripper`), the others are re-encoded with GD. The EXIF orientation is applied to every GD output (`ImageOrientation`), PNG transparency is kept. Members may upload only when `member_uploads_enabled` is on, only below `member/user-<id>/`, with their own size/type limits. Protected files are served via `GET /media-file`.
+There are three upload entry points: the admin media library (`/admin/media`, form POST), the generic JSON endpoint `POST /api/upload` (CSRF action `media_action`, field `file` or `filepond`, optional `target_path`) and the Editor.js endpoint `/api/media` (token `editorjs_media`). All of them end in `MediaService` → `UploadHandler`: extension allowlist, dangerous-extension block, `finfo` MIME check, image decoding, filename sanitising/uniqueness, then `ImageProcessor` (resize, WebP, thumbnails). `strip_exif` removes EXIF/GPS, XMP and IPTC on every path: originals that are preserved (media library, member uploads, replace, Editor.js images) are cleaned without re-encoding (`ImageMetadataStripper`), the others are re-encoded with GD. The EXIF orientation is applied to every GD output (`ImageOrientation`), PNG transparency is kept. Members may upload only when `member_uploads_enabled` is on, only below `member/user-<id>/`, with their own size/type limits and, since 4.2.6, a storage quota per member (`CMS_MEMBER_UPLOAD_QUOTA_MB`, default 200 MB). Protected files are served via `GET /media-file`.
 
 ## Deutsch
 
@@ -25,7 +25,8 @@ There are three upload entry points: the admin media library (`/admin/media`, fo
 5. `target_path` bereinigen (`400 upload.invalid_target_path` bei `..`, versteckten Segmenten usw.).
 6. **Nicht-Admins:** `member_uploads_enabled` muss aktiv sein (`403 upload.member_disabled`); leerer Pfad → `member/user-<id>`; anderer Pfad → `403 upload.member_path_denied`. Es gelten `member_max_upload_size` (Standard `5M`) und `member_allowed_types` (`image`, `document`).
 7. Validierung (`MediaService::validateUploadFile()`), sonst `422 upload.validation_failed`.
-8. Speichern (`uploadManagedFile()`), sonst `422 upload.persist_failed`.
+8. **Nicht-Admins, seit 4.2.6:** Speicherkontingent je Mitglied (`CMS_MEMBER_UPLOAD_QUOTA_MB`, Standard 200 MB, `0` = kein Limit). Belegter Platz unter `member/user-<id>/` plus neue Datei darf das Kontingent nicht überschreiten, sonst `422 upload.member_quota_exceeded`. Prüfung und Ablage laufen unter einer Dateisperre je Mitglied, damit parallele Uploads das Kontingent nicht gemeinsam überschreiten.
+9. Speichern (`uploadManagedFile()`), sonst `422 upload.persist_failed`.
 9. Erfolg `200`:
 
 ```json

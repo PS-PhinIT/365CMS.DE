@@ -492,18 +492,25 @@ final class PostRepository extends AbstractRepository
         return new Page($rows, $more && $last !== null ? (new Cursor((string) $last['created_at'], (int) $last['id']))->encode() : null);
     }
 
-    /** Größte Position, die `idAtPosition()` auflöst (Tiefe der Seitenadresse `seite-N` eines Themas). */
+    /**
+     * Höchstzahl der IDs, die `idAtPosition()` je Aufruf liest: Positionen bis POSITION_MAX von vorn, dahinter bis POSITION_MAX
+     * vom Ende des Themas (Themen bis zur doppelten Größe sind vollständig erreichbar, 42X-02-B1).
+     */
     public const POSITION_MAX = 5000;
 
     /**
-     * ID des `$position`-ten veröffentlichten Beitrags eines Themas (1 = Themenstart), `null` hinter dem Ende oder über POSITION_MAX.
-     * Für die Seitenadresse `seite-N`: liest höchstens POSITION_MAX IDs eines einzigen Themas aus dem Index (`topic_id`, `status`, `id`)
-     * ohne Zeilenversatz; die Kosten wachsen nur mit der Seitentiefe dieses Themas, nicht mit der Größe des Forums.
+     * ID des `$position`-ten veröffentlichten Beitrags eines Themas (1 = Themenstart), `null` hinter dem Ende oder wenn die Position
+     * mehr als POSITION_MAX vom Anfang und vom Ende entfernt ist. Für die Seitenadresse `seite-N`: liest höchstens POSITION_MAX IDs
+     * eines einzigen Themas aus dem Index (`topic_id`, `status`, `id`) ohne Zeilenversatz, hinter POSITION_MAX nach einer Zählung im
+     * selben Index absteigend vom Ende; die Kosten wachsen nur mit der Größe dieses Themas, nicht mit der Größe des Forums.
      */
     public function idAtPosition(int $topicId, int $position): ?int
     {
-        if ($position < 1 || $position > self::POSITION_MAX) {
+        if ($position < 1) {
             return null;
+        }
+        if ($position > self::POSITION_MAX) {
+            return $this->idAtPositionFromEnd($topicId, $position);
         }
         $rows = $this->fetchAll(
             'SELECT id FROM ' . $this->table(self::TABLE) . " WHERE topic_id = ? AND status = 'published' ORDER BY id ASC LIMIT ?",
@@ -514,6 +521,25 @@ final class PostRepository extends AbstractRepository
         }
 
         return (int) $rows[$position - 1]['id'];
+    }
+
+    /** Position hinter POSITION_MAX: Abstand zum Ende über die Zahl der veröffentlichten Beiträge, dann höchstens POSITION_MAX IDs absteigend. */
+    private function idAtPositionFromEnd(int $topicId, int $position): ?int
+    {
+        $total = (int) $this->fetchValue(
+            'SELECT COUNT(*) FROM ' . $this->table(self::TABLE) . " WHERE topic_id = ? AND status = 'published'",
+            [$topicId]
+        );
+        $fromEnd = $total - $position + 1;
+        if ($fromEnd < 1 || $fromEnd > self::POSITION_MAX) {
+            return null;
+        }
+        $rows = $this->fetchAll(
+            'SELECT id FROM ' . $this->table(self::TABLE) . " WHERE topic_id = ? AND status = 'published' ORDER BY id DESC LIMIT ?",
+            [$topicId, $fromEnd]
+        );
+
+        return count($rows) < $fromEnd ? null : (int) $rows[$fromEnd - 1]['id'];
     }
 
     /**

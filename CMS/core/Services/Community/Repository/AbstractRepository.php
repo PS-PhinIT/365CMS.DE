@@ -103,6 +103,28 @@ abstract class AbstractRepository
         return $this->db->execute($sql, $params)->rowCount();
     }
 
+    /**
+     * Indexvorgabe hinter dem Tabellennamen (`FROM {$table}' . self::forceIndex(…) . ' WHERE …`): ` FORCE INDEX (index)`.
+     *
+     * Für Keyset-Abfragen in der Form `gleich … AND (zeit < ? OR (zeit = ? AND id < ?)) ORDER BY zeit DESC, id DESC LIMIT ?`:
+     * MySQL 8.0 (Forenliste, „Unbeantwortet“ mit Rechtefilter, erster ungelesener Beitrag) und MariaDB 10.11 (globale Liste
+     * „aktiv“) wählten je nach Statistik `ref` über die Gleichheitsspalten, einen anderen Index mit Filesort oder den
+     * Primärschlüssel und lasen bis zur Cursor-Position (Forenliste an Position 3000: 3055 statt 22 Lesezugriffe; Audit AP-10,
+     * TMP-AP10-5). Mit der Vorgabe betrachten beide nur diesen Index und nehmen `range` über den Keyset, weil der Bereich mehr
+     * Schlüsselteile nutzt als `ref`. Für Sperren über IDs mit Zusatzbedingung (`WHERE id IN (…) AND status = 'open' … FOR UPDATE`)
+     * hält `PRIMARY` die Sperre auf den genannten Zeilen: MySQL 8.0 nahm bei wenigen Zeilen den Index über `status` und sperrte
+     * damit alle offenen Einträge samt Lücke, neue Zeilen warteten (TMP-AP10-7). Der Index muss existieren (sonst Fehler 1176): nur Indizes aus dem CREATE TABLE der
+     * Community-Tabellen bzw. aus `SchemaManager::REQUIRED_INDEXES` verwenden. Das SQLite-Double entfernt den Text.
+     */
+    final protected static function forceIndex(string $index): string
+    {
+        if ($index !== 'PRIMARY' && preg_match('/^idx_[a-z0-9_]+$/', $index) !== 1) {
+            throw new \InvalidArgumentException('Ungültiger Indexname.');
+        }
+
+        return ' FORCE INDEX (' . $index . ')';
+    }
+
     /** Anhang für Zeilensperren; nur hier im Code steht der Text, das SQLite-Double entfernt ihn. */
     final protected static function forUpdate(): string
     {

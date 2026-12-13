@@ -24,6 +24,8 @@ final class ThemeArchiveRepository
     public const OVERVIEW_CACHE_KEYS = [
         'category' => 'theme_archive_overview_category',
         'tag' => 'theme_archive_overview_tag',
+        // Audit 4.2.0 (AP-12.1): Beitragszahl je Kategorie für die Kategorie-Leiste des Standard-Themes (Kopf, Seitenleiste, Fuß).
+        'category_counts' => 'theme_archive_category_counts',
     ];
 
     /** Release-Prüfung 4.1.0 (PERF, db:8): Höchstalter eines Eintrags in Sekunden (Schreibzugriffe über rohes PDO). */
@@ -98,11 +100,12 @@ final class ThemeArchiveRepository
             }
         }
 
-        $type = $kind === 'category' ? 'category' : 'tag';
-        foreach ($items as &$item) {
-            $item['url'] = \cms_get_archive_url($type, (string) ($item['slug'] ?? ''), $locale);
+        if ($kind === 'category' || $kind === 'tag') {
+            foreach ($items as &$item) {
+                $item['url'] = \cms_get_archive_url($kind, (string) ($item['slug'] ?? ''), $locale);
+            }
+            unset($item);
         }
-        unset($item);
 
         return array_values($items);
     }
@@ -173,6 +176,67 @@ final class ThemeArchiveRepository
         // Release-Prüfung 4.1.0 (PERF, db:8): nicht bei jedem Sidebar-Aufruf alle veröffentlichten Beiträge lesen.
         return $this->cachedOverview('category', $locale, $localeAvailabilityExpression,
             fn (): array => $this->computeCategoryOverview($locale, $localeAvailabilityExpression));
+    }
+
+    /**
+     * Audit 4.2.0 (AP-12.1): Zahl der veröffentlichten Beiträge je Kategorie (Hauptkategorie oder Zuordnung, jeder Beitrag einmal),
+     * aus demselben Cache wie die Übersichten. Das Standard-Theme las dafür bei jedem Seitenaufruf alle veröffentlichten Beiträge
+     * und alle Zuordnungen (bei 5.000 Beiträgen rund 6.000 Zeilen in zwei Abfragen).
+     *
+     * @return array<int,int> Kategorie-ID => Zahl der Beiträge (nur Kategorien mit Beiträgen)
+     */
+    public function getPublishedCategoryPostCounts(string $locale, string $localeAvailabilityExpression): array
+    {
+        $items = $this->cachedOverview('category_counts', $locale, $localeAvailabilityExpression,
+            fn (): array => $this->computeCategoryPostCounts($localeAvailabilityExpression));
+
+        $counts = [];
+        foreach ($items as $item) {
+            $categoryId = (int) ($item['id'] ?? 0);
+            if ($categoryId > 0) {
+                $counts[$categoryId] = (int) ($item['count'] ?? 0);
+            }
+        }
+
+        return $counts;
+    }
+
+    /**
+     * @return list<array{id:int,count:int}>
+     */
+    private function computeCategoryPostCounts(string $localeAvailabilityExpression): array
+    {
+        $db = Database::instance();
+        $prefix = $db->getPrefix();
+        $publication = \cms_post_publication_where('p');
+        $rows = $db->get_results(
+            "SELECT category_id, COUNT(*) AS post_count
+             FROM (
+                 SELECT p.id AS post_id, p.category_id AS category_id
+                 FROM {$prefix}posts p
+                 WHERE {$publication}
+                   AND {$localeAvailabilityExpression}
+                   AND p.category_id IS NOT NULL
+                   AND p.category_id > 0
+                 UNION
+                 SELECT p.id AS post_id, pcr.category_id AS category_id
+                 FROM {$prefix}post_category_rel pcr
+                 INNER JOIN {$prefix}posts p ON p.id = pcr.post_id
+                 WHERE {$publication}
+                   AND {$localeAvailabilityExpression}
+             ) assigned
+             GROUP BY category_id"
+        ) ?: [];
+
+        $items = [];
+        foreach ($rows as $row) {
+            $categoryId = (int) ($row->category_id ?? 0);
+            if ($categoryId > 0) {
+                $items[] = ['id' => $categoryId, 'count' => (int) ($row->post_count ?? 0)];
+            }
+        }
+
+        return $items;
     }
 
     /**

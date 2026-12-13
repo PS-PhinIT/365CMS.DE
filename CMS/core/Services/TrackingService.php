@@ -117,18 +117,27 @@ class TrackingService
     }
 
     /**
-     * Check whether the current visitor has given analytics consent.
+     * Hat der Besucher in die Kategorie „analytics“ eingewilligt?
      *
-     * Consent is stored in $_SESSION['analytics_consent'] (bool true).
-     * Logged-in users always count as consented (they accepted the T&C).
+     * Audit 4.2.0 (AP-17.2): Maßgeblich ist die Auswahl im Consent-Banner (Cookie `cc_cookie`), für Gäste und
+     * Angemeldete gleich. Vorher galten Angemeldete pauschal als eingewilligt (Seitenaufrufe mit Konto-ID und
+     * Web-Vitals ohne Auswahl), Gäste dagegen nie, weil `$_SESSION['analytics_consent']` nirgends gesetzt wurde.
+     * Ohne aktiven Consent-Banner gibt es keine Einwilligung. Ein von einer Erweiterung gesetztes
+     * `$_SESSION['analytics_consent']` gilt weiter.
      */
     public static function hasAnalyticsConsent(): bool
     {
-        // Logged-in users implicitly consented via registration T&C
-        if (isset($_SESSION['user_id']) && (int)$_SESSION['user_id'] > 0) {
+        if (!empty($_SESSION['analytics_consent'])) {
             return true;
         }
-        return !empty($_SESSION['analytics_consent']);
+
+        try {
+            $consent = CookieConsentService::getInstance();
+
+            return $consent->isEnabled() && $consent->hasConsentForCategory('analytics', true);
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     /**

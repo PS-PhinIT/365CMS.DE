@@ -11,8 +11,8 @@
  *
  * DB-frei (SQLite-Double), Zone Europe/Berlin, echte `CommunityAccess`, echte `NotificationService` per Reflection auf dem Double
  * (Bündelung real), Mail-Recorder (schreibt über dieselbe Verbindung in `cms_mail_queue`), Drossel, Zufall, Restzeit und `flush` als
- * Recorder. Die Wettläufe gegen MariaDB stehen in `TESTS/community-db/sections-notify.php`; die Listener-Anmeldung (`part-hooks.php`)
- * schreibt H in W3.
+ * Recorder. Die Wettläufe gegen MariaDB stehen in `TESTS/community-db/sections-notify.php`; die Anbindung über Hooks (`part-hooks.php`,
+ * `CommunityListeners`) kam mit AP-11.
  *
  *   php TESTS/community-notify/run.php [-v]
  */

@@ -1247,6 +1247,9 @@ final class CmsAuthPageService
             'privacy' => $this->resolvePageLink((int) ($settings['privacy_page_id'] ?? 0), 'Datenschutzerklärung'),
             'terms' => $this->resolvePageLink((int) ($settings['terms_page_id'] ?? 0), 'Nutzungsbedingungen'),
             'imprint' => $this->resolvePageLink((int) ($settings['imprint_page_id'] ?? 0), 'Impressum'),
+            // Audit 4.2.0 (AP-17.6): Die Barrierefreiheitserklärung fehlte auf Anmelde- und Registrierungsseiten.
+            // Sie hat keine eigene Auswahl in den Anmeldeseiten-Einstellungen; maßgeblich ist die Zuordnung der Rechtstexte.
+            'accessibility' => $this->resolvePageLink((int) (OptionStore::getInstance()->get('accessibility_page_id', '0') ?? 0), 'Barrierefreiheit'),
         ];
     }
 

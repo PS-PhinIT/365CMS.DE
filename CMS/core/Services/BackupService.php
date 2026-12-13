@@ -473,6 +473,10 @@ class BackupService
     }
 
     /**
+     * Berechnete Spalten (VIRTUAL/STORED bzw. PERSISTENT bei MariaDB). Nicht `%GENERATED%`: MySQL 8.0 markiert jede Spalte
+     * mit `DEFAULT CURRENT_TIMESTAMP` als `DEFAULT_GENERATED`; bis 4.2.18 fehlten dadurch unter MySQL 8.0 alle solchen
+     * Zeitstempel im Dump, und die Wiederherstellung setzte sie auf den Zeitpunkt des Einspielens.
+     *
      * @return list<string>
      */
     private function getGeneratedColumns(string $table): array
@@ -483,7 +487,7 @@ class BackupService
                  FROM information_schema.COLUMNS
                  WHERE TABLE_SCHEMA = DATABASE()
                    AND TABLE_NAME = ?
-                   AND (EXTRA LIKE '%GENERATED%' OR EXTRA LIKE '%PERSISTENT%' OR EXTRA LIKE '%VIRTUAL%')",
+                   AND (EXTRA LIKE '%VIRTUAL%' OR EXTRA LIKE '%STORED%' OR EXTRA LIKE '%PERSISTENT%')",
                 [$table]
             ) ?: [];
         } catch (\Throwable) {

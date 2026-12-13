@@ -388,7 +388,7 @@ final class UploadHandler
         $targetPath = $directory . DIRECTORY_SEPARATOR . $name . $extension;
 
         if (!$allowUniqueSuffix) {
-            if (file_exists($targetPath)) {
+            if (file_exists($targetPath) || $this->sharesDerivativeStem($targetPath)) {
                 return new WP_Error('file_exists', 'Eine Datei mit diesem Namen existiert bereits.');
             }
 
@@ -397,7 +397,7 @@ final class UploadHandler
 
         $counter = 1;
 
-        while (file_exists($targetPath)) {
+        while (file_exists($targetPath) || $this->sharesDerivativeStem($targetPath)) {
             $suffix = '-' . $counter;
             $candidateName = $this->limitFileBaseNameLength($name, ltrim($extension, '.'), $suffix) . $suffix;
             $targetPath = $directory . DIRECTORY_SEPARATOR . $candidateName . $extension;
@@ -405,6 +405,28 @@ final class UploadHandler
         }
 
         return $targetPath;
+    }
+
+    /**
+     * 42X-11 (4.2.6): JPEG/PNG/GIF erhalten ihre WebP-Begleitdatei unter `<Stamm>.webp` im selben Ordner. Ein Stamm, den dort
+     * schon ein anderes Bild dieser Formate oder ein WebP-Original belegt, gilt als vergeben; sonst überschrieb die
+     * Begleitdatei ein hochgeladenes WebP-Original (oder löschte es) bzw. teilten sich zwei Bilder eine Begleitdatei.
+     */
+    private function sharesDerivativeStem(string $targetPath): bool
+    {
+        $formats = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
+        $extension = strtolower((string) pathinfo($targetPath, PATHINFO_EXTENSION));
+        if (!in_array($extension, $formats, true)) {
+            return false;
+        }
+        $stem = substr($targetPath, 0, -strlen($extension) - 1);
+        foreach ($formats as $other) {
+            if ($other !== $extension && (file_exists($stem . '.' . $other) || file_exists($stem . '.' . strtoupper($other)))) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function limitFileBaseNameLength(string $name, string $extension = '', string $suffix = ''): string

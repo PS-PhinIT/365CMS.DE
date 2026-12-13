@@ -858,6 +858,14 @@ class MediaService {
         }
     }
 
+    /** Belegter Speicher eines verwalteten Ordners in Byte (Kontingent der Mitglieder-Uploads); 0 bei ungültigem Pfad. */
+    public function managedDirectoryBytes(string $relativePath): int
+    {
+        $absolutePath = $this->resolveManagedAbsolutePath($relativePath);
+
+        return $absolutePath instanceof WP_Error ? 0 : Media\MemberUploadQuota::directoryBytes($absolutePath);
+    }
+
     private function resolveManagedAbsolutePath(string $relativePath): string|WP_Error
     {
         $normalizedRelativePath = $this->normalizeManagedRelativePath($relativePath);
@@ -1456,6 +1464,15 @@ class MediaService {
      */
     public function getItems(string $path = ''): array|WP_Error {
         return $this->repository->getItems($path);
+    }
+
+    /**
+     * Audit 4.2.0 (AP-12.3): nur die Unterordner eines Ordners, ohne Dateien zu lesen.
+     *
+     * @return list<array{name: string, path: string}>|WP_Error
+     */
+    public function getFolders(string $path = ''): array|WP_Error {
+        return $this->repository->getFolders($path);
     }
 
     /**

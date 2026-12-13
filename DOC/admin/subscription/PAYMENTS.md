@@ -15,7 +15,7 @@ Online payments for the checkout (`orders.php`) through **Stripe** (Checkout Ses
 2. **Stripe:** Secret Key (`sk_test_…` bzw. eingeschränkter Schlüssel `rk_test_…`) eintragen. Im Stripe-Dashboard unter *Entwickler → Webhooks* die angezeigte Webhook-URL mit den aufgeführten Ereignissen anlegen und das Signatur-Geheimnis (`whsec_…`) übernehmen.
 3. **Mollie:** API-Key (`test_…`) eintragen. Die Webhook-URL wird bei jeder Zahlung mitgegeben.
 4. Unter *Abos → Pakete* bei „Zahlungsmethoden“ Stripe, Mollie, PayPal (über Mollie) oder „Alle“ wählen. Nicht eingerichtete Anbieter blendet der Checkout aus; „Rechnung“ bleibt immer möglich.
-5. Testkauf durchführen, unter „Letzte Anbieter-Ereignisse“ prüfen, dann Live-Schlüssel eintragen und den Testmodus ausschalten.
+5. Testkauf durchführen, unter „Letzte Anbieter-Ereignisse“ prüfen, dann Live-Schlüssel eintragen und den Testmodus ausschalten. Testkäufe erzeugen keine automatische Rechnung, damit der Rechnungsnummernkreis frei von Testbelegen bleibt.
 
 Leere Schlüsselfelder behalten den gespeicherten Wert. Formate werden geprüft, damit Test- und Live-Schlüssel nicht vertauscht werden. Ein eingeschalteter Anbieter ohne vollständige Schlüssel im aktuellen Modus wird nicht gespeichert.
 
@@ -62,6 +62,10 @@ Verlängerungen und Anbieter-Abos (seit 4.1.9):
 Die Unix-Zeitstempel von Stripe/Mollie beschreiben instanztlose Zeitpunkte. `user_subscriptions.current_period_end` speichert das vom Anbieter bzw. aus dessen Ereignis ermittelte Periodenende unverändert als **UTC** (`gmdate()`). Dagegen liegen die vom übrigen Core mit `NOW()` verglichenen Spalten `orders.created_at`, `orders.paid_at`, `user_subscriptions.end_date`, `user_subscriptions.next_billing_date` und `user_subscriptions.cancelled_at` in der **PHP-/Datenbank-Ortszeit** (`date()`; die Datenbank-Sitzungszone wird an PHP angeglichen).
 
 Dasselbe Ablaufdatum kann deshalb in `current_period_end` und in `end_date`/`next_billing_date` bei einer von UTC abweichenden Zone eine andere Uhrzeit zeigen; es bleibt derselbe Zeitpunkt. `payment_events` wird getrennt davon in UTC protokolliert. Provider-Ende wird nie vor dem Speichern in Ortszeit umgerechnet, und die Ortszeitspalten werden nicht mit UTC-Zeichenketten befüllt.
+
+Für die Anzeige rechnet die Mitgliederseite (*Abonnement*, Hinweis „Nächste Verlängerung“) `current_period_end` aus UTC in die PHP-Zeitzone um; nur ohne gültigen Wert greift sie auf `next_billing_date`/`end_date` zurück.
+
+**Grenze beim Sommerzeitwechsel:** Die Datenbank-Sitzungszone ist ein fester Versatz (`date('P')` beim Verbindungsaufbau, z. B. `+01:00`), keine benannte Zone. `orders.created_at`/`updated_at` sind `TIMESTAMP`-Spalten und werden beim Lesen in den Versatz der lesenden Sitzung umgerechnet; `orders.paid_at` und die Datumsspalten von `user_subscriptions` sind `DATETIME` und behalten die Ortszeit zum Schreibzeitpunkt. Eine Bestellung aus der Winterzeit zeigt deshalb, im Sommer gelesen, `created_at` eine Stunde nach `paid_at`, obwohl beides derselbe Zeitpunkt war. Vergleiche mit `NOW()` innerhalb einer Sitzung bleiben korrekt; die einheitliche Behandlung (benannte Zone oder UTC für alle Spalten) ist für 4.3 vorgesehen.
 
 PayPal direkt (ohne Mollie) ist nicht angebunden. Rechnungen: Bereich 5b.
 

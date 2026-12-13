@@ -1,6 +1,6 @@
 <?php
 /**
- * Rendert die echte Vorlage `views/community/compose.php` für die Browser-Prüfung in Dateien (new.html, reply.html, edit.html).
+ * Rendert die echte Vorlage `views/community/compose.php` für die Browser-Prüfung in Dateien (new.html, reply.html, edit.html, upload.html).
  *
  *   php TESTS/community-editor/render.php <Zielverzeichnis>
  */
@@ -30,6 +30,12 @@ $base = [
 $pages = [
     'new' => $base + ['mode' => 'new', 'show_title' => true, 'forum' => ['id' => 3], 'editor' => $editorBase + ['mode' => 'visual']],
     'reply' => array_merge($base, ['mode' => 'reply', 'show_title' => false, 'seen' => 9, 'quote' => 5, 'topic' => ['id' => 7], 'body' => "> [quote=post:5]\n> Zitierter Text\n\n", 'editor' => $editorBase + ['mode' => 'visual']]),
+    // 42X-05: Anhänge im visuellen Editor (Upload-Kennung, ein vorhandener Anhang, Anhangspfad für den Rückweg `attachment:ID`)
+    'upload' => $base + [
+        'mode' => 'new', 'show_title' => true, 'forum' => ['id' => 3], 'upload_token' => str_repeat('a', 32),
+        'pending_attachments' => [['id' => 41, 'name' => 'vorhanden.png', 'is_image' => true]],
+        'editor' => $editorBase + ['mode' => 'visual', 'attachments' => '/forum/anhang/'],
+    ],
     'edit' => array_merge($base, ['mode' => 'edit', 'show_title' => false, 'edit_count' => 1, 'post' => ['id' => 11], 'topic' => ['id' => 7], 'body' => "Vorher\n\n| a | b |\n|---|---|\n| 1 | 2 |", 'editor' => $editorBase + ['mode' => 'markdown']]),
 ];
 // Je Seite ein eigener Gültigkeitsbereich: sonst überschreibt `extract()` nichts, was die Vorlage der vorigen Seite gesetzt hat.

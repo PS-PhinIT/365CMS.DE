@@ -89,6 +89,7 @@ final class Codes
         'attachment_invalid', 'attachment_too_large', 'attachment_type', 'attachment_image', 'attachment_dimensions',
         'attachment_limit', 'attachment_not_found', 'storage_error',            // AttachmentService
         'query_too_short',                                                      // CommunitySearch
+        'quote_hidden',                                                         // ComposeController (AP-11, TMP-AP11-4)
     ];
 
     /** Sprachschlüssel eines Ablehnungsgrundes. */

@@ -352,7 +352,7 @@ class MailQueueService
     }
 
     /**
-        * @return array{success:bool,message?:string,error?:string,worker:string,claimed:int,sent:int,retried:int,failed_final:int,released_stale:int,processed:int,skipped?:bool,rate_limited?:bool,next_rate_window_in_seconds?:int}
+        * @return array{success:bool,message?:string,error?:string,worker:string,claimed:int,sent:int,retried:int,failed_final:int,released_stale:int,processed:int,skipped?:bool,rate_limited?:bool,next_rate_window_in_seconds?:int,transport_unavailable?:bool}
      */
     public function processDueJobs(?int $limit = null, string $worker = 'cron', bool $force = false): array
     {
@@ -482,11 +482,23 @@ class MailQueueService
             if ($retryable && $attemptNumber < $maxAttempts) {
                 $this->rescheduleJob($jobId, $error, $delay, $errorCategory);
                 $summary['retried']++;
-                continue;
+            } else {
+                $this->markFailed($jobId, $error, $errorCategory);
+                $summary['failed_final']++;
             }
 
-            $this->markFailed($jobId, $error, $errorCategory);
-            $summary['failed_final']++;
+            // Audit 4.2.0 (AP-12.7): Ist der Mail-Server nicht erreichbar (Zeitüberschreitung, Verbindung abgelehnt),
+            // trifft das jeden weiteren Job des Batches gleich. Ohne Abbruch wartete der Lauf je Job bis zum SMTP-Timeout
+            // (15 s; bei 100 Jobs 25 Minuten), hielt so lange die Cron-Sperre und überschritt das Web-Zeitbudget.
+            // Die übrigen Jobs bleiben unverändert fällig, ohne gezählten Versuch.
+            if ($errorCategory === 'network') {
+                $summary['transport_unavailable'] = true;
+                $this->logger->warning('Mail-Queue-Batch abgebrochen: Mail-Server nicht erreichbar.', [
+                    'job_id' => $jobId,
+                    'error' => $this->truncateError($error),
+                ]);
+                break;
+            }
         }
 
         $summary['processed'] = $summary['sent'] + $summary['retried'] + $summary['failed_final'];
@@ -497,6 +509,9 @@ class MailQueueService
         if (!empty($summary['rate_limited'])) {
             $summary['message'] .= ' Versandlimit aktiv; weiterer Versand wird später fortgesetzt.';
         }
+        if (!empty($summary['transport_unavailable'])) {
+            $summary['message'] .= ' Mail-Server nicht erreichbar; der Batch wurde abgebrochen und wird im nächsten Lauf fortgesetzt.';
+        }
 
         $this->persistLastRunSummary($summary, $worker);
 
@@ -505,7 +520,7 @@ class MailQueueService
 
     /**
      * @param array<string, mixed> $payload
-        * @return array{success:bool,message?:string,error?:string,worker:string,claimed:int,sent:int,retried:int,failed_final:int,released_stale:int,processed:int,skipped?:bool,rate_limited?:bool,next_rate_window_in_seconds?:int}
+        * @return array{success:bool,message?:string,error?:string,worker:string,claimed:int,sent:int,retried:int,failed_final:int,released_stale:int,processed:int,skipped?:bool,rate_limited?:bool,next_rate_window_in_seconds?:int,transport_unavailable?:bool}
      */
     public function handleCronHook(array $payload = []): array
     {

@@ -210,7 +210,10 @@ cdbSection('explain-render', 'EXPLAIN-Gate Darstellung: renderBatch als Bereich 
         $measure = cdbMeasure($db, $call);
         $plan = $measure['plans'][0]['rows'][0] ?? [];
         T::same([], cdbPlanProblems($measure, ['keys' => ['PRIMARY'], 'maxReads' => $maxReads]), $name . ': PRIMARY, kein Tabellenscan, kein Filesort, höchstens ' . $maxReads . ' Lesezugriffe (' . $measure['reads'] . ')');
-        T::same(['range', 'PRIMARY'], [$plan['type'] ?? null, $plan['key'] ?? null], $name . ': type range, key PRIMARY');
+        // MySQL 8.0 erkennt `rendered_version < 0` an der vorzeichenlosen Spalte als unerfüllbar und liest gar nichts
+        // („Impossible WHERE“, kein Tabellenzugriff); das ist enger als der Bereich, den MariaDB 10.11 liest (Audit AP-12, INFO-10).
+        $impossible = ($plan['table'] ?? null) === null && str_contains((string) ($plan['Extra'] ?? ''), 'Impossible WHERE') && $measure['reads'] === 0;
+        T::same(['range', 'PRIMARY'], $impossible ? ['range', 'PRIMARY'] : [$plan['type'] ?? null, $plan['key'] ?? null], $name . ': type range, key PRIMARY' . ($impossible ? ' (MySQL: unerfüllbare Bedingung, kein Zugriff)' : ''));
     }
     T::same(RenderService::STEP_LIMIT, count($posts->renderBatch(0, RenderService::STEP_WINDOW, ContentRenderer::VERSION, RenderService::STEP_LIMIT)), 'renderBatch liefert höchstens STEP_LIMIT Zeilen');
     T::same(true, $max >= 30000, 'maxId() liefert die größte ID');

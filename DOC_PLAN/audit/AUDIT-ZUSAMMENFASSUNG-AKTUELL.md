@@ -1,6 +1,6 @@
 # Audit-Zusammenfassung: aktuelle Prüfserie
 
-> **Stand:** 2026-11-23 | **Aktuelle Baseline:** 4.2.0 / Schema v27
+> **Stand:** 2026-12-10 | **Aktuelle Baseline:** 4.2.0 / Schema v27
 
 ## Zeitlinie
 
@@ -11,16 +11,19 @@
 | Folgeaudit 2026-11-09 | OFFEN-20 … OFFEN-26 nachgeprüft | umgesetzt; nur OFFEN-27 blieb offen |
 | Folgeaudit 2026-11-12 | historisches Code-/Changelog-/Dokumentationsprotokoll 4.0 | PR-bezogene Evidenz, kein aktueller Backlog |
 | Release-Audit 4.1.0 | Abschluss 4.1-Linie | 1 historisch offener Importpunkt: PERF-410-49 |
-| Release 4.2.0 | Schema v27, Community und 4.2-Kernänderungen | noch kein separater vollständiger 4.2-Vollaudit; Nutzung der neuen Ablaufpläne |
+| Release 4.2.0 | Schema v27, Community und 4.2-Kernänderungen | Grundlage des Audits 4.2.0 |
+| Audit 4.2.0 (AP-01 … AP-20), 23.11. bis 10.12.2026 | alle Prüfpunkte statisch und zur Laufzeit (MariaDB 10.11, MySQL 8.0, Browser, Attrappen) | Befunde in 4.2.1 bis 4.2.20 behoben; Reste in [CARRYOVER-4.2X](../v4.3/CARRYOVER-4.2X.md) |
 
 ## Wirklich offen
 
-1. **OFFEN-27:** Signatur für Core-Updatepakete.
-2. **PERF-410-49:** WXR-Import als Web-Request; vor neuer Priorisierung am
+1. **PERF-410-49:** WXR-Import als Web-Request; vor neuer Priorisierung am
    aktuellen Importpfad reproduzieren.
 
+OFFEN-27 (Signatur für Core-Updatepakete) ist seit 4.2.9 umgesetzt (42X-06) und wird mit dem
+Ed25519-Schlüssel des Betreibers wirksam.
+
 Alle weiteren alten Aufgaben bleiben nur als Evidenz sichtbar. Details:
-[Offene Befunde](audits/README.md#offene-befunde).
+[Offene Befunde](README.md#offene-befunde).
 
 ## 4.2-Prüfschwerpunkt
 

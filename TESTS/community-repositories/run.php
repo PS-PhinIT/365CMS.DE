@@ -1675,11 +1675,21 @@ function rScenarioTransactionRetry(Database $db): void
     T::check(str_starts_with($exhausted[1], RepoDriverException::class . ': SQLSTATE[40001]'), 'danach geht der Fehler an den Aufrufer', $exhausted[1]);
     T::same([[], false], [$titles(), $pdo->inTransaction()], 'nach dem Aufgeben: nichts gespeichert, keine Transaktion offen');
 
+    // Vergleichsmaß: ein einzelner Versuch, der sofort gelingt (dieselben Anweisungen ohne Ausnahme). Eine feste Grenze
+    // schlug auf langsamen CI-Servern mit MySQL 8.0 fehl (0,102 s für einen einzigen Versuch).
+    $db->execute('DELETE FROM ' . $db->getPrefix() . 'community_forums');
+    $baseStarted = microtime(true);
+    $run($timeout, 0);
+    $baseline = microtime(true) - $baseStarted;
+    $db->execute('DELETE FROM ' . $db->getPrefix() . 'community_forums');
     $started = microtime(true);
     $timedOut = $run($timeout, 99);
     T::same(1, $timedOut[0], 'Lock-Timeout (1205): nicht wiederholt, genau ein Versuch (vorher drei: die Wartezeit des Servers verdreifachte sich)');
     T::check(str_starts_with($timedOut[1], RepoDriverException::class . ': SQLSTATE[HY000]'), 'der Lock-Timeout geht sofort an den Aufrufer', $timedOut[1]);
-    T::check(microtime(true) - $started < 0.05, 'ohne Pause zwischen Versuchen (kein usleep)', (string) round(microtime(true) - $started, 3));
+    // Die kürzeste Pause der Wiederholung beträgt 50 ms (Transaction: usleep(50000 * Versuch)); ein Versuch ohne Pause liegt
+    // höchstens um Messrauschen über dem Vergleichsmaß.
+    $elapsed = microtime(true) - $started;
+    T::check($elapsed < 2 * $baseline + 0.04, 'ohne Pause zwischen Versuchen (kein usleep)', round($elapsed, 3) . ' s, Vergleich ' . round($baseline, 3) . ' s');
     T::same([[], false], [$titles(), $pdo->inTransaction()], 'Lock-Timeout: nichts gespeichert, keine Transaktion offen');
 
     // Verschachtelt wird nie wiederholt: der Deadlock geht an die äußerste Ebene, die dann selbst wiederholt
@@ -2523,6 +2533,31 @@ if (MariaDbTestDatabase::configured()) {
             T::same(1, $raw('INSERT IGNORE INTO cms_community_read_states (user_id, topic_id, last_read_post_id, updated_at) VALUES (?, ?, ?, ?)', [$user, $topic, 5, rt()]), 'INSERT IGNORE neu: 1');
             T::same(0, $raw('INSERT IGNORE INTO cms_community_read_states (user_id, topic_id, last_read_post_id, updated_at) VALUES (?, ?, ?, ?)', [$user, $topic, 9, rt()]), 'INSERT IGNORE vorhanden: 0');
             T::same([false, true], [$reads->advance($user, $topic, 5, rt(1)), $reads->advance($user, $topic, 6, rt(1))], 'advance über die echte Datenbank: gleich → false, größer → true');
+        } finally {
+            $db->dispose();
+        }
+    });
+
+    T::run('MariaDB: Rollenrechte nachlesen beendet keine Schreibtransaktion (kein impliziter COMMIT, 42X-05)', static function (): void {
+        require_once ABSPATH . 'includes/functions/roles.php';
+        $db = MariaDbTestDatabase::create();
+        try {
+            $pdo = $db->getPdo();
+            $pdo->beginTransaction();
+            $db->execute('INSERT INTO cms_community_categories (title, slug, created_at, updated_at) VALUES (?, ?, ?, ?)', ['Wird zurückgerollt', 'rueckrollen', rt(), rt()]);
+            // Wie can(fresh) in TopicService::create() nach der Forumsperre: Rechte der Rolle lesen (cms_ensure_role_permissions_table()).
+            cms_ensure_role_permissions_table($db);
+            T::check($pdo->inTransaction(), 'Transaktion nach dem Nachlesen der Rollenrechte noch offen');
+            $rolledBack = true;
+            try {
+                $pdo->rollBack();
+            } catch (\PDOException) {
+                $rolledBack = false;
+            }
+            T::check($rolledBack, 'rollBack() ohne „There is no active transaction“');
+            T::same(0, (int) $db->get_var("SELECT COUNT(*) FROM cms_community_categories WHERE slug = 'rueckrollen'"), 'die Zeile der Transaktion ist zurückgenommen (nicht vorzeitig gespeichert)');
+            cms_ensure_role_permissions_table($db);
+            T::check($db->tableExists('cms_role_permissions'), 'außerhalb einer Transaktion wird role_permissions weiter sichergestellt');
         } finally {
             $db->dispose();
         }

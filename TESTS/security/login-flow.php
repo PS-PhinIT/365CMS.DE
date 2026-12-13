@@ -46,3 +46,145 @@ T::run('AP-01 / 01.10: Ziel nach der Anmeldung ist immer ein lokaler Pfad dieser
     T::same('/member', (string) $normalize->invoke($router, 'https://evil.test/member'), 'fremder Host fällt auf den Mitgliederbereich zurück');
     T::same('/member', (string) $normalize->invoke($router, ''), 'leeres Ziel: Mitgliederbereich');
 });
+
+T::run('AP-01 / 01.2: IP-Grenze des Passwort-Logins ohne Wettlauf (TMP-AP01-2)', static function (): void {
+    // Gemessen auf MariaDB: 30 gleichzeitige Fehlversuche einer IP führten 9 Passwortprüfungen aus (Grenze 5), weil alle
+    // Anfragen vor dem ersten Eintrag zählten. Jetzt: Eintrag vor der Prüfung, Grenze + 1 mit eigenem Eintrag, Rücknahme
+    // bei Abweisung und bei allem, was kein Fehlversuch ist.
+    $auth = (string) file_get_contents(ABSPATH . 'core/Auth.php');
+    $start = (int) strpos($auth, 'public function login(');
+    $login = substr($auth, $start, (int) strpos($auth, 'private function loginWithReservedAttempt(') - $start);
+    $inner = substr($auth, (int) strpos($auth, 'private function loginWithReservedAttempt('), 9000);
+    $inner = substr($inner, 0, (int) strpos($inner, "\n    }\n"));
+
+    $record = strpos($login, "Security::recordDbRateLimitAttempt(\$clientIp, 'login', \$username);");
+    $check = strpos($login, "checkDbRateLimit(\$clientIp, 'login', \$maxLoginAttempts + 1, \$loginLockout)");
+    $delegate = strpos($login, 'return $this->loginWithReservedAttempt($username, $password, $remember);');
+    T::check($record !== false && $check !== false && $delegate !== false && $record < $check && $check < $delegate, 'login(): Eintrag vor der Limitprüfung, beides vor der Passwortprüfung');
+    T::check(preg_match("/finally \\{\\s*if \\(!\\\$this->loginAttemptCounts\\) \\{\\s*Security::releaseDbRateLimitAttempt\\(\\\$clientIp, 'login', \\\$username\\);/", $login) === 1, 'login(): Eintrag wird zurückgenommen, wenn der Versuch kein Fehlversuch war (finally)');
+    T::same(2, substr_count($login, "releaseDbRateLimitAttempt(\$clientIp, 'login', \$username)"), 'login(): Rücknahme nur bei Abweisung und im finally');
+    T::same(2, substr_count($inner, '$this->loginAttemptCounts = true;'), 'nur unbekanntes Konto und falsches Passwort zählen als Fehlversuch');
+    T::check(!str_contains($inner, 'checkDbRateLimit(') && !str_contains($inner, "'login', ") && !str_contains($auth, 'function logLoginAttempt('), 'kein zweiter, nachträglicher Eintrag nach der Passwortprüfung');
+    T::check(strpos($inner, '$this->loginAttemptCounts = true;') < strpos($inner, "return 'Ungültige Anmeldedaten.';", (int) strpos($inner, 'if (!$user)')), 'Fehlversuch wird vor der Antwort markiert');
+});
+
+T::run('AP-01 / 01.1: Rollenwechsel erneuert die Sitzung und setzt die Höchstdauer der neuen Rolle durch (TMP-AP01-1)', static function (): void {
+    $lifetimes = ['admin' => 8 * 3600, 'member' => 30 * 86400];
+    $now = 2_000_000_000;
+    $decide = static fn(string $sessionRole, string $currentRole, int $age): string
+        => \CMS\Auth::sessionRoleDecision($sessionRole, $currentRole, $now - $age, $now, $lifetimes);
+
+    T::same('keep', $decide('member', 'member', 10 * 86400), 'unveränderte Rolle: Sitzung bleibt');
+    T::same('keep', $decide('admin', '', 60), 'Rolle des Kontos unbekannt: keine Entscheidung');
+    T::same('rotate', $decide('member', 'admin', 3600), 'Beförderung innerhalb von 8 Stunden: neue Sitzungs-ID');
+    T::same('expire', $decide('member', 'admin', 9 * 3600), 'Beförderung einer 9 Stunden alten Mitgliedssitzung: Sitzung endet (Admin-Höchstdauer)');
+    T::same('rotate', $decide('admin', 'member', 9 * 3600), 'Rückstufung: neue Sitzungs-ID, Mitgliedsdauer gilt');
+    T::same('rotate', $decide('member', 'moderator', 60), 'Wechsel zwischen Nicht-Admin-Rollen: neue Sitzungs-ID');
+    T::same('expire', \CMS\Auth::sessionRoleDecision('member', 'admin', 0, $now, $lifetimes), 'fehlender Startzeitpunkt: Sitzung endet');
+
+    // Die Entscheidung muss in der Sitzungsprüfung wirken: Rotation mit Löschung der alten ID, Rolle in der Sitzung nachgezogen.
+    $source = (string) file_get_contents(ABSPATH . 'core/Auth.php');
+    $start = strpos($source, 'private function checkSession(');
+    $end = strpos($source, 'public static function sessionRoleDecision(');
+    $body = $start !== false && $end !== false ? substr($source, $start, $end - $start) : '';
+    T::check(str_contains($body, 'self::sessionRoleDecision($role, $currentRole, $sessionStart, time(), $this->getConfiguredSessionLifetimes())'), 'checkSession() vergleicht Sitzungsrolle und Kontorolle');
+    $rotate = strpos($body, "if (\$roleDecision === 'rotate') {");
+    $rotateBody = $rotate !== false ? substr($body, $rotate, 600) : '';
+    T::check(str_contains($rotateBody, 'session_regenerate_id(true);') && str_contains($rotateBody, "\$_SESSION['user_role'] = \$currentRole;"), 'Rotation: neue ID (alte gelöscht) und neue Rolle in der Sitzung');
+    T::check(preg_match("/if \\(\\\$roleDecision === 'expire'\\) \\{\\s*\\\$this->forceExpireSession\\(\\);\\s*return;/", $body) === 1, 'zu alte Sitzung für die neue Rolle wird beendet');
+});
+
+T::run('AP-01 / 01.5: Passkey-Antworten nur von der Origin der Website (TMP-AP01-4)', static function (): void {
+    // Gemessen mit selbst signierten Antworten: Die Bibliothek nahm eine gültig signierte Anmeldung mit Origin
+    // http://localhost:9999 an, weil sie nur den Host gegen die RP-ID prüft (Subdomains und andere Ports eingeschlossen).
+    $adapter = \CMS\Auth\Passkey\WebAuthnAdapter::class;
+    $client = static fn(string $origin): string => (string) json_encode(['type' => 'webauthn.get', 'challenge' => 'x', 'origin' => $origin]);
+
+    T::same('https://example.test', $adapter::expectedOrigin('https://example.test/'), 'Origin ohne Pfad');
+    T::same('https://example.test', $adapter::expectedOrigin('https://Example.TEST:443/cms'), 'Standardport und Großschreibung');
+    T::same('http://localhost:8151', $adapter::expectedOrigin('http://localhost:8151'), 'eigener Port bleibt');
+    T::check($adapter::isExpectedOrigin($client('https://example.test'), 'https://example.test/cms'), 'eigene Origin angenommen');
+    foreach (['https://evil.example.test', 'https://example.test:8443', 'http://example.test', 'https://example.test.evil', 'https://evilexample.test', 'android:apk-key-hash:abc', ''] as $origin) {
+        T::check(!$adapter::isExpectedOrigin($client($origin), 'https://example.test'), 'abgelehnt: ' . ($origin === '' ? '(leer)' : $origin));
+    }
+    T::check(!$adapter::isExpectedOrigin('kein json', 'https://example.test'), 'abgelehnt: kein JSON');
+
+    $source = (string) file_get_contents(ABSPATH . 'core/Auth/Passkey/WebAuthnAdapter.php');
+    foreach (['processCreate(' => 'Registrierung', 'processGet(' => 'Anmeldung'] as $call => $label) {
+        $callPos = strpos($source, '$wa->' . $call);
+        $checkPos = $callPos !== false ? strrpos(substr($source, 0, $callPos), 'if (!self::isExpectedOrigin($clientDataJSON, (string) SITE_URL)) {') : false;
+        T::check($checkPos !== false && $callPos - $checkPos < 400, $label . ': Origin wird vor der Bibliothek geprüft');
+    }
+});
+
+T::run('AP-01 / 01.7: LDAP-Verbindung mit der gebündelten LdapRecord-Fassung (TMP-AP01-5)', static function (): void {
+    // Gemessen gegen einen isolierten OpenLDAP: Jede Verbindung scheiterte mit „Option use_ssl does not exist“,
+    // weil die gebündelte LdapRecord-Fassung `use_ssl` nicht mehr kennt und `use_tls` dort ldaps:// bedeutet.
+    spl_autoload_register(static function (string $class): void {
+        if (str_starts_with($class, 'LdapRecord\\')) {
+            $file = ABSPATH . 'assets/ldaprecord/' . str_replace('\\', '/', substr($class, 11)) . '.php';
+            if (is_file($file)) {
+                require $file;
+            }
+        }
+    });
+    $provider = \CMS\Auth\LDAP\LdapAuthProvider::class;
+    T::same(['use_tls' => false, 'use_starttls' => true], $provider::transportOptions(false, true), 'Standard (LDAP_USE_TLS): StartTLS auf ldap://');
+    T::same(['use_tls' => true, 'use_starttls' => false], $provider::transportOptions(true, true), 'LDAP_USE_SSL: ldaps://, kein zusätzliches StartTLS');
+    T::same(['use_tls' => true, 'use_starttls' => false], $provider::transportOptions(true, false), 'nur LDAP_USE_SSL: ldaps://');
+    T::same(['use_tls' => false, 'use_starttls' => false], $provider::transportOptions(false, false), 'beides aus: unverschlüsselt (ausdrücklich konfiguriert)');
+
+    $base = ['hosts' => ['ldap.example.test'], 'port' => 389, 'base_dn' => 'dc=example,dc=test', 'username' => 'cn=svc', 'password' => 'x'];
+    foreach ([[false, true], [true, false]] as [$ssl, $tls]) {
+        try {
+            new \LdapRecord\Configuration\DomainConfiguration($base + $provider::transportOptions($ssl, $tls));
+            $accepted = true;
+        } catch (\Throwable) {
+            $accepted = false;
+        }
+        T::check($accepted, 'LdapRecord nimmt die Optionen an (ssl=' . var_export($ssl, true) . ', tls=' . var_export($tls, true) . ')');
+    }
+
+    $source = (string) file_get_contents(ABSPATH . 'core/Auth/LDAP/LdapAuthProvider.php');
+    $start = strpos($source, 'private function getConnection(');
+    $body = $start !== false ? substr($source, $start, 1200) : '';
+    // Seit dem Zusammenführen mit AP-20 (TMP-AP20-3) baut connectionConfig() die Konfiguration samt Zeitlimit.
+    $cfgStart = strpos($source, 'public static function connectionConfig(');
+    $cfgBody = $cfgStart !== false ? substr($source, $cfgStart, 1400) : '';
+    T::check(str_contains($body, 'new Connection(self::connectionConfig())') && str_contains($cfgBody, '] + self::transportOptions(') && !str_contains($cfgBody, "'use_ssl'") && !preg_match("/'use_(?:start)?tls'\\s*=>/", $cfgBody), 'getConnection() übergibt nur die Optionen aus transportOptions() (über connectionConfig())');
+});
+
+T::run('AP-01 / 01.7: LDAP-Abgleich übernimmt per E-Mail keine privilegierten Konten (TMP-AP01-6)', static function (): void {
+    // Gemessen: Ein Verzeichniseintrag mit der Adresse des lokalen Admins wurde dessen Konto zugeordnet
+    // (Anzeigename überschrieben, ldap_dn gesetzt); eine LDAP-Anmeldung hätte die Admin-Sitzung geöffnet.
+    $provider = \CMS\Auth\LDAP\LdapAuthProvider::class;
+    T::check($provider::mayAdoptByEmail('member', ''), 'Mitglied ohne Zuordnung: Übernahme erlaubt');
+    foreach (['admin', 'Admin ', 'editor', 'author', 'moderator'] as $role) {
+        T::check(!$provider::mayAdoptByEmail($role, ''), 'Rolle ' . trim($role) . ': keine Übernahme per E-Mail');
+    }
+    T::check(!$provider::mayAdoptByEmail('member', 'uid=andere,ou=people,dc=example,dc=test'), 'Konto mit anderem DN: keine Übernahme');
+
+    $source = (string) file_get_contents(ABSPATH . 'core/Auth/LDAP/LdapAuthProvider.php');
+    $guard = strpos($source, "if (\$existing !== null && \$existing['via'] === 'email'\n            && !self::mayAdoptByEmail(\$existing['role'], \$existing['ldap_dn'])) {");
+    $update = strpos($source, 'UPDATE {$prefix}users SET display_name = ?');
+    T::check($guard !== false && $update !== false && $guard < $update, 'Prüfung steht vor der Aktualisierung des lokalen Kontos');
+    $skip = $guard !== false ? substr($source, $guard, 900) : '';
+    T::check(str_contains($skip, "'action' => 'skipped'") && str_contains($skip, "'user_id' => null"), 'abgelehnte Übernahme liefert kein Konto');
+});
+
+T::run('AP-01 / 01.9: Registrierung im Wettlauf um eine Adresse antwortet wie bei belegter Adresse (TMP-AP01-8)', static function (): void {
+    // Gemessen: Registrierung und Bestätigung einer Adressänderung gleichzeitig; in 3 von 6 Läufen lehnte der
+    // eindeutige Index das Einfügen ab und die Registrierung meldete „Registrierung fehlgeschlagen.“ statt der
+    // üblichen Antwort für belegte Adressen.
+    $source = (string) file_get_contents(ABSPATH . 'core/Auth.php');
+    $start = strpos($source, 'public function register(array $data)');
+    $end = strpos($source, 'public function isEmailVerificationRequired(');
+    $body = $start !== false && $end !== false ? substr($source, $start, $end - $start) : '';
+    $insert = strpos($body, "\$userId = \$db->insert('users', [");
+    $race = strpos($body, '$raceUserId = (int) $db->get_var(');
+    $fail = strrpos($body, "return 'Registrierung fehlgeschlagen.';");
+    T::check($insert !== false && $race !== false && $fail !== false && $insert < $race && $race < $fail, 'nach gescheitertem Einfügen wird die Adresse erneut geprüft');
+    $raceBody = $race !== false ? substr($body, $race, 900) : '';
+    T::check(preg_match('/notifyExistingAccountOfRegistration\(\$raceUserId, \$email\);\s*return true;/', $raceBody) === 1, 'belegte Adresse: Hinweis an den Inhaber, gleiche Antwort wie sonst');
+    T::check(str_contains($raceBody, "return 'Benutzername bereits vergeben.';"), 'belegter Name: dieselbe Meldung wie bei der Vorprüfung');
+});

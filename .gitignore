@@ -31,6 +31,8 @@ desktop.ini
 !RELEASE/365CMS-3.5.5-SHA256SUMS.txt
 !RELEASE/365CMS-3.5.6-SHA256SUMS.txt
 !RELEASE/365CMS-4.0.0-SHA256SUMS.txt
+# Lizenztexte der eingebundenen Komponenten (THIRD-PARTY-NOTICES.md)
+!CMS/licenses/*.txt
 *.log
 
 # Node.js

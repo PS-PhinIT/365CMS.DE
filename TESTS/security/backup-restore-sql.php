@@ -73,3 +73,31 @@ T::run('AP-18 / 18.4: Dump-Zerlegung mit Sonderzeichen in Bezeichnern, gekürzte
     $restore();
     T::same([], array_values(array_filter($pdo->log, static fn (string $s): bool => str_starts_with($s, 'SET SESSION'))), 'andere Treiber als MySQL: Sitzung unberührt');
 });
+
+T::run('AP-18 / 18.4: Dump übernimmt Zeitstempel mit DEFAULT CURRENT_TIMESTAMP (MySQL 8.0: DEFAULT_GENERATED)', static function (): void {
+    // MySQL 8.0 meldet in information_schema.COLUMNS.EXTRA `DEFAULT_GENERATED` für jede Spalte mit DEFAULT CURRENT_TIMESTAMP.
+    // Der Dump ließ diese Spalten als „berechnet“ aus; die Wiederherstellung setzte created_at/updated_at auf „jetzt“.
+    $method = new \ReflectionMethod(\CMS\Services\BackupService::class, 'getGeneratedColumns');
+    $lines = file((string) $method->getFileName()) ?: [];
+    $source = implode('', array_slice($lines, $method->getStartLine() - 1, $method->getEndLine() - $method->getStartLine() + 1));
+    $db = (object) ['sql' => $source];
+    preg_match_all("/EXTRA\\s+LIKE\\s+'([^']+)'/i", $db->sql, $patterns);
+    T::check($patterns[1] !== [], 'Abfrage auf EXTRA gefunden', $db->sql);
+    $isGenerated = static function (string $extra) use ($patterns): bool {
+        foreach ($patterns[1] as $like) {
+            $regex = '/^' . str_replace(['%', '_'], ['.*', '.'], preg_quote($like, '/')) . '$/i';
+            $regex = str_replace(['\\.\\*', '\\.'], ['.*', '.'], $regex);
+            if (preg_match($regex, $extra) === 1) {
+                return true;
+            }
+        }
+
+        return false;
+    };
+    foreach (['VIRTUAL GENERATED', 'STORED GENERATED', 'PERSISTENT GENERATED'] as $extra) {
+        T::check($isGenerated($extra), 'berechnete Spalte wird ausgelassen: ' . $extra);
+    }
+    foreach (['DEFAULT_GENERATED', 'DEFAULT_GENERATED on update CURRENT_TIMESTAMP', 'on update current_timestamp()', 'auto_increment', ''] as $extra) {
+        T::check(!$isGenerated($extra), 'Spalte bleibt im Dump: ' . ($extra === '' ? '(leer)' : $extra));
+    }
+});

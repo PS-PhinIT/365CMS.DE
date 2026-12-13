@@ -112,7 +112,13 @@ class OrdersModule
     {
         $this->db     = \CMS\Database::instance();
         $this->prefix = $this->db->getPrefix();
-        $this->ensureTable();
+        // Audit 4.2.0 (AP-12.3): Schema-Abgleich einmal je Codestand statt bei jedem Aufruf der Bestellungen (vorher 21 `SHOW COLUMNS`
+        // und ein `ALTER TABLE … MODIFY` je Seitenaufruf). Die Spalten legt auch die Schema-Migration an (SchemaManager).
+        $this->db->runSchemaOnce('orders_module', __FILE__, function (): bool {
+            $this->ensureTable();
+
+            return true;
+        });
     }
 
     private function ensureTable(): void
@@ -199,7 +205,8 @@ class OrdersModule
     private function hasColumn(string $table, string $column): bool
     {
         try {
-            return $this->db->get_var("SHOW COLUMNS FROM {$table} LIKE '{$column}'") !== null;
+            // Audit 4.2.0 (AP-12.3): information_schema mit Request-Cache statt `SHOW COLUMNS` je Aufruf.
+            return $this->db->columnExists($table, $column);
         } catch (\Throwable) {
             return false;
         }

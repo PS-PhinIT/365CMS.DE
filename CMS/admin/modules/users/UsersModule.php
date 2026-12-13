@@ -22,6 +22,9 @@ class UsersModule
     private UserService $userService;
     private string $prefix;
 
+    /** @var array<string, bool> */
+    private array $settingEnabledCache = [];
+
     public function __construct()
     {
         $this->db          = Database::instance();
@@ -89,12 +92,13 @@ class UsersModule
 
         $directSubscriptions = $this->loadDirectSubscriptionSummaries(array_values($userIds));
         $groupSummaries = $this->loadUserGroupSupportSummaries(array_values($userIds));
+        // Audit 4.2.0 (AP-12.1): Mitgliederbereiche hängen nur von der Rolle ab; vorher je Zeile Rechte und zwei Einstellungen gelesen.
+        $memberAreasByRole = [];
 
         foreach ($users as $user) {
             $userId = (int)($user->id ?? 0);
             $role = (string)($user->role ?? 'member');
-            $capabilities = $this->loadRoleCapabilityLookup($role);
-            $memberAreas = $this->buildMemberAreaListForRole($role, $capabilities);
+            $memberAreas = $memberAreasByRole[$role] ??= $this->buildMemberAreaListForRole($role, $this->loadRoleCapabilityLookup($role));
             $directSubscription = $directSubscriptions[$userId] ?? null;
             $groupPlans = $groupSummaries[$userId] ?? [];
             $moduleLabels = array_values(array_column($memberAreas, 'label'));
@@ -430,6 +434,12 @@ class UsersModule
     }
 
     private function isSettingEnabled(string $key, bool $default): bool
+    {
+        // Audit 4.2.0 (AP-12.1): je Anfrage und Schlüssel einmal lesen (die Vorschau fragt je Rolle dieselben Schalter ab).
+        return $this->settingEnabledCache[$key . '|' . ($default ? '1' : '0')] ??= $this->readSettingEnabled($key, $default);
+    }
+
+    private function readSettingEnabled(string $key, bool $default): bool
     {
         try {
             $value = $this->db->get_var(

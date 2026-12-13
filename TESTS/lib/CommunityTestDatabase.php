@@ -9,7 +9,8 @@
  * umgeschrieben für SQLite (Muster `TESTS/invoices/run.php` plus `INT UNSIGNED AUTO_INCREMENT PRIMARY KEY`, verschachtelte
  * Klammern bei Präfixindizes und `ENUM(…)` als `TEXT CHECK (… IN (…))`).
  *
- * Übersetzt wird an einer Stelle (`translate()`): `INSERT IGNORE` wird zu `INSERT OR IGNORE`, ` FOR UPDATE` entfällt (SQLite
+ * Übersetzt wird an einer Stelle (`translate()`): `INSERT IGNORE` wird zu `INSERT OR IGNORE`, ` FORCE INDEX (…)` entfällt
+ * (Indexvorgabe, `AbstractRepository::forceIndex()`), ` FOR UPDATE` entfällt (SQLite
  * hat keine Zeilensperren; die Parallelfälle prüft die MariaDB-Suite). Zwei Eigenschaften machen das Double strenger als
  * die Datenbank:
  *  - Zeitspalten der Community-Tabellen (`DATETIME NOT NULL`) haben hier keinen Default: ein vergessenes `created_at` ist
@@ -614,11 +615,13 @@ final class CommunityTestDatabase extends Database
     }
 
     /**
-     * MariaDB-Form → SQLite: `INSERT IGNORE` wird `INSERT OR IGNORE`, ` FOR UPDATE` entfällt.
+     * MariaDB-Form → SQLite: `INSERT IGNORE` wird `INSERT OR IGNORE`, ` FOR UPDATE` und ` FORCE INDEX (…)` entfallen.
      */
     public static function translate(string $sql): string
     {
         $sql = (string) preg_replace('/\bINSERT\s+IGNORE\b/i', 'INSERT OR IGNORE', $sql);
+
+        $sql = (string) preg_replace('/ FORCE INDEX \([A-Za-z0-9_]+\)/', '', $sql);
 
         return str_replace(' FOR UPDATE', '', $sql);
     }

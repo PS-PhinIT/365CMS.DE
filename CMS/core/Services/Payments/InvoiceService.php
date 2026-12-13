@@ -6,7 +6,10 @@
  *   genau ein Zähler `{N…}` (3–10 Stellen). Datumsplatzhalter bilden den Kreis (`sequence_key`), z. B. `RE-2026-#`:
  *   jedes Jahr beginnt bei der Startnummer. Vergabe in **einer Transaktion** mit Sperre auf den Zähler
  *   (`SELECT … FOR UPDATE` auf `invoice_sequences`, in SQLite genügt die Transaktion) zusammen mit PDF, Datei und
- *   Rechnungszeile; scheitert ein Schritt, wird alles zurückgerollt (**lückenlos**). Der Zähler sinkt nie,
+ *   Rechnungszeile; scheitert ein Schritt, wird alles zurückgerollt (**lückenlos**). Die Zeile des Kreises entsteht vor der
+ *   Transaktion im Autocommit; in der Transaktion sperrt die Vergabe sie als erste Anweisung exklusiv. Ein vorheriges
+ *   `INSERT IGNORE` in der Transaktion nahm auf die vorhandene Zeile eine Lesesperre; zwei gleichzeitige Vergaben hielten sie
+ *   beide und gerieten beim `FOR UPDATE` in einen Deadlock (Audit AP-10, TMP-AP10-3). Der Zähler sinkt nie,
  *   `UNIQUE (sequence_key, sequence_number)` und `UNIQUE (invoice_number)` verhindern eine **Wiederverwendung**.
  * - **Unveränderlich:** Rechnungsdaten als JSON-Snapshot, PDF über `PdfService` (Dompdf) im privaten Speicher
  *   `invoices/{yyyy}/` (außerhalb des Webroots), SHA-256 gespeichert und bei jedem Download geprüft.
@@ -986,21 +989,33 @@ final class InvoiceService
         $pdo = $this->db->getPdo();
         $nested = $pdo->inTransaction();
         $mysql = $pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql';
+        $key = self::sequenceKey($format, $now);
+        $stamp = date('Y-m-d H:i:s', $now);
+        $createSequence = fn () => $this->db->execute(
+            ($mysql ? 'INSERT IGNORE' : 'INSERT OR IGNORE') . " INTO {$this->prefix}invoice_sequences (sequence_key, next_number, updated_at) VALUES (?, ?, ?)",
+            [$key, max(1, $startNumber), $stamp]
+        );
+        $lockSequence = fn (): mixed => $this->db->get_var(
+            "SELECT next_number FROM {$this->prefix}invoice_sequences WHERE sequence_key = ?" . ($mysql ? ' FOR UPDATE' : ''),
+            [$key]
+        );
+        // Zeile des Kreises vor der Transaktion anlegen (Autocommit, nur wenn sie fehlt): In der Transaktion nähme ein
+        // INSERT IGNORE auf die vorhandene Zeile eine Lesesperre, und zwei Vergaben mit dieser Sperre geraten beim FOR UPDATE
+        // in einen Deadlock (TMP-AP10-3). Innerhalb einer fremden Transaktion bleibt das Anlegen dort (Rückfall unten).
+        if (!$nested && $this->db->get_var("SELECT 1 FROM {$this->prefix}invoice_sequences WHERE sequence_key = ?", [$key]) === null) {
+            $createSequence();
+        }
         for ($attempt = 1; ; $attempt++) {
             $written = null;
             $conflict = null;
             $nested ? $pdo->exec('SAVEPOINT cms_invoice_issue') : $pdo->beginTransaction();
             try {
-                $key = self::sequenceKey($format, $now);
-                $stamp = date('Y-m-d H:i:s', $now);
-                $this->db->execute(
-                    ($mysql ? 'INSERT IGNORE' : 'INSERT OR IGNORE') . " INTO {$this->prefix}invoice_sequences (sequence_key, next_number, updated_at) VALUES (?, ?, ?)",
-                    [$key, max(1, $startNumber), $stamp]
-                );
-                $sequenceNumber = (int) $this->db->get_var(
-                    "SELECT next_number FROM {$this->prefix}invoice_sequences WHERE sequence_key = ?" . ($mysql ? ' FOR UPDATE' : ''),
-                    [$key]
-                );
+                $sequenceNumber = $lockSequence();
+                if ($sequenceNumber === null) {
+                    $createSequence();
+                    $sequenceNumber = $lockSequence();
+                }
+                $sequenceNumber = (int) $sequenceNumber;
                 if ($sequenceNumber < 1) {
                     throw new \RuntimeException('Nummernkreis konnte nicht gelesen werden.');
                 }

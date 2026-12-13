@@ -282,7 +282,8 @@ class Router
         // `/cms-verify-email`, `/cms-confirm-email-change`: Die Bestätigungsseite wird aus dem Mailprogramm ohne Sitzung
         // geöffnet (Sitzungs-Cookie ist SameSite=Strict); geschützt ist der POST über den geheimen Bestätigungs-Token.
         // `/payments/webhook/`: Aufrufe der Zahlungsanbieter ohne Sitzung; geprüft wird die Signatur bzw. der Abruf beim Anbieter.
-        $csrfBypassPrefixes = ['/contact/', '/newsletter/', '/payments/webhook/'];
+        // `/cms-community-unsubscribe/`: Abmeldelink der Community-Mails, geschützt über das HMAC-Token; One-Click (RFC 8058) ohne Sitzung.
+        $csrfBypassPrefixes = ['/contact/', '/newsletter/', '/cms-community-unsubscribe/', '/payments/webhook/'];
         $csrfBypassExact = ['/login', '/register', '/forgot-password', '/cms-login', '/cms-register', '/cms-password-forgot', '/cms-verify-email', '/cms-confirm-email-change', '/logout', '/contact', '/kontakt', '/comments/post', '/mfa-challenge', '/mfa-setup', '/mfa-disable'];
             $isThemeFavoriteToggle = $method === 'POST'
                 && (string) ($_POST['phinit_toggle_favorite'] ?? '') === '1'
@@ -412,6 +413,12 @@ class Router
             return false;
         }
 
+        // Audit 4.2.0 (AP-17.6): Impressum, Datenschutzerklärung und Barrierefreiheitserklärung müssen auch während
+        // der Wartung erreichbar sein (§ 5 DDG: „ständig verfügbar“). Vorher lieferten auch sie 503.
+        if (array_key_exists(rtrim($routingUri, '/'), $this->maintenanceLegalPages())) {
+            return false;
+        }
+
         // Konfigurierte (ggf. umbenannte) Login-/Passwort-Pfade freihalten, damit Admins sich anmelden können.
         try {
             $authPages = Services\CmsAuthPageService::getInstance();
@@ -446,8 +453,16 @@ class Router
         }
 
         // Theme-Fehlerseite im eigenständigen Modus (ohne Navigation – Links würden nur wieder hier landen).
+        // Ausnahme sind die Pflichtseiten, die im Wartungsmodus erreichbar bleiben (AP-17.6): Sie werden verlinkt.
+        $legalNav = $this->maintenanceLegalNav();
         $plainMessage = trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($message), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
-        if ($this->renderThemeErrorTemplate(503, 'Wartungsmodus', $plainMessage, ['error_standalone' => true, 'error_retry_after' => 3600])) {
+        $bufferLevel = ob_get_level();
+        ob_start();
+        $themed = $this->renderThemeErrorTemplate(503, 'Wartungsmodus', $plainMessage, ['error_standalone' => true, 'error_retry_after' => 3600]);
+        $themedHtml = ob_get_level() > $bufferLevel ? (string) ob_get_clean() : '';
+        if ($themed) {
+            $at = strripos($themedHtml, '</body>');
+            echo $at === false ? $themedHtml . $legalNav : substr($themedHtml, 0, $at) . $legalNav . substr($themedHtml, $at);
             return;
         }
 
@@ -456,7 +471,35 @@ class Router
         $siteName = defined('SITE_NAME') ? htmlspecialchars((string) SITE_NAME, ENT_QUOTES, 'UTF-8') : '365CMS';
         echo '<!DOCTYPE html><html lang="de"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="robots" content="noindex"><title>Wartungsmodus – ' . $siteName . '</title>'
             . '<style ' . Security::instance()->nonceAttr() . '>body{font-family:system-ui,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0;background:#f8fafc;color:#0f172a}main{max-width:36rem;padding:2rem;text-align:center}</style></head>'
-            . '<body><main><h1>' . $siteName . '</h1><div>' . $safeMessage . '</div></main></body></html>';
+            . '<body><main><h1>' . $siteName . '</h1><div>' . $safeMessage . '</div>' . $legalNav . '</main></body></html>';
+    }
+
+    /** @var array<string, string>|null Pfad => Titel, je Request einmal ermittelt */
+    private ?array $maintenanceLegalPagesCache = null;
+
+    /**
+     * Zugeordnete und veröffentlichte Pflichtseiten (Impressum, Datenschutz, Barrierefreiheit), die im Wartungsmodus
+     * erreichbar bleiben. Nur Seiten aus den Zuordnungen der Rechtstexte, keine frei wählbaren Pfade.
+     *
+     * @return array<string, string> Pfad (`/slug`) => Titel
+     */
+    private function maintenanceLegalPages(): array
+    {
+        if ($this->maintenanceLegalPagesCache === null) {
+            $this->maintenanceLegalPagesCache = [];
+            foreach (Services\Legal\LegalPageLinks::published() as $link) {
+                $this->maintenanceLegalPagesCache[$link['path']] = $link['title'];
+            }
+        }
+
+        return $this->maintenanceLegalPagesCache;
+    }
+
+    private function maintenanceLegalNav(): string
+    {
+        $nav = Services\Legal\LegalPageLinks::navHtml('maintenance-legal');
+
+        return $nav === '' ? '' : '<p>' . $nav . '</p>';
     }
 
     private function shouldAttemptDynamicPageLookup(string $routingUri): bool
@@ -1366,8 +1409,24 @@ class Router
             return;
         }
 
-        $html = $pdf->wrapTemplate($title, $htmlContent);
-        $safeFilename = preg_replace('/[^a-zA-Z0-9_\-]/', '_', mb_substr($title, 0, 80)) . '.pdf';
-        $pdf->streamFromHtml($html, $safeFilename);
+        // Audit 4.2.0 (AP-12.6): höchstens PdfService::RENDER_SLOTS Erzeugungen gleichzeitig; sonst 503 mit Retry-After statt
+        // weiterer Dompdf-Läufe (je langer Beitrag rund 2 s und 120 MB), die Gäste beliebig parallel anstoßen konnten.
+        $slot = $pdf->acquireRenderSlot();
+        if ($slot === null) {
+            http_response_code(503);
+            header('Retry-After: 10');
+            header('Cache-Control: no-store');
+            header('Content-Type: text/plain; charset=UTF-8');
+            echo 'Die PDF-Erzeugung ist gerade ausgelastet. Bitte in einigen Sekunden erneut versuchen.';
+            return;
+        }
+
+        try {
+            $html = $pdf->wrapTemplate($title, $htmlContent);
+            $safeFilename = preg_replace('/[^a-zA-Z0-9_\-]/', '_', mb_substr($title, 0, 80)) . '.pdf';
+            $pdf->streamFromHtml($html, $safeFilename);
+        } finally {
+            $pdf->releaseRenderSlot($slot);
+        }
     }
 }

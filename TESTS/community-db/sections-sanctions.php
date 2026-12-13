@@ -245,6 +245,13 @@ function cdbSnInject(\Closure $scenario): array
 function cdbSnPlanProblems(array $measure, array $rule): array
 {
     $problems = cdbPlanProblems($measure, $rule);
+    // `mergeRows`: MySQL 8.0 schneidet bei wenigen Treffern zwei Indizes (index_merge, „Using intersect“) und sortiert die eine
+    // Zeile; gleichwertig, solange der erwartete Index dabei ist und der Plan höchstens `mergeRows` Zeilen schätzt (AP-12, INFO-10).
+    $first = $measure['plans'][0]['rows'][0] ?? [];
+    if (isset($rule['mergeRows']) && ($first['type'] ?? '') === 'index_merge' && (int) ($first['rows'] ?? PHP_INT_MAX) <= $rule['mergeRows']
+        && array_intersect(explode(',', (string) ($first['key'] ?? '')), (array) $rule['keys']) !== []) {
+        $problems = array_values(array_filter($problems, static fn (string $p): bool => !str_starts_with($p, 'anderer Index als') && !str_starts_with($p, 'Filesort')));
+    }
     if (!empty($rule['temporary'])) {
         $problems = array_values(array_filter($problems, static fn (string $p): bool => !str_starts_with($p, 'temporäre Tabelle') && !str_starts_with($p, 'Filesort')));
     }
@@ -603,7 +610,7 @@ cdbSection('explain-sanctions', 'explain-sanctions: Leseanweisungen der Sanktion
         $now = '2026-11-20 12:00:00';
         $target = 41; // Beitrag mit offenen Meldungen (n = 40, 4040, …)
         $cases = [
-            'R2 openOfReporter' => [static fn () => $reports->openOfReporter(140, 'post', $target), ['keys' => ['idx_community_reports_reporter'], 'maxReads' => 60]],
+            'R2 openOfReporter' => [static fn () => $reports->openOfReporter(140, 'post', $target), ['keys' => ['idx_community_reports_reporter'], 'mergeRows' => 5, 'maxReads' => 60]],
             'R3 recentByReporter' => [static fn () => $reports->recentByReporter(140, '2026-03-01 00:00:00'), ['keys' => ['idx_community_reports_reporter'], 'maxReads' => 200]],
             'R6 openReporters' => [static fn () => $reports->openReporters('post', $target, 51), ['keys' => ['idx_community_reports_target'], 'temporary' => true, 'maxReads' => 60]],
             'R9 hasOpen' => [static fn () => $reports->hasOpen('post', $target), ['keys' => ['idx_community_reports_target'], 'maxReads' => 20]],

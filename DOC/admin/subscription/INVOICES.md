@@ -14,13 +14,14 @@ Legally compliant invoices for German VAT law (§ 14 UStG). An invoice is create
 | Anlass | Auslöser | Leistungszeitraum |
 |---|---|---|
 | Zahlungseingang einer Erstbestellung | Hook `cms_payment_succeeded(int $orderId, string $provider, array $event)` aus Bereich 5a | ab Zahlungsdatum (`paid_at`), ein Abrechnungszeitraum (`billing_cycle`; einmalig = Leistungsdatum) |
-| Abo-Verlängerung | Hook `cms_subscription_renewed(int $subscriptionRowId, int $userId, int $renewalOrderId, int $periodEndTimestamp)`: eigene bezahlte Zeile in `orders` | Periodenende minus Abrechnungszeitraum bis Periodenende |
+| Abo-Verlängerung | Hook `cms_subscription_renewed(int $subscriptionRowId, int $userId, int $renewalOrderId, int $periodEndTimestamp, bool $testMode)`: eigene bezahlte Zeile in `orders` | Periodenende minus Abrechnungszeitraum bis Periodenende |
 | Manuell (z. B. Rechnungskauf) | *Abos → Rechnungen → Rechnung für Bestellung erstellen* | wie Erstbestellung |
 
 - Nur für **bezahlte** Bestellungen (`paid`, `confirmed`, `completed`).
 - **Idempotent:** Hat eine Bestellung schon eine nicht stornierte Rechnung, entsteht keine zweite, auch nicht bei doppelt zugestellten Zahlungsereignissen oder zwei gleichzeitigen Anfragen (Prüfung nach der Sperre des Nummernkreises).
 - Beträge stammen aus der eigenen Bestellung (`amount` = netto, `tax_amount`, `total_amount`, `currency`), nie aus dem Zahlungsereignis. Netto + Steuer ≠ Brutto → keine Rechnung.
 - Schalter *Automatik* in den Einstellungen: aus = nur manuell.
+- **Testmodus der Zahlungen:** Zahlungen und Verlängerungen, die im Testmodus eingehen, erzeugen keine automatische Rechnung (Eintrag im Kanal `invoices`). Testkäufe verbrauchen so keine Nummer im fortlaufenden Kreis. Eine Rechnung für eine Testbestellung lässt sich bei Bedarf manuell erstellen.
 
 ### Nummernkreis
 

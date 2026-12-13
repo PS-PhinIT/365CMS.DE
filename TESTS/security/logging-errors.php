@@ -142,3 +142,25 @@ T::run('AP-15 / 15.4: Download-Statistik schützt CSV-Zellen einmal und zentral'
     T::check(isset($m[0]) && !str_contains($m[0], 'csvCell('), 'csvRows() liefert Rohwerte (Schutz beim Schreiben im Export)');
     T::check(str_contains((string) file_get_contents(ABSPATH . 'admin/modules/downloads/DownloadsModule.php'), 'CsvExchange::sanitizeCell($cell)'), 'Export schützt jede Zelle');
 });
+
+T::run('AP-20 / 20.5: Log maskiert Geheimnisse in Fehlertexten externer Dienste (TMP-AP20-5)', static function (): void {
+    $mask = static fn (string $text): string => (string) ap15_call_private(Logger::class, 'maskInlineSecrets', $text);
+    // Fehlertext, wie ihn eine Gegenstelle im Labor zurückspiegelte (Graph-Token-Endpunkt, HTTP 500).
+    $graph = $mask('Microsoft-Graph-Token Fehler (500): Upstream failure. upstream trace: client_secret=LAB-GRAPH-SECRET-91c2 Authorization=-');
+    T::check(!str_contains($graph, 'LAB-GRAPH-SECRET-91c2'), 'client_secret=… maskiert', $graph);
+    T::check(str_contains($graph, 'Microsoft-Graph-Token Fehler (500): Upstream failure.'), 'übriger Fehlertext bleibt lesbar', $graph);
+    foreach ([
+        'access_token=eyJhbGciOiJIUzI1NiJ9.abc' => 'eyJhbGciOiJIUzI1NiJ9',
+        'refresh_token: 0.AXoA-lab' => '0.AXoA-lab',
+        '{"client_secret":"LAB-JSON-SECRET","scope":"x"}' => 'LAB-JSON-SECRET',
+        "secret_key='LABS3SECRETabc123'" => 'LABS3SECRETabc123',
+        'x_api_key=LABAPIKEY99' => 'LABAPIKEY99',
+        'password=geheim' => 'geheim',
+        'Bearer sk_test_LABSTRIPE51xyz' => 'sk_test_LABSTRIPE51xyz',
+    ] as $input => $secret) {
+        T::check(!str_contains($mask($input), $secret), 'maskiert: ' . $input, $mask($input));
+    }
+    foreach (['token_endpoint=https://login.microsoftonline.com/x/oauth2/v2.0/token', 'Token-Abruf bei Entra fehlgeschlagen.', 'HTTP 500 nach 20002 ms'] as $plain) {
+        T::same($plain, $mask($plain), 'unverändert: ' . $plain);
+    }
+});
