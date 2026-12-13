@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Rechtsseiten
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.22 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.23 | **Status:** Stable
 > **Route:** `/admin/legal-sites` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_legal_sites` | **Core-Modul:** `legal`
 
 ## English (summary)

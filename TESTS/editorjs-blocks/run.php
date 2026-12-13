@@ -245,12 +245,169 @@ T::run('Zeitleiste: Registrierung und Assets', static function (): void {
     T::check(str_contains($hooks, 'TimelineHooks::class'), 'Funktionsbereich ist in der Hook-Registry eingetragen');
 });
 
+T::run('Vorfallsanzeige: Bereinigung', static function (): void {
+    $block = \CMS\Services\Incident\IncidentBlock::class;
+
+    $defaults = $block::sanitize(['foo' => 'bar', 'layout' => 'diagonal', 'order' => 'random', 'timezone' => 'Mars/Base']);
+    T::same(['title', 'provider', 'layout', 'order', 'timezone', 'showFilter', 'items'], array_keys($defaults), 'nur bekannte Felder');
+    T::same(['timeline', 'desc', 'Europe/Berlin', true], [$defaults['layout'], $defaults['order'], $defaults['timezone'], $defaults['showFilter']], 'unbekannte Werte fallen zurück, Filter standardmäßig an');
+    T::same(false, $block::sanitize(['showFilter' => false])['showFilter'], 'Filter abschaltbar');
+    foreach (['timeline', 'compact', 'cards'] as $layout) {
+        T::same($layout, $block::sanitize(['layout' => $layout])['layout'], 'Layout „' . $layout . '“ wird übernommen');
+    }
+
+    $items = [];
+    for ($i = 0; $i < 70; $i++) {
+        $items[] = ['title' => 'Vorfall ' . $i];
+    }
+    T::same(50, count($block::sanitize(['items' => $items])['items']), 'höchstens 50 Vorfälle');
+
+    $item = $block::sanitize(['items' => [[
+        'title' => 'Exchange <script>x</script>Online',
+        'start' => '2026-12-13T08:30:00',
+        'end' => '2026-12-13 11:45',
+        'status' => 'resolved',
+        'type' => 'dataBreach',
+        'severity' => 'critical',
+        'environment' => 'onprem',
+        'services' => "Exchange Online; Teams,\nTeams, <b>Outlook</b>",
+        'regions' => 'EU',
+        'reference' => 'EX123456',
+        'impact' => '<b>fett</b><img src=x onerror=alert(1)><a href="javascript:alert(1)">x</a>',
+        'causeVendor' => 'Konfiguration',
+        'authority' => 'BSI',
+        'causeAuthority' => '<i>Warnstufe 3</i>',
+        'workaround' => 'Neustart',
+        'cves' => 'cve-2026-12345, CVE-2026-12345 CVE-26-1 foo CVE-2025-1234567',
+        'cvss' => '9,8',
+        'cvssVector' => 'cvss:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H',
+        'exploited' => '1',
+        'fixedIn' => 'KB5034441',
+        'links' => [['label' => 'Status', 'url' => 'https://status.example.org'], ['label' => 'X', 'url' => 'javascript:alert(1)'], ['url' => '//evil.example'], ['label' => 'Intern', 'url' => '/status']],
+        'updates' => [['time' => '2026-12-13T09:10', 'status' => 'identified', 'text' => 'Ursache <b>gefunden</b><script>x</script>'], ['time' => 'gestern', 'status' => 'bogus', 'text' => ''], 'kein Array'],
+        'evil' => 'x',
+    ]]])['items'][0];
+    T::same(['title', 'start', 'end', 'status', 'type', 'severity', 'environment', 'services', 'regions', 'reference', 'impact', 'causeVendor', 'authority', 'causeAuthority', 'workaround', 'cves', 'cvss', 'cvssVector', 'exploited', 'fixedIn', 'links', 'updates'], array_keys($item), 'Vorfall: nur bekannte Felder');
+    T::same('Exchange xOnline', $item['title'], 'Name als reiner Text');
+    T::same(['2026-12-13T08:30', '2026-12-13T11:45'], [$item['start'], $item['end']], 'Zeitpunkte normalisiert (Sekunden und Leerzeichen)');
+    T::same(['resolved', 'dataBreach', 'critical', 'onprem'], [$item['status'], $item['type'], $item['severity'], $item['environment']], 'Status, Art, Schweregrad und Betrieb');
+    T::same(['Exchange Online', 'Teams', 'Outlook'], $item['services'], 'Dienste aus Text, ohne Doppelte und ohne HTML');
+    T::check(str_contains($item['impact'], '<b>fett</b>') && !str_contains($item['impact'], '<img') && !str_contains($item['impact'], 'javascript:'), 'Auswirkung: Inline-Formatierung ja, Bild und Skript-URL nein');
+    T::same('<i>Warnstufe 3</i>', $item['causeAuthority'], 'Bewertung der Behörde mit Inline-Formatierung');
+    T::same(['CVE-2026-12345', 'CVE-2025-1234567'], $item['cves'], 'nur gültige CVE-Kennungen, großgeschrieben, ohne Doppelte');
+    T::same(['9.8', 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H', true, 'KB5034441'], [$item['cvss'], $item['cvssVector'], $item['exploited'], $item['fixedIn']], 'CVSS (Komma als Dezimalzeichen), Vektor, Ausnutzung, Patch');
+    T::same([['label' => 'Status', 'url' => 'https://status.example.org'], ['label' => 'Intern', 'url' => '/status']], $item['links'], 'Links: Skript-URL und protokollrelative URL verworfen');
+    T::same(1, count($item['updates']), 'Verlauf: leere Meldungen und Nicht-Arrays verworfen');
+    T::check($item['updates'][0]['status'] === 'identified' && str_contains($item['updates'][0]['text'], '<b>gefunden</b>') && !str_contains($item['updates'][0]['text'], 'script'), 'Verlauf: Status und bereinigter Text');
+
+    $odd = $block::sanitize(['items' => [
+        ['title' => 'A', 'start' => '2026-02-30T10:00', 'end' => '2026-12-13T25:00', 'cvss' => '11', 'cvssVector' => 'AV:N"><script>'],
+        ['title' => 'B', 'start' => '2026-12-13', 'status' => 'bogus', 'type' => 'bogus', 'severity' => 'bogus', 'environment' => 'mars', 'exploited' => 'ja'],
+        ['title' => '', 'impact' => '<br>&nbsp;'],
+        'kein Array',
+    ]])['items'];
+    T::same(2, count($odd), 'leere Vorfälle und Nicht-Arrays werden verworfen');
+    T::same(['', '2026-12-13', '', ''], [$odd[0]['start'], $odd[0]['end'], $odd[0]['cvss'], $odd[0]['cvssVector']], 'ungültiges Datum leer, ungültige Uhrzeit fällt auf das Datum zurück, CVSS über 10 und fremder Vektor verworfen');
+    T::same(['2026-12-13', 'investigating', 'outage', 'medium', '', false], [$odd[1]['start'], $odd[1]['status'], $odd[1]['type'], $odd[1]['severity'], $odd[1]['environment'], $odd[1]['exploited']], 'nur Datum bleibt, unbekannte Auswahlwerte fallen zurück');
+
+    $long = $block::sanitize(['items' => [['title' => 'X', 'impact' => '<b>' . str_repeat('ä', 5000) . '</b>']]])['items'][0]['impact'];
+    T::check(mb_strlen($long) <= 4000 && !str_contains($long, '<'), 'zu langer Text wird als reiner Text gekürzt');
+});
+
+T::run('Vorfallsanzeige: Ausgabe', static function (): void {
+    $block = \CMS\Services\Incident\IncidentBlock::class;
+
+    T::same('', $block::render(['items' => []]), 'ohne Einträge im Frontend keine Ausgabe');
+    T::check(str_contains($block::render(['items' => []], [], ['mode' => 'preview']), 'cms-incidents-notice'), 'Vorschau zeigt einen Hinweis');
+    T::check(!$block::assetsNeeded(), 'ohne gerenderte Vorfallsanzeige keine Frontend-Assets');
+
+    $html = $block::render([
+        'title' => 'Störungen "M365" & mehr',
+        'provider' => 'Microsoft',
+        'layout' => 'cards',
+        'items' => [
+            ['title' => 'Alt', 'start' => '2026-07-01', 'type' => 'vulnerability', 'severity' => 'critical', 'environment' => 'onprem', 'status' => 'investigating',
+                'cves' => ['CVE-2026-1234'], 'cvss' => '9.8', 'exploited' => true, 'authority' => 'BSI'],
+            ['title' => 'Neu', 'start' => '2026-12-13T08:30', 'end' => '2026-12-14T11:45', 'status' => 'resolved', 'severity' => 'high', 'environment' => 'cloud',
+                'services' => ['Exchange Online'], 'impact' => 'Mails <b>verzögert</b>', 'causeVendor' => 'Konfiguration', 'causeAuthority' => 'Bewertung', 'authority' => 'CISA',
+                'links' => [['label' => 'Status', 'url' => 'https://status.example.org']],
+                'updates' => [['time' => '2026-12-13T09:00', 'status' => 'identified', 'text' => 'Ursache gefunden']]],
+            ['title' => 'Sommer', 'start' => '2026-07-15T10:00', 'end' => '2026-07-15T10:20', 'type' => 'maintenance', 'severity' => 'info', 'status' => 'scheduled'],
+        ],
+    ]);
+    T::check($block::assetsNeeded(), 'gerenderte Vorfallsanzeige fordert Frontend-Assets an');
+    T::check(!str_contains($html, 'style='), 'keine style-Attribute (CSP)');
+    T::check(str_contains($html, 'cms-incidents--cards') && str_contains($html, 'data-cms-incidents-filter="1"'), 'Layout als Klasse, Filter angefordert');
+    T::check(str_contains($html, 'Störungen &quot;M365&quot; &amp; mehr') && str_contains($html, 'aria-labelledby="'), 'Überschrift escaped und als Name der Region');
+    T::check(str_contains($html, '<span class="cms-incidents__provider-label">Anbieter:</span> Microsoft'), 'Anbieter');
+    preg_match_all('/<h4 class="cms-incidents__heading"[^>]*>([^<]+)</', $html, $headings);
+    T::same(['Neu', 'Sommer', 'Alt'], $headings[1], 'standardmäßig neueste zuerst');
+    T::check(str_contains($html, '<time class="cms-incidents__start" datetime="2026-12-13T08:30+01:00">13.12.2026, 08:30 Uhr</time>'), 'Beginn mit Offset im Winter (MEZ)');
+    T::check(str_contains($html, 'datetime="2026-07-15T10:00+02:00"') && str_contains($html, '<span class="cms-incidents__zone">MESZ</span>'), 'Sommerzeit: Offset +02:00 und MESZ');
+    T::check(str_contains($html, 'Dauer: 1 Tg. 3 Std. 15 Min.') && str_contains($html, 'Dauer: 20 Min.'), 'Dauer über Tage und in Minuten');
+    T::check(str_contains($html, '<time class="cms-incidents__start" datetime="2026-07-01">01.07.2026</time>') && str_contains($html, '<span class="cms-incidents__open">andauernd</span>'), 'nur Datum, ohne Ende: andauernd');
+    T::check(str_contains($html, 'cms-incidents__badge--severity-critical">Kritisch</span>') && str_contains($html, 'cms-incidents__badge--exploited">Aktiv ausgenutzt</span>'), 'Schweregrad und aktive Ausnutzung');
+    T::check(str_contains($html, '>Sicherheitslücke</span>') && str_contains($html, '>On-Premises</span>') && str_contains($html, '>Cloud</span>') && str_contains($html, '>Wartung</span>') && str_contains($html, '>Geplant</span>'), 'Art, Betrieb und Status als Kennzeichnung');
+    T::check(str_contains($html, 'href="https://www.cve.org/CVERecord?id=CVE-2026-1234" target="_blank" rel="noopener noreferrer">CVE-2026-1234'), 'CVE verlinkt auf cve.org in neuem Tab');
+    T::check(str_contains($html, 'cms-incidents__cvss--critical">9.8 <span class="cms-incidents__cvss-rating">(kritisch)</span>'), 'CVSS mit Einstufung');
+    T::check(str_contains($html, '<dt>Bewertung laut Behörde (CISA)</dt><dd>Bewertung</dd>') && str_contains($html, '<dt>Behörde</dt><dd>BSI</dd>'), 'Behörde mit und ohne Bewertung');
+    T::check(str_contains($html, '<dt>Ursache laut Hersteller</dt><dd>Konfiguration</dd>') && str_contains($html, 'Mails <b>verzögert</b>'), 'Ursache laut Hersteller und Auswirkung');
+    T::check(str_contains($html, '<details class="cms-incidents__updates">') && str_contains($html, 'Ursache erkannt</span>'), 'Verlauf als aufklappbare Liste');
+    T::check(str_contains($html, 'href="https://status.example.org" target="_blank" rel="noopener noreferrer">Status'), 'externer Link in neuem Tab');
+    T::check(str_contains($html, 'data-active="1"') && str_contains($html, 'data-active="0"') && str_contains($html, 'cms-incidents__item--active'), 'offene und abgeschlossene Vorfälle unterscheidbar');
+
+    $asc = $block::render(['order' => 'asc', 'timezone' => 'UTC', 'showFilter' => false, 'items' => [['title' => 'B', 'start' => '2026-12-02T10:00'], ['title' => 'A', 'start' => '2026-12-01T10:00'], ['title' => 'Ohne']]]);
+    preg_match_all('/<h4 class="cms-incidents__heading"[^>]*>([^<]+)</', $asc, $ascHeadings);
+    T::same(['A', 'B', 'Ohne'], $ascHeadings[1], 'älteste zuerst, ohne Beginn am Ende');
+    T::check(str_contains($asc, 'datetime="2026-12-01T10:00+00:00"') && str_contains($asc, '>UTC</span>') && !str_contains($asc, 'data-cms-incidents-filter'), 'UTC und Filter abgeschaltet');
+    $manual = $block::render(['order' => 'manual', 'items' => [['title' => 'B', 'start' => '2026-12-02'], ['title' => 'A', 'start' => '2026-12-01']]]);
+    preg_match_all('/<h4 class="cms-incidents__heading"[^>]*>([^<]+)</', $manual, $manualHeadings);
+    T::same(['B', 'A'], $manualHeadings[1], 'Reihenfolge im Editor');
+
+    T::same('', $block::duration('2026-12-13T10:00', '2026-12-13T09:00'), 'Ende vor Beginn: keine Dauer');
+    T::same('', $block::duration('2026-12-13', '2026-12-14'), 'ohne Uhrzeit keine Dauer');
+    T::same('2 h 5 min', $block::duration('2026-12-13T10:00', '2026-12-13T12:05', 'UTC', 'en'), 'englische Dauer');
+    T::same(['', 'none', 'low', 'medium', 'high', 'critical'], array_map([$block, 'cvssRating'], ['', '0.0', '3.9', '4.0', '8.9', '9.0']), 'CVSS-Einstufung nach den Grenzen von FIRST');
+    T::same('', $block::normalizeDateTime('1969-12-31'), 'Jahre vor 1970 werden verworfen');
+});
+
+T::run('Vorfallsanzeige: Registrierung und Assets', static function (): void {
+    \CMS\Services\FeatureHooks\IncidentHooks::register();
+    T::check(EditorJsBlockRegistry::has('incidents'), 'Block „incidents“ ist registriert');
+    T::same('Vorfallsanzeige', EditorJsBlockRegistry::label('incidents'), 'Bezeichnung für Revisionen');
+    T::check(in_array('js/editor-blocks/incident-block.js', EditorJsBlockRegistry::scripts(), true), 'Tool-Skript wird im Editor geladen');
+    foreach (['js/editor-blocks/incident-block.js', 'js/incidents.js', 'css/incidents.css', 'css/incidents-editor.css'] as $asset) {
+        T::check(is_file(ABSPATH . 'assets/' . $asset), 'Asset ' . $asset . ' vorhanden');
+    }
+    $tool = (string) file_get_contents(ABSPATH . 'assets/js/editor-blocks/incident-block.js');
+    T::check(str_contains($tool, 'var MAX_ITEMS = 50;') && str_contains($tool, "name: 'incidents'"), 'Editor-Tool: 50 Vorfälle und Name');
+    foreach (\CMS\Services\Incident\IncidentBlock::TYPES as $type) {
+        T::check(str_contains($tool, "['" . $type . "', "), 'Editor bietet die Art „' . $type . '“ an');
+    }
+    foreach (array_merge(\CMS\Services\Incident\IncidentBlock::STATUSES, \CMS\Services\Incident\IncidentBlock::SEVERITIES, \CMS\Services\Incident\IncidentBlock::LAYOUTS) as $value) {
+        T::check(str_contains($tool, "['" . $value . "', "), 'Editor bietet „' . $value . '“ an');
+    }
+    $css = (string) file_get_contents(ABSPATH . 'assets/css/incidents.css');
+    foreach (['timeline', 'compact', 'cards'] as $layout) {
+        T::check(str_contains($css, '.cms-incidents--' . $layout . ' '), 'incidents.css gestaltet „' . $layout . '“');
+    }
+    foreach (\CMS\Services\Incident\IncidentBlock::SEVERITIES as $severity) {
+        T::check(str_contains($css, '.cms-incidents__item--severity-' . $severity . ' '), 'incidents.css färbt den Schweregrad „' . $severity . '“');
+    }
+    T::check(str_contains($css, '.cms-incidents__item[hidden]'), 'gefilterte Vorfälle bleiben ausgeblendet');
+    $hooks = (string) file_get_contents(ABSPATH . 'core/Services/FeatureHooks/Registry.php');
+    T::check(str_contains($hooks, 'IncidentHooks::class'), 'Funktionsbereich ist in der Hook-Registry eingetragen');
+    $seo = (string) file_get_contents(ABSPATH . 'assets/js/admin-seo-editor.js');
+    T::check(str_contains($seo, "case 'incidents':"), 'SEO-Analyse liest die Texte der Vorfallsanzeige');
+});
+
 T::run('Blockauswahl des Editors', static function (): void {
     // Die Auswahl im Beitrags-/Seiteneditor ist eine feste Liste; Core-Blöcke müssen dort eingetragen sein.
     $source = (string) file_get_contents(ABSPATH . 'assets/js/admin-content-editor.js');
     T::check(str_contains($source, "block: 'download'"), 'Download steht in der Blockauswahl');
     T::check(str_contains($source, "block: 'form'"), 'Formular steht in der Blockauswahl');
     T::check(str_contains($source, "block: 'timeline'"), 'Zeitleiste steht in der Blockauswahl');
+    T::check(str_contains($source, "block: 'incidents'"), 'Vorfallsanzeige steht in der Blockauswahl');
 });
 
 T::finish();

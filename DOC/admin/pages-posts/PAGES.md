@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Seiten
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.22 | **Status:** Stable
+> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
 > **Route:** `/admin/pages` | **Capability:** `manage_pages` | **CSRF-Aktion:** `admin_pages`
 
 ## English (summary)
@@ -104,6 +104,7 @@ Bei `ThemeManager::render('page', …)` löst der neue `PageTemplateService` die
 - **Statuswechsel:** Jeder Statuswechsel beim Speichern, Freigeben oder per Sammelaktion löst `cms_content_status_changed` (`$type, $id, $from, $to, $userId`) aus; daraus entstehen die Webhook-Ereignisse `content.published` und `content.submitted` ([../system-settings/WEBHOOKS.md](../system-settings/WEBHOOKS.md)).
 - **Block „Vorlagen“:** Seiten können wiederverwendbare Bausteine einbinden ([BLOCK-TEMPLATES.md](BLOCK-TEMPLATES.md)).
 - **Block „Zeitleiste“:** Chronologie mit bis zu 25 Einträgen (Jahr/Monat, Text, Bild oder Video) und Hover-Effekten ([TIMELINE.md](TIMELINE.md)).
+- **Block „Vorfallsanzeige“:** Zeitstrahl für Störungen, Ausfälle, Sicherheitslücken, Wartungen und Updates eines Anbieters (Cloud, On-Premises, hybrid) mit Zeitraum, Schweregrad, Status, betroffenen Diensten, Ursache laut Hersteller und Behörde, CVE/CVSS, Links und Verlauf; Filter im Frontend ([INCIDENTS.md](INCIDENTS.md)).
 
 ### Fehlerbilder
 

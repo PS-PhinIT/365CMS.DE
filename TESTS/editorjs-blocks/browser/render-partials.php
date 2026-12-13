@@ -6,6 +6,8 @@
  *   php render-partials.php page                             HTML-Seite mit allen vier Templates
  *   php render-partials.php timeline '<Blockdaten als JSON>' HTML einer Zeitleiste (Editor-Vorschau)
  *   php render-partials.php timeline-page                    HTML-Seite mit den drei Zeitleisten-Layouts (Frontend)
+ *   php render-partials.php incidents '<Blockdaten als JSON>' HTML einer Vorfallsanzeige (Editor-Vorschau)
+ *   php render-partials.php incidents-page                   HTML-Seite mit den drei Layouts der Vorfallsanzeige (Frontend)
  */
 
 declare(strict_types=1);
@@ -100,6 +102,36 @@ function renderBlock(array $data): string
 
 if (($argv[1] ?? '') === 'timeline') {
     echo \CMS\Services\Timeline\TimelineBlock::render((array) json_decode((string) ($argv[2] ?? '{}'), true), [], ['mode' => 'preview']);
+    exit;
+}
+
+if (($argv[1] ?? '') === 'incidents') {
+    echo \CMS\Services\Incident\IncidentBlock::render((array) json_decode((string) ($argv[2] ?? '{}'), true), [], ['mode' => 'preview']);
+    exit;
+}
+
+if (($argv[1] ?? '') === 'incidents-page') {
+    $incidents = [
+        ['title' => 'Exchange Online: verzögerte Zustellung', 'start' => '2026-12-13T08:30', 'end' => '2026-12-13T11:45', 'status' => 'resolved', 'type' => 'outage', 'severity' => 'high', 'environment' => 'cloud',
+            'services' => ['Exchange Online', 'Outlook im Web'], 'regions' => 'EU', 'reference' => 'EX123456',
+            'impact' => 'E-Mails kamen mit bis zu <b>3 Stunden</b> Verzögerung an.', 'causeVendor' => 'Fehlerhafte Konfigurationsänderung an der Transportinfrastruktur.',
+            'workaround' => 'Keiner nötig; die Warteschlangen wurden abgearbeitet.', 'links' => [['label' => 'Statusseite', 'url' => 'https://status.example.org']],
+            'updates' => [['time' => '2026-12-13T09:05', 'status' => 'identified', 'text' => 'Ursache gefunden, Rücknahme läuft.'], ['time' => '2026-12-13T11:45', 'status' => 'resolved', 'text' => 'Alle Nachrichten zugestellt.']]],
+        ['title' => 'Exchange Server: Remotecodeausführung', 'start' => '2026-12-10', 'status' => 'identified', 'type' => 'vulnerability', 'severity' => 'critical', 'environment' => 'onprem',
+            'services' => ['Exchange Server 2019', 'Exchange Server SE'], 'cves' => ['CVE-2026-21345'], 'cvss' => '9.8', 'cvssVector' => 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H', 'exploited' => true,
+            'authority' => 'BSI', 'causeAuthority' => 'IT-Sicherheitswarnung, Bedrohungslage <b>2 / Orange</b>.', 'causeVendor' => 'Fehlende Prüfung serialisierter Daten.', 'fixedIn' => 'SU Dezember 2026',
+            'links' => [['label' => 'Advisory', 'url' => 'https://msrc.example.org/CVE-2026-21345']]],
+        ['title' => 'Teams: geplante Wartung', 'start' => '2026-12-20T22:00', 'end' => '2026-12-21T02:00', 'status' => 'scheduled', 'type' => 'maintenance', 'severity' => 'info', 'environment' => 'cloud', 'services' => ['Microsoft Teams']],
+        ['title' => 'Entra ID: Anmeldungen langsam', 'start' => '2026-07-14T07:10', 'end' => '2026-07-14T07:55', 'status' => 'resolved', 'type' => 'degradation', 'severity' => 'medium', 'environment' => 'hybrid', 'services' => ['Entra ID', 'Entra Connect']],
+    ];
+    echo '<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Vorfallsanzeige</title>'
+        . '<link rel="stylesheet" href="/assets/css/editorjs-content.css"><link rel="stylesheet" href="/assets/css/incidents.css">'
+        . '<style>body{font-family:system-ui,sans-serif;background:#f7f6f2;color:#1a1a18;max-width:1040px;margin:0 auto;padding:2rem 1rem}h2.demo{font-size:.85rem;text-transform:uppercase;letter-spacing:.08em;color:#6b6b65;margin:3rem 0 0}</style></head><body>';
+    foreach (['timeline', 'compact', 'cards'] as $layout) {
+        echo '<h2 class="demo" data-demo="' . $layout . '">' . $layout . '</h2>';
+        echo \CMS\Services\Incident\IncidentBlock::render(['title' => 'Störungen und Sicherheitsmeldungen', 'provider' => 'Microsoft 365', 'layout' => $layout, 'items' => $incidents]);
+    }
+    echo '<script src="/assets/js/incidents.js" defer></script></body></html>';
     exit;
 }
 

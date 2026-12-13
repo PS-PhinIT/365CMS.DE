@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Freigabe (Vier-Augen-Prinzip)
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.22 | **Status:** veröffentlicht
+> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** veröffentlicht
 > **Routen:** `/admin/posts`, `/admin/pages` (Aktion `workflow`), `/preview/<token>` (öffentlich) | **Einstellung:** *Einstellungen → Beiträge & Sites → Standard beim Speichern*
 
 ## English (summary)

@@ -336,6 +336,28 @@
                     }
                 });
                 break;
+            case 'incidents':
+                ['title', 'provider'].forEach(function (key) {
+                    if (typeof data[key] === 'string') {
+                        collectHtmlAnalysis(data[key], analysis, true);
+                    }
+                });
+                (Array.isArray(data.items) ? data.items : []).forEach(function (item) {
+                    if (!item || typeof item !== 'object') {
+                        return;
+                    }
+                    ['title', 'impact', 'causeVendor', 'causeAuthority', 'workaround'].forEach(function (key) {
+                        if (typeof item[key] === 'string') {
+                            collectHtmlAnalysis(item[key], analysis, true);
+                        }
+                    });
+                    (Array.isArray(item.updates) ? item.updates : []).forEach(function (update) {
+                        if (update && typeof update.text === 'string') {
+                            collectHtmlAnalysis(update.text, analysis, true);
+                        }
+                    });
+                });
+                break;
             case 'carousel':
                 (Array.isArray(data.items) ? data.items : (Array.isArray(data) ? data : [])).forEach(function (item) {
                     collectImageAnalysis(item, analysis);

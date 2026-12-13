@@ -9,6 +9,7 @@
  *                            `&manage=0` das fehlende Recht „Downloads verwalten“,
  * - /layouts                 die vier Download-Templates mit Beispieldaten,
  * - /timeline                die drei Zeitleisten-Layouts (Frontend-Renderer, timeline.css/.js),
+ * - /incidents               die drei Layouts der Vorfallsanzeige (Frontend-Renderer, incidents.css/.js),
  * - /api/media               Attrappe für Mediathek (list_images) und Bild-Upload (upload_image),
  * - /uploads/demo-N.svg      Beispielbilder,
  * - /admin/post-editor-api   Attrappe der Editor-API (Token, Suche, Upload, Formularliste, Vorschau).
@@ -43,7 +44,7 @@ function editorPage(type, withBlocks) {
         : { form: 'postForm', input: 'contentInput', plain: 'postPlainEditorDe', wrap: 'postPlainEditorWrapDe' };
     const scripts = editorJsFiles().map((file) => 'editorjs/' + file);
     if (withBlocks) {
-        scripts.push('js/editor-blocks/block-preview.js', 'js/editor-blocks/download-block.js', 'js/editor-blocks/form-block.js', 'js/editor-blocks/timeline-block.js');
+        scripts.push('js/editor-blocks/block-preview.js', 'js/editor-blocks/download-block.js', 'js/editor-blocks/form-block.js', 'js/editor-blocks/timeline-block.js', 'js/editor-blocks/incident-block.js');
     }
     scripts.push('js/editor-init.js', 'js/admin-content-editor.js');
     const editorConfig = {
@@ -148,6 +149,11 @@ function create(state) {
             response.end(execFileSync('php', [path.join(__dirname, 'render-partials.php'), 'timeline-page'], { encoding: 'utf8' }));
             return;
         }
+        if (url.pathname === '/incidents') {
+            response.writeHead(200, { 'Content-Type': 'text/html; charset=UTF-8' });
+            response.end(execFileSync('php', [path.join(__dirname, 'render-partials.php'), 'incidents-page'], { encoding: 'utf8' }));
+            return;
+        }
         if (url.pathname === '/api/media') {
             const action = url.searchParams.get('action') || '';
             state.requests.push('media ' + action);
@@ -218,6 +224,9 @@ function create(state) {
                     const type = params.get('type');
                     const data = JSON.parse(params.get('data') || '{}');
                     state.lastPreview = { type: type, data: data };
+                    if (type === 'incidents') {
+                        return json(200, { success: true, html: execFileSync('php', [path.join(__dirname, 'render-partials.php'), 'incidents', JSON.stringify(data)], { encoding: 'utf8' }) });
+                    }
                     if (type === 'timeline') {
                         return json(200, { success: true, html: execFileSync('php', [path.join(__dirname, 'render-partials.php'), 'timeline', JSON.stringify(data)], { encoding: 'utf8' }) });
                     }

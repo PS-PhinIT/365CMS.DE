@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Inhaltsverzeichnis (TOC)
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.22 | **Status:** Stable
+> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
 > **Route:** `/admin/table-of-contents` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_toc`
 
 ## English (summary)

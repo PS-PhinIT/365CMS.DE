@@ -30,6 +30,7 @@ final class Registry
         NewsletterHooks::class,
         FormHooks::class,
         TimelineHooks::class,
+        IncidentHooks::class,
         TrashHooks::class,
         SystemFeatureHooks::class,
         EditorialCalendarHooks::class,
