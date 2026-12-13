@@ -2,7 +2,7 @@
 
 Alle nennenswerten Änderungen an 365CMS stehen in dieser Datei, die neueste Version zuerst.
 
-Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzugefügt, Geändert, Veraltet, Entfernt, Behoben und Sicherheit, soweit es dort etwas zu melden gibt. Die Versionsnummern orientieren sich an Semantic Versioning (Major.Minor.Patch), das Datum steht im Format JJJJ-MM-TT. Die Reihen 0.5 bis 2.9 sind je Minor-Version zusammengefasst, weil dort oft mehrere hundert Patch-Versionen an wenigen Tagen erschienen.
+Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzugefügt, Geändert, Veraltet, Entfernt, Behoben und Sicherheit, soweit es dort etwas zu melden gibt. Die Versionsnummern orientieren sich an Semantic Versioning (Major.Minor.Patch), das Datum steht im Format JJJJ-MM-TT. Die Vorversionen 0.5 bis 0.9 stehen in einem gemeinsamen Abschnitt. Die Reihen 1.0 bis 3.5 sind je Minor-Version zusammengefasst, weil dort oft Dutzende bis mehrere hundert Patch-Versionen in kurzer Zeit erschienen. Ab 4.0 steht jede Version einzeln.
 
 ## [Unreleased]
 
@@ -11,7 +11,7 @@ Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzu
 Dokumentations-Release. Am Funktionsumfang und an der Datenbank ändert sich nichts.
 
 ### Geändert
-- Changelog: Neu gegliedert nach „Keep a Changelog“, mit ISO-Datum je Version und ohne Verweise auf andere Dokumente. Die zuvor ausgelagerte Historie von 0.5 bis 2.9 steht wieder hier, je Versionsreihe zusammengefasst.
+- Changelog: Neu gegliedert nach „Keep a Changelog“, mit ISO-Datum je Version und ohne Verweise auf andere Dokumente. Die zuvor ausgelagerte Historie steht wieder hier: die Vorversionen 0.5 bis 0.9 in einem gemeinsamen Abschnitt, die Reihen 1.0 bis 3.5 je Minor-Version zusammengefasst, ab 4.0 jede Version einzeln. Die Versionen 4.2.1 bis 4.2.20 tragen das Datum, an dem ihr Pull Request gemergt wurde.
 - README: Neu aufgebaut mit Überblick, Funktionen, Voraussetzungen, Schnellstart, Update, Projektstruktur und Hinweisen zu Themes, Plugins und Sicherheitsmeldungen. Badges zeigen Datenbankschema v27 und verlinken auf die richtigen Ziele.
 - Dokumentation: Alle Seiten mit dem Code von 4.2.23 abgeglichen. Menüpfade, Standardwerte, Grenzwerte und Cache-Zeiten korrigiert, fehlende Funktionen aus 4.1 und 4.2 ergänzt (unter anderem Papierkorb, Zeitleiste, Vorfallsanzeige, Rechtstexte im Block-Editor, unsignierte Update-Pakete, Löschfristen) und defekte Links repariert.
 
@@ -45,9 +45,9 @@ Dieses Release enthält die Versionen 4.2.1 bis 4.2.20; ein Update von 4.2.0 bri
 ### Geändert
 - Mitgeliefert werden Theme `cms-default` 1.1.1 (Änderungen aus 4.2.12 bis 4.2.14) und Plugin `cms-importer` 3.1.1 (Änderungen aus 4.2.13).
 
-## [4.2.20] - 2026-12-13
+## [4.2.20] - 2026-12-08
 
-Ausgeliefert mit 4.2.21.
+Ausgeliefert mit 4.2.21 am 2026-12-13.
 
 ### Behoben
 - Mail-Warteschlange: Ein Job, dessen Versand den Worker hart abbrach (Speicher- oder Zeitlimit, etwa bei großem Anhang), wurde nach Ablauf der Sperre immer wieder freigegeben und brach jeden Lauf an derselben Stelle ab. Hat er keine Versuche mehr, gilt er jetzt als endgültig fehlgeschlagen (`stale_lock`).
@@ -58,16 +58,16 @@ Ausgeliefert mit 4.2.21.
 - CSV-Exporte: Formulareinsendungen, Newsletter-Abonnenten und Download-Statistik prüften nur das erste Zeichen auf Formelzeichen; führende Leerzeichen und Vollbreiten-Zeichen (`＝＋－＠`) kamen durch. Alle drei nutzen jetzt den Formelschutz der übrigen Exporte (Tabulator als Präfix statt `'`).
 - Logging: Das Log maskiert auch zusammengesetzte Namen wie `client_secret=`, `access_token=` und `secret_key=` sowie Geheimnisse in JSON-Schreibweise.
 
-## [4.2.19] - 2026-12-13
+## [4.2.19] - 2026-12-08
 
-Ausgeliefert mit 4.2.21.
+Ausgeliefert mit 4.2.21 am 2026-12-13.
 
 ### Behoben
 - KI: Gleichzeitige Anfragen brachen auf MariaDB und MySQL mit Deadlock ab, obwohl das Kontingent frei war (bei 8 parallelen Benutzern scheiterten 55 bis 62 von 80 Anfragen). Zählerzeilen entstehen jetzt unter exklusiver Sperre, nach einem Deadlock wird die Reservierung kurz wiederholt.
 
-## [4.2.18] - 2026-12-13
+## [4.2.18] - 2026-12-08
 
-Ausgeliefert mit 4.2.21.
+Ausgeliefert mit 4.2.21 am 2026-12-13.
 
 ### Behoben
 - Backup: Wiederherstellungen in einer anderen Zeitzone der Datenbanksitzung (Zeitumstellung, Umzug) verschoben alle `TIMESTAMP`-Werte. Der Dump wird jetzt in UTC geschrieben.
@@ -83,9 +83,9 @@ Ausgeliefert mit 4.2.21.
 - Monitoring: Die Sicherheitsalarm-Mail kürzte komprimierte IPv6-Adressen wie `2001:db8::1` nicht. Sie werden jetzt auf 48 Bit gekürzt.
 - Diagnosebericht: Der Bericht für den Support enthielt E-Mail-Adressen und volle Client-IPs aus Logzeilen. Adressen erscheinen jetzt nur mit Domain, IPs gekürzt (IPv4 ohne letztes Oktett, IPv6 auf 48 Bit).
 
-## [4.2.17] - 2026-12-13
+## [4.2.17] - 2026-12-08
 
-Ausgeliefert mit 4.2.21.
+Ausgeliefert mit 4.2.21 am 2026-12-13.
 
 ### Hinzugefügt
 - Rechtstexte: Alle Rechtstexte unter `/admin/legal-sites` werden im Block-Editor (Editor.js) bearbeitet und als JSON gespeichert. Vorhandenes HTML wird verlustfrei umgewandelt.
@@ -115,9 +115,9 @@ Ausgeliefert mit 4.2.21.
 - Auskunft: Selbst- und Admin-Auskunft enthalten jetzt auch die KI-Nutzung (Kontingent-Zähler).
 - Löschfristen: Das Sicherheitsprotokoll (IP und Browserkennung abgewiesener Anfragen) wurde nur bei eingeschalteter Firewall gelöscht. Die neue Regel `security_log` löscht täglich nach 7 Tagen (änderbar über `cms_data_retention_days`).
 
-## [4.2.16] - 2026-12-13
+## [4.2.16] - 2026-12-08
 
-Ausgeliefert mit 4.2.21.
+Ausgeliefert mit 4.2.21 am 2026-12-13.
 
 ### Hinzugefügt
 - Lizenzen: Das Paket enthält eine Liste aller 95 eingebundenen Fremdkomponenten mit Lizenz und Fundort des Lizenztexts. Fehlende Lizenztexte (u. a. HTMLPurifier, `poliander/cron`, Editor.js mit 27 Tools, Tabler, Bootstrap, Popper, DejaVu-Schriften) liegen jetzt bei.
@@ -135,9 +135,9 @@ Ausgeliefert mit 4.2.21.
 - Bibliotheken: DOMPurify von 3.4.17 auf 3.5.0 (CVE-2026-144292, CVE-2026-140391) und `symfony/serializer` von 8.1.11 auf 8.1.12 (CVE-2026-133761, CVE-2026-133752) aktualisiert.
 - Bibliotheken: Carbon auf 3.15.2 aktualisiert (CVE-2026-141398, CVE-2026-140253). Lange Eingaben an `isoFormat()`, `translatedFormat()` und `CarbonInterval::fromString()` brauchten quadratische Rechenzeit; 365CMS übergibt solche Eingaben nicht.
 
-## [4.2.15] - 2026-12-13
+## [4.2.15] - 2026-12-08
 
-Ausgeliefert mit 4.2.21.
+Ausgeliefert mit 4.2.21 am 2026-12-13.
 
 ### Geändert
 - Logging: `error.log` wird täglich rotiert und unterliegt der Löschfrist. `LOG_LEVEL` wird unabhängig von Groß- und Kleinschreibung ausgewertet.
@@ -152,9 +152,9 @@ Ausgeliefert mit 4.2.21.
 - Anmeldung: Meldungen der Ratenbegrenzung bei Passwort-Reset, E-Mail-Bestätigung und E-Mail-Änderung schrieben die volle IP-Adresse in die Logdateien. Sie wird jetzt gekürzt; volle Adressen stehen nur noch im Sicherheitsprotokoll (7 Tage) und im Audit-Log.
 - Logging: IPv6-Adressen in Warnmails und im Performance-Audit werden gekürzt.
 
-## [4.2.14] - 2026-12-13
+## [4.2.14] - 2026-12-08
 
-Ausgeliefert mit 4.2.21.
+Ausgeliefert mit 4.2.21 am 2026-12-13.
 
 ### Behoben
 - Barrierefreiheit: Hilfstexte und helle Abzeichen in Admin, Mitgliederbereich und Theme erreichten nur 1,8:1 bis 4,4:1 (151 Stellen auf 25 Seiten). Sie erreichen jetzt 4,5:1; die Tokens `--color-text-secondary` und `--color-text-tertiary` sind jetzt definiert.
@@ -170,9 +170,9 @@ Ausgeliefert mit 4.2.21.
 - Downloads, Wissensdatenbank, Community: Kontrast verbessert, Linknamen nennen die Dateigröße, leere Tooltips sind ausgeblendet, kein zweites `main`-Element mehr, Umbruch bei 320 px ohne seitliches Scrollen.
 - Community: Die Pfeilknöpfe der Editor-Werkzeugleiste haben einen Namen, der Melde- und Moderationsdialog ist über seine Überschrift benannt. Die Beitragsaktionen übernehmen nicht mehr die dunkle Fußgestaltung des Themes.
 
-## [4.2.13] - 2026-12-13
+## [4.2.13] - 2026-12-08
 
-Ausgeliefert mit 4.2.21.
+Ausgeliefert mit 4.2.21 am 2026-12-13.
 
 ### Hinzugefügt
 - Einstellungen: Kontaktangaben lassen sich unter „Einstellungen › Allgemein“ pflegen.
@@ -185,9 +185,9 @@ Ausgeliefert mit 4.2.21.
 ### Behoben
 - Performance: Die Performance-Seite speichert die Einstellungen für WebP und EXIF wieder.
 
-## [4.2.12] - 2026-12-13
+## [4.2.12] - 2026-12-08
 
-Ausgeliefert mit 4.2.21.
+Ausgeliefert mit 4.2.21 am 2026-12-13.
 
 ### Geändert
 - Mail-Warteschlange: Die Wartezeit zwischen Versuchen verdoppelt sich je Versuch, höchstens auf einen Tag.
@@ -215,9 +215,9 @@ Ausgeliefert mit 4.2.21.
 - **Achtung:** Eigene Themes müssen das Feld `comment_started_at` signiert ausgeben (`FormSpamGuard::timestampToken('comment-post|<id>')`), sonst werden Kommentare abgewiesen.
 - PDF: Die öffentliche PDF-Ansicht erzeugt höchstens zwei PDFs gleichzeitig, sonst antwortet sie mit 503 und `Retry-After`. Inhalte über 300 KB gehen nicht mehr durch Dompdf, erzeugte PDFs kommen aus dem Cache.
 
-## [4.2.11] - 2026-12-13
+## [4.2.11] - 2026-12-08
 
-Ausgeliefert mit 4.2.21.
+Ausgeliefert mit 4.2.21 am 2026-12-13.
 
 ### Hinzugefügt
 - Community: Bilder eigener Anhänge erscheinen im visuellen Editor; Hochladen, „Einfügen“ und „Verwerfen“ wirken dort direkt. Fremde Bilder entfallen, Anhänge ohne Leserecht halten den Text in der Markdown-Ansicht.
@@ -240,9 +240,9 @@ Ausgeliefert mit 4.2.21.
 - Community: „Neues Thema“ verrät Gästen nicht mehr, ob ein privates oder verborgenes Forum existiert (404 statt 401).
 - Community: Das Bearbeitungsformular zeigt Moderatoren keine Zitate aus Foren, die sie nicht lesen dürfen. Solche Beiträge bearbeiten nur Autor und Leseberechtigte.
 
-## [4.2.10] - 2026-12-13
+## [4.2.10] - 2026-12-08
 
-Ausgeliefert mit 4.2.21.
+Ausgeliefert mit 4.2.21 am 2026-12-13.
 
 ### Geändert
 - Community: Forenliste, erster ungelesener Beitrag und Kandidatensuche geben ihren Index vor, die Listen „aktiv“ und „unbeantwortet“ lesen in zwei Schritten. Blättern liest auf MySQL 8.0 und MariaDB nur noch die angezeigte Seite.
@@ -257,9 +257,9 @@ Ausgeliefert mit 4.2.21.
 - Datenbank: Die Zeitzone der Sitzung folgt einer Zeitumstellung während der Laufzeit. Zonen über +13:00 nutzen die benannte Zone oder den nächsten zulässigen Versatz.
 - Datenbank: Nach `wait_timeout` oder einem Verbindungsabbruch baut das CMS die Verbindung außerhalb von Transaktionen neu auf (Cron, Warteschlange).
 
-## [4.2.9] - 2026-12-13
+## [4.2.9] - 2026-12-08
 
-Ausgeliefert mit 4.2.21.
+Ausgeliefert mit 4.2.21 am 2026-12-13.
 
 ### Hinzugefügt
 - Updates: Core-Update-Pakete können mit Ed25519 signiert werden. Die Signatur wird vor dem Entpacken gegen Vertrauensanker geprüft (ergänzbar per `CMS_UPDATE_TRUST_ANCHORS`) und in Vorabprüfung und Audit-Log angezeigt.
@@ -271,9 +271,9 @@ Ausgeliefert mit 4.2.21.
 - Updates: Der Rollback verwirft nur kopierte Einstiegsdateien und entfernt das leere Rollback-Verzeichnis. Die falsche Meldung „nicht vollständig zurückgerollt“ entfällt.
 - Datenbank: Gescheiterte Migrationsschritte werden in `db_migration_failures` festgehalten. Integritätsprüfung und Datenbank-Update melden sie, das Update bleibt ausstehend.
 
-## [4.2.8] - 2026-12-13
+## [4.2.8] - 2026-12-08
 
-Ausgeliefert mit 4.2.21.
+Ausgeliefert mit 4.2.21 am 2026-12-13.
 
 ### Geändert
 - Zahlungen: Ereignisse tragen `test_mode`, der Hook `cms_subscription_renewed` erhält das zusätzliche Argument `$testMode`.
@@ -283,16 +283,16 @@ Ausgeliefert mit 4.2.21.
 - Zahlungen: Gleichzeitige Anbieter-Ereignisse setzten bezahlte Bestellungen zurück oder verbuchten Erstattungen doppelt. Die Wechsel nach `failed`, `cancelled` und `refunded` laufen jetzt als bedingtes Update.
 - Rechnungen: Zahlungen und Verlängerungen im Testmodus erzeugen keine automatische Rechnung mehr und verbrauchen keine Nummer im Rechnungskreis.
 
-## [4.2.7] - 2026-12-13
+## [4.2.7] - 2026-12-08
 
-Ausgeliefert mit 4.2.21.
+Ausgeliefert mit 4.2.21 am 2026-12-13.
 
 ### Sicherheit
 - Installer: `config/app.php` (Datenbankpasswort, `AUTH_KEY`, `SECURE_AUTH_KEY`, `JWT_SECRET`) und die Sicherungskopie `config/app.backup-*.php` entstanden bei üblicher Umask mit 0644 und waren für alle Konten des Servers lesbar. Beide Dateien erhalten jetzt vor dem Schreiben 0640.
 
-## [4.2.6] - 2026-12-13
+## [4.2.6] - 2026-12-08
 
-Ausgeliefert mit 4.2.21.
+Ausgeliefert mit 4.2.21 am 2026-12-13.
 
 ### Behoben
 - Medien: Eine WebP-Begleitdatei überschrieb ein gleichnamiges WebP-Original. Liegt im Ordner schon ein JPEG, PNG, GIF oder WebP mit demselben Namen, bekommt der Upload einen neuen Namen (`urlaub.jpg` neben `urlaub.webp` wird zu `urlaub-1.jpg`).
@@ -302,9 +302,9 @@ Ausgeliefert mit 4.2.21.
 - Medien: Rasterbilder wurden ohne Grenze der Pixelzahl dekodiert; ein 420 KB großes PNG mit 12 000 × 12 000 Pixeln belegte 993 MB. Uploads über 50 Megapixel werden abgelehnt (änderbar über `CMS_MAX_IMAGE_PIXELS`), alle Bild-Lader prüfen den Dateikopf vor dem Dekodieren.
 - Medien: Uploads von Mitgliedern über `/api/upload` haben ein Speicherkontingent (`CMS_MEMBER_UPLOAD_QUOTA_MB`, Standard 200 MB). Vorher wurden beliebig viele Dateien angenommen.
 
-## [4.2.5] - 2026-12-13
+## [4.2.5] - 2026-11-23
 
-Ausgeliefert mit 4.2.21.
+Ausgeliefert mit 4.2.21 am 2026-12-13.
 
 ### Behoben
 - Medien: `uploads/.htaccess` wird mit 0644 geschrieben. Mit 0640 beantwortete Apache unter PHP-FPM jede Upload-Datei mit 403.
@@ -317,32 +317,32 @@ Ausgeliefert mit 4.2.21.
 - Header: Die `Permissions-Policy` des Core enthält jetzt auch `payment=()` und deckt sich mit dem Fallback in `.htaccess`.
 - Header: Öffentliche Rasterbilder unter `uploads/` und über `/media-file` senden `Cross-Origin-Resource-Policy: cross-origin` (für Newsletter und Webmail), alles andere bleibt `same-site`. `.htaccess` überschreibt diesen Wert des Core nicht mehr.
 
-## [4.2.4] - 2026-12-13
+## [4.2.4] - 2026-11-23
 
-Ausgeliefert mit 4.2.21.
+Ausgeliefert mit 4.2.21 am 2026-12-13.
 
 ### Sicherheit
 - Admin: Der Leerzustand von Tabellen setzte den Text einer `colspan`-Zelle per `innerHTML` wieder ein, darin enthaltene spitze Klammern wären als HTML ausgewertet worden. Die Beschriftung wird jetzt per `textContent` gesetzt.
 - Newsletter: Die öffentliche Webansicht einer Kampagne (`/newsletter/issue/<id>`) gab das HTML ungefiltert aus, bereinigt wurde nur beim Speichern im Admin. Sie bereinigt jetzt bei jeder Ausgabe wie Beiträge und Seiten.
 
-## [4.2.3] - 2026-12-13
+## [4.2.3] - 2026-11-23
 
-Ausgeliefert mit 4.2.21.
+Ausgeliefert mit 4.2.21 am 2026-12-13.
 
 ### Sicherheit
 - HTTP-Client: Die Prüfung auf nicht öffentliche Zieladressen (genutzt von Feeds, Update und Webhooks) ließ in IPv6 eingebettete IPv4-Adressen in Hex-Schreibweise (`::7f00:1`, `::ffff:0:7f00:1`, `2002:7f00:1::`) und Multicast durch. Eingebettete Adressen werden jetzt entpackt und erneut geprüft.
 
-## [4.2.2] - 2026-12-13
+## [4.2.2] - 2026-11-23
 
-Ausgeliefert mit 4.2.21.
+Ausgeliefert mit 4.2.21 am 2026-12-13.
 
 ### Sicherheit
 - Rollen: Beim Löschen einer Rolle sind `admin` und `moderator` als Ersatzrolle nicht mehr erlaubt, auch serverseitig. Vorher konnte das Löschen still eine ganze Gruppe zu Administratoren oder Moderatoren machen.
 - Rollen: `cms_role_renamed` und `cms_role_deleted` rufen jeden Listener einzeln abgesichert auf. Ein fehlerhaftes Plugin ließ sonst Forenrechte am alten Rollennamen stehen, die eine neue gleichnamige Rolle erbte.
 
-## [4.2.1] - 2026-12-13
+## [4.2.1] - 2026-11-23
 
-Ausgeliefert mit 4.2.21.
+Ausgeliefert mit 4.2.21 am 2026-12-13.
 
 ### Behoben
 - Anmeldung: Ein Rollenwechsel erneuert die Sitzungs-ID und beendet Sitzungen, die für die neue Rolle zu alt sind.
@@ -665,1086 +665,208 @@ Hinweise zum Update von 3.5.x: **Achtung:** Beim Update von 3.5.x arbeitet noch 
 - Formulare: Die Eingangsbestätigung lässt sich nicht mehr zum Versand fremder Inhalte an beliebige Adressen nutzen (höchstens zwei je Adresse und Stunde). Das Rate-Limit zählt vor der Verarbeitung, die signierte Startzeit gilt 24 Stunden.
 - Bibliotheken: DOMPurify 3.4.17, `symfony/mime` 8.1.10 (CVE-2026-45070), `symfony/yaml` und `symfony/serializer` 8.1.11 sowie SunEditor 3.4.3.
 
-## [3.5.6] - 2026-11-08
+## [3.5.x] - 2026-11-08
 
-### Hinzugefügt
-- SEO: Neuer Bereich „SEO → Suchmaschinen“ mit IndexNow, Google Search Console, Google Indexing API und Website-Verifizierung. Die Einstellungen lagen bisher verteilt unter Sitemap, Technisches SEO und Analytics; gespeicherte Werte bleiben erhalten.
-- Website-Verifizierung: Bestätigungs-Meta-Tags für Google, Bing, Yandex, Seznam, Naver und Baidu. Eingetragen werden kann der Code oder der komplette Meta-Tag aus dem Webmaster-Tool; gespeichert wird nur der `content`-Wert, fremde Meta-Tags werden abgelehnt.
-- IndexNow: Schlüsselgenerator in der Oberfläche für hexadezimale Keys mit 16, 32 (empfohlen), 64 oder 128 Zeichen. Die Keydatei `<key>.txt` wird auf Wunsch im Web-Root abgelegt, sonst dynamisch ausgeliefert; die Datei des bisherigen Keys lässt sich entfernen.
-- IndexNow: Manuell eingetragene Keys werden nach Protokoll geprüft (8 bis 128 Zeichen, Buchstaben, Ziffern, Bindestrich). Eine Prüfansicht zeigt Key-Quelle, `keyLocation`, Beschreibbarkeit des Web-Roots und Antwortcodes.
-- IndexNow: Optionale automatische Meldung (Standard: aus). Gespeicherte, veröffentlichte und indexierbare Beiträge und Seiten werden vorgemerkt und nach der Antwort gesendet, bei übersetzten Inhalten auch die englische URL.
-- IndexNow: Der stündliche Cron meldet geplant oder per Massenaktion veröffentlichte Beiträge nach und wiederholt vorübergehende Fehler (Netzwerk, 403, 429, 5xx). Bei 400 und 422 werden die URLs verworfen, dieselbe URL wird frühestens nach 5 Minuten erneut gemeldet.
-- IndexNow: Die Warteschlange lässt sich sofort senden oder leeren, das Ergebnis des letzten Laufs wird angezeigt.
-
-### Geändert
-- IndexNow: Meldungen gehen als ein JSON-POST an `api.indexnow.org` (je Host, höchstens 10.000 URLs je Anfrage) statt einzeln an jede Suchmaschine. HTTP 202 gilt als Erfolg, bei 400, 403, 422 und 429 wird die Ursache angezeigt.
-- IndexNow: Die manuelle Meldung nennt die Zahl ignorierter Einträge (ungültig, doppelt, fremde Domain, über 100 URLs).
-
-### Entfernt
-- Sitemap: Die Schalter für den Sitemap-Ping an Google und Bing. Beide Dienste haben den Ping 2023 bzw. 2022 abgeschaltet; die Sitemap-Seite zeigt stattdessen, wo die Index-Datei in den Webmaster-Tools eingereicht wird.
-
-### Behoben
-- Editor: `noindex` und `nofollow` ließen sich bei Beiträgen und Seiten nicht speichern. Nicht angehakte Checkboxen werden vom Browser nicht übertragen, fehlende Werte galten als „index, follow“; das SEO-Panel sendet beide Werte jetzt ausdrücklich.
-- IndexNow: „Kürzlich veröffentlichte Inhalte melden“ übermittelte auch `noindex`-Inhalte, aber keine englischen URLs. Die Auswahl entspricht jetzt der Sitemap.
-- Search Console: Die Property wird beim Speichern geprüft. Erlaubt sind `sc-domain:example.de` und URL-Präfixe, eine reine Domain wird als Domain-Property gespeichert.
-
-## [3.5.5] - 2026-11-08
-
-### Behoben
-- Beiträge: Jeder Seitenaufruf setzte über den Aufrufzähler `updated_at` auf die aktuelle Zeit. Beitragsliste, `lastmod` in der Sitemap und `dateModified` zeigten deshalb das Datum des letzten Besuchs.
-- Beiträge und Seiten: Das Aktualisierungsdatum ändert sich nur noch, wenn sich Werte tatsächlich ändern. Speichern ohne Änderung, Sammelaktionen auf Einträge mit bereits gesetztem Wert und das Löschen oder Ersetzen von Kategorien und Tags lassen es stehen.
-- Datenbank: Eine einmalige Reparatur setzt `updated_at` betroffener Beiträge auf die letzte nachweisbare Autorenänderung zurück (jüngste Revision, sonst Veröffentlichung oder Erstellung). Werte werden nur verringert; der Lauf wird in der Option `posts_updated_at_view_repair` vermerkt.
-
-## [3.5.4] - 2026-10-23
-
-### Hinzugefügt
-- Font Manager: Vorhandene TTF- und OTF-Schriften sind als „Legacy-Format“ markiert und lassen sich mit „Als WOFF2 neu laden“ umstellen. Die alten Dateien werden danach gelöscht, Zuordnungen bleiben erhalten.
-
-### Geändert
-- Font Manager: Google Fonts werden als WOFF2 statt TTF gespeichert (etwa 25 statt 140 KiB je Schriftschnitt), nur mit den Subsets `latin` und `latin-ext`. Fehlen angefragte Schriftstärken, kommt der ältere Endpunkt zum Einsatz.
-- Frontend: Die Primärdatei lokaler Schriften (latin, normal, 400) wird als WOFF2 vorgeladen. Das Font-CSS trägt die Dateizeit als Versionsparameter, wird ein Jahr gecacht und fragt nur die benötigten Schriften ab.
-- `.htaccess`: WOFF und WOFF2 werden nicht erneut per Brotli oder Deflate komprimiert, `Expires` gilt auch für TTF und OTF.
-- Font Manager: Beim Speichern der Schrifteinstellungen werden die alten Werte mit einer Abfrage statt einer je Option gelesen.
-
-### Behoben
-- HTTP-Client: Ein in `headers` übergebener `User-Agent` wurde zusätzlich zum Standardwert gesendet. Jeder Header geht jetzt genau einmal raus, ein ausdrücklich gesetzter ersetzt den Standard.
-
-### Sicherheit
-- Font Manager: Lokales Font-CSS wird nur aus erlaubten Eigenschaften neu aufgebaut (`src` nur lokale Dateien, `font-display: swap`). Blöcke mit externen URLs oder unerwarteten Werten werden verworfen.
-- HTTP-Client: Header mit Steuerzeichen oder ungültigem Namen werden abgelehnt (Header-Injection).
-- Frontend: Font-Pfade aus der Datenbank werden nur unterhalb von `uploads/fonts/` akzeptiert.
-
-## [3.5.3] - 2026-10-23
-
-### Hinzugefügt
-- Kommentare: Unter „Kommentare → Aktionen → Bearbeiten“ lassen sich Autorname und Text nachträglich ändern (Recht `comments.moderate`), etwa um sensible Angaben zu entfernen. Der Text wird wie bei neuen Kommentaren mit dem Purifier-Profil `strict` bereinigt (höchstens 5000 Zeichen).
-- Kommentare: Status und Datum bleiben beim Bearbeiten unverändert, ohne inhaltliche Änderung wird nichts markiert. Jede Bearbeitung landet im Audit-Log (`comments.edit.*`).
-- Theme cms-default: Bearbeitete Kommentare tragen auf der Website den Hinweis „Bearbeitet vom Administrator“ (Klasse `.comment-edited-note`), die Admin-Liste zeigt das Bearbeitungsdatum.
-
-### Geändert
-- Datenbank: Neue Spalten `comments.edited_at` und `comments.edited_by`. Bestehende Installationen erhalten sie automatisch, die Schemaversion bleibt v23.
-
-## [3.5.2] - 2026-10-17
-
-Diese Version liefert die Korrektur aus 3.5.1 erstmals über den Core-Updater aus. Version 3.5.1 war nur im Repository erschienen; wer per Updater aktualisierte, blieb auf 3.5.0, wo das Anlegen von Seiten mit HTTP 500 endete.
-
-### Behoben
-- Admin: Unerwartete Fehler in Formularaktionen der Verwaltungsseiten (etwa Seiten und Beiträge) führen nicht mehr zur 500-Fehlerseite. Sie werden im Kanal `admin.section_shell` mit Fehlerklasse und Quelle protokolliert und als Hinweis angezeigt.
-
-## [3.5.1] - 2026-10-17
-
-### Behoben
-- Seiten: Das Speichern neuer und bestehender Seiten endete mit HTTP 500, wenn die Vorlage keine Zusatzfelder hat (etwa „Standard“). Eine doppelte Prüfung übergab dann `null` an die Metadaten-Kodierung; sie entfällt.
-- Seiten und Beiträge: Unerwartete Fehler beim Speichern werden in den Kanälen `admin.pages` bzw. `admin.posts` protokolliert und im Editor als Hinweis angezeigt, statt die 500-Fehlerseite auszulösen. Die Eingaben bleiben erhalten.
-
-## [3.5.0] - 2026-10-14
-
-Feature-Release, das alle Änderungen aus 3.4.01 bis 3.4.25 zusammenfasst. Neu sind die Client-IP-Erkennung hinter Proxy und CDN, cachebare Seiten für anonyme Besucher und viele eingesparte Datenbankabfragen; das Schema bleibt v23.
+Zusammenfassung der Versionen 3.5.0 bis 3.5.6 (2026-10-14 bis 2026-11-08). Das Feature-Release 3.5.0 fasst die Reihe 3.4 zusammen und bringt Client-IP-Erkennung hinter Proxy und CDN, cachebare Seiten für anonyme Besucher und viele eingesparte Datenbankabfragen; das Schema bleibt v23.
 
 **Achtung:** API-Tokens, die vor 3.5.0 ausgestellt wurden, werden abgelehnt und müssen über `POST /api/v1/auth/token` neu angefordert werden.
 
 ### Hinzugefügt
-- Proxy/CDN: Unter „Sicherheit → Firewall → Proxy / CDN & Client-IP“ erkennt das CMS Proxy-Netze von Host-CDNs mit unbekannten Adressen (etwa Hostinger) und bietet sie zur Freigabe mit einem Klick an.
-- Proxy/CDN: Grundlage der Erkennung ist die eigene Admin-Anfrage (Markierung „Ihre Anfrage“, Warnung im Sicherheits-Audit). Header-Statistiken fremder Anfragen lösen keine Empfehlung aus.
-- SEO: Das X-Profil aus „SEO → Social“ wird als `twitter:site` und zusammen mit der Facebook-Seite im Organisations-Schema (`sameAs`) ausgegeben.
-- SEO: Früher gespeicherter Header-Code (`seo_custom_header_code`) ist unter „SEO → Technisch“ sichtbar und lässt sich entfernen.
-- Cookie-Banner: Die Akzentfarbe ist einstellbar.
-- Datenschutz: Optionale Löschfrist für Aktivitäts- und Audit-Protokoll unter „Sicherheit → Sicherheits-Audit“ (Standard: aus, sonst 90 bis 3650 Tage, täglicher Cron).
+- Proxy/CDN: Unter „Sicherheit → Firewall → Proxy / CDN & Client-IP“ erkennt das CMS anhand der eigenen Admin-Anfrage Proxy-Netze von Host-CDNs mit unbekannten Adressen (etwa Hostinger) und bietet sie zur Freigabe mit einem Klick an.
+- SEO: Neuer Bereich „SEO → Suchmaschinen“ mit IndexNow, Google Search Console, Google Indexing API und Website-Verifizierung. Die Einstellungen lagen bisher unter Sitemap, Technisches SEO und Analytics; gespeicherte Werte bleiben erhalten.
+- Website-Verifizierung: Bestätigungs-Meta-Tags für Google, Bing, Yandex, Seznam, Naver und Baidu. Eingetragen wird der Code oder der komplette Meta-Tag, gespeichert nur der `content`-Wert; fremde Meta-Tags werden abgelehnt.
+- IndexNow: Schlüsselgenerator für hexadezimale Keys mit 16, 32 (empfohlen), 64 oder 128 Zeichen. Die Keydatei liegt auf Wunsch im Web-Root, sonst wird sie dynamisch ausgeliefert; manuell eingetragene Keys werden nach Protokoll geprüft.
+- IndexNow: Optionale automatische Meldung (Standard: aus) für veröffentlichte, indexierbare Beiträge und Seiten, bei Übersetzungen auch für die englische URL. Der stündliche Cron meldet geplant veröffentlichte Beiträge nach und wiederholt vorübergehende Fehler (Netzwerk, 403, 429, 5xx).
+- IndexNow: Die Warteschlange lässt sich sofort senden oder leeren. Eine Prüfansicht zeigt Key-Quelle, `keyLocation`, Beschreibbarkeit des Web-Roots, Antwortcodes und das Ergebnis des letzten Laufs.
+- Kommentare: Autorname und Text lassen sich unter „Kommentare → Aktionen → Bearbeiten“ nachträglich ändern (Recht `comments.moderate`), Status und Datum bleiben. Jede Bearbeitung steht im Audit-Log, cms-default zeigt auf der Website „Bearbeitet vom Administrator“.
+- Font Manager: TTF- und OTF-Schriften sind als „Legacy-Format“ markiert und lassen sich mit „Als WOFF2 neu laden“ umstellen. Zuordnungen bleiben erhalten.
+- SEO: Das X-Profil aus „SEO → Social“ erscheint als `twitter:site` und mit der Facebook-Seite im Organisations-Schema (`sameAs`). Früher gespeicherter Header-Code ist unter „SEO → Technisch“ sichtbar und lässt sich entfernen.
+- Datenschutz: Optionale Löschfrist für Aktivitäts- und Audit-Protokoll unter „Sicherheit → Sicherheits-Audit“ (Standard: aus, sonst 90 bis 3650 Tage). Die Akzentfarbe des Cookie-Banners ist einstellbar.
 
 ### Geändert
-- Sessions: Anonyme GET- und HEAD-Anfragen starten keine Session mehr. Ohne `Set-Cookie` bleiben die Antworten für CDN und Reverse Proxy cachebar.
-- Sessions: Braucht ein Formular (Kontakt, Kommentar, Login) die Session, startet sie am Ende der Anfrage und die Antwort wird `private`. Admin, Mitgliederbereich, API, Checkout und POST-Anfragen verhalten sich wie bisher; abschaltbar mit `define('CMS_LAZY_SESSIONS', false)`.
-- Suche: Kandidaten werden nur mit den Suchspalten geladen, vollständige Zeilen erst für die angezeigten Treffer. Einen FULLTEXT-Index gibt es bewusst nicht, weil er „update“ in Komposita wie „Sicherheitsupdate“ nicht findet.
-- RSS-Feed: Der Feed wird 5 Minuten je Sprache zwischengespeichert und bei jeder Änderung an Beiträgen oder Kategorien verworfen (Aufrufzähler ausgenommen).
-- `.htaccess`: Fehlende statische Dateien unter `assets/`, `themes/`, `plugins/` und `uploads/` erhalten direkt eine schlanke 404, ohne das CMS zu starten.
-- SEO: Die SEO-Analyse liest Einstellungen aus dem Options-Cache statt mit je einer Abfrage (bisher rund 20 je Beitragsseite, etwa 15.000 beim SEO-Audit mit 1.000 Zeilen). SEO-Metadaten werden je Inhalt einmal pro Anfrage geladen.
-- Tag-Archive: Unbekannte `/tag/…`-Adressen laden zuerst nur ID und Tag-Feld statt aller getaggten Beiträge samt Inhalt. Die Startseite im Landing-Modus verzichtet auf Blog-Abfragen, die Tag-Wolke nutzt die gezählte Tag-Übersicht.
-- Theme: Der Sicherheits-Scan der `functions.php` wird je Dateiinhalt gecacht, der Customizer lädt das aktive Theme nicht mehr doppelt. Die Tag-Übersicht wird einmal je Anfrage ermittelt.
-- Aufrufzähler: HEAD-Anfragen, Prefetch sowie Crawler und Monitoring zählen nicht mehr als Aufruf.
-- Einstellungen der Auth-Seiten und Schriften kommen aus dem Options-Cache. Der Plattform-Check der gebündelten Bibliotheken läuft nur noch, wenn sich deren `composer.json` ändert.
-- Beiträge: Neue generierte Spalten `posts.has_locale_de` und `posts.has_locale_en` mit Indizes. Archiv-, Tag- und Startseiten-Abfragen prüfen die Sprachverfügbarkeit darüber statt per Textlänge je Zeile; bestehende Installationen erhalten die Spalten beim ersten Aufruf.
-- Backup: Generierte Spalten werden im Dump ausgelassen.
-- Theme-Einstellungen werden mit einer festen Schlüsselliste geladen statt per `LIKE`-Abfrage.
-- Hub-Sites: `site_tables.table_slug` wird mit `hub_slug` abgeglichen und eindeutig indiziert. Die Tabellenabfragen kommen ohne `SHOW COLUMNS` und JSON-Vergleich aus.
-- Datenbank: 26 redundante Indizes (Präfix eines eindeutigen oder zusammengesetzten Index) entfallen im Schema. Bestehende Installationen löschen sie einmalig, sofern ein abdeckender Index existiert.
-- Admin: Die CPU-Messung kommt ohne `sleep(1)` aus.
-- Admin: Rund 390 Formular-Labels sind mit ihren Feldern verknüpft, Filter- und Auswahlfelder beschriftet. Icon-Buttons und Dropdown-Schalter haben `type="button"` und deutsche `aria-label`, Oberflächentexte nutzen Umlaute.
-- Admin: Dashboard-Links werden aus `SITE_URL` gebildet. Debug-Panel und Editor-Vorschau kommen ohne Inline-Handler bzw. `javascript:`-URL aus.
-- PHP 8.4: `fputcsv` und `str_getcsv` erhalten das Escape-Argument ausdrücklich.
+- Sessions: Anonyme GET- und HEAD-Anfragen starten keine Session mehr, Antworten ohne `Set-Cookie` bleiben für CDN und Reverse Proxy cachebar. Formulare, die eine Session brauchen, starten sie am Ende der Anfrage; abschaltbar mit `define('CMS_LAZY_SESSIONS', false)`.
+- Datenbank: Neue Spalten `posts.has_locale_de` und `posts.has_locale_en` (generiert, mit Indizes) sowie `comments.edited_at` und `comments.edited_by`, die Schemaversion bleibt v23. 26 redundante Indizes werden einmalig gelöscht, sofern ein abdeckender Index existiert.
+- IndexNow: Meldungen gehen als ein JSON-POST an `api.indexnow.org` (höchstens 10.000 URLs je Anfrage) statt einzeln an jede Suchmaschine. Bei 400, 403, 422 und 429 nennt die Oberfläche die Ursache, die manuelle Meldung zählt ignorierte Einträge.
+- Font Manager: Google Fonts werden als WOFF2 statt TTF gespeichert (etwa 25 statt 140 KiB je Schriftschnitt), nur mit `latin` und `latin-ext`. Die Primärdatei lokaler Schriften wird vorgeladen, das Font-CSS ein Jahr gecacht.
+- Abfragen: SEO-Analyse, Auth-Seiten, Schriften und Theme-Einstellungen lesen aus dem Options-Cache statt einzeln (bisher rund 20 Abfragen je Beitragsseite, etwa 15.000 beim SEO-Audit mit 1.000 Zeilen). Tag-Archive, Landing-Startseite, Tag-Wolke und Hub-Site-Tabellen kommen mit weniger Abfragen aus.
+- Suche: Kandidaten werden nur mit den Suchspalten geladen, vollständige Zeilen erst für angezeigte Treffer. Einen FULLTEXT-Index gibt es bewusst nicht, weil er „update“ in „Sicherheitsupdate“ nicht findet.
+- `.htaccess`: Fehlende statische Dateien unter `assets/`, `themes/`, `plugins/` und `uploads/` erhalten direkt eine schlanke 404, ohne das CMS zu starten. WOFF und WOFF2 werden nicht erneut komprimiert.
+- RSS-Feed: Der Feed wird 5 Minuten je Sprache zwischengespeichert. HEAD-Anfragen, Prefetch, Crawler und Monitoring zählen nicht mehr als Aufruf.
+- Admin: Rund 390 Formular-Labels sind mit ihren Feldern verknüpft, Icon-Buttons haben `type="button"` und deutsche `aria-label`. Die CPU-Messung kommt ohne `sleep(1)` aus.
 
 ### Entfernt
-- Theme cms-default: Die wirkungslosen Customizer-Optionen „Mobiles Menü“, „Artikel pro Seite“ (es gilt die Kernoption unter „Einstellungen → Allgemein“), „Anzahl Beiträge auf Startseite“ und „Hero-Artikel Quelle“.
-- Theme cms-default: Ein HTML-Prototyp und ein ungenutztes Partial für den Blog auf der Startseite.
-- 37 tote private Methoden und ungenutzte JS-Handler. Verwaiste Platzhalterdateien `db-`, `getPrefix`, `prefix` und `default.php` im CMS-Verzeichnis sind gelöscht.
+- Sitemap: Die Schalter für den Ping an Google und Bing, beide Dienste sind abgeschaltet. Die Sitemap-Seite zeigt stattdessen, wo die Index-Datei in den Webmaster-Tools eingereicht wird.
+- Theme cms-default: Die wirkungslosen Customizer-Optionen „Mobiles Menü“, „Artikel pro Seite“ (es gilt „Einstellungen → Allgemein“), „Anzahl Beiträge auf Startseite“ und „Hero-Artikel Quelle“.
 
 ### Behoben
-- Beiträge und Seiten: Die Verwaltung schrieb bei jedem Aufruf die Standardkategorien neu, verursachte unnötige Schreibzugriffe und leerte den Feed-Cache. Geschrieben wird nur noch bei Abweichung.
-- Installation: Neuinstallationen legten die Tabelle `pages` ohne `title_en` und `content_en` an, der erste Sitemap-Aufbau schlug deshalb fehl.
-- Plugin cms-importer: Der Import-Dienst wurde nie geladen, weil die Ladeprüfung eine bereits deklarierte Klasse abfragte. Die seit der Aufteilung fehlenden 34 Methoden für Beitrags- und Seitenimport und die Vorschau sind wiederhergestellt.
-- Admin-Module: Fehlerpfade riefen den Logger statisch auf und endeten mit Fatal Error.
-- Mail: Die Aktionen für Warteschlange und Graph-Test verloren die Werte `processed`, `sent`, `failed` und `organization`.
-- Marketplaces: Einstellungen werden per `INSERT … ON DUPLICATE KEY UPDATE` gespeichert. Die bisherige Prüfung auf null geänderte Zeilen griff nie.
-- Hub-Sites: Ungültiges Karten-JSON überschreibt die vorhandenen Karten nicht mehr.
-- PDF: Der PDF-Dienst rief eine nicht vorhandene Bereinigungsmethode auf und nutzt jetzt das Purifier-Profil `hub`.
-- Sprache: Der Übersetzungsdienst liest die Einstellung `language`; der alte Schlüssel `setting_language` dient als Rückfall.
-- Abos: Upgrade-Links in Abo-Hinweisen führen nach `/member/subscription` statt in den Admin.
-- Theme cms-default: Tag-Links in Blog, Beitrag, Sidebar, Archiven und auf der Startseite nutzen den Tag-Slug. Eigene und englische Slugs führten ins 404, die Startseite verlinkte auf die Suche.
-- Theme cms-default: Newsletter-Formulare zeigten auf die nicht vorhandene Route `/newsletter/subscribe` und hatten kein Label. Sie leiten jetzt mit vorbelegter E-Mail-Adresse zur Registrierung weiter.
-- Theme cms-default: Das Fallback-Template zeigt deutsche Datumsangaben und keine Demo-Tags mehr, der Footer-Fallback verlinkt nur vorhandene Seiten.
-- Theme cms-default: Die Customizer-Optionen „Inhalts-Layout“ (volle Breite ohne Sidebar), „Zurück-nach-oben-Button“ und „Autor anzeigen“ wirken jetzt.
-- Theme: Eine fehlschlagende `is_sticky`-Abfrage entfällt.
-- Admin: Die CPU-Messung teilt nicht mehr durch null, die Speicherplatzprüfung wirft keinen Fehler, wenn `disk_*_space()` nicht verfügbar ist.
+- Seiten: In 3.5.0 endete das Speichern mit HTTP 500, wenn die Vorlage keine Zusatzfelder hat (etwa „Standard“). Die Korrektur erschien als 3.5.1 nur im Repository und kommt erst mit 3.5.2 über den Core-Updater.
+- Admin: Unerwartete Fehler beim Speichern von Seiten und Beiträgen und in Formularaktionen der Verwaltungsseiten führen nicht mehr zur 500-Fehlerseite. Sie werden protokolliert und als Hinweis angezeigt, Eingaben bleiben erhalten.
+- Beiträge: Jeder Seitenaufruf setzte `updated_at` neu, Beitragsliste, Sitemap-`lastmod` und `dateModified` zeigten das Datum des letzten Besuchs. Das Datum ändert sich nur noch bei echten Änderungen, eine einmalige Reparatur setzt betroffene Werte auf die letzte Autorenänderung zurück.
+- Editor: `noindex` und `nofollow` ließen sich bei Beiträgen und Seiten nicht speichern, weil nicht angehakte Checkboxen nicht übertragen werden. Das SEO-Panel sendet beide Werte jetzt ausdrücklich.
+- IndexNow: „Kürzlich veröffentlichte Inhalte melden“ übermittelte `noindex`-Inhalte, aber keine englischen URLs; die Auswahl entspricht jetzt der Sitemap. Die Search-Console-Property wird beim Speichern geprüft.
+- Installation: Neuinstallationen legten die Tabelle `pages` ohne `title_en` und `content_en` an, der erste Sitemap-Aufbau schlug fehl.
+- Plugin cms-importer: Der Import-Dienst wurde nie geladen. Die 34 fehlenden Methoden für Beitrags- und Seitenimport und die Vorschau sind wiederhergestellt.
+- Verwaltung: Fatal Errors durch statische Logger-Aufrufe in Admin-Modulen sind behoben. Mail-Aktionen verlieren keine Werte mehr, Marketplace-Einstellungen werden gespeichert, ungültiges Karten-JSON überschreibt keine Hub-Site-Karten.
+- Beiträge und Seiten: Die Verwaltung schrieb bei jedem Aufruf die Standardkategorien neu und leerte dabei den Feed-Cache.
+- Theme cms-default: Tag-Links mit eigenen oder englischen Slugs führten ins 404. Newsletter-Formulare zeigten auf eine nicht vorhandene Route und leiten jetzt zur Registrierung weiter.
+- Theme cms-default: Die Optionen „Inhalts-Layout“, „Zurück-nach-oben-Button“ und „Autor anzeigen“ wirken jetzt. Upgrade-Links in Abo-Hinweisen führen nach `/member/subscription`.
+- HTTP-Client: Ein in `headers` übergebener `User-Agent` wurde zusätzlich zum Standardwert gesendet und ersetzt ihn jetzt.
 
 ### Sicherheit
-- Client-IP: Neuer `TrustedProxyService`. Ohne Konfiguration gelten nur die offiziellen Cloudflare-Bereiche als vertrauenswürdig; private Netze werden erst mit `private` oder `auto` freigegeben, sodass ein lokaler Proxy keine gefälschten IPs aus `X-Forwarded-For` übernimmt.
-- Client-IP: `CF-Connecting-IP` wird nur von Cloudflare-Adressen gelesen, sonst `X-Forwarded-For` von rechts (Rückfall auf `Forwarded`, `X-Real-IP`, `True-Client-IP`). Schlüsselwörter: `auto`, `private`, `cloudflare`, `*`, `off`; die Konstante `CMS_TRUSTED_PROXIES` hat Vorrang vor der Admin-Einstellung.
-- Client-IP: Länder-Header wie `CF-IPCountry` werden nur noch von vertrauenswürdigen Proxies übernommen.
-- HTTP-Client: Der SSRF-Filter für interne Ziele erkannte IPv4-gemappte und -kompatible IPv6-Adressen (`::ffff:127.0.0.1`), NAT64 (`64:ff9b::/96`) und CGNAT (`100.64.0.0/10`) nicht. Feed- und Update-Dienst nutzen jetzt dieselbe Prüfung.
-- Medien: `/media-file` liefert Dateien unter `uploads/import/` nur noch an Admins aus.
-- Medien: Der Vergleich privater Mitgliederpfade ignoriert Groß- und Kleinschreibung. Auf Dateisystemen ohne diese Unterscheidung umging `Member/…` die Prüfung.
-- API: Access- und Refresh-Token enthalten den Claim `pwf` (Fingerabdruck des Passwort-Hashes). Eine Passwortänderung oder ein Reset entwertet alle Tokens des Kontos.
-- API: Tokens ohne `pwf` werden mit `WWW-Authenticate: Bearer error="invalid_token"` und Hinweis auf `POST /api/v1/auth/token` abgelehnt; `POST /api/v1/auth/refresh` nennt den Grund im Feld `error`.
-- Mitgliederbereich: Der Regex für verbotene Zeichen beim Umbenennen von Ordnern war ungültig, `../` und `\` waren erlaubt (Pfad-Traversal im eigenen Upload-Bereich). Steuerzeichen werden jetzt ebenfalls abgelehnt.
-- Konto: Nach einer Änderung der E-Mail-Adresse erhält die bisherige Adresse einen Hinweis mit maskierter neuer Adresse, Zeitpunkt und IP. Die Änderung steht im Audit-Log.
+- Client-IP: Neuer `TrustedProxyService`. Ohne Konfiguration gelten nur die offiziellen Cloudflare-Bereiche als vertrauenswürdig, private Netze erst mit `private` oder `auto`, sodass ein lokaler Proxy keine gefälschten IPs aus `X-Forwarded-For` übernimmt.
+- Client-IP: `CF-Connecting-IP` und Länder-Header wie `CF-IPCountry` werden nur von vertrauenswürdigen Proxies gelesen. Schlüsselwörter: `auto`, `private`, `cloudflare`, `*`, `off`; die Konstante `CMS_TRUSTED_PROXIES` hat Vorrang vor der Admin-Einstellung.
+- API: Tokens enthalten den Claim `pwf` (Fingerabdruck des Passwort-Hashes), eine Passwortänderung oder ein Reset entwertet alle Tokens des Kontos. Tokens ohne `pwf` werden mit `invalid_token` abgelehnt.
+- HTTP-Client: Der SSRF-Filter erkannte IPv4-gemappte IPv6-Adressen (`::ffff:127.0.0.1`), NAT64 und CGNAT nicht. Header mit Steuerzeichen oder ungültigem Namen werden abgelehnt.
+- Mitgliederbereich: Beim Umbenennen von Ordnern waren `../` und `\` erlaubt (Pfad-Traversal im eigenen Upload-Bereich).
+- Medien: `/media-file` liefert `uploads/import/` nur an Admins. Private Mitgliederpfade ließen sich auf Dateisystemen ohne Groß- und Kleinschreibung mit `Member/…` erreichen.
+- Konto: Nach einer Änderung der E-Mail-Adresse erhält die bisherige Adresse einen Hinweis mit maskierter neuer Adresse, Zeitpunkt und IP.
+- Font Manager: Lokales Font-CSS wird nur aus erlaubten Eigenschaften neu aufgebaut, Font-Pfade aus der Datenbank gelten nur unterhalb von `uploads/fonts/`.
 
-## [3.4.25] - 2026-10-14
+## [3.4.x] - 2026-10-14
+
+Zusammenfassung der Versionen 3.4.00 bis 3.4.25 (2026-09-05 bis 2026-10-14). Mit 3.4.00 kommen KI-Funktionen in den Admin-Bereich (Übersetzung, SEO- und Inhaltsentwürfe), gesteuert über Richtlinien und Kontingente, und der Updater prüft Pakete verpflichtend. Ab 3.4.02 laufen Admin, Mitgliederbereich und Frontend unter der Produktiv-CSP.
+
+**Achtung:** Ab 3.4.18 ist PHP 8.4.1 oder neuer nötig (Symfony 8.1). Eine bestehende `config.php` mit `8.4.0` bricht das Update nicht ab.
+
+**Achtung:** Seit 3.4.16 enthält die `.htaccess` `ErrorDocument`-Regeln mit dem Pfad `/index.php`. Bei Installation in einem Unterverzeichnis muss der Pfad angepasst werden.
+
+**Achtung:** Vorhandene Backups `config/app.php.backup.*` nach dem Update von Hand löschen. Ohne `.htaccess`-Schutz (etwa unter nginx) waren sie als Klartext mit Datenbank-Passwort und Schlüsseln abrufbar. Neue Backups heißen `config/app.backup-<Datum>.php` und geben beim Aufruf nichts aus.
 
 ### Hinzugefügt
-- Datenschutz: Ein täglicher Cron löscht alte Daten: `page_views` nach 365 Tagen, `core_web_vitals` und `not_found_logs` nach 90 Tagen, Tageslogs nach 30 Tagen. Die Fristen lassen sich über den Filter `cms_data_retention_days` anpassen.
+- KI: Atomare Tages- und Monatskontingente (UTC), höchstens zwei Wiederholungen und Rückfall auf andere Provider nur nach Richtlinien- und Kontingentprüfung. Das Betriebsprofil „Alle Funktionen“ umgeht keine Rollenrechte, Sprachfreigaben oder Kontingente.
+- KI-Übersetzung: „Mit AI nach EN übersetzen“ arbeitet Block für Block mit Fortschrittsanzeige, Abbrechen und Fortsetzen, auch bei mehr als 120 Blöcken. Englische Hub-Site-Felder haben zusätzlich „Aus DE kopieren“.
+- Seitenvorlagen: Der Seiteneditor bearbeitet in `theme.json` deklarierte Vorlagen samt validierter Zusatzfelder. Sie werden in Seiten und Revisionen gespeichert und stehen beim Rendern als `$page['meta']` bereit.
+- API: Bearer-Anmeldung für `/api/*` über `JWT_SECRET` (mindestens 32 Zeichen). `POST /api/v1/auth/token` stellt Tokens nur für eine angemeldete Session aus (10 je Stunde), `POST /api/v1/auth/refresh` erneuert sie (30 je Stunde).
+- Wartungsmodus: Die Option `maintenance_mode` wirkt jetzt (HTTP 503 mit `Retry-After` und `noindex`). Admins, Login-, Passwort- und MFA-Routen sowie `/health` bleiben erreichbar; `GET /health` antwortet bei aktivierter Option `monitor_health_endpoint_enabled`.
+- Fehlerseiten: `Router::renderError()` rendert jeden HTTP-Fehlercode mit der Fehlerseite des aktiven Themes. Die `.htaccess` leitet 400, 401, 403, 404, 405, 408, 410, 413, 414 und 429 per `ErrorDocument` dorthin.
+- CSV: Export und Import für Weiterleitungen (bis 2 MB bzw. 5.000 Zeilen) und für SEO-Metadaten aller Beiträge unter `/admin/seo-meta`. Der 404-Monitor exportiert im Importformat der Weiterleitungen.
+- Suche: Sortierung per `?sort=relevance` oder `?sort=date`, Plugins liefern Treffer über den Filter `search_results`. cms-default bietet im Suchformular Inhaltstyp und Sortierung an.
+- Entwickler: Filter `cms_sitemap_entries` für Plugin-URLs in `plugins.xml`, Filter `cms_public_form_persistent_token` für öffentliche Formulare und `SEOService::getCurrentSeoPayload()` für Themes mit eigener Head-Ausgabe. `wp_enqueue_style/script` und verwandte Funktionen laden Dateien jetzt tatsächlich.
+- Plugins: Einheitliches Design für alle Plugin-Adminseiten im Stil der Kernseiten. Die Helfer `cms_plugin_public_*` für lokalisierte Routen stellt der Core bereit.
+- Datenschutz: Ein täglicher Cron löscht `page_views` nach 365 Tagen, `core_web_vitals` und `not_found_logs` nach 90 Tagen und Tageslogs nach 30 Tagen. Anpassbar über den Filter `cms_data_retention_days`.
 
 ### Geändert
-- Datenbank: Laufzeit-Schemaprüfungen laufen einmal je Codestand statt bei jeder Anfrage, die Session-Lebensdauer wird gecacht. Abfragen je Seitenaufruf: Startseite 61 → 15, Blog 63 → 17, 404-Seite 89 → 17.
-- Medien: Die Session wird vor dem Datei-Streaming geschlossen. Parallele Anfragen desselben Besuchers warten nicht mehr auf laufende Downloads.
+- Systemvoraussetzung: Neue Konstante `CMS\Version::MIN_PHP = '8.4.1'`. Plattformprüfung, Updater, Statusseite und Sicherheits-Audit nutzen sie.
+- Datenbank: Schema v22 (3.4.00) mit der Tabelle `ai_quota_usage`, Schema v23 (3.4.13) mit Index `posts.idx_status_published` und den Spalten `title_en`, `content_en`, `excerpt_en` in `cms_posts`. Die Migration ist idempotent.
+- Updates: Beim Austausch des Core bleiben `config/`, Uploads, Cache, Logs und Backups erhalten. Installer und Updater zeigen installierte und angestrebte Core- und Schemaversion.
+- Performance: Der neue `OptionStore` lädt alle `autoload`-Optionen mit einer Abfrage (Startseite 58 statt 122 Abfragen). Seit Schemaprüfungen einmal je Codestand laufen, sinkt die Zahl weiter: Startseite 61 → 15, Blog 63 → 17, 404-Seite 89 → 17.
+- Suche: `/search` findet nur Inhalte, die alle Begriffe im sichtbaren Text enthalten; bisher trafen Wörter wie „Version“ praktisch jeden Beitrag. Groß- und Kleinschreibung und Akzente spielen keine Rolle, Begriffe bis 3 Zeichen müssen am Wortanfang stehen.
+- Bibliotheken: Symfony-Komponenten 8.1.8, `symfony/ai-platform` 0.14.1, Carbon 3.14.2, LdapRecord 4.0.8, TNTSearch 5.3.0, Dompdf 3.1.6, Editor.js 2.31.7, SunEditor 3.3.3, Tabler 1.6.1 und Tabler Icons 3.48.0.
+- Admin-Seitenleiste: Plugin-Menüs stehen in einem eigenen, alphabetisch sortierten Abschnitt „Plugin-Erweiterungen“ nach „System“. Hauptmenütitel folgen dem Schema `<Familie> | <Name>`.
+- Schema.org: Die Auswahl ist auf ausgegebene Typen begrenzt (Beiträge `Article`, `BlogPosting`, `NewsArticle`; Seiten `WebPage`, `Article`, `Organization`). Gespeicherte Altwerte fallen auf den Standard zurück.
+- Editor.js: Die Oberfläche ist komplett deutsch. Der Renderer gibt Blöcke mit CSS-Klassen statt Inline-Styles aus.
+- Rollen und Rechte: Rechte werden über Schalter „Erlaubt“ und „Nicht erlaubt“ gesetzt. „Standardrechte wiederherstellen“ füllt leer gespeicherte Rollenrechte.
 
 ### Entfernt
-- Kategorien und Tags: Die wirkungslosen Felder „Farbe“ und „Sofort veröffentlichen“.
+- Admin: Zwölf tote Admin-Einstiege, die mit Fatal Error abbrachen, etwa `backup`, `rbac` und `seo`. Die alten URLs leiten auf die aktuellen Seiten um.
+- Assets: Ungenutzte Bundles und Dateien (etwa 128 MB), darunter SimplePie, Grid.js und alte Editor.js-Lader.
+- Sitemaps: Der Ping an Google und Bing. Kategorien und Tags verlieren die wirkungslosen Felder „Farbe“ und „Sofort veröffentlichen“.
 
 ### Behoben
-- Einstellungen: „Kommentare aktivieren“ und das Feld `robots.txt` unter „Einstellungen → Allgemein“ wurden nicht ausgewertet.
-- Kategorien und Tags: Beschreibungen werden gespeichert und nach Validierungsfehlern wiederhergestellt.
-- Fatal Errors in Fehlerpfaden von Medienverwaltung, Statusdienst, Systeminfo, Mail-Einstellungen und S3-Backup (falsche Namespaces, fehlende Methoden).
-- Admin: Filter und Umschalter der Log-Ansichten funktionierten nicht, weil ihre Inline-Skripte keinen CSP-Nonce hatten.
-- Admin und Mitgliederbereich fragen vor destruktiven Aktionen nach, der Bestätigungsdialog hat Dialog-Semantik. Umlaute im Dashboard korrigiert.
+- CSP: Admin, Mitgliederbereich und Frontend funktionierten unter der Produktiv-CSP nicht, weil Trusted Types ohne Policy jede `innerHTML`-Zuweisung blockierten. Eine Runtime mit DOMPurify 3.4.16 liefert die `default`-Policy, rund 800 `style`-Attribute werden in einen `<style nonce>`-Block umgewandelt.
+- Bibliotheken: Der SMTP-Versand brach ab, weil `egulias/email-validator` fehlte. Carbon, Übersetzungskataloge, AI Platform und die TOTP-QR-Codes (jetzt lokal als SVG) funktionieren wieder, SunEditor startet wieder statt der nackten Textarea.
+- SEO: Das Standard-Theme gab nur `description` aus und überall den Website-Namen als Titel. Jetzt kommt die komplette Core-SEO-Ausgabe, Fehler-, Such-, Login- und Mitgliederseiten erhalten `noindex`.
+- SEO: Aus WordPress importierte Titelvorlagen erschienen als Rohplatzhalter wie `%sitename% %sep% %title%`, Yoast- und Rank-Math-Variablen werden jetzt aufgelöst. Beiträge verloren ihr `Article`-Markup, weil der Renderer angebotene Typen wie `FAQPage` oder `HowTo` zu `WebPage` machte.
+- Sitemaps: Ohne vorherigen Cron-Lauf lieferten die Teil-Sitemaps 404. Sie entstehen jetzt bei Bedarf und enthalten nur indexierbare, selbstkanonische URLs.
+- Externe Links: Redaktionelle Inhalte setzten auf jeden externen Link `rel="nofollow"`. Nur Nutzerinhalte wie Kommentare erhalten noch `nofollow ugc`.
+- Analytics: Die unter „SEO → Analytics“ gepflegten IDs (GA4, GTM, Matomo, Meta Pixel) wurden nirgends ausgegeben. Sie laden jetzt nach Einwilligung in „Analytics“ bzw. „Marketing“.
+- Domains: Die Seite lief mit und ohne `www` mit HTTP 200, Chrome zeigte unter `www.` keine Bilder. Der Alias leitet per 301 auf den Host aus `SITE_URL`, AVIF wird mit korrektem MIME-Typ ausgeliefert.
+- Installation: Neuinstallationen brachen bei `CREATE TABLE pages` mit Fehler 1060 ab, `/blog` lieferte bis zum ersten Aufruf von `/admin/posts` HTTP 500.
+- Einstellungen: Speichern unter `/admin/settings` erzeugte `config/app.php` neu, manuell gesetzte `LDAP_*`-, `JWT_*`- und `SMTP_*`-Konstanten gingen verloren. Passwörter mit `'` oder `\` wurden beschädigt.
+- Router: POST auf eine reine GET-Seite liefert 405 statt 404. Fehlgeschlagene CSRF-Prüfungen, Wartungsmodus und schwere Fehler zeigen die Fehlerseite des aktiven Themes.
+- Mitglieder-Beiträge: Erneutes Speichern eines eingereichten Entwurfs löschte Vorlage, Autorangaben, Zusatzkategorien, geplante Termine und SEO-Metadaten.
+- Theme cms-default: Abmelden war unmöglich, weil Logout-Links ohne CSRF-Token liefen. Das mobile Menü ließ sich bis 720 px nicht öffnen, `/tag` endete mit HTTP 500, die Startseite blieb leer und die Suchseite zeigte keine Titel.
+- Barrierefreiheit cms-default: Sprunglink, Fokusrahmen, Tastaturbedienung der Untermenüs und Kontraste nach WCAG AA. Auf den Testseiten meldet axe-core 0 statt 38 Regelverstöße.
+- Archive und Suche: Sehr große Seitenzahlen führten zu HTTP 500, leere und überzählige Archivseiten liefern jetzt 404. Die Suche zeigte ohne Suchbegriff alle Seiten und fand Entwürfe und geplante Beiträge.
+- Kontaktformular und Einstellungen: Das Kontaktformular von cms-default lieferte beim Absenden immer 404. „Kommentare aktivieren“ und das Feld `robots.txt` unter „Einstellungen → Allgemein“ werden ausgewertet.
+- Rechte und Limits: Die Berechtigungsmatrix ließ sich wegen doppelter Einträge nicht speichern. Abo-Limits verweigerten immer Speicherplatz, der erste Mitglieder-Upload je Seitenaufruf scheiterte mit 403.
+- OPcache-Warmup: Nach Deploys brachen Seiten mit „Cannot redeclare class“ oder `Class "DashboardModule" not found` ab. Der Warmup läuft nach der Antwort und überspringt eingebundene Dateien.
+- Editor.js: Formulare mit Editor.js-Feldern wurden teils nicht abgeschickt. Zitatquellen, vertikale Ausrichtung im Media-Text und Spoiler werden wieder dargestellt.
+- KI-Einstellungen: Ein leeres Feld „Erlaubte Sprachen“ blendete alle KI-Schaltflächen im deutschen Editor aus, es gilt jetzt `de,en`. Fehlgeschlagene Übersetzungsblöcke werden einmal automatisch wiederholt.
 
 ### Sicherheit
-- Zwei-Faktor: Nach 5 falschen Codes ist erneut das Passwort nötig, zusätzlich gilt ein Limit von 20 Fehlversuchen je IP in 15 Minuten. Eine ausstehende Prüfung verfällt nach 10 Minuten, bereits verwendete TOTP-Codes werden abgelehnt.
-- Konto: MFA abschalten, Backup-Codes erneuern, Passkey registrieren und E-Mail ändern verlangen das aktuelle Passwort (höchstens 10 Fehlversuche je IP in 15 Minuten).
-- Datenbank: `user_meta` erhält auch bei Neuinstallationen einen eindeutigen Schlüssel auf `user_id` und `meta_key`, Dubletten werden beim Update bereinigt (der jüngste Wert bleibt). Vorher legten MFA-Secrets, Backup-Codes und Profilfelder bei jedem Speichern eine weitere Zeile an.
-- Uploads: `uploads/member/`, `uploads/import/` und die Importer-Verzeichnisse `reports/`, `wp_import/` und `wp_import_files/` sind nicht mehr per URL abrufbar. Unter nginx müssen entsprechende Sperrregeln selbst gesetzt werden.
-- Importberichte liefert nur noch der Admin aus, mit `CSP: sandbox`.
-- Nachrichten: Antworten sind nur noch innerhalb eigener Threads möglich, höchstens 30 Nachrichten je 10 Minuten.
-- Installer: Der Debug-Modus ist standardmäßig aus.
-- Client-IP: Fünf Dienste ermitteln die IP über `Security::getClientIp()` statt `REMOTE_ADDR`.
-- Checkout: Die Abrechnungsart `lifetime` lässt sich im öffentlichen Checkout nicht mehr bestellen; sie wird nur im Admin vergeben.
-- Seitentabellen: Der CSV-Export schützt vor Formel-Injection. `cmsAlert()` setzt kein `innerHTML` mehr.
-- Suche: Geplante Seiten erscheinen nicht mehr in den Ergebnissen.
-- Firewall: Gesperrte IPs erzeugen höchstens einen Protokolleintrag je Regel und Minute statt zwei Zeilen je Anfrage. Neuer Index `idx_ip_created`, die Bereinigung läuft in Blöcken.
-- Suche: Höchstens 30 Anfragen je Minute und IP, danach HTTP 429 mit Hinweis.
-- 404-Monitor: Pfade werden auf 255 Zeichen begrenzt, die Tabelle auf 20.000 Einträge.
-- Web Vitals: Der Limiter arbeitet mit Dateisperre und IP-Kontingent. Bei voller Tabelle werden nur neue Clients abgewiesen.
+- Updater: Installationsweite Sperre gegen parallele Läufe, verpflichtende SHA-256-Prüfung, DNS-Pinning gegen Rebinding und eine erhaltene Wiederherstellungskopie bei teilweisem Rollback.
+- KI: Eine Laufzeit-Richtlinie erzwingt Funktions-, Provider- und Sprachfreigaben. Cloud-Provider brauchen HTTPS, Ollama ist auf interne Hosts beschränkt, blockweise Übersetzungen laufen in einer serverseitigen Sitzung mit festen Grenzen.
+- Rate-Limits: Bei Datenbanken in UTC zählten Login-, Reset-, Registrierungs-, API- und Kontakt-Limits nie, weil Server- und PHP-Zeit abwichen. Die MySQL-Sitzungszeitzone folgt jetzt dem PHP-Offset.
+- Rate-Limits: Neue Grenzen für Registrierung (5 in 15 Minuten), Kontaktformular und Checkout (je 5 pro Stunde), Suche (30 pro Minute) und Nachrichten (30 in 10 Minuten).
+- Reverse Proxy: Optionale Konstante `CMS_TRUSTED_PROXIES` (IPs oder CIDR). Hinter einem Proxy sperrten fünf Fehlversuche den Login für alle.
+- Zwei-Faktor: Nach 5 falschen Codes ist erneut das Passwort nötig, bereits verwendete TOTP-Codes werden abgelehnt. MFA abschalten, Passkey registrieren und E-Mail ändern verlangen das aktuelle Passwort.
+- Konten: Passwortwechsel und -Reset beenden alle anderen Sitzungen, sichtbar unter „Aktive Sessions“. `user_meta` erhält einen eindeutigen Schlüssel, vorher entstand bei jedem Speichern eine weitere Zeile.
+- Uploads: Doppelendungen wie `datei.php.jpg` und weitere ausführbare Endungen sind gesperrt. `uploads/member/`, `uploads/import/` und die Importer-Verzeichnisse sind nicht mehr per URL abrufbar; unter nginx sind die Sperrregeln selbst zu setzen.
+- `.htaccess`: Backup- und Editor-Dateien, `.git`, `.svn` und `vendor/` werden nicht mehr ausgeliefert, unter `assets/` keine PHP-Dateien und Paket-Metadaten.
+- CSP: Inline-Skripte tragen den Request-Nonce, Inline-Event-Handler sind durch `data-cms-*`-Attribute ersetzt. Analytics-IDs werden streng geprüft, die CSP öffnet sich nur für konfigurierte Anbieter.
+- Zugriff: Rollen ohne globales Beitragsrecht konnten fremde Beiträge über manipulierte URLs oder Formulardaten ändern oder löschen. `/api/v1/pages/<slug>` liefert Entwürfe und private Seiten nur mit `manage_pages`.
+- Mitglieder-Plugins: POST-Anfragen an Plugin-Bereiche müssen von der eigenen Site kommen. Mit `'csrf' => 'core'` erzwingt der Core zusätzlich ein Token.
+- Weitere Korrekturen: Schutz vor Formel-Injection im CSV-Export, maskierte LIKE-Platzhalter in der Suche, kein `javascript:` im Weiterleitungsimport, ReDoS im Hyperlink-Tool. Im Installer ist der Debug-Modus standardmäßig aus.
 
-## [3.4.24] - 2026-10-14
+## [3.3.x] - 2026-09-05
+
+Zusammenfassung der Versionen 3.3.0 bis 3.3.81 (2026-05-24 bis 2026-09-05).
 
 ### Hinzugefügt
-- 404-Monitor: „CSV exportieren“ lädt das 404-Protokoll im Importformat der Weiterleitungen herunter (bis 20.000 Einträge, je Pfad und Site zusammengefasst, ohne IP-Adresse und User-Agent).
-- Weiterleitungen: CSV-Export und CSV-Import (bis 2 MB bzw. 5.000 Zeilen). Zeilen ohne Ziel werden übersprungen, vorhandene Regeln über `redirect_id` oder Quelle und Site aktualisiert, fehlerhafte Zeilen mit Zeilennummer gemeldet.
-- SEO-Metadaten: Unter `/admin/seo-meta` lassen sich die SEO-Daten aller Beiträge als CSV exportieren und nach der Bearbeitung wieder importieren. Enthalten sind Meta-Titel und -Beschreibung, Fokus-Keyphrase, Canonical, Robots, Open Graph, Twitter, Schema-Typ, Sitemap und hreflang.
-- SEO-Metadaten: Die Zuordnung läuft über `post_id` oder Slug. Titel, Inhalt, Status und Änderungsdatum der Beiträge bleiben unberührt.
+- AI: Der Content Creator ist ein geschützter Admin-Arbeitsablauf. Aus einem redaktionellen Briefing und optionalem Kontext entstehen Kurzfassungen, Gliederungen oder CTA-Varianten als Entwürfe, die weder automatisch gespeichert noch veröffentlicht werden.
+- AI: Die Editor-Aktion „SEO mit AI füllen“ erzeugt aus den freigegebenen Haupttext-Blöcken einen ungespeicherten Entwurf für Kurzfassung, Fokus-Keyphrase, Keywords, Meta-, Open-Graph- und X-Texte, Twitter Card, Schema-Typ, Sitemap und Robots. Titel, Slug, Canonical-, Bild- und hreflang-Felder bleiben unangetastet.
+- Updates: Ein versionsgeführter Datenbank-Updater bringt bestehende Installationen auf den aktuellen Schema-Stand. Er verweigert automatische Downgrades, führt nur idempotente Migrationen ohne Datenlöschung aus und schreibt Core- und Schema-Version erst nach Erfolg fort.
+- Updates: `CMS/update.php` startet den Updater im Browser (nur mit Recht `manage_settings`, CSRF-geschützt) oder auf der Kommandozeile mit `php update.php --status`, `--dry-run` oder ohne Parameter. Der Installer nutzt denselben Updater, Neuinstallationen speichern Core- und Schema-Stand sofort.
+- Seiten und Beiträge: Das optionale Feld „Aktualisierungsdatum“ wird unabhängig vom automatischen Änderungsdatum gepflegt. Nur wenn es gesetzt ist, zeigen Detailseiten einen Hinweis und die Startseite ein „Update“-Badge.
+- Beiträge: Die Checkbox „Als neuen Beitrag behandeln“ setzt das Veröffentlichungsdatum auf das Aktualisierungsdatum. Der Beitrag rückt auf Startseite, Archiv, Sitemap und im RSS-Feed wieder nach oben, Slug-Weiterleitungen bei datumsbasierten Adressen zeigen auf das neue Datum.
+- Beiträge: Das Feld „Website des alternativen Autors“ (nur HTTP- oder HTTPS-Adressen) lässt den Autorennamen auf diese Website verlinken, in neuem Tab statt zur internen Autorenseite. Theme cms-phinit nutzt die Adresse in Autorbox, Beitragskopf, Artikelkarten und Startseiten-Grid.
+- Theme cms-phinit: Das `[UPDATE]`-Badge erscheint auch im Headerbild der Beitragsdetails, in allen drei Beitragsvorlagen. Lesezeit (oben links) und Update-Badge (unten rechts) sind eckig und schließen bündig mit dem Bildrand ab.
+- Kategorien und Tags: Ein optionaler „Slug (EN)“ ergänzt den Haupt-Slug. Archive reagieren je Sprache auf den passenden Slug (`/kategorie/…`, `/category/…`, `/tag/…`), Listen verlinken lokalisiert, und Slug-Änderungen erzeugen Weiterleitungen in der jeweiligen Sprache.
+- SEO: Unter „IndexNow & Google Submission“ lassen sich alle Seiten und Beiträge eines Zeitraums (24 Stunden bis 6 Monate) in einem Schritt an IndexNow melden, höchstens 500 Adressen je Typ.
+- SEO: Kürzlich veröffentlichte Inhalte können per Checkbox auch an Google gemeldet werden. Ein Google-Access-Token lässt sich unter „Sitemap & Indexing“ verschlüsselt (AES-256-CBC) speichern, die manuelle Eingabe ist dann optional.
+- Rechtstexte: Der Schalter „Magazin / Blog / News“ in den Website-Funktionen ergänzt das Impressum um einen Verantwortlichen nach § 18 Abs. 2 MStV. Ohne eigene Anschrift wird die Firmenanschrift verwendet.
+- Kommentare: Der Button „Papierkorb leeren“ löscht nach Bestätigung alle Kommentare im Papierkorb endgültig. Er erscheint nur mit Löschrecht und bei vorhandenen Einträgen.
+- Tabellen und Hub-Sites: Spalten und Zeilen im Tabellen-Editor sowie Kacheln im Hub-Site-Editor lassen sich per Drag & Drop umsortieren, Kacheln auch per Tastatur über Auf- und Ab-Buttons.
+- Hub-Sites: Breite (`hub_feature_image_width`, 20 bis 60 %) und Höhe (`hub_feature_image_height`, 160 bis 520 px) der Featured-Bilder sowie der Abstand zwischen Kartenreihen (`hub_card_row_gap`, mindestens 30 px) sind einstellbar. Themes erhalten die Werte als CSS-Variablen.
+- Hub-Sites: Eine Autorenbox lässt sich je Hub-Site einschalten (`hub_show_author_box`). Kachelbilder können hochgeladen oder aus der Mediathek gewählt werden, mit Vorschau.
+- Seiten: Das Feld „SEO-Tags / Keywords“ wird als `<meta name="keywords">` ausgegeben. Die Option „Eingeklapptes Inhaltsverzeichnis unter dem Titel anzeigen“ blendet ab zwei Überschriften ein aufklappbares Verzeichnis ein, unabhängig vom Theme.
+- Editor: Der Block „Bild + Text“ stellt ein Bild links oder rechts neben formatierten Text. Bildbreite, Alt-Text, Skalierung, vertikale Textausrichtung, optionale Überschrift, dezenter Rahmen und Abstände oben und unten sind einstellbar.
+- Editor: Bild und formatierter Text lassen sich gemeinsam in einen Text+Bild-Block einfügen. Das Bild wird hochgeladen (auch eingebettete Base64-Bilder), Links, Fett, Kursiv, Listen und Zitate bleiben im Textbereich erhalten.
+- Editor: Der Zitat-Block bietet vier Designs: Balken (Standard), Karte, Minimal und Anführungszeichen. Der Balken ist dünner und passt sich über Theme-Variablen dem Dark Mode an.
+- Editor: Blöcke lassen sich über „Block kopieren“ oder Strg/Cmd+C in einen anderen Editor-Bereich übertragen. Typ, Daten und Einstellungen wie Anker, Einzug, Ausrichtung und Zuschnitt bleiben erhalten.
+- Editor: Der Einzelbild-Block hat das Feld „Quellwebsite (URL)“. Im Frontend erscheint nach der Bildunterschrift ein externer Link „QUELLE ↗“ (neuer Tab, `nofollow`).
+- Editor: Der Trennstrich ist ein eigenes Werkzeug mit den Stilen Linie, Strich und Stern, Breite 8 bis 100 % und Dicke 1 bis 6 px.
+- Editor: Bildblöcke haben die Optionen „Skalierung“ und „Max. Höhe“ und übernehmen Bilder auch aus der Mediathek. Abstandsblöcke bieten zusätzlich 10, 150 und 200 px.
+- Editor: Hinweise (`alert`) sind ein eigener Block, Editorbereich und Werkzeugleisten haben ARIA-Statusangaben. Die Formatierungsleiste bietet Textfarbe, Spoiler, Durchstreichen und Markieren; bei Links lassen sich `target` und `rel` setzen.
 
 ### Geändert
-- CSV-Importe laufen in einer Datenbank-Transaktion (etwa 2- bis 3-mal schneller) mit erhöhtem Zeitlimit. Teilweise erfolgreiche Importe erscheinen gelb statt rot, deutsche Spaltennamen mit Umlauten werden erkannt.
-
-### Behoben
-- Weiterleitungen: Identische Dubletten im Import gelten als unverändert statt als Fehler.
-
-### Sicherheit
-- Weiterleitungen: Der CSV-Import lehnt Ziele mit anderen Schemata als HTTP(S) ab, etwa `javascript:`.
-
-## [3.4.23] - 2026-10-14
-
-### Behoben
-- Domains: Der `www`-Alias des Hosts aus `SITE_URL` (bzw. die Variante ohne `www`) leitet GET- und HEAD-Anfragen per 301 auf den kanonischen Host um. Als Hub-Domain konfigurierte `www`-Hosts sind ausgenommen.
-- Domains: Bisher lief die Seite auf beiden Hosts mit HTTP 200. Medien-URLs zeigten auf `SITE_URL`, die CSP blockierte sie, und Chrome zeigte unter `www.` keine Bilder.
-- CSP: `img-src` und `media-src` enthalten den Origin von `SITE_URL`, wenn die Anfrage über einen anderen Host läuft (etwa Hub-Alias-Domains). Bilder und Uploads der Hauptdomain werden dort nicht mehr blockiert.
-- `.htaccess`: AVIF wurde als `text/plain` ausgeliefert und wegen `nosniff` vom Browser verworfen. Die MIME-Typen für `.avif` und `.webp` sind jetzt gesetzt, dazu Cache-Regeln für AVIF.
-
-## [3.4.22] - 2026-10-11
-
-### Behoben
-- Installation: `CREATE TABLE pages` enthielt `page_template` und `page_meta_json` doppelt, MariaDB und MySQL brachen mit Fehler 1060 ab. Neuinstallationen hatten keine Tabelle `cms_pages`; Seiten, Seitensuche und HTML-Sitemap endeten mit HTTP 500.
-- Blog und Autorenseiten: Sehr große Seitenzahlen (`/blog?p=…`, `/author/…?page=…`) führten zu HTTP 500. Die Blog-Übersicht begrenzt auf die letzte Seite, überzählige Autorenseiten liefern wie Kategorie- und Tag-Archive HTTP 404.
-
-## [3.4.21] - 2026-10-09
-
-### Hinzugefügt
-- Hub-Sites: Englische Hero- und Meta-Felder sowie Hub-Kacheln haben „Aus DE kopieren“ vor „Mit KI übersetzen“. Die KI übersetzt den aktuellen Inhalt des englischen Felds, also etwa den kopierten deutschen Text; schlägt die Übersetzung fehl, bleibt er stehen.
-- Hub-Sites: Kopieren geht nur, wenn deutscher Quelltext vorhanden ist. Tabellen- und Shortcode-Inhalte werden nicht an den Übersetzungsdienst gesendet.
-- Seitenvorlagen: Der Seiteneditor bearbeitet in `theme.json` deklarierte Vorlagen und deren validierte Zusatzfelder. Vorlage und Metadaten werden in Seiten und Revisionen gespeichert, stehen beim Rendern als `$page['meta']` bereit und erscheinen im Revisionsvergleich.
-
-### Behoben
-- Archive: Englische Tag-Archive bleiben unter `/en/tag` erreichbar, Beitrags-Sidebars nutzen den englischen Tag-Slug.
-- Archive: Leere lokalisierte Tag- und Kategoriearchive sowie überzählige `?page=`-Aufrufe in Kategorie-, Tag-, Event- und Speaker-Archiven liefern HTTP 404 statt leerer oder doppelter Seiten.
-
-## [3.4.20] - 2026-10-07
-
-Sammel-Release mit Korrekturen an SEO-Ausgabe, Sitemaps, interner Verlinkung und Barrierefreiheit des Standard-Themes.
-
-### Hinzugefügt
-- Theme-Rendering: `ThemeManager::render()` setzt `$GLOBALS['post']` und `$GLOBALS['page']` vor `header.php`, sodass Core-SEO und Hub-Erkennung den aktuellen Inhalt kennen.
-- Seitenvorlagen: `PageTemplateService` liest die in `theme.json` deklarierten Vorlagen ein und stellt die Auswahl für die Theme-Auflösung bereit. Die Admin-Felder folgten in 3.4.21.
-
-### Geändert
-- `robots.txt` sperrt `/member/`.
+- Datenbank: Schema- und Migrationsverwaltung nutzen die gemeinsame Schema-Version v21. Neue Spalten: `content_updated_at` (Seiten, Beiträge), `author_display_url` (Beiträge), `show_title_toc` (Seiten) und `slug_en` (`post_categories`, `post_tags`).
+- AI-Übersetzung: Große Artikel gehen in Teilen an den Provider (höchstens 3.500 Zeichen und 20 Segmente je Teil). Route und Browser warten bis zu fünf Minuten statt bisher 45 Sekunden.
+- WordPress-Import: Gutenberg-HTML wird in Editor.js-Blöcke umgewandelt. Media-Text-Blöcke werden zu Text+Bild-Blöcken, Galerien zu Galerie-Blöcken mit allen Bildern und Bildunterschriften.
+- Editor: Große Seiten und Beiträge öffnen im Admin flüssiger. Vorschaubilder laden verzögert, und bei sehr vielen Blöcken entfallen die Einfügebuttons zwischen den Blöcken.
+- Editor: Alle aktiven Blöcke stehen in allen Editoren und in den Blocklisten für AI und Übersetzung bereit. Blockeigenschaften erscheinen als schmale Leiste links, Blockrahmen nur noch beim Überfahren mit der Maus.
+- Editor: Titel in Text+Bild-Blöcken werden als `h4` ausgegeben. Das globale Inhaltsverzeichnis ist standardmäßig nicht mehr nummeriert.
+- Mitgliederbereich: Das Profilfeld „Über mich“ nutzt den Block-Editor. Die Autorenseite im Theme cms-default rendert die Biografie als HTML, bisherige Freitexte behalten ihre Zeilenumbrüche.
+- Hub-Sites: Der Renderer gibt zusätzlich BEM-Klassen wie `hubsite`, `hubsite-card` und `hubsite-card--layout-{standard|feature|compact}` aus. Kartenbilder haben `width`- und `height`-Attribute, was Layoutverschiebungen (CLS) verringert.
+- Übersetzungen: Der Fallback-Katalog greift auch, wenn Symfony einen unbekannten Schlüssel unverändert zurückgibt. Neue deutsche und englische Texte decken die Detailseiten für Speaker, Experten, Unternehmen und Events ab.
+- Theme cms-phinit: Das Update-Badge ist dunkler goldfarben (`#8a5a05`) und hat im Dark Mode einen warmen hellen Hintergrund. Das Kategorie-Badge der Startseiten-Karten sitzt eckig und bündig oben links.
 
 ### Entfernt
-- Sitemaps: Der Ping an Google und Bing.
+- Rechtstexte: Die Impressum-Vorlage (jetzt Version 2026.07.27) enthält keinen Hinweis auf die abgeschaltete EU-Streitschlichtung (OS-Plattform) und keinen Passus zur Verbraucherschlichtung mehr. Das zugehörige Feld ist entfallen.
+- Kategorien: Zusatzdomains für Beitragskategorien sind entfallen, der Router leitet keine Domains mehr auf Kategoriearchive weiter. Domains von Hub-Sites bleiben unverändert.
+- Editor: Nicht genutzte Werkzeug-Bundles (Checkliste, Karussell, Spalten, alter ESM-Kern, Zuschnitt- und Zeichendateien) und das alte externe Galerie-Bundle sind entfernt. Bestehende Inhalte werden weiter dargestellt.
 
 ### Behoben
-- SEO: Das Standard-Theme gibt die komplette Core-SEO-Ausgabe aus (Robots, Canonical, hreflang, Open Graph, Twitter, JSON-LD) statt nur `description`. Jede Seite hat einen eigenen `<title>`, bisher stand überall der Website-Name.
-- SEO: `noindex` für Fehlerseiten, Suche, Login und Registrierung, Mitgliederbereich, Checkout und Vorschauen unveröffentlichter Inhalte. Plugins können restriktive Robots-Vorgaben nicht lockern.
-- SEO: Fehler-, Hilfs-, private und unveröffentlichte Vorschauseiten geben keine öffentlichen Schema- oder hreflang-Angaben mehr aus, Fehlerseiten auch kein Canonical.
-- SEO: Canonical behält `?p=N`, Open-Graph- und Twitter-Bilder sind absolut, Titel und Beschreibung der Startseite kommen aus „SEO → Meta“. hreflang deckt DE, EN und x-default ab; JSON-LD enthält Inhaltstitel, `datePublished`, Autor und Sprache.
-- Sitemaps: `pages.xml`, `posts.xml`, `plugins.xml`, `images.xml` und `news.xml` lieferten ohne vorherigen Cron-Lauf 404. Das Bundle wird jetzt bei Bedarf erzeugt und nach Speichern oder Löschen von Beiträgen und Seiten verworfen.
-- Sitemaps: Enthalten sind nur indexierbare, selbstkanonische URLs, News nur 48 Stunden lang und mit `published_at`. Keine N+1-Abfragen mehr; der Port bleibt erhalten, Pfade werden nicht doppelt kodiert.
-- Interne Links: `/blog?category=…` und `/blog?tag=…` leiten per 301 auf das kanonische Archiv. `cms-default` verlinkt Beiträge über den Permalink-Dienst und Archive über `cms_get_archive_url()`.
-- Theme cms-default: Die Startseite fragte Tabellen ohne Präfix ab und blieb leer, geplante Beiträge erschienen vorab in Listen. Die Header-Suche hat jetzt ein Ziel.
-- Theme cms-default: „Passwort vergessen“ im Legacy-Modus schlug immer fehl und lief ohne Rate-Limit. Es nutzt jetzt den Core-Handler.
-- Checkout: Die angekündigte Bestätigung wird versendet, der Drucken-Button funktioniert ohne von der CSP blockierten Inline-Handler.
-- Barrierefreiheit cms-default: Ein `<main>`, Sprunglink, Fokusrahmen, benannte Navigationen mit `aria-current`, Untermenüs per Tastatur und eine korrekte Überschriftenhierarchie. Auf den Testseiten meldet axe-core 0 statt 38 Regelverstöße.
-- Barrierefreiheit cms-default: Kontraste nach WCAG AA (zu helle Customizer-Farben werden automatisch abgedunkelt), beschriftete Checkout-Felder, Meldungen mit `role` und Rücksicht auf reduzierte Bewegung.
+- Editor: Zweite Editoren im Formular, schnell übernommene Inhalte oder überlappende automatische Speicherungen konnten einen veralteten Stand speichern. Das Formular wartet jetzt auf alle Editor-Instanzen, Speicherungen laufen nacheinander, und ein Speicherfehler bricht das Absenden ab.
+- Editor: Ein einzelner defekter Block bricht nicht mehr Darstellung oder Speichern des ganzen Artikels ab. Galerie-Blöcke zeigten im Admin einen Fehler-Platzhalter, Galeriebilder tauchten nach dem Speichern mehrfach auf.
+- Editor: Breite, Ausrichtung und Skalierung des Bilder-Blocks hatten im Frontend kaum Wirkung. „Normal“ zeigt jetzt die natürliche Bildbreite, „Breit“ bis 1000 px, „Strecken“ 100 %.
+- Editor: Text+Bild-Blöcke verloren im Frontend ihre Abstände oder ihr Spaltenlayout und zerfielen beim erneuten Einlesen in Einzelblöcke. Abstandsblöcke zeigten nicht immer die gewählte Höhe.
+- Editor: Inline-Formate im Zitat-Text gingen beim Speichern verloren, formatierter Text ließ sich nicht einfügen. Zitat-Text und Quelle verhalten sich jetzt wie der Absatz-Block.
+- Editor: Automatisch erzeugte Dateinamen als Bildunterschrift (z. B. `grafik.png`) erscheinen nicht mehr im Frontend und nicht mehr im `alt`-Attribut.
+- Editor: Überschriften in Text+Bild-Blöcken führten ohne PHP-Erweiterung `mbstring` zu einem fatalen Fehler. Checklisten blieben nach dem Neuladen nicht erhalten, und die Einstellungsmenüs der Blöcke verschwanden hinter nachfolgenden Blöcken.
+- Kategorien und Tags: Die Buttons zum Anlegen öffneten das Seitenpanel nicht, das Panel war transparent, und bei Erfolg erschien „Speichern fehlgeschlagen.“.
+- Kommentare: Die Sammelaktion „Endgültig löschen“ reagierte nicht, wenn der Bestätigungsdialog einen Fehler warf. Dann übernimmt der native Dialog des Browsers.
+- Hub-Sites: Änderungen im Template-Customizer erschienen nicht auf bestehenden Hub-Sites, das gewählte Karten-Layout kam im Frontend nicht an. Das Inhaltsverzeichnis war im Dark Mode schlecht lesbar.
+- Admin-Menü: Plugins mit gleicher Menüposition überschrieben sich, lange Plugin-Menüs überdeckten Logo und Fußbereich. Plugin-Adminseiten werden ins Core-Layout eingebettet, verschachtelte Routen unter `/admin/plugins/...` öffnen zuverlässig.
+- Sitemap: `pages.xml` ist alphabetisch sortiert, `posts.xml`, `images.xml` und `news.xml` nach Veröffentlichungsdatum absteigend.
+- Admin: Tabler Icons kamen noch von einem CDN und werden jetzt vom eigenen Server geladen.
 
 ### Sicherheit
-- API: `/api/v1/pages/<slug>` liefert Entwürfe, private und geplante Seiten nur mit dem Recht `manage_pages`. `/api/v1/status` nennt die Version nur Admins.
-- Sitzungen: Passwortwechsel und -Reset beenden alle anderen Sitzungen. Die Tabelle `sessions` wird gepflegt (Hash der Session-ID) und erscheint im Mitgliederbereich unter „Aktive Sessions“.
-- Protokoll: Das Aktivitätsprotokoll speichert keinen Passwort-Hash mehr.
-- Rate-Limits: Die Konto- und Token-Limits beim Passwort-Reset zählten nie, weil die Einträge nicht zur Spaltenbreite passten. Sie werden jetzt normalisiert.
-- Suche: LIKE-Platzhalter in Suchbegriffen werden maskiert (`cms_escape_like()`).
-- Checkout: Höchstens 5 Bestellungen je IP und Stunde, das Land wird nur aus einer festen Liste übernommen.
-
-## [3.4.19] - 2026-10-04
-
-### Entfernt
-- Das ungenutzte SunEditor-Stylesheet `suneditor-contents.min.css`; weder Admin, Mitgliederbereich noch Frontend haben es geladen.
-- Asset-Diagnose: Die Einträge `symfony/cache` und `msgraph-sdk-php`. Sie zeigten auf einen nicht mehr vorhandenen Ordner.
-
-## [3.4.18] - 2026-10-04
-
-**Achtung:** Ab dieser Version ist PHP 8.4.1 oder neuer nötig, weil die mitgelieferten Symfony-Komponenten 8.1 es voraussetzen. Eine bestehende `config.php` mit `8.4.0` bricht das Update nicht ab und muss nicht angepasst werden.
-
-### Geändert
-- Systemvoraussetzung: Neue Konstante `CMS\Version::MIN_PHP = '8.4.1'` und Methode `Version::minimumPhp()` (höherer Wert aus `CMS_MIN_PHP_VERSION` und `MIN_PHP`). Plattformprüfung, Updater, Statusseite und Sicherheits-Audit nutzen sie, Installer und neue `config.php` setzen 8.4.1.
-- Bibliotheken: Symfony-Komponenten (Mailer, Mime, Translation, Yaml, Clock, Event-Dispatcher, Serializer und weitere) auf 8.1, Stand Symfony 8.1.8. Polyfills auf 1.43.0.
-- Bibliotheken: `symfony/ai-platform` 0.6.0 → 0.14.1, Carbon 3.14.2, LdapRecord 4.0.8, TNTSearch 5.3.0, `firebase/php-jwt` 7.2.1, `doctrine/lexer` 3.0.3.
-- PDF: Dompdf 3.1.6, `sabberworm/php-css-parser` 9.5.0, `masterminds/html5` 2.11.0.
-- Editor.js 2.31.7: `onChange` greift auch für native `<select>`-Felder. Die Eigenschaften-Auswahlfelder der lokalen Tools laufen zusätzlich in denselben entprellten Abgleich.
-- Oberfläche: Tabler 1.6.1 und Tabler Icons 3.48.0 (keine Icons entfernt). `window.tabler.bootstrap` und die Bootstrap-Brücke bleiben verfügbar.
-
-### Behoben
-- SunEditor: Aktualisiert von 3.0.5 auf 3.3.3, alle Aufrufer nutzen jetzt die 3.x-API. Bisher brach die Initialisierung ab und es blieb nur die nackte Textarea, etwa im Mitgliederprofil und in Hub-Sites.
-- Hub-Sites: Editoren werden einmal je Render-Durchlauf erzeugt, Formularfeld-Editoren bleiben beim Neuaufbau der Kacheln bestehen. SunEditor 3 meldete sonst `E_INIT_FAIL`.
-
-## [3.4.17] - 2026-10-04
-
-### Behoben
-- Lokale Schriften: Seit 3.4.13 schrieb jeder Frontend-Aufruf die Warnung `Undefined variable $db` ins Log, und die `<link>`-Tags der lokal gespeicherten Schriften fehlten. Die Datenbankverbindung wird wieder korrekt geholt.
-
-## [3.4.16] - 2026-10-03
-
-**Achtung:** Die `.htaccess` enthält neue `ErrorDocument`-Regeln mit dem Pfad `/index.php`. Bei Installation in einem Unterverzeichnis muss der Pfad angepasst werden.
-
-### Hinzugefügt
-- Router: Neue Methode `Router::renderError(int $status, string $title = '', string $message = '')`. Sie rendert für jeden HTTP-Fehlercode die Fehlerseite des aktiven Themes (`<status>.php`, sonst `error.php`, sonst die Core-Seite); 404 läuft weiter über `render404()`.
-- Router: `error.php` erhält `$error_code`, `$error_title` und `$error_message`. Fehlerseiten senden `Cache-Control: no-store`, bei 429 und 503 zusätzlich `Retry-After: 120`.
-- Router: Leitet Apache einen Fehler per `ErrorDocument` an `index.php` weiter (`REDIRECT_STATUS` 400 bis 599), erscheint die Theme-Fehlerseite statt der Route. API-Pfade sind ausgenommen.
-- `.htaccess`: `ErrorDocument` für 400, 401, 403, 404, 405, 408, 410, 413, 414 und 429. Webserver-Fehler, etwa 403 für gesperrte Pfade, erscheinen im Theme-Layout.
-
-### Behoben
-- CSRF: Schlug die globale Formularprüfung bei einem normalen POST fehl, erschien die nackte Core-Fallback-Seite. Jetzt kommt HTTP 403 mit Theme-Fehlerseite und dem Hinweis, die vorherige Seite neu zu laden; AJAX-Anfragen erhalten weiter JSON.
-- Router: Eine Anfrage mit einer Methode, für die der Pfad keine Route hat (etwa POST auf eine reine GET-Seite), lieferte 404. Jetzt antwortet der Router mit 405 und `Allow`-Header, auch bei öffentlichen Beitrags-URLs.
-- Wartungsmodus: Die 503-Seite nutzt die Fehlerseite des aktiven Themes im eigenständigen Modus (`$error_standalone`, `$error_retry_after = 3600`). Das eingebaute HTML bleibt Rückfall.
-- Schwere Fehler: `index.php` suchte `error.php` nur in `DEFAULT_THEME`, `cms-default` und `default` und überging das aktive Theme. Jetzt kommt zuerst das aktive Theme zum Zug, mit `$error_code = 500` und `$error_standalone = true`.
-- SEO-Metadaten: Bei leerer Sitemap-Priorität schlug im SQL-Strict-Mode jedes Speichern von SEO-Metadaten für Beiträge und Seiten fehl. Leere Werte werden jetzt als `NULL` gespeichert.
-- Mitglieder-Beiträge: Entwürfe mit Vorlagen-Metadaten in Listenform ließen sich nicht speichern. Listen werden jetzt wie im Editor als zeilengetrennter Text übergeben.
-
-## [3.4.15] - 2026-10-03
-
-### Hinzugefügt
-- Router: Neuer Filter `cms_public_form_persistent_token` (`Router::PUBLIC_FORM_TOKEN_FILTER`). Themes und Plugins melden darüber öffentliche Formulare mit sessiongebundenem Token bei der globalen Formularprüfung an (`['action' => …, 'token' => …]`).
-
-### Geändert
-- Sessions: Das PHINIT-Theme nutzt den neuen Filter für den Favoriten-Button mit einer einzigen Token-Aktion. Bisher wuchs die Session mit jedem gelesenen Beitrag; die alte Prüfung `phinit_favorite_<typ>_<id>` bleibt für ältere Theme-Versionen.
-
-### Behoben
-- Mitglieder-Beiträge: Speicherte ein Mitglied einen eingereichten Entwurf erneut, gingen alle Felder verloren, die das Mitgliederformular nicht kennt. Betroffen waren Vorlage und Vorlagen-Metadaten, Autorangaben, Zusatzkategorien, geplante Termine und alle SEO-Metadaten.
-- Mitglieder-Beiträge: Die neue Methode `PostsModule::saveMemberDraft()` übernimmt diese Werte aus dem Bestand. Meta-Titel und -Beschreibung folgen Titel und Auszug nur, solange sie nicht eigens gepflegt wurden.
-- Nachrichten: Eine gelöschte Nachricht blieb im Verlauf sichtbar, nur die Konversationsliste blendete sie aus.
-
-## [3.4.14] - 2026-10-03
-
-Reine Dokumentationsversion ohne Änderungen an der Software.
-
-## [3.4.13] - 2026-10-03
-
-### Hinzugefügt
-- API: Bearer-Anmeldung für `/api/*`, aktiviert über `JWT_SECRET` (mindestens 32 Zeichen). `POST /api/v1/auth/token` stellt Access- und Refresh-Token nur für eine angemeldete Session aus (gleiche Herkunft, 10 je Stunde, keine Umgehung von MFA).
-- API: `POST /api/v1/auth/refresh` erneuert Tokens (30 je Stunde). Refresh-Tokens gelten nicht als Anmeldung, inaktive Konten werden abgewiesen.
-- Doku-Sync: `/admin/documentation` zeigt Nutzern mit `manage_system` eine Karte mit Status und Schaltfläche. Git-Modus ohne Konfiguration, ZIP-Modus mit `CMS_DOCS_SYNC_BUNDLE_SHA256` und `CMS_DOCS_SYNC_BUNDLE_FILES`; optional `CMS_DOCS_SYNC_REMOTE`, `_BRANCH` und `_ZIP_URL`.
-- WordPress-Kompatibilität: `wp_register_style/script`, `wp_enqueue_style/script`, `wp_dequeue_*` und `wp_localize_script` laden die Dateien jetzt tatsächlich. Unterstützt werden Abhängigkeiten, `?ver=`, CSP-Nonce und Ausgabe in `head`, `admin_head` oder `body_end`; `javascript:`- und `data:`-URLs sind gesperrt.
-
-### Geändert
-- Options-Cache: Neuer `CMS\Services\OptionStore` lädt alle `autoload`-Optionen mit einer Abfrage und merkt sich weitere Schlüssel je Anfrage. Startseite: 58 statt 122 Abfragen (`settings` 10 statt 74), Antwortzeit 36 statt 54 ms.
-- Options-Cache: Schreibzugriffe auf `settings` leeren den Speicher automatisch. `get_option()` nutzt ihn und liefert jetzt auch Optionen mit `autoload = 0`.
-- Datenbank: Schema v23 mit neuem Index `posts.idx_status_published` für Blog-, Archiv- und Feed-Listen und den Spalten `title_en`, `content_en`, `excerpt_en` in `cms_posts`. Der redundante Index `settings.idx_key` entfällt; die Migration ist idempotent.
-
-### Entfernt
-- Das alte Design-Einstellungsmodul samt Ansicht, `PageManager::listPages()` und `cms_default_theme_customizer_get_admin_menu_paths()`.
-
-### Behoben
-- Kontaktformular: `POST /contact` und `POST /kontakt` sind registriert. Das Formular von `cms-default` lieferte beim Absenden immer 404.
-- Neuinstallation: `/blog` und `/api/v1/admin/posts` lieferten HTTP 500, bis `/admin/posts` einmal aufgerufen war, weil erst dort die englischen Spalten angelegt wurden. Sie gehören jetzt zum Basisschema.
-
-### Sicherheit
-- Rate-Limits: `login_attempts` wurde in Datenbank-Serverzeit geschrieben, aber gegen PHP-Zeit geprüft. Bei UTC-Datenbanken zählten Login-, Reset-, Registrierungs-, API- und Kontakt-Limits deshalb nie; die MySQL-Sitzungszeitzone folgt jetzt dem PHP-Offset.
-- Die Korrektur der Zeitzone betrifft auch die Zeitfenster von Firewall, Alarmen und Mail-Warteschlange.
-- Doku-Sync: Die Liste erlaubter Git-Befehle wird immer angewendet. Vorher endete die Prüfung bei jedem Befehl mit `2>&1` vorzeitig.
-- Mitglieder-Plugins: POST-Anfragen an Plugin-Bereiche müssen von der eigenen Site kommen (`Origin`/`Referer`). Mit `'csrf' => 'core'` erzwingt der Core zusätzlich das Token `member_plugin_<slug>`; bestehende Plugins bleiben kompatibel.
-- Kontaktformular: Höchstens 5 Nachrichten je IP und Stunde.
-- Datenschutz: Die Theme-Option „Google Fonts als Fallback laden“ ist standardmäßig aus. Gespeicherte Werte bleiben erhalten.
-
-## [3.4.12] - 2026-10-03
-
-**Achtung:** Vorhandene Backups `config/app.php.backup.*` bitte nach dem Update von Hand löschen. Ohne `.htaccess`-Schutz (etwa unter nginx) waren sie als Klartext mit Datenbank-Passwort und Schlüsseln abrufbar.
-
-### Hinzugefügt
-- Wartungsmodus: Die Option `maintenance_mode` wird jetzt ausgewertet. Besucher erhalten HTTP 503 mit `Retry-After`, `noindex` und der gespeicherten Nachricht, API-Aufrufe JSON.
-- Wartungsmodus: Admins, `/admin/*`, Login-, Passwort- und MFA-Routen (auch umbenannte) sowie `/health` bleiben erreichbar.
-- Health-Endpunkt: `GET /health` liefert bei aktivierter Option `monitor_health_endpoint_enabled` `{"status":"ok","database":"ok"}`, bei Datenbankfehler HTTP 503, sonst 404.
-
-### Geändert
-- Standard-Theme: Cookie-Banner und Kontaktblock laden ihre Optionen mit einer Abfrage statt vier. Die Prüfung auf lokale Schriften läuft einmal je Anfrage.
-
-### Behoben
-- Sicherheits-Audit: Die PHP-Prüfung nutzt `CMS_MIN_PHP_VERSION` (8.4) statt fest 8.2.
-- Einstellungen: Speichern unter `/admin/settings` ändert in `config/app.php` nur noch `SITE_NAME`, `SITE_URL`, `ADMIN_EMAIL` und `CMS_DEBUG`, statt die Datei neu zu erzeugen. Manuell gesetzte `LDAP_*`-, `JWT_*`-, `SMTP_*`-, HTTPS- und HSTS-Konstanten sowie die Zeitzone bleiben erhalten.
-- Einstellungen: Passwörter mit `'` oder `\` in `config/app.php` wurden beim Speichern beschädigt.
-- Bestellung: `/order` leitet auf den Checkout `/orders.php` weiter (GET 302, POST 307, Query bleibt erhalten), solange keine eigene `member/order_public.php` existiert. Vorher kam 404.
-- Abo-Limits: Die Speicherplatzprüfung las den falschen Wert und verweigerte immer. Limits werden als Ganzzahl verglichen, der Free-Fallback wählt den aktiven Plan `free` bzw. den günstigsten aktiven Plan.
-- Mitglieder-Medien: Der erste Upload je Seitenaufruf unter `/member/media` scheiterte mit 403.
-- Benutzer: Die Sammelaktion „Löschen“ setzt Konten nur noch auf inaktiv. Endgültig löscht ausschließlich `hard_delete`.
-- Abo-Einstellungen: Der Link „Pakete“ zeigt auf `/admin/packages` statt ins 404. Lokale Marketplace-Manifeste nennen die tatsächlichen Versionen (`cms-importer` 3.0.3, `cms-default` 1.0.9).
-
-### Sicherheit
-- Konfiguration: Backups von `config/app.php` heißen jetzt `config/app.backup-<Datum>.php`. Mit `.php`-Endung werden sie ausgeführt und geben nichts aus.
-- Uploads: Gefährliche Doppelendungen wie `datei.php.jpg` werden blockiert. Gesperrt sind zusätzlich `php7`, `php8`, `pht`, `phps`, `phpt`, `shtml`, `htaccess`, `htpasswd`, `py` und `jsp`.
-- Registrierung: Höchstens 5 Versuche je IP in 15 Minuten.
-- Reverse Proxy: Neue optionale Konstante `CMS_TRUSTED_PROXIES` (IPs oder CIDR, IPv4 und IPv6). Rate-Limits, Firewall und Audit-Log sahen hinter einem Proxy nur dessen IP, fünf Fehlversuche sperrten den Login für alle.
-
-## [3.4.11] - 2026-10-03
-
-### Geändert
-- Frontend: `cms_csp_runtime_tags(true)` lädt DOMPurify (etwa 29 KB) per `defer` und gibt die Trusted-Types-Runtime inline mit Nonce aus. Am Anfang des `<head>` blockiert kein Script mehr das Rendern; Admin und Themes ohne Parameter nutzen weiter die synchrone Variante.
-- Frontend: Bis DOMPurify geladen ist, bleiben HTML-Zuweisungen gesperrt.
-- OPcache-Warmup: Die Prüfung nach Deploys durchsuchte bei jeder Anfrage alle PHP-Dateien von Core, Themes und Plugins. Sie läuft jetzt höchstens alle 10 Minuten.
-
-## [3.4.10] - 2026-10-02
-
-### Geändert
-- Editor.js: Der Renderer gibt Alert-Ausrichtung, Galerie, Embed-Rahmen, Terminal, Code-Tabs, Mermaid, API-Endpoint, Changelog und Pro/Contra mit CSS-Klassen statt Inline-Styles aus. Beim Embed bleibt nur das Seitenverhältnis inline.
-- Editor.js: Code-Tabs schalten über `hidden` und `aria-pressed` um. Innere `<header>` in Terminal und Changelog sind `<div>`-Elemente und überstehen so auch das Purifier-Profil `default`.
-- Media-Text: Neue Klassen `--image-fit-*`, das Bild trägt `editorjs-media-text__image`. Eckenradius (14px) und Seitenverhältnis (4/3) kommen aus dem CSS.
-
-### Behoben
-- Zitate: Der Purifier entfernte das `<cite>` der Quellenangabe, übrig blieb ein nackter Textknoten ohne Styling. Die Profile `default` und `hub` erlauben jetzt `cite`, `hub` zusätzlich `blockquote.class`.
-- Media-Text: Die vertikale Ausrichtung ging in jedem Theme verloren, sobald der Purifier Inline-Styles entfernte, weil die Ausrichtungsklassen gegen das kritische CSS unterlagen. Die Selektoren sind jetzt spezifischer.
-- Spoiler: Das Aufdecken per `:hover` funktionierte nicht, ein Inline-`color:transparent` blockierte es.
-
-## [3.4.09] - 2026-10-02
-
-Reine Dokumentationsversion ohne Änderungen an der Software.
-
-## [3.4.08] - 2026-09-30
-
-### Behoben
-- SEO: Im Browser-Tab standen Rohplatzhalter wie `%sitename% %page% %sep% %title%`. Aus WordPress importierte Meta-Titel sind oft Vorlagen (Yoast `%%title%%`, Rank Math `%title%`) und wurden unverändert ausgegeben.
-- SEO: Variablen in beiden Schreibweisen werden aufgelöst (`title`, `sitename`, `sep`, `page`, `excerpt`, `category`, `currentyear` u. a.), unbekannte samt verwaister Trennzeichen entfernt. Das gilt für Meta-Titel, Meta-Beschreibung sowie Open-Graph- und Twitter-Angaben.
-
-## [3.4.07] - 2026-09-30
-
-### Geändert
-- Admin: Plugin-Hauptmenüs tragen wieder ein Familienpräfix (`365CMS | …`, `M365 | …`, `PHINIT | …`), sodass zusammengehörige Plugins im Abschnitt „Plugin-Erweiterungen“ nebeneinander stehen. Das mitgelieferte cms-importer 3.0.3 erscheint als „365CMS | WP Importer“.
-- Admin-Seitenleiste: Das Präfix erscheint kleiner und gedämpft, der Name bleibt hervorgehoben. Lange Namen brechen um statt abgeschnitten zu werden, der volle Titel steht im Tooltip, auch bei eingeklappter Seitenleiste.
-- Plugin-Entwicklung: Hauptmenütitel folgen dem Schema `<Familie> | <Name>`.
-
-## [3.4.06] - 2026-09-30
-
-### Hinzugefügt
-- Suche: Parameter `?sort=relevance` (Standard) und `?sort=date` (neueste zuerst; Aliase `relevanz`, `datum`). Die Relevanz gewichtet Treffer im Titel vor Auszug und Häufigkeit im Text, bei Gleichstand gewinnt der neuere Inhalt.
-- Suche: Themes erhalten `$sort` und `$total`. Je Typ kommen höchstens 60 Beiträge, 30 Seiten sowie 20 Kategorien bzw. Tags.
-- Suche: Plugin-Treffer aus `search_results` werden mit den Core-Treffern gemeinsam sortiert, das optionale Feld `date` ordnet sie bei „Neueste zuerst“ ein. Datierte Treffer stehen dann vor undatierten.
-- Theme cms-default 1.0.9: Auswahl für Inhaltstyp und Sortierung im Suchformular, die beim Ändern sofort greift.
-
-### Geändert
-- Suche: `/search` findet nur noch Inhalte, die alle Suchbegriffe enthalten, und prüft dabei den sichtbaren Text. Bisher verknüpfte TNTSearch die Wörter mit ODER, und weil das Editor.js-JSON im Index stand, trafen Begriffe wie „Version“ oder „Text“ praktisch jeden Beitrag.
-- Suche: Groß- und Kleinschreibung und Akzente spielen keine Rolle, Bindestriche gelten als Leerzeichen, Phrasen in Anführungszeichen bleiben zusammen. Begriffe bis 3 Zeichen müssen am Wortanfang stehen („EWS“ trifft nicht „News“).
-- Suche: Platzhalter wie `%` und `_` werden wörtlich genommen. Die Seitensuche nutzt TNTSearch nicht mehr, `SearchService` bleibt für Plugins verfügbar.
-- Suche: Plugin-Scopes werden kleingeschrieben verglichen.
-
-### Behoben
-- Suche: Ohne Suchbegriff lieferte `/search` alle veröffentlichten Seiten, auch mit `?type=pages`. Jetzt gibt es keine Inhaltstreffer.
-- Suche: Der Typ-Filter (`?type=posts`, `pages`, `categories`, `tags` oder Plugin-Scope) zeigt nur Treffer dieses Typs. Deutsche Werte (`beitraege`, `seiten`, `kategorien` …) und `all`/`alle` werden verstanden, ungültige Werte gelten als „alle Typen“.
-- Suche: Geplante Beiträge und Entwürfe erscheinen nicht mehr.
-- Theme cms-default: Treffer ohne Bild nutzen die volle Breite statt der schmalen Bildspalte. `?q[]=` erzeugt keine Warnung mehr.
-
-## [3.4.05] - 2026-09-30
-
-### Behoben
-- Theme cms-default 1.0.8: Eingeloggte Benutzer konnten sich nicht abmelden, weil die Logout-Links ohne CSRF-Token aufgerufen wurden und nur auf `/` umleiteten. Desktop-Leiste und mobiles Menü nutzen jetzt kleine POST-Formulare mit Token, gestaltet wie die bisherigen Links.
-- Theme cms-default: Das mobile Menü ließ sich bis 720 px Breite nicht öffnen, weil die Media-Query den Container mit dem Menü-Button ausblendete. Jetzt sind dort nur die übrigen Header-Aktionen ausgeblendet, der Button sitzt rechts.
-
-## [3.4.04] - 2026-09-29
-
-### Hinzugefügt
-- Sitemap: Neuer Filter `cms_sitemap_entries`. Plugins melden öffentliche URLs (Pfad relativ zu `SITE_URL` oder absolute URL der eigenen Domain, optional `lastmod`, `changefreq`, `priority`), die in `plugins.xml` landen; der Index `sitemap.xml` verlinkt die Datei.
-- Sitemap: Fremde Hosts, andere Schemata, Duplikate und ungültige Einträge werden verworfen, höchstens 10.000 Einträge. „SEO → Sitemap“ zeigt `plugins.xml` im Status, die Prüfung auf defekte Links liest die Datei mit.
-- Suche: `/search` zeigt Treffer aus Plugins über den Filter `search_results` (Parameter `$results, $query, $limit, $context`). Treffer brauchen `title` und `url` (eigene Domain oder relativer Pfad), höchstens 50.
-- Suche: Bei einem Core-Scope (`?type=posts`, `pages` …) kommen keine Plugin-Treffer hinzu, `?type=<plugin-typ>` zeigt nur die Treffer dieses Plugins.
-- Schema.org: Neue Helfer `SeoSchemaRenderer::typeOptionsFor()`, `defaultTypeFor()`, `selectableTypeFor()` und `effectiveTypeFor()`.
-
-### Geändert
-- Schema.org: Die Auswahl ist auf ausgegebene Typen begrenzt: Beiträge `Article`, `BlogPosting`, `NewsArticle`; Seiten `WebPage`, `Article`, `Organization`. Gespeicherte Altwerte fallen auf den Standard zurück (Beitrag `Article`, Seite `WebPage`).
-- Schema.org: FAQPage und HowTo werden nicht angeboten, weil sie ohne Frage- bzw. Schrittstruktur ungültig wären.
-- Plugin cms-importer 3.0.2: Importierte Schema-Typen aus Yoast oder Rank Math werden auf `Article` bzw. `WebPage` abgebildet.
-
-### Behoben
-- Externe Links: Jeder Link auf fremde Websites in bereinigtem HTML (Rechtstexte, Landing-Bereiche, Tabellen, Feeds, Plugin-Inhalte) erhielt `rel="nofollow"`. Redaktionelle Inhalte geben externe Links jetzt mit `target="_blank"` und `rel="noopener noreferrer"` aus.
-- Externe Links: Nur Nutzerinhalte wie Kommentare (Profile `strict`, `minimal`) erhalten weiter `rel="nofollow ugc"`. Absolute Links auf die eigene Domain gelten als intern, von Redakteuren gesetzte `rel`-Werte bleiben erhalten.
-- Editor.js: Der Quellenlink unter Bildern ist nicht mehr `nofollow`.
-- Schema.org: Editoren, SEO-Audit und KI-Assistent boten `FAQPage`, `HowTo`, `Person` und `Event` an, der Renderer machte daraus `WebPage`. Beiträge verloren so ihr `Article`-Markup.
-- Suche: Nach einem Neuaufbau des Suchindex brachen weitere Datenbankabfragen derselben Anfrage mit „Cannot execute queries while other unbuffered queries are active“ ab. Der Suchdienst stellt danach gepufferte Abfragen wieder her, auch im Fehlerfall.
-- Canonical: Bei Installation in einem Unterverzeichnis enthielt die Fallback-Canonical-URL den Pfad doppelt.
-- Theme cms-default 1.0.7: Die Suchseite zeigte keine Titel, alle Links führten auf `/blog/`. Seiten, Beiträge, Kategorien, Tags und Plugin-Treffer erscheinen mit Link, Typ, Auszug und Datum, dazu die Trefferzahl.
-
-## [3.4.03] - 2026-09-27
-
-### Hinzugefügt
-- Plugins: Einheitliches Design für alle Plugin-Adminseiten (Seitenkopf, Kennzahlen, Karten, Unternavigation, Tabellen, Leerzustände) im Stil der Kernseiten, begrenzt auf `.cms-plugin-admin-content`. Es lädt nach den Plugin-Stylesheets, auch bei Plugins mit eigenem Layout.
-- Plugins: Die Helfer `cms_plugin_public_*` für lokalisierte Plugin-Routen (`/en/…`) stellt jetzt der Core bereit. Einzeln verteilte Plugins brauchen keinen gemeinsamen `shared/`-Ordner mehr.
-
-### Behoben
-- Theme cms-default 1.0.6: `/tag/<slug>` und `/tag` endeten mit HTTP 500, weil das Template das Tag als Text erwartete, der Router es seit 3.4 aber als Array übergibt. Ältere Aufrufe mit Text oder `?tag=` funktionieren weiter.
-- Theme cms-default: Die Übersichten `/tag` und `/kategorie` listen Einträge mit Artikelanzahl und Seitennavigation (auch mit `?q=`). `/kategorie` zeigte bisher „Keine Artikel in dieser Kategorie“.
-- Theme cms-default: Links der Seitennavigation werden escaped, `?category=` wird nicht mehr doppelt kodiert.
-- OPcache-Warmup: Lief der Warmup mitten in einer Anfrage, brachen Admin-Seiten mit `Class "DashboardModule" not found` oder „Cannot redeclare class“ ab. Er läuft jetzt nach der Antwort und überspringt bereits eingebundene Dateien.
-- Plugins: Unterseiten über Pfad-Routen `/admin/plugins/:plugin/:page` zeigten bei Downloads, Forum, Newsletter und Projects nur das Dashboard. Der Router setzt jetzt `$_GET['page']` vor dem Callback.
-- Editor.js: Formulare mit Editor.js-Feldern wurden nicht abgeschickt, wenn der Editor sofort speicherte, etwa bei leeren Feldern. Betroffen war unter anderem das Anlegen von Kontaktformularen.
-
-## [3.4.02] - 2026-09-26
-
-Sammel-Release: Admin, Mitgliederbereich und Frontend laufen jetzt unter der Produktiv-CSP. Dazu kommen Analytics mit Einwilligung, mehrere reparierte Bibliotheken und die blockweise KI-Übersetzung.
-
-### Hinzugefügt
-- Theme-API: `SEOService::getCurrentSeoPayload()` und `SEOService::getAnalyticsClientConfig()` für Themes mit eigener Head-Ausgabe, dazu `Security::allowCspSources()` über den Hook `cms_csp_prepare`.
-- Branding: Mitgelieferte Logos dienen als Standard-Favicons für Frontend, Login und MFA (solange kein `site_favicon` gesetzt ist), Admin und Mitgliederbereich sowie als Standard-Dashboard-Logo.
-- Branding: Das globale Website-Logo (`site_logo`) dient als Rückfall für das Bildlogo des Themes und das Organisationslogo im Schema.
-- KI-Übersetzung: „Mit AI nach EN übersetzen“ arbeitet Block für Block: erst Titel und Kurzfassung, dann ein Editor.js-Block je Anfrage, der sofort im EN-Editor landet. Auch Dokumente mit mehr als 120 Blöcken laufen nicht mehr in Zeitüberschreitungen.
-- KI-Übersetzung: Fortschrittsanzeige („Übersetze Block 3/12 …“), Abbrechen nach dem laufenden Block und Fortsetzen ab einem fehlgeschlagenen oder abgebrochenen Block.
-- KI-Übersetzung: Enthält die EN-Fassung schon Inhalte, fragt der Editor, ob blockweise direkt übernommen oder erst komplett übersetzt und als Vorschau geprüft werden soll. `preview_required` bzw. der Ergebnismodus `preview` erzwingen weiter die Vorschau.
-
-### Geändert
-- Admin-Seitenleiste: Plugin-Menüs stehen unterhalb aller Kernbereiche (nach „System“) in einem eigenen, alphabetisch sortierten Abschnitt „Plugin-Erweiterungen“. Bisher standen sie mitten im Bereich „System“ hinter „Plugins“.
-- Mitgelieferte Erweiterungen: Theme cms-default 1.0.5 und Plugin cms-importer 3.0.1. Die neue Versionsnummer wirkt als Cache-Buster, Browser verwenden keine alten, CSP-inkompatiblen Dateien weiter.
-- Editor.js: Die Oberfläche ist komplett deutsch (Toolbox, Suche, Block-Optionen, Tabellen, Listen, Bilder, Zitate, Code und weitere Tools). Deutsche Beschriftungen gibt es auch in „System → AI-Services“ und „SEO“.
-- Bibliotheken: Der Autoloader für gebündelte Pakete arbeitet nach PSR-4 über mehrere Verzeichnisse (längstes Präfix zuerst) und lädt Composer-`files`. Die Minimal-Shims für `symfony-contracts` und die PSR-Schnittstellen sind durch die Originalpakete ersetzt.
-- Asset-Diagnose: Carbon, Translation, Yaml, Mime, EmailValidator, Mailer, Polyfills und AI Platform werden per Funktionsprobe geprüft statt nur per `class_exists`. Fehlende Abhängigkeiten erscheinen als „Abhängigkeit fehlt“.
-
-### Entfernt
-- Assets: Ungenutzte Bundles und Dateien (etwa 128 MB), darunter SimplePie, Grid.js, alte Editor.js-Lader, ungenutzte Tabler- und Tabler-Icons-Varianten, SunEditor-Quelldateien sowie Test- und Entwicklungsordner der Bibliotheken.
-- Admin: Zwölf tote Admin-Einstiege, die wegen fehlender Partials mit Fatal Error abbrachen, darunter `backup`, `cms-firewall`, `rbac`, `seo`, `data-access` und `fonts-local`. Die alten URLs leiten auf die aktuellen Seiten um, etwa `/admin/rbac` auf `/admin/roles`.
-- Theme cms-default: Die nie geladene Doppelklasse `theme-class.php`.
-
-### Behoben
-- CSP: Admin, Mitgliederbereich und Frontend funktionierten unter der Produktiv-CSP nicht. Die CSP verlangt Trusted Types, es gab aber keine Policy, und jede `innerHTML`-Zuweisung (Editor.js, Tabler, SunEditor, PhotoSwipe) wurde blockiert.
-- CSP: Eine neue Runtime mit DOMPurify 3.4.16 liefert die `default`-Policy (HTML über DOMPurify, Script-URLs nur von derselben Herkunft, String-zu-Script gesperrt). Dynamisch erzeugte `<style>`-Elemente erhalten den Nonce; Ausgabe über `cms_csp_runtime_tags()`.
-- CSP: Rund 800 serverseitige `style="…"`-Attribute in Admin, Mitgliederbereich, Theme, Editor.js-Ausgabe und gespeicherten Inhalten wirken wieder, ohne die CSP zu lockern. Ein Ausgabepuffer wandelt sie in Klassen und einen einzigen `<style nonce>`-Block vor `</head>` um.
-- Stylesheets: `<link rel="preload" … onload>` für PhotoSwipe, Editor.js-Inhalte, Hub-Sites, Cookie-Consent und lokale Schriften wurde unter der CSP nie aktiviert. Es sind jetzt reguläre Stylesheet-Links.
-- CSP: 304-Antworten senden keinen CSP-Header mehr, gecachte Seiten behalten so ihren ursprünglichen Nonce.
-- Tabler: 14 Admin-Skripte nutzen `window.bootstrap` (Modals, Tooltips, `cmsConfirm`), Tabler 1.4 stellt Bootstrap aber nur unter `window.tabler` bereit. Eine Brücke in Admin- und Mitglieder-Footer schließt die Lücke.
-- Editor.js: Das Hyperlink-Tool war ein Entwicklungs-Build mit `eval()` und unter der CSP nicht ladbar. PhotoSwipe ermittelt seinen Bundle-Pfad jetzt über `import.meta.url`.
-- Theme: `theme.js` wurde doppelt geladen. Versteckte Elemente (Honeypot, SunEditor-Textarea, Importer-Dateifeld, Code-Tabs, Mermaid) nutzen das `hidden`-Attribut, weil die CSP `style="display:none"` ignoriert.
-- Assets: Fehlende Grafik für nicht gefundene Plugins ersetzt, verwaiste `sourceMappingURL`-Verweise in Tabler entfernt, SunEditor-Assets mit Cache-Busting. `psr/simple-cache` für den Query-Cache von LdapRecord ergänzt.
-- Mail: Der SMTP-Versand brach mit „benötigt egulias/email-validator“ ab. Die Bibliothek (4.0.4 mit `doctrine/lexer` 3.0.2) wird jetzt mitgeliefert, dazu Polyfills für IDN-Adressen ohne ext-intl.
-- Carbon 3.11.4 ist erstmals lauffähig (`symfony/clock` und `psr/clock` ergänzt, Verzeichnisstruktur korrigiert). `time_ago()` gibt wieder Texte wie „vor 5 Minuten“ aus.
-- Übersetzungen: Mit `symfony/yaml` 8.0.8 werden Sprachkataloge je Domain geladen, statt `default:` zu `default.Key` abzuflachen. Unbekannte Schlüssel gehen ohne Exception direkt in den Rückfallkatalog.
-- AI Platform: Symfony AI Platform 0.6.0 hat alle Abhängigkeiten, `Message` und `MessageBag` lassen sich instanziieren.
-- MFA: TOTP-QR-Codes fehlten (kaputtes Bild unter `/mfa-setup`, „QR-Code derzeit nicht verfügbar“ im Mitgliederbereich). Sie entstehen jetzt lokal als SVG mit bacon/bacon-qr-code 3.1.1, ohne externen Dienst und ohne GD.
-- MFA: Abfrage und Einrichtung nutzen ein eigenes Stylesheet statt rund 20 von der CSP blockierter Inline-Styles und zeigen das Favicon.
-- PDF: Bilder der eigenen Installation erschienen nur als Platzhalter. Sie werden jetzt lokal aus `uploads/` und `assets/` eingebettet (PNG, GIF und WebP nur mit ext-gd), externe Bilder bleiben gesperrt.
-- Schema: Das Organisationslogo fällt bei leerer Einstellung auf das mitgelieferte 365CMS-Logo statt auf eine nicht vorhandene Datei zurück.
-- Analytics: Die unter „SEO → Analytics“ gepflegten IDs (GA4, GTM, Matomo, Meta Pixel) wurden nirgends ausgegeben. GA4 und Matomo laden jetzt nach Einwilligung in „Analytics“, GTM und Meta Pixel nach „Marketing“; Do-Not-Track ist optional.
-- Cookie-Manager: Die Analytics-Dienste werden auch ohne Alt-Flags erkannt.
-- KI-Übersetzung: Fehlgeschlagene Blöcke werden einmal automatisch wiederholt, außer bei Berechtigungs- und Token-Fehlern (HTTP 401, 403, 405). Abgelaufene Sitzungen starten automatisch neu mit der korrekten Restzahl.
-- KI im Editor: Fehlt „SEO mit AI füllen“, weil der Provider für die Editorsprache nicht freigegeben oder nicht bereit ist, nennt die SEO-Card von Beiträgen und Seiten die Ursache. Nutzer mit `manage_settings` erhalten einen Link zu `/admin/ai-settings`.
-- KI im Editor: Die Verfügbarkeit richtet sich nach der tatsächlichen Editorsprache, auch beim Inline-Speichern, statt nur nach `$_GET['lang']`.
-- KI-Einstellungen: Ein leeres Feld „Erlaubte Sprachen“ fiel still auf `en` zurück und blendete alle KI-Schaltflächen im deutschen Editor aus. Leere Eingaben nutzen jetzt die Standardwerte `de,en`.
-- OPcache-Warmup: Nach Deploys kam es zu „Cannot redeclare class …“, weil bereits eingebundene Plugin-Dateien erneut kompiliert wurden; jede Folgeanfrage stürzte wieder ab. Der Warmup überspringt solche Dateien, speichert die Signatur vorher und läuft nach der Antwort.
-
-### Sicherheit
-- CSP: Rund 45 Inline-`<script>`- und `<style>`-Blöcke tragen den Request-Nonce. Inline-Event-Handler der aktiven Ansichten sind durch `data-cms-*`-Attribute mit einer Liste erlaubter Funktionen ersetzt.
-- CSP: Die Umwandlung von Style-Attributen übernimmt nur Werte mit ausgeglichenen Anführungszeichen und Klammern. Ein manipulierter Wert hätte sonst im gemeinsamen `<style>`-Block folgende Regeln verschlucken und versteckte Elemente sichtbar machen können.
-- Editor.js: ReDoS in der URL-Prüfung des Hyperlink-Tools behoben, URLs sind zusätzlich auf 2.048 Zeichen begrenzt.
-- `.htaccess`: Backup- und Editor-Dateien (`*.bak`, `*.old`, `*.orig`, `*.swp`, `*.tmp`, `*.dist` …) sowie `.git`, `.svn`, `.vscode`, `.idea` und `.github` werden nicht mehr ausgeliefert.
-- `.htaccess`: `vendor/` ist komplett gesperrt. Unter `assets/` werden PHP-Dateien, Paket-Metadaten, Serializer-Caches und versteckte Dateien nicht mehr direkt ausgeliefert.
-- Analytics: IDs werden vor der Ausgabe streng geprüft (GA4 `G-…`, GTM `GTM-…`, Meta Pixel und Matomo-Site-ID numerisch, Matomo-Adresse nur HTTPS). Ungültige Werte unterdrücken das Snippet.
-- Analytics: Die CSP öffnet sich nur für die Hosts der konfigurierten Anbieter. Es gibt keinen Inline-Tracking-Code und kein `<noscript>`-Tracking, freier Custom-Code wird nicht ausgeführt.
-- KI-Kontingent: Blockweise Läufe zählen als eine Tagesanfrage je Benutzer. Die erste Anfrage öffnet eine serverseitige Sitzung (30 Minuten, gebunden an Benutzer, Inhaltstyp und Zielsprache, höchstens 121 Anfragen plus 10 Wiederholungen).
-- KI-Kontingent: Folgeanfragen reservieren weiter Zeichen und Provider-Aufrufe und dürfen nur einen Block enthalten. Manipulierte oder abgelaufene Sitzungen werden mit `chunk_session_invalid` abgelehnt und protokolliert.
-- PDF: Der Font-Cache liegt im gesperrten `cache/dompdf` statt im öffentlichen `data/cache/dompdf`.
-
-## [3.4.01] - 2026-09-12
-
-### Geändert
-- Rollen und Rechte: Rechte lassen sich über beschriftete Schalter „Erlaubt“ und „Nicht erlaubt“ setzen, die ganze Schalterfläche ist anklickbar. „Standardrechte wiederherstellen“ setzt leer gespeicherte Rollenrechte auf die vorgesehenen Standardwerte.
-
-### Behoben
-- Rollen und Rechte: Beim Speichern der Berechtigungsmatrix entstanden doppelte Einträge (etwa für `manage_users`), das Speichern scheiterte am eindeutigen Schlüssel.
-- Beiträge: Administratoren und Redakteure sehen alle Beiträge, andere Rollen im Admin nur eigene. Die Beitragsstatistiken verwenden denselben Umfang.
-- Medienauslieferung: Ein fehlerhafter Regex im Dateinamen-Filter erzeugte die Warnung `preg_replace(): Unknown modifier ']'`.
-
-### Sicherheit
-- Beiträge: Serverseitige Eigentümerprüfung bei Aufruf, Speichern, Löschen und Sammelaktionen. Rollen ohne globales Beitragsrecht können fremde Beiträge nicht mehr über manipulierte URLs oder Formulardaten ändern oder löschen.
-
-## [3.4.00] - 2026-09-05
-
-Feature-Release mit den KI-Funktionen im Admin-Bereich: Übersetzung sowie SEO- und Inhaltsentwürfe, gesteuert über Richtlinien und Kontingente. Frontend, Themes und Mitgliederbereich erhalten keine KI-Route und kein KI-Asset. Das Update-Verfahren prüft Pakete jetzt verpflichtend, das Datenbankschema steigt auf v22.
-
-### Hinzugefügt
-- KI: Provider und Modelle können das Betriebsprofil „Alle Funktionen“ nutzen. Es umfasst alle aktivierten Provider-Bereiche, umgeht aber weder globale Funktionen, Rollenrechte, Sprachfreigaben, Kontingente noch Beta- und External-Egress-Freigaben.
-- KI: Atomare Tages- und Monatskontingente (UTC), höchstens zwei Wiederholungen und ein Rückfall auf andere Provider nur nach Richtlinien- und Kontingentprüfung. Die Zustandsprüfung der Provider sendet keine Inhalte.
-- Updates: Installer und Admin-Updater zeigen installierte und angestrebte Core- und Schemaversion an. Das Schema lässt sich idempotent und ohne Inhaltsänderung aktualisieren.
-
-### Geändert
-- Datenbank: Schema v22 mit der Tabelle `ai_quota_usage` für Neuinstallationen und bestehende Systeme.
-- Updates: Beim Austausch des Core bleiben `config/`, Uploads, Cache, Logs und Backups erhalten.
-- KI: Das JavaScript der KI-Verwaltung liegt CSP-konform in eigenen Dateien.
-
-### Behoben
-- KI: Live-Modelle verarbeiten Editor.js-Übersetzungen in Paketen mit höchstens 2.400 Zeichen oder 12 Segmenten. Unvollständige oder unlesbare Antworten lösen Wiederholung und Rückfall aus, statt den Lauf abzubrechen; indexierte Antwortobjekte werden zurücksortiert.
-- Laufzeit: Warnungen im Produktivbetrieb beseitigt (Regex-Trennzeichen für Landing- und Theme-Pfade, MariaDB-kompatible Tabellenprüfungen, Standardwerte für Zitate im Editor.js-Normalizer). Beitrags- und Seiteneingaben sowie CSRF-Tokens werden strikt auf skalare Werte geprüft.
-- Plugins: Mehrfaches Einbinden über abweichende Pfade (Deployment, Groß- und Kleinschreibung) führte zu `Cannot redeclare`-Fatals. Die Klassendateien brechen jetzt nach einer Prüfung vorzeitig ab.
-- Beitragseditor: Nicht skalare Editor.js-Blockwerte erzeugten beim Auszug die Warnung `Array to string conversion`.
-
-### Sicherheit
-- KI: Eine Laufzeit-Richtlinie erzwingt Funktions-, Provider- und Editor.js-Bereiche sowie Beta- und External-Egress-Freigaben. Cloud-Provider brauchen HTTPS, Ollama ist auf eine feste Liste interner Hosts beschränkt.
-- KI: Übersetzungen werden serverseitig erneut bereinigt, Prompt-Vorlagen sind unveränderlich. Beim Löschen eines Providers werden seine Secrets entfernt, auch solche aus älteren Versionen.
-- KI: Provider-Aufrufe werden je Paket, Wiederholung und Rückfall gezählt, HTTP 429 und 5xx bleiben für die Wiederholungsentscheidung erhalten. Sprachfreigaben für SEO- und Inhaltsentwürfe werden erzwungen.
-- KI: Die Oberfläche zeigt nur Funktionen, deren Richtlinie, Secret und Endpunkt bereit sind.
-- Updater: Installationsweite Sperre gegen parallele Läufe, verpflichtende SHA-256-Prüfung, DNS-Pinning gegen Rebinding, Cache-Leerung und eine erhaltene Wiederherstellungskopie bei teilweisem Rollback.
-- Schema: Schema-Marker lassen sich weder über den Admin-Updater noch über den Migrationspfad zurücksetzen und werden erst nach Prüfung von `ai_quota_usage` bestätigt.
-
-## [3.3.81] - 2026-09-05
-
-### Hinzugefügt
-- AI: Der Content Creator ist als geschützter Admin-Arbeitsablauf verfügbar. Aus einem redaktionellen Briefing und optionalem Kontext entstehen Kurzfassungen, Gliederungen oder CTA-Varianten als Entwürfe zur Prüfung.
-- AI: Für den Content Creator greifen Feature- und Provider-Freigaben, CSRF-Schutz, Schutzregeln gegen Prompt-Injection, Eingabegrenzen und sparsame Audit-Metadaten über `AiService`. Ergebnisse werden weder automatisch gespeichert noch veröffentlicht.
-
-## [3.3.80] - 2026-09-05
-
-### Hinzugefügt
-- AI: Der Seiten- und Beitragseditor hat die Aktion „SEO mit AI füllen“. Aus den freigegebenen Haupttext-Blöcken entsteht ein ungespeicherter Entwurf für Kurzfassung, Fokus-Keyphrase, Keywords, Meta-, Open-Graph- und X-Texte, Twitter Card, Schema-Typ, Sitemap und Robots.
-- AI: Dokumenttitel, Slug, Canonical-, Bild- und hreflang-Felder werden von „SEO mit AI füllen“ nie überschrieben. Berechtigungen, CSRF, Größenlimits und eine feste Liste erlaubter Felder greifen.
-
-## [3.3.79] - 2026-09-05
-
-### Geändert
-- AI-Übersetzung: Große Artikel gehen in geordneten Teilen an den Provider (höchstens 3.500 Zeichen und 20 Segmente je Teil). Anfrage und JSON-Antwort bleiben so unter den Modellgrenzen; Blockreihenfolge und Vorschau bleiben erhalten.
-- AI-Übersetzung: Route und Browser warten jetzt bis zu fünf Minuten auf das Ergebnis. Bisher brach der Browser pauschal nach 45 Sekunden ab.
-
-## [3.3.78] - 2026-08-23
-
-### Behoben
-- Editor: Stehen mehrere Editor.js-Instanzen in einem Formular, wird das Formular erst abgeschickt, wenn alle Editoren gespeichert haben. Vorher konnte ein zweiter Editor, etwa für eine Beschreibung, mit einem veralteten Wert übermittelt werden.
-
-## [3.3.77] - 2026-07-28
-
-### Behoben
-- Editor: Bildquellen werden im Browser und auf dem Server nur als absolute HTTP(S)-Adresse angenommen und im Frontend als Zeile „QUELLE ↗“ nach der Bildunterschrift ausgegeben.
-- Theme cms-phinit: Einzelbilder verschwanden im Frontend, weil ein Notfall-Fallback das Bild-HTML maskierte. Das ist behoben.
-- Editor: Die Block-Zwischenablage übernimmt jetzt auch Zuschnitt-Einstellungen, nutzt keinen veralteten Zwischenspeicher mehr und meldet vollständige und teilweise Einfügeerfolge korrekt.
-- Editor: Nicht unterstützte Breiten beim Trennstrich und Maximalhöhen bei Bildern werden einheitlich auf die nächste vorhandene Stufe gerundet.
-
-### Sicherheit
-- Theme cms-phinit: Der Notfall-Sanitizer für Inhalte arbeitet jetzt DOM-basiert mit einer Allowlist. Bilder, Bildunterschriften und Quellenlinks bleiben sichtbar, `javascript:`-Adressen ohne Anführungszeichen und Event-Attribute werden entfernt.
-- Der Cache des HTML-Purifiers wird nach der Erweiterung der erlaubten Linkattribute über eine neue Definitionsrevision neu aufgebaut.
-
-## [3.3.76] - 2026-07-28
-
-### Hinzugefügt
-- Editor: Der Zitat-Block bietet vier Designs zur Auswahl: Balken (Standard), Karte, Minimal und Anführungszeichen. Die Auswahl erfolgt in den Block-Einstellungen und wird serverseitig geprüft und gerendert.
-- Editor: Jeder Block lässt sich über den Menüpunkt „Block kopieren“ als ganzer Block kopieren und in einem anderen Editor-Bereich einfügen. Mehrere markierte Blöcke kopiert man mit Strg/Cmd+C; Typ, Daten und Einstellungen wie Anker, Einzug und Ausrichtung bleiben erhalten.
-- Editor: Der Einzelbild-Block hat das Feld „Quellwebsite (URL)“. Erlaubt sind nur absolute HTTP(S)-Adressen; im Frontend erscheint nach der Bildunterschrift ein externer Link „QUELLE ↗“ (neuer Tab, `nofollow`).
-
-### Geändert
-- Editor: Der Balken im Standard-Zitatdesign ist dünner und dezenter. Er nutzt Theme-Variablen und passt so auch im Dark Mode.
-
-### Behoben
-- Editor: Der Trennstrich blieb unabhängig von der Einstellung ein mittiger Strich mit 25 % Breite. Ein eigenes Werkzeug ersetzt den bisherigen Delimiter; Stil, Breite (8 bis 100 %) und Dicke (1 bis 6 px) werden gespeichert und im Frontend auch ohne Inline-Styles dargestellt.
-- Editor: Breite, Ausrichtung und Skalierung des Bilder-Blocks hatten im Frontend kaum Wirkung. Die Optionen werden jetzt zuverlässig gespeichert und über Klassen umgesetzt: „Normal“ zeigt die natürliche Bildbreite, „Breit“ bis 1000 px, „Strecken“ 100 %.
-- Editor: Fett, Kursiv, Links und andere Inline-Formate im Zitat-Text gingen beim Speichern verloren. Zitat-Text und Quelle erlauben jetzt dieselben Inline-Formate wie der Absatz-Block.
-- Editor: Formatierter Text aus der Zwischenablage ließ sich nicht in Zitat-Text oder Quelle einfügen, nur reiner Text kam an. Das Einfügen funktioniert jetzt wie bei Absätzen und Überschriften.
-- Editor: Die Block-Zwischenablage verwirft keine Zuschnitt-Daten mehr und meldet Teilerfolge korrekt. Ein veralteter Zwischenspeicher kann beim späteren Einfügen von Bildern keinen alten Block mehr einsetzen.
-- Editor: Breiten beim Trennstrich und Maximalhöhen bei Bildern werden auf die unterstützten Stufen gerundet.
-
-### Sicherheit
-- Theme cms-phinit: Schlug die Initialisierung des HTML-Purifiers fehl, wurde Bild-HTML im letzten Fallback komplett maskiert und Einzelbilder verschwanden. Der Fallback nutzt jetzt einen DOM-basierten Allowlist-Sanitizer, der sichere Bild- und Link-Auszeichnung erhält und `javascript:`-Adressen sowie Event-Attribute entfernt.
-
-## [3.3.75] - 2026-07-27
-
-### Hinzugefügt
-- Kommentare: Im Papierkorb gibt es den Button „Papierkorb leeren“, der alle Kommentare im Papierkorb nach Bestätigung endgültig löscht. Er erscheint nur mit Löschrecht und nur, wenn der Papierkorb Einträge enthält.
-
-## [3.3.74] - 2026-07-27
-
-### Hinzugefügt
-- Rechtstexte: In den Website-Funktionen gibt es den Schalter „Magazin / Blog / News“ mit Feldern für Name und Anschrift eines Verantwortlichen nach § 18 Abs. 2 MStV. Ist er aktiv, ergänzt die Impressum-Vorlage einen entsprechenden Abschnitt (ohne Anschrift wird die Firmenanschrift verwendet).
-
-### Geändert
-- Rechtstexte: Die Vorlagenversion des Impressums ist jetzt 2026.07.27.
-
-### Entfernt
-- Rechtstexte: Die Impressum-Vorlage enthält den Hinweis auf die EU-Streitschlichtung (OS-Plattform, seit 20.07.2025 abgeschaltet) samt Passus zur Verbraucherschlichtung nicht mehr. Das zugehörige Feld zur Teilnahme an Streitschlichtungen ist entfallen.
-
-## [3.3.73] - 2026-07-27
-
-### Behoben
-- Kommentare: Die Sammelaktion „Endgültig löschen“ reagierte gar nicht, wenn der Bestätigungsdialog einen Fehler warf. Jetzt wird der Fehler in der Browser-Konsole protokolliert und der native Bestätigungsdialog des Browsers übernimmt.
-
-## [3.3.72] - 2026-07-27
-
-### Hinzugefügt
-- Tabellen: Spalten und Zeilen im Tabellen-Editor lassen sich per Drag & Drop neu anordnen.
-- Hub-Sites: Kacheln im Hub-Site-Editor lassen sich per Drag & Drop verschieben, alternativ per Auf- und Ab-Button mit der Tastatur.
-
-## [3.3.71] - 2026-07-18
-
-### Geändert
-- Theme cms-phinit: Das Kategorie-Badge im Vorschaubild der Startseiten-Karten sitzt jetzt bündig und eckig oben links, ohne Abstand, Rundung, weißen Rand und Schatten.
-
-## [3.3.70] - 2026-07-18
-
-### Geändert
-- Theme cms-phinit: Der Text des Badges `[UPDATE | dd.MM.YY]` in Beitragsdetails ist dunkler goldfarben (`#8a5a05`). Im Dark Mode bekommt das Badge einen warmen hellen Hintergrund, damit der Text lesbar bleibt.
-
-## [3.3.69] - 2026-07-18
-
-### Geändert
-- Theme cms-phinit: Lesezeit- und Update-Badge im Headerbild von Beitragsdetails sind jetzt eckig und schließen ohne Abstand an den Bildrändern ab: Lesezeit oben links, Update-Badge unten rechts. Das gilt für alle Bildschirmgrößen und den Dark Mode.
-
-## [3.3.68] - 2026-07-18
-
-### Behoben
-- Theme cms-phinit: Die Lesezeit steht wieder oben links im Headerbild von Beitragsdetails, das `[UPDATE]`-Badge getrennt davon oben rechts. Der Badge-Text nutzt in beiden Farbschemata die goldene Akzentfarbe.
-
-## [3.3.67] - 2026-07-18
-
-### Hinzugefügt
-- Theme cms-phinit: Das `[UPDATE]`-Badge erscheint auch im Headerbild der Beitragsdetails neben der Lesezeit, in allen drei Beitragsvorlagen. Es wird nur angezeigt, wenn das Aktualisierungsdatum gepflegt ist; ohne Lesezeit steht es allein an derselben Stelle.
-
-## [3.3.66] - 2026-07-18
-
-### Hinzugefügt
-- Updates: Ein versionsgeführter Datenbank-Updater bringt bestehende Installationen auf den aktuellen Schema-Stand. Er liest installierte Core- und Schema-Version, verweigert automatische Downgrades, führt nur die bestehenden idempotenten Migrationen ohne Datenlöschung aus und schreibt die Versionen erst nach Erfolg fort.
-- Updates: `CMS/update.php` startet den Updater im Browser (nur für Administratoren mit Recht `manage_settings`, mit CSRF-Schutz) oder auf der Kommandozeile mit `php update.php --status`, `--dry-run` oder ohne Parameter.
-
-### Geändert
-- Installer: Der Update-Schritt des Installers nutzt jetzt denselben Updater. Neuinstallationen speichern ihren Core- und Schema-Stand sofort.
-- Datenbank: Schema- und Migrationsverwaltung verwenden die gemeinsame Schema-Version v21.
-
-## [3.3.65] - 2026-07-18
-
-### Behoben
-- Theme cms-phinit: Die Startseite blieb ohne Beiträge, wenn die Datenbank die Spalte `content_updated_at` noch nicht hatte. Bei ausstehender Migration laden die Listen jetzt normal, nur das Update-Badge bleibt leer.
-- Theme cms-phinit: Das Badge trägt im Deutschen die Beschriftung `[UPDATE]`.
-
-## [3.3.64] - 2026-07-18
-
-### Hinzugefügt
-- Seiten und Beiträge: Das optionale Feld „Aktualisierungsdatum“ wird unabhängig vom automatischen Änderungsdatum von Hand gepflegt. Nur wenn es gesetzt ist, zeigen Detailseiten einen Hinweis und die Startseite ein dezentes „Update“-Badge (auch bei ausgeblendeten Karten-Metadaten).
-- Beiträge: Die Checkbox „Als neuen Beitrag behandeln“ setzt das Veröffentlichungsdatum auf das Aktualisierungsdatum. Der Beitrag rückt so auf Startseite, Archiv, Sitemap und im RSS-Feed wieder nach oben; ohne Aktualisierungsdatum wird die Aktion abgewiesen.
-
-### Geändert
-- Datenbank: Seiten und Beiträge erhalten die Spalte `content_updated_at`. Das Feld wird in Revisionen gespeichert und verglichen.
-- Beiträge: Automatische Weiterleitungen bei Slug-Änderungen verwenden nach „Als neuen Beitrag behandeln“ bei datumsbasierten Adressen das neue Veröffentlichungsdatum als Ziel.
-
-## [3.3.63] - 2026-07-18
-
-### Behoben
-- Theme cms-phinit: Auf der Startseite verlinkte der Autorenname immer auf die interne Autorenseite, auch wenn eine Website für den alternativen Autor hinterlegt war. Artikel-Liste und Kachel-Grid verwenden die Website jetzt wie die Beitragsseite.
-
-## [3.3.62] - 2026-07-13
-
-### Hinzugefügt
-- Beiträge: Unter dem alternativen Autoren-Anzeigenamen gibt es das Feld „Website des alternativen Autors“ (nur HTTP- oder HTTPS-Adressen). Ist es gefüllt, öffnet der Autorenname diese Website in einem neuen Tab statt der internen Autorenseite.
-- Theme cms-phinit: Autorbox, Beitragskopf, Artikelkarten und Startseiten-Grid berücksichtigen die Website des alternativen Autors.
-
-### Geändert
-- Datenbank: Beiträge erhalten die Spalte `author_display_url`. Sie wird in Revisionen gespeichert und im Vergleich angezeigt.
-
-## [3.3.61] - 2026-07-06
-
-### Geändert
-- Mitgliederbereich: Das Profilfeld „Über mich“ nutzt den Block-Editor statt eines einfachen Textfelds. Ein leerer Editor speichert einen leeren Wert, damit die Anzeige der Profilvollständigkeit stimmt.
-- Theme cms-default: Die öffentliche Autorenseite rendert die Biografie jetzt als HTML. Neue Block-Inhalte und bisherige Freitexte samt Zeilenumbrüchen werden korrekt dargestellt.
-
-## [3.3.60] - 2026-07-05
-
-### Hinzugefügt
-- SEO: Die Meldung kürzlich veröffentlichter Inhalte kann neben IndexNow auch an Google gehen. Die Ziele werden per Checkbox gewählt.
-- SEO: Unter „Sitemap & Indexing“ lässt sich ein Google-Access-Token dauerhaft und verschlüsselt (AES-256-CBC) speichern und wieder entfernen. Ein Status-Badge zeigt, ob eines hinterlegt ist.
-
-### Geändert
-- SEO: In den Google-Formularen ist die manuelle Token-Eingabe optional. Ohne Eingabe wird das gespeicherte Token verwendet.
-
-## [3.3.59] - 2026-07-05
-
-### Hinzugefügt
-- SEO: Unter „IndexNow & Google Submission“ lassen sich alle Seiten und Beiträge eines Zeitraums (24 Stunden, 48 Stunden, 1 Woche, 1, 3 oder 6 Monate) in einem Schritt an IndexNow melden. Je Typ werden höchstens 500 Adressen gemeldet; ohne IndexNow-Key bleibt der Button deaktiviert.
-
-## [3.3.58] - 2026-07-05
-
-### Behoben
-- Editor: Automatisch erzeugte Dateinamen als Bildunterschrift (z. B. `grafik.png` aus Word oder Outlook) landeten im `alt`-Attribut von Bild- und Galerie-Blöcken. In diesem Fall wird jetzt `alt=""` gesetzt.
-
-## [3.3.57] - 2026-07-05
-
-### Behoben
-- Sitemap: `pages.xml` listet Seiten alphabetisch. `posts.xml`, `images.xml` und `news.xml` sortieren nach Veröffentlichungsdatum absteigend, das Neueste steht oben.
-
-## [3.3.51] - 2026-07-03
-
-### Behoben
-- Kategorien und Tags: Das Seitenpanel zum Anlegen und Bearbeiten lag transparent über dem Seiteninhalt, die Formularfelder waren kaum lesbar. Es hat jetzt einen deckenden Hintergrund, Rahmen und seitlichen Schatten, auch im Dark Mode.
-
-## [3.3.50] - 2026-07-03
-
-### Behoben
-- Kategorien und Tags: Die Buttons „Neue Kategorie anlegen“ und „Neues Tag anlegen“ öffneten das Seitenpanel nicht. Öffnen, Speichern und Erfolgsmeldung funktionieren wieder.
-
-## [3.3.49] - 2026-07-03
-
-### Hinzugefügt
-- Kategorien und Tags: Neben dem Haupt-Slug lässt sich ein optionaler „Slug (EN)“ pflegen. Die Eindeutigkeit wird über beide Slugs geprüft, die Listen zeigen den EN-Slug an.
-- Kategorien und Tags: Archive reagieren je Sprache auf den passenden Slug (`/kategorie/…`, `/category/…`, `/tag/…`), Beitragslisten und Archivübersichten verlinken lokalisiert. Ändert sich ein Slug, entsteht eine Weiterleitung in der jeweiligen Sprache.
-
-### Geändert
-- Datenbank: Die Tabellen `post_categories` und `post_tags` erhalten die Spalte `slug_en`. Die Migration läuft automatisch.
-
-## [3.3.48] - 2026-07-03
-
-### Behoben
-- Kategorien und Tags: Beim Anlegen erschien auch bei Erfolg „Speichern fehlgeschlagen.“, das Panel blieb offen und die Liste wurde nicht aktualisiert. Neue Kategorien und Tags werden wieder mit Erfolgsmeldung angelegt, das Panel schließt und die Liste lädt neu.
-
-## [3.3.47] - 2026-06-05
-
-### Hinzugefügt
-- Editor: Im Text+Bild-Block lässt sich der Text oben, mittig oder unten zum Bild ausrichten. Die Gutenberg-Klassen für die vertikale Ausrichtung bleiben beim Import aus WordPress erhalten.
-
-## [3.3.46] - 2026-06-05
-
-### Behoben
-- Hub-Sites: Das Inhaltsverzeichnis war im Dark Mode schlecht lesbar. Es nutzt jetzt dunkle Flächen, helle Titel und kontrastreiche Hover- und Leerzustände.
-
-## [3.3.45] - 2026-06-05
-
-### Behoben
-- Editor: Abstandsblöcke mit 10, 100 und 150 px wurden im Frontend nicht immer in der gewählten Höhe angezeigt, wenn Inline-Styles verloren gingen. Die Höhen sind jetzt fest im CSS hinterlegt.
-
-## [3.3.44] - 2026-05-31
-
-### Geändert
-- Übersetzungen: Der einfache Fallback-Katalog wird immer geladen und greift auch, wenn Symfony einen unbekannten Schlüssel unverändert zurückgibt. Neue deutsche und englische Texte decken die Detailseiten für Speaker, Experten, Unternehmen und Events ab.
-
-### Behoben
-- Admin-Menü: Plugins mit derselben Menüposition überschrieben sich gegenseitig. Belegte Positionen werden jetzt auf die nächste freie verschoben.
-- Admin-Menü: Lange Plugin-Menüs werden untereinander gestapelt, nach Bezeichnung sortiert und sind im mittleren Bereich scrollbar, ohne Logo oder Fußbereich zu überdecken.
-- Plugins: Adminseiten, die nur Seiteninhalt liefern, werden automatisch in das Core-Layout eingebettet; vollständige Layouts erscheinen nicht doppelt. Verschachtelte Routen unter `/admin/plugins/...` öffnen zuverlässig.
-
-## [3.3.43] - 2026-05-31
-
-### Entfernt
-- Kategorien: Zusatzdomains für Beitragskategorien sind entfallen. Kategorien können keine fremden Domains mehr hinterlegen, und der Router leitet Domains nicht mehr auf Kategoriearchive weiter. Domains von Hub-Sites bleiben unverändert.
-- Datenbank: Neuinstallationen legen die Spalte für Kategorie-Domains nicht mehr an.
-
-## [3.3.42] - 2026-05-31
-
-### Behoben
-- Admin: Der Kopfbereich lud Tabler Icons noch von einem CDN. Die Icon-Schrift kommt jetzt ausschließlich vom eigenen Server.
-
-## [3.3.41] - 2026-05-25
-
-### Geändert
-- Hub-Sites: Kartenbilder erhalten `width`- und `height`-Attribute passend zum Format, Featured-Bilder anhand der eingestellten Breite und Höhe. Der Browser reserviert den Platz vorab, das verringert Layoutverschiebungen (CLS).
-
-## [3.3.40] - 2026-05-25
-
-### Hinzugefügt
-- Hub-Sites: Die Höhe der Featured-Bilder ist im Editor und im Template-Customizer einstellbar (`hub_feature_image_height`, 160 bis 520 px). Themes erhalten den Wert als CSS-Variable `--hubsite-feature-image-height`.
-
-## [3.3.39] - 2026-05-25
-
-### Behoben
-- Hub-Sites: Das im Template-Customizer gewählte Karten-Layout kam im Frontend nicht an. Karten tragen jetzt die Klassen `hubsite-card--layout-{standard|feature|compact}`, damit Themes die Variante gestalten können.
-
-## [3.3.38] - 2026-05-25
-
-### Hinzugefügt
-- Hub-Sites: Die Breite der Featured-Bilder ist im Editor und im Template-Customizer in Prozent einstellbar (`hub_feature_image_width`, 20 bis 60 %). Themes erhalten den Wert als CSS-Variable `--hubsite-feature-image-width`.
-
-### Behoben
-- Hub-Sites: Änderungen im Template-Customizer erschienen nicht auf bestehenden Hub-Sites. Geerbte Designwerte bleiben bei einzelnen Hub-Sites jetzt leer, automatisch mitgespeicherte Werte werden beim Speichern des Templates bereinigt.
-
-## [3.3.37] - 2026-05-25
-
-### Hinzugefügt
-- Hub-Sites: Der Abstand zwischen Kartenreihen ist im Editor und im Template-Customizer einstellbar (`hub_card_row_gap`, mindestens 30 px). Themes erhalten ihn als CSS-Variable `--hubsite-card-row-gap`.
-
-## [3.3.36] - 2026-05-25
-
-### Hinzugefügt
-- Hub-Sites: Pro Hub-Site lässt sich per Checkbox eine Autorenbox einschalten (`hub_show_author_box`). Themes können darüber eine Autoren- oder Dienstleistungsbox ausgeben, ohne globale Templates zu ändern.
-
-## [3.3.35] - 2026-05-25
-
-### Behoben
-- Hub-Sites: Fehlen Hero-Text und Tabellenbeschreibung, zeigt der Hero jetzt die Beschreibung aus dem Template-Profil unter dem Titel an, etwa bei Datenschutz-Hub-Sites.
-
-## [3.3.34] - 2026-05-25
-
-### Geändert
-- Hub-Sites: Zusätzlich zu den bisherigen `cms-hub-site*`-Klassen gibt der Renderer BEM-Klassen wie `hubsite`, `hubsite-grid`, `hubsite-card`, `hubsite-card--featured` und `hubsite-hero` aus. Themes können alle Varianten einheitlich gestalten, bestehende Anpassungen bleiben gültig.
-
-## [3.3.33] - 2026-05-25
-
-### Hinzugefügt
-- Hub-Sites: Kacheln im Karteneditor haben neben der Bild-URL Aktionen für Upload, Auswahl aus der Mediathek und Leeren, jeweils mit Vorschau. Hochgeladene Bilder landen in `uploads/hub-sites/<slug>`.
-
-## [3.3.32] - 2026-05-25
-
-### Geändert
-- Editor: Titel in Text+Bild-Blöcken werden als `h4` ausgegeben und im Admin wie im Frontend in H4-Größe dargestellt.
-- Inhaltsverzeichnis: Das globale Inhaltsverzeichnis ist standardmäßig nicht mehr nummeriert. Unnummerierte Verzeichnisse nutzen Listen mit eigenen Markern je Einrückungsebene.
-
-## [3.3.31] - 2026-05-25
-
-### Behoben
-- Editor: Linkkarten übergeben die GET-Parameter des LinkTool-Plugins beim Abruf der Metadaten korrekt.
-- Editor: Checklisten bleiben nach Neuladen und Speichern als Checkliste mit Haken erhalten. Ältere Checklisten-Daten werden auch in der neueren Datenform richtig dargestellt.
-- Editor: Werte im Inline-Script des Editors werden als sichere JSON-Literale ausgegeben statt als selbst maskierte Zeichenketten.
-
-## [3.3.30] - 2026-05-25
-
-### Hinzugefügt
-- Seiten: Die SEO-Karte hat das Feld „SEO-Tags / Keywords“. Die kommagetrennten Werte erscheinen als `<meta name="keywords">` im Kopf der Seite und im SEO-Audit, aber nicht im sichtbaren Inhalt.
-
-## [3.3.29] - 2026-05-25
-
-### Geändert
-- Editor: Titel in Text+Bild-Blöcken werden als `h3` in H3-Größe dargestellt, im Frontend wie in der Admin-Vorschau. Ältere Inline-Formatierungen werden überschrieben.
-
-## [3.3.28] - 2026-05-25
-
-### Hinzugefügt
-- Seiten: Die Option „Eingeklapptes Inhaltsverzeichnis unter dem Titel anzeigen“ blendet bei mindestens zwei Überschriften ein aufklappbares Inhaltsverzeichnis am Anfang des Inhalts ein. Es funktioniert in allen Themes und unabhängig von den globalen Einstellungen für das Inhaltsverzeichnis.
-
-### Geändert
-- Datenbank: Seiten erhalten die Spalte `show_title_toc`.
-
-## [3.3.27] - 2026-05-25
-
-### Behoben
-- Editor: Überlappende Speichervorgänge konnten einen älteren Stand nach einer neueren Änderung zurückschreiben. Automatische Speicherungen laufen jetzt nacheinander, Änderungen während eines Speichervorgangs werden danach übernommen.
-- Editor: Fehler beim Schließen oder Verlassen der Seite erzeugen keine unbehandelten Promise-Fehler mehr in der Konsole.
-
-## [3.3.26] - 2026-05-25
-
-### Behoben
-- Editor: Die oberen und unteren Abstände von Text+Bild-Blöcken wurden im Frontend teils auf 0 gesetzt. Die Werte bleiben jetzt erhalten, auch wenn Theme oder Sanitizer Inline-Styles entfernen.
-
-## [3.3.25] - 2026-05-25
-
-### Behoben
-- Editor: Bereits gerendertes HTML von Text+Bild-Blöcken und Galerien wird beim Einlesen wieder als ein Block erkannt. Position, Breite, Skalierung, Überschrift, Rahmen und Abstände bleiben erhalten, statt in Einzelblöcke zu zerfallen.
-
-### Sicherheit
-- Editor: Der Abruf von Metadaten für Linkkarten sendet jetzt das CSRF-Token mit. Linkkarten scheiterten zuvor am Schutz der Medien-Schnittstelle.
-
-## [3.3.24] - 2026-05-25
-
-### Behoben
-- Editor: Gespeicherte Bildunterschriften, die nur aus einem Dateinamen bestehen, werden bei Bildern, Galerien und Karussells im Frontend nicht mehr angezeigt.
-
-## [3.3.23] - 2026-05-25
-
-### Behoben
-- Editor: Beim Absenden wartet der Seiten- und Beitragseditor jetzt auf noch nicht fertig geladene Editoren. Schnell aktivierte, kopierte oder per AI übernommene deutsche und englische Inhalte wurden zuvor teils mit veraltetem Stand gespeichert.
-
-## [3.3.22] - 2026-05-25
-
-### Behoben
-- Editor: Formatierter Text ohne Bild (Listen, Absätze, Inline-Formate) landet beim Einfügen in einen Text+Bild-Block im vorhandenen Textbereich. Vorher entstanden neue Text- oder Listenblöcke.
-
-## [3.3.21] - 2026-05-25
-
-### Behoben
-- Editor: Alle Einstiegspunkte übergeben beim Erzeugen eines Editors die Callbacks `onReady`, `onChange` und `onError` einheitlich.
-
-## [3.3.20] - 2026-05-25
-
-### Hinzugefügt
-- Editor: Bildblöcke bieten die Optionen „Skalierung“ und „Max. Höhe“ mit festen Stufen. In Text+Bild-Blöcken lässt sich die Bildskalierung zwischen Ausschnitt, Anpassen, Strecken, Verkleinern und Original wählen.
-
-## [3.3.19] - 2026-05-25
-
-### Behoben
-- Editor: Eingebettete Base64-Bilder aus der Zwischenablage gingen in Text+Bild-Blöcken verloren. Sie werden jetzt in Dateien umgewandelt und regulär hochgeladen.
-
-## [3.3.18] - 2026-05-25
-
-### Hinzugefügt
-- Editor: Fügt man Bild und formatierten Text zusammen in einen Text+Bild-Block ein, wird das Bild im selben Block hochgeladen und der Text in den Textbereich übernommen. Links, Fett, Kursiv, Listen und Zitate bleiben erhalten.
-
-## [3.3.17] - 2026-05-25
-
-### Behoben
-- Editor: Die interne Versionsangabe für Browserdiagnosen meldete noch 3.3.15. Sie entspricht jetzt dem Core-Stand.
-
-## [3.3.16] - 2026-05-25
-
-### Behoben
-- Editor: Die oberen und unteren Abstände von Text+Bild-Blöcken hatten im Frontend keine Wirkung, weil eine globale Regel sie überschrieb. Die Werte werden jetzt über die Abstandsvariablen des Cores gesetzt.
-
-## [3.3.15] - 2026-05-25
-
-### Entfernt
-- Editor: Das alte externe Galerie-Bundle ist entfallen. Galerien nutzen ausschließlich das eigene Galerie-Werkzeug.
-
-### Behoben
-- Editor: Der Datei-Uploader kann Dateien jetzt auch über eine URL übernehmen.
-- Editor: Überschriften in Text+Bild-Blöcken führten auf Servern ohne PHP-Erweiterung `mbstring` zu einem fatalen Fehler. Es gibt jetzt einen Ersatz für `mb_substr`.
-
-## [3.3.14] - 2026-05-25
-
-### Hinzugefügt
-- Editor: Text+Bild-Blöcke haben eine optionale Überschrift. Bei aktivem Rahmen erscheint sie als Band am oberen Rahmen.
-- Editor: Der Abstand zum Block darüber und darunter ist bei Text+Bild-Blöcken getrennt einstellbar (Standard je 10 px).
-
-## [3.3.13] - 2026-05-25
-
-### Hinzugefügt
-- Editor: Text+Bild-Blöcke lassen sich mit einem dezenten Rahmen anzeigen (1 px Kontur, höchstens 2 px Rundung, standardmäßig 10 px Abstand oben und unten). Die Option sitzt in der Eigenschaften-Leiste.
-
-## [3.3.12] - 2026-05-25
-
-### Behoben
-- Editor: Der eigenständige Editor schreibt Änderungen sofort in das versteckte Formularfeld und wird beim Verlassen der Seite aufgeräumt.
-- AI: Die Listen der Blocktypen in den AI-Einstellungen enthalten keine doppelten Aliase mehr.
-- Editor: `onReady` wird wie `onChange` und `onError` an alle Editor-Instanzen durchgereicht.
-
-## [3.3.11] - 2026-05-25
-
-### Hinzugefügt
-- Editor: Abstandsblöcke bieten zusätzlich die Höhen 10, 150 und 200 px. Die Werte bleiben beim Speichern und im Frontend erhalten.
-- Editor: Hinweise (`alert`) gibt es als eigenen Block. Textfarbe und Spoiler sind über die Formatierungsleiste erreichbar.
-
-### Geändert
-- Editor: Alle aktiven Blöcke sind im Seiten- und Beitragseditor, im allgemeinen Editor und in den Blocklisten für AI und Übersetzung verfügbar.
-- Editor: Blockrahmen erscheinen im Admin nur noch beim Überfahren mit der Maus.
-
-### Entfernt
-- Editor: Nicht genutzte Werkzeug-Bundles (Checkliste, Karussell, Spalten, alter ESM-Kern, Zuschnitt- und Zeichendateien) sind entfernt. Bestehende Inhalte mit diesen Blöcken werden im Frontend weiterhin dargestellt.
-
-## [3.3.10] - 2026-05-25
-
-### Geändert
-- Editor: Große Seiten und Beiträge öffnen und rendern im Admin flüssiger. Vorschaubilder laden verzögert, Blöcke außerhalb des sichtbaren Bereichs werden vom Browser gedrosselt, und bei sehr vielen Blöcken entfallen die Einfügebuttons zwischen den Blöcken und die alten Bild-Overlays.
-
-### Behoben
-- Editor: Die Einstellungsmenüs der Blöcke (Zahnrad) verschwanden hinter nachfolgenden Blöcken. Sie liegen jetzt darüber.
-
-## [3.3.9] - 2026-05-25
-
-### Geändert
-- Editor: Die Eigenschaften von Bild-, Galerie- und Text+Bild-Blöcken erscheinen als schmale Leiste links statt als Overlay über Vorschau oder Text.
-- Editor: Bildblöcke können Bilder neben dem Upload auch aus der Mediathek übernehmen.
-
-### Behoben
-- Editor: Galeriebilder tauchten nach jedem Speichern mehrfach auf, wenn ältere Datenfelder parallel gespeichert waren. Die Bilder werden beim Laden nach URL bereinigt.
-
-## [3.3.8] - 2026-05-24
-
-### Hinzugefügt
-- Editor: Die Formatierungsleiste bietet Durchstreichen an.
-
-### Behoben
-- Editor: Upload-, Mediathek- und Anhang-Anfragen prüfen HTTP-Status und Antworten ohne JSON, bevor sie verarbeitet werden.
-- Editor: Beim Neuaufbau des Editors werden die Listener der Änderungsverfolgung entfernt.
-
-### Sicherheit
-- Editor: Links aus der Formatierungsleiste werden nur mit HTTP- oder HTTPS-Adresse und `rel="noopener noreferrer"` angelegt; gefährliche Linkwerte werden abgelehnt.
-
-## [3.3.7] - 2026-05-24
-
-### Hinzugefügt
-- Editor: Der Trennstrich bietet die Stile Linie, Strich und Stern.
-- Editor: Durchgestrichener Text lässt sich als Inline-Format setzen.
-- Editor: Bei Links lassen sich `target` und `rel` gezielt setzen. Browser und Server entfernen weiterhin `javascript:`-Adressen und unsichere Werte.
-
-## [3.3.6] - 2026-05-24
-
-### Hinzugefügt
-- Editor: Ein eigenes Inline-Werkzeug zum Markieren von Text ist verfügbar.
-- Editor: Editorbereich und Werkzeugleisten haben ARIA-Statusangaben für Screenreader.
-
-### Behoben
-- Editor: Schlägt das Speichern fehl, bricht der eigenständige Editor das Absenden des Formulars ab, statt unvollständige Daten zu senden.
-- Editor: Beim Neuaufbau werden eigene Listener, die Auswahl-Leiste und Beobachter entfernt. Gespeicherte Daten werden vor der Ablage normalisiert.
-
-## [3.3.5] - 2026-05-24
-
-### Behoben
-- Editor: Normale und breite Bilder wurden im Frontend auf die Breite großer Container aufgeblasen. Sie sind jetzt wie in der Admin-Vorschau auf 760 px begrenzt.
-- Editor: Text+Bild-Blöcke werden im Frontend mit festen Spalten dargestellt. Globale Theme-Regeln für Bilder ziehen Bild und Text nicht mehr auseinander.
-
-## [3.3.4] - 2026-05-24
-
-### Behoben
-- Editor: Galerie-Blöcke zeigten im Admin weiterhin einen Fehler-Platzhalter. Das Galerie-Werkzeug ist repariert und akzeptiert auch ältere URL-Listen; wegen einer neuen internen Datenversion laden Browser den alten Stand nicht mehr aus dem Cache.
-
-## [3.3.3] - 2026-05-24
-
-### Behoben
-- Editor: Aus WordPress übernommene Seiten mit Galerien zeigten nur den Kopfbereich, und der Editor meldete „The block can not be displayed correctly“. WordPress-Galerien werden jetzt als Galerie-Block mit allen Bildern und Bildunterschriften übernommen; ältere Datenformen bleiben lesbar.
-
-## [3.3.2] - 2026-05-24
-
-### Behoben
-- Editor: Beim Normalisieren bleiben gültige Metadaten von Listen, Bildern, Text und Zitaten erhalten.
-- WordPress-Import: Selbstschließende Gutenberg-Blöcke wie `wp:image` werden in der richtigen Reihenfolge übernommen, und Media-Text-Blöcke behalten Absätze und Listen.
-
-### Sicherheit
-- Editor: Der letzte Fallback für ältere Inhalte gibt keine ungefilterten Fehler- oder Importfragmente mehr aus.
-
-## [3.3.1] - 2026-05-24
-
-### Geändert
-- WordPress-Import: Importiertes Gutenberg-HTML wird in Editor.js-Blöcke umgewandelt. Media-Text-Blöcke aus WordPress werden als Text+Bild-Block mit Bild links oder rechts und passender Breite dargestellt.
-
-### Behoben
-- Editor: Ein einzelner defekter Block bricht nicht mehr die Darstellung oder das Speichern des ganzen Artikels ab.
-
-## [3.3.0] - 2026-05-24
-
-### Hinzugefügt
-- Editor: Mit dem Block „Bild + Text“ steht ein Bild links oder rechts neben formatiertem Text. Bildbreite und Alt-Text sind einstellbar, die Darstellung passt sich an kleine Bildschirme an.
+- AI: Content Creator und „SEO mit AI füllen“ prüfen Berechtigungen, Feature- und Provider-Freigaben, CSRF und Größenlimits. Der Content Creator nutzt Schutzregeln gegen Prompt-Injection, die SEO-Aktion schreibt nur eine feste Liste erlaubter Felder.
+- Theme cms-phinit: Der Notfall-Sanitizer für Inhalte arbeitet DOM-basiert mit Allowlist. Bilder und Quellenlinks bleiben sichtbar (zuvor verschwanden Einzelbilder), `javascript:`-Adressen und Event-Attribute werden entfernt.
+- Editor: Links und Bildquellen werden nur als HTTP(S)-Adresse angenommen, Links aus der Formatierungsleiste erhalten `rel="noopener noreferrer"`. Der Cache des HTML-Purifiers wird über eine neue Definitionsrevision neu aufgebaut.
+- Editor: Der letzte Fallback für ältere Inhalte gibt keine ungefilterten Fehler- oder Importfragmente mehr aus. Werte im Inline-Script werden als sichere JSON-Literale ausgegeben, der Metadaten-Abruf für Linkkarten sendet das CSRF-Token mit.
 
 ## [3.2.0] - 2026-05-24
 
@@ -1754,265 +876,69 @@ Feature-Release mit den KI-Funktionen im Admin-Bereich: Übersetzung sowie SEO- 
 ### Geändert
 - Datenbank: Beiträge erhalten die Spalten `post_template` und `post_meta_json`.
 
-## [3.1.2] - 2026-05-24
+## [3.1.x] - 2026-05-24
+
+Zusammenfassung der Versionen 3.1.0 bis 3.1.2 (2026-05-23 bis 2026-05-24).
 
 ### Hinzugefügt
-- Hub-Sites: Der Template-Editor hat eine Steuerung für die Rundung der Karten (Zahl und Schieberegler) mit Live-Vorschau. Einzelne Hub-Sites können den Wert mit `hub_card_radius` überschreiben.
+- Hub-Sites: Template-Profil `services` („Dienstleistungen“) für Dienstleistungs- und Landing-Hubs mit Beschriftungen, Schnelllinks, drei Einstiegsbereichen, Farbwerten und Startkacheln für Beratung, Microsoft 365 und Web-Plattformen. Es unterstützt Feature-Kacheln in voller Breite.
+- Hub-Sites: Der Template-Editor steuert die Rundung der Karten (Zahl und Schieberegler) mit Live-Vorschau, beim Wechsel des Basis-Templates gilt dessen Standardwert. Einzelne Hub-Sites überschreiben den Wert mit `hub_card_radius`.
 
-### Behoben
-- Hub-Sites: Beim Wechsel des Basis-Templates wird der passende Standardwert für die Rundung übernommen.
+## [3.0.x] - 2026-05-23
 
-## [3.1.1] - 2026-05-24
-
-### Behoben
-- Hub-Sites: Das Profil „Dienstleistungen“ (`services`) erscheint jetzt bei den Template-Varianten, unterstützt Feature-Kacheln in voller Breite und zeigt in der Vorschau passende Beispieltexte.
-
-## [3.1.0] - 2026-05-23
+Zusammenfassung der Versionen 3.0.0 bis 3.0.28 (2026-05-14 bis 2026-05-23). Das erste Release der Reihe schließt eine Sicherheitsprüfung des Cores ab (Protokolle, Plugin- und Update-Archive, ausgehende HTTP-Anfragen, Übersetzungspfad im Editor). Mit 3.0.11 kommt der blockorientierte Editor für Seiten und Beiträge.
 
 ### Hinzugefügt
-- Hub-Sites: Das Template-Profil `services` ist für Dienstleistungs- und Landing-Hubs gedacht. Es bringt passende Beschriftungen, Schnelllinks, drei Einstiegsbereiche, Farbwerte und Startkacheln für Beratung, Microsoft 365 und Web-Plattformen mit.
-
-## [3.0.28] - 2026-05-23
-
-### Behoben
-- Tabellen: Die Seitenaufteilung im Frontend zeigt 20 Zeilen pro Seite. Kleinere eingestellte Werte wie 15 werden auf 20 angehoben, und erst ab mehr als 20 Zeilen erscheint eine Seitennavigation.
-
-## [3.0.27] - 2026-05-23
-
-### Behoben
-- Tabellen: Oberhalb der Tabelle erscheint keine Zeile mit Zeilen- und Seitenangabe mehr, wenn nur die Seitenaufteilung aktiv ist. Die Werkzeugleiste wird nur noch bei aktiver Suche ausgegeben, die Seitennavigation steht weiterhin unter der Tabelle.
-
-## [3.0.26] - 2026-05-23
-
-### Hinzugefügt
-- Tabellen: Über den Filter `site_table_interactive_config` können Themes Suche, Sortierung und Seitenaufteilung anpassen, ohne das Markup zu verändern.
-
-### Behoben
-- Tabellen: Die Seitenaufteilung im Frontend greift nur noch bei Tabellen mit mindestens 20 Zeilen und mehr Zeilen als der eingestellten Seitengröße.
-
-## [3.0.25] - 2026-05-23
-
-### Behoben
-- Tabellen: Tabellenüberschriften (`<caption>`) wurden im Frontend vom HTML-Filter des Themes entfernt. Die Standard- und Hub-Profile des Purifiers erlauben das Element jetzt samt `class`-Attribut.
-
-## [3.0.24] - 2026-05-22
-
-### Behoben
-- Medien: Nach dem Wechsel des Beitrags- oder Seitenbilds kam es noch zu 403-Fehlern. Bildauswahl und neue Editor-Uploads liefern jetzt direkte `/uploads/...`-Adressen statt `/media-file?...`, und beim Verschieben in den endgültigen Ordner erhalten Dateien die passenden Rechte.
-
-## [3.0.23] - 2026-05-22
-
-### Behoben
-- Medien: Direkt nach dem Aktualisieren von Beitrags- oder Seitenbildern lieferte der Webserver 403-Fehler. Öffentliche Uploads und ihre WebP- und Vorschau-Varianten werden jetzt mit lesbaren Rechten gespeichert, bestehende Dateien werden nachgezogen. Private Mitglieder-Uploads behalten die eingeschränkten Rechte.
-
-## [3.0.22] - 2026-05-22
+- Editor: Die Oberfläche orientiert sich am WordPress-Blockeditor, mit Befehlsleiste, Block-Inserter, gruppierten Blockkarten und Breitenmodus. Rückgängig und Wiederholen stehen in der Befehlsleiste, Blöcke lassen sich per Drag & Drop umsortieren.
+- Editor: Neue Blöcke und Formate: Einbettungen, Linkkarten, Anhänge, Hinweise, HTML, Akkordeon, Galerie, Checkliste, aufklappbare Details, Inline-Code, Unterstreichen, Spoiler und Markieren. Abstandsblöcke erlauben Höhen bis 200 px.
+- Vorschau: Entwürfe und unveröffentlichte Inhalte sind im Frontend für angemeldete Autoren und Admins mit passender Berechtigung sichtbar, mit `noindex` und ohne Caching. Listen und Archive zeigen weiterhin nur Veröffentlichtes.
+- Cron: Der Scheduler versteht Cron-Ausdrücke (Bibliothek `poliander/cron` 3.3.1). Bestehende Jobs laufen im bisherigen Intervall von 3600 Sekunden weiter.
+- Mitglieder: Die Profilfeldverwaltung unterscheidet sichtbare und verpflichtende Felder, Benutzername und E-Mail-Adresse sind feste Pflichtfelder. Eigene Profilfelder mit Typ, Hinweistext und optionaler Pflicht werden als User-Meta gespeichert.
+- Medien: Unter „Beitrags & Site Medien“ lassen sich in mehreren Zeilen Ersatzbilder vorbereiten und mit „Bild ersetzen“ gemeinsam austauschen. Die Prüfung auf fehlende Zuordnungen hat den eigenen Menüpunkt „Medien Check“.
+- Medien: Die Option „Datumsordner Jahr/Monat/Tag anlegen“ legt beim Upload `JJJJ/MM/TT` an, ohne doppelte Verschachtelung.
+- Performance: Die Browser-Cache-Dauer für öffentlich ausgelieferte Bilder lässt sich auf 3, 7 oder 31 Tage stellen (Standard 7 Tage). Der Wert gilt für `/media-file` und direkte `/uploads`-Bilder.
+- Tabellen: Über den Filter `site_table_interactive_config` passen Themes Suche, Sortierung und Seitenaufteilung an, ohne das Markup zu ändern.
 
 ### Geändert
-- Anmeldung und Benutzer laden in häufig genutzten Abfragen nur noch benötigte Spalten statt `SELECT *`. Passwort-Hashes bleiben nach der Prüfung nicht im Benutzerobjekt.
-- Datenbank: Die Benachrichtigungen erhalten den Index `idx_user_created (user_id, created_at)`.
-- Skripte für Editor, Tabellen und SunEditor werden mit `defer` geladen.
-
-### Behoben
-- Der Debug-Helfer nutzt kein `var_dump()` mehr.
-- Barrierefreiheit: Noscript-Bilder des Meta-Pixels erhalten `alt=""`, der versteckte Iframe des Google Tag Managers einen Titel.
-
-### Sicherheit
-- Session-Cookies und Geräte-Cookies verwenden durchgängig `SameSite=Strict`.
-- Uploads: Über das Web werden nur echte hochgeladene Dateien angenommen, Pfade werden gegen das Upload-Verzeichnis geprüft. Dateien mit ausführbaren Endungen wie `phar`, `shtml`, Shell-, CGI-, ASP-, JSP- und WAR-Dateien werden zusätzlich gesperrt.
-
-## [3.0.21] - 2026-05-22
-
-### Geändert
-- Frontend: Das Stylesheet für Editor-Inhalte blockiert das Rendern nicht mehr. Ein kleiner Inline-Basisstil deckt die wichtigsten Blöcke ab, das vollständige Stylesheet wird nachgeladen (mit `noscript`-Fallback). Lighthouse wertet die Datei nicht mehr als Bremse für LCP und FCP.
-
-## [3.0.20] - 2026-05-21
-
-### Behoben
-- Apache: Nach den Schutzregeln in der `.htaccess` luden Theme-Styles, Skripte und lokale Schriften bei aktiver CSS- und JS-Minifizierung nicht mehr. Die minifizierten Dateien unter `cache/optimized-assets/` und öffentliche Uploads samt Schriftdateien werden wieder mit korrekten MIME-Typen ausgeliefert; private Cache-Bereiche und ausführbare Uploads bleiben gesperrt.
-
-## [3.0.19] - 2026-05-21
-
-### Geändert
-- Cron: Der Header `X-CMS-Cron-Token` ist der empfohlene Weg zur Übergabe des Cron-Tokens.
-- Mail-Warteschlange: Ist die Warteschlange deaktiviert, überspringt der Cron sie ohne Fehler.
-
-### Behoben
-- Cron: Bei fehlender oder unvollständiger Konfiguration liefert der Cron keine HTML-Seite des Installers mehr aus.
-- Mail-Warteschlange: Mails aus Kommentaren, `cms_mail()` und dem Kontaktformular werden zuverlässig über `cms_cron_mail_queue` verarbeitet.
-
-### Sicherheit
-- Cron: Der Web-Cron sendet Header gegen Caching, Referrer und Indexierung und protokolliert Ausnahmen nur intern. Die Warnung vor Tokens in der URL erkennt HTTPS auch hinter einem Proxy.
-- Fehler bei der Feed-Wiederherstellung werden nach außen nur allgemein gemeldet.
-
-## [3.0.18] - 2026-05-21
-
-### Behoben
-- Apache: Die `.htaccess` enthält keine dort unzulässigen `<Directory>`-Blöcke mehr, und `php_value`-Angaben gelten nur noch unter `mod_php`. Unter PHP-FPM oder CGI führte das zu Fehler 500.
-- Installer: HTTPS hinter einem Reverse Proxy wird zuverlässig erkannt, und Installation sowie Update schreiben wieder die aktuelle Vorlage für `config.php`.
-- Bestellungen: Die öffentliche Route `/order` beachtet die Modulschalter für Abos, öffentliche Paketkommunikation und Bestellprozesse.
-
-### Sicherheit
-- Apache: Private Laufzeitverzeichnisse und ausführbare Uploads werden über Rewrite-Regeln gesperrt.
-
-## [3.0.17] - 2026-05-20
-
-### Hinzugefügt
-- Mitglieder: Die Profilfeldverwaltung unterscheidet sichtbare und verpflichtende Felder. Benutzername und E-Mail-Adresse sind feste Pflichtfelder; Standardfelder sind Vorname, Nachname, Benutzername, Geburtsdatum, E-Mail-Adresse, Website und Social Media.
-- Mitglieder: Eigene Profilfelder lassen sich mit Typ, Hinweistext und optionaler Pflicht anlegen. Die Werte werden als User-Meta gespeichert.
-
-### Behoben
-- Admin: „Mein Profil“ im Avatar-Menü führt wieder zur Seite `/member/profile`.
-
-## [3.0.16] - 2026-05-20
-
-### Geändert
-- Admin: Unter dem Logo in der Seitenleiste stehen Seitenname und Domain nicht mehr. Das Logo ist zentriert und rückt näher an das Menü.
-
-### Behoben
-- Editor: Unter dem Inhaltsbereich im Seiten- und Beitragseditor entstand eine mehrere tausend Pixel hohe Leerfläche.
-
-## [3.0.15] - 2026-05-20
-
-### Geändert
-- Editor: Titel und Inhalt der Hinweisboxen (Info, Warnung, Erfolg, Kritisch) lassen sich direkt formatieren. Fett, Kursiv, Unterstrichen, Inline-Code, Links und Spoiler bleiben beim Speichern und im Frontend erhalten.
-
-## [3.0.14] - 2026-05-20
-
-### Behoben
-- Protokolle: Die Unterseiten `/admin/logs/operational`, `/admin/logs/security-audit`, `/admin/logs/php-errors` und `/admin/logs/channels` endeten auf der 404-Seite. Sie öffnen wieder.
-
-## [3.0.13] - 2026-05-20
-
-### Hinzugefügt
-- Editor: Abstandsblöcke unterstützen Höhen bis 200 px, als Stufe oder in Pixeln.
-- Editor: Die eigenen Werkzeuge unterstützen einen Nur-Lesen-Modus, Vorschauen brechen dort nicht mehr ab.
-
-### Geändert
-- Editor: Bild- und Galeriedaten werden einheitlicher normalisiert, damit Upload, URL, Bildunterschrift und Darstellungsoptionen beim Speichern und Rendern übereinstimmen. Abstände, Bilder und Medienblöcke sehen im Frontend jetzt aus wie im Editor.
-
-### Behoben
-- Editor: Gespeicherte Abstandshöhen und die Anker von Überschriften für das Inhaltsverzeichnis gingen im Frontend durch den HTML-Filter verloren. Der Purifier erlaubt jetzt `data-height`, `role`, `aria-hidden` und die Abstands-Datenattribute.
-
-## [3.0.12] - 2026-05-18
-
-### Hinzugefügt
-- Vorschau: Entwürfe und noch nicht veröffentlichte Inhalte sind im Frontend für angemeldete Autoren und Admins mit passender Berechtigung sichtbar. Diese Seiten werden mit `noindex` und ohne Caching ausgeliefert; Listen und Archive zeigen weiterhin nur Veröffentlichtes.
-- Editor: Die Vorschau im Admin übernimmt Schrift- und Überschriftenwerte aus dem Stylesheet des aktiven Themes.
-
-### Behoben
-- Editor: Abstands- und Ausrichtungsänderungen aus der Formatierungsleiste wurden nicht als Änderung erkannt. Die Stufen kompakt, normal, mehr Abstand und großer Abstand sowie Abstandsblöcke wirken jetzt auf Live- und Entwurfsseiten wie im Editor.
-- Editor: Das Frontend stellt weitere Datenformen dar: Bild-Adressen außerhalb von `file.url`, ältere Checklisten, Titel von Anhängen, responsive Einbettungen und Akkordeons ohne verschachtelte Blöcke.
-- Editor: Das Frontend lädt ein globales Stylesheet für Editor-Inhalte, damit Blöcke, Formatierungen, Tabellen, Bilder, Galerien, Hinweise und Code wie im Editor aussehen.
-
-## [3.0.11] - 2026-05-17
-
-Sammel-Release mit dem blockorientierten Editor für Seiten und Beiträge und einer Überarbeitung vieler Admin-Seiten.
-
-### Hinzugefügt
-- Editor: Die Oberfläche im Admin orientiert sich am WordPress-Blockeditor, mit Befehlsleiste, Block-Inserter, gruppierten Blockkarten, Breitenmodus und angepasster Typografie.
-- Editor: Rückgängig und Wiederholen sind über die Befehlsleiste verfügbar. Blöcke lassen sich per Drag & Drop umsortieren.
-- Editor: Neue Blöcke und Formate: Einbettungen, Linkkarten, Anhänge, Hinweise, HTML, Akkordeon, Galerie, Checkliste, aufklappbare Details, Inline-Code, Unterstreichen, Spoiler und Markieren. Die Schnellleiste bietet Checkliste, Medien, Hinweise und HTML an.
-- Cron: Der Scheduler versteht Cron-Ausdrücke (Bibliothek `poliander/cron` 3.3.1). Bestehende Jobs laufen über das bisherige Intervall von 3600 Sekunden weiter; die Cron-Statusseite zeigt Ausdruck und verwendete Engine an.
-
-### Geändert
-- Editor: Editor.js 2.31.6 und alle Werkzeuge werden aus lokalen Dateien in fester Reihenfolge geladen. Das Spalten-Plugin bleibt vorerst deaktiviert, weil es nicht stabil läuft.
-- Admin: Buttons und Boxen haben höchstens 2 px Eckenradius, verschachtelte Boxen heben sich farblich ab. Die meisten Admin-Seiten folgen dem Aufbau Kopfbereich, Werkzeugleiste oder Filter, Inhalt; dekorative Kennzahl-Kacheln sind kompakten Angaben im Kopfbereich gewichen.
-- Dashboard: Die Kennzahlen stehen in einer eigenen oberen Reihe, die Widgets darunter wiederholen sie nicht mehr. Fehlgeschlagene Logins erscheinen als rotes Badge, das Raster bricht in 5, 3 oder 2 Spalten um.
-- Admin: Hinweisboxen haben einen einheitlichen Aufbau mit Titel, kurzem Text und Aktionen. Meldungen blenden sich nicht mehr automatisch aus, sondern bleiben bis zum Schließen sichtbar.
-- Editor: In der Seitenleiste von Seiten und Beiträgen steht „Aktionen“ ganz oben, gefolgt vom Beitragsbild bzw. Contentheader-Bild. Die SEO-Karten stehen am Ende, alle Karten nach „Veröffentlichung“ sind anfangs eingeklappt.
-- Editor: Die SEO-Karten lassen sich auf- und zuklappen. Unter „SEO-Score & Checkliste“ stehen die ersten vier Kennzahlen als 2x2-Raster, der SEO-Default-Hinweis zeigt nur noch Titel und Reset-Buttons.
-- Admin: Unterpunkte in der Seitenleiste haben eigene kleine Icons. Auf der Seite „CMS Loginpage“ stehen die Hinweise unter dem Formular, das die volle Breite nutzt.
-- Admin: Technische Hinweistexte wie „Designstand 17.05.2026“ sind durch kurze Bedientexte ersetzt.
+- Medien: Uploads über Mediathek, Editor und Beitragsbild bleiben unveränderte Originale, ohne erneutes Kodieren oder Verkleinern. WebP-Dateien entstehen nur bei aktiver WebP-Option als zusätzliche Variante.
+- Medien: Uploads landen standardmäßig im gerade geöffneten Ordner. Die Beitragsbild-Auswahl filtert mit dem Präfix `ArtikelRahmen` (auch `ArtikelRahmen*`) und schneidet Treffer nicht mehr bei 250 ab.
+- Editor: Editor.js 2.31.6 und alle Werkzeuge werden aus lokalen Dateien in fester Reihenfolge geladen. Das Spalten-Plugin bleibt vorerst deaktiviert.
+- Editor: In der Seitenleiste stehen „Aktionen“ oben und die SEO-Karten einklappbar am Ende. Titel und Inhalt der Hinweisboxen lassen sich direkt formatieren.
+- Editor: Bilder, Galerien, Abstände und Medienblöcke sehen im Frontend aus wie im Editor, die Admin-Vorschau übernimmt die Schriften des aktiven Themes. Das Stylesheet für Editor-Inhalte blockiert das Rendern nicht mehr.
+- Admin: Buttons und Boxen haben höchstens 2 px Eckenradius, die meisten Seiten folgen dem Aufbau Kopfbereich, Werkzeugleiste, Inhalt. Meldungen bleiben bis zum Schließen sichtbar.
+- Dashboard: Die Kennzahlen stehen in einer eigenen oberen Reihe, fehlgeschlagene Logins erscheinen als rotes Badge.
+- Anmeldung und Benutzer laden nur noch benötigte Spalten statt `SELECT *`, Passwort-Hashes bleiben nach der Prüfung nicht im Benutzerobjekt. Die Benachrichtigungen erhalten den Index `idx_user_created`.
+- Cron: Der Header `X-CMS-Cron-Token` ist der empfohlene Weg zur Übergabe des Cron-Tokens. Eine deaktivierte Mail-Warteschlange wird ohne Fehler übersprungen.
 
 ### Entfernt
-- Medien: Die gespeicherten Filter (Presets und Permalink) in der Medienbibliothek sind entfallen. Suche, Filter und Sammelaktionen bleiben.
-- Schriften: Der Font Manager hat keine Vorschau-Karte mehr, der Hauptinhalt nutzt die volle Breite.
+- Medien: Die gespeicherten Filter (Presets und Permalink) der Medienbibliothek. Der Font Manager hat keine Vorschau-Karte mehr.
 
 ### Behoben
-- Editor: Seiten und Beiträge zeigten statt des Editors nur „EditorJS Notfall-Fallback (DE)“. Der echte Editor wird wieder geladen; das Ersatz-Textfeld erscheint nur noch bei einem tatsächlichen Startfehler.
-- Editor: Bestehende Seiten und Beiträge brachten den Browser-Tab zum Absturz, weil die Block-Oberfläche auf ihre eigenen Änderungen reagierte und in eine Endlosschleife lief.
-- Editor: Die Werkzeugleiste zeigte Buttons für nicht vorhandene Blöcke an, die beim Klick Fehler auslösten.
-- Admin: Zurückgebliebene Overlays nach geschlossenen Dialogen konnten sämtliche Klicks im Admin blockieren.
-- Performance: Die Auswahl der Cache-Dauer für Medien löste einen TypeError aus. Schema-Prüfungen für Seiten erzeugen keinen Konflikt mit ungepufferten Abfragen mehr.
-- Editor: Im Fenster „Neuer Beitrag“ entstand eine Lücke zwischen den Karten der Seitenleiste. Lange Texte wie Slugs oder Adressen ragen nicht mehr aus der Seitenleiste heraus.
-- Kategorien und Tags: Die Hinweisbox zu Archiv und Weiterleitungen lief auf schmalen Bildschirmen über den Rand.
-
-## [3.0.10] - 2026-05-16
-
-### Hinzugefügt
-- Medien: Mit der Option „Datumsordner Jahr/Monat/Tag anlegen“ legt der Upload darunter automatisch `JJJJ/MM/TT` an. Steht man bereits in einem Datumsordner, wird nicht doppelt verschachtelt.
-
-### Geändert
-- Medien: Uploads landen standardmäßig im gerade geöffneten Medienordner.
-
-## [3.0.9] - 2026-05-16
-
-### Behoben
-- Medien: Bei aktiver WebP-Option entstehen wieder `.webp`-Begleitdateien, das hochgeladene Original bleibt unverändert.
-- Medien: Die Medien-Optimierung zeigt die Cache-Dauer für den Browser wieder an. Der Wert wird in die `.htaccess` des Upload-Verzeichnisses übernommen, damit direkte `/uploads`-Bilder dieselben Cache-Regeln wie `/media-file` erhalten.
-
-## [3.0.8] - 2026-05-16
-
-### Behoben
-- Medien: Uploads über Mediathek, Editor und Beitragsbild bleiben unveränderte Originaldateien. Erneutes verlustbehaftetes Kodieren, Verkleinern auf Maximalmaße und das automatische Erzeugen von WebP- und Vorschaudateien entfallen für diese Uploads.
-
-## [3.0.7] - 2026-05-16
-
-### Geändert
-- Beitragsbild: Die Auswahl filtert standardmäßig mit dem Präfix `ArtikelRahmen` und versteht `ArtikelRahmen*` als Präfix-Suche. Gefilterte Treffer werden nicht mehr bei 250 Einträgen abgeschnitten.
-
-### Behoben
-- Editor: Bilder aus Beiträgen und Seiten wurden beim Upload neu kodiert. Das Original bleibt jetzt erhalten, WebP-Dateien sind nur noch zusätzliche Varianten.
-
-## [3.0.6] - 2026-05-16
-
-### Hinzugefügt
-- Medien: Unter „Beitrags & Site Medien“ lassen sich in mehreren Zeilen Ersatzbilder vorbereiten und mit einem Klick auf „Bild ersetzen“ gemeinsam austauschen.
-
-## [3.0.5] - 2026-05-16
-
-### Hinzugefügt
-- Performance: Für öffentlich ausgelieferte Bilder lässt sich die Cache-Dauer auf 3, 7 oder 31 Tage stellen (Standard 7 Tage). `/media-file` sendet passende `Cache-Control`- und `Expires`-Header; bei deaktiviertem Browser-Caching bleibt es bei der Revalidierung.
-
-## [3.0.4] - 2026-05-16
-
-### Behoben
-- Medien: Wird dasselbe Bild für mehrere Beiträge oder Seiten als Titelbild hochgeladen, entsteht keine weitere Kopie (etwa `ArtikelRahmen_slug-1.jpg`). Identische Dateien werden über Größe und SHA-256 erkannt und wiederverwendet.
-
-## [3.0.3] - 2026-05-15
-
-### Geändert
-- Medien: Die Prüfung auf fehlende oder defekte Zuordnungen von Beitragsbildern hat den eigenen Menüpunkt „Medien Check“. „Beitrags & Site Medien“ zeigt nur noch die verwendeten Bilder und das Ersetzen.
-
-## [3.0.2] - 2026-05-15
-
-### Behoben
-- Bestehende Installationen erhalten die Tabelle `password_resets`, ohne die das Zurücksetzen von Passwörtern scheiterte.
-- Medien: Links im Admin öffnen Originaldateien über `/media-file` statt über direkte Upload-Adressen, die gesperrt sein konnten. Versteckte Dateien wie `.htaccess` erscheinen nicht mehr als Medien.
-- Sicherheits-Audit: HSTS-Header, die Apache oder ein Proxy setzen, werden korrekt erkannt.
-- Login: Passwortfeld und der Link „Passwort vergessen“ sind für Screenreader getrennt.
-
-## [3.0.1] - 2026-05-15
+- Editor: Seiten und Beiträge zeigten nur „EditorJS Notfall-Fallback (DE)“, bestehende Inhalte brachten den Browser-Tab durch eine Endlosschleife zum Absturz. Die Werkzeugleiste zeigte Buttons für nicht vorhandene Blöcke.
+- Editor: Abstandshöhen und Überschriften-Anker für das Inhaltsverzeichnis gingen im Frontend durch den HTML-Filter verloren, Abstands- und Ausrichtungsänderungen wurden nicht als Änderung erkannt. Unter dem Inhaltsbereich entstand eine mehrere tausend Pixel hohe Leerfläche.
+- Admin: Zurückgebliebene Overlays nach geschlossenen Dialogen blockierten alle Klicks. Die Auswahl der Cache-Dauer für Medien löste einen TypeError aus.
+- Medien: Nach dem Wechsel von Beitrags- oder Seitenbildern lieferte der Webserver 403. Öffentliche Uploads und ihre Varianten erhalten lesbare Rechte, Bildauswahl und Editor-Uploads liefern direkte `/uploads/...`-Adressen; private Mitglieder-Uploads bleiben eingeschränkt.
+- Medien: Dasselbe Titelbild für mehrere Beiträge erzeugte jedes Mal eine Kopie. Identische Dateien werden über Größe und SHA-256 erkannt und wiederverwendet.
+- Apache: Unzulässige `<Directory>`-Blöcke und `php_value`-Angaben in der `.htaccess` führten unter PHP-FPM oder CGI zu Fehler 500. Minifizierte Theme-Dateien und lokale Schriften werden wieder mit korrekten MIME-Typen ausgeliefert.
+- Installer: HTTPS hinter einem Reverse Proxy wird erkannt, Installation und Update schreiben die aktuelle Vorlage für `config.php`.
+- Cron: Bei unvollständiger Konfiguration lieferte der Cron die HTML-Seite des Installers. Mails aus Kommentaren, `cms_mail()` und dem Kontaktformular laufen über `cms_cron_mail_queue`.
+- Tabellen: Der HTML-Filter entfernte `<caption>`. Die Seitenaufteilung im Frontend zeigt 20 Zeilen je Seite und erscheint erst ab mehr als 20 Zeilen, die Werkzeugleiste nur bei aktiver Suche.
+- Passwort-Reset: Bestehenden Installationen fehlte die Tabelle `password_resets`, das Zurücksetzen scheiterte.
+- Protokolle: Die Unterseiten unter `/admin/logs/` endeten auf der 404-Seite. „Mein Profil“ im Avatar-Menü führt wieder zu `/member/profile`.
+- Sicherheits-Audit: HSTS-Header von Apache oder Proxy werden erkannt. Die Route `/order` beachtet die Modulschalter für Abos und Bestellprozesse.
+- Barrierefreiheit: Passwortfeld und „Passwort vergessen“ sind für Screenreader getrennt, Meta-Pixel-Bilder erhalten `alt=""`, der Iframe des Google Tag Managers einen Titel.
 
 ### Sicherheit
-- Seiten für angemeldete Nutzer (mit Member-Leiste, Dashboard-Link oder Benachrichtigungen) konnten in öffentlichen Caches landen und anonymen Besuchern ausgeliefert werden. Bei Login-, MFA- oder Geräte-Sitzung sendet der Router jetzt `private, no-store` und keine 304-Validatoren.
-
-## [3.0.0] - 2026-05-14
-
-Erstes Release der Reihe 3.x. Es schließt eine Sicherheitsprüfung des Cores ab, mit Schwerpunkt auf Protokollen, Plugin- und Update-Archiven, ausgehenden HTTP-Anfragen und dem Übersetzungspfad im Editor.
-
-### Sicherheit
-- Protokolle: Datenbank-, Audit-, Debug-, Installer-, Cache- und Fatal-Error-Logs entfernen eingebettete Geheimnisse und Steuerzeichen und kürzen überlange Werte. Datenbank-Benutzernamen stehen nicht mehr in Fehlerlogs, Verbindungsfehler werden nach außen allgemein gemeldet.
-- Das automatisch erzeugte Passwort des ersten Admins wird nicht mehr ins Error-Log geschrieben, sondern nur noch in die einmalige Zugangsdatei.
-- Admin: Fehlermeldungen und Fehlerberichte maskieren sensible Angaben, die Ausgabe per `print_r()` ist entfallen.
-- Admin: Fehler in eingebetteten Ansichten wie dem Theme-Editor werden abgefangen und mit gekürzter Meldung angezeigt. Fehlerseiten setzen Header nur, solange noch keine Ausgabe erfolgt ist.
-- Datenbank: Schema-Anpassungen zur Laufzeit (Weiterleitungen, `SchemaManager::ensureColumnExists()`) akzeptieren nur erwartete Tabellen, Spalten und Definitionen.
-- Plugins: Hochgeladene ZIP-Archive werden vor dem Entpacken auf Pfade, Ordnername, Hauptdatei, symbolische Links, Anzahl der Einträge und Gesamtgröße geprüft, in einem Zwischenverzeichnis gescannt und erst dann verschoben.
-- Updates und Backups: Plugins und Themes werden nur in eigene Unterordner installiert, nie über das Stammverzeichnis. Update- und Wiederherstellungsarchive unterliegen Grenzen für Einträge und Größe und dürfen keine symbolischen Links oder Pfade außerhalb des Zielordners enthalten.
-- HTTP-Client: Adressen mit Zugangsdaten werden abgelehnt, Ports geprüft, Antworten in der Größe begrenzt und nur HTTP und HTTPS erlaubt. Nach der Anfrage wird die verbundene IP erneut gegen private und reservierte Netze geprüft.
-- Dashboard: Die zuletzt genutzten Admin-Ziele werden über DOM-Methoden statt per `innerHTML` aufgebaut.
-- Editor: Übersetzungsanfragen an die AI gehen nur an Endpunkte der eigenen Domain, haben ein Zeitlimit und verwerfen zu große Antworten. Der Server prüft Editor-Daten vorher auf gültiges JSON, Blockanzahl und erlaubte Blocktypen.
-- Editor: Die SEO-Live-Analyse begrenzt die Menge der ausgewerteten Daten, damit große oder manipulierte Inhalte die Vorschau nicht blockieren.
+- Caching: Seiten für angemeldete Nutzer konnten in öffentlichen Caches landen und anonymen Besuchern ausgeliefert werden. Bei Login-, MFA- oder Geräte-Sitzung sendet der Router `private, no-store` und keine 304-Validatoren.
+- Protokolle: Datenbank-, Audit-, Debug-, Installer-, Cache- und Fatal-Error-Logs entfernen eingebettete Geheimnisse und Steuerzeichen. Das Passwort des ersten Admins steht nur noch in der einmaligen Zugangsdatei, nicht im Error-Log.
+- Admin: Fehlermeldungen und Fehlerberichte maskieren sensible Angaben, die Ausgabe per `print_r()` entfällt. Verbindungsfehler der Datenbank werden nach außen allgemein gemeldet.
+- Plugins: Hochgeladene ZIP-Archive werden vor dem Entpacken auf Pfade, Ordnername, Hauptdatei, symbolische Links, Eintragsanzahl und Gesamtgröße geprüft und in einem Zwischenverzeichnis gescannt.
+- Updates und Backups: Plugins und Themes werden nur in eigene Unterordner installiert. Archive dürfen keine symbolischen Links oder Pfade außerhalb des Zielordners enthalten und unterliegen Grenzen für Einträge und Größe.
+- HTTP-Client: Nur HTTP und HTTPS, keine Adressen mit Zugangsdaten, geprüfte Ports und begrenzte Antwortgröße. Die verbundene IP wird nach der Anfrage erneut gegen private und reservierte Netze geprüft.
+- Editor: KI-Übersetzungsanfragen gehen nur an Endpunkte der eigenen Domain, mit Zeitlimit und Größengrenze. Der Server prüft Editor-Daten auf gültiges JSON, Blockanzahl und erlaubte Blocktypen.
+- Datenbank: Schema-Anpassungen zur Laufzeit akzeptieren nur erwartete Tabellen, Spalten und Definitionen.
+- Uploads: Über das Web werden nur echte hochgeladene Dateien angenommen, Endungen wie `phar`, `shtml`, Shell-, CGI-, ASP-, JSP- und WAR-Dateien sind gesperrt. Private Laufzeitverzeichnisse sind per Rewrite-Regel gesperrt.
+- Cookies: Session- und Geräte-Cookies verwenden durchgängig `SameSite=Strict`. Der Web-Cron sendet Header gegen Caching, Referrer und Indexierung.
 
 ## [2.9.x] - 2026-05-14
 
@@ -2568,90 +1494,23 @@ Zusammenfassung der Versionen 1.0.0 bis 1.0.9 (2026-02-01 bis 2026-02-09).
 ### Sicherheit
 - Sicherheitskorrekturen in mehreren Core-Klassen.
 
-## [0.9.x] - 2026-01-01
+## [0.x] - 2026-01-01
 
-Zusammenfassung der Versionen 0.9.0 bis 0.9.9 im Januar 2026.
-
-### Hinzugefügt
-- Neu gestalteter Admin-Bereich.
-- Backups mit eigener Verwaltungsseite sowie Dienste für Updates, Backups und Tracking.
-- Abo-Verwaltung mit Anlegen und Zuweisen von Plänen.
-- Mitgliederbereich: Ansichten für Profil, Sicherheit, Abo und Datenschutz.
-
-### Behoben
-- CSS- und JS-Pfade beziehen sich auf das Server-Wurzelverzeichnis.
-- Doppelte Statusanzeigen in der Abo-Ansicht.
-- Mitgliederbereich: Sichtbarkeit von Methoden und Laden der Konfiguration.
-
-### Sicherheit
-- Kritische Lücken in Gruppen-, Abo- und Theme-Editor-Verwaltung geschlossen. Ausgaben im Mitgliederbereich werden gegen XSS escaped.
-
-## [0.8.x] - 2026-01-01
-
-Zusammenfassung der Versionen 0.8.0 bis 0.8.9 im Januar 2026.
+Sammelabschnitt der Vorversionen 0.5.0 bis 0.9.9 aus dem Januar 2026. Mit 0.5.0 begann 365CMS v2 als Neuentwicklung und Migration von 365CMS v1; die Versionen 0.1 bis 0.4 von v1 (2024 bis 2025) waren eine interne Entwicklungsphase und nicht öffentlich. Die erste stabile Linie beginnt mit 1.0.0.
 
 ### Hinzugefügt
-- Dashboard auf AJAX-Basis.
-- Cache leeren.
-- Automatische Bereinigung der Datenbank bei Neuinstallation.
-- `Auth::getCurrentUser()`.
+- Core mit Hooks, Datenbank, Authentifizierung, Routing über `index.php`, Installer und Updater.
+- Admin-Bereich mit Benutzerverwaltung, Systemstatus, Plugin-Manager mit Unterverzeichnissen, Theme-Erkennung, Cache leeren und einem Dashboard auf AJAX-Basis; gegen Ende von 0.9 neu gestaltet.
+- Mitgliederbereich mit Profil, Sicherheit, Abo und Datenschutz sowie eine Abo-Verwaltung mit Plänen.
+- MFA, OAuth und Social Login, Angriffserkennung und erste DSGVO-Funktionen.
+- E-Mail-System mit Vorlagen und Warteschlange, Job-Warteschlange mit Zeitplanung, Backups mit eigener Verwaltungsseite.
+- Buchungen mit Konflikterkennung, Pufferzeiten und Urlaubssperren, LiteSpeed-Cache-Anbindung, PWA-Unterstützung und eine Grundlage für Mandantenfähigkeit.
 
 ### Geändert
-- Das Session-Management ist im Autoloader gebündelt.
+- Modularer Aufbau: `index.php` schrumpfte von 258 auf 72 Zeilen, das Session-Management liegt im Autoloader.
 
 ### Behoben
-- Falsche Pfade zu Admin-CSS und -JS.
-- Spaltennamen der Einstellungstabelle (`option_name`, `option_value`).
-- HTTP-Fehler 500 im Installationsschema.
-- Namespace-Fehler in Diensten und Datenbankschema.
+- Zahlreiche Anfangsfehler in Routing, Pfaden zu CSS und JS, Tabellenpräfixen und Datenbankschema, Namespaces sowie in der Plugin- und Abo-Verwaltung.
 
 ### Sicherheit
-- Sieben kritische Sicherheitsprobleme behoben.
-
-## [0.7.x] - 2026-01-01
-
-Zusammenfassung der Versionen 0.7.0 bis 0.7.8 im Januar 2026.
-
-### Hinzugefügt
-- MFA, OAuth, Social Login, Angriffserkennung und DSGVO-Funktionen.
-- E-Mail-System mit Vorlagen, Warteschlange und Tracking.
-- Job-Warteschlange mit Zeitplanung, Worker-Verwaltung und Überwachung.
-- LiteSpeed-Cache-Anbindung.
-- PWA-Unterstützung.
-
-### Sicherheit
-- SQL-Injection und offengelegte Zugangsdaten behoben, dazu fünf weitere kritische Probleme im Core.
-- CORS-Konfiguration und das Einbinden externen Codes über SEO-Einstellungen abgesichert.
-
-## [0.6.x] - 2026-01-01
-
-Zusammenfassung der Versionen 0.6.0 bis 0.6.9 im Januar 2026.
-
-### Hinzugefügt
-- Grundlage für Mandantenfähigkeit.
-- Buchungen: Konflikterkennung mit Pufferzeiten, Urlaubssperren und Begrenzung gleichzeitiger Buchungen.
-- Plugin-Verwaltung unterstützt Unterverzeichnisse.
-
-### Geändert
-- Buchungen: Neue Datenbankindizes beschleunigen Abfragen um 75 %.
-- Modularer Aufbau: `index.php` schrumpft von 258 auf 72 Zeilen.
-
-### Behoben
-- Routing-Fehler und doppelte Tabellenpräfixe in Core und Datenbank.
-- Das Datenbankschema enthielt Plugin-Tabellen und falsche Felder in `cms_users`.
-- Fehlende Hilfsfunktionen `has_action`, `has_filter` und `trailingslashit`.
-- Fehler in der Plugin-Verwaltung im Admin.
-
-## [0.5.x] - 2026-01-01
-
-Zusammenfassung der Versionen 0.5.0 bis 0.5.9 im Januar 2026. Mit 0.5.0 beginnt 365CMS v2 als Neuentwicklung und Migration von 365CMS v1; die Versionen 0.1 bis 0.4 von v1 waren eine interne Entwicklungsphase (2024 bis 2025) und nicht öffentlich.
-
-### Hinzugefügt
-- Core mit Hooks, Datenbank, Authentifizierung und Routing.
-- Installer, Updater und Routing über `index.php`.
-- Sicherheitsschicht.
-- Admin-Bereich mit Benutzerverwaltung (Anlegen, Bearbeiten, Löschen, Rollen, Sammelaktionen) und Systemstatus-Seite.
-- Plugin-Manager, Ermittlung des aktiven Themes und Leeren des Caches.
-
-### Sicherheit
-- Fünf kritische Sicherheitsprobleme im Core behoben.
+- Mehrere kritische Probleme geschlossen, darunter SQL-Injection, offengelegte Zugangsdaten, XSS im Mitgliederbereich, unsichere CORS-Konfiguration und fehlende Rechteprüfungen in Gruppen-, Abo- und Theme-Editor-Verwaltung.
