@@ -14,9 +14,21 @@
 
 ---
 
-### v4.2.20 — 13.12.2026 - Patch Release (Final der 4.2.x-Linie, Audit AP-20; enthält 4.2.1 bis 4.2.19)
+### v4.2.21 — 13.12.2026 - Patch Release (Final der 4.2.x-Linie; enthält 4.2.1 bis 4.2.20)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**. Die Versionen 4.2.1 bis 4.2.20 werden gemeinsam als **4.2.20** ausgeliefert (`Version::CURRENT` 4.2.20, Pakete `RELEASE/365CMS-4.2.20-*`); ein Update von 4.2.0 enthält alle Abschnitte bis hier. Schema bleibt v27.
+Abschluss der 4.2.x-Linie: Die Versionen 4.2.1 bis 4.2.20 (Audit 4.2.0, Arbeitspaket n ist Version 4.2.n) werden gemeinsam mit **4.2.21** ausgeliefert (`Version::CURRENT` 4.2.21, Pakete `RELEASE/365CMS-4.2.21-*`); ein Update von 4.2.0 enthält alle Abschnitte von 4.2.1 bis 4.2.21. Schema bleibt v27.
+
+| Version | Typ | Bereich | Beschreibung |
+|---------|-----|---------|--------------|
+| **4.2.21** | 🟢 feat | Editor / Zeitleiste | Neuer Editor.js-Block „Zeitleiste“ (`timeline`) für Beiträge und Seiten: bis zu 25 Einträge mit Jahr, Monat oder eigener Bezeichnung, Titel, formatiertem Text, Bild oder Video, Link, Meilenstein; Hover- und Fokus-Hervorhebung, Einblenden beim Scrollen, horizontale Zeitachse als Tabs mit Tastatur; Daten beim Speichern und Ausgeben bereinigt (`TimelineBlock::sanitize()`), Ausgabe nur mit Klassen (CSP), `css/timeline.css` und `js/timeline.js` nur auf Seiten mit Zeitleiste ([Doku](DOC/admin/pages-posts/TIMELINE.md)) |
+| **4.2.21** | 🟢 feat | Editor / Zeitleiste | Option „Ausblick“ je Eintrag (Jahr als „2030+“, Kennzeichnung und gestrichelter Stil) und drei weitere Darstellungen: Kompakt (Liste), Kacheln (Raster), Großformat (Story); insgesamt sechs Darstellungen ([Doku](DOC/admin/pages-posts/TIMELINE.md)) |
+| **4.2.21** | ⬜ chore | Release | Theme `cms-default` 1.1.1 (Änderungen aus 4.2.12 bis 4.2.14), Plugin `cms-importer` 3.1.1 (4.2.13); Changelog-Überschriften 4.2.0 bis 4.2.21 mit Datum |
+
+---
+
+### v4.2.20 — 13.12.2026 - Patch Release (Audit AP-20, ausgeliefert mit 4.2.21)
+
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -32,9 +44,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.19 — 13.12.2026 - Patch Release (Audit AP-19, ausgeliefert mit 4.2.20)
+### v4.2.19 — 13.12.2026 - Patch Release (Audit AP-19, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -43,9 +55,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.18 — 13.12.2026 - Patch Release (Audit AP-18, ausgeliefert mit 4.2.20)
+### v4.2.18 — 13.12.2026 - Patch Release (Audit AP-18, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -59,9 +71,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.17 — 13.12.2026 - Patch Release (Audit AP-17, ausgeliefert mit 4.2.20)
+### v4.2.17 — 13.12.2026 - Patch Release (Audit AP-17, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -88,9 +100,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.16 — 13.12.2026 - Patch Release (Audit AP-16, ausgeliefert mit 4.2.20)
+### v4.2.16 — 13.12.2026 - Patch Release (Audit AP-16, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -106,9 +118,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.15 — 13.12.2026 - Patch Release (Audit AP-15, ausgeliefert mit 4.2.20)
+### v4.2.15 — 13.12.2026 - Patch Release (Audit AP-15, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -122,9 +134,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.14 — 13.12.2026 - Patch Release (Audit AP-14, ausgeliefert mit 4.2.20)
+### v4.2.14 — 13.12.2026 - Patch Release (Audit AP-14, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -136,9 +148,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.13 — 13.12.2026 - Patch Release (Audit AP-13, ausgeliefert mit 4.2.20)
+### v4.2.13 — 13.12.2026 - Patch Release (Audit AP-13, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -153,9 +165,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.12 — 13.12.2026 - Patch Release (Audit AP-12, ausgeliefert mit 4.2.20)
+### v4.2.12 — 13.12.2026 - Patch Release (Audit AP-12, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -184,9 +196,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.11 — 13.12.2026 - Patch Release (Audit AP-11, ausgeliefert mit 4.2.20)
+### v4.2.11 — 13.12.2026 - Patch Release (Audit AP-11, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -209,9 +221,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.10 — 13.12.2026 - Patch Release (Audit AP-10, ausgeliefert mit 4.2.20)
+### v4.2.10 — 13.12.2026 - Patch Release (Audit AP-10, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -232,9 +244,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.9 — 13.12.2026 - Patch Release (Audit AP-09, ausgeliefert mit 4.2.20)
+### v4.2.9 — 13.12.2026 - Patch Release (Audit AP-09, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -248,9 +260,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.8 — 13.12.2026 - Patch Release (Audit AP-08, ausgeliefert mit 4.2.20)
+### v4.2.8 — 13.12.2026 - Patch Release (Audit AP-08, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -262,9 +274,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.7 — 13.12.2026 - Patch Release (Audit AP-07, ausgeliefert mit 4.2.20)
+### v4.2.7 — 13.12.2026 - Patch Release (Audit AP-07, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -274,9 +286,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.6 — 13.12.2026 - Patch Release (Audit AP-06, ausgeliefert mit 4.2.20)
+### v4.2.6 — 13.12.2026 - Patch Release (Audit AP-06, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -288,9 +300,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.5 — 13.12.2026 - Patch Release (Audit AP-05, ausgeliefert mit 4.2.20)
+### v4.2.5 — 13.12.2026 - Patch Release (Audit AP-05, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -305,9 +317,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.4 — 13.12.2026 - Patch Release (Audit AP-04, ausgeliefert mit 4.2.20)
+### v4.2.4 — 13.12.2026 - Patch Release (Audit AP-04, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -317,9 +329,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.3 — 13.12.2026 - Patch Release (Audit AP-03, ausgeliefert mit 4.2.20)
+### v4.2.3 — 13.12.2026 - Patch Release (Audit AP-03, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -327,9 +339,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.2 — 13.12.2026 - Patch Release (Audit AP-02, ausgeliefert mit 4.2.20)
+### v4.2.2 — 13.12.2026 - Patch Release (Audit AP-02, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
@@ -339,9 +351,9 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.1 — 13.12.2026 - Patch Release (Audit AP-01, ausgeliefert mit 4.2.20)
+### v4.2.1 — 13.12.2026 - Patch Release (Audit AP-01, ausgeliefert mit 4.2.21)
 
-Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.20 am 13.12.2026.
+Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n**; ausgeliefert mit 4.2.21 am 13.12.2026.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|

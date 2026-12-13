@@ -1,6 +1,6 @@
 # 365CMS 4.2.x: Katalog
 
-> **Stand:** 2026-12-13 | **Baseline:** 4.2.0 / Schema v27 | **Ausgeliefert mit:** 4.2.20
+> **Stand:** 2026-12-13 | **Baseline:** 4.2.0 / Schema v27 | **Ausgeliefert mit:** 4.2.21
 
 ## A. Verbindliche Restabnahme
 
@@ -34,7 +34,7 @@ gegen Vertrauensanker im Code (`UpdateTrustAnchors`, getrennt vom Feed, ergänzb
 `RELEASE/tools/sign-update.php`, `TESTS/release-package` verlangt Signaturen, sobald ein Anker ausgeliefert wird.
 Ablauf für Schlüssel, Rotation, Widerruf und Rollback: `DOC/core/SECURITY.md` §8a.
 **Offen (Betreiber):** Release-Schlüssel offline erzeugen, Anker eintragen, erstes Release signieren. Bis dahin
-schützt nur SHA-256; 4.2.20 wird nach Entscheidung vom 13.12.2026 unsigniert ausgeliefert. Installationen bis 4.2.8 spielen 4.2.9 noch ohne Signaturprüfung ein.
+schützt nur SHA-256; 4.2.21 wird nach Entscheidung vom 13.12.2026 unsigniert ausgeliefert. Installationen bis 4.2.8 spielen 4.2.9 noch ohne Signaturprüfung ein.
 
 **4.2.x-Scope:**
 

@@ -1,6 +1,6 @@
 # 365CMS 4.3: Übernahme offener 4.2.x-Punkte
 
-> **Stand:** 2026-12-13 (4.2.20 freigegeben) | **Quellen:** [Audit 4.2.0](../audit/AUDIT-KATALOG-4.2.0.md) (Berichte unter `../audit/audit_2026-11-23/`), [v4.2.X-Katalog](../v4.2.X/CATALOG.md) | **Regel:** [D43-10](DECISIONS.md#d43-10--abnahme-der-offenen-42x-punkte)
+> **Stand:** 2026-12-13 (4.2.21 freigegeben) | **Quellen:** [Audit 4.2.0](../audit/AUDIT-KATALOG-4.2.0.md) (Berichte unter `../audit/audit_2026-11-23/`), [v4.2.X-Katalog](../v4.2.X/CATALOG.md) | **Regel:** [D43-10](DECISIONS.md#d43-10--abnahme-der-offenen-42x-punkte)
 
 Offene Punkte bleiben in der 4.2.x-Linie und werden nicht als 4.3-Funktion umbenannt. Diese Liste legt fest, welche
 davon **vor 4.3.0 geschlossen** sein müssen (Gate), welche 4.3 selbst **mit erledigt** (die neue Funktion deckt den
@@ -10,7 +10,7 @@ Spalte „Braucht“: was zur Prüfung nötig ist und im Repository allein nicht
 
 ## Gate vor 4.3.0
 
-**Stand 13.12.2026:** Alle Gate-Punkte sind geprüft; 4.2.20 ist als Abschluss der 4.2.x-Linie freigegeben. Was noch
+**Stand 13.12.2026:** Alle Gate-Punkte sind geprüft; 4.2.21 ist als Abschluss der 4.2.x-Linie freigegeben. Was noch
 fehlt, braucht ein echtes Fremdsystem oder einen Schlüssel des Betreibers und ist in der Spalte „Rest“ benannt.
 
 | Punkt | Stand | Rest | Verweis 4.3 |
@@ -25,7 +25,7 @@ fehlt, braucht ein echtes Fremdsystem oder einen Schlüssel des Betreibers und i
 | AP-20.1 | **geschlossen 07.12.2026:** TLS, Header-Bereinigung, Warteschlange (TMP-AP20-1), Absender nur aus Konfiguration | – | V43-02 |
 | AP-20.5 | **geschlossen 10.12.2026:** Zeitlimit und Fehlerfall externer Dienste mit Attrappen; LDAP-Zeitlimit, S3-Zeitlimit nach Nutzlast, Log-Maske (TMP-AP20-3 bis 5) | gemeinsame Maske für Fremdtexte (INFO-3), viele hängende Webhooks | V43-04 |
 | 42X-03 | **geschlossen 07.12.2026:** MariaDB-Prüflauf in der CI | – | – |
-| 42X-06 | **umgesetzt 08.12.2026 (4.2.9):** Signaturprüfung der Update-Pakete; **Entscheidung 13.12.2026:** 4.2.20 wird unsigniert ausgeliefert wie 4.2.0, der Anker folgt | Ed25519-Schlüssel des Betreibers erzeugen und als Anker hinterlegen | V43-03 |
+| 42X-06 | **umgesetzt 08.12.2026 (4.2.9):** Signaturprüfung der Update-Pakete; **Entscheidung 13.12.2026:** 4.2.21 wird unsigniert ausgeliefert wie 4.2.0, der Anker folgt | Ed25519-Schlüssel des Betreibers erzeugen und als Anker hinterlegen | V43-03 |
 | AP-16.2 | **geschlossen 08.12.2026:** Bibliotheken mit Upstream abgeglichen (AP16-4) | – | – |
 
 ## Durch 4.3 mit erledigt
@@ -66,7 +66,7 @@ fehlt, braucht ein echtes Fremdsystem oder einen Schlüssel des Betreibers und i
 | 42X-07 | geklärt (07.12.2026): Umfragen nur vorbereitet, Funktion folgt mit Community P2 | – | – |
 | 42X-08 bis 42X-15 | erledigt 08.12.2026, Befunde behoben; 42X-13 mit Anbieter-Attrappe abgenommen (Entscheidung 13.12.2026) | 42X-09: Isolation von `user_role_changed` | – |
 
-Alle Reste dieser Tabelle sind in der 4.2.x-Linie dokumentiert und werden als Patch auf 4.2.20 oder mit 4.3 nachgezogen;
+Alle Reste dieser Tabelle sind in der 4.2.x-Linie dokumentiert und werden als Patch auf 4.2.21 oder mit 4.3 nachgezogen;
 keiner von ihnen ist eine bekannte Sicherheitslücke ohne Gegenmaßnahme.
 
 ## Fortschreibung
