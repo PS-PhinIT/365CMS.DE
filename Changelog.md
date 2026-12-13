@@ -22,6 +22,7 @@ Abschluss der 4.2.x-Linie: Die Versionen 4.2.1 bis 4.2.20 (Audit 4.2.0, Arbeitsp
 |---------|-----|---------|--------------|
 | **4.2.21** | 🟢 feat | Editor / Zeitleiste | Neuer Editor.js-Block „Zeitleiste“ (`timeline`) für Beiträge und Seiten: bis zu 25 Einträge mit Jahr, Monat oder eigener Bezeichnung, Titel, formatiertem Text, Bild oder Video, Link, Meilenstein; Hover- und Fokus-Hervorhebung, Einblenden beim Scrollen, horizontale Zeitachse als Tabs mit Tastatur; Daten beim Speichern und Ausgeben bereinigt (`TimelineBlock::sanitize()`), Ausgabe nur mit Klassen (CSP), `css/timeline.css` und `js/timeline.js` nur auf Seiten mit Zeitleiste ([Doku](DOC/admin/pages-posts/TIMELINE.md)) |
 | **4.2.21** | 🟢 feat | Editor / Zeitleiste | Option „Ausblick“ je Eintrag (Jahr als „2030+“, Kennzeichnung und gestrichelter Stil) und drei weitere Darstellungen: Kompakt (Liste), Kacheln (Raster), Großformat (Story); insgesamt sechs Darstellungen ([Doku](DOC/admin/pages-posts/TIMELINE.md)) |
+| **4.2.21** | ⬜ chore | Release | `Version::CURRENT` 4.2.21 (Release 13.12.2026); `CMS/update.json` mit Version 4.2.21, Schema `v27`, `critical: true` und neuer Prüfsumme; Pakete `RELEASE/365CMS-4.2.21-update.zip` und `-full.zip` mit Manifest, `SHA256SUMS` und `README-4.2.21.md`, unsigniert (Entscheidung 13.12.2026). Die Pakete 4.2.0 bleiben als Ausgangsstand für Upgrade-Prüfungen. |
 | **4.2.21** | ⬜ chore | Release | Theme `cms-default` 1.1.1 (Änderungen aus 4.2.12 bis 4.2.14), Plugin `cms-importer` 3.1.1 (4.2.13); Changelog-Überschriften 4.2.0 bis 4.2.21 mit Datum |
 
 ---
