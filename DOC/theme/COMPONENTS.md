@@ -4,7 +4,7 @@
 
 ## English (summary)
 
-Building blocks of the reference theme `CMS/themes/cms-default/`: page templates, partials in `partials/`, PHP helpers in `includes/` and `functions.php` (prefix `meridian_`), plus core-provided components that any theme can reuse (rendered content with TOC and shortcodes, menus, site tables/hub sites, SEO head output, consent banner, search). Only document or rely on components that exist in the runtime theme.
+Building blocks of the reference theme `CMS/themes/cms-default/`: page templates, partials in `partials/`, PHP helpers in `functions.php` (prefix `meridian_`), plus core-provided components that any theme can reuse (rendered content with TOC and shortcodes, menus, site tables/hub sites, SEO head output, consent banner, search). Only document or rely on components that exist in the runtime theme.
 
 ## Deutsch
 
@@ -33,16 +33,16 @@ Building blocks of the reference theme `CMS/themes/cms-default/`: page templates
 | `partials/sidebar.php` | Seitenleiste (neueste Beiträge, Kategorien, Tags) |
 | `partials/newsletter.php` | Newsletter-Box (Texte aus dem Customizer-Bereich `newsletter`) |
 
-### Helfer (`functions.php`, `includes/`)
+### Helfer (`functions.php`)
 
 | Gruppe | Funktionen (Auszug) |
 |---|---|
 | Einstellungen | `meridian_setting($bereich, $schluessel, $standard)`: Customizer-Wert lesen |
 | Inhalte | `meridian_get_posts()`, `meridian_get_recent_posts()`, `meridian_get_related_posts()`, `meridian_get_categories()`, `meridian_get_tags()`, `meridian_post_tags()`, `meridian_excerpt()`, `meridian_reading_time()`, `meridian_post_update_badge()`, `meridian_format_date()` |
 | Bilder | `meridian_get_picture_sources()` (WebP), `meridian_image_loading_attributes()` (lazy/eager), `meridian_image_dimension_attributes()`, `meridian_safe_public_media_url()` |
-| Navigation | `meridian_nav_menu()`, `meridian_filter_navigation_items()`, `theme_get_menu()`, `meridian_footer_about_links()` |
-| Konto | `meridian_is_logged_in()`, `meridian_member_area_url()`, `meridian_auth_url()`, `meridian_account_path()`, `meridian_get_flash()` |
-| Sicherheit/URLs | `meridian_safe_public_url()`, `meridian_is_external_url()`, `meridian_normalize_internal_path()`, `meridian_route_exists()` |
+| Navigation | `meridian_nav_menu()`, `theme_get_menu()` |
+| Konto | `meridian_is_logged_in()`, `meridian_auth_url()`, `meridian_account_path()`, `meridian_get_flash()` |
+| Sicherheit/URLs | `meridian_safe_public_url()` |
 | Ausgabe | `meridian_output_fonts()`, `meridian_output_custom_styles()`, `meridian_copyright()`, `meridian_author_initials()`, `meridian_cat_gradient()` |
 
 Die Theme-Klasse `MeridianCMSDefaultTheme` registriert: Preconnect/Fonts/Styles/Meta/Custom-Styles/Custom-Header-Code im `head` (Prioritäten 1–99), Skripte und Theme-Cookie-Banner in `before_footer`, Menüpositionen über `register_menu_locations` und Standardmenüs in `cms_init`.

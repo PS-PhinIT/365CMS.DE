@@ -40,8 +40,8 @@ T::run('AP-13 / 13.3: jede Customizer-Option in theme.json des Standard-Themes h
     $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($themeDir, FilesystemIterator::SKIP_DOTS));
     foreach ($iterator as $entry) {
         $path = str_replace('\\', '/', $entry->getPathname());
-        // admin/ ist die Oberfläche, includes/theme-*.php wird nicht eingebunden (doppelte Hilfsfunktionen)
-        if ($entry->getExtension() !== 'php' || str_contains($path, '/cms-default/admin/') || str_contains($path, '/cms-default/includes/')) {
+        // admin/ ist die Oberfläche (die nie eingebundenen includes/theme-*.php sind seit 4.2.13 entfernt, AP-13.5)
+        if ($entry->getExtension() !== 'php' || str_contains($path, '/cms-default/admin/')) {
             continue;
         }
         $code .= (string) file_get_contents($entry->getPathname());
