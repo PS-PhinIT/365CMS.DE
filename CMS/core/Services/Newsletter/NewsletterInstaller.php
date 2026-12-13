@@ -17,6 +17,7 @@ namespace CMS\Services\Newsletter;
 use CMS\Database;
 use CMS\Logger;
 use CMS\SchemaManager;
+use CMS\Services\OptionStore;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -56,11 +57,21 @@ final class NewsletterInstaller
     public static function maybeUpgrade(): void
     {
         $db = Database::instance();
-        $stored = (string) ($db->get_var("SELECT option_value FROM {$db->getPrefix()}settings WHERE option_name = ? LIMIT 1", [self::VERSION_OPTION]) ?? '');
-        if ($stored === self::SCHEMA_VERSION && $db->tableExists($db->getPrefix() . 'newsletter_subscribers')) {
+        // Stand aus dem Options-Cache (autoload = 1, keine eigene Abfrage); ob die Tabellen da sind, prüft die Laufzeit einmal je
+        // Codestand statt je Anfrage (vor 4.2.12: Versionsabfrage und information_schema bei jedem Aufruf, AP-12 INFO-12).
+        $stored = (string) (OptionStore::getInstance()->get(self::VERSION_OPTION) ?? '');
+        if ($stored !== self::SCHEMA_VERSION) {
+            self::install();
+
             return;
         }
-        self::install();
+        $db->runSchemaOnce('newsletter_tables', __FILE__, static function () use ($db): bool {
+            if (!$db->tableExists($db->getPrefix() . 'newsletter_subscribers')) {
+                self::install();
+            }
+
+            return true;
+        });
     }
 
     public static function install(): void

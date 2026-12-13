@@ -111,7 +111,7 @@ Ablauf: Nach jedem erfolgreichen Backup (Hook `cms_backup_created`) werden die *
 
 ### Externe Ziele (Service-API, älter)
 
-`BackupService` bietet weiterhin `emailDatabaseBackup($email)` (SQL per E-Mail) und `uploadToS3($pfad, $s3Config)` (AWS-SDK oder REST, max. 25 MB). Für Offsite-Kopien dient der oben beschriebene Weg.
+`BackupService` bietet weiterhin `uploadToS3($pfad, $s3Config)` (REST, max. 25 MB), ohne Oberfläche und ohne Cron. Für Offsite-Kopien dient der oben beschriebene Weg. Die frühere Methode `emailDatabaseBackup($email)` ist seit 4.2.12 entfernt: Ein Datenbank-Dump per E-Mail läge unverschlüsselt in einem fremden Postfach, überschreitet schnell die Anhanggrenzen der Mailserver, und bei aktiver Mail-Warteschlange wurde die Sicherung vor dem Versand gelöscht.
 
 ### Empfehlungen
 

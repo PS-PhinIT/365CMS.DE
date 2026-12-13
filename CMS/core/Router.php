@@ -1409,6 +1409,23 @@ class Router
             return;
         }
 
+        // AP-12 TMP-AP12-14: Inhalt über MAX_PUBLIC_HTML_BYTES erzeugt kein PDF (Dompdf bräuchte zweistellige Sekunden und Hunderte
+        // MB); fertige PDFs kommen aus cache/pdf, ohne Platz und ohne Dompdf, bis der Inhalt sich ändert oder CACHE_TTL abläuft.
+        if (strlen($htmlContent) > Services\PdfService::MAX_PUBLIC_HTML_BYTES) {
+            http_response_code(422);
+            header('Cache-Control: no-store');
+            header('Content-Type: text/plain; charset=UTF-8');
+            echo 'Dieser Inhalt ist für die PDF-Ansicht zu lang. Bitte die Druckfunktion des Browsers verwenden.';
+            return;
+        }
+        $safeFilename = preg_replace('/[^a-zA-Z0-9_\-]/', '_', mb_substr($title, 0, 80)) . '.pdf';
+        $cacheKey = $pdf->publicCacheKey($title, $htmlContent);
+        $cached = $pdf->cachedPublicPdf($cacheKey);
+        if ($cached !== null) {
+            $pdf->sendPdf($cached, $safeFilename);
+            return;
+        }
+
         // Audit 4.2.0 (AP-12.6): höchstens PdfService::RENDER_SLOTS Erzeugungen gleichzeitig; sonst 503 mit Retry-After statt
         // weiterer Dompdf-Läufe (je langer Beitrag rund 2 s und 120 MB), die Gäste beliebig parallel anstoßen konnten.
         $slot = $pdf->acquireRenderSlot();
@@ -1422,9 +1439,13 @@ class Router
         }
 
         try {
-            $html = $pdf->wrapTemplate($title, $htmlContent);
-            $safeFilename = preg_replace('/[^a-zA-Z0-9_\-]/', '_', mb_substr($title, 0, 80)) . '.pdf';
-            $pdf->streamFromHtml($html, $safeFilename);
+            // Während des Wartens auf den Platz kann ein anderer Aufruf dasselbe PDF erzeugt haben.
+            $binary = $pdf->cachedPublicPdf($cacheKey);
+            if ($binary === null) {
+                $binary = $pdf->generateFromHtml($pdf->wrapTemplate($title, $htmlContent));
+                $pdf->storePublicPdf($cacheKey, $binary);
+            }
+            $pdf->sendPdf($binary, $safeFilename);
         } finally {
             $pdf->releaseRenderSlot($slot);
         }

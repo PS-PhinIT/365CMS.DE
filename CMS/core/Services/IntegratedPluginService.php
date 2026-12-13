@@ -451,15 +451,9 @@ final class IntegratedPluginService
     /** @return array<string, mixed> */
     private function readJsonOption(string $name): array
     {
-        try {
-            $db = Database::instance();
-            $raw = $db->get_var(
-                "SELECT option_value FROM {$db->getPrefix()}settings WHERE option_name = ? LIMIT 1",
-                [$name]
-            );
-        } catch (\Throwable) {
-            return [];
-        }
+        // Über den Options-Cache: Der Stand wird mit autoload = 1 gespeichert und kostet bei jedem Aufruf im Adminbereich keine
+        // eigene Abfrage mehr (AP-12 INFO-12); Schreibzugriffe über Database leeren den Cache.
+        $raw = OptionStore::getInstance()->get($name);
 
         $decoded = is_string($raw) && $raw !== '' ? json_decode($raw, true) : null;
 

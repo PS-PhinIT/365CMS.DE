@@ -485,7 +485,7 @@ $queueLastRunText = !empty($queueLastRun['executed_at'])
                             <div class="col-md-6">
                                 <label for="fld-queue_retry_delay_seconds" class="form-label">Retry-Delay (Sekunden)</label>
                                 <input id="fld-queue_retry_delay_seconds" type="number" class="form-control" name="queue_retry_delay_seconds" min="60" max="86400" value="<?php echo (int) ($queueConfig['retry_delay_seconds'] ?? 300); ?>">
-                                <div class="form-hint">Für Netzwerk- und OAuth2-Transientfehler.</div>
+                                <div class="form-hint">Für Netzwerk- und OAuth2-Transientfehler; verdoppelt sich je weiterem Versuch (höchstens ein Tag).</div>
                             </div>
                             <div class="col-md-6">
                                 <label for="fld-queue_throttle_delay_seconds" class="form-label">Throttle-Delay (Sekunden)</label>
