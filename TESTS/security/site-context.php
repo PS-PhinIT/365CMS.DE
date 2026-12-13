@@ -1,0 +1,40 @@
+<?php
+/**
+ * Audit 4.2.0 (AP-02.4, entschieden 13.12.2026): Der MultiSite-Kontext ist nur Darstellung, keine Daten- oder
+ * Rechtetrennung. Die Entscheidung steht dort, wo Betreiber sie lesen, und das Schema bleibt ohne Site-Spalte in
+ * Inhaltstabellen. Quelltext-Vertrag ohne Datenbank; eingebunden von TESTS/security/run.php.
+ */
+
+declare(strict_types=1);
+
+T::run('AP-02.4: Site-Kontext ohne Datenisolation dokumentiert', static function (): void {
+    $root = dirname(ABSPATH) . '/';
+    $doc = (string) file_get_contents($root . 'DOC/admin/system-settings/MULTISITES.md');
+    T::check(str_contains($doc, 'keine Sicherheitsgrenze'), 'MULTISITES.md: „keine Sicherheitsgrenze“ (Deutsch)');
+    T::check(str_contains($doc, 'Not a security boundary'), 'MULTISITES.md: Englische Zusammenfassung nennt die Grenze');
+    T::check(str_contains($doc, 'getrennte Installationen'), 'MULTISITES.md: Weg für getrennte Daten (eigene Installation)');
+
+    $view = (string) file_get_contents(ABSPATH . 'admin/views/settings/multisites.php');
+    T::check(str_contains($view, 'Keine Datentrennung'), 'Admin-Seite MultiSites erklärt: keine Datentrennung');
+
+    $readme = (string) file_get_contents($root . 'README.md');
+    T::check(str_contains($readme, 'no separation of data or rights') && str_contains($readme, 'keine Trennung von Daten oder Rechten'), 'README (EN/DE) beschreibt MultiSites als reine Darstellung');
+
+    $klar = (string) file_get_contents($root . 'DOC_PLAN/KLARSTELLUNGEN.md');
+    T::check(str_contains($klar, 'keine Sicherheitsgrenze'), 'KLARSTELLUNGEN §3 hält die Entscheidung fest');
+});
+
+T::run('AP-02.4: Inhaltstabellen ohne Site-Spalte (Entscheidung bleibt gültig)', static function (): void {
+    $schema = (string) file_get_contents(ABSPATH . 'core/SchemaManager.php');
+    $tables = [];
+    if (preg_match_all('/CREATE TABLE IF NOT EXISTS \{\$p\}([a-z_]+)\s*\((.*?)\)\s*ENGINE/s', $schema, $m, PREG_SET_ORDER) > 0) {
+        foreach ($m as $match) {
+            if (preg_match('/^\s*site_(?:id|key)\s/m', $match[2]) === 1) {
+                $tables[] = $match[1];
+            }
+        }
+    }
+    T::check(count($m ?? []) > 20, 'Tabellen im Schema gefunden (' . count($m ?? []) . ')');
+    // Einzige Ausnahme: das Layout der Admin-Seitenleiste je Site (Darstellung).
+    T::same(['admin_menu_layouts'], $tables, 'nur admin_menu_layouts trägt site_key');
+});

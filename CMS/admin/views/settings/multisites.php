@@ -289,6 +289,7 @@ $accentPresets = [
                 <li><strong>Automatische Erkennung:</strong> Ohne Auswahl gilt die Site, zu der der aufgerufene Hostname gehört – sonst die Standard-Site.</li>
                 <li><strong>Akzentfarbe:</strong> Jede Site färbt die Administration in ihrer Akzentfarbe ein, damit sofort erkennbar ist, welche Site gerade bearbeitet wird.</li>
                 <li><strong>Plugins:</strong> Welche Plugin-Menüs je Site erscheinen, legt <a href="<?= $esc(\CMS\Services\PluginSiteAssignmentService::ADMIN_PATH) ?>">Einstellungen › Plugins</a> fest.</li>
+                <li><strong>Keine Datentrennung:</strong> Sites trennen weder Inhalte noch Rechte. Benutzer, Rollen und alle Daten gelten für die ganze Installation; ausgeblendete Plugin-Menüs bleiben per Adresse erreichbar. Für getrennte Daten oder Administratoren ist eine eigene Installation nötig.</li>
             </ul>
         </div>
     </section>
