@@ -102,45 +102,6 @@
         updatePrivacyFeatureDetails();
     }
 
-    function initTemplateInsertButtons(config) {
-        var title = config.insertTemplateTitle || 'Vorlage einfügen?';
-        var message = config.insertTemplateMessage || 'Vorhandener Inhalt wird überschrieben.';
-        var confirmText = config.insertTemplateConfirmText || 'Einfügen';
-
-        document.querySelectorAll('.js-insert-template').forEach(function (button) {
-            button.addEventListener('click', function () {
-                var targetId = button.getAttribute('data-target') || '';
-                var template = button.getAttribute('data-template') || '';
-                var field = document.getElementById(targetId);
-
-                if (!field) {
-                    return;
-                }
-
-                if (field.value.trim() === '') {
-                    field.value = template;
-                    return;
-                }
-
-                if (typeof window.cmsConfirm === 'function') {
-                    window.cmsConfirm({
-                        title: title,
-                        message: message,
-                        confirmText: confirmText,
-                        onConfirm: function () {
-                            field.value = template;
-                        }
-                    });
-                    return;
-                }
-
-                if (window.confirm(message)) {
-                    field.value = template;
-                }
-            });
-        });
-    }
-
     function initProfileTabs() {
         var tabButtons = Array.prototype.slice.call(document.querySelectorAll('[data-legal-profile-tab]'));
         var tabSections = Array.prototype.slice.call(document.querySelectorAll('[data-legal-profile-section]'));
@@ -177,86 +138,266 @@
         activateTab('profile');
     }
 
-    function sanitizePreviewHtml(rawHtml) {
-        var parser = new DOMParser();
-        var parsedDocument = parser.parseFromString(rawHtml || '', 'text/html');
+    // ── Rechtstexte mit EditorJS (gleiche Factory wie der Seiten-Editor: window.createCmsEditor) ────────────────
+    var legalEditors = {};
 
-        parsedDocument.querySelectorAll('script, iframe, object, embed, link[rel="import"], base').forEach(function (node) {
-            node.remove();
-        });
+    function waitForEditorRuntime(timeoutMs) {
+        var startedAt = Date.now();
 
-        parsedDocument.querySelectorAll('*').forEach(function (node) {
-            Array.prototype.slice.call(node.attributes).forEach(function (attribute) {
-                if (/^on/i.test(attribute.name)) {
-                    node.removeAttribute(attribute.name);
+        return new Promise(function (resolve) {
+            (function poll() {
+                if (typeof window.EditorJS === 'function' && typeof window.createCmsEditor === 'function') {
+                    resolve(true);
+                    return;
                 }
-            });
+                if (Date.now() - startedAt >= timeoutMs) {
+                    resolve(false);
+                    return;
+                }
+                window.setTimeout(poll, 60);
+            })();
         });
-
-        return parsedDocument.body.innerHTML;
     }
 
-    function initHtmlPreviewToggles() {
-        document.querySelectorAll('.legal-sites-editor-toggle').forEach(function (toggle) {
-            var buttons = toggle.querySelectorAll('[data-legal-view-mode]');
-            if (!buttons.length) {
-                return;
+    function normalizeEditorData(value) {
+        if (typeof window.cmsNormalizeEditorJsData === 'function') {
+            return window.cmsNormalizeEditorJsData(value);
+        }
+
+        return { blocks: [] };
+    }
+
+    function markEditorFailed(holder, config) {
+        var form = holder.closest('form');
+        var wrap = holder.parentElement;
+        var errorBox = form ? form.querySelector('[data-legal-editor-error]') : null;
+
+        if (wrap) {
+            wrap.setAttribute('data-editor-state', 'error');
+        }
+        if (form) {
+            form.setAttribute('data-legal-editor-failed', '1');
+            form.querySelectorAll('button[type="submit"]').forEach(function (button) {
+                button.disabled = true;
+                button.setAttribute('aria-disabled', 'true');
+            });
+        }
+        if (errorBox) {
+            errorBox.textContent = config.editorFailedMessage || 'Der Block-Editor konnte nicht geladen werden.';
+            errorBox.classList.remove('d-none');
+        }
+    }
+
+    function createLegalEditor(holder, config) {
+        var inputId = holder.getAttribute('data-legal-editor-input') || '';
+        var input = document.getElementById(inputId);
+        var readOnly = holder.getAttribute('data-legal-editor-readonly') === '1';
+        var wrap = holder.parentElement;
+        var entry;
+
+        if (!input || !holder.id) {
+            return;
+        }
+
+        entry = { input: input, holder: holder, editor: null, readOnly: readOnly };
+        legalEditors[inputId] = entry;
+
+        try {
+            entry.editor = window.createCmsEditor(holder.id, input.value || '', config.mediaUploadUrl || '', config.csrfToken || '', {
+                readOnly: readOnly,
+                onReady: function () {
+                    if (wrap) {
+                        wrap.setAttribute('data-editor-state', 'editor');
+                    }
+                },
+                onChange: function (data) {
+                    if (!readOnly) {
+                        input.value = JSON.stringify(data);
+                    }
+                },
+                onError: function (error, context) {
+                    if (context && (context.stage === 'init' || context.stage === 'ready')) {
+                        markEditorFailed(holder, config);
+                    }
+                    if (window.console && typeof window.console.error === 'function') {
+                        window.console.error('[Legal Sites] EditorJS-Fehler', context || {}, error);
+                    }
+                }
+            });
+        } catch (error) {
+            markEditorFailed(holder, config);
+        }
+    }
+
+    function initLegalEditors(config) {
+        var holders = Array.prototype.slice.call(document.querySelectorAll('[data-legal-editor]'));
+        if (!holders.length) {
+            return;
+        }
+
+        waitForEditorRuntime(15000).then(function (ready) {
+            holders.forEach(function (holder) {
+                if (!ready) {
+                    markEditorFailed(holder, config);
+                    return;
+                }
+                createLegalEditor(holder, config);
+            });
+        });
+    }
+
+    function saveLegalEditor(entry) {
+        if (!entry || entry.readOnly || !entry.editor || typeof entry.editor.save !== 'function') {
+            return Promise.resolve();
+        }
+
+        return Promise.resolve(entry.editor.isReady).then(function () {
+            return entry.editor.save();
+        }).then(function (output) {
+            entry.input.value = JSON.stringify(normalizeEditorData(output));
+        });
+    }
+
+    function saveEditorsInForm(form) {
+        var pending = [];
+        Object.keys(legalEditors).forEach(function (inputId) {
+            var entry = legalEditors[inputId];
+            if (entry && entry.input.form === form) {
+                pending.push(saveLegalEditor(entry));
             }
+        });
 
-            var targetId = buttons[0].getAttribute('data-legal-view-target');
-            if (!targetId) {
-                return;
-            }
+        return Promise.all(pending);
+    }
 
-            var textarea = document.getElementById(targetId);
-            if (!textarea) {
-                return;
-            }
+    function bindEditorForms() {
+        document.querySelectorAll('form[data-legal-bulk-save-part="document"]').forEach(function (form) {
+            var pendingSubmitter = null;
 
-            var preview = textarea.parentElement ? textarea.parentElement.querySelector('[data-legal-html-preview]') : null;
-            if (!preview) {
-                return;
-            }
+            form.addEventListener('click', function (event) {
+                var button = event.target && event.target.closest ? event.target.closest('button[type="submit"]') : null;
+                if (button && button.form === form) {
+                    pendingSubmitter = button;
+                }
+            }, true);
 
-            function updatePreviewContent() {
-                preview.innerHTML = sanitizePreviewHtml(textarea.value || '');
-            }
+            form.addEventListener('submit', function (event) {
+                var submitter = event.submitter || pendingSubmitter;
 
-            function setMode(mode) {
-                var isPreview = mode === 'preview';
-                textarea.classList.toggle('d-none', isPreview);
-                preview.classList.toggle('d-none', !isPreview);
+                if (form.dataset.legalNativeSubmit === '1') {
+                    form.dataset.legalNativeSubmit = '0';
+                    return;
+                }
 
-                buttons.forEach(function (button) {
-                    var isActive = button.getAttribute('data-legal-view-mode') === mode;
-                    button.classList.toggle('active', isActive);
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                if (form.getAttribute('data-legal-editor-failed') === '1' || form.dataset.submitting === '1') {
+                    return;
+                }
+
+                saveEditorsInForm(form).then(function () {
+                    // Erst nach dem laufenden submit-Ereignis erneut absenden: Solange der Browser das abgefangene
+                    // Ereignis noch verteilt, verwirft er ein requestSubmit() ohne Meldung (HTML: „firing submission events“).
+                    window.setTimeout(function () {
+                        form.dataset.legalNativeSubmit = '1';
+                        if (submitter && submitter.form === form && typeof form.requestSubmit === 'function') {
+                            form.requestSubmit(submitter);
+                        } else if (typeof form.requestSubmit === 'function') {
+                            form.requestSubmit();
+                        } else {
+                            form.submit();
+                        }
+                    }, 0);
+                }, function () {
+                    window.alert('Der Block-Editor konnte den Inhalt nicht übernehmen. Bitte erneut versuchen.');
                 });
+            }, true);
+        });
+    }
 
-                if (isPreview) {
-                    updatePreviewContent();
+    function confirmAction(config, onConfirm) {
+        var title = config.insertTemplateTitle || 'Vorlage laden?';
+        var message = config.insertTemplateMessage || 'Der Inhalt im Editor wird ersetzt.';
+        var confirmText = config.insertTemplateConfirmText || 'Vorlage laden';
+
+        if (typeof window.cmsConfirm === 'function') {
+            window.cmsConfirm({ title: title, message: message, confirmText: confirmText, onConfirm: onConfirm });
+            return;
+        }
+        if (window.confirm(message)) {
+            onConfirm();
+        }
+    }
+
+    // „Aus Standardwerten generieren“ lädt die Vorlage nur in den Editor; gespeichert wird erst nach der Prüfung.
+    function initTemplateLoadButtons(config) {
+        document.querySelectorAll('.js-legal-load-template').forEach(function (button) {
+            button.addEventListener('click', function () {
+                var entry = legalEditors[button.getAttribute('data-target') || ''];
+                var template = button.getAttribute('data-template') || '';
+                var form = entry ? entry.input.form : null;
+                var reviewBox = form ? form.querySelector('[data-legal-review-checkbox]') : null;
+
+                if (!entry || !entry.editor || !entry.editor.blocks || typeof entry.editor.blocks.render !== 'function') {
+                    return;
                 }
-            }
 
-            buttons.forEach(function (button) {
-                button.addEventListener('click', function () {
-                    setMode(button.getAttribute('data-legal-view-mode') || 'edit');
+                function load() {
+                    Promise.resolve(entry.editor.isReady).then(function () {
+                        return entry.editor.blocks.render(normalizeEditorData(template));
+                    }).then(function () {
+                        return saveLegalEditor(entry);
+                    }).then(function () {
+                        if (reviewBox) {
+                            reviewBox.checked = false;
+                        }
+                    });
+                }
+
+                Promise.resolve(entry.editor.isReady).then(function () {
+                    return entry.editor.save();
+                }).then(function (output) {
+                    if (output && Array.isArray(output.blocks) && output.blocks.length > 0) {
+                        confirmAction(config, load);
+                        return;
+                    }
+                    load();
                 });
             });
+        });
+    }
 
-            textarea.addEventListener('input', function () {
-                if (!preview.classList.contains('d-none')) {
-                    updatePreviewContent();
+    // INFO-7: erkannte Website-Funktionen nur ins Formular übernehmen; gespeichert wird mit „Standardwerte speichern“.
+    function initDetectedFeatures() {
+        var button = document.querySelector('[data-legal-apply-detected]');
+        if (!button) {
+            return;
+        }
+
+        button.addEventListener('click', function () {
+            document.querySelectorAll('input[data-detected-value]').forEach(function (toggle) {
+                var detected = toggle.getAttribute('data-detected-value') === '1';
+                if (toggle.checked !== detected) {
+                    toggle.checked = detected;
+                    toggle.dispatchEvent(new Event('change', { bubbles: true }));
                 }
             });
         });
     }
 
-    function serializeForm(form) {
-        return new URLSearchParams(new FormData(form));
+    function serializeForm(form, reviewed) {
+        var params = new URLSearchParams(new FormData(form));
+        if (reviewed && form.getAttribute('data-legal-bulk-save-part') !== 'profile') {
+            params.set('legal_reviewed', '1');
+        }
+
+        return params;
     }
 
-    function initGlobalSaveAction() {
+    function initGlobalSaveAction(config) {
         var saveAllButton = document.getElementById('js-legal-sites-save-all');
+        var reviewBox = document.getElementById('legal-review-save-all');
+        var errorBox = document.getElementById('js-legal-sites-save-all-error');
         if (!saveAllButton) {
             return;
         }
@@ -264,11 +405,25 @@
         saveAllButton.addEventListener('click', function () {
             var profileForm = document.querySelector('form[data-legal-bulk-save-part="profile"]');
             var accessibilityForm = document.querySelector('form[data-legal-bulk-save-part="accessibility"][data-legal-dirty="1"]');
-            var documentForms = Array.prototype.slice.call(document.querySelectorAll('form[data-legal-bulk-save-part="document"]'));
+            var documentForms = Array.prototype.slice.call(document.querySelectorAll('form[data-legal-bulk-save-part="document"]:not([data-legal-editor-failed="1"])'));
             var createAllForm = document.querySelector('form input[name="action"][value="create_all_pages"]')
                 ? document.querySelector('form input[name="action"][value="create_all_pages"]').form
                 : null;
             var forms = [];
+
+            if (!reviewBox || !reviewBox.checked) {
+                if (errorBox) {
+                    errorBox.textContent = config.saveAllReviewMessage || 'Bitte bestätige „Rechtstexte geprüft“.';
+                    errorBox.classList.remove('d-none');
+                }
+                if (reviewBox) {
+                    reviewBox.focus();
+                }
+                return;
+            }
+            if (errorBox) {
+                errorBox.classList.add('d-none');
+            }
 
             if (profileForm) {
                 forms.push(profileForm);
@@ -288,7 +443,9 @@
             saveAllButton.disabled = true;
             saveAllButton.textContent = 'Speichere ...';
 
-            var chain = Promise.resolve();
+            var chain = Promise.all(Object.keys(legalEditors).map(function (inputId) {
+                return saveLegalEditor(legalEditors[inputId]);
+            }));
             forms.forEach(function (form) {
                 chain = chain.then(function () {
                     return fetch(window.location.href, {
@@ -297,7 +454,7 @@
                         headers: {
                             'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8'
                         },
-                        body: serializeForm(form)
+                        body: serializeForm(form, true)
                     }).then(function (response) {
                         if (!response.ok) {
                             throw new Error('Speichern fehlgeschlagen');
@@ -323,7 +480,10 @@
             return;
         }
 
-        var markDirty = function () {
+        var markDirty = function (event) {
+            if (event && event.target && event.target.hasAttribute && event.target.hasAttribute('data-legal-review-checkbox')) {
+                return;
+            }
             form.setAttribute('data-legal-dirty', '1');
         };
         form.addEventListener('input', markDirty);
@@ -338,7 +498,12 @@
                     return;
                 }
 
-                setFormPendingState(form, true);
+                // Knöpfe erst nach dem Absenden sperren: ein gesperrter Absendeknopf fehlt sonst in den Formulardaten
+                // (z. B. `publish_type` von „Speichern und Seite erstellen/aktualisieren“).
+                form.dataset.submitting = '1';
+                window.setTimeout(function () {
+                    setFormPendingState(form, true);
+                }, 0);
             });
         });
     }
@@ -349,9 +514,11 @@
         initLegalProfileRequirements(config);
         initProfileTabs();
         initPrivacyFeatureDetails();
-        initTemplateInsertButtons(config);
-        initHtmlPreviewToggles();
-        initGlobalSaveAction();
+        initDetectedFeatures();
+        bindEditorForms();
+        initLegalEditors(config);
+        initTemplateLoadButtons(config);
+        initGlobalSaveAction(config);
         initAccessibilityDirtyTracking();
         initSubmitGuards();
     });

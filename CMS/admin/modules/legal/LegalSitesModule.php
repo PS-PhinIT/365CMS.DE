@@ -14,14 +14,19 @@ use CMS\Auth;
 use CMS\Logger;
 use CMS\Services\ErrorReportService;
 use CMS\Services\Legal\AccessibilityStatementService;
+use CMS\Services\Legal\LegalTextContent;
 
 class LegalSitesModule
 {
-    private const MAX_LEGAL_HTML_LENGTH = 60000;
     private const MAX_PROFILE_VALUE_LENGTH = 500;
     private const MAX_PROFILE_TEXTAREA_LENGTH = 4000;
     private const MAX_ERROR_CONTEXT_LENGTH = 180;
-    private const TEMPLATE_VERSION = '2026.11.22';
+    private const TEMPLATE_VERSION = '2026.12.13';
+    /** Formularfeld und Bezeichnung des Pflicht-Hakens vor jedem Speichern oder Veröffentlichen von Rechtstexten. */
+    public const REVIEW_FIELD = 'legal_reviewed';
+    public const REVIEW_LABEL = 'Rechtstexte geprüft';
+    /** Markierung der einmaligen Bereinigung früherer Vorlagenhinweise (Zeitpunkt der Bereinigung). */
+    private const NOTICE_CLEANUP_FLAG = 'legal_template_notice_cleanup';
 
     private readonly \CMS\Database $db;
     private readonly \CMS\PageManager $pageManager;
@@ -191,7 +196,9 @@ class LegalSitesModule
             ];
         }
 
-        $settings = $this->loadSettingsMap(array_merge(self::LEGAL_KEYS, $this->getAssignmentKeys(), $this->getTemplateMetadataKeys(), array_keys(self::PROFILE_DEFAULTS), [
+        $noticeCleanup = $this->cleanupLegacyNotices();
+
+        $settings = $this->loadSettingsMap(array_merge(self::LEGAL_KEYS, $this->getAssignmentKeys(), $this->getTemplateMetadataKeys(), $this->getReviewMetadataKeys(), array_keys(self::PROFILE_DEFAULTS), [
             'site_name',
             'admin_email',
             'site_url',
@@ -201,7 +208,7 @@ class LegalSitesModule
         foreach (self::LEGAL_KEYS as $key) {
             $pages[$key] = [
                 'label'   => self::LABELS[$key],
-                'content' => (string) ($settings[$key] ?? ''),
+                'content' => $this->contentForEditor((string) ($settings[$key] ?? '')),
             ];
         }
 
@@ -216,26 +223,32 @@ class LegalSitesModule
             "SELECT id, title FROM {$this->prefix}pages WHERE status = 'published' ORDER BY title"
         ) ?: [];
 
+        $profile = $this->loadProfile($settings);
+
         return [
             'pages'          => $pages,
             'assigned_pages' => $assignedPages,
             'all_pages'      => array_map(fn($p) => (array)$p, $allPages),
-            'profile'        => $this->loadProfile($settings),
+            'profile'        => $profile,
             'template_profiles' => $this->getTemplateProfiles(),
             'template_meta'   => $this->getTemplateMetadata($settings),
+            'review_meta'     => $this->getReviewMetadata($settings),
+            'detected_features' => $this->detectSiteFeatures(),
+            'notice_cleanup'  => $noticeCleanup,
             'page_configs'   => self::PAGE_CONFIG,
-            'accessibility'  => $this->getAccessibilityData($this->loadProfile($settings)),
+            'accessibility'  => $this->getAccessibilityData($profile),
             'stats'          => [
                 'areas' => count(self::LEGAL_KEYS),
                 'assigned_pages' => count(array_filter($assignedPages, static fn (string $value): bool => trim($value) !== '' && trim($value) !== '0')),
                 'published_pages' => count($allPages),
-                'filled_areas' => count(array_filter($pages, static fn (array $page): bool => trim((string) ($page['content'] ?? '')) !== '')),
+                'filled_areas' => count(array_filter($pages, static fn (array $page): bool => !LegalTextContent::isEmpty((string) ($page['content'] ?? '')))),
             ],
             'constraints'    => [
-                'max_legal_html_length' => self::MAX_LEGAL_HTML_LENGTH,
+                'max_legal_content_length' => LegalTextContent::MAX_LENGTH,
                 'max_profile_value_length' => self::MAX_PROFILE_VALUE_LENGTH,
                 'max_profile_textarea_length' => self::MAX_PROFILE_TEXTAREA_LENGTH,
                 'allowed_template_types' => array_keys(self::PAGE_CONFIG),
+                'allowed_blocks' => LegalTextContent::ALLOWED_BLOCKS,
                 'template_version' => self::TEMPLATE_VERSION,
                 'template_profile_count' => count(self::TEMPLATE_PROFILES),
                 'template_area_count' => count(self::PAGE_CONFIG),
@@ -244,10 +257,19 @@ class LegalSitesModule
         ];
     }
 
-    public function save(array $post): array
+    /**
+     * Speichert die Rechtstexte der übermittelten Bereiche (EditorJS-JSON) und die Seitenzuordnungen. Ohne den Haken
+     * „Rechtstexte geprüft“ (`legal_reviewed`) wird nichts gespeichert. Mit `publish_type` wird die Seite des Bereichs
+     * anschließend mit dem gespeicherten Text erstellt bzw. aktualisiert.
+     */
+    public function save(array $post, int $userId = 0): array
     {
         if (!$this->canAccess()) {
             return $this->buildLegalFailureResult('Sie dürfen rechtliche Seiten nicht bearbeiten.', 'legal_sites_access_denied');
+        }
+
+        if (!$this->isReviewConfirmed($post)) {
+            return $this->reviewRequiredResult('save');
         }
 
         try {
@@ -255,19 +277,40 @@ class LegalSitesModule
             $originalSettings = $existingSettings;
             $publishedPageIds = $this->getPublishedPageIds();
             $incomingSettings = [];
+            $reviewedTypes = [];
+            $details = [];
 
-            // Rechtliche Inhalte speichern
+            // Rechtliche Inhalte prüfen; geschrieben wird erst, wenn alle Eingaben gültig sind.
             foreach (self::LEGAL_KEYS as $key) {
                 if (!array_key_exists($key, $post)) {
                     continue;
                 }
 
-                $value = $this->sanitizeLegalContent($post[$key] ?? '');
-                $incomingSettings[$key] = $value;
-                $this->persistSetting($key, $value, $existingSettings);
+                $reviewedTypes[] = substr($key, strlen('legal_'));
+                if ($key === 'legal_accessibility') {
+                    // Die Barrierefreiheitserklärung entsteht aus den Angaben der eigenen Karte; der Editor zeigt sie nur an.
+                    continue;
+                }
+
+                $converted = LegalTextContent::fromInput((string) $post[$key]);
+                if ($converted['too_long']) {
+                    return $this->buildLegalFailureResult(
+                        self::LABELS[$key] . ': Der Text ist zu lang (höchstens ' . number_format(LegalTextContent::MAX_LENGTH, 0, ',', '.') . ' Zeichen).',
+                        'legal_sites_content_too_long',
+                        ['Bereich: ' . self::LABELS[$key]],
+                        ['setting_key' => $key]
+                    );
+                }
+                if ($converted['removed_types'] !== []) {
+                    $details[] = self::LABELS[$key] . ': nicht erlaubte Blöcke entfernt (' . implode(', ', $converted['removed_types']) . ')';
+                }
+                if ($converted['notice_removed']) {
+                    $details[] = self::LABELS[$key] . ': früherer Vorlagen- und Prüfhinweis entfernt';
+                }
+                $incomingSettings[$key] = $converted['json'];
             }
 
-            // Seiten-Zuordnungen speichern
+            // Seiten-Zuordnungen prüfen
             foreach ($this->getAssignmentKeys() as $k) {
                 if (!array_key_exists($k, $post)) {
                     continue;
@@ -284,7 +327,10 @@ class LegalSitesModule
                 }
 
                 $incomingSettings[$k] = (string) $pageId;
-                $this->persistSetting($k, (string)$pageId, $existingSettings);
+            }
+
+            foreach ($incomingSettings as $key => $value) {
+                $this->persistSetting($key, $value, $existingSettings);
             }
 
             $this->syncRelatedSettingsFromAssignments($post);
@@ -296,24 +342,43 @@ class LegalSitesModule
                 'Rechtliche Inhalte und Seiteneinstellungen gespeichert',
                 'legal_site',
                 null,
-                ['keys' => self::LEGAL_KEYS],
+                ['keys' => array_keys($incomingSettings), 'changed' => $changedKeys],
                 'warning'
             );
 
+            $publishType = (string) ($post['publish_type'] ?? '');
+            $pageResult = null;
+            if ($publishType !== '' && isset(self::PAGE_CONFIG[$publishType]) && in_array($publishType, $reviewedTypes, true)) {
+                $pageResult = $this->publishArea($publishType, $userId, false);
+            }
+
+            $this->recordReview($reviewedTypes, $pageResult !== null ? 'save_publish' : 'save');
+
+            $labels = array_map(static fn (string $type): string => self::LABELS['legal_' . $type] ?? $type, $reviewedTypes);
+            $details = array_merge([
+                'Bereiche: ' . ($labels !== [] ? implode(', ', $labels) : '–'),
+                'Zuordnungen: ' . count(array_filter($this->getAssignmentKeys(), static fn (string $key): bool => trim((string) ($post[$key] ?? '')) !== '' && trim((string) ($post[$key] ?? '')) !== '0')),
+                'Geänderte Schlüssel: ' . count($changedKeys),
+            ], $details);
+
+            if ($pageResult !== null && !($pageResult['success'] ?? false)) {
+                $pageResult['error'] = 'Der Text wurde gespeichert, die Seite aber nicht erstellt: ' . (string) ($pageResult['error'] ?? '');
+                $pageResult['details'] = array_merge($details, is_array($pageResult['details'] ?? null) ? $pageResult['details'] : []);
+
+                return $pageResult;
+            }
+
             return [
                 'success' => true,
-                'message' => 'Rechtliche Seiten gespeichert.',
-                'details' => [
-                    'Bereiche: ' . count(self::LEGAL_KEYS),
-                    'Zuordnungen: ' . count(array_filter($this->getAssignmentKeys(), static fn (string $key): bool => trim((string) ($post[$key] ?? '')) !== '' && trim((string) ($post[$key] ?? '')) !== '0')),
-                    'Geänderte Schlüssel: ' . count($changedKeys),
-                ],
+                'message' => $pageResult !== null
+                    ? (string) ($pageResult['message'] ?? 'Bereich gespeichert und Seite aktualisiert.')
+                    : ($labels !== [] ? implode(', ', $labels) . ' gespeichert.' : 'Rechtliche Seiten gespeichert.'),
+                'details' => array_merge($details, $pageResult !== null && is_array($pageResult['details'] ?? null) ? $pageResult['details'] : []),
             ];
         } catch (\Throwable $e) {
 			return $this->failResult('legal.sites.save_failed', 'Rechtliche Seiten konnten nicht gespeichert werden.', $e);
         }
     }
-
     public function saveProfile(array $post): array
     {
         if (!$this->canAccess()) {
@@ -375,14 +440,20 @@ class LegalSitesModule
         }
     }
 
+    /** Vorlage eines Bereichs als EditorJS-JSON (leer, wenn es keine gibt). */
     public function getTemplateContent(string $type): string
     {
         $templates = $this->getTemplates($this->loadProfile());
+        $html = (string) ($templates[$type] ?? '');
 
-        return $templates[$type] ?? '';
+        return trim($html) === '' ? '' : LegalTextContent::fromHtml($html);
     }
 
-    public function generateTemplate(string $type): array
+    /**
+     * Schreibt die Vorlage aus den Standardwerten in den Bereich. Im Admin lädt „Aus Standardwerten generieren“ die
+     * Vorlage nur in den Editor; diese Aktion speichert direkt und verlangt deshalb den Haken „Rechtstexte geprüft“.
+     */
+    public function generateTemplate(string $type, bool $reviewed = false): array
     {
         if (!$this->canAccess()) {
             return $this->buildLegalFailureResult('Sie dürfen Rechtstext-Vorlagen nicht generieren.', 'legal_template_access_denied');
@@ -395,9 +466,14 @@ class LegalSitesModule
             return $this->buildLegalFailureResult('Unbekannter Vorlagentyp.', 'legal_template_unknown_type', ['Vorlagentyp: ' . $type], ['template_type' => $type]);
         }
 
+        if (!$reviewed) {
+            return $this->reviewRequiredResult('generate');
+        }
+
         $key = 'legal_' . $type;
-        $this->saveSetting($key, $templates[$type]);
+        $this->saveSetting($key, LegalTextContent::fromHtml($templates[$type]));
         $this->recordTemplateApplication($type, $profile);
+        $this->recordReview([$type], 'generate');
 
         AuditLogger::instance()->log(
             AuditLogger::CAT_SETTING,
@@ -422,12 +498,34 @@ class LegalSitesModule
         ];
     }
 
-    public function createOrUpdatePage(string $type, int $userId): array
+    /**
+     * Erstellt bzw. aktualisiert die Seite eines Bereichs mit dem gespeicherten Text; ist der Bereich leer, mit der Vorlage
+     * aus den Standardwerten. Die Barrierefreiheitserklärung entsteht immer aus den Angaben ihrer Karte.
+     */
+    public function createOrUpdatePage(string $type, int $userId, bool $reviewed = false): array
     {
         if (!$this->canAccess()) {
             return $this->buildLegalFailureResult('Sie dürfen Rechtstext-Seiten nicht erzeugen.', 'legal_page_access_denied');
         }
 
+        if (!isset(self::PAGE_CONFIG[$type])) {
+            return $this->buildLegalFailureResult('Unbekannter Seitentyp.', 'legal_page_unknown_type', ['Seitentyp: ' . $type], ['page_type' => $type]);
+        }
+
+        if (!$reviewed) {
+            return $this->reviewRequiredResult('create_page');
+        }
+
+        $result = $this->publishArea($type, $userId, true);
+        if ($result['success'] ?? false) {
+            $this->recordReview([$type], 'create_page');
+        }
+
+        return $result;
+    }
+
+    private function publishArea(string $type, int $userId, bool $allowTemplateFallback): array
+    {
         $config = self::PAGE_CONFIG[$type] ?? null;
         if ($config === null) {
             return $this->buildLegalFailureResult('Unbekannter Seitentyp.', 'legal_page_unknown_type', ['Seitentyp: ' . $type], ['page_type' => $type]);
@@ -451,20 +549,45 @@ class LegalSitesModule
 
         try {
             $profile = $this->loadProfile();
-            $templates = $this->getTemplates($profile);
-            $content = (string)($templates[$type] ?? '');
-            if ($content === '') {
+            $fromTemplate = false;
+            if ($type === 'accessibility') {
+                $content = LegalTextContent::fromHtml((string) ($this->getTemplates($profile)['accessibility'] ?? ''));
+            } else {
+                $stored = LegalTextContent::fromInput($this->getSetting($config['setting_key']));
+                if ($stored['too_long']) {
+                    return $this->buildLegalFailureResult('Der gespeicherte Text ist zu lang.', 'legal_page_content_too_long', ['Seitentyp: ' . $type], ['page_type' => $type]);
+                }
+                $content = $stored['json'];
+                if (LegalTextContent::isEmpty($content)) {
+                    if (!$allowTemplateFallback) {
+                        return $this->buildLegalFailureResult(
+                            'Der Bereich „' . self::LABELS[$config['setting_key']] . '“ ist leer. Lade die Vorlage in den Editor, prüfe und passe sie an und speichere den Bereich.',
+                            'legal_page_empty_content',
+                            ['Seitentyp: ' . $type],
+                            ['page_type' => $type]
+                        );
+                    }
+                    $content = LegalTextContent::fromHtml((string) ($this->getTemplates($profile)[$type] ?? ''));
+                    $fromTemplate = true;
+                }
+            }
+            if (LegalTextContent::isEmpty($content)) {
                 return $this->buildLegalFailureResult('Für diesen Bereich konnte kein Inhalt generiert werden.', 'legal_page_missing_content', ['Seitentyp: ' . $type], ['page_type' => $type]);
             }
             $this->lastFooterSync = null;
 
             $this->saveSetting($config['setting_key'], $content);
-            $this->recordTemplateApplication($type, $profile);
+            if ($fromTemplate || $type === 'accessibility') {
+                $this->recordTemplateApplication($type, $profile);
+            }
 
             $pageId = (int)$this->getSetting($config['page_id_key']);
             $title = $config['title'];
             $slug = $config['slug'];
             $metaDesc = $config['meta_desc'];
+            $sourceDetail = $type === 'accessibility'
+                ? 'Quelle: Angaben der Barrierefreiheitserklärung'
+                : ($fromTemplate ? 'Quelle: Vorlage aus den Standardwerten (Bereich war leer)' : 'Quelle: gespeicherter Text');
 
             if ($pageId > 0) {
                 $page = $this->pageManager->getPage($pageId);
@@ -487,11 +610,11 @@ class LegalSitesModule
                         $title . ' als Rechtstext-Seite aktualisiert',
                         'page',
                         $pageId,
-                        ['type' => $type, 'slug' => $slug, 'profile' => $this->templateProfileKey($profile), 'version' => self::TEMPLATE_VERSION],
+                        ['type' => $type, 'slug' => $slug, 'profile' => $this->templateProfileKey($profile), 'version' => self::TEMPLATE_VERSION, 'from_template' => $fromTemplate],
                         'warning'
                     );
 
-                    return ['success' => true, 'message' => $title . ' wurde aktualisiert.', 'page_id' => $pageId, 'details' => array_merge(['Seitentyp: ' . $type, 'Seiten-ID: ' . $pageId, 'Vorlagenversion: ' . self::TEMPLATE_VERSION], $this->footerSyncDetails())];
+                    return ['success' => true, 'message' => $title . ' wurde aktualisiert.', 'page_id' => $pageId, 'details' => array_merge(['Seitentyp: ' . $type, 'Seiten-ID: ' . $pageId, $sourceDetail], $this->footerSyncDetails())];
                 }
             }
 
@@ -524,23 +647,28 @@ class LegalSitesModule
                 $title . ' als Rechtstext-Seite erstellt oder aktualisiert',
                 'page',
                 $pageId,
-                ['type' => $type, 'slug' => $slug, 'profile' => $this->templateProfileKey($profile), 'version' => self::TEMPLATE_VERSION],
+                ['type' => $type, 'slug' => $slug, 'profile' => $this->templateProfileKey($profile), 'version' => self::TEMPLATE_VERSION, 'from_template' => $fromTemplate],
                 'warning'
             );
 
-            return ['success' => true, 'message' => $title . ' wurde als Seite erstellt.', 'page_id' => $pageId, 'details' => array_merge(['Seitentyp: ' . $type, 'Seiten-ID: ' . $pageId, 'Vorlagenversion: ' . self::TEMPLATE_VERSION], $this->footerSyncDetails())];
+            return ['success' => true, 'message' => $title . ' wurde als Seite erstellt.', 'page_id' => $pageId, 'details' => array_merge(['Seitentyp: ' . $type, 'Seiten-ID: ' . $pageId, $sourceDetail], $this->footerSyncDetails())];
         } catch (\Throwable $e) {
 			return $this->failResult('legal.page.create_or_update_failed', 'Rechtstext-Seite konnte nicht erstellt oder aktualisiert werden.', $e);
         }
     }
 
-    public function createOrUpdateAllPages(int $userId): array
+    public function createOrUpdateAllPages(int $userId, bool $reviewed = false): array
     {
         if (!$this->canAccess()) {
             return $this->buildLegalFailureResult('Sie dürfen Rechtstext-Seiten nicht erzeugen.', 'legal_pages_access_denied');
         }
 
+        if (!$reviewed) {
+            return $this->reviewRequiredResult('create_all_pages');
+        }
+
         $created = [];
+        $publishedTypes = [];
         $skipped = [];
         foreach (array_keys(self::PAGE_CONFIG) as $type) {
             // Die Barrierefreiheitserklärung ist optional: nur aktualisieren, wenn sie schon als Seite existiert,
@@ -550,17 +678,19 @@ class LegalSitesModule
                     continue;
                 }
 
-                $result = $this->createOrUpdatePage($type, $userId);
+                $result = $this->publishArea($type, $userId, true);
                 if ($result['success']) {
                     $created[] = self::PAGE_CONFIG[$type]['title'];
+                    $publishedTypes[] = $type;
                 } else {
                     $skipped[] = self::PAGE_CONFIG[$type]['title'] . ': ' . (string) ($result['error'] ?? '');
                 }
                 continue;
             }
 
-            $result = $this->createOrUpdatePage($type, $userId);
+            $result = $this->publishArea($type, $userId, true);
             if (!$result['success']) {
+                $this->recordReview($publishedTypes, 'create_all_pages');
                 $result['details'] = array_values(array_filter(array_merge(
                     is_array($result['details'] ?? null) ? $result['details'] : [],
                     ['Bereits verarbeitet: ' . count($created)]
@@ -570,7 +700,10 @@ class LegalSitesModule
             }
 
             $created[] = self::PAGE_CONFIG[$type]['title'];
+            $publishedTypes[] = $type;
         }
+
+        $this->recordReview($publishedTypes, 'create_all_pages');
 
         return [
             'success' => true,
@@ -595,6 +728,13 @@ class LegalSitesModule
 
         $service = AccessibilityStatementService::getInstance();
         $fields = AccessibilityStatementService::normalize($post);
+        if (!$this->isReviewConfirmed($post)) {
+            $result = $this->reviewRequiredResult('save_accessibility');
+            $result['accessibility'] = ['fields' => $fields, 'errors' => []];
+
+            return $result;
+        }
+
         $errors = AccessibilityStatementService::validate($fields);
         if ($errors !== []) {
             $result = $this->buildLegalFailureResult(
@@ -627,10 +767,11 @@ class LegalSitesModule
 
             $details = [sprintf(__('a11y.save.changed'), count($changed))];
             if (!empty($post['update_page'])) {
-                $pageResult = $this->createOrUpdatePage('accessibility', $userId);
+                $pageResult = $this->publishArea('accessibility', $userId, true);
                 if (!($pageResult['success'] ?? false)) {
                     return $pageResult;
                 }
+                $this->recordReview(['accessibility'], 'save_accessibility');
 
                 return [
                     'success' => true,
@@ -643,6 +784,7 @@ class LegalSitesModule
             if ($service->getPageId() > 0) {
                 $this->syncAccessibilityFooter($service->getPageId());
             }
+            $this->recordReview(['accessibility'], 'save_accessibility');
 
             return [
                 'success' => true,
@@ -655,10 +797,14 @@ class LegalSitesModule
     }
 
     /** Bestätigt die jährliche Prüfung (Prüfdatum = heute) und aktualisiert eine vorhandene Seite. */
-    public function markAccessibilityReviewed(int $userId): array
+    public function markAccessibilityReviewed(int $userId, bool $reviewed = false): array
     {
         if (!$this->canAccess()) {
             return $this->buildLegalFailureResult('Sie dürfen die Barrierefreiheitserklärung nicht bearbeiten.', 'legal_accessibility_access_denied');
+        }
+
+        if (!$reviewed) {
+            return $this->reviewRequiredResult('review_accessibility');
         }
 
         $service = AccessibilityStatementService::getInstance();
@@ -696,12 +842,13 @@ class LegalSitesModule
 
             $details = [sprintf(__('a11y.review.next'), AccessibilityStatementService::formatDate($today->modify('+1 year')))];
             if ($service->getPublishedPage() !== null) {
-                $pageResult = $this->createOrUpdatePage('accessibility', $userId);
+                $pageResult = $this->publishArea('accessibility', $userId, true);
                 if (!($pageResult['success'] ?? false)) {
                     return $pageResult;
                 }
                 $details = array_merge($details, is_array($pageResult['details'] ?? null) ? $pageResult['details'] : []);
             }
+            $this->recordReview(['accessibility'], 'review_accessibility');
 
             return ['success' => true, 'message' => __('a11y.review.success'), 'details' => $details];
         } catch (\Throwable $e) {
@@ -753,6 +900,8 @@ class LegalSitesModule
         }
 
         $data = AccessibilityStatementService::getInstance()->localizedPageFields($this->accessibilityContext($profile));
+        // Seiteninhalte als EditorJS-JSON, wie die deutsche Fassung und normale Seiten.
+        $data['content_en'] = LegalTextContent::fromHtml((string) ($data['content_en'] ?? ''));
         $conflict = $this->db->get_var(
             "SELECT id FROM {$this->prefix}pages WHERE (slug_en = ? OR slug = ?) AND id <> ? LIMIT 1",
             [$data['slug_en'], $data['slug_en'], $pageId]
@@ -1004,7 +1153,6 @@ class LegalSitesModule
 
     private function buildImprintTemplate(array $profile): string
     {
-        $templateProfile = $this->getTemplateProfileConfig($profile);
         $isPrivateProfile = $this->isPrivateProfile($profile);
         $companyName = $this->getProfileDisplayName($profile, 'Ihr Unternehmen');
         $legalForm = $this->profileValue($profile, 'legal_profile_legal_form');
@@ -1026,9 +1174,7 @@ class LegalSitesModule
         };
 
         $html = '<h2>Impressum</h2>';
-        $html .= $this->buildTemplateNotice($profile, 'Impressum');
         $html .= '<p>' . $this->escape($dutyLabel) . '</p>';
-        $html .= '<p><em>DACH-Profil:</em> ' . $this->escape($templateProfile['label']) . ' – ' . $this->escape($templateProfile['jurisdiction_note']) . '</p>';
         $html .= '<p><strong>' . $this->escape($companyName) . '</strong>';
         if (!$isPrivateProfile && $legalForm !== '') {
             $html .= '<br>' . $this->escape($legalForm);
@@ -1114,7 +1260,6 @@ class LegalSitesModule
         $minimalPrivacyMode = $this->profileValue($profile, 'legal_profile_minimal_privacy_mode', '0') === '1';
 
         $html = '<h2>Datenschutzerklärung</h2>';
-        $html .= $this->buildTemplateNotice($profile, 'Datenschutzerklärung');
         $html .= '<h3>1. Verantwortliche Stelle</h3><p>Verantwortlich für die Datenverarbeitung auf dieser Website ist:<br><strong>' . $this->escape($privacyContactName) . '</strong><br>' . $this->nl2brEscaped($this->buildAddress($profile));
         if ($privacyContactEmail !== '') {
             $html .= '<br>E-Mail: <a href="mailto:' . $this->escapeAttr($privacyContactEmail) . '">' . $this->escape($privacyContactEmail) . '</a>';
@@ -1300,7 +1445,6 @@ class LegalSitesModule
         };
 
         $html = '<h2>Allgemeine Geschäftsbedingungen</h2>';
-        $html .= $this->buildTemplateNotice($profile, 'AGB-Skelett');
         $html .= '<h3>§ 1 Geltungsbereich</h3><p>Diese Allgemeinen Geschäftsbedingungen gelten für alle Verträge zwischen ' . $this->escape($companyName) . ' und unseren Kunden ' . $this->escape($scopeText) . ', soweit nicht ausdrücklich und schriftlich etwas anderes vereinbart wurde.</p>';
         $html .= '<p>Sie regeln insbesondere ' . $this->escape($subjectText) . '. Individuelle Vereinbarungen mit dem Kunden haben stets Vorrang vor diesen AGB.</p>';
 
@@ -1368,7 +1512,6 @@ class LegalSitesModule
 
         if ($scope === 'b2b') {
             $html = '<h2>Hinweis zum Widerrufsrecht</h2>';
-            $html .= $this->buildTemplateNotice($profile, 'Widerrufs-Hinweis');
             $html .= '<p>Diese Angebote richten sich ausschließlich an Unternehmer. Für Unternehmer besteht kein gesetzliches Widerrufsrecht.</p>';
             return sanitize_html($html, 'default');
         }
@@ -1393,7 +1536,6 @@ class LegalSitesModule
             : 'Sie tragen die unmittelbaren Kosten der Rücksendung der Waren.';
 
         $html = '<h2>Widerrufsbelehrung</h2>';
-        $html .= $this->buildTemplateNotice($profile, 'Widerrufsbelehrung');
         $html .= '<p>Verbrauchern steht bei außerhalb von Geschäftsräumen geschlossenen Verträgen und bei Fernabsatzverträgen grundsätzlich ein gesetzliches Widerrufsrecht zu. Verbraucher ist jede natürliche Person, die ein Rechtsgeschäft zu Zwecken abschließt, die überwiegend weder ihrer gewerblichen noch ihrer selbständigen beruflichen Tätigkeit zugerechnet werden können.</p>';
         $html .= '<h3>Widerrufsrecht</h3><p>Sie haben das Recht, binnen vierzehn Tagen ohne Angabe von Gründen diesen Vertrag zu widerrufen.</p>';
         $html .= '<p>' . $this->escape($periodText) . '</p>';
@@ -1568,14 +1710,231 @@ class LegalSitesModule
         return self::TEMPLATE_PROFILES[$key] + ['key' => $key, 'version' => self::TEMPLATE_VERSION];
     }
 
-    private function buildTemplateNotice(array $profile, string $templateLabel): string
+    /** Haken „Rechtstexte geprüft“ gesetzt (nicht vorbelegt; jede speichernde oder veröffentlichende Aktion verlangt ihn). */
+    private function isReviewConfirmed(array $post): bool
     {
-        $templateProfile = $this->getTemplateProfileConfig($profile);
+        $value = $post[self::REVIEW_FIELD] ?? null;
 
-        // Audit 4.2.0 (AP-17.5): Die Bezeichnungen haben verschiedene Genera (das Impressum, die Datenschutzerklärung,
-        // der Widerrufs-Hinweis). „Dieses Datenschutzerklärung“ stand so auf veröffentlichten Seiten; die Vorlage wird
-        // deshalb über „Die Vorlage „…““ benannt, deren Genus feststeht.
-        return '<p><strong>Technische Vorlage – bitte prüfen:</strong> Die Vorlage „' . $this->escape($templateLabel) . '“ wurde aus dem Profil <em>' . $this->escape($templateProfile['label']) . '</em> in Version ' . $this->escape(self::TEMPLATE_VERSION) . ' erzeugt. Sie ist ein überprüfbares Grundgerüst mit Platzhaltern und projektspezifischen Bausteinen und ersetzt keine individuelle rechtliche Beratung.</p>';
+        return $value === true || $value === '1' || $value === 1;
+    }
+
+    private function reviewRequiredResult(string $operation): array
+    {
+        return $this->buildLegalFailureResult(
+            'Bitte bestätige „' . self::REVIEW_LABEL . '“. Rechtstexte werden erst gespeichert oder veröffentlicht, wenn du sie inhaltlich geprüft und an dein Angebot angepasst hast.',
+            'legal_sites_review_required',
+            ['Aktion: ' . $operation, 'Deine Eingaben sind erhalten geblieben.'],
+            ['operation' => $operation]
+        );
+    }
+
+    /**
+     * Protokolliert die Bestätigung „Rechtstexte geprüft“ je Bereich (Settings `legal_<typ>_reviewed_at` und
+     * `legal_<typ>_reviewed_by`) und im Audit-Log mit Benutzer, Bereichen, Aktion und Zeit.
+     *
+     * @param list<string> $types
+     */
+    private function recordReview(array $types, string $operation): void
+    {
+        $types = array_values(array_unique(array_filter($types, static fn (string $type): bool => isset(self::PAGE_CONFIG[$type]))));
+        if ($types === []) {
+            return;
+        }
+
+        $user = Auth::getCurrentUser();
+        $userId = (int) ($user->id ?? 0);
+        $userLabel = trim((string) ($user->username ?? ''));
+        if ($userLabel === '') {
+            $userLabel = trim((string) ($user->display_name ?? ''));
+        }
+        if ($userLabel === '') {
+            $userLabel = 'Benutzer-ID ' . $userId;
+        }
+        $userLabel = $this->truncate($userLabel, 120);
+        $now = date('c');
+
+        $keys = [];
+        foreach ($types as $type) {
+            $keys[] = 'legal_' . $type . '_reviewed_at';
+            $keys[] = 'legal_' . $type . '_reviewed_by';
+        }
+        $existing = $this->loadSettingsMap($keys);
+        foreach ($types as $type) {
+            $this->persistSetting('legal_' . $type . '_reviewed_at', $now, $existing);
+            $this->persistSetting('legal_' . $type . '_reviewed_by', $userLabel, $existing);
+        }
+
+        AuditLogger::instance()->log(
+            AuditLogger::CAT_SETTING,
+            'legal.texts.reviewed',
+            'Rechtstexte geprüft bestätigt: ' . implode(', ', array_map(static fn (string $type): string => self::LABELS['legal_' . $type], $types)),
+            'legal_site',
+            null,
+            ['types' => $types, 'operation' => $operation, 'user_id' => $userId, 'user' => $userLabel, 'reviewed_at' => $now],
+            'info'
+        );
+    }
+
+    /** @return list<string> */
+    private function getReviewMetadataKeys(): array
+    {
+        $keys = [];
+        foreach (array_keys(self::PAGE_CONFIG) as $type) {
+            $keys[] = 'legal_' . $type . '_reviewed_at';
+            $keys[] = 'legal_' . $type . '_reviewed_by';
+        }
+
+        return $keys;
+    }
+
+    /** @return array<string, array{at: string, by: string}> */
+    private function getReviewMetadata(array $settings): array
+    {
+        $metadata = [];
+        foreach (array_keys(self::PAGE_CONFIG) as $type) {
+            $metadata[$type] = [
+                'at' => (string) ($settings['legal_' . $type . '_reviewed_at'] ?? ''),
+                'by' => (string) ($settings['legal_' . $type . '_reviewed_by'] ?? ''),
+            ];
+        }
+
+        return $metadata;
+    }
+
+    /**
+     * Gespeicherten Inhalt für den Editor aufbereiten: Bestands-HTML wird zu Blöcken, frühere Hinweise entfallen. Nur
+     * Anzeige; gespeichert wird erst mit „Rechtstexte geprüft“. Ein übergroßer Bestand geht unverändert an den Editor.
+     */
+    private function contentForEditor(string $stored): string
+    {
+        if (trim($stored) === '') {
+            return '';
+        }
+
+        $converted = LegalTextContent::fromInput($stored);
+
+        return $converted['too_long'] ? $stored : $converted['json'];
+    }
+
+    /**
+     * Einmalige Bereinigung (Nachtrag 13.12.2026): entfernt den früheren Absatz „Technische Vorlage – bitte prüfen …“ und
+     * die Zeile „DACH-Profil: …“ aus den gespeicherten Rechtstexten und aus Seiten, die ihn enthalten. Läuft beim Öffnen
+     * von `/admin/legal-sites` durch eine berechtigte Person, ändert nur diese Absätze (Format bleibt, Seitenrevision wird
+     * angelegt) und setzt danach `legal_template_notice_cleanup`. Ein Fehler lässt die Markierung weg; dann folgt beim
+     * nächsten Aufruf ein neuer Versuch.
+     *
+     * @return array{settings: list<string>, pages: list<array{id: int, title: string}>}
+     */
+    private function cleanupLegacyNotices(): array
+    {
+        $result = ['settings' => [], 'pages' => []];
+        if ($this->getSetting(self::NOTICE_CLEANUP_FLAG) !== '') {
+            return $result;
+        }
+
+        try {
+            $settings = $this->loadSettingsMap(self::LEGAL_KEYS);
+            foreach ($settings as $key => $value) {
+                $stripped = LegalTextContent::stripLegacyNotice($value);
+                if ($stripped['changed']) {
+                    $this->persistSetting($key, $stripped['content'], $settings);
+                    $result['settings'][] = $key;
+                }
+            }
+
+            $rows = $this->db->get_results(
+                "SELECT id, title, content FROM {$this->prefix}pages WHERE content LIKE ? OR content LIKE ?",
+                ['%Technische Vorlage%', '%DACH-Profil%']
+            ) ?: [];
+            foreach ($rows as $row) {
+                $stripped = LegalTextContent::stripLegacyNotice((string) ($row->content ?? ''));
+                if (!$stripped['changed']) {
+                    continue;
+                }
+                $pageId = (int) ($row->id ?? 0);
+                if ($pageId > 0 && $this->pageManager->updatePage($pageId, ['content' => $stripped['content']])) {
+                    $result['pages'][] = ['id' => $pageId, 'title' => (string) ($row->title ?? '')];
+                }
+            }
+
+            $this->saveSetting(self::NOTICE_CLEANUP_FLAG, date('c'));
+        } catch (\Throwable $e) {
+            $this->logger->warning('Frühere Vorlagenhinweise der Rechtstexte konnten nicht entfernt werden.', [
+                'exception' => $e::class,
+                'message' => $this->sanitizeErrorContext($e->getMessage()),
+            ]);
+
+            return $result;
+        }
+
+        if ($result['settings'] !== [] || $result['pages'] !== []) {
+            AuditLogger::instance()->log(
+                AuditLogger::CAT_CONTENT,
+                'legal.notice.cleanup',
+                'Früherer Vorlagen- und Prüfhinweis aus Rechtstexten entfernt',
+                'legal_site',
+                null,
+                ['settings' => $result['settings'], 'pages' => array_map(static fn (array $page): int => $page['id'], $result['pages'])],
+                'warning'
+            );
+        }
+
+        return $result;
+    }
+
+    /**
+     * INFO-7 (entschieden 13.12.2026): Website-Funktionen aus den tatsächlichen Einstellungen, als Vorschlag für die
+     * Profilschalter `legal_profile_has_*`. Gespeicherte Entscheidungen werden nicht verändert; die Ansicht warnt bei
+     * Abweichung und bietet an, den Vorschlag ins Formular zu übernehmen.
+     *
+     * @return array<string, array{active: bool, source: string}>
+     */
+    private function detectSiteFeatures(): array
+    {
+        $features = [];
+
+        try {
+            $features['legal_profile_has_cookies'] = [
+                'active' => \CMS\Services\CookieConsentService::getInstance()->isEnabled(),
+                'source' => 'Cookie-Manager: Consent-Banner',
+            ];
+        } catch (\Throwable) {
+        }
+
+        try {
+            $features['legal_profile_has_registration'] = [
+                'active' => \CMS\Services\CmsAuthPageService::getInstance()->isRegistrationEnabled(),
+                'source' => 'Anmeldeseiten: Registrierung',
+            ];
+        } catch (\Throwable) {
+        }
+
+        try {
+            $commentsOpen = \CMS\Services\CommentService::getInstance()->areCommentsEnabledGlobally();
+            $communityActive = class_exists(\CMS\Services\CoreModuleService::class)
+                && \CMS\Services\CoreModuleService::getInstance()->isModuleEnabled('community');
+            $sources = array_values(array_filter([$commentsOpen ? 'Kommentare eingeschaltet' : '', $communityActive ? 'Community-Modul aktiv' : '']));
+            $features['legal_profile_has_comments'] = [
+                'active' => $commentsOpen || $communityActive,
+                'source' => $sources !== [] ? implode(', ', $sources) : 'Kommentare ausgeschaltet, Community-Modul aus',
+            ];
+        } catch (\Throwable) {
+        }
+
+        try {
+            $renderer = new \CMS\Services\SEO\SeoAnalyticsRenderer(new \CMS\Services\SEO\SeoSettingsStore($this->db, $this->prefix));
+            $providers = array_keys((array) ($renderer->getClientConfig()['providers'] ?? []));
+            $names = ['matomo' => 'Matomo', 'ga4' => 'Google Analytics 4', 'gtm' => 'Google Tag Manager', 'metaPixel' => 'Meta-Pixel'];
+            $features['legal_profile_has_analytics'] = [
+                'active' => $providers !== [],
+                'source' => $providers !== []
+                    ? 'SEO → Analytics: ' . implode(', ', array_map(static fn (string $provider): string => $names[$provider] ?? $provider, $providers))
+                    : 'SEO → Analytics: kein Anbieter konfiguriert',
+            ];
+        } catch (\Throwable) {
+        }
+
+        return $features;
     }
 
     /** @return list<string> */
@@ -1747,14 +2106,6 @@ class LegalSitesModule
         unset($pageIds[0]);
 
         return $pageIds;
-    }
-
-    private function sanitizeLegalContent(mixed $value): string
-    {
-        $value = (string)$value;
-        $value = $this->truncate($value, self::MAX_LEGAL_HTML_LENGTH);
-
-        return sanitize_html(strip_tags($value, '<p><a><strong><em><ul><ol><li><br><h2><h3><h4>'), 'default');
     }
 
     private function sanitizeErrorContext(string $value): string
