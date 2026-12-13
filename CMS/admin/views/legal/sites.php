@@ -765,7 +765,7 @@ $legalReviewDate = static function (string $value): string {
                                     <?php if ($isAccessibilityArea): ?>
                                         Änderungen nimmst du in der Karte „Erklärung zur Barrierefreiheit“ vor; dort wird auch die Seite aktualisiert.
                                     <?php else: ?>
-                                        Block-Editor wie bei Seiten. Erlaubt sind Textblöcke (Absatz, Überschrift, Liste, Zitat, Tabelle, Hinweis, Trenner).
+                                        Block-Editor wie bei Seiten, mit denselben Blöcken (auch Abstand, Trenner, Spalten, Bild und Button). Sie werden 1:1 in die zugeordnete Seite übernommen.
                                         <?php if (!empty($constraints['max_legal_content_length'])): ?>
                                             Max. <?php echo number_format((int) $constraints['max_legal_content_length'], 0, ',', '.'); ?> Zeichen.
                                         <?php endif; ?>
@@ -782,7 +782,7 @@ $legalReviewDate = static function (string $value): string {
                                         </option>
                                     <?php endforeach; ?>
                                 </select>
-                                <small class="form-hint">Ordne eine bestehende Seite zu, die diesen Rechtstext anzeigt.</small>
+                                <small class="form-hint">Ordne eine bestehende Seite zu, die diesen Rechtstext anzeigt. Beim Speichern wird der Text in diese Seite übernommen; Titel und Adresse der Seite bleiben.</small>
                             </div>
                         </div>
                         <div class="mt-3">

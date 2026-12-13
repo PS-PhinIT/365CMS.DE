@@ -352,6 +352,18 @@ class LegalSitesModule
                 $pageResult = $this->publishArea($publishType, $userId, false);
             }
 
+            // Bereich speichern übernimmt den geprüften Text auch in die zugeordnete Seite; Titel, Slug und Status der Seite
+            // bleiben, wie der Betreiber sie gesetzt hat. Ohne Zuordnung wird keine Seite angelegt.
+            foreach ($reviewedTypes as $type) {
+                if ($type === 'accessibility' || ($pageResult !== null && $type === $publishType)) {
+                    continue;
+                }
+                $detail = $this->syncAssignedPageContent($type);
+                if ($detail !== null) {
+                    $details[] = $detail;
+                }
+            }
+
             $this->recordReview($reviewedTypes, $pageResult !== null ? 'save_publish' : 'save');
 
             $labels = array_map(static fn (string $type): string => self::LABELS['legal_' . $type] ?? $type, $reviewedTypes);
@@ -522,6 +534,54 @@ class LegalSitesModule
         }
 
         return $result;
+    }
+
+    /**
+     * Schreibt den gespeicherten Text eines Bereichs in die zugeordnete Seite (nur den Inhalt).
+     * Rückgabe: Hinweis für die Meldung oder null, wenn keine Seite zugeordnet ist.
+     */
+    private function syncAssignedPageContent(string $type): ?string
+    {
+        $config = self::PAGE_CONFIG[$type] ?? null;
+        if ($config === null) {
+            return null;
+        }
+
+        $pageId = (int) $this->getSetting($config['page_id_key']);
+        if ($pageId <= 0) {
+            return null;
+        }
+
+        $label = self::LABELS[$config['setting_key']] ?? $type;
+        $page = $this->pageManager->getPage($pageId);
+        if ($page === null) {
+            return $label . ': zugeordnete Seite #' . $pageId . ' nicht gefunden, nicht aktualisiert';
+        }
+
+        $content = $this->getSetting($config['setting_key']);
+        if (LegalTextContent::isEmpty($content)) {
+            return $label . ': Text ist leer, Seite „' . (string) ($page['title'] ?? '') . '“ nicht geändert';
+        }
+
+        if ((string) ($page['content'] ?? '') === $content) {
+            return $label . ': Seite „' . (string) ($page['title'] ?? '') . '“ ist bereits aktuell';
+        }
+
+        if (!$this->pageManager->updatePage($pageId, ['content' => $content])) {
+            return $label . ': Seite „' . (string) ($page['title'] ?? '') . '“ konnte nicht aktualisiert werden';
+        }
+
+        AuditLogger::instance()->log(
+            AuditLogger::CAT_CONTENT,
+            'legal.page.content_sync',
+            $label . ': geprüfter Text in die zugeordnete Seite übernommen',
+            'page',
+            $pageId,
+            ['type' => $type],
+            'warning'
+        );
+
+        return $label . ': Seite „' . (string) ($page['title'] ?? '') . '“ aktualisiert';
     }
 
     private function publishArea(string $type, int $userId, bool $allowTemplateFallback): array

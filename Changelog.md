@@ -14,9 +14,19 @@
 
 ---
 
-### v4.2.21 — 13.12.2026 - Patch Release (Final der 4.2.x-Linie; enthält 4.2.1 bis 4.2.20)
+### v4.2.22 — 13.12.2026 - Patch Release
 
-Abschluss der 4.2.x-Linie: Die Versionen 4.2.1 bis 4.2.20 (Audit 4.2.0, Arbeitspaket n ist Version 4.2.n) werden gemeinsam mit **4.2.21** ausgeliefert (`Version::CURRENT` 4.2.21, Pakete `RELEASE/365CMS-4.2.21-*`); ein Update von 4.2.0 enthält alle Abschnitte von 4.2.1 bis 4.2.21. Schema bleibt v27.
+| Version | Typ | Bereich | Beschreibung |
+|---------|-----|---------|--------------|
+| **4.2.22** | 🔴 fix | Rechtstexte | „Bereich speichern“ unter *Rechtliches → Rechtstexte* übernahm den geprüften Text nur in die Einstellungen, nicht in die zugeordnete Seite; die öffentliche Seite zeigte weiter den alten Text. Jetzt erhält eine zugeordnete Seite beim Speichern den Text (nur der Inhalt; Titel, Adresse und Status bleiben), mit Revision, Meldung je Seite und Audit-Eintrag `legal.page.content_sync`; ohne Zuordnung wird keine Seite angelegt. Regression in der Suite `security` (`legal-texts-editorjs.php`), ohne Korrektur 6 Fehlschläge |
+| **4.2.22** | 🔴 fix | Rechtstexte | EditorJS-Blöcke wie Abstand, Spalten, Bild, Button, Akkordeon und Bild + Text gingen beim Speichern eines Rechtstextes verloren: `LegalTextContent` ließ nur Textblöcke zu und strich alle anderen, obwohl der Editor (derselbe wie bei Seiten) sie anbietet. Rechtstexte erlauben jetzt dieselben Blöcke wie Seiten (`EditorJsSanitizer::ALLOWED_TYPES` und registrierte Blöcke) und werden genauso bereinigt; sie kommen unverändert in der zugeordneten Seite an. Verworfen und gemeldet werden nur Typen, die auch eine Seite nicht speichert. Regression in der Suite `security` (`legal-texts-editorjs.php`), ohne Korrektur 6 Fehlschläge |
+| **4.2.22** | ⬜ chore | Release | `Version::CURRENT` 4.2.22; `CMS/update.json` mit Version 4.2.22, Schema `v27` und neuer Prüfsumme; Pakete `RELEASE/365CMS-4.2.22-update.zip` und `-full.zip` mit Manifest, `SHA256SUMS` und `README-4.2.22.md`, unsigniert |
+
+---
+
+### v4.2.21 — 13.12.2026 - Patch Release (Abschluss des Audits 4.2.0; enthält 4.2.1 bis 4.2.20)
+
+Abschluss des Audits 4.2.0: Die Versionen 4.2.1 bis 4.2.20 (Audit 4.2.0, Arbeitspaket n ist Version 4.2.n) werden gemeinsam mit **4.2.21** ausgeliefert (`Version::CURRENT` 4.2.21, Pakete `RELEASE/365CMS-4.2.21-*`); ein Update von 4.2.0 enthält alle Abschnitte von 4.2.1 bis 4.2.21. Schema bleibt v27.
 
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|

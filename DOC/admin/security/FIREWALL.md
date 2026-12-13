@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Firewall
 
-> **Stand:** 2026-12-07 | **Version:** 4.2.21 | **Status:** Stable
+> **Stand:** 2026-12-07 | **Version:** 4.2.22 | **Status:** Stable
 > **Route:** `/admin/firewall` (Alt-Route `/admin/cms-firewall` leitet um) | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_firewall` | **Core-Modul:** `security`
 
 ## English (summary)

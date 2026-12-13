@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Panel-Integration
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.21 | **Status:** Stable
+> **Stand:** 2026-11-23 | **Version:** 4.2.22 | **Status:** Stable
 
 ## English (summary)
 

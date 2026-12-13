@@ -130,22 +130,29 @@ T::run('AP-17 / 17.5: EditorJS-Inhalt der Rechtstexte (Bestands-HTML, Ausgabe, G
     // Wiederholte Überführung ändert nichts mehr (JSON bleibt JSON).
     T::same($converted['json'], LegalTextContent::fromInput($converted['json'])['json'], 'JSON → JSON stabil');
 
-    // Nur Textblöcke; Roh-HTML, Einbettungen, Bilder und Spalten werden verworfen und gemeldet.
+    // Seit 4.2.22 dieselben Blöcke wie bei Seiten (Abstand, Trenner, Spalten, Bild, Button …): sie bleiben erhalten und
+    // werden wie Seiteninhalte bereinigt; verworfen und gemeldet werden nur Typen, die auch eine Seite nicht speichert.
     $mixed = json_encode(['blocks' => [
         ['type' => 'paragraph', 'data' => ['text' => 'Text <b onclick="x()">fett</b><script>alert(1)</script>']],
-        ['type' => 'raw', 'data' => ['html' => '<iframe src="https://evil.example"></iframe>']],
-        ['type' => 'embed', 'data' => ['service' => 'youtube', 'source' => 'https://youtu.be/x', 'embed' => 'https://www.youtube.com/embed/x']],
-        ['type' => 'image', 'data' => ['file' => ['url' => 'https://evil.example/a.png']]],
-        ['type' => 'columns', 'data' => ['cols' => [['blocks' => [['type' => 'raw', 'data' => ['html' => '<script>x</script>']]]]]]],
+        ['type' => 'spacer', 'data' => ['height' => 80]],
+        ['type' => 'delimiter', 'data' => ['style' => 'line', 'lineWidth' => 25, 'lineThickness' => 2]],
+        ['type' => 'raw', 'data' => ['html' => '<p onclick="x()">roh</p><script>alert(2)</script>']],
+        ['type' => 'image', 'data' => ['file' => ['url' => '/uploads/logo.png'], 'caption' => 'Logo']],
+        ['type' => 'columns', 'data' => ['cols' => [['blocks' => [['type' => 'paragraph', 'data' => ['text' => 'Spalte <script>x</script>']]]]]]],
+        ['type' => 'button', 'data' => ['text' => 'Kontakt', 'url' => '/kontakt']],
+        ['type' => 'accordion', 'data' => ['title' => 'Mehr', 'content' => 'Inhalt']],
         ['type' => 'table', 'data' => ['content' => [['A', 'B']]]],
+        ['type' => 'evilBlock', 'data' => ['html' => '<script>x</script>']],
     ]]);
     $result = LegalTextContent::fromInput((string) $mixed);
-    $types = array_column((array) (json_decode($result['json'], true)['blocks'] ?? []), 'type');
-    T::same(['paragraph', 'table'], $types, 'erlaubt: Absatz und Tabelle; verworfen: raw, embed, image, columns');
-    sort($result['removed_types']);
-    T::same(['columns', 'embed', 'image', 'raw'], $result['removed_types'], 'verworfene Typen werden gemeldet');
+    $blocks = (array) (json_decode($result['json'], true)['blocks'] ?? []);
+    T::same(['paragraph', 'spacer', 'delimiter', 'raw', 'image', 'columns', 'button', 'accordion', 'table'], array_column($blocks, 'type'), 'Layout-Blöcke wie bei Seiten bleiben erhalten');
+    T::same(80, (int) ($blocks[1]['data']['height'] ?? 0), 'Abstand behält seine Höhe');
+    T::same(['evilBlock'], $result['removed_types'], 'nur unbekannte Typen werden verworfen und gemeldet');
+    T::same((new \CMS\Services\EditorJs\EditorJsSanitizer())->sanitize((string) json_encode(['blocks' => array_slice(json_decode((string) $mixed, true)['blocks'], 0, 9)])), $result['json'], 'gleiche Bereinigung wie bei Seiten');
     $rendered = EditorJsRenderer::getInstance()->render($result['json']);
-    T::check(!str_contains($rendered, '<script') && !str_contains($rendered, 'onclick') && !str_contains($rendered, 'iframe') && !str_contains($rendered, 'evil.example'), 'kein Skript, kein Ereignisattribut, keine Einbettung');
+    T::check(!str_contains($rendered, '<script') && !str_contains($rendered, 'onclick'), 'kein Skript, kein Ereignisattribut');
+    T::check(str_contains($rendered, 'editorjs-spacer') && str_contains($rendered, 'data-height="80"'), 'Abstand wird ausgegeben');
 
     // Länge: zu lang wird abgelehnt, nicht abgeschnitten.
     $tooLong = LegalTextContent::fromInput('<p>' . str_repeat('a', LegalTextContent::MAX_LENGTH) . '</p>');
@@ -353,6 +360,37 @@ T::run('AP-17 / 17.5: Speichern und Veröffentlichen nur mit „Rechtstexte gepr
         }
         T::same($stored, $page(1)['content'], 'Impressum: gespeicherter (geprüfter) Text, nicht neu generiert');
         T::same('all', ($last = $audit('legal.texts.reviewed')) !== [] && (json_decode((string) end($last)['metadata'], true)['operation'] ?? '') === 'create_all_pages' ? 'all' : 'x', 'Audit-Log: alle Seiten erzeugt');
+
+        // 4.2.22: „Bereich speichern“ (ohne „Seite aktualisieren“) übernimmt den Text in die zugeordnete Seite; Titel, Slug und Status
+        // der Seite bleiben, wie der Betreiber sie gesetzt hat.
+        $imprintPage = (int) $setting('imprint_page_id');
+        $pdo->prepare('UPDATE cms_pages SET title = ?, slug = ? WHERE id = ?')->execute(['Mein Impressum', 'mein-impressum', $imprintPage]);
+        $changedJson = (string) json_encode(['blocks' => [['type' => 'header', 'data' => ['text' => 'Impressum', 'level' => 2]], ['type' => 'paragraph', 'data' => ['text' => 'Neue Anschrift: Nebenstraße 2']]]], JSON_UNESCAPED_UNICODE);
+        $result = $module->save(['legal_imprint' => $changedJson, 'imprint_page_id' => (string) $imprintPage, 'legal_reviewed' => '1'], 7);
+        T::check($result['success'] ?? false, 'Bereich speichern mit zugeordneter Seite: ' . (string) ($result['error'] ?? $result['message'] ?? ''));
+        T::same($setting('legal_imprint'), $page($imprintPage)['content'], 'zugeordnete Seite enthält den gespeicherten Text');
+        T::check(str_contains((string) $page($imprintPage)['content'], 'Nebenstraße 2'), 'neuer Text auf der Seite');
+        T::same(['Mein Impressum', 'mein-impressum', 'published'], [$page($imprintPage)['title'], $page($imprintPage)['slug'], $page($imprintPage)['status']], 'Titel, Slug und Status der Seite unverändert');
+        T::check(in_array('Impressum: Seite „Mein Impressum“ aktualisiert', $result['details'] ?? [], true), 'Meldung nennt die aktualisierte Seite');
+        T::same(1, count($audit('legal.page.content_sync')), 'Audit-Eintrag legal.page.content_sync');
+        $result = $module->save(['legal_imprint' => $changedJson, 'imprint_page_id' => (string) $imprintPage, 'legal_reviewed' => '1'], 7);
+        T::check(in_array('Impressum: Seite „Mein Impressum“ ist bereits aktuell', $result['details'] ?? [], true) && count($audit('legal.page.content_sync')) === 1, 'unveränderter Text: Seite nicht erneut geschrieben');
+        // 4.2.22: Abstand, Trenner, Spalten, Bild und Button kommen beim Speichern unverändert in der zugeordneten Seite an.
+        $layoutJson = (string) json_encode(['blocks' => [
+            ['type' => 'paragraph', 'data' => ['text' => 'Oben']],
+            ['type' => 'spacer', 'data' => ['height' => 120]],
+            ['type' => 'delimiter', 'data' => ['style' => 'dash', 'lineWidth' => 50, 'lineThickness' => 3]],
+            ['type' => 'columns', 'data' => ['cols' => [['blocks' => [['type' => 'paragraph', 'data' => ['text' => 'Spalte links']]]], ['blocks' => [['type' => 'paragraph', 'data' => ['text' => 'Spalte rechts']]]]]]],
+            ['type' => 'image', 'data' => ['file' => ['url' => '/uploads/logo.png'], 'caption' => 'Logo']],
+            ['type' => 'button', 'data' => ['text' => 'Kontakt', 'url' => '/kontakt']],
+        ]], JSON_UNESCAPED_UNICODE);
+        $result = $module->save(['legal_imprint' => $layoutJson, 'imprint_page_id' => (string) $imprintPage, 'legal_reviewed' => '1'], 7);
+        $pageBlocks = (array) (json_decode((string) $page($imprintPage)['content'], true)['blocks'] ?? []);
+        T::same(['paragraph', 'spacer', 'delimiter', 'columns', 'image', 'button'], array_column($pageBlocks, 'type'), 'Layout-Blöcke in der zugeordneten Seite');
+        T::same(120, (int) ($pageBlocks[1]['data']['height'] ?? 0), 'Abstand mit seiner Höhe in der Seite');
+        T::check(!array_filter($result['details'] ?? [], static fn ($d): bool => str_contains((string) $d, 'nicht erlaubte Blöcke')), 'keine Meldung „nicht erlaubte Blöcke entfernt“');
+        $result = $module->save(['legal_imprint' => $editorJson, 'imprint_page_id' => '0', 'legal_reviewed' => '1'], 7);
+        T::check(($result['success'] ?? false) && str_contains((string) $page($imprintPage)['content'], 'Spalte links'), 'Zuordnung entfernt: Seite wird nicht mehr geändert');
     } finally {
         $dbRef->setValue(null, $saved[0]);
         $pageRef->setValue(null, $saved[1]);

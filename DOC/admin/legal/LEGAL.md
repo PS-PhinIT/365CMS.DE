@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Rechtsseiten
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.21 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.22 | **Status:** Stable
 > **Route:** `/admin/legal-sites` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_legal_sites` | **Core-Modul:** `legal`
 
 ## English (summary)
@@ -24,7 +24,7 @@ Seit 4.0.0 kommt die **Erklärung zur Barrierefreiheit** hinzu (`accessibility`,
 
 Jeder Bereich nutzt denselben Block-Editor wie die Seiten (EditorJS, dieselben Bundles, CSP-Nonce und Trusted Types). Gespeichert wird EditorJS-JSON, in der Option des Bereichs und im Inhalt der veröffentlichten Seite.
 
-- **Erlaubte Blöcke:** Absatz, Überschrift, Liste, Zitat, Trenner, Tabelle, Hinweis- und Warnkästen, Aufklapper, Abstand. Andere Blöcke (Bilder, Einbettungen, Code, Roh-HTML) entfernt der Server beim Speichern und nennt sie in der Meldung, weil ein Rechtstext keine fremden Inhalte nachlädt.
+- **Erlaubte Blöcke (seit 4.2.22):** dieselben wie bei Seiten, also auch Abstand, Trenner, Spalten, Bild, Button, Akkordeon und Bild + Text. Der Server bereinigt sie mit demselben `EditorJsSanitizer` wie Seiteninhalte, und sie kommen unverändert in der zugeordneten Seite an. Nur Blocktypen, die auch eine Seite nicht speichert, entfernt der Server und nennt sie in der Meldung. Einbettungen fremder Anbieter laden öffentlich erst nach Klick oder Einwilligung in „Externe Medien“. Bis 4.2.21 waren nur Textblöcke erlaubt.
 - **Bereinigung:** Der Server bereinigt jeden Block mit dem EditorJS-Sanitizer und begrenzt den Inhalt auf 200 000 Zeichen je Bereich. Ein längerer Inhalt wird abgelehnt, nichts wird gekürzt.
 - **Bestandstexte im HTML-Format** wandelt der Editor beim Öffnen verlustfrei in Blöcke um (Überschriften, Absätze mit Fett, Kursiv, Links und Zeilenumbrüchen, Listen). Gespeichert wird danach JSON. Bis zum nächsten Speichern bleibt der Bestand unverändert und wird öffentlich weiter korrekt ausgegeben.
 - **Öffentliche Ausgabe:** Seiten mit JSON rendert der EditorJS-Renderer, HTML-Bestand der bisherige Weg. Die englische Fassung der Erklärung zur Barrierefreiheit wird ebenfalls als JSON gespeichert.
@@ -35,7 +35,7 @@ Vor jedem Speichern oder Veröffentlichen eines Rechtstexts steht der Haken **�
 
 | Vorgang | Ohne Haken | Mit Haken |
 |---|---|---|
-| Bereich speichern, „Alle Standardwerte speichern“ | abgelehnt, Eingaben bleiben im Formular | gespeichert, Prüfvermerk je Bereich |
+| Bereich speichern, „Alle Standardwerte speichern“ | abgelehnt, Eingaben bleiben im Formular | gespeichert, Prüfvermerk je Bereich; ist eine Seite zugeordnet, erhält sie den Text (Titel, Adresse und Status der Seite bleiben, Audit-Eintrag `legal.page.content_sync`, seit 4.2.22) |
 | „Speichern und Seite erstellen/aktualisieren“ | abgelehnt | Text gespeichert, Seite mit diesem Text angelegt oder aktualisiert |
 | „Alle Seiten erzeugen“ | abgelehnt | alle Seiten mit den gespeicherten Texten; leere Bereiche aus der Vorlage |
 | Barrierefreiheit speichern oder Prüfung bestätigen | abgelehnt, Felder bleiben erhalten | gespeichert, Prüfvermerk |

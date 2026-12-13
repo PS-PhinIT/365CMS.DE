@@ -1,6 +1,6 @@
 # 365CMS: Admin: Feeds (Feed-Aggregator und RSS-Ausgang)
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.21 | **Status:** Umgesetzt
+> **Stand:** 2026-11-23 | **Version:** 4.2.22 | **Status:** Umgesetzt
 
 ## Deutsch
 

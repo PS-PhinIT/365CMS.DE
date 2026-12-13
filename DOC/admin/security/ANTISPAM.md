@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Anti-Spam
 
-> **Stand:** 2026-12-07 | **Version:** 4.2.21 | **Status:** Stable
+> **Stand:** 2026-12-07 | **Version:** 4.2.22 | **Status:** Stable
 > **Route:** `/admin/antispam` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_antispam` | **Core-Modul:** `security`
 
 ## English (summary)

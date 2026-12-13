@@ -2,7 +2,7 @@
 
 > **English summary:** Tabler is the primary admin UI framework of 365CMS. Details in German below.
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.21 | **Tabler:** 1.6.1 | **Tabler Icons:** 3.48.0
+> **Stand:** 2026-11-23 | **Version:** 4.2.22 | **Tabler:** 1.6.1 | **Tabler Icons:** 3.48.0
 
 ## Kurzbeschreibung
 
