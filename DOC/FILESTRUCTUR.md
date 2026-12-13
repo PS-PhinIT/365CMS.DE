@@ -47,7 +47,7 @@ Verified top-level entries of this repository:
 |---|---|---|
 | `CMS/` | directory | **productive runtime** (web root in typical deployments) |
 | `DOC/` | directory | public project documentation |
-| `RELEASE/` | directory | release packages per version: `365CMS-<version>-update.zip`, `-full.zip`, `-update.json`, `-SHA256SUMS.txt` and `README-<version>.md` (packages unsigned since 4.2.21; the 4.2.0 packages remain as baseline for upgrade checks); `tools/sign-update.php` creates keys, signs and verifies packages (since 4.2.9) |
+| `RELEASE/` | directory | release packages per version: `365CMS-<version>-update.zip`, `-full.zip`, `-update.json`, `-SHA256SUMS.txt` and `README-<version>.md` (packages unsigned since 4.2.21; the 4.2.0 packages remain as baseline for upgrade checks); `tools/sign-update.php` creates keys, signs and verifies packages (since 4.2.9); `PUBLIC/` holds the upload for `https://365cms.de/marketplace/` (core, public plugins and themes in marketplace format), built by `tools/build-public.php` |
 | `DOC_PLAN/` | directory | internal, versioned planning documents and audit reports (`DOC_PLAN/audit/`); not part of the published documentation |
 | `SCREENSHOTS/` | directory | screenshots |
 | `.github/` | directory | `CODEOWNERS`, `SECURITY`, `dependabot.yml`, `workflows/security.yml`, `deps/` (dependency manifests for the scans) |
@@ -70,7 +70,7 @@ Verifizierte Top-Level-Einträge dieses Repositories:
 |---|---|---|
 | `CMS/` | Verzeichnis | **produktive Runtime** (in typischen Deployments das Webroot) |
 | `DOC/` | Verzeichnis | öffentliche Projektdokumentation |
-| `RELEASE/` | Verzeichnis | Release-Pakete je Version: `365CMS-<Version>-update.zip`, `-full.zip`, `-update.json`, `-SHA256SUMS.txt` und `README-<Version>.md` (seit 4.2.21 unsigniert; die Pakete 4.2.0 bleiben als Ausgangsstand für Upgrade-Prüfungen); `tools/sign-update.php` erzeugt Schlüssel, signiert und prüft Pakete (seit 4.2.9) |
+| `RELEASE/` | Verzeichnis | Release-Pakete je Version: `365CMS-<Version>-update.zip`, `-full.zip`, `-update.json`, `-SHA256SUMS.txt` und `README-<Version>.md` (seit 4.2.21 unsigniert; die Pakete 4.2.0 bleiben als Ausgangsstand für Upgrade-Prüfungen); `tools/sign-update.php` erzeugt Schlüssel, signiert und prüft Pakete (seit 4.2.9); `PUBLIC/` enthält den Upload für `https://365cms.de/marketplace/` (Core, öffentliche Plugins und Themes im Marketplace-Format), gebaut mit `tools/build-public.php` |
 | `DOC_PLAN/` | Verzeichnis | interne, versionierte Planungsunterlagen und Prüfberichte (`DOC_PLAN/audit/`); nicht Teil der veröffentlichten Dokumentation |
 | `SCREENSHOTS/` | Verzeichnis | Screenshots |
 | `.github/` | Verzeichnis | `CODEOWNERS`, `SECURITY`, `dependabot.yml`, `workflows/security.yml`, `deps/` (Abhängigkeitsmanifeste für die Scans) |

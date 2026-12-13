@@ -65,6 +65,10 @@ ssh user@server 'rm -f /var/www/365cms/cache/.update.lock'
 
 Prüfen, ob der Cron-Aufruf weiterläuft (`php CMS/cron.php --task=all` bzw. die konfigurierte Variante). Unterstützte Tasks: `all`, `mail-queue`, `hourly`, `daily`, `feeds` sowie generische `cms_cron_*`-Hooks. Details: [admin/system-settings/SYSTEM.md](../admin/system-settings/SYSTEM.md).
 
+### F) Release im Marketplace veröffentlichen (Betreiber von 365cms.de)
+
+`RELEASE/PUBLIC/` enthält den Inhalt von `https://365cms.de/marketplace/`: Core-Update (`core/365cms/update.json`, Update- und Vollpaket), die öffentlichen Plugins und Themes mit `index.json`, `manifest.json` und `update.json` je Paket sowie `SHA256SUMS`. Gebaut wird der Ordner mit `php RELEASE/tools/build-public.php --seed=<cms-marketplace/seed>` aus dem Seed-Katalog des Plugins cms-marketplace und den Paketen in `RELEASE/`. Hochladen, Seed-Import und Kontrolle beschreibt `RELEASE/PUBLIC/README.md`.
+
 ### Checkliste
 
 - [ ] Backup erstellt und validiert, `config/app.php` separat gesichert
