@@ -118,6 +118,10 @@ namespace {
         analyticsAssert($browser['statistik']['external'] === ['stats.example.org/matomo.js'], 'Teilzustimmung lädt andere Anbieter: ' . implode(', ', $browser['statistik']['external']));
         analyticsAssert($browser['widerruf']['cookie'] === ['necessary'] && $browser['widerruf']['neu_geladen'] === 1 && $browser['widerruf']['external'] === [], 'Widerruf lädt nicht neu oder lädt weiter Anbieter.');
         analyticsAssert(!in_array('_pk_id.1.abcd', $browser['widerruf']['cookies'], true) && in_array('eigenes', $browser['widerruf']['cookies'], true), 'Widerruf löscht die Matomo-Cookies nicht oder fremde Cookies mit.');
+        // AP-16.3 (TMP-AP16-6): Ohne gespeicherte Entscheidung rief sich getUserPreferences() endlos selbst auf.
+        analyticsAssert(($browser['ohne']['fehler'] ?? null) === [], 'Seitenfehler ohne Entscheidung: ' . json_encode($browser['ohne']['fehler'] ?? null, JSON_UNESCAPED_UNICODE));
+        analyticsAssert(array_key_exists('prefs', $browser['ohne']) && $browser['ohne']['prefs'] === null, 'getUserPreferences() ohne Entscheidung liefert nicht null.');
+
     }
 
     echo "Analytics consent loader tests passed.\n";

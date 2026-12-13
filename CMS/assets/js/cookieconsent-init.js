@@ -174,7 +174,9 @@
             return storedPreferences;
         }
 
-        return cc && typeof cc.getUserPreferences === 'function'
+        // Audit 4.2.0 (AP-16.3): Die eigene API (window.CookieConsent) liefert hier dieselbe Funktion. Ohne gespeicherte
+        // Entscheidung rief sie sich endlos selbst auf („Maximum call stack size exceeded“ auf jeder Seite).
+        return cc && typeof cc.getUserPreferences === 'function' && cc.getUserPreferences !== getConsentPreferences
             ? cc.getUserPreferences()
             : null;
     }
