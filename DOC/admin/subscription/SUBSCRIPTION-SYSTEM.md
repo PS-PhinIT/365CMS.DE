@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Abo-System & Einstellungen
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 > **Route:** `/admin/subscription-settings` (Alt-Route `/admin/subscriptions` leitet um) | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_sub_settings`
 
 ## English (summary)
@@ -43,7 +43,7 @@ Diese Schalter sind die *Legacy-Settings* der gleichnamigen Core-Module. Der Mod
 |---|---|---|---|
 | `subscriptions` | Aboverwaltung Core | – | `subscription_enabled` |
 | `subscription_admin_packages` | Pakete & Abo-Einstellungen (`/admin/packages`) | `subscriptions` | – |
-| `subscription_admin_orders` | Bestellungen & Zuweisung (`/admin/orders`) | `subscriptions` | – |
+| `subscription_admin_orders` | Bestellungen & Zuweisung (`/admin/orders`, `/admin/payments`, `/admin/invoices`) | `subscriptions` | – |
 | `subscription_admin_settings` | Abo-Einstellungen (`/admin/subscription-settings`) | `subscriptions` | – |
 | `subscription_limits` | Paketlimits & Zugriffsgates | `subscriptions` | `subscription_limits_enabled` |
 | `subscription_member_area` | Member-Abo-Bereich | `subscriptions` | `subscription_member_area_enabled` |

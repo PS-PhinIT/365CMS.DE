@@ -1,5 +1,5 @@
 # ASSET-Übersicht 365CMS
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Aktuell
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Aktuell
 
 ## Inhaltsverzeichnis
 - <a>Aktive Runtime-Bundles</a>
@@ -63,8 +63,8 @@ Wichtige Regeln im aktuellen Stand:
 2. **Frontend-Bundles nur als Build-Artefakte übernehmen.** Das gilt insbesondere für `tabler`, `PhotoSwipe`, `editor.js` und `suneditor`.
 3. **`editorjs` bleibt kuratiert.** Der Core `editorjs.umd.js` wird bytegleich aus dem offiziellen Build übernommen (aktuell 2.31.7); die lokal angepassten Plugin-Bundles (z. B. `hyperlink.umd.js`, `delimiter.umd.js`) sind davon unabhängig. Die Runtime orientiert sich an `CMS/core/Services/EditorJs/EditorJsAssetService.php`, nicht am gesamten Plugin-Baum; Zusatzartefakte wie `delimiter.umd.js` müssen bei neuen Plugin-Ständen gezielt gebaut oder aktualisiert werden.
 4. **`suneditor` ist ein Sonderfall.** Für die Runtime werden `suneditor.min.js`, `suneditor.min.css` und `src/langs/de.js` (das ungenutzte `suneditor-contents.min.css` ist seit 3.4.19 nicht mehr Teil der Runtime) aus dem gebauten Paketstand übernommen; fehlt `dist/` nach einem frischen Upstream-Download, kommen die Artefakte aus dem npm-Paket gleicher Version oder SunEditor wird lokal gebaut. Einziger CMS-Aufrufer ist `EditorService::render()` (Member-Profil, nur bei `setting_editor_type = suneditor`); er nutzt die 3.x-API: Plugins explizit übergeben, `value`, `events.onChange`, `$.html.get()`/`$.html.set()`.
-6. **`dompdf` bleibt außerhalb von `CMS/assets/`.** Der produktive Pfad ist `CMS/vendor/dompdf/`, geladen über `CMS/vendor/dompdf/autoload.php`.
-7. **Sicherheits- und Standard-Bibliotheken nicht umstrukturieren, solange der Autoload-Vertrag stabil bleiben muss.** Das betrifft u. a. `htmlpurifier`, `php-jwt`, `webauthn`, `twofactorauth`, `ldaprecord`, `mailer`, `mime` und `translation`.
+5. **`dompdf` bleibt außerhalb von `CMS/assets/`.** Der produktive Pfad ist `CMS/vendor/dompdf/`, geladen über `CMS/vendor/dompdf/autoload.php`.
+6. **Sicherheits- und Standard-Bibliotheken nicht umstrukturieren, solange der Autoload-Vertrag stabil bleiben muss.** Das betrifft u. a. `htmlpurifier`, `php-jwt`, `webauthn`, `twofactorauth`, `ldaprecord`, `mailer`, `mime` und `translation`.
 
 ---
 
@@ -75,7 +75,7 @@ Wichtige Regeln im aktuellen Stand:
 - **Basis:** `Tabler` plus 365CMS-spezifische Overrides in `CMS/assets/css/`
 - **Produktive Styles:** `admin.css`, `admin-tabler.css`, `admin-hub-*`, `hub-sites.css`, `main.css`, `member-dashboard.css`, `cms-cookie-consent.css`
 - **Admin-Shell:** Design-Tokens `--cms-*` (auf `--tblr-*` abgebildet), Site-Akzente und `@font-face` in `admin-tabler.css`; Layout in `admin-shell.css`; bereichsbezogen `admin-post-editor.css`, `admin-plugin-assignment.css`
-- **Editor-Sonderfälle:** `SunEditor` bringt eigenes CSS mit; `Editor.js` nutzt eigene Tool-/Block-Assets
+- **Editor-Sonderfälle:** `SunEditor` bringt eigenes CSS mit; `Editor.js` nutzt eigene Tool-/Block-Assets. Die Core-Blöcke „Zeitleiste“ und „Vorfallsanzeige“ haben je ein Frontend-Stylesheet (`timeline.css`, `incidents.css`), das nur auf Seiten mit dem Block geladen wird, und ein Editor-Stylesheet (`timeline-editor.css`, `incidents-editor.css`), das ihr Tool-Skript nachlädt; Übersicht in [`css/README.md`](css/README.md)
 - **Theme-Trennung:** Themes liefern zusätzliches Frontend-CSS in `CMS/themes/<theme>/`; globale Runtime-Assets bleiben davon getrennt
 
 ### JavaScript
@@ -83,6 +83,7 @@ Wichtige Regeln im aktuellen Stand:
 - **Zentrale Runtime-Zone:** `CMS/assets/js/`
 - **Wichtige produktive Dateien:** `admin.js`, `admin-content-editor.js`, `admin-media-integrations.js`, `admin-seo-redirects.js`, `admin-system-cron.js`, `admin-plugin-assignment.js`, `member-dashboard.js`, `photoswipe-init.js`, `cookieconsent-init.js`
 - **ES-Module ohne Build-Schritt:** `js/admin-shell/` (Seitenleiste, Drawer, Site-Umschalter, Benutzermenü/Systemhinweise; Einstieg `shell.js`) und `js/post-editor/` (Checkliste, Fokusmodus, Autosave, Revisionen; Einstieg `editor.js`). Die Importmap in `admin/partials/header.php` bildet `cms-admin/<datei>.js` auf `js/admin-shell/` und `cms-editor/<datei>.js` auf `js/post-editor/` ab (versionierte URLs); Seiten binden Module über `page_assets['modules']` ein
+- **Editor.js-Core-Blöcke:** Tool-Skripte in `js/editor-blocks/` (`download-block.js`, `form-block.js`, `reusable-block.js`, `timeline-block.js`, `incident-block.js`, gemeinsame Server-Vorschau `block-preview.js`), registriert über `EditorJsBlockRegistry`; Frontend-Skripte `timeline.js` und `incidents.js` nur auf Seiten mit dem Block. Details in [`js/README.md`](js/README.md) und [`editorjs/README.md`](editorjs/README.md)
 - **Editor-Zonen:**
   - `Editor.js` = kuratierter Block-Editor mit mehreren Plugin-Builds
   - `SunEditor` = Legacy-WYSIWYG für HTML-Eingabe

@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Dashboard
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 > **Route:** `/admin` | **Zugang:** Rolle `admin` | **CSRF-Aktion:** `admin_dashboard`
 
 ## English (summary)
@@ -17,6 +17,7 @@ The admin start page (`CMS/admin/index.php` → `CMS/admin/modules/dashboard/Das
 | KPIs | Benutzer, Seiten, Beiträge, Medien, Umsatz (30 Tage, nur bei aktiver Bestellverwaltung) |
 | Highlights | neue Benutzer heute/7 Tage, Entwürfe & private Seiten, geplante & private Beiträge, Uploads gesamt |
 | `work_overview`: Zentrale Arbeitsübersicht | konfigurierbare Widgets (siehe unten) |
+| Redaktion | Karten „Ausstehende Prüfungen“ (eingereichte Beiträge und Seiten, Vier-Augen-Prinzip, [../pages-posts/REVIEW.md](../pages-posts/REVIEW.md)), „Fällige Prüfungen“ (erreichte Wiedervorlagen, [../pages-posts/POSTS.md](../pages-posts/POSTS.md#gültigkeit-ablauf-und-wiedervorlage)), eigene Entwürfe und anstehende Veröffentlichungen ([../pages-posts/EDITORIAL-CALENDAR.md](../pages-posts/EDITORIAL-CALENDAR.md)); erscheinen nur, wenn es Einträge gibt |
 | `favorites_recent`: Favoriten & zuletzt genutzt | Schnellzugriffe und zuletzt aufgerufene Admin-Seiten (`FeatureUsageService`) |
 | `attention`: Nächste Aufmerksamkeit | offene Aufgaben: ausstehende Kommentare, Updates, Warnungen, Fehler |
 | `system_status`: Systemstatus | PHP, Datenbank, Speicher, Cron |
@@ -47,7 +48,7 @@ Hinweise (Alerts) entstehen aus Systemzustand und Statistik, z. B. ausstehende K
 
 ### Plugin-Bereiche
 
-Plugins erscheinen nicht direkt auf dem Dashboard, sondern in der Sidebar unter *Plugin-Erweiterungen* ([../plugins/PLUGINS.md](../plugins/PLUGINS.md)). Kennzahlen für Mitglieder liefern Plugins über das Mitglieder-Dashboard ([../themes-design/DASHBOARD-WIDGETS.md](../themes-design/DASHBOARD-WIDGETS.md)).
+Plugins erscheinen nicht direkt auf dem Dashboard, sondern in der Seitenleiste im Abschnitt *Aktive Plugins* ([../ADMIN-MENU.md](../ADMIN-MENU.md#4-plugin-menüs-im-abschnitt-aktive-plugins), [../plugins/PLUGINS.md](../plugins/PLUGINS.md)). Kennzahlen für Mitglieder liefern Plugins über das Mitglieder-Dashboard ([../themes-design/DASHBOARD-WIDGETS.md](../themes-design/DASHBOARD-WIDGETS.md)).
 
 ### Verwandte Dokumente
 

@@ -1,6 +1,6 @@
 # 365CMS: Admin: Formulare und Eingänge
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 
 ## English (summary)
 
@@ -20,7 +20,8 @@ downloaded in the admin area.
 2. Felder im Baukasten hinzufügen: Text, E-Mail, Telefon, URL, Zahl, Datum, Textbereich, Auswahl, Radio, Checkbox,
    Einwilligung, versteckt, Datei, Überschrift, Absatz. Je Feld Beschriftung DE/EN, Platzhalter, Hilfe, Pflicht,
    Breite und Prüfregeln (Länge, Muster, Min./Max., Datumsbereich, Dateitypen).
-3. Einstellungen je Formular: Empfänger, Betreff, Bestätigungsmail, Erfolgsmeldung oder Weiterleitung, Spam-Stufe,
+3. Einstellungen je Formular: Empfänger, Betreff, Bestätigungsmail, Erfolgsmeldung oder Weiterleitung, Spam-Stufe
+   (Stufe „hoch“ verlangt zusätzlich das lokale Captcha des Core, `CaptchaService`, ohne Drittanbieter; seit 4.2.0),
    ob Eingänge gespeichert werden, Löschfrist.
 4. Einbinden: Editor.js-Block *Formular* in Seite oder Beitrag (mit Server-Vorschau) oder Link auf `/contact/<schlüssel>`.
 
@@ -45,14 +46,14 @@ erscheinen am Feld und in der Zusammenfassung oberhalb des Formulars.
 
 ### Eingänge
 
-Liste mit Formularfilter, Status (neu, gelesen, erledigt), Suche, Sammelaktionen, Papierkorb und CSV-Export.
+Liste mit Formularfilter, Status (neu, gelesen, erledigt), Suche, Sammelaktionen, Papierkorb und CSV-Export (Zellen mit Formelschutz über `CsvExchange::sanitizeCell()`, seit 4.2.20 auch bei führenden Leerzeichen und Vollbreiten-Zeichen).
 Detailansicht mit allen Angaben, Anhängen und Einwilligung. Endgültiges Löschen entfernt auch die Dateien.
 
 ### Datenschutz
 
 - Keine IP-Adressen und User-Agents in Eingängen.
 - Löschfrist global (Standard 365 Tage, 7–3650) und je Formular; der tägliche Cron löscht ältere Eingänge samt
-  Dateien (Regel `forms.submissions` unter *Recht → Löschfristen*, [DATA-RETENTION.md](../legal/DATA-RETENTION.md)).
+  Dateien (Regel `forms.submissions` unter *Recht & Datenschutz → Löschfristen*, [DATA-RETENTION.md](../legal/DATA-RETENTION.md)).
 - DSGVO-Auskunft und -Löschung beziehen Eingänge über die E-Mail-Adresse ein; Mitglieder sehen ihre Anfragen unter
   *Kontaktanfragen*.
 

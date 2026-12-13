@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Diagnose & Protokolle
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 > **Routen:** `/admin/diagnose`, `/admin/monitor-assets`, `/admin/cms-logs`, `/admin/logs`, `/admin/logs/{operational,security-audit,php-errors,channels}` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_system_info`
 
 ## English (summary)
@@ -54,10 +54,10 @@ Viele Admin-Fehlermeldungen bieten „Fehler melden“ an. Der Bericht wird übe
 |---|---|---|
 | `CMS\Logger` | `CMS/logs/<kanal>-JJJJ-MM-TT.log` | Kanäle über `Logger::instance()->withChannel('admin.posts')`; Mindest-Level `WARNING`, mit `CMS_DEBUG` `DEBUG` oder per Konstante `LOG_LEVEL` (Groß-/Kleinschreibung egal; ein unbekannter Wert gilt als nicht gesetzt); ab `CRITICAL` zusätzlich ins Audit-Log |
 | `CMS\AuditLogger` | `cms_audit_log` | Kategorien `auth`, `content`, `theme`, `plugin`, `user`, `setting`, `media`, `system`, `security` |
-| Sicherheitsereignisse | `cms_security_log` | Firewall, Anti-Spam |
+| Sicherheitsereignisse | `cms_security_log` | Firewall, Anti-Spam, Formulare, Community; volle IP-Adresse, seit 4.2.17 nach 7 Tagen gelöscht (Regel `security_log`) |
 | PHP-Fehler | `CMS_ERROR_LOG` | per `ini_set('error_log', …)`; der Tageslauf der Datenaufbewahrung benennt eine nicht leere Datei im Log-Verzeichnis in `error-JJJJ-MM-TT.log` um, danach gilt die Frist der Tages-Logdateien (30 Tage) |
 
-Geheimnisse, Tokens und vollständige Inhalte werden nicht protokolliert; Logtexte werden gekürzt und von Steuerzeichen bereinigt.
+Geheimnisse, Tokens und vollständige Inhalte werden nicht protokolliert; Logtexte werden gekürzt und von Steuerzeichen bereinigt. Seit 4.2.20 maskiert `Logger` auch zusammengesetzte Namen (`client_secret=`, `access_token=`, `secret_key=`) und die JSON-Schreibweise (`"client_secret":"…"`). IP-Adressen in Meldungen der Ratenbegrenzung (Passwort-Reset, E-Mail-Bestätigung, E-Mail-Änderung) werden seit 4.2.15 gekürzt; volle Adressen stehen nur im Sicherheitsprotokoll und im Audit-Log. Die Log-Ansicht bleibt seit 4.2.15 auch bei ungültigem UTF-8 und angeschnittenen großen Dateien lesbar.
 
 ### Verwandte Dokumente
 

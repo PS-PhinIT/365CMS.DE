@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Mail & Azure OAuth2
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 > **Route:** `/admin/mail-settings` (Tabs `transport`, `azure`, `graph`, `logs`, `queue`) | **Capability:** lesen `manage_settings` oder `manage_system`, schreiben `manage_settings` | **CSRF-Aktion:** `admin_mail_settings`
 
 ## English (summary)
@@ -24,12 +24,14 @@ Outgoing mail is configured at `/admin/mail-settings` (`CMS/admin/mail-settings.
 | Feld | Werte |
 |---|---|
 | Treiber (`driver`) | `mail` (PHP-`mail()`) oder `smtp` |
-| SMTP-Host / Port / Verschlüsselung | z. B. `smtp.office365.com`, 587, `tls` (auch `ssl` oder leer) |
+| SMTP-Host / Port / Verschlüsselung | z. B. `smtp.office365.com`, 587, `tls`. `tls` verlangt STARTTLS und bricht ohne TLS ab, `ssl` verbindet mit implizitem TLS (meist Port 465), leer bedeutet ohne Verschlüsselung und ohne automatisches STARTTLS. Zeitlimit je Verbindung und Lesevorgang 15 s |
 | Authentifizierung (`auth_mode`) | `credentials` (Benutzername + Passwort) oder `oauth2` (Azure OAuth2 / XOAUTH2) |
 | Benutzername / Passwort | Passwort verschlüsselt gespeichert (seit 4.0.0 authentifiziert über `CryptoService`, siehe [../../core/SECURITY.md](../../core/SECURITY.md)); „Passwort löschen“ entfernt es |
 | Absender (`from_email`, `from_name`) | Fallback `SMTP_FROM_EMAIL` / `SMTP_FROM_NAME` aus `config/app.php` |
 
 `send_test_email` verschickt eine Testmail an die angegebene Adresse und zeigt den verwendeten Transport an.
+
+Seit 4.2.16 ist die mitgelieferte `symfony/mailer` auf 8.1.12 aktualisiert: Mit `tls` weicht der Mailer bei abgelehntem `EHLO` nicht mehr auf eine unverschlüsselte Verbindung aus (CVE-2026-133751, CVE-2026-133755).
 
 Ohne gespeicherte Einstellungen gilt: ist `SMTP_HOST` in `config/app.php` gesetzt, wird SMTP verwendet, sonst `mail()`.
 
@@ -56,7 +58,7 @@ Eigene App-Registrierung (Client-Credentials) für Graph-Zugriffe, z. B. durch M
 
 | Option | Standard | Bereich |
 |---|---|---|
-| `queue_enabled` | aus | – |
+| `queue_enabled` | an | – |
 | `queue_batch_size` | 10 | 1–100 |
 | `queue_max_attempts` | 5 | 1–20 |
 | `queue_retry_delay_seconds` | 300 | 60–86400 |
@@ -65,9 +67,10 @@ Eigene App-Registrierung (Client-Credentials) für Graph-Zugriffe, z. B. durch M
 | `queue_rate_limit_per_minute` | 8 | 1–600 |
 
 - **Verarbeitung:** `cron.php --task=mail-queue` (CLI) oder Web-Cron mit Token. Die Seite zeigt die fertige CLI-Zeile und die Web-Cron-URL; als Token-Header wird `X-CMS-Cron-Token` empfohlen. Die Option `regenerate_queue_cron_token` erzeugt beim Speichern (`save_queue`) einen neuen Token.
-- `run_queue_now` verarbeitet fällige Jobs sofort, `release_queue_stale` gibt hängende Jobs (älter als Lock-Timeout) frei; Jobs, die ihre Versuche bereits aufgebraucht haben (der Versand hat den Worker wiederholt abgebrochen), werden dabei endgültig als fehlgeschlagen markiert (`error_category = stale_lock`). Dasselbe geschieht automatisch zu Beginn jedes Queue-Laufs, `enqueue_queue_test` legt eine Test-Mail in die Queue.
-- Fehlgeschlagene Jobs werden mit Fehlerkategorie erneut eingeplant, bis `queue_max_attempts` erreicht ist. Die Wartezeit verdoppelt sich seit 4.2.12 je Versuch, ausgehend von `queue_retry_delay_seconds` (Standard: 300, 600, 1.200, 2.400 s), höchstens ein Tag; eine vom Mailer empfohlene Wartezeit hat Vorrang, die Drosselung des Anbieters wartet fest `throttle_delay_seconds`.
-- **Reihenfolge (seit 4.1.0):** Fällige Jobs aus dem Massenversand (Quellen `newsletter` und `cms-feed-digest`, `MailQueueService::BULK_SOURCES`) werden erst nach allen anderen fälligen Jobs versendet. Passwort-Reset, Registrierung, E-Mail-Änderung und MFA-Hinweise warten so nicht hinter einer laufenden Kampagne; innerhalb jeder Gruppe gilt weiter die Reihenfolge nach Fälligkeit.
+- `run_queue_now` verarbeitet fällige Jobs sofort, `release_queue_stale` gibt hängende Jobs (älter als Lock-Timeout) frei; Jobs, die ihre Versuche bereits aufgebraucht haben (der Versand hat den Worker wiederholt abgebrochen), werden dabei endgültig als fehlgeschlagen markiert (`error_category = stale_lock`). Dasselbe geschieht seit 4.2.20 automatisch zu Beginn jedes Queue-Laufs. `enqueue_queue_test` legt eine Test-Mail in die Queue.
+- Fehlgeschlagene Jobs werden mit Fehlerkategorie erneut eingeplant, bis `queue_max_attempts` erreicht ist. Die Wartezeit verdoppelt sich seit 4.2.12 je Versuch, ausgehend von `queue_retry_delay_seconds` (Standard: 300, 600, 1.200, 2.400 s), höchstens ein Tag; eine vom Mailer empfohlene Wartezeit hat Vorrang, die Drosselung des Anbieters wartet fest `throttle_delay_seconds` und pausiert den Batch.
+- **Mail-Server nicht erreichbar (seit 4.2.12):** Scheitert ein Job an Zeitüberschreitung oder abgelehnter Verbindung (Kategorie `network`), bricht der Batch nach diesem Job ab; die übrigen Jobs bleiben ohne gezählten Versuch fällig und laufen im nächsten Durchgang.
+- **Reihenfolge (seit 4.1.0):** Fällige Jobs aus dem Massenversand (Quellen `newsletter`, `cms-feed-digest` und seit 4.2.11 `community`, `MailQueueService::BULK_SOURCES`) werden erst nach allen anderen fälligen Jobs versendet. Passwort-Reset, Registrierung, E-Mail-Änderung und MFA-Hinweise warten so nicht hinter einer laufenden Kampagne; innerhalb jeder Gruppe gilt weiter die Reihenfolge nach Fälligkeit.
 - **Aufbewahrung (seit 4.1.0):** Versendete und endgültig fehlgeschlagene Jobs werden nach 30 Tagen gelöscht (Regel `mail_queue`), Einträge des Mail-Protokolls nach 90 Tagen (Regel `mail_log`); offene Jobs bleiben. Fristen über den Filter `cms_mail_retention_days`, Übersicht unter Recht → Löschfristen.
 - **Cron-Sperre (seit 4.1.0):** Die Queue hat eine eigene Sperre (`cache/.cron-mail.lock`). Läuft gerade eine lange stündliche oder tägliche Aufgabe (`cache/.cron-run.lock`), verarbeitet ein Aufruf mit `task=mail-queue` oder `task=all` trotzdem die Queue und überspringt den Rest.
 

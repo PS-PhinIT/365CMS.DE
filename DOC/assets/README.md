@@ -1,5 +1,5 @@
 # 365CMS Asset-Dokumentation
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Aktuell | **Update:** 2026-11-23
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Aktuell | **Update:** 2026-11-23
 
 ## Inhaltsverzeichnis
 - <a>Tabellarische Übersicht</a>
@@ -64,7 +64,7 @@ Hinweise zum Abgleich:
 - Die Symfony-Contracts werden aus dem Sammel-Repo `symfony/contracts` übernommen (Unterordner `Deprecation`, `EventDispatcher`, `HttpClient`, `Service`, `Translation`).
 - `psr/simple-cache` wird nur von `ldaprecord` benötigt und fehlte bisher in den Listen.
 - `symfony/polyfill-ctype` und `symfony/property-access` haben keinen eigenen Split-Tag für jeden Monorepo-Stand: maßgeblich ist der letzte Tag, in dem sich die Komponente geändert hat (`1.37.0` bzw. `8.1.4`), auch wenn die Dateien aus `polyfill-1.43.0.zip` bzw. `symfony-8.1.8.zip` stammen.
-- `melbahja/seo` ist Stand `3.0.3` mit fünf lokal angepassten Dateien (`src/Utils/Utils.php`, `src/Utils/HttpClient.php` – ohne `curl_close()`, seit PHP 8.5 veraltet –, `src/Sitemap/LinksBuilder.php`, `src/Sitemap/IndexBuilder.php`, `src/Interfaces/SitemapBuilderInterface.php`); `lbuchs/webauthn` 2.2.0 ist in `WebAuthn.php` lokal angepasst (`_checkOrigin()` nur exakte RP-ID oder Subdomain, ohne `curl_close()`; Release-Prüfung 4.1.0, SEC-410-17/FUN-410-40); `poliander/cron` 3.3.1 ist ebenfalls lokal angepasst (`CronExpression.php`).
+- `melbahja/seo` ist Stand `3.0.3` mit fünf lokal angepassten Dateien (`src/Utils/Utils.php`, `src/Utils/HttpClient.php` (ohne `curl_close()`, seit PHP 8.5 veraltet), `src/Sitemap/LinksBuilder.php`, `src/Sitemap/IndexBuilder.php`, `src/Interfaces/SitemapBuilderInterface.php`); `lbuchs/webauthn` 2.2.0 ist in `WebAuthn.php` lokal angepasst (`_checkOrigin()` nur exakte RP-ID oder Subdomain, ohne `curl_close()`; Release-Prüfung 4.1.0, SEC-410-17/FUN-410-40); `poliander/cron` 3.3.1 ist ebenfalls lokal angepasst (`CronExpression.php`).
 - `@tabler/core` 1.6.1 enthält in `tabler.min.js` Bootstrap `5.3.8` und `@popperjs/core` `2.11.8`; beide werden in `.github/deps/package.json` mitgeführt.
 - `league/commonmark` und seine vier Abhängigkeiten liegen nicht als Ordnerkopie vor, sondern als **eine gescopte Datei** `CMS/assets/commonmark/commonmark.php` (Namensraum `CMS\Vendor\…`, nur die transitiv benötigten 240 von 375 Dateien, Kommentare entfernt). Die Zeilen oben nennen deshalb dieselbe Datei; Bau, Prüfsummen und Lizenzen stehen in [commonmark/README.md](commonmark/README.md). `symfony/polyfill-php80` ist per `replace` ausgeblendet (PHP ≥ 8.4), `symfony/deprecation-contracts` deckt `symfony/contracts` ab, `psr/event-dispatcher` liegt schon unter `CMS/assets/psr/`.
 
@@ -300,7 +300,7 @@ Abgleich mit `CMS/assets/`, `CMS/assets/autoload.php` und `CMS/core/VendorRegist
 | `twofactorauth` + `bacon-qr-code` | 3.0.3 / 3.1.1 | `Auth/MFA/TotpAdapter.php` |
 | `webauthn` | 2.2.0 | `Auth/Passkey/WebAuthnAdapter.php` |
 | `ldaprecord` | 4.0.8 | `Auth/LDAP/LdapAuthProvider.php` |
-| `php-jwt` | 7.2.1 | `Services/JwtService.php` (von keiner Core-Route genutzt) |
+| `php-jwt` | 7.2.1 | `Services/JwtService.php` (Bearer-Anmeldung für `/api/*` über `POST /api/v1/auth/token`, nur mit `JWT_SECRET`) |
 | `melbahja-seo` | 3.0.3 (5 Dateien lokal angepasst) | `SeoSchemaRenderer`, `SitemapService`, `IndexingService`, SEO-Suite |
 | `mailer` / `mime` | 8.1.12 / 8.1.10 | `MailService` |
 | `translation` / `yaml` | 8.1.5 / 8.1.11 | `TranslationService` (Kataloge `CMS/lang/*.yaml`) |

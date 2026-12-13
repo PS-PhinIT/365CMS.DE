@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Dateistruktur
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 
 ## English (summary)
 
@@ -22,7 +22,7 @@ CMS/admin/
 │   ├── pages/  plugins/  posts/  reusable-blocks/  security/  seo/  settings/  subscriptions/
 │   └── system/  tables/  themes/  toc/  trash/  users/
 ├── partials/                  # header.php, sidebar.php, topbar.php, footer.php,
-│                              # section-page-shell.php, redirect-alias-shell.php,
+│                              # sidebar-nav.php, section-page-shell.php, redirect-alias-shell.php,
 │                              # post-action-shell.php, editorjs-inline-boot.php,
 │                              # plugin-workspace.php (Plugin-Layout-Vertrag, siehe ../plugins/PLUGIN-DEVELOPMENT.md)
 ├── settings-tabs/             # Erweiterungs-Tabs von /admin/settings: admin-menu.php, feeds.php, security.php, sso.php (Entra ID)
@@ -44,7 +44,7 @@ CMS/admin/
 
 | Datei | Zweck |
 |---|---|
-| `design-settings.php`, `theme-settings.php`, `privacy-requests.php`, `deletion-requests.php`, `support.php`, `system-info.php` | Weiterleitungen über `redirect-alias-shell.php` |
+| `design-settings.php`, `theme-settings.php`, `privacy-requests.php`, `deletion-requests.php`, `support.php`, `system-info.php`, `cms-logs.php` (→ `/admin/logs`) | Weiterleitungen über `redirect-alias-shell.php`; `member-dashboard.php` leitet alte `?section=`-Aufrufe auf die Unterseiten um |
 | `ai-translate-editorjs.php`, `ai-generate-seo-metadata.php` | JSON-Endpunkte für den Editor |
 | `admin-ui.php` | JSON-Endpunkt der Admin-Shell (`/admin/admin-ui`): Sidebar-Präferenzen, Site-Wechsel, Systemhinweise |
 | `post-editor-api.php` | JSON-Endpunkt des Beitragseditors (`/admin/post-editor-api`): Autosave, Revisionen, Vergleich, Wiederherstellen |

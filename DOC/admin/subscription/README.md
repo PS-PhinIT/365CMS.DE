@@ -1,10 +1,10 @@
 # 365CMS Projektdokumentation | Admin: Aboverwaltung
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 
 ## English (summary)
 
-This folder documents the admin area **Subscriptions** (*Aboverwaltung*): packages, orders/assignments and global subscription settings. All pages require `manage_settings` and the corresponding core modules (see [SUBSCRIPTION-SYSTEM.md](SUBSCRIPTION-SYSTEM.md)).
+This folder documents the admin area **Subscriptions** (*Aboverwaltung*): packages, orders/assignments, payments (Stripe, Mollie), invoices and global subscription settings. Packages, orders and settings require `manage_settings`, payments `payments.manage` and invoices `invoices.view`; all pages also need the corresponding core modules (see [SUBSCRIPTION-SYSTEM.md](SUBSCRIPTION-SYSTEM.md)).
 
 ## Deutsch
 

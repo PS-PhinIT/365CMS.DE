@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Theme-Entwicklung: Leitfaden Schritt für Schritt
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable | **Referenz-Theme:** `cms-default` 1.1.0
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable | **Referenz-Theme:** `cms-default` 1.1.1
 
 ## English (summary)
 
@@ -47,7 +47,7 @@ So läuft ein Aufruf von z. B. `/ueber-uns` ab. Die Hooks in der rechten Spalte 
 | 4 | Core ist bereit | `cms_init`, danach `cms_init_web` |
 | 5 | Routen festlegen und die Adresse auflösen | `cms_before_route`, `register_routes` |
 | 6 | Daten laden und `ThemeManager::render('<vorlage>', $daten)` aufrufen | Filter `template_name` (Vorlage umleiten) |
-| 7 | Rahmen und Vorlage ausgeben (siehe unten) | `before_render`, `before_header`, `head`, `after_header`, `before_footer`, `body_end`, `after_render` |
+| 7 | Rahmen und Vorlage ausgeben (siehe unten) | `before_render`, `before_header`, `head`, `body_start`, `after_header`, `before_footer`, `body_end`, `after_render` |
 | 8 | Antwort fertig | `cms_after_route` |
 
 Schritt 7 im Detail:
@@ -55,7 +55,7 @@ Schritt 7 im Detail:
 ```text
 before_render
   before_header
-    header.php          ← muss im <head> Hooks::doAction('head') aufrufen
+    header.php          ← muss im <head> Hooks::doAction('head') aufrufen, direkt nach <body> Hooks::doAction('body_start')
   after_header
   <vorlage>.php         ← bzw. index.php, wenn die Vorlage fehlt; Daten liegen als Variablen bereit
   footer.php            ← muss vor </body> Hooks::doAction('before_footer') und Hooks::doAction('body_end') aufrufen
@@ -64,7 +64,7 @@ after_render
 
 Wichtig:
 
-- **Vorlagen rufen den Rahmen nie selbst auf.** Kein `include 'header.php'` in `page.php` – der Core macht das, sonst erscheint der Kopf doppelt.
+- **Vorlagen rufen den Rahmen nie selbst auf.** Kein `include 'header.php'` in `page.php`; das macht der Core, sonst erscheint der Kopf doppelt.
 - `before_footer` und `body_end` laufen je Anfrage **nur einmal**, auch wenn sie mehrfach aufgerufen werden.
 - Code in `functions.php` läuft bei **jeder** Frontend-Anfrage. Schwere Arbeit (Dateien schreiben, externe Abrufe) gehört nicht dorthin.
 
@@ -156,6 +156,7 @@ $menu = \CMS\ThemeManager::instance()->getMenu('primary');
     <?php \CMS\Hooks::doAction('head'); ?>
 </head>
 <body>
+<?php \CMS\Hooks::doAction('body_start'); ?>
 <div class="site">
 <header>
     <a href="/"><?= htmlspecialchars($siteTitle, ENT_QUOTES, 'UTF-8') ?></a>
@@ -220,9 +221,10 @@ Wer diese Regeln kennt, spart sich die häufigsten Fehlersuchen.
 - Inline-`<script>` und `<style>` **ohne** Nonce. Mit Nonce: `<script <?= \CMS\Security::instance()->nonceAttr() ?>>…</script>`.
 - Ereignis-Attribute wie `onclick="…"`, `onload="…"`, `onsubmit="…"`.
 - Links mit `javascript:`, `eval()` und `new Function()`.
-- Skripte und Schriften fremder Domains, solange sie nicht freigegeben sind (Hook `cms_csp_prepare` mit `Security::allowCspSources()`) und – bei Diensten wie YouTube oder Karten – die Einwilligung fehlt.
+- Skripte und Schriften fremder Domains, solange sie nicht freigegeben sind (Hook `cms_csp_prepare` mit `Security::allowCspSources()`) und bei Diensten wie YouTube oder Karten die Einwilligung fehlt.
+- `style="…"`-Attribute (`style-src` ohne `'unsafe-inline'`).
 
-`style="…"`-Attribute schreibt der Core automatisch in Klassen mit Nonce um; sie funktionieren also, sind aber nicht schön. JavaScript gehört in eigene Dateien unter `js/` und wird über `data-…`-Attribute an das HTML gebunden.
+Keine Inline-Styles verwenden. Der Core schreibt `style`-Attribute einer vollständigen HTML-Seite zwar in Klassen mit Nonce um, aber nicht in AJAX-Antworten und nicht, wenn JavaScript sie setzt; dann bleiben sie blockiert. Gestaltung gehört in `style.css` (Klassen, CSS-Variablen), dynamische Werte kommen als `data-…`-Attribut ins HTML und werden im Skript per `element.style.setProperty()` gesetzt. JavaScript gehört in eigene Dateien unter `js/` und wird über `data-…`-Attribute an das HTML gebunden.
 
 **Ausgaben maskieren.** Jeder Wert, der nicht vom Core als HTML geliefert wird, geht durch `htmlspecialchars($wert, ENT_QUOTES, 'UTF-8')` (oder `esc_html()`, `esc_attr()`, `esc_url()`). Bereits bereinigt sind nur `$page['content']` und der Inhalt von `$post`.
 
@@ -267,7 +269,8 @@ Welche Variablen jede Vorlage bekommt, steht vollständig in [THEME-DEVELOPMENT.
 | Nach dem Aktivieren erscheint wieder das Standard-Theme | Sicherheitsscan oder Fehler in `functions.php` (Abschnitt 6) | Protokoll unter `/admin/cms-logs`, Kanal `theme`; verbotenen Bezeichner umbenennen bzw. Fehler beheben |
 | Kopf oder Fuß erscheinen doppelt | Vorlage bindet `header.php`/`footer.php` selbst ein | Einbindung aus der Vorlage entfernen |
 | Skript läuft nicht, Konsole meldet CSP | Inline-Skript ohne Nonce oder `onclick=` | Code in eine Datei unter `js/` verschieben oder Nonce setzen |
-| Cookie-Banner, SEO-Tags oder Statistik fehlen | `head` oder `body_end` wird nicht ausgelöst | `Hooks::doAction('head')` im `<head>`, `before_footer` und `body_end` vor `</body>` |
+| Cookie-Banner, SEO-Tags, Statistik oder die Gestaltung von Editor.js-Blöcken (Zeitleiste, Vorfallsanzeige) fehlen | `head` oder `body_end` wird nicht ausgelöst | `Hooks::doAction('head')` im `<head>`, `before_footer` und `body_end` vor `</body>` |
+| Layout fehlt, Konsole meldet `style-src-attr` | `style`-Attribut im eigenen Markup oder per JavaScript gesetzt | Klasse im Stylesheet; dynamische Werte per `element.style.setProperty()` |
 | Formular liefert 403 | CSRF-Token fehlt | verstecktes Feld `csrf_token` mit Token der Aktion `form_guard` |
 | Änderung an PHP-Datei wirkt nicht | OPcache | `/admin/performance-cache` → OPcache leeren |
 | Bildregeln wie `figure > img` greifen nicht | Bilder stehen in `<picture>` | Nachfahren-Selektor `figure img` verwenden |

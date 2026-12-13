@@ -1,0 +1,137 @@
+From d13a43b9c729b784216e5a97722acccc76e7d7c9 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 13 Dec 2026 16:05:52 +0000
+Subject: [PATCH] =?UTF-8?q?cms-themedemo=201.0.1:=20mit=20365CMS=204.2.24?=
+ =?UTF-8?q?=20gepr=C3=BCft?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+tested/tested_up_to 4.2.24, Changelog und README auf Stand 4.2,
+Kompatibilitätsliste ergänzt.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01EhWXsZLYiPhVVWHVMxkpTc
+---
+ DOC/PLUGINS-V4.2-KOMPATIBILITAET-2026-12-13.md |  2 +-
+ cms-themedemo/CHANGELOG.md                     |  5 +++++
+ cms-themedemo/README.md                        |  2 +-
+ cms-themedemo/cms-themedemo.php                |  4 ++--
+ cms-themedemo/includes/class-switcher.php      |  2 +-
+ cms-themedemo/update.json                      | 18 +++++++++++++-----
+ 6 files changed, 23 insertions(+), 10 deletions(-)
+
+diff --git a/DOC/PLUGINS-V4.2-KOMPATIBILITAET-2026-12-13.md b/DOC/PLUGINS-V4.2-KOMPATIBILITAET-2026-12-13.md
+index a7b2559..25a4f8b 100644
+--- a/DOC/PLUGINS-V4.2-KOMPATIBILITAET-2026-12-13.md
++++ b/DOC/PLUGINS-V4.2-KOMPATIBILITAET-2026-12-13.md
+@@ -20,7 +20,7 @@ Alle 13 Plugins laufen unter 365CMS 4.2.x. Sie nutzen nur Klassen, Methoden, Fun
+ | `cms-m365price-tracker` | 1.4.0 | kompatibel | `requires_cms` ergänzt, `tested` 4.2.0 |
+ | `cms-m365toolkit` | 2.0.0 | kompatibel | `tested` 4.2.0 |
+ | `cms-marketplace` | 3.6.2 → **3.7.0** | kompatibel nach Korrektur | CMS-Pakete wie im Core-Updater prüfen, Core-Feed, `integrated_in_core`, Feed-Adressen-Check, Index ohne `manifest`, Seed-Katalog (siehe unten) |
+-| `cms-themedemo` | 1.0.0 | kompatibel | `tested`/`tested_up_to` 4.2.0 (bisher 4.1.0) |
++| `cms-themedemo` | 1.0.0 → **1.0.1** | kompatibel | `tested`/`tested_up_to` 4.2.0 (bisher 4.1.0); am 13.12.2026 erneut gegen 4.2.23 geprüft, 1.0.1 mit `tested_up_to` 4.2.24 |
+ 
+ `Requires CMS` bleibt überall 4.0.0: Kein Plugin braucht eine Schnittstelle, die es erst ab 4.1 oder 4.2 gibt. Die Plugins ohne Code-Änderung behalten ihre Versionsnummer; geändert sind dort nur die Angaben in `update.json`.
+ 
+diff --git a/cms-themedemo/CHANGELOG.md b/cms-themedemo/CHANGELOG.md
+index 8a2fe68..01af15b 100644
+--- a/cms-themedemo/CHANGELOG.md
++++ b/cms-themedemo/CHANGELOG.md
+@@ -1,5 +1,10 @@
+ # Theme-Demo-Leiste – Changelog
+ 
++## 1.0.1 – 2026-12-13
++
++- Mit 365CMS 4.2.24 geprüft (Funktionsstand 4.2.23). Die Eigenschaften `activeTheme`, `themePath` und `loadedThemeSlug` sowie die Methoden `healthCheckTheme()` und `hasUnsafeCode()` des `ThemeManager` gibt es unverändert; `loadTheme()` lädt ein Theme weiter in derselben Reihenfolge wie das Plugin (ThemeCustomizer, Gefahrenscan, `require`, Hook `theme_loaded`).
++- `tested` und `tested_up_to` auf 4.2.24, README auf Stand 4.2.
++
+ ## 1.0.0 – 2026-11-18
+ 
+ - Erste Version (nicht öffentlich, PhinIT-Plugins): Leiste oben auf der Startseite, über die Besucher zwischen dem Standard-Theme der Website und freigegebenen weiteren Themes wechseln. Auswahlliste, Pfeile zum Durchblättern, „Zurück zum Standard“; im Demo auf allen Seiten.
+diff --git a/cms-themedemo/README.md b/cms-themedemo/README.md
+index b24faee..776e7b3 100644
+--- a/cms-themedemo/README.md
++++ b/cms-themedemo/README.md
+@@ -1,6 +1,6 @@
+ # Theme-Demo-Leiste (`cms-themedemo`)
+ 
+-Nicht öffentliches PhinIT-Plugin für 365CMS 4.x. Ist es aktiv, steht auf der Startseite oben eine Leiste, über die Besucher zwischen dem Standard-Theme der Website und freigegebenen weiteren Themes wechseln. Der Wechsel gilt nur für den jeweiligen Besucher. Das aktive Theme der Website (Option `active_theme`) wird nie geändert.
++Nicht öffentliches PhinIT-Plugin für 365CMS 4.x (geprüft bis 4.2.24, Version 1.0.1). Ist es aktiv, steht auf der Startseite oben eine Leiste, über die Besucher zwischen dem Standard-Theme der Website und freigegebenen weiteren Themes wechseln. Der Wechsel gilt nur für den jeweiligen Besucher. Das aktive Theme der Website (Option `active_theme`) wird nie geändert.
+ 
+ Admin: **PHINIT | Theme-Demo** (Übersicht, Einstellungen).
+ 
+diff --git a/cms-themedemo/cms-themedemo.php b/cms-themedemo/cms-themedemo.php
+index 6a2b08b..afda307 100644
+--- a/cms-themedemo/cms-themedemo.php
++++ b/cms-themedemo/cms-themedemo.php
+@@ -2,7 +2,7 @@
+ /**
+  * Plugin Name: Theme-Demo-Leiste
+  * Description: Blendet auf der Startseite oben eine Leiste ein, in der Besucher zwischen dem Standard-Theme der Website und den übrigen installierten Themes als Demo wechseln können. Der Wechsel gilt nur für den jeweiligen Besucher (Cookie), das aktive Theme der Website bleibt unverändert.
+- * Version: 1.0.0
++ * Version: 1.0.1
+  * Author: 365 Network
+  * Author URI: https://365network.de
+  * Requires CMS: 4.0.0
+@@ -20,7 +20,7 @@ if (!defined('ABSPATH')) {
+     exit;
+ }
+ 
+-defined('CMS_THEMEDEMO_VERSION') || define('CMS_THEMEDEMO_VERSION', '1.0.0');
++defined('CMS_THEMEDEMO_VERSION') || define('CMS_THEMEDEMO_VERSION', '1.0.1');
+ defined('CMS_THEMEDEMO_PLUGIN_DIR') || define('CMS_THEMEDEMO_PLUGIN_DIR', dirname(__FILE__) . '/');
+ defined('CMS_THEMEDEMO_PLUGIN_URL') || define('CMS_THEMEDEMO_PLUGIN_URL', '/plugins/cms-themedemo/');
+ 
+diff --git a/cms-themedemo/includes/class-switcher.php b/cms-themedemo/includes/class-switcher.php
+index 58c00d0..9ff21f4 100644
+--- a/cms-themedemo/includes/class-switcher.php
++++ b/cms-themedemo/includes/class-switcher.php
+@@ -34,7 +34,7 @@ final class CMS_ThemeDemo_Switcher
+     public const COOKIE = 'cms_theme_demo';
+     public const PARAM = 'cms_theme_demo';
+ 
+-    /** Rückfall, falls ThemeManager::hasUnsafeCode() nicht aufrufbar ist (gleiche Liste wie Core 4.1). */
++    /** Rückfall, falls ThemeManager::hasUnsafeCode() nicht aufrufbar ist (gleiche Liste wie Core 4.2). */
+     private const FALLBACK_UNSAFE_NAMES = ['eval', 'exec', 'system', 'shell_exec', 'passthru', 'proc_open', 'popen', 'base64_decode'];
+ 
+     private static bool $booted = false;
+diff --git a/cms-themedemo/update.json b/cms-themedemo/update.json
+index f8c2e92..1826f8e 100644
+--- a/cms-themedemo/update.json
++++ b/cms-themedemo/update.json
+@@ -1,18 +1,26 @@
+ {
+   "name": "Theme-Demo-Leiste",
+   "slug": "cms-themedemo",
+-  "version": "1.0.0",
++  "version": "1.0.1",
+   "author": "365 Network",
+   "description": "Leiste oben auf der Startseite, über die Besucher zwischen dem Standard-Theme der Website und freigegebenen weiteren Themes als Demo wechseln. Der Wechsel gilt nur für den jeweiligen Besucher (Cookie); das aktive Theme der Website wird nie geändert. Nicht öffentlich.",
+   "requires": "4.0.0",
+   "requires_cms": "4.0.0",
+-  "tested_up_to": "4.2.0",
+-  "tested": "4.2.0",
++  "tested_up_to": "4.2.24",
++  "tested": "4.2.24",
+   "php_min": "8.4.1",
+   "requires_php": "8.4.1",
+-  "release_date": "2026-11-18",
+-  "last_updated": "2026-11-18",
++  "release_date": "2026-12-13",
++  "last_updated": "2026-12-13",
+   "changelog": [
++    {
++      "version": "1.0.1",
++      "date": "2026-12-13",
++      "changes": [
++        "Mit 365CMS 4.2.24 geprüft (Funktionsstand 4.2.23): Eigenschaften und Methoden des ThemeManager, die das Plugin per Reflection nutzt, sind unverändert vorhanden; der Ablauf von loadTheme() entspricht weiter dem des Plugins.",
++        "tested und tested_up_to auf 4.2.24; README auf Stand 4.2."
++      ]
++    },
+     {
+       "version": "1.0.0",
+       "date": "2026-11-18",
+-- 
+2.43.0
+

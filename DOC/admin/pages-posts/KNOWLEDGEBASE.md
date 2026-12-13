@@ -1,6 +1,6 @@
 # 365CMS: Admin: Knowledgebase
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 
 ## English (summary)
 
@@ -28,7 +28,7 @@ Allgemeine Infos · Funktionsweise & technische Details · Vorteile & Nutzen · 
 
 | Tab | Inhalt |
 |---|---|
-| Allgemein | Auto-Verlinkung, Fallback für Themes ohne Filter `content_render`, `nofollow`, neuer Tab, Tooltips, max. Links pro Seite gesamt; Menüpunkt in der Hauptnavigation mit Text DE/EN; Titel und Einleitung von `/kb` und `/glossar` DE/EN; Suchfeld, Kategorien-Seitenleiste, Fokusbegriffe auf Karten, verwandte Einträge, Zahl verwandter Beiträge |
+| Allgemein | Auto-Verlinkung, Fallback für Themes ohne Filter `content_render`, `nofollow`, neuer Tab, Tooltips, max. Links pro Seite gesamt; Menüpunkt in der Hauptnavigation mit Text DE/EN; Titel und Einleitung von `/kb` und `/glossar` DE/EN; Suchfeld, Kategorien-Seitenleiste, Fokusbegriffe auf Karten, verwandte Einträge, Zahl verwandter Beiträge; „Strukturierte Daten (JSON-LD) für Einträge ausgeben“ (`enable_structured_data`, Standard an, Schalter seit 4.2.13) |
 | Design | Inhalts- und Seitenleistenbreite, Eckenradius, Farben (Akzent, Hover, Fläche, Rahmen, Tooltip), Übersichtsseite (Kopfbereich, Spalten, Karten-Stil, Kurztext-Zeilen, Karten-Hintergrund, Akzentleiste), Eintragsseite (Kopfbereich, Bereichsdarstellung und -hintergrund, Einfärbung, Icons, Seitenleiste: Stil, Position, Hintergrund, mitlaufend); Vorschau aktualisiert sich beim Ändern |
 | Import | Mitgelieferte CSV-Pakete (`core/Services/Knowledgebase/csv/*_Glossar.csv`) einzeln oder alle importieren; Abgleich über den Slug, im Editor ergänzte Inhalte bleiben erhalten. Beispiel-CSV mit allen Feldern herunterladen (`?download=csv-template`) |
 | System | Schema-Version, Adressen, letzter CSV-Import; Hardreset (alle Einträge endgültig löschen, auch im Papierkorb) wahlweise mit anschließendem Neuimport aller Pakete: jeweils mit Rückfrage |
@@ -43,7 +43,7 @@ Je Formular werden nur die Felder des jeweiligen Tabs gespeichert.
 
 ### Öffentliche Seiten und Theme-Overrides
 
-`/kb` (Übersicht mit Suche und Kategorien), `/kb/<slug>` (Eintrag mit Bereichen, verwandten Einträgen und Beiträgen, JSON-LD), `/glossar` (A–Z), `/glossar-sitemap.xml`; jeweils auch unter `/en/…`. Vorlagen `views/knowledgebase/archive.php` und `single.php`; ein Theme überschreibt sie mit `themes/<theme>/knowledgebase/<vorlage>.php`. Stylesheets und Tooltip-Skript werden nur auf Seiten geladen, die sie brauchen.
+`/kb` (Übersicht mit Suche und Kategorien), `/kb/<slug>` (Eintrag mit Bereichen, verwandten Einträgen und Beiträgen, JSON-LD, sofern `enable_structured_data` an ist), `/glossar` (A–Z), `/glossar-sitemap.xml`; jeweils auch unter `/en/…`. Vorlagen `views/knowledgebase/archive.php` und `single.php`; ein Theme überschreibt sie mit `themes/<theme>/knowledgebase/<vorlage>.php`. Stylesheets und Tooltip-Skript werden nur auf Seiten geladen, die sie brauchen.
 
 ### Gültigkeit: Ablaufdatum und Wiedervorlage
 

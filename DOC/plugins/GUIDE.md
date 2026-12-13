@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | Plugins: Quick Start
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable | **Update:** 2026-11-23
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable | **Update:** 2026-11-23
 > **Kurzbeschreibung:** Beginner-friendly and technical quick start for creating, loading, activating, and maintaining a 365CMS plugin in the current runtime.
 > **Ausführlicher Einstieg auf Deutsch:** [LEITFADEN.md](LEITFADEN.md) (was wo liegt, wann welcher Hook feuert, vollständiges Beispiel-Plugin, Rezepte, häufige Fehler).
 
@@ -134,7 +134,7 @@ At bootstrap, active plugin files are required once and `plugin_loaded` is emitt
 
 - `/admin/plugins` lists installed plugins and accepts the actions `activate`, `deactivate`, and `delete`.
 - `/admin/plugin-marketplace` lists catalog plugins and accepts the action `install`.
-- `/admin/plugins/:plugin/:page` resolves registered plugin menu callbacks and submenu callbacks.
+- `/admin/plugins/:plugin/:page` resolves registered plugin menu callbacks and submenu callbacks; `/admin/plugins/:plugin` opens the plugin's main page.
 
 Admin plugin pages are rendered inside the central shell. The router supports normal requests, AJAX callbacks, stylesheet relocation, unavailable-plugin cards, and exception cards. A plugin callback must not emit a second complete HTML document.
 
@@ -295,7 +295,7 @@ Beim Bootstrap werden aktive Plugin-Dateien einmalig eingebunden und pro Plugin 
 
 - `/admin/plugins` listet installierte Plugins und akzeptiert `activate`, `deactivate` und `delete`.
 - `/admin/plugin-marketplace` listet Katalog-Plugins und akzeptiert `install`.
-- `/admin/plugins/:plugin/:page` löst registrierte Plugin-Menü- und Untermenü-Callbacks auf.
+- `/admin/plugins/:plugin/:page` löst registrierte Plugin-Menü- und Untermenü-Callbacks auf; `/admin/plugins/:plugin` öffnet die Hauptseite des Plugins.
 
 Plugin-Adminseiten werden in der zentralen Shell gerendert. Der Router unterstützt normale Requests, AJAX-Callbacks, das Verschieben von Stylesheets, Karten für nicht verfügbare Plugins und Exception-Karten. Ein Plugin-Callback darf kein zweites vollständiges HTML-Dokument ausgeben.
 
@@ -330,12 +330,12 @@ Prüfen Sie die PHP-Syntax jeder geänderten PHP-Datei, aktivieren Sie das Plugi
 ### Checkliste „Plugin in 10 Minuten“
 
 1. Ordner `CMS/plugins/<slug>/` und Bootstrap `CMS/plugins/<slug>/<slug>.php` anlegen (Dateiname = Ordnername; sonst wird das Plugin beim Laden entfernt).
-2. Header mit `Plugin Name`, `Version`, `Description`, `Author`, optional `Requires CMS` / `Requires PHP` ergänzen.
+2. Header mit `Plugin Name`, `Version`, `Description`, `Author`, optional `Requires CMS` und `Requires Plugins` ergänzen (eine Zeile `Requires PHP` wertet der `PluginManager` nicht aus; die PHP-Mindestversion gibt der Core vor).
 3. Direktaufruf-Schutz `if (!defined('ABSPATH')) { exit; }` an den Anfang setzen.
 4. Hooks registrieren (`add_action`, `add_filter`, `CMS\Hooks::addAction`): keine Ausgabe beim Laden.
 5. Optional Lifecycle-Callbacks `<slug_mit_unterstrichen>_activate()`, `_deactivate()`, `_uninstall()` definieren (z. B. `hello_world_activate`).
 6. Unter `/admin/plugins` aktivieren; vorher prüft der Sicherheits-Scan den Code auf `eval`, `exec`, `shell_exec`, `system`, `passthru`, `popen`, `proc_open`, `pcntl_exec`.
-7. Fehler beim Laden (fehlende Datei, Exception) werden geloggt, auditiert und das Plugin aus der aktiven Liste entfernt, im Audit-Log unter `/admin/cms-logs` nachsehen.
+7. Fehler beim Laden (fehlende Datei, Exception) werden geloggt, auditiert und das Plugin aus der aktiven Liste entfernt; im Audit-Log unter `/admin/cms-logs` nachsehen.
 
 ### Was der Quick Start nicht abdeckt
 

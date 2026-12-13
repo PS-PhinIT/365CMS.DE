@@ -1,10 +1,10 @@
 # 365CMS Projektdokumentation | Admin: API, AJAX und JSON-Endpunkte
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 
 ## English (summary)
 
-Admin screens are classic server-rendered forms (Post/Redirect/Get). Asynchronous calls use a small set of JSON endpoints: the REST-style routes of `CMS/core/Routing/ApiRouter.php` (`/api/v1/…`, `/api/upload`, `/api/media`), the protected AI endpoints under `/admin/ai-*`, the admin shell endpoint `/admin/admin-ui` (sidebar preferences, site switch, system notices) and the post editor endpoint `/admin/post-editor-api` (autosave, revisions) added in 4.0.0, plugin AJAX calls to `/admin/plugins/<plugin>/<page>` and a few module-specific AJAX actions (media processing jobs, dashboard preferences). All of them rely on the session login, server-side capability checks and CSRF tokens; JavaScript is never an authorization boundary. A Bearer/JWT login for the API is prepared (`JwtService`) but not wired into the routes in 3.5.0.
+Admin screens are classic server-rendered forms (Post/Redirect/Get). Asynchronous calls use a small set of JSON endpoints: the REST-style routes of `CMS/core/Routing/ApiRouter.php` (`/api/v1/…`, `/api/upload`, `/api/media`), the protected AI endpoints under `/admin/ai-*`, the admin shell endpoint `/admin/admin-ui` (sidebar preferences, site switch, system notices) and the post editor endpoint `/admin/post-editor-api` (autosave, revisions) added in 4.0.0, plugin AJAX calls to `/admin/plugins/<plugin>/<page>` and a few module-specific AJAX actions (media processing jobs, dashboard preferences). All of them rely on the session login, server-side capability checks and CSRF tokens; JavaScript is never an authorization boundary. API clients can optionally authenticate with `Authorization: Bearer <JWT>` when `JWT_SECRET` (at least 32 characters) is set; tokens are issued only to a logged-in session (`POST /api/v1/auth/token`, renewal via `POST /api/v1/auth/refresh`), see [../core/API-REFERENCE.md](../core/API-REFERENCE.md).
 
 ## Deutsch
 
@@ -12,7 +12,7 @@ Admin screens are classic server-rendered forms (Post/Redirect/Get). Asynchronou
 
 | Methode & Pfad | Zugriff | Zweck |
 |---|---|---|
-| `GET /api/v1/status` | öffentlich | `{"status":"ok","version":"3.5.0"}` |
+| `GET /api/v1/status` | öffentlich | `{"status":"ok"}`; die genaue Version (`"version"`) nur für angemeldete Administratoren |
 | `GET /api/v1/pages` | angemeldet | Seitenliste/Suche (`CMS\Api`, Rate-Limit 60 Anfragen/60 s je IP) |
 | `GET /api/v1/pages/:slug` | angemeldet | einzelne Seite |
 | `POST /api/v1/analytics/web-vitals` | gleiche Herkunft | Core-Web-Vitals-Messung (Größen- und Rate-Limit, Antwort 204) |
@@ -22,7 +22,8 @@ Admin screens are classic server-rendered forms (Post/Redirect/Get). Asynchronou
 | `GET /api/v1/admin/mail/logs` | Admin + `manage_settings` | Mail-Log: `page`, `limit` (10–200), `search`, `status` |
 | `POST /api/v1/admin/mail/test` | Admin + CSRF `admin_mail_api` | Testmail |
 | `POST /api/v1/admin/graph/test` | Admin + CSRF `admin_mail_api` | Microsoft-Graph-Verbindungstest |
-| `POST /api/upload` | angemeldet + CSRF `media_action` (Feld `csrf_token` oder Header `X-CSRF-Token`) | allgemeiner Datei-Upload (`FileUploadService::handleUploadRequest()`) |
+| `POST /api/upload` | angemeldet + CSRF `media_action` (Feld `csrf_token` oder Header `X-CSRF-Token`) | allgemeiner Datei-Upload (`FileUploadService::handleUploadRequest()`); für Mitglieder mit Speicherkontingent (`CMS_MEMBER_UPLOAD_QUOTA_MB`, Standard 200 MB, [media/MEDIA.md](media/MEDIA.md#upload-prüfung)) |
+| `POST /api/v1/auth/token`, `POST /api/v1/auth/refresh` | angemeldete Session bzw. Refresh-Token, nur mit `JWT_SECRET` | JWT für API-Clients ([../core/API-REFERENCE.md](../core/API-REFERENCE.md)) |
 | `GET\|POST /api/media` | Editor-Token `editorjs_media` | Editor.js-Bild-/Datei-Upload und Medienbibliothek (`EditorJsService::handleMediaApiRequest()`) |
 
 Fehlerantworten sind JSON (`{"error":"…"}`) mit passendem HTTP-Status (401, 403, 404, 413, 422, 429, 500).

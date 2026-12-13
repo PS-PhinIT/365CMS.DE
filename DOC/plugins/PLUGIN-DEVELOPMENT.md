@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Plugin-Entwicklung
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
 > **Kurzbeschreibung:** Complete development reference for 365CMS plugins, covering lifecycle, hooks, admin and member integration, persistence, security, assets, routing, testing, and release quality.
 
 # 365CMS Plugin Development
@@ -34,7 +34,7 @@ Keep the bootstrap small. Load classes from the plugin directory, initialize one
 
 #### User-visible integration
 
-Use `/admin/plugins` to activate or deactivate the plugin. A plugin admin page should be reachable below `/admin/plugins/<plugin>/<page>` after registering a top-level menu and optional submenus. In the admin sidebar every plugin menu becomes one entry in the group **"Plugins"** (sorted alphabetically, between the core groups and "Verwaltung"); registered submenus are nested below it. Since 4.0.0, *Einstellungen › Plugins › Plugin-Zuweisung* controls per site in which admin a plugin's menu entries appear (default: all sites; see [../admin/plugins/PLUGINS.md](../admin/plugins/PLUGINS.md#plugin-zuweisung)). Member features should be exposed through a capability-aware menu item or dashboard widget and should require an authenticated member.
+Use `/admin/plugins` to activate or deactivate the plugin. A plugin admin page should be reachable below `/admin/plugins/<plugin>/<page>` after registering a top-level menu and optional submenus. In the admin sidebar every plugin menu appears in the last section **"Aktive Plugins"** (collapsed by default, sorted alphabetically; see the sidebar rules below); registered submenus are nested below it. Since 4.0.0, *Einstellungen › Plugins › Plugin-Zuweisung* controls per site in which admin a plugin's menu entries appear (default: all sites; see [../admin/plugins/PLUGINS.md](../admin/plugins/PLUGINS.md#plugin-zuweisung)). Member features should be exposed through a capability-aware menu item or dashboard widget and should require an authenticated member.
 
 Use templates for HTML, the central admin shell for admin pages, and plugin-prefixed CSS such as `.my-plugin-card`. Do not use generic classes such as `.card` for plugin-specific styling, inline styles, inline scripts, or unescaped request values.
 
@@ -110,7 +110,7 @@ Sidebar presentation: the registration contract above is unchanged, the hook `cm
 
 #### Unified admin design
 
-The admin router loads `assets/css/admin-plugins.css` after the plugin stylesheets on every plugin page. It styles the shared building blocks inside `.cms-plugin-admin-content` in the flat 365CMS core look: `.admin-page-header` (title, description, `.header-actions`), `.dashboard-grid` with `.stat-card` (`.stat-number`, `.stat-label`), `.admin-card` with `*-panel-header`, info/note/action cards (`*-info-card`, `*-note-card`, `*-action-card` with `__eyebrow`, `__value`, `__title`, `__text`), left sub-navigation, `.users-table` and empty states. Use these classes instead of plugin-specific card, hero or emoji styling; decorative icon tiles are hidden. Icon-only buttons use Tabler icons (`<i class="ti ti-pencil" aria-hidden="true"></i>`) plus a `title`. The top-level menu title follows the pattern `<family> | <name>`: `365CMS | …` for the public plugins (e.g. `365CMS | Kontakt`), `M365 | …` for the M365 plugins by PhinIT and `PHINIT | …` for the other PhinIT plugins. The core sorts plugin menus alphabetically in the **Plugin Extensions** section, so each family stays together; submenus and page titles keep the plain feature name.
+The admin router loads `assets/css/admin-plugins.css` after the plugin stylesheets on every plugin page. It styles the shared building blocks inside `.cms-plugin-admin-content` in the flat 365CMS core look: `.admin-page-header` (title, description, `.header-actions`), `.dashboard-grid` with `.stat-card` (`.stat-number`, `.stat-label`), `.admin-card` with `*-panel-header`, info/note/action cards (`*-info-card`, `*-note-card`, `*-action-card` with `__eyebrow`, `__value`, `__title`, `__text`), left sub-navigation, `.users-table` and empty states. Use these classes instead of plugin-specific card, hero or emoji styling; decorative icon tiles are hidden. Icon-only buttons use Tabler icons (`<i class="ti ti-pencil" aria-hidden="true"></i>`) plus a `title`. The top-level menu title follows the pattern `<family> | <name>`: `365CMS | …` for the public plugins (e.g. `365CMS | Kontakt`), `M365 | …` for the M365 plugins by PhinIT and `PHINIT | …` for the other PhinIT plugins. The core sorts plugin menus alphabetically in the section **"Aktive Plugins"**, so each family stays together; submenus and page titles keep the plain feature name.
 
 For path routes (`/admin/plugins/:plugin/:page`) the router sets `$_GET['page']` to the requested page before calling the callback, so dispatchers and the active sidebar entry can rely on it. Pass the active page slug to `renderAdminLayoutStart()`.
 
@@ -142,6 +142,15 @@ Every plugin admin page uses the same two-level structure inside `.cms-plugin-ad
 - **Webhooks.** Custom events: filter `cms_webhook_event` (`['area.action' => 'Label']`) plus `WebhookService::getInstance()->dispatch('area.action', [...])` ([WEBHOOKS.md](../admin/system-settings/WEBHOOKS.md)).
 - **Capabilities.** New: `security.sso`, `posts.publish`, `pages.publish`, `blocks.reusable`, `backups.offsite`, `payments.manage`, `invoices.view`, `webhooks.manage` ([RBAC.md](../admin/users-groups/RBAC.md)).
 - **Markup.** Images in content may be wrapped in `<picture>` (`display: contents`); selectors like `figure > img` no longer match.
+
+#### Changes for plugins in 4.2.x
+
+- **Community module (4.2.0):** events `cms_community_*` (after commit, IDs and status values only), filter `cms_community_can` (may only deny or tighten), `cms_community_spam_check`, `cms_community_render_post`, `cms_community_notification_types`; capabilities `community.*`.
+- **Roles:** `cms_role_renamed` and `cms_role_deleted`; `user_role_changed` now also fires from user management, bulk actions and role management (argument `$source`).
+- **Isolated consumers:** `Hooks::doActionIsolated()` runs every callback separately; role hooks (since 4.2.2) and `cms_cron_hourly`/`cms_cron_daily` (since 4.2.15) use it, so a throwing listener no longer stops the others.
+- **Captcha:** `cms_captcha_field($context, $provider)` plus `CaptchaService::instance()->verify($_POST, $context)` for plugin forms; own providers via `cms_captcha_providers`.
+- **No `admin_ajax_*` hooks:** the core never fires them; register AJAX endpoints through `register_routes` or the plugin admin page.
+- **Member uploads:** `/api/upload` counts against a per-member quota since 4.2.6 (`CMS_MEMBER_UPLOAD_QUOTA_MB`, default 200 MB).
 
 #### Content Security Policy
 
@@ -254,7 +263,7 @@ Halten Sie die Bootstrap-Datei klein. Laden Sie Klassen aus dem Plugin-Ordner, v
 
 #### Sichtbare Integration
 
-Über `/admin/plugins` wird das Plugin aktiviert oder deaktiviert. Eine Plugin-Adminseite liegt nach der Registrierung eines Hauptmenüs und optionaler Untermenüs unter `/admin/plugins/<plugin>/<page>`. In der Admin-Sidebar erscheint jedes Plugin-Hauptmenü als ein Eintrag in der eigenen Gruppe **„Plugins“** (alphabetisch, zwischen den 365CMS-Kerngruppen und „Verwaltung“), registrierte Untermenüs eingerückt darunter; eine Einsortierung zwischen Core-Menüpunkten ist nicht vorgesehen. Seit 4.0.0 legt *Einstellungen › Plugins › Plugin-Zuweisung* je Site fest, in welcher Administration die Menüeinträge eines Plugins erscheinen (Standard: alle Sites; siehe [../admin/plugins/PLUGINS.md](../admin/plugins/PLUGINS.md#plugin-zuweisung)). Member-Funktionen werden über einen berechtigungsgeprüften Menüeintrag oder ein Dashboard-Widget angeboten und verlangen einen angemeldeten Member.
+Über `/admin/plugins` wird das Plugin aktiviert oder deaktiviert. Eine Plugin-Adminseite liegt nach der Registrierung eines Hauptmenüs und optionaler Untermenüs unter `/admin/plugins/<plugin>/<page>`. In der Admin-Sidebar erscheint jedes Plugin-Hauptmenü im letzten Abschnitt **„Aktive Plugins“** (standardmäßig eingeklappt, alphabetisch; Regeln siehe unten), registrierte Untermenüs eingerückt darunter; eine Einsortierung zwischen Core-Menüpunkten legt nur ein Administrator in einem eigenen Layout fest. Seit 4.0.0 legt *Einstellungen › Plugins › Plugin-Zuweisung* je Site fest, in welcher Administration die Menüeinträge eines Plugins erscheinen (Standard: alle Sites; siehe [../admin/plugins/PLUGINS.md](../admin/plugins/PLUGINS.md#plugin-zuweisung)). Member-Funktionen werden über einen berechtigungsgeprüften Menüeintrag oder ein Dashboard-Widget angeboten und verlangen einen angemeldeten Member.
 
 Verwenden Sie Templates für HTML, die zentrale Admin-Shell für Adminseiten und Plugin-Präfixe wie `.my-plugin-card` für CSS. Generische Klassen wie `.card` für Plugin-Styles, Inline-Styles, Inline-Scripts und ungeescapte Request-Werte sind unzulässig.
 
@@ -330,7 +339,7 @@ Darstellung in der Seitenleiste: Der Registrierungsvertrag oben bleibt unveränd
 
 #### Einheitliches Admin-Design
 
-Der AdminRouter lädt auf jeder Plugin-Seite `assets/css/admin-plugins.css` nach den Plugin-Stylesheets. Die Datei gestaltet die gemeinsamen Bausteine innerhalb von `.cms-plugin-admin-content` im flachen Stil der 365CMS-Kernseiten: `.admin-page-header` (Titel, Beschreibung, `.header-actions`), `.dashboard-grid` mit `.stat-card` (`.stat-number`, `.stat-label`), `.admin-card` mit `*-panel-header`, Info-/Hinweis-/Schnellzugriffskarten (`*-info-card`, `*-note-card`, `*-action-card` mit `__eyebrow`, `__value`, `__title`, `__text`), linke Unternavigation, `.users-table` und Leerzustände. Plugins verwenden diese Klassen statt eigener Karten-, Hero- oder Emoji-Gestaltung; dekorative Icon-Kacheln werden ausgeblendet. Reine Icon-Buttons nutzen Tabler-Icons (`<i class="ti ti-pencil" aria-hidden="true"></i>`) plus `title`. Der Hauptmenütitel folgt dem Schema `<Familie> | <Name>`: `365CMS | …` für die öffentlichen Plugins (z. B. `365CMS | Kontakt`), `M365 | …` für die M365-Plugins von PhinIT und `PHINIT | …` für die weiteren PhinIT-Plugins. Der Core sortiert Plugin-Menüs im Abschnitt **„Plugin-Erweiterungen“** alphabetisch, dadurch stehen die Familien zusammen; Untermenüs und Seitentitel behalten den schlichten Funktionsnamen.
+Der AdminRouter lädt auf jeder Plugin-Seite `assets/css/admin-plugins.css` nach den Plugin-Stylesheets. Die Datei gestaltet die gemeinsamen Bausteine innerhalb von `.cms-plugin-admin-content` im flachen Stil der 365CMS-Kernseiten: `.admin-page-header` (Titel, Beschreibung, `.header-actions`), `.dashboard-grid` mit `.stat-card` (`.stat-number`, `.stat-label`), `.admin-card` mit `*-panel-header`, Info-/Hinweis-/Schnellzugriffskarten (`*-info-card`, `*-note-card`, `*-action-card` mit `__eyebrow`, `__value`, `__title`, `__text`), linke Unternavigation, `.users-table` und Leerzustände. Plugins verwenden diese Klassen statt eigener Karten-, Hero- oder Emoji-Gestaltung; dekorative Icon-Kacheln werden ausgeblendet. Reine Icon-Buttons nutzen Tabler-Icons (`<i class="ti ti-pencil" aria-hidden="true"></i>`) plus `title`. Der Hauptmenütitel folgt dem Schema `<Familie> | <Name>`: `365CMS | …` für die öffentlichen Plugins (z. B. `365CMS | Kontakt`), `M365 | …` für die M365-Plugins von PhinIT und `PHINIT | …` für die weiteren PhinIT-Plugins. Der Core sortiert Plugin-Menüs im Abschnitt **„Aktive Plugins“** alphabetisch, dadurch stehen die Familien zusammen; Untermenüs und Seitentitel behalten den schlichten Funktionsnamen.
 
 Bei Pfad-Routen (`/admin/plugins/:plugin/:page`) setzt der Router vor dem Callback `$_GET['page']` auf die angeforderte Seite, sodass Dispatcher und aktive Sidebar-Markierung sich darauf verlassen können. Den aktiven Seiten-Slug an `renderAdminLayoutStart()` übergeben.
 
@@ -385,8 +394,18 @@ echo cms_plugin_workspace_close();
 - **Neue Hooks:** `cms_content_submitted`, `cms_content_approved`, `cms_content_returned`, `cms_content_status_changed`, `cms_content_expired`, `cms_content_review_due`, `cms_reusable_block_saved|deleted|changed`, `cms_media_derivative_created`, `cms_backup_created`, `cms_backup_offsite_uploaded|failed`, `cms_payment_succeeded|failed`, `cms_subscription_renewed|ended`, `cms_sso_login`, `cms_sso_user_provisioned`, `cms_password_changed`; Filter `cms_password_policy`, `cms_mfa_enforcement_required`, `cms_webhook_event`. Signaturen in [HOOKS-REFERENCE.md](../core/HOOKS-REFERENCE.md).
 - **Medien-Verwendung.** Plugins, die Medienverweise speichern, melden einen Extraktor an der Action `cms_register_media_reference_extractors` an (`$index->register(new MeinExtractor())`, Schnittstelle `CMS\Services\Media\MediaReferenceExtractor`), damit die Mediathek „verwendet in …“ zeigt und vor dem Löschen warnt.
 - **Webhooks.** Eigene Ereignisse: Filter `cms_webhook_event` (`['bereich.aktion' => 'Bezeichnung']`) und `WebhookService::getInstance()->dispatch('bereich.aktion', [...])` ([WEBHOOKS.md](../admin/system-settings/WEBHOOKS.md)).
-- **Capabilities.** Neu: `security.sso`, `posts.publish`, `pages.publish`, `blocks.reusable`, `backups.offsite`, `payments.manage`, `webhooks.manage` ([RBAC.md](../admin/users-groups/RBAC.md)).
+- **Capabilities.** Neu: `security.sso`, `posts.publish`, `pages.publish`, `blocks.reusable`, `backups.offsite`, `payments.manage`, `invoices.view`, `webhooks.manage` ([RBAC.md](../admin/users-groups/RBAC.md)).
 - **Markup.** Bilder in Inhalten können in `<picture>` stehen (`display: contents`); Selektoren wie `figure > img` greifen nicht mehr.
+
+#### Änderungen für Plugins in 4.2.x
+
+- **Community-Modul (4.2.0).** Ereignisse `cms_community_*` (nach dem Commit, nur IDs und Statuswerte), Filter `cms_community_can` (darf nur ablehnen oder verschärfen), `cms_community_spam_check`, `cms_community_render_post`, `cms_community_notification_types`; Rechte `community.*` ([HOOKS-REFERENCE.md](../core/HOOKS-REFERENCE.md#community-420), [../member/COMMUNITY.md](../member/COMMUNITY.md)).
+- **Rollen.** `cms_role_renamed` und `cms_role_deleted` melden umbenannte bzw. gelöschte Rollen; `user_role_changed` kommt jetzt auch aus Benutzerverwaltung, Sammelaktion und Rollenverwaltung (Argument `$source`). Wer Rechte an Rollen-Slugs speichert, schreibt sie hier um.
+- **Abgesicherte Verbraucher.** `Hooks::doActionIsolated()` (4.2.0) ruft jeden Callback einzeln abgesichert auf; so laufen die Rollen-Hooks (seit 4.2.2) und seit 4.2.15 `cms_cron_hourly` und `cms_cron_daily`: Ein werfender Listener hält die übrigen nicht mehr auf, der Cron-Lauf gilt dann aber als fehlgeschlagen.
+- **Captcha.** `Security\CaptchaService` mit `cms_captcha_field($kontext, $verfahren)` und `CaptchaService::instance()->verify($_POST, $kontext)` steht auch Plugin-Formularen zur Verfügung; eigene Verfahren über `cms_captcha_providers` ([../admin/security/ANTISPAM.md](../admin/security/ANTISPAM.md)).
+- **Selbstauskunft.** Eigene personenbezogene Daten gehören weiter in `dsgvo_export_data`/`cms_member_export_data` und `dsgvo_delete_data`; die Kern-Tabellen ergänzt seit 4.2.17 `UserDataExporter`.
+- **Keine `admin_ajax_*`-Hooks.** Der Core löst keine Hooks dieses Musters aus (4.2.13 hat solche Registrierungen aus `cms-importer` entfernt). AJAX-Endpunkte registrieren Plugins über `register_routes` oder ihre Admin-Seite.
+- **Mitglieder-Uploads.** Uploads über `/api/upload` zählen seit 4.2.6 gegen ein Kontingent je Mitglied (`CMS_MEMBER_UPLOAD_QUOTA_MB`, Standard 200 MB, `0` = unbegrenzt).
 
 #### Content Security Policy
 

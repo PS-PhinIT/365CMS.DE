@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Performance
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 > **Routen:** `/admin/performance`, `-cache`, `-media`, `-database`, `-settings`, `-sessions` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_performance` | **Core-Modul:** `performance`
 
 ## English (summary)
@@ -32,14 +32,14 @@ All performance screens are rendered by `CMS/admin/performance-page.php` with th
 | `perf_lazy_loading` | an | `loading="lazy"` für Bilder |
 | `perf_lazy_loading_eager_images` | 1 | Anzahl (0–5) der ersten Bilder am Seitenanfang, die sofort geladen werden (Schutz für Hero-/LCP-Bilder) |
 | `perf_minify_css` / `perf_minify_js` | aus | Minifizierte Auslieferung über `AssetOptimizerService` |
-| `perf_webp_uploads` | an | WebP-Variante beim Upload |
+| `perf_webp_uploads` | an | WebP-Variante beim Upload; Spiegel von `auto_webp` der Medien-Einstellungen (`config/media-settings.json`). Seit 4.2.13 zeigt und speichert die Seite den Stand der Medien-Einstellungen; vorher konnte ein älterer Spiegelwert eine Änderung unter *Medien → Einstellungen* zurückschreiben |
 | `perf_strip_exif` | an | Metadaten (EXIF, GPS, XMP, IPTC) beim Upload entfernen; entspricht `strip_exif` der Medien-Einstellungen. Erhaltene Originale werden ohne Bild-Neukodierung bereinigt; ICC und Ausrichtung bleiben. GD-EXIF-Lesen gilt nur für JPEG. Details: [../media/MEDIA.md](../media/MEDIA.md#metadaten-ausrichtung-und-transparenz) |
 | `perf_session_timeout_admin` | 28800 s (8 h) | Session-Lebensdauer für Administratoren |
 | `perf_session_timeout_member` | 2592000 s (30 Tage) | Session-Lebensdauer für Mitglieder |
 
 ### Cache
 
-- `CMS\CacheManager` arbeitet mit Dateicache in `CMS/cache/` und: falls verfügbar, **APCu** als schneller L1-Cache.
+- `CMS\CacheManager` arbeitet mit Dateicache in `CMS/cache/` und, falls verfügbar, **APCu** als schnellem L1-Cache. Seit 4.2.12 schreibt der Dateicache atomar (temporäre Datei, dann `rename()`); unter Last entstehen keine halb geschriebenen Einträge und keine falschen HMAC-Alarme mehr.
 - `clear_all_cache` leert Datei- und APCu-Cache (`CacheManager::clearAll()`); `clear_file_cache` nur die Dateien in `CMS/cache/`.
 - `CacheManager::clear()` (automatisch nach dem Speichern von Inhalten, Admin-Toolbar) und `clearAll()` löschen nur die eigenen Einträge (`<sha512>.cache`) und die APCu-Schlüssel mit Präfix `365cms:`. Schema- und Laufzeit-Flags (`db_*.flag`, `platform_ok_*.flag`), Sperrdateien und Einträge anderer Anwendungen im APCu-Pool bleiben erhalten. Zum erneuten Schema-Abgleich dient weiterhin `SchemaManager::clearFlag()`.
 - `clear_opcache` setzt den PHP-OPcache zurück, `warmup_opcache` kompiliert die meistgenutzten Dateien vor (`OpcacheWarmupService`; wird nach Deployments auch automatisch angestoßen).

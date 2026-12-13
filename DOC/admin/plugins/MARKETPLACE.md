@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Plugin-Marketplace
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 > **Route:** `/admin/plugin-marketplace` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_plugin_mp`
 
 ## English (summary)
@@ -12,7 +12,7 @@ The plugin marketplace (`CMS/admin/plugin-marketplace.php` → `CMS/admin/module
 ### Katalog
 
 - Quelle: `plugin_registry_url` (*Einstellungen → Allgemein → Marketplace & Updates*).
-- Grenzen: Registry max. 1 MB, einzelne Manifeste max. 512 KB, Textfelder max. 500 Zeichen.
+- Grenzen: Registry max. 1 MB, einzelne Manifeste max. 512 KB, Textfelder max. 500 Zeichen (Beschreibung 2000).
 - Cache: 15 Minuten in `plugin_marketplace_registry_cache` (+ `_meta`).
 - Erlaubte Hosts: `365cms.de`, `www.365cms.de`, `365network.de`, `www.365network.de`, `github.com`, `api.github.com`, `codeload.github.com`, `objects.githubusercontent.com`, `raw.githubusercontent.com`.
 - Anzeige je Plugin: Name, Beschreibung, Version, Autor, Kompatibilität (`requires_cms`/`min_cms_version`, `requires_php`/`min_php`, `tested_up_to`), Status (installiert/aktualisierbar), Preis bzw. Kauf-Link bei kostenpflichtigen Plugins.
@@ -31,7 +31,7 @@ Ein Katalogeintrag mit `"integrated_in_core": "4.0.0"` (Mindest-Core-Version) gi
 
 1. Plugin muss im Katalog stehen und darf noch nicht installiert sein.
 2. Download nur von erlaubten Hosts, Paket nur `.zip`, max. 100 MB.
-3. SHA-256-Prüfsumme ist Pflicht und wird gegen das Paket geprüft.
+3. SHA-256-Prüfsumme ist Pflicht und wird gegen das Paket geprüft. Plugin-Pakete werden nicht signiert; die Ed25519-Signaturprüfung gilt nur für Core-Pakete ([../system-settings/UPDATES.md](../system-settings/UPDATES.md#signaturprüfung-seit-429)).
 4. Entpacken mit Grenzen (2000 Einträge, 50 MB entpackt) und Pfadprüfung.
 5. Ziel `CMS/plugins/<slug>/`; danach unter `/admin/plugins` aktivieren.
 

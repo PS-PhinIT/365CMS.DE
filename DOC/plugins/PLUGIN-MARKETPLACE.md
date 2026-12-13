@@ -1,7 +1,7 @@
 # 365CMS Projektdokumentation | Plugins: Marketplace
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable | **Update:** 2026-11-23
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable | **Update:** 2026-11-23
 > **Kurzbeschreibung:** User and technical reference for the 365CMS plugin marketplace, registry sources, catalog validation, automatic installation, integrity checks, and manual-install fallbacks.
-> **Quellen:** `CMS/admin/plugin-marketplace.php`, `CMS/admin/modules/plugins/PluginMarketplaceModule.php`, `CMS/admin/views/plugins/marketplace.php`, `CMS/core/Services/UpdateService.php`, `CMS/marketplace/plugins/index.json`
+> **Quellen:** `CMS/admin/plugin-marketplace.php`, `CMS/admin/modules/plugins/PluginMarketplaceModule.php`, `CMS/admin/views/plugins/marketplace.php`, `CMS/core/Services/UpdateService.php`, `CMS/core/Services/IntegratedPluginService.php`
 
 ## English
 
@@ -41,7 +41,7 @@ Load order in `loadRegistry()`:
 1. **Fresh cache**: settings options `plugin_marketplace_registry_cache` / `plugin_marketplace_registry_cache_meta`, valid for 900 seconds (source type `cache`, status `info`).
 2. **Remote registry**: fetched via `HttpClient` with the host allowlist; a non-empty result is persisted to the cache (source type `remote`).
 3. **Stale cache**: if the remote fetch fails, the last cache is used regardless of age (status `warning`, including the remote error).
-4. **Local index**: `index.json` in the parent directory of `PLUGIN_PATH`, i.e. `CMS/index.json` in a default installation (symlinked roots are refused). This file is **not** shipped; the repository file `CMS/marketplace/plugins/index.json` is the *published* registry served at `365cms.de/marketplace/plugins/index.json` and is not read as the local fallback.
+4. **Local index**: `index.json` in the parent directory of `PLUGIN_PATH`, i.e. `CMS/index.json` in a default installation (symlinked roots are refused). This file is **not** shipped. The published registry at `365cms.de/marketplace/plugins/index.json` is maintained on the marketplace host and has not been part of the repository since 4.2.0.
 5. Otherwise the source status is `none` with a warning and the catalog is empty.
 
 Per-entry manifests (`manifest` key) are loaded relative to the registry base, limited to 512 KiB and filtered through `MANIFEST_ALLOWED_KEYS`.
@@ -122,7 +122,7 @@ Ladereihenfolge in `loadRegistry()`:
 1. **Frischer Cache**: Settings-Optionen `plugin_marketplace_registry_cache` / `plugin_marketplace_registry_cache_meta`, gültig 900 Sekunden (Quelle `cache`, Status `info`).
 2. **Remote-Registry**: Abruf über `HttpClient` mit Host-Allowlist; ein nicht leeres Ergebnis wird in den Cache geschrieben (Quelle `remote`).
 3. **Veralteter Cache**: schlägt der Remote-Abruf fehl, wird der letzte Cache unabhängig vom Alter genutzt (Status `warning`, inklusive Remote-Fehler).
-4. **Lokaler Index**: `index.json` im Elternverzeichnis von `PLUGIN_PATH`, also in einer Standardinstallation `CMS/index.json` (Symlink-Wurzeln werden abgelehnt). Diese Datei wird **nicht** mitgeliefert; `CMS/marketplace/plugins/index.json` im Repository ist die *veröffentlichte* Registry, die unter `365cms.de/marketplace/plugins/index.json` ausgeliefert wird, und wird nicht als lokaler Fallback gelesen.
+4. **Lokaler Index**: `index.json` im Elternverzeichnis von `PLUGIN_PATH`, also in einer Standardinstallation `CMS/index.json` (Symlink-Wurzeln werden abgelehnt). Diese Datei wird **nicht** mitgeliefert. Die veröffentlichte Registry unter `365cms.de/marketplace/plugins/index.json` wird auf dem Marketplace-Host gepflegt und liegt seit 4.2.0 nicht mehr im Repository.
 5. Sonst ist die Quelle `none` mit Warnung, der Katalog bleibt leer.
 
 Manifeste pro Eintrag (Schlüssel `manifest`) werden relativ zur Registry-Basis geladen, auf 512 KiB begrenzt und über `MANIFEST_ALLOWED_KEYS` gefiltert.
@@ -201,7 +201,7 @@ Registry- und Manifestfelder bleiben innerhalb der aktuellen Allowlists, SHA-256
 |---|---|
 | `plugin_marketplace_invalid_slug` | Slug nach Normalisierung leer/ungültig |
 | `plugin_marketplace_missing_catalog_entry` | Slug nicht im aktuellen Katalog |
-| `plugin_marketplace_integrated_in_core` | Plugin ist seit `integrated_in_core` Teil des Cores (z. B. `cms-feed`, `cms-downloads`, `cms-contact` seit 4.0.0) |
+| `plugin_marketplace_integrated_in_core` | Plugin ist seit `integrated_in_core` Teil des Cores (seit 4.0.0 `cms-feed`, `cms-downloads`, `cms-newsletter`, `cms-knowledgebase`, `cms-contact`) |
 | `plugin_marketplace_already_installed` / `plugin_marketplace_target_exists` | Plugin-Ordner existiert bereits |
 | `plugin_marketplace_manual_install_required` | Prüfsumme, Kompatibilität, Preis oder Download-URL verhindern Auto-Install |
 | `plugin_marketplace_package_too_large` | `package_size` > 100 MiB |
@@ -214,7 +214,7 @@ Bei Erfolg lautet die Meldung „Plugin "<slug>" installiert. Aktiviere es unter
 
 ### Hinweise
 
-- Der mitgelieferte Katalog `CMS/marketplace/plugins/index.json` listet `cms-importer` (`install_supported: false`) sowie `cms-feed`, `cms-downloads` und `cms-contact` mit `"integrated_in_core": "4.0.0"`: Ab 4.0.0 sind sie Teil des Cores und werden nicht mehr zur Installation angeboten (siehe [admin/plugins/MARKETPLACE.md](../admin/plugins/MARKETPLACE.md#im-core-enthaltene-plugins)).
+- Der veröffentlichte Katalog führt `cms-feed`, `cms-downloads`, `cms-newsletter`, `cms-knowledgebase` und `cms-contact` mit `"integrated_in_core": "4.0.0"` und `install_supported: false`. Unabhängig vom Katalog erkennt `IntegratedPluginService` diese fünf Plugins. Sie sind seit 4.0.0 Teil des Cores und werden nicht zur Installation angeboten (siehe [admin/plugins/MARKETPLACE.md](../admin/plugins/MARKETPLACE.md#im-core-enthaltene-plugins)).
 - Plugin-Updates bereits installierter Plugins laufen über `/admin/updates` (`UpdateService`, ebenfalls über `plugin_registry_url`), nicht über den Marketplace.
 
 ## Verwandte Dokumente

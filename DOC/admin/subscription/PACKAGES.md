@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Abo-Pakete
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 > **Route:** `/admin/packages` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_packages`
 
 ## English (summary)
@@ -52,11 +52,11 @@ Die Seite zeigt alle Pakete mit Preisen, Limits, Status (aktiv/inaktiv), Hervorh
 | Automatische Verlängerung | `auto_renewal` | an |
 | Kulanzzeit nach Ablauf (Tage) | `grace_period_days` | 3 |
 | Kündigungsfrist (Tage) | `cancellation_period_days` | 0 |
-| Zahlungsarten | `payment_methods` | `invoice` (weitere: `stripe`, `paypal`, `all`) |
-| Rechnungspräfix / nächste Nummer | `invoice_prefix`, `invoice_next_number` | `INV-` / 1001 |
+| Zahlungsarten | `payment_methods` | `invoice` (weitere: `stripe`, `mollie`, `paypal` über Mollie, `all`) |
+| Rechnungspräfix / nächste Nummer | `invoice_prefix`, `invoice_next_number` | `INV-` / 1001. Ältere Felder ohne Wirkung: Rechnungen nach § 14 UStG nutzen seit 4.1.0 den Nummernkreis unter *Abos → Rechnungen* ([INVOICES.md](INVOICES.md#nummernkreis)) |
 | Steuersatz / inkl. MwSt. | `tax_rate`, `tax_included` | 19 % / ja |
 | Erinnerung vor Ablauf (Tage) / E-Mail | `notification_before_expiry`, `notification_email` | 7 / leer |
-| AGB-Seite / Widerrufsseite | `terms_page_id`, `cancellation_page_id` |: (Seiten-ID aus `cms_pages`) |
+| AGB-Seite / Widerrufsseite | `terms_page_id`, `cancellation_page_id` | keine (Seiten-ID aus `cms_pages`) |
 
 > **Zahlungen:** Seit 4.1.0 bindet der Core **Stripe** und **Mollie** (PayPal läuft über Mollie) an, siehe [PAYMENTS.md](PAYMENTS.md). Bezahlt wird nur per verifiziertem Webhook. Bestellungen per Rechnung bleiben `pending`, bis sie in `/admin/orders` manuell auf `paid` gesetzt werden.
 >

@@ -1,10 +1,10 @@
 # 365CMS: Admin: Papierkorb
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 
 ## English (summary)
 
-Deleted pages, posts, media files, hub sites, downloads, forms and form submissions go to the trash first. The central
+Deleted pages, posts, media files, hub sites, downloads, forms, form submissions, knowledge base entries and community topics go to the trash first. The central
 page *Tools → Trash* (`/admin/trash`, capability `manage_trash` plus the capability of each content type) lists every
 type with counts, search, restore, permanent deletion, “empty trash” per type and the period for automatic emptying
 (0 = never). Items that are still in use (e.g. media embedded in content) need an explicit confirmation before they
@@ -17,10 +17,11 @@ resolved and reported).
 
 | Typ | Löschen in … | Hinweise |
 |---|---|---|
-| Seiten, Beiträge | Listen unter Seiten bzw. Beiträge (Filter „Papierkorb“) | Vorheriger Status wird gemerkt; Wiederherstellen löst Adress-Konflikte (neue Adresse wird gemeldet) |
+| Seiten, Beiträge | Listen unter Seiten bzw. Beiträge (Filter „Papierkorb“) | Vorheriger Status wird gemerkt; der Slug wird freigegeben (Original in `trash_slug`/`trash_slug_en`, Platzhalter `__trashed-<id>`) und ist sofort neu vergebbar; beim Wiederherstellen gilt der Original-Slug, bei Konflikt `<slug>-2`, `-3` … (neue Adresse wird gemeldet) |
 | Medien | Mediathek (Einzel- und Sammelaktion) | Datei samt Vorschaubildern wandert in den privaten Speicher `trash/media/`; Ordner werden dateiweise verschoben |
 | Hub-Sites | Hub-Sites → Aktionen | Sofort weder per Adresse noch per Domain erreichbar; beim Wiederherstellen inzwischen vergebene Domains werden entfernt und gemeldet |
 | Downloads, Formulare, Formulareingänge, Knowledgebase-Einträge (Newsletter-Abonnenten werden bewusst endgültig gelöscht oder abgemeldet) | jeweilige Verwaltung | über die Inhaltstyp-Provider der Bereiche |
+| Community-Themen (seit 4.2.0) | Forum bzw. *Community → Themen* | Provider `CommunityContentProvider`, Typ `community_topic`, nur für Administratoren; Wiederherstellen korrigiert die Zähler, endgültiges Löschen räumt Beiträge, Anhänge, Suchindex und Verweise in Blöcken zu 100 auf ([../community/README.md](../community/README.md)) |
 
 Weitere Bereiche erscheinen automatisch, sobald sie einen Papierkorb-Provider registrieren (siehe
 [CONTENT-TYPE-PROVIDERS.md](../../core/CONTENT-TYPE-PROVIDERS.md)).
@@ -33,7 +34,7 @@ Weitere Bereiche erscheinen automatisch, sobald sie einen Papierkorb-Provider re
   stillschweigend gelöscht: Die Seite listet sie mit den Fundstellen auf und löscht erst nach ausdrücklicher
   Bestätigung.
 - **Automatisch leeren:** Frist in Tagen (0 = nie, Standard 30). Der tägliche Cron löscht ältere Einträge endgültig;
-  noch verwendete Medien bleiben erhalten. Die Regel erscheint auch unter *Recht → Löschfristen*.
+  noch verwendete Medien bleiben erhalten. Die Regel erscheint auch unter *Recht & Datenschutz → Löschfristen*.
 
 Rechte: `manage_trash` und je Typ die Capability des Bereichs (z. B. `manage_pages`, `manage_media`). Alle Aktionen
 werden im Audit-Log protokolliert (`trash.*`, `hub_sites.*`).

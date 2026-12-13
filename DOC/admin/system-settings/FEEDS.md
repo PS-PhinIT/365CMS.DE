@@ -1,6 +1,6 @@
 # 365CMS: Admin: Feeds (Feed-Aggregator und RSS-Ausgang)
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Umgesetzt
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Umgesetzt
 
 ## Deutsch
 
@@ -13,14 +13,14 @@ Frühere Aufrufe von `/admin/feeds` leiten dorthin um.
 | Unterseite | Inhalt |
 |---|---|
 | Übersicht | Kennzahlen, Abrufzustand, Quellen mit Handlungsbedarf, neueste Artikel; „Fällige Quellen jetzt abrufen“ und „Alle aktiven Quellen abrufen“ |
-| Quellen | Feed-Adresse, Name, Bereich, Website, Abrufintervall (15 min: 24 h), Höchstzahl je Abruf; Sofortabruf, Massenaktionen (abrufen, aktivieren, deaktivieren, löschen) |
+| Quellen | Feed-Adresse, Name, Bereich, Website, Abrufintervall (15 min bis 24 h), Höchstzahl je Abruf; Sofortabruf, Massenaktionen (abrufen, aktivieren, deaktivieren, löschen) |
 | Artikel | Filter nach Bereich, Quelle, Status und Text; hervorheben, ausblenden, löschen |
 | Bereiche | Öffentliche Themenseiten mit Name (DE/EN), Adresse, Symbol, Layout (Raster, Liste, Magazin), Artikel je Seite, Sichtbarkeit |
 | E-Mail-Digests | Zusammenfassungen ausgewählter Bereiche an feste Adressen, 1–4× täglich oder wöchentlich, DE/EN, Testversand |
 | Mitglieder-Abos | Abos aus dem Mitgliederbereich ansehen und löschen |
 | Abrufprotokoll | Aufträge der Abruf-Queue mit Auslöser, neuen Artikeln und Fehler; erneut einreihen, offene verwerfen, aufräumen |
 | Katalog & OPML | 10 kuratierte Vorlagen (rund 300 Quellen) ganz oder teilweise übernehmen; OPML-Import (Gruppen werden Bereiche) und -Export |
-| Einstellungen | Allgemein (Einschalten, Einwilligung, Titel/Beschreibung DE/EN, Adresse der Übersicht, Anzeige, Filter, Aufbewahrung, Quellen je Cron-Lauf), Design (Farben inkl. Text und Hintergrund, Radius, Spalten, auch Schrift: wie Theme, System oder Serifen –, Kartenstil. Schatten, Rahmen, flach –, Bildformat 16:9/3:2/4:3/1:1 und Kopfbereich. Verlauf, einfarbig, ohne), Digest (Absender, Betreff, Umfang) |
+| Einstellungen | Allgemein (Einschalten, Einwilligung, Titel/Beschreibung DE/EN, Adresse der Übersicht, Anzeige, Filter, Aufbewahrung, Quellen je Cron-Lauf), Design (Farben inkl. Text und Hintergrund, Radius, Spalten, Schrift: wie Theme, System oder Serifen; Kartenstil: Schatten, Rahmen oder flach; Bildformat 16:9/3:2/4:3/1:1; Kopfbereich: Verlauf, einfarbig oder ohne), Digest (Absender, Betreff, Umfang) |
 | RSS-Ausgang | Einstellungen von `/feed` (siehe unten) |
 
 **Öffentliche Seiten** (nur bei eingeschaltetem Aggregator, jeweils auch unter `/en/…`):
@@ -49,7 +49,7 @@ den eingestellten Fristen entfernt.
 verwalten ihr Abo im Mitgliederbereich unter *Feed-Abo* (`/member/plugin/feeds`): Quellen öffentlicher Bereiche,
 täglich um 9 und/oder 15 Uhr oder wöchentlich an einem Wochentag, Sprache der E-Mails. Empfänger ist die Adresse
 des Kontos. Abos gelöschter Konten werden täglich entfernt. Ein DSGVO-Löschantrag (`dsgvo_delete_data`) entfernt
-seit 4.1.0 sofort das Abo des Kontos und alle E-Mail-Digests an seine Adresse (bisher liefen Digests weiter).
+seit 4.1.4 sofort das Abo des Kontos und alle E-Mail-Digests an seine Adresse (bisher liefen Digests weiter).
 
 **Datenübernahme aus cms-feed:** Beim Update wird das Plugin deaktiviert; Bereiche, Kanäle, Artikel, Digests,
 Mitglieder-Abos (auch aus der älteren Tabelle `feed_subscriptions`) und Einstellungen werden automatisch und

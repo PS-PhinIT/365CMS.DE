@@ -1,6 +1,6 @@
 # 365CMS: Admin: Medien-Werkzeuge und Urheberangaben
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 > **Route:** `/admin/media-tools` | **Capability:** `manage_media`
 
 ## English (summary)
@@ -62,9 +62,9 @@ ein wiederholter Lauf erzeugt nichts doppelt.
 `UPLOAD_URL` (`AvifDerivativeService::pictureSources()`/`pictureHtml()`). Die Lightbox umschließt das ganze `<picture>`,
 damit die Quellen wirksam bleiben.
 
-**Löschen:** Wird ein Bild in der Mediathek gelöscht, entfernt der Core seine erzeugten Fassungen mit. Größen, WebP und
-AVIF (auch der Größen). Dateien gleichen Namens, die selbst hochgeladen wurden (eigene Metadaten), oder die älter sind als
-das Original, bleiben stehen. Umbenennen und Verschieben nehmen die Fassungen weiterhin nicht mit.
+**Löschen:** Wird ein Bild in der Mediathek gelöscht, nimmt der Core seine erzeugten Fassungen mit in den Papierkorb:
+Größen, WebP und AVIF (auch der Größen). Dateien gleichen Namens, die selbst hochgeladen wurden (eigene Metadaten), oder
+die älter sind als das Original, bleiben stehen. Umbenennen und Verschieben nehmen die Fassungen seit 4.1.6 ebenfalls mit.
 
 ### Urheberangaben (#11)
 

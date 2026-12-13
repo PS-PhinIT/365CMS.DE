@@ -1,6 +1,6 @@
 # 365CMS: Admin: Downloads
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 
 ## English (summary)
 
@@ -15,7 +15,7 @@ Downloads are managed under *Media → Downloads* (`/admin/downloads`, capabilit
 | Liste | `/admin/downloads` | Filter (Status, Kategorie, Zugriff, Dateityp), Suche, Sammelaktionen (Status, Kategorie, Zugriff, Papierkorb, Wiederherstellen, endgültig löschen); Spalten mit aktueller Version, Downloads gesamt / 30 Tage und Anzahl der Verwendungen |
 | Neuer Download | `?action=new` | mit Datei, externem Link oder zunächst ohne Version |
 | Bearbeiten | `?action=edit&id=<id>&section=…` | Abschnitte **Allgemein**, **Versionen**, **Eigenschaften**, **Zugriff**, **Statistik**, **Verwendung**, **SEO**: jeder mit eigenem Formular |
-| Statistik | `?tab=stats` | Abrufe 30/90/365 Tage als Balken, Top-Downloads, Quellseiten, CSV-Export (`?export=csv&period=…[&id=…]`) |
+| Statistik | `?tab=stats` | Abrufe 30/90/365 Tage als Balken, Top-Downloads, Quellseiten, CSV-Export (`?export=csv&period=…[&id=…]`, Zellen mit Formelschutz über `CsvExchange::sanitizeCell()`) |
 | Kategorien | `?tab=categories` | Anlegen, Bearbeiten, Ausblenden, Löschen |
 | Einstellungen | `?tab=settings` | Standard-Template, Archivseite, Menüpunkt, erlaubte Dateitypen, Höchstgröße, Speicherbereich, Standard-Zugriff, externe Domains, Grenzwert, Zählregeln, Aufbewahrung, Eigenschaftsfelder |
 

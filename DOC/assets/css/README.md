@@ -1,6 +1,6 @@
 # Interne CSS-Assets
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 > **English summary:** `CMS/assets/css/` holds internal 365CMS stylesheets for the admin, system pages and member area, no third-party library. Details in German below.
 
 ## Kurzbeschreibung
@@ -15,6 +15,22 @@ Der Ordner `CMS/assets/css/` enthält **keine Drittanbieter-Bibliothek**, sonder
 
 - systemeigene Styles für Admin- und Funktionsbereiche
 - ergänzend zu Framework-Bundles wie `tabler/`
+- vollständige Dateiliste mit Anzahl: [../../CMSFILESTRUCTUR.md](../../CMSFILESTRUCTUR.md#assets)
+
+| Gruppe | Dateien |
+|---|---|
+| Admin-Grundgerüst | `admin-tabler.css` (Design-Tokens `--cms-*`, Schriften), `admin-shell.css` (Layout), `admin-sidebar.css`, `admin.css` |
+| Admin-Bereiche | `admin-*.css` je Seite, z. B. `admin-post-editor.css`, `admin-editorial-calendar.css`, `admin-forms.css`, `admin-newsletter.css`, `admin-sidebar-editor.css` |
+| Öffentliche Inhalte | `main.css`, `editorjs-content.css` (Editor.js-Blöcke), `hub-sites.css`, `downloads.css`, `feeds.css`, `forms-public.css`, `knowledgebase-public.css`, `knowledgebase-tooltip.css`, `newsletter-public.css`, `community.css`, `captcha.css`, `cms-cookie-consent.css`, `a11y-contrast.css` |
+| Mitgliederbereich | `member-dashboard.css`, `member-newsletter.css`, `cms-mfa.css` |
+| Editor.js-Block „Zeitleiste“ (4.2.21) | `timeline.css` (Frontend und Editor-Vorschau: sechs Darstellungen, Hover-/Fokus-Hervorhebung), `timeline-editor.css` (Bearbeitungsoberfläche im Editor) |
+| Editor.js-Block „Vorfallsanzeige“ (4.2.23) | `incidents.css` (Frontend und Editor-Vorschau: Zeitstrahl, Kompakt, Kacheln, Farben je Schweregrad), `incidents-editor.css` (Bearbeitungsoberfläche im Editor) |
+
+## Ladeverhalten der Block-Styles
+
+- `timeline.css` und `incidents.css` lädt der Core nur auf Seiten, die den Block ausgeben (`TimelineHooks`, `IncidentHooks`: im `<head>`, sonst spätestens in `body_end`). Die Editor-Vorschau nutzt dieselben Dateien.
+- `timeline-editor.css` und `incidents-editor.css` laden die Tool-Skripte `js/editor-blocks/timeline-block.js` bzw. `incident-block.js` selbst, sobald der Block im Editor erscheint.
+- Alle Block-Styles kommen ohne `style`-Attribute im Markup aus (CSP); Farben folgen den Design-Tokens des aktiven Themes mit Rückfallwerten.
 
 ## Website / GitHub
 

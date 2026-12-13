@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | INSTALLATION
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable | **Update:** 2026-11-23
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable | **Update:** 2026-11-23
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -12,6 +12,7 @@
 - [Web server](#web-server--webserver-konfigurieren)
 - [First start](#first-start--erster-start)
 - [Production checklist](#production-checklist--produktions-checkliste)
+- [Updates](#updates--aktualisieren)
 - [Troubleshooting](#troubleshooting)
 
 ---
@@ -23,11 +24,11 @@
 Two practical install paths exist:
 
 1. **Web installer via `CMS/install.php`**  
-   The installer checks PHP compatibility, PDO MySQL availability, and write access for `CMS/config/app.php`. It collects database, site, and admin data, writes `CMS/config/app.php`, creates the schema through `CMS\SchemaManager` (`SCHEMA_VERSION = v25`), and creates the first administrator.
+   The installer checks PHP compatibility, PDO MySQL availability, and write access for `CMS/config/app.php`. It collects database, site, and admin data, writes `CMS/config/app.php`, creates the schema through `CMS\SchemaManager` (`SCHEMA_VERSION = v27`), and creates the first administrator.
 2. **Repository checkout / manual setup**  
    Edit `CMS/config/app.php` directly. Replace every placeholder and every security key.
 
-The installer is the preferred path for a fresh deployment. After a successful install, remove `install.php` from public deployments or keep it reachable only for administrators.
+The installer is the preferred path for a fresh deployment. After a successful install it writes `config/install.lock` and answers further calls with HTTP 403; remove `install.php` from public deployments anyway or block it in the web server.
 
 The installer has six steps:
 
@@ -49,11 +50,11 @@ On an existing install the welcome step can run a schema repair / update without
 Für neue Installationen gibt es zwei praktikable Wege:
 
 1. **Web-Installer über `CMS/install.php`**  
-   Der Installer prüft PHP-Kompatibilität, PDO-MySQL und Schreibrechte für `CMS/config/app.php`. Er fragt Datenbank-, Site- und Admin-Daten ab, schreibt `CMS/config/app.php`, erstellt das Schema über `CMS\SchemaManager` (`SCHEMA_VERSION = v25`) und legt den ersten Administrator an.
+   Der Installer prüft PHP-Kompatibilität, PDO-MySQL und Schreibrechte für `CMS/config/app.php`. Er fragt Datenbank-, Site- und Admin-Daten ab, schreibt `CMS/config/app.php`, erstellt das Schema über `CMS\SchemaManager` (`SCHEMA_VERSION = v27`) und legt den ersten Administrator an.
 2. **Repository-Checkout / manuelle Einrichtung**  
    `CMS/config/app.php` direkt bearbeiten. Alle Platzhalterwerte und Security-Keys müssen ersetzt werden.
 
-Der bevorzugte Einstieg für frische Deployments ist der Installer. Nach erfolgreicher Installation sollte `install.php` aus öffentlichen Deployments entfernt oder nur für Administratoren erreichbar gehalten werden.
+Der bevorzugte Einstieg für frische Deployments ist der Installer. Nach erfolgreicher Installation schreibt er `config/install.lock` und beantwortet weitere Aufrufe mit HTTP 403; `install.php` trotzdem aus öffentlichen Deployments entfernen oder per Webserver sperren.
 
 Der Installer hat sechs Schritte:
 
@@ -84,17 +85,18 @@ The installer welcome screen checks:
 - MySQL PDO extension (`pdo_mysql`)
 - write permission so `config/app.php` can be created
 
-The installer does **not** encode a MySQL/MariaDB version gate. Database access is PDO MySQL (`mysql:host=…;dbname=…;charset=utf8mb4`).
+The installer does **not** encode a MySQL/MariaDB version gate. Database access is PDO MySQL (`mysql:host=…;dbname=…;charset=utf8mb4`). Recommended, because the schema uses `utf8mb4` and `ON DUPLICATE KEY` upserts: MySQL 8.0+ or MariaDB 10.6+. Backup and restore were tested against MariaDB 10.11 and MySQL 8.0 (4.2.18).
 
-Neither `CMS/` nor the root [`README.md`](../README.md) names a minimum database version any more ("MySQL- or MariaDB-compatible"). Recommended, because the schema uses `utf8mb4` and `ON DUPLICATE KEY` upserts: MySQL 8.0+ or MariaDB 10.6+ (audit 2026-10-03).
+After the install, *Systeminfo* (`/admin/info`) lists every PHP extension with the level the code expects (`CMS\Services\EnvironmentInfoService`):
 
-| Component | In code / documented |
+| Component | In code |
 |---|---|
 | PHP | **8.4.1+** (enforced) |
 | Database | MySQL or MariaDB via `pdo_mysql` |
 | Web server | Apache 2.4 with rewrite, or Nginx with `try_files` |
-| PHP extensions (needed) | `pdo_mysql`, plus `mbstring`, `json`, `openssl` used across the core |
-| PHP extensions (feature paths) | `curl`, `zip`, `gd` / image support, `fileinfo`, `intl` |
+| PHP extensions (required) | `pdo_mysql`, `mbstring`, `json`, `openssl`, `ctype`, `fileinfo`, `session`, `dom` |
+| PHP extensions (recommended) | `gd` or `imagick` (thumbnails, WebP/AVIF), `curl` (updates, feeds, AI services, webhooks), `zip` (updates, backups, import/export), `intl`, `pdo_sqlite` (search index), `zlib`, `sodium` (passkeys, secrets, update signatures), OPcache |
+| PHP extensions (optional) | `exif`, `iconv`, `apcu`, `redis` or `memcached`, `ldap` |
 | Memory | not gated in installer |
 
 **Deutsch**
@@ -107,17 +109,18 @@ Der Installer-Willkommensbildschirm prüft:
 - MySQL-PDO-Erweiterung (`pdo_mysql`)
 - Schreibrecht, damit `config/app.php` erzeugt werden kann
 
-Der Installer prüft **keine** MySQL-/MariaDB-Versionsnummer. Der Datenbankzugriff läuft über PDO MySQL (`mysql:host=…;dbname=…;charset=utf8mb4`).
+Der Installer prüft **keine** MySQL-/MariaDB-Versionsnummer. Der Datenbankzugriff läuft über PDO MySQL (`mysql:host=…;dbname=…;charset=utf8mb4`). Empfohlen, weil das Schema `utf8mb4` und `ON DUPLICATE KEY`-Upserts nutzt: MySQL 8.0+ oder MariaDB 10.6+. Sicherung und Wiederherstellung wurden gegen MariaDB 10.11 und MySQL 8.0 geprüft (4.2.18).
 
-Weder `CMS/` noch das Root-[`README.md`](../README.md) nennen noch eine Mindestversion der Datenbank („MySQL- oder MariaDB-kompatibel“). Empfohlen, weil das Schema `utf8mb4` und `ON DUPLICATE KEY`-Upserts nutzt: MySQL 8.0+ oder MariaDB 10.6+ (Audit 2026-10-03).
+Nach der Installation zeigt *Systeminfo* (`/admin/info`) jede PHP-Erweiterung mit der Stufe, die der Code erwartet (`CMS\Services\EnvironmentInfoService`):
 
-| Komponente | Im Code / dokumentiert |
+| Komponente | Im Code |
 |---|---|
 | PHP | **8.4.1+** (erzwungen) |
 | Datenbank | MySQL oder MariaDB über `pdo_mysql` |
 | Webserver | Apache 2.4 mit Rewrite oder Nginx mit `try_files` |
-| PHP-Erweiterungen (nötig) | `pdo_mysql`, plus `mbstring`, `json`, `openssl` im Core |
-| PHP-Erweiterungen (Featurepfade) | `curl`, `zip`, `gd` / Bildverarbeitung, `fileinfo`, `intl` |
+| PHP-Erweiterungen (Pflicht) | `pdo_mysql`, `mbstring`, `json`, `openssl`, `ctype`, `fileinfo`, `session`, `dom` |
+| PHP-Erweiterungen (empfohlen) | `gd` oder `imagick` (Vorschaubilder, WebP/AVIF), `curl` (Updates, Feeds, KI-Dienste, Webhooks), `zip` (Updates, Backups, Import/Export), `intl`, `pdo_sqlite` (Suchindex), `zlib`, `sodium` (Passkeys, Secrets, Update-Signaturen), OPcache |
+| PHP-Erweiterungen (optional) | `exif`, `iconv`, `apcu`, `redis` oder `memcached`, `ldap` |
 | Arbeitsspeicher | im Installer nicht geprüft |
 
 ---
@@ -239,8 +242,9 @@ If you configure by hand, replace **every** placeholder.
 | `CMS_HTTPS_REDIRECT_STRATEGY` | default `upstream` |
 | `CMS_HSTS_MODE` | default `https-only` |
 | `CMS_HSTS_MAX_AGE` | default `31536000` |
-| `LDAP_*` | optional LDAP / Active Directory |
-| `JWT_SECRET`, `JWT_TTL`, `JWT_ISSUER` | API JWT (`JWT_SECRET` empty → fallback `AUTH_KEY`) |
+| `LDAP_*` | optional LDAP / Active Directory; `LDAP_TIMEOUT` (since 4.2.20, seconds, 1 to 60, default 5) limits connect, StartTLS, bind and search |
+| `CMS_TRUSTED_PROXIES` | optional: trusted reverse proxies / CDNs for the client IP (IPs, CIDR ranges or `cloudflare`, `private`, `auto`, `*`, `off`); takes precedence over the admin setting under *Security → Firewall* |
+| `JWT_SECRET`, `JWT_TTL`, `JWT_ISSUER` | API JWT: Bearer login for `/api/*` (`POST /api/v1/auth/token`) is active only with an explicit `JWT_SECRET` of at least 32 characters; `JWT_TTL` default `3600`, `JWT_ISSUER` default `SITE_URL` |
 | `SMTP_*` | mail; empty `SMTP_HOST` falls back to `mail()` |
 | `CMS_ENCRYPTION_KEY` | since 4.0.0: key for encrypted settings secrets, TOTP secrets and backups (generated by `install.php`; empty → derived from `AUTH_KEY`/`SECURE_AUTH_KEY`). Keep a copy apart from database and backups |
 | `CMS_ENCRYPTION_KEYS_PREVIOUS` | since 4.0.0: former keys, comma-separated, for key rotation |
@@ -248,7 +252,7 @@ If you configure by hand, replace **every** placeholder.
 | `CMS_MAX_IMAGE_PIXELS` | optional, since 4.2.6: maximum pixel count (width × height) for raster images before decoding; default `50000000` (50 megapixels), minimum `1000000`. Larger uploads are rejected (`image_too_large`) |
 | `CMS_MEMBER_UPLOAD_QUOTA_MB` | optional, since 4.2.6: storage quota per member for uploads below `member/user-<id>/` in MB; default `200`, `0` = no limit. Administrators are not limited. Uploads beyond the quota are rejected (`upload.member_quota_exceeded`) |
 | `CMS_PRIVATE_PATH` | since 4.0.0: private storage for protected downloads, form uploads and import/export files (`PrivateStorageService`); absolute path, empty or relative → `CMS/private/`. Recommended: outside the web root. Every folder gets `.htaccess` (`Require all denied`) and an empty `index.html` |
-| `CMS_UPDATE_SIGNATURE_MODE` | since 4.2.9, optional: signature check of core update packages, `enforce` \| `warn` \| `off`; unset → `enforce` as soon as a trust anchor exists, otherwise SHA-256 only as in 4.2.0. Set `warn`/`off` only temporarily, see [core/SECURITY.md](core/SECURITY.md) §8a |
+| `CMS_UPDATE_SIGNATURE_MODE` | since 4.2.9, optional: signature check of core update packages, `enforce` \| `warn` \| `off`; unset → `enforce` as soon as a trust anchor exists, otherwise SHA-256 only as in 4.2.0. Since 4.2.21 packages ship unsigned and no anchor is shipped, so the SHA-256 check applies. Set `warn`/`off` only temporarily, see [core/SECURITY.md](core/SECURITY.md) §8a |
 | `CMS_UPDATE_TRUST_ANCHORS` | since 4.2.9, optional: additional Ed25519 public keys for core updates or revocations of shipped keys (list of `key_id`, `public_key`, `valid_from`, `valid_until`, `revoked`), see [core/SECURITY.md](core/SECURITY.md) §8a |
 
 Example for a key:
@@ -284,14 +288,17 @@ Bei manueller Einrichtung **alle** Platzhalter ersetzen.
 | `CMS_HTTPS_REDIRECT_STRATEGY` | Standard `upstream` |
 | `CMS_HSTS_MODE` | Standard `https-only` |
 | `CMS_HSTS_MAX_AGE` | Standard `31536000` |
-| `LDAP_*` | optional LDAP / Active Directory |
-| `JWT_SECRET`, `JWT_TTL`, `JWT_ISSUER` | API-JWT (`JWT_SECRET` leer → Fallback `AUTH_KEY`) |
+| `LDAP_*` | optional LDAP / Active Directory; `LDAP_TIMEOUT` (seit 4.2.20, Sekunden, 1 bis 60, Standard 5) begrenzt Verbindung, StartTLS, Bind und Suche |
+| `CMS_TRUSTED_PROXIES` | optional: vertrauenswürdige Reverse-Proxys/CDNs für die Client-IP (IPs, CIDR-Bereiche oder `cloudflare`, `private`, `auto`, `*`, `off`); hat Vorrang vor der Admin-Einstellung unter *Sicherheit → Firewall* |
+| `JWT_SECRET`, `JWT_TTL`, `JWT_ISSUER` | API-JWT: Bearer-Anmeldung für `/api/*` (`POST /api/v1/auth/token`) nur mit ausdrücklich gesetztem `JWT_SECRET` ab 32 Zeichen; `JWT_TTL` Standard `3600`, `JWT_ISSUER` Standard `SITE_URL` |
 | `SMTP_*` | Mail; leerer `SMTP_HOST` fällt auf `mail()` zurück |
 | `CMS_ENCRYPTION_KEY` | seit 4.0.0: Schlüssel für verschlüsselte Einstellungs-Secrets, TOTP-Secrets und Backups (erzeugt `install.php`; leer → Ableitung aus `AUTH_KEY`/`SECURE_AUTH_KEY`). Getrennt von Datenbank und Backups aufbewahren |
 | `CMS_ENCRYPTION_KEYS_PREVIOUS` | seit 4.0.0: frühere Schlüssel, durch Komma getrennt, für den Schlüsselwechsel |
 | `CMS_BACKUP_PATH` | seit 4.0.0: Backup-Verzeichnis (leer → `CMS/backups/`); empfohlen: absoluter Pfad außerhalb des Webroots, siehe [admin/system-settings/BACKUP.md](admin/system-settings/BACKUP.md) |
+| `CMS_MAX_IMAGE_PIXELS` | optional, seit 4.2.6: höchste Pixelzahl (Breite × Höhe) für Rasterbilder vor dem Dekodieren; Standard `50000000` (50 Megapixel), Minimum `1000000`. Größere Uploads werden abgelehnt (`image_too_large`) |
+| `CMS_MEMBER_UPLOAD_QUOTA_MB` | optional, seit 4.2.6: Speicherkontingent je Mitglied für Uploads unter `member/user-<id>/` in MB; Standard `200`, `0` = kein Limit. Administratoren sind nicht begrenzt. Uploads über dem Kontingent werden abgelehnt (`upload.member_quota_exceeded`) |
 | `CMS_PRIVATE_PATH` | seit 4.0.0: privater Speicher für geschützte Downloads, Formular-Uploads und Import-/Exportdateien (`PrivateStorageService`); absoluter Pfad, leer oder relativ → `CMS/private/`. Empfohlen: außerhalb des Webroots. Jeder Ordner erhält `.htaccess` (`Require all denied`) und eine leere `index.html` |
-| `CMS_UPDATE_SIGNATURE_MODE` | seit 4.2.9, optional: Signaturprüfung der Core-Update-Pakete, `enforce` \| `warn` \| `off`; nicht gesetzt → `enforce`, sobald ein Vertrauensanker hinterlegt ist, sonst nur SHA-256 wie in 4.2.0. `warn`/`off` nur vorübergehend setzen, siehe [core/SECURITY.md](core/SECURITY.md) §8a |
+| `CMS_UPDATE_SIGNATURE_MODE` | seit 4.2.9, optional: Signaturprüfung der Core-Update-Pakete, `enforce` \| `warn` \| `off`; nicht gesetzt → `enforce`, sobald ein Vertrauensanker hinterlegt ist, sonst nur SHA-256 wie in 4.2.0. Seit 4.2.21 sind die Pakete unsigniert und es wird kein Anker ausgeliefert; es gilt die SHA-256-Prüfung. `warn`/`off` nur vorübergehend setzen, siehe [core/SECURITY.md](core/SECURITY.md) §8a |
 | `CMS_UPDATE_TRUST_ANCHORS` | seit 4.2.9, optional: zusätzliche öffentliche Ed25519-Schlüssel für Core-Updates oder Widerruf ausgelieferter Schlüssel (Liste aus `key_id`, `public_key`, `valid_from`, `valid_until`, `revoked`), siehe [core/SECURITY.md](core/SECURITY.md) §8a |
 
 Beispiel für einen Key:
@@ -634,7 +641,7 @@ After configuration:
 2. 365CMS loads `CMS/config.php`
 3. The stub loads `CMS/config/app.php`
 4. `CMS\Bootstrap` detects mode (`web` / `admin` / `api` / `cli`) and initializes services and routing
-5. `CMS\Database` and `CMS\SchemaManager` create the base schema (`v25`) if needed
+5. `CMS\Database` and `CMS\SchemaManager` create the base schema (`v27`) if needed
 6. If you used the installer, the first admin account is created in the installer (step 5 of 6)
 
 Change the first admin password immediately after install.
@@ -647,7 +654,7 @@ Nach korrekter Konfiguration:
 2. 365CMS lädt `CMS/config.php`
 3. Der Stub lädt `CMS/config/app.php`
 4. `CMS\Bootstrap` erkennt den Modus (`web` / `admin` / `api` / `cli`) und initialisiert Services und Routing
-5. `CMS\Database` und `CMS\SchemaManager` legen bei Bedarf das Basisschema (`v25`) an
+5. `CMS\Database` und `CMS\SchemaManager` legen bei Bedarf das Basisschema (`v27`) an
 6. Beim Installer wird das erste Admin-Konto im Installer angelegt (Schritt 5 von 6)
 
 Das erste Admin-Passwort nach der Installation sofort ändern.
@@ -669,7 +676,7 @@ Das erste Admin-Passwort nach der Installation sofort ändern.
 - [ ] Backups scheduled; `CMS_BACKUP_PATH` outside the web root or backup encryption enabled
 - [ ] Write access limited to `config/`, `logs/`, `cache/`, `uploads/`, `backups/` (or the `CMS_BACKUP_PATH` directory) and `private/` (or the `CMS_PRIVATE_PATH` directory)
 - [ ] If used: offsite backups configured (*Backup settings*, S3-compatible target; only `CMSENC2`-encrypted backups are copied, so enable backup encryption first) and the cron runs at least hourly (offsite retries, webhook delivery, content expiry)
-- [ ] Update from 4.0.0 to 4.1.0 on a marketplace host: back up `CMS/marketplace/` first, the 4.0.0 updater still moves it into the rollback directory, on `marketplace/` is left untouched
+- [ ] Update from 4.0.0 to 4.1.0 on a marketplace host: back up `CMS/marketplace/` first, because the 4.0.0 updater still moves it into the rollback directory; from 4.1.0 on, core updates leave `marketplace/` untouched
 
 **Deutsch**
 
@@ -684,7 +691,31 @@ Das erste Admin-Passwort nach der Installation sofort ändern.
 - [ ] regelmäßige Backups eingerichtet; `CMS_BACKUP_PATH` außerhalb des Webroots oder Backup-Verschlüsselung aktiv
 - [ ] Schreibrechte auf `config/`, `logs/`, `cache/`, `uploads/`, `backups/` (bzw. das Verzeichnis aus `CMS_BACKUP_PATH`) und `private/` (bzw. das Verzeichnis aus `CMS_PRIVATE_PATH`) begrenzt
 - [ ] Falls genutzt: Offsite-Backups eingerichtet (*Backup-Einstellungen*, S3-kompatibles Ziel; kopiert werden nur mit `CMSENC2` verschlüsselte Backups. Backup-Verschlüsselung also zuerst einschalten) und der Cron läuft mindestens stündlich (Offsite-Wiederholungen, Webhook-Zustellung, Ablauf von Inhalten)
-- [ ] Update von 4.0.0 auf 4.1.0 auf einem Marketplace-Host: `CMS/marketplace/` vorher sichern, der Updater von 4.0.0 schiebt das Verzeichnis noch ins Rollback-Verzeichnis, bleibt `marketplace/` bei Core-Updates unangetastet
+- [ ] Update von 4.0.0 auf 4.1.0 auf einem Marketplace-Host: `CMS/marketplace/` vorher sichern, weil der Updater von 4.0.0 das Verzeichnis noch ins Rollback-Verzeichnis schiebt; ab 4.1.0 bleibt `marketplace/` bei Core-Updates unangetastet
+
+---
+
+## Updates | Aktualisieren
+
+**English**
+
+Core updates run in the admin under `/admin/updates` (capability `manage_settings`). The page reads the update manifest `update.json` from `core_update_url` (default `https://365cms.de/marketplace/core/365cms/update.json`, GitHub repository as fallback). The manifest names `version`, `min_php`, `schema_version`, `download_url` and `checksum_sha256`; without a valid SHA-256 checksum only the manual installation is offered.
+
+Each release in `RELEASE/` consists of `365CMS-<version>-update.zip` (code without runtime data), `365CMS-<version>-full.zip` (complete `CMS/` tree for new installs and manual updates, without `config/app.php`, which the installer writes), `365CMS-<version>-update.json` and `365CMS-<version>-SHA256SUMS.txt`, plus `README-<version>.md` with the update notes. Since 4.2.21 the packages are not signed; the updater checks the allowed host, the SHA-256 checksum and that the version is newer than the installed one. The signature check from 4.2.9 (`CMS_UPDATE_SIGNATURE_MODE`, `CMS_UPDATE_TRUST_ANCHORS`) only applies once a trust anchor is configured.
+
+Order: backup, `check_updates`, install core, run the database update, then plugins and theme. Core updates keep `backups/`, `cache/`, `config/`, `config.php`, `logs/`, `marketplace/`, `private/` and `uploads/`; in `plugins/` and `themes/` only the shipped `cms-importer` and `cms-default` are replaced. For a manual update, verify the package with `sha256sum -c 365CMS-<version>-SHA256SUMS.txt`, copy the files without these runtime paths and open `/admin/updates` afterwards to run the database update.
+
+Details: [admin/system-settings/UPDATES.md](admin/system-settings/UPDATES.md) and [workflow/UPDATE-DEPLOYMENT-WORKFLOW.md](workflow/UPDATE-DEPLOYMENT-WORKFLOW.md).
+
+**Deutsch**
+
+Core-Updates laufen im Admin unter `/admin/updates` (Capability `manage_settings`). Die Seite liest das Update-Manifest `update.json` aus `core_update_url` (Standard `https://365cms.de/marketplace/core/365cms/update.json`, GitHub-Repository als Rückfall). Das Manifest nennt `version`, `min_php`, `schema_version`, `download_url` und `checksum_sha256`; ohne gültige SHA-256-Prüfsumme bietet die Seite nur die manuelle Installation an.
+
+Zu jedem Release liegen unter `RELEASE/` `365CMS-<Version>-update.zip` (Code ohne Laufzeitdaten), `365CMS-<Version>-full.zip` (vollständiger `CMS/`-Baum für Neuinstallation und manuelles Update, ohne `config/app.php`, die der Installer schreibt), `365CMS-<Version>-update.json` und `365CMS-<Version>-SHA256SUMS.txt`, dazu `README-<Version>.md` mit den Hinweisen zum Update. Seit 4.2.21 sind die Pakete nicht signiert; der Updater prüft den erlaubten Host, die SHA-256-Prüfsumme und dass die Version neuer als die installierte ist. Die Signaturprüfung aus 4.2.9 (`CMS_UPDATE_SIGNATURE_MODE`, `CMS_UPDATE_TRUST_ANCHORS`) greift erst, wenn ein Vertrauensanker eingetragen ist.
+
+Reihenfolge: Backup, `check_updates`, Core installieren, Datenbank-Update ausführen, danach Plugins und Theme. Core-Updates lassen `backups/`, `cache/`, `config/`, `config.php`, `logs/`, `marketplace/`, `private/` und `uploads/` unangetastet; in `plugins/` und `themes/` werden nur die mitgelieferten `cms-importer` und `cms-default` ersetzt. Bei einem manuellen Update das Paket mit `sha256sum -c 365CMS-<Version>-SHA256SUMS.txt` prüfen, die Dateien ohne diese Laufzeitpfade übertragen und danach `/admin/updates` öffnen, um das Datenbank-Update auszuführen.
+
+Details: [admin/system-settings/UPDATES.md](admin/system-settings/UPDATES.md) und [workflow/UPDATE-DEPLOYMENT-WORKFLOW.md](workflow/UPDATE-DEPLOYMENT-WORKFLOW.md).
 
 ---
 
@@ -706,7 +737,7 @@ Check Apache rewrite or Nginx `try_files`, the web root, and `SITE_URL` (no typo
 
 ### Admin loads but features are missing
 
-Typical causes: missing PHP extensions (`curl`, `zip`, `gd`), directories that are not writable (`cache`, `logs`, `backups`, `uploads`), or a schema that was not migrated to `v25`.
+Typical causes: missing PHP extensions (`curl`, `zip`, `gd`), directories that are not writable (`cache`, `logs`, `backups`, `uploads`), or a schema that was not migrated to `v27`.
 
 Further reading:
 
@@ -730,7 +761,7 @@ Apache-Rewrite bzw. Nginx-`try_files`, korrektes Webroot und `SITE_URL` prüfen 
 
 ### Admin lädt, aber Teilfunktionen fehlen
 
-Typische Ursachen: fehlende PHP-Erweiterungen (`curl`, `zip`, `gd`), nicht beschreibbare Verzeichnisse (`cache`, `logs`, `backups`, `uploads`) oder ein nicht auf `v25` migriertes Schema.
+Typische Ursachen: fehlende PHP-Erweiterungen (`curl`, `zip`, `gd`), nicht beschreibbare Verzeichnisse (`cache`, `logs`, `backups`, `uploads`) oder ein nicht auf `v27` migriertes Schema.
 
 Weiterführend:
 
@@ -740,11 +771,11 @@ Weiterführend:
 
 ---
 
-## Ergänzung (Stand 2026-10-02)
+## Weitere Hinweise
 
 - **Konfigurationsreihenfolge:** `CMS/index.php` lädt `config/app.php` vor `config.php`. Eigene Konstanten (z. B. `JWT_SECRET`, Debug-Schalter) gehören deshalb in `config/app.php`; nach jedem erneuten Installer-Lauf prüfen, ob sie erhalten geblieben sind (siehe [core/STATUS.md](core/STATUS.md)).
 - **Installer-Sperre:** Existiert bereits eine Konfiguration, schreibt der Installer eine Lock-Datei und beantwortet weitere Aufrufe mit HTTP 403 („blocked“). `install.php` trotzdem nach der Installation entfernen oder per Webserver sperren.
 - **Mindest-PHP:** `CMS_MIN_PHP_VERSION = 8.4.1` (Prüfung im Willkommensschritt).
 - **Cron:** `php CMS/cron.php --task=all` (CLI) oder HTTP-Aufruf mit Token (`?token=…&task=…`); Tasks `all`, `mail-queue`, `hourly`, `daily`, `feeds`, `cms_cron_*`. Details: [admin/system-settings/SYSTEM.md](admin/system-settings/SYSTEM.md).
 - **Nach der Installation:** Mailversand testen ([admin/system-settings/MAIL.md](admin/system-settings/MAIL.md)), erstes Backup anlegen ([admin/system-settings/BACKUP.md](admin/system-settings/BACKUP.md)), Sicherheits-Audit ausführen ([admin/security/SECURITY-AUDIT.md](admin/security/SECURITY-AUDIT.md)).
-- **Updates und Deployments:** [admin/system-settings/UPDATES.md](admin/system-settings/UPDATES.md).
+- **Updates und Deployments:** Abschnitt [Updates](#updates--aktualisieren), [admin/system-settings/UPDATES.md](admin/system-settings/UPDATES.md).

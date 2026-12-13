@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Einstieg & Navigation
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 
 ## English (summary)
 
@@ -57,6 +57,7 @@ Von oben nach unten folgen Site-Umschalter, Menübaum und Benutzerbereich.
 | [seo/](seo/README.md) | *SEO* (optional); Weiterleitungen und 404-Monitor unter *Werkzeuge* | *SEO & Marketing* (optional); Weiterleitungen und 404-Monitor unter *Struktur* |
 | [users-groups/](users-groups/README.md) | *Benutzer* | *Personen* |
 | [member/](member/README.md) | *Mitgliederbereich* (optional, Kachelseite) | *Mitgliederbereich* (optional, Kachelseite) |
+| [community/](community/README.md) | *Community* und *Community-Verwaltung* (optional) | *Community* und *Community-Verwaltung* (optional) |
 | [subscription/](subscription/README.md) | *Abos* (optional) | *Abos* (optional) |
 | [Backups](system-settings/BACKUP.md) und weitere Werkzeuge | *Werkzeuge* | *Konfiguration* › Wartung |
 | [system-settings/](system-settings/README.md), [MultiSites](system-settings/MULTISITES.md) | *Einstellungen* (Kachelseite) | *Konfiguration* (Kachelseite) |

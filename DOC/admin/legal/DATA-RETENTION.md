@@ -1,6 +1,6 @@
 # 365CMS: Admin: Löschfristen
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 
 ## English (summary)
 
@@ -28,6 +28,10 @@ where the data lives; comment IP retention is configured on this page.
 | Kommentar-IP-Adressen | `comment_ips` | nie | Kürzen (letzter Block 0) oder entfernen | diese Seite |
 | Mail-Queue (erledigte Jobs) | `mail_queue` | 30 Tage | Löschen (nur versendet oder endgültig fehlgeschlagen, offene Jobs bleiben) | Filter `cms_mail_retention_days` |
 | Mail-Protokoll | `mail_log` | 90 Tage | Löschen | Filter `cms_mail_retention_days` |
+| Funktionsnutzung (Telemetrie) | `feature_usage` | 180 Tage | Löschen | Filter `cms_feature_usage_retention_days` |
+| Webhook-Zustellprotokoll | `webhooks.deliveries` | 30 Tage | Löschen (zugestellte und aufgegebene Zustellungen) | fest |
+| Newsletter: unbestätigte Anmeldungen | `newsletter.pending` | 14 Tage | Löschen | Newsletter → Einstellungen |
+| Rechnungen | `invoices.archive` | keine automatische Löschung (10 Jahre Aufbewahrung, § 147 AO, § 14b UStG) | DSGVO-Löschungen setzen einen Sperrvermerk | nur Anzeige |
 | Community: IP-Kennung | `community.ip_hash` | `ip_hash_days`, Standard 30 | Anonymisieren (`ip_hash = NULL`) | Community → Einstellungen |
 | Community: Lesestatus | `community.read_states` | 180 Tage | Löschen | Community |
 | Community: verwaiste Uploads | `community.orphan_uploads` | 24 Stunden | Zeile und Datei löschen | Community |

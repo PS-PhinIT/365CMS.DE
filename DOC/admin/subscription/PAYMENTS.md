@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Zahlungen
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 > **Route:** `/admin/payments` | **Capability:** `payments.manage` | **CSRF-Aktion:** `admin_payments`
 
 ## English (summary)
@@ -39,6 +39,8 @@ Gastbestellungen (ohne Konto) werden bezahlt, aber keinem Konto zugewiesen. Auto
 - **Idempotenz:** Jedes Ereignis wird genau einmal verarbeitet: `cms_payment_events` ist eindeutig je (`provider`, `provider_event_id`); wiederholte Zustellungen ändern nichts. Der Zustandsautomat der Bestellung kennt keine Rücksprünge (`paid` wird nie wieder `pending`).
 - Beträge und Währung nie aus dem Request; Abweichung → Ereignis `failed`, Bestellung bleibt offen.
 - Schlüssel verschlüsselt (`SettingsService`), getrennt für Test und Live; die Seite zeigt nur „gesetzt“.
+- **Zustandswechsel (seit 4.2.8):** `failed`, `cancelled` und `refunded` werden wie `paid` per bedingtem `UPDATE` gesetzt; gleichzeitige Anbieter-Ereignisse setzen eine bezahlte Bestellung nicht zurück und verbuchen eine Erstattung nicht doppelt.
+- **Interne Fehler:** Die Verarbeitung wird zurückgerollt und mit 500 beantwortet, damit der Anbieter wiederholt. Scheitert danach auch das Entfernen des Ereignisses, wird der Fall seit 4.2.15 als kritisch protokolliert (auch im Audit-Log), weil die Wiederholung sonst als Duplikat verworfen würde; die Bestellung ist dann von Hand zu prüfen.
 - Webhooks nach außen (`order.paid`, `order.failed`, `subscription.renewed`) enthalten nur IDs.
 
 ### Grenzen
@@ -65,7 +67,7 @@ Dasselbe Ablaufdatum kann deshalb in `current_period_end` und in `end_date`/`nex
 
 Für die Anzeige rechnet die Mitgliederseite (*Abonnement*, Hinweis „Nächste Verlängerung“) `current_period_end` aus UTC in die PHP-Zeitzone um; nur ohne gültigen Wert greift sie auf `next_billing_date`/`end_date` zurück.
 
-**Grenze beim Sommerzeitwechsel:** Die Datenbank-Sitzungszone ist ein fester Versatz (`date('P')` beim Verbindungsaufbau, z. B. `+01:00`), keine benannte Zone. `orders.created_at`/`updated_at` sind `TIMESTAMP`-Spalten und werden beim Lesen in den Versatz der lesenden Sitzung umgerechnet; `orders.paid_at` und die Datumsspalten von `user_subscriptions` sind `DATETIME` und behalten die Ortszeit zum Schreibzeitpunkt. Eine Bestellung aus der Winterzeit zeigt deshalb, im Sommer gelesen, `created_at` eine Stunde nach `paid_at`, obwohl beides derselbe Zeitpunkt war. Vergleiche mit `NOW()` innerhalb einer Sitzung bleiben korrekt; die einheitliche Behandlung (benannte Zone oder UTC für alle Spalten) ist für 4.3 vorgesehen.
+**Grenze beim Sommerzeitwechsel:** Die Datenbank-Sitzungszone ist ein fester Versatz (`date('P')`, z. B. `+01:00`), keine benannte Zone. Seit 4.2.10 setzt `Database` den Versatz neu, wenn sich `date('P')` während eines lang laufenden Prozesses (Cron, Warteschlange) ändert. `orders.created_at`/`updated_at` sind `TIMESTAMP`-Spalten und werden beim Lesen in den Versatz der lesenden Sitzung umgerechnet; `orders.paid_at` und die Datumsspalten von `user_subscriptions` sind `DATETIME` und behalten die Ortszeit zum Schreibzeitpunkt. Eine Bestellung aus der Winterzeit zeigt deshalb, im Sommer gelesen, `created_at` eine Stunde nach `paid_at`, obwohl beides derselbe Zeitpunkt war. Vergleiche mit `NOW()` innerhalb einer Sitzung bleiben korrekt; die einheitliche Behandlung (benannte Zone oder UTC für alle Spalten) ist für 4.3 vorgesehen.
 
 PayPal direkt (ohne Mollie) ist nicht angebunden. Rechnungen: Bereich 5b.
 

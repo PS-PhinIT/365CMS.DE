@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Beiträge, Kategorien und Tags
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 > **Routen:** `/admin/posts`, `/admin/post-categories`, `/admin/post-tags`, `/admin/post-editor-api` (JSON) | **CSRF-Aktionen:** `admin_posts`, `admin_post_editor` (Editor-API)
 
 ## English (summary)
@@ -8,10 +8,10 @@
 Blog posts are managed at `/admin/posts` (`CMS/admin/posts.php` → `CMS/admin/modules/posts/PostsModule.php`, views under `CMS/admin/views/posts/`). Categories (`/admin/post-categories`) and tags (`/admin/post-tags`) reuse the same module.
 
 - Access: `edit_all_posts` (all posts), `edit_own_posts` (own posts only), or `posts.view` (read). Categories and tags require `edit_all_posts`.
-- List filters: `status=published|scheduled|pending|draft|private`, `category`, `q`.
+- List filters: `status=published|scheduled|pending|draft|private|trash`, `category`, `q`.
 - Four-eyes review: status `pending`, "Zur Prüfung einreichen", approve/return with history, preview links, see [REVIEW.md](REVIEW.md).
-- POST actions: `save`, `delete`, `bulk`, `save_category`, `delete_category`, `switch_locale`, `copy_de_to_en`.
-- Bulk actions: `delete`, `publish`, `draft`, `set_category`, `clear_category`, `set_author_display_name`, `clear_author_display_name`.
+- POST actions: `save`, `delete`/`trash`, `restore`, `delete_permanently`, `empty_trash`, `bulk`, `save_category`, `delete_category`, `switch_locale`, `copy_de_to_en`, `workflow`.
+- Bulk actions: `delete`/`trash` (move to trash), `restore`, `delete_permanently`, `publish`, `draft`, `set_category`, `clear_category`, `set_author_display_name`, `clear_author_display_name`.
 - Scheduling: a published post with `published_at` in the future is listed as *scheduled* and stays hidden from the frontend, archives, search and sitemap until that time (`cms_post_publication_where()`).
 - Post templates and their meta fields come from `post_templates` in the active theme's `theme.json`.
 - Editor layout: header bar (back link, save state "Gespeichert um HH:MM", focus mode, Vorschau, Speichern/Planen/Veröffentlichen), writing column (category label, serif title, EditorJS; max. width from *Beitrags-Editorbreite*, default 750 px) and a settings column (~300 px). Behaviour lives in ES modules under `CMS/assets/js/post-editor/`, styles in `CMS/assets/css/admin-post-editor.css`. The EditorJS integration and the stored JSON format are unchanged.
@@ -48,9 +48,9 @@ Der Zugriff setzt zusätzlich `isAdmin()` voraus (Admin-Bereich).
 ### Beitragsliste
 
 - **Statuskacheln:** Gesamt, veröffentlicht, **geplant**, **zur Prüfung** ([REVIEW.md](REVIEW.md)), Entwürfe, privat.
-- **Filter:** `?status=` (`published`, `scheduled`, `draft`, `private`), `?category=<id>`, `?q=` (Titel/Slug).
+- **Filter:** `?status=` (`published`, `scheduled`, `pending`, `draft`, `private`, `trash`), `?category=<id>`, `?q=` (Titel/Slug). `trash` zeigt den Papierkorb ([TRASH.md](TRASH.md)).
 - „Geplant“ = Status `published` **und** `published_at` liegt in der Zukunft.
-- **Sammelaktionen:** `publish`, `draft`, `set_category`, `clear_category`, `set_author_display_name`, `clear_author_display_name`, `delete`.
+- **Sammelaktionen:** `publish`, `draft`, `set_category`, `clear_category`, `set_author_display_name`, `clear_author_display_name`, `delete` bzw. `trash` (in den Papierkorb), in der Papierkorb-Ansicht `restore` und `delete_permanently`.
 - `publish` veröffentlicht nur Beiträge, die die [Veröffentlichungs-Checkliste](#veröffentlichungs-checkliste) erfüllen; bereits veröffentlichte oder geplante Beiträge bleiben unverändert erlaubt. Übersprungene Beiträge werden in der Meldung mit Titel genannt.
 
 ### Beitragseditor
@@ -69,7 +69,7 @@ Zusätzlich zu den Feldern der Seiten (Titel/Slug/Inhalt DE+EN, Status, Beitrags
 | Template-Metafelder (`post_meta_json`) | Felder, die das gewählte Template in `meta_fields` definiert |
 | Kommentare erlauben | Nur wirksam, wenn Kommentare global aktiviert sind |
 
-Sprachumschaltung (`switch_locale`), DE→EN-Kopie (`copy_de_to_en`) und KI-Helfer funktionieren wie bei [Seiten](PAGES.md). Revisionen, Autosave und die Veröffentlichungs-Checkliste haben im Beitragseditor seit 4.0.0 einen eigenen Ablauf (siehe unten).
+Sprachumschaltung (`switch_locale`), DE→EN-Kopie (`copy_de_to_en`) und KI-Helfer funktionieren wie bei [Seiten](PAGES.md). Der Editor bietet dieselben Editor.js-Blöcke wie Seiten, darunter „Vorlagen“ ([BLOCK-TEMPLATES.md](BLOCK-TEMPLATES.md)), „Zeitleiste“ ([TIMELINE.md](TIMELINE.md)) und „Vorfallsanzeige“ ([INCIDENTS.md](INCIDENTS.md)). Revisionen, Autosave und die Veröffentlichungs-Checkliste haben im Beitragseditor seit 4.0.0 einen eigenen Ablauf (siehe unten).
 
 ### Editor-Layout
 
@@ -157,7 +157,7 @@ Die Beitrags-URL folgt der Struktur aus *Einstellungen → Inhalte* (`setting_po
 
 ### Datenmodell
 
-`cms_posts` (inkl. `title_en`, `slug_en`, `content_en`, `excerpt_en`, `featured_image`, `meta_title`, `meta_description`, `author_display_name`, `author_display_url`, `post_template`, `post_meta_json`, `published_at`, `content_updated_at`), `cms_post_categories`, `cms_post_tags`, `cms_post_tag_rel`, `cms_post_category_rel`, `cms_post_revisions` (seit Schema v24 mit `revision_type`, `fingerprint` und den Spalten für Beitragsbild, Meta-Felder, Kategorie, Tags und Autor-Anzeige, siehe [DATABASE-SCHEMA.md](../../core/DATABASE-SCHEMA.md#schema-v24)). Fehlende Spalten werden vom Modul bei Bedarf per `ALTER TABLE` ergänzt (Abwärtskompatibilität mit älteren Installationen).
+`cms_posts` (inkl. `title_en`, `slug_en`, `content_en`, `excerpt_en`, `featured_image`, `meta_title`, `meta_description`, `author_display_name`, `author_display_url`, `post_template`, `post_meta_json`, `published_at`, `content_updated_at`), `cms_post_categories`, `cms_post_tags`, `cms_post_tag_rel`, `cms_post_category_rel`, `cms_post_revisions` (seit Schema v24 mit `revision_type`, `fingerprint` und den Spalten für Beitragsbild, Meta-Felder, Kategorie, Tags und Autor-Anzeige, siehe [DATABASE-SCHEMA.md](../../core/DATABASE-SCHEMA.md#schema-v24)). Fehlende Spalten ergänzt das Modul in älteren Installationen per `ALTER TABLE`; die Prüfung läuft einmal je Codestand (`runSchemaOnce`), nicht bei jeder Anfrage.
 
 ### Gültigkeit: Ablauf und Wiedervorlage
 
@@ -171,7 +171,7 @@ Gilt für Beiträge und Seiten (Panel *Veröffentlichung*, Gruppe „Gültigkeit
 ### Hinweise
 
 - Beiträge mit Veröffentlichungsdatum in der Zukunft erscheinen weder im Frontend noch in Archiven, Suche oder Sitemap, bis der Zeitpunkt erreicht ist. Zentral dafür ist der SQL-Helfer `cms_post_publication_where()` (`CMS/includes/functions/options-runtime.php`).
-- Gelöschte Beiträge sind nicht wiederherstellbar (kein Papierkorb). Vor Sammel-Löschungen ein Backup anlegen.
+- Gelöschte Beiträge landen im Papierkorb und lassen sich dort wiederherstellen; endgültig gelöscht wird erst über „Endgültig löschen“, „Papierkorb leeren“ oder die automatische Leerung ([TRASH.md](TRASH.md)).
 - Aus WordPress importierte Beiträge (Plugin `cms-importer`) können fehlerhafte Slugs enthalten; *Einstellungen → Inhalte → Importierte Slugs reparieren* korrigiert sie.
 
 ### Verwandte Dokumente

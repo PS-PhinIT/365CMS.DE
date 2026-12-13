@@ -1,6 +1,6 @@
 # 365CMS: Admin: Toolbar „Cache & Wartung“
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 
 ## English (summary)
 
@@ -24,7 +24,7 @@ Das Ergebnis erscheint als Hinweis unten rechts.
 
 **Wartungsmodus:** Ein- und Ausschalten mit Rückfrage. Solange er aktiv ist, zeigt die Leiste ein rotes Badge
 „Wartung“ und darunter einen Hinweis für alle Admins. Besucher erhalten eine Wartungsseite mit HTTP 503 und
-`Retry-After`; angemeldete Admins sowie Login- und Admin-Adressen bleiben erreichbar. Der Text der Wartungsseite wird
+`Retry-After`; angemeldete Admins, Login- und Admin-Adressen sowie seit 4.2.17 Impressum, Datenschutz- und Barrierefreiheitserklärung bleiben erreichbar ([SYSTEM.md](SYSTEM.md)). Der Text der Wartungsseite wird
 unter *Einstellungen → Allgemein* gepflegt (dort lässt sich der Modus ebenfalls schalten).
 
 Technik: POST an `/admin/admin-ui` (`action=cache_clear`, `scope=all|pages|assets|opcache` bzw.

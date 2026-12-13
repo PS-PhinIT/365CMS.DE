@@ -1,7 +1,7 @@
 # 365CMS Projektdokumentation | Mitglieder-Routen
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
-> **Kurzbeschreibung:** Routenreferenz für authentifizierte Member-Seiten, Theme-Overrides, Plugin-Dispatch, Weiterleitungen, Nutzungs-Tracking und 404-Fallbacks. Sie entspricht dem Stand von `MemberRouter.php` in Version 4.2.0.
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
+> **Kurzbeschreibung:** Routenreferenz für authentifizierte Member-Seiten, Theme-Overrides, Plugin-Dispatch, Weiterleitungen, Nutzungs-Tracking und 404-Fallbacks. Sie entspricht dem Stand von `MemberRouter.php` in Version 4.2.24.
 
 # 365CMS Member Routes
 
@@ -68,8 +68,10 @@ POST-Aktionen der Core-Seiten (jeweils mit CSRF-Token und anschließender Weiter
 | `/member` | Weiterleitung auf `/member/dashboard` bzw. bei `member_dashboard_enabled = 0` direkt auf `/member/profile` |
 | `/member/dashboard` | Dashboard; bei `member_dashboard_enabled = 0` Weiterleitung auf `/member/profile` |
 | `/dashboard` | nur wenn das aktive Theme `member/dashboard.php` mitbringt, sonst Weiterleitung auf die Startseite des Mitgliederbereichs |
-| `/member/<seite>` | `profile`, `security`, `notifications`, `messages`, `media`, `favorites`, `privacy`, `subscription` (Theme-Datei vor Core-Datei); `messages` und `media` leiten bei `onboarding.require_profile_completion` und leeren Pflichtfeldern auf das Profil |
-| `/member/plugin/<slug>[/<aktion>[/<id>]]` | Plugin-Bereich aus der `PluginDashboardRegistry` |
+| `/member/<seite>` | `profile`, `security`, `notifications`, `messages`, `media`, `favorites`, `privacy`, `subscription`, `invoices` (Theme-Datei vor Core-Datei); `messages` und `media` leiten bei `onboarding.require_profile_completion` und leeren Pflichtfeldern auf das Profil |
+| `/member/subscription/invoices` | Rechnungsliste des eigenen Kontos (Route aus `InvoiceHooks`, seit 4.1.0); ohne aktives Modul `subscription_member_area` Weiterleitung auf die Startseite des Mitgliederbereichs |
+| `/member/invoices/<id>` | PDF-Download einer eigenen Rechnung (`InvoiceHooks`): Eigentums- und SHA-256-Prüfung, sonst 404 |
+| `/member/plugin/<slug>[/<aktion>[/<id>]]` | Plugin-Bereich aus der `PluginDashboardRegistry` (Community: `/member/plugin/community`) |
 | nicht angemeldet | Weiterleitung auf die Loginseite (`/cms-login?redirect=…`, Pfad je nach CMS-Loginseite) |
 | `/cms-verify-email?uid=…&token=…` | öffentlich (`PublicRouter`): Bestätigungslink einer neuen Registrierung. `GET` prüft den Link nur und zeigt eine Seite mit der Schaltfläche **E-Mail-Adresse bestätigen**; erst deren `POST` (Felder `uid`, `token`) bestätigt die Adresse, danach Weiterleitung auf die Loginseite |
 | `/cms-confirm-email-change?uid=…&token=…` | öffentlich (`PublicRouter`): Bestätigungslink einer geänderten E-Mail-Adresse. `GET` zeigt die Seite mit Schaltfläche, erst der `POST` übernimmt die Adresse; angemeldet Weiterleitung auf `/member/profile`, sonst auf die Loginseite, jeweils mit Hinweis |

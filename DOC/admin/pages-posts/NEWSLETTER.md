@@ -1,6 +1,6 @@
 # 365CMS: Admin: Newsletter
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 
 ## English (summary)
 
@@ -13,7 +13,7 @@ The newsletter (formerly the plugin cms-newsletter) is part of the core since 4.
 | Bereich | Adresse | Inhalt |
 |---|---|---|
 | Übersicht | `/admin/newsletter` | Aktive und unbestätigte Abonnenten, Neuanmeldungen (30 Tage), versendete Ausgaben, letzte Kampagnen, Themen mit Abonnentenzahl, neueste Anmeldungen; Warnung ohne gültige Absenderadresse |
-| Abonnenten | `?section=subscribers` | Suche, Filter Status/Thema, 50 je Seite, Sammelaktionen (aktivieren, abmelden, endgültig löschen), CSV-Export (`?export=csv`, mit Schutz vor Formel-Injection), Import, DSGVO-Auskünfte |
+| Abonnenten | `?section=subscribers` | Suche, Filter Status/Thema, 50 je Seite, Sammelaktionen (aktivieren, abmelden, endgültig löschen), CSV-Export (`?export=csv`, mit Schutz vor Formel-Injection über `CsvExchange::sanitizeCell()`), Import, DSGVO-Auskünfte |
 | Abonnent | `?section=subscriber[&id=…]` | E-Mail, Name, Status, Thema, Sprache; Einwilligungsnachweis (verknüpftes Benutzerkonto mit Link, Quelle, Zeitpunkte, Einwilligungstext), Einwilligungsverlauf aus dem Audit-Log, erhaltene Ausgaben, Bestätigungsmail erneut senden |
 | Kampagnen | `?section=campaigns[&status=…]` | Liste mit Status, Zielgruppe, Fortschritt |
 | Kampagne | `?section=campaign[&id=…]` | Name, Vorlage, Betreff, Vorschautext, Inhalt (HTML und Nur-Text), Thema, Sprache, Archiv; Vorschau, Testversand, Jetzt senden, Planen, Stoppen, Fehlgeschlagene erneut senden, Kopieren, Löschen |
@@ -44,7 +44,7 @@ Inhalte bereinigt der Core-Purifier (Profil `default`): keine Skripte, keine Inl
 | `POST /newsletter/subscribe` | Anmeldung: CSRF-Token, Honeypot, max. 6 Versuche je Stunde und IP. Die Rückmeldung ist für neue, bestehende und abgemeldete Adressen gleich; eine erneute Bestätigungsmail geht höchstens alle 10 Minuten hinaus |
 | `/newsletter/confirm/<token>` | Seite mit Knopf „Anmeldung bestätigen“, erst der POST bestätigt |
 | `/newsletter/unsubscribe/<token>` | Seite mit Knopf „Abmelden“; der POST meldet ab: auch als One-Click-Abmeldung des Postfachanbieters (Antwort `200 Unsubscribed`) |
-| `/newsletter/issue/<id>` | Webversion: öffentlich bei Archiv-Ausgaben, sonst nur mit Empfänger-Token (`?t=…`, `noindex`) |
+| `/newsletter/issue/<id>` | Webversion: öffentlich bei Archiv-Ausgaben, sonst nur mit Empfänger-Token (`?t=…`, `noindex`). Das Kampagnen-HTML wird auch bei der Ausgabe bereinigt, nicht nur beim Speichern (seit 4.2.4) |
 
 Alle Seiten gibt es auch unter `/en/…`. Vorlagen `views/newsletter/{page,action,issue}.php`, im Theme überschreibbar unter `themes/<theme>/newsletter/<vorlage>.php`. Optionaler Menüpunkt in der Hauptnavigation (Einstellungen → Inhalte).
 
@@ -68,10 +68,10 @@ Bestätigen und Abmelden passieren bewusst erst per POST: Mailfilter wie Microso
 - **Einwilligungsnachweis:** Zeitpunkt, Quelle und Wortlaut des Einwilligungstextes je Abonnent; IP-Adressen werden in der Abonnententabelle nicht gespeichert.
 - **Einwilligungsverlauf:** Die Abonnententabelle hält nur die letzte Einwilligung. Jede Anmeldung, Änderung und Abmeldung im Mitgliederbereich sowie jede Bestätigung und Abmeldung über die Links der Mails landet zusätzlich im Audit-Log (Tabelle `audit_log`, angezeigt in der Abonnenten-Detailansicht unter „Einwilligungsverlauf“): Kategorie `newsletter`, Aktionen `newsletter.subscribe`, `newsletter.confirm`, `newsletter.unsubscribe`, `newsletter.preferences`, `newsletter.resend`, Entität `newsletter_subscriber` mit ID, Metadaten Quelle (`member`, `public`, `block` …), Status, Sprache, Thema, Einwilligungstext und -zeitpunkt (ohne E-Mail-Adresse; das Audit-Log selbst speichert wie bei allen Einträgen Konto, IP und User-Agent). Keine eigene Tabelle, keine Schemaänderung.
 - **Token:** Das Empfänger-Token (`optin_token`) wird beim Bestätigen neu erzeugt. Bis dahin steckt es nur in Bestätigungsmails; Ausgaben gehen erst an aktive Abonnenten und enthalten schon das neue Token, ihre Abmelde- und Weblinks bleiben gültig. Ein zweiter Klick auf den Link einer Bestätigungsmail zeigt danach „Link ungültig oder abgelaufen“.
-- **DSGVO-Auskunft:** Beim Abschließen einer Auskunftsanfrage (*Recht → DSGVO-Anfragen*) entsteht eine JSON-Datei (Abonnement, Einwilligung, erhaltene Ausgaben) in `private/newsletter/privacy-exports/`; Download unter Newsletter → Abonnenten, automatische Löschung nach 30 Tagen.
+- **DSGVO-Auskunft:** Beim Abschließen einer Auskunftsanfrage (*Recht & Datenschutz → Auskunft & Löschen*) entsteht eine JSON-Datei (Abonnement, Einwilligung, erhaltene Ausgaben) in `private/newsletter/privacy-exports/`; Download unter Newsletter → Abonnenten, automatische Löschung nach 30 Tagen.
 - **DSGVO-Löschung:** Löschanfragen entfernen das Abonnement samt Versandzeilen.
 - **Selbstauskunft:** Der Datenexport im Mitgliederbereich enthält das Abonnement (Filter `cms_member_export_data`).
-- **Löschfrist:** Regel „Newsletter: unbestätigte Anmeldungen“ (`newsletter.pending`) unter *Recht → Löschfristen*; Frist = Einstellung „Unbestätigte Anmeldungen löschen nach“ (Standard 14 Tage).
+- **Löschfrist:** Regel „Newsletter: unbestätigte Anmeldungen“ (`newsletter.pending`) unter *Recht & Datenschutz → Löschfristen*; Frist = Einstellung „Unbestätigte Anmeldungen löschen nach“ (Standard 14 Tage).
 
 ### Mitgliederbereich
 

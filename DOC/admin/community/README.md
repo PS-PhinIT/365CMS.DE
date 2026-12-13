@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Community (Forum)
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 (Schema v27) | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 (Schema v27) | **Status:** Stable
 > **Seiten:** `/admin/community` und `/admin/community-*` | **Capabilities:** sechs `community.*`-Rechte; `community.manage` für Einrichtung, `community.moderate` für Moderation | **Modul:** `community` (Kernmodul, standardmäßig aus)
 
 ## English (summary)
@@ -17,7 +17,7 @@ Das Community-Modul ist ein Kernmodul (kein `cms-forum`-Plugin). Öffentlich lie
 
 | Seite | Zweck | Recht |
 |---|---|---|
-| `/admin/community` | Übersicht mit Kennzahlen und Einrichtungsliste | `community.manage` |
+| `/admin/community` | Übersicht mit Kennzahlen und Einrichtungsliste | `community.moderate` oder `community.manage` |
 | `/admin/community-structure` | Kategorien und Foren anlegen, bearbeiten, ausblenden, löschen; Reihenfolge per Pfeil-Schaltflächen oder Ziehen | `community.manage` |
 | `/admin/community-permissions` | Rechte-Matrix Forum × Gäste, Rollen, Benutzergruppen und Vertrauensstufen (je Recht „nicht festgelegt“, „Ja“, „Nein“); Forum-Moderatoren | `community.manage` |
 | `/admin/community-settings` | alle Einstellungen der Gruppe `community` (siehe unten), Exportdateien der DSGVO-Auskunft | `community.manage` |
@@ -71,7 +71,7 @@ Schutzschichten auf dem Schreibweg (`ContentGuard`, `WriteGate`): Wortfilter (`b
 
 - **Löschfristen** (`CommunityRetention`, über `DataRetentionService`; wirken auch bei abgeschaltetem Modul): IP-Kennung an Beiträgen (`ip_hash_days`, Standard 30 Tage), Lesestatus 180 Tage, verwaiste Uploads 24 Stunden, Entwürfe 30 Tage, erledigte Meldungen 365 Tage, Moderationsprotokoll 365 Tage, Verwarnungen 2 Jahre, frühere Beitragsfassungen 365 Tage (die jüngste bleibt).
 - **Auskunft und Löschung:** Datenexport und Löschung laufen über die Hooks `dsgvo_export_data` und `dsgvo_delete_data`. Die Exportdateien erscheinen auf *Community → Einstellungen* und lassen sich dort herunterladen und löschen. Bei der Löschung gilt `erase_mode`: `anonymize` (Beiträge bleiben, Anzeige „Gelöschtes Mitglied“) oder `delete` (Inhalt wird gelöscht).
-- **Datenschutzerklärung:** der generierte Text (*Rechtliche Seiten*) enthält bei aktivem Modul den Abschnitt „8a. Forum (Community)“ mit den wirksamen Einstellungen und Fristen. Er ist eine Vorlage und muss vom Betreiber geprüft werden.
+- **Datenschutzerklärung:** der generierte Text (*Recht & Datenschutz → Rechtstexte*) enthält bei aktivem Modul den Abschnitt „8a. Forum (Community)“ mit den wirksamen Einstellungen und Fristen. Er ist eine Vorlage; gespeichert und veröffentlicht wird er erst mit dem Haken „Rechtstexte geprüft“ ([LEGAL.md](../legal/LEGAL.md)).
 - **Papierkorb:** `CommunityContentProvider` meldet den Typ `community_topic` mit Capability `community.manage` im zentralen Papierkorb an. Nur Administratoren bedienen dort den Papierkorb (`manage_trash`). Ein Thema liegt dort bei `status = deleted`; `trash` wird als Themenstatus nicht benutzt. Wiederherstellen setzt den vorherigen Status wieder und bucht veröffentlichte Inhalte nach S1 zurück. Abgelehnte Themen sind nicht wiederherstellbar. Endgültiges Löschen räumt Beiträge, Revisionen, Reaktionen, Anhänge, Meldungen, Abos, Lesemarken, Umfragen, Queue und Verweise auf; offene Meldungen verlangen manuelle Bestätigung.
 - **S1-Zähler:** Ein Beitrag zählt in Forum und Mitgliederstatistik genau dann, wenn Beitrag **und** Thema veröffentlicht sind (`CounterBook`). `reply_count` und Themenaktivität berücksichtigen dagegen veröffentlichte Beiträge unabhängig vom heutigen Themenstatus; Statuswechsel buchen alle betroffenen Zähler unter Sperren.
 

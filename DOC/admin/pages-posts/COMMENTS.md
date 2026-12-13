@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Kommentare
 
-> **Stand:** 2026-12-07 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 > **Route:** `/admin/comments` | **Capabilities:** `comments.view`, `comments.moderate`, `comments.delete` | **CSRF-Aktion:** `admin_comments`
 
 ## English (summary)
@@ -80,7 +80,8 @@ Alle Aktionen werden mit Ergebnis (verarbeitet/fehlgeschlagen) im Audit-Log prot
 
 - Global: *Einstellungen → Allgemein → Kommentare aktiviert* (`comments_enabled`).
 - Pro Beitrag: Option „Kommentare erlauben“ im Beitragseditor.
-- Spam-Regeln (Honeypot, Blacklist, Linklimit usw.): [../security/ANTISPAM.md](../security/ANTISPAM.md).
+- Spam-Regeln (Honeypot, Blacklist, Linklimit usw.): [../security/ANTISPAM.md](../security/ANTISPAM.md). AntiSpam ist ab Werk an, auch wenn die Einstellungen nie gespeichert wurden (seit 4.2.12; ein gespeichertes „aus“ bleibt). Die Mindestzeit zählt nur die signierte Startzeit aus dem Formular; eigene Themes geben `comment_started_at` über `FormSpamGuard::timestampToken('comment-post|<id>')` aus, fehlt sie, wird der Kommentar abgewiesen.
+- IP-Adressen in Kommentaren kürzt oder entfernt die Löschregel `comment_ips` nach einer einstellbaren Frist ([../legal/DATA-RETENTION.md](../legal/DATA-RETENTION.md)). Kommentare gelöschter Konten und Gast-Kommentare aus Löschanträgen behalten den Text, verlieren aber Name, E-Mail, IP und Kontobezug (Anzeige „Gelöschtes Konto“, [../legal/DELETION-REQUESTS.md](../legal/DELETION-REQUESTS.md)).
 - **Als Spam markieren** wirkt nach vorn: Von derselben Absenderadresse nimmt das System 180 Tage, von derselben IP 14 Tage keine neuen Kommentare an (Sicherheits-Log `antispam:known_spammer`). Zurück auf „Ausstehend“ oder „Freigegeben“ hebt die Sperre auf. Löschen statt markieren lernt nichts.
 
 ### Datenmodell

@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | CMSFILESTRUCTUR
-> **Stand:** 2026-12-13 | **Version:** 4.2.23 | **Status:** Stable | **Schema:** v27
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable | **Schema:** v27
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -49,17 +49,19 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 
 | Area / Bereich | Files / Dateien |
 |---|---:|
-| `CMS/admin/` | 423 |
-| `CMS/assets/` | 3123 (mostly bundled libraries) |
-| `CMS/core/` | 468 |
-| `CMS/themes/` | 41 |
+| `CMS/admin/` | 421 |
+| `CMS/assets/` | 3136 (mostly bundled libraries) |
+| `CMS/core/` | 485 |
+| `CMS/themes/` | 37 |
 | `CMS/member/` | 18 |
 | `CMS/plugins/` | 15 |
 | `CMS/includes/` | 12 |
 | `CMS/install/` | 10 |
 | `CMS/config/` | 3 |
 | `CMS/lang/` | 2 |
-| `CMS/views/` | 30 |
+| `CMS/views/` | 31 |
+| `CMS/vendor/` | 326 (`dompdf`) |
+| `CMS/licenses/` | 17 |
 | `CMS/assets/css/` | 40 stylesheets |
 | `CMS/assets/js/` | 64 scripts + 29 ES modules (`admin-shell/`, `captcha/`, `community/`, `editor-blocks/`, `member/`, `post-editor/`) |
 
@@ -110,7 +112,7 @@ Verified files in `CMS/`:
 
 Not versioned / nicht versioniert: `robots.txt`, written at runtime when saved under SEO → Sitemap & robots.txt / wird zur Laufzeit erzeugt, wenn sie unter SEO → Sitemap & robots.txt gespeichert wird.
 
-Versioned directories at this level: `admin`, `assets`, `backups`, `config`, `core`, `includes`, `install`, `lang`, `licenses`, `logs`, `member`, `plugins`, `themes`, `uploads`, `vendor`, `views`. `cache/` can be created at runtime.
+Versioned directories at this level: `admin`, `assets`, `backups`, `config`, `core`, `includes`, `install`, `lang`, `licenses`, `logs`, `member`, `plugins`, `themes`, `uploads`, `vendor`, `views`. `cache/` and `private/` are created at runtime; `marketplace/` exists only on marketplace hosts.
 
 ---
 
@@ -161,7 +163,7 @@ Root-Klassen in `CMS/core/`:
 - `ThemeManager.php`
 - `Totp.php`
 - `VendorRegistry.php`
-- `Version.php` (`CURRENT = '4.2.23'`)
+- `Version.php` (`CURRENT`, `RELEASE_DATE`, `MIN_PHP = '8.4.1'`)
 - `WP_Error.php`
 
 Subdirectories:
@@ -170,7 +172,7 @@ Subdirectories:
 |---|---|
 | `core/Auth/` | `AuthManager.php`, `LDAP/LdapAuthProvider.php`, `MFA/BackupCodesManager.php`, `MFA/TotpAdapter.php`, `Passkey/WebAuthnAdapter.php`; `SSO/` (Entra ID): `DatabaseIdentityStore.php`, `EntraIdProvider.php`, `EntraSettings.php`, `EntraSsoService.php`, `IdentityLinker.php`, `IdentityStoreInterface.php`, `OidcFlowState.php`, `OidcProviderInterface.php` |
 | `core/Contracts/` | interfaces (cache, DB, logger, …) |
-| `core/Http/` | HTTP client / transport |
+| `core/Http/` | `Client.php` (HTTP client with SSRF protection / HTTP-Client mit SSRF-Schutz), `InlineStyleRewriter.php`, `Request.php`, `SessionLock.php` |
 | `core/Member/` | `PluginDashboardRegistry.php`, `MemberI18n.php`, `MemberSanitizer.php` (member-area texts and input sanitising / Texte und Eingabebereinigung des Mitgliederbereichs) |
 | `core/Routing/` | `AdminRouter.php`, `ApiRouter.php`, `MemberRouter.php`, `PublicRouter.php`, `SsoRouter.php` (4.1.0, Entra ID), `PaymentRouter.php` (4.1.0, `/payments/webhook/*`, `/payments/return/*`), `ThemeArchiveRepository.php`, `ThemeRouter.php` |
 | `core/Services/` | domain services (see [FILELIST.md](FILELIST.md) and [DEVLIST.md](DEVLIST.md)) |
@@ -191,6 +193,8 @@ Identität, Medien, Redaktion, Betrieb / Identity, media, editorial, operations:
 - `Services/Payments/`, `PaymentService.php`, `PaymentSettings.php`, `PaymentGatewayInterface.php`, `AbstractGateway.php`, `StripeGateway.php`, `MollieGateway.php`
 - `Services/FeatureHooks/` additions, `BackupOffsiteHooks`, `ContentExpiryHooks`, `ContentWorkflowHooks`, `ReusableBlockHooks`, `WebhookHooks`, `CommunityHooks` (community listeners, module-gated / Community-Listener, hinter dem Modul-Gate)
 - `Services/Newsletter/` additions, `NewsletterConsentLog.php`, `NewsletterMemberService.php`
+- `Services/Timeline/TimelineBlock.php` (Editor.js block / Block „Zeitleiste“, 4.2.21) and/und `Services/Incident/IncidentBlock.php` (Block „Vorfallsanzeige“, 4.2.23): sanitizer and renderer, registered by / registriert über `FeatureHooks/TimelineHooks` and/und `FeatureHooks/IncidentHooks`
+- `Services/Legal/`: `AccessibilityStatementService.php`, `LegalPageLinks.php`, `LegalTextContent.php` (legal texts as Editor.js content / Rechtstexte als Editor.js-Inhalt, 4.2.17)
 
 Admin-Menü und Erweiterungspunkte / Admin menu and extension points:
 
@@ -244,6 +248,7 @@ Admin-Menü und Erweiterungspunkte / Admin menu and extension points:
 
 - `member/dashboard.php`
 - `member/favorites.php`
+- `member/invoices.php`
 - `member/media.php`
 - `member/messages.php`
 - `member/notifications.php`
@@ -294,11 +299,11 @@ Das einzige installierte Runtime-Plugin in diesem Baum ist `cms-importer` (15 Da
 
 **English**
 
-The only installed runtime theme in this tree is `cms-default`.
+The only installed runtime theme in this tree is `cms-default` (37 files). Top-level files:
 
 **Deutsch**
 
-Das einzige installierte Runtime-Theme in diesem Baum ist `cms-default`.
+Das einzige installierte Runtime-Theme in diesem Baum ist `cms-default` (37 Dateien). Dateien auf oberster Ebene:
 
 - `404.php`
 - `archive.php`
@@ -322,6 +327,8 @@ Das einzige installierte Runtime-Theme in diesem Baum ist `cms-default`.
 - `tag.php`
 - `theme.json`
 - `update.json`
+
+Subfolders / Unterordner: `admin/` (customizer: `customizer.php`, `customizer/config.php`, `customizer/helpers.php`, `customizer/partials/`), `js/theme.js`, `partials/` (`archive-overview.php`, `blog-grid-cards.php`, `blog-list-cards.php`, `home-landing.php`, `newsletter.php`, `sidebar.php`).
 
 ---
 
@@ -442,7 +449,7 @@ ES modules without build step / ES-Module ohne Build-Schritt (since/seit 4.0.0):
 - `admin-shell/`: `api.js`, `dom.js`, `drawer.js`, `recent-links.js`, `shell.js`, `sidebar.js`, `site-switcher.js`, `toolbar.js`, `user-menu.js`
 - `captcha/`: `captcha.js` (proof-of-work widget of the core captcha service, solves SHA-256 in the browser and hides the arithmetic alternative while it works / Proof-of-Work-Widget des Captcha-Dienstes, löst SHA-256 im Browser und blendet die Rechenaufgabe aus, solange es arbeitet)
 - `community/`: `community.js` (reactions, subscription, report, moderation, solution, preview of the forum / Reaktionen, Abo, Melden, Moderation, Lösung, Vorschau), `editor.js` (visual editor with SunEditor in the write form, incl. images of own attachments / visueller Editor im Schreibformular, mit Bildern eigener Anhänge), `md-bridge.js` (HTML → Markdown bridge / Brücke HTML → Markdown), `compose.js` (attachments by file selection, drag & drop and paste, live preview, local and server drafts in the write form / Anhänge per Dateiauswahl, Ziehen und Einfügen, Live-Vorschau, lokale und Server-Entwürfe im Schreibformular)
-- `editor-blocks/`: `block-preview.js`, `download-block.js`, `form-block.js`, `incident-block.js` (Block „Vorfallsanzeige“), `reusable-block.js` (Block „Vorlagen“), `timeline-block.js` (Block „Zeitleiste“)
+- `editor-blocks/`: `block-preview.js` (server preview of core blocks / Server-Vorschau der Core-Blöcke), `download-block.js`, `form-block.js`, `incident-block.js` (Block „Vorfallsanzeige“, loads / lädt `css/incidents-editor.css`), `reusable-block.js` (Block „Vorlagen“), `timeline-block.js` (Block „Zeitleiste“, loads / lädt `css/timeline-editor.css`). Frontend files of both blocks / Frontend-Dateien beider Blöcke: `css/timeline.css` + `js/timeline.js`, `css/incidents.css` + `js/incidents.js`, loaded only on pages that render the block / nur auf Seiten geladen, die den Block ausgeben
 - `member/`: `media.js`, `passkey.js`, `uploads.js` (loaded on demand by `member-dashboard.js` / bei Bedarf von `member-dashboard.js` geladen)
 - `post-editor/`: `autosave.js`, `checklist.js`, `dialog.js`, `editor.js`, `focus-mode.js`, `revisions.js`
 
@@ -460,7 +467,7 @@ These folders were **not** found under `CMS/assets/` (older docs mentioned them)
 
 **English**
 
-`CMS/admin/` contains 423 files: PHP entry points, `modules/`, `views/`, `partials/`, `logs/` and `settings-tabs/`.
+`CMS/admin/` contains 421 files: PHP entry points, `modules/`, `views/`, `partials/`, `logs/` and `settings-tabs/`.
 
 Module directories: `comments`, `community`, `content`, `dashboard`, `downloads`, `feeds`, `forms`, `hub`, `knowledgebase`, `landing`, `newsletter`, `legal`, `media`, `member`, `menus`, `pages`, `plugins`, `posts`, `reusable-blocks`, `security`, `seo`, `settings`, `subscriptions`, `system`, `tables`, `themes`, `toc`, `trash`, `users`.
 
@@ -468,7 +475,7 @@ Entry examples that match public admin routes include `index.php`, `pages.php`, 
 
 **Deutsch**
 
-`CMS/admin/` enthält 423 Dateien: PHP-Einstiege, `modules/`, `views/`, `partials/`, `logs/` und `settings-tabs/`.
+`CMS/admin/` enthält 421 Dateien: PHP-Einstiege, `modules/`, `views/`, `partials/`, `logs/` und `settings-tabs/`.
 
 Modulverzeichnisse: `comments`, `community`, `content`, `dashboard`, `downloads`, `feeds`, `forms`, `hub`, `knowledgebase`, `landing`, `newsletter`, `legal`, `media`, `member`, `menus`, `pages`, `plugins`, `posts`, `reusable-blocks`, `security`, `seo`, `settings`, `subscriptions`, `system`, `tables`, `themes`, `toc`, `trash`, `users`.
 
@@ -488,6 +495,8 @@ Admin-Seiten der Core-Funktionen / Admin pages of the core features: `forms.php`
 | Path | Notes |
 |---|---|
 | `CMS/vendor/` | `vendor/dompdf/` (no TCPDF tree in this repository) |
+| `CMS/licenses/` | licence texts of bundled components not covered by `THIRD-PARTY-NOTICES.md` |
+| `CMS/private/` | private storage (`CMS_PRIVATE_PATH`), created at runtime, not versioned |
 | `CMS/logs/` | `.htaccess`, `.gitignore`, rotating log files |
 | `CMS/backups/` | `.htaccess`, `index.html` |
 | `CMS/uploads/` | `.gitkeep`, `.htaccess` (content is installation-specific) |
@@ -498,6 +507,8 @@ Admin-Seiten der Core-Funktionen / Admin pages of the core features: `forms.php`
 | Pfad | Hinweise |
 |---|---|
 | `CMS/vendor/` | `vendor/dompdf/` (kein TCPDF-Baum in diesem Repository) |
+| `CMS/licenses/` | Lizenztexte gebündelter Komponenten, ergänzend zu `THIRD-PARTY-NOTICES.md` |
+| `CMS/private/` | privater Speicher (`CMS_PRIVATE_PATH`), zur Laufzeit angelegt, nicht versioniert |
 | `CMS/logs/` | `.htaccess`, `.gitignore`, rotierende Logdateien |
 | `CMS/backups/` | `.htaccess`, `index.html` |
 | `CMS/uploads/` | `.gitkeep`, `.htaccess` (Inhalt ist installationsspezifisch) |

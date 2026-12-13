@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Sicherheitsmodell
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 
 ## English (summary)
 
@@ -35,6 +35,7 @@ script-src 'self' 'nonce-…' [+ freigegebene Quellen];
 style-src 'self' 'nonce-…' https://fonts.googleapis.com;
 img-src 'self' data: blob: […]; font-src 'self' data: https://fonts.gstatic.com;
 connect-src 'self' […]; media-src 'self' data: blob:;
+frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com https://www.google.com;
 object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; manifest-src 'self';
 upgrade-insecure-requests;
 trusted-types cms365 default sanitize-html dompurify; require-trusted-types-for 'script'
@@ -42,7 +43,8 @@ trusted-types cms365 default sanitize-html dompurify; require-trusted-types-for 
 
 - Mit `CMS_DEBUG = true` wird die Richtlinie nur als `Content-Security-Policy-Report-Only` gesendet.
 - Zusätzliche HTTPS-Hosts für `script-src`, `connect-src`, `img-src` (z. B. Matomo) gibt Code über `Security::allowCspSources()` frei, typischerweise im Hook `cms_csp_prepare`.
-- **Inline-Styles** in vollständigen HTML-Antworten schreibt `Http\InlineStyleRewriter` in nonce-geschützte Klassen um (`style-src-attr`).
+- **Inline-Styles:** `style-src` enthält kein `'unsafe-inline'`, der Browser blockiert also `style="…"`-Attribute. In vollständigen HTML-Antworten schreibt `Http\InlineStyleRewriter` sie in nonce-geschützte Klassen um (`style-src-attr`); die Editor.js-Ausgabe trägt seit 4.1.0 ihr Layout nur über Klassen und `data`-Attribute.
+- **Einbettungen** (`frame-src`): nur YouTube (`youtube-nocookie.com`), Vimeo und Google Maps aus `EditorJs\EmbedConsent::FRAME_SOURCES`, geladen erst nach Klick oder Einwilligung.
 - Konsequenz für Entwickler: keine Inline-Skripte, keine `on*=`-Attribute, kein `eval`; JavaScript als Datei, DOM-Zuweisungen über Trusted-Types-Policies.
 
 ### 4. Sessions
@@ -64,7 +66,7 @@ trusted-types cms365 default sanitize-html dompurify; require-trusted-types-for 
 | Generische Fehlermeldung | „Ungültige Anmeldedaten.“: kein Hinweis, ob Benutzer existiert |
 | Kontostatus | nur `active` darf sich anmelden; `unverified` (E-Mail-Adresse unbestätigt, bei aktiver Option `member_email_verification`) erhält nach richtigem Passwort einen neuen Bestätigungslink: siehe [../admin/users-groups/AUTH-SETTINGS.md](../admin/users-groups/AUTH-SETTINGS.md#e-mail-verifizierung) |
 | MFA | TOTP (`Totp`, `TotpAdapter`) + Backup-Codes; Login liefert `MFA_REQUIRED` → `/mfa-challenge`. Passkey-Logins ohne User Verification (UV-Flag) verlangen bei aktiver MFA zusätzlich den TOTP-Code; Einrichtung/Neueinrichtung nur mit aktuellem Passwort |
-| MFA-Zwang je Rolle | `Security\MfaEnforcementService` (Gruppe `mfa_policy`): Konten gewählter Rollen ohne anerkannten zweiten Faktor (TOTP oder Passkey mit `user_verified = 1`; Entra-MFA-Nachweis nur für die laufende Sitzung) erreichen nur `/mfa-setup`, `/member/security`, `/logout` und statische Dateien; sonst 303 bzw. bei API `403 mfa_setup_required`. Die Weiche `Router::enforceAccountGates()` läuft in `Router::dispatch()` vor dem CSRF-Block; ein abgelaufenes Passwort geht vor. Bearer-Aufrufe sind ausgenommen, der letzte Faktor ist nicht entfernbar. Filter `cms_mfa_enforcement_required`, Audit `mfa_enforcement_redirect` |
+| MFA-Zwang je Rolle | `Security\MfaEnforcementService` (Gruppe `mfa_policy`): Konten gewählter Rollen ohne anerkannten zweiten Faktor (TOTP oder Passkey mit `user_verified = 1`; Entra-MFA-Nachweis nur für die laufende Sitzung) erreichen nur `/mfa-setup`, `/member/security`, `/logout` und statische Dateien; sonst 303 bzw. bei API `403 mfa_setup_required`. Die Weiche `Router::enforceAccountGates()` läuft in `Router::dispatch()` vor dem CSRF-Block; ein abgelaufenes Passwort geht vor. Bearer-Aufrufe laufen nicht über die Weiche; ihre Tokens lehnt `Auth::authenticateBearerToken()` seit 4.1.1 ab, solange der Faktor fehlt oder das Passwort abgelaufen ist. Der letzte Faktor ist nicht entfernbar. Filter `cms_mfa_enforcement_required`, Audit `mfa_enforcement_redirect` |
 | Passkeys | WebAuthn (`WebAuthnAdapter`, `cms_passkey_credentials`, mit Spalte `user_verified`) |
 | SSO Microsoft Entra ID | `Auth\SSO\EntraSsoService` / `EntraIdProvider`: Authorization Code Flow mit PKCE, `state` (einmalig, 10 min) und `nonce`; ID-Token nur RS256 mit Schlüssel aus dem JWKS des Tenants (`alg=none`/HS256 abgelehnt), `iss`, `aud`, `exp`/`nbf`/`iat`, `tid`/`oid` im GUID-Format. Zuordnung ausschließlich über Tenant-ID + Objekt-ID (`cms_user_identities`); eine E-Mail zählt nur mit `xms_edov = true`, `preferred_username` und `upn` werden nie zur Zuordnung benutzt (Schutz vor Kontoübernahme). Automatisches Verknüpfen und Anlegen sind standardmäßig aus, Rolle `admin` nie automatisch. Option „Lokale Anmeldung“ (`all`, `disabled_for_linked`, `admins_only`); Admins behalten den lokalen Notfallzugang. Keine Tokens gespeichert, Aufrufe nur an `login.microsoftonline.com` über `Http\Client` (SSRF-Schutz). Hooks `cms_sso_login`, `cms_sso_user_provisioned`. Handbuch: [../admin/security/SSO-ENTRA.md](../admin/security/SSO-ENTRA.md) |
 | LDAP | `LdapAuthProvider` (LdapRecord) |
@@ -74,7 +76,7 @@ trusted-types cms365 default sanitize-html dompurify; require-trusted-types-for 
 | Überall abmelden | `Auth::revokeAllSessions($userId, $initiator)` erhöht die Token-Version (`user_meta.auth_token_version`), löscht die Einträge in `cms_sessions` und schreibt `sessions_revoked` ins Audit-Log (Hook `user_sessions_revoked`). Sitzungen und API-Tokens sind an Passwort-Hash **und** Token-Version gebunden und enden damit beim nächsten Request; die auslösende Sitzung bleibt angemeldet. Auslöser: Mitglied unter *Sicherheit* (mit aktuellem Passwort) oder Admin unter *Benutzer bearbeiten → Sitzungen & API-Tokens* |
 | E-Mail-Änderung | Neue Adresse gilt erst, wenn der Link an die neue Adresse geöffnet und dort die Schaltfläche gedrückt wird (`/cms-confirm-email-change`, Token 256 Bit, gespeichert nur als SHA-256-Hash über Token und neue Adresse, 48 h, einmalig; ein Link bestätigt nur die Adresse, an die er ging; `GET` prüft nur, `POST` übernimmt: wie bei der E-Mail-Bestätigung). Die bisherige Adresse bleibt bis dahin aktiv und erhält sofort einen Hinweis. Limits: 5 Anfragen je Konto und Stunde, 10 Bestätigungsversuche je IP in 15 min. Gastbestellungen werden erst nach Bestätigung zugeordnet (`EmailChangeService`) |
 | Audit | `loginSuccess`, `loginFailed`, Rollenwechsel, Sperren |
-| API-Bearer (seit 3.4.13) | `Authorization: Bearer <JWT>` nur mit `JWT_SECRET` (≥ 32 Zeichen); Ausgabe nur an angemeldete Sessions (kein MFA-Bypass), Refresh-Tokens nicht als Access-Token nutzbar, Konto muss aktiv sein; seit 3.5.0 an den Passwort-Fingerabdruck gebunden (Claim `pwf`, Passwortänderung entwertet alle Tokens): siehe [API-REFERENCE.md](API-REFERENCE.md#jwt-anmeldung-seit-3413) |
+| API-Bearer (seit 3.4.13) | `Authorization: Bearer <JWT>` nur mit `JWT_SECRET` (≥ 32 Zeichen); Ausgabe nur an angemeldete Sessions (kein MFA-Bypass), Refresh-Tokens nicht als Access-Token nutzbar, Konto muss aktiv sein und darf weder unter MFA-Zwang ohne Faktor noch unter abgelaufenem Passwort stehen (seit 4.1.1); seit 3.5.0 an den Passwort-Fingerabdruck gebunden (Claim `pwf`, Passwortänderung entwertet alle Tokens): siehe [API-REFERENCE.md](API-REFERENCE.md#jwt-anmeldung-seit-3413) |
 
 Rollen- und Rechtemodell: [../admin/users-groups/RBAC.md](../admin/users-groups/RBAC.md).
 
@@ -140,11 +142,11 @@ Die SHA-256-Prüfsumme steht im selben Manifest wie die Download-Adresse; wer de
 | Baustein | Umsetzung |
 |---|---|
 | Verfahren | Ed25519, detached (libsodium `sodium_crypto_sign_verify_detached`), Klasse `CMS\Services\Security\UpdateSignatureVerifier` |
-| Signierte Nachricht | `365cms-update-signature-v1`, `package:365cms-core`, `type:update` bzw. `type:full`, `version:<x.y.z>`, `sha256:<64 hex>` – je eine Zeile, LF. Eine Signatur gilt damit nur für genau dieses Paket dieser Version; Signaturen anderer Versionen, des Vollpakets oder anderer Dateien passen nicht. |
+| Signierte Nachricht | `365cms-update-signature-v1`, `package:365cms-core`, `type:update` bzw. `type:full`, `version:<x.y.z>`, `sha256:<64 hex>`, je eine Zeile, LF. Eine Signatur gilt damit nur für genau dieses Paket dieser Version; Signaturen anderer Versionen, des Vollpakets oder anderer Dateien passen nicht. |
 | Ablage der Signatur | Manifest `update.json`, Feld `signatures` (Liste aus `scheme`, `key_id`, `signature` in Base64, höchstens vier) und als `<paket>.zip.sig` neben dem Paket |
-| Vertrauensanker | öffentliche Schlüssel in `CMS\Services\Security\UpdateTrustAnchors::ANCHORS` (im Code, getrennt vom Feed) mit `key_id`, `public_key`, `valid_from`, `valid_until` (UTC, einschließlich), `revoked`. Selbsthoster ergänzen Anker oder widerrufen Code-Anker in `config/app.php` mit `CMS_UPDATE_TRUST_ANCHORS`; Schlüssel und Laufzeit eines Code-Ankers lassen sich dort nicht ändern. **Stand 4.2.9: Liste leer** – der Herausgeber hat noch keinen Release-Schlüssel erzeugt. |
+| Vertrauensanker | öffentliche Schlüssel in `CMS\Services\Security\UpdateTrustAnchors::ANCHORS` (im Code, getrennt vom Feed) mit `key_id`, `public_key`, `valid_from`, `valid_until` (UTC, einschließlich), `revoked`. Selbsthoster ergänzen Anker oder widerrufen Code-Anker in `config/app.php` mit `CMS_UPDATE_TRUST_ANCHORS`; Schlüssel und Laufzeit eines Code-Ankers lassen sich dort nicht ändern. **Stand 4.2.24: Liste leer**, der Herausgeber hat noch keinen Release-Schlüssel erzeugt; die Pakete sind unsigniert. |
 | Zeitpunkt | nach Download und SHA-256-Prüfung, **vor** dem Öffnen und Entpacken des Archivs (`UpdateService::verifyPackageBeforeExtraction()`); zusätzlich muss die Version neuer als die installierte sein. |
-| Modus | `CMS_UPDATE_SIGNATURE_MODE` in `config/app.php`: `enforce` (Standard, sobald ein Anker eingetragen ist – auch wenn alle abgelaufen oder widerrufen sind), `warn` (prüfen, nur protokollieren), `off` (nicht prüfen). Ohne Anker und ohne Angabe: Verhalten wie 4.2.0 (nur SHA-256) mit Hinweis „Kein Vertrauensanker hinterlegt“ in der Update-Vorabprüfung. Ein ausdrückliches `enforce` ohne Anker sperrt automatische Core-Updates. |
+| Modus | `CMS_UPDATE_SIGNATURE_MODE` in `config/app.php`: `enforce` (Standard, sobald ein Anker eingetragen ist, auch wenn alle abgelaufen oder widerrufen sind), `warn` (prüfen, nur protokollieren), `off` (nicht prüfen). Ohne Anker und ohne Angabe: Verhalten wie 4.2.0 (nur SHA-256) mit Hinweis „Kein Vertrauensanker hinterlegt“ in der Update-Vorabprüfung. Ein ausdrückliches `enforce` ohne Anker sperrt automatische Core-Updates. |
 | Protokoll | Audit-Log `updates.install.signature_verified` (info, mit `key_id`), `updates.install.signature_unverified` (warning: Modus `warn`/`off`/ohne Anker), `updates.install.signature_rejected` und `updates.install.core_not_newer` (error, Installation abgebrochen) |
 | Umfang | nur Core-Pakete. Plugin- und Theme-Pakete aus dem Marketplace bleiben bei SHA-256 (42X-06, „nicht im Scope“). |
 
@@ -178,7 +180,7 @@ php RELEASE/tools/sign-update.php verify --package=RELEASE/365CMS-<v>-update.zip
 **Widerruf bei Kompromittierung:**
 
 1. Sofort ein neues Schlüsselpaar erzeugen; Release-Signierung mit dem kompromittierten Schlüssel einstellen.
-2. Notfall-Release mit `revoked => true` für den alten und dem neuen Anker; signiert mit dem neuen **und** – nur dieses eine Mal – dem alten Schlüssel, damit bestehende Installationen es annehmen. Danach lehnen sie alles ab, was nur der alte Schlüssel signiert.
+2. Notfall-Release mit `revoked => true` für den alten und dem neuen Anker; signiert mit dem neuen **und** (nur dieses eine Mal) dem alten Schlüssel, damit bestehende Installationen es annehmen. Danach lehnen sie alles ab, was nur der alte Schlüssel signiert.
 3. Sicherheitshinweis veröffentlichen: Betreiber, die nicht auf das Notfall-Release warten wollen, tragen in `config/app.php` `define('CMS_UPDATE_TRUST_ANCHORS', [['key_id' => '<alt>', 'revoked' => true], ['key_id' => '<neu>', 'public_key' => '<Base64>']]);` ein.
 4. Grenze: Bis eine Installation den Widerruf kennt, nimmt sie Pakete mit gültiger Signatur des alten Schlüssels an. Ein Angreifer braucht dafür zusätzlich den Feed oder den Download-Host (HTTPS, Host-Liste).
 

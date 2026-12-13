@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | FILESTRUCTUR
-> **Stand:** 2026-12-13 | **Version:** 4.2.23 | **Status:** Stable | **Schema:** v27
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable | **Schema:** v27
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -47,17 +47,18 @@ Verified top-level entries of this repository:
 |---|---|---|
 | `CMS/` | directory | **productive runtime** (web root in typical deployments) |
 | `DOC/` | directory | public project documentation |
-| `RELEASE/` | directory | release packages and checksums; current release documentation is `README-4.2.23.md`; `tools/sign-update.php` creates keys, signs and verifies packages (since 4.2.9) |
+| `RELEASE/` | directory | release packages per version: `365CMS-<version>-update.zip`, `-full.zip`, `-update.json`, `-SHA256SUMS.txt` and `README-<version>.md` (packages unsigned since 4.2.21; the 4.2.0 packages remain as baseline for upgrade checks); `tools/sign-update.php` creates keys, signs and verifies packages (since 4.2.9) |
+| `DOC_PLAN/` | directory | internal, versioned planning documents and audit reports (`DOC_PLAN/audit/`); not part of the published documentation |
 | `SCREENSHOTS/` | directory | screenshots |
 | `.github/` | directory | `CODEOWNERS`, `SECURITY`, `dependabot.yml`, `workflows/security.yml`, `deps/` (dependency manifests for the scans) |
-| `.oss-scanner/` | directory | `Dockerfile`, `threat_model.md` |
+| `.gitattributes` | file | git attributes |
 | `LICENSE` | file | licence (AGPL-3.0-or-later); third-party licences in `CMS/THIRD-PARTY-NOTICES.md` |
 | `README.md` | file | public project README |
 | `Changelog.md` | file | project changelog |
 | `CODE_OF_CONDUCT.md` | file | code of conduct |
 | `.gitignore` | file | git ignore rules |
 
-`ASSETS/` (asset staging), `AUDIT/` and `tools/` are referenced in older notes and in `VendorRegistry` (staging paths) but are **not** part of this repository (state 2026-11-13); they exist only in local maintainer workspaces. The automated tests are versioned in the repository and run in CI; they are not part of the release packages.
+`ASSETS/` (asset staging), `AUDIT/` and `tools/` are referenced in older notes and in `VendorRegistry` (staging paths) but are **not** part of this repository; they exist only in local maintainer workspaces. The automated tests are versioned in the repository and run in CI; they are not part of the release packages.
 
 There is **no** `var/` directory in this repository. Application logs are configured as `CMS/logs/` (`LOG_PATH` in `config/app.php`).
 
@@ -69,17 +70,18 @@ Verifizierte Top-Level-Einträge dieses Repositories:
 |---|---|---|
 | `CMS/` | Verzeichnis | **produktive Runtime** (in typischen Deployments das Webroot) |
 | `DOC/` | Verzeichnis | öffentliche Projektdokumentation |
-| `RELEASE/` | Verzeichnis | Release-Pakete und Prüfsummen; aktuelle Release-Dokumentation: `README-4.2.23.md`; `tools/sign-update.php` erzeugt Schlüssel, signiert und prüft Pakete (seit 4.2.9) |
+| `RELEASE/` | Verzeichnis | Release-Pakete je Version: `365CMS-<Version>-update.zip`, `-full.zip`, `-update.json`, `-SHA256SUMS.txt` und `README-<Version>.md` (seit 4.2.21 unsigniert; die Pakete 4.2.0 bleiben als Ausgangsstand für Upgrade-Prüfungen); `tools/sign-update.php` erzeugt Schlüssel, signiert und prüft Pakete (seit 4.2.9) |
+| `DOC_PLAN/` | Verzeichnis | interne, versionierte Planungsunterlagen und Prüfberichte (`DOC_PLAN/audit/`); nicht Teil der veröffentlichten Dokumentation |
 | `SCREENSHOTS/` | Verzeichnis | Screenshots |
 | `.github/` | Verzeichnis | `CODEOWNERS`, `SECURITY`, `dependabot.yml`, `workflows/security.yml`, `deps/` (Abhängigkeitsmanifeste für die Scans) |
-| `.oss-scanner/` | Verzeichnis | `Dockerfile`, `threat_model.md` |
+| `.gitattributes` | Datei | Git-Attribute |
 | `LICENSE` | Datei | Lizenz (AGPL-3.0-or-later); Fremdlizenzen in `CMS/THIRD-PARTY-NOTICES.md` |
 | `README.md` | Datei | öffentliches Projekt-README |
 | `Changelog.md` | Datei | Projekt-Changelog |
 | `CODE_OF_CONDUCT.md` | Datei | Verhaltenskodex |
 | `.gitignore` | Datei | Git-Ignore-Regeln |
 
-`ASSETS/` (Asset-Staging), `AUDIT/` und `tools/` werden in älteren Notizen und in `VendorRegistry` (Staging-Pfade) erwähnt, sind aber **nicht** Teil dieses Repositories (Stand 2026-11-23). Die automatisierten Tests sind im Repository versioniert und laufen in der CI; sie gehören nicht zu den Release-Paketen und werden in der Dokumentation nicht einzeln genannt.
+`ASSETS/` (Asset-Staging), `AUDIT/` und `tools/` werden in älteren Notizen und in `VendorRegistry` (Staging-Pfade) erwähnt, sind aber **nicht** Teil dieses Repositories. Die automatisierten Tests sind im Repository versioniert und laufen in der CI; sie gehören nicht zu den Release-Paketen und werden in der Dokumentation nicht einzeln genannt.
 
 Es gibt **kein** Verzeichnis `var/` in diesem Repository. Anwendungslogs sind als `CMS/logs/` konfiguriert (`LOG_PATH` in `config/app.php`).
 
@@ -108,12 +110,13 @@ Subfolders (all present):
 | `DOC/admin/` | admin documentation |
 | `DOC/ai/` | AI concept docs |
 | `DOC/assets/` | asset / vendor docs (`ASSET.md` and area READMEs live **here**) |
-| `DOC_PLAN/audit/` | audit plans, protocols and reports (outside the public documentation tree) |
 | `DOC/core/` | core documentation |
 | `DOC/member/` | member documentation |
 | `DOC/plugins/` | plugin documentation |
 | `DOC/theme/` | theme documentation |
-| `DOC_PLAN/` | interne, versionierte Planungsunterlagen; nicht Teil der Publikationsdokumentation |
+| `DOC/workflow/` | cross-area procedures (content, media upload, API, marketplace, update and deployment) |
+
+Audit plans, protocols and reports are in `DOC_PLAN/audit/`, outside the public documentation tree. [INDEX.md](INDEX.md) lists every document under `DOC/`.
 
 Broken historical links (do **not** use):
 
@@ -142,18 +145,19 @@ Unterordner (alle vorhanden):
 | `DOC/admin/` | Admin-Dokumentation |
 | `DOC/ai/` | AI-Konzeptdokumente |
 | `DOC/assets/` | Asset-/Vendor-Dokumente (`ASSET.md` und Bereichs-READMEs liegen **hier**) |
-| `DOC_PLAN/audit/` | Audit-Pläne, -Protokolle und -Berichte (außerhalb der öffentlichen Dokumentation) |
 | `DOC/core/` | Core-Dokumentation |
 | `DOC/member/` | Member-Dokumentation |
 | `DOC/plugins/` | Plugin-Dokumentation |
 | `DOC/theme/` | Theme-Dokumentation |
-| `DOC_PLAN/` | interne, versionierte Planungsunterlagen; nicht Teil der Publikationsdokumentation |
+| `DOC/workflow/` | bereichsübergreifende Abläufe (Inhalte, Medien-Upload, API, Marketplace, Update und Deployment) |
+
+Audit-Pläne, -Protokolle und -Berichte liegen unter `DOC_PLAN/audit/`, außerhalb der öffentlichen Dokumentation. [INDEX.md](INDEX.md) führt jedes Dokument unter `DOC/`.
 
 Historisch kaputte Links (nicht verwenden):
 
 - `DOC/ASSET.md`, tatsächlicher Pfad: `DOC/assets/ASSET.md`
 - `AUDIT/`, in diesem Repository nicht vorhanden
-- `DOC/_cms_inventory_current.txt`. Datei existiert nicht
+- `DOC/_cms_inventory_current.txt`, Datei existiert nicht
 
 ---
 

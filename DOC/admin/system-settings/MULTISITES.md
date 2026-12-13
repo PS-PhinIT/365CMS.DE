@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: MultiSites (Admin-Kontext je Domain)
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 > **Route:** `/admin/multisites` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_multisites`
 
 ## English (summary)
@@ -53,7 +53,7 @@ Das ist eine bewusste Entscheidung (Audit 4.2.0, AP-02.4, 13.12.2026; [KLARSTELL
 |---|---|
 | Sidebar, Profil *Klassisch* | **Einstellungen** (Kachelseite) › Kategorie *Allgemein* › **MultiSites** |
 | Sidebar, Profil *Strukturiert* | **Konfiguration** (Kachelseite) › Kategorie *Allgemein* › **MultiSites** |
-| Tab-Leiste der Einstellungen | Allgemein · Plugins · **MultiSites** · Admin-Menü · Beiträge & Sites. Weitere Tabs wie *Feeds* oder *Sicherheit* erscheinen, sobald ihre Datei unter `CMS/admin/settings-tabs/` existiert. |
+| Tab-Leiste der Einstellungen | Allgemein · Plugins · **MultiSites** · Feeds · Sicherheit · SSO · Admin-Menü · Beiträge & Sites. Feeds, Sicherheit, SSO und Admin-Menü kommen aus `CMS/admin/settings-tabs/` und erscheinen nur mit der jeweiligen Capability (`manage_feeds`, `manage_settings`, `security.sso`, `manage_admin_menu`). |
 
 Katalogeintrag `system.multisites`, siehe [../ADMIN-MENU.md](../ADMIN-MENU.md#3-katalog-der-core-seiten).
 

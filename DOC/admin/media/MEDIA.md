@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Medienverwaltung
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 > **Route:** `/admin/media` | **Capability:** `manage_media` | **CSRF-Aktion:** `admin_media`
 
 ## English (summary)
@@ -9,7 +9,7 @@ The media manager at `/admin/media` (`CMS/admin/media.php` → `CMS/admin/module
 
 - Tabs: `library` (default), `featured`, `check`, `categories`, `settings`.
 - Actions: `upload`, `replace_item`, `replace_items`, `create_folder`, `rename_item`, `move_item`, `delete_item`, `bulk_items`, `assign_category`, `add_category`, `delete_category`, `save_settings`, `start/process/cancel_media_processing_job`.
-- Upload batch: max. 20 files and 100 MB per request, file names max. 180 characters.
+- Upload batch: max. 20 files and 100 MB per request, file names max. 180 characters. Raster images above 50 megapixels are rejected before decoding (`ImagePixelLimit`, constant `CMS_MAX_IMAGE_PIXELS`); member uploads via `/api/upload` have a storage quota (`CMS_MEMBER_UPLOAD_QUOTA_MB`, default 200 MB).
 - Delivery of protected files goes through `GET /media-file?path=…` (`MediaDeliveryService`).
 - `strip_exif` (default on) removes EXIF/GPS, XMP, IPTC and comments from JPEG, PNG and WebP on every upload path. Preserved originals (library, member uploads, replace, Editor.js images) are cleaned without re-encoding (`ImageMetadataStripper`, encoded pixels unchanged, ICC profile and orientation retained); other JPEG/PNG paths may re-encode with GD, while WebP is still cleaned without re-encoding. Every GD output applies JPEG EXIF orientation (`ImageOrientation`, all eight values) and keeps alpha. GD's EXIF reader is JPEG-only.
 - Optional AVIF derivatives (`auto_avif`, `AvifDerivativeService`) with `<picture>` output (`display: contents`), deleting an image also removes its generated sizes/WebP/AVIF, and a persistent usage index (`media_usage`, `MediaUsageIndex`, extensible via `cms_register_media_reference_extractors`).
@@ -37,7 +37,8 @@ The media manager at `/admin/media` (`CMS/admin/media.php` → `CMS/admin/module
 - **Navigation:** Ordnerbaum über `?path=`; Ansicht `?view=list|grid`.
 - **Filter:** Suche `q` (max. 120 Zeichen), `file_type` (`image`, `document`, `video`, `audio`, `archive`, `other`), `extension`, `size_filter` (`tiny` … `huge`), `modified_filter` (`today`, `7d`, `30d`, `year`), `usage_filter` (`used`, `unused`), `category`, `orphan_days` (0/30/90/180/365 Tage ungenutzt).
 - **Ordner `member/`:** enthält Uploads von Mitgliedern. Das Öffnen verlangt eine Bestätigung (`confirm_member=1`).
-- **Einzelaktionen:** Upload, Ersetzen (gleicher Dateiname, Verweise bleiben gültig), Umbenennen, Verschieben, Löschen, Kategorie zuweisen.
+- **Einzelaktionen:** Upload, Ersetzen (gleicher Dateiname, Verweise bleiben gültig), Umbenennen, Verschieben, Löschen (in den Papierkorb, [../pages-posts/TRASH.md](../pages-posts/TRASH.md)), Kategorie zuweisen.
+- **Umbenennen und Verschieben:** Erzeugte Größen, WebP- und AVIF-Fassungen wandern mit. Dateien, die laut Verwendungsindex in Inhalten stehen (oder Ordner mit solchen Dateien), lassen sich nicht umbenennen oder verschieben, weil die Verweise sonst ins Leere zeigen würden (seit 4.1.6).
 - **Sammelaktionen (`bulk_items`):** `delete`, `move`, `assign_category`, `tag_add`, `tag_replace`, `tag_remove`, `tag_clear` (max. 20 Tags à 40 Zeichen), `alt_text_update` (max. 255 Zeichen je Datei).
 
 ### Verwendungsnachweis
@@ -57,7 +58,7 @@ Ist „AVIF zusätzlich erzeugen“ (`auto_avif`) an, legt der Upload nach der W
 
 Editor.js-Bild, Galerie und Medien-Text sowie die `<picture>`-Vorlagen von `cms-default` geben `<picture>` aus, sobald eine AVIF- oder WebP-Fassung existiert: zuerst `<source type="image/avif">`, dann `<source type="image/webp">`, danach das ursprüngliche `<img>` als Rückfall, nur für tatsächlich vorhandene Dateien. Das gilt auch für bestehende WebP-Fassungen (`auto_webp` ist standardmäßig an). Für `<picture>` gilt `display: contents` (`editorjs-content.css`), damit das Layout unverändert bleibt. **Hinweis für eigene Theme-Regeln:** Kindselektoren wie `figure > img` greifen nicht mehr, weil `<img>` nun in `<picture>` steht; Nachfahren-Selektoren (`figure img`) wirken weiter.
 
-**Löschen:** *Löschen* in der Mediathek entfernt zusätzlich die erzeugten Fassungen eines Bildes. Größen (`-small` …), WebP und AVIF. Dateien gleichen Namens, die selbst hochgeladen wurden, bleiben stehen. Der Verwendungsindex erfasst die Fassungen über ihr Original (nur, wenn das Original existiert).
+**Löschen:** *Löschen* in der Mediathek verschiebt das Bild in den Papierkorb und nimmt die erzeugten Fassungen mit: Größen (`-small` …), WebP und AVIF. Dateien gleichen Namens, die selbst hochgeladen wurden, bleiben stehen. Der Verwendungsindex erfasst die Fassungen über ihr Original (nur, wenn das Original existiert).
 
 ### Tab „Beitrags- & Site-Medien“ (`featured`)
 
@@ -85,7 +86,7 @@ Eigene Kategorien anlegen/löschen (Name und Slug max. 80 Zeichen). Systemkatego
 | Sicherheit | `block_dangerous_types`, `validate_image_content`, `require_login_for_upload`, `protect_uploads_dir` | alle an |
 | Mitglieder | `member_uploads_enabled`, `member_max_upload_size` (`5M`), `member_allowed_types` (`image`, `document`), `member_delete_own` | aus |
 
-`protect_uploads_dir` schreibt eine `.htaccess` in `CMS/uploads/` (Apache): `Options -Indexes`, `X-Content-Type-Options: nosniff`, Download-Disposition für alle Nicht-Bilddateien, Inline-Auslieferung mit Cache-Header (Browser-Cache aus *Performance → Einstellungen*) für Bildformate. Wird die Option deaktiviert, entfernt das CMS die Datei wieder. Unter nginx müssen gleichwertige Regeln in der Serverkonfiguration gesetzt werden.
+`protect_uploads_dir` schreibt eine `.htaccess` in `CMS/uploads/` (Apache): `Options -Indexes`, `X-Content-Type-Options: nosniff`, Download-Disposition für alle Nicht-Bilddateien, Inline-Auslieferung mit Cache-Header (Browser-Cache aus *Performance → Einstellungen*) für Bildformate, `Require all denied` für Skriptendungen (`php*`, `phtml`, `phar`, `cgi`, `pl`, `py`, `sh`, `asp`, `jsp` u. a.) und `Options -ExecCGI`. Die Datei wird mit den Rechten `0644` geschrieben (mit `0640` beantwortete Apache unter PHP-FPM jede Upload-Datei mit 403). Wird die Option deaktiviert, entfernt das CMS die Datei wieder. Unter nginx müssen gleichwertige Regeln in der Serverkonfiguration gesetzt werden. Öffentliche Rasterbilder unter `uploads/` und über `/media-file` senden `Cross-Origin-Resource-Policy: cross-origin` (für Newsletter und Webmail), alle anderen Dateien `same-site`.
 
 ### Metadaten, Ausrichtung und Transparenz
 
@@ -110,9 +111,9 @@ Eigene Kategorien anlegen/löschen (Name und Slug max. 80 Zeichen). Systemkatego
 
 ### Upload-Prüfung
 
-1. Anzahl (≤ 20) und Gesamtgröße (≤ 100 MB) des Batches, Dateinamenslänge (≤ 180).
+1. Anzahl (≤ 20) und Gesamtgröße (≤ 100 MB) des Batches, Dateinamenslänge (≤ 180). Für Mitglieder-Uploads über `/api/upload` zusätzlich das Speicherkontingent je Mitglied (`Media\MemberUploadQuota`, Konstante `CMS_MEMBER_UPLOAD_QUOTA_MB` in `config/app.php`, Standard 200 MB, `0` = ohne Grenze; Prüfung und Ablage unter einer Sperre je Mitglied, seit 4.2.6).
 2. Erweiterung gegen `allowed_types`; gefährliche Endungen (`php`, `php3`–`php5`, `phtml`, `phar`, `exe`, `com`, `bat`, `cmd`, `ps1`, `sh`, `pl`, `cgi`, `jar`, `msi`, `vbs`, `scr`, `dll`, `asp`, `aspx`, `jspx`) werden abgelehnt, solange `block_dangerous_types` aktiv ist.
-3. MIME-Typ via `finfo` gegen die Erweiterung; Bilder werden bei `validate_image_content` dekodiert.
+3. MIME-Typ via `finfo` gegen die Erweiterung; Bilder werden bei `validate_image_content` dekodiert. Vorher prüft `Media\ImagePixelLimit` die Bildmaße im Dateikopf: Rasterbilder über 50 Megapixel werden abgelehnt (Schutz vor Dekompressionsbomben, Konstante `CMS_MAX_IMAGE_PIXELS` in `config/app.php`, mindestens 1 Megapixel, seit 4.2.6). Dieselbe Prüfung läuft in allen Bild-Ladern (`ImageProcessor`, `ImageService`, `MediaService`).
 4. Dateiname bereinigen und eindeutig machen (bei JPEG, PNG, GIF und WebP gilt der Dateistamm als belegt, wenn im Ordner schon ein Bild eines dieser Formate mit gleichem Stamm liegt: `urlaub.jpg` neben `urlaub.webp` wird zu `urlaub-1.jpg`, weil die WebP-Begleitdatei sonst das vorhandene WebP-Original überschriebe; ohne `unique_filenames` wird der Upload abgelehnt), dann Bildverarbeitung (Metadaten entfernen und EXIF-Ausrichtung anwenden, siehe „Metadaten, Ausrichtung und Transparenz“; skalieren, WebP, Thumbnails).
 
 ### Auslieferung geschützter Dateien

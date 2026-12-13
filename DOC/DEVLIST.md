@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | DEVLIST
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable | **Update:** 2026-11-23
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable | **Update:** 2026-11-23
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -30,7 +30,7 @@
 - [28. Pitfalls](#28-pitfalls--stolperfallen)
 - [29. Checklist](#29-checklist--checkliste-vor-änderungen)
 - [30. Closing](#30-closing--abschlussbild)
-- [31. Roadmap 4.2.0 / 4.3.0](#31-roadmap-420--430--planung)
+- [31. Releases and planning](#31-releases-and-planning--releases-und-planung)
 
 Audience: developers, integrators, auditors, operators. Companion docs: [INDEX.md](INDEX.md), [FILELIST.md](FILELIST.md), [CMSFILESTRUCTUR.md](CMSFILESTRUCTUR.md).
 
@@ -43,9 +43,9 @@ Audience: developers, integrators, auditors, operators. Companion docs: [INDEX.m
 - **PHP 8.4.1+** is enforced (`CMS_MIN_PHP_VERSION` in `CMS/config.php`).
 - Database: **MySQL or MariaDB** via PDO (`pdo_mysql`). No version gate in the installer.
 - Typical web server: Apache 2.4 with rewrite, or Nginx `try_files` to `index.php`.
-- Required / widely used extensions: `pdo_mysql`, `mbstring`, `json`, `openssl`.
-- Feature-path extensions: `curl`, `zip`, `fileinfo`, `gd` (or equivalent image support), `intl`.
-- Bundled runtime libraries under `CMS/assets/` include Editor.js, SunEditor, Grid.js, PhotoSwipe, HTMLPurifier, JWT, WebAuthn, mailer, mime, translation, Tabler, TNTSearch, TwoFactorAuth, Carbon, cron, ldaprecord, melbahja-seo.
+- Required extensions (`EnvironmentInfoService`): `pdo_mysql`, `mbstring`, `json`, `openssl`, `ctype`, `fileinfo`, `session`, `dom`.
+- Recommended: `gd` or `imagick`, `curl`, `zip`, `intl`, `pdo_sqlite`, `zlib`, `sodium`, OPcache; optional: `exif`, `iconv`, `apcu`, `redis`/`memcached`, `ldap` (see [INSTALLATION.md](INSTALLATION.md#requirements--systemvoraussetzungen)).
+- Bundled runtime libraries under `CMS/assets/` include Editor.js, SunEditor, PhotoSwipe, HTMLPurifier, JWT, WebAuthn, mailer, mime, translation, Tabler, TNTSearch, TwoFactorAuth, Carbon, cron, ldaprecord, melbahja-seo, CommonMark (Community).
 - Extra vendor tree: `CMS/vendor/dompdf/`. **TCPDF is not in this repository.**
 - Optional integrations: SMTP / OAuth2 mail, Microsoft Graph mail tokens, LDAP, Passkeys / WebAuthn, cron.
 
@@ -54,9 +54,9 @@ Audience: developers, integrators, auditors, operators. Companion docs: [INDEX.m
 - **PHP 8.4.1+** wird erzwungen (`CMS_MIN_PHP_VERSION` in `CMS/config.php`).
 - Datenbank: **MySQL oder MariaDB** über PDO (`pdo_mysql`). Kein Versionsgate im Installer.
 - Typischer Webserver: Apache 2.4 mit Rewrite oder Nginx `try_files` auf `index.php`.
-- Nötige / häufig genutzte Erweiterungen: `pdo_mysql`, `mbstring`, `json`, `openssl`.
-- Featurepfade: `curl`, `zip`, `fileinfo`, `gd` (oder vergleichbare Bildverarbeitung), `intl`.
-- Gebündelte Runtime-Bibliotheken unter `CMS/assets/` umfassen Editor.js, SunEditor, Grid.js, PhotoSwipe, HTMLPurifier, JWT, WebAuthn, Mailer, Mime, Translation, Tabler, TNTSearch, TwoFactorAuth, Carbon, Cron, LdapRecord, melbahja-seo.
+- Pflicht-Erweiterungen (`EnvironmentInfoService`): `pdo_mysql`, `mbstring`, `json`, `openssl`, `ctype`, `fileinfo`, `session`, `dom`.
+- Empfohlen: `gd` oder `imagick`, `curl`, `zip`, `intl`, `pdo_sqlite`, `zlib`, `sodium`, OPcache; optional: `exif`, `iconv`, `apcu`, `redis`/`memcached`, `ldap` (siehe [INSTALLATION.md](INSTALLATION.md#requirements--systemvoraussetzungen)).
+- Gebündelte Runtime-Bibliotheken unter `CMS/assets/` umfassen Editor.js, SunEditor, PhotoSwipe, HTMLPurifier, JWT, WebAuthn, Mailer, Mime, Translation, Tabler, TNTSearch, TwoFactorAuth, Carbon, Cron, LdapRecord, melbahja-seo, CommonMark (Community).
 - Zusätzlicher Vendor-Baum: `CMS/vendor/dompdf/`. **TCPDF liegt in diesem Repository nicht vor.**
 - Optionale Integrationen: SMTP / OAuth2-Mail, Microsoft-Graph-Mail-Tokens, LDAP, Passkeys / WebAuthn, Cron.
 
@@ -260,7 +260,8 @@ Core files: `CMS/core/Auth.php`, `CMS/core/Auth/AuthManager.php`, `CMS/core/Totp
 - Backup codes: `core/Auth/MFA/BackupCodesManager.php`
 - Passkeys / WebAuthn: `core/Auth/Passkey/WebAuthnAdapter.php` plus `CMS/assets/webauthn/`
 - LDAP: `core/Auth/LDAP/LdapAuthProvider.php` plus `LDAP_*` constants
-- JWT API auth: `JwtService`, `JWT_SECRET` (empty → `AUTH_KEY`), `JWT_TTL` default 3600, `JWT_ISSUER` default `SITE_URL`
+- JWT API auth: `JwtService`, Bearer login for `/api/*` only with an explicit `JWT_SECRET` of at least 32 characters (the `AUTH_KEY` fallback only signs); tokens via `POST /api/v1/auth/token` and `/api/v1/auth/refresh`; `JWT_TTL` default 3600, `JWT_ISSUER` default `SITE_URL`
+- Microsoft Entra ID SSO (4.1.0): `core/Auth/SSO/`, `core/Routing/SsoRouter.php`
 
 Login branding / public auth pages: admin route `/admin/cms-loginpage` (`cms-loginpage.php`) and views under `CMS/views/auth/`. See [admin/themes-design/CMS-LOGINPAGE.md](admin/themes-design/CMS-LOGINPAGE.md).
 
@@ -272,7 +273,8 @@ Kern-Dateien: `CMS/core/Auth.php`, `CMS/core/Auth/AuthManager.php`, `CMS/core/To
 - Backup-Codes: `core/Auth/MFA/BackupCodesManager.php`
 - Passkeys / WebAuthn: `core/Auth/Passkey/WebAuthnAdapter.php` plus `CMS/assets/webauthn/`
 - LDAP: `core/Auth/LDAP/LdapAuthProvider.php` plus `LDAP_*`-Konstanten
-- JWT-API-Auth: `JwtService`, `JWT_SECRET` (leer → `AUTH_KEY`), `JWT_TTL` Standard 3600, `JWT_ISSUER` Standard `SITE_URL`
+- JWT-API-Auth: `JwtService`, Bearer-Anmeldung für `/api/*` nur mit ausdrücklich gesetztem `JWT_SECRET` ab 32 Zeichen (der Rückfall auf `AUTH_KEY` signiert nur); Tokens über `POST /api/v1/auth/token` und `/api/v1/auth/refresh`; `JWT_TTL` Standard 3600, `JWT_ISSUER` Standard `SITE_URL`
+- Microsoft Entra ID SSO (4.1.0): `core/Auth/SSO/`, `core/Routing/SsoRouter.php`
 
 Login-Branding / öffentliche Auth-Seiten: Admin-Route `/admin/cms-loginpage` und Views unter `CMS/views/auth/`. Siehe [admin/themes-design/CMS-LOGINPAGE.md](admin/themes-design/CMS-LOGINPAGE.md).
 
@@ -285,7 +287,7 @@ Login-Branding / öffentliche Auth-Seiten: Admin-Route `/admin/cms-loginpage` un
 - Wrapper: `CMS/core/Database.php` (PDO, singleton, `get_instance()` alias for plugins)
 - Prefix: `DB_PREFIX` (default `cms_`)
 - Charset: `DB_CHARSET` (default `utf8mb4`)
-- Schema create: `SchemaManager` (Schema `v26`, `SCHEMA_VERSION = 'v26'`)
+- Schema create: `SchemaManager` (Schema `v27`, `SCHEMA_VERSION = 'v27'`)
 - Incremental: `MigrationManager`, `DatabaseUpdateRunner`
 
 Installer and admin updater show installed vs. target core and schema versions. Schema markers must not be rolled back through the admin updater. Table `ai_quota_usage` belongs to `v22`.
@@ -299,7 +301,7 @@ Authoritative table docs: [core/DATABASE-SCHEMA.md](core/DATABASE-SCHEMA.md).
 - Wrapper: `CMS/core/Database.php` (PDO, Singleton, Alias `get_instance()` für Plugins)
 - Präfix: `DB_PREFIX` (Standard `cms_`)
 - Zeichensatz: `DB_CHARSET` (Standard `utf8mb4`)
-- Schema-Anlage: `SchemaManager` (Schema `v26`, `SCHEMA_VERSION = 'v26'`)
+- Schema-Anlage: `SchemaManager` (Schema `v27`, `SCHEMA_VERSION = 'v27'`)
 - Inkrementell: `MigrationManager`, `DatabaseUpdateRunner`
 
 Installer und Admin-Updater zeigen installierte und Ziel-Versionen. Schema-Marker dürfen über den Admin-Updater nicht zurückgesetzt werden. Tabelle `ai_quota_usage` gehört zu `v22`.
@@ -314,7 +316,7 @@ Maßgeblich: [core/DATABASE-SCHEMA.md](core/DATABASE-SCHEMA.md).
 
 **English**
 
-Pages and posts use EditorJS JSON, sanitized server-side and rendered by `EditorJsRenderer` / related services, not raw HTML.
+Pages and posts use EditorJS JSON, sanitized server-side and rendered by `EditorJsRenderer` / related services, not raw HTML. Core blocks beyond the standard tools (download, form, templates, timeline, incidents) register sanitizer, renderer and tool script in `EditorJs\EditorJsBlockRegistry`; since 4.2.17 legal texts use the same editor (`Legal\LegalTextContent`).
 
 Language files: `CMS/lang/de.yaml`, `CMS/lang/en.yaml`. `TranslationService` provides fallbacks when Symfony Translation returns unknown keys unchanged.
 
@@ -322,7 +324,7 @@ DE/EN content paths often need to be updated together. Search indexing must list
 
 **Deutsch**
 
-Seiten und Beiträge nutzen EditorJS-JSON, serverseitig sanitisiert und gerendert durch `EditorJsRenderer` / verwandte Services, nicht als rohes HTML.
+Seiten und Beiträge nutzen EditorJS-JSON, serverseitig sanitisiert und gerendert durch `EditorJsRenderer` / verwandte Services, nicht als rohes HTML. Core-Blöcke neben den Standard-Tools (Download, Formular, Vorlagen, Zeitleiste, Vorfallsanzeige) registrieren Sanitizer, Renderer und Tool-Skript in `EditorJs\EditorJsBlockRegistry`; seit 4.2.17 nutzen Rechtstexte denselben Editor (`Legal\LegalTextContent`).
 
 Sprachdateien: `CMS/lang/de.yaml`, `CMS/lang/en.yaml`. `TranslationService` liefert Fallbacks, wenn Symfony Translation unbekannte Keys unverändert zurückgibt.
 
@@ -696,7 +698,7 @@ Working model for this project:
 
 **Repo ↔ runtime file under `CMS/` ↔ deploy ↔ live check**
 
-Version source of truth: `CMS/core/Version.php` (`4.2.23`). `CMS/update.json`, `CMS/marketplace/core/365cms/update.json`, the release manifests under `RELEASE/` and the newest `Changelog.md` heading must show the same version. Every PR gets its own version: new `Changelog.md` heading `### vX.Y.Z — DD.MM.YYYY` (no "unreleased" sections or `–` placeholders in the version column), `Version::CURRENT`, both `update.json` files and the release packages `RELEASE/365CMS-X.Y.Z-{update,full}.zip` with SHA-256 are updated in the same PR.
+Version source of truth: `CMS/core/Version.php` (`Version::CURRENT`). `CMS/update.json`, the feed `marketplace/core/365cms/update.json` on the marketplace host, the release manifests under `RELEASE/` and the newest `Changelog.md` heading must show the same version. Every PR gets its own version: new `Changelog.md` heading `### vX.Y.Z — DD.MM.YYYY` (no "unreleased" sections or `–` placeholders in the version column), `Version::CURRENT`, both `update.json` files and the release packages `RELEASE/365CMS-X.Y.Z-{update,full}.zip` with `SHA256SUMS` (unsigned since 4.2.21) are updated in the same PR.
 
 **Deutsch**
 
@@ -708,22 +710,24 @@ Arbeitsmodell dieses Projekts:
 
 **Repo ↔ Runtime-Datei unter `CMS/` ↔ Deploy ↔ Live-Prüfung**
 
-Versionsquelle: `CMS/core/Version.php` (`4.2.23`). `CMS/update.json`, `CMS/marketplace/core/365cms/update.json`, die Release-Manifeste unter `RELEASE/` und die oberste Überschrift in `Changelog.md` müssen dieselbe Version zeigen. Jeder PR erhält eine eigene Version: neue Überschrift `### vX.Y.Z — TT.MM.JJJJ` in `Changelog.md` (keine Abschnitte „Unveröffentlicht“ und keine `–`-Platzhalter in der Versionsspalte); `Version::CURRENT`, beide `update.json` und die Release-Pakete `RELEASE/365CMS-X.Y.Z-{update,full}.zip` samt SHA-256 werden im selben PR angepasst.
+Versionsquelle: `CMS/core/Version.php` (`Version::CURRENT`). `CMS/update.json`, der Feed `marketplace/core/365cms/update.json` auf dem Marketplace-Host, die Release-Manifeste unter `RELEASE/` und die oberste Überschrift in `Changelog.md` müssen dieselbe Version zeigen. Jeder PR erhält eine eigene Version: neue Überschrift `### vX.Y.Z — TT.MM.JJJJ` in `Changelog.md` (keine Abschnitte „Unveröffentlicht“ und keine `–`-Platzhalter in der Versionsspalte); `Version::CURRENT`, beide `update.json` und die Release-Pakete `RELEASE/365CMS-X.Y.Z-{update,full}.zip` samt `SHA256SUMS` (seit 4.2.21 unsigniert) werden im selben PR angepasst.
 
 ---
 
-## 31. Roadmap 4.2.0 / 4.3.0 | Planung
+## 31. Releases and planning | Releases und Planung
 
 **English**
 
 - **4.1.0** (schema `v26`, 90 tables) is released (2026-11-15) with areas 1–5, including invoices ([DOC_PLAN/v4.1/PROGRESS.md](../DOC_PLAN/v4.1/PROGRESS.md)).
 - **4.2.0: Community module** (schema `v27`, 28 `community_*` tables; 118 definitions total): core module `community` under `core/Services/Community/`, routes under `/forum`, capabilities `community.*`, role `moderator`, Markdown renderer with Purifier profile, local captcha and privacy rules. Implementation: [admin/community/README.md](admin/community/README.md), [member/COMMUNITY.md](member/COMMUNITY.md). Automated tests run in CI; internal planning records remain in [DOC_PLAN/v4.2/](../DOC_PLAN/v4.2/).
-- **4.3.0: CLI and alerting:** central CLI `CMS/cli.php`, real-time alerting with cooldown, webhook event `alert.raised`, hook `cms_alert_raised` ([DOC_PLAN/v4.1/06-CLI-ALERTING.md](../DOC_PLAN/v4.1/06-CLI-ALERTING.md)).
+- **4.2.1 to 4.2.21:** corrections from the audit of 4.2.0 (work package n is version 4.2.n), shipped together with 4.2.21; Editor.js block "Zeitleiste" (timeline). **4.2.22:** legal texts are written into the assigned page and allow all page blocks. **4.2.23:** Editor.js block "Vorfallsanzeige" (incidents). **4.2.24:** documentation only. Schema stays `v27`.
+- **Planning, not released:** central CLI `CMS/cli.php` and real-time alerting (webhook event `alert.raised`, hook `cms_alert_raised`) are drafted in [DOC_PLAN/v4.1/06-CLI-ALERTING.md](../DOC_PLAN/v4.1/06-CLI-ALERTING.md); neither exists in `CMS/`.
 - Contracts for new modules stay as in sections 17 (hooks), 11 (services) and 8 (database): one table definition in `SchemaManager::getSchemaQueries()` used by install, update and runtime check; hooks via `FeatureHooks\Registry`; automated tests in the repository.
 
 **Deutsch**
 
 - **4.1.0** (Schema `v26`, 90 Tabellen) ist veröffentlicht (2026-11-15) mit den Bereichen 1–5 einschließlich Rechnungen ([DOC_PLAN/v4.1/PROGRESS.md](../DOC_PLAN/v4.1/PROGRESS.md)).
 - **4.2.0: Community-Modul** (Schema `v27`, 28 `community_*`-Tabellen; 118 Definitionen gesamt): Core-Modul `community` unter `core/Services/Community/`, Routen unter `/forum`, Capabilities `community.*`, Rolle `moderator`, Markdown-Renderer mit Purifier-Profil, lokales Captcha und Datenschutzregeln. Umsetzung: [admin/community/README.md](admin/community/README.md), [member/COMMUNITY.md](member/COMMUNITY.md). Automatisierte Tests laufen in der CI; interne Planungsunterlagen liegen unter [DOC_PLAN/v4.2/](../DOC_PLAN/v4.2/).
-- **4.3.0: CLI und Alerting:** zentrale CLI `CMS/cli.php`, Echtzeit-Alerting mit Cooldown, Webhook-Ereignis `alert.raised`, Hook `cms_alert_raised` ([DOC_PLAN/v4.1/06-CLI-ALERTING.md](../DOC_PLAN/v4.1/06-CLI-ALERTING.md)).
+- **4.2.1 bis 4.2.21:** Korrekturen aus dem Audit von 4.2.0 (Arbeitspaket n ist Version 4.2.n), gemeinsam mit 4.2.21 ausgeliefert; Editor.js-Block „Zeitleiste“. **4.2.22:** Rechtstexte werden in die zugeordnete Seite übernommen und erlauben alle Seiten-Blöcke. **4.2.23:** Editor.js-Block „Vorfallsanzeige“. **4.2.24:** nur Dokumentation. Das Schema bleibt `v27`.
+- **Planung, nicht veröffentlicht:** Eine zentrale CLI `CMS/cli.php` und Echtzeit-Alerting (Webhook-Ereignis `alert.raised`, Hook `cms_alert_raised`) sind in [DOC_PLAN/v4.1/06-CLI-ALERTING.md](../DOC_PLAN/v4.1/06-CLI-ALERTING.md) entworfen; beides gibt es in `CMS/` nicht.
 - Verträge für neue Module bleiben wie in den Abschnitten 17 (Hooks), 11 (Services) und 8 (Datenbank): eine Tabellendefinition in `SchemaManager::getSchemaQueries()` für Installation, Update und Laufzeitprüfung; Hooks über `FeatureHooks\Registry`; automatisierte Tests im Repository.

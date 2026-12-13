@@ -1,10 +1,10 @@
 # 365CMS Projektdokumentation | Admin: Dashboard
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 
 ## English (summary)
 
-This folder documents the admin start page `/admin` (sidebar entry *Dashboard*, section *Core system*). See [DASHBOARD.md](DASHBOARD.md).
+This folder documents the admin start page `/admin` (sidebar entry *Dashboard*, a direct link at the top in both profiles). See [DASHBOARD.md](DASHBOARD.md).
 
 ## Deutsch
 

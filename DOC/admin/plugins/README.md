@@ -1,10 +1,10 @@
 # 365CMS Projektdokumentation | Admin: Plugins
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 
 ## English (summary)
 
-This folder documents plugin management, marketplace and plugin updates. In the sidebar they are in the group *Plugins* (Classic) or *Erweitern* (Structured); *Updates* is a direct link at the top in both profiles. Admin pages registered by plugins (`/admin/plugins/<plugin>/<page>`) appear in that fallback group, in a group of their own or at a preferred place per profile. Since 4.0.0 the plugin assignment controls per site where they are shown.
+This folder documents plugin management, marketplace and plugin updates. In the sidebar they are in the group *Plugins* (Classic) or *Erweitern* (Structured); *Updates* is a direct link at the top in both profiles. Admin pages registered by plugins (`/admin/plugins/<plugin>/<page>`) appear in the collapsed last sidebar section *Aktive Plugins* in every profile; only a custom layout can place them elsewhere. Since 4.0.0 the plugin assignment controls per site where they are shown.
 
 ## Deutsch
 

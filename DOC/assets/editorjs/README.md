@@ -1,6 +1,6 @@
 # Editor.js
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 > **English summary:** Editor.js is the block editor for content editing in 365CMS, including the custom block tools. Details in German below.
 
 ## Kurzbeschreibung
@@ -14,11 +14,12 @@
 
 ## Verwendung in 365CMS
 
-- Asset-Management in `CMS/core/Services/EditorJsService.php`
+- Asset-Management in `CMS/core/Services/EditorJsService.php` und `CMS/core/Services/EditorJs/EditorJsAssetService.php`
 - Rendering in `CMS/core/Services/EditorJsRenderer.php`
-- Nutzung über Theme-/Frontend-Integration
+- Editoren: Seiten, Beiträge, Hub-Sites, Wissensdatenbank, EditorJS Block Vorlagen und seit 4.2.17 die Rechtstexte unter *Rechtliches → Rechtstexte* (seit 4.2.22 mit denselben Blöcken wie Seiten)
+- Ausgabe über Theme-/Frontend-Integration
 
-## Verfügbare Tools (Stand 25.05.2026)
+## Verfügbare Tools
 
 - Aktive Page/Post-Basis-Tools: `paragraph`, `header`, `list` (inkl. `checklist`-Style), `image`, `quote`, `code`, `table`, `delimiter` mit `line`/`dash`/`star`-Varianten und `spacer` mit `10px`, `15px`, `25px`, `40px`, `60px`, `75px`, `100px`, `150px` und `200px` in der Auswahl.
 - Zusätzlich aktivierte lokale Erweiterungen: `embed`, `linkTool`, `attaches`, `warning`, `alert`, `raw`, `accordion`, `imageGallery`, `mediaText` sowie Inline-Tools `inlineCode`, `underline`, `strikethrough`, `hyperlink`, `marker`, `spoiler`, `textColor`.
@@ -31,6 +32,23 @@
 - `CMS/assets/js/editor-init.js` ist nur noch die 365CMS-Factory/Normalizer-Schicht: Sie verdrahtet die UMD-Globals (`Paragraph`, `Header`, `EditorjsList`, `ImageTool`, `Quote`, `CodeTool`, `Table`, `Delimiter`, `Embed`, `LinkTool`, `AttachesTool`, `Warning`, `RawTool`, `Accordion`/`AccordionBlock`, `CmsImageGalleryTool`, `InlineCode`, `Underline`, `Strikethrough`, `Hyperlink`, `TgSpoilerEditorJS`, `ColorPlugin`) sowie lokale Factory-Tools wie `CmsMarkerTool` und die Plugin-Globals (`Undo`, `DragDrop`) mit Upload-, Save-, History- und Legacy-Datenkompatibilität.
 - `link.umd.js`, `image.umd.js` und `attaches.umd.js` sind gegenüber dem npm-Build lokal angepasst: Der mitgebündelte `@codexteam/ajax`-Shim ermittelt das globale Objekt über `globalThis` statt `new Function("return this")`, und der `setImmediate`-Polyfill führt keine String-Callbacks mehr aus. Damit laufen sie unter der Produktiv-CSP (kein `unsafe-eval`, Trusted Types) ohne `securitypolicyviolation`. Beim Aktualisieren eines dieser Pakete die Anpassung erneut anwenden; die automatischen CSP-Tests schlagen sonst fehl.
 - Plugin-Registrierung ist defensiv: optionale Tools werden nur aktiviert, wenn ihr lokales UMD-Global tatsächlich vorhanden ist. Dadurch gibt es keine toten Toolbar-Buttons und keine parallelen Modul-/Eval-Loader.
+
+## Core-Blöcke aus der `EditorJsBlockRegistry`
+
+Neben den Upstream-Tools bringt der Core eigene Blöcke mit. Jeder Block registriert in `CMS\Services\EditorJs\EditorJsBlockRegistry` einen Typ, eine Bezeichnung, ein Tool-Skript unter `CMS/assets/js/editor-blocks/`, einen Sanitizer und einen Renderer; `EditorJsSanitizer::isAllowedType()` lässt registrierte Typen zu. `EditorJsAssetService` lädt bei registrierten Blöcken zuerst `js/editor-blocks/block-preview.js` (Server-Vorschau `window.CMSBlockPreview`), dann die Tool-Skripte und danach `js/editor-init.js`.
+
+| Typ | Bezeichnung | Server | Tool-Skript | Frontend-Assets |
+|---|---|---|---|---|
+| `download` | Download | `Downloads\DownloadRenderer` (`DownloadHooks`) | `download-block.js` | `css/downloads.css` |
+| `form` | Formular | `Forms\FormBlock` (`FormHooks`) | `form-block.js` | `css/forms-public.css`, `js/forms-public.js` |
+| `reusableBlock` | Vorlagen | `ReusableBlocks\ReusableBlock` (`ReusableBlockHooks`) | `reusable-block.js` | Blöcke der Vorlage |
+| `timeline` | Zeitleiste (seit 4.2.21) | `Timeline\TimelineBlock` (`TimelineHooks`) | `timeline-block.js`, lädt `css/timeline-editor.css` | `css/timeline.css`, `js/timeline.js` |
+| `incidents` | Vorfallsanzeige (seit 4.2.23) | `Incident\IncidentBlock` (`IncidentHooks`) | `incident-block.js`, lädt `css/incidents-editor.css` | `css/incidents.css`, `js/incidents.js` |
+
+- **Zeitleiste:** bis 25 Einträge mit Jahr, Monat oder eigener Bezeichnung, Titel, formatiertem Text, Bild oder Video, Link, Meilenstein und Option „Ausblick“; sechs Darstellungen (abwechselnd, linksbündig, horizontal, kompakt, Kacheln, Großformat). Bedienung: [../../admin/pages-posts/TIMELINE.md](../../admin/pages-posts/TIMELINE.md).
+- **Vorfallsanzeige:** Zeitstrahl für Ausfälle, Beeinträchtigungen, Sicherheitsvorfälle und -lücken, Datenschutzvorfälle, Wartungen, Updates und Ankündigungen eines Anbieters (Cloud, On-Premises, hybrid). Bis 50 Vorfälle je Block, je Vorfall bis 20 Dienste, 20 CVE-Kennungen, 6 Links und 20 Statusmeldungen; Darstellungen Zeitstrahl, Kompakt, Kacheln; Zeitzone MEZ/MESZ oder UTC; optionale Filterleiste im Frontend. Bedienung: [../../admin/pages-posts/INCIDENTS.md](../../admin/pages-posts/INCIDENTS.md).
+- `timeline.css`/`timeline.js` und `incidents.css`/`incidents.js` lädt der Core nur auf Seiten, die den Block ausgeben; die Editor-Vorschau nutzt dieselben Dateien. Fehlt ein Tool-Skript (unvollständiges Deployment), rendert der Block gespeicherte Inhalte weiter.
+- Der Server bereinigt die Blockdaten beim Speichern und beim Ausgeben; die Ausgabe nutzt nur Klassen und `data-*`-Attribute, keine `style`-Attribute (CSP).
 
 ## WordPress-like Block-/Blockly-Verhalten
 
@@ -85,7 +103,7 @@ Damit entsteht ein WordPress-ähnliches Blockgefühl, während Sanitizer, Render
 
 ## Bekannte Grenzen
 
-- ToC wird aktuell über `header`-Blöcke/Anker im Frontend-Kontext aufgebaut; Themes müssen finale Sanitizer-Stufen so verdrahten, dass Heading-IDs erhalten bleiben oder danach stabil neu gesetzt werden. Ein separater ToC-Editorblock ist noch nicht vorhanden.
+- Das Inhaltsverzeichnis entsteht aus `header`-Blöcken und ihren Ankern im Frontend-Kontext; Themes müssen finale Sanitizer-Stufen so verdrahten, dass Heading-IDs erhalten bleiben oder danach stabil neu gesetzt werden. Einen eigenen ToC-Editorblock gibt es nicht.
 - Externe Embed-Provider werden aus Sicherheitsgründen als sichere Link-Embeds (statt unsandboxed iFrame-HTML) ausgegeben.
 - Fallback-Textareas in Page/Post-Edit-Views sind hidden/disabled und werden nur eingeblendet, wenn die EditorJS-Initialisierung oder Readiness wirklich fehlschlägt.
 

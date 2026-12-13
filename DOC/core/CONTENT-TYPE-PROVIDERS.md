@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Inhaltstyp-Provider
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 
 ## English (summary)
 
@@ -31,7 +31,7 @@ Hooks::addAction(ContentTypeRegistry::REGISTER_ACTION, static function (ContentT
 
 - Die Action `cms_register_content_type_providers` wird beim ersten Zugriff auf die Registry einmal ausgelöst. Core-Bereiche melden ihre Provider in ihrer `FeatureHooks\<Bereich>Hooks`-Klasse an, Plugins beim Laden.
 - Ein Provider wird unter jeder Fähigkeits-Schnittstelle abgelegt, die er implementiert. Getrennte Klassen je Fähigkeit für denselben Typ sind ebenso möglich.
-- Typ-Schlüssel: Muster `[a-z][a-z0-9_]{0,39}`, stabil (z. B. `page`, `post`, `media`, `hub_site`, `category`, `download`, `form_submission`). Ungültige Typen werden protokolliert und ignoriert.
+- Typ-Schlüssel: Muster `[a-z][a-z0-9_]{0,39}`, stabil (z. B. `page`, `post`, `media`, `hub_site`, `category`, `download`, `form_submission`, `community_topic`). Ungültige Typen werden protokolliert und ignoriert.
 - Je Fähigkeit und Typ gilt die erste Anmeldung; spätere Doppelanmeldungen werden protokolliert (Kanal `core.content-types`) und ignoriert. `register()` liefert `false`, wenn nichts neu angemeldet wurde.
 - Abfragen: `trashProviders()`, `exchangeProviders()` (sortiert nach `importPriority()`), `searchProviders()` sowie `trashProvider($type)`, `exchangeProvider($type)`, `searchProvider($type)`.
 
@@ -89,8 +89,9 @@ Geliefert werden nur öffentlich sichtbare Inhalte: veröffentlicht, nicht im Pa
 | Kategorien, Tags | – | ✓ | – |
 | Downloads | ✓ | – | – |
 | Formulare | ✓ | ✓ | – |
-| Formulareingänge | ✓ |: (Personendaten) | – |
+| Formulareingänge | ✓ | – (Personendaten) | – |
 | Knowledgebase-Einträge (`kb_entry`) | ✓ | ✓ | ✓ |
+| Community-Themen (`community_topic`, seit 4.2.0) | ✓ | – | – (eigene Volltextsuche `CommunitySearch`) |
 
 Die Export/Import-Provider des Cores liegen unter `CMS/core/Services/Exchange/` (Formulare: `CMS/core/Services/Forms/FormContentProvider.php`, Knowledgebase: `CMS/core/Services/Knowledgebase/KnowledgebaseContentProvider.php`); die Oberfläche beschreibt [CONTENT-EXCHANGE.md](../admin/system-settings/CONTENT-EXCHANGE.md).
 

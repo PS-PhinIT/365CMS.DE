@@ -1,10 +1,10 @@
 # 365CMS Projektdokumentation | Core: Hook-Referenz
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 
 ## English (summary)
 
-`CMS\Hooks` (`CMS/core/Hooks.php`) is a WordPress-like action/filter registry. Callbacks are stored per tag and priority (lower runs first). WordPress-style wrappers (`add_action`, `do_action`, `add_filter`, `apply_filters`) live in `CMS/includes/functions/wordpress-compat.php`. `before_footer` and `body_end` fire at most once per request. This document lists the hooks fired by the core, the admin, the member area, the shipped theme and bundled plugins in 4.2.0, with their arguments. New in 4.2.0 are role lifecycle hooks, the complete `cms_community_*` event set, additional `user_role_changed` sources, retention and captcha filters, importer extension points, and isolated action callbacks via `doActionIsolated()`. Community lifecycle actions fire after commit and carry only IDs and status values, except that the `cms_community_spam_check` filter receives title and text.
+`CMS\Hooks` (`CMS/core/Hooks.php`) is a WordPress-like action/filter registry. Callbacks are stored per tag and priority (lower runs first). WordPress-style wrappers (`add_action`, `do_action`, `add_filter`, `apply_filters`) live in `CMS/includes/functions/wordpress-compat.php`. `before_footer` and `body_end` fire at most once per request. This document lists the hooks fired by the core, the admin, the member area, the shipped theme and bundled plugins in 4.2.x, with their arguments. New in 4.2.0 are role lifecycle hooks, the complete `cms_community_*` event set, additional `user_role_changed` sources, retention and captcha filters, importer extension points, and isolated action callbacks via `doActionIsolated()`. Community lifecycle actions fire after commit and carry only IDs and status values, except that the `cms_community_spam_check` filter receives title and text.
 
 ## Deutsch
 
@@ -48,10 +48,11 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | `template_name` | Filter | `$template` | Template-Namen umleiten |
 | `before_render` / `after_render` | Action | `$template` | um jedes Template |
 | `before_header` / `after_header` | Action | – | um `header.php` |
-| `head` | Action | – | im `<head>` (Theme `header.php`, Member-Header): CSS, Meta, Skripte mit Nonce |
+| `head` | Action | – | im `<head>` (Theme `header.php`, Mitgliederbereich, Feed-Einbettung `views/feeds/embed.php`): CSS, Meta, Skripte mit Nonce. Der Core hängt hier u. a. die CSP-Runtime (DOMPurify, Trusted Types), `editorjs-content.css`, Analytics, Verifizierungs-Meta und die Assets der Editor.js-Blöcke (Zeitleiste, Vorfallsanzeige, Download) an; ein Theme ohne diesen Aufruf verliert sie |
+| `body_start` | Action | – | direkt nach `<body>` (Theme `header.php`, Mitgliederbereich, Feed-Einbettung), z. B. für Skip-Links oder `<noscript>`-Hinweise |
 | `page_title` | Filter | `$siteTitle` | Dokumenttitel im Theme |
 | `before_footer` / `after_footer` | Action | – | um `footer.php` (`before_footer` einmal je Request) |
-| `body_end` | Action | – | vor `</body>` (einmal je Request) |
+| `body_end` | Action | – | vor `</body>` (einmal je Request; Theme `footer.php` bzw. `ThemeManager`, Mitgliederbereich, Admin, Feed-Einbettung): Skripte wie Consent-Banner, Web Vitals, PhotoSwipe |
 | `content_render` | Filter | `$html, $type, $id` | gerenderter Seiten-/Beitragsinhalt (`Router::prepareRenderableContent()`) |
 | `register_menu_locations` | Filter | `$locations` | Menüpositionen ergänzen |
 | `site_favicon_default` | Filter | `$relativePath` | Standard-Favicon |
@@ -108,9 +109,9 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 
 | Hook | Typ | Argumente |
 |---|---|---|
-| `cms_admin_menu` | Action |: (Menüs mit `add_menu_page()`/`add_submenu_page()` registrieren) |
+| `cms_admin_menu` | Action | keine (Menüs mit `add_menu_page()`/`add_submenu_page()` registrieren) |
 | `cms_admin_menu_preferred_parents` | Filter | `$parents` (Menü-Slug ⇒ [Profil ⇒ Gruppen-ID]); **ohne Wirkung** seit „Aktive Plugins“ (nur Kompatibilität), ergänzt `cms_admin_menu_set_preferred_parent()` ([ADMIN-MENU.md](../admin/ADMIN-MENU.md#4-plugin-menüs-im-abschnitt-aktive-plugins)) |
-| `admin_head` / `admin_body_end` | Action |: (Admin-Layout) |
+| `admin_head` / `admin_body_end` | Action | keine (Admin-Layout) |
 | `plugin_activated`, `plugin_deactivated`, `plugin_before_delete`, `plugin_deleted` | Action | `$slug` |
 | `plugin_installed` | Action | – |
 | `user_registered` | Action | `$userId` |
@@ -147,7 +148,7 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | Hook | Typ | Argumente |
 |---|---|---|
 | `member_head` | Action | `$pageKey, $user`: der Newsletter lädt hier `css/member-newsletter.css` für `dashboard` und `plugin_newsletter` |
-| `body_start` | Action | – |
+| `body_start` | Action | –; wie im Theme direkt nach `<body>` (`member/partials/header.php`) |
 | `member_body_end` | Action | `$pageKey` |
 | `member_menu_items` | Filter | `$items`: Einträge dürfen `priority` und `parent_slug` tragen; das Ergebnis wird nach Kategorie (`core`, `content`, `account`, `plugins`, `admin`) und Priorität sortiert, Unterpunkte stehen in `children` |
 | `member_dashboard_widgets` | Filter | `$widgets, $user, $settings`: Einträge dürfen `html` (fertig escaptes Markup, unverändert ausgegeben) und `anchor` (`[a-z0-9_-]`) tragen |
@@ -256,17 +257,17 @@ Vorgesehen, in 4.2.0 nicht ausgelöst (P2): Name, Konstante und Signatur stehen 
 | `cms_backup_offsite_failed` | Action | `string $backupName, string $error`; Offsite-Kopie fehlgeschlagen, Fehler ohne Zugangsdaten |
 | `cms_content_status_changed` | Action | `string $type, int $id, string $from, string $to, int $userId`; jeder Statuswechsel von Beiträgen/Seiten beim Speichern, in der Freigabe und in Sammelaktionen |
 | `cms_webhook_event` | Filter | `array<string,string> $events`; weitere Webhook-Ereignisse `bereich.aktion => Bezeichnung` |
-| `cms_payment_succeeded` | Aktion | `int $orderId, string $provider, array $event`; Bestellung per Anbieter-Webhook bezahlt; `$event['test_mode']` ist `true`, wenn der Testmodus der Zahlungen aktiv ist |
-| `cms_payment_failed` | Aktion | `int $orderId` (bei fehlgeschlagener Abo-Verlängerung seit 4.1.9 die letzte Bestellung des Abos, nur ohne Vorlage 0), `string $provider, array $event` (bei Verlängerungen mit `renewal => true`, `subscription_row_id`) |
-| `cms_subscription_renewed` | Aktion | `int $subscriptionRowId, int $userId, int $renewalOrderId, int $periodEnd, bool $testMode` |
-| `cms_subscription_ended` | Aktion | `int $subscriptionRowId, int $userId, string $provider`; Abo beim Anbieter beendet |
-| `cms_payment_refunded` | Aktion | `int $orderId, string $provider, array<string,mixed> $event` | Vollständige Erstattung oder Rückbuchung; nach Statuswechsel zu `refunded`, Storno-Rechnung und Beenden des zugehörigen Abos (`cms_subscription_ended` läuft vorher). Das normalisierte `$event` enthält die Anbieter-Ereignisdaten; Teilerstattungen lösen den Hook nicht aus. |
-| `cms_subscription_renewal_unbilled` | Aktion | `int $subscriptionRowId, int $userId, string $provider, array $event`; Verlängerung verbucht, aber keine Folgebestellung/Rechnung möglich (keine bezahlte oder erstattete Vorlagebestellung; seit 4.1.9) |
-| `cms_subscription_cancelled_by_member` | Aktion | `int $subscriptionRowId, int $userId`; Mitglied hat gekündigt, Zugang bis Periodenende (seit 4.1.7) |
-| `cms_invoice_created` | Aktion | `int $invoiceId, string $type, int $orderId, int $userId`; nach dem Erstellen einer Rechnung (`invoice`) bzw. Storno-Rechnung (`cancellation`), PDF liegt vor |
-| `cms_user_deleted` | Aktion | `int $userId`; nach dem endgültigen Löschen eines Kontos (`UserService::deleteUser(…, true)`), z. B. Sperrvermerk für Rechnungen |
+| `cms_payment_succeeded` | Action | `int $orderId, string $provider, array $event`; Bestellung per Anbieter-Webhook bezahlt; `$event['test_mode']` ist `true`, wenn der Testmodus der Zahlungen aktiv ist |
+| `cms_payment_failed` | Action | `int $orderId` (bei fehlgeschlagener Abo-Verlängerung seit 4.1.9 die letzte Bestellung des Abos, nur ohne Vorlage 0), `string $provider, array $event` (bei Verlängerungen mit `renewal => true`, `subscription_row_id`) |
+| `cms_subscription_renewed` | Action | `int $subscriptionRowId, int $userId, int $renewalOrderId, int $periodEnd, bool $testMode` |
+| `cms_subscription_ended` | Action | `int $subscriptionRowId, int $userId, string $provider`; Abo beim Anbieter beendet |
+| `cms_payment_refunded` | Action | `int $orderId, string $provider, array<string,mixed> $event` | Vollständige Erstattung oder Rückbuchung; nach Statuswechsel zu `refunded`, Storno-Rechnung und Beenden des zugehörigen Abos (`cms_subscription_ended` läuft vorher). Das normalisierte `$event` enthält die Anbieter-Ereignisdaten; Teilerstattungen lösen den Hook nicht aus. |
+| `cms_subscription_renewal_unbilled` | Action | `int $subscriptionRowId, int $userId, string $provider, array $event`; Verlängerung verbucht, aber keine Folgebestellung/Rechnung möglich (keine bezahlte oder erstattete Vorlagebestellung; seit 4.1.9) |
+| `cms_subscription_cancelled_by_member` | Action | `int $subscriptionRowId, int $userId`; Mitglied hat gekündigt, Zugang bis Periodenende (seit 4.1.7) |
+| `cms_invoice_created` | Action | `int $invoiceId, string $type, int $orderId, int $userId`; nach dem Erstellen einer Rechnung (`invoice`) bzw. Storno-Rechnung (`cancellation`), PDF liegt vor |
+| `cms_user_deleted` | Action | `int $userId`; nach dem endgültigen Löschen eines Kontos (`UserService::deleteUser(…, true)`), z. B. Sperrvermerk für Rechnungen |
 | `cms_webhook_endpoint_disabled` | Action | `int $endpointId, string $reason`; Empfänger automatisch deaktiviert (410 oder 20 Fehlschläge) |
-| `cms_cron_feeds` / `cms_cron_<name>` | Action |: (über `cron.php --task=…`) |
+| `cms_cron_feeds` / `cms_cron_<name>` | Action | keine (über `cron.php --task=…`) |
 | `cms_importer_content_reset` | Action | – | Plugin `cms-importer`: nach erfolgreicher globaler Bereinigung, nachdem Beiträge/Seiten und abhängige Daten sowie Cache und Sitemaps behandelt wurden. Keine Argumente; Verbraucherfehler brechen den bereits abgeschlossenen Reset nicht ab. |
 | `cms_importer_image_budget_seconds` | Filter | `float $seconds` | Plugin `cms-importer`: Zeitbudget des Bildlade-Schritts je Importlauf, Standard `120.0`. Der Wert wird als `float` ausgewertet; `0` oder ein negativer Wert deaktiviert die Zeitbudget-Prüfung. Er läuft je Prüfung gegen die seit Beginn vergangene Zeit; getrennt davon gilt je Remote-Bild ein Timeout von 10 Sekunden. |
 

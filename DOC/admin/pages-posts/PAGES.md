@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Seiten
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 > **Route:** `/admin/pages` | **Capability:** `manage_pages` | **CSRF-Aktion:** `admin_pages`
 
 ## English (summary)
@@ -8,8 +8,8 @@
 Static pages are managed at `/admin/pages` (entry `CMS/admin/pages.php`, logic in `CMS/admin/modules/pages/PagesModule.php`, views `CMS/admin/views/pages/list.php` and `edit.php`). The entry is rendered through the shared section shell (`CMS/admin/partials/section-page-shell.php`) which handles CSRF, flash messages and Post/Redirect/Get.
 
 - Views: `list` (default) and `edit` (`?action=edit&id=<id>`, optional `&lang=en`).
-- POST actions: `save`, `delete`, `bulk`, `switch_locale`, `copy_de_to_en`.
-- Bulk actions: `delete`, `publish`, `draft`, `set_category`, `clear_category` (max. 200 IDs per request).
+- POST actions: `save`, `delete`/`trash`, `restore`, `delete_permanently`, `empty_trash`, `bulk`, `switch_locale`, `copy_de_to_en`, `workflow`.
+- Bulk actions: `delete`/`trash` (move to trash), `restore`, `delete_permanently`, `publish`, `draft`, `set_category`, `clear_category` (max. 200 IDs per request).
 - Bilingual content: `title`/`title_en`, `slug`/`slug_en`, `content`/`content_en` (Editor.js JSON).
 - Revisions are stored in `cms_page_revisions` and displayed as a field diff in the editor.
 - Optional AI helpers (translation, SEO metadata) appear only when the `ai_services` module and the matching features are enabled.
@@ -37,11 +37,12 @@ Die Seitenverwaltung pflegt statische Inhalte wie „Über uns“, Leistungsseit
 
 ### Listenansicht (`/admin/pages`)
 
-- **Filter:** `?status=published|draft|private`, `?category=<id>`, Suche über `?q=`. Unbekannte Werte werden verworfen.
+- **Filter:** `?status=published|pending|draft|private|trash`, `?category=<id>`, Suche über `?q=`. Unbekannte Werte werden verworfen. Die Liste zeigt höchstens 200 Seiten; `trash` zeigt den Papierkorb ([TRASH.md](TRASH.md)).
 - **Sammelaktionen:** Auswahl per Checkbox, dann `bulk_action`:
   - `publish` / `draft`: Status setzen
   - `set_category` / `clear_category`: Kategorie zuweisen bzw. entfernen
-  - `delete`: endgültig löschen
+  - `delete` / `trash`: in den Papierkorb verschieben
+  - `restore`, `delete_permanently`: in der Papierkorb-Ansicht wiederherstellen bzw. endgültig löschen
 - Es werden maximal **200 IDs** pro Anfrage verarbeitet; nicht existierende IDs werden übersprungen.
 
 ### Editor (`/admin/pages?action=edit[&id=…][&lang=en]`)
@@ -79,7 +80,10 @@ Die Seitenverwaltung pflegt statische Inhalte wie „Über uns“, Leistungsseit
 | `save` | Validiert und speichert, legt Revision an | `/admin/pages?action=edit&id=<id>[&lang=en]` |
 | `switch_locale:<de\|en>` | Rendert den Editor inline in der Zielsprache | keine (Inline-Render) |
 | `copy_de_to_en` | Kopiert DE-Inhalte nach EN | Editor in EN |
-| `delete` | Löscht die Seite | `/admin/pages` |
+| `delete` / `trash` | Verschiebt die Seite in den Papierkorb | Liste mit vorherigem Statusfilter |
+| `restore` / `delete_permanently` | Papierkorb: wiederherstellen bzw. endgültig löschen (bei verwendeten Inhalten mit Bestätigung) | Liste mit vorherigem Statusfilter |
+| `empty_trash` | Papierkorb der Seiten leeren | `/admin/pages?status=trash` |
+| `workflow` | Freigabe-Aktionen (Einreichen, Freigeben, Zurückgeben, Kommentar, Vorschau-Link), siehe [REVIEW.md](REVIEW.md) | Editor bzw. Liste |
 | `bulk` | Sammelaktion (siehe oben) | `/admin/pages` |
 
 Alle Formulare tragen das CSRF-Token der Aktion `admin_pages`. Bei Validierungsfehlern bleibt der Editor mit den eingegebenen Werten geöffnet und zeigt die Fehlerdetails an (`render_inline`). Nicht-skalare Eingaben werden mit Ausnahme des explizit validierten `page_meta`-Arrays zurückgewiesen.
@@ -95,7 +99,7 @@ Alle Formulare tragen das CSRF-Token der Aktion `admin_pages`. Bei Validierungsf
 
 Veröffentlichte Seiten werden über `PublicRouter` unter `/<slug>` bzw. `/en/<slug_en>` ausgeliefert. `PageManager::search()` liefert für leere Suchbegriffe seit 3.4.06 keine Treffer mehr. `PageManager::deletePage()` (Plugin-API) verschiebt seit 4.1.0 in den Papierkorb, mit denselben Hooks wie die Admin-Aktion; bis dahin löschte die Methode direkt ohne Papierkorb und Aufräumen. Shortcodes wie `[site-table id="…"]` und `[hub-site id="…"]` im Inhalt werden von `SiteTableService` ersetzt.
 
-Bei `ThemeManager::render('page', …)` löst der neue `PageTemplateService` die gespeicherte ID auf und stellt validierte Zusatzfelder unter `page['meta']` bereit. Unbekannte/fehlende Vorlagen, etwa nach einem Theme-Wechsel, fallen mit Protokollierung auf das Standardlayout zurück. Explizite Plugin-Template-Overrides bleiben bestehen. Schema und Revisions-Snapshots enthalten die neuen Felder; Bestandsinstallationen erhalten idempotente Kompatibilitätsmigrationen. Migration und Rendering wurden bislang nur isoliert mit Datenbank-Doubles geprüft, nicht gegen eine laufende Installation.
+Bei `ThemeManager::render('page', …)` löst `PageTemplateService` die gespeicherte ID auf und stellt validierte Zusatzfelder unter `page['meta']` bereit. Unbekannte/fehlende Vorlagen, etwa nach einem Theme-Wechsel, fallen mit Protokollierung auf das Standardlayout zurück. Explizite Plugin-Template-Overrides bleiben bestehen. Schema und Revisions-Snapshots enthalten die Felder `page_template` und `page_meta_json`; Bestandsinstallationen erhalten idempotente Kompatibilitätsmigrationen.
 
 ### Status „Zur Prüfung“ und Gültigkeit
 
@@ -105,6 +109,7 @@ Bei `ThemeManager::render('page', …)` löst der neue `PageTemplateService` die
 - **Block „Vorlagen“:** Seiten können wiederverwendbare Bausteine einbinden ([BLOCK-TEMPLATES.md](BLOCK-TEMPLATES.md)).
 - **Block „Zeitleiste“:** Chronologie mit bis zu 25 Einträgen (Jahr/Monat, Text, Bild oder Video) und Hover-Effekten ([TIMELINE.md](TIMELINE.md)).
 - **Block „Vorfallsanzeige“:** Zeitstrahl für Störungen, Ausfälle, Sicherheitslücken, Wartungen und Updates eines Anbieters (Cloud, On-Premises, hybrid) mit Zeitraum, Schweregrad, Status, betroffenen Diensten, Ursache laut Hersteller und Behörde, CVE/CVSS, Links und Verlauf; Filter im Frontend ([INCIDENTS.md](INCIDENTS.md)).
+- **Rechtstext-Seiten:** Seiten, die unter *Recht & Datenschutz → Rechtstexte* einem Bereich (Impressum, Datenschutz, AGB, Widerruf) zugeordnet sind, erhalten beim Speichern dieses Bereichs dessen Text als Inhalt (seit 4.2.22; Titel, Adresse und Status bleiben, vorher entsteht eine Revision). Änderungen am Inhalt solcher Seiten deshalb im Rechtstext vornehmen, sonst überschreibt das nächste Speichern sie ([../legal/LEGAL.md](../legal/LEGAL.md)).
 
 ### Fehlerbilder
 

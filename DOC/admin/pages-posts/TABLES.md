@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Tabellen (Site Tables)
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
 > **Route:** `/admin/site-tables` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_site_tables`
 
 ## English (summary)
@@ -27,7 +27,7 @@ Reusable data tables are managed at `/admin/site-tables` (`CMS/admin/site-tables
 | URL / `action` | Wirkung |
 |---|---|
 | `/admin/site-tables` | Liste mit Suche |
-| `/admin/site-tables?action=edit[&id=…]` | Tabelle anlegen/bearbeiten (visueller Spalten-/Zeilen-Editor) |
+| `/admin/site-tables?action=edit[&id=…]` | Tabelle anlegen/bearbeiten (visueller Spalten-/Zeilen-Editor; Zeilen per Ziehen oder per Tastatur mit dem Griff ⇅ und Pfeil hoch/runter sortierbar) |
 | `/admin/site-tables?action=settings` | Globale Darstellungseinstellungen |
 | `save` | Tabelle speichern (Slug wird eindeutig aus dem Namen erzeugt) |
 | `duplicate` | Kopie anlegen |

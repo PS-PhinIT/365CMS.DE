@@ -1,10 +1,10 @@
 # 365CMS Projektdokumentation | Theme-Entwicklung (Referenz)
 
-> **Stand:** 2026-12-08 | **Version:** 4.2.23 | **Referenz-Theme:** `cms-default` 1.1.0 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Referenz-Theme:** `cms-default` 1.1.1 | **Status:** Stable
 
 ## English (summary)
 
-A theme is a directory `CMS/themes/<slug>/` with at least `style.css` (header comment) and `index.php` or `functions.php`; `theme.json` declares templates, partials, menu locations and customizer sections, `update.json` the version metadata. `ThemeManager::render($template, $data)` includes `header.php`, `<template>.php` (fallback `index.php`) and `footer.php`; templates receive their data as local variables. Themes must be CSP-compatible (nonce on every inline `<script>`/`<style>`, no inline handlers), fire `head` and `body_end`, escape all output and respect the privacy settings (local fonts, external consent banner).
+A theme is a directory `CMS/themes/<slug>/` with at least `style.css` (header comment) and `index.php` or `functions.php`; `theme.json` declares templates, partials, menu locations and customizer sections, `update.json` the version metadata. `ThemeManager::render($template, $data)` includes `header.php`, `<template>.php` (fallback `index.php`) and `footer.php`; templates receive their data as local variables. Themes must be CSP-compatible (nonce on every inline `<script>`/`<style>`, no inline handlers, no `style` attributes in own markup), fire `head`, `body_start` and `body_end`, escape all output and respect the privacy settings (local fonts, external consent banner).
 
 Content images may be wrapped in `<picture>` (AVIF/WebP `<source>` before the original `<img>`; `display: contents`, so child selectors like `figure > img` no longer match, use `figure img`). When registration captcha is enabled, legacy and modern auth templates must render `cms_captcha_field('register', 'pow')` and `cms_captcha_asset_tags()`. Posts and pages have the extra status `pending` (never public, treat as "not public" in own status lists); plugin admin pages use the workspace partial `admin/partials/plugin-workspace.php` (`CMS_PLUGIN_WORKSPACE_VERSION`), see [section 9](#9-änderungen-für-themes-in-420). Community templates (`/forum`) may be overridden per view in `themes/<slug>/community/<view>.php`; the override keeps the `data-cc-*` script anchors, reads only documented variables and limits its own community queries to forums the viewer may read, see [section 10](#10-community-vorlagen-core-modul-ab-420).
 
@@ -24,7 +24,7 @@ CMS/themes/mein-theme/
 ├── author.php  archive.php  search.php  contact.php  404.php  error.php
 ├── login.php  register.php  forgot-password.php   # nur für Auth-Modus „legacy“
 ├── partials/          # wiederverwendbare Bausteine
-├── includes/          # PHP-Helfer
+├── includes/          # optional: PHP-Helfer, die functions.php selbst einbindet (cms-default hat seit 4.2.13 keine)
 ├── js/  …             # Theme-Skripte (extern, CSP)
 ├── admin/customizer.php (+ admin/customizer/)     # optional: eigener Customizer
 └── member/<seite>.php                              # optional: Overrides des Mitgliederbereichs
@@ -75,7 +75,7 @@ Health-Check beim Aktivieren (`ThemeManager::healthCheckTheme()`): `style.css` v
 
 | Template | Variablen |
 |---|---|
-| `home` |: (Startseite liest selbst: Customizer-Modus `posts` oder `landing`) |
+| `home` | keine (die Startseite liest selbst: Customizer-Modus `posts` oder `landing`) |
 | `page` | `$page` (Array, `content` = gerendertes, bereinigtes HTML; auch Hub-Sites; ab 3.4.20 zusätzlich `meta` aus der Seitenvorlage), `$contentLocale`. Mit gewählter Seitenvorlage wird deren Datei (z. B. `page-landing.php`) statt `page.php` gerendert. |
 | `blog` | `$posts` (Objekte), `$total`, `$currentPage`, `$totalPages`, `$perPage` (Paginierung `?p=N`) |
 | `blog-single` | `$post` (Objekt), `$contentLocale` |
@@ -97,8 +97,9 @@ Health-Check beim Aktivieren (`ThemeManager::healthCheckTheme()`): `style.css` v
 
 | Pflicht/Empfehlung | Hook | Wo |
 |---|---|---|
-| Pflicht | `Hooks::doAction('head')` | im `<head>` von `header.php` (SEO-Meta, Consent, Analytics, Styles) |
-| Pflicht | `Hooks::doAction('body_end')` | vor `</body>` in `footer.php` (Consent-Skript, Web Vitals, PhotoSwipe) |
+| Pflicht | `Hooks::doAction('head')` | im `<head>` von `header.php` (CSP-Runtime, SEO-Meta, Analytics, `editorjs-content.css`, Styles der Editor.js-Blöcke wie Zeitleiste und Vorfallsanzeige) |
+| Empfohlen | `Hooks::doAction('body_start')` | direkt nach `<body>` in `header.php` (Skip-Links, `<noscript>`-Hinweise von Plugins); `cms-default` löst ihn aus |
+| Pflicht | `Hooks::doAction('body_end')` | vor `</body>` in `footer.php` (Consent-Banner, Zwei-Klick-Einbettungen, Web Vitals, PhotoSwipe, Skripte der Editor.js-Blöcke) |
 | Empfohlen | `Hooks::applyFilters('page_title', $titel)` | `<title>` |
 | Optional | `before_header`, `after_header`, `before_footer`, `after_footer` | löst der Core aus |
 
@@ -107,7 +108,8 @@ Health-Check beim Aktivieren (`ThemeManager::healthCheckTheme()`): `style.css` v
 ### 5. Sicherheit & CSP
 
 - `header.php` gibt `cms_csp_runtime_tags()` als erstes Skript aus (der Core ergänzt es zur Sicherheit als erste `head`-Aktion).
-- Jedes Inline-`<style>`/`<script>` trägt `Security::instance()->nonceAttr()`. Inline-Eventhandler (`onclick=`), `javascript:`-URLs, `eval()` und Fremdskripte ohne `Security::allowCspSources()` werden blockiert; `style`-Attribute schreibt der Core in nonce-geschützte Klassen um.
+- Jedes Inline-`<style>`/`<script>` trägt `Security::instance()->nonceAttr()`. Inline-Eventhandler (`onclick=`), `javascript:`-URLs, `eval()` und Fremdskripte ohne `Security::allowCspSources()` werden blockiert.
+- **Keine Inline-Styles.** `style-src` enthält kein `'unsafe-inline'`; `style="…"`-Attribute blockiert der Browser (`style-src-attr`). `Http\InlineStyleRewriter` rettet serverseitig ausgegebene Attribute vollständiger HTML-Seiten in Nonce-Klassen, aber nicht in JSON-/AJAX-Antworten, nicht in Antworten über 4 MB und nicht bei Werten mit `{`, `}`, `<`, `>`, `@` oder `\`; per JavaScript gesetzte `style`-Attribute (`setAttribute('style', …)`, `innerHTML`) blockiert der Browser immer. Gestaltung daher über Klassen und CSS-Variablen im Stylesheet; Werte aus PHP als `data-…`-Attribut übergeben und im externen Skript per CSSOM setzen (`el.style.setProperty('--wert', …)`). So arbeiten auch die Core-Blöcke (Editor.js-Ausgabe seit 4.1.0 ohne `style`-Attribute).
 - Alle Ausgaben escapen (`htmlspecialchars(..., ENT_QUOTES, 'UTF-8')`, `esc_html()`, `esc_url()`, `esc_attr()`); `$page['content']` / `$post`-Inhalt ist bereits bereinigtes HTML.
 - Formulare (Kontakt, Newsletter, Favoriten) brauchen ein CSRF-Token: öffentliche POSTs prüft der Router global mit der Aktion `form_guard` (`Security::instance()->generateToken('form_guard')`), Logout mit `logout`.
 - Keine Zugangsdaten oder Deployment-Daten im Theme-Verzeichnis.
@@ -116,7 +118,7 @@ Health-Check beim Aktivieren (`ThemeManager::healthCheckTheme()`): `style.css` v
 
 - Bei `privacy_use_local_fonts = 1` keine Google-Fonts laden; lokale Schriften kommen aus der Schriftverwaltung ([../admin/themes-design/FONTS.md](../admin/themes-design/FONTS.md)).
 - Eigene Cookie-Banner nur ausgeben, wenn `CookieConsentService::getInstance()->isManagedExternally()` **false** ist.
-- Externe Einbettungen (YouTube, Karten) nur nach `hasConsentForService()`.
+- Externe Einbettungen (YouTube, Karten) nur nach `hasConsentForService()`. Editor.js-Einbettungen erledigt der Core seit 4.2.17 selbst: Er gibt nur einen Platzhalter mit Schaltfläche aus, `js/cms-embed-consent.js` setzt das `<iframe>` erst nach Klick oder Einwilligung in die Kategorie „Externe Medien“ (`external_media`). Erlaubt sind nur YouTube (`youtube-nocookie.com`), Vimeo und Google Maps (CSP `frame-src`).
 
 ### 7. Customizer, Menüs, Mitgliederbereich
 
@@ -140,6 +142,7 @@ Health-Check beim Aktivieren (`ThemeManager::healthCheckTheme()`): `style.css` v
 - **Captcha bei Registrierung.** Ist unter *Anmeldeseite → Registrierung* `register_captcha` aktiv, muss jede Registrierungsseite innerhalb des `<form>` das Fragment `cms_captcha_field('register', 'pow')` ausgeben. Die Assets werden durch `cms_captcha_asset_tags()` geladen. Das Standard-Theme (`register.php`) und die CMS-Anmeldeseite erfüllen das. Der Browser löst den selbst gehosteten Proof-of-Work; ohne JavaScript/Web Crypto bleibt eine Rechenaufgabe. `PublicRouter` prüft den Kontext `register` vor dem Konto-Anlegen; ohne die Felder kann ein eigenes Theme die Registrierungsanfrage nicht erfolgreich senden.
 - **Kommentarformular.** Neben `post_id`, `csrf_token`, `author`, `email` und `comment` gehören die Lockfelder `comment_hp` und `url` (unsichtbar, `aria-hidden`, `tabindex="-1"`) und `comment_started_at` mit `FormSpamGuard::timestampToken('comment-post|' . $postId)` ins Formular. Eine unsignierte Zahl (`time()`) als Startzeit wird seit 4.2.12 nicht mehr anerkannt; ohne gültige Startzeit lehnt die Mindestzeit-Prüfung angemeldete Nutzer ab, Gäste nutzen ersatzweise ihr signiertes `csrf_token`. Die Klasse `visually-hidden` muss das Theme definieren (`cms-default`: gleiche Regel wie `.sr-only`). Details: [../admin/security/ANTISPAM.md](../admin/security/ANTISPAM.md#kommentare).
 - **Captcha in eigenen Formularen.** Für beliebige Formulare gilt derselbe Vertrag: zuerst ein stabiler, eindeutiger Kontext, dann im Formular `cms_captcha_field($context, $provider)` und serverseitig `CaptchaService::instance()->verify($_POST, $context)`. Verfahren: `pow`, `image` oder `math`; nicht verfügbare Auswahl fällt auf `math`. Details: [../admin/security/ANTISPAM.md](../admin/security/ANTISPAM.md).
+- **Editor.js-Blöcke „Zeitleiste“ (4.2.21) und „Vorfallsanzeige“ (4.2.23).** Der Core lädt `css/timeline.css` bzw. `css/incidents.css` im `head` und `js/timeline.js` bzw. `js/incidents.js` in `body_end`, nur auf Seiten mit dem Block; ein Theme ohne diese Hooks zeigt die Blöcke ungestaltet. Farben folgen den Theme-Variablen (`--color-primary` bzw. `--accent`, `--color-text` bzw. `--ink`, `--color-border` bzw. `--rule`, `--color-surface` bzw. `--surface`); gezielt anpassen lassen sie sich über `--cms-tl-*` an `.cms-timeline` und `--cms-inc-*` an `.cms-incidents` ([../admin/pages-posts/TIMELINE.md](../admin/pages-posts/TIMELINE.md), [../admin/pages-posts/INCIDENTS.md](../admin/pages-posts/INCIDENTS.md)).
 - **Bilder in eigenen Vorlagen.** Der Core entfernt Metadaten erhaltener Originale ohne Reencode. Für eigene GD-Verarbeitung gilt: JPEG-EXIF wird nur aus JPEG gelesen, alle acht Orientierungen vor dem Speichern auf Pixel anwenden (`ImageOrientation::orient()`) und `imagesavealpha(true)` setzen. PNG-`eXIf`/WebP-EXIF wird nicht über diesen GD-Leser ausgewertet.
 
 ### 10. Community-Vorlagen (Core-Modul, ab 4.2.0)
