@@ -14,6 +14,15 @@
 
 ---
 
+### v4.2.23 — 13.12.2026 - Patch Release
+
+| Version | Typ | Bereich | Beschreibung |
+|---------|-----|---------|--------------|
+| **4.2.23** | 🟢 feat | Editor.js | Neuer Block „Vorfallsanzeige“ (`incidents`) neben der Zeitleiste: Zeitstrahl für Vorfälle bei einem Anbieter (Ausfall, Beeinträchtigung, Sicherheitsvorfall, Sicherheitslücke, Datenschutzvorfall, Wartung, Update / Patch, Änderung / Ankündigung) in Cloud, On-Premises oder hybrid. Je Vorfall (bis 50 je Block): Name, Beginn und Ende mit optionaler Uhrzeit (ohne Ende „andauernd“), berechnete Dauer, Zeitzone MEZ/MESZ oder UTC, Schweregrad, Status, betroffene Dienste, Regionen, Kennung des Anbieters, Auswirkung, Ursache laut Hersteller, Behörde mit Bewertung, Workaround, CVE-Kennungen (verlinkt auf cve.org), CVSS-Basiswert mit Einstufung und Vektor, „aktiv ausgenutzt“, „behoben in“, bis 6 Links und ein Verlauf mit bis zu 20 Statusmeldungen. Darstellungen Zeitstrahl, Kompakt und Kacheln, Reihenfolge nach Beginn oder wie im Editor, Filter nach Schweregrad, Art, Status und „nur offene“ im Frontend. `IncidentBlock` (Bereinigung, Renderer), `IncidentHooks`, Editor-Tool `incident-block.js`, `incidents.css`, `incidents-editor.css`, `incidents.js`; Blockauswahl und SEO-Analyse des Editors kennen den Block. Doku `DOC/admin/pages-posts/INCIDENTS.md`. Tests in der Suite `editorjs-blocks` (Bereinigung, Ausgabe, Registrierung, Browser-Test für Editor und Frontend-Filter) |
+| **4.2.23** | ⬜ chore | Release | `Version::CURRENT` 4.2.23; `CMS/update.json` mit Version 4.2.23, Schema `v27` und neuer Prüfsumme; Pakete `RELEASE/365CMS-4.2.23-update.zip` und `-full.zip` mit Manifest, `SHA256SUMS` und `README-4.2.23.md`, unsigniert |
+
+---
+
 ### v4.2.22 — 13.12.2026 - Patch Release
 
 | Version | Typ | Bereich | Beschreibung |

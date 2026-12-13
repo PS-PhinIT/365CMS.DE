@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Löschanträge (Art. 17 DSGVO)
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.22 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.23 | **Status:** Stable
 > **Route:** `/admin/data-requests` (Bereich „Löschung“; `/admin/deletion-requests` leitet um) | **Capability:** `manage_settings` | **Core-Modul:** `legal`
 
 ## English (summary)

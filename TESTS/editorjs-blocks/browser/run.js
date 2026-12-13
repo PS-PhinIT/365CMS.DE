@@ -81,6 +81,11 @@ async function tap(locator) {
     await locator.click();
 }
 
+// Auswahlfeld über die sichtbare Beschriftung; der zugängliche Name enthält zusätzlich den gewählten Wert.
+function fieldSelect(scope, text) {
+    return scope.locator('label', { has: scope.page().locator('.cms-inc-editor__label', { hasText: new RegExp('^' + text + '$') }) }).locator('select').first();
+}
+
 async function savedBlocks(page) {
     await page.waitForTimeout(400);
     return page.evaluate(() => {
@@ -367,6 +372,104 @@ async function savedBlocks(page) {
         check(page.errors.length === 0, 'keine JavaScript-Fehler im Frontend');
         await page.close();
 
+        console.log('\n== Vorfallsanzeige im Editor');
+        page = await openEditor(browser, base, 'type=page');
+        const incidentChoices = await blockChoices(page);
+        check(incidentChoices.registered.includes('incidents') && incidentChoices.panel.includes('incidents'), 'Vorfallsanzeige angemeldet und in der Blockauswahl');
+        await page.click('.cms-editor-commandbar [data-role="inserter"]');
+        await page.click('.cms-editor-inserter-panel [data-block="incidents"]');
+        await closeInserter(page);
+        await page.waitForSelector('.cms-inc-editor .cms-inc-editor__entry');
+        const inc = page.locator('.cms-inc-editor').first();
+        check(await inc.locator('.cms-inc-editor__entry').count() === 1, 'neuer Block startet mit einem Vorfall');
+        const incident = inc.locator('.cms-inc-editor__entry').first();
+        await inc.getByLabel('Anbieter / Hersteller (optional)').fill('Microsoft 365');
+        await incident.getByLabel('Name des Vorfalls').fill('Exchange Online: Zustellung verzögert');
+        await incident.getByLabel('Name des Vorfalls').press('Enter');
+        await fieldSelect(incident, 'Art').selectOption('vulnerability');
+        await fieldSelect(incident, 'Schweregrad').selectOption('critical');
+        await fieldSelect(incident, 'Status').selectOption('identified');
+        await fieldSelect(incident, 'Betrieb').selectOption('onprem');
+        await incident.getByLabel('Beginn (von)', { exact: true }).fill('2026-12-13');
+        await incident.getByLabel('Beginn (von) – Uhrzeit').fill('08:30');
+        await incident.getByLabel('Ende (bis)', { exact: true }).fill('2026-12-13');
+        await incident.getByLabel('Ende (bis) – Uhrzeit').fill('11:45');
+        await incident.getByLabel('Betroffene Dienste').fill('Exchange Online, Outlook');
+        await incident.locator('.cms-inc-editor__text').first().focus();
+        await page.keyboard.type('Erste Zeile');
+        await page.keyboard.press('Enter');
+        await page.keyboard.type('Zweite Zeile');
+        await incident.getByLabel('Behörde (optional)').fill('BSI');
+        await incident.getByLabel('CVE-Kennungen').fill('cve-2026-12345, CVE-26-1');
+        check(/CVE-26-1/.test(await incident.locator('.cms-inc-editor__hint[role="status"]').innerText()), 'ungültige CVE-Kennung wird gemeldet');
+        await incident.getByLabel('CVSS-Basiswert (0–10)').fill('9,8');
+        await tap(incident.getByLabel('Wird aktiv ausgenutzt'));
+        await tap(incident.locator('button', { hasText: '+ Meldung hinzufügen' }));
+        await incident.locator('.cms-inc-editor__subitem .cms-inc-editor__text').first().focus();
+        await page.keyboard.type('Ursache gefunden');
+        await tap(incident.locator('button', { hasText: '+ Link hinzufügen' }));
+        await incident.getByLabel('Bezeichnung').fill('Statusseite');
+        await incident.getByLabel('URL', { exact: true }).fill('https://status.example.org');
+        let incBlocks = await savedBlocks(page);
+        let incidentsBlock = incBlocks.find((b) => b.type === 'incidents');
+        const savedIncident = incidentsBlock && incidentsBlock.data.items[0];
+        check(!!savedIncident && savedIncident.title === 'Exchange Online: Zustellung verzögert' && incidentsBlock.data.provider === 'Microsoft 365', 'Name und Anbieter gespeichert');
+        check(!!savedIncident && savedIncident.type === 'vulnerability' && savedIncident.severity === 'critical' && savedIncident.status === 'identified' && savedIncident.environment === 'onprem', 'Art, Schweregrad, Status und Betrieb gespeichert');
+        check(!!savedIncident && savedIncident.start === '2026-12-13T08:30' && savedIncident.end === '2026-12-13T11:45', 'Beginn und Ende mit Uhrzeit gespeichert: ' + (savedIncident && savedIncident.start + ' / ' + savedIncident.end));
+        check(!!savedIncident && savedIncident.services.join('|') === 'Exchange Online|Outlook' && /Erste Zeile<br>Zweite Zeile/.test(savedIncident.impact), 'Dienste als Liste, Auswirkung mit Zeilenumbruch');
+        check(!!savedIncident && savedIncident.cves.join('|') === 'CVE-2026-12345' && savedIncident.cvss === '9.8' && savedIncident.exploited === true && savedIncident.authority === 'BSI', 'CVE (nur gültige), CVSS, Ausnutzung und Behörde gespeichert');
+        check(!!savedIncident && savedIncident.updates.length === 1 && savedIncident.updates[0].text === 'Ursache gefunden' && savedIncident.links[0].url === 'https://status.example.org', 'Verlauf und Link gespeichert');
+        check(incBlocks.filter((b) => b.type !== 'incidents' && b.type !== 'paragraph').length === 0, 'Enter legt keinen neuen Block an');
+        if (screens) {
+            await inc.screenshot({ path: path.join(screens, '14-vorfallsanzeige-editor.png') });
+        }
+        await tap(inc.locator('.cms-inc-editor__add'));
+        await inc.locator('.cms-inc-editor__entry').nth(1).getByLabel('Name des Vorfalls').fill('Älter');
+        await inc.locator('.cms-inc-editor__entry').nth(1).getByLabel('Beginn (von)', { exact: true }).fill('2026-01-05');
+        await tap(inc.locator('button', { hasText: 'Nach Beginn sortieren' }));
+        incBlocks = await savedBlocks(page);
+        incidentsBlock = incBlocks.find((b) => b.type === 'incidents');
+        check(incidentsBlock.data.items.length === 2 && incidentsBlock.data.items[0].title === 'Exchange Online: Zustellung verzögert' && incidentsBlock.data.items[1].title === 'Älter', 'Sortierung: neueste zuerst');
+        await tap(inc.locator('.cms-inc-editor__preview-toggle'));
+        await page.waitForSelector('.cms-inc-editor__preview .cms-incidents.is-enhanced');
+        check(state.lastPreview && state.lastPreview.type === 'incidents', 'Vorschau rendert über den Server-Renderer');
+        check(await inc.locator('.cms-inc-editor__preview .cms-incidents__filter').count() === 1, 'Vorschau zeigt den Filter');
+        const incidentErrors = page.errors.filter((message) => !/updateCurrentInput/.test(message));
+        check(incidentErrors.length === 0, 'keine JavaScript-Fehler der Vorfallsanzeige' + (incidentErrors.length ? ': ' + incidentErrors.join(' | ') : ''));
+        await page.close();
+
+        console.log('\n== Vorfallsanzeige im Frontend');
+        page = await browser.newPage({ viewport: { width: 1200, height: 900 }, deviceScaleFactor: 2 });
+        page.errors = [];
+        page.on('pageerror', (error) => page.errors.push(error.message));
+        await page.goto(base + '/incidents');
+        await page.waitForSelector('.cms-incidents.is-enhanced');
+        check(await page.locator('.cms-incidents').count() === 3, 'drei Layouts gerendert');
+        const incTimeline = page.locator('.cms-incidents--timeline');
+        check(await incTimeline.locator('.cms-incidents__item').count() === 4 && /4 Vorfälle/.test(await incTimeline.locator('.cms-incidents__count').innerText()), 'vier Vorfälle, Zähler');
+        const filterSeverity = incTimeline.locator('.cms-incidents__filter select').first();
+        await filterSeverity.selectOption('critical');
+        check(await incTimeline.locator('.cms-incidents__item:not([hidden])').count() === 1 && /1 von 4/.test(await incTimeline.locator('.cms-incidents__count').innerText()), 'Filter Schweregrad „Kritisch“: ein Vorfall');
+        check(await incTimeline.locator('.cms-incidents__item[hidden]').first().evaluate((n) => getComputedStyle(n).display) === 'none', 'gefilterte Vorfälle ausgeblendet');
+        await incTimeline.locator('.cms-incidents__filter-reset').click();
+        await incTimeline.getByLabel('Nur offene Vorfälle').check();
+        check(await incTimeline.locator('.cms-incidents__item:not([hidden])').count() === 1, 'nur offene Vorfälle: einer');
+        await incTimeline.locator('.cms-incidents__filter-reset').click();
+        check(await incTimeline.locator('.cms-incidents__item:not([hidden])').count() === 4, 'Filter zurückgesetzt');
+        const markerColor = await incTimeline.locator('.cms-incidents__item--severity-critical .cms-incidents__dot').evaluate((n) => getComputedStyle(n).backgroundColor);
+        check(markerColor === 'rgb(185, 28, 28)', 'Marker in der Farbe des Schweregrads: ' + markerColor);
+        const cardsTops = await page.locator('.cms-incidents--cards .cms-incidents__item').evaluateAll((nodes) => nodes.map((n) => Math.round(n.getBoundingClientRect().top)));
+        check(cardsTops[0] === cardsTops[1], 'Kacheln: Vorfälle im Raster nebeneinander');
+        await incTimeline.locator('.cms-incidents__updates-summary').first().click();
+        check(await incTimeline.locator('.cms-incidents__updates[open] .cms-incidents__update').count() === 2, 'Verlauf aufklappbar');
+        if (screens) {
+            for (const layout of ['timeline', 'compact', 'cards']) {
+                await page.locator('.cms-incidents--' + layout).screenshot({ path: path.join(screens, '15-vorfallsanzeige-' + layout + '.png') });
+            }
+        }
+        check(page.errors.length === 0, 'keine JavaScript-Fehler im Frontend der Vorfallsanzeige' + (page.errors.length ? ': ' + page.errors.join(' | ') : ''));
+        await page.close();
+
         console.log('\n== Layouts');
         page = await browser.newPage({ viewport: { width: 900, height: 1200 }, deviceScaleFactor: 2 });
         await page.goto(base + '/layouts');
@@ -385,7 +488,7 @@ async function savedBlocks(page) {
         await page.close();
     } catch (error) {
         failed++;
-        console.log('  FAIL Abbruch: ' + error.message.split('\n')[0]);
+        console.log('  FAIL Abbruch: ' + (process.env.DEBUG_ERRORS ? error.message : error.message.split('\n')[0]));
     } finally {
         await browser.close();
         server.close();

@@ -1,6 +1,6 @@
 # Interne CSS-Assets
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.22 | **Status:** Stable
+> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
 > **English summary:** `CMS/assets/css/` holds internal 365CMS stylesheets for the admin, system pages and member area, no third-party library. Details in German below.
 
 ## Kurzbeschreibung

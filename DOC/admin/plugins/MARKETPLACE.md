@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Plugin-Marketplace
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.22 | **Status:** Stable
+> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
 > **Route:** `/admin/plugin-marketplace` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_plugin_mp`
 
 ## English (summary)

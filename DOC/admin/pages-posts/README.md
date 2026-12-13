@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Seiten & Beiträge
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.22 | **Status:** Stable
+> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
 
 ## English (summary)
 
@@ -16,6 +16,7 @@ This folder documents the sidebar entry **Pages & Posts** (*Seiten & Beiträge*,
 | Beiträge | `/admin/posts` | `edit_all_posts` / `edit_own_posts` / `posts.view` | [POSTS.md](POSTS.md) |
 | EditorJS Block Vorlagen | `/admin/reusable-blocks` | `blocks.reusable` | [BLOCK-TEMPLATES.md](BLOCK-TEMPLATES.md) |
 | Editor.js-Block „Zeitleiste“ | Beitrags- und Seiteneditor | wie der Editor | [TIMELINE.md](TIMELINE.md) |
+| Editor.js-Block „Vorfallsanzeige“ | Beitrags- und Seiteneditor | wie der Editor | [INCIDENTS.md](INCIDENTS.md) |
 | Freigabe (Vier-Augen-Prinzip) | `/admin/posts`, `/admin/pages`, `/preview/<token>` | `posts.publish` / `pages.publish` | [REVIEW.md](REVIEW.md) |
 | Kategorien | `/admin/post-categories` | `edit_all_posts` | [POSTS.md](POSTS.md#kategorien-adminpost-categories) |
 | Tags | `/admin/post-tags` | `edit_all_posts` | [POSTS.md](POSTS.md#tags-adminpost-tags) |

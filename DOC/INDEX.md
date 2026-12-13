@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | INDEX
-> **Stand:** 2026-11-23 | **Version:** 4.2.22 | **Status:** Stable | **Schema:** v27
+> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable | **Schema:** v27
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -105,6 +105,7 @@ Die Admin-Dokumente folgen `CMS/admin/` (PHP-Einstiege, `modules/`, `views/`, `p
 | Four-eyes review, preview links | [admin/pages-posts/REVIEW.md](admin/pages-posts/REVIEW.md) |
 | EditorJS block templates | [admin/pages-posts/BLOCK-TEMPLATES.md](admin/pages-posts/BLOCK-TEMPLATES.md) |
 | Editor.js block "Zeitleiste" (timeline) | [admin/pages-posts/TIMELINE.md](admin/pages-posts/TIMELINE.md) |
+| Editor.js block "Vorfallsanzeige" (incident timeline: outages, vulnerabilities, CVE, maintenance) | [admin/pages-posts/INCIDENTS.md](admin/pages-posts/INCIDENTS.md) |
 | Editorial calendar, expiry and review dates (4.0.0 / 4.1.0) | [admin/pages-posts/EDITORIAL-CALENDAR.md](admin/pages-posts/EDITORIAL-CALENDAR.md) |
 | Outbound webhooks | [admin/system-settings/WEBHOOKS.md](admin/system-settings/WEBHOOKS.md) |
 | Online payments Stripe / Mollie | [admin/subscription/PAYMENTS.md](admin/subscription/PAYMENTS.md) |

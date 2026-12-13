@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Bedienleitfaden
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.22 | **Status:** Stable
+> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
 
 ## English (summary)
 

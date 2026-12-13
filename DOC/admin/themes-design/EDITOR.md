@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Theme-Explorer (Dateieditor)
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.22 | **Status:** Stable
+> **Stand:** 2026-11-23 | **Version:** 4.2.23 | **Status:** Stable
 > **Route:** `/admin/theme-explorer` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_theme_explorer`
 
 ## English (summary)

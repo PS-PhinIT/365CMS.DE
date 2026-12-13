@@ -1208,6 +1208,7 @@
                         { label: 'Alert', icon: '⚑', block: 'alert', data: { type: 'info', align: 'left' }, description: 'Klassische Alert-Box' },
                         { label: 'Akkordeon', icon: '⌄', block: 'accordion', description: 'Aufklappbarer Abschnitt' },
                         { label: 'Zeitleiste', icon: '⋯', block: 'timeline', description: 'Bis zu 25 Jahre/Monate mit Text und Medien' },
+                        { label: 'Vorfallsanzeige', icon: '⚠', block: 'incidents', description: 'Zeitstrahl für Störungen, Ausfälle, Sicherheitslücken (CVE) und Wartungen' },
                         { label: 'Button', icon: '⬜', block: 'button', description: 'Call-to-Action-Schaltfläche' },
                         { label: 'Formular', icon: '☰', block: 'form', description: 'Formular aus der Formularverwaltung' },
                         { label: 'Vorlagen', icon: '⧉', block: 'reusableBlock', description: 'Zentrale Vorlage aus „EditorJS Block Vorlagen“ einbinden' },

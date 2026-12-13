@@ -1,10 +1,10 @@
 # 365CMS Projektdokumentation | Core: Implementierungsstatus
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.22 | **Schema:** v27 | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.23 | **Schema:** v27 | **Status:** Stable
 
 ## English (summary)
 
-Runtime snapshot verified against 4.2.0 on 2026-11-23; 4.2.21 and 4.2.22 (2026-12-13) add the audit fixes of 4.2.1 to 4.2.20 without a schema change. The Community module is implemented as a core module with public and member routes, admin management, Community-specific access/moderation services, retention/privacy integration and schema `v27`. Lists use keyset pagination without `OFFSET`; Community values are stored in UTC and access decisions fail closed.
+Runtime snapshot verified against 4.2.0 on 2026-11-23; 4.2.21 to 4.2.23 (2026-12-13) add the audit fixes of 4.2.1 to 4.2.20, the legal-text fixes and the incident timeline block without a schema change. The Community module is implemented as a core module with public and member routes, admin management, Community-specific access/moderation services, retention/privacy integration and schema `v27`. Lists use keyset pagination without `OFFSET`; Community values are stored in UTC and access decisions fail closed.
 
 ## Deutsch
 
@@ -12,7 +12,7 @@ Runtime snapshot verified against 4.2.0 on 2026-11-23; 4.2.21 and 4.2.22 (2026-1
 
 | Merkmal | Wert | Quelle |
 |---|---|---|
-| Core-Version | `4.2.22`, Release `2026-12-13`, Status `stable` | `CMS/core/Version.php`, `CMS/update.json` |
+| Core-Version | `4.2.23`, Release `2026-12-13`, Status `stable` | `CMS/core/Version.php`, `CMS/update.json` |
 | Schema | `v27` (118 Tabellen: 90 bis `v26` plus 28 des Community-Moduls, `FEATURE_TABLES_V27`) | `SchemaManager::SCHEMA_VERSION`, `MigrationManager::SCHEMA_VERSION`, `SchemaManager::FEATURE_TABLES_V26`, `SchemaManager::FEATURE_TABLES_V27`, [DATABASE-SCHEMA.md](DATABASE-SCHEMA.md) |
 | PHP | ≥ 8.4.1 | `CMS_MIN_PHP_VERSION` in `CMS/config.php` und `CMS\Version::MIN_PHP` (es zählt das Maximum, `Version::minimumPhp()`), `min_php` in `update.json` |
 | Datenbank | MySQL ≥ 5.7 / MariaDB (empfohlen MySQL 8.0+ / MariaDB 10.6+) | Update-Preflight |

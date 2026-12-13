@@ -1,6 +1,6 @@
 # 365CMS Planungsstand
 
-> **Stand:** 2026-12-13 | **Aktueller Release:** 4.2.22 | **Aktuelles Schema:** v27
+> **Stand:** 2026-12-13 | **Aktueller Release:** 4.2.23 | **Aktuelles Schema:** v27
 
 Dieses Dokument ist die zentrale Statusquelle für alle Pläne und Spezifikationen unter `DOC_PLAN/`.
 Historische Entwurfs-, PR- und Zielversionsangaben in den Unterlagen beschreiben ihren damaligen Stand;
@@ -10,7 +10,7 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 
 | Bereich | Status am 13.12.2026 | Nächster Umfang |
 |---|---|---|
-| Operative Workflows | ✅ auf 4.2.22 abgeglichen | Nur bei Produktänderungen fortschreiben |
+| Operative Workflows | ✅ auf 4.2.23 abgeglichen | Nur bei Produktänderungen fortschreiben |
 | Admin-Menü/Profile | ✅ ausgeliefert | Regressionsprüfung bei neuen Admin-Seiten |
 | Integrierte Plugins | ✅ 4.0.0-Parität hergestellt | Abweichungen nur als neue Anforderung behandeln |
 | v4.1 Bereiche 1–5 | ✅ in 4.1.0 ausgeliefert | v26 bleibt historische Schema-Basis |
@@ -36,7 +36,7 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 - [ ] Gemeinsame Sperren, Vorprüfung und Laufergebnisse für Konsole, Cron und Admin.
 - [ ] Automatisierte Tests, Dokumentation und Release-Nachweise für alle Punkte.
 - [x] Gate-Punkte aus der 4.2.x-Linie geschlossen ([v4.3/CARRYOVER-4.2X.md](v4.3/CARRYOVER-4.2X.md), 10.12.2026);
-  offen bleibt nur der Ed25519-Schlüssel des Betreibers für 42X-06 (4.2.21 und 4.2.22 bewusst unsigniert, Entscheidung 13.12.2026).
+  offen bleibt nur der Ed25519-Schlüssel des Betreibers für 42X-06 (4.2.21 bis 4.2.23 bewusst unsigniert, Entscheidung 13.12.2026).
 
 ### Inhaltsplattform
 
