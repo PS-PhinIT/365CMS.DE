@@ -6,7 +6,7 @@
  * ```
  * {
  *   "title": "Unsere Geschichte",            // optional, reiner Text
- *   "layout": "alternating",                 // alternating | left | horizontal
+ *   "layout": "alternating",                 // alternating | left | horizontal | compact | cards | story
  *   "accent": "theme",                       // theme | blue | green | violet | red | gray
  *   "items": [{
  *     "year": "2019", "month": 3,            // Monat 0 = ohne Monat
@@ -43,7 +43,7 @@ final class TimelineBlock
     public const TYPE = 'timeline';
     public const SCRIPT = 'js/editor-blocks/timeline-block.js';
     public const MAX_ITEMS = 25;
-    public const LAYOUTS = ['alternating', 'left', 'horizontal'];
+    public const LAYOUTS = ['alternating', 'left', 'horizontal', 'compact', 'cards', 'story'];
     public const ACCENTS = ['theme', 'blue', 'green', 'violet', 'red', 'gray'];
     public const MEDIA_TYPES = ['image', 'video'];
 
@@ -298,11 +298,16 @@ final class TimelineBlock
         }
         $html .= '<article class="cms-timeline__card">';
 
-        if ($item['highlight']) {
-            $html .= '<span class="cms-timeline__badge">' . self::esc($t['milestone']) . '</span>';
-        }
-        if ($item['outlook']) {
-            $html .= '<span class="cms-timeline__badge cms-timeline__badge--outlook">' . self::esc($t['outlook']) . '</span>';
+        // Kennzeichnungen gemeinsam, damit Raster-Layouts sie als eine Zeile platzieren.
+        if ($item['highlight'] || $item['outlook']) {
+            $html .= '<p class="cms-timeline__badges">';
+            if ($item['highlight']) {
+                $html .= '<span class="cms-timeline__badge">' . self::esc($t['milestone']) . '</span>';
+            }
+            if ($item['outlook']) {
+                $html .= '<span class="cms-timeline__badge cms-timeline__badge--outlook">' . self::esc($t['outlook']) . '</span>';
+            }
+            $html .= '</p>';
         }
         if ($item['title'] !== '') {
             $html .= '<h4 class="cms-timeline__heading">' . self::esc($item['title']) . '</h4>';

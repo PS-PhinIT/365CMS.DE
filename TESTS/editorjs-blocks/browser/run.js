@@ -298,7 +298,7 @@ async function savedBlocks(page) {
         page.on('pageerror', (error) => page.errors.push(error.message));
         await page.goto(base + '/timeline');
         await page.waitForSelector('.cms-timeline.is-enhanced');
-        check(await page.locator('.cms-timeline').count() === 3, 'drei Layouts gerendert');
+        check(await page.locator('.cms-timeline').count() === 6, 'sechs Layouts gerendert');
         const horizontal = page.locator('.cms-timeline--horizontal');
         check(await horizontal.locator('[role="tab"]').count() === 6 && await horizontal.locator('.cms-timeline__item:not([hidden])').count() === 1, 'horizontal: Zeitachse mit Tabs, ein Eintrag sichtbar');
         await horizontal.scrollIntoViewIfNeeded();
@@ -334,6 +334,35 @@ async function savedBlocks(page) {
             await leftTl.locator('.cms-timeline__item--outlook').scrollIntoViewIfNeeded();
             await page.waitForTimeout(700);
             await leftTl.locator('.cms-timeline__item--outlook').screenshot({ path: path.join(screens, '11-zeitleiste-ausblick-links.png') });
+        }
+        // Weitere Designs: Kompakt, Kacheln, Großformat
+        const compact = page.locator('.cms-timeline--compact');
+        const compactBoxes = await compact.locator('.cms-timeline__item').nth(1).evaluate((node) => {
+            const date = node.querySelector('.cms-timeline__date').getBoundingClientRect();
+            const card = node.querySelector('.cms-timeline__card').getBoundingClientRect();
+            return { dateRight: date.right, cardLeft: card.left, sameRow: Math.abs(date.top - card.top) < 20 };
+        });
+        check(compactBoxes.dateRight < compactBoxes.cardLeft && compactBoxes.sameRow, 'Kompakt: Datum in eigener Spalte links neben dem Eintrag');
+        const cards = page.locator('.cms-timeline--cards');
+        const cardTops = await cards.locator('.cms-timeline__item').evaluateAll((nodes) => nodes.map((n) => Math.round(n.getBoundingClientRect().top)));
+        check(cardTops[0] === cardTops[1] && cardTops[1] === cardTops[2], 'Kacheln: Einträge im Raster nebeneinander');
+        const counterContent = await cards.locator('.cms-timeline__date').first().evaluate((n) => getComputedStyle(n, '::after').content.replace(/\s/g, ''));
+        check(counterContent.indexOf('counter(cms-timeline,decimal-leading-zero)') === 0, 'Kacheln: laufende Nummer im Datumskopf');
+        const story = page.locator('.cms-timeline--story');
+        const storyLayout = await story.locator('.cms-timeline__item--has-media').evaluateAll((nodes) => nodes.map((node) => {
+            const media = node.querySelector('.cms-timeline__media').getBoundingClientRect();
+            const date = node.querySelector('.cms-timeline__date').getBoundingClientRect();
+            const heading = node.querySelector('.cms-timeline__heading').getBoundingClientRect();
+            return { mediaLeft: media.left < date.left, aligned: Math.abs(date.left - heading.left) < 2, end: node.classList.contains('cms-timeline__item--end') };
+        }));
+        check(storyLayout.every((row) => row.aligned), 'Großformat: Jahreszahl bündig mit dem Text');
+        check(storyLayout.some((row) => row.mediaLeft && !row.end) && storyLayout.some((row) => !row.mediaLeft && row.end), 'Großformat: Bild wechselt die Seite');
+        if (screens) {
+            for (const layout of ['compact', 'cards', 'story']) {
+                await page.evaluate((name) => document.querySelectorAll('.cms-timeline--' + name + ' .cms-timeline__item').forEach((n) => n.classList.add('is-visible')), layout);
+                await page.waitForTimeout(700);
+                await page.locator('.cms-timeline--' + layout).screenshot({ path: path.join(screens, '13-zeitleiste-' + layout + '.png') });
+            }
         }
         check(page.errors.length === 0, 'keine JavaScript-Fehler im Frontend');
         await page.close();

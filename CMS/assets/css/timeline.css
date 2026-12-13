@@ -1,8 +1,9 @@
 /*
  * Editor.js-Block „Zeitleiste“ (Frontend und Editor-Vorschau).
  *
- * Layouts: abwechselnd (vertikal, Datum auf der Gegenseite), linksbündig (vertikal) und horizontal (Zeitachse mit
- * Detailansicht, ohne JavaScript als waagerecht scrollbare Kartenreihe).
+ * Layouts: abwechselnd (vertikal, Datum auf der Gegenseite), linksbündig (vertikal), horizontal (Zeitachse mit
+ * Detailansicht, ohne JavaScript als waagerecht scrollbare Kartenreihe), kompakt (Liste mit Datumsspalte),
+ * Kacheln (Raster mit Datumskopf und Nummer) und Großformat (Story: Bild und Text als Panel, Jahreszahl als Kontur).
  * Hover/Fokus: Spotlight auf den Eintrag (übrige Einträge treten zurück), Marker pulsiert, Karte hebt sich,
  * Datum wird zur Akzentfläche, Bild zoomt. JavaScript (timeline.js) ergänzt Einblenden beim Scrollen und die
  * Fortschrittslinie. Farben folgen den Design-Tokens des Themes; die letzten Werte sind Rückfallwerte.
@@ -207,9 +208,15 @@
     transition: transform .45s var(--cms-tl-ease);
 }
 
+.cms-timeline__badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .35rem;
+    margin: 0 0 .5rem;
+}
+
 .cms-timeline__badge {
     display: inline-block;
-    margin-bottom: .5rem;
     padding: .15rem .55rem;
     border-radius: 999px;
     background: var(--cms-tl-accent);
@@ -347,10 +354,6 @@
     border: 1px dashed var(--cms-tl-accent);
     background: transparent;
     color: var(--cms-tl-accent-text);
-}
-
-.cms-timeline__badge + .cms-timeline__badge {
-    margin-left: .35rem;
 }
 
 .cms-timeline--horizontal .cms-timeline__item--outlook::before {
@@ -523,7 +526,7 @@
         display: grid;
         grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
         grid-template-areas:
-            "media badge"
+            "media badges"
             "media heading"
             "media text"
             "media link";
@@ -533,7 +536,7 @@
     }
 
     .cms-timeline--left .cms-timeline__item--has-media .cms-timeline__media { grid-area: media; margin: 0; }
-    .cms-timeline--left .cms-timeline__item--has-media .cms-timeline__badge { grid-area: badge; justify-self: start; }
+    .cms-timeline--left .cms-timeline__item--has-media .cms-timeline__badges { grid-area: badges; }
     .cms-timeline--left .cms-timeline__item--has-media .cms-timeline__heading { grid-area: heading; }
     .cms-timeline--left .cms-timeline__item--has-media .cms-timeline__text { grid-area: text; }
     .cms-timeline--left .cms-timeline__item--has-media .cms-timeline__link { grid-area: link; justify-self: start; }
@@ -787,7 +790,7 @@
         grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
         grid-template-areas:
             "media date"
-            "media badge"
+            "media badges"
             "media heading"
             "media text"
             "media link";
@@ -798,7 +801,7 @@
 
     .cms-timeline--horizontal.is-enhanced .cms-timeline__item--has-media .cms-timeline__media { grid-area: media; margin: 0; }
     .cms-timeline--horizontal.is-enhanced .cms-timeline__item--has-media .cms-timeline__stage-date { grid-area: date; }
-    .cms-timeline--horizontal.is-enhanced .cms-timeline__item--has-media .cms-timeline__badge { grid-area: badge; justify-self: start; }
+    .cms-timeline--horizontal.is-enhanced .cms-timeline__item--has-media .cms-timeline__badges { grid-area: badges; }
     .cms-timeline--horizontal.is-enhanced .cms-timeline__item--has-media .cms-timeline__heading { grid-area: heading; }
     .cms-timeline--horizontal.is-enhanced .cms-timeline__item--has-media .cms-timeline__text { grid-area: text; }
     .cms-timeline--horizontal.is-enhanced .cms-timeline__item--has-media .cms-timeline__link { grid-area: link; }
@@ -809,15 +812,530 @@
     to { opacity: 1; transform: none; }
 }
 
-/* ── Einblenden beim Scrollen (timeline.js, nur vertikal) ─────────────────────────────────────── */
+/* ── Kompakt (Liste): Datumsspalte, schmale Linie, Einträge ohne Kartenrahmen ──────────────────── */
+.cms-timeline--compact {
+    --cms-tl-dot: 12px;
+    --cms-tl-line: 2px;
+    --cms-tl-gutter: 1rem;
+    --cms-tl-date-col: 8.5rem;
+}
+
+.cms-timeline--compact .cms-timeline__list {
+    gap: .5rem;
+}
+
+.cms-timeline--compact .cms-timeline__list::before,
+.cms-timeline--compact .cms-timeline__list::after {
+    top: calc(.55rem + var(--cms-tl-dot) / 2);
+}
+
+.cms-timeline--compact .cms-timeline__item {
+    row-gap: .25rem;
+}
+
+.cms-timeline--compact .cms-timeline__marker {
+    margin-top: .55rem;
+}
+
+.cms-timeline--compact .cms-timeline__dot {
+    border-width: 2px;
+    box-shadow: 0 0 0 3px var(--cms-tl-surface);
+}
+
+.cms-timeline--compact .cms-timeline__card {
+    display: flow-root;
+    padding: .4rem .75rem .55rem;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    background: transparent;
+    box-shadow: none;
+}
+
+.cms-timeline--compact .cms-timeline__card::before,
+.cms-timeline--compact .cms-timeline__card::after {
+    display: none;
+}
+
+.cms-timeline--compact .cms-timeline__heading {
+    margin-bottom: .25rem;
+    font-size: 1.02rem;
+}
+
+.cms-timeline--compact .cms-timeline__text {
+    color: var(--cms-tl-muted);
+    font-size: .95rem;
+    line-height: 1.55;
+}
+
+.cms-timeline--compact .cms-timeline__badges {
+    margin-bottom: .3rem;
+}
+
+.cms-timeline--compact .cms-timeline__badge {
+    font-size: .62rem;
+}
+
+/* Medium als kleines Vorschaubild in einer eigenen Spalte rechts neben dem Text */
+.cms-timeline--compact .cms-timeline__item--has-media .cms-timeline__card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(5.5rem, 24%, 8.5rem);
+    grid-template-areas:
+        "badges media"
+        "heading media"
+        "text media"
+        "link media";
+    grid-template-rows: auto auto auto 1fr;
+    column-gap: 1rem;
+    align-content: start;
+}
+
+.cms-timeline--compact .cms-timeline__item--has-media .cms-timeline__badges { grid-area: badges; }
+.cms-timeline--compact .cms-timeline__item--has-media .cms-timeline__heading { grid-area: heading; }
+.cms-timeline--compact .cms-timeline__item--has-media .cms-timeline__text { grid-area: text; }
+.cms-timeline--compact .cms-timeline__item--has-media .cms-timeline__link { grid-area: link; justify-self: start; }
+
+.cms-timeline--compact .cms-timeline__media {
+    grid-area: media;
+    margin: .15rem 0 0;
+}
+
+.cms-timeline--compact .cms-timeline__item--has-media:has(.cms-timeline__media--video) .cms-timeline__card {
+    grid-template-columns: minmax(0, 1fr) clamp(9rem, 40%, 15rem);
+}
+
+.cms-timeline--compact .cms-timeline__frame {
+    aspect-ratio: 4 / 3;
+}
+
+.cms-timeline--compact .cms-timeline__caption {
+    font-size: .75rem;
+}
+
+.cms-timeline--compact .cms-timeline__link {
+    margin-top: .4rem;
+    font-size: .9rem;
+}
+
+.cms-timeline--compact .cms-timeline__item--highlight .cms-timeline__card {
+    border-color: transparent;
+    background: linear-gradient(90deg, var(--cms-tl-accent-soft), transparent 75%);
+    box-shadow: inset 3px 0 0 var(--cms-tl-accent);
+}
+
+.cms-timeline--compact .cms-timeline__item--outlook .cms-timeline__card {
+    border-color: var(--cms-tl-accent);
+    border-style: dashed;
+}
+
+.cms-timeline--compact .cms-timeline__item:hover .cms-timeline__card,
+.cms-timeline--compact .cms-timeline__item:focus-within .cms-timeline__card,
+.cms-timeline--compact .cms-timeline__item.is-active .cms-timeline__card {
+    background: var(--cms-tl-surface-alt);
+    box-shadow: none;
+    transform: translateX(4px);
+}
+
+.cms-timeline--compact .cms-timeline__item:not(.cms-timeline__item--outlook):hover .cms-timeline__card,
+.cms-timeline--compact .cms-timeline__item:not(.cms-timeline__item--outlook):focus-within .cms-timeline__card {
+    border-color: var(--cms-tl-border);
+}
+
+.cms-timeline--compact .cms-timeline__item:hover .cms-timeline__heading,
+.cms-timeline--compact .cms-timeline__item:focus-within .cms-timeline__heading {
+    color: var(--cms-tl-accent-text);
+}
+
+@media (min-width: 640px) {
+    .cms-timeline--compact .cms-timeline__list::before,
+    .cms-timeline--compact .cms-timeline__list::after {
+        left: calc(var(--cms-tl-date-col) + var(--cms-tl-gutter) + var(--cms-tl-dot) / 2 - var(--cms-tl-line) / 2);
+    }
+
+    .cms-timeline--compact .cms-timeline__item {
+        grid-template-columns: var(--cms-tl-date-col) var(--cms-tl-dot) minmax(0, 1fr);
+    }
+
+    .cms-timeline--compact .cms-timeline__marker {
+        grid-column: 2;
+        grid-row: 1;
+    }
+
+    .cms-timeline--compact .cms-timeline__date {
+        grid-column: 1;
+        grid-row: 1;
+        justify-self: end;
+        margin-top: .38rem;
+        padding: 0;
+        border-radius: 0;
+        background: none;
+        color: var(--cms-tl-accent-text);
+        font-size: .92rem;
+        letter-spacing: .01em;
+        text-align: right;
+        text-transform: none;
+    }
+
+    .cms-timeline--compact .cms-timeline__card {
+        grid-column: 3;
+        grid-row: 1;
+    }
+
+    .cms-timeline--compact .cms-timeline__item:hover .cms-timeline__date,
+    .cms-timeline--compact .cms-timeline__item:focus-within .cms-timeline__date,
+    .cms-timeline--compact .cms-timeline__item.is-active .cms-timeline__date {
+        background: none;
+        color: var(--cms-tl-accent);
+        transform: translateX(-3px);
+    }
+
+    .cms-timeline--compact .cms-timeline__item--outlook .cms-timeline__date {
+        outline: 0;
+        font-style: italic;
+    }
+}
+
+/* ── Kacheln (Raster): Karten mit Datumskopf und laufender Nummer ─────────────────────────────── */
+.cms-timeline--cards .cms-timeline__list {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 15.5rem), 1fr));
+    gap: 1.25rem;
+    counter-reset: cms-timeline;
+}
+
+.cms-timeline--cards .cms-timeline__list::before,
+.cms-timeline--cards.is-enhanced .cms-timeline__list::after,
+.cms-timeline--cards .cms-timeline__marker {
+    display: none;
+}
+
+.cms-timeline--cards .cms-timeline__item {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    overflow: hidden;
+    border: 1px solid var(--cms-tl-border);
+    border-radius: var(--cms-tl-radius);
+    background: var(--cms-tl-surface);
+    box-shadow: var(--cms-tl-shadow);
+    counter-increment: cms-timeline;
+    transition: opacity .35s var(--cms-tl-ease), filter .35s var(--cms-tl-ease), transform .45s var(--cms-tl-ease),
+        box-shadow .35s var(--cms-tl-ease), border-color .3s ease;
+}
+
+.cms-timeline--cards .cms-timeline__date {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: .75rem;
+    align-self: stretch;
+    padding: .7rem 1.1rem;
+    border-radius: 0;
+    font-size: 1.02rem;
+    letter-spacing: .01em;
+    text-transform: none;
+}
+
+/* Laufende Nummer (für Screenreader stumm, wo der Browser Alternativtext für content kennt) */
+.cms-timeline--cards .cms-timeline__date::after {
+    content: counter(cms-timeline, decimal-leading-zero);
+    content: counter(cms-timeline, decimal-leading-zero) / "";
+    color: var(--cms-tl-muted);
+    font-size: .75rem;
+    font-weight: 600;
+    letter-spacing: .06em;
+}
+
+.cms-timeline--cards .cms-timeline__card {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    padding: 1rem 1.1rem 1.15rem;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+.cms-timeline--cards .cms-timeline__card::before {
+    display: none;
+}
+
+.cms-timeline--cards .cms-timeline__card::after {
+    display: none;
+}
+
+.cms-timeline--cards .cms-timeline__media {
+    order: -1;
+    margin: -1rem -1.1rem 1rem;
+}
+
+.cms-timeline--cards .cms-timeline__frame,
+.cms-timeline--cards .cms-timeline__video {
+    border-radius: 0;
+}
+
+.cms-timeline--cards .cms-timeline__caption {
+    padding: 0 1.1rem;
+}
+
+.cms-timeline--cards .cms-timeline__heading {
+    font-size: 1.08rem;
+}
+
+.cms-timeline--cards .cms-timeline__text {
+    font-size: .95rem;
+}
+
+.cms-timeline--cards .cms-timeline__link {
+    align-self: flex-start;
+    margin-top: auto;
+    padding-top: .85rem;
+}
+
+.cms-timeline--cards .cms-timeline__item--highlight {
+    border-color: var(--cms-tl-accent);
+}
+
+.cms-timeline--cards .cms-timeline__item--highlight .cms-timeline__date {
+    background: var(--cms-tl-accent);
+    color: var(--cms-tl-on-accent);
+}
+
+.cms-timeline--cards .cms-timeline__item--outlook {
+    border-color: var(--cms-tl-accent);
+    border-style: dashed;
+}
+
+.cms-timeline--cards .cms-timeline__item--outlook .cms-timeline__date {
+    outline: 0;
+    background: repeating-linear-gradient(135deg, var(--cms-tl-accent-soft) 0 8px, transparent 8px 16px);
+    font-style: italic;
+}
+
+.cms-timeline--cards .cms-timeline__item:hover,
+.cms-timeline--cards .cms-timeline__item:focus-within,
+.cms-timeline--cards .cms-timeline__item.is-active {
+    border-color: var(--cms-tl-accent);
+    box-shadow: var(--cms-tl-shadow-hover);
+    transform: translateY(-5px);
+}
+
+.cms-timeline--cards .cms-timeline__item:hover .cms-timeline__card,
+.cms-timeline--cards .cms-timeline__item:focus-within .cms-timeline__card,
+.cms-timeline--cards .cms-timeline__item.is-active .cms-timeline__card {
+    box-shadow: none;
+    transform: none;
+}
+
+.cms-timeline--cards .cms-timeline__item:hover .cms-timeline__date,
+.cms-timeline--cards .cms-timeline__item:focus-within .cms-timeline__date,
+.cms-timeline--cards .cms-timeline__item.is-active .cms-timeline__date {
+    background: var(--cms-tl-accent);
+    color: var(--cms-tl-on-accent);
+}
+
+.cms-timeline--cards .cms-timeline__item:hover .cms-timeline__date::after,
+.cms-timeline--cards .cms-timeline__item:focus-within .cms-timeline__date::after,
+.cms-timeline--cards .cms-timeline__item--highlight .cms-timeline__date::after {
+    color: inherit;
+    opacity: .8;
+}
+
+/* ── Großformat (Story): Panel mit Bild und Text, Jahreszahl groß als Kontur ───────────────────── */
+.cms-timeline--story .cms-timeline__list {
+    gap: 2.75rem;
+}
+
+.cms-timeline--story .cms-timeline__list::before,
+.cms-timeline--story.is-enhanced .cms-timeline__list::after,
+.cms-timeline--story .cms-timeline__marker {
+    display: none;
+}
+
+.cms-timeline--story .cms-timeline__item {
+    display: block;
+}
+
+.cms-timeline--story .cms-timeline__date {
+    position: relative;
+    z-index: 1;
+    display: block;
+    margin: 0 0 .6rem;
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    color: var(--cms-tl-accent-text);
+    font-size: clamp(2.4rem, 6.5vw, 4.25rem);
+    font-weight: 800;
+    letter-spacing: -.03em;
+    line-height: 1;
+    text-transform: none;
+    overflow-wrap: anywhere;
+    transition: color .35s ease, transform .35s var(--cms-tl-ease);
+}
+
+/* Kontur nur, wo der Browser sie zeichnen kann; sonst bleibt die Jahreszahl gefüllt. */
+@supports (-webkit-text-stroke: 1px black) {
+    .cms-timeline--story .cms-timeline__date {
+        color: transparent;
+        -webkit-text-stroke: 1.5px var(--cms-tl-accent);
+    }
+}
+
+.cms-timeline--story .cms-timeline__item:hover .cms-timeline__date,
+.cms-timeline--story .cms-timeline__item:focus-within .cms-timeline__date,
+.cms-timeline--story .cms-timeline__item.is-active .cms-timeline__date,
+.cms-timeline--story .cms-timeline__item--highlight .cms-timeline__date {
+    background: none;
+    color: var(--cms-tl-accent);
+}
+
+.cms-timeline--story .cms-timeline__item--outlook .cms-timeline__date {
+    outline: 0;
+    font-style: italic;
+}
+
+.cms-timeline--story .cms-timeline__card {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    overflow: hidden;
+    padding: 1.4rem 1.5rem 1.5rem;
+}
+
+.cms-timeline--story .cms-timeline__card::before {
+    display: none;
+}
+
+.cms-timeline--story .cms-timeline__card > * {
+    flex: 1 1 100%;
+}
+
+.cms-timeline--story .cms-timeline__card > .cms-timeline__link {
+    flex: 0 0 auto;
+}
+
+.cms-timeline--story .cms-timeline__media {
+    order: -1;
+    margin: -1.4rem -1.5rem 1.25rem;
+}
+
+.cms-timeline--story .cms-timeline__frame,
+.cms-timeline--story .cms-timeline__video {
+    border-radius: 0;
+}
+
+.cms-timeline--story .cms-timeline__caption {
+    padding: 0 1.5rem;
+}
+
+.cms-timeline--story .cms-timeline__heading {
+    font-size: clamp(1.2rem, 2.2vw, 1.5rem);
+}
+
+.cms-timeline--story .cms-timeline__text {
+    font-size: 1.02rem;
+}
+
+/* Kein Anheben: Jahreszahl und Panel bleiben bündig, der Effekt liegt auf Bild, Schatten und Kontur. */
+.cms-timeline--story .cms-timeline__item:hover .cms-timeline__card,
+.cms-timeline--story .cms-timeline__item:focus-within .cms-timeline__card,
+.cms-timeline--story .cms-timeline__item.is-active .cms-timeline__card {
+    transform: none;
+}
+
+@media (min-width: 768px) {
+    .cms-timeline--story .cms-timeline__item--has-media {
+        display: grid;
+        grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+        grid-template-rows: 2.25rem auto auto auto 1fr auto 2.25rem;
+        column-gap: 2.25rem;
+        row-gap: 0;
+    }
+
+    .cms-timeline--story .cms-timeline__item--has-media .cms-timeline__date {
+        grid-column: 2;
+        grid-row: 2;
+        margin: 0 2.25rem .75rem 0;
+    }
+
+    /* Die Karte übernimmt Spalten und Zeilen des Eintrags (subgrid): Jahreszahl und Text stehen bündig. */
+    .cms-timeline--story .cms-timeline__item--has-media .cms-timeline__card {
+        display: grid;
+        grid-column: 1 / -1;
+        grid-row: 1 / -1;
+        grid-template-columns: subgrid;
+        grid-template-rows: subgrid;
+        min-height: 21rem;
+        padding: 0;
+    }
+
+    .cms-timeline--story .cms-timeline__item--has-media .cms-timeline__card > * {
+        grid-column: 2;
+        margin-right: 2.25rem;
+    }
+
+    .cms-timeline--story .cms-timeline__item--has-media .cms-timeline__badges { grid-row: 3; }
+    .cms-timeline--story .cms-timeline__item--has-media .cms-timeline__heading { grid-row: 4; }
+    .cms-timeline--story .cms-timeline__item--has-media .cms-timeline__text { grid-row: 5; }
+    .cms-timeline--story .cms-timeline__item--has-media .cms-timeline__link { grid-row: 6; justify-self: start; }
+
+    .cms-timeline--story .cms-timeline__item--has-media .cms-timeline__card > .cms-timeline__media {
+        display: flex;
+        flex-direction: column;
+        grid-column: 1;
+        grid-row: 1 / -1;
+        margin: 0;
+    }
+
+    .cms-timeline--story .cms-timeline__item--has-media .cms-timeline__frame {
+        flex: 1;
+        aspect-ratio: auto;
+    }
+
+    .cms-timeline--story .cms-timeline__item--has-media .cms-timeline__video {
+        height: 100%;
+        max-height: none;
+        object-fit: cover;
+    }
+
+    .cms-timeline--story .cms-timeline__item--has-media .cms-timeline__caption {
+        margin: 0;
+        padding: .55rem 1.25rem .7rem;
+    }
+
+    /* Jeder zweite Eintrag spiegelt: Bild rechts, Text links */
+    .cms-timeline--story .cms-timeline__item--has-media.cms-timeline__item--end {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    }
+
+    .cms-timeline--story .cms-timeline__item--has-media.cms-timeline__item--end .cms-timeline__date {
+        grid-column: 1;
+        margin: 0 0 .75rem 2.25rem;
+    }
+
+    .cms-timeline--story .cms-timeline__item--has-media.cms-timeline__item--end .cms-timeline__card > * {
+        grid-column: 1;
+        margin-right: 0;
+        margin-left: 2.25rem;
+    }
+
+    .cms-timeline--story .cms-timeline__item--has-media.cms-timeline__item--end .cms-timeline__card > .cms-timeline__media {
+        grid-column: 2;
+        margin: 0;
+    }
+}
+
+/* ── Einblenden beim Scrollen (timeline.js, alle Layouts außer horizontal) ────────────────────── */
 .cms-timeline.is-reveal .cms-timeline__item:not(.is-visible) {
     opacity: 0;
     transform: translateY(28px);
 }
 
 @media (min-width: 768px) {
-    .cms-timeline--alternating.is-reveal .cms-timeline__item--start:not(.is-visible) { transform: translateX(-36px); }
-    .cms-timeline--alternating.is-reveal .cms-timeline__item--end:not(.is-visible) { transform: translateX(36px); }
+    .cms-timeline--alternating.is-reveal .cms-timeline__item--start:not(.is-visible),
+    .cms-timeline--story.is-reveal .cms-timeline__item--has-media.cms-timeline__item--start:not(.is-visible) { transform: translateX(-36px); }
+    .cms-timeline--alternating.is-reveal .cms-timeline__item--end:not(.is-visible),
+    .cms-timeline--story.is-reveal .cms-timeline__item--has-media.cms-timeline__item--end:not(.is-visible) { transform: translateX(36px); }
 }
 
 /* ── Hinweis in der Editor-Vorschau ───────────────────────────────────────────────────────────── */

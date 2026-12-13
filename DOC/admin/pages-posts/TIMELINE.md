@@ -5,7 +5,7 @@
 
 ## English (summary)
 
-The Editor.js block **"Zeitleiste"** (`timeline`) shows a chronology of up to **25 entries** per block in posts and pages. Each entry has a year and an optional month (or a custom label such as "Spring 2020"), a title, a text with inline formatting, an optional medium (image via upload or media library, or a video file), an optional "learn more" link, a milestone flag and an outlook flag (shows the year as "2030+" with an "Outlook" badge and a dashed, forward-looking style). Three layouts: vertical alternating (date on the opposite side of the line), vertical left-aligned and horizontal (interactive time axis with a detail panel). Hovering or focusing an entry highlights it: the other entries fade back, the marker pulses, the card lifts, the date becomes an accent pill and the image zooms. With JavaScript, vertical timelines fade in while scrolling and fill the line up to the middle of the viewport; the horizontal layout turns into tabs (mouse hover, focus, tap, arrow keys, Home/End). Without JavaScript the full content stays readable. Data is sanitized on save and render (`TimelineBlock::sanitize()`), markup uses classes only (CSP, no `style` attributes); `css/timeline.css` and `js/timeline.js` are only loaded on pages that render a timeline.
+The Editor.js block **"Zeitleiste"** (`timeline`) shows a chronology of up to **25 entries** per block in posts and pages. Each entry has a year and an optional month (or a custom label such as "Spring 2020"), a title, a text with inline formatting, an optional medium (image via upload or media library, or a video file), an optional "learn more" link, a milestone flag and an outlook flag (shows the year as "2030+" with an "Outlook" badge and a dashed, forward-looking style). Six layouts: vertical alternating (date on the opposite side of the line), vertical left-aligned, horizontal (interactive time axis with a detail panel), compact (résumé-style list with a date column and small thumbnails), cards (responsive grid with a date header and running number) and story (large magazine panels: image on one half, alternating sides, the year as a large outline that fills on hover). Hovering or focusing an entry highlights it: the other entries fade back, the marker pulses, the card lifts, the date becomes an accent pill and the image zooms. With JavaScript, vertical timelines fade in while scrolling and fill the line up to the middle of the viewport; the horizontal layout turns into tabs (mouse hover, focus, tap, arrow keys, Home/End). Without JavaScript the full content stays readable. Data is sanitized on save and render (`TimelineBlock::sanitize()`), markup uses classes only (CSP, no `style` attributes); `css/timeline.css` and `js/timeline.js` are only loaded on pages that render a timeline.
 
 ## Deutsch
 
@@ -18,7 +18,7 @@ Im Beitrags- oder Seiteneditor über die Blockauswahl *Layout & Spezial → Zeit
 | Feld | Inhalt |
 |---|---|
 | Überschrift | optional, erscheint über der Zeitleiste und benennt sie für Screenreader |
-| Darstellung | **Vertikal, abwechselnd** (Karten links/rechts der Linie, Datum groß auf der Gegenseite; mobil einspaltig), **Vertikal, linksbündig**, **Horizontal (Zeitachse)** |
+| Darstellung | **Vertikal, abwechselnd** (Karten links/rechts der Linie, Datum groß auf der Gegenseite; mobil einspaltig), **Vertikal, linksbündig**, **Horizontal (Zeitachse)**, **Kompakt (Liste)**, **Kacheln (Raster)**, **Großformat (Story)**, siehe unten |
 | Akzentfarbe | Theme-Farbe (Standard) oder Blau, Grün, Violett, Rot, Grau |
 
 ### Einträge (höchstens 25)
@@ -36,10 +36,23 @@ Im Beitrags- oder Seiteneditor über die Blockauswahl *Layout & Spezial → Zeit
 
 Einträge lassen sich auf- und zuklappen, verschieben (↑/↓), duplizieren und löschen. **Nach Datum sortieren** ordnet aufsteigend, ein zweiter Klick absteigend; Einträge ohne Jahr bleiben am Ende. **Vorschau anzeigen** rendert den Block mit dem Frontend-Renderer und den Frontend-Effekten.
 
+### Die sechs Darstellungen
+
+| Darstellung | Wofür | Aussehen |
+|---|---|---|
+| Vertikal, abwechselnd | Firmen- oder Projektgeschichte | Linie in der Mitte, Karten wechseln die Seite, Datum groß gegenüber |
+| Vertikal, linksbündig | schmale Inhaltsbereiche | Linie links, Medium ab Tablet links neben dem Text |
+| Horizontal (Zeitachse) | wenige Einträge auf einen Blick | Zeitachse mit Markern, darunter die Detailansicht des gewählten Eintrags |
+| Kompakt (Liste) | viele Einträge, Lebenslauf, Changelog | Datumsspalte links, schmale Linie, Einträge ohne Kartenrahmen, Medium als Vorschaubild rechts; beim Überfahren hinterlegt |
+| Kacheln (Raster) | Übersicht, Meilenstein-Galerie | Karten im Raster (je nach Breite 1–4 Spalten) mit Datumskopf und laufender Nummer, Bild oben; beim Überfahren füllt sich der Kopf in der Akzentfarbe |
+| Großformat (Story) | wenige, bildstarke Einträge | Panel mit Bild auf der einen und Text auf der anderen Hälfte, jeder zweite Eintrag gespiegelt; die Jahreszahl steht groß als Kontur und füllt sich beim Überfahren (Meilensteine gefüllt) |
+
+Meilenstein und Ausblick sind in allen Darstellungen gekennzeichnet; in den Kacheln erhält ein Ausblick einen schraffierten Datumskopf.
+
 ### Darstellung im Frontend
 
 - **Überfahren oder Fokus:** Die übrigen Einträge treten zurück (nur Geräte mit Maus), der Marker pulsiert, die Karte hebt sich mit Akzentrahmen, das Datum wird zur Akzentfläche, das Bild zoomt.
-- **Vertikal mit JavaScript:** Einträge blenden beim Scrollen ein (abwechselnd von links und rechts), die Linie füllt sich bis zur Bildschirmmitte, durchlaufene Marker werden gefüllt.
+- **Vertikal, Kompakt, Kacheln und Großformat mit JavaScript:** Einträge blenden beim Scrollen ein (abwechselnd von links und rechts), die Linie füllt sich bis zur Bildschirmmitte, durchlaufene Marker werden gefüllt.
 - **Horizontal mit JavaScript:** Zeitachse mit Markern; Überfahren mit der Maus, Fokus oder Antippen zeigt den Eintrag in der Detailansicht (mit Medium links und Text rechts ab Tablet-Breite). Pfeiltasten, Pos1 und Ende wechseln den Eintrag, Vor/Zurück-Schaltflächen helfen auf Touch-Geräten. Laufende Videos pausieren beim Wechsel.
 - **Ohne JavaScript:** vertikal die vollständige Liste, horizontal eine waagerecht scrollbare Kartenreihe.
 - **Ausblick:** gestrichelte Karte mit leichtem Verlauf, hohler gestrichelter Marker (horizontal auch auf der Zeitachse) und Datum mit „+“.

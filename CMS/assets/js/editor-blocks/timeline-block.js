@@ -1,7 +1,7 @@
 /**
  * Editor.js-Block „Zeitleiste“ (`timeline`): bis zu 25 Einträge (Jahr/Monat) mit Titel, Text und Medium.
  *
- * Blockdaten: { title, layout: alternating|left|horizontal, accent: theme|blue|green|violet|red|gray,
+ * Blockdaten: { title, layout: alternating|left|horizontal|compact|cards|story, accent: theme|blue|green|violet|red|gray,
  *   items: [{ year, month, label, title, text, media: { type: image|video, url, alt, caption }, link, highlight, outlook }] }
  * „outlook“ (Ausblick) zeigt das Jahr als „2027+“ und setzt den Eintrag als Blick in die Zukunft ab.
  * Der Server bereinigt und rendert (TimelineBlock.php); die Vorschau kommt über window.CMSBlockPreview und nutzt
@@ -16,7 +16,14 @@
     var MAX_ITEMS = 25;
     var SCRIPT_SRC = document.currentScript && document.currentScript.src ? document.currentScript.src : '';
     var MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
-    var LAYOUTS = [['alternating', 'Vertikal, abwechselnd'], ['left', 'Vertikal, linksbündig'], ['horizontal', 'Horizontal (Zeitachse)']];
+    var LAYOUTS = [
+        ['alternating', 'Vertikal, abwechselnd'],
+        ['left', 'Vertikal, linksbündig'],
+        ['horizontal', 'Horizontal (Zeitachse)'],
+        ['compact', 'Kompakt (Liste)'],
+        ['cards', 'Kacheln (Raster)'],
+        ['story', 'Großformat (Story)']
+    ];
     var ACCENTS = [['theme', 'Theme-Farbe'], ['blue', 'Blau'], ['green', 'Grün'], ['violet', 'Violett'], ['red', 'Rot'], ['gray', 'Grau']];
     var VIDEO_PATTERN = /\.(?:mp4|webm|ogg|ogv|m4v|mov)(?:[?#].*)?$/i;
     var ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16"/><circle cx="7" cy="12" r="2"/><circle cx="17" cy="12" r="2"/><path d="M7 10V5h4"/><path d="M17 14v5h-4"/></svg>';

@@ -128,6 +128,9 @@ T::run('Zeitleiste: Bereinigung', static function (): void {
     T::same(25, count($clean['items']), 'höchstens 25 Einträge');
     T::same(['alternating', 'theme', 'Geschichte'], [$clean['layout'], $clean['accent'], $clean['title']], 'unbekanntes Layout/Farbe fallen zurück, Titel ohne HTML');
     T::same(['title', 'layout', 'accent', 'items'], array_keys($block::sanitize(['foo' => 'bar'])), 'nur bekannte Felder');
+    foreach (['alternating', 'left', 'horizontal', 'compact', 'cards', 'story'] as $layout) {
+        T::same($layout, $block::sanitize(['layout' => $layout])['layout'], 'Layout „' . $layout . '“ wird übernommen');
+    }
 
     $item = $block::sanitize(['items' => [[
         'year' => ' 2019 ',
@@ -213,7 +216,9 @@ T::run('Zeitleiste: Ausgabe', static function (): void {
     T::same('Ab 2028', $block::dateLabel(['year' => '2028', 'label' => 'Ab 2028', 'outlook' => true]), 'eigene Bezeichnung ohne „+“');
     T::same('', $block::dateLabel(['year' => '', 'outlook' => true]), 'ohne Jahr kein einzelnes „+“');
     $both = $block::render(['items' => [['year' => '2031', 'title' => 'Ziel', 'highlight' => true, 'outlook' => true]]]);
-    T::check(str_contains($both, 'cms-timeline__item--highlight') && str_contains($both, 'cms-timeline__item--outlook') && substr_count($both, 'cms-timeline__badge') >= 2, 'Meilenstein und Ausblick kombinierbar');
+    T::check(str_contains($both, 'cms-timeline__item--highlight') && str_contains($both, 'cms-timeline__item--outlook'), 'Meilenstein und Ausblick kombinierbar');
+    T::check(str_contains($both, '<p class="cms-timeline__badges"><span class="cms-timeline__badge">Meilenstein</span><span class="cms-timeline__badge cms-timeline__badge--outlook">Ausblick</span></p>'), 'beide Kennzeichnungen in einer gemeinsamen Zeile');
+    T::check(!str_contains($block::render(['items' => [['year' => '2020', 'title' => 'X']]]), 'cms-timeline__badges'), 'ohne Kennzeichnung keine leere Badge-Zeile');
     T::same('Dec 2031+', str_replace('December', 'Dec', $block::dateLabel(['year' => '2031', 'month' => 12, 'outlook' => true], 'en')), 'Ausblick auch englisch mit „+“');
 });
 
@@ -226,6 +231,13 @@ T::run('Zeitleiste: Registrierung und Assets', static function (): void {
         T::check(is_file(ABSPATH . 'assets/' . $asset), 'Asset ' . $asset . ' vorhanden');
     }
     $tool = (string) file_get_contents(ABSPATH . 'assets/js/editor-blocks/timeline-block.js');
+    foreach (['compact', 'cards', 'story'] as $layout) {
+        T::check(str_contains($tool, "['" . $layout . "', "), 'Editor bietet die Darstellung „' . $layout . '“ an');
+    }
+    $css = (string) file_get_contents(ABSPATH . 'assets/css/timeline.css');
+    foreach (['compact', 'cards', 'story'] as $layout) {
+        T::check(str_contains($css, '.cms-timeline--' . $layout . ' '), 'timeline.css gestaltet „' . $layout . '“');
+    }
     T::check(str_contains($tool, 'var MAX_ITEMS = 25;') && str_contains($tool, "name: 'timeline'") && str_contains($tool, 'media: true'), 'Editor-Tool: 25 Einträge, Name und Medienzugriff');
     $init = (string) file_get_contents(ABSPATH . 'assets/js/editor-init.js');
     T::check(str_contains($init, 'block.media === true') && str_contains($init, 'openImageLibrary'), 'editor-init.js reicht Upload und Mediathek an Blöcke mit media: true weiter');
