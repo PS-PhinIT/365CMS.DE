@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Benutzer
 
-> **Stand:** 2026-11-23 | **Version:** 4.2.0 | **Rolle:** `moderator` als Community-Systemrolle | **Status:** Stable
+> **Stand:** 2026-12-13 | **Version:** 4.2.0 | **Rolle:** `moderator` als Community-Systemrolle | **Status:** Stable
 > **Route:** `/admin/users` | **Capability:** `manage_users` | **CSRF-Aktion:** `admin_users`
 
 ## English (summary)
@@ -74,7 +74,7 @@ Umgesetzt in `CMS/core/Services/EmailChangeService.php`.
 
 ### Löschen
 
-Beim endgültigen Löschen werden Benutzer und Metadaten (per `ON DELETE CASCADE`) entfernt; offene DSGVO-Löschanträge des Benutzers werden aufgeräumt. Allgemeine Seiten und Beiträge bleiben erhalten. Community-Daten werden durch `CommunityPrivacy` zusätzlich über den Hook `cms_user_deleted` behandelt: Standard ist Anonymisieren, alternativ können eigene Beitragsinhalte nach `erase_mode = delete` entleert und aus der Community-Suche entfernt werden. Für DSGVO-konforme Löschungen mit Nachweis den Weg über [../legal/DELETION-REQUESTS.md](../legal/DELETION-REQUESTS.md) nutzen.
+Beim endgültigen Löschen werden Benutzer und Metadaten (per `ON DELETE CASCADE`) entfernt; offene DSGVO-Löschanträge des Benutzers werden aufgeräumt. Allgemeine Seiten und Beiträge bleiben erhalten. Kommentare behalten ihren Text, verlieren aber Name, E-Mail, IP und Kontobezug und erscheinen unter „Gelöschtes Konto“. Community-Daten werden durch `CommunityPrivacy` zusätzlich über den Hook `cms_user_deleted` behandelt: Standard ist Anonymisieren, alternativ können eigene Beitragsinhalte nach `erase_mode = delete` entleert und aus der Community-Suche entfernt werden. Für DSGVO-konforme Löschungen mit Nachweis den Weg über [../legal/DELETION-REQUESTS.md](../legal/DELETION-REQUESTS.md) nutzen.
 
 Alle Änderungen werden im Audit-Log protokolliert (`user_deleted`, `user_deactivated` u. a.).
 
