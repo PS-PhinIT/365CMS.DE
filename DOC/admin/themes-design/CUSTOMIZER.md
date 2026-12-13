@@ -30,10 +30,13 @@ Konfiguration: `CMS/themes/cms-default/admin/customizer/config.php`, Hilfsfunkti
 | `layout`: Layout & Design | Maximale Seitenbreite, Sticky Header, Inhaltslayout, Textspaltenbreite, Eckradius, Kartenabstand, „Nach oben“-Button |
 | `colors`: Farben | Akzent/Hover, Textfarben (primär, weich, gedämpft), Hintergrund, Surface, Trennlinien, Header, Links, Kategorie-Leiste u. a. |
 | `typography` | Schriften und Größen (lokale Schriften aus der [Schriftverwaltung](FONTS.md)) |
-| `footer` | Spalten, Texte, Farben, Legal-Leiste |
+| `footer` | Oberer Footer-Menübereich an/aus (`show_footer_menu_area`), Spalten, Texte, Farben, Legal-Leiste |
+| `newsletter`: Newsletter-Widget | Titel, Beschreibung und Button-Text des Newsletter-Widgets in der Seitenleiste (seit 4.2.13) |
 | `blog`: Blog & Artikel | Darstellung von Archiven und Einzelbeiträgen |
 | `homepage`: Startseite | Aufbau der Startseite |
 | `advanced`: Erweitert | Zusätzliches CSS und Expertenoptionen |
+
+Die Kontaktangaben der Kontaktseite (Anschrift, Telefon, angezeigte E-Mail, Erreichbarkeit, Empfänger) stehen nicht im Customizer, sondern unter *Einstellungen › Allgemein › Website & URL › Kontaktangaben* ([../system-settings/SYSTEM.md](../system-settings/SYSTEM.md)); sie gelten themeübergreifend und werden auch vom Formular-Mailer und der Community gelesen.
 
 ### Speicherung
 

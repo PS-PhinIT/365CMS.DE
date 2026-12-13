@@ -73,6 +73,8 @@ class SettingsModule
         'posts_per_page', 'comments_enabled',
         'maintenance_mode', 'maintenance_message',
         'robots_txt', 'marketplace_enabled',
+        // Audit 4.2.0 (AP-13.3, INFO-2): Kontaktangaben, gelesen von Kontaktseite, Formular-Mailer und Community.
+        'contact_email', 'contact_email_display', 'contact_phone', 'contact_address', 'contact_hours',
         'plugin_registry_url', 'theme_marketplace_url', 'core_update_url',
         'theme_registry_url', 'plugin_marketplace_base_url',
         'marketplace_public_url', 'marketplace_submit_url',
@@ -198,6 +200,11 @@ class SettingsModule
                 'maintenance_message'  => $settings['maintenance_message'] ?? 'Die Website wird gerade gewartet.',
                 'robots_txt'           => $settings['robots_txt'] ?? '',
                 'marketplace_enabled'  => ($settings['marketplace_enabled'] ?? '1') === '1',
+                'contact_email'        => $settings['contact_email'] ?? '',
+                'contact_email_display' => $settings['contact_email_display'] ?? '',
+                'contact_phone'        => $settings['contact_phone'] ?? '',
+                'contact_address'      => $settings['contact_address'] ?? '',
+                'contact_hours'        => $settings['contact_hours'] ?? '',
                 'marketplace_public_url' => $marketplaceEndpoints['marketplace_public_url'],
                 'plugin_registry_url'  => $marketplaceEndpoints['plugin_registry_url'],
                 'theme_registry_url'   => $marketplaceEndpoints['theme_registry_url'],
@@ -364,6 +371,11 @@ class SettingsModule
                 'maintenance_message'  => trim(strip_tags($post['maintenance_message'] ?? '', '<p><strong><em><br>')),
                 'robots_txt'           => strip_tags($post['robots_txt'] ?? ''),
                 'marketplace_enabled'  => !empty($post['marketplace_enabled']) ? '1' : '0',
+                'contact_email'        => self::contactEmail($post['contact_email'] ?? ''),
+                'contact_email_display' => self::contactEmail($post['contact_email_display'] ?? ''),
+                'contact_phone'        => self::contactText($post['contact_phone'] ?? '', 60, false),
+                'contact_address'      => self::contactText($post['contact_address'] ?? '', 500, true),
+                'contact_hours'        => self::contactText($post['contact_hours'] ?? '', 500, true),
                 'marketplace_public_url' => $marketplaceEndpoints['marketplace_public_url'],
                 'plugin_registry_url'  => $marketplaceEndpoints['plugin_registry_url'],
                 'theme_registry_url'   => $marketplaceEndpoints['theme_registry_url'],
@@ -500,6 +512,26 @@ class SettingsModule
 
             return ['success' => false, 'error' => 'Allgemeine Einstellungen konnten nicht gespeichert werden. Bitte Logs prüfen.'];
         }
+    }
+
+    /** Kontakt-E-Mail: gültige Adresse oder leer (leer = Rückfall der Leser auf die nächste Stufe). */
+    public static function contactEmail(mixed $value): string
+    {
+        $email = trim(is_string($value) ? $value : '');
+
+        return filter_var($email, FILTER_VALIDATE_EMAIL) !== false ? $email : '';
+    }
+
+    /** Kontakt-Text ohne HTML und Steuerzeichen, auf $max Zeichen begrenzt; Zeilenumbrüche nur, wenn mehrzeilig. */
+    public static function contactText(mixed $value, int $max, bool $multiline): string
+    {
+        $text = strip_tags(is_string($value) ? $value : '');
+        $text = str_replace(["\r\n", "\r"], "\n", $text);
+        // Leerraum zuerst zu Leerzeichen (einzeilig auch Zeilenumbrüche), danach übrige Steuerzeichen entfernen.
+        $text = (string) preg_replace($multiline ? '/[^\S\n]+/u' : '/\s+/u', ' ', $text);
+        $text = (string) preg_replace($multiline ? '/[^\P{C}\n]/u' : '/\p{C}/u', '', $text);
+
+        return mb_substr(trim($text), 0, $max);
     }
 
     /**

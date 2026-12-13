@@ -1231,7 +1231,6 @@ class CMS_Importer_XML_Parser
                 'aria_label' => (string) ($parsed['title'] ?? ''),
                 'allow_export_csv' => true,
                 'allow_export_json' => false,
-                'allow_export_excel' => false,
                 'enable_search' => !empty($options['datatables_filter']),
                 'enable_sorting' => !empty($options['datatables_sort']),
                 'enable_pagination' => !empty($options['datatables_paginate']),

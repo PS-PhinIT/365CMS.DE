@@ -57,7 +57,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.17 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-17)
+### v4.2.17 — in Entwicklung (Stand 13.12.2026) - Patch Release (Audit AP-17)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
@@ -74,6 +74,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.17** | 🔴 fix | Rechtstexte | Pflichtseiten im Fuß des Mitgliederbereichs, Barrierefreiheitserklärung auf den Anmeldeseiten, Impressum im Cookie-Banner und -Dialog ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-17-2026-11-23.md), TMP-AP17-9) |
 | **4.2.17** | 🔴 fix | Rechtstexte | Prüfhinweis generierter Rechtstexte grammatisch korrigiert („Die Vorlage „…“ wurde …“) ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-17-2026-11-23.md), TMP-AP17-10) |
 | **4.2.17** | 🔎 audit | Consent, Rechtstexte | Consent, Rechtstext-Generator und Erreichbarkeit der Pflichtseiten im Browser geprüft (Gast, Mitglied, Wartungsmodus); vor der Entscheidung keine Dritt-Anfrage ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-17-2026-11-23.md), Nachtrag 10.12.2026) |
+| **4.2.17** | 🛡️ security | Datenschutz | Kommentare gelöschter Konten und Gast-Kommentare aus Löschanträgen verlieren Name, E-Mail, IP und Kontobezug, der Text bleibt ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-17-2026-11-23.md), INFO-1) |
 
 ---
 
@@ -92,7 +93,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.15 — in Entwicklung (Stand 08.12.2026) - Patch Release (Audit AP-15)
+### v4.2.15 — in Entwicklung (Stand 13.12.2026) - Patch Release (Audit AP-15)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
@@ -104,6 +105,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.15** | 🛡️ security | CI / Semgrep | **Statische Sicherheitsprüfung lief nicht:** Die eingestellte `semgrep-action` startete Semgrep 1.36, das an den aktuellen Regeln abbrach, und der Job meldete trotzdem Erfolg. Der Job nutzt jetzt das offizielle Semgrep-Image in fester Version mit den Regelpaketen für PHP, JavaScript und Geheimnisse, ohne Metrik-Übertragung; ein Abbruch lässt ihn scheitern. Erster Lauf: 55 Funde, alle bewertet, keiner ausnutzbar. Trivy geprüft: keine Schwachstellen, keine Geheimnisse. Bericht: [FOLGEAUDIT-AP-15](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-15-2026-11-23.md), TMP-AP15-4. |
 | **4.2.15** | 🛡️ security | AP-15 Fehlerbehandlung und Logging (Nachtrag) | Log-Ansicht bleibt bei ungültigem UTF-8 und angeschnittenen großen Dateien lesbar; error.log täglich rotiert und unter Löschfrist; LOG_LEVEL unabhängig von Groß-/Kleinschreibung; IPv6 in Warnmails/Performance-Audit zentral über `TrackingService::anonymizeIp()` gekürzt; Download-CSV ohne doppelten Formelschutz ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-15-2026-11-23.md)) |
 | **4.2.15** | 🔧 fix | Cron / Hooks | **Ein fehlerhafter Cron-Listener legt die übrigen nicht mehr still:** Warf ein Listener von `cms_cron_hourly`, liefen weder die anderen Listener noch Mail-Warteschlange und Feed-Abruf danach; bei `cms_cron_daily` fielen die übrigen Listener aus. Jetzt läuft jeder Listener einzeln abgesichert, der Fehler steht im Log-Kanal `cron`, der Lauf gilt als fehlgeschlagen und der Admin-Hinweis erscheint wie bisher. Schließt 42X-15. Bericht: [FOLGEAUDIT-AP-15](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-15-2026-11-23.md), TMP-AP15-5. |
+| **4.2.15** | 🛡️ security | CI | Semgrep blockierend; 55 bewertete Funde mit Regel und Begründung markiert, PHP 8.4/8.5-Lauf bestätigt ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-15-2026-11-23.md), 15.1/15.7) |
 
 ---
 
@@ -121,7 +123,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.13 — in Entwicklung (Stand 08.12.2026) - Patch Release (Audit AP-13)
+### v4.2.13 — in Entwicklung (Stand 13.12.2026) - Patch Release (Audit AP-13)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
@@ -132,6 +134,8 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.13** | 🔧 fix | Monitoring / Cron-Status | **Ursache eines fehlgeschlagenen Cron-Laufs sichtbar:** Der Admin-Hinweis „Cron-Lauf fehlgeschlagen“ verweist auf die Cron-Statusseite; dort steht jetzt, wann welche Aufgabe scheiterte und woran (fehlgeschlagene Schritte oder Ausnahmeklasse). Vorher wurde die Ursache gespeichert, aber nirgends angezeigt. Außerdem geprüft, ohne Befund: alle 125 Menüeinträge mit Seite und Rechteprüfung, alle 370 Formularaktionen mit Auswertung. Bericht: [FOLGEAUDIT-AP-13](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-13-2026-11-23.md), TMP-AP13-2. |
 | **4.2.13** | 🔴 fix | AP-13 Einstellungen mit eigenem Speicherweg (Nachtrag) | Inventar der 15 Module mit eigenem Speicherweg; Performance-Seite speichert WebP/EXIF wieder; tote Optionen `allow_export_excel` und `layout.show_category_bar` entfernt; `contact_*`/`hub_*` werden vom externen Theme cms-phinit gelesen ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-13-2026-11-23.md)) |
 | **4.2.13** | 🔵 docs | 42X-15 Hooks | Inventar der 37 neuen 4.2-Hooks, Auslösung nach dem Commit gemessen (2788 Auslösungen, keine in einer Transaktion); Doku von `topic_restored`, `topic_deleted` (`purged`) und `subscription_changed` an den Code angeglichen ([Nachweis](DOC_PLAN/v4.2.X/nachweise/42X-15-2026-12-08.md)) |
+| **4.2.13** | 🟢 feat | Einstellungen | Kontaktangaben mit Oberfläche unter Einstellungen › Allgemein; Customizer-Felder für Footer-Menübereich und Newsletter-Widget, Knowledgebase-Schalter für strukturierte Daten; Hub-Optionen dokumentiert ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-13-2026-11-23.md), INFO-2 bis INFO-4) |
+| **4.2.13** | ⬜ chore | cms-importer | Ungenutzte Option `allow_export_excel` entfernt, Version 3.1.1 ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-13-2026-11-23.md), 13.3) |
 
 ---
 
@@ -287,7 +291,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.2 — in Entwicklung (Stand 08.12.2026) - Patch Release (Audit AP-02)
+### v4.2.2 — in Entwicklung (Stand 13.12.2026) - Patch Release (Audit AP-02)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
@@ -295,10 +299,11 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 |---------|-----|---------|--------------|
 | **4.2.2** | 🛡️ security | AP-02 Autorisierung, Rollen, Objektzugriff | **Rollen löschen:** Als Ersatzrolle sind `admin` und `moderator` serverseitig nicht erlaubt (`RolesModule::deleteRole()`), damit das Löschen einer Rolle nicht still eine ganze Gruppe zu Administratoren oder Moderatoren macht; das Auswahlfeld zeigt beide nicht mehr. Nachprüfung: alle 43 dünnen Admin-Einstiege laden einen der sechs gemeinsamen Rahmen mit Admin-, Capability- und CSRF-Prüfung. Bericht: [FOLGEAUDIT-AP-02](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-02-2026-11-23.md). |
 | **4.2.2** | 🛡️ security | 42X-09 Rollen / SSO | `cms_role_renamed`/`cms_role_deleted` sichern jeden Verbraucher einzeln ab – ein werfendes Plugin ließ sonst Forenrechte am alten Rollen-Slug stehen, die eine neu angelegte gleichnamige Rolle erbte; Moderator-Regeln für SSO-Zuordnung, Standardrolle und Synchronisation getestet ([Nachweis](DOC_PLAN/v4.2.X/nachweise/42X-09-2026-12-08.md)) |
+| **4.2.2** | 🔵 docs | MultiSites | Site-Kontext als reine Darstellung ohne Daten- und Rechtetrennung entschieden und in Admin-Doku, README und Admin-Hilfe beschrieben ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-02-2026-11-23.md), 02.4) |
 
 ---
 
-### v4.2.1 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-01)
+### v4.2.1 — in Entwicklung (Stand 13.12.2026) - Patch Release (Audit AP-01)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
@@ -314,6 +319,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.1** | 🛡️ security | LDAP | Abgleich übernimmt per E-Mail keine privilegierten oder anders zugeordneten Konten ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-01-2026-11-23.md), TMP-AP01-6) |
 | **4.2.1** | 🛡️ security | E-Mail-Änderung | Bestätigungslink gilt nur für die Adresse, an die er ging ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-01-2026-11-23.md), TMP-AP01-7) |
 | **4.2.1** | 🔴 fix | Registrierung | Wettlauf um eine Adresse liefert dieselbe Antwort wie eine belegte Adresse ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-01-2026-11-23.md), TMP-AP01-8) |
+| **4.2.1** | 🔎 audit | Anmeldung | Rehash-Wettlauf zweier gleichzeitiger Logins auf MariaDB 10.11 belegt: alle Anmeldungen gültig, Hash danach mit Kosten 12 ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-01-2026-11-23.md), TMP-K02a-3) |
 
 ---
 

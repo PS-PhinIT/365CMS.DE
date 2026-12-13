@@ -2481,6 +2481,7 @@ default:
   "knowledgebase.admin.set_sidebar_sticky": "Seitenleiste beim Scrollen mitführen (Desktop)"
   "knowledgebase.admin.set_sidebar_style": "Seitenleisten-Stil"
   "knowledgebase.admin.set_sidebar_width": "Seitenleistenbreite"
+  "knowledgebase.admin.set_structured_data": "Strukturierte Daten (JSON-LD) für Einträge ausgeben"
   "knowledgebase.admin.set_tooltips": "Tooltip-Vorschau an Begriffslinks"
   "knowledgebase.admin.settings_design": "Design"
   "knowledgebase.admin.settings_general": "Allgemein"

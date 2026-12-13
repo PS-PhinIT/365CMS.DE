@@ -31,10 +31,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Feste Regelpakete statt „auto“ (das setzt Metrik-Übertragung voraus). Gebündelte Fremdbibliotheken
-      # und Testcode sind ausgenommen. Vorerst ohne --error: Die Funde werden zuerst bewertet.
+      # und Testcode sind ausgenommen. Blockierend (--error) seit 4.2.15 (Audit AP-15, 13.12.2026): Die 55 Funde
+      # des ersten Laufs sind bewertet und an der Fundstelle mit `nosemgrep: <Regel> -- <Begründung>` markiert.
+      # Ein neuer Fund lässt den Lauf scheitern; er wird behoben oder ebenso begründet markiert.
       - name: Semgrep (PHP, JavaScript, Secrets)
         run: >-
-          semgrep scan --metrics=off --disable-version-check
+          semgrep scan --metrics=off --disable-version-check --error
           --config p/php --config p/javascript --config p/secrets
           --exclude 'CMS/assets' --exclude 'CMS/vendor' --exclude '*/vendor/*' --exclude 'TESTS'
           --exclude '*.min.js'

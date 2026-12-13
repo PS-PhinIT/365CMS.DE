@@ -625,20 +625,20 @@ ob_start();
 
                 <div class="total" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; color: #64748b;">
                     <span>Netto:</span>
-                    <span><?php echo number_format($pricingTotals['net_amount'], 2, ',', '.'); ?> €</span>
+                    <span><?php echo number_format($pricingTotals['net_amount'], 2, ',', '.'); /* nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- Zahl über number_format() */ ?> €</span>
                 </div>
 
                 <?php if ($pricingTotals['tax_amount'] > 0): ?>
                     <div class="total" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; color: #64748b;">
                         <span>MwSt. (<?php echo number_format($taxRate, 0, ',', '.'); ?> %):</span>
-                        <span><?php echo number_format($pricingTotals['tax_amount'], 2, ',', '.'); ?> €</span>
+                        <span><?php echo number_format($pricingTotals['tax_amount'], 2, ',', '.'); /* nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- Zahl über number_format() */ ?> €</span>
                     </div>
                 <?php endif; ?>
 
                 <div class="total" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px;">
                     <span style="font-weight: 600;">Gesamtbetrag:</span>
                     <span style="font-size: 1.5rem; font-weight: bold; color: #2563eb;">
-                        <?php echo number_format($pricingTotals['total_amount'], 2, ',', '.'); ?> €
+                        <?php echo number_format($pricingTotals['total_amount'], 2, ',', '.'); /* nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- Zahl über number_format() */ ?> €
                     </span>
                 </div>
                 <div style="text-align: right; color: #64748b; font-size: 0.85rem;">

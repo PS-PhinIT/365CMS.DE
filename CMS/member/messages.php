@@ -87,7 +87,7 @@ include __DIR__ . '/partials/header.php';
 
     <div class="col-12 col-xl-8">
         <section class="card member-thread-card" aria-labelledby="member-thread-title">
-            <div class="card-header"><h2 class="card-title" id="member-thread-title"><?= $e($thread !== [] && ($thread[0]->subject ?? '') !== '' ? $thread[0]->subject : $t('member.messages.thread')) ?></h2></div>
+            <div class="card-header"><h2 class="card-title" id="member-thread-title"><?= $e($thread !== [] && ($thread[0]->subject ?? '') !== '' ? $thread[0]->subject : $t('member.messages.thread')) /* nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- über $e() maskiert */ ?></h2></div>
             <div class="card-body">
                 <?php if ($thread === []): ?>
                     <div class="member-empty">
@@ -101,17 +101,17 @@ include __DIR__ . '/partials/header.php';
                             <li class="member-thread-bubble<?= $isOwn ? ' is-own' : '' ?>">
                                 <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
                                     <div class="small text-secondary">
-                                        <?= $e($isOwn ? $t('member.messages.you') : (string)($message->sender_display_name ?? $message->sender_name ?? $t('member.messages.sender'))) ?>
-                                        · <time datetime="<?= $e($message->created_at ?? '') ?>"><?= $e(MemberI18n::formatDate($message->created_at ?? '')) ?></time>
+                                        <?= $e($isOwn ? $t('member.messages.you') : (string)($message->sender_display_name ?? $message->sender_name ?? $t('member.messages.sender'))) /* nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- über $e() maskiert */ ?>
+                                        · <time datetime="<?= $e($message->created_at ?? '') /* nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- über $e() maskiert */ ?>"><?= $e(MemberI18n::formatDate($message->created_at ?? '')) ?></time>
                                     </div>
                                     <form method="post" action="" data-cms-confirm="<?= $e($t('member.messages.confirm_delete')) ?>">
                                         <input type="hidden" name="action" value="message_delete">
-                                        <input type="hidden" name="message_id" value="<?= (int)($message->id ?? 0) ?>">
+                                        <input type="hidden" name="message_id" value="<?= (int)($message->id ?? 0) /* nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- Ganzzahl */ ?>">
                                         <input type="hidden" name="csrf_token" value="<?= $e($messagesToken) ?>">
-                                        <button type="submit" class="btn btn-sm btn-ghost-danger"><?= $e($t('member.common.delete')) ?><span class="visually-hidden">: <?= $e($t('member.messages.message_from', ['date' => MemberI18n::formatDate($message->created_at ?? '')])) ?></span></button>
+                                        <button type="submit" class="btn btn-sm btn-ghost-danger"><?= $e($t('member.common.delete')) /* nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- über $e() maskiert */ ?><span class="visually-hidden">: <?= $e($t('member.messages.message_from', ['date' => MemberI18n::formatDate($message->created_at ?? '')])) ?></span></button>
                                     </form>
                                 </div>
-                                <div><?= nl2br($e($message->body ?? '')) ?></div>
+                                <div><?= nl2br($e($message->body ?? '')) /* nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- über $e() maskiert */ ?></div>
                             </li>
                         <?php endforeach; ?>
                     </ol>
@@ -120,11 +120,11 @@ include __DIR__ . '/partials/header.php';
                         <form method="post" action="">
                             <input type="hidden" name="action" value="message_send">
                             <input type="hidden" name="csrf_token" value="<?= $e($messagesToken) ?>">
-                            <input type="hidden" name="parent_id" value="<?= $selectedThreadId ?>">
-                            <input type="hidden" name="recipient" value="<?= $replyRecipient ?>">
+                            <input type="hidden" name="parent_id" value="<?= $selectedThreadId /* nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- Ganzzahl */ ?>">
+                            <input type="hidden" name="recipient" value="<?= $replyRecipient /* nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- Ganzzahl */ ?>">
                             <div class="mb-3">
                                 <label class="form-label" for="reply_subject"><?= $e($t('member.messages.subject')) ?></label>
-                                <input type="text" class="form-control" id="reply_subject" name="subject" maxlength="255" value="<?= $e(($thread[0]->subject ?? '') !== '' ? $thread[0]->subject : $t('member.messages.reply_subject')) ?>">
+                                <input type="text" class="form-control" id="reply_subject" name="subject" maxlength="255" value="<?= $e(($thread[0]->subject ?? '') !== '' ? $thread[0]->subject : $t('member.messages.reply_subject')) /* nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- über $e() maskiert */ ?>">
                             </div>
                             <div class="mb-3">
                                 <label class="form-label" for="reply_body"><?= $e($t('member.messages.reply')) ?></label>

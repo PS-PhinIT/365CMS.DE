@@ -2481,6 +2481,7 @@ default:
   "knowledgebase.admin.set_sidebar_sticky": "Sticky sidebar (desktop)"
   "knowledgebase.admin.set_sidebar_style": "Sidebar style"
   "knowledgebase.admin.set_sidebar_width": "Sidebar width"
+  "knowledgebase.admin.set_structured_data": "Output structured data (JSON-LD) for entries"
   "knowledgebase.admin.set_tooltips": "Tooltip preview on term links"
   "knowledgebase.admin.settings_design": "Design"
   "knowledgebase.admin.settings_general": "General"

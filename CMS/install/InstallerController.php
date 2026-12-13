@@ -127,6 +127,7 @@ final class InstallerController
             ]) : 'validation_failed';
 
             if ($configResult !== true && $configResult !== 'validation_failed') {
+                // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- Fehlermeldung, kein SQL
                 $updateErrors[] = 'Config-Update fehlgeschlagen: ' . $configResult;
             } else {
                 try {

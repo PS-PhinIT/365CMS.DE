@@ -179,6 +179,7 @@ class Router
             http_response_code((int) ($decision['status'] ?? 403));
             header('Content-Type: application/json; charset=utf-8');
             header('Cache-Control: no-store');
+            // nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- JSON-Antwort mit Content-Type application/json
             echo json_encode(['error' => (string) ($decision['error'] ?? 'forbidden')]);
 
             return true;

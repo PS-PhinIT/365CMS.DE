@@ -33,7 +33,7 @@ $contactIntro = $isContactPage
     : '';
 $contactCrumb = $isContactPage ? ($isEnglish ? 'Contact' : 'Kontakt') : $contactHeading;
 
-// Kontaktdaten aus den Theme-Einstellungen; E-Mail-Fallback wie bisher (Empfängeradresse, sonst ADMIN_EMAIL).
+// Kontaktdaten aus Einstellungen › Allgemein › Kontaktangaben (Optionen contact_*); E-Mail-Fallback: Empfängeradresse, sonst ADMIN_EMAIL.
 $contactInfo = [];
 try {
     foreach (meridian_options(['contact_address', 'contact_phone', 'contact_email_display', 'contact_hours']) as $key => $value) {
