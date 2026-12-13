@@ -32,6 +32,8 @@ $inlineJs   = $inlineJs ?? '';
     <script src="<?= htmlspecialchars(cms_asset_url('js/admin.js'), ENT_QUOTES) ?>" defer></script>
     <!-- CSP-konforme Ersatzlogik für Inline-Event-Handler (data-cms-*) -->
     <script src="<?= htmlspecialchars(cms_asset_url('js/cms-inline-actions.js'), ENT_QUOTES) ?>" defer></script>
+    <!-- Scrollbare Tabellen und Codeblöcke per Tastatur erreichbar (AP-14) -->
+    <script src="<?= htmlspecialchars(cms_asset_url('js/a11y-scroll-regions.js'), ENT_QUOTES) ?>" defer></script>
 
     <?php
     // Zusätzliche Scripts aus $pageAssets['js']

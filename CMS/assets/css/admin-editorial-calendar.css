@@ -58,6 +58,9 @@
 
 .cms-ecal__grid-wrap {
 	overflow-x: auto;
+	/* Bezugsrahmen für die `visually-hidden`-Texte der Tage: ohne ihn lagen sie außerhalb des Scrollbereichs und
+	   machten die ganze Seite bei 320 px 776 px breit (WCAG 1.4.10, AP-14). */
+	position: relative;
 }
 
 .cms-ecal__grid {
@@ -118,7 +121,7 @@
 }
 
 .cms-ecal__day.is-outside .cms-ecal__day-num {
-	color: var(--tblr-secondary, #667382);
+	color: var(--cms-a11y-muted, #596373);
 }
 
 .cms-ecal__day.is-today {

@@ -106,7 +106,7 @@ $renderSelect = static function (string $name, string $label, array $options, st
                     <form method="POST">
                         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars((string) $csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
 
-                        <ul class="nav nav-tabs card-header-tabs cms-loginpage-tabs" role="tablist" data-initial-tab="<?php echo $esc($initialTab); ?>">
+                        <ul class="nav nav-tabs card-header-tabs cms-loginpage-tabs" aria-label="Bereiche der Login-Seite" data-initial-tab="<?php echo $esc($initialTab); ?>">
                             <li class="nav-item"><a class="nav-link active" href="#cms-login-tab-layout" data-login-tab="layout">Layout &amp; Grunddaten</a></li>
                             <li class="nav-item"><a class="nav-link" href="#cms-login-tab-colors" data-login-tab="colors">Farben</a></li>
                             <li class="nav-item"><a class="nav-link" href="#cms-login-tab-texts" data-login-tab="texts">Texte &amp; Labels</a></li>
@@ -116,7 +116,7 @@ $renderSelect = static function (string $name, string $label, array $options, st
                             <li class="nav-item"><a class="nav-link" href="#cms-login-tab-showcase" data-login-tab="showcase">Showcase</a></li>
                         </ul>
 
-                        <div class="cms-loginpage-tab-panel is-active" id="cms-login-tab-layout" role="tabpanel">
+                        <div class="cms-loginpage-tab-panel is-active" id="cms-login-tab-layout">
                             <div class="row g-3">
                                 <div class="col-md-6">
                                     <label class="form-label" for="brand_name">Brandname</label>
@@ -158,7 +158,7 @@ $renderSelect = static function (string $name, string $label, array $options, st
                             </div>
                         </div>
 
-                        <div class="cms-loginpage-tab-panel" id="cms-login-tab-colors" role="tabpanel">
+                        <div class="cms-loginpage-tab-panel" id="cms-login-tab-colors">
                             <div class="row g-3">
                                 <div class="col-md-4"><label class="form-label" for="background_start">Background Start</label><input class="form-control form-control-color" id="background_start" name="background_start" type="color" value="<?php echo htmlspecialchars((string) ($settings['background_start'] ?? '#0f172a'), ENT_QUOTES, 'UTF-8'); ?>"></div>
                                 <div class="col-md-4"><label class="form-label" for="background_end">Background Ende</label><input class="form-control form-control-color" id="background_end" name="background_end" type="color" value="<?php echo htmlspecialchars((string) ($settings['background_end'] ?? '#1d4ed8'), ENT_QUOTES, 'UTF-8'); ?>"></div>
@@ -196,7 +196,7 @@ $renderSelect = static function (string $name, string $label, array $options, st
                             </div>
                         </div>
 
-                        <div class="cms-loginpage-tab-panel" id="cms-login-tab-texts" role="tabpanel">
+                        <div class="cms-loginpage-tab-panel" id="cms-login-tab-texts">
                             <div class="row g-3 mb-4">
                                 <div class="col-12"><label class="form-label" for="headline_login">Headline Login</label><input class="form-control" id="headline_login" name="headline_login" type="text" maxlength="120" value="<?php echo htmlspecialchars((string) ($settings['headline_login'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>"></div>
                                 <div class="col-12"><label class="form-label" for="subheadline_login">Subheadline Login</label><textarea class="form-control" id="subheadline_login" name="subheadline_login" rows="2"><?php echo htmlspecialchars((string) ($settings['subheadline_login'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></textarea></div>
@@ -238,7 +238,7 @@ $renderSelect = static function (string $name, string $label, array $options, st
                             </div>
                         </div>
 
-                        <div class="cms-loginpage-tab-panel" id="cms-login-tab-registration" role="tabpanel">
+                        <div class="cms-loginpage-tab-panel" id="cms-login-tab-registration">
                             <div class="border rounded p-3">
                                 <h4 class="h6 mb-3">Registrierung</h4>
                                 <div class="row g-3">
@@ -263,7 +263,7 @@ $renderSelect = static function (string $name, string $label, array $options, st
                             </div>
                         </div>
 
-                        <div class="cms-loginpage-tab-panel" id="cms-login-tab-forgot" role="tabpanel">
+                        <div class="cms-loginpage-tab-panel" id="cms-login-tab-forgot">
                             <div class="border rounded p-3">
                                 <h4 class="h6 mb-3">Passwort vergessen</h4>
                                 <div class="row g-3">
@@ -282,7 +282,7 @@ $renderSelect = static function (string $name, string $label, array $options, st
                             </div>
                         </div>
 
-                        <div class="cms-loginpage-tab-panel" id="cms-login-tab-email" role="tabpanel">
+                        <div class="cms-loginpage-tab-panel" id="cms-login-tab-email">
                             <div class="row g-3">
                                 <div class="col-md-4"><label class="form-label" for="password_reset_expiry_minutes">Link gültig (Minuten)</label><input class="form-control" id="password_reset_expiry_minutes" name="password_reset_expiry_minutes" type="number" min="5" max="1440" value="<?php echo htmlspecialchars((string) ($settings['password_reset_expiry_minutes'] ?? '60'), ENT_QUOTES, 'UTF-8'); ?>"></div>
                                 <div class="col-12"><label class="form-label" for="password_reset_email_subject">Mail-Betreff</label><input class="form-control" id="password_reset_email_subject" name="password_reset_email_subject" type="text" value="<?php echo htmlspecialchars((string) ($settings['password_reset_email_subject'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>"></div>
@@ -298,7 +298,7 @@ $renderSelect = static function (string $name, string $label, array $options, st
                             </div>
                         </div>
 
-                        <div class="cms-loginpage-tab-panel" id="cms-login-tab-showcase" role="tabpanel">
+                        <div class="cms-loginpage-tab-panel" id="cms-login-tab-showcase">
                             <p class="text-secondary mb-3">Der Showcase erscheint als eigener Bereich unter dem Anmeldeformular (Bild und Text, z. B. Vorteile der Mitgliedschaft). Er wird nur angezeigt, wenn er aktiviert ist und mindestens eine Überschrift oder ein Feature-Punkt gesetzt ist.</p>
                             <div class="row g-3">
                                 <div class="col-md-6 d-flex align-items-end">

@@ -27,6 +27,9 @@ final class EditorJsRenderer
     private ?int $eagerImageCount = null;
     private int $renderDepth = 0;
     private int $renderedImageCount = 0;
+
+    /** Zählt Tabellen je Seite, damit mehrere Tabellenbereiche unterscheidbare Namen tragen (AP-14). */
+    private int $renderedTableCount = 0;
     /**
      * Release-Prüfung 4.1.0 (PERF, cwv:7): Bildmaße lokaler Uploads je Request gemerkt (Pfad => [Breite, Höhe] oder null).
      *
@@ -53,6 +56,7 @@ final class EditorJsRenderer
         $isRootRender = $this->renderDepth === 0;
         if ($isRootRender) {
             $this->renderedImageCount = 0;
+            $this->renderedTableCount = 0;
         }
 
         $this->renderDepth++;
@@ -432,7 +436,8 @@ final class EditorJsRenderer
             $html .= '<li class="editorjs-list__item">';
             if ($style === 'checklist') {
                 $checked = (!empty($itemMeta['checked']) || !empty($item['checked'])) ? ' checked' : '';
-                $html .= '<span class="editorjs-checklist__label"><input type="checkbox" disabled' . $checked . '><span>' . $content . '</span></span>';
+                // <label> statt <span>: Der Text des Punkts benennt das (deaktivierte) Kästchen (WCAG 4.1.2, Audit 4.2.0, AP-14).
+                $html .= '<label class="editorjs-checklist__label"><input type="checkbox" disabled' . $checked . '><span>' . $content . '</span></label>';
             } else {
                 $html .= $content;
             }
@@ -574,7 +579,16 @@ final class EditorJsRenderer
         }
 
         $withHeadings = !empty($data['withHeadings']);
-        $html = '<div class="editorjs-block editorjs-table"><table>';
+        // Breite Tabellen scrollen seitlich (overflow-x): der Rahmen muss per Tastatur erreichbar und benannt sein (WCAG 2.1.1,
+        // axe `scrollable-region-focusable`, Audit 4.2.0, AP-14).
+        $regionLabel = function_exists('__') ? __('editorjs.table.region') : 'Tabelle';
+        $regionLabel = $regionLabel !== 'editorjs.table.region' ? $regionLabel : 'Tabelle';
+        $this->renderedTableCount++;
+        if ($this->renderedTableCount > 1) {
+            $regionLabel .= ' ' . $this->renderedTableCount;
+        }
+        $html = '<div class="editorjs-block editorjs-table" tabindex="0" role="region" aria-label="'
+            . htmlspecialchars($regionLabel, ENT_QUOTES, 'UTF-8') . '"><table>';
 
         foreach ($rows as $rowIndex => $row) {
             if (!is_array($row)) {

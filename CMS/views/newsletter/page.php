@@ -20,7 +20,7 @@ $nlE = static fn (string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8'
 $nlT = static fn (string $k, mixed ...$a): string => $nlE(NewsletterI18n::t($k, $nlLocale, ...$a));
 $nlErrors = ['invalid', 'consent', 'rate-limit', 'error', 'expired'];
 ?>
-<main class="cms-newsletter" id="newsletter">
+<div class="cms-newsletter" id="newsletter">
     <header class="cms-newsletter__header">
         <h1 class="cms-newsletter__title"><?= $nlE($newsletter['title']) ?></h1>
         <?php foreach (['archive_description', 'subscribe_intro'] as $nlKey): ?>
@@ -54,4 +54,4 @@ $nlErrors = ['invalid', 'consent', 'rate-limit', 'error', 'expired'];
             </ul>
         </section>
     <?php endif; ?>
-</main>
+</div>

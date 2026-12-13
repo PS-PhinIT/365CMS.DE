@@ -73,7 +73,7 @@ $renderFooterMenuLinks = static function (array $items): void {
 
 </main><!-- Main Content Wrapper endet hier -->
 
-<footer>
+<footer class="site-footer">
   <?php if ($showFooterMenuArea): ?>
   <div class="footer-top-rule"></div>
   <div class="footer-main">

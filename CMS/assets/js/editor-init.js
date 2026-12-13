@@ -2994,6 +2994,7 @@
             optionsPanel.dataset.cmsEditorUi = 'true';
             optionsPanel.dataset.mutationFree = 'true';
             upload.accept = 'image/*';
+            upload.setAttribute('aria-label', 'Bilddatei hochladen');
             upload.disabled = this.readOnly;
             libraryButton.type = 'button';
             libraryButton.disabled = this.readOnly;
@@ -3397,6 +3398,7 @@
             controls.dataset.cmsEditorUi = 'true';
             controls.dataset.mutationFree = 'true';
             upload.accept = 'image/*';
+            upload.setAttribute('aria-label', 'Bilddateien für die Galerie hochladen');
             upload.multiple = true;
             upload.disabled = this.readOnly;
             libraryButton.type = 'button';
@@ -3866,6 +3868,7 @@
             controls.dataset.cmsEditorUi = 'true';
             controls.dataset.mutationFree = 'true';
             upload.accept = 'image/*';
+            upload.setAttribute('aria-label', 'Bilddatei hochladen');
             upload.disabled = this.readOnly;
             libraryButton.type = 'button';
             libraryButton.disabled = this.readOnly;
@@ -4499,6 +4502,7 @@
             options.dataset.cmsEditorUi = 'true';
             options.dataset.mutationFree = 'true';
             variant.className = 'form-select form-select-sm cms-editorjs-warning__variant';
+            variant.setAttribute('aria-label', 'Art der Hinweisbox');
             variant.disabled = this.readOnly;
             [
                 ['info', 'Info'],
@@ -4583,6 +4587,7 @@
         render() {
             var textarea = document.createElement('textarea');
             textarea.className = 'form-control font-monospace cms-editorjs-code-textarea';
+            textarea.setAttribute('aria-label', 'Code');
             textarea.rows = 1;
             textarea.value = this.data.code || '';
             textarea.readOnly = this.readOnly;

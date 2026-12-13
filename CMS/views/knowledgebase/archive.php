@@ -54,7 +54,7 @@ $pageWindowStart = $totalEntries > 0 ? (($currentPage - 1) * $perPage) + 1 : 0;
 $pageWindowEnd = $totalEntries > 0 ? min($totalEntries, $pageWindowStart + count($entries) - 1) : 0;
 ?>
 
-<main class="cms-kb-content cms-kb-content--archive <?php echo htmlspecialchars(implode(' ', $archiveDesignClasses), ENT_QUOTES, 'UTF-8'); ?>">
+<div class="cms-kb-content cms-kb-content--archive <?php echo htmlspecialchars(implode(' ', $archiveDesignClasses), ENT_QUOTES, 'UTF-8'); ?>">
     <header class="cms-kb-hero">
         <div class="cms-kb-hero__content cms-kb-hero__content--compact">
             <div class="cms-kb-hero__headline">
@@ -208,4 +208,4 @@ $pageWindowEnd = $totalEntries > 0 ? min($totalEntries, $pageWindowStart + count
             <?php endif; ?>
         </section>
     </div>
-</main>
+</div><!-- /.cms-kb-content: kein zweites <main>, das Theme liefert die Hauptregion (Audit 4.2.0, AP-14) -->

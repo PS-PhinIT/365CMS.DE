@@ -615,12 +615,15 @@
         var titleNode = el('span', 'cms-fb__title');
         var metaNode = el('span', 'cms-fb__meta');
         summary.appendChild(titleNode);
+        // Leerzeichen zwischen den Spans: sonst lautet der sichtbare Text für Hilfstechnik „Namename“ (WCAG 2.5.3).
+        summary.appendChild(document.createTextNode(' '));
         summary.appendChild(metaNode);
         var refreshSummary = function () {
             var title = fieldTitle(field);
             titleNode.textContent = title;
             metaNode.textContent = isStatic(field.type) ? '' : field.name + (field.required ? ' · ' + t.requiredShort : '');
-            summary.setAttribute('aria-label', (index === openIndex ? t.close : t.edit) + ': ' + title);
+            // Der zugängliche Name beginnt mit dem sichtbaren Text (WCAG 2.5.3), die Aktion folgt dahinter.
+            summary.setAttribute('aria-label', (title + ' ' + metaNode.textContent).trim() + ', ' + (index === openIndex ? t.close : t.edit));
         };
         refreshSummary();
         summary.addEventListener('click', function () {

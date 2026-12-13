@@ -32,7 +32,7 @@ $nlAction = meridian_auth_url('register');
                    required
                    autocomplete="email"
                    aria-label="E-Mail-Adresse für Newsletter"
-                   style="flex:1;min-width:140px;padding:.5rem .75rem;border:1.5px solid var(--rule);border-radius:var(--r);font-size:.85rem;background:var(--surface);color:var(--ink);outline:none;">
+                   style="flex:1;min-width:140px;padding:.5rem .75rem;border:1.5px solid var(--rule);border-radius:var(--r);font-size:.85rem;background:var(--surface);color:var(--ink);">
             <button type="submit"
                     style="padding:.5rem 1rem;background:var(--accent-dark, #a06b18);color:#fff;border:none;border-radius:var(--r);font-size:.82rem;font-weight:600;cursor:pointer;white-space:nowrap;transition:background .2s;">
                 <?php echo htmlspecialchars($nlBtn, ENT_QUOTES, 'UTF-8'); ?>

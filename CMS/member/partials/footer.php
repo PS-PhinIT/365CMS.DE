@@ -39,6 +39,7 @@ $footerLegal = \CMS\Services\Legal\LegalPageLinks::navHtml('member-footer-legal'
 <script src="<?= $e(cms_asset_url('js/tabler-bootstrap-bridge.js')) ?>" defer></script>
 <script src="<?= $e(cms_asset_url('js/member-dashboard.js')) ?>" defer></script>
 <script src="<?= $e(cms_asset_url('js/cms-inline-actions.js')) ?>" defer></script>
+<script src="<?= $e(cms_asset_url('js/a11y-scroll-regions.js')) ?>" defer></script>
 <?php foreach ((array) ($pageAssets['js'] ?? []) as $js): ?>
     <script src="<?= $e((string) $js) ?>" defer></script>
 <?php endforeach; ?>

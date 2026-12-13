@@ -226,6 +226,7 @@ $hasTable = $analytics['has_page_views'] ?? false;
                             <span class="badge bg-blue-lt"><?= number_format((int)($coreWebVitals['sample_count'] ?? 0)) ?> Samples</span>
                             <i
                                 class="ti ti-info-circle text-secondary admin-cwv-hint-icon"
+                                role="img"
                                 aria-label="Hinweis zu Core Web Vitals Felddaten"
                                 title="Felddaten werden erst nach ausreichend realen Seitenbesuchen im CrUX-Datensatz verfügbar."
                             ></i>

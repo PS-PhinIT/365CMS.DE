@@ -61,7 +61,7 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 | `CMS/lang/` | 2 |
 | `CMS/views/` | 30 |
 | `CMS/assets/css/` | 36 stylesheets |
-| `CMS/assets/js/` | 60 scripts + 27 ES modules (`admin-shell/`, `captcha/`, `community/`, `editor-blocks/`, `member/`, `post-editor/`) |
+| `CMS/assets/js/` | 61 scripts + 27 ES modules (`admin-shell/`, `captcha/`, `community/`, `editor-blocks/`, `member/`, `post-editor/`) |
 
 ---
 
@@ -368,6 +368,7 @@ Das einzige installierte Runtime-Theme in diesem Baum ist `cms-default`.
 
 ### JavaScript (`CMS/assets/js/`)
 
+- `a11y-scroll-regions.js`
 - `admin-ai-services.js`
 - `admin-batch-runner.js`
 - `admin-comments.js`

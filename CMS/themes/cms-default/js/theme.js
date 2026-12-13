@@ -42,6 +42,22 @@
     const mobileNavOverlay = $('#mobileNavOverlay');
     const mobileNavClose  = $('#mobileNavClose');
 
+    // Solange das Menü offen ist, bleibt der Rest der Seite inert: sonst springt die Tabulatortaste in Links,
+    // die hinter dem Menü liegen und verdeckt sind (WCAG 2.4.11, AP-14, Nachtrag 13.12.2026).
+    let inertedSiblings = [];
+
+    function setBackgroundInert(on) {
+        if (on) {
+            inertedSiblings = Array.prototype.filter.call(document.body.children, (el) => (
+                el !== mobileNavPanel && el !== mobileNavOverlay && el.tagName !== 'SCRIPT' && !el.hasAttribute('inert')
+            ));
+            inertedSiblings.forEach((el) => el.setAttribute('inert', ''));
+            return;
+        }
+        inertedSiblings.forEach((el) => el.removeAttribute('inert'));
+        inertedSiblings = [];
+    }
+
     function openMobileNav() {
         if (!mobileNavPanel) return;
         mobileNavPanel.removeAttribute('aria-hidden');
@@ -53,10 +69,15 @@
         }
         document.body.style.overflow = 'hidden';
         if (navToggle) navToggle.setAttribute('aria-expanded', 'true');
+        setBackgroundInert(true);
+        if (mobileNavClose) mobileNavClose.focus();
     }
 
     function closeMobileNav() {
         if (!mobileNavPanel) return;
+        const wasOpen = mobileNavPanel.classList.contains('is-open');
+        setBackgroundInert(false);
+        if (wasOpen && navToggle && mobileNavPanel.contains(document.activeElement)) navToggle.focus();
         mobileNavPanel.setAttribute('aria-hidden', 'true');
         mobileNavPanel.setAttribute('inert', '');
         mobileNavPanel.classList.remove('is-open');
