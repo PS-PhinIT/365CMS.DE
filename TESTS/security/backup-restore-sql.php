@@ -101,3 +101,12 @@ T::run('AP-18 / 18.4: Dump übernimmt Zeitstempel mit DEFAULT CURRENT_TIMESTAMP 
         T::check(!$isGenerated($extra), 'Spalte bleibt im Dump: ' . ($extra === '' ? '(leer)' : $extra));
     }
 });
+
+T::run('AP-12 INFO-17: keine Datenbanksicherung per E-Mail (Methode entfernt)', static function (): void {
+    // Vorher: emailDatabaseBackup() reihte die Mail bei aktiver Warteschlange mit dem Pfad einer temporären Datei ein und löschte
+    // die Datei sofort; der Versand scheiterte später („Anhang ist nicht lesbar“). Entschieden 13.12.2026: entfernt, nicht angebunden.
+    $source = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Services/BackupService.php');
+    T::check(!str_contains($source, 'function emailDatabaseBackup(') && !str_contains($source, 'function sendEmailWithAttachment('), 'BackupService: kein Versand der Sicherung per E-Mail');
+    T::check(!str_contains($source, 'queueWithAttachment(') && !str_contains($source, 'sendWithAttachment('), 'BackupService: keine Mail mit Anhang (weder direkt noch über die Warteschlange)');
+});
+

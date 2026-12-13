@@ -237,6 +237,85 @@ T::run('Löschfrist', static function (): void {
     T::check($s->deleteEndpoint(1) && (int) $f['db']->get_var('SELECT COUNT(*) FROM cms_webhook_deliveries') === 0, 'Löschen des Empfängers entfernt seine Zustellungen');
 });
 
+T::run('Zustellung praktisch: echter HTTP-Empfänger, Signaturprüfung beim Empfänger, gleichzeitiger Cron (AP-12 INFO-9)', static function (): void {
+    if (!function_exists('curl_init') || !function_exists('proc_open')) {
+        T::info('übersprungen: curl oder proc_open fehlt');
+
+        return;
+    }
+    // Empfänger wie bei einem Kunden: prüft v1=HMAC-SHA256(Geheimnis, Zeitstempel.Body) und den Zeitstempel, protokolliert jede
+    // Zustell-ID und antwortet nach einer kurzen Bearbeitungszeit mit 204. Die SSRF-Prüfung lässt lokale Ziele nicht zu; die
+    // Adresse des Empfängers (https://hooks.example.com) wird deshalb erst im Transport auf den lokalen Server umgelenkt.
+    $dir = sys_get_temp_dir() . '/cms-webhooks-' . getmypid() . '-' . bin2hex(random_bytes(3));
+    mkdir($dir);
+    file_put_contents($dir . '/receiver.php', <<<'PHP'
+<?php
+$body = (string) file_get_contents('php://input');
+$ts = (int) ($_SERVER['HTTP_X_365CMS_TIMESTAMP'] ?? 0);
+$expected = 'v1=' . hash_hmac('sha256', $ts . '.' . $body, (string) getenv('WH_SECRET'));
+$valid = hash_equals($expected, (string) ($_SERVER['HTTP_X_365CMS_SIGNATURE'] ?? '')) && abs(time() - $ts) < 300;
+file_put_contents(getenv('WH_LOG'), json_encode(['id' => $_SERVER['HTTP_X_365CMS_DELIVERY'] ?? '', 'event' => $_SERVER['HTTP_X_365CMS_EVENT'] ?? '', 'valid' => $valid]) . "\n", FILE_APPEND | LOCK_EX);
+usleep(200000);
+http_response_code($valid ? 204 : 401);
+PHP);
+    $f = whFixture();
+    $s0 = $f['service'];
+    $endpoint = $s0->createEndpoint('Kunde', 'https://hooks.example.com/365cms', ['content.published'], 1);
+    $probe = stream_socket_server('tcp://127.0.0.1:0');
+    $address = (string) stream_socket_get_name($probe, false);
+    fclose($probe);
+    $server = proc_open([PHP_BINARY, '-S', $address, $dir . '/receiver.php'], [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'a'], 2 => ['file', '/dev/null', 'a']], $pipes, $dir,
+        array_merge(getenv(), ['WH_SECRET' => (string) $endpoint['secret'], 'WH_LOG' => $dir . '/received.log']));
+    for ($i = 0; $i < 50 && @fsockopen('127.0.0.1', (int) substr($address, strrpos($address, ':') + 1)) === false; $i++) {
+        usleep(50000);
+    }
+    try {
+        $cron = new \ArrayObject(['service' => null, 'runs' => 0]);
+        $service = new W(
+            $f['db'],
+            static fn (string $plain, int $id): string => 'ENC[' . $id . ']' . strrev($plain),
+            static fn (string $value, int $id): string => str_starts_with($value, 'ENC[' . $id . ']') ? strrev(substr($value, strlen('ENC[' . $id . ']'))) : '',
+            static function (string $url, array $headers, string $body) use ($address, $cron): array {
+                // Während die erste Anfrage läuft, startet der Cron (cms_cron_mail_queue) und arbeitet die Warteschlange ab.
+                if ($cron['runs'] === 0) {
+                    $cron['runs']++;
+                    $cron['result'] = $cron['service']->deliverDue();
+                }
+                $lines = [];
+                foreach ($headers as $name => $value) {
+                    $lines[] = $name . ': ' . $value;
+                }
+                $ch = curl_init(str_replace('https://hooks.example.com', 'http://' . $address, $url));
+                curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $body, CURLOPT_HTTPHEADER => $lines, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10]);
+                curl_exec($ch);
+                $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+                curl_close($ch);
+
+                return ['success' => $status >= 200 && $status < 300, 'status' => $status, 'error' => $status === 0 ? 'keine Antwort' : ''];
+            }
+        );
+        $cron['service'] = $service;
+        $s0->dispatch('content.published', ['type' => 'post', 'id' => 11]);
+        $test = $service->sendTest((int) $endpoint['id']);
+        $received = array_map(static fn (string $line): array => (array) json_decode($line, true), file($dir . '/received.log', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: []);
+        $ids = array_column($received, 'id');
+        T::check(!empty($test['success']), 'Test senden: zugestellt (' . ($test['message'] ?? $test['error'] ?? '') . ')');
+        T::same(2, count($received), 'Empfänger erhält zwei Anfragen: das Testereignis und das ausstehende Ereignis');
+        T::same(count($ids), count(array_unique($ids)), 'jede Zustell-ID genau einmal (vorher: das Testereignis zweimal, vom Test und vom gleichzeitigen Cron)');
+        T::same([true, true], array_column($received, 'valid'), 'Empfänger prüft die Signatur über Zeitstempel und Body mit dem Geheimnis: gültig');
+        $events = array_column($received, 'event');
+        sort($events);
+        T::same(['content.published', 'webhook.test'], $events, 'Ereignisse: Testereignis und content.published');
+        T::same(['delivered', 'delivered'], array_column($f['db']->get_results('SELECT status FROM cms_webhook_deliveries ORDER BY id'), 'status'), 'beide Zustellungen gespeichert als zugestellt');
+        T::same(['delivered' => 0, 'failed' => 0, 'dead' => 0], $service->deliverDue(), 'danach nichts mehr fällig');
+    } finally {
+        proc_terminate($server);
+        proc_close($server);
+        array_map('unlink', glob($dir . '/*') ?: []);
+        rmdir($dir);
+    }
+});
+
 T::run('Einbindung (Quelltext)', static function (): void {
     $hooks = whSource('core/Services/FeatureHooks/WebhookHooks.php');
     foreach (["'cms_backup_offsite_uploaded'", "'cms_backup_offsite_failed'", "'cms_content_submitted'", "'cms_content_status_changed'", "'user_registered'", "'cms_cron_mail_queue'", "'cms_cron_hourly'"] as $hook) {

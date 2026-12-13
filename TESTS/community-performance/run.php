@@ -476,6 +476,82 @@ T::run('Einbindung (Quelltext): Lesecontroller öffnen den Bereich, Schreibwege 
     }
 });
 
+T::run('Moderationsansicht (42X-02-B3): Text ausgeblendeter und gelöschter Beiträge der Seite in einer Abfrage, nicht je Beitrag', static function (): void {
+    // Bis 4.2.12 lud PostService::viewItem() den Text jedes Platzhalters, den Moderation oder Autor sehen dürfen, mit einer eigenen
+    // Abfrage (`SELECT * … WHERE id = ? LIMIT 1`): k ausgeblendete Beiträge der Seite = k Abfragen mehr.
+    $w = CommunityPages::create();
+    try {
+        $path = path($w, '/forum/thema/{long}-langer-austausch');
+        $replies = array_map('intval', $w->db->getPdo()->query('SELECT id FROM cms_community_posts WHERE topic_id = ' . $w->ids['long'] . ' AND is_first_post = 0 ORDER BY id LIMIT 12')->fetchAll(\PDO::FETCH_COLUMN));
+        $hide = static function (array $ids, string $status) use ($w): void {
+            $w->db->getPdo()->exec("UPDATE cms_community_posts SET status = '{$status}', status_reason = 'Test' WHERE id IN (" . implode(',', $ids) . ')');
+        };
+        $hide([$replies[1]], 'hidden');
+        $one = $w->request($path, 'admin');
+        $hide([$replies[3], $replies[5], $replies[7]], 'hidden');
+        $hide([$replies[9], $replies[11]], 'deleted');
+        $six = $w->request($path, 'admin');
+        $full = static fn (array $page): array => array_values(array_map(static fn (array $p): int => (int) $p['id'], array_filter($page['vars']['posts'] ?? [], static fn (array $p): bool => ($p['status'] ?? '') !== 'published' && ($p['view'] ?? '') === 'full' && (string) ($p['body'] ?? '') !== '')));
+        T::same([1, 6], [count($full($one)), count($full($six))], 'Moderation sieht 1 bzw. 6 nicht veröffentlichte Beiträge mit Text');
+        $single = static fn (array $page): int => count(array_filter($page['queries'], static fn (string $sql): bool => preg_match('/^\s*SELECT \* FROM cms_community_posts WHERE id = \? LIMIT 1$/', $sql) === 1));
+        T::same([0, 0], [$single($one), $single($six)], 'keine Einzelabfrage je Beitrag');
+        T::same(count($one['queries']), count($six['queries']), 'gleiche Abfragezahl bei 1 und 6 nicht veröffentlichten Beiträgen (' . count($one['queries']) . ' gegen ' . count($six['queries']) . ')');
+        // Gast: Platzhalter ohne Text, keine Nachladeabfrage.
+        $guest = $w->request($path);
+        $texts = array_filter($guest['vars']['posts'] ?? [], static fn (array $p): bool => ($p['status'] ?? '') !== 'published' && array_key_exists('body', $p));
+        T::same([], array_values($texts), 'Gast: Platzhalter ohne Text');
+        T::same(0, count(array_filter($guest['queries'], static fn (string $sql): bool => str_contains($sql, 'FROM cms_community_posts WHERE id IN'))), 'Gast: kein Nachladen');
+    } finally {
+        $w->close();
+    }
+});
+
+T::run('Admin-Übersicht (42X-02-B2): Themen und Beiträge aus den Zählern der Foren, keine Zählung über alle Beiträge', static function (): void {
+    // Bis 4.2.12 zählte die Übersicht mit COUNT(*) alle veröffentlichten Beiträge und Themen (500.000 Beiträge: rund 494.000 Lesezugriffe).
+    require_once ABSPATH . 'admin/modules/community/CommunityAdminModule.php';
+    $w = CommunityPages::create(['topics' => 60, 'replies' => 8]);
+    try {
+        $pdo = $w->db->getPdo();
+        // Zähler der Foren wie im Betrieb (S1, CounterBook): veröffentlichte Beiträge in veröffentlichten Themen.
+        $pdo->exec("UPDATE cms_community_forums SET topic_count = (SELECT COUNT(*) FROM cms_community_topics t WHERE t.forum_id = cms_community_forums.id AND t.status = 'published'),
+            post_count = (SELECT COUNT(*) FROM cms_community_posts p INNER JOIN cms_community_topics t ON t.id = p.topic_id WHERE t.forum_id = cms_community_forums.id AND t.status = 'published' AND p.status = 'published')");
+        $w->actAs('admin');
+        $before = count($w->db->log);
+        $data = (new \CommunityAdminModule('overview'))->getData($w->ids['admin'], []);
+        $queries = array_slice($w->db->log, $before);
+        $linear = array_values(array_filter($queries, static fn (string $sql): bool => preg_match('/COUNT\(\*\)\s+FROM\s+cms_community_(posts|topics)\b/i', $sql) === 1));
+        T::same([], $linear, 'keine Zählung über alle Beiträge oder Themen');
+        $expected = $pdo->query("SELECT (SELECT COUNT(*) FROM cms_community_topics WHERE status = 'published'),
+            (SELECT COUNT(*) FROM cms_community_posts p INNER JOIN cms_community_topics t ON t.id = p.topic_id WHERE t.status = 'published' AND p.status = 'published')")->fetch(\PDO::FETCH_NUM);
+        T::same([(int) $expected[0], (int) $expected[1]], [(int) ($data['stats']['topics'] ?? -1), (int) ($data['stats']['posts'] ?? -1)], 'Übersicht nennt veröffentlichte Themen und Beiträge (S1)');
+        T::check((int) $expected[1] > 400, 'Vorbedingung: ' . $expected[1] . ' Beiträge');
+    } finally {
+        $w->close();
+    }
+});
+
+T::run('Besuch (AP-11 INFO-5): Leseseiten eines Mitglieds vermerken last_seen_at höchstens einmal je Fenster, ohne zusätzliche Abfrage', static function (): void {
+    $w = CommunityPages::create();
+    try {
+        $w->db->stats($w->ids['member'], ['trust_level' => 1]);
+        $stats = static fn (array $page): array => array_values(array_filter($page['queries'], static fn (string $sql): bool => preg_match('/^\s*UPDATE cms_community_user_stats SET last_seen_at/', $sql) === 1));
+        $first = $w->request('/forum/technik', 'member');
+        T::same(1, count($stats($first)), 'erster Besuch: ein bedingtes UPDATE');
+        T::check($w->db->row('community_user_stats', ['user_id' => $w->ids['member']])['last_seen_at'] !== null, 'last_seen_at gesetzt');
+        $again = $w->request('/forum/technik', 'member');
+        T::same([0, count($first['queries']) - 1], [count($stats($again)), count($again['queries'])], 'zweiter Besuch im Fenster: kein Schreibzugriff, keine zusätzliche Abfrage');
+        foreach (['/forum', path($w, '/forum/thema/{long}-langer-austausch'), '/forum/neu'] as $page) {
+            T::same(0, count($stats($w->request($page, 'member'))), $page . ': im Fenster kein Schreibzugriff');
+        }
+        $w->db->execute('UPDATE cms_community_user_stats SET last_seen_at = ? WHERE user_id = ?', [gmdate('Y-m-d H:i:s', time() - 600), $w->ids['member']]);
+        T::same(1, count($stats($w->request('/forum/neu', 'member'))), 'nach Ablauf des Fensters: wieder ein UPDATE');
+        T::same(0, count($stats($w->request('/forum/technik/neues-thema', 'member'))), 'Schreibformular zählt nicht als Besuch (kein Lesebereich)');
+        T::same(0, $w->request('/forum/technik')['writes'], 'Gast: kein Schreibzugriff');
+    } finally {
+        $w->close();
+    }
+});
+
 T::run('Neues Thema (AP-11, TMP-AP11-3): nicht lesbares Forum antwortet Gästen wie ein unbekanntes (404), lesbares mit Anmeldehinweis (401)', static function (): void {
     $w = CommunityPages::create();
     try {

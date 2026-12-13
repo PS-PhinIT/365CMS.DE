@@ -37,42 +37,44 @@ const N_PLUS_ONE_MAX = 4;
 
 /**
  * Seiten und Budgets: [Bezeichnung, Pfad, Konto (null = Gast), Budget (Anweisungen je Anfrage), erwarteter Status].
- * Vorher-Werte aus der Messung vom 10.12.2026 stehen im AP-12-Bericht (Nachtrag, Tabelle „Abfragen je Seite“).
+ * Vorher-Werte aus der Messung vom 10.12.2026 stehen im AP-12-Bericht (Nachtrag, Tabelle „Abfragen je Seite“). Am 13.12.2026
+ * gesenkt (AP-12 INFO-12): Versionsstände von Wissensdatenbank, Newsletter und integrierten Plugins kommen aus dem Options-Cache,
+ * die Tabellenprüfung des Newsletters läuft einmal je Codestand (Frontend 3 bis 4, Adminbereich 10 Abfragen weniger).
  *
  * @return list<array{0: string, 1: string, 2: ?string, 3: int, 4: int}>
  */
 function pages(): array
 {
     return [
-        ['Startseite', '/', null, 26, 200],
-        ['Blog', '/blog', null, 25, 200],
-        ['Blog Seite 50', '/blog?page=50', null, 25, 200],
-        ['Beitrag', '/blog/beitrag-4000', null, 28, 200],
-        ['Seite', '/seite-5', null, 26, 200],
-        ['Kategorie', '/kategorie/kategorie-3', null, 27, 200],
-        ['Schlagwort', '/tag/schlagwort-5', null, 26, 200],
-        ['Autor', '/author/admin', null, 29, 200],
-        ['Suche', '/search?q=Technik', null, 33, 200],
-        ['Suche ohne Treffer', '/search?q=xyznichtda', null, 31, 200],
-        ['404', '/gibt-es-nicht-12345', null, 26, 404],
-        ['RSS-Feed', '/feed', null, 14, 200],
-        ['HTML-Sitemap', '/sitemap', null, 28, 200],
-        ['Mitglied: Übersicht', '/member/dashboard', 'member', 50, 200],
-        ['Mitglied: Profil', '/member/profile', 'member', 27, 200],
-        ['Mitglied: Benachrichtigungen', '/member/notifications', 'member', 28, 200],
-        ['Mitglied: Abo', '/member/subscription', 'member', 31, 200],
-        ['Mitglied: Rechnungen', '/member/invoices', 'member', 27, 200],
-        ['Mitglied: Dateien', '/member/media', 'member', 27, 200],
-        ['Admin: Übersicht', '/admin', 'admin', 69, 200],
-        ['Admin: Beiträge', '/admin/posts', 'admin', 45, 200],
-        ['Admin: Seiten', '/admin/pages', 'admin', 44, 200],
-        ['Admin: Benutzer', '/admin/users', 'admin', 50, 200],
-        ['Admin: Medien', '/admin/media', 'admin', 29, 200],
-        ['Admin: Medienordner', '/admin/media?path=2025/03', 'admin', 35, 200],
-        ['Admin: Bestellungen', '/admin/orders', 'admin', 36, 200],
-        ['Admin: Formulare', '/admin/forms', 'admin', 36, 200],
-        ['Admin: Formulareingänge', '/admin/form-submissions', 'admin', 31, 200],
-        ['Admin: Kommentare', '/admin/comments', 'admin', 29, 200],
+        ['Startseite', '/', null, 22, 200],
+        ['Blog', '/blog', null, 21, 200],
+        ['Blog Seite 50', '/blog?page=50', null, 21, 200],
+        ['Beitrag', '/blog/beitrag-4000', null, 25, 200],
+        ['Seite', '/seite-5', null, 22, 200],
+        ['Kategorie', '/kategorie/kategorie-3', null, 23, 200],
+        ['Schlagwort', '/tag/schlagwort-5', null, 22, 200],
+        ['Autor', '/author/admin', null, 25, 200],
+        ['Suche', '/search?q=Technik', null, 29, 200],
+        ['Suche ohne Treffer', '/search?q=xyznichtda', null, 27, 200],
+        ['404', '/gibt-es-nicht-12345', null, 22, 404],
+        ['RSS-Feed', '/feed', null, 10, 200],
+        ['HTML-Sitemap', '/sitemap', null, 24, 200],
+        ['Mitglied: Übersicht', '/member/dashboard', 'member', 47, 200],
+        ['Mitglied: Profil', '/member/profile', 'member', 24, 200],
+        ['Mitglied: Benachrichtigungen', '/member/notifications', 'member', 25, 200],
+        ['Mitglied: Abo', '/member/subscription', 'member', 28, 200],
+        ['Mitglied: Rechnungen', '/member/invoices', 'member', 24, 200],
+        ['Mitglied: Dateien', '/member/media', 'member', 24, 200],
+        ['Admin: Übersicht', '/admin', 'admin', 59, 200],
+        ['Admin: Beiträge', '/admin/posts', 'admin', 35, 200],
+        ['Admin: Seiten', '/admin/pages', 'admin', 34, 200],
+        ['Admin: Benutzer', '/admin/users', 'admin', 40, 200],
+        ['Admin: Medien', '/admin/media', 'admin', 19, 200],
+        ['Admin: Medienordner', '/admin/media?path=2025/03', 'admin', 25, 200],
+        ['Admin: Bestellungen', '/admin/orders', 'admin', 26, 200],
+        ['Admin: Formulare', '/admin/forms', 'admin', 26, 200],
+        ['Admin: Formulareingänge', '/admin/form-submissions', 'admin', 21, 200],
+        ['Admin: Kommentare', '/admin/comments', 'admin', 19, 200],
     ];
 }
 
@@ -99,10 +101,10 @@ function repeatLimit(string $pattern): int
         // Zähler der Status-Reiter über der Seitenliste (je Status eine Zählung).
         'SELECT COUNT(*) FROM cms_pages WHERE status = ?' => PHP_INT_MAX,
         'SELECT COUNT(*) FROM cms_posts p WHERE p.status = ?' => PHP_INT_MAX,
-        // Einzelne Einstellungen: drei Versionsstände je Anfrage (Wissensdatenbank, Newsletter, integrierte Plugins) und die
-        // Schalter einer Seite, je Schlüssel einmal (Benutzerliste: Mitgliederbereich und Abo-Sichtbarkeit). Eine Abfrage je
-        // Listenzeile überschreitet die Grenze.
-        'SELECT option_value FROM cms_settings WHERE option_name = ? LIMIT N' => 6,
+        // Einzelne Einstellungen mit autoload = 0: die Schalter einer Seite, je Schlüssel einmal (Benutzerliste:
+        // Mitgliederbereich und Abo-Sichtbarkeit). Die Versionsstände je Anfrage kommen seit 4.2.12 aus dem Options-Cache
+        // (vorher Grenze 6). Eine Abfrage je Listenzeile überschreitet die Grenze.
+        'SELECT option_value FROM cms_settings WHERE option_name = ? LIMIT N' => 3,
     ][$pattern] ?? N_PLUS_ONE_MAX;
 }
 
@@ -200,6 +202,56 @@ T::run('Folgeseiten einer Liste: nicht mehr Abfragen als die erste Seite', stati
         $b = request($base, $next, $jar, $stats, 'n' . md5($next));
         T::check($b['questions'] <= $a['questions'], $label . ': erste Seite ' . $a['questions'] . ', Folgeseite ' . $b['questions'] . ' Abfragen (nicht mehr)', patternReport($b['log']));
     }
+});
+
+// AP-12.2: Startseite „Beliebt“ (INFO-11) und die Listen und Zähler im Adminbereich lasen vor 4.2.12 die ganze Tabelle und sortierten
+// sie (EXPLAIN: type ALL, „Using filesort“), weil views, created_at, status und last_login keinen Index hatten. Die Anweisungen
+// sind die der Seiten (allgemeines Abfrageprotokoll des Servers, Werte eingesetzt); die Indizes stehen in SchemaManager::REQUIRED_INDEXES.
+T::run('Indizes für Startseite „Beliebt“ und Admin-Listen: EXPLAIN ohne Vollscan und ohne Sortierung (AP-12.2)', static function () use ($dbName): void {
+    $now = date('Y-m-d H:i:s');
+    $checks = [
+        // [Bezeichnung, Anweisung, Alias der Haupttabelle, sortiert die Anweisung (ORDER BY … LIMIT)]
+        ['Startseite „Beliebt“ (themes/cms-default/home.php)', "SELECT p.*, COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), u.username) AS author_name, c.name AS category_name, c.slug AS category_slug FROM cms_posts p LEFT JOIN cms_users u ON p.author_id = u.id LEFT JOIN cms_post_categories c ON p.category_id = c.id WHERE (p.status = 'published' AND (p.published_at IS NULL OR p.published_at <= '{$now}')) AND p.id NOT IN (1, 2, 3, 4, 5, 6) ORDER BY p.views DESC LIMIT 3", 'p', true],
+        ['Admin: Beiträge (PostsModule)', "SELECT p.id, p.title, p.status, p.created_at, u.display_name AS author, c.name AS category_name, tu.display_name AS trashed_by_name FROM cms_posts p LEFT JOIN cms_users u ON p.author_id = u.id LEFT JOIN cms_post_categories c ON p.category_id = c.id LEFT JOIN cms_users tu ON p.trashed_by = tu.id WHERE p.status <> 'trash' ORDER BY p.created_at DESC LIMIT 200", 'p', true],
+        // Bei 2.000 Benutzern sortiert der Optimierer lieber im Speicher (Kostenwahl, mit und ohne Index); geprüft wird deshalb an
+        // einer Kopie mit 20-facher Zeilenzahl und denselben Indizes (CREATE TABLE … LIKE), wie sie eine große Installation hat.
+        ['Admin: Benutzer, Seite 8, 40.000 Benutzer (UserService)', 'SELECT u.*, (SELECT COUNT(*) FROM cms_user_group_members ugm WHERE ugm.user_id = u.id) AS group_count FROM cms_perf_users_x20 u ORDER BY u.created_at DESC LIMIT 25 OFFSET 175', 'u', true],
+        ['Admin: Formulareingänge (FormSubmissionService)', "SELECT s.*, f.title AS form_title, (SELECT COUNT(*) FROM cms_form_submission_files sf WHERE sf.submission_id = s.id) AS file_count FROM cms_form_submissions s LEFT JOIN cms_form_forms f ON f.id = s.form_id WHERE 1=1 AND s.status <> 'trash' ORDER BY s.created_at DESC, s.id DESC LIMIT 25 OFFSET 0", 's', true],
+        ['Admin-Übersicht: aktive Benutzer (DashboardService)', "SELECT COUNT(*) FROM cms_users WHERE status = 'active'", 'cms_users', false],
+        ['Admin-Übersicht: heute angemeldet', 'SELECT COUNT(*) FROM cms_users WHERE last_login >= CURDATE() AND last_login < CURDATE() + INTERVAL 1 DAY', 'cms_users', false],
+        ['Admin-Übersicht: heute registriert', 'SELECT COUNT(*) FROM cms_users WHERE created_at >= CURDATE() AND created_at < CURDATE() + INTERVAL 1 DAY', 'cms_users', false],
+        ['Admin-Übersicht: neu in 30 Tagen', 'SELECT COUNT(*) FROM cms_users WHERE created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)', 'cms_users', false],
+    ];
+    $pdo = sitePdo($dbName);
+    $pdo->exec('DROP TABLE IF EXISTS cms_perf_users_x20');
+    $pdo->exec('CREATE TABLE cms_perf_users_x20 LIKE cms_users');
+    $pdo->exec('INSERT INTO cms_perf_users_x20 SELECT * FROM cms_users');
+    $pdo->exec("INSERT INTO cms_perf_users_x20 (username, email, password, display_name, role, status, created_at)
+        SELECT CONCAT('x', u.id, '_', n.n), CONCAT('x', u.id, '_', n.n, '@example.test'), u.password, u.display_name, u.role, u.status, u.created_at - INTERVAL n.n DAY
+        FROM cms_users u CROSS JOIN (SELECT id AS n FROM cms_users ORDER BY id LIMIT 19) n");
+    $pdo->query('ANALYZE TABLE cms_posts, cms_users, cms_form_submissions, cms_perf_users_x20')->fetchAll();
+    $mysql = !str_contains((string) $pdo->query('SELECT VERSION()')->fetchColumn(), 'MariaDB');
+    foreach ($checks as [$label, $sql, $alias, $sorted]) {
+        // MySQL 8.0 verbindet die Formulareingänge mit den zwei Formularen der Testinstallation per Hash-Join und sortiert danach
+        // (Kostenwahl bei zwei Formularen); auf MySQL nur als Hinweis, offen im AP-12-Bericht (12.2).
+        if ($mysql && str_starts_with($label, 'Admin: Formulareingänge')) {
+            $plan = $pdo->query('EXPLAIN ' . $sql)->fetchAll(\PDO::FETCH_ASSOC);
+            T::info($label . ' (MySQL): ' . (string) json_encode(array_map(static fn (array $r): string => $r['table'] . ':' . $r['type'] . ':' . ($r['key'] ?? '-'), $plan)));
+            continue;
+        }
+        $plan = $pdo->query('EXPLAIN ' . $sql)->fetchAll(\PDO::FETCH_ASSOC);
+        $row = array_values(array_filter($plan, static fn (array $r): bool => ($r['table'] ?? '') === $alias))[0] ?? [];
+        $detail = json_encode($plan, JSON_UNESCAPED_UNICODE);
+        T::check(($row['type'] ?? 'ALL') !== 'ALL' && ($row['key'] ?? null) !== null, $label . ': über einen Index (' . ($row['type'] ?? '?') . ', ' . ($row['key'] ?? 'kein Index') . ')', (string) $detail);
+        if ($sorted) {
+            T::check(!str_contains((string) ($row['Extra'] ?? ''), 'filesort'), $label . ': Reihenfolge aus dem Index, keine Sortierung', (string) $detail);
+        }
+    }
+    $pdo->exec('DROP TABLE cms_perf_users_x20');
+    // Die Anweisungen oben müssen die des Codes bleiben (sonst prüft der Test etwas anderes).
+    $root = dirname(__DIR__, 2) . '/CMS';
+    T::check(str_contains((string) file_get_contents($root . '/themes/cms-default/home.php'), 'ORDER BY p.views DESC'), 'home.php sortiert „Beliebt“ nach p.views');
+    T::check(str_contains((string) file_get_contents($root . '/core/Services/DashboardService.php'), 'WHERE last_login >= CURDATE() AND last_login < CURDATE() + INTERVAL 1 DAY'), 'DashboardService zählt „heute“ als Bereich (kein DATE() auf der Spalte)');
 });
 
 // AP-12.8: Lighthouse mobil gegen dieselbe Installation (nur mit node, Playwright, Lighthouse und chrome-launcher, sonst Hinweis).

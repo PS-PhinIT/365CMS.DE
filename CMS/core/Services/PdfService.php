@@ -29,6 +29,17 @@ final class PdfService
     /** Audit 4.2.0 (AP-12.6): gleichzeitige PDF-Erzeugungen je Installation (acquireRenderSlot()). */
     public const RENDER_SLOTS = 2;
 
+    /**
+     * AP-12 TMP-AP12-14: größter Inhalt (HTML in Byte) für die öffentliche PDF-Ansicht. Dompdf wächst stärker als linear
+     * (gemessen 13.12.2026: 140 KB 1,4 s und 54 MB, 300 KB 3,8 s und 86 MB, 600 KB 9,4 s und 150 MB, 1,2 MB 31 s und 284 MB);
+     * ohne Grenze hielt ein sehr langer Beitrag einen der beiden Plätze eine halbe Minute und lief in memory_limit.
+     */
+    public const MAX_PUBLIC_HTML_BYTES = 307200;
+
+    /** AP-12 TMP-AP12-14: Lebensdauer und Höchstzahl erzeugter PDFs unter `cache/pdf/` (cachedPublicPdf()). */
+    public const CACHE_TTL = 86400;
+    public const CACHE_MAX_FILES = 200;
+
     /** Standard-Papierformat */
     private string $paperSize = 'A4';
 
@@ -112,6 +123,76 @@ final class PdfService
             flock($slot, LOCK_UN);
             fclose($slot);
         }
+    }
+
+    /**
+     * AP-12 TMP-AP12-14: Schlüssel eines erzeugten PDFs aus Titel, Inhalt und Stand dieser Datei (Vorlage, CSS). Eine Änderung
+     * am Beitrag ergibt einen neuen Schlüssel; der alte Eintrag läuft nach CACHE_TTL ab.
+     */
+    public function publicCacheKey(string $title, string $htmlContent): string
+    {
+        return hash('sha256', $title . "\0" . $htmlContent . "\0" . (string) @filemtime(__FILE__) . "\0" . $this->paperSize . $this->orientation);
+    }
+
+    /** Erzeugtes PDF zum Schlüssel, wenn vorhanden und jünger als CACHE_TTL; sonst null. */
+    public function cachedPublicPdf(string $key): ?string
+    {
+        $file = $this->cacheDir() . $key . '.pdf';
+        if (!preg_match('/^[a-f0-9]{64}$/', $key) || !is_file($file) || (int) @filemtime($file) < time() - self::CACHE_TTL) {
+            return null;
+        }
+        $pdf = @file_get_contents($file);
+
+        return is_string($pdf) && str_starts_with($pdf, '%PDF-') ? $pdf : null;
+    }
+
+    /**
+     * Legt ein erzeugtes PDF ab (atomar über eine temporäre Datei) und hält den Ordner bei CACHE_MAX_FILES Dateien: abgelaufene
+     * und die ältesten darüber hinaus werden gelöscht.
+     */
+    public function storePublicPdf(string $key, string $pdf): void
+    {
+        $dir = $this->cacheDir();
+        if (!preg_match('/^[a-f0-9]{64}$/', $key) || $pdf === '' || (!is_dir($dir) && !@mkdir($dir, 0750, true) && !is_dir($dir))) {
+            return;
+        }
+        $tmp = $dir . $key . '.' . bin2hex(random_bytes(4)) . '.tmp';
+        if (@file_put_contents($tmp, $pdf, LOCK_EX) === false || !@rename($tmp, $dir . $key . '.pdf')) {
+            @unlink($tmp);
+
+            return;
+        }
+        $files = glob($dir . '*.pdf') ?: [];
+        $ages = [];
+        foreach ($files as $file) {
+            $ages[$file] = (int) @filemtime($file);
+        }
+        asort($ages);
+        $excess = count($ages) - self::CACHE_MAX_FILES;
+        foreach ($ages as $file => $mtime) {
+            if ($excess > 0 || $mtime < time() - self::CACHE_TTL) {
+                @unlink($file);
+                $excess--;
+            }
+        }
+    }
+
+    /** Sendet ein fertiges PDF als Download (gleiche Kopfzeilen für erzeugte und zwischengespeicherte PDFs). */
+    public function sendPdf(string $pdf, string $filename): void
+    {
+        $filename = preg_replace('/[^a-zA-Z0-9_.\-]/', '_', $filename) ?? 'document.pdf';
+        if (!headers_sent()) {
+            header('Content-Type: application/pdf');
+            header('Cache-Control: private, max-age=0, must-revalidate');
+            header('Content-Disposition: attachment; filename="' . $filename . '"');
+            header('Content-Length: ' . strlen($pdf));
+        }
+        echo $pdf;
+    }
+
+    private function cacheDir(): string
+    {
+        return (defined('ABSPATH') ? ABSPATH : sys_get_temp_dir() . '/') . 'cache/pdf/';
     }
 
     /**

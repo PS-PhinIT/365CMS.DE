@@ -58,6 +58,7 @@ foreach ($roots as $root) {
             $fail("$slug: footer.php löst body_end nicht vor </body> aus.");
         }
 
+        $definitions = [];
         $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS));
         foreach ($files as $file) {
             $path = (string) $file;
@@ -74,6 +75,16 @@ foreach ($roots as $root) {
             $code = $read($path);
 
             if ($ext === 'php') {
+                // AP-13.5 (Nachtrag 13.12.2026): Funktionen ohne function_exists()-Schutz je Name in nur einer Datei. Zwei ungeschützte
+                // Definitionen können nie zusammen geladen werden (Fatal); cms-default/includes/theme-*.php wiederholte so 843 Zeilen
+                // aus functions.php und wurde nirgends eingebunden.
+                if (preg_match_all('/^function\s+([A-Za-z0-9_]+)\s*\(/m', $code, $defs) > 0) {
+                    foreach ($defs[1] as $name) {
+                        if (!str_contains($code, "function_exists('" . $name . "')")) {
+                            $definitions[strtolower($name)][] = $relative;
+                        }
+                    }
+                }
                 // Rahmen: Der Core rendert header/footer; nur error.php (Fatal-Handler) bindet selbst ein.
                 if (!str_contains($relative, '/') && !in_array($relative, ['functions.php', 'header.php', 'footer.php', 'error.php'], true)
                     && preg_match('/^\s*(?:<\?php\s+)?get_(?:header|footer)\(\)\s*;/m', $code) === 1) {
@@ -108,6 +119,12 @@ foreach ($roots as $root) {
             }
             if ($ext === 'js' && preg_match('/\beval\s*\(|new\s+Function\s*\(/', $code) === 1) {
                 $fail("$slug/$relative: eval()/new Function() ist unter der CSP blockiert.");
+            }
+        }
+
+        foreach ($definitions as $name => $where) {
+            if (count($where) > 1) {
+                $fail("$slug: Funktion $name() ungeschützt mehrfach definiert (" . implode(', ', $where) . '); eine der Dateien wird nie geladen oder endet im Fatal.');
             }
         }
 

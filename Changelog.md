@@ -138,10 +138,11 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.13** | 🔵 docs | 42X-15 Hooks | Inventar der 37 neuen 4.2-Hooks, Auslösung nach dem Commit gemessen (2788 Auslösungen, keine in einer Transaktion); Doku von `topic_restored`, `topic_deleted` (`purged`) und `subscription_changed` an den Code angeglichen ([Nachweis](DOC_PLAN/v4.2.X/nachweise/42X-15-2026-12-08.md)) |
 | **4.2.13** | 🟢 feat | Einstellungen | Kontaktangaben mit Oberfläche unter Einstellungen › Allgemein; Customizer-Felder für Footer-Menübereich und Newsletter-Widget, Knowledgebase-Schalter für strukturierte Daten; Hub-Optionen dokumentiert ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-13-2026-11-23.md), INFO-2 bis INFO-4) |
 | **4.2.13** | ⬜ chore | cms-importer | Ungenutzte Option `allow_export_excel` entfernt, Version 3.1.1 ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-13-2026-11-23.md), 13.3) |
+| **4.2.13** | ⬜ chore | Theme | Nie eingebundene Hilfsdateien `cms-default/includes` entfernt; Theme-Vertrag prüft doppelt definierte Funktionen ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-13-2026-11-23.md), TMP-AP13-5) |
 
 ---
 
-### v4.2.12 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-12)
+### v4.2.12 — in Entwicklung (Stand 13.12.2026) - Patch Release (Audit AP-12)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
@@ -163,10 +164,16 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.12** | 🔴 fix | Cache | Datei-Cache schreibt atomar, keine falschen HMAC-Alarme unter Last ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-12-2026-11-23.md), TMP-AP12-13) |
 | **4.2.12** | 🛡️ security | PDF | Öffentliche PDF-Ansicht auf zwei gleichzeitige Erzeugungen begrenzt, sonst 503 mit `Retry-After` ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-12-2026-11-23.md), TMP-AP12-14) |
 | **4.2.12** | 🔎 audit | Tests | Neue Suite `core-performance`: Abfragebudgets je Seite, N+1-Grenze und „keine Schema-Arbeit je Anfrage“ für 30 Seiten außerhalb der Community, auf MariaDB 10.11 und MySQL 8.0 mit gleichen Abfragezahlen ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-12-2026-11-23.md)) |
+| **4.2.12** | 🟠 perf | Datenbank | Indizes für Startseite „Beliebt“, Admin-Beitrags-, Benutzer- und Formularlisten und Benutzerzähler; „heute“ als Bereich statt `DATE()` ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-12-2026-11-23.md), TMP-AP12-15) |
+| **4.2.12** | 🟠 perf | Core | Versionsstände aus dem Options-Cache, Newsletter-Tabellenprüfung einmal je Codestand: 3 bis 4 Abfragen weniger je Seite, 10 im Adminbereich ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-12-2026-11-23.md), TMP-AP12-16) |
+| **4.2.12** | 🛡️ security | PDF | Öffentliche PDF-Ansicht: Inhalte über 300 KB ohne Dompdf, erzeugte PDFs aus `cache/pdf` ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-12-2026-11-23.md), TMP-AP12-14) |
+| **4.2.12** | 🛡️ security | Backup | `emailDatabaseBackup()` entfernt (unverschlüsselter Dump per Mail, Sicherung bei aktiver Warteschlange vor dem Versand gelöscht) ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-12-2026-11-23.md), TMP-AP12-17) |
+| **4.2.12** | 🔴 fix | Webhooks | Zustellung wird vor dem Senden übernommen; „Test senden“ und Cron senden nicht mehr doppelt ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-12-2026-11-23.md), TMP-AP12-18) |
+| **4.2.12** | 🔴 fix | Mail | Wartezeit der Mail-Warteschlange verdoppelt sich je Versuch (höchstens ein Tag) ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-12-2026-11-23.md), INFO-5) |
 
 ---
 
-### v4.2.11 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-11)
+### v4.2.11 — in Entwicklung (Stand 13.12.2026) - Patch Release (Audit AP-11)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
@@ -184,6 +191,10 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.11** | 🛡️ security | Community | Das Bearbeitungsformular zeigt Moderatoren keine Zitate aus Foren mehr, die sie nicht lesen dürfen; solche Beiträge bearbeiten nur Autor und Leseberechtigte ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-11-2026-11-23.md), TMP-AP11-4) |
 | **4.2.11** | 🔎 audit | Community | Rechte-Matrix (9 Rollen, rund 280 Adressen, JSON-API), Zeit- und Längenvergleich, Parallelzugriffe, Zähler, Modul aus und zwei gleichzeitige Zustell-Läufe gegen MariaDB geprüft; sieben Hinweise ohne Datenrisiko ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-11-2026-11-23.md)) |
 | **4.2.11** | 🔎 audit | Community | Lasttest `community-load` nach TMP-AP10-5/-6 auf MariaDB 10.11 und MySQL 8.0 je 360/360 grün; Suite an zweistufige Listen und `FORCE INDEX (PRIMARY)` der LIKE-Fenster angepasst ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-11-2026-11-23.md)) |
+| **4.2.11** | 🟠 perf | Community | Admin-Übersicht liest die Forenzähler statt alle Beiträge zu zählen (rund 494.000 → 1.500 Lesezugriffe bei 500.000 Beiträgen) ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-11-2026-11-23.md), TMP-AP11-5) |
+| **4.2.11** | 🟠 perf | Community | Moderationsansicht lädt nicht veröffentlichte Beiträge einer Seite in einer Sammelabfrage statt einzeln ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-11-2026-11-23.md), TMP-AP11-6) |
+| **4.2.11** | 🔴 fix | Community | Mittlere Seiten von Themen mit mehr als 10.000 Beiträgen antworten wieder statt mit 404 (schrittweise Position über den Index) ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-11-2026-11-23.md), TMP-AP11-7) |
+| **4.2.11** | 🔴 fix | Community | Forum-Abos mailen wieder nach einem Seitenbesuch: `touchSeen()` angebunden, höchstens ein Schreibzugriff je 5 Minuten und Mitglied ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-11-2026-11-23.md), INFO-5) |
 
 ---
 

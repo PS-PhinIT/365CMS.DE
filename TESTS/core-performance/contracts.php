@@ -327,9 +327,68 @@ T::run('Öffentliche PDF-Ansicht: höchstens zwei Erzeugungen gleichzeitig (AP-1
     $pdf->releaseRenderSlot($third);
 
     $router = (string) file_get_contents($cmsRoot . 'core/Router.php');
-    $method = substr($router, (int) strpos($router, 'public function streamContentAsPdf('), 2000);
+    $method = substr($router, (int) strpos($router, 'public function streamContentAsPdf('), 4000);
     $acquire = strpos($method, '$slot = $pdf->acquireRenderSlot();');
-    T::check($acquire !== false && $acquire < (int) strpos($method, '$pdf->streamFromHtml('), 'Router holt den Platz vor Dompdf');
+    T::check($acquire !== false && $acquire < (int) strpos($method, '$pdf->generateFromHtml('), 'Router holt den Platz vor Dompdf');
     T::check(str_contains($method, 'http_response_code(503);') && str_contains($method, "header('Retry-After: 10');"), 'ohne Platz: 503 mit Retry-After');
     T::check(preg_match('/finally \{\s*\$pdf->releaseRenderSlot\(\$slot\);/', $method) === 1, 'Platz wird auch bei einem Fehler freigegeben');
+});
+
+T::run('Öffentliche PDF-Ansicht: Längengrenze und Zwischenspeicher für erzeugte PDFs (AP-12, TMP-AP12-14)', static function () use ($cmsRoot, $contractRoot): void {
+    // Dompdf wie im CMS (vendor/dompdf unter ABSPATH); ohne Dompdf nur Hinweis.
+    if (!is_dir($contractRoot . 'vendor')) {
+        @symlink(rtrim($cmsRoot, '/') . '/vendor', $contractRoot . 'vendor');
+    }
+    $pdf = \CMS\Services\PdfService::getInstance();
+    if (!$pdf->isAvailable()) {
+        T::info('übersprungen: Dompdf nicht gefunden (CMS/vendor/dompdf)');
+
+        return;
+    }
+    $router = (new \ReflectionClass(\CMS\Router::class))->newInstanceWithoutConstructor();
+    $call = static function (string $content) use ($router): array {
+        // Kopfzeilen und Status gehen in der CLI nach der Ausgabe des Testlaufs nicht mehr; geprüft wird der Inhalt.
+        set_error_handler(static fn (int $no, string $message): bool => str_contains($message, 'headers already sent'), E_WARNING);
+        ob_start();
+        $started = microtime(true);
+        try {
+            $router->streamContentAsPdf('Langer Beitrag', $content, null);
+        } finally {
+            $out = (string) ob_get_clean();
+            restore_error_handler();
+        }
+
+        return [$out, microtime(true) - $started];
+    };
+    $cacheDir = $contractRoot . 'cache/pdf/';
+    $body = '<h2>Abschnitt</h2><p>' . str_repeat('Lorem ipsum dolor sit amet, consetetur sadipscing elitr. ', 20) . '</p>';
+
+    // 1. Über der Grenze: kein Dompdf-Lauf (vorher: rund 30 s und 280 MB für 1,2 MB HTML), Hinweis statt PDF.
+    [$out, $seconds] = $call(str_repeat($body, intdiv(\CMS\Services\PdfService::MAX_PUBLIC_HTML_BYTES, strlen($body)) + 2));
+    T::check(str_contains($out, 'zu lang') && !str_starts_with($out, '%PDF-') && $seconds < 1.0, sprintf('Inhalt über %d KB: Hinweis statt PDF, ohne Dompdf (%.2f s)', intdiv(\CMS\Services\PdfService::MAX_PUBLIC_HTML_BYTES, 1024), $seconds));
+    T::same([], glob($cacheDir . '*.pdf') ?: [], 'über der Grenze: nichts abgelegt');
+
+    // 2. Erster Aufruf erzeugt und legt ab; der zweite kommt aus cache/pdf, auch wenn beide Plätze belegt sind (ohne Dompdf).
+    [$first] = $call(str_repeat($body, 5));
+    T::check(str_starts_with($first, '%PDF-'), 'erster Aufruf: PDF erzeugt');
+    T::same(1, count(glob($cacheDir . '*.pdf') ?: []), 'erster Aufruf: ein PDF unter cache/pdf abgelegt');
+    $a = $pdf->acquireRenderSlot();
+    $b = $pdf->acquireRenderSlot();
+    try {
+        [$second] = $call(str_repeat($body, 5));
+        [$changed] = $call(str_repeat($body, 6));
+    } finally {
+        $pdf->releaseRenderSlot($a);
+        $pdf->releaseRenderSlot($b);
+    }
+    T::same($first, $second, 'zweiter Aufruf bei belegten Plätzen: dasselbe PDF aus dem Zwischenspeicher (vorher: 503 „ausgelastet“)');
+    T::check(str_contains($changed, 'ausgelastet'), 'geänderter Inhalt: neuer Schlüssel, braucht wieder einen Platz (hier 503)');
+
+    // 3. Abgelaufene Einträge zählen nicht und werden beim nächsten Ablegen entfernt.
+    $key = $pdf->publicCacheKey('Langer Beitrag', str_repeat($body, 5));
+    touch($cacheDir . $key . '.pdf', time() - \CMS\Services\PdfService::CACHE_TTL - 10);
+    T::same(null, $pdf->cachedPublicPdf($key), 'älter als CACHE_TTL: nicht mehr verwendet');
+    $pdf->storePublicPdf(str_repeat('a', 64), '%PDF-1.4 test');
+    T::check(!is_file($cacheDir . $key . '.pdf'), 'abgelaufener Eintrag beim nächsten Ablegen gelöscht');
+    T::same(null, $pdf->cachedPublicPdf('../' . str_repeat('a', 61)), 'Schlüssel nur aus 64 Hex-Zeichen (kein Pfad)');
 });

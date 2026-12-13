@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace CMS\Services\Knowledgebase\Database;
 
 use CMS\Database;
+use CMS\Services\OptionStore;
 use CMS\Services\Knowledgebase\Service\SectionContent;
 use CMS\Services\Knowledgebase\Support\ContentSections;
 use CMS\Services\Knowledgebase\Support\Defaults;
@@ -25,6 +26,7 @@ if (!defined('ABSPATH')) {
 final class Installer
 {
     public const SCHEMA_VERSION = '4.0.0';
+    public const VERSION_OPTION = 'cms_knowledgebase_version';
 
     private static ?self $instance = null;
 
@@ -61,8 +63,16 @@ final class Installer
 
     public function maybeUpgrade(): void
     {
-        $currentVersion = $this->getStoredVersion();
+        // Der Stand gehört zu den Werten, die jede Anfrage liest: aus dem Options-Cache (autoload = 1, keine eigene Abfrage).
+        // Bestand vor 4.2.12 hat autoload = 0 und kostete je Anfrage eine Abfrage; einmal neu gespeichert entfällt sie (AP-12 INFO-12).
+        $store = OptionStore::getInstance();
+        $lazy = $store->isLazy(self::VERSION_OPTION);
+        $currentVersion = (string) ($store->get(self::VERSION_OPTION) ?? '');
         if ($currentVersion === self::SCHEMA_VERSION) {
+            if ($lazy) {
+                $this->storeVersion();
+            }
+
             return;
         }
 
@@ -210,22 +220,11 @@ final class Installer
         $db = Database::instance();
         $settingsTable = $db->getPrefix() . 'settings';
         $stmt = $db->prepare("INSERT INTO {$settingsTable} (option_name, option_value, autoload)
-            VALUES (:option_name, :option_value, 0)
-            ON DUPLICATE KEY UPDATE option_value = VALUES(option_value)");
+            VALUES (:option_name, :option_value, 1)
+            ON DUPLICATE KEY UPDATE option_value = VALUES(option_value), autoload = 1");
         $stmt->execute([
-            'option_name' => 'cms_knowledgebase_version',
+            'option_name' => self::VERSION_OPTION,
             'option_value' => self::SCHEMA_VERSION,
         ]);
-    }
-
-    private function getStoredVersion(): string
-    {
-        $db = Database::instance();
-        $settingsTable = $db->getPrefix() . 'settings';
-        $stmt = $db->prepare("SELECT option_value FROM {$settingsTable} WHERE option_name = ? LIMIT 1");
-        $stmt->execute(['cms_knowledgebase_version']);
-        $value = $stmt->fetchColumn();
-
-        return is_string($value) ? $value : '';
     }
 }

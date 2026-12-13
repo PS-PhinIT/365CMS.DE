@@ -236,13 +236,14 @@ class DashboardService {
         $active = (int)$this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}users WHERE status = 'active'");
         $inactive = (int)$this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}users WHERE status = 'inactive'");
         
-        // Benutzer, die heute eingeloggt waren
+        // Benutzer, die heute eingeloggt waren. Bereich statt DATE(spalte) = CURDATE(): gleiche Menge, aber über den Index
+        // (idx_users_last_login, idx_users_created; AP-12.2), DATE() auf der Spalte las jede Zeile.
         $active_today = (int)$this->db->get_var(
-            "SELECT COUNT(*) FROM {$this->prefix}users WHERE DATE(last_login) = CURDATE()"
+            "SELECT COUNT(*) FROM {$this->prefix}users WHERE last_login >= CURDATE() AND last_login < CURDATE() + INTERVAL 1 DAY"
         );
         
         $new_today = (int)$this->db->get_var(
-            "SELECT COUNT(*) FROM {$this->prefix}users WHERE DATE(created_at) = CURDATE()"
+            "SELECT COUNT(*) FROM {$this->prefix}users WHERE created_at >= CURDATE() AND created_at < CURDATE() + INTERVAL 1 DAY"
         );
         $new_this_week = (int)$this->db->get_var(
             "SELECT COUNT(*) FROM {$this->prefix}users WHERE created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)"
@@ -430,7 +431,7 @@ class DashboardService {
             ) ?: 0;
             
             $total_sessions_today = (int)$this->db->get_var(
-                "SELECT COUNT(*) FROM {$sessionsTable} WHERE DATE(last_activity) = CURDATE()"
+                "SELECT COUNT(*) FROM {$sessionsTable} WHERE last_activity >= CURDATE() AND last_activity < CURDATE() + INTERVAL 1 DAY"
             ) ?: 0;
 
             $avg_session_duration = 0;
@@ -438,7 +439,7 @@ class DashboardService {
                 $avg_session_duration = $this->db->get_var(
                     "SELECT AVG(TIMESTAMPDIFF(SECOND, created_at, last_activity)) 
                      FROM {$sessionsTable} 
-                     WHERE DATE(created_at) = CURDATE()
+                     WHERE created_at >= CURDATE() AND created_at < CURDATE() + INTERVAL 1 DAY
                      AND last_activity > created_at"
                 ) ?: 0;
             }

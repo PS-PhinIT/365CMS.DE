@@ -152,3 +152,17 @@ T::run('AP-12 / 12.7: Mail-Queue bricht den Batch ab, wenn der Mail-Server nicht
         $mailRef->setValue(null, $previousMailer);
     }
 });
+
+T::run('AP-12 INFO-5: Wartezeit nach vorübergehenden Fehlern verdoppelt sich je Versuch (Obergrenze ein Tag)', static function (): void {
+    $queue = (new ReflectionClass(\CMS\Services\MailQueueService::class))->newInstanceWithoutConstructor();
+    $delay = static fn (array $result, int $attempt, array $config = ['retry_delay_seconds' => 300, 'throttle_delay_seconds' => 900]): int
+        => (int) (new ReflectionMethod($queue, 'resolveRetryDelay'))->invoke($queue, $result, $config, $attempt);
+    $temporary = ['error_category' => 'network'];
+    // Vorher: 300 s bei jedem Versuch; ein Ausfall von 20 Minuten verbrauchte die fünf Standardversuche.
+    T::same([300, 600, 1200, 2400], array_map(static fn (int $n): int => $delay($temporary, $n), [1, 2, 3, 4]), 'Versuche 1 bis 4: 300, 600, 1.200, 2.400 s');
+    T::same(86400, $delay($temporary, 20, ['retry_delay_seconds' => 3600]), 'Obergrenze ein Tag (Grundwert 1 h, 20. Versuch)');
+    T::same(900, $delay(['error_category' => 'throttle'], 4), 'Drosselung des Anbieters: feste Wartezeit (throttle_delay_seconds)');
+    T::same(120, $delay(['error_category' => 'temporary', 'recommended_delay' => 120], 4), 'vom Mailer empfohlene Wartezeit hat Vorrang');
+    T::same(60, $delay($temporary, 1, ['retry_delay_seconds' => 10]), 'Mindestens 60 s');
+});
+

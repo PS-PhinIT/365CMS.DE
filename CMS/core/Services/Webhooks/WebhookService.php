@@ -51,6 +51,11 @@ final class WebhookService
     public const USER_AGENT = '365CMS-Webhooks/1.0';
     /** Release-Prüfung 4.1.0 (PERF, batch:4): höchstens so viele Sekunden Zustellung je Cron-Lauf. */
     public const DELIVER_TIME_BUDGET_SECONDS = 20.0;
+    /**
+     * AP-12 INFO-9: Eine Zustellung wird vor dem Senden übernommen (bedingtes UPDATE auf next_attempt_at). Bricht der Prozess
+     * während des Sendens ab, ist sie nach dieser Frist wieder fällig; sonst setzt das Ergebnis den nächsten Termin.
+     */
+    public const CLAIM_SECONDS = 300;
 
     private static ?self $instance = null;
 
@@ -339,6 +344,9 @@ final class WebhookService
                 continue;
             }
             $outcome = $this->deliver((int) $row->id);
+            if ($outcome === 'skipped') {
+                continue;
+            }
             $result[$outcome] = ($result[$outcome] ?? 0) + 1;
             if ($outcome !== 'delivered' && !$this->isEndpointActive($endpointId)) {
                 $disabledEndpoints[$endpointId] = true;
@@ -364,10 +372,21 @@ final class WebhookService
     }
 
     /**
-     * Eine Zustellung senden; Ergebnis: delivered | failed (erneuter Versuch geplant) | dead (aufgegeben).
+     * Eine Zustellung senden; Ergebnis: delivered | failed (erneuter Versuch geplant) | dead (aufgegeben) | skipped (nicht
+     * fällig oder von einem anderen Lauf übernommen).
      */
     public function deliver(int $deliveryId): string
     {
+        // AP-12 INFO-9: übernehmen, bevor gesendet wird. Vorher lasen „Test senden“ im Adminbereich und ein gleichzeitiger
+        // Cron-Lauf dieselbe ausstehende Zustellung und sendeten sie beide (praktisch nachgestellt in TESTS/webhooks).
+        $now = $this->now();
+        $claimed = $this->db->execute(
+            "UPDATE {$this->prefix}webhook_deliveries SET next_attempt_at = ? WHERE id = ? AND status = 'pending' AND next_attempt_at IS NOT NULL AND next_attempt_at <= ?",
+            [date('Y-m-d H:i:s', ($this->clock)() + self::CLAIM_SECONDS), $deliveryId, $now]
+        )->rowCount();
+        if ($claimed !== 1) {
+            return 'skipped';
+        }
         $delivery = $this->db->get_row("SELECT * FROM {$this->prefix}webhook_deliveries WHERE id = ? LIMIT 1", [$deliveryId]);
         $endpoint = $delivery !== null ? $this->db->get_row("SELECT * FROM {$this->prefix}webhook_endpoints WHERE id = ? LIMIT 1", [(int) $delivery->endpoint_id]) : null;
         if ($delivery === null || $endpoint === null) {

@@ -186,6 +186,62 @@ T::run('cursorForPage hinter POSITION_MAX (42X-02-B1)', static function (): void
     T::same($lastPage, $posts->pageOf($topic, (int) $published[$total - 1]), 'Dauerlink des letzten Beitrags zeigt auf die letzte Seite');
 });
 
+T::run('Themen über 2 × POSITION_MAX Beiträge: jede Position erreichbar, Mitte schrittweise ohne OFFSET (42X-02, Rest B1)', static function (): void {
+    // Vor 4.2.12 lieferte idAtPosition() für Positionen, die mehr als POSITION_MAX vom Anfang und vom Ende entfernt sind, null: Die
+    // mittleren Seiten eines Themas mit über 10.000 Beiträgen antworteten 404, ebenso Dauerlinks und „ungelesen“ dorthin.
+    $db = CommunityTestDatabase::create();
+    $forum = $db->forum();
+    $topic = $db->topic(['forum' => $forum]);
+    $max = PostRepository::POSITION_MAX;
+    $insert = static function (int $count, string $status) use ($db, $forum, $topic): void {
+        $db->getPdo()->exec(
+            'WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ' . $count . ') '
+            . 'INSERT INTO cms_community_posts (topic_id, forum_id, user_id, is_first_post, status, body, created_at, updated_at) '
+            . "SELECT {$topic}, {$forum}, NULL, 0, '{$status}', 'Beitrag', '2026-12-01 10:00:00', '2026-12-01 10:00:00' FROM n"
+        );
+    };
+    $insert($max + 2300, 'published');
+    $insert(5, 'hidden');                    // nicht veröffentlicht: zählen nicht mit
+    $insert($max + 2300, 'published');
+    $insert(17, 'deleted');
+    $insert($max + 1234, 'published');
+    $published = array_map('intval', $db->getPdo()->query("SELECT id FROM cms_community_posts WHERE topic_id = {$topic} AND status = 'published' ORDER BY id")->fetchAll(\PDO::FETCH_COLUMN));
+    $total = count($published);
+    $repo = new PostRepository($db);
+    $allow = static fn (?int $user, string $action, array $ctx): AccessDecision => AccessDecision::allow();
+    $posts = new PostService($db, Settings::fromArray(['posts_per_page' => 25]), static fn (): int => 1800000000, $allow);
+    T::check($total > 3 * $max, 'Vorbedingung: ' . $total . ' veröffentlichte Beiträge');
+
+    $wrong = [];
+    foreach ([1, $max, $max + 1, $max + 2, intdiv($total, 2) - 1, intdiv($total, 2), intdiv($total, 2) + 1, 2 * $max, 2 * $max + 1, $total - $max, $total - $max - 1, $total - $max + 1, $total - 1, $total] as $position) {
+        $got = $repo->idAtPosition($topic, $position);
+        if ($got !== $published[$position - 1]) {
+            $wrong[] = $position . ' => ' . var_export($got, true) . ' statt ' . $published[$position - 1];
+        }
+    }
+    T::same([], $wrong, 'Positionen am Anfang, in der Mitte und am Ende aufgelöst (vorher null in der Mitte)');
+    T::same(null, $repo->idAtPosition($topic, $total + 1), 'hinter dem Ende: null');
+
+    // Seite in der Mitte: Cursor, Inhalt und Dauerlink; das SQL der Schritte nutzt den Schlüssel, nie OFFSET.
+    $middlePage = intdiv(intdiv($total, 2), 25);
+    $before = count($db->log);
+    $cursor = $posts->cursorForPage($topic, $middlePage);
+    $sql = array_slice($db->log, $before);
+    T::same($published[($middlePage - 1) * 25 - 1], $cursor, 'Seite ' . $middlePage . ' (Mitte) hat einen Cursor');
+    T::check(!preg_match('/\bOFFSET\b/i', implode(' ', $sql)), 'kein OFFSET in den Schritten');
+    T::check(count($sql) <= 2 + (int) ceil(($total / 2) / $max), 'Schritte begrenzt: ' . count($sql) . ' Abfragen');
+    $page = $posts->listPage(null, $topic, $cursor);
+    $ids = array_map(static fn (array $i): int => (int) $i['id'], array_values(array_filter($page['items'] ?? [], static fn (array $i): bool => $i['status'] === 'published')));
+    T::same(array_slice($published, ($middlePage - 1) * 25, 25), $ids, 'Seite in der Mitte zeigt ihre 25 Beiträge');
+    $target = $published[intdiv($total, 2)];
+    T::same(intdiv(intdiv($total, 2), 25) + 1, $posts->pageOf($topic, $target), 'Dauerlink in die Mitte zeigt auf eine auflösbare Seite');
+    T::check($posts->cursorForPage($topic, $posts->pageOf($topic, $target)) !== null, 'diese Seite hat einen Cursor');
+
+    // Obergrenze der Schritte: weiter als POSITION_MAX × POSITION_STEPS_MAX vom näheren Ende liefert null statt eines unbegrenzten Laufs.
+    $walk = new ReflectionMethod(PostRepository::class, 'walkToPosition');
+    T::same(null, $walk->invoke($repo, $topic, $max * PostRepository::POSITION_STEPS_MAX + 1, true), 'mehr als POSITION_STEPS_MAX Schritte: null');
+});
+
 T::run('Globale Listen', static function (): void {
     $db = CommunityTestDatabase::create();
     $f1 = $db->forum();

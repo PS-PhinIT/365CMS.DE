@@ -111,6 +111,18 @@ final class OptionStore
     }
 
     /**
+     * true, wenn die Option existiert, aber mit `autoload = 0` gespeichert ist (ihr Wert kostet je Anfrage eine eigene Abfrage).
+     * Vor get() fragen: Ein geladener Wert gilt danach nicht mehr als ausstehend. Versionsstände, die jede Anfrage liest,
+     * heben so einmalig ihr autoload an (AP-12 INFO-12).
+     */
+    public function isLazy(string $name): bool
+    {
+        $this->loadAutoload();
+
+        return isset($this->lazy[$name]);
+    }
+
+    /**
      * Verwirft den Cache (nach Schreibzugriffen auf `settings`).
      */
     public function flush(): void
