@@ -47,6 +47,11 @@ class MediaService {
 
     private static array $instances = [];
     private const ATOMIC_FILE_MODE = 0640;
+    /**
+     * uploads/.htaccess liest der Webserver selbst. Unter Apache mit PHP-FPM läuft PHP oft unter einem anderen
+     * Benutzer als Apache; mit 0640 verweigert Apache dann jede Datei unter uploads/ (403, AH00529).
+     */
+    private const UPLOADS_HTACCESS_MODE = 0644;
     private const PUBLIC_MEDIA_FILE_MODE = 0644;
     private const PRIVATE_MEDIA_FILE_MODE = 0640;
 
@@ -1027,7 +1032,9 @@ class MediaService {
             . "    <IfModule mod_headers.c>\n"
             . "        Header always unset Content-Disposition\n"
             . "        Header always set Content-Disposition \"inline\"\n"
-            . "        Header always set Cache-Control \"" . $cacheHeader . "\"\n"
+            // `Header set` (nicht `always`): ersetzt den Wert der Haupt-.htaccess in derselben Tabelle; mit
+            // `always` sendete Apache zwei widersprüchliche Cache-Control-Köpfe (TMP-AP05-5).
+            . "        Header set Cache-Control \"" . $cacheHeader . "\"\n"
             . "        Header always set Vary \"Accept-Encoding\"\n"
             . "    </IfModule>\n"
             . "    <IfModule mod_expires.c>\n"
@@ -1039,7 +1046,7 @@ class MediaService {
             . "    Require all denied\n"
             . "</FilesMatch>\n"
             . "Options -ExecCGI\n";
-        if (!$this->writeFileAtomically($htaccessPath, $content)) {
+        if (!$this->writeFileAtomically($htaccessPath, $content, self::UPLOADS_HTACCESS_MODE)) {
             return new WP_Error('protection_write_failed', 'Upload-Verzeichnis-Schutz konnte nicht geschrieben werden.');
         }
 
@@ -2287,7 +2294,7 @@ class MediaService {
         return is_string($webpPath) ? $webpPath : null;
     }
 
-    private function writeFileAtomically(string $path, string $content): bool
+    private function writeFileAtomically(string $path, string $content, int $mode = self::ATOMIC_FILE_MODE): bool
     {
         $directory = dirname($path);
         if (!is_dir($directory) && !@mkdir($directory, 0755, true) && !is_dir($directory)) {
@@ -2313,7 +2320,7 @@ class MediaService {
         }
 
         if (@rename($tempPath, $path)) {
-            @chmod($path, self::ATOMIC_FILE_MODE);
+            @chmod($path, $mode);
             $finalHash = @hash_file('sha512', $path);
 
             return $finalHash !== false && hash_equals($expectedHash, $finalHash);
@@ -2341,7 +2348,7 @@ class MediaService {
             @unlink($backupPath);
         }
 
-        @chmod($path, self::ATOMIC_FILE_MODE);
+        @chmod($path, $mode);
         $finalHash = @hash_file('sha512', $path);
 
         return $finalHash !== false && hash_equals($expectedHash, $finalHash);

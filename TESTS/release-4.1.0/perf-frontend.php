@@ -151,5 +151,7 @@ T::run('PERF cwv:9: Nginx-Anleitung mit Komprimierung und Cache-Regeln', static 
     $doc = (string) file_get_contents(dirname(ABSPATH) . '/DOC/INSTALLATION.md');
     T::check(substr_count($doc, 'gzip_types text/css application/javascript') === 2, 'gzip_types in englischer und deutscher Fassung');
     T::check(substr_count($doc, 'add_header Cache-Control "public, max-age=31536000, immutable" always;') === 2, 'versionierte Assets ein Jahr cachen');
-    T::check(substr_count($doc, 'add_header Cache-Control "public, max-age=86400, stale-while-revalidate=604800" always;') === 2, 'Uploads kurz und nicht immutable');
+    // Seit AP-05 (Nachtrag 13.12.2026) drei Upload-Locations je Sprachfassung (Bilder, Schriften, übrige; CORP je Typ).
+    $uploadLocations = preg_match_all('/^location ~\* \^\/uploads\//m', $doc);
+    T::check($uploadLocations >= 2 && substr_count($doc, 'add_header Cache-Control "public, max-age=86400, stale-while-revalidate=604800" always;') === $uploadLocations, 'Uploads kurz und nicht immutable');
 });
