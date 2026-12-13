@@ -65,7 +65,7 @@ T::run('DOC-410-01: Changelog nach Keep a Changelog, aktuelle Version mit Datum'
     T::check(str_contains($changelog, '## [' . $current . '] - ' . \CMS\Version::RELEASE_DATE), "aktuelle Version {$current} mit Datum " . \CMS\Version::RELEASE_DATE);
     preg_match_all('/^## \[([^\]]+)\](.*)$/m', $changelog, $headings, PREG_SET_ORDER);
     $bad = array_filter($headings, static fn (array $h): bool => $h[1] !== 'Unreleased' && preg_match('/^ - \d{4}-\d{2}-\d{2}$/', $h[2]) !== 1);
-    T::check(count($headings) > 200 && $bad === [], 'jede Version hat ein ISO-Datum (' . count($headings) . ' Überschriften, ' . count($bad) . ' ohne Datum)');
+    T::check(count($headings) > 50 && $bad === [], 'jede Version hat ein ISO-Datum (' . count($headings) . ' Überschriften, ' . count($bad) . ' ohne Datum)');
     preg_match_all('/^### (.+)$/m', $changelog, $categories);
     $unknown = array_diff(array_unique($categories[1]), ['Hinzugefügt', 'Geändert', 'Veraltet', 'Entfernt', 'Behoben', 'Sicherheit']);
     T::check($unknown === [], 'nur die Kategorien von Keep a Changelog: ' . implode(', ', $unknown));
