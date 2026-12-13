@@ -187,7 +187,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.10 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-10)
+### v4.2.10 — in Entwicklung (Stand 13.12.2026) - Patch Release (Audit AP-10)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
@@ -203,6 +203,10 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.10** | ⬜ chore | Tests | Deadlock-Zähler auch auf MySQL 8.0; neue Abschnitte zu Deadlock-Wiederholung, Zählern unter Parallelität und Zeit; `community-db` läuft auf MySQL 8.0 grün ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-10-2026-11-23.md), TMP-AP10-4) |
 | **4.2.10** | 🔴 fix | Community-Sperren | Sperrten mehrere Moderatoren dasselbe Mitglied gleichzeitig über einen Sekundenwechsel hinweg, entstand eine zweite Sperre mit zweitem Hook und zweiter Benachrichtigung; Sperren, die binnen der Toleranz beginnen, decken jetzt ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-10-2026-11-23.md), TMP-AP10-10) |
 | **4.2.10** | 🟠 perf | Community / Datenbank | **Empfänger eines Abos lesen auch unter MySQL 8.0 nur über ihren Index (TMP-AP10-11):** Der CI-Lauf mit MySQL 8.0 zeigte, dass der Planer für Folgeseiten der Empfängerliste den Primärschlüssel wählen kann und dann 9486 statt höchstens 220 Zeilen liest. `SubscriptionRepository::recipients()` gibt jetzt `idx_community_subscriptions_target` vor; Quellprüfung in `community-repositories` ergänzt. |
+| **4.2.10** | 🔴 fix | Zahlungen / Rechnungen | Erster Beleg eines Nummernkreises in der Transaktion eines Webhooks sperrt per Upsert statt mit Lückensperre; ein Deadlock in einem Folgeschritt endet als Fehler mit Wiederholung statt als verarbeitete Zahlung mit offener Bestellung ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-10-2026-11-23.md), TMP-AP10-12) |
+| **4.2.10** | 🔴 fix | Datenbank | Sitzungszone folgt einer Zeitumstellung während der Laufzeit; Zonen über +13:00 nutzen die benannte Zone oder den nächsten zulässigen Versatz mit ausgewiesener Abweichung ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-10-2026-11-23.md), TMP-AP10-13) |
+| **4.2.10** | 🔴 fix | Datenbank | Neuaufbau der Verbindung nach `wait_timeout` oder Verbindungsabbruch außerhalb von Transaktionen (Cron, Warteschlange) ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-10-2026-11-23.md), TMP-AP10-14) |
+| **4.2.10** | 🔎 audit | Datenbank | Storno und Erstattung mit acht Prozessen auf MariaDB 10.11 und MySQL 8.0 geprüft ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-10-2026-11-23.md), Nachtrag 13.12.2026) |
 
 ---
 

@@ -35,6 +35,25 @@ class Database implements DatabaseInterface
      * @var array<string, true>
      */
     private array $schemaExistsCache = [];
+
+    /**
+     * Audit 4.2.0 (AP-10.8): Fehlercodes einer abgerissenen Verbindung (2006 „server has gone away“, 2013 „Lost connection“,
+     * 4031 MySQL 8 nach `wait_timeout`, 1927 MariaDB nach `KILL`).
+     */
+    private const CONNECTION_LOST_CODES = [2006, 2013, 4031, 1927];
+
+    /** Audit 4.2.0 (AP-10.8): Nach so vielen Sekunden ohne Anweisung wird die Verbindung vor der nächsten geprüft. */
+    private const IDLE_PING_SECONDS = 5.0;
+
+    /** Verbindung, Sitzungszone und Wiederaufbau liegen bei dieser Klasse (gesetzt von connect()). */
+    private bool $managedConnection = false;
+    private float $lastActivity = 0.0;
+    /** PHP-Versatz (`date('P')`), für den die Sitzungszone zuletzt gesetzt wurde. */
+    private string $sessionOffset = '';
+    /** Wert, den connect()/syncSessionTimeZone() für `time_zone` gesetzt hat ('' = keiner). */
+    private string $appliedTimeZone = '';
+    /** Abweichung von NOW() gegenüber der PHP-Ortszeit in Minuten (0 = exakt; nur bei Zonen außerhalb des Serverbereichs). */
+    private int $sessionTimeZoneDeviation = 0;
     
     /**
      * Singleton instance
@@ -99,19 +118,16 @@ class Database implements DatabaseInterface
             ];
             
             $this->pdo = new PDO($dsn, DB_USER, DB_PASS, $options);
+            $this->managedConnection = true;
+            $this->lastActivity = microtime(true);
 
             // Sitzungszeitzone an PHP angleichen: Viele Abfragen vergleichen NOW()/CURRENT_TIMESTAMP-
             // Werte mit date(...) aus PHP (Rate-Limits, Firewall, Sicherheitsalarme, Mail-Queue).
             // Läuft MySQL z. B. in UTC und PHP in Europe/Berlin, lag das Prüffenster sonst in der Zukunft
             // und Login-/Reset-/API-Limits zählten nie. Fehler hier dürfen die Verbindung nicht kippen.
-            try {
-                $offset = date('P');
-                if (preg_match('/^[+-]\d{2}:\d{2}$/', $offset) === 1) {
-                    $this->pdo->exec("SET time_zone = '" . $offset . "'");
-                }
-            } catch (\Throwable $e) {
-                error_log('Database: time_zone konnte nicht gesetzt werden: ' . $this->sanitizeDiagnosticText($e->getMessage()));
-            }
+            $this->sessionOffset = '';
+            $this->appliedTimeZone = '';
+            $this->syncSessionTimeZone();
             
         } catch (PDOException $e) {
             error_log('Database connection failed: ' . $this->sanitizeDiagnosticText($e->getMessage()));
@@ -120,6 +136,138 @@ class Database implements DatabaseInterface
         }
     }
     
+    /**
+     * Audit 4.2.0 (AP-10, INFO-4 und INFO-5): Sitzungszone = aktueller PHP-Versatz. Läuft ein Prozess (Cron, Warteschlange) über
+     * eine Zeitumstellung, ändert sich `date('P')`; die Zone wird dann vor der nächsten Anweisung neu gesetzt, sonst rechnete
+     * NOW() bis zum Ende der Verbindung eine Stunde falsch. Hat jemand die Zone inzwischen selbst gesetzt (Datenbank-Sicherung:
+     * `+00:00` für den Dump), bleibt sie.
+     *
+     * Versätze außerhalb des Serverbereichs (MariaDB: -12:59 bis +13:00; Pacific/Chatham +13:45, Pacific/Kiritimati +14:00):
+     * zuerst die benannte PHP-Zone (wirkt, wenn die Zeitzonentabellen des Servers geladen sind), sonst bleibt eine Sitzung,
+     * deren Zone schon stimmt (Server in derselben Zone), sonst der nächstgelegene zulässige Versatz. Die verbleibende
+     * Abweichung steht in `sessionTimeZoneDeviation()` und einmal im Fehlerprotokoll.
+     */
+    private function syncSessionTimeZone(): void
+    {
+        $offset = date('P');
+        $previous = $this->sessionOffset;
+        $this->sessionOffset = $offset;
+        if ($this->pdo === null || preg_match('/^[+-]\d{2}:\d{2}$/', $offset) !== 1) {
+            return;
+        }
+        try {
+            if ($previous !== '' && $this->appliedTimeZone !== ''
+                && (string) $this->pdo->query('SELECT @@session.time_zone')->fetchColumn() !== $this->appliedTimeZone) {
+                return;
+            }
+            $minutes = intdiv((int) date('Z'), 60);
+            try {
+                $this->pdo->exec("SET time_zone = '" . $offset . "'");
+                $this->appliedTimeZone = $offset;
+                $this->sessionTimeZoneDeviation = 0;
+
+                return;
+            } catch (\PDOException $e) {
+                if ((int) ($e->errorInfo[1] ?? 0) !== 1298) {
+                    throw $e;
+                }
+            }
+            $named = date_default_timezone_get();
+            if (preg_match('#^[A-Za-z]+(?:/[A-Za-z0-9_+\-]+)+$#', $named) === 1) {
+                try {
+                    $this->pdo->exec('SET time_zone = ' . $this->pdo->quote($named));
+                    if ($this->sessionDeviationMinutes($minutes) === 0) {
+                        $this->appliedTimeZone = $named;
+                        $this->sessionTimeZoneDeviation = 0;
+
+                        return;
+                    }
+                } catch (\PDOException) {
+                    // Zeitzonentabellen nicht geladen (Fehler 1298): weiter mit dem Rückfall.
+                }
+            }
+            if ($previous === '' && $this->sessionDeviationMinutes($minutes) === 0) {
+                $this->appliedTimeZone = (string) $this->pdo->query('SELECT @@session.time_zone')->fetchColumn();
+                $this->sessionTimeZoneDeviation = 0;
+
+                return;
+            }
+            $clamped = $minutes > 0 ? '+13:00' : '-12:59';
+            $this->pdo->exec("SET time_zone = '" . $clamped . "'");
+            $this->appliedTimeZone = $clamped;
+            $this->sessionTimeZoneDeviation = $minutes - ($minutes > 0 ? 780 : -779);
+            error_log('Database: Sitzungszone ' . $offset . ' (' . $this->sanitizeDiagnosticText($named, 60) . ') vom Server abgelehnt, '
+                . $clamped . ' gesetzt; NOW() weicht ' . $this->sessionTimeZoneDeviation . ' Minuten von der PHP-Ortszeit ab. Zeitzonentabellen laden (mariadb-tzinfo-to-sql) behebt das.');
+        } catch (\Throwable $e) {
+            error_log('Database: time_zone konnte nicht gesetzt werden: ' . $this->sanitizeDiagnosticText($e->getMessage()));
+        }
+    }
+
+    /** Minuten, um die NOW() der Sitzung von der erwarteten PHP-Ortszeit abweicht. */
+    private function sessionDeviationMinutes(int $expectedMinutes): int
+    {
+        return $expectedMinutes - (int) $this->pdo->query('SELECT TIMESTAMPDIFF(MINUTE, UTC_TIMESTAMP(), NOW())')->fetchColumn();
+    }
+
+    /**
+     * Abweichung von NOW() gegenüber der PHP-Ortszeit in Minuten: 0 im Normalfall; ungleich 0 nur, wenn der Server den Versatz
+     * der PHP-Zone nicht annimmt und keine Zeitzonentabellen hat (Audit AP-10, INFO-5).
+     */
+    public function sessionTimeZoneDeviation(): int
+    {
+        return $this->sessionTimeZoneDeviation;
+    }
+
+    /**
+     * Audit 4.2.0 (AP-10.8): vor einer Anweisung. War die Verbindung länger ungenutzt (Cron, Warteschlange, lange Uploads), wird
+     * sie geprüft und außerhalb einer Transaktion neu aufgebaut, bevor `wait_timeout` des Servers zu „server has gone away“
+     * führt; danach die Sitzungszone, falls sich der PHP-Versatz geändert hat (INFO-4).
+     */
+    private function ensureConnection(): void
+    {
+        if (!$this->managedConnection || $this->pdo === null) {
+            return;
+        }
+        $now = microtime(true);
+        if ($now - $this->lastActivity >= self::IDLE_PING_SECONDS) {
+            try {
+                @$this->pdo->query('SELECT 1')->closeCursor();
+            } catch (\PDOException $e) {
+                if (!self::isConnectionLost($e) || $this->pdo->inTransaction()) {
+                    throw $e;
+                }
+                $this->reconnect('Verbindung nach ' . (int) ($now - $this->lastActivity) . ' s ohne Anweisung getrennt');
+            }
+        }
+        $this->lastActivity = $now;
+        if (date('P') !== $this->sessionOffset) {
+            $this->syncSessionTimeZone();
+        }
+    }
+
+    /** Audit 4.2.0 (AP-10.8): Verbindung abgerissen (Server neu gestartet, `wait_timeout`, `KILL`)? */
+    public static function isConnectionLost(\Throwable $e): bool
+    {
+        for ($current = $e; $current !== null; $current = $current->getPrevious()) {
+            if ($current instanceof PDOException && in_array((int) ($current->errorInfo[1] ?? 0), self::CONNECTION_LOST_CODES, true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Audit 4.2.0 (AP-10.8): neue Verbindung mit denselben Einstellungen. Nur außerhalb einer Transaktion: eine abgerissene
+     * Transaktion ist auf dem Server verworfen, ihr Rest darf nicht still in einer neuen Verbindung weiterlaufen.
+     */
+    private function reconnect(string $reason): void
+    {
+        error_log('Database: ' . $reason . '; neue Verbindung.');
+        $this->pdo = null;
+        $this->connect();
+    }
+
     /**
      * Create required tables (Public wrapper for repair)
      * H-10: Delegiert an MigrationManager
@@ -148,9 +296,19 @@ class Database implements DatabaseInterface
         }
         
         $this->noteWrite($sql);
+        $this->ensureConnection();
 
         try {
-            $stmt = $this->pdo->prepare($sql);
+            try {
+                $stmt = $this->pdo->prepare($sql);
+            } catch (\PDOException $e) {
+                // Audit 4.2.0 (AP-10.8): abgerissene Verbindung außerhalb einer Transaktion einmal neu aufbauen.
+                if (!$this->managedConnection || !self::isConnectionLost($e) || $this->pdo->inTransaction()) {
+                    throw $e;
+                }
+                $this->reconnect('Verbindung getrennt (' . (int) ($e->errorInfo[1] ?? 0) . ')');
+                $stmt = $this->pdo->prepare($sql);
+            }
             if ($stmt === false) {
                 error_log('Database::prepare() - prepare() returned false: ' . $this->summarizeSqlForLog($sql));
                 $errorInfo = $this->pdo->errorInfo();
@@ -174,9 +332,18 @@ class Database implements DatabaseInterface
         }
 
         $this->noteWrite($sql);
+        $this->ensureConnection();
 
         $startedAt = microtime(true);
-        $statement = $this->pdo->query($sql);
+        try {
+            $statement = $this->pdo->query($sql);
+        } catch (PDOException $e) {
+            if (!$this->managedConnection || !self::isConnectionLost($e) || $this->pdo->inTransaction()) {
+                throw $e;
+            }
+            $this->reconnect('Verbindung getrennt (' . (int) ($e->errorInfo[1] ?? 0) . ')');
+            $statement = $this->pdo->query($sql);
+        }
         $this->logQueryTelemetry($sql, null, $startedAt);
 
         return $statement;
@@ -479,6 +646,8 @@ class Database implements DatabaseInterface
      */
     public function getPdo(): PDO
     {
+        $this->ensureConnection();
+
         return $this->pdo;
     }
     
@@ -487,6 +656,8 @@ class Database implements DatabaseInterface
      */
     public function getConnection(): PDO
     {
+        $this->ensureConnection();
+
         return $this->pdo;
     }
     

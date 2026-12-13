@@ -80,6 +80,8 @@ class SystemService {
             'post_max_size' => ini_get('post_max_size'),
             'max_input_vars' => ini_get('max_input_vars'),
             'timezone' => date_default_timezone_get(),
+            // Audit 4.2.0 (AP-10, INFO-5): Abweichung von NOW() gegenüber der PHP-Ortszeit (Zone außerhalb des Serverbereichs).
+            'db_timezone_deviation' => $this->db->sessionTimeZoneDeviation(),
             'display_errors' => ini_get('display_errors') ? 'On' : 'Off',
             'error_reporting' => error_reporting(),
             'session_save_path' => session_save_path(),
