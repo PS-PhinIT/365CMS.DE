@@ -316,6 +316,26 @@
                     });
                 }
                 break;
+            case 'timeline':
+                ['title'].forEach(function (key) {
+                    if (typeof data[key] === 'string') {
+                        collectHtmlAnalysis(data[key], analysis, true);
+                    }
+                });
+                (Array.isArray(data.items) ? data.items : []).forEach(function (item) {
+                    if (!item || typeof item !== 'object') {
+                        return;
+                    }
+                    ['title', 'text'].forEach(function (key) {
+                        if (typeof item[key] === 'string') {
+                            collectHtmlAnalysis(item[key], analysis, true);
+                        }
+                    });
+                    if (item.media && item.media.type === 'image' && item.media.url) {
+                        collectImageAnalysis({ url: item.media.url, alt: item.media.alt || '' }, analysis);
+                    }
+                });
+                break;
             case 'carousel':
                 (Array.isArray(data.items) ? data.items : (Array.isArray(data) ? data : [])).forEach(function (item) {
                     collectImageAnalysis(item, analysis);

@@ -60,8 +60,8 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 | `CMS/config/` | 3 |
 | `CMS/lang/` | 2 |
 | `CMS/views/` | 30 |
-| `CMS/assets/css/` | 36 stylesheets |
-| `CMS/assets/js/` | 61 scripts + 27 ES modules (`admin-shell/`, `captcha/`, `community/`, `editor-blocks/`, `member/`, `post-editor/`) |
+| `CMS/assets/css/` | 38 stylesheets |
+| `CMS/assets/js/` | 62 scripts + 28 ES modules (`admin-shell/`, `captcha/`, `community/`, `editor-blocks/`, `member/`, `post-editor/`) |
 
 ---
 
@@ -177,7 +177,7 @@ Subdirectories:
 
 Service PHP files currently present at `core/Services/` root include: `AccountPrivacyExport`, `AdminNavigationService`, `AdminNoticeService`, `AdminSiteContextService`, `AdminToolbarService`, `AdminUiPreferenceService`, `AnalyticsService`, `AntispamService`, `AssetOptimizerService`, `AzureMailTokenProvider`, `BackupService`, `BatchJobService`, `CmsAuthPageService`, `CommentService`, `ContentChangesService`, `ContentEditPermission`, `ContentLanguageCopyService`, `ContentLocalizationService`, `ContentMediaPlacementService`, `CookieConsentService`, `CoreModuleService`, `CoreWebVitalsService`, `CronExpressionAdapter`, `CronRunnerService`, `CryptoService`, `CsvExchange`, `DashboardService`, `DataRetentionService`, `EditorialCalendarService`, `EditorJsRenderer`, `EditorJsService`, `EditorService`, `ElfinderService`, `EmailChangeService`, `EmailVerificationService`, `EnvironmentInfoService`, `ErrorReportService`, `FeatureUsageService`, `FeedService`, `FileUploadService`, `GraphApiService`, `ImageService`, `IndexingService`, `IntegratedPluginService`, `JwtService`, `LandingPageService`, `LoginThrottleSettings`, `MailLogService`, `MailQueueService`, `MailService`, `MarketplaceEndpoints`, `MediaDeliveryService`, `MediaService`, `MediaUsageService`, `MemberContentService`, `MemberService`, `MessageService`, `MonitoringTrendService`, `NotificationService`, `OpcacheWarmupService`, `OptionStore`, `PageTemplateService`, `PdfService`, `PerformanceSafetyNetService`, `PermalinkService`, `PluginSiteAssignmentService`, `PostPublishChecklistService`, `PostRevisionService`, `PrivateStorageService`, `PurifierService`, `RedirectService`, `SearchService`, `SecurityAlertService`, `SecurityRuntimeService`, `SeoAnalysisService`, `SeoBrokenLinkService`, `SEOService`, `SeoTrendService`, `SettingsService`, `SitemapService`, `SiteSearchService`, `SiteTableService`, `StatusService`, `SystemService`, `ThemeCustomizer`, `TrackingService`, `TranslationService`, `TranslationStatusService`, `TrustedProxyService`, `UpdateService`, `UserDataEraser`, `UserDataExporter`, `UserService`.
 
-Service subfolders: `AdminMenu/`, `AI/`, `Backup/`, `Community/`, `Content/`, `ContentTypes/`, `Downloads/`, `EditorJs/`, `Exchange/`, `FeatureHooks/`, `Feed/`, `Forms/`, `Knowledgebase/`, `Landing/`, `Legal/`, `Media/`, `Newsletter/`, `Payments/`, `PluginMigration/`, `Retention/`, `ReusableBlocks/`, `Search/`, `Security/`, `SEO/`, `SiteTable/`, `Trash/`, `Webhooks/`.
+Service subfolders: `AdminMenu/`, `AI/`, `Backup/`, `Community/`, `Content/`, `ContentTypes/`, `Downloads/`, `EditorJs/`, `Exchange/`, `FeatureHooks/`, `Feed/`, `Forms/`, `Knowledgebase/`, `Landing/`, `Legal/`, `Media/`, `Newsletter/`, `Payments/`, `PluginMigration/`, `Retention/`, `ReusableBlocks/`, `Search/`, `Security/`, `SEO/`, `SiteTable/`, `Timeline/`, `Trash/`, `Webhooks/`.
 
 Identität, Medien, Redaktion, Betrieb / Identity, media, editorial, operations:
 
@@ -365,6 +365,8 @@ Das einzige installierte Runtime-Theme in diesem Baum ist `cms-default`.
 - `member-dashboard.css`
 - `member-newsletter.css`
 - `newsletter-public.css`
+- `timeline-editor.css`
+- `timeline.css`
 
 ### JavaScript (`CMS/assets/js/`)
 
@@ -428,6 +430,7 @@ Das einzige installierte Runtime-Theme in diesem Baum ist `cms-default`.
 - `photoswipe-init.js`
 - `site-tables.js`
 - `tabler-bootstrap-bridge.js`
+- `timeline.js`
 - `web-vitals.js`
 
 ES modules without build step / ES-Module ohne Build-Schritt (since/seit 4.0.0):
@@ -435,7 +438,7 @@ ES modules without build step / ES-Module ohne Build-Schritt (since/seit 4.0.0):
 - `admin-shell/`: `api.js`, `dom.js`, `drawer.js`, `recent-links.js`, `shell.js`, `sidebar.js`, `site-switcher.js`, `toolbar.js`, `user-menu.js`
 - `captcha/`: `captcha.js` (proof-of-work widget of the core captcha service, solves SHA-256 in the browser and hides the arithmetic alternative while it works / Proof-of-Work-Widget des Captcha-Dienstes, löst SHA-256 im Browser und blendet die Rechenaufgabe aus, solange es arbeitet)
 - `community/`: `community.js` (reactions, subscription, report, moderation, solution, preview of the forum / Reaktionen, Abo, Melden, Moderation, Lösung, Vorschau), `editor.js` (visual editor with SunEditor in the write form, incl. images of own attachments / visueller Editor im Schreibformular, mit Bildern eigener Anhänge), `md-bridge.js` (HTML → Markdown bridge / Brücke HTML → Markdown), `compose.js` (attachments by file selection, drag & drop and paste, live preview, local and server drafts in the write form / Anhänge per Dateiauswahl, Ziehen und Einfügen, Live-Vorschau, lokale und Server-Entwürfe im Schreibformular)
-- `editor-blocks/`: `block-preview.js`, `download-block.js`, `form-block.js`, `reusable-block.js` (Block „Vorlagen“)
+- `editor-blocks/`: `block-preview.js`, `download-block.js`, `form-block.js`, `reusable-block.js` (Block „Vorlagen“), `timeline-block.js` (Block „Zeitleiste“)
 - `member/`: `media.js`, `passkey.js`, `uploads.js` (loaded on demand by `member-dashboard.js` / bei Bedarf von `member-dashboard.js` geladen)
 - `post-editor/`: `autosave.js`, `checklist.js`, `dialog.js`, `editor.js`, `focus-mode.js`, `revisions.js`
 

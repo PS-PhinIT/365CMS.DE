@@ -4,6 +4,8 @@
  *
  *   php render-partials.php block '<Blockdaten als JSON>'   HTML eines Blocks (Daten laufen durch sanitizeBlock)
  *   php render-partials.php page                             HTML-Seite mit allen vier Templates
+ *   php render-partials.php timeline '<Blockdaten als JSON>' HTML einer Zeitleiste (Editor-Vorschau)
+ *   php render-partials.php timeline-page                    HTML-Seite mit den drei Zeitleisten-Layouts (Frontend)
  */
 
 declare(strict_types=1);
@@ -94,6 +96,36 @@ function renderBlock(array $data): string
     include ABSPATH . 'views/partials/download/' . $template . '.php';
 
     return (string) ob_get_clean();
+}
+
+if (($argv[1] ?? '') === 'timeline') {
+    echo \CMS\Services\Timeline\TimelineBlock::render((array) json_decode((string) ($argv[2] ?? '{}'), true), [], ['mode' => 'preview']);
+    exit;
+}
+
+if (($argv[1] ?? '') === 'timeline-page') {
+    $entries = [
+        ['year' => '2016', 'month' => 4, 'title' => 'Gründung in Freiburg', 'text' => 'Zwei Admins, ein Keller, <b>eine Idee</b>: Microsoft 365 verständlich machen.', 'media' => ['type' => 'image', 'url' => '/uploads/demo-1.svg', 'alt' => 'Erstes Büro', 'caption' => 'Das erste Büro']],
+        ['year' => '2018', 'title' => 'Erstes Kundenprojekt', 'text' => 'Migration von 400 Postfächern nach Exchange Online.'],
+        ['year' => '2020', 'month' => 3, 'title' => 'Remote first', 'text' => 'Das ganze Team arbeitet verteilt.<br>Teams wird zur Zentrale.', 'highlight' => true, 'media' => ['type' => 'image', 'url' => '/uploads/demo-2.svg', 'alt' => 'Videokonferenz']],
+        ['label' => 'Sommer 2023', 'year' => '2023', 'title' => '365CMS 1.0', 'text' => 'Das eigene CMS geht live.', 'link' => '/ueber-uns', 'media' => ['type' => 'image', 'url' => '/uploads/demo-1.svg', 'alt' => 'Startseite']],
+        ['year' => '2026', 'month' => 12, 'title' => 'Zeitleiste im Editor', 'text' => 'Bis zu 25 Einträge mit Text und Medien.', 'media' => ['type' => 'image', 'url' => '/uploads/demo-3.svg', 'alt' => 'Zeitleiste']],
+        ['year' => '2028', 'title' => 'Eigene Cloud-Region', 'text' => 'Geplant: Hosting in einem deutschen Rechenzentrum.', 'outlook' => true],
+    ];
+    echo '<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Zeitleiste</title>'
+        . '<link rel="stylesheet" href="/assets/css/editorjs-content.css"><link rel="stylesheet" href="/assets/css/timeline.css">'
+        . '<style>:root{--accent:#c0862a;--accent-text:#8f5f15;--ink:#1a1a18;--ink-muted:#6b6b65;--surface:#fff;--surface-tint:#f2f1ec;--rule:#e2e0d8}'
+        . 'body{font-family:system-ui,sans-serif;background:#f7f6f2;color:#1a1a18;max-width:1040px;margin:0 auto;padding:2rem 1rem 60vh}h2.demo{font-size:.85rem;text-transform:uppercase;letter-spacing:.08em;color:#6b6b65;margin:4rem 0 0}</style></head><body>';
+    $only = (string) ($argv[2] ?? '');
+    foreach ([['alternating', 'theme'], ['left', 'violet'], ['horizontal', 'blue'], ['compact', 'green'], ['cards', 'theme'], ['story', 'red']] as [$layout, $accent]) {
+        if ($only !== '' && $only !== $layout) {
+            continue;
+        }
+        echo '<h2 class="demo" data-demo="' . $layout . '">' . $layout . '</h2>';
+        echo \CMS\Services\Timeline\TimelineBlock::render(['title' => 'Unsere Geschichte', 'layout' => $layout, 'accent' => $accent, 'items' => $entries]);
+    }
+    echo '<script src="/assets/js/timeline.js" defer></script></body></html>';
+    exit;
 }
 
 if (($argv[1] ?? '') === 'block') {

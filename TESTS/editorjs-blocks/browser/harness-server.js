@@ -8,6 +8,9 @@
  *                            `&blocks=0` lässt die Block-Skripte weg, `&cap=0` simuliert fehlende Download-Rechte,
  *                            `&manage=0` das fehlende Recht „Downloads verwalten“,
  * - /layouts                 die vier Download-Templates mit Beispieldaten,
+ * - /timeline                die drei Zeitleisten-Layouts (Frontend-Renderer, timeline.css/.js),
+ * - /api/media               Attrappe für Mediathek (list_images) und Bild-Upload (upload_image),
+ * - /uploads/demo-N.svg      Beispielbilder,
  * - /admin/post-editor-api   Attrappe der Editor-API (Token, Suche, Upload, Formularliste, Vorschau).
  *
  * Die Vorschau rendert die echten Partials über render-partials.php mit Beispieldaten.
@@ -40,7 +43,7 @@ function editorPage(type, withBlocks) {
         : { form: 'postForm', input: 'contentInput', plain: 'postPlainEditorDe', wrap: 'postPlainEditorWrapDe' };
     const scripts = editorJsFiles().map((file) => 'editorjs/' + file);
     if (withBlocks) {
-        scripts.push('js/editor-blocks/block-preview.js', 'js/editor-blocks/download-block.js', 'js/editor-blocks/form-block.js');
+        scripts.push('js/editor-blocks/block-preview.js', 'js/editor-blocks/download-block.js', 'js/editor-blocks/form-block.js', 'js/editor-blocks/timeline-block.js');
     }
     scripts.push('js/editor-init.js', 'js/admin-content-editor.js');
     const editorConfig = {
@@ -140,6 +143,30 @@ function create(state) {
             response.end(editorPage(url.searchParams.get('type') === 'page' ? 'page' : 'post', url.searchParams.get('blocks') !== '0'));
             return;
         }
+        if (url.pathname === '/timeline') {
+            response.writeHead(200, { 'Content-Type': 'text/html; charset=UTF-8' });
+            response.end(execFileSync('php', [path.join(__dirname, 'render-partials.php'), 'timeline-page'], { encoding: 'utf8' }));
+            return;
+        }
+        if (url.pathname === '/api/media') {
+            const action = url.searchParams.get('action') || '';
+            state.requests.push('media ' + action);
+            if (action === 'list_images') {
+                return json(200, { success: true, items: [1, 2, 3].map((n) => ({ url: '/uploads/demo-' + n + '.svg', name: 'demo-' + n + '.svg', caption: 'Beispielbild ' + n })) });
+            }
+            if (action === 'upload_image' && request.method === 'POST') {
+                await readBody(request);
+                return json(200, { success: 1, file: { url: '/uploads/demo-2.svg' } });
+            }
+            return json(400, { success: false, message: 'Unbekannte Aktion.' });
+        }
+        const demo = url.pathname.match(/^\/uploads\/demo-([1-3])\.svg$/);
+        if (demo) {
+            const colors = { 1: ['#c0862a', '#7c3aed'], 2: ['#2563eb', '#16a34a'], 3: ['#dc2626', '#f59f00'] }[demo[1]];
+            response.writeHead(200, { 'Content-Type': 'image/svg+xml' });
+            response.end('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450" viewBox="0 0 800 450"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="' + colors[0] + '"/><stop offset="1" stop-color="' + colors[1] + '"/></linearGradient></defs><rect width="800" height="450" fill="url(#g)"/><circle cx="620" cy="120" r="90" fill="#fff" opacity=".18"/><circle cx="180" cy="360" r="140" fill="#fff" opacity=".12"/><text x="60" y="400" font-family="sans-serif" font-size="64" font-weight="700" fill="#fff">Bild ' + demo[1] + '</text></svg>');
+            return;
+        }
         if (url.pathname === '/layouts') {
             response.writeHead(200, { 'Content-Type': 'text/html; charset=UTF-8' });
             response.end(execFileSync('php', [path.join(__dirname, 'render-partials.php'), 'page'], { encoding: 'utf8' }));
@@ -191,6 +218,9 @@ function create(state) {
                     const type = params.get('type');
                     const data = JSON.parse(params.get('data') || '{}');
                     state.lastPreview = { type: type, data: data };
+                    if (type === 'timeline') {
+                        return json(200, { success: true, html: execFileSync('php', [path.join(__dirname, 'render-partials.php'), 'timeline', JSON.stringify(data)], { encoding: 'utf8' }) });
+                    }
                     return json(200, { success: true, html: type === 'download' ? renderPreview(data) : '<div class="cms-form-preview">Formular: ' + escapeAttr(data.formKey || '') + '</div>' });
                 }
             }
