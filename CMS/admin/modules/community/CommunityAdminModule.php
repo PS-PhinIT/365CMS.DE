@@ -133,14 +133,21 @@ final class CommunityAdminModule
         $forumCount = $count('community_forums');
         $categoryCount = $count('community_categories');
         $settings = Settings::getInstance();
+        // Themen und Beiträge aus den Zählern der Foren (Semantik S1, CounterBook: veröffentlicht in veröffentlichten Themen) statt
+        // einer Zählung über alle Beiträge (42X-02-B2: rund 494.000 Lesezugriffe bei 500.000 Beiträgen); eine Abfrage über die Foren.
+        try {
+            $sums = $db->get_row('SELECT COALESCE(SUM(topic_count), 0) AS topics, COALESCE(SUM(post_count), 0) AS posts FROM ' . $db->getPrefix() . 'community_forums');
+        } catch (\Throwable) {
+            $sums = null;
+        }
 
         return [
             'queue' => ['count' => (int) ($queue['count'] ?? 0), 'oldest_at' => $queue['oldest_at'] ?? null, 'ok' => !empty($queue['success'])],
             'reports' => ReportService::instance()->countOpen($userId),
             'stats' => [
                 'forums' => $forumCount,
-                'topics' => $count('community_topics', "status = 'published'"),
-                'posts' => $count('community_posts', "status = 'published'"),
+                'topics' => (int) ($sums->topics ?? 0),
+                'posts' => (int) ($sums->posts ?? 0),
                 'bans' => $count('community_bans', 'lifted_at IS NULL AND (ends_at IS NULL OR ends_at > UTC_TIMESTAMP())'),
             ],
             'checklist' => [

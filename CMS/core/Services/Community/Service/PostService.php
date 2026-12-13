@@ -818,9 +818,21 @@ final class PostService
             $rows = array_merge($page->items, $this->posts->placeholdersInRange($topicId, $after + 1, $to));
             usort($rows, static fn (array $a, array $b): int => (int) $a['id'] <=> (int) $b['id']);
 
+            // Rechte je Beitrag zuerst; den Text sichtbarer Platzhalter (Autor, Moderation) danach in einer Sammelabfrage statt je Beitrag
+            // (42X-02-B3: vorher eine Einzelabfrage je ausgeblendetem, wartendem oder gelöschtem Beitrag der Seite).
+            $decisions = [];
+            $needText = [];
+            foreach ($rows as $index => $row) {
+                $decision = ($this->can)($viewer, 'read', ['post_id' => (int) $row['id'], 'post' => $row, 'topic' => $topic, 'forum' => $forum, 'now' => $nowTs]);
+                $decisions[$index] = $decision;
+                if ($decision->allowed && $decision->view !== 'placeholder' && !array_key_exists('body', $row)) {
+                    $needText[] = (int) $row['id'];
+                }
+            }
+            $texts = $needText === [] ? [] : $this->posts->findManyWithText($needText);
             $items = [];
-            foreach ($rows as $row) {
-                $items[] = $this->viewItem($viewer, $row, $topic, $forum, $nowTs);
+            foreach ($rows as $index => $row) {
+                $items[] = $this->viewItem($decisions[$index], $texts[(int) $row['id']] ?? $row);
             }
         } catch (\PDOException | \RuntimeException $e) {
             return $this->databaseError('post.list', $e, ['topic_id' => $topicId]);
@@ -883,19 +895,15 @@ final class PostService
     }
 
     /**
-     * @param array<string, mixed> $row Beitragszeile oder Platzhalterzeile
-     * @param array<string, mixed> $topic Zeile des Themas (einmal je Seite geladen)
-     * @param array<string, mixed> $forum Zeile des Forums (einmal je Seite geladen)
+     * @param AccessDecision $decision Ergebnis von `can('read', Beitrag)` für diese Zeile
+     * @param array<string, mixed> $row Beitragszeile, Platzhalterzeile oder (bei vollem Recht) die nachgeladene Zeile mit Text
      * @return array<string, mixed>
      */
-    private function viewItem(?int $viewer, array $row, array $topic, array $forum, int $nowTs): array
+    private function viewItem(AccessDecision $decision, array $row): array
     {
-        $decision = ($this->can)($viewer, 'read', ['post_id' => (int) $row['id'], 'post' => $row, 'topic' => $topic, 'forum' => $forum, 'now' => $nowTs]);
-        $full = $decision->allowed && $decision->view !== 'placeholder';
-        if ($full && !array_key_exists('body', $row)) {
-            // Platzhalterzeilen haben keinen Text: wer den Inhalt sehen darf (Autor, Moderation), lädt ihn.
-            $row = $this->posts->find((int) $row['id']) ?? $row;
-        }
+        // Platzhalterzeilen haben keinen Text; wer ihn sehen darf, bekommt die in listPage() gesammelt nachgeladene Zeile. Fehlt sie
+        // (Beitrag inzwischen entfernt), bleibt es beim Platzhalter.
+        $full = $decision->allowed && $decision->view !== 'placeholder' && array_key_exists('body', $row);
         if (!$full) {
             return [
                 'view' => 'placeholder',

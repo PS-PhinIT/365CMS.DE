@@ -108,16 +108,16 @@ const SORT_ROWS_MAX = 1000;
 function allowedQueries(array $size): array
 {
     return [
-        // Seitenadresse `seite-N`: liest bis zu POSITION_MAX IDs eines Themas aus dem Index (Entwurf, `PostRepository::idAtPosition()`).
-        ['/^SELECT id FROM cms_community_posts WHERE topic_id = \? AND status = \'published\' ORDER BY id (?:ASC|DESC) LIMIT \?$/', PostRepository::POSITION_MAX + 50, 25.0, 'Position der Seite (idAtPosition: höchstens POSITION_MAX Einträge des Index topic_id/status/id)'],
-        // Dauerlink, „ungelesen“ und Seiten hinter POSITION_MAX: Zählung im Index eines Themas (wächst mit der Größe dieses Themas).
-        ['/^SELECT COUNT\(\*\) FROM cms_community_posts WHERE topic_id = \? AND status = \'published\'(?: AND id < \?)?$/', 12000, 25.0, 'Position eines Beitrags (Zählung im Index eines Themas)'],
+        // Seitenadresse `seite-N`: liest bis zu POSITION_MAX IDs eines Themas aus dem Index (Entwurf, `PostRepository::idAtPosition()`); in der
+        // Mitte großer Themen schrittweise ab der letzten ID des vorigen Schritts (seit 4.2.12, je Schritt dieselbe Grenze).
+        ['/^SELECT id FROM cms_community_posts WHERE topic_id = \? AND status = \'published\'(?: AND id [<>] \?)? ORDER BY id (?:ASC|DESC) LIMIT \?$/', PostRepository::POSITION_MAX + 50, 25.0, 'Position der Seite (idAtPosition: höchstens POSITION_MAX Einträge des Index topic_id/status/id je Schritt)'],
+        // Dauerlink, „ungelesen“ und Seiten hinter POSITION_MAX: Zählung im Index eines Themas (wächst mit der Größe dieses Themas; das
+        // überlange Thema der Lastdaten hat 3 × POSITION_MAX + 1000 Antworten).
+        ['/^SELECT COUNT\(\*\) FROM cms_community_posts WHERE topic_id = \? AND status = \'published\'(?: AND id < \?)?$/', 3 * PostRepository::POSITION_MAX + 2000, 25.0, 'Position eines Beitrags (Zählung im Index eines Themas)'],
         // LIKE-Rückfall der Suche ohne Index (nur Mitglieder): bis LIKE_WINDOW jüngste Beiträge in Stücken zu 5000 IDs (Entwurf CommunitySearch);
         // seit TMP-AP10-5 mit Indexvorgabe FORCE INDEX (PRIMARY).
         ['/^SELECT p\.id, p\.topic_id, p\.user_id, p\.is_first_post, p\.created_at, t\.forum_id, t\.title, t\.slug, t\.solution_post_id, p\.body FROM cms_community_posts p(?: FORCE INDEX \(PRIMARY\))? INNER JOIN cms_community_topics t ON t\.id = p\.topic_id WHERE p\.id > \? AND p\.id <= \?/', 10500, 60.0, 'LIKE-Rückfall der Suche ohne Index (Fenster von 5000 IDs je Anweisung, Primärschlüssel-Bereich)'],
-        // Admin-Übersicht: Zählung aller veröffentlichten Themen und Beiträge (Befund 42X-02-B2, Vorschlag 4.3: Zähler der Foren).
-        ['/^SELECT COUNT\(\*\) FROM cms_community_posts WHERE status = \'published\'$/', (int) ($size['posts'] * 1.1), 400.0, 'Befund B2: Admin-Übersicht zählt alle veröffentlichten Beiträge'],
-        ['/^SELECT COUNT\(\*\) FROM cms_community_topics WHERE status = \'published\'$/', (int) ($size['topics'] * 1.1), 50.0, 'Befund B2: Admin-Übersicht zählt alle veröffentlichten Themen'],
+        // Admin-Übersicht: seit 4.2.12 aus den Zählern der Foren (Befund 42X-02-B2 behoben); eine lineare Zählung hat keine Ausnahme mehr.
     ];
 }
 
@@ -565,7 +565,8 @@ function loadData(MariaDbTestDatabase $db, CommunityPages $w, array $size): arra
 
     // Themen: Forum nach Anteil, Autor schief verteilt, Zustände nach Rest, zwei besondere Themen im größten Forum.
     $deepReplies = min(PostRepository::POSITION_MAX - 200, intdiv($P - $T, 8));
-    $longReplies = intdiv($P - $T, 5) >= PostRepository::POSITION_MAX + 1000 ? PostRepository::POSITION_MAX + 1000 : 0;
+    // Überlanges Thema: mehr als 2 × POSITION_MAX Antworten, damit die Mitte weder vom Anfang noch vom Ende direkt erreichbar ist (Rest B1).
+    $longReplies = intdiv($P - $T, 5) >= 3 * PostRepository::POSITION_MAX + 1000 ? 3 * PostRepository::POSITION_MAX + 1000 : 0;
     $deepIdx = $T - 50;     // n MOD 100 = 50 → nicht im größten Forum; die Fälle unten setzen das Forum ausdrücklich
     $longIdx = $T - 40;
     $isSpecial = "n IN ({$deepIdx}, {$longIdx})";
@@ -677,9 +678,10 @@ function loadData(MariaDbTestDatabase $db, CommunityPages $w, array $size): arra
         );
         $pdo->exec('UPDATE cms_community_forums f INNER JOIN cms_community_topics t ON t.id = f.last_topic_id SET f.last_post_id = t.last_post_id, f.last_poster_id = t.last_poster_id');
         $pdo->exec(
-            "INSERT INTO cms_community_user_stats (user_id, topic_count, post_count, reactions_received, trust_level, signature, signature_html, last_post_at, updated_at)
+            // last_seen_at = jetzt: Dauerbetrieb, das Mitglied war eben da (der erste Besuch je Fenster schreibt einmal, siehe community-performance).
+            "INSERT INTO cms_community_user_stats (user_id, topic_count, post_count, reactions_received, trust_level, signature, signature_html, last_post_at, last_seen_at, updated_at)
              SELECT user_id, SUM(is_first_post), COUNT(*), SUM(reaction_count), CASE WHEN COUNT(*) >= 100 THEN 3 WHEN COUNT(*) >= 10 THEN 2 ELSE 1 END,
-                    IF(user_id MOD 10 = 3, 'Grüße aus dem Netz', NULL), IF(user_id MOD 10 = 3, '<p>Grüße aus dem Netz</p>', NULL), MAX(created_at), '2026-12-01 00:00:00'
+                    IF(user_id MOD 10 = 3, 'Grüße aus dem Netz', NULL), IF(user_id MOD 10 = 3, '<p>Grüße aus dem Netz</p>', NULL), MAX(created_at), UTC_TIMESTAMP(), '2026-12-01 00:00:00'
              FROM cms_community_posts WHERE status = 'published' AND user_id IS NOT NULL GROUP BY user_id"
         );
     });
@@ -749,6 +751,7 @@ function loadData(MariaDbTestDatabase $db, CommunityPages $w, array $size): arra
     // Drei ausgeblendete Antworten auf Seite 1 des typischen Themas (Moderationsansicht, Befund B3), Zähler wie im Betrieb (S1).
     $hidden = (int) $pdo->exec("UPDATE cms_community_posts SET status = 'hidden' WHERE topic_id = {$popular} AND is_first_post = 0 AND status = 'published' AND id < (SELECT last_post_id FROM cms_community_topics WHERE id = {$popular}) ORDER BY id LIMIT 3");
     $pdo->exec("UPDATE cms_community_topics SET reply_count = reply_count - {$hidden} WHERE id = {$popular}");
+    $pdo->exec("UPDATE cms_community_forums SET post_count = post_count - {$hidden} WHERE id = {$f['technik']}");
     $w->ids['team_topic'] = (int) $pdo->query("SELECT id FROM cms_community_topics WHERE forum_id = {$f['team']} AND status = 'published' ORDER BY last_post_at DESC LIMIT 1")->fetchColumn();
 
     return ['forums' => $f, 'topic_base' => $topicBase, 'post_base' => $postBase, 'user_base' => $userBase, 'deep_replies' => $deepReplies, 'long_replies' => $longReplies, 'timing' => $timing];
@@ -846,11 +849,11 @@ function loadCases(CommunityPages $w, array $data): array
         ['Privates Forum (Mitglied ohne Gruppe)', 'page', '/forum/team', 'member', [], 'Forum (Mitglied)', 'not-found', 404, true],
         ['Thema im privaten Forum (Gast)', 'page', topicPath($w, $w->ids['team_topic']), null, [], 'Thema Seite 1 (Gast)', 'not-found', 404, true],
         ['Thema Seite 1 (Gast)', 'page', topicPath($w, $w->ids['popular']), null, [], 'Thema Seite 1 (Gast)', 'topic', 200, true],
-        // Autoren sehen ihre eigenen ausgeblendeten Beiträge mit Text (dieselbe Einzelabfrage wie die Moderation, B3).
+        // Autoren sehen ihre eigenen ausgeblendeten Beiträge mit Text; seit 4.2.12 eine Sammelabfrage für die ganze Seite (Befund B3 behoben).
         ['Thema Seite 1 (Mitglied)', 'page', topicPath($w, $w->ids['popular']), 'member', [], 'Thema Seite 1 (Mitglied)', 'topic', 200, true,
-            ['/^\s*SELECT \* FROM cms_community_posts WHERE id = \? LIMIT 1$/' => 'Text je eigenem nicht veröffentlichtem Beitrag der Seite (Befund B3)']],
+            ['/^\s*SELECT \* FROM cms_community_posts WHERE id IN \(/' => 'Text der eigenen nicht veröffentlichten Beiträge der Seite (eine Sammelabfrage)']],
         ['Thema Seite 1 (Moderation)', 'page', topicPath($w, $w->ids['popular']), 'admin', [], 'Thema Seite 1 (Moderation)', 'topic', 200, true,
-            ['/^\s*SELECT \* FROM cms_community_posts WHERE id = \? LIMIT 1$/' => 'Text je nicht veröffentlichtem Beitrag der Seite (Befund B3)']],
+            ['/^\s*SELECT \* FROM cms_community_posts WHERE id IN \(/' => 'Text der nicht veröffentlichten Beiträge der Seite (eine Sammelabfrage)']],
         // Vor den Themenseiten des Mitglieds: deren Aufruf rückt den Lesestand bis zur letzten Seite vor.
         ['Ungelesen im tiefen Thema (Mitglied)', 'service', static function () use ($w, $deep): int {
             $postId = \CMS\Services\Community\Service\ReadStateService::instance()->firstUnreadPostId($w->ids['member'], $deep);
@@ -914,6 +917,9 @@ function loadCases(CommunityPages $w, array $data): array
         $cases[] = ['Überlanges Thema Seite 1 (Gast)', 'page', topicPath($w, $long), null, [], 'Thema Seite 1 (Gast)', 'topic', 200, true];
         $cases[] = ['Überlanges Thema Seite ' . $edge . ' (an der Grenze POSITION_MAX, Gast)', 'page', topicPath($w, $long, '/seite-' . $edge), null, [], 'Thema Seite 3 (Gast)', 'topic', 200, true];
         $cases[] = ['Überlanges Thema letzte Seite ' . $pages . ' (Gast)', 'page', topicPath($w, $long, '/seite-' . $pages), null, [], 'Thema Seite 3 (Gast)', 'topic', 200, true];
+        // Mitte des Themas: weiter als POSITION_MAX vom Anfang und vom Ende (bis 4.2.12 404); Folgeschritte über den Schlüssel.
+        $cases[] = ['Überlanges Thema Seite ' . intdiv($pages, 2) . ' (Mitte, Gast)', 'page', topicPath($w, $long, '/seite-' . intdiv($pages, 2)), null, [], 'Thema Seite 3 (Gast)', 'topic', 200, true,
+            ['/^\s*SELECT id FROM cms_community_posts WHERE topic_id = \? AND status = \'published\' AND id [<>] \? ORDER BY id/' => 'Folgeschritt zur Position in der Mitte eines Themas (je höchstens POSITION_MAX IDs)']];
     }
 
     return $cases;
@@ -1110,19 +1116,32 @@ T::run('Einzelprüfungen: Keyset, Rechte, Suche, Thema-Seiten', static function 
     }
     $state = $pdo->query('SELECT t.last_post_id, t.last_post_at, t.status, r.last_read_post_id FROM cms_community_topics t LEFT JOIN cms_community_read_states r ON r.topic_id = t.id AND r.user_id = ' . $w->ids['member'] . ' WHERE t.id = ' . $w->ids['deep'])->fetch(\PDO::FETCH_ASSOC);
     T::check(($results['Ungelesen im tiefen Thema (Mitglied)']['page']['result'] ?? 0) > 1, 'ungelesen: Seite des ersten ungelesenen Beitrags in der Mitte des Themas (Seite ' . ($results['Ungelesen im tiefen Thema (Mitglied)']['page']['result'] ?? 0) . ', ' . json_encode($state) . ')');
-    // Befund B3: die Moderation lädt den Text jedes nicht veröffentlichten Beitrags der Seite einzeln (eine Abfrage je Beitrag).
+    // Befund B3 (behoben 4.2.12): die Moderation lädt den Text der nicht veröffentlichten Beiträge der Seite in einer Sammelabfrage.
     $moderation = $results['Thema Seite 1 (Moderation)'];
-    $unpublished = count(array_filter($moderation['page']['vars']['posts'] ?? [], static fn (array $p): bool => ($p['status'] ?? 'published') !== 'published'));
+    $unpublished = count(array_filter($moderation['page']['vars']['posts'] ?? [], static fn (array $p): bool => ($p['status'] ?? 'published') !== 'published' && ($p['view'] ?? '') === 'full' && (string) ($p['body'] ?? '') !== ''));
     $single = count(array_filter($moderation['page']['queries'], static fn (string $sql): bool => preg_match('/^\s*SELECT \* FROM cms_community_posts WHERE id = \? LIMIT 1$/', $sql) === 1));
-    T::check($unpublished >= 3, 'Thema Seite 1 (Moderation): mindestens drei nicht veröffentlichte Beiträge auf der Seite (' . $unpublished . ')');
-    T::same($unpublished, $single, 'Thema Seite 1 (Moderation): ' . $single . ' Einzelabfragen für ' . $unpublished . ' nicht veröffentlichte Beiträge (Befund B3, je Beitrag eine)');
+    $batched = count(array_filter($moderation['page']['queries'], static fn (string $sql): bool => preg_match('/^\s*SELECT \* FROM cms_community_posts WHERE id IN \(/', $sql) === 1));
+    T::check($unpublished >= 3, 'Thema Seite 1 (Moderation): mindestens drei nicht veröffentlichte Beiträge mit Text auf der Seite (' . $unpublished . ')');
+    T::same([0, 1], [$single, $batched], 'Thema Seite 1 (Moderation): keine Einzelabfrage, eine Sammelabfrage für ' . $unpublished . ' nicht veröffentlichte Beiträge (Befund B3)');
+    // Befund B2 (behoben 4.2.12): Übersicht aus den Zählern der Foren, gleich der Zählung nach S1.
+    $overview = $results['Admin: Übersicht']['page']['data']['stats'] ?? [];
+    $s1 = $pdo->query("SELECT (SELECT COUNT(*) FROM cms_community_topics WHERE status = 'published'), (SELECT COUNT(*) FROM cms_community_posts p INNER JOIN cms_community_topics t ON t.id = p.topic_id WHERE t.status = 'published' AND p.status = 'published')")->fetch(\PDO::FETCH_NUM);
+    T::same([(int) $s1[0], (int) $s1[1]], [(int) ($overview['topics'] ?? -1), (int) ($overview['posts'] ?? -1)], 'Admin-Übersicht: Themen und Beiträge aus den Forenzählern gleich der Zählung (Befund B2)');
+    T::check($results['Admin: Übersicht']['reads'] < 5000, 'Admin-Übersicht: ' . $results['Admin: Übersicht']['reads'] . ' Lesezugriffe (vorher rund 494.000)');
     $queue = $results['Admin: Freigaben']['page']['data']['result'] ?? [];
     T::check(count($queue['items'] ?? []) === CommunityAdminModule::PER_PAGE && ($queue['next'] ?? null) !== null, 'Freigaben: volle Seite mit Folgeseite');
     if ($w->ids['long'] > 0) {
         $replies = (int) $pdo->query('SELECT reply_count FROM cms_community_topics WHERE id = ' . $w->ids['long'])->fetchColumn();
-        T::same((int) ceil(($replies + 1) / 15), (int) ($results['Überlanges Thema Seite 1 (Gast)']['page']['vars']['pages'] ?? 0), 'überlanges Thema: Seitenzahl aus ' . $replies . ' Antworten');
+        $pages = (int) ceil(($replies + 1) / 15);
+        T::same($pages, (int) ($results['Überlanges Thema Seite 1 (Gast)']['page']['vars']['pages'] ?? 0), 'überlanges Thema: Seitenzahl aus ' . $replies . ' Antworten');
+        T::check($replies > 2 * PostRepository::POSITION_MAX, 'überlanges Thema: mehr als 2 × POSITION_MAX Antworten (' . $replies . ')');
+        $middle = $results['Überlanges Thema Seite ' . intdiv($pages, 2) . ' (Mitte, Gast)'];
+        $shown = array_values(array_filter($middle['page']['vars']['posts'] ?? [], static fn (array $p): bool => ($p['status'] ?? '') === 'published'));
+        $position = (intdiv($pages, 2) - 1) * 15 + 1;
+        $expectedFirst = (int) $pdo->query("SELECT id FROM cms_community_posts WHERE topic_id = {$w->ids['long']} AND status = 'published' ORDER BY id LIMIT 1 OFFSET " . ($position - 1))->fetchColumn();
+        T::same([200, 15, $expectedFirst], [$middle['page']['status'] ?? 0, count($shown), (int) ($shown[0]['id'] ?? 0)], 'überlanges Thema: Seite in der Mitte zeigt 15 Beiträge ab Position ' . $position . ' (bis 4.2.12 404)');
     } else {
-        T::info('überlanges Thema übersprungen: zu wenige Beiträge für ' . (PostRepository::POSITION_MAX + 1000) . ' Antworten');
+        T::info('überlanges Thema übersprungen: zu wenige Beiträge für ' . (3 * PostRepository::POSITION_MAX + 1000) . ' Antworten');
     }
 });
 

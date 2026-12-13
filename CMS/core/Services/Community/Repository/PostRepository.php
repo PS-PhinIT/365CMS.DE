@@ -217,6 +217,32 @@ final class PostRepository extends AbstractRepository
     }
 
     /**
+     * Ganze Zeilen wie `find()` (mit Text) für mehrere IDs ohne Sperre, Schlüssel = ID; fehlende IDs fehlen im Ergebnis. Für den Text
+     * sichtbarer Platzhalter einer Themenseite (Autor, Moderation): eine Abfrage je CHUNK IDs statt einer je Beitrag (42X-02-B3). Im
+     * Lesebereich (`ReadScope`) legt die Methode jede Zeile unter dem Schlüssel von `find()` ab.
+     *
+     * @param array<array-key, mixed> $ids
+     * @return array<int, array<string, mixed>>
+     */
+    public function findManyWithText(array $ids): array
+    {
+        $rows = [];
+        foreach ($this->chunks($ids) as $chunk) {
+            foreach ($this->fetchAll(
+                'SELECT * FROM ' . $this->table(self::TABLE) . ' WHERE id IN (' . self::placeholders(count($chunk)) . ') ORDER BY id ASC',
+                $chunk
+            ) as $row) {
+                $id = (int) $row['id'];
+                $rows[$id] = $row;
+                ReadScope::put(ReadScope::key($this->db, 'post', $id), $row);
+            }
+        }
+        ksort($rows);
+
+        return $rows;
+    }
+
+    /**
      * Wie `findMany()`, mit Zeilensperre (nur in einer Transaktion sinnvoll): je Stück eine sperrende `IN`-Abfrage mit `ORDER BY id ASC`
      * (`forUpdate()`), Stücke aufsteigend; InnoDB sperrt damit in Schlüsselfolge (Ebene 3 der Sperrfolge, Vertrag DESIGN-2b §3.10).
      *
@@ -493,16 +519,23 @@ final class PostRepository extends AbstractRepository
     }
 
     /**
-     * Höchstzahl der IDs, die `idAtPosition()` je Aufruf liest: Positionen bis POSITION_MAX von vorn, dahinter bis POSITION_MAX
-     * vom Ende des Themas (Themen bis zur doppelten Größe sind vollständig erreichbar, 42X-02-B1).
+     * Höchstzahl der IDs, die `idAtPosition()` je Abfrage liest: Positionen bis POSITION_MAX von vorn, dahinter bis POSITION_MAX
+     * vom Ende des Themas (42X-02-B1). Positionen in der Mitte größerer Themen erreicht die Methode schrittweise über den Schlüssel
+     * (je Schritt höchstens POSITION_MAX IDs ab der letzten ID des vorigen Schritts, vom näheren Ende aus, über den Schlüssel statt über eine Versatzangabe).
      */
     public const POSITION_MAX = 5000;
+    /**
+     * Höchstzahl der Schritte für eine Position in der Mitte eines Themas: Positionen bis POSITION_MAX × POSITION_STEPS_MAX vom näheren
+     * Ende sind erreichbar (Themen bis 400.000 veröffentlichte Beiträge vollständig). Die Kosten wachsen nur mit der Größe dieses Themas.
+     */
+    public const POSITION_STEPS_MAX = 40;
 
     /**
      * ID des `$position`-ten veröffentlichten Beitrags eines Themas (1 = Themenstart), `null` hinter dem Ende oder wenn die Position
-     * mehr als POSITION_MAX vom Anfang und vom Ende entfernt ist. Für die Seitenadresse `seite-N`: liest höchstens POSITION_MAX IDs
-     * eines einzigen Themas aus dem Index (`topic_id`, `status`, `id`) ohne Zeilenversatz, hinter POSITION_MAX nach einer Zählung im
-     * selben Index absteigend vom Ende; die Kosten wachsen nur mit der Größe dieses Themas, nicht mit der Größe des Forums.
+     * mehr als POSITION_MAX × POSITION_STEPS_MAX vom näheren Ende entfernt ist. Für die Seitenadresse `seite-N`: liest je Abfrage
+     * höchstens POSITION_MAX IDs eines einzigen Themas aus dem Index (`topic_id`, `status`, `id`) ohne Zeilenversatz, hinter POSITION_MAX
+     * nach einer Zählung im selben Index vom Ende, in der Mitte großer Themen schrittweise; die Kosten wachsen nur mit der Größe dieses
+     * Themas, nicht mit der Größe des Forums.
      */
     public function idAtPosition(int $topicId, int $position): ?int
     {
@@ -523,7 +556,11 @@ final class PostRepository extends AbstractRepository
         return (int) $rows[$position - 1]['id'];
     }
 
-    /** Position hinter POSITION_MAX: Abstand zum Ende über die Zahl der veröffentlichten Beiträge, dann höchstens POSITION_MAX IDs absteigend. */
+    /**
+     * Position hinter POSITION_MAX: Abstand zum Ende über die Zahl der veröffentlichten Beiträge, dann höchstens POSITION_MAX IDs
+     * absteigend. Liegt die Position auch vom Ende weiter als POSITION_MAX entfernt (Themen über 2 × POSITION_MAX Beiträge), geht
+     * `walkToPosition()` vom näheren Ende aus in Schritten über den Schlüssel.
+     */
     private function idAtPositionFromEnd(int $topicId, int $position): ?int
     {
         $total = (int) $this->fetchValue(
@@ -531,8 +568,11 @@ final class PostRepository extends AbstractRepository
             [$topicId]
         );
         $fromEnd = $total - $position + 1;
-        if ($fromEnd < 1 || $fromEnd > self::POSITION_MAX) {
+        if ($fromEnd < 1) {
             return null;
+        }
+        if ($fromEnd > self::POSITION_MAX) {
+            return $position <= $fromEnd ? $this->walkToPosition($topicId, $position, true) : $this->walkToPosition($topicId, $fromEnd, false);
         }
         $rows = $this->fetchAll(
             'SELECT id FROM ' . $this->table(self::TABLE) . " WHERE topic_id = ? AND status = 'published' ORDER BY id DESC LIMIT ?",
@@ -540,6 +580,36 @@ final class PostRepository extends AbstractRepository
         );
 
         return count($rows) < $fromEnd ? null : (int) $rows[$fromEnd - 1]['id'];
+    }
+
+    /**
+     * `$steps`-te veröffentlichte ID eines Themas von vorn (`$ascending`) bzw. vom Ende: je Schritt höchstens POSITION_MAX IDs im Index
+     * `idx_community_posts_topic`, beginnend hinter der letzten ID des vorigen Schritts. Höchstens POSITION_STEPS_MAX Schritte, sonst `null`.
+     */
+    private function walkToPosition(int $topicId, int $steps, bool $ascending): ?int
+    {
+        if ($steps > self::POSITION_MAX * self::POSITION_STEPS_MAX) {
+            return null;
+        }
+        $anchor = null;
+        $remaining = $steps;
+        while (true) {
+            $take = min($remaining, self::POSITION_MAX);
+            $rows = $this->fetchAll(
+                'SELECT id FROM ' . $this->table(self::TABLE) . " WHERE topic_id = ? AND status = 'published'"
+                . ($anchor === null ? '' : ($ascending ? ' AND id > ?' : ' AND id < ?'))
+                . ' ORDER BY id ' . ($ascending ? 'ASC' : 'DESC') . ' LIMIT ?',
+                $anchor === null ? [$topicId, $take] : [$topicId, $anchor, $take]
+            );
+            if (count($rows) < $take) {
+                return null;
+            }
+            if ($remaining <= self::POSITION_MAX) {
+                return (int) $rows[$take - 1]['id'];
+            }
+            $anchor = (int) $rows[$take - 1]['id'];
+            $remaining -= $take;
+        }
     }
 
     /**
