@@ -6,6 +6,18 @@ Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzu
 
 ## [Unreleased]
 
+## [4.3.0] - 2026-12-13
+
+Erstes Arbeitspaket der Reihe 4.3 (Betriebssperren). Das Datenbankschema bleibt auf v27.
+
+### Hinzugefügt
+- Betrieb: Gemeinsame, benannte Sperre für Hintergrundaufgaben. Jede Sperre ist eine Datei unter `cache/locks/<name>.lock` und gilt, solange der Prozess lebt, der sie hält. Bricht ein Lauf ab oder wird der Prozess beendet, ist die Sperre sofort wieder frei; liegen gebliebene Sperren gibt es nicht mehr. Die Datei zeigt, welche Quelle die Sperre hält, mit Prozess, Host und Startzeit.
+- Konfiguration: Neue optionale Konstante `CMS_LOCK_PATH` für ein anderes Sperrverzeichnis. Es muss lokaler Speicher sein, den Webserver und Konsole gemeinsam nutzen; Verzeichnis und Dateien werden gruppenbeschreibbar angelegt.
+
+### Geändert
+- Cron: Lauf- und Mail-Sperre nutzen die neue Sperre (`cache/locks/cron.lock` und `cache/locks/mail-queue.lock`) statt `cache/.cron-run.lock` und `cache/.cron-mail.lock`. Für den Übergang werden die alten Dateien mitgeprüft und mitgehalten: Ein noch laufender Cron der Version 4.2 blockiert den neuen und umgekehrt.
+- Cron: Lässt sich das Sperrverzeichnis nicht anlegen, meldet der Lauf `lock_unavailable` und schreibt einen Eintrag ins Fehlerprotokoll, statt „läuft bereits“ zu melden.
+
 ## [4.2.24] - 2026-12-13
 
 Dokumentations-Release. Am Funktionsumfang und an der Datenbank ändert sich nichts.

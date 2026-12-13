@@ -5,6 +5,8 @@ namespace CMS\Services;
 
 use CMS\Bootstrap;
 use CMS\Hooks;
+use CMS\Ops\JobLock;
+use CMS\Ops\JobLockException;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -17,12 +19,20 @@ final class CronRunnerService
     private const DAILY_CRON_EXPRESSION = '15 2 * * *';
 
     /**
-     * Release-Prüfung 4.1.0 (PERF, batch:4): getrennte Sperren je Aufgabenfamilie. `.cron-run.lock` schützt
-     * Hooks, stündliche, tägliche und Feed-Aufgaben; `.cron-mail.lock` nur die Verarbeitung der Mail-Queue. Ist
-     * die Lauf-Sperre durch eine lange Aufgabe belegt, verarbeitet ein Mail-Queue-Aufruf trotzdem die Queue.
+     * Release-Prüfung 4.1.0 (PERF, batch:4): getrennte Sperren je Aufgabenfamilie. `cron` schützt Hooks,
+     * stündliche, tägliche und Feed-Aufgaben; `mail-queue` nur die Verarbeitung der Mail-Queue. Ist die
+     * Lauf-Sperre durch eine lange Aufgabe belegt, verarbeitet ein Mail-Queue-Aufruf trotzdem die Queue.
+     * Seit 4.3 (W1.1) benannte Sperren über `JobLock` unter `cache/locks/`; die 4.2-Dateien `cache/.cron-run.lock`
+     * und `cache/.cron-mail.lock` prüft `JobLock` für den Übergang mit.
      */
-    private const RUN_LOCK_FILE = '.cron-run.lock';
-    private const MAIL_LOCK_FILE = '.cron-mail.lock';
+    private const RUN_LOCK = 'cron';
+    private const MAIL_LOCK = 'mail-queue';
+
+    /** Anzeigedauer, ab der ein Lauf als überfällig gilt; bricht keine Sperre (siehe `JobLock`). */
+    private const LOCK_TTL_SECONDS = [
+        self::RUN_LOCK => 3600,
+        self::MAIL_LOCK => 900,
+    ];
 
     /**
      * Release-Prüfung 4.1.0 (PERF, batch:2): Zeitbudget je Abschnitt (Mail-Queue, stündlich, täglich) bei Web-Cron,
@@ -137,7 +147,7 @@ final class CronRunnerService
         // Release-Prüfung 4.1.0 (PERF, batch:2): Web-Cron gegen max_execution_time und Verbindungsabbruch absichern.
         $this->extendTimeLimitForWeb();
 
-        $lockHandle = $this->acquireLock(self::RUN_LOCK_FILE);
+        $lockHandle = $this->acquireLock(self::RUN_LOCK, $mode . ':' . $source);
         if ($lockHandle === false) {
             // Sperrdatei nicht anlegbar: nicht als „bereits aktiv“ melden, sonst laufen Aufgaben unbemerkt nie.
             $this->recordRunStatus(false, $task, 'Sperrdatei nicht anlegbar');
@@ -291,7 +301,7 @@ final class CronRunnerService
      */
     private function runMailQueueOnly(string $task, ?int $limit, bool $force, string $mode, string $source, array $result): array
     {
-        $mailLock = $this->acquireLock(self::MAIL_LOCK_FILE);
+        $mailLock = $this->acquireLock(self::MAIL_LOCK, $mode . ':' . $source);
         if ($mailLock === false) {
             return $this->lockUnavailableResponse($task, $mode, $source, $result);
         }
@@ -346,7 +356,7 @@ final class CronRunnerService
      */
     private function processMailQueueLocked(MailQueueService $queue, ?int $limit, bool $force): array
     {
-        $mailLock = $this->acquireLock(self::MAIL_LOCK_FILE);
+        $mailLock = $this->acquireLock(self::MAIL_LOCK, 'cron');
         if ($mailLock === null) {
             return [
                 'success' => true,
@@ -457,43 +467,30 @@ final class CronRunnerService
     }
 
     /**
-     * Sperre unter cache/ (wie die Update-Sperre): unabhängig von sys_get_temp_dir() und open_basedir.
+     * Benannte Sperre über `JobLock` (unter `cache/locks/` bzw. `CMS_LOCK_PATH`): unabhängig von sys_get_temp_dir()
+     * und open_basedir.
      *
-     * @return resource|false|null Handle; false = Sperrdatei nicht anlegbar (protokolliert); null = Sperre belegt
+     * @return JobLock|false|null Sperre; false = Sperrdatei nicht anlegbar (protokolliert); null = Sperre belegt
      */
-    private function acquireLock(string $lockName = self::RUN_LOCK_FILE)
+    private function acquireLock(string $lockName, string $source): JobLock|false|null
     {
-        $lockDirectory = rtrim((string) ABSPATH, '/\\') . DIRECTORY_SEPARATOR . 'cache';
-        $lockFile = $lockDirectory . DIRECTORY_SEPARATOR . $lockName;
-        $lockHandle = (is_dir($lockDirectory) || @mkdir($lockDirectory, 0755, true) || is_dir($lockDirectory))
-            ? @fopen($lockFile, 'c+')
-            : false;
-        if (!is_resource($lockHandle)) {
-            \CMS\Logger::instance()->withChannel('cron')->error('Cron lock file could not be opened.', ['path' => $lockFile]);
+        try {
+            return JobLock::acquire($lockName, self::LOCK_TTL_SECONDS[$lockName] ?? 3600, $source);
+        } catch (JobLockException $e) {
+            \CMS\Logger::instance()->withChannel('cron')->error('Cron lock file could not be opened.', [
+                'lock' => $lockName,
+                'path' => $e->path(),
+            ]);
 
             return false;
         }
-
-        if (!@flock($lockHandle, LOCK_EX | LOCK_NB)) {
-            @fclose($lockHandle);
-
-            return null;
-        }
-
-        return $lockHandle;
     }
 
-    /**
-     * @param resource|null $lockHandle
-     */
-    private function releaseLock($lockHandle): void
+    private function releaseLock(JobLock|false|null $lock): void
     {
-        if (!is_resource($lockHandle)) {
-            return;
+        if ($lock instanceof JobLock) {
+            $lock->release();
         }
-
-        @flock($lockHandle, LOCK_UN);
-        @fclose($lockHandle);
     }
 
     private function runHourlyHooks(SettingsService $settings, bool $forceRun): array

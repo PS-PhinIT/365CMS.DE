@@ -51,7 +51,7 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 |---|---:|
 | `CMS/admin/` | 421 |
 | `CMS/assets/` | 3136 (mostly bundled libraries) |
-| `CMS/core/` | 485 |
+| `CMS/core/` | 487 |
 | `CMS/themes/` | 37 |
 | `CMS/member/` | 18 |
 | `CMS/plugins/` | 15 |
@@ -174,6 +174,7 @@ Subdirectories:
 | `core/Contracts/` | interfaces (cache, DB, logger, …) |
 | `core/Http/` | `Client.php` (HTTP client with SSRF protection / HTTP-Client mit SSRF-Schutz), `InlineStyleRewriter.php`, `Request.php`, `SessionLock.php` |
 | `core/Member/` | `PluginDashboardRegistry.php`, `MemberI18n.php`, `MemberSanitizer.php` (member-area texts and input sanitising / Texte und Eingabebereinigung des Mitgliederbereichs) |
+| `core/Ops/` | `JobLock.php`, `JobLockException.php` (4.3.0: named job locks under `cache/locks/` / benannte Betriebssperren unter `cache/locks/`) |
 | `core/Routing/` | `AdminRouter.php`, `ApiRouter.php`, `MemberRouter.php`, `PublicRouter.php`, `SsoRouter.php` (4.1.0, Entra ID), `PaymentRouter.php` (4.1.0, `/payments/webhook/*`, `/payments/return/*`), `ThemeArchiveRepository.php`, `ThemeRouter.php` |
 | `core/Services/` | domain services (see [FILELIST.md](FILELIST.md) and [DEVLIST.md](DEVLIST.md)) |
 

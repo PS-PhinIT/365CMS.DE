@@ -98,6 +98,13 @@ Inventory of the classes directly under `CMS/core/` and the implemented Communit
 | `Http\SessionLock` | `withoutLock()` gibt die Sperre der Session-Datei für langsame, nur lesende Arbeit frei (Monitoring, Update-Prüfung); der Callback darf `$_SESSION` nicht ändern |
 | `Contracts\CacheInterface`, `DatabaseInterface`, `LoggerInterface` | Schnittstellen für Cache, Datenbank, Logger |
 
+### Betrieb (seit 4.3.0)
+
+| Klasse | Aufgabe |
+|---|---|
+| `Ops\JobLock` | Benannte Sperre für Cron, Konsole und Admin: `acquire($name, $ttlSeconds, $source)` liefert die Sperre oder `null`, wenn ein anderer Prozess sie hält; `holder($name)` zeigt Quelle, PID, Host, Startzeit und `overdue`. Technik: `flock` auf `cache/locks/<name>.lock` (oder `CMS_LOCK_PATH`). Die Sperre endet mit `release()`, dem Objekt oder dem Prozess; der Ablauf (`ttlSeconds`) bricht sie nie, er markiert nur überfällige Läufe. Die 4.2-Dateien `cache/.cron-run.lock`, `.cron-mail.lock` und `.update-install.lock` werden für den Übergang mitgeprüft und mitgehalten. Namen: `a-z`, `0-9`, Bindestrich |
+| `Ops\JobLockException` | Sperrverzeichnis oder -datei nicht anlegbar (`path()`); der Cron meldet das als `lock_unavailable`, nicht als „läuft bereits“ |
+
 ### Hilfsfunktionen (`CMS/includes/`)
 
 `functions.php` lädt `includes/functions/*.php`: `admin-menu.php` (Admin-Menü-API), `escaping.php` (Escaping-Helfer), `mail.php`, `options-runtime.php` (Optionen, `cms_post_publication_where()`, CSP-Vorbereitung), `plugin-public-i18n.php`, `redirects-auth.php` (`current_user_can()`, Redirect-Helfer), `roles.php` (Rollen/Capabilities), `translation.php`, `wordpress-compat.php` (`add_action`, `get_option`, `esc_html` …). `subscription-helpers.php` enthält Abo-Helfer.

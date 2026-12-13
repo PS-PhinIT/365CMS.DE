@@ -1,8 +1,9 @@
 # 365CMS 4.3: Umsetzungsplan
 
-> **Stand:** 2026-12-07 | **Reihenfolge:** W0 → W1 → (W2 ∥ W3) → W4 | **Status:** umsetzungsreif nach Freigabe von W0
+> **Stand:** 2026-12-13 | **Reihenfolge:** W0 → W1 → (W2 ∥ W3) → W4 | **Status:** in Umsetzung (W1.1 erledigt), Freigabe W0.1 offen
 
-Jedes Arbeitspaket ist ein eigener Pull Request mit Code, Tests, Doku (`DOC/`) und Changelog-Zeile unter 4.3.0.
+Jedes Arbeitspaket ist ein eigener Pull Request mit Code, Tests, Doku (`DOC/`) und einer eigenen Unterversion im Changelog:
+W1.1 ist 4.3.0, die folgenden Pakete zählen in der Reihenfolge ihres Merges weiter (4.3.1, 4.3.2, …).
 Größen: **S** bis 1 Tag, **M** 2–3 Tage, **L** 4–5 Tage (eine Person, inklusive Tests und Doku).
 
 ## W0 · Freigabe
@@ -17,7 +18,7 @@ Größen: **S** bis 1 Tag, **M** 2–3 Tage, **L** 4–5 Tage (eine Person, inkl
 
 | Paket | Inhalt | Dateien | Größe | Abhängig |
 |---|---|---|---|---|
-| W1.1 | `JobLock`, Sperrverzeichnis, Übergang alter Sperrdateien | `core/Ops/JobLock.php`, `core/autoload.php`, `CronRunnerService` | M | W0 |
+| W1.1 | `JobLock`, Sperrverzeichnis, Übergang alter Sperrdateien; **erledigt 13.12.2026 (4.3.0)** | `core/Ops/JobLock.php`, `core/Ops/JobLockException.php`, `CronRunnerService` (der PSR-4-Autoloader findet `CMS\Ops` ohne Änderung) | M | W0 |
 | W1.2 | Sperren nachziehen: Admin-Warteschlange, `DatabaseUpdateRunner`, `BackupService`, `DataRetentionService`, `UpdateService` | `MailSettingsModule.php`, `DatabaseUpdateRunner.php`, `BackupService.php`, `DataRetentionService.php`, `UpdateService.php` | M | W1.1 |
 | W1.3 | `Preflight` mit Profilen; Update-Prüfungen aus `UpdatesModule` verschieben | `core/Ops/Preflight.php`, `admin/modules/system/UpdatesModule.php` | M | W1.1 |
 | W1.4 | `RunResult`, `OpsContext`, `Redactor`; Audit-Metadaten `source` | `core/Ops/*.php`, `AuditLogger.php` (nur Metadaten-Zusammenführung) | M | – |
@@ -61,7 +62,7 @@ Fehlalarm-Serie.
 | W4.1 | Gate-Punkte aus [CARRYOVER-4.2X.md](CARRYOVER-4.2X.md) geschlossen oder angenommen |
 | W4.2 | Laufzeitprüfung auf MariaDB und MySQL 8.0: Upgrade v27 → v28, Konsole Ende-zu-Ende, Alarme mit echtem SMTP-Testserver und Webhook-Empfänger |
 | W4.3 | Doku: `DOC/core/CLI.md` (neu), `DOC/admin/system-settings/MONITORING.md` (Abschnitt Alarme statt E-Mail-Benachrichtigungen), `DOC/core/SERVICES.md`, `DOC/core/HOOKS-REFERENCE.md`, `DOC/core/DATABASE-SCHEMA.md`, `DOC/plugins/PLUGIN-DEVELOPMENT.md` (Befehle und Alarme aus Plugins), `DOC/INSTALLATION.md` (Crontab, nginx), `DOC/FILELIST.md`, `DOC/CMSFILESTRUCTUR.md` |
-| W4.4 | Version 4.3.0, Schema v28 in `Version`, `SchemaManager`, `MigrationManager`, Manifeste; Changelog-Abschnitt 4.3.0; Releasepaket prüft `.htaccess`-Regel für `cli.php` |
+| W4.4 | Release-Schnitt der Reihe 4.3 (Version der letzten Unterversion), Schema v28 in `Version`, `SchemaManager`, `MigrationManager`, Manifeste; Changelog-Abschnitt des Release-Schnitts; Releasepaket prüft `.htaccess`-Regel für `cli.php` |
 | W4.5 | Planungsstand: [../STATUS.md](../STATUS.md) und dieser Ordner auf „ausgeliefert“ |
 
 ## Abschätzung
