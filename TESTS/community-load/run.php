@@ -19,7 +19,7 @@
  * ausgeblendet (2 %), gelöscht (1 %) und wartend (0,5 %), Themen ausgeblendet, wartend, angeheftet, geschlossen und gelöst, Mitglieder
  * mit schiefer Aktivität, Reaktionen, Abos, Lesestände, Meldungen, Sperren und Moderationsprotokoll. Danach `ANALYZE TABLE`.
  *
- * Schwellenwerte (Konstanten unten, begründet in `DOC_PLAN/v4.2.X/nachweise/42X-02-2026-12-08.md`): je Abfrage höchstens
+ * Schwellenwerte (Konstanten unten, begründet in `DOC_PLAN/v4.2/nachweise/42X-02-2026-12-08.md`): je Abfrage höchstens
  * QUERY_MS_MAX Millisekunden, QUERY_READS_MAX Handler-Lesezugriffe und QUERY_SCAN_MAX Tabellenscan-Schritte; je Seite höchstens
  * PAGE_DB_MS_MAX Millisekunden Datenbankzeit. Ausnahmen stehen mit Grund in `allowedQueries()` und erscheinen im Bericht.
  *

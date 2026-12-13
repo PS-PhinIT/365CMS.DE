@@ -67,7 +67,7 @@ Dateien direkt in `DOC/`:
 - **Wartungsmodus:** Seit 3.4.12 liefert der Router Besuchern HTTP 503; Admins und Login-Routen bleiben erreichbar, seit 4.2.17 auch Impressum, Datenschutzerklärung und Barrierefreiheitserklärung.
 - **Release-Änderungen:** [../Changelog.md](../Changelog.md) ist die führende Datei. Der Code in `CMS/` und das Schema in `SchemaManager` haben Vorrang vor älteren Planungsnotizen; nicht angekündigte Folgefunktionen gelten nicht als zugesagt.
 - **Offene Punkte:** [core/STATUS.md](core/STATUS.md), Abschnitt „Offene Punkte“.
-- **Audits:** Prüfberichte unter [DOC_PLAN/audit/README.md](../DOC_PLAN/audit/README.md); Laufzeitprüfung im Admin unter `/admin/security-audit` ([admin/security/SECURITY-AUDIT.md](admin/security/SECURITY-AUDIT.md)). Frühere Versionen und ihre Korrekturen sind historische Einträge, nicht der aktuelle Produktstand.
+- **Audits:** Laufzeitprüfung im Admin unter `/admin/security-audit` ([admin/security/SECURITY-AUDIT.md](admin/security/SECURITY-AUDIT.md)). Frühere Versionen und ihre Korrekturen sind historische Einträge, nicht der aktuelle Produktstand.
 - **Tests:** Automatisierte Tests sind im Repository versioniert und laufen in der CI; die Dokumentation nennt keine einzelnen Test-Suiten.
 
 ### Verwandte Einstiege

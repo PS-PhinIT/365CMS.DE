@@ -98,7 +98,7 @@ v28 enthält nur `alert_state` und das Recht `manage_alerts`.
 
 ## D43-10 · Abnahme der offenen 4.2.x-Punkte
 
-- **Frage:** Welche offenen Punkte aus Audit 4.2.0 und [v4.2.X-Katalog](../v4.2.X/CATALOG.md) müssen vor 4.3.0
+- **Frage:** Welche offenen Punkte aus Audit 4.2.0 und [v4.2.X-Katalog](../v4.2/CATALOG.md) müssen vor 4.3.0
   geschlossen sein?
 - **Vorschlag:** Gate nur für Punkte mit Sicherheits-, Datenverlust- oder Datenschutzbezug und für Punkte, die 4.3
   selbst berührt (Sperren, Sicherung, Update, Cron, Mail). Alles andere bleibt in der 4.2.x-Linie und blockiert

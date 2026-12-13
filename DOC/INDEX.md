@@ -321,11 +321,11 @@ Abläufe Schritt für Schritt, die mehrere Bereiche berühren.
 
 **English**
 
-Version `4.2.24` (2026-12-13) only changes documentation; the feature state is 4.2.23. Schema `v27` has been unchanged since 4.2.0, which introduced the Community module. Changes per release are in [../Changelog.md](../Changelog.md); release packages and their notes are in `RELEASE/`. Audit reports live in `DOC_PLAN/audit/`, outside the public documentation.
+Version `4.2.24` (2026-12-13) only changes documentation; the feature state is 4.2.23. Schema `v27` has been unchanged since 4.2.0, which introduced the Community module. Changes per release are in [../Changelog.md](../Changelog.md); release packages and their notes are in `RELEASE/`.
 
 **Deutsch**
 
-Version `4.2.24` (13.12.2026) ändert nur Dokumentation; der Funktionsstand ist 4.2.23. Das Schema `v27` ist seit 4.2.0 unverändert, mit dem das Community-Modul kam. Änderungen je Release stehen in [../Changelog.md](../Changelog.md), Release-Pakete und ihre Hinweise unter `RELEASE/`. Prüfberichte liegen unter `DOC_PLAN/audit/`, außerhalb der öffentlichen Dokumentation.
+Version `4.2.24` (13.12.2026) ändert nur Dokumentation; der Funktionsstand ist 4.2.23. Das Schema `v27` ist seit 4.2.0 unverändert, mit dem das Community-Modul kam. Änderungen je Release stehen in [../Changelog.md](../Changelog.md), Release-Pakete und ihre Hinweise unter `RELEASE/`.
 
 | Document / Dokument | Purpose / Zweck |
 |---|---|
@@ -333,11 +333,6 @@ Version `4.2.24` (13.12.2026) ändert nur Dokumentation; der Funktionsstand ist 
 | [../Changelog.md](../Changelog.md) | Changes per release / Änderungen je Release |
 | [admin/community/README.md](admin/community/README.md) | Community module (4.2.0): administration, permissions, privacy, moderation |
 | [admin/security/SECURITY-AUDIT.md](admin/security/SECURITY-AUDIT.md) | Runtime security check `/admin/security-audit` |
-| [DOC_PLAN/audit/README.md](../DOC_PLAN/audit/README.md) | Audit overview / Übersicht der Prüfberichte |
-| [AUDIT-KATALOG-4.2.0.md](../DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md) | Audit catalogue 4.2.0 (work package n is version 4.2.n) / Audit-Katalog 4.2.0 |
-| [GESAMTAUDIT-2026-10-14.md](../DOC_PLAN/audit/audit_2026-10-14/GESAMTAUDIT-2026-10-14.md) | Full audit 2026-10-14 (security, speed, mass requests, functions, references, GUI) |
-| [FOLGEAUDIT-2026-11-08.md](../DOC_PLAN/audit/audits/FOLGEAUDIT-2026-11-08.md) | Follow-up audit 3.5.6 → 4.0.0 |
-| [RELEASEAUDIT-2026-11-15_4.1.0.md](../DOC_PLAN/audit/audits/RELEASEAUDIT-2026-11-15_4.1.0.md) | Release audit 4.1.0 |
 
 ---
 

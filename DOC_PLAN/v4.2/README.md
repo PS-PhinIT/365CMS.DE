@@ -2,7 +2,7 @@
 
 > **Stand:** 2026-11-23 | **Baseline:** 4.2.0 / Schema v27 | **Zweck:** ausschließlich 4.2.x
 
-`v4.2.X/` ist die Sammelstelle für **Regressionskorrekturen, Sicherheitsnacharbeiten und
+`v4.2/` ist die Sammelstelle für **Regressionskorrekturen, Sicherheitsnacharbeiten und
 abgrenzbare Abnahmereste der 4.2-Linie**. Neue Funktionen, Schemastruktur-Änderungen und
 Architekturvorhaben gehören nach [`../v4.3/`](../v4.3/README.md) oder
 [`../v4.4/`](../v4.4/README.md).
