@@ -117,6 +117,9 @@ class Security
             "font-src 'self' data: https://fonts.gstatic.com",
             "connect-src 'self'" . $this->getExtraCspSources('connect-src'),
             "media-src 'self' data: blob:" . $this->getSiteOriginCspSource(),
+            // Audit 4.2.0 (AP-17, INFO-4): Einbettungen nur von den freigegebenen Anbietern und erst nach Klick oder
+            // Einwilligung (Services\EditorJs\EmbedConsent, js/cms-embed-consent.js); 'self' wie bisher über default-src.
+            "frame-src 'self' " . implode(' ', \CMS\Services\EditorJs\EmbedConsent::FRAME_SOURCES),
             "object-src 'none'",
             "frame-ancestors 'none'",
             "base-uri 'self'",

@@ -15,6 +15,7 @@ namespace CMS\Services;
 use CMS\Services\EditorJs\EditorJsBlockRegistry;
 use CMS\Services\EditorJs\EditorJsContentNormalizer;
 use CMS\Services\EditorJs\EditorJsHtmlSanitizer;
+use CMS\Services\EditorJs\EmbedConsent;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -561,7 +562,8 @@ final class EditorJsRenderer
     /** @param array<string,mixed> $data */
     private function renderRaw(array $data): string
     {
-        $html = EditorJsHtmlSanitizer::sanitizeRawBlock((string)($data['html'] ?? ''));
+        // Audit 4.2.0 (AP-17, INFO-4): <iframe> freigegebener Anbieter auch im HTML-Block nur mit Einwilligung.
+        $html = EmbedConsent::replaceFramesInHtml(EditorJsHtmlSanitizer::sanitizeRawBlock((string)($data['html'] ?? '')));
         return $html !== '' ? '<div class="editorjs-block editorjs-raw">' . $html . '</div>' : '';
     }
 
@@ -798,18 +800,15 @@ final class EditorJsRenderer
         $caption = $this->sanitizeInline((string)($data['caption'] ?? ''));
         $label = $caption !== '' ? $caption : htmlspecialchars($sourceUrl, ENT_QUOTES, 'UTF-8');
 
-        if ($embedUrl !== '') {
+        // Audit 4.2.0 (AP-17, INFO-4): nur freigegebene Anbieter, nie ein <iframe> vom Server, sondern ein Platzhalter mit
+        // Zwei-Klick-Lösung (EmbedConsent, js/cms-embed-consent.js). Andere Ziele (CodePen, X, Instagram …) werden ein Link.
+        $resolved = $embedUrl !== '' ? EmbedConsent::resolve($embedUrl) : null;
+        if ($resolved !== null) {
             $width = max(200, min(1920, (int)($data['width'] ?? 640)));
             $height = max(120, min(1080, (int)($data['height'] ?? 360)));
-            // Seitenverhältnis ohne style-Attribut (CSP style-src-attr): Ein unsichtbares <canvas width height>
-            // hat genau dieses Verhältnis als natürliche Größe und spannt den Rahmen auf (editorjs-content.css).
-            return '<figure class="editorjs-block editorjs-embed">'
-                . '<div class="editorjs-embed__frame editorjs-embed__frame--sized" data-width="' . $width . '" data-height="' . $height . '">'
-                . '<canvas class="editorjs-embed__sizer" width="' . $width . '" height="' . $height . '" aria-hidden="true"></canvas>'
-                . '<iframe src="' . htmlspecialchars($embedUrl, ENT_QUOTES, 'UTF-8') . '" title="' . htmlspecialchars(strip_tags($label), ENT_QUOTES, 'UTF-8') . '" loading="lazy" allowfullscreen sandbox="allow-scripts allow-same-origin allow-presentation" referrerpolicy="strict-origin-when-cross-origin"></iframe>'
-                . '</div>'
-                . ($caption !== '' ? '<figcaption>' . $caption . '</figcaption>' : '')
-                . '</figure>';
+            // Seitenverhältnis ohne style-Attribut (CSP style-src-attr): Ein unsichtbares <canvas width height> hat genau
+            // dieses Verhältnis als natürliche Größe und spannt den Rahmen auf (editorjs-content.css).
+            return EmbedConsent::placeholder($resolved, $sourceUrl, html_entity_decode(strip_tags($label), ENT_QUOTES | ENT_HTML5, 'UTF-8'), $width, $height, $caption);
         }
 
         return '<div class="editorjs-block editorjs-embed editorjs-embed--link-only"><a href="'

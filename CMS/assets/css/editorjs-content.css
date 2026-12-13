@@ -1397,6 +1397,80 @@
     visibility: hidden;
 }
 
+/* Audit 4.2.0 (AP-17, INFO-4): Platzhalter der Zwei-Klick-Einbettung (js/cms-embed-consent.js setzt das iframe). */
+.editorjs-embed__frame.editorjs-embed__frame--consent {
+    min-height: 15rem;
+    background: #1e293b;
+}
+
+.editorjs-embed__consent {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: .6rem;
+    padding: 1rem 1.25rem;
+    overflow: auto;
+    color: #f8fafc;
+    text-align: center;
+    line-height: 1.45;
+}
+
+.editorjs-embed__consent[hidden] {
+    display: none;
+}
+
+.editorjs-embed__consent-title {
+    margin: 0;
+    font-weight: 700;
+}
+
+.editorjs-embed__consent-text {
+    max-width: 36rem;
+    margin: 0;
+    font-size: .9rem;
+    color: #e2e8f0;
+}
+
+.editorjs-embed__consent-load {
+    padding: .55rem 1.1rem;
+    border: 0;
+    border-radius: 999px;
+    background: #f8fafc;
+    color: #0f172a;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.editorjs-embed__consent-load:hover,
+.editorjs-embed__consent-load:focus-visible {
+    background: #ffffff;
+    outline: 3px solid #93c5fd;
+    outline-offset: 2px;
+}
+
+.editorjs-embed__consent-remember {
+    display: inline-flex;
+    gap: .4rem;
+    align-items: center;
+    font-size: .85rem;
+    color: #e2e8f0;
+}
+
+.editorjs-embed .editorjs-embed__consent .editorjs-embed__consent-link {
+    font-size: .85rem;
+    color: #bfdbfe;
+    text-decoration: underline;
+}
+
+.editorjs-embed .editorjs-embed__consent .editorjs-embed__consent-link:hover,
+.editorjs-embed .editorjs-embed__consent .editorjs-embed__consent-link:focus-visible {
+    color: #ffffff;
+}
+
 
 /*
  * Bild + Text: Werte wie bisher im style-Attribut (px), mit höherer Spezifität. Damit bleibt das Layout

@@ -26,7 +26,7 @@ Container-Aliase: `db`, `logger`, `cache`, `purifier`, `mail`, `settings`, `mail
 |---|---|
 | `EditorJsService` | Editor.js-Assets, Medien-API (`/api/media`), Upload-Token |
 | `EditorJsRenderer` | Editor.js-JSON → HTML (Blöcke, Galerien, Tabellen, Embeds) |
-| `EditorJs\…` | `ContentNormalizer`, `Sanitizer`, `HtmlSanitizer`, `MediaService`, `UploadService`, `RemoteMediaService`, `ImageLibraryService`, `AssetService`, `RequestGuard` |
+| `EditorJs\…` | `ContentNormalizer`, `Sanitizer`, `HtmlSanitizer`, `MediaService`, `UploadService`, `RemoteMediaService`, `ImageLibraryService`, `AssetService`, `RequestGuard`, `EmbedConsent` (Einbettungen als Zwei-Klick-Platzhalter, Freigabeliste, `frame-src`-Hosts) |
 | `EditorService` | Auswahl/Integration SunEditor bzw. Editor.js |
 | `PurifierService` | HTMLPurifier-Konfiguration für Rich-Text; Profile `default`, `hub`, `table`, `strict`, `minimal` und `community` (`community` seit 4.2.0: Ausgabe des Community-Renderers, Links `nofollow ugc`, Schemata http, https und mailto, keine externen Bilder, nur festgelegte Klassen für Code-Sprachen, Tabellenausrichtung, Aufgaben, Zitate und Spoiler). `strict`, `minimal` und `community` gelten als nutzergenerierte Inhalte (`nofollow ugc`, auch für `//host`) |
 | `ContentLocalizationService` | Sprachkontext (`/en/…`), lokalisierte Pfade und Payloads |

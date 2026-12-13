@@ -1175,6 +1175,7 @@ class LegalSitesModule
             }
             $html .= '</p>';
         }
+        $html .= $this->buildFeatureUsagePrivacySection();
 
         if ($profile['legal_profile_has_external_media'] === '1' || $profile['legal_profile_has_webfonts'] === '1') {
             $html .= '<h3>10. Externe Inhalte und eingebundene Dienste</h3><p>';
@@ -1231,6 +1232,22 @@ class LegalSitesModule
         } catch (\Throwable $e) {
             $this->logger->warning('Datenschutz-Baustein der Community nicht erzeugt: {exception}', ['exception' => $e]);
 
+            return '';
+        }
+    }
+
+    /**
+     * Audit 4.2.0 (AP-17, INFO-6): Abschnitt „9a. Statistik zur Nutzung von Funktionen“ (`FeatureUsageService::privacySection()`),
+     * nur wenn die Erfassung aktiv ist (Consent-Banner an). Ein Fehler lässt den Abschnitt weg.
+     */
+    private function buildFeatureUsagePrivacySection(): string
+    {
+        try {
+            return \CMS\Services\FeatureUsageService::privacySection(
+                \CMS\Services\FeatureUsageService::isCollectionActive(),
+                \CMS\Services\FeatureUsageService::retentionDays()
+            );
+        } catch (\Throwable) {
             return '';
         }
     }
