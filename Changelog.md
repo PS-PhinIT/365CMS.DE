@@ -14,7 +14,7 @@
 
 ---
 
-### v4.2.20 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-20)
+### v4.2.20 — in Entwicklung (Stand 13.12.2026) - Patch Release (Audit AP-20)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
@@ -28,6 +28,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.20** | 🛡️ security | Logging | Log maskiert auch zusammengesetzte Geheimnis-Namen (`client_secret=`, `access_token=`, `secret_key=`) und JSON-Schreibweise ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-20-2026-11-23.md), TMP-AP20-5) |
 | **4.2.20** | 🔎 audit | Integrationen | Nachtrag 20.5: Ausfall von Entra, Graph, Azure-Mail, Stripe, Mollie, S3 und LDAP mit lokalen Attrappen nachgestellt, öffentliche Seiten unberührt ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-20-2026-11-23.md), INFO-3 bis INFO-6) |
 | **4.2.20** | 🔎 audit | Downloads, Wissensdatenbank | Rechte, Pfade, Zähler und Ausgabe zur Laufzeit geprüft, ohne Befund ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-20-2026-11-23.md), 20.4) |
+| **4.2.20** | 🔎 audit | Integrationen | WXR-Import als Web-Request hinter nginx gemessen: Zeichensatz, Dubletten und Wiederholbarkeit ohne Befund, PERF-410-49 reproduziert (504 nach 60 s bei 5600 Einträgen), bleibt offen ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-20-2026-11-23.md), PERF-410-49) |
 
 ---
 
@@ -42,7 +43,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.18 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-18)
+### v4.2.18 — in Entwicklung (Stand 13.12.2026) - Patch Release (Audit AP-18)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
@@ -54,6 +55,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.18** | 🔴 fix | AP-18 Sicherung und Wiederherstellung | **Praktisch gegen MariaDB 10.11 geprüft (neue Suite `backup-restore`):** Wiederherstellungen in einer anderen Sitzungszone (Zeitumstellung, Umzug) verschoben alle `TIMESTAMP`-Werte; der Dump wird jetzt in UTC geschrieben. Scheiterte ein Dump mittendrin, blieb ein Teil-Restore zurück; jetzt wird der Rollback-Snapshot sofort zurückgespielt, und ein Dump ohne Abschlusszeile gilt als gekürzt. Spaltennamen mit `'` brachen die Wiederherstellung ab, Tabellen mit Bindestrich fehlten im Backup. Beschädigte, gekürzte und manipulierte Backups sowie ein fehlender Schlüssel werden ohne Änderung an der Datenbank abgelehnt ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-18-2026-11-23.md), TMP-AP18-4 bis -6) |
 | **4.2.18** | 🔵 docs | AP-06.7 Backups | Nachtrag 08.12.2026: 06.7 mit den Messungen aus AP-18.4 geschlossen; offen bleibt nur ein echtes S3-kompatibles Ziel ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-06-2026-11-23.md)) |
 | **4.2.18** | 🔴 fix | AP-18 Sicherung und Wiederherstellung | **MySQL 8.0: Zeitstempel fehlten im Backup.** MySQL 8.0 markiert jede Spalte mit `DEFAULT CURRENT_TIMESTAMP` als `DEFAULT_GENERATED`; der Dump hielt sie deshalb für berechnete Spalten und ließ sie weg. Nach einer Wiederherstellung trugen Beiträge, Benutzer, Bestellungen und Protokolle den Zeitpunkt des Einspielens. Berechnete Spalten werden jetzt über `VIRTUAL`/`STORED`/`PERSISTENT` erkannt; `backup-restore` läuft gegen MariaDB 10.11 und MySQL 8.0 grün ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-18-2026-11-23.md), TMP-AP18-7) |
+| **4.2.18** | 🛡️ security | Webserver/nginx | nginx-Beispiel lädt wieder (`{}`-Regex in Anführungszeichen), leitet `/admin/` und `/member/` über den Router, sperrt Wurzeldateien, Skripte in `uploads/` in jeder Schreibweise und Metadaten unter `assets/`, Uploads mit `nosniff` und CSP ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-18-2026-11-23.md), TMP-AP18-8) |
 
 ---
 
@@ -246,7 +248,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 
 ---
 
-### v4.2.6 — in Entwicklung (Stand 10.12.2026) - Patch Release (Audit AP-06)
+### v4.2.6 — in Entwicklung (Stand 13.12.2026) - Patch Release (Audit AP-06)
 
 Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbeitspaket n ist Version 4.2.n** und ein eigener Pull Request. `Version::CURRENT` bleibt bis zum Release-Schnitt bei 4.2.0.
 
@@ -256,6 +258,7 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | **4.2.6** | 🔴 fix | 42X-11 Medien / Upload | Eine WebP-Begleitdatei überschreibt kein gleichnamiges WebP-Original mehr: Bei JPEG/PNG/GIF/WebP gilt ein Dateistamm als belegt, wenn im Ordner schon ein Bild dieser Formate liegt (`urlaub.jpg` neben `urlaub.webp` → `urlaub-1.jpg`). Verlustfreier Metadaten-Strip, ICC, alle 8 EXIF-Ausrichtungen, Alpha, private Pfade und Dekompressionsbombe zur Laufzeit geprüft ([Nachweis](DOC_PLAN/v4.2.X/nachweise/42X-11-2026-12-08.md)) |
 | **4.2.6** | 🛡️ security | Medien | Speicherkontingent je Mitglied für Uploads über /api/upload (`CMS_MEMBER_UPLOAD_QUOTA_MB`, Standard 200 MB), Prüfung und Ablage unter einer Sperre je Mitglied; vorher wurden beliebig viele Dateien angenommen ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-06-2026-11-23.md), TMP-AP06-2) |
 | **4.2.6** | 🔎 audit | Community | Zuordnung von Anhängen und Aufräumen nach 24 Stunden im Wettlauf gegen MariaDB geprüft, neue Abschnitte `race-claim-same` und `race-claim-purge` ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-06-2026-11-23.md), 06.6) |
+| **4.2.6** | 🔴 fix | Backup/Offsite | Offsite-Aufbewahrung richtet sich nach dem Zeitpunkt im Backup-Namen; ein nachgeholtes älteres Backup löscht nicht mehr das neueste. Prüfung gegen ein echtes S3-kompatibles Ziel (MinIO) über `CMS_TEST_S3_*` ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-06-2026-11-23.md), TMP-AP06-3) |
 
 ---
 
