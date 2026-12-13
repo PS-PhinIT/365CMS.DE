@@ -48,7 +48,7 @@ No framework, no build step, no Composer run on the server.
 
 It is built for people who run a company site, a technical blog or a member portal and do not want to assemble the basics from a dozen plugins. Forms, newsletter, knowledge base, downloads, feed aggregator and a community forum ship in the core. Security measures such as a strict Content Security Policy, passkeys and per-role MFA are part of the core as well.
 
-Current version: **4.2.24**, released `2026-12-13`. Release 4.2.24 updates README, documentation and changelog; the code is the same as in 4.2.23.
+Current version: **4.2.24**, released `2026-12-13`. Release 4.2.24 updates README, documentation and changelog.
 
 ## Features
 
@@ -210,11 +210,6 @@ The core ships with one theme and one plugin:
 - `cms-default` (Meridian CMS Default), the default theme
 - `cms-importer`, imports WordPress XML exports
 
-Further themes and plugins live in separate repositories that are not public at the moment:
-
-- **PS-PhinIT/365CMS.DE-PhinIT_THEME**: `cms-phinit` (IT blog), `cms-showcase` (product site for 365CMS), `cms-365network`
-- **PS-PhinIT/365CMS.DE-PhinIT_PLUGINS**: among others `cms-marketplace`, `cms-helpdocs`, `cms-verein` and several Microsoft 365 plugins
-
 To build your own, start with [THEME-DEVELOPMENT.md](DOC/theme/THEME-DEVELOPMENT.md) and [PLUGIN-DEVELOPMENT.md](DOC/plugins/PLUGIN-DEVELOPMENT.md).
 
 ## Contributing and tests
@@ -243,7 +238,7 @@ All changes are listed in [Changelog.md](Changelog.md) (German). Release notes p
 
 ## Deutsch
 
-**365CMS** ist ein selbst gehostetes CMS in PHP ohne Framework und ohne Build-Schritt, für Firmenwebsites, Fachblogs und Mitgliederportale. Formulare, Newsletter, Knowledgebase, Downloads, Feed-Aggregator und ein Community-Forum gehören zum Core. Aktuell ist Version **4.2.24** vom 13.12.2026; sie erneuert README, Dokumentation und Changelog, der Code entspricht 4.2.23.
+**365CMS** ist ein selbst gehostetes CMS in PHP ohne Framework und ohne Build-Schritt, für Firmenwebsites, Fachblogs und Mitgliederportale. Formulare, Newsletter, Knowledgebase, Downloads, Feed-Aggregator und ein Community-Forum gehören zum Core. Aktuell ist Version **4.2.24** vom 13.12.2026; sie erneuert README, Dokumentation und Changelog.
 
 **Auf einen Blick**
 
