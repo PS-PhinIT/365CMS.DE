@@ -1,0 +1,61 @@
+# 365CMS Projektdokumentation | Editor.js-Block „Zeitleiste“
+
+> **Stand:** 2026-12-13 | **Version:** 4.2.0 | **Status:** veröffentlicht
+> **Editor.js-Block:** „Zeitleiste“ (`timeline`) | **Service:** `CMS\Services\Timeline\TimelineBlock` | **Hooks:** `CMS\Services\FeatureHooks\TimelineHooks`
+
+## English (summary)
+
+The Editor.js block **"Zeitleiste"** (`timeline`) shows a chronology of up to **25 entries** per block in posts and pages. Each entry has a year and an optional month (or a custom label such as "Spring 2020"), a title, a text with inline formatting, an optional medium (image via upload or media library, or a video file), an optional "learn more" link and a milestone flag. Three layouts: vertical alternating (date on the opposite side of the line), vertical left-aligned and horizontal (interactive time axis with a detail panel). Hovering or focusing an entry highlights it: the other entries fade back, the marker pulses, the card lifts, the date becomes an accent pill and the image zooms. With JavaScript, vertical timelines fade in while scrolling and fill the line up to the middle of the viewport; the horizontal layout turns into tabs (mouse hover, focus, tap, arrow keys, Home/End). Without JavaScript the full content stays readable. Data is sanitized on save and render (`TimelineBlock::sanitize()`), markup uses classes only (CSP, no `style` attributes); `css/timeline.css` and `js/timeline.js` are only loaded on pages that render a timeline.
+
+## Deutsch
+
+### Einfügen
+
+Im Beitrags- oder Seiteneditor über die Blockauswahl *Layout & Spezial → Zeitleiste*, über das **+**-Menü (`/` tippen) oder die Schnellleiste. Ein neuer Block startet mit einem Eintrag für das aktuelle Jahr.
+
+### Einstellungen des Blocks
+
+| Feld | Inhalt |
+|---|---|
+| Überschrift | optional, erscheint über der Zeitleiste und benennt sie für Screenreader |
+| Darstellung | **Vertikal, abwechselnd** (Karten links/rechts der Linie, Datum groß auf der Gegenseite; mobil einspaltig), **Vertikal, linksbündig**, **Horizontal (Zeitachse)** |
+| Akzentfarbe | Theme-Farbe (Standard) oder Blau, Grün, Violett, Rot, Grau |
+
+### Einträge (höchstens 25)
+
+| Feld | Inhalt |
+|---|---|
+| Jahr / Monat | Jahr 1–9999, Monat optional; Anzeige z. B. „März 2019“ bzw. „2019“, im HTML als `<time datetime="2019-03">` |
+| Eigene Bezeichnung | ersetzt die Anzeige von Jahr/Monat, z. B. „Frühjahr 2020“ oder „Heute“ |
+| Meilenstein hervorheben | gefüllter Marker, Akzentrahmen und Kennzeichnung „Meilenstein“ |
+| Titel | reiner Text, bis 180 Zeichen |
+| Text | Fett, kursiv, unterstrichen, Zeilenumbrüche (Enter); eingefügter Text wird ohne Formatierung übernommen |
+| Medium | *Kein Medium*, *Bild* (Hochladen oder „Aus Mediathek“, URL, Alternativtext, Bildunterschrift) oder *Video* (Videodatei MP4, WebM, OGG oder MOV hochladen bzw. URL) |
+| Link „Mehr erfahren“ | optional; externe Links öffnen in einem neuen Tab |
+
+Einträge lassen sich auf- und zuklappen, verschieben (↑/↓), duplizieren und löschen. **Nach Datum sortieren** ordnet aufsteigend, ein zweiter Klick absteigend; Einträge ohne Jahr bleiben am Ende. **Vorschau anzeigen** rendert den Block mit dem Frontend-Renderer und den Frontend-Effekten.
+
+### Darstellung im Frontend
+
+- **Überfahren oder Fokus:** Die übrigen Einträge treten zurück (nur Geräte mit Maus), der Marker pulsiert, die Karte hebt sich mit Akzentrahmen, das Datum wird zur Akzentfläche, das Bild zoomt.
+- **Vertikal mit JavaScript:** Einträge blenden beim Scrollen ein (abwechselnd von links und rechts), die Linie füllt sich bis zur Bildschirmmitte, durchlaufene Marker werden gefüllt.
+- **Horizontal mit JavaScript:** Zeitachse mit Markern; Überfahren mit der Maus, Fokus oder Antippen zeigt den Eintrag in der Detailansicht (mit Medium links und Text rechts ab Tablet-Breite). Pfeiltasten, Pos1 und Ende wechseln den Eintrag, Vor/Zurück-Schaltflächen helfen auf Touch-Geräten. Laufende Videos pausieren beim Wechsel.
+- **Ohne JavaScript:** vertikal die vollständige Liste, horizontal eine waagerecht scrollbare Kartenreihe.
+- **Bewegung reduzieren** (`prefers-reduced-motion`) schaltet Animationen ab; beim Drucken erscheinen alle Einträge untereinander.
+
+### Technik
+
+| Teil | Datei |
+|---|---|
+| Sanitizer und Renderer | `CMS/core/Services/Timeline/TimelineBlock.php` (`sanitize()`, `render()`, Kontext `frontend`/`preview`) |
+| Registrierung, Frontend-Assets | `CMS/core/Services/FeatureHooks/TimelineHooks.php` (EditorJsBlockRegistry; `css/timeline.css` im `<head>`, `js/timeline.js` in `body_end`, nur auf Seiten mit Zeitleiste) |
+| Editor-Tool | `CMS/assets/js/editor-blocks/timeline-block.js`, Oberfläche `CMS/assets/css/timeline-editor.css` |
+| Frontend | `CMS/assets/css/timeline.css`, `CMS/assets/js/timeline.js` (`window.CmsTimeline.init(element)`) |
+
+Upload und Mediathek kommen aus dem Editor: Blöcke, die sich mit `media: true` an `window.CMS_EDITORJS_BLOCKS` anmelden, erhalten in `config` den Bild- und Datei-Upload (`imageUploader`, `fileUploader`) und die Mediathek-Auswahl (`openImageLibrary`) von `editor-init.js`.
+
+Bereinigung: höchstens 25 Einträge; leere Einträge entfallen. Titel, Bezeichnungen, Alternativtexte und Bildunterschriften als reiner Text, der Text mit den Inline-Regeln des Editors (`EditorJsHtmlSanitizer::sanitizeInline()`), Medien nur aus `/uploads/…`, `/media-file?…` oder http(s), Videos nur als Videodatei, Links nur http(s), `mailto:`, `tel:` oder relativ. Die Ausgabe nutzt ausschließlich Klassen (CSP ohne `style`-Attribute).
+
+Automatisierte Tests: Suite „editorjs-blocks“ des Testverzeichnisses (Bereinigung, Ausgabe, Registrierung).
+
+[POSTS.md](POSTS.md) · [PAGES.md](PAGES.md) · [BLOCK-TEMPLATES.md](BLOCK-TEMPLATES.md) · [../../core/SERVICES.md](../../core/SERVICES.md)

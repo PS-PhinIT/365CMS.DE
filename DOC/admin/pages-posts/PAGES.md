@@ -103,6 +103,7 @@ Bei `ThemeManager::render('page', …)` löst der neue `PageTemplateService` die
 - **Gültigkeit:** Panel *Veröffentlichung* → Gruppe „Gültigkeit“ mit **Ablaufdatum** (`expires_at`, stündlicher Cron stuft auf Entwurf zurück oder markiert nur; Frontend 404 oder 410 Gone) und **Wiedervorlage** (`review_due_at`, täglicher Hinweis an den Autor, „Als geprüft markieren“). Einstellungen unter *Einstellungen → Beiträge & Sites*; Ablauf und Hooks (`cms_content_expired`, `cms_content_review_due`) siehe [POSTS.md](POSTS.md#gültigkeit-ablauf-und-wiedervorlage) und [EDITORIAL-CALENDAR.md](EDITORIAL-CALENDAR.md).
 - **Statuswechsel:** Jeder Statuswechsel beim Speichern, Freigeben oder per Sammelaktion löst `cms_content_status_changed` (`$type, $id, $from, $to, $userId`) aus; daraus entstehen die Webhook-Ereignisse `content.published` und `content.submitted` ([../system-settings/WEBHOOKS.md](../system-settings/WEBHOOKS.md)).
 - **Block „Vorlagen“:** Seiten können wiederverwendbare Bausteine einbinden ([BLOCK-TEMPLATES.md](BLOCK-TEMPLATES.md)).
+- **Block „Zeitleiste“:** Chronologie mit bis zu 25 Einträgen (Jahr/Monat, Text, Bild oder Video) und Hover-Effekten ([TIMELINE.md](TIMELINE.md)).
 
 ### Fehlerbilder
 
