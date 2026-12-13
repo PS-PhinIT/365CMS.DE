@@ -6,8 +6,8 @@
  *   Klartext-Backups lehnt der Dienst mit „Verschlüsselung aktivieren“ ab.
  * - Objektschlüssel: `{prefix}{backupName}/{datei}`; `manifest.json` zuletzt, danach HEAD-Prüfung.
  * - Status je Backup in `backup_offsite_uploads` (pending | uploaded | failed | deleted, Versuche, letzter Fehler).
- * - Aufbewahrung offsite: „letzte N“ und/oder „nicht älter als D Tage“; das zuletzt erfolgreich hochgeladene Backup
- *   wird nie gelöscht.
+ * - Aufbewahrung offsite: „letzte N“ und/oder „nicht älter als D Tage“, gemessen an der Zeit im Backup-Namen (sonst
+ *   an der Änderungszeit der Objekte); das zuletzt erfolgreich hochgeladene Backup wird nie gelöscht.
  * - Auslöser: Hook `cms_backup_created` (nach jedem erfolgreichen Backup) und Cron `daily` (Nachholen, höchstens
  *   3 Versuche). Ereignisse: `cms_backup_offsite_uploaded`, `cms_backup_offsite_failed`.
  *
@@ -353,6 +353,20 @@ final class OffsiteBackupService
     }
 
     /**
+     * Erstellzeit aus dem Backup-Namen (`…_JJJJ-MM-TT_HH-MM-SS`, Ortszeit wie `BackupService`), sonst null.
+     */
+    public static function nameTimestamp(string $backupName): ?int
+    {
+        if (preg_match('/_(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})-(\d{2})$/', $backupName, $m) !== 1
+            || !checkdate((int) $m[2], (int) $m[3], (int) $m[1]) || (int) $m[4] > 23 || (int) $m[5] > 59 || (int) $m[6] > 59) {
+            return null;
+        }
+        $timestamp = mktime((int) $m[4], (int) $m[5], (int) $m[6], (int) $m[2], (int) $m[3], (int) $m[1]);
+
+        return $timestamp === false ? null : $timestamp;
+    }
+
+    /**
      * @return array{success: bool, deleted: list<string>, error?: string}
      */
     public function applyRetention(): array
@@ -387,7 +401,10 @@ final class OffsiteBackupService
             if ($name === '' || preg_match(self::NAME_PATTERN, $name) !== 1 || !isset($known[$name]) || !str_contains($relative, '/')) {
                 continue;
             }
-            $timestamp = strtotime($object['modified']) ?: 0;
+            // Audit 4.2.0 (AP-06.7/AP-18.4, TMP-AP06-3): maßgeblich ist der Zeitpunkt im Backup-Namen, nicht der Upload.
+            // Holt der Cron ein älteres Backup nach dem neuesten nach, war es sonst das „jüngste“ Objekt und das
+            // neueste Backup fiel unter „letzte N“.
+            $timestamp = self::nameTimestamp($name) ?? (strtotime($object['modified']) ?: 0);
             $groups[$name] = max($groups[$name] ?? 0, $timestamp);
             $keysByBackup[$name][] = $object['key'];
         }
