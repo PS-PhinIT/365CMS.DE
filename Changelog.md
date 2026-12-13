@@ -284,6 +284,13 @@ Audit 4.2.0 nach [Audit-Katalog](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md): **Arbei
 | Version | Typ | Bereich | Beschreibung |
 |---------|-----|---------|--------------|
 | **4.2.5** | 🛡️ security | AP-05 CSRF, Header, Cookies, Browser-Schutz / Apache-Konfiguration | **Header-Fallback überschrieb den Core** (`.htaccess`): `X-Frame-Options` und `Referrer-Policy` standen als `Header always set` und ersetzten auf Apache die Werte, die der Core je Route bewusst abweichend sendet (`SAMEORIGIN` für die Newsletter-Vorschau im Admin und die Einbettungsseite des Aggregators, `no-referrer` auf Seiten mit Token in der URL). Beide Direktiven sind jetzt `setifempty` (wie CSP und HSTS): Der Core bestimmt den Wert, der Fallback ergänzt nur Antworten ohne Header. Außerdem nennt die `Permissions-Policy` des Core dieselben vier Verbote wie der Fallback (`payment=()` ergänzt). Bericht: [FOLGEAUDIT-AP-05](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-05-2026-11-23.md). |
+| **4.2.5** | 🔴 fix | Medien | `uploads/.htaccess` wird mit `0644` geschrieben; mit `0640` beantwortete Apache unter PHP-FPM jede Upload-Datei mit 403 ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-05-2026-11-23.md), TMP-AP05-3) |
+| **4.2.5** | 🛡️ security | Header | CORP entschieden: öffentliche Rasterbilder unter `uploads/` und über `/media-file` senden `cross-origin` (Newsletter, Webmail, Mail-Vorschau), alles andere bleibt `same-site`; `.htaccess` überschreibt die CORP des Core nicht mehr ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-05-2026-11-23.md), TMP-AP05-4, INFO-3) |
+| **4.2.5** | 🔴 fix | Apache | Upload-Bilder senden nur noch einen `Cache-Control`-Kopf mit der eingestellten Laufzeit ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-05-2026-11-23.md), TMP-AP05-5) |
+| **4.2.5** | 🔴 fix | Apache | Debug-Modus: keine erzwungene Fallback-CSP ohne Nonce neben der Report-Only-CSP des Core ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-05-2026-11-23.md), TMP-AP05-6) |
+| **4.2.5** | 🔴 fix | API | `.htaccess` reicht den `Authorization`-Kopf an PHP-FPM weiter; Bearer-Token der REST-API wirken unter Apache mit PHP-FPM ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-05-2026-11-23.md), TMP-AP05-7) |
+| **4.2.5** | 🔵 docs | Installation | Apache mit PHP-FPM (Module, VirtualHost, Header-Vorrang, `CGIPassAuth`, Dateirechte, `ServerTokens`) und nginx-Upload-Locations mit CORP je Dateityp ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-05-2026-11-23.md), INFO-5) |
+| **4.2.5** | 🔎 audit | AP-05 | Nachtrag 13.12.2026: Vorschau-Rahmen und Sicherheits-Header unter Apache 2.4 mit PHP-FPM im Browser geprüft, TMP-AP05-1 bestätigt ([Bericht](DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-05-2026-11-23.md), TMP-AP05-1) |
 
 ---
 
