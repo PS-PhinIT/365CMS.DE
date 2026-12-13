@@ -144,7 +144,8 @@
         handle.setAttribute('draggable', 'true');
         handle.setAttribute('role', 'button');
         handle.setAttribute('tabindex', '0');
-        handle.setAttribute('title', 'Zum Sortieren ziehen');
+        handle.setAttribute('title', 'Zum Sortieren ziehen oder mit Pfeil hoch/runter verschieben');
+        handle.setAttribute('aria-keyshortcuts', 'ArrowUp ArrowDown');
         handle.setAttribute('aria-label', label);
         cell.appendChild(handle);
         return cell;
@@ -179,6 +180,39 @@
                 event.dataTransfer.clearData();
                 event.dataTransfer.effectAllowed = 'move';
                 event.dataTransfer.setData('text/plain', '1');
+            }
+        });
+
+        // Tastatur statt Ziehen (WCAG 2.1.1 und 2.5.7, AP-14): Der Griff ist ein fokussierbarer Button; Pfeil hoch und runter
+        // verschieben die Zeile um eine Position, danach bleibt der Fokus auf dem Griff der verschobenen Zeile.
+        tbody.addEventListener('keydown', function (event) {
+            var handle = event.target instanceof Element ? event.target.closest('[data-drag-handle]') : null;
+            var row = handle ? handle.closest('tr') : null;
+            var rows;
+            var fromIndex;
+            var toIndex;
+            var moved;
+
+            if (!handle || !row || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) {
+                return;
+            }
+            event.preventDefault();
+            if (typeof isDisabled === 'function' && isDisabled()) {
+                return;
+            }
+
+            rows = items();
+            fromIndex = rows.indexOf(row);
+            toIndex = fromIndex + (event.key === 'ArrowUp' ? -1 : 1);
+            if (fromIndex < 0 || toIndex < 0 || toIndex >= rows.length) {
+                return;
+            }
+
+            onReorder(fromIndex, toIndex);
+            moved = tbody.children[toIndex];
+            moved = moved ? moved.querySelector('[data-drag-handle]') : null;
+            if (moved) {
+                moved.focus();
             }
         });
 

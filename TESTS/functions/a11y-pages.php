@@ -177,6 +177,10 @@ T::run('AP-14 Nachtrag: Admin-Bedienelemente mit Namen, Rollen und erreichbarem 
     $content = a11yPagesRead('assets/js/admin-content-editor.js');
     T::check(!str_contains($content, "item.label + ' – ' + item.description"), 'Schnellleiste: kein aria-label abweichend vom sichtbaren „H2 Überschrift“');
     T::check(str_contains($content, 'function patchVendorBlockA11y(holder)') && str_contains($content, 'patchVendorBlockA11y(holder);'), 'Editor: Namen für iframe, Anhang und Akkordeon der Fremdpakete');
+
+    // Ziehen ohne Alternative: Der Griff in der Tabellenverwaltung war fokussierbar, reagierte aber auf keine Taste (WCAG 2.1.1, 2.5.7).
+    $tables = a11yPagesRead('assets/js/admin-site-tables.js');
+    T::check(str_contains($tables, "tbody.addEventListener('keydown', function (event) {") && str_contains($tables, "event.key !== 'ArrowUp' && event.key !== 'ArrowDown'") && str_contains($tables, "onReorder(fromIndex, toIndex);\n            moved = tbody.children[toIndex];"), 'Tabellenverwaltung: Zeilen und Spalten per Pfeiltaste verschieben, Fokus folgt');
 });
 
 T::run('AP-14 Nachtrag: Scrollbereiche per Tastatur, Zielgröße, Speicherleiste und Reflow bei 320 px im Admin (TMP-AP14-13, TMP-AP14-14)', static function (): void {
