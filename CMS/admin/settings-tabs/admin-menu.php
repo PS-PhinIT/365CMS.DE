@@ -349,6 +349,7 @@ if (!$adminMenuIsPost && $adminMenuAction === 'export') {
     header('Content-Length: ' . strlen($adminMenuExport));
     header('Cache-Control: no-store');
     header('X-Content-Type-Options: nosniff');
+    // nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- JSON-Download (application/json, attachment, nosniff)
     echo $adminMenuExport;
     exit;
 }

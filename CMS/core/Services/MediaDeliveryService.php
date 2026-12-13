@@ -224,7 +224,9 @@ final class MediaDeliveryService
 
         $mimeType = $this->detectMimeType($absolutePath);
         $filename = basename($absolutePath);
+        // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename -- Pfad per realpath auf das Upload-Verzeichnis begrenzt (resolveAbsolutePath)
         $filesize = (int) filesize($absolutePath);
+        // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename -- Pfad per realpath auf das Upload-Verzeichnis begrenzt (resolveAbsolutePath)
         $lastModified = filemtime($absolutePath) ?: time();
 
         if ($isPublicCacheProfile && !headers_sent()) {

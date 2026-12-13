@@ -48,5 +48,6 @@ $httpStatus = max(200, min(599, (int) ($result['http_status'] ?? (!empty($result
 unset($result['http_status']);
 
 http_response_code($httpStatus);
+// nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- JSON-Antwort mit Content-Type application/json
 echo json_encode($result, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
 exit;

@@ -197,8 +197,10 @@ final class FeedService
         $cacheDir = rtrim((string) ABSPATH, '/\\') . '/cache/feed';
         $cacheKey = hash('sha256', json_encode([$locale, $categorySlug, $tagSlug, $feedSettings], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '');
         $cacheFile = $cacheDir . '/rss-' . substr($cacheKey, 0, 48) . '.xml';
+        // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename -- Cache-Dateiname ist ein SHA-256-Hash
         $cachedMtime = @filemtime($cacheFile);
         if ($cachedMtime !== false && $cachedMtime > time() - self::PUBLIC_FEED_CACHE_TTL) {
+            // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename -- Cache-Dateiname ist ein SHA-256-Hash
             $cached = @file_get_contents($cacheFile);
             if (is_string($cached) && $cached !== '') {
                 // Release-Prüfung 4.1.0 (PERF, cache:6): Last-Modified aus dem Inhalt (lastBuildDate), nicht aus dem
@@ -211,6 +213,7 @@ final class FeedService
         $params = [];
         if ($categoryIds !== []) {
             $categoryPlaceholders = implode(',', array_fill(0, count($categoryIds), '?'));
+            // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- nur Platzhalter (?), Werte gebunden
             $where .= " AND (
                 p.category_id IN ({$categoryPlaceholders})
                 OR EXISTS (
@@ -231,6 +234,7 @@ final class FeedService
         $params[] = $itemsPerFeed;
 
         $posts = $db->get_results(
+            // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- nur Platzhalter (?), Werte gebunden
             "SELECT p.*, COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), NULLIF(u.username, ''), 'Autor') AS author_name, c.name AS category_name
              FROM {$prefix}posts p
              LEFT JOIN {$prefix}users u ON u.id = p.author_id
@@ -307,7 +311,9 @@ final class FeedService
         $xml .= "</channel>\n</rss>";
         if ((is_dir($cacheDir) || @mkdir($cacheDir, 0755, true)) && is_writable($cacheDir)) {
             $tmp = $cacheFile . '.' . bin2hex(random_bytes(4)) . '.tmp';
+            // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename -- Cache-Dateiname ist ein SHA-256-Hash
             if (@file_put_contents($tmp, $xml, LOCK_EX) !== false && !@rename($tmp, $cacheFile)) {
+                // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename -- Cache-Dateiname ist ein SHA-256-Hash
                 @unlink($tmp);
             }
         }

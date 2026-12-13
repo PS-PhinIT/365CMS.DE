@@ -141,6 +141,7 @@ final class ApiRouter
 
         header('Content-Type: application/json; charset=utf-8');
         header('Cache-Control: no-store');
+        // nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- JSON-Antwort mit Content-Type application/json
         echo json_encode([
             'token_type' => 'Bearer',
             'access_token' => $jwt->generateToken((int) $payload->sub, ['pwf' => (string) $payload->pwf]
@@ -243,6 +244,7 @@ final class ApiRouter
         $status = $this->normalizeTextFilter($_GET['status'] ?? '', 32);
 
         $result = Services\MailLogService::getInstance()->getRecent($limit, $page, $search, $status);
+        // nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- JSON-Antwort mit Content-Type application/json
         echo json_encode($result, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         exit;
     }
@@ -259,6 +261,7 @@ final class ApiRouter
         $recipient = trim((string)($_POST['recipient'] ?? ''));
         $result = Services\MailService::getInstance()->sendBackendTestEmail($recipient, 'admin-mail-api');
         header('Content-Type: application/json; charset=utf-8');
+        // nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- JSON-Antwort mit Content-Type application/json
         echo json_encode($result, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         exit;
     }
@@ -344,6 +347,7 @@ final class ApiRouter
 
         $total = (int)$db->get_var("SELECT COUNT(*) FROM {$prefix}posts p {$whereStr}", $params);
         $rows = $db->get_results(
+                // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- Werte über Platzhalter; LIMIT/OFFSET als Ganzzahl, Sortierung aus fester Liste
                 "SELECT p.id, p.title, p.title_en, p.slug, p.slug_en, p.status, p.views, p.featured_image,
                     p.published_at, p.updated_at, p.created_at,
                     COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), NULLIF(u.username, ''), 'Autor') AS author_name,
@@ -400,6 +404,7 @@ final class ApiRouter
             return $row;
         }, $rows);
 
+        // nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- JSON-Antwort mit Content-Type application/json
         echo json_encode([
             'data' => $rows,
             'total' => $total,
@@ -448,6 +453,7 @@ final class ApiRouter
 
         $total = (int)$db->get_var("SELECT COUNT(*) FROM {$prefix}pages p {$whereStr}", $params);
         $rows = $db->get_results(
+                    // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- Werte über Platzhalter; LIMIT/OFFSET als Ganzzahl, Sortierung aus fester Liste
                     "SELECT p.id, p.title, p.title_en, p.slug, p.slug_en, p.status, p.updated_at, p.created_at,
                         CASE
                             WHEN CHAR_LENGTH(TRIM(COALESCE(p.title, ''))) = 0
@@ -491,6 +497,7 @@ final class ApiRouter
             return $row;
         }, $rows);
 
+        // nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- JSON-Antwort mit Content-Type application/json
         echo json_encode([
             'data' => $rows,
             'total' => $total,
@@ -541,6 +548,7 @@ final class ApiRouter
 
         $total = (int)$db->get_var("SELECT COUNT(*) FROM {$prefix}users u {$whereStr}", $params);
         $rows = $db->get_results(
+            // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- Werte über Platzhalter; LIMIT/OFFSET als Ganzzahl, Sortierung aus fester Liste
             "SELECT u.id, u.username, u.email, u.display_name, u.role, u.status, u.created_at,
                     (SELECT COUNT(*) FROM {$prefix}user_group_members ugm WHERE ugm.user_id = u.id) AS group_count
              FROM {$prefix}users u
@@ -550,6 +558,7 @@ final class ApiRouter
             $params
         ) ?: [];
 
+        // nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- JSON-Antwort mit Content-Type application/json
         echo json_encode([
             'data' => $rows,
             'total' => $total,

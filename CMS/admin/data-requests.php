@@ -39,6 +39,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && isset($_GET['account_expo
         header('Content-Disposition: attachment; filename="' . basename($cmsAccountExport) . '"');
         header('Cache-Control: no-store, private');
         header('X-Content-Type-Options: nosniff');
+        // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename -- Pfad nur aus AccountPrivacyExport::exportPath() (festes Namensmuster im privaten Speicher)
         readfile($cmsAccountExport);
         exit;
     }

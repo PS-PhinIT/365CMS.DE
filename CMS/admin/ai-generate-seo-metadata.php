@@ -77,5 +77,6 @@ $userId = (int) (Auth::instance()->getCurrentUser()->id ?? 0);
 $result = $module->handleRequest($_POST, $userId);
 
 http_response_code(!empty($result['success']) ? 200 : 422);
+// nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- JSON-Antwort mit Content-Type application/json
 echo json_encode($result, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
 exit;
