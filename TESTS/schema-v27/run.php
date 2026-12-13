@@ -335,12 +335,11 @@ T::run('Indizes', static function () use ($queries): void {
     }
 });
 
-T::run('Struktur entspricht dem Snapshot golden.json (Definition, Snapshot, Doku)', static function () use ($queries, $root): void {
+T::run('Struktur entspricht dem Snapshot golden.json (Definition und Snapshot)', static function () use ($queries): void {
     $golden = json_decode((string) @file_get_contents(__DIR__ . '/golden.json'), true);
     T::check(is_array($golden), 'golden.json lesbar (Neu erzeugen: CMS_TEST_DB_HOST=localhost CMS_TEST_DB_USER=root php TESTS/schema-v27/dump-golden.php)');
     $golden = is_array($golden) ? $golden : [];
     T::same(V27_TABLES, array_keys($golden), 'der Snapshot enthält genau die 28 Tabellen in der Reihenfolge von FEATURE_TABLES_V27');
-    $handoff = (string) @file_get_contents(dirname($root) . '/DOC_PLAN/v4.2/HANDOFF-PR2-PR5.md');
     $totalIndexes = 0;
     foreach (V27_TABLES as $table) {
         $expected = $golden[$table] ?? ['columns' => [], 'primary' => [], 'indexes' => []];
@@ -355,13 +354,6 @@ T::run('Struktur entspricht dem Snapshot golden.json (Definition, Snapshot, Doku
         T::check(!preg_match('/ON UPDATE|\bCHECK\b|\bGENERATED\b|\bFULLTEXT\b|\bSPATIAL\b|`|\bCHARACTER SET\b|\bROW_FORMAT\b|\bPARTITION\b/i', (string) $queries[$table]), "{$table}: kein ON UPDATE, CHECK, GENERATED, FULLTEXT, Backtick, Zeichensatz an Spalten, ROW_FORMAT oder PARTITION");
         T::check(preg_match("/\) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Community: [^']+'\s*$/", (string) $queries[$table]) === 1, "{$table}: Tabellenkopf genau ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Community: …'");
         $totalIndexes += count($expected['indexes']);
-
-        // Doku (HANDOFF §3) == Snapshot, in beide Richtungen und mit Typ, NULL, Default und Indexspalten.
-        T::check(preg_match('/^#### `' . preg_quote($table, '/') . '`[^\n]*\n(.*?)(?=^#{2,4} |\z)/ms', $handoff, $section) === 1, "HANDOFF hat einen Abschnitt für {$table}");
-        $doc = v27ParseHandoffSection($section[1] ?? '');
-        T::same($expected['columns'], $doc['columns'], "HANDOFF {$table}: Spaltentabelle entspricht dem Snapshot (Name, Typ, NULL, Default, Reihenfolge)");
-        T::same($expected['primary'], $doc['primary'], "HANDOFF {$table}: Primärschlüssel entspricht dem Snapshot");
-        T::same($expected['indexes'], $doc['indexes'], "HANDOFF {$table}: Indextabelle entspricht dem Snapshot (Name, Art, Spalten)");
     }
     T::same(65, $totalIndexes, 'insgesamt 65 Nicht-Primär-Indizes in den 28 Tabellen (62 aus PR #1, zwei Nachträge an community_topics, idx_community_notify_queue_kind aus PR #2b)');
 });
@@ -746,26 +738,20 @@ T::run('Einbindung (Quelltext)', static function () use ($src, $migrationSource,
 
 T::run('Dokumentation stimmt mit dem Schema überein', static function () use ($root, $queries): void {
     $repo = dirname($root);
-    $handoff = (string) @file_get_contents($repo . '/DOC_PLAN/v4.2/HANDOFF-PR2-PR5.md');
+    // Seit dem Umbau von DOC_PLAN (2026-12-13) gibt es das Planungsdokument mit den Spaltentabellen nicht mehr. Maßgeblich
+    // ist DATABASE-SCHEMA.md („| `community_x` | spalte, spalte, … | Zweck |“); Typen, Defaults und Indizes sichert golden.json.
     $schemaDoc = (string) @file_get_contents($repo . '/DOC/core/DATABASE-SCHEMA.md');
-    T::check($handoff !== '', 'HANDOFF-PR2-PR5.md vorhanden');
+    T::check($schemaDoc !== '', 'DATABASE-SCHEMA.md vorhanden');
     foreach (V27_TABLES as $table) {
-        T::check(str_contains($schemaDoc, "`{$table}`"), "DATABASE-SCHEMA.md nennt {$table}");
-        // Abschnitt der Tabelle im Briefing: „#### `community_x`“ bis zur nächsten Überschrift.
-        $found = preg_match('/^#### `' . preg_quote($table, '/') . '`[^\n]*\n(.*?)(?=^#{2,4} |\z)/ms', $handoff, $section) === 1;
-        T::check($found, "HANDOFF hat einen Abschnitt für {$table}");
-        $text = $section[1] ?? '';
-        foreach (array_keys(v27Columns((string) $queries[$table])) as $column) {
-            T::check(str_contains($text, "`{$column}`"), "HANDOFF {$table}: Spalte {$column}");
-        }
-        foreach (v27Indexes((string) $queries[$table]) as $name => $index) {
-            T::check(str_contains($text, "`{$name}`"), "HANDOFF {$table}: Index {$name}");
-        }
+        $found = preg_match('/^\| `' . preg_quote($table, '/') . '` \| ([^|\n]+) \|/m', $schemaDoc, $row) === 1;
+        T::check($found, "DATABASE-SCHEMA.md hat eine Zeile für {$table}");
+        $documented = array_values(array_filter(array_map('trim', explode(',', $row[1] ?? '')), static fn (string $c): bool => $c !== ''));
+        T::same(array_keys(v27Columns((string) $queries[$table])), $documented, "DATABASE-SCHEMA.md {$table}: alle Spalten in der Reihenfolge der Definition");
     }
     foreach (Caps::ALL as $capability) {
-        T::check(str_contains($handoff, "`{$capability}`"), "HANDOFF nennt {$capability}");
+        T::check(str_contains($schemaDoc, "`{$capability}`"), "DATABASE-SCHEMA.md nennt {$capability}");
     }
-    T::check(str_contains($handoff, '`' . Caps::MARKER . '`') && str_contains($handoff, '`moderator`'), 'HANDOFF nennt den Marker capabilities_v27 und die Rolle moderator');
+    T::check(str_contains($schemaDoc, '`' . Caps::MARKER . '`') && str_contains($schemaDoc, '`moderator`'), 'DATABASE-SCHEMA.md nennt den Marker capabilities_v27 und die Rolle moderator');
     T::check(str_contains($schemaDoc, 'The base schema (118 tables)'), 'DATABASE-SCHEMA.md nennt 118 Tabellen');
     // Die Dokumentation nennt keine Test-Suiten (Vorgabe 2026-11-23); die Inventare führen auch diese Suite nicht.
     foreach (['FILELIST.md', 'FILESTRUCTUR.md'] as $inventory) {
