@@ -165,10 +165,6 @@ Klassische CMS-Systeme leiden häufig unter aufgeblähten Plugin-Abhängigkeiten
 - 🔋 **Alles im Core enthalten (keine Plugin-Steuer):** Wichtige Portal-Funktionen sind bereits fest integriert – darunter **Formular-Baukasten**, **Double-Opt-In-Newsletter**, **Knowledgebase & Glossar**, **Download-Manager** sowie ein **RSS-Feed-Aggregator**.
 - 🛡️ **Sicherheit ab Werk (Security-First):** Strikte Content Security Policy (CSP) mit Request-Nonces und **Trusted Types**, authentifizierte Verschlüsselung (`XChaCha20-Poly1305`), Passkeys (WebAuthn), TOTP-MFA, LDAP/Active Directory, SSRF-geschützter HTTP-Client und ein integriertes Sicherheits-Audit.
 - 🇪🇺 **DSGVO- & Barrierefreiheits-nativ:** Einwilligungsgesteuerte Analytics (GA4, GTM, Matomo), lokales WOFF2-Font-Hosting, automatisierte Löschfristen mit Probelauf, DSGVO-Selbstauskunft/-Löschung und Generator für Barrierefreiheitserklärungen (WCAG 2.1 AA / EN 301 549).
-- 🆕 **Neu in 4.2.0:** Community-Modul (Forum unter `/forum`, abschaltbares Kernmodul, Schema `v27`): Kategorien und Foren mit Rechte-Matrix, Themen und Beiträge mit Markdown und visuellem Editor (Upload, Entwürfe, Vorschau), Reaktionen, Abos, Meldungen und Moderation, Suche und SEO (strukturierte Daten), Mitgliederbereich und öffentliches Profil, DSGVO-Auskunft und -Löschung mit Löschfristen; lokaler Captcha-Dienst für Formulare und Registrierung.
-- 🛡️ **4.2.1 – 4.2.20 (in Entwicklung):** Audit von 4.2.0 entlang der zwanzig Arbeitspakete des [Audit-Katalogs](DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md); Arbeitspaket *n* ist Version 4.2.*n*, Berichte unter [`DOC_PLAN/audit/`](DOC_PLAN/audit/README.md), Einträge im [Changelog](Changelog.md).
-- 🛠️ **4.1.1 – 4.1.8:** Patch-Releases aus der Release-Prüfung 4.1.0 (Sicherheit, Datenbank/Upgrade-Pfad, Funktionen, Regressionen unter PHP 8.4/8.5, Performance und Caching); siehe [`DOC_PLAN/audit/audits/RELEASEAUDIT-2026-11-15_4.1.0.md`](DOC_PLAN/audit/audits/RELEASEAUDIT-2026-11-15_4.1.0.md).
-- 🆕 **Neu in 4.1.0:** Anmeldung mit Microsoft Entra ID (OIDC/PKCE), konfigurierbare Passwort-Richtlinie und rollenbasierter MFA-Zwang, AVIF-Fassungen mit `<picture>`-Ausgabe und Medien-Verwendungsnachweis, Vier-Augen-Prinzip mit zeitlich begrenzten Vorschau-Links, wiederverwendbare EditorJS Block Vorlagen, Ablaufdatum und Wiedervorlage für Inhalte, S3-kompatible Offsite-Backups, ausgehende Webhooks und Online-Zahlungen (Stripe, Mollie). Details: [`Changelog.md`](Changelog.md) · [`DOC/README.md`](DOC/README.md).
 - 🧱 **Moderne Redaktion:** Angepasster **Editor.js**-Blockeditor mit Block-Revisionen & Diff-Ansicht, erzwungener Veröffentlichungs-Checkliste, ablenkungsfreiem Fokusmodus, Redaktionskalender, nativer DE/EN-Mehrsprachigkeit sowie optionaler Admin-KI.
 
 ---
@@ -177,7 +173,7 @@ Klassische CMS-Systeme leiden häufig unter aufgeblähten Plugin-Abhängigkeiten
 
 | Eckdaten | Details |
 | :--- | :--- |
-| **Core-Version** | `4.2.0` ([`CMS/core/Version.php`](CMS/core/Version.php), veröffentlicht `2026-11-23`, Status `stable`) |
+| **Core-Version** | `4.2.21 |
 | **PHP-Voraussetzung** | `8.4.1+` erzwungen (`CMS\Version::MIN_PHP`, `CMS_MIN_PHP_VERSION`) |
 | **Datenbank** | MySQL `8.0+` / MariaDB `10.6+` über PDO (`utf8mb4`), Tabellenpräfix `cms_`, Schema `v26` (90 Tabellen) |
 | **Architektur** | Modularer DI-Container (`CMS\Container`), spezialisierte Router (`Web`, `Admin`, `Member`, `API`, `CLI`), Event-Hooks |
