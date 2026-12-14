@@ -168,7 +168,7 @@ T::run('PERF batch:3: Datenbank-Backup ungepuffert gestreamt', static function (
 
 T::run('PERF batch:4: getrennte Cron-Sperren und Webhook-Budget', static function () use ($src, $perfBatchSqliteDb): void {
     $code = $src('core/Services/CronRunnerService.php');
-    T::check(str_contains($code, "RUN_LOCK_FILE = '.cron-run.lock';") && str_contains($code, "MAIL_LOCK_FILE = '.cron-mail.lock';"), 'zwei Sperrdateien');
+    T::check(str_contains($code, "RUN_LOCK = 'cron';") && str_contains($code, "MAIL_LOCK = 'mail-queue';"), 'zwei getrennte Sperren (seit 4.3 über JobLock)');
     T::check(str_contains($code, 'return $this->runMailQueueOnly($task, $limit, $force, $mode, $source, $result);'), 'belegte Lauf-Sperre: Mail-Queue wird trotzdem verarbeitet');
     T::check(str_contains($code, "&& !str_starts_with(\$mode, 'admin')"), 'Admin-Direktlauf meldet weiter „bereits aktiv“');
     T::same(2, substr_count($code, '$this->processMailQueueLocked($queue, $limit, $force)'), 'beide Mail-Queue-Läufe unter der Mail-Sperre');

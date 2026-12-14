@@ -213,8 +213,8 @@ if (!function_exists('cms_admin_updates_render_preflight_badge')) {
                     </form>
                 </div>
                 <?php foreach ((array) ($corePreflight['checks'] ?? []) as $coreCheck): ?>
-                    <?php if (!is_array($coreCheck) || ($coreCheck['label'] ?? '') !== 'Paketsignatur') { continue; } ?>
-                    <div class="text-secondary small mt-3"><strong>Paketsignatur:</strong> <?php echo cms_admin_updates_render_preflight_badge((string) ($coreCheck['status'] ?? 'warning')); ?> <?php echo htmlspecialchars((string) ($coreCheck['current'] ?? '')); ?></div>
+                    <?php if (!is_array($coreCheck) || !in_array($coreCheck['key'] ?? '', ['package_signature', 'backup'], true)) { continue; } ?>
+                    <div class="text-secondary small mt-3"><strong><?php echo htmlspecialchars((string) ($coreCheck['label'] ?? '')); ?>:</strong> <?php echo cms_admin_updates_render_preflight_badge((string) ($coreCheck['status'] ?? 'warning')); ?> <?php echo htmlspecialchars((string) ($coreCheck['current'] ?? '')); ?><?php if (($coreCheck['key'] ?? '') === 'backup' && ($coreCheck['status'] ?? '') !== 'ok'): ?> – <?php echo htmlspecialchars((string) ($coreCheck['instruction'] ?? '')); ?><?php endif; ?></div>
                 <?php endforeach; ?>
                 <?php if (empty($core['install_supported']) && !empty($core['manual_reason'])): ?>
                     <div class="text-secondary small mt-3"><strong>Manuelle Installation erforderlich:</strong> <?php echo htmlspecialchars((string) $core['manual_reason']); ?></div>

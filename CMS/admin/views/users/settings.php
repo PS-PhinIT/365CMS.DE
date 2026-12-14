@@ -259,6 +259,13 @@ $passwordPolicyTesterConfig = [
                                         <input id="usersLdapBaseDn" type="text" class="form-control" value="<?php echo htmlspecialchars((string)($ldap['base_dn'] ?? '')); ?>" readonly>
                                     </div>
                                     <div class="mb-3">
+                                        <label class="form-check form-switch">
+                                            <input class="form-check-input" type="checkbox" name="ldap_login_visible" value="1" <?php echo !empty($settings['ldap_login_visible']) ? 'checked' : ''; ?>>
+                                            <span class="form-check-label">Im öffentlichen Login anzeigen</span>
+                                        </label>
+                                        <div class="form-hint">Zeigt unter <code>/cms-login</code> den Knopf „Mit Firmenkonto anmelden“. Ausgeschaltet bleibt die Anmeldung mit Firmenkonto unter <code>/cms-login?method=ldap</code> erreichbar, solange LDAP eingerichtet ist. Fehlversuche zählen zur selben Anmeldesperre wie beim Passwort-Login.</div>
+                                    </div>
+                                    <div class="mb-3">
                                         <label class="form-label">Erstsynchronisierung</label>
                                         <div class="d-grid gap-2">
                                             <button type="submit" name="action" value="sync_ldap" class="btn btn-outline-primary" <?php echo (empty($ldap['configured']) || empty($ldap['extension_loaded'])) ? 'disabled' : ''; ?>>LDAP-Initial-Sync starten</button>

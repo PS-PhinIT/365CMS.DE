@@ -1,0 +1,1738 @@
+<?php
+/**
+ * Tests für die Konsole `CMS/cli.php` (4.3, W2.0 bis W2.2); Befehle mit `CMS_TEST_DB_*` auch gegen MariaDB.
+ *
+ * Geprüft wird `CMS\Cli\Application` mit Testbefehlen in diesem Prozess (Zerlegung der Kommandozeile, Hilfe, Exitcodes,
+ * JSON-Rahmen, `--quiet`, root-Sperre, Bestätigung, Laden des CMS, Vorprüfung, Audit, Fehlerprotokoll) und `cli.php` als
+ * echter Prozess (Version, Hilfe, Benutzungsfehler, Update-Sperre, fehlende Konfiguration, 404 im Web-Server von PHP).
+ *
+ * Aufruf aus dem Repository-Wurzelverzeichnis: php TESTS/cli/run.php [-v]
+ */
+
+declare(strict_types=1);
+
+use CMS\Cli\AbstractCommand;
+use CMS\Cli\Application;
+use CMS\Cli\Input;
+use CMS\Cli\Output;
+use CMS\Cli\PluginCommands;
+use CMS\Cli\UsageException;
+use CMS\Ops\OpsContext;
+use CMS\Ops\RunResult;
+
+$cliRoot = sys_get_temp_dir() . '/cms-cli-test-' . getmypid() . '-' . bin2hex(random_bytes(3));
+mkdir($cliRoot . '/cache', 0775, true);
+mkdir($cliRoot . '/logs', 0775, true);
+
+define('ABSPATH', $cliRoot . '/');
+define('CMS_DEBUG', false);
+define('LOG_LEVEL', 'debug');
+define('LOG_PATH', $cliRoot . '/logs/');
+ini_set('error_log', $cliRoot . '/logs/php-error.log');
+
+require_once dirname(__DIR__) . '/lib/Mutant.php';
+spl_autoload_register(static function (string $class): void {
+    if (!str_starts_with($class, 'CMS\\')) {
+        return;
+    }
+    $file = dirname(__DIR__, 2) . '/CMS/core/' . str_replace('\\', '/', substr($class, 4)) . '.php';
+    if (is_file($file)) {
+        Mutant::load($file);
+    }
+});
+
+require_once dirname(__DIR__) . '/lib/TestRunner.php';
+require_once dirname(__DIR__) . '/lib/TestDatabasePrefix.php';
+
+T::$verbose = in_array('-v', $argv ?? [], true);
+
+register_shutdown_function(static function () use ($cliRoot): void {
+    if (!is_dir($cliRoot)) {
+        return;
+    }
+    $items = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($cliRoot, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST);
+    foreach ($items as $item) {
+        $item->isDir() && !$item->isLink() ? @rmdir($item->getPathname()) : @unlink($item->getPathname());
+    }
+    @rmdir($cliRoot);
+});
+
+/** Testbefehl: Verhalten über Closure und Eigenschaften. */
+final class CliTestCommand extends AbstractCommand
+{
+    public int $calls = 0;
+    public ?Input $lastInput = null;
+    public ?OpsContext $context = null;
+
+    /**
+     * @param array<string, array<string, mixed>> $options
+     * @param array<string, array<string, mixed>> $arguments
+     */
+    public function __construct(
+        private readonly ?\Closure $run = null,
+        private readonly array $options = [],
+        private readonly array $arguments = [],
+        private readonly bool $writes = false,
+        private readonly bool $destructive = false,
+        private readonly ?string $profile = null,
+        private readonly string $category = 'system'
+    ) {
+    }
+
+    public function description(): string
+    {
+        return 'Testbefehl';
+    }
+
+    public function options(): array
+    {
+        return $this->options;
+    }
+
+    public function arguments(): array
+    {
+        return $this->arguments;
+    }
+
+    public function writes(): bool
+    {
+        return $this->writes;
+    }
+
+    public function destructive(): bool
+    {
+        return $this->destructive;
+    }
+
+    public function auditCategory(): string
+    {
+        return $this->category;
+    }
+
+    public function preflightProfile(): ?string
+    {
+        return $this->profile;
+    }
+
+    public function execute(Input $input, Output $output): RunResult
+    {
+        $this->calls++;
+        $this->lastInput = $input;
+        $this->context = OpsContext::active();
+
+        return $this->run !== null ? ($this->run)($input, $output) : RunResult::ok('Erledigt.');
+    }
+}
+
+/**
+ * Führt die Konsole in diesem Prozess aus.
+ *
+ * @param list<string> $args
+ * @return array{code: int, out: string, err: string, json: ?array<string, mixed>}
+ */
+function cliRun(Application $app, array $args): array
+{
+    $stdout = fopen('php://memory', 'w+');
+    $stderr = fopen('php://memory', 'w+');
+    $code = $app->run(array_merge(['cli.php'], $args), $stdout, $stderr);
+    rewind($stdout);
+    rewind($stderr);
+    $out = (string) stream_get_contents($stdout);
+    $err = (string) stream_get_contents($stderr);
+    $json = json_decode($out, true);
+
+    return ['code' => $code, 'out' => $out, 'err' => $err, 'json' => is_array($json) ? $json : null];
+}
+
+/**
+ * Standard-Anwendung für die Tests: nie root, keine Rückfrage, Vorprüfung ohne Befund.
+ *
+ * @param array<string, CliTestCommand> $commands
+ * @param array<string, mixed> $with
+ */
+function cliApp(array $commands, array $with = []): Application
+{
+    return new Application(
+        $commands,
+        $with['boot'] ?? null,
+        $with['audit'] ?? static function (): void {
+        },
+        $with['isRoot'] ?? static fn (): bool => false,
+        $with['confirm'] ?? static fn (string $question): ?bool => null,
+        $with['preflight'] ?? static fn (string $profile): RunResult => RunResult::ok('Vorprüfung ohne Befund.'),
+        $with['plugins'] ?? null
+    );
+}
+
+T::run('Version und Hilfe ohne Laden des CMS', static function (): void {
+    $boots = 0;
+    $app = cliApp(['demo:read' => new CliTestCommand(null, ['format' => ['value' => true, 'choices' => ['a', 'b'], 'description' => 'Format']], ['name' => ['required' => true, 'description' => 'Name']])], [
+        'boot' => static function () use (&$boots): void {
+            $boots++;
+        },
+    ]);
+
+    $version = cliRun($app, ['--version']);
+    T::same(0, $version['code'], '--version endet mit 0');
+    T::same('365CMS ' . CMS\Version::CURRENT . ' (Schema ' . CMS\SchemaManager::SCHEMA_VERSION . ")\n", $version['out'], '--version nennt Version und Schema');
+    $versionJson = cliRun($app, ['--version', '--json']);
+    T::same(['version' => CMS\Version::CURRENT, 'schema' => CMS\SchemaManager::SCHEMA_VERSION], $versionJson['json']['data'] ?? null, '--version --json liefert Version und Schema als Daten');
+
+    foreach ([[], ['help'], ['--help'], ['-h']] as $args) {
+        $help = cliRun($app, $args);
+        T::same(0, $help['code'], 'Übersicht mit ' . (implode(' ', $args) ?: '(nichts)') . ' endet mit 0');
+        T::check(str_contains($help['out'], 'demo:read') && str_contains($help['out'], 'Testbefehl') && str_contains($help['out'], '--no-plugins'), 'Übersicht nennt Befehle und globale Optionen');
+    }
+    foreach ([['help', 'demo:read'], ['demo:read', '--help'], ['demo:read', '-h'], ['--help', 'demo:read']] as $args) {
+        $help = cliRun($app, $args);
+        T::same(0, $help['code'], 'Befehlshilfe mit ' . implode(' ', $args) . ' endet mit 0');
+        T::check(str_contains($help['out'], 'demo:read <name> [--format=<a|b>]') && str_contains($help['out'], 'Art: lesend'), 'Befehlshilfe zeigt Aufruf und Art', $help['out']);
+    }
+    $helpJson = cliRun($app, ['help', 'demo:read', '--json']);
+    T::same('lesend', $helpJson['json']['data']['kind'] ?? null, 'Befehlshilfe als JSON nennt die Art');
+    $unknownHelp = cliRun($app, ['help', 'gibt:esnicht']);
+    T::same(2, $unknownHelp['code'], 'Hilfe zu einem unbekannten Befehl endet mit 2');
+    T::same(0, $boots, 'Version und Hilfe laden das CMS nicht');
+
+    $empty = cliRun(cliApp([]), []);
+    T::check(str_contains($empty['out'], '(keine)'), 'ohne Befehle zeigt die Übersicht „(keine)“');
+});
+
+T::run('Benutzungsfehler ergeben Exit 2 mit stabilem Code', static function (): void {
+    $command = new CliTestCommand(null, [
+        'format' => ['value' => true, 'choices' => ['a', 'b']],
+        'name' => ['value' => true],
+        'force' => [],
+    ], ['ziel' => ['required' => true]]);
+    $app = cliApp(['demo:read' => $command]);
+
+    $cases = [
+        'unknown_command' => ['gibt:esnicht'],
+        'invalid_option' => ['demo:read', 'x', '--gibtsnicht'],
+        'invalid_option ' => ['--name=x', 'demo:read', 'x'],
+        'invalid_option  ' => ['demo:read', 'x', '-f'],
+        'invalid_option   ' => ['demo:read', 'x', '--Name=x'],
+        'invalid_value' => ['demo:read', 'x', '--format=c'],
+        'invalid_value ' => ['demo:read', 'x', '--force=1'],
+        'invalid_value  ' => ['demo:read', 'x', '--json=1'],
+        'missing_value' => ['demo:read', 'x', '--name'],
+        'missing_value ' => ['demo:read', 'x', '--name', '--force'],
+        'missing_value  ' => ['demo:read', 'x', '--name='],
+        'missing_argument' => ['demo:read'],
+        'unexpected_argument' => ['demo:read', 'x', 'y'],
+    ];
+    foreach ($cases as $code => $args) {
+        $result = cliRun($app, array_merge($args, ['--json']));
+        T::same(2, $result['code'], 'Exit 2 für ' . implode(' ', $args));
+        T::same('usage', $result['json']['status'] ?? null, 'Status usage für ' . implode(' ', $args));
+        T::same(trim($code), $result['json']['errors'][0]['code'] ?? null, 'Code ' . trim($code) . ' für ' . implode(' ', $args));
+    }
+    T::same(0, $command->calls, 'bei Benutzungsfehlern läuft der Befehl nicht');
+
+    $text = cliRun($app, ['gibt:esnicht']);
+    T::same('', $text['out'], 'Benutzungsfehler im Textmodus: nichts auf STDOUT');
+    T::check(str_starts_with($text['err'], 'Fehler (unknown_command): Unbekannter Befehl'), 'Benutzungsfehler im Textmodus auf STDERR', $text['err']);
+    $before = cliRun($app, ['--name=x', 'demo:read', 'x']);
+    T::check(str_contains($before['err'], 'Optionen eines Befehls stehen nach dem Befehl'), 'Option vor dem Befehl: Meldung erklärt die Reihenfolge', $before['err']);
+    $json = cliRun($app, ['gibt:esnicht', '--json']);
+    T::same('gibt:esnicht', $json['json']['command'] ?? null, 'JSON nennt den unbekannten Befehl');
+});
+
+T::run('Optionen und Argumente werden zerlegt', static function (): void {
+    $command = new CliTestCommand(null, [
+        'name' => ['value' => true],
+        'format' => ['value' => true, 'choices' => ['a', 'b']],
+        'force' => [],
+        'limit' => ['value' => true],
+    ], ['ziel' => ['required' => true], 'zweit' => []]);
+    $app = cliApp(['demo:read' => $command]);
+
+    T::same(0, cliRun($app, ['demo:read', 'x', '--name=wert', '--format', 'b', '--force', '--limit', '-5'])['code'], 'gültiger Aufruf endet mit 0');
+    $input = $command->lastInput;
+    T::same('wert', $input?->option('name'), '--name=wert');
+    T::same('b', $input?->option('format'), '--format b (Wert im nächsten Wort)');
+    T::same('-5', $input?->option('limit'), 'Wert darf mit einem Bindestrich beginnen');
+    T::check($input?->flag('force') === true && $input->has('force'), '--force ist ein Schalter');
+    T::same(['x'], $input?->arguments(), 'Positionsargument');
+    T::same(['name' => 'wert', 'format' => 'b', 'force' => true, 'limit' => '-5'], $input?->options(), 'Optionen ohne globale Schalter');
+    T::same(null, $input?->option('fehlt'), 'nicht angegebene Option ist null');
+
+    T::same(0, cliRun($app, ['--quiet', 'demo:read', '--', '--name=wert', '-h'])['code'], 'Aufruf mit -- endet mit 0');
+    T::same(['--name=wert', '-h'], $command->lastInput?->arguments(), 'nach -- ist alles Argument, auch -h');
+    T::check($command->lastInput?->global('quiet') === true, 'globaler Schalter vor dem Befehl');
+    T::same(null, $command->lastInput?->option('name'), 'nach -- keine Option');
+    T::check($command->lastInput?->global('help') === false, 'nach -- keine Hilfe');
+
+    cliRun($app, ['demo:read', 'x', 'y', '--name=a=b']);
+    T::same('a=b', $command->lastInput?->option('name'), 'Wert darf ein Gleichheitszeichen enthalten');
+    T::same(['x', 'y'], $command->lastInput?->arguments(), 'optionales zweites Argument');
+});
+
+T::run('root-Sperre (Exit 4) und --allow-root', static function (): void {
+    $command = new CliTestCommand();
+    $app = cliApp(['demo:read' => $command], ['isRoot' => static fn (): bool => true]);
+    $denied = cliRun($app, ['demo:read', '--json']);
+    T::same(4, $denied['code'], 'als root ohne --allow-root: Exit 4');
+    T::same(['denied', 'root_denied'], [$denied['json']['status'] ?? null, $denied['json']['errors'][0]['code'] ?? null], 'Status denied, Code root_denied');
+    T::same(0, $command->calls, 'der Befehl läuft nicht');
+    T::same(0, cliRun($app, ['demo:read', '--allow-root'])['code'], 'mit --allow-root: Exit 0');
+    T::same(1, $command->calls, 'mit --allow-root läuft der Befehl');
+    T::same(0, cliRun($app, ['help'])['code'], 'Hilfe als root bleibt erlaubt');
+    T::same(Application::processIsRoot(), function_exists('posix_geteuid') && posix_geteuid() === 0, 'processIsRoot() folgt der effektiven Benutzerkennung');
+});
+
+T::run('Zerstörende Befehle brauchen eine Bestätigung', static function (): void {
+    $command = new CliTestCommand(null, [], [], false, true);
+    $questions = [];
+    $answer = null;
+    $app = cliApp(['demo:destroy' => $command], [
+        'confirm' => static function (string $question) use (&$questions, &$answer): ?bool {
+            $questions[] = $question;
+
+            return $answer;
+        },
+    ]);
+
+    $noTerminal = cliRun($app, ['demo:destroy', '--json']);
+    T::same([2, 'confirmation_required'], [$noTerminal['code'], $noTerminal['json']['errors'][0]['code'] ?? null], 'ohne Terminal und ohne --yes: Exit 2, confirmation_required');
+    $answer = false;
+    $declined = cliRun($app, ['demo:destroy', '--json']);
+    T::same([2, 'confirmation_declined'], [$declined['code'], $declined['json']['errors'][0]['code'] ?? null], 'abgelehnt: Exit 2, confirmation_declined');
+    T::same(0, $command->calls, 'ohne Bestätigung läuft nichts');
+    $answer = true;
+    T::same(0, cliRun($app, ['demo:destroy'])['code'], 'bestätigt: Exit 0');
+    T::same(1, $command->calls, 'bestätigt: der Befehl läuft');
+    T::same(3, count($questions), 'je Lauf genau eine Rückfrage');
+    T::check(str_contains($questions[0], 'demo:destroy'), 'die Rückfrage nennt den Befehl');
+
+    $questions = [];
+    $answer = false;
+    T::same(0, cliRun($app, ['demo:destroy', '--yes'])['code'], '--yes bestätigt ohne Rückfrage');
+    T::same([], $questions, 'mit --yes keine Rückfrage');
+    T::same(Application::terminalConfirm('?'), null, 'ohne Terminal liefert terminalConfirm() null');
+});
+
+T::run('JSON-Rahmen: genau ein Objekt auf STDOUT, redigiert', static function (): void {
+    $app = cliApp(['demo:read' => new CliTestCommand(static function (Input $input, Output $output): RunResult {
+        $output->line('nur im Textmodus');
+        $output->progress('Fortschritt 50 %');
+
+        return RunResult::ok('Fertig für admin@example.org', [
+            'count' => 3,
+            'contact_email' => 'admin@example.org',
+            'nested' => ['token' => 'geheim', 'host' => 'db.local'],
+            'items' => [],
+        ], ['Hinweis mit Bearer abcdefghijklmnopqrstuvwxyz']);
+    })]);
+
+    $result = cliRun($app, ['demo:read', '--json']);
+    T::same(0, $result['code'], 'Exit 0');
+    T::same(['command', 'status', 'exit_code', 'message', 'data', 'warnings', 'errors', 'duration_ms', 'cms_version', 'schema_version'], array_keys($result['json'] ?? []), 'Felder des Rahmens in fester Reihenfolge');
+    T::check($result['json'] !== null && str_starts_with($result['out'], '{') && str_ends_with($result['out'], "}\n"), 'STDOUT ist genau ein JSON-Objekt');
+    T::check(!str_contains($result['out'], 'nur im Textmodus'), 'line() schreibt im JSON-Modus nichts');
+    T::check(str_contains($result['err'], 'Fortschritt 50 %'), 'Fortschritt auf STDERR');
+    T::same([['ok', 0, []]], [[$result['json']['status'], $result['json']['exit_code'], $result['json']['errors']]], 'Status ok, Exit 0, keine Fehler');
+    T::check(!str_contains($result['out'], 'admin@example.org'), 'E-Mail-Adresse redigiert');
+    T::check(!str_contains($result['out'], 'geheim'), 'Geheimnis redigiert');
+    T::check(!str_contains($result['out'], 'abcdefghijklmnopqrstuvwxyz'), 'Token in Hinweisen redigiert');
+    T::same('db.local', $result['json']['data']['nested']['host'] ?? null, 'unkritische Werte bleiben');
+    T::same(CMS\SchemaManager::SCHEMA_VERSION, $result['json']['schema_version'] ?? null, 'Schema-Version im Rahmen');
+    T::check(is_int($result['json']['duration_ms'] ?? null), 'duration_ms als Zahl');
+
+    $emptyData = cliRun(cliApp(['demo:read' => new CliTestCommand()]), ['demo:read', '--json']);
+    T::check(str_contains($emptyData['out'], '"data": {}'), 'leere Daten als Objekt {}');
+
+    $text = cliRun($app, ['demo:read']);
+    T::check(str_contains($text['out'], "nur im Textmodus\nFertig für [entfernt]\ncount: 3\ncontact_email: [entfernt]\nnested: token=[entfernt], host=db.local\nitems: –\n"), 'Textmodus: Zeile, Meldung und Daten', $text['out']);
+    T::check(str_contains($text['err'], 'Warnung: Hinweis mit'), 'Textmodus: Hinweis auf STDERR');
+});
+
+T::run('--quiet und Exitcodes von Fehlern', static function (): void {
+    $app = cliApp([
+        'demo:ok' => new CliTestCommand(static fn (): RunResult => RunResult::ok('Erledigt.', ['a' => 1], ['Hinweis'])),
+        'demo:busy' => new CliTestCommand(static fn (): RunResult => RunResult::fromLegacy(['success' => false, 'error_code' => 'lock_active', 'error' => 'Läuft schon.'])),
+        'demo:fail' => new CliTestCommand(static fn (): RunResult => RunResult::failure(RunResult::ERROR, 'broken', 'Kaputt.')),
+        'demo:usage' => new CliTestCommand(static fn (): RunResult => throw new UsageException('invalid_value', '--limit zu groß.')),
+    ]);
+
+    $quiet = cliRun($app, ['demo:ok', '--quiet']);
+    T::same([0, '', ''], [$quiet['code'], $quiet['out'], $quiet['err']], '--quiet: bei Erfolg keine Ausgabe, auch keine Hinweise');
+    foreach ([['demo:ok', '--quiet', '--json'], ['demo:ok', '--json', '--quiet']] as $args) {
+        T::same('ok', cliRun($app, $args)['json']['status'] ?? null, '--json geht vor --quiet: ' . implode(' ', $args));
+    }
+
+    $busy = cliRun($app, ['demo:busy', '--quiet']);
+    T::same(75, $busy['code'], 'belegte Sperre: Exit 75');
+    T::same(['', "Fehler (lock_active): Läuft schon.\n"], [$busy['out'], $busy['err']], '--quiet: Fehler weiter auf STDERR');
+    T::same(1, cliRun($app, ['demo:fail'])['code'], 'Fehler: Exit 1');
+    $usage = cliRun($app, ['demo:usage', '--json']);
+    T::same([2, 'invalid_value'], [$usage['code'], $usage['json']['errors'][0]['code'] ?? null], 'UsageException im Befehl: Exit 2');
+});
+
+T::run('Ausnahmen im Befehl: Exit 1, Kanal cli im Log', static function () use ($cliRoot): void {
+    $app = cliApp(['demo:throw' => new CliTestCommand(static fn (): RunResult => throw new RuntimeException('Datei /srv/geheim/pfad fehlt, password=abc123'))]);
+    $result = cliRun($app, ['demo:throw', '--json']);
+    T::same([1, 'error', 'exception'], [$result['code'], $result['json']['status'] ?? null, $result['json']['errors'][0]['code'] ?? null], 'Exit 1, Status error, Code exception');
+    T::check(!str_contains($result['out'], 'abc123') && !str_contains($result['out'], '/srv/geheim'), 'die Ausgabe nennt die Meldung der Ausnahme nicht');
+    T::check(str_contains($result['out'], 'RuntimeException') && str_contains($result['out'], 'logs/cli-' . date('Y-m-d') . '.log'), 'die Ausgabe nennt Klasse und Protokolldatei');
+    $log = (string) @file_get_contents($cliRoot . '/logs/cli-' . date('Y-m-d') . '.log');
+    T::check(str_contains($log, 'demo:throw') && str_contains($log, 'RuntimeException'), 'Eintrag im Kanal cli', $log);
+    T::check(!str_contains($log, 'abc123'), 'das Protokoll redigiert Geheimnisse aus der Meldung');
+});
+
+T::run('Laden des CMS, --no-plugins, Vorprüfung', static function (): void {
+    $booted = [];
+    $command = new CliTestCommand(null, [], [], false, false, 'backup');
+    $preflightResult = RunResult::failure(RunResult::BLOCKED, 'disk_low', 'Freier Speicher: zu wenig.');
+    $profiles = [];
+    $app = cliApp(['demo:read' => $command], [
+        'boot' => static function (Input $input) use (&$booted): void {
+            $booted[] = $input->global('no-plugins');
+        },
+        'preflight' => static function (string $profile) use (&$profiles, &$preflightResult): RunResult {
+            $profiles[] = $profile;
+
+            return $preflightResult;
+        },
+    ]);
+
+    $blocked = cliRun($app, ['demo:read', '--no-plugins', '--json']);
+    T::same([3, 'blocked', 'disk_low'], [$blocked['code'], $blocked['json']['status'] ?? null, $blocked['json']['errors'][0]['code'] ?? null], 'sperrende Vorprüfung: Exit 3');
+    T::same(0, $command->calls, 'bei sperrender Vorprüfung läuft der Befehl nicht');
+    T::same([true], $booted, 'das CMS wird vor der Vorprüfung geladen, --no-plugins kommt an');
+    T::same(['backup'], $profiles, 'Profil des Befehls');
+
+    $preflightResult = new RunResult(RunResult::OK, '', '', [], ['Sicherung: älter als 24 Stunden']);
+    $ok = cliRun($app, ['demo:read', '--json']);
+    T::same(0, $ok['code'], 'Vorprüfung mit Hinweis: Exit 0');
+    T::same(['Sicherung: älter als 24 Stunden'], $ok['json']['warnings'] ?? null, 'Hinweise der Vorprüfung erscheinen im Ergebnis');
+    T::same([true, false], $booted, 'ohne --no-plugins: false');
+    T::same(['cli', 'demo:read'], [$command->context?->source, $command->context?->command], 'während des Befehls ist der Kontext cli aktiv');
+    T::same(null, OpsContext::active(), 'danach ist kein Kontext mehr aktiv');
+
+    $failing = cliApp(['demo:read' => new CliTestCommand()], ['boot' => static fn () => throw new RuntimeException('Database connection failed.')]);
+    $boot = cliRun($failing, ['demo:read', '--json']);
+    T::same([1, 'bootstrap_failed'], [$boot['code'], $boot['json']['errors'][0]['code'] ?? null], 'Laden scheitert: Exit 1, bootstrap_failed');
+    T::check(str_contains((string) ($boot['json']['message'] ?? ''), 'Database connection failed.'), 'die Meldung nennt den Grund');
+
+    $leaking = cliApp(['demo:read' => new CliTestCommand()], ['boot' => static fn () => throw new RuntimeException('Verbindung zu mysql://cms:geheim123@db.local scheitert, password=abc123')]);
+    $leak = cliRun($leaking, ['demo:read', '--json']);
+    $message = (string) ($leak['json']['message'] ?? '');
+    T::check(!str_contains($message, 'geheim123') && !str_contains($message, 'abc123') && str_contains($message, '[entfernt]'), 'die Meldung beim Laden ist redigiert', $message);
+});
+
+T::run('Audit: genau ein Eintrag je schreibendem Befehl', static function (): void {
+    $entries = [];
+    $audit = static function (string $category, string $action, string $message, array $metadata, string $severity) use (&$entries): void {
+        $entries[] = compact('category', 'action', 'message', 'severity') + ['metadata' => OpsContext::mergeAuditMetadata($metadata)];
+    };
+    $app = cliApp([
+        'demo:read' => new CliTestCommand(),
+        'demo:write' => new CliTestCommand(null, ['password' => ['value' => true, 'sensitive' => true], 'note' => ['value' => true, 'sensitive' => true], 'email' => ['value' => true], 'mode' => ['value' => true], 'force' => []], ['name' => []], true, false, null, 'user'),
+        'demo:destroy' => new CliTestCommand(null, [], [], false, true),
+        'demo:fail' => new CliTestCommand(static fn (): RunResult => RunResult::failure(RunResult::ERROR, 'broken', 'Kaputt.'), [], [], true),
+    ], ['audit' => $audit]);
+
+    cliRun($app, ['demo:read']);
+    T::same([], $entries, 'lesender Befehl: kein Audit');
+
+    cliRun($app, ['demo:write', 'backup_1', '--password=Sehr-Geheim-1', '--note=Geheimnotiz', '--email=a@example.org', '--mode=fast', '--force']);
+    T::same(1, count($entries), 'schreibender Befehl: genau ein Eintrag');
+    $entry = $entries[0] ?? [];
+    T::same(['user', 'cli.demo:write', 'info'], [$entry['category'] ?? null, $entry['action'] ?? null, $entry['severity'] ?? null], 'Kategorie, Aktion cli.<befehl>, Schweregrad info');
+    $meta = $entry['metadata'] ?? [];
+    T::same(['password' => '[entfernt]', 'note' => '[entfernt]', 'email' => '[entfernt]', 'mode' => 'fast', 'force' => true], $meta['options'] ?? null, 'Optionen: sensible und personenbezogene Werte entfernt');
+    T::same(['backup_1'], $meta['arguments'] ?? null, 'Argumente');
+    T::same([0, 'ok', 'demo:write', 'cli'], [$meta['exit_code'] ?? null, $meta['status'] ?? null, $meta['command'] ?? null, $meta['source'] ?? null], 'Exitcode, Status, Befehl, Quelle cli');
+    T::check(is_int($meta['duration_ms'] ?? null) && array_key_exists('os_user', $meta), 'Dauer und OS-Benutzer');
+    T::check(!str_contains(json_encode($entries) ?: '', 'Sehr-Geheim-1') && !str_contains(json_encode($entries) ?: '', 'Geheimnotiz'), 'sensible Werte stehen nirgends im Audit');
+
+    cliRun($app, ['demo:destroy', '--yes']);
+    T::same(['cli.demo:destroy', 'warning'], [$entries[1]['action'] ?? null, $entries[1]['severity'] ?? null], 'zerstörender Befehl: Audit mit warning');
+    cliRun($app, ['demo:fail']);
+    T::same(['warning', 1, 'broken'], [$entries[2]['severity'] ?? null, $entries[2]['metadata']['exit_code'] ?? null, $entries[2]['metadata']['code'] ?? null], 'Fehlschlag: Audit mit warning, Exitcode und Code');
+
+    cliRun($app, ['demo:write', '--gibtsnicht']);
+    T::same(3, count($entries), 'Benutzungsfehler: kein Audit');
+
+    $throwing = cliApp(['demo:write' => new CliTestCommand(null, [], [], true)], ['audit' => static fn () => throw new RuntimeException('Datenbank weg')]);
+    T::same(0, cliRun($throwing, ['demo:write'])['code'], 'ein scheiterndes Audit ändert das Ergebnis nicht');
+});
+
+T::run('Registrierung prüft Befehlsnamen', static function (): void {
+    foreach (['help', 'Demo:read', 'demo:', 'demo:read:x', '1demo', 'demo read'] as $name) {
+        $rejected = false;
+        try {
+            new Application([$name => new CliTestCommand()]);
+        } catch (InvalidArgumentException) {
+            $rejected = true;
+        }
+        T::check($rejected, 'abgelehnt: ' . $name);
+    }
+    $app = new Application(['status' => new CliTestCommand(), 'backup:create' => new CliTestCommand(), 'a-b:c-d' => new CliTestCommand()]);
+    T::same(['a-b:c-d', 'backup:create', 'status'], array_keys($app->commands()), 'gültige Namen, sortiert');
+});
+
+T::run('W2.1: Core-Befehle, Art und Ampel', static function (): void {
+    $commands = array_slice(Application::coreCommands(), 0, 12, true);
+    T::same(
+        ['status', 'check', 'diagnose', 'maintenance:on', 'maintenance:off', 'cache:clear', 'cache:opcache-reset', 'cron:run', 'cron:status', 'queue:status', 'queue:run', 'queue:release-stale'],
+        array_keys($commands),
+        'die zwölf Befehle aus W2.1'
+    );
+    $reading = ['status', 'check', 'diagnose', 'cron:status', 'queue:status'];
+    foreach ($commands as $name => $command) {
+        T::same(!in_array($name, $reading, true), $command->writes(), $name . ': ' . (in_array($name, $reading, true) ? 'lesend' : 'schreibend'));
+        T::check(!$command->destructive() && $command->description() !== '' && $command->preflightProfile() === null, $name . ': nicht zerstörend, mit Beschreibung, ohne Rahmen-Vorprüfung');
+    }
+    T::same('setting', $commands['maintenance:on']->auditCategory(), 'Wartungsmodus wird als Einstellung protokolliert');
+    T::same(['all', 'pages', 'assets'], $commands['cache:clear']->options()['scope']['choices'], 'cache:clear kennt keinen Bereich opcache');
+
+    $help = cliRun(new Application($commands, null, null, static fn (): bool => false), ['help']);
+    foreach (array_keys($commands) as $name) {
+        T::check(str_contains($help['out'], '  ' . $name . ' '), 'help listet ' . $name);
+    }
+
+    foreach (['0', '101', 'abc', '5x', '-1'] as $bad) {
+        $code = '';
+        try {
+            CMS\Cli\Commands\CronRunCommand::limit(Input::parse(['cron:run', '--limit=' . $bad], static fn (): array => ['limit' => ['value' => true]]));
+        } catch (UsageException $e) {
+            $code = $e->errorCode;
+        }
+        T::same('invalid_value', $code, '--limit=' . $bad . ' ist ein Benutzungsfehler');
+    }
+    T::same(100, CMS\Cli\Commands\CronRunCommand::limit(Input::parse(['cron:run', '--limit=100'], static fn (): array => ['limit' => ['value' => true]])), '--limit=100 erlaubt');
+    $queue = cliRun(new Application(['queue:run' => $commands['queue:run']], null, static function (): void {
+    }, static fn (): bool => false), ['queue:run', '--limit=0', '--json']);
+    T::same([2, 'invalid_value'], [$queue['code'], $queue['json']['errors'][0]['code'] ?? null], 'queue:run prüft --limit vor der Sperre');
+
+    $light = new class () extends AbstractCommand {
+        public int $warnings = 0;
+        public int $errors = 0;
+
+        public function description(): string
+        {
+            return 'Ampel';
+        }
+
+        public function options(): array
+        {
+            return self::EXIT_ON;
+        }
+
+        public function execute(Input $input, Output $output): RunResult
+        {
+            return self::trafficLight(RunResult::ok('x'), $input, $this->warnings, $this->errors);
+        }
+    };
+    $app = new Application(['demo:light' => $light], null, null, static fn (): bool => false);
+    foreach ([[0, 0, null, 0], [1, 0, null, 0], [1, 0, 'warning', 1], [1, 0, 'error', 0], [0, 1, 'error', 2], [3, 1, 'warning', 2], [0, 0, 'warning', 0]] as [$w, $e, $on, $exit]) {
+        $light->warnings = $w;
+        $light->errors = $e;
+        $run = cliRun($app, array_merge(['demo:light', '--json'], $on !== null ? ['--exit-on=' . $on] : []));
+        T::same([$exit, $exit, 'ok'], [$run['code'], $run['json']['exit_code'] ?? null, $run['json']['status'] ?? null], "Ampel {$w} Warnungen, {$e} Fehler, --exit-on=" . ($on ?? '–') . " → {$exit}, Status bleibt ok");
+    }
+    T::same('invalid_value', cliRun($app, ['demo:light', '--exit-on=info', '--json'])['json']['errors'][0]['code'] ?? null, '--exit-on nur warning oder error');
+    $threw = false;
+    try {
+        RunResult::ok()->withExitCode(3);
+    } catch (InvalidArgumentException) {
+        $threw = true;
+    }
+    T::check($threw, 'withExitCode erlaubt nur 0, 1, 2');
+    T::same(2, RunResult::ok()->withExitCode(2)->withDuration(5)->exitCode(), 'withDuration behält die Ampel');
+});
+
+T::run('W2.1: Quelltext (OPcache-Marke, Toolbar, Diagnosebericht)', static function (): void {
+    $core = dirname(__DIR__, 2) . '/CMS/';
+    $bootstrap = (string) file_get_contents($core . 'core/Bootstrap.php');
+    T::check(preg_match('/private function consumeOpcacheResetRequest\(\): void\s*\{\s*if \(\$this->mode === \'cli\'\) \{\s*return;/', $bootstrap) === 1, 'Bootstrap löst die Marke nur außerhalb der Konsole ein');
+    T::check(str_contains($bootstrap, "'opcache-reset.request'") && str_contains($bootstrap, 'is_file($marker) && @unlink($marker) && function_exists(\'opcache_reset\')'), 'erst löschen, dann leeren: genau ein Request leert den OPcache');
+    T::check(str_contains($bootstrap, "\$this->validateBundledPhpPlatform();\n        Debug::checkpoint('bootstrap.platform_validated', ['mode' => \$this->mode]);\n        \$this->consumeOpcacheResetRequest();"), 'Bootstrap ruft die Prüfung beim Start auf');
+    T::same(CMS\Cli\Commands\OpcacheResetCommand::MARKER, 'opcache-reset.request', 'Befehl und Bootstrap nutzen dieselbe Marke');
+    $toolbar = (string) file_get_contents($core . 'core/Services/AdminToolbarService.php');
+    T::check(str_contains($toolbar, "if ((\$scope === 'all' && PHP_SAPI !== 'cli') || \$scope === 'opcache') {"), 'Toolbar-Bereich all leert auf der Konsole keinen OPcache');
+    T::check(str_contains($toolbar, "'über die Konsole' : 'über die Admin-Toolbar'"), 'Audit-Text nennt die Konsole');
+    T::check(str_contains((string) file_get_contents($core . 'admin/modules/system/SystemInfoModule.php'), 'public function buildDiagnosticReportPayload(): array'), 'Diagnosebericht ist für die Konsole erreichbar');
+});
+
+T::run('W2.1: Befehle gegen MariaDB (Testinstallation, eigener Prozess je Aufruf)', static function (): void {
+    $host = (string) getenv('CMS_TEST_DB_HOST');
+    if ($host === '' || (string) getenv('CMS_TEST_DB_USER') === '' || !extension_loaded('pdo_mysql')) {
+        T::info('übersprungen: CMS_TEST_DB_HOST/CMS_TEST_DB_USER nicht gesetzt');
+
+        return;
+    }
+    $admin = new PDO('mysql:host=' . $host . ';charset=utf8mb4', (string) getenv('CMS_TEST_DB_USER'), (string) getenv('CMS_TEST_DB_PASS'), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    $dbName = TestDatabasePrefix::resolve('cmscli') . getmypid();
+    $root = sys_get_temp_dir() . '/cms-cli-db-' . getmypid() . '-' . bin2hex(random_bytes(3)) . '/';
+    foreach (['cache', 'logs', 'backups'] as $dir) {
+        mkdir($root . $dir, 0775, true);
+    }
+    foreach (['core', 'admin', 'includes'] as $link) {
+        symlink(dirname(__DIR__, 2) . '/CMS/' . $link, $root . $link);
+    }
+    $admin->exec("DROP DATABASE IF EXISTS `{$dbName}`");
+    $admin->exec("CREATE DATABASE `{$dbName}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+    register_shutdown_function(static function () use ($admin, $dbName, $root): void {
+        $admin->exec("DROP DATABASE IF EXISTS `{$dbName}`");
+        shell_exec('rm -rf ' . escapeshellarg($root));
+    });
+    $cli = static function (string ...$args) use ($root, $dbName): array {
+        $command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/harness.php') . ' ' . implode(' ', array_map('escapeshellarg', array_merge([$root, $dbName], $args)));
+        $process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        $stdout = (string) stream_get_contents($pipes[1]);
+        $stderr = (string) stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        $code = proc_close($process);
+
+        return ['code' => $code, 'stdout' => $stdout, 'stderr' => $stderr, 'json' => json_decode($stdout, true)];
+    };
+    $pdo = new PDO('mysql:host=' . $host . ';dbname=' . $dbName . ';charset=utf8mb4', (string) getenv('CMS_TEST_DB_USER'), (string) getenv('CMS_TEST_DB_PASS'), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    T::same(0, $cli('install')['code'], 'Testinstallation angelegt');
+
+    $status = $cli('status', '--json');
+    T::same([0, 'ok', 'warning', false], [$status['code'], $status['json']['status'] ?? null, $status['json']['data']['level'] ?? null, $status['json']['data']['schema']['update_required'] ?? null], 'status: Exit 0, Stufe warning, Schema aktuell', $status['stdout'] . $status['stderr']);
+    T::check(in_array('Es gibt keine vollständige Sicherung.', $status['json']['warnings'] ?? [], true) && in_array('Der stündliche Cron-Lauf ist seit über zwei Stunden nicht gelaufen.', $status['json']['warnings'] ?? [], true), 'status meldet fehlende Sicherung und fehlenden Cron-Lauf');
+    T::same([1, 0], [$cli('status', '--json', '--exit-on=warning')['code'], $cli('status', '--quiet', '--exit-on=error')['code']], 'status --exit-on: Warnungen ergeben 1 nur mit warning');
+
+    $pdo->exec("INSERT INTO cms_mail_queue (recipient, subject, body, status, created_at) VALUES ('a@example.test', 'S', 'B', 'pending', '2026-01-01 10:00:00')");
+    $pdo->exec("INSERT INTO cms_mail_queue (recipient, subject, body, status, error_category, created_at) VALUES ('b@example.test', 'S', 'B', 'failed', 'stale_lock', NOW())");
+    $queue = $cli('queue:status', '--json');
+    T::same([1, 1, '2026-01-01', 1], [$queue['json']['data']['pending'] ?? null, $queue['json']['data']['failed'] ?? null, substr((string) ($queue['json']['data']['oldest_pending_at'] ?? ''), 0, 10), $queue['json']['data']['poisoned'] ?? null], 'queue:status: Zählung, ältester offener Eintrag (Zeitzone der Sitzung), abgebrochene Einträge', $queue['stdout']);
+    $status = $cli('status', '--json');
+    T::check(count(array_filter($status['json']['warnings'] ?? [], static fn (string $w): bool => str_contains($w, 'Mail-Warteschlange') || str_contains($w, 'endgültig fehlgeschlagen'))) === 2, 'status meldet die alte Mail und die abgebrochene');
+    $pdo->exec("INSERT INTO cms_mail_queue (recipient, subject, body, status, attempts, max_attempts, locked_at, created_at) VALUES ('c@example.test', 'S', 'B', 'processing', 1, 3, DATE_SUB(NOW(), INTERVAL 2 HOUR), NOW())");
+    T::same(1, $cli('queue:release-stale', '--json')['json']['data']['released'] ?? null, 'queue:release-stale gibt den hängenden Eintrag frei');
+
+    $on = $cli('maintenance:on', '--message=<b>x</b><p>Wartung</p>', '--json');
+    T::same([0, '1', 'x<p>Wartung</p>'], [
+        $on['code'],
+        $pdo->query("SELECT option_value FROM cms_settings WHERE option_name = 'maintenance_mode'")->fetchColumn(),
+        $pdo->query("SELECT option_value FROM cms_settings WHERE option_name = 'maintenance_message'")->fetchColumn(),
+    ], 'maintenance:on setzt Modus und bereinigte Nachricht');
+    T::same(true, $cli('status', '--json')['json']['data']['maintenance'] ?? null, 'status zeigt den Wartungsmodus');
+    T::same(0, $cli('maintenance:off', '--quiet')['code'], 'maintenance:off');
+    $audit = $pdo->query("SELECT action, severity, description, metadata FROM cms_audit_log WHERE action LIKE '%maintenance%' ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
+    T::same(['system.maintenance.enabled', 'cli.maintenance:on', 'system.maintenance.disabled', 'cli.maintenance:off'], array_column($audit, 'action'), 'Audit: Fachereignis und Konsolenlauf je Befehl');
+    T::same('Wartungsmodus über die Konsole eingeschaltet.', $audit[0]['description'] ?? null, 'Fachereignis nennt die Konsole');
+    T::same('cli', json_decode((string) ($audit[0]['metadata'] ?? ''), true)['source'] ?? null, 'Fachereignis trägt die Quelle cli');
+    T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM cms_audit_log WHERE action IN ('cli.status', 'cli.queue:status', 'cli.check')")->fetchColumn(), 'lesende Befehle schreiben kein Audit');
+
+    $marker = $cli('cache:opcache-reset', '--json');
+    T::check($marker['code'] === 0 && is_file($root . 'cache/locks/opcache-reset.request'), 'cache:opcache-reset legt die Marke im Sperrverzeichnis an');
+    T::same(true, $cli('status', '--json')['json']['data']['opcache_reset_pending'] ?? null, 'status zeigt die offene Marke');
+    T::same(0, $cli('cache:clear', '--scope=pages', '--quiet')['code'], 'cache:clear --scope=pages');
+    $cron = $cli('cron:run', '--task=nope', '--json');
+    T::same([2, 'invalid_value'], [$cron['code'], $cron['json']['errors'][0]['code'] ?? null], 'cron:run mit unbekannter Aufgabe: Benutzungsfehler');
+    T::same([0, '0 * * * *'], [$cli('cron:status', '--json')['code'], $cli('cron:status', '--json')['json']['data']['hourly_expression'] ?? null], 'cron:status');
+    $check = $cli('check', '--json');
+    T::check(in_array($check['code'], [0, 3], true) && isset($check['json']['data']['checks']['database'], $check['json']['data']['checks']['schema']), 'check: Ergebnis der Vorprüfung mit Datenbank und Schema', $check['stdout']);
+    T::same('ok (' . CMS\SchemaManager::SCHEMA_VERSION . ')', $check['json']['data']['checks']['schema'] ?? null, 'check: Schema aktuell ok');
+
+    $report = $root . 'diagnose.json';
+    $diagnose = $cli('diagnose', '--output=' . $report, '--json');
+    $decoded = json_decode((string) @file_get_contents($report), true);
+    T::check($diagnose['code'] === 0 && isset($decoded['manifest']['report_type']) && (fileperms($report) & 0777) === 0600, 'diagnose --output schreibt den Bericht mit 0600', $diagnose['stdout']);
+    T::same([2, 'invalid_value'], [$cli('diagnose', '--output=' . $report, '--json')['code'], 'invalid_value'], 'diagnose überschreibt keine vorhandene Datei');
+});
+
+T::run('W2.2: Befehle für Schema, Update und Sicherung (Art, Vorprüfung, Übersetzung der Ergebnisse)', static function (): void {
+    $all = Application::coreCommands();
+    $w22 = array_slice($all, 12, 8, true);
+    T::same(['schema:status', 'schema:update', 'update:check', 'update:preflight', 'backup:create', 'backup:list', 'backup:verify', 'backup:offsite-retry'], array_keys($w22), 'die acht Befehle aus W2.2');
+    $writing = ['schema:update', 'backup:create', 'backup:offsite-retry'];
+    $profiles = ['schema:update' => 'schema', 'backup:create' => 'backup'];
+    foreach ($w22 as $name => $command) {
+        T::same(in_array($name, $writing, true), $command->writes(), $name . ': ' . (in_array($name, $writing, true) ? 'schreibend' : 'lesend'));
+        T::same($profiles[$name] ?? null, $command->preflightProfile(), $name . ': Vorprüfung ' . ($profiles[$name] ?? 'keine'));
+        T::check(!$command->destructive() && $command->description() !== '', $name . ': nicht zerstörend, mit Beschreibung');
+    }
+    T::same(['full', 'database'], $w22['backup:create']->options()['type']['choices'], 'backup:create --type=full|database');
+    T::same(['name' => true], array_map(static fn (array $a): bool => !empty($a['required']), $w22['backup:verify']->arguments()), 'backup:verify verlangt <name>');
+
+    // Ergebnis von DatabaseUpdateRunner::run()
+    $before = ['downgrade_detected' => false];
+    $map = static fn (array $legacy): array => [($r = CMS\Cli\Commands\SchemaUpdateCommand::toRunResult($legacy))->status, $r->code, $r->exitCode()];
+    T::same(['ok', '', 0], $map(['success' => true, 'message' => 'ok', 'before' => $before, 'after' => $before]), 'Update gelungen: Exit 0');
+    T::same(['busy', 'lock_active', 75], $map(['success' => false, 'error_code' => 'lock_active', 'message' => 'läuft', 'before' => $before, 'after' => $before]), 'Sperre belegt: Exit 75');
+    T::same(['error', 'lock_unavailable', 1], $map(['success' => false, 'error_code' => 'lock_unavailable', 'message' => 'x', 'before' => $before, 'after' => $before]), 'Sperrdatei nicht anlegbar: Exit 1');
+    T::same(['blocked', 'schema_downgrade', 3], $map(['success' => false, 'message' => 'Downgrade', 'before' => ['downgrade_detected' => true], 'after' => []]), 'Downgrade: Exit 3');
+    T::same(['error', 'schema_update_failed', 1], $map(['success' => false, 'message' => 'Migration', 'before' => $before, 'after' => $before]), 'Migration gescheitert: Exit 1');
+    T::same(['before', 'after'], array_keys(CMS\Cli\Commands\SchemaUpdateCommand::toRunResult(['success' => true, 'before' => [], 'after' => [], 'message' => 'x'])->data), 'data enthält Stand vorher und nachher');
+
+    // schema:status
+    [$message, $warnings, $errors] = CMS\Cli\Commands\SchemaStatusCommand::describe(['installed_schema_version' => 'v27', 'target_schema_version' => 'v27']);
+    T::same(['Schema v27 ist aktuell.', [], 0], [$message, $warnings, $errors], 'aktuelles Schema ohne Befund');
+    [$message, $warnings, $errors] = CMS\Cli\Commands\SchemaStatusCommand::describe(['installed_schema_version' => 'v26', 'target_schema_version' => 'v27', 'schema_update_required' => true, 'schema_missing' => ['table:a', 'column:b.c']]);
+    T::check(str_contains($message, 'v26 → v27') && count($warnings) === 2 && str_contains($warnings[1], 'table:a, column:b.c') && $errors === 0, 'ausstehendes Update: Warnung mit fehlenden Elementen', T::export($warnings));
+    [, , $errors] = CMS\Cli\Commands\SchemaStatusCommand::describe(['installed_schema_version' => 'v29', 'target_schema_version' => 'v27', 'downgrade_detected' => true]);
+    T::same(1, $errors, 'Downgrade zählt als Fehler (Ampel rot)');
+    // W5.2: Nach dem Dateitausch hebt der erste Prozess das Schema an; offen ist dann nur der Versionsstand (vorher „v28 → v28“).
+    [$message, $warnings] = CMS\Cli\Commands\SchemaStatusCommand::describe(['installed_version' => '4.2.0', 'target_version' => '4.3.0', 'installed_schema_version' => 'v28', 'target_schema_version' => 'v28', 'version_update_required' => true]);
+    T::same(['Datenbank-Update ausstehend (Version 4.2.0 → 4.3.0, Schema v28).', 1], [$message, count($warnings)], 'nur Versionsstand offen: Meldung nennt die Version');
+    [$message, $warnings] = CMS\Cli\Commands\SchemaStatusCommand::describe(['installed_schema_version' => 'v28', 'target_schema_version' => 'v28', 'schema_update_required' => true, 'schema_missing' => ['index:alert_state.idx_open']]);
+    T::same(['Datenbank-Update ausstehend (Schema v28 unvollständig).', 2], [$message, count($warnings)], 'Schema gleich, aber Lücken: „unvollständig“ mit den fehlenden Elementen');
+
+    // update:preflight
+    $row = static fn (string $key, string $status, string $code = ''): array => ['key' => $key, 'label' => strtoupper($key), 'current' => 'c', 'required' => 'r', 'status' => $status, 'instruction' => 'tun', 'code' => $code, 'path' => '/geheim/pfad'];
+    $input = Input::parse(['update:preflight'], static fn (): array => ['exit-on' => ['value' => true, 'choices' => ['warning', 'error']]]);
+    $ok = CMS\Cli\Commands\UpdatePreflightCommand::evaluate(
+        ['checks' => [$row('php', 'ok'), $row('signature', 'info'), $row('path:cache', 'ok'), $row('disk', 'warning', 'disk_low')]],
+        ['ready' => true, 'checks' => [$row('path:cache', 'blocked', 'path_not_writable')], 'blocking_messages' => []],
+        ['update_available' => true, 'current_version' => '4.3.0', 'latest_version' => '4.3.1'],
+        $input
+    );
+    T::same(['ok', 0, true], [$ok->status, $ok->exitCode(), $ok->data['ready']], 'ohne Sperre: Exit 0');
+    T::same(['php', 'signing', 'path:cache', 'disk', 'core.path:cache'], array_keys($ok->data['checks']), 'Paketzeilen mit Präfix core., Signaturzeile als signing (sonst redigiert)');
+    T::same('info (c)', $ok->toArray()['data']['checks']['signing'] ?? null, 'Signaturzeile bleibt nach der Redaktion lesbar');
+    T::same(['DISK: tun'], $ok->warnings, 'Warnungen der Vorprüfung');
+    T::check(!str_contains((string) json_encode($ok->toArray()), '/geheim/pfad'), 'keine Pfade in der Ausgabe');
+    $blocked = CMS\Cli\Commands\UpdatePreflightCommand::evaluate(
+        ['checks' => [$row('php', 'ok'), $row('update_lock', 'blocked', 'update_in_progress')]],
+        ['ready' => false, 'checks' => [], 'blocking_messages' => ['UPDATE_LOCK: tun']],
+        [],
+        $input
+    );
+    T::same(['blocked', 'update_in_progress', 3, 'UPDATE_LOCK: tun'], [$blocked->status, $blocked->code, $blocked->exitCode(), $blocked->message], 'Sperre: Exit 3 mit dem Code der ersten sperrenden Zeile');
+
+    // backup:verify
+    $report = static fn (array $checks, array $dry = [], string $summary = 'ok'): array => [
+        'backup' => ['name' => 'full_backup_x'], 'summary' => ['status' => $summary], 'checks' => $checks, 'table_probes' => [['table' => 'cms_users', 'status' => 'ok']], 'restore_dry_run' => $dry,
+    ];
+    $verified = CMS\Cli\Commands\BackupVerifyCommand::evaluate($report([['label' => 'Manifest', 'status' => 'ok', 'current' => 'da']], ['requested' => true, 'performed' => true, 'status' => 'ok', 'tables' => [['table' => 'cms_users', 'status' => 'ok', 'live_rows' => 2, 'restored_rows' => 2]]]));
+    T::same(['ok', 0, [], ['cms_users' => 'ok'], true], [$verified->status, $verified->exitCode(), $verified->warnings, $verified->data['tables'], $verified->data['restore_test']['performed']], 'einwandfreie Sicherung: Exit 0');
+    $deviation = CMS\Cli\Commands\BackupVerifyCommand::evaluate($report([], ['requested' => true, 'performed' => true, 'status' => 'warning', 'message' => 'x', 'tables' => [['table' => 'cms_settings', 'status' => 'warning', 'live_rows' => 10, 'restored_rows' => 5]]], 'warning'));
+    T::check($deviation->exitCode() === 0 && str_contains($deviation->warnings[0] ?? '', 'cms_settings (aktuell 10, Sicherung 5)'), 'abweichende Zeilenzahlen: Hinweis mit Tabelle und Zahlen, Exit 0', T::export($deviation->warnings));
+    $invalid = CMS\Cli\Commands\BackupVerifyCommand::evaluate($report([['label' => 'Datenbank-Dump SHA-256', 'status' => 'blocked', 'detail' => 'Prüfsumme weicht ab']], [], 'blocked'));
+    T::same(['error', 'backup_invalid', 1], [$invalid->status, $invalid->code, $invalid->exitCode()], 'sperrende Prüfung: Exit 1, backup_invalid');
+    T::check(str_contains($invalid->message, 'Datenbank-Dump SHA-256: Prüfsumme weicht ab'), 'Meldung nennt die sperrende Prüfung');
+    $broken = CMS\Cli\Commands\BackupVerifyCommand::evaluate($report([], ['requested' => true, 'performed' => false, 'status' => 'blocked', 'message' => 'Import gescheitert', 'tables' => []], 'blocked'));
+    T::check($broken->code === 'backup_invalid' && str_contains($broken->message, 'Probe-Wiederherstellung: Import gescheitert'), 'gescheiterte Probe-Wiederherstellung sperrt');
+
+    $definitions = static fn (string $name): ?array => isset($all[$name]) ? $all[$name]->options() : null;
+    foreach (['../etc', 'ab', 'a b', '.hidden', str_repeat('a', 122)] as $bad) {
+        $code = '';
+        try {
+            CMS\Cli\Commands\BackupVerifyCommand::backupName(Input::parse(['backup:verify', $bad], $definitions));
+        } catch (UsageException $e) {
+            $code = $e->errorCode;
+        }
+        T::same('invalid_value', $code, 'Name „' . substr($bad, 0, 12) . '“ ist ein Benutzungsfehler');
+    }
+    T::same('full_backup_2026-12-14_08-00-00', CMS\Cli\Commands\BackupVerifyCommand::backupName(Input::parse(['backup:verify', 'full_backup_2026-12-14_08-00-00'], $definitions)), 'gültiger Name');
+    $app = new Application(['backup:verify' => $all['backup:verify'], 'backup:list' => $all['backup:list']], static function (): void {
+    }, static function (): void {
+    }, static fn (): bool => false);
+    T::same([2, 'missing_argument'], [($r = cliRun($app, ['backup:verify', '--json']))['code'], $r['json']['errors'][0]['code'] ?? null], 'backup:verify ohne Namen: Exit 2');
+    T::same([2, 'invalid_value'], [($r = cliRun($app, ['backup:list', '--limit=101', '--json']))['code'], $r['json']['errors'][0]['code'] ?? null], 'backup:list --limit=101: Exit 2');
+
+    // Audit für Einstiege außerhalb der Konsole (update.php)
+    $entries = [];
+    Application::recordAudit('schema:update', $all['schema:update'], Input::parse(['schema:update'], static fn (): array => []), RunResult::ok('x')->withDuration(7), static function (string $category, string $action, string $message, array $metadata, string $severity) use (&$entries): void {
+        $entries[] = [$category, $action, $severity, $metadata['entry'] ?? null, $metadata['exit_code'], $metadata['duration_ms']];
+    }, ['entry' => 'update.php']);
+    T::same([['system', 'cli.schema:update', 'info', 'update.php', 0, 7]], $entries, 'recordAudit: ein Eintrag cli.schema:update mit entry=update.php');
+    $update = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/update.php');
+    T::check(str_contains($update, "OpsContext::forProcess('cli', \$statusOnly ? 'schema:status' : 'schema:update')") && str_contains($update, "['entry' => 'update.php']"), 'update.php setzt den Kontext cli und schreibt beim Lauf das Audit');
+    T::check(str_contains($update, "(\$result['error_code'] ?? '') === 'lock_active' ? 75 : 1"), 'update.php: Exitcodes wie bisher');
+});
+
+T::run('W2.3: Befehle für Suche, Sitemap, Webhooks, Aufbewahrung und Konten (Art, Budget, Passwort-Eingabe)', static function (): void {
+    require_once dirname(__DIR__, 2) . '/CMS/core/WP_Error.php';
+    $all = Application::coreCommands();
+    $w23 = array_slice($all, 21, 8, true);
+    T::same(['search:reindex', 'sitemap:regenerate', 'webhooks:deliver', 'retention:run', 'user:create', 'user:reset-password', 'user:unlock', 'user:mfa-reset'], array_keys($w23), 'die acht Befehle aus W2.3');
+    $categories = ['sitemap:regenerate' => 'setting', 'user:create' => 'user', 'user:reset-password' => 'user', 'user:unlock' => 'security', 'user:mfa-reset' => 'security'];
+    foreach ($w23 as $name => $command) {
+        T::check(($command->writes() || $command->destructive()) && $command->preflightProfile() === null && $command->description() !== '', $name . ': schreibend, ohne Vorprüfung, mit Beschreibung');
+        T::same($name === 'user:mfa-reset', $command->destructive(), $name . ': ' . ($name === 'user:mfa-reset' ? 'zerstörend' : 'nicht zerstörend'));
+        T::same($categories[$name] ?? 'system', $command->auditCategory(), $name . ': Audit-Kategorie ' . ($categories[$name] ?? 'system'));
+    }
+    foreach (['search:reindex', 'webhooks:deliver'] as $name) {
+        T::check(isset($w23[$name]->options()['max-seconds']), $name . ' hat --max-seconds');
+    }
+    foreach (['user:create', 'user:reset-password'] as $name) {
+        T::check(isset($w23[$name]->options()['password-stdin']) && !isset($w23[$name]->options()['password']), $name . ': nur --password-stdin, keine Option --password');
+    }
+
+    // --max-seconds
+    $definitions = static fn (string $name): ?array => isset($all[$name]) ? $all[$name]->options() : null;
+    T::same([null, 1, 86400], [
+        AbstractCommand::maxSeconds(Input::parse(['search:reindex'], $definitions)),
+        AbstractCommand::maxSeconds(Input::parse(['search:reindex', '--max-seconds=1'], $definitions)),
+        AbstractCommand::maxSeconds(Input::parse(['search:reindex', '--max-seconds=86400'], $definitions)),
+    ], '--max-seconds: ohne Angabe kein Budget, 1 bis 86400');
+    foreach (['0', '86401', '-5', '1.5', 'abc'] as $bad) {
+        $code = '';
+        try {
+            AbstractCommand::maxSeconds(Input::parse(['search:reindex', '--max-seconds=' . $bad], $definitions));
+        } catch (UsageException $e) {
+            $code = $e->errorCode;
+        }
+        T::same('invalid_value', $code, '--max-seconds=' . $bad . ' ist ein Benutzungsfehler');
+    }
+
+    // search:reindex: Schleife über Schritte des Auftrags
+    $output = new Output('json', fopen('php://memory', 'w+'), fopen('php://memory', 'w+'));
+    $time = 0.0;
+    $clock = static function () use (&$time): float {
+        return $time;
+    };
+    $steps = static function (array $jobs) use (&$time): \Closure {
+        return static function (int $id) use (&$jobs, &$time): array {
+            $time += 1.0;
+
+            return array_shift($jobs) ?? ['id' => $id, 'status' => 'failed', 'message' => 'leer'];
+        };
+    };
+    $sleep = static function (int $microseconds) use (&$time): void {
+        $time += $microseconds / 1_000_000;
+    };
+    $job = static fn (string $status, int $processed = 0, array $more = []): array => $more + ['id' => 7, 'status' => $status, 'processed' => $processed, 'total' => 3, 'failed' => 0];
+    $done = CMS\Cli\Commands\SearchReindexCommand::loop($job('running'), $steps([$job('running', 1), $job('running', 2), $job('done', 3)]), null, $output, $sleep, [], $clock);
+    T::same(['ok', 0, 'done', 3, []], [$done->status, $done->exitCode(), $done->data['status'], $done->data['processed'], $done->warnings], 'search:reindex: Schritte bis done, Exit 0');
+    $time = 0.0;
+    $budget = CMS\Cli\Commands\SearchReindexCommand::loop($job('running'), $steps([$job('running', 1), $job('running', 2), $job('running', 3), $job('done', 3)]), 2, $output, $sleep, [], $clock);
+    T::same(['ok', 0, [AbstractCommand::BUDGET_EXHAUSTED], true, 2], [$budget->status, $budget->exitCode(), $budget->warnings, $budget->data['budget_exhausted'] ?? null, $budget->data['processed']], 'search:reindex --max-seconds: sauber beendet mit Warnung budget_exhausted, Exit 0');
+    $time = 0.0;
+    $busy = CMS\Cli\Commands\SearchReindexCommand::loop($job('running'), static fn (int $id): array => $job('running', 1, ['busy' => true]), null, $output, $sleep, [], $clock);
+    T::same(['busy', 'job_busy', 75], [$busy->status, $busy->code, $busy->exitCode()], 'search:reindex: dauerhaft von anderem Vorgang belegt, Exit 75');
+    T::check($time >= 150.0 && $time < 152.0, 'search:reindex wartet auf den belegten Auftrag höchstens rund 150 s', (string) $time);
+    $time = 0.0;
+    $freed = CMS\Cli\Commands\SearchReindexCommand::loop($job('running'), $steps([$job('running', 1, ['busy' => true]), $job('done', 3)]), null, $output, $sleep, [], $clock);
+    T::same('ok', $freed->status, 'search:reindex: kurz belegt, danach fertig');
+    $time = 0.0;
+    T::same(['error', 'job_cancelled'], [($r = CMS\Cli\Commands\SearchReindexCommand::loop($job('running'), $steps([$job('cancelled', 1)]), null, $output, $sleep, [], $clock))->status, $r->code], 'search:reindex: abgebrochen, Exit 1');
+    $time = 0.0;
+    $failed = CMS\Cli\Commands\SearchReindexCommand::loop($job('running'), $steps([$job('failed', 1, ['message' => 'Index defekt'])]), null, $output, $sleep, [], $clock);
+    T::check($failed->code === 'job_failed' && str_contains($failed->message, 'Index defekt'), 'search:reindex: gescheitert mit Meldung des Auftrags');
+    $partly = CMS\Cli\Commands\SearchReindexCommand::loop($job('done', 3, ['failed' => 2]), $steps([]), null, $output, $sleep, [], $clock);
+    T::check($partly->status === 'ok' && str_contains($partly->warnings[0] ?? '', '2 Einträge'), 'search:reindex: fertig mit Fehlern je Eintrag als Warnung');
+
+    // webhooks:deliver: Durchgänge bis nichts mehr fällig ist
+    $time = 0.0;
+    $calls = [];
+    $results = [['delivered' => 3, 'failed' => 1, 'dead' => 0], ['delivered' => 2, 'failed' => 0, 'dead' => 1], ['delivered' => 0, 'failed' => 0, 'dead' => 0]];
+    $deliver = static function (float $seconds) use (&$results, &$calls, &$time): array {
+        $calls[] = $seconds;
+        $time += 5.0;
+
+        return array_shift($results) ?? ['delivered' => 0, 'failed' => 0, 'dead' => 0];
+    };
+    $sent = CMS\Cli\Commands\WebhooksDeliverCommand::passes($deliver, null, $output, $clock);
+    T::same([['delivered' => 5, 'failed' => 1, 'dead' => 1, 'budget_exhausted' => false], 3, 2], [$sent->data, count($calls), count($sent->warnings)], 'webhooks:deliver: Summen über alle Durchgänge, Warnungen für fehlgeschlagen und aufgegeben');
+    T::same(0, $sent->exitCode(), 'webhooks:deliver: fehlgeschlagene Zustellungen sind kein Fehler des Laufs');
+    $time = 0.0;
+    $calls = [];
+    $results = array_fill(0, 10, ['delivered' => 1, 'failed' => 0, 'dead' => 0]);
+    $limited = CMS\Cli\Commands\WebhooksDeliverCommand::passes($deliver, 12, $output, $clock);
+    T::same([3, [AbstractCommand::BUDGET_EXHAUSTED], true], [count($calls), $limited->warnings, $limited->data['budget_exhausted']], 'webhooks:deliver --max-seconds=12: drei Durchgänge, dann budget_exhausted');
+    T::check(abs(($calls[2] ?? 0) - 2.0) < 0.001, 'webhooks:deliver: letzter Durchgang nur mit der Restzeit', T::export($calls));
+
+    // user:create: Fehler von UserService
+    T::same(['error', 'password_policy', 1], [($r = CMS\Cli\Commands\UserCreateCommand::failure(new CMS\WP_Error('weak_password', 'zu kurz')))->status, $r->code, $r->exitCode()], 'schwaches Passwort: password_policy, Exit 1');
+    T::same('email_exists', CMS\Cli\Commands\UserCreateCommand::failure(new CMS\WP_Error('email_exists', 'vergeben'))->code, 'andere Fehler behalten ihren Code');
+    $app = new Application(['user:create' => $all['user:create'], 'user:reset-password' => $all['user:reset-password'], 'user:mfa-reset' => $all['user:mfa-reset']], static function (): void {
+        throw new RuntimeException('darf nicht booten');
+    }, static function (): void {
+    }, static fn (): bool => false);
+    T::same([2, 'missing_value'], [($r = cliRun($app, ['user:create', '--username=a', '--email=a@example.test', '--role=member', '--json']))['code'], $r['json']['errors'][0]['code'] ?? null], 'user:create ohne --password-stdin: Exit 2 vor dem Laden des CMS');
+    T::same([2, 'invalid_option'], [($r = cliRun($app, ['user:create', '--password=geheim', '--json']))['code'], $r['json']['errors'][0]['code'] ?? null], 'user:create --password=…: unbekannte Option, Exit 2');
+    T::same([2, 'confirmation_required'], [($r = cliRun($app, ['user:mfa-reset', '--user=1', '--json']))['code'], $r['json']['errors'][0]['code'] ?? null], 'user:mfa-reset ohne --yes: Exit 2');
+
+    // Passwort von STDIN
+    $stream = static function (string $content) {
+        $handle = fopen('php://memory', 'w+');
+        fwrite($handle, $content);
+        rewind($handle);
+
+        return $handle;
+    };
+    T::same(' mit Leerzeichen  ', CMS\Cli\SecretInput::read(false, $stream(" mit Leerzeichen  \r\nzweite Zeile\n")), 'STDIN: genau die erste Zeile, nur der Zeilenumbruch fällt weg');
+    T::same('ohne-umbruch', CMS\Cli\SecretInput::read(false, $stream('ohne-umbruch')), 'STDIN: letzte Zeile ohne Umbruch');
+    foreach (['leer' => '', 'nur Umbruch' => "\n"] as $label => $content) {
+        $code = '';
+        try {
+            CMS\Cli\SecretInput::read(false, $stream($content));
+        } catch (UsageException $e) {
+            $code = $e->errorCode;
+        }
+        T::same('missing_value', $code, 'STDIN ' . $label . ': Benutzungsfehler missing_value');
+    }
+    $code = '';
+    try {
+        CMS\Cli\SecretInput::read(false, $stream(str_repeat('x', 5000)));
+    } catch (UsageException $e) {
+        $code = $e->errorCode;
+    }
+    T::same('invalid_value', $code, 'STDIN: mehr als 4096 Bytes werden abgewiesen');
+
+    // Audit: betroffenes Konto als ID
+    $entries = [];
+    $collect = static function (string $category, string $action, string $message, array $metadata, string $severity) use (&$entries): void {
+        $entries[] = [$category, $action, $severity, $metadata['target_user_id'] ?? null, $metadata['options']['user'] ?? null];
+    };
+    $input = Input::parse(['user:mfa-reset', '--user=alice@example.test', '--yes'], $definitions);
+    Application::recordAudit('user:mfa-reset', $all['user:mfa-reset'], $input, RunResult::ok('x', ['id' => 42, 'username' => 'alice']), $collect);
+    Application::recordAudit('user:unlock', $all['user:unlock'], Input::parse(['user:unlock', '--user=alice'], $definitions), RunResult::failure(RunResult::ERROR, 'user_not_found', 'x'), $collect);
+    T::same([['security', 'cli.user:mfa-reset', 'warning', 42, '[entfernt]'], ['security', 'cli.user:unlock', 'warning', null, 'alice']], $entries, 'Audit: target_user_id aus dem Ergebnis, E-Mail-Adresse in --user redigiert, MFA-Rücksetzung als warning');
+
+    // Quelltext
+    $auth = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Services/CmsAuthPageService.php');
+    T::check(str_contains($auth, 'public function sendPasswordResetLink(') && str_contains($auth, '$this->sendPasswordResetLink($email, $locale);'), 'öffentliches Formular und Konsole senden den Link über dieselbe Methode');
+    T::check(!str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Auth.php'), "'mfa_verify'"), 'Auth.php setzt den MFA-Zähler weiter nicht zurück (LoginLockoutService getrennt)');
+});
+
+T::run('W2.4: backup:restore (Art, Zuordnung der Ausnahmen, Wartungsmodus)', static function (): void {
+    $all = Application::coreCommands();
+    $restore = $all['backup:restore'] ?? null;
+    T::check($restore instanceof CMS\Cli\Commands\BackupRestoreCommand, 'backup:restore ist registriert');
+    T::check($restore->destructive() && $restore->preflightProfile() === 'backup' && $restore->auditCategory() === 'system', 'zerstörend, Vorprüfung backup, Kategorie system');
+    T::same(['name' => true], array_map(static fn (array $a): bool => !empty($a['required']), $restore->arguments()), 'backup:restore verlangt <name>');
+    T::same(['keep-maintenance', 'allow-newer'], array_keys($restore->options()), 'Optionen --keep-maintenance und --allow-newer');
+
+    $service = CMS\Services\BackupService::class;
+    $cases = [
+        [$service::RESTORE_LOCK_ACTIVE, ['busy', 'lock_active', true], 75],
+        [$service::RESTORE_LOCK_UNAVAILABLE, ['error', 'lock_unavailable', true], 1],
+        [$service::RESTORE_ROLLED_BACK, ['error', 'restore_rolled_back', true], 1],
+        [$service::RESTORE_ROLLBACK_FAILED, ['error', 'rollback_failed', false], 1],
+        [$service::RESTORE_FILES_FAILED, ['error', 'files_restore_failed', false], 1],
+        [0, ['error', 'restore_rejected', true], 1],
+    ];
+    foreach ($cases as [$code, $expected, $exit]) {
+        $actual = CMS\Cli\Commands\BackupRestoreCommand::classify($code);
+        T::same([$expected, $exit], [$actual, RunResult::failure($actual[0], $actual[1], 'x')->exitCode()], 'Code ' . $code . ': ' . $expected[1] . ', Exit ' . $exit . ($expected[2] ? ', Bestand unverändert' : ', Wartung bleibt an'));
+    }
+    T::same(5, count(array_unique([$service::RESTORE_LOCK_ACTIVE, $service::RESTORE_LOCK_UNAVAILABLE, $service::RESTORE_ROLLED_BACK, $service::RESTORE_ROLLBACK_FAILED, $service::RESTORE_FILES_FAILED, 0])) - 1, 'Codes eindeutig und ungleich 0');
+
+    $meta = $restore->auditMetadata(RunResult::ok('x', ['name' => 'database_backup_x', 'rollback_backup' => 'full_backup_y', 'restored_database' => true, 'restored_files' => false, 'maintenance' => false, 'nested' => ['a']]));
+    T::same(['name' => 'database_backup_x', 'rollback_backup' => 'full_backup_y', 'restored_database' => true, 'restored_files' => false, 'maintenance' => false], $meta, 'Audit: Name, Rollback-Snapshot, Bestandteile, Wartung');
+
+    $source = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Services/BackupService.php');
+    T::check(str_contains($source, 'self::RESTORE_ROLLED_BACK, $cause') && str_contains($source, 'self::RESTORE_ROLLBACK_FAILED, $cause') && str_contains($source, 'self::RESTORE_FILES_FAILED, $e'), 'BackupService setzt die Codes für Rückfall, gescheiterten Rückfall und halbe Wiederherstellung');
+    $app = new Application(['backup:restore' => $restore], static function (): void {
+        throw new RuntimeException('darf nicht booten');
+    }, static function (): void {
+    }, static fn (): bool => false);
+    T::same([2, 'confirmation_required'], [($r = cliRun($app, ['backup:restore', 'database_backup_x', '--json']))['code'], $r['json']['errors'][0]['code'] ?? null], 'ohne --yes: Exit 2 vor dem Laden des CMS');
+    T::same([2, 'missing_argument'], [($r = cliRun($app, ['backup:restore', '--yes', '--json']))['code'], $r['json']['errors'][0]['code'] ?? null], 'ohne Namen: Exit 2');
+});
+
+T::run('W2.5: Plugin-Befehle über cms_cli_commands (Namen, Kollisionen, --no-plugins, root, Audit)', static function (): void {
+    $core = ['status' => new CliTestCommand(), 'cache:clear' => new CliTestCommand(null, [], [], true)];
+    $checked = PluginCommands::validate([
+        'cache:clear' => new CliTestCommand(),
+        'Shop:Sync' => new CliTestCommand(),
+        'shop' => new CliTestCommand(),
+        'shop:sync:all' => new CliTestCommand(),
+        'user:import' => new CliTestCommand(),
+        'help:me' => new CliTestCommand(),
+        0 => new CliTestCommand(),
+        'shop:' . str_repeat('x', 60) => new CliTestCommand(),
+        'shop:broken' => new stdClass(),
+        'shop:sync' => new CliTestCommand(),
+        'a-b:c-1' => new CliTestCommand(),
+    ], $core);
+    T::same(['a-b:c-1', 'shop:sync'], array_keys($checked['commands']), 'angenommen: eigener Namensraum, Command, sortiert');
+    T::same(9, count($checked['rejected']), 'verworfen: Core-Name, Großbuchstaben, ohne/zwei Doppelpunkte, Core-Namensraum, help, Zahl, zu lang, kein Command');
+    T::check(str_contains(implode("\n", $checked['rejected']), '„cache:clear“ verworfen: der Namensraum „cache“ gehört dem Core.'), 'Meldung nennt den Core-Namensraum');
+    T::check(str_contains(implode("\n", $checked['rejected']), 'stdClass implementiert nicht CMS\\Cli\\Command'), 'Meldung nennt den falschen Typ');
+    T::same(['commands' => [], 'rejected' => ['Der Filter cms_cli_commands lieferte kein Array (string); keine Plugin-Befehle geladen.']], PluginCommands::validate('x', $core), 'kein Array: nichts angenommen');
+    T::check(PluginCommands::validate(['vendor:own' => new CliTestCommand()], ['vendor:own' => new CliTestCommand()])['commands'] === [], 'Kollision mit einem schon registrierten Namen wird verworfen');
+    T::check(PluginCommands::couldBePlugin('shop:sync') && !PluginCommands::couldBePlugin('cache:x') && !PluginCommands::couldBePlugin('shop') && !PluginCommands::couldBePlugin('Shop:x'), 'couldBePlugin: Muster und reservierte Namensräume');
+    foreach (['alerts', 'backup', 'cache', 'cron', 'queue', 'retention', 'schema', 'search', 'sitemap', 'update', 'user', 'webhooks', 'maintenance', 'help', 'status', 'check', 'diagnose'] as $namespace) {
+        T::check(in_array($namespace, PluginCommands::RESERVED_NAMESPACES, true), 'reserviert: ' . $namespace);
+    }
+    foreach (array_keys(Application::coreCommands()) as $name) {
+        T::check(!PluginCommands::couldBePlugin($name), 'Core-Befehl liegt in einem reservierten Namensraum: ' . $name);
+    }
+
+    // Ende zu Ende: Testplan W2.5 – Core-Name, ungültiger Name, gültiger Name.
+    $boots = 0;
+    $filterCalls = 0;
+    $entries = [];
+    $plugin = new CliTestCommand(static fn (Input $input): RunResult => RunResult::ok('Synchronisiert: ' . $input->argument(0, '-'), ['items' => 3]), ['dry-run' => ['description' => 'nur zählen']], ['shop' => ['required' => true, 'description' => 'Shop']], true, false, null, 'plugin');
+    $hijack = new CliTestCommand(static fn (): RunResult => RunResult::ok('übernommen'));
+    $coreCache = new CliTestCommand(static fn (): RunResult => RunResult::ok('Core-Cache geleert'), [], [], true);
+    $with = [
+        'boot' => static function () use (&$boots): void {
+            $boots++;
+        },
+        'audit' => static function (string $category, string $action, string $message, array $metadata, string $severity) use (&$entries): void {
+            $entries[] = [$category, $action, $metadata['exit_code'] ?? null];
+        },
+        'plugins' => static function (array $core) use (&$filterCalls, $plugin, $hijack): array {
+            $filterCalls++;
+            T::check(isset($core['status']), 'der Filter bekommt die vorhandenen Befehle');
+            $commands = [];
+            $commands['cache:clear'] = $hijack;
+            $commands['Shop Sync'] = new CliTestCommand();
+            $commands['shop:sync'] = $plugin;
+
+            return $commands;
+        },
+    ];
+    $app = cliApp(['status' => new CliTestCommand(), 'cache:clear' => $coreCache], $with);
+
+    $run = cliRun($app, ['shop:sync', 'berlin', '--dry-run', '--json']);
+    T::same([0, 'Synchronisiert: berlin', ['items' => 3]], [$run['code'], $run['json']['message'] ?? null, $run['json']['data'] ?? null], 'gültiger Plugin-Befehl läuft (Argument, Option, Daten)');
+    T::same([1, 1], [$boots, $filterCalls], 'CMS und Filter je genau einmal');
+    T::check(str_contains($run['err'], 'Hinweis: Plugin-Befehl „cache:clear“ verworfen') && str_contains($run['err'], 'Hinweis: Plugin-Befehl „Shop Sync“ verworfen'), 'Core-Name und ungültiger Name: Hinweis auf STDERR', $run['err']);
+    T::same(['plugin', 'cli.shop:sync', 0], $entries[0] ?? null, 'Plugin-Befehl mit writes(): Audit cli.<befehl> mit seiner Kategorie');
+    T::same(1, count($entries), 'genau ein Audit-Eintrag');
+    T::same(1, $plugin->calls, 'Plugin-Befehl einmal ausgeführt');
+    T::same('Core-Cache geleert', cliRun($app, ['cache:clear', '--json'])['json']['message'] ?? null, 'der Core-Befehl bleibt (das Plugin ersetzt ihn nicht)');
+    T::same(0, $hijack->calls, 'der verworfene Ersatz läuft nie');
+
+    $usage = cliRun($app, ['shop:sync', '--json']);
+    T::same([2, 'missing_argument'], [$usage['code'], $usage['json']['errors'][0]['code'] ?? null], 'Plugin-Befehle durchlaufen dieselbe Prüfung (Pflichtargument)');
+
+    $fresh = cliApp(['status' => new CliTestCommand(), 'cache:clear' => new CliTestCommand(null, [], [], true)], $with);
+    $boots = $filterCalls = 0;
+    T::same(0, cliRun($fresh, ['status'])['code'], 'Core-Befehl: Exit 0');
+    T::same([1, 0], [$boots, $filterCalls], 'Core-Befehle fragen den Filter nicht ab');
+    $boots = $filterCalls = 0;
+    T::same(0, cliRun(cliApp(['demo:read' => new CliTestCommand()], $with), ['demo:read'])['code'], 'registrierter Befehl außerhalb der Core-Namensräume: Exit 0');
+    T::same([1, 0], [$boots, $filterCalls], 'ein schon registrierter Name lädt keine Plugins');
+
+    $boots = $filterCalls = 0;
+    $help = cliRun(cliApp(['status' => new CliTestCommand()], $with), ['help', 'plugins']);
+    T::same(0, $help['code'], 'help plugins: Exit 0');
+    T::check(str_contains($help['out'], 'Befehle aus Plugins:') && str_contains($help['out'], 'shop:sync') && !str_contains($help['out'], 'cache:clear'), 'help plugins listet nur angenommene Plugin-Befehle', $help['out']);
+    T::same([1, 1], [$boots, $filterCalls], 'help plugins lädt das CMS');
+    $helpJson = cliRun(cliApp(['status' => new CliTestCommand()], $with), ['help', 'plugins', '--json']);
+    T::same(['shop:sync' => 'Testbefehl'], $helpJson['json']['data']['plugin_commands'] ?? null, 'help plugins --json: Name und Beschreibung');
+    T::same(2, count($helpJson['json']['data']['rejected'] ?? []), 'help plugins --json: verworfene Anmeldungen');
+    $commandHelp = cliRun(cliApp(['status' => new CliTestCommand()], $with), ['help', 'shop:sync']);
+    T::check($commandHelp['code'] === 0 && str_contains($commandHelp['out'], 'shop:sync <shop> [--dry-run]'), 'help <plugin-befehl> zeigt die Befehlshilfe', $commandHelp['out']);
+    $overview = cliRun(cliApp(['status' => new CliTestCommand()], $with), ['help']);
+    T::check(str_contains($overview['out'], 'help plugins') && !str_contains($overview['out'], 'shop:sync'), 'Übersicht verweist auf help plugins, ohne das CMS zu laden', $overview['out']);
+    T::check(!str_contains(cliRun(cliApp(['status' => new CliTestCommand()]), ['help'])['out'], 'help plugins'), 'ohne Plugin-Quelle kein Verweis');
+
+    $throwing = $with;
+    $throwing['plugins'] = static fn (): array => throw new RuntimeException('Plugin kaputt');
+    $boots = 0;
+    $status = cliRun(cliApp(['status' => new CliTestCommand()], $throwing), ['status', '--no-plugins', '--json']);
+    T::same([0, 'ok'], [$status['code'], $status['json']['status'] ?? null], 'Testplan: --no-plugins mit abbrechendem Plugin, status endet mit 0');
+    $broken = cliRun(cliApp(['status' => new CliTestCommand()], $throwing), ['shop:sync', '--json']);
+    T::same([2, 'unknown_command'], [$broken['code'], $broken['json']['errors'][0]['code'] ?? null], 'abbrechender Filter: Plugin-Befehl unbekannt, Exit 2');
+    T::check(str_contains($broken['err'], 'Der Filter cms_cli_commands ist abgebrochen (RuntimeException)') && !str_contains($broken['err'], 'Plugin kaputt'), 'Hinweis nennt die Ausnahme, nicht ihren Text');
+    T::check($broken['json'] !== null && !str_contains($broken['out'], 'Hinweis:'), 'STDOUT bleibt ein JSON-Objekt, Hinweise nur auf STDERR');
+    $nonArray = $with;
+    $nonArray['plugins'] = static fn (): string => 'kaputt';
+    T::check(str_contains(cliRun(cliApp(['status' => new CliTestCommand()], $nonArray), ['shop:sync'])['err'], 'lieferte kein Array (string)'), 'Filter ohne Array: Hinweis');
+
+    $boots = $filterCalls = 0;
+    $disabled = cliRun(cliApp(['status' => new CliTestCommand()], $with), ['shop:sync', 'x', '--no-plugins', '--json']);
+    T::same([4, 'denied', 'plugins_disabled'], [$disabled['code'], $disabled['json']['status'] ?? null, $disabled['json']['errors'][0]['code'] ?? null], 'Plugin-Befehl mit --no-plugins: Exit 4');
+    T::same([0, 0], [$boots, $filterCalls], 'mit --no-plugins weder CMS noch Filter');
+    $typo = cliRun(cliApp(['status' => new CliTestCommand()], $with), ['cache:clearr', '--no-plugins', '--json']);
+    T::same([2, 'unknown_command'], [$typo['code'], $typo['json']['errors'][0]['code'] ?? null], 'Tippfehler in einem Core-Namensraum bleibt Exit 2');
+    T::same(2, cliRun(cliApp(['status' => new CliTestCommand()]), ['shop:sync', '--no-plugins'])['code'], 'ohne Plugin-Quelle: Exit 2');
+    $afterDash = cliRun(cliApp(['status' => new CliTestCommand()], $with), ['shop:sync', '--json', '--', '--no-plugins']);
+    T::same([0, 'Synchronisiert: --no-plugins'], [$afterDash['code'], $afterDash['json']['message'] ?? null], 'nach -- ist --no-plugins ein Argument, kein Schalter');
+
+    $boots = $filterCalls = 0;
+    $root = $with;
+    $root['isRoot'] = static fn (): bool => true;
+    $denied = cliRun(cliApp(['status' => new CliTestCommand()], $root), ['shop:sync', 'x', '--json']);
+    T::same([4, 'root_denied'], [$denied['code'], $denied['json']['errors'][0]['code'] ?? null], 'root ohne --allow-root: Exit 4');
+    T::same([0, 0], [$boots, $filterCalls], 'die root-Sperre greift vor dem Laden der Plugins');
+    T::same(0, cliRun(cliApp(['status' => new CliTestCommand()], $root), ['shop:sync', 'x', '--allow-root'])['code'], 'mit --allow-root läuft der Plugin-Befehl');
+
+    $failing = $with;
+    $failing['boot'] = static fn () => throw new RuntimeException('DB weg');
+    $boot = cliRun(cliApp(['status' => new CliTestCommand()], $failing), ['shop:sync', 'x', '--json']);
+    T::same([1, 'bootstrap_failed', 'shop:sync'], [$boot['code'], $boot['json']['errors'][0]['code'] ?? null, $boot['json']['command'] ?? null], 'Laden scheitert vor den Plugins: Exit 1, bootstrap_failed');
+
+    $destroy = $with;
+    $destroy['plugins'] = static fn (array $commands): array => ['shop:purge' => new CliTestCommand(null, [], [], false, true)];
+    $purge = cliRun(cliApp(['status' => new CliTestCommand()], $destroy), ['shop:purge', '--json']);
+    T::same([2, 'confirmation_required'], [$purge['code'], $purge['json']['errors'][0]['code'] ?? null], 'zerstörender Plugin-Befehl braucht --yes');
+
+    $quiet = cliRun(cliApp(['status' => new CliTestCommand()], $with), ['shop:sync', 'x', '--quiet']);
+    T::same([0, '', ''], [$quiet['code'], $quiet['out'], $quiet['err']], '--quiet unterdrückt auch die Hinweise');
+
+    $source = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Cli/Application.php');
+    T::check(str_contains($source, "plugins: static fn (array \$core): mixed => \\CMS\\Hooks::applyFilters(PluginCommands::FILTER, [], \$core)"), 'Application::create() fragt den Filter cms_cli_commands ab');
+});
+
+/**
+ * Testinstallation gegen MariaDB für die Ende-zu-Ende-Abschnitte (W2.2, W2.3): eigene Datenbank, eigener Root mit
+ * Verweisen auf core/admin/includes, Schema angelegt. null = übersprungen (kein `CMS_TEST_DB_*` oder PHP zu alt).
+ *
+ * @return ?array{root: string, db: string, pdo: PDO, cli: \Closure, stdin: \Closure, process: \Closure, hold: \Closure, updatePhp: \Closure}
+ */
+function cliSite(string $tag): ?array
+{
+    $host = (string) getenv('CMS_TEST_DB_HOST');
+    if ($host === '' || (string) getenv('CMS_TEST_DB_USER') === '' || !extension_loaded('pdo_mysql')) {
+        T::info('übersprungen: CMS_TEST_DB_HOST/CMS_TEST_DB_USER nicht gesetzt');
+
+        return null;
+    }
+    if (version_compare(PHP_VERSION, CMS\Version::minimumPhp(), '<')) {
+        T::info('übersprungen: PHP ' . PHP_VERSION . ' liegt unter dem Minimum ' . CMS\Version::minimumPhp() . ' (Vorprüfung und config.php sperren)');
+
+        return null;
+    }
+    $admin = new PDO('mysql:host=' . $host . ';charset=utf8mb4', (string) getenv('CMS_TEST_DB_USER'), (string) getenv('CMS_TEST_DB_PASS'), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    $dbName = TestDatabasePrefix::resolve('cmscli') . getmypid() . '_' . $tag;
+    $root = sys_get_temp_dir() . '/cms-cli-' . $tag . '-' . getmypid() . '-' . bin2hex(random_bytes(3)) . '/';
+    foreach (['cache', 'logs', 'backups', 'assets', 'uploads'] as $dir) {
+        mkdir($root . $dir, 0775, true);
+    }
+    foreach (['core', 'admin', 'includes'] as $link) {
+        symlink(dirname(__DIR__, 2) . '/CMS/' . $link, $root . $link);
+    }
+    // Kopien statt Verweise: __DIR__ zeigt sonst auf das Repository.
+    copy(dirname(__DIR__, 2) . '/CMS/config.php', $root . 'config.php');
+    copy(dirname(__DIR__, 2) . '/CMS/update.php', $root . 'update.php');
+    $admin->exec("DROP DATABASE IF EXISTS `{$dbName}`");
+    $admin->exec("CREATE DATABASE `{$dbName}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+    register_shutdown_function(static function () use ($admin, $dbName, $root): void {
+        $admin->exec("DROP DATABASE IF EXISTS `{$dbName}`");
+        shell_exec('rm -rf ' . escapeshellarg($root));
+    });
+    // STDIN: null = geschlossen (wie `</dev/null`), sonst der Inhalt.
+    $process = static function (string $command, ?string $stdin = null): array {
+        $handle = proc_open($command, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        if ($stdin !== null) {
+            fwrite($pipes[0], $stdin);
+        }
+        fclose($pipes[0]);
+        $stdout = (string) stream_get_contents($pipes[1]);
+        $stderr = (string) stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        $code = proc_close($handle);
+
+        return ['code' => $code, 'stdout' => $stdout, 'stderr' => $stderr, 'json' => json_decode($stdout, true)];
+    };
+    $command = static fn (array $args): string => escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/harness.php') . ' ' . implode(' ', array_map('escapeshellarg', array_merge([$root, $dbName], $args)));
+    $cli = static fn (string ...$args): array => $process($command($args));
+    $site = [
+        'root' => $root,
+        'db' => $dbName,
+        'pdo' => new PDO('mysql:host=' . $host . ';dbname=' . $dbName . ';charset=utf8mb4', (string) getenv('CMS_TEST_DB_USER'), (string) getenv('CMS_TEST_DB_PASS'), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]),
+        'cli' => $cli,
+        'stdin' => static fn (?string $stdin, string ...$args): array => $process($command($args), $stdin),
+        'process' => $process,
+        'hold' => static function (string $name) use ($root) {
+            @mkdir($root . 'cache/locks', 0775, true);
+            $handle = fopen($root . 'cache/locks/' . $name . '.lock', 'c+');
+            flock($handle, LOCK_EX);
+
+            return $handle;
+        },
+        'updatePhp' => static fn (string ...$args): array => $process(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($root . 'update.php') . ' ' . implode(' ', array_map('escapeshellarg', $args))),
+    ];
+    T::same(0, $cli('install')['code'], 'Testinstallation angelegt');
+
+    return $site;
+}
+
+T::run('W2.2: Befehle gegen MariaDB (Schema, Update, Sicherung, update.php)', static function (): void {
+    $site = cliSite('w22');
+    if ($site === null) {
+        return;
+    }
+    ['root' => $root, 'pdo' => $pdo, 'cli' => $cli, 'hold' => $hold, 'updatePhp' => $updatePhp] = $site;
+    $setting = static fn (string $name): string|false => $pdo->query('SELECT option_value FROM cms_settings WHERE option_name = ' . $pdo->quote($name))->fetchColumn();
+
+    // schema:status / schema:update
+    $status = $cli('schema:status', '--json');
+    T::same([0, false, CMS\SchemaManager::SCHEMA_VERSION], [$status['code'], $status['json']['data']['schema']['schema_update_required'] ?? null, $status['json']['data']['schema']['installed_schema_version'] ?? null], 'schema:status: aktuell', $status['stdout'] . $status['stderr']);
+    $pdo->exec("UPDATE cms_settings SET option_value = 'v26' WHERE option_name = 'db_schema_version'");
+    $pdo->exec("DELETE FROM cms_settings WHERE option_name = 'installed_cms_schema_version'");
+    $pending = $cli('schema:status', '--json', '--exit-on=warning');
+    T::same([1, true], [$pending['code'], $pending['json']['data']['schema']['schema_update_required'] ?? null], 'schema:status: ausstehend, --exit-on=warning ergibt 1', $pending['stdout']);
+    T::check(str_contains((string) ($pending['json']['message'] ?? ''), 'v26 → ' . CMS\SchemaManager::SCHEMA_VERSION), 'schema:status nennt den Sprung');
+
+    $lock = $hold('schema');
+    $busy = $cli('schema:update', '--json');
+    T::same([75, 'busy', 'lock_active', 'v26'], [$busy['code'], $busy['json']['status'] ?? null, $busy['json']['errors'][0]['code'] ?? null, $setting('db_schema_version')], 'schema:update bei belegter Sperre: Exit 75, nichts geändert', $busy['stdout'] . $busy['stderr']);
+    T::same(75, $updatePhp()['code'], 'update.php bei belegter Sperre: Exit 75');
+    flock($lock, LOCK_UN);
+    fclose($lock);
+
+    $lock = $hold('backup');
+    $noBackup = $cli('schema:update', '--backup', '--json');
+    T::same([75, 'lock_active', 'v26'], [$noBackup['code'], $noBackup['json']['errors'][0]['code'] ?? null, $setting('db_schema_version')], 'schema:update --backup bei belegter Sicherungssperre: Exit 75, Schema unverändert', $noBackup['stdout']);
+    flock($lock, LOCK_UN);
+    fclose($lock);
+
+    $updated = $cli('schema:update', '--backup', '--json');
+    $backupName = (string) ($updated['json']['data']['backup'] ?? '');
+    T::same([0, 'ok', CMS\SchemaManager::SCHEMA_VERSION], [$updated['code'], $updated['json']['status'] ?? null, $setting('db_schema_version')], 'schema:update --backup: Exit 0, Schema aktuell', $updated['stdout'] . $updated['stderr']);
+    T::check(preg_match('/^database_backup_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(?:-\d+)?$/', $backupName) === 1 && is_file($root . 'backups/' . $backupName . '/manifest.json'), 'die Sicherung vor dem Update liegt vor', $backupName);
+    T::same(['v26', CMS\SchemaManager::SCHEMA_VERSION], [$updated['json']['data']['before']['installed_schema_version'] ?? null, $updated['json']['data']['after']['installed_schema_version'] ?? null], 'data: Stand vorher und nachher');
+    $audit = $pdo->query("SELECT action, severity, metadata FROM cms_audit_log WHERE action IN ('system.schema.updated', 'cli.schema:update', 'cli.backup:create') ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
+    T::same(['cli.schema:update', 'cli.schema:update', 'cli.schema:update', 'system.schema.updated', 'cli.schema:update'], array_column($audit, 'action'), 'Audit: je Lauf ein Eintrag cli.schema:update, das Fachereignis nur beim gelungenen Update', T::export(array_column($audit, 'action')));
+    $last = json_decode((string) ($audit[4]['metadata'] ?? ''), true);
+    T::same(['cli', 'schema:update', 0, true], [$last['source'] ?? null, $last['command'] ?? null, $last['exit_code'] ?? null, $last['options']['backup'] ?? null], 'Audit: Quelle cli, Befehl, Exitcode, Option --backup');
+    T::same(['warning', 'warning'], [$audit[0]['severity'] ?? null, $audit[2]['severity'] ?? null], 'Audit: abgewiesene Läufe als warning');
+
+    // update.php als Alias
+    $legacy = $updatePhp('--status');
+    T::same([0, ['success', 'message', 'before', 'after']], [$legacy['code'], array_keys((array) $legacy['json'])], 'update.php --status: Exit 0, JSON wie 4.2', $legacy['stdout'] . $legacy['stderr']);
+    $count = static fn (): int => (int) $pdo->query("SELECT COUNT(*) FROM cms_audit_log WHERE action = 'cli.schema:update'")->fetchColumn();
+    T::same(4, $count(), 'update.php --status schreibt kein Audit');
+    $run = $updatePhp();
+    T::same([0, true, ['success', 'message', 'before', 'after']], [$run['code'], $run['json']['success'] ?? null, array_keys((array) $run['json'])], 'update.php: Lauf mit Exit 0, JSON wie 4.2', $run['stdout'] . $run['stderr']);
+    $alias = json_decode((string) $pdo->query("SELECT metadata FROM cms_audit_log WHERE action = 'cli.schema:update' ORDER BY id DESC LIMIT 1")->fetchColumn(), true);
+    T::same([5, 'update.php', 'cli', 'schema:update'], [$count(), $alias['entry'] ?? null, $alias['source'] ?? null, $alias['command'] ?? null], 'update.php: Audit cli.schema:update mit entry=update.php und Quelle cli', T::export($alias));
+    $fachlich = json_decode((string) $pdo->query("SELECT metadata FROM cms_audit_log WHERE action = 'system.schema.updated' ORDER BY id DESC LIMIT 1")->fetchColumn(), true);
+    T::same('cli', $fachlich['source'] ?? null, 'update.php: auch das Fachereignis trägt die Quelle cli');
+
+    // backup:create / backup:list / backup:verify / backup:offsite-retry
+    $lock = $hold('backup');
+    $busy = $cli('backup:create', '--type=database', '--json');
+    T::same([75, 'lock_active'], [$busy['code'], $busy['json']['errors'][0]['code'] ?? null], 'backup:create bei belegter Sperre: Exit 75');
+    flock($lock, LOCK_UN);
+    fclose($lock);
+    $created = $cli('backup:create', '--type=database', '--json');
+    $name = (string) ($created['json']['data']['name'] ?? '');
+    T::same([0, 'database', 'disabled', false], [$created['code'], $created['json']['data']['type'] ?? null, $created['json']['data']['offsite'] ?? null, $created['json']['data']['encrypted'] ?? null], 'backup:create --type=database: Exit 0, Offsite nicht eingerichtet', $created['stdout'] . $created['stderr']);
+    T::check(($created['json']['data']['size_bytes'] ?? 0) > 1000 && is_file($root . 'backups/' . $name . '/manifest.json'), 'Sicherung mit Manifest und Größe');
+    $offsite = $cli('backup:create', '--type=database', '--offsite', '--json');
+    T::same([1, 'offsite_not_configured'], [$offsite['code'], $offsite['json']['errors'][0]['code'] ?? null], 'backup:create --offsite ohne Offsite-Ziel: Exit 1, die Sicherung bleibt', $offsite['stdout']);
+    T::check(is_file($root . 'backups/' . (string) ($offsite['json']['data']['name'] ?? '-') . '/manifest.json'), 'lokale Sicherung trotz fehlgeschlagener Offsite-Kopie vorhanden');
+    T::same(3, (int) $pdo->query("SELECT COUNT(*) FROM cms_audit_log WHERE action = 'cli.backup:create'")->fetchColumn(), 'Audit: je backup:create ein Eintrag');
+
+    $list = $cli('backup:list', '--json');
+    T::same([0, 3], [$list['code'], $list['json']['data']['count'] ?? null], 'backup:list: drei Sicherungen (vor dem Update, Datenbank, mit --offsite)', $list['stdout']);
+    $first = $list['json']['data']['backups'][0] ?? [];
+    T::same(['name', 'type', 'status', 'created_at', 'age_hours', 'size_bytes', 'encrypted', 'cms_version', 'offsite'], array_keys($first), 'backup:list: feste Felder, kein Pfad');
+    T::check(!str_contains($list['stdout'], $root), 'backup:list nennt keine Pfade');
+    T::same(1, $cli('backup:list', '--limit=1', '--json')['json']['data']['count'] ?? null, 'backup:list --limit=1');
+
+    $verify = $cli('backup:verify', $name, '--json');
+    T::same([0, true], [$verify['code'], $verify['json']['data']['restore_test']['performed'] ?? null], 'backup:verify: Exit 0 mit Probe-Wiederherstellung', $verify['stdout'] . $verify['stderr']);
+    T::same('ok', $verify['json']['data']['tables']['cms_users'] ?? null, 'backup:verify: Tabelle cms_users im Dump');
+    $quick = $cli('backup:verify', $name, '--no-restore-test', '--json');
+    T::same([0, false, 'skipped'], [$quick['code'], $quick['json']['data']['restore_test']['performed'] ?? null, $quick['json']['data']['restore_test']['status'] ?? null], 'backup:verify --no-restore-test');
+    $manifest = json_decode((string) file_get_contents($root . 'backups/' . $name . '/manifest.json'), true);
+    file_put_contents($root . 'backups/' . $name . '/' . $manifest['database'], 'kaputt', FILE_APPEND);
+    $broken = $cli('backup:verify', $name, '--no-restore-test', '--json');
+    T::same([1, 'backup_invalid'], [$broken['code'], $broken['json']['errors'][0]['code'] ?? null], 'backup:verify mit veränderter Datei: Exit 1, backup_invalid', $broken['stdout']);
+    T::same([1, 'backup_not_found'], [($r = $cli('backup:verify', 'full_backup_1999-01-01_00-00-00', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], 'backup:verify unbekannte Sicherung: Exit 1');
+    T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM cms_audit_log WHERE action IN ('cli.backup:verify', 'cli.backup:list', 'cli.schema:status', 'cli.update:check', 'cli.update:preflight')")->fetchColumn(), 'lesende Befehle schreiben kein Audit');
+
+    $retry = $cli('backup:offsite-retry', '--json');
+    T::same([0, false], [$retry['code'], $retry['json']['data']['enabled'] ?? null], 'backup:offsite-retry ohne Offsite: Exit 0, nichts zu tun');
+
+    // update:preflight wie die Admin-Seite, update:check
+    $preflight = $cli('update:preflight', '--json');
+    $adminPreflight = $cli('admin-preflight')['json'];
+    $expected = [];
+    foreach ((array) ($adminPreflight['global']['checks'] ?? []) as $row) {
+        $expected[str_replace('signature', 'signing', (string) $row['key'])] = (string) $row['status'];
+    }
+    foreach ((array) ($adminPreflight['core']['checks'] ?? []) as $row) {
+        $expected['core.' . (string) $row['key']] = (string) $row['status'];
+    }
+    $actual = array_map(static fn (string $value): string => explode(' ', $value, 2)[0], (array) ($preflight['json']['data']['checks'] ?? []));
+    T::check($expected !== [] && $expected === $actual, 'update:preflight zeigt dieselben Zeilen und Stufen wie die Admin-Seite', T::export([$expected, $actual]));
+    T::same([(bool) ($adminPreflight['core']['ready'] ?? false), ($adminPreflight['core']['ready'] ?? false) ? 0 : 3], [$preflight['json']['data']['ready'] ?? null, $preflight['code']], 'update:preflight: bereit wie die Admin-Seite, sonst Exit 3');
+    $check = $cli('update:check', '--json');
+    T::check($check['code'] === 0 && is_bool($check['json']['data']['update_available'] ?? null) && ($check['json']['data']['current_version'] ?? '') === CMS\Version::CURRENT, 'update:check: Exit 0, installierte Version und Ergebnis', $check['stdout'] . $check['stderr']);
+    T::check(!isset($check['json']['data']['download_url']) && !isset($check['json']['data']['changelog']), 'update:check zeigt keine Download-Adresse und keinen Changelog-Text');
+});
+
+T::run('W2.3: Befehle gegen MariaDB (Suche, Sitemap, Webhooks, Aufbewahrung, Konten mit STDIN)', static function (): void {
+    $site = cliSite('w23');
+    if ($site === null) {
+        return;
+    }
+    ['root' => $root, 'pdo' => $pdo, 'cli' => $cli, 'stdin' => $stdin, 'hold' => $hold] = $site;
+    $audits = static fn (string $command): array => $pdo->query('SELECT severity, metadata FROM cms_audit_log WHERE action = ' . $pdo->quote('cli.' . $command) . ' ORDER BY id')->fetchAll(PDO::FETCH_ASSOC);
+    $user = static fn (string $name): array|false => $pdo->query('SELECT id, username, email, role, status, password FROM cms_users WHERE username = ' . $pdo->quote($name))->fetch(PDO::FETCH_ASSOC);
+    $secret = 'Konsole-Passwort-2026!x';
+
+    // search:reindex, sitemap:regenerate, webhooks:deliver
+    $pdo->exec("INSERT INTO cms_posts (title, slug, content, status, author_id, created_at, updated_at, published_at) VALUES ('Konsolentest', 'konsolentest', '<p>Suchbarer Inhalt</p>', 'published', 1, NOW(), NOW(), NOW())");
+    $reindex = $cli('search:reindex', '--max-seconds=60', '--json');
+    T::same([0, 'done'], [$reindex['code'], $reindex['json']['data']['status'] ?? null], 'search:reindex: Exit 0, Auftrag fertig', $reindex['stdout'] . $reindex['stderr']);
+    T::check(($reindex['json']['data']['total'] ?? 0) >= 1 && ($reindex['json']['data']['processed'] ?? -1) === ($reindex['json']['data']['total'] ?? -2), 'search:reindex: alle Einträge verarbeitet', $reindex['stdout']);
+    T::same(1, count($audits('search:reindex')), 'search:reindex: ein Audit-Eintrag');
+
+    $sitemap = $cli('sitemap:regenerate', '--json');
+    $files = array_column((array) ($sitemap['json']['data']['files'] ?? []), 'file');
+    T::check($sitemap['code'] === 0 && in_array('sitemap.xml', $files, true) && is_file($root . 'sitemap.xml'), 'sitemap:regenerate: Exit 0, sitemap.xml geschrieben', $sitemap['stdout'] . $sitemap['stderr']);
+    T::check(str_contains((string) file_get_contents($root . 'sitemap.xml'), '<sitemapindex') && !str_contains($sitemap['stdout'], $root), 'sitemap:regenerate: Sitemap-Index, keine Pfade in der Ausgabe');
+    T::same(['setting'], $pdo->query("SELECT category FROM cms_audit_log WHERE action = 'cli.sitemap:regenerate'")->fetchAll(PDO::FETCH_COLUMN), 'sitemap:regenerate: Audit in der Kategorie setting');
+
+    $webhooks = $cli('webhooks:deliver', '--max-seconds=10', '--json');
+    T::same([0, 0, false], [$webhooks['code'], $webhooks['json']['data']['delivered'] ?? null, $webhooks['json']['data']['budget_exhausted'] ?? null], 'webhooks:deliver ohne fällige Zustellungen: Exit 0', $webhooks['stdout'] . $webhooks['stderr']);
+
+    // retention:run
+    $pdo->exec("INSERT INTO cms_security_log (action, ip_address, created_at) VALUES ('blocked', '192.0.2.9', NOW() - INTERVAL 30 DAY), ('blocked', '192.0.2.9', NOW())");
+    $dry = $cli('retention:run', '--dry-run', '--rule=security_log', '--json');
+    T::same([0, true, ['security_log' => 1]], [$dry['code'], $dry['json']['data']['dry_run'] ?? null, $dry['json']['data']['due'] ?? null], 'retention:run --dry-run --rule: zählt nur, Exit 0', $dry['stdout'] . $dry['stderr']);
+    $countLog = static fn (): int => (int) $pdo->query('SELECT COUNT(*) FROM cms_security_log')->fetchColumn();
+    T::same(2, $countLog(), 'Trockenlauf löscht nichts');
+    T::same([2, 'invalid_value'], [($r = $cli('retention:run', '--rule=gibtsnicht', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], 'retention:run --rule=unbekannt: Exit 2');
+    $lock = $hold('retention');
+    T::same([75, 'lock_active', 2], [($r = $cli('retention:run', '--rule=security_log', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null, $countLog()], 'retention:run bei belegter Sperre: Exit 75, nichts gelöscht');
+    flock($lock, LOCK_UN);
+    fclose($lock);
+    $rule = $cli('retention:run', '--rule=security_log', '--json');
+    T::same([0, ['security_log' => 1], 1], [$rule['code'], $rule['json']['data']['deleted'] ?? null, $countLog()], 'retention:run --rule: den alten Eintrag entfernt', $rule['stdout'] . $rule['stderr']);
+    $full = $cli('retention:run', '--json');
+    T::check($full['code'] === 0 && is_int($full['json']['data']['total'] ?? null) && isset($full['json']['data']['deleted']['audit_log']), 'retention:run: alle Regeln, Exit 0', $full['stdout'] . $full['stderr']);
+    T::same(5, count($audits('retention:run')), 'retention:run: je Lauf nach dem Laden ein Audit-Eintrag (auch Trockenlauf, unbekannte Regel, belegte Sperre)');
+
+    // user:create
+    $weak = $stdin("kurz\n", 'user:create', '--username=konsole', '--email=konsole@example.test', '--role=editor', '--password-stdin', '--json');
+    T::same([1, 'password_policy', false], [$weak['code'], $weak['json']['errors'][0]['code'] ?? null, $user('konsole')], 'user:create mit schwachem Passwort: Exit 1, kein Konto', $weak['stdout'] . $weak['stderr']);
+    $empty = $stdin(null, 'user:create', '--username=konsole', '--email=konsole@example.test', '--role=editor', '--password-stdin', '--json');
+    T::same([2, 'missing_value', false], [$empty['code'], $empty['json']['errors'][0]['code'] ?? null, $user('konsole')], 'user:create ohne STDIN: Exit 2, kein Konto', $empty['stdout']);
+    T::same([2, 'invalid_value'], [($r = $stdin($secret . "\n", 'user:create', '--username=konsole', '--email=konsole@example.test', '--role=gott', '--password-stdin', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], 'user:create mit unbekannter Rolle: Exit 2');
+    $created = $stdin($secret . "\n", 'user:create', '--username=konsole', '--email=konsole@example.test', '--role=editor', '--password-stdin', '--json');
+    $row = $user('konsole');
+    T::same([0, 'editor', 'active'], [$created['code'], $row['role'] ?? null, $row['status'] ?? null], 'user:create: Exit 0, Konto aktiv mit Rolle', $created['stdout'] . $created['stderr']);
+    T::check(is_array($row) && password_verify($secret, (string) $row['password']) && ($created['json']['data']['id'] ?? 0) === (int) $row['id'], 'user:create: Passwort gesetzt, ID in der Ausgabe');
+    T::same([1, 'username_exists'], [($r = $stdin($secret . "\n", 'user:create', '--username=konsole', '--email=andere@example.test', '--password-stdin', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], 'user:create mit vergebenem Namen: Exit 1');
+    $id = (int) ($row['id'] ?? 0);
+
+    // user:reset-password
+    $newSecret = 'Zweites-Konsolen-Passwort-2027?';
+    $reset = $stdin($newSecret . "\n", 'user:reset-password', '--user=konsole', '--password-stdin', '--json');
+    T::check($reset['code'] === 0 && password_verify($newSecret, (string) ($user('konsole')['password'] ?? '')), 'user:reset-password --password-stdin: neues Passwort gilt', $reset['stdout'] . $reset['stderr']);
+    T::same([1, 'password_policy'], [($r = $stdin("kurz\n", 'user:reset-password', '--user=' . $id, '--password-stdin', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], 'user:reset-password mit schwachem Passwort: Exit 1');
+    T::check(password_verify($newSecret, (string) ($user('konsole')['password'] ?? '')), 'abgewiesenes Passwort ändert nichts');
+    T::same([2, 'invalid_option'], [($r = $cli('user:reset-password', '--user=konsole', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], 'user:reset-password ohne Verfahren: Exit 2');
+    T::same([1, 'user_not_found'], [($r = $cli('user:reset-password', '--user=niemand', '--send-link', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], 'user:reset-password für unbekanntes Konto: Exit 1');
+    $link = $cli('user:reset-password', '--user=konsole@example.test', '--send-link', '--json');
+    T::check(in_array([$link['code'], $link['json']['errors'][0]['code'] ?? ''], [[0, ''], [1, 'reset_link_failed']], true), 'user:reset-password --send-link: gesendet oder ehrlich gescheitert', $link['stdout'] . $link['stderr']);
+    T::same(1, (int) $pdo->query("SELECT COUNT(*) FROM cms_password_resets WHERE email = 'konsole@example.test'")->fetchColumn(), 'user:reset-password --send-link legt einen Reset-Token an');
+    T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM cms_login_attempts WHERE action LIKE 'forgot_password%'")->fetchColumn(), 'user:reset-password --send-link zählt nicht in die Drosselung des öffentlichen Formulars');
+    $pdo->exec("UPDATE cms_users SET status = 'banned' WHERE id = " . $id);
+    T::same([1, 'user_inactive'], [($r = $cli('user:reset-password', '--user=' . $id, '--send-link', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], 'user:reset-password --send-link für gesperrtes Konto: Exit 1');
+    $pdo->exec("UPDATE cms_users SET status = 'active' WHERE id = " . $id);
+
+    // user:unlock
+    $pdo->exec("INSERT INTO cms_login_attempts (username, ip_address, action, attempted_at) VALUES
+        ('uid:{$id}', '192.0.2.1', 'login_account', NOW()), ('login:konsole', '192.0.2.1', 'login_account', NOW()), ('KONSOLE', '192.0.2.1', 'login', NOW()),
+        ('konsole@example.test', '192.0.2.1', 'login', NOW()), ('user:{$id}', '192.0.2.1', 'mfa_verify', NOW()),
+        ('uid:1', '192.0.2.1', 'login_account', NOW()), ('admin', '192.0.2.1', 'login', NOW()), ('user:1', '192.0.2.1', 'mfa_verify', NOW())");
+    $unlock = $cli('user:unlock', '--user=konsole', '--json');
+    $left = $pdo->query("SELECT CONCAT(action, ':', username) FROM cms_login_attempts WHERE ip_address = '192.0.2.1' ORDER BY id")->fetchAll(PDO::FETCH_COLUMN);
+    T::same([0, 5], [$unlock['code'], $unlock['json']['data']['removed_attempts'] ?? null], 'user:unlock: Exit 0, fünf Einträge des Kontos entfernt', $unlock['stdout'] . $unlock['stderr']);
+    T::same(['login_account:uid:1', 'login:admin', 'mfa_verify:user:1'], $left, 'user:unlock: Einträge anderer Konten bleiben', T::export($left));
+    T::same([2, 'missing_value'], [($r = $cli('user:unlock', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], 'user:unlock ohne --user: Exit 2');
+
+    // user:mfa-reset
+    $pdo->exec("INSERT INTO cms_user_meta (user_id, meta_key, meta_value) VALUES ({$id}, 'mfa_enabled', '1'), ({$id}, 'mfa_secret', 'verschluesselt')");
+    $pdo->exec("INSERT INTO cms_login_attempts (username, ip_address, action, attempted_at) VALUES ('user:{$id}', '192.0.2.2', 'mfa_verify', NOW()), ('uid:{$id}', '192.0.2.2', 'login_account', NOW())");
+    $denied = $cli('user:mfa-reset', '--user=konsole', '--json');
+    T::same([2, 'confirmation_required', 2], [$denied['code'], $denied['json']['errors'][0]['code'] ?? null, (int) $pdo->query("SELECT COUNT(*) FROM cms_user_meta WHERE user_id = {$id} AND meta_key LIKE 'mfa_%'")->fetchColumn()], 'user:mfa-reset ohne --yes: Exit 2, MFA bleibt');
+    $mfa = $cli('user:mfa-reset', '--user=konsole', '--yes', '--json');
+    T::same([0, true], [$mfa['code'], $mfa['json']['data']['two_factor_reset'] ?? null], 'user:mfa-reset --yes: Exit 0', $mfa['stdout'] . $mfa['stderr']);
+    T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM cms_user_meta WHERE user_id = {$id} AND meta_key LIKE 'mfa_%'")->fetchColumn(), 'user:mfa-reset: Secret und Status entfernt');
+    T::same(['login_account:uid:' . $id], $pdo->query("SELECT CONCAT(action, ':', username) FROM cms_login_attempts WHERE ip_address = '192.0.2.2'")->fetchAll(PDO::FETCH_COLUMN), 'user:mfa-reset: nur der MFA-Zähler zurückgesetzt, nicht die Passwortsperre');
+    T::check(is_bool($mfa['json']['data']['notified'] ?? null) && (($mfa['json']['data']['notified'] ?? false) || ($mfa['json']['warnings'] ?? []) !== []), 'user:mfa-reset: Benachrichtigung gesendet oder Warnung');
+    T::same([0, false], [($r = $cli('user:mfa-reset', '--user=' . $id, '--yes', '--json'))['code'], $r['json']['data']['two_factor_reset'] ?? null], 'user:mfa-reset ohne eingerichtetes MFA: Exit 0, nichts geändert');
+    T::same(1, (int) $pdo->query("SELECT COUNT(*) FROM cms_audit_log WHERE action = 'mfa_disabled'")->fetchColumn(), 'Fachereignis mfa_disabled einmal');
+
+    // Audit der Kontobefehle
+    $mfaAudit = $audits('user:mfa-reset');
+    $meta = json_decode((string) ($mfaAudit[0]['metadata'] ?? ''), true);
+    T::same([2, 'warning', $id, 'cli'], [count($mfaAudit), $mfaAudit[0]['severity'] ?? null, $meta['target_user_id'] ?? null, $meta['source'] ?? null], 'Audit user:mfa-reset: warning mit target_user_id und Quelle cli; ohne --yes kein Eintrag (vor dem Laden abgewiesen)');
+    T::same([5, 6, 1], [count($audits('user:create')), count($audits('user:reset-password')), count($audits('user:unlock'))], 'Audit: je Lauf eines Kontobefehls nach dem Laden ein Eintrag, Benutzungsfehler vor dem Laden ohne');
+    $allAudit = (string) json_encode($pdo->query('SELECT description, metadata FROM cms_audit_log')->fetchAll(PDO::FETCH_ASSOC));
+    $logs = '';
+    foreach (glob($root . 'logs/*') ?: [] as $file) {
+        $logs .= (string) file_get_contents($file);
+    }
+    foreach ([$secret, $newSecret] as $value) {
+        T::check(!str_contains($allAudit, $value) && !str_contains($logs, $value), 'Passwort steht weder im Audit noch in einem Log');
+    }
+    T::check(!str_contains($created['stdout'] . $reset['stdout'], $secret) && !str_contains($reset['stdout'], $newSecret), 'Passwort erscheint nicht in der Ausgabe');
+});
+
+T::run('W2.4: backup:restore gegen MariaDB (Sperre, Wartungsmodus, Rückfall, Audit)', static function (): void {
+    $site = cliSite('w24');
+    if ($site === null) {
+        return;
+    }
+    ['root' => $root, 'pdo' => $pdo, 'cli' => $cli, 'hold' => $hold] = $site;
+    $set = static function (string $name, string $value) use ($pdo): void {
+        $pdo->prepare('INSERT INTO cms_settings (option_name, option_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE option_value = VALUES(option_value)')->execute([$name, $value]);
+    };
+    $get = static fn (string $name): string|false => $pdo->query('SELECT option_value FROM cms_settings WHERE option_name = ' . $pdo->quote($name))->fetchColumn();
+    $set('w24_marker', 'vorher');
+    $set('maintenance_mode', '0');
+    $created = $cli('backup:create', '--type=database', '--json');
+    $name = (string) ($created['json']['data']['name'] ?? '');
+    T::check($created['code'] === 0 && $name !== '', 'Sicherung angelegt', $created['stdout'] . $created['stderr']);
+    $set('w24_marker', 'nachher');
+    $code = static fn (array $r): array => [$r['code'], $r['json']['errors'][0]['code'] ?? ''];
+
+    T::same([2, 'confirmation_required', 'nachher'], [...$code($cli('backup:restore', $name, '--json')), $get('w24_marker')], 'ohne --yes: Exit 2, nichts geändert');
+    T::same([1, 'backup_not_found'], $code($cli('backup:restore', 'database_backup_1999-01-01_00-00-00', '--yes', '--json')), 'unbekannte Sicherung: Exit 1');
+    T::same([2, 'invalid_value'], $code($cli('backup:restore', '../config', '--yes', '--json')), 'Pfad als Name: Exit 2');
+
+    $lock = $hold('backup');
+    T::same([75, 'lock_active', 'nachher', '0'], [...$code($cli('backup:restore', $name, '--yes', '--json')), $get('w24_marker'), $get('maintenance_mode')], 'belegte Sperre: Exit 75, nichts geändert, Wartung wieder aus');
+    flock($lock, LOCK_UN);
+    fclose($lock);
+
+    // Sicherung einer neueren Core-Version
+    $copy = static function (string $from, string $to) use ($root): string {
+        $dir = $root . 'backups/' . $to . '/';
+        mkdir($dir, 0775);
+        foreach (glob($root . 'backups/' . $from . '/*') ?: [] as $file) {
+            copy($file, $dir . basename($file));
+        }
+
+        return $dir;
+    };
+    $manifest = static fn (string $dir): array => json_decode((string) file_get_contents($dir . 'manifest.json'), true);
+    $dir = $copy($name, 'database_backup_2099-01-01_00-00-01');
+    $data = $manifest($dir);
+    $data['cms_version'] = '99.0.0';
+    file_put_contents($dir . 'manifest.json', json_encode($data));
+    T::same([3, 'backup_newer', 'nachher'], [...$code($cli('backup:restore', 'database_backup_2099-01-01_00-00-01', '--yes', '--json')), $get('w24_marker')], 'Sicherung einer neueren Version: Exit 3 ohne --allow-newer');
+
+    // Prüfsumme stimmt nicht: abgewiesen vor jeder Änderung
+    $dir = $copy($name, 'database_backup_2099-01-01_00-00-02');
+    $dump = (string) $manifest($dir)['database'];
+    file_put_contents($dir . $dump, 'kaputt', FILE_APPEND);
+    T::same([1, 'restore_rejected', 'nachher', '0'], [...$code($cli('backup:restore', 'database_backup_2099-01-01_00-00-02', '--yes', '--json')), $get('w24_marker'), $get('maintenance_mode')], 'veränderte Sicherung: Exit 1, nichts geändert, Wartung wieder aus');
+
+    // Import scheitert mittendrin (Prüfsumme nachgerechnet): Rückfall auf den Stand davor
+    $dir = $copy($name, 'database_backup_2099-01-01_00-00-03');
+    $sql = (string) gzdecode((string) file_get_contents($dir . $dump));
+    $at = (int) strpos($sql, 'INSERT INTO `cms_settings`');
+    $sql = substr($sql, 0, $at) . "INSERT INTO `cms_gibt_es_nicht` VALUES (1);\n" . substr($sql, $at);
+    file_put_contents($dir . $dump, gzencode($sql));
+    $data = $manifest($dir);
+    $data['checksums']['database']['value'] = hash_file('sha256', $dir . $dump);
+    file_put_contents($dir . 'manifest.json', json_encode($data));
+    $rolled = $cli('backup:restore', 'database_backup_2099-01-01_00-00-03', '--yes', '--json');
+    T::same([1, 'restore_rolled_back', 'nachher', '0'], [...$code($rolled), $get('w24_marker'), $get('maintenance_mode')], 'gescheiterter Import: Exit 1, Stand wie vorher, Wartung wieder aus', $rolled['stdout'] . $rolled['stderr']);
+    T::check(str_contains((string) ($rolled['json']['errors'][0]['message'] ?? ''), 'zurückgespielt'), 'Meldung nennt den Rückfall');
+
+    // Erfolg
+    $restored = $cli('backup:restore', $name, '--yes', '--json');
+    $rollback = (string) ($restored['json']['data']['rollback_backup'] ?? '');
+    T::same([0, 'vorher', '0', true, false, false], [$restored['code'], $get('w24_marker'), $get('maintenance_mode'), $restored['json']['data']['restored_database'] ?? null, $restored['json']['data']['restored_files'] ?? null, $restored['json']['data']['maintenance'] ?? null], 'Wiederherstellung: Exit 0, alter Stand, Wartung aus', $restored['stdout'] . $restored['stderr']);
+    T::check($rollback !== '' && is_file($root . 'backups/' . $rollback . '/manifest.json'), 'Rollback-Snapshot liegt vor', $rollback);
+    $snapshot = $root . 'backups/' . $rollback . '/' . (string) ($manifest($root . 'backups/' . $rollback . '/')['database'] ?? '-');
+    $snapshotSql = is_file($snapshot) ? (string) gzdecode((string) file_get_contents($snapshot)) : '';
+    T::check(preg_match("/'maintenance_mode',\\s*'1'/", $snapshotSql) === 1 && str_contains($snapshotSql, "'nachher'"), 'Rollback-Snapshot entstand mit eingeschalteter Wartung und dem Stand vor dem Import');
+    $audit = $pdo->query("SELECT severity, metadata FROM cms_audit_log WHERE action = 'cli.backup:restore' ORDER BY id DESC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+    $meta = json_decode((string) ($audit['metadata'] ?? ''), true);
+    T::same(['warning', $name, $rollback, true, 'cli'], [$audit['severity'] ?? null, $meta['name'] ?? null, $meta['rollback_backup'] ?? null, $meta['restored_database'] ?? null, $meta['source'] ?? null], 'Audit nach dem Import: warning mit Sicherung, Rollback-Snapshot und Quelle cli');
+
+    // Wartungsmodus war vorher an bzw. --keep-maintenance: bleibt an, obwohl die Sicherung ihn aus hatte
+    $set('maintenance_mode', '1');
+    T::same([0, '1', true], [($r = $cli('backup:restore', $name, '--yes', '--json'))['code'], $get('maintenance_mode'), $r['json']['data']['maintenance'] ?? null], 'Wartung war an: bleibt nach dem Import an');
+    $set('maintenance_mode', '0');
+    T::same([0, '1'], [$cli('backup:restore', $name, '--yes', '--keep-maintenance', '--json')['code'], $get('maintenance_mode')], '--keep-maintenance: Wartung bleibt an');
+});
+
+T::run('W2.5: Plugin-Befehl gegen MariaDB (Filter cms_cli_commands, Audit, --no-plugins)', static function (): void {
+    $site = cliSite('w25');
+    if ($site === null) {
+        return;
+    }
+    ['root' => $root, 'pdo' => $pdo, 'cli' => $cli] = $site;
+    @mkdir($root . 'plugins', 0775, true);
+    file_put_contents($root . 'plugins/cli-test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+final class CliTestPluginPing extends \CMS\Cli\AbstractCommand
+{
+    public function description(): string
+    {
+        return 'Testplugin: schreibt einen Zeitstempel';
+    }
+
+    public function options(): array
+    {
+        return ['note' => ['value' => true, 'description' => 'Notiz']];
+    }
+
+    public function writes(): bool
+    {
+        return true;
+    }
+
+    public function auditCategory(): string
+    {
+        return 'plugin';
+    }
+
+    public function execute(\CMS\Cli\Input $input, \CMS\Cli\Output $output): \CMS\Ops\RunResult
+    {
+        $db = \CMS\Database::instance();
+        $db->execute('INSERT INTO ' . $db->getPrefix() . 'settings (option_name, option_value, autoload) VALUES (?, ?, 0) ON DUPLICATE KEY UPDATE option_value = VALUES(option_value)', ['cli_plugin_ping', (string) $input->option('note', 'leer')]);
+
+        return \CMS\Ops\RunResult::ok('Ping gespeichert.', ['note' => (string) $input->option('note', 'leer')]);
+    }
+}
+
+\CMS\Hooks::addFilter('cms_cli_commands', static function (array $commands): array {
+    $commands['demo:ping'] = new CliTestPluginPing();
+    $commands['cache:clear'] = new CliTestPluginPing();
+    $commands['Demo Ping'] = new CliTestPluginPing();
+
+    return $commands;
+});
+PHP);
+    $setting = static fn (): string|false => $pdo->query("SELECT option_value FROM cms_settings WHERE option_name = 'cli_plugin_ping'")->fetchColumn();
+    $audits = static fn (string $action): int => (int) $pdo->query('SELECT COUNT(*) FROM cms_audit_log WHERE action = ' . $pdo->quote($action))->fetchColumn();
+
+    $ping = $cli('demo:ping', '--note=hallo', '--json');
+    T::same([0, 'ok', 'demo:ping', 'Ping gespeichert.'], [$ping['code'], $ping['json']['status'] ?? null, $ping['json']['command'] ?? null, $ping['json']['message'] ?? null], 'Plugin-Befehl über den echten Filter: Exit 0', $ping['stderr']);
+    T::same('hallo', $setting(), 'der Plugin-Befehl schreibt in die Datenbank');
+    T::same(1, $audits('cli.demo:ping'), 'genau ein Audit-Eintrag cli.demo:ping');
+    $row = $pdo->query("SELECT category, metadata FROM cms_audit_log WHERE action = 'cli.demo:ping'")->fetch(PDO::FETCH_ASSOC) ?: [];
+    $meta = json_decode((string) ($row['metadata'] ?? ''), true) ?: [];
+    T::same(['plugin', 'cli', 0, ['note' => 'hallo']], [$row['category'] ?? null, $meta['source'] ?? null, $meta['exit_code'] ?? null, $meta['options'] ?? null], 'Audit: Kategorie des Plugins, Quelle cli, Exitcode, Optionen');
+    T::check(str_contains($ping['stderr'], 'Hinweis: Plugin-Befehl „cache:clear“ verworfen: der Namensraum „cache“ gehört dem Core.') && str_contains($ping['stderr'], 'Hinweis: Plugin-Befehl „Demo Ping“ verworfen'), 'Core-Name und ungültiger Name: Hinweise auf STDERR', $ping['stderr']);
+    $logs = implode('', array_map('file_get_contents', glob($root . 'logs/cli-*.log') ?: []));
+    T::check(str_contains($logs, 'Plugin-Befehle verworfen.'), 'verworfene Anmeldungen stehen im Kanal cli');
+
+    $cache = $cli('cache:clear', '--json');
+    T::same([0, 'cache:clear'], [$cache['code'], $cache['json']['command'] ?? null], 'cache:clear bleibt der Core-Befehl');
+    T::check(!str_contains($cache['stderr'], 'Hinweis:') && !str_contains((string) ($cache['json']['message'] ?? ''), 'Ping'), 'Core-Befehle laden die Plugin-Befehle nicht', $cache['stderr']);
+
+    $help = $cli('help', 'plugins', '--json');
+    T::same(['demo:ping' => 'Testplugin: schreibt einen Zeitstempel'], $help['json']['data']['plugin_commands'] ?? null, 'help plugins --json listet den Plugin-Befehl');
+    $commandHelp = $cli('help', 'demo:ping');
+    T::check($commandHelp['code'] === 0 && str_contains($commandHelp['stdout'], 'demo:ping [--note=<wert>]') && str_contains($commandHelp['stdout'], 'schreibend'), 'help demo:ping', $commandHelp['stdout']);
+
+    $off = $cli('demo:ping', '--no-plugins', '--json');
+    T::same([4, 'plugins_disabled'], [$off['code'], $off['json']['errors'][0]['code'] ?? null], 'mit --no-plugins: Exit 4, plugins_disabled');
+    T::same(1, $audits('cli.demo:ping'), 'abgeschalteter Plugin-Befehl schreibt kein Audit');
+
+    file_put_contents($root . 'plugins/cli-test.php', "<?php\n\\CMS\\Hooks::addFilter('cms_cli_commands', static function (): array {\n    throw new RuntimeException('Plugin kaputt');\n});\n");
+    $status = $cli('status', '--no-plugins', '--json');
+    T::same([0, 'status'], [$status['code'], $status['json']['command'] ?? null], 'Testplan: --no-plugins mit kaputtem Plugin, status läuft', $status['stdout'] . $status['stderr']);
+    $broken = $cli('demo:ping', '--json');
+    T::same([2, 'unknown_command'], [$broken['code'], $broken['json']['errors'][0]['code'] ?? null], 'abbrechender Filter: Plugin-Befehl unbekannt, die Konsole läuft weiter');
+    T::check(str_contains($broken['stderr'], 'Hinweis: Der Filter cms_cli_commands ist abgebrochen (RuntimeException)'), 'Hinweis auf den abgebrochenen Filter', $broken['stderr']);
+});
+
+T::run('W3.6: alerts:* gegen MariaDB (eigener Prozess je Aufruf, Audit)', static function (): void {
+    $site = cliSite('w36');
+    if ($site === null) {
+        return;
+    }
+    ['pdo' => $pdo, 'cli' => $cli] = $site;
+    $audits = static fn (string $action): int => (int) $pdo->query('SELECT COUNT(*) FROM cms_audit_log WHERE action = ' . $pdo->quote($action))->fetchColumn();
+
+    $test = $cli('alerts:test', '--severity=error', '--channel=admin', '--json');
+    T::same([0, ['admin_notice'], 'error'], [$test['code'], $test['json']['data']['channels'] ?? null, $test['json']['data']['severity'] ?? null], 'alerts:test --channel=admin: nur der Admin-Hinweis', $test['stdout'] . $test['stderr']);
+    $row = $pdo->query("SELECT severity, last_channels, resolved_at IS NOT NULL AS resolved FROM cms_alert_state WHERE alert_key = 'system.test'")->fetch(PDO::FETCH_ASSOC) ?: [];
+    T::same(['error', 'admin_notice', 1], [$row['severity'] ?? null, $row['last_channels'] ?? null, (int) ($row['resolved'] ?? 0)], 'system.test in alert_state, sofort entwarnt');
+    T::same(1, $audits('cli.alerts:test'), 'Audit cli.alerts:test');
+
+    $list = $cli('alerts:list', '--json');
+    T::same([0, ['system.test']], [$list['code'], array_column($list['json']['data']['alerts'] ?? [], 'alert')], 'alerts:list: entwarnter Fehler wartet auf Bestätigung', $list['stdout'] . $list['stderr']);
+    T::same(0, $cli('alerts:list', '--open', '--json')['json']['data']['count'] ?? null, 'alerts:list --open: keiner offen');
+    T::same(0, $audits('cli.alerts:list'), 'alerts:list liest nur (kein Audit)');
+    $text = $cli('alerts:list');
+    T::check($text['code'] === 0 && str_contains($text['stdout'], '1 Alarm(e), zuerst: system.test (error).'), 'Textausgabe', $text['stdout']);
+
+    $ack = $cli('alerts:ack', 'system.test', '--json');
+    T::same([0, 'Alarm bestätigt: system.test.'], [$ack['code'], $ack['json']['message'] ?? null], 'alerts:ack', $ack['stdout'] . $ack['stderr']);
+    T::same(null, $pdo->query("SELECT acknowledged_by FROM cms_alert_state WHERE alert_key = 'system.test'")->fetchColumn(), 'ohne Konto bestätigt');
+    T::same(1, $audits('cli.alerts:ack'), 'Audit cli.alerts:ack');
+    T::same(0, $cli('alerts:list', '--json')['json']['data']['count'] ?? null, 'danach leer');
+    $again = $cli('alerts:ack', 'system.test', '--json');
+    T::same([1, 'not_found'], [$again['code'], $again['json']['errors'][0]['code'] ?? null], 'zweites Mal: Exit 1, not_found');
+    $bad = $cli('alerts:ack', 'Kaputt!', '--json');
+    T::same(2, $bad['code'], 'ungültiger Schlüssel: Exit 2');
+
+    $check = $cli('alerts:check', '--json');
+    T::same(['cron.stale', 'backup.stale', 'mail.queue_stale', 'mail.queue_poisoned', 'disk.low', 'schema.pending'], array_keys($check['json']['data']['checks'] ?? []), 'alerts:check: alle sechs Prüfer', $check['stdout'] . $check['stderr']);
+});
+
+T::run('W4.6: community:recount gegen MariaDB (Trockenlauf, --forum, Sperre, Audit)', static function (): void {
+    $site = cliSite('w46');
+    if ($site === null) {
+        return;
+    }
+    ['pdo' => $pdo, 'cli' => $cli, 'hold' => $hold] = $site;
+    $now = gmdate('Y-m-d H:i:s');
+    $pdo->exec("INSERT INTO cms_community_forums (title, slug, created_at, updated_at) VALUES ('Konsole', 'konsole', '{$now}', '{$now}')");
+    $forum = (int) $pdo->lastInsertId();
+    $pdo->exec("INSERT INTO cms_community_topics (forum_id, user_id, title, slug, status, last_post_at, created_at, updated_at) VALUES ({$forum}, 1, 'Zähler', 'zaehler', 'published', '{$now}', '{$now}', '{$now}')");
+    $topic = (int) $pdo->lastInsertId();
+    $post = static function (int $first) use ($pdo, $topic, $forum, $now): int {
+        $pdo->exec("INSERT INTO cms_community_posts (topic_id, forum_id, user_id, is_first_post, status, body, created_at, updated_at) VALUES ({$topic}, {$forum}, 1, {$first}, 'published', 'Text', '{$now}', '{$now}')");
+
+        return (int) $pdo->lastInsertId();
+    };
+    $first = $post(1);
+    $reply = $post(0);
+    $pdo->exec("INSERT INTO cms_community_reactions (post_id, user_id, reaction, created_at) VALUES ({$reply}, 1, 'like', '{$now}')");
+    $counters = static fn (): array => array_map('intval', array_values((array) $pdo->query("SELECT t.reply_count, t.reaction_count, f.topic_count, f.post_count FROM cms_community_topics t JOIN cms_community_forums f ON f.id = t.forum_id WHERE t.id = {$topic}")->fetch(PDO::FETCH_ASSOC)));
+    T::same([0, 0, 0, 0], $counters(), 'Voraussetzung: Zähler stehen auf 0 (Inhalte direkt eingefügt)');
+
+    $dry = $cli('community:recount', '--dry-run', '--json');
+    T::same([0, true, ['topics' => 1, 'posts' => 1, 'forums' => 1, 'members' => 1]], [$dry['code'], $dry['json']['data']['dry_run'] ?? null, $dry['json']['data']['changed'] ?? null], '--dry-run: Exit 0, meldet Thema, Beitrag, Forum und Mitglied', $dry['stdout'] . $dry['stderr']);
+    T::check(in_array('Thema ' . $topic . ': reply_count 0 → 1, reaction_count 0 → 1, last_post_id NULL → ' . $reply . ', last_poster_id NULL → 1', $dry['json']['data']['examples'] ?? [], true), '--dry-run: Beispiel mit altem und neuem Wert', $dry['stdout']);
+    T::same([0, 0, 0, 0], $counters(), '--dry-run ändert nichts');
+    $text = $cli('community:recount', '--dry-run');
+    T::check($text['code'] === 0 && str_contains($text['stdout'], 'Trockenlauf: Abweichungen bei 1 Themen, 1 Beiträge, 1 Foren und 1 Mitglieder; nichts geändert.'), 'Textausgabe des Trockenlaufs', $text['stdout']);
+
+    T::same([2, 'invalid_value'], [($r = $cli('community:recount', '--forum=abc', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], '--forum=abc: Exit 2');
+    T::same([2, 'invalid_value'], [($r = $cli('community:recount', '--forum=999999', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], '--forum unbekannt: Exit 2');
+    // Auch mit der ID eines vorhandenen Forums davor oder dahinter: kein Lauf, sondern Exit 2 mit dem Hinweis auf das Format.
+    foreach (['0', $forum . 'x', '-' . $forum, '0' . $forum, $forum . ' '] as $bad) {
+        $r = $cli('community:recount', '--dry-run', '--forum=' . $bad, '--json');
+        T::same([2, 'invalid_value', true], [$r['code'], $r['json']['errors'][0]['code'] ?? null, str_contains((string) ($r['json']['errors'][0]['message'] ?? ''), 'positive Zahl')], '--forum=' . json_encode($bad) . ': Exit 2 (nur positive Zahl ohne führende Null)', $r['stdout']);
+    }
+    $lock = $hold('community-recount');
+    T::same([75, 'lock_active', [0, 0, 0, 0]], [($r = $cli('community:recount', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null, $counters()], 'belegte Sperre: Exit 75, nichts geändert');
+    T::same(0, $cli('community:recount', '--dry-run', '--json')['code'], 'Trockenlauf trotz belegter Sperre');
+    flock($lock, LOCK_UN);
+    fclose($lock);
+
+    $run = $cli('community:recount', '--forum=' . $forum, '--json');
+    T::same([0, ['topics' => 1, 'posts' => 1, 'forums' => 1, 'members' => 1], [1, 1, 1, 2]], [$run['code'], $run['json']['data']['changed'] ?? null, $counters()], '--forum: Exit 0, Zähler korrigiert', $run['stdout'] . $run['stderr']);
+    $again = $cli('community:recount');
+    T::check($again['code'] === 0 && str_contains($again['stdout'], '1 Themen, 1 Foren und 1 Mitglieder geprüft, alle Zähler stimmten.'), 'zweiter Lauf: nichts zu tun', $again['stdout']);
+    $audit = $pdo->query("SELECT metadata FROM cms_audit_log WHERE action = 'cli.community:recount' ORDER BY id")->fetchAll(PDO::FETCH_COLUMN);
+    T::same(13, count($audit), 'je Lauf ein Audit-Eintrag (auch Trockenlauf, Benutzungsfehler und belegte Sperre)');
+    $forumRun = (string) ($audit[count($audit) - 2] ?? ''); // vorletzter Eintrag: der Lauf mit --forum
+    $meta = json_decode($forumRun, true);
+    T::same([1, 1, $forum], [$meta['changed_topics'] ?? null, $meta['changed_members'] ?? null, $meta['forum'] ?? null], 'Audit nennt Forum und Zahl der Korrekturen', $forumRun);
+});
+
+T::run('Quelltext: SAPI-Sperre, Webserver-Regeln, Plugins, Konfiguration', static function (): void {
+    $repo = dirname(__DIR__, 2);
+    $cli = (string) file_get_contents($repo . '/CMS/cli.php');
+    $sapi = strpos($cli, "if (PHP_SAPI !== 'cli') {\n    http_response_code(404);\n    exit;\n}");
+    T::check($sapi !== false && $sapi < (int) strpos($cli, "require_once __DIR__ . '/config.php';"), 'cli.php: 404 im Web vor dem Laden der Konfiguration');
+    T::check(str_contains((string) file_get_contents($repo . '/CMS/.htaccess'), 'RewriteRule ^(?:config\.php|cli\.php|'), '.htaccess sperrt cli.php');
+    T::same(2, substr_count((string) file_get_contents($repo . '/DOC/INSTALLATION.md'), 'location ~* ^/(?:config\.php|cli\.php|'), 'nginx-Beispiel (DE und EN) sperrt cli.php');
+    $plugins = (string) file_get_contents($repo . '/CMS/core/PluginManager.php');
+    T::check(str_contains($plugins, "if (PHP_SAPI === 'cli' && defined('CMS_CLI_NO_PLUGINS') && CMS_CLI_NO_PLUGINS) {"), 'PluginManager beachtet --no-plugins');
+    foreach (['CMS/config.php', 'CMS/install/InstallerService.php'] as $file) {
+        T::same(2, substr_count((string) file_get_contents($repo . '/' . $file), "if (defined('CMS_CRON_RUNNING') || defined('CMS_CLI_RUNNING')) {"), $file . ': Konsole endet ohne Konfiguration mit einer Zeile auf STDERR');
+    }
+});
+
+/**
+ * Startet `cli.php` als eigenen Prozess.
+ *
+ * @param list<string> $args
+ * @return array{code: int, out: string, err: string}
+ */
+function cliProcess(string $script, array $args): array
+{
+    $process = proc_open(array_merge([PHP_BINARY, $script], $args), [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    if (!is_resource($process)) {
+        return ['code' => -1, 'out' => '', 'err' => 'nicht startbar'];
+    }
+    fclose($pipes[0]);
+    $out = (string) stream_get_contents($pipes[1]);
+    $err = (string) stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+
+    return ['code' => proc_close($process), 'out' => $out, 'err' => $err];
+}
+
+T::run('cli.php als Prozess', static function () use ($cliRoot): void {
+    $repo = dirname(__DIR__, 2);
+    $site = $cliRoot . '/site';
+    mkdir($site . '/cache', 0775, true);
+    mkdir($site . '/logs', 0775, true);
+    copy($repo . '/CMS/cli.php', $site . '/cli.php');
+    symlink($repo . '/CMS/core', $site . '/core');
+    file_put_contents($site . '/config.php', "<?php\ndefine('ABSPATH', __DIR__ . '/');\ndefine('CMS_DEBUG', false);\ndefine('LOG_PATH', __DIR__ . '/logs/');\n");
+
+    $version = cliProcess($site . '/cli.php', ['--version']);
+    T::same([0, '365CMS ' . CMS\Version::CURRENT . ' (Schema ' . CMS\SchemaManager::SCHEMA_VERSION . ")\n"], [$version['code'], $version['out']], 'php cli.php --version');
+    $help = cliProcess($site . '/cli.php', ['help']);
+    T::check($help['code'] === 0 && str_contains($help['out'], 'Aufruf: php ' . $site . '/cli.php <befehl>'), 'php cli.php help', $help['out'] . $help['err']);
+    $unknown = cliProcess($site . '/cli.php', ['cache:gibtsnicht', '--json']);
+    $json = json_decode($unknown['out'], true);
+    T::same([2, 'unknown_command'], [$unknown['code'], $json['errors'][0]['code'] ?? null], 'unbekannter Befehl: Exit 2 als JSON');
+    if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+        $plugin = cliProcess($site . '/cli.php', ['gibt:esnicht', '--json']);
+        T::same([4, 'root_denied'], [$plugin['code'], json_decode($plugin['out'], true)['errors'][0]['code'] ?? null], 'möglicher Plugin-Befehl als root: Exit 4, bevor das CMS lädt');
+    }
+
+    file_put_contents($site . '/cache/.update.lock', (string) (time() + 600));
+    $busy = cliProcess($site . '/cli.php', ['--version', '--json']);
+    $busyJson = json_decode($busy['out'], true);
+    T::same([75, 'busy', 'update_in_progress'], [$busy['code'], $busyJson['status'] ?? null, $busyJson['errors'][0]['code'] ?? null], 'Core-Update läuft: Exit 75 als JSON');
+    $busyText = cliProcess($site . '/cli.php', ['help']);
+    T::same([75, ''], [$busyText['code'], $busyText['out']], 'Core-Update läuft: Exit 75, nichts auf STDOUT');
+    touch($site . '/cache/.update.lock', time() - 7200);
+    file_put_contents($site . '/cache/.update.lock', '');
+    touch($site . '/cache/.update.lock', time() - 7200);
+    T::same(0, cliProcess($site . '/cli.php', ['--version'])['code'], 'abgelaufene Update-Sperre wird ignoriert');
+
+    $bare = $cliRoot . '/bare';
+    mkdir($bare, 0775, true);
+    copy($repo . '/CMS/cli.php', $bare . '/cli.php');
+    copy($repo . '/CMS/config.php', $bare . '/config.php');
+    $missing = cliProcess($bare . '/cli.php', ['--version']);
+    $expected = version_compare(PHP_VERSION, '8.4.1', '<') ? 'benötigt mindestens PHP' : '365CMS-Konsole kann nicht starten: config/app.php fehlt.';
+    T::check($missing['code'] === 1 && $missing['out'] === '' && str_contains($missing['err'], $expected), 'ohne config/app.php: Exit 1, eine Zeile auf STDERR', $missing['code'] . ' ' . $missing['out'] . $missing['err']);
+});
+
+T::run('cli.php im Web: 404 ohne Inhalt', static function () use ($cliRoot): void {
+    $repo = dirname(__DIR__, 2);
+    $web = $cliRoot . '/web';
+    mkdir($web, 0775, true);
+    copy($repo . '/CMS/cli.php', $web . '/cli.php');
+    file_put_contents($web . '/config.php', "<?php\necho 'KONFIGURATION GELADEN';\n");
+
+    $port = 0;
+    $server = null;
+    for ($try = 0; $try < 5 && $server === null; $try++) {
+        $port = random_int(20000, 45000);
+        $process = proc_open([PHP_BINARY, '-S', '127.0.0.1:' . $port, '-t', $web], [0 => ['pipe', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
+        if (!is_resource($process)) {
+            continue;
+        }
+        $deadline = microtime(true) + 5.0;
+        while (microtime(true) < $deadline) {
+            $socket = @fsockopen('127.0.0.1', $port, $errno, $errstr, 0.2);
+            if (is_resource($socket)) {
+                fclose($socket);
+                $server = $process;
+                break;
+            }
+            usleep(50000);
+        }
+        if ($server === null) {
+            proc_terminate($process);
+            proc_close($process);
+        }
+    }
+    if ($server === null) {
+        T::check(false, 'Web-Server von PHP startet');
+
+        return;
+    }
+
+    try {
+        $context = stream_context_create(['http' => ['ignore_errors' => true, 'timeout' => 5, 'proxy' => '']]);
+        $body = @file_get_contents('http://127.0.0.1:' . $port . '/cli.php?x=--version', false, $context);
+        $status = (string) ($http_response_header[0] ?? '');
+        T::check(str_contains($status, ' 404'), 'Antwort 404', $status);
+        T::same('', (string) $body, 'kein Inhalt, die Konfiguration wird nicht geladen');
+    } finally {
+        proc_terminate($server);
+        proc_close($server);
+    }
+});
+
+T::finish();

@@ -67,7 +67,10 @@ class CMS_Importer_DB
                 skipped           INT UNSIGNED DEFAULT 0,
                 errors            INT UNSIGNED DEFAULT 0,
                 images_downloaded INT UNSIGNED DEFAULT 0,
+                position          INT UNSIGNED NOT NULL DEFAULT 0,
+                items             INT UNSIGNED NOT NULL DEFAULT 0,
                 meta_report_path  VARCHAR(500),
+                state_json        LONGTEXT NULL,
                 started_at        TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 finished_at       TIMESTAMP NULL,
                 user_id           INT UNSIGNED NULL,
@@ -113,6 +116,7 @@ class CMS_Importer_DB
         ");
 
         self::ensure_import_item_columns($db, $p);
+        self::ensure_import_log_step_columns($db, $p);
         self::ensure_post_author_display_name_column($db, $p);
 
         // Upload-Ordner für Import-Dateien anlegen
@@ -133,6 +137,20 @@ class CMS_Importer_DB
             }
         } catch (\Throwable $e) {
             error_log('CMS_Importer_DB::ensure_import_item_columns() warning: ' . $e->getMessage());
+        }
+    }
+
+    /** Schrittweiser Import (4.3.0, W4.1): Position, Anzahl und Zustand im selben Import-Log. */
+    private static function ensure_import_log_step_columns(\CMS\Database $db, string $p): void
+    {
+        try {
+            $state = $db->query("SHOW COLUMNS FROM {$p}import_log LIKE 'state_json'");
+            if ($state instanceof \PDOStatement && !$state->fetch()) {
+                $db->query("ALTER TABLE {$p}import_log ADD COLUMN position INT UNSIGNED NOT NULL DEFAULT 0 AFTER images_downloaded,"
+                    . " ADD COLUMN items INT UNSIGNED NOT NULL DEFAULT 0 AFTER position, ADD COLUMN state_json LONGTEXT NULL AFTER meta_report_path");
+            }
+        } catch (\Throwable $e) {
+            error_log('CMS_Importer_DB::ensure_import_log_step_columns() warning: ' . $e->getMessage());
         }
     }
 
@@ -187,6 +205,8 @@ class CMS_Importer_Service
     private int    $comments_skipped  = 0;
     private int    $settings_imported = 0;
     private array  $unknown_meta      = [];
+    /** @var array<string, true> Meta-Keys aller Schritte (Zahl im Ergebnis, auch ohne Bericht) */
+    private array  $meta_keys_seen    = [];
     private array  $skip_reasons      = [];
     private string $filename          = '';
     private array  $options           = [];
@@ -203,11 +223,19 @@ class CMS_Importer_Service
         'others' => 0,
     ];
     private ?\CMS\Services\SEO\SeoMetaRepository $seoRepository = null;
+    /** Standard-Zeitbudget eines Schritts (4.3.0, W4.1): deutlich unter den üblichen 60 s eines Proxys. */
+    public const STEP_SECONDS = 20.0;
+    private ?\Closure $clock = null;
+    /** Weiche Grenze des laufenden Schritts (kein neuer Eintrag danach); 0 = keine. */
+    private float $step_deadline = 0.0;
+    /** Harte Grenze des laufenden Schritts (Bilder bleiben danach extern verlinkt); 0 = keine. */
+    private float $hard_deadline = 0.0;
 
     // ── Public API ────────────────────────────────────────────────────────────
 
     /**
-     * Importiert eine geparste WXR-Datei.
+     * Importiert eine geparste WXR-Datei in einem Aufruf (alle Schritte nacheinander, ohne Zeitbudget).
+     * Die Admin-Oberfläche nutzt seit 4.3.0 `start()` und `step()`, damit keine Anfrage hinter einem Proxy-Timeout endet.
      *
      * @param  array  $parsed    Ergebnis von CMS_Importer_XML_Parser::parse()
      * @param  string $filename  Originaler Dateiname (für Log)
@@ -217,102 +245,235 @@ class CMS_Importer_Service
      */
     public function import(array $parsed, string $filename, int $user_id = 0, array $options = []): array
     {
+        $started = $this->start($parsed, '', $filename, $user_id, $options);
+        if (!empty($started['error'])) {
+            return $started;
+        }
+        do {
+            $result = $this->step($parsed, (int) $started['log_id'], 0.0);
+        } while (empty($result['done']) && empty($result['error']));
+
+        return $result;
+    }
+
+    /**
+     * Legt den Import-Log mit Zustand an (Position 0) und importiert noch nichts (4.3.0, W4.1, PERF-410-49).
+     *
+     * @param string $file_path Pfad der Importdatei; jeder Schritt liest sie erneut
+     * @return array{log_id: int, total: int, position: int, done: bool}|array{error: string}
+     */
+    public function start(array $parsed, string $file_path, string $filename, int $user_id = 0, array $options = []): array
+    {
         if (!class_exists('CMS\Database')) {
             return ['error' => 'CMS\\Database nicht verfügbar'];
         }
 
         $this->filename = $filename;
-        $this->options  = array_merge([
-            'skip_duplicates'     => true,
-            'import_drafts'       => true,
-            'import_trashed'      => false,
-            'import_custom_types' => true,
-            'import_only_en'      => false,
-            'generate_report'     => true,
-            'download_images'     => true,
-            'convert_table_shortcodes' => true,
-            'assigned_author_id'  => 0,
-            'author_display_name' => '',
-        ], $options);
-
+        $this->options  = $this->normalize_import_options($options);
         $this->reset_counters();
 
         $db = CMS\Database::instance();
         $p  = $db->getPrefix();
-        $this->attachment_lookup = $parsed['attachments'] ?? [];
-        $this->attachment_by_url = $this->index_attachments_by_url($this->attachment_lookup);
-        $this->seoRepository = class_exists('CMS\\Services\\SEO\\SeoMetaRepository')
-            ? new \CMS\Services\SEO\SeoMetaRepository($db, $p)
-            : null;
-
         $this->log_id = $this->create_log_entry($db, $p, $filename, $user_id);
-
-        if (!empty($parsed['seo_settings']['settings']) && is_array($parsed['seo_settings']['settings'])) {
-            $this->total++;
-            $this->import_rank_math_seo_settings($db, $p, $parsed['seo_settings']);
+        if ($this->log_id === 0) {
+            return ['error' => 'Import-Log konnte nicht angelegt werden.'];
         }
 
-        foreach ($parsed['tables'] as $item) {
-            $this->total++;
-            $this->import_as_table($db, $p, $item);
-        }
+        $items = count($this->import_queue($parsed));
+        $state = [
+            'version'  => 1,
+            'file'     => $file_path,
+            'filename' => $filename,
+            'user_id'  => $user_id,
+            'options'  => $this->options,
+            'items'    => $items,
+            'position' => 0,
+            'counters' => $this->export_counters(),
+        ];
+        $this->save_step_state($db, $p, $state);
 
-        foreach ($parsed['redirects'] ?? [] as $item) {
-            $this->total++;
-            $this->import_as_redirect($db, $p, $item);
-        }
+        return ['log_id' => $this->log_id, 'total' => $items, 'position' => 0, 'done' => false];
+    }
 
-        foreach ($this->prioritize_items_by_locale($parsed['posts']) as $item) {
-            $this->total++;
-            $this->import_as_post($db, $p, $item, false);
+    /**
+     * Ein Schritt: importiert ab der gespeicherten Position, bis `$seconds` verbraucht sind (mindestens einen Eintrag),
+     * und speichert Position und Zähler nach jedem Eintrag im selben Import-Log. Nach dem letzten Eintrag folgen
+     * Meta-Bericht und Abschluss; ein abgeschlossener Import liefert sein Ergebnis erneut.
+     *
+     * @param float|null $seconds Zeitbudget; null = `step_seconds()`, 0 = ohne Grenze
+     * @return array<string, mixed> Fortschritt (`done` false, `log_id`, `position`, `total`, Zähler) oder das Ergebnis (`done` true)
+     */
+    public function step(array $parsed, int $log_id, ?float $seconds = null): array
+    {
+        if (!class_exists('CMS\Database')) {
+            return ['error' => 'CMS\\Database nicht verfügbar'];
         }
+        $db = CMS\Database::instance();
+        $p  = $db->getPrefix();
 
-        foreach ($this->prioritize_items_by_locale($parsed['pages']) as $item) {
-            $this->total++;
-            $this->import_as_page($db, $p, $item);
-        }
-
-        if ($this->options['import_custom_types']) {
-            foreach ($this->prioritize_items_by_locale($parsed['others']) as $item) {
-                $this->total++;
-                $this->import_as_post($db, $p, $item, true);
+        // Zwei Schritte desselben Imports (Doppelklick, zweiter Tab) dürfen nicht gleichzeitig laufen.
+        $lock = null;
+        if (class_exists('CMS\\Ops\\JobLock')) {
+            $lock = \CMS\Ops\JobLock::acquire('cms-importer-' . $log_id, 600, 'cms-importer');
+            if ($lock === null) {
+                return ['error' => 'Ein Schritt dieses Imports läuft bereits.', 'busy' => true, 'log_id' => $log_id];
             }
         }
 
-        if ($this->options['generate_report']) {
-            $this->store_unknown_meta($db, $p);
-        }
+        try {
+            $state = $this->load_step_state($db, $p, $log_id);
+            if ($state === null) {
+                return ['error' => 'Import ' . $log_id . ' gibt es nicht oder er wurde nicht schrittweise gestartet.'];
+            }
+            if (isset($state['result']) && is_array($state['result'])) {
+                return $state['result'];
+            }
 
-        $report_path = '';
-        if ($this->options['generate_report']) {
-            $report_path = $this->generate_meta_report($parsed['site'] ?? []);
-        }
+            $this->reset_counters();
+            $this->log_id   = $log_id;
+            $this->filename = (string) ($state['filename'] ?? '');
+            $this->options  = $this->normalize_import_options((array) ($state['options'] ?? []));
+            $this->import_counters((array) ($state['counters'] ?? []));
+            $this->attachment_lookup = $parsed['attachments'] ?? [];
+            $this->attachment_by_url = $this->index_attachments_by_url($this->attachment_lookup);
+            $this->seoRepository = class_exists('CMS\\Services\\SEO\\SeoMetaRepository')
+                ? new \CMS\Services\SEO\SeoMetaRepository($db, $p)
+                : null;
 
-        $this->finalize_log($db, $p, $report_path);
+            $queue = $this->import_queue($parsed);
+            if (count($queue) !== (int) ($state['items'] ?? -1)) {
+                return ['error' => 'Die Importdatei hat sich seit dem Start geändert (' . count($queue) . ' statt ' . (int) ($state['items'] ?? 0) . ' Einträge).', 'log_id' => $log_id];
+            }
+
+            $budget = $seconds ?? $this->step_seconds();
+            $started = $this->now();
+            // Weiche Grenze: kein neuer Eintrag danach. Harte Grenze: Bilder des laufenden Eintrags bleiben extern verlinkt.
+            $this->step_deadline = $budget > 0 ? $started + $budget : 0.0;
+            $this->hard_deadline = $budget > 0 ? $started + 2 * $budget : 0.0;
+            if ($budget > 0 && function_exists('set_time_limit')) {
+                @set_time_limit((int) ceil(2 * $budget) + 30);
+            }
+
+            $position = (int) ($state['position'] ?? 0);
+            $processed = 0;
+            while ($position < count($queue)) {
+                if ($processed > 0 && $this->step_deadline > 0.0 && $this->now() >= $this->step_deadline) {
+                    break;
+                }
+                [$kind, $item] = $queue[$position];
+                $this->total++;
+                $this->import_queue_item($db, $p, $kind, $item);
+                $position++;
+                $processed++;
+                foreach ($this->unknown_meta as $row) {
+                    $this->meta_keys_seen[(string) $row['meta_key']] = true;
+                }
+                if ($this->options['generate_report']) {
+                    $this->store_unknown_meta($db, $p);
+                }
+                $this->unknown_meta = [];
+                $state['position'] = $position;
+                $state['counters'] = $this->export_counters();
+                $this->save_step_state($db, $p, $state);
+            }
+            $this->step_deadline = 0.0;
+            $this->hard_deadline = 0.0;
+
+            if ($position < count($queue)) {
+                return [
+                    'done'      => false,
+                    'log_id'    => $log_id,
+                    'position'  => $position,
+                    'total'     => count($queue),
+                    'processed' => $processed,
+                    'imported'  => $this->imported,
+                    'skipped'   => $this->skipped,
+                    'errors'    => $this->errors,
+                    'images_downloaded' => $this->images_downloaded,
+                ];
+            }
+
+            $report_path = '';
+            if ($this->options['generate_report']) {
+                $this->unknown_meta = $this->load_unknown_meta($db, $p);
+                $report_path = $this->generate_meta_report($parsed['site'] ?? []);
+            }
+            $this->finalize_log($db, $p, $report_path);
+
+            $result = [
+                'done'              => true,
+                'log_id'            => $this->log_id,
+                'total'             => $this->total,
+                'imported'          => $this->imported,
+                'skipped'           => $this->skipped,
+                'skip_reasons'      => $this->skip_reasons,
+                'errors'            => $this->errors,
+                'images_downloaded' => $this->images_downloaded,
+                'images_deferred'   => $this->images_deferred,
+                'comments_total'    => $this->comments_total,
+                'comments_imported' => $this->comments_imported,
+                'comments_skipped'  => $this->comments_skipped,
+                'meta_keys'         => count($this->meta_keys_seen),
+                'meta_report'       => $report_path,
+                'settings_imported' => $this->import_breakdown['settings'],
+                'settings_keys_imported' => $this->settings_imported,
+                'posts_imported'    => $this->import_breakdown['posts'],
+                'pages_imported'    => $this->import_breakdown['pages'],
+                'tables_imported'   => $this->import_breakdown['tables'],
+                'redirects_imported' => $this->import_breakdown['redirects'],
+                'comments_imported_breakdown' => $this->import_breakdown['comments'],
+                'others_imported'   => $this->import_breakdown['others'],
+            ];
+            $this->unknown_meta = [];
+            $state['result'] = $result;
+            $this->save_step_state($db, $p, $state);
+
+            return $result;
+        } finally {
+            $lock?->release();
+        }
+    }
+
+    /**
+     * Zustand eines schrittweisen Imports (Datei, Anzeigename, Position, Anzahl), ohne Zähler; null = unbekannt.
+     *
+     * @return array{file: string, filename: string, position: int, total: int, finished: bool}|null
+     */
+    public function step_info(int $log_id): ?array
+    {
+        if (!class_exists('CMS\Database')) {
+            return null;
+        }
+        $db = CMS\Database::instance();
+        $state = $this->load_step_state($db, $db->getPrefix(), $log_id);
+        if ($state === null) {
+            return null;
+        }
 
         return [
-            'log_id'            => $this->log_id,
-            'total'             => $this->total,
-            'imported'          => $this->imported,
-            'skipped'           => $this->skipped,
-            'skip_reasons'      => $this->skip_reasons,
-            'errors'            => $this->errors,
-            'images_downloaded' => $this->images_downloaded,
-            'images_deferred'   => $this->images_deferred,
-            'comments_total'    => $this->comments_total,
-            'comments_imported' => $this->comments_imported,
-            'comments_skipped'  => $this->comments_skipped,
-            'meta_keys'         => count(array_unique(array_column($this->unknown_meta, 'meta_key'))),
-            'meta_report'       => $report_path,
-            'settings_imported' => $this->import_breakdown['settings'],
-            'settings_keys_imported' => $this->settings_imported,
-            'posts_imported'    => $this->import_breakdown['posts'],
-            'pages_imported'    => $this->import_breakdown['pages'],
-            'tables_imported'   => $this->import_breakdown['tables'],
-            'redirects_imported' => $this->import_breakdown['redirects'],
-            'comments_imported_breakdown' => $this->import_breakdown['comments'],
-            'others_imported'   => $this->import_breakdown['others'],
+            'file'     => (string) ($state['file'] ?? ''),
+            'filename' => (string) ($state['filename'] ?? ''),
+            'position' => (int) ($state['position'] ?? 0),
+            'total'    => (int) ($state['items'] ?? 0),
+            'finished' => isset($state['result']),
         ];
+    }
+
+    /** Zeitbudget eines Schritts in Sekunden (Standard 20, Filter `cms_importer_step_seconds`, mindestens 1). */
+    public function step_seconds(): float
+    {
+        $seconds = self::STEP_SECONDS;
+        if (class_exists('CMS\\Hooks')) {
+            $seconds = (float) \CMS\Hooks::applyFilters('cms_importer_step_seconds', $seconds);
+        }
+
+        return max(1.0, $seconds);
+    }
+
+    /** Uhr für Tests (Sekunden als float); null = `microtime(true)`. */
+    public function set_clock(?\Closure $clock): void
+    {
+        $this->clock = $clock;
     }
 
     /**
@@ -327,18 +488,7 @@ class CMS_Importer_Service
         }
 
         $this->filename = $filename;
-        $this->options  = array_merge([
-            'skip_duplicates'     => true,
-            'import_drafts'       => true,
-            'import_trashed'      => false,
-            'import_custom_types' => true,
-            'import_only_en'      => false,
-            'generate_report'     => true,
-            'download_images'     => true,
-            'convert_table_shortcodes' => true,
-            'assigned_author_id'  => 0,
-            'author_display_name' => '',
-        ], $options);
+        $this->options  = $this->normalize_import_options($options);
 
         $this->reset_counters();
 
@@ -1175,6 +1325,10 @@ class CMS_Importer_Service
 
     private function image_budget_exhausted(): bool
     {
+        // Schrittweiser Import (4.3.0, W4.1): nach der harten Grenze des Schritts bleiben Bilder extern verlinkt.
+        if ($this->hard_deadline > 0.0 && $this->now() >= $this->hard_deadline) {
+            return true;
+        }
         if ($this->image_budget_started <= 0.0) {
             $this->image_budget_started = microtime(true);
             if (function_exists('set_time_limit')) {
@@ -1319,6 +1473,164 @@ class CMS_Importer_Service
         }
     }
 
+    // ── Private: Schritte (4.3.0, W4.1, PERF-410-49) ─────────────────────────
+
+    /** @return array<string, mixed> */
+    private function normalize_import_options(array $options): array
+    {
+        return array_merge([
+            'skip_duplicates'     => true,
+            'import_drafts'       => true,
+            'import_trashed'      => false,
+            'import_custom_types' => true,
+            'import_only_en'      => false,
+            'generate_report'     => true,
+            'download_images'     => true,
+            'convert_table_shortcodes' => true,
+            'assigned_author_id'  => 0,
+            'author_display_name' => '',
+        ], $options);
+    }
+
+    /**
+     * Alle Einträge in fester Reihenfolge (SEO-Einstellungen, Tabellen, Weiterleitungen, Beiträge, Seiten, weitere Typen);
+     * die Position eines Schritts zählt in dieser Liste. Dieselbe Datei ergibt dieselbe Liste.
+     *
+     * @return list<array{0: string, 1: array}>
+     */
+    private function import_queue(array $parsed): array
+    {
+        $queue = [];
+        if (!empty($parsed['seo_settings']['settings']) && is_array($parsed['seo_settings']['settings'])) {
+            $queue[] = ['settings', $parsed['seo_settings']];
+        }
+        foreach ($parsed['tables'] ?? [] as $item) {
+            $queue[] = ['table', $item];
+        }
+        foreach ($parsed['redirects'] ?? [] as $item) {
+            $queue[] = ['redirect', $item];
+        }
+        foreach ($this->prioritize_items_by_locale($parsed['posts'] ?? []) as $item) {
+            $queue[] = ['post', $item];
+        }
+        foreach ($this->prioritize_items_by_locale($parsed['pages'] ?? []) as $item) {
+            $queue[] = ['page', $item];
+        }
+        if ($this->options['import_custom_types']) {
+            foreach ($this->prioritize_items_by_locale($parsed['others'] ?? []) as $item) {
+                $queue[] = ['other', $item];
+            }
+        }
+
+        return $queue;
+    }
+
+    private function import_queue_item(\CMS\Database $db, string $p, string $kind, array $item): void
+    {
+        match ($kind) {
+            'settings' => $this->import_rank_math_seo_settings($db, $p, $item),
+            'table'    => $this->import_as_table($db, $p, $item),
+            'redirect' => $this->import_as_redirect($db, $p, $item),
+            'post'     => $this->import_as_post($db, $p, $item, false),
+            'page'     => $this->import_as_page($db, $p, $item),
+            'other'    => $this->import_as_post($db, $p, $item, true),
+        };
+    }
+
+    /** Zähler und Zuordnungen, die über Schritte hinweg gelten. */
+    private function export_counters(): array
+    {
+        return [
+            'total' => $this->total,
+            'imported' => $this->imported,
+            'skipped' => $this->skipped,
+            'errors' => $this->errors,
+            'images_downloaded' => $this->images_downloaded,
+            'images_deferred' => $this->images_deferred,
+            'image_host_failures' => $this->image_host_failures,
+            'comments_total' => $this->comments_total,
+            'comments_imported' => $this->comments_imported,
+            'comments_skipped' => $this->comments_skipped,
+            'settings_imported' => $this->settings_imported,
+            'skip_reasons' => $this->skip_reasons,
+            'import_breakdown' => $this->import_breakdown,
+            'table_reference_map' => $this->table_reference_map,
+            'meta_keys_seen' => array_keys($this->meta_keys_seen),
+        ];
+    }
+
+    private function import_counters(array $counters): void
+    {
+        foreach (['total', 'imported', 'skipped', 'errors', 'images_downloaded', 'images_deferred', 'comments_total', 'comments_imported', 'comments_skipped', 'settings_imported'] as $key) {
+            $this->{$key} = (int) ($counters[$key] ?? 0);
+        }
+        $this->image_host_failures = array_map('intval', (array) ($counters['image_host_failures'] ?? []));
+        $this->skip_reasons = array_map('intval', (array) ($counters['skip_reasons'] ?? []));
+        $this->import_breakdown = array_map('intval', (array) ($counters['import_breakdown'] ?? [])) + $this->import_breakdown;
+        $this->table_reference_map = array_map('intval', (array) ($counters['table_reference_map'] ?? []));
+        $this->meta_keys_seen = array_fill_keys(array_map('strval', (array) ($counters['meta_keys_seen'] ?? [])), true);
+    }
+
+    /** Position, Zähler und Zustand in den Import-Log (die Übersicht zeigt so den Fortschritt). */
+    private function save_step_state(\CMS\Database $db, string $p, array $state): void
+    {
+        $json = json_encode($state, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+        if ($json === false) {
+            throw new \RuntimeException('CMS_Importer: Zustand nicht speicherbar: ' . json_last_error_msg());
+        }
+        $db->execute(
+            "UPDATE {$p}import_log
+             SET position = ?, items = ?, state_json = ?, total = ?, imported = ?, skipped = ?, errors = ?, images_downloaded = ?
+             WHERE id = ?",
+            [
+                (int) $state['position'],
+                (int) $state['items'],
+                $json,
+                $this->total,
+                $this->imported,
+                $this->skipped,
+                $this->errors,
+                $this->images_downloaded,
+                $this->log_id,
+            ]
+        );
+    }
+
+    /** @return array<string, mixed>|null */
+    private function load_step_state(\CMS\Database $db, string $p, int $log_id): ?array
+    {
+        if ($log_id <= 0) {
+            return null;
+        }
+        try {
+            $raw = $db->get_var("SELECT state_json FROM {$p}import_log WHERE id = ?", [$log_id]);
+        } catch (\Throwable) {
+            return null; // Spalte fehlt (Tabelle vor 4.3.0 und create_tables() noch nicht gelaufen)
+        }
+        if (!is_string($raw) || $raw === '') {
+            return null;
+        }
+        $state = json_decode($raw, true);
+
+        return is_array($state) && isset($state['items'], $state['position']) ? $state : null;
+    }
+
+    /** Unbekannte Meta-Felder aller Schritte (für den Bericht am Ende). */
+    private function load_unknown_meta(\CMS\Database $db, string $p): array
+    {
+        $rows = $db->get_results(
+            "SELECT source_id, post_title, post_type, meta_key, meta_value FROM {$p}import_meta WHERE log_id = ? ORDER BY id",
+            [$this->log_id]
+        );
+
+        return array_map(static fn (object $row): array => (array) $row, is_array($rows) ? $rows : []);
+    }
+
+    private function now(): float
+    {
+        return $this->clock !== null ? (float) ($this->clock)() : microtime(true);
+    }
+
     // ── Private: Hilfsmethoden ────────────────────────────────────────────────
 
     private function reset_counters(): void
@@ -1336,6 +1648,7 @@ class CMS_Importer_Service
         $this->comments_skipped  = 0;
         $this->settings_imported = 0;
         $this->unknown_meta      = [];
+        $this->meta_keys_seen    = [];
         $this->skip_reasons      = [];
         $this->log_id            = 0;
         $this->table_reference_map = [];

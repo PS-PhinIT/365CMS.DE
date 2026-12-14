@@ -21,11 +21,16 @@ TOTP or a user-verified passkey are confined to the MFA setup until they add a f
 - Die Seite zeigt den wirksamen Wert und seine Quelle (*Einstellung* oder *Konstante*). Auch Konstanten außerhalb des
   erlaubten Bereichs werden begrenzt. *Wieder Werte aus config/app.php verwenden* entfernt die Einstellung.
 - Gezählt werden Fehlversuche je IP-Adresse in der Tabelle `login_attempts`. Das gilt für die Admin- und die
-  Mitglieder-Anmeldung (`Auth::login()`); die Passwort-Zurücksetzung per Link wird höchstens so großzügig begrenzt wie
+  Mitglieder-Anmeldung (`Auth::login()`) und seit 4.3.0 für die Anmeldung mit Firmenkonto (`Auth::loginViaLdap()`,
+  gemeinsamer Zähler, ein nicht erreichbares Verzeichnis zählt nicht); die Passwort-Zurücksetzung per Link wird höchstens so großzügig begrenzt wie
   der Login. Die zusätzliche Verzögerung je Konto nach 5 Fehlversuchen bleibt unabhängig davon aktiv. Seit 4.2.1 hält
   die IP-Grenze von Passwort-Login und Re-Authentifizierung auch bei gleichzeitigen Anfragen.
 - Änderungen werden im Audit-Log festgehalten (`security.login_thresholds_updated`).
 - Dienst: `CMS\Services\LoginThrottleSettings` (`maxAttempts()`, `lockoutSeconds()`, `describe()`, `save()`).
+- **Konsole (seit 4.3.0):** `php CMS/cli.php user:unlock --user=<id|name|mail>` hebt die Sperre eines Kontos auf
+  (Fehlversuche je Konto, Anmeldeversuche mit dessen Benutzername oder Adresse, Fehlversuche des zweiten Faktors);
+  Einträge anderer Konten von derselben IP bleiben. Dienst: `CMS\Services\Security\LoginLockoutService`. Der
+  Passwort-Login selbst setzt den Zähler des zweiten Faktors weiterhin nicht zurück.
 
 ## Passwort-Richtlinie
 

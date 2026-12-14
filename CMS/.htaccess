@@ -56,7 +56,7 @@ ErrorDocument 429 /index.php
     RewriteRule ^cache/optimized-assets/[a-f0-9]{24}\.min\.(?:css|js)$ - [L,NC]
 
     # Block access to sensitive files and private runtime directories.
-    RewriteRule ^(?:config\.php|\.env(?:\..*)?|composer\.(?:json|lock)|package(?:-lock)?\.json|phpunit\.xml(?:\.dist)?|README(?:\.md)?|Changelog(?:_old)?\.md)$ - [F,L,NC]
+    RewriteRule ^(?:config\.php|cli\.php|\.env(?:\..*)?|composer\.(?:json|lock)|package(?:-lock)?\.json|phpunit\.xml(?:\.dist)?|README(?:\.md)?|Changelog(?:_old)?\.md)$ - [F,L,NC]
     RewriteRule ^\.git(?:/|$) - [F,L,NC]
     # private/ = Standard-Speicherort von PrivateStorageService (ohne CMS_PRIVATE_PATH).
     RewriteRule ^(?:config|core|logs|backups|cache|private)(?:/|$) - [F,L,NC]

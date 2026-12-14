@@ -77,6 +77,10 @@ Unvollständige Backups zählen im Sicherheits-Audit nicht als Sicherung.
 
 Die Übersicht zeigt bis zu 25 Backups und die letzten 15 Backup-Vorgänge (Historie).
 
+**Sperre (seit 4.3.0):** Backup-Erstellung (Vollbackup und reine Datenbank), Wiederherstellung und das Nachholen offener Offsite-Kopien im Cron teilen sich die Sperre `backup`. Läuft bereits einer dieser Vorgänge, bricht ein zweiter mit „Ein Backup oder eine Wiederherstellung läuft bereits seit …“ ab, statt in dasselbe Verzeichnis zu schreiben oder während einer Wiederherstellung zu sichern; der Cron holt die Offsite-Kopien im nächsten Lauf nach. Die Rückfallsicherung vor einer Wiederherstellung entsteht innerhalb derselben Sperre.
+
+**Konsole (seit 4.3.0):** `php CMS/cli.php backup:create [--type=full|database] [--offsite]`, `backup:list`, `backup:verify <name>` (Prüfung wie `validate`, mit Probe-Wiederherstellung), `backup:offsite-retry` und `backup:restore <name> --yes` (Wiederherstellung mit Wartungsmodus und Rollback-Snapshot, als Notfallweg ohne Web) nutzen dieselben Dienste und dieselbe Sperre; belegt endet ein Befehl mit Exit-Code 75. Vor dem Sichern prüft die Konsole freien Speicher und Schreibrechte im Sicherungsverzeichnis (unter 1 GB: Exit-Code 3). Einzelheiten in [../../core/CLI.md](../../core/CLI.md#sicherung).
+
 ### Wiederherstellung
 
 1. Vorher `validate` ausführen.
@@ -108,7 +112,7 @@ Seite **Backup-Einstellungen** (`/admin/backup-settings`, Menü *Einstellungen*;
 - **Offsite-Status** je Backup (gesichert, läuft, fehlgeschlagen mit Grund, entfernt) und „Jetzt offsite kopieren“.
 - Recht: Lesen mit `manage_settings`/`manage_system`, Ändern, Prüfen und Hochladen zusätzlich `backups.offsite` (Admins haben es).
 
-Ablauf: Nach jedem erfolgreichen Backup (Hook `cms_backup_created`) werden die **verschlüsselten** Dateien nach `{präfix}{backup-name}/{datei}` kopiert, `manifest.json` zuletzt, danach HEAD-Prüfung; Dateien über der Teilgröße laufen als Multipart-Upload (bei Fehler Abbruch). Unverschlüsselte Backups werden nie offsite kopiert: Kopiert wird nur, wenn das Manifest `encryption` ausweist und jede Datei mit dem Magic `CMSENC2\0` beginnt (`OffsiteBackupService`; dasselbe Format wie die Backup-Verschlüsselung oben). Die Anfragen signiert `Backup\SigV4Signer` (AWS Signature Version 4, ohne SDK) über `Backup\S3Client` mit `Http\Client`; Hooks `cms_backup_created`, `cms_backup_offsite_uploaded`, `cms_backup_offsite_failed`. Fehlgeschlagene Uploads holt der tägliche Cron nach (höchstens 3 Versuche), danach greift die Aufbewahrung; das zuletzt erfolgreich hochgeladene Backup wird nie gelöscht. Technik: `Backup\OffsiteBackupService`, `Backup\S3Client`, `Backup\SigV4Signer` (ohne SDK), Tabelle `cms_backup_offsite_uploads`, Hooks `cms_backup_offsite_uploaded`/`cms_backup_offsite_failed`.
+Ablauf: Nach jedem erfolgreichen Backup (Hook `cms_backup_created`, seit 4.3.0 mit dem Typ als zweitem Argument) werden die **verschlüsselten** Dateien nach `{präfix}{backup-name}/{datei}` kopiert, `manifest.json` zuletzt, danach HEAD-Prüfung; Dateien über der Teilgröße laufen als Multipart-Upload (bei Fehler Abbruch). Unverschlüsselte Backups werden nie offsite kopiert: Kopiert wird nur, wenn das Manifest `encryption` ausweist und jede Datei mit dem Magic `CMSENC2\0` beginnt (`OffsiteBackupService`; dasselbe Format wie die Backup-Verschlüsselung oben). Die Anfragen signiert `Backup\SigV4Signer` (AWS Signature Version 4, ohne SDK) über `Backup\S3Client` mit `Http\Client`; Hooks `cms_backup_created`, `cms_backup_offsite_uploaded`, `cms_backup_offsite_failed`. Fehlgeschlagene Uploads holt der tägliche Cron nach (höchstens 3 Versuche), danach greift die Aufbewahrung; das zuletzt erfolgreich hochgeladene Backup wird nie gelöscht. Technik: `Backup\OffsiteBackupService`, `Backup\S3Client`, `Backup\SigV4Signer` (ohne SDK), Tabelle `cms_backup_offsite_uploads`, Hooks `cms_backup_offsite_uploaded`/`cms_backup_offsite_failed`. Seit 4.3.0 melden gescheiterte Sicherungen den Alarm `backup.failed:<typ>` und gescheiterte Offsite-Kopien `offsite.failed` (beide `error`); die nächste gelungene Sicherung bzw. Kopie entwarnt ([MONITORING.md](MONITORING.md#quellen)).
 
 ### Externe Ziele (Service-API, älter)
 
@@ -117,6 +121,7 @@ Ablauf: Nach jedem erfolgreichen Backup (Hook `cms_backup_created`) werden die *
 ### Empfehlungen
 
 - Vor jedem Core-, Plugin- oder Theme-Update sowie vor Site-URL-Migration und Sammel-Löschungen ein Backup erstellen.
+- Nächtliche Sicherung per Crontab, z. B. `php CMS/cli.php backup:create --json` als Benutzer des Webservers; Exit-Code 75 heißt „belegt, später erneut“. Eine wöchentliche Prüfung mit `backup:verify` zeigt, ob die Sicherungen einspielbar sind.
 - `CMS_BACKUP_PATH` auf ein Verzeichnis außerhalb des Webroots setzen. Solange Backups in `CMS/backups/` liegen, ist der Ordner per `.htaccess` gesperrt (Apache 2.2 und 2.4); eine ältere Datei mit nur `deny from all` ersetzt das CMS beim nächsten Backup. Unter nginx den Ordner in der Serverkonfiguration sperren.
 - Verschlüsselung einschalten, wenn Backups im Webroot liegen oder extern abgelegt werden; den Schlüssel getrennt sichern.
 - Backups regelmäßig außerhalb des Servers sichern.

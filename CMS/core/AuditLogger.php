@@ -15,6 +15,8 @@ declare(strict_types=1);
 
 namespace CMS;
 
+use CMS\Ops\OpsContext;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -81,6 +83,8 @@ class AuditLogger
             $description = $this->sanitizeLogText($description, 1000);
             $entityType = $this->sanitizeIdentifier($entityType, 100, '');
             $severity = $this->sanitizeSeverity($severity);
+            // 4.3.0 (W1.4): Läufe aus Konsole und Cron ergänzen Quelle, OS-Benutzer und Befehl (Werte des Aufrufers haben Vorrang).
+            $metadata = OpsContext::mergeAuditMetadata($metadata);
             $metadata = $this->sanitizeMetadata($metadata);
 
             $db->execute(

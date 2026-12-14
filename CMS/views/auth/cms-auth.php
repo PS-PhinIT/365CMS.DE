@@ -73,6 +73,7 @@ $passkeyErrorText = trim((string) ($passkeyErrorText ?? '')) !== ''
 // Initialen für das Logo-Fallback multibyte-sicher (Umlaute/Emoji nicht zerschneiden).
 $brandInitials = function_exists('mb_substr') ? (string) mb_substr($brandName, 0, 2, 'UTF-8') : (string) substr($brandName, 0, 2);
 $showcase = is_array($showcase ?? null) ? $showcase : null;
+$ldapLogin = is_array($ldapLogin ?? null) ? $ldapLogin : ['available' => false, 'active' => false, 'show_button' => false, 'url' => '', 'local_url' => '', 'label' => ''];
 ?><!DOCTYPE html>
 <html lang="<?php echo htmlspecialchars($documentLanguage !== '' ? $documentLanguage : 'de', ENT_QUOTES, 'UTF-8'); ?>">
 <head>
@@ -555,7 +556,39 @@ $showcase = is_array($showcase ?? null) ? $showcase : null;
                 <div class="cms-auth-alert cms-auth-alert--success" role="status"><?php echo htmlspecialchars($flashSuccess, ENT_QUOTES, 'UTF-8'); ?></div>
             <?php endif; ?>
 
-            <?php if ($pageType === 'login'): ?>
+            <?php if ($pageType === 'login' && !empty($ldapLogin['active'])): ?>
+                <?php /* 4.3.0 (W4.5): Anmeldung mit Firmenkonto (LDAP), erreichbar unter /cms-login?method=ldap. */ ?>
+                <form class="cms-auth-form" method="POST" action="<?php echo htmlspecialchars($formAction, ENT_QUOTES, 'UTF-8'); ?>" novalidate data-login-method="ldap">
+                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
+                    <input type="hidden" name="action" value="ldap_login">
+                    <?php if ($loginRedirect !== ''): ?>
+                        <input type="hidden" name="redirect" value="<?php echo htmlspecialchars($loginRedirect, ENT_QUOTES, 'UTF-8'); ?>">
+                    <?php endif; ?>
+
+                    <p class="cms-auth-help">Melden Sie sich mit Benutzername und Passwort Ihres Firmenkontos an. Das Passwort verwaltet Ihr Unternehmen.</p>
+
+                    <div class="cms-auth-field">
+                        <label for="cms-ldap-username">Benutzername oder E-Mail-Adresse</label>
+                        <input class="cms-auth-input" type="text" id="cms-ldap-username" name="username" autocomplete="username" required autofocus value="<?php echo htmlspecialchars($loginValue, ENT_QUOTES, 'UTF-8'); ?>">
+                    </div>
+
+                    <div class="cms-auth-field">
+                        <label for="cms-ldap-password">Passwort</label>
+                        <input class="cms-auth-input" type="password" id="cms-ldap-password" name="password" autocomplete="current-password" required>
+                    </div>
+
+                    <?php if ($showRemember): ?>
+                        <label class="cms-auth-checkbox">
+                            <input type="checkbox" name="remember" value="1" <?php echo $rememberChecked ? 'checked' : ''; ?>>
+                            <span><?php echo htmlspecialchars($loginRememberLabel, ENT_QUOTES, 'UTF-8'); ?></span>
+                        </label>
+                    <?php endif; ?>
+
+                    <button class="cms-auth-button" type="submit"><?php echo htmlspecialchars((string) $ldapLogin['label'], ENT_QUOTES, 'UTF-8'); ?></button>
+                </form>
+                <div class="cms-auth-divider">oder</div>
+                <a class="cms-auth-secondary-button" href="<?php echo htmlspecialchars((string) $ldapLogin['local_url'], ENT_QUOTES, 'UTF-8'); ?>">Mit Konto dieser Website anmelden</a>
+            <?php elseif ($pageType === 'login'): ?>
                 <form class="cms-auth-form" method="POST" action="<?php echo htmlspecialchars($formAction, ENT_QUOTES, 'UTF-8'); ?>" novalidate>
                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
                     <?php if ($loginRedirect !== ''): ?>
@@ -707,6 +740,10 @@ $showcase = is_array($showcase ?? null) ? $showcase : null;
                         <svg class="cms-auth-sso-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="0" y="0" width="7.5" height="7.5" fill="#f25022"/><rect x="8.5" y="0" width="7.5" height="7.5" fill="#7fba00"/><rect x="0" y="8.5" width="7.5" height="7.5" fill="#00a4ef"/><rect x="8.5" y="8.5" width="7.5" height="7.5" fill="#ffb900"/></svg>
                         <span><?php echo htmlspecialchars((string) $ssoLogin['label'], ENT_QUOTES, 'UTF-8'); ?></span>
                     </a>
+                <?php endif; ?>
+                <?php if (!empty($ldapLogin['show_button'])): ?>
+                    <div class="cms-auth-divider">oder</div>
+                    <a class="cms-auth-secondary-button" href="<?php echo htmlspecialchars((string) $ldapLogin['url'], ENT_QUOTES, 'UTF-8'); ?>" rel="nofollow" data-login-method-link="ldap"><?php echo htmlspecialchars((string) $ldapLogin['label'], ENT_QUOTES, 'UTF-8'); ?></a>
                 <?php endif; ?>
             <?php elseif ($pageType === 'register'): ?>
                 <?php if (!$registerEnabled): ?>

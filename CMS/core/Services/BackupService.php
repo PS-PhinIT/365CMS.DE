@@ -18,6 +18,8 @@ use CMS\Database;
 use CMS\Http\Client as HttpClient;
 use CMS\Json;
 use CMS\Logger;
+use CMS\Ops\JobLock;
+use CMS\Ops\JobLockException;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -46,6 +48,19 @@ class BackupService
     private const DECRYPT_WORKSPACE_MAX_AGE_SECONDS = 21600;
     private const MANIFEST_MAX_BYTES = 262144;
     private const DEFAULT_BACKUP_LIST_LIMIT = 25;
+
+    /**
+     * Codes der `RuntimeException` aus `restoreBackup()` (4.3.0, W2.4). 0 = abgebrochen, bevor sich am Bestand etwas
+     * geändert hat (unbekannt, unvollständig, Prüfsumme, Entschlüsselung, kein Rollback-Snapshot).
+     */
+    public const RESTORE_LOCK_ACTIVE = 75;
+    public const RESTORE_LOCK_UNAVAILABLE = 76;
+    /** Datenbank-Import gescheitert, der Rollback-Snapshot wurde zurückgespielt: Stand wie vorher. */
+    public const RESTORE_ROLLED_BACK = 77;
+    /** Datenbank-Import und automatischer Rückfall gescheitert: Bestand unklar. */
+    public const RESTORE_ROLLBACK_FAILED = 78;
+    /** Datenbank wiederhergestellt, das Datei-Archiv nicht: Bestand halb eingespielt. */
+    public const RESTORE_FILES_FAILED = 79;
     private const MAX_BACKUP_LIST_LIMIT = 100;
     private const MAX_S3_REST_UPLOAD_BYTES = 26214400;
     private const BACKUP_NAME_PATTERN = '/^[a-z0-9][a-z0-9._-]{2,120}$/i';
@@ -137,8 +152,17 @@ class BackupService
     
     /**
      * Create full backup (database + files)
+     *
+     * Seit 4.3.0 unter der Sperre `backup`: Belegt liefert `success=false` mit `error_code=lock_active`, ein nicht
+     * anlegbares Sperrverzeichnis `lock_unavailable`.
      */
     public function createFullBackup(): array
+    {
+        return $this->reportBackupFailure('full', $this->withBackupLock('create-full', fn (): array => $this->buildFullBackup()));
+    }
+
+    /** Vollbackup ohne eigene Sperre (Aufrufer hält `backup`, z. B. die Rückfallsicherung der Wiederherstellung). */
+    private function buildFullBackup(): array
     {
         $backupPath = null;
 
@@ -181,7 +205,7 @@ class BackupService
             
             // Log backup
             $this->logBackup('full', $backupName, $manifest['size']);
-            $this->notifyBackupCreated($backupName);
+            $this->notifyBackupCreated($backupName, 'full');
             
             return [
                 'success' => true,
@@ -232,9 +256,14 @@ class BackupService
     }
 
     /**
-     * Create standalone database backup with manifest container
+     * Create standalone database backup with manifest container (seit 4.3.0 unter der Sperre `backup`)
      */
     public function createStandaloneDatabaseBackup(): array
+    {
+        return $this->reportBackupFailure('database', $this->withBackupLock('create-database', fn (): array => $this->buildStandaloneDatabaseBackup()));
+    }
+
+    private function buildStandaloneDatabaseBackup(): array
     {
         $backupPath = null;
 
@@ -267,7 +296,7 @@ class BackupService
             }
 
             $this->logBackup('database', $backupName, (int) $manifest['size']);
-            $this->notifyBackupCreated($backupName);
+            $this->notifyBackupCreated($backupName, 'database');
 
             return [
                 'success' => true,
@@ -1002,9 +1031,28 @@ class BackupService
     /**
      * Stellt ein Datenbank- oder Vollbackup wieder her.
      *
+     * Seit 4.3.0 unter der Sperre `backup`: Wiederherstellung und Erstellen schließen sich aus. Belegt oder nicht
+     * anlegbar wirft eine `RuntimeException` wie die übrigen Abbruchgründe; ihr Code sagt, wie weit der Lauf kam
+     * (`RESTORE_*`, sonst 0).
+     *
      * @return array{success:bool, restored_database:bool, restored_files:bool, rollback_backup:string}
      */
     public function restoreBackup(string $backupName): array
+    {
+        $lock = $this->acquireBackupLock('restore');
+        if (!$lock instanceof JobLock) {
+            throw new \RuntimeException((string) $lock['error'], ($lock['error_code'] ?? '') === 'lock_active' ? self::RESTORE_LOCK_ACTIVE : self::RESTORE_LOCK_UNAVAILABLE);
+        }
+
+        try {
+            return $this->restoreBackupLocked($backupName);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /** @return array{success:bool, restored_database:bool, restored_files:bool, rollback_backup:string} */
+    private function restoreBackupLocked(string $backupName): array
     {
         $record = $this->findBackupRecord($backupName);
         if ($record === null) {
@@ -1043,7 +1091,7 @@ class BackupService
                 $this->assertRestorableFilesArchive($filesSource);
             }
 
-            $rollbackBackup = $this->createFullBackup();
+            $rollbackBackup = $this->buildFullBackup();
             if (empty($rollbackBackup['success']) || empty($rollbackBackup['name'])) {
                 throw new \RuntimeException('Vor der Wiederherstellung konnte kein Sicherungs-Snapshot erstellt werden.');
             }
@@ -1060,7 +1108,15 @@ class BackupService
             }
 
             if ($filesSource !== '') {
-                $this->restoreFilesArchive($filesSource);
+                try {
+                    $this->restoreFilesArchive($filesSource);
+                } catch (\Throwable $e) {
+                    if (!$restoredDatabase) {
+                        throw $e;
+                    }
+                    throw new \RuntimeException('Datenbank wiederhergestellt, das Datei-Archiv nicht: '
+                        . $this->sanitizeValidationMessage($e->getMessage()) . ' Rollback-Snapshot: ' . $rollbackName, self::RESTORE_FILES_FAILED, $e);
+                }
                 $restoredFiles = true;
             }
         } finally {
@@ -1099,7 +1155,7 @@ class BackupService
             ]);
 
             return new \RuntimeException('Datenbank-Wiederherstellung fehlgeschlagen; der vorherige Stand wurde aus dem Rollback-Snapshot '
-                . $rollbackName . ' zurückgespielt. Ursache: ' . $reason, 0, $cause);
+                . $rollbackName . ' zurückgespielt. Ursache: ' . $reason, self::RESTORE_ROLLED_BACK, $cause);
         } catch (\Throwable $rollbackError) {
             Logger::instance()->withChannel('backup')->critical('Database restore and automatic rollback failed.', [
                 'rollback_backup' => $rollbackName,
@@ -1108,7 +1164,7 @@ class BackupService
             ]);
 
             return new \RuntimeException('Datenbank-Wiederherstellung fehlgeschlagen, automatischer Rückfall ebenfalls – Rollback-Snapshot '
-                . $rollbackName . ' manuell wiederherstellen. Ursache: ' . $reason, 0, $cause);
+                . $rollbackName . ' manuell wiederherstellen. Ursache: ' . $reason, self::RESTORE_ROLLBACK_FAILED, $cause);
         } finally {
             $this->removeDecryptWorkspace($workspace);
         }
@@ -1303,6 +1359,16 @@ class BackupService
         }
         
         return rmdir($normalizedDir);
+    }
+
+    /**
+     * Manifest einer Sicherung (4.3.0, Konsole `backup:restore`), auch jenseits des Listen-Limits; null = unbekannt.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function getBackupRecord(string $backupName): ?array
+    {
+        return $this->findBackupRecord($backupName);
     }
 
     /** @return array<string, mixed>|null */
@@ -2608,10 +2674,73 @@ class BackupService
      * Hook `cms_backup_created` (seit 4.1.0): Offsite-Kopie, Webhooks, Alerting. Fehler der Empfänger brechen das
      * Backup nicht ab.
      */
-    private function notifyBackupCreated(string $backupName): void
+    /**
+     * @param callable(): array<string, mixed> $work
+     * @return array<string, mixed>
+     */
+    private function withBackupLock(string $source, callable $work): array
+    {
+        $lock = $this->acquireBackupLock($source);
+        if (!$lock instanceof JobLock) {
+            return $lock;
+        }
+
+        try {
+            return $work();
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /** @return JobLock|array{success:false, error:string, error_code:string} */
+    private function acquireBackupLock(string $source): JobLock|array
     {
         try {
-            \CMS\Hooks::doAction('cms_backup_created', $backupName);
+            $lock = JobLock::acquire('backup', 7200, $source);
+        } catch (JobLockException $e) {
+            Logger::instance()->withChannel('backup')->error('Backup lock could not be opened.', ['path' => $e->path()]);
+
+            return [
+                'success' => false,
+                'error' => 'Die Sperrdatei für Backups konnte nicht angelegt werden (Schreibrechte im Cache-Verzeichnis prüfen).',
+                'error_code' => 'lock_unavailable',
+            ];
+        }
+
+        return $lock ?? [
+            'success' => false,
+            'error' => JobLock::busyMessage('backup', 'Ein Backup oder eine Wiederherstellung'),
+            'error_code' => 'lock_active',
+        ];
+    }
+
+    /**
+     * 4.3.0 (W1.5): Hook `cms_backup_failed` (Typ `full`|`database`, Fehlercode) für den Alarm `backup.failed:<typ>`.
+     * Eine belegte Sperre ist kein Fehler und löst nichts aus.
+     *
+     * @param array<string, mixed> $result
+     * @return array<string, mixed>
+     */
+    private function reportBackupFailure(string $type, array $result): array
+    {
+        if (!empty($result['success']) || ($result['error_code'] ?? '') === 'lock_active') {
+            return $result;
+        }
+
+        try {
+            \CMS\Hooks::doAction('cms_backup_failed', $type, (string) ($result['error_code'] ?? 'failed'));
+        } catch (\Throwable $e) {
+            Logger::instance()->withChannel('backup')->warning('Folgeaktion nach gescheitertem Backup fehlgeschlagen.', ['type' => $type, 'exception' => $e::class]);
+        }
+
+        return $result;
+    }
+
+    /** 4.3.0 (W3.3): zweites Argument Typ (`full`|`database`); entwarnt `backup.failed:<typ>`. */
+    private function notifyBackupCreated(string $backupName, string $type): void
+    {
+        try {
+            \CMS\Hooks::doAction('cms_backup_created', $backupName, $type);
         } catch (\Throwable $e) {
             Logger::instance()->withChannel('backup')->warning('Folgeaktion nach Backup fehlgeschlagen.', ['backup' => $backupName, 'exception' => $e->getMessage()]);
         }

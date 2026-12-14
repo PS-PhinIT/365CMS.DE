@@ -71,6 +71,8 @@ final class WebhookService
     private \Closure $clock;
     /** @var \Closure(): string */
     private \Closure $uuid;
+    /** @var \Closure(string): list<string> Host → IP-Adressen */
+    private \Closure $resolver;
 
     public function __construct(
         ?Database $db = null,
@@ -78,8 +80,10 @@ final class WebhookService
         ?\Closure $decrypt = null,
         ?\Closure $transport = null,
         ?\Closure $clock = null,
-        ?\Closure $uuid = null
+        ?\Closure $uuid = null,
+        ?\Closure $resolver = null
     ) {
+        $this->resolver = $resolver ?? static fn (string $host): array => \CMS\Http\Client::resolveHostAddresses($host);
         $this->db = $db ?? Database::instance();
         $this->prefix = $this->db->getPrefix();
         $this->encrypt = $encrypt ?? static fn (string $plain, int $id): string => \CMS\Services\CryptoService::getInstance()->encrypt($plain, 'settings', 'webhook:' . $id);
@@ -162,6 +166,33 @@ final class WebhookService
         return null;
     }
 
+    /**
+     * 4.3.0 (W4.4, AP-08 INFO-2): Prüfung eines neuen oder geänderten Ziels wie bei der Zustellung. Zusätzlich zu
+     * {@see validateUrl()} wird der Host aufgelöst; nicht auflösbare Hosts und Hosts mit einer privaten oder lokalen
+     * Adresse werden abgelehnt, statt erst bei der ersten Zustellung zu scheitern.
+     *
+     * @return string|null Fehlermeldung oder null
+     */
+    public function checkTarget(string $url): ?string
+    {
+        $error = self::validateUrl($url);
+        if ($error !== null) {
+            return $error;
+        }
+        $host = trim(strtolower((string) parse_url($url, PHP_URL_HOST)), '[]');
+        $ips = ($this->resolver)($host);
+        if ($ips === []) {
+            return 'Der Host des Ziels lässt sich nicht auflösen.';
+        }
+        foreach ($ips as $ip) {
+            if (\CMS\Http\Client::isNonPublicIp((string) $ip)) {
+                return 'Das Ziel zeigt auf eine private oder lokale IP-Adresse.';
+            }
+        }
+
+        return null;
+    }
+
     // ── Empfänger ───────────────────────────────────────────────────────────────────────────────────────────────
 
     /**
@@ -176,7 +207,7 @@ final class WebhookService
         if ($name === '') {
             return ['success' => false, 'error' => 'Bitte einen Namen angeben.'];
         }
-        $urlError = self::validateUrl($url);
+        $urlError = $this->checkTarget($url);
         if ($urlError !== null) {
             return ['success' => false, 'error' => $urlError];
         }
@@ -201,11 +232,14 @@ final class WebhookService
      */
     public function updateEndpoint(int $id, string $name, string $url, array $events, bool $active): array
     {
-        if ($this->endpoint($id) === null) {
+        $current = $this->endpoint($id);
+        if ($current === null) {
             return ['success' => false, 'error' => 'Empfänger nicht gefunden.'];
         }
         $name = mb_substr(trim(strip_tags($name)), 0, 100);
-        $urlError = self::validateUrl(trim($url));
+        // W4.4: Ein geändertes Ziel wird wie beim Anlegen aufgelöst; ein unverändertes nur formal geprüft, damit
+        // Umbenennen oder Wiedereinschalten nicht an einer kurzen DNS-Störung scheitert.
+        $urlError = trim($url) !== $current['url'] ? $this->checkTarget(trim($url)) : self::validateUrl(trim($url));
         $events = $this->cleanEvents($events);
         if ($name === '' || $urlError !== null || $events === []) {
             return ['success' => false, 'error' => $urlError ?? 'Name und mindestens ein Ereignis sind Pflicht.'];
@@ -218,6 +252,9 @@ final class WebhookService
         );
         if (!$active) {
             $this->abandonPending($id, 'Empfänger von Hand deaktiviert.');
+        } else {
+            // 4.3.0 (W3.3): entwarnt den Alarm `webhook.endpoint_disabled:<id>`.
+            $this->fire('cms_webhook_endpoint_enabled', $id);
         }
 
         return ['success' => true];
@@ -238,8 +275,13 @@ final class WebhookService
     public function deleteEndpoint(int $id): bool
     {
         $this->db->execute("DELETE FROM {$this->prefix}webhook_deliveries WHERE endpoint_id = ?", [$id]);
+        $deleted = $this->db->execute("DELETE FROM {$this->prefix}webhook_endpoints WHERE id = ?", [$id])->rowCount() > 0;
+        if ($deleted) {
+            // 4.3.0 (W3.3): entwarnt den Alarm `webhook.endpoint_disabled:<id>`.
+            $this->fire('cms_webhook_endpoint_deleted', $id);
+        }
 
-        return $this->db->execute("DELETE FROM {$this->prefix}webhook_endpoints WHERE id = ?", [$id])->rowCount() > 0;
+        return $deleted;
     }
 
     /**
@@ -550,8 +592,14 @@ final class WebhookService
         // FUN-410-23: Offene Zustellungen eines abgeschalteten Empfängers aufgeben – sonst gingen sie beim
         // Wiedereinschalten (ggf. Tage später) alle auf einmal hinaus.
         $this->abandonPending($id, 'Empfänger deaktiviert: ' . mb_substr($reason, 0, 200));
+        $this->fire('cms_webhook_endpoint_disabled', $id, $reason);
+    }
+
+    /** Löst eine Anknüpfung aus; ein werfender Listener ändert das Ergebnis nicht. */
+    private function fire(string $action, mixed ...$args): void
+    {
         try {
-            Hooks::doAction('cms_webhook_endpoint_disabled', $id, $reason);
+            Hooks::doAction($action, ...$args);
         } catch (\Throwable) {
         }
     }

@@ -83,6 +83,7 @@ final class PostService
     private PostRepository $posts;
     private ReadStateRepository $readStates;
     private UserStatsRepository $stats;
+    private CounterBook $book;
     private QuoteService $quotes;
     private WriteGate $gate;
     private ?AttachmentService $attachmentService = null;
@@ -117,6 +118,7 @@ final class PostService
         $this->posts = new PostRepository($this->db);
         $this->readStates = new ReadStateRepository($this->db);
         $this->stats = new UserStatsRepository($this->db);
+        $this->book = new CounterBook($this->db);
         $this->quotes = new QuoteService($this->db, $this->settings, $this->clock, $this->can);
         $this->gate = new WriteGate($guard);
     }
@@ -382,10 +384,12 @@ final class PostService
         }
         if ($status === 'published') {
             $this->topics->bumpCounters($topicId, 1, $now, $postId, $userId, $now);
+            // S1: Forum und Autor zählen den Beitrag nur bei veröffentlichtem Thema (seit 4.3.0 auch der Autor; bis dahin zählte eine
+            // Antwort in einem wartenden oder ausgeblendeten Thema beim Autor mit und bei der Freigabe ein zweites Mal).
             if ($topic['status'] === 'published') {
                 $this->forums->bumpCounters($forumId, 0, 1, $now, $postId, $topicId, $userId, $now);
+                $this->stats->bump($userId, 0, 1, $now);
             }
-            $this->stats->bump($userId, 0, 1, $now);
         }
         $this->stats->touchLastPost($userId, $now);
         $this->readStates->advance($userId, $topicId, $conflict ? $seen : $postId, $now);
@@ -745,33 +749,10 @@ final class PostService
             return $done;
         }
 
-        // Thema: Antwortzähler und „letzter Beitrag“ (falls dieser Beitrag es war; der Status ist schon geändert).
-        $lastOfTopic = null;
-        if ((int) ($topic['last_post_id'] ?? 0) === $postId) {
-            $latest = $this->posts->lastPublishedInTopic($topicId);
-            // Ohne veröffentlichten Beitrag (der Themenstart wartet noch auf Freigabe) gilt die Anlagezeit des Themas:
-            // `last_post_at` ist nie NULL, die Liste sortiert danach.
-            $lastOfTopic = ['post_id' => $latest['id'] ?? null, 'post_at' => $latest['created_at'] ?? ($topic['created_at'] ?? null), 'poster_id' => $latest['user_id'] ?? null];
-        }
-        $this->topics->applyCounters($topicId, -1, $now, $lastOfTopic);
-
-        // Forum: nur Themen, die im Forum zählen (veröffentlicht), tragen zu den Forumzählern bei.
-        if ($topic['status'] === 'published') {
-            $lastOfForum = null;
-            if ((int) ($forum['last_post_id'] ?? 0) === $postId) {
-                $latest = $this->topics->lastPublished($forumId);
-                $lastOfForum = [
-                    'post_id' => $latest['last_post_id'] ?? null,
-                    'post_at' => $latest['last_post_at'] ?? null,
-                    'topic_id' => $latest['id'] ?? null,
-                    'poster_id' => $latest['last_poster_id'] ?? null,
-                ];
-            }
-            $this->forums->applyCounters($forumId, 0, -1, $now, $lastOfForum);
-        }
-        if ($authorId !== null) {
-            $this->stats->bump($authorId, 0, -1, $now);
-        }
+        // Zähler wie beim Ausblenden über CounterBook (seit 4.3.0, W4.6): Thema `reply_count − 1` und `last_*`, Forum und Autor nur bei
+        // zählendem Thema. Bis 4.2 blieb dabei eine gelöschte Lösung als Lösung stehen und `has_attachments` gesetzt, obwohl der
+        // gelöschte Beitrag den einzigen Anhang trug.
+        $this->book->postUnpublished($forum, $topic, ['status' => 'deleted'] + $post, $now);
 
         return $done;
     }

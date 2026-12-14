@@ -7,7 +7,7 @@
 **Self-hosted PHP CMS for websites, blogs and member portals.**<br>
 No framework, no build step, no Composer run on the server.
 
-[![Version](https://img.shields.io/badge/version-4.2.24-2563eb?style=flat-square)](https://github.com/PS-PhinIT/365CMS.DE/releases)
+[![Version](https://img.shields.io/badge/version-4.3.0-2563eb?style=flat-square)](https://github.com/PS-PhinIT/365CMS.DE/releases)
 [![PHP](https://img.shields.io/badge/PHP-8.4.1%2B-777BB4?style=flat-square&logo=php&logoColor=white)](https://www.php.net/)
 [![Database](https://img.shields.io/badge/MySQL%20%7C%20MariaDB-utf8mb4-4479A1?style=flat-square&logo=mysql&logoColor=white)](#requirements)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--or--later-orange?style=flat-square)](LICENSE)
@@ -48,7 +48,7 @@ No framework, no build step, no Composer run on the server.
 
 It is built for people who run a company site, a technical blog or a member portal and do not want to assemble the basics from a dozen plugins. Forms, newsletter, knowledge base, downloads, feed aggregator and a community forum ship in the core. Security measures such as a strict Content Security Policy, passkeys and per-role MFA are part of the core as well.
 
-Current version: **4.2.24**, released `2026-12-13`. Release 4.2.24 updates README, documentation and changelog.
+Current version: **4.3.0**, released `2026-12-14`. Release 4.3.0 adds a command-line console (`cli.php`), shared locks for background jobs and alerts by admin notice, mail and webhook; see [README-4.3.0.md](RELEASE/README-4.3.0.md).
 
 ## Features
 
@@ -109,6 +109,8 @@ Current version: **4.2.24**, released `2026-12-13`. Release 4.2.24 updates READM
 - SEO: XML sitemaps, IndexNow, redirects and 404 monitor, schema.org JSON-LD
 - Privacy: consent-gated analytics (GA4, GTM, Matomo, Meta Pixel), cookie manager, retention rules with dry run, GDPR export and erasure, generator for legal texts and the accessibility statement
 - Operations: cron runner, mail queue via SMTP or Microsoft Graph, backups, update center
+- Console `cli.php` for status checks, database update, backups, cache, mail queue and emergency access, with fixed exit codes and JSON output
+- Alerts for failed cron runs, backups and updates, stale mail queue, low disk space and security thresholds, by admin notice, mail and webhook (`alert.raised`)
 - Optional AI assistance for admins (translation, drafts, SEO metadata) with provider allowlist and quotas; no public AI routes, nothing is published automatically
 
 ## Requirements
@@ -131,18 +133,18 @@ git clone https://github.com/PS-PhinIT/365CMS.DE.git
 
 **2. Point the web root to `CMS/`**, or upload the contents of `CMS/` to your web root.
 
-**3. Run the installer** at `https://example.com/install.php`. It has six steps: system check, database, site and core modules, admin sidebar profile, administrator account, finish. The installer writes `config/app.php` with generated keys, creates database schema `v27` (118 tables) and locks itself with `config/install.lock`.
+**3. Run the installer** at `https://example.com/install.php`. It has six steps: system check, database, site and core modules, admin sidebar profile, administrator account, finish. The installer writes `config/app.php` with generated keys, creates database schema `v28` (119 tables) and locks itself with `config/install.lock`.
 
 **4. Log in** at `/cms-login`, open `/admin`, set up mail delivery and backups, then run the security audit at `/admin/security-audit`.
 
-**5. Add a cron job** for mail queue, digests, search index and retention rules:
+**5. Add a cron job** as the web server user for mail queue, digests, search index, retention rules and alert checks:
 
 ```bash
-*/15 * * * * php /path/to/CMS/cron.php --task=all
+*/5 * * * * php /path/to/CMS/cron.php --task=all --quiet
 ```
 
 > [!IMPORTANT]
-> Nginx ignores `.htaccess`. Block `config/`, `private/`, `logs/` and `backups/` yourself; the rules are in [INSTALLATION.md](DOC/INSTALLATION.md).
+> Nginx ignores `.htaccess`. Block `config/`, `private/`, `logs/`, `backups/` and `cli.php` yourself; the rules are in [INSTALLATION.md](DOC/INSTALLATION.md).
 
 ## Updating
 
@@ -159,11 +161,12 @@ git clone https://github.com/PS-PhinIT/365CMS.DE.git
 
 ```bash
 # in the folder with the downloaded packages
-sha256sum -c --ignore-missing 365CMS-4.2.24-SHA256SUMS.txt
+sha256sum -c --ignore-missing 365CMS-4.3.0-SHA256SUMS.txt
 
-# after copying the new code, in the installation's CMS/ folder
-php update.php --status    # show the database status
-php update.php             # run pending migrations
+# after copying the new code, in the installation's CMS/ folder, as the web server user
+php cli.php schema:status            # show the database status
+php cli.php schema:update --backup   # back up the database, then run pending migrations
+php cli.php check                    # preflight: PHP, database, disk, locks, backups
 ```
 
 Packages are not signed at the moment. The updater can verify Ed25519 signatures, but no trust anchor ships, so it checks host, checksum and version. Create a backup before every update. Details: [UPDATES.md](DOC/admin/system-settings/UPDATES.md) and [UPDATE-DEPLOYMENT-WORKFLOW.md](DOC/workflow/UPDATE-DEPLOYMENT-WORKFLOW.md).
@@ -230,7 +233,7 @@ Bundled components keep their own licences (MIT, BSD, ISC, Apache-2.0, LGPL, SIL
 
 ## Changelog
 
-All changes are listed in [Changelog.md](Changelog.md) (German). Release notes per package are in `RELEASE/README-<version>.md`, for example [README-4.2.24.md](RELEASE/README-4.2.24.md).
+All changes are listed in [Changelog.md](Changelog.md) (German). Release notes per package are in `RELEASE/README-<version>.md`, for example [README-4.3.0.md](RELEASE/README-4.3.0.md).
 
 ---
 
@@ -238,7 +241,7 @@ All changes are listed in [Changelog.md](Changelog.md) (German). Release notes p
 
 ## Deutsch
 
-**365CMS** ist ein selbst gehostetes CMS in PHP ohne Framework und ohne Build-Schritt, für Firmenwebsites, Fachblogs und Mitgliederportale. Formulare, Newsletter, Knowledgebase, Downloads, Feed-Aggregator und ein Community-Forum gehören zum Core. Aktuell ist Version **4.2.24** vom 13.12.2026; sie erneuert README, Dokumentation und Changelog.
+**365CMS** ist ein selbst gehostetes CMS in PHP ohne Framework und ohne Build-Schritt, für Firmenwebsites, Fachblogs und Mitgliederportale. Formulare, Newsletter, Knowledgebase, Downloads, Feed-Aggregator und ein Community-Forum gehören zum Core. Aktuell ist Version **4.3.0** vom 14.12.2026 mit der Konsole `cli.php`, gemeinsamen Sperren für Hintergrundaufgaben und Alarmen per Admin-Hinweis, Mail und Webhook ([README-4.3.0.md](RELEASE/README-4.3.0.md)).
 
 **Auf einen Blick**
 
@@ -249,16 +252,17 @@ All changes are listed in [Changelog.md](Changelog.md) (German). Release notes p
 - Verschlüsselte Geheimnisse und Backups (libsodium), privater Speicher außerhalb des Webroots
 - MultiSites-Umschalter mit Akzentfarbe, Plugin-Zuweisung und Menüs je Site; nur Darstellung, keine Trennung von Daten oder Rechten
 - Einwilligungsgesteuerte Analytics, Löschfristen mit Probelauf, DSGVO-Auskunft und -Löschung, Generator für Rechtstexte und Barrierefreiheitserklärung
+- Konsole `cli.php` für Status, Datenbank-Update, Sicherungen, Cache, Mail-Warteschlange und Notfallzugang; Alarme bei gescheitertem Cron, Backup oder Update, hängender Mail-Warteschlange, wenig Speicher und Sicherheitsschwellen
 
 **Voraussetzungen:** PHP 8.4.1 oder neuer, MySQL oder MariaDB über PDO (empfohlen MySQL 8.0+ oder MariaDB 10.6+), Apache 2.4 oder Nginx, Cronjob mindestens stündlich.
 
-**Installation:** Webroot auf `CMS/` zeigen lassen, `https://ihre-domain.tld/install.php` aufrufen und die sechs Schritte durchlaufen. Danach unter `/cms-login` anmelden, Mailversand und Backups einrichten und das Sicherheits-Audit ausführen. Cron:
+**Installation:** Webroot auf `CMS/` zeigen lassen, `https://ihre-domain.tld/install.php` aufrufen und die sechs Schritte durchlaufen. Danach unter `/cms-login` anmelden, Mailversand und Backups einrichten und das Sicherheits-Audit ausführen. Cron als Benutzer des Webservers:
 
 ```bash
-*/15 * * * * php /pfad/zu/CMS/cron.php --task=all
+*/5 * * * * php /pfad/zu/CMS/cron.php --task=all --quiet
 ```
 
-**Update:** Über *Admin > Updates* oder von Hand mit den Paketen aus [`RELEASE/`](RELEASE/). Vorher die SHA-256-Prüfsumme mit der Datei `SHA256SUMS.txt` vergleichen. Die Pakete sind derzeit nicht signiert. Vor jedem Update ein Backup anlegen.
+**Update:** Über *Admin > Updates* oder von Hand mit den Paketen aus [`RELEASE/`](RELEASE/). Vorher die SHA-256-Prüfsumme mit der Datei `SHA256SUMS.txt` vergleichen; nach dem Tausch der Dateien `php cli.php schema:update --backup` ausführen. Die Pakete sind derzeit nicht signiert. Vor jedem Update ein Backup anlegen.
 
 **Dokumentation:** [DOC/README.md](DOC/README.md), Installation in [DOC/INSTALLATION.md](DOC/INSTALLATION.md). Die meisten Dokumente haben einen englischen und einen deutschen Teil.
 

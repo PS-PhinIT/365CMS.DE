@@ -17,7 +17,7 @@ Online payments for the checkout (`orders.php`) through **Stripe** (Checkout Ses
 4. Unter *Abos → Pakete* bei „Zahlungsmethoden“ Stripe, Mollie, PayPal (über Mollie) oder „Alle“ wählen. Nicht eingerichtete Anbieter blendet der Checkout aus; „Rechnung“ bleibt immer möglich.
 5. Testkauf durchführen, unter „Letzte Anbieter-Ereignisse“ prüfen, dann Live-Schlüssel eintragen und den Testmodus ausschalten. Testkäufe erzeugen keine automatische Rechnung, damit der Rechnungsnummernkreis frei von Testbelegen bleibt.
 
-Leere Schlüsselfelder behalten den gespeicherten Wert. Formate werden geprüft, damit Test- und Live-Schlüssel nicht vertauscht werden. Ein eingeschalteter Anbieter ohne vollständige Schlüssel im aktuellen Modus wird nicht gespeichert.
+Leere Schlüsselfelder behalten den gespeicherten Wert. Formate werden geprüft, damit Test- und Live-Schlüssel nicht vertauscht werden. Seit 4.3.0 lehnt das Speichern dasselbe Stripe-Webhook-Geheimnis für Test und Live ab: Im Stripe-Dashboard je Modus einen eigenen Webhook anlegen. Ein eingeschalteter Anbieter ohne vollständige Schlüssel im aktuellen Modus wird nicht gespeichert.
 
 ### Ablauf
 
@@ -36,16 +36,20 @@ Gastbestellungen (ohne Konto) werden bezahlt, aber keinem Konto zugewiesen. Auto
 
 - Webhook-Route ohne Sitzung und CSRF, aber mit Signatur bzw. Abruf beim Anbieter, Rate-Limit (300/min je IP), Körper höchstens 64 KB; auch im Wartungsmodus erreichbar.
 - **Verifizierung:** Stripe über die Signatur `Stripe-Signature` (HMAC-SHA256, 300 s Zeitfenster, mehrere `v1`-Werte erlaubt); Mollie liefert nur eine Zahlungs-ID, deren Stand das CMS selbst beim Anbieter abruft.
+- **Test und Live getrennt (seit 4.3.0):** Ein Stripe-Ereignis muss `livemode` passend zum Modus tragen. Im Testmodus wird ein Live-Ereignis abgelehnt, im Live-Modus ein Test-Ereignis, ein Ereignis ohne `livemode` (oder mit Text statt Wahrheitswert) immer; Antwort 400, nichts wird verbucht oder gespeichert. Das gilt auch, wenn die Signatur stimmt, etwa bei vertauschten Geheimnissen.
 - **Idempotenz:** Jedes Ereignis wird genau einmal verarbeitet: `cms_payment_events` ist eindeutig je (`provider`, `provider_event_id`); wiederholte Zustellungen ändern nichts. Der Zustandsautomat der Bestellung kennt keine Rücksprünge (`paid` wird nie wieder `pending`).
 - Beträge und Währung nie aus dem Request; Abweichung → Ereignis `failed`, Bestellung bleibt offen.
 - Schlüssel verschlüsselt (`SettingsService`), getrennt für Test und Live; die Seite zeigt nur „gesetzt“.
 - **Zustandswechsel (seit 4.2.8):** `failed`, `cancelled` und `refunded` werden wie `paid` per bedingtem `UPDATE` gesetzt; gleichzeitige Anbieter-Ereignisse setzen eine bezahlte Bestellung nicht zurück und verbuchen eine Erstattung nicht doppelt.
+- **Zahlung nach Storno (seit 4.3.0):** Meldet der Anbieter eine Zahlung für eine stornierte Bestellung (etwa eine verspätete Zahlung nach abgelaufenem Checkout), bleibt die Bestellung storniert und es wird nichts freigeschaltet. Das Ereignis steht unter „Letzte Anbieter-Ereignisse“ als fehlgeschlagen mit dem Hinweis „Zahlung nach Storno“, und der Alarm `payment.after_cancel:<bestellung>` (Warnung) erscheint als Admin-Hinweis, per Webhook und, je nach Mindestschwere, per Mail. Den Betrag im Dashboard des Anbieters erstatten und den Alarm unter *Monitoring → Alarme* bestätigen; das Bestätigen entwarnt ihn. Vor dem Datenbank-Update auf v28 gibt es nur den Log-Eintrag im Kanal `payments`.
 - **Interne Fehler:** Die Verarbeitung wird zurückgerollt und mit 500 beantwortet, damit der Anbieter wiederholt. Scheitert danach auch das Entfernen des Ereignisses, wird der Fall seit 4.2.15 als kritisch protokolliert (auch im Audit-Log), weil die Wiederholung sonst als Duplikat verworfen würde; die Bestellung ist dann von Hand zu prüfen.
 - Webhooks nach außen (`order.paid`, `order.failed`, `subscription.renewed`) enthalten nur IDs.
 
 ### Grenzen
 
-Erstattungen werden im Dashboard des Anbieters ausgelöst. Seit 4.1.7 verarbeitet das CMS die Rückmeldung: Eine vollständige Erstattung oder Rückbuchung (Stripe `charge.refunded`, `charge.dispute.created`; Mollie `amountRefunded`/`amountChargedBack`) setzt die Bestellung auf `refunded`, erzeugt die Stornorechnung und beendet das zugehörige Abo, auch beim Anbieter. Teilerstattungen ändern den Status nicht. Bei Stripe die beiden Ereignisse im Webhook ergänzen. Nach erfolgreicher Verarbeitung kommt `cms_subscription_ended` zuerst, danach `cms_payment_refunded($orderId, $provider, $event)`.
+Erstattungen werden im Dashboard des Anbieters ausgelöst. Seit 4.1.7 verarbeitet das CMS die Rückmeldung: Eine vollständige Erstattung oder Rückbuchung (Stripe `charge.refunded`, `charge.dispute.created`; Mollie `amountRefunded`/`amountChargedBack`) setzt die Bestellung auf `refunded`, erzeugt die Stornorechnung und beendet das zugehörige Abo, auch beim Anbieter. Teilerstattungen ändern den Status nicht. Bei Stripe die beiden Ereignisse im Webhook ergänzen.
+
+**Erstattung einer früheren Periode (seit 4.3.0):** Das Abo endet nur, wenn die erstattete Bestellung die aktuelle Periode bezahlt hat. Gibt es zu Konto und Paket eine neuere bezahlte Bestellung (Verlängerung), wird nur die erstattete Bestellung `refunded` (mit Stornorechnung und `cms_payment_refunded`); das Abo läuft weiter, und das Ereignis trägt den Hinweis „Erstattung einer früheren Periode“. Ältere bezahlte Bestellungen sowie neuere offene, erstattete oder fremde zählen nicht. Nach erfolgreicher Verarbeitung kommt `cms_subscription_ended` zuerst, danach `cms_payment_refunded($orderId, $provider, $event)`.
 
 Kündigungen gehen seit 4.1.7 vom CMS an den Anbieter (Stripe: Abo löschen bzw. `cancel_at_period_end`, Mollie: Abo des Kunden löschen):
 - **Tarifwechsel:** Beim Zuweisen eines neuen Pakets wird das wiederkehrende Abo des alten Pakets beim Anbieter beendet (keine Doppelabbuchung).
@@ -64,6 +68,8 @@ Verlängerungen und Anbieter-Abos (seit 4.1.9):
 Die Unix-Zeitstempel von Stripe/Mollie beschreiben instanztlose Zeitpunkte. `user_subscriptions.current_period_end` speichert das vom Anbieter bzw. aus dessen Ereignis ermittelte Periodenende unverändert als **UTC** (`gmdate()`). Dagegen liegen die vom übrigen Core mit `NOW()` verglichenen Spalten `orders.created_at`, `orders.paid_at`, `user_subscriptions.end_date`, `user_subscriptions.next_billing_date` und `user_subscriptions.cancelled_at` in der **PHP-/Datenbank-Ortszeit** (`date()`; die Datenbank-Sitzungszone wird an PHP angeglichen).
 
 Dasselbe Ablaufdatum kann deshalb in `current_period_end` und in `end_date`/`next_billing_date` bei einer von UTC abweichenden Zone eine andere Uhrzeit zeigen; es bleibt derselbe Zeitpunkt. `payment_events` wird getrennt davon in UTC protokolliert. Provider-Ende wird nie vor dem Speichern in Ortszeit umgerechnet, und die Ortszeitspalten werden nicht mit UTC-Zeichenketten befüllt.
+
+**Monatsletzter (seit 4.3.0):** Monats- und Jahresschritte bleiben am Monatsende (`BillingCycle`). Ein Monatsabo ab dem 31.01. endet am 28.02. (29.02. im Schaltjahr) statt am 03.03., ein Jahresabo ab dem 29.02. am 28.02. des Folgejahres. Gerechnet wird in der Zeitzone der Seite, gleich für das Periodenende ohne Angabe des Anbieters (`PaymentService::periodEnd()`), für den Leistungszeitraum der Rechnung und für `next_billing_date` beim Zuweisen eines Pakets. Liefert der Anbieter ein Periodenende, gilt dieses. Jeder Schritt geht vom vorigen Datum aus: Nach einem kurzen Monat bleibt der Tag kleiner (31.01. → 28.02. → 28.03.).
 
 Für die Anzeige rechnet die Mitgliederseite (*Abonnement*, Hinweis „Nächste Verlängerung“) `current_period_end` aus UTC in die PHP-Zeitzone um; nur ohne gültigen Wert greift sie auf `next_billing_date`/`end_date` zurück.
 

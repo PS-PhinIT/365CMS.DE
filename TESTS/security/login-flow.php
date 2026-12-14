@@ -47,6 +47,28 @@ T::run('AP-01 / 01.10: Ziel nach der Anmeldung ist immer ein lokaler Pfad dieser
     T::same('/member', (string) $normalize->invoke($router, ''), 'leeres Ziel: Mitgliederbereich');
 });
 
+T::run('4.3.0 W4.5: Anmeldung mit Firmenkonto unter derselben Sperre wie der Passwort-Login', static function (): void {
+    // Verhalten gegen OpenLDAP prüft die Suite ldap-login; hier die Struktur, damit sie auch ohne Datenbank gesichert ist.
+    $auth = (string) file_get_contents(ABSPATH . 'core/Auth.php');
+    $start = (int) strpos($auth, 'public function loginViaLdap(');
+    $ldap = substr($auth, $start, (int) strpos($auth, 'private function loginAccountKey(') - $start);
+    T::check($start > 0 && $ldap !== '', 'Auth::loginViaLdap() vorhanden');
+
+    $record = strpos($ldap, "Security::recordDbRateLimitAttempt(\$clientIp, 'login', \$username);");
+    $check = strpos($ldap, "checkDbRateLimit(\$clientIp, 'login', \$maxLoginAttempts + 1, \$loginLockout)");
+    $delay = strpos($ldap, '$this->delayRepeatedAccountFailures($accountKey, $username)');
+    $verify = strpos($ldap, '$authManager->authenticateViaLdap($username, $password, $remember)');
+    T::check($record !== false && $check !== false && $delay !== false && $verify !== false && $record < $check && $check < $delay && $delay < $verify, 'Eintrag im IP-Limit „login“, Limitprüfung und Kontoverzögerung vor der LDAP-Prüfung');
+    T::check(preg_match("/finally \\{\\s*if \\(!\\\$counts\\) \\{\\s*Security::releaseDbRateLimitAttempt\\(\\\$clientIp, 'login', \\\$username\\);/", $ldap) === 1, 'Eintrag wird zurückgenommen, wenn der Versuch kein Fehlversuch war (finally)');
+    T::same(1, substr_count($ldap, '$counts = true;'), 'genau eine Stelle markiert einen Fehlversuch');
+    T::check(preg_match('/lastFailure\\(\\) === \\\\CMS\\\\Auth\\\\LDAP\\\\LdapAuthProvider::FAILURE_CREDENTIALS\\) \\{\\s*\\$counts = true;\\s*\\$this->recordAccountLoginFailure\\(\\$accountKey\\);/', $ldap) === 1, 'nur unbekannter Name oder falsches Passwort zählt (nicht „Verzeichnis nicht erreichbar“)');
+
+    $provider = (string) file_get_contents(ABSPATH . 'core/Auth/LDAP/LdapAuthProvider.php');
+    $auth2 = substr($provider, (int) strpos($provider, 'public function authenticate('), 4000);
+    T::check(str_contains($auth2, "if (trim(\$username) === '' || \$password === '') {"), 'leeres Passwort erreicht den Server nicht (kein anonymer Bind)');
+    T::check(strpos($auth2, 'FAILURE_UNAVAILABLE') < strpos($auth2, '$this->findLdapUser('), 'Fehler beim Dienstkonto-Bind gilt als „nicht erreichbar“');
+});
+
 T::run('AP-01 / 01.2: IP-Grenze des Passwort-Logins ohne Wettlauf (TMP-AP01-2)', static function (): void {
     // Gemessen auf MariaDB: 30 gleichzeitige Fehlversuche einer IP führten 9 Passwortprüfungen aus (Grenze 5), weil alle
     // Anfragen vor dem ersten Eintrag zählten. Jetzt: Eintrag vor der Prüfung, Grenze + 1 mit eigenem Eintrag, Rücknahme

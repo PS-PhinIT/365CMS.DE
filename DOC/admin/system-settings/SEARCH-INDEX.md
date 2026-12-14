@@ -26,6 +26,10 @@ finished) and evaluates anonymous search terms (top terms, terms without results
   gleicht ein stündlicher Abgleich nach.
 - Indexiert wird, was die Such-Provider liefern: veröffentlichte Seiten und Beiträge je Sprache, nicht im Papierkorb
   ([CONTENT-TYPE-PROVIDERS.md](../../core/CONTENT-TYPE-PROVIDERS.md)).
+- **Konsole (seit 4.3.0):** `php CMS/cli.php search:reindex [--max-seconds=<s>]` startet denselben Auftrag oder setzt
+  einen laufenden fort, auch einen aus dem Admin. Mit `--max-seconds` endet der Lauf nach dem Budget sauber (Warnung
+  `budget_exhausted`, Exit-Code 0), der nächste Aufruf macht weiter. Einzelheiten in
+  [../../core/CLI.md](../../core/CLI.md#suche-sitemap-und-webhooks).
 
 ### Suchbegriff-Statistik
 

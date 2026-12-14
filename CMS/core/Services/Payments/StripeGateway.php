@@ -149,6 +149,13 @@ final class StripeGateway extends AbstractGateway
         if (!is_array($payload) || !is_string($payload['id'] ?? null) || !is_string($payload['type'] ?? null)) {
             return ['valid' => false, 'error' => 'Ereignis nicht lesbar.'];
         }
+        // 4.3.0 (W4.2, AP-08 INFO-1): Ein Test-Ereignis darf im Live-Modus nichts verbuchen und umgekehrt, auch wenn
+        // es (etwa bei vertauschten Geheimnissen) gültig signiert ist.
+        if (!is_bool($payload['livemode'] ?? null) || $payload['livemode'] === $this->settings->testMode()) {
+            return ['valid' => false, 'error' => is_bool($payload['livemode'] ?? null)
+                ? ($payload['livemode'] ? 'Live-Ereignis im Testmodus abgelehnt.' : 'Test-Ereignis im Live-Modus abgelehnt.')
+                : 'Ereignis ohne livemode abgelehnt.'];
+        }
 
         return ['valid' => true, 'events' => [self::mapEvent($payload)]];
     }

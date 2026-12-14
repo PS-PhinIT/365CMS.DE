@@ -35,7 +35,7 @@ class RolesModule
         'users'    => ['users.view', 'users.create', 'users.edit', 'users.delete', 'users.roles', 'manage_users'],
         'themes'   => ['themes.view', 'themes.activate', 'themes.customize', 'themes.install'],
         'plugins'  => ['plugins.view', 'plugins.activate', 'plugins.install', 'plugins.settings'],
-        'settings' => ['settings.view', 'settings.edit', 'settings.system', 'manage_settings', 'manage_system'],
+        'settings' => ['settings.view', 'settings.edit', 'settings.system', 'manage_settings', 'manage_system', 'manage_alerts'],
         'ai'       => ['manage_ai_services', 'use_ai_translation', 'use_ai_rewrite', 'use_ai_summary', 'use_ai_seo_meta'],
         'analytics'=> ['view_analytics'],
         'comments' => ['comments.view', 'comments.moderate', 'comments.delete'],

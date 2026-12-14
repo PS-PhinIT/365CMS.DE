@@ -23,7 +23,7 @@ $sectionNavGroups = [
             ['slug' => 'monitor-disk-usage', 'label' => 'Disk-Usage', 'url' => '/admin/monitor-disk-usage'],
             ['slug' => 'monitor-scheduled-tasks', 'label' => 'Scheduled Tasks', 'url' => '/admin/monitor-scheduled-tasks'],
             ['slug' => 'monitor-health-check', 'label' => 'Health-Check', 'url' => '/admin/monitor-health-check'],
-            ['slug' => 'monitor-email-alerts', 'label' => 'E-Mail-Benachrichtigungen', 'url' => '/admin/monitor-email-alerts'],
+            ['slug' => 'monitor-email-alerts', 'label' => 'Alarme', 'url' => '/admin/monitor-email-alerts'],
         ],
     ],
 ];

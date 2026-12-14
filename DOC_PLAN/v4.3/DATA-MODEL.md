@@ -1,6 +1,6 @@
 # 365CMS 4.3: Datenmodell und Migration (Schema v28)
 
-> **Stand:** 2026-12-07 | **Basis:** Schema v27 (118 Tabellendefinitionen) | **Ziel:** v28 (119) | **Status:** Spezifikation
+> **Stand:** 2026-12-07 | **Basis:** Schema v27 (118 Tabellendefinitionen) | **Ziel:** v28 (119) | **Status:** Spezifikation | **Ausgeliefert:** 4.3.0 (14.12.2026)
 
 4.3 braucht genau **eine** neue Tabelle, **ein** neues Recht und neue Einstellungsschlüssel. Keine bestehende Tabelle
 ändert Spalten oder Indizes. Keine 4.4-Vorarbeit ([D43-07](DECISIONS.md#d43-07--44-grenze)).

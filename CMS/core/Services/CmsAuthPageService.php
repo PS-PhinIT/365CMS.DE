@@ -68,6 +68,8 @@ final class CmsAuthPageService
         'privacy_page_id' => '0',
         'terms_page_id' => '0',
         'imprint_page_id' => '0',
+        // 4.3.0 (W4.5): Knopf „Mit Firmenkonto anmelden“ im öffentlichen Login (Benutzer → Einstellungen → LDAP).
+        'ldap_login_visible' => '0',
     ];
 
     private static ?self $instance = null;
@@ -585,6 +587,8 @@ final class CmsAuthPageService
             }
         }
 
+        $ldapLogin = $this->buildLdapLogin($pageType, $settings, $loginUrl, $loginRedirect);
+
         $registerEnabled = $this->isRegistrationEnabled($settings);
         $legalLinks = $this->resolveLegalLinks($settings);
         $passkeyErrorText = $this->resolveLoginErrorFallback('passkey');
@@ -597,6 +601,43 @@ final class CmsAuthPageService
 
         require $viewFile;
         exit;
+    }
+
+    /**
+     * 4.3.0 (W4.5): Anmeldung mit Firmenkonto (LDAP). Das Formular erscheint unter `/cms-login?method=ldap`, sobald LDAP
+     * eingerichtet ist; der Knopf im normalen Login nur mit der Einstellung `ldap_login_visible`.
+     *
+     * @param array<string, string> $settings
+     * @return array{available: bool, active: bool, show_button: bool, url: string, local_url: string, label: string}
+     */
+    public function buildLdapLogin(string $pageType, array $settings, string $loginUrl, string $loginRedirect): array
+    {
+        $ldapLogin = ['available' => false, 'active' => false, 'show_button' => false, 'url' => '', 'local_url' => '', 'label' => 'Mit Firmenkonto anmelden'];
+        if ($pageType !== 'login') {
+            return $ldapLogin;
+        }
+
+        try {
+            $available = \CMS\Auth\AuthManager::instance()->isLdapEnabled()
+                && \CMS\Auth\LDAP\LdapAuthProvider::instance()->isConfigured();
+        } catch (\Throwable) {
+            $available = false;
+        }
+        if (!$available) {
+            return $ldapLogin;
+        }
+
+        $redirectQuery = $loginRedirect !== '' ? 'redirect=' . rawurlencode($loginRedirect) : '';
+        $active = is_string($_GET['method'] ?? null) && $_GET['method'] === 'ldap';
+
+        return [
+            'available' => true,
+            'active' => $active,
+            'show_button' => !$active && ($settings['ldap_login_visible'] ?? '0') === '1',
+            'url' => $loginUrl . '?method=ldap' . ($redirectQuery !== '' ? '&' . $redirectQuery : ''),
+            'local_url' => $loginUrl . ($redirectQuery !== '' ? '?' . $redirectQuery : ''),
+            'label' => 'Mit Firmenkonto anmelden',
+        ];
     }
 
     private function resolveLoginErrorFallback(string $code): string
@@ -621,7 +662,6 @@ final class CmsAuthPageService
         $requestStartedAt = microtime(true);
 
         $settings = $this->getSettings();
-        $expiryMinutes = max(5, min(1440, (int) ($settings['password_reset_expiry_minutes'] ?? '60')));
         $security = Security::instance();
         $clientIp = $security->getClientIp();
         $normalizedEmail = strtolower($email);
@@ -672,43 +712,7 @@ final class CmsAuthPageService
             );
 
             if ($user !== null && !empty($user->email)) {
-                $token = bin2hex(random_bytes(32));
-                $hashedToken = hash('sha256', $token);
-                $expiresAt = date('Y-m-d H:i:s', time() + ($expiryMinutes * 60));
-
-                $this->db->execute("DELETE FROM {$this->prefix}password_resets WHERE email = ?", [$email]);
-                $this->db->execute(
-                    "INSERT INTO {$this->prefix}password_resets (email, token, expires_at, created_at) VALUES (?, ?, ?, NOW())",
-                    [$email, $hashedToken, $expiresAt]
-                );
-
-                $resetUrl = $this->getPublicUrl('forgot-password', $locale, [
-                    'step' => 'reset',
-                    'token' => $token,
-                ]);
-
-                $subject = $this->renderTemplateText(
-                    (string) ($settings['password_reset_email_subject'] ?? ''),
-                    [
-                        '{site_name}' => defined('SITE_NAME') ? (string) SITE_NAME : '365CMS',
-                        '{brand_name}' => (string) ($settings['brand_name'] ?? '365CMS'),
-                        '{expires_minutes}' => (string) $expiryMinutes,
-                        '{reset_url}' => $resetUrl,
-                    ]
-                );
-                $body = $this->renderTemplateText(
-                    (string) ($settings['password_reset_email_body'] ?? ''),
-                    [
-                        '{site_name}' => defined('SITE_NAME') ? (string) SITE_NAME : '365CMS',
-                        '{brand_name}' => (string) ($settings['brand_name'] ?? '365CMS'),
-                        '{expires_minutes}' => (string) $expiryMinutes,
-                        '{reset_url}' => $resetUrl,
-                    ]
-                );
-
-                if (function_exists('cms_mail')) {
-                    \cms_mail($email, $subject, $body, ['Content-Type' => 'text/plain; charset=UTF-8']);
-                }
+                $this->sendPasswordResetLink($email, $locale);
             }
 
             return $this->withMinimumForgotPasswordRequestDuration([
@@ -725,6 +729,54 @@ final class CmsAuthPageService
                 'message' => 'Die Passwort-Zurücksetzung konnte gerade nicht verarbeitet werden.',
             ], $requestStartedAt);
         }
+    }
+
+    /**
+     * Legt einen Reset-Token an (ersetzt ältere der Adresse) und sendet den Link. Ohne Drosselung und ohne
+     * Kontoprüfung: Aufrufer prüfen beides selbst (öffentliches Formular über `requestPasswordReset()`, Konsole
+     * `user:reset-password --send-link` für ein bekanntes, aktives Konto). Seit 4.3.0 eigene Methode.
+     *
+     * @return bool ob die Mail übergeben wurde
+     */
+    public function sendPasswordResetLink(string $email, ?string $locale = null): bool
+    {
+        $settings = $this->getSettings();
+        $expiryMinutes = max(5, min(1440, (int) ($settings['password_reset_expiry_minutes'] ?? '60')));
+        $token = bin2hex(random_bytes(32));
+        $hashedToken = hash('sha256', $token);
+        $expiresAt = date('Y-m-d H:i:s', time() + ($expiryMinutes * 60));
+
+        $this->db->execute("DELETE FROM {$this->prefix}password_resets WHERE email = ?", [$email]);
+        $this->db->execute(
+            "INSERT INTO {$this->prefix}password_resets (email, token, expires_at, created_at) VALUES (?, ?, ?, NOW())",
+            [$email, $hashedToken, $expiresAt]
+        );
+
+        $resetUrl = $this->getPublicUrl('forgot-password', $locale, [
+            'step' => 'reset',
+            'token' => $token,
+        ]);
+
+        $subject = $this->renderTemplateText(
+            (string) ($settings['password_reset_email_subject'] ?? ''),
+            [
+                '{site_name}' => defined('SITE_NAME') ? (string) SITE_NAME : '365CMS',
+                '{brand_name}' => (string) ($settings['brand_name'] ?? '365CMS'),
+                '{expires_minutes}' => (string) $expiryMinutes,
+                '{reset_url}' => $resetUrl,
+            ]
+        );
+        $body = $this->renderTemplateText(
+            (string) ($settings['password_reset_email_body'] ?? ''),
+            [
+                '{site_name}' => defined('SITE_NAME') ? (string) SITE_NAME : '365CMS',
+                '{brand_name}' => (string) ($settings['brand_name'] ?? '365CMS'),
+                '{expires_minutes}' => (string) $expiryMinutes,
+                '{reset_url}' => $resetUrl,
+            ]
+        );
+
+        return function_exists('cms_mail') && \cms_mail($email, $subject, $body, ['Content-Type' => 'text/plain; charset=UTF-8']);
     }
 
     /** @return array{success:bool,message:string} */

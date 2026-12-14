@@ -5,7 +5,7 @@ declare(strict_types=1);
  * 365CMS Datenbank-Updater
  *
  * Web: Nur für angemeldete Administratoren mit manage_settings und CSRF-Schutz.
- * CLI: php update.php [--status|--dry-run]
+ * CLI: php update.php [--status|--dry-run] (seit 4.3.0 Alias von `cli.php schema:status` bzw. `schema:update`)
  *
  * @package 365CMS
  */
@@ -29,12 +29,32 @@ $runner = new DatabaseUpdateRunner(Database::instance());
 if (PHP_SAPI === 'cli') {
     $arguments = array_values(array_slice($_SERVER['argv'] ?? [], 1));
     $statusOnly = in_array('--status', $arguments, true) || in_array('--dry-run', $arguments, true);
-    $result = $statusOnly
-        ? ['success' => true, 'message' => 'Update-Status ermittelt.', 'before' => $runner->getStatus(), 'after' => $runner->getStatus()]
-        : $runner->run();
+
+    // 4.3.0: Alias von `cli.php schema:status` bzw. `schema:update`: Quelle `cli` in allen Audit-Einträgen und beim Lauf
+    // derselbe Eintrag `cli.schema:update` (Metadatum `entry=update.php`). Ausgabe und Exitcodes bleiben wie in 4.2.
+    $started = hrtime(true);
+    $previousContext = \CMS\Ops\OpsContext::activate(\CMS\Ops\OpsContext::forProcess('cli', $statusOnly ? 'schema:status' : 'schema:update'));
+    try {
+        $result = $statusOnly
+            ? ['success' => true, 'message' => 'Update-Status ermittelt.', 'before' => $runner->getStatus(), 'after' => $runner->getStatus()]
+            : $runner->run();
+        if (!$statusOnly) {
+            \CMS\Cli\Application::recordAudit(
+                'schema:update',
+                new \CMS\Cli\Commands\SchemaUpdateCommand(),
+                \CMS\Cli\Input::parse(['schema:update'], static fn (): array => []),
+                \CMS\Cli\Commands\SchemaUpdateCommand::toRunResult($result)->withDuration((int) round((hrtime(true) - $started) / 1_000_000)),
+                null,
+                ['entry' => 'update.php']
+            );
+        }
+    } finally {
+        \CMS\Ops\OpsContext::restore($previousContext);
+    }
 
     fwrite(STDOUT, (string) json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . PHP_EOL);
-    exit(!empty($result['success']) ? 0 : 1);
+    // 4.3.0: Exit 75 (EX_TEMPFAIL), wenn ein anderes Datenbank-Update die Sperre `schema` hält – wie `cron.php`.
+    exit(!empty($result['success']) ? 0 : (($result['error_code'] ?? '') === 'lock_active' ? 75 : 1));
 }
 
 $security = Security::instance();

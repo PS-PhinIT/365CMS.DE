@@ -1,0 +1,682 @@
+<?php
+declare(strict_types=1);
+
+namespace CMS\Cli;
+
+use CMS\AuditLogger;
+use CMS\Logger;
+use CMS\Ops\OpsContext;
+use CMS\Ops\Preflight;
+use CMS\Ops\Redactor;
+use CMS\Ops\RunResult;
+use CMS\SchemaManager;
+use CMS\Version;
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+/**
+ * Rahmen der Konsole `cli.php` (4.3, W2.0).
+ *
+ * Ablauf je Aufruf: Kommandozeile zerlegen ({@see Input}), `--version` und Hilfe ohne Laden des CMS beantworten, Lauf als
+ * root ohne `--allow-root` verweigern (Exit 4), Argumente prüfen, zerstörende Befehle bestätigen lassen, das CMS laden,
+ * mit {@see OpsContext} `cli` die Vorprüfung und den Befehl ausführen, bei schreibenden Befehlen genau einen Audit-Eintrag
+ * schreiben und das Ergebnis über {@see Output} ausgeben. Rückgabe ist der Exitcode aus {@see RunResult}.
+ *
+ * Die Abhängigkeiten nach außen (Laden des CMS, Audit, root-Erkennung, Rückfrage, Vorprüfung) sind Closures, damit der
+ * Ablauf ohne Datenbank prüfbar ist; {@see create()} verdrahtet die echten.
+ */
+final class Application
+{
+    public const HELP = 'help';
+    /** `help plugins`: Befehle aus Plugins (lädt das CMS). */
+    public const PLUGINS_TOPIC = 'plugins';
+
+    /** Befehlsnamen: `bereich:aktion` oder ein einzelnes Wort (`status`, `check`). */
+    public const NAME_PATTERN = '/^[a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)?\z/';
+
+    /** @var array<string, Command> */
+    private array $commands = [];
+
+    private \Closure $audit;
+    private \Closure $isRoot;
+    private \Closure $confirm;
+    private \Closure $preflight;
+    /** CMS in diesem Lauf geladen (früh für Plugin-Befehle oder vor dem Ausführen). */
+    private bool $booted = false;
+    private bool $pluginsLoaded = false;
+    /** @var list<string> Hinweise zu verworfenen Plugin-Befehlen */
+    private array $pluginNotices = [];
+    /** @var list<string> Namen der angenommenen Plugin-Befehle */
+    private array $pluginNames = [];
+
+    /**
+     * @param array<string, Command> $commands
+     * @param ?\Closure(Input): void $boot lädt das CMS, nur vor dem Ausführen eines Befehls
+     * @param ?\Closure(string, string, string, array<string, mixed>, string): void $audit Kategorie, Aktion, Text, Metadaten, Schweregrad
+     * @param ?\Closure(): bool $isRoot
+     * @param ?\Closure(string): ?bool $confirm Rückfrage; null = kein Terminal
+     * @param ?\Closure(string): RunResult $preflight Vorprüfung je Profil
+     * @param ?\Closure(array<string, Command>): mixed $plugins nach dem Laden des CMS: Rückgabe des Filters
+     *        `cms_cli_commands` (4.3.0, W2.5); null = keine Plugin-Befehle
+     */
+    public function __construct(
+        array $commands,
+        private readonly ?\Closure $boot = null,
+        ?\Closure $audit = null,
+        ?\Closure $isRoot = null,
+        ?\Closure $confirm = null,
+        ?\Closure $preflight = null,
+        private readonly ?\Closure $plugins = null
+    ) {
+        foreach ($commands as $name => $command) {
+            $name = (string) $name;
+            if (preg_match(self::NAME_PATTERN, $name) !== 1 || $name === self::HELP || !$command instanceof Command) {
+                throw new \InvalidArgumentException('Ungültiger Konsolenbefehl: ' . $name);
+            }
+            $this->commands[$name] = $command;
+        }
+        ksort($this->commands);
+
+        $this->audit = $audit ?? static function (string $category, string $action, string $message, array $metadata, string $severity): void {
+            AuditLogger::instance()->log($category, $action, $message, 'cli', null, $metadata, $severity);
+        };
+        $this->isRoot = $isRoot ?? self::processIsRoot(...);
+        $this->confirm = $confirm ?? self::terminalConfirm(...);
+        $this->preflight = $preflight ?? static fn (string $profile): RunResult => RunResult::fromPreflight(Preflight::run($profile));
+    }
+
+    /** Konsole mit den Core-Befehlen und echter Anbindung (Laden des CMS, Audit, Vorprüfung). */
+    public static function create(): self
+    {
+        return new self(self::coreCommands(), static function (Input $input): void {
+            if ($input->global('no-plugins') && !defined('CMS_CLI_NO_PLUGINS')) {
+                define('CMS_CLI_NO_PLUGINS', true);
+            }
+            \CMS\Bootstrap::instance();
+        }, plugins: static fn (array $core): mixed => \CMS\Hooks::applyFilters(PluginCommands::FILTER, [], $core));
+    }
+
+    /**
+     * Core-Befehle; sie kommen mit W2.1 bis W2.4 hinzu.
+     *
+     * @return array<string, Command>
+     */
+    public static function coreCommands(): array
+    {
+        return [
+            'status' => new Commands\StatusCommand(),
+            'check' => new Commands\CheckCommand(),
+            'diagnose' => new Commands\DiagnoseCommand(),
+            'maintenance:on' => new Commands\MaintenanceCommand(true),
+            'maintenance:off' => new Commands\MaintenanceCommand(false),
+            'cache:clear' => new Commands\CacheClearCommand(),
+            'cache:opcache-reset' => new Commands\OpcacheResetCommand(),
+            'cron:run' => new Commands\CronRunCommand(),
+            'cron:status' => new Commands\CronStatusCommand(),
+            'queue:status' => new Commands\QueueStatusCommand(),
+            'queue:run' => new Commands\QueueRunCommand(),
+            'queue:release-stale' => new Commands\QueueReleaseStaleCommand(),
+            'schema:status' => new Commands\SchemaStatusCommand(),
+            'schema:update' => new Commands\SchemaUpdateCommand(),
+            'update:check' => new Commands\UpdateCheckCommand(),
+            'update:preflight' => new Commands\UpdatePreflightCommand(),
+            'backup:create' => new Commands\BackupCreateCommand(),
+            'backup:list' => new Commands\BackupListCommand(),
+            'backup:verify' => new Commands\BackupVerifyCommand(),
+            'backup:offsite-retry' => new Commands\BackupOffsiteRetryCommand(),
+            'backup:restore' => new Commands\BackupRestoreCommand(),
+            'search:reindex' => new Commands\SearchReindexCommand(),
+            'sitemap:regenerate' => new Commands\SitemapRegenerateCommand(),
+            'webhooks:deliver' => new Commands\WebhooksDeliverCommand(),
+            'retention:run' => new Commands\RetentionRunCommand(),
+            'user:create' => new Commands\UserCreateCommand(),
+            'user:reset-password' => new Commands\UserResetPasswordCommand(),
+            'user:unlock' => new Commands\UserUnlockCommand(),
+            'user:mfa-reset' => new Commands\UserMfaResetCommand(),
+            'alerts:list' => new Commands\AlertsListCommand(),
+            'alerts:test' => new Commands\AlertsTestCommand(),
+            'alerts:ack' => new Commands\AlertsAckCommand(),
+            'alerts:check' => new Commands\AlertsCheckCommand(),
+            'community:recount' => new Commands\CommunityRecountCommand(),
+        ];
+    }
+
+    /** @return array<string, Command> */
+    public function commands(): array
+    {
+        return $this->commands;
+    }
+
+    /**
+     * @param list<string> $argv vollständige Kommandozeile (`$argv[0]` = Skript)
+     * @param resource|null $stdout
+     * @param resource|null $stderr
+     */
+    public function run(array $argv, $stdout = null, $stderr = null): int
+    {
+        $started = hrtime(true);
+        $this->booted = false;
+        $args = array_values(array_map('strval', array_slice($argv, 1)));
+        $script = 'php ' . (string) ($argv[0] ?? 'cli.php');
+        $out = new Output(Output::modeFromArguments($args), $stdout ?? STDOUT, $stderr ?? STDERR);
+
+        // Plugin-Befehle kennt die Konsole erst nach dem Laden des CMS (Plugins melden sie über cms_cli_commands an).
+        // Geladen wird nur, wenn ein unbekannter Befehl oder `help plugins` es verlangt; Core-Befehle zerlegt und
+        // prüft die Konsole weiter ohne CMS.
+        if ($this->wantsPlugins($args)) {
+            if (($this->isRoot)() && !self::rawGlobal($args, 'allow-root')) {
+                return $this->finish($out, self::firstWord($args), self::rootDenied($script), $started);
+            }
+            $failed = $this->boot(Input::parse([], static fn (): ?array => null));
+            if ($failed !== null) {
+                return $this->finish($out, self::firstWord($args), $failed, $started);
+            }
+            $this->loadPlugins($out);
+        }
+
+        try {
+            $input = Input::parse($args, fn (string $name): ?array => match (true) {
+                $name === self::HELP => [],
+                isset($this->commands[$name]) => $this->commands[$name]->options(),
+                default => null,
+            });
+        } catch (UsageException $e) {
+            $word = self::firstWord($args);
+            // Mit --no-plugins ist ein Plugin-Befehl nicht unbekannt, sondern abgeschaltet (Exit 4 statt 2).
+            if ($e->errorCode === 'unknown_command' && $this->plugins !== null && self::rawGlobal($args, 'no-plugins')
+                && PluginCommands::couldBePlugin($word)) {
+                return $this->finish($out, $word, RunResult::failure(
+                    RunResult::DENIED,
+                    'plugins_disabled',
+                    '„' . $word . '“ ist kein Core-Befehl; Befehle aus Plugins gibt es nur ohne --no-plugins.'
+                ), $started);
+            }
+
+            return $this->finish($out, $word, self::usage($e), $started);
+        }
+
+        if ($input->global('version')) {
+            $text = '365CMS ' . self::cmsVersion() . ' (Schema ' . self::schemaVersion() . ')';
+            if ($out->isJson()) {
+                return $this->finish($out, 'version', RunResult::ok($text, ['version' => self::cmsVersion(), 'schema' => self::schemaVersion()]), $started);
+            }
+            $out->line($text);
+
+            return 0;
+        }
+
+        if ($input->command === '' || $input->command === self::HELP || $input->global('help')) {
+            $topic = $input->command === self::HELP ? (string) $input->argument(0, '') : $input->command;
+
+            return $topic === self::PLUGINS_TOPIC ? $this->pluginHelp($out, $script, $started) : $this->help($out, $topic, $script, $started);
+        }
+
+        $name = $input->command;
+        $command = $this->commands[$name];
+
+        if (($this->isRoot)() && !$input->global('allow-root')) {
+            return $this->finish($out, $name, self::rootDenied($script), $started);
+        }
+
+        try {
+            $this->checkArguments($name, $command, $input);
+            if ($command->destructive() && !$input->global('yes')) {
+                $answer = ($this->confirm)('„' . $name . '“ lässt sich nicht rückgängig machen. Fortfahren? [ja/NEIN] ');
+                if ($answer === null) {
+                    throw new UsageException('confirmation_required', '„' . $name . '“ ist zerstörend und braucht --yes, wenn keine Rückfrage im Terminal möglich ist.');
+                }
+                if ($answer === false) {
+                    throw new UsageException('confirmation_declined', 'Abgebrochen, nichts geändert.');
+                }
+            }
+        } catch (UsageException $e) {
+            return $this->finish($out, $name, self::usage($e), $started);
+        }
+
+        $failed = $this->boot($input);
+        if ($failed !== null) {
+            return $this->finish($out, $name, $failed, $started);
+        }
+
+        $previous = OpsContext::activate(OpsContext::forProcess('cli', $name));
+        try {
+            $result = $this->execute($name, $command, $input, $out);
+            $result = $result->withDuration(self::elapsedMs($started));
+            if ($command->writes() || $command->destructive()) {
+                $this->writeAudit($name, $command, $input, $result);
+            }
+        } finally {
+            OpsContext::restore($previous);
+        }
+
+        return $this->finish($out, $name, $result, $started);
+    }
+
+    /** Lädt das CMS höchstens einmal; null = geladen (oder kein Laden vorgesehen), sonst das Fehlerergebnis. */
+    private function boot(Input $input): ?RunResult
+    {
+        if ($this->boot === null || $this->booted) {
+            return null;
+        }
+        try {
+            ($this->boot)($input);
+        } catch (\Throwable $e) {
+            error_log('365CMS cli: ' . $e::class . ': ' . $e->getMessage());
+
+            return RunResult::failure(RunResult::ERROR, 'bootstrap_failed', 'Das CMS konnte nicht geladen werden (' . $e::class . '): ' . $e->getMessage());
+        }
+        $this->booted = true;
+
+        return null;
+    }
+
+    /**
+     * Plugin-Befehle nur, wenn eine Quelle da ist, `--no-plugins` fehlt und das erste Wort ein möglicher
+     * Plugin-Befehl ist, also kein Core-Befehl und kein Core-Namensraum (oder `help plugins` bzw. `help <plugin-befehl>`).
+     * Die Filter werden je Objekt nur einmal abgefragt.
+     *
+     * @param list<string> $args
+     */
+    private function wantsPlugins(array $args): bool
+    {
+        if ($this->plugins === null || $this->pluginsLoaded || self::rawGlobal($args, 'no-plugins') || self::rawGlobal($args, 'version')) {
+            return false;
+        }
+        $words = self::words($args);
+        $first = $words[0] ?? '';
+        if ($first === self::HELP) {
+            $topic = $words[1] ?? '';
+
+            return $topic === self::PLUGINS_TOPIC || (!isset($this->commands[$topic]) && PluginCommands::couldBePlugin($topic));
+        }
+
+        return !isset($this->commands[$first]) && PluginCommands::couldBePlugin($first);
+    }
+
+    private function loadPlugins(Output $out): void
+    {
+        $this->pluginsLoaded = true;
+        try {
+            $checked = PluginCommands::validate(($this->plugins)($this->commands), $this->commands);
+        } catch (\Throwable $e) {
+            $checked = ['commands' => [], 'rejected' => ['Der Filter ' . PluginCommands::FILTER . ' ist abgebrochen (' . $e::class . '); keine Plugin-Befehle geladen.']];
+        }
+        array_push($this->pluginNotices, ...$checked['rejected']);
+        foreach ($checked['commands'] as $name => $command) {
+            $this->commands[$name] = $command;
+            $this->pluginNames[] = $name;
+        }
+        ksort($this->commands);
+        foreach ($this->pluginNotices as $notice) {
+            $out->notice($notice);
+        }
+        if ($this->pluginNotices !== []) {
+            try {
+                Logger::instance()->withChannel('cli')->warning('Plugin-Befehle verworfen.', ['notices' => $this->pluginNotices]);
+            } catch (\Throwable) {
+            }
+        }
+    }
+
+    /** Liste der Plugin-Befehle (`help plugins`). */
+    private function pluginHelp(Output $out, string $script, int $started): int
+    {
+        $commands = [];
+        foreach ($this->pluginNames as $name) {
+            $commands[$name] = $this->commands[$name]->description();
+        }
+        if ($out->isJson()) {
+            return $this->finish($out, self::HELP, RunResult::ok('', ['plugin_commands' => $commands, 'rejected' => $this->pluginNotices]), $started);
+        }
+        if ($this->plugins === null) {
+            $out->line('Befehle aus Plugins: (nicht verfügbar)');
+
+            return 0;
+        }
+        $out->line('Befehle aus Plugins:');
+        if ($commands === []) {
+            $out->line('  (keine)');
+        }
+        $width = $commands === [] ? 0 : max(array_map('strlen', array_keys($commands)));
+        foreach ($commands as $name => $description) {
+            $out->line('  ' . str_pad($name, $width) . '  ' . $description);
+        }
+        $out->line();
+        $out->line('Hilfe zu einem Befehl: ' . $script . ' help <befehl>');
+
+        return 0;
+    }
+
+    private static function rootDenied(string $script): RunResult
+    {
+        return RunResult::failure(
+            RunResult::DENIED,
+            'root_denied',
+            'Die Konsole läuft nicht als root: Dateien gehörten danach root und wären für PHP nicht mehr schreibbar. '
+            . 'Als Benutzer des Webservers starten (z. B. sudo -u www-data ' . $script . ' …) oder bewusst --allow-root setzen.'
+        );
+    }
+
+    /**
+     * Globale Option in der rohen Kommandozeile (vor `--`), bevor sie zerlegt ist.
+     *
+     * @param list<string> $args
+     */
+    private static function rawGlobal(array $args, string $flag): bool
+    {
+        foreach ($args as $arg) {
+            if ($arg === '--') {
+                return false;
+            }
+            if ($arg === '--' . $flag) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Wörter ohne Optionen (vor `--`), z. B. `['help', 'plugins']`.
+     *
+     * @param list<string> $args
+     * @return list<string>
+     */
+    private static function words(array $args): array
+    {
+        $words = [];
+        foreach ($args as $arg) {
+            if ($arg === '--') {
+                break;
+            }
+            if (!str_starts_with($arg, '-')) {
+                $words[] = $arg;
+            }
+        }
+
+        return $words;
+    }
+
+    private function execute(string $name, Command $command, Input $input, Output $out): RunResult
+    {
+        $warnings = [];
+        $profile = $command->preflightProfile();
+        if ($profile !== null) {
+            $check = ($this->preflight)($profile);
+            if (!$check->succeeded()) {
+                $this->logFailure($name, $check, null);
+
+                return $check;
+            }
+            $warnings = $check->warnings;
+        }
+
+        try {
+            $result = $command->execute($input, $out);
+        } catch (UsageException $e) {
+            return self::usage($e);
+        } catch (\Throwable $e) {
+            $result = RunResult::failure(
+                RunResult::ERROR,
+                'exception',
+                'Der Befehl ist mit einem Fehler abgebrochen (' . $e::class . '). Details stehen in logs/cli-' . date('Y-m-d') . '.log.'
+            );
+            $this->logFailure($name, $result, $e);
+
+            return $result;
+        }
+
+        if (!$result->succeeded()) {
+            $this->logFailure($name, $result, null);
+        }
+        if ($warnings === []) {
+            return $result;
+        }
+
+        return new RunResult($result->status, $result->code, $result->message, $result->data, array_merge($warnings, $result->warnings), $result->durationMs);
+    }
+
+    /** @throws UsageException */
+    private function checkArguments(string $name, Command $command, Input $input): void
+    {
+        $definitions = $command->arguments();
+        $names = array_keys($definitions);
+        $given = $input->arguments();
+        if (count($given) > count($names)) {
+            throw new UsageException('unexpected_argument', 'Zu viele Argumente für „' . $name . '“ (erwartet: ' . (count($names) === 0 ? 'keine' : implode(', ', array_map(static fn (string $n): string => '<' . $n . '>', $names))) . ').');
+        }
+        foreach ($names as $index => $argument) {
+            if (!empty($definitions[$argument]['required']) && !isset($given[$index])) {
+                throw new UsageException('missing_argument', 'Für „' . $name . '“ fehlt das Argument <' . $argument . '>.');
+            }
+        }
+        $options = $input->options();
+        foreach ($command->options() as $option => $definition) {
+            $value = $options[$option] ?? null;
+            if (!empty($definition['required']) && $value !== true && trim((string) $value) === '') {
+                throw new UsageException('missing_value', 'Für „' . $name . '“ fehlt die Option --' . $option
+                    . (isset($definition['description']) ? ' (' . $definition['description'] . ')' : '') . '.');
+            }
+        }
+    }
+
+    private function writeAudit(string $name, Command $command, Input $input, RunResult $result): void
+    {
+        self::recordAudit($name, $command, $input, $result, $this->audit);
+    }
+
+    /**
+     * Genau ein Audit-Eintrag `cli.<befehl>` für einen Lauf; auch für Einstiege außerhalb der Konsole, die ein Alias
+     * eines Befehls sind (`update.php` → `schema:update`). `$extra` ergänzt die Metadaten (z. B. `entry`).
+     *
+     * @param ?\Closure(string, string, string, array<string, mixed>, string): void $audit null = `AuditLogger`
+     * @param array<string, scalar> $extra
+     */
+    public static function recordAudit(string $name, Command $command, Input $input, RunResult $result, ?\Closure $audit = null, array $extra = []): void
+    {
+        $audit ??= static function (string $category, string $action, string $message, array $metadata, string $severity): void {
+            AuditLogger::instance()->log($category, $action, $message, 'cli', null, $metadata, $severity);
+        };
+        $sensitive = [];
+        foreach ($command->options() as $option => $definition) {
+            if (!empty($definition['sensitive'])) {
+                $sensitive[$option] = true;
+            }
+        }
+        $options = [];
+        foreach ($input->options() as $option => $value) {
+            $options[$option] = isset($sensitive[$option]) ? Redactor::REMOVED : Redactor::redact($value, $option);
+        }
+
+        $metadata = [
+            'command' => $name,
+            'options' => $options,
+            'arguments' => array_map(Redactor::redactText(...), $input->arguments()),
+            'status' => $result->status,
+            'code' => $result->code,
+            'exit_code' => $result->exitCode(),
+            'duration_ms' => $result->durationMs,
+        ] + $extra + ($command instanceof AbstractCommand ? $command->auditMetadata($result) : []);
+        $severity = $command->destructive() || !$result->succeeded() ? 'warning' : 'info';
+        $message = 'Konsole: ' . $name . ($result->succeeded() ? ' ausgeführt.' : ' fehlgeschlagen (' . $result->code . ').');
+
+        try {
+            $audit($command->auditCategory(), 'cli.' . $name, $message, $metadata, $severity);
+        } catch (\Throwable $e) {
+            // Ein fehlendes Audit ändert das Ergebnis nicht, wird aber protokolliert.
+            error_log('365CMS cli: Audit für ' . $name . ' fehlgeschlagen: ' . $e::class);
+        }
+    }
+
+    private function logFailure(string $name, RunResult $result, ?\Throwable $e): void
+    {
+        $context = ['command' => $name, 'status' => $result->status, 'code' => $result->code, 'exit_code' => $result->exitCode()];
+        if ($e !== null) {
+            $context['exception_class'] = $e::class;
+            $context['detail'] = Redactor::redactText(substr($e->getMessage(), 0, 500));
+            $context['file'] = basename($e->getFile()) . ':' . $e->getLine();
+        }
+        try {
+            Logger::instance()->withChannel('cli')->error('Konsolenbefehl fehlgeschlagen.', $context);
+        } catch (\Throwable) {
+            error_log('365CMS cli: ' . $name . ' fehlgeschlagen (' . $result->code . ').');
+        }
+    }
+
+    private function help(Output $out, string $topic, string $script, int $started): int
+    {
+        if ($topic !== '' && $topic !== self::HELP) {
+            $command = $this->commands[$topic] ?? null;
+            if ($command === null) {
+                return $this->finish($out, self::HELP, RunResult::failure(RunResult::USAGE, 'unknown_command', 'Unbekannter Befehl „' . $topic . '“.'), $started);
+            }
+
+            return $this->commandHelp($out, $topic, $command, $script, $started);
+        }
+
+        $commands = [];
+        foreach ($this->commands as $name => $command) {
+            $commands[$name] = $command->description();
+        }
+        if ($out->isJson()) {
+            return $this->finish($out, self::HELP, RunResult::ok('', ['commands' => $commands, 'global_options' => Input::GLOBAL_FLAGS]), $started);
+        }
+
+        $out->line('365CMS ' . self::cmsVersion() . ' – Konsole');
+        $out->line();
+        $out->line('Aufruf: ' . $script . ' <befehl> [argumente] [optionen]');
+        $out->line();
+        $out->line('Befehle:');
+        if ($commands === []) {
+            $out->line('  (keine)');
+        }
+        $width = $commands === [] ? 0 : max(array_map('strlen', array_keys($commands)));
+        foreach ($commands as $name => $description) {
+            $out->line('  ' . str_pad($name, $width) . '  ' . $description);
+        }
+        $out->line();
+        $out->line('Globale Optionen:');
+        foreach (Input::GLOBAL_FLAGS as $flag => $description) {
+            $out->line('  ' . str_pad('--' . $flag, 14) . '  ' . $description);
+        }
+        $out->line();
+        $out->line('Hilfe zu einem Befehl: ' . $script . ' help <befehl>');
+        if ($this->plugins !== null) {
+            $out->line('Befehle aus Plugins: ' . $script . ' help ' . self::PLUGINS_TOPIC . ' (lädt das CMS)');
+        }
+
+        return 0;
+    }
+
+    private function commandHelp(Output $out, string $name, Command $command, string $script, int $started): int
+    {
+        $kind = $command->destructive() ? 'zerstörend' : ($command->writes() ? 'schreibend' : 'lesend');
+        $usage = $name;
+        foreach ($command->arguments() as $argument => $definition) {
+            $usage .= !empty($definition['required']) ? ' <' . $argument . '>' : ' [<' . $argument . '>]';
+        }
+        foreach ($command->options() as $option => $definition) {
+            $usage .= ' ' . (!empty($definition['required']) ? '' : '[') . '--' . $option . (!empty($definition['value']) ? '=<' . (isset($definition['choices']) ? implode('|', $definition['choices']) : 'wert') . '>' : '') . (!empty($definition['required']) ? '' : ']');
+        }
+
+        if ($out->isJson()) {
+            return $this->finish($out, self::HELP, RunResult::ok('', [
+                'command' => $name,
+                'description' => $command->description(),
+                'kind' => $kind,
+                'usage' => $usage,
+                'arguments' => $command->arguments(),
+                'options' => $command->options(),
+            ]), $started);
+        }
+
+        $out->line($name . ' – ' . $command->description());
+        $out->line();
+        $out->line('Aufruf: ' . $script . ' ' . $usage);
+        $out->line('Art: ' . $kind . ($command->destructive() ? ' (Bestätigung im Terminal oder mit --yes)' : ''));
+        if ($command->arguments() !== []) {
+            $out->line();
+            $out->line('Argumente:');
+            foreach ($command->arguments() as $argument => $definition) {
+                $out->line('  <' . $argument . '>  ' . ($definition['description'] ?? '') . (!empty($definition['required']) ? ' (Pflicht)' : ''));
+            }
+        }
+        if ($command->options() !== []) {
+            $out->line();
+            $out->line('Optionen:');
+            foreach ($command->options() as $option => $definition) {
+                $out->line('  --' . $option . (!empty($definition['value']) ? '=<wert>' : '') . '  ' . ($definition['description'] ?? '')
+                    . (isset($definition['choices']) ? ' (' . implode(', ', $definition['choices']) . ')' : '') . (!empty($definition['required']) ? ' (Pflicht)' : ''));
+            }
+        }
+        $out->line();
+        $out->line('Globale Optionen: --' . implode(', --', array_keys(Input::GLOBAL_FLAGS)));
+
+        return 0;
+    }
+
+    private function finish(Output $out, string $command, RunResult $result, int $started): int
+    {
+        if ($result->durationMs === 0) {
+            $result = $result->withDuration(self::elapsedMs($started));
+        }
+        $out->result($command, $result, self::cmsVersion(), self::schemaVersion());
+
+        return $result->exitCode();
+    }
+
+    private static function usage(UsageException $e): RunResult
+    {
+        return RunResult::failure(RunResult::USAGE, $e->errorCode, $e->getMessage());
+    }
+
+    /** @param list<string> $args */
+    private static function firstWord(array $args): string
+    {
+        foreach ($args as $arg) {
+            if ($arg === '--') {
+                break;
+            }
+            if (!str_starts_with($arg, '-') && preg_match(self::NAME_PATTERN, $arg) === 1) {
+                return $arg;
+            }
+        }
+
+        return '';
+    }
+
+    private static function elapsedMs(int $started): int
+    {
+        return max(0, (int) round((hrtime(true) - $started) / 1_000_000));
+    }
+
+    public static function cmsVersion(): string
+    {
+        return defined('CMS_VERSION') ? (string) CMS_VERSION : Version::CURRENT;
+    }
+
+    public static function schemaVersion(): string
+    {
+        return SchemaManager::SCHEMA_VERSION;
+    }
+
+    /** Läuft der Prozess als root (effektive Benutzerkennung 0)? Ohne POSIX-Erweiterung: nein. */
+    public static function processIsRoot(): bool
+    {
+        return function_exists('posix_geteuid') && posix_geteuid() === 0;
+    }
+
+    /** Rückfrage im Terminal; null, wenn STDIN kein Terminal ist. */
+    public static function terminalConfirm(string $question): ?bool
+    {
+        if (!defined('STDIN') || !function_exists('stream_isatty') || !@stream_isatty(STDIN)) {
+            return null;
+        }
+        fwrite(STDERR, $question);
+        $line = fgets(STDIN);
+
+        return $line !== false && in_array(strtolower(trim($line)), ['j', 'ja', 'y', 'yes'], true);
+    }
+}

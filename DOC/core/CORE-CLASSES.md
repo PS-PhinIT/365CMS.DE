@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Klassenübersicht
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Schema:** v27 | **Status:** Stable
+> **Stand:** 2026-12-14 | **Version:** 4.3.0 | **Schema:** v28 | **Status:** Stable
 
 ## English (summary)
 
@@ -17,7 +17,7 @@ Inventory of the classes directly under `CMS/core/` and the implemented Communit
 | `Router` | `core/Router.php` | URI-Auflösung, Routenregister, Dispatch, Redirect, 404, Inhaltsaufbereitung | `addRoute()`, `dispatch()`, `redirect()`, `render404()`, `renderError()`, `getRequestLocale()`, `prepareRenderableContent()`, `streamContentAsPdf()`, ruft `dispatch()` die private Konto-Weiche `enforceAccountGates()` (abgelaufenes Passwort, MFA-Zwang) vor dem CSRF-Block auf und nimmt `/payments/webhook/` vom CSRF-Schutz aus |
 | `Hooks` | `core/Hooks.php` | Actions/Filter | siehe [HOOKS-REFERENCE.md](HOOKS-REFERENCE.md) |
 | `Database` | `core/Database.php` | PDO-Wrapper | siehe [DATABASE-SCHEMA.md](DATABASE-SCHEMA.md) |
-| `SchemaManager` | `core/SchemaManager.php` | Basisschema `v27` (118 Tabellendefinitionen; 28 Community-Tabellen mit 284 Spalten und 65 Nicht-Primär-Indizes), `FEATURE_TABLES_V26`, `FEATURE_TABLES_V27`, Integritätskonstanten und `ensureFeatureSchema()` | `getSchemaQueries()`, `createTables()`, `getFlagFile()`, `clearFlag()` |
+| `SchemaManager` | `core/SchemaManager.php` | Basisschema `v28` (119 Tabellendefinitionen; 28 Community-Tabellen mit 284 Spalten und 65 Nicht-Primär-Indizes seit `v27`, `alert_state` seit `v28`), `FEATURE_TABLES_V26`, `FEATURE_TABLES_V27`, `FEATURE_TABLES_V28`, Integritätskonstanten und `ensureFeatureSchema()` | `getSchemaQueries()`, `createTables()`, `getFlagFile()`, `clearFlag()` |
 | `MigrationManager` | `core/MigrationManager.php` | Migrationen je Schemaversion | `run()`, `repairTables()` |
 | `DatabaseUpdateRunner` | `core/DatabaseUpdateRunner.php` | manuelles DB-Update | `getStatus()`, `run()` |
 | `CacheManager` | `core/CacheManager.php` | Datei-/APCu-Cache (PSR-16-ähnlich), HTTP-Cache-Header | `get()`, `set()`, `delete()`, `clear()`, `clearAll()`, `getStatus()`, `sendResponseHeaders()`, `sendConditionalHeaders()` |
@@ -26,7 +26,7 @@ Inventory of the classes directly under `CMS/core/` and the implemented Communit
 | `Debug` | `core/Debug.php` | Checkpoints und Query-Telemetrie bei `CMS_DEBUG` | `checkpoint()`, `query()` |
 | `Json` | `core/Json.php` | sichere JSON-Hilfen | `decodeArray()` u. a. |
 | `Slug` | `core/Slug.php` | gemeinsame URL-Slug-Erzeugung für Beiträge, Kategorien, Tags, Seiten und Community: `ä/ö/ü/ß` → `ae/oe/ue/ss`; `ł, ø, æ, œ, þ, đ, ð, ı` werden explizit transliteriert; zusammengesetzte oder zerlegte Akzente werden normalisiert bzw. über die lokale Akzenttabelle entfernt. Anschließend bleiben nur `[a-z0-9-]`, Bindestriche werden zusammengefasst/getrimmt und optional auf eine ASCII-Länge gekürzt. Nicht transliterierbare Schriften können einen leeren Slug ergeben. | `fromText()`, `transliterate()` |
-| `Version` | `core/Version.php` | `CURRENT = '4.2.24'`, `RELEASE_DATE = '2026-12-13'`, `STATUS = 'stable'` | `current()`, `releaseDate()` |
+| `Version` | `core/Version.php` | `CURRENT = '4.3.0'`, `RELEASE_DATE = '2026-12-14'`, `STATUS = 'stable'` | `current()`, `releaseDate()` |
 | `VendorRegistry` | `core/VendorRegistry.php` | Inventar und Laden gebündelter Bibliotheken | `loadAssetsAutoloader()`, `loadPackage()`, `getDiagnostics()` |
 | `WP_Error` | `core/WP_Error.php` | WordPress-kompatibles Fehlerobjekt | `get_error_code()`, `get_error_message()`, `get_error_data()`, `add()` |
 | `Api` | `core/Api.php` | generische JSON-API (Rate-Limit, `pages`, `users`) | `handleRequest()` |
@@ -98,10 +98,39 @@ Inventory of the classes directly under `CMS/core/` and the implemented Communit
 | `Http\SessionLock` | `withoutLock()` gibt die Sperre der Session-Datei für langsame, nur lesende Arbeit frei (Monitoring, Update-Prüfung); der Callback darf `$_SESSION` nicht ändern |
 | `Contracts\CacheInterface`, `DatabaseInterface`, `LoggerInterface` | Schnittstellen für Cache, Datenbank, Logger |
 
+### Betrieb (seit 4.3.0)
+
+| Klasse | Aufgabe |
+|---|---|
+| `Ops\JobLock` | Benannte Sperre für Cron, Konsole und Admin: `acquire($name, $ttlSeconds, $source)` liefert die Sperre oder `null`, wenn ein anderer Prozess sie hält; `holder($name)` zeigt Quelle, PID, Host, Startzeit und `overdue`. Technik: `flock` auf `cache/locks/<name>.lock` (oder `CMS_LOCK_PATH`). Die Sperre endet mit `release()`, dem Objekt oder dem Prozess; der Ablauf (`ttlSeconds`) bricht sie nie, er markiert nur überfällige Läufe. Die 4.2-Dateien `cache/.cron-run.lock`, `.cron-mail.lock` und `.update-install.lock` werden für den Übergang mitgeprüft und mitgehalten. Namen: `a-z`, `0-9`, Bindestrich. Belegte Namen im Core: `cron`, `mail-queue` (Cron und Admin-Knopf), `schema` (`DatabaseUpdateRunner`), `backup` (Erstellung, Wiederherstellung, Offsite-Nachholen), `retention`, `update-install`. `busyMessage($name, $was)` liefert „<was> läuft bereits seit <Zeit>.“ für Meldungen. Die Sperre gilt je Dateibeschreibung: Wer sie hält, darf innen kein zweites `acquire()` auf denselben Namen aufrufen |
+| `Ops\Preflight` | Gemeinsame Vorprüfung für Admin, Konsole und Cron (4.3.0): `run($profil)` mit den Profilen `status`, `general`, `update`, `schema`, `backup` prüft je nach Profil PHP-Version, Datenbank, Erweiterungen, freien Speicher (unter 1 GB blockiert, unter 2 GB Hinweis), Schreibrechte, Schema-Stand, Update-Sperre, Wartungsmodus, letzte Sicherung und Signaturprüfung. `component($typ, $paket, $sperrgründe)` prüft ein Core-, Plugin- oder Theme-Paket. Die Update-Seite und `UpdateService::getSystemRequirements()` nutzen dieselben Prüfungen |
+| `Ops\PreflightReport` | Ergebnis von `Preflight::run()`: Zeilen mit `key`, `label`, `current`, `required`, `status` (`ok`, `info`, `warning`, `blocked`), `instruction`, `code` (z. B. `disk_low`, `extension_missing`, `update_in_progress`); `blocked()`, `blockingMessages()`, `warnings()`, `codes()`, `toArray()`. `info` erscheint nur auf der Update-Seite, nicht in der Warnzentrale |
+| `Ops\RunResult` | Einheitliches Laufergebnis (4.3.0): `status` (`ok`, `error`, `usage`, `blocked`, `denied`, `busy`), `code`, `message`, `data`, `warnings`, `durationMs`; `exitCode()` 0/1/2/3/4/75; `fromLegacy()` übersetzt `['success' => …, 'error_code' => …]` aus Cron, Datenbank-Update und Backup (`lock_active` und `maintenance` → `busy`); `fromPreflight()`; `toArray()` gibt Daten nur redigiert heraus |
+| `Ops\Redactor` | Entfernt Zugangsdaten und Personenbezug (4.3.0): Schlüssel wie im Logger plus `email`, `ip`, `user_agent`, `iban`, `phone`, `recipient`, `dsn`; in Texten Bearer-Token, PEM-Blöcke, JWT, Zugangsdaten in URLs, `password=…`, E-Mail- und IP-Adressen; Objekte und Ausnahmen nur als Klassenname. Ersatz: `[entfernt]` |
+| `Ops\OpsContext` | Herkunft eines Laufs (4.3.0): Quelle `cli`, `cron`, `admin` oder `web`, OS-Benutzer, Befehl. `activate()`/`restore()` für die Dauer eines Laufs; solange einer aktiv ist, ergänzt `AuditLogger::log()` die Metadaten um `source`, `os_user`, `command` (Werte des Aufrufers haben Vorrang). Der Cron-Lauf setzt `cron` |
+| `Ops\JobLockException` | Sperrverzeichnis oder -datei nicht anlegbar (`path()`); der Cron meldet das als `lock_unavailable`, nicht als „läuft bereits“ |
+
+### Konsole (seit 4.3.0)
+
+Einstieg `CMS/cli.php`; Aufruf, Exitcodes, JSON-Ausgabe und Audit in [CLI.md](CLI.md).
+
+| Klasse | Aufgabe |
+|---|---|
+| `Cli\Application` | Registriert die Befehle, zerlegt die Kommandozeile, beantwortet `help` und `--version` ohne CMS, sperrt den Lauf als root ohne `--allow-root`, fragt vor zerstörenden Befehlen nach, startet das CMS, nimmt Plugin-Befehle aus dem Filter `cms_cli_commands` auf (nur bei einem möglichen Plugin-Befehl oder `help plugins`, nach der root-Sperre; nicht mit `--no-plugins`), setzt den `OpsContext` `cli`, führt die Vorprüfung des Befehls aus, schreibt den Audit-Eintrag `cli.<befehl>` und gibt das Ergebnis aus. `run($argv)` liefert den Exitcode |
+| `Cli\Command` | Schnittstelle eines Befehls: `description()`, `options()`, `arguments()`, `writes()`, `destructive()`, `auditCategory()`, `preflightProfile()`, `execute(Input, Output): RunResult` |
+| `Cli\AbstractCommand` | Standardwerte für `Command`: ohne Optionen und Argumente, lesend, Kategorie `system`, ohne Vorprüfung, ohne zusätzliche Audit-Metadaten (`auditMetadata()`); dazu `MAX_SECONDS`/`maxSeconds()` für `--max-seconds` und die Warnung `BUDGET_EXHAUSTED` |
+| `Cli\Input` | Zerlegte Kommandozeile: `option()`, `flag()`, `has()`, `argument()`, `arguments()`, `global()`; globale Schalter in `GLOBAL_FLAGS` |
+| `Cli\Output` | Ausgabe als Text, JSON oder still: `line()` (STDOUT, nur Text), `progress()` (STDERR), `notice()` (`Hinweis: …` auf STDERR, auch bei `--json`, nicht bei `--quiet`), `error()`, `result()` mit dem JSON-Rahmen |
+| `Cli\PluginCommands` | `validate($rückgabe, $vorhanden)`: prüft die Rückgabe des Filters `cms_cli_commands` (Name `<namensraum>:<aktion>`, kein Namensraum aus `RESERVED_NAMESPACES`, keine Kollision, Wert ist `Command`) und liefert angenommene Befehle und Hinweise; `couldBePlugin($name)` entscheidet, ob die Konsole für einen unbekannten Namen Plugins lädt |
+| `Cli\Commands\*` | Core-Befehle (`StatusCommand`, `CheckCommand`, `DiagnoseCommand`, `MaintenanceCommand`, `CacheClearCommand`, `OpcacheResetCommand`, `CronRunCommand`, `CronStatusCommand`, `QueueStatusCommand`, `QueueRunCommand`, `QueueReleaseStaleCommand`, `SchemaStatusCommand`, `SchemaUpdateCommand`, `UpdateCheckCommand`, `UpdatePreflightCommand`, `BackupCreateCommand`, `BackupListCommand`, `BackupVerifyCommand`, `BackupOffsiteRetryCommand`, `BackupRestoreCommand`, `SearchReindexCommand`, `SitemapRegenerateCommand`, `WebhooksDeliverCommand`, `RetentionRunCommand`, `UserCreateCommand`, `UserResetPasswordCommand`, `UserUnlockCommand`, `UserMfaResetCommand`; `UserLookup` findet das Konto zu `--user`); registriert in `Application::coreCommands()`. `Application::recordAudit()` schreibt den Eintrag `cli.<befehl>` auch für Einstiege, die ein Alias sind (`update.php`) |
+| `Cli\SecretInput` | `read()`: Passwort für `--password-stdin`, eine Zeile von STDIN (höchstens 4096 Bytes), im Terminal zweimal ohne Echo; leer → `missing_value`, abweichend → `password_mismatch` |
+| `Services\Security\LoginLockoutService` | `clear($userId, $username, $email, $scopes)`: Fehlversuche genau eines Kontos aus `login_attempts` entfernen (`login`: je Konto und mit Benutzername oder Adresse, `mfa`: zweiter Faktor); für `user:unlock` und `user:mfa-reset`, getrennt von `Auth`, damit der Passwort-Login den MFA-Zähler nie zurücksetzt |
+| `Cli\UsageException` | Benutzungsfehler mit festem Code (`errorCode`), z. B. `unknown_command`, `invalid_option`, `missing_argument`, `confirmation_required`; endet mit Exit 2 |
+
 ### Hilfsfunktionen (`CMS/includes/`)
 
 `functions.php` lädt `includes/functions/*.php`: `admin-menu.php` (Admin-Menü-API), `escaping.php` (Escaping-Helfer), `mail.php`, `options-runtime.php` (Optionen, `cms_post_publication_where()`, CSP-Vorbereitung), `plugin-public-i18n.php`, `redirects-auth.php` (`current_user_can()`, Redirect-Helfer), `roles.php` (Rollen/Capabilities), `translation.php`, `wordpress-compat.php` (`add_action`, `get_option`, `esc_html` …). `subscription-helpers.php` enthält Abo-Helfer.
 
 ### Verwandte Dokumente
 
-[SERVICES.md](SERVICES.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [STRUCTURE.md](STRUCTURE.md)
+[SERVICES.md](SERVICES.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [STRUCTURE.md](STRUCTURE.md) · [CLI.md](CLI.md)

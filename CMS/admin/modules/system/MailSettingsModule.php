@@ -8,6 +8,8 @@ if (!defined('ABSPATH')) {
 use CMS\AuditLogger;
 use CMS\Auth;
 use CMS\Logger;
+use CMS\Ops\JobLock;
+use CMS\Ops\JobLockException;
 use CMS\Services\AzureMailTokenProvider;
 use CMS\Services\GraphApiService;
 use CMS\Services\MailLogService;
@@ -409,10 +411,23 @@ class MailSettingsModule
         }
 
         $limit = max(1, min(100, (int) ($post['queue_run_limit'] ?? 0)));
+
+        // 4.3.0: Dieselbe Sperre `mail-queue` wie Cron und Konsole; in 4.2 lief der Admin-Lauf ohne Sperre parallel.
+        try {
+            $lock = JobLock::acquire('mail-queue', 900, 'admin:manual');
+        } catch (JobLockException $e) {
+            return $this->failResult('mail.queue.run_failed', 'Die Sperrdatei der Mail-Queue konnte nicht angelegt werden.', $e);
+        }
+        if ($lock === null) {
+            return $this->errorResult(JobLock::busyMessage('mail-queue', 'Die Mail-Queue-Verarbeitung'), ['error_code' => 'lock_active']);
+        }
+
         try {
             $result = $this->mailQueue->processDueJobs($limit > 0 ? $limit : null, 'admin-manual', true);
         } catch (\Throwable $e) {
             return $this->failResult('mail.queue.run_failed', 'Mail-Queue-Lauf konnte nicht gestartet werden.', $e);
+        } finally {
+            $lock->release();
         }
 
         $result = $this->sanitizeActionResponse($result, ['processed', 'sent', 'failed']);

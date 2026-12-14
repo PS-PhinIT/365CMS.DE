@@ -1,0 +1,380 @@
+# 365CMS Projektdokumentation | Core: Konsole (`cli.php`)
+
+> **Stand:** 2026-12-14 | **Version:** 4.3.0 | **Status:** Stable
+
+## English (summary)
+
+`CMS/cli.php` is the command-line entry point of 365CMS (since 4.3.0). It runs only under the PHP CLI SAPI: a web request gets an empty 404 before any configuration is loaded, and `.htaccess` plus the nginx example block the file as well. Every command returns a run result with a stable exit code (0 ok, 1 error, 2 usage, 3 blocked, 4 denied, 75 busy). `--json` prints exactly one JSON object on STDOUT. The console refuses to run as root unless `--allow-root` is given, asks before destructive commands (or accepts `--yes`), and writes one audit entry `cli.<command>` for every writing or destructive command. While a core update is running, it ends with exit code 75 before loading the core. Commands: `status`, `check`, `diagnose`, `maintenance:on|off`, `cache:clear`, `cache:opcache-reset`, `cron:run`, `cron:status`, `queue:status`, `queue:run`, `queue:release-stale`, `schema:status`, `schema:update`, `update:check`, `update:preflight`, `backup:create`, `backup:list`, `backup:verify`, `backup:offsite-retry`, `backup:restore`, `search:reindex`, `sitemap:regenerate`, `webhooks:deliver`, `retention:run`, `user:create`, `user:reset-password`, `user:unlock`, `user:mfa-reset`, `alerts:list`, `alerts:test`, `alerts:ack`, `alerts:check`, `community:recount`. Passwords are never accepted as arguments: `--password-stdin` reads one line from STDIN. `php update.php` on the command line is an alias of `schema:status`/`schema:update` with unchanged output. After the files of a manual update are replaced, the first process that opens the database already creates missing tables and runs the migrations; `schema:status` then reports only the pending version, and `schema:update --backup` backs up the database and records the new version. Plugins add commands through the filter `cms_cli_commands` (`<namespace>:<action>`, own namespace only: core namespaces and core command names are rejected with a notice on STDERR); `php cli.php help plugins` lists them. The console loads the CMS for plugin commands only when the first word could be one, after the root check; `--no-plugins` turns them off (exit 4, `plugins_disabled`). Plugin commands go through the same checks, confirmation, preflight and audit as core commands.
+
+## Deutsch
+
+### Aufruf
+
+```bash
+php CMS/cli.php <befehl> [argumente] [--option=wert] [--json] [--quiet] [--yes] [--no-plugins] [--allow-root]
+```
+
+```bash
+php CMS/cli.php help [befehl]
+php CMS/cli.php help plugins
+```
+
+- Die Konsole läuft nur unter der PHP-CLI. Ein Aufruf über den Webserver erhält 404 ohne Inhalt, noch bevor die Konfiguration geladen wird. Zusätzlich sperren `.htaccess` und das nginx-Beispiel in [../INSTALLATION.md](../INSTALLATION.md) die Datei (403).
+- Das Arbeitsverzeichnis ist beliebig; Pfade gelten relativ zur Installation.
+- Die Konsole lädt `config.php` wie `cron.php`. Fehlt `config/app.php`, endet sie mit einer Meldung auf STDERR und Exit 1, statt zum Installer umzuleiten.
+- `help` und `--version` laden das CMS nicht. Sie funktionieren deshalb auch ohne Datenbank. Ausnahme: `help plugins` und die Hilfe zu einem Plugin-Befehl, denn Plugins melden ihre Befehle erst beim Laden an.
+
+### Globale Optionen
+
+| Option | Wirkung |
+|---|---|
+| `--json` | genau ein JSON-Objekt auf STDOUT; Fortschritt und Hinweise nur auf STDERR |
+| `--quiet` | keine Ausgabe bei Erfolg; Fehler weiter auf STDERR |
+| `--yes` | bestätigt zerstörende Befehle ohne Rückfrage |
+| `--no-plugins` | lädt keine Plugins (Konstante `CMS_CLI_NO_PLUGINS`); Befehle aus Plugins stehen dann nicht zur Verfügung |
+| `--allow-root` | erlaubt den Lauf als root |
+| `--help`, `-h` | Hilfe zum Befehl |
+| `--version` | `365CMS <Version> (Schema <v>)` |
+
+Regeln für die Kommandozeile:
+
+- Vor dem Befehl stehen nur globale Optionen. Optionen eines Befehls folgen ihm.
+- Optionen werden als `--name=wert` oder `--name wert` angenommen. Ein Wert darf mit einem Bindestrich beginnen (`--limit -5`), aber nicht mit `--`.
+- Die einzige Kurzform ist `-h`.
+- `--` beendet die Optionen; alles danach ist Argument.
+- Unbekannte Optionen, ein Wert an einer Option ohne Wert, ein fehlender Wert und ein Wert außerhalb der erlaubten Auswahl sind Benutzungsfehler.
+- Stehen `--json` und `--quiet` zusammen, gilt `--json`.
+
+### Exitcodes
+
+| Code | `status` | Bedeutung |
+|---|---|---|
+| 0 | `ok` | erfolgreich, auch mit Warnungen |
+| 1 | `error` | Ausführung fehlgeschlagen |
+| 2 | `usage` | unbekannter Befehl, falsche Option, fehlendes Argument, fehlende oder abgelehnte Bestätigung |
+| 3 | `blocked` | die Vorprüfung verweigert den Lauf (Speicher, Erweiterung, Schema, Wartung) |
+| 4 | `denied` | Lauf als root ohne `--allow-root`, Plugin-Befehl mit `--no-plugins` |
+| 75 | `busy` | Sperre belegt oder Core-Update läuft; später erneut versuchen (wie `cron.php`) |
+
+### Fehlercodes des Rahmens
+
+| Code | Status | Auslöser |
+|---|---|---|
+| `unknown_command` | `usage` | Befehl nicht vorhanden |
+| `invalid_option` | `usage` | unbekannte Option oder Option eines Befehls vor dem Befehl |
+| `invalid_value` | `usage` | Wert an einer Option ohne Wert oder außerhalb der erlaubten Auswahl |
+| `missing_value` | `usage` | Option ohne den nötigen Wert, fehlende Pflichtoption, leere Eingabe bei `--password-stdin` |
+| `missing_argument`, `unexpected_argument` | `usage` | Pflichtargument fehlt bzw. zu viele Argumente |
+| `confirmation_required` | `usage` | zerstörender Befehl ohne Terminal und ohne `--yes` |
+| `confirmation_declined` | `usage` | Rückfrage im Terminal verneint |
+| `root_denied` | `denied` | Lauf als root ohne `--allow-root` |
+| `plugins_disabled` | `denied` | möglicher Plugin-Befehl (eigener Namensraum) mit `--no-plugins` |
+| `update_in_progress` | `busy` | Core-Update läuft (`cache/.update.lock`) |
+| `bootstrap_failed` | `error` | das CMS ließ sich nicht starten |
+| `exception` | `error` | der Befehl hat eine Ausnahme geworfen |
+
+Die Codes sind stabil. Neue Codes kommen hinzu, bestehende werden nicht umbenannt.
+
+### JSON-Ausgabe
+
+```json
+{
+  "command": "status",
+  "status": "ok",
+  "exit_code": 0,
+  "message": "…",
+  "data": {},
+  "warnings": [],
+  "errors": [],
+  "duration_ms": 12,
+  "cms_version": "4.3.0",
+  "schema_version": "v27"
+}
+```
+
+- `errors` enthält Objekte `{"code": "…", "message": "…"}`.
+- `data` ist immer ein Objekt, auch wenn es leer ist.
+- `message`, `warnings` und alle Werte in `data` laufen durch `Ops\Redactor`: Zugangsdaten, Tokens, E-Mail- und IP-Adressen erscheinen als `[entfernt]`. Das gilt auch im Textmodus.
+- Bei einem laufenden Core-Update antwortet `cli.php`, ohne das CMS zu laden. Der Rahmen enthält dann nur `command` (leer), `status`, `exit_code`, `message`, `data`, `warnings`, `errors` und `duration_ms`, aber keine Versionsfelder.
+- Felder werden nur ergänzt, nie umbenannt.
+
+Im Textmodus stehen Meldung und Daten auf STDOUT (`schlüssel: wert`), Warnungen als „Warnung: …“ und Fehler als „Fehler (code): …“ auf STDERR.
+
+### Ablauf eines Befehls
+
+1. `cli.php` prüft die SAPI und die Update-Sperre `cache/.update.lock` (gleiche Regel wie `cron.php`: höchstens eine Stunde gültig). Erst danach lädt es Konfiguration und Autoloader.
+2. Ist das erste Wort kein Core-Befehl, aber ein möglicher Plugin-Befehl (`<namensraum>:<aktion>` außerhalb der Core-Namensräume), oder heißt der Aufruf `help plugins`, prüft die Konsole zuerst die root-Sperre (Schritt 4), startet dann das CMS und fragt den Filter `cms_cli_commands` ab (siehe [Erweiterung durch Plugins](#erweiterung-durch-plugins)). Mit `--no-plugins` entfällt das.
+3. Die Kommandozeile wird zerlegt; `--version` und die Hilfe werden ohne CMS beantwortet.
+4. Läuft der Prozess als root und fehlt `--allow-root`, endet der Lauf mit Exit 4. Grund: Dateien, die der Befehl anlegt, gehörten sonst root und wären für PHP-FPM nicht beschreibbar. Die Hilfe ist auch als root erlaubt.
+5. Pflichtargumente und Pflichtoptionen werden geprüft.
+6. Zerstörende Befehle fragen im Terminal nach (bestätigt mit „ja“, „j“, „yes“ oder „y“). Ohne Terminal und ohne `--yes` endet der Lauf mit `confirmation_required`.
+7. Das CMS startet (`Bootstrap`), falls es nicht schon für Plugin-Befehle gestartet ist. Mit `--no-plugins` lädt der `PluginManager` keine Plugins.
+8. Für die Dauer des Befehls ist der `OpsContext` `cli` aktiv. Audit-Einträge, die der Befehl selbst schreibt, erhalten so `source`, `os_user` und `command`.
+9. Verlangt der Befehl eine Vorprüfung, läuft `Ops\Preflight` mit dessen Profil. Blockiert sie, endet der Lauf mit Exit 3, ohne dass der Befehl ausgeführt wird.
+10. Wirft der Befehl eine Ausnahme, gibt die Konsole nur den Klassennamen aus. Die redigierte Meldung steht im Log-Kanal `cli` (`logs/cli-JJJJ-MM-TT.log`). Dort landen auch alle anderen Fehlschläge.
+
+### Audit
+
+Jeder schreibende oder zerstörende Befehl, der gestartet wurde, schreibt genau einen Eintrag über `AuditLogger`, auch wenn er fehlschlägt, die Vorprüfung ihn blockiert oder er selbst einen Benutzungsfehler meldet (etwa eine unbekannte Rolle). Benutzungsfehler vor dem Start (Optionen, Argumente, Bestätigung), die root-Sperre und ein gescheiterter Start des CMS erzeugen keinen Eintrag:
+
+| Feld | Wert |
+|---|---|
+| Kategorie | vom Befehl festgelegt (Standard `system`) |
+| Aktion | `cli.<befehl>`, z. B. `cli.cache:clear` |
+| Schweregrad | `info`; `warning` bei zerstörenden Befehlen und bei Fehlschlägen |
+| Benutzer | leer (kein Web-Konto) |
+| Metadaten | `source` (`cli`), `os_user`, `command`, `options`, `arguments`, `status`, `code`, `exit_code`, `duration_ms`; dazu, was der Befehl über `auditMetadata()` ergänzt (bei `user:*` `target_user_id`) |
+
+Werte sensibler Optionen stehen als `[entfernt]` im Eintrag, alle übrigen Werte laufen durch `Ops\Redactor`. Lesende Befehle schreiben keinen Audit-Eintrag.
+
+### Befehle
+
+`php CMS/cli.php help` listet die vorhandenen Befehle, `php CMS/cli.php help <befehl>` zeigt Argumente, Optionen und die Art. Art: **L** lesend, **S** schreibend (Audit-Eintrag), **Z** zerstörend (Bestätigung, Audit mit `warning`). Befehle aus Plugins zeigt `php CMS/cli.php help plugins`.
+
+#### Betrieb und Diagnose
+
+| Befehl | Art | Optionen | Wirkung |
+|---|---|---|---|
+| `status` | L | `--exit-on=warning\|error` | Version, Schema, Wartungsmodus, Update-Sperre, letzter Cron-Lauf, Mail-Warteschlange, letzte Sicherung und Offsite-Kopien, freier Speicher, offene OPcache-Marke. Befunde stehen in `warnings`, die Gesamtstufe in `data.level` (`ok`, `warning`, `error`) |
+| `check` | L | `--exit-on=warning\|error` | Vorprüfung `general`: PHP, Datenbank, Erweiterungen, Schreibrechte, Schema, Update-Sperre. Blockiert eine Zeile, endet der Befehl mit Exit 3 |
+| `diagnose` | L | `--output=<datei>` | redigierter Diagnosebericht wie *Systeminfo → Diagnosebericht exportieren*, als JSON. Mit `--output` in eine neue Datei (Rechte `0600`; eine vorhandene Datei wird nicht überschrieben), sonst auf STDOUT |
+| `maintenance:on` | S | `--message=<text>` | Wartungsmodus einschalten, optional mit Wartungsnachricht (erlaubt: `p`, `strong`, `em`, `br`) |
+| `maintenance:off` | S | – | Wartungsmodus ausschalten |
+
+**Ampel mit `--exit-on`** (für Monitoring-Agenten): Der Exitcode ist dann 2 bei Fehlern, 1 bei Warnungen (nur mit `--exit-on=warning`), sonst 0. `status` im JSON bleibt `ok`, `exit_code` zeigt die Ampel. Als Fehler zählen bei `status` ein ausstehendes Datenbank-Update, ein laufendes Core-Update und weniger als 1 GB freier Speicher. Als Warnungen zählen der Wartungsmodus, ein fehlgeschlagener oder seit zwei Stunden fehlender stündlicher Cron-Lauf, eine seit über einer Stunde wartende Mail, endgültig abgebrochene Mails, eine fehlende oder über 24 Stunden alte Sicherung, fehlgeschlagene Offsite-Kopien und weniger als 2 GB freier Speicher.
+
+#### Cache
+
+| Befehl | Art | Optionen | Wirkung |
+|---|---|---|---|
+| `cache:clear` | S | `--scope=all\|pages\|assets` | Seiten-Cache und optimierte Assets wie in der Admin-Toolbar (Standard `all`) |
+| `cache:opcache-reset` | S | – | hinterlegt die Marke `opcache-reset.request` im Sperrverzeichnis; der nächste Web-Aufruf leert den OPcache von PHP-FPM bzw. mod_php einmal und löscht die Marke |
+
+Die Konsole hat einen eigenen OPcache. `opcache_reset()` auf der Konsole leerte nicht den Cache des Webservers; deshalb leert `cache:clear` den OPcache nie, und `cache:opcache-reset` arbeitet über die Marke. `status` zeigt eine noch nicht abgeholte Marke (`opcache_reset_pending`).
+
+#### Cron und Mail-Warteschlange
+
+| Befehl | Art | Optionen | Wirkung |
+|---|---|---|---|
+| `cron:run` | S | `--task=<aufgabe>`, `--limit=1..100`, `--force` | derselbe Lauf wie `cron.php` (Aufgaben `all`, `mail-queue`, `hourly`, `daily`, `feeds` oder ein `cms_cron_*`-Hook), Quelle `cli.php`; belegte Sperre ergibt Exit 75 |
+| `cron:status` | L | – | Zeitplan des stündlichen Laufs, letzter Lauf, nächste Fälligkeit, Status und Aufgabe des letzten Laufs, gerade gehaltene Sperren `cron` und `mail-queue` |
+| `queue:status` | L | – | Einträge je Status, ältester offener Eintrag, endgültig abgebrochene Einträge (`error_category` `stale_lock`) |
+| `queue:run` | S | `--limit=1..100` | fällige Mails versenden, unter der Sperre `mail-queue` wie Cron und der Knopf in den Mail-Einstellungen; belegt → Exit 75 |
+| `queue:release-stale` | S | – | seit über 15 Minuten hängende Einträge freigeben; ohne verbleibende Versuche gelten sie als endgültig fehlgeschlagen |
+
+#### Datenbank und Update
+
+| Befehl | Art | Optionen | Wirkung |
+|---|---|---|---|
+| `schema:status` | L | `--exit-on=warning\|error` | installierte und Ziel-Version von Core und Schema, ob ein Datenbank-Update aussteht, fehlende Tabellen, Spalten und Indizes (`data.schema`). Die Meldung nennt, was offen ist: den Schema-Stand (`v27 → v28`), ein unvollständiges Schema (`Schema v28 unvollständig`) oder nur den Versionsstand (`Version 4.2.0 → 4.3.0, Schema v28`). Ein ausstehendes Update ist eine Warnung, ein Downgrade (Datenbank neuer als der Core) ein Fehler der Ampel |
+| `schema:update` | S | `--backup` | Datenbank-Update wie *Updates → Datenbank-Update*, unter der Sperre `schema` und mit der Vorprüfung `schema` (Speicher, Schreibrechte, Update-Sperre, Hinweis ohne frische Sicherung). `--backup` legt vorher eine Datenbanksicherung an; scheitert sie, bleibt das Schema unverändert (`backup_failed`). `data` enthält den Stand vorher und nachher und den Namen der Sicherung |
+| `update:check` | L | `--refresh` | sucht nach einem Core-Update (Marketplace, sonst GitHub) wie *System → Updates*: installierte und neueste Version, `critical`, Erscheinungsdatum, ob die automatische Installation möglich ist, Anforderungen an PHP und Core. `--refresh` übergeht den Zwischenspeicher. Ein kritisches Update erscheint als Warnung |
+| `update:preflight` | L | `--exit-on=warning\|error` | dieselbe Vorprüfung wie die Update-Seite: Profil `update` und die Paketprüfung des Core (Signatur, Zielverzeichnisse, Anforderungen, letzte Sicherung). Die Zeilen des Pakets beginnen mit `core.`, die Signaturzeile heißt `signing`. Sperrt eine Zeile, endet der Befehl mit Exit 3 und deren Code |
+
+Ein Core-Update installiert die Konsole nicht ([D43-08](../../DOC_PLAN/v4.3/DECISIONS.md#d43-08--update-und-wiederherstellung-über-die-konsole)); das bleibt der Update-Seite vorbehalten.
+
+| Ergebnis von `schema:update` | Status | Exit |
+|---|---|---|
+| Update abgeschlossen | `ok` | 0 |
+| ein anderes Datenbank-Update oder eine Sicherung hält die Sperre | `busy`, `lock_active` | 75 |
+| Datenbank neuer als der Core | `blocked`, `schema_downgrade` | 3 |
+| Vorprüfung sperrt (z. B. `disk_low`, `update_in_progress`) | `blocked` | 3 |
+| Migration gescheitert | `error`, `schema_update_failed` | 1 |
+| Sperrdatei nicht anlegbar | `error`, `lock_unavailable` | 1 |
+
+**Ablauf nach dem Tausch der Dateien** (Update von Hand, geprüft von 4.2.0 auf 4.3.0 gegen MariaDB 10.11 und MySQL 8.0): Schon der erste Prozess, der die Datenbank öffnet (ein Web-Aufruf, der Cron oder ein Konsolenbefehl wie `schema:status`), legt fehlende Tabellen an und führt die Migrationen aus; danach meldet `schema:status` nur noch den offenen Versionsstand. `schema:update --backup` sichert die Datenbank, prüft das Schema vollständig und setzt den Versionsstand; ein zweiter Lauf ändert nichts. Empfohlen ist deshalb: Wartungsmodus an (ab 4.3 mit `maintenance:on`, unter 4.2 auf der Admin-Seite, denn 4.2 hat noch keine Konsole), Dateien tauschen, `schema:update --backup`, `check`, Wartungsmodus aus. `--version` lädt das CMS nicht und ändert nichts.
+
+**`update.php` auf der Konsole** ist seit 4.3.0 ein Alias: `php CMS/update.php --status` (oder `--dry-run`) entspricht `schema:status`, `php CMS/update.php` entspricht `schema:update`. Ausgabe (JSON mit `success`, `message`, `before`, `after`) und Exitcodes (0, 1, 75) bleiben wie in 4.2, bestehende Deploy-Skripte laufen unverändert. Neu ist, dass der Lauf wie `schema:update` den Audit-Eintrag `cli.schema:update` schreibt (Metadatum `entry` = `update.php`) und alle Einträge die Quelle `cli` tragen. Für neue Skripte ist `cli.php schema:update --json` gedacht.
+
+#### Sicherung
+
+| Befehl | Art | Optionen | Wirkung |
+|---|---|---|---|
+| `backup:create` | S | `--type=full\|database`, `--offsite` | Voll- (Standard) oder Datenbanksicherung wie *System → Backups*, unter der Sperre `backup` und mit der Vorprüfung `backup` (unter 1 GB freiem Speicher im Sicherungsverzeichnis: Exit 3, `disk_low`). Ist die Offsite-Kopie eingeschaltet, lädt sie wie im Admin automatisch hoch. `--offsite` verlangt die Kopie: Fehlt sie danach, lädt der Befehl selbst hoch, auch wenn das automatische Kopieren aus ist. Scheitert das (`offsite_not_configured`, `offsite_failed`), endet er mit Exit 1, die lokale Sicherung bleibt. `data`: `name`, `type`, `size_bytes`, `encrypted`, `offsite` |
+| `backup:list` | L | `--limit=1..100` | Sicherungen, neueste zuerst (Standard 25): Name, Art, Zustand (`ok`, `incomplete`, `pending`), Zeitpunkt, Alter in Stunden, Größe, verschlüsselt, Core-Version, Offsite-Stand (`uploaded`, `pending`, `failed`, `deleted`, `disabled`). Unvollständige Sicherungen erscheinen als Warnung. Pfade gibt der Befehl nicht aus |
+| `backup:verify` | L | `<name>`, `--no-restore-test` | Prüfung wie *System → Backups → Prüfen*: Manifest, SHA-256 je Datei, Entschlüsselbarkeit, wichtige Tabellen im Dump und eine Probe-Wiederherstellung in eine temporäre Datenbank (braucht das Recht `CREATE DATABASE`; ohne es nur ein Hinweis). Abweichende Zeilenzahlen gegenüber dem aktuellen Stand sind ein Hinweis, eine sperrende Prüfung ergibt Exit 1 (`backup_invalid`), eine unbekannte Sicherung `backup_not_found`. `--no-restore-test` lässt die Probe-Wiederherstellung aus |
+| `backup:offsite-retry` | S | – | ausstehende und fehlgeschlagene Offsite-Kopien nachholen wie der tägliche Cron (höchstens drei Versuche je Sicherung). Hält eine Sicherung oder Wiederherstellung die Sperre `backup`: Exit 75. Schlägt eine Kopie fehl: Exit 1 (`offsite_failed`). Ist Offsite aus, endet der Befehl ohne Wirkung mit Exit 0 |
+
+| `backup:restore` | Z | `<name>`, `--yes`, `--keep-maintenance`, `--allow-newer` | Sicherung einspielen wie *System → Backups → Wiederherstellen*, als Notfallweg, wenn das Web nicht mehr läuft ([D43-08](../../DOC_PLAN/v4.3/DECISIONS.md#d43-08--update-und-wiederherstellung-über-die-konsole)). Ablauf und Ergebnisse siehe unten |
+
+**`backup:restore` im Einzelnen:**
+
+1. Benutzungsfehler (ohne `--yes`, ohne oder mit ungültigem Namen) enden vor dem Start des CMS mit Exit 2.
+2. Vorprüfung `backup` (freier Speicher für den Rollback-Snapshot, Schreibrechte, Update-Sperre).
+3. Stammt die Sicherung von einer neueren Core-Version, endet der Befehl mit Exit 3 (`backup_newer`): Die
+   Datenbank wäre danach neuer als der Code. `--allow-newer` übergeht das bewusst.
+4. Der Wartungsmodus wird eingeschaltet, dann läuft `BackupService::restoreBackup()` unter der Sperre `backup`:
+   Prüfsummen und Entschlüsselung vor jeder Änderung, danach ein Rollback-Snapshot (Vollsicherung des Stands mit
+   eingeschalteter Wartung), dann der Import. Scheitert der Datenbank-Import, spielt der Dienst den Snapshot zurück.
+5. Der Import überschreibt `cms_settings` und damit den Schalter des Wartungsmodus. Der Befehl setzt ihn danach
+   ausdrücklich: an, wenn er vor dem Befehl an war oder `--keep-maintenance` gesetzt ist, sonst aus.
+6. Weicht das Schema danach vom Core ab (ältere Sicherung), erscheint der Hinweis, `schema:update` auszuführen.
+
+| Ergebnis | Status, Code | Exit | Wartungsmodus danach |
+|---|---|---|---|
+| wiederhergestellt; `data`: `name`, `restored_database`, `restored_files`, `rollback_backup`, `maintenance` | `ok` | 0 | wie vorher bzw. `--keep-maintenance` |
+| Sicherung unbekannt | `error`, `backup_not_found` | 1 | unverändert |
+| neuere Core-Version | `blocked`, `backup_newer` | 3 | unverändert |
+| Sperre `backup` belegt | `busy`, `lock_active` | 75 | wie vorher |
+| abgewiesen vor jeder Änderung (unvollständig, Prüfsumme, Entschlüsselung, kein Snapshot) | `error`, `restore_rejected` | 1 | wie vorher |
+| Import gescheitert, Snapshot zurückgespielt | `error`, `restore_rolled_back` | 1 | wie vorher |
+| Import und Rückfall gescheitert | `error`, `rollback_failed` | 1 | **bleibt an**; Snapshot aus der Meldung von Hand einspielen |
+| Datenbank eingespielt, Datei-Archiv nicht | `error`, `files_restore_failed` | 1 | **bleibt an** |
+
+Der Audit-Eintrag `cli.backup:restore` (Schweregrad `warning`) entsteht nach dem Import und steht deshalb in der
+wiederhergestellten Datenbank; er nennt Sicherung, Rollback-Snapshot und die eingespielten Bestandteile.
+Einträge, die zwischen dem Anlegen der Sicherung und der Wiederherstellung geschrieben wurden, sind mit dem Import
+ersetzt; sie stehen nur noch im Rollback-Snapshot. Seiten-Cache und Suchindex folgen dem Import nicht von selbst:
+danach `cache:clear` und bei Bedarf `search:reindex`.
+
+```bash
+sudo -u www-data php CMS/cli.php backup:restore database_backup_2026-12-14_02-00-00 --yes --keep-maintenance
+```
+
+#### Suche, Sitemap und Webhooks
+
+| Befehl | Art | Optionen | Wirkung |
+|---|---|---|---|
+| `search:reindex` | S | `--max-seconds=1..86400` | Neuaufbau des Suchindex wie *System → Suchindex → Neu aufbauen*: derselbe Auftrag (`search_index_rebuild`), dieselben Schritte. Läuft schon ein Neuaufbau (auch aus dem Admin), setzt der Befehl ihn fort (`resumed`). Arbeitet gerade ein anderer Vorgang am Auftrag, wartet er bis zu 150 Sekunden, dann Exit 75 (`job_busy`). Mit `--max-seconds` endet er nach dem Budget mit Exit 0 und der Warnung `budget_exhausted`; der nächste Aufruf macht weiter. Abgebrochen: `job_cancelled`, gescheitert: `job_failed` (Exit 1). `data`: `job_id`, `status`, `processed`, `total`, `failed`, `resumed` |
+| `sitemap:regenerate` | S | – | Sitemap-Bundle neu schreiben wie *Sitemap neu generieren* im SEO-Bereich (`sitemap.xml` und die Teil-Sitemaps im Web-Root). `data.files` nennt Dateinamen und Größen, keine Pfade. Scheitert es: `sitemap_failed` (Exit 1). Audit-Kategorie `setting` |
+| `webhooks:deliver` | S | `--max-seconds=1..86400` | fällige Webhook-Zustellungen senden wie der Cron, in Durchgängen zu höchstens 50 Zustellungen und 20 Sekunden, bis nichts mehr fällig ist (höchstens 500 Durchgänge). Fehlgeschlagene und aufgegebene Zustellungen sind Warnungen, kein Fehler des Laufs. Mit `--max-seconds` endet er nach dem Budget mit `budget_exhausted`. `data`: `delivered`, `failed`, `dead`, `budget_exhausted` |
+
+`budget_exhausted` ist die einzige Warnung mit festem Text: Skripte erkennen daran, dass der Lauf nicht fertig ist,
+aber sauber beendet wurde. Beispiel für einen großen Index bei einem Hoster, der Prozesse nach fünf Minuten beendet
+(die Schleife endet, sobald der Neuaufbau fertig ist oder scheitert):
+
+```bash
+while php CMS/cli.php search:reindex --max-seconds=240 --json | grep -q '"budget_exhausted"'; do sleep 5; done
+```
+
+#### Datenaufbewahrung
+
+| Befehl | Art | Optionen | Wirkung |
+|---|---|---|---|
+| `retention:run` | S | `--rule=<schlüssel>`, `--dry-run` | Löschfristen anwenden wie die Seite *Löschfristen* (`/admin/data-retention`): ohne `--rule` alle Regeln (wie der tägliche Cron und *Alle Regeln jetzt ausführen*), mit `--rule` eine (wie *Jetzt ausführen*). Die Schlüssel sind die der Seite, z. B. `page_views`, `not_found_logs`, `log_files`, `audit_log`, `security_log`; ein unbekannter Schlüssel ist ein Benutzungsfehler und nennt die bekannten. `--dry-run` zählt nur, was fällig wäre (`data.due`). Belegte Sperre `retention`: Exit 75. Scheitert eine Regel: Exit 1 (`rule_failed`), die übrigen laufen trotzdem. `data`: `deleted` je Regel, `total` |
+
+#### Konten
+
+| Befehl | Art | Optionen | Wirkung |
+|---|---|---|---|
+| `user:create` | S | `--username`, `--email`, `--role`, `--password-stdin` | Konto anlegen wie in der Benutzerverwaltung, Status aktiv. Benutzername, Adresse und `--password-stdin` sind Pflicht, `--role` hat den Standard `member`; eine unbekannte Rolle ist ein Benutzungsfehler und nennt die vorhandenen. Passwort-Richtlinie wie im Admin: ein zu schwaches Passwort ergibt Exit 1 (`password_policy`) ohne Konto. Vergebener Name oder vergebene Adresse: `username_exists`, `email_exists` |
+| `user:reset-password` | S | `--user`, `--password-stdin` oder `--send-link` | genau eines der beiden Verfahren. `--password-stdin` setzt das neue Passwort (Richtlinie und Verlauf wie im Admin). `--send-link` sendet den Link zum Zurücksetzen wie *Passwort vergessen*, aber an ein bekanntes Konto und ohne die Drosselung des öffentlichen Formulars; nur für aktive und unbestätigte Konten (`user_inactive`). Lässt sich die Mail nicht übergeben: `reset_link_failed` (Exit 1) |
+| `user:unlock` | S | `--user` | Anmeldesperre eines Kontos aufheben: Fehlversuche je Konto, Anmeldeversuche mit Benutzername oder Adresse und Fehlversuche des zweiten Faktors. Einträge anderer Konten, auch von derselben IP, bleiben. `data.removed_attempts` |
+| `user:mfa-reset` | Z | `--user`, `--yes` | Zwei-Faktor-Anmeldung zurücksetzen (Notfallzugang): Secret, Status und Backup-Codes entfernen, Fehlversuche des zweiten Faktors löschen, das Konto per Mail benachrichtigen. Die Passwortsperre bleibt. Ist MFA nicht eingerichtet, ändert der Befehl nichts (`two_factor_reset` = false). Ließ sich die Mail nicht senden, ist das eine Warnung |
+
+`--user` nimmt eine ID (nur Ziffern), eine E-Mail-Adresse (mit `@`) oder einen Benutzernamen. Unbekannt: Exit 1
+(`user_not_found`). Im Audit steht das Konto als `target_user_id`; eine Adresse in `--user` wird dort redigiert.
+
+**Passwörter nimmt die Konsole nie als Argument an**: Sie stünden sonst in der Prozessliste und im Shell-Verlauf.
+`--password-stdin` liest genau eine Zeile von STDIN (höchstens 4096 Bytes; nur der Zeilenumbruch am Ende fällt weg,
+Leerzeichen gehören zum Passwort). Im Terminal fragt die Konsole zweimal ohne Echo; weichen die Eingaben ab, endet
+sie mit `password_mismatch`. Eine leere Eingabe ist `missing_value` (Exit 2). Das Passwort erscheint weder in der
+Ausgabe noch im Audit oder in einem Log.
+
+```bash
+printf '%s\n' "$NEUES_PASSWORT" | sudo -u www-data php CMS/cli.php user:reset-password --user=redaktion --password-stdin
+```
+
+Dienste, die ein Befehl aufruft, schreiben ihre eigenen Audit-Einträge weiter (etwa `system.maintenance.enabled` mit „über die Konsole“). Sie tragen wie der Eintrag `cli.<befehl>` die Quelle `cli`, den OS-Benutzer und den Befehl.
+
+#### Alarme
+
+| Befehl | Art | Optionen | Wirkung |
+|---|---|---|---|
+| `alerts:list` | L | `--open`, `--source=<quelle>`, `--limit=1..500` | Alarme wie auf *Monitoring → Alarme*: offene und entwarnte `error`/`critical`, die noch niemand bestätigt hat; offene zuerst, dann nach Schwere (Standard höchstens 100). `--open` nur offene, `--source` nur eine Quelle (`cron`, `backup`, `offsite`, `update`, `schema`, `mail_queue`, `security`, `webhook`, `system`, `payment` oder `plugin:<slug>`). `data.alerts` je Alarm: `alert` (Schlüssel; der JSON-Rahmen redigiert Felder mit „key“ im Namen), `source`, `severity`, `title`, `message`, `first_raised_at`, `last_raised_at`, `occurrences`, `suppressed_count`, `last_sent_at`, `resolved_at`, `acknowledged_at` (UTC); Kontext und bestätigendes Konto gibt der Befehl nicht aus |
+| `alerts:test` | S | `--severity=info\|warning\|error\|critical`, `--channel=admin,webhook,mail` | Testalarm `system.test` wie die Schaltfläche der Seite (Standard `warning`, alle Kanäle): neue Phase, sofort entwarnt; Mindestschwere je Kanal und Mail-Budget gelten, bei `error`/`critical` folgt eine Entwarnungsmail. `--channel` beschränkt auf die genannten Kanäle. Meldung und `data.channels` nennen die Kanäle, die zugestellt haben; keiner: Exit 1 (`not_delivered`) |
+| `alerts:ack` | S | `<schlüssel>` | bestätigt einen Alarm wie *Bestätigen* auf der Seite (offen, oder entwarnt mit `error`/`critical`); der Admin-Hinweis endet. Ohne Konto (`acknowledged_by` leer), der Audit-Eintrag `cli.alerts:ack` nennt den Betriebssystem-Benutzer. Unbekannt oder schon bestätigt: Exit 1 (`not_found`); ungültiger Schlüssel: Exit 2 |
+| `alerts:check` | S | – | die [Prüfer](../admin/system-settings/MONITORING.md#prüfer) sofort laufen lassen wie der stündliche Cron (`cron.stale`, `backup.stale`, `mail.queue_stale`, `mail.queue_poisoned`, `disk.low`, `schema.pending`); gemeldete Zustände gehen wie dort über den `AlertService` und seine Entprellung. Meldung `Gemeldet: <schlüssel>, …` oder `Keine Auffälligkeiten.` Vor dem Datenbank-Update auf v28: Exit 3 (`schema_pending`). Scheitert ein Prüfer: Exit 1 (`check_failed`), die übrigen laufen trotzdem. `data`: `checks` (Ergebnis je Schlüssel: `raised`, `resolved`, `skipped`, `waiting` oder `failed`), `raised` |
+
+Alle Befehle `alerts:*` enden vor dem Datenbank-Update auf Schema v28 (ohne Tabelle `alert_state`) mit Exit 3 (`schema_pending`).
+
+#### Community
+
+| Befehl | Art | Optionen | Wirkung |
+|---|---|---|---|
+| `community:recount` | S | `--dry-run`, `--forum=<id>` | berechnet die Community-Zähler aus den Daten neu und schreibt nur abweichende Werte: je Thema `reply_count`, `reaction_count`, letzter Beitrag und `has_attachments`, je Beitrag `reaction_count`, je Forum `topic_count`, `post_count` und letzter Beitrag, je Mitglied `topic_count`, `post_count`, `solutions_count`, `reactions_received` und `reactions_given`. Es gilt die S1-Regel wie im laufenden Betrieb ([Community](../admin/community/README.md#datenschutz-und-löschfristen)). Jedes Thema, jedes Forum und je 100 Mitglieder laufen in einer eigenen Transaktion unter den Sperren der Schreibpfade (Forum → Thema → Beitrag → Mitglied); Antworten, Reaktionen und Verschiebungen dürfen während des Laufs weitergehen. Ein schreibender Lauf hält die Sperre `community-recount`; ist sie belegt, Exit 75 (`lock_active`). `--dry-run` liest nur, braucht keine Sperre und meldet die Abweichungen. `--forum` beschränkt den Lauf auf die Themen dieses Forums, das Forum selbst und die Mitglieder, die darin geschrieben oder reagiert haben; ein unbekanntes Forum oder ein Wert, der keine positive Zahl ist, endet mit Exit 2 (`invalid_value`). Ein Thema ohne veröffentlichten Beitrag behält seine Aktivitätszeit. Meldung `Korrigiert: <n> Themen, … (<n> Themen, … geprüft).` oder `… geprüft, alle Zähler stimmten.`; geänderte Zeilen erhalten `version + 1` und `updated_at`. `data`: `dry_run`, `forum`, `checked` und `changed` (je `topics`, `posts`, `forums`, `members`), `examples` (bis zu 20 Zeilen wie `Thema 12: reply_count 5 → 3`). Audit `cli.community:recount` mit `changed_topics`, `changed_posts`, `changed_forums`, `changed_members` und `forum` |
+
+Der Befehl braucht das Community-Schema, nicht das eingeschaltete Modul: Zähler lassen sich auch bei abgeschaltetem Forum korrigieren. Er schreibt keine Moderationseinträge; ein Lauf mit Änderungen protokolliert im Log-Kanal `community`.
+
+### Einen Befehl schreiben
+
+Ein Befehl implementiert `CMS\Cli\Command` oder erweitert `CMS\Cli\AbstractCommand`:
+
+```php
+final class StatusCommand extends \CMS\Cli\AbstractCommand
+{
+    public function description(): string
+    {
+        return 'Zustand der Installation';
+    }
+
+    public function execute(\CMS\Cli\Input $input, \CMS\Cli\Output $output): \CMS\Ops\RunResult
+    {
+        $output->progress('Prüfe …');
+
+        return \CMS\Ops\RunResult::ok('Alles in Ordnung.', ['version' => \CMS\Version::CURRENT]);
+    }
+}
+```
+
+| Methode | Standard | Bedeutung |
+|---|---|---|
+| `options()` | keine | `['name' => ['value' => true, 'choices' => [...], 'sensitive' => true, 'required' => true, 'description' => '…']]`; `required` prüft die Konsole vor dem Start des CMS |
+| `arguments()` | keine | `['name' => ['required' => true, 'description' => '…']]` in Reihenfolge |
+| `writes()` | `false` | schreibend: Audit-Eintrag |
+| `destructive()` | `false` | zerstörend: zusätzlich Bestätigung, Audit mit `warning` |
+| `auditCategory()` | `system` | Kategorie des Audit-Eintrags |
+| `preflightProfile()` | `null` | Profil für `Ops\Preflight` (`status`, `general`, `update`, `schema`, `backup`) |
+| `auditMetadata(RunResult)` | `[]` | zusätzliche skalare Metadaten für den Audit-Eintrag (nur `AbstractCommand`), z. B. `target_user_id` bei `user:*`, Sicherung und Rollback-Snapshot bei `backup:restore` |
+
+Für lange Läufe gibt es `AbstractCommand::MAX_SECONDS` (Option `--max-seconds`) mit `maxSeconds($input)` und die
+Warnung `AbstractCommand::BUDGET_EXHAUSTED`. Geheime Eingaben liest `CMS\Cli\SecretInput::read()`.
+
+Ausgaben: `Output::line()` schreibt nur im Textmodus auf STDOUT, `Output::progress()` auf STDERR (nicht bei `--quiet`). Das Ergebnis gibt der Befehl als `Ops\RunResult` zurück; die Konsole formatiert es und leitet den Exitcode ab.
+
+Befehlsnamen bestehen aus Kleinbuchstaben, Ziffern und Bindestrich, optional mit einem Namensraum (`cache:clear`). `help` ist reserviert.
+
+### Erweiterung durch Plugins
+
+Plugins melden Befehle über den Filter `cms_cli_commands` an (seit 4.3.0). Der Filter beginnt mit einem leeren
+Array; als zweites Argument erhält er die vorhandenen Befehle (nur zum Lesen):
+
+```php
+\CMS\Hooks::addFilter('cms_cli_commands', static function (array $commands): array {
+    $commands['shop:sync'] = new \MyPlugin\Cli\SyncCommand();
+
+    return $commands;
+});
+```
+
+Regeln (`CMS\Cli\PluginCommands::validate()`):
+
+- Der Name hat die Form `<namensraum>:<aktion>` (`^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*$`, höchstens 64 Zeichen).
+- Core-Namensräume sind reserviert, auch solche ohne Befehle: `alerts`, `backup`, `cache`, `check`, `cli`,
+  `community`, `core`, `cron`, `diagnose`, `help`, `maintenance`, `queue`, `retention`, `schema`, `search`,
+  `sitemap`, `status`, `system`, `update`, `user`, `webhooks`. Ein Plugin kann deshalb keinen Core-Befehl ersetzen.
+- Der Wert implementiert `CMS\Cli\Command`.
+- Verworfene Anmeldungen meldet die Konsole als `Hinweis: …` auf STDERR (nicht bei `--quiet`; STDOUT bleibt bei
+  `--json` ein Objekt) und im Log-Kanal `cli`. Wirft der Filter eine Ausnahme, laufen die Core-Befehle weiter; der
+  Hinweis nennt nur die Klasse der Ausnahme.
+
+Wann die Konsole Plugins abfragt:
+
+| Aufruf | CMS geladen | Filter abgefragt |
+|---|---|---|
+| Core-Befehl (`status`, `cache:clear` …) | vor dem Ausführen | nein |
+| möglicher Plugin-Befehl (`shop:sync`) | ja, nach der root-Sperre | ja, einmal |
+| Tippfehler in einem Core-Namensraum (`cache:clearr`) | nein | nein, Exit 2 `unknown_command` |
+| `help plugins`, `help shop:sync` | ja | ja |
+| `help`, `--version` | nein | nein; die Übersicht verweist auf `help plugins` |
+| mit `--no-plugins` | wie oben, ohne Plugins | nein; `shop:sync` endet mit Exit 4 `plugins_disabled` |
+
+Für Plugin-Befehle gilt derselbe Rahmen wie für Core-Befehle: Pflichtargumente und -optionen, Bestätigung bei
+`destructive()`, Vorprüfung über `preflightProfile()`, genau ein Audit-Eintrag `cli.<befehl>` mit der Kategorie aus
+`auditCategory()`, redigierte Ausgabe und Exitcodes. Lässt sich ein Plugin selbst nicht laden (Fehler beim Start
+des CMS), bleibt `--no-plugins` der Weg zu den Core-Befehlen. Ein vollständiges Beispiel steht in
+[../plugins/PLUGIN-DEVELOPMENT.md](../plugins/PLUGIN-DEVELOPMENT.md#konsolenbefehle-seit-430).
+
+### Verwandte Dokumente
+
+[CORE-CLASSES.md](CORE-CLASSES.md#konsole-seit-430) · [../plugins/PLUGIN-DEVELOPMENT.md](../plugins/PLUGIN-DEVELOPMENT.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [SECURITY.md](SECURITY.md) · [../INSTALLATION.md](../INSTALLATION.md) · [../admin/system-settings/MONITORING.md](../admin/system-settings/MONITORING.md)

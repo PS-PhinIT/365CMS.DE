@@ -32,7 +32,17 @@ final class LdapAuthProvider
 
     private static ?self $instance = null;
 
+    /** Fehlschlag ohne gültige Zugangsdaten: Benutzer unbekannt oder Passwort falsch (zählt für die Anmeldesperre). */
+    public const FAILURE_CREDENTIALS = 'credentials';
+    /** Verzeichnis nicht erreichbar, Zeitlimit überschritten oder Dienstkonto abgewiesen (zählt nicht für die Sperre). */
+    public const FAILURE_UNAVAILABLE = 'unavailable';
+    /** LDAP ist nicht eingerichtet. */
+    public const FAILURE_NOT_CONFIGURED = 'not_configured';
+
     private ?Connection $connection = null;
+
+    /** Grund des letzten Fehlschlags von authenticate(), leer nach Erfolg. */
+    private string $lastFailure = '';
 
     public static function instance(): self
     {
@@ -50,45 +60,75 @@ final class LdapAuthProvider
      */
     public function authenticate(string $username, string $password): ?array
     {
+        $this->lastFailure = '';
         if (!$this->isConfigured()) {
+            $this->lastFailure = self::FAILURE_NOT_CONFIGURED;
+            return null;
+        }
+
+        // 4.3.0 (W4.5): Leere Eingaben gar nicht erst an den Server schicken. Ein leeres Passwort wäre bei vielen
+        // Servern ein „unauthenticated bind“, der ohne Prüfung gelingt (LdapRecord lehnt es ebenfalls ab).
+        if (trim($username) === '' || $password === '') {
+            $this->lastFailure = self::FAILURE_CREDENTIALS;
             return null;
         }
 
         try {
             $conn = $this->getConnection();
 
-            // Service-Account binden, um den User zu suchen
-            $conn->connect();
-            $conn->auth()->bindAsConfiguredUser();
+            // Service-Account binden, um den User zu suchen. Scheitert das (Server weg, Zeitlimit, Dienstkonto
+            // abgewiesen), liegt es nicht an den Zugangsdaten der Person: eigener Grund, zählt nicht für die Sperre.
+            try {
+                $conn->connect();
+            } catch (\Throwable $e) {
+                $this->lastFailure = self::FAILURE_UNAVAILABLE;
+                \CMS\Logger::instance()->withChannel('ldap')->warning('LDAP server unavailable or service bind rejected.', [
+                    'exception' => $e,
+                ]);
+                return null;
+            }
 
             $user = $this->findLdapUser($conn, $username);
             if ($user === null) {
+                $this->lastFailure = self::FAILURE_CREDENTIALS;
                 return null;
             }
 
             // DN des gefundenen Users zum Bind verwenden
             $dn = $user['dn'] ?? '';
             if ($dn === '') {
+                $this->lastFailure = self::FAILURE_CREDENTIALS;
                 return null;
             }
 
+            // attempt() bindet danach wieder als Dienstkonto; bricht der Server dabei weg, wirft das (→ unavailable).
             if (!$conn->auth()->attempt($dn, $password)) {
+                $this->lastFailure = self::FAILURE_CREDENTIALS;
                 return null;
             }
 
             return $user;
-        } catch (BindException) {
+        } catch (BindException $e) {
+            $this->lastFailure = self::FAILURE_UNAVAILABLE;
             \CMS\Logger::instance()->withChannel('ldap')->warning('LDAP bind failed for user.', [
                 'username' => $username,
+                'exception' => $e,
             ]);
             return null;
         } catch (\Throwable $e) {
+            $this->lastFailure = self::FAILURE_UNAVAILABLE;
             \CMS\Logger::instance()->withChannel('ldap')->warning('LDAP authentication failed unexpectedly.', [
                 'username' => $username,
                 'exception' => $e,
             ]);
             return null;
         }
+    }
+
+    /** Grund des letzten Fehlschlags von authenticate(): eine der Konstanten FAILURE_*, leer nach Erfolg. */
+    public function lastFailure(): string
+    {
+        return $this->lastFailure;
     }
 
     /**

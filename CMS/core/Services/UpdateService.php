@@ -16,6 +16,9 @@ use CMS\Database;
 use CMS\Http\Client as HttpClient;
 use CMS\Json;
 use CMS\Logger;
+use CMS\Ops\JobLock;
+use CMS\Ops\JobLockException;
+use CMS\Ops\Preflight;
 use CMS\PluginManager;
 use CMS\Services\Security\UpdateSignatureVerifier;
 use CMS\ThemeManager;
@@ -37,8 +40,6 @@ class UpdateService
      */
     private const RUNTIME_CORE_ENTRIES = ['backups', 'cache', 'config', 'config.php', 'logs', 'marketplace', 'private', 'uploads'];
 
-    private const UPDATE_MIN_FREE_DISK_BYTES = 1073741824;
-    private const UPDATE_WARN_FREE_DISK_BYTES = 2147483648;
     private const UPDATE_MAX_ARCHIVE_ENTRIES = 5000;
     private const UPDATE_MAX_ARCHIVE_FILE_BYTES = 268435456;
     private const UPDATE_MAX_ARCHIVE_UNCOMPRESSED_BYTES = 536870912;
@@ -186,6 +187,7 @@ class UpdateService
                 ];
 
                 $this->setCache($cacheKey, $result);
+                $this->notifyCoreChecked($result);
 
                 return $result;
             }
@@ -236,6 +238,7 @@ class UpdateService
         
         // Cache result
         $this->setCache($cacheKey, $result);
+        $this->notifyCoreChecked($result);
         
         return $result;
     }
@@ -1443,6 +1446,7 @@ class UpdateService
             if ($type === 'core') {
                 $this->clearCacheEntry('core_update_check');
             }
+            $this->notify('cms_update_installed', $type, $name, $version);
 
             return [
                 'success' => true,
@@ -1508,6 +1512,8 @@ class UpdateService
     private function verifyPackageBeforeExtraction(string $packageFile, string $sha256, string $type, string $name, string $version, array $signatures): array
     {
         if (!$this->verifyDownloadIntegrity($packageFile, $sha256)) {
+            // 4.3.0 (W3.3): auch diese Ablehnung läuft nicht über `failInstallResult()`, gehört aber zu `update.failed`.
+            $this->notify('cms_update_install_failed', 'updates.install.integrity_mismatch', $type);
             return [
                 'rejected' => ['success' => false, 'message' => 'SHA-256-Prüfsumme stimmt nicht überein! Update abgebrochen.', 'sha256_verified' => false],
                 'signature_verified' => false,
@@ -1838,7 +1844,7 @@ class UpdateService
         $requiredPhpVersion = \CMS\Version::minimumPhp();
         $mysqlVersion = $this->getMySQLVersion();
         $mysqlVersionDetected = preg_match('/^\d+\.\d+\.\d+/', $mysqlVersion) === 1;
-        $extensionChecks = $this->buildExtensionRequirements();
+        $extensionChecks = Preflight::extensionRequirements();
         $extensions = [];
 
         foreach ($extensionChecks as $key => $extension) {
@@ -1868,100 +1874,14 @@ class UpdateService
                 'backups_writable' => is_writable(rtrim(BackupService::resolveConfiguredBackupRoot(), '/\\')),
                 'assets_writable' => is_writable(ABSPATH . 'assets'),
                 'paths' => [
-                    'runtime' => $this->buildRuntimePathRequirements(),
-                    'targets' => $this->buildInstallTargetRequirements(),
+                    'runtime' => Preflight::runtimePathRequirements(),
+                    'targets' => Preflight::installTargetRequirements(),
                 ],
             ],
-            'disk_space' => $this->buildDiskSpaceRequirement(ABSPATH),
+            'disk_space' => Preflight::diskRequirement((string) ABSPATH),
         ];
     }
 
-    private function buildExtensionRequirements(): array
-    {
-        $definitions = [
-            'pdo' => ['label' => 'PDO', 'required' => true, 'instruction' => 'PHP-Erweiterung PDO aktivieren.'],
-            'pdo_mysql' => ['label' => 'PDO MySQL', 'required' => true, 'instruction' => 'PHP-Erweiterung pdo_mysql aktivieren.'],
-            'mbstring' => ['label' => 'mbstring', 'required' => true, 'instruction' => 'PHP-Erweiterung mbstring aktivieren.'],
-            'json' => ['label' => 'json', 'required' => true, 'instruction' => 'PHP-Erweiterung json aktivieren.'],
-            'zip' => ['label' => 'zip', 'required' => true, 'instruction' => 'PHP-Erweiterung zip für Update-Pakete aktivieren.'],
-            'curl' => ['label' => 'curl', 'required' => true, 'instruction' => 'PHP-Erweiterung curl für Update-Checks und Downloads aktivieren.'],
-            'gd' => ['label' => 'GD', 'required' => false, 'instruction' => 'PHP-Erweiterung GD für Bild- und Medienfunktionen aktivieren.'],
-            'sodium' => ['label' => 'sodium', 'required' => false, 'instruction' => 'PHP-Erweiterung sodium aktivieren (Prüfung signierter Core-Updates, verschlüsselte Backups).'],
-        ];
-
-        $extensions = [];
-        foreach ($definitions as $key => $definition) {
-            $extensions[$key] = [
-                'label' => (string) $definition['label'],
-                'required' => !empty($definition['required']),
-                'loaded' => extension_loaded($key),
-                'instruction' => (string) $definition['instruction'],
-            ];
-        }
-
-        return $extensions;
-    }
-
-    private function buildRuntimePathRequirements(): array
-    {
-        return [
-            'cache' => $this->buildPathRequirement('Cache', ABSPATH . 'cache', 'Schreibrechte für `cache/` vergeben oder das Verzeichnis anlegen.'),
-            'backups' => $this->buildPathRequirement('Backups', BackupService::resolveConfiguredBackupRoot(), 'Schreibrechte für das Backup-Verzeichnis (`backups/` bzw. `CMS_BACKUP_PATH`) vergeben oder das Verzeichnis anlegen.'),
-            'logs' => $this->buildPathRequirement('Logs', ABSPATH . 'logs', 'Schreibrechte für `logs/` vergeben oder das Verzeichnis anlegen.'),
-            'assets' => $this->buildPathRequirement('Assets', ABSPATH . 'assets', 'Schreibrechte für `assets/` vergeben oder das Verzeichnis anlegen.'),
-        ];
-    }
-
-    private function buildInstallTargetRequirements(): array
-    {
-        $coreRoot = rtrim((string) ABSPATH, '/\\');
-        $coreParent = dirname($coreRoot);
-
-        return [
-            'core_root' => $this->buildPathRequirement('CMS-Root', $coreRoot, 'Das CMS-Root muss für Core-Updates schreibbar sein.'),
-            'core_parent' => $this->buildPathRequirement('Core-Staging-Parent', $coreParent, 'Das Verzeichnis oberhalb des CMS-Roots muss für Staging/Rollback schreibbar sein.'),
-            'plugins_root' => $this->buildPathRequirement('Plugin-Verzeichnis', defined('PLUGIN_PATH') ? (string) PLUGIN_PATH : ABSPATH . 'plugins', 'Das Plugin-Verzeichnis muss für automatische Plugin-Updates schreibbar sein.'),
-            'themes_root' => $this->buildPathRequirement('Theme-Verzeichnis', defined('THEME_PATH') ? (string) THEME_PATH : ABSPATH . 'themes', 'Das Theme-Verzeichnis muss für automatische Theme-Updates schreibbar sein.'),
-        ];
-    }
-
-    private function buildPathRequirement(string $label, string $path, string $instruction): array
-    {
-        $normalizedPath = rtrim(str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $path), DIRECTORY_SEPARATOR);
-        $exists = $normalizedPath !== '' && (is_dir($normalizedPath) || is_file($normalizedPath));
-        $writable = $exists && is_writable($normalizedPath);
-
-        return [
-            'label' => $label,
-            'path' => $normalizedPath,
-            'exists' => $exists,
-            'writable' => $writable,
-            'met' => $exists && $writable,
-            'instruction' => $instruction,
-        ];
-    }
-
-    private function buildDiskSpaceRequirement(string $path): array
-    {
-        $freeBytes = @disk_free_space($path);
-        $totalBytes = @disk_total_space($path);
-        $detected = $freeBytes !== false && $totalBytes !== false;
-        $met = $detected ? $freeBytes >= self::UPDATE_MIN_FREE_DISK_BYTES : null;
-        $warning = $detected ? ($freeBytes < self::UPDATE_WARN_FREE_DISK_BYTES) : true;
-
-        return [
-            'path' => rtrim(str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $path), DIRECTORY_SEPARATOR),
-            'detected' => $detected,
-            'free_bytes' => $detected ? (int) $freeBytes : null,
-            'total_bytes' => $detected ? (int) $totalBytes : null,
-            'required_free_bytes' => self::UPDATE_MIN_FREE_DISK_BYTES,
-            'recommended_free_bytes' => self::UPDATE_WARN_FREE_DISK_BYTES,
-            'met' => $met,
-            'warning' => $warning,
-            'instruction' => 'Freien Speicher des CMS-Volumes erhöhen; für Staging, Download und Rollback sollte mindestens 1 GB frei sein.',
-        ];
-    }
-    
     /**
      * Get MySQL version (REAL DATA)
      */
@@ -2071,36 +1991,31 @@ class UpdateService
         }
     }
 
-    /** @return resource */
-    private function acquireInstallLock()
+    /**
+     * Installationssperre `update-install` (4.3.0: `cache/locks/update-install.lock` über `JobLock`; die 4.2-Datei
+     * `cache/.update-install.lock` wird für den Übergang mitgeprüft und mitgehalten).
+     */
+    private function acquireInstallLock(): JobLock
     {
-        $lockDirectory = rtrim((string) ABSPATH, '/\\') . DIRECTORY_SEPARATOR . 'cache';
-        if (!is_dir($lockDirectory) && !mkdir($lockDirectory, 0755, true) && !is_dir($lockDirectory)) {
-            throw new \RuntimeException('Update-Sperrverzeichnis konnte nicht vorbereitet werden.');
+        try {
+            $lock = JobLock::acquire('update-install', 3600, 'update:' . PHP_SAPI);
+        } catch (JobLockException $e) {
+            Logger::instance()->withChannel('updates.service')->error('Update install lock could not be opened.', [
+                'path' => $e->path(),
+            ]);
+            throw new \RuntimeException('Update-Sperrdatei konnte nicht geöffnet werden.', 0, $e);
         }
 
-        $handle = fopen($lockDirectory . DIRECTORY_SEPARATOR . '.update-install.lock', 'c');
-        if ($handle === false) {
-            throw new \RuntimeException('Update-Sperrdatei konnte nicht geöffnet werden.');
-        }
-
-        if (!flock($handle, LOCK_EX | LOCK_NB)) {
-            fclose($handle);
+        if ($lock === null) {
             throw new \RuntimeException(self::INSTALL_LOCK_BUSY_MESSAGE);
         }
 
-        return $handle;
+        return $lock;
     }
 
-    /** @param resource $handle */
-    private function releaseInstallLock($handle): void
+    private function releaseInstallLock(?JobLock $lock): void
     {
-        if (!is_resource($handle)) {
-            return;
-        }
-
-        flock($handle, LOCK_UN);
-        fclose($handle);
+        $lock?->release();
     }
 
     private function assertInstallSourceSafe(string $sourceDir, string $type): void
@@ -2641,8 +2556,40 @@ class UpdateService
             $context,
             'error'
         );
+        // 4.3.0 (W3.3): Alarm `update.failed`; eine belegte Installationssperre ist kein Fehler.
+        if ($message !== self::INSTALL_LOCK_BUSY_MESSAGE) {
+            $this->notify('cms_update_install_failed', $action, (string) ($context['type'] ?? ''));
+        }
 
         return ['success' => false, 'message' => $message . ' Bitte Logs prüfen.', 'sha256_verified' => false];
+    }
+
+    /**
+     * 4.3.0 (W3.3): Ergebnis einer frischen Core-Prüfung (nicht aus dem Cache) für den Alarm `update.critical`.
+     *
+     * @param array<string, mixed> $result
+     */
+    private function notifyCoreChecked(array $result): void
+    {
+        $this->notify('cms_update_core_checked', [
+            'current_version' => (string) ($result['current_version'] ?? ''),
+            'latest_version' => (string) ($result['latest_version'] ?? ''),
+            'update_available' => !empty($result['update_available']),
+            'critical' => !empty($result['critical']),
+        ]);
+    }
+
+    /** Löst eine Anknüpfung aus; ein werfender Listener ändert das Ergebnis von Prüfung oder Installation nicht. */
+    private function notify(string $action, mixed ...$args): void
+    {
+        try {
+            \CMS\Hooks::doAction($action, ...$args);
+        } catch (\Throwable $e) {
+            \CMS\Logger::instance()->withChannel('updates.service')->warning('Update notification listener failed.', [
+                'action' => $action,
+                'exception_class' => $e::class,
+            ]);
+        }
     }
 
     private function isAllowedSensitiveRemoteUrl(string $url): bool

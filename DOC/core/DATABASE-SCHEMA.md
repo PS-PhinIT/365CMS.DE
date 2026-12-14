@@ -1,297 +1,435 @@
 # 365CMS Projektdokumentation | Core: Datenbank & Schema
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Schema:** `v27` (Releases 4.1.x: `v26`) | **Status:** Stable
+> **Stand:** 2026-12-14 | **Version:** 4.3.0 | **Schema:** `v28` | **Status:** Stable
 
 ## English (summary)
 
-365CMS uses MySQL ≥ 5.7 or a current MariaDB through the PDO wrapper `CMS\Database`. All tables carry `DB_PREFIX` (default `cms_`). Schema `v27` contains **118 table definitions** in `SchemaManager::getSchemaQueries()`. The base schema (118 tables) consists of 76 tables through `v25` (including the 30 feature tables of `SchemaManager::FEATURE_TABLES`), 14 in `v26`, and 28 Community tables in `v27`. The 28 `community_*` tables contain **284 columns** and **65 non-primary indexes**. `notifications` gains `group_key`, `event_count`, and `idx_user_group`; `REQUIRED_COLUMNS`, `REQUIRED_COLUMN_DEFINITIONS`, and `REQUIRED_INDEXES` are the integrity contract used by fresh install, migration, runtime repair, and database-update validation. Community times are UTC, list pagination is keyset-based, and service code preserves referential integrity without foreign keys. An automated schema test validates the 118/28/284/65 counts, all definitions, the DDL/golden snapshot, and every required-column/index rule.
+365CMS stores its data in MySQL 5.7 or later or in MariaDB, accessed through the PDO wrapper `CMS\Database`. Every table name starts with `DB_PREFIX` (default `cms_`); tables use InnoDB and `utf8mb4_unicode_ci`. The base schema (119 tables) is defined once in `SchemaManager::getSchemaQueries()`: 44 core tables, 2 admin tables and the 30 feature tables of `SchemaManager::FEATURE_TABLES` (v25), 14 tables of v26, 28 Community tables of v27 and the alert table `alert_state` of v28 (4.3.0). The one-time step `capabilities_v28` grants the right `manage_alerts` to `admin` and copies `security_alerts.last_sent` into `alert_state`, so the security mail cooldown survives the update. A fresh installation creates every table from that list. Existing installations are brought up to date by `MigrationManager` (once per schema version) and by an idempotent runtime check. The database update (*Admin → Updates* or `update.php`) repairs the schema, verifies it against the integrity lists `REQUIRED_COLUMNS`, `REQUIRED_COLUMN_DEFINITIONS` and `REQUIRED_INDEXES`, and only then records the new version. Since 4.3.0 it runs under the job lock `schema` and writes an audit entry. A few tables (redirects, menus, cookie consent and others) are created on demand by their services. None of these steps deletes content.
 
 ## Deutsch
+
+### Auf einen Blick
+
+| Thema | Festlegung |
+|---|---|
+| Datenbank | MySQL ab 5.7 oder MariaDB; die Vorprüfung vor Updates sperrt ältere Versionen |
+| Zugriff | `CMS\Database`: PDO mit nativen Prepared Statements, Fehler als Exception |
+| Tabellen | 119 im Schema `v28`, dazu einige bedarfsweise angelegte Tabellen |
+| Präfix | `DB_PREFIX` aus `config/app.php`, Standard `cms_`. Diese Seite nennt Tabellen ohne Präfix |
+| Engine und Zeichensatz | InnoDB, `utf8mb4` mit der festen Kollation `utf8mb4_unicode_ci` (nicht der Standard des Servers) |
+| Zeitwerte | `DATETIME` bzw. `TIMESTAMP` in der Zeitzone von PHP, die Verbindung gleicht `time_zone` an. Ausnahmen: Community und `alert_state` schreiben UTC |
+| Schemastand | Code: `SchemaManager::SCHEMA_VERSION` und `MigrationManager::SCHEMA_VERSION` (beide `v28`); Datenbank: Option `db_schema_version` |
 
 ### Datenbankschicht (`CMS\Database`)
 
 | Methode | Zweck |
 |---|---|
-| `Database::instance()` | Singleton, Verbindung aus `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASS`, `DB_CHARSET` |
-| `prepare($sql)`, `execute($sql, $params)` | parametrisierte Abfragen (Typen werden explizit gebunden) |
-| `query($sql)` | nur für vertrauenswürdige SQL ohne Parameter |
-| `get_row()`, `get_var()`, `get_results()`, `get_col()` | WordPress-ähnliche Lesehelfer (Objekte) |
-| `insert($table, $data)`, `update($table, $data, $where)`, `delete($table, $where)` | Schreibhelfer ohne Präfix im Tabellennamen; Bezeichner werden validiert |
-| `insert_id()`, `affected_rows()` | Ergebnisse |
-| `getPrefix()` / `prefix($table)` | Präfix bzw. vollständiger Tabellenname |
-| `tableExists()`, `columnExists()` | Schema-Prüfungen |
-| `repairTables()` | Schema-Flag löschen, Tabellen anlegen, Spalten migrieren |
-| `getPdo()` | direkter PDO-Zugriff für Sonderfälle |
+| `Database::instance()`, `get_instance()` | Singleton. Verbindet sich mit `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASS` und `DB_CHARSET` und ruft danach `SchemaManager::createTables()` auf |
+| `prepare($sql)`, `execute($sql, $params)` | parametrisierte Abfragen; `LIMIT` und `OFFSET` werden als Ganzzahl gebunden |
+| `query($sql)` | nur für vertrauenswürdiges SQL ohne Parameter |
+| `get_row()`, `get_var()`, `get_results()`, `get_col()` | Lesehelfer im Stil von WordPress, Zeilen als Objekte |
+| `fetchAll()`, `fetchOne()`, `exec()` | statische Kurzformen, Zeilen als Array |
+| `insert($table, $data)`, `update($table, $data, $where)`, `delete($table, $where)` | Schreibhelfer; Tabellenname ohne Präfix, Bezeichner werden geprüft |
+| `insert_id()`, `lastInsertId()`, `affected_rows()` | Ergebnis der letzten Anweisung |
+| `getPrefix()`, `prefix($table)` | Präfix bzw. vollständiger Tabellenname |
+| `tableExists()`, `columnExists()`, `flushSchemaCache()` | Schemaprüfungen. Positive Ergebnisse bleiben für den Request im Speicher; `CREATE`, `ALTER`, `DROP` und `RENAME` über diese Klasse leeren ihn |
+| `runSchemaOnce($key, $sourceFile, $callback, $variant)` | Schemaprüfung eines Dienstes nur einmal je Codestand: Die Flag-Datei unter `cache/` enthält einen Hash der Quelldatei. Wirft der Callback oder liefert er `false`, läuft die Prüfung beim nächsten Request erneut |
+| `repairTables()` | Reparatur für das Datenbank-Update: Flag-Dateien löschen, Tabellen anlegen, Migrationen erzwingen; Rückgabe sind die fehlgeschlagenen Schritte |
+| `sessionTimeZoneDeviation()` | Abweichung von `NOW()` gegenüber der Uhrzeit von PHP in Minuten (0 = exakt) |
+| `isConnectionLost($e)` | erkennt eine abgerissene Verbindung (Fehler 2006, 2013, 4031, 1927) |
+| `getPdo()`, `getConnection()` | direkter PDO-Zugriff für Sonderfälle |
 
-Fehler werden ohne Zugangsdaten protokolliert; im Debug-Modus erfasst `Debug::query()` Telemetrie.
+**Fehler.** Scheitert die Verbindung, wirft `Database` eine `RuntimeException` ohne Zugangsdaten und schreibt den bereinigten Grund ins Fehlerprotokoll. Im Debug-Modus erfasst `Debug::query()` jede Abfrage mit ihrer Laufzeit.
 
-### Schema-Verwaltung
+**Zeitzone.** Jede Verbindung setzt `time_zone` auf den Versatz von PHP (`date('P')`), damit `NOW()` und `CURRENT_TIMESTAMP` zu den Zeitvergleichen in PHP passen (Rate-Limits, Firewall, Mail-Warteschlange). Ändert sich der Versatz während eines langen Laufs (Zeitumstellung in Cron oder Warteschlange), setzt die nächste Anweisung die Zone neu. Eine Zone, die eine andere Stelle bewusst gesetzt hat (die Datenbank-Sicherung schreibt mit `+00:00`), bleibt. MariaDB nimmt Versätze nur von −12:59 bis +13:00 an. Für Zonen darüber (Pacific/Kiritimati, Pacific/Chatham im Südsommer) nutzt die Verbindung die benannte Zone, wenn die Zeitzonentabellen des Servers geladen sind (`mariadb-tzinfo-to-sql`), sonst den nächsten zulässigen Versatz. Die verbleibende Abweichung nennen das Fehlerprotokoll und die Systeminformation im Admin.
 
-| Klasse | Aufgabe |
-|---|---|
-| `SchemaManager` | Basisschema (`createTables()`), Standard-Admin bei Erstinstallation, Laufzeit-Ergänzungen (`password_resets`, `site_tables`, `ai_quota_usage`, `orders`, Spalte `audit_log.severity`) |
-| `MigrationManager` | Versionsprüfung gegen `db_schema_version`, `ALTER`-Migrationen (u. a. EN-Spalten für Seiten/Beiträge), einmal je Version |
-| `DatabaseUpdateRunner` | manueller Lauf aus `/admin/updates` bzw. `update.php`, setzt `installed_cms_version`, `installed_cms_schema_version`, `db_schema_version` |
+**Verbindungsabbruch.** War die Verbindung mindestens 5 Sekunden ungenutzt, prüft `Database` sie vor der nächsten Anweisung und baut sie bei Bedarf neu auf. Bricht eine Anweisung mit „server has gone away“ ab, läuft sie einmal auf einer neuen Verbindung. Beides gilt nur außerhalb einer Transaktion: Eine abgerissene Transaktion hat der Server verworfen, der Fehler geht an den Aufrufer. Wer `getPdo()` lange in einer Eigenschaft hält, behält nach einem Neuaufbau die alte Verbindung; die Verbindung deshalb je Arbeitsschritt neu holen.
 
-### Basistabellen (`SchemaManager`)
+### Wie das Schema entsteht und aktuell bleibt
 
-**Benutzer & Zugang**
+Die Definition jeder Tabelle steht nur einmal in `SchemaManager::getSchemaQueries()`. Neuinstallation, Migration, Laufzeitprüfung und Datenbank-Update verwenden dieselben Anweisungen (`CREATE TABLE IF NOT EXISTS`, `ALTER TABLE … ADD`) und ändern keine vorhandenen Inhalte.
 
-| Tabelle | Spalten |
-|---|---|
-| `users` | id, username, email, password, display_name, role, status, created_at, updated_at, last_login, `password_changed_at` (seit v26) |
-| `user_meta` | id, user_id → users (CASCADE), meta_key, meta_value: sicherheitsrelevante Schlüssel siehe unten |
-| `roles` | id, name, display_name, description, capabilities, member_dashboard_access, sort_order, … |
-| `sessions` | id (SHA-256 der Session-ID, nie die ID selbst), user_id, ip_address, user_agent, payload, last_activity, expires_at: ab 3.4.20 von `Auth` bei Anmeldung angelegt, höchstens alle 5 Minuten aktualisiert und bei Abmeldung/Passwortwechsel entfernt |
-| `passkey_credentials` | id, user_id, credential_id, public_key, sign_count, aaguid, attestation_fmt, name, `user_verified` (seit v26), created_at, last_used_at |
-| `password_resets` | id, email, token, expires_at, created_at |
-| `login_attempts`, `failed_logins` | Anmeldeversuche (Rate-Limit, Sicherheitsalarme). `action` VARCHAR(30), `username` VARCHAR(60): `Security::normalizeRateLimitAction()`/`normalizeRateLimitIdentifier()` kürzen bzw. hashen längere Werte (ab 3.4.20). Seit 4.0.0 zusätzlich die Aktionen `login_account` (Verzögerung je Konto), `register_existing`, `email_change`, `email_change_confirm` und `email_change_notice` |
-| `blocked_ips` | id, ip_address, reason, expires_at, permanent, … |
-| `user_groups` | id, name, slug, description, role_id, plan_id, is_active, … |
-| `user_group_members` | id, user_id, group_id, joined_at |
-
-**Inhalte**
-
-| Tabelle | Spalten |
-|---|---|
-| `pages` | id, slug, slug_en, title (+ title_en), content (+ content_en), excerpt, status, hide_title, show_title_toc, featured_image, meta_title, meta_description, author_id, category_id, created_at, updated_at, published_at, content_updated_at, page_template (VARCHAR 80), page_meta_json (TEXT; ab 3.4.21, Neuinstallation per `SchemaManager`, Bestand per `PageManager::ensureColumns()`), seit v25 `previous_status`, `trashed_*`, `planned_at`, seit v26 `expires_at`, `review_due_at`, `expiry_notified_at`, `review_notified_at`; `status` kennt seit 4.1.0 auch `pending` |
-| `page_revisions` | id, page_id, title, title_en, slug, slug_en, content, content_en, excerpt, status, author_id, content_updated_at, page_template (VARCHAR 80), page_meta_json (TEXT), created_at |
-| `posts` | id, title (+ title_en), slug, slug_en, content (+ content_en), excerpt (+ excerpt_en), featured_image, status, author_id, author_display_name, author_display_url, post_template, post_meta_json, category_id, tags, views, allow_comments, meta_title, meta_description, created_at, updated_at, published_at, content_updated_at, seit v25 `previous_status`, `trashed_*`, `planned_at`, seit v26 `expires_at`, `review_due_at`, `expiry_notified_at`, `review_notified_at`; `status` kennt seit 4.1.0 auch `pending` |
-| `post_revisions` | Snapshot je Speichern (Titel, Slugs, Inhalte DE/EN, Status, Kategorie, Tags, Autor-Anzeige, Datumswerte); seit v24 zusätzlich `revision_type` (`manual`, `autosave`, `restore`, `baseline`, Bestandszeilen `legacy`), `created_by`, `featured_image`, `meta_title`, `meta_description` und `fingerprint` (SHA-1 des Inhaltsstands gegen doppelte Revisionen). `PostRevisionService` behält je Beitrag die letzten 30 |
-| `post_categories` | id, name, slug, slug_en, description, parent_id, sort_order, replacement_category_id, created_at |
-| `post_tags` | id, name, slug, slug_en, description, post_count, created_at |
-| `post_tag_rel`, `post_category_rel` | Zuordnungen (CASCADE auf `posts`) |
-| `comments` | id, post_id, user_id, author, author_email, author_ip, content, status (`pending/approved/spam/trash`), post_date, modified_at, edited_at, edited_by (Bearbeitung durch Moderation) |
-| `landing_sections` | id, type, data (JSON), sort_order |
-| `site_tables` | id, table_name, table_slug, description, columns_json, rows_json, settings_json (auch Hub-Sites) |
-| `media` | id, filename, filepath, filetype, filesize, title, alt_text, caption, uploaded_by, uploaded_at |
-| `custom_fonts` | id, name, slug, format, file_path, css_path, source (`upload`/`google-fonts-local`) |
-
-**Mitglieder & Kommunikation**
-
-| Tabelle | Spalten |
-|---|---|
-| `messages` | id, sender_id, recipient_id, subject, body, is_read, read_at, parent_id, deleted_by_sender, deleted_by_recipient, created_at |
-| `notifications` | id, user_id, type, title, message, url, group_key (v27), event_count (v27), is_read, read_at, created_at |
-| `favorites` | id, user_id, post_id, created_at |
-
-**Abos & Bestellungen**
-
-| Tabelle | Spalten |
-|---|---|
-| `subscription_plans` | Preise, Limits (`limit_*`), Plugin-Freigaben (`plugin_*`), Features (`feature_*`), is_active, sort_order |
-| `user_subscriptions` | user_id, plan_id, status, billing_cycle, start_date, end_date, next_billing_date, cancelled_at, seit v26 `provider`, `provider_subscription_id`, `current_period_end` |
-| `subscription_usage` | user_id, resource_type, current_count, last_updated |
-| `orders` | order_number, user_id, plan_id, Beträge, currency, status, payment_method, billing_cycle, Adressdaten, contact_data, seit v26 `provider`, `provider_checkout_id`, `paid_at` |
-
-**System, Plugins, Themes**
-
-| Tabelle | Spalten |
-|---|---|
-| `settings` | id, option_name (eindeutig), option_value, autoload: gelesen über den Request-Cache `CMS\Services\OptionStore` (alle `autoload = 1` in einer Abfrage); seit v23 ohne den redundanten Index `idx_key` |
-| `plugins`, `plugin_meta` | Plugin-Registry und Metadaten (aktive Plugins zusätzlich in Option `active_plugins`) |
-| `theme_customizations` | theme_slug, setting_category, setting_key, setting_value, user_id |
-| `cache` | cache_key, cache_value, expires_at |
-| `activity_log` | user_id, action, entity_type, entity_id, description, ip_address, user_agent, metadata |
-| `audit_log` | user_id, category, action, entity_type, entity_id, description, ip_address, user_agent, metadata, severity |
-| `security_log` | action, ip_address, request_uri, user_agent, rule_matched, user_id, extra |
-| `page_views` | page_id, page_slug, page_title, user_id, session_id, ip_address (anonymisiert), user_agent, referrer, visited_at |
-| `core_web_vitals` | page_path, device_type, connection, viewport, ttfb_ms, lcp_ms, inp_ms, cls, recorded_at |
-| `mail_log` | recipient, subject, status, transport, provider, message_id, error_message, meta, source |
-| `mail_queue` | recipient, subject, body, headers, status, attempts, max_attempts, available_at, sent_at, locked_at, attachment_*, error_category, last_error |
-| `ai_quota_usage` | scope_name, period_key, user_id, provider_id, request_count, character_count |
-| `admin_menu_layouts` | id, site_key (eindeutig; `''` = global, sonst Site-Schlüssel aus *Einstellungen › MultiSites*), layout_json (MEDIUMTEXT, nur validierte Layouts; `NULL` = zurückgesetzt), version (steigt bei jedem Speichern und Zurücksetzen), updated_by, created_at, updated_at: seit v25, eigene Sidebar-Layouts ([../admin/ADMIN-MENU.md](../admin/ADMIN-MENU.md)) |
-| `batch_jobs` | id, job_type, scope_key, status (`pending`, `running`, `done`, `failed`, `cancelled`), total, processed, failed, state_json (Cursor und Optionen), errors_json, message, lock_token, locked_until, created_by, created_at, updated_at, finished_at: seit v25, lange Admin-Aufgaben in Schritten (`BatchJobService`) |
-
-### Schema v25
-
-| Änderung | Zweck |
-|---|---|
-| neue Tabelle `admin_menu_layouts` (Spalten siehe oben, `UNIQUE KEY uniq_admin_menu_layouts_site (site_key)`) | eigene Layouts der Admin-Seitenleiste (Profil „Eigenes Layout“): eine Zeile global und höchstens eine je Site. Zurücksetzen leert `layout_json` und erhöht den Versionszähler, die Zeile bleibt erhalten. So wiederholt sich keine Version, und der Menü-Cache (Version im Schlüssel) liefert kein veraltetes Layout |
-| `posts`, `pages`: Spalten `previous_status` VARCHAR(20), `trashed_at` DATETIME, `trashed_by` INT UNSIGNED (alle NULL) und Index `idx_trashed_at`; `site_tables`: `trashed_at`, `trashed_by` und `idx_trashed_at` | Papierkorb ([CONTENT-TYPE-PROVIDERS.md](CONTENT-TYPE-PROVIDERS.md#papierkorb-trashprovider)): Status vor dem Verschieben (für die Wiederherstellung), Zeitpunkt (Frist für das automatische Leeren) und Benutzer. Hub-Sites haben keine Status-Spalte, bei ihnen bedeutet `trashed_at IS NOT NULL` „im Papierkorb“ |
-| neue Tabelle `batch_jobs` (Spalten siehe oben, Indizes `idx_batch_jobs_lookup (job_type, scope_key, status)` und `idx_batch_jobs_updated (updated_at)`) | lange Admin-Aufgaben in Schritten (z. B. Suchindex-Neuaufbau, Thumbnails, Import): je Typ und Scope höchstens ein aktiver Auftrag, jeder Schritt unter einer Sperre mit Ablaufzeit (120 s). Aufträge lassen sich nach dem Neuladen der Seite oder per Cron fortsetzen; abgeschlossene Aufträge werden nach 30 Tagen entfernt |
-| Spalten `planned_at` DATETIME NULL in `posts` und `pages` | Redaktionskalender: „Geplantes Datum“ für Entwürfe; rein redaktionell, veröffentlicht nichts |
-| `page_revisions`: Spalte `created_by` INT UNSIGNED NULL | Benutzer, der die Seitenrevision ausgelöst hat (Übersicht *Letzte Änderungen*); ältere Zeilen bleiben `NULL` |
-| Tabellen der Core-Funktionen, Liste `SchemaManager::FEATURE_TABLES` (siehe unten) | Formulare, Downloads, Feed-Aggregator, Knowledgebase, Newsletter, Übersetzungsstatus, Suchbegriff-Statistik und Medien-Papierkorb; dieselbe Definition für Neuinstallation, Update und Laufzeit-Absicherung |
-
-#### Tabellen aus `FEATURE_TABLES` (v25)
-
-| Tabelle | Spalten | Zweck |
+| Weg | Auslöser | Ablauf |
 |---|---|---|
-| `form_forms` | id, form_key (eindeutig), title, status, is_builtin, fields_json, settings_json, legacy_id, previous_status, trashed_at, trashed_by, created_by, created_at, updated_at | Formulare mit Feldern und Einstellungen ([FORMS.md](../admin/pages-posts/FORMS.md)) |
-| `form_submissions` | id, form_id, status (`new`, `read`, `done`, `trash`), previous_status, trashed_at, trashed_by, user_id, sender_name, sender_email, subject, data_json, meta_json, locale, source_url, consent_at, read_at, done_at, legacy_id, created_at, updated_at | Eingänge: ohne IP-Adresse und User-Agent |
-| `form_submission_files` | id, submission_id, field_name, original_name, stored_name, mime_type, size_bytes, created_at | hochgeladene Dateien (privater Speicher `forms/uploads/`) |
-| `downloads_items` | id, title, slug, summary, description, category_id, cover_media, file_type, author_name, license, requirements, external_links, is_signed, signature_info, access_level, access_roles, access_plans, status, previous_status, trashed_at, trashed_by, is_featured, sort_order, seo_*, download_count, download_count_base, legacy_id, created_by, updated_by, published_at, created_at, updated_at | Downloads ([DOWNLOADS.md](../admin/media/DOWNLOADS.md)) |
-| `downloads_versions` | id, download_id, version, status, current_flag, file_area, file_path, file_name, file_ext, mime_type, file_size, sha256, external_url, release_date, changelog, download_count, legacy_id, legacy_path, created_by, created_at | Versionen und Dateien je Download |
-| `downloads_terms`, `downloads_item_terms` | id, term_type, name, slug, description, icon, status, sort_order, legacy_id, created_at · download_id, term_id | Kategorien und Schlagwörter |
-| `downloads_property_values` | download_id, field_key, value | eigene Eigenschaften |
-| `downloads_usage` | download_id, content_type, content_id | Verwendung in Inhalten (Editor-Block) |
-| `downloads_events`, `downloads_stats_daily` | id, download_id, version_id, source_type, source_id, dedupe_hash, aggregated, created_at · stat_date, download_id, version_id, source_type, source_id, hits | Abrufe ohne Personendaten, täglich verdichtet (Löschregel `downloads.events`) |
-| `downloads_rate_limits` | key_hash, request_count, window_started_at | Grenzwert für Abrufe |
-| `kb_entries` | id, title, keyword, slug, excerpt, content, content_details, content_benefits, content_practice, content_notes, content_license, content_conclusion, content_links, tooltip_text, synonyms, category, priority, is_active, is_case_sensitive, is_whole_word, max_links_per_page, trashed_at, trashed_by, seit v26 expires_at, review_due_at, expiry_notified_at, review_notified_at, created_at, updated_at | Knowledgebase-Einträge ([KNOWLEDGEBASE.md](../admin/pages-posts/KNOWLEDGEBASE.md)); Tabellen wie im früheren Plugin, Schema-Version in Option `cms_knowledgebase_version` |
-| `kb_categories`, `kb_settings` | Kategorien (name, slug, sort_order) · Einstellungen (setting_key, setting_value) | Knowledgebase |
-| `newsletter_subscribers` | id, email, first_name, last_name, status, source, segment_slug, locale, user_id, optin_token, optin_sent_at, consent_at, consent_text, confirmed_at, unsubscribed_at, last_sent_at, created_at, updated_at | Newsletter-Abonnenten ([NEWSLETTER.md](../admin/pages-posts/NEWSLETTER.md)); Schema-Version in Option `cms_newsletter_version` |
-| `newsletter_templates`, `newsletter_campaigns` | Vorlagen (name, subject, content_html/_text, status) · Kampagnen (template_id, subject, preview_text, content_html/_text, segment_slug, locale, status, is_public, scheduled_at, started_at, sent_at, recipient/sent/failed_count, created_by) | Newsletter |
-| `newsletter_sends`, `newsletter_settings` | Versand je Empfänger (campaign_id + subscriber_id eindeutig, status queued/sent/failed/skipped, sent_at, last_error) · Einstellungen | Newsletter |
-| `feeds_categories`, `feeds_sources`, `feeds_items` | Bereiche (Name/Beschreibung DE/EN, Layout) · Quellen (URL, Intervall, Fehlerzähler) · Artikel (guid, Titel, Link, Inhalt, Bild, Datum, hervorgehoben/ausgeblendet) | Feed-Aggregator ([FEEDS.md](../admin/system-settings/FEEDS.md)) |
-| `feeds_digests`, `feeds_subscriptions` | E-Mail-Digests (Empfänger, Bereiche, Rhythmus) · Mitglieder-Abos (Quellen, Rhythmus, Sprache) | Versand von Zusammenfassungen |
-| `feeds_fetch_queue` | id, source_id, status, trigger_type, attempts, items_new, error, claim_token, created_at, started_at, processed_at | Abruf-Warteschlange des Cron |
-| `translation_sync` | content_type, content_id, locale (Primärschlüssel), source_hash, target_hash, method, synced_by, synced_at | Übersetzungsstatus ([TRANSLATIONS.md](../admin/pages-posts/TRANSLATIONS.md)) |
-| `search_queries` | id, term, locale, result_count, created_at | Suchbegriffe der Frontend-Suche: ohne IP, Benutzer, Session; täglich verdichtet und gelöscht |
-| `search_term_daily` | day, locale, term, searches, zero_hits, result_sum | Tageswerte der Suchbegriffe (Löschregel `search_terms`) |
-| `trash_media` | id, original_path, storage_name, title, filetype, filesize, payload_json, trashed_at, trashed_by | Medien im Papierkorb (Datei im privaten Speicher `trash/media/`) |
+| Neuinstallation und erster Request | Flag-Datei `cache/db_schema_v28.flag` fehlt | `createTables()`: alle Anweisungen aus `getSchemaQueries()`, danach `MigrationManager::run()`, Laufzeitprüfung und Standard-Admin, zuletzt die Flag-Datei |
+| Jeder weitere Request | Flag-Datei vorhanden | nur die Laufzeitprüfung, und die nur, wenn `cache/db_runtime_schema_v28_<hash>.flag` fehlt. Der Hash stammt aus `SchemaManager.php`, ein neuer Codestand löst also genau einen Lauf aus |
+| Migration | `db_schema_version` liegt unter der Zielversion | `MigrationManager::run()` führt die `ALTER`-Schritte bis zur Zielversion aus und speichert danach die Version |
+| Datenbank-Update | *Admin → Updates* oder `update.php` | Reparatur, Integritätsprüfung, Versionsstände schreiben (siehe unten) |
 
+**Standard-Admin.** Gibt es kein Konto mit der Rolle `admin`, legt `createTables()` den Benutzer `admin` mit einem Zufallspasswort an und schreibt es nach `logs/admin-credentials.txt` (Rechte 0600). Die Datei nach der ersten Anmeldung löschen.
 
-Die Definitionen stehen nur in `SchemaManager::getSchemaQueries()` und werden an drei Stellen verwendet: bei der Neuinstallation (Installer und `createTables()`), beim Update (`MigrationManager::run()`, Einträge v25) und als Laufzeitprüfung in `AdminMenu\LayoutRepository` bzw. `BatchJobService` (`Database::runSchemaOnce()`, falls die Migration noch aussteht). Alle Wege nutzen `CREATE TABLE IF NOT EXISTS` und verändern keine bestehenden Daten. Ein automatischer Test stellt für beide Tabellen sicher, dass alle drei Wege dieselbe Definition nutzen. Die Papierkorb-Spalten stehen in den `CREATE TABLE`-Anweisungen, als `ALTER TABLE` in den v25-Migrationen und in der Laufzeitprüfung `SchemaManager::ensureTrashColumns()`, die Spalten und Index auch bei Installationen nachträgt, die v25 schon erreicht hatten. Das gewählte Profil steht in der Option `admin_menu_profile`.
+**Migration.** `MigrationManager` vergleicht `db_schema_version` mit `MigrationManager::SCHEMA_VERSION`. Einen höheren oder unbekannten Stand überschreibt er nie, denselben Stand nur bei einer ausdrücklichen Reparatur. Die Version wird auch nach einem gescheiterten Schritt gespeichert, sonst liefe der ganze Durchlauf bei jedem Request erneut. Die Fehler stehen dann in der Option `db_migration_failures`, bis ein fehlerfreier Lauf sie löscht; das Datenbank-Update meldet sie.
 
-### Schema v27
+**Laufzeitprüfung** (`ensureRuntimeSchema()`). Sie gleicht ältere Installationen an:
 
-#### Tabellen aus `FEATURE_TABLES_V27` (Community-Modul)
+- legt fehlende Tabellen an, die frühere Versionen erst bei Bedarf erzeugten (`password_resets`, `site_tables`, `ai_quota_usage`, `orders`), und alle Tabellen aus `FEATURE_TABLES`, `FEATURE_TABLES_V26`, `FEATURE_TABLES_V27` und `FEATURE_TABLES_V28`; führt die einmaligen Rechte-Schritte `capabilities_v27` und `capabilities_v28` aus, falls ihr Marker fehlt;
+- ergänzt Spalten, die der Code liest, aber ältere Schemawege nicht anlegten (u. a. Slugs und Beschreibungen der Kategorien und Schlagwörter, Bearbeitung von Kommentaren, Papierkorb-Spalten, Spalten der Bestellungen und des Audit-Protokolls);
+- stellt `posts.status` von einem `ENUM` auf `VARCHAR(20)` um und Schlagwörter in Beiträgen und Revisionen auf `TEXT`;
+- legt die generierten Sprachspalten von `posts` an (Option `posts_locale_columns`);
+- gleicht `REQUIRED_COLUMN_DEFINITIONS` und `REQUIRED_INDEXES` an: fehlende Indizes werden angelegt, ein gleichnamiger Index mit anderen Spalten ersetzt;
+- entfernt doppelte Indizes, aber nur, wenn ein anderer vollständiger Index dieselben führenden Spalten abdeckt.
 
-Quelle für Implementierung, Spalten, Typen und Indizes sind `CMS/core/SchemaManager.php` und `CMS/core/MigrationManager.php`; ein automatischer Schema-Test sichert sie ab. Gesamtstand: **118 Tabellendefinitionen** in `SchemaManager::getSchemaQueries()` (90 bis `v26`, 28 neu in `v27`). Die 28 Community-Tabellen enthalten insgesamt **284 Spalten** und **65 Nicht-Primär-Indizes**. Neuinstallationen erhalten sie über `getSchemaQueries()`, Updates über den `MigrationManager` (Schritt `v27`) und zusätzlich über die Laufzeitprüfung `SchemaManager::ensureFeatureSchema()` (idempotent, `CREATE TABLE IF NOT EXISTS`); `DatabaseUpdateRunner::missingSchemaElements()` prüft sie mit. `SchemaManager::SCHEMA_VERSION` und `MigrationManager::SCHEMA_VERSION` stehen auf `v27`.
+#### Datenbank-Update (`DatabaseUpdateRunner`)
 
-**Änderung an einer Bestandstabelle:** `notifications` erhält `group_key VARCHAR(120) NULL` und `event_count INT UNSIGNED NOT NULL DEFAULT 1` sowie den Index `idx_user_group (user_id, group_key, is_read)`. Der `NotificationDispatcher` bündelt damit gleichartige Hinweise; bestehende Hinweise ohne `group_key` verhalten sich wie bisher. `REQUIRED_COLUMNS` prüft die Existenz, `REQUIRED_COLUMN_DEFINITIONS` die exakte Definition einschließlich Kommentar und Kollation von `group_key`, und `REQUIRED_INDEXES` Name und Spalten von `idx_user_group` sowie `idx_community_topics_unanswered_all` und `idx_community_topics_solved`. Abweichende Definitionen/Indizes werden in `ensureFeatureSchema()` ergänzt oder angeglichen; das Datenbank-Update meldet noch fehlende oder abweichende Elemente.
+`getStatus()` liefert installierte und Zielversion von Core und Schema, ob ein Update nötig ist, ob ein Downgrade vorliegt und die Liste der fehlenden Schemateile. `run()` arbeitet in dieser Reihenfolge:
 
-Eigenschaften aller 28 Tabellen: InnoDB, `utf8mb4_unicode_ci`, **keine Fremdschlüssel** (Konsistenz über Transaktionen und Dienste), Community-Zeitwerte werden als `DATETIME` in UTC `Y-m-d H:i:s` geschrieben, Strukturwerte stehen als `LONGTEXT` in `*_json`, **keine `NOT NULL`-Spalte ohne Default** (Strict Mode; Textspalten sind `NULL`-fähig), keine Klar-IP (nur `community_posts.ip_hash`, ein HMAC), und keine `legacy_*`-Spalten. Einstellungen liegen in `settings` (Gruppe `community`). Ein automatischer Schema-Test vergleicht jede Spalte, den Primärschlüssel, alle Indizes und den DDL-Snapshot und erzwingt die Summen **284 Spalten / 65 Nicht-Primär-Indizes / 118 Tabellendefinitionen**.
+1. Ist die Datenbank neuer als der Code (Core- oder Schemaversion), bricht der Lauf ohne Änderung ab.
+2. Seit 4.3.0 läuft das Update unter der Sperre `schema`. Admin, `update.php` und Konsole migrieren so nie gleichzeitig. Bei belegter Sperre endet der Lauf mit `error_code` `lock_active`, bei einer nicht anlegbaren Sperrdatei mit `lock_unavailable`.
+3. `Database::repairTables()` löscht die Flag-Dateien und führt Tabellenanlage, Migration und Laufzeitprüfung erneut aus. Ein gescheiterter Migrationsschritt lässt das Update scheitern.
+4. `missingSchemaElements()` muss danach leer sein.
+5. Erst dann schreibt der Lauf `installed_cms_version`, `installed_cms_updated_at`, `installed_cms_schema_version` und `db_schema_version`, trägt das Update in die Update-Historie ein und schreibt den Audit-Eintrag `system.schema.updated` (`info`).
 
-| Tabelle | Spalten | Zweck |
-|---|---|---|
-| `community_categories` | id, title, title_en, slug, slug_en, description, description_en, sort_order, is_visible, created_at, updated_at | Oberste Gliederung der Startseite |
-| `community_forums` | id, category_id, parent_id, depth, path, title, title_en, slug, slug_en, description, description_en, icon, color, type, link_url, status, require_approval, slow_mode_seconds, auto_close_days, inherit_permissions, sort_order, topic_count, post_count, last_post_id, last_post_at, last_topic_id, last_poster_id, version, created_at, updated_at | Foren und Unterforen als Baum (`parent_id`, `depth`, `path` = `/3/17/` für Unterbaum-Abfragen) |
-| `community_forum_permissions` | id, forum_id, subject_type, subject_key, permissions_json, updated_at | Rechte-Matrix je Forum und Subjekt |
-| `community_forum_moderators` | forum_id, subject_type, subject_id, include_children | Forum-Moderatoren: `subject_type` `user` oder `group`, `include_children = 1` gilt auch für Unterforen |
-| `community_topics` | id, forum_id, user_id, title, slug, status, moved_to_topic_id, moved_expires_at, is_pinned, pinned_until, is_announcement, is_locked, locked_until, slow_mode_seconds, prefix, first_post_id, solution_post_id, solved_at, solved_by, has_poll, has_attachments, reply_count, view_count, reaction_count, last_post_id, last_post_at, last_poster_id, version, trashed_at, trashed_by, previous_status, created_at, updated_at | `status`: `published` · `pending` · `hidden` · `deleted` (Papierkorb) · `moved` (Verweis). Die frühere Schema-Idee `trash` wird als Themenstatus nicht benutzt. |
-| `community_posts` | id, topic_id, forum_id, user_id, is_first_post, status, status_reason, format, body, body_html, rendered_version, quote_of_post_id, edit_count, edited_at, edited_by, edit_reason, reaction_count, ip_hash, deleted_at, created_at, updated_at | `status`: `published` · `pending` · `hidden` · `deleted` · `rejected`; `deleted_at` markiert zusätzlich den Inhaltslöschen-Modus der DSGVO-Anonymisierung |
-| `community_post_revisions` | id, post_id, title, body, format, edited_by, edit_reason, created_at | Bearbeitungsverlauf; `title` nur beim ersten Beitrag |
-| `community_attachments` | id, post_id, user_id, storage_path, original_name, mime_type, extension, file_size, sha256, width, height, has_preview, download_count, upload_token, created_at | Anhänge; Datei im privaten Speicher (`PrivateStorageService`, Bereich `community`), `storage_path` relativ |
-| `community_drafts` | user_id, target_type, target_id, title, body, updated_at | Server-Entwürfe, ein Entwurf je Ziel (`target_type` `forum` = neues Thema, `topic` = Antwort) |
-| `community_reactions` | post_id, user_id, reaction, created_at | Eine Reaktion je Mitglied und Beitrag (`reaction` = Schlüssel aus der Admin-Auswahl, Standard `like`) |
-| `community_subscriptions` | user_id, target_type, target_id, mode, notified_at, created_at | `target_type` `topic` oder `forum`; `mode`: `instant` · `daily` · `weekly` · `none` (nur In-App) |
-| `community_read_states` | user_id, topic_id, last_read_post_id, updated_at | Letzter gelesener Beitrag je Mitglied und Thema (`last_read_post_id` nur steigend) |
-| `community_forum_read_marks` | user_id, forum_id, marked_at | „Alles bis hier gelesen“ je Forum; `forum_id = 0` gilt global |
-| `community_polls` | id, topic_id, question, max_choices, results_visibility, allow_change, is_public_voters, ends_at, voter_count, created_at | Schema für höchstens eine Umfrage je Thema; Rechtekennzeichnung und Löschpfad sind vorhanden |
-| `community_poll_options` | id, poll_id, label, vote_count, sort_order | Antwortoptionen (`vote_count` in derselben Transaktion wie die Stimme) |
-| `community_poll_votes` | poll_id, option_id, user_id, created_at | Stimmen; bei Mehrfachauswahl eine Zeile je Option |
-| `community_ignores` | user_id, ignored_user_id, created_at | Ignorierzuordnungen; der Benachrichtigungsweg liest sie mit, die DSGVO-Löschung entfernt beide Seiten der Beziehung |
-| `community_user_stats` | user_id, topic_count, post_count, reactions_received, reactions_given, solutions_count, reputation, trust_level, trust_level_locked, topics_read, days_visited, rank_id, custom_title, signature, signature_html, settings_json, last_post_at, last_seen_at, updated_at | Zähler, Vertrauensstufe (`trust_level` 0–4, `trust_level_locked` = von der Moderation festgesetzt), Rang, Signatur, Einstellungen (`settings_json`: Auto-Abo, Online-Sichtbarkeit, Editor) |
-| `community_ranks` | id, title, title_en, min_posts, color, icon, sort_order | Ränge nach Beitragszahl (`min_posts`) oder manuell (`min_posts` NULL) |
-| `community_badges` | id, slug, title, title_en, description, description_en, icon, tier, rule_json, is_active | Abzeichendefinitionen; `rule_json` NULL = manuell |
-| `community_user_badges` | user_id, badge_id, granted_by, reason, granted_at | Vergebene Abzeichen |
-| `community_reports` | id, target_type, target_id, forum_id, reporter_id, reason, message, status, resolution_note, notify_reporter, handled_by, handled_at, created_at | `target_type`: `post` · `topic` · `user` |
-| `community_warnings` | id, user_id, issued_by, post_id, reason, points, expires_at, revoked_at, revoked_by, created_at | Verwarnungen: 1–10 Punkte, Ablauf und Widerruf |
-| `community_bans` | id, user_id, scope, reason, internal_note, issued_by, starts_at, ends_at, lifted_at, lifted_by, created_at | Community-Sperren: `scope` `write` (nur lesen) oder `full` (kein Zugriff); `ends_at` NULL = dauerhaft (`community.ban`) |
-| `community_moderation_log` | id, actor_id, action, target_type, target_id, forum_id, reason, details_json, created_at | Moderationsprotokoll ohne IP-Adressen: `action` z. B. `topic.lock`, `topic.move`, `post.hide`, `user.ban`, `report.resolve`; `details_json` z. B. `{"from_forum":3,"to_forum":7}` |
-| `community_stats_daily` | day, forum_id, topics, posts, active_members, new_members, solved, median_first_reply_minutes | Datenmodell der Tagesverdichtung; `forum_id = 0` = gesamt |
-| `community_redirects` | source_type, source_key, target_type, target_id, created_at | Weiterleitungen nach Zusammenführen oder Umbenennen: `source_type` `topic` oder `forum`, `source_key` = alte ID bzw. alter Slug |
-| `community_notify_queue` | id, kind, topic_id, post_id, actor_id, detail, phase, cursor_user_id, attempts, steps, lease_token, locked_until, created_at, updated_at | Offene Zustellaufträge der Benachrichtigungen: ein Auftrag je Ereignis, Cursor und Lease des Cron-Laufs, erledigte Aufträge werden gelöscht; Index `idx_community_notify_queue_kind` für die Stufen der Zustellung. Bestandsinstallationen v27 erhalten die Tabelle über `ensureFeatureSchema()` |
+Scheitert ein Schritt, bleibt die Installationsversion unverändert und das Update ausstehend. Seit 4.3.0 schreibt der Lauf dann einen Fehler in den Log-Kanal `schema`, den Audit-Eintrag `system.schema.update_failed` (`critical`) und löst den Hook `cms_schema_update_failed` mit dem Klassennamen der Exception aus (Alarm `schema.failed`, `critical`); ein gelungener Lauf löst `cms_schema_updated` aus und entwarnt den Alarm.
 
-#### Rechte und Rolle (`capabilities_v27`)
+**Integritätsprüfung** (`missingSchemaElements()`, drei Abfragen auf `information_schema`):
 
-Sechs neue Capabilities (`community.view`, `community.participate`, `community.moderate`, `community.ban`, `community.manage`, `community.view_private_data`) und die Systemrolle `moderator`; Katalog in `RolesModule::CAPABILITIES['community']`, Namen und Standards in `CMS\Services\Community\Support\CommunityCapabilities`. Der Update-Schritt trägt die Standardrechte einmalig in `role_permissions` ein (Marker: Option `capabilities_v27` in `settings`), überschreibt nie eine vorhandene Zeile, legt `role_permissions` bei Bedarf selbst an, trägt nur Katalog-Rechte `community.*` ein (die Grundrechte der Rolle `moderator` kommen aus den Code-Standards) und läuft bei Neuinstallation über `ensureFeatureSchema()`, beim Update über `MigrationManager::run()`. Ein fehlender Marker erscheint im Datenbank-Update als `option:capabilities_v27` und wird dort wiederholt; der Vertrag wird automatisch geprüft.
-
-### Schema v26
-
-#### Tabellen aus `FEATURE_TABLES_V26`
-
-Spezifikation: [DOC_PLAN/v4.1/SCHEMA-v26.md](../../DOC_PLAN/v4.1/SCHEMA-v26.md). Gesamtstand der Releases 4.1.x: **90 Tabellendefinitionen** in `SchemaManager::getSchemaQueries()` (76 bis `v25`, 14 neu in `v26`, darunter `invoice_sequences` und `invoices`). Neuinstallationen erhalten sie über `getSchemaQueries()`, Updates über den `MigrationManager` (Schritt `v26`) und zusätzlich über die Laufzeitprüfung `SchemaManager::ensureFeatureSchema()` (idempotent, `CREATE TABLE IF NOT EXISTS`). In 4.1.x standen die Konstanten `SchemaManager::SCHEMA_VERSION` und `MigrationManager::SCHEMA_VERSION` auf `v26`; 4.2.0 erhöht sie auf `v27`.
-
-| Tabelle / Spalte | Spalten | Zweck |
-|---|---|---|
-| `password_history` | id, user_id, password_hash, created_at | frühere bcrypt-Hashes für die Wiederverwendungssperre der Passwort-Richtlinie |
-| `user_identities` | id, user_id, provider, tenant_id, subject, email_at_link, provisioned, linked_at, last_login_at | SSO-Bindungen (Entra ID): eindeutig über provider + tenant_id + subject (`oid`), nie über Benutzername/E-Mail; keine Tokens |
-| `media_usage` | media_path, content_type, content_id, context, updated_at | Verwendungsnachweis für Medien (Bereich 2b): eine Zeile je Originaldatei, Inhalt und Kontext (`content`, `content_en`, `featured`, `gallery`, `attachment`, `setting`); Primärschlüssel mit Präfix `media_path(191)` |
-| `content_workflow_events` | id, content_type, content_id, locale, action, from_status, to_status, user_id, comment, created_at | Freigabe-Verlauf (Bereich 3a): `submitted`, `approved`, `returned`, `withdrawn`, `comment`, `preview_created`, `preview_revoked`; Index je Inhalt und Zeit |
-| `content_preview_links` | id, content_type, content_id, token_hash, expires_at, created_by, created_at | Vorschau-Links `/preview/<token>` für Entwürfe und eingereichte Inhalte: nur der SHA-256-Hash des Tokens (eindeutig), Ablauf 7 Tage, widerrufbar; abgelaufene Einträge entfernt `cms_cron_daily` |
-| `reusable_blocks` | id, title, content, content_en, status, created_by, updated_by, created_at, updated_at | EditorJS Block Vorlagen (Bereich 3b): Editor.js-JSON je Sprache; eingebunden über den Block „Vorlagen“ (`reusableBlock`, Daten nur `{ "id" }`) |
-| `reusable_block_usage` | block_id, content_type, content_id | Wo ist eine Vorlage eingebunden (`post`, `page`, `reusable_block`)? Für „Verwendet in“, Löschwarnung und das Aktualisieren verknüpfter Inhalte |
-| `reusable_block_revisions` | id, block_id, title, content, content_en, created_by, created_at | Verlauf je Vorlage, die letzten 20 Fassungen |
-| `backup_offsite_uploads` | id, backup_name, target, object_prefix, status, bytes, files, attempts, last_error, uploaded_at, created_at, updated_at | Offsite-Status je Backup (S3-kompatibel) |
-| `webhook_endpoints` | id, name, url, events_json, secret_encrypted, is_active, consecutive_failures, disabled_reason, created_by, created_at, updated_at | Empfänger ausgehender Webhooks; Geheimnis über `CryptoService` |
-| `webhook_deliveries` | id, endpoint_id, delivery_uuid, event, payload_json, status, attempts, next_attempt_at, response_status, last_error, created_at, delivered_at | Zustell-Warteschlange mit Wiederholungen |
-| `payment_events` | id, provider, provider_event_id, type, order_id, status, payload_hash, error, received_at, processed_at | Eingehende Ereignisse der Zahlungsanbieter (Idempotenz), eindeutig je (provider, provider_event_id) |
-| `orders`, `user_subscriptions`: Zahlungsspalten | `orders.provider`, `provider_checkout_id`, `paid_at` (Index `idx_provider_checkout`) · `user_subscriptions.provider`, `provider_subscription_id`, `current_period_end` (Index `idx_provider_sub`) | Zuordnung zu Stripe/Mollie und Laufzeitende bei Verlängerungen |
-| `invoice_sequences` | sequence_key, next_number, updated_at | Rechnungs-Nummernkreise (nie rückwärts) |
-| `invoices` | id, invoice_number, sequence_key, sequence_number, type, order_id, user_id, cancels_invoice_id, issued_at, service_period_start, service_period_end, currency, net_total, tax_total, gross_total, tax_mode, snapshot_json, pdf_path, pdf_sha256, created_by, restricted_at, created_at | Rechnungen/Storno-Rechnungen, unveränderlich, 10 Jahre |
-| `posts`, `pages`, `kb_entries`: `expires_at`, `review_due_at`, `expiry_notified_at`, `review_notified_at` (DATETIME NULL), Indizes `idx_expires (status, expires_at)`, `idx_review_due` (Wissensdatenbank: `idx_kb_expires (is_active, expires_at)`, `idx_kb_review_due`) | Ablauf- und Prüfdaten (Bereich 3c, `ContentExpiryService`); die `*_notified_at`-Spalten verhindern Mehrfachmeldungen |
-| `posts.status`, `pages.status` | neuer Wert `pending` | „Zur Prüfung“ (Vier-Augen-Prinzip): kein Schemawechsel (`VARCHAR(20)`); nie öffentlich, Frontend-Abfragen bleiben bei `status = 'published'` |
-| `users.password_changed_at` | DATETIME NULL | Passwort-Alter für das optionale Höchstalter; Bestand `NULL` (rechnet ab `created_at`) |
-| `passkey_credentials.user_verified` | TINYINT(1) NULL | UV-Flag der Registrierung; zählt beim MFA-Zwang nur mit `1` |
-
-### Schema v24
-
-| Änderung | Zweck |
+| Meldung | Bedeutung |
 |---|---|
-| `post_revisions`: Spalte `revision_type` VARCHAR(20) NOT NULL DEFAULT `'legacy'` | Herkunft der Revision (`manual` = Speichern, `autosave` = Autosave höchstens alle 10 Minuten, `restore` = Wiederherstellung, `baseline` = „Ausgangsstand“, der vor der ersten erfassten Änderung bzw. vor einer Wiederherstellung gesichert wird); vorhandene Zeilen werden als `legacy` („Ältere Version“) gekennzeichnet |
-| `post_revisions`: Spalte `created_by` INT UNSIGNED NULL | Benutzer, der die Revision ausgelöst hat (Anzeige „Autor“ im Revisions-Panel); `author_id` bleibt der Beitragsautor |
-| `post_revisions`: Spalten `featured_image` VARCHAR(500), `meta_title` VARCHAR(255), `meta_description` TEXT (alle NULL) | Vergleich und Wiederherstellung von Beitragsbild und Meta-Feldern; `NULL` = in älteren Revisionen nicht erfasst, die Wiederherstellung behält dann den aktuellen Wert |
-| `post_revisions`: Spalte `fingerprint` CHAR(40) NULL | SHA-1 über Titel, Slugs, Inhalte, Auszüge, Beitragsbild, Meta-Felder, Kategorie, Tags und Autor-Anzeige (ohne Status und Datumswerte); identische Stände werden nicht doppelt gespeichert |
+| `table:<tabelle>` | eine Tabelle aus `FEATURE_TABLES`, `FEATURE_TABLES_V26`, `FEATURE_TABLES_V27`, `FEATURE_TABLES_V28` oder `REQUIRED_COLUMNS` fehlt |
+| `column:<tabelle>.<spalte>` | eine Pflichtspalte aus `REQUIRED_COLUMNS` fehlt |
+| `column:<tabelle>.<spalte> (Kommentar/Kollation)` | Kommentar oder Kollation weicht von `REQUIRED_COLUMN_DEFINITIONS` ab (derzeit `notifications.group_key` und `notifications.event_count`) |
+| `index:<tabelle>.<index>` | ein Index aus `REQUIRED_INDEXES` fehlt oder hat andere Spalten |
+| `column:posts.status (VARCHAR(20))` | die Statusspalte der Beiträge ist noch ein `ENUM` |
+| `option:capabilities_v27` | der einmalige Rechte-Schritt der Community fehlt |
+| `option:capabilities_v28` | der einmalige Schritt von v28 fehlt (Recht `manage_alerts`, Übernahme von `security_alerts.last_sent`) |
+| `migration:<n> Schritt(e) fehlgeschlagen` | der letzte Migrationslauf hatte Fehler (`db_migration_failures`) |
+| `schema:unreadable` | `information_schema` war nicht lesbar |
 
-Die Migration ergänzt nur Spalten (keine Daten werden umgeschrieben oder gelöscht) und läuft idempotent über `MigrationManager::run()` bzw. *Admin → Updates*; Neuinstallationen erhalten die Spalten über `SchemaManager`. Die übrigen Daten der neuen Admin-Oberfläche liegen in bestehenden Tabellen: Benutzer-Präferenzen in `cms_user_meta` (`admin_ui_prefs`), Plugin-Zuweisung, Site-Liste und Menüprofil in `cms_settings` (`admin_plugin_site_assignments`, `admin_sites`, `admin_menu_profile`); nur die eigenen Sidebar-Layouts haben mit v25 eine eigene Tabelle.
+`REQUIRED_INDEXES` enthält derzeit `notifications.idx_user_group`, `community_topics.idx_community_topics_unanswered_all` und `idx_community_topics_solved`, `posts.idx_posts_status_views` und `idx_posts_created`, `users.idx_users_status`, `idx_users_created` und `idx_users_last_login`, `form_submissions.idx_form_submissions_created` sowie seit v28 `alert_state.idx_open` und `idx_source`.
 
-### Schema v23 (3.4.13)
+### Tabellen
 
-| Änderung | Zweck |
-|---|---|
-| `posts`: Index `idx_status_published (status, published_at)` | Blog-, Archiv- und Feed-Listen filtern auf `status` und sortieren nach `published_at` |
-| `posts`: Spalten `title_en`, `content_en`, `excerpt_en` im Basisschema | wurden bisher nur von `PostsModule::ensureColumns()` ergänzt; frische Installationen lieferten bis dahin 500 auf `/blog` |
-| `settings`: Index `idx_key` entfernt | doppelte `UNIQUE(option_name)` und kostete nur Schreibzeit |
+Die Spalten stehen in der Reihenfolge der Definition. Typen, Standardwerte und Indizes stehen in `SchemaManager::getSchemaQueries()`. Spalte „Schema“: *Basis* = schon vor v25 vorhanden, sonst die Schema-Version, mit der die Tabelle kam.
 
-Alle Änderungen laufen idempotent über `MigrationManager::run()`.
+#### Benutzer, Rollen und Anmeldung
 
-**Zeitzone (seit 3.4.13):** `CMS\Database` setzt pro Verbindung `SET time_zone` auf den PHP-Offset (`date('P')`), damit `NOW()`/`CURRENT_TIMESTAMP` zu den PHP-seitigen Zeitvergleichen passen. Seit 4.2.10 folgt die Sitzungszone einer Zeitumstellung während der Laufzeit (Cron, Warteschlange): Ändert sich `date('P')`, setzt die nächste Anweisung die Zone neu. Eine Zone, die eine andere Stelle bewusst gesetzt hat (Datenbank-Sicherung mit `+00:00`), bleibt. MariaDB nimmt Versätze nur von -12:59 bis +13:00 an; für Zonen darüber (Pacific/Kiritimati, Pacific/Chatham im Südsommer) nutzt die Verbindung die benannte Zone, wenn die Zeitzonentabellen des Servers geladen sind (`mariadb-tzinfo-to-sql`), sonst den nächsten zulässigen Versatz. Die verbleibende Abweichung nennen das Fehlerprotokoll und die Systeminformation im Admin.
+| Tabelle | Spalten | Zweck | Schema |
+|---|---|---|---|
+| `users` | id, username, email, password, display_name, role, status, created_at, updated_at, last_login, password_changed_at | Konten: Anmeldename, E-Mail, bcrypt-Hash, Rolle, Status. `password_changed_at` misst das Passwort-Alter für die Richtlinie (`NULL` = ab `created_at`) | Basis |
+| `user_meta` | id, user_id, meta_key, meta_value | Zusatzwerte je Konto, eindeutig je `user_id` und `meta_key`; sicherheitsrelevante Schlüssel siehe unten | Basis |
+| `roles` | id, name, display_name, description, capabilities, member_dashboard_access, sort_order, created_at, updated_at | Rollen mit Capabilities (JSON), Zugang zum Mitgliederbereich und Reihenfolge; Abweichungen je Recht stehen in `role_permissions` | Basis |
+| `sessions` | id, user_id, ip_address, user_agent, payload, created_at, last_activity, expires_at | Serverseitige Sitzungen. `id` ist der SHA-256-Hash der Session-ID, nie die ID selbst; `Auth` legt die Zeile bei der Anmeldung an, aktualisiert sie höchstens alle 5 Minuten und entfernt sie bei Abmeldung und Passwortwechsel | Basis |
+| `passkey_credentials` | id, user_id, credential_id, public_key, sign_count, aaguid, attestation_fmt, name, created_at, last_used_at, user_verified | Passkeys (WebAuthn) je Konto, `credential_id` eindeutig. `user_verified` = 1 zählt beim MFA-Zwang | Basis |
+| `password_resets` | id, email, token, expires_at, created_at | Token zum Zurücksetzen des Passworts (eindeutig) mit Ablaufzeit | Basis |
+| `password_history` | id, user_id, password_hash, created_at | Frühere bcrypt-Hashes für die Wiederverwendungssperre der Passwort-Richtlinie | v26 |
+| `user_identities` | id, user_id, provider, tenant_id, subject, email_at_link, provisioned, linked_at, last_login_at | SSO-Bindungen (Entra ID): eindeutig über `provider`, `tenant_id` und `subject` (`oid`), nie über Benutzername oder E-Mail; keine Tokens | v26 |
+| `login_attempts` | id, username, ip_address, action, attempted_at | Versuche für die Rate-Limits (Anmeldung, Verzögerung je Konto, Registrierung, E-Mail-Änderung). Längere Aktionen und Kennungen werden gekürzt bzw. gehasht | Basis |
+| `failed_logins` | id, username, ip_address, attempted_at, user_agent | Fehlgeschlagene Anmeldungen für die Sicherheitsalarme | Basis |
+| `blocked_ips` | id, ip_address, reason, expires_at, permanent, created_at, updated_at | Gesperrte IP-Adressen, befristet (`expires_at`) oder dauerhaft (`permanent`) | Basis |
+| `user_groups` | id, name, slug, description, role_id, plan_id, is_active, created_at, updated_at | Benutzergruppen mit zugeordneter Rolle und zugeordnetem Paket | Basis |
+| `user_group_members` | id, user_id, group_id, joined_at | Gruppenmitgliedschaften, eindeutig je Konto und Gruppe | Basis |
 
-**Verbindungsabbruch (seit 4.2.10):** War die Verbindung mindestens 5 Sekunden ungenutzt, prüft `CMS\Database` sie vor der nächsten Anweisung und baut sie bei Bedarf neu auf; bricht eine Anweisung mit „server has gone away“ (2006, 2013, 4031, 1927) ab, läuft sie einmal auf einer neuen Verbindung. Beides nur außerhalb einer Transaktion: Eine abgerissene Transaktion ist auf dem Server verworfen, der Fehler geht an den Aufrufer. Wer `getPdo()` über lange Zeit in einer Eigenschaft hält, behält nach einem Neuaufbau die alte Verbindung und sollte die Verbindung je Arbeitsschritt neu holen.
+#### Inhalte
+
+| Tabelle | Spalten | Zweck | Schema |
+|---|---|---|---|
+| `pages` | id, slug, slug_en, title, title_en, content, content_en, excerpt, status, hide_title, show_title_toc, featured_image, meta_title, meta_description, page_template, page_meta_json, author_id, category_id, created_at, updated_at, published_at, content_updated_at, planned_at, expires_at, review_due_at, expiry_notified_at, review_notified_at, previous_status, trash_slug, trash_slug_en, trashed_at, trashed_by | Seiten auf Deutsch und Englisch. `status`: `draft`, `published`, `pending` („Zur Prüfung“) u. a.; Papierkorb über `previous_status`, `trash_slug`/`trash_slug_en` (freigegebener Slug) und `trashed_*`; `planned_at` für den Redaktionskalender; Ablauf und Prüfung über `expires_at`, `review_due_at` und `*_notified_at` | Basis |
+| `page_revisions` | id, page_id, title, title_en, slug, slug_en, content, content_en, excerpt, status, author_id, content_updated_at, page_template, page_meta_json, created_by, created_at | Stände einer Seite; `created_by` = Konto, das die Revision ausgelöst hat | Basis |
+| `posts` | id, title, title_en, slug, slug_en, content, content_en, excerpt, excerpt_en, featured_image, status, author_id, author_display_name, author_display_url, post_template, post_meta_json, category_id, tags, views, allow_comments, meta_title, meta_description, created_at, updated_at, published_at, content_updated_at, planned_at, expires_at, review_due_at, expiry_notified_at, review_notified_at, previous_status, trash_slug, trash_slug_en, trashed_at, trashed_by | Beiträge auf Deutsch und Englisch mit denselben Status-, Papierkorb-, Planungs- und Ablaufspalten wie `pages`. Die Laufzeitprüfung ergänzt die generierten Spalten `has_locale_de` und `has_locale_en` (Sprachverfügbarkeit) mit den Indizes `idx_status_locale_de/_en` | Basis |
+| `post_revisions` | id, post_id, title, title_en, slug, slug_en, content, content_en, excerpt, excerpt_en, status, category_id, category_name, tags, author_id, author_display_name, author_display_url, published_at, content_updated_at, revision_type, created_by, featured_image, meta_title, meta_description, fingerprint, created_at | Stände eines Beitrags: `revision_type` (`manual`, `autosave`, `restore`, `baseline`, Altzeilen `legacy`), `fingerprint` (SHA-1 des Inhalts) gegen doppelte Stände; je Beitrag bleiben die letzten 30 | Basis |
+| `post_categories` | id, name, slug, slug_en, description, parent_id, sort_order, replacement_category_id, created_at | Beitragskategorien als Baum (`parent_id`); `replacement_category_id` nimmt die Beiträge einer gelöschten Kategorie auf | Basis |
+| `post_tags` | id, name, slug, slug_en, description, post_count, created_at | Schlagwörter mit Zähler `post_count` | Basis |
+| `post_tag_rel` | id, post_id, tag_id | Zuordnung Beitrag zu Schlagwort | Basis |
+| `post_category_rel` | id, post_id, category_id | Zuordnung Beitrag zu weiteren Kategorien | Basis |
+| `comments` | id, post_id, user_id, author, author_email, author_ip, content, status, post_date, modified_at, edited_at, edited_by | Kommentare; `status`: `pending`, `approved`, `spam`, `trash`; `edited_at`/`edited_by` bei Bearbeitung durch die Moderation | Basis |
+| `landing_sections` | id, type, data, sort_order, created_at, updated_at | Abschnitte der Landing-Page (`data` als JSON) | Basis |
+| `site_tables` | id, table_name, table_slug, description, columns_json, rows_json, settings_json, created_at, updated_at, trashed_at, trashed_by | Tabellen und Hub-Sites (Spalten, Zeilen und Einstellungen als JSON); ohne Status-Spalte, `trashed_at IS NOT NULL` bedeutet „im Papierkorb“ | Basis |
+| `media` | id, filename, filepath, filetype, filesize, title, alt_text, caption, uploaded_by, uploaded_at | Metadaten der Medienbibliothek; die Datei liegt unter `uploads/` | Basis |
+| `media_usage` | media_path, content_type, content_id, context, updated_at | Verwendungsnachweis je Originaldatei, Inhalt und Kontext (`content`, `content_en`, `featured`, `gallery`, `attachment`, `setting`); Primärschlüssel mit Präfix `media_path(191)` | v26 |
+| `trash_media` | id, original_path, storage_name, title, filetype, filesize, payload_json, trashed_at, trashed_by | Medien im Papierkorb; die Datei liegt im privaten Speicher unter `trash/media/` | v25 |
+| `custom_fonts` | id, name, slug, format, file_path, css_path, source, created_at | Selbst gehostete Schriften (`source`: `upload` oder `google-fonts-local`) | Basis |
+| `content_workflow_events` | id, content_type, content_id, locale, action, from_status, to_status, user_id, comment, created_at | Freigabe-Verlauf: `submitted`, `approved`, `returned`, `withdrawn`, `comment`, `preview_created`, `preview_revoked` | v26 |
+| `content_preview_links` | id, content_type, content_id, token_hash, expires_at, created_by, created_at | Vorschau-Links `/preview/<token>`: nur der SHA-256-Hash des Tokens (eindeutig), 7 Tage gültig, widerrufbar; abgelaufene entfernt der tägliche Cron | v26 |
+| `reusable_blocks` | id, title, content, content_en, status, created_by, updated_by, created_at, updated_at | Vorlagen für Editor.js-Blöcke je Sprache, eingebunden über den Block „Vorlagen“ | v26 |
+| `reusable_block_usage` | block_id, content_type, content_id | Wo eine Vorlage eingebunden ist (`post`, `page`, `reusable_block`): „Verwendet in“, Löschwarnung, Aktualisieren | v26 |
+| `reusable_block_revisions` | id, block_id, title, content, content_en, created_by, created_at | Verlauf je Vorlage, die letzten 20 Fassungen | v26 |
+| `translation_sync` | content_type, content_id, locale, source_hash, target_hash, method, synced_by, synced_at | Übersetzungsstatus je Inhalt und Sprache (Hash von Quelle und Ziel, Methode, Zeitpunkt) | v25 |
+
+Den Papierkorb von Seiten, Beiträgen und Hub-Sites beschreibt [CONTENT-TYPE-PROVIDERS.md](CONTENT-TYPE-PROVIDERS.md#papierkorb-trashprovider). Beim Verschieben gibt ein Inhalt seinen Slug frei: Der alte Wert wandert nach `trash_slug` bzw. `trash_slug_en`, der Slug wird zu `__trashed-<id>`.
+
+#### Mitglieder und Kommunikation
+
+| Tabelle | Spalten | Zweck | Schema |
+|---|---|---|---|
+| `messages` | id, sender_id, recipient_id, subject, body, is_read, read_at, parent_id, deleted_by_sender, deleted_by_recipient, created_at | Private Nachrichten zwischen Mitgliedern, Löschen getrennt für Absender und Empfänger | Basis |
+| `notifications` | id, user_id, type, title, message, url, group_key, event_count, is_read, read_at, created_at | Hinweise im Mitgliederbereich; `group_key` und `event_count` bündeln gleichartige Hinweise („3 neue Antworten in …“) | Basis |
+| `favorites` | id, user_id, post_id, created_at | Gemerkte Beiträge je Mitglied | Basis |
+
+#### Abos, Bestellungen und Rechnungen
+
+| Tabelle | Spalten | Zweck | Schema |
+|---|---|---|---|
+| `subscription_plans` | id, name, slug, description, price_monthly, price_yearly, limit_experts, limit_companies, limit_events, limit_speakers, limit_storage_mb, plugin_experts, plugin_companies, plugin_events, plugin_speakers, feature_analytics, feature_advanced_search, feature_api_access, feature_custom_branding, feature_priority_support, feature_export_data, feature_integrations, feature_custom_domains, is_active, is_featured, sort_order, created_at, updated_at | Abo-Pakete: Preise, Limits (`limit_*`), Plugin-Freigaben (`plugin_*`) und Funktionen (`feature_*`) | Basis |
+| `user_subscriptions` | id, user_id, plan_id, status, billing_cycle, start_date, end_date, next_billing_date, cancelled_at, provider, provider_subscription_id, current_period_end, created_at, updated_at | Abos je Konto mit Laufzeit; `provider`, `provider_subscription_id` und `current_period_end` ordnen sie Stripe bzw. Mollie zu | Basis |
+| `subscription_usage` | id, user_id, resource_type, current_count, last_updated | Verbrauch je Konto und Ressource (eindeutig) | Basis |
+| `orders` | id, order_number, user_id, plan_id, customer_name, customer_email, amount, tax_amount, total_amount, currency, status, payment_method, billing_cycle, payment_ref, notes, contact_data, forename, lastname, company, email, phone, street, zip, city, country, provider, provider_checkout_id, paid_at, created_at, updated_at | Bestellungen mit Beträgen, Kontakt- und Adressdaten; `provider`, `provider_checkout_id` und `paid_at` für die Zahlungsanbieter | Basis |
+| `payment_events` | id, provider, provider_event_id, type, order_id, status, payload_hash, error, received_at, processed_at | Eingehende Ereignisse der Zahlungsanbieter, eindeutig je `provider` und `provider_event_id` (Idempotenz) | v26 |
+| `invoice_sequences` | sequence_key, next_number, updated_at | Rechnungs-Nummernkreise; `next_number` läuft nie rückwärts | v26 |
+| `invoices` | id, invoice_number, sequence_key, sequence_number, type, order_id, user_id, cancels_invoice_id, issued_at, service_period_start, service_period_end, currency, net_total, tax_total, gross_total, tax_mode, snapshot_json, pdf_path, pdf_sha256, created_by, restricted_at, created_at | Rechnungen und Storno-Rechnungen, unveränderlich, Aufbewahrung 10 Jahre; PDF mit SHA-256-Prüfsumme | v26 |
+
+#### System und Betrieb
+
+| Tabelle | Spalten | Zweck | Schema |
+|---|---|---|---|
+| `settings` | id, option_name, option_value, autoload | Optionen (`option_name` eindeutig). Werte mit `autoload = 1` liest `OptionStore` in einer Abfrage je Request; wichtige Optionen siehe unten | Basis |
+| `plugins` | id, name, slug, version, author, description, plugin_path, is_active, auto_update, settings, installed_at, updated_at, activated_at | Plugin-Registry; die aktiven Plugins stehen zusätzlich in der Option `active_plugins` | Basis |
+| `plugin_meta` | id, plugin_id, meta_key, meta_value | Metadaten je Plugin | Basis |
+| `theme_customizations` | id, theme_slug, setting_category, setting_key, setting_value, user_id, created_at, updated_at | Theme-Einstellungen, eindeutig je Theme, Kategorie, Schlüssel und Konto | Basis |
+| `cache` | id, cache_key, cache_value, expires_at, created_at | Datenbank-Cache mit Ablaufzeit | Basis |
+| `activity_log` | id, user_id, action, entity_type, entity_id, description, ip_address, user_agent, metadata, created_at | Aktivitätsprotokoll der Benutzeraktionen | Basis |
+| `audit_log` | id, user_id, category, action, entity_type, entity_id, description, ip_address, user_agent, metadata, severity, created_at | Audit-Protokoll mit Kategorie, Aktion und Schweregrad (`severity`: `info`, `warning`, `critical`) | Basis |
+| `security_log` | id, action, ip_address, request_uri, user_agent, rule_matched, user_id, extra, created_at | Sicherheitsereignisse (Firewall, Regeltreffer) | Basis |
+| `page_views` | id, page_id, page_slug, page_title, user_id, session_id, ip_address, user_agent, referrer, visited_at | Seitenaufrufe, IP-Adresse anonymisiert | Basis |
+| `core_web_vitals` | id, page_path, page_title, user_id, session_id, ip_address, user_agent, device_type, effective_connection, navigation_type, viewport_width, viewport_height, ttfb_ms, lcp_ms, inp_ms, cls, recorded_at | Messwerte TTFB, LCP, INP und CLS je Seite, Gerät und Verbindung | Basis |
+| `mail_log` | id, recipient, subject, status, transport, provider, message_id, error_message, meta, source, created_at | Versandprotokoll der E-Mails | Basis |
+| `mail_queue` | id, recipient, subject, body, headers, content_type, source, status, attempts, max_attempts, available_at, sent_at, locked_at, last_attempt_at, attachment_path, attachment_name, attachment_mime, error_category, last_error, created_at, updated_at | Mail-Warteschlange mit Wiederholungen (`attempts`, `available_at`), Sperre (`locked_at`), Fehlerkategorie und Anhang | Basis |
+| `ai_quota_usage` | id, scope_name, period_key, user_id, provider_id, request_count, character_count, updated_at, created_at | Kontingente der KI-Funktionen, eindeutig je Bereich, Zeitraum, Konto und Anbieter | Basis |
+| `admin_menu_layouts` | id, site_key, layout_json, version, updated_by, created_at, updated_at | Eigene Layouts der Admin-Seitenleiste: eine Zeile global (`site_key` = `''`) und höchstens eine je Site. Zurücksetzen leert `layout_json` und erhöht `version`, die Zeile bleibt | v25 |
+| `batch_jobs` | id, job_type, scope_key, status, total, processed, failed, state_json, errors_json, message, lock_token, locked_until, created_by, created_at, updated_at, finished_at | Lange Admin-Aufgaben in Schritten (Suchindex, Thumbnails, Import): je Typ und Bereich höchstens ein aktiver Auftrag, jeder Schritt unter einer Sperre mit Ablauf (120 s); erledigte Aufträge werden nach 30 Tagen entfernt | v25 |
+| `backup_offsite_uploads` | id, backup_name, target, object_prefix, status, bytes, files, attempts, last_error, uploaded_at, created_at, updated_at | Offsite-Status je Sicherung und Ziel (S3-kompatibel), eindeutig je `backup_name` und `target` | v26 |
+| `webhook_endpoints` | id, name, url, events_json, secret_encrypted, is_active, consecutive_failures, disabled_reason, created_by, created_at, updated_at | Empfänger ausgehender Webhooks; das Geheimnis ist über `CryptoService` verschlüsselt | v26 |
+| `alert_state` | alert_key, source, severity, title, message, context_json, first_raised_at, last_raised_at, last_sent_at, last_channels, occurrences, suppressed_count, acknowledged_at, acknowledged_by, resolved_at | Zustand der Alarme (seit 4.3.0): eine Zeile je Schlüssel (`cron.failed:daily`), Zeiten in UTC, `context_json` redigiert; `acknowledged_by` ist eine Konto-ID ohne Fremdschlüssel, beim Löschen des Kontos setzt `UserDataEraser` sie auf NULL. Entwarnte Zeilen löscht die Aufbewahrung nach 90 Tagen (Regel `alert_state`, Spalte `resolved_at`); einzelne Vorkommen stehen im Audit-Log, nicht hier | v28 |
+| `webhook_deliveries` | id, endpoint_id, delivery_uuid, event, payload_json, status, attempts, next_attempt_at, response_status, last_error, created_at, delivered_at | Zustell-Warteschlange der Webhooks mit Wiederholungen; `delivery_uuid` eindeutig | v26 |
+
+#### Formulare
+
+| Tabelle | Spalten | Zweck | Schema |
+|---|---|---|---|
+| `form_forms` | id, form_key, title, status, is_builtin, fields_json, settings_json, legacy_id, previous_status, trashed_at, trashed_by, created_by, created_at, updated_at | Formulare mit Feldern und Einstellungen (JSON) | v25 |
+| `form_submissions` | id, form_id, status, previous_status, trashed_at, trashed_by, user_id, sender_name, sender_email, subject, data_json, meta_json, locale, source_url, consent_at, read_at, done_at, legacy_id, created_at, updated_at | Eingänge (`status`: `new`, `read`, `done`, `trash`), ohne IP-Adresse und User-Agent | v25 |
+| `form_submission_files` | id, submission_id, field_name, original_name, stored_name, mime_type, size_bytes, created_at | Hochgeladene Dateien eines Eingangs; die Datei liegt im privaten Speicher unter `forms/uploads/` | v25 |
+
+#### Downloads
+
+| Tabelle | Spalten | Zweck | Schema |
+|---|---|---|---|
+| `downloads_terms` | id, term_type, name, slug, description, icon, status, sort_order, legacy_id, created_at | Kategorien und Schlagwörter der Downloads (`term_type`) | v25 |
+| `downloads_items` | id, title, slug, summary, description, category_id, cover_media, file_type, author_name, license, requirements, external_links, is_signed, signature_info, access_level, access_roles, access_plans, status, previous_status, trashed_at, trashed_by, is_featured, sort_order, seo_title, seo_description, seo_noindex, download_count, download_count_base, legacy_id, created_by, updated_by, published_at, created_at, updated_at | Downloads mit Zugriffsregeln (`access_level`, `access_roles`, `access_plans`), SEO-Feldern und Papierkorb | v25 |
+| `downloads_versions` | id, download_id, version, status, current_flag, file_area, file_path, file_name, file_ext, mime_type, file_size, sha256, external_url, release_date, changelog, download_count, legacy_id, legacy_path, created_by, created_at | Versionen und Dateien je Download; höchstens eine aktuelle Version (`current_flag`) | v25 |
+| `downloads_item_terms` | download_id, term_id | Zuordnung Download zu Kategorie bzw. Schlagwort | v25 |
+| `downloads_property_values` | download_id, field_key, value | Eigene Eigenschaften je Download | v25 |
+| `downloads_usage` | download_id, content_type, content_id | Verwendung eines Downloads in Inhalten (Editor-Block) | v25 |
+| `downloads_events` | id, download_id, version_id, source_type, source_id, dedupe_hash, aggregated, created_at | Einzelne Abrufe ohne Personendaten; werden täglich verdichtet | v25 |
+| `downloads_stats_daily` | stat_date, download_id, version_id, source_type, source_id, hits | Abrufe je Tag, Download, Version und Quelle | v25 |
+| `downloads_rate_limits` | key_hash, request_count, window_started_at | Grenzwert für Abrufe je Schlüssel-Hash und Zeitfenster | v25 |
+
+#### Feed-Aggregator
+
+| Tabelle | Spalten | Zweck | Schema |
+|---|---|---|---|
+| `feeds_categories` | id, name, name_en, slug, description, description_en, icon, is_public, sort_order, layout, items_per_page, legacy_id, created_at, updated_at | Bereiche des Feed-Aggregators (Name und Beschreibung DE/EN, Layout) | v25 |
+| `feeds_sources` | id, category_id, name, feed_url, site_url, description, icon_url, is_active, fetch_interval, max_items, last_fetched_at, last_error, last_error_at, error_count, item_count, legacy_id, created_at, updated_at | Feed-Quellen mit Abrufintervall und Fehlerzähler | v25 |
+| `feeds_items` | id, source_id, category_id, guid, title, link, description, content, author, image_url, pub_date, is_featured, is_hidden, legacy_id, created_at | Abgerufene Artikel, eindeutig je Quelle und `guid` | v25 |
+| `feeds_digests` | id, name, email, category_ids, frequency, language, is_active, last_sent_at, legacy_id, created_at, updated_at | E-Mail-Zusammenfassungen an feste Empfänger | v25 |
+| `feeds_subscriptions` | id, user_id, source_ids, frequency, daily_mode, weekly_day, weekly_time, language, is_active, last_sent_at, created_at, updated_at | Abos von Mitgliedern (Quellen, Rhythmus, Sprache), eines je Konto | v25 |
+| `feeds_fetch_queue` | id, source_id, status, trigger_type, attempts, items_new, error, claim_token, created_at, started_at, processed_at | Abruf-Warteschlange des Cron mit `claim_token` | v25 |
+
+#### Knowledgebase
+
+| Tabelle | Spalten | Zweck | Schema |
+|---|---|---|---|
+| `kb_entries` | id, title, keyword, slug, excerpt, content, content_details, content_benefits, content_practice, content_notes, content_license, content_conclusion, content_links, tooltip_text, synonyms, category, priority, is_active, is_case_sensitive, is_whole_word, max_links_per_page, trashed_at, trashed_by, created_at, expires_at, review_due_at, expiry_notified_at, review_notified_at, updated_at | Knowledgebase-Einträge mit Begriff, Synonymen, Textbausteinen und Verlinkungsregeln; Ablauf und Prüfung wie bei `posts` | v25 |
+| `kb_categories` | id, name, slug, sort_order, created_at, updated_at | Kategorien der Knowledgebase | v25 |
+| `kb_settings` | id, setting_key, setting_value, updated_at | Einstellungen der Knowledgebase | v25 |
+
+Den Stand dieser Tabellen führt die Option `cms_knowledgebase_version`.
+
+#### Newsletter
+
+| Tabelle | Spalten | Zweck | Schema |
+|---|---|---|---|
+| `newsletter_subscribers` | id, email, first_name, last_name, status, source, segment_slug, locale, user_id, optin_token, optin_sent_at, consent_at, consent_text, confirmed_at, unsubscribed_at, last_sent_at, created_at, updated_at | Abonnenten mit Double-Opt-in (`optin_token`, `consent_*`, `confirmed_at`), E-Mail eindeutig | v25 |
+| `newsletter_templates` | id, name, subject, content_html, content_text, status, created_at, updated_at | Vorlagen (HTML und Text) | v25 |
+| `newsletter_campaigns` | id, template_id, name, subject, preview_text, content_html, content_text, segment_slug, locale, status, is_public, scheduled_at, started_at, sent_at, recipient_count, sent_count, failed_count, created_by, created_at, updated_at | Kampagnen mit Segment, Sprache, Zeitplan und Zählern | v25 |
+| `newsletter_sends` | id, campaign_id, subscriber_id, status, sent_at, opened_at, clicked_at, last_error, created_at | Versand je Empfänger, eindeutig je Kampagne und Abonnent (`queued`, `sent`, `failed`, `skipped`) | v25 |
+| `newsletter_settings` | id, setting_key, setting_value | Einstellungen des Newsletters | v25 |
+
+Den Stand dieser Tabellen führt die Option `cms_newsletter_version`.
+
+#### Suche
+
+| Tabelle | Spalten | Zweck | Schema |
+|---|---|---|---|
+| `search_queries` | id, term, locale, result_count, created_at | Suchbegriffe der Frontend-Suche ohne IP, Konto und Sitzung; werden täglich verdichtet und gelöscht | v25 |
+| `search_term_daily` | day, locale, term, searches, zero_hits, result_sum | Tageswerte je Begriff und Sprache (Suchen, Treffer null, Summe der Treffer) | v25 |
+
+Der Volltextindex der Frontend-Suche liegt nicht in MySQL, sondern als SQLite-Datei unter `cache/search/` (PHP-Erweiterung `pdo_sqlite`).
+
+#### Community (28 Tabellen)
+
+Eigenschaften aller Community-Tabellen: InnoDB, `utf8mb4_unicode_ci`, keine Fremdschlüssel (Dienste und Transaktionen halten die Daten konsistent), Zeitwerte als `DATETIME` in UTC, Strukturwerte als `LONGTEXT` in `*_json`, keine `NOT NULL`-Spalte ohne Standardwert (Strict Mode), keine Klar-IP und keine `legacy_*`-Spalten. Listen blättern über Schlüssel (Keyset), nicht über `OFFSET`. Die Einstellungen liegen in `settings` (Gruppe `community`).
+
+| Tabelle | Spalten | Zweck | Schema |
+|---|---|---|---|
+| `community_categories` | id, title, title_en, slug, slug_en, description, description_en, sort_order, is_visible, created_at, updated_at | Oberste Gliederung der Startseite | v27 |
+| `community_forums` | id, category_id, parent_id, depth, path, title, title_en, slug, slug_en, description, description_en, icon, color, type, link_url, status, require_approval, slow_mode_seconds, auto_close_days, inherit_permissions, sort_order, topic_count, post_count, last_post_id, last_post_at, last_topic_id, last_poster_id, version, created_at, updated_at | Foren und Unterforen als Baum (`parent_id`, `depth`, `path` = `/3/17/` für Unterbaum-Abfragen) | v27 |
+| `community_forum_permissions` | id, forum_id, subject_type, subject_key, permissions_json, updated_at | Rechte-Matrix je Forum und Subjekt | v27 |
+| `community_forum_moderators` | forum_id, subject_type, subject_id, include_children | Forum-Moderatoren: `subject_type` `user` oder `group`; `include_children = 1` gilt auch für Unterforen | v27 |
+| `community_topics` | id, forum_id, user_id, title, slug, status, moved_to_topic_id, moved_expires_at, is_pinned, pinned_until, is_announcement, is_locked, locked_until, slow_mode_seconds, prefix, first_post_id, solution_post_id, solved_at, solved_by, has_poll, has_attachments, reply_count, view_count, reaction_count, last_post_id, last_post_at, last_poster_id, version, trashed_at, trashed_by, previous_status, created_at, updated_at | `status`: `published`, `pending`, `hidden`, `deleted` (Papierkorb), `moved` (Verweis) | v27 |
+| `community_posts` | id, topic_id, forum_id, user_id, is_first_post, status, status_reason, format, body, body_html, rendered_version, quote_of_post_id, edit_count, edited_at, edited_by, edit_reason, reaction_count, ip_hash, deleted_at, created_at, updated_at | `status`: `published`, `pending`, `hidden`, `deleted`, `rejected`; `deleted_at` markiert zusätzlich das Löschen des Inhalts bei der DSGVO-Anonymisierung; `ip_hash` ist ein HMAC, keine Klar-IP | v27 |
+| `community_post_revisions` | id, post_id, title, body, format, edited_by, edit_reason, created_at | Bearbeitungsverlauf; `title` nur beim ersten Beitrag eines Themas | v27 |
+| `community_attachments` | id, post_id, user_id, storage_path, original_name, mime_type, extension, file_size, sha256, width, height, has_preview, download_count, upload_token, created_at | Anhänge; die Datei liegt im privaten Speicher (Bereich `community`), `storage_path` ist relativ | v27 |
+| `community_drafts` | user_id, target_type, target_id, title, body, updated_at | Server-Entwürfe, einer je Ziel (`target_type` `forum` = neues Thema, `topic` = Antwort) | v27 |
+| `community_reactions` | post_id, user_id, reaction, created_at | Eine Reaktion je Mitglied und Beitrag (`reaction` = Schlüssel aus der Admin-Auswahl, Standard `like`) | v27 |
+| `community_subscriptions` | user_id, target_type, target_id, mode, notified_at, created_at | `target_type` `topic` oder `forum`; `mode`: `instant`, `daily`, `weekly`, `none` (nur In-App) | v27 |
+| `community_read_states` | user_id, topic_id, last_read_post_id, updated_at | Letzter gelesener Beitrag je Mitglied und Thema (`last_read_post_id` steigt nur) | v27 |
+| `community_forum_read_marks` | user_id, forum_id, marked_at | „Alles bis hier gelesen“ je Forum; `forum_id = 0` gilt global | v27 |
+| `community_polls` | id, topic_id, question, max_choices, results_visibility, allow_change, is_public_voters, ends_at, voter_count, created_at | Höchstens eine Umfrage je Thema | v27 |
+| `community_poll_options` | id, poll_id, label, vote_count, sort_order | Antwortoptionen; `vote_count` ändert sich in derselben Transaktion wie die Stimme | v27 |
+| `community_poll_votes` | poll_id, option_id, user_id, created_at | Stimmen; bei Mehrfachauswahl eine Zeile je Option | v27 |
+| `community_ignores` | user_id, ignored_user_id, created_at | Ignorierte Mitglieder; Benachrichtigungen beachten sie, die DSGVO-Löschung entfernt beide Seiten | v27 |
+| `community_user_stats` | user_id, topic_count, post_count, reactions_received, reactions_given, solutions_count, reputation, trust_level, trust_level_locked, topics_read, days_visited, rank_id, custom_title, signature, signature_html, settings_json, last_post_at, last_seen_at, updated_at | Zähler, Vertrauensstufe (`trust_level` 0–4, `trust_level_locked` = von der Moderation festgesetzt), Rang, Signatur und Einstellungen (`settings_json`) | v27 |
+| `community_ranks` | id, title, title_en, min_posts, color, icon, sort_order | Ränge nach Beitragszahl (`min_posts`) oder manuell (`min_posts` NULL) | v27 |
+| `community_badges` | id, slug, title, title_en, description, description_en, icon, tier, rule_json, is_active | Abzeichen; `rule_json` NULL = nur manuell vergeben | v27 |
+| `community_user_badges` | user_id, badge_id, granted_by, reason, granted_at | Vergebene Abzeichen | v27 |
+| `community_reports` | id, target_type, target_id, forum_id, reporter_id, reason, message, status, resolution_note, notify_reporter, handled_by, handled_at, created_at | Meldungen; `target_type`: `post`, `topic`, `user` | v27 |
+| `community_warnings` | id, user_id, issued_by, post_id, reason, points, expires_at, revoked_at, revoked_by, created_at | Verwarnungen mit 1–10 Punkten, Ablauf und Widerruf | v27 |
+| `community_bans` | id, user_id, scope, reason, internal_note, issued_by, starts_at, ends_at, lifted_at, lifted_by, created_at | Sperren: `scope` `write` (nur lesen) oder `full` (kein Zugriff); `ends_at` NULL = dauerhaft | v27 |
+| `community_moderation_log` | id, actor_id, action, target_type, target_id, forum_id, reason, details_json, created_at | Moderationsprotokoll ohne IP-Adressen, z. B. `topic.lock`, `topic.move`, `post.hide`, `user.ban`, `report.resolve` | v27 |
+| `community_stats_daily` | day, forum_id, topics, posts, active_members, new_members, solved, median_first_reply_minutes | Tageswerte je Forum; `forum_id = 0` = gesamt | v27 |
+| `community_redirects` | source_type, source_key, target_type, target_id, created_at | Weiterleitungen nach Zusammenführen oder Umbenennen (`source_key` = alte ID bzw. alter Slug) | v27 |
+| `community_notify_queue` | id, kind, topic_id, post_id, actor_id, detail, phase, cursor_user_id, attempts, steps, lease_token, locked_until, created_at, updated_at | Zustellaufträge der Benachrichtigungen: ein Auftrag je Ereignis, Cursor und Lease des Cron-Laufs; erledigte Aufträge werden gelöscht | v27 |
+
+**Rechte und Rolle (`capabilities_v27`).** Die Community bringt sechs Capabilities mit (`community.view`, `community.participate`, `community.moderate`, `community.ban`, `community.manage`, `community.view_private_data`) und die Systemrolle `moderator`. Den Katalog führt `RolesModule::CAPABILITIES['community']`, Namen und Standards `CMS\Services\Community\Support\CommunityCapabilities`. Der Update-Schritt trägt die Standardrechte einmalig in `role_permissions` ein (Marker: Option `capabilities_v27`). Er überschreibt nie eine vorhandene Zeile, ein ausdrücklicher Entzug bleibt also wirksam, und legt `role_permissions` bei Bedarf selbst an. Fehlt der Marker, meldet das Datenbank-Update `option:capabilities_v27` und wiederholt den Schritt.
+
+### Fremdschlüssel
+
+Nur die folgenden 22 Beziehungen sind als Fremdschlüssel angelegt. Alle anderen Bezüge, darunter sämtliche Tabellen aus v26 und v27, sichern die Dienste. Wer Zeilen aus solchen Tabellen löscht, entfernt abhängige Zeilen selbst; die DSGVO-Löschung (`dsgvo_delete_data`) tut das für personenbezogene Daten.
+
+| Tabelle.Spalte | verweist auf | beim Löschen |
+|---|---|---|
+| `user_meta.user_id` | `users.id` | mitlöschen |
+| `plugin_meta.plugin_id` | `plugins.id` | mitlöschen |
+| `messages.sender_id` | `users.id` | mitlöschen |
+| `messages.recipient_id` | `users.id` | mitlöschen |
+| `favorites.user_id` | `users.id` | mitlöschen |
+| `favorites.post_id` | `posts.id` | mitlöschen |
+| `notifications.user_id` | `users.id` | mitlöschen |
+| `post_tag_rel.post_id` | `posts.id` | mitlöschen |
+| `post_tag_rel.tag_id` | `post_tags.id` | mitlöschen |
+| `post_category_rel.post_id` | `posts.id` | mitlöschen |
+| `post_category_rel.category_id` | `post_categories.id` | mitlöschen |
+| `form_submissions.form_id` | `form_forms.id` | mitlöschen |
+| `form_submission_files.submission_id` | `form_submissions.id` | mitlöschen |
+| `downloads_items.category_id` | `downloads_terms.id` | auf NULL setzen |
+| `downloads_versions.download_id` | `downloads_items.id` | mitlöschen |
+| `downloads_item_terms.download_id` | `downloads_items.id` | mitlöschen |
+| `downloads_item_terms.term_id` | `downloads_terms.id` | mitlöschen |
+| `downloads_property_values.download_id` | `downloads_items.id` | mitlöschen |
+| `downloads_usage.download_id` | `downloads_items.id` | mitlöschen |
+| `feeds_sources.category_id` | `feeds_categories.id` | mitlöschen |
+| `feeds_items.source_id` | `feeds_sources.id` | mitlöschen |
+| `feeds_fetch_queue.source_id` | `feeds_sources.id` | mitlöschen |
 
 ### Bedarfsweise angelegte Tabellen
 
+Diese Tabellen stehen nicht in `getSchemaQueries()`. Der jeweilige Dienst legt sie beim ersten Zugriff mit `CREATE TABLE IF NOT EXISTS` an; das Datenbank-Update prüft sie nicht.
+
 | Tabelle | Angelegt von | Zweck |
 |---|---|---|
-| `seo_meta` | `SEO\SeoMetaRepository` | SEO-Felder je Seite/Beitrag |
-| `seo_dashboard_trends` | `SeoTrendService` | SEO-Kennzahlen-Verlauf |
-| `redirect_rules`, `not_found_logs` | `RedirectService` | Weiterleitungen, 404-Protokoll |
-| `firewall_rules` | `SecurityRuntimeService` | Firewall-Regeln |
-| `spam_blacklist` | `AntispamModule` | Anti-Spam-Blacklist |
-| `cookie_categories`, `cookie_services` | `CookieManagerModule` | Consent-Kategorien und Dienste |
-| `privacy_requests` | `MemberService`, `PrivacyRequestsModule`, `DeletionRequestsModule` | DSGVO-Anfragen |
-| `role_permissions` | `RolesModule`, `includes/functions/roles.php` | Capability-Overrides je Rolle |
+| `seo_meta` | `SEO\SeoMetaRepository` | SEO-Felder je Seite und Beitrag |
+| `seo_dashboard_trends` | `SeoTrendService` | Verlauf der SEO-Kennzahlen |
+| `redirect_rules`, `not_found_logs` | `RedirectService` (Weiterleitungen auch Plugin `cms-importer`) | Weiterleitungen und 404-Protokoll |
+| `firewall_rules` | `SecurityRuntimeService`, `FirewallModule` | Regeln der Firewall |
+| `spam_blacklist` | `AntispamModule` | Sperrliste gegen Spam |
+| `cookie_categories`, `cookie_services` | `CookieManagerModule` | Kategorien und Dienste der Einwilligung |
+| `privacy_requests` | `MemberService`, `PrivacyRequestsModule`, `DeletionRequestsModule` | DSGVO-Anfragen (Auskunft, Löschung) |
+| `role_permissions` | `RolesModule`, `cms_ensure_role_permissions_table()`, `CommunityCapabilities` | Abweichungen je Rolle und Recht (`granted` 1 oder 0) |
 | `menus`, `menu_items` | `MenuEditorModule` | Navigationsmenüs |
 | `error_reports` | `ErrorReportService` | Fehlerberichte aus dem Admin |
 | `feature_usage` | `FeatureUsageService` | Nutzung von Admin-Funktionen |
-| `monitoring_trends` | `MonitoringTrendService` | Antwortzeit-, Speicher-, Cron-Verlauf |
-| `import_log`, `import_meta`, `import_items` | Plugin `cms-importer` | WordPress-Import |
+| `monitoring_trends` | `MonitoringTrendService` | Verlauf von Antwortzeit, Speicher und Cron |
+| `import_log`, `import_meta`, `import_items` | Plugin `cms-importer` (`import_items` auch `SettingsModule`) | WordPress-Import; `import_log` seit Plugin 3.2.0 (365CMS 4.3.0) mit `position`, `items` und `state_json` (Stand eines schrittweisen Imports, ergänzt beim ersten Import) |
 
-### Sicherheitsrelevante Schlüssel in `cms_user_meta`
+Einige Dienste legen außerdem Tabellen des Basisschemas vorsorglich selbst an, falls sie fehlen (z. B. `TrackingService`, `ThemeCustomizer`, `SubscriptionManager`, `InvoiceService`). Maßgeblich für Neuinstallation und Update ist immer `getSchemaQueries()`.
 
-| Schlüssel | Inhalt |
-|---|---|
-| `mfa_enabled`, `mfa_secret`, `mfa_pending_secret` | TOTP-Status und -Secrets; die Secrets seit 4.0.0 verschlüsselt (`enc:v2:…`, Kontext Benutzer + Feld), Klartext aus älteren Versionen wird beim Lesen bzw. beim Start migriert |
-| `auth_token_version` | Zähler für „Überall abmelden“: fließt in den Sitzungs-Fingerabdruck und den `pwf`-Claim der API-Tokens ein |
-| `email_verification_token`, `email_verification_expires`, `email_verified_at` | Bestätigung neuer Konten (Token als SHA-256-Hash) bzw. Zeitpunkt der letzten Bestätigung |
-| `pending_email`, `pending_email_token`, `pending_email_expires` | ausstehende E-Mail-Änderung (seit 4.0.0; Token als SHA-256-Hash, seit 4.2.1 über Token und neue Adresse, 48 Stunden gültig) |
+### Schema-Verlauf
 
-Nicht sicherheitsrelevant, aber ebenfalls je Benutzer: `admin_ui_prefs` (`AdminUiPreferenceService`) speichert als JSON den eingeklappten Zustand der Seitenleiste (`sidebar_collapsed`), manuell auf- oder zugeklappte Gruppen und Plugin-Einträge (`groups`, höchstens 200 Schlüssel) und den gewählten Site-Kontext (`site`).
+#### Schema v23 (3.4.13)
 
-### Wichtige Optionen in `cms_settings`
+- `posts`: Index `idx_status_published (status, published_at)` für Blog-, Archiv- und Feed-Listen.
+- `posts`: `title_en`, `content_en` und `excerpt_en` stehen im Basisschema. Vorher ergänzte sie nur der Admin, frische Installationen lieferten bis dahin auf `/blog` einen Fehler 500.
+- `settings`: Index `idx_key` entfernt; er doppelte den eindeutigen Schlüssel auf `option_name`.
+
+#### Schema v24
+
+- `post_revisions`: `revision_type` (Standard `legacy` für Bestandszeilen), `created_by` (Auslöser; `author_id` bleibt der Beitragsautor), `featured_image`, `meta_title`, `meta_description` (`NULL` = nicht erfasst, die Wiederherstellung behält dann den aktuellen Wert) und `fingerprint`.
+- Präferenzen der Admin-Oberfläche liegen in bestehenden Tabellen: `user_meta` (`admin_ui_prefs`) und `settings` (`admin_plugin_site_assignments`, `admin_sites`, `admin_menu_profile`).
+
+#### Schema v25
+
+- neue Tabellen `admin_menu_layouts` und `batch_jobs`;
+- Papierkorb für Seiten, Beiträge und Hub-Sites: `previous_status`, `trash_slug`, `trash_slug_en`, `trashed_at`, `trashed_by` und Index `idx_trashed_at` (Hub-Sites nur `trashed_*`);
+- `planned_at` in `posts` und `pages` für den Redaktionskalender (veröffentlicht nichts);
+- `page_revisions.created_by`;
+- die 30 Tabellen aus `FEATURE_TABLES` für die in den Core übernommenen Funktionen (Formulare, Downloads, Feed-Aggregator, Knowledgebase, Newsletter, Übersetzungsstatus, Suchstatistik, Medien-Papierkorb).
+
+Stand nach v25: 76 Tabellen.
+
+#### Schema v26 (4.1.0)
+
+- die 14 Tabellen aus `FEATURE_TABLES_V26` (Passwort-Historie, SSO, Medien-Verwendung, Freigabe-Workflow, Vorlagen, Offsite-Sicherung, Webhooks, Zahlungen, Rechnungen);
+- `users.password_changed_at`, `passkey_credentials.user_verified`;
+- Ablauf und Prüfung in `posts`, `pages` und `kb_entries` (`expires_at`, `review_due_at`, `expiry_notified_at`, `review_notified_at`) mit den Indizes `idx_expires`/`idx_review_due` bzw. `idx_kb_expires`/`idx_kb_review_due`;
+- Zahlungsanbieter in `orders` (`provider`, `provider_checkout_id`, `paid_at`, Index `idx_provider_checkout`) und `user_subscriptions` (`provider`, `provider_subscription_id`, `current_period_end`, Index `idx_provider_sub`);
+- neuer Status `pending` („Zur Prüfung“) für Seiten und Beiträge, ohne Schemawechsel; öffentliche Abfragen bleiben bei `status = 'published'`.
+
+#### Schema v27 (4.2.0)
+
+- die 28 Tabellen aus `FEATURE_TABLES_V27` (Community);
+- `notifications`: `group_key`, `event_count` und Index `idx_user_group`;
+- einmaliger Rechte-Schritt `capabilities_v27`.
+
+Innerhalb von v27 kamen ohne neue Versionsnummer hinzu: `community_notify_queue`, `community_badges.description_en`, die Indizes `idx_community_topics_unanswered_all` und `idx_community_topics_solved` und seit 4.2.12 die Indizes für die Startseite „Beliebt“ und die Admin-Listen (`posts`, `users`, `form_submissions`). Bestehende Installationen erhalten sie über die Laufzeitprüfung; das Datenbank-Update prüft sie über die Integritätslisten.
+
+#### Schema v28 (4.3.0)
+
+- die Tabelle `alert_state` (`FEATURE_TABLES_V28`) mit den Indizes `idx_open` (`resolved_at`, `severity`, `last_raised_at`) und `idx_source` (`source`, `last_raised_at`); keine bestehende Tabelle ändert Spalten oder Indizes;
+- einmaliger Schritt `capabilities_v28` (`Services\Alerts\AlertSchema`): Recht `manage_alerts` für `admin` (Alarme ändern und bestätigen; ansehen bleibt bei `manage_system`), vorhandene Zeilen in `role_permissions` werden nie überschrieben; danach Übernahme von `security_alerts.last_sent` in `alert_state`. Je Sicherheitsart mit gültigem Zeitpunkt entsteht eine entwarnte Zeile `security.bruteforce`, `security.antispam` oder `security.firewall` mit `last_sent_at` = Zeitpunkt der letzten Mail, umgerechnet von der Zeitzone der Installation in UTC. So gilt der Cooldown der Sicherheitsalarme nach dem Update weiter, und es kommen nicht sofort alle Sicherheitsmails erneut. Vorhandene Zeilen bleiben unverändert (`INSERT IGNORE`), die Einstellung aus 4.2 bleibt stehen. Der Marker entsteht erst, wenn beides geschrieben ist;
+- Rückweg: Ein Code-Stand von 4.2 läuft gegen ein v28-Schema weiter (die zusätzliche Tabelle wird ignoriert); sein Datenbank-Update verweigert den Schema-Downgrade.
+
+### Wichtige Optionen in `settings`
 
 | Option | Inhalt |
 |---|---|
-| `db_schema_version`, `installed_cms_version`, `installed_cms_schema_version` | Versionsstände |
-| `active_plugins` | JSON-Liste aktiver Plugin-Slugs |
+| `db_schema_version` | Schemastand der Datenbank (Migration) |
+| `installed_cms_version`, `installed_cms_schema_version`, `installed_cms_updated_at` | Stand nach dem letzten erfolgreichen Datenbank-Update |
+| `db_migration_failures` | Fehler des letzten Migrationslaufs (JSON); leer nach einem fehlerfreien Lauf |
+| `capabilities_v27` | Marker des einmaligen Rechte-Schritts der Community |
+| `capabilities_v28` | Marker des einmaligen Schritts von v28 (Recht `manage_alerts`, Übernahme von `security_alerts.last_sent`) |
+| `security_alerts.last_sent` | Zeitpunkt der letzten Sicherheitsmail je Art (`bruteforce`, `antispam`, `firewall`), JSON aus 4.2; bleibt nach dem Update stehen |
+| `posts_locale_columns` | `1`, sobald die generierten Sprachspalten von `posts` nutzbar sind |
+| `cms_knowledgebase_version`, `cms_newsletter_version` | Stand der Tabellen von Knowledgebase und Newsletter |
+| `active_plugins` | JSON-Liste der aktiven Plugin-Slugs |
 | `active_theme` | aktives Theme |
 | `admin_plugin_site_assignments` | Plugin-Zuweisung je Site: JSON `{"<plugin-slug>": ["<site-key>", …]}`; Plugins ohne Eintrag gelten für alle Sites ([../admin/plugins/PLUGINS.md](../admin/plugins/PLUGINS.md#plugin-zuweisung)) |
-| `admin_menu_profile` | Profil der Admin-Seitenleiste: `classic` (Standard), `structured` oder `custom`; gesetzt im Installer oder unter *Einstellungen › Admin-Menü* ([../admin/ADMIN-MENU.md](../admin/ADMIN-MENU.md)) |
-| `admin_sites` | Site-Liste der Admin-Oberfläche (*Einstellungen › MultiSites*): JSON-Liste mit `key`, `label`, `url`, `accent`, `accent_soft`, `accent_strong`, `hosts`; ohne Option gilt die Haupt-URL der Installation (`SITE_URL`) als einzige Site ([../admin/system-settings/MULTISITES.md](../admin/system-settings/MULTISITES.md)) |
+| `admin_menu_profile` | Profil der Admin-Seitenleiste: `classic` (Standard), `structured` oder `custom` ([../admin/ADMIN-MENU.md](../admin/ADMIN-MENU.md)) |
+| `admin_sites` | Site-Liste der Admin-Oberfläche (JSON mit `key`, `label`, `url`, `accent`, `accent_soft`, `accent_strong`, `hosts`); ohne Option gilt `SITE_URL` als einzige Site ([../admin/system-settings/MULTISITES.md](../admin/system-settings/MULTISITES.md)) |
 | `site_name`, `site_url`, `language`, … | allgemeine Einstellungen ([../admin/system-settings/SYSTEM.md](../admin/system-settings/SYSTEM.md)) |
 | `seo_*`, `perf_*`, `firewall_*`, `antispam_*`, `cookie_*`, `member_*`, `legal_*`, `cms_loginpage_*` | Einstellungen der jeweiligen Bereiche |
-| Gruppen über `SettingsService` (`mail`, `core_modules`, `ai.*`, `cron`, …) | gruppierte, teils verschlüsselte Werte (`json:`; Secrets seit 4.0.0 `enc:v2:<alg>:<Schlüssel-ID>:<Daten>` über `CryptoService`, Altwerte `enc:` werden automatisch neu verschlüsselt). Die Gruppe `cron` enthält seit 4.0.0 außerdem `last_run_at`, `last_run_status` (`ok`/`failed`), `last_run_task` und `last_error` des letzten Laufs (Systemhinweise im Admin) |
+| Gruppen über `SettingsService` (`mail`, `core_modules`, `ai.*`, `cron`, `community`, …) | gruppierte, teils verschlüsselte Werte. Geheimnisse liegen als `enc:v2:<alg>:<Schlüssel-ID>:<Daten>` vor (`CryptoService`); ältere `enc:`-Werte werden automatisch neu verschlüsselt. Die Gruppe `cron` enthält `last_run_at`, `last_run_status` (`ok`/`failed`), `last_run_task` und `last_error` des letzten Laufs |
+
+### Sicherheitsrelevante Schlüssel in `user_meta`
+
+| Schlüssel | Inhalt |
+|---|---|
+| `mfa_enabled`, `mfa_secret`, `mfa_pending_secret` | Status und Geheimnisse der TOTP-Anmeldung; die Geheimnisse verschlüsselt (`enc:v2:…`, Kontext Konto und Feld), Klartext älterer Versionen wird beim Lesen bzw. beim Start umgestellt |
+| `auth_token_version` | Zähler für „Überall abmelden“; fließt in den Fingerabdruck der Sitzung und den `pwf`-Claim der API-Tokens ein |
+| `email_verification_token`, `email_verification_expires`, `email_verified_at` | Bestätigung neuer Konten (Token als SHA-256-Hash) bzw. Zeitpunkt der letzten Bestätigung |
+| `pending_email`, `pending_email_token`, `pending_email_expires` | ausstehende Änderung der E-Mail-Adresse; Token als SHA-256-Hash über Token und neue Adresse, 48 Stunden gültig |
+
+Ebenfalls je Konto, aber nicht sicherheitsrelevant: `admin_ui_prefs` (`AdminUiPreferenceService`) speichert als JSON den eingeklappten Zustand der Seitenleiste (`sidebar_collapsed`), auf- oder zugeklappte Gruppen und Plugin-Einträge (`groups`, höchstens 200 Schlüssel) und den gewählten Site-Kontext (`site`).
 
 ### Hinweise für Entwickler
 
-- Tabellennamen immer über `getPrefix()` bilden, nie hart codieren.
-- Eigene Plugin-Tabellen idempotent mit `CREATE TABLE IF NOT EXISTS` beim Aktivieren anlegen und bei `dsgvo_delete_data` personenbezogene Daten löschen.
-- Für Spaltenergänzungen `columnExists()` prüfen und `ALTER TABLE … ADD COLUMN` nur bei Bedarf ausführen.
-- Keine Werte in SQL interpolieren: Platzhalter `?` verwenden.
+- Tabellennamen immer über `getPrefix()` bzw. `prefix()` bilden, nie fest schreiben.
+- Werte nie in SQL einsetzen, sondern Platzhalter `?` verwenden.
+- Eine neue Core-Tabelle bekommt ihre Definition nur in `getSchemaQueries()`, einen Eintrag in der passenden Liste (`FEATURE_TABLES…`), einen Migrationsschritt und eine höhere `SCHEMA_VERSION` in `SchemaManager` und `MigrationManager`.
+- Ein nachträglicher Index braucht nur die Zeile im `CREATE` von `getSchemaQueries()` und einen Eintrag in `REQUIRED_INDEXES`; Laufzeitprüfung und Datenbank-Update legen ihn bei Bestandsinstallationen an.
+- Spalten nur nach `columnExists()` ergänzen (`ALTER TABLE … ADD COLUMN`).
+- Plugin-Tabellen idempotent mit `CREATE TABLE IF NOT EXISTS` anlegen, am besten über `Database::runSchemaOnce()`, und personenbezogene Daten bei `dsgvo_delete_data` löschen.
+- Ohne Fremdschlüssel muss der Dienst, der löscht, abhängige Zeilen selbst entfernen.
 
 ### Verwandte Dokumente
 
-[ARCHITECTURE.md](ARCHITECTURE.md) · [CORE-CLASSES.md](CORE-CLASSES.md) · [../admin/system-settings/UPDATES.md](../admin/system-settings/UPDATES.md)
+[ARCHITECTURE.md](ARCHITECTURE.md) · [CORE-CLASSES.md](CORE-CLASSES.md) · [CONTENT-TYPE-PROVIDERS.md](CONTENT-TYPE-PROVIDERS.md) · [../admin/system-settings/UPDATES.md](../admin/system-settings/UPDATES.md) · [../admin/system-settings/BACKUP.md](../admin/system-settings/BACKUP.md)

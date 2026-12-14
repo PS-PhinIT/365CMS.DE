@@ -15,8 +15,16 @@ const CMS_ADMIN_SYSTEM_MONITOR_SECTION_ACTIONS = [
     'disk' => [],
     'scheduled-tasks' => [],
     'health-check' => [],
-    'email-alerts' => ['save_monitoring_alerts', 'send_monitoring_test_email'],
+    'email-alerts' => ['save_monitoring_alerts', 'send_monitoring_test_email', 'save_alert_settings', 'acknowledge_alert', 'send_test_alert', 'save_plugin_alert_types'],
     'cron' => ['run_cron_direct', 'run_cron_loopback'],
+];
+
+// 4.3.0 (W3.5): Aktionen mit zusätzlichem Recht (D43-05).
+const CMS_ADMIN_SYSTEM_MONITOR_ACTION_CAPABILITIES = [
+    'save_alert_settings' => 'manage_alerts',
+    'acknowledge_alert' => 'manage_alerts',
+    'send_test_alert' => 'manage_alerts',
+    'save_plugin_alert_types' => 'manage_alerts',
 ];
 
 const CMS_ADMIN_SYSTEM_MONITOR_PAGE_CONFIGS = [
@@ -77,7 +85,7 @@ const CMS_ADMIN_SYSTEM_MONITOR_PAGE_CONFIGS = [
     'email-alerts' => [
         'route_path' => '/admin/monitor-email-alerts',
         'view_file' => __DIR__ . '/views/system/email-alerts.php',
-        'page_title' => 'Monitoring · E-Mail-Benachrichtigungen',
+        'page_title' => 'Monitoring · Alarme',
         'active_page' => 'monitor-email-alerts',
     ],
     'cron' => [
@@ -111,9 +119,12 @@ function cms_admin_system_monitor_normalize_action(string $section, mixed $actio
 
 function cms_admin_system_monitor_can_run_action(string $section, string $action): bool
 {
+    $capability = CMS_ADMIN_SYSTEM_MONITOR_ACTION_CAPABILITIES[$action] ?? null;
+
     return $action !== ''
         && array_key_exists(cms_admin_system_monitor_normalize_section($section), CMS_ADMIN_SYSTEM_MONITOR_SECTION_ACTIONS)
-        && \CMS\Auth::instance()->hasCapability('manage_settings');
+        && \CMS\Auth::instance()->hasCapability('manage_settings')
+        && ($capability === null || \CMS\Auth::instance()->hasCapability($capability));
 }
 
 /**

@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Plugin-Entwicklung
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
+> **Stand:** 2026-12-14 | **Version:** 4.3.0 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
 > **Kurzbeschreibung:** Complete development reference for 365CMS plugins, covering lifecycle, hooks, admin and member integration, persistence, security, assets, routing, testing, and release quality.
 
 # 365CMS Plugin Development
@@ -79,6 +79,7 @@ The runtime emits `cms_init`, plugin-specific hooks, `cms_admin_menu`, `plugin_l
 | `member_dashboard_widgets` | filter | register a member dashboard widget |
 | `cms_sitemap_entries` | filter | add public plugin URLs to `plugins.xml` of the sitemap bundle |
 | `search_results` | filter | add plugin hits to the site search (`/search`) and `SearchService::searchAll()` |
+| `cms_cli_commands` | filter | add console commands `<namespace>:<action>` (since 4.3.0, see below) |
 
 The canonical hook names and signatures are maintained in the Core hook documentation. Do not invent a second hook bus.
 
@@ -151,6 +152,94 @@ Every plugin admin page uses the same two-level structure inside `.cms-plugin-ad
 - **Captcha:** `cms_captcha_field($context, $provider)` plus `CaptchaService::instance()->verify($_POST, $context)` for plugin forms; own providers via `cms_captcha_providers`.
 - **No `admin_ajax_*` hooks:** the core never fires them; register AJAX endpoints through `register_routes` or the plugin admin page.
 - **Member uploads:** `/api/upload` counts against a per-member quota since 4.2.6 (`CMS_MEMBER_UPLOAD_QUOTA_MB`, default 200 MB).
+
+#### Console commands (since 4.3.0)
+
+Plugins add commands to `php CMS/cli.php` through the filter `cms_cli_commands`. It starts with an empty array and receives the existing commands as second argument (read-only). Register it at file load or from `cms_init`; both run in console mode.
+
+```php
+namespace MyPlugin\Cli;
+
+final class SyncCommand extends \CMS\Cli\AbstractCommand
+{
+    public function description(): string
+    {
+        return 'Synchronise products of a shop';
+    }
+
+    public function arguments(): array
+    {
+        return ['shop' => ['required' => true, 'description' => 'shop slug']];
+    }
+
+    public function options(): array
+    {
+        return ['dry-run' => ['description' => 'count only']];
+    }
+
+    public function writes(): bool
+    {
+        return true;
+    }
+
+    public function auditCategory(): string
+    {
+        return 'plugin';
+    }
+
+    public function execute(\CMS\Cli\Input $input, \CMS\Cli\Output $output): \CMS\Ops\RunResult
+    {
+        $output->progress('Synchronising …');
+        $count = MyShopSync::run((string) $input->argument(0), $input->flag('dry-run'));
+
+        return \CMS\Ops\RunResult::ok('Products synchronised.', ['items' => $count]);
+    }
+}
+
+\CMS\Hooks::addFilter('cms_cli_commands', static function (array $commands): array {
+    $commands['shop:sync'] = new SyncCommand();
+
+    return $commands;
+});
+```
+
+- Names are `<namespace>:<action>` (lower case, digits, hyphen, at most 64 characters) in the plugin's own namespace. Core namespaces (`alerts`, `backup`, `cache`, `check`, `cli`, `community`, `core`, `cron`, `diagnose`, `help`, `maintenance`, `queue`, `retention`, `schema`, `search`, `sitemap`, `status`, `system`, `update`, `user`, `webhooks`) are reserved; such entries, invalid names and values that do not implement `CMS\Cli\Command` are dropped with a notice on STDERR and in the log channel `cli`.
+- The console only asks the filter when the first word could be a plugin command (and for `help plugins`); core commands run without it. `--no-plugins` turns plugin commands off (exit 4, `plugins_disabled`).
+- The core frame applies: required arguments and options, confirmation for `destructive()`, preflight, exactly one audit entry `cli.shop:sync`, exit codes and redaction. Never take passwords as arguments; use `\CMS\Cli\SecretInput::read()` with `--password-stdin` style options. Details: [CLI.md](../core/CLI.md#erweiterung-durch-plugins).
+
+#### Alerts from plugins (since 4.3.0)
+
+Plugins raise alerts through the core alert service. They first announce their alert types with the filter `cms_alert_types`; the alert service accepts only announced types that are switched on, and only under the plugin's own source `plugin:<slug>`.
+
+```php
+\CMS\Hooks::addFilter('cms_alert_types', static function (array $types): array {
+    $types[] = [
+        'key' => 'plugin:my-shop:sync',            // plugin:<slug>:<type>
+        'label' => 'Shop synchronisation',         // required, at most 80 characters
+        'description' => 'ERP synchronisation is late',
+        'severity' => 'warning',                   // default severity
+        'thresholds' => [                          // optional, at most five
+            'max_age' => ['label' => 'Maximum age', 'unit' => 'min', 'default' => 60, 'min' => 5, 'max' => 1440],
+        ],
+    ];
+
+    return $types;
+});
+
+$alerts = \CMS\Services\Alerts\AlertService::instance();
+if ($alerts->available()) {
+    $maxAge = $alerts->threshold('plugin:my-shop:sync', 'max_age') ?? 60;
+    if ($minutesSinceSync > $maxAge) {
+        $alerts->raise(new \CMS\Services\Alerts\Alert('plugin:my-shop:sync', 'plugin:my-shop', 'warning', 'Shop sync is late', "No sync for {$minutesSinceSync} min."));
+    } else {
+        $alerts->resolve('plugin:my-shop:sync', 'Sync is running again.');
+    }
+}
+```
+
+- *Monitoring → Alerts* shows the types per plugin with on/off, severity and thresholds; the values are stored under `alerts.plugin.<slug>.<type>.*`. The severity set there replaces the one passed to `raise()`. `threshold()` returns the configured value within the type's limits, otherwise the default; `null` for unknown types or thresholds.
+- A key may carry a suffix after the type (`plugin:my-shop:sync:eu`); settings apply to the type. Thresholds are integers from 0 to 10 000 000 with `min` ≤ `default` ≤ `max`. Invalid entries are dropped and noted in the log channel `alerts`; at most 100 types are accepted.
+- `raise()` rejects (`AlertOutcome::Rejected`) core keys under a plugin source, unknown or switched-off types and types under another plugin's source. When the plugin is deactivated or deleted, its open alerts are resolved; its settings stay for a later activation.
 
 #### Content Security Policy
 
@@ -308,6 +397,7 @@ Die Runtime löst `cms_init`, Plugin-Hooks, `cms_admin_menu`, `plugin_loaded` un
 | `member_dashboard_widgets` | Filter | Member-Dashboard-Widget registrieren |
 | `cms_sitemap_entries` | Filter | öffentliche Plugin-URLs in `plugins.xml` des Sitemap-Bundles aufnehmen |
 | `search_results` | Filter | Plugin-Treffer in der Seitensuche (`/search`) und in `SearchService::searchAll()` ergänzen |
+| `cms_cli_commands` | Filter | Konsolenbefehle `<namensraum>:<aktion>` ergänzen (seit 4.3.0, siehe unten) |
 
 Die kanonischen Hook-Namen und Signaturen stehen in der Core-Hook-Dokumentation. Es wird kein zweiter Hook-Bus eingeführt.
 
@@ -406,6 +496,94 @@ echo cms_plugin_workspace_close();
 - **Selbstauskunft.** Eigene personenbezogene Daten gehören weiter in `dsgvo_export_data`/`cms_member_export_data` und `dsgvo_delete_data`; die Kern-Tabellen ergänzt seit 4.2.17 `UserDataExporter`.
 - **Keine `admin_ajax_*`-Hooks.** Der Core löst keine Hooks dieses Musters aus (4.2.13 hat solche Registrierungen aus `cms-importer` entfernt). AJAX-Endpunkte registrieren Plugins über `register_routes` oder ihre Admin-Seite.
 - **Mitglieder-Uploads.** Uploads über `/api/upload` zählen seit 4.2.6 gegen ein Kontingent je Mitglied (`CMS_MEMBER_UPLOAD_QUOTA_MB`, Standard 200 MB, `0` = unbegrenzt).
+
+#### Konsolenbefehle (seit 4.3.0)
+
+Plugins ergänzen `php CMS/cli.php` über den Filter `cms_cli_commands`. Er beginnt mit einem leeren Array und erhält die vorhandenen Befehle als zweites Argument (nur zum Lesen). Registriert wird er beim Laden der Plugin-Datei oder in `cms_init`; beides läuft auch im Konsolenmodus.
+
+```php
+namespace MyPlugin\Cli;
+
+final class SyncCommand extends \CMS\Cli\AbstractCommand
+{
+    public function description(): string
+    {
+        return 'Produkte eines Shops abgleichen';
+    }
+
+    public function arguments(): array
+    {
+        return ['shop' => ['required' => true, 'description' => 'Kürzel des Shops']];
+    }
+
+    public function options(): array
+    {
+        return ['dry-run' => ['description' => 'nur zählen']];
+    }
+
+    public function writes(): bool
+    {
+        return true;
+    }
+
+    public function auditCategory(): string
+    {
+        return 'plugin';
+    }
+
+    public function execute(\CMS\Cli\Input $input, \CMS\Cli\Output $output): \CMS\Ops\RunResult
+    {
+        $output->progress('Gleiche ab …');
+        $count = MyShopSync::run((string) $input->argument(0), $input->flag('dry-run'));
+
+        return \CMS\Ops\RunResult::ok('Produkte abgeglichen.', ['items' => $count]);
+    }
+}
+
+\CMS\Hooks::addFilter('cms_cli_commands', static function (array $commands): array {
+    $commands['shop:sync'] = new SyncCommand();
+
+    return $commands;
+});
+```
+
+- Namen haben die Form `<namensraum>:<aktion>` (Kleinbuchstaben, Ziffern, Bindestrich, höchstens 64 Zeichen) im eigenen Namensraum des Plugins. Core-Namensräume (`alerts`, `backup`, `cache`, `check`, `cli`, `community`, `core`, `cron`, `diagnose`, `help`, `maintenance`, `queue`, `retention`, `schema`, `search`, `sitemap`, `status`, `system`, `update`, `user`, `webhooks`) sind reserviert. Solche Einträge, ungültige Namen und Werte ohne `CMS\Cli\Command` verwirft die Konsole mit einem Hinweis auf STDERR und im Log-Kanal `cli`.
+- Die Konsole fragt den Filter nur ab, wenn das erste Wort ein Plugin-Befehl sein kann (und bei `help plugins`); Core-Befehle laufen ohne ihn. `--no-plugins` schaltet Plugin-Befehle ab (Exit 4, `plugins_disabled`).
+- Es gilt der Rahmen des Core: Pflichtargumente und -optionen, Bestätigung bei `destructive()`, Vorprüfung, genau ein Audit-Eintrag `cli.shop:sync`, Exitcodes und Redaktion. Passwörter nie als Argument annehmen, sondern über eine Option nach dem Muster `--password-stdin` mit `\CMS\Cli\SecretInput::read()`. Einzelheiten: [CLI.md](../core/CLI.md#erweiterung-durch-plugins).
+
+#### Alarme aus Plugins (seit 4.3.0)
+
+Plugins lösen Alarme über den Alarmdienst des Core aus. Vorher melden sie ihre Alarmtypen über den Filter `cms_alert_types` an; der Alarmdienst nimmt nur angemeldete, eingeschaltete Typen an, und nur unter der eigenen Quelle `plugin:<slug>`.
+
+```php
+\CMS\Hooks::addFilter('cms_alert_types', static function (array $types): array {
+    $types[] = [
+        'key' => 'plugin:my-shop:sync',            // plugin:<slug>:<typ>
+        'label' => 'Shop-Abgleich',                // Pflicht, höchstens 80 Zeichen
+        'description' => 'Abgleich mit der Warenwirtschaft hängt',
+        'severity' => 'warning',                   // Standard-Schwere
+        'thresholds' => [                          // optional, höchstens fünf
+            'max_age' => ['label' => 'Höchstalter', 'unit' => 'min', 'default' => 60, 'min' => 5, 'max' => 1440],
+        ],
+    ];
+
+    return $types;
+});
+
+$alerts = \CMS\Services\Alerts\AlertService::instance();
+if ($alerts->available()) {
+    $maxAge = $alerts->threshold('plugin:my-shop:sync', 'max_age') ?? 60;
+    if ($minutesSinceSync > $maxAge) {
+        $alerts->raise(new \CMS\Services\Alerts\Alert('plugin:my-shop:sync', 'plugin:my-shop', 'warning', 'Shop-Abgleich hängt', "Seit {$minutesSinceSync} min kein Abgleich."));
+    } else {
+        $alerts->resolve('plugin:my-shop:sync', 'Abgleich läuft wieder.');
+    }
+}
+```
+
+- *Monitoring → Alarme* zeigt die Typen je Plugin mit Ein/Aus, Schwere und Schwellen; die Werte liegen unter `alerts.plugin.<slug>.<typ>.*`. Die dort eingestellte Schwere ersetzt die an `raise()` übergebene. `threshold()` liefert den eingestellten Wert in den Grenzen des Typs, sonst den Standard; `null` für unbekannte Typen oder Schwellen.
+- Ein Schlüssel darf hinter dem Typ einen Zusatz tragen (`plugin:my-shop:sync:eu`); die Einstellungen gelten für den Typ. Schwellen sind ganze Zahlen von 0 bis 10 000 000 mit `min` ≤ `default` ≤ `max`. Ungültige Einträge werden verworfen und im Log-Kanal `alerts` vermerkt; angenommen werden höchstens 100 Typen.
+- `raise()` lehnt Core-Schlüssel unter einer Plugin-Quelle, unbekannte oder abgeschaltete Typen und Typen unter der Quelle eines anderen Plugins ab (`AlertOutcome::Rejected`). Wird das Plugin deaktiviert oder gelöscht, werden seine offenen Alarme entwarnt; seine Einstellungen bleiben für eine spätere Aktivierung.
 
 #### Content Security Policy
 

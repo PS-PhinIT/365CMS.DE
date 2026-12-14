@@ -470,7 +470,9 @@ final class InvoiceService
             $footer[] = $e($seller['footer_note']);
         }
 
-        $css = 'body{font-family:DejaVu Sans,sans-serif;font-size:9.5pt;color:#1e293b;margin:1.6cm 1.8cm}'
+        // Lange Wörter (Firmenname, Beschreibung, Bestellnummer) brechen in Zellen und Absätzen um statt über den Rand
+        // zu laufen (Beträge bleiben ganz, weil die Tabelle ihren Spalten die volle Breite gibt, solange Platz ist).
+        $css = 'body{font-family:DejaVu Sans,sans-serif;font-size:9.5pt;color:#1e293b;margin:1.6cm 1.8cm}td,p{overflow-wrap:anywhere}'
             . 'h1{font-size:16pt;margin:18pt 0 6pt}table{width:100%;border-collapse:collapse}'
             . '.sender{font-size:7.5pt;color:#64748b;border-bottom:1px solid #cbd5e1;margin-bottom:4pt}'
             . '.items th,.items td{border-bottom:1px solid #e2e8f0;padding:4pt;text-align:left}.items th{background:#f1f5f9}'
@@ -1269,23 +1271,18 @@ final class InvoiceService
      */
     public static function servicePeriod(string $cycle, int $paidTs, ?int $periodEnd = null): array
     {
-        $interval = match ($cycle) {
-            'yearly' => '+1 year',
-            'monthly' => '+1 month',
-            default => null,
-        };
-        if ($interval === null) {
+        if (!isset(BillingCycle::MONTHS[$cycle])) {
             $day = date('Y-m-d', $periodEnd ?? $paidTs);
 
             return ['start' => $day, 'end' => $day];
         }
+        // W4.2 (AP-08 INFO-6): Monatsschritte in der Zeitzone der Seite, am Monatsletzten begrenzt.
+        $zone = new \DateTimeZone(date_default_timezone_get());
         if ($periodEnd !== null && $periodEnd > 0) {
-            $back = str_replace('+', '-', $interval);
-
-            return ['start' => date('Y-m-d', (int) strtotime($back, $periodEnd)), 'end' => date('Y-m-d', $periodEnd - 1)];
+            return ['start' => date('Y-m-d', (int) BillingCycle::shift($periodEnd, $cycle, -1, $zone)), 'end' => date('Y-m-d', $periodEnd - 1)];
         }
 
-        return ['start' => date('Y-m-d', $paidTs), 'end' => date('Y-m-d', (int) strtotime($interval, $paidTs) - 86400)];
+        return ['start' => date('Y-m-d', $paidTs), 'end' => date('Y-m-d', (int) BillingCycle::shift($paidTs, $cycle, 1, $zone) - 86400)];
     }
 
     private static function countryCode(string $country): string

@@ -264,8 +264,10 @@ try {
         T::check(isset($granted['moderator']) && !isset($granted['moderator']['community.ban']) && !isset($granted['moderator']['community.manage']), 'moderator erhält kein ban/manage');
         // Keine Zeilen außerhalb des Rollen-Katalogs: sonst erschienen read/edit_profile/view_content im Rollen-Editor als
         // „eigene Rechte“, und das Speichern der Matrix entzöge sie Mitglied, Editor und Autor.
-        T::same(['author:posts.publish', 'editor:pages.publish', 'editor:posts.publish'], $pdo->query("SELECT CONCAT(role, ':', capability) FROM `{$fresh}`.cms_role_permissions WHERE capability NOT LIKE 'community.%' ORDER BY 1")->fetchAll(PDO::FETCH_COLUMN), 'außer community.* nur die drei Rechte aus capabilities_v26 (Grundrechte der Rolle moderator kommen aus roles.php)');
+        T::same(['admin:manage_alerts', 'author:posts.publish', 'editor:pages.publish', 'editor:posts.publish'], $pdo->query("SELECT CONCAT(role, ':', capability) FROM `{$fresh}`.cms_role_permissions WHERE capability NOT LIKE 'community.%' ORDER BY 1")->fetchAll(PDO::FETCH_COLUMN), 'außer community.* nur die drei Rechte aus capabilities_v26 und manage_alerts aus capabilities_v28 (Grundrechte der Rolle moderator kommen aus roles.php)');
         T::same(9, (int) $pdo->query("SELECT COUNT(*) FROM `{$fresh}`.cms_role_permissions WHERE capability LIKE 'community.%'")->fetchColumn(), 'genau 9 Zeilen community.*: member 2, editor 2, author 2, moderator 3');
+        // v28: alert_state leer (keine Einstellung aus 4.2), Marker capabilities_v28.
+        T::same([1, 0], [(int) $pdo->query("SELECT COUNT(*) FROM `{$fresh}`.cms_settings WHERE option_name = 'capabilities_v28'")->fetchColumn(), (int) $pdo->query("SELECT COUNT(*) FROM `{$fresh}`.cms_alert_state")->fetchColumn()], 'v28: Marker capabilities_v28 gesetzt, alert_state leer');
     });
     $freshStructure = $structure($fresh);
 
@@ -539,10 +541,31 @@ try {
         T::same(true, $status['update_required'] ?? null, 'Updates-Seite bietet das Datenbank-Update an');
         $update = $step($tmp . '/v41', $db, 'update');
         T::same(false, (bool) ($update['success'] ?? true), 'Datenbank-Update meldet keinen Erfolg, solange der Index nicht angelegt werden kann', (string) ($update['message'] ?? ''));
+        // 4.3.0 (W1.5): Jeder Weg des Datenbank-Updates schreibt ein Audit; eine belegte Sperre zählt nicht als Lauf.
+        $audit = static fn (string $action): array => $pdo->query("SELECT severity FROM `{$db}`.cms_audit_log WHERE action = " . $pdo->quote($action))->fetchAll(PDO::FETCH_COLUMN);
+        T::same(['critical'], $audit('system.schema.update_failed'), 'gescheitertes Datenbank-Update: Audit-Eintrag (critical)');
 
         $pdo->exec("ALTER TABLE `{$db}`.cms_community_topics " . implode(', ', array_map(static fn (string $add): string => 'DROP INDEX ' . explode(' ', $add)[2], $fill)));
+
+        // 4.3.0 (W1.2): Hält ein anderer Prozess die Sperre `schema`, läuft das Datenbank-Update nicht und ändert nichts.
+        $holder = proc_open([PHP_BINARY, dirname(__DIR__) . '/ops/child.php', $tmp . '/v41', 'hold', 'schema'], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $holderPipes);
+        T::same('ready', trim((string) fgets($holderPipes[1])), 'Sperre schema von einem anderen Prozess gehalten');
+        $updatedAt = static fn (): string => (string) $pdo->query("SELECT option_value FROM `{$db}`.cms_settings WHERE option_name = 'installed_cms_updated_at'")->fetchColumn();
+        $pdo->exec("REPLACE INTO `{$db}`.cms_settings (option_name, option_value, autoload) VALUES ('installed_cms_updated_at', 'vor-dem-test', 0)");
+        $busy = $step($tmp . '/v41', $db, 'update');
+        T::same([false, 'lock_active'], [(bool) ($busy['success'] ?? true), (string) ($busy['error_code'] ?? '')], 'Datenbank-Update bei belegter Sperre: lock_active', (string) ($busy['message'] ?? ''));
+        T::check(str_contains((string) ($busy['message'] ?? ''), 'läuft bereits seit'), 'Meldung nennt die Startzeit des anderen Laufs', (string) ($busy['message'] ?? ''));
+        // Die Laufzeitprüfung beim Start (Database) bleibt davon unberührt; der Runner selbst schreibt nichts.
+        T::same('vor-dem-test', $updatedAt(), 'bei belegter Sperre schreibt der Runner keine Installationsversion');
+        foreach ($holderPipes as $pipe) {
+            fclose($pipe);
+        }
+        proc_close($holder);
+
         $update = $step($tmp . '/v41', $db, 'update');
         T::check(!empty($update['success']), 'Datenbank-Update holt die Indizes nach und meldet Erfolg', (string) ($update['message'] ?? ''));
+        T::check($updatedAt() !== 'vor-dem-test', 'nach Freigabe der Sperre schreibt der Runner die Installationsversion');
+        T::same([['critical'], ['info']], [$audit('system.schema.update_failed'), $audit('system.schema.updated')], 'Audit: ein Fehlschlag, ein Erfolg, kein Eintrag für den Lauf bei belegter Sperre');
         T::same([], $step($tmp . '/v41', $db, 'status')['missing'] ?? ['?'], 'Integritätsprüfung: nichts fehlt');
         $compareGolden($pdo, $db);
         T::same([], array_values(array_diff($freshStructure, $structure($db))), 'nichts fehlt gegenüber der Neuinstallation');
@@ -626,10 +649,78 @@ try {
         T::same([], $update['errors'] ?? ['?'], 'keine Fehlerzeilen im Log (Tabelle wird vor dem v26-Schritt angelegt)');
         T::same(1, (int) $pdo->query("SELECT COUNT(*) FROM `{$db}`.cms_settings WHERE option_name = 'capabilities_v27'")->fetchColumn(), 'Marker capabilities_v27 gesetzt');
         T::same(9, (int) $pdo->query("SELECT COUNT(*) FROM `{$db}`.cms_role_permissions WHERE capability LIKE 'community.%'")->fetchColumn(), '9 Zeilen community.*');
-        T::same(['author:posts.publish', 'editor:pages.publish', 'editor:posts.publish'], $pdo->query("SELECT CONCAT(role, ':', capability) FROM `{$db}`.cms_role_permissions WHERE capability NOT LIKE 'community.%' ORDER BY 1")->fetchAll(PDO::FETCH_COLUMN), 'der v26-Schritt (Veröffentlichen) lief ebenfalls');
+        T::same(['admin:manage_alerts', 'author:posts.publish', 'editor:pages.publish', 'editor:posts.publish'], $pdo->query("SELECT CONCAT(role, ':', capability) FROM `{$db}`.cms_role_permissions WHERE capability NOT LIKE 'community.%' ORDER BY 1")->fetchAll(PDO::FETCH_COLUMN), 'der v26-Schritt (Veröffentlichen) und capabilities_v28 liefen ebenfalls');
         T::same([], $step($tmp . '/v41', $db, 'status')['missing'] ?? ['?'], 'Integritätsprüfung: nichts fehlt');
         $compareGolden($pdo, $db);
         T::same($expectedNotificationColumns, $notificationColumns($db), 'notifications.group_key/event_count mit Kommentar und Kollation wie im CREATE');
+    });
+
+    // v28 (4.3.0, W3.0): capabilities_v28 (Recht manage_alerts, nie überschreibend) und die Übernahme von
+    // security_alerts.last_sent in alert_state; zweiter Lauf ohne Marker ändert nichts; die Integritätsprüfung erkennt eine
+    // fehlende Tabelle, Spalte, einen Index und den Marker, das Datenbank-Update holt sie nach.
+    T::run('v28: capabilities_v28, Übernahme von security_alerts.last_sent, Integritätsprüfung', static function () use ($createDb, $step, $tmp, $prefix, $pdo, $sources, $structure, $freshStructure, $target): void {
+        if (!isset($sources['4.2.0 (v27)'])) {
+            T::info('übersprungen: Ausgangsstand 4.2.0 steht weder als Paket unter RELEASE/ noch als Git-Tag zur Verfügung');
+
+            return;
+        }
+        $db = $prefix . 'v28';
+        $createDb($db);
+        T::same([], $step($sources['4.2.0 (v27)'], $db, 'install')['install_errors'] ?? ['?'], '4.2.0: Ausgangsstand installiert');
+        // So schreibt 4.2 SecurityAlertService::persistLastSentMeta(): date() in der Zeitzone der Installation, json:-Präfix.
+        $lastSent = 'json:' . json_encode([
+            'bruteforce' => ['sent_at' => '2026-12-01 10:15:00', 'count' => 40, 'queued' => true],
+            'antispam' => ['sent_at' => '2026-07-01 08:00:00', 'count' => 12, 'queued' => false],
+            'firewall' => ['sent_at' => 'kaputt', 'count' => 3, 'queued' => false],
+        ]);
+        $pdo->prepare("INSERT INTO `{$db}`.cms_settings (option_name, option_value, autoload) VALUES ('security_alerts.last_sent', ?, 0)")->execute([$lastSent]);
+        // Ausdrücklicher Entzug durch den Betreiber vor dem Update: bleibt (INSERT IGNORE).
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `{$db}`.cms_role_permissions (id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, role VARCHAR(50) NOT NULL, capability VARCHAR(100) NOT NULL, granted TINYINT(1) NOT NULL DEFAULT 0, UNIQUE KEY uk_role_cap (role, capability)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        $pdo->exec("INSERT INTO `{$db}`.cms_role_permissions (role, capability, granted) VALUES ('editor', 'manage_alerts', 0)");
+
+        $boot = $step($tmp . '/v41', $db, 'boot');
+        T::same([$target, []], [$boot['schema'] ?? '', $boot['errors'] ?? ['?']], 'erster Request hebt auf ' . $target . ' ohne Fehler');
+        $rows = $pdo->query("SELECT alert_key, source, severity, title, first_raised_at, last_raised_at, last_sent_at, resolved_at, acknowledged_at, last_channels, occurrences, suppressed_count FROM `{$db}`.cms_alert_state ORDER BY alert_key")->fetchAll(PDO::FETCH_ASSOC);
+        T::same(['security.antispam', 'security.bruteforce'], array_column($rows, 'alert_key'), 'je gültigem Eintrag eine Zeile security.<art>; ungültiges Datum übersprungen');
+        $byKey = array_column($rows, null, 'alert_key');
+        T::same(['2026-12-01 09:15:00', '2026-12-01 09:15:00', '2026-12-01 09:15:00', '2026-12-01 09:15:00'], [$byKey['security.bruteforce']['first_raised_at'] ?? null, $byKey['security.bruteforce']['last_raised_at'] ?? null, $byKey['security.bruteforce']['last_sent_at'] ?? null, $byKey['security.bruteforce']['resolved_at'] ?? null], 'Zeitpunkt in UTC (Winterzeit: −1 h), entwarnt mit resolved_at = last_sent_at');
+        T::same('2026-07-01 06:00:00', $byKey['security.antispam']['last_sent_at'] ?? null, 'Sommerzeit: −2 h');
+        T::same(['security', 'warning', 'Login-Brute-Force', null, 'mail', '1', '0'], [$byKey['security.bruteforce']['source'] ?? null, $byKey['security.bruteforce']['severity'] ?? null, $byKey['security.bruteforce']['title'] ?? null, $byKey['security.bruteforce']['acknowledged_at'] ?? null, $byKey['security.bruteforce']['last_channels'] ?? null, (string) ($byKey['security.bruteforce']['occurrences'] ?? ''), (string) ($byKey['security.bruteforce']['suppressed_count'] ?? '')], 'Quelle, Schwere, Titel, Kanal, Zähler');
+        T::same(1, (int) $pdo->query("SELECT COUNT(*) FROM `{$db}`.cms_settings WHERE option_name = 'capabilities_v28'")->fetchColumn(), 'Marker capabilities_v28 gesetzt');
+        $grants = $pdo->query("SELECT CONCAT(role, ':', granted) FROM `{$db}`.cms_role_permissions WHERE capability = 'manage_alerts' ORDER BY role")->fetchAll(PDO::FETCH_COLUMN);
+        T::same(['admin:1', 'editor:0'], $grants, 'manage_alerts für admin; der vorhandene Entzug für editor bleibt');
+        T::same($lastSent, (string) $pdo->query("SELECT option_value FROM `{$db}`.cms_settings WHERE option_name = 'security_alerts.last_sent'")->fetchColumn(), 'die Einstellung aus 4.2 bleibt unverändert');
+        T::same([], $step($tmp . '/v41', $db, 'status')['missing'] ?? ['?'], 'Integritätsprüfung: nichts fehlt');
+        $upgraded = $structure($db);
+        T::same([], array_values(array_diff($freshStructure, $upgraded)), 'Struktur wie Neuinstallation (nichts fehlt)');
+        T::same([], array_values(array_diff($upgraded, $freshStructure)), 'Struktur wie Neuinstallation (nichts zusätzlich)');
+
+        // Zweiter Lauf nach Entfernen des Markers: Recht und Zeilen schon vorhanden, ein inzwischen geänderter Zustand bleibt.
+        $pdo->exec("UPDATE `{$db}`.cms_alert_state SET occurrences = 7, resolved_at = NULL WHERE alert_key = 'security.bruteforce'");
+        $pdo->exec("UPDATE `{$db}`.cms_role_permissions SET granted = 0 WHERE role = 'admin' AND capability = 'manage_alerts'");
+        $pdo->exec("DELETE FROM `{$db}`.cms_settings WHERE option_name = 'capabilities_v28'");
+        T::check(in_array('option:capabilities_v28', $step($tmp . '/v41', $db, 'status')['missing'] ?? [], true), 'Integritätsprüfung erkennt den fehlenden Marker capabilities_v28');
+        $state = $pdo->query("SELECT * FROM `{$db}`.cms_alert_state ORDER BY alert_key")->fetchAll(PDO::FETCH_ASSOC);
+        $update = $step($tmp . '/v41', $db, 'update');
+        T::check(!empty($update['success']), 'Datenbank-Update holt den Schritt nach', (string) ($update['message'] ?? ''));
+        T::same(1, (int) $pdo->query("SELECT COUNT(*) FROM `{$db}`.cms_settings WHERE option_name = 'capabilities_v28'")->fetchColumn(), 'Marker wieder gesetzt');
+        T::same($state, $pdo->query("SELECT * FROM `{$db}`.cms_alert_state ORDER BY alert_key")->fetchAll(PDO::FETCH_ASSOC), 'zweiter Lauf: alert_state unverändert (offene Phase und Zähler bleiben)');
+        T::same('0', (string) $pdo->query("SELECT granted FROM `{$db}`.cms_role_permissions WHERE role = 'admin' AND capability = 'manage_alerts'")->fetchColumn(), 'zweiter Lauf: vorhandene Zeile wird nicht überschrieben');
+        T::same($upgraded, $structure($db), 'zweiter Lauf: Struktur unverändert');
+
+        // Integritätsprüfung: fehlender Index, fehlende Spalte, fehlende Tabelle.
+        $pdo->exec("ALTER TABLE `{$db}`.cms_alert_state DROP INDEX idx_source, DROP COLUMN suppressed_count");
+        $missing = $step($tmp . '/v41', $db, 'status')['missing'] ?? [];
+        T::check(in_array('index:alert_state.idx_source', $missing, true) && in_array('column:alert_state.suppressed_count', $missing, true), 'Integritätsprüfung erkennt fehlenden Index und fehlende Spalte', implode(', ', $missing));
+        $pdo->exec("DROP TABLE `{$db}`.cms_alert_state");
+        $pdo->exec("DELETE FROM `{$db}`.cms_settings WHERE option_name = 'capabilities_v28'");
+        $missing = $step($tmp . '/v41', $db, 'status')['missing'] ?? [];
+        T::check(in_array('table:alert_state', $missing, true), 'Integritätsprüfung erkennt die fehlende Tabelle', implode(', ', $missing));
+        $repair = $step($tmp . '/v41', $db, 'update');
+        T::check(!empty($repair['success']), 'Datenbank-Update repariert', (string) ($repair['message'] ?? ''));
+        T::same([], $step($tmp . '/v41', $db, 'status')['missing'] ?? ['?'], 'danach vollständig');
+        T::same(2, (int) $pdo->query("SELECT COUNT(*) FROM `{$db}`.cms_alert_state")->fetchColumn(), 'Reparatur: Tabelle neu angelegt, Übernahme erneut gelaufen');
+        T::same([], array_values(array_diff($freshStructure, $structure($db))), 'Reparatur: Struktur wie Neuinstallation');
     });
 
     // Kollation: die Community-Tabellen tragen utf8mb4_unicode_ci unabhängig vom Standard der Datenbank (utf8mb4_general_ci hier).

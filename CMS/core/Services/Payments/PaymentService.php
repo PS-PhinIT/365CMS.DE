@@ -49,6 +49,9 @@ final class PaymentService
     /** Release-Prüfung 4.1.0 (FUN-410-37): Anbieter-Abo, das nach dem Commit angelegt wird. @var array<int, mixed>|null */
     private ?array $pendingRecurring = null;
 
+    /** 4.3.0 (W4.3): Zahlung nach Storno, die nach dem Commit gemeldet wird. @var array<string, int|string>|null */
+    private ?array $pendingAfterCancel = null;
+
     /** Release-Prüfung 4.1.0 (FUN-410-21): Anbieter-Abo, das gerade zugewiesen wird (nicht beenden). */
     public static string $assigningProviderSubscriptionId = '';
 
@@ -61,6 +64,8 @@ final class PaymentService
     private \Closure $clock;
     /** @var \Closure(int, int, string): bool */
     private \Closure $assigner;
+    /** @var \Closure(array<string, int|string>): void Zahlung nach Storno melden (W4.3) */
+    private \Closure $afterCancel;
 
     /**
      * @param array<string, PaymentGatewayInterface>|null $gateways
@@ -70,8 +75,12 @@ final class PaymentService
         ?PaymentSettings $settings = null,
         ?array $gateways = null,
         ?\Closure $clock = null,
-        ?\Closure $assigner = null
+        ?\Closure $assigner = null,
+        ?\Closure $afterCancel = null
     ) {
+        $this->afterCancel = $afterCancel ?? static function (array $payment): void {
+            self::raiseAfterCancel($payment);
+        };
         $this->db = $db ?? Database::instance();
         $this->prefix = $this->db->getPrefix();
         $this->settings = $settings ?? PaymentSettings::load();
@@ -129,13 +138,9 @@ final class PaymentService
      */
     public static function periodEnd(int $base, string $cycle): ?int
     {
-        $modifier = match ($cycle) {
-            'monthly' => '+1 month',
-            'yearly' => '+1 year',
-            default => null,
-        };
-
-        return $modifier === null ? null : (int) (new \DateTimeImmutable('@' . $base))->modify($modifier)->getTimestamp();
+        // W4.2 (AP-08 INFO-6): am Monatsletzten bleiben (31.01. → 28./29.02. statt 03.03.), in der Zeitzone der Seite
+        // wie Rechnungszeitraum und SubscriptionManager.
+        return BillingCycle::shift($base, $cycle, 1, new \DateTimeZone(date_default_timezone_get()));
     }
 
     /**
@@ -342,6 +347,8 @@ final class PaymentService
         $pdo = $this->transactionPdo();
         $ownTransaction = $pdo !== null && !$pdo->inTransaction() && $pdo->beginTransaction();
         $this->pendingRecurring = null;
+        // W4.3: Vormerkung gilt nur für dieses Ereignis (auch nach einem Fehler im vorigen).
+        $this->pendingAfterCancel = null;
         try {
             $outcome = $this->process($provider, $event);
             if ($ownTransaction) {
@@ -369,6 +376,7 @@ final class PaymentService
             return 'error';
         }
         $recurringError = $this->runPendingRecurring();
+        $this->reportAfterCancel();
         if ($recurringError !== '') {
             $outcome['error'] = trim((string) ($outcome['error'] ?? '') . ' ' . $recurringError);
         }
@@ -449,7 +457,7 @@ final class PaymentService
             )];
         }
         if (!self::canTransition((string) $order['status'], 'paid')) {
-            return ['status' => 'ignored', 'order_id' => $orderId];
+            return (string) $order['status'] === 'cancelled' ? $this->paidAfterCancel($provider, $event, $order) : ['status' => 'ignored', 'order_id' => $orderId];
         }
         $now = ($this->clock)();
         // SEC-410-03: Zustandswechsel atomar – zwei gleichzeitige „bezahlt“-Ereignisse (z. B. `completed` und
@@ -459,7 +467,12 @@ final class PaymentService
             [self::localTime($now), mb_substr((string) $event['payment_ref'], 0, 200) ?: null, $orderId]
         )->rowCount();
         if ($changed !== 1) {
-            return ['status' => 'ignored', 'order_id' => $orderId];
+            // Inzwischen storniert (paralleles Ereignis): wie eine Zahlung nach Storno behandeln.
+            $current = $this->findOrder('id = ?', [$orderId]);
+
+            return $current !== null && (string) $current['status'] === 'cancelled'
+                ? $this->paidAfterCancel($provider, $event, $current)
+                : ['status' => 'ignored', 'order_id' => $orderId];
         }
 
         $error = $this->activateSubscription($provider, $event, $order, $now);
@@ -738,6 +751,71 @@ final class PaymentService
         return ['status' => 'processed'];
     }
 
+    /**
+     * 4.3.0 (W4.3, AP-08 INFO-3): Der Anbieter meldet eine Zahlung für eine stornierte Bestellung. Die Bestellung bleibt
+     * storniert, es wird nichts freigeschaltet; das Ereignis steht als fehlgeschlagen mit Hinweis unter *Zahlungen →
+     * Ereignisse*, und nach dem Commit folgt der Alarm `payment.after_cancel:<bestellung>` (Admin-Hinweis). Die
+     * Erstattung beim Anbieter bleibt Handarbeit.
+     *
+     * @param array<string, mixed> $event
+     * @param array<string, mixed> $order
+     * @return array{status: string, error: string, order_id: int}
+     */
+    private function paidAfterCancel(string $provider, array $event, array $order): array
+    {
+        $orderId = (int) $order['id'];
+        $this->pendingAfterCancel = [
+            'order_id' => $orderId,
+            'order_number' => (string) ($order['order_number'] ?? ''),
+            'provider' => $provider,
+            'amount_cents' => (int) ($event['amount_cents'] ?? 0),
+            'currency' => (string) ($event['currency'] ?? ''),
+        ];
+
+        return ['status' => 'failed', 'order_id' => $orderId, 'error' => 'Zahlung nach Storno: Bestellung bleibt storniert, Betrag beim Anbieter erstatten.'];
+    }
+
+    /** W4.3: die vorgemerkte Zahlung nach Storno melden; ein Fehler dabei ändert das Ergebnis des Ereignisses nicht. */
+    private function reportAfterCancel(): void
+    {
+        $pending = $this->pendingAfterCancel;
+        if ($pending === null) {
+            return;
+        }
+        try {
+            ($this->afterCancel)($pending);
+        } catch (\Throwable $e) {
+            Logger::instance()->withChannel('payments')->warning('Alarm „Zahlung nach Storno“ nicht ausgelöst.', ['order_id' => $pending['order_id'], 'exception' => $e::class]);
+        }
+    }
+
+    /**
+     * Alarm `payment.after_cancel:<bestellung>` (warning, Quelle `payment`); vor Schema v28 nur der Log-Eintrag.
+     *
+     * @param array<string, int|string> $payment
+     */
+    public static function raiseAfterCancel(array $payment, ?\CMS\Services\Alerts\AlertService $alerts = null): \CMS\Services\Alerts\AlertOutcome
+    {
+        try {
+            Logger::instance()->withChannel('payments')->warning('Zahlung nach Storno der Bestellung; Erstattung beim Anbieter nötig.', ['order_id' => $payment['order_id'], 'provider' => $payment['provider']]);
+        } catch (\Throwable) {
+            // Protokoll darf den Alarm nicht verhindern.
+        }
+        $alerts ??= \CMS\Services\Alerts\AlertService::instance();
+        if (!$alerts->available()) {
+            return \CMS\Services\Alerts\AlertOutcome::Rejected;
+        }
+        $amount = number_format(((int) $payment['amount_cents']) / 100, 2, ',', '.') . ' ' . $payment['currency'];
+        return $alerts->raise(new \CMS\Services\Alerts\Alert(
+            'payment.after_cancel:' . $payment['order_id'],
+            'payment',
+            'warning',
+            'Zahlung nach Storno: Bestellung ' . ($payment['order_number'] !== '' ? $payment['order_number'] : '#' . $payment['order_id']),
+            'Für die stornierte Bestellung ist eine Zahlung über ' . $amount . ' eingegangen (' . $payment['provider'] . '). Die Bestellung bleibt storniert; den Betrag beim Anbieter erstatten und den Alarm danach bestätigen.',
+            ['order_id' => $payment['order_id'], 'provider' => $payment['provider'], 'amount_cents' => $payment['amount_cents'], 'currency' => $payment['currency']]
+        ));
+    }
+
     /** FUN-410-37: das vorgemerkte Anbieter-Abo nach dem Commit anlegen; Rückgabe: Fehlertext oder ''. */
     private function runPendingRecurring(): string
     {
@@ -763,6 +841,8 @@ final class PaymentService
     /**
      * Release-Prüfung 4.1.0 (FUN-410-27): vollständige Erstattung oder Rückbuchung. Bestellung → `refunded`,
      * Rechnung → Stornorechnung, zugehöriges Abo endet sofort (auch beim Anbieter, damit nicht weiter abgebucht wird).
+     * Seit 4.3.0 (W4.2, AP-08 INFO-4) nur, wenn die erstattete Bestellung die aktuelle Periode bezahlt hat: Gibt es eine
+     * neuere bezahlte Bestellung desselben Kontos und Pakets (Verlängerung), läuft das Abo weiter.
      *
      * @param array<string, mixed> $event
      * @return array{status: string, error?: string, order_id?: int}
@@ -794,9 +874,19 @@ final class PaymentService
         }
 
         $userId = (int) ($order['user_id'] ?? 0);
+        $planId = (int) ($order['plan_id'] ?? 0);
+        $newer = $userId > 0 ? (int) $this->db->get_var(
+            "SELECT COUNT(*) FROM {$this->prefix}orders WHERE user_id = ? AND plan_id = ? AND id > ? AND status = 'paid'",
+            [$userId, $planId, $orderId]
+        ) : 0;
+        if ($newer > 0) {
+            Hooks::doAction('cms_payment_refunded', $orderId, $provider, $event);
+
+            return ['status' => 'processed', 'order_id' => $orderId, 'error' => 'Erstattung einer früheren Periode: Das Abo läuft weiter, weil eine neuere Zahlung die aktuelle Periode deckt.'];
+        }
         $subscription = $userId > 0 ? $this->db->get_row(
             "SELECT * FROM {$this->prefix}user_subscriptions WHERE user_id = ? AND status = 'active' AND plan_id = ? ORDER BY id DESC LIMIT 1",
-            [$userId, (int) ($order['plan_id'] ?? 0)]
+            [$userId, $planId]
         ) : null;
         if ($subscription !== null) {
             $subscription = (array) $subscription;

@@ -1,6 +1,6 @@
 # 365CMS 4.3: Konsole (`CMS/cli.php`)
 
-> **Stand:** 2026-12-07 | **Katalog:** V43-01, V43-03, V43-05 | **Ersetzt:** Abschnitt 6a in [../v4.1/06-CLI-ALERTING.md](../v4.1/06-CLI-ALERTING.md) | **Status:** Spezifikation, Freigabe über [D43-01 bis D43-03](DECISIONS.md)
+> **Stand:** 2026-12-07 | **Katalog:** V43-01, V43-03, V43-05 | **Ersetzt:** Abschnitt 6a in [../v4.1/06-CLI-ALERTING.md](../v4.1/06-CLI-ALERTING.md) | **Status:** Spezifikation, Freigabe über [D43-01 bis D43-03](DECISIONS.md) | **Ausgeliefert:** 4.3.0 (14.12.2026)
 
 ## Aufruf
 
@@ -15,7 +15,7 @@ php CMS/cli.php help [befehl]
 | Regel | Festlegung |
 |---|---|
 | SAPI | nur `cli`; sonst 404 ohne Inhalt, noch vor dem Laden der Konfiguration |
-| Webzugriff | `.htaccess` (`RewriteRule ^cli\.php$ - [F,L,NC]`) und das nginx-Beispiel sperren `cli.php` zusätzlich. `cron.php` und `update.php` bleiben im Web erreichbar, weil sie dort Token bzw. Admin-Anmeldung prüfen ([SECURITY-PRIVACY.md](SECURITY-PRIVACY.md)) |
+| Webzugriff | `.htaccess` (in der bestehenden Sperrregel für `config.php`) und das nginx-Beispiel sperren `cli.php` zusätzlich. `cron.php` und `update.php` bleiben im Web erreichbar, weil sie dort Token bzw. Admin-Anmeldung prüfen ([SECURITY-PRIVACY.md](SECURITY-PRIVACY.md)) |
 | Benutzer | Abbruch mit Exit 4, wenn der Prozess als root läuft (Dateien gehörten danach root und wären für PHP-FPM nicht schreibbar); `--allow-root` übergeht das bewusst |
 | Arbeitsverzeichnis | beliebig; Pfade werden relativ zu `ABSPATH` aufgelöst |
 | Zeichensatz | UTF-8; keine Farben, wenn STDOUT kein Terminal ist oder `NO_COLOR` gesetzt ist |
@@ -118,7 +118,7 @@ führt `opcache_reset()` einmal aus und löscht die Marke. `status` zeigt eine n
 | `schema:status` | L | – | `DatabaseUpdateRunner::getStatus` | W2.2 |
 | `schema:update` | S | `--backup` | `DatabaseUpdateRunner::run` unter Sperre `schema`, mit Audit; `--backup` legt vorher eine Datenbanksicherung an | W2.2 |
 | `update:check` | L | – | `UpdateService::checkCoreUpdates` (Flag `critical`) | W2.2 |
-| `update:preflight` | L | – | gemeinsame Update-Vorprüfung (heute privat in `UpdatesModule::getPreflightData`, wird nach `Preflight` verschoben) | W2.2 |
+| `update:preflight` | L | – | gemeinsame Update-Vorprüfung `Preflight::run('update')` und `Preflight::component('core', …)` wie die Admin-Seite (seit W1.3) | W2.2 |
 
 Die Installation eines Core-Updates über die Konsole ist **nicht** Teil von 4.3 ([D43-08](DECISIONS.md#d43-08--update-und-wiederherstellung-über-die-konsole)).
 
@@ -130,7 +130,7 @@ Die Installation eines Core-Updates über die Konsole ist **nicht** Teil von 4.3
 | `backup:list` | L | – | `BackupService::listBackups` (Name, Typ, Größe, Alter, Offsite-Status) | W2.2 |
 | `backup:verify` | L | `<name>` | `BackupService::validateBackup($name, true)`: Manifest, SHA-256, Entschlüsselbarkeit | W2.2 |
 | `backup:offsite-retry` | S | – | `OffsiteBackupService::retryPending` | W2.2 |
-| `backup:restore` | Z | `<name>`, `--yes` | nur nach Freigabe von D43-08 (Vorschlag: 4.3 als COULD, mit Wartungsmodus und vorheriger Rückfallsicherung wie `restoreBackup()`) | W2.4 |
+| `backup:restore` | Z | `<name>`, `--yes`, `--keep-maintenance`, `--allow-newer` | `BackupService::restoreBackup()` mit Wartungsmodus und vorheriger Rückfallsicherung (beschlossen 14.12.2026, D43-08) | W2.4 |
 
 ### Datenschutz und Konten
 
@@ -138,9 +138,11 @@ Die Installation eines Core-Updates über die Konsole ist **nicht** Teil von 4.3
 |---|---|---|---|---|
 | `retention:run` | S | `--rule=<schlüssel>`, `--dry-run` | `DataRetentionService::run` / `runRule` / `dryRun` | W2.3 |
 | `user:create` | S | `--username=`, `--email=`, `--role=`, `--password-stdin` | `UserService::createUser`; Passwort-Richtlinie über `PasswordPolicyService::validate` | W2.3 |
-| `user:reset-password` | S | `--user=<id\|name\|mail>`, `--password-stdin` oder `--send-link` | Passwort setzen (Richtlinie, Verlauf) bzw. `CmsAuthPageService::requestPasswordReset` | W2.3 |
+| `user:reset-password` | S | `--user=<id\|name\|mail>`, `--password-stdin` oder `--send-link` | Passwort setzen (Richtlinie, Verlauf) bzw. Link wie *Passwort vergessen* (`CmsAuthPageService::sendPasswordResetLink`, ohne die Drosselung des öffentlichen Formulars) | W2.3 |
 | `user:unlock` | S | `--user=` | Anmeldesperre aufheben (Login-Drosselung) | W2.3 |
 | `user:mfa-reset` | Z | `--user=`, `--yes` | MFA eines Kontos zurücksetzen (Notfallzugang); Audit `severity=warning`, Mail an das Konto | W2.3 |
+
+| `community:recount` | S | `--dry-run`, `--forum=<id>` | Antworten-, Beitrags- und Reaktionszähler der Community neu berechnen; Sperre `community-recount`, `--dry-run` zeigt nur Abweichungen (D43-14) | W4.6 |
 
 Passwörter werden nie als Argument angenommen (Prozessliste, Shell-Verlauf). `--password-stdin` liest genau eine
 Zeile von STDIN; im Terminal ohne Echo mit Wiederholung. Ein leerer Wert ist ein Benutzungsfehler.
@@ -149,7 +151,7 @@ Zeile von STDIN; im Terminal ohne Echo mit Wiederholung. Ein leerer Wert ist ein
 
 | Befehl | Art | Optionen | Dienst | Welle |
 |---|---|---|---|---|
-| `alerts:list` | L | `--open`, `--source=` | `alert_state` | W3 |
+| `alerts:list` | L | `--open`, `--source=`, `--limit=` | `alert_state` wie *Monitoring → Alarme* (umgesetzt W3.6; Feld `alert` statt `alert_key`, weil der JSON-Rahmen Felder mit „key“ redigiert) | W3 |
 | `alerts:test` | S | `--channel=mail\|webhook\|admin`, `--severity=` | Testalarm `system.test` über die gewählten Kanäle | W3 |
 | `alerts:ack` | S | `<schlüssel>` | bestätigt einen offenen Alarm | W3 |
 | `alerts:check` | S | – | führt die Zustandsprüfer aus (Backup-Alter, Warteschlangen-Alter, Cron-Ausfall); läuft sonst stündlich im Cron | W3 |
@@ -168,6 +170,11 @@ Zeile von STDIN; im Terminal ohne Echo mit Wiederholung. Ein leerer Wert ist ein
   `user`, `alerts`, `maintenance`, `help`) sind reserviert. Kollisionen werden verworfen und auf STDERR gemeldet.
 - Werte müssen `CMS\Cli\Command` implementieren. Für Plugin-Befehle gelten dieselben Regeln (Audit, Sperre bei
   `writes() === true`, Bestätigung bei `destructive() === true`).
+- Umsetzung (W2.5, `CMS\Cli\PluginCommands`): zusätzlich reserviert sind `cli`, `community`, `core` und `system`;
+  Namen höchstens 64 Zeichen. Der Filter beginnt mit `[]` und erhält die vorhandenen Befehle als zweites Argument.
+  Die Konsole lädt das CMS für Plugin-Befehle nur, wenn das erste Wort einer sein kann (oder bei `help plugins`),
+  und erst nach der root-Sperre. Mit `--no-plugins` endet ein solcher Aufruf mit Exit 4 `plugins_disabled`; ein
+  werfender Filter wird gemeldet, die Core-Befehle laufen weiter.
 
 ## Audit
 

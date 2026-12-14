@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Updates
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
+> **Stand:** 2026-12-14 | **Version:** 4.3.0 | **Status:** Stable
 > **Route:** `/admin/updates` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_updates`
 
 ## English (summary)
@@ -13,11 +13,12 @@
 
 | Bereich | Inhalt |
 |---|---|
-| Core | installierte Version (`CMS\Version::CURRENT`, derzeit `4.2.24`), verfügbare Version laut Update-Quelle, Release-Notizen, kritisch ja/nein (bei `"critical": true` roter Hinweis „Kritisches Update verfügbar“) |
-| Datenbank | installierte und Ziel-Schema-Version (`SchemaManager::SCHEMA_VERSION = v27`), Downgrade-Erkennung |
+| Core | installierte Version (`CMS\Version::CURRENT`, derzeit `4.3.0`), verfügbare Version laut Update-Quelle, Release-Notizen, kritisch ja/nein (bei `"critical": true` roter Hinweis „Kritisches Update verfügbar“) |
+| Datenbank | installierte und Ziel-Schema-Version (`SchemaManager::SCHEMA_VERSION`, seit 4.3.0 `v28`), Downgrade-Erkennung |
 | Plugins | installierte vs. verfügbare Versionen aus der Plugin-Registry |
 | Theme | aktives Theme vs. Marktplatz-Version |
 | Systemvoraussetzungen | PHP-Version, MySQL/MariaDB-Version, Erweiterungen (`pdo`, `pdo_mysql`, `mbstring`, `json`, `curl`, `gd`, `zip`, seit 4.2.9 empfohlen `sodium`), Schreibrechte (`uploads`, `cache`, `logs`, Backup-Verzeichnis `backups` bzw. seit 4.0.0 `CMS_BACKUP_PATH`, `assets`), freier Speicherplatz |
+| Vorabprüfung | seit 4.3.0 die gemeinsame Vorprüfung `CMS\Ops\Preflight` (Profil `update`): Systemvoraussetzungen wie oben, Update-Sperre (`cache/.update.lock`), Wartungsmodus (nur Hinweis, solange er aus ist), Signaturprüfung. Je Paket: Zielverzeichnis, Paketanforderungen (PHP, 365CMS); beim Core zusätzlich Paketsignatur und letzte Sicherung (Hinweis, wenn keine existiert oder sie älter als 24 Stunden ist; sperrt nicht) |
 | Historie | letzte Update-Vorgänge |
 
 ### Update-Quellen
@@ -43,11 +44,11 @@ Erlaubte Hosts: `365cms.de`, `www.365cms.de`, `365network.de`, `www.365network.d
 {
   "slug": "365cms-core",
   "type": "core",
-  "version": "4.2.24",
+  "version": "4.3.0",
   "min_php": "8.4.1",
-  "released": "2026-12-13",
-  "schema_version": "v27",
-  "download_url": "https://365cms.de/marketplace/core/365cms/365CMS-4.2.24-update.zip",
+  "released": "2026-12-14",
+  "schema_version": "v28",
+  "download_url": "https://365cms.de/marketplace/core/365cms/365CMS-4.3.0-update.zip",
   "changelog_url": "https://raw.githubusercontent.com/PS-PhinIT/365CMS.DE/main/Changelog.md",
   "checksum_sha256": "<64 Hex-Zeichen>",
   "notes": "…",
@@ -77,17 +78,20 @@ Die Vorabprüfung prüft die Signatur bereits gegen Version und Prüfsumme aus d
 
 ### Installation (`install_core`, `install_plugin`, `install_theme`)
 
-1. **Preflight:** Systemvoraussetzungen, Schreibrechte, mindestens 1 GB freier Speicher (Warnung unter 2 GB).
+1. **Preflight:** Systemvoraussetzungen, Schreibrechte, mindestens 1 GB freier Speicher (Warnung unter 2 GB), keine laufende Update-Sperre; blockiert eine Zeile, bleibt der Knopf gesperrt.
 2. **Download** nur von erlaubten Hosts.
 3. **Integrität:** Ohne gültige SHA-256-Prüfsumme (64 Hex-Zeichen) wird abgebrochen (`updates.install.integrity_hash_missing`); abweichender Hash bricht ebenfalls ab. Beim Core folgen vor dem Öffnen des Archivs die Versionsprüfung (nur neuere Versionen, `updates.install.core_not_newer`) und die Signaturprüfung (siehe oben).
 4. **Entpacken** mit Grenzen: 5000 Einträge, 256 MB je Datei, 512 MB entpackt. Seit 4.2.9 wird jede entpackte Datei auf Größe und CRC32 geprüft; ein voller Datenträger oder ein beschädigter Eintrag bricht vor dem Austausch ab.
 5. **Austausch:** Beim Core bleiben `backups/`, `cache/`, `config/`, `config.php`, `logs/`, `marketplace/`, `private/` und `uploads/` unangetastet; ein Paket, das einen dieser Pfade enthält, wird abgelehnt. `marketplace/` enthält auf Marketplace-Hosts die Feeds des Plugins cms-marketplace und die veröffentlichten Pakete. Der Updater von 4.0.0 kennt diesen Schutz noch nicht und löscht `marketplace/` beim Update auf 4.1.0: Marketplace-Hosts sichern den Ordner vorher. In `plugins/` und `themes/` ersetzt das Update nur die mitgelieferten Ordner (`cms-importer`, `cms-default`); nachinstallierte Plugins und eigene Themes bleiben erhalten und werden bei einem Fehler mit zurückgerollt. Das gilt ab 4.0.0. Beim Update von 3.x auf 4.0.0 arbeitet noch der Updater der alten Version und ersetzt beide Ordner vollständig: Plugins und Themes, die nicht im Paket enthalten sind, vorher sichern und danach wieder einspielen. Die Plugins `cms-feed`, `cms-downloads` und `cms-contact` sind ab 4.0.0 Teil des Cores; ihre Daten werden aus der Datenbank und `uploads/` übernommen und brauchen keine Plugin-Dateien mehr.
 6. Während des Austauschs liefert die Website über `cache/.update.lock` (höchstens 300 s) eine Wartungsantwort; scheitert das Update, wird die Sperre seit 4.2.9 sofort entfernt und der Rollback stellt nur die kopierten Dateien wieder her.
-7. Protokoll in der Update-Historie und im Audit-Log. Der Bootstrap erkennt beim nächsten Aufruf geänderte Dateien und wärmt den OPcache für die 30 wichtigsten Dateien vor (`OpcacheWarmupService::maybeWarmAfterDeploy()`).
+7. Es läuft immer nur eine Installation (Sperre `update-install`, seit 4.3.0 über die gemeinsame Sperrverwaltung; die Datei `cache/.update-install.lock` aus 4.2 wird für den Übergang mitgehalten). Eine zweite bricht vor dem Download ab.
+8. Protokoll in der Update-Historie und im Audit-Log. Der Bootstrap erkennt beim nächsten Aufruf geänderte Dateien und wärmt den OPcache für die 30 wichtigsten Dateien vor (`OpcacheWarmupService::maybeWarmAfterDeploy()`).
 
 ### Datenbank-Update (`run_database_update`)
 
 `DatabaseUpdateRunner::run()` führt die idempotenten `CREATE`/`ALTER`-Migrationen von `SchemaManager`/`MigrationManager` erneut aus (es werden keine Daten gelöscht) und schreibt danach `installed_cms_version`, `installed_cms_schema_version` und `db_schema_version`. Ein **Downgrade** (Datenbank neuer als Code) wird nicht automatisch ausgeführt. Seit 4.2.9 werden gescheiterte Migrationsschritte in der Option `db_migration_failures` festgehalten; Integritätsprüfung und Datenbank-Update melden sie, und das Update bleibt ausstehend, bis ein fehlerfreier Lauf sie löscht.
+
+Seit 4.3.0 läuft das Datenbank-Update unter der Sperre `schema`. Ein zweiter gleichzeitiger Lauf (Admin-Seite, `CMS/update.php` auf der Konsole) bricht vor jeder Änderung mit „Ein Datenbank-Update läuft bereits seit …“ ab (`error_code` `lock_active`); auf der Konsole endet `CMS/update.php` dann mit Exit-Code 75 statt 1, damit Deploy-Skripte den Lauf später wiederholen können. Ist die Sperrdatei nicht anlegbar, lautet der Code `lock_unavailable` (Exit-Code 1). Jeder Lauf schreibt seit 4.3.0 ein Audit (`system.schema.updated` mit altem und neuem Schema bzw. `system.schema.update_failed`, Schwere `critical`) und bei einem Fehler einen Eintrag im Log-Kanal `schema`; ein Lauf, der an der belegten Sperre scheitert, zählt nicht. Auf der Konsole gibt es dafür `php CMS/cli.php schema:status` und `schema:update` (optional mit `--backup`), dazu `update:check` und `update:preflight` mit denselben Prüfungen wie diese Seite ([../../core/CLI.md](../../core/CLI.md#datenbank-und-update)); `CMS/update.php` auf der Konsole ist ein Alias und schreibt seitdem zusätzlich den Eintrag `cli.schema:update`.
 
 ### Empfohlener Ablauf
 

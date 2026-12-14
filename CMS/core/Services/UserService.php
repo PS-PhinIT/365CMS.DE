@@ -70,6 +70,8 @@ class UserService {
     private const REGISTRATION_BLOCKED_CAPABILITIES = [
         'manage_users',
         'manage_settings',
+        // 4.3.0: Alarme ändern und bestätigen (Schema v28).
+        'manage_alerts',
         'manage_pages',
         'edit_all_posts',
         'delete_all_posts',

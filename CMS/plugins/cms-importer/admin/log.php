@@ -7,6 +7,7 @@
  * @var array  $log_entries      Import-Log-Einträge
  * @var string $nonce_download   CSRF-Nonce für Bericht-Download
  * @var string $nonce_cleanup    CSRF-Nonce für Bereinigung
+ * @var string $nonce_continue   CSRF-Nonce zum Fortsetzen eines schrittweisen Imports
  * @var array  $cleanup_stats    Zähler für Bereinigung
  */
 
@@ -96,6 +97,14 @@ $esc_nonce_cleanup = htmlspecialchars($nonce_cleanup ?? '');
                     <td>
                         <?php if (!empty($log->finished_at)): ?>
                             <?php echo htmlspecialchars(substr($log->finished_at, 0, 16)); ?>
+                        <?php elseif ((int) ($log->items ?? 0) > 0): ?>
+                            <?php /* Schrittweiser Import (4.3.0): Stand und Fortsetzen; derselbe Schritt-Endpunkt wie die Import-Seite. */ ?>
+                            <span class="cms-importer-muted">Bei <?php echo (int) ($log->position ?? 0); ?> von <?php echo (int) $log->items; ?></span>
+                            <form method="post" action="/admin/plugins/cms-importer/cms-importer-import" class="ci-step-continue">
+                                <input type="hidden" name="_nonce" value="<?php echo htmlspecialchars((string) ($nonce_continue ?? '')); ?>">
+                                <input type="hidden" name="continue_log_id" value="<?php echo (int) $log->id; ?>">
+                                <button type="submit" class="ci-btn ci-btn--ghost">Fortsetzen</button>
+                            </form>
                         <?php else: ?>
                             <span class="cms-importer-muted">Läuft…</span>
                         <?php endif; ?>

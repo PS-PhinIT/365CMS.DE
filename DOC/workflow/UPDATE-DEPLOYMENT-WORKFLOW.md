@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | Workflow: Update und Deployment
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable | **Statusquelle:** [STATUS.md](../../DOC_PLAN/STATUS.md)
+> **Stand:** 2026-12-14 | **Version:** 4.3.0 | **Status:** Stable | **Statusquelle:** [STATUS.md](../../DOC_PLAN/STATUS.md)
 > **Quellen:** `CMS/admin/updates.php`, `CMS/admin/modules/system/UpdatesModule.php`, `CMS/core/Services/UpdateService.php`, `CMS/core/Services/BackupService.php`, `CMS/core/Services/OpcacheWarmupService.php`, `CMS/core/SchemaManager.php`, `CMS/install.php`, `CMS/install/`, `CMS/update.json`
 
 ## English (summary)
@@ -20,7 +20,7 @@ Recommended order for every release: **backup → check → core → database �
 1. **Backup:** `/admin/backups` → „Vollständiges Backup“ (`create_full`), anschließend `validate`.
 2. **Prüfen:** `/admin/updates` → `check_updates` (erzwingt eine neue Abfrage statt des 1-Stunden-Caches). Release-Notizen (`RELEASE/README-<Version>.md`) und [Changelog](../../Changelog.md) lesen; `critical: true` beachten.
 3. **Core installieren** (`install_core`): Preflight → Download (nur erlaubte Hosts) → SHA-256-Prüfung → seit 4.2.9 Versionsprüfung (nur neuere Versionen) und Signaturprüfung, sobald ein Vertrauensanker hinterlegt ist ([core/SECURITY.md](../core/SECURITY.md) §8a; die Pakete sind seit 4.2.21 unsigniert, es gilt die SHA-256-Prüfung) → Entpacken in Staging → Austausch. Geschützt bleiben `backups/`, `cache/`, `config/`, `config.php`, `logs/`, `marketplace/`, `private/`, `uploads/`. Marketplace-Hosts sichern `marketplace/` vor dem Update von 4.0.0, weil dort noch der alte Updater läuft. In `plugins/` und `themes/` werden ab 4.0.0 nur die mitgelieferten Ordner (`cms-importer`, `cms-default`) ersetzt, nachinstallierte Plugins und eigene Themes bleiben. Beim Update von 3.x auf 4.0.0 läuft noch der alte Updater, der beide Ordner vollständig ersetzt: zusätzliche Plugins und Themes vorher sichern.
-4. **Datenbank aktualisieren** (`run_database_update`): `DatabaseUpdateRunner` führt die Migrationen erneut aus und schreibt `installed_cms_version`, `installed_cms_schema_version`, `db_schema_version`. Ein Downgrade (Datenbank neuer als Code) wird nicht automatisch durchgeführt. Auch ohne Schemaänderung (4.2.21 bis 4.2.24) `/admin/updates` einmal öffnen: Die Schema-Prüfung legt fehlende Indizes an.
+4. **Datenbank aktualisieren** (`run_database_update`): `DatabaseUpdateRunner` führt die Migrationen erneut aus und schreibt `installed_cms_version`, `installed_cms_schema_version`, `db_schema_version`. Ein Downgrade (Datenbank neuer als Code) wird nicht automatisch durchgeführt. Auch ohne Schemaänderung (4.2.21 bis 4.2.24) `/admin/updates` einmal öffnen: Die Schema-Prüfung legt fehlende Indizes an. 4.3.0 hebt das Schema auf `v28` an (Tabelle `alert_state`, Recht `manage_alerts`).
 5. **Plugins/Theme** (`install_plugin`, `install_theme`) in dieser Reihenfolge aktualisieren.
 6. **Nacharbeiten:** Cache leeren (`/admin/performance-cache`), Sicherheits-Audit (`/admin/security-audit`), Systemprüfung (`/admin/info`, `/admin/diagnose`), Stichprobe im Frontend. Der Bootstrap erkennt geänderte Dateien und wärmt den OPcache vor (`OpcacheWarmupService::maybeWarmAfterDeploy()`).
 
@@ -34,7 +34,7 @@ Recommended order for every release: **backup → check → core → database �
 4. Datei-Rechte prüfen (Webserver-Benutzer muss `uploads/`, `cache/`, `logs/` und das Backup-Verzeichnis, `backups/` bzw. `CMS_BACKUP_PATH`, schreiben können).
 5. OPcache leeren (PHP-FPM-Reload) oder auf die automatische Erkennung im Bootstrap vertrauen.
 6. **Update-Sperre entfernen:** `CMS/cache/.update.lock` löschen.
-7. Als Administrator `/admin/updates` öffnen → `run_database_update`.
+7. Als Administrator `/admin/updates` öffnen → `run_database_update`. Seit 4.3.0 geht das auch auf der Konsole, als Benutzer des Webservers: `sudo -u www-data php CMS/cli.php schema:update --backup`, danach `php CMS/cli.php check` ([core/CLI.md](../core/CLI.md)). Den Wartungsmodus schalten dort `maintenance:on` und `maintenance:off`.
 8. Nacharbeiten wie in A) Schritt 6.
 
 Beispiel (rsync):
@@ -67,13 +67,15 @@ Prüfen, ob der Cron-Aufruf weiterläuft (`php CMS/cron.php --task=all` bzw. die
 
 ### F) Release im Marketplace veröffentlichen (Betreiber von 365cms.de)
 
+Die Pakete unter `RELEASE/` baut seit 4.3.0 `php RELEASE/tools/build-release.php` aus einem Commit (Standard `HEAD`, mit `git archive`, also nur versionierte Dateien). Vorher prüft das Werkzeug, dass `Version::CURRENT`, `CMS/update.json`, der Changelog-Abschnitt mit Datum, die Schema-Version in `SchemaManager`, `MigrationManager` und Manifest, `RELEASE/README-<v>.md` und die Sperre von `cli.php` in `.htaccess` zusammenpassen. Es schreibt Update- und Vollpaket, das Manifest `365CMS-<v>-update.json` und `365CMS-<v>-SHA256SUMS.txt` und trägt die Prüfsumme in `CMS/update.json` ein. Zeitstempel und Reihenfolge der Einträge sind fest, deshalb ergibt derselbe Commit dieselben Pakete; `--check=<v> [--ref=<commit>]` vergleicht vorhandene Pakete mit einem Commit.
+
 `RELEASE/PUBLIC/` enthält den Inhalt von `https://365cms.de/marketplace/`: Core-Update (`core/365cms/update.json`, Update- und Vollpaket), die öffentlichen Plugins und Themes mit `index.json`, `manifest.json` und `update.json` je Paket sowie `SHA256SUMS`. Gebaut wird der Ordner mit `php RELEASE/tools/build-public.php --seed=<cms-marketplace/seed>` aus dem Seed-Katalog des Plugins cms-marketplace und den Paketen in `RELEASE/`. Hochladen, Seed-Import und Kontrolle beschreibt `RELEASE/PUBLIC/README.md`.
 
 ### Checkliste
 
 - [ ] Backup erstellt und validiert, `config/app.php` separat gesichert
 - [ ] Release-Notizen gelesen, PHP-Version passt
-- [ ] Core aktualisiert, Datenbank-Update ausgeführt, Schema = `v27`
+- [ ] Core aktualisiert, Datenbank-Update ausgeführt, Schema = `v28`
 - [ ] Plugins/Theme aktualisiert
 - [ ] Cache geleert, Audit ohne kritische Befunde
 - [ ] Login, Admin, Member-Bereich, Kontaktformular, Mailversand getestet

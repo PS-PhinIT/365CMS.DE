@@ -249,6 +249,20 @@ T::run('Datenbank-Backup ohne Verschlüsselung', static function () use ($step, 
     T::check(isset($insert[1]) && !str_contains($insert[1], 'note_length') && str_contains($insert[1], "`it's`"), 'generierte Spalte ohne Wert im Dump (berechnet die Datenbank), Sonderzeichen-Spalten gequotet');
 });
 
+T::run('Vorprüfung (Preflight) gegen die echte Datenbank (4.3.0, W1.3)', static function () use ($step, $databases): void {
+    $result = $step($databases['src'], 'preflight');
+    $profiles = (array) ($result['result'] ?? []);
+    T::same(['general', 'backup', 'schema', 'update'], array_keys($profiles), 'vier Profile geprüft', (string) ($result['exception'] ?? ''));
+    $has = static fn (string $profile, string $entry): bool => in_array($entry, (array) ($profiles[$profile] ?? []), true);
+    foreach (['general', 'backup', 'schema', 'update'] as $profile) {
+        T::check($has($profile, 'database=ok') && $has($profile, 'update_lock=ok'), $profile . ': Datenbank erreichbar, keine Wartungssperre', T::export($profiles[$profile] ?? []));
+        T::check(!in_array('check_failed', (array) ($result['codes'][$profile] ?? ['fehlt']), true), $profile . ': keine Prüfung ist mit einem Fehler abgebrochen', T::export($result['codes'][$profile] ?? null));
+    }
+    T::check($has('general', 'schema=ok') && $has('backup', 'schema=ok'), 'frisch installiertes Schema gilt als aktuell', T::export([$profiles['general'] ?? [], $profiles['backup'] ?? []]));
+    T::check($has('schema', 'backup=ok'), 'Profil schema: das eben erstellte Backup zählt als frische Sicherung', T::export($profiles['schema'] ?? []));
+    T::check($has('update', 'maintenance=info') && $has('update', 'signature=info'), 'Profil update: Wartungsmodus und Signatur nur als Hinweis', T::export($profiles['update'] ?? []));
+});
+
 T::run('Prüfung mit Restore-Dry-Run', static function () use ($step, $databases, $plainBackup): void {
     $result = $step($databases['src'], 'validate', $plainBackup)['result'] ?? [];
     T::same(0, $result['summary']['blocked_count'] ?? null, 'keine blockierende Prüfung');

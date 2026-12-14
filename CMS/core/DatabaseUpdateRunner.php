@@ -12,6 +12,9 @@ declare(strict_types=1);
 
 namespace CMS;
 
+use CMS\Ops\JobLock;
+use CMS\Ops\JobLockException;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -77,7 +80,27 @@ final class DatabaseUpdateRunner
     }
 
     /**
-     * @return array{success:bool,message:string,before:array<string,mixed>,after:array<string,mixed>}
+     * Installierter Schema-Stand, wenn er hinter `SchemaManager::SCHEMA_VERSION` liegt, sonst null (4.3.0, W3.4).
+     * Liest nur die Versions-Einstellungen, ohne die Integritätsprüfung von {@see getStatus()}; für den stündlichen
+     * Prüfer `schema.pending`. Ohne gespeicherten Stand (Neuinstallation ohne Eintrag) ebenfalls null.
+     */
+    public function pendingSchemaVersion(): ?string
+    {
+        $installed = $this->resolveHighestSchemaVersion(
+            $this->readSetting(self::DATABASE_SCHEMA_OPTION),
+            $this->readSetting(self::INSTALLED_SCHEMA_OPTION)
+        );
+        if ($installed === '') {
+            return null;
+        }
+
+        return $this->compareSchemaVersions(SchemaManager::SCHEMA_VERSION, $installed) > 0 ? $installed : null;
+    }
+
+    /**
+     * `error_code` (seit 4.3.0) nur bei belegter (`lock_active`) oder nicht anlegbarer Sperre (`lock_unavailable`).
+     *
+     * @return array{success:bool,message:string,before:array<string,mixed>,after:array<string,mixed>,error_code?:string}
      */
     public function run(): array
     {
@@ -87,6 +110,30 @@ final class DatabaseUpdateRunner
             return [
                 'success' => false,
                 'message' => 'Ein Datenbank-Downgrade wird aus Sicherheitsgründen nicht automatisch ausgeführt.',
+                'before' => $before,
+                'after' => $before,
+            ];
+        }
+
+        // 4.3.0: Sperre `schema`, damit Admin, `update.php` und Konsole die Migration nie gleichzeitig ausführen.
+        try {
+            $lock = JobLock::acquire('schema', 1800, 'schema:' . PHP_SAPI);
+        } catch (JobLockException $e) {
+            error_log('DatabaseUpdateRunner::run lock unavailable: ' . $this->sanitizeDiagnosticText($e->path()));
+
+            return [
+                'success' => false,
+                'error_code' => 'lock_unavailable',
+                'message' => 'Die Sperrdatei für das Datenbank-Update konnte nicht angelegt werden (Schreibrechte im Cache-Verzeichnis prüfen).',
+                'before' => $before,
+                'after' => $before,
+            ];
+        }
+        if ($lock === null) {
+            return [
+                'success' => false,
+                'error_code' => 'lock_active',
+                'message' => JobLock::busyMessage('schema', 'Ein Datenbank-Update'),
                 'before' => $before,
                 'after' => $before,
             ];
@@ -122,6 +169,17 @@ final class DatabaseUpdateRunner
             } catch (\Throwable) {
                 // Das Schema-Update selbst bleibt erfolgreich, wenn die optionale Historie scheitert.
             }
+            // 4.3.0 (W1.5): Audit für jeden Weg (Admin, update.php, Konsole).
+            $this->audit('system.schema.updated', 'Datenbank-Update ausgeführt.', [
+                'from_schema' => (string) ($before['installed_schema_version'] ?? ''),
+                'to_schema' => SchemaManager::SCHEMA_VERSION,
+            ], 'info');
+            // 4.3.0 (W3.3): entwarnt den Alarm `schema.failed`.
+            try {
+                Hooks::doAction('cms_schema_updated', (string) ($before['installed_schema_version'] ?? ''), SchemaManager::SCHEMA_VERSION);
+            } catch (\Throwable) {
+                // Ein werfender Listener ändert das Ergebnis nicht.
+            }
 
             return [
                 'success' => true,
@@ -131,6 +189,21 @@ final class DatabaseUpdateRunner
             ];
         } catch (\Throwable $e) {
             error_log('DatabaseUpdateRunner::run failed: ' . $this->sanitizeDiagnosticText($e->getMessage()));
+            // 4.3.0 (W1.5): Fehlerprotokoll, Audit und Anknüpfung für den Alarm `schema.failed` (nur Klassenname).
+            try {
+                Logger::instance()->withChannel('schema')->error('Database update failed.', [
+                    'exception_class' => $e::class,
+                    'detail' => $this->sanitizeDiagnosticText($e->getMessage()),
+                ]);
+            } catch (\Throwable) {
+                // Protokollierung darf das Ergebnis des Datenbank-Updates nicht verändern.
+            }
+            $this->audit('system.schema.update_failed', 'Datenbank-Update fehlgeschlagen.', ['exception_class' => $e::class], 'critical');
+            try {
+                Hooks::doAction('cms_schema_update_failed', $e::class);
+            } catch (\Throwable) {
+                // Ein werfender Listener ändert das Ergebnis nicht.
+            }
 
             return [
                 'success' => false,
@@ -138,6 +211,18 @@ final class DatabaseUpdateRunner
                 'before' => $before,
                 'after' => $this->getStatus(),
             ];
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /** @param array<string, string> $metadata */
+    private function audit(string $action, string $description, array $metadata, string $severity): void
+    {
+        try {
+            AuditLogger::instance()->log(AuditLogger::CAT_SYSTEM, $action, $description, 'schema', null, $metadata, $severity);
+        } catch (\Throwable) {
+            // Audit darf das Ergebnis des Datenbank-Updates nicht verändern.
         }
     }
 
@@ -201,7 +286,7 @@ final class DatabaseUpdateRunner
     }
 
     /**
-     * DB-410-04: Fehlende Teile des Zielschemas – alle Feature-Tabellen (v25/v26/v27), die Pflichtspalten aus
+     * DB-410-04: Fehlende Teile des Zielschemas – alle Feature-Tabellen (v25/v26/v27/v28), die Pflichtspalten aus
      * SchemaManager::REQUIRED_COLUMNS und `posts.status` als VARCHAR. Bisher prüfte das Update nur `ai_quota_usage`
      * und meldete Erfolg, auch wenn v26-Tabellen fehlten. v27: dazu Kommentar und Kollation der Spalten aus
      * SchemaManager::REQUIRED_COLUMN_DEFINITIONS und die Indizes aus SchemaManager::REQUIRED_INDEXES (Name und Spalten), damit
@@ -242,7 +327,7 @@ final class DatabaseUpdateRunner
 
         $known = array_flip($tables);
         $missing = [];
-        foreach (array_merge(SchemaManager::FEATURE_TABLES, SchemaManager::FEATURE_TABLES_V26, SchemaManager::FEATURE_TABLES_V27, array_keys(SchemaManager::REQUIRED_COLUMNS)) as $table) {
+        foreach (array_merge(SchemaManager::FEATURE_TABLES, SchemaManager::FEATURE_TABLES_V26, SchemaManager::FEATURE_TABLES_V27, SchemaManager::FEATURE_TABLES_V28, array_keys(SchemaManager::REQUIRED_COLUMNS)) as $table) {
             if (!isset($known[$prefix . $table])) {
                 $missing[] = 'table:' . $table;
             }
@@ -297,8 +382,8 @@ final class DatabaseUpdateRunner
             }
         }
 
-        // v27: Der einmalige Rechte-Schritt (capabilities_v27) setzt seinen Marker erst nach dem Eintragen; fehlt er,
-        // wiederholt MigrationManager::run(true) den Schritt (INSERT IGNORE, überschreibt nichts).
+        // v27/v28: Die einmaligen Rechte-Schritte (capabilities_v27, capabilities_v28) setzen ihren Marker erst nach dem
+        // Eintragen; fehlt er, wiederholt MigrationManager::run(true) den Schritt (INSERT IGNORE, überschreibt nichts).
         if (isset($known[$prefix . 'settings'])) {
             try {
                 if ((int) $this->db->get_var(
@@ -306,6 +391,12 @@ final class DatabaseUpdateRunner
                     [\CMS\Services\Community\Support\CommunityCapabilities::MARKER]
                 ) === 0) {
                     $missing[] = 'option:' . \CMS\Services\Community\Support\CommunityCapabilities::MARKER;
+                }
+                if ((int) $this->db->get_var(
+                    'SELECT COUNT(*) FROM ' . $prefix . 'settings WHERE option_name = ?',
+                    [\CMS\Services\Alerts\AlertSchema::MARKER]
+                ) === 0) {
+                    $missing[] = 'option:' . \CMS\Services\Alerts\AlertSchema::MARKER;
                 }
             } catch (\Throwable) {
                 $missing[] = 'schema:unreadable';

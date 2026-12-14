@@ -2130,6 +2130,8 @@ const CC_CLOCK_MAP = [
     'Service/CommunityMediaExtractor.php' => 0, 'Service/TopicTrashService.php' => 1, 'Service/WriteGate.php' => 0, 'Service/CaptchaGate.php' => 0,
     // 4.2.0 (P1-Rest): Server-Entwürfe und öffentliches Profil
     'Service/DraftService.php' => 1, 'Service/ProfileService.php' => 1,
+    // 4.3.0 (W4.6): Neuberechnung der Zähler (community:recount)
+    'Service/CounterRecount.php' => 1,
     'Support/ContentRenderer.php' => 0, 'Support/IpHash.php' => 0,
 ];
 

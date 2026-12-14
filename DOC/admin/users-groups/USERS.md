@@ -82,6 +82,20 @@ Alle Änderungen werden im Audit-Log protokolliert (`user_deleted`, `user_deacti
 
 Der Adminbereich (`/admin/*`) ist ausschließlich für Benutzer mit der Rolle **`admin`** zugänglich (`AdminRouter` prüft `Auth::isAdmin()`). Andere Rollen werden nach `/member` umgeleitet. Details: [RBAC.md](RBAC.md).
 
+### Konsole (seit 4.3.0)
+
+Für den Notfall, etwa wenn kein Admin-Konto mehr erreichbar ist, gibt es auf dem Server:
+
+- `php CMS/cli.php user:create --username=<name> --email=<adresse> --role=admin --password-stdin` legt ein aktives
+  Konto an; die Passwort-Richtlinie gilt wie hier.
+- `user:reset-password --user=<id|name|mail>` mit `--password-stdin` (neues Passwort) oder `--send-link` (Link wie
+  *Passwort vergessen*).
+- `user:unlock` hebt eine Anmeldesperre auf, `user:mfa-reset --yes` setzt die Zwei-Faktor-Anmeldung zurück und
+  benachrichtigt das Konto per Mail.
+
+Passwörter kommen nur über STDIN, nie als Argument. Jeder Lauf steht im Audit-Log (`cli.user:*` mit `target_user_id`).
+Einzelheiten in [../../core/CLI.md](../../core/CLI.md#konten).
+
 ### Verwandte Dokumente
 
 [GROUPS.md](GROUPS.md) · [RBAC.md](RBAC.md) · [AUTH-SETTINGS.md](AUTH-SETTINGS.md) · [../../member/MEMBER-SECURITY.md](../../member/MEMBER-SECURITY.md)

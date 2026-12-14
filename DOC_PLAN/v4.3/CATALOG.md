@@ -1,6 +1,6 @@
 # 365CMS 4.3: Releasekatalog
 
-> **Stand:** 2026-12-07 | **Baseline:** 4.2.0 | **Ziel:** 4.3.0 / Schema v28
+> **Stand:** 2026-12-07 | **Baseline:** 4.2.0 | **Ziel:** 4.3.0 / Schema v28 | **Ausgeliefert:** 4.3.0 (14.12.2026)
 
 4.3 ist der Betriebsrelease für zentrale Wartung und Alerting. Größere
 Inhalts-, Editor- und API-Funktionen sind nach 4.4.0 verschoben.

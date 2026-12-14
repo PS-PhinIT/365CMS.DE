@@ -1,11 +1,11 @@
-# 365CMS Projektdokumentation | Admin: Monitoring, Cron & Benachrichtigungen
+# 365CMS Projektdokumentation | Admin: Monitoring, Cron & Alarme
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
+> **Stand:** 2026-12-14 | **Version:** 4.3.0 | **Status:** Stable
 > **Routen:** `/admin/monitor-response-time`, `/admin/monitor-cron-status`, `/admin/monitor-disk-usage`, `/admin/monitor-scheduled-tasks`, `/admin/monitor-health-check`, `/admin/monitor-email-alerts`, `/admin/monitor-warnings` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_system_info`
 
 ## English (summary)
 
-The monitoring pages are tiles in the category *Monitore*: on the **Website-Zustand** tile page in the *Classic* sidebar profile and on **Berichte** in *Structured* ([../ADMIN-MENU.md](../ADMIN-MENU.md)). They are rendered by `CMS/admin/system-monitor-page.php` with `CMS/admin/modules/system/SystemInfoModule.php` (views in `CMS/admin/views/system/`). Trend data is collected hourly by `MonitoringTrendService`; security alerts by `SecurityAlertService`. Scheduled work runs through `CMS/cron.php` → `CronRunnerService` with the tasks `all`, `mail-queue`, `hourly`, `daily`, `feeds` (and generic `cms_cron_*` hooks). Web cron requires the token shown under *Mail → Queue*.
+The monitoring pages are tiles in the category *Monitore*: on the **Website-Zustand** tile page in the *Classic* sidebar profile and on **Berichte** in *Structured* ([../ADMIN-MENU.md](../ADMIN-MENU.md)). They are rendered by `CMS/admin/system-monitor-page.php` with `CMS/admin/modules/system/SystemInfoModule.php` (views in `CMS/admin/views/system/`). Trend data is collected hourly by `MonitoringTrendService`; the page formerly called *E-Mail-Benachrichtigungen* is *Monitoring → Alarme* since 4.3.0; security alerts by `SecurityAlertService` (since 4.3.0 reported as alerts `security.*`). Scheduled work runs through `CMS/cron.php` → `CronRunnerService` with the tasks `all`, `mail-queue`, `hourly`, `daily`, `feeds` (and generic `cms_cron_*` hooks). Web cron requires the token shown under *Mail → Queue*. Since 4.3.0 the central `AlertService` keeps one state row per alert key in `alert_state` (UTC), debounces repeats with a cooldown per severity (30/60/240/1440 min, `security.*` keeps `security_alert_cooldown_minutes`), caps alert mails at `alerts.max_mails_per_hour` (20) and sends an hourly summary of suppressed repeats.
 
 ## Deutsch
 
@@ -18,15 +18,17 @@ The monitoring pages are tiles in the category *Monitore*: on the **Website-Zust
 | `/admin/monitor-disk-usage` | Belegung von Uploads, Cache, Logs, Backups, Datenbank; Schwellwert `monitor_disk_threshold_percent` (85 %) | – |
 | `/admin/monitor-scheduled-tasks` | Registrierte `cms_cron_*`-Hooks und Zeitpläne | – |
 | `/admin/monitor-health-check` | Gesamtprüfung (Datenbankverbindung, Schreibrechte für `cache`, `uploads` und `logs`, Antwortzeit, Speicherbelegung), optional Abfrage eines externen Health-Endpunkts. Antwortzeit und Health-Endpunkt nutzen dieselben Cache-Werte (10 min) wie die Warnzentrale | „Jetzt prüfen“ (`?measure=now`) |
-| `/admin/monitor-email-alerts` | Alarm-E-Mails für Monitoring und Sicherheit | `save_monitoring_alerts`, `send_monitoring_test_email` |
+| `/admin/monitor-email-alerts` | *Monitoring → Alarme* (bis 4.2 „E-Mail-Benachrichtigungen“): offene Alarme, Alarm-Einstellungen, Testalarm, Empfänger und Schwellen ([Seite](#seite-monitoring--alarme)) | `save_monitoring_alerts`, `send_monitoring_test_email`; mit `manage_alerts` zusätzlich `save_alert_settings`, `acknowledge_alert`, `send_test_alert` |
 | `/admin/monitor-warnings` | **Warnzentrale**: gesammelte Warnungen aus allen Bereichen. Update-Warnungen lesen seit 4.1.0 nur die zwischengespeicherten Update-Prüfungen (kein Remote-Abruf), der Medien-Scan gilt 30 min | `ignore_warning_center_warning`, `snooze_warning_center_warning` (1/3/7/14/30 Tage), `restore_warning_center_warning` |
 
-### E-Mail-Benachrichtigungen
+### Empfänger, Schwellen und Sicherheitsalarme
+
+Bis 4.2 hieß die Seite *E-Mail-Benachrichtigungen*; die Optionen gelten weiter und steuern seit 4.3.0 den Mail-Kanal der [Alarme](#alarmierung-seit-430).
 
 | Option | Standard | Bedeutung |
 |---|---|---|
-| `monitor_email_notifications_enabled` | aus | Monitoring-Alarme versenden |
-| `monitor_alert_email` | leer (Admin-E-Mail) | Empfänger |
+| `monitor_email_notifications_enabled` | aus | Alarm-Mails des Betriebs versenden (seit 4.3.0 der Mail-Kanal der Alarme) |
+| `monitor_alert_email` | leer (Admin-E-Mail) | Empfänger, seit 4.3.0 bis zu fünf Adressen (Komma, Semikolon oder Leerzeichen; beim Speichern geprüft und mit „, “ abgelegt). Die Test-E-Mail geht an die erste |
 | `monitor_response_threshold_ms` | 800 | Alarm bei langsamer Antwort |
 | `monitor_disk_threshold_percent` | 85 | Alarm bei Speicherbelegung |
 | `monitor_health_endpoint_enabled` / `_path` | aus / `/health` | Health-Endpunkt mitprüfen. Seit 3.4.12 stellt der Core `GET /health` bereit (JSON `status`/`database` mit den Werten `ok` oder `error`, HTTP 200 bzw. 503; bei abgeschalteter Option 404, außer die Datenbank ist nicht erreichbar); ein abweichender Pfad muss vom Webserver oder einem Plugin bereitgestellt werden |
@@ -37,7 +39,84 @@ The monitoring pages are tiles in the category *Monitore*: on the **Website-Zust
 | `security_alert_window_minutes` | 60 | Betrachtungsfenster |
 | `security_alert_cooldown_minutes` | 180 | Mindestabstand zwischen gleichen Alarmen |
 
-Die Sicherheitsalarm-Mail nennt Anzahl, Schwelle und bis zu fünf Beispiele je Typ mit gekürzter IP-Adresse (IPv4 `203.0.113.0`, IPv6 die ersten 48 Bit, `2001:db8:85a3::`; zentral über `TrackingService::anonymizeIp()`), Grund bzw. Regel und Pfad ohne Query-String; keine Tokens, Formulardaten oder Konten.
+Seit 4.3.0 meldet der stündliche Sicherheits-Scan jede überschrittene Schwelle als Alarm `security.bruteforce`, `security.antispam` oder `security.firewall` (siehe [Quellen](#quellen)); Schwellen, Fenster und Cooldown bleiben die Werte oben. Der Text nennt Anzahl, Schwelle, Fenster und bis zu fünf Beispiele je Art mit Grund bzw. Regel und Pfad ohne Query-String; keine IP-Adressen (auch nicht gekürzt), Tokens, Formulardaten oder Konten. Die Mail geht nur mit beiden Schaltern hinaus; Admin-Hinweis und Webhook melden auch ohne Mail. Die gekürzten Adressen (IPv4 `203.0.113.0`, IPv6 die ersten 48 Bit, `2001:db8:85a3::`; `TrackingService::anonymizeIp()`) zeigt weiterhin die Übersicht in der Warnzentrale.
+
+### Alarmierung (seit 4.3.0)
+
+Der `AlertService` (`CMS/core/Services/Alerts/`) ist der gemeinsame Weg für Alarme aus Cron, Sicherung, Update, Datenbank-Update, Mail-Warteschlange, Sicherheits-Scan und Plugins. Angeschlossen sind die [Quellen mit Ereignis](#quellen) und die stündlichen [Prüfer](#prüfer); verwaltet werden die Alarme auf der [Seite *Monitoring → Alarme*](#seite-monitoring--alarme).
+
+Kanäle in fester Reihenfolge; scheitert einer, laufen die anderen weiter:
+
+| Kanal | Wann | Wie |
+|---|---|---|
+| Admin-Hinweis | ab `warning` | Hinweis „Alarme“ in der Seitenleiste mit der Schwere als Text („Kritisch“, „Fehler“, „Warnung“). `warning` bis zur Bestätigung oder Entwarnung (gelb), `error`/`critical` bis zur Bestätigung, auch nach der Entwarnung (rot) |
+| Webhook | ab `alerts.webhook_min_severity`, nur wenn ein aktiver Empfänger `alert.raised` abonniert hat | Ereignis `alert.raised` mit Schlüssel, Quelle, Schwere, Titel, Text, Beginn der Phase, Anzahl, unterdrückten Wiederholungen und Kontext ([WEBHOOKS.md](WEBHOOKS.md#ereignisse)). Bei `critical` im Cron oder auf der Konsole wird sofort zugestellt (5 s Budget). Alarme der Quelle `webhook` gehen nie per Webhook |
+| Mail | `monitor_email_notifications_enabled` an (für `security.*` zusätzlich `security_email_notifications_enabled`), ab `alerts.mail_min_severity` | Klartext an bis zu fünf Adressen aus `monitor_alert_email` (Komma-getrennt), Betreff `[365CMS][<Schwere>] <Titel> – <Site-Name>`, Link zur Alarmübersicht. `critical`, `error` und Entwarnungen gehen direkt hinaus (scheitert das, einmal über die Warteschlange), `warning` über die Warteschlange. Alarme `mail.*` der Mail-Warteschlange gehen nur direkt |
+
+
+- **Schlüssel:** Jeder Alarm hat einen festen Schlüssel wie `cron.failed:daily` oder `backup.failed:full`; gleiche Ursache, gleicher Schlüssel. `alert_state` hält je Schlüssel die laufende Phase: zuerst und zuletzt ausgelöst, Anzahl, letzte Zustellung, unterdrückte Wiederholungen, Bestätigung und Entwarnung (alle Zeiten in UTC).
+- **Zustellung:** Der erste Alarm einer Phase wird zugestellt. Wiederholungen im Cooldown der Schwere werden nur gezählt; steigt die Schwere (`warning` → `error`), geht der Alarm sofort hinaus. Nach Ablauf des Cooldowns stellt der stündliche Cron eine Zusammenfassung zu („n× seit letzter Meldung“).
+- **Entwarnung und neue Phase:** Meldet die Quelle das Ende, ist der Alarm entwarnt; nach einer Zustellung mit `error` oder `critical` geht eine Entwarnungsmail hinaus (abschaltbar über `alerts.send_resolved`). Tritt der Zustand wieder auf, beginnt eine neue Phase. Ab `error` wird sie sofort zugestellt; eine neue Phase mit `warning` oder `info` innerhalb des Cooldowns der letzten Zustellung wird nur gezählt, damit ein flatternder Zustand nicht jede Stunde mailt.
+- **Mail-Budget:** Höchstens `alerts.max_mails_per_hour` Alarm-Mails je Stunde (UTC), auch für Entwarnungen. Darüber werden Mails gezählt (`alerts.mail_budget_dropped`) und im Log-Kanal `alerts` vermerkt; Admin-Hinweis und Webhook laufen weiter.
+- **Datenschutz:** Titel, Text und Kontext durchlaufen vor dem Speichern den Redactor. Zugangsdaten, Token, Schlüssel, Cookies, Sitzungen, E-Mail- und IP-Adressen werden durch `[entfernt]` ersetzt; Ausnahmen erscheinen nur mit Klassennamen und Fehlercode.
+- **Aufbewahrung:** Entwarnte Alarme werden nach 90 Tagen gelöscht (Regel „Entwarnte Alarme“ unter *Datenaufbewahrung*), offene bleiben.
+
+| Einstellung (`settings`) | Standard | Bedeutung |
+|---|---|---|
+| `alerts.cooldown_minutes.critical` / `.error` / `.warning` / `.info` | 30 / 60 / 240 / 1440 | Cooldown je Schwere in Minuten (5 bis 10 080) |
+| `security_alert_cooldown_minutes` | 180 | Cooldown der Schlüssel `security.*` (15 bis 10 080, wie bisher) |
+| `alerts.mail_min_severity` / `alerts.webhook_min_severity` | `warning` | Mindestschwere je Kanal |
+| `alerts.max_mails_per_hour` | 20 | Mail-Budget je Stunde (1 bis 500) |
+| `alerts.send_resolved` | `1` | Entwarnungsmail nach zugestellten `error`/`critical` |
+| `monitor_alert_email` | leer | Empfänger der Alarm-Mails, bis zu fünf Adressen (Komma, Semikolon oder Leerzeichen) |
+| `alerts.backup_max_age_hours` | 26 | `backup.stale`: höchstes Alter der letzten Sicherung in Stunden (1 bis 720) |
+| `alerts.mail_queue_max_age_minutes` | 30 | `mail.queue_stale`: so lange darf eine fällige Mail warten (5 bis 1 440) |
+
+#### Quellen
+
+Quellen mit Ereignis melden über Hooks an den `AlertService` (`Alerts\Sources\EventSources`). Vor dem Datenbank-Update auf Schema v28 (ohne `alert_state`) tun sie nichts.
+
+| Schlüssel | Schwere | Auslöser | Entwarnung |
+|---|---|---|---|
+| `cron.failed:<task>` | error | Cron-Lauf der Task endet mit Fehler (`cms_cron_run_finished`) | nächster erfolgreicher Lauf derselben Task |
+| `cron.callback_failed:<hook>` | warning | ein Listener eines Cron-Hooks wirft (`cms_cron_callback_failed`); Hook-Name klein, nur `a-z0-9_.-` | nächster Lauf des Hooks ohne Fehler (`cms_cron_hook_finished`) |
+| `backup.failed:<typ>` | error | volle oder Datenbank-Sicherung gescheitert (`cms_backup_failed`, Fehlercode im Kontext); eine belegte Sperre zählt nicht | nächste Sicherung desselben Typs (`cms_backup_created`) |
+| `offsite.failed` | error | Offsite-Kopie gescheitert (`cms_backup_offsite_failed`); der Fehlertext des Ziels bleibt im Log | nächster erfolgreicher Upload |
+| `update.critical` | critical | frische Prüfung meldet ein als kritisch markiertes Core-Update (`cms_update_core_checked`) | Prüfung ohne kritisches Update (installiert ≥ angeboten oder nicht mehr kritisch) |
+| `update.failed` | error | Installation eines Updates gescheitert (`cms_update_install_failed`, Audit-Aktion und Typ im Kontext); eine belegte Installationssperre zählt nicht | nächste gelungene Installation |
+| `schema.failed` | critical | Datenbank-Update gescheitert (`cms_schema_update_failed`) | nächstes gelungenes Datenbank-Update |
+| `webhook.endpoint_disabled:<id>` | warning | Empfänger nach 410 oder 20 Fehlschlägen abgeschaltet (`cms_webhook_endpoint_disabled`) | Empfänger wieder eingeschaltet oder gelöscht |
+| `security.bruteforce`, `security.antispam`, `security.firewall` | warning | stündlicher Sicherheits-Scan, Schwelle erreicht | Scan ohne Überschreitung |
+| `payment.after_cancel:<bestellung>` | warning | Zahlungsanbieter meldet eine Zahlung für eine stornierte Bestellung (seit 4.3.0); die Bestellung bleibt storniert | Bestätigen durch den Admin nach der Erstattung beim Anbieter |
+
+#### Prüfer
+
+Prüfer sehen nach einem Zustand statt auf ein Ereignis zu warten (`Alerts\Sources\AlertChecks`). Sie laufen stündlich im Cron (`cms_cron_hourly`, Priorität 55, vor der Zusammenfassung) und auf Abruf mit `php cli.php alerts:check` ([CLI.md](../../core/CLI.md)). Ein gescheiterter Prüfer hält die übrigen nicht auf; er erscheint im Log-Kanal `alerts` nur mit Klassennamen der Ausnahme. Ist der Zustand wieder in Ordnung, entwarnt der nächste Lauf.
+
+| Schlüssel | Schwere | Auslöser | Entwarnung |
+|---|---|---|---|
+| `cron.stale` | error | letzter Cron-Lauf (`cron.last_run_at`) älter als das doppelte Intervall des Stundenplans `cron.hourly_expression`, mindestens 2 h; wird zusätzlich bei Admin-Aufrufen geprüft, weil ein stehender Cron sich nicht selbst meldet. Nie gelaufen: kein Alarm | jeder Cron-Lauf |
+| `backup.stale` | warning | letzte Sicherung älter als `alerts.backup_max_age_hours`; ohne Sicherung kein Alarm | jede neue Sicherung |
+| `mail.queue_stale` | error | fällige Mails (`pending`) warten länger als `alerts.mail_queue_max_age_minutes`; Text mit Anzahl und Alter der ältesten | keine fällige Mail mehr über der Grenze |
+| `mail.queue_poisoned` | warning | Mails der letzten 7 Tage endgültig aufgegeben, weil ihr Versand den Worker mehrfach abgebrochen hat (`error_category = stale_lock`) | keine solche Mail mehr im Fenster |
+| `disk.low` | warning / critical | weniger als 2 GB bzw. 1 GB frei auf dem CMS-Volume oder dem Volume der Sicherungen (das knappere zählt; Grenzen wie die Vorprüfung des Updates) | wieder mindestens 2 GB frei |
+| `schema.pending` | warning | Datenbank-Update steht seit mehr als 1 h aus (gespeicherter Schema-Stand hinter dem Code); der Beginn steht in `alerts.schema_pending_since` | Schema aktuell oder gelungenes Datenbank-Update |
+
+**Schonfrist nach dem Upgrade:** In den ersten 24 Stunden nach dem Datenbank-Update auf v28 (Zeitpunkt des Schritts `capabilities_v28`) gehen `cron.stale`, `backup.stale`, `mail.queue_*` und `schema.pending` nur an den Admin-Hinweis, auch Zusammenfassungen und Entwarnungen. So mailt ein frisch aktualisiertes System nicht wegen Zuständen, die schon vor dem Upgrade bestanden. `disk.low` und die Quellen mit Ereignis sind ausgenommen.
+
+#### Seite Monitoring → Alarme
+
+Die Seite `/admin/monitor-email-alerts` (bisher *E-Mail-Benachrichtigungen*, Route unverändert) zeigt oben die **offenen Alarme**: alle nicht entwarnten und dazu entwarnte `error`/`critical`, die noch niemand bestätigt hat (genau die, für die der Admin-Hinweis steht). Je Alarm: Schwere, Titel, Schlüssel, Quelle, Text, erste und letzte Auslösung (UTC), Anzahl und unterdrückte Wiederholungen, Entwarnung und Bestätigung. In der Schonfrist nach dem Upgrade nennt die Seite deren Ende.
+
+- **Bestätigen** (`acknowledge_alert`, POST mit CSRF-Token): beendet den Admin-Hinweis für den Alarm; Audit `alerts.acknowledged` mit dem Konto.
+- **Alarm-Einstellungen** (`save_alert_settings`): Mindestschwere für Mail und Webhook, Cooldown je Schwere, Mail-Budget, Entwarnungsmail sowie die Grenzen von `backup.stale` und `mail.queue_stale` (Tabelle oben). Werte außerhalb der Grenzen werden auf die Grenze gesetzt; Audit `alerts.settings_saved`.
+- **Testalarm** (`send_test_alert`): löst `system.test` in der gewählten Schwere aus und entwarnt ihn sofort. Er läuft über alle Kanäle wie ein echter Alarm (Mindestschwere, Mail-Budget) und beginnt immer eine neue Phase, damit ein zweiter Test nicht im Cooldown hängen bleibt. Bei `error` und `critical` folgt eine Entwarnungsmail, der Admin-Hinweis bleibt bis zur Bestätigung. Die Meldung nennt die Kanäle, über die er zugestellt wurde.
+- **Plugin-Alarmtypen** (`save_plugin_alert_types`): je aktivem Plugin, das über `cms_alert_types` Typen anmeldet, eine Tabelle mit Ein/Aus, Schwere (Standard des Plugins markiert) und den Schwellen mit ihren Grenzen. Ausgeschaltete Typen nimmt die Alarmierung nicht an; die Schwere ersetzt die des Plugins. Werte unter `alerts.plugin.<slug>.<typ>.*`; Audit `alerts.plugin_types_saved`. Ohne angemeldete Typen steht dort nur ein Hinweis. Beim Deaktivieren oder Löschen eines Plugins werden seine offenen Alarme entwarnt.
+- Darunter wie bisher Empfänger, Mail-Schalter, Monitoring-Schwellen, Security-Alarmierung und die Test-E-Mail.
+
+Vor dem Datenbank-Update auf v28 zeigt die Seite statt der Alarme einen Hinweis.
+
+Bestätigen und Ändern erfordern das Recht `manage_alerts` ([RBAC.md](../users-groups/RBAC.md#alarm-recht-manage_alerts-seit-430)). Hooks für Plugins: `cms_alert_types`, `cms_alert_raised` und `cms_alert_resolved` ([HOOKS-REFERENCE.md](../../core/HOOKS-REFERENCE.md#alarme-seit-430)).
 
 ### Cron
 
@@ -54,6 +133,8 @@ php /pfad/zu/CMS/cron.php --task=mail-queue --limit=10 --quiet
 
 Optionen: `--task=<all|mail-queue|hourly|daily|feeds|cms_cron_…>`, `--limit=1..100`, `--force`, Ausgabe `--json`/`--verbose`, `--text`, `--quiet`.
 
+Seit 4.3.0 führt `php CMS/cli.php cron:run` denselben Lauf aus (gleiche Optionen, Sperre und Exitcodes, belegt → 75); bestehende Crontab-Zeilen mit `cron.php` laufen unverändert. Für Monitoring-Agenten liefern `php CMS/cli.php status --exit-on=warning` und `check --exit-on=error` eine Ampel als Exitcode, `alerts:check` lässt die Prüfer sofort laufen ([../../core/CLI.md](../../core/CLI.md)). Die Konsole als Benutzer des Webservers starten (`sudo -u www-data …`), sonst gehören neu angelegte Dateien root.
+
 **Web-Cron:** `https://<domain>/cron.php?task=all` mit Header `X-CMS-Cron-Token: <token>` (alternativ `?token=`, nur über HTTPS, sonst Warnung im Log). Ohne gültigen Token: HTTP 403. Token anzeigen/erneuern unter `/admin/mail-settings` → Tab *Queue*.
 
 **Aufgaben und Hooks:**
@@ -61,7 +142,7 @@ Optionen: `--task=<all|mail-queue|hourly|daily|feeds|cms_cron_…>`, `--limit=1.
 | Task | Hook | Was passiert (Core) |
 |---|---|---|
 | `mail-queue` | `cms_cron_mail_queue` | fällige Mails versenden; stößt standardmäßig auch fällige Hourly-/Daily-Läufe an (`cron.mail_queue_triggers_hourly/daily`) |
-| `hourly` | `cms_cron_hourly` (Zeitplan `0 * * * *`) | Broken-Link-Scan, SEO-Trend-Snapshot, Monitoring-Trend-Snapshot, Sicherheitsalarm-Scan, IndexNow-Übermittlung, Sitemap-Prüfung für live gegangene geplante Beiträge; dazu die Listener der Funktionsbereiche (u. a. Feed-Abruf, Newsletter, Suchindex, Webhook-Zustellung, Ablauf von Inhalten, Medien, Community-Benachrichtigungen) |
+| `hourly` | `cms_cron_hourly` (Zeitplan `0 * * * *`) | Broken-Link-Scan, SEO-Trend-Snapshot, Monitoring-Trend-Snapshot, Sicherheitsalarm-Scan, Alarm-Prüfer und Alarm-Zusammenfassung, IndexNow-Übermittlung, Sitemap-Prüfung für live gegangene geplante Beiträge; dazu die Listener der Funktionsbereiche (u. a. Feed-Abruf, Newsletter, Suchindex, Webhook-Zustellung, Ablauf von Inhalten, Medien, Community-Benachrichtigungen) |
 | `daily` | `cms_cron_daily` (Zeitplan `15 2 * * *`) | Sitemap-Bundle neu erzeugen, Löschfristen (`DataRetentionService`), Offsite-Nachholung der Backups und weitere Tagesaufgaben der Funktionsbereiche |
 | `feeds` | `cms_cron_feeds` | Feed-Aktualisierung durch Plugins (der Core-Feed-Abruf hängt an `cms_cron_mail_queue`/`cms_cron_hourly`) |
 | `cms_cron_<name>` | beliebig | eigene Plugin-Hooks |
@@ -83,4 +164,4 @@ Administratoren mit `manage_system` sehen am Avatar im Fußbereich der Seitenlei
 
 ### Verwandte Dokumente
 
-[../diagnose/DIAGNOSE.md](../diagnose/DIAGNOSE.md) · [MAIL.md](MAIL.md) · [../../assets/cron/README.md](../../assets/cron/README.md) · [../../core/HOOKS-REFERENCE.md](../../core/HOOKS-REFERENCE.md)
+[../diagnose/DIAGNOSE.md](../diagnose/DIAGNOSE.md) · [../../core/CLI.md](../../core/CLI.md) · [MAIL.md](MAIL.md) · [../../assets/cron/README.md](../../assets/cron/README.md) · [../../core/HOOKS-REFERENCE.md](../../core/HOOKS-REFERENCE.md)

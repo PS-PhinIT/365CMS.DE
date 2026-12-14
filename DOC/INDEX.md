@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | INDEX
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable | **Schema:** v27
+> **Stand:** 2026-12-14 | **Version:** 4.3.0 | **Status:** Stable | **Schema:** v28
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -23,11 +23,11 @@
 
 **English**
 
-This index lists every document under `DOC/`. The current version is `4.2.24` (documentation update, feature state 4.2.23, schema `v27`). Runtime code lives in [`CMS/`](../CMS/). The overview with the recommended reading order is [README.md](README.md).
+This index lists every document under `DOC/`. The current version is `4.3.0` (console `cli.php`, shared locks, alerts; schema `v28`). Runtime code lives in [`CMS/`](../CMS/). The overview with the recommended reading order is [README.md](README.md).
 
 **Deutsch**
 
-Dieser Index führt jedes Dokument unter `DOC/`. Aktuell ist Version `4.2.24` (Dokumentationsstand, Funktionsstand 4.2.23, Schema `v27`). Der Code liegt in [`CMS/`](../CMS/). Den Überblick mit Lesereihenfolge enthält [README.md](README.md).
+Dieser Index führt jedes Dokument unter `DOC/`. Aktuell ist Version `4.3.0` (Konsole `cli.php`, gemeinsame Sperren, Alarme; Schema `v28`). Der Code liegt in [`CMS/`](../CMS/). Den Überblick mit Lesereihenfolge enthält [README.md](README.md).
 
 | Task / Aufgabe | Start / Einstieg | Next / danach |
 |---|---|---|
@@ -76,6 +76,7 @@ Dieser Index führt jedes Dokument unter `DOC/`. Aktuell ist Version `4.2.24` (D
 | [admin/system-settings/BACKUP.md](admin/system-settings/BACKUP.md) | Backups, offsite copies, restore |
 | [admin/system-settings/MONITORING.md](admin/system-settings/MONITORING.md) | Monitoring |
 | [admin/system-settings/SYSTEM.md](admin/system-settings/SYSTEM.md) | General settings, cron |
+| [core/CLI.md](core/CLI.md) | Console `php CMS/cli.php` for operators and scripts / Konsole für Betrieb und Skripte |
 
 ---
 
@@ -102,6 +103,7 @@ Die Core-Dokumente beschreiben Bootstrap, Routing, Schema, Services, Hooks, APIs
 | [core/SECURITY.md](core/SECURITY.md) | Core security model |
 | [core/STATUS.md](core/STATUS.md) | Implementation and operations status, open items |
 | [core/STRUCTURE.md](core/STRUCTURE.md) | Core structure notes |
+| [core/CLI.md](core/CLI.md) | Console `cli.php` (4.3.0): options, exit codes, JSON output, audit / Konsole |
 
 ---
 
@@ -321,11 +323,11 @@ Abläufe Schritt für Schritt, die mehrere Bereiche berühren.
 
 **English**
 
-Version `4.2.24` (2026-12-13) only changes documentation; the feature state is 4.2.23. Schema `v27` has been unchanged since 4.2.0, which introduced the Community module. Changes per release are in [../Changelog.md](../Changelog.md); release packages and their notes are in `RELEASE/`.
+Version `4.3.0` (2026-12-14) adds the console `CMS/cli.php`, shared locks for background jobs and alerts by admin notice, mail and webhook; schema `v28` adds the table `alert_state`. Changes per release are in [../Changelog.md](../Changelog.md); release packages and their notes are in `RELEASE/`.
 
 **Deutsch**
 
-Version `4.2.24` (13.12.2026) ändert nur Dokumentation; der Funktionsstand ist 4.2.23. Das Schema `v27` ist seit 4.2.0 unverändert, mit dem das Community-Modul kam. Änderungen je Release stehen in [../Changelog.md](../Changelog.md), Release-Pakete und ihre Hinweise unter `RELEASE/`.
+Version `4.3.0` (14.12.2026) bringt die Konsole `CMS/cli.php`, gemeinsame Sperren für Hintergrundaufgaben und Alarme per Admin-Hinweis, Mail und Webhook; das Schema `v28` ergänzt die Tabelle `alert_state`. Änderungen je Release stehen in [../Changelog.md](../Changelog.md), Release-Pakete und ihre Hinweise unter `RELEASE/`.
 
 | Document / Dokument | Purpose / Zweck |
 |---|---|

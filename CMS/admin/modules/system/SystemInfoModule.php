@@ -16,6 +16,8 @@ use CMS\Database;
 use CMS\Http\Client as HttpClient;
 use CMS\Http\SessionLock;
 use CMS\SchemaManager;
+use CMS\Services\Alerts\AlertAdmin;
+use CMS\Services\Alerts\AlertSettings;
 use CMS\Services\CronRunnerService;
 use CMS\Services\CronExpressionAdapter;
 use CMS\Services\MailQueueService;
@@ -159,6 +161,7 @@ class SystemInfoModule
                 'health' => $this->getHealthChecksData($this->isLiveMeasurementRequested()),
             ],
             'email-alerts' => [
+                'alerts' => AlertAdmin::create()->overview(),
                 'email_alerts' => $this->getMonitoringSettings(),
                 'security_alerts' => SecurityAlertService::getInstance()->getAdminSummary(),
             ],
@@ -247,6 +250,10 @@ class SystemInfoModule
             'repair_tables' => $this->repairTables(),
             'save_monitoring_alerts' => $this->saveMonitoringSettings($post),
             'send_monitoring_test_email' => $this->sendMonitoringTestEmail($post),
+            'save_alert_settings' => AlertAdmin::create()->saveSettings($post),
+            'acknowledge_alert' => AlertAdmin::create()->acknowledge($post),
+            'send_test_alert' => AlertAdmin::create()->sendTest($post),
+            'save_plugin_alert_types' => AlertAdmin::create()->savePluginTypes($post),
             'run_cron_direct' => $this->runCronDirect($post),
             'run_cron_loopback' => $this->runCronLoopback($post),
             default => ['success' => false, 'error' => 'Unbekannte Aktion.'],
@@ -807,9 +814,12 @@ class SystemInfoModule
         $settings['security_alert_window_minutes'] = (string)max(5, min(1440, (int)($post['security_alert_window_minutes'] ?? $settings['security_alert_window_minutes'])));
         $settings['security_alert_cooldown_minutes'] = (string)max(15, min(10080, (int)($post['security_alert_cooldown_minutes'] ?? $settings['security_alert_cooldown_minutes'])));
 
-        if ($settings['monitor_alert_email'] !== '' && filter_var($settings['monitor_alert_email'], FILTER_VALIDATE_EMAIL) === false) {
-            return ['success' => false, 'error' => 'Bitte eine gültige Empfänger-E-Mail-Adresse für Alerts hinterlegen.'];
+        // 4.3.0 (W3.5): bis zu fünf Adressen wie im Mail-Kanal der Alarme (Komma, Semikolon oder Leerzeichen).
+        $recipients = AlertSettings::normalizeRecipients($settings['monitor_alert_email']);
+        if ($recipients === null) {
+            return ['success' => false, 'error' => 'Bitte bis zu fünf gültige Empfänger-Adressen für Alarme hinterlegen (durch Komma getrennt).'];
         }
+        $settings['monitor_alert_email'] = $recipients;
 
         if (($settings['monitor_email_notifications_enabled'] === '1' || $settings['security_email_notifications_enabled'] === '1')
             && $settings['monitor_alert_email'] === '') {
@@ -853,7 +863,8 @@ class SystemInfoModule
         $settings = $this->getMonitoringSettings();
         $recipient = trim((string)($post['test_email_recipient'] ?? ''));
         if ($recipient === '') {
-            $recipient = trim((string)($settings['monitor_alert_email'] ?? ''));
+            // Seit 4.3.0 bis zu fünf Adressen: die Testmail geht an die erste.
+            $recipient = (string) (preg_split('/[\s,;]+/', trim((string)($settings['monitor_alert_email'] ?? '')), -1, PREG_SPLIT_NO_EMPTY)[0] ?? '');
         }
 
         $queue = MailQueueService::getInstance();
@@ -1919,7 +1930,8 @@ class SystemInfoModule
     }
 
     /** @return array<string, mixed> */
-    private function buildDiagnosticReportPayload(): array
+    /** Redigierter Diagnosebericht; auch für `cli.php diagnose` (4.3.0). */
+    public function buildDiagnosticReportPayload(): array
     {
         $systemInfo = [
             'system' => $this->getSystemInfoSafe(),

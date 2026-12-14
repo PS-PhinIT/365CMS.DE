@@ -1,0 +1,65 @@
+<?php
+declare(strict_types=1);
+
+namespace CMS\Cli\Commands;
+
+use CMS\Cli\AbstractCommand;
+use CMS\Cli\Input;
+use CMS\Cli\Output;
+use CMS\Ops\RunResult;
+use CMS\Services\SEO\SeoSitemapService;
+use CMS\Services\SEOService;
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+/** `sitemap:regenerate` (4.3.0): Sitemap-Bundle neu schreiben wie *SEO → Sitemap → Neu generieren*. */
+final class SitemapRegenerateCommand extends AbstractCommand
+{
+    public function description(): string
+    {
+        return 'Sitemap-Dateien neu erzeugen';
+    }
+
+    public function writes(): bool
+    {
+        return true;
+    }
+
+    public function auditCategory(): string
+    {
+        return 'setting';
+    }
+
+    public function execute(Input $input, Output $output): RunResult
+    {
+        $seo = SEOService::getInstance();
+        if ($seo->saveSitemapBundle()) {
+            $files = self::writtenFiles(ABSPATH);
+
+            return RunResult::ok('Sitemap neu erzeugt (' . count($files) . ' Dateien).', ['files' => $files]);
+        }
+        $reason = trim((string) $seo->getLastSitemapError());
+
+        return RunResult::failure(RunResult::ERROR, 'sitemap_failed', 'Die Sitemap ließ sich nicht schreiben (Schreibrechte und Zielverzeichnis prüfen)' . ($reason !== '' ? ': ' . mb_substr($reason, 0, 240) : '.'));
+    }
+
+    /**
+     * Dateinamen und Größen des Bundles im Web-Root, ohne Pfad.
+     *
+     * @return list<array{file: string, size_bytes: int}>
+     */
+    public static function writtenFiles(string $webRoot): array
+    {
+        $files = [];
+        foreach (SeoSitemapService::SITEMAP_FILES as $file) {
+            $path = rtrim($webRoot, '/\\') . DIRECTORY_SEPARATOR . $file;
+            if (is_file($path)) {
+                $files[] = ['file' => $file, 'size_bytes' => (int) filesize($path)];
+            }
+        }
+
+        return $files;
+    }
+}

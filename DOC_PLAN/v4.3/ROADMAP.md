@@ -1,6 +1,6 @@
 # 365CMS 4.3: Lieferplan
 
-> **Stand:** 2026-12-07 | **Kernziel:** CLI + Alerting | **Arbeitspakete:** [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md)
+> **Stand:** 2026-12-07 | **Kernziel:** CLI + Alerting | **Arbeitspakete:** [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md) | **Ausgeliefert:** 4.3.0 (14.12.2026)
 
 ## W0 – Entscheidungen
 
@@ -32,7 +32,7 @@
 
 Kein Befehl setzt ein Web-Login, Session-Cookie oder Klartext-Passwort als Argument voraus.
 
-## W3 – Alerting (W3.0–W3.6)
+## W3 – Alerting (W3.0–W3.7)
 
 - Schema v28 mit `alert_state` und Recht `manage_alerts`;
 - `AlertService` mit Entprellung, Cooldown je Schwere, Mail-Budget, Entwarnung und Rekursionsschutz;
@@ -41,7 +41,7 @@ Kein Befehl setzt ein Web-Login, Session-Cookie oder Klartext-Passwort als Argum
 - Admin-Seite *Monitoring → Alarme* und Konsolenbefehle `alerts:*`;
 - Testfälle für Secret- und Personenbezugs-Lecks.
 
-## W4 – Betriebsabnahme
+## W5 – Betriebsabnahme
 
 - erfolgreiche, fehlerhafte, abgebrochene und blockierte Befehle;
 - Datenbankausfall und fehlende Erweiterungen;

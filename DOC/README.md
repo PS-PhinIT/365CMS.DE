@@ -1,9 +1,9 @@
 # 365CMS Projektdokumentation | README
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable | **Schema:** v27
+> **Stand:** 2026-12-14 | **Version:** 4.3.0 | **Status:** Stable | **Schema:** v28
 
 ## English (summary)
 
-This folder is the public documentation of 365CMS; the runtime code lives in [`CMS/`](../CMS/). Current version `4.2.24` (`CMS/core/Version.php`, released 2026-12-13, documentation update on top of the feature state of 4.2.23), PHP 8.4.1+, MySQL or MariaDB, database schema `v27`. Start with [INSTALLATION.md](INSTALLATION.md) to set up a site, [admin/README.md](admin/README.md) to run it, [theme/LEITFADEN.md](theme/LEITFADEN.md) or [plugins/LEITFADEN.md](plugins/LEITFADEN.md) to extend it and [core/ARCHITECTURE.md](core/ARCHITECTURE.md) to understand the core. [INDEX.md](INDEX.md) lists every document. Most documents contain a short English summary followed by a detailed German section.
+This folder is the public documentation of 365CMS; the runtime code lives in [`CMS/`](../CMS/). Current version `4.3.0` (`CMS/core/Version.php`, released 2026-12-14: console `cli.php`, shared locks, alerts), PHP 8.4.1+, MySQL or MariaDB, database schema `v28`. Start with [INSTALLATION.md](INSTALLATION.md) to set up a site, [admin/README.md](admin/README.md) to run it, [theme/LEITFADEN.md](theme/LEITFADEN.md) or [plugins/LEITFADEN.md](plugins/LEITFADEN.md) to extend it and [core/ARCHITECTURE.md](core/ARCHITECTURE.md) to understand the core. [INDEX.md](INDEX.md) lists every document. Most documents contain a short English summary followed by a detailed German section.
 
 ## Deutsch
 
@@ -52,8 +52,8 @@ Dateien direkt in `DOC/`:
 
 ### Eckdaten
 
-- Version `4.2.24` vom 13.12.2026 (ändert nur Dokumentation); der Funktionsstand entspricht 4.2.23. Schema `v27` (unverändert seit 4.2.0), PHP 8.4.1+, MySQL oder MariaDB, Tabellenpräfix `cms_`.
-- `CMS/core/Version.php`: `RELEASE_DATE = '2026-12-13'`, `STATUS = 'stable'`; `SchemaManager::SCHEMA_VERSION = 'v27'`.
+- Version `4.3.0` vom 14.12.2026 mit Konsole `cli.php`, gemeinsamen Sperren und Alarmen. Schema `v28` (neue Tabelle `alert_state`), PHP 8.4.1+, MySQL oder MariaDB, Tabellenpräfix `cms_`.
+- `CMS/core/Version.php`: `RELEASE_DATE = '2026-12-14'`, `STATUS = 'stable'`; `SchemaManager::SCHEMA_VERSION = 'v28'`.
 - Konfiguration: `CMS/config/app.php` (vom Installer erzeugt); `CMS/config.php` ist ein Stub.
 - Bootstrap-Modi `cli`, `api`, `admin`, `web`; je Request wird nur die passende Routengruppe geladen.
 - Der Adminbereich verlangt die Rolle `admin`, Capabilities steuern die einzelnen Seiten. Seit 4.1.6 lassen sich *Zahlungen*, *Rechnungen*, *EditorJS Block Vorlagen* und *Webhooks* über ihre Capability auch an andere Rollen vergeben.

@@ -1,10 +1,10 @@
 # 365CMS Projektdokumentation | Core: Implementierungsstatus
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Schema:** v27 | **Status:** Stable
+> **Stand:** 2026-12-14 | **Version:** 4.3.0 | **Schema:** v28 | **Status:** Stable
 
 ## English (summary)
 
-Runtime snapshot verified against 4.2.0 on 2026-11-23; 4.2.21 to 4.2.23 (2026-12-13) add the audit fixes of 4.2.1 to 4.2.20, the legal-text fixes and the Editor.js blocks “Zeitleiste” (timeline) and “Vorfallsanzeige” (incidents) without a schema change; 4.2.24 only updates documentation. The Community module is implemented as a core module with public and member routes, admin management, Community-specific access/moderation services, retention/privacy integration and schema `v27`. Lists use keyset pagination without `OFFSET`; Community values are stored in UTC and access decisions fail closed.
+Runtime snapshot verified against 4.2.0 on 2026-11-23; 4.2.21 to 4.2.23 (2026-12-13) add the audit fixes of 4.2.1 to 4.2.20, the legal-text fixes and the Editor.js blocks “Zeitleiste” (timeline) and “Vorfallsanzeige” (incidents) without a schema change; 4.2.24 only updates documentation. 4.3.0 (2026-12-14) adds the console `cli.php`, shared locks, a common preflight and alerts; schema `v28` adds the table `alert_state`. The Community module is implemented as a core module with public and member routes, admin management, Community-specific access/moderation services, retention/privacy integration and schema `v27`. Lists use keyset pagination without `OFFSET`; Community values are stored in UTC and access decisions fail closed.
 
 ## Deutsch
 
@@ -12,12 +12,12 @@ Runtime snapshot verified against 4.2.0 on 2026-11-23; 4.2.21 to 4.2.23 (2026-12
 
 | Merkmal | Wert | Quelle |
 |---|---|---|
-| Core-Version | `4.2.24`, Release `2026-12-13`, Status `stable` (4.2.24 ändert nur Dokumentation; Funktionsstand 4.2.23) | `CMS/core/Version.php`, `CMS/update.json` |
-| Schema | `v27` (118 Tabellen: 90 bis `v26` plus 28 des Community-Moduls, `FEATURE_TABLES_V27`) | `SchemaManager::SCHEMA_VERSION`, `MigrationManager::SCHEMA_VERSION`, `SchemaManager::FEATURE_TABLES_V26`, `SchemaManager::FEATURE_TABLES_V27`, [DATABASE-SCHEMA.md](DATABASE-SCHEMA.md) |
+| Core-Version | `4.3.0`, Release `2026-12-14`, Status `stable` (Konsole `cli.php`, gemeinsame Sperren und Vorprüfung, Alarme) | `CMS/core/Version.php`, `CMS/update.json` |
+| Schema | `v28` im Release 4.3.0 (119 Tabellen: 90 bis `v26`, 28 des Community-Moduls aus `v27`, `FEATURE_TABLES_V27`, und `alert_state` aus `FEATURE_TABLES_V28`) | `SchemaManager::SCHEMA_VERSION`, `MigrationManager::SCHEMA_VERSION`, `SchemaManager::FEATURE_TABLES_V26`, `SchemaManager::FEATURE_TABLES_V27`, `SchemaManager::FEATURE_TABLES_V28`, [DATABASE-SCHEMA.md](DATABASE-SCHEMA.md) |
 | PHP | ≥ 8.4.1 | `CMS_MIN_PHP_VERSION` in `CMS/config.php` und `CMS\Version::MIN_PHP` (es zählt das Maximum, `Version::minimumPhp()`), `min_php` in `update.json` |
 | Datenbank | MySQL ≥ 5.7 / MariaDB (empfohlen MySQL 8.0+ / MariaDB 10.6+) | Update-Preflight |
 | Standard-Theme | `cms-default` 1.1.1 („Meridian CMS Default“) | `CMS/themes/cms-default/theme.json` |
-| Mitgeliefertes Plugin | `cms-importer` 3.1.1 | `CMS/plugins/cms-importer/cms-importer.php` |
+| Mitgeliefertes Plugin | `cms-importer` 3.2.0 | `CMS/plugins/cms-importer/cms-importer.php` |
 | Änderungshistorie | alle Releases | [../../Changelog.md](../../Changelog.md) |
 
 
@@ -55,7 +55,7 @@ Runtime snapshot verified against 4.2.0 on 2026-11-23; 4.2.21 to 4.2.23 (2026-12
 | Zentrale CLI und Echtzeit-Alerting | Release 4.3.0 | [../../DOC_PLAN/v4.3/README.md](../../DOC_PLAN/v4.3/README.md) |
 | E-Rechnung (ZUGFeRD/XRechnung) | nicht enthalten | [../admin/subscription/INVOICES.md](../admin/subscription/INVOICES.md) |
 
-Behobene Befunde früherer Prüfungen stehen im [Changelog](../../Changelog.md). Der aktuelle 4.2.0-/v27-Stand wird durch diese Statusseite, das Schema und die Tests verifiziert.
+Behobene Befunde früherer Prüfungen stehen im [Changelog](../../Changelog.md). Der aktuelle Stand 4.3.0/v28 wird durch diese Statusseite, das Schema und die Tests verifiziert.
 
 ### Community 4.2.0 – umgesetzte Architektur
 

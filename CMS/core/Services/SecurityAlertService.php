@@ -6,6 +6,10 @@ namespace CMS\Services;
 use CMS\AuditLogger;
 use CMS\Database;
 use CMS\Logger;
+use CMS\Services\Alerts\Alert;
+use CMS\Services\Alerts\AlertOutcome;
+use CMS\Services\Alerts\AlertSchema;
+use CMS\Services\Alerts\AlertService;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -80,104 +84,34 @@ final class SecurityAlertService
     }
 
     /**
+     * Stündlicher Scan (`cms_cron_hourly`). Seit 4.3.0 (W3.3) meldet er jede überschrittene Schwelle als Alarm
+     * `security.<art>` (warning, Quelle `security`) an den `AlertService` und entwarnt Arten unter ihrer Schwelle.
+     * Zustellung und Cooldown (`security_alert_cooldown_minutes`) liegen dort; der Mail-Kanal sendet nur mit
+     * `monitor_email_notifications_enabled` und `security_email_notifications_enabled`, Admin-Hinweis und Webhook
+     * melden auch ohne Mail.
+     *
      * @return array<string, mixed>
      */
     public function runScheduledScan(): array
     {
         try {
             $config = $this->getConfiguration();
-            $summary = [
-                'success' => true,
-                'enabled' => !empty($config['enabled']),
-                'pipeline_enabled' => !empty($config['pipeline_enabled']),
-                'recipient_configured' => !empty($config['recipient']),
-                'alerts_sent' => [],
-                'alerts_suppressed' => [],
-                'snapshot' => [],
-                'message' => 'Security-Alerts sind deaktiviert.',
-            ];
-
-            if (empty($config['enabled'])) {
-                $this->persistLastRunMeta([
-                    'executed_at' => date('Y-m-d H:i:s'),
-                    'enabled' => false,
-                    'reason' => empty($config['pipeline_enabled']) ? 'pipeline_disabled' : 'disabled',
-                ]);
-
-                return $summary;
-            }
-
             $snapshot = $this->collectSnapshot((int) $config['window_minutes']);
-            $summary['snapshot'] = $snapshot;
-
-            [$triggered, $suppressed] = $this->resolveTriggeredAlerts($snapshot, $config);
-            $summary['alerts_suppressed'] = array_keys($suppressed);
-
-            if ($triggered === []) {
-                $summary['message'] = 'Keine Security-Schwellenwerte überschritten.';
-                $this->persistLastRunMeta([
-                    'executed_at' => date('Y-m-d H:i:s'),
-                    'enabled' => true,
-                    'triggered' => [],
-                    'suppressed' => array_keys($suppressed),
-                    'counts' => $this->extractCounts($snapshot),
-                ]);
-
-                return $summary;
-            }
-
-            $mailResult = $this->dispatchAlertMail($config, $snapshot, $triggered, $suppressed);
-            $summary['mail_result'] = $mailResult;
-            $summary['alerts_sent'] = !empty($mailResult['success']) ? array_keys($triggered) : [];
-            $summary['success'] = !empty($mailResult['success']);
-            $summary['message'] = !empty($mailResult['success'])
-                ? 'Security-Alarm per E-Mail ausgelöst.'
-                : (string) ($mailResult['error'] ?? 'Security-Alarm konnte nicht versendet werden.');
+            $summary = $this->reportSnapshot($snapshot, $config, AlertService::instance());
 
             $this->persistLastRunMeta([
                 'executed_at' => date('Y-m-d H:i:s'),
-                'enabled' => true,
-                'triggered' => array_keys($triggered),
-                'suppressed' => array_keys($suppressed),
+                'enabled' => !empty($config['enabled']),
+                'triggered' => $summary['alerts_triggered'],
+                'sent' => $summary['alerts_sent'],
+                'suppressed' => $summary['alerts_suppressed'],
                 'counts' => $this->extractCounts($snapshot),
-                'mail_success' => !empty($mailResult['success']),
             ]);
-
-            if (!empty($mailResult['success'])) {
-                $this->persistLastSentMeta($triggered, $snapshot, $mailResult);
-                AuditLogger::instance()->log(
-                    AuditLogger::CAT_SECURITY,
-                    'security.alerts.sent',
-                    'Security-Alarm per Mail ausgelöst',
-                    'security',
-                    null,
-                    [
-                        'types' => array_keys($triggered),
-                        'window_minutes' => (int) $config['window_minutes'],
-                        'queued' => !empty($mailResult['queued']),
-                    ],
-                    'warning'
-                );
-            } else {
-                AuditLogger::instance()->log(
-                    AuditLogger::CAT_SECURITY,
-                    'security.alerts.send_failed',
-                    'Security-Alarm konnte nicht versendet werden',
-                    'security',
-                    null,
-                    [
-                        'types' => array_keys($triggered),
-                        'window_minutes' => (int) $config['window_minutes'],
-                    ],
-                    'error'
-                );
-            }
 
             return $summary;
         } catch (\Throwable $e) {
             $this->logger->error('Security-Alert-Scan ist fail-soft abgefangen worden.', [
                 'exception' => $e::class,
-                'message' => $e->getMessage(),
             ]);
 
             $this->persistLastRunMeta([
@@ -191,12 +125,92 @@ final class SecurityAlertService
                 'enabled' => false,
                 'pipeline_enabled' => false,
                 'recipient_configured' => false,
+                'alerts_triggered' => [],
                 'alerts_sent' => [],
                 'alerts_suppressed' => [],
+                'alerts_rejected' => [],
                 'snapshot' => [],
                 'message' => 'Security-Alert-Scan wurde fail-soft abgefangen.',
             ];
         }
+    }
+
+    /**
+     * Meldet einen Scan an den `AlertService` (4.3.0, W3.3): über der Schwelle `raise()`, darunter `resolve()`.
+     * Die Audit-Aktionen `security.alerts.sent` und `security.alerts.send_failed` bleiben als Alias bis 4.4.
+     *
+     * @internal öffentlich für die Tests (`TESTS/alerting`)
+     * @param array<string, mixed> $snapshot
+     * @param array<string, mixed> $config
+     * @param (\Closure(string, string, array<string, mixed>, string): void)|null $audit Aktion, Text, Metadaten, Schwere
+     * @return array<string, mixed>
+     */
+    public function reportSnapshot(array $snapshot, array $config, AlertService $alerts, ?\Closure $audit = null): array
+    {
+        $audit ??= static function (string $action, string $description, array $metadata, string $severity): void {
+            AuditLogger::instance()->log(AuditLogger::CAT_SECURITY, $action, $description, 'security', null, $metadata, $severity);
+        };
+        $window = (int) ($config['window_minutes'] ?? 60);
+        $summary = [
+            'success' => true,
+            'enabled' => !empty($config['enabled']),
+            'pipeline_enabled' => !empty($config['pipeline_enabled']),
+            'recipient_configured' => !empty($config['recipient']),
+            'alerts_triggered' => [],
+            'alerts_sent' => [],
+            'alerts_suppressed' => [],
+            'alerts_rejected' => [],
+            'snapshot' => $snapshot,
+            'message' => 'Keine Security-Schwellenwerte überschritten.',
+        ];
+
+        if (!$alerts->available()) {
+            $summary['success'] = false;
+            $summary['message'] = 'Alarme sind erst nach dem Datenbank-Update verfügbar.';
+
+            return $summary;
+        }
+
+        foreach ($this->alertDefinitions($snapshot, $config) as $type => $definition) {
+            $key = 'security.' . $type;
+            if ($definition['count'] < $definition['threshold']) {
+                $alerts->resolve($key, $definition['label'] . ': im Fenster von ' . $window . ' Minuten wieder unter der Schwelle.');
+                continue;
+            }
+
+            $summary['alerts_triggered'][] = $type;
+            $outcome = $alerts->raise(new Alert(
+                $key,
+                'security',
+                'warning',
+                $definition['label'],
+                $this->buildAlertMessage($type, $definition, $snapshot, $window),
+                ['count' => $definition['count'], 'threshold' => $definition['threshold'], 'window_minutes' => $window]
+            ));
+            $bucket = match ($outcome) {
+                AlertOutcome::Delivered => 'alerts_sent',
+                AlertOutcome::Suppressed => 'alerts_suppressed',
+                AlertOutcome::Rejected => 'alerts_rejected',
+            };
+            $summary[$bucket][] = $type;
+        }
+
+        if ($summary['alerts_sent'] !== []) {
+            $audit('security.alerts.sent', 'Security-Alarm ausgelöst', ['types' => $summary['alerts_sent'], 'window_minutes' => $window], 'warning');
+        }
+        if ($summary['alerts_rejected'] !== []) {
+            $audit('security.alerts.send_failed', 'Security-Alarm konnte nicht gemeldet werden', ['types' => $summary['alerts_rejected'], 'window_minutes' => $window], 'error');
+            $summary['success'] = false;
+        }
+
+        $summary['message'] = match (true) {
+            $summary['alerts_rejected'] !== [] => 'Security-Alarm konnte nicht gemeldet werden.',
+            $summary['alerts_sent'] !== [] => 'Security-Alarm ausgelöst.',
+            $summary['alerts_suppressed'] !== [] => 'Schwellenwert überschritten; Meldung im Cooldown nur gezählt.',
+            default => $summary['message'],
+        };
+
+        return $summary;
     }
 
     /**
@@ -416,147 +430,37 @@ final class SecurityAlertService
     /**
      * @param array<string, mixed> $snapshot
      * @param array<string, mixed> $config
-     * @return array{0: array<string, array<string, mixed>>, 1: array<string, array<string, mixed>>}
+     * @return array<string, array{label: string, count: int, threshold: int}>
      */
-    private function resolveTriggeredAlerts(array $snapshot, array $config): array
+    private function alertDefinitions(array $snapshot, array $config): array
     {
-        $definitions = [
-            'bruteforce' => [
-                'label' => 'Login-Brute-Force',
-                'count' => (int) ($snapshot['bruteforce']['count'] ?? 0),
-                'threshold' => (int) ($config['bruteforce_threshold'] ?? 15),
-            ],
-            'antispam' => [
-                'label' => 'AntiSpam-Spitze',
-                'count' => (int) ($snapshot['antispam']['count'] ?? 0),
-                'threshold' => (int) ($config['antispam_threshold'] ?? 10),
-            ],
-            'firewall' => [
-                'label' => 'Firewall-Blocks',
-                'count' => (int) ($snapshot['firewall']['count'] ?? 0),
-                'threshold' => (int) ($config['firewall_threshold'] ?? 10),
-            ],
-        ];
-
-        $triggered = [];
-        $suppressed = [];
-
-        foreach ($definitions as $type => $definition) {
-            if ((int) $definition['count'] < (int) $definition['threshold']) {
-                continue;
-            }
-
-            if ($this->isSuppressedByCooldown($type, (int) ($config['cooldown_minutes'] ?? 180))) {
-                $suppressed[$type] = $definition;
-                continue;
-            }
-
-            $triggered[$type] = $definition;
+        $definitions = [];
+        foreach (AlertSchema::SECURITY_TYPES as $type => $label) {
+            $definitions[$type] = [
+                'label' => $label,
+                'count' => (int) ($snapshot[$type]['count'] ?? 0),
+                'threshold' => (int) ($config[$type . '_threshold'] ?? self::DEFAULTS['security_alert_' . $type . '_threshold']),
+            ];
         }
 
-        return [$triggered, $suppressed];
-    }
-
-    private function isSuppressedByCooldown(string $type, int $cooldownMinutes): bool
-    {
-        $lastSent = $this->getLastSentMeta();
-        $entry = $lastSent[$type] ?? null;
-        if (!is_array($entry)) {
-            return false;
-        }
-
-        $sentAt = strtotime((string) ($entry['sent_at'] ?? ''));
-        if ($sentAt === false) {
-            return false;
-        }
-
-        return $sentAt > (time() - ($cooldownMinutes * 60));
+        return $definitions;
     }
 
     /**
-     * @param array<string, mixed> $config
+     * Klartext des Alarms: Treffer, Schwelle, Fenster und bis zu fünf Beispiele ohne IP-Adressen.
+     *
+     * @param array{label: string, count: int, threshold: int} $definition
      * @param array<string, mixed> $snapshot
-     * @param array<string, array<string, mixed>> $triggered
-     * @param array<string, array<string, mixed>> $suppressed
-     * @return array<string, mixed>
      */
-    private function dispatchAlertMail(array $config, array $snapshot, array $triggered, array $suppressed): array
+    private function buildAlertMessage(string $type, array $definition, array $snapshot, int $window): string
     {
-        $recipient = trim((string) ($config['recipient'] ?? ''));
-        if (filter_var($recipient, FILTER_VALIDATE_EMAIL) === false) {
-            return ['success' => false, 'error' => 'Keine gültige Empfängeradresse für Security-Alerts konfiguriert.'];
+        $lines = [sprintf('%s: %d Treffer in %d Minuten (Schwelle %d).', $definition['label'], $definition['count'], $window, $definition['threshold'])];
+        foreach ($this->buildDetailLines($type, $snapshot) as $detailLine) {
+            $lines[] = '- ' . $detailLine;
         }
+        $lines[] = 'Prüfen: /admin/security-audit, /admin/firewall, /admin/antispam';
 
-        $subject = '365CMS Sicherheitsalarm: ' . implode(', ', array_map(
-            static fn (array $definition): string => (string) ($definition['label'] ?? 'Alarm'),
-            array_values($triggered)
-        ));
-        $body = $this->buildMailBody($snapshot, $triggered, $suppressed, $config);
-
-        $queue = MailQueueService::getInstance();
-        if ($queue->shouldQueue()) {
-            $result = $queue->enqueuePlain($recipient, $subject, $body, [], null, 'security-alerts');
-            $result['queued'] = !empty($result['success']);
-            return $result;
-        }
-
-        $result = MailService::getInstance()->sendPlainDetailed($recipient, $subject, $body, [
-            'X-365CMS-Alert' => 'security',
-        ]);
-        $result['queued'] = false;
-
-        return $result;
-    }
-
-    /**
-     * @param array<string, mixed> $snapshot
-     * @param array<string, array<string, mixed>> $triggered
-     * @param array<string, array<string, mixed>> $suppressed
-     * @param array<string, mixed> $config
-     */
-    private function buildMailBody(array $snapshot, array $triggered, array $suppressed, array $config): string
-    {
-        $lines = [
-            '365CMS Sicherheitsalarm',
-            '========================',
-            '',
-            'Zeitpunkt: ' . date('Y-m-d H:i:s'),
-            'Website: ' . (defined('SITE_URL') ? (string) SITE_URL : ''),
-            'Betrachtungsfenster: ' . (int) ($snapshot['window_minutes'] ?? 60) . ' Minuten',
-            'Cooldown pro Alert-Typ: ' . (int) ($config['cooldown_minutes'] ?? 180) . ' Minuten',
-            '',
-            'Ausgelöste Schwellenwerte:',
-        ];
-
-        foreach ($triggered as $type => $definition) {
-            $count = (int) ($definition['count'] ?? 0);
-            $threshold = (int) ($definition['threshold'] ?? 0);
-            $label = (string) ($definition['label'] ?? $type);
-            $lines[] = '- ' . $label . ': ' . $count . ' Treffer (Schwelle ' . $threshold . ')';
-
-            foreach ($this->buildDetailLines($type, $snapshot) as $detailLine) {
-                $lines[] = '  ' . $detailLine;
-            }
-        }
-
-        if ($suppressed !== []) {
-            $lines[] = '';
-            $lines[] = 'Der folgende Typ lag ebenfalls über seiner Schwelle, blieb aber wegen des Cooldowns ohne neue Mail:';
-            foreach ($suppressed as $definition) {
-                $lines[] = '- ' . (string) ($definition['label'] ?? 'Alert');
-            }
-        }
-
-        $lines[] = '';
-        $lines[] = 'Prüfen Sie bei Bedarf:';
-        $lines[] = '- /admin/monitor-email-alerts';
-        $lines[] = '- /admin/security-audit';
-        $lines[] = '- /admin/firewall';
-        $lines[] = '- /admin/antispam';
-        $lines[] = '';
-        $lines[] = 'Hinweis: Diese Mail nutzt bewusst nur datensparsame, read-only Betriebsdaten ohne Tokens oder Formulardaten.';
-
-        return implode("\n", $lines);
+        return mb_substr(implode("\n", $lines), 0, AlertService::MAX_MESSAGE_LENGTH);
     }
 
     /**
@@ -586,8 +490,7 @@ final class SecurityAlertService
             }
 
             $lines[] = sprintf(
-                'Top-IP %s · %d Versuche · zuletzt %s',
-                (string) ($sample['ip'] ?? 'unbekannt'),
+                'eine Adresse · %d Versuche · zuletzt %s',
                 (int) ($sample['hits'] ?? 0),
                 (string) ($sample['last_event'] ?? 'unbekannt')
             );
@@ -621,8 +524,7 @@ final class SecurityAlertService
             }
 
             $lines[] = sprintf(
-                'Beispiel %s · %s · %s · %s',
-                (string) ($sample['ip'] ?? 'unbekannt'),
+                'Beispiel · %s · %s · %s',
                 (string) ($sample['reason'] ?? 'rejected'),
                 (string) ($sample['source'] ?? 'runtime'),
                 (string) ($sample['path'] ?? '/')
@@ -645,8 +547,7 @@ final class SecurityAlertService
             }
 
             $lines[] = sprintf(
-                'Beispiel %s · %s · %s · %s',
-                (string) ($sample['ip'] ?? 'unbekannt'),
+                'Beispiel · %s · %s · %s',
                 (string) ($sample['action'] ?? 'blocked'),
                 (string) ($sample['rule'] ?? 'regel'),
                 (string) ($sample['path'] ?? '/')
@@ -654,34 +555,6 @@ final class SecurityAlertService
         }
 
         return $lines;
-    }
-
-    /**
-     * @param array<string, array<string, mixed>> $triggered
-     * @param array<string, mixed> $snapshot
-     * @param array<string, mixed> $mailResult
-     */
-    private function persistLastSentMeta(array $triggered, array $snapshot, array $mailResult): void
-    {
-        $lastSent = $this->getLastSentMeta();
-        $sentAt = date('Y-m-d H:i:s');
-
-        foreach (array_keys($triggered) as $type) {
-            $count = match ($type) {
-                'bruteforce' => (int) ($snapshot['bruteforce']['count'] ?? 0),
-                'antispam' => (int) ($snapshot['antispam']['count'] ?? 0),
-                'firewall' => (int) ($snapshot['firewall']['count'] ?? 0),
-                default => 0,
-            };
-
-            $lastSent[$type] = [
-                'sent_at' => $sentAt,
-                'count' => $count,
-                'queued' => !empty($mailResult['queued']),
-            ];
-        }
-
-        $this->settings->set(self::SETTINGS_GROUP, self::META_LAST_SENT, $lastSent, false, 0);
     }
 
     /**
@@ -703,10 +576,28 @@ final class SecurityAlertService
     }
 
     /**
+     * Letzte Zustellung je Art: seit 4.3.0 aus `alert_state` (`security.<art>`, UTC); vor dem Datenbank-Update auf v28
+     * der Stand aus 4.2 (`security_alerts.last_sent`).
+     *
      * @return array<string, array<string, mixed>>
      */
     private function getLastSentMeta(): array
     {
+        try {
+            $table = $this->prefix . AlertSchema::TABLE;
+            if ($this->db->tableExists($table)) {
+                $rows = $this->db->get_results(
+                    "SELECT alert_key, last_sent_at, occurrences FROM {$table} WHERE alert_key IN ('security.bruteforce', 'security.antispam', 'security.firewall') AND last_sent_at IS NOT NULL"
+                ) ?: [];
+                $lastSent = [];
+                foreach ($rows as $row) {
+                    $lastSent[substr((string) $row->alert_key, 9)] = ['sent_at' => (string) $row->last_sent_at . ' UTC', 'count' => (int) $row->occurrences];
+                }
+
+                return $lastSent;
+            }
+        } catch (\Throwable) {
+        }
         $value = $this->settings->get(self::SETTINGS_GROUP, self::META_LAST_SENT, []);
 
         return is_array($value) ? $value : [];

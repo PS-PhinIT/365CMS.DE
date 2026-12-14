@@ -43,6 +43,7 @@ final class Registry
         ContentExpiryHooks::class,
         BackupOffsiteHooks::class,
         WebhookHooks::class,
+        AlertHooks::class,
         InvoiceHooks::class,
         CommunityHooks::class,
     ];

@@ -183,13 +183,14 @@ T::run('Abfragen je Seite: Budget, kein N+1, keine Schema-Arbeit (zweiter Aufruf
         request($base, $path, $jar, $stats, null);
         $page = request($base, $path, $jar, $stats, 'p' . md5($path . $account));
         T::same($status, $page['status'], $label . ': Status ' . $status);
-        $total += $page['questions'];
-        T::check($page['questions'] <= $budget, $label . ': ' . $page['questions'] . ' Abfragen (Budget ' . $budget . ')', patternReport($page['log']));
+        $questions = budgetQuestions($page);
+        $total += $questions;
+        T::check($questions <= $budget, $label . ': ' . $questions . ' Abfragen (Budget ' . $budget . ')', patternReport($page['log']));
         $repeats = array_filter(patterns($page['log']), static fn (int $count, string $pattern): bool => $count > repeatLimit($pattern), ARRAY_FILTER_USE_BOTH);
         T::check($repeats === [], $label . ': kein Abfragemuster öfter als ' . N_PLUS_ONE_MAX . ' mal', implode("\n", array_map(static fn (string $sql, int $n): string => $n . ' × ' . substr($sql, 0, 200), array_keys($repeats), $repeats)));
         $ddl = array_values(array_filter($page['log'], static fn (string $sql): bool => preg_match('/^\s*(CREATE|ALTER|DROP|SHOW\s+(FULL\s+)?(COLUMNS|INDEX))\b/i', $sql) === 1));
         T::check($page['ddl'] === 0, $label . ': keine Schema-Arbeit im Dauerbetrieb (' . $page['ddl'] . ' laut Server)', implode("\n", array_map(static fn (string $sql): string => substr(preg_replace('/\s+/', ' ', $sql) ?? '', 0, 160), $ddl)));
-        T::info(sprintf('%-30s %3d Abfragen (Budget %d)', $label, $page['questions'], $budget));
+        T::info(sprintf('%-30s %3d Abfragen (Budget %d)', $label, $questions, $budget));
     }
     T::info('Summe aller Seiten: ' . $total . ' Abfragen');
 });
@@ -200,7 +201,7 @@ T::run('Folgeseiten einer Liste: nicht mehr Abfragen als die erste Seite', stati
         request($base, $next, $jar, $stats, null);
         $a = request($base, $first, $jar, $stats, 'f' . md5($first));
         $b = request($base, $next, $jar, $stats, 'n' . md5($next));
-        T::check($b['questions'] <= $a['questions'], $label . ': erste Seite ' . $a['questions'] . ', Folgeseite ' . $b['questions'] . ' Abfragen (nicht mehr)', patternReport($b['log']));
+        T::check(budgetQuestions($b) <= budgetQuestions($a), $label . ': erste Seite ' . budgetQuestions($a) . ', Folgeseite ' . budgetQuestions($b) . ' Abfragen (nicht mehr)', patternReport($b['log']));
     }
 });
 
@@ -479,6 +480,20 @@ function patterns(array $log): array
 }
 
 /** @param list<string> $log */
+/**
+ * Abfragen einer Anfrage ohne die zufällige Aufräumabfrage der Anmeldedrosselung: `Security::checkDbRateLimit()` löscht
+ * bei etwa jeder 20. Anfrage alte Einträge aus `login_attempts`. Mitgezählt machte sie das Budget zum Glücksspiel
+ * (Suche ohne Treffer: 28 statt 27 in rund 5 % der Läufe).
+ *
+ * @param array{questions: int, log: list<string>} $page
+ */
+function budgetQuestions(array $page): int
+{
+    $occasional = array_filter($page['log'], static fn (string $sql): bool => preg_match('/^\s*DELETE FROM \S*login_attempts WHERE attempted_at < \?/i', $sql) === 1);
+
+    return $page['questions'] - count($occasional);
+}
+
 function patternReport(array $log): string
 {
     $lines = [];

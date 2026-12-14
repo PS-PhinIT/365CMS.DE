@@ -1,6 +1,6 @@
 # 365CMS 4.3: Testplan
 
-> **Stand:** 2026-12-07 | **Status:** Plan
+> **Stand:** 2026-12-07 | **Status:** Plan | **Ausgeliefert:** 4.3.0 (14.12.2026)
 
 ## Testebenen
 

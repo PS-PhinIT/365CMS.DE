@@ -15,7 +15,7 @@ use CMS\AuditLogger;
 use CMS\Database;
 use CMS\DatabaseUpdateRunner;
 use CMS\Logger;
-use CMS\Services\Security\UpdateSignatureVerifier;
+use CMS\Ops\Preflight;
 use CMS\Services\UpdateService;
 
 class UpdatesModule
@@ -361,116 +361,19 @@ class UpdatesModule
             return $this->preflightData;
         }
 
-        $requirements = $this->getRequirementsData();
-        $core = $this->getCoreData();
-        $plugins = $this->getPluginData();
-        $theme = $this->getThemeData();
-
-        $globalChecks = [];
-
-        $phpCheck = is_array($requirements['php_version'] ?? null) ? $requirements['php_version'] : [];
-        if ($phpCheck !== []) {
-            $globalChecks[] = [
-                'label' => 'PHP-Version',
-                'current' => (string) ($phpCheck['current'] ?? '—'),
-                'required' => (string) ($phpCheck['required'] ?? '—'),
-                'status' => !empty($phpCheck['met']) ? 'ok' : 'blocked',
-                'instruction' => (string) ($phpCheck['instruction'] ?? ''),
-            ];
-        }
-
-        $mysqlCheck = is_array($requirements['mysql_version'] ?? null) ? $requirements['mysql_version'] : [];
-        if ($mysqlCheck !== []) {
-            $globalChecks[] = [
-                'label' => 'MySQL / MariaDB',
-                'current' => (string) ($mysqlCheck['current'] ?? '—'),
-                'required' => (string) ($mysqlCheck['required'] ?? '—'),
-                'status' => array_key_exists('met', $mysqlCheck) && $mysqlCheck['met'] === false ? 'blocked' : 'ok',
-                'instruction' => (string) ($mysqlCheck['instruction'] ?? ''),
-            ];
-        }
-
-        $extensionChecks = (array) ($requirements['extension_checks'] ?? []);
-        foreach ($extensionChecks as $extensionKey => $extension) {
-            if (!is_array($extension)) {
-                continue;
-            }
-
-            $required = !empty($extension['required']);
-            $loaded = !empty($extension['loaded']);
-            $globalChecks[] = [
-                'label' => 'PHP-Erweiterung: ' . (string) ($extension['label'] ?? $extensionKey),
-                'current' => $loaded ? 'Aktiv' : 'Fehlt',
-                'required' => $required ? 'Erforderlich' : 'Empfohlen',
-                'status' => $loaded ? 'ok' : ($required ? 'blocked' : 'warning'),
-                'instruction' => (string) ($extension['instruction'] ?? ''),
-            ];
-        }
-
-        $diskCheck = is_array($requirements['disk_space'] ?? null) ? $requirements['disk_space'] : [];
-        if ($diskCheck !== []) {
-            $freeBytes = $this->formatBytesLabel($diskCheck['free_bytes'] ?? null);
-            $requiredBytes = $this->formatBytesLabel($diskCheck['required_free_bytes'] ?? null);
-            $status = 'warning';
-            if (($diskCheck['met'] ?? null) === true && empty($diskCheck['warning'])) {
-                $status = 'ok';
-            } elseif (($diskCheck['met'] ?? null) === false) {
-                $status = 'blocked';
-            }
-
-            $globalChecks[] = [
-                'label' => 'Freier Speicher',
-                'current' => $freeBytes,
-                'required' => 'mind. ' . $requiredBytes,
-                'status' => $status,
-                'instruction' => (string) ($diskCheck['instruction'] ?? ''),
-                'path' => (string) ($diskCheck['path'] ?? ''),
-            ];
-        }
-
-        $runtimePaths = (array) (($requirements['permissions']['paths']['runtime'] ?? []));
-        foreach ($runtimePaths as $pathCheck) {
-            if (!is_array($pathCheck)) {
-                continue;
-            }
-
-            $exists = !empty($pathCheck['exists']);
-            $writable = !empty($pathCheck['writable']);
-            $globalChecks[] = [
-                'label' => (string) ($pathCheck['label'] ?? 'Verzeichnis'),
-                'current' => $writable ? 'Beschreibbar' : ($exists ? 'Nicht beschreibbar' : 'Fehlt'),
-                'required' => 'Beschreibbar',
-                'status' => !empty($pathCheck['met']) ? 'ok' : 'blocked',
-                'instruction' => (string) ($pathCheck['instruction'] ?? ''),
-                'path' => (string) ($pathCheck['path'] ?? ''),
-            ];
-        }
-
-        $globalBlockingMessages = [];
-        foreach ($globalChecks as $check) {
-            if (($check['status'] ?? 'warning') === 'blocked') {
-                $globalBlockingMessages[] = (string) ($check['label'] ?? 'Prüfung') . ': ' . (string) ($check['instruction'] ?? 'Bitte prüfen.');
-            }
-        }
-        $globalBlockingMessages = array_values(array_unique($globalBlockingMessages));
-
-        // 42X-06: Zustand der Signaturprüfung. Betrifft nur Core-Pakete und sperrt deshalb nie global (Status ok/info/warning).
-        $signatureVerifier = UpdateSignatureVerifier::fromEnvironment();
-        $globalChecks[] = $this->buildSignatureStateCheck($signatureVerifier);
+        // 4.3.0 (W1.3): Die Prüfungen liegen in CMS\Ops\Preflight, damit Admin-Seite und Konsole dasselbe Ergebnis zeigen.
+        $global = Preflight::run('update');
+        $blockingMessages = $global->blockingMessages();
 
         $pluginPreflight = [];
-        foreach ($plugins as $slug => $plugin) {
-            $pluginPreflight[$slug] = $this->buildComponentPreflight('plugin', (array) $plugin, $requirements, $globalBlockingMessages);
+        foreach ($this->getPluginData() as $slug => $plugin) {
+            $pluginPreflight[$slug] = Preflight::component('plugin', (array) $plugin, $blockingMessages);
         }
 
         return $this->preflightData = [
-            'global' => [
-                'ready' => $globalBlockingMessages === [],
-                'checks' => $globalChecks,
-                'blocking_messages' => $globalBlockingMessages,
-            ],
-            'core' => $this->buildComponentPreflight('core', $core, $requirements, $globalBlockingMessages, $signatureVerifier),
-            'theme' => $this->buildComponentPreflight('theme', $theme, $requirements, $globalBlockingMessages),
+            'global' => $global->toArray(),
+            'core' => Preflight::component('core', $this->getCoreData(), $blockingMessages),
+            'theme' => Preflight::component('theme', $this->getThemeData(), $blockingMessages),
             'plugins' => $pluginPreflight,
         ];
     }
@@ -500,184 +403,6 @@ class UpdatesModule
         }
     }
 
-    private function buildComponentPreflight(string $component, array $payload, array $requirements, array $globalBlockingMessages, ?UpdateSignatureVerifier $signatureVerifier = null): array
-    {
-        $checks = [];
-        $blockingMessages = $globalBlockingMessages;
-
-        if ($component === 'core' && $signatureVerifier !== null && !empty($payload['update_available'])) {
-            $signatureCheck = $this->buildCoreSignatureCheck($signatureVerifier, $payload);
-            $checks[] = $signatureCheck;
-            if ($signatureCheck['status'] === 'blocked') {
-                $blockingMessages[] = 'Paketsignatur: ' . $signatureCheck['instruction'];
-            }
-        }
-
-        foreach ($this->getTargetChecksForComponent($component, $requirements) as $targetCheck) {
-            if (!is_array($targetCheck)) {
-                continue;
-            }
-
-            $exists = !empty($targetCheck['exists']);
-            $writable = !empty($targetCheck['writable']);
-            $status = !empty($targetCheck['met']) ? 'ok' : 'blocked';
-
-            $checks[] = [
-                'label' => (string) ($targetCheck['label'] ?? 'Zielpfad'),
-                'current' => $writable ? 'Beschreibbar' : ($exists ? 'Nicht beschreibbar' : 'Fehlt'),
-                'required' => 'Beschreibbar',
-                'status' => $status,
-                'instruction' => (string) ($targetCheck['instruction'] ?? ''),
-            ];
-
-            if ($status === 'blocked') {
-                $blockingMessages[] = (string) ($targetCheck['label'] ?? 'Zielpfad') . ': ' . (string) ($targetCheck['instruction'] ?? 'Bitte prüfen.');
-            }
-        }
-
-        $requiresPhp = trim((string) ($payload['requires_php'] ?? ''));
-        if ($requiresPhp !== '') {
-            $phpMet = version_compare(PHP_VERSION, $requiresPhp, '>=');
-            $checks[] = [
-                'label' => 'Paketanforderung: PHP',
-                'current' => PHP_VERSION,
-                'required' => $requiresPhp,
-                'status' => $phpMet ? 'ok' : 'blocked',
-                'instruction' => 'PHP auf mindestens ' . $requiresPhp . ' aktualisieren, bevor dieses Update installiert wird.',
-            ];
-
-            if (!$phpMet) {
-                $blockingMessages[] = 'Paketanforderung PHP: mindestens ' . $requiresPhp . ' erforderlich.';
-            }
-        }
-
-        $requiresCms = trim((string) ($payload['requires_cms'] ?? ''));
-        if ($requiresCms !== '') {
-            $currentCmsVersion = defined('CMS_VERSION') ? (string) CMS_VERSION : (string) \CMS\Version::CURRENT;
-            $cmsMet = version_compare($currentCmsVersion, $requiresCms, '>=');
-            $checks[] = [
-                'label' => 'Paketanforderung: 365CMS',
-                'current' => $currentCmsVersion,
-                'required' => $requiresCms,
-                'status' => $cmsMet ? 'ok' : 'blocked',
-                'instruction' => 'Zuerst den Core auf mindestens ' . $requiresCms . ' anheben oder ein passendes Paket verwenden.',
-            ];
-
-            if (!$cmsMet) {
-                $blockingMessages[] = 'Paketanforderung 365CMS: mindestens ' . $requiresCms . ' erforderlich.';
-            }
-        }
-
-        $blockingMessages = array_values(array_unique($blockingMessages));
-
-        return [
-            'ready' => $blockingMessages === [],
-            'checks' => $checks,
-            'blocking_messages' => $blockingMessages,
-        ];
-    }
-
-    /**
-     * Zeile „Signaturprüfung Core-Updates“ der globalen Vorabprüfung (42X-06): ok nur bei erzwungener Prüfung mit gültigem
-     * Anker; `info`, solange noch kein Anker ausgeliefert ist (Verhalten wie 4.2.0); sonst Hinweis.
-     *
-     * @return array{label: string, current: string, required: string, status: string, instruction: string}
-     */
-    private function buildSignatureStateCheck(UpdateSignatureVerifier $verifier): array
-    {
-        $state = $verifier->describe();
-        $invalidMode = $state['configured_mode_valid'] ? '' : ' Unbekannter Wert in CMS_UPDATE_SIGNATURE_MODE wird ignoriert.';
-
-        [$current, $status, $instruction] = match ($state['mode']) {
-            UpdateSignatureVerifier::MODE_UNCONFIGURED => [
-                'Kein Vertrauensanker hinterlegt',
-                'info',
-                'Core-Updates werden wie bisher nur über die SHA-256-Prüfsumme des Manifests geprüft. Die Signaturprüfung wird mit dem ersten öffentlichen Release-Schlüssel des Herausgebers automatisch erzwungen.',
-            ],
-            UpdateSignatureVerifier::MODE_OFF => [
-                'Abgeschaltet (CMS_UPDATE_SIGNATURE_MODE = off)',
-                'warning',
-                'Signaturen von Core-Paketen werden nicht geprüft. Nur vorübergehend nutzen und den Eintrag in config/app.php danach entfernen.',
-            ],
-            UpdateSignatureVerifier::MODE_WARN => [
-                'Nur Warnung (CMS_UPDATE_SIGNATURE_MODE = warn)',
-                'warning',
-                'Ungültig signierte oder unsignierte Core-Pakete werden installiert und nur protokolliert. Für vollen Schutz den Eintrag in config/app.php entfernen.',
-            ],
-            default => $state['anchors_usable'] > 0 && $state['sodium']
-                ? ['Erzwungen (' . $state['anchors_usable'] . ' gültige Schlüssel)', 'ok', 'Nur Core-Pakete mit gültiger Signatur eines hinterlegten Schlüssels werden installiert.']
-                : [
-                    $state['sodium'] ? 'Erzwungen, aber kein gültiger Schlüssel' : 'Erzwungen, aber sodium fehlt',
-                    'warning',
-                    $state['sodium']
-                        ? 'Alle hinterlegten Schlüssel sind abgelaufen, widerrufen oder fehlerhaft; automatische Core-Updates sind gesperrt. Core manuell mit dem Vollpaket aktualisieren (Signatur vorher mit RELEASE/tools/sign-update.php verify prüfen).'
-                        : 'PHP-Erweiterung sodium aktivieren; ohne sie sind automatische Core-Updates gesperrt.',
-                ],
-        };
-
-        return [
-            'label' => 'Signaturprüfung Core-Updates',
-            'current' => $current,
-            'required' => 'Erzwungen',
-            'status' => $status,
-            'instruction' => $instruction . $invalidMode,
-        ];
-    }
-
-    /**
-     * Prüft die Signatur des angebotenen Core-Pakets schon gegen das Manifest (Version und SHA-256). Maßgeblich bleibt die
-     * Prüfung der heruntergeladenen Datei in UpdateService; diese Zeile zeigt das Ergebnis vor dem Klick.
-     *
-     * @param array<string, mixed> $payload
-     * @return array{label: string, current: string, required: string, status: string, instruction: string}
-     */
-    private function buildCoreSignatureCheck(UpdateSignatureVerifier $verifier, array $payload): array
-    {
-        $verdict = $verifier->evaluate(
-            UpdateSignatureVerifier::CORE_PACKAGE,
-            UpdateSignatureVerifier::TYPE_UPDATE,
-            (string) ($payload['latest_version'] ?? ''),
-            strtolower((string) ($payload['sha256'] ?? '')),
-            array_values(array_filter((array) ($payload['signatures'] ?? []), 'is_array'))
-        );
-
-        $status = match (true) {
-            !$verdict['accepted'] => 'blocked',
-            $verdict['verified'] => 'ok',
-            $verdict['mode'] === UpdateSignatureVerifier::MODE_UNCONFIGURED => 'info',
-            default => 'warning',
-        };
-
-        return [
-            'label' => 'Paketsignatur',
-            'current' => $verdict['verified'] ? 'Gültig (Schlüssel ' . $verdict['key_id'] . ')' : $verdict['message'],
-            'required' => $verdict['mode'] === UpdateSignatureVerifier::MODE_ENFORCE ? 'Gültige Signatur' : 'Gültige Signatur (nicht erzwungen)',
-            'status' => $status,
-            'instruction' => $verdict['message'],
-        ];
-    }
-
-    private function getTargetChecksForComponent(string $component, array $requirements): array
-    {
-        $targetChecks = is_array($requirements['permissions']['paths']['targets'] ?? null)
-            ? $requirements['permissions']['paths']['targets']
-            : [];
-
-        return match ($component) {
-            'core' => array_values(array_filter([
-                $targetChecks['core_root'] ?? null,
-                $targetChecks['core_parent'] ?? null,
-            ], 'is_array')),
-            'theme' => array_values(array_filter([
-                $targetChecks['themes_root'] ?? null,
-            ], 'is_array')),
-            'plugin' => array_values(array_filter([
-                $targetChecks['plugins_root'] ?? null,
-            ], 'is_array')),
-            default => [],
-        };
-    }
-
     private function getPreflightBlockMessage(string $component, ?string $slug = null): ?string
     {
         $preflight = $this->getPreflightData();
@@ -700,24 +425,6 @@ class UpdatesModule
         }
 
         return 'Die Update-Vorabprüfung blockiert diese Installation: ' . implode(' | ', $messages);
-    }
-
-    private function formatBytesLabel(mixed $bytes): string
-    {
-        if (!is_numeric($bytes) || (float) $bytes < 0) {
-            return '—';
-        }
-
-        $units = ['B', 'KB', 'MB', 'GB', 'TB'];
-        $value = (float) $bytes;
-        $unitIndex = 0;
-
-        while ($value >= 1024 && $unitIndex < count($units) - 1) {
-            $value /= 1024;
-            ++$unitIndex;
-        }
-
-        return number_format($value, $unitIndex === 0 ? 0 : 1, ',', '.') . ' ' . $units[$unitIndex];
     }
 
     private function refreshUpdateSnapshot(): void
