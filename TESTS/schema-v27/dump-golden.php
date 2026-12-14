@@ -9,7 +9,7 @@
  *
  * Die Hilfsdatenbank heißt `cms_golden_<pid>`, mit CMS_TEST_DB_PREFIX `<präfix><pid>`, und wird danach gelöscht.
  *
- * Danach die Tabellen in HANDOFF-PR2-PR5.md anpassen (der Test vergleicht beides) und `php TESTS/schema-v27/run.php` ausführen.
+ * Danach die Spaltenliste in DOC/core/DATABASE-SCHEMA.md anpassen (der Test vergleicht sie) und `php TESTS/schema-v27/run.php` ausführen.
  */
 
 declare(strict_types=1);

@@ -3,7 +3,7 @@
  * Gemeinsame Hilfen für TESTS/schema-v27 (ohne Datenbank), TESTS/schema-upgrade (gegen MariaDB/MySQL) und
  * TESTS/schema-v27/dump-golden.php: eine kanonische Form für Spalten, Primärschlüssel und Indizes, damit dieselbe Struktur
  * aus drei Quellen vergleichbar ist: dem CREATE-TABLE-Text in `SchemaManager::getSchemaQueries()`, `information_schema`
- * (MariaDB und MySQL liefern Typen und Defaults verschieden formatiert) und den Tabellen in HANDOFF-PR2-PR5.md.
+ * (MariaDB und MySQL liefern Typen und Defaults verschieden formatiert) und dem Snapshot `golden.json`.
  *
  * Kanonisch: Typ klein und ohne Anzeigebreite der Ganzzahltypen (`int(10) unsigned` = `INT UNSIGNED` = `int unsigned`),
  * Default als Zeichenkette ohne Anführungszeichen (`NULL` = null, `current_timestamp()` = `CURRENT_TIMESTAMP`).
@@ -132,38 +132,4 @@ function v27ReadStructure(PDO $pdo, string $database, string $prefix, array $tab
     }
 
     return $out;
-}
-
-/**
- * Liest die Tabellen eines Abschnitts in HANDOFF-PR2-PR5.md („| `spalte` | typ | NOT NULL, Default x |“ und
- * „| `index` | Art | `a`, `b` | Zweck |“) in die kanonische Form.
- *
- * @return array{columns: list<array{0: string, 1: string, 2: string, 3: ?string, 4: bool}>, primary: list<string>, indexes: array<string, array{unique: bool, columns: list<string>}>}
- */
-function v27ParseHandoffSection(string $section): array
-{
-    $columns = [];
-    $primary = [];
-    $indexes = [];
-    foreach (explode("\n", $section) as $line) {
-        $line = trim($line);
-        if (preg_match('/^\| `([a-z_0-9]+)` \| ([a-z]+(?:\(\d+(?:,\d+)?\))?(?: unsigned)?) \| (NULL|NOT NULL, AUTO_INCREMENT|NOT NULL, Default (.+)) \|$/', $line, $m) === 1) {
-            $nullable = $m[3] === 'NULL';
-            $default = isset($m[4]) ? v27CanonDefault($m[4]) : null;
-            $columns[] = [$m[1], v27CanonType($m[2]), $nullable ? 'YES' : 'NO', $default, $m[3] === 'NOT NULL, AUTO_INCREMENT'];
-            continue;
-        }
-        if (preg_match('/^\| PRIMARY \| Primärschlüssel \| (.+?) \|/', $line, $m) === 1) {
-            preg_match_all('/`([^`]+)`/', $m[1], $names);
-            $primary = $names[1];
-            continue;
-        }
-        if (preg_match('/^\| `((?:uq|idx)_[a-z0-9_]+)` \| (Index|eindeutig) \| (.+?) \|/', $line, $m) === 1) {
-            preg_match_all('/`([^`]+)`/', $m[3], $names);
-            $indexes[$m[1]] = ['unique' => $m[2] === 'eindeutig', 'columns' => $names[1]];
-        }
-    }
-    ksort($indexes);
-
-    return ['columns' => $columns, 'primary' => $primary, 'indexes' => $indexes];
 }
