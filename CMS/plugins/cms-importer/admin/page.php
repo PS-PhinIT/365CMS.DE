@@ -147,6 +147,15 @@ $selectedAuthorDisplayName = htmlspecialchars($selected_author_display_name ?? '
         <?php endif; ?>
     </div>
 
+    <?php if (($result ?? null) && isset($result['done']) && !$result['done'] && !empty($result['log_id'])): ?>
+        <?php /* Schrittweiser Import (4.3.0): ohne JavaScript per Knopf fortsetzen; mit JavaScript sendet importer.js selbst weiter. */ ?>
+        <form method="post" class="ci-step-continue">
+            <input type="hidden" name="_nonce" value="<?php echo htmlspecialchars((string) $nonce); ?>">
+            <input type="hidden" name="continue_log_id" value="<?php echo (int) $result['log_id']; ?>">
+            <button type="submit" class="ci-btn ci-btn--primary">Import fortsetzen (<?php echo (int) ($result['position'] ?? 0); ?> von <?php echo (int) ($result['total'] ?? 0); ?>)</button>
+        </form>
+    <?php endif; ?>
+
     <div class="ci-card ci-card--full">
         <div class="ci-card__head ci-card__head--stack-mobile">
             <div>

@@ -122,15 +122,20 @@ T::run('AP-13 / 13.3 (13.12.2026, INFO-3): Knowledgebase-Schalter „strukturier
     }
 });
 
-T::run('AP-13 / 13.3 (13.12.2026): Plugin cms-importer setzt allow_export_excel nicht mehr, Version 3.1.1 überall', static function (): void {
+T::run('AP-13 / 13.3 (13.12.2026): Plugin cms-importer setzt allow_export_excel nicht mehr; Version überall gleich (3.2.0 seit 4.3.0)', static function (): void {
     $dir = ABSPATH . 'plugins/cms-importer/';
     T::check(!str_contains((string) file_get_contents($dir . 'includes/class-xml-parser.php'), 'allow_export_excel'), 'Tabellen-Import ohne allow_export_excel');
     $main = (string) file_get_contents($dir . 'cms-importer.php');
     $update = json_decode((string) file_get_contents($dir . 'update.json'), true);
     preg_match('/^\s*\*\s*Version:\s*(\S+)/m', $main, $h);
     preg_match("/define\('CMS_IMPORTER_VERSION', '([^']+)'\)/", $main, $c);
-    T::same('3.1.1', $h[1] ?? null, 'Plugin-Kopf 3.1.1');
-    T::same('3.1.1', $c[1] ?? null, 'Konstante 3.1.1');
-    T::same('3.1.1', $update['version'] ?? null, 'update.json 3.1.1');
-    T::check(isset($update['changelog']['3.1.1']), 'Changelog-Eintrag 3.1.1');
+    T::same('3.2.0', $h[1] ?? null, 'Plugin-Kopf 3.2.0 (schrittweiser Import, 4.3.0 W4.1)');
+    T::same('3.2.0', $c[1] ?? null, 'Konstante 3.2.0');
+    T::same('3.2.0', $update['version'] ?? null, 'update.json 3.2.0');
+    T::check(isset($update['changelog']['3.1.1'], $update['changelog']['3.2.0']), 'Changelog-Einträge 3.1.1 und 3.2.0');
+    $docs = ['DOC/admin/plugins/PLUGINS.md', 'DOC/core/STATUS.md'];
+    foreach ($docs as $doc) {
+        $text = (string) file_get_contents(dirname(ABSPATH) . '/' . $doc);
+        T::check(str_contains($text, '3.2.0') && !preg_match('/cms-importer`? (\()?3\.1\.1/', $text), $doc . ': Version 3.2.0');
+    }
 });

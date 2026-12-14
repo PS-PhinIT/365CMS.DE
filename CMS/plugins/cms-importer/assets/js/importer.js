@@ -295,6 +295,11 @@
             }
 
             var result = response.result || {};
+            if (mode === 'import' && result.done === false && result.log_id) {
+                // Schrittweiser Import (4.3.0): weitere Schritte, bis der Server `done` meldet.
+                continueImport(result, String(formData.get('_nonce') || ''), noticeTarget, onDone, 0, 0);
+                return;
+            }
             var message = response.message || (mode === 'preview' ? 'Vorschau erstellt.' : 'Import abgeschlossen.');
             var noticeType = mode === 'preview' ? 'success' : ((result.errors || 0) > 0 ? 'warning' : 'success');
             showScopedNotice(noticeTarget, message, noticeType, result.meta_report_download_url || '', result.meta_report_markdown_url || '');
@@ -328,6 +333,80 @@
         });
 
         xhr.send(formData);
+    }
+
+    /**
+     * Nächster Schritt eines laufenden Imports. Jeder Schritt bleibt unter dem Zeitbudget des Servers (Standard 20 s);
+     * Server- und Netzfehler werden bis zu dreimal wiederholt (der Server setzt an der gespeicherten Position fort),
+     * ein belegter Schritt (`busy`) wird abgewartet.
+     */
+    function continueImport(progress, nonce, noticeTarget, onDone, failures, waits) {
+        var total = Number(progress.total || 0);
+        var position = Number(progress.position || 0);
+        showProgress('Importiere… ' + position + ' von ' + total + ' Einträgen', total > 0 ? Math.max(1, Math.round((position / total) * 100)) : 50);
+
+        var stop = function (message) {
+            hideProgress();
+            showScopedNotice(noticeTarget, message, 'error');
+            setPrimaryBusy('import', false);
+            if (typeof onDone === 'function') { onDone(); }
+        };
+        var retry = function (reason) {
+            if (failures >= 3) {
+                stop('Import bei ' + position + ' von ' + total + ' Einträgen unterbrochen (' + reason + '). Fortsetzen im Import-Protokoll; ein erneuter Import derselben Datei überspringt bereits importierte Einträge.');
+                return;
+            }
+            setTimeout(function () { continueImport(progress, nonce, noticeTarget, onDone, failures + 1, waits); }, 3000);
+        };
+
+        var fd = new FormData();
+        fd.append('_nonce', nonce);
+        fd.append('cms_action', 'cms_importer_import_step');
+        fd.append('log_id', String(progress.log_id));
+
+        var xhr = new XMLHttpRequest();
+        xhr.open('POST', window.location.pathname, true);
+        xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+        xhr.addEventListener('load', function () {
+            if (xhr.status !== 200) {
+                retry('HTTP ' + xhr.status);
+                return;
+            }
+            var response = parseJson(xhr.responseText);
+            if (!response) {
+                retry('ungültige Server-Antwort');
+                return;
+            }
+            if (!response.success) {
+                if (response.busy && waits < 40) {
+                    setTimeout(function () { continueImport(progress, nonce, noticeTarget, onDone, failures, waits + 1); }, 3000);
+                    return;
+                }
+                stop(response.error || 'Import fehlgeschlagen.');
+                return;
+            }
+            var result = response.result || {};
+            if (result.done === false) {
+                continueImport(result, nonce, noticeTarget, onDone, 0, 0);
+                return;
+            }
+
+            hideProgress();
+            showScopedNotice(noticeTarget, response.message || 'Import abgeschlossen.', (result.errors || 0) > 0 ? 'warning' : 'success', result.meta_report_download_url || '', result.meta_report_markdown_url || '');
+            hidePreview();
+            if (result.total !== undefined) {
+                updateStats(result);
+            }
+            setTimeout(function () {
+                window.location.reload();
+            }, 1800);
+            setPrimaryBusy('import', false);
+            if (typeof onDone === 'function') { onDone(); }
+        });
+        xhr.addEventListener('error', function () {
+            retry('Netzwerkfehler');
+        });
+        xhr.send(fd);
     }
 
     function appendCheckedOptions(targetFormData, sourceForm) {

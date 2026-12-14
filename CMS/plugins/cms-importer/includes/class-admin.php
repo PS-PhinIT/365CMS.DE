@@ -347,6 +347,9 @@ class CMS_Importer_Admin
                 case 'cms_importer_folder_import':
                     $this->handle_ajax_folder_import();
                     exit;
+                case 'cms_importer_import_step':
+                    $this->handle_ajax_import_step();
+                    exit;
                 case 'cms_importer_scan_folder':
                     $this->handle_ajax_scan_folder();
                     exit;
@@ -367,6 +370,10 @@ class CMS_Importer_Admin
             $adminAction = (string) ($_POST['cms_admin_action'] ?? '');
             if ($adminAction !== '') {
                 [$message, $msg_type, $result] = $this->process_admin_request($adminAction);
+            } elseif (isset($_POST['continue_log_id'])) {
+                [$message, $msg_type, $result] = $this->is_valid_request_token((string) ($_POST['_nonce'] ?? ''), 'cms-importer-upload')
+                    ? $this->continue_import((int) $_POST['continue_log_id'])
+                    : ['Sicherheitscheck fehlgeschlagen. Bitte Seite neu laden.', 'error', null];
             } else {
                 [$message, $msg_type, $result] = $this->process_upload_request();
             }
@@ -410,9 +417,10 @@ class CMS_Importer_Admin
         $security    = class_exists('CMS\Security') ? CMS\Security::instance() : null;
         $nonce_download = $security ? $security->createNonce('cms-importer-download') : '';
         $nonce_cleanup = $security ? $security->createNonce('cms-importer-cleanup') : '';
+        $nonce_continue = $security ? $security->createNonce('cms-importer-upload') : '';
         $cleanup_stats = $this->get_cleanup_stats();
         $this->render_in_workspace('cms-importer-log', static function () use (
-            $message, $msg_type, $log_entries, $nonce_download, $nonce_cleanup, $cleanup_stats
+            $message, $msg_type, $log_entries, $nonce_download, $nonce_cleanup, $nonce_continue, $cleanup_stats
         ): void {
             include CMS_IMPORTER_PLUGIN_DIR . 'admin/log.php';
         });
@@ -468,6 +476,89 @@ class CMS_Importer_Admin
             ? ['success' => false, 'error' => $message]
             : ['success' => true, 'message' => $message, 'result' => $result]);
         exit;
+    }
+
+    /**
+     * AJAX: nächster Schritt eines laufenden Imports (4.3.0, W4.1). Liest die Importdatei erneut und importiert ab der
+     * gespeicherten Position, bis das Zeitbudget verbraucht ist. Belegt (Schritt läuft schon): `busy`, die Oberfläche wartet.
+     */
+    public function handle_ajax_import_step(): void
+    {
+        header('Content-Type: application/json; charset=utf-8');
+
+        $nonce = (string) ($_POST['_nonce'] ?? '');
+        if (!$this->is_valid_request_token($nonce, 'cms-importer-upload')) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'error' => 'Sicherheitscheck fehlgeschlagen.']);
+            exit;
+        }
+
+        [$message, $type, $result] = $this->continue_import((int) ($_POST['log_id'] ?? 0));
+
+        echo json_encode($type === 'error'
+            ? ['success' => false, 'error' => $message, 'busy' => !empty($result['busy'])]
+            : ['success' => true, 'message' => $message, 'result' => $result]);
+        exit;
+    }
+
+    /**
+     * Nächster Schritt des Imports `$logId` (AJAX und Formular ohne JavaScript).
+     *
+     * @return array{0: string, 1: string, 2: array|null}
+     */
+    private function continue_import(int $logId): array
+    {
+        if ($logId <= 0) {
+            return ['Kein Import angegeben.', 'error', null];
+        }
+        if (class_exists('CMS_Importer_DB')) {
+            CMS_Importer_DB::create_tables();
+        }
+        $service = new CMS_Importer_Service();
+        $info = $service->step_info($logId);
+        if ($info === null) {
+            return ['Import ' . $logId . ' gibt es nicht oder er wurde nicht schrittweise gestartet.', 'error', null];
+        }
+        if (!$info['finished']) {
+            // Die Datei muss weiter im Import-Ordner liegen und gültig sein (der Pfad stammt aus dem Import-Log).
+            $file = $this->validate_step_file($info['file']);
+            if ($file === null) {
+                return ['Die Importdatei von Import ' . $logId . ' ist nicht mehr vorhanden.', 'error', null];
+            }
+            $validation = $this->validate_import_payload_file($file);
+            if ($validation !== null) {
+                return [$validation, 'error', null];
+            }
+            $parsed = (new CMS_Importer_XML_Parser())->parse($file);
+            if (!empty($parsed['errors'])) {
+                return ['Import-Dateifehler: ' . implode('; ', $parsed['errors']), 'error', null];
+            }
+        } else {
+            $parsed = [];
+        }
+
+        $result = $service->step($parsed, $logId);
+        if (!empty($result['error'])) {
+            return [(string) $result['error'], 'error', $result];
+        }
+
+        return $this->import_step_response($result);
+    }
+
+    /** Pfad aus dem Import-Log nur, wenn er in einer der Import-Quellen liegt. */
+    private function validate_step_file(string $path): ?string
+    {
+        if ($path === '') {
+            return null;
+        }
+        foreach ($this->get_import_sources() as $source) {
+            $valid = $this->validate_import_file_path($path, (string) ($source['path'] ?? ''));
+            if ($valid !== null) {
+                return $valid;
+            }
+        }
+
+        return null;
     }
 
     public function handle_ajax_preview(): void
@@ -792,9 +883,14 @@ class CMS_Importer_Admin
         $user_id = $user ? (int) ($user->id ?? 0) : 0;
 
         $service = new CMS_Importer_Service();
-        $result  = $mode === 'preview'
-            ? $service->preview($parsed, $display_name, $options)
-            : $service->import($parsed, $display_name, $user_id, $options);
+        if ($mode === 'preview') {
+            $result = $service->preview($parsed, $display_name, $options);
+        } else {
+            // Seit 4.3.0 (W4.1, PERF-410-49) in zeitbegrenzten Schritten: diese Anfrage legt den Import an und läuft den
+            // ersten Schritt; die Oberfläche sendet mit `cms_importer_import_step` weiter, bis `done` gesetzt ist.
+            $started = $service->start($parsed, $file_path, $display_name, $user_id, $options);
+            $result = !empty($started['error']) ? $started : $service->step($parsed, (int) $started['log_id']);
+        }
 
         if (!empty($result['error'])) {
             return [(string) $result['error'], 'error', $result];
@@ -857,6 +953,30 @@ class CMS_Importer_Admin
             }
 
             return [$msg, 'success', $result];
+        }
+
+        return $this->import_step_response($result);
+    }
+
+    /**
+     * Antwort eines Importschritts: Fortschritt oder, nach dem letzten Schritt, die Zusammenfassung.
+     *
+     * @param array<string, mixed> $result
+     * @return array{0: string, 1: string, 2: array|null}
+     */
+    private function import_step_response(array $result): array
+    {
+        if (empty($result['done'])) {
+            $msg = sprintf(
+                'Import läuft: %d von %d Einträgen verarbeitet (%d importiert, %d übersprungen, %d Fehler). Der nächste Schritt startet automatisch.',
+                (int) ($result['position'] ?? 0),
+                (int) ($result['total'] ?? 0),
+                (int) ($result['imported'] ?? 0),
+                (int) ($result['skipped'] ?? 0),
+                (int) ($result['errors'] ?? 0)
+            );
+
+            return [$msg, 'info', $result];
         }
 
         $security = class_exists('CMS\Security') ? CMS\Security::instance() : null;
