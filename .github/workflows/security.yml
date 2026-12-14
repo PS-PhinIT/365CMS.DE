@@ -147,6 +147,16 @@ jobs:
           --health-interval=5s
           --health-timeout=5s
           --health-retries=20
+      # 4.3.0 (W4.5): Verzeichnisserver für die Suite `ldap-login` (Anmeldung mit Firmenkonto an /cms-login).
+      ldap:
+        image: osixia/openldap:1.5.0@sha256:18742e9c449c9c1afe129d3f2f3ee15fb34cc43e5f940a20f3399728f41d7c28
+        env:
+          LDAP_ORGANISATION: CMS-Test
+          LDAP_DOMAIN: example.test
+          LDAP_ADMIN_PASSWORD: ldapadmin
+          LDAP_TLS: 'false'
+        ports:
+          - 3389:389
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -159,11 +169,13 @@ jobs:
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
         with:
           php-version: '8.4'
-          extensions: pdo_mysql, pdo_sqlite, mbstring, intl, gd, zip, sodium
+          extensions: pdo_mysql, pdo_sqlite, mbstring, intl, gd, zip, sodium, ldap
 
       - name: Test-Suiten mit Datenbank
         env:
           CMS_TEST_DB_HOST: 127.0.0.1
           CMS_TEST_DB_USER: root
           CMS_TEST_DB_PASS: cmstest
+          CMS_TEST_LDAP_HOST: 127.0.0.1
+          CMS_TEST_LDAP_PORT: '3389'
         run: php TESTS/run-all.php

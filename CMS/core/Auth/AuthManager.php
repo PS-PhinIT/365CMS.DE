@@ -229,36 +229,55 @@ final class AuthManager
 
     // ── LDAP-Login ───────────────────────────────────────────────────────────
 
+    /** Meldung bei unbekanntem Namen oder falschem Passwort, gleich wie beim Passwort-Login. */
+    public const LDAP_INVALID_MESSAGE = 'Ungültige Anmeldedaten.';
+    public const LDAP_UNAVAILABLE_MESSAGE = 'Der Anmeldedienst Ihres Unternehmens ist gerade nicht erreichbar. Bitte versuchen Sie es später erneut.';
+    public const LDAP_NOT_CONFIGURED_MESSAGE = 'Die Anmeldung mit Firmenkonto ist nicht eingerichtet.';
+    public const LDAP_SYNC_FAILED_MESSAGE = 'Ihr Firmenkonto konnte keinem Benutzerkonto dieser Website zugeordnet werden. Bitte wenden Sie sich an die Verwaltung der Website.';
+
     /**
      * Authentifizierung über LDAP-Server.
      * Bei Erfolg wird der Nutzer in der lokalen DB angelegt/synchronisiert
      * und eine Session gestartet.
      *
-     * @return bool|string true bei Erfolg, Fehlertext sonst
+     * Ohne Anmeldesperre: Der öffentliche Login ruft {@see \CMS\Auth::loginViaLdap()} auf, das IP-Limit und
+     * Kontoverzögerung wie beim Passwort-Login vorschaltet. Ob ein Fehlschlag dort zählt, sagt
+     * `ldap()->lastFailure()` (nur {@see LdapAuthProvider::FAILURE_CREDENTIALS}).
+     *
+     * @return bool|string true bei Erfolg, 'MFA_REQUIRED' oder Fehlertext sonst
      */
-    public function authenticateViaLdap(string $username, string $password): bool|string
+    public function authenticateViaLdap(string $username, string $password, bool $remember = false): bool|string
     {
         if (!$this->isLdapEnabled()) {
-            return 'LDAP ist nicht konfiguriert.';
+            return self::LDAP_NOT_CONFIGURED_MESSAGE;
         }
 
         $ldap = $this->ldap();
 
         $ldapUser = $ldap->authenticate($username, $password);
         if ($ldapUser === null) {
-            AuditLogger::instance()->log(
-                AuditLogger::CAT_SECURITY,
-                'ldap_login_failed',
-                'LDAP-Login fehlgeschlagen für: ' . $username,
-                'ip'
-            );
-            return 'LDAP-Anmeldung fehlgeschlagen.';
+            $reason = $ldap->lastFailure();
+            $this->auditLdapFailure($username, $reason !== '' ? $reason : LdapAuthProvider::FAILURE_UNAVAILABLE);
+
+            return match ($reason) {
+                LdapAuthProvider::FAILURE_CREDENTIALS => self::LDAP_INVALID_MESSAGE,
+                LdapAuthProvider::FAILURE_NOT_CONFIGURED => self::LDAP_NOT_CONFIGURED_MESSAGE,
+                default => self::LDAP_UNAVAILABLE_MESSAGE,
+            };
         }
 
         // Lokalen Benutzer anlegen oder synchronisieren
         $userId = $ldap->syncLocalUser($ldapUser);
         if ($userId === null) {
-            return 'Lokale Benutzersynchronisation fehlgeschlagen.';
+            $this->auditLdapFailure($username, 'sync');
+            return self::LDAP_SYNC_FAILED_MESSAGE;
+        }
+
+        // 4.3.0 (W4.5): Gesperrte oder deaktivierte lokale Konten bleiben gesperrt, auch mit gültigem Verzeichnispasswort.
+        // Vor der Zwei-Faktor-Prüfung, sonst begänne ein deaktiviertes Konto noch die MFA-Abfrage.
+        if (!$this->isLocalUserActive($userId)) {
+            $this->auditLdapFailure($username, 'inactive', $userId);
+            return 'Ihr Konto ist deaktiviert.';
         }
 
         // 4.1.0 (1c): „Lokale Anmeldung“ gilt auch für LDAP.
@@ -267,17 +286,20 @@ final class AuthManager
             return $localLoginRejected;
         }
 
+        // Das Passwort liegt im Verzeichnis: Höchstalter der lokalen Richtlinie gilt hier nicht (wie bei SSO).
+        unset($_SESSION['password_change_required']);
+
         // MFA-Check
         if ($this->sessionAuth->isMfaEnabled($userId)) {
             $_SESSION['mfa_pending_user_id'] = $userId;
-            $_SESSION['mfa_pending_remember'] = '0';
+            $_SESSION['mfa_pending_remember'] = $remember ? '1' : '0';
             $_SESSION['mfa_pending_since'] = time();
             $_SESSION['mfa_failed_attempts'] = 0;
             unset($_SESSION[EntraSsoService::SESSION_SSO_PENDING]);
             return 'MFA_REQUIRED';
         }
 
-        if (!$this->sessionAuth->completeLoginForUserId($userId)) {
+        if (!$this->sessionAuth->completeLoginForUserId($userId, $remember)) {
             return 'LDAP-Anmeldung konnte nicht abgeschlossen werden.';
         }
 
@@ -290,6 +312,31 @@ final class AuthManager
         );
 
         return true;
+    }
+
+    private function auditLdapFailure(string $username, string $reason, ?int $userId = null): void
+    {
+        AuditLogger::instance()->log(
+            AuditLogger::CAT_SECURITY,
+            'ldap_login_failed',
+            'LDAP-Login fehlgeschlagen für: ' . $username,
+            $userId !== null ? 'user' : 'ip',
+            $userId,
+            ['reason' => $reason, 'username' => $username],
+            $reason === LdapAuthProvider::FAILURE_UNAVAILABLE ? 'error' : 'warning'
+        );
+    }
+
+    private function isLocalUserActive(int $userId): bool
+    {
+        try {
+            $db = Database::instance();
+            $status = $db->get_var("SELECT status FROM {$db->getPrefix()}users WHERE id = ? LIMIT 1", [$userId]);
+        } catch (\Throwable) {
+            return false;
+        }
+
+        return $status === 'active';
     }
 
     // ── MFA-Verifizierung ────────────────────────────────────────────────────

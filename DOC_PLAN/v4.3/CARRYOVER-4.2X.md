@@ -37,7 +37,7 @@ fehlt, braucht ein echtes Fremdsystem oder einen Schlüssel des Betreibers und i
 | AP-18.4 (Teil) | Sicherung ohne Fehler-Hook | Hook `cms_backup_failed` (W1.5, erledigt 14.12.2026); Alarm `backup.failed:*` mit W3 |
 | AP-15.2 (Teil), 42X-15 (Teil) | Cron-Fehlerisolierung: in 4.2.15 umgesetzt (07.12.2026); 4.3 ergänzt nur den Alarm | Hook `cms_cron_callback_failed` (W1.5, erledigt 14.12.2026); Alarm `cron.callback_failed:<hook>` mit W3 |
 | AP-20 (PERF-410-49) | WXR-Import läuft hinter nginx nach 60 s in 504 | W4.1 (erledigt 14.12.2026): Import in Schritten von 20 s, `cms-importer` 3.2.0 |
-| AP-20 INFO-4 | LDAP-Anmeldung ohne Anbindung an die Login-Seite | W4.5, beschlossen 14.12.2026 (D43-13) |
+| AP-20 INFO-4 | LDAP-Anmeldung ohne Anbindung an die Login-Seite | W4.5 (erledigt 14.12.2026): `/cms-login?method=ldap`, Knopf per Einstellung, gemeinsame Anmeldesperre |
 | AP-08 INFO-1 bis INFO-6 (ohne Restrisiken mit echtem Anbieter) | `livemode`, Webhook-Ziel beim Anlegen, Zahlung nach Storno, Erstattung, PDF-Umbruch, Monatsletzter | W4.2 bis W4.4, beschlossen 14.12.2026 (D43-14) |
 | AP-10 INFO-3 | kein Werkzeug zum Neuberechnen der Community-Zähler | W4.6 `community:recount` (erledigt 14.12.2026) |
 
@@ -63,7 +63,7 @@ fehlt, braucht ein echtes Fremdsystem oder einen Schlüssel des Betreibers und i
 | AP-17.5, 17.6 | erledigt: Rechtstext-Hinweis, Pflichtseiten auch im Wartungsmodus erreichbar; Kommentare gelöschter Konten werden anonymisiert (INFO-1); Einbettungen als Zwei-Klick-Platzhalter (INFO-4), Funktionsnutzung nur mit Einwilligung (INFO-6), Profilschalter mit Abgleich der Einstellungen (INFO-7); Rechtstexte mit Editor.js und Haken „Rechtstexte geprüft“ (alle 13.12.2026) | – | – |
 | AP-19.2–19.4 | erledigt 07.12.2026 | ein Lauf mit Anbieter-Antwort, die Anweisungen einschleust | KI-Anbieter-Attrappe |
 | AP-20 (PERF-410-49) | nachgestellt 13.12.2026: WXR-Import mit 5600 Einträgen läuft hinter nginx nach 60 s in 504; erledigt mit 4.3.0 W4.1 (14.12.2026): Schritte von 20 s, hinter nginx 2 Anfragen ohne 504, zweiter Lauf überspringt alle | – | – |
-| AP-20.2–20.5 | 20.4 erledigt ohne Befund (INFO-7) | 20.2 CSV mit Latin-1 und BOM, Dubletten, Wiederholbarkeit; 20.3 Feeds/Sitemap; gemeinsame Maske für Fremdtexte (INFO-3); LDAP-Anmeldung auf der Login-Seite (INFO-4): Entscheidung; viele hängende Webhooks | Testinstallation |
+| AP-20.2–20.5 | 20.4 erledigt ohne Befund (INFO-7) | 20.2 CSV mit Latin-1 und BOM, Dubletten, Wiederholbarkeit; 20.3 Feeds/Sitemap; gemeinsame Maske für Fremdtexte (INFO-3); LDAP-Anmeldung auf der Login-Seite (INFO-4): erledigt mit W4.5; viele hängende Webhooks | Testinstallation |
 | 42X-01 | erledigt im Core (4.2.11) | Theme-Patch `nachweise/42X-01-cms-phinit.patch` spielt der Betreiber selbst im Theme-Repository ein (Entscheidung 13.12.2026) | externes Theme |
 | 42X-04 | automatisch vorbereitet, drei Befunde behoben | Stichprobe mit NVDA und VoiceOver durch einen Menschen | NVDA/VoiceOver |
 | 42X-05 | erledigt (4.2.11) | – | – |

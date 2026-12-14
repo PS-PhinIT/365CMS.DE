@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: CMS-Loginseite
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
+> **Stand:** 2026-12-14 | **Version:** 4.3.0 | **Status:** Stable
 > **Route:** `/admin/cms-loginpage` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_cms_loginpage`
 
 ## English (summary)
@@ -109,6 +109,7 @@ Speichern (`cms_loginpage.saved`, Metadaten: geänderte Einstellungsnamen ohne W
 - **Passwort vergessen:** Antwort ist immer gleich formuliert („Falls ein Konto existiert …“) und künstlich verzögert (mind. 350 ms), damit keine Konten erraten werden können. Rate-Limits: 5 Anfragen bzw. 10 Reset-Versuche (5 je Token) in 15 Minuten.
 - Reset-Tokens liegen in `cms_password_resets` und sind einmalig verwendbar.
 - **Passkeys:** Der Button erscheint nur, wenn Passkeys technisch verfügbar sind (HTTPS, `SITE_URL`, OpenSSL) und `login_show_passkey` aktiv ist. Schlägt die Anmeldung im Browser fehl, erscheint seit 4.0.0 eine Inline-Meldung (`role="alert"`) unter dem Button statt eines `window.alert()`.
+- **Firmenkonto (LDAP, seit 4.3.0):** `/cms-login?method=ldap` zeigt statt des Passwortformulars die Anmeldung mit Firmenkonto (ohne Passkey und „Vergessen?“, mit Link zurück zum Login dieser Website). Den Knopf „Mit Firmenkonto anmelden“ im normalen Login steuert nicht diese Seite, sondern die Einstellung „Im öffentlichen Login anzeigen“ unter *Benutzer → Einstellungen → LDAP* ([../users-groups/AUTH-SETTINGS.md](../users-groups/AUTH-SETTINGS.md#anmeldung-mit-firmenkonto-seit-430)). Ohne eingerichtetes LDAP zeigt `?method=ldap` das normale Formular.
 - Fehlermeldungen beim Login sind generisch („Anmeldung fehlgeschlagen. Bitte Zugangsdaten prüfen.“).
 - Unangemeldete Zugriffe auf `/admin` leiten mit `?redirect=…&login_error=session_required` auf die Loginseite.
 

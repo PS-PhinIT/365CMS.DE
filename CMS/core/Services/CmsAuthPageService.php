@@ -68,6 +68,8 @@ final class CmsAuthPageService
         'privacy_page_id' => '0',
         'terms_page_id' => '0',
         'imprint_page_id' => '0',
+        // 4.3.0 (W4.5): Knopf „Mit Firmenkonto anmelden“ im öffentlichen Login (Benutzer → Einstellungen → LDAP).
+        'ldap_login_visible' => '0',
     ];
 
     private static ?self $instance = null;
@@ -585,6 +587,8 @@ final class CmsAuthPageService
             }
         }
 
+        $ldapLogin = $this->buildLdapLogin($pageType, $settings, $loginUrl, $loginRedirect);
+
         $registerEnabled = $this->isRegistrationEnabled($settings);
         $legalLinks = $this->resolveLegalLinks($settings);
         $passkeyErrorText = $this->resolveLoginErrorFallback('passkey');
@@ -597,6 +601,43 @@ final class CmsAuthPageService
 
         require $viewFile;
         exit;
+    }
+
+    /**
+     * 4.3.0 (W4.5): Anmeldung mit Firmenkonto (LDAP). Das Formular erscheint unter `/cms-login?method=ldap`, sobald LDAP
+     * eingerichtet ist; der Knopf im normalen Login nur mit der Einstellung `ldap_login_visible`.
+     *
+     * @param array<string, string> $settings
+     * @return array{available: bool, active: bool, show_button: bool, url: string, local_url: string, label: string}
+     */
+    public function buildLdapLogin(string $pageType, array $settings, string $loginUrl, string $loginRedirect): array
+    {
+        $ldapLogin = ['available' => false, 'active' => false, 'show_button' => false, 'url' => '', 'local_url' => '', 'label' => 'Mit Firmenkonto anmelden'];
+        if ($pageType !== 'login') {
+            return $ldapLogin;
+        }
+
+        try {
+            $available = \CMS\Auth\AuthManager::instance()->isLdapEnabled()
+                && \CMS\Auth\LDAP\LdapAuthProvider::instance()->isConfigured();
+        } catch (\Throwable) {
+            $available = false;
+        }
+        if (!$available) {
+            return $ldapLogin;
+        }
+
+        $redirectQuery = $loginRedirect !== '' ? 'redirect=' . rawurlencode($loginRedirect) : '';
+        $active = is_string($_GET['method'] ?? null) && $_GET['method'] === 'ldap';
+
+        return [
+            'available' => true,
+            'active' => $active,
+            'show_button' => !$active && ($settings['ldap_login_visible'] ?? '0') === '1',
+            'url' => $loginUrl . '?method=ldap' . ($redirectQuery !== '' ? '&' . $redirectQuery : ''),
+            'local_url' => $loginUrl . ($redirectQuery !== '' ? '?' . $redirectQuery : ''),
+            'label' => 'Mit Firmenkonto anmelden',
+        ];
     }
 
     private function resolveLoginErrorFallback(string $code): string

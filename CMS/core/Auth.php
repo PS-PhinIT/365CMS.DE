@@ -416,6 +416,86 @@ class Auth
     }
     
     /**
+     * 4.3.0 (W4.5): Anmeldung mit Firmenkonto (LDAP) am öffentlichen Login.
+     *
+     * Gleiche Bremsen wie {@see login()}: Der Versuch wird vor der Prüfung im IP-Limit „login“ eingetragen (gemeinsamer
+     * Zähler für Passwort und LDAP, sonst verdoppelte der zweite Weg die erlaubten Versuche), und die Verzögerung je Konto
+     * nutzt denselben Schlüssel wie der Passwort-Login. Als Fehlversuch zählen nur unbekannter Name und falsches Passwort;
+     * ein nicht erreichbares Verzeichnis sperrt niemanden aus.
+     */
+    public function loginViaLdap(string $username, string $password, bool $remember = false): bool|string
+    {
+        $security = Security::instance();
+        $authManager = \CMS\Auth\AuthManager::instance();
+        if (!$authManager->isLdapEnabled()) {
+            return \CMS\Auth\AuthManager::LDAP_NOT_CONFIGURED_MESSAGE;
+        }
+
+        $maxLoginAttempts = Services\LoginThrottleSettings::maxAttempts();
+        $loginLockout = Services\LoginThrottleSettings::lockoutSeconds();
+        $clientIp = $security->getClientIp();
+        $username = $this->normalizeLoginIdentifier($username);
+        Security::recordDbRateLimitAttempt($clientIp, 'login', $username);
+        if (!$security->checkDbRateLimit($clientIp, 'login', $maxLoginAttempts + 1, $loginLockout)) {
+            Security::releaseDbRateLimitAttempt($clientIp, 'login', $username);
+            AuditLogger::instance()->log(
+                AuditLogger::CAT_SECURITY,
+                'login_blocked',
+                'Brute-Force-Sperre für IP: ' . $clientIp,
+                'ip',
+                null,
+                ['ip' => $clientIp, 'method' => 'ldap'],
+                'warning'
+            );
+            $lockoutMinutes = max(1, (int) ceil($loginLockout / 60));
+            return 'Zu viele Login-Versuche. Bitte warten Sie ' . $lockoutMinutes . ($lockoutMinutes === 1 ? ' Minute.' : ' Minuten.');
+        }
+
+        $counts = false;
+        try {
+            if ($username === '' || $password === '') {
+                return 'Ungültige Anmeldedaten.';
+            }
+
+            $accountKey = $this->loginAccountKey($username);
+            $accountDelayMessage = $this->delayRepeatedAccountFailures($accountKey, $username);
+            if ($accountDelayMessage !== null) {
+                return $accountDelayMessage;
+            }
+
+            $result = $authManager->authenticateViaLdap($username, $password, $remember);
+            if ($result === true || $result === 'MFA_REQUIRED') {
+                $this->clearAccountLoginFailures($accountKey);
+            } elseif ($authManager->ldap()->lastFailure() === \CMS\Auth\LDAP\LdapAuthProvider::FAILURE_CREDENTIALS) {
+                $counts = true;
+                $this->recordAccountLoginFailure($accountKey);
+            }
+
+            return $result;
+        } finally {
+            if (!$counts) {
+                Security::releaseDbRateLimitAttempt($clientIp, 'login', $username);
+            }
+        }
+    }
+
+    /** Schlüssel der Kontoverzögerung: lokales Konto per Name oder E-Mail, sonst der eingegebene Name. */
+    private function loginAccountKey(string $loginIdentifier): string
+    {
+        try {
+            $db = Database::instance();
+            $id = $db->get_var(
+                "SELECT id FROM {$db->getPrefix()}users WHERE username = ? OR email = ? LIMIT 1",
+                [$loginIdentifier, $loginIdentifier]
+            );
+        } catch (\Throwable) {
+            $id = null;
+        }
+
+        return $id !== null && (int) $id > 0 ? 'uid:' . (int) $id : 'login:' . mb_strtolower($loginIdentifier, 'UTF-8');
+    }
+
+    /**
      * Login user
      */
     public function login(string $username, string $password, bool $remember = false): bool|string

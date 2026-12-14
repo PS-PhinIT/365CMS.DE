@@ -238,6 +238,27 @@ final class PublicRouter
             return;
         }
 
+        if ($action === 'ldap_login') {
+            // 4.3.0 (W4.5): Anmeldung mit Firmenkonto. Fehlschläge führen zurück auf die LDAP-Variante des Formulars.
+            $loginInput = $this->requestString($_POST['username'] ?? '', 254);
+            $password = $this->requestString($_POST['password'] ?? '', 4096, false);
+            $result = Auth::instance()->loginViaLdap($loginInput, $password, !empty($_POST['remember']));
+
+            if ($result === true) {
+                unset($_SESSION['auth_redirect_after_login']);
+                $this->redirectToSafeTarget($this->resolveAllowedRedirectParts($this->resolveSuccessfulLoginRedirect($redirectTarget)));
+            } elseif ($result === 'MFA_REQUIRED') {
+                $_SESSION['auth_redirect_after_login'] = $defaultPendingRedirect;
+                $this->router->redirect($this->getLocalizedPublicPath('/mfa-challenge'));
+            } else {
+                $_SESSION['error'] = (string) $result;
+                $this->setAuthFormOldValues('login', ['username' => $loginInput]);
+                $ldapPath = $loginPagePath . (str_contains($loginPagePath, '?') ? '&' : '?') . 'method=ldap';
+                $this->router->redirect($this->appendLoginErrorCode($ldapPath, 'invalid'));
+            }
+            return;
+        }
+
         $loginInput = $this->requestString($_POST['username'] ?? $_POST['email'] ?? '', 254);
         $password = $this->requestString($_POST['password'] ?? '', 4096, false);
         $result = Auth::instance()->login($loginInput, $password, !empty($_POST['remember']));

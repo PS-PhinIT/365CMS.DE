@@ -1,18 +1,19 @@
 # 365CMS Projektdokumentation | Admin: Benutzer- & Auth-Einstellungen
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
+> **Stand:** 2026-12-14 | **Version:** 4.3.0 | **Status:** Stable
 > **Route:** `/admin/user-settings` | **Capability:** `manage_users` | **CSRF-Aktion:** `admin_user_settings`
 
 ## English (summary)
 
 `/admin/user-settings` (`CMS/admin/user-settings.php` → `CMS/admin/modules/users/UserSettingsModule.php` → `CMS/admin/views/users/settings.php`) controls registration and shows the technical state of all authentication providers.
 
-- Database settings: `registration_enabled`, `member_registration_enabled`, `member_email_verification`, `member_default_role`.
+- Database settings: `registration_enabled`, `member_registration_enabled`, `member_email_verification`, `member_default_role`, `ldap_login_visible` (since 4.3.0).
 - Since 4.0.0, `member_email_verification` is enforced: new registrations get the status `unverified` and a confirmation link (`/cms-verify-email`, valid for 48 hours, single use). The link opens a page with the button **E-Mail-Adresse bestätigen**; only pressing it (POST) confirms the address, so mail filters that fetch links cannot confirm it. They can sign in only after confirming. A completed password reset also confirms the address.
 - Since 4.0.0, registering with an e-mail address that already has an account shows the same success message as a new registration; the owner of the address gets a notice instead (at most 3 per address and hour). Username conflicts are still reported. Full protection requires `member_email_verification`.
 - Since 4.0.0, failed logins are also counted per account (independent of the IP): after 5 failures within 15 minutes each further attempt is delayed by 1, 2, 4, 8, 16 and at most 30 seconds.
 - Read-only status: effective login protection and password policy (both set under *Settings → Security*, see [../security/LOGIN-THRESHOLDS.md](../security/LOGIN-THRESHOLDS.md)), session lifetimes, providers (password, TOTP, backup codes, passkeys/WebAuthn, LDAP), JWT.
 - Action `sync_ldap` imports up to 250 directory users.
+- Since 4.3.0, LDAP users sign in at `/cms-login?method=ldap` (action `ldap_login`); `ldap_login_visible` adds the button „Mit Firmenkonto anmelden“ to the regular login. Failures count towards the same per-IP limit and per-account delay as password logins; an unreachable directory does not count and aborts after `LDAP_TIMEOUT`.
 - LDAP and JWT credentials are constants in `CMS/config/app.php`; SMTP credentials are stored encrypted via `/admin/mail-settings`.
 
 ## Deutsch
@@ -95,6 +96,22 @@ define('LDAP_TIMEOUT', 5);
 ```
 
 `LDAP_USE_TLS` wertet eine `ldap://`-Verbindung per StartTLS auf, `LDAP_USE_SSL` verbindet über `ldaps://` (dann ohne zusätzliches StartTLS, Port meist 636). Das Serverzertifikat prüft die LDAP-Bibliothek des Systems gegen die dort hinterlegten Zertifizierungsstellen (`TLS_CACERT` in `ldap.conf`) und gegen den Hostnamen aus `LDAP_HOST`; ein nicht vertrauenswürdiges oder unpassendes Zertifikat beendet die Verbindung vor jeder Anmeldung. Sind beide Schalter aus, laufen Dienstkonto- und Benutzerpasswörter unverschlüsselt. Antwortet der Server nicht, brechen Verbindungstest und Erstsynchronisierung nach `LDAP_TIMEOUT` Sekunden mit einer Fehlermeldung ab, statt den Admin-Request festzuhalten. Seit 4.2.20 ist die Konfiguration an die gebündelte LdapRecord 3 angepasst (`LDAP_USE_SSL` wird zu `use_tls`/ldaps, `LDAP_USE_TLS` zu `use_starttls`), und das Zeitlimit gilt auch für StartTLS, Bind und Suche.
+
+#### Anmeldung mit Firmenkonto (seit 4.3.0)
+
+Ist LDAP eingerichtet (`LDAP_HOST`, `LDAP_BASE_DN`, PHP-Erweiterung `ldap`), melden sich Verzeichnisbenutzer am öffentlichen Login an:
+
+| Einstellung „Im öffentlichen Login anzeigen“ (`ldap_login_visible`) | Wirkung |
+|---|---|
+| aus (Standard) | Kein Hinweis im Login. Das Formular ist nur unter `/cms-login?method=ldap` erreichbar, etwa als Link im Intranet. |
+| an | `/cms-login` zeigt unter den anderen Anmeldewegen den Knopf **„Mit Firmenkonto anmelden“**, der auf `/cms-login?method=ldap` führt (ein Weiterleitungsziel `redirect` wird mitgenommen). |
+
+Das Formular sendet `action=ldap_login` an `/cms-login`. Gesucht wird mit `LDAP_FILTER` (ohne Filter nach `sAMAccountName`, `uid` oder `mail`, Sonderzeichen nach RFC 4515 maskiert), danach bindet das CMS mit dem DN und dem eingegebenen Passwort. Ein leeres Passwort wird abgewiesen, bevor eine Anfrage an den Server geht (sonst wäre es ein anonymer Bind). Beim ersten Anmelden entsteht das lokale Konto mit `LDAP_DEFAULT_ROLE`; die Zuordnung zu bestehenden Konten folgt denselben Regeln wie die Erstsynchronisierung (siehe unten).
+
+- **Anmeldesperre:** Unbekannter Name und falsches Passwort zählen im selben IP-Limit wie der Passwort-Login (Aktion `login`, Grenzen unter *Einstellungen → Sicherheit*) und in derselben Verzögerung je Konto (`uid:<ID>` des lokalen Kontos, sonst der eingegebene Name). Wechseln zwischen Passwort und Firmenkonto verdoppelt die erlaubten Versuche also nicht. Ist die Sperre erreicht, prüft das CMS auch richtige Zugangsdaten nicht mehr (Audit `login_blocked` mit `method: ldap`).
+- **Server nicht erreichbar:** Antwortet der Server nicht, scheitert der Bind des Dienstkontos oder bricht die Verbindung ab, meldet das Formular „Der Anmeldedienst Ihres Unternehmens ist gerade nicht erreichbar“. Das zählt nicht als Fehlversuch, damit ein Ausfall des Verzeichnisses niemanden aussperrt. Die Wartezeit begrenzt `LDAP_TIMEOUT` (gemessen mit einem Server, der die Verbindung annimmt und nie antwortet: Antwort nach 2,0 s bei `LDAP_TIMEOUT` 2).
+- **Lokales Konto:** Ein deaktiviertes Konto bleibt gesperrt („Ihr Konto ist deaktiviert.“), auch mit gültigem Verzeichnispasswort. Gehört die Adresse des Verzeichniseintrags zu einem Konto mit erweiterten Rechten oder einer anderen Verzeichniszuordnung, wird nichts verknüpft („…keinem Benutzerkonto dieser Website zugeordnet…“). Die Einstellung „Lokale Anmeldung“ (Entra ID) gilt auch hier. Mit aktiver Zwei-Faktor-Anmeldung folgt die Abfrage unter `/mfa-challenge` wie beim Passwort-Login. Das Höchstalter der Passwort-Richtlinie gilt nicht, das Passwort liegt im Verzeichnis.
+- **Audit:** `ldap_login_success`; `ldap_login_failed` mit `reason` `credentials`, `unavailable` (Schwere `error`), `sync` oder `inactive`.
 
 Der Button **„LDAP-Erstsynchronisierung“** (`action=sync_ldap`) legt bis zu **250** Verzeichnisbenutzer mit `LDAP_DEFAULT_ROLE` an. Ein bestehendes lokales Konto wird einem Verzeichniseintrag über den gespeicherten DN zugeordnet, über die E-Mail-Adresse nur dann, wenn es noch keinem anderen DN zugeordnet ist und keine Rolle mit erweiterten Rechten (`admin`, `editor`, `author`, `moderator`) hat; andere Treffer werden übersprungen und im Kanal `ldap` protokolliert. Das Ergebnis wird im Audit-Log (`user_settings.ldap.sync`) protokolliert. Der Button ist deaktiviert, solange LDAP nicht vollständig konfiguriert ist.
 

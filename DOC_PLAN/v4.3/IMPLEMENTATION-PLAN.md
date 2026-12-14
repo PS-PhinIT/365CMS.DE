@@ -1,6 +1,6 @@
 # 365CMS 4.3: Umsetzungsplan
 
-> **Stand:** 2026-12-14 | **Reihenfolge:** W0 → W1 → (W2 ∥ W3 ∥ W4) → W5 | **Status:** in Umsetzung in PR #213 (W0, W1, W2, W3, W4.1, W4.2, W4.3, W4.4, W4.6 erledigt)
+> **Stand:** 2026-12-14 | **Reihenfolge:** W0 → W1 → (W2 ∥ W3 ∥ W4) → W5 | **Status:** in Umsetzung in PR #213 (W0, W1, W2, W3, W4 erledigt)
 
 Alle Arbeitspakete werden in PR #213 umgesetzt, je Paket mit Code, Tests und Doku (`DOC/`), und sind zusammen
 **Version 4.3.0** (ein Changelog-Abschnitt). Erst 4.3.1 und folgende sind Fehlerbehebungen zu 4.3.0
@@ -65,7 +65,7 @@ Fehlalarm-Serie.
 | W4.2 | Zahlungen: `livemode`-Prüfung und getrennte Geheimnisse (INFO-1), Erstattung nur aktuelle Periode (INFO-4), Monatsletzter (INFO-6), PDF-Umbruch (INFO-5); `BillingCycle` in Ortszeit, `livemode` passend zum Modus, Erstattung nur bei fehlender neuerer Zahlung, `overflow-wrap: anywhere` im Rechnungs-PDF; **erledigt 14.12.2026** | M | – |
 | W4.3 | Zahlung nach Storno: Admin-Hinweis und Alarm `payment.after_cancel` (INFO-3); Bestätigen entwarnt; **erledigt 14.12.2026** | S | W3.1 |
 | W4.4 | Webhook-Ziel beim Anlegen prüfen wie bei der Zustellung (INFO-2); `WebhookService::checkTarget()` löst den Host auf, auch beim Ändern der URL; **erledigt 14.12.2026** | S | – |
-| W4.5 | LDAP-Anmeldung an `/cms-login`, Einstellung „Im öffentlichen Login anzeigen“ (aus: nur `/cms-login?method=ldap`), Anmeldesperre, Zeitlimit, Audit; Test mit OpenLDAP | M | – |
+| W4.5 | LDAP-Anmeldung an `/cms-login`, Einstellung „Im öffentlichen Login anzeigen“ (aus: nur `/cms-login?method=ldap`), Anmeldesperre, Zeitlimit, Audit; Test mit OpenLDAP; `Auth::loginViaLdap()` im IP-Limit `login` und mit der Kontoverzögerung des Passwort-Logins, nur falsche Zugangsdaten zählen, nicht erreichbarer Server nach `LDAP_TIMEOUT` (gemessen 2,0 s bei 2 s); Einstellung `ldap_login_visible`; Suite `ldap-login` gegen `osixia/openldap` (auch in CI); **erledigt 14.12.2026** | M | – |
 | W4.6 | Konsolenbefehl `community:recount` mit Sperre und `--dry-run` (AP-10 INFO-3); Transaktion je Thema, Forum und 100 Mitglieder unter den Sperren der Schreibpfade, `--forum`; dabei gefunden: Löschen eines Beitrags ließ Lösung und `has_attachments` stehen (jetzt über `CounterBook`), eine Antwort im wartenden Thema zählte beim Autor sofort und bei der Freigabe erneut; **erledigt 14.12.2026** | S | W2.0, W1.1 |
 
 **Gate W4:** je Paket die Abnahme aus der Spalte Inhalt; LDAP mit echtem OpenLDAP, Zahlungen mit Anbieter-Attrappe.

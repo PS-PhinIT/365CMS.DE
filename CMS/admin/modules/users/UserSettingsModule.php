@@ -22,6 +22,7 @@ class UserSettingsModule
         'member_registration_enabled',
         'member_email_verification',
         'member_default_role',
+        'ldap_login_visible',
     ];
 
     public function __construct()
@@ -54,6 +55,8 @@ class UserSettingsModule
                 'member_registration_enabled' => ($settings['member_registration_enabled'] ?? '1') === '1',
                 'member_email_verification' => ($settings['member_email_verification'] ?? '0') === '1',
                 'member_default_role' => $this->userService->resolveRegistrationRole((string)($settings['member_default_role'] ?? 'member')),
+                // 4.3.0 (W4.5): Knopf „Mit Firmenkonto anmelden“ im öffentlichen Login; aus = nur /cms-login?method=ldap.
+                'ldap_login_visible' => ($settings['ldap_login_visible'] ?? '0') === '1',
             ],
             'roles' => $this->getAvailableRoles(),
             'stats' => $this->getAuthStats(),
@@ -104,6 +107,7 @@ class UserSettingsModule
                 'member_registration_enabled' => !empty($post['member_registration_enabled']) ? '1' : '0',
                 'member_email_verification' => !empty($post['member_email_verification']) ? '1' : '0',
                 'member_default_role' => $this->userService->resolveRegistrationRole((string)($post['member_default_role'] ?? 'member')),
+                'ldap_login_visible' => !empty($post['ldap_login_visible']) ? '1' : '0',
             ];
 
             foreach ($values as $key => $value) {
@@ -121,6 +125,7 @@ class UserSettingsModule
                     'member_registration_enabled' => $values['member_registration_enabled'],
                     'member_email_verification' => $values['member_email_verification'],
                     'member_default_role' => $values['member_default_role'],
+                    'ldap_login_visible' => $values['ldap_login_visible'],
                 ],
                 'info'
             );
