@@ -135,6 +135,9 @@ final class Application
             'user:reset-password' => new Commands\UserResetPasswordCommand(),
             'user:unlock' => new Commands\UserUnlockCommand(),
             'user:mfa-reset' => new Commands\UserMfaResetCommand(),
+            'alerts:list' => new Commands\AlertsListCommand(),
+            'alerts:test' => new Commands\AlertsTestCommand(),
+            'alerts:ack' => new Commands\AlertsAckCommand(),
             'alerts:check' => new Commands\AlertsCheckCommand(),
         ];
     }

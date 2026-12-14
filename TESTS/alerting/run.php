@@ -1,8 +1,9 @@
 <?php
 /**
- * Tests der Alarmierung (4.3.0, W3.1 bis W3.5): `CMS\Services\Alerts\AlertService` mit Entprellung, Mail-Budget,
+ * Tests der Alarmierung (4.3.0, W3.1 bis W3.6): `CMS\Services\Alerts\AlertService` mit Entprellung, Mail-Budget,
  * Rekursionsschutz, Redaktion, Hooks und `alert_state`; Kanäle (W3.2); Quellen mit Ereignis und Sicherheits-Scan (W3.3);
- * Prüfer und `alerts:check` (W3.4); Seite *Monitoring → Alarme* über `AlertAdmin` (W3.5).
+ * Prüfer und `alerts:check` (W3.4); Seite *Monitoring → Alarme* über `AlertAdmin` (W3.5);
+ * `alerts:list`, `alerts:test`, `alerts:ack` (W3.6).
  *
  * Ohne Datenbank laufen die Prüfungen von Schlüssel, Quelle, Schwere und Einstellungen sowie die Quelltextprüfungen;
  * alle Abläufe von `raise()` laufen gegen MariaDB/MySQL (`CMS_TEST_DB_HOST`, `CMS_TEST_DB_USER`, `CMS_TEST_DB_PASS`),
@@ -1670,6 +1671,71 @@ T::run('Alarm-Seite: Übersicht, Bestätigen, Testalarm, Recht', static function
     $none = new AlertAdmin($fresh->service, new AlertSettings(null, []), static fn (): bool => true, static fn (): ?int => null, fn (): int => $f->time);
     T::same([false, []], [$none->overview()['available'], $none->overview()['alerts']], 'ohne alert_state: nicht verfügbar');
     T::same(['success' => false, 'error' => 'Alarme sind erst nach dem Datenbank-Update auf v28 verfügbar.'], $none->sendTest(['test_severity' => 'warning']), 'Testalarm ohne alert_state');
+});
+
+T::run('Konsole alerts:list, alerts:test, alerts:ack', static function (): void {
+    $db = alertDatabase();
+    $f = new AlertFixture($db);
+    $run = static function (CMS\Cli\Command $command, array $argv): array {
+        $out = fopen('php://memory', 'w+');
+        try {
+            $result = $command->execute(CMS\Cli\Input::parse($argv, static fn (): array => $command->options()), new CMS\Cli\Output(CMS\Cli\Output::QUIET, $out, $out));
+        } catch (CMS\Cli\UsageException $e) {
+            return [2, $e->getMessage(), []];
+        }
+
+        return [$result->exitCode(), $result->code !== '' ? $result->code : $result->message, $result->data];
+    };
+    $service = static fn (): AlertService => $f->service;
+    $list = new CMS\Cli\Commands\AlertsListCommand($service);
+    $test = new CMS\Cli\Commands\AlertsTestCommand($service);
+    $ack = new CMS\Cli\Commands\AlertsAckCommand($service);
+    T::same([false, true, true], [$list->writes(), $test->writes(), $ack->writes()], 'list liest, test und ack schreiben');
+    foreach (['alerts:list', 'alerts:test', 'alerts:ack'] as $name) {
+        T::check(array_key_exists($name, CMS\Cli\Application::coreCommands()), $name . ' ist ein Core-Befehl');
+    }
+
+    T::same([0, 'Keine Alarme.', ['count' => 0, 'alerts' => []]], $run($list, ['alerts:list']), 'leer');
+    $f->raise('cron.failed:daily', 'error');
+    $f->minutes(1);
+    $f->raise('backup.stale', 'warning', 'backup');
+    $f->raise('offsite.failed', 'error', 'offsite');
+    $f->service->resolve('offsite.failed', 'ok');
+    [$exit, $message, $data] = $run($list, ['alerts:list']);
+    T::same([0, '3 Alarm(e), zuerst: cron.failed:daily (error).', ['cron.failed:daily', 'backup.stale', 'offsite.failed']], [$exit, $message, array_column($data['alerts'], 'alert')], 'wie die Seite: offene, dann unbestätigte entwarnte Fehler');
+    T::same(CMS\Cli\Commands\AlertsListCommand::FIELDS, array_keys($data['alerts'][0]), 'feste Felder, ohne Kontext und Bestätiger');
+    T::same(['cron.failed:daily', 'backup.stale'], array_column($run($list, ['alerts:list', '--open'])[2]['alerts'], 'alert'), '--open: nur offene');
+    T::same(['backup.stale'], array_column($run($list, ['alerts:list', '--source=backup'])[2]['alerts'], 'alert'), '--source');
+    T::same(['cron.failed:daily'], array_column($run($list, ['alerts:list', '--limit=1'])[2]['alerts'], 'alert'), '--limit');
+    T::same(2, $run($list, ['alerts:list', '--source=chat'])[0], 'unbekannte Quelle: Exit 2');
+    T::same([2, 2, 0], [$run($list, ['alerts:list', '--limit=0'])[0], $run($list, ['alerts:list', '--limit=501'])[0], $run($list, ['alerts:list', '--limit=500'])[0]], '--limit 1 bis 500');
+    T::same(0, $run($list, ['alerts:list', '--source=plugin:shop'])[0], 'Plugin-Quelle erlaubt');
+
+    T::same(2, $run($ack, ['alerts:ack', 'Kaputt'])[0], 'ack: ungültiger Schlüssel → Exit 2');
+    T::same([1, 'not_found'], array_slice($run($ack, ['alerts:ack', 'disk.low']), 0, 2), 'ack: unbekannt → Exit 1');
+    T::same([0, 'Alarm bestätigt: offsite.failed.'], array_slice($run($ack, ['alerts:ack', 'offsite.failed']), 0, 2), 'ack: entwarnter Fehler');
+    T::same([null, false], [$f->row('offsite.failed')->acknowledged_by, $f->row('offsite.failed')->acknowledged_at === null], 'Konsole: ohne Konto bestätigt');
+    T::same([1, 'not_found'], array_slice($run($ack, ['alerts:ack', 'offsite.failed']), 0, 2), 'ack: zweites Mal → Exit 1');
+
+    T::same(2, $run($test, ['alerts:test', '--severity=loud'])[0], 'test: ungültige Schwere → Exit 2');
+    T::same(2, $run($test, ['alerts:test', '--channel=sms'])[0], 'test: unbekannter Kanal → Exit 2');
+    $before = count($f->mail->deliveries);
+    [$exit, $message, $data] = $run($test, ['alerts:test']);
+    T::same([0, 'Testalarm (warning) zugestellt über: admin_notice, webhook, mail; entwarnt.', ['admin_notice', 'webhook', 'mail']], [$exit, $message, $data['channels']], 'test: alle Kanäle, Standard warning');
+    T::same('{"origin":"cli"}', $f->row('system.test')->context_json, 'Herkunft cli');
+    [$exit, $message, $data] = $run($test, ['alerts:test', '--channel=mail, admin,mail', '--severity=critical']);
+    T::same([0, ['admin_notice', 'mail'], 'critical'], [$exit, $data['channels'], $data['severity']], 'test: nur admin und mail, doppelt einmal');
+    T::same(['raised:system.test', 'raised:system.test', 'resolved:system.test'], array_slice($f->mail->keys(), $before), 'Mails: warning ohne, critical mit Entwarnung');
+    T::same(['raised:system.test'], array_values(array_filter($f->webhook->keys(), static fn (string $key): bool => str_ends_with($key, 'system.test'))), 'Webhook nur beim ersten Test');
+    $quiet = new AlertFixture(alertDatabase(), [], [new RecordingChannel('webhook', 'ok', 'critical', false), new RecordingChannel('mail', 'ok', 'warning')]);
+    [$exit, $code, $data] = $run(new CMS\Cli\Commands\AlertsTestCommand(static fn (): AlertService => $quiet->service), ['alerts:test', '--channel=webhook']);
+    T::same([1, 'not_delivered', []], [$exit, $code, $data['channels']], 'test: Kanal will die Schwere nicht → Exit 1');
+
+    $fresh = new AlertFixture(MariaDbTestDatabase::create('+00:00'));
+    $none = static fn (): AlertService => $fresh->service;
+    foreach ([[new CMS\Cli\Commands\AlertsListCommand($none), ['alerts:list']], [new CMS\Cli\Commands\AlertsTestCommand($none), ['alerts:test']], [new CMS\Cli\Commands\AlertsAckCommand($none), ['alerts:ack', 'disk.low']]] as [$command, $argv]) {
+        T::same([3, 'schema_pending'], array_slice($run($command, $argv), 0, 2), $argv[0] . ' vor v28: Exit 3');
+    }
 });
 
 T::finish();

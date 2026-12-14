@@ -1,6 +1,6 @@
 # 365CMS 4.3: Umsetzungsplan
 
-> **Stand:** 2026-12-14 | **Reihenfolge:** W0 → W1 → (W2 ∥ W3 ∥ W4) → W5 | **Status:** in Umsetzung in PR #213 (W0, W1, W2, W3.0 bis W3.5 erledigt)
+> **Stand:** 2026-12-14 | **Reihenfolge:** W0 → W1 → (W2 ∥ W3 ∥ W4) → W5 | **Status:** in Umsetzung in PR #213 (W0, W1, W2, W3.0 bis W3.6 erledigt)
 
 Alle Arbeitspakete werden in PR #213 umgesetzt, je Paket mit Code, Tests und Doku (`DOC/`), und sind zusammen
 **Version 4.3.0** (ein Changelog-Abschnitt). Erst 4.3.1 und folgende sind Fehlerbehebungen zu 4.3.0
@@ -51,7 +51,7 @@ Cron-Verhalten unverändert bis auf die nachgezogenen Sperren.
 | W3.3 | Quellen mit Ereignis: Cron, Sicherung, Offsite, Update, Schema, Webhook, Sicherheits-Scan (Umstellung `SecurityAlertService`); `Alerts/Sources/EventSources`, neue Hooks für die Entwarnungen; **erledigt 14.12.2026** | M | W3.1, W1.5 |
 | W3.4 | Prüfer: `cron.stale`, `backup.stale`, `mail.queue_stale`, `mail.queue_poisoned`, `disk.low`, `schema.pending`; stündlich und `alerts:check`; Schonfrist 24 h nach v28; **erledigt 14.12.2026** | M | W3.1 |
 | W3.5 | Admin *Monitoring → Alarme*: Einstellungen, offene Alarme, Bestätigen, Testalarm; Recht `manage_alerts`; **erledigt 14.12.2026** | M | W3.2 |
-| W3.6 | Konsolenbefehle `alerts:*` | S | W2.0, W3.1 |
+| W3.6 | Konsolenbefehle `alerts:*` (`alerts:list`, `alerts:test`, `alerts:ack`; `alerts:check` mit W3.4); **erledigt 14.12.2026** | S | W2.0, W3.1 |
 | W3.7 | Plugin-Alarmtypen: Plugins melden eigene Typen an (Schlüssel, Bezeichnung, Standard-Schwere, Schwellen); Einstellung unter *Monitoring → Alarme* wie Core-Quellen (D43-09) | M | W3.5 |
 
 **Gate W3:** Alarm-Fälle grün inklusive Redaktion; eine Woche Probebetrieb auf einer Testinstallation ohne

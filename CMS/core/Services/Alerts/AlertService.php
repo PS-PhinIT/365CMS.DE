@@ -104,6 +104,19 @@ final class AlertService
     }
 
     /**
+     * Kopie, die nur über die genannten Kanäle zustellt (gleiche Datenbank, Einstellungen, Uhr und Audit), etwa für
+     * `alerts:test --channel=`.
+     *
+     * @param list<string> $names Kanalnamen wie {@see AlertChannel::name()}
+     */
+    public function onlyChannels(array $names): self
+    {
+        $channels = array_values(array_filter($this->channels, static fn (AlertChannel $channel): bool => in_array($channel->name(), $names, true)));
+
+        return new self($this->db, $this->settings, $channels, $this->clock, $this->audit);
+    }
+
+    /**
      * Kanäle des Cores in fester Reihenfolge: Admin-Hinweis, Webhook, Mail.
      *
      * @return list<AlertChannel>

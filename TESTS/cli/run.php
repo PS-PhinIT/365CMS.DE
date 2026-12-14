@@ -1518,6 +1518,41 @@ PHP);
     T::check(str_contains($broken['stderr'], 'Hinweis: Der Filter cms_cli_commands ist abgebrochen (RuntimeException)'), 'Hinweis auf den abgebrochenen Filter', $broken['stderr']);
 });
 
+T::run('W3.6: alerts:* gegen MariaDB (eigener Prozess je Aufruf, Audit)', static function (): void {
+    $site = cliSite('w36');
+    if ($site === null) {
+        return;
+    }
+    ['pdo' => $pdo, 'cli' => $cli] = $site;
+    $audits = static fn (string $action): int => (int) $pdo->query('SELECT COUNT(*) FROM cms_audit_log WHERE action = ' . $pdo->quote($action))->fetchColumn();
+
+    $test = $cli('alerts:test', '--severity=error', '--channel=admin', '--json');
+    T::same([0, ['admin_notice'], 'error'], [$test['code'], $test['json']['data']['channels'] ?? null, $test['json']['data']['severity'] ?? null], 'alerts:test --channel=admin: nur der Admin-Hinweis', $test['stdout'] . $test['stderr']);
+    $row = $pdo->query("SELECT severity, last_channels, resolved_at IS NOT NULL AS resolved FROM cms_alert_state WHERE alert_key = 'system.test'")->fetch(PDO::FETCH_ASSOC) ?: [];
+    T::same(['error', 'admin_notice', 1], [$row['severity'] ?? null, $row['last_channels'] ?? null, (int) ($row['resolved'] ?? 0)], 'system.test in alert_state, sofort entwarnt');
+    T::same(1, $audits('cli.alerts:test'), 'Audit cli.alerts:test');
+
+    $list = $cli('alerts:list', '--json');
+    T::same([0, ['system.test']], [$list['code'], array_column($list['json']['data']['alerts'] ?? [], 'alert')], 'alerts:list: entwarnter Fehler wartet auf Bestätigung', $list['stdout'] . $list['stderr']);
+    T::same(0, $cli('alerts:list', '--open', '--json')['json']['data']['count'] ?? null, 'alerts:list --open: keiner offen');
+    T::same(0, $audits('cli.alerts:list'), 'alerts:list liest nur (kein Audit)');
+    $text = $cli('alerts:list');
+    T::check($text['code'] === 0 && str_contains($text['stdout'], '1 Alarm(e), zuerst: system.test (error).'), 'Textausgabe', $text['stdout']);
+
+    $ack = $cli('alerts:ack', 'system.test', '--json');
+    T::same([0, 'Alarm bestätigt: system.test.'], [$ack['code'], $ack['json']['message'] ?? null], 'alerts:ack', $ack['stdout'] . $ack['stderr']);
+    T::same(null, $pdo->query("SELECT acknowledged_by FROM cms_alert_state WHERE alert_key = 'system.test'")->fetchColumn(), 'ohne Konto bestätigt');
+    T::same(1, $audits('cli.alerts:ack'), 'Audit cli.alerts:ack');
+    T::same(0, $cli('alerts:list', '--json')['json']['data']['count'] ?? null, 'danach leer');
+    $again = $cli('alerts:ack', 'system.test', '--json');
+    T::same([1, 'not_found'], [$again['code'], $again['json']['errors'][0]['code'] ?? null], 'zweites Mal: Exit 1, not_found');
+    $bad = $cli('alerts:ack', 'Kaputt!', '--json');
+    T::same(2, $bad['code'], 'ungültiger Schlüssel: Exit 2');
+
+    $check = $cli('alerts:check', '--json');
+    T::same(['cron.stale', 'backup.stale', 'mail.queue_stale', 'mail.queue_poisoned', 'disk.low', 'schema.pending'], array_keys($check['json']['data']['checks'] ?? []), 'alerts:check: alle sechs Prüfer', $check['stdout'] . $check['stderr']);
+});
+
 T::run('Quelltext: SAPI-Sperre, Webserver-Regeln, Plugins, Konfiguration', static function (): void {
     $repo = dirname(__DIR__, 2);
     $cli = (string) file_get_contents($repo . '/CMS/cli.php');

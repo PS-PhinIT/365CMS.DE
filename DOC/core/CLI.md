@@ -279,7 +279,12 @@ Dienste, die ein Befehl aufruft, schreiben ihre eigenen Audit-Einträge weiter (
 
 | Befehl | Art | Optionen | Wirkung |
 |---|---|---|---|
+| `alerts:list` | L | `--open`, `--source=<quelle>`, `--limit=1..500` | Alarme wie auf *Monitoring → Alarme*: offene und entwarnte `error`/`critical`, die noch niemand bestätigt hat; offene zuerst, dann nach Schwere (Standard höchstens 100). `--open` nur offene, `--source` nur eine Quelle (`cron`, `backup`, `offsite`, `update`, `schema`, `mail_queue`, `security`, `webhook`, `system`, `payment` oder `plugin:<slug>`). `data.alerts` je Alarm: `alert` (Schlüssel; der JSON-Rahmen redigiert Felder mit „key“ im Namen), `source`, `severity`, `title`, `message`, `first_raised_at`, `last_raised_at`, `occurrences`, `suppressed_count`, `last_sent_at`, `resolved_at`, `acknowledged_at` (UTC); Kontext und bestätigendes Konto gibt der Befehl nicht aus |
+| `alerts:test` | S | `--severity=info\|warning\|error\|critical`, `--channel=admin,webhook,mail` | Testalarm `system.test` wie die Schaltfläche der Seite (Standard `warning`, alle Kanäle): neue Phase, sofort entwarnt; Mindestschwere je Kanal und Mail-Budget gelten, bei `error`/`critical` folgt eine Entwarnungsmail. `--channel` beschränkt auf die genannten Kanäle. Meldung und `data.channels` nennen die Kanäle, die zugestellt haben; keiner: Exit 1 (`not_delivered`) |
+| `alerts:ack` | S | `<schlüssel>` | bestätigt einen Alarm wie *Bestätigen* auf der Seite (offen, oder entwarnt mit `error`/`critical`); der Admin-Hinweis endet. Ohne Konto (`acknowledged_by` leer), der Audit-Eintrag `cli.alerts:ack` nennt den Betriebssystem-Benutzer. Unbekannt oder schon bestätigt: Exit 1 (`not_found`); ungültiger Schlüssel: Exit 2 |
 | `alerts:check` | S | – | die [Prüfer](../admin/system-settings/MONITORING.md#prüfer) sofort laufen lassen wie der stündliche Cron (`cron.stale`, `backup.stale`, `mail.queue_stale`, `mail.queue_poisoned`, `disk.low`, `schema.pending`); gemeldete Zustände gehen wie dort über den `AlertService` und seine Entprellung. Meldung `Gemeldet: <schlüssel>, …` oder `Keine Auffälligkeiten.` Vor dem Datenbank-Update auf v28: Exit 3 (`schema_pending`). Scheitert ein Prüfer: Exit 1 (`check_failed`), die übrigen laufen trotzdem. `data`: `checks` (Ergebnis je Schlüssel: `raised`, `resolved`, `skipped`, `waiting` oder `failed`), `raised` |
+
+Alle Befehle `alerts:*` enden vor dem Datenbank-Update auf Schema v28 (ohne Tabelle `alert_state`) mit Exit 3 (`schema_pending`).
 
 ### Einen Befehl schreiben
 

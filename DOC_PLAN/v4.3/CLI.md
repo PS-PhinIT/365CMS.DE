@@ -151,7 +151,7 @@ Zeile von STDIN; im Terminal ohne Echo mit Wiederholung. Ein leerer Wert ist ein
 
 | Befehl | Art | Optionen | Dienst | Welle |
 |---|---|---|---|---|
-| `alerts:list` | L | `--open`, `--source=` | `alert_state` | W3 |
+| `alerts:list` | L | `--open`, `--source=`, `--limit=` | `alert_state` wie *Monitoring → Alarme* (umgesetzt W3.6; Feld `alert` statt `alert_key`, weil der JSON-Rahmen Felder mit „key“ redigiert) | W3 |
 | `alerts:test` | S | `--channel=mail\|webhook\|admin`, `--severity=` | Testalarm `system.test` über die gewählten Kanäle | W3 |
 | `alerts:ack` | S | `<schlüssel>` | bestätigt einen offenen Alarm | W3 |
 | `alerts:check` | S | – | führt die Zustandsprüfer aus (Backup-Alter, Warteschlangen-Alter, Cron-Ausfall); läuft sonst stündlich im Cron | W3 |
