@@ -1914,6 +1914,35 @@ T::run('Alarm-Seite: Plugin-Alarmtypen', static function (): void {
     T::same(['success' => false, 'error' => 'Plugin-Alarmtypen konnten nicht gespeichert werden. Bitte Logs prüfen.'], $broken->savePluginTypes([]), 'Speichern scheitert: Fehlermeldung');
 });
 
+T::run('W4.3: Alarm payment.after_cancel, Bestätigen entwarnt', static function (): void {
+    $f = new AlertFixture(alertDatabase());
+    $payment = ['order_id' => 42, 'order_number' => 'BST202511-0042', 'provider' => 'stripe', 'amount_cents' => 119900, 'currency' => 'EUR'];
+    T::same(AlertOutcome::Delivered, CMS\Services\Payments\PaymentService::raiseAfterCancel($payment, $f->service), 'Alarm ausgelöst');
+    $row = $f->row('payment.after_cancel:42');
+    T::same(['payment', 'warning', 'Zahlung nach Storno: Bestellung BST202511-0042'], [$row->source, $row->severity, $row->title], 'Quelle, Schwere, Titel');
+    T::check(str_contains($row->message, 'über 1.199,00 EUR eingegangen (stripe)') && str_contains($row->message, 'beim Anbieter erstatten'), 'Text nennt Betrag, Anbieter und die Erstattung: ' . $row->message);
+    T::same(['order_id' => 42, 'provider' => 'stripe', 'amount_cents' => 119900, 'currency' => 'EUR'], json_decode((string) $row->context_json, true), 'Kontext ohne Personendaten');
+    T::same([['raised:payment.after_cancel:42'], ['raised:payment.after_cancel:42'], ['raised:payment.after_cancel:42']], [$f->notice->keys(), $f->webhook->keys(), $f->mail->keys()], 'Admin-Hinweis, Webhook, Mail');
+    T::check(str_contains((string) (AdminNoticeChannel::notice($f->db)['title'] ?? ''), 'Zahlung nach Storno'), 'Admin-Hinweis zeigt den Alarm');
+    T::same('Zahlung nach Storno: Bestellung #7', (function () use ($f): string {
+        CMS\Services\Payments\PaymentService::raiseAfterCancel(['order_id' => 7, 'order_number' => '', 'provider' => 'mollie', 'amount_cents' => 5, 'currency' => 'EUR'], $f->service);
+
+        return (string) $f->row('payment.after_cancel:7')->title;
+    })(), 'ohne Bestellnummer: ID im Titel');
+
+    T::same(true, $f->service->acknowledge('payment.after_cancel:42', 3), 'bestätigt');
+    T::check($f->row('payment.after_cancel:42')->resolved_at !== null, 'Bestätigen entwarnt (keine eigene Entwarnung)');
+    T::same(false, $f->service->acknowledge('payment.after_cancel:42', 3), 'zweites Mal: nichts mehr offen');
+    T::same(['payment.after_cancel:7'], array_column($f->service->pendingAlerts(10), 'alert_key'), 'nur der andere Alarm steht noch aus');
+    $f->raise('cron.stale', 'warning');
+    $f->service->acknowledge('cron.stale', 3);
+    T::same(null, $f->row('cron.stale')->resolved_at, 'andere Schlüssel bleiben nach dem Bestätigen offen');
+    T::same(['payment.after_cancel'], AlertService::RESOLVE_ON_ACK, 'nur payment.after_cancel');
+
+    $none = new AlertFixture(MariaDbTestDatabase::create('+00:00'));
+    T::same(AlertOutcome::Rejected, CMS\Services\Payments\PaymentService::raiseAfterCancel($payment, $none->service), 'vor v28: kein Alarm, keine Ausnahme');
+});
+
 T::run('Konsole alerts:list, alerts:test, alerts:ack', static function (): void {
     $db = alertDatabase();
     $f = new AlertFixture($db);

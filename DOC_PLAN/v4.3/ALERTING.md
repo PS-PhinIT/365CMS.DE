@@ -164,7 +164,7 @@ Für jede Quelle: Schlüssel, Schwere, Auslöser (Code-Stelle 4.2.0) und Entwarn
 | `security.bruteforce`, `security.antispam`, `security.firewall` | warning | `SecurityAlertService::runScheduledScan()` (Schwellen bleiben dort) | Fenster ohne Überschreitung |
 | `webhook.endpoint_disabled:<id>` | warning | Hook `cms_webhook_endpoint_disabled` | Endpunkt wieder aktiv |
 | `disk.low` | warning / critical | Prüfer: freier Speicher unter 2 GB (warning) bzw. 1 GB (critical) – dieselben Grenzen wie die Update-Vorprüfung | über der Grenze |
-| `payment.after_cancel:<bestellung>` | warning | Zahlung trifft nach Storno der Bestellung ein (`PaymentService`, Ereignis bisher nur `ignored`); dazu Admin-Hinweis, Erstattung manuell (D43-14) | Admin bestätigt |
+| `payment.after_cancel:<bestellung>` | warning | Zahlung trifft nach Storno der Bestellung ein (`PaymentService`, Ereignis bisher nur `ignored`); dazu Admin-Hinweis, Erstattung manuell (D43-14). Umgesetzt W4.3: Ereignis `failed` mit Hinweis, Alarm nach dem Commit, auch bei einem parallelen Storno | Admin bestätigt (`AlertService::RESOLVE_ON_ACK`) |
 | `system.test` | wie gewählt | `alerts:test`, Schaltfläche „Testalarm“ | sofort entwarnt |
 | `plugin:<slug>:<typ>` | Standard des Typs | angemeldeter Plugin-Alarmtyp (siehe unten) | wie vom Plugin gemeldet |
 

@@ -162,6 +162,7 @@ function pyFixture(array $settings = []): array
         return ['status' => 404, 'body' => '{}'];
     };
     $config = pySettings($settings);
+    $afterCancel = new \ArrayObject(['reports' => [], 'throw' => false]);
     $clockFn = static fn (): int => (int) $clock['now'];
     $service = new P(
         $db,
@@ -173,10 +174,16 @@ function pyFixture(array $settings = []): array
             $db->insert('user_subscriptions', ['user_id' => $userId, 'plan_id' => $planId, 'status' => 'active', 'billing_cycle' => $cycle, 'start_date' => '2025-11-15 00:00:00']);
 
             return true;
+        },
+        static function (array $payment) use ($afterCancel): void {
+            if ($afterCancel['throw']) {
+                throw new \RuntimeException('Alarmdienst weg');
+            }
+            $afterCancel['reports'] = [...$afterCancel['reports'], $payment];
         }
     );
 
-    return ['db' => $db, 'service' => $service, 'calls' => $calls, 'responses' => $responses, 'assigned' => $assigned, 'clock' => $clock];
+    return ['db' => $db, 'service' => $service, 'calls' => $calls, 'responses' => $responses, 'assigned' => $assigned, 'clock' => $clock, 'afterCancel' => $afterCancel];
 }
 
 function pyOrder(Database $db, array $values = []): int
@@ -644,6 +651,85 @@ T::run('42X-13: Hinweis „Nächste Verlängerung“ rechnet current_period_end 
     } finally {
         date_default_timezone_set($previous);
     }
+});
+
+T::run('W4.3: Zahlung nach Storno (AP-08 INFO-3)', static function (): void {
+    $paid = static fn (string $eventId, string $session, int $orderId, int $amount = 1199): string => pyStripeBody($eventId, 'checkout.session.completed',
+        ['id' => $session, 'payment_status' => 'paid', 'amount_total' => $amount, 'currency' => 'eur', 'metadata' => ['order_id' => (string) $orderId], 'payment_intent' => 'pi_' . $eventId]);
+    $fired = new \ArrayObject();
+    $hook = static function (int $orderId) use ($fired): void {
+        $fired[] = $orderId;
+    };
+    Hooks::addAction('cms_payment_succeeded', $hook);
+    $event = static fn (array $f, string $id): array => (array) $f['db']->get_row('SELECT status, error, order_id FROM cms_payment_events WHERE provider_event_id = ?', [$id]);
+    $note = 'Zahlung nach Storno: Bestellung bleibt storniert, Betrag beim Anbieter erstatten.';
+
+    $f = pyFixture();
+    $id = pyOrder($f['db'], ['order_number' => 'BST202511-0042', 'provider' => 'stripe', 'provider_checkout_id' => 'cs_c', 'status' => 'cancelled']);
+    $body = $paid('evt_after', 'cs_c', $id);
+    T::same(200, $f['service']->handleWebhook('stripe', pyStripeHeaders($body), $body)['status'], 'Antwort 200: keine Wiederholung durch den Anbieter');
+    T::same(['cancelled', null], [pyOrderRow($f['db'], $id)['status'], pyOrderRow($f['db'], $id)['payment_ref']], 'Bestellung bleibt storniert, ohne Zahlungsreferenz');
+    T::same(['status' => 'failed', 'error' => $note, 'order_id' => $id], $event($f, 'evt_after'), 'Ereignis fehlgeschlagen mit Hinweis');
+    T::same([[], []], [$f['assigned']->getArrayCopy(), $fired->getArrayCopy()], 'kein Abo, kein cms_payment_succeeded');
+    T::same([['order_id' => $id, 'order_number' => 'BST202511-0042', 'provider' => 'stripe', 'amount_cents' => 1199, 'currency' => 'EUR']], $f['afterCancel']['reports'], 'genau eine Meldung mit Bestellung, Anbieter und Betrag');
+    $f['service']->handleWebhook('stripe', pyStripeHeaders($body), $body);
+    T::same(1, count($f['afterCancel']['reports']), 'Wiederholung des Ereignisses: keine zweite Meldung');
+
+    $cheap = $paid('evt_after_cheap', 'cs_c', $id, 100);
+    $f['service']->handleWebhook('stripe', pyStripeHeaders($cheap), $cheap);
+    T::check(str_contains((string) $event($f, 'evt_after_cheap')['error'], 'Betrag passt nicht') && count($f['afterCancel']['reports']) === 1, 'falscher Betrag: Betragsfehler, keine Meldung');
+
+    $failed = pyOrder($f['db'], ['order_number' => 'BST202511-0043', 'provider' => 'stripe', 'provider_checkout_id' => 'cs_f', 'status' => 'failed']);
+    $body = $paid('evt_failed_paid', 'cs_f', $failed);
+    $f['service']->handleWebhook('stripe', pyStripeHeaders($body), $body);
+    T::same(['paid', 1], [pyOrderRow($f['db'], $failed)['status'], count($f['afterCancel']['reports'])], 'fehlgeschlagene Bestellung wird wie bisher bezahlt');
+    $refunded = pyOrder($f['db'], ['order_number' => 'BST202511-0044', 'provider' => 'stripe', 'provider_checkout_id' => 'cs_r', 'status' => 'refunded']);
+    $body = $paid('evt_refunded_paid', 'cs_r', $refunded);
+    $f['service']->handleWebhook('stripe', pyStripeHeaders($body), $body);
+    T::same(['ignored', 1], [$event($f, 'evt_refunded_paid')['status'], count($f['afterCancel']['reports'])], 'erstattete Bestellung: ignoriert wie bisher');
+
+    // Paralleler Storno zwischen Lesen und Umstellen auf „bezahlt“.
+    $f = pyFixture();
+    $id = pyOrder($f['db'], ['provider' => 'stripe', 'provider_checkout_id' => 'cs_race']);
+    $once = new \ArrayObject(['done' => false]);
+    $f['db']->beforeExecute = static function (string $sql) use ($f, $once): void {
+        if (!$once['done'] && str_starts_with(ltrim($sql), "UPDATE cms_orders SET status = 'paid'")) {
+            $once['done'] = true;
+            $f['db']->sqlite->exec("UPDATE cms_orders SET status = 'cancelled'");
+        }
+    };
+    $body = $paid('evt_race', 'cs_race', $id);
+    $f['service']->handleWebhook('stripe', pyStripeHeaders($body), $body);
+    T::same(['cancelled', 'failed', 1], [pyOrderRow($f['db'], $id)['status'], $event($f, 'evt_race')['status'], count($f['afterCancel']['reports'])], 'parallel storniert: als Zahlung nach Storno gemeldet');
+    $f = pyFixture();
+    $id = pyOrder($f['db'], ['provider' => 'stripe', 'provider_checkout_id' => 'cs_race2']);
+    $once = new \ArrayObject(['done' => false]);
+    $f['db']->beforeExecute = static function (string $sql) use ($f, $once): void {
+        if (!$once['done'] && str_starts_with(ltrim($sql), "UPDATE cms_orders SET status = 'paid'")) {
+            $once['done'] = true;
+            $f['db']->sqlite->exec("UPDATE cms_orders SET status = 'paid'");
+        }
+    };
+    $body = $paid('evt_race2', 'cs_race2', $id);
+    $f['service']->handleWebhook('stripe', pyStripeHeaders($body), $body);
+    T::same(['paid', 'ignored', []], [pyOrderRow($f['db'], $id)['status'], $event($f, 'evt_race2')['status'], $f['afterCancel']['reports']], 'parallel bezahlt: ignoriert, keine Meldung');
+
+    $f = pyFixture();
+    $id = pyOrder($f['db'], ['provider' => 'stripe', 'provider_checkout_id' => 'cs_paral', 'status' => 'paid']);
+    $body = $paid('evt_paid_again', 'cs_paral', $id);
+    $f['service']->handleWebhook('stripe', pyStripeHeaders($body), $body);
+    T::same(['ignored', []], [$event($f, 'evt_paid_again')['status'], $f['afterCancel']['reports']], 'schon bezahlt: ignoriert, keine Meldung');
+
+    $f = pyFixture();
+    $f['afterCancel']['throw'] = true;
+    $id = pyOrder($f['db'], ['provider' => 'stripe', 'provider_checkout_id' => 'cs_t', 'status' => 'cancelled']);
+    $body = $paid('evt_throw', 'cs_t', $id);
+    T::same(200, $f['service']->handleWebhook('stripe', pyStripeHeaders($body), $body)['status'], 'Meldung wirft: trotzdem 200');
+    T::same('failed', $event($f, 'evt_throw')['status'], 'Ereignis trotzdem gespeichert');
+    Hooks::removeAction('cms_payment_succeeded', $hook);
+
+    $source = (string) file_get_contents(ABSPATH . 'core/Services/Payments/PaymentService.php');
+    T::check(str_contains($source, "\$this->reportAfterCancel();") && strpos($source, "\$this->reportAfterCancel();") > strpos($source, '$pdo->commit();'), 'Meldung erst nach dem Commit');
 });
 
 T::run('Audit 4.2.0 (TMP-AP08-1): failed, cancelled und refunded nur als bedingtes UPDATE', static function (): void {

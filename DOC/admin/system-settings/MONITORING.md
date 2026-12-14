@@ -85,6 +85,7 @@ Quellen mit Ereignis melden über Hooks an den `AlertService` (`Alerts\Sources\E
 | `schema.failed` | critical | Datenbank-Update gescheitert (`cms_schema_update_failed`) | nächstes gelungenes Datenbank-Update |
 | `webhook.endpoint_disabled:<id>` | warning | Empfänger nach 410 oder 20 Fehlschlägen abgeschaltet (`cms_webhook_endpoint_disabled`) | Empfänger wieder eingeschaltet oder gelöscht |
 | `security.bruteforce`, `security.antispam`, `security.firewall` | warning | stündlicher Sicherheits-Scan, Schwelle erreicht | Scan ohne Überschreitung |
+| `payment.after_cancel:<bestellung>` | warning | Zahlungsanbieter meldet eine Zahlung für eine stornierte Bestellung (seit W4.3); die Bestellung bleibt storniert | Bestätigen durch den Admin nach der Erstattung beim Anbieter |
 
 #### Prüfer
 
