@@ -170,6 +170,11 @@ Zeile von STDIN; im Terminal ohne Echo mit Wiederholung. Ein leerer Wert ist ein
   `user`, `alerts`, `maintenance`, `help`) sind reserviert. Kollisionen werden verworfen und auf STDERR gemeldet.
 - Werte müssen `CMS\Cli\Command` implementieren. Für Plugin-Befehle gelten dieselben Regeln (Audit, Sperre bei
   `writes() === true`, Bestätigung bei `destructive() === true`).
+- Umsetzung (W2.5, `CMS\Cli\PluginCommands`): zusätzlich reserviert sind `cli`, `community`, `core` und `system`;
+  Namen höchstens 64 Zeichen. Der Filter beginnt mit `[]` und erhält die vorhandenen Befehle als zweites Argument.
+  Die Konsole lädt das CMS für Plugin-Befehle nur, wenn das erste Wort einer sein kann (oder bei `help plugins`),
+  und erst nach der root-Sperre. Mit `--no-plugins` endet ein solcher Aufruf mit Exit 4 `plugins_disabled`; ein
+  werfender Filter wird gemeldet, die Core-Befehle laufen weiter.
 
 ## Audit
 

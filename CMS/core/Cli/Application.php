@@ -30,6 +30,8 @@ if (!defined('ABSPATH')) {
 final class Application
 {
     public const HELP = 'help';
+    /** `help plugins`: Befehle aus Plugins (lädt das CMS). */
+    public const PLUGINS_TOPIC = 'plugins';
 
     /** Befehlsnamen: `bereich:aktion` oder ein einzelnes Wort (`status`, `check`). */
     public const NAME_PATTERN = '/^[a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)?\z/';
@@ -41,6 +43,13 @@ final class Application
     private \Closure $isRoot;
     private \Closure $confirm;
     private \Closure $preflight;
+    /** CMS in diesem Lauf geladen (früh für Plugin-Befehle oder vor dem Ausführen). */
+    private bool $booted = false;
+    private bool $pluginsLoaded = false;
+    /** @var list<string> Hinweise zu verworfenen Plugin-Befehlen */
+    private array $pluginNotices = [];
+    /** @var list<string> Namen der angenommenen Plugin-Befehle */
+    private array $pluginNames = [];
 
     /**
      * @param array<string, Command> $commands
@@ -49,6 +58,8 @@ final class Application
      * @param ?\Closure(): bool $isRoot
      * @param ?\Closure(string): ?bool $confirm Rückfrage; null = kein Terminal
      * @param ?\Closure(string): RunResult $preflight Vorprüfung je Profil
+     * @param ?\Closure(array<string, Command>): mixed $plugins nach dem Laden des CMS: Rückgabe des Filters
+     *        `cms_cli_commands` (4.3.0, W2.5); null = keine Plugin-Befehle
      */
     public function __construct(
         array $commands,
@@ -56,7 +67,8 @@ final class Application
         ?\Closure $audit = null,
         ?\Closure $isRoot = null,
         ?\Closure $confirm = null,
-        ?\Closure $preflight = null
+        ?\Closure $preflight = null,
+        private readonly ?\Closure $plugins = null
     ) {
         foreach ($commands as $name => $command) {
             $name = (string) $name;
@@ -83,7 +95,7 @@ final class Application
                 define('CMS_CLI_NO_PLUGINS', true);
             }
             \CMS\Bootstrap::instance();
-        });
+        }, plugins: static fn (array $core): mixed => \CMS\Hooks::applyFilters(PluginCommands::FILTER, [], $core));
     }
 
     /**
@@ -140,9 +152,24 @@ final class Application
     public function run(array $argv, $stdout = null, $stderr = null): int
     {
         $started = hrtime(true);
+        $this->booted = false;
         $args = array_values(array_map('strval', array_slice($argv, 1)));
         $script = 'php ' . (string) ($argv[0] ?? 'cli.php');
         $out = new Output(Output::modeFromArguments($args), $stdout ?? STDOUT, $stderr ?? STDERR);
+
+        // Plugin-Befehle kennt die Konsole erst nach dem Laden des CMS (Plugins melden sie über cms_cli_commands an).
+        // Geladen wird nur, wenn ein unbekannter Befehl oder `help plugins` es verlangt; Core-Befehle zerlegt und
+        // prüft die Konsole weiter ohne CMS.
+        if ($this->wantsPlugins($args)) {
+            if (($this->isRoot)() && !self::rawGlobal($args, 'allow-root')) {
+                return $this->finish($out, self::firstWord($args), self::rootDenied($script), $started);
+            }
+            $failed = $this->boot(Input::parse([], static fn (): ?array => null));
+            if ($failed !== null) {
+                return $this->finish($out, self::firstWord($args), $failed, $started);
+            }
+            $this->loadPlugins($out);
+        }
 
         try {
             $input = Input::parse($args, fn (string $name): ?array => match (true) {
@@ -151,7 +178,18 @@ final class Application
                 default => null,
             });
         } catch (UsageException $e) {
-            return $this->finish($out, self::firstWord($args), self::usage($e), $started);
+            $word = self::firstWord($args);
+            // Mit --no-plugins ist ein Plugin-Befehl nicht unbekannt, sondern abgeschaltet (Exit 4 statt 2).
+            if ($e->errorCode === 'unknown_command' && $this->plugins !== null && self::rawGlobal($args, 'no-plugins')
+                && PluginCommands::couldBePlugin($word)) {
+                return $this->finish($out, $word, RunResult::failure(
+                    RunResult::DENIED,
+                    'plugins_disabled',
+                    '„' . $word . '“ ist kein Core-Befehl; Befehle aus Plugins gibt es nur ohne --no-plugins.'
+                ), $started);
+            }
+
+            return $this->finish($out, $word, self::usage($e), $started);
         }
 
         if ($input->global('version')) {
@@ -167,19 +205,14 @@ final class Application
         if ($input->command === '' || $input->command === self::HELP || $input->global('help')) {
             $topic = $input->command === self::HELP ? (string) $input->argument(0, '') : $input->command;
 
-            return $this->help($out, $topic, $script, $started);
+            return $topic === self::PLUGINS_TOPIC ? $this->pluginHelp($out, $script, $started) : $this->help($out, $topic, $script, $started);
         }
 
         $name = $input->command;
         $command = $this->commands[$name];
 
         if (($this->isRoot)() && !$input->global('allow-root')) {
-            return $this->finish($out, $name, RunResult::failure(
-                RunResult::DENIED,
-                'root_denied',
-                'Die Konsole läuft nicht als root: Dateien gehörten danach root und wären für PHP nicht mehr schreibbar. '
-                . 'Als Benutzer des Webservers starten (z. B. sudo -u www-data ' . $script . ' …) oder bewusst --allow-root setzen.'
-            ), $started);
+            return $this->finish($out, $name, self::rootDenied($script), $started);
         }
 
         try {
@@ -197,18 +230,9 @@ final class Application
             return $this->finish($out, $name, self::usage($e), $started);
         }
 
-        if ($this->boot !== null) {
-            try {
-                ($this->boot)($input);
-            } catch (\Throwable $e) {
-                error_log('365CMS cli: ' . $e::class . ': ' . $e->getMessage());
-
-                return $this->finish($out, $name, RunResult::failure(
-                    RunResult::ERROR,
-                    'bootstrap_failed',
-                    'Das CMS konnte nicht geladen werden (' . $e::class . '): ' . $e->getMessage()
-                ), $started);
-            }
+        $failed = $this->boot($input);
+        if ($failed !== null) {
+            return $this->finish($out, $name, $failed, $started);
         }
 
         $previous = OpsContext::activate(OpsContext::forProcess('cli', $name));
@@ -223,6 +247,151 @@ final class Application
         }
 
         return $this->finish($out, $name, $result, $started);
+    }
+
+    /** Lädt das CMS höchstens einmal; null = geladen (oder kein Laden vorgesehen), sonst das Fehlerergebnis. */
+    private function boot(Input $input): ?RunResult
+    {
+        if ($this->boot === null || $this->booted) {
+            return null;
+        }
+        try {
+            ($this->boot)($input);
+        } catch (\Throwable $e) {
+            error_log('365CMS cli: ' . $e::class . ': ' . $e->getMessage());
+
+            return RunResult::failure(RunResult::ERROR, 'bootstrap_failed', 'Das CMS konnte nicht geladen werden (' . $e::class . '): ' . $e->getMessage());
+        }
+        $this->booted = true;
+
+        return null;
+    }
+
+    /**
+     * Plugin-Befehle nur, wenn eine Quelle da ist, `--no-plugins` fehlt und das erste Wort ein möglicher
+     * Plugin-Befehl ist, also kein Core-Befehl und kein Core-Namensraum (oder `help plugins` bzw. `help <plugin-befehl>`).
+     * Die Filter werden je Objekt nur einmal abgefragt.
+     *
+     * @param list<string> $args
+     */
+    private function wantsPlugins(array $args): bool
+    {
+        if ($this->plugins === null || $this->pluginsLoaded || self::rawGlobal($args, 'no-plugins') || self::rawGlobal($args, 'version')) {
+            return false;
+        }
+        $words = self::words($args);
+        $first = $words[0] ?? '';
+        if ($first === self::HELP) {
+            $topic = $words[1] ?? '';
+
+            return $topic === self::PLUGINS_TOPIC || (!isset($this->commands[$topic]) && PluginCommands::couldBePlugin($topic));
+        }
+
+        return !isset($this->commands[$first]) && PluginCommands::couldBePlugin($first);
+    }
+
+    private function loadPlugins(Output $out): void
+    {
+        $this->pluginsLoaded = true;
+        try {
+            $checked = PluginCommands::validate(($this->plugins)($this->commands), $this->commands);
+        } catch (\Throwable $e) {
+            $checked = ['commands' => [], 'rejected' => ['Der Filter ' . PluginCommands::FILTER . ' ist abgebrochen (' . $e::class . '); keine Plugin-Befehle geladen.']];
+        }
+        array_push($this->pluginNotices, ...$checked['rejected']);
+        foreach ($checked['commands'] as $name => $command) {
+            $this->commands[$name] = $command;
+            $this->pluginNames[] = $name;
+        }
+        ksort($this->commands);
+        foreach ($this->pluginNotices as $notice) {
+            $out->notice($notice);
+        }
+        if ($this->pluginNotices !== []) {
+            try {
+                Logger::instance()->withChannel('cli')->warning('Plugin-Befehle verworfen.', ['notices' => $this->pluginNotices]);
+            } catch (\Throwable) {
+            }
+        }
+    }
+
+    /** Liste der Plugin-Befehle (`help plugins`). */
+    private function pluginHelp(Output $out, string $script, int $started): int
+    {
+        $commands = [];
+        foreach ($this->pluginNames as $name) {
+            $commands[$name] = $this->commands[$name]->description();
+        }
+        if ($out->isJson()) {
+            return $this->finish($out, self::HELP, RunResult::ok('', ['plugin_commands' => $commands, 'rejected' => $this->pluginNotices]), $started);
+        }
+        if ($this->plugins === null) {
+            $out->line('Befehle aus Plugins: (nicht verfügbar)');
+
+            return 0;
+        }
+        $out->line('Befehle aus Plugins:');
+        if ($commands === []) {
+            $out->line('  (keine)');
+        }
+        $width = $commands === [] ? 0 : max(array_map('strlen', array_keys($commands)));
+        foreach ($commands as $name => $description) {
+            $out->line('  ' . str_pad($name, $width) . '  ' . $description);
+        }
+        $out->line();
+        $out->line('Hilfe zu einem Befehl: ' . $script . ' help <befehl>');
+
+        return 0;
+    }
+
+    private static function rootDenied(string $script): RunResult
+    {
+        return RunResult::failure(
+            RunResult::DENIED,
+            'root_denied',
+            'Die Konsole läuft nicht als root: Dateien gehörten danach root und wären für PHP nicht mehr schreibbar. '
+            . 'Als Benutzer des Webservers starten (z. B. sudo -u www-data ' . $script . ' …) oder bewusst --allow-root setzen.'
+        );
+    }
+
+    /**
+     * Globale Option in der rohen Kommandozeile (vor `--`), bevor sie zerlegt ist.
+     *
+     * @param list<string> $args
+     */
+    private static function rawGlobal(array $args, string $flag): bool
+    {
+        foreach ($args as $arg) {
+            if ($arg === '--') {
+                return false;
+            }
+            if ($arg === '--' . $flag) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Wörter ohne Optionen (vor `--`), z. B. `['help', 'plugins']`.
+     *
+     * @param list<string> $args
+     * @return list<string>
+     */
+    private static function words(array $args): array
+    {
+        $words = [];
+        foreach ($args as $arg) {
+            if ($arg === '--') {
+                break;
+            }
+            if (!str_starts_with($arg, '-')) {
+                $words[] = $arg;
+            }
+        }
+
+        return $words;
     }
 
     private function execute(string $name, Command $command, Input $input, Output $out): RunResult
@@ -389,6 +558,9 @@ final class Application
         }
         $out->line();
         $out->line('Hilfe zu einem Befehl: ' . $script . ' help <befehl>');
+        if ($this->plugins !== null) {
+            $out->line('Befehle aus Plugins: ' . $script . ' help ' . self::PLUGINS_TOPIC . ' (lädt das CMS)');
+        }
 
         return 0;
     }

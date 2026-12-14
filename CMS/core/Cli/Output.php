@@ -87,6 +87,14 @@ final class Output
         }
     }
 
+    /** Hinweis auf STDERR (`Hinweis: …`), nicht bei `--quiet`; auch im JSON-Modus, STDOUT bleibt ein Objekt. */
+    public function notice(string $text): void
+    {
+        if ($this->mode !== self::QUIET) {
+            fwrite($this->stderr, 'Hinweis: ' . $text . PHP_EOL);
+        }
+    }
+
     /** Fehlerzeile auf STDERR, in jedem Modus. */
     public function error(string $text): void
     {

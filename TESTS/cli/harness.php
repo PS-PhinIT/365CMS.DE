@@ -6,6 +6,7 @@
  *   php TESTS/cli/harness.php <root> <db> install
  *   php TESTS/cli/harness.php <root> <db> status --json
  *   php TESTS/cli/harness.php <root> <db> admin-preflight   (Update-Vorprüfung der Admin-Seite als JSON, W2.2)
+ *   php TESTS/cli/harness.php <root> <db> demo:ping --json   (Plugin-Befehl aus <root>/plugins/cli-test.php, W2.5)
  *
  * `install` schreibt zusätzlich `<root>/config/app.php` mit denselben Konstanten, damit `update.php` (Kopie im
  * Testverzeichnis) als eigener Prozess läuft.
@@ -71,5 +72,14 @@ if ($args === ['admin-preflight']) {
 // Wie Application::create(), aber ohne Bootstrap (keine Plugins, keine Session) und ohne root-Sperre (der Container läuft als root).
 // Die Core-Funktionsbereiche meldet Bootstrap::initializeCore() auch im Modus cli an (Inhaltstypen der Suche, Aufbewahrungsregeln).
 \CMS\Services\FeatureHooks\Registry::register();
-$app = new \CMS\Cli\Application(\CMS\Cli\Application::coreCommands(), null, null, static fn (): bool => false, static fn (): ?bool => null);
+// Plugin-Befehle (W2.5): `<root>/plugins/cli-test.php` steht für ein Plugin, das PluginManager beim Laden einbindet;
+// eingebunden wird es nur, wenn die Konsole Plugins verlangt (wie Bootstrap ohne --no-plugins).
+$plugins = static function (array $core) use ($root): mixed {
+    if (is_file($root . 'plugins/cli-test.php')) {
+        require_once $root . 'plugins/cli-test.php';
+    }
+
+    return \CMS\Hooks::applyFilters(\CMS\Cli\PluginCommands::FILTER, [], $core);
+};
+$app = new \CMS\Cli\Application(\CMS\Cli\Application::coreCommands(), null, null, static fn (): bool => false, static fn (): ?bool => null, null, $plugins);
 exit($app->run(array_merge(['cli.php'], $args)));

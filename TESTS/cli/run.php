@@ -15,6 +15,7 @@ use CMS\Cli\AbstractCommand;
 use CMS\Cli\Application;
 use CMS\Cli\Input;
 use CMS\Cli\Output;
+use CMS\Cli\PluginCommands;
 use CMS\Cli\UsageException;
 use CMS\Ops\OpsContext;
 use CMS\Ops\RunResult;
@@ -158,7 +159,8 @@ function cliApp(array $commands, array $with = []): Application
         },
         $with['isRoot'] ?? static fn (): bool => false,
         $with['confirm'] ?? static fn (string $question): ?bool => null,
-        $with['preflight'] ?? static fn (string $profile): RunResult => RunResult::ok('Vorprüfung ohne Befund.')
+        $with['preflight'] ?? static fn (string $profile): RunResult => RunResult::ok('Vorprüfung ohne Befund.'),
+        $with['plugins'] ?? null
     );
 }
 
@@ -915,6 +917,145 @@ T::run('W2.4: backup:restore (Art, Zuordnung der Ausnahmen, Wartungsmodus)', sta
     T::same([2, 'missing_argument'], [($r = cliRun($app, ['backup:restore', '--yes', '--json']))['code'], $r['json']['errors'][0]['code'] ?? null], 'ohne Namen: Exit 2');
 });
 
+T::run('W2.5: Plugin-Befehle über cms_cli_commands (Namen, Kollisionen, --no-plugins, root, Audit)', static function (): void {
+    $core = ['status' => new CliTestCommand(), 'cache:clear' => new CliTestCommand(null, [], [], true)];
+    $checked = PluginCommands::validate([
+        'cache:clear' => new CliTestCommand(),
+        'Shop:Sync' => new CliTestCommand(),
+        'shop' => new CliTestCommand(),
+        'shop:sync:all' => new CliTestCommand(),
+        'user:import' => new CliTestCommand(),
+        'help:me' => new CliTestCommand(),
+        0 => new CliTestCommand(),
+        'shop:' . str_repeat('x', 60) => new CliTestCommand(),
+        'shop:broken' => new stdClass(),
+        'shop:sync' => new CliTestCommand(),
+        'a-b:c-1' => new CliTestCommand(),
+    ], $core);
+    T::same(['a-b:c-1', 'shop:sync'], array_keys($checked['commands']), 'angenommen: eigener Namensraum, Command, sortiert');
+    T::same(9, count($checked['rejected']), 'verworfen: Core-Name, Großbuchstaben, ohne/zwei Doppelpunkte, Core-Namensraum, help, Zahl, zu lang, kein Command');
+    T::check(str_contains(implode("\n", $checked['rejected']), '„cache:clear“ verworfen: der Namensraum „cache“ gehört dem Core.'), 'Meldung nennt den Core-Namensraum');
+    T::check(str_contains(implode("\n", $checked['rejected']), 'stdClass implementiert nicht CMS\\Cli\\Command'), 'Meldung nennt den falschen Typ');
+    T::same(['commands' => [], 'rejected' => ['Der Filter cms_cli_commands lieferte kein Array (string); keine Plugin-Befehle geladen.']], PluginCommands::validate('x', $core), 'kein Array: nichts angenommen');
+    T::check(PluginCommands::validate(['vendor:own' => new CliTestCommand()], ['vendor:own' => new CliTestCommand()])['commands'] === [], 'Kollision mit einem schon registrierten Namen wird verworfen');
+    T::check(PluginCommands::couldBePlugin('shop:sync') && !PluginCommands::couldBePlugin('cache:x') && !PluginCommands::couldBePlugin('shop') && !PluginCommands::couldBePlugin('Shop:x'), 'couldBePlugin: Muster und reservierte Namensräume');
+    foreach (['alerts', 'backup', 'cache', 'cron', 'queue', 'retention', 'schema', 'search', 'sitemap', 'update', 'user', 'webhooks', 'maintenance', 'help', 'status', 'check', 'diagnose'] as $namespace) {
+        T::check(in_array($namespace, PluginCommands::RESERVED_NAMESPACES, true), 'reserviert: ' . $namespace);
+    }
+    foreach (array_keys(Application::coreCommands()) as $name) {
+        T::check(!PluginCommands::couldBePlugin($name), 'Core-Befehl liegt in einem reservierten Namensraum: ' . $name);
+    }
+
+    // Ende zu Ende: Testplan W2.5 – Core-Name, ungültiger Name, gültiger Name.
+    $boots = 0;
+    $filterCalls = 0;
+    $entries = [];
+    $plugin = new CliTestCommand(static fn (Input $input): RunResult => RunResult::ok('Synchronisiert: ' . $input->argument(0, '-'), ['items' => 3]), ['dry-run' => ['description' => 'nur zählen']], ['shop' => ['required' => true, 'description' => 'Shop']], true, false, null, 'plugin');
+    $hijack = new CliTestCommand(static fn (): RunResult => RunResult::ok('übernommen'));
+    $coreCache = new CliTestCommand(static fn (): RunResult => RunResult::ok('Core-Cache geleert'), [], [], true);
+    $with = [
+        'boot' => static function () use (&$boots): void {
+            $boots++;
+        },
+        'audit' => static function (string $category, string $action, string $message, array $metadata, string $severity) use (&$entries): void {
+            $entries[] = [$category, $action, $metadata['exit_code'] ?? null];
+        },
+        'plugins' => static function (array $core) use (&$filterCalls, $plugin, $hijack): array {
+            $filterCalls++;
+            T::check(isset($core['status']), 'der Filter bekommt die vorhandenen Befehle');
+            $commands = [];
+            $commands['cache:clear'] = $hijack;
+            $commands['Shop Sync'] = new CliTestCommand();
+            $commands['shop:sync'] = $plugin;
+
+            return $commands;
+        },
+    ];
+    $app = cliApp(['status' => new CliTestCommand(), 'cache:clear' => $coreCache], $with);
+
+    $run = cliRun($app, ['shop:sync', 'berlin', '--dry-run', '--json']);
+    T::same([0, 'Synchronisiert: berlin', ['items' => 3]], [$run['code'], $run['json']['message'] ?? null, $run['json']['data'] ?? null], 'gültiger Plugin-Befehl läuft (Argument, Option, Daten)');
+    T::same([1, 1], [$boots, $filterCalls], 'CMS und Filter je genau einmal');
+    T::check(str_contains($run['err'], 'Hinweis: Plugin-Befehl „cache:clear“ verworfen') && str_contains($run['err'], 'Hinweis: Plugin-Befehl „Shop Sync“ verworfen'), 'Core-Name und ungültiger Name: Hinweis auf STDERR', $run['err']);
+    T::same(['plugin', 'cli.shop:sync', 0], $entries[0] ?? null, 'Plugin-Befehl mit writes(): Audit cli.<befehl> mit seiner Kategorie');
+    T::same(1, count($entries), 'genau ein Audit-Eintrag');
+    T::same(1, $plugin->calls, 'Plugin-Befehl einmal ausgeführt');
+    T::same('Core-Cache geleert', cliRun($app, ['cache:clear', '--json'])['json']['message'] ?? null, 'der Core-Befehl bleibt (das Plugin ersetzt ihn nicht)');
+    T::same(0, $hijack->calls, 'der verworfene Ersatz läuft nie');
+
+    $usage = cliRun($app, ['shop:sync', '--json']);
+    T::same([2, 'missing_argument'], [$usage['code'], $usage['json']['errors'][0]['code'] ?? null], 'Plugin-Befehle durchlaufen dieselbe Prüfung (Pflichtargument)');
+
+    $fresh = cliApp(['status' => new CliTestCommand(), 'cache:clear' => new CliTestCommand(null, [], [], true)], $with);
+    $boots = $filterCalls = 0;
+    T::same(0, cliRun($fresh, ['status'])['code'], 'Core-Befehl: Exit 0');
+    T::same([1, 0], [$boots, $filterCalls], 'Core-Befehle fragen den Filter nicht ab');
+    $boots = $filterCalls = 0;
+    T::same(0, cliRun(cliApp(['demo:read' => new CliTestCommand()], $with), ['demo:read'])['code'], 'registrierter Befehl außerhalb der Core-Namensräume: Exit 0');
+    T::same([1, 0], [$boots, $filterCalls], 'ein schon registrierter Name lädt keine Plugins');
+
+    $boots = $filterCalls = 0;
+    $help = cliRun(cliApp(['status' => new CliTestCommand()], $with), ['help', 'plugins']);
+    T::same(0, $help['code'], 'help plugins: Exit 0');
+    T::check(str_contains($help['out'], 'Befehle aus Plugins:') && str_contains($help['out'], 'shop:sync') && !str_contains($help['out'], 'cache:clear'), 'help plugins listet nur angenommene Plugin-Befehle', $help['out']);
+    T::same([1, 1], [$boots, $filterCalls], 'help plugins lädt das CMS');
+    $helpJson = cliRun(cliApp(['status' => new CliTestCommand()], $with), ['help', 'plugins', '--json']);
+    T::same(['shop:sync' => 'Testbefehl'], $helpJson['json']['data']['plugin_commands'] ?? null, 'help plugins --json: Name und Beschreibung');
+    T::same(2, count($helpJson['json']['data']['rejected'] ?? []), 'help plugins --json: verworfene Anmeldungen');
+    $commandHelp = cliRun(cliApp(['status' => new CliTestCommand()], $with), ['help', 'shop:sync']);
+    T::check($commandHelp['code'] === 0 && str_contains($commandHelp['out'], 'shop:sync <shop> [--dry-run]'), 'help <plugin-befehl> zeigt die Befehlshilfe', $commandHelp['out']);
+    $overview = cliRun(cliApp(['status' => new CliTestCommand()], $with), ['help']);
+    T::check(str_contains($overview['out'], 'help plugins') && !str_contains($overview['out'], 'shop:sync'), 'Übersicht verweist auf help plugins, ohne das CMS zu laden', $overview['out']);
+    T::check(!str_contains(cliRun(cliApp(['status' => new CliTestCommand()]), ['help'])['out'], 'help plugins'), 'ohne Plugin-Quelle kein Verweis');
+
+    $throwing = $with;
+    $throwing['plugins'] = static fn (): array => throw new RuntimeException('Plugin kaputt');
+    $boots = 0;
+    $status = cliRun(cliApp(['status' => new CliTestCommand()], $throwing), ['status', '--no-plugins', '--json']);
+    T::same([0, 'ok'], [$status['code'], $status['json']['status'] ?? null], 'Testplan: --no-plugins mit abbrechendem Plugin, status endet mit 0');
+    $broken = cliRun(cliApp(['status' => new CliTestCommand()], $throwing), ['shop:sync', '--json']);
+    T::same([2, 'unknown_command'], [$broken['code'], $broken['json']['errors'][0]['code'] ?? null], 'abbrechender Filter: Plugin-Befehl unbekannt, Exit 2');
+    T::check(str_contains($broken['err'], 'Der Filter cms_cli_commands ist abgebrochen (RuntimeException)') && !str_contains($broken['err'], 'Plugin kaputt'), 'Hinweis nennt die Ausnahme, nicht ihren Text');
+    T::check($broken['json'] !== null && !str_contains($broken['out'], 'Hinweis:'), 'STDOUT bleibt ein JSON-Objekt, Hinweise nur auf STDERR');
+    $nonArray = $with;
+    $nonArray['plugins'] = static fn (): string => 'kaputt';
+    T::check(str_contains(cliRun(cliApp(['status' => new CliTestCommand()], $nonArray), ['shop:sync'])['err'], 'lieferte kein Array (string)'), 'Filter ohne Array: Hinweis');
+
+    $boots = $filterCalls = 0;
+    $disabled = cliRun(cliApp(['status' => new CliTestCommand()], $with), ['shop:sync', 'x', '--no-plugins', '--json']);
+    T::same([4, 'denied', 'plugins_disabled'], [$disabled['code'], $disabled['json']['status'] ?? null, $disabled['json']['errors'][0]['code'] ?? null], 'Plugin-Befehl mit --no-plugins: Exit 4');
+    T::same([0, 0], [$boots, $filterCalls], 'mit --no-plugins weder CMS noch Filter');
+    $typo = cliRun(cliApp(['status' => new CliTestCommand()], $with), ['cache:clearr', '--no-plugins', '--json']);
+    T::same([2, 'unknown_command'], [$typo['code'], $typo['json']['errors'][0]['code'] ?? null], 'Tippfehler in einem Core-Namensraum bleibt Exit 2');
+    T::same(2, cliRun(cliApp(['status' => new CliTestCommand()]), ['shop:sync', '--no-plugins'])['code'], 'ohne Plugin-Quelle: Exit 2');
+    $afterDash = cliRun(cliApp(['status' => new CliTestCommand()], $with), ['shop:sync', '--json', '--', '--no-plugins']);
+    T::same([0, 'Synchronisiert: --no-plugins'], [$afterDash['code'], $afterDash['json']['message'] ?? null], 'nach -- ist --no-plugins ein Argument, kein Schalter');
+
+    $boots = $filterCalls = 0;
+    $root = $with;
+    $root['isRoot'] = static fn (): bool => true;
+    $denied = cliRun(cliApp(['status' => new CliTestCommand()], $root), ['shop:sync', 'x', '--json']);
+    T::same([4, 'root_denied'], [$denied['code'], $denied['json']['errors'][0]['code'] ?? null], 'root ohne --allow-root: Exit 4');
+    T::same([0, 0], [$boots, $filterCalls], 'die root-Sperre greift vor dem Laden der Plugins');
+    T::same(0, cliRun(cliApp(['status' => new CliTestCommand()], $root), ['shop:sync', 'x', '--allow-root'])['code'], 'mit --allow-root läuft der Plugin-Befehl');
+
+    $failing = $with;
+    $failing['boot'] = static fn () => throw new RuntimeException('DB weg');
+    $boot = cliRun(cliApp(['status' => new CliTestCommand()], $failing), ['shop:sync', 'x', '--json']);
+    T::same([1, 'bootstrap_failed', 'shop:sync'], [$boot['code'], $boot['json']['errors'][0]['code'] ?? null, $boot['json']['command'] ?? null], 'Laden scheitert vor den Plugins: Exit 1, bootstrap_failed');
+
+    $destroy = $with;
+    $destroy['plugins'] = static fn (array $commands): array => ['shop:purge' => new CliTestCommand(null, [], [], false, true)];
+    $purge = cliRun(cliApp(['status' => new CliTestCommand()], $destroy), ['shop:purge', '--json']);
+    T::same([2, 'confirmation_required'], [$purge['code'], $purge['json']['errors'][0]['code'] ?? null], 'zerstörender Plugin-Befehl braucht --yes');
+
+    $quiet = cliRun(cliApp(['status' => new CliTestCommand()], $with), ['shop:sync', 'x', '--quiet']);
+    T::same([0, '', ''], [$quiet['code'], $quiet['out'], $quiet['err']], '--quiet unterdrückt auch die Hinweise');
+
+    $source = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Cli/Application.php');
+    T::check(str_contains($source, "plugins: static fn (array \$core): mixed => \\CMS\\Hooks::applyFilters(PluginCommands::FILTER, [], \$core)"), 'Application::create() fragt den Filter cms_cli_commands ab');
+});
+
 /**
  * Testinstallation gegen MariaDB für die Ende-zu-Ende-Abschnitte (W2.2, W2.3): eigene Datenbank, eigener Root mit
  * Verweisen auf core/admin/includes, Schema angelegt. null = übersprungen (kein `CMS_TEST_DB_*` oder PHP zu alt).
@@ -1292,6 +1433,91 @@ T::run('W2.4: backup:restore gegen MariaDB (Sperre, Wartungsmodus, Rückfall, Au
     T::same([0, '1'], [$cli('backup:restore', $name, '--yes', '--keep-maintenance', '--json')['code'], $get('maintenance_mode')], '--keep-maintenance: Wartung bleibt an');
 });
 
+T::run('W2.5: Plugin-Befehl gegen MariaDB (Filter cms_cli_commands, Audit, --no-plugins)', static function (): void {
+    $site = cliSite('w25');
+    if ($site === null) {
+        return;
+    }
+    ['root' => $root, 'pdo' => $pdo, 'cli' => $cli] = $site;
+    @mkdir($root . 'plugins', 0775, true);
+    file_put_contents($root . 'plugins/cli-test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+final class CliTestPluginPing extends \CMS\Cli\AbstractCommand
+{
+    public function description(): string
+    {
+        return 'Testplugin: schreibt einen Zeitstempel';
+    }
+
+    public function options(): array
+    {
+        return ['note' => ['value' => true, 'description' => 'Notiz']];
+    }
+
+    public function writes(): bool
+    {
+        return true;
+    }
+
+    public function auditCategory(): string
+    {
+        return 'plugin';
+    }
+
+    public function execute(\CMS\Cli\Input $input, \CMS\Cli\Output $output): \CMS\Ops\RunResult
+    {
+        $db = \CMS\Database::instance();
+        $db->execute('INSERT INTO ' . $db->getPrefix() . 'settings (option_name, option_value, autoload) VALUES (?, ?, 0) ON DUPLICATE KEY UPDATE option_value = VALUES(option_value)', ['cli_plugin_ping', (string) $input->option('note', 'leer')]);
+
+        return \CMS\Ops\RunResult::ok('Ping gespeichert.', ['note' => (string) $input->option('note', 'leer')]);
+    }
+}
+
+\CMS\Hooks::addFilter('cms_cli_commands', static function (array $commands): array {
+    $commands['demo:ping'] = new CliTestPluginPing();
+    $commands['cache:clear'] = new CliTestPluginPing();
+    $commands['Demo Ping'] = new CliTestPluginPing();
+
+    return $commands;
+});
+PHP);
+    $setting = static fn (): string|false => $pdo->query("SELECT option_value FROM cms_settings WHERE option_name = 'cli_plugin_ping'")->fetchColumn();
+    $audits = static fn (string $action): int => (int) $pdo->query('SELECT COUNT(*) FROM cms_audit_log WHERE action = ' . $pdo->quote($action))->fetchColumn();
+
+    $ping = $cli('demo:ping', '--note=hallo', '--json');
+    T::same([0, 'ok', 'demo:ping', 'Ping gespeichert.'], [$ping['code'], $ping['json']['status'] ?? null, $ping['json']['command'] ?? null, $ping['json']['message'] ?? null], 'Plugin-Befehl über den echten Filter: Exit 0', $ping['stderr']);
+    T::same('hallo', $setting(), 'der Plugin-Befehl schreibt in die Datenbank');
+    T::same(1, $audits('cli.demo:ping'), 'genau ein Audit-Eintrag cli.demo:ping');
+    $row = $pdo->query("SELECT category, metadata FROM cms_audit_log WHERE action = 'cli.demo:ping'")->fetch(PDO::FETCH_ASSOC) ?: [];
+    $meta = json_decode((string) ($row['metadata'] ?? ''), true) ?: [];
+    T::same(['plugin', 'cli', 0, ['note' => 'hallo']], [$row['category'] ?? null, $meta['source'] ?? null, $meta['exit_code'] ?? null, $meta['options'] ?? null], 'Audit: Kategorie des Plugins, Quelle cli, Exitcode, Optionen');
+    T::check(str_contains($ping['stderr'], 'Hinweis: Plugin-Befehl „cache:clear“ verworfen: der Namensraum „cache“ gehört dem Core.') && str_contains($ping['stderr'], 'Hinweis: Plugin-Befehl „Demo Ping“ verworfen'), 'Core-Name und ungültiger Name: Hinweise auf STDERR', $ping['stderr']);
+    $logs = implode('', array_map('file_get_contents', glob($root . 'logs/cli-*.log') ?: []));
+    T::check(str_contains($logs, 'Plugin-Befehle verworfen.'), 'verworfene Anmeldungen stehen im Kanal cli');
+
+    $cache = $cli('cache:clear', '--json');
+    T::same([0, 'cache:clear'], [$cache['code'], $cache['json']['command'] ?? null], 'cache:clear bleibt der Core-Befehl');
+    T::check(!str_contains($cache['stderr'], 'Hinweis:') && !str_contains((string) ($cache['json']['message'] ?? ''), 'Ping'), 'Core-Befehle laden die Plugin-Befehle nicht', $cache['stderr']);
+
+    $help = $cli('help', 'plugins', '--json');
+    T::same(['demo:ping' => 'Testplugin: schreibt einen Zeitstempel'], $help['json']['data']['plugin_commands'] ?? null, 'help plugins --json listet den Plugin-Befehl');
+    $commandHelp = $cli('help', 'demo:ping');
+    T::check($commandHelp['code'] === 0 && str_contains($commandHelp['stdout'], 'demo:ping [--note=<wert>]') && str_contains($commandHelp['stdout'], 'schreibend'), 'help demo:ping', $commandHelp['stdout']);
+
+    $off = $cli('demo:ping', '--no-plugins', '--json');
+    T::same([4, 'plugins_disabled'], [$off['code'], $off['json']['errors'][0]['code'] ?? null], 'mit --no-plugins: Exit 4, plugins_disabled');
+    T::same(1, $audits('cli.demo:ping'), 'abgeschalteter Plugin-Befehl schreibt kein Audit');
+
+    file_put_contents($root . 'plugins/cli-test.php', "<?php\n\\CMS\\Hooks::addFilter('cms_cli_commands', static function (): array {\n    throw new RuntimeException('Plugin kaputt');\n});\n");
+    $status = $cli('status', '--no-plugins', '--json');
+    T::same([0, 'status'], [$status['code'], $status['json']['command'] ?? null], 'Testplan: --no-plugins mit kaputtem Plugin, status läuft', $status['stdout'] . $status['stderr']);
+    $broken = $cli('demo:ping', '--json');
+    T::same([2, 'unknown_command'], [$broken['code'], $broken['json']['errors'][0]['code'] ?? null], 'abbrechender Filter: Plugin-Befehl unbekannt, die Konsole läuft weiter');
+    T::check(str_contains($broken['stderr'], 'Hinweis: Der Filter cms_cli_commands ist abgebrochen (RuntimeException)'), 'Hinweis auf den abgebrochenen Filter', $broken['stderr']);
+});
+
 T::run('Quelltext: SAPI-Sperre, Webserver-Regeln, Plugins, Konfiguration', static function (): void {
     $repo = dirname(__DIR__, 2);
     $cli = (string) file_get_contents($repo . '/CMS/cli.php');
@@ -1340,9 +1566,13 @@ T::run('cli.php als Prozess', static function () use ($cliRoot): void {
     T::same([0, '365CMS ' . CMS\Version::CURRENT . ' (Schema ' . CMS\SchemaManager::SCHEMA_VERSION . ")\n"], [$version['code'], $version['out']], 'php cli.php --version');
     $help = cliProcess($site . '/cli.php', ['help']);
     T::check($help['code'] === 0 && str_contains($help['out'], 'Aufruf: php ' . $site . '/cli.php <befehl>'), 'php cli.php help', $help['out'] . $help['err']);
-    $unknown = cliProcess($site . '/cli.php', ['gibt:esnicht', '--json']);
+    $unknown = cliProcess($site . '/cli.php', ['cache:gibtsnicht', '--json']);
     $json = json_decode($unknown['out'], true);
     T::same([2, 'unknown_command'], [$unknown['code'], $json['errors'][0]['code'] ?? null], 'unbekannter Befehl: Exit 2 als JSON');
+    if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+        $plugin = cliProcess($site . '/cli.php', ['gibt:esnicht', '--json']);
+        T::same([4, 'root_denied'], [$plugin['code'], json_decode($plugin['out'], true)['errors'][0]['code'] ?? null], 'möglicher Plugin-Befehl als root: Exit 4, bevor das CMS lädt');
+    }
 
     file_put_contents($site . '/cache/.update.lock', (string) (time() + 600));
     $busy = cliProcess($site . '/cli.php', ['--version', '--json']);

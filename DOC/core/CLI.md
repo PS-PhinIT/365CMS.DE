@@ -1,10 +1,10 @@
 # 365CMS Projektdokumentation | Core: Konsole (`cli.php`)
 
-> **Stand:** 2026-12-14 | **Version:** 4.3.0 (in Entwicklung) | **Status:** Rahmen, Betriebs-, Datenbank-, Update-, Sicherungs-, Wiederherstellungs-, Inhalts- und Kontobefehle umgesetzt, Plugin-Befehle folgen
+> **Stand:** 2026-12-14 | **Version:** 4.3.0 (in Entwicklung) | **Status:** Rahmen, Betriebs-, Datenbank-, Update-, Sicherungs-, Wiederherstellungs-, Inhalts- und Kontobefehle sowie Plugin-Befehle umgesetzt
 
 ## English (summary)
 
-`CMS/cli.php` is the command-line entry point of 365CMS (since 4.3.0). It runs only under the PHP CLI SAPI: a web request gets an empty 404 before any configuration is loaded, and `.htaccess` plus the nginx example block the file as well. Every command returns a run result with a stable exit code (0 ok, 1 error, 2 usage, 3 blocked, 4 denied, 75 busy). `--json` prints exactly one JSON object on STDOUT. The console refuses to run as root unless `--allow-root` is given, asks before destructive commands (or accepts `--yes`), and writes one audit entry `cli.<command>` for every writing or destructive command. While a core update is running, it ends with exit code 75 before loading the core. Available so far: `status`, `check`, `diagnose`, `maintenance:on|off`, `cache:clear`, `cache:opcache-reset`, `cron:run`, `cron:status`, `queue:status`, `queue:run`, `queue:release-stale`, `schema:status`, `schema:update`, `update:check`, `update:preflight`, `backup:create`, `backup:list`, `backup:verify`, `backup:offsite-retry`, `backup:restore`, `search:reindex`, `sitemap:regenerate`, `webhooks:deliver`, `retention:run`, `user:create`, `user:reset-password`, `user:unlock`, `user:mfa-reset`. Passwords are never accepted as arguments: `--password-stdin` reads one line from STDIN. `php update.php` on the command line is an alias of `schema:status`/`schema:update` with unchanged output; further commands follow during 4.3.0 and are listed by `php cli.php help`.
+`CMS/cli.php` is the command-line entry point of 365CMS (since 4.3.0). It runs only under the PHP CLI SAPI: a web request gets an empty 404 before any configuration is loaded, and `.htaccess` plus the nginx example block the file as well. Every command returns a run result with a stable exit code (0 ok, 1 error, 2 usage, 3 blocked, 4 denied, 75 busy). `--json` prints exactly one JSON object on STDOUT. The console refuses to run as root unless `--allow-root` is given, asks before destructive commands (or accepts `--yes`), and writes one audit entry `cli.<command>` for every writing or destructive command. While a core update is running, it ends with exit code 75 before loading the core. Available so far: `status`, `check`, `diagnose`, `maintenance:on|off`, `cache:clear`, `cache:opcache-reset`, `cron:run`, `cron:status`, `queue:status`, `queue:run`, `queue:release-stale`, `schema:status`, `schema:update`, `update:check`, `update:preflight`, `backup:create`, `backup:list`, `backup:verify`, `backup:offsite-retry`, `backup:restore`, `search:reindex`, `sitemap:regenerate`, `webhooks:deliver`, `retention:run`, `user:create`, `user:reset-password`, `user:unlock`, `user:mfa-reset`. Passwords are never accepted as arguments: `--password-stdin` reads one line from STDIN. `php update.php` on the command line is an alias of `schema:status`/`schema:update` with unchanged output. Plugins add commands through the filter `cms_cli_commands` (`<namespace>:<action>`, own namespace only: core namespaces and core command names are rejected with a notice on STDERR); `php cli.php help plugins` lists them. The console loads the CMS for plugin commands only when the first word could be one, after the root check; `--no-plugins` turns them off (exit 4, `plugins_disabled`). Plugin commands go through the same checks, confirmation, preflight and audit as core commands.
 
 ## Deutsch
 
@@ -16,12 +16,13 @@ php CMS/cli.php <befehl> [argumente] [--option=wert] [--json] [--quiet] [--yes] 
 
 ```bash
 php CMS/cli.php help [befehl]
+php CMS/cli.php help plugins
 ```
 
 - Die Konsole läuft nur unter der PHP-CLI. Ein Aufruf über den Webserver erhält 404 ohne Inhalt, noch bevor die Konfiguration geladen wird. Zusätzlich sperren `.htaccess` und das nginx-Beispiel in [../INSTALLATION.md](../INSTALLATION.md) die Datei (403).
 - Das Arbeitsverzeichnis ist beliebig; Pfade gelten relativ zur Installation.
 - Die Konsole lädt `config.php` wie `cron.php`. Fehlt `config/app.php`, endet sie mit einer Meldung auf STDERR und Exit 1, statt zum Installer umzuleiten.
-- `help` und `--version` laden das CMS nicht. Sie funktionieren deshalb auch ohne Datenbank.
+- `help` und `--version` laden das CMS nicht. Sie funktionieren deshalb auch ohne Datenbank. Ausnahme: `help plugins` und die Hilfe zu einem Plugin-Befehl, denn Plugins melden ihre Befehle erst beim Laden an.
 
 ### Globale Optionen
 
@@ -30,7 +31,7 @@ php CMS/cli.php help [befehl]
 | `--json` | genau ein JSON-Objekt auf STDOUT; Fortschritt und Hinweise nur auf STDERR |
 | `--quiet` | keine Ausgabe bei Erfolg; Fehler weiter auf STDERR |
 | `--yes` | bestätigt zerstörende Befehle ohne Rückfrage |
-| `--no-plugins` | lädt keine Plugins (Konstante `CMS_CLI_NO_PLUGINS`) |
+| `--no-plugins` | lädt keine Plugins (Konstante `CMS_CLI_NO_PLUGINS`); Befehle aus Plugins stehen dann nicht zur Verfügung |
 | `--allow-root` | erlaubt den Lauf als root |
 | `--help`, `-h` | Hilfe zum Befehl |
 | `--version` | `365CMS <Version> (Schema <v>)` |
@@ -52,7 +53,7 @@ Regeln für die Kommandozeile:
 | 1 | `error` | Ausführung fehlgeschlagen |
 | 2 | `usage` | unbekannter Befehl, falsche Option, fehlendes Argument, fehlende oder abgelehnte Bestätigung |
 | 3 | `blocked` | die Vorprüfung verweigert den Lauf (Speicher, Erweiterung, Schema, Wartung) |
-| 4 | `denied` | Lauf als root ohne `--allow-root` |
+| 4 | `denied` | Lauf als root ohne `--allow-root`, Plugin-Befehl mit `--no-plugins` |
 | 75 | `busy` | Sperre belegt oder Core-Update läuft; später erneut versuchen (wie `cron.php`) |
 
 ### Fehlercodes des Rahmens
@@ -67,6 +68,7 @@ Regeln für die Kommandozeile:
 | `confirmation_required` | `usage` | zerstörender Befehl ohne Terminal und ohne `--yes` |
 | `confirmation_declined` | `usage` | Rückfrage im Terminal verneint |
 | `root_denied` | `denied` | Lauf als root ohne `--allow-root` |
+| `plugins_disabled` | `denied` | möglicher Plugin-Befehl (eigener Namensraum) mit `--no-plugins` |
 | `update_in_progress` | `busy` | Core-Update läuft (`cache/.update.lock`) |
 | `bootstrap_failed` | `error` | das CMS ließ sich nicht starten |
 | `exception` | `error` | der Befehl hat eine Ausnahme geworfen |
@@ -101,14 +103,15 @@ Im Textmodus stehen Meldung und Daten auf STDOUT (`schlüssel: wert`), Warnungen
 ### Ablauf eines Befehls
 
 1. `cli.php` prüft die SAPI und die Update-Sperre `cache/.update.lock` (gleiche Regel wie `cron.php`: höchstens eine Stunde gültig). Erst danach lädt es Konfiguration und Autoloader.
-2. Die Kommandozeile wird zerlegt; `--version` und die Hilfe werden ohne CMS beantwortet.
-3. Läuft der Prozess als root und fehlt `--allow-root`, endet der Lauf mit Exit 4. Grund: Dateien, die der Befehl anlegt, gehörten sonst root und wären für PHP-FPM nicht beschreibbar. Die Hilfe ist auch als root erlaubt.
-4. Pflichtargumente und Pflichtoptionen werden geprüft.
-5. Zerstörende Befehle fragen im Terminal nach (bestätigt mit „ja“, „j“, „yes“ oder „y“). Ohne Terminal und ohne `--yes` endet der Lauf mit `confirmation_required`.
-6. Das CMS startet (`Bootstrap`). Mit `--no-plugins` lädt der `PluginManager` keine Plugins.
-7. Für die Dauer des Befehls ist der `OpsContext` `cli` aktiv. Audit-Einträge, die der Befehl selbst schreibt, erhalten so `source`, `os_user` und `command`.
-8. Verlangt der Befehl eine Vorprüfung, läuft `Ops\Preflight` mit dessen Profil. Blockiert sie, endet der Lauf mit Exit 3, ohne dass der Befehl ausgeführt wird.
-9. Wirft der Befehl eine Ausnahme, gibt die Konsole nur den Klassennamen aus. Die redigierte Meldung steht im Log-Kanal `cli` (`logs/cli-JJJJ-MM-TT.log`). Dort landen auch alle anderen Fehlschläge.
+2. Ist das erste Wort kein Core-Befehl, aber ein möglicher Plugin-Befehl (`<namensraum>:<aktion>` außerhalb der Core-Namensräume), oder heißt der Aufruf `help plugins`, prüft die Konsole zuerst die root-Sperre (Schritt 4), startet dann das CMS und fragt den Filter `cms_cli_commands` ab (siehe [Erweiterung durch Plugins](#erweiterung-durch-plugins)). Mit `--no-plugins` entfällt das.
+3. Die Kommandozeile wird zerlegt; `--version` und die Hilfe werden ohne CMS beantwortet.
+4. Läuft der Prozess als root und fehlt `--allow-root`, endet der Lauf mit Exit 4. Grund: Dateien, die der Befehl anlegt, gehörten sonst root und wären für PHP-FPM nicht beschreibbar. Die Hilfe ist auch als root erlaubt.
+5. Pflichtargumente und Pflichtoptionen werden geprüft.
+6. Zerstörende Befehle fragen im Terminal nach (bestätigt mit „ja“, „j“, „yes“ oder „y“). Ohne Terminal und ohne `--yes` endet der Lauf mit `confirmation_required`.
+7. Das CMS startet (`Bootstrap`), falls es nicht schon für Plugin-Befehle gestartet ist. Mit `--no-plugins` lädt der `PluginManager` keine Plugins.
+8. Für die Dauer des Befehls ist der `OpsContext` `cli` aktiv. Audit-Einträge, die der Befehl selbst schreibt, erhalten so `source`, `os_user` und `command`.
+9. Verlangt der Befehl eine Vorprüfung, läuft `Ops\Preflight` mit dessen Profil. Blockiert sie, endet der Lauf mit Exit 3, ohne dass der Befehl ausgeführt wird.
+10. Wirft der Befehl eine Ausnahme, gibt die Konsole nur den Klassennamen aus. Die redigierte Meldung steht im Log-Kanal `cli` (`logs/cli-JJJJ-MM-TT.log`). Dort landen auch alle anderen Fehlschläge.
 
 ### Audit
 
@@ -126,7 +129,7 @@ Werte sensibler Optionen stehen als `[entfernt]` im Eintrag, alle übrigen Werte
 
 ### Befehle
 
-`php CMS/cli.php help` listet die vorhandenen Befehle, `php CMS/cli.php help <befehl>` zeigt Argumente, Optionen und die Art. Art: **L** lesend, **S** schreibend (Audit-Eintrag), **Z** zerstörend (Bestätigung, Audit mit `warning`). Befehle aus Plugins kommen im Lauf von 4.3.0 hinzu.
+`php CMS/cli.php help` listet die vorhandenen Befehle, `php CMS/cli.php help <befehl>` zeigt Argumente, Optionen und die Art. Art: **L** lesend, **S** schreibend (Audit-Eintrag), **Z** zerstörend (Bestätigung, Audit mit `warning`). Befehle aus Plugins zeigt `php CMS/cli.php help plugins`.
 
 #### Betrieb und Diagnose
 
@@ -310,6 +313,47 @@ Ausgaben: `Output::line()` schreibt nur im Textmodus auf STDOUT, `Output::progre
 
 Befehlsnamen bestehen aus Kleinbuchstaben, Ziffern und Bindestrich, optional mit einem Namensraum (`cache:clear`). `help` ist reserviert.
 
+### Erweiterung durch Plugins
+
+Plugins melden Befehle über den Filter `cms_cli_commands` an (seit 4.3.0). Der Filter beginnt mit einem leeren
+Array; als zweites Argument erhält er die vorhandenen Befehle (nur zum Lesen):
+
+```php
+\CMS\Hooks::addFilter('cms_cli_commands', static function (array $commands): array {
+    $commands['shop:sync'] = new \MyPlugin\Cli\SyncCommand();
+
+    return $commands;
+});
+```
+
+Regeln (`CMS\Cli\PluginCommands::validate()`):
+
+- Der Name hat die Form `<namensraum>:<aktion>` (`^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*$`, höchstens 64 Zeichen).
+- Core-Namensräume sind reserviert, auch solche ohne Befehle: `alerts`, `backup`, `cache`, `check`, `cli`,
+  `community`, `core`, `cron`, `diagnose`, `help`, `maintenance`, `queue`, `retention`, `schema`, `search`,
+  `sitemap`, `status`, `system`, `update`, `user`, `webhooks`. Ein Plugin kann deshalb keinen Core-Befehl ersetzen.
+- Der Wert implementiert `CMS\Cli\Command`.
+- Verworfene Anmeldungen meldet die Konsole als `Hinweis: …` auf STDERR (nicht bei `--quiet`; STDOUT bleibt bei
+  `--json` ein Objekt) und im Log-Kanal `cli`. Wirft der Filter eine Ausnahme, laufen die Core-Befehle weiter; der
+  Hinweis nennt nur die Klasse der Ausnahme.
+
+Wann die Konsole Plugins abfragt:
+
+| Aufruf | CMS geladen | Filter abgefragt |
+|---|---|---|
+| Core-Befehl (`status`, `cache:clear` …) | vor dem Ausführen | nein |
+| möglicher Plugin-Befehl (`shop:sync`) | ja, nach der root-Sperre | ja, einmal |
+| Tippfehler in einem Core-Namensraum (`cache:clearr`) | nein | nein, Exit 2 `unknown_command` |
+| `help plugins`, `help shop:sync` | ja | ja |
+| `help`, `--version` | nein | nein; die Übersicht verweist auf `help plugins` |
+| mit `--no-plugins` | wie oben, ohne Plugins | nein; `shop:sync` endet mit Exit 4 `plugins_disabled` |
+
+Für Plugin-Befehle gilt derselbe Rahmen wie für Core-Befehle: Pflichtargumente und -optionen, Bestätigung bei
+`destructive()`, Vorprüfung über `preflightProfile()`, genau ein Audit-Eintrag `cli.<befehl>` mit der Kategorie aus
+`auditCategory()`, redigierte Ausgabe und Exitcodes. Lässt sich ein Plugin selbst nicht laden (Fehler beim Start
+des CMS), bleibt `--no-plugins` der Weg zu den Core-Befehlen. Ein vollständiges Beispiel steht in
+[../plugins/PLUGIN-DEVELOPMENT.md](../plugins/PLUGIN-DEVELOPMENT.md#konsolenbefehle-seit-430).
+
 ### Verwandte Dokumente
 
-[CORE-CLASSES.md](CORE-CLASSES.md#konsole-seit-430) · [ARCHITECTURE.md](ARCHITECTURE.md) · [SECURITY.md](SECURITY.md) · [../INSTALLATION.md](../INSTALLATION.md) · [../admin/system-settings/MONITORING.md](../admin/system-settings/MONITORING.md)
+[CORE-CLASSES.md](CORE-CLASSES.md#konsole-seit-430) · [../plugins/PLUGIN-DEVELOPMENT.md](../plugins/PLUGIN-DEVELOPMENT.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [SECURITY.md](SECURITY.md) · [../INSTALLATION.md](../INSTALLATION.md) · [../admin/system-settings/MONITORING.md](../admin/system-settings/MONITORING.md)
