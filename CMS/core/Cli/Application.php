@@ -139,6 +139,7 @@ final class Application
             'alerts:test' => new Commands\AlertsTestCommand(),
             'alerts:ack' => new Commands\AlertsAckCommand(),
             'alerts:check' => new Commands\AlertsCheckCommand(),
+            'community:recount' => new Commands\CommunityRecountCommand(),
         ];
     }
 

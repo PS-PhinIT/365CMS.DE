@@ -7,7 +7,7 @@
  * Vergeben in anderen Katalogen (deshalb hier nicht): `mod-pin-count-ignores-until`, `mod-pin-count-published-only`, `mod-moved-posts-forum-kept`,
  * `stub-delete-any`, `expire-boundary`, `log-unknown-action`, `log-keyset-ties` (B1, community-repositories), `stats-lock-desc` (B2), `access-*`,
  * `move-target-invisible`, `scope-archived-dropped` (A). `reply-books-pending-topic` und `delete-log-author` legt T in W3 fest; die verschobenen
- * #2a-Mutanten (`post-delete-last-at-null`, `post-delete-last-not-recomputed`, `topic-delete-post-count`) zieht J3 nach `CounterBook.php`.
+ * #2a-Mutanten (`post-delete-last-at-null`, `topic-delete-post-count`) zieht J3 nach `CounterBook.php`; `post-delete-last-not-recomputed` trifft seit 4.3.0 den Aufruf von `CounterBook::postUnpublished()` in `PostService::deleteLocked()`.
  * Ohne DB-Variante, mit Grund: `db-mod-move-forums-desc` (moderation §6.4) ist für Deadlocks äquivalent. Alle Pfade sortieren dasselbe
  * Forenpaar mit derselben Hilfe `ascending()`; eine absteigende Folge bleibt in sich gleich und erzeugt in `race-move-cross` keinen Zyklus
  * (Probe: 20 Runden ohne Fehler). Die Regel „aufsteigend“ prüft `community-moderation` an der Sperrfolge (`mod-move-forums-desc`).

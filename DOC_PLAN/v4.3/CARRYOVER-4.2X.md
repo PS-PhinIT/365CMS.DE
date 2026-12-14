@@ -39,7 +39,7 @@ fehlt, braucht ein echtes Fremdsystem oder einen Schlüssel des Betreibers und i
 | AP-20 (PERF-410-49) | WXR-Import läuft hinter nginx nach 60 s in 504 | W4.1, beschlossen 14.12.2026 (D43-14) |
 | AP-20 INFO-4 | LDAP-Anmeldung ohne Anbindung an die Login-Seite | W4.5, beschlossen 14.12.2026 (D43-13) |
 | AP-08 INFO-1 bis INFO-6 (ohne Restrisiken mit echtem Anbieter) | `livemode`, Webhook-Ziel beim Anlegen, Zahlung nach Storno, Erstattung, PDF-Umbruch, Monatsletzter | W4.2 bis W4.4, beschlossen 14.12.2026 (D43-14) |
-| AP-10 INFO-3 | kein Werkzeug zum Neuberechnen der Community-Zähler | W4.6 `community:recount` |
+| AP-10 INFO-3 | kein Werkzeug zum Neuberechnen der Community-Zähler | W4.6 `community:recount` (erledigt 14.12.2026) |
 
 ## Unabhängig (blockiert 4.3.0 nicht)
 

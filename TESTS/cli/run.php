@@ -1553,6 +1553,59 @@ T::run('W3.6: alerts:* gegen MariaDB (eigener Prozess je Aufruf, Audit)', static
     T::same(['cron.stale', 'backup.stale', 'mail.queue_stale', 'mail.queue_poisoned', 'disk.low', 'schema.pending'], array_keys($check['json']['data']['checks'] ?? []), 'alerts:check: alle sechs Prüfer', $check['stdout'] . $check['stderr']);
 });
 
+T::run('W4.6: community:recount gegen MariaDB (Trockenlauf, --forum, Sperre, Audit)', static function (): void {
+    $site = cliSite('w46');
+    if ($site === null) {
+        return;
+    }
+    ['pdo' => $pdo, 'cli' => $cli, 'hold' => $hold] = $site;
+    $now = gmdate('Y-m-d H:i:s');
+    $pdo->exec("INSERT INTO cms_community_forums (title, slug, created_at, updated_at) VALUES ('Konsole', 'konsole', '{$now}', '{$now}')");
+    $forum = (int) $pdo->lastInsertId();
+    $pdo->exec("INSERT INTO cms_community_topics (forum_id, user_id, title, slug, status, last_post_at, created_at, updated_at) VALUES ({$forum}, 1, 'Zähler', 'zaehler', 'published', '{$now}', '{$now}', '{$now}')");
+    $topic = (int) $pdo->lastInsertId();
+    $post = static function (int $first) use ($pdo, $topic, $forum, $now): int {
+        $pdo->exec("INSERT INTO cms_community_posts (topic_id, forum_id, user_id, is_first_post, status, body, created_at, updated_at) VALUES ({$topic}, {$forum}, 1, {$first}, 'published', 'Text', '{$now}', '{$now}')");
+
+        return (int) $pdo->lastInsertId();
+    };
+    $first = $post(1);
+    $reply = $post(0);
+    $pdo->exec("INSERT INTO cms_community_reactions (post_id, user_id, reaction, created_at) VALUES ({$reply}, 1, 'like', '{$now}')");
+    $counters = static fn (): array => array_map('intval', array_values((array) $pdo->query("SELECT t.reply_count, t.reaction_count, f.topic_count, f.post_count FROM cms_community_topics t JOIN cms_community_forums f ON f.id = t.forum_id WHERE t.id = {$topic}")->fetch(PDO::FETCH_ASSOC)));
+    T::same([0, 0, 0, 0], $counters(), 'Voraussetzung: Zähler stehen auf 0 (Inhalte direkt eingefügt)');
+
+    $dry = $cli('community:recount', '--dry-run', '--json');
+    T::same([0, true, ['topics' => 1, 'posts' => 1, 'forums' => 1, 'members' => 1]], [$dry['code'], $dry['json']['data']['dry_run'] ?? null, $dry['json']['data']['changed'] ?? null], '--dry-run: Exit 0, meldet Thema, Beitrag, Forum und Mitglied', $dry['stdout'] . $dry['stderr']);
+    T::check(in_array('Thema ' . $topic . ': reply_count 0 → 1, reaction_count 0 → 1, last_post_id NULL → ' . $reply . ', last_poster_id NULL → 1', $dry['json']['data']['examples'] ?? [], true), '--dry-run: Beispiel mit altem und neuem Wert', $dry['stdout']);
+    T::same([0, 0, 0, 0], $counters(), '--dry-run ändert nichts');
+    $text = $cli('community:recount', '--dry-run');
+    T::check($text['code'] === 0 && str_contains($text['stdout'], 'Trockenlauf: Abweichungen bei 1 Themen, 1 Beiträge, 1 Foren und 1 Mitglieder; nichts geändert.'), 'Textausgabe des Trockenlaufs', $text['stdout']);
+
+    T::same([2, 'invalid_value'], [($r = $cli('community:recount', '--forum=abc', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], '--forum=abc: Exit 2');
+    T::same([2, 'invalid_value'], [($r = $cli('community:recount', '--forum=999999', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], '--forum unbekannt: Exit 2');
+    // Auch mit der ID eines vorhandenen Forums davor oder dahinter: kein Lauf, sondern Exit 2 mit dem Hinweis auf das Format.
+    foreach (['0', $forum . 'x', '-' . $forum, '0' . $forum, $forum . ' '] as $bad) {
+        $r = $cli('community:recount', '--dry-run', '--forum=' . $bad, '--json');
+        T::same([2, 'invalid_value', true], [$r['code'], $r['json']['errors'][0]['code'] ?? null, str_contains((string) ($r['json']['errors'][0]['message'] ?? ''), 'positive Zahl')], '--forum=' . json_encode($bad) . ': Exit 2 (nur positive Zahl ohne führende Null)', $r['stdout']);
+    }
+    $lock = $hold('community-recount');
+    T::same([75, 'lock_active', [0, 0, 0, 0]], [($r = $cli('community:recount', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null, $counters()], 'belegte Sperre: Exit 75, nichts geändert');
+    T::same(0, $cli('community:recount', '--dry-run', '--json')['code'], 'Trockenlauf trotz belegter Sperre');
+    flock($lock, LOCK_UN);
+    fclose($lock);
+
+    $run = $cli('community:recount', '--forum=' . $forum, '--json');
+    T::same([0, ['topics' => 1, 'posts' => 1, 'forums' => 1, 'members' => 1], [1, 1, 1, 2]], [$run['code'], $run['json']['data']['changed'] ?? null, $counters()], '--forum: Exit 0, Zähler korrigiert', $run['stdout'] . $run['stderr']);
+    $again = $cli('community:recount');
+    T::check($again['code'] === 0 && str_contains($again['stdout'], '1 Themen, 1 Foren und 1 Mitglieder geprüft, alle Zähler stimmten.'), 'zweiter Lauf: nichts zu tun', $again['stdout']);
+    $audit = $pdo->query("SELECT metadata FROM cms_audit_log WHERE action = 'cli.community:recount' ORDER BY id")->fetchAll(PDO::FETCH_COLUMN);
+    T::same(13, count($audit), 'je Lauf ein Audit-Eintrag (auch Trockenlauf, Benutzungsfehler und belegte Sperre)');
+    $forumRun = (string) ($audit[count($audit) - 2] ?? ''); // vorletzter Eintrag: der Lauf mit --forum
+    $meta = json_decode($forumRun, true);
+    T::same([1, 1, $forum], [$meta['changed_topics'] ?? null, $meta['changed_members'] ?? null, $meta['forum'] ?? null], 'Audit nennt Forum und Zahl der Korrekturen', $forumRun);
+});
+
 T::run('Quelltext: SAPI-Sperre, Webserver-Regeln, Plugins, Konfiguration', static function (): void {
     $repo = dirname(__DIR__, 2);
     $cli = (string) file_get_contents($repo . '/CMS/cli.php');
