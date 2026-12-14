@@ -1,10 +1,10 @@
 # 365CMS Projektdokumentation | Core: Konsole (`cli.php`)
 
-> **Stand:** 2026-12-14 | **Version:** 4.3.0 (in Entwicklung) | **Status:** Rahmen und Betriebsbefehle umgesetzt, weitere Befehle folgen
+> **Stand:** 2026-12-14 | **Version:** 4.3.0 (in Entwicklung) | **Status:** Rahmen, Betriebs-, Datenbank-, Update- und Sicherungsbefehle umgesetzt, weitere Befehle folgen
 
 ## English (summary)
 
-`CMS/cli.php` is the command-line entry point of 365CMS (since 4.3.0). It runs only under the PHP CLI SAPI: a web request gets an empty 404 before any configuration is loaded, and `.htaccess` plus the nginx example block the file as well. Every command returns a run result with a stable exit code (0 ok, 1 error, 2 usage, 3 blocked, 4 denied, 75 busy). `--json` prints exactly one JSON object on STDOUT. The console refuses to run as root unless `--allow-root` is given, asks before destructive commands (or accepts `--yes`), and writes one audit entry `cli.<command>` for every writing or destructive command. While a core update is running, it ends with exit code 75 before loading the core. Available so far: `status`, `check`, `diagnose`, `maintenance:on|off`, `cache:clear`, `cache:opcache-reset`, `cron:run`, `cron:status`, `queue:status`, `queue:run`, `queue:release-stale`; further commands follow during 4.3.0 and are listed by `php cli.php help`.
+`CMS/cli.php` is the command-line entry point of 365CMS (since 4.3.0). It runs only under the PHP CLI SAPI: a web request gets an empty 404 before any configuration is loaded, and `.htaccess` plus the nginx example block the file as well. Every command returns a run result with a stable exit code (0 ok, 1 error, 2 usage, 3 blocked, 4 denied, 75 busy). `--json` prints exactly one JSON object on STDOUT. The console refuses to run as root unless `--allow-root` is given, asks before destructive commands (or accepts `--yes`), and writes one audit entry `cli.<command>` for every writing or destructive command. While a core update is running, it ends with exit code 75 before loading the core. Available so far: `status`, `check`, `diagnose`, `maintenance:on|off`, `cache:clear`, `cache:opcache-reset`, `cron:run`, `cron:status`, `queue:status`, `queue:run`, `queue:release-stale`, `schema:status`, `schema:update`, `update:check`, `update:preflight`, `backup:create`, `backup:list`, `backup:verify`, `backup:offsite-retry`. `php update.php` on the command line is an alias of `schema:status`/`schema:update` with unchanged output; further commands follow during 4.3.0 and are listed by `php cli.php help`.
 
 ## Deutsch
 
@@ -126,7 +126,7 @@ Werte sensibler Optionen stehen als `[entfernt]` im Eintrag, alle übrigen Werte
 
 ### Befehle
 
-`php CMS/cli.php help` listet die vorhandenen Befehle, `php CMS/cli.php help <befehl>` zeigt Argumente, Optionen und die Art. Art: **L** lesend, **S** schreibend (Audit-Eintrag). Weitere Befehle (Datenbank, Update, Sicherung, Suche, Konten) kommen im Lauf von 4.3.0 hinzu.
+`php CMS/cli.php help` listet die vorhandenen Befehle, `php CMS/cli.php help <befehl>` zeigt Argumente, Optionen und die Art. Art: **L** lesend, **S** schreibend (Audit-Eintrag). Weitere Befehle (Suche, Sitemap, Webhooks, Datenaufbewahrung, Konten, Wiederherstellung) kommen im Lauf von 4.3.0 hinzu.
 
 #### Betrieb und Diagnose
 
@@ -158,6 +158,39 @@ Die Konsole hat einen eigenen OPcache. `opcache_reset()` auf der Konsole leerte 
 | `queue:status` | L | – | Einträge je Status, ältester offener Eintrag, endgültig abgebrochene Einträge (`error_category` `stale_lock`) |
 | `queue:run` | S | `--limit=1..100` | fällige Mails versenden, unter der Sperre `mail-queue` wie Cron und der Knopf in den Mail-Einstellungen; belegt → Exit 75 |
 | `queue:release-stale` | S | – | seit über 15 Minuten hängende Einträge freigeben; ohne verbleibende Versuche gelten sie als endgültig fehlgeschlagen |
+
+#### Datenbank und Update
+
+| Befehl | Art | Optionen | Wirkung |
+|---|---|---|---|
+| `schema:status` | L | `--exit-on=warning\|error` | installierte und Ziel-Version von Core und Schema, ob ein Datenbank-Update aussteht, fehlende Tabellen, Spalten und Indizes (`data.schema`). Ein ausstehendes Update ist eine Warnung, ein Downgrade (Datenbank neuer als der Core) ein Fehler der Ampel |
+| `schema:update` | S | `--backup` | Datenbank-Update wie *Updates → Datenbank-Update*, unter der Sperre `schema` und mit der Vorprüfung `schema` (Speicher, Schreibrechte, Update-Sperre, Hinweis ohne frische Sicherung). `--backup` legt vorher eine Datenbanksicherung an; scheitert sie, bleibt das Schema unverändert (`backup_failed`). `data` enthält den Stand vorher und nachher und den Namen der Sicherung |
+| `update:check` | L | `--refresh` | sucht nach einem Core-Update (Marketplace, sonst GitHub) wie *System → Updates*: installierte und neueste Version, `critical`, Erscheinungsdatum, ob die automatische Installation möglich ist, Anforderungen an PHP und Core. `--refresh` übergeht den Zwischenspeicher. Ein kritisches Update erscheint als Warnung |
+| `update:preflight` | L | `--exit-on=warning\|error` | dieselbe Vorprüfung wie die Update-Seite: Profil `update` und die Paketprüfung des Core (Signatur, Zielverzeichnisse, Anforderungen, letzte Sicherung). Die Zeilen des Pakets beginnen mit `core.`, die Signaturzeile heißt `signing`. Sperrt eine Zeile, endet der Befehl mit Exit 3 und deren Code |
+
+Ein Core-Update installiert die Konsole nicht ([D43-08](../../DOC_PLAN/v4.3/DECISIONS.md#d43-08--update-und-wiederherstellung-über-die-konsole)); das bleibt der Update-Seite vorbehalten.
+
+| Ergebnis von `schema:update` | Status | Exit |
+|---|---|---|
+| Update abgeschlossen | `ok` | 0 |
+| ein anderes Datenbank-Update oder eine Sicherung hält die Sperre | `busy`, `lock_active` | 75 |
+| Datenbank neuer als der Core | `blocked`, `schema_downgrade` | 3 |
+| Vorprüfung sperrt (z. B. `disk_low`, `update_in_progress`) | `blocked` | 3 |
+| Migration gescheitert | `error`, `schema_update_failed` | 1 |
+| Sperrdatei nicht anlegbar | `error`, `lock_unavailable` | 1 |
+
+**`update.php` auf der Konsole** ist seit 4.3.0 ein Alias: `php CMS/update.php --status` (oder `--dry-run`) entspricht `schema:status`, `php CMS/update.php` entspricht `schema:update`. Ausgabe (JSON mit `success`, `message`, `before`, `after`) und Exitcodes (0, 1, 75) bleiben wie in 4.2, bestehende Deploy-Skripte laufen unverändert. Neu ist, dass der Lauf wie `schema:update` den Audit-Eintrag `cli.schema:update` schreibt (Metadatum `entry` = `update.php`) und alle Einträge die Quelle `cli` tragen. Für neue Skripte ist `cli.php schema:update --json` gedacht.
+
+#### Sicherung
+
+| Befehl | Art | Optionen | Wirkung |
+|---|---|---|---|
+| `backup:create` | S | `--type=full\|database`, `--offsite` | Voll- (Standard) oder Datenbanksicherung wie *System → Backups*, unter der Sperre `backup` und mit der Vorprüfung `backup` (unter 1 GB freiem Speicher im Sicherungsverzeichnis: Exit 3, `disk_low`). Ist die Offsite-Kopie eingeschaltet, lädt sie wie im Admin automatisch hoch. `--offsite` verlangt die Kopie: Fehlt sie danach, lädt der Befehl selbst hoch, auch wenn das automatische Kopieren aus ist. Scheitert das (`offsite_not_configured`, `offsite_failed`), endet er mit Exit 1, die lokale Sicherung bleibt. `data`: `name`, `type`, `size_bytes`, `encrypted`, `offsite` |
+| `backup:list` | L | `--limit=1..100` | Sicherungen, neueste zuerst (Standard 25): Name, Art, Zustand (`ok`, `incomplete`, `pending`), Zeitpunkt, Alter in Stunden, Größe, verschlüsselt, Core-Version, Offsite-Stand (`uploaded`, `pending`, `failed`, `deleted`, `disabled`). Unvollständige Sicherungen erscheinen als Warnung. Pfade gibt der Befehl nicht aus |
+| `backup:verify` | L | `<name>`, `--no-restore-test` | Prüfung wie *System → Backups → Prüfen*: Manifest, SHA-256 je Datei, Entschlüsselbarkeit, wichtige Tabellen im Dump und eine Probe-Wiederherstellung in eine temporäre Datenbank (braucht das Recht `CREATE DATABASE`; ohne es nur ein Hinweis). Abweichende Zeilenzahlen gegenüber dem aktuellen Stand sind ein Hinweis, eine sperrende Prüfung ergibt Exit 1 (`backup_invalid`), eine unbekannte Sicherung `backup_not_found`. `--no-restore-test` lässt die Probe-Wiederherstellung aus |
+| `backup:offsite-retry` | S | – | ausstehende und fehlgeschlagene Offsite-Kopien nachholen wie der tägliche Cron (höchstens drei Versuche je Sicherung). Hält eine Sicherung oder Wiederherstellung die Sperre `backup`: Exit 75. Schlägt eine Kopie fehl: Exit 1 (`offsite_failed`). Ist Offsite aus, endet der Befehl ohne Wirkung mit Exit 0 |
+
+Die Wiederherstellung (`backup:restore`) folgt mit W2.4.
 
 Dienste, die ein Befehl aufruft, schreiben ihre eigenen Audit-Einträge weiter (etwa `system.maintenance.enabled` mit „über die Konsole“). Sie tragen wie der Eintrag `cli.<befehl>` die Quelle `cli`, den OS-Benutzer und den Befehl.
 

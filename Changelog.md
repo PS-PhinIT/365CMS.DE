@@ -19,6 +19,7 @@ Schwerpunkt Betrieb: gemeinsame Sperren für Hintergrundaufgaben, eine zentrale 
 - Konsole: Neuer Einstieg `cli.php` für die Kommandozeile mit Hilfe (`php cli.php help`), festen Exitcodes und Ausgabe als Text oder als genau ein JSON-Objekt (`--json`). Zerstörende Befehle fragen nach oder verlangen `--yes`; `--no-plugins` startet ohne Plugins. Jeder schreibende Befehl erzeugt einen Audit-Eintrag mit Quelle und Betriebssystem-Benutzer. Als root startet die Konsole nur mit `--allow-root`, während eines Core-Updates endet sie mit Exit-Code 75.
 - Konsole: Befehle für den Betrieb. `status` zeigt Version, Schema, Wartungsmodus, Cron, Mail-Warteschlange, Sicherung und Speicher; `check` führt die Vorprüfung aus; beide liefern mit `--exit-on` eine Ampel als Exit-Code für Monitoring-Agenten. Dazu `diagnose` (redigierter Diagnosebericht als JSON), `maintenance:on` und `maintenance:off`, `cache:clear`, `cache:opcache-reset`, `cron:run`, `cron:status`, `queue:status`, `queue:run` und `queue:release-stale`.
 - Cache: Den OPcache des Webservers kann die Konsole nur über eine Marke leeren; der nächste Web-Aufruf löst sie einmal ein.
+- Konsole: Befehle für Datenbank, Update und Sicherung. `schema:status` und `schema:update` (mit `--backup` vorher eine Datenbanksicherung) für das Datenbank-Update, `update:check` und `update:preflight` mit denselben Prüfungen wie die Update-Seite, `backup:create` (voll oder nur Datenbank, mit `--offsite` samt Offsite-Kopie), `backup:list`, `backup:verify` mit Probe-Wiederherstellung und `backup:offsite-retry`. Ein Core-Update installiert die Konsole nicht.
 
 ### Geändert
 - Cron: Lauf- und Mail-Sperre nutzen die neue Sperre (`cache/locks/cron.lock` und `cache/locks/mail-queue.lock`) statt `cache/.cron-run.lock` und `cache/.cron-mail.lock`. Für den Übergang werden die alten Dateien mitgeprüft und mitgehalten: Ein noch laufender Cron der Version 4.2 blockiert den neuen und umgekehrt.
@@ -30,6 +31,7 @@ Schwerpunkt Betrieb: gemeinsame Sperren für Hintergrundaufgaben, eine zentrale 
 - Mail-Warteschlange: „Worker jetzt ausführen“ in den Mail-Einstellungen nimmt dieselbe Sperre wie der Cron und meldet einen laufenden Worker, statt einen zweiten Durchgang daneben zu starten.
 - Updates: Die Vorabprüfung der Update-Seite nutzt die gemeinsame Vorprüfung. Neu sind die Zeilen „Update-Sperre“ und „Wartungsmodus“ (nur ein Hinweis, solange er aus ist); beim Core-Update weist die Seite auf eine fehlende oder mehr als 24 Stunden alte Sicherung hin, ohne die Installation zu sperren.
 - Audit: Das Datenbank-Update schreibt bei jedem Lauf einen Eintrag (erfolgreich oder fehlgeschlagen) und meldet Fehler im Log-Kanal `schema`. Einträge, die während eines Cron-Laufs entstehen, tragen Quelle, Betriebssystem-Benutzer und Task.
+- Datenbank-Update: `update.php` auf der Konsole ist ein Alias von `cli.php schema:status` bzw. `schema:update`. Ausgabe und Exit-Codes bleiben gleich; ein Lauf schreibt zusätzlich den Audit-Eintrag `cli.schema:update`.
 - Installer: Die erzeugte `config.php` leitet die Konsole ohne `config/app.php` nicht zum Installer weiter, sondern beendet sie mit einer Meldung, wie schon den Cron.
 
 ### Sicherheit

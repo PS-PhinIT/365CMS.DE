@@ -121,7 +121,7 @@ Einstieg `CMS/cli.php`; Aufruf, Exitcodes, JSON-Ausgabe und Audit in [CLI.md](CL
 | `Cli\AbstractCommand` | Standardwerte für `Command`: ohne Optionen und Argumente, lesend, Kategorie `system`, ohne Vorprüfung |
 | `Cli\Input` | Zerlegte Kommandozeile: `option()`, `flag()`, `has()`, `argument()`, `arguments()`, `global()`; globale Schalter in `GLOBAL_FLAGS` |
 | `Cli\Output` | Ausgabe als Text, JSON oder still: `line()` (STDOUT, nur Text), `progress()` (STDERR), `error()`, `result()` mit dem JSON-Rahmen |
-| `Cli\Commands\*` | Core-Befehle (`StatusCommand`, `CheckCommand`, `DiagnoseCommand`, `MaintenanceCommand`, `CacheClearCommand`, `OpcacheResetCommand`, `CronRunCommand`, `CronStatusCommand`, `QueueStatusCommand`, `QueueRunCommand`, `QueueReleaseStaleCommand`); registriert in `Application::coreCommands()` |
+| `Cli\Commands\*` | Core-Befehle (`StatusCommand`, `CheckCommand`, `DiagnoseCommand`, `MaintenanceCommand`, `CacheClearCommand`, `OpcacheResetCommand`, `CronRunCommand`, `CronStatusCommand`, `QueueStatusCommand`, `QueueRunCommand`, `QueueReleaseStaleCommand`, `SchemaStatusCommand`, `SchemaUpdateCommand`, `UpdateCheckCommand`, `UpdatePreflightCommand`, `BackupCreateCommand`, `BackupListCommand`, `BackupVerifyCommand`, `BackupOffsiteRetryCommand`); registriert in `Application::coreCommands()`. `Application::recordAudit()` schreibt den Eintrag `cli.<befehl>` auch für Einstiege, die ein Alias sind (`update.php`) |
 | `Cli\UsageException` | Benutzungsfehler mit festem Code (`errorCode`), z. B. `unknown_command`, `invalid_option`, `missing_argument`, `confirmation_required`; endet mit Exit 2 |
 
 ### Hilfsfunktionen (`CMS/includes/`)

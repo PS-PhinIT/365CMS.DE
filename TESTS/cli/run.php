@@ -1,6 +1,6 @@
 <?php
 /**
- * Tests für den Rahmen der Konsole `CMS/cli.php` (4.3, W2.0) ohne Datenbank.
+ * Tests für die Konsole `CMS/cli.php` (4.3, W2.0 bis W2.2); Befehle mit `CMS_TEST_DB_*` auch gegen MariaDB.
  *
  * Geprüft wird `CMS\Cli\Application` mit Testbefehlen in diesem Prozess (Zerlegung der Kommandozeile, Hilfe, Exitcodes,
  * JSON-Rahmen, `--quiet`, root-Sperre, Bestätigung, Laden des CMS, Vorprüfung, Audit, Fehlerprotokoll) und `cli.php` als
@@ -472,7 +472,7 @@ T::run('Registrierung prüft Befehlsnamen', static function (): void {
 });
 
 T::run('W2.1: Core-Befehle, Art und Ampel', static function (): void {
-    $commands = Application::coreCommands();
+    $commands = array_slice(Application::coreCommands(), 0, 12, true);
     T::same(
         ['status', 'check', 'diagnose', 'maintenance:on', 'maintenance:off', 'cache:clear', 'cache:opcache-reset', 'cron:run', 'cron:status', 'queue:status', 'queue:run', 'queue:release-stale'],
         array_keys($commands),
@@ -635,6 +635,255 @@ T::run('W2.1: Befehle gegen MariaDB (Testinstallation, eigener Prozess je Aufruf
     $decoded = json_decode((string) @file_get_contents($report), true);
     T::check($diagnose['code'] === 0 && isset($decoded['manifest']['report_type']) && (fileperms($report) & 0777) === 0600, 'diagnose --output schreibt den Bericht mit 0600', $diagnose['stdout']);
     T::same([2, 'invalid_value'], [$cli('diagnose', '--output=' . $report, '--json')['code'], 'invalid_value'], 'diagnose überschreibt keine vorhandene Datei');
+});
+
+T::run('W2.2: Befehle für Schema, Update und Sicherung (Art, Vorprüfung, Übersetzung der Ergebnisse)', static function (): void {
+    $all = Application::coreCommands();
+    $w22 = array_slice($all, 12, null, true);
+    T::same(['schema:status', 'schema:update', 'update:check', 'update:preflight', 'backup:create', 'backup:list', 'backup:verify', 'backup:offsite-retry'], array_keys($w22), 'die acht Befehle aus W2.2');
+    $writing = ['schema:update', 'backup:create', 'backup:offsite-retry'];
+    $profiles = ['schema:update' => 'schema', 'backup:create' => 'backup'];
+    foreach ($w22 as $name => $command) {
+        T::same(in_array($name, $writing, true), $command->writes(), $name . ': ' . (in_array($name, $writing, true) ? 'schreibend' : 'lesend'));
+        T::same($profiles[$name] ?? null, $command->preflightProfile(), $name . ': Vorprüfung ' . ($profiles[$name] ?? 'keine'));
+        T::check(!$command->destructive() && $command->description() !== '', $name . ': nicht zerstörend, mit Beschreibung');
+    }
+    T::same(['full', 'database'], $w22['backup:create']->options()['type']['choices'], 'backup:create --type=full|database');
+    T::same(['name' => true], array_map(static fn (array $a): bool => !empty($a['required']), $w22['backup:verify']->arguments()), 'backup:verify verlangt <name>');
+
+    // Ergebnis von DatabaseUpdateRunner::run()
+    $before = ['downgrade_detected' => false];
+    $map = static fn (array $legacy): array => [($r = CMS\Cli\Commands\SchemaUpdateCommand::toRunResult($legacy))->status, $r->code, $r->exitCode()];
+    T::same(['ok', '', 0], $map(['success' => true, 'message' => 'ok', 'before' => $before, 'after' => $before]), 'Update gelungen: Exit 0');
+    T::same(['busy', 'lock_active', 75], $map(['success' => false, 'error_code' => 'lock_active', 'message' => 'läuft', 'before' => $before, 'after' => $before]), 'Sperre belegt: Exit 75');
+    T::same(['error', 'lock_unavailable', 1], $map(['success' => false, 'error_code' => 'lock_unavailable', 'message' => 'x', 'before' => $before, 'after' => $before]), 'Sperrdatei nicht anlegbar: Exit 1');
+    T::same(['blocked', 'schema_downgrade', 3], $map(['success' => false, 'message' => 'Downgrade', 'before' => ['downgrade_detected' => true], 'after' => []]), 'Downgrade: Exit 3');
+    T::same(['error', 'schema_update_failed', 1], $map(['success' => false, 'message' => 'Migration', 'before' => $before, 'after' => $before]), 'Migration gescheitert: Exit 1');
+    T::same(['before', 'after'], array_keys(CMS\Cli\Commands\SchemaUpdateCommand::toRunResult(['success' => true, 'before' => [], 'after' => [], 'message' => 'x'])->data), 'data enthält Stand vorher und nachher');
+
+    // schema:status
+    [$message, $warnings, $errors] = CMS\Cli\Commands\SchemaStatusCommand::describe(['installed_schema_version' => 'v27', 'target_schema_version' => 'v27']);
+    T::same(['Schema v27 ist aktuell.', [], 0], [$message, $warnings, $errors], 'aktuelles Schema ohne Befund');
+    [$message, $warnings, $errors] = CMS\Cli\Commands\SchemaStatusCommand::describe(['installed_schema_version' => 'v26', 'target_schema_version' => 'v27', 'schema_update_required' => true, 'schema_missing' => ['table:a', 'column:b.c']]);
+    T::check(str_contains($message, 'v26 → v27') && count($warnings) === 2 && str_contains($warnings[1], 'table:a, column:b.c') && $errors === 0, 'ausstehendes Update: Warnung mit fehlenden Elementen', T::export($warnings));
+    [, , $errors] = CMS\Cli\Commands\SchemaStatusCommand::describe(['installed_schema_version' => 'v29', 'target_schema_version' => 'v27', 'downgrade_detected' => true]);
+    T::same(1, $errors, 'Downgrade zählt als Fehler (Ampel rot)');
+
+    // update:preflight
+    $row = static fn (string $key, string $status, string $code = ''): array => ['key' => $key, 'label' => strtoupper($key), 'current' => 'c', 'required' => 'r', 'status' => $status, 'instruction' => 'tun', 'code' => $code, 'path' => '/geheim/pfad'];
+    $input = Input::parse(['update:preflight'], static fn (): array => ['exit-on' => ['value' => true, 'choices' => ['warning', 'error']]]);
+    $ok = CMS\Cli\Commands\UpdatePreflightCommand::evaluate(
+        ['checks' => [$row('php', 'ok'), $row('signature', 'info'), $row('path:cache', 'ok'), $row('disk', 'warning', 'disk_low')]],
+        ['ready' => true, 'checks' => [$row('path:cache', 'blocked', 'path_not_writable')], 'blocking_messages' => []],
+        ['update_available' => true, 'current_version' => '4.3.0', 'latest_version' => '4.3.1'],
+        $input
+    );
+    T::same(['ok', 0, true], [$ok->status, $ok->exitCode(), $ok->data['ready']], 'ohne Sperre: Exit 0');
+    T::same(['php', 'signing', 'path:cache', 'disk', 'core.path:cache'], array_keys($ok->data['checks']), 'Paketzeilen mit Präfix core., Signaturzeile als signing (sonst redigiert)');
+    T::same('info (c)', $ok->toArray()['data']['checks']['signing'] ?? null, 'Signaturzeile bleibt nach der Redaktion lesbar');
+    T::same(['DISK: tun'], $ok->warnings, 'Warnungen der Vorprüfung');
+    T::check(!str_contains((string) json_encode($ok->toArray()), '/geheim/pfad'), 'keine Pfade in der Ausgabe');
+    $blocked = CMS\Cli\Commands\UpdatePreflightCommand::evaluate(
+        ['checks' => [$row('php', 'ok'), $row('update_lock', 'blocked', 'update_in_progress')]],
+        ['ready' => false, 'checks' => [], 'blocking_messages' => ['UPDATE_LOCK: tun']],
+        [],
+        $input
+    );
+    T::same(['blocked', 'update_in_progress', 3, 'UPDATE_LOCK: tun'], [$blocked->status, $blocked->code, $blocked->exitCode(), $blocked->message], 'Sperre: Exit 3 mit dem Code der ersten sperrenden Zeile');
+
+    // backup:verify
+    $report = static fn (array $checks, array $dry = [], string $summary = 'ok'): array => [
+        'backup' => ['name' => 'full_backup_x'], 'summary' => ['status' => $summary], 'checks' => $checks, 'table_probes' => [['table' => 'cms_users', 'status' => 'ok']], 'restore_dry_run' => $dry,
+    ];
+    $verified = CMS\Cli\Commands\BackupVerifyCommand::evaluate($report([['label' => 'Manifest', 'status' => 'ok', 'current' => 'da']], ['requested' => true, 'performed' => true, 'status' => 'ok', 'tables' => [['table' => 'cms_users', 'status' => 'ok', 'live_rows' => 2, 'restored_rows' => 2]]]));
+    T::same(['ok', 0, [], ['cms_users' => 'ok'], true], [$verified->status, $verified->exitCode(), $verified->warnings, $verified->data['tables'], $verified->data['restore_test']['performed']], 'einwandfreie Sicherung: Exit 0');
+    $deviation = CMS\Cli\Commands\BackupVerifyCommand::evaluate($report([], ['requested' => true, 'performed' => true, 'status' => 'warning', 'message' => 'x', 'tables' => [['table' => 'cms_settings', 'status' => 'warning', 'live_rows' => 10, 'restored_rows' => 5]]], 'warning'));
+    T::check($deviation->exitCode() === 0 && str_contains($deviation->warnings[0] ?? '', 'cms_settings (aktuell 10, Sicherung 5)'), 'abweichende Zeilenzahlen: Hinweis mit Tabelle und Zahlen, Exit 0', T::export($deviation->warnings));
+    $invalid = CMS\Cli\Commands\BackupVerifyCommand::evaluate($report([['label' => 'Datenbank-Dump SHA-256', 'status' => 'blocked', 'detail' => 'Prüfsumme weicht ab']], [], 'blocked'));
+    T::same(['error', 'backup_invalid', 1], [$invalid->status, $invalid->code, $invalid->exitCode()], 'sperrende Prüfung: Exit 1, backup_invalid');
+    T::check(str_contains($invalid->message, 'Datenbank-Dump SHA-256: Prüfsumme weicht ab'), 'Meldung nennt die sperrende Prüfung');
+    $broken = CMS\Cli\Commands\BackupVerifyCommand::evaluate($report([], ['requested' => true, 'performed' => false, 'status' => 'blocked', 'message' => 'Import gescheitert', 'tables' => []], 'blocked'));
+    T::check($broken->code === 'backup_invalid' && str_contains($broken->message, 'Probe-Wiederherstellung: Import gescheitert'), 'gescheiterte Probe-Wiederherstellung sperrt');
+
+    $definitions = static fn (string $name): ?array => isset($all[$name]) ? $all[$name]->options() : null;
+    foreach (['../etc', 'ab', 'a b', '.hidden', str_repeat('a', 122)] as $bad) {
+        $code = '';
+        try {
+            CMS\Cli\Commands\BackupVerifyCommand::backupName(Input::parse(['backup:verify', $bad], $definitions));
+        } catch (UsageException $e) {
+            $code = $e->errorCode;
+        }
+        T::same('invalid_value', $code, 'Name „' . substr($bad, 0, 12) . '“ ist ein Benutzungsfehler');
+    }
+    T::same('full_backup_2026-12-14_08-00-00', CMS\Cli\Commands\BackupVerifyCommand::backupName(Input::parse(['backup:verify', 'full_backup_2026-12-14_08-00-00'], $definitions)), 'gültiger Name');
+    $app = new Application(['backup:verify' => $all['backup:verify'], 'backup:list' => $all['backup:list']], static function (): void {
+    }, static function (): void {
+    }, static fn (): bool => false);
+    T::same([2, 'missing_argument'], [($r = cliRun($app, ['backup:verify', '--json']))['code'], $r['json']['errors'][0]['code'] ?? null], 'backup:verify ohne Namen: Exit 2');
+    T::same([2, 'invalid_value'], [($r = cliRun($app, ['backup:list', '--limit=101', '--json']))['code'], $r['json']['errors'][0]['code'] ?? null], 'backup:list --limit=101: Exit 2');
+
+    // Audit für Einstiege außerhalb der Konsole (update.php)
+    $entries = [];
+    Application::recordAudit('schema:update', $all['schema:update'], Input::parse(['schema:update'], static fn (): array => []), RunResult::ok('x')->withDuration(7), static function (string $category, string $action, string $message, array $metadata, string $severity) use (&$entries): void {
+        $entries[] = [$category, $action, $severity, $metadata['entry'] ?? null, $metadata['exit_code'], $metadata['duration_ms']];
+    }, ['entry' => 'update.php']);
+    T::same([['system', 'cli.schema:update', 'info', 'update.php', 0, 7]], $entries, 'recordAudit: ein Eintrag cli.schema:update mit entry=update.php');
+    $update = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/update.php');
+    T::check(str_contains($update, "OpsContext::forProcess('cli', \$statusOnly ? 'schema:status' : 'schema:update')") && str_contains($update, "['entry' => 'update.php']"), 'update.php setzt den Kontext cli und schreibt beim Lauf das Audit');
+    T::check(str_contains($update, "(\$result['error_code'] ?? '') === 'lock_active' ? 75 : 1"), 'update.php: Exitcodes wie bisher');
+});
+
+T::run('W2.2: Befehle gegen MariaDB (Schema, Update, Sicherung, update.php)', static function (): void {
+    $host = (string) getenv('CMS_TEST_DB_HOST');
+    if ($host === '' || (string) getenv('CMS_TEST_DB_USER') === '' || !extension_loaded('pdo_mysql')) {
+        T::info('übersprungen: CMS_TEST_DB_HOST/CMS_TEST_DB_USER nicht gesetzt');
+
+        return;
+    }
+    if (version_compare(PHP_VERSION, CMS\Version::minimumPhp(), '<')) {
+        T::info('übersprungen: PHP ' . PHP_VERSION . ' liegt unter dem Minimum ' . CMS\Version::minimumPhp() . ' (Vorprüfung und config.php sperren)');
+
+        return;
+    }
+    $admin = new PDO('mysql:host=' . $host . ';charset=utf8mb4', (string) getenv('CMS_TEST_DB_USER'), (string) getenv('CMS_TEST_DB_PASS'), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    $dbName = TestDatabasePrefix::resolve('cmscli2') . getmypid();
+    $root = sys_get_temp_dir() . '/cms-cli-w22-' . getmypid() . '-' . bin2hex(random_bytes(3)) . '/';
+    foreach (['cache', 'logs', 'backups', 'assets', 'uploads'] as $dir) {
+        mkdir($root . $dir, 0775, true);
+    }
+    foreach (['core', 'admin', 'includes'] as $link) {
+        symlink(dirname(__DIR__, 2) . '/CMS/' . $link, $root . $link);
+    }
+    // Kopien statt Verweise: __DIR__ zeigt sonst auf das Repository.
+    copy(dirname(__DIR__, 2) . '/CMS/config.php', $root . 'config.php');
+    copy(dirname(__DIR__, 2) . '/CMS/update.php', $root . 'update.php');
+    $admin->exec("DROP DATABASE IF EXISTS `{$dbName}`");
+    $admin->exec("CREATE DATABASE `{$dbName}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+    register_shutdown_function(static function () use ($admin, $dbName, $root): void {
+        $admin->exec("DROP DATABASE IF EXISTS `{$dbName}`");
+        shell_exec('rm -rf ' . escapeshellarg($root));
+    });
+    $process = static function (string $command): array {
+        $handle = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        $stdout = (string) stream_get_contents($pipes[1]);
+        $stderr = (string) stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        $code = proc_close($handle);
+
+        return ['code' => $code, 'stdout' => $stdout, 'stderr' => $stderr, 'json' => json_decode($stdout, true)];
+    };
+    $cli = static fn (string ...$args): array => $process(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/harness.php') . ' ' . implode(' ', array_map('escapeshellarg', array_merge([$root, $dbName], $args))));
+    $updatePhp = static fn (string ...$args): array => $process(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($root . 'update.php') . ' ' . implode(' ', array_map('escapeshellarg', $args)));
+    $pdo = new PDO('mysql:host=' . $host . ';dbname=' . $dbName . ';charset=utf8mb4', (string) getenv('CMS_TEST_DB_USER'), (string) getenv('CMS_TEST_DB_PASS'), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    T::same(0, $cli('install')['code'], 'Testinstallation angelegt');
+    $hold = static function (string $name) use ($root) {
+        @mkdir($root . 'cache/locks', 0775, true);
+        $handle = fopen($root . 'cache/locks/' . $name . '.lock', 'c+');
+        flock($handle, LOCK_EX);
+
+        return $handle;
+    };
+    $setting = static fn (string $name): string|false => $pdo->query('SELECT option_value FROM cms_settings WHERE option_name = ' . $pdo->quote($name))->fetchColumn();
+
+    // schema:status / schema:update
+    $status = $cli('schema:status', '--json');
+    T::same([0, false, 'v27'], [$status['code'], $status['json']['data']['schema']['schema_update_required'] ?? null, $status['json']['data']['schema']['installed_schema_version'] ?? null], 'schema:status: aktuell', $status['stdout'] . $status['stderr']);
+    $pdo->exec("UPDATE cms_settings SET option_value = 'v26' WHERE option_name = 'db_schema_version'");
+    $pdo->exec("DELETE FROM cms_settings WHERE option_name = 'installed_cms_schema_version'");
+    $pending = $cli('schema:status', '--json', '--exit-on=warning');
+    T::same([1, true], [$pending['code'], $pending['json']['data']['schema']['schema_update_required'] ?? null], 'schema:status: ausstehend, --exit-on=warning ergibt 1', $pending['stdout']);
+    T::check(str_contains((string) ($pending['json']['message'] ?? ''), 'v26 → v27'), 'schema:status nennt den Sprung');
+
+    $lock = $hold('schema');
+    $busy = $cli('schema:update', '--json');
+    T::same([75, 'busy', 'lock_active', 'v26'], [$busy['code'], $busy['json']['status'] ?? null, $busy['json']['errors'][0]['code'] ?? null, $setting('db_schema_version')], 'schema:update bei belegter Sperre: Exit 75, nichts geändert', $busy['stdout'] . $busy['stderr']);
+    T::same(75, $updatePhp()['code'], 'update.php bei belegter Sperre: Exit 75');
+    flock($lock, LOCK_UN);
+    fclose($lock);
+
+    $lock = $hold('backup');
+    $noBackup = $cli('schema:update', '--backup', '--json');
+    T::same([75, 'lock_active', 'v26'], [$noBackup['code'], $noBackup['json']['errors'][0]['code'] ?? null, $setting('db_schema_version')], 'schema:update --backup bei belegter Sicherungssperre: Exit 75, Schema unverändert', $noBackup['stdout']);
+    flock($lock, LOCK_UN);
+    fclose($lock);
+
+    $updated = $cli('schema:update', '--backup', '--json');
+    $backupName = (string) ($updated['json']['data']['backup'] ?? '');
+    T::same([0, 'ok', 'v27'], [$updated['code'], $updated['json']['status'] ?? null, $setting('db_schema_version')], 'schema:update --backup: Exit 0, Schema v27', $updated['stdout'] . $updated['stderr']);
+    T::check(preg_match('/^database_backup_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(?:-\d+)?$/', $backupName) === 1 && is_file($root . 'backups/' . $backupName . '/manifest.json'), 'die Sicherung vor dem Update liegt vor', $backupName);
+    T::same(['v26', 'v27'], [$updated['json']['data']['before']['installed_schema_version'] ?? null, $updated['json']['data']['after']['installed_schema_version'] ?? null], 'data: Stand vorher und nachher');
+    $audit = $pdo->query("SELECT action, severity, metadata FROM cms_audit_log WHERE action IN ('system.schema.updated', 'cli.schema:update', 'cli.backup:create') ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
+    T::same(['cli.schema:update', 'cli.schema:update', 'cli.schema:update', 'system.schema.updated', 'cli.schema:update'], array_column($audit, 'action'), 'Audit: je Lauf ein Eintrag cli.schema:update, das Fachereignis nur beim gelungenen Update', T::export(array_column($audit, 'action')));
+    $last = json_decode((string) ($audit[4]['metadata'] ?? ''), true);
+    T::same(['cli', 'schema:update', 0, true], [$last['source'] ?? null, $last['command'] ?? null, $last['exit_code'] ?? null, $last['options']['backup'] ?? null], 'Audit: Quelle cli, Befehl, Exitcode, Option --backup');
+    T::same(['warning', 'warning'], [$audit[0]['severity'] ?? null, $audit[2]['severity'] ?? null], 'Audit: abgewiesene Läufe als warning');
+
+    // update.php als Alias
+    $legacy = $updatePhp('--status');
+    T::same([0, ['success', 'message', 'before', 'after']], [$legacy['code'], array_keys((array) $legacy['json'])], 'update.php --status: Exit 0, JSON wie 4.2', $legacy['stdout'] . $legacy['stderr']);
+    $count = static fn (): int => (int) $pdo->query("SELECT COUNT(*) FROM cms_audit_log WHERE action = 'cli.schema:update'")->fetchColumn();
+    T::same(4, $count(), 'update.php --status schreibt kein Audit');
+    $run = $updatePhp();
+    T::same([0, true, ['success', 'message', 'before', 'after']], [$run['code'], $run['json']['success'] ?? null, array_keys((array) $run['json'])], 'update.php: Lauf mit Exit 0, JSON wie 4.2', $run['stdout'] . $run['stderr']);
+    $alias = json_decode((string) $pdo->query("SELECT metadata FROM cms_audit_log WHERE action = 'cli.schema:update' ORDER BY id DESC LIMIT 1")->fetchColumn(), true);
+    T::same([5, 'update.php', 'cli', 'schema:update'], [$count(), $alias['entry'] ?? null, $alias['source'] ?? null, $alias['command'] ?? null], 'update.php: Audit cli.schema:update mit entry=update.php und Quelle cli', T::export($alias));
+    $fachlich = json_decode((string) $pdo->query("SELECT metadata FROM cms_audit_log WHERE action = 'system.schema.updated' ORDER BY id DESC LIMIT 1")->fetchColumn(), true);
+    T::same('cli', $fachlich['source'] ?? null, 'update.php: auch das Fachereignis trägt die Quelle cli');
+
+    // backup:create / backup:list / backup:verify / backup:offsite-retry
+    $lock = $hold('backup');
+    $busy = $cli('backup:create', '--type=database', '--json');
+    T::same([75, 'lock_active'], [$busy['code'], $busy['json']['errors'][0]['code'] ?? null], 'backup:create bei belegter Sperre: Exit 75');
+    flock($lock, LOCK_UN);
+    fclose($lock);
+    $created = $cli('backup:create', '--type=database', '--json');
+    $name = (string) ($created['json']['data']['name'] ?? '');
+    T::same([0, 'database', 'disabled', false], [$created['code'], $created['json']['data']['type'] ?? null, $created['json']['data']['offsite'] ?? null, $created['json']['data']['encrypted'] ?? null], 'backup:create --type=database: Exit 0, Offsite nicht eingerichtet', $created['stdout'] . $created['stderr']);
+    T::check(($created['json']['data']['size_bytes'] ?? 0) > 1000 && is_file($root . 'backups/' . $name . '/manifest.json'), 'Sicherung mit Manifest und Größe');
+    $offsite = $cli('backup:create', '--type=database', '--offsite', '--json');
+    T::same([1, 'offsite_not_configured'], [$offsite['code'], $offsite['json']['errors'][0]['code'] ?? null], 'backup:create --offsite ohne Offsite-Ziel: Exit 1, die Sicherung bleibt', $offsite['stdout']);
+    T::check(is_file($root . 'backups/' . (string) ($offsite['json']['data']['name'] ?? '-') . '/manifest.json'), 'lokale Sicherung trotz fehlgeschlagener Offsite-Kopie vorhanden');
+    T::same(3, (int) $pdo->query("SELECT COUNT(*) FROM cms_audit_log WHERE action = 'cli.backup:create'")->fetchColumn(), 'Audit: je backup:create ein Eintrag');
+
+    $list = $cli('backup:list', '--json');
+    T::same([0, 3], [$list['code'], $list['json']['data']['count'] ?? null], 'backup:list: drei Sicherungen (vor dem Update, Datenbank, mit --offsite)', $list['stdout']);
+    $first = $list['json']['data']['backups'][0] ?? [];
+    T::same(['name', 'type', 'status', 'created_at', 'age_hours', 'size_bytes', 'encrypted', 'cms_version', 'offsite'], array_keys($first), 'backup:list: feste Felder, kein Pfad');
+    T::check(!str_contains($list['stdout'], $root), 'backup:list nennt keine Pfade');
+    T::same(1, $cli('backup:list', '--limit=1', '--json')['json']['data']['count'] ?? null, 'backup:list --limit=1');
+
+    $verify = $cli('backup:verify', $name, '--json');
+    T::same([0, true], [$verify['code'], $verify['json']['data']['restore_test']['performed'] ?? null], 'backup:verify: Exit 0 mit Probe-Wiederherstellung', $verify['stdout'] . $verify['stderr']);
+    T::same('ok', $verify['json']['data']['tables']['cms_users'] ?? null, 'backup:verify: Tabelle cms_users im Dump');
+    $quick = $cli('backup:verify', $name, '--no-restore-test', '--json');
+    T::same([0, false, 'skipped'], [$quick['code'], $quick['json']['data']['restore_test']['performed'] ?? null, $quick['json']['data']['restore_test']['status'] ?? null], 'backup:verify --no-restore-test');
+    $manifest = json_decode((string) file_get_contents($root . 'backups/' . $name . '/manifest.json'), true);
+    file_put_contents($root . 'backups/' . $name . '/' . $manifest['database'], 'kaputt', FILE_APPEND);
+    $broken = $cli('backup:verify', $name, '--no-restore-test', '--json');
+    T::same([1, 'backup_invalid'], [$broken['code'], $broken['json']['errors'][0]['code'] ?? null], 'backup:verify mit veränderter Datei: Exit 1, backup_invalid', $broken['stdout']);
+    T::same([1, 'backup_not_found'], [($r = $cli('backup:verify', 'full_backup_1999-01-01_00-00-00', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], 'backup:verify unbekannte Sicherung: Exit 1');
+    T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM cms_audit_log WHERE action IN ('cli.backup:verify', 'cli.backup:list', 'cli.schema:status', 'cli.update:check', 'cli.update:preflight')")->fetchColumn(), 'lesende Befehle schreiben kein Audit');
+
+    $retry = $cli('backup:offsite-retry', '--json');
+    T::same([0, false], [$retry['code'], $retry['json']['data']['enabled'] ?? null], 'backup:offsite-retry ohne Offsite: Exit 0, nichts zu tun');
+
+    // update:preflight wie die Admin-Seite, update:check
+    $preflight = $cli('update:preflight', '--json');
+    $adminPreflight = $cli('admin-preflight')['json'];
+    $expected = [];
+    foreach ((array) ($adminPreflight['global']['checks'] ?? []) as $row) {
+        $expected[str_replace('signature', 'signing', (string) $row['key'])] = (string) $row['status'];
+    }
+    foreach ((array) ($adminPreflight['core']['checks'] ?? []) as $row) {
+        $expected['core.' . (string) $row['key']] = (string) $row['status'];
+    }
+    $actual = array_map(static fn (string $value): string => explode(' ', $value, 2)[0], (array) ($preflight['json']['data']['checks'] ?? []));
+    T::check($expected !== [] && $expected === $actual, 'update:preflight zeigt dieselben Zeilen und Stufen wie die Admin-Seite', T::export([$expected, $actual]));
+    T::same([(bool) ($adminPreflight['core']['ready'] ?? false), ($adminPreflight['core']['ready'] ?? false) ? 0 : 3], [$preflight['json']['data']['ready'] ?? null, $preflight['code']], 'update:preflight: bereit wie die Admin-Seite, sonst Exit 3');
+    $check = $cli('update:check', '--json');
+    T::check($check['code'] === 0 && is_bool($check['json']['data']['update_available'] ?? null) && ($check['json']['data']['current_version'] ?? '') === CMS\Version::CURRENT, 'update:check: Exit 0, installierte Version und Ergebnis', $check['stdout'] . $check['stderr']);
+    T::check(!isset($check['json']['data']['download_url']) && !isset($check['json']['data']['changelog']), 'update:check zeigt keine Download-Adresse und keinen Changelog-Text');
 });
 
 T::run('Quelltext: SAPI-Sperre, Webserver-Regeln, Plugins, Konfiguration', static function (): void {

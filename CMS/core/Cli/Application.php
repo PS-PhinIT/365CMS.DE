@@ -106,6 +106,14 @@ final class Application
             'queue:status' => new Commands\QueueStatusCommand(),
             'queue:run' => new Commands\QueueRunCommand(),
             'queue:release-stale' => new Commands\QueueReleaseStaleCommand(),
+            'schema:status' => new Commands\SchemaStatusCommand(),
+            'schema:update' => new Commands\SchemaUpdateCommand(),
+            'update:check' => new Commands\UpdateCheckCommand(),
+            'update:preflight' => new Commands\UpdatePreflightCommand(),
+            'backup:create' => new Commands\BackupCreateCommand(),
+            'backup:list' => new Commands\BackupListCommand(),
+            'backup:verify' => new Commands\BackupVerifyCommand(),
+            'backup:offsite-retry' => new Commands\BackupOffsiteRetryCommand(),
         ];
     }
 
@@ -265,6 +273,21 @@ final class Application
 
     private function writeAudit(string $name, Command $command, Input $input, RunResult $result): void
     {
+        self::recordAudit($name, $command, $input, $result, $this->audit);
+    }
+
+    /**
+     * Genau ein Audit-Eintrag `cli.<befehl>` für einen Lauf; auch für Einstiege außerhalb der Konsole, die ein Alias
+     * eines Befehls sind (`update.php` → `schema:update`). `$extra` ergänzt die Metadaten (z. B. `entry`).
+     *
+     * @param ?\Closure(string, string, string, array<string, mixed>, string): void $audit null = `AuditLogger`
+     * @param array<string, scalar> $extra
+     */
+    public static function recordAudit(string $name, Command $command, Input $input, RunResult $result, ?\Closure $audit = null, array $extra = []): void
+    {
+        $audit ??= static function (string $category, string $action, string $message, array $metadata, string $severity): void {
+            AuditLogger::instance()->log($category, $action, $message, 'cli', null, $metadata, $severity);
+        };
         $sensitive = [];
         foreach ($command->options() as $option => $definition) {
             if (!empty($definition['sensitive'])) {
@@ -284,12 +307,12 @@ final class Application
             'code' => $result->code,
             'exit_code' => $result->exitCode(),
             'duration_ms' => $result->durationMs,
-        ];
+        ] + $extra;
         $severity = $command->destructive() || !$result->succeeded() ? 'warning' : 'info';
         $message = 'Konsole: ' . $name . ($result->succeeded() ? ' ausgeführt.' : ' fehlgeschlagen (' . $result->code . ').');
 
         try {
-            ($this->audit)($command->auditCategory(), 'cli.' . $name, $message, $metadata, $severity);
+            $audit($command->auditCategory(), 'cli.' . $name, $message, $metadata, $severity);
         } catch (\Throwable $e) {
             // Ein fehlendes Audit ändert das Ergebnis nicht, wird aber protokolliert.
             error_log('365CMS cli: Audit für ' . $name . ' fehlgeschlagen: ' . $e::class);
