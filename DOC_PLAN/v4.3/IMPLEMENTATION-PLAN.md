@@ -1,6 +1,6 @@
 # 365CMS 4.3: Umsetzungsplan
 
-> **Stand:** 2026-12-14 | **Reihenfolge:** W0 → W1 → (W2 ∥ W3 ∥ W4) → W5 | **Status:** in Umsetzung in PR #213 (W0, W1, W2, W3, W4.3, W4.4 erledigt)
+> **Stand:** 2026-12-14 | **Reihenfolge:** W0 → W1 → (W2 ∥ W3 ∥ W4) → W5 | **Status:** in Umsetzung in PR #213 (W0, W1, W2, W3, W4.2, W4.3, W4.4 erledigt)
 
 Alle Arbeitspakete werden in PR #213 umgesetzt, je Paket mit Code, Tests und Doku (`DOC/`), und sind zusammen
 **Version 4.3.0** (ein Changelog-Abschnitt). Erst 4.3.1 und folgende sind Fehlerbehebungen zu 4.3.0
@@ -62,7 +62,7 @@ Fehlalarm-Serie.
 | Paket | Inhalt | Größe | Abhängig |
 |---|---|---|---|
 | W4.1 | WXR-Import in zeitbegrenzten Schritten (PERF-410-49); Abnahme: 5600 Einträge hinter nginx ohne 504, zweiter Lauf überspringt alle | M | – |
-| W4.2 | Zahlungen: `livemode`-Prüfung und getrennte Geheimnisse (INFO-1), Erstattung nur aktuelle Periode (INFO-4), Monatsletzter (INFO-6), PDF-Umbruch (INFO-5) | M | – |
+| W4.2 | Zahlungen: `livemode`-Prüfung und getrennte Geheimnisse (INFO-1), Erstattung nur aktuelle Periode (INFO-4), Monatsletzter (INFO-6), PDF-Umbruch (INFO-5); `BillingCycle` in Ortszeit, `livemode` passend zum Modus, Erstattung nur bei fehlender neuerer Zahlung, `overflow-wrap: anywhere` im Rechnungs-PDF; **erledigt 14.12.2026** | M | – |
 | W4.3 | Zahlung nach Storno: Admin-Hinweis und Alarm `payment.after_cancel` (INFO-3); Bestätigen entwarnt; **erledigt 14.12.2026** | S | W3.1 |
 | W4.4 | Webhook-Ziel beim Anlegen prüfen wie bei der Zustellung (INFO-2); `WebhookService::checkTarget()` löst den Host auf, auch beim Ändern der URL; **erledigt 14.12.2026** | S | – |
 | W4.5 | LDAP-Anmeldung an `/cms-login`, Einstellung „Im öffentlichen Login anzeigen“ (aus: nur `/cms-login?method=ldap`), Anmeldesperre, Zeitlimit, Audit; Test mit OpenLDAP | M | – |

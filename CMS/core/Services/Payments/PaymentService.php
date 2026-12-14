@@ -138,13 +138,9 @@ final class PaymentService
      */
     public static function periodEnd(int $base, string $cycle): ?int
     {
-        $modifier = match ($cycle) {
-            'monthly' => '+1 month',
-            'yearly' => '+1 year',
-            default => null,
-        };
-
-        return $modifier === null ? null : (int) (new \DateTimeImmutable('@' . $base))->modify($modifier)->getTimestamp();
+        // W4.2 (AP-08 INFO-6): am Monatsletzten bleiben (31.01. → 28./29.02. statt 03.03.), in der Zeitzone der Seite
+        // wie Rechnungszeitraum und SubscriptionManager.
+        return BillingCycle::shift($base, $cycle, 1, new \DateTimeZone(date_default_timezone_get()));
     }
 
     /**
@@ -845,6 +841,8 @@ final class PaymentService
     /**
      * Release-Prüfung 4.1.0 (FUN-410-27): vollständige Erstattung oder Rückbuchung. Bestellung → `refunded`,
      * Rechnung → Stornorechnung, zugehöriges Abo endet sofort (auch beim Anbieter, damit nicht weiter abgebucht wird).
+     * Seit 4.3.0 (W4.2, AP-08 INFO-4) nur, wenn die erstattete Bestellung die aktuelle Periode bezahlt hat: Gibt es eine
+     * neuere bezahlte Bestellung desselben Kontos und Pakets (Verlängerung), läuft das Abo weiter.
      *
      * @param array<string, mixed> $event
      * @return array{status: string, error?: string, order_id?: int}
@@ -876,9 +874,19 @@ final class PaymentService
         }
 
         $userId = (int) ($order['user_id'] ?? 0);
+        $planId = (int) ($order['plan_id'] ?? 0);
+        $newer = $userId > 0 ? (int) $this->db->get_var(
+            "SELECT COUNT(*) FROM {$this->prefix}orders WHERE user_id = ? AND plan_id = ? AND id > ? AND status = 'paid'",
+            [$userId, $planId, $orderId]
+        ) : 0;
+        if ($newer > 0) {
+            Hooks::doAction('cms_payment_refunded', $orderId, $provider, $event);
+
+            return ['status' => 'processed', 'order_id' => $orderId, 'error' => 'Erstattung einer früheren Periode: Das Abo läuft weiter, weil eine neuere Zahlung die aktuelle Periode deckt.'];
+        }
         $subscription = $userId > 0 ? $this->db->get_row(
             "SELECT * FROM {$this->prefix}user_subscriptions WHERE user_id = ? AND status = 'active' AND plan_id = ? ORDER BY id DESC LIMIT 1",
-            [$userId, (int) ($order['plan_id'] ?? 0)]
+            [$userId, $planId]
         ) : null;
         if ($subscription !== null) {
             $subscription = (array) $subscription;

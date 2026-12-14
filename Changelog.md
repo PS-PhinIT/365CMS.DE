@@ -57,10 +57,14 @@ Schwerpunkt Betrieb: gemeinsame Sperren für Hintergrundaufgaben, eine zentrale 
 - Installer: Die erzeugte `config.php` leitet die Konsole ohne `config/app.php` nicht zum Installer weiter, sondern beendet sie mit einer Meldung, wie schon den Cron.
 - Monitoring: Unter „Empfänger-E-Mail“ lassen sich bis zu fünf Adressen eintragen, durch Komma getrennt; ungültige Adressen lehnt das Speichern ab. Die Test-E-Mail geht an die erste Adresse.
 - Zahlungen: Meldet der Anbieter eine Zahlung für eine stornierte Bestellung, bleibt sie storniert und es wird nichts freigeschaltet. Statt das Ereignis still zu ignorieren, steht es als fehlgeschlagen mit dem Hinweis „Zahlung nach Storno“ in der Ereignisliste, und der Alarm `payment.after_cancel` (Warnung) meldet es als Admin-Hinweis, per Webhook und per Mail. Die Erstattung erfolgt im Dashboard des Anbieters; das Bestätigen des Alarms entwarnt ihn.
+- Zahlungen: Monats- und Jahresabos bleiben am Monatsende. Ein Monatsabo ab dem 31.01. läuft bis zum 28.02. (im Schaltjahr 29.02.) statt bis zum 03.03.; das gilt für das Periodenende ohne Angabe des Anbieters, den Leistungszeitraum der Rechnung und die nächste Abrechnung beim Zuweisen eines Pakets, jeweils in der Zeitzone der Seite.
+- Zahlungen: Die Erstattung einer früheren Periode beendet das Abo nicht mehr, wenn eine neuere Zahlung die aktuelle Periode deckt. Die Bestellung wird als erstattet markiert und erhält ihre Stornorechnung, das Ereignis trägt den Hinweis „Erstattung einer früheren Periode“.
+- Rechnungen: Überlange Wörter (Firmenname, Paketname, Bestellnummer, Fußnote) brechen im PDF um, statt über den Seitenrand zu laufen.
 
 ### Sicherheit
 - Webserver: `.htaccess` und das nginx-Beispiel sperren `cli.php`. Ein Aufruf über das Web erhält ohnehin nur 404 ohne Inhalt, noch bevor die Konfiguration geladen wird. Eigene nginx-Konfigurationen sollten `cli.php` in die Sperrregel für `config.php` aufnehmen.
 - Webhooks: Ein neues oder geändertes Ziel wird beim Speichern aufgelöst wie bei der Zustellung. Hosts, die sich nicht auflösen lassen oder auf eine private oder lokale Adresse zeigen (auch über IPv6), lehnt das Formular gleich ab, statt dass erst die erste Zustellung scheitert. Umbenennen oder Abschalten eines Empfängers mit unverändertem Ziel fragt kein DNS ab.
+- Zahlungen: Stripe-Ereignisse müssen `livemode` passend zum Modus tragen. Im Testmodus wird ein Live-Ereignis abgelehnt, im Live-Modus ein Test-Ereignis, auch wenn die Signatur stimmt. Dasselbe Webhook-Geheimnis für Test und Live lässt sich nicht mehr speichern.
 
 ## [4.2.24] - 2026-12-13
 

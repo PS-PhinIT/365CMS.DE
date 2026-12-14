@@ -33,6 +33,7 @@ require_once dirname(__DIR__) . '/lib/TestRunner.php';
 
 use CMS\Database;
 use CMS\Hooks;
+use CMS\Services\Payments\BillingCycle;
 use CMS\Services\Payments\MollieGateway;
 use CMS\Services\Payments\PaymentService as P;
 use CMS\Services\Payments\PaymentSettings;
@@ -195,9 +196,9 @@ function pyOrder(Database $db, array $values = []): int
     ]);
 }
 
-function pyStripeBody(string $id, string $type, array $object): string
+function pyStripeBody(string $id, string $type, array $object, ?bool $livemode = false): string
 {
-    return (string) json_encode(['id' => $id, 'type' => $type, 'data' => ['object' => $object]]);
+    return (string) json_encode(['id' => $id, 'type' => $type, 'livemode' => $livemode, 'data' => ['object' => $object]]);
 }
 
 function pyStripeHeaders(string $body, int $ts = PY_NOW, string $secret = PY_WHSEC): array
@@ -653,6 +654,131 @@ T::run('42X-13: Hinweis „Nächste Verlängerung“ rechnet current_period_end 
     }
 });
 
+T::run('W4.2: Periodenende am Monatsletzten (AP-08 INFO-6)', static function (): void {
+    $utc = new DateTimeZone('UTC');
+    $at = static fn (string $time, string $zone = 'UTC'): int => (new DateTimeImmutable($time, new DateTimeZone($zone)))->getTimestamp();
+    $fmt = static fn (?int $ts, string $zone = 'UTC'): ?string => $ts === null ? null : (new DateTimeImmutable('@' . $ts))->setTimezone(new DateTimeZone($zone))->format('Y-m-d H:i');
+    foreach ([
+        ['2026-01-31 12:00', 'monthly', 1, '2026-02-28 12:00'],
+        ['2028-01-31 12:00', 'monthly', 1, '2028-02-29 12:00'],
+        ['2026-03-31 08:15', 'monthly', 1, '2026-04-30 08:15'],
+        ['2026-12-31 23:59', 'monthly', 1, '2027-01-31 23:59'],
+        ['2026-01-15 10:00', 'monthly', 1, '2026-02-15 10:00'],
+        ['2026-02-28 10:00', 'monthly', 1, '2026-03-28 10:00'],
+        ['2028-02-29 10:00', 'yearly', 1, '2029-02-28 10:00'],
+        ['2026-03-31 10:00', 'yearly', 1, '2027-03-31 10:00'],
+        ['2026-03-31 10:00', 'monthly', -1, '2026-02-28 10:00'],
+        ['2026-01-31 10:00', 'monthly', -1, '2025-12-31 10:00'],
+        ['2028-02-29 10:00', 'yearly', -1, '2027-02-28 10:00'],
+        ['2026-05-31 10:00', 'monthly', 3, '2026-08-31 10:00'],
+        ['2026-05-31 10:00', 'monthly', -15, '2025-02-28 10:00'],
+    ] as [$from, $cycle, $steps, $to]) {
+        T::same($to, $fmt(BillingCycle::shift($at($from), $cycle, $steps)), sprintf('%s %s %+d → %s', $from, $cycle, $steps, $to));
+    }
+    T::same([null, null], [BillingCycle::shift($at('2026-01-31'), 'lifetime'), P::periodEnd($at('2026-01-31'), 'once')], 'ohne Zeitraum: null');
+    $berlin = new DateTimeZone('Europe/Berlin');
+    $early = $at('2026-03-31 00:30', 'Europe/Berlin');
+    T::same(['2026-04-30 00:30', '2026-05-01 00:30'], [$fmt(BillingCycle::shift($early, 'monthly', 1, $berlin), 'Europe/Berlin'), $fmt(BillingCycle::shift($early, 'monthly'), 'Europe/Berlin')], 'Zeitzone zählt: 31.03. 00:30 Berlin ist in UTC noch der 30.03.');
+    T::same('2026-02-28 12:00', $fmt(P::periodEnd($at('2026-01-31 12:00'), 'monthly')), 'PaymentService::periodEnd nutzt BillingCycle');
+    $previous = date_default_timezone_get();
+    date_default_timezone_set('Europe/Berlin');
+    try {
+        T::same('2026-02-28 00:30', $fmt(P::periodEnd($at('2026-01-31 00:30', 'Europe/Berlin'), 'monthly'), 'Europe/Berlin'), 'periodEnd in der Zeitzone der Seite (31.01. 00:30 Berlin → 28.02., nicht 01.03.)');
+    } finally {
+        date_default_timezone_set($previous);
+    }
+    T::same('2026-02-28 12:00', $fmt(BillingCycle::addMonths(new DateTimeImmutable('2026-01-31 12:00', $utc), 1)->getTimestamp()), 'addMonths');
+    T::same(1, (int) BillingCycle::addMonths(new DateTimeImmutable('2026-01-01 00:00', $utc), 0)->format('j'), 'null Monate: unverändert');
+    T::check(str_contains((string) file_get_contents(ABSPATH . 'core/SubscriptionManager.php'), '\\CMS\\Services\\Payments\\BillingCycle::shift(time(), $billingCycle, 1, new \\DateTimeZone(date_default_timezone_get()))'), 'SubscriptionManager: gleiche Rechnung in Ortszeit');
+});
+
+T::run('W4.2: Erstattung beendet das Abo nur für die aktuelle Periode (AP-08 INFO-4)', static function (): void {
+    $refunded = new \ArrayObject();
+    $hook = static function (int $orderId) use ($refunded): void {
+        $refunded[] = $orderId;
+    };
+    Hooks::addAction('cms_payment_refunded', $hook);
+    $refund = static fn (string $id, string $intent): string => pyStripeBody($id, 'charge.refunded', ['refunded' => true, 'amount_refunded' => 1199, 'payment_intent' => $intent, 'currency' => 'eur']);
+    $f = pyFixture();
+    $first = pyOrder($f['db'], ['order_number' => 'BST-A1', 'provider' => 'stripe', 'status' => 'paid', 'payment_ref' => 'pi_old']);
+    $renewal = pyOrder($f['db'], ['order_number' => 'BST-A2', 'provider' => 'stripe', 'status' => 'paid', 'payment_ref' => 'pi_new']);
+    pyOrder($f['db'], ['order_number' => 'BST-X1', 'user_id' => 8, 'provider' => 'stripe', 'status' => 'paid', 'payment_ref' => 'pi_other_user']);
+    pyOrder($f['db'], ['order_number' => 'BST-X2', 'plan_id' => 4, 'provider' => 'stripe', 'status' => 'paid', 'payment_ref' => 'pi_other_plan']);
+    $f['db']->insert('user_subscriptions', ['user_id' => 7, 'plan_id' => 3, 'status' => 'active', 'end_date' => '2099-01-01 00:00:00', 'provider' => 'stripe', 'provider_subscription_id' => 'sub_keep']);
+    $body = $refund('evt_rf_old', 'pi_old');
+    $f['service']->handleWebhook('stripe', pyStripeHeaders($body), $body);
+    $sub = (array) $f['db']->get_row('SELECT * FROM cms_user_subscriptions WHERE user_id = 7');
+    T::same(['refunded', 'active', null], [pyOrderRow($f['db'], $first)['status'], $sub['status'], $sub['cancelled_at']], 'frühere Periode erstattet: Bestellung refunded, Abo läuft weiter');
+    T::same([], array_values(array_filter($f['calls']->getArrayCopy(), static fn (array $c): bool => $c['method'] === 'DELETE')), 'Anbieter-Abo bleibt');
+    $event = (array) $f['db']->get_row("SELECT status, error FROM cms_payment_events WHERE provider_event_id = 'evt_rf_old'");
+    T::same(['processed', 'Erstattung einer früheren Periode: Das Abo läuft weiter, weil eine neuere Zahlung die aktuelle Periode deckt.'], [$event['status'], $event['error']], 'Ereignis mit Hinweis');
+    T::same([$first], $refunded->getArrayCopy(), 'cms_payment_refunded trotzdem');
+
+    $f['responses']['DELETE https://api.stripe.com/v1/subscriptions/sub_keep'] = ['status' => 200, 'body' => '{"id":"sub_keep","status":"canceled"}'];
+    $body = $refund('evt_rf_new', 'pi_new');
+    $f['service']->handleWebhook('stripe', pyStripeHeaders($body), $body);
+    $sub = (array) $f['db']->get_row('SELECT * FROM cms_user_subscriptions WHERE user_id = 7');
+    T::same(['refunded', 'cancelled'], [pyOrderRow($f['db'], $renewal)['status'], $sub['status']], 'aktuelle Periode erstattet: Abo endet');
+    T::same(1, count(array_filter($f['calls']->getArrayCopy(), static fn (array $c): bool => $c['method'] === 'DELETE')), 'Anbieter-Abo gelöscht');
+    T::same([$first, $renewal], $refunded->getArrayCopy(), 'Hook je Erstattung');
+
+    // Ältere bezahlte Bestellungen sowie neuere anderer Konten, anderer Pakete oder ohne Zahlung zählen nicht.
+    $g = pyFixture();
+    pyOrder($g['db'], ['order_number' => 'BST-B0', 'provider' => 'stripe', 'status' => 'paid', 'payment_ref' => 'pi_b0']);
+    $only = pyOrder($g['db'], ['order_number' => 'BST-B1', 'provider' => 'stripe', 'status' => 'paid', 'payment_ref' => 'pi_only']);
+    pyOrder($g['db'], ['order_number' => 'BST-B2', 'user_id' => 8, 'provider' => 'stripe', 'status' => 'paid', 'payment_ref' => 'pi_b2']);
+    pyOrder($g['db'], ['order_number' => 'BST-B3', 'plan_id' => 4, 'provider' => 'stripe', 'status' => 'paid', 'payment_ref' => 'pi_b3']);
+    pyOrder($g['db'], ['order_number' => 'BST-B4', 'provider' => 'stripe', 'status' => 'pending']);
+    pyOrder($g['db'], ['order_number' => 'BST-B5', 'provider' => 'stripe', 'status' => 'refunded', 'payment_ref' => 'pi_b5']);
+    $g['db']->insert('user_subscriptions', ['user_id' => 7, 'plan_id' => 3, 'status' => 'active', 'end_date' => '2099-01-01 00:00:00']);
+    $body = $refund('evt_rf_only', 'pi_only');
+    $g['service']->handleWebhook('stripe', pyStripeHeaders($body), $body);
+    T::same(['refunded', 'cancelled'], [pyOrderRow($g['db'], $only)['status'], (string) $g['db']->get_var('SELECT status FROM cms_user_subscriptions WHERE user_id = 7')], 'nur ältere bezahlte oder fremde, offene, erstattete neuere Bestellungen: Abo endet');
+    Hooks::removeAction('cms_payment_refunded', $hook);
+});
+
+T::run('W4.2: livemode und getrennte Webhook-Geheimnisse (AP-08 INFO-1)', static function (): void {
+    $live = ['test_mode' => '0', 'stripe_secret_live' => 'sk_live_abcdefghijklmnop', 'stripe_webhook_secret_live' => PY_WHSEC, 'mollie_key_live' => 'live_abcdefghijklmnopqrstuvwxyz'];
+    foreach ([
+        'Testmodus, Live-Ereignis' => [[], true, 400],
+        'Testmodus, Test-Ereignis' => [[], false, 200],
+        'Live-Modus, Test-Ereignis' => [$live, false, 400],
+        'Live-Modus, Live-Ereignis' => [$live, true, 200],
+        'ohne livemode' => [[], null, 400],
+    ] as $label => [$settings, $livemode, $status]) {
+        $f = pyFixture($settings);
+        $id = pyOrder($f['db'], ['provider' => 'stripe', 'provider_checkout_id' => 'cs_lm']);
+        $object = ['id' => 'cs_lm', 'payment_status' => 'paid', 'amount_total' => 1199, 'currency' => 'eur', 'metadata' => ['order_id' => (string) $id]];
+        $body = $livemode === null ? (string) json_encode(['id' => 'evt_lm', 'type' => 'checkout.session.completed', 'data' => ['object' => $object]]) : pyStripeBody('evt_lm', 'checkout.session.completed', $object, $livemode);
+        T::same($status, $f['service']->handleWebhook('stripe', pyStripeHeaders($body), $body)['status'], $label . ': HTTP ' . $status);
+        T::same([$status === 200 ? 'paid' : 'pending', $status === 200 ? 1 : 0], [pyOrderRow($f['db'], $id)['status'], (int) $f['db']->get_var('SELECT COUNT(*) FROM cms_payment_events')], $label . ': ' . ($status === 200 ? 'verbucht' : 'nichts verbucht, kein Ereignis gespeichert'));
+    }
+    $stripe = new StripeGateway(pySettings(), static fn (): array => ['status' => 404, 'body' => '{}'], static fn (): int => PY_NOW);
+    $body = pyStripeBody('evt_x', 'checkout.session.completed', [], true);
+    T::same(['valid' => false, 'error' => 'Live-Ereignis im Testmodus abgelehnt.'], $stripe->parseWebhook(pyStripeHeaders($body), $body), 'Grund: Live-Ereignis im Testmodus');
+    $body = (string) json_encode(['id' => 'evt_x', 'type' => 'x', 'livemode' => 'false']);
+    T::same('Ereignis ohne livemode abgelehnt.', $stripe->parseWebhook(pyStripeHeaders($body), $body)['error'] ?? '', 'livemode als Text gilt nicht');
+    $liveGateway = new StripeGateway(pySettings($live), static fn (): array => ['status' => 404, 'body' => '{}'], static fn (): int => PY_NOW);
+    $body = pyStripeBody('evt_x', 'checkout.session.completed', [], false);
+    T::same('Test-Ereignis im Live-Modus abgelehnt.', $liveGateway->parseWebhook(pyStripeHeaders($body), $body)['error'] ?? '', 'Grund: Test-Ereignis im Live-Modus');
+
+    $writes = [];
+    $writer = static function (string $key, string $value, bool $secret) use (&$writes): void {
+        $writes[] = $key;
+    };
+    $same = 'whsec_' . str_repeat('A', 24);
+    $base = ['stripe_enabled' => '1', 'test_mode' => '1', 'stripe_secret_test' => 'sk_test_abcdefghijklmnop'];
+    $result = PaymentSettings::save($base + ['stripe_webhook_secret_test' => $same, 'stripe_webhook_secret_live' => $same], new PaymentSettings([]), $writer);
+    T::same([false, ['Stripe Webhook-Geheimnis: Test und Live müssen verschieden sein (je ein eigener Webhook im Stripe-Dashboard).'], []], [$result['success'], $result['details'] ?? [], $writes], 'gleiches Geheimnis in Test und Live: abgelehnt, nichts gespeichert');
+    $result = PaymentSettings::save($base + ['stripe_webhook_secret_live' => $same], new PaymentSettings(['stripe_webhook_secret_test' => $same]), $writer);
+    T::same(false, $result['success'], 'auch gegen das gespeicherte Test-Geheimnis');
+    $result = PaymentSettings::save($base + ['stripe_webhook_secret_test' => $same, 'stripe_webhook_secret_live' => 'whsec_' . str_repeat('B', 24)], new PaymentSettings([]), $writer);
+    T::same(true, $result['success'], 'verschiedene Geheimnisse: gespeichert');
+    $writes = [];
+    T::same(true, PaymentSettings::save($base + ['stripe_webhook_secret_test' => $same], new PaymentSettings([]), $writer)['success'], 'nur Test-Geheimnis: gespeichert');
+    T::same(true, PaymentSettings::save(['test_mode' => '1'], new PaymentSettings([]), $writer)['success'], 'ohne beide Webhook-Geheimnisse (leer = gleich): kein Fehler');
+});
+
 T::run('W4.3: Zahlung nach Storno (AP-08 INFO-3)', static function (): void {
     $paid = static fn (string $eventId, string $session, int $orderId, int $amount = 1199): string => pyStripeBody($eventId, 'checkout.session.completed',
         ['id' => $session, 'payment_status' => 'paid', 'amount_total' => $amount, 'currency' => 'eur', 'metadata' => ['order_id' => (string) $orderId], 'payment_intent' => 'pi_' . $eventId]);
@@ -795,11 +921,11 @@ T::run('Audit 4.2.0 (TMP-AP08-2): Zahlungsereignisse nennen den Testmodus (keine
         $seen->exchangeArray([]);
         $f = pyFixture($settings);
         $id = pyOrder($f['db'], ['provider' => 'stripe', 'provider_checkout_id' => 'cs_m']);
-        $paid = pyStripeBody('evt_m', 'checkout.session.completed', ['id' => 'cs_m', 'payment_status' => 'paid', 'amount_total' => 1199, 'currency' => 'eur', 'metadata' => ['order_id' => (string) $id], 'subscription' => 'sub_m']);
+        $paid = pyStripeBody('evt_m', 'checkout.session.completed', ['id' => 'cs_m', 'payment_status' => 'paid', 'amount_total' => 1199, 'currency' => 'eur', 'metadata' => ['order_id' => (string) $id], 'subscription' => 'sub_m'], !$expected);
         T::same(200, $f['service']->handleWebhook('stripe', pyStripeHeaders($paid), $paid)['status'], $label . ': Zahlung verarbeitet');
         $f['clock']['now'] = PY_NOW + 86400 * 30;
         $cycle = pyStripeBody('evt_mr', 'invoice.paid', ['id' => 'in_m2', 'billing_reason' => 'subscription_cycle', 'subscription' => 'sub_m', 'amount_paid' => 1199, 'currency' => 'eur',
-            'lines' => ['data' => [['period' => ['end' => PY_NOW + 86400 * 61]]]]]);
+            'lines' => ['data' => [['period' => ['end' => PY_NOW + 86400 * 61]]]]], !$expected);
         $f['service']->handleWebhook('stripe', pyStripeHeaders($cycle, PY_NOW + 86400 * 30), $cycle);
         T::same(['paid' => [$expected], 'renewed' => [$expected]], $seen->getArrayCopy(), $label . ': test_mode am Zahlungsereignis und an der Verlängerung');
     }

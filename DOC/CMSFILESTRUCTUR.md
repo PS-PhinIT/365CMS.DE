@@ -51,7 +51,7 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 |---|---:|
 | `CMS/admin/` | 421 |
 | `CMS/assets/` | 3136 (mostly bundled libraries) |
-| `CMS/core/` | 555 |
+| `CMS/core/` | 556 |
 | `CMS/themes/` | 37 |
 | `CMS/member/` | 18 |
 | `CMS/plugins/` | 15 |
@@ -194,7 +194,7 @@ Identität, Medien, Redaktion, Betrieb / Identity, media, editorial, operations:
 - `Services/Alerts/`, `AlertSchema.php` (schema v28 step `capabilities_v28` / einmaliger Schritt von Schema v28, 4.3.0), `AlertService.php` (raise, resolve, acknowledge, flushSuppressed, openAlerts / Alarmdienst mit Entprellung und Mail-Budget), `Alert.php`, `AlertOutcome.php`, `AlertDelivery.php`, `AlertChannel.php` (Kanal-Schnittstelle), `AlertSettings.php` (Cooldowns, Mindestschwere, Budget), `AlertAdmin.php` (logic of the alerts admin page / Logik der Seite *Monitoring → Alarme*, W3.5), `AlertTypes.php` (plugin alert types from `cms_alert_types` / Plugin-Alarmtypen, W3.7); `Channels/AdminNoticeChannel.php`, `Channels/WebhookChannel.php` (`alert.raised`), `Channels/MailChannel.php` (Zustellwege / Kanäle); `Sources/EventSources.php` (alert sources from cron, backup, offsite, update, schema and webhook hooks / Quellen mit Ereignis, W3.3); `Sources/AlertCheck.php` (checker interface / Schnittstelle der Prüfer), `Sources/AlertChecks.php` (runs all checkers hourly and for `alerts:check` / Läufer der Prüfer), `Sources/CronStaleCheck.php`, `Sources/BackupStaleCheck.php`, `Sources/MailQueueCheck.php`, `Sources/DiskSpaceCheck.php`, `Sources/SchemaPendingCheck.php` (state checkers / Prüfer, W3.4)
 - `Services/Backup/`, `OffsiteBackupService.php`, `S3Client.php`, `S3Config.php`, `SigV4Signer.php` (S3-compatible offsite backups / S3-kompatible Offsite-Backups)
 - `Services/Webhooks/WebhookService.php`, outbound webhooks / ausgehende Webhooks
-- `Services/Payments/`, `PaymentService.php`, `PaymentSettings.php`, `PaymentGatewayInterface.php`, `AbstractGateway.php`, `StripeGateway.php`, `MollieGateway.php`
+- `Services/Payments/`, `BillingCycle.php`, `PaymentService.php`, `PaymentSettings.php`, `PaymentGatewayInterface.php`, `AbstractGateway.php`, `StripeGateway.php`, `MollieGateway.php`
 - `Services/FeatureHooks/` additions, `BackupOffsiteHooks`, `ContentExpiryHooks`, `ContentWorkflowHooks`, `ReusableBlockHooks`, `WebhookHooks`, `AlertHooks` (alert webhook event, admin notice and event sources / Webhook-Ereignis, Admin-Hinweis und Quellen der Alarme, 4.3.0), `CommunityHooks` (community listeners, module-gated / Community-Listener, hinter dem Modul-Gate)
 - `Services/Newsletter/` additions, `NewsletterConsentLog.php`, `NewsletterMemberService.php`
 - `Services/Timeline/TimelineBlock.php` (Editor.js block / Block „Zeitleiste“, 4.2.21) and/und `Services/Incident/IncidentBlock.php` (Block „Vorfallsanzeige“, 4.2.23): sanitizer and renderer, registered by / registriert über `FeatureHooks/TimelineHooks` and/und `FeatureHooks/IncidentHooks`

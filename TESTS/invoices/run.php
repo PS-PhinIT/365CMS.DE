@@ -406,6 +406,10 @@ T::run('Nummernformat und Nummernkreis (reine Regeln)', static function (): void
     T::same(['start' => '2026-11-14', 'end' => '2027-11-13'], I::servicePeriod('yearly', strtotime('2026-11-14 09:30')), 'Leistungszeitraum jährlich');
     T::same(['start' => '2026-11-14', 'end' => '2026-11-14'], I::servicePeriod('lifetime', strtotime('2026-11-14 09:30')), 'einmalig: Leistungsdatum');
     T::same(['start' => '2026-11-15', 'end' => '2026-12-14'], I::servicePeriod('monthly', 0, strtotime('2026-12-15 00:00:00')), 'Verlängerung: Ende minus Abrechnungszeitraum');
+    T::same(['start' => '2026-01-31', 'end' => '2026-02-27'], I::servicePeriod('monthly', strtotime('2026-01-31 23:30')), 'W4.2: ab dem 31.01. bis zum Tag vor dem 28.02. (Ortszeit)');
+    T::same(['start' => '2026-02-28', 'end' => '2026-03-30'], I::servicePeriod('monthly', 0, strtotime('2026-03-31 00:00:00')), 'W4.2: Ende 31.03. minus ein Monat = 28.02. statt 03.03.');
+    T::same(['start' => '2026-03-01', 'end' => '2026-04-01'], I::servicePeriod('monthly', 0, strtotime('2026-04-01 00:30:00')), 'W4.2: Rückrechnung in Ortszeit (01.04. 00:30 Berlin ist in UTC noch der 31.03.)');
+    T::same(['start' => '2028-02-29', 'end' => '2029-02-27'], I::servicePeriod('yearly', strtotime('2028-02-29 10:00')), 'W4.2: Schalttag jährlich bis vor den 28.02.');
 });
 
 T::run('Rechnung bei Zahlungseingang: Nummer, PDF, Ablage, Snapshot, Mail, Hook', static function (): void {
@@ -1041,6 +1045,39 @@ T::run('Dompdf (echtes PDF, falls verfügbar)', static function (): void {
         $f['service']->createForOrder(invOrder($f['db']));
         $bytes = $pdf->generateFromHtml((string) $f['html'][0]);
         T::check(str_starts_with($bytes, '%PDF-') && strlen($bytes) > 1000 && str_contains($bytes, '%%EOF'), 'Dompdf rendert das Rechnungs-HTML', (string) strlen($bytes));
+
+        // W4.2: Ein überlanges Wort (Firmenname, Paketname, Bestellnummer, Fußnote) bricht um, statt über den Seitenrand zu laufen; Beträge bleiben ganz.
+        $word = str_repeat('Donaudampfschifffahrt', 8);
+        $f = invFixture(['footer_note' => 'Hinweis ' . $word] + INV_SELLER);
+        $f['db']->execute('UPDATE cms_subscription_plans SET name = ? WHERE id = 1', [$word]);
+        $f['service']->createForOrder(invOrder($f['db'], ['company' => $word . ' GmbH', 'order_number' => substr(str_repeat('ORDLANG', 9), 0, 60)]));
+        $fontCache = sys_get_temp_dir() . '/cms-test-dompdf-' . getmypid();
+        @mkdir($fontCache, 0700, true);
+        $measure = static function (string $html) use ($fontCache): array {
+            $dompdf = new \Dompdf\Dompdf(['defaultFont' => 'DejaVu Sans', 'fontCache' => $fontCache, 'tempDir' => $fontCache]);
+            $dompdf->loadHtml($html);
+            $dompdf->setPaper('A4');
+            $right = 0.0;
+            $texts = [];
+            $dompdf->setCallbacks([['event' => 'end_frame', 'f' => static function ($frame) use (&$right, &$texts): void {
+                if ($frame->get_node()->nodeName !== '#text') {
+                    return;
+                }
+                [$x] = $frame->get_position();
+                $right = max($right, (float) $x + (float) $frame->get_margin_width());
+                $texts[] = $frame->get_text();
+            }]]);
+            $dompdf->render();
+
+            return [$right, $dompdf->getCanvas()->get_width(), $texts];
+        };
+        $html = (string) $f['html'][0];
+        [$right, $width, $texts] = $measure($html);
+        T::check($right > 0 && $right <= $width, 'langes Wort bleibt innerhalb der Seite', round($right, 1) . ' / ' . round($width, 1));
+        $cells = array_map('trim', $texts);
+        T::check(in_array('119,00 €', $cells, true) && in_array('100,00 €', $cells, true), 'Beträge einzeilig (nicht umbrochen)', implode('|', array_slice($cells, -30)));
+        [$rightOld] = $measure(str_replace('td,p{overflow-wrap:anywhere}', '', $html));
+        T::check($rightOld > $width, 'Gegenprobe: ohne Umbruch-Regel läuft das Wort über den Rand', round($rightOld, 1) . ' / ' . round($width, 1));
     } catch (\Throwable $e) {
         T::info('Dompdf-Rendering im Test nicht möglich: ' . $e->getMessage());
     }

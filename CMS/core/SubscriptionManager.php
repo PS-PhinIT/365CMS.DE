@@ -754,11 +754,10 @@ class SubscriptionManager
         $endDate = null;
         $nextBilling = null;
         
-        if ($billingCycle === 'monthly') {
-            $nextBilling = date('Y-m-d H:i:s', strtotime('+1 month'));
-            $endDate = $nextBilling;
-        } elseif ($billingCycle === 'yearly') {
-            $nextBilling = date('Y-m-d H:i:s', strtotime('+1 year'));
+        // 4.3.0 (W4.2, AP-08 INFO-6): am Monatsletzten bleiben (31.01. → 28./29.02.).
+        $next = \CMS\Services\Payments\BillingCycle::shift(time(), $billingCycle, 1, new \DateTimeZone(date_default_timezone_get()));
+        if ($next !== null) {
+            $nextBilling = date('Y-m-d H:i:s', $next);
             $endDate = $nextBilling;
         }
         

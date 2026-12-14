@@ -146,6 +146,12 @@ final class PaymentSettings
             $secrets[$key] = $value;
         }
         $merged = new self(array_merge($current->values, $plain, $secrets));
+        // 4.3.0 (W4.2, AP-08 INFO-1): Dasselbe Webhook-Geheimnis in Test und Live ließe Test-Ereignisse im Live-Modus
+        // als gültig signiert durch.
+        $whTest = (string) ($merged->values['stripe_webhook_secret_test'] ?? '');
+        if ($whTest !== '' && hash_equals($whTest, (string) ($merged->values['stripe_webhook_secret_live'] ?? ''))) {
+            $errors[] = 'Stripe Webhook-Geheimnis: Test und Live müssen verschieden sein (je ein eigener Webhook im Stripe-Dashboard).';
+        }
         foreach (self::PROVIDERS as $provider) {
             if ($merged->enabled($provider)) {
                 foreach ($merged->missing($provider) as $label) {
