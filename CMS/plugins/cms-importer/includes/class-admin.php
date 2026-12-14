@@ -495,6 +495,7 @@ class CMS_Importer_Admin
 
         [$message, $type, $result] = $this->continue_import((int) ($_POST['log_id'] ?? 0));
 
+        // nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- JSON-Antwort mit Content-Type application/json
         echo json_encode($type === 'error'
             ? ['success' => false, 'error' => $message, 'busy' => !empty($result['busy'])]
             : ['success' => true, 'message' => $message, 'result' => $result]);
