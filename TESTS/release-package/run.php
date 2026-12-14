@@ -71,8 +71,46 @@ if (class_exists(ZipArchive::class)) {
     $packageZip = new ZipArchive();
     release340Assert($packageZip->open($updateZip) === true, 'Update-Paket kann nicht geöffnet werden: ' . basename($updateZip));
     $packagedSchema = (string) $packageZip->getFromName('CMS/core/SchemaManager.php');
+    $packagedVersion = (string) $packageZip->getFromName('CMS/core/Version.php');
     $packageZip->close();
     release340Assert(preg_match($schemaVersionPattern, $packagedSchema, $packagedMatch) === 1, 'Das Update-Paket enthält keinen SchemaManager mit SCHEMA_VERSION.');
+    // Version des Pakets = Version::CURRENT. Das Schema vergleicht die Prüfung mit dem Manifest, nicht mit dem Code:
+    // Während der Entwicklung der nächsten Version darf der Code schon ein neueres Schema tragen als das Paket.
+    release340Assert(str_contains($packagedVersion, "const CURRENT = '" . $release . "'"), 'Das Update-Paket trägt nicht Version ' . $release . '.');
+}
+
+// Manifest: CMS/update.json und RELEASE/365CMS-<version>-update.json beschreiben dasselbe Paket.
+$cmsManifest = json_decode((string) file_get_contents($cms . 'update.json'), true);
+$releaseManifestFile = $root . 'RELEASE' . DIRECTORY_SEPARATOR . '365CMS-' . $release . '-update.json';
+$releaseManifestData = is_file($releaseManifestFile) ? json_decode((string) file_get_contents($releaseManifestFile), true) : null;
+release340Assert(is_array($cmsManifest) && is_array($releaseManifestData), 'Manifest CMS/update.json oder ' . basename($releaseManifestFile) . ' fehlt oder ist kein JSON.');
+release340Assert($cmsManifest === $releaseManifestData, basename($releaseManifestFile) . ' weicht von CMS/update.json ab.');
+release340Assert(($cmsManifest['version'] ?? '') === $release, 'CMS/update.json nennt nicht Version ' . $release . '.');
+if (isset($packagedMatch[1])) {
+    release340Assert(($cmsManifest['schema_version'] ?? '') === 'v' . $packagedMatch[1], 'CMS/update.json nennt nicht das Schema des Update-Pakets (v' . $packagedMatch[1] . ').');
+}
+release340Assert(str_ends_with((string) ($cmsManifest['download_url'] ?? ''), '/365CMS-' . $release . '-update.zip'), 'download_url in CMS/update.json zeigt nicht auf das Update-Paket ' . $release . '.');
+release340Assert(($cmsManifest['checksum_sha256'] ?? '') === hash_file('sha256', $updateZip), 'checksum_sha256 in CMS/update.json passt nicht zum Update-Paket.');
+release340Assert(is_file($root . 'RELEASE' . DIRECTORY_SEPARATOR . 'README-' . $release . '.md'), 'RELEASE/README-' . $release . '.md fehlt.');
+$changelog = (string) file_get_contents($root . 'Changelog.md');
+release340Assert(str_contains($changelog, "\n## [" . $release . '] - ' . (string) ($cmsManifest['released'] ?? '') . "\n"), 'Changelog.md hat keinen Abschnitt ' . $release . ' mit dem Datum aus CMS/update.json.');
+
+// Seit 4.3.0: Die Konsole cli.php wird ausgeliefert, und .htaccess sperrt sie für das Web (Regel neben config.php).
+$cliDenyPattern = '/^\s*RewriteRule \^\(\?:config\\\\\.php\|cli\\\\\.php\|[^\n]*\$ - \[F,L,NC\]\s*$/m';
+if (version_compare($release, '4.3.0', '>=')) {
+    release340Assert(is_file($cms . 'cli.php'), 'CMS/cli.php fehlt.');
+    release340Assert(preg_match($cliDenyPattern, (string) file_get_contents($cms . '.htaccess')) === 1, 'CMS/.htaccess sperrt cli.php nicht.');
+    if (class_exists(ZipArchive::class)) {
+        foreach ([$updateZip => 'CMS/', $fullZip => '365CMS-' . $release . '/CMS/'] as $package => $prefix) {
+            $zip = new ZipArchive();
+            release340Assert($zip->open($package) === true, 'Release-Paket kann nicht geöffnet werden: ' . basename($package));
+            $packagedCli = $zip->getFromName($prefix . 'cli.php');
+            $packagedHtaccess = (string) $zip->getFromName($prefix . '.htaccess');
+            $zip->close();
+            release340Assert(is_string($packagedCli) && str_contains($packagedCli, 'CMS\\Cli\\'), basename($package) . ' enthält die Konsole cli.php nicht.');
+            release340Assert(preg_match($cliDenyPattern, $packagedHtaccess) === 1, basename($package) . ': .htaccess sperrt cli.php nicht.');
+        }
+    }
 }
 
 $updateHash = hash_file('sha256', $updateZip);

@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | INDEX
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable | **Schema:** v27
+> **Stand:** 2026-12-14 | **Version:** 4.3.0 | **Status:** Stable | **Schema:** v28
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -323,11 +323,11 @@ Abläufe Schritt für Schritt, die mehrere Bereiche berühren.
 
 **English**
 
-Version `4.2.24` (2026-12-13) only changes documentation; the feature state is 4.2.23. Schema `v27` has been unchanged since 4.2.0, which introduced the Community module. Changes per release are in [../Changelog.md](../Changelog.md); release packages and their notes are in `RELEASE/`.
+Version `4.3.0` (2026-12-14) adds the console `CMS/cli.php`, shared locks for background jobs and alerts by admin notice, mail and webhook; schema `v28` adds the table `alert_state`. Changes per release are in [../Changelog.md](../Changelog.md); release packages and their notes are in `RELEASE/`.
 
 **Deutsch**
 
-Version `4.2.24` (13.12.2026) ändert nur Dokumentation; der Funktionsstand ist 4.2.23. Das Schema `v27` ist seit 4.2.0 unverändert, mit dem das Community-Modul kam. Änderungen je Release stehen in [../Changelog.md](../Changelog.md), Release-Pakete und ihre Hinweise unter `RELEASE/`.
+Version `4.3.0` (14.12.2026) bringt die Konsole `CMS/cli.php`, gemeinsame Sperren für Hintergrundaufgaben und Alarme per Admin-Hinweis, Mail und Webhook; das Schema `v28` ergänzt die Tabelle `alert_state`. Änderungen je Release stehen in [../Changelog.md](../Changelog.md), Release-Pakete und ihre Hinweise unter `RELEASE/`.
 
 | Document / Dokument | Purpose / Zweck |
 |---|---|

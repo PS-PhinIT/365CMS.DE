@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | FILELIST
-> **Stand:** 2026-12-14 | **Version:** 4.3.0 (in Entwicklung) | **Status:** Stable | **Schema:** v28
+> **Stand:** 2026-12-14 | **Version:** 4.3.0 | **Status:** Stable | **Schema:** v28
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -63,7 +63,7 @@ Das CMS lädt Themes und Plugins nur aus `CMS/themes/` und `CMS/plugins/`.
 |---|---|
 | `CMS/` | productive application runtime |
 | `DOC/` | documentation |
-| `RELEASE/` | release packages per version (`365CMS-<version>-update.zip`, `-full.zip`, `-update.json`, `-SHA256SUMS.txt`, `README-<version>.md`); unsigned since 4.2.21. `tools/sign-update.php` signs and verifies packages (4.2.9) once signing is used again; `PUBLIC/` is the marketplace upload (core, public plugins and themes), built by `tools/build-public.php` |
+| `RELEASE/` | release packages per version (`365CMS-<version>-update.zip`, `-full.zip`, `-update.json`, `-SHA256SUMS.txt`, `README-<version>.md`); unsigned since 4.2.21. `tools/build-release.php` builds them reproducibly from a commit (4.3.0), `tools/sign-update.php` signs and verifies packages (4.2.9) once signing is used again; `PUBLIC/` is the marketplace upload (core, public plugins and themes), built by `tools/build-public.php` |
 | `DOC_PLAN/` | internal planning and audit reports (not part of the public documentation) |
 | `LICENSE` | licence (AGPL-3.0-or-later) |
 | `SCREENSHOTS/` | screenshots |

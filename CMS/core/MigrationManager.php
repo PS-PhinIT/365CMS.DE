@@ -32,7 +32,7 @@ class MigrationManager
      * Aktuelle Schema-Version – erhöhen wenn neue Migrations hinzukommen.
      * Wird in cms_settings (option_name = 'db_schema_version') gespeichert.
      */
-    public const SCHEMA_VERSION = 'v28'; // Release 4.2.0, Community-Modul (siehe SchemaManager::SCHEMA_VERSION)
+    public const SCHEMA_VERSION = 'v28'; // Release 4.3.0, Alarme (siehe SchemaManager::SCHEMA_VERSION)
 
     /** Option mit den Fehlern des letzten Migrationslaufs (JSON), siehe failures(). */
     public const FAILURES_OPTION = 'db_migration_failures';
