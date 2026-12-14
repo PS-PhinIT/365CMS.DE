@@ -1,6 +1,11 @@
 # 365CMS 4.3: Releasekatalog
 
-> **Stand:** 2026-12-07 | **Ausgangsbasis:** 4.2.0 / Schema v27 | **Zielversion:** 4.3.0 / Schema v28 | **Planung:** vollständig, Entscheidungen zur Freigabe offen
+> **Stand:** 2026-12-14 | **Ausgangsbasis:** 4.2.0 / Schema v27 | **Zielversion:** 4.3.0 / Schema v28 | **Status:** ausgeliefert mit 4.3.0 (14.12.2026, PR #213)
+
+**Ausgeliefert:** Der verbindliche Kern (Konsole, Alarme, Betriebsvertrag) und die übernommenen 4.2-Reste sind mit
+4.3.0 ausgeliefert; die Pakete liegen unter `RELEASE/`, die Nachweise je Paket in [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md).
+Die Spezifikationen dieses Ordners beschreiben den geplanten Stand; maßgeblich für das Verhalten sind Code und `DOC/`.
+Community P2/P3 ist nicht Teil von 4.3.0 und bleibt in der [Community-Roadmap](../v4.2/ROADMAP.md).
 
 Dieses Verzeichnis bündelt den fachlich vollständigen Kandidatenkatalog für 4.3.0.
 Es ist **kein Zuschnitt- oder Lieferzuspruch**: Einträge ohne verbindliche Entscheidung

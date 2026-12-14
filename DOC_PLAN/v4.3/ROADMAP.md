@@ -1,6 +1,6 @@
 # 365CMS 4.3: Lieferplan
 
-> **Stand:** 2026-12-07 | **Kernziel:** CLI + Alerting | **Arbeitspakete:** [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md)
+> **Stand:** 2026-12-07 | **Kernziel:** CLI + Alerting | **Arbeitspakete:** [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md) | **Ausgeliefert:** 4.3.0 (14.12.2026)
 
 ## W0 – Entscheidungen
 

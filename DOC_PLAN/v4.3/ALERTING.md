@@ -1,6 +1,6 @@
 # 365CMS 4.3: Alerting
 
-> **Stand:** 2026-12-07 | **Katalog:** V43-02, V43-04, V43-05 | **Ersetzt:** Abschnitt 6b in [../v4.1/06-CLI-ALERTING.md](../v4.1/06-CLI-ALERTING.md) | **Status:** Spezifikation, Freigabe über [D43-04, D43-05, D43-09](DECISIONS.md)
+> **Stand:** 2026-12-07 | **Katalog:** V43-02, V43-04, V43-05 | **Ersetzt:** Abschnitt 6b in [../v4.1/06-CLI-ALERTING.md](../v4.1/06-CLI-ALERTING.md) | **Status:** Spezifikation, Freigabe über [D43-04, D43-05, D43-09](DECISIONS.md) | **Ausgeliefert:** 4.3.0 (14.12.2026)
 
 ## Begriffe
 

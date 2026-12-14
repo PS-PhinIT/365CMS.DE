@@ -1,6 +1,6 @@
 # 365CMS Planungs- und Workflow-Dokumentation
 
-> **Stand:** 2026-12-07 | **Aktueller Produktstand:** 4.2.0 / Schema v27
+> **Stand:** 2026-12-14 | **Aktueller Produktstand:** 4.3.0 / Schema v28
 
 `DOC_PLAN/` bündelt operative Workflows, verbindliche Architekturentscheidungen und historische
 Umsetzungspläne. `DOC/workflow` existiert nicht mehr und darf weder als Ablage noch als Linkziel
@@ -44,7 +44,7 @@ verwendet werden.
 - ✅ Redaktions-Workflow, Blockvorlagen und Inhaltsablauf
 - ✅ Offsite-Backups und Webhooks
 - ✅ Zahlungen und Rechnungen
-- 🟡 CLI und Echtzeit-Alerting → 4.3.0
+- ✅ CLI und Echtzeit-Alerting, ausgeliefert mit 4.3.0
 
 Details und Liefernachweise: [v4.1/PROGRESS.md](v4.1/PROGRESS.md)
 
@@ -57,9 +57,9 @@ Details und Restumfang: [v4.2/ROADMAP.md](v4.2/ROADMAP.md)
 
 ### 4.3.0
 
-- 🟡 CLI und Echtzeit-Alerting – spezifiziert (Konsole, Alarme, Schema v28), Entscheidungen zur Freigabe offen
-- 🟡 gemeinsamer Preflight-/Worker-Betriebsvertrag – spezifiziert
-- 🟡 Übernahme offener 4.2.x-Punkte als Release-Gate festgelegt
+- ✅ Konsole `cli.php` und Echtzeit-Alerting (Admin-Hinweis, Mail, Webhook `alert.raised`), Schema v28 – ausgeliefert 14.12.2026
+- ✅ gemeinsamer Preflight-/Worker-Betriebsvertrag (Sperren, Vorprüfung, Laufergebnis) – ausgeliefert
+- ✅ übernommene 4.2.x-Reste (WXR-Import in Schritten, Zahlungen, Webhook-Ziel, PDF-Umbruch, LDAP-Anmeldung, `community:recount`) – ausgeliefert
 
 Details: [v4.3/README.md](v4.3/README.md), Umsetzung: [v4.3/IMPLEMENTATION-PLAN.md](v4.3/IMPLEMENTATION-PLAN.md)
 

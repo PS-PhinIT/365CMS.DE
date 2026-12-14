@@ -1,6 +1,6 @@
 # 365CMS 4.3: Sicherheit und Datenschutz
 
-> **Stand:** 2026-12-07 | **Katalog:** V43-01, V43-02, V43-05 | **Status:** Spezifikation
+> **Stand:** 2026-12-07 | **Katalog:** V43-01, V43-02, V43-05 | **Status:** Spezifikation | **Ausgeliefert:** 4.3.0 (14.12.2026)
 
 ## Bedrohungen und Maßnahmen: Konsole
 

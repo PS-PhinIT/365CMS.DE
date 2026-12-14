@@ -1,6 +1,6 @@
 # 365CMS 4.3: Konsole (`CMS/cli.php`)
 
-> **Stand:** 2026-12-07 | **Katalog:** V43-01, V43-03, V43-05 | **Ersetzt:** Abschnitt 6a in [../v4.1/06-CLI-ALERTING.md](../v4.1/06-CLI-ALERTING.md) | **Status:** Spezifikation, Freigabe über [D43-01 bis D43-03](DECISIONS.md)
+> **Stand:** 2026-12-07 | **Katalog:** V43-01, V43-03, V43-05 | **Ersetzt:** Abschnitt 6a in [../v4.1/06-CLI-ALERTING.md](../v4.1/06-CLI-ALERTING.md) | **Status:** Spezifikation, Freigabe über [D43-01 bis D43-03](DECISIONS.md) | **Ausgeliefert:** 4.3.0 (14.12.2026)
 
 ## Aufruf
 

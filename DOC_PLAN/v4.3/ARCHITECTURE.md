@@ -1,6 +1,6 @@
 # 365CMS 4.3: Architektur
 
-> **Stand:** 2026-12-07 | **Basis:** 4.2.0 / Schema v27 | **Ziel:** 4.3.0 / Schema v28 | **Status:** Planung, umsetzungsreif nach Freigabe der [Entscheidungen](DECISIONS.md)
+> **Stand:** 2026-12-07 | **Basis:** 4.2.0 / Schema v27 | **Ziel:** 4.3.0 / Schema v28 | **Status:** Spezifikation, ausgeliefert mit 4.3.0 (14.12.2026)
 
 4.3 ergänzt drei Bausteine: eine zentrale Konsole (`CMS/cli.php`), einen gemeinsamen Betriebsvertrag für Sperren,
 Vorprüfung und Laufergebnis (`CMS\Ops\*`) und einen Alarmdienst (`CMS\Services\Alerts\*`). Alle drei nutzen die

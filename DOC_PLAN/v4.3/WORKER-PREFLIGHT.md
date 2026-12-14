@@ -1,6 +1,6 @@
 # 365CMS 4.3: Betriebsvertrag für Sperren, Vorprüfung und Laufergebnis
 
-> **Stand:** 2026-12-07 | **Katalog:** V43-03 | **Status:** Spezifikation, Freigabe über [D43-06](DECISIONS.md#d43-06--worker-vertrag)
+> **Stand:** 2026-12-07 | **Katalog:** V43-03 | **Status:** Spezifikation, Freigabe über [D43-06](DECISIONS.md#d43-06--worker-vertrag) | **Ausgeliefert:** 4.3.0 (14.12.2026)
 
 Ziel: Konsole, Cron und Admin führen dieselbe Arbeit mit denselben Sperren, Vorprüfungen, Zeitbudgets und
 Ergebniswerten aus. Heute hat jeder Weg eigene Regeln (siehe [Architektur, Ist-Stand](ARCHITECTURE.md#ist-stand-420)).
