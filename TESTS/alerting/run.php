@@ -1,7 +1,8 @@
 <?php
 /**
- * Tests der Alarmierung (4.3.0, W3.1 bis W3.3): `CMS\Services\Alerts\AlertService` mit Entprellung, Mail-Budget,
- * Rekursionsschutz, Redaktion, Hooks und `alert_state`; Kanäle (W3.2); Quellen mit Ereignis und Sicherheits-Scan (W3.3).
+ * Tests der Alarmierung (4.3.0, W3.1 bis W3.4): `CMS\Services\Alerts\AlertService` mit Entprellung, Mail-Budget,
+ * Rekursionsschutz, Redaktion, Hooks und `alert_state`; Kanäle (W3.2); Quellen mit Ereignis und Sicherheits-Scan (W3.3);
+ * Prüfer und `alerts:check` (W3.4).
  *
  * Ohne Datenbank laufen die Prüfungen von Schlüssel, Quelle, Schwere und Einstellungen sowie die Quelltextprüfungen;
  * alle Abläufe von `raise()` laufen gegen MariaDB/MySQL (`CMS_TEST_DB_HOST`, `CMS_TEST_DB_USER`, `CMS_TEST_DB_PASS`),
@@ -43,7 +44,14 @@ use CMS\Services\Alerts\AlertSettings;
 use CMS\Services\Alerts\Channels\AdminNoticeChannel;
 use CMS\Services\Alerts\Channels\MailChannel;
 use CMS\Services\Alerts\Channels\WebhookChannel;
+use CMS\Services\Alerts\Sources\AlertCheck;
+use CMS\Services\Alerts\Sources\AlertChecks;
+use CMS\Services\Alerts\Sources\BackupStaleCheck;
+use CMS\Services\Alerts\Sources\CronStaleCheck;
+use CMS\Services\Alerts\Sources\DiskSpaceCheck;
 use CMS\Services\Alerts\Sources\EventSources;
+use CMS\Services\Alerts\Sources\MailQueueCheck;
+use CMS\Services\Alerts\Sources\SchemaPendingCheck;
 use CMS\Services\DataRetentionService;
 use CMS\Services\FeatureHooks\AlertHooks;
 use CMS\Services\SecurityAlertService;
@@ -480,6 +488,56 @@ T::run('Quellen mit Ereignis: Registrierung', static function (): void {
     $sources->cronRunFinished('daily', false);
     $sources->schemaUpdated('27', '28');
     T::check(true, 'Dienst wirft: Listener werfen nicht');
+});
+
+T::run('Prüfer: Einstellungen, Zeitplan-Intervall, Befehl alerts:check', static function (): void {
+    $settings = new AlertSettings(null, []);
+    T::same([26, 30, null], [$settings->backupMaxAgeHours(), $settings->mailQueueMaxAgeMinutes(), $settings->quietUntil()], 'Standard: 26 h, 30 min, ohne Marker keine Schonfrist');
+    $settings = new AlertSettings(null, ['alerts.backup_max_age_hours' => '0', 'alerts.mail_queue_max_age_minutes' => '99999', AlertSchema::MARKER => '2026-12-07 10:00:00']);
+    T::same([1, 1440, gmmktime(10, 0, 0, 12, 8, 2026)], [$settings->backupMaxAgeHours(), $settings->mailQueueMaxAgeMinutes(), $settings->quietUntil()], 'Grenzen; Schonfrist bis Marker + 24 h (UTC)');
+    T::same(null, (new AlertSettings(null, [AlertSchema::MARKER => '2026-12-07 10:00:00x']))->quietUntil(), 'ungültiger Marker: keine Schonfrist');
+    $settings = new AlertSettings(null, ['alerts.backup_max_age_hours' => '99999', 'alerts.mail_queue_max_age_minutes' => '1']);
+    T::same([720, 5], [$settings->backupMaxAgeHours(), $settings->mailQueueMaxAgeMinutes()], 'Grenzen: höchstens 720 h, mindestens 5 min');
+    T::same([7200, 3600], [CronStaleCheck::MIN_THRESHOLD_SECONDS, CronStaleCheck::DEFAULT_INTERVAL_SECONDS], 'Grenze mindestens 2 h, Intervall ohne Zeitplan 1 h');
+    T::same(['cron.stale', 'backup.stale', 'mail.queue_stale', 'mail.queue_poisoned', 'schema.pending'], AlertService::QUIET_KEYS, 'Schonfrist für die Prüfer außer disk.low');
+
+    if (!class_exists(\Poliander\Cron\CronExpression::class)) {
+        require_once ABSPATH . 'assets/cron/CronExpression.php';
+    }
+    $now = gmmktime(10, 17, 0, 12, 7, 2026);
+    $interval = static fn (string $expression): int => CronStaleCheck::scheduleInterval($expression, CMS\Services\CronExpressionAdapter::getInstance(), $now);
+    T::same([3600, 21600, 86400, 300, 3600, 3600], [$interval('0 * * * *'), $interval('0 */6 * * *'), $interval('0 3 * * *'), $interval('*/5 * * * *'), $interval('kaputt'), $interval('')], 'Intervall aus dem Zeitplan (stündlich, 6 h, täglich, 5 min, ungültig, leer)');
+    T::same(86400, $interval('0 3 * * 1'), 'wöchentlich: höchstens 24 h');
+
+    $command = static function (?array $results): array {
+        $cmd = new CMS\Cli\Commands\AlertsCheckCommand(static fn (): ?array => $results);
+        $out = fopen('php://memory', 'w+');
+        $result = $cmd->execute(CMS\Cli\Input::parse(['alerts:check'], static fn (): array => []), new CMS\Cli\Output(CMS\Cli\Output::QUIET, $out, $out));
+
+        return [$result->exitCode(), $result->code, $result->message, $result->data];
+    };
+    T::same(true, (new CMS\Cli\Commands\AlertsCheckCommand())->writes(), 'alerts:check schreibt (Audit)');
+    T::check(array_key_exists('alerts:check', CMS\Cli\Application::coreCommands()), 'alerts:check ist ein Core-Befehl');
+    T::same([3, 'schema_pending'], array_slice($command(null), 0, 2), 'ohne alert_state: Exit 3, schema_pending');
+    T::same([0, '', 'Keine Auffälligkeiten.'], array_slice($command(['cron.stale' => 'resolved', 'disk.low' => 'skipped']), 0, 3), 'nichts gemeldet: Exit 0');
+    [$exit, $code, $message, $data] = $command(['cron.stale' => 'raised', 'disk.low' => 'raised', 'schema.pending' => 'waiting']);
+    T::same([0, 'Gemeldet: cron.stale, disk.low.', ['cron.stale', 'disk.low']], [$exit, $message, $data['raised']], 'gemeldete Schlüssel in Meldung und Daten');
+    [$exit, $code, $message] = $command(['cron.stale' => 'resolved', 'mail_queue' => 'failed']);
+    T::same([1, 'check_failed', 'Prüfer gescheitert: mail_queue (Log-Kanal alerts).'], [$exit, $code, $message], 'gescheiterter Prüfer: Exit 1');
+});
+
+T::run('Prüfer: Einbindung (Quelltext)', static function () use ($source): void {
+    $bootstrap = $source('CMS/core/Bootstrap.php');
+    $checks = "Hooks::addAction('cms_cron_hourly', static function (): void {\n            Services\\Alerts\\Sources\\AlertChecks::create()->run();\n        }, 55);";
+    T::check(str_contains($bootstrap, $checks), 'Bootstrap: Prüfer stündlich, Priorität 55');
+    $hooks = $source('CMS/core/Services/FeatureHooks/AlertHooks.php');
+    $cronCheck = strpos($hooks, 'self::CRON_STALE_CHECK_NAME,');
+    T::check($cronCheck !== false && $cronCheck < strpos($hooks, 'AdminNoticeChannel::CHECK_NAME,'), 'Admin-Aufrufe prüfen cron.stale vor dem Hinweis „Alarme“');
+    T::check(str_contains($hooks, 'CronStaleCheck::create()->run($alerts);'), 'mit dem echten Prüfer');
+    $defaults = $source('CMS/core/Services/Alerts/Sources/AlertChecks.php');
+    foreach (['CronStaleCheck::create()', 'BackupStaleCheck::create($settings)', 'MailQueueCheck::create($db, $settings)', 'DiskSpaceCheck::create()', 'SchemaPendingCheck::create($db)'] as $check) {
+        T::check(str_contains($defaults, $check), 'Standard-Prüfer: ' . $check);
+    }
 });
 
 // ── Mit Datenbank ─────────────────────────────────────────────────────────────────────────────────
@@ -1237,6 +1295,204 @@ T::run('Sicherheits-Scan über den AlertService', static function (): void {
     $fresh = new AlertFixture(MariaDbTestDatabase::create('+00:00'));
     $summary = $scanner->reportSnapshot($snapshot(30, 30, 30), $config, $fresh->service, $auditor);
     T::same([false, [], 'Alarme sind erst nach dem Datenbank-Update verfügbar.'], [$summary['success'], $summary['alerts_triggered'], $summary['message']], 'ohne alert_state: nichts gemeldet');
+});
+
+T::run('Prüfer cron.stale: Grenze, Intervall, nie gelaufen, Entwarnung', static function (): void {
+    $f = new AlertFixture(alertDatabase());
+    $lastRun = 0;
+    $interval = 3600;
+    $check = new CronStaleCheck(static function () use (&$lastRun): int {
+        return $lastRun;
+    }, static function () use (&$interval): int {
+        return $interval;
+    }, fn (): int => $f->time);
+    T::same(['cron.stale' => 'skipped'], $check->run($f->service), 'Cron lief nie: nichts');
+    T::same(null, $f->row('cron.stale'), 'keine Zeile');
+    $lastRun = $f->time - 7200;
+    T::same(['cron.stale' => 'resolved'], $check->run($f->service), 'genau 2 h: noch kein Alarm');
+    $lastRun = $f->time - 7201;
+    T::same(['cron.stale' => 'raised'], $check->run($f->service), 'über 2 h: Alarm');
+    $row = $f->row('cron.stale');
+    T::same(['cron', 'error', 'Cron läuft nicht'], [$row->source, $row->severity, $row->title], 'cron.stale error');
+    T::same(json_encode(['last_run_at' => gmdate('Y-m-d H:i:s', $f->time - 7201), 'age_minutes' => 120, 'threshold_minutes' => 120]), $row->context_json, 'Kontext: letzter Lauf (UTC), Alter, Grenze');
+    T::check(str_contains($row->message, 'Seit 120 Minuten kein Cron-Lauf'), 'Text mit Alter');
+    T::same(['raised:cron.stale'], $f->mail->keys(), 'Mail (error, direkt)');
+    $interval = 3 * 3600;
+    T::same(['cron.stale' => 'resolved'], $check->run($f->service), 'Zeitplan alle 3 h: Grenze 6 h');
+    $lastRun = $f->time - 4 * 3600;
+    T::same(['cron.stale' => 'resolved'], $check->run($f->service), 'vier Stunden bei 3-h-Zeitplan: noch kein Alarm (doppeltes Intervall)');
+    $lastRun = $f->time - 6 * 3600 - 1;
+    T::same(['cron.stale' => 'raised'], $check->run($f->service), 'über 6 h: Alarm');
+    (new EventSources(static fn (): AlertService => $f->service))->cronRunFinished('mail-queue', true);
+    T::check($f->row('cron.stale')->resolved_at !== null, 'jeder Cron-Lauf entwarnt (auch eine andere Task)');
+    T::same('resolved:cron.stale', end($f->mail->deliveries)->kind . ':' . end($f->mail->deliveries)->alert->key, 'Entwarnungsmail (error)');
+});
+
+T::run('Prüfer backup.stale: nur mit Sicherung, Grenze, Einstellung, Entwarnung', static function (): void {
+    $f = new AlertFixture(alertDatabase());
+    $latest = 0;
+    $values = [];
+    $check = new BackupStaleCheck(static function () use (&$latest): int {
+        return $latest;
+    }, new AlertSettings(null, $values), fn (): int => $f->time);
+    T::same(['backup.stale' => 'skipped'], $check->run($f->service), 'keine Sicherung: nichts (nicht eingerichtet)');
+    $latest = $f->time - 26 * 3600;
+    T::same(['backup.stale' => 'resolved'], $check->run($f->service), 'genau 26 h: kein Alarm');
+    $latest = $f->time - 26 * 3600 - 1;
+    T::same(['backup.stale' => 'raised'], $check->run($f->service), 'über 26 h: Alarm');
+    $row = $f->row('backup.stale');
+    T::same(['backup', 'warning', 'Letzte Sicherung zu alt'], [$row->source, $row->severity, $row->title], 'backup.stale warning');
+    T::same(json_encode(['last_backup_at' => gmdate('Y-m-d H:i:s', $latest), 'age_hours' => 26, 'max_age_hours' => 26]), $row->context_json, 'Kontext');
+    $loose = new BackupStaleCheck(static fn (): int => $latest, new AlertSettings(null, ['alerts.backup_max_age_hours' => '48']), fn (): int => $f->time);
+    T::same(['backup.stale' => 'resolved'], $loose->run($f->service), 'Grenze 48 h: entwarnt');
+    $check->run($f->service);
+    T::same(null, $f->row('backup.stale')->resolved_at, 'wieder gemeldet');
+    (new EventSources(static fn (): AlertService => $f->service))->backupCreated('backup_x', 'database');
+    T::check($f->row('backup.stale')->resolved_at !== null, 'neue Sicherung entwarnt sofort');
+});
+
+T::run('Prüfer Mail-Warteschlange: hängend und vergiftet', static function (): void {
+    $db = alertDatabase();
+    $f = new AlertFixture($db);
+    $check = new MailQueueCheck($db, new AlertSettings(null, []));
+    $db->execute('DROP TABLE IF EXISTS cms_mail_queue');
+    T::same(['mail.queue_stale' => 'skipped', 'mail.queue_poisoned' => 'skipped'], $check->run($f->service), 'ohne Tabelle: nichts');
+    $db->execute(CMS\SchemaManager::getSchemaQueries('cms_', 'utf8mb4')['mail_queue']);
+    $insert = static function (string $status, ?string $available, string $created = 'NOW()', ?string $category = null, string $updated = 'NOW()') use ($db): void {
+        $db->execute("INSERT INTO cms_mail_queue (recipient, subject, body, status, available_at, error_category, created_at, updated_at)
+                      VALUES ('a@example.org', 'S', 'B', ?, " . ($available ?? 'NULL') . ", ?, {$created}, {$updated})", [$status, $category]);
+    };
+    $insert('pending', 'NOW() - INTERVAL 29 MINUTE');
+    $insert('pending', 'NOW() + INTERVAL 2 HOUR', 'NOW() - INTERVAL 3 HOUR');
+    $insert('sent', 'NOW() - INTERVAL 5 HOUR');
+    $insert('failed', 'NULL', 'NOW()', 'stale_lock', 'NOW() - INTERVAL 8 DAY');
+    $insert('failed', 'NULL', 'NOW()', 'smtp');
+    T::same(['mail.queue_stale' => 'resolved', 'mail.queue_poisoned' => 'resolved'], $check->run($f->service), 'nichts über der Grenze: entwarnt');
+    $insert('pending', 'NOW() - INTERVAL 31 MINUTE');
+    $insert('pending', null, 'NOW() - INTERVAL 45 MINUTE');
+    T::same(['mail.queue_stale' => 'raised', 'mail.queue_poisoned' => 'resolved'], $check->run($f->service), 'seit über 30 min fällig: Alarm');
+    $row = $f->row('mail.queue_stale');
+    T::same(['mail_queue', 'error', 'Mail-Warteschlange hängt'], [$row->source, $row->severity, $row->title], 'mail.queue_stale error, Quelle mail_queue');
+    T::same(['due' => 2, 'age_minutes' => 45, 'threshold_minutes' => 30], json_decode($row->context_json, true), 'zwei fällige (ohne available_at zählt created_at), älteste 45 min');
+    $tight = new MailQueueCheck($db, new AlertSettings(null, ['alerts.mail_queue_max_age_minutes' => '60']));
+    T::same('resolved', $tight->run($f->service)['mail.queue_stale'], 'Grenze 60 min: entwarnt');
+    $insert('failed', 'NULL', 'NOW()', 'stale_lock', 'NOW() - INTERVAL 6 DAY');
+    T::same('raised', $check->run($f->service)['mail.queue_poisoned'], 'aufgegebener Eintrag der letzten 7 Tage: Alarm');
+    $row = $f->row('mail.queue_poisoned');
+    T::same(['mail_queue', 'warning', ['count' => 1, 'window_days' => 7]], [$row->source, $row->severity, json_decode($row->context_json, true)], 'nur der Eintrag im Fenster, nur stale_lock');
+    $db->execute("DELETE FROM cms_mail_queue WHERE error_category = 'stale_lock'");
+    $db->execute("UPDATE cms_mail_queue SET status = 'sent' WHERE status = 'pending'");
+    T::same(['mail.queue_stale' => 'resolved', 'mail.queue_poisoned' => 'resolved'], $check->run($f->service), 'abgearbeitet: beide entwarnt');
+    T::check($f->row('mail.queue_stale')->resolved_at !== null && $f->row('mail.queue_poisoned')->resolved_at !== null, 'Zeilen entwarnt');
+});
+
+T::run('Prüfer disk.low: Grenzen, knapperes Volume, Eskalation', static function (): void {
+    $f = new AlertFixture(alertDatabase());
+    $volumes = [];
+    $check = new DiskSpaceCheck(static function () use (&$volumes): array {
+        return $volumes;
+    });
+    $gb = 1073741824;
+    $volumes = ['cms' => false, 'backups' => null];
+    T::same(['disk.low' => 'skipped'], $check->run($f->service), 'nicht lesbar: nichts');
+    $volumes = ['cms' => 2.0 * $gb];
+    T::same(['disk.low' => 'resolved'], $check->run($f->service), 'genau 2 GB (float wie disk_free_space()): kein Alarm');
+    $volumes = ['cms' => 5 * $gb, 'backups' => 2 * $gb - 1];
+    T::same(['disk.low' => 'raised'], $check->run($f->service), 'Backup-Volume unter 2 GB: Alarm');
+    $row = $f->row('disk.low');
+    T::same(['system', 'warning', ['volume' => 'backups', 'free_bytes' => 2 * $gb - 1, 'threshold_bytes' => 2 * $gb]], [$row->source, $row->severity, json_decode($row->context_json, true)], 'warning, knapperes Volume');
+    T::check(str_contains($row->message, '„backups“') && str_contains($row->message, '(Grenze 2,0 GB)'), 'Text mit Volume und Grenze');
+    $volumes = ['cms' => $gb, 'backups' => false];
+    $check->run($f->service);
+    T::same('warning', $f->row('disk.low')->severity, 'genau 1 GB: noch warning');
+    $volumes = ['cms' => $gb - 1, 'backups' => 3 * $gb];
+    $check->run($f->service);
+    T::same(['critical', 1024 ** 3], [$f->row('disk.low')->severity, json_decode($f->row('disk.low')->context_json, true)['threshold_bytes']], 'unter 1 GB: critical');
+    T::same(['raised:disk.low', 'raised:disk.low'], $f->mail->keys(), 'Eskalation sofort zugestellt (1 GB im Cooldown nur gezählt)');
+    $volumes = ['cms' => 10 * $gb];
+    $check->run($f->service);
+    T::check($f->row('disk.low')->resolved_at !== null, 'genug frei: entwarnt');
+});
+
+T::run('Prüfer schema.pending: eine Stunde Wartezeit, Entwarnung', static function (): void {
+    $db = alertDatabase();
+    $f = new AlertFixture($db);
+    $pending = 'v27';
+    $check = new SchemaPendingCheck($db, static function () use (&$pending): ?string {
+        return $pending;
+    }, fn (): int => $f->time);
+    $since = static fn (): ?string => ($v = $db->get_var("SELECT option_value FROM cms_settings WHERE option_name = 'alerts.schema_pending_since'")) === null ? null : (string) $v;
+    T::same(['schema.pending' => 'waiting'], $check->run($f->service), 'erster Lauf: merkt sich den Zeitpunkt');
+    T::same((string) $f->time, $since(), 'alerts.schema_pending_since = jetzt');
+    $f->minutes(59);
+    T::same(['schema.pending' => 'waiting'], $check->run($f->service), 'nach 59 min: noch kein Alarm');
+    $f->minutes(1);
+    T::same(['schema.pending' => 'raised'], $check->run($f->service), 'nach 60 min: Alarm');
+    $row = $f->row('schema.pending');
+    T::same(['schema', 'warning', ['installed_schema' => 'v27', 'target_schema' => CMS\SchemaManager::SCHEMA_VERSION, 'pending_minutes' => 60]], [$row->source, $row->severity, json_decode($row->context_json, true)], 'schema.pending warning mit Ständen');
+    $pending = null;
+    T::same(['schema.pending' => 'resolved'], $check->run($f->service), 'Schema aktuell: entwarnt');
+    T::same(null, $since(), 'Zeitpunkt gelöscht');
+    $pending = 'kaputt; DROP';
+    $check->run($f->service);
+    $db->execute("UPDATE cms_settings SET option_value = ? WHERE option_name = 'alerts.schema_pending_since'", [(string) ($f->time + 999)]);
+    $check->run($f->service);
+    T::same((string) $f->time, $since(), 'Zeitpunkt in der Zukunft: neu gesetzt');
+    $f->minutes(61);
+    $check->run($f->service);
+    T::same('unbekannt', json_decode($f->row('schema.pending')->context_json, true)['installed_schema'], 'ungültiger Stand: unbekannt');
+    (new EventSources(static fn (): AlertService => $f->service))->schemaUpdated('v27', 'v28');
+    T::check($f->row('schema.pending')->resolved_at !== null, 'gelungenes Datenbank-Update entwarnt sofort');
+
+    $runner = new CMS\DatabaseUpdateRunner($db);
+    T::same(null, $runner->pendingSchemaVersion(), 'ohne gespeicherten Stand: nichts');
+    $db->execute("INSERT INTO cms_settings (option_name, option_value, autoload) VALUES ('db_schema_version', 'v27', 1)");
+    T::same('v27', $runner->pendingSchemaVersion(), 'v27 gespeichert: ausstehend');
+    $db->execute("UPDATE cms_settings SET option_value = ? WHERE option_name = 'db_schema_version'", [CMS\SchemaManager::SCHEMA_VERSION]);
+    T::same(null, $runner->pendingSchemaVersion(), 'Ziel erreicht: nichts');
+});
+
+T::run('Prüfer: Läufer und Schonfrist nach dem Upgrade', static function (): void {
+    $db = alertDatabase();
+    $f = new AlertFixture($db, [AlertSchema::MARKER => gmdate('Y-m-d H:i:s', gmmktime(9, 0, 0, 12, 7, 2026))]);
+    $failing = new class implements AlertCheck {
+        public function name(): string
+        {
+            return 'kaputt';
+        }
+
+        public function run(AlertService $alerts): array
+        {
+            throw new RuntimeException('geheim');
+        }
+    };
+    $cron = new CronStaleCheck(fn (): int => $f->time - 3 * 3600, static fn (): int => 3600, fn (): int => $f->time);
+    $disk = new DiskSpaceCheck(static fn (): array => ['cms' => 100]);
+    $results = (new AlertChecks($f->service, [$failing, $cron, $disk]))->run();
+    T::same(['kaputt' => 'failed', 'cron.stale' => 'raised', 'disk.low' => 'raised'], $results, 'gescheiterter Prüfer stoppt die übrigen nicht');
+    T::same(['raised:cron.stale', 'raised:disk.low'], $f->notice->keys(), 'Admin-Hinweis für beide');
+    T::same(['raised:disk.low'], $f->mail->keys(), 'Schonfrist (24 h nach v28): cron.stale ohne Mail, disk.low mit');
+    T::same('admin_notice', $f->row('cron.stale')->last_channels, 'cron.stale nur über den Admin-Hinweis');
+    $f->minutes(30);
+    T::same(['cron.stale' => 'raised'], (new AlertChecks($f->service, [$cron]))->run(), 'Wiederholung im Cooldown');
+    T::same(1, (int) $f->row('cron.stale')->suppressed_count, 'unterdrückt gezählt');
+    $f->minutes(31);
+    T::same(1, $f->service->flushSuppressed(), 'Zusammenfassung nach dem Cooldown');
+    T::same(['raised:disk.low'], $f->mail->keys(), 'auch die Zusammenfassung in der Schonfrist ohne Mail');
+    T::same('admin_notice', $f->row('cron.stale')->last_channels, 'Zusammenfassung nur über den Admin-Hinweis');
+    $f->time = gmmktime(9, 0, 0, 12, 8, 2026) - 60;
+    (new AlertChecks($f->service, [$cron]))->run();
+    T::same(['raised:disk.low'], $f->mail->keys(), 'eine Minute vor dem Ende der Schonfrist: ohne Mail');
+    $f->minutes(61);
+    (new AlertChecks($f->service, [$cron]))->run();
+    T::same(['raised:disk.low', 'raised:cron.stale'], $f->mail->keys(), 'nach der Schonfrist (24 h) und dem Cooldown: mit Mail');
+
+    $edge = new AlertFixture(alertDatabase(), [AlertSchema::MARKER => gmdate('Y-m-d H:i:s', gmmktime(10, 0, 0, 12, 6, 2026))]);
+    $edge->raise('cron.stale', 'error', 'cron');
+    T::same(['raised:cron.stale'], $edge->mail->keys(), 'genau 24 h nach dem Marker: Schonfrist vorbei');
+
+    $fresh = new AlertFixture(MariaDbTestDatabase::create('+00:00'));
+    T::same(null, (new AlertChecks($fresh->service, [$cron]))->run(), 'ohne alert_state: null');
 });
 
 T::finish();

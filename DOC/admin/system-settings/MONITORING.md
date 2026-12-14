@@ -41,7 +41,7 @@ Seit 4.3.0 meldet der stündliche Sicherheits-Scan jede überschrittene Schwelle
 
 ### Alarmierung (seit 4.3.0)
 
-Der `AlertService` (`CMS/core/Services/Alerts/`) ist der gemeinsame Weg für Alarme aus Cron, Sicherung, Update, Datenbank-Update, Mail-Warteschlange, Sicherheits-Scan und Plugins. Die Quellen werden im Lauf von 4.3.0 angeschlossen (angeschlossen: die [Quellen mit Ereignis](#quellen)); die Seite *Monitoring → Alarme* ersetzt dann die E-Mail-Benachrichtigungen.
+Der `AlertService` (`CMS/core/Services/Alerts/`) ist der gemeinsame Weg für Alarme aus Cron, Sicherung, Update, Datenbank-Update, Mail-Warteschlange, Sicherheits-Scan und Plugins. Die Quellen werden im Lauf von 4.3.0 angeschlossen (angeschlossen: die [Quellen mit Ereignis](#quellen) und die [Prüfer](#prüfer)); die Seite *Monitoring → Alarme* ersetzt dann die E-Mail-Benachrichtigungen.
 
 Kanäle in fester Reihenfolge; scheitert einer, laufen die anderen weiter:
 
@@ -67,6 +67,8 @@ Kanäle in fester Reihenfolge; scheitert einer, laufen die anderen weiter:
 | `alerts.max_mails_per_hour` | 20 | Mail-Budget je Stunde (1 bis 500) |
 | `alerts.send_resolved` | `1` | Entwarnungsmail nach zugestellten `error`/`critical` |
 | `monitor_alert_email` | leer | Empfänger der Alarm-Mails, bis zu fünf Adressen (Komma, Semikolon oder Leerzeichen) |
+| `alerts.backup_max_age_hours` | 26 | `backup.stale`: höchstes Alter der letzten Sicherung in Stunden (1 bis 720) |
+| `alerts.mail_queue_max_age_minutes` | 30 | `mail.queue_stale`: so lange darf eine fällige Mail warten (5 bis 1 440) |
 
 #### Quellen
 
@@ -83,6 +85,21 @@ Quellen mit Ereignis melden über Hooks an den `AlertService` (`Alerts\Sources\E
 | `schema.failed` | critical | Datenbank-Update gescheitert (`cms_schema_update_failed`) | nächstes gelungenes Datenbank-Update |
 | `webhook.endpoint_disabled:<id>` | warning | Empfänger nach 410 oder 20 Fehlschlägen abgeschaltet (`cms_webhook_endpoint_disabled`) | Empfänger wieder eingeschaltet oder gelöscht |
 | `security.bruteforce`, `security.antispam`, `security.firewall` | warning | stündlicher Sicherheits-Scan, Schwelle erreicht | Scan ohne Überschreitung |
+
+#### Prüfer
+
+Prüfer sehen nach einem Zustand statt auf ein Ereignis zu warten (`Alerts\Sources\AlertChecks`). Sie laufen stündlich im Cron (`cms_cron_hourly`, Priorität 55, vor der Zusammenfassung) und auf Abruf mit `php cli.php alerts:check` ([CLI.md](../../core/CLI.md)). Ein gescheiterter Prüfer hält die übrigen nicht auf; er erscheint im Log-Kanal `alerts` nur mit Klassennamen der Ausnahme. Ist der Zustand wieder in Ordnung, entwarnt der nächste Lauf.
+
+| Schlüssel | Schwere | Auslöser | Entwarnung |
+|---|---|---|---|
+| `cron.stale` | error | letzter Cron-Lauf (`cron.last_run_at`) älter als das doppelte Intervall des Stundenplans `cron.hourly_expression`, mindestens 2 h; wird zusätzlich bei Admin-Aufrufen geprüft, weil ein stehender Cron sich nicht selbst meldet. Nie gelaufen: kein Alarm | jeder Cron-Lauf |
+| `backup.stale` | warning | letzte Sicherung älter als `alerts.backup_max_age_hours`; ohne Sicherung kein Alarm | jede neue Sicherung |
+| `mail.queue_stale` | error | fällige Mails (`pending`) warten länger als `alerts.mail_queue_max_age_minutes`; Text mit Anzahl und Alter der ältesten | keine fällige Mail mehr über der Grenze |
+| `mail.queue_poisoned` | warning | Mails der letzten 7 Tage endgültig aufgegeben, weil ihr Versand den Worker mehrfach abgebrochen hat (`error_category = stale_lock`) | keine solche Mail mehr im Fenster |
+| `disk.low` | warning / critical | weniger als 2 GB bzw. 1 GB frei auf dem CMS-Volume oder dem Volume der Sicherungen (das knappere zählt; Grenzen wie die Vorprüfung des Updates) | wieder mindestens 2 GB frei |
+| `schema.pending` | warning | Datenbank-Update steht seit mehr als 1 h aus (gespeicherter Schema-Stand hinter dem Code); der Beginn steht in `alerts.schema_pending_since` | Schema aktuell oder gelungenes Datenbank-Update |
+
+**Schonfrist nach dem Upgrade:** In den ersten 24 Stunden nach dem Datenbank-Update auf v28 (Zeitpunkt des Schritts `capabilities_v28`) gehen `cron.stale`, `backup.stale`, `mail.queue_*` und `schema.pending` nur an den Admin-Hinweis, auch Zusammenfassungen und Entwarnungen. So mailt ein frisch aktualisiertes System nicht wegen Zuständen, die schon vor dem Upgrade bestanden. `disk.low` und die Quellen mit Ereignis sind ausgenommen.
 
 Bestätigen und Ändern erfordern das Recht `manage_alerts` ([RBAC.md](../users-groups/RBAC.md#alarm-recht-manage_alerts-seit-430)). Hooks für Plugins: `cms_alert_raised` und `cms_alert_resolved` ([HOOKS-REFERENCE.md](../../core/HOOKS-REFERENCE.md#alarme-seit-430)).
 
@@ -108,7 +125,7 @@ Optionen: `--task=<all|mail-queue|hourly|daily|feeds|cms_cron_…>`, `--limit=1.
 | Task | Hook | Was passiert (Core) |
 |---|---|---|
 | `mail-queue` | `cms_cron_mail_queue` | fällige Mails versenden; stößt standardmäßig auch fällige Hourly-/Daily-Läufe an (`cron.mail_queue_triggers_hourly/daily`) |
-| `hourly` | `cms_cron_hourly` (Zeitplan `0 * * * *`) | Broken-Link-Scan, SEO-Trend-Snapshot, Monitoring-Trend-Snapshot, Sicherheitsalarm-Scan, IndexNow-Übermittlung, Sitemap-Prüfung für live gegangene geplante Beiträge; dazu die Listener der Funktionsbereiche (u. a. Feed-Abruf, Newsletter, Suchindex, Webhook-Zustellung, Ablauf von Inhalten, Medien, Community-Benachrichtigungen) |
+| `hourly` | `cms_cron_hourly` (Zeitplan `0 * * * *`) | Broken-Link-Scan, SEO-Trend-Snapshot, Monitoring-Trend-Snapshot, Sicherheitsalarm-Scan, Alarm-Prüfer und Alarm-Zusammenfassung, IndexNow-Übermittlung, Sitemap-Prüfung für live gegangene geplante Beiträge; dazu die Listener der Funktionsbereiche (u. a. Feed-Abruf, Newsletter, Suchindex, Webhook-Zustellung, Ablauf von Inhalten, Medien, Community-Benachrichtigungen) |
 | `daily` | `cms_cron_daily` (Zeitplan `15 2 * * *`) | Sitemap-Bundle neu erzeugen, Löschfristen (`DataRetentionService`), Offsite-Nachholung der Backups und weitere Tagesaufgaben der Funktionsbereiche |
 | `feeds` | `cms_cron_feeds` | Feed-Aktualisierung durch Plugins (der Core-Feed-Abruf hängt an `cms_cron_mail_queue`/`cms_cron_hourly`) |
 | `cms_cron_<name>` | beliebig | eigene Plugin-Hooks |

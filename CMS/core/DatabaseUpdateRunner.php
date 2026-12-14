@@ -80,6 +80,24 @@ final class DatabaseUpdateRunner
     }
 
     /**
+     * Installierter Schema-Stand, wenn er hinter `SchemaManager::SCHEMA_VERSION` liegt, sonst null (4.3.0, W3.4).
+     * Liest nur die Versions-Einstellungen, ohne die Integritätsprüfung von {@see getStatus()}; für den stündlichen
+     * Prüfer `schema.pending`. Ohne gespeicherten Stand (Neuinstallation ohne Eintrag) ebenfalls null.
+     */
+    public function pendingSchemaVersion(): ?string
+    {
+        $installed = $this->resolveHighestSchemaVersion(
+            $this->readSetting(self::DATABASE_SCHEMA_OPTION),
+            $this->readSetting(self::INSTALLED_SCHEMA_OPTION)
+        );
+        if ($installed === '') {
+            return null;
+        }
+
+        return $this->compareSchemaVersions(SchemaManager::SCHEMA_VERSION, $installed) > 0 ? $installed : null;
+    }
+
+    /**
      * `error_code` (seit 4.3.0) nur bei belegter (`lock_active`) oder nicht anlegbarer Sperre (`lock_unavailable`).
      *
      * @return array{success:bool,message:string,before:array<string,mixed>,after:array<string,mixed>,error_code?:string}

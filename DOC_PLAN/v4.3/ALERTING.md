@@ -163,7 +163,7 @@ Für jede Quelle: Schlüssel, Schwere, Auslöser (Code-Stelle 4.2.0) und Entwarn
 | `mail.queue_poisoned` | warning | Einträge als vergiftet markiert (`releaseStaleProcessingJobs`) | Zähler 0 |
 | `security.bruteforce`, `security.antispam`, `security.firewall` | warning | `SecurityAlertService::runScheduledScan()` (Schwellen bleiben dort) | Fenster ohne Überschreitung |
 | `webhook.endpoint_disabled:<id>` | warning | Hook `cms_webhook_endpoint_disabled` | Endpunkt wieder aktiv |
-| `disk.low` | error / critical | Prüfer: freier Speicher unter 2 GB (warning) bzw. 1 GB (critical) – dieselben Grenzen wie die Update-Vorprüfung | über der Grenze |
+| `disk.low` | warning / critical | Prüfer: freier Speicher unter 2 GB (warning) bzw. 1 GB (critical) – dieselben Grenzen wie die Update-Vorprüfung | über der Grenze |
 | `payment.after_cancel:<bestellung>` | warning | Zahlung trifft nach Storno der Bestellung ein (`PaymentService`, Ereignis bisher nur `ignored`); dazu Admin-Hinweis, Erstattung manuell (D43-14) | Admin bestätigt |
 | `system.test` | wie gewählt | `alerts:test`, Schaltfläche „Testalarm“ | sofort entwarnt |
 | `plugin:<slug>:<typ>` | Standard des Typs | angemeldeter Plugin-Alarmtyp (siehe unten) | wie vom Plugin gemeldet |
@@ -179,6 +179,19 @@ und meldet über `SecurityAlertService::reportSnapshot()`; die Texte enthalten k
 
 Prüfer (`Sources/*Check.php`) laufen stündlich im Cron (`cms_cron_hourly`) und über `cli.php alerts:check`. Sie
 dürfen höchstens 2 s brauchen und nur zählende Abfragen ausführen.
+
+Umsetzung W3.4: `Alerts/Sources/AlertChecks` führt die Prüfer (`AlertCheck`) stündlich mit Priorität 55 aus, also vor
+`flushSuppressed()` (60); jeder Prüfer läuft in eigenem `try`/`catch`, ein Fehler erscheint im Log-Kanal `alerts` nur mit
+der Ausnahmeklasse. `cron.stale` prüft zusätzlich jede Admin-Anfrage (Hinweis-Prüfung „Alarme: Cron-Ausfall“ vor dem Hinweis
+„Alarme“, 5 min Cache), denn ein stehender Cron kann sich nicht selbst melden; das Intervall kommt aus
+`cron.hourly_expression` (Abstand zweier Läufe, höchstens 24 h). `backup.stale` meldet nur, wenn es mindestens eine
+Sicherung gibt; ein Zeitplan allein genügt nicht, weil der Core keinen Sicherungs-Zeitplan kennt. `mail.queue_poisoned`
+zählt Einträge mit `error_category = stale_lock` der letzten 7 Tage. `disk.low` nimmt das knappere von CMS- und
+Sicherungs-Volume. `schema.pending` liest nur die gespeicherten Schema-Stände
+(`DatabaseUpdateRunner::pendingSchemaVersion()`, ohne Migrationen) und merkt sich den ersten Befund in
+`alerts.schema_pending_since`; nach 1 h wird gemeldet. **Schonfrist:** In den ersten 24 h nach dem Schritt
+`capabilities_v28` gehen die Prüfer-Schlüssel außer `disk.low` nur an den Admin-Hinweis (`AlertService::QUIET_KEYS`),
+auch Zusammenfassungen und Entwarnungen. Ein Upgrade soll nicht wegen Altlasten mailen.
 
 ### Plugin-Alarmtypen (beschlossen 14.12.2026, D43-09)
 

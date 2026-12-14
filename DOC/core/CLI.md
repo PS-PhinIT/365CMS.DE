@@ -275,6 +275,12 @@ printf '%s\n' "$NEUES_PASSWORT" | sudo -u www-data php CMS/cli.php user:reset-pa
 
 Dienste, die ein Befehl aufruft, schreiben ihre eigenen Audit-Einträge weiter (etwa `system.maintenance.enabled` mit „über die Konsole“). Sie tragen wie der Eintrag `cli.<befehl>` die Quelle `cli`, den OS-Benutzer und den Befehl.
 
+#### Alarme
+
+| Befehl | Art | Optionen | Wirkung |
+|---|---|---|---|
+| `alerts:check` | S | – | die [Prüfer](../admin/system-settings/MONITORING.md#prüfer) sofort laufen lassen wie der stündliche Cron (`cron.stale`, `backup.stale`, `mail.queue_stale`, `mail.queue_poisoned`, `disk.low`, `schema.pending`); gemeldete Zustände gehen wie dort über den `AlertService` und seine Entprellung. Meldung `Gemeldet: <schlüssel>, …` oder `Keine Auffälligkeiten.` Vor dem Datenbank-Update auf v28: Exit 3 (`schema_pending`). Scheitert ein Prüfer: Exit 1 (`check_failed`), die übrigen laufen trotzdem. `data`: `checks` (Ergebnis je Schlüssel: `raised`, `resolved`, `skipped`, `waiting` oder `failed`), `raised` |
+
 ### Einen Befehl schreiben
 
 Ein Befehl implementiert `CMS\Cli\Command` oder erweitert `CMS\Cli\AbstractCommand`:

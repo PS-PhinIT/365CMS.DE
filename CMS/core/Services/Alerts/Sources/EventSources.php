@@ -26,6 +26,9 @@ if (!defined('ABSPATH')) {
  * | `cms_schema_update_failed` (Klasse) / `cms_schema_updated` (von, nach) | `schema.failed` (critical) | erfolgreicher Lauf |
  * | `cms_webhook_endpoint_disabled` (ID, Grund) / `cms_webhook_endpoint_enabled`, `cms_webhook_endpoint_deleted` (ID) | `webhook.endpoint_disabled:<id>` (warning) | Empfänger wieder aktiv oder gelöscht |
  *
+ * Dazu entwarnen die Ereignisse die Prüfer (W3.4) sofort: jeder Cron-Lauf `cron.stale`, jede Sicherung `backup.stale`,
+ * ein gelungenes Datenbank-Update `schema.pending`.
+ *
  * Die Listener werfen nie. Fehlt `alert_state` noch (Datenbank-Update auf v28 steht aus), tun sie nichts.
  */
 final class EventSources
@@ -61,6 +64,8 @@ final class EventSources
 
     public function cronRunFinished(mixed $task = '', mixed $success = false): void
     {
+        // W3.4: jeder Lauf zeigt, dass der Cron wieder läuft.
+        $this->resolve(CronStaleCheck::KEY, 'Der Cron läuft wieder.');
         $task = self::part($task, 'all');
         if ($success === true) {
             $this->resolve('cron.failed:' . $task, 'Der Cron-Lauf „' . $task . '“ ist wieder erfolgreich gelaufen.');
@@ -116,6 +121,7 @@ final class EventSources
     {
         $type = self::part($type, '');
         $this->resolve('backup.failed:' . $type, 'Die Sicherung vom Typ „' . $type . '“ ist wieder gelungen.');
+        $this->resolve(BackupStaleCheck::KEY, 'Es gibt wieder eine aktuelle Sicherung.');
     }
 
     public function offsiteFailed(mixed $backupName = '', mixed $error = ''): void
@@ -191,6 +197,7 @@ final class EventSources
     public function schemaUpdated(mixed $from = '', mixed $to = ''): void
     {
         $this->resolve('schema.failed', 'Das Datenbank-Update ist gelungen.');
+        $this->resolve(SchemaPendingCheck::KEY, 'Das Datenbank-Schema ist aktuell.');
     }
 
     public function webhookEndpointDisabled(mixed $id = 0, mixed $reason = ''): void

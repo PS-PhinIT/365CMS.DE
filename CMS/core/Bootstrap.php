@@ -945,6 +945,10 @@ class Bootstrap
         Hooks::addAction('cms_cron_hourly', static function (): void {
             Services\IndexingService::getInstance()->runScheduledIndexNowFlush();
         }, 45);
+        // 4.3.0 (W3.4): Zustandsprüfer der Alarme (cron.stale, backup.stale, mail.queue_*, disk.low, schema.pending).
+        Hooks::addAction('cms_cron_hourly', static function (): void {
+            Services\Alerts\Sources\AlertChecks::create()->run();
+        }, 55);
         // 4.3.0 (W3.1): Zusammenfassungen unterdrückter Alarm-Wiederholungen nach Ablauf des Cooldowns.
         Hooks::addAction('cms_cron_hourly', static function (): void {
             Services\Alerts\AlertService::instance()->flushSuppressed();

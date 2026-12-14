@@ -48,6 +48,14 @@ final class AlertService
     public const MAIL_DROPPED_OPTION = 'alerts.mail_budget_dropped';
     public const HOOK_RAISED = 'cms_alert_raised';
     public const HOOK_RESOLVED = 'cms_alert_resolved';
+    public const ADMIN_NOTICE_CHANNEL = 'admin_notice';
+
+    /**
+     * Schlüssel der Prüfer, die in den ersten 24 h nach dem Upgrade auf v28 nur als Admin-Hinweis zugestellt werden
+     * (W3.4; ein Cron, der nie lief, oder eine nie eingerichtete Sicherung soll nach dem Update nicht sofort mailen).
+     * `disk.low` gehört nicht dazu: knapper Speicher ist kein Fehlalarm des Updates.
+     */
+    public const QUIET_KEYS = ['cron.stale', 'backup.stale', 'mail.queue_stale', 'mail.queue_poisoned', 'schema.pending'];
 
     /** Schlüsselteile, deren Werte im Kontext immer entfernt werden (zusätzlich zum `Redactor`). */
     private const REDACTED_KEY_PARTS = [
@@ -426,6 +434,9 @@ final class AlertService
             $name = 'unbekannt';
             try {
                 $name = $channel->name();
+                if ($name !== self::ADMIN_NOTICE_CHANNEL && $this->quiet($delivery->alert->key)) {
+                    continue;
+                }
                 if (!$channel->wants($delivery, $this->settings)) {
                     continue;
                 }
@@ -444,6 +455,17 @@ final class AlertService
         }
 
         return $succeeded;
+    }
+
+    /** Schonfrist nach dem Upgrade: Schlüssel aus {@see QUIET_KEYS} nur an den Admin-Hinweis. */
+    private function quiet(string $key): bool
+    {
+        if (!in_array($key, self::QUIET_KEYS, true)) {
+            return false;
+        }
+        $until = $this->settings->quietUntil();
+
+        return $until !== null && ($this->clock)() < $until;
     }
 
     /** @param list<string> $channels */

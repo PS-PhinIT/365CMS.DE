@@ -19,6 +19,9 @@ if (!defined('ABSPATH')) {
  * | `alerts.max_mails_per_hour` | 20 | 1 bis 500 |
  * | `alerts.send_resolved` | `1` | `0`/`1` |
  * | `security_alert_cooldown_minutes` | 180 | 15 bis 10 080; Cooldown der Schlüssel `security.*` (wie 4.2) |
+ * | `alerts.backup_max_age_hours` | 26 | 1 bis 720; Schwelle `backup.stale` (W3.4) |
+ * | `alerts.mail_queue_max_age_minutes` | 30 | 5 bis 1440; Schwelle `mail.queue_stale` (W3.4) |
+ * | `capabilities_v28` | – | Zeitpunkt des Schritts von Schema v28 (UTC); 24 h danach endet die Schonfrist der Prüfer |
  *
  * Fehlt die Tabelle oder ist ein Wert ungültig, gilt der Standard.
  */
@@ -28,6 +31,10 @@ final class AlertSettings
     public const DEFAULT_MIN_SEVERITY = 'warning';
     public const DEFAULT_MAX_MAILS_PER_HOUR = 20;
     public const SECURITY_COOLDOWN_DEFAULT = 180;
+    public const BACKUP_MAX_AGE_HOURS_DEFAULT = 26;
+    public const MAIL_QUEUE_MAX_AGE_MINUTES_DEFAULT = 30;
+    /** Schonfrist nach dem Upgrade auf v28: Prüfer melden nur als Admin-Hinweis (Fehlalarme nach dem Update). */
+    public const QUIET_SECONDS_AFTER_UPGRADE = 86400;
 
     /** Weitere Einstellungen außerhalb von `alerts.*`, die die Alarmierung liest. */
     private const EXTRA_OPTIONS = [
@@ -35,6 +42,7 @@ final class AlertSettings
         'monitor_alert_email',
         'monitor_email_notifications_enabled',
         'security_email_notifications_enabled',
+        AlertSchema::MARKER,
     ];
 
     /** @var array<string, string>|null */
@@ -78,6 +86,28 @@ final class AlertSettings
     public function sendResolved(): bool
     {
         return trim($this->raw('alerts.send_resolved', '1')) !== '0';
+    }
+
+    public function backupMaxAgeHours(): int
+    {
+        return self::clampInt($this->raw('alerts.backup_max_age_hours'), self::BACKUP_MAX_AGE_HOURS_DEFAULT, 1, 720);
+    }
+
+    public function mailQueueMaxAgeMinutes(): int
+    {
+        return self::clampInt($this->raw('alerts.mail_queue_max_age_minutes'), self::MAIL_QUEUE_MAX_AGE_MINUTES_DEFAULT, 5, 1440);
+    }
+
+    /** Ende der Schonfrist (Unix-Zeit): Schritt `capabilities_v28` plus 24 h; null ohne gültigen Zeitpunkt. */
+    public function quietUntil(): ?int
+    {
+        $marker = trim($this->raw(AlertSchema::MARKER));
+        if (preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\z/', $marker) !== 1) {
+            return null;
+        }
+        $at = strtotime($marker . ' UTC');
+
+        return $at === false ? null : $at + self::QUIET_SECONDS_AFTER_UPGRADE;
     }
 
     /** @return array<string, string> */
