@@ -5,7 +5,7 @@
 
 ## English (summary)
 
-Outgoing webhooks notify external services (Zapier, Make, n8n, own endpoints) about CMS events. Admins create receivers with an HTTPS URL, a set of events and a 32-byte secret (stored encrypted, shown once). Events are queued in `cms_webhook_deliveries` and delivered by cron (`cms_cron_mail_queue`, otherwise hourly) as signed JSON `POST`s: `X-365CMS-Signature: v1=<hex HMAC-SHA256(secret, timestamp + "." + body)>`. Retries after 1, 5, 30, 120 and 720 minutes; HTTP 410 or 20 consecutive failures disable the receiver. Delivery goes through `Http\Client` (SSRF protection, 10 s timeout, response capped at 64 KB, only the status is used). Payloads carry IDs instead of personal data. Since 4.3.0 the event `alert.raised` reports delivered alerts (redacted texts and context). Delivery logs are deleted after 30 days (retention rule `webhooks.deliveries`).
+Outgoing webhooks notify external services (Zapier, Make, n8n, own endpoints) about CMS events. Admins create receivers with an HTTPS URL, a set of events and a 32-byte secret (stored encrypted, shown once). Since 4.3.0 a new or changed URL is resolved on save like on delivery; hosts that do not resolve or point to a private or local address are rejected right away. Events are queued in `cms_webhook_deliveries` and delivered by cron (`cms_cron_mail_queue`, otherwise hourly) as signed JSON `POST`s: `X-365CMS-Signature: v1=<hex HMAC-SHA256(secret, timestamp + "." + body)>`. Retries after 1, 5, 30, 120 and 720 minutes; HTTP 410 or 20 consecutive failures disable the receiver. Delivery goes through `Http\Client` (SSRF protection, 10 s timeout, response capped at 64 KB, only the status is used). Payloads carry IDs instead of personal data. Since 4.3.0 the event `alert.raised` reports delivered alerts (redacted texts and context). Delivery logs are deleted after 30 days (retention rule `webhooks.deliveries`).
 
 ## Deutsch
 
@@ -13,7 +13,7 @@ Outgoing webhooks notify external services (Zapier, Make, n8n, own endpoints) ab
 
 Menü *Einstellungen → Webhooks* (Kacheln) bzw. `/admin/webhooks`:
 
-- **Neuer Empfänger:** Name, URL (nur **HTTPS**, keine internen Hosts, keine privaten IP-Adressen, keine Zugangsdaten in der URL), Ereignisse. Nach dem Anlegen erscheint das **Geheimnis einmal** in der Erfolgsmeldung, sofort beim Empfänger hinterlegen.
+- **Neuer Empfänger:** Name, URL (nur **HTTPS**, keine internen Hosts, keine privaten IP-Adressen, keine Zugangsdaten in der URL), Ereignisse. Seit 4.3.0 wird der Host beim Speichern aufgelöst wie bei der Zustellung: nicht auflösbare Hosts und Hosts, die auf eine private oder lokale Adresse zeigen, werden sofort abgelehnt. Das gilt auch, wenn die URL eines Empfängers geändert wird; Umbenennen oder Abschalten mit unveränderter URL fragt kein DNS ab. Nach dem Anlegen erscheint das **Geheimnis einmal** in der Erfolgsmeldung, sofort beim Empfänger hinterlegen.
 - Je Empfänger: Ändern, **Aktiv**-Schalter (Aktivieren setzt Fehlerzähler und Deaktivierungsgrund zurück), **Test senden** (Ereignis `webhook.test`, sofort zugestellt), **Geheimnis neu erzeugen**, Löschen (samt Zustellungen).
 - **Zustellprotokoll:** die letzten 50 Zustellungen mit Ereignis, Status (ausstehend, zugestellt, aufgegeben), HTTP-Status, Versuchen und Fehlergrund, ohne Antwortinhalt und ohne Geheimnis.
 

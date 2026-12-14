@@ -59,6 +59,7 @@ Schwerpunkt Betrieb: gemeinsame Sperren für Hintergrundaufgaben, eine zentrale 
 
 ### Sicherheit
 - Webserver: `.htaccess` und das nginx-Beispiel sperren `cli.php`. Ein Aufruf über das Web erhält ohnehin nur 404 ohne Inhalt, noch bevor die Konfiguration geladen wird. Eigene nginx-Konfigurationen sollten `cli.php` in die Sperrregel für `config.php` aufnehmen.
+- Webhooks: Ein neues oder geändertes Ziel wird beim Speichern aufgelöst wie bei der Zustellung. Hosts, die sich nicht auflösen lassen oder auf eine private oder lokale Adresse zeigen (auch über IPv6), lehnt das Formular gleich ab, statt dass erst die erste Zustellung scheitert. Umbenennen oder Abschalten eines Empfängers mit unverändertem Ziel fragt kein DNS ab.
 
 ## [4.2.24] - 2026-12-13
 

@@ -99,6 +99,8 @@ function whFixture(): array
     $clock = new \ArrayObject(['now' => strtotime('2026-11-15 10:00:00')]);
     $responses = new \ArrayObject(['status' => 200]);
     $counter = new \ArrayObject(['n' => 0]);
+    // W4.4: DNS-Attrappe; *.example.com löst öffentlich auf, sonst wie in 'hosts' eingetragen oder gar nicht.
+    $dns = new \ArrayObject(['hosts' => [], 'asked' => []]);
     $service = new W(
         $db,
         static fn (string $plain, int $id): string => 'ENC[' . $id . ']' . strrev($plain),
@@ -114,10 +116,19 @@ function whFixture(): array
             $counter['n']++;
 
             return sprintf('00000000-0000-4000-8000-%012d', $counter['n']);
+        },
+        static function (string $host) use ($dns): array {
+            $dns['asked'][] = $host;
+
+            if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
+                return [$host];
+            }
+
+            return $dns['hosts'][$host] ?? (str_ends_with($host, '.example.com') ? ['93.184.215.14'] : []);
         }
     );
 
-    return ['db' => $db, 'service' => $service, 'sent' => $sent, 'clock' => $clock, 'responses' => $responses];
+    return ['db' => $db, 'service' => $service, 'sent' => $sent, 'clock' => $clock, 'responses' => $responses, 'dns' => $dns];
 }
 
 T::run('Signatur und Ziele', static function (): void {
@@ -145,6 +156,53 @@ T::run('Empfänger anlegen, Geheimnis', static function (): void {
     T::check(!array_key_exists('secret_encrypted', $s->endpoint((int) $created['id'])) && !array_key_exists('secret', $s->endpoints()[0]), 'Geheimnis nie in Listen');
     $new = $s->regenerateSecret((int) $created['id']);
     T::check($new['success'] && $new['secret'] !== $created['secret'], 'Geheimnis neu erzeugen');
+});
+
+T::run('Ziel beim Anlegen wie bei der Zustellung (W4.4, AP-08 INFO-2)', static function (): void {
+    $f = whFixture();
+    $s = $f['service'];
+    $f['dns']['hosts'] = [
+        'intern.example.com' => ['10.0.0.8'],
+        'gemischt.example.com' => ['93.184.215.14', '192.168.1.20'],
+        'v6.example.com' => ['fd00::1'],
+        'mapped.example.com' => ['::ffff:127.0.0.1'],
+        'meta.example.com' => ['169.254.169.254'],
+        'weg.example.com' => [],
+        'v6ok.example.com' => ['2606:2800:220:1::'],
+    ];
+    $private = 'Das Ziel zeigt auf eine private oder lokale IP-Adresse.';
+    foreach (['intern', 'gemischt', 'v6', 'mapped', 'meta'] as $host) {
+        T::same($private, $s->checkTarget('https://' . $host . '.example.com/hook'), 'abgelehnt: ' . $host . ' (' . implode(', ', $f['dns']['hosts'][$host . '.example.com']) . ')');
+    }
+    T::same('Der Host des Ziels lässt sich nicht auflösen.', $s->checkTarget('https://weg.example.com/hook'), 'nicht auflösbar abgelehnt');
+    T::same([null, null], [$s->checkTarget('https://hooks.example.com/a'), $s->checkTarget('https://v6ok.example.com/a')], 'öffentliche IPv4 und IPv6 erlaubt');
+    T::same(null, $s->checkTarget('https://93.184.215.14/a'), 'öffentliche IP-Adresse als Host erlaubt');
+    $f['dns']['asked'] = [];
+    T::same('Webhooks werden nur über HTTPS zugestellt.', $s->checkTarget('http://hooks.example.com/a'), 'formale Prüfung zuerst');
+    T::same([], $f['dns']['asked'], 'ohne gültige URL keine DNS-Abfrage');
+    T::same(null, $s->checkTarget('https://HOOKS.Example.com/a'), 'Host in Kleinbuchstaben aufgelöst');
+    T::same(['hooks.example.com'], $f['dns']['asked'], 'genau eine Abfrage für den Host');
+    T::check($s->checkTarget('https://[2606:2800:220:1::]/a') === null && in_array('2606:2800:220:1::', $f['dns']['asked'], true), 'IPv6-Literal ohne Klammern aufgelöst');
+
+    $created = $s->createEndpoint('Intern', 'https://intern.example.com/hook', ['user.registered'], 1);
+    T::same(['success' => false, 'error' => $private], $created, 'Anlegen: privates Ziel abgelehnt');
+    T::same(['success' => false, 'error' => 'Der Host des Ziels lässt sich nicht auflösen.'], $s->createEndpoint('Weg', 'https://weg.example.com/hook', ['user.registered'], 1), 'Anlegen: nicht auflösbar abgelehnt');
+    T::same(0, (int) $f['db']->get_var('SELECT COUNT(*) FROM cms_webhook_endpoints'), 'nichts angelegt');
+    $ok = $s->createEndpoint('Ok', 'https://hooks.example.com/a', ['user.registered'], 1);
+    T::check(!empty($ok['success']), 'Anlegen: öffentliches Ziel');
+    $id = (int) $ok['id'];
+    T::same(['success' => false, 'error' => $private], $s->updateEndpoint($id, 'Ok', 'https://intern.example.com/hook', ['user.registered'], true), 'Ändern auf privates Ziel abgelehnt');
+    T::same('https://hooks.example.com/a', $s->endpoint($id)['url'], 'Ziel unverändert');
+    $f['dns']['hosts']['hooks.example.com'] = [];
+    $f['dns']['asked'] = [];
+    T::same(['success' => true], $s->updateEndpoint($id, 'Umbenannt', ' https://hooks.example.com/a ', ['user.registered'], false), 'unverändertes Ziel: ohne DNS-Abfrage (Umbenennen, Abschalten)');
+    T::same([], $f['dns']['asked'], 'keine Abfrage für das unveränderte Ziel');
+    T::same(['success' => false, 'error' => 'Webhooks werden nur über HTTPS zugestellt.'], $s->updateEndpoint($id, 'Ok', 'http://hooks.example.com/a', ['user.registered'], true), 'geändertes Ziel formal geprüft');
+    T::same(['success' => true], $s->updateEndpoint($id, 'Ok', 'https://v6ok.example.com/neu', ['user.registered'], true), 'Ändern auf öffentliches Ziel');
+    T::same('https://v6ok.example.com/neu', $s->endpoint($id)['url'], 'neues Ziel gespeichert');
+    $f['db']->execute("UPDATE cms_webhook_endpoints SET url = 'http://alt.example.com/hook' WHERE id = ?", [$id]);
+    T::same(['success' => false, 'error' => 'Webhooks werden nur über HTTPS zugestellt.'], $s->updateEndpoint($id, 'Ok', 'http://alt.example.com/hook', ['user.registered'], true), 'unverändertes Altziel weiter formal geprüft');
+    T::check(str_contains(whSource('core/Services/Webhooks/WebhookService.php'), "\$this->resolver = \$resolver ?? static fn (string \$host): array => \\CMS\\Http\\Client::resolveHostAddresses(\$host);"), 'Standard: dieselbe Auflösung wie der HTTP-Client der Zustellung');
 });
 
 T::run('Warteschlange und Zustellung', static function (): void {
