@@ -130,7 +130,7 @@ Die Installation eines Core-Updates über die Konsole ist **nicht** Teil von 4.3
 | `backup:list` | L | – | `BackupService::listBackups` (Name, Typ, Größe, Alter, Offsite-Status) | W2.2 |
 | `backup:verify` | L | `<name>` | `BackupService::validateBackup($name, true)`: Manifest, SHA-256, Entschlüsselbarkeit | W2.2 |
 | `backup:offsite-retry` | S | – | `OffsiteBackupService::retryPending` | W2.2 |
-| `backup:restore` | Z | `<name>`, `--yes` | `BackupService::restoreBackup()` mit Wartungsmodus und vorheriger Rückfallsicherung (beschlossen 14.12.2026, D43-08) | W2.4 |
+| `backup:restore` | Z | `<name>`, `--yes`, `--keep-maintenance`, `--allow-newer` | `BackupService::restoreBackup()` mit Wartungsmodus und vorheriger Rückfallsicherung (beschlossen 14.12.2026, D43-08) | W2.4 |
 
 ### Datenschutz und Konten
 

@@ -79,7 +79,7 @@ Die Übersicht zeigt bis zu 25 Backups und die letzten 15 Backup-Vorgänge (Hist
 
 **Sperre (seit 4.3.0):** Backup-Erstellung (Vollbackup und reine Datenbank), Wiederherstellung und das Nachholen offener Offsite-Kopien im Cron teilen sich die Sperre `backup`. Läuft bereits einer dieser Vorgänge, bricht ein zweiter mit „Ein Backup oder eine Wiederherstellung läuft bereits seit …“ ab, statt in dasselbe Verzeichnis zu schreiben oder während einer Wiederherstellung zu sichern; der Cron holt die Offsite-Kopien im nächsten Lauf nach. Die Rückfallsicherung vor einer Wiederherstellung entsteht innerhalb derselben Sperre.
 
-**Konsole (seit 4.3.0):** `php CMS/cli.php backup:create [--type=full|database] [--offsite]`, `backup:list`, `backup:verify <name>` (Prüfung wie `validate`, mit Probe-Wiederherstellung) und `backup:offsite-retry` nutzen dieselben Dienste und dieselbe Sperre; belegt endet ein Befehl mit Exit-Code 75. Vor dem Sichern prüft die Konsole freien Speicher und Schreibrechte im Sicherungsverzeichnis (unter 1 GB: Exit-Code 3). Einzelheiten in [../../core/CLI.md](../../core/CLI.md#sicherung).
+**Konsole (seit 4.3.0):** `php CMS/cli.php backup:create [--type=full|database] [--offsite]`, `backup:list`, `backup:verify <name>` (Prüfung wie `validate`, mit Probe-Wiederherstellung), `backup:offsite-retry` und `backup:restore <name> --yes` (Wiederherstellung mit Wartungsmodus und Rollback-Snapshot, als Notfallweg ohne Web) nutzen dieselben Dienste und dieselbe Sperre; belegt endet ein Befehl mit Exit-Code 75. Vor dem Sichern prüft die Konsole freien Speicher und Schreibrechte im Sicherungsverzeichnis (unter 1 GB: Exit-Code 3). Einzelheiten in [../../core/CLI.md](../../core/CLI.md#sicherung).
 
 ### Wiederherstellung
 

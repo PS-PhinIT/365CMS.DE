@@ -114,6 +114,7 @@ final class Application
             'backup:list' => new Commands\BackupListCommand(),
             'backup:verify' => new Commands\BackupVerifyCommand(),
             'backup:offsite-retry' => new Commands\BackupOffsiteRetryCommand(),
+            'backup:restore' => new Commands\BackupRestoreCommand(),
             'search:reindex' => new Commands\SearchReindexCommand(),
             'sitemap:regenerate' => new Commands\SitemapRegenerateCommand(),
             'webhooks:deliver' => new Commands\WebhooksDeliverCommand(),

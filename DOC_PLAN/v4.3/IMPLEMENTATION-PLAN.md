@@ -1,6 +1,6 @@
 # 365CMS 4.3: Umsetzungsplan
 
-> **Stand:** 2026-12-14 | **Reihenfolge:** W0 → W1 → (W2 ∥ W3 ∥ W5) → W4 | **Status:** in Umsetzung in PR #213 (W0, W1, W2.0 bis W2.3 erledigt)
+> **Stand:** 2026-12-14 | **Reihenfolge:** W0 → W1 → (W2 ∥ W3 ∥ W5) → W4 | **Status:** in Umsetzung in PR #213 (W0, W1, W2.0 bis W2.4 erledigt)
 
 Alle Arbeitspakete werden in PR #213 umgesetzt, je Paket mit Code, Tests und Doku (`DOC/`), und sind zusammen
 **Version 4.3.0** (ein Changelog-Abschnitt). Erst 4.3.1 und folgende sind Fehlerbehebungen zu 4.3.0
@@ -36,7 +36,7 @@ Cron-Verhalten unverändert bis auf die nachgezogenen Sperren.
 | W2.1 | `status`, `check`, `diagnose`, `maintenance:*`, `cache:*`, `cron:*`, `queue:*`; **erledigt 14.12.2026** | M | W2.0, W1.1–W1.3 |
 | W2.2 | `schema:*`, `update:check`, `update:preflight`, `backup:create/list/verify/offsite-retry`; `update.php` als Alias (Ausgabe wie 4.2, Audit `cli.schema:update`); **erledigt 14.12.2026** | M | W2.0, W1.2, W1.3 |
 | W2.3 | `search:reindex`, `sitemap:regenerate`, `webhooks:deliver`, `retention:run`, `user:*` (Passwort nur über STDIN, `LoginLockoutService`); **erledigt 14.12.2026** | M | W2.0 |
-| W2.4 | `backup:restore` (beschlossen, D43-08) | M | W2.2 |
+| W2.4 | `backup:restore` (beschlossen, D43-08): Wartungsmodus, Rollback-Snapshot, Sperre in der Ausnahme als Code; **erledigt 14.12.2026** | M | W2.2 |
 | W2.5 | Filter `cms_cli_commands`, Plugin-Befehle, Beispiel in der Plugin-Doku | S | W2.0 |
 
 **Gate W2:** Konsolen-Fälle grün; `cron.php` und `update.php` verhalten sich für bestehende Aufrufe wie 4.2.0.

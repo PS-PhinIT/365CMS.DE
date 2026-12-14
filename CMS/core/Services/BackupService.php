@@ -48,6 +48,19 @@ class BackupService
     private const DECRYPT_WORKSPACE_MAX_AGE_SECONDS = 21600;
     private const MANIFEST_MAX_BYTES = 262144;
     private const DEFAULT_BACKUP_LIST_LIMIT = 25;
+
+    /**
+     * Codes der `RuntimeException` aus `restoreBackup()` (4.3.0, W2.4). 0 = abgebrochen, bevor sich am Bestand etwas
+     * geändert hat (unbekannt, unvollständig, Prüfsumme, Entschlüsselung, kein Rollback-Snapshot).
+     */
+    public const RESTORE_LOCK_ACTIVE = 75;
+    public const RESTORE_LOCK_UNAVAILABLE = 76;
+    /** Datenbank-Import gescheitert, der Rollback-Snapshot wurde zurückgespielt: Stand wie vorher. */
+    public const RESTORE_ROLLED_BACK = 77;
+    /** Datenbank-Import und automatischer Rückfall gescheitert: Bestand unklar. */
+    public const RESTORE_ROLLBACK_FAILED = 78;
+    /** Datenbank wiederhergestellt, das Datei-Archiv nicht: Bestand halb eingespielt. */
+    public const RESTORE_FILES_FAILED = 79;
     private const MAX_BACKUP_LIST_LIMIT = 100;
     private const MAX_S3_REST_UPLOAD_BYTES = 26214400;
     private const BACKUP_NAME_PATTERN = '/^[a-z0-9][a-z0-9._-]{2,120}$/i';
@@ -1019,7 +1032,8 @@ class BackupService
      * Stellt ein Datenbank- oder Vollbackup wieder her.
      *
      * Seit 4.3.0 unter der Sperre `backup`: Wiederherstellung und Erstellen schließen sich aus. Belegt oder nicht
-     * anlegbar wirft eine `RuntimeException` wie die übrigen Abbruchgründe.
+     * anlegbar wirft eine `RuntimeException` wie die übrigen Abbruchgründe; ihr Code sagt, wie weit der Lauf kam
+     * (`RESTORE_*`, sonst 0).
      *
      * @return array{success:bool, restored_database:bool, restored_files:bool, rollback_backup:string}
      */
@@ -1027,7 +1041,7 @@ class BackupService
     {
         $lock = $this->acquireBackupLock('restore');
         if (!$lock instanceof JobLock) {
-            throw new \RuntimeException((string) $lock['error']);
+            throw new \RuntimeException((string) $lock['error'], ($lock['error_code'] ?? '') === 'lock_active' ? self::RESTORE_LOCK_ACTIVE : self::RESTORE_LOCK_UNAVAILABLE);
         }
 
         try {
@@ -1094,7 +1108,15 @@ class BackupService
             }
 
             if ($filesSource !== '') {
-                $this->restoreFilesArchive($filesSource);
+                try {
+                    $this->restoreFilesArchive($filesSource);
+                } catch (\Throwable $e) {
+                    if (!$restoredDatabase) {
+                        throw $e;
+                    }
+                    throw new \RuntimeException('Datenbank wiederhergestellt, das Datei-Archiv nicht: '
+                        . $this->sanitizeValidationMessage($e->getMessage()) . ' Rollback-Snapshot: ' . $rollbackName, self::RESTORE_FILES_FAILED, $e);
+                }
                 $restoredFiles = true;
             }
         } finally {
@@ -1133,7 +1155,7 @@ class BackupService
             ]);
 
             return new \RuntimeException('Datenbank-Wiederherstellung fehlgeschlagen; der vorherige Stand wurde aus dem Rollback-Snapshot '
-                . $rollbackName . ' zurückgespielt. Ursache: ' . $reason, 0, $cause);
+                . $rollbackName . ' zurückgespielt. Ursache: ' . $reason, self::RESTORE_ROLLED_BACK, $cause);
         } catch (\Throwable $rollbackError) {
             Logger::instance()->withChannel('backup')->critical('Database restore and automatic rollback failed.', [
                 'rollback_backup' => $rollbackName,
@@ -1142,7 +1164,7 @@ class BackupService
             ]);
 
             return new \RuntimeException('Datenbank-Wiederherstellung fehlgeschlagen, automatischer Rückfall ebenfalls – Rollback-Snapshot '
-                . $rollbackName . ' manuell wiederherstellen. Ursache: ' . $reason, 0, $cause);
+                . $rollbackName . ' manuell wiederherstellen. Ursache: ' . $reason, self::RESTORE_ROLLBACK_FAILED, $cause);
         } finally {
             $this->removeDecryptWorkspace($workspace);
         }
@@ -1337,6 +1359,16 @@ class BackupService
         }
         
         return rmdir($normalizedDir);
+    }
+
+    /**
+     * Manifest einer Sicherung (4.3.0, Konsole `backup:restore`), auch jenseits des Listen-Limits; null = unbekannt.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function getBackupRecord(string $backupName): ?array
+    {
+        return $this->findBackupRecord($backupName);
     }
 
     /** @return array<string, mixed>|null */

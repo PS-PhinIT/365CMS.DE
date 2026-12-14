@@ -736,7 +736,7 @@ T::run('W2.2: Befehle für Schema, Update und Sicherung (Art, Vorprüfung, Über
 T::run('W2.3: Befehle für Suche, Sitemap, Webhooks, Aufbewahrung und Konten (Art, Budget, Passwort-Eingabe)', static function (): void {
     require_once dirname(__DIR__, 2) . '/CMS/core/WP_Error.php';
     $all = Application::coreCommands();
-    $w23 = array_slice($all, 20, 8, true);
+    $w23 = array_slice($all, 21, 8, true);
     T::same(['search:reindex', 'sitemap:regenerate', 'webhooks:deliver', 'retention:run', 'user:create', 'user:reset-password', 'user:unlock', 'user:mfa-reset'], array_keys($w23), 'die acht Befehle aus W2.3');
     $categories = ['sitemap:regenerate' => 'setting', 'user:create' => 'user', 'user:reset-password' => 'user', 'user:unlock' => 'security', 'user:mfa-reset' => 'security'];
     foreach ($w23 as $name => $command) {
@@ -877,6 +877,42 @@ T::run('W2.3: Befehle für Suche, Sitemap, Webhooks, Aufbewahrung und Konten (Ar
     $auth = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Services/CmsAuthPageService.php');
     T::check(str_contains($auth, 'public function sendPasswordResetLink(') && str_contains($auth, '$this->sendPasswordResetLink($email, $locale);'), 'öffentliches Formular und Konsole senden den Link über dieselbe Methode');
     T::check(!str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Auth.php'), "'mfa_verify'"), 'Auth.php setzt den MFA-Zähler weiter nicht zurück (LoginLockoutService getrennt)');
+});
+
+T::run('W2.4: backup:restore (Art, Zuordnung der Ausnahmen, Wartungsmodus)', static function (): void {
+    $all = Application::coreCommands();
+    $restore = $all['backup:restore'] ?? null;
+    T::check($restore instanceof CMS\Cli\Commands\BackupRestoreCommand, 'backup:restore ist registriert');
+    T::check($restore->destructive() && $restore->preflightProfile() === 'backup' && $restore->auditCategory() === 'system', 'zerstörend, Vorprüfung backup, Kategorie system');
+    T::same(['name' => true], array_map(static fn (array $a): bool => !empty($a['required']), $restore->arguments()), 'backup:restore verlangt <name>');
+    T::same(['keep-maintenance', 'allow-newer'], array_keys($restore->options()), 'Optionen --keep-maintenance und --allow-newer');
+
+    $service = CMS\Services\BackupService::class;
+    $cases = [
+        [$service::RESTORE_LOCK_ACTIVE, ['busy', 'lock_active', true], 75],
+        [$service::RESTORE_LOCK_UNAVAILABLE, ['error', 'lock_unavailable', true], 1],
+        [$service::RESTORE_ROLLED_BACK, ['error', 'restore_rolled_back', true], 1],
+        [$service::RESTORE_ROLLBACK_FAILED, ['error', 'rollback_failed', false], 1],
+        [$service::RESTORE_FILES_FAILED, ['error', 'files_restore_failed', false], 1],
+        [0, ['error', 'restore_rejected', true], 1],
+    ];
+    foreach ($cases as [$code, $expected, $exit]) {
+        $actual = CMS\Cli\Commands\BackupRestoreCommand::classify($code);
+        T::same([$expected, $exit], [$actual, RunResult::failure($actual[0], $actual[1], 'x')->exitCode()], 'Code ' . $code . ': ' . $expected[1] . ', Exit ' . $exit . ($expected[2] ? ', Bestand unverändert' : ', Wartung bleibt an'));
+    }
+    T::same(5, count(array_unique([$service::RESTORE_LOCK_ACTIVE, $service::RESTORE_LOCK_UNAVAILABLE, $service::RESTORE_ROLLED_BACK, $service::RESTORE_ROLLBACK_FAILED, $service::RESTORE_FILES_FAILED, 0])) - 1, 'Codes eindeutig und ungleich 0');
+
+    $meta = $restore->auditMetadata(RunResult::ok('x', ['name' => 'database_backup_x', 'rollback_backup' => 'full_backup_y', 'restored_database' => true, 'restored_files' => false, 'maintenance' => false, 'nested' => ['a']]));
+    T::same(['name' => 'database_backup_x', 'rollback_backup' => 'full_backup_y', 'restored_database' => true, 'restored_files' => false, 'maintenance' => false], $meta, 'Audit: Name, Rollback-Snapshot, Bestandteile, Wartung');
+
+    $source = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Services/BackupService.php');
+    T::check(str_contains($source, 'self::RESTORE_ROLLED_BACK, $cause') && str_contains($source, 'self::RESTORE_ROLLBACK_FAILED, $cause') && str_contains($source, 'self::RESTORE_FILES_FAILED, $e'), 'BackupService setzt die Codes für Rückfall, gescheiterten Rückfall und halbe Wiederherstellung');
+    $app = new Application(['backup:restore' => $restore], static function (): void {
+        throw new RuntimeException('darf nicht booten');
+    }, static function (): void {
+    }, static fn (): bool => false);
+    T::same([2, 'confirmation_required'], [($r = cliRun($app, ['backup:restore', 'database_backup_x', '--json']))['code'], $r['json']['errors'][0]['code'] ?? null], 'ohne --yes: Exit 2 vor dem Laden des CMS');
+    T::same([2, 'missing_argument'], [($r = cliRun($app, ['backup:restore', '--yes', '--json']))['code'], $r['json']['errors'][0]['code'] ?? null], 'ohne Namen: Exit 2');
 });
 
 /**
@@ -1172,6 +1208,88 @@ T::run('W2.3: Befehle gegen MariaDB (Suche, Sitemap, Webhooks, Aufbewahrung, Kon
         T::check(!str_contains($allAudit, $value) && !str_contains($logs, $value), 'Passwort steht weder im Audit noch in einem Log');
     }
     T::check(!str_contains($created['stdout'] . $reset['stdout'], $secret) && !str_contains($reset['stdout'], $newSecret), 'Passwort erscheint nicht in der Ausgabe');
+});
+
+T::run('W2.4: backup:restore gegen MariaDB (Sperre, Wartungsmodus, Rückfall, Audit)', static function (): void {
+    $site = cliSite('w24');
+    if ($site === null) {
+        return;
+    }
+    ['root' => $root, 'pdo' => $pdo, 'cli' => $cli, 'hold' => $hold] = $site;
+    $set = static function (string $name, string $value) use ($pdo): void {
+        $pdo->prepare('INSERT INTO cms_settings (option_name, option_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE option_value = VALUES(option_value)')->execute([$name, $value]);
+    };
+    $get = static fn (string $name): string|false => $pdo->query('SELECT option_value FROM cms_settings WHERE option_name = ' . $pdo->quote($name))->fetchColumn();
+    $set('w24_marker', 'vorher');
+    $set('maintenance_mode', '0');
+    $created = $cli('backup:create', '--type=database', '--json');
+    $name = (string) ($created['json']['data']['name'] ?? '');
+    T::check($created['code'] === 0 && $name !== '', 'Sicherung angelegt', $created['stdout'] . $created['stderr']);
+    $set('w24_marker', 'nachher');
+    $code = static fn (array $r): array => [$r['code'], $r['json']['errors'][0]['code'] ?? ''];
+
+    T::same([2, 'confirmation_required', 'nachher'], [...$code($cli('backup:restore', $name, '--json')), $get('w24_marker')], 'ohne --yes: Exit 2, nichts geändert');
+    T::same([1, 'backup_not_found'], $code($cli('backup:restore', 'database_backup_1999-01-01_00-00-00', '--yes', '--json')), 'unbekannte Sicherung: Exit 1');
+    T::same([2, 'invalid_value'], $code($cli('backup:restore', '../config', '--yes', '--json')), 'Pfad als Name: Exit 2');
+
+    $lock = $hold('backup');
+    T::same([75, 'lock_active', 'nachher', '0'], [...$code($cli('backup:restore', $name, '--yes', '--json')), $get('w24_marker'), $get('maintenance_mode')], 'belegte Sperre: Exit 75, nichts geändert, Wartung wieder aus');
+    flock($lock, LOCK_UN);
+    fclose($lock);
+
+    // Sicherung einer neueren Core-Version
+    $copy = static function (string $from, string $to) use ($root): string {
+        $dir = $root . 'backups/' . $to . '/';
+        mkdir($dir, 0775);
+        foreach (glob($root . 'backups/' . $from . '/*') ?: [] as $file) {
+            copy($file, $dir . basename($file));
+        }
+
+        return $dir;
+    };
+    $manifest = static fn (string $dir): array => json_decode((string) file_get_contents($dir . 'manifest.json'), true);
+    $dir = $copy($name, 'database_backup_2099-01-01_00-00-01');
+    $data = $manifest($dir);
+    $data['cms_version'] = '99.0.0';
+    file_put_contents($dir . 'manifest.json', json_encode($data));
+    T::same([3, 'backup_newer', 'nachher'], [...$code($cli('backup:restore', 'database_backup_2099-01-01_00-00-01', '--yes', '--json')), $get('w24_marker')], 'Sicherung einer neueren Version: Exit 3 ohne --allow-newer');
+
+    // Prüfsumme stimmt nicht: abgewiesen vor jeder Änderung
+    $dir = $copy($name, 'database_backup_2099-01-01_00-00-02');
+    $dump = (string) $manifest($dir)['database'];
+    file_put_contents($dir . $dump, 'kaputt', FILE_APPEND);
+    T::same([1, 'restore_rejected', 'nachher', '0'], [...$code($cli('backup:restore', 'database_backup_2099-01-01_00-00-02', '--yes', '--json')), $get('w24_marker'), $get('maintenance_mode')], 'veränderte Sicherung: Exit 1, nichts geändert, Wartung wieder aus');
+
+    // Import scheitert mittendrin (Prüfsumme nachgerechnet): Rückfall auf den Stand davor
+    $dir = $copy($name, 'database_backup_2099-01-01_00-00-03');
+    $sql = (string) gzdecode((string) file_get_contents($dir . $dump));
+    $at = (int) strpos($sql, 'INSERT INTO `cms_settings`');
+    $sql = substr($sql, 0, $at) . "INSERT INTO `cms_gibt_es_nicht` VALUES (1);\n" . substr($sql, $at);
+    file_put_contents($dir . $dump, gzencode($sql));
+    $data = $manifest($dir);
+    $data['checksums']['database']['value'] = hash_file('sha256', $dir . $dump);
+    file_put_contents($dir . 'manifest.json', json_encode($data));
+    $rolled = $cli('backup:restore', 'database_backup_2099-01-01_00-00-03', '--yes', '--json');
+    T::same([1, 'restore_rolled_back', 'nachher', '0'], [...$code($rolled), $get('w24_marker'), $get('maintenance_mode')], 'gescheiterter Import: Exit 1, Stand wie vorher, Wartung wieder aus', $rolled['stdout'] . $rolled['stderr']);
+    T::check(str_contains((string) ($rolled['json']['errors'][0]['message'] ?? ''), 'zurückgespielt'), 'Meldung nennt den Rückfall');
+
+    // Erfolg
+    $restored = $cli('backup:restore', $name, '--yes', '--json');
+    $rollback = (string) ($restored['json']['data']['rollback_backup'] ?? '');
+    T::same([0, 'vorher', '0', true, false, false], [$restored['code'], $get('w24_marker'), $get('maintenance_mode'), $restored['json']['data']['restored_database'] ?? null, $restored['json']['data']['restored_files'] ?? null, $restored['json']['data']['maintenance'] ?? null], 'Wiederherstellung: Exit 0, alter Stand, Wartung aus', $restored['stdout'] . $restored['stderr']);
+    T::check($rollback !== '' && is_file($root . 'backups/' . $rollback . '/manifest.json'), 'Rollback-Snapshot liegt vor', $rollback);
+    $snapshot = $root . 'backups/' . $rollback . '/' . (string) ($manifest($root . 'backups/' . $rollback . '/')['database'] ?? '-');
+    $snapshotSql = is_file($snapshot) ? (string) gzdecode((string) file_get_contents($snapshot)) : '';
+    T::check(preg_match("/'maintenance_mode',\\s*'1'/", $snapshotSql) === 1 && str_contains($snapshotSql, "'nachher'"), 'Rollback-Snapshot entstand mit eingeschalteter Wartung und dem Stand vor dem Import');
+    $audit = $pdo->query("SELECT severity, metadata FROM cms_audit_log WHERE action = 'cli.backup:restore' ORDER BY id DESC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+    $meta = json_decode((string) ($audit['metadata'] ?? ''), true);
+    T::same(['warning', $name, $rollback, true, 'cli'], [$audit['severity'] ?? null, $meta['name'] ?? null, $meta['rollback_backup'] ?? null, $meta['restored_database'] ?? null, $meta['source'] ?? null], 'Audit nach dem Import: warning mit Sicherung, Rollback-Snapshot und Quelle cli');
+
+    // Wartungsmodus war vorher an bzw. --keep-maintenance: bleibt an, obwohl die Sicherung ihn aus hatte
+    $set('maintenance_mode', '1');
+    T::same([0, '1', true], [($r = $cli('backup:restore', $name, '--yes', '--json'))['code'], $get('maintenance_mode'), $r['json']['data']['maintenance'] ?? null], 'Wartung war an: bleibt nach dem Import an');
+    $set('maintenance_mode', '0');
+    T::same([0, '1'], [$cli('backup:restore', $name, '--yes', '--keep-maintenance', '--json')['code'], $get('maintenance_mode')], '--keep-maintenance: Wartung bleibt an');
 });
 
 T::run('Quelltext: SAPI-Sperre, Webserver-Regeln, Plugins, Konfiguration', static function (): void {

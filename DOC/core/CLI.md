@@ -1,10 +1,10 @@
 # 365CMS Projektdokumentation | Core: Konsole (`cli.php`)
 
-> **Stand:** 2026-12-14 | **Version:** 4.3.0 (in Entwicklung) | **Status:** Rahmen, Betriebs-, Datenbank-, Update-, Sicherungs-, Inhalts- und Kontobefehle umgesetzt, weitere Befehle folgen
+> **Stand:** 2026-12-14 | **Version:** 4.3.0 (in Entwicklung) | **Status:** Rahmen, Betriebs-, Datenbank-, Update-, Sicherungs-, Wiederherstellungs-, Inhalts- und Kontobefehle umgesetzt, Plugin-Befehle folgen
 
 ## English (summary)
 
-`CMS/cli.php` is the command-line entry point of 365CMS (since 4.3.0). It runs only under the PHP CLI SAPI: a web request gets an empty 404 before any configuration is loaded, and `.htaccess` plus the nginx example block the file as well. Every command returns a run result with a stable exit code (0 ok, 1 error, 2 usage, 3 blocked, 4 denied, 75 busy). `--json` prints exactly one JSON object on STDOUT. The console refuses to run as root unless `--allow-root` is given, asks before destructive commands (or accepts `--yes`), and writes one audit entry `cli.<command>` for every writing or destructive command. While a core update is running, it ends with exit code 75 before loading the core. Available so far: `status`, `check`, `diagnose`, `maintenance:on|off`, `cache:clear`, `cache:opcache-reset`, `cron:run`, `cron:status`, `queue:status`, `queue:run`, `queue:release-stale`, `schema:status`, `schema:update`, `update:check`, `update:preflight`, `backup:create`, `backup:list`, `backup:verify`, `backup:offsite-retry`, `search:reindex`, `sitemap:regenerate`, `webhooks:deliver`, `retention:run`, `user:create`, `user:reset-password`, `user:unlock`, `user:mfa-reset`. Passwords are never accepted as arguments: `--password-stdin` reads one line from STDIN. `php update.php` on the command line is an alias of `schema:status`/`schema:update` with unchanged output; further commands follow during 4.3.0 and are listed by `php cli.php help`.
+`CMS/cli.php` is the command-line entry point of 365CMS (since 4.3.0). It runs only under the PHP CLI SAPI: a web request gets an empty 404 before any configuration is loaded, and `.htaccess` plus the nginx example block the file as well. Every command returns a run result with a stable exit code (0 ok, 1 error, 2 usage, 3 blocked, 4 denied, 75 busy). `--json` prints exactly one JSON object on STDOUT. The console refuses to run as root unless `--allow-root` is given, asks before destructive commands (or accepts `--yes`), and writes one audit entry `cli.<command>` for every writing or destructive command. While a core update is running, it ends with exit code 75 before loading the core. Available so far: `status`, `check`, `diagnose`, `maintenance:on|off`, `cache:clear`, `cache:opcache-reset`, `cron:run`, `cron:status`, `queue:status`, `queue:run`, `queue:release-stale`, `schema:status`, `schema:update`, `update:check`, `update:preflight`, `backup:create`, `backup:list`, `backup:verify`, `backup:offsite-retry`, `backup:restore`, `search:reindex`, `sitemap:regenerate`, `webhooks:deliver`, `retention:run`, `user:create`, `user:reset-password`, `user:unlock`, `user:mfa-reset`. Passwords are never accepted as arguments: `--password-stdin` reads one line from STDIN. `php update.php` on the command line is an alias of `schema:status`/`schema:update` with unchanged output; further commands follow during 4.3.0 and are listed by `php cli.php help`.
 
 ## Deutsch
 
@@ -126,7 +126,7 @@ Werte sensibler Optionen stehen als `[entfernt]` im Eintrag, alle übrigen Werte
 
 ### Befehle
 
-`php CMS/cli.php help` listet die vorhandenen Befehle, `php CMS/cli.php help <befehl>` zeigt Argumente, Optionen und die Art. Art: **L** lesend, **S** schreibend (Audit-Eintrag), **Z** zerstörend (Bestätigung, Audit mit `warning`). Die Wiederherstellung und Befehle aus Plugins kommen im Lauf von 4.3.0 hinzu.
+`php CMS/cli.php help` listet die vorhandenen Befehle, `php CMS/cli.php help <befehl>` zeigt Argumente, Optionen und die Art. Art: **L** lesend, **S** schreibend (Audit-Eintrag), **Z** zerstörend (Bestätigung, Audit mit `warning`). Befehle aus Plugins kommen im Lauf von 4.3.0 hinzu.
 
 #### Betrieb und Diagnose
 
@@ -190,7 +190,41 @@ Ein Core-Update installiert die Konsole nicht ([D43-08](../../DOC_PLAN/v4.3/DECI
 | `backup:verify` | L | `<name>`, `--no-restore-test` | Prüfung wie *System → Backups → Prüfen*: Manifest, SHA-256 je Datei, Entschlüsselbarkeit, wichtige Tabellen im Dump und eine Probe-Wiederherstellung in eine temporäre Datenbank (braucht das Recht `CREATE DATABASE`; ohne es nur ein Hinweis). Abweichende Zeilenzahlen gegenüber dem aktuellen Stand sind ein Hinweis, eine sperrende Prüfung ergibt Exit 1 (`backup_invalid`), eine unbekannte Sicherung `backup_not_found`. `--no-restore-test` lässt die Probe-Wiederherstellung aus |
 | `backup:offsite-retry` | S | – | ausstehende und fehlgeschlagene Offsite-Kopien nachholen wie der tägliche Cron (höchstens drei Versuche je Sicherung). Hält eine Sicherung oder Wiederherstellung die Sperre `backup`: Exit 75. Schlägt eine Kopie fehl: Exit 1 (`offsite_failed`). Ist Offsite aus, endet der Befehl ohne Wirkung mit Exit 0 |
 
-Die Wiederherstellung (`backup:restore`) folgt mit W2.4.
+| `backup:restore` | Z | `<name>`, `--yes`, `--keep-maintenance`, `--allow-newer` | Sicherung einspielen wie *System → Backups → Wiederherstellen*, als Notfallweg, wenn das Web nicht mehr läuft ([D43-08](../../DOC_PLAN/v4.3/DECISIONS.md#d43-08--update-und-wiederherstellung-über-die-konsole)). Ablauf und Ergebnisse siehe unten |
+
+**`backup:restore` im Einzelnen:**
+
+1. Benutzungsfehler (ohne `--yes`, ohne oder mit ungültigem Namen) enden vor dem Start des CMS mit Exit 2.
+2. Vorprüfung `backup` (freier Speicher für den Rollback-Snapshot, Schreibrechte, Update-Sperre).
+3. Stammt die Sicherung von einer neueren Core-Version, endet der Befehl mit Exit 3 (`backup_newer`): Die
+   Datenbank wäre danach neuer als der Code. `--allow-newer` übergeht das bewusst.
+4. Der Wartungsmodus wird eingeschaltet, dann läuft `BackupService::restoreBackup()` unter der Sperre `backup`:
+   Prüfsummen und Entschlüsselung vor jeder Änderung, danach ein Rollback-Snapshot (Vollsicherung des Stands mit
+   eingeschalteter Wartung), dann der Import. Scheitert der Datenbank-Import, spielt der Dienst den Snapshot zurück.
+5. Der Import überschreibt `cms_settings` und damit den Schalter des Wartungsmodus. Der Befehl setzt ihn danach
+   ausdrücklich: an, wenn er vor dem Befehl an war oder `--keep-maintenance` gesetzt ist, sonst aus.
+6. Weicht das Schema danach vom Core ab (ältere Sicherung), erscheint der Hinweis, `schema:update` auszuführen.
+
+| Ergebnis | Status, Code | Exit | Wartungsmodus danach |
+|---|---|---|---|
+| wiederhergestellt; `data`: `name`, `restored_database`, `restored_files`, `rollback_backup`, `maintenance` | `ok` | 0 | wie vorher bzw. `--keep-maintenance` |
+| Sicherung unbekannt | `error`, `backup_not_found` | 1 | unverändert |
+| neuere Core-Version | `blocked`, `backup_newer` | 3 | unverändert |
+| Sperre `backup` belegt | `busy`, `lock_active` | 75 | wie vorher |
+| abgewiesen vor jeder Änderung (unvollständig, Prüfsumme, Entschlüsselung, kein Snapshot) | `error`, `restore_rejected` | 1 | wie vorher |
+| Import gescheitert, Snapshot zurückgespielt | `error`, `restore_rolled_back` | 1 | wie vorher |
+| Import und Rückfall gescheitert | `error`, `rollback_failed` | 1 | **bleibt an**; Snapshot aus der Meldung von Hand einspielen |
+| Datenbank eingespielt, Datei-Archiv nicht | `error`, `files_restore_failed` | 1 | **bleibt an** |
+
+Der Audit-Eintrag `cli.backup:restore` (Schweregrad `warning`) entsteht nach dem Import und steht deshalb in der
+wiederhergestellten Datenbank; er nennt Sicherung, Rollback-Snapshot und die eingespielten Bestandteile.
+Einträge, die zwischen dem Anlegen der Sicherung und der Wiederherstellung geschrieben wurden, sind mit dem Import
+ersetzt; sie stehen nur noch im Rollback-Snapshot. Seiten-Cache und Suchindex folgen dem Import nicht von selbst:
+danach `cache:clear` und bei Bedarf `search:reindex`.
+
+```bash
+sudo -u www-data php CMS/cli.php backup:restore database_backup_2026-12-14_02-00-00 --yes --keep-maintenance
+```
 
 #### Suche, Sitemap und Webhooks
 
@@ -267,7 +301,7 @@ final class StatusCommand extends \CMS\Cli\AbstractCommand
 | `destructive()` | `false` | zerstörend: zusätzlich Bestätigung, Audit mit `warning` |
 | `auditCategory()` | `system` | Kategorie des Audit-Eintrags |
 | `preflightProfile()` | `null` | Profil für `Ops\Preflight` (`status`, `general`, `update`, `schema`, `backup`) |
-| `auditMetadata(RunResult)` | `[]` | zusätzliche skalare Metadaten für den Audit-Eintrag (nur `AbstractCommand`) |
+| `auditMetadata(RunResult)` | `[]` | zusätzliche skalare Metadaten für den Audit-Eintrag (nur `AbstractCommand`), z. B. `target_user_id` bei `user:*`, Sicherung und Rollback-Snapshot bei `backup:restore` |
 
 Für lange Läufe gibt es `AbstractCommand::MAX_SECONDS` (Option `--max-seconds`) mit `maxSeconds($input)` und die
 Warnung `AbstractCommand::BUDGET_EXHAUSTED`. Geheime Eingaben liest `CMS\Cli\SecretInput::read()`.
