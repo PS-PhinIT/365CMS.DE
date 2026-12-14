@@ -271,6 +271,19 @@ final class AlertService
         return $alerts;
     }
 
+    /**
+     * true, wenn `alert_state` existiert. Quellen fragen das vor `raise()`/`resolve()`, damit vor dem Datenbank-Update
+     * auf v28 nicht jeder Cron-Lauf einen Fehler ins Log schreibt (ein Treffer wird je Anfrage gemerkt).
+     */
+    public function available(): bool
+    {
+        try {
+            return $this->db->tableExists($this->table);
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
     /** Prüft einen Schlüssel nach `KEY_PATTERN` und Länge (`\z`: ein abschließender Zeilenumbruch gilt nicht). */
     public static function validKey(string $key): bool
     {

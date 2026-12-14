@@ -5,7 +5,7 @@
 
 ## English (summary)
 
-The monitoring pages are tiles in the category *Monitore*: on the **Website-Zustand** tile page in the *Classic* sidebar profile and on **Berichte** in *Structured* ([../ADMIN-MENU.md](../ADMIN-MENU.md)). They are rendered by `CMS/admin/system-monitor-page.php` with `CMS/admin/modules/system/SystemInfoModule.php` (views in `CMS/admin/views/system/`). Trend data is collected hourly by `MonitoringTrendService`; security alerts by `SecurityAlertService`. Scheduled work runs through `CMS/cron.php` → `CronRunnerService` with the tasks `all`, `mail-queue`, `hourly`, `daily`, `feeds` (and generic `cms_cron_*` hooks). Web cron requires the token shown under *Mail → Queue*. Since 4.3.0 the central `AlertService` keeps one state row per alert key in `alert_state` (UTC), debounces repeats with a cooldown per severity (30/60/240/1440 min, `security.*` keeps `security_alert_cooldown_minutes`), caps alert mails at `alerts.max_mails_per_hour` (20) and sends an hourly summary of suppressed repeats.
+The monitoring pages are tiles in the category *Monitore*: on the **Website-Zustand** tile page in the *Classic* sidebar profile and on **Berichte** in *Structured* ([../ADMIN-MENU.md](../ADMIN-MENU.md)). They are rendered by `CMS/admin/system-monitor-page.php` with `CMS/admin/modules/system/SystemInfoModule.php` (views in `CMS/admin/views/system/`). Trend data is collected hourly by `MonitoringTrendService`; security alerts by `SecurityAlertService` (since 4.3.0 reported as alerts `security.*`). Scheduled work runs through `CMS/cron.php` → `CronRunnerService` with the tasks `all`, `mail-queue`, `hourly`, `daily`, `feeds` (and generic `cms_cron_*` hooks). Web cron requires the token shown under *Mail → Queue*. Since 4.3.0 the central `AlertService` keeps one state row per alert key in `alert_state` (UTC), debounces repeats with a cooldown per severity (30/60/240/1440 min, `security.*` keeps `security_alert_cooldown_minutes`), caps alert mails at `alerts.max_mails_per_hour` (20) and sends an hourly summary of suppressed repeats.
 
 ## Deutsch
 
@@ -37,11 +37,11 @@ The monitoring pages are tiles in the category *Monitore*: on the **Website-Zust
 | `security_alert_window_minutes` | 60 | Betrachtungsfenster |
 | `security_alert_cooldown_minutes` | 180 | Mindestabstand zwischen gleichen Alarmen |
 
-Die Sicherheitsalarm-Mail nennt Anzahl, Schwelle und bis zu fünf Beispiele je Typ mit gekürzter IP-Adresse (IPv4 `203.0.113.0`, IPv6 die ersten 48 Bit, `2001:db8:85a3::`; zentral über `TrackingService::anonymizeIp()`), Grund bzw. Regel und Pfad ohne Query-String; keine Tokens, Formulardaten oder Konten.
+Seit 4.3.0 meldet der stündliche Sicherheits-Scan jede überschrittene Schwelle als Alarm `security.bruteforce`, `security.antispam` oder `security.firewall` (siehe [Quellen](#quellen)); Schwellen, Fenster und Cooldown bleiben die Werte oben. Der Text nennt Anzahl, Schwelle, Fenster und bis zu fünf Beispiele je Art mit Grund bzw. Regel und Pfad ohne Query-String; keine IP-Adressen (auch nicht gekürzt), Tokens, Formulardaten oder Konten. Die Mail geht nur mit beiden Schaltern hinaus; Admin-Hinweis und Webhook melden auch ohne Mail. Die gekürzten Adressen (IPv4 `203.0.113.0`, IPv6 die ersten 48 Bit, `2001:db8:85a3::`; `TrackingService::anonymizeIp()`) zeigt weiterhin die Übersicht in der Warnzentrale.
 
 ### Alarmierung (seit 4.3.0)
 
-Der `AlertService` (`CMS/core/Services/Alerts/`) ist der gemeinsame Weg für Alarme aus Cron, Sicherung, Update, Datenbank-Update, Mail-Warteschlange, Sicherheits-Scan und Plugins. Die Quellen werden im Lauf von 4.3.0 angeschlossen; die Seite *Monitoring → Alarme* ersetzt dann die E-Mail-Benachrichtigungen.
+Der `AlertService` (`CMS/core/Services/Alerts/`) ist der gemeinsame Weg für Alarme aus Cron, Sicherung, Update, Datenbank-Update, Mail-Warteschlange, Sicherheits-Scan und Plugins. Die Quellen werden im Lauf von 4.3.0 angeschlossen (angeschlossen: die [Quellen mit Ereignis](#quellen)); die Seite *Monitoring → Alarme* ersetzt dann die E-Mail-Benachrichtigungen.
 
 Kanäle in fester Reihenfolge; scheitert einer, laufen die anderen weiter:
 
@@ -67,6 +67,22 @@ Kanäle in fester Reihenfolge; scheitert einer, laufen die anderen weiter:
 | `alerts.max_mails_per_hour` | 20 | Mail-Budget je Stunde (1 bis 500) |
 | `alerts.send_resolved` | `1` | Entwarnungsmail nach zugestellten `error`/`critical` |
 | `monitor_alert_email` | leer | Empfänger der Alarm-Mails, bis zu fünf Adressen (Komma, Semikolon oder Leerzeichen) |
+
+#### Quellen
+
+Quellen mit Ereignis melden über Hooks an den `AlertService` (`Alerts\Sources\EventSources`). Vor dem Datenbank-Update auf Schema v28 (ohne `alert_state`) tun sie nichts.
+
+| Schlüssel | Schwere | Auslöser | Entwarnung |
+|---|---|---|---|
+| `cron.failed:<task>` | error | Cron-Lauf der Task endet mit Fehler (`cms_cron_run_finished`) | nächster erfolgreicher Lauf derselben Task |
+| `cron.callback_failed:<hook>` | warning | ein Listener eines Cron-Hooks wirft (`cms_cron_callback_failed`); Hook-Name klein, nur `a-z0-9_.-` | nächster Lauf des Hooks ohne Fehler (`cms_cron_hook_finished`) |
+| `backup.failed:<typ>` | error | volle oder Datenbank-Sicherung gescheitert (`cms_backup_failed`, Fehlercode im Kontext); eine belegte Sperre zählt nicht | nächste Sicherung desselben Typs (`cms_backup_created`) |
+| `offsite.failed` | error | Offsite-Kopie gescheitert (`cms_backup_offsite_failed`); der Fehlertext des Ziels bleibt im Log | nächster erfolgreicher Upload |
+| `update.critical` | critical | frische Prüfung meldet ein als kritisch markiertes Core-Update (`cms_update_core_checked`) | Prüfung ohne kritisches Update (installiert ≥ angeboten oder nicht mehr kritisch) |
+| `update.failed` | error | Installation eines Updates gescheitert (`cms_update_install_failed`, Audit-Aktion und Typ im Kontext); eine belegte Installationssperre zählt nicht | nächste gelungene Installation |
+| `schema.failed` | critical | Datenbank-Update gescheitert (`cms_schema_update_failed`) | nächstes gelungenes Datenbank-Update |
+| `webhook.endpoint_disabled:<id>` | warning | Empfänger nach 410 oder 20 Fehlschlägen abgeschaltet (`cms_webhook_endpoint_disabled`) | Empfänger wieder eingeschaltet oder gelöscht |
+| `security.bruteforce`, `security.antispam`, `security.firewall` | warning | stündlicher Sicherheits-Scan, Schwelle erreicht | Scan ohne Überschreitung |
 
 Bestätigen und Ändern erfordern das Recht `manage_alerts` ([RBAC.md](../users-groups/RBAC.md#alarm-recht-manage_alerts-seit-430)). Hooks für Plugins: `cms_alert_raised` und `cms_alert_resolved` ([HOOKS-REFERENCE.md](../../core/HOOKS-REFERENCE.md#alarme-seit-430)).
 

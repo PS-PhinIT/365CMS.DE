@@ -156,6 +156,12 @@ final class DatabaseUpdateRunner
                 'from_schema' => (string) ($before['installed_schema_version'] ?? ''),
                 'to_schema' => SchemaManager::SCHEMA_VERSION,
             ], 'info');
+            // 4.3.0 (W3.3): entwarnt den Alarm `schema.failed`.
+            try {
+                Hooks::doAction('cms_schema_updated', (string) ($before['installed_schema_version'] ?? ''), SchemaManager::SCHEMA_VERSION);
+            } catch (\Throwable) {
+                // Ein werfender Listener ändert das Ergebnis nicht.
+            }
 
             return [
                 'success' => true,

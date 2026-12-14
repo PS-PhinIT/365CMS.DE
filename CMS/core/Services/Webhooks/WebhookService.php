@@ -218,6 +218,9 @@ final class WebhookService
         );
         if (!$active) {
             $this->abandonPending($id, 'Empfänger von Hand deaktiviert.');
+        } else {
+            // 4.3.0 (W3.3): entwarnt den Alarm `webhook.endpoint_disabled:<id>`.
+            $this->fire('cms_webhook_endpoint_enabled', $id);
         }
 
         return ['success' => true];
@@ -238,8 +241,13 @@ final class WebhookService
     public function deleteEndpoint(int $id): bool
     {
         $this->db->execute("DELETE FROM {$this->prefix}webhook_deliveries WHERE endpoint_id = ?", [$id]);
+        $deleted = $this->db->execute("DELETE FROM {$this->prefix}webhook_endpoints WHERE id = ?", [$id])->rowCount() > 0;
+        if ($deleted) {
+            // 4.3.0 (W3.3): entwarnt den Alarm `webhook.endpoint_disabled:<id>`.
+            $this->fire('cms_webhook_endpoint_deleted', $id);
+        }
 
-        return $this->db->execute("DELETE FROM {$this->prefix}webhook_endpoints WHERE id = ?", [$id])->rowCount() > 0;
+        return $deleted;
     }
 
     /**
@@ -550,8 +558,14 @@ final class WebhookService
         // FUN-410-23: Offene Zustellungen eines abgeschalteten Empfängers aufgeben – sonst gingen sie beim
         // Wiedereinschalten (ggf. Tage später) alle auf einmal hinaus.
         $this->abandonPending($id, 'Empfänger deaktiviert: ' . mb_substr($reason, 0, 200));
+        $this->fire('cms_webhook_endpoint_disabled', $id, $reason);
+    }
+
+    /** Löst eine Anknüpfung aus; ein werfender Listener ändert das Ergebnis nicht. */
+    private function fire(string $action, mixed ...$args): void
+    {
         try {
-            Hooks::doAction('cms_webhook_endpoint_disabled', $id, $reason);
+            Hooks::doAction($action, ...$args);
         } catch (\Throwable) {
         }
     }

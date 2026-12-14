@@ -699,7 +699,8 @@ T::run('AP-06.7 / AP-18.4: echtes S3-kompatibles Ziel (Standard-Transport, SigV4
 
 T::run('Einbindung (Quelltext)', static function (): void {
     $backup = s3Source('core/Services/BackupService.php');
-    T::same(2, substr_count($backup, '$this->notifyBackupCreated($backupName);'), 'cms_backup_created nach vollem und Datenbank-Backup');
+    T::same(1, substr_count($backup, "\$this->notifyBackupCreated(\$backupName, 'full');"), 'cms_backup_created nach vollem Backup (mit Typ, 4.3.0)');
+    T::same(1, substr_count($backup, "\$this->notifyBackupCreated(\$backupName, 'database');"), 'cms_backup_created nach Datenbank-Backup (mit Typ, 4.3.0)');
     T::check(str_contains(s3Source('core/Services/FeatureHooks/Registry.php'), 'BackupOffsiteHooks::class'), 'Hooks registriert');
     $hooks = s3Source('core/Services/FeatureHooks/BackupOffsiteHooks.php');
     T::check(str_contains($hooks, "'cms_backup_created'") && str_contains($hooks, "'cms_cron_daily'"), 'nach Backup und täglich');

@@ -205,7 +205,7 @@ class BackupService
             
             // Log backup
             $this->logBackup('full', $backupName, $manifest['size']);
-            $this->notifyBackupCreated($backupName);
+            $this->notifyBackupCreated($backupName, 'full');
             
             return [
                 'success' => true,
@@ -296,7 +296,7 @@ class BackupService
             }
 
             $this->logBackup('database', $backupName, (int) $manifest['size']);
-            $this->notifyBackupCreated($backupName);
+            $this->notifyBackupCreated($backupName, 'database');
 
             return [
                 'success' => true,
@@ -2736,10 +2736,11 @@ class BackupService
         return $result;
     }
 
-    private function notifyBackupCreated(string $backupName): void
+    /** 4.3.0 (W3.3): zweites Argument Typ (`full`|`database`); entwarnt `backup.failed:<typ>`. */
+    private function notifyBackupCreated(string $backupName, string $type): void
     {
         try {
-            \CMS\Hooks::doAction('cms_backup_created', $backupName);
+            \CMS\Hooks::doAction('cms_backup_created', $backupName, $type);
         } catch (\Throwable $e) {
             Logger::instance()->withChannel('backup')->warning('Folgeaktion nach Backup fehlgeschlagen.', ['backup' => $backupName, 'exception' => $e->getMessage()]);
         }

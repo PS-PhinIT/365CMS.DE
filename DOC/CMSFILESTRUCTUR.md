@@ -51,7 +51,7 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 |---|---:|
 | `CMS/admin/` | 421 |
 | `CMS/assets/` | 3136 (mostly bundled libraries) |
-| `CMS/core/` | 541 |
+| `CMS/core/` | 542 |
 | `CMS/themes/` | 37 |
 | `CMS/member/` | 18 |
 | `CMS/plugins/` | 15 |
@@ -191,11 +191,11 @@ Identität, Medien, Redaktion, Betrieb / Identity, media, editorial, operations:
 - `Services/Media/` additions, `AvifDerivativeService.php`, `AvifRegenerationService.php` (AVIF), `ImageOrientation.php` (EXIF orientation for GD output / EXIF-Ausrichtung für GD-Ausgaben), `ImagePixelLimit.php` (pixel limit before decoding / Pixelgrenze vor dem Dekodieren), `ImageMetadataStripper.php` (`strip_exif` without re-encoding / ohne Neukodierung), `MediaUsageIndex.php`, `MediaUsageRebuildService.php`, `MediaUsageStoreInterface.php`, `DatabaseMediaUsageStore.php`, `MediaPathNormalizer.php`, `MediaReferenceExtractor.php` (interface), `MediaReferenceTitles.php` (optional interface: titles of many items in one query / Titel vieler Inhalte in einer Abfrage) and `Usage/` (`ContentTableReferenceExtractor`, `DownloadReferenceExtractor`, `FormReferenceExtractor`, `HubSiteReferenceExtractor`, `ThemeReferenceExtractor`)
 - `Services/Content/`, `ContentStatus.php` (status values incl. `pending`), `ContentWorkflow.php` (four-eyes review, preview links / Vier-Augen-Prinzip, Vorschau-Links), `ContentExpiryService.php` (expiry and review reminders / Ablauf und Wiedervorlage)
 - `Services/ReusableBlocks/`, `ReusableBlock.php`, `ReusableBlockService.php`, `ReusableBlockMediaExtractor.php` (EditorJS block templates / EditorJS Block Vorlagen)
-- `Services/Alerts/`, `AlertSchema.php` (schema v28 step `capabilities_v28` / einmaliger Schritt von Schema v28, 4.3.0), `AlertService.php` (raise, resolve, acknowledge, flushSuppressed, openAlerts / Alarmdienst mit Entprellung und Mail-Budget), `Alert.php`, `AlertOutcome.php`, `AlertDelivery.php`, `AlertChannel.php` (Kanal-Schnittstelle), `AlertSettings.php` (Cooldowns, Mindestschwere, Budget); `Channels/AdminNoticeChannel.php`, `Channels/WebhookChannel.php` (`alert.raised`), `Channels/MailChannel.php` (Zustellwege / Kanäle)
+- `Services/Alerts/`, `AlertSchema.php` (schema v28 step `capabilities_v28` / einmaliger Schritt von Schema v28, 4.3.0), `AlertService.php` (raise, resolve, acknowledge, flushSuppressed, openAlerts / Alarmdienst mit Entprellung und Mail-Budget), `Alert.php`, `AlertOutcome.php`, `AlertDelivery.php`, `AlertChannel.php` (Kanal-Schnittstelle), `AlertSettings.php` (Cooldowns, Mindestschwere, Budget); `Channels/AdminNoticeChannel.php`, `Channels/WebhookChannel.php` (`alert.raised`), `Channels/MailChannel.php` (Zustellwege / Kanäle); `Sources/EventSources.php` (alert sources from cron, backup, offsite, update, schema and webhook hooks / Quellen mit Ereignis, W3.3)
 - `Services/Backup/`, `OffsiteBackupService.php`, `S3Client.php`, `S3Config.php`, `SigV4Signer.php` (S3-compatible offsite backups / S3-kompatible Offsite-Backups)
 - `Services/Webhooks/WebhookService.php`, outbound webhooks / ausgehende Webhooks
 - `Services/Payments/`, `PaymentService.php`, `PaymentSettings.php`, `PaymentGatewayInterface.php`, `AbstractGateway.php`, `StripeGateway.php`, `MollieGateway.php`
-- `Services/FeatureHooks/` additions, `BackupOffsiteHooks`, `ContentExpiryHooks`, `ContentWorkflowHooks`, `ReusableBlockHooks`, `WebhookHooks`, `AlertHooks` (alert webhook event and admin notice / Webhook-Ereignis und Admin-Hinweis der Alarme, 4.3.0), `CommunityHooks` (community listeners, module-gated / Community-Listener, hinter dem Modul-Gate)
+- `Services/FeatureHooks/` additions, `BackupOffsiteHooks`, `ContentExpiryHooks`, `ContentWorkflowHooks`, `ReusableBlockHooks`, `WebhookHooks`, `AlertHooks` (alert webhook event, admin notice and event sources / Webhook-Ereignis, Admin-Hinweis und Quellen der Alarme, 4.3.0), `CommunityHooks` (community listeners, module-gated / Community-Listener, hinter dem Modul-Gate)
 - `Services/Newsletter/` additions, `NewsletterConsentLog.php`, `NewsletterMemberService.php`
 - `Services/Timeline/TimelineBlock.php` (Editor.js block / Block „Zeitleiste“, 4.2.21) and/und `Services/Incident/IncidentBlock.php` (Block „Vorfallsanzeige“, 4.2.23): sanitizer and renderer, registered by / registriert über `FeatureHooks/TimelineHooks` and/und `FeatureHooks/IncidentHooks`
 - `Services/Legal/`: `AccessibilityStatementService.php`, `LegalPageLinks.php`, `LegalTextContent.php` (legal texts as Editor.js content / Rechtstexte als Editor.js-Inhalt, 4.2.17)

@@ -187,6 +187,7 @@ class UpdateService
                 ];
 
                 $this->setCache($cacheKey, $result);
+                $this->notifyCoreChecked($result);
 
                 return $result;
             }
@@ -237,6 +238,7 @@ class UpdateService
         
         // Cache result
         $this->setCache($cacheKey, $result);
+        $this->notifyCoreChecked($result);
         
         return $result;
     }
@@ -1444,6 +1446,7 @@ class UpdateService
             if ($type === 'core') {
                 $this->clearCacheEntry('core_update_check');
             }
+            $this->notify('cms_update_installed', $type, $name, $version);
 
             return [
                 'success' => true,
@@ -1509,6 +1512,8 @@ class UpdateService
     private function verifyPackageBeforeExtraction(string $packageFile, string $sha256, string $type, string $name, string $version, array $signatures): array
     {
         if (!$this->verifyDownloadIntegrity($packageFile, $sha256)) {
+            // 4.3.0 (W3.3): auch diese Ablehnung läuft nicht über `failInstallResult()`, gehört aber zu `update.failed`.
+            $this->notify('cms_update_install_failed', 'updates.install.integrity_mismatch', $type);
             return [
                 'rejected' => ['success' => false, 'message' => 'SHA-256-Prüfsumme stimmt nicht überein! Update abgebrochen.', 'sha256_verified' => false],
                 'signature_verified' => false,
@@ -2551,8 +2556,40 @@ class UpdateService
             $context,
             'error'
         );
+        // 4.3.0 (W3.3): Alarm `update.failed`; eine belegte Installationssperre ist kein Fehler.
+        if ($message !== self::INSTALL_LOCK_BUSY_MESSAGE) {
+            $this->notify('cms_update_install_failed', $action, (string) ($context['type'] ?? ''));
+        }
 
         return ['success' => false, 'message' => $message . ' Bitte Logs prüfen.', 'sha256_verified' => false];
+    }
+
+    /**
+     * 4.3.0 (W3.3): Ergebnis einer frischen Core-Prüfung (nicht aus dem Cache) für den Alarm `update.critical`.
+     *
+     * @param array<string, mixed> $result
+     */
+    private function notifyCoreChecked(array $result): void
+    {
+        $this->notify('cms_update_core_checked', [
+            'current_version' => (string) ($result['current_version'] ?? ''),
+            'latest_version' => (string) ($result['latest_version'] ?? ''),
+            'update_available' => !empty($result['update_available']),
+            'critical' => !empty($result['critical']),
+        ]);
+    }
+
+    /** Löst eine Anknüpfung aus; ein werfender Listener ändert das Ergebnis von Prüfung oder Installation nicht. */
+    private function notify(string $action, mixed ...$args): void
+    {
+        try {
+            \CMS\Hooks::doAction($action, ...$args);
+        } catch (\Throwable $e) {
+            \CMS\Logger::instance()->withChannel('updates.service')->warning('Update notification listener failed.', [
+                'action' => $action,
+                'exception_class' => $e::class,
+            ]);
+        }
     }
 
     private function isAllowedSensitiveRemoteUrl(string $url): bool

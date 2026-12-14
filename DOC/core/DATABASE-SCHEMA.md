@@ -79,7 +79,7 @@ Die Definition jeder Tabelle steht nur einmal in `SchemaManager::getSchemaQuerie
 4. `missingSchemaElements()` muss danach leer sein.
 5. Erst dann schreibt der Lauf `installed_cms_version`, `installed_cms_updated_at`, `installed_cms_schema_version` und `db_schema_version`, trägt das Update in die Update-Historie ein und schreibt den Audit-Eintrag `system.schema.updated` (`info`).
 
-Scheitert ein Schritt, bleibt die Installationsversion unverändert und das Update ausstehend. Seit 4.3.0 schreibt der Lauf dann einen Fehler in den Log-Kanal `schema`, den Audit-Eintrag `system.schema.update_failed` (`critical`) und löst den Hook `cms_schema_update_failed` mit dem Klassennamen der Exception aus.
+Scheitert ein Schritt, bleibt die Installationsversion unverändert und das Update ausstehend. Seit 4.3.0 schreibt der Lauf dann einen Fehler in den Log-Kanal `schema`, den Audit-Eintrag `system.schema.update_failed` (`critical`) und löst den Hook `cms_schema_update_failed` mit dem Klassennamen der Exception aus (Alarm `schema.failed`, `critical`); ein gelungener Lauf löst `cms_schema_updated` aus und entwarnt den Alarm.
 
 **Integritätsprüfung** (`missingSchemaElements()`, drei Abfragen auf `information_schema`):
 

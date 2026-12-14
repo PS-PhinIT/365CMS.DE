@@ -1,7 +1,7 @@
 <?php
 /**
- * Tests der Alarmierung (4.3.0, W3.1): `CMS\Services\Alerts\AlertService` mit Entprellung, Mail-Budget,
- * Rekursionsschutz, Redaktion, Hooks und `alert_state`.
+ * Tests der Alarmierung (4.3.0, W3.1 bis W3.3): `CMS\Services\Alerts\AlertService` mit Entprellung, Mail-Budget,
+ * Rekursionsschutz, Redaktion, Hooks und `alert_state`; Kanäle (W3.2); Quellen mit Ereignis und Sicherheits-Scan (W3.3).
  *
  * Ohne Datenbank laufen die Prüfungen von Schlüssel, Quelle, Schwere und Einstellungen sowie die Quelltextprüfungen;
  * alle Abläufe von `raise()` laufen gegen MariaDB/MySQL (`CMS_TEST_DB_HOST`, `CMS_TEST_DB_USER`, `CMS_TEST_DB_PASS`),
@@ -43,8 +43,10 @@ use CMS\Services\Alerts\AlertSettings;
 use CMS\Services\Alerts\Channels\AdminNoticeChannel;
 use CMS\Services\Alerts\Channels\MailChannel;
 use CMS\Services\Alerts\Channels\WebhookChannel;
+use CMS\Services\Alerts\Sources\EventSources;
 use CMS\Services\DataRetentionService;
 use CMS\Services\FeatureHooks\AlertHooks;
+use CMS\Services\SecurityAlertService;
 use CMS\Services\Webhooks\WebhookService;
 
 T::$verbose = in_array('-v', $argv ?? [], true);
@@ -434,6 +436,50 @@ T::run('Admin-Hinweis-Kanal, Registrierung', static function (): void {
     T::check(isset($checks['Alarme']), 'Hinweis-Prüfung „Alarme“ registriert');
     T::same(null, $checks['Alarme'](), 'ohne Datenbank: kein Hinweis, keine Ausnahme');
     T::check(in_array(AlertHooks::class, (new ReflectionClassConstant(CMS\Services\FeatureHooks\Registry::class, 'FEATURES'))->getValue(), true), 'AlertHooks in der Registry');
+});
+
+T::run('Quellen mit Ereignis: Auslöser (Quelltext)', static function () use ($source): void {
+    $cron = $source('CMS/core/Services/CronRunnerService.php');
+    T::check(str_contains($cron, "\$this->notify('cms_cron_run_finished', \$task, \$success);"), 'Cron: cms_cron_run_finished');
+    T::check(str_contains($cron, "\$this->notify('cms_cron_callback_failed', \$hook, \$e::class);"), 'Cron: cms_cron_callback_failed');
+    $finished = strpos($cron, "\$this->notify('cms_cron_hook_finished', \$hook, \$failed);");
+    T::check($finished !== false && $finished > strpos($cron, 'Hooks::doActionIsolated($hook,'), 'Cron: cms_cron_hook_finished nach dem Hook mit Anzahl');
+    $backup = $source('CMS/core/Services/BackupService.php');
+    T::check(str_contains($backup, "\\CMS\\Hooks::doAction('cms_backup_created', \$backupName, \$type);"), 'Sicherung: cms_backup_created mit Typ');
+    T::check(str_contains($backup, "\\CMS\\Hooks::doAction('cms_backup_failed', \$type, "), 'Sicherung: cms_backup_failed');
+    $update = $source('CMS/core/Services/UpdateService.php');
+    T::same(2, substr_count($update, "\$this->setCache(\$cacheKey, \$result);\n                \$this->notifyCoreChecked(\$result);") + substr_count($update, "\$this->setCache(\$cacheKey, \$result);\n        \$this->notifyCoreChecked(\$result);"), 'Update: frische Prüfung (Marketplace, GitHub) meldet cms_update_core_checked');
+    T::same(1, substr_count($update, "if (\$cached !== null) {\n            return \$cached;\n        }"), 'Update: Ergebnis aus dem Cache meldet nichts');
+    T::check(str_contains($update, "if (\$message !== self::INSTALL_LOCK_BUSY_MESSAGE) {\n            \$this->notify('cms_update_install_failed', \$action, (string) (\$context['type'] ?? ''));"), 'Update: failInstallResult() meldet, belegte Sperre nicht');
+    T::check(str_contains($update, "\$this->notify('cms_update_install_failed', 'updates.install.integrity_mismatch', \$type);"), 'Update: Prüfsummenfehler meldet');
+    T::check(str_contains($update, "\$this->notify('cms_update_installed', \$type, \$name, \$version);"), 'Update: cms_update_installed');
+    $runner = $source('CMS/core/DatabaseUpdateRunner.php');
+    T::check(str_contains($runner, "Hooks::doAction('cms_schema_updated', (string) (\$before['installed_schema_version'] ?? ''), SchemaManager::SCHEMA_VERSION);"), 'Schema: cms_schema_updated');
+    T::check(str_contains($runner, "Hooks::doAction('cms_schema_update_failed', \$e::class);"), 'Schema: cms_schema_update_failed');
+    T::check(str_contains($source('CMS/core/Services/FeatureHooks/AlertHooks.php'), 'EventSources::register();'), 'AlertHooks registriert die Quellen');
+    $security = $source('CMS/core/Services/SecurityAlertService.php');
+    T::check(str_contains($security, '$this->reportSnapshot($snapshot, $config, AlertService::instance());'), 'Sicherheits-Scan meldet an den AlertService');
+    foreach (['MailService', 'MailQueueService', 'dispatchAlertMail', 'isSuppressedByCooldown', 'getMessage()'] as $gone) {
+        T::check(!str_contains($security, $gone), 'Sicherheits-Scan ohne ' . $gone);
+    }
+});
+
+T::run('Quellen mit Ereignis: Registrierung', static function (): void {
+    $before = [];
+    $hooks = ['cms_cron_run_finished', 'cms_cron_callback_failed', 'cms_cron_hook_finished', 'cms_backup_failed', 'cms_backup_created', 'cms_backup_offsite_failed', 'cms_backup_offsite_uploaded', 'cms_update_core_checked', 'cms_update_install_failed', 'cms_update_installed', 'cms_schema_update_failed', 'cms_schema_updated', 'cms_webhook_endpoint_disabled', 'cms_webhook_endpoint_enabled', 'cms_webhook_endpoint_deleted'];
+    $count = static fn (string $hook): int => count(Hooks::getCallbacks($hook, 'action'));
+    foreach ($hooks as $hook) {
+        $before[$hook] = $count($hook);
+    }
+    $sources = new EventSources(static fn (): AlertService => throw new RuntimeException('nicht aufgerufen'));
+    EventSources::register($sources);
+    foreach ($hooks as $hook) {
+        T::same($before[$hook] + 1, $count($hook), 'ein Listener an ' . $hook);
+    }
+    // Ohne erreichbaren Dienst: kein Wurf, keine Wirkung.
+    $sources->cronRunFinished('daily', false);
+    $sources->schemaUpdated('27', '28');
+    T::check(true, 'Dienst wirft: Listener werfen nicht');
 });
 
 // ── Mit Datenbank ─────────────────────────────────────────────────────────────────────────────────
@@ -976,6 +1022,221 @@ T::run('Aufbewahrung: entwarnte Zeile nach 90 Tagen gelöscht', static function 
     $deleted = (fn (): int => $this->runBuiltInRule('alert_state', 90))->call($retention);
     T::same(1, $deleted, 'eine Zeile gelöscht');
     T::same(['cron.open', 'cron.recent'], array_map('strval', $db->get_col('SELECT alert_key FROM cms_alert_state ORDER BY alert_key')), 'offene und jüngere entwarnte Zeile bleiben');
+});
+
+T::run('Quellen mit Ereignis: Alarm und Entwarnung je Quelle', static function (): void {
+    $f = new AlertFixture(alertDatabase());
+    $s = new EventSources(static fn (): AlertService => $f->service);
+    $open = static fn (string $key): bool => $f->row($key) !== null && $f->row($key)->resolved_at === null;
+    $state = static function (string $key) use ($f): array {
+        $row = $f->row($key);
+
+        return $row === null ? [] : [$row->source, $row->severity, $row->resolved_at === null ? 'offen' : 'entwarnt'];
+    };
+
+    $s->cronRunFinished('daily', false);
+    T::same(['cron', 'error', 'offen'], $state('cron.failed:daily'), 'cron.failed:<task> error');
+    T::same('Cron-Lauf „daily“ fehlgeschlagen', $f->row('cron.failed:daily')->title, 'Titel mit Task');
+    T::same('{"task":"daily"}', $f->row('cron.failed:daily')->context_json, 'Kontext: Task');
+    $s->cronRunFinished('hourly', true);
+    T::same(true, $open('cron.failed:daily'), 'Erfolg einer anderen Task entwarnt nicht');
+    $s->cronRunFinished('daily', 'true');
+    T::same(true, $open('cron.failed:daily'), 'nur true (bool) gilt als Erfolg');
+    $s->cronRunFinished('daily', true);
+    T::same(['cron', 'error', 'entwarnt'], $state('cron.failed:daily'), 'nächster erfolgreicher Lauf entwarnt');
+    T::same(['raised:cron.failed:daily', 'resolved:cron.failed:daily'], $f->mail->keys(), 'Mail: Alarm und Entwarnung');
+    T::check(str_contains($f->mail->deliveries[1]->resolvedMessage, '„daily“ ist wieder erfolgreich'), 'Entwarnungstext');
+    $s->cronRunFinished('', false);
+    T::same(['cron', 'error', 'offen'], $state('cron.failed:all'), 'leere Task: all');
+
+    $s->cronCallbackFailed('Plugin Hook/Ä', RuntimeException::class);
+    T::same(['cron', 'warning', 'offen'], $state('cron.callback_failed:plugin_hook'), 'Hook-Name als Schlüsselteil normalisiert');
+    T::same('{"hook":"plugin_hook","exception":"RuntimeException"}', $f->row('cron.callback_failed:plugin_hook')->context_json, 'Kontext: Hook und Klasse');
+    $s->cronCallbackFailed('cms_cron_hourly', 'keine Klasse; DROP');
+    T::same('{"hook":"cms_cron_hourly","exception":"unknown"}', $f->row('cron.callback_failed:cms_cron_hourly')->context_json, 'ungültiger Klassenname: unknown');
+    $s->cronHookFinished('cms_cron_hourly', 1);
+    T::same(true, $open('cron.callback_failed:cms_cron_hourly'), 'Lauf mit Fehler entwarnt nicht');
+    $s->cronHookFinished('cms_cron_hourly', 0);
+    T::same(false, $open('cron.callback_failed:cms_cron_hourly'), 'fehlerfreier Lauf entwarnt');
+    T::same(true, $open('cron.callback_failed:plugin_hook'), 'andere Hooks bleiben offen');
+    $s->cronCallbackFailed(str_repeat('x', 80), 'E');
+    T::check($f->row('cron.callback_failed:' . str_repeat('x', 60)) !== null, 'Schlüsselteil auf 60 Zeichen gekürzt');
+
+    $s->backupFailed('full', 'zip_failed');
+    T::same(['backup', 'error', 'offen'], $state('backup.failed:full'), 'backup.failed:<typ> error');
+    T::same('{"type":"full","error_code":"zip_failed"}', $f->row('backup.failed:full')->context_json, 'Kontext: Typ und Fehlercode');
+    $s->backupCreated('backup_x', 'database');
+    T::same(true, $open('backup.failed:full'), 'Sicherung eines anderen Typs entwarnt nicht');
+    $s->backupCreated('backup_x');
+    T::same(true, $open('backup.failed:full'), 'ohne Typ (alter Aufruf) keine Entwarnung');
+    $s->backupCreated('backup_x', 'full');
+    T::same(false, $open('backup.failed:full'), 'nächste Sicherung des Typs entwarnt');
+
+    $s->offsiteFailed('backup_2026-12-07_full', 'Zugang verweigert: secret_key=abc');
+    T::same(['offsite', 'error', 'offen'], $state('offsite.failed'), 'offsite.failed error');
+    T::check(!str_contains($f->row('offsite.failed')->context_json . $f->row('offsite.failed')->message, 'abc'), 'Fehlertext des Ziels nicht im Alarm');
+    $s->offsiteUploaded('backup_2026-12-07_full', 1024);
+    T::same(false, $open('offsite.failed'), 'Upload entwarnt');
+
+    $s->coreUpdateChecked(['update_available' => true, 'critical' => true, 'latest_version' => '4.3.1', 'current_version' => '4.3.0']);
+    T::same(['update', 'critical', 'offen'], $state('update.critical'), 'update.critical critical');
+    T::same('Kritisches Core-Update 4.3.1 verfügbar', $f->row('update.critical')->title, 'Titel mit Version');
+    $s->coreUpdateChecked('kein Array');
+    T::same(true, $open('update.critical'), 'kein Array: nichts');
+    $s->coreUpdateChecked(['update_available' => true, 'critical' => false, 'latest_version' => '4.3.2']);
+    T::same(false, $open('update.critical'), 'nicht mehr kritisch: entwarnt');
+    $s->coreUpdateChecked(['update_available' => true, 'critical' => true, 'latest_version' => '<script>', 'current_version' => 'v4.3.0']);
+    T::same('{"latest_version":"unbekannt","current_version":"4.3.0"}', $f->row('update.critical')->context_json, 'Versionen geprüft');
+    $s->coreUpdateChecked(['update_available' => false, 'critical' => true]);
+    T::same(false, $open('update.critical'), 'installiert ≥ angeboten: entwarnt');
+
+    $s->updateInstallFailed('updates.install.failed', 'plugin');
+    T::same(['update', 'error', 'offen'], $state('update.failed'), 'update.failed error');
+    T::same('{"type":"plugin","action":"updates.install.failed"}', $f->row('update.failed')->context_json, 'Kontext: Typ und Aktion');
+    $s->updateInstalled('plugin', 'demo', '1.2.0');
+    T::same(false, $open('update.failed'), 'nächste Installation entwarnt');
+
+    $s->schemaUpdateFailed(PDOException::class);
+    T::same(['schema', 'critical', 'offen'], $state('schema.failed'), 'schema.failed critical');
+    T::same('{"exception":"PDOException"}', $f->row('schema.failed')->context_json, 'Kontext: Klasse');
+    $s->schemaUpdated('27', '28');
+    T::same(false, $open('schema.failed'), 'erfolgreicher Lauf entwarnt');
+
+    $s->webhookEndpointDisabled(3, '20 Fehlschläge in Folge.');
+    T::same(['webhook', 'warning', 'offen'], $state('webhook.endpoint_disabled:3'), 'webhook.endpoint_disabled:<id> warning');
+    T::same('{"endpoint_id":3,"reason":"20 Fehlschläge in Folge."}', $f->row('webhook.endpoint_disabled:3')->context_json, 'Kontext: ID und Grund');
+    $s->webhookEndpointDisabled(0, 'x');
+    $s->webhookEndpointDisabled('abc', 'x');
+    T::same(0, (int) $f->db->get_var("SELECT COUNT(*) FROM cms_alert_state WHERE alert_key = 'webhook.endpoint_disabled:0'"), 'ungültige ID: nichts');
+    $s->webhookEndpointBack(4);
+    T::same(true, $open('webhook.endpoint_disabled:3'), 'anderer Empfänger entwarnt nicht');
+    $s->webhookEndpointBack(3);
+    T::same(false, $open('webhook.endpoint_disabled:3'), 'wieder aktiv: entwarnt');
+});
+
+T::run('Quellen mit Ereignis: ohne alert_state und ohne Dienst', static function (): void {
+    $db = MariaDbTestDatabase::create('+00:00');
+    $db->execute(CMS\SchemaManager::getSchemaQueries('cms_', 'utf8mb4')['settings']);
+    $f = new AlertFixture($db);
+    $ticks = 0;
+    $f->service = new AlertService($db, new AlertSettings($db), [$f->notice, $f->mail], static function () use (&$ticks): int {
+        ++$ticks;
+
+        return gmmktime(10, 0, 0, 12, 7, 2026);
+    }, static function (): void {
+    });
+    T::same(false, $f->service->available(), 'available(): Tabelle fehlt');
+    $s = new EventSources(static fn (): AlertService => $f->service);
+    $s->cronRunFinished('daily', false);
+    $s->cronRunFinished('daily', true);
+    $s->schemaUpdateFailed(PDOException::class);
+    T::same([[], []], [$f->notice->deliveries, $f->mail->deliveries], 'vor dem Datenbank-Update: nichts zugestellt');
+    T::same(0, $ticks, 'raise() gar nicht erst versucht (sonst Fehler im Protokoll bei jedem Cron-Lauf)');
+    $db->execute(CMS\SchemaManager::getSchemaQueries('cms_', 'utf8mb4')['alert_state']);
+    T::same(true, $f->service->available(), 'available(): Tabelle da');
+    $s->cronRunFinished('daily', false);
+    T::same(['raised:cron.failed:daily'], $f->mail->keys(), 'danach zugestellt');
+    $throwing = new EventSources(static fn (): AlertService => throw new RuntimeException('kaputt'));
+    $throwing->schemaUpdateFailed(PDOException::class);
+    T::check(true, 'Dienst wirft: kein Wurf');
+});
+
+T::run('Quellen Ende zu Ende: Webhook-Empfänger abgeschaltet und wieder aktiv', static function (): void {
+    $db = alertDatabase();
+    $queries = CMS\SchemaManager::getSchemaQueries('cms_', 'utf8mb4');
+    $db->execute($queries['webhook_endpoints']);
+    $db->execute($queries['webhook_deliveries']);
+    $db->execute("INSERT INTO cms_webhook_endpoints (name, url, events_json, secret_encrypted, is_active, consecutive_failures, created_by, created_at, updated_at)
+                  VALUES ('Chat', 'https://hooks.example.org/in', ?, 'geheim', 1, ?, 1, NOW(), NOW())", [json_encode(['user.registered']), WebhookService::MAX_CONSECUTIVE_FAILURES - 1]);
+    $webhooks = new WebhookService($db, static fn (string $p): string => $p, static fn (string $v): string => $v, static fn (string $url, array $headers, string $body): array => ['success' => false, 'status' => 500, 'error' => 'HTTP 500']);
+    $f = new AlertFixture($db);
+    $instance = new ReflectionProperty(AlertService::class, 'instance');
+    $instance->setValue(null, $f->service);
+    try {
+        T::check(Hooks::getCallbacks('cms_webhook_endpoint_disabled', 'action') !== [], 'Listener registriert (AlertHooks)');
+        T::same(1, $webhooks->dispatch('user.registered', ['id' => 7]), 'eine Zustellung angelegt');
+        $id = (int) $db->get_var('SELECT id FROM cms_webhook_deliveries');
+        $webhooks->deliver($id);
+        $endpointId = (int) $db->get_var('SELECT id FROM cms_webhook_endpoints');
+        T::same(0, (int) $db->get_var('SELECT is_active FROM cms_webhook_endpoints'), 'Empfänger abgeschaltet');
+        $row = $f->row('webhook.endpoint_disabled:' . $endpointId);
+        T::same(['webhook', 'warning', null], $row === null ? [] : [$row->source, $row->severity, $row->resolved_at], 'Alarm aus dem echten Abschalten');
+        T::same(['raised:webhook.endpoint_disabled:' . $endpointId], $f->notice->keys(), 'Admin-Hinweis zugestellt');
+        $webhooks->updateEndpoint($endpointId, 'Chat', 'https://hooks.example.org/in', ['user.registered'], false);
+        T::same(null, $f->row('webhook.endpoint_disabled:' . $endpointId)->resolved_at, 'von Hand deaktiviert: bleibt offen');
+        $webhooks->updateEndpoint($endpointId, 'Chat', 'https://hooks.example.org/in', ['user.registered'], true);
+        T::check($f->row('webhook.endpoint_disabled:' . $endpointId)->resolved_at !== null, 'wieder eingeschaltet: entwarnt');
+
+        $f->service->raise(new Alert('webhook.endpoint_disabled:' . $endpointId, 'webhook', 'warning', 'Webhook-Empfänger abgeschaltet', ''));
+        $f->service->raise(new Alert('webhook.endpoint_disabled:' . ($endpointId + 100), 'webhook', 'warning', 'Webhook-Empfänger abgeschaltet', ''));
+        T::same(false, $webhooks->deleteEndpoint($endpointId + 100), 'unbekannter Empfänger: nichts gelöscht');
+        T::same(null, $f->row('webhook.endpoint_disabled:' . ($endpointId + 100))->resolved_at, 'und nichts entwarnt');
+        T::same(true, $webhooks->deleteEndpoint($endpointId), 'gelöscht');
+        T::check($f->row('webhook.endpoint_disabled:' . $endpointId)->resolved_at !== null, 'gelöschter Empfänger: entwarnt');
+    } finally {
+        $instance->setValue(null, null);
+    }
+});
+
+T::run('Sicherheits-Scan über den AlertService', static function (): void {
+    $f = new AlertFixture(alertDatabase(), ['monitor_email_notifications_enabled' => '1', 'security_email_notifications_enabled' => '1', 'monitor_alert_email' => 'ops@example.org']);
+    $scanner = (new ReflectionClass(SecurityAlertService::class))->newInstanceWithoutConstructor();
+    $audit = [];
+    $auditor = static function (string $action, string $description, array $metadata, string $severity) use (&$audit): void {
+        $audit[] = [$action, $metadata, $severity];
+    };
+    $config = ['enabled' => true, 'pipeline_enabled' => true, 'recipient' => 'ops@example.org', 'bruteforce_threshold' => 15, 'antispam_threshold' => 10, 'firewall_threshold' => 10, 'window_minutes' => 60];
+    $snapshot = static fn (int $brute, int $spam, int $fw): array => [
+        'window_minutes' => 60,
+        'bruteforce' => ['count' => $brute, 'samples' => [['ip' => '203.0.113.0', 'hits' => $brute, 'last_event' => '2026-12-07 09:59:00']]],
+        'antispam' => ['count' => $spam, 'reason_counts' => ['honeypot' => $spam], 'samples' => [['ip' => '198.51.100.0', 'reason' => 'honeypot', 'source' => 'comments', 'path' => '/kontakt', 'last_event' => '2026-12-07 09:58:00']]],
+        'firewall' => ['count' => $fw, 'samples' => [['ip' => '2001:db8::', 'action' => 'blocked', 'rule' => 'sqli#1', 'path' => '/wp-login.php', 'last_event' => '2026-12-07 09:57:00']]],
+    ];
+
+    $summary = $scanner->reportSnapshot($snapshot(30, 2, 10), $config, $f->service, $auditor);
+    T::same([true, ['bruteforce', 'firewall'], ['bruteforce', 'firewall'], [], []], [$summary['success'], $summary['alerts_triggered'], $summary['alerts_sent'], $summary['alerts_suppressed'], $summary['alerts_rejected']], 'Schwelle erreicht (auch genau gleich): gemeldet und zugestellt');
+    T::same('Security-Alarm ausgelöst.', $summary['message'], 'Meldung');
+    $row = $f->row('security.bruteforce');
+    T::same(['security', 'warning', 'Login-Brute-Force'], [$row->source, $row->severity, $row->title], 'security.<art>: Quelle, Schwere, Titel wie in der Übernahme');
+    T::same('{"count":30,"threshold":15,"window_minutes":60}', $row->context_json, 'Kontext: Treffer, Schwelle, Fenster');
+    T::check(str_starts_with($row->message, 'Login-Brute-Force: 30 Treffer in 60 Minuten (Schwelle 15).'), 'Text: Treffer, Fenster, Schwelle');
+    T::check(str_contains($f->row('security.firewall')->message, '- Beispiel · blocked · sqli#1 · /wp-login.php'), 'Text: Beispiele');
+    $texts = $row->message . $f->row('security.firewall')->message;
+    foreach (['203.0.113', '2001:db8'] as $ip) {
+        T::check(!str_contains($texts, $ip), 'keine (auch gekürzte) IP-Adresse: ' . $ip);
+    }
+    T::check(str_contains($row->message, '- eine Adresse · 30 Versuche · zuletzt 2026-12-07 09:59:00'), 'Brute-Force-Beispiel ohne Adresse');
+    T::check(!str_contains($texts, '[entfernt]'), 'nichts musste der Redactor entfernen');
+    T::same(null, $f->row('security.antispam'), 'unter der Schwelle: kein Alarm');
+    T::same([['security.alerts.sent', ['types' => ['bruteforce', 'firewall'], 'window_minutes' => 60], 'warning']], $audit, 'Audit-Alias security.alerts.sent');
+    T::same(['raised:security.bruteforce', 'raised:security.firewall'], $f->mail->keys(), 'Mail je Art');
+
+    $f->minutes(60);
+    $summary = $scanner->reportSnapshot($snapshot(40, 2, 11), $config, $f->service, $auditor);
+    T::same([[], ['bruteforce', 'firewall']], [$summary['alerts_sent'], $summary['alerts_suppressed']], 'nächster Scan im Cooldown (180 min): nur gezählt');
+    T::same('Schwellenwert überschritten; Meldung im Cooldown nur gezählt.', $summary['message'], 'Meldung im Cooldown');
+    T::same(1, count($audit), 'kein weiteres Audit');
+
+    $f->minutes(60);
+    $scanner->reportSnapshot($snapshot(3, 2, 11), $config, $f->service, $auditor);
+    T::check($f->row('security.bruteforce')->resolved_at !== null, 'Fenster ohne Überschreitung: entwarnt');
+    T::same(null, $f->row('security.firewall')->resolved_at, 'andere Art bleibt offen');
+    T::same(2, count($f->mail->deliveries), 'Entwarnung einer Warnung ohne Mail');
+    $f->minutes(30);
+    $summary = $scanner->reportSnapshot($snapshot(16, 2, 11), $config, $f->service, $auditor);
+    T::same(['bruteforce'], array_values(array_intersect($summary['alerts_suppressed'], ['bruteforce'])), 'neue Phase im Cooldown: Flatterschutz');
+    $f->minutes(61);
+    $summary = $scanner->reportSnapshot($snapshot(16, 2, 11), $config, $f->service, $auditor);
+    T::same(['bruteforce', 'firewall'], $summary['alerts_sent'], 'nach dem Cooldown wieder zugestellt');
+
+    $f->db->execute('ALTER TABLE cms_alert_state DROP COLUMN suppressed_count');
+    $summary = $scanner->reportSnapshot($snapshot(30, 2, 0), $config, $f->service, $auditor);
+    T::same([false, ['bruteforce'], 'Security-Alarm konnte nicht gemeldet werden.'], [$summary['success'], $summary['alerts_rejected'], $summary['message']], 'Fehler im AlertService: abgelehnt');
+    T::same(['security.alerts.send_failed', ['types' => ['bruteforce'], 'window_minutes' => 60], 'error'], end($audit), 'Audit-Alias security.alerts.send_failed');
+
+    $fresh = new AlertFixture(MariaDbTestDatabase::create('+00:00'));
+    $summary = $scanner->reportSnapshot($snapshot(30, 30, 30), $config, $fresh->service, $auditor);
+    T::same([false, [], 'Alarme sind erst nach dem Datenbank-Update verfügbar.'], [$summary['success'], $summary['alerts_triggered'], $summary['message']], 'ohne alert_state: nichts gemeldet');
 });
 
 T::finish();

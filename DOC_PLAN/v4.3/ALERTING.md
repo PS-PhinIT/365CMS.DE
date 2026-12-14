@@ -168,6 +168,15 @@ Für jede Quelle: Schlüssel, Schwere, Auslöser (Code-Stelle 4.2.0) und Entwarn
 | `system.test` | wie gewählt | `alerts:test`, Schaltfläche „Testalarm“ | sofort entwarnt |
 | `plugin:<slug>:<typ>` | Standard des Typs | angemeldeter Plugin-Alarmtyp (siehe unten) | wie vom Plugin gemeldet |
 
+Umsetzung W3.3: `Alerts/Sources/EventSources` hängt an den Hooks der Auslöser. Für die Entwarnungen kamen
+`cms_cron_hook_finished` (Hook, Anzahl gescheiterter Listener), `cms_update_core_checked` (nur frische Prüfungen, nicht aus
+dem Cache), `cms_update_install_failed`/`cms_update_installed`, `cms_schema_updated`, `cms_webhook_endpoint_enabled` und
+`cms_webhook_endpoint_deleted` hinzu; `cms_backup_created` übergibt den Typ. `update.critical` wird entwarnt, sobald eine
+frische Prüfung kein kritisches Update mehr meldet (auch wenn das Angebot nur nicht mehr als kritisch markiert ist). Ein
+Prüfsummenfehler beim Update zählt zu `update.failed`, eine belegte Installationssperre nicht. Vor dem Datenbank-Update auf
+v28 (`AlertService::available()` false) tun die Quellen nichts. Der Sicherheits-Scan läuft unabhängig vom Mail-Schalter
+und meldet über `SecurityAlertService::reportSnapshot()`; die Texte enthalten keine (auch keine gekürzten) IP-Adressen.
+
 Prüfer (`Sources/*Check.php`) laufen stündlich im Cron (`cms_cron_hourly`) und über `cli.php alerts:check`. Sie
 dürfen höchstens 2 s brauchen und nur zählende Abfragen ausführen.
 

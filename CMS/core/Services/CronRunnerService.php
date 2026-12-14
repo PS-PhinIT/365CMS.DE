@@ -586,6 +586,8 @@ final class CronRunnerService
             // 4.3.0 (W1.5): Anknüpfung für den Alarm `cron.callback_failed:<hook>`; nur Hook-Name und Klassenname.
             $this->notify('cms_cron_callback_failed', $hook, $e::class);
         });
+        // 4.3.0 (W3.3): Ende des Hooks mit Anzahl gescheiterter Listener; 0 entwarnt `cron.callback_failed:<hook>`.
+        $this->notify('cms_cron_hook_finished', $hook, $failed);
 
         return $failed;
     }

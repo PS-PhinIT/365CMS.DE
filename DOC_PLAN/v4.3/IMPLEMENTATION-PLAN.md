@@ -1,6 +1,6 @@
 # 365CMS 4.3: Umsetzungsplan
 
-> **Stand:** 2026-12-14 | **Reihenfolge:** W0 → W1 → (W2 ∥ W3 ∥ W5) → W4 | **Status:** in Umsetzung in PR #213 (W0, W1, W2, W3.0 bis W3.2 erledigt)
+> **Stand:** 2026-12-14 | **Reihenfolge:** W0 → W1 → (W2 ∥ W3 ∥ W5) → W4 | **Status:** in Umsetzung in PR #213 (W0, W1, W2, W3.0 bis W3.3 erledigt)
 
 Alle Arbeitspakete werden in PR #213 umgesetzt, je Paket mit Code, Tests und Doku (`DOC/`), und sind zusammen
 **Version 4.3.0** (ein Changelog-Abschnitt). Erst 4.3.1 und folgende sind Fehlerbehebungen zu 4.3.0
@@ -48,7 +48,7 @@ Cron-Verhalten unverändert bis auf die nachgezogenen Sperren.
 | W3.0 | Schema v28: `alert_state`, `capabilities_v28`, Integritätsvertrag, Übernahme `security_alerts.last_sent`; `core/Services/Alerts/AlertSchema.php`, Recht nur für `admin`, Aufbewahrungsregel `alert_state` und Kontolöschung mitgezogen; **erledigt 14.12.2026** | M | W0.3 |
 | W3.1 | `AlertService`, `Alert`, Entprellung, Budget, Rekursionsschutz, Hooks `cms_alert_raised`/`cms_alert_resolved`, Aufbewahrungsregel (mit W3.0); dazu `AlertOutcome`, `AlertDelivery`, `AlertChannel`, `AlertSettings`, Flatterschutz für neue Phasen unter `error`, stündliche Zusammenfassung im Cron; Suite `alerting`; **erledigt 14.12.2026** | L | W3.0, W1.4 |
 | W3.2 | Kanäle Mail (direkt/Warteschlange), Webhook (`alert.raised` registrieren), Admin-Hinweis; `Alerts/Channels/*`, `FeatureHooks/AlertHooks`; Bestätigen auch für entwarnte `error`/`critical`; **erledigt 14.12.2026** | M | W3.1 |
-| W3.3 | Quellen mit Ereignis: Cron, Sicherung, Offsite, Update, Schema, Webhook, Sicherheits-Scan (Umstellung `SecurityAlertService`) | M | W3.1, W1.5 |
+| W3.3 | Quellen mit Ereignis: Cron, Sicherung, Offsite, Update, Schema, Webhook, Sicherheits-Scan (Umstellung `SecurityAlertService`); `Alerts/Sources/EventSources`, neue Hooks für die Entwarnungen; **erledigt 14.12.2026** | M | W3.1, W1.5 |
 | W3.4 | Prüfer: `cron.stale`, `backup.stale`, `mail.queue_stale`, `mail.queue_poisoned`, `disk.low`; stündlich und `alerts:check` | M | W3.1 |
 | W3.5 | Admin *Monitoring → Alarme*: Einstellungen, offene Alarme, Bestätigen, Testalarm; Recht `manage_alerts` | M | W3.2 |
 | W3.6 | Konsolenbefehle `alerts:*` | S | W2.0, W3.1 |

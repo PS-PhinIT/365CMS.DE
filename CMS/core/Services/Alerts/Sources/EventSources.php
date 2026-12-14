@@ -1,0 +1,263 @@
+<?php
+declare(strict_types=1);
+
+namespace CMS\Services\Alerts\Sources;
+
+use CMS\Hooks;
+use CMS\Services\Alerts\Alert;
+use CMS\Services\Alerts\AlertService;
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+/**
+ * Quellen mit Ereignis (4.3.0, W3.3): verbinden die Hooks von Cron, Sicherung, Offsite, Update, Schema und Webhooks
+ * mit `AlertService::raise()` und `resolve()`.
+ *
+ * | Hook | Alarm | Entwarnung |
+ * |---|---|---|
+ * | `cms_cron_run_finished` (`task`, `success`) | `cron.failed:<task>` (error) | nächster erfolgreicher Lauf |
+ * | `cms_cron_callback_failed` (`hook`, Klasse) / `cms_cron_hook_finished` (`hook`, Anzahl) | `cron.callback_failed:<hook>` (warning) | Lauf des Hooks ohne Fehler |
+ * | `cms_backup_failed` (`typ`, Fehlercode) / `cms_backup_created` (Name, `typ`) | `backup.failed:<typ>` (error) | nächste Sicherung des Typs |
+ * | `cms_backup_offsite_failed` / `cms_backup_offsite_uploaded` | `offsite.failed` (error) | nächster Upload |
+ * | `cms_update_core_checked` (Ergebnis) | `update.critical` (critical) | kein kritisches Update mehr angeboten |
+ * | `cms_update_install_failed` (Aktion, Typ) / `cms_update_installed` (Typ, Name, Version) | `update.failed` (error) | nächste Installation |
+ * | `cms_schema_update_failed` (Klasse) / `cms_schema_updated` (von, nach) | `schema.failed` (critical) | erfolgreicher Lauf |
+ * | `cms_webhook_endpoint_disabled` (ID, Grund) / `cms_webhook_endpoint_enabled`, `cms_webhook_endpoint_deleted` (ID) | `webhook.endpoint_disabled:<id>` (warning) | Empfänger wieder aktiv oder gelöscht |
+ *
+ * Die Listener werfen nie. Fehlt `alert_state` noch (Datenbank-Update auf v28 steht aus), tun sie nichts.
+ */
+final class EventSources
+{
+    /** @var \Closure(): AlertService */
+    private readonly \Closure $service;
+
+    /** @param (\Closure(): AlertService)|null $service Standard: `AlertService::instance()` beim ersten Ereignis */
+    public function __construct(?\Closure $service = null)
+    {
+        $this->service = $service ?? static fn (): AlertService => AlertService::instance();
+    }
+
+    public static function register(?self $sources = null): void
+    {
+        $sources ??= new self();
+        Hooks::addAction('cms_cron_run_finished', $sources->cronRunFinished(...));
+        Hooks::addAction('cms_cron_callback_failed', $sources->cronCallbackFailed(...));
+        Hooks::addAction('cms_cron_hook_finished', $sources->cronHookFinished(...));
+        Hooks::addAction('cms_backup_failed', $sources->backupFailed(...));
+        Hooks::addAction('cms_backup_created', $sources->backupCreated(...));
+        Hooks::addAction('cms_backup_offsite_failed', $sources->offsiteFailed(...));
+        Hooks::addAction('cms_backup_offsite_uploaded', $sources->offsiteUploaded(...));
+        Hooks::addAction('cms_update_core_checked', $sources->coreUpdateChecked(...));
+        Hooks::addAction('cms_update_install_failed', $sources->updateInstallFailed(...));
+        Hooks::addAction('cms_update_installed', $sources->updateInstalled(...));
+        Hooks::addAction('cms_schema_update_failed', $sources->schemaUpdateFailed(...));
+        Hooks::addAction('cms_schema_updated', $sources->schemaUpdated(...));
+        Hooks::addAction('cms_webhook_endpoint_disabled', $sources->webhookEndpointDisabled(...));
+        Hooks::addAction('cms_webhook_endpoint_enabled', $sources->webhookEndpointBack(...));
+        Hooks::addAction('cms_webhook_endpoint_deleted', $sources->webhookEndpointBack(...));
+    }
+
+    public function cronRunFinished(mixed $task = '', mixed $success = false): void
+    {
+        $task = self::part($task, 'all');
+        if ($success === true) {
+            $this->resolve('cron.failed:' . $task, 'Der Cron-Lauf „' . $task . '“ ist wieder erfolgreich gelaufen.');
+
+            return;
+        }
+        $this->raise(new Alert(
+            'cron.failed:' . $task,
+            'cron',
+            'error',
+            'Cron-Lauf „' . $task . '“ fehlgeschlagen',
+            'Der Cron-Lauf „' . $task . '“ ist mit einem Fehler beendet worden. Details stehen im Log-Kanal „cron“ und unter Monitoring → Cron-Status.',
+            ['task' => $task]
+        ));
+    }
+
+    public function cronCallbackFailed(mixed $hook = '', mixed $exceptionClass = ''): void
+    {
+        $hook = self::part($hook, 'unknown');
+        $this->raise(new Alert(
+            'cron.callback_failed:' . $hook,
+            'cron',
+            'warning',
+            'Cron-Aufgabe in „' . $hook . '“ fehlgeschlagen',
+            'Ein Listener des Cron-Hooks „' . $hook . '“ hat eine Ausnahme geworfen; die übrigen Listener sind weitergelaufen. Details stehen im Log-Kanal „cron“.',
+            ['hook' => $hook, 'exception' => self::className($exceptionClass)]
+        ));
+    }
+
+    public function cronHookFinished(mixed $hook = '', mixed $failed = 0): void
+    {
+        if ((int) $failed === 0) {
+            $hook = self::part($hook, 'unknown');
+            $this->resolve('cron.callback_failed:' . $hook, 'Der Cron-Hook „' . $hook . '“ ist ohne Fehler gelaufen.');
+        }
+    }
+
+    public function backupFailed(mixed $type = '', mixed $errorCode = ''): void
+    {
+        $type = self::part($type, 'unknown');
+        $this->raise(new Alert(
+            'backup.failed:' . $type,
+            'backup',
+            'error',
+            'Sicherung „' . $type . '“ fehlgeschlagen',
+            'Die Sicherung vom Typ „' . $type . '“ ist gescheitert (Fehlercode ' . self::part($errorCode, 'failed') . '). Details stehen unter System → Backup und im Log-Kanal „backup“.',
+            ['type' => $type, 'error_code' => self::part($errorCode, 'failed')]
+        ));
+    }
+
+    /** Ohne Typ (Aufruf wie vor 4.3.0) ist der Schlüssel `backup.failed:` ungültig; `resolve()` tut dann nichts. */
+    public function backupCreated(mixed $backupName = '', mixed $type = ''): void
+    {
+        $type = self::part($type, '');
+        $this->resolve('backup.failed:' . $type, 'Die Sicherung vom Typ „' . $type . '“ ist wieder gelungen.');
+    }
+
+    public function offsiteFailed(mixed $backupName = '', mixed $error = ''): void
+    {
+        $this->raise(new Alert(
+            'offsite.failed',
+            'offsite',
+            'error',
+            'Offsite-Kopie fehlgeschlagen',
+            'Eine Sicherung konnte nicht an das Offsite-Ziel übertragen werden. Der tägliche Cron versucht es erneut; Details stehen unter System → Backup und im Log-Kanal „backup.offsite“.',
+            ['backup' => self::part($backupName, 'unknown')]
+        ));
+    }
+
+    public function offsiteUploaded(mixed $backupName = '', mixed $bytes = 0): void
+    {
+        $this->resolve('offsite.failed', 'Die Offsite-Kopie ist wieder gelungen.');
+    }
+
+    /** @param mixed $result Ergebnis von `UpdateService::checkCoreUpdates()` nach einer frischen Abfrage */
+    public function coreUpdateChecked(mixed $result = []): void
+    {
+        if (!is_array($result)) {
+            return;
+        }
+        if (empty($result['update_available']) || empty($result['critical'])) {
+            $this->resolve('update.critical', 'Es wird kein kritisches Core-Update mehr angeboten.');
+
+            return;
+        }
+        $latest = self::version($result['latest_version'] ?? '');
+        $current = self::version($result['current_version'] ?? '');
+        $this->raise(new Alert(
+            'update.critical',
+            'update',
+            'critical',
+            'Kritisches Core-Update ' . $latest . ' verfügbar',
+            'Für 365CMS ist ein als kritisch markiertes Update auf Version ' . $latest . ' verfügbar (installiert: ' . $current . '). Bitte zeitnah unter System → Updates installieren.',
+            ['latest_version' => $latest, 'current_version' => $current]
+        ));
+    }
+
+    public function updateInstallFailed(mixed $action = '', mixed $type = ''): void
+    {
+        $type = self::part($type, 'unknown');
+        $this->raise(new Alert(
+            'update.failed',
+            'update',
+            'error',
+            'Update-Installation fehlgeschlagen',
+            'Die Installation eines Updates (' . $type . ') ist gescheitert. Details stehen im Audit-Log (' . self::part($action, 'updates.install.failed') . ') und im Log-Kanal „updates.service“.',
+            ['type' => $type, 'action' => self::part($action, 'updates.install.failed')]
+        ));
+    }
+
+    public function updateInstalled(mixed $type = '', mixed $name = '', mixed $version = ''): void
+    {
+        $this->resolve('update.failed', 'Die nächste Update-Installation ist gelungen.');
+    }
+
+    public function schemaUpdateFailed(mixed $exceptionClass = ''): void
+    {
+        $this->raise(new Alert(
+            'schema.failed',
+            'schema',
+            'critical',
+            'Datenbank-Update fehlgeschlagen',
+            'Das Datenbank-Update ist gescheitert; die Installation läuft mit einem älteren Schema. Details stehen im Audit-Log (system.schema.update_failed). Das Update lässt sich unter System → Updates oder mit „php cli.php db:upgrade“ erneut starten.',
+            ['exception' => self::className($exceptionClass)]
+        ));
+    }
+
+    public function schemaUpdated(mixed $from = '', mixed $to = ''): void
+    {
+        $this->resolve('schema.failed', 'Das Datenbank-Update ist gelungen.');
+    }
+
+    public function webhookEndpointDisabled(mixed $id = 0, mixed $reason = ''): void
+    {
+        $id = (int) $id;
+        if ($id <= 0) {
+            return;
+        }
+        $this->raise(new Alert(
+            'webhook.endpoint_disabled:' . $id,
+            'webhook',
+            'warning',
+            'Webhook-Empfänger #' . $id . ' abgeschaltet',
+            'Der Webhook-Empfänger #' . $id . ' wurde nach wiederholten Fehlschlägen abgeschaltet; offene Zustellungen wurden aufgegeben. Unter System → Webhooks lässt er sich prüfen und wieder einschalten.',
+            ['endpoint_id' => $id, 'reason' => mb_substr(trim((string) (is_scalar($reason) ? $reason : '')), 0, 120)]
+        ));
+    }
+
+    public function webhookEndpointBack(mixed $id = 0): void
+    {
+        $id = (int) $id;
+        $this->resolve('webhook.endpoint_disabled:' . $id, 'Der Webhook-Empfänger #' . $id . ' ist wieder aktiv oder wurde entfernt.');
+    }
+
+    private function raise(Alert $alert): void
+    {
+        $service = $this->service();
+        $service?->raise($alert);
+    }
+
+    private function resolve(string $key, string $message): void
+    {
+        $service = $this->service();
+        $service?->resolve($key, $message);
+    }
+
+    private function service(): ?AlertService
+    {
+        try {
+            $service = ($this->service)();
+
+            return $service->available() ? $service : null;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /** Schlüsselteil: klein, nur `a-z0-9_.-`, höchstens 60 Zeichen. */
+    private static function part(mixed $value, string $fallback): string
+    {
+        $value = is_scalar($value) ? strtolower(trim((string) $value)) : '';
+        $value = trim((string) preg_replace('/[^a-z0-9_.-]+/', '_', $value), '_');
+
+        return $value !== '' ? substr($value, 0, 60) : $fallback;
+    }
+
+    private static function className(mixed $value): string
+    {
+        $value = is_string($value) ? $value : '';
+
+        return preg_match('/^[A-Za-z_][A-Za-z0-9_\\\\]{0,150}\z/', $value) === 1 ? $value : 'unknown';
+    }
+
+    private static function version(mixed $value): string
+    {
+        $value = is_scalar($value) ? trim((string) $value) : '';
+
+        return preg_match('/^v?\d+(?:\.\d+){0,3}(?:-[0-9A-Za-z.]{1,20})?\z/', $value) === 1 ? ltrim($value, 'v') : 'unbekannt';
+    }
+}

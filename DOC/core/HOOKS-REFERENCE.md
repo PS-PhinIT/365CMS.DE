@@ -4,7 +4,7 @@
 
 ## English (summary)
 
-`CMS\Hooks` (`CMS/core/Hooks.php`) is a WordPress-like action/filter registry. Callbacks are stored per tag and priority (lower runs first). WordPress-style wrappers (`add_action`, `do_action`, `add_filter`, `apply_filters`) live in `CMS/includes/functions/wordpress-compat.php`. `before_footer` and `body_end` fire at most once per request. This document lists the hooks fired by the core, the admin, the member area, the shipped theme and bundled plugins in 4.2.x, with their arguments. New in 4.2.0 are role lifecycle hooks, the complete `cms_community_*` event set, additional `user_role_changed` sources, retention and captcha filters, importer extension points, and isolated action callbacks via `doActionIsolated()`. Community lifecycle actions fire after commit and carry only IDs and status values, except that the `cms_community_spam_check` filter receives title and text. New in 4.3.0 are the operations hooks `cms_cron_callback_failed`, `cms_cron_run_finished`, `cms_backup_failed`, `cms_schema_update_failed` the filter `cms_cli_commands` for plugin console commands, and the alert hooks `cms_alert_raised` (after each delivered alert) and `cms_alert_resolved`.
+`CMS\Hooks` (`CMS/core/Hooks.php`) is a WordPress-like action/filter registry. Callbacks are stored per tag and priority (lower runs first). WordPress-style wrappers (`add_action`, `do_action`, `add_filter`, `apply_filters`) live in `CMS/includes/functions/wordpress-compat.php`. `before_footer` and `body_end` fire at most once per request. This document lists the hooks fired by the core, the admin, the member area, the shipped theme and bundled plugins in 4.2.x, with their arguments. New in 4.2.0 are role lifecycle hooks, the complete `cms_community_*` event set, additional `user_role_changed` sources, retention and captcha filters, importer extension points, and isolated action callbacks via `doActionIsolated()`. Community lifecycle actions fire after commit and carry only IDs and status values, except that the `cms_community_spam_check` filter receives title and text. New in 4.3.0 are the operations hooks `cms_cron_callback_failed`, `cms_cron_hook_finished`, `cms_cron_run_finished`, `cms_backup_failed`, `cms_schema_update_failed`, `cms_schema_updated`, `cms_update_core_checked`, `cms_update_install_failed`, `cms_update_installed`, `cms_webhook_endpoint_enabled`, `cms_webhook_endpoint_deleted` (they feed the alerts, `Alerts\Sources\EventSources`), the second argument `$type` of `cms_backup_created`, the filter `cms_cli_commands` for plugin console commands, and the alert hooks `cms_alert_raised` (after each delivered alert) and `cms_alert_resolved`.
 
 ## Deutsch
 
@@ -253,10 +253,15 @@ Vorgesehen, in 4.2.0 nicht ausgelöst (P2): Name, Konstante und Signatur stehen 
 | `cms_cron_hourly` | Action | –; jeder Listener läuft einzeln abgesichert: wirft einer, laufen die übrigen weiter, der Fehler steht im Log-Kanal `cron` und der Cron-Lauf gilt als fehlgeschlagen |
 | `cms_cron_daily` | Action | –; Fehlerbehandlung wie `cms_cron_hourly` |
 | `cms_cron_callback_failed` | Action | `string $hook, string $exceptionClass`; seit 4.3.0: ein Listener eines Cron-Hooks hat geworfen (ohne Meldungstext); ein werfender Listener dieses Hooks bricht den Cron-Lauf nicht ab |
+| `cms_cron_hook_finished` | Action | `string $hook, int $failed`; seit 4.3.0: ein Cron-Hook ist durchgelaufen, `$failed` = Anzahl geworfener Listener (0 entwarnt `cron.callback_failed:<hook>`) |
 | `cms_cron_run_finished` | Action | `string $task, bool $success`; seit 4.3.0: nach jedem Cron-Lauf, auch wenn der Status nicht gespeichert werden konnte |
-| `cms_backup_created` | Action | `string $backupName`; nach jedem erfolgreichen vollen oder Datenbank-Backup |
+| `cms_backup_created` | Action | `string $backupName, string $type` (`full` oder `database`; das zweite Argument seit 4.3.0); nach jedem erfolgreichen vollen oder Datenbank-Backup |
 | `cms_backup_failed` | Action | `string $type` (`full` oder `database`), `string $errorCode` (z. B. `lock_unavailable`, sonst `failed`); seit 4.3.0: Backup gescheitert; eine belegte Sperre zählt nicht |
 | `cms_schema_update_failed` | Action | `string $exceptionClass`; seit 4.3.0: Datenbank-Update gescheitert (Admin, `update.php`, Konsole) |
+| `cms_schema_updated` | Action | `string $fromSchema, string $toSchema`; seit 4.3.0: Datenbank-Update gelungen (alle Wege) |
+| `cms_update_core_checked` | Action | `array{current_version: string, latest_version: string, update_available: bool, critical: bool}`; seit 4.3.0: nach jeder frischen Prüfung auf Core-Updates (Marketplace oder GitHub), nicht für Ergebnisse aus dem Cache und nicht, wenn beide Quellen ausfallen |
+| `cms_update_install_failed` | Action | `string $action` (Audit-Aktion, z. B. `updates.install.failed`, `updates.install.integrity_mismatch`), `string $type` (`core`, `plugin`, `theme`); seit 4.3.0: Installation eines Updates gescheitert; eine belegte Installationssperre zählt nicht |
+| `cms_update_installed` | Action | `string $type, string $name, string $version`; seit 4.3.0: Update installiert |
 | `cms_backup_offsite_uploaded` | Action | `string $backupName, int $bytes`; Offsite-Kopie erfolgreich |
 | `cms_backup_offsite_failed` | Action | `string $backupName, string $error`; Offsite-Kopie fehlgeschlagen, Fehler ohne Zugangsdaten |
 | `cms_content_status_changed` | Action | `string $type, int $id, string $from, string $to, int $userId`; jeder Statuswechsel von Beiträgen/Seiten beim Speichern, in der Freigabe und in Sammelaktionen |
@@ -271,6 +276,8 @@ Vorgesehen, in 4.2.0 nicht ausgelöst (P2): Name, Konstante und Signatur stehen 
 | `cms_invoice_created` | Action | `int $invoiceId, string $type, int $orderId, int $userId`; nach dem Erstellen einer Rechnung (`invoice`) bzw. Storno-Rechnung (`cancellation`), PDF liegt vor |
 | `cms_user_deleted` | Action | `int $userId`; nach dem endgültigen Löschen eines Kontos (`UserService::deleteUser(…, true)`), z. B. Sperrvermerk für Rechnungen |
 | `cms_webhook_endpoint_disabled` | Action | `int $endpointId, string $reason`; Empfänger automatisch deaktiviert (410 oder 20 Fehlschläge) |
+| `cms_webhook_endpoint_enabled` | Action | `int $endpointId`; seit 4.3.0: Empfänger beim Speichern (wieder) eingeschaltet |
+| `cms_webhook_endpoint_deleted` | Action | `int $endpointId`; seit 4.3.0: Empfänger gelöscht |
 | `cms_cron_feeds` / `cms_cron_<name>` | Action | keine (über `cron.php --task=…`) |
 | `cms_cli_commands` | Filter | `array<string, Command> $commands` (beginnt leer), `array<string, Command> $core` (vorhandene Befehle, nur zum Lesen); seit 4.3.0: Konsolenbefehle `<namensraum>:<aktion>` aus Plugins. Core-Namensräume, ungültige Namen und Werte ohne `CMS\Cli\Command` werden verworfen ([CLI.md](CLI.md#erweiterung-durch-plugins)) |
 | `cms_importer_content_reset` | Action | – | Plugin `cms-importer`: nach erfolgreicher globaler Bereinigung, nachdem Beiträge/Seiten und abhängige Daten sowie Cache und Sitemaps behandelt wurden. Keine Argumente; Verbraucherfehler brechen den bereits abgeschlossenen Reset nicht ab. |
@@ -284,6 +291,8 @@ Vorgesehen, in 4.2.0 nicht ausgelöst (P2): Name, Konstante und Signatur stehen 
 | `cms_alert_resolved` | Action | `string $key`; nachdem ein offener Alarm entwarnt wurde |
 
 Beide Hooks laufen einzeln abgesichert: ein werfender Callback stoppt die übrigen nicht (Log-Kanal `alerts`). Ein `raise()`, `resolve()` oder `flushSuppressed()` aus diesen Hooks (oder aus einem Kanal) wird verworfen.
+
+Die Core-Quellen hängen an den Betriebs-Hooks oben (`Alerts\Sources\EventSources`, registriert über `FeatureHooks\AlertHooks`): `cms_cron_run_finished`, `cms_cron_callback_failed`/`cms_cron_hook_finished`, `cms_backup_failed`/`cms_backup_created`, `cms_backup_offsite_failed`/`cms_backup_offsite_uploaded`, `cms_update_core_checked`, `cms_update_install_failed`/`cms_update_installed`, `cms_schema_update_failed`/`cms_schema_updated` und `cms_webhook_endpoint_disabled`/`cms_webhook_endpoint_enabled`/`cms_webhook_endpoint_deleted`. Schlüssel und Schwere je Quelle: [MONITORING.md](../admin/system-settings/MONITORING.md#quellen).
 
 ### Beispiele
 
