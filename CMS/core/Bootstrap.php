@@ -945,6 +945,10 @@ class Bootstrap
         Hooks::addAction('cms_cron_hourly', static function (): void {
             Services\IndexingService::getInstance()->runScheduledIndexNowFlush();
         }, 45);
+        // 4.3.0 (W3.1): Zusammenfassungen unterdrückter Alarm-Wiederholungen nach Ablauf des Cooldowns.
+        Hooks::addAction('cms_cron_hourly', static function (): void {
+            Services\Alerts\AlertService::instance()->flushSuppressed();
+        }, 60);
         // FUN-410-53: Geplante Beiträge, die seit dem letzten Lauf live gingen, gehören in die Sitemap – ohne
         // Speicher-Hook verwarf bisher nur der Tages-Cron das gespeicherte Bundle.
         Hooks::addAction('cms_cron_hourly', static function (): void {

@@ -64,7 +64,9 @@ zum Absturz bringen; `raise()` fängt alle eigenen Fehler.
    `occurrences + 1`, Schwere auf das Maximum der offenen Phase; war der Alarm entwarnt, beginnt eine neue Phase
    (`first_raised_at = jetzt`, `resolved_at = NULL`, `acknowledged_at = NULL`, `suppressed_count = 0`).
 3. Zustellen, wenn **eine** Bedingung gilt: neue Phase; Schwere gestiegen; `last_sent_at` älter als der Cooldown
-   der Schwere. Sonst `suppressed_count + 1` und Ende.
+   der Schwere. Sonst `suppressed_count + 1` und Ende. Umgesetzt (W3.1) mit Flatterschutz: Eine neue Phase mit
+   `warning`/`info` innerhalb des Cooldowns der letzten Zustellung wird nur gezählt, ab `error` geht sie sofort hinaus.
+   Damit gilt auch der aus 4.2 übernommene Cooldown der Sicherheitsmails (entwarnte Zeilen aus `capabilities_v28`).
 4. Globales Budget prüfen: höchstens `alerts.max_mails_per_hour` (Standard 20) Alarm-Mails je Stunde. Darüber
    werden Mails unterdrückt und gezählt; Webhook und Admin-Hinweis laufen weiter.
 5. Kanäle in fester Reihenfolge: Admin-Hinweis, Webhook, Mail. Fehler eines Kanals stoppen die anderen nicht.
@@ -73,7 +75,15 @@ zum Absturz bringen; `raise()` fängt alle eigenen Fehler.
 
 Gleichzeitige Läufe (Cron und Admin) können denselben Alarm melden; der Datenbankschritt 2 entscheidet über die
 Zustellung, indem nur der Lauf zustellt, dessen `UPDATE … WHERE last_sent_at IS NULL OR last_sent_at < ?` eine Zeile
-ändert.
+ändert. Umgesetzt (W3.1) ohne Transaktion: Wege, die sofort zustellen (neue Zeile, neue Phase ab `error`, gestiegene
+Schwere), setzen `last_sent_at` im selben Statement, das über sie entscheidet (`INSERT IGNORE`, `UPDATE … WHERE
+resolved_at IS NOT NULL`, `UPDATE … WHERE FIELD(severity, …) < ?`); alle übrigen gehen über das bedingte `UPDATE`.
+
+Umsetzung W3.1 (`CMS/core/Services/Alerts/`): `AlertOutcome` ist ein Enum (`Delivered`, `Suppressed`, `Rejected`),
+Kanäle implementieren `AlertChannel` (`name()`, `wants()`, `deliver()`) und erhalten ein `AlertDelivery` (Art
+`raised`/`resolved`, Phase, Anzahl, unterdrückte Wiederholungen). Quelle zusätzlich `payment` (W5.3). Das Mail-Budget
+zählt atomar in `settings` (`alerts.mail_budget`, Wert `Y-m-d H|n` in UTC), über dem Budget `alerts.mail_budget_dropped`.
+Schlüssel und Plugin-Quellen werden mit `\z` geprüft (ein abschließender Zeilenumbruch gilt nicht).
 
 ## Schweregrade, Cooldown, Schwellen
 

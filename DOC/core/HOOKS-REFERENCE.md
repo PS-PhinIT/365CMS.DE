@@ -4,7 +4,7 @@
 
 ## English (summary)
 
-`CMS\Hooks` (`CMS/core/Hooks.php`) is a WordPress-like action/filter registry. Callbacks are stored per tag and priority (lower runs first). WordPress-style wrappers (`add_action`, `do_action`, `add_filter`, `apply_filters`) live in `CMS/includes/functions/wordpress-compat.php`. `before_footer` and `body_end` fire at most once per request. This document lists the hooks fired by the core, the admin, the member area, the shipped theme and bundled plugins in 4.2.x, with their arguments. New in 4.2.0 are role lifecycle hooks, the complete `cms_community_*` event set, additional `user_role_changed` sources, retention and captcha filters, importer extension points, and isolated action callbacks via `doActionIsolated()`. Community lifecycle actions fire after commit and carry only IDs and status values, except that the `cms_community_spam_check` filter receives title and text. New in 4.3.0 are the operations hooks `cms_cron_callback_failed`, `cms_cron_run_finished`, `cms_backup_failed`, `cms_schema_update_failed` and the filter `cms_cli_commands` for plugin console commands.
+`CMS\Hooks` (`CMS/core/Hooks.php`) is a WordPress-like action/filter registry. Callbacks are stored per tag and priority (lower runs first). WordPress-style wrappers (`add_action`, `do_action`, `add_filter`, `apply_filters`) live in `CMS/includes/functions/wordpress-compat.php`. `before_footer` and `body_end` fire at most once per request. This document lists the hooks fired by the core, the admin, the member area, the shipped theme and bundled plugins in 4.2.x, with their arguments. New in 4.2.0 are role lifecycle hooks, the complete `cms_community_*` event set, additional `user_role_changed` sources, retention and captcha filters, importer extension points, and isolated action callbacks via `doActionIsolated()`. Community lifecycle actions fire after commit and carry only IDs and status values, except that the `cms_community_spam_check` filter receives title and text. New in 4.3.0 are the operations hooks `cms_cron_callback_failed`, `cms_cron_run_finished`, `cms_backup_failed`, `cms_schema_update_failed` the filter `cms_cli_commands` for plugin console commands, and the alert hooks `cms_alert_raised` (after each delivered alert) and `cms_alert_resolved`.
 
 ## Deutsch
 
@@ -275,6 +275,15 @@ Vorgesehen, in 4.2.0 nicht ausgelöst (P2): Name, Konstante und Signatur stehen 
 | `cms_cli_commands` | Filter | `array<string, Command> $commands` (beginnt leer), `array<string, Command> $core` (vorhandene Befehle, nur zum Lesen); seit 4.3.0: Konsolenbefehle `<namensraum>:<aktion>` aus Plugins. Core-Namensräume, ungültige Namen und Werte ohne `CMS\Cli\Command` werden verworfen ([CLI.md](CLI.md#erweiterung-durch-plugins)) |
 | `cms_importer_content_reset` | Action | – | Plugin `cms-importer`: nach erfolgreicher globaler Bereinigung, nachdem Beiträge/Seiten und abhängige Daten sowie Cache und Sitemaps behandelt wurden. Keine Argumente; Verbraucherfehler brechen den bereits abgeschlossenen Reset nicht ab. |
 | `cms_importer_image_budget_seconds` | Filter | `float $seconds` | Plugin `cms-importer`: Zeitbudget des Bildlade-Schritts je Importlauf, Standard `120.0`. Der Wert wird als `float` ausgewertet; `0` oder ein negativer Wert deaktiviert die Zeitbudget-Prüfung. Er läuft je Prüfung gegen die seit Beginn vergangene Zeit; getrennt davon gilt je Remote-Bild ein Timeout von 10 Sekunden. |
+
+### Alarme (seit 4.3.0)
+
+| Hook | Typ | Argumente |
+|---|---|---|
+| `cms_alert_raised` | Action | `CMS\Services\Alerts\Alert $alert, AlertOutcome $outcome`; nach jeder Zustellung eines Alarms (auch der stündlichen Zusammenfassung), nicht für unterdrückte Wiederholungen. Titel, Text und Kontext sind bereits redigiert; `$alert->severity` ist die Schwere der offenen Phase. Für Chat-Dienste und eigene Kanäle |
+| `cms_alert_resolved` | Action | `string $key`; nachdem ein offener Alarm entwarnt wurde |
+
+Beide Hooks laufen einzeln abgesichert: ein werfender Callback stoppt die übrigen nicht (Log-Kanal `alerts`). Ein `raise()`, `resolve()` oder `flushSuppressed()` aus diesen Hooks (oder aus einem Kanal) wird verworfen.
 
 ### Beispiele
 

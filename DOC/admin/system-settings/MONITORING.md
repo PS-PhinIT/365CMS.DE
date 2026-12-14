@@ -5,7 +5,7 @@
 
 ## English (summary)
 
-The monitoring pages are tiles in the category *Monitore*: on the **Website-Zustand** tile page in the *Classic* sidebar profile and on **Berichte** in *Structured* ([../ADMIN-MENU.md](../ADMIN-MENU.md)). They are rendered by `CMS/admin/system-monitor-page.php` with `CMS/admin/modules/system/SystemInfoModule.php` (views in `CMS/admin/views/system/`). Trend data is collected hourly by `MonitoringTrendService`; security alerts by `SecurityAlertService`. Scheduled work runs through `CMS/cron.php` → `CronRunnerService` with the tasks `all`, `mail-queue`, `hourly`, `daily`, `feeds` (and generic `cms_cron_*` hooks). Web cron requires the token shown under *Mail → Queue*.
+The monitoring pages are tiles in the category *Monitore*: on the **Website-Zustand** tile page in the *Classic* sidebar profile and on **Berichte** in *Structured* ([../ADMIN-MENU.md](../ADMIN-MENU.md)). They are rendered by `CMS/admin/system-monitor-page.php` with `CMS/admin/modules/system/SystemInfoModule.php` (views in `CMS/admin/views/system/`). Trend data is collected hourly by `MonitoringTrendService`; security alerts by `SecurityAlertService`. Scheduled work runs through `CMS/cron.php` → `CronRunnerService` with the tasks `all`, `mail-queue`, `hourly`, `daily`, `feeds` (and generic `cms_cron_*` hooks). Web cron requires the token shown under *Mail → Queue*. Since 4.3.0 the central `AlertService` keeps one state row per alert key in `alert_state` (UTC), debounces repeats with a cooldown per severity (30/60/240/1440 min, `security.*` keeps `security_alert_cooldown_minutes`), caps alert mails at `alerts.max_mails_per_hour` (20) and sends an hourly summary of suppressed repeats.
 
 ## Deutsch
 
@@ -38,6 +38,27 @@ The monitoring pages are tiles in the category *Monitore*: on the **Website-Zust
 | `security_alert_cooldown_minutes` | 180 | Mindestabstand zwischen gleichen Alarmen |
 
 Die Sicherheitsalarm-Mail nennt Anzahl, Schwelle und bis zu fünf Beispiele je Typ mit gekürzter IP-Adresse (IPv4 `203.0.113.0`, IPv6 die ersten 48 Bit, `2001:db8:85a3::`; zentral über `TrackingService::anonymizeIp()`), Grund bzw. Regel und Pfad ohne Query-String; keine Tokens, Formulardaten oder Konten.
+
+### Alarmierung (seit 4.3.0)
+
+Der `AlertService` (`CMS/core/Services/Alerts/`) ist der gemeinsame Weg für Alarme aus Cron, Sicherung, Update, Datenbank-Update, Mail-Warteschlange, Sicherheits-Scan und Plugins. Die Quellen und Kanäle (Admin-Hinweis, Webhook, Mail) werden im Lauf von 4.3.0 angeschlossen; die Seite *Monitoring → Alarme* ersetzt dann die E-Mail-Benachrichtigungen.
+
+- **Schlüssel:** Jeder Alarm hat einen festen Schlüssel wie `cron.failed:daily` oder `backup.failed:full`; gleiche Ursache, gleicher Schlüssel. `alert_state` hält je Schlüssel die laufende Phase: zuerst und zuletzt ausgelöst, Anzahl, letzte Zustellung, unterdrückte Wiederholungen, Bestätigung und Entwarnung (alle Zeiten in UTC).
+- **Zustellung:** Der erste Alarm einer Phase wird zugestellt. Wiederholungen im Cooldown der Schwere werden nur gezählt; steigt die Schwere (`warning` → `error`), geht der Alarm sofort hinaus. Nach Ablauf des Cooldowns stellt der stündliche Cron eine Zusammenfassung zu („n× seit letzter Meldung“).
+- **Entwarnung und neue Phase:** Meldet die Quelle das Ende, ist der Alarm entwarnt; nach einer Zustellung mit `error` oder `critical` geht eine Entwarnungsmail hinaus (abschaltbar über `alerts.send_resolved`). Tritt der Zustand wieder auf, beginnt eine neue Phase. Ab `error` wird sie sofort zugestellt; eine neue Phase mit `warning` oder `info` innerhalb des Cooldowns der letzten Zustellung wird nur gezählt, damit ein flatternder Zustand nicht jede Stunde mailt.
+- **Mail-Budget:** Höchstens `alerts.max_mails_per_hour` Alarm-Mails je Stunde (UTC), auch für Entwarnungen. Darüber werden Mails gezählt (`alerts.mail_budget_dropped`) und im Log-Kanal `alerts` vermerkt; Admin-Hinweis und Webhook laufen weiter.
+- **Datenschutz:** Titel, Text und Kontext durchlaufen vor dem Speichern den Redactor. Zugangsdaten, Token, Schlüssel, Cookies, Sitzungen, E-Mail- und IP-Adressen werden durch `[entfernt]` ersetzt; Ausnahmen erscheinen nur mit Klassennamen und Fehlercode.
+- **Aufbewahrung:** Entwarnte Alarme werden nach 90 Tagen gelöscht (Regel „Entwarnte Alarme“ unter *Datenaufbewahrung*), offene bleiben.
+
+| Einstellung (`settings`) | Standard | Bedeutung |
+|---|---|---|
+| `alerts.cooldown_minutes.critical` / `.error` / `.warning` / `.info` | 30 / 60 / 240 / 1440 | Cooldown je Schwere in Minuten (5 bis 10 080) |
+| `security_alert_cooldown_minutes` | 180 | Cooldown der Schlüssel `security.*` (15 bis 10 080, wie bisher) |
+| `alerts.mail_min_severity` / `alerts.webhook_min_severity` | `warning` | Mindestschwere je Kanal |
+| `alerts.max_mails_per_hour` | 20 | Mail-Budget je Stunde (1 bis 500) |
+| `alerts.send_resolved` | `1` | Entwarnungsmail nach zugestellten `error`/`critical` |
+
+Bestätigen und Ändern erfordern das Recht `manage_alerts` ([RBAC.md](../users-groups/RBAC.md#alarm-recht-manage_alerts-seit-430)). Hooks für Plugins: `cms_alert_raised` und `cms_alert_resolved` ([HOOKS-REFERENCE.md](../../core/HOOKS-REFERENCE.md#alarme-seit-430)).
 
 ### Cron
 

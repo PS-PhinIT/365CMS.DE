@@ -1,0 +1,612 @@
+<?php
+declare(strict_types=1);
+
+namespace CMS\Services\Alerts;
+
+use CMS\AuditLogger;
+use CMS\Database;
+use CMS\Hooks;
+use CMS\Logger;
+use CMS\Ops\Redactor;
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+/**
+ * Zentrale Alarmierung (4.3.0, W3.1; V43-02, V43-04): Zustand je Schlüssel in `alert_state`, Entprellung über
+ * Cooldowns, globales Mail-Budget, Kanäle in fester Reihenfolge und Hooks für Plugins.
+ *
+ * Ablauf von `raise()`:
+ * 1. Prüfen und normalisieren (Schlüssel, Quelle, Schwere, Längen); Titel, Text und Kontext durch den `Redactor`.
+ * 2. `alert_state` schreiben: neue Zeile oder neue Phase (war entwarnt) oder Wiederholung der offenen Phase
+ *    (`occurrences + 1`, Schwere steigt nur).
+ * 3. Zustellen, wenn die Schwere gestiegen ist, eine neue Phase mit `error`/`critical` beginnt oder die letzte
+ *    Zustellung älter als der Cooldown ist. Eine neue Phase mit `warning`/`info` innerhalb des Cooldowns der letzten
+ *    Zustellung wird nur gezählt (Flatterschutz; so gilt auch der aus 4.2 übernommene Cooldown der Sicherheitsmails).
+ *    Gleichzeitige Läufe entscheiden über ein bedingtes `UPDATE`: nur der Lauf, der die Zeile ändert, stellt zu.
+ * 4. Kanäle in der Reihenfolge der Liste (Admin-Hinweis, Webhook, Mail); Mails zählen gegen
+ *    `alerts.max_mails_per_hour`. Fehler eines Kanals stoppen die anderen nicht.
+ * 5. `last_channels` setzen, Hook `cms_alert_raised` (`Alert`, `AlertOutcome`), Audit `alerts.raised`.
+ *
+ * `raise()` wirft nie: ungültige Alarme, verschachtelte Aufrufe (ein Hook ruft `raise()`) und interne Fehler enden
+ * mit `AlertOutcome::Rejected` und einem Eintrag im Log-Kanal `alerts`. Alle Zeiten in UTC.
+ */
+final class AlertService
+{
+    public const SEVERITIES = ['info', 'warning', 'error', 'critical'];
+    public const SOURCES = ['cron', 'backup', 'offsite', 'update', 'schema', 'mail_queue', 'security', 'webhook', 'system', 'payment'];
+    public const KEY_PATTERN = '/^[a-z][a-z0-9_]*\.[a-z0-9_]+(?::[a-z0-9_.-]{1,60})?\z/';
+    public const PLUGIN_SOURCE_PATTERN = '/^plugin:[a-z0-9][a-z0-9_-]{0,32}\z/';
+    public const MAX_KEY_LENGTH = 120;
+    public const MAX_TITLE_LENGTH = 150;
+    public const MAX_MESSAGE_LENGTH = 2000;
+    public const MAX_CONTEXT_KEYS = 20;
+    public const MAX_CONTEXT_STRING = 200;
+    public const MAIL_CHANNEL = 'mail';
+    public const MAIL_BUDGET_OPTION = 'alerts.mail_budget';
+    public const MAIL_DROPPED_OPTION = 'alerts.mail_budget_dropped';
+    public const HOOK_RAISED = 'cms_alert_raised';
+    public const HOOK_RESOLVED = 'cms_alert_resolved';
+
+    /** Schlüsselteile, deren Werte im Kontext immer entfernt werden (zusätzlich zum `Redactor`). */
+    private const REDACTED_KEY_PARTS = [
+        'password', 'pass', 'secret', 'token', 'key', 'authorization', 'cookie', 'session', 'dsn', 'smtp', 'iban',
+        'email', 'mail', 'ip', 'user_agent', 'useragent',
+    ];
+
+    private static ?self $instance = null;
+
+    /** Tiefe laufender `raise()`/`resolve()`-Aufrufe über alle Instanzen (Rekursionsschutz für Hooks und Kanäle). */
+    private static int $depth = 0;
+
+    private readonly string $table;
+    private readonly \Closure $clock;
+    private readonly \Closure $audit;
+
+    /**
+     * @param list<AlertChannel> $channels
+     * @param (\Closure(): int)|null $clock Unix-Zeit (Tests)
+     * @param (\Closure(string, string, array<string, mixed>, string): void)|null $audit Aktion, Text, Metadaten, Schwere
+     */
+    public function __construct(
+        private readonly Database $db,
+        private readonly AlertSettings $settings,
+        private readonly array $channels = [],
+        ?\Closure $clock = null,
+        ?\Closure $audit = null,
+    ) {
+        $this->table = $db->getPrefix() . AlertSchema::TABLE;
+        $this->clock = $clock ?? static fn (): int => time();
+        $this->audit = $audit ?? static function (string $action, string $description, array $metadata, string $severity): void {
+            AuditLogger::instance()->log(AuditLogger::CAT_SYSTEM, $action, $description, 'alert', null, $metadata, $severity);
+        };
+    }
+
+    public static function instance(): self
+    {
+        if (self::$instance === null) {
+            $db = Database::instance();
+            self::$instance = new self($db, new AlertSettings($db), self::defaultChannels());
+        }
+
+        return self::$instance;
+    }
+
+    /**
+     * Kanäle des Cores in fester Reihenfolge (Admin-Hinweis, Webhook, Mail); die Kanäle selbst kommen mit W3.2.
+     *
+     * @return list<AlertChannel>
+     */
+    public static function defaultChannels(): array
+    {
+        return [];
+    }
+
+    public static function severityRank(string $severity): int
+    {
+        $rank = array_search($severity, self::SEVERITIES, true);
+
+        return $rank === false ? -1 : (int) $rank;
+    }
+
+    /** Meldet einen Zustand. Wirft nie. */
+    public function raise(Alert $alert): AlertOutcome
+    {
+        if (self::$depth > 0) {
+            $this->log('warning', 'Verschachtelter Alarm verworfen (raise() aus einem Alarm-Hook oder Kanal).', ['key' => self::safeKey($alert->key)]);
+
+            return AlertOutcome::Rejected;
+        }
+        self::$depth++;
+        try {
+            $normalized = $this->normalize($alert);
+            if (is_string($normalized)) {
+                $this->log('warning', 'Alarm abgelehnt: {reason}', ['reason' => $normalized, 'key' => self::safeKey($alert->key)]);
+
+                return AlertOutcome::Rejected;
+            }
+
+            return $this->record($normalized);
+        } catch (\Throwable $e) {
+            $this->log('error', 'Alarm konnte nicht verarbeitet werden ({exception}).', ['exception' => $e::class, 'key' => self::safeKey($alert->key)]);
+
+            return AlertOutcome::Rejected;
+        } finally {
+            self::$depth--;
+        }
+    }
+
+    /** Entwarnung. Zustellung „behoben“ nur nach einer Zustellung in dieser Phase, ab `error` und mit `alerts.send_resolved`. */
+    public function resolve(string $key, string $message = ''): void
+    {
+        if (self::$depth > 0 || !self::validKey($key)) {
+            return;
+        }
+        self::$depth++;
+        try {
+            $row = $this->row($key);
+            if ($row === null || $row->resolved_at !== null) {
+                return;
+            }
+            $now = $this->now();
+            $statement = $this->db->execute("UPDATE {$this->table} SET resolved_at = ? WHERE alert_key = ? AND resolved_at IS NULL", [$now, $key]);
+            if ($statement->rowCount() !== 1) {
+                return;
+            }
+
+            $alert = self::alertFromRow($row);
+            $sentInPhase = $row->last_sent_at !== null && (string) $row->last_sent_at >= (string) $row->first_raised_at;
+            if ($sentInPhase && self::severityRank($alert->severity) >= 2 && $this->settings->sendResolved()) {
+                $resolvedMessage = mb_substr(Redactor::redactText(self::oneParagraph($message)), 0, self::MAX_MESSAGE_LENGTH);
+                $this->dispatch(new AlertDelivery(AlertDelivery::RESOLVED, $alert, (string) $row->first_raised_at, (int) $row->occurrences, 0, $resolvedMessage));
+            }
+
+            Hooks::doActionIsolated(self::HOOK_RESOLVED, $this->hookErrorHandler(self::HOOK_RESOLVED), $key);
+        } catch (\Throwable $e) {
+            $this->log('error', 'Entwarnung fehlgeschlagen ({exception}).', ['exception' => $e::class, 'key' => self::safeKey($key)]);
+        } finally {
+            self::$depth--;
+        }
+    }
+
+    /** Bestätigt einen offenen, noch unbestätigten Alarm; true, wenn dieser Aufruf ihn bestätigt hat. */
+    public function acknowledge(string $key, ?int $userId): bool
+    {
+        if (!self::validKey($key)) {
+            return false;
+        }
+        try {
+            $statement = $this->db->execute(
+                "UPDATE {$this->table} SET acknowledged_at = ?, acknowledged_by = ?
+                 WHERE alert_key = ? AND resolved_at IS NULL AND acknowledged_at IS NULL",
+                [$this->now(), $userId !== null && $userId > 0 ? $userId : null, $key]
+            );
+            if ($statement->rowCount() !== 1) {
+                return false;
+            }
+            $this->audit('alerts.acknowledged', 'Alarm bestätigt: ' . $key, ['alert_key' => $key], 'info');
+
+            return true;
+        } catch (\Throwable $e) {
+            $this->log('error', 'Bestätigung fehlgeschlagen ({exception}).', ['exception' => $e::class, 'key' => self::safeKey($key)]);
+
+            return false;
+        }
+    }
+
+    /**
+     * Stündlich: stellt für offene Alarme mit unterdrückten Wiederholungen nach Ablauf des Cooldowns eine
+     * Zusammenfassung zu („n× seit letzter Meldung“).
+     *
+     * @return int Anzahl zugestellter Zusammenfassungen
+     */
+    public function flushSuppressed(int $limit = 200): int
+    {
+        if (self::$depth > 0) {
+            return 0;
+        }
+        self::$depth++;
+        $delivered = 0;
+        try {
+            $rows = $this->db->get_results(
+                "SELECT * FROM {$this->table} WHERE resolved_at IS NULL AND suppressed_count > 0
+                 ORDER BY last_raised_at ASC LIMIT " . max(1, min(1000, $limit))
+            );
+            foreach ($rows as $row) {
+                $alert = self::alertFromRow($row);
+                $threshold = $this->threshold($alert);
+                $claim = $this->db->execute(
+                    "UPDATE {$this->table} SET last_sent_at = ?, suppressed_count = 0
+                     WHERE alert_key = ? AND resolved_at IS NULL AND suppressed_count > 0
+                       AND (last_sent_at IS NULL OR last_sent_at < ?)",
+                    [$this->now(), $alert->key, $threshold]
+                );
+                if ($claim->rowCount() !== 1) {
+                    continue;
+                }
+                $delivery = new AlertDelivery(AlertDelivery::RAISED, $alert, (string) $row->first_raised_at, (int) $row->occurrences, (int) $row->suppressed_count);
+                $this->finish($delivery, $this->dispatch($delivery));
+                $delivered++;
+            }
+        } catch (\Throwable $e) {
+            $this->log('error', 'Zusammenfassungen fehlgeschlagen ({exception}).', ['exception' => $e::class]);
+        } finally {
+            self::$depth--;
+        }
+
+        return $delivered;
+    }
+
+    /**
+     * Offene (nicht entwarnte) Alarme, zuletzt ausgelöste zuerst.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function openAlerts(int $limit = 50): array
+    {
+        try {
+            $rows = $this->db->get_results(
+                "SELECT * FROM {$this->table} WHERE resolved_at IS NULL ORDER BY last_raised_at DESC, alert_key ASC LIMIT " . max(1, min(500, $limit))
+            );
+        } catch (\Throwable) {
+            return [];
+        }
+        $alerts = [];
+        foreach ($rows as $row) {
+            $entry = (array) $row;
+            $context = json_decode((string) ($entry['context_json'] ?? ''), true);
+            $entry['context'] = is_array($context) ? $context : [];
+            unset($entry['context_json']);
+            foreach (['occurrences', 'suppressed_count'] as $int) {
+                $entry[$int] = (int) $entry[$int];
+            }
+            $entry['acknowledged_by'] = $entry['acknowledged_by'] !== null ? (int) $entry['acknowledged_by'] : null;
+            $alerts[] = $entry;
+        }
+
+        return $alerts;
+    }
+
+    /** Prüft einen Schlüssel nach `KEY_PATTERN` und Länge (`\z`: ein abschließender Zeilenumbruch gilt nicht). */
+    public static function validKey(string $key): bool
+    {
+        return strlen($key) <= self::MAX_KEY_LENGTH && preg_match(self::KEY_PATTERN, $key) === 1;
+    }
+
+    public static function validSource(string $source): bool
+    {
+        return in_array($source, self::SOURCES, true) || preg_match(self::PLUGIN_SOURCE_PATTERN, $source) === 1;
+    }
+
+    /**
+     * Normalisierter und redigierter Alarm oder der Ablehnungsgrund.
+     */
+    private function normalize(Alert $alert): Alert|string
+    {
+        if (!self::validKey($alert->key)) {
+            return 'invalid_key';
+        }
+        if (!self::validSource($alert->source)) {
+            return 'invalid_source';
+        }
+        if (!in_array($alert->severity, self::SEVERITIES, true)) {
+            return 'invalid_severity';
+        }
+        $title = trim((string) preg_replace('/\s+/u', ' ', $alert->title));
+        if ($title === '' || mb_strlen($title) > self::MAX_TITLE_LENGTH) {
+            return $title === '' ? 'empty_title' : 'title_too_long';
+        }
+        $message = self::oneParagraph($alert->message);
+        if (mb_strlen($message) > self::MAX_MESSAGE_LENGTH) {
+            return 'message_too_long';
+        }
+
+        return new Alert(
+            $alert->key,
+            $alert->source,
+            $alert->severity,
+            Redactor::redactText($title),
+            Redactor::redactText($message),
+            self::normalizeContext($alert->context)
+        );
+    }
+
+    private function record(Alert $alert): AlertOutcome
+    {
+        $now = $this->now();
+        $rank = self::severityRank($alert->severity);
+        $context = $alert->context === [] ? null : json_encode($alert->context, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+        // Jeder Weg, der sofort zustellt, beansprucht die Zustellung im selben Statement, das ihn entscheidet; sonst
+        // könnte ein paralleler Lauf mit dem bedingten Anspruch unten dazwischenkommen.
+        $claimed = false;
+        $suppressedSinceLast = 0;
+
+        $before = $this->row($alert->key);
+        if ($before === null) {
+            $inserted = $this->db->execute(
+                "INSERT IGNORE INTO {$this->table} (alert_key, source, severity, title, message, context_json,
+                    first_raised_at, last_raised_at, last_sent_at, occurrences, suppressed_count)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0)",
+                [$alert->key, $alert->source, $alert->severity, $alert->title, $alert->message, $context, $now, $now, $now]
+            );
+            $claimed = $inserted->rowCount() === 1;
+            $before = $claimed ? null : $this->row($alert->key);
+        }
+
+        if (!$claimed && $before !== null) {
+            $newPhase = false;
+            if ($before->resolved_at !== null) {
+                // War entwarnt: neue Phase. Nur der Lauf, der resolved_at zurücksetzt, beginnt sie; ab `error` stellt
+                // er sofort zu, darunter gilt der Cooldown der letzten Zustellung (Flatterschutz).
+                $sentAt = $rank >= 2 ? ', last_sent_at = ?' : '';
+                $reopened = $this->db->execute(
+                    "UPDATE {$this->table} SET source = ?, severity = ?, title = ?, message = ?, context_json = ?,
+                        first_raised_at = ?, last_raised_at = ?, occurrences = 1, suppressed_count = 0,
+                        acknowledged_at = NULL, acknowledged_by = NULL, resolved_at = NULL{$sentAt}
+                     WHERE alert_key = ? AND resolved_at IS NOT NULL",
+                    array_merge(
+                        [$alert->source, $alert->severity, $alert->title, $alert->message, $context, $now, $now],
+                        $rank >= 2 ? [$now] : [],
+                        [$alert->key]
+                    )
+                );
+                $newPhase = $reopened->rowCount() === 1;
+                $claimed = $newPhase && $rank >= 2;
+            }
+            if (!$newPhase) {
+                // Offene Phase: die Schwere steigt nur; der Lauf, der sie anhebt, stellt sofort zu.
+                $claimed = $this->db->execute(
+                    "UPDATE {$this->table} SET severity = ?, last_sent_at = ?, suppressed_count = 0
+                     WHERE alert_key = ? AND resolved_at IS NULL AND FIELD(severity, 'info', 'warning', 'error', 'critical') < ?",
+                    [$alert->severity, $now, $alert->key, $rank + 1]
+                )->rowCount() === 1;
+                $suppressedSinceLast = $claimed ? (int) $before->suppressed_count : 0;
+                $this->db->execute(
+                    "UPDATE {$this->table} SET source = ?, title = ?, message = ?, context_json = ?, last_raised_at = ?,
+                        occurrences = occurrences + 1
+                     WHERE alert_key = ?",
+                    [$alert->source, $alert->title, $alert->message, $context, $now, $alert->key]
+                );
+            }
+        }
+
+        $row = $this->row($alert->key);
+        if ($row === null) {
+            throw new \RuntimeException('alert_state-Zeile fehlt nach dem Schreiben.');
+        }
+        // Die gespeicherte Schwere kann höher sein als die gemeldete (Maximum der offenen Phase).
+        $current = new Alert($alert->key, $alert->source, (string) $row->severity, $alert->title, $alert->message, $alert->context);
+
+        if (!$claimed) {
+            $suppressedSinceLast = (int) $row->suppressed_count;
+            $claim = $this->db->execute(
+                "UPDATE {$this->table} SET last_sent_at = ?, suppressed_count = 0
+                 WHERE alert_key = ? AND (last_sent_at IS NULL OR last_sent_at < ?)",
+                [$now, $alert->key, $this->threshold($current)]
+            );
+            if ($claim->rowCount() !== 1) {
+                $this->db->execute("UPDATE {$this->table} SET suppressed_count = suppressed_count + 1 WHERE alert_key = ?", [$alert->key]);
+
+                return AlertOutcome::Suppressed;
+            }
+        }
+
+        $delivery = new AlertDelivery(AlertDelivery::RAISED, $current, (string) $row->first_raised_at, (int) $row->occurrences, $suppressedSinceLast);
+        $this->finish($delivery, $this->dispatch($delivery));
+
+        return AlertOutcome::Delivered;
+    }
+
+    /**
+     * Gibt die Zustellung an alle Kanäle, die sie wollen.
+     *
+     * @return list<string> Kanäle, die erfolgreich zugestellt haben
+     */
+    private function dispatch(AlertDelivery $delivery): array
+    {
+        $succeeded = [];
+        foreach ($this->channels as $channel) {
+            $name = 'unbekannt';
+            try {
+                $name = $channel->name();
+                if (!$channel->wants($delivery, $this->settings)) {
+                    continue;
+                }
+                if ($name === self::MAIL_CHANNEL && !$this->consumeMailBudget()) {
+                    $this->log('warning', 'Alarm-Mail über dem Stundenbudget unterdrückt.', ['key' => $delivery->alert->key]);
+                    continue;
+                }
+                if ($channel->deliver($delivery)) {
+                    $succeeded[] = $name;
+                } else {
+                    $this->log('warning', 'Alarm-Kanal {channel} hat nicht zugestellt.', ['channel' => $name, 'key' => $delivery->alert->key]);
+                }
+            } catch (\Throwable $e) {
+                $this->log('error', 'Alarm-Kanal {channel} ist gescheitert ({exception}).', ['channel' => $name, 'exception' => $e::class, 'key' => $delivery->alert->key]);
+            }
+        }
+
+        return $succeeded;
+    }
+
+    /** @param list<string> $channels */
+    private function finish(AlertDelivery $delivery, array $channels): void
+    {
+        $alert = $delivery->alert;
+        $this->db->execute(
+            "UPDATE {$this->table} SET last_channels = ? WHERE alert_key = ?",
+            [$channels === [] ? null : substr(implode(',', $channels), 0, 60), $alert->key]
+        );
+        Hooks::doActionIsolated(self::HOOK_RAISED, $this->hookErrorHandler(self::HOOK_RAISED), $alert, AlertOutcome::Delivered);
+        $this->audit(
+            'alerts.raised',
+            'Alarm zugestellt: ' . $alert->title,
+            [
+                'alert_key' => $alert->key,
+                'alert_source' => $alert->source,
+                'alert_severity' => $alert->severity,
+                'channels' => $channels,
+                'suppressed_since_last' => $delivery->suppressedSinceLast,
+            ],
+            self::severityRank($alert->severity) >= 2 ? 'warning' : 'info'
+        );
+    }
+
+    /**
+     * Verbraucht eine Mail aus dem Budget der laufenden Stunde (UTC); über dem Budget zählt `alerts.mail_budget_dropped`.
+     */
+    private function consumeMailBudget(): bool
+    {
+        $hour = gmdate('Y-m-d H', ($this->clock)());
+        if ($this->bumpHourCounter(self::MAIL_BUDGET_OPTION, $hour, $this->settings->maxMailsPerHour())) {
+            return true;
+        }
+        $this->bumpHourCounter(self::MAIL_DROPPED_OPTION, $hour, null);
+
+        return false;
+    }
+
+    /**
+     * Zähler „Stunde|Anzahl“ in `settings` atomar erhöhen; false, wenn `$limit` in dieser Stunde erreicht ist.
+     */
+    private function bumpHourCounter(string $option, string $hour, ?int $limit): bool
+    {
+        $settings = $this->db->getPrefix() . 'settings';
+        $this->db->execute("INSERT IGNORE INTO {$settings} (option_name, option_value, autoload) VALUES (?, '', 0)", [$option]);
+        $statement = $this->db->execute(
+            "UPDATE {$settings}
+                SET option_value = CASE WHEN LEFT(option_value, 13) = ?
+                    THEN CONCAT(?, '|', CAST(SUBSTRING(option_value, 15) AS UNSIGNED) + 1)
+                    ELSE CONCAT(?, '|1') END
+              WHERE option_name = ? AND (LEFT(option_value, 13) <> ? OR CAST(SUBSTRING(option_value, 15) AS UNSIGNED) < ?)",
+            [$hour, $hour, $hour, $option, $hour, $limit ?? PHP_INT_MAX]
+        );
+
+        return $statement->rowCount() === 1;
+    }
+
+    private function threshold(Alert $alert): string
+    {
+        return gmdate('Y-m-d H:i:s', ($this->clock)() - 60 * $this->settings->cooldownMinutes($alert->severity, $alert->key));
+    }
+
+    private function row(string $key): ?object
+    {
+        return $this->db->get_row("SELECT * FROM {$this->table} WHERE alert_key = ?", [$key]);
+    }
+
+    private function now(): string
+    {
+        return gmdate('Y-m-d H:i:s', ($this->clock)());
+    }
+
+    private static function alertFromRow(object $row): Alert
+    {
+        $context = json_decode((string) ($row->context_json ?? ''), true);
+
+        return new Alert(
+            (string) $row->alert_key,
+            (string) $row->source,
+            (string) $row->severity,
+            (string) $row->title,
+            (string) ($row->message ?? ''),
+            is_array($context) ? $context : []
+        );
+    }
+
+    /**
+     * Skalare und Listen davon, höchstens 20 Schlüssel, Tiefe 2, Zeichenketten bis 200 Zeichen; sensible Schlüssel
+     * und Werte ersetzt, Objekte (auch Ausnahmen) als Klassenname.
+     *
+     * @param array<mixed> $context
+     * @return array<string, mixed>
+     */
+    private static function normalizeContext(array $context, int $depth = 1): array
+    {
+        $normalized = [];
+        foreach ($context as $key => $value) {
+            if (count($normalized) >= self::MAX_CONTEXT_KEYS) {
+                break;
+            }
+            $name = (string) $key;
+            if (is_string($key) && self::redactedContextKey($key)) {
+                $normalized[$name] = Redactor::REMOVED;
+                continue;
+            }
+            if (is_array($value)) {
+                if ($depth >= 2) {
+                    continue;
+                }
+                $normalized[$name] = self::normalizeContext($value, $depth + 1);
+                continue;
+            }
+            $normalized[$name] = match (true) {
+                is_string($value) => mb_substr(Redactor::redactText($value), 0, self::MAX_CONTEXT_STRING),
+                is_int($value), is_float($value), is_bool($value), $value === null => $value,
+                is_object($value) => $value::class,
+                default => get_debug_type($value),
+            };
+        }
+
+        return $normalized;
+    }
+
+    private static function redactedContextKey(string $key): bool
+    {
+        if (Redactor::isRedactedKey($key)) {
+            return true;
+        }
+        $normalized = strtolower(preg_replace('/([a-z0-9])([A-Z])/', '$1_$2', $key) ?? $key);
+        $parts = array_filter(explode('_', trim(preg_replace('/[^a-z0-9]+/', '_', $normalized) ?? $normalized, '_')));
+        $joined = implode('_', $parts);
+        foreach (self::REDACTED_KEY_PARTS as $part) {
+            if (in_array($part, $parts, true) || str_ends_with($joined, $part) || (str_contains($part, '_') && str_contains($joined, $part))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** Klartext ohne Steuerzeichen (Zeilenumbrüche bleiben), getrimmt. */
+    private static function oneParagraph(string $text): string
+    {
+        $text = str_replace(["\r\n", "\r"], "\n", $text);
+
+        return trim((string) preg_replace('/[\x00-\x08\x0B-\x1F\x7F]/u', '', $text));
+    }
+
+    private static function safeKey(string $key): string
+    {
+        return self::validKey($key) ? $key : '[ungültig]';
+    }
+
+    /** @return \Closure(\Throwable, callable): void */
+    private function hookErrorHandler(string $hook): \Closure
+    {
+        return function (\Throwable $e) use ($hook): void {
+            $this->log('warning', 'Callback an {hook} ist gescheitert ({exception}).', ['hook' => $hook, 'exception' => $e::class]);
+        };
+    }
+
+    /** @param array<string, mixed> $metadata */
+    private function audit(string $action, string $description, array $metadata, string $severity): void
+    {
+        try {
+            ($this->audit)($action, $description, $metadata, $severity);
+        } catch (\Throwable) {
+            // Audit darf die Alarmierung nicht stoppen.
+        }
+    }
+
+    /** @param array<string, mixed> $context */
+    private function log(string $level, string $message, array $context = []): void
+    {
+        try {
+            Logger::instance()->withChannel('alerts')->log($level, $message, $context);
+        } catch (\Throwable) {
+            // Protokollierung darf die Quelle nie zum Absturz bringen.
+        }
+    }
+}

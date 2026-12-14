@@ -1,0 +1,119 @@
+<?php
+declare(strict_types=1);
+
+namespace CMS\Services\Alerts;
+
+use CMS\Database;
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+/**
+ * Einstellungen der Alarmierung (4.3.0, W3.1), gelesen aus `settings` mit einer Abfrage je Instanz.
+ *
+ * | Schlüssel | Standard | Grenzen |
+ * |---|---|---|
+ * | `alerts.cooldown_minutes.<schwere>` | 30 / 60 / 240 / 1440 | 5 bis 10 080 |
+ * | `alerts.mail_min_severity`, `alerts.webhook_min_severity` | `warning` | eine der Schweren |
+ * | `alerts.max_mails_per_hour` | 20 | 1 bis 500 |
+ * | `alerts.send_resolved` | `1` | `0`/`1` |
+ * | `security_alert_cooldown_minutes` | 180 | 15 bis 10 080; Cooldown der Schlüssel `security.*` (wie 4.2) |
+ *
+ * Fehlt die Tabelle oder ist ein Wert ungültig, gilt der Standard.
+ */
+final class AlertSettings
+{
+    public const COOLDOWN_DEFAULTS = ['critical' => 30, 'error' => 60, 'warning' => 240, 'info' => 1440];
+    public const DEFAULT_MIN_SEVERITY = 'warning';
+    public const DEFAULT_MAX_MAILS_PER_HOUR = 20;
+    public const SECURITY_COOLDOWN_DEFAULT = 180;
+
+    /** Weitere Einstellungen außerhalb von `alerts.*`, die die Alarmierung liest. */
+    private const EXTRA_OPTIONS = [
+        'security_alert_cooldown_minutes',
+        'monitor_alert_email',
+        'monitor_email_notifications_enabled',
+        'security_email_notifications_enabled',
+    ];
+
+    /** @var array<string, string>|null */
+    private ?array $values = null;
+
+    /** @param array<string, string>|null $values feste Werte (Tests); null = aus `settings` lesen */
+    public function __construct(private readonly ?Database $db = null, ?array $values = null)
+    {
+        $this->values = $values;
+    }
+
+    public function raw(string $option, string $default = ''): string
+    {
+        return $this->all()[$option] ?? $default;
+    }
+
+    /** Cooldown einer Schwere in Minuten; Schlüssel `security.*` nutzen `security_alert_cooldown_minutes`. */
+    public function cooldownMinutes(string $severity, string $key = ''): int
+    {
+        if (str_starts_with($key, 'security.')) {
+            return self::clampInt($this->raw('security_alert_cooldown_minutes'), self::SECURITY_COOLDOWN_DEFAULT, 15, 10080);
+        }
+        $default = self::COOLDOWN_DEFAULTS[$severity] ?? self::COOLDOWN_DEFAULTS['warning'];
+
+        return self::clampInt($this->raw('alerts.cooldown_minutes.' . $severity), $default, 5, 10080);
+    }
+
+    /** Mindestschwere eines Kanals (`mail`, `webhook`). */
+    public function minSeverity(string $channel): string
+    {
+        $value = strtolower(trim($this->raw('alerts.' . $channel . '_min_severity')));
+
+        return in_array($value, AlertService::SEVERITIES, true) ? $value : self::DEFAULT_MIN_SEVERITY;
+    }
+
+    public function maxMailsPerHour(): int
+    {
+        return self::clampInt($this->raw('alerts.max_mails_per_hour'), self::DEFAULT_MAX_MAILS_PER_HOUR, 1, 500);
+    }
+
+    public function sendResolved(): bool
+    {
+        return trim($this->raw('alerts.send_resolved', '1')) !== '0';
+    }
+
+    /** @return array<string, string> */
+    private function all(): array
+    {
+        if ($this->values !== null) {
+            return $this->values;
+        }
+        $this->values = [];
+        if ($this->db === null) {
+            return $this->values;
+        }
+        try {
+            $placeholders = implode(', ', array_fill(0, count(self::EXTRA_OPTIONS), '?'));
+            $rows = $this->db->get_results(
+                "SELECT option_name, option_value FROM {$this->db->getPrefix()}settings
+                 WHERE option_name LIKE 'alerts.%' OR option_name IN ({$placeholders})",
+                self::EXTRA_OPTIONS
+            );
+            foreach ($rows as $row) {
+                $this->values[(string) $row->option_name] = (string) ($row->option_value ?? '');
+            }
+        } catch (\Throwable) {
+            // Tabelle fehlt oder ist nicht lesbar: Standardwerte.
+        }
+
+        return $this->values;
+    }
+
+    private static function clampInt(string $value, int $default, int $min, int $max): int
+    {
+        $value = trim($value);
+        if ($value === '' || preg_match('/^\d{1,7}$/', $value) !== 1) {
+            return $default;
+        }
+
+        return max($min, min($max, (int) $value));
+    }
+}
