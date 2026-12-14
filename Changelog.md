@@ -6,9 +6,9 @@ Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzu
 
 ## [Unreleased]
 
-## [4.3.0] - 2026-12-13
+## [4.3.0] - 2026-12-14
 
-Erstes Arbeitspaket der Reihe 4.3 (Betriebssperren). Das Datenbankschema bleibt auf v27.
+Schwerpunkt Betrieb: gemeinsame Sperren für Hintergrundaufgaben, eine zentrale Konsole und Alarme. Diese Version ist noch in Arbeit; der Abschnitt wächst mit jedem Arbeitspaket, das Datum ist das des Merges. Fehlerbehebungen zu 4.3.0 folgen ab 4.3.1.
 
 ### Hinzugefügt
 - Betrieb: Gemeinsame, benannte Sperre für Hintergrundaufgaben. Jede Sperre ist eine Datei unter `cache/locks/<name>.lock` und gilt, solange der Prozess lebt, der sie hält. Bricht ein Lauf ab oder wird der Prozess beendet, ist die Sperre sofort wieder frei; liegen gebliebene Sperren gibt es nicht mehr. Die Datei zeigt, welche Quelle die Sperre hält, mit Prozess, Host und Startzeit.

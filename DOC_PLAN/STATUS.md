@@ -30,13 +30,17 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 
 - [x] Spezifikation von Konsole, Alarmen, Betriebsvertrag, Schema v28, Sicherheit, Tests und Umsetzungsplan
   ([v4.3/README.md](v4.3/README.md), 07.12.2026).
-- [ ] Entscheidungen D43-01 bis D43-06 und D43-08 bis D43-10 freigeben ([v4.3/DECISIONS.md](v4.3/DECISIONS.md)).
+- [x] Entscheidungen D43-01 bis D43-06 und D43-08 bis D43-10 freigeben, dazu D43-11 bis D43-14
+  ([v4.3/DECISIONS.md](v4.3/DECISIONS.md), 14.12.2026). Alles in PR #213 ist 4.3.0; ab 4.3.1 Fehlerbehebungen.
+- [ ] Übernommene 4.2-Reste in 4.3.0: WXR-Import in Schritten, LDAP-Anmeldung, Zahlungs-Hinweise, Webhook-Ziel,
+  PDF-Umbruch, `community:recount` (Welle W5).
 - [ ] Zentrale CLI `CMS/cli.php` mit sicher freigegebenen Unterbefehlen.
 - [ ] Echtzeit-Alerting: Webhook-Ereignis `alert.raised`, Hook `cms_alert_raised`.
-- [ ] Gemeinsame Sperren, Vorprüfung und Laufergebnisse für Konsole, Cron und Admin.
+- [ ] Gemeinsame Sperren, Vorprüfung und Laufergebnisse für Konsole, Cron und Admin (Sperren und Cron umgestellt, 13.12.2026).
 - [ ] Automatisierte Tests, Dokumentation und Release-Nachweise für alle Punkte.
 - [x] Gate-Punkte aus der 4.2.x-Linie geschlossen ([v4.3/CARRYOVER-4.2X.md](v4.3/CARRYOVER-4.2X.md), 10.12.2026);
-  offen bleibt nur der Ed25519-Schlüssel des Betreibers für 42X-06 (4.2.21 bis 4.2.24 bewusst unsigniert, Entscheidung 13.12.2026).
+  offen bleibt nur der Ed25519-Schlüssel des Betreibers für 42X-06 (4.2.21 bis 4.2.24 bewusst unsigniert, Entscheidung 13.12.2026;
+  4.3.0 ebenfalls unsigniert, Entscheidung 14.12.2026).
 
 ### Inhaltsplattform
 

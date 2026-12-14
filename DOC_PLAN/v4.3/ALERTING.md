@@ -149,10 +149,21 @@ Für jede Quelle: Schlüssel, Schwere, Auslöser (Code-Stelle 4.2.0) und Entwarn
 | `security.bruteforce`, `security.antispam`, `security.firewall` | warning | `SecurityAlertService::runScheduledScan()` (Schwellen bleiben dort) | Fenster ohne Überschreitung |
 | `webhook.endpoint_disabled:<id>` | warning | Hook `cms_webhook_endpoint_disabled` | Endpunkt wieder aktiv |
 | `disk.low` | error / critical | Prüfer: freier Speicher unter 2 GB (warning) bzw. 1 GB (critical) – dieselben Grenzen wie die Update-Vorprüfung | über der Grenze |
+| `payment.after_cancel:<bestellung>` | warning | Zahlung trifft nach Storno der Bestellung ein (`PaymentService`, Ereignis bisher nur `ignored`); dazu Admin-Hinweis, Erstattung manuell (D43-14) | Admin bestätigt |
 | `system.test` | wie gewählt | `alerts:test`, Schaltfläche „Testalarm“ | sofort entwarnt |
+| `plugin:<slug>:<typ>` | Standard des Typs | angemeldeter Plugin-Alarmtyp (siehe unten) | wie vom Plugin gemeldet |
 
 Prüfer (`Sources/*Check.php`) laufen stündlich im Cron (`cms_cron_hourly`) und über `cli.php alerts:check`. Sie
 dürfen höchstens 2 s brauchen und nur zählende Abfragen ausführen.
+
+### Plugin-Alarmtypen (beschlossen 14.12.2026, D43-09)
+
+Plugins melden ihre Alarmtypen über den Filter `cms_alert_types` an: Schlüssel (`plugin:<slug>:<typ>`), Bezeichnung,
+Standard-Schwere und optionale Schwellen (Name, Einheit, Standardwert, Grenzen). *Monitoring → Alarme* zeigt sie in
+einem eigenen Abschnitt je Plugin mit Ein/Aus, Schwere und Schwellen wie die Core-Quellen; die Werte liegen in
+`settings` unter `alerts.plugin.<slug>.<typ>.*`. `AlertService::raise()` lehnt Plugin-Schlüssel ab, die nicht
+angemeldet oder abgeschaltet sind, und liefert dem Plugin die eingestellten Schwellen über `AlertService::threshold()`.
+Ein deaktiviertes Plugin verschwindet aus der Oberfläche; seine offenen Alarme werden entwarnt.
 
 ## Übergang von `SecurityAlertService`
 

@@ -1,24 +1,25 @@
 # 365CMS 4.3: Umsetzungsplan
 
-> **Stand:** 2026-12-13 | **Reihenfolge:** W0 → W1 → (W2 ∥ W3) → W4 | **Status:** in Umsetzung (W1.1 erledigt), Freigabe W0.1 offen
+> **Stand:** 2026-12-14 | **Reihenfolge:** W0 → W1 → (W2 ∥ W3 ∥ W5) → W4 | **Status:** in Umsetzung in PR #213 (W0 und W1.1 erledigt)
 
-Jedes Arbeitspaket ist ein eigener Pull Request mit Code, Tests, Doku (`DOC/`) und einer eigenen Unterversion im Changelog:
-W1.1 ist 4.3.0, die folgenden Pakete zählen in der Reihenfolge ihres Merges weiter (4.3.1, 4.3.2, …).
+Alle Arbeitspakete werden in PR #213 umgesetzt, je Paket mit Code, Tests und Doku (`DOC/`), und sind zusammen
+**Version 4.3.0** (ein Changelog-Abschnitt). Erst 4.3.1 und folgende sind Fehlerbehebungen zu 4.3.0
+([D43-11](DECISIONS.md#d43-11--versionierung)).
 Größen: **S** bis 1 Tag, **M** 2–3 Tage, **L** 4–5 Tage (eine Person, inklusive Tests und Doku).
 
 ## W0 · Freigabe
 
 | Paket | Inhalt | Ergebnis |
 |---|---|---|
-| W0.1 | [DECISIONS.md](DECISIONS.md) D43-01 bis D43-06, D43-08 bis D43-10 freigeben | Status „beschlossen“ je Zeile |
-| W0.2 | Gate-Punkte aus [CARRYOVER-4.2X.md](CARRYOVER-4.2X.md) einplanen (4.2.x-Linie) | Zuordnung zu Patch-Versionen |
+| W0.1 | [DECISIONS.md](DECISIONS.md) D43-01 bis D43-06, D43-08 bis D43-10 freigeben | erledigt 14.12.2026: alle beschlossen, dazu D43-11 bis D43-14 |
+| W0.2 | Gate-Punkte aus [CARRYOVER-4.2X.md](CARRYOVER-4.2X.md) einplanen (4.2.x-Linie) | erledigt 13.12.2026: alle Gate-Punkte geschlossen |
 | W0.3 | 42X-03: MariaDB-Lauf in der CI | erledigt 07.12.2026: CI-Job mit MariaDB 10.11 grün |
 
 ## W1 · Betriebsvertrag (V43-03, V43-05)
 
 | Paket | Inhalt | Dateien | Größe | Abhängig |
 |---|---|---|---|---|
-| W1.1 | `JobLock`, Sperrverzeichnis, Übergang alter Sperrdateien; **erledigt 13.12.2026 (4.3.0)** | `core/Ops/JobLock.php`, `core/Ops/JobLockException.php`, `CronRunnerService` (der PSR-4-Autoloader findet `CMS\Ops` ohne Änderung) | M | W0 |
+| W1.1 | `JobLock`, Sperrverzeichnis, Übergang alter Sperrdateien; **erledigt 13.12.2026** | `core/Ops/JobLock.php`, `core/Ops/JobLockException.php`, `CronRunnerService` (der PSR-4-Autoloader findet `CMS\Ops` ohne Änderung) | M | W0 |
 | W1.2 | Sperren nachziehen: Admin-Warteschlange, `DatabaseUpdateRunner`, `BackupService`, `DataRetentionService`, `UpdateService` | `MailSettingsModule.php`, `DatabaseUpdateRunner.php`, `BackupService.php`, `DataRetentionService.php`, `UpdateService.php` | M | W1.1 |
 | W1.3 | `Preflight` mit Profilen; Update-Prüfungen aus `UpdatesModule` verschieben | `core/Ops/Preflight.php`, `admin/modules/system/UpdatesModule.php` | M | W1.1 |
 | W1.4 | `RunResult`, `OpsContext`, `Redactor`; Audit-Metadaten `source` | `core/Ops/*.php`, `AuditLogger.php` (nur Metadaten-Zusammenführung) | M | – |
@@ -35,7 +36,7 @@ Cron-Verhalten unverändert bis auf die nachgezogenen Sperren.
 | W2.1 | `status`, `check`, `diagnose`, `maintenance:*`, `cache:*`, `cron:*`, `queue:*` | M | W2.0, W1.1–W1.3 |
 | W2.2 | `schema:*`, `update:check`, `update:preflight`, `backup:create/list/verify/offsite-retry`; `update.php` als Alias | M | W2.0, W1.2, W1.3 |
 | W2.3 | `search:reindex`, `sitemap:regenerate`, `webhooks:deliver`, `retention:run`, `user:*` | M | W2.0 |
-| W2.4 | `backup:restore` (nur wenn D43-08 so beschlossen) | M | W2.2 |
+| W2.4 | `backup:restore` (beschlossen, D43-08) | M | W2.2 |
 | W2.5 | Filter `cms_cli_commands`, Plugin-Befehle, Beispiel in der Plugin-Doku | S | W2.0 |
 
 **Gate W2:** Konsolen-Fälle grün; `cron.php` und `update.php` verhalten sich für bestehende Aufrufe wie 4.2.0.
@@ -51,9 +52,23 @@ Cron-Verhalten unverändert bis auf die nachgezogenen Sperren.
 | W3.4 | Prüfer: `cron.stale`, `backup.stale`, `mail.queue_stale`, `mail.queue_poisoned`, `disk.low`; stündlich und `alerts:check` | M | W3.1 |
 | W3.5 | Admin *Monitoring → Alarme*: Einstellungen, offene Alarme, Bestätigen, Testalarm; Recht `manage_alerts` | M | W3.2 |
 | W3.6 | Konsolenbefehle `alerts:*` | S | W2.0, W3.1 |
+| W3.7 | Plugin-Alarmtypen: Plugins melden eigene Typen an (Schlüssel, Bezeichnung, Standard-Schwere, Schwellen); Einstellung unter *Monitoring → Alarme* wie Core-Quellen (D43-09) | M | W3.5 |
 
 **Gate W3:** Alarm-Fälle grün inklusive Redaktion; eine Woche Probebetrieb auf einer Testinstallation ohne
 Fehlalarm-Serie.
+
+## W5 · Übernommene 4.2-Reste ([D43-13](DECISIONS.md#d43-13--ldap-anmeldung), [D43-14](DECISIONS.md#d43-14--übernommene-42-reste))
+
+| Paket | Inhalt | Größe | Abhängig |
+|---|---|---|---|
+| W5.1 | WXR-Import in zeitbegrenzten Schritten (PERF-410-49); Abnahme: 5600 Einträge hinter nginx ohne 504, zweiter Lauf überspringt alle | M | – |
+| W5.2 | Zahlungen: `livemode`-Prüfung und getrennte Geheimnisse (INFO-1), Erstattung nur aktuelle Periode (INFO-4), Monatsletzter (INFO-6), PDF-Umbruch (INFO-5) | M | – |
+| W5.3 | Zahlung nach Storno: Admin-Hinweis und Alarm `payment.after_cancel` (INFO-3) | S | W3.1 |
+| W5.4 | Webhook-Ziel beim Anlegen prüfen wie bei der Zustellung (INFO-2) | S | – |
+| W5.5 | LDAP-Anmeldung an `/cms-login`, Einstellung „Im öffentlichen Login anzeigen“ (aus: nur `/cms-login?method=ldap`), Anmeldesperre, Zeitlimit, Audit; Test mit OpenLDAP | M | – |
+| W5.6 | Konsolenbefehl `community:recount` mit Sperre und `--dry-run` (AP-10 INFO-3) | S | W2.0, W1.1 |
+
+**Gate W5:** je Paket die Abnahme aus der Spalte Inhalt; LDAP mit echtem OpenLDAP, Zahlungen mit Anbieter-Attrappe.
 
 ## W4 · Abnahme und Release
 
@@ -62,7 +77,7 @@ Fehlalarm-Serie.
 | W4.1 | Gate-Punkte aus [CARRYOVER-4.2X.md](CARRYOVER-4.2X.md) geschlossen oder angenommen |
 | W4.2 | Laufzeitprüfung auf MariaDB und MySQL 8.0: Upgrade v27 → v28, Konsole Ende-zu-Ende, Alarme mit echtem SMTP-Testserver und Webhook-Empfänger |
 | W4.3 | Doku: `DOC/core/CLI.md` (neu), `DOC/admin/system-settings/MONITORING.md` (Abschnitt Alarme statt E-Mail-Benachrichtigungen), `DOC/core/SERVICES.md`, `DOC/core/HOOKS-REFERENCE.md`, `DOC/core/DATABASE-SCHEMA.md`, `DOC/plugins/PLUGIN-DEVELOPMENT.md` (Befehle und Alarme aus Plugins), `DOC/INSTALLATION.md` (Crontab, nginx), `DOC/FILELIST.md`, `DOC/CMSFILESTRUCTUR.md` |
-| W4.4 | Release-Schnitt der Reihe 4.3 (Version der letzten Unterversion), Schema v28 in `Version`, `SchemaManager`, `MigrationManager`, Manifeste; Changelog-Abschnitt des Release-Schnitts; Releasepaket prüft `.htaccess`-Regel für `cli.php` |
+| W4.4 | Version 4.3.0 (unsigniert, D43-12), Schema v28 in `Version`, `SchemaManager`, `MigrationManager`, Manifeste; Changelog-Abschnitt 4.3.0 mit Datum des Merges; Releasepaket prüft `.htaccess`-Regel für `cli.php` |
 | W4.5 | Planungsstand: [../STATUS.md](../STATUS.md) und dieser Ordner auf „ausgeliefert“ |
 
 ## Abschätzung
@@ -73,8 +88,9 @@ Fehlalarm-Serie.
 | W2 | 5 (+ W2.4) | ca. 12 Tage (+3) |
 | W3 | 7 | ca. 15 Tage |
 | W4 | 5 | ca. 6 Tage, ohne Gate-Punkte der 4.2.x-Linie |
+| W5 | 6 | ca. 10 Tage |
 
-W2 und W3 können nach W1 parallel laufen; W3.6 wartet auf W2.0.
+W2, W3 und W5 können nach W1 parallel laufen; W3.6 und W5.6 warten auf W2.0, W5.3 auf W3.1.
 
 ## Risiken
 

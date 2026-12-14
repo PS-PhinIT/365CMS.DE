@@ -36,6 +36,10 @@ fehlt, braucht ein echtes Fremdsystem oder einen Schlüssel des Betreibers und i
 | AP-09.3 (Teil) | keine Sicherung vor Update (INFO-3), Tausch nicht atomar (INFO-4) | `Preflight::run('update')` warnt, `schema:update --backup` |
 | AP-18.4 (Teil) | Sicherung ohne Fehler-Hook | `cms_backup_failed`, Alarm `backup.failed:*` |
 | AP-15.2 (Teil), 42X-15 (Teil) | Cron-Fehlerisolierung: in 4.2.15 umgesetzt (07.12.2026); 4.3 ergänzt nur den Alarm | Alarm `cron.callback_failed:<hook>` |
+| AP-20 (PERF-410-49) | WXR-Import läuft hinter nginx nach 60 s in 504 | W5.1, beschlossen 14.12.2026 (D43-14) |
+| AP-20 INFO-4 | LDAP-Anmeldung ohne Anbindung an die Login-Seite | W5.5, beschlossen 14.12.2026 (D43-13) |
+| AP-08 INFO-1 bis INFO-6 (ohne Restrisiken mit echtem Anbieter) | `livemode`, Webhook-Ziel beim Anlegen, Zahlung nach Storno, Erstattung, PDF-Umbruch, Monatsletzter | W5.2 bis W5.4, beschlossen 14.12.2026 (D43-14) |
+| AP-10 INFO-3 | kein Werkzeug zum Neuberechnen der Community-Zähler | W5.6 `community:recount` |
 
 ## Unabhängig (blockiert 4.3.0 nicht)
 

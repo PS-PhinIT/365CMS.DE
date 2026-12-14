@@ -130,7 +130,7 @@ Die Installation eines Core-Updates über die Konsole ist **nicht** Teil von 4.3
 | `backup:list` | L | – | `BackupService::listBackups` (Name, Typ, Größe, Alter, Offsite-Status) | W2.2 |
 | `backup:verify` | L | `<name>` | `BackupService::validateBackup($name, true)`: Manifest, SHA-256, Entschlüsselbarkeit | W2.2 |
 | `backup:offsite-retry` | S | – | `OffsiteBackupService::retryPending` | W2.2 |
-| `backup:restore` | Z | `<name>`, `--yes` | nur nach Freigabe von D43-08 (Vorschlag: 4.3 als COULD, mit Wartungsmodus und vorheriger Rückfallsicherung wie `restoreBackup()`) | W2.4 |
+| `backup:restore` | Z | `<name>`, `--yes` | `BackupService::restoreBackup()` mit Wartungsmodus und vorheriger Rückfallsicherung (beschlossen 14.12.2026, D43-08) | W2.4 |
 
 ### Datenschutz und Konten
 
@@ -141,6 +141,8 @@ Die Installation eines Core-Updates über die Konsole ist **nicht** Teil von 4.3
 | `user:reset-password` | S | `--user=<id\|name\|mail>`, `--password-stdin` oder `--send-link` | Passwort setzen (Richtlinie, Verlauf) bzw. `CmsAuthPageService::requestPasswordReset` | W2.3 |
 | `user:unlock` | S | `--user=` | Anmeldesperre aufheben (Login-Drosselung) | W2.3 |
 | `user:mfa-reset` | Z | `--user=`, `--yes` | MFA eines Kontos zurücksetzen (Notfallzugang); Audit `severity=warning`, Mail an das Konto | W2.3 |
+
+| `community:recount` | S | `--dry-run`, `--forum=<id>` | Antworten-, Beitrags- und Reaktionszähler der Community neu berechnen; Sperre `community-recount`, `--dry-run` zeigt nur Abweichungen (D43-14) | W5.6 |
 
 Passwörter werden nie als Argument angenommen (Prozessliste, Shell-Verlauf). `--password-stdin` liest genau eine
 Zeile von STDIN; im Terminal ohne Echo mit Wiederholung. Ein leerer Wert ist ein Benutzungsfehler.
