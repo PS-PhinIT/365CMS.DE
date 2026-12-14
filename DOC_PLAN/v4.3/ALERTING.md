@@ -107,6 +107,11 @@ Priorität kennt. Scheitert der Direktversand, wird einmal in die Warteschlange 
 | Admin-Hinweis | `AdminNoticeService::registerCheck('alerts', …)` liest offene, unbestätigte Alarme aus `alert_state`; Link „Bestätigen“ (CSRF) | – |
 | Hook | `cms_alert_raised` (`Alert $alert, AlertOutcome $outcome`), `cms_alert_resolved` (`string $key`) für Plugins (z. B. Chat-Dienste) | Plugins dürfen in diesen Hooks nicht `raise()` aufrufen; ein Rekursionszähler verwirft verschachtelte Aufrufe über Tiefe 1 |
 
+Umsetzung W3.2: Kanäle unter `Alerts/Channels/`, registriert über `FeatureHooks\AlertHooks` (Filter `cms_webhook_event`,
+Hinweis-Prüfung „Alarme“). Der Webhook-Kanal übernimmt nur, wenn ein aktiver Empfänger `alert.raised` abonniert hat;
+`first_raised_at` ist UTC (`+00:00`). Weil der Admin-Hinweis für `error`/`critical` bis zur Bestätigung bleibt, lässt sich ein
+entwarnter Alarm dieser Schweren noch bestätigen.
+
 Webhook-Nutzlast:
 
 ```json

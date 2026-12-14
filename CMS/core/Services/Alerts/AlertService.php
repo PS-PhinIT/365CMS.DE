@@ -94,13 +94,13 @@ final class AlertService
     }
 
     /**
-     * Kanäle des Cores in fester Reihenfolge (Admin-Hinweis, Webhook, Mail); die Kanäle selbst kommen mit W3.2.
+     * Kanäle des Cores in fester Reihenfolge: Admin-Hinweis, Webhook, Mail.
      *
      * @return list<AlertChannel>
      */
     public static function defaultChannels(): array
     {
-        return [];
+        return [Channels\AdminNoticeChannel::create(), Channels\WebhookChannel::create(), Channels\MailChannel::create()];
     }
 
     public static function severityRank(string $severity): int
@@ -170,7 +170,10 @@ final class AlertService
         }
     }
 
-    /** Bestätigt einen offenen, noch unbestätigten Alarm; true, wenn dieser Aufruf ihn bestätigt hat. */
+    /**
+     * Bestätigt einen noch unbestätigten Alarm: offen, oder entwarnt mit `error`/`critical` (deren Admin-Hinweis bleibt bis
+     * zur Bestätigung); true, wenn dieser Aufruf ihn bestätigt hat.
+     */
     public function acknowledge(string $key, ?int $userId): bool
     {
         if (!self::validKey($key)) {
@@ -179,7 +182,7 @@ final class AlertService
         try {
             $statement = $this->db->execute(
                 "UPDATE {$this->table} SET acknowledged_at = ?, acknowledged_by = ?
-                 WHERE alert_key = ? AND resolved_at IS NULL AND acknowledged_at IS NULL",
+                 WHERE alert_key = ? AND acknowledged_at IS NULL AND (resolved_at IS NULL OR severity IN ('error', 'critical'))",
                 [$this->now(), $userId !== null && $userId > 0 ? $userId : null, $key]
             );
             if ($statement->rowCount() !== 1) {
@@ -417,7 +420,7 @@ final class AlertService
                     $this->log('warning', 'Alarm-Mail über dem Stundenbudget unterdrückt.', ['key' => $delivery->alert->key]);
                     continue;
                 }
-                if ($channel->deliver($delivery)) {
+                if ($channel->deliver($delivery, $this->settings)) {
                     $succeeded[] = $name;
                 } else {
                     $this->log('warning', 'Alarm-Kanal {channel} hat nicht zugestellt.', ['channel' => $name, 'key' => $delivery->alert->key]);

@@ -49,7 +49,7 @@ $channel = new class ($logFile) implements AlertChannel {
         return true;
     }
 
-    public function deliver(AlertDelivery $delivery): bool
+    public function deliver(AlertDelivery $delivery, AlertSettings $settings): bool
     {
         file_put_contents($this->logFile, getmypid() . ' ' . $delivery->alert->key . "\n", FILE_APPEND | LOCK_EX);
 

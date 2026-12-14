@@ -41,7 +41,16 @@ Die Sicherheitsalarm-Mail nennt Anzahl, Schwelle und bis zu fünf Beispiele je T
 
 ### Alarmierung (seit 4.3.0)
 
-Der `AlertService` (`CMS/core/Services/Alerts/`) ist der gemeinsame Weg für Alarme aus Cron, Sicherung, Update, Datenbank-Update, Mail-Warteschlange, Sicherheits-Scan und Plugins. Die Quellen und Kanäle (Admin-Hinweis, Webhook, Mail) werden im Lauf von 4.3.0 angeschlossen; die Seite *Monitoring → Alarme* ersetzt dann die E-Mail-Benachrichtigungen.
+Der `AlertService` (`CMS/core/Services/Alerts/`) ist der gemeinsame Weg für Alarme aus Cron, Sicherung, Update, Datenbank-Update, Mail-Warteschlange, Sicherheits-Scan und Plugins. Die Quellen werden im Lauf von 4.3.0 angeschlossen; die Seite *Monitoring → Alarme* ersetzt dann die E-Mail-Benachrichtigungen.
+
+Kanäle in fester Reihenfolge; scheitert einer, laufen die anderen weiter:
+
+| Kanal | Wann | Wie |
+|---|---|---|
+| Admin-Hinweis | ab `warning` | Hinweis „Alarme“ in der Seitenleiste mit der Schwere als Text („Kritisch“, „Fehler“, „Warnung“). `warning` bis zur Bestätigung oder Entwarnung (gelb), `error`/`critical` bis zur Bestätigung, auch nach der Entwarnung (rot) |
+| Webhook | ab `alerts.webhook_min_severity`, nur wenn ein aktiver Empfänger `alert.raised` abonniert hat | Ereignis `alert.raised` mit Schlüssel, Quelle, Schwere, Titel, Text, Beginn der Phase, Anzahl, unterdrückten Wiederholungen und Kontext ([WEBHOOKS.md](WEBHOOKS.md#ereignisse)). Bei `critical` im Cron oder auf der Konsole wird sofort zugestellt (5 s Budget). Alarme der Quelle `webhook` gehen nie per Webhook |
+| Mail | `monitor_email_notifications_enabled` an (für `security.*` zusätzlich `security_email_notifications_enabled`), ab `alerts.mail_min_severity` | Klartext an bis zu fünf Adressen aus `monitor_alert_email` (Komma-getrennt), Betreff `[365CMS][<Schwere>] <Titel> – <Site-Name>`, Link zur Alarmübersicht. `critical`, `error` und Entwarnungen gehen direkt hinaus (scheitert das, einmal über die Warteschlange), `warning` über die Warteschlange. Alarme `mail.*` der Mail-Warteschlange gehen nur direkt |
+
 
 - **Schlüssel:** Jeder Alarm hat einen festen Schlüssel wie `cron.failed:daily` oder `backup.failed:full`; gleiche Ursache, gleicher Schlüssel. `alert_state` hält je Schlüssel die laufende Phase: zuerst und zuletzt ausgelöst, Anzahl, letzte Zustellung, unterdrückte Wiederholungen, Bestätigung und Entwarnung (alle Zeiten in UTC).
 - **Zustellung:** Der erste Alarm einer Phase wird zugestellt. Wiederholungen im Cooldown der Schwere werden nur gezählt; steigt die Schwere (`warning` → `error`), geht der Alarm sofort hinaus. Nach Ablauf des Cooldowns stellt der stündliche Cron eine Zusammenfassung zu („n× seit letzter Meldung“).
@@ -57,6 +66,7 @@ Der `AlertService` (`CMS/core/Services/Alerts/`) ist der gemeinsame Weg für Ala
 | `alerts.mail_min_severity` / `alerts.webhook_min_severity` | `warning` | Mindestschwere je Kanal |
 | `alerts.max_mails_per_hour` | 20 | Mail-Budget je Stunde (1 bis 500) |
 | `alerts.send_resolved` | `1` | Entwarnungsmail nach zugestellten `error`/`critical` |
+| `monitor_alert_email` | leer | Empfänger der Alarm-Mails, bis zu fünf Adressen (Komma, Semikolon oder Leerzeichen) |
 
 Bestätigen und Ändern erfordern das Recht `manage_alerts` ([RBAC.md](../users-groups/RBAC.md#alarm-recht-manage_alerts-seit-430)). Hooks für Plugins: `cms_alert_raised` und `cms_alert_resolved` ([HOOKS-REFERENCE.md](../../core/HOOKS-REFERENCE.md#alarme-seit-430)).
 

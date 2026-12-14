@@ -8,7 +8,7 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * Zustellweg für Alarme (4.3.0, W3.1): Admin-Hinweis, Webhook, Mail (W3.2). Der `AlertService` ruft die Kanäle in
+ * Zustellweg für Alarme (4.3.0, W3.1): Admin-Hinweis, Webhook, Mail (`Channels\*`, W3.2). Der `AlertService` ruft die Kanäle in
  * fester Reihenfolge; ein Fehler (false oder Ausnahme) stoppt die übrigen nicht. Der Kanal `mail` (Name
  * `AlertService::MAIL_CHANNEL`) zählt gegen das stündliche Mail-Budget.
  */
@@ -21,5 +21,5 @@ interface AlertChannel
     public function wants(AlertDelivery $delivery, AlertSettings $settings): bool;
 
     /** Stellt zu; false oder eine Ausnahme gelten als gescheitert. */
-    public function deliver(AlertDelivery $delivery): bool;
+    public function deliver(AlertDelivery $delivery, AlertSettings $settings): bool;
 }

@@ -5,7 +5,7 @@
 
 ## English (summary)
 
-Outgoing webhooks notify external services (Zapier, Make, n8n, own endpoints) about CMS events. Admins create receivers with an HTTPS URL, a set of events and a 32-byte secret (stored encrypted, shown once). Events are queued in `cms_webhook_deliveries` and delivered by cron (`cms_cron_mail_queue`, otherwise hourly) as signed JSON `POST`s: `X-365CMS-Signature: v1=<hex HMAC-SHA256(secret, timestamp + "." + body)>`. Retries after 1, 5, 30, 120 and 720 minutes; HTTP 410 or 20 consecutive failures disable the receiver. Delivery goes through `Http\Client` (SSRF protection, 10 s timeout, response capped at 64 KB, only the status is used). Payloads carry IDs instead of personal data. Delivery logs are deleted after 30 days (retention rule `webhooks.deliveries`).
+Outgoing webhooks notify external services (Zapier, Make, n8n, own endpoints) about CMS events. Admins create receivers with an HTTPS URL, a set of events and a 32-byte secret (stored encrypted, shown once). Events are queued in `cms_webhook_deliveries` and delivered by cron (`cms_cron_mail_queue`, otherwise hourly) as signed JSON `POST`s: `X-365CMS-Signature: v1=<hex HMAC-SHA256(secret, timestamp + "." + body)>`. Retries after 1, 5, 30, 120 and 720 minutes; HTTP 410 or 20 consecutive failures disable the receiver. Delivery goes through `Http\Client` (SSRF protection, 10 s timeout, response capped at 64 KB, only the status is used). Payloads carry IDs instead of personal data. Since 4.3.0 the event `alert.raised` reports delivered alerts (redacted texts and context). Delivery logs are deleted after 30 days (retention rule `webhooks.deliveries`).
 
 ## Deutsch
 
@@ -28,8 +28,9 @@ Menü *Einstellungen → Webhooks* (Kacheln) bzw. `/admin/webhooks`:
 | `user.registered` | Registrierung | `user_id` |
 | `invoice.created` | Rechnung oder Storno-Rechnung erstellt (Bereich 5b) | `invoice_id`, `type`, `order_id` |
 | `order.paid`, `order.failed`, `subscription.renewed` | Zahlung bestätigt, fehlgeschlagen, Abo verlängert (Bereich 5a) | `order_id`, `provider` bzw. `subscription_id`, `order_id`, `period_end` |
+| `alert.raised` | Alarm zugestellt (seit 4.3.0, ab `alerts.webhook_min_severity`; nicht für Alarme der Quelle `webhook`) | `alert` (`key`, `source`, `severity`, `title`, `message`, `first_raised_at`, `occurrences`, `suppressed_since_last`, `context`), `site` (`url`, `cms_version`); Texte und Kontext redigiert |
 
-**Nicht enthalten:** Das Ereignis `alert.raised` (Echtzeit-Alerting) gehört zu Bereich 6 und kommt mit **4.3.0** ([06-CLI-ALERTING.md](../../../DOC_PLAN/v4.1/06-CLI-ALERTING.md)). Ein Test-Ereignis `webhook.test` sendet der Knopf „Test senden“.
+`alert.raised` meldet die Alarmierung ([MONITORING.md](MONITORING.md#alarmierung-seit-430)); ein `critical`-Alarm im Cron oder auf der Konsole wird sofort zugestellt, sonst im nächsten Cron-Lauf. Ein Test-Ereignis `webhook.test` sendet der Knopf „Test senden“.
 
 Weitere Ereignisse liefern Plugins über den Filter `cms_webhook_event` (`['bereich.aktion' => 'Bezeichnung']`) und lösen sie mit `WebhookService::getInstance()->dispatch('bereich.aktion', [...])` aus.
 

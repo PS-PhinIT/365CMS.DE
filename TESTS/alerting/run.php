@@ -40,7 +40,12 @@ use CMS\Services\Alerts\AlertOutcome;
 use CMS\Services\Alerts\AlertSchema;
 use CMS\Services\Alerts\AlertService;
 use CMS\Services\Alerts\AlertSettings;
+use CMS\Services\Alerts\Channels\AdminNoticeChannel;
+use CMS\Services\Alerts\Channels\MailChannel;
+use CMS\Services\Alerts\Channels\WebhookChannel;
 use CMS\Services\DataRetentionService;
+use CMS\Services\FeatureHooks\AlertHooks;
+use CMS\Services\Webhooks\WebhookService;
 
 T::$verbose = in_array('-v', $argv ?? [], true);
 
@@ -74,7 +79,7 @@ final class RecordingChannel implements AlertChannel
         return AlertService::severityRank($delivery->alert->severity) >= AlertService::severityRank($this->minSeverity);
     }
 
-    public function deliver(AlertDelivery $delivery): bool
+    public function deliver(AlertDelivery $delivery, AlertSettings $settings): bool
     {
         if ($this->mode === 'throw') {
             throw new RuntimeException('SMTP-Fehler: Passwort hunter2 an mail.example.org abgelehnt');
@@ -164,6 +169,47 @@ function alertDatabase(): MariaDbTestDatabase
     return $db;
 }
 
+/** Mail-Kanal mit aufgezeichneten Sende- und Einstellwegen. */
+final class MailProbe
+{
+    /** @var list<array{0: string, 1: string, 2: string, 3: string, 4: array<string, string>}> Weg, Empfänger, Betreff, Text, Kopfzeilen */
+    public array $calls = [];
+    public bool $directOk = true;
+    public bool $queueOk = true;
+    public bool $queueEnabled = true;
+    /** @var list<string> Empfänger, an die jeder Weg scheitert */
+    public array $failFor = [];
+    public MailChannel $channel;
+
+    public function __construct()
+    {
+        $record = function (string $way): \Closure {
+            return function (string $to, string $subject, string $body, array $headers) use ($way): bool {
+                $this->calls[] = [$way, $to, $subject, $body, $headers];
+
+                return !in_array($to, $this->failFor, true) && ($way === 'direct' ? $this->directOk : $this->queueOk);
+            };
+        };
+        $this->channel = new MailChannel($record('direct'), $record('queue'), fn (): bool => $this->queueEnabled, 'Testseite', 'https://cms.example.test');
+    }
+
+    /** @return list<string> Weg:Empfänger */
+    public function ways(): array
+    {
+        return array_map(static fn (array $c): string => $c[0] . ':' . $c[1], $this->calls);
+    }
+}
+
+function alertDelivery(string $key, string $severity, string $source = 'cron', string $kind = AlertDelivery::RAISED, array $context = [], int $suppressed = 0, string $resolved = ''): AlertDelivery
+{
+    return new AlertDelivery($kind, new Alert($key, $source, $severity, 'Titel ' . $key, 'Text des Alarms.', $context), '2026-12-07 02:15:04', 3, $suppressed, $resolved);
+}
+
+function mailSettings(array $extra = []): AlertSettings
+{
+    return new AlertSettings(null, $extra + ['monitor_email_notifications_enabled' => '1', 'monitor_alert_email' => 'ops@example.org, team@example.org']);
+}
+
 $root = dirname(__DIR__, 2);
 $source = static fn (string $relative): string => (string) file_get_contents($root . '/' . $relative);
 
@@ -223,6 +269,171 @@ T::run('Einbindung (Quelltext)', static function () use ($source): void {
     $service = $source('CMS/core/Services/Alerts/AlertService.php');
     T::check(!str_contains($service, 'getMessage()'), 'AlertService gibt nie Ausnahmemeldungen weiter');
     T::check(str_contains($service, "Logger::instance()->withChannel('alerts')"), 'Protokoll im Kanal alerts');
+});
+
+T::run('Mail-Kanal: Empfänger, Schalter, Mindestschwere', static function (): void {
+    $list = new AlertSettings(null, ['monitor_alert_email' => " A@example.org, b@example.org;c@example.org\nd@example.org e@example.org f@example.org, a@example.org kaputt"]);
+    T::same(['a@example.org', 'b@example.org', 'c@example.org', 'd@example.org', 'e@example.org'], MailChannel::recipients($list), 'bis zu fünf gültige Adressen, ohne Doppelte, klein geschrieben');
+    T::same([], MailChannel::recipients(new AlertSettings(null, ['monitor_alert_email' => 'kaputt, @x'])), 'keine gültige Adresse');
+    T::same(['a@example.org', 'b@example.org'], MailChannel::recipients(new AlertSettings(null, ['monitor_alert_email' => 'a@example.org, A@example.org, b@example.org'])), 'Doppelte (auch in anderer Schreibweise) nur einmal');
+    $mail = (new MailProbe())->channel;
+    T::check($mail->wants(alertDelivery('cron.stale', 'warning'), mailSettings()), 'an, Empfänger, warning: ja');
+    T::check(!$mail->wants(alertDelivery('cron.stale', 'info'), mailSettings()), 'info unter der Mindestschwere');
+    T::check(!$mail->wants(alertDelivery('cron.stale', 'critical'), mailSettings(['monitor_email_notifications_enabled' => '0'])), 'Monitoring-Mails aus: nein');
+    T::check(!$mail->wants(alertDelivery('cron.stale', 'critical'), mailSettings(['monitor_alert_email' => ''])), 'ohne Empfänger: nein');
+    T::check(!$mail->wants(alertDelivery('security.firewall', 'warning', 'security'), mailSettings()), 'security ohne security_email_notifications_enabled: nein');
+    T::check($mail->wants(alertDelivery('security.firewall', 'warning', 'security'), mailSettings(['security_email_notifications_enabled' => '1'])), 'security mit beiden Schaltern: ja');
+    T::check(!$mail->wants(alertDelivery('cron.stale', 'warning'), mailSettings(['alerts.mail_min_severity' => 'error'])), 'Mindestschwere error: warning nein');
+    T::check($mail->wants(alertDelivery('cron.stale', 'error'), mailSettings(['alerts.mail_min_severity' => 'error'])), 'Mindestschwere error: error ja');
+});
+
+T::run('Mail-Kanal: direkt, Warteschlange, Rückfall', static function (): void {
+    $p = new MailProbe();
+    T::check($p->channel->deliver(alertDelivery('backup.failed:full', 'critical'), mailSettings()), 'critical zugestellt');
+    T::same(['direct:ops@example.org', 'direct:team@example.org'], $p->ways(), 'critical: direkt an jede Adresse');
+    $p->calls = [];
+    $p->channel->deliver(alertDelivery('backup.failed:full', 'error'), mailSettings());
+    T::same(['direct:ops@example.org', 'direct:team@example.org'], $p->ways(), 'error: direkt');
+    $p->calls = [];
+    $p->directOk = false;
+    T::check($p->channel->deliver(alertDelivery('backup.failed:full', 'error'), mailSettings()), 'Direktversand scheitert, Warteschlange nimmt an');
+    T::same(['direct:ops@example.org', 'queue:ops@example.org', 'direct:team@example.org', 'queue:team@example.org'], $p->ways(), 'einmal eingestellt je Adresse');
+    $p->calls = [];
+    $p->directOk = true;
+    $p->channel->deliver(alertDelivery('backup.stale', 'warning'), mailSettings());
+    T::same(['queue:ops@example.org', 'queue:team@example.org'], $p->ways(), 'warning: Warteschlange');
+    $p->calls = [];
+    $p->queueOk = false;
+    $p->channel->deliver(alertDelivery('backup.stale', 'warning'), mailSettings());
+    T::same(['queue:ops@example.org', 'direct:ops@example.org', 'queue:team@example.org', 'direct:team@example.org'], $p->ways(), 'Einstellen scheitert: direkt');
+    $p->calls = [];
+    $p->queueOk = true;
+    $p->queueEnabled = false;
+    $p->channel->deliver(alertDelivery('backup.stale', 'warning'), mailSettings());
+    T::same(['direct:ops@example.org', 'direct:team@example.org'], $p->ways(), 'Warteschlange aus: direkt');
+    $p->calls = [];
+    $p->queueEnabled = true;
+    $p->directOk = false;
+    T::check(!$p->channel->deliver(alertDelivery('mail.queue_stale', 'warning', 'mail_queue'), mailSettings()), 'mail.* aus der Warteschlange: Direktversand scheitert → nicht zugestellt');
+    T::same(['direct:ops@example.org', 'direct:team@example.org'], $p->ways(), 'mail.* nie über die Warteschlange, auch nicht als Rückfall');
+    $p->calls = [];
+    $p->channel->deliver(alertDelivery('mail.other', 'warning', 'system'), mailSettings());
+    T::same('queue', $p->calls[0][0], 'mail.* aus anderer Quelle: Warteschlange wie üblich');
+    $p->calls = [];
+    $p->directOk = true;
+    $p->channel->deliver(alertDelivery('schema.failed', 'critical', 'schema', AlertDelivery::RESOLVED), mailSettings());
+    T::same('direct', $p->calls[0][0], 'Entwarnung: direkt');
+    $p->calls = [];
+    $p->channel->deliver(alertDelivery('backup.stale', 'warning', 'backup', AlertDelivery::RESOLVED), mailSettings());
+    T::same('direct', $p->calls[0][0], 'Entwarnung immer direkt, unabhängig von der Schwere');
+    $p->calls = [];
+    $p->failFor = ['team@example.org'];
+    T::check($p->channel->deliver(alertDelivery('cron.stale', 'error'), mailSettings()), 'eine Adresse erreicht, die zweite nicht: zugestellt');
+    $p->failFor = ['ops@example.org'];
+    T::check($p->channel->deliver(alertDelivery('cron.stale', 'error'), mailSettings()), 'erste scheitert, zweite erreicht: zugestellt');
+    $p->failFor = [];
+    $p->calls = [];
+    $p->directOk = false;
+    $p->queueOk = false;
+    T::check(!$p->channel->deliver(alertDelivery('cron.stale', 'error'), mailSettings()), 'alles scheitert: false');
+    $p->directOk = true;
+    $p->calls = [];
+    $p->channel->deliver(alertDelivery('cron.stale', 'error'), mailSettings(['monitor_alert_email' => 'eins@example.org,kaputt']));
+    T::same(['direct:eins@example.org'], $p->ways(), 'nur gültige Adressen');
+    T::same(['X-365CMS-Alert' => 'cron.stale'], $p->calls[0][4], 'Kopfzeile mit Schlüssel');
+});
+
+T::run('Mail-Kanal: Betreff und Text', static function (): void {
+    $p = new MailProbe();
+    $delivery = alertDelivery('backup.failed:full', 'error', 'backup', AlertDelivery::RAISED, ['type' => 'full', 'retry' => true, 'missing' => null, 'list' => ['a', 'b'], 'size' => 12], 2);
+    T::same('[365CMS][Fehler] Titel backup.failed:full – Testseite', $p->channel->subject($delivery), 'Betreff mit Schwere und Site-Name');
+    T::same([
+        'Titel backup.failed:full', '', 'Text des Alarms.', '', 'Schwere: Fehler', 'Quelle: backup', 'Schlüssel: backup.failed:full',
+        'Aufgetreten seit: 2026-12-07 02:15:04 UTC', 'Anzahl in dieser Phase: 3', 'Seit der letzten Meldung: 2× unterdrückt', '', 'Kontext:',
+        '  type: full', '  retry: ja', '  missing: –', '  list: ["a","b"]', '  size: 12', '', 'Alarmübersicht: https://cms.example.test/admin/monitor-email-alerts', '',
+    ], explode("\n", $p->channel->body($delivery)), 'Text: Klartext mit Phase, Zählern, Kontext und Link');
+    T::check(!str_contains($p->channel->body(alertDelivery('cron.stale', 'error')), 'unterdrückt'), 'ohne unterdrückte Wiederholungen keine Zeile');
+    $resolved = alertDelivery('schema.failed', 'critical', 'schema', AlertDelivery::RESOLVED, ['x' => 1], 0, 'Datenbank-Update erfolgreich.');
+    T::same('[365CMS][Entwarnung] Titel schema.failed – Testseite', $p->channel->subject($resolved), 'Betreff der Entwarnung');
+    $body = $p->channel->body($resolved);
+    T::check(str_starts_with($body, "Entwarnung: Titel schema.failed\n\nDatenbank-Update erfolgreich.\n\nSchwere: Kritisch\n"), 'Text der Entwarnung');
+    T::check(!str_contains($body, 'Kontext:'), 'Entwarnung ohne Kontext');
+    T::check(str_contains($p->channel->body(alertDelivery('schema.failed', 'critical', 'schema', AlertDelivery::RESOLVED)), "\n\nDer Zustand ist behoben.\n"), 'Entwarnung ohne Text: Standardsatz');
+    T::same('[365CMS][Hinweis] Titel disk.low – Testseite', $p->channel->subject(alertDelivery('disk.low', 'info')), 'info: Hinweis');
+});
+
+T::run('Webhook-Kanal: Auswahl, Nutzlast, sofortige Zustellung', static function (): void {
+    $dispatched = [];
+    $deliveredNow = [];
+    $batch = false;
+    $subscribed = true;
+    $queued = 1;
+    $channel = new WebhookChannel(
+        static function (string $event, array $payload) use (&$dispatched, &$queued): int {
+            $dispatched[] = [$event, $payload];
+
+            return $queued;
+        },
+        static function (float $budget) use (&$deliveredNow): void {
+            $deliveredNow[] = $budget;
+        },
+        static function () use (&$batch): bool {
+            return $batch;
+        },
+        static function () use (&$subscribed): bool {
+            return $subscribed;
+        },
+        'https://example.org',
+        '4.3.0'
+    );
+    $settings = new AlertSettings(null, []);
+    T::check($channel->wants(alertDelivery('backup.failed:full', 'warning'), $settings), 'warning: ja');
+    T::check(!$channel->wants(alertDelivery('backup.failed:full', 'info'), $settings), 'info: nein');
+    T::check(!$channel->wants(alertDelivery('webhook.endpoint_disabled:3', 'critical', 'webhook'), $settings), 'Quelle webhook: nie per Webhook');
+    T::check(!$channel->wants(alertDelivery('backup.failed:full', 'critical', 'backup', AlertDelivery::RESOLVED), $settings), 'Entwarnung: nein');
+    T::check(!$channel->wants(alertDelivery('backup.failed:full', 'warning'), new AlertSettings(null, ['alerts.webhook_min_severity' => 'critical'])), 'Mindestschwere critical');
+    $subscribed = false;
+    T::check(!$channel->wants(alertDelivery('backup.failed:full', 'critical'), $settings), 'ohne abonnierten Empfänger: nein');
+    $subscribed = true;
+
+    T::check($channel->deliver(alertDelivery('backup.failed:full', 'error', 'backup', AlertDelivery::RAISED, ['type' => 'full', 'error_code' => 'disk_low'], 2), $settings), 'eingestellt');
+    T::same(json_encode([['alert.raised', [
+        'alert' => [
+            'key' => 'backup.failed:full', 'source' => 'backup', 'severity' => 'error', 'title' => 'Titel backup.failed:full', 'message' => 'Text des Alarms.',
+            'first_raised_at' => '2026-12-07T02:15:04+00:00', 'occurrences' => 3, 'suppressed_since_last' => 2, 'context' => (object) ['type' => 'full', 'error_code' => 'disk_low'],
+        ],
+        'site' => ['url' => 'https://example.org', 'cms_version' => '4.3.0'],
+    ]]]), json_encode($dispatched), 'Nutzlast nach Spezifikation');
+    T::check($dispatched[0][1]['alert']['context'] instanceof stdClass, 'Kontext als Objekt');
+    T::same('{}', json_encode($channel->payload(alertDelivery('cron.stale', 'error'))['alert']['context']), 'leerer Kontext als Objekt');
+    T::same([], $deliveredNow, 'error: keine sofortige Zustellung');
+    $channel->deliver(alertDelivery('disk.low', 'critical', 'system'), $settings);
+    T::same([], $deliveredNow, 'critical im Web: keine sofortige Zustellung');
+    $batch = true;
+    $channel->deliver(alertDelivery('disk.low', 'critical', 'system'), $settings);
+    T::same([5.0], $deliveredNow, 'critical in Cron oder Konsole: sofort mit 5 s Budget');
+    $queued = 0;
+    T::check(!$channel->deliver(alertDelivery('disk.low', 'critical', 'system'), $settings), 'kein Empfänger eingestellt: false');
+    T::same([5.0], $deliveredNow, 'ohne Zustellung nichts zu senden');
+});
+
+T::run('Admin-Hinweis-Kanal, Registrierung', static function (): void {
+    $cleared = 0;
+    $channel = new AdminNoticeChannel(static function () use (&$cleared): void {
+        $cleared++;
+    });
+    $settings = new AlertSettings(null, []);
+    T::check($channel->wants(alertDelivery('cron.stale', 'warning'), $settings) && !$channel->wants(alertDelivery('cron.stale', 'info'), $settings), 'ab warning');
+    T::check(!$channel->wants(alertDelivery('cron.stale', 'critical', 'cron', AlertDelivery::RESOLVED), $settings), 'keine Entwarnung');
+    T::check($channel->deliver(alertDelivery('cron.stale', 'warning'), $settings) && $cleared === 1, 'Zustellung verwirft den Hinweis-Cache');
+    T::same(['admin_notice', 'webhook', 'mail'], array_map(static fn (AlertChannel $c): string => $c->name(), AlertService::defaultChannels()), 'Kanäle des Cores in fester Reihenfolge');
+
+    AlertHooks::register();
+    T::same('Alarm ausgelöst', WebhookService::events()['alert.raised'] ?? null, 'Webhook-Ereignis alert.raised über cms_webhook_event');
+    $checks = (new ReflectionProperty(CMS\Services\AdminNoticeService::class, 'registeredChecks'))->getValue();
+    T::check(isset($checks['Alarme']), 'Hinweis-Prüfung „Alarme“ registriert');
+    T::same(null, $checks['Alarme'](), 'ohne Datenbank: kein Hinweis, keine Ausnahme');
+    T::check(in_array(AlertHooks::class, (new ReflectionClassConstant(CMS\Services\FeatureHooks\Registry::class, 'FEATURES'))->getValue(), true), 'AlertHooks in der Registry');
 });
 
 // ── Mit Datenbank ─────────────────────────────────────────────────────────────────────────────────
@@ -385,13 +596,17 @@ T::run('acknowledge(), openAlerts()', static function (): void {
     T::check($f->service->acknowledge('disk.low', 7), 'bestätigt');
     T::check(!$f->service->acknowledge('disk.low', 8), 'zweites Bestätigen: false');
     T::same(['7', $f->now()], [(string) $f->row('disk.low')->acknowledged_by, $f->row('disk.low')->acknowledged_at], 'Konto und Zeit');
-    T::check(!$f->service->acknowledge('offsite.failed', 7), 'entwarnter Alarm: false');
+    T::check($f->service->acknowledge('offsite.failed', 7), 'entwarnter Alarm mit error: bestätigbar (Hinweis bleibt bis zur Bestätigung)');
+    $f->raise('mail.queue_poisoned', 'warning', 'mail_queue');
+    $f->service->resolve('mail.queue_poisoned');
+    T::check(!$f->service->acknowledge('mail.queue_poisoned', 7), 'entwarnter Alarm mit warning: false (Hinweis schon weg)');
     T::check(!$f->service->acknowledge('gibt.esnicht', 7), 'unbekannt: false');
     T::check(!$f->service->acknowledge('ungültig', 7), 'ungültiger Schlüssel: false');
     T::check($f->service->acknowledge('cron.stale', null), 'ohne Konto (Konsole)');
     T::same(null, $f->row('cron.stale')->acknowledged_by, 'acknowledged_by leer');
     $ack = array_values(array_filter($f->audit, static fn (array $a): bool => $a[0] === 'alerts.acknowledged'));
-    T::same([['alerts.acknowledged', 'Alarm bestätigt: disk.low', ['alert_key' => 'disk.low'], 'info'], ['alerts.acknowledged', 'Alarm bestätigt: cron.stale', ['alert_key' => 'cron.stale'], 'info']], $ack, 'Audit je Bestätigung');
+    T::same(['disk.low', 'offsite.failed', 'cron.stale'], array_map(static fn (array $a): string => $a[2]['alert_key'], $ack), 'Audit je Bestätigung');
+    T::same(['alerts.acknowledged', 'Alarm bestätigt: disk.low', ['alert_key' => 'disk.low'], 'info'], $ack[0], 'Audit-Eintrag');
     $f->minutes(1);
     $f->raise('disk.low', 'critical', 'system');
     T::check($f->row('disk.low')->acknowledged_at !== null, 'Wiederholung in der Phase lässt die Bestätigung stehen');
@@ -473,7 +688,7 @@ T::run('Kanalfehler stoppen die anderen nicht', static function (): void {
             throw new LogicException('kaputt');
         }
 
-        public function deliver(AlertDelivery $delivery): bool
+        public function deliver(AlertDelivery $delivery, AlertSettings $settings): bool
         {
             return true;
         }
@@ -597,6 +812,94 @@ T::run('Ablehnung ohne Ausnahme', static function (): void {
     T::same(AlertOutcome::Rejected, $f->raise('cron.stale'), 'Tabelle fehlt: Rejected statt Ausnahme');
     $f->service->resolve('cron.stale');
     T::same([false, [], 0], [$f->service->acknowledge('cron.stale', 1), $f->service->openAlerts(), $f->service->flushSuppressed()], 'acknowledge, openAlerts, flushSuppressed ohne Tabelle: ohne Ausnahme');
+});
+
+T::run('Admin-Hinweis aus alert_state', static function (): void {
+    $f = new AlertFixture(alertDatabase());
+    T::same(null, AdminNoticeChannel::notice($f->db), 'keine Alarme: kein Hinweis');
+    $f->raise('disk.low', 'info', 'system');
+    T::same(null, AdminNoticeChannel::notice($f->db), 'info: kein Hinweis');
+    $f->raise('backup.stale', 'warning', 'backup', [], 'Sicherung zu alt');
+    T::same(['id' => 'alerts', 'severity' => 'warning', 'title' => 'Warnung: Sicherung zu alt', 'text' => 'Warnung: 1.', 'url' => '/admin/monitor-email-alerts', 'link_label' => 'Alarme ansehen'], AdminNoticeChannel::notice($f->db), 'ein Alarm: Schwere als Text, gelb');
+    $f->service->resolve('backup.stale');
+    T::same(null, AdminNoticeChannel::notice($f->db), 'warning entwarnt: weg');
+    $f->minutes(1);
+    $f->raise('schema.failed', 'critical', 'schema', [], 'Datenbank-Update fehlgeschlagen');
+    $f->service->resolve('schema.failed');
+    T::same('Kritisch: Datenbank-Update fehlgeschlagen (entwarnt)', AdminNoticeChannel::notice($f->db)['title'], 'critical entwarnt: bleibt bis zur Bestätigung');
+    $f->minutes(1);
+    $f->raise('cron.failed:daily', 'error');
+    $f->minutes(1);
+    $f->raise('mail.queue_poisoned', 'warning', 'mail_queue', [], 'Vergiftete Mails');
+    $notice = AdminNoticeChannel::notice($f->db);
+    T::same(['danger', '3 unbestätigte Alarme', 'Kritisch: 1 · Fehler: 1 · Warnung: 1. Zuerst: Datenbank-Update fehlgeschlagen (entwarnt).'], [$notice['severity'], $notice['title'], $notice['text']], 'mehrere: rot, Anzahl je Schwere, schwerster zuerst');
+    $f->service->acknowledge('schema.failed', 1);
+    T::same('danger', AdminNoticeChannel::notice($f->db)['severity'], 'error ohne critical: ebenfalls rot');
+    $f->service->acknowledge('cron.failed:daily', 1);
+    T::same(['warning', 'Warnung: Vergiftete Mails'], [AdminNoticeChannel::notice($f->db)['severity'], AdminNoticeChannel::notice($f->db)['title']], 'bestätigte fallen weg');
+    $f->service->acknowledge('mail.queue_poisoned', 1);
+    T::same(null, AdminNoticeChannel::notice($f->db), 'alle bestätigt: kein Hinweis');
+});
+
+T::run('Ende zu Ende: Mail und Webhook über den AlertService', static function (): void {
+    $db = alertDatabase();
+    $queries = CMS\SchemaManager::getSchemaQueries('cms_', 'utf8mb4');
+    $db->execute($queries['webhook_endpoints']);
+    $db->execute($queries['webhook_deliveries']);
+    $db->execute("INSERT INTO cms_webhook_endpoints (name, url, events_json, secret_encrypted, is_active, consecutive_failures, created_by, created_at, updated_at)
+                  VALUES ('Chat', 'https://hooks.example.org/in', ?, 'geheim', 1, 0, 1, NOW(), NOW())", [json_encode(['alert.raised'])]);
+    $sent = [];
+    $webhooks = new WebhookService($db, static fn (string $p): string => $p, static fn (string $v): string => $v, static function (string $url, array $headers, string $body) use (&$sent): array {
+        $sent[] = json_decode($body, true);
+
+        return ['success' => true, 'status' => 200];
+    });
+    $batch = true;
+    $webhook = new WebhookChannel(
+        static fn (string $event, array $payload): int => $webhooks->dispatch($event, $payload),
+        static function (float $budget) use ($webhooks): void {
+            $webhooks->deliverDue(20, $budget);
+        },
+        static fn (): bool => $batch,
+        static function () use ($webhooks): bool {
+            foreach ($webhooks->endpoints() as $endpoint) {
+                if ($endpoint['is_active'] && in_array('alert.raised', $endpoint['events'], true)) {
+                    return true;
+                }
+            }
+
+            return false;
+        },
+        'https://cms.example.test',
+        '4.3.0'
+    );
+    $mail = new MailProbe();
+    $f = new AlertFixture($db, ['monitor_email_notifications_enabled' => '1', 'monitor_alert_email' => 'ops@example.org']);
+    $f->service = $f->service([new AdminNoticeChannel(static function (): void {
+    }), $webhook, $mail->channel]);
+    AlertHooks::register();
+
+    $outcome = $f->service->raise(new Alert('disk.low', 'system', 'critical', 'Speicher fast voll', 'Nur noch 0,9 GB frei auf 203.0.113.9.', ['free_bytes' => 900000000, 'smtp_password' => 'hunter2', 'contact' => 'admin@example.org']));
+    T::same(AlertOutcome::Delivered, $outcome, 'zugestellt');
+    T::same('admin_notice,webhook,mail', $f->row('disk.low')->last_channels, 'alle drei Kanäle');
+    T::same(1, count($sent), 'critical im Cron: Webhook sofort gesendet');
+    T::same(['alert.raised', 'disk.low', 'critical', 1], [$sent[0]['event'], $sent[0]['data']['alert']['key'], $sent[0]['data']['alert']['severity'], $sent[0]['data']['alert']['occurrences']], 'Webhook-Rahmen und Alarm');
+    T::same(['direct:ops@example.org'], $mail->ways(), 'Mail direkt');
+    $everything = json_encode($sent) . json_encode($mail->calls);
+    foreach (['hunter2', 'admin@example.org', '203.0.113.9'] as $secret) {
+        T::check(!str_contains($everything, $secret), 'weder in Mail noch Webhook: ' . $secret);
+    }
+    T::check(str_contains($everything, '[entfernt]'), 'ersetzt durch [entfernt]');
+
+    $outcome = $f->service->raise(new Alert('webhook.endpoint_disabled:1', 'webhook', 'warning', 'Webhook abgeschaltet', ''));
+    T::same([AlertOutcome::Delivered, 'admin_notice,mail'], [$outcome, $f->row('webhook.endpoint_disabled:1')->last_channels], 'Quelle webhook: ohne Webhook-Kanal');
+    T::same(1, (int) $db->get_var('SELECT COUNT(*) FROM cms_webhook_deliveries'), 'keine Zustellung für alert.raised aus der Quelle webhook');
+
+    $db->execute('UPDATE cms_webhook_endpoints SET is_active = 0');
+    $f->service->raise(new Alert('cron.stale', 'cron', 'error', 'Cron steht', ''));
+    T::same('admin_notice,mail', $f->row('cron.stale')->last_channels, 'ohne aktiven Empfänger: Webhook unbeteiligt');
+    $log = (string) @file_get_contents(LOG_PATH . 'cms-' . date('Y-m-d') . '.log');
+    T::check(!str_contains($log, 'Alarm-Kanal webhook hat nicht zugestellt'), 'kein Fehlschlag im Protokoll');
 });
 
 T::run('gleichzeitige Meldungen: genau eine Zustellung', static function (): void {
