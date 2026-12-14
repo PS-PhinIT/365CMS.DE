@@ -22,6 +22,11 @@
  * Aufruf (nur CLI, aus dem Repository-Root):
  *   php RELEASE/tools/build-public.php --seed=<pfad zu cms-marketplace/seed> [--core-version=4.2.24]
  *       [--site=https://365cms.de] [--out=RELEASE/PUBLIC]
+ *   php RELEASE/tools/build-public.php --keep-catalog [--core-version=…] [--site=…] [--out=…]
+ *
+ * --keep-catalog (seit 4.3.0) übernimmt Plugins und Themes unverändert aus dem vorhandenen Ausgabeordner (Feeds
+ * plugins/index.json und themes/index.json mit ihren Paketen, SHA-256 geprüft) statt aus dem Seed, etwa für ein
+ * Core-Release ohne neue Plugins oder Themes. Mit derselben Core-Version ergibt das dieselben Dateien.
  *
  * Ohne --core-version gilt die Version aus CMS/update.json. generated_at und die Zeitstempel der Manifeste
  * folgen aus den Veröffentlichungsdaten, zwei Läufe mit denselben Quellen ergeben dieselben Dateien.
@@ -175,19 +180,74 @@ function manifestEntry(array $entry): array
     ]);
 }
 
+/**
+ * Seed-Katalog aus einem gebauten PUBLIC-Ordner (für --keep-catalog): je Eintrag der Feeds plugins/index.json und
+ * themes/index.json ein Katalogeintrag mit denselben Feldern, die Pakete in ein temporäres Verzeichnis kopiert.
+ */
+function seedFromPublic(string $publicDir): string
+{
+    $seed = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'cms-public-seed-' . bin2hex(random_bytes(6));
+    $items = [];
+    foreach (['plugin' => ['plugins', 'plugins'], 'theme' => ['themes', 'themes']] as $type => [$collection, $key]) {
+        foreach ((array) (readJson($publicDir . '/' . $collection . '/index.json')[$key] ?? []) as $entry) {
+            $slug = (string) ($entry['slug'] ?? '');
+            $version = (string) ($entry['version'] ?? '');
+            $package = $collection . '/' . $slug . '/' . $slug . '-' . $version . '.zip';
+            if (basename(rawurldecode((string) parse_url((string) ($entry['download_url'] ?? ''), PHP_URL_PATH))) !== basename($package)) {
+                fail('download_url passt nicht zum Paket ' . $package);
+            }
+            copyVerified($publicDir . '/' . $package, $seed . '/' . $package, (string) ($entry['sha256'] ?? ''));
+            $items[] = [
+                'type' => $type,
+                'slug' => $slug,
+                'name' => (string) ($entry['name'] ?? ''),
+                'version' => $version,
+                'author' => (string) ($entry['author'] ?? PUBLIC_AUTHOR),
+                'description' => (string) ($entry['description'] ?? ''),
+                'category' => (string) ($entry['category'] ?? ''),
+                'package' => $package,
+                'package_sha256' => (string) $entry['sha256'],
+                'package_size' => (int) ($entry['package_size'] ?? 0),
+                'homepage_url' => (string) ($entry['homepage_url'] ?? ''),
+                'docs_url' => (string) ($entry['docs_url'] ?? ''),
+                'changelog_url' => (string) ($entry['changelog_url'] ?? ''),
+                'icon_url' => (string) ($entry['icon_url'] ?? ''),
+                'screenshot_url' => (string) ($entry['screenshot'] ?? ''),
+                'requires_cms' => (string) ($entry['requires_cms'] ?? ''),
+                'requires_php' => (string) ($entry['requires_php'] ?? ''),
+                'tested_up_to' => (string) ($entry['tested_up_to'] ?? ''),
+                'released_on' => (string) ($entry['released'] ?? ''),
+                'notes' => (string) ($entry['notes'] ?? ''),
+                'is_published' => true,
+                'is_paid' => false,
+            ];
+        }
+    }
+    writeJson($seed . '/catalog.json', ['items' => $items]);
+
+    return $seed;
+}
+
 // ---------------------------------------------------------------------------------------------------------
 
 $repoRoot = dirname(__DIR__, 2);
-$options = getopt('', ['seed:', 'core-version:', 'site:', 'out:']);
-
-$seedDir = isset($options['seed']) ? rtrim((string) $options['seed'], '/\\') : '';
-if ($seedDir === '' || !is_file($seedDir . '/catalog.json')) {
-    fail('--seed=<pfad zu cms-marketplace/seed> fehlt oder enthält keine catalog.json.');
-}
+$options = getopt('', ['seed:', 'keep-catalog', 'core-version:', 'site:', 'out:']);
 
 $site = rtrim((string) ($options['site'] ?? 'https://365cms.de'), '/');
 $marketplaceUrl = $site . '/marketplace';
 $outDir = (string) ($options['out'] ?? $repoRoot . '/RELEASE/PUBLIC');
+
+$keepCatalog = isset($options['keep-catalog']);
+if ($keepCatalog && isset($options['seed'])) {
+    fail('--seed und --keep-catalog schließen sich aus.');
+}
+$seedDir = $keepCatalog ? seedFromPublic($outDir) : (isset($options['seed']) ? rtrim((string) $options['seed'], '/\\') : '');
+if ($seedDir === '' || !is_file($seedDir . '/catalog.json')) {
+    fail('--seed=<pfad zu cms-marketplace/seed> fehlt oder enthält keine catalog.json (oder --keep-catalog angeben).');
+}
+if ($keepCatalog) {
+    register_shutdown_function(static fn () => removeTree($seedDir));
+}
 $coreVersion = (string) ($options['core-version'] ?? (readJson($repoRoot . '/CMS/update.json')['version'] ?? ''));
 if (preg_match('/^\d+\.\d+\.\d+$/', $coreVersion) !== 1) {
     fail('Ungültige Core-Version: ' . $coreVersion);

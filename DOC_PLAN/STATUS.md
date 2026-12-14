@@ -40,8 +40,8 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 - [x] Gemeinsame Sperren, Vorprüfung und Laufergebnisse für Konsole, Cron und Admin (Welle W1).
 - [x] Automatisierte Tests, Dokumentation und Release-Nachweise für alle Punkte: Laufzeitprüfung 4.2.0 → 4.3.0 auf MariaDB 10.11
   und MySQL 8.0 (Suite `release-4.3.0`), Doku unter `DOC/`, Pakete und Release-Notiz unter `RELEASE/` (Welle W5).
-- [x] **4.3.0 ausgeliefert** (14.12.2026, unsigniert). Den Marketplace-Upload `RELEASE/PUBLIC/` baut der Betreiber mit dem
-  Seed-Katalog von cms-marketplace neu (`RELEASE/tools/build-public.php`); er steht im Repository noch auf 4.2.24.
+- [x] **4.3.0 ausgeliefert** (14.12.2026, unsigniert). Der Marketplace-Upload `RELEASE/PUBLIC/` steht auf 4.3.0 (Plugins und
+  Themes unverändert, `build-public.php --keep-catalog`); hochladen muss ihn der Betreiber.
 - [x] Gate-Punkte aus der 4.2.x-Linie geschlossen ([v4.3/CARRYOVER-4.2X.md](v4.3/CARRYOVER-4.2X.md), 10.12.2026);
   offen bleibt nur der Ed25519-Schlüssel des Betreibers für 42X-06 (4.2.21 bis 4.2.24 bewusst unsigniert, Entscheidung 13.12.2026;
   4.3.0 ebenfalls unsigniert, Entscheidung 14.12.2026).
