@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | FILELIST
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable | **Schema:** v27
+> **Stand:** 2026-12-14 | **Version:** 4.3.0 (in Entwicklung) | **Status:** Stable | **Schema:** v28
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -97,7 +97,7 @@ Regel: **immer klären, ob gerade Runtime, Doku oder Quellkontext bearbeitet wir
 | `config/` | real configuration |
 | `install.php` / `install/` | installer |
 | `cron.php` | cron entry |
-| `cli.php` | console (4.3.0), CLI only |
+| `cli.php` | console (4.3.0), CLI only; `.htaccess` and the nginx example block it ([core/CLI.md](core/CLI.md)) |
 | `update.php` / `update.json` | updates |
 | `orders.php` | orders entry |
 | `core/` | bootstrap, security, routing, services |
@@ -146,7 +146,7 @@ Zählungen und Dateilisten stehen in [CMSFILESTRUCTUR.md](CMSFILESTRUCTUR.md).
 | `config/app.php` | DB, keys, paths, SMTP, LDAP, JWT, HSTS, theme, encryption key ring, backup path |
 | `config/media-meta.json` | media metadata |
 
-`config/app.php` defines `ABSPATH`, `CMS_DEBUG`, `DB_*`, `AUTH_KEY`, `SECURE_AUTH_KEY`, `NONCE_KEY`, `SITE_NAME`, `SITE_URL` (no trailing slash, no subdirectory), `ADMIN_EMAIL`, `CMS_VERSION` from `Version::CURRENT`, path constants, `DEFAULT_THEME = cms-default`, login limits, optional LDAP/JWT/SMTP and, since 4.0.0, `CMS_ENCRYPTION_KEY` / `CMS_ENCRYPTION_KEYS_PREVIOUS` (key ring for encrypted secrets and backups) and `CMS_BACKUP_PATH` (backup directory).
+`config/app.php` defines `ABSPATH`, `CMS_DEBUG`, `DB_*`, `AUTH_KEY`, `SECURE_AUTH_KEY`, `NONCE_KEY`, `SITE_NAME`, `SITE_URL` (no trailing slash, no subdirectory), `ADMIN_EMAIL`, `CMS_VERSION` from `Version::CURRENT`, path constants, `DEFAULT_THEME = cms-default`, login limits, optional LDAP/JWT/SMTP and, since 4.0.0, `CMS_ENCRYPTION_KEY` / `CMS_ENCRYPTION_KEYS_PREVIOUS` (key ring for encrypted secrets and backups) and `CMS_BACKUP_PATH` (backup directory); since 4.3.0 optionally `CMS_LOCK_PATH` (lock directory shared by web server and console).
 
 Changes here affect bootstrap, HTTPS, sessions, mail, LDAP, JWT, and logging at once.
 
@@ -202,6 +202,9 @@ Root classes, Auth, Routing, and the service list are inventoried in [CMSFILESTR
 | AI | `Services/AI/` (admin area only) |
 | Member | `AccountPrivacyExport` (Kern-Datei der Admin-Auskunft), `MemberService`, `MessageService`, `UserDataEraser` (Aufräumen beim endgültigen Löschen eines Kontos), `UserDataExporter` (Kern-Tabellen für Selbst- und Admin-Auskunft) |
 | Ops | `BackupService`, `UpdateService`, `StatusService`, `SystemService` |
+| Operations core (4.3.0) | `core/Ops/`: `JobLock` (shared locks of cron, mail queue, backup, schema and other jobs), `Preflight` (checks for admin, console and cron), `RunResult`, `OpsContext`, `Redactor` |
+| Console (4.3.0) | `core/Cli/`: `Application`, `Input`, `Output`, `PluginCommands` (filter `cms_cli_commands`), `Commands/` (one class per command) ([core/CLI.md](core/CLI.md)) |
+| Alerts (4.3.0) | `Services/Alerts/`: `AlertService`, `AlertSettings`, `AlertSchema`, `AlertTypes`, `AlertAdmin`, `Channels/` (admin notice, webhook `alert.raised`, mail), `Sources/` (event sources and hourly checks) ([admin/system-settings/MONITORING.md](admin/system-settings/MONITORING.md#alarmierung-seit-430)) |
 
 ---
 

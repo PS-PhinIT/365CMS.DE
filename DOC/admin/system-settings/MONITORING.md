@@ -1,11 +1,11 @@
-# 365CMS Projektdokumentation | Admin: Monitoring, Cron & Benachrichtigungen
+# 365CMS Projektdokumentation | Admin: Monitoring, Cron & Alarme
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
+> **Stand:** 2026-12-14 | **Version:** 4.3.0 (in Entwicklung) | **Status:** Stable
 > **Routen:** `/admin/monitor-response-time`, `/admin/monitor-cron-status`, `/admin/monitor-disk-usage`, `/admin/monitor-scheduled-tasks`, `/admin/monitor-health-check`, `/admin/monitor-email-alerts`, `/admin/monitor-warnings` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_system_info`
 
 ## English (summary)
 
-The monitoring pages are tiles in the category *Monitore*: on the **Website-Zustand** tile page in the *Classic* sidebar profile and on **Berichte** in *Structured* ([../ADMIN-MENU.md](../ADMIN-MENU.md)). They are rendered by `CMS/admin/system-monitor-page.php` with `CMS/admin/modules/system/SystemInfoModule.php` (views in `CMS/admin/views/system/`). Trend data is collected hourly by `MonitoringTrendService`; security alerts by `SecurityAlertService` (since 4.3.0 reported as alerts `security.*`). Scheduled work runs through `CMS/cron.php` → `CronRunnerService` with the tasks `all`, `mail-queue`, `hourly`, `daily`, `feeds` (and generic `cms_cron_*` hooks). Web cron requires the token shown under *Mail → Queue*. Since 4.3.0 the central `AlertService` keeps one state row per alert key in `alert_state` (UTC), debounces repeats with a cooldown per severity (30/60/240/1440 min, `security.*` keeps `security_alert_cooldown_minutes`), caps alert mails at `alerts.max_mails_per_hour` (20) and sends an hourly summary of suppressed repeats.
+The monitoring pages are tiles in the category *Monitore*: on the **Website-Zustand** tile page in the *Classic* sidebar profile and on **Berichte** in *Structured* ([../ADMIN-MENU.md](../ADMIN-MENU.md)). They are rendered by `CMS/admin/system-monitor-page.php` with `CMS/admin/modules/system/SystemInfoModule.php` (views in `CMS/admin/views/system/`). Trend data is collected hourly by `MonitoringTrendService`; the page formerly called *E-Mail-Benachrichtigungen* is *Monitoring → Alarme* since 4.3.0; security alerts by `SecurityAlertService` (since 4.3.0 reported as alerts `security.*`). Scheduled work runs through `CMS/cron.php` → `CronRunnerService` with the tasks `all`, `mail-queue`, `hourly`, `daily`, `feeds` (and generic `cms_cron_*` hooks). Web cron requires the token shown under *Mail → Queue*. Since 4.3.0 the central `AlertService` keeps one state row per alert key in `alert_state` (UTC), debounces repeats with a cooldown per severity (30/60/240/1440 min, `security.*` keeps `security_alert_cooldown_minutes`), caps alert mails at `alerts.max_mails_per_hour` (20) and sends an hourly summary of suppressed repeats.
 
 ## Deutsch
 
@@ -21,7 +21,9 @@ The monitoring pages are tiles in the category *Monitore*: on the **Website-Zust
 | `/admin/monitor-email-alerts` | *Monitoring → Alarme* (bis 4.2 „E-Mail-Benachrichtigungen“): offene Alarme, Alarm-Einstellungen, Testalarm, Empfänger und Schwellen ([Seite](#seite-monitoring--alarme)) | `save_monitoring_alerts`, `send_monitoring_test_email`; mit `manage_alerts` zusätzlich `save_alert_settings`, `acknowledge_alert`, `send_test_alert` |
 | `/admin/monitor-warnings` | **Warnzentrale**: gesammelte Warnungen aus allen Bereichen. Update-Warnungen lesen seit 4.1.0 nur die zwischengespeicherten Update-Prüfungen (kein Remote-Abruf), der Medien-Scan gilt 30 min | `ignore_warning_center_warning`, `snooze_warning_center_warning` (1/3/7/14/30 Tage), `restore_warning_center_warning` |
 
-### E-Mail-Benachrichtigungen
+### Empfänger, Schwellen und Sicherheitsalarme
+
+Bis 4.2 hieß die Seite *E-Mail-Benachrichtigungen*; die Optionen gelten weiter und steuern seit 4.3.0 den Mail-Kanal der [Alarme](#alarmierung-seit-430).
 
 | Option | Standard | Bedeutung |
 |---|---|---|
@@ -41,7 +43,7 @@ Seit 4.3.0 meldet der stündliche Sicherheits-Scan jede überschrittene Schwelle
 
 ### Alarmierung (seit 4.3.0)
 
-Der `AlertService` (`CMS/core/Services/Alerts/`) ist der gemeinsame Weg für Alarme aus Cron, Sicherung, Update, Datenbank-Update, Mail-Warteschlange, Sicherheits-Scan und Plugins. Die Quellen werden im Lauf von 4.3.0 angeschlossen (angeschlossen: die [Quellen mit Ereignis](#quellen) und die [Prüfer](#prüfer)); verwaltet werden die Alarme auf der [Seite *Monitoring → Alarme*](#seite-monitoring--alarme).
+Der `AlertService` (`CMS/core/Services/Alerts/`) ist der gemeinsame Weg für Alarme aus Cron, Sicherung, Update, Datenbank-Update, Mail-Warteschlange, Sicherheits-Scan und Plugins. Angeschlossen sind die [Quellen mit Ereignis](#quellen) und die stündlichen [Prüfer](#prüfer); verwaltet werden die Alarme auf der [Seite *Monitoring → Alarme*](#seite-monitoring--alarme).
 
 Kanäle in fester Reihenfolge; scheitert einer, laufen die anderen weiter:
 
@@ -85,7 +87,7 @@ Quellen mit Ereignis melden über Hooks an den `AlertService` (`Alerts\Sources\E
 | `schema.failed` | critical | Datenbank-Update gescheitert (`cms_schema_update_failed`) | nächstes gelungenes Datenbank-Update |
 | `webhook.endpoint_disabled:<id>` | warning | Empfänger nach 410 oder 20 Fehlschlägen abgeschaltet (`cms_webhook_endpoint_disabled`) | Empfänger wieder eingeschaltet oder gelöscht |
 | `security.bruteforce`, `security.antispam`, `security.firewall` | warning | stündlicher Sicherheits-Scan, Schwelle erreicht | Scan ohne Überschreitung |
-| `payment.after_cancel:<bestellung>` | warning | Zahlungsanbieter meldet eine Zahlung für eine stornierte Bestellung (seit W4.3); die Bestellung bleibt storniert | Bestätigen durch den Admin nach der Erstattung beim Anbieter |
+| `payment.after_cancel:<bestellung>` | warning | Zahlungsanbieter meldet eine Zahlung für eine stornierte Bestellung (seit 4.3.0); die Bestellung bleibt storniert | Bestätigen durch den Admin nach der Erstattung beim Anbieter |
 
 #### Prüfer
 
@@ -109,7 +111,7 @@ Die Seite `/admin/monitor-email-alerts` (bisher *E-Mail-Benachrichtigungen*, Rou
 - **Bestätigen** (`acknowledge_alert`, POST mit CSRF-Token): beendet den Admin-Hinweis für den Alarm; Audit `alerts.acknowledged` mit dem Konto.
 - **Alarm-Einstellungen** (`save_alert_settings`): Mindestschwere für Mail und Webhook, Cooldown je Schwere, Mail-Budget, Entwarnungsmail sowie die Grenzen von `backup.stale` und `mail.queue_stale` (Tabelle oben). Werte außerhalb der Grenzen werden auf die Grenze gesetzt; Audit `alerts.settings_saved`.
 - **Testalarm** (`send_test_alert`): löst `system.test` in der gewählten Schwere aus und entwarnt ihn sofort. Er läuft über alle Kanäle wie ein echter Alarm (Mindestschwere, Mail-Budget) und beginnt immer eine neue Phase, damit ein zweiter Test nicht im Cooldown hängen bleibt. Bei `error` und `critical` folgt eine Entwarnungsmail, der Admin-Hinweis bleibt bis zur Bestätigung. Die Meldung nennt die Kanäle, über die er zugestellt wurde.
-- **Plugin-Alarmtypen** (`save_plugin_alert_types`, seit W3.7): je aktivem Plugin, das über `cms_alert_types` Typen anmeldet, eine Tabelle mit Ein/Aus, Schwere (Standard des Plugins markiert) und den Schwellen mit ihren Grenzen. Ausgeschaltete Typen nimmt die Alarmierung nicht an; die Schwere ersetzt die des Plugins. Werte unter `alerts.plugin.<slug>.<typ>.*`; Audit `alerts.plugin_types_saved`. Ohne angemeldete Typen steht dort nur ein Hinweis. Beim Deaktivieren oder Löschen eines Plugins werden seine offenen Alarme entwarnt.
+- **Plugin-Alarmtypen** (`save_plugin_alert_types`): je aktivem Plugin, das über `cms_alert_types` Typen anmeldet, eine Tabelle mit Ein/Aus, Schwere (Standard des Plugins markiert) und den Schwellen mit ihren Grenzen. Ausgeschaltete Typen nimmt die Alarmierung nicht an; die Schwere ersetzt die des Plugins. Werte unter `alerts.plugin.<slug>.<typ>.*`; Audit `alerts.plugin_types_saved`. Ohne angemeldete Typen steht dort nur ein Hinweis. Beim Deaktivieren oder Löschen eines Plugins werden seine offenen Alarme entwarnt.
 - Darunter wie bisher Empfänger, Mail-Schalter, Monitoring-Schwellen, Security-Alarmierung und die Test-E-Mail.
 
 Vor dem Datenbank-Update auf v28 zeigt die Seite statt der Alarme einen Hinweis.
@@ -130,6 +132,8 @@ php /pfad/zu/CMS/cron.php --task=mail-queue --limit=10 --quiet
 ```
 
 Optionen: `--task=<all|mail-queue|hourly|daily|feeds|cms_cron_…>`, `--limit=1..100`, `--force`, Ausgabe `--json`/`--verbose`, `--text`, `--quiet`.
+
+Seit 4.3.0 führt `php CMS/cli.php cron:run` denselben Lauf aus (gleiche Optionen, Sperre und Exitcodes, belegt → 75); bestehende Crontab-Zeilen mit `cron.php` laufen unverändert. Für Monitoring-Agenten liefern `php CMS/cli.php status --exit-on=warning` und `check --exit-on=error` eine Ampel als Exitcode, `alerts:check` lässt die Prüfer sofort laufen ([../../core/CLI.md](../../core/CLI.md)). Die Konsole als Benutzer des Webservers starten (`sudo -u www-data …`), sonst gehören neu angelegte Dateien root.
 
 **Web-Cron:** `https://<domain>/cron.php?task=all` mit Header `X-CMS-Cron-Token: <token>` (alternativ `?token=`, nur über HTTPS, sonst Warnung im Log). Ohne gültigen Token: HTTP 403. Token anzeigen/erneuern unter `/admin/mail-settings` → Tab *Queue*.
 
@@ -160,4 +164,4 @@ Administratoren mit `manage_system` sehen am Avatar im Fußbereich der Seitenlei
 
 ### Verwandte Dokumente
 
-[../diagnose/DIAGNOSE.md](../diagnose/DIAGNOSE.md) · [MAIL.md](MAIL.md) · [../../assets/cron/README.md](../../assets/cron/README.md) · [../../core/HOOKS-REFERENCE.md](../../core/HOOKS-REFERENCE.md)
+[../diagnose/DIAGNOSE.md](../diagnose/DIAGNOSE.md) · [../../core/CLI.md](../../core/CLI.md) · [MAIL.md](MAIL.md) · [../../assets/cron/README.md](../../assets/cron/README.md) · [../../core/HOOKS-REFERENCE.md](../../core/HOOKS-REFERENCE.md)

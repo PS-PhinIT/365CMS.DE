@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | INSTALLATION
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable | **Update:** 2026-11-23
+> **Stand:** 2026-12-14 | **Version:** 4.3.0 (in Entwicklung) | **Status:** Stable | **Update:** 2026-12-14
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -11,6 +11,7 @@
 - [File permissions](#file-permissions--dateirechte)
 - [Web server](#web-server--webserver-konfigurieren)
 - [First start](#first-start--erster-start)
+- [Cron and console](#cron-and-console--cron-und-konsole)
 - [Production checklist](#production-checklist--produktions-checkliste)
 - [Updates](#updates--aktualisieren)
 - [Troubleshooting](#troubleshooting)
@@ -138,6 +139,7 @@ In production the contents of `CMS/` are typically the web root.
 | `CMS/config/app.php` | real configuration |
 | `CMS/install.php` | installer entry (remove after install) |
 | `CMS/cron.php` | cron / background entry |
+| `CMS/cli.php` | console (since 4.3.0, CLI only; the web server must not serve it) |
 | `CMS/update.php` | update entry |
 | `CMS/orders.php` | orders entry |
 | `CMS/core/` | bootstrap, router, database, services |
@@ -164,6 +166,7 @@ In produktiven Installationen ist in der Regel der Inhalt von `CMS/` das Webroot
 | `CMS/config/app.php` | echte Konfiguration |
 | `CMS/install.php` | Installer-Einstieg (nach der Installation entfernen) |
 | `CMS/cron.php` | Cron-/Hintergrund-Einstieg |
+| `CMS/cli.php` | Konsole (seit 4.3.0, nur Kommandozeile; der Webserver darf sie nicht ausliefern) |
 | `CMS/update.php` | Update-Einstieg |
 | `CMS/orders.php` | Bestell-Einstieg |
 | `CMS/core/` | Bootstrap, Router, Datenbank, Services |
@@ -663,6 +666,36 @@ Das erste Admin-Passwort nach der Installation sofort ändern.
 
 ---
 
+## Cron and console | Cron und Konsole
+
+**English**
+
+Scheduled work runs through `CMS/cron.php`; run it as the web server user so that files it creates stay writable for PHP. A typical crontab (`crontab -u www-data -e`):
+
+```cron
+# mail queue every minute (also starts due hourly and daily runs)
+* * * * * php /var/www/365cms/CMS/cron.php --task=mail-queue --quiet
+# all due tasks every five minutes
+*/5 * * * * php /var/www/365cms/CMS/cron.php --task=all --quiet
+```
+
+Since 4.3.0 `php CMS/cli.php cron:run` does the same run; existing lines with `cron.php` keep working. Runs share locks with the admin, so a second run ends with exit code 75 instead of running twice. The console `CMS/cli.php` (help: `php CMS/cli.php help`) also offers status checks for monitoring agents (`status --exit-on=warning`, `check --exit-on=error`), the database update (`schema:update --backup`), backups and emergency access. It refuses to run as root unless `--allow-root` is given; start it with `sudo -u www-data`. Web servers must not serve `cli.php`: `.htaccess` blocks it, and the nginx example above contains the same rule. Details: [core/CLI.md](core/CLI.md).
+
+**Deutsch**
+
+Geplante Aufgaben laufen über `CMS/cron.php`; als Benutzer des Webservers starten, damit angelegte Dateien für PHP beschreibbar bleiben. Eine übliche Crontab (`crontab -u www-data -e`):
+
+```cron
+# Mail-Warteschlange jede Minute (stößt auch fällige Hourly- und Daily-Läufe an)
+* * * * * php /var/www/365cms/CMS/cron.php --task=mail-queue --quiet
+# alle fälligen Aufgaben alle fünf Minuten
+*/5 * * * * php /var/www/365cms/CMS/cron.php --task=all --quiet
+```
+
+Seit 4.3.0 führt `php CMS/cli.php cron:run` denselben Lauf aus; bestehende Zeilen mit `cron.php` laufen unverändert. Läufe teilen sich die Sperren mit dem Admin: Ein zweiter gleichzeitiger Lauf endet mit Exitcode 75, statt doppelt zu arbeiten. Die Konsole `CMS/cli.php` (Hilfe: `php CMS/cli.php help`) bietet außerdem Statusprüfungen für Monitoring-Agenten (`status --exit-on=warning`, `check --exit-on=error`), das Datenbank-Update (`schema:update --backup`), Sicherungen und Notfallzugänge. Als root startet sie nur mit `--allow-root`; deshalb mit `sudo -u www-data` aufrufen. Webserver dürfen `cli.php` nicht ausliefern: `.htaccess` sperrt sie, das nginx-Beispiel oben enthält dieselbe Regel. Details: [core/CLI.md](core/CLI.md).
+
+---
+
 ## Production checklist | Produktions-Checkliste
 
 **English**
@@ -677,6 +710,8 @@ Das erste Admin-Passwort nach der Installation sofort ändern.
 - [ ] `install.php` removed or locked down
 - [ ] Backups scheduled; `CMS_BACKUP_PATH` outside the web root or backup encryption enabled
 - [ ] Write access limited to `config/`, `logs/`, `cache/`, `uploads/`, `backups/` (or the `CMS_BACKUP_PATH` directory) and `private/` (or the `CMS_PRIVATE_PATH` directory)
+- [ ] Cron runs as the web server user (at least the mail queue every minute); `cli.php` not reachable over HTTP (expect 403 or 404)
+- [ ] Alert recipients set under *Monitoring → Alarme* and a test alert sent (`php CMS/cli.php alerts:test --channel=mail`)
 - [ ] If used: offsite backups configured (*Backup settings*, S3-compatible target; only `CMSENC2`-encrypted backups are copied, so enable backup encryption first) and the cron runs at least hourly (offsite retries, webhook delivery, content expiry)
 - [ ] Update from 4.0.0 to 4.1.0 on a marketplace host: back up `CMS/marketplace/` first, because the 4.0.0 updater still moves it into the rollback directory; from 4.1.0 on, core updates leave `marketplace/` untouched
 
@@ -692,6 +727,8 @@ Das erste Admin-Passwort nach der Installation sofort ändern.
 - [ ] `install.php` entfernt oder abgesichert
 - [ ] regelmäßige Backups eingerichtet; `CMS_BACKUP_PATH` außerhalb des Webroots oder Backup-Verschlüsselung aktiv
 - [ ] Schreibrechte auf `config/`, `logs/`, `cache/`, `uploads/`, `backups/` (bzw. das Verzeichnis aus `CMS_BACKUP_PATH`) und `private/` (bzw. das Verzeichnis aus `CMS_PRIVATE_PATH`) begrenzt
+- [ ] Cron läuft als Benutzer des Webservers (mindestens die Mail-Warteschlange jede Minute); `cli.php` per HTTP nicht erreichbar (erwartet 403 oder 404)
+- [ ] Alarm-Empfänger unter *Monitoring → Alarme* eingetragen und ein Testalarm verschickt (`php CMS/cli.php alerts:test --channel=mail`)
 - [ ] Falls genutzt: Offsite-Backups eingerichtet (*Backup-Einstellungen*, S3-kompatibles Ziel; kopiert werden nur mit `CMSENC2` verschlüsselte Backups. Backup-Verschlüsselung also zuerst einschalten) und der Cron läuft mindestens stündlich (Offsite-Wiederholungen, Webhook-Zustellung, Ablauf von Inhalten)
 - [ ] Update von 4.0.0 auf 4.1.0 auf einem Marketplace-Host: `CMS/marketplace/` vorher sichern, weil der Updater von 4.0.0 das Verzeichnis noch ins Rollback-Verzeichnis schiebt; ab 4.1.0 bleibt `marketplace/` bei Core-Updates unangetastet
 
@@ -705,7 +742,7 @@ Core updates run in the admin under `/admin/updates` (capability `manage_setting
 
 Each release in `RELEASE/` consists of `365CMS-<version>-update.zip` (code without runtime data), `365CMS-<version>-full.zip` (complete `CMS/` tree for new installs and manual updates, without `config/app.php`, which the installer writes), `365CMS-<version>-update.json` and `365CMS-<version>-SHA256SUMS.txt`, plus `README-<version>.md` with the update notes. Since 4.2.21 the packages are not signed; the updater checks the allowed host, the SHA-256 checksum and that the version is newer than the installed one. The signature check from 4.2.9 (`CMS_UPDATE_SIGNATURE_MODE`, `CMS_UPDATE_TRUST_ANCHORS`) only applies once a trust anchor is configured.
 
-Order: backup, `check_updates`, install core, run the database update, then plugins and theme. Core updates keep `backups/`, `cache/`, `config/`, `config.php`, `logs/`, `marketplace/`, `private/` and `uploads/`; in `plugins/` and `themes/` only the shipped `cms-importer` and `cms-default` are replaced. For a manual update, verify the package with `sha256sum -c 365CMS-<version>-SHA256SUMS.txt`, copy the files without these runtime paths and open `/admin/updates` afterwards to run the database update.
+Order: backup, `check_updates`, install core, run the database update, then plugins and theme. Core updates keep `backups/`, `cache/`, `config/`, `config.php`, `logs/`, `marketplace/`, `private/` and `uploads/`; in `plugins/` and `themes/` only the shipped `cms-importer` and `cms-default` are replaced. For a manual update, verify the package with `sha256sum -c 365CMS-<version>-SHA256SUMS.txt`, copy the files without these runtime paths and run the database update afterwards, in the admin under `/admin/updates` or with `php CMS/cli.php schema:update --backup` (since 4.3.0). The first request after copying already creates missing tables; `schema:update` then records the new version ([core/CLI.md](core/CLI.md#datenbank-und-update)).
 
 Details: [admin/system-settings/UPDATES.md](admin/system-settings/UPDATES.md) and [workflow/UPDATE-DEPLOYMENT-WORKFLOW.md](workflow/UPDATE-DEPLOYMENT-WORKFLOW.md).
 
@@ -715,7 +752,7 @@ Core-Updates laufen im Admin unter `/admin/updates` (Capability `manage_settings
 
 Zu jedem Release liegen unter `RELEASE/` `365CMS-<Version>-update.zip` (Code ohne Laufzeitdaten), `365CMS-<Version>-full.zip` (vollständiger `CMS/`-Baum für Neuinstallation und manuelles Update, ohne `config/app.php`, die der Installer schreibt), `365CMS-<Version>-update.json` und `365CMS-<Version>-SHA256SUMS.txt`, dazu `README-<Version>.md` mit den Hinweisen zum Update. Seit 4.2.21 sind die Pakete nicht signiert; der Updater prüft den erlaubten Host, die SHA-256-Prüfsumme und dass die Version neuer als die installierte ist. Die Signaturprüfung aus 4.2.9 (`CMS_UPDATE_SIGNATURE_MODE`, `CMS_UPDATE_TRUST_ANCHORS`) greift erst, wenn ein Vertrauensanker eingetragen ist.
 
-Reihenfolge: Backup, `check_updates`, Core installieren, Datenbank-Update ausführen, danach Plugins und Theme. Core-Updates lassen `backups/`, `cache/`, `config/`, `config.php`, `logs/`, `marketplace/`, `private/` und `uploads/` unangetastet; in `plugins/` und `themes/` werden nur die mitgelieferten `cms-importer` und `cms-default` ersetzt. Bei einem manuellen Update das Paket mit `sha256sum -c 365CMS-<Version>-SHA256SUMS.txt` prüfen, die Dateien ohne diese Laufzeitpfade übertragen und danach `/admin/updates` öffnen, um das Datenbank-Update auszuführen.
+Reihenfolge: Backup, `check_updates`, Core installieren, Datenbank-Update ausführen, danach Plugins und Theme. Core-Updates lassen `backups/`, `cache/`, `config/`, `config.php`, `logs/`, `marketplace/`, `private/` und `uploads/` unangetastet; in `plugins/` und `themes/` werden nur die mitgelieferten `cms-importer` und `cms-default` ersetzt. Bei einem manuellen Update das Paket mit `sha256sum -c 365CMS-<Version>-SHA256SUMS.txt` prüfen, die Dateien ohne diese Laufzeitpfade übertragen und danach das Datenbank-Update ausführen, im Admin unter `/admin/updates` oder mit `php CMS/cli.php schema:update --backup` (seit 4.3.0). Schon der erste Aufruf nach dem Kopieren legt fehlende Tabellen an; `schema:update` setzt danach den Versionsstand ([core/CLI.md](core/CLI.md#datenbank-und-update)).
 
 Details: [admin/system-settings/UPDATES.md](admin/system-settings/UPDATES.md) und [workflow/UPDATE-DEPLOYMENT-WORKFLOW.md](workflow/UPDATE-DEPLOYMENT-WORKFLOW.md).
 
@@ -778,6 +815,6 @@ Weiterführend:
 - **Konfigurationsreihenfolge:** `CMS/index.php` lädt `config/app.php` vor `config.php`. Eigene Konstanten (z. B. `JWT_SECRET`, Debug-Schalter) gehören deshalb in `config/app.php`; nach jedem erneuten Installer-Lauf prüfen, ob sie erhalten geblieben sind (siehe [core/STATUS.md](core/STATUS.md)).
 - **Installer-Sperre:** Existiert bereits eine Konfiguration, schreibt der Installer eine Lock-Datei und beantwortet weitere Aufrufe mit HTTP 403 („blocked“). `install.php` trotzdem nach der Installation entfernen oder per Webserver sperren.
 - **Mindest-PHP:** `CMS_MIN_PHP_VERSION = 8.4.1` (Prüfung im Willkommensschritt).
-- **Cron:** `php CMS/cron.php --task=all` (CLI) oder HTTP-Aufruf mit Token (`?token=…&task=…`); Tasks `all`, `mail-queue`, `hourly`, `daily`, `feeds`, `cms_cron_*`. Details: [admin/system-settings/SYSTEM.md](admin/system-settings/SYSTEM.md).
+- **Cron:** `php CMS/cron.php --task=all` (CLI, seit 4.3.0 auch `php CMS/cli.php cron:run`) oder HTTP-Aufruf mit Token (`?token=…&task=…`); Tasks `all`, `mail-queue`, `hourly`, `daily`, `feeds`, `cms_cron_*`. Crontab: [Cron und Konsole](#cron-and-console--cron-und-konsole), Details: [admin/system-settings/MONITORING.md](admin/system-settings/MONITORING.md#cron).
 - **Nach der Installation:** Mailversand testen ([admin/system-settings/MAIL.md](admin/system-settings/MAIL.md)), erstes Backup anlegen ([admin/system-settings/BACKUP.md](admin/system-settings/BACKUP.md)), Sicherheits-Audit ausführen ([admin/security/SECURITY-AUDIT.md](admin/security/SECURITY-AUDIT.md)).
 - **Updates und Deployments:** Abschnitt [Updates](#updates--aktualisieren), [admin/system-settings/UPDATES.md](admin/system-settings/UPDATES.md).

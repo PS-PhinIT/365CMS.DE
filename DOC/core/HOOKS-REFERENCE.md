@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Hook-Referenz
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
+> **Stand:** 2026-12-14 | **Version:** 4.3.0 (in Entwicklung) | **Status:** Stable
 
 ## English (summary)
 
@@ -290,7 +290,7 @@ Vorgesehen, in 4.2.0 nicht ausgelöst (P2): Name, Konstante und Signatur stehen 
 |---|---|---|
 | `cms_alert_raised` | Action | `CMS\Services\Alerts\Alert $alert, AlertOutcome $outcome`; nach jeder Zustellung eines Alarms (auch der stündlichen Zusammenfassung), nicht für unterdrückte Wiederholungen. Titel, Text und Kontext sind bereits redigiert; `$alert->severity` ist die Schwere der offenen Phase. Für Chat-Dienste und eigene Kanäle |
 | `cms_alert_resolved` | Action | `string $key`; nachdem ein offener Alarm entwarnt wurde |
-| `cms_alert_types` | Filter | `array $types` (beginnt leer); seit 4.3.0 (W3.7): Alarmtypen der Plugins, je Eintrag `key` (`plugin:<slug>:<typ>`), `label`, optional `description`, `severity`, `thresholds` (bis zu fünf: `label`, `unit`, `default`, `min`, `max`). Einmal je Anfrage gelesen; ungültige Einträge werden verworfen ([PLUGIN-DEVELOPMENT.md](../plugins/PLUGIN-DEVELOPMENT.md)) |
+| `cms_alert_types` | Filter | `array $types` (beginnt leer); seit 4.3.0: Alarmtypen der Plugins, je Eintrag `key` (`plugin:<slug>:<typ>`), `label`, optional `description`, `severity`, `thresholds` (bis zu fünf: `label`, `unit`, `default`, `min`, `max`). Einmal je Anfrage gelesen; ungültige Einträge werden verworfen ([PLUGIN-DEVELOPMENT.md](../plugins/PLUGIN-DEVELOPMENT.md)) |
 
 Beide Hooks laufen einzeln abgesichert: ein werfender Callback stoppt die übrigen nicht (Log-Kanal `alerts`). Ein `raise()`, `resolve()` oder `flushSuppressed()` aus diesen Hooks (oder aus einem Kanal) wird verworfen.
 
