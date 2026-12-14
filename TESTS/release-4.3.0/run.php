@@ -340,7 +340,7 @@ T::run('Webhook alert.raised: Warteschlange, Zustellung, Signatur beim Empfänge
 
     $log = $work . '/webhook.log';
     $port = relFreePort();
-    $receiver = proc_open([PHP_BINARY, '-S', '127.0.0.1:' . $port, __DIR__ . '/receiver.php'], [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'a'], 2 => ['file', '/dev/null', 'a']], $pipes, $work,
+    $receiver = proc_open([PHP_BINARY, '-d', 'opcache.jit=disable', '-S', '127.0.0.1:' . $port, __DIR__ . '/receiver.php'], [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'a'], 2 => ['file', '/dev/null', 'a']], $pipes, $work,
         array_merge(getenv(), ['WH_SECRET' => (string) ($created['secret'] ?? ''), 'WH_LOG' => $log]));
     $processes[] = $receiver;
     relWaitPort($port);
@@ -521,7 +521,9 @@ function relServer(string $site): array
 {
     $port = relFreePort();
     $env = array_merge(getenv(), ['CMS_RELEASE_TEST_SITE' => $site, 'PHP_CLI_SERVER_WORKERS' => '2']);
-    $process = proc_open([PHP_BINARY, '-S', '127.0.0.1:' . $port, '-t', $site, __DIR__ . '/router.php'], [0 => ['file', '/dev/null', 'r'], 1 => ['file', $site . '/logs/server.log', 'a'], 2 => ['file', $site . '/logs/server.log', 'a']], $pipes, $site, $env);
+    // Ohne JIT: Mit einer Erweiterung, die zend_execute_ex() überschreibt (etwa ein Coverage-Treiber der CI), meldet PHP
+    // sonst beim Start „JIT is incompatible …“ ins Server-Log, und die Prüfung auf PHP-Warnungen am Ende schlüge an.
+    $process = proc_open([PHP_BINARY, '-d', 'opcache.jit=disable', '-S', '127.0.0.1:' . $port, '-t', $site, __DIR__ . '/router.php'], [0 => ['file', '/dev/null', 'r'], 1 => ['file', $site . '/logs/server.log', 'a'], 2 => ['file', $site . '/logs/server.log', 'a']], $pipes, $site, $env);
     relWaitPort($port);
 
     return [$process, 'http://127.0.0.1:' . $port];
