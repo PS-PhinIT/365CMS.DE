@@ -4,8 +4,6 @@ Alle nennenswerten Änderungen an 365CMS stehen in dieser Datei, die neueste Ver
 
 Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzugefügt, Geändert, Veraltet, Entfernt, Behoben und Sicherheit, soweit es dort etwas zu melden gibt. Die Versionsnummern orientieren sich an Semantic Versioning (Major.Minor.Patch), das Datum steht im Format JJJJ-MM-TT. Die Vorversionen 0.5 bis 0.9 stehen in einem gemeinsamen Abschnitt. Die Reihen 1.0 bis 3.5 sind je Minor-Version zusammengefasst, weil dort oft Dutzende bis mehrere hundert Patch-Versionen in kurzer Zeit erschienen. Ab 4.0 steht jede Version einzeln.
 
-## [Unreleased]
-
 ## [4.3.0] - 2026-12-14
 
 Schwerpunkt Betrieb: gemeinsame Sperren für Hintergrundaufgaben, eine zentrale Konsole (`cli.php`) und Alarme per Admin-Hinweis, Mail und Webhook. Dazu kommen die aus 4.2 übernommenen Reste: WordPress-Import in Schritten, Korrekturen bei Zahlungen und Rechnungen, Prüfung von Webhook-Zielen, LDAP-Anmeldung im öffentlichen Login und die Neuberechnung der Community-Zähler. Datenbankschema v28 (neue Tabelle `alert_state`); nach dem Tausch der Dateien `php cli.php schema:update --backup` ausführen oder *Admin → Updates* öffnen. Das Paket ist nicht signiert; geprüft wird die SHA-256-Prüfsumme.
