@@ -1,0 +1,564 @@
+<?php
+declare(strict_types=1);
+
+namespace CMS\Ops;
+
+use CMS\Database;
+use CMS\DatabaseUpdateRunner;
+use CMS\Services\BackupService;
+use CMS\Services\OptionStore;
+use CMS\Services\Security\UpdateSignatureVerifier;
+use CMS\Version;
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+/**
+ * Gemeinsame Vorprüfung für Admin, Konsole und Cron (4.3.0, W1.3).
+ *
+ * `Preflight::run($profil)` liefert einen {@see PreflightReport} mit Zeilen im Format der Admin-Seite „Updates“
+ * (`label`, `current`, `required`, `status`, `instruction`, `path`) plus `key` und `code`. Status: `ok`, `info`
+ * (sichtbar, ohne Hinweis in der Warnzentrale), `warning` oder `blocked`.
+ *
+ * Die Prüfungen stammen aus `UpdatesModule::getPreflightData()` und `UpdateService::getSystemRequirements()` (4.2);
+ * beide nutzen jetzt diese Klasse, damit Admin-Seite und Konsole dasselbe Ergebnis zeigen.
+ */
+final class Preflight
+{
+    public const PROFILES = ['status', 'general', 'update', 'schema', 'backup'];
+
+    public const MIN_FREE_BYTES = 1073741824;   // 1 GB: darunter blockiert
+    public const WARN_FREE_BYTES = 2147483648;  // 2 GB: darunter Hinweis
+    public const MIN_MYSQL_VERSION = '5.7.0';
+    public const BACKUP_MAX_AGE_SECONDS = 86400;
+
+    /** Prüfungen je Profil, in Anzeigereihenfolge. */
+    private const PROFILE_CHECKS = [
+        'status' => ['php', 'paths'],
+        'general' => ['php', 'database', 'extensions', 'paths', 'schema', 'update_lock'],
+        'update' => ['php', 'database', 'extensions', 'disk', 'paths', 'update_lock', 'maintenance', 'signature'],
+        'schema' => ['php', 'database', 'extensions', 'disk', 'paths', 'update_lock', 'backup'],
+        'backup' => ['php', 'database', 'disk', 'paths', 'schema', 'update_lock'],
+    ];
+
+    /** Schreibbare Laufzeitverzeichnisse je Profil. */
+    private const PROFILE_PATHS = [
+        'status' => ['cache', 'logs'],
+        'general' => ['cache', 'backups', 'logs', 'assets'],
+        'update' => ['cache', 'backups', 'logs', 'assets'],
+        'schema' => ['cache', 'logs'],
+        'backup' => ['cache', 'backups', 'logs'],
+    ];
+
+    public static function run(string $profile): PreflightReport
+    {
+        if (!isset(self::PROFILE_CHECKS[$profile])) {
+            throw new \InvalidArgumentException('Unbekanntes Preflight-Profil: ' . $profile);
+        }
+
+        $rows = [];
+        foreach (self::PROFILE_CHECKS[$profile] as $check) {
+            try {
+                $rows = [...$rows, ...match ($check) {
+                    'php' => [self::phpRow()],
+                    'database' => [self::databaseRow()],
+                    'extensions' => self::extensionRows(self::extensionRequirements()),
+                    'disk' => [self::diskRow(self::diskRequirement($profile === 'backup'
+                        ? BackupService::resolveConfiguredBackupRoot()
+                        : (string) ABSPATH))],
+                    'paths' => self::pathRows(self::runtimePathRequirements(self::PROFILE_PATHS[$profile])),
+                    'schema' => [self::schemaRow()],
+                    'update_lock' => [self::updateLockRow(self::updateLockUntil())],
+                    'maintenance' => [self::maintenanceRow()],
+                    'backup' => [self::backupRow()],
+                    'signature' => [self::signatureRow(UpdateSignatureVerifier::fromEnvironment())],
+                }];
+            } catch (\Throwable $e) {
+                $rows[] = self::row($check, 'Prüfung ' . $check, 'nicht ermittelbar', '—', 'warning',
+                    'Prüfung fehlgeschlagen; Fehlerprotokoll prüfen.', 'check_failed');
+            }
+        }
+
+        return new PreflightReport($profile, $rows);
+    }
+
+    /**
+     * Paketbezogene Vorprüfung für ein Core-, Plugin- oder Theme-Update. `$targetChecks` = null ermittelt die Zielpfade
+     * selbst; Tests übergeben `[]`.
+     *
+     * @param array<string, mixed> $payload Update-Eintrag (`update_available`, `latest_version`, `sha256`, `signatures`,
+     *                                      `requires_php`, `requires_cms`)
+     * @param list<string> $blockingMessages Sperrgründe der globalen Prüfung
+     * @param list<array<string, mixed>>|null $targetChecks
+     * @return array{ready: bool, checks: list<array<string, mixed>>, blocking_messages: list<string>}
+     */
+    public static function component(
+        string $component,
+        array $payload,
+        array $blockingMessages = [],
+        ?UpdateSignatureVerifier $verifier = null,
+        ?array $targetChecks = null,
+        ?int $latestBackupAt = null
+    ): array {
+        $checks = [];
+        $updateAvailable = !empty($payload['update_available']);
+
+        if ($component === 'core' && $updateAvailable) {
+            $signatureCheck = self::coreSignatureRow($verifier ?? UpdateSignatureVerifier::fromEnvironment(), $payload);
+            $checks[] = $signatureCheck;
+            if ($signatureCheck['status'] === 'blocked') {
+                $blockingMessages[] = 'Paketsignatur: ' . $signatureCheck['instruction'];
+            }
+        }
+
+        foreach ($targetChecks ?? self::targetRequirementsFor($component) as $target) {
+            if (!is_array($target)) {
+                continue;
+            }
+            $row = self::pathRow($target);
+            $checks[] = $row;
+            if ($row['status'] === 'blocked') {
+                $blockingMessages[] = $row['label'] . ': ' . $row['instruction'];
+            }
+        }
+
+        $requiresPhp = trim((string) ($payload['requires_php'] ?? ''));
+        if ($requiresPhp !== '') {
+            $phpMet = version_compare(PHP_VERSION, $requiresPhp, '>=');
+            $checks[] = self::row('requires_php', 'Paketanforderung: PHP', PHP_VERSION, $requiresPhp, $phpMet ? 'ok' : 'blocked',
+                'PHP auf mindestens ' . $requiresPhp . ' aktualisieren, bevor dieses Update installiert wird.', $phpMet ? '' : 'php_version');
+            if (!$phpMet) {
+                $blockingMessages[] = 'Paketanforderung PHP: mindestens ' . $requiresPhp . ' erforderlich.';
+            }
+        }
+
+        $requiresCms = trim((string) ($payload['requires_cms'] ?? ''));
+        if ($requiresCms !== '') {
+            $current = defined('CMS_VERSION') ? (string) CMS_VERSION : Version::CURRENT;
+            $cmsMet = version_compare($current, $requiresCms, '>=');
+            $checks[] = self::row('requires_cms', 'Paketanforderung: 365CMS', $current, $requiresCms, $cmsMet ? 'ok' : 'blocked',
+                'Zuerst den Core auf mindestens ' . $requiresCms . ' anheben oder ein passendes Paket verwenden.', $cmsMet ? '' : 'cms_version');
+            if (!$cmsMet) {
+                $blockingMessages[] = 'Paketanforderung 365CMS: mindestens ' . $requiresCms . ' erforderlich.';
+            }
+        }
+
+        // AP-09.3 (INFO-3): Vor einem Core-Update auf eine frische Sicherung hinweisen; sperrt nicht.
+        if ($component === 'core' && $updateAvailable) {
+            $checks[] = self::backupRow($latestBackupAt);
+        }
+
+        $blockingMessages = array_values(array_unique($blockingMessages));
+
+        return [
+            'ready' => $blockingMessages === [],
+            'checks' => array_map(static function (array $row): array {
+                unset($row['path']);
+                return $row;
+            }, $checks),
+            'blocking_messages' => $blockingMessages,
+        ];
+    }
+
+    // ---------------------------------------------------------------- Einzelprüfungen
+
+    /** @return array<string, string> */
+    public static function phpRow(string $current = PHP_VERSION): array
+    {
+        $required = Version::minimumPhp();
+        $met = version_compare($current, $required, '>=');
+
+        return self::row('php', 'PHP-Version', $current, $required, $met ? 'ok' : 'blocked',
+            'PHP auf mindestens ' . $required . ' anheben.', $met ? '' : 'php_version');
+    }
+
+    /** @return array<string, string> */
+    public static function databaseRow(): array
+    {
+        try {
+            $raw = trim((string) Database::instance()->get_var('SELECT VERSION()'));
+        } catch (\Throwable) {
+            return self::row('database', 'MySQL / MariaDB', 'Keine Verbindung', self::MIN_MYSQL_VERSION, 'blocked',
+                'Datenbankverbindung (Zugangsdaten in config.php, Server erreichbar) prüfen.', 'database_unavailable');
+        }
+
+        if (preg_match('/^\d+\.\d+\.\d+/', $raw, $match) !== 1) {
+            return self::row('database', 'MySQL / MariaDB', $raw !== '' ? $raw : 'Unbekannt', self::MIN_MYSQL_VERSION, 'info',
+                'Version nicht erkannt; im Diagnosebereich prüfen.');
+        }
+
+        $met = version_compare($match[0], self::MIN_MYSQL_VERSION, '>=');
+
+        return self::row('database', 'MySQL / MariaDB', $match[0], self::MIN_MYSQL_VERSION, $met ? 'ok' : 'blocked',
+            'MySQL/MariaDB auf eine unterstützte Version aktualisieren.', $met ? '' : 'database_version');
+    }
+
+    /**
+     * Pflicht- und empfohlene PHP-Erweiterungen (bis 4.2 in `UpdateService`).
+     *
+     * @return array<string, array{label: string, required: bool, loaded: bool, instruction: string}>
+     */
+    public static function extensionRequirements(): array
+    {
+        $definitions = [
+            'pdo' => ['PDO', true, 'PHP-Erweiterung PDO aktivieren.'],
+            'pdo_mysql' => ['PDO MySQL', true, 'PHP-Erweiterung pdo_mysql aktivieren.'],
+            'mbstring' => ['mbstring', true, 'PHP-Erweiterung mbstring aktivieren.'],
+            'json' => ['json', true, 'PHP-Erweiterung json aktivieren.'],
+            'zip' => ['zip', true, 'PHP-Erweiterung zip für Update-Pakete aktivieren.'],
+            'curl' => ['curl', true, 'PHP-Erweiterung curl für Update-Checks und Downloads aktivieren.'],
+            'gd' => ['GD', false, 'PHP-Erweiterung GD für Bild- und Medienfunktionen aktivieren.'],
+            'sodium' => ['sodium', false, 'PHP-Erweiterung sodium aktivieren (Prüfung signierter Core-Updates, verschlüsselte Backups).'],
+        ];
+
+        $extensions = [];
+        foreach ($definitions as $key => [$label, $required, $instruction]) {
+            $extensions[$key] = ['label' => $label, 'required' => $required, 'loaded' => extension_loaded($key), 'instruction' => $instruction];
+        }
+
+        return $extensions;
+    }
+
+    /**
+     * @param array<string, array<string, mixed>> $extensions Ergebnis von {@see extensionRequirements()}
+     * @return list<array<string, string>>
+     */
+    public static function extensionRows(array $extensions): array
+    {
+        $rows = [];
+        foreach ($extensions as $key => $extension) {
+            $required = !empty($extension['required']);
+            $loaded = !empty($extension['loaded']);
+            $rows[] = self::row('extension:' . $key, 'PHP-Erweiterung: ' . (string) ($extension['label'] ?? $key),
+                $loaded ? 'Aktiv' : 'Fehlt', $required ? 'Erforderlich' : 'Empfohlen',
+                $loaded ? 'ok' : ($required ? 'blocked' : 'warning'), (string) ($extension['instruction'] ?? ''),
+                $loaded ? '' : ($required ? 'extension_missing' : 'extension_recommended'));
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Freier Speicher. `$freeBytes` = null misst, `false` steht für „nicht ermittelbar“ (Tests übergeben Werte).
+     *
+     * @return array<string, mixed>
+     */
+    public static function diskRequirement(string $path, int|false|null $freeBytes = null): array
+    {
+        $totalBytes = null;
+        if ($freeBytes === null) {
+            $free = @disk_free_space($path);
+            $total = @disk_total_space($path);
+            $freeBytes = ($free === false || $total === false) ? false : (int) $free;
+            $totalBytes = $total === false ? null : (int) $total;
+        }
+        $detected = $freeBytes !== false;
+
+        return [
+            'path' => rtrim(str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $path), DIRECTORY_SEPARATOR),
+            'detected' => $detected,
+            'free_bytes' => $detected ? $freeBytes : null,
+            'total_bytes' => $detected ? $totalBytes : null,
+            'required_free_bytes' => self::MIN_FREE_BYTES,
+            'recommended_free_bytes' => self::WARN_FREE_BYTES,
+            'met' => $detected ? $freeBytes >= self::MIN_FREE_BYTES : null,
+            'warning' => !$detected || $freeBytes < self::WARN_FREE_BYTES,
+            'instruction' => 'Freien Speicher des Volumes erhöhen; für Staging, Download, Rollback und Backups sollte mindestens 1 GB frei sein.',
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $disk Ergebnis von {@see diskRequirement()}
+     * @return array<string, string>
+     */
+    public static function diskRow(array $disk): array
+    {
+        $status = match (true) {
+            ($disk['met'] ?? null) === false => 'blocked',
+            ($disk['met'] ?? null) === true && empty($disk['warning']) => 'ok',
+            default => 'warning',
+        };
+
+        return self::row('disk', 'Freier Speicher', self::formatBytes($disk['free_bytes'] ?? null),
+            'mind. ' . self::formatBytes($disk['required_free_bytes'] ?? self::MIN_FREE_BYTES), $status,
+            (string) ($disk['instruction'] ?? ''), match ($status) {
+                'blocked' => 'disk_low',
+                'warning' => 'disk_warning',
+                default => '',
+            }, (string) ($disk['path'] ?? ''));
+    }
+
+    /**
+     * Laufzeitverzeichnisse (bis 4.2 in `UpdateService`); `$only` begrenzt auf die genannten Schlüssel.
+     *
+     * @param list<string>|null $only
+     * @return array<string, array<string, mixed>>
+     */
+    public static function runtimePathRequirements(?array $only = null): array
+    {
+        $definitions = [
+            'cache' => ['Cache', static fn (): string => ABSPATH . 'cache', 'Schreibrechte für `cache/` vergeben oder das Verzeichnis anlegen.'],
+            'backups' => ['Backups', static fn (): string => BackupService::resolveConfiguredBackupRoot(), 'Schreibrechte für das Backup-Verzeichnis (`backups/` bzw. `CMS_BACKUP_PATH`) vergeben oder das Verzeichnis anlegen.'],
+            'logs' => ['Logs', static fn (): string => ABSPATH . 'logs', 'Schreibrechte für `logs/` vergeben oder das Verzeichnis anlegen.'],
+            'assets' => ['Assets', static fn (): string => ABSPATH . 'assets', 'Schreibrechte für `assets/` vergeben oder das Verzeichnis anlegen.'],
+        ];
+
+        $paths = [];
+        foreach ($definitions as $key => [$label, $path, $instruction]) {
+            if ($only === null || in_array($key, $only, true)) {
+                $paths[$key] = self::pathRequirement($label, $path(), $instruction);
+            }
+        }
+
+        return $paths;
+    }
+
+    /**
+     * Zielpfade der Installation (bis 4.2 in `UpdateService`).
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    public static function installTargetRequirements(): array
+    {
+        $coreRoot = rtrim((string) ABSPATH, '/\\');
+
+        return [
+            'core_root' => self::pathRequirement('CMS-Root', $coreRoot, 'Das CMS-Root muss für Core-Updates schreibbar sein.'),
+            'core_parent' => self::pathRequirement('Core-Staging-Parent', dirname($coreRoot), 'Das Verzeichnis oberhalb des CMS-Roots muss für Staging/Rollback schreibbar sein.'),
+            'plugins_root' => self::pathRequirement('Plugin-Verzeichnis', defined('PLUGIN_PATH') ? (string) PLUGIN_PATH : ABSPATH . 'plugins', 'Das Plugin-Verzeichnis muss für automatische Plugin-Updates schreibbar sein.'),
+            'themes_root' => self::pathRequirement('Theme-Verzeichnis', defined('THEME_PATH') ? (string) THEME_PATH : ABSPATH . 'themes', 'Das Theme-Verzeichnis muss für automatische Theme-Updates schreibbar sein.'),
+        ];
+    }
+
+    /** @return array{label: string, path: string, exists: bool, writable: bool, met: bool, instruction: string} */
+    public static function pathRequirement(string $label, string $path, string $instruction): array
+    {
+        $normalized = rtrim(str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $path), DIRECTORY_SEPARATOR);
+        $exists = $normalized !== '' && (is_dir($normalized) || is_file($normalized));
+        $writable = $exists && is_writable($normalized);
+
+        return ['label' => $label, 'path' => $normalized, 'exists' => $exists, 'writable' => $writable, 'met' => $exists && $writable, 'instruction' => $instruction];
+    }
+
+    /**
+     * Gültigkeit der Wartungssperre `cache/.update.lock` wie in `index.php`/`cron.php`: Inhalt = Ablaufzeit, leere Datei
+     * gilt 60 Minuten, höchstens 60 Minuten ab Änderungszeit. Liefert die Ablaufzeit oder 0, wenn keine Sperre gilt.
+     */
+    public static function updateLockUntil(?string $file = null, ?int $now = null): int
+    {
+        $file ??= ABSPATH . 'cache/.update.lock';
+        $now ??= time();
+        clearstatcache(true, $file);
+        $mtime = is_file($file) ? (int) @filemtime($file) : 0;
+        if ($mtime <= 0) {
+            return 0;
+        }
+        $until = (int) trim((string) @file_get_contents($file, false, null, 0, 32));
+        $until = $until > 0 ? min($until, $mtime + 3600) : $mtime + 3600;
+
+        return $until > $now ? $until : 0;
+    }
+
+    /** @return array<string, string> */
+    public static function updateLockRow(int $until): array
+    {
+        return $until > 0
+            ? self::row('update_lock', 'Update-Sperre', 'aktiv bis ' . date('H:i', $until), 'frei', 'blocked',
+                'Ein Core-Update tauscht gerade Dateien aus; nach dessen Ende erneut versuchen.', 'update_in_progress')
+            : self::row('update_lock', 'Update-Sperre', 'frei', 'frei', 'ok', '');
+    }
+
+    /** @return array<string, string> */
+    public static function schemaRow(): array
+    {
+        $status = (new DatabaseUpdateRunner(Database::instance()))->getStatus();
+        $current = (string) ($status['installed_schema_version'] ?? '') ?: '—';
+        $target = (string) ($status['target_schema_version'] ?? '') ?: '—';
+
+        return match (true) {
+            !empty($status['downgrade_detected']) => self::row('schema', 'Datenbankschema', $current, $target, 'warning',
+                'Die Datenbank ist neuer als der Code; Core auf die passende Version bringen.', 'schema_downgrade'),
+            !empty($status['schema_update_required']) || !empty($status['version_update_required']) => self::row('schema', 'Datenbankschema',
+                $current, $target, 'warning', 'Datenbank-Update ausführen (Updates → Datenbank-Update).', 'schema_update_pending'),
+            default => self::row('schema', 'Datenbankschema', $current, $target, 'ok', ''),
+        };
+    }
+
+    /**
+     * Wartungsmodus vor einem Update empfohlen. Nur `info`: Die Warnzentrale soll keinen Dauerhinweis zeigen.
+     *
+     * @return array<string, string>
+     */
+    public static function maintenanceRow(?bool $enabled = null): array
+    {
+        $enabled ??= OptionStore::getInstance()->get('maintenance_mode', '0') === '1';
+
+        return self::row('maintenance', 'Wartungsmodus', $enabled ? 'an' : 'aus', 'an (empfohlen)', $enabled ? 'ok' : 'info',
+            $enabled ? '' : 'Für Core- und Datenbank-Update den Wartungsmodus einschalten, damit Besucher keine halb aktualisierte Seite sehen.',
+            $enabled ? '' : 'maintenance_off');
+    }
+
+    /**
+     * Letzte vollständige Sicherung. `$latestAt` = null liest `BackupService::getBackupOverview()`; 0 = keine.
+     *
+     * @return array<string, string>
+     */
+    public static function backupRow(?int $latestAt = null, ?int $now = null): array
+    {
+        $latestAt ??= (int) (BackupService::getInstance()->getBackupOverview()['latest']['timestamp'] ?? 0);
+        $now ??= time();
+        $instruction = 'Vorher ein Backup erstellen (System → Backups).';
+
+        if ($latestAt <= 0) {
+            return self::row('backup', 'Letzte Sicherung', 'keine', 'jünger als 24 h', 'warning', $instruction, 'backup_missing');
+        }
+
+        $stale = $now - $latestAt > self::BACKUP_MAX_AGE_SECONDS;
+
+        return self::row('backup', 'Letzte Sicherung', date('d.m.Y H:i', $latestAt), 'jünger als 24 h', $stale ? 'warning' : 'ok',
+            $stale ? $instruction : '', $stale ? 'backup_stale' : '');
+    }
+
+    /**
+     * Zustand der Signaturprüfung von Core-Paketen (42X-06). Sperrt nie global: `ok`, `info` oder `warning`.
+     *
+     * @return array<string, string>
+     */
+    public static function signatureRow(UpdateSignatureVerifier $verifier): array
+    {
+        $state = $verifier->describe();
+        $invalidMode = $state['configured_mode_valid'] ? '' : ' Unbekannter Wert in CMS_UPDATE_SIGNATURE_MODE wird ignoriert.';
+
+        [$current, $status, $instruction] = match ($state['mode']) {
+            UpdateSignatureVerifier::MODE_UNCONFIGURED => [
+                'Kein Vertrauensanker hinterlegt',
+                'info',
+                'Core-Updates werden wie bisher nur über die SHA-256-Prüfsumme des Manifests geprüft. Die Signaturprüfung wird mit dem ersten öffentlichen Release-Schlüssel des Herausgebers automatisch erzwungen.',
+            ],
+            UpdateSignatureVerifier::MODE_OFF => [
+                'Abgeschaltet (CMS_UPDATE_SIGNATURE_MODE = off)',
+                'warning',
+                'Signaturen von Core-Paketen werden nicht geprüft. Nur vorübergehend nutzen und den Eintrag in config/app.php danach entfernen.',
+            ],
+            UpdateSignatureVerifier::MODE_WARN => [
+                'Nur Warnung (CMS_UPDATE_SIGNATURE_MODE = warn)',
+                'warning',
+                'Ungültig signierte oder unsignierte Core-Pakete werden installiert und nur protokolliert. Für vollen Schutz den Eintrag in config/app.php entfernen.',
+            ],
+            default => $state['anchors_usable'] > 0 && $state['sodium']
+                ? ['Erzwungen (' . $state['anchors_usable'] . ' gültige Schlüssel)', 'ok', 'Nur Core-Pakete mit gültiger Signatur eines hinterlegten Schlüssels werden installiert.']
+                : [
+                    $state['sodium'] ? 'Erzwungen, aber kein gültiger Schlüssel' : 'Erzwungen, aber sodium fehlt',
+                    'warning',
+                    $state['sodium']
+                        ? 'Alle hinterlegten Schlüssel sind abgelaufen, widerrufen oder fehlerhaft; automatische Core-Updates sind gesperrt. Core manuell mit dem Vollpaket aktualisieren (Signatur vorher mit RELEASE/tools/sign-update.php verify prüfen).'
+                        : 'PHP-Erweiterung sodium aktivieren; ohne sie sind automatische Core-Updates gesperrt.',
+                ],
+        };
+
+        return self::row('signature', 'Signaturprüfung Core-Updates', $current, 'Erzwungen', $status, $instruction . $invalidMode,
+            $status === 'warning' ? 'signature_weak' : '');
+    }
+
+    public static function formatBytes(mixed $bytes): string
+    {
+        if (!is_numeric($bytes) || (float) $bytes < 0) {
+            return '—';
+        }
+
+        $units = ['B', 'KB', 'MB', 'GB', 'TB'];
+        $value = (float) $bytes;
+        $unit = 0;
+        while ($value >= 1024 && $unit < count($units) - 1) {
+            $value /= 1024;
+            ++$unit;
+        }
+
+        return number_format($value, $unit === 0 ? 0 : 1, ',', '.') . ' ' . $units[$unit];
+    }
+
+    // ---------------------------------------------------------------- intern
+
+    /**
+     * Signatur des angebotenen Core-Pakets gegen das Manifest (Version, SHA-256). Maßgeblich bleibt die Prüfung der
+     * heruntergeladenen Datei in `UpdateService`; diese Zeile zeigt das Ergebnis vor dem Klick.
+     *
+     * @param array<string, mixed> $payload
+     * @return array<string, string>
+     */
+    private static function coreSignatureRow(UpdateSignatureVerifier $verifier, array $payload): array
+    {
+        $verdict = $verifier->evaluate(
+            UpdateSignatureVerifier::CORE_PACKAGE,
+            UpdateSignatureVerifier::TYPE_UPDATE,
+            (string) ($payload['latest_version'] ?? ''),
+            strtolower((string) ($payload['sha256'] ?? '')),
+            array_values(array_filter((array) ($payload['signatures'] ?? []), 'is_array'))
+        );
+
+        $status = match (true) {
+            !$verdict['accepted'] => 'blocked',
+            $verdict['verified'] => 'ok',
+            $verdict['mode'] === UpdateSignatureVerifier::MODE_UNCONFIGURED => 'info',
+            default => 'warning',
+        };
+
+        return self::row('package_signature', 'Paketsignatur',
+            $verdict['verified'] ? 'Gültig (Schlüssel ' . $verdict['key_id'] . ')' : $verdict['message'],
+            $verdict['mode'] === UpdateSignatureVerifier::MODE_ENFORCE ? 'Gültige Signatur' : 'Gültige Signatur (nicht erzwungen)',
+            $status, $verdict['message'], $status === 'blocked' ? 'signature_rejected' : '');
+    }
+
+    /** @return list<array<string, mixed>> */
+    private static function targetRequirementsFor(string $component): array
+    {
+        $targets = self::installTargetRequirements();
+
+        return match ($component) {
+            'core' => [$targets['core_root'], $targets['core_parent']],
+            'theme' => [$targets['themes_root']],
+            'plugin' => [$targets['plugins_root']],
+            default => [],
+        };
+    }
+
+    /**
+     * @param array<string, array<string, mixed>> $paths
+     * @return list<array<string, string>>
+     */
+    private static function pathRows(array $paths): array
+    {
+        return array_values(array_map(self::pathRow(...), $paths));
+    }
+
+    /**
+     * @param array<string, mixed> $path Ergebnis von {@see pathRequirement()}
+     * @return array<string, string>
+     */
+    private static function pathRow(array $path): array
+    {
+        $exists = !empty($path['exists']);
+        $writable = !empty($path['writable']);
+        $met = !empty($path['met']);
+
+        return self::row('path:' . strtolower((string) ($path['label'] ?? 'pfad')), (string) ($path['label'] ?? 'Verzeichnis'),
+            $writable ? 'Beschreibbar' : ($exists ? 'Nicht beschreibbar' : 'Fehlt'), 'Beschreibbar', $met ? 'ok' : 'blocked',
+            (string) ($path['instruction'] ?? ''), $met ? '' : 'path_not_writable', (string) ($path['path'] ?? ''));
+    }
+
+    /** @return array{key: string, label: string, current: string, required: string, status: string, instruction: string, code: string, path: string} */
+    private static function row(string $key, string $label, string $current, string $required, string $status, string $instruction, string $code = '', string $path = ''): array
+    {
+        return [
+            'key' => $key,
+            'label' => $label,
+            'current' => $current,
+            'required' => $required,
+            'status' => $status,
+            'instruction' => $instruction,
+            'code' => $code,
+            'path' => $path,
+        ];
+    }
+}

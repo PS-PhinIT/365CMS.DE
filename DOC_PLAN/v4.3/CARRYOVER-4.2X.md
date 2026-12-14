@@ -33,7 +33,7 @@ fehlt, braucht ein echtes Fremdsystem oder einen Schlüssel des Betreibers und i
 | Punkt | Inhalt | Wird abgedeckt durch |
 |---|---|---|
 | AP-12.7 (Teil) | Admin „Jetzt verarbeiten“ ohne Warteschlangen-Sperre | Sperre `mail-queue` ([WORKER-PREFLIGHT.md](WORKER-PREFLIGHT.md#sperrnamen)) |
-| AP-09.3 (Teil) | keine Sicherung vor Update (INFO-3), Tausch nicht atomar (INFO-4) | `Preflight::run('update')` warnt, `schema:update --backup` |
+| AP-09.3 (Teil) | keine Sicherung vor Update (INFO-3), Tausch nicht atomar (INFO-4) | INFO-3: Hinweis „Letzte Sicherung“ beim Core-Update (W1.3, erledigt 14.12.2026); `schema:update --backup` folgt mit W2.2 |
 | AP-18.4 (Teil) | Sicherung ohne Fehler-Hook | `cms_backup_failed`, Alarm `backup.failed:*` |
 | AP-15.2 (Teil), 42X-15 (Teil) | Cron-Fehlerisolierung: in 4.2.15 umgesetzt (07.12.2026); 4.3 ergänzt nur den Alarm | Alarm `cron.callback_failed:<hook>` |
 | AP-20 (PERF-410-49) | WXR-Import läuft hinter nginx nach 60 s in 504 | W5.1, beschlossen 14.12.2026 (D43-14) |

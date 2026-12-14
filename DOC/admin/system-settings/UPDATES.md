@@ -18,6 +18,7 @@
 | Plugins | installierte vs. verfügbare Versionen aus der Plugin-Registry |
 | Theme | aktives Theme vs. Marktplatz-Version |
 | Systemvoraussetzungen | PHP-Version, MySQL/MariaDB-Version, Erweiterungen (`pdo`, `pdo_mysql`, `mbstring`, `json`, `curl`, `gd`, `zip`, seit 4.2.9 empfohlen `sodium`), Schreibrechte (`uploads`, `cache`, `logs`, Backup-Verzeichnis `backups` bzw. seit 4.0.0 `CMS_BACKUP_PATH`, `assets`), freier Speicherplatz |
+| Vorabprüfung | seit 4.3.0 die gemeinsame Vorprüfung `CMS\Ops\Preflight` (Profil `update`): Systemvoraussetzungen wie oben, Update-Sperre (`cache/.update.lock`), Wartungsmodus (nur Hinweis, solange er aus ist), Signaturprüfung. Je Paket: Zielverzeichnis, Paketanforderungen (PHP, 365CMS); beim Core zusätzlich Paketsignatur und letzte Sicherung (Hinweis, wenn keine existiert oder sie älter als 24 Stunden ist; sperrt nicht) |
 | Historie | letzte Update-Vorgänge |
 
 ### Update-Quellen
@@ -77,7 +78,7 @@ Die Vorabprüfung prüft die Signatur bereits gegen Version und Prüfsumme aus d
 
 ### Installation (`install_core`, `install_plugin`, `install_theme`)
 
-1. **Preflight:** Systemvoraussetzungen, Schreibrechte, mindestens 1 GB freier Speicher (Warnung unter 2 GB).
+1. **Preflight:** Systemvoraussetzungen, Schreibrechte, mindestens 1 GB freier Speicher (Warnung unter 2 GB), keine laufende Update-Sperre; blockiert eine Zeile, bleibt der Knopf gesperrt.
 2. **Download** nur von erlaubten Hosts.
 3. **Integrität:** Ohne gültige SHA-256-Prüfsumme (64 Hex-Zeichen) wird abgebrochen (`updates.install.integrity_hash_missing`); abweichender Hash bricht ebenfalls ab. Beim Core folgen vor dem Öffnen des Archivs die Versionsprüfung (nur neuere Versionen, `updates.install.core_not_newer`) und die Signaturprüfung (siehe oben).
 4. **Entpacken** mit Grenzen: 5000 Einträge, 256 MB je Datei, 512 MB entpackt. Seit 4.2.9 wird jede entpackte Datei auf Größe und CRC32 geprüft; ein voller Datenträger oder ein beschädigter Eintrag bricht vor dem Austausch ab.

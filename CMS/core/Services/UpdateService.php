@@ -18,6 +18,7 @@ use CMS\Json;
 use CMS\Logger;
 use CMS\Ops\JobLock;
 use CMS\Ops\JobLockException;
+use CMS\Ops\Preflight;
 use CMS\PluginManager;
 use CMS\Services\Security\UpdateSignatureVerifier;
 use CMS\ThemeManager;
@@ -39,8 +40,6 @@ class UpdateService
      */
     private const RUNTIME_CORE_ENTRIES = ['backups', 'cache', 'config', 'config.php', 'logs', 'marketplace', 'private', 'uploads'];
 
-    private const UPDATE_MIN_FREE_DISK_BYTES = 1073741824;
-    private const UPDATE_WARN_FREE_DISK_BYTES = 2147483648;
     private const UPDATE_MAX_ARCHIVE_ENTRIES = 5000;
     private const UPDATE_MAX_ARCHIVE_FILE_BYTES = 268435456;
     private const UPDATE_MAX_ARCHIVE_UNCOMPRESSED_BYTES = 536870912;
@@ -1840,7 +1839,7 @@ class UpdateService
         $requiredPhpVersion = \CMS\Version::minimumPhp();
         $mysqlVersion = $this->getMySQLVersion();
         $mysqlVersionDetected = preg_match('/^\d+\.\d+\.\d+/', $mysqlVersion) === 1;
-        $extensionChecks = $this->buildExtensionRequirements();
+        $extensionChecks = Preflight::extensionRequirements();
         $extensions = [];
 
         foreach ($extensionChecks as $key => $extension) {
@@ -1870,100 +1869,14 @@ class UpdateService
                 'backups_writable' => is_writable(rtrim(BackupService::resolveConfiguredBackupRoot(), '/\\')),
                 'assets_writable' => is_writable(ABSPATH . 'assets'),
                 'paths' => [
-                    'runtime' => $this->buildRuntimePathRequirements(),
-                    'targets' => $this->buildInstallTargetRequirements(),
+                    'runtime' => Preflight::runtimePathRequirements(),
+                    'targets' => Preflight::installTargetRequirements(),
                 ],
             ],
-            'disk_space' => $this->buildDiskSpaceRequirement(ABSPATH),
+            'disk_space' => Preflight::diskRequirement((string) ABSPATH),
         ];
     }
 
-    private function buildExtensionRequirements(): array
-    {
-        $definitions = [
-            'pdo' => ['label' => 'PDO', 'required' => true, 'instruction' => 'PHP-Erweiterung PDO aktivieren.'],
-            'pdo_mysql' => ['label' => 'PDO MySQL', 'required' => true, 'instruction' => 'PHP-Erweiterung pdo_mysql aktivieren.'],
-            'mbstring' => ['label' => 'mbstring', 'required' => true, 'instruction' => 'PHP-Erweiterung mbstring aktivieren.'],
-            'json' => ['label' => 'json', 'required' => true, 'instruction' => 'PHP-Erweiterung json aktivieren.'],
-            'zip' => ['label' => 'zip', 'required' => true, 'instruction' => 'PHP-Erweiterung zip für Update-Pakete aktivieren.'],
-            'curl' => ['label' => 'curl', 'required' => true, 'instruction' => 'PHP-Erweiterung curl für Update-Checks und Downloads aktivieren.'],
-            'gd' => ['label' => 'GD', 'required' => false, 'instruction' => 'PHP-Erweiterung GD für Bild- und Medienfunktionen aktivieren.'],
-            'sodium' => ['label' => 'sodium', 'required' => false, 'instruction' => 'PHP-Erweiterung sodium aktivieren (Prüfung signierter Core-Updates, verschlüsselte Backups).'],
-        ];
-
-        $extensions = [];
-        foreach ($definitions as $key => $definition) {
-            $extensions[$key] = [
-                'label' => (string) $definition['label'],
-                'required' => !empty($definition['required']),
-                'loaded' => extension_loaded($key),
-                'instruction' => (string) $definition['instruction'],
-            ];
-        }
-
-        return $extensions;
-    }
-
-    private function buildRuntimePathRequirements(): array
-    {
-        return [
-            'cache' => $this->buildPathRequirement('Cache', ABSPATH . 'cache', 'Schreibrechte für `cache/` vergeben oder das Verzeichnis anlegen.'),
-            'backups' => $this->buildPathRequirement('Backups', BackupService::resolveConfiguredBackupRoot(), 'Schreibrechte für das Backup-Verzeichnis (`backups/` bzw. `CMS_BACKUP_PATH`) vergeben oder das Verzeichnis anlegen.'),
-            'logs' => $this->buildPathRequirement('Logs', ABSPATH . 'logs', 'Schreibrechte für `logs/` vergeben oder das Verzeichnis anlegen.'),
-            'assets' => $this->buildPathRequirement('Assets', ABSPATH . 'assets', 'Schreibrechte für `assets/` vergeben oder das Verzeichnis anlegen.'),
-        ];
-    }
-
-    private function buildInstallTargetRequirements(): array
-    {
-        $coreRoot = rtrim((string) ABSPATH, '/\\');
-        $coreParent = dirname($coreRoot);
-
-        return [
-            'core_root' => $this->buildPathRequirement('CMS-Root', $coreRoot, 'Das CMS-Root muss für Core-Updates schreibbar sein.'),
-            'core_parent' => $this->buildPathRequirement('Core-Staging-Parent', $coreParent, 'Das Verzeichnis oberhalb des CMS-Roots muss für Staging/Rollback schreibbar sein.'),
-            'plugins_root' => $this->buildPathRequirement('Plugin-Verzeichnis', defined('PLUGIN_PATH') ? (string) PLUGIN_PATH : ABSPATH . 'plugins', 'Das Plugin-Verzeichnis muss für automatische Plugin-Updates schreibbar sein.'),
-            'themes_root' => $this->buildPathRequirement('Theme-Verzeichnis', defined('THEME_PATH') ? (string) THEME_PATH : ABSPATH . 'themes', 'Das Theme-Verzeichnis muss für automatische Theme-Updates schreibbar sein.'),
-        ];
-    }
-
-    private function buildPathRequirement(string $label, string $path, string $instruction): array
-    {
-        $normalizedPath = rtrim(str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $path), DIRECTORY_SEPARATOR);
-        $exists = $normalizedPath !== '' && (is_dir($normalizedPath) || is_file($normalizedPath));
-        $writable = $exists && is_writable($normalizedPath);
-
-        return [
-            'label' => $label,
-            'path' => $normalizedPath,
-            'exists' => $exists,
-            'writable' => $writable,
-            'met' => $exists && $writable,
-            'instruction' => $instruction,
-        ];
-    }
-
-    private function buildDiskSpaceRequirement(string $path): array
-    {
-        $freeBytes = @disk_free_space($path);
-        $totalBytes = @disk_total_space($path);
-        $detected = $freeBytes !== false && $totalBytes !== false;
-        $met = $detected ? $freeBytes >= self::UPDATE_MIN_FREE_DISK_BYTES : null;
-        $warning = $detected ? ($freeBytes < self::UPDATE_WARN_FREE_DISK_BYTES) : true;
-
-        return [
-            'path' => rtrim(str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $path), DIRECTORY_SEPARATOR),
-            'detected' => $detected,
-            'free_bytes' => $detected ? (int) $freeBytes : null,
-            'total_bytes' => $detected ? (int) $totalBytes : null,
-            'required_free_bytes' => self::UPDATE_MIN_FREE_DISK_BYTES,
-            'recommended_free_bytes' => self::UPDATE_WARN_FREE_DISK_BYTES,
-            'met' => $met,
-            'warning' => $warning,
-            'instruction' => 'Freien Speicher des CMS-Volumes erhöhen; für Staging, Download und Rollback sollte mindestens 1 GB frei sein.',
-        ];
-    }
-    
     /**
      * Get MySQL version (REAL DATA)
      */

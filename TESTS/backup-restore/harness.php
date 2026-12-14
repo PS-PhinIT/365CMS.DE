@@ -12,6 +12,7 @@
  *   restore <name>    BackupService::restoreBackup(<name>)
  *   delete <name>     BackupService::deleteBackup(<name>)
  *   list              BackupService::listBackups() und getStorageStatus()
+ *   preflight         CMS\Ops\Preflight::run() für general, backup, schema und update (je Zeile `key=status`, dazu die Codes)
  *   offsite <name> <bucket>  OffsiteBackupService::uploadBackup() an ein S3-Ziel, das ein lokales Verzeichnis nachbildet
  *
  * `-` als Backup-Root: CMS_BACKUP_PATH bleibt undefiniert (Standard `<cmsRoot>/backups/`). Umgebung: CMS_TEST_DB_HOST,
@@ -107,6 +108,13 @@ try {
             break;
         case 'delete':
             $out['result'] = $service->deleteBackup($name);
+            break;
+        case 'preflight':
+            foreach (['general', 'backup', 'schema', 'update'] as $profile) {
+                $report = \CMS\Ops\Preflight::run($profile);
+                $out['result'][$profile] = array_map(static fn (array $row): string => $row['key'] . '=' . $row['status'], $report->checks);
+                $out['codes'][$profile] = $report->codes();
+            }
             break;
         case 'list':
             $out['result'] = $service->listBackups(100);

@@ -7,6 +7,7 @@
  * unbrauchbares Sperrverzeichnis und die Antwort `lock_active` des Cron-Runners. W1.2: Backup, Wiederherstellung,
  * Offsite-Nachholen, Datenaufbewahrung und Update-Installation bei belegter Sperre; Mail-Knopf und Datenbank-Update
  * per Quelltextprüfung (das Datenbank-Update prüft die Suite schema-upgrade gegen eine echte Datenbank).
+ * W1.3: Preflight (Speicher, Erweiterungen, Profil `status`, Wartungssperre, Sicherung, Paketprüfung) ohne Datenbank.
  *
  * Aufruf aus dem Repository-Wurzelverzeichnis: php TESTS/ops/run.php [-v]
  */
@@ -15,6 +16,9 @@ declare(strict_types=1);
 
 use CMS\Ops\JobLock;
 use CMS\Ops\JobLockException;
+use CMS\Ops\Preflight;
+use CMS\Ops\PreflightReport;
+use CMS\Services\Security\UpdateSignatureVerifier;
 
 $opsRoot = sys_get_temp_dir() . '/cms-ops-test-' . getmypid() . '-' . bin2hex(random_bytes(3));
 mkdir($opsRoot . '/cache', 0775, true);
@@ -438,6 +442,108 @@ T::run('W1.2: Admin-Queue und Datenbank-Update nehmen ihre Sperren', static func
     $repairAt = strpos($runner, '$failures = $this->db->repairTables();');
     T::check($lockAt !== false && $repairAt !== false && $lockAt < $repairAt, 'DatabaseUpdateRunner: Sperre schema vor der Migration');
     T::check(str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/CMS/update.php'), "=== 'lock_active' ? 75 : 1"), 'update.php (Konsole): Exit 75 bei belegter Sperre');
+});
+
+T::run('W1.3: Preflight – freier Speicher 0,9 / 1,5 / 3 GB', static function (): void {
+    $gb = 1073741824;
+    $row = static fn (int|false $free): array => Preflight::diskRow(Preflight::diskRequirement(ABSPATH, $free));
+    $pick = static fn (array $r): array => [$r['status'], $r['code']];
+    T::same(['blocked', 'disk_low'], $pick($row((int) (0.9 * $gb))), '0,9 GB: blockiert');
+    T::same(['warning', 'disk_warning'], $pick($row((int) (1.5 * $gb))), '1,5 GB: Hinweis');
+    T::same(['ok', ''], $pick($row(3 * $gb)), '3 GB: ok');
+    T::same(['blocked', 'warning', 'ok'], [$row($gb - 1)['status'], $row($gb)['status'], $row(2 * $gb)['status']], 'Grenzen: unter 1 GB blockiert, ab 2 GB ok');
+    T::same(['warning', 'disk_warning'], $pick($row(false)), 'nicht ermittelbar: Hinweis');
+    T::same(['1,5 GB', 'mind. 1,0 GB'], [$row((int) (1.5 * $gb))['current'], $row($gb)['required']], 'Anzeige wie auf der Update-Seite');
+});
+
+T::run('W1.3: Preflight – Erweiterungen und Bericht', static function (): void {
+    $rows = Preflight::extensionRows([
+        'zip' => ['label' => 'zip', 'required' => true, 'loaded' => false, 'instruction' => 'zip aktivieren.'],
+        'gd' => ['label' => 'GD', 'required' => false, 'loaded' => false, 'instruction' => 'GD aktivieren.'],
+        'json' => ['label' => 'json', 'required' => true, 'loaded' => true, 'instruction' => ''],
+    ]);
+    T::same(['blocked', 'warning', 'ok'], array_column($rows, 'status'), 'Pflicht fehlt / empfohlen fehlt / aktiv');
+    T::same(['extension_missing', 'extension_recommended', ''], array_column($rows, 'code'), 'Codes der Erweiterungen');
+
+    $report = new PreflightReport('test', [Preflight::maintenanceRow(false), ...$rows]);
+    T::same([true, false], [$report->blocked(), $report->toArray()['ready']], 'fehlende Pflicht-Erweiterung blockiert');
+    T::same(['PHP-Erweiterung: zip: zip aktivieren.'], $report->blockingMessages(), 'Sperrgrund „Bezeichnung: Anweisung“');
+    T::same(['extension_missing', 'extension_recommended'], $report->codes(), 'Codes: sperrende zuerst, info ohne Code');
+    $info = new PreflightReport('test', [Preflight::maintenanceRow(false)]);
+    T::same([false, [], []], [$info->blocked(), $info->warnings(), $info->codes()], 'info sperrt und warnt nicht');
+
+    $required = array_keys(array_filter(Preflight::extensionRequirements(), static fn (array $e): bool => $e['required']));
+    T::same(['pdo', 'pdo_mysql', 'mbstring', 'json', 'zip', 'curl'], $required, 'Pflicht-Erweiterungen wie bis 4.2');
+});
+
+T::run('W1.3: Preflight – Profil status, Wartungssperre, Sicherung, Wartungsmodus', static function (): void {
+    $status = Preflight::run('status');
+    T::same(['php', 'path:cache', 'path:logs'], array_column($status->checks, 'key'), 'Profil status: PHP und Schreibrechte, ohne Datenbank');
+    // Die PHP-Zeile hängt von der PHP-Version der Testumgebung ab und wird unten mit festen Werten geprüft.
+    $withoutPhp = static fn (PreflightReport $r): array => array_values(array_diff($r->codes(), ['php_version']));
+    T::same([], $withoutPhp($status), 'Profil status: Verzeichnisse in Ordnung');
+    T::same(['blocked', 'php_version', 'ok'], [Preflight::phpRow('8.4.0')['status'], Preflight::phpRow('8.4.0')['code'], Preflight::phpRow('99.0.0')['status']], 'PHP unter dem Minimum blockiert');
+    rename(ABSPATH . 'logs', ABSPATH . 'logs-weg');
+    try {
+        $missing = Preflight::run('status');
+    } finally {
+        rename(ABSPATH . 'logs-weg', ABSPATH . 'logs');
+    }
+    T::same(['path_not_writable'], $withoutPhp($missing), 'fehlendes logs/: blockiert');
+    T::check(preg_grep('/^Logs: /', $missing->blockingMessages()) !== [], 'Sperrgrund nennt das Verzeichnis', T::export($missing->blockingMessages()));
+    try {
+        Preflight::run('unbekannt');
+        T::check(false, 'unbekanntes Profil wird abgelehnt');
+    } catch (InvalidArgumentException) {
+        T::check(true, 'unbekanntes Profil wird abgelehnt');
+    }
+
+    $lock = ABSPATH . 'cache/.update.lock';
+    T::same(0, Preflight::updateLockUntil($lock), 'ohne Datei keine Wartungssperre');
+    file_put_contents($lock, (string) (time() + 300));
+    $until = Preflight::updateLockUntil($lock);
+    T::check($until > time(), 'gültige Wartungssperre erkannt');
+    T::same(['blocked', 'update_in_progress'], [Preflight::updateLockRow($until)['status'], Preflight::updateLockRow($until)['code']], 'Wartungssperre blockiert');
+    file_put_contents($lock, (string) (time() - 5));
+    T::same(0, Preflight::updateLockUntil($lock), 'abgelaufene Sperre gilt nicht');
+    file_put_contents($lock, '');
+    T::check(Preflight::updateLockUntil($lock) > time() + 3500, 'leere Datei gilt 60 Minuten');
+    file_put_contents($lock, (string) (time() + 86400));
+    touch($lock, time() - 3601);
+    T::same(0, Preflight::updateLockUntil($lock), 'höchstens 60 Minuten ab Änderungszeit');
+    unlink($lock);
+    T::same(['ok', ''], [Preflight::updateLockRow(0)['status'], Preflight::updateLockRow(0)['code']], 'keine Sperre: ok');
+
+    $now = 1_800_000_000;
+    $pick = static fn (array $r): array => [$r['status'], $r['code']];
+    T::same(['warning', 'backup_missing'], $pick(Preflight::backupRow(0, $now)), 'keine Sicherung: Hinweis');
+    T::same(['warning', 'backup_stale'], $pick(Preflight::backupRow($now - 86401, $now)), 'Sicherung älter als 24 h: Hinweis');
+    T::same(['ok', ''], $pick(Preflight::backupRow($now - 3600, $now)), 'frische Sicherung: ok');
+    T::same([['info', 'maintenance_off'], ['ok', '']], [$pick(Preflight::maintenanceRow(false)), $pick(Preflight::maintenanceRow(true))], 'Wartungsmodus aus: nur info (kein Dauerhinweis)');
+});
+
+T::run('W1.3: Paketprüfung und Einbindung in Admin und UpdateService', static function (): void {
+    $verifier = new UpdateSignatureVerifier([]);
+    $payload = ['update_available' => true, 'latest_version' => '9.9.9', 'sha256' => str_repeat('a', 64), 'signatures' => []];
+    $core = Preflight::component('core', $payload, [], $verifier, [], time());
+    T::same([true, ['package_signature', 'backup']], [$core['ready'], array_column($core['checks'], 'key')], 'Core-Update: Signatur- und Sicherungszeile, freigegeben');
+    $noBackup = Preflight::component('core', $payload, [], $verifier, [], 0);
+    T::same([true, 'backup_missing'], [$noBackup['ready'], $noBackup['checks'][1]['code'] ?? ''], 'ohne Sicherung: Hinweis, sperrt nicht');
+    T::same([], Preflight::component('core', ['update_available' => false] + $payload, [], $verifier, [], 0)['checks'], 'ohne verfügbares Update keine Zeilen');
+
+    $php = Preflight::component('plugin', ['requires_php' => '99.0.0'], [], null, []);
+    T::check(!$php['ready'] && str_contains(implode(' ', $php['blocking_messages']), 'PHP'), 'Paket verlangt neueres PHP: gesperrt');
+    $global = Preflight::component('theme', [], ['Cache: Schreibrechte vergeben.'], null, []);
+    T::same([false, ['Cache: Schreibrechte vergeben.']], [$global['ready'], $global['blocking_messages']], 'globale Sperrgründe gelten für jedes Paket');
+    $target = Preflight::component('plugin', [], [], null, [Preflight::pathRequirement('Plugin-Verzeichnis', ABSPATH . 'fehlt', 'Verzeichnis anlegen.')]);
+    T::same([false, ['Plugin-Verzeichnis: Verzeichnis anlegen.']], [$target['ready'], $target['blocking_messages']], 'fehlendes Zielverzeichnis sperrt');
+    T::check(!array_key_exists('path', $target['checks'][0] ?? []), 'Paketzeilen ohne Pfad (wie bis 4.2)');
+
+    $module = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/admin/modules/system/UpdatesModule.php');
+    T::check(str_contains($module, "Preflight::run('update')") && str_contains($module, "'global' => \$global->toArray(),"), 'Update-Seite nutzt Preflight::run(update)');
+    T::check(!str_contains($module, "'PHP-Erweiterung: '") && !str_contains($module, 'function buildComponentPreflight'), 'keine eigenen Prüfungen mehr im Update-Modul');
+    $service = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Services/UpdateService.php');
+    T::check(str_contains($service, 'Preflight::extensionRequirements()') && str_contains($service, 'Preflight::diskRequirement('), 'UpdateService nutzt dieselben Prüfungen');
 });
 
 T::run('CronRunnerService nutzt JobLock mit den Namen cron und mail-queue', static function (): void {

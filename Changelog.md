@@ -13,6 +13,7 @@ Schwerpunkt Betrieb: gemeinsame Sperren für Hintergrundaufgaben, eine zentrale 
 ### Hinzugefügt
 - Betrieb: Gemeinsame, benannte Sperre für Hintergrundaufgaben. Jede Sperre ist eine Datei unter `cache/locks/<name>.lock` und gilt, solange der Prozess lebt, der sie hält. Bricht ein Lauf ab oder wird der Prozess beendet, ist die Sperre sofort wieder frei; liegen gebliebene Sperren gibt es nicht mehr. Die Datei zeigt, welche Quelle die Sperre hält, mit Prozess, Host und Startzeit.
 - Konfiguration: Neue optionale Konstante `CMS_LOCK_PATH` für ein anderes Sperrverzeichnis. Es muss lokaler Speicher sein, den Webserver und Konsole gemeinsam nutzen; Verzeichnis und Dateien werden gruppenbeschreibbar angelegt.
+- Betrieb: Gemeinsame Vorprüfung für Admin, Konsole und Cron mit Profilen für allgemeinen Zustand, Update, Datenbank-Update und Backup. Sie prüft PHP-Version, Datenbank, Erweiterungen, freien Speicher, Schreibrechte, Schema-Stand, eine laufende Update-Sperre und die letzte Sicherung; jede Zeile trägt einen festen Code (etwa `disk_low` oder `extension_missing`).
 
 ### Geändert
 - Cron: Lauf- und Mail-Sperre nutzen die neue Sperre (`cache/locks/cron.lock` und `cache/locks/mail-queue.lock`) statt `cache/.cron-run.lock` und `cache/.cron-mail.lock`. Für den Übergang werden die alten Dateien mitgeprüft und mitgehalten: Ein noch laufender Cron der Version 4.2 blockiert den neuen und umgekehrt.
@@ -22,6 +23,7 @@ Schwerpunkt Betrieb: gemeinsame Sperren für Hintergrundaufgaben, eine zentrale 
 - Datenaufbewahrung: Cron-Lauf und die Knöpfe „Alle Regeln jetzt ausführen“ und „Jetzt ausführen“ laufen nicht mehr gleichzeitig; die Seite meldet dann, dass die Datenaufbewahrung bereits läuft.
 - Updates: Die Installationssperre nutzt die gemeinsame Sperre; die Datei aus 4.2 wird für den Übergang mitgehalten.
 - Mail-Warteschlange: „Worker jetzt ausführen“ in den Mail-Einstellungen nimmt dieselbe Sperre wie der Cron und meldet einen laufenden Worker, statt einen zweiten Durchgang daneben zu starten.
+- Updates: Die Vorabprüfung der Update-Seite nutzt die gemeinsame Vorprüfung. Neu sind die Zeilen „Update-Sperre“ und „Wartungsmodus“ (nur ein Hinweis, solange er aus ist); beim Core-Update weist die Seite auf eine fehlende oder mehr als 24 Stunden alte Sicherung hin, ohne die Installation zu sperren.
 
 ## [4.2.24] - 2026-12-13
 

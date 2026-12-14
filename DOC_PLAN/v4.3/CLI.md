@@ -118,7 +118,7 @@ führt `opcache_reset()` einmal aus und löscht die Marke. `status` zeigt eine n
 | `schema:status` | L | – | `DatabaseUpdateRunner::getStatus` | W2.2 |
 | `schema:update` | S | `--backup` | `DatabaseUpdateRunner::run` unter Sperre `schema`, mit Audit; `--backup` legt vorher eine Datenbanksicherung an | W2.2 |
 | `update:check` | L | – | `UpdateService::checkCoreUpdates` (Flag `critical`) | W2.2 |
-| `update:preflight` | L | – | gemeinsame Update-Vorprüfung (heute privat in `UpdatesModule::getPreflightData`, wird nach `Preflight` verschoben) | W2.2 |
+| `update:preflight` | L | – | gemeinsame Update-Vorprüfung `Preflight::run('update')` und `Preflight::component('core', …)` wie die Admin-Seite (seit W1.3) | W2.2 |
 
 Die Installation eines Core-Updates über die Konsole ist **nicht** Teil von 4.3 ([D43-08](DECISIONS.md#d43-08--update-und-wiederherstellung-über-die-konsole)).
 

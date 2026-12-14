@@ -12,6 +12,7 @@
 declare(strict_types=1);
 
 use CMS\AuditLogger;
+use CMS\Ops\Preflight;
 use CMS\Services\Security\UpdateSignatureVerifier as V;
 use CMS\Services\Security\UpdateTrustAnchors;
 use CMS\Services\UpdateService;
@@ -451,27 +452,26 @@ T::run('Reihenfolge im Updater (Quelltext)', static function (): void {
 /* ------------------------------------------------------------------ 5. Vorabprüfung */
 
 T::run('Update-Vorabprüfung', static function () use ($keyA, $sha, $now): void {
-    require_once ABSPATH . 'admin/modules/system/UpdatesModule.php';
-    $module = (new ReflectionClass(UpdatesModule::class))->newInstanceWithoutConstructor();
-    $state = new ReflectionMethod($module, 'buildSignatureStateCheck');
-    $component = new ReflectionMethod($module, 'buildComponentPreflight');
+    // Seit 4.3.0 (W1.3) liegen die Prüfungen in CMS\Ops\Preflight; ohne Zielpfade und mit frischer Sicherung geprüft.
+    $state = static fn (V $verifier): array => Preflight::signatureRow($verifier);
+    $component = static fn (array $payload, V $verifier): array => Preflight::component('core', $payload, [], $verifier, [], time());
     $anchors = UpdateTrustAnchors::merge([usAnchor($keyA)], []);
     $payload = ['update_available' => true, 'latest_version' => '4.2.9', 'sha256' => $sha, 'signatures' => []];
 
-    T::same('info', $state->invoke($module, new V([]))['status'], 'ohne Anker: Hinweis „info“ (sichtbar, sperrt nichts)');
-    T::same('ok', $state->invoke($module, new V($anchors))['status'], 'Anker + enforce: ok');
-    T::same('warning', $state->invoke($module, new V($anchors, 'warn'))['status'], 'warn: Warnung');
-    T::same('warning', $state->invoke($module, new V($anchors, 'off'))['status'], 'off: Warnung');
-    T::same('warning', $state->invoke($module, new V(UpdateTrustAnchors::merge([usAnchor($keyA, ['revoked' => true])], [])))['status'], 'nur widerrufene Anker: Warnung');
-    T::check(str_contains($state->invoke($module, new V($anchors, 'enfroce'))['instruction'], 'Unbekannter Wert'), 'unbekannter Modus wird angezeigt');
+    T::same('info', $state(new V([]))['status'], 'ohne Anker: Hinweis „info“ (sichtbar, sperrt nichts)');
+    T::same('ok', $state(new V($anchors))['status'], 'Anker + enforce: ok');
+    T::same('warning', $state(new V($anchors, 'warn'))['status'], 'warn: Warnung');
+    T::same('warning', $state(new V($anchors, 'off'))['status'], 'off: Warnung');
+    T::same('warning', $state(new V(UpdateTrustAnchors::merge([usAnchor($keyA, ['revoked' => true])], [])))['status'], 'nur widerrufene Anker: Warnung');
+    T::check(str_contains($state(new V($anchors, 'enfroce'))['instruction'], 'Unbekannter Wert'), 'unbekannter Modus wird angezeigt');
 
-    $unconfigured = $component->invoke($module, 'core', $payload, [], [], new V([]));
+    $unconfigured = $component($payload, new V([]));
     T::same(true, $unconfigured['ready'], 'ohne Anker: Core-Update bleibt freigegeben');
-    $missing = $component->invoke($module, 'core', $payload, [], [], new V($anchors));
+    $missing = $component($payload, new V($anchors));
     T::check($missing['ready'] === false && str_contains(implode(' ', $missing['blocking_messages']), 'Paketsignatur'), 'enforce + Manifest ohne Signatur: Installation gesperrt, Grund genannt', T::export($missing));
-    $signed = $component->invoke($module, 'core', ['signatures' => [usSign($keyA, '4.2.9', $sha)]] + $payload, [], [], new V($anchors));
+    $signed = $component(['signatures' => [usSign($keyA, '4.2.9', $sha)]] + $payload, new V($anchors));
     T::same([true, 'ok'], [$signed['ready'], $signed['checks'][0]['status'] ?? ''], 'enforce + gültig signiertes Manifest: freigegeben');
-    $noUpdate = $component->invoke($module, 'core', ['update_available' => false] + $payload, [], [], new V($anchors));
+    $noUpdate = $component(['update_available' => false] + $payload, new V($anchors));
     T::same([true, []], [$noUpdate['ready'], $noUpdate['checks']], 'ohne verfügbares Update keine Signaturzeile');
 
     $systemInfo = (string) file_get_contents(ABSPATH . 'admin/modules/system/SystemInfoModule.php');

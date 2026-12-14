@@ -54,16 +54,18 @@ if ($report->blocked()) { /* Exit 3 / Meldung */ }
 |---|---|---|---|---|
 | PHP-Version | alle | unter `CMS_MIN_PHP_VERSION` | – | `config.php` |
 | Erweiterungen | `general`, `update`, `schema` | Pflicht fehlt | optionale fehlt | `UpdateService::buildExtensionRequirements` |
-| Schreibrechte | alle | `cache/`, `logs/`, Ziel des Profils nicht schreibbar | – | `StatusService::checkFilesystem` |
+| Schreibrechte | alle | `cache/`, `logs/`, Ziel des Profils nicht schreibbar (`general`/`update`: auch `backups/`, `assets/`; `backup`: `backups/`) | – | `UpdateService::buildRuntimePathRequirements` |
 | Speicher | `backup`, `update`, `schema` | unter 1 GB | unter 2 GB | `UpdateService::getSystemRequirements` |
 | Datenbank | alle außer `status` | keine Verbindung | – | `StatusService::checkDatabase` |
 | Schema | `general`, `backup` | – | Update ausstehend | `DatabaseUpdateRunner::getStatus` |
 | Update-Sperre | alle außer `status` | `cache/.update.lock` gültig | – | `cron.php:7–36` |
-| Wartungsmodus | `update` | – | aus (Empfehlung: an) | Option `maintenance_mode` |
-| Sicherung | `update`, `schema` | – | letzte Sicherung älter als 24 h | `BackupService::listBackups` |
+| Wartungsmodus | `update` | – | aus (Empfehlung: an), nur `info`: kein Dauerhinweis in der Warnzentrale | Option `maintenance_mode` |
+| Sicherung | `schema`; beim Update in `component('core')`, nur wenn ein Core-Update ansteht | – | keine Sicherung oder älter als 24 h | `BackupService::getBackupOverview` |
 
-Die bisher privaten Prüfungen aus `UpdatesModule::getPreflightData()` (Zeilen 356–470) werden in
-`Preflight::run('update')` verschoben; die Admin-Seite zeigt danach dasselbe Ergebnis wie `cli.php update:preflight`.
+Umgesetzt in W1.3 (14.12.2026): Die bisher privaten Prüfungen aus `UpdatesModule::getPreflightData()` liegen in
+`Preflight::run('update')` und `Preflight::component()`; `UpdateService::getSystemRequirements()` nutzt dieselben
+Bausteine. `cli.php update:preflight` (W2.2) ruft dieselben Methoden auf und zeigt damit dasselbe Ergebnis wie die
+Admin-Seite. Jede Zeile trägt `key`, `status` (`ok`, `info`, `warning`, `blocked`) und einen festen `code`.
 
 ## Laufergebnis (`CMS\Ops\RunResult`)
 
