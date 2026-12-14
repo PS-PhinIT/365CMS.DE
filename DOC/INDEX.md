@@ -23,11 +23,11 @@
 
 **English**
 
-This index lists every document under `DOC/`. The current version is `4.2.24` (documentation update, feature state 4.2.23, schema `v27`). Runtime code lives in [`CMS/`](../CMS/). The overview with the recommended reading order is [README.md](README.md).
+This index lists every document under `DOC/`. The current version is `4.3.0` (console `cli.php`, shared locks, alerts; schema `v28`). Runtime code lives in [`CMS/`](../CMS/). The overview with the recommended reading order is [README.md](README.md).
 
 **Deutsch**
 
-Dieser Index führt jedes Dokument unter `DOC/`. Aktuell ist Version `4.2.24` (Dokumentationsstand, Funktionsstand 4.2.23, Schema `v27`). Der Code liegt in [`CMS/`](../CMS/). Den Überblick mit Lesereihenfolge enthält [README.md](README.md).
+Dieser Index führt jedes Dokument unter `DOC/`. Aktuell ist Version `4.3.0` (Konsole `cli.php`, gemeinsame Sperren, Alarme; Schema `v28`). Der Code liegt in [`CMS/`](../CMS/). Den Überblick mit Lesereihenfolge enthält [README.md](README.md).
 
 | Task / Aufgabe | Start / Einstieg | Next / danach |
 |---|---|---|
