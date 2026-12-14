@@ -410,7 +410,7 @@ Do not serve `config/`, `logs/`, `cache/`, `backups/`, `private/` or `core/` as 
 # Private runtime paths, bundled libraries and installer internals
 location ~ "^/cache/optimized-assets/[a-f0-9]{24}\.min\.(?:css|js)$" { try_files $uri =404; }
 location ~ ^/(?:config|core|logs|backups|cache|private|vendor)(?:/|$) { return 403; }
-location ~* ^/(?:config\.php|composer\.(?:json|lock)|package(?:-lock)?\.json|phpunit\.xml(?:\.dist)?|README(?:\.md)?|Changelog(?:_old)?\.md)$ { return 403; }
+location ~* ^/(?:config\.php|cli\.php|composer\.(?:json|lock)|package(?:-lock)?\.json|phpunit\.xml(?:\.dist)?|README(?:\.md)?|Changelog(?:_old)?\.md)$ { return 403; }
 location ~ ^/install/.+\.php$ { return 403; }
 location ~ /\.(?!well-known/) { return 403; }
 location ~ (?:\.(?:bak|old|orig|save|swp|swo|tmp|dist)|~)$ { return 403; }
@@ -549,7 +549,7 @@ location ~ ^/(?:admin|member)(?:/|$) {
 # Private Runtime-Pfade, gebündelte Libraries und Installer-Interna
 location ~ "^/cache/optimized-assets/[a-f0-9]{24}\.min\.(?:css|js)$" { try_files $uri =404; }
 location ~ ^/(?:config|core|logs|backups|cache|private|vendor)(?:/|$) { return 403; }
-location ~* ^/(?:config\.php|composer\.(?:json|lock)|package(?:-lock)?\.json|phpunit\.xml(?:\.dist)?|README(?:\.md)?|Changelog(?:_old)?\.md)$ { return 403; }
+location ~* ^/(?:config\.php|cli\.php|composer\.(?:json|lock)|package(?:-lock)?\.json|phpunit\.xml(?:\.dist)?|README(?:\.md)?|Changelog(?:_old)?\.md)$ { return 403; }
 location ~ ^/install/.+\.php$ { return 403; }
 location ~ /\.(?!well-known/) { return 403; }
 location ~ (?:\.(?:bak|old|orig|save|swp|swo|tmp|dist)|~)$ { return 403; }

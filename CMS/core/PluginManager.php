@@ -82,6 +82,13 @@ class PluginManager
      */
     public function loadPlugins(): void
     {
+        // 4.3 (W2.0): `php cli.php … --no-plugins` lädt keine Plugins, etwa wenn ein Plugin den Start verhindert.
+        if (PHP_SAPI === 'cli' && defined('CMS_CLI_NO_PLUGINS') && CMS_CLI_NO_PLUGINS) {
+            $this->activePlugins = [];
+
+            return;
+        }
+
         $this->activePlugins = $this->getActivePlugins();
 
         // In den Core integrierte Plugins (cms-feed, cms-downloads, cms-contact) nie mehr laden.

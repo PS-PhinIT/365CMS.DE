@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Klassenübersicht
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Schema:** v27 | **Status:** Stable
+> **Stand:** 2026-12-14 | **Version:** 4.2.24 | **Schema:** v27 | **Status:** Stable
 
 ## English (summary)
 
@@ -110,10 +110,23 @@ Inventory of the classes directly under `CMS/core/` and the implemented Communit
 | `Ops\OpsContext` | Herkunft eines Laufs (4.3.0): Quelle `cli`, `cron`, `admin` oder `web`, OS-Benutzer, Befehl. `activate()`/`restore()` für die Dauer eines Laufs; solange einer aktiv ist, ergänzt `AuditLogger::log()` die Metadaten um `source`, `os_user`, `command` (Werte des Aufrufers haben Vorrang). Der Cron-Lauf setzt `cron` |
 | `Ops\JobLockException` | Sperrverzeichnis oder -datei nicht anlegbar (`path()`); der Cron meldet das als `lock_unavailable`, nicht als „läuft bereits“ |
 
+### Konsole (seit 4.3.0)
+
+Einstieg `CMS/cli.php`; Aufruf, Exitcodes, JSON-Ausgabe und Audit in [CLI.md](CLI.md).
+
+| Klasse | Aufgabe |
+|---|---|
+| `Cli\Application` | Registriert die Befehle, zerlegt die Kommandozeile, beantwortet `help` und `--version` ohne CMS, sperrt den Lauf als root ohne `--allow-root`, fragt vor zerstörenden Befehlen nach, startet das CMS, setzt den `OpsContext` `cli`, führt die Vorprüfung des Befehls aus, schreibt den Audit-Eintrag `cli.<befehl>` und gibt das Ergebnis aus. `run($argv)` liefert den Exitcode |
+| `Cli\Command` | Schnittstelle eines Befehls: `description()`, `options()`, `arguments()`, `writes()`, `destructive()`, `auditCategory()`, `preflightProfile()`, `execute(Input, Output): RunResult` |
+| `Cli\AbstractCommand` | Standardwerte für `Command`: ohne Optionen und Argumente, lesend, Kategorie `system`, ohne Vorprüfung |
+| `Cli\Input` | Zerlegte Kommandozeile: `option()`, `flag()`, `has()`, `argument()`, `arguments()`, `global()`; globale Schalter in `GLOBAL_FLAGS` |
+| `Cli\Output` | Ausgabe als Text, JSON oder still: `line()` (STDOUT, nur Text), `progress()` (STDERR), `error()`, `result()` mit dem JSON-Rahmen |
+| `Cli\UsageException` | Benutzungsfehler mit festem Code (`errorCode`), z. B. `unknown_command`, `invalid_option`, `missing_argument`, `confirmation_required`; endet mit Exit 2 |
+
 ### Hilfsfunktionen (`CMS/includes/`)
 
 `functions.php` lädt `includes/functions/*.php`: `admin-menu.php` (Admin-Menü-API), `escaping.php` (Escaping-Helfer), `mail.php`, `options-runtime.php` (Optionen, `cms_post_publication_where()`, CSP-Vorbereitung), `plugin-public-i18n.php`, `redirects-auth.php` (`current_user_can()`, Redirect-Helfer), `roles.php` (Rollen/Capabilities), `translation.php`, `wordpress-compat.php` (`add_action`, `get_option`, `esc_html` …). `subscription-helpers.php` enthält Abo-Helfer.
 
 ### Verwandte Dokumente
 
-[SERVICES.md](SERVICES.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [STRUCTURE.md](STRUCTURE.md)
+[SERVICES.md](SERVICES.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [STRUCTURE.md](STRUCTURE.md) · [CLI.md](CLI.md)

@@ -45,6 +45,7 @@ Admin-Module / Member-Controller / Theme-Templates ─► Services ─► Databa
 | `CMS/config/app.php` | Konstanten: Datenbank, Schlüssel, `SITE_URL`, Pfade, Login-Limits, HTTPS/HSTS, LDAP, JWT, SMTP |
 | `CMS/install.php` + `CMS/install/` | Installer ([../INSTALLATION.md](../INSTALLATION.md)) |
 | `CMS/cron.php` | geplante Aufgaben (CLI oder Web-Cron mit Token) |
+| `CMS/cli.php` | Konsole, nur Kommandozeile; im Web 404 ([CLI.md](CLI.md)) |
 | `CMS/orders.php` | öffentlicher Checkout der Aboverwaltung |
 | `CMS/update.php` | Datenbank-Updater: Web nur für Administratoren mit `manage_settings` + CSRF, CLI `php update.php [--status\|--dry-run]` |
 
@@ -52,7 +53,7 @@ Admin-Module / Member-Controller / Theme-Templates ─► Services ─► Databa
 
 | Modus | Bedingung | Besonderheiten |
 |---|---|---|
-| `cli` | `PHP_SAPI === 'cli'` | keine Header/Session, kein Router; Plugins werden trotzdem geladen (Cron-Hooks) |
+| `cli` | `PHP_SAPI === 'cli'` | keine Header/Session, kein Router; Plugins werden trotzdem geladen (Cron-Hooks), außer bei `cli.php --no-plugins` |
 | `api` | Pfad `/api` oder `/api/…` | `Cache-Control: no-store`, nur `ApiRouter` |
 | `admin` | Pfad `/admin` oder `/admin/…` | `no-store`, `X-Robots-Tag: noindex`, nur `AdminRouter`; Theme-Runtime nicht gebootet |
 | `web` | alles andere | Theme wird geladen, Frontend-Assets (Cookie-Consent, Analytics, PhotoSwipe, Hub-Styles) über `head`/`body_end` |

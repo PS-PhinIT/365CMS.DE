@@ -653,9 +653,9 @@ $_cmsAppConfig = __DIR__ . '/config/app.php';
 if (!file_exists($_cmsAppConfig)) {
     // Noch keine Installation – direkt zum Installer
     if (!defined('CMS_INSTALLER_RUNNING')) {
-        if (defined('CMS_CRON_RUNNING')) {
+        if (defined('CMS_CRON_RUNNING') || defined('CMS_CLI_RUNNING')) {
             if (PHP_SAPI === 'cli') {
-                fwrite(STDERR, '365CMS Cron kann nicht starten: config/app.php fehlt. Bitte Installation abschließen.' . PHP_EOL);
+                fwrite(STDERR, (defined('CMS_CLI_RUNNING') ? '365CMS-Konsole' : '365CMS Cron') . ' kann nicht starten: config/app.php fehlt. Bitte Installation abschließen.' . PHP_EOL);
                 exit(1);
             }
 
@@ -684,9 +684,9 @@ if (!defined('CMS_INSTALLER_RUNNING')
         || str_contains(DB_NAME, 'YOUR_')
     )
 ) {
-    if (defined('CMS_CRON_RUNNING')) {
+    if (defined('CMS_CRON_RUNNING') || defined('CMS_CLI_RUNNING')) {
         if (PHP_SAPI === 'cli') {
-            fwrite(STDERR, '365CMS Cron kann nicht starten: Datenbank-Konfiguration enthält Platzhalter. Bitte Installation abschließen.' . PHP_EOL);
+            fwrite(STDERR, (defined('CMS_CLI_RUNNING') ? '365CMS-Konsole' : '365CMS Cron') . ' kann nicht starten: Datenbank-Konfiguration enthält Platzhalter. Bitte Installation abschließen.' . PHP_EOL);
             exit(1);
         }
 

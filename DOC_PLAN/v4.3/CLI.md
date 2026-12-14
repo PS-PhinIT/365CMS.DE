@@ -15,7 +15,7 @@ php CMS/cli.php help [befehl]
 | Regel | Festlegung |
 |---|---|
 | SAPI | nur `cli`; sonst 404 ohne Inhalt, noch vor dem Laden der Konfiguration |
-| Webzugriff | `.htaccess` (`RewriteRule ^cli\.php$ - [F,L,NC]`) und das nginx-Beispiel sperren `cli.php` zusätzlich. `cron.php` und `update.php` bleiben im Web erreichbar, weil sie dort Token bzw. Admin-Anmeldung prüfen ([SECURITY-PRIVACY.md](SECURITY-PRIVACY.md)) |
+| Webzugriff | `.htaccess` (in der bestehenden Sperrregel für `config.php`) und das nginx-Beispiel sperren `cli.php` zusätzlich. `cron.php` und `update.php` bleiben im Web erreichbar, weil sie dort Token bzw. Admin-Anmeldung prüfen ([SECURITY-PRIVACY.md](SECURITY-PRIVACY.md)) |
 | Benutzer | Abbruch mit Exit 4, wenn der Prozess als root läuft (Dateien gehörten danach root und wären für PHP-FPM nicht schreibbar); `--allow-root` übergeht das bewusst |
 | Arbeitsverzeichnis | beliebig; Pfade werden relativ zu `ABSPATH` aufgelöst |
 | Zeichensatz | UTF-8; keine Farben, wenn STDOUT kein Terminal ist oder `NO_COLOR` gesetzt ist |

@@ -21,6 +21,7 @@ This folder documents the runtime core in `CMS/core/`: bootstrap and request lif
 | [API-REFERENCE.md](API-REFERENCE.md) | JSON-Endpunkte, Parameter, Fehlercodes |
 | [SECURITY.md](SECURITY.md) | Header, CSP, Sessions, Authentifizierung, CSRF, Datenhaltung |
 | [STRUCTURE.md](STRUCTURE.md) | Verzeichnisse, Namespaces, Autoloading |
+| [CLI.md](CLI.md) | Konsole `cli.php` (seit 4.3.0): Aufruf, Optionen, Exitcodes, JSON-Ausgabe, Audit |
 | [STATUS.md](STATUS.md) | Versionsstand, Änderungen seit 3.4.00, bekannte Lücken |
 
 ### Kernfakten

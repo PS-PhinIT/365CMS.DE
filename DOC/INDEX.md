@@ -76,6 +76,7 @@ Dieser Index führt jedes Dokument unter `DOC/`. Aktuell ist Version `4.2.24` (D
 | [admin/system-settings/BACKUP.md](admin/system-settings/BACKUP.md) | Backups, offsite copies, restore |
 | [admin/system-settings/MONITORING.md](admin/system-settings/MONITORING.md) | Monitoring |
 | [admin/system-settings/SYSTEM.md](admin/system-settings/SYSTEM.md) | General settings, cron |
+| [core/CLI.md](core/CLI.md) | Console `php CMS/cli.php` for operators and scripts / Konsole für Betrieb und Skripte |
 
 ---
 
@@ -102,6 +103,7 @@ Die Core-Dokumente beschreiben Bootstrap, Routing, Schema, Services, Hooks, APIs
 | [core/SECURITY.md](core/SECURITY.md) | Core security model |
 | [core/STATUS.md](core/STATUS.md) | Implementation and operations status, open items |
 | [core/STRUCTURE.md](core/STRUCTURE.md) | Core structure notes |
+| [core/CLI.md](core/CLI.md) | Console `cli.php` (4.3.0): options, exit codes, JSON output, audit / Konsole |
 
 ---
 

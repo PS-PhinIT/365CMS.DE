@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Verzeichnisstruktur
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
+> **Stand:** 2026-12-14 | **Version:** 4.2.24 | **Status:** Stable
 
 ## English (summary)
 
@@ -25,6 +25,7 @@ CMS/core/
 │   ├── MFA/TotpAdapter.php, BackupCodesManager.php
 │   ├── Passkey/WebAuthnAdapter.php
 │   └── SSO/                   # Entra ID: EntraSsoService, EntraIdProvider, EntraSettings, IdentityLinker, OidcFlowState, Store
+├── Cli/                       # Konsole cli.php: Application, Command, Input, Output (seit 4.3.0)
 ├── Contracts/                 # CacheInterface, DatabaseInterface, LoggerInterface
 ├── Http/                      # Client, Request, InlineStyleRewriter, SessionLock
 ├── Member/                    # PluginDashboardRegistry, MemberI18n, MemberSanitizer

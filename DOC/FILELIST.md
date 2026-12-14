@@ -97,6 +97,7 @@ Regel: **immer klären, ob gerade Runtime, Doku oder Quellkontext bearbeitet wir
 | `config/` | real configuration |
 | `install.php` / `install/` | installer |
 | `cron.php` | cron entry |
+| `cli.php` | console (4.3.0), CLI only |
 | `update.php` / `update.json` | updates |
 | `orders.php` | orders entry |
 | `core/` | bootstrap, security, routing, services |
