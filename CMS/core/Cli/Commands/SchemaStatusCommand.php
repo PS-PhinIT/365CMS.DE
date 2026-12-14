@@ -58,7 +58,17 @@ final class SchemaStatusCommand extends AbstractCommand
                 $warnings[] = 'Es fehlen ' . count($missing) . ' Schema-Element(e), z. B. ' . implode(', ', array_slice($missing, 0, 5)) . '.';
             }
 
-            return ['Datenbank-Update ausstehend (' . $installed . ' → ' . $target . ').', $warnings, 0];
+            // Nach dem Tausch der Dateien hebt schon der erste Prozess mit Datenbank das Schema an (SchemaManager); offen ist
+            // dann nur noch der Versionsstand. „v28 → v28“ läse sich wie ein Fehler, daher je nach Lage Schema, Lücken oder Version.
+            if ($installed !== $target) {
+                $what = $installed . ' → ' . $target;
+            } elseif ($missing !== []) {
+                $what = 'Schema ' . $target . ' unvollständig';
+            } else {
+                $what = 'Version ' . ((string) ($status['installed_version'] ?? '') ?: 'unbekannt') . ' → ' . (string) ($status['target_version'] ?? '') . ', Schema ' . $target;
+            }
+
+            return ['Datenbank-Update ausstehend (' . $what . ').', $warnings, 0];
         }
 
         return ['Schema ' . $target . ' ist aktuell.', [], 0];

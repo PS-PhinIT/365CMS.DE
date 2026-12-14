@@ -670,6 +670,11 @@ T::run('W2.2: Befehle für Schema, Update und Sicherung (Art, Vorprüfung, Über
     T::check(str_contains($message, 'v26 → v27') && count($warnings) === 2 && str_contains($warnings[1], 'table:a, column:b.c') && $errors === 0, 'ausstehendes Update: Warnung mit fehlenden Elementen', T::export($warnings));
     [, , $errors] = CMS\Cli\Commands\SchemaStatusCommand::describe(['installed_schema_version' => 'v29', 'target_schema_version' => 'v27', 'downgrade_detected' => true]);
     T::same(1, $errors, 'Downgrade zählt als Fehler (Ampel rot)');
+    // W5.2: Nach dem Dateitausch hebt der erste Prozess das Schema an; offen ist dann nur der Versionsstand (vorher „v28 → v28“).
+    [$message, $warnings] = CMS\Cli\Commands\SchemaStatusCommand::describe(['installed_version' => '4.2.0', 'target_version' => '4.3.0', 'installed_schema_version' => 'v28', 'target_schema_version' => 'v28', 'version_update_required' => true]);
+    T::same(['Datenbank-Update ausstehend (Version 4.2.0 → 4.3.0, Schema v28).', 1], [$message, count($warnings)], 'nur Versionsstand offen: Meldung nennt die Version');
+    [$message, $warnings] = CMS\Cli\Commands\SchemaStatusCommand::describe(['installed_schema_version' => 'v28', 'target_schema_version' => 'v28', 'schema_update_required' => true, 'schema_missing' => ['index:alert_state.idx_open']]);
+    T::same(['Datenbank-Update ausstehend (Schema v28 unvollständig).', 2], [$message, count($warnings)], 'Schema gleich, aber Lücken: „unvollständig“ mit den fehlenden Elementen');
 
     // update:preflight
     $row = static fn (string $key, string $status, string $code = ''): array => ['key' => $key, 'label' => strtoupper($key), 'current' => 'c', 'required' => 'r', 'status' => $status, 'instruction' => 'tun', 'code' => $code, 'path' => '/geheim/pfad'];
