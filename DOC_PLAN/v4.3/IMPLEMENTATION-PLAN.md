@@ -1,6 +1,6 @@
 # 365CMS 4.3: Umsetzungsplan
 
-> **Stand:** 2026-12-14 | **Reihenfolge:** W0 → W1 → (W2 ∥ W3 ∥ W5) → W4 | **Status:** in Umsetzung in PR #213 (W0 und W1.1 erledigt)
+> **Stand:** 2026-12-14 | **Reihenfolge:** W0 → W1 → (W2 ∥ W3 ∥ W5) → W4 | **Status:** in Umsetzung in PR #213 (W0, W1.1 und W1.2 erledigt)
 
 Alle Arbeitspakete werden in PR #213 umgesetzt, je Paket mit Code, Tests und Doku (`DOC/`), und sind zusammen
 **Version 4.3.0** (ein Changelog-Abschnitt). Erst 4.3.1 und folgende sind Fehlerbehebungen zu 4.3.0
@@ -20,7 +20,7 @@ Größen: **S** bis 1 Tag, **M** 2–3 Tage, **L** 4–5 Tage (eine Person, inkl
 | Paket | Inhalt | Dateien | Größe | Abhängig |
 |---|---|---|---|---|
 | W1.1 | `JobLock`, Sperrverzeichnis, Übergang alter Sperrdateien; **erledigt 13.12.2026** | `core/Ops/JobLock.php`, `core/Ops/JobLockException.php`, `CronRunnerService` (der PSR-4-Autoloader findet `CMS\Ops` ohne Änderung) | M | W0 |
-| W1.2 | Sperren nachziehen: Admin-Warteschlange, `DatabaseUpdateRunner`, `BackupService`, `DataRetentionService`, `UpdateService` | `MailSettingsModule.php`, `DatabaseUpdateRunner.php`, `BackupService.php`, `DataRetentionService.php`, `UpdateService.php` | M | W1.1 |
+| W1.2 | Sperren nachziehen: Admin-Warteschlange, `DatabaseUpdateRunner`, `BackupService` (mit Offsite-Nachholen), `DataRetentionService`, `UpdateService`; `update.php` endet bei belegter Sperre mit 75; **erledigt 14.12.2026** | `MailSettingsModule.php`, `DatabaseUpdateRunner.php`, `BackupService.php`, `OffsiteBackupService.php`, `DataRetentionService.php`, `DataRetentionModule.php`, `UpdateService.php` | M | W1.1 |
 | W1.3 | `Preflight` mit Profilen; Update-Prüfungen aus `UpdatesModule` verschieben | `core/Ops/Preflight.php`, `admin/modules/system/UpdatesModule.php` | M | W1.1 |
 | W1.4 | `RunResult`, `OpsContext`, `Redactor`; Audit-Metadaten `source` | `core/Ops/*.php`, `AuditLogger.php` (nur Metadaten-Zusammenführung) | M | – |
 | W1.5 | Alarm-Anbindung der Cron-Fehlerisolierung (Isolierung selbst seit 4.2.15), Hook `cms_backup_failed`, Audit und Fehlerlog in `DatabaseUpdateRunner` | `CronRunnerService.php`, `BackupService.php`, `DatabaseUpdateRunner.php` | S | – |

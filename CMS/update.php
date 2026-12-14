@@ -34,7 +34,8 @@ if (PHP_SAPI === 'cli') {
         : $runner->run();
 
     fwrite(STDOUT, (string) json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . PHP_EOL);
-    exit(!empty($result['success']) ? 0 : 1);
+    // 4.3.0: Exit 75 (EX_TEMPFAIL), wenn ein anderes Datenbank-Update die Sperre `schema` hält – wie `cron.php`.
+    exit(!empty($result['success']) ? 0 : (($result['error_code'] ?? '') === 'lock_active' ? 75 : 1));
 }
 
 $security = Security::instance();

@@ -77,6 +77,8 @@ Unvollständige Backups zählen im Sicherheits-Audit nicht als Sicherung.
 
 Die Übersicht zeigt bis zu 25 Backups und die letzten 15 Backup-Vorgänge (Historie).
 
+**Sperre (seit 4.3.0):** Backup-Erstellung (Vollbackup und reine Datenbank), Wiederherstellung und das Nachholen offener Offsite-Kopien im Cron teilen sich die Sperre `backup`. Läuft bereits einer dieser Vorgänge, bricht ein zweiter mit „Ein Backup oder eine Wiederherstellung läuft bereits seit …“ ab, statt in dasselbe Verzeichnis zu schreiben oder während einer Wiederherstellung zu sichern; der Cron holt die Offsite-Kopien im nächsten Lauf nach. Die Rückfallsicherung vor einer Wiederherstellung entsteht innerhalb derselben Sperre.
+
 ### Wiederherstellung
 
 1. Vorher `validate` ausführen.

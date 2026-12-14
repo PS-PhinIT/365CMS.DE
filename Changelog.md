@@ -17,6 +17,11 @@ Schwerpunkt Betrieb: gemeinsame Sperren für Hintergrundaufgaben, eine zentrale 
 ### Geändert
 - Cron: Lauf- und Mail-Sperre nutzen die neue Sperre (`cache/locks/cron.lock` und `cache/locks/mail-queue.lock`) statt `cache/.cron-run.lock` und `cache/.cron-mail.lock`. Für den Übergang werden die alten Dateien mitgeprüft und mitgehalten: Ein noch laufender Cron der Version 4.2 blockiert den neuen und umgekehrt.
 - Cron: Lässt sich das Sperrverzeichnis nicht anlegen, meldet der Lauf `lock_unavailable` und schreibt einen Eintrag ins Fehlerprotokoll, statt „läuft bereits“ zu melden.
+- Datenbank-Update: Läuft nur noch einmal gleichzeitig. Ein zweiter Lauf bricht vor jeder Änderung mit „Ein Datenbank-Update läuft bereits seit …“ ab; `update.php` endet auf der Konsole dann mit Exit-Code 75, damit Deploy-Skripte den Lauf später wiederholen können.
+- Backups: Erstellung, Wiederherstellung und das Nachholen offener Offsite-Kopien schließen sich gegenseitig aus. Ein zweiter Vorgang bricht mit „Ein Backup oder eine Wiederherstellung läuft bereits seit …“ ab; der Cron holt die Offsite-Kopien im nächsten Lauf nach.
+- Datenaufbewahrung: Cron-Lauf und die Knöpfe „Alle Regeln jetzt ausführen“ und „Jetzt ausführen“ laufen nicht mehr gleichzeitig; die Seite meldet dann, dass die Datenaufbewahrung bereits läuft.
+- Updates: Die Installationssperre nutzt die gemeinsame Sperre; die Datei aus 4.2 wird für den Übergang mitgehalten.
+- Mail-Warteschlange: „Worker jetzt ausführen“ in den Mail-Einstellungen nimmt dieselbe Sperre wie der Cron und meldet einen laufenden Worker, statt einen zweiten Durchgang daneben zu starten.
 
 ## [4.2.24] - 2026-12-13
 

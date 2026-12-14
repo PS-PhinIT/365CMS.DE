@@ -541,8 +541,25 @@ try {
         T::same(false, (bool) ($update['success'] ?? true), 'Datenbank-Update meldet keinen Erfolg, solange der Index nicht angelegt werden kann', (string) ($update['message'] ?? ''));
 
         $pdo->exec("ALTER TABLE `{$db}`.cms_community_topics " . implode(', ', array_map(static fn (string $add): string => 'DROP INDEX ' . explode(' ', $add)[2], $fill)));
+
+        // 4.3.0 (W1.2): Hält ein anderer Prozess die Sperre `schema`, läuft das Datenbank-Update nicht und ändert nichts.
+        $holder = proc_open([PHP_BINARY, dirname(__DIR__) . '/ops/child.php', $tmp . '/v41', 'hold', 'schema'], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $holderPipes);
+        T::same('ready', trim((string) fgets($holderPipes[1])), 'Sperre schema von einem anderen Prozess gehalten');
+        $updatedAt = static fn (): string => (string) $pdo->query("SELECT option_value FROM `{$db}`.cms_settings WHERE option_name = 'installed_cms_updated_at'")->fetchColumn();
+        $pdo->exec("REPLACE INTO `{$db}`.cms_settings (option_name, option_value, autoload) VALUES ('installed_cms_updated_at', 'vor-dem-test', 0)");
+        $busy = $step($tmp . '/v41', $db, 'update');
+        T::same([false, 'lock_active'], [(bool) ($busy['success'] ?? true), (string) ($busy['error_code'] ?? '')], 'Datenbank-Update bei belegter Sperre: lock_active', (string) ($busy['message'] ?? ''));
+        T::check(str_contains((string) ($busy['message'] ?? ''), 'läuft bereits seit'), 'Meldung nennt die Startzeit des anderen Laufs', (string) ($busy['message'] ?? ''));
+        // Die Laufzeitprüfung beim Start (Database) bleibt davon unberührt; der Runner selbst schreibt nichts.
+        T::same('vor-dem-test', $updatedAt(), 'bei belegter Sperre schreibt der Runner keine Installationsversion');
+        foreach ($holderPipes as $pipe) {
+            fclose($pipe);
+        }
+        proc_close($holder);
+
         $update = $step($tmp . '/v41', $db, 'update');
         T::check(!empty($update['success']), 'Datenbank-Update holt die Indizes nach und meldet Erfolg', (string) ($update['message'] ?? ''));
+        T::check($updatedAt() !== 'vor-dem-test', 'nach Freigabe der Sperre schreibt der Runner die Installationsversion');
         T::same([], $step($tmp . '/v41', $db, 'status')['missing'] ?? ['?'], 'Integritätsprüfung: nichts fehlt');
         $compareGolden($pdo, $db);
         T::same([], array_values(array_diff($freshStructure, $structure($db))), 'nichts fehlt gegenüber der Neuinstallation');

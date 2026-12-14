@@ -24,6 +24,8 @@ namespace CMS\Services\Backup;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Ops\JobLock;
+use CMS\Ops\JobLockException;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -267,13 +269,38 @@ final class OffsiteBackupService
     /**
      * Cron `daily`: fehlgeschlagene/ausstehende Uploads nachholen (höchstens 3 Versuche), danach Aufbewahrung.
      *
-     * @return array{retried: int, uploaded: int}
+     * Seit 4.3.0 unter der Sperre `backup`: Läuft gerade ein Backup oder eine Wiederherstellung, wird der Durchlauf
+     * übersprungen (`skipped`) und beim nächsten Cron nachgeholt.
+     *
+     * @return array{retried: int, uploaded: int, skipped?: string}
      */
     public function retryPending(): array
     {
         if (empty($this->settings()['enabled'])) {
             return ['retried' => 0, 'uploaded' => 0];
         }
+
+        try {
+            $lock = JobLock::acquire('backup', 7200, 'offsite-retry');
+        } catch (JobLockException $e) {
+            Logger::instance()->withChannel('backup')->error('Offsite retry: backup lock could not be opened.', ['path' => $e->path()]);
+
+            return ['retried' => 0, 'uploaded' => 0, 'skipped' => 'lock_unavailable'];
+        }
+        if ($lock === null) {
+            return ['retried' => 0, 'uploaded' => 0, 'skipped' => 'lock_active'];
+        }
+
+        try {
+            return $this->retryPendingLocked();
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /** @return array{retried: int, uploaded: int} */
+    private function retryPendingLocked(): array
+    {
         $rows = $this->db->get_results(
             "SELECT backup_name FROM {$this->prefix}backup_offsite_uploads WHERE target = ? AND status IN ('pending', 'failed') AND attempts < ? ORDER BY updated_at ASC LIMIT 10",
             [self::TARGET, self::MAX_ATTEMPTS]

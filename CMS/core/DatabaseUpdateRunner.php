@@ -12,6 +12,9 @@ declare(strict_types=1);
 
 namespace CMS;
 
+use CMS\Ops\JobLock;
+use CMS\Ops\JobLockException;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -77,7 +80,9 @@ final class DatabaseUpdateRunner
     }
 
     /**
-     * @return array{success:bool,message:string,before:array<string,mixed>,after:array<string,mixed>}
+     * `error_code` (seit 4.3.0) nur bei belegter (`lock_active`) oder nicht anlegbarer Sperre (`lock_unavailable`).
+     *
+     * @return array{success:bool,message:string,before:array<string,mixed>,after:array<string,mixed>,error_code?:string}
      */
     public function run(): array
     {
@@ -87,6 +92,30 @@ final class DatabaseUpdateRunner
             return [
                 'success' => false,
                 'message' => 'Ein Datenbank-Downgrade wird aus Sicherheitsgründen nicht automatisch ausgeführt.',
+                'before' => $before,
+                'after' => $before,
+            ];
+        }
+
+        // 4.3.0: Sperre `schema`, damit Admin, `update.php` und Konsole die Migration nie gleichzeitig ausführen.
+        try {
+            $lock = JobLock::acquire('schema', 1800, 'schema:' . PHP_SAPI);
+        } catch (JobLockException $e) {
+            error_log('DatabaseUpdateRunner::run lock unavailable: ' . $this->sanitizeDiagnosticText($e->path()));
+
+            return [
+                'success' => false,
+                'error_code' => 'lock_unavailable',
+                'message' => 'Die Sperrdatei für das Datenbank-Update konnte nicht angelegt werden (Schreibrechte im Cache-Verzeichnis prüfen).',
+                'before' => $before,
+                'after' => $before,
+            ];
+        }
+        if ($lock === null) {
+            return [
+                'success' => false,
+                'error_code' => 'lock_active',
+                'message' => JobLock::busyMessage('schema', 'Ein Datenbank-Update'),
                 'before' => $before,
                 'after' => $before,
             ];
@@ -138,6 +167,8 @@ final class DatabaseUpdateRunner
                 'before' => $before,
                 'after' => $this->getStatus(),
             ];
+        } finally {
+            $lock->release();
         }
     }
 

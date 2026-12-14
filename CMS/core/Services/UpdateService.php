@@ -16,6 +16,8 @@ use CMS\Database;
 use CMS\Http\Client as HttpClient;
 use CMS\Json;
 use CMS\Logger;
+use CMS\Ops\JobLock;
+use CMS\Ops\JobLockException;
 use CMS\PluginManager;
 use CMS\Services\Security\UpdateSignatureVerifier;
 use CMS\ThemeManager;
@@ -2071,36 +2073,31 @@ class UpdateService
         }
     }
 
-    /** @return resource */
-    private function acquireInstallLock()
+    /**
+     * Installationssperre `update-install` (4.3.0: `cache/locks/update-install.lock` über `JobLock`; die 4.2-Datei
+     * `cache/.update-install.lock` wird für den Übergang mitgeprüft und mitgehalten).
+     */
+    private function acquireInstallLock(): JobLock
     {
-        $lockDirectory = rtrim((string) ABSPATH, '/\\') . DIRECTORY_SEPARATOR . 'cache';
-        if (!is_dir($lockDirectory) && !mkdir($lockDirectory, 0755, true) && !is_dir($lockDirectory)) {
-            throw new \RuntimeException('Update-Sperrverzeichnis konnte nicht vorbereitet werden.');
+        try {
+            $lock = JobLock::acquire('update-install', 3600, 'update:' . PHP_SAPI);
+        } catch (JobLockException $e) {
+            Logger::instance()->withChannel('updates.service')->error('Update install lock could not be opened.', [
+                'path' => $e->path(),
+            ]);
+            throw new \RuntimeException('Update-Sperrdatei konnte nicht geöffnet werden.', 0, $e);
         }
 
-        $handle = fopen($lockDirectory . DIRECTORY_SEPARATOR . '.update-install.lock', 'c');
-        if ($handle === false) {
-            throw new \RuntimeException('Update-Sperrdatei konnte nicht geöffnet werden.');
-        }
-
-        if (!flock($handle, LOCK_EX | LOCK_NB)) {
-            fclose($handle);
+        if ($lock === null) {
             throw new \RuntimeException(self::INSTALL_LOCK_BUSY_MESSAGE);
         }
 
-        return $handle;
+        return $lock;
     }
 
-    /** @param resource $handle */
-    private function releaseInstallLock($handle): void
+    private function releaseInstallLock(?JobLock $lock): void
     {
-        if (!is_resource($handle)) {
-            return;
-        }
-
-        flock($handle, LOCK_UN);
-        fclose($handle);
+        $lock?->release();
     }
 
     private function assertInstallSourceSafe(string $sourceDir, string $type): void

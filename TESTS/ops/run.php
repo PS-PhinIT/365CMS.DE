@@ -1,10 +1,12 @@
 <?php
 /**
- * Tests für die Betriebssperre `CMS\Ops\JobLock` (4.3, W1.1) ohne Datenbank.
+ * Tests für die Betriebssperre `CMS\Ops\JobLock` (4.3, W1.1) und ihre Nutzer (W1.2) ohne Datenbank.
  *
  * Geprüft wird mit echten Kindprozessen (`child.php`), weil `flock` je Prozess bzw. je Dateibeschreibung gilt:
  * belegte Sperre, Freigabe bei Prozessende (SIGKILL), Übergang der 4.2-Sperrdateien, Rechte, `CMS_LOCK_PATH`,
- * unbrauchbares Sperrverzeichnis und die Antwort `lock_active` des Cron-Runners.
+ * unbrauchbares Sperrverzeichnis und die Antwort `lock_active` des Cron-Runners. W1.2: Backup, Wiederherstellung,
+ * Offsite-Nachholen, Datenaufbewahrung und Update-Installation bei belegter Sperre; Mail-Knopf und Datenbank-Update
+ * per Quelltextprüfung (das Datenbank-Update prüft die Suite schema-upgrade gegen eine echte Datenbank).
  *
  * Aufruf aus dem Repository-Wurzelverzeichnis: php TESTS/ops/run.php [-v]
  */
@@ -339,6 +341,103 @@ T::run('Cron-Runner: belegte Sperre ergibt lock_active, unbrauchbares Verzeichni
     $child->stop();
     $result = json_decode($child->firstLine, true);
     T::same('lock_unavailable', $result['error_code'] ?? null, 'Sperrverzeichnis nicht anlegbar: lock_unavailable');
+});
+
+/** Dienst ohne Konstruktor (kein Database::instance()): Die Sperre greift vor jeder Datenbankarbeit. */
+function opsBare(string $class): object
+{
+    return (new ReflectionClass($class))->newInstanceWithoutConstructor();
+}
+
+T::run('W1.2: Backup, Wiederherstellung und Offsite-Wiederholung unter der Sperre backup', static function (): void {
+    $child = OpsChild::start('hold', 'backup');
+    try {
+        T::same('ready', $child->firstLine, 'Kindprozess hält backup');
+        $backup = opsBare(\CMS\Services\BackupService::class);
+        foreach (['createFullBackup', 'createStandaloneDatabaseBackup'] as $method) {
+            $result = $backup->{$method}();
+            T::same([false, 'lock_active'], [$result['success'] ?? null, $result['error_code'] ?? null], "{$method}(): belegt → lock_active");
+            T::check(str_contains((string) ($result['error'] ?? ''), 'läuft bereits seit'), "{$method}(): Meldung mit Startzeit", (string) ($result['error'] ?? ''));
+        }
+        $message = '';
+        try {
+            $backup->restoreBackup('full_backup_2026-01-01_00-00-00');
+        } catch (RuntimeException $e) {
+            $message = $e->getMessage();
+        }
+        T::check(str_contains($message, 'Ein Backup oder eine Wiederherstellung läuft bereits'), 'restoreBackup(): belegt → Abbruch vor jeder Änderung', $message);
+
+        $offsite = opsBare(\CMS\Services\Backup\OffsiteBackupService::class);
+        (new ReflectionProperty($offsite, 'settingsLoader'))->setValue($offsite, static fn (): array => ['enabled' => true]);
+        T::same(['retried' => 0, 'uploaded' => 0, 'skipped' => 'lock_active'], $offsite->retryPending(), 'Offsite-Wiederholung: belegt → übersprungen');
+        T::same($child->pid(), JobLock::holder('backup')['pid'] ?? null, 'die Sperre hält weiter der Kindprozess');
+    } finally {
+        $child->stop();
+    }
+
+    $source = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Services/BackupService.php');
+    T::check(str_contains($source, '$rollbackBackup = $this->buildFullBackup();'), 'Rückfallsicherung der Wiederherstellung ohne zweite Sperre (sonst blockiert sie sich selbst)');
+});
+
+T::run('W1.2: Datenaufbewahrung unter der Sperre retention', static function (): void {
+    $child = OpsChild::start('hold', 'retention');
+    try {
+        T::same('ready', $child->firstLine, 'Kindprozess hält retention');
+        $retention = opsBare(\CMS\Services\DataRetentionService::class);
+        T::same(null, $retention->runIfFree(), 'runIfFree(): belegt → null (Admin meldet „läuft bereits“)');
+        T::same([], $retention->run(), 'run(): belegt → nichts gelöscht');
+    } finally {
+        $child->stop();
+    }
+    $source = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Services/DataRetentionService.php');
+    T::check(str_contains($source, "\$lock = \$this->acquireRetentionLock('rule:' . \$key);"), 'runRule() nimmt dieselbe Sperre');
+    $admin = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/admin/modules/legal/DataRetentionModule.php');
+    T::check(str_contains($admin, '$result = $this->service->runIfFree();') && substr_count($admin, "__('retention.error.busy')") === 2, 'Admin: „Alle ausführen“ und Einzelregel melden die belegte Sperre');
+    foreach (['de', 'en'] as $lang) {
+        T::check(str_contains((string) file_get_contents(dirname(__DIR__, 2) . "/CMS/lang/{$lang}.yaml"), '"retention.error.busy":'), "Übersetzung retention.error.busy ({$lang})");
+    }
+});
+
+T::run('W1.2: Update-Installation unter der Sperre update-install', static function (): void {
+    $update = opsBare(\CMS\Services\UpdateService::class);
+    $acquire = new ReflectionMethod($update, 'acquireInstallLock');
+    $release = new ReflectionMethod($update, 'releaseInstallLock');
+
+    $lock = $acquire->invoke($update);
+    T::check($lock instanceof JobLock, 'frei: Sperre genommen');
+    T::check(str_starts_with((string) (JobLock::holder('update-install')['source'] ?? ''), 'update:'), 'Quelle update:<sapi>');
+    T::same('busy', OpsChild::once('probe-legacy', '.update-install.lock'), '4.2-Code sieht die alte Datei belegt');
+    $release->invoke($update, $lock);
+    T::check(JobLock::holder('update-install') === null, 'nach releaseInstallLock() frei');
+
+    foreach (['hold' => 'update-install', 'hold-legacy' => '.update-install.lock'] as $mode => $name) {
+        $child = OpsChild::start($mode, $name);
+        try {
+            $message = '';
+            try {
+                $acquire->invoke($update);
+            } catch (RuntimeException $e) {
+                $message = $e->getMessage();
+            }
+            T::same('Ein anderes Update wird bereits installiert.', $message, "belegt ({$mode}): bekannte Meldung wie in 4.2");
+        } finally {
+            $child->stop();
+        }
+    }
+});
+
+T::run('W1.2: Admin-Queue und Datenbank-Update nehmen ihre Sperren', static function (): void {
+    $mail = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/admin/modules/system/MailSettingsModule.php');
+    $lockAt = strpos($mail, "JobLock::acquire('mail-queue'");
+    $runAt = strpos($mail, '$this->mailQueue->processDueJobs(');
+    T::check($lockAt !== false && $runAt !== false && $lockAt < $runAt, '„Worker jetzt ausführen“: Sperre mail-queue vor processDueJobs()');
+    T::check(str_contains($mail, "} finally {\n            \$lock->release();\n        }"), 'Sperre wird auch bei Fehler freigegeben');
+
+    $runner = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/DatabaseUpdateRunner.php');
+    $lockAt = strpos($runner, "JobLock::acquire('schema'");
+    $repairAt = strpos($runner, '$failures = $this->db->repairTables();');
+    T::check($lockAt !== false && $repairAt !== false && $lockAt < $repairAt, 'DatabaseUpdateRunner: Sperre schema vor der Migration');
+    T::check(str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/CMS/update.php'), "=== 'lock_active' ? 75 : 1"), 'update.php (Konsole): Exit 75 bei belegter Sperre');
 });
 
 T::run('CronRunnerService nutzt JobLock mit den Namen cron und mail-queue', static function (): void {

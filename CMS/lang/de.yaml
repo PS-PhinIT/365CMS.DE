@@ -1737,6 +1737,7 @@ default:
   "retention.notice.all_done": "Alle Regeln ausgeführt, bearbeitete Einträge: %d."
   "retention.notice.settings_saved": "Einstellungen gespeichert."
   "retention.error.run_failed": "Die Regel konnte nicht ausgeführt werden."
+  "retention.error.busy": "Die Datenaufbewahrung läuft bereits. Bitte in einigen Minuten erneut versuchen."
   "retention.error.run_all_partial": "%d Einträge verarbeitet; fehlgeschlagen: %s"
   "retention.error.save_failed": "Speichern fehlgeschlagen."
   "retention.error.unknown_action": "Unbekannte Aktion."

@@ -18,6 +18,8 @@ use CMS\Database;
 use CMS\Http\Client as HttpClient;
 use CMS\Json;
 use CMS\Logger;
+use CMS\Ops\JobLock;
+use CMS\Ops\JobLockException;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -137,8 +139,17 @@ class BackupService
     
     /**
      * Create full backup (database + files)
+     *
+     * Seit 4.3.0 unter der Sperre `backup`: Belegt liefert `success=false` mit `error_code=lock_active`, ein nicht
+     * anlegbares Sperrverzeichnis `lock_unavailable`.
      */
     public function createFullBackup(): array
+    {
+        return $this->withBackupLock('create-full', fn (): array => $this->buildFullBackup());
+    }
+
+    /** Vollbackup ohne eigene Sperre (Aufrufer hält `backup`, z. B. die Rückfallsicherung der Wiederherstellung). */
+    private function buildFullBackup(): array
     {
         $backupPath = null;
 
@@ -232,9 +243,14 @@ class BackupService
     }
 
     /**
-     * Create standalone database backup with manifest container
+     * Create standalone database backup with manifest container (seit 4.3.0 unter der Sperre `backup`)
      */
     public function createStandaloneDatabaseBackup(): array
+    {
+        return $this->withBackupLock('create-database', fn (): array => $this->buildStandaloneDatabaseBackup());
+    }
+
+    private function buildStandaloneDatabaseBackup(): array
     {
         $backupPath = null;
 
@@ -1002,9 +1018,27 @@ class BackupService
     /**
      * Stellt ein Datenbank- oder Vollbackup wieder her.
      *
+     * Seit 4.3.0 unter der Sperre `backup`: Wiederherstellung und Erstellen schließen sich aus. Belegt oder nicht
+     * anlegbar wirft eine `RuntimeException` wie die übrigen Abbruchgründe.
+     *
      * @return array{success:bool, restored_database:bool, restored_files:bool, rollback_backup:string}
      */
     public function restoreBackup(string $backupName): array
+    {
+        $lock = $this->acquireBackupLock('restore');
+        if (!$lock instanceof JobLock) {
+            throw new \RuntimeException((string) $lock['error']);
+        }
+
+        try {
+            return $this->restoreBackupLocked($backupName);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /** @return array{success:bool, restored_database:bool, restored_files:bool, rollback_backup:string} */
+    private function restoreBackupLocked(string $backupName): array
     {
         $record = $this->findBackupRecord($backupName);
         if ($record === null) {
@@ -1043,7 +1077,7 @@ class BackupService
                 $this->assertRestorableFilesArchive($filesSource);
             }
 
-            $rollbackBackup = $this->createFullBackup();
+            $rollbackBackup = $this->buildFullBackup();
             if (empty($rollbackBackup['success']) || empty($rollbackBackup['name'])) {
                 throw new \RuntimeException('Vor der Wiederherstellung konnte kein Sicherungs-Snapshot erstellt werden.');
             }
@@ -2608,6 +2642,46 @@ class BackupService
      * Hook `cms_backup_created` (seit 4.1.0): Offsite-Kopie, Webhooks, Alerting. Fehler der Empfänger brechen das
      * Backup nicht ab.
      */
+    /**
+     * @param callable(): array<string, mixed> $work
+     * @return array<string, mixed>
+     */
+    private function withBackupLock(string $source, callable $work): array
+    {
+        $lock = $this->acquireBackupLock($source);
+        if (!$lock instanceof JobLock) {
+            return $lock;
+        }
+
+        try {
+            return $work();
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /** @return JobLock|array{success:false, error:string, error_code:string} */
+    private function acquireBackupLock(string $source): JobLock|array
+    {
+        try {
+            $lock = JobLock::acquire('backup', 7200, $source);
+        } catch (JobLockException $e) {
+            Logger::instance()->withChannel('backup')->error('Backup lock could not be opened.', ['path' => $e->path()]);
+
+            return [
+                'success' => false,
+                'error' => 'Die Sperrdatei für Backups konnte nicht angelegt werden (Schreibrechte im Cache-Verzeichnis prüfen).',
+                'error_code' => 'lock_unavailable',
+            ];
+        }
+
+        return $lock ?? [
+            'success' => false,
+            'error' => JobLock::busyMessage('backup', 'Ein Backup oder eine Wiederherstellung'),
+            'error_code' => 'lock_active',
+        ];
+    }
+
     private function notifyBackupCreated(string $backupName): void
     {
         try {

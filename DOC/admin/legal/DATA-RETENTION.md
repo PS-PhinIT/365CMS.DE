@@ -52,6 +52,9 @@ Die Community-Regeln registriert `CommunityRetention::registerAll()` unabhängig
 - Kopf: Anzahl Regeln, aktive Regeln, fällige Einträge; *Alle Regeln jetzt ausführen*.
 - Je Regel: Frist, Aktion, **Probelauf** (Anzahl, die der nächste Lauf betreffen würde), letzter Lauf mit Anzahl,
   Links zu den Einstellungen, *Jetzt ausführen* (nur bei Frist > 0, mit Bestätigung).
+- Cron-Lauf, *Alle Regeln jetzt ausführen* und *Jetzt ausführen* teilen sich seit 4.3.0 die Sperre `retention`.
+  Läuft bereits ein Durchgang, meldet die Seite „Die Datenaufbewahrung läuft bereits“; der Cron überspringt den Lauf
+  und versucht es am nächsten Tag erneut.
 - Abschnitt *IP-Adressen in Kommentaren*: Frist in Tagen (0 = nie) und Vorgehen (kürzen oder entfernen). Die
   Kommentare selbst bleiben erhalten.
 

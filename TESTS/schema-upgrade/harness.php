@@ -80,6 +80,7 @@ if ($mode === 'update') {
     $result = (new \CMS\DatabaseUpdateRunner($db))->run();
     $out['success'] = (bool) $result['success'];
     $out['message'] = (string) $result['message'];
+    $out['error_code'] = (string) ($result['error_code'] ?? '');
 }
 if ($mode === 'status' && method_exists(\CMS\DatabaseUpdateRunner::class, 'missingSchemaElements')) {
     $out['missing'] = (new \CMS\DatabaseUpdateRunner($db))->missingSchemaElements();

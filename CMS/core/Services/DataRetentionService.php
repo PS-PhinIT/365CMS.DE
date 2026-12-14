@@ -20,6 +20,8 @@ namespace CMS\Services;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Ops\JobLock;
+use CMS\Ops\JobLockException;
 use CMS\Services\Retention\RetentionRule;
 
 if (!defined('ABSPATH')) {
@@ -121,9 +123,38 @@ final class DataRetentionService
     }
 
     /**
+     * Seit 4.3.0 unter der Sperre `retention`: Läuft schon ein Durchlauf (Cron, Konsole, Admin), liefert der zweite
+     * eine leere Liste und protokolliert das; der letzte Lauf bleibt unverändert.
+     *
      * @return array<string, int> Anzahl gelöschter Zeilen/Dateien je Bereich
      */
     public function run(): array
+    {
+        return $this->runIfFree() ?? [];
+    }
+
+    /**
+     * Wie `run()`, aber `null`, wenn ein anderer Durchlauf die Sperre hält oder sie nicht anlegbar ist (Admin
+     * unterscheidet so „läuft bereits“ von „nichts zu löschen“).
+     *
+     * @return array<string, int>|null
+     */
+    public function runIfFree(): ?array
+    {
+        $lock = $this->acquireRetentionLock('run');
+        if ($lock === null) {
+            return null;
+        }
+
+        try {
+            return $this->runLocked();
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /** @return array<string, int> */
+    private function runLocked(): array
     {
         $days = $this->getRetentionDays();
         $result = [];
@@ -168,7 +199,9 @@ final class DataRetentionService
     /**
      * Führt eine einzelne Regel sofort aus (Übersicht „Jetzt ausführen“) und speichert ihren letzten Lauf.
      *
-     * @return array{count:int,error:bool}|null null = unbekannte Regel
+     * Seit 4.3.0 unter der Sperre `retention`; belegt: `error` mit `busy=true`, nichts gelöscht.
+     *
+     * @return array{count:int,error:bool,busy?:bool}|null null = unbekannte Regel
      */
     public function runRule(string $key): ?array
     {
@@ -176,6 +209,25 @@ final class DataRetentionService
         if (!isset($rules[$key])) {
             return null;
         }
+
+        $lock = $this->acquireRetentionLock('rule:' . $key);
+        if ($lock === null) {
+            return ['count' => 0, 'error' => true, 'busy' => true];
+        }
+
+        try {
+            return $this->runRuleLocked($key, $rules);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * @param array<string, RetentionRule> $rules
+     * @return array{count:int,error:bool}
+     */
+    private function runRuleLocked(string $key, array $rules): array
+    {
 
         $count = 0;
         $error = false;
@@ -195,6 +247,23 @@ final class DataRetentionService
         $this->storeRuleRuns([$key => $count], $error ? [$key] : []);
 
         return ['count' => $count, 'error' => $error];
+    }
+
+    /** Sperre `retention`; `null`, wenn belegt oder nicht anlegbar (beides protokolliert). */
+    private function acquireRetentionLock(string $source): ?JobLock
+    {
+        try {
+            $lock = JobLock::acquire('retention', 3600, $source);
+        } catch (JobLockException $e) {
+            Logger::instance()->withChannel('retention')->error('Retention lock could not be opened.', ['path' => $e->path()]);
+
+            return null;
+        }
+        if ($lock === null) {
+            Logger::instance()->withChannel('retention')->info('Datenaufbewahrung läuft bereits; Durchlauf übersprungen.', ['source' => $source]);
+        }
+
+        return $lock;
     }
 
     /** Core-Regel (feste Frist dieses Dienstes) statt einer registrierten Regel eines Funktionsbereichs. */

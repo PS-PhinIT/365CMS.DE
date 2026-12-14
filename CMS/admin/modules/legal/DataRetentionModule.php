@@ -91,6 +91,10 @@ final class DataRetentionModule
         if ($result === null) {
             return ['success' => false, 'error' => __('retention.error.unknown_rule')];
         }
+        if (!empty($result['busy'])) {
+            // 4.3.0: Ein anderer Durchlauf hält die Sperre `retention`; nichts gelöscht, kein Audit-Eintrag.
+            return ['success' => false, 'error' => __('retention.error.busy')];
+        }
 
         AuditLogger::instance()->log(
             AuditLogger::CAT_SYSTEM,
@@ -114,7 +118,11 @@ final class DataRetentionModule
      */
     public function runAll(): array
     {
-        $result = $this->service->run();
+        $result = $this->service->runIfFree();
+        if ($result === null) {
+            // 4.3.0: Sperre `retention` belegt (Cron, Konsole oder zweiter Admin-Aufruf); nichts gelöscht.
+            return ['success' => false, 'error' => __('retention.error.busy')];
+        }
         $total = array_sum($result);
         $lastRun = $this->service->getLastRun();
         $errors = $lastRun['errors'] ?? [];

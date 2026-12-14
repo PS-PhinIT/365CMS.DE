@@ -150,6 +150,18 @@ final class JobLock
         return self::holder($name) !== null;
     }
 
+    /**
+     * Meldung für Admin und Konsole: „<Was> läuft bereits seit TT.MM.JJJJ HH:MM.“ Ohne bekannte Startzeit (4.2-Sperre)
+     * entfällt die Zeitangabe.
+     */
+    public static function busyMessage(string $name, string $what): string
+    {
+        $holder = self::holder($name);
+        $startedAt = (int) ($holder['started_at'] ?? 0);
+
+        return $what . ' läuft bereits' . ($startedAt > 0 ? ' seit ' . date('d.m.Y H:i', $startedAt) : '') . '.';
+    }
+
     /** Sperrverzeichnis ohne abschließenden Trenner: `CMS_LOCK_PATH` oder `<ABSPATH>/cache/locks`. */
     public static function directory(): string
     {
