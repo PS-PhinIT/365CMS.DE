@@ -623,6 +623,25 @@ class MailQueueService
     }
 
     /**
+     * Ältester offener Eintrag und endgültig abgebrochene Einträge (4.3.0, für `queue:status` und `status`).
+     *
+     * @return array{oldest_pending_at: ?string, poisoned: int}
+     */
+    public function getHealth(): array
+    {
+        try {
+            $oldest = $this->db->get_var("SELECT MIN(created_at) FROM {$this->prefix}mail_queue WHERE status = 'pending'");
+            $poisoned = (int) $this->db->get_var(
+                "SELECT COUNT(*) FROM {$this->prefix}mail_queue WHERE status = 'failed' AND error_category = 'stale_lock'"
+            );
+        } catch (\Throwable) {
+            return ['oldest_pending_at' => null, 'poisoned' => 0];
+        }
+
+        return ['oldest_pending_at' => is_string($oldest) && $oldest !== '' ? $oldest : null, 'poisoned' => $poisoned];
+    }
+
+    /**
      * @return list<object>
      */
     public function getRecent(int $limit = 25): array

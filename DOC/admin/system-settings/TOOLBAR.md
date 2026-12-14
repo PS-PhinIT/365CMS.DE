@@ -29,4 +29,4 @@ unter *Einstellungen → Allgemein* gepflegt (dort lässt sich der Modus ebenfal
 
 Technik: POST an `/admin/admin-ui` (`action=cache_clear`, `scope=all|pages|assets|opcache` bzw.
 `action=maintenance`, `active=0|1`) mit CSRF-Token der Admin-Oberfläche; jede Aktion wird im Audit-Log festgehalten
-(`system.cache.clear_toolbar`, `system.maintenance.enabled`/`disabled`).
+(`system.cache.clear_toolbar`, `system.maintenance.enabled`/`disabled`). Seit 4.3.0 gibt es dieselben Aktionen auf der Konsole (`cache:clear`, `cache:opcache-reset`, `maintenance:on`/`off`, siehe [../../core/CLI.md](../../core/CLI.md)); die Einträge nennen dann die Konsole, und `cache:clear` lässt den OPcache aus.

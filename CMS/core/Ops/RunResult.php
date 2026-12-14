@@ -44,7 +44,8 @@ final class RunResult
         public readonly string $message = '',
         public readonly array $data = [],
         public readonly array $warnings = [],
-        public readonly int $durationMs = 0
+        public readonly int $durationMs = 0,
+        public readonly ?int $exitOverride = null
     ) {
         if (!isset(self::EXIT_CODES[$status])) {
             throw new \InvalidArgumentException('Unbekannter Laufstatus: ' . $status);
@@ -111,7 +112,17 @@ final class RunResult
 
     public function withDuration(int $durationMs): self
     {
-        return new self($this->status, $this->code, $this->message, $this->data, $this->warnings, max(0, $durationMs));
+        return new self($this->status, $this->code, $this->message, $this->data, $this->warnings, max(0, $durationMs), $this->exitOverride);
+    }
+
+    /** Ampel als Exitcode (0 grün, 1 gelb, 2 rot) für `status` und `check` mit `--exit-on`; der Status bleibt. */
+    public function withExitCode(int $exitCode): self
+    {
+        if (!in_array($exitCode, [0, 1, 2], true)) {
+            throw new \InvalidArgumentException('Ampel-Exitcode nur 0, 1 oder 2.');
+        }
+
+        return new self($this->status, $this->code, $this->message, $this->data, $this->warnings, $this->durationMs, $exitCode);
     }
 
     public function succeeded(): bool
@@ -121,7 +132,7 @@ final class RunResult
 
     public function exitCode(): int
     {
-        return self::EXIT_CODES[$this->status];
+        return $this->exitOverride ?? self::EXIT_CODES[$this->status];
     }
 
     /**

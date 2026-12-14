@@ -41,6 +41,7 @@ spl_autoload_register(static function (string $class): void {
 });
 
 require_once dirname(__DIR__) . '/lib/TestRunner.php';
+require_once dirname(__DIR__) . '/lib/TestDatabasePrefix.php';
 
 T::$verbose = in_array('-v', $argv ?? [], true);
 
@@ -468,7 +469,172 @@ T::run('Registrierung prüft Befehlsnamen', static function (): void {
     }
     $app = new Application(['status' => new CliTestCommand(), 'backup:create' => new CliTestCommand(), 'a-b:c-d' => new CliTestCommand()]);
     T::same(['a-b:c-d', 'backup:create', 'status'], array_keys($app->commands()), 'gültige Namen, sortiert');
-    T::same([], Application::coreCommands(), 'W2.0 bringt noch keine Core-Befehle mit');
+});
+
+T::run('W2.1: Core-Befehle, Art und Ampel', static function (): void {
+    $commands = Application::coreCommands();
+    T::same(
+        ['status', 'check', 'diagnose', 'maintenance:on', 'maintenance:off', 'cache:clear', 'cache:opcache-reset', 'cron:run', 'cron:status', 'queue:status', 'queue:run', 'queue:release-stale'],
+        array_keys($commands),
+        'die zwölf Befehle aus W2.1'
+    );
+    $reading = ['status', 'check', 'diagnose', 'cron:status', 'queue:status'];
+    foreach ($commands as $name => $command) {
+        T::same(!in_array($name, $reading, true), $command->writes(), $name . ': ' . (in_array($name, $reading, true) ? 'lesend' : 'schreibend'));
+        T::check(!$command->destructive() && $command->description() !== '' && $command->preflightProfile() === null, $name . ': nicht zerstörend, mit Beschreibung, ohne Rahmen-Vorprüfung');
+    }
+    T::same('setting', $commands['maintenance:on']->auditCategory(), 'Wartungsmodus wird als Einstellung protokolliert');
+    T::same(['all', 'pages', 'assets'], $commands['cache:clear']->options()['scope']['choices'], 'cache:clear kennt keinen Bereich opcache');
+
+    $help = cliRun(new Application($commands, null, null, static fn (): bool => false), ['help']);
+    foreach (array_keys($commands) as $name) {
+        T::check(str_contains($help['out'], '  ' . $name . ' '), 'help listet ' . $name);
+    }
+
+    foreach (['0', '101', 'abc', '5x', '-1'] as $bad) {
+        $code = '';
+        try {
+            CMS\Cli\Commands\CronRunCommand::limit(Input::parse(['cron:run', '--limit=' . $bad], static fn (): array => ['limit' => ['value' => true]]));
+        } catch (UsageException $e) {
+            $code = $e->errorCode;
+        }
+        T::same('invalid_value', $code, '--limit=' . $bad . ' ist ein Benutzungsfehler');
+    }
+    T::same(100, CMS\Cli\Commands\CronRunCommand::limit(Input::parse(['cron:run', '--limit=100'], static fn (): array => ['limit' => ['value' => true]])), '--limit=100 erlaubt');
+    $queue = cliRun(new Application(['queue:run' => $commands['queue:run']], null, static function (): void {
+    }, static fn (): bool => false), ['queue:run', '--limit=0', '--json']);
+    T::same([2, 'invalid_value'], [$queue['code'], $queue['json']['errors'][0]['code'] ?? null], 'queue:run prüft --limit vor der Sperre');
+
+    $light = new class () extends AbstractCommand {
+        public int $warnings = 0;
+        public int $errors = 0;
+
+        public function description(): string
+        {
+            return 'Ampel';
+        }
+
+        public function options(): array
+        {
+            return self::EXIT_ON;
+        }
+
+        public function execute(Input $input, Output $output): RunResult
+        {
+            return self::trafficLight(RunResult::ok('x'), $input, $this->warnings, $this->errors);
+        }
+    };
+    $app = new Application(['demo:light' => $light], null, null, static fn (): bool => false);
+    foreach ([[0, 0, null, 0], [1, 0, null, 0], [1, 0, 'warning', 1], [1, 0, 'error', 0], [0, 1, 'error', 2], [3, 1, 'warning', 2], [0, 0, 'warning', 0]] as [$w, $e, $on, $exit]) {
+        $light->warnings = $w;
+        $light->errors = $e;
+        $run = cliRun($app, array_merge(['demo:light', '--json'], $on !== null ? ['--exit-on=' . $on] : []));
+        T::same([$exit, $exit, 'ok'], [$run['code'], $run['json']['exit_code'] ?? null, $run['json']['status'] ?? null], "Ampel {$w} Warnungen, {$e} Fehler, --exit-on=" . ($on ?? '–') . " → {$exit}, Status bleibt ok");
+    }
+    T::same('invalid_value', cliRun($app, ['demo:light', '--exit-on=info', '--json'])['json']['errors'][0]['code'] ?? null, '--exit-on nur warning oder error');
+    $threw = false;
+    try {
+        RunResult::ok()->withExitCode(3);
+    } catch (InvalidArgumentException) {
+        $threw = true;
+    }
+    T::check($threw, 'withExitCode erlaubt nur 0, 1, 2');
+    T::same(2, RunResult::ok()->withExitCode(2)->withDuration(5)->exitCode(), 'withDuration behält die Ampel');
+});
+
+T::run('W2.1: Quelltext (OPcache-Marke, Toolbar, Diagnosebericht)', static function (): void {
+    $core = dirname(__DIR__, 2) . '/CMS/';
+    $bootstrap = (string) file_get_contents($core . 'core/Bootstrap.php');
+    T::check(preg_match('/private function consumeOpcacheResetRequest\(\): void\s*\{\s*if \(\$this->mode === \'cli\'\) \{\s*return;/', $bootstrap) === 1, 'Bootstrap löst die Marke nur außerhalb der Konsole ein');
+    T::check(str_contains($bootstrap, "'opcache-reset.request'") && str_contains($bootstrap, 'is_file($marker) && @unlink($marker) && function_exists(\'opcache_reset\')'), 'erst löschen, dann leeren: genau ein Request leert den OPcache');
+    T::check(str_contains($bootstrap, "\$this->validateBundledPhpPlatform();\n        Debug::checkpoint('bootstrap.platform_validated', ['mode' => \$this->mode]);\n        \$this->consumeOpcacheResetRequest();"), 'Bootstrap ruft die Prüfung beim Start auf');
+    T::same(CMS\Cli\Commands\OpcacheResetCommand::MARKER, 'opcache-reset.request', 'Befehl und Bootstrap nutzen dieselbe Marke');
+    $toolbar = (string) file_get_contents($core . 'core/Services/AdminToolbarService.php');
+    T::check(str_contains($toolbar, "if ((\$scope === 'all' && PHP_SAPI !== 'cli') || \$scope === 'opcache') {"), 'Toolbar-Bereich all leert auf der Konsole keinen OPcache');
+    T::check(str_contains($toolbar, "'über die Konsole' : 'über die Admin-Toolbar'"), 'Audit-Text nennt die Konsole');
+    T::check(str_contains((string) file_get_contents($core . 'admin/modules/system/SystemInfoModule.php'), 'public function buildDiagnosticReportPayload(): array'), 'Diagnosebericht ist für die Konsole erreichbar');
+});
+
+T::run('W2.1: Befehle gegen MariaDB (Testinstallation, eigener Prozess je Aufruf)', static function (): void {
+    $host = (string) getenv('CMS_TEST_DB_HOST');
+    if ($host === '' || (string) getenv('CMS_TEST_DB_USER') === '' || !extension_loaded('pdo_mysql')) {
+        T::info('übersprungen: CMS_TEST_DB_HOST/CMS_TEST_DB_USER nicht gesetzt');
+
+        return;
+    }
+    $admin = new PDO('mysql:host=' . $host . ';charset=utf8mb4', (string) getenv('CMS_TEST_DB_USER'), (string) getenv('CMS_TEST_DB_PASS'), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    $dbName = TestDatabasePrefix::resolve('cmscli') . getmypid();
+    $root = sys_get_temp_dir() . '/cms-cli-db-' . getmypid() . '-' . bin2hex(random_bytes(3)) . '/';
+    foreach (['cache', 'logs', 'backups'] as $dir) {
+        mkdir($root . $dir, 0775, true);
+    }
+    foreach (['core', 'admin', 'includes'] as $link) {
+        symlink(dirname(__DIR__, 2) . '/CMS/' . $link, $root . $link);
+    }
+    $admin->exec("DROP DATABASE IF EXISTS `{$dbName}`");
+    $admin->exec("CREATE DATABASE `{$dbName}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+    register_shutdown_function(static function () use ($admin, $dbName, $root): void {
+        $admin->exec("DROP DATABASE IF EXISTS `{$dbName}`");
+        shell_exec('rm -rf ' . escapeshellarg($root));
+    });
+    $cli = static function (string ...$args) use ($root, $dbName): array {
+        $command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/harness.php') . ' ' . implode(' ', array_map('escapeshellarg', array_merge([$root, $dbName], $args)));
+        $process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        $stdout = (string) stream_get_contents($pipes[1]);
+        $stderr = (string) stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        $code = proc_close($process);
+
+        return ['code' => $code, 'stdout' => $stdout, 'stderr' => $stderr, 'json' => json_decode($stdout, true)];
+    };
+    $pdo = new PDO('mysql:host=' . $host . ';dbname=' . $dbName . ';charset=utf8mb4', (string) getenv('CMS_TEST_DB_USER'), (string) getenv('CMS_TEST_DB_PASS'), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    T::same(0, $cli('install')['code'], 'Testinstallation angelegt');
+
+    $status = $cli('status', '--json');
+    T::same([0, 'ok', 'warning', false], [$status['code'], $status['json']['status'] ?? null, $status['json']['data']['level'] ?? null, $status['json']['data']['schema']['update_required'] ?? null], 'status: Exit 0, Stufe warning, Schema aktuell', $status['stdout'] . $status['stderr']);
+    T::check(in_array('Es gibt keine vollständige Sicherung.', $status['json']['warnings'] ?? [], true) && in_array('Der stündliche Cron-Lauf ist seit über zwei Stunden nicht gelaufen.', $status['json']['warnings'] ?? [], true), 'status meldet fehlende Sicherung und fehlenden Cron-Lauf');
+    T::same([1, 0], [$cli('status', '--json', '--exit-on=warning')['code'], $cli('status', '--quiet', '--exit-on=error')['code']], 'status --exit-on: Warnungen ergeben 1 nur mit warning');
+
+    $pdo->exec("INSERT INTO cms_mail_queue (recipient, subject, body, status, created_at) VALUES ('a@example.test', 'S', 'B', 'pending', '2026-01-01 10:00:00')");
+    $pdo->exec("INSERT INTO cms_mail_queue (recipient, subject, body, status, error_category, created_at) VALUES ('b@example.test', 'S', 'B', 'failed', 'stale_lock', NOW())");
+    $queue = $cli('queue:status', '--json');
+    T::same([1, 1, '2026-01-01', 1], [$queue['json']['data']['pending'] ?? null, $queue['json']['data']['failed'] ?? null, substr((string) ($queue['json']['data']['oldest_pending_at'] ?? ''), 0, 10), $queue['json']['data']['poisoned'] ?? null], 'queue:status: Zählung, ältester offener Eintrag (Zeitzone der Sitzung), abgebrochene Einträge', $queue['stdout']);
+    $status = $cli('status', '--json');
+    T::check(count(array_filter($status['json']['warnings'] ?? [], static fn (string $w): bool => str_contains($w, 'Mail-Warteschlange') || str_contains($w, 'endgültig fehlgeschlagen'))) === 2, 'status meldet die alte Mail und die abgebrochene');
+    $pdo->exec("INSERT INTO cms_mail_queue (recipient, subject, body, status, attempts, max_attempts, locked_at, created_at) VALUES ('c@example.test', 'S', 'B', 'processing', 1, 3, DATE_SUB(NOW(), INTERVAL 2 HOUR), NOW())");
+    T::same(1, $cli('queue:release-stale', '--json')['json']['data']['released'] ?? null, 'queue:release-stale gibt den hängenden Eintrag frei');
+
+    $on = $cli('maintenance:on', '--message=<b>x</b><p>Wartung</p>', '--json');
+    T::same([0, '1', 'x<p>Wartung</p>'], [
+        $on['code'],
+        $pdo->query("SELECT option_value FROM cms_settings WHERE option_name = 'maintenance_mode'")->fetchColumn(),
+        $pdo->query("SELECT option_value FROM cms_settings WHERE option_name = 'maintenance_message'")->fetchColumn(),
+    ], 'maintenance:on setzt Modus und bereinigte Nachricht');
+    T::same(true, $cli('status', '--json')['json']['data']['maintenance'] ?? null, 'status zeigt den Wartungsmodus');
+    T::same(0, $cli('maintenance:off', '--quiet')['code'], 'maintenance:off');
+    $audit = $pdo->query("SELECT action, severity, description, metadata FROM cms_audit_log WHERE action LIKE '%maintenance%' ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
+    T::same(['system.maintenance.enabled', 'cli.maintenance:on', 'system.maintenance.disabled', 'cli.maintenance:off'], array_column($audit, 'action'), 'Audit: Fachereignis und Konsolenlauf je Befehl');
+    T::same('Wartungsmodus über die Konsole eingeschaltet.', $audit[0]['description'] ?? null, 'Fachereignis nennt die Konsole');
+    T::same('cli', json_decode((string) ($audit[0]['metadata'] ?? ''), true)['source'] ?? null, 'Fachereignis trägt die Quelle cli');
+    T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM cms_audit_log WHERE action IN ('cli.status', 'cli.queue:status', 'cli.check')")->fetchColumn(), 'lesende Befehle schreiben kein Audit');
+
+    $marker = $cli('cache:opcache-reset', '--json');
+    T::check($marker['code'] === 0 && is_file($root . 'cache/locks/opcache-reset.request'), 'cache:opcache-reset legt die Marke im Sperrverzeichnis an');
+    T::same(true, $cli('status', '--json')['json']['data']['opcache_reset_pending'] ?? null, 'status zeigt die offene Marke');
+    T::same(0, $cli('cache:clear', '--scope=pages', '--quiet')['code'], 'cache:clear --scope=pages');
+    $cron = $cli('cron:run', '--task=nope', '--json');
+    T::same([2, 'invalid_value'], [$cron['code'], $cron['json']['errors'][0]['code'] ?? null], 'cron:run mit unbekannter Aufgabe: Benutzungsfehler');
+    T::same([0, '0 * * * *'], [$cli('cron:status', '--json')['code'], $cli('cron:status', '--json')['json']['data']['hourly_expression'] ?? null], 'cron:status');
+    $check = $cli('check', '--json');
+    T::check(in_array($check['code'], [0, 3], true) && isset($check['json']['data']['checks']['database'], $check['json']['data']['checks']['schema']), 'check: Ergebnis der Vorprüfung mit Datenbank und Schema', $check['stdout']);
+    T::same('ok (v27)', $check['json']['data']['checks']['schema'] ?? null, 'check: Schema v27 ok');
+
+    $report = $root . 'diagnose.json';
+    $diagnose = $cli('diagnose', '--output=' . $report, '--json');
+    $decoded = json_decode((string) @file_get_contents($report), true);
+    T::check($diagnose['code'] === 0 && isset($decoded['manifest']['report_type']) && (fileperms($report) & 0777) === 0600, 'diagnose --output schreibt den Bericht mit 0600', $diagnose['stdout']);
+    T::same([2, 'invalid_value'], [$cli('diagnose', '--output=' . $report, '--json')['code'], 'invalid_value'], 'diagnose überschreibt keine vorhandene Datei');
 });
 
 T::run('Quelltext: SAPI-Sperre, Webserver-Regeln, Plugins, Konfiguration', static function (): void {

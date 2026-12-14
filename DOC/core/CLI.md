@@ -1,10 +1,10 @@
 # 365CMS Projektdokumentation | Core: Konsole (`cli.php`)
 
-> **Stand:** 2026-12-14 | **Version:** 4.3.0 (in Entwicklung) | **Status:** Rahmen umgesetzt, Befehle folgen
+> **Stand:** 2026-12-14 | **Version:** 4.3.0 (in Entwicklung) | **Status:** Rahmen und Betriebsbefehle umgesetzt, weitere Befehle folgen
 
 ## English (summary)
 
-`CMS/cli.php` is the command-line entry point of 365CMS (since 4.3.0). It runs only under the PHP CLI SAPI: a web request gets an empty 404 before any configuration is loaded, and `.htaccess` plus the nginx example block the file as well. Every command returns a run result with a stable exit code (0 ok, 1 error, 2 usage, 3 blocked, 4 denied, 75 busy). `--json` prints exactly one JSON object on STDOUT. The console refuses to run as root unless `--allow-root` is given, asks before destructive commands (or accepts `--yes`), and writes one audit entry `cli.<command>` for every writing or destructive command. While a core update is running, it ends with exit code 75 before loading the core. The framework is in place; the commands are added step by step during 4.3.0 and are listed by `php cli.php help`.
+`CMS/cli.php` is the command-line entry point of 365CMS (since 4.3.0). It runs only under the PHP CLI SAPI: a web request gets an empty 404 before any configuration is loaded, and `.htaccess` plus the nginx example block the file as well. Every command returns a run result with a stable exit code (0 ok, 1 error, 2 usage, 3 blocked, 4 denied, 75 busy). `--json` prints exactly one JSON object on STDOUT. The console refuses to run as root unless `--allow-root` is given, asks before destructive commands (or accepts `--yes`), and writes one audit entry `cli.<command>` for every writing or destructive command. While a core update is running, it ends with exit code 75 before loading the core. Available so far: `status`, `check`, `diagnose`, `maintenance:on|off`, `cache:clear`, `cache:opcache-reset`, `cron:run`, `cron:status`, `queue:status`, `queue:run`, `queue:release-stale`; further commands follow during 4.3.0 and are listed by `php cli.php help`.
 
 ## Deutsch
 
@@ -126,7 +126,40 @@ Werte sensibler Optionen stehen als `[entfernt]` im Eintrag, alle übrigen Werte
 
 ### Befehle
 
-Der Rahmen ist umgesetzt; die Befehle kommen im Lauf von 4.3.0 hinzu. `php CMS/cli.php help` listet die vorhandenen, `php CMS/cli.php help <befehl>` zeigt Argumente, Optionen und die Art (lesend, schreibend, zerstörend).
+`php CMS/cli.php help` listet die vorhandenen Befehle, `php CMS/cli.php help <befehl>` zeigt Argumente, Optionen und die Art. Art: **L** lesend, **S** schreibend (Audit-Eintrag). Weitere Befehle (Datenbank, Update, Sicherung, Suche, Konten) kommen im Lauf von 4.3.0 hinzu.
+
+#### Betrieb und Diagnose
+
+| Befehl | Art | Optionen | Wirkung |
+|---|---|---|---|
+| `status` | L | `--exit-on=warning\|error` | Version, Schema, Wartungsmodus, Update-Sperre, letzter Cron-Lauf, Mail-Warteschlange, letzte Sicherung und Offsite-Kopien, freier Speicher, offene OPcache-Marke. Befunde stehen in `warnings`, die Gesamtstufe in `data.level` (`ok`, `warning`, `error`) |
+| `check` | L | `--exit-on=warning\|error` | Vorprüfung `general`: PHP, Datenbank, Erweiterungen, Schreibrechte, Schema, Update-Sperre. Blockiert eine Zeile, endet der Befehl mit Exit 3 |
+| `diagnose` | L | `--output=<datei>` | redigierter Diagnosebericht wie *Systeminfo → Diagnosebericht exportieren*, als JSON. Mit `--output` in eine neue Datei (Rechte `0600`; eine vorhandene Datei wird nicht überschrieben), sonst auf STDOUT |
+| `maintenance:on` | S | `--message=<text>` | Wartungsmodus einschalten, optional mit Wartungsnachricht (erlaubt: `p`, `strong`, `em`, `br`) |
+| `maintenance:off` | S | – | Wartungsmodus ausschalten |
+
+**Ampel mit `--exit-on`** (für Monitoring-Agenten): Der Exitcode ist dann 2 bei Fehlern, 1 bei Warnungen (nur mit `--exit-on=warning`), sonst 0. `status` im JSON bleibt `ok`, `exit_code` zeigt die Ampel. Als Fehler zählen bei `status` ein ausstehendes Datenbank-Update, ein laufendes Core-Update und weniger als 1 GB freier Speicher. Als Warnungen zählen der Wartungsmodus, ein fehlgeschlagener oder seit zwei Stunden fehlender stündlicher Cron-Lauf, eine seit über einer Stunde wartende Mail, endgültig abgebrochene Mails, eine fehlende oder über 24 Stunden alte Sicherung, fehlgeschlagene Offsite-Kopien und weniger als 2 GB freier Speicher.
+
+#### Cache
+
+| Befehl | Art | Optionen | Wirkung |
+|---|---|---|---|
+| `cache:clear` | S | `--scope=all\|pages\|assets` | Seiten-Cache und optimierte Assets wie in der Admin-Toolbar (Standard `all`) |
+| `cache:opcache-reset` | S | – | hinterlegt die Marke `opcache-reset.request` im Sperrverzeichnis; der nächste Web-Aufruf leert den OPcache von PHP-FPM bzw. mod_php einmal und löscht die Marke |
+
+Die Konsole hat einen eigenen OPcache. `opcache_reset()` auf der Konsole leerte nicht den Cache des Webservers; deshalb leert `cache:clear` den OPcache nie, und `cache:opcache-reset` arbeitet über die Marke. `status` zeigt eine noch nicht abgeholte Marke (`opcache_reset_pending`).
+
+#### Cron und Mail-Warteschlange
+
+| Befehl | Art | Optionen | Wirkung |
+|---|---|---|---|
+| `cron:run` | S | `--task=<aufgabe>`, `--limit=1..100`, `--force` | derselbe Lauf wie `cron.php` (Aufgaben `all`, `mail-queue`, `hourly`, `daily`, `feeds` oder ein `cms_cron_*`-Hook), Quelle `cli.php`; belegte Sperre ergibt Exit 75 |
+| `cron:status` | L | – | Zeitplan des stündlichen Laufs, letzter Lauf, nächste Fälligkeit, Status und Aufgabe des letzten Laufs, gerade gehaltene Sperren `cron` und `mail-queue` |
+| `queue:status` | L | – | Einträge je Status, ältester offener Eintrag, endgültig abgebrochene Einträge (`error_category` `stale_lock`) |
+| `queue:run` | S | `--limit=1..100` | fällige Mails versenden, unter der Sperre `mail-queue` wie Cron und der Knopf in den Mail-Einstellungen; belegt → Exit 75 |
+| `queue:release-stale` | S | – | seit über 15 Minuten hängende Einträge freigeben; ohne verbleibende Versuche gelten sie als endgültig fehlgeschlagen |
+
+Dienste, die ein Befehl aufruft, schreiben ihre eigenen Audit-Einträge weiter (etwa `system.maintenance.enabled` mit „über die Konsole“). Sie tragen wie der Eintrag `cli.<befehl>` die Quelle `cli`, den OS-Benutzer und den Befehl.
 
 ### Einen Befehl schreiben
 

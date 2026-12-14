@@ -104,8 +104,24 @@ class Bootstrap
         Debug::checkpoint('bootstrap.dependencies_loaded', ['mode' => $this->mode]);
         $this->validateBundledPhpPlatform();
         Debug::checkpoint('bootstrap.platform_validated', ['mode' => $this->mode]);
+        $this->consumeOpcacheResetRequest();
         $this->initializeCore();
         Debug::checkpoint('bootstrap.ready', ['mode' => $this->mode]);
+    }
+
+    /**
+     * 4.3.0: `cli.php cache:opcache-reset` hinterlegt eine Marke, weil die Konsole nur ihren eigenen OPcache leeren
+     * könnte. Der erste Web-Request, der die Marke löschen kann, leert den OPcache von PHP-FPM bzw. mod_php einmal.
+     */
+    private function consumeOpcacheResetRequest(): void
+    {
+        if ($this->mode === 'cli') {
+            return;
+        }
+        $marker = \CMS\Ops\JobLock::directory() . DIRECTORY_SEPARATOR . 'opcache-reset.request';
+        if (is_file($marker) && @unlink($marker) && function_exists('opcache_reset')) {
+            @opcache_reset();
+        }
     }
 
     /**

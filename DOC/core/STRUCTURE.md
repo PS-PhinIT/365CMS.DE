@@ -25,7 +25,7 @@ CMS/core/
 │   ├── MFA/TotpAdapter.php, BackupCodesManager.php
 │   ├── Passkey/WebAuthnAdapter.php
 │   └── SSO/                   # Entra ID: EntraSsoService, EntraIdProvider, EntraSettings, IdentityLinker, OidcFlowState, Store
-├── Cli/                       # Konsole cli.php: Application, Command, Input, Output (seit 4.3.0)
+├── Cli/                       # Konsole cli.php: Application, Command, Input, Output; Commands/ mit den Core-Befehlen (seit 4.3.0)
 ├── Contracts/                 # CacheInterface, DatabaseInterface, LoggerInterface
 ├── Http/                      # Client, Request, InlineStyleRewriter, SessionLock
 ├── Member/                    # PluginDashboardRegistry, MemberI18n, MemberSanitizer

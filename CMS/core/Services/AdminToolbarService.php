@@ -84,7 +84,8 @@ final class AdminToolbarService
             $ok = $ok && $count >= 0;
             $details[] = $count >= 0 ? sprintf($this->t('toolbar.cache.done_assets'), $count) : $this->t('toolbar.cache.failed_assets');
         }
-        if ($scope === 'all' || $scope === 'opcache') {
+        // Auf der Konsole leert „all“ den OPcache nicht: Er gehörte nur dem Konsolenprozess (dafür cache:opcache-reset).
+        if (($scope === 'all' && PHP_SAPI !== 'cli') || $scope === 'opcache') {
             if (self::opcacheAvailable()) {
                 $warmed = $this->resetOpcache();
                 $ok = $ok && $warmed >= 0;
@@ -98,7 +99,7 @@ final class AdminToolbarService
             AuditLogger::instance()->log(
                 AuditLogger::CAT_SYSTEM,
                 'system.cache.clear_toolbar',
-                sprintf('Cache über die Admin-Toolbar geleert (Bereich: %s).', $scope),
+                sprintf('Cache %s geleert (Bereich: %s).', self::via(), $scope),
                 'system',
                 null,
                 ['scope' => $scope, 'details' => $details, 'user_id' => $userId],
@@ -140,7 +141,7 @@ final class AdminToolbarService
                 AuditLogger::instance()->log(
                     AuditLogger::CAT_SETTING,
                     $active ? 'system.maintenance.enabled' : 'system.maintenance.disabled',
-                    $active ? 'Wartungsmodus über die Admin-Toolbar eingeschaltet.' : 'Wartungsmodus über die Admin-Toolbar ausgeschaltet.',
+                    'Wartungsmodus ' . self::via() . ($active ? ' eingeschaltet.' : ' ausgeschaltet.'),
                     'setting',
                     null,
                     ['user_id' => $userId],
@@ -216,6 +217,11 @@ final class AdminToolbarService
         } catch (\Throwable) {
             return -1;
         }
+    }
+
+    private static function via(): string
+    {
+        return \CMS\Ops\OpsContext::active()?->source === 'cli' ? 'über die Konsole' : 'über die Admin-Toolbar';
     }
 
     private function t(string $key): string

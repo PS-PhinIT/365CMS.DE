@@ -1919,7 +1919,8 @@ class SystemInfoModule
     }
 
     /** @return array<string, mixed> */
-    private function buildDiagnosticReportPayload(): array
+    /** Redigierter Diagnosebericht; auch für `cli.php diagnose` (4.3.0). */
+    public function buildDiagnosticReportPayload(): array
     {
         $systemInfo = [
             'system' => $this->getSystemInfoSafe(),

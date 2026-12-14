@@ -13,6 +13,9 @@ if (!defined('ABSPATH')) {
  */
 abstract class AbstractCommand implements Command
 {
+    /** Option `--exit-on` für Befehle mit Ampel (status, check). */
+    protected const EXIT_ON = ['exit-on' => ['value' => true, 'choices' => ['warning', 'error'], 'description' => 'Ampel als Exitcode: 0 grün, 1 gelb, 2 rot']];
+
     public function options(): array
     {
         return [];
@@ -41,5 +44,16 @@ abstract class AbstractCommand implements Command
     public function preflightProfile(): ?string
     {
         return null;
+    }
+
+    /** Mit `--exit-on`: 2 bei Fehlern, 1 bei Warnungen (nur `--exit-on=warning`), sonst 0. Ohne Option bleibt der Exitcode. */
+    protected static function trafficLight(\CMS\Ops\RunResult $result, Input $input, int $warnings, int $errors): \CMS\Ops\RunResult
+    {
+        $exitOn = $input->option('exit-on');
+        if ($exitOn === null) {
+            return $result;
+        }
+
+        return $result->withExitCode($errors > 0 ? 2 : ($warnings > 0 && $exitOn === 'warning' ? 1 : 0));
     }
 }

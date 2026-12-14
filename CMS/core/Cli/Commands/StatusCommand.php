@@ -1,0 +1,178 @@
+<?php
+declare(strict_types=1);
+
+namespace CMS\Cli\Commands;
+
+use CMS\Cli\AbstractCommand;
+use CMS\Cli\Input;
+use CMS\Cli\Output;
+use CMS\Database;
+use CMS\DatabaseUpdateRunner;
+use CMS\Ops\JobLock;
+use CMS\Ops\Preflight;
+use CMS\Ops\RunResult;
+use CMS\Services\AdminToolbarService;
+use CMS\Services\Backup\OffsiteBackupService;
+use CMS\Services\BackupService;
+use CMS\Services\MailQueueService;
+use CMS\Services\SettingsService;
+use CMS\Version;
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+/** `status`: Zustand der Installation auf einen Blick; Befunde als Warnungen, mit `--exit-on` als Ampel (4.3.0). */
+final class StatusCommand extends AbstractCommand
+{
+    private const CRON_STALE_SECONDS = 7200;
+    private const QUEUE_STALE_SECONDS = 3600;
+
+    /** @var list<string> */
+    private array $errors = [];
+    /** @var list<string> */
+    private array $warnings = [];
+
+    public function description(): string
+    {
+        return 'Zustand: Version, Schema, Wartung, Update-Sperre, Cron, Warteschlange, Sicherung, Speicher';
+    }
+
+    public function options(): array
+    {
+        return self::EXIT_ON;
+    }
+
+    public function execute(Input $input, Output $output): RunResult
+    {
+        $this->errors = [];
+        $this->warnings = [];
+        $data = ['version' => Version::CURRENT];
+        $data['schema'] = $this->section(fn (): array => $this->schema());
+        $data['maintenance'] = AdminToolbarService::maintenanceActive();
+        if ($data['maintenance']) {
+            $this->warnings[] = 'Der Wartungsmodus ist an.';
+        }
+        $data['update_lock'] = Preflight::updateLockUntil() > time();
+        if ($data['update_lock']) {
+            $this->errors[] = 'Ein Core-Update läuft.';
+        }
+        $data['cron'] = $this->section(fn (): array => $this->cron());
+        $data['queue'] = $this->section(fn (): array => $this->queue());
+        $data['backup'] = $this->section(fn (): array => $this->backup());
+        $data['disk_free_bytes'] = $this->disk();
+        $data['opcache_reset_pending'] = is_file(JobLock::directory() . DIRECTORY_SEPARATOR . 'opcache-reset.request');
+        $data['level'] = $this->errors !== [] ? 'error' : ($this->warnings !== [] ? 'warning' : 'ok');
+
+        $message = $this->errors === [] && $this->warnings === []
+            ? 'Alles in Ordnung.'
+            : count($this->errors) . ' Fehler, ' . count($this->warnings) . ' Warnung(en).';
+        $result = RunResult::ok($message, $data, array_merge(
+            array_map(static fn (string $text): string => 'Fehler: ' . $text, $this->errors),
+            $this->warnings
+        ));
+
+        return self::trafficLight($result, $input, count($this->warnings), count($this->errors));
+    }
+
+    /** @param \Closure(): array<string, mixed> $read */
+    private function section(\Closure $read): array
+    {
+        try {
+            return $read();
+        } catch (\Throwable $e) {
+            $this->warnings[] = 'Nicht lesbar (' . $e::class . ').';
+
+            return [];
+        }
+    }
+
+    private function schema(): array
+    {
+        $status = (new DatabaseUpdateRunner(Database::instance()))->getStatus();
+        if (!empty($status['schema_downgrade_detected'])) {
+            $this->errors[] = 'Die Datenbank hat ein neueres Schema als der Code.';
+        } elseif (!empty($status['schema_update_required'])) {
+            $this->errors[] = 'Ein Datenbank-Update steht aus.';
+        }
+
+        return [
+            'installed' => (string) $status['installed_schema_version'],
+            'target' => (string) $status['target_schema_version'],
+            'update_required' => (bool) $status['schema_update_required'],
+        ];
+    }
+
+    private function cron(): array
+    {
+        $settings = SettingsService::getInstance();
+        $lastRunAt = (int) $settings->getString('cron', 'last_run_at', '0');
+        $status = $settings->getString('cron', 'last_run_status', '');
+        $hourly = strtotime($settings->getString('cron', 'hourly_last_run', '')) ?: 0;
+        if ($status === 'failed') {
+            $this->warnings[] = 'Der letzte Cron-Lauf ist fehlgeschlagen (' . $settings->getString('cron', 'last_run_task', '') . ').';
+        }
+        if ($hourly === 0 || time() - $hourly > self::CRON_STALE_SECONDS) {
+            $this->warnings[] = 'Der stündliche Cron-Lauf ist seit über zwei Stunden nicht gelaufen.';
+        }
+
+        return [
+            'last_run_at' => $lastRunAt > 0 ? date('Y-m-d H:i:s', $lastRunAt) : '',
+            'last_run_status' => $status,
+            'hourly_last_run' => $hourly > 0 ? date('Y-m-d H:i:s', $hourly) : '',
+        ];
+    }
+
+    private function queue(): array
+    {
+        $queue = MailQueueService::getInstance();
+        $stats = $queue->getStats();
+        $health = $queue->getHealth();
+        $oldest = $health['oldest_pending_at'] !== null ? (strtotime($health['oldest_pending_at']) ?: 0) : 0;
+        if ($oldest > 0 && time() - $oldest > self::QUEUE_STALE_SECONDS) {
+            $this->warnings[] = 'Der älteste offene Eintrag der Mail-Warteschlange wartet seit über einer Stunde.';
+        }
+        if ($health['poisoned'] > 0) {
+            $this->warnings[] = $health['poisoned'] . ' Mail(s) wegen wiederholt abgebrochenem Versand endgültig fehlgeschlagen.';
+        }
+
+        return $stats + $health;
+    }
+
+    private function backup(): array
+    {
+        $overview = BackupService::getInstance()->getBackupOverview();
+        $latest = $overview['latest'];
+        if ($latest === null) {
+            $this->warnings[] = 'Es gibt keine vollständige Sicherung.';
+        } elseif (time() - $latest['timestamp'] > Preflight::BACKUP_MAX_AGE_SECONDS) {
+            $this->warnings[] = 'Die letzte Sicherung ist älter als 24 Stunden.';
+        }
+        $offsite = array_count_values(array_column(OffsiteBackupService::getInstance()->statusMap(), 'status'));
+        if (($offsite['failed'] ?? 0) > 0) {
+            $this->warnings[] = $offsite['failed'] . ' Offsite-Kopie(n) fehlgeschlagen.';
+        }
+
+        return [
+            'count' => $overview['count'],
+            'latest' => $latest['name'] ?? '',
+            'latest_at' => $latest !== null ? date('Y-m-d H:i:s', $latest['timestamp']) : '',
+            'offsite' => $offsite,
+        ];
+    }
+
+    private function disk(): ?int
+    {
+        $free = @disk_free_space(ABSPATH);
+        if (!is_float($free) && !is_int($free)) {
+            return null;
+        }
+        if ($free < Preflight::MIN_FREE_BYTES) {
+            $this->errors[] = 'Weniger als 1 GB freier Speicher.';
+        } elseif ($free < Preflight::WARN_FREE_BYTES) {
+            $this->warnings[] = 'Weniger als 2 GB freier Speicher.';
+        }
+
+        return (int) $free;
+    }
+}

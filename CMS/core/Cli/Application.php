@@ -93,7 +93,20 @@ final class Application
      */
     public static function coreCommands(): array
     {
-        return [];
+        return [
+            'status' => new Commands\StatusCommand(),
+            'check' => new Commands\CheckCommand(),
+            'diagnose' => new Commands\DiagnoseCommand(),
+            'maintenance:on' => new Commands\MaintenanceCommand(true),
+            'maintenance:off' => new Commands\MaintenanceCommand(false),
+            'cache:clear' => new Commands\CacheClearCommand(),
+            'cache:opcache-reset' => new Commands\OpcacheResetCommand(),
+            'cron:run' => new Commands\CronRunCommand(),
+            'cron:status' => new Commands\CronStatusCommand(),
+            'queue:status' => new Commands\QueueStatusCommand(),
+            'queue:run' => new Commands\QueueRunCommand(),
+            'queue:release-stale' => new Commands\QueueReleaseStaleCommand(),
+        ];
     }
 
     /** @return array<string, Command> */
