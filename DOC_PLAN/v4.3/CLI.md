@@ -142,7 +142,7 @@ Die Installation eines Core-Updates über die Konsole ist **nicht** Teil von 4.3
 | `user:unlock` | S | `--user=` | Anmeldesperre aufheben (Login-Drosselung) | W2.3 |
 | `user:mfa-reset` | Z | `--user=`, `--yes` | MFA eines Kontos zurücksetzen (Notfallzugang); Audit `severity=warning`, Mail an das Konto | W2.3 |
 
-| `community:recount` | S | `--dry-run`, `--forum=<id>` | Antworten-, Beitrags- und Reaktionszähler der Community neu berechnen; Sperre `community-recount`, `--dry-run` zeigt nur Abweichungen (D43-14) | W5.6 |
+| `community:recount` | S | `--dry-run`, `--forum=<id>` | Antworten-, Beitrags- und Reaktionszähler der Community neu berechnen; Sperre `community-recount`, `--dry-run` zeigt nur Abweichungen (D43-14) | W4.6 |
 
 Passwörter werden nie als Argument angenommen (Prozessliste, Shell-Verlauf). `--password-stdin` liest genau eine
 Zeile von STDIN; im Terminal ohne Echo mit Wiederholung. Ein leerer Wert ist ein Benutzungsfehler.

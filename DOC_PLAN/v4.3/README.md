@@ -39,7 +39,7 @@ nach [Release 4.4](../v4.4/README.md) verschoben.
 | [WORKER-PREFLIGHT.md](WORKER-PREFLIGHT.md) | Sperren, Vorprüfung, Laufergebnis, Zeitbudget, Fehlerisolierung im Cron |
 | [DATA-MODEL.md](DATA-MODEL.md) | Schema v28 (`alert_state`), Recht `manage_alerts`, Migration |
 | [SECURITY-PRIVACY.md](SECURITY-PRIVACY.md) | Bedrohungen und Maßnahmen für Konsole und Alarme, Datenschutz |
-| [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md) | Arbeitspakete W0–W4 mit Dateien, Größen, Abhängigkeiten, Risiken |
+| [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md) | Arbeitspakete W0–W5 mit Dateien, Größen, Abhängigkeiten, Risiken |
 | [TEST-PLAN.md](TEST-PLAN.md) | Testfälle je Baustein und Freigabekriterien |
 | [CARRYOVER-4.2X.md](CARRYOVER-4.2X.md) | offene 4.2.x- und Auditpunkte: Gate, durch 4.3 erledigt, unabhängig |
 | [CMS-COMPARISON.md](CMS-COMPARISON.md) | belastbarer Vergleich mit offiziellen CMS-Quellen |

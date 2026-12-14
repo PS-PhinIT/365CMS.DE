@@ -130,11 +130,11 @@ v28 enthält nur `alert_state` und das Recht `manage_alerts`.
 - **Beschluss (14.12.2026):** In 4.3.0 an `/cms-login` anbinden. Neue Einstellung „Im öffentlichen Login anzeigen“:
   **an** zeigt die Seite „Mit Firmenkonto anmelden“ wie den Microsoft-Knopf; **aus** zeigt keinen Hinweis, die
   LDAP-Anmeldung ist dann nur über den nicht verlinkten Aufruf `/cms-login?method=ldap` erreichbar. Die lokale Anmeldung
-  bleibt unverändert; Anmeldesperre, Zeitlimit und Audit gelten wie dort (W5.5).
+  bleibt unverändert; Anmeldesperre, Zeitlimit und Audit gelten wie dort (W4.5).
 
 ## D43-14 · Übernommene 4.2-Reste
 
-- **Beschluss (14.12.2026):** In 4.3.0 umgesetzt (W5), nicht als spätere Fixes:
+- **Beschluss (14.12.2026):** In 4.3.0 umgesetzt (W4), nicht als spätere Fixes:
   - PERF-410-49: WXR-Import in zeitbegrenzte Schritte (Versatz je Eintrag, Fortschritt im selben Import-Log, Oberfläche
     sendet automatisch weiter, zweiter Lauf überspringt Vorhandenes).
   - Zahlungen AP-08 INFO-1: `livemode` des Stripe-Ereignisses muss zum Modus passen; gleiche Webhook-Geheimnisse in

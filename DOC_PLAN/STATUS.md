@@ -14,7 +14,7 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 | Admin-Menü/Profile | ✅ ausgeliefert | Regressionsprüfung bei neuen Admin-Seiten |
 | Integrierte Plugins | ✅ 4.0.0-Parität hergestellt | Abweichungen nur als neue Anforderung behandeln |
 | v4.1 Bereiche 1–5 | ✅ in 4.1.0 ausgeliefert | v26 bleibt historische Schema-Basis |
-| v4.1 Bereich 6: CLI/Alerting | 🟡 für 4.3.0 spezifiziert | Entscheidungen D43-01 bis D43-10 freigeben, dann Umsetzung W1–W4 |
+| v4.1 Bereich 6: CLI/Alerting | 🟡 für 4.3.0 spezifiziert | Entscheidungen D43-01 bis D43-10 freigeben, dann Umsetzung W1–W5 |
 | Audit 4.2.0 (AP-01 bis AP-20) | ✅ alle Prüfpunkte geprüft, Befunde behoben und mit 4.2.21 ausgeliefert (13.12.2026); Gate vor 4.3.0 geschlossen | Reste mit Fremdsystem, Mensch oder Betreiberentscheidung nach [v4.3/CARRYOVER-4.2X.md](v4.3/CARRYOVER-4.2X.md) |
 | Community P1 | ✅ in 4.2.0 ausgeliefert, Schema v27; Abnahme 42X-01 bis 42X-15 abgeschlossen | Screenreader-Stichprobe (42X-04), Theme-Patch im externen Theme (42X-01) |
 | Community P2/P3 | 🟡 offen | Siehe Community-Roadmap |
@@ -33,7 +33,7 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 - [x] Entscheidungen D43-01 bis D43-06 und D43-08 bis D43-10 freigeben, dazu D43-11 bis D43-14
   ([v4.3/DECISIONS.md](v4.3/DECISIONS.md), 14.12.2026). Alles in PR #213 ist 4.3.0; ab 4.3.1 Fehlerbehebungen.
 - [ ] Übernommene 4.2-Reste in 4.3.0: WXR-Import in Schritten, LDAP-Anmeldung, Zahlungs-Hinweise, Webhook-Ziel,
-  PDF-Umbruch, `community:recount` (Welle W5).
+  PDF-Umbruch, `community:recount` (Welle W4).
 - [ ] Zentrale CLI `CMS/cli.php` mit sicher freigegebenen Unterbefehlen.
 - [ ] Echtzeit-Alerting: Webhook-Ereignis `alert.raised`, Hook `cms_alert_raised`.
 - [ ] Gemeinsame Sperren, Vorprüfung und Laufergebnisse für Konsole, Cron und Admin (Sperren und Cron umgestellt, 13.12.2026).

@@ -81,7 +81,7 @@ resolved_at IS NOT NULL`, `UPDATE … WHERE FIELD(severity, …) < ?`); alle üb
 
 Umsetzung W3.1 (`CMS/core/Services/Alerts/`): `AlertOutcome` ist ein Enum (`Delivered`, `Suppressed`, `Rejected`),
 Kanäle implementieren `AlertChannel` (`name()`, `wants()`, `deliver()`) und erhalten ein `AlertDelivery` (Art
-`raised`/`resolved`, Phase, Anzahl, unterdrückte Wiederholungen). Quelle zusätzlich `payment` (W5.3). Das Mail-Budget
+`raised`/`resolved`, Phase, Anzahl, unterdrückte Wiederholungen). Quelle zusätzlich `payment` (W4.3). Das Mail-Budget
 zählt atomar in `settings` (`alerts.mail_budget`, Wert `Y-m-d H|n` in UTC), über dem Budget `alerts.mail_budget_dropped`.
 Schlüssel und Plugin-Quellen werden mit `\z` geprüft (ein abschließender Zeilenumbruch gilt nicht).
 

@@ -1,6 +1,6 @@
 # 365CMS 4.3: Umsetzungsplan
 
-> **Stand:** 2026-12-14 | **Reihenfolge:** W0 → W1 → (W2 ∥ W3 ∥ W5) → W4 | **Status:** in Umsetzung in PR #213 (W0, W1, W2, W3.0 bis W3.4 erledigt)
+> **Stand:** 2026-12-14 | **Reihenfolge:** W0 → W1 → (W2 ∥ W3 ∥ W4) → W5 | **Status:** in Umsetzung in PR #213 (W0, W1, W2, W3.0 bis W3.4 erledigt)
 
 Alle Arbeitspakete werden in PR #213 umgesetzt, je Paket mit Code, Tests und Doku (`DOC/`), und sind zusammen
 **Version 4.3.0** (ein Changelog-Abschnitt). Erst 4.3.1 und folgende sind Fehlerbehebungen zu 4.3.0
@@ -57,28 +57,28 @@ Cron-Verhalten unverändert bis auf die nachgezogenen Sperren.
 **Gate W3:** Alarm-Fälle grün inklusive Redaktion; eine Woche Probebetrieb auf einer Testinstallation ohne
 Fehlalarm-Serie.
 
-## W5 · Übernommene 4.2-Reste ([D43-13](DECISIONS.md#d43-13--ldap-anmeldung), [D43-14](DECISIONS.md#d43-14--übernommene-42-reste))
+## W4 · Übernommene 4.2-Reste ([D43-13](DECISIONS.md#d43-13--ldap-anmeldung), [D43-14](DECISIONS.md#d43-14--übernommene-42-reste))
 
 | Paket | Inhalt | Größe | Abhängig |
 |---|---|---|---|
-| W5.1 | WXR-Import in zeitbegrenzten Schritten (PERF-410-49); Abnahme: 5600 Einträge hinter nginx ohne 504, zweiter Lauf überspringt alle | M | – |
-| W5.2 | Zahlungen: `livemode`-Prüfung und getrennte Geheimnisse (INFO-1), Erstattung nur aktuelle Periode (INFO-4), Monatsletzter (INFO-6), PDF-Umbruch (INFO-5) | M | – |
-| W5.3 | Zahlung nach Storno: Admin-Hinweis und Alarm `payment.after_cancel` (INFO-3) | S | W3.1 |
-| W5.4 | Webhook-Ziel beim Anlegen prüfen wie bei der Zustellung (INFO-2) | S | – |
-| W5.5 | LDAP-Anmeldung an `/cms-login`, Einstellung „Im öffentlichen Login anzeigen“ (aus: nur `/cms-login?method=ldap`), Anmeldesperre, Zeitlimit, Audit; Test mit OpenLDAP | M | – |
-| W5.6 | Konsolenbefehl `community:recount` mit Sperre und `--dry-run` (AP-10 INFO-3) | S | W2.0, W1.1 |
+| W4.1 | WXR-Import in zeitbegrenzten Schritten (PERF-410-49); Abnahme: 5600 Einträge hinter nginx ohne 504, zweiter Lauf überspringt alle | M | – |
+| W4.2 | Zahlungen: `livemode`-Prüfung und getrennte Geheimnisse (INFO-1), Erstattung nur aktuelle Periode (INFO-4), Monatsletzter (INFO-6), PDF-Umbruch (INFO-5) | M | – |
+| W4.3 | Zahlung nach Storno: Admin-Hinweis und Alarm `payment.after_cancel` (INFO-3) | S | W3.1 |
+| W4.4 | Webhook-Ziel beim Anlegen prüfen wie bei der Zustellung (INFO-2) | S | – |
+| W4.5 | LDAP-Anmeldung an `/cms-login`, Einstellung „Im öffentlichen Login anzeigen“ (aus: nur `/cms-login?method=ldap`), Anmeldesperre, Zeitlimit, Audit; Test mit OpenLDAP | M | – |
+| W4.6 | Konsolenbefehl `community:recount` mit Sperre und `--dry-run` (AP-10 INFO-3) | S | W2.0, W1.1 |
 
-**Gate W5:** je Paket die Abnahme aus der Spalte Inhalt; LDAP mit echtem OpenLDAP, Zahlungen mit Anbieter-Attrappe.
+**Gate W4:** je Paket die Abnahme aus der Spalte Inhalt; LDAP mit echtem OpenLDAP, Zahlungen mit Anbieter-Attrappe.
 
-## W4 · Abnahme und Release
+## W5 · Abnahme und Release
 
 | Paket | Inhalt |
 |---|---|
-| W4.1 | Gate-Punkte aus [CARRYOVER-4.2X.md](CARRYOVER-4.2X.md) geschlossen oder angenommen |
-| W4.2 | Laufzeitprüfung auf MariaDB und MySQL 8.0: Upgrade v27 → v28, Konsole Ende-zu-Ende, Alarme mit echtem SMTP-Testserver und Webhook-Empfänger |
-| W4.3 | Doku: `DOC/core/CLI.md` (neu), `DOC/admin/system-settings/MONITORING.md` (Abschnitt Alarme statt E-Mail-Benachrichtigungen), `DOC/core/SERVICES.md`, `DOC/core/HOOKS-REFERENCE.md`, `DOC/core/DATABASE-SCHEMA.md`, `DOC/plugins/PLUGIN-DEVELOPMENT.md` (Befehle und Alarme aus Plugins), `DOC/INSTALLATION.md` (Crontab, nginx), `DOC/FILELIST.md`, `DOC/CMSFILESTRUCTUR.md` |
-| W4.4 | Version 4.3.0 (unsigniert, D43-12), Schema v28 in `Version`, `SchemaManager`, `MigrationManager`, Manifeste; Changelog-Abschnitt 4.3.0 mit Datum des Merges; Releasepaket prüft `.htaccess`-Regel für `cli.php` |
-| W4.5 | Planungsstand: [../STATUS.md](../STATUS.md) und dieser Ordner auf „ausgeliefert“ |
+| W5.1 | Gate-Punkte aus [CARRYOVER-4.2X.md](CARRYOVER-4.2X.md) geschlossen oder angenommen |
+| W5.2 | Laufzeitprüfung auf MariaDB und MySQL 8.0: Upgrade v27 → v28, Konsole Ende-zu-Ende, Alarme mit echtem SMTP-Testserver und Webhook-Empfänger |
+| W5.3 | Doku: `DOC/core/CLI.md` (neu), `DOC/admin/system-settings/MONITORING.md` (Abschnitt Alarme statt E-Mail-Benachrichtigungen), `DOC/core/SERVICES.md`, `DOC/core/HOOKS-REFERENCE.md`, `DOC/core/DATABASE-SCHEMA.md`, `DOC/plugins/PLUGIN-DEVELOPMENT.md` (Befehle und Alarme aus Plugins), `DOC/INSTALLATION.md` (Crontab, nginx), `DOC/FILELIST.md`, `DOC/CMSFILESTRUCTUR.md` |
+| W5.4 | Version 4.3.0 (unsigniert, D43-12), Schema v28 in `Version`, `SchemaManager`, `MigrationManager`, Manifeste; Changelog-Abschnitt 4.3.0 mit Datum des Merges; Releasepaket prüft `.htaccess`-Regel für `cli.php` |
+| W5.5 | Planungsstand: [../STATUS.md](../STATUS.md) und dieser Ordner auf „ausgeliefert“ |
 
 ## Abschätzung
 
@@ -87,10 +87,10 @@ Fehlalarm-Serie.
 | W1 | 5 | ca. 10 Tage |
 | W2 | 5 (+ W2.4) | ca. 12 Tage (+3) |
 | W3 | 7 | ca. 15 Tage |
-| W4 | 5 | ca. 6 Tage, ohne Gate-Punkte der 4.2.x-Linie |
-| W5 | 6 | ca. 10 Tage |
+| W4 | 6 | ca. 10 Tage |
+| W5 | 5 | ca. 6 Tage, ohne Gate-Punkte der 4.2.x-Linie |
 
-W2, W3 und W5 können nach W1 parallel laufen; W3.6 und W5.6 warten auf W2.0, W5.3 auf W3.1.
+W2, W3 und W4 können nach W1 parallel laufen; W3.6 und W4.6 warten auf W2.0, W4.3 auf W3.1.
 
 ## Risiken
 
