@@ -49,6 +49,8 @@ final class AlertService
     public const HOOK_RAISED = 'cms_alert_raised';
     public const HOOK_RESOLVED = 'cms_alert_resolved';
     public const ADMIN_NOTICE_CHANNEL = 'admin_notice';
+    /** Schlüssel des Testalarms (*Monitoring → Alarme*, `alerts:test`). */
+    public const TEST_KEY = 'system.test';
 
     /**
      * Schlüssel der Prüfer, die in den ersten 24 h nach dem Upgrade auf v28 nur als Admin-Hinweis zugestellt werden
@@ -263,20 +265,96 @@ final class AlertService
         } catch (\Throwable) {
             return [];
         }
-        $alerts = [];
-        foreach ($rows as $row) {
-            $entry = (array) $row;
-            $context = json_decode((string) ($entry['context_json'] ?? ''), true);
-            $entry['context'] = is_array($context) ? $context : [];
-            unset($entry['context_json']);
-            foreach (['occurrences', 'suppressed_count'] as $int) {
-                $entry[$int] = (int) $entry[$int];
-            }
-            $entry['acknowledged_by'] = $entry['acknowledged_by'] !== null ? (int) $entry['acknowledged_by'] : null;
-            $alerts[] = $entry;
+
+        return array_map(self::rowToArray(...), $rows);
+    }
+
+    /**
+     * Alarme für die Übersicht und den Admin-Hinweis: offene sowie entwarnte `error`/`critical`, die noch niemand
+     * bestätigt hat. Offene zuerst, dann nach Schwere und letzter Auslösung.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function pendingAlerts(int $limit = 100): array
+    {
+        try {
+            $rows = $this->db->get_results(
+                "SELECT * FROM {$this->table}
+                 WHERE resolved_at IS NULL OR (acknowledged_at IS NULL AND severity IN ('error', 'critical'))
+                 ORDER BY resolved_at IS NULL DESC, FIELD(severity, 'info', 'warning', 'error', 'critical') DESC, last_raised_at DESC, alert_key ASC
+                 LIMIT " . max(1, min(500, $limit))
+            );
+        } catch (\Throwable) {
+            return [];
         }
 
-        return $alerts;
+        return array_map(self::rowToArray(...), $rows);
+    }
+
+    /**
+     * Zustand eines Schlüssels (wie in {@see openAlerts()}) oder null.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function state(string $key): ?array
+    {
+        if (!self::validKey($key)) {
+            return null;
+        }
+        try {
+            $row = $this->db->get_row("SELECT * FROM {$this->table} WHERE alert_key = ?", [$key]);
+        } catch (\Throwable) {
+            return null;
+        }
+
+        return $row !== null ? self::rowToArray($row) : null;
+    }
+
+    /**
+     * Testalarm `system.test` in der gewählten Schwere: beginnt immer eine neue Phase (die alte Zeile wird gelöscht,
+     * sonst hielte der Cooldown eine Wiederholung zurück), wird zugestellt und sofort entwarnt. `$origin`: `admin`
+     * oder `cli`.
+     */
+    public function sendTest(string $severity, string $origin): AlertOutcome
+    {
+        if (!in_array($severity, self::SEVERITIES, true) || !in_array($origin, ['admin', 'cli'], true)) {
+            return AlertOutcome::Rejected;
+        }
+        try {
+            $this->db->execute("DELETE FROM {$this->table} WHERE alert_key = ?", [self::TEST_KEY]);
+        } catch (\Throwable $e) {
+            $this->log('error', 'Testalarm fehlgeschlagen ({exception}).', ['exception' => $e::class]);
+
+            return AlertOutcome::Rejected;
+        }
+        $outcome = $this->raise(new Alert(
+            self::TEST_KEY,
+            'system',
+            $severity,
+            'Testalarm',
+            $origin === 'cli'
+                ? 'Testalarm von der Konsole (php cli.php alerts:test). Kommt diese Nachricht an, funktioniert der Kanal; der Alarm wird sofort entwarnt.'
+                : 'Testalarm aus Monitoring → Alarme. Kommt diese Nachricht an, funktioniert der Kanal; der Alarm wird sofort entwarnt.',
+            ['origin' => $origin]
+        ));
+        $this->resolve(self::TEST_KEY, 'Testalarm beendet.');
+
+        return $outcome;
+    }
+
+    /** @return array<string, mixed> */
+    private static function rowToArray(object $row): array
+    {
+        $entry = (array) $row;
+        $context = json_decode((string) ($entry['context_json'] ?? ''), true);
+        $entry['context'] = is_array($context) ? $context : [];
+        unset($entry['context_json']);
+        foreach (['occurrences', 'suppressed_count'] as $int) {
+            $entry[$int] = (int) $entry[$int];
+        }
+        $entry['acknowledged_by'] = $entry['acknowledged_by'] !== null ? (int) $entry['acknowledged_by'] : null;
+
+        return $entry;
     }
 
     /**

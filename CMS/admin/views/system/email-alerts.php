@@ -19,9 +19,9 @@ $securityLastSent = is_array($securityAlerts['last_sent'] ?? null) ? $securityAl
 	<div class="container-xl">
 		<div class="row g-2 align-items-center">
 			<div class="col">
-				<div class="page-pretitle">Diagnose</div>
-				<h2 class="page-title">E-Mail-Benachrichtigungen</h2>
-				<div class="text-secondary mt-1">Konfiguriert Empfängeradresse, Monitoring-Schwellenwerte und Security-Alarmierung über die zentrale Mail-Pipeline.</div>
+				<div class="page-pretitle">Monitoring</div>
+				<h2 class="page-title">Alarme</h2>
+				<div class="text-secondary mt-1">Offene Alarme bestätigen, Alarm-Einstellungen festlegen und einen Testalarm auslösen; dazu Empfänger, Monitoring-Schwellen und Security-Alarmierung.</div>
 			</div>
 		</div>
 	</div>
@@ -33,10 +33,175 @@ $securityLastSent = is_array($securityAlerts['last_sent'] ?? null) ? $securityAl
 
 		<?php require __DIR__ . '/subnav.php'; ?>
 
+		<?php
+		$alertOverview = is_array($data['alerts'] ?? null) ? $data['alerts'] : [];
+		$alertRows = is_array($alertOverview['alerts'] ?? null) ? $alertOverview['alerts'] : [];
+		$alertSettings = is_array($alertOverview['settings'] ?? null) ? $alertOverview['settings'] : [];
+		$alertLabels = is_array($alertOverview['severity_labels'] ?? null) ? $alertOverview['severity_labels'] : [];
+		$alertCanManage = !empty($alertOverview['can_manage']);
+		$alertAvailable = !empty($alertOverview['available']);
+		$alertBadges = ['critical' => 'bg-red text-red-fg', 'error' => 'bg-red-lt text-red', 'warning' => 'bg-yellow-lt text-yellow', 'info' => 'bg-azure-lt text-azure'];
+		$alertEsc = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+		?>
+		<div class="row row-cards mb-4">
+			<div class="col-12">
+				<div class="card">
+					<div class="card-header">
+						<h3 class="card-title">Offene Alarme</h3>
+						<div class="card-actions text-secondary small">Zeiten in UTC</div>
+					</div>
+					<div class="card-body">
+						<?php if (!$alertAvailable): ?>
+							<div class="alert alert-info mb-0">Alarme sind nach dem Datenbank-Update auf Schema v28 verfügbar (<em>System → Updates</em> oder <code>php cli.php schema:update</code>).</div>
+						<?php else: ?>
+							<?php if (!empty($alertOverview['quiet_until'])): ?>
+								<div class="alert alert-info">Schonfrist nach dem Upgrade bis <?php echo $alertEsc($alertOverview['quiet_until']); ?>: Zustände wie ein stehender Cron oder eine alte Sicherung erscheinen bis dahin nur hier und als Admin-Hinweis, nicht per Mail oder Webhook.</div>
+							<?php endif; ?>
+							<?php if ($alertRows === []): ?>
+								<div class="text-secondary">Keine offenen oder unbestätigten Alarme.</div>
+							<?php else: ?>
+								<div class="table-responsive">
+									<table class="table table-vcenter card-table">
+										<thead>
+											<tr>
+												<th>Schwere</th>
+												<th>Alarm</th>
+												<th>Seit</th>
+												<th>Zuletzt</th>
+												<th class="text-end">Anzahl</th>
+												<th>Stand</th>
+												<th></th>
+											</tr>
+										</thead>
+										<tbody>
+										<?php foreach ($alertRows as $row): ?>
+											<?php
+											$severity = (string) ($row['severity'] ?? 'warning');
+											$resolved = !empty($row['resolved_at']);
+											$acknowledged = !empty($row['acknowledged_at']);
+											?>
+											<tr>
+												<td><span class="badge <?php echo $alertEsc($alertBadges[$severity] ?? 'bg-secondary-lt'); ?>"><?php echo $alertEsc($alertLabels[$severity] ?? $severity); ?></span></td>
+												<td>
+													<div class="fw-semibold"><?php echo $alertEsc($row['title'] ?? ''); ?></div>
+													<div class="text-secondary small"><code><?php echo $alertEsc($row['alert_key'] ?? ''); ?></code> · <?php echo $alertEsc($row['source'] ?? ''); ?></div>
+													<div class="small mt-1"><?php echo $alertEsc($row['message'] ?? ''); ?></div>
+												</td>
+												<td class="text-nowrap small"><?php echo $alertEsc($row['first_raised_at'] ?? ''); ?></td>
+												<td class="text-nowrap small"><?php echo $alertEsc($row['last_raised_at'] ?? ''); ?></td>
+												<td class="text-end"><?php echo (int) ($row['occurrences'] ?? 0); ?><?php if ((int) ($row['suppressed_count'] ?? 0) > 0): ?><div class="text-secondary small"><?php echo (int) $row['suppressed_count']; ?> unterdrückt</div><?php endif; ?></td>
+												<td class="small">
+													<?php echo $resolved ? 'entwarnt ' . $alertEsc($row['resolved_at']) : 'offen'; ?>
+													<?php if ($acknowledged): ?><div class="text-secondary">bestätigt <?php echo $alertEsc($row['acknowledged_at']); ?></div><?php endif; ?>
+												</td>
+												<td class="text-end">
+													<?php if ($alertCanManage && !$acknowledged): ?>
+														<form method="post" class="d-inline">
+															<input type="hidden" name="csrf_token" value="<?php echo $alertEsc($csrfToken ?? ''); ?>">
+															<input type="hidden" name="action" value="acknowledge_alert">
+															<input type="hidden" name="alert_key" value="<?php echo $alertEsc($row['alert_key'] ?? ''); ?>">
+															<button type="submit" class="btn btn-sm btn-outline-secondary">Bestätigen</button>
+														</form>
+													<?php endif; ?>
+												</td>
+											</tr>
+										<?php endforeach; ?>
+										</tbody>
+									</table>
+								</div>
+							<?php endif; ?>
+						<?php endif; ?>
+					</div>
+				</div>
+			</div>
+
+			<div class="col-12 col-xl-8">
+				<div class="card h-100">
+					<div class="card-header"><h3 class="card-title">Alarm-Einstellungen</h3></div>
+					<div class="card-body">
+						<div class="text-secondary small mb-4">Gilt für alle Alarme. Empfänger und Mail-Schalter stehen unten bei der E-Mail-Konfiguration.<?php if (!$alertCanManage): ?> Ändern erfordert das Recht <code>manage_alerts</code>.<?php endif; ?></div>
+						<form method="post">
+							<input type="hidden" name="csrf_token" value="<?php echo $alertEsc($csrfToken ?? ''); ?>">
+							<input type="hidden" name="action" value="save_alert_settings">
+							<fieldset<?php echo $alertCanManage ? '' : ' disabled'; ?>>
+								<div class="row">
+									<?php foreach (['mail' => 'Mail ab', 'webhook' => 'Webhook ab'] as $channel => $label): ?>
+										<?php $option = 'alerts.' . $channel . '_min_severity'; ?>
+										<div class="col-md-6 mb-3">
+											<label for="fld-alerts_<?php echo $channel; ?>_min_severity" class="form-label"><?php echo $label; ?></label>
+											<select id="fld-alerts_<?php echo $channel; ?>_min_severity" class="form-select" name="alerts_<?php echo $channel; ?>_min_severity">
+												<?php foreach ($alertLabels as $severity => $severityLabel): ?>
+													<option value="<?php echo $alertEsc($severity); ?>"<?php echo ($alertSettings[$option] ?? 'warning') === $severity ? ' selected' : ''; ?>><?php echo $alertEsc($severityLabel); ?></option>
+												<?php endforeach; ?>
+											</select>
+										</div>
+									<?php endforeach; ?>
+								</div>
+								<div class="form-label">Cooldown je Schwere (Minuten, 5 bis 10 080)</div>
+								<div class="row">
+									<?php foreach (['critical', 'error', 'warning', 'info'] as $severity): ?>
+										<?php $field = 'alerts_cooldown_minutes_' . $severity; ?>
+										<div class="col-6 col-md-3 mb-3">
+											<label for="fld-<?php echo $field; ?>" class="form-label small text-secondary"><?php echo $alertEsc($alertLabels[$severity] ?? $severity); ?></label>
+											<input id="fld-<?php echo $field; ?>" class="form-control" type="number" min="5" max="10080" name="<?php echo $field; ?>" value="<?php echo $alertEsc($alertSettings['alerts.cooldown_minutes.' . $severity] ?? ''); ?>">
+										</div>
+									<?php endforeach; ?>
+								</div>
+								<div class="row">
+									<div class="col-md-4 mb-3">
+										<label for="fld-alerts_max_mails_per_hour" class="form-label">Höchstens Mails je Stunde</label>
+										<input id="fld-alerts_max_mails_per_hour" class="form-control" type="number" min="1" max="500" name="alerts_max_mails_per_hour" value="<?php echo $alertEsc($alertSettings['alerts.max_mails_per_hour'] ?? ''); ?>">
+									</div>
+									<div class="col-md-4 mb-3">
+										<label for="fld-alerts_backup_max_age_hours" class="form-label">Sicherung höchstens alt (Std.)</label>
+										<input id="fld-alerts_backup_max_age_hours" class="form-control" type="number" min="1" max="720" name="alerts_backup_max_age_hours" value="<?php echo $alertEsc($alertSettings['alerts.backup_max_age_hours'] ?? ''); ?>">
+									</div>
+									<div class="col-md-4 mb-3">
+										<label for="fld-alerts_mail_queue_max_age_minutes" class="form-label">Mail wartet höchstens (Min.)</label>
+										<input id="fld-alerts_mail_queue_max_age_minutes" class="form-control" type="number" min="5" max="1440" name="alerts_mail_queue_max_age_minutes" value="<?php echo $alertEsc($alertSettings['alerts.mail_queue_max_age_minutes'] ?? ''); ?>">
+									</div>
+								</div>
+								<label class="form-check form-switch mb-4">
+									<input class="form-check-input" type="checkbox" name="alerts_send_resolved" value="1"<?php echo ($alertSettings['alerts.send_resolved'] ?? '1') === '1' ? ' checked' : ''; ?>>
+									<span class="form-check-label">Entwarnung per Mail nach Fehlern und kritischen Alarmen</span>
+								</label>
+								<button type="submit" class="btn btn-primary">Alarm-Einstellungen speichern</button>
+							</fieldset>
+						</form>
+					</div>
+				</div>
+			</div>
+
+			<div class="col-12 col-xl-4">
+				<div class="card h-100">
+					<div class="card-header"><h3 class="card-title">Testalarm</h3></div>
+					<div class="card-body">
+						<p class="text-secondary small">Löst den Alarm <code>system.test</code> aus und entwarnt ihn sofort. Er läuft über alle Kanäle wie ein echter Alarm, mit Mindestschwere und Mail-Budget; bei Fehler und Kritisch folgt eine Entwarnungsmail, der Admin-Hinweis bleibt bis zur Bestätigung.</p>
+						<form method="post" class="d-flex flex-column gap-3">
+							<input type="hidden" name="csrf_token" value="<?php echo $alertEsc($csrfToken ?? ''); ?>">
+							<input type="hidden" name="action" value="send_test_alert">
+							<fieldset class="d-flex flex-column gap-3"<?php echo $alertCanManage && $alertAvailable ? '' : ' disabled'; ?>>
+								<div>
+									<label for="fld-test_severity" class="form-label">Schwere</label>
+									<select id="fld-test_severity" class="form-select" name="test_severity">
+										<?php foreach ($alertLabels as $severity => $severityLabel): ?>
+											<option value="<?php echo $alertEsc($severity); ?>"<?php echo $severity === 'warning' ? ' selected' : ''; ?>><?php echo $alertEsc($severityLabel); ?></option>
+										<?php endforeach; ?>
+									</select>
+								</div>
+								<div class="text-secondary small">Empfänger der Mail: <?php echo (int) ($alertOverview['recipients'] ?? 0); ?> gültige Adresse(n) aus „Empfänger-E-Mail“.</div>
+								<button type="submit" class="btn btn-outline-primary">Testalarm auslösen</button>
+							</fieldset>
+						</form>
+					</div>
+				</div>
+			</div>
+		</div>
+
 		<div class="row row-cards">
 			<div class="col-12 col-xl-8">
 				<div class="card h-100">
-					<div class="card-header"><h3 class="card-title">Alert-Konfiguration</h3></div>
+					<div class="card-header"><h3 class="card-title">E-Mail und Schwellen</h3></div>
 					<div class="card-body">
 						<div class="text-secondary small mb-4">Monitoring- und Security-Mails verwenden dieselbe Zieladresse und dieselbe bestehende Queue-/Mail-Infrastruktur. Die Auslösung bleibt read-only über den stündlichen Cron-Pfad; es werden keine Tokens in URLs eingebaut.</div>
 						<form method="post">
@@ -45,14 +210,15 @@ $securityLastSent = is_array($securityAlerts['last_sent'] ?? null) ? $securityAl
 
 							<label class="form-check form-switch mb-4">
 								<input class="form-check-input" type="checkbox" name="monitor_email_notifications_enabled" value="1" <?php echo ($settings['monitor_email_notifications_enabled'] ?? '0') === '1' ? 'checked' : ''; ?>>
-								<span class="form-check-label">E-Mail-Benachrichtigungen aktivieren</span>
+								<span class="form-check-label">Alarm-Mails aktivieren (Betrieb; Sicherheit über den eigenen Schalter unten)</span>
 							</label>
 
 							<div class="row">
 								<div class="col-md-6">
 									<div class="mb-3">
 										<label for="fld-monitor_alert_email" class="form-label">Empfänger-E-Mail</label>
-										<input id="fld-monitor_alert_email" class="form-control" type="email" name="monitor_alert_email" value="<?php echo htmlspecialchars((string)($settings['monitor_alert_email'] ?? '')); ?>">
+										<div class="form-hint mb-2">Bis zu fünf Adressen, durch Komma getrennt.</div>
+										<input id="fld-monitor_alert_email" class="form-control" type="email" multiple name="monitor_alert_email" value="<?php echo htmlspecialchars((string)($settings['monitor_alert_email'] ?? '')); ?>">
 									</div>
 								</div>
 								<div class="col-md-3">
@@ -151,7 +317,7 @@ $securityLastSent = is_array($securityAlerts['last_sent'] ?? null) ? $securityAl
 
 							<div>
 								<label for="fld-test_email_recipient" class="form-label">Test-E-Mail an</label>
-								<input id="fld-test_email_recipient" class="form-control" type="email" name="test_email_recipient" value="<?php echo htmlspecialchars((string)($settings['monitor_alert_email'] ?? '')); ?>" placeholder="monitoring@example.com">
+								<input id="fld-test_email_recipient" class="form-control" type="email" name="test_email_recipient" value="<?php echo htmlspecialchars((string)(preg_split('/[\s,;]+/', (string)($settings['monitor_alert_email'] ?? ''), -1, PREG_SPLIT_NO_EMPTY)[0] ?? '')); ?>" placeholder="monitoring@example.com">
 							</div>
 
 							<button type="submit" class="btn btn-outline-primary">Test-E-Mail senden</button>

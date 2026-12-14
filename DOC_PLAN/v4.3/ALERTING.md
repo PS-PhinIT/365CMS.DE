@@ -231,6 +231,14 @@ Route bleibt, ein Abschnitt „Offene Alarme“ kommt hinzu.
 Berechtigung: Ansehen mit `manage_system`, Ändern und Bestätigen mit `manage_alerts` (neu, Standard nur Rolle
 `admin`; [D43-05](DECISIONS.md#d43-05--alarmkanäle-und-berechtigung)).
 
+Umsetzung W3.5: Die Logik liegt in `Alerts\AlertAdmin`, das Admin-Modul ruft sie nur auf. Ansehen ist abweichend an
+den Zugang aller Monitoring-Seiten gebunden (Admin mit `manage_settings`); einen eigenen Zugang mit `manage_system` nur
+für diese Seite gibt es nicht. Ändern, Bestätigen und Testalarm verlangen zusätzlich `manage_alerts`, geprüft an der
+Aktion und noch einmal in `AlertAdmin`; ohne das Recht sind die Formulare gesperrt. Die Liste zeigt dieselben Alarme
+wie der Admin-Hinweis (offene und unbestätigte entwarnte `error`/`critical`). Der Testalarm `system.test` löscht vor
+dem Auslösen seine alte Zeile, damit jeder Test eine neue Phase beginnt und nicht im Cooldown zurückgehalten wird.
+`monitor_alert_email` wird beim Speichern geprüft (höchstens fünf gültige Adressen); die Test-E-Mail geht an die erste.
+
 ## Aufbewahrung
 
 Entwarnte Alarme werden nach 90 Tagen aus `alert_state` gelöscht (neue Regel `alert_state` im

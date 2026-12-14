@@ -86,7 +86,7 @@ Der Schritt überschreibt nie eine vorhandene Zeile: Ein ausdrücklich entzogene
 
 ### Alarm-Recht `manage_alerts` (seit 4.3.0)
 
-`manage_alerts` erlaubt, die Alarme unter *Monitoring → Alarme* zu ändern und zu bestätigen; ansehen bleibt bei `manage_system`. Den einmaligen Schritt `capabilities_v28` führt das Datenbank-Update auf Schema v28 aus. Er trägt das Recht nur für `admin` ein und überschreibt keine vorhandene Zeile. Andere Rollen erhalten es nur ausdrücklich in der Matrix. Über die Registrierung ist es nie vergebbar (`UserService::REGISTRATION_BLOCKED_CAPABILITIES`).
+`manage_alerts` erlaubt auf der Seite *Monitoring → Alarme* (`/admin/monitor-email-alerts`), die Alarm-Einstellungen zu ändern, Alarme zu bestätigen und einen Testalarm auszulösen; zusätzlich zum Zugang der Monitoring-Seiten (Admin mit `manage_settings`), der auch zum Ansehen genügt. Ohne das Recht sind diese Formulare gesperrt. Den einmaligen Schritt `capabilities_v28` führt das Datenbank-Update auf Schema v28 aus. Er trägt das Recht nur für `admin` ein und überschreibt keine vorhandene Zeile. Andere Rollen erhalten es nur ausdrücklich in der Matrix. Über die Registrierung ist es nie vergebbar (`UserService::REGISTRATION_BLOCKED_CAPABILITIES`).
 
 ### Auflösung zur Laufzeit
 

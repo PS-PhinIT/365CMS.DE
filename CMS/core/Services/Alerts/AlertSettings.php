@@ -46,6 +46,17 @@ final class AlertSettings
     ];
 
     /** @var array<string, string>|null */
+    /** Einstellungen der Seite *Monitoring → Alarme* mit Grenzen (Minimum, Maximum) bzw. erlaubten Werten. */
+    public const FORM_LIMITS = [
+        'alerts.cooldown_minutes.critical' => [5, 10080],
+        'alerts.cooldown_minutes.error' => [5, 10080],
+        'alerts.cooldown_minutes.warning' => [5, 10080],
+        'alerts.cooldown_minutes.info' => [5, 10080],
+        'alerts.max_mails_per_hour' => [1, 500],
+        'alerts.backup_max_age_hours' => [1, 720],
+        'alerts.mail_queue_max_age_minutes' => [5, 1440],
+    ];
+
     private ?array $values = null;
 
     /** @param array<string, string>|null $values feste Werte (Tests); null = aus `settings` lesen */
@@ -108,6 +119,98 @@ final class AlertSettings
         $at = strtotime($marker . ' UTC');
 
         return $at === false ? null : $at + self::QUIET_SECONDS_AFTER_UPGRADE;
+    }
+
+    /**
+     * Wirksame Werte für das Formular (Option → Wert).
+     *
+     * @return array<string, string>
+     */
+    public function formValues(): array
+    {
+        return [
+            'alerts.mail_min_severity' => $this->minSeverity('mail'),
+            'alerts.webhook_min_severity' => $this->minSeverity('webhook'),
+            'alerts.cooldown_minutes.critical' => (string) $this->cooldownMinutes('critical'),
+            'alerts.cooldown_minutes.error' => (string) $this->cooldownMinutes('error'),
+            'alerts.cooldown_minutes.warning' => (string) $this->cooldownMinutes('warning'),
+            'alerts.cooldown_minutes.info' => (string) $this->cooldownMinutes('info'),
+            'alerts.max_mails_per_hour' => (string) $this->maxMailsPerHour(),
+            'alerts.send_resolved' => $this->sendResolved() ? '1' : '0',
+            'alerts.backup_max_age_hours' => (string) $this->backupMaxAgeHours(),
+            'alerts.mail_queue_max_age_minutes' => (string) $this->mailQueueMaxAgeMinutes(),
+        ];
+    }
+
+    /**
+     * Formulareingaben → zu speichernde Werte; Zahlen werden in ihre Grenzen gesetzt, fehlende auf den Standard.
+     * Feldnamen mit `_` statt `.` (PHP wandelt Punkte in POST-Namen um).
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, string>
+     */
+    public static function sanitize(array $input): array
+    {
+        $defaults = (new self(null, []))->formValues();
+        $field = static fn (string $option): mixed => $input[str_replace('.', '_', $option)] ?? null;
+        $values = [];
+        foreach (['alerts.mail_min_severity', 'alerts.webhook_min_severity'] as $option) {
+            $value = $field($option);
+            $values[$option] = is_string($value) && in_array($value, AlertService::SEVERITIES, true) ? $value : self::DEFAULT_MIN_SEVERITY;
+        }
+        foreach (self::FORM_LIMITS as $option => [$min, $max]) {
+            $value = $field($option);
+            $values[$option] = (string) self::clampInt(is_scalar($value) ? (string) $value : '', (int) $defaults[$option], $min, $max);
+        }
+        $values['alerts.send_resolved'] = !empty($field('alerts.send_resolved')) ? '1' : '0';
+        ksort($values);
+
+        return $values;
+    }
+
+    /**
+     * Eingabe für `monitor_alert_email` → Adressen mit „, “ getrennt, oder null bei mehr als
+     * {@see Channels\MailChannel::MAX_RECIPIENTS} oder einer ungültigen Adresse. Leer bleibt leer.
+     */
+    public static function normalizeRecipients(string $input): ?string
+    {
+        $addresses = preg_split('/[\s,;]+/', trim($input), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        if (count($addresses) > Channels\MailChannel::MAX_RECIPIENTS) {
+            return null;
+        }
+        foreach ($addresses as $address) {
+            if (filter_var($address, FILTER_VALIDATE_EMAIL) === false) {
+                return null;
+            }
+        }
+
+        return implode(', ', $addresses);
+    }
+
+    /**
+     * Speichert Werte aus {@see sanitize()}; true bei Erfolg.
+     *
+     * @param array<string, string> $values
+     */
+    public function save(array $values): bool
+    {
+        if ($this->db === null) {
+            return false;
+        }
+        try {
+            foreach ($values as $option => $value) {
+                $this->db->execute(
+                    "INSERT INTO {$this->db->getPrefix()}settings (option_name, option_value, autoload) VALUES (?, ?, 0)
+                     ON DUPLICATE KEY UPDATE option_value = VALUES(option_value)",
+                    [$option, $value]
+                );
+            }
+        } catch (\Throwable) {
+            return false;
+        }
+        $this->values = null;
+
+        return true;
     }
 
     /** @return array<string, string> */

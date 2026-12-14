@@ -1,0 +1,168 @@
+<?php
+declare(strict_types=1);
+
+namespace CMS\Services\Alerts;
+
+use CMS\Auth;
+use CMS\AuditLogger;
+use CMS\Database;
+use CMS\Services\Alerts\Channels\MailChannel;
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+/**
+ * Logik der Seite *Monitoring → Alarme* (`/admin/monitor-email-alerts`, seit 4.3.0): Übersicht der offenen und
+ * unbestätigten Alarme, Alarm-Einstellungen, Bestätigen und Testalarm. Ändern, Bestätigen und Testalarm verlangen
+ * `manage_alerts`; das Ansehen regelt die Seite.
+ */
+final class AlertAdmin
+{
+    public const CAPABILITY = 'manage_alerts';
+    public const LIST_LIMIT = 100;
+    public const SEVERITY_LABELS = ['info' => 'Hinweis', 'warning' => 'Warnung', 'error' => 'Fehler', 'critical' => 'Kritisch'];
+
+    /**
+     * @param \Closure(): bool $canManage
+     * @param \Closure(): ?int $userId
+     * @param (\Closure(string, string, array<string, mixed>, string): void)|null $audit Aktion, Text, Metadaten, Schwere
+     */
+    public function __construct(
+        private readonly AlertService $alerts,
+        private readonly AlertSettings $settings,
+        private readonly \Closure $canManage,
+        private readonly \Closure $userId,
+        private readonly \Closure $clock,
+        private readonly ?\Closure $audit = null,
+    ) {
+    }
+
+    public static function create(): self
+    {
+        $db = Database::instance();
+
+        return new self(
+            AlertService::instance(),
+            new AlertSettings($db),
+            static fn (): bool => Auth::instance()->hasCapability(self::CAPABILITY),
+            static function (): ?int {
+                $user = Auth::getCurrentUser();
+                $id = is_object($user) ? (int) ($user->id ?? 0) : 0;
+
+                return $id > 0 ? $id : null;
+            },
+            static fn (): int => time(),
+        );
+    }
+
+    /** @return array<string, mixed> */
+    public function overview(): array
+    {
+        $available = $this->alerts->available();
+        $quietUntil = $this->settings->quietUntil();
+
+        return [
+            'available' => $available,
+            'can_manage' => ($this->canManage)(),
+            'alerts' => $available ? $this->alerts->pendingAlerts(self::LIST_LIMIT) : [],
+            'settings' => $this->settings->formValues(),
+            'quiet_until' => $quietUntil !== null && ($this->clock)() < $quietUntil ? gmdate('Y-m-d H:i', $quietUntil) . ' UTC' : null,
+            'recipients' => count(MailChannel::recipients($this->settings)),
+            'severity_labels' => self::SEVERITY_LABELS,
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $post
+     * @return array{success: bool, message?: string, error?: string}
+     */
+    public function saveSettings(array $post): array
+    {
+        if (!($this->canManage)()) {
+            return self::denied();
+        }
+        $values = AlertSettings::sanitize($post);
+        if (!$this->settings->save($values)) {
+            return ['success' => false, 'error' => 'Alarm-Einstellungen konnten nicht gespeichert werden. Bitte Logs prüfen.'];
+        }
+        $this->audit('alerts.settings_saved', 'Alarm-Einstellungen gespeichert', $values, 'warning');
+
+        return ['success' => true, 'message' => 'Alarm-Einstellungen gespeichert.'];
+    }
+
+    /**
+     * @param array<string, mixed> $post
+     * @return array{success: bool, message?: string, error?: string}
+     */
+    public function acknowledge(array $post): array
+    {
+        if (!($this->canManage)()) {
+            return self::denied();
+        }
+        $key = is_string($post['alert_key'] ?? null) ? $post['alert_key'] : '';
+        if (!AlertService::validKey($key)) {
+            return ['success' => false, 'error' => 'Unbekannter Alarm.'];
+        }
+        if (!$this->alerts->acknowledge($key, ($this->userId)())) {
+            return ['success' => false, 'error' => 'Der Alarm ist schon bestätigt oder nicht mehr offen.'];
+        }
+
+        return ['success' => true, 'message' => 'Alarm bestätigt: ' . $key . '.'];
+    }
+
+    /**
+     * @param array<string, mixed> $post
+     * @return array{success: bool, message?: string, error?: string}
+     */
+    public function sendTest(array $post): array
+    {
+        if (!($this->canManage)()) {
+            return self::denied();
+        }
+        $severity = is_string($post['test_severity'] ?? null) ? $post['test_severity'] : '';
+        if (!in_array($severity, AlertService::SEVERITIES, true)) {
+            return ['success' => false, 'error' => 'Bitte eine Schwere für den Testalarm wählen.'];
+        }
+        if (!$this->alerts->available()) {
+            return ['success' => false, 'error' => 'Alarme sind erst nach dem Datenbank-Update auf v28 verfügbar.'];
+        }
+        $outcome = $this->alerts->sendTest($severity, 'admin');
+        if ($outcome !== AlertOutcome::Delivered) {
+            return ['success' => false, 'error' => 'Der Testalarm wurde nicht zugestellt. Bitte den Log-Kanal „alerts“ prüfen.'];
+        }
+
+        return [
+            'success' => true,
+            'message' => sprintf('Testalarm (%s) ausgelöst und entwarnt. Zugestellt über: %s.', self::SEVERITY_LABELS[$severity], $this->channelsOfTest()),
+        ];
+    }
+
+    private function channelsOfTest(): string
+    {
+        $channels = array_filter(explode(',', (string) ($this->alerts->state(AlertService::TEST_KEY)['last_channels'] ?? '')));
+
+        return $channels !== [] ? implode(', ', $channels) : 'keinen Kanal';
+    }
+
+    /** @param array<string, mixed> $metadata */
+    private function audit(string $action, string $description, array $metadata, string $severity): void
+    {
+        try {
+            if ($this->audit !== null) {
+                ($this->audit)($action, $description, $metadata, $severity);
+
+                return;
+            }
+            AuditLogger::instance()->log(AuditLogger::CAT_SYSTEM, $action, $description, 'alert', null, $metadata, $severity);
+        } catch (\Throwable) {
+            // Audit darf die Aktion nicht scheitern lassen.
+        }
+    }
+
+    /** @return array{success: false, error: string} */
+    private static function denied(): array
+    {
+        return ['success' => false, 'error' => 'Für Alarme fehlt das Recht „manage_alerts“.'];
+    }
+}

@@ -1,8 +1,8 @@
 <?php
 /**
- * Tests der Alarmierung (4.3.0, W3.1 bis W3.4): `CMS\Services\Alerts\AlertService` mit Entprellung, Mail-Budget,
+ * Tests der Alarmierung (4.3.0, W3.1 bis W3.5): `CMS\Services\Alerts\AlertService` mit Entprellung, Mail-Budget,
  * Rekursionsschutz, Redaktion, Hooks und `alert_state`; Kanäle (W3.2); Quellen mit Ereignis und Sicherheits-Scan (W3.3);
- * Prüfer und `alerts:check` (W3.4).
+ * Prüfer und `alerts:check` (W3.4); Seite *Monitoring → Alarme* über `AlertAdmin` (W3.5).
  *
  * Ohne Datenbank laufen die Prüfungen von Schlüssel, Quelle, Schwere und Einstellungen sowie die Quelltextprüfungen;
  * alle Abläufe von `raise()` laufen gegen MariaDB/MySQL (`CMS_TEST_DB_HOST`, `CMS_TEST_DB_USER`, `CMS_TEST_DB_PASS`),
@@ -35,6 +35,7 @@ require_once dirname(__DIR__) . '/lib/MariaDbTestDatabase.php';
 
 use CMS\Hooks;
 use CMS\Services\Alerts\Alert;
+use CMS\Services\Alerts\AlertAdmin;
 use CMS\Services\Alerts\AlertChannel;
 use CMS\Services\Alerts\AlertDelivery;
 use CMS\Services\Alerts\AlertOutcome;
@@ -538,6 +539,102 @@ T::run('Prüfer: Einbindung (Quelltext)', static function () use ($source): void
     foreach (['CronStaleCheck::create()', 'BackupStaleCheck::create($settings)', 'MailQueueCheck::create($db, $settings)', 'DiskSpaceCheck::create()', 'SchemaPendingCheck::create($db)'] as $check) {
         T::check(str_contains($defaults, $check), 'Standard-Prüfer: ' . $check);
     }
+});
+
+
+T::run('Alarm-Seite: Einstellungen aus dem Formular', static function (): void {
+    T::same([
+        'alerts.backup_max_age_hours' => '26',
+        'alerts.cooldown_minutes.critical' => '30',
+        'alerts.cooldown_minutes.error' => '60',
+        'alerts.cooldown_minutes.info' => '1440',
+        'alerts.cooldown_minutes.warning' => '240',
+        'alerts.mail_min_severity' => 'warning',
+        'alerts.mail_queue_max_age_minutes' => '30',
+        'alerts.max_mails_per_hour' => '20',
+        'alerts.send_resolved' => '0',
+        'alerts.webhook_min_severity' => 'warning',
+    ], AlertSettings::sanitize([]), 'leeres Formular: Standardwerte, Entwarnung aus (Checkbox fehlt)');
+    $values = AlertSettings::sanitize([
+        'alerts_mail_min_severity' => 'error', 'alerts_webhook_min_severity' => 'loud',
+        'alerts_cooldown_minutes_critical' => '1', 'alerts_cooldown_minutes_error' => '99999', 'alerts_cooldown_minutes_warning' => '-5', 'alerts_cooldown_minutes_info' => ['x'],
+        'alerts_max_mails_per_hour' => '501', 'alerts_backup_max_age_hours' => '48', 'alerts_mail_queue_max_age_minutes' => '4', 'alerts_send_resolved' => '1',
+        'alerts.mail_budget' => '99', 'monitor_alert_email' => 'x@example.org',
+    ]);
+    T::same(['error', 'warning', '5', '10080', '240', '1440', '500', '48', '5', '1'], [
+        $values['alerts.mail_min_severity'], $values['alerts.webhook_min_severity'], $values['alerts.cooldown_minutes.critical'], $values['alerts.cooldown_minutes.error'],
+        $values['alerts.cooldown_minutes.warning'], $values['alerts.cooldown_minutes.info'], $values['alerts.max_mails_per_hour'], $values['alerts.backup_max_age_hours'],
+        $values['alerts.mail_queue_max_age_minutes'], $values['alerts.send_resolved'],
+    ], 'Grenzen, unbekannte Schwere → warning, kein Array, keine fremden Optionen');
+    T::same(10, count($values), 'nur die zehn Optionen der Seite');
+    $settings = new AlertSettings(null, ['alerts.mail_min_severity' => 'critical', 'alerts.cooldown_minutes.error' => '90', 'alerts.send_resolved' => '0']);
+    T::same(['critical', '90', '0'], [$settings->formValues()['alerts.mail_min_severity'], $settings->formValues()['alerts.cooldown_minutes.error'], $settings->formValues()['alerts.send_resolved']], 'Formular zeigt die wirksamen Werte');
+    T::same(false, $settings->save(['alerts.max_mails_per_hour' => '5']), 'ohne Datenbank: nicht gespeichert');
+    T::same(['', 'a@example.org', 'a@example.org, b@example.org, c@example.org, d@example.org, e@example.org'], [
+        AlertSettings::normalizeRecipients('  '), AlertSettings::normalizeRecipients(' a@example.org '), AlertSettings::normalizeRecipients('a@example.org;b@example.org c@example.org,,d@example.org, e@example.org'),
+    ], 'Empfänger: leer, eine, fünf mit Komma, Semikolon und Leerzeichen');
+    T::same([null, null], [AlertSettings::normalizeRecipients('a@example.org, b@example.org, c@example.org, d@example.org, e@example.org, f@example.org'), AlertSettings::normalizeRecipients('a@example.org, kaputt')], 'sechs Adressen oder eine ungültige: abgelehnt');
+});
+
+T::run('Alarm-Seite: Ansicht (gerendert)', static function (): void {
+    $render = static function (array $alerts): string {
+        if (!defined('CMS_ADMIN_SYSTEM_VIEW')) {
+            define('CMS_ADMIN_SYSTEM_VIEW', true);
+        }
+        $data = ['alerts' => $alerts, 'email_alerts' => ['monitor_alert_email' => 'a@example.org, b@example.org'], 'security_alerts' => []];
+        $alert = null;
+        $csrfToken = 'tok"en';
+        $activePage = 'monitor-email-alerts';
+        ob_start();
+        try {
+            require ABSPATH . 'admin/views/system/email-alerts.php';
+        } finally {
+            $html = (string) ob_get_clean();
+        }
+
+        return $html;
+    };
+    $row = ['alert_key' => 'cron.failed:daily', 'source' => 'cron', 'severity' => 'error', 'title' => '<script>x</script>', 'message' => 'Text & "Zitat"',
+        'first_raised_at' => '2026-12-07 10:00:00', 'last_raised_at' => '2026-12-07 11:00:00', 'occurrences' => 3, 'suppressed_count' => 2,
+        'resolved_at' => null, 'acknowledged_at' => null];
+    $resolved = ['alert_key' => 'disk.low', 'severity' => 'critical', 'title' => 'Speicher', 'resolved_at' => '2026-12-07 12:00:00', 'acknowledged_at' => '2026-12-07 12:05:00'] + $row;
+    $base = ['available' => true, 'can_manage' => true, 'alerts' => [$row, $resolved], 'settings' => (new AlertSettings(null, []))->formValues(),
+        'quiet_until' => '2026-12-08 09:00 UTC', 'recipients' => 2, 'severity_labels' => AlertAdmin::SEVERITY_LABELS];
+    $html = $render($base);
+    T::check(!str_contains($html, '<script>x</script>') && str_contains($html, '&lt;script&gt;x&lt;/script&gt;') && str_contains($html, 'Text &amp; &quot;Zitat&quot;'), 'Titel und Text maskiert');
+    T::same(1, substr_count($html, 'value="acknowledge_alert"'), 'Bestätigen nur für den unbestätigten Alarm');
+    T::check(str_contains($html, 'name="alert_key" value="cron.failed:daily"') && str_contains($html, 'value="tok&quot;en"'), 'Schlüssel und CSRF-Token im Formular (maskiert)');
+    T::check(str_contains($html, '2 unterdrückt') && str_contains($html, 'entwarnt 2026-12-07 12:00:00') && str_contains($html, 'bestätigt 2026-12-07 12:05:00'), 'Anzahl, Entwarnung, Bestätigung');
+    T::check(str_contains($html, 'Schonfrist nach dem Upgrade bis 2026-12-08 09:00 UTC'), 'Schonfrist angezeigt');
+    T::check(str_contains($html, 'name="alerts_cooldown_minutes_error" value="60"') && str_contains($html, '<option value="warning" selected>'), 'Einstellungen mit wirksamen Werten');
+    T::check(str_contains($html, 'name="test_email_recipient" value="a@example.org"'), 'Testmail an die erste Adresse');
+    T::same(0, substr_count($html, '<fieldset disabled') + substr_count($html, ' disabled>'), 'mit Recht: nichts gesperrt');
+    $html = $render(['can_manage' => false] + $base);
+    T::same(0, substr_count($html, 'value="acknowledge_alert"'), 'ohne Recht: kein Bestätigen');
+    T::same(2, substr_count($html, ' disabled>'), 'ohne Recht: Einstellungen und Testalarm gesperrt');
+    T::check(str_contains($html, 'Ändern erfordert das Recht <code>manage_alerts</code>'), 'Hinweis auf das Recht');
+    $html = $render(['available' => false, 'alerts' => []] + $base);
+    T::check(str_contains($html, 'nach dem Datenbank-Update auf Schema v28 verfügbar') && !str_contains($html, '<table'), 'vor v28: Hinweis statt Tabelle');
+    T::same(1, substr_count($html, ' disabled>'), 'vor v28: nur der Testalarm gesperrt');
+    $html = $render(['alerts' => [], 'quiet_until' => null] + $base);
+    T::check(str_contains($html, 'Keine offenen oder unbestätigten Alarme.') && !str_contains($html, 'Schonfrist nach'), 'leer, ohne Schonfrist');
+});
+
+T::run('Alarm-Seite: Einbindung (Quelltext)', static function () use ($source): void {
+    $page = $source('CMS/admin/system-monitor-page.php');
+    T::check(str_contains($page, "'email-alerts' => ['save_monitoring_alerts', 'send_monitoring_test_email', 'save_alert_settings', 'acknowledge_alert', 'send_test_alert'],"), 'Aktionen der Seite');
+    T::check(str_contains($page, "'save_alert_settings' => 'manage_alerts',") && str_contains($page, "'acknowledge_alert' => 'manage_alerts',") && str_contains($page, "'send_test_alert' => 'manage_alerts',"), 'Aktionen verlangen manage_alerts');
+    T::check(str_contains($page, "'page_title' => 'Monitoring · Alarme',"), 'Seitentitel');
+    T::check(str_contains($page, "&& (\$capability === null || \\CMS\\Auth::instance()->hasCapability(\$capability));"), 'Recht der Aktion wird geprüft');
+    $module = $source('CMS/admin/modules/system/SystemInfoModule.php');
+    T::check(str_contains($module, "\$recipients = AlertSettings::normalizeRecipients(\$settings['monitor_alert_email']);"), 'Empfänger beim Speichern geprüft');
+    foreach (["'save_alert_settings' => AlertAdmin::create()->saveSettings(\$post),", "'acknowledge_alert' => AlertAdmin::create()->acknowledge(\$post),", "'send_test_alert' => AlertAdmin::create()->sendTest(\$post),", "'alerts' => AlertAdmin::create()->overview(),"] as $needle) {
+        T::check(str_contains($module, $needle), 'Modul: ' . $needle);
+    }
+    $view = $source('CMS/admin/views/system/email-alerts.php');
+    T::same(5, substr_count($view, 'name="csrf_token"'), 'jedes Formular mit CSRF-Token (fünf Formulare)');
+    T::check(!str_contains($view, 'method="get"'), 'keine Aktion per GET');
+    T::check(str_contains($source('CMS/admin/views/system/subnav.php'), "['slug' => 'monitor-email-alerts', 'label' => 'Alarme', 'url' => '/admin/monitor-email-alerts']"), 'Unternavigation „Alarme“');
 });
 
 // ── Mit Datenbank ─────────────────────────────────────────────────────────────────────────────────
@@ -1493,6 +1590,86 @@ T::run('Prüfer: Läufer und Schonfrist nach dem Upgrade', static function (): v
 
     $fresh = new AlertFixture(MariaDbTestDatabase::create('+00:00'));
     T::same(null, (new AlertChecks($fresh->service, [$cron]))->run(), 'ohne alert_state: null');
+});
+
+
+T::run('Alarm-Seite: Übersicht, Bestätigen, Testalarm, Recht', static function (): void {
+    $db = alertDatabase();
+    $f = new AlertFixture($db);
+    $canManage = true;
+    $audit = [];
+    $admin = new AlertAdmin($f->service, new AlertSettings($db), static function () use (&$canManage): bool {
+        return $canManage;
+    }, static fn (): ?int => 7, fn (): int => $f->time, static function (string $action, string $text, array $meta, string $severity) use (&$audit): void {
+        $audit[] = [$action, $severity];
+    });
+
+    $f->raise('cron.failed:daily', 'error');
+    $f->raise('backup.stale', 'warning', 'backup');
+    $f->raise('disk.low', 'critical', 'system');
+    $f->raise('offsite.failed', 'error', 'offsite');
+    $f->service->resolve('offsite.failed', 'ok');
+    $f->raise('cron.callback_failed:x', 'warning');
+    $f->service->resolve('cron.callback_failed:x', 'ok');
+    $overview = $admin->overview();
+    T::same(true, $overview['available'] && $overview['can_manage'], 'verfügbar, Recht vorhanden');
+    T::same(['disk.low', 'cron.failed:daily', 'backup.stale', 'offsite.failed'], array_column($overview['alerts'], 'alert_key'), 'offene nach Schwere, dann entwarnte Fehler ohne Bestätigung; entwarnte Warnung fehlt');
+    T::same(null, $overview['quiet_until'], 'ohne Marker keine Schonfrist');
+
+    T::same(['success' => false, 'error' => 'Unbekannter Alarm.'], $admin->acknowledge(['alert_key' => "disk.low\n"]), 'ungültiger Schlüssel');
+    T::same(['success' => false, 'error' => 'Unbekannter Alarm.'], $admin->acknowledge(['alert_key' => ['disk.low']]), 'Array statt Schlüssel');
+    T::same(true, $admin->acknowledge(['alert_key' => 'offsite.failed'])['success'], 'entwarnten Fehler bestätigen');
+    T::same(7, $f->row('offsite.failed')->acknowledged_by === null ? null : (int) $f->row('offsite.failed')->acknowledged_by, 'bestätigt von Konto 7');
+    T::same(false, $admin->acknowledge(['alert_key' => 'offsite.failed'])['success'], 'zweites Mal: schon bestätigt');
+    T::same(['disk.low', 'cron.failed:daily', 'backup.stale'], array_column($admin->overview()['alerts'], 'alert_key'), 'bestätigter entwarnter Fehler verschwindet');
+
+    $canManage = false;
+    $denied = ['success' => false, 'error' => 'Für Alarme fehlt das Recht „manage_alerts“.'];
+    T::same([$denied, $denied, $denied], [$admin->acknowledge(['alert_key' => 'disk.low']), $admin->saveSettings(['alerts_max_mails_per_hour' => '5']), $admin->sendTest(['test_severity' => 'warning'])], 'ohne manage_alerts: alles verweigert');
+    T::same(null, $f->row('disk.low')->acknowledged_at, 'nichts bestätigt');
+    T::same(false, $admin->overview()['can_manage'], 'Übersicht ohne Recht: nur ansehen');
+    $canManage = true;
+
+    T::same(['success' => true, 'message' => 'Alarm-Einstellungen gespeichert.'], $admin->saveSettings(['alerts_max_mails_per_hour' => '5', 'alerts_mail_min_severity' => 'error']), 'Einstellungen speichern');
+    T::same(['5', 'error', '0'], [(new AlertSettings($db))->raw('alerts.max_mails_per_hour'), (new AlertSettings($db))->raw('alerts.mail_min_severity'), (new AlertSettings($db))->raw('alerts.send_resolved')], 'in settings gespeichert');
+    T::same(['alerts.settings_saved', 'warning'], $audit[count($audit) - 1], 'Audit mit warning');
+    T::same(['success' => true, 'message' => 'Alarm-Einstellungen gespeichert.'], $admin->saveSettings(['alerts_max_mails_per_hour' => '6', 'alerts_send_resolved' => '1']), 'zweites Speichern');
+    T::same(['6', '1', 'warning'], [(new AlertSettings($db))->raw('alerts.max_mails_per_hour'), (new AlertSettings($db))->raw('alerts.send_resolved'), (new AlertSettings($db))->raw('alerts.mail_min_severity')], 'überschrieben (ON DUPLICATE KEY)');
+
+    T::same(['success' => false, 'error' => 'Bitte eine Schwere für den Testalarm wählen.'], $admin->sendTest(['test_severity' => 'loud']), 'Testalarm ohne gültige Schwere');
+    $before = count($f->mail->deliveries);
+    $result = $admin->sendTest(['test_severity' => 'error']);
+    T::same(true, $result['success'], 'Testalarm (error) zugestellt');
+    T::check(str_contains($result['message'], 'Zugestellt über: admin_notice, webhook, mail.'), 'Meldung nennt die Kanäle: ' . $result['message']);
+    T::same(['raised:system.test', 'resolved:system.test'], array_slice($f->mail->keys(), $before), 'Mail: Alarm und Entwarnung');
+    $row = $f->row('system.test');
+    T::same(['system', 'error', 'Testalarm', '{"origin":"admin"}'], [$row->source, $row->severity, $row->title, $row->context_json], 'Zeile system.test');
+    T::check($row->resolved_at !== null && $row->acknowledged_at === null, 'sofort entwarnt, Hinweis bleibt bis zur Bestätigung');
+    T::check(in_array('system.test', array_column($admin->overview()['alerts'], 'alert_key'), true), 'Übersicht zeigt den Testalarm zum Bestätigen');
+    $result = $admin->sendTest(['test_severity' => 'warning']);
+    T::same(true, $result['success'], 'zweiter Testalarm (warning) gleich danach: neue Phase, kein Cooldown');
+    T::same(1, (int) $f->row('system.test')->occurrences, 'neue Zeile');
+    T::same(['raised:system.test', 'resolved:system.test', 'raised:system.test'], array_slice($f->mail->keys(), $before), 'warning: ohne Entwarnungsmail');
+
+    $quiet = new AlertAdmin($f->service, new AlertSettings(null, [AlertSchema::MARKER => '2026-12-07 09:00:00']), static fn (): bool => true, static fn (): ?int => null, fn (): int => $f->time);
+    T::same('2026-12-08 09:00 UTC', $quiet->overview()['quiet_until'], 'Schonfrist in der Übersicht');
+    $after = new AlertAdmin($f->service, new AlertSettings(null, [AlertSchema::MARKER => '2026-12-06 10:00:00']), static fn (): bool => true, static fn (): ?int => null, fn (): int => $f->time);
+    T::same(null, $after->overview()['quiet_until'], 'abgelaufene Schonfrist nicht mehr angezeigt');
+    T::same(AlertOutcome::Rejected, $f->service->sendTest('warning', 'web'), 'Testalarm nur aus admin oder cli');
+    $live = new AlertSettings($db);
+    T::same('6', $live->raw('alerts.max_mails_per_hour'), 'gelesen');
+    $live->save(['alerts.max_mails_per_hour' => '7']);
+    T::same('7', $live->raw('alerts.max_mails_per_hour'), 'nach save() neu gelesen');
+
+    $broken = new AlertFixture(alertDatabase());
+    $brokenAdmin = new AlertAdmin($broken->service, new AlertSettings(null, []), static fn (): bool => true, static fn (): ?int => null, fn (): int => $f->time);
+    $broken->db->execute('ALTER TABLE cms_alert_state DROP COLUMN suppressed_count');
+    T::same(['success' => false, 'error' => 'Der Testalarm wurde nicht zugestellt. Bitte den Log-Kanal „alerts“ prüfen.'], $brokenAdmin->sendTest(['test_severity' => 'warning']), 'Testalarm scheitert: Fehlermeldung');
+
+    $fresh = new AlertFixture(MariaDbTestDatabase::create('+00:00'));
+    $none = new AlertAdmin($fresh->service, new AlertSettings(null, []), static fn (): bool => true, static fn (): ?int => null, fn (): int => $f->time);
+    T::same([false, []], [$none->overview()['available'], $none->overview()['alerts']], 'ohne alert_state: nicht verfügbar');
+    T::same(['success' => false, 'error' => 'Alarme sind erst nach dem Datenbank-Update auf v28 verfügbar.'], $none->sendTest(['test_severity' => 'warning']), 'Testalarm ohne alert_state');
 });
 
 T::finish();

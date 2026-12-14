@@ -18,15 +18,15 @@ The monitoring pages are tiles in the category *Monitore*: on the **Website-Zust
 | `/admin/monitor-disk-usage` | Belegung von Uploads, Cache, Logs, Backups, Datenbank; Schwellwert `monitor_disk_threshold_percent` (85 %) | – |
 | `/admin/monitor-scheduled-tasks` | Registrierte `cms_cron_*`-Hooks und Zeitpläne | – |
 | `/admin/monitor-health-check` | Gesamtprüfung (Datenbankverbindung, Schreibrechte für `cache`, `uploads` und `logs`, Antwortzeit, Speicherbelegung), optional Abfrage eines externen Health-Endpunkts. Antwortzeit und Health-Endpunkt nutzen dieselben Cache-Werte (10 min) wie die Warnzentrale | „Jetzt prüfen“ (`?measure=now`) |
-| `/admin/monitor-email-alerts` | Alarm-E-Mails für Monitoring und Sicherheit | `save_monitoring_alerts`, `send_monitoring_test_email` |
+| `/admin/monitor-email-alerts` | *Monitoring → Alarme* (bis 4.2 „E-Mail-Benachrichtigungen“): offene Alarme, Alarm-Einstellungen, Testalarm, Empfänger und Schwellen ([Seite](#seite-monitoring--alarme)) | `save_monitoring_alerts`, `send_monitoring_test_email`; mit `manage_alerts` zusätzlich `save_alert_settings`, `acknowledge_alert`, `send_test_alert` |
 | `/admin/monitor-warnings` | **Warnzentrale**: gesammelte Warnungen aus allen Bereichen. Update-Warnungen lesen seit 4.1.0 nur die zwischengespeicherten Update-Prüfungen (kein Remote-Abruf), der Medien-Scan gilt 30 min | `ignore_warning_center_warning`, `snooze_warning_center_warning` (1/3/7/14/30 Tage), `restore_warning_center_warning` |
 
 ### E-Mail-Benachrichtigungen
 
 | Option | Standard | Bedeutung |
 |---|---|---|
-| `monitor_email_notifications_enabled` | aus | Monitoring-Alarme versenden |
-| `monitor_alert_email` | leer (Admin-E-Mail) | Empfänger |
+| `monitor_email_notifications_enabled` | aus | Alarm-Mails des Betriebs versenden (seit 4.3.0 der Mail-Kanal der Alarme) |
+| `monitor_alert_email` | leer (Admin-E-Mail) | Empfänger, seit 4.3.0 bis zu fünf Adressen (Komma, Semikolon oder Leerzeichen; beim Speichern geprüft und mit „, “ abgelegt). Die Test-E-Mail geht an die erste |
 | `monitor_response_threshold_ms` | 800 | Alarm bei langsamer Antwort |
 | `monitor_disk_threshold_percent` | 85 | Alarm bei Speicherbelegung |
 | `monitor_health_endpoint_enabled` / `_path` | aus / `/health` | Health-Endpunkt mitprüfen. Seit 3.4.12 stellt der Core `GET /health` bereit (JSON `status`/`database` mit den Werten `ok` oder `error`, HTTP 200 bzw. 503; bei abgeschalteter Option 404, außer die Datenbank ist nicht erreichbar); ein abweichender Pfad muss vom Webserver oder einem Plugin bereitgestellt werden |
@@ -41,7 +41,7 @@ Seit 4.3.0 meldet der stündliche Sicherheits-Scan jede überschrittene Schwelle
 
 ### Alarmierung (seit 4.3.0)
 
-Der `AlertService` (`CMS/core/Services/Alerts/`) ist der gemeinsame Weg für Alarme aus Cron, Sicherung, Update, Datenbank-Update, Mail-Warteschlange, Sicherheits-Scan und Plugins. Die Quellen werden im Lauf von 4.3.0 angeschlossen (angeschlossen: die [Quellen mit Ereignis](#quellen) und die [Prüfer](#prüfer)); die Seite *Monitoring → Alarme* ersetzt dann die E-Mail-Benachrichtigungen.
+Der `AlertService` (`CMS/core/Services/Alerts/`) ist der gemeinsame Weg für Alarme aus Cron, Sicherung, Update, Datenbank-Update, Mail-Warteschlange, Sicherheits-Scan und Plugins. Die Quellen werden im Lauf von 4.3.0 angeschlossen (angeschlossen: die [Quellen mit Ereignis](#quellen) und die [Prüfer](#prüfer)); verwaltet werden die Alarme auf der [Seite *Monitoring → Alarme*](#seite-monitoring--alarme).
 
 Kanäle in fester Reihenfolge; scheitert einer, laufen die anderen weiter:
 
@@ -100,6 +100,17 @@ Prüfer sehen nach einem Zustand statt auf ein Ereignis zu warten (`Alerts\Sourc
 | `schema.pending` | warning | Datenbank-Update steht seit mehr als 1 h aus (gespeicherter Schema-Stand hinter dem Code); der Beginn steht in `alerts.schema_pending_since` | Schema aktuell oder gelungenes Datenbank-Update |
 
 **Schonfrist nach dem Upgrade:** In den ersten 24 Stunden nach dem Datenbank-Update auf v28 (Zeitpunkt des Schritts `capabilities_v28`) gehen `cron.stale`, `backup.stale`, `mail.queue_*` und `schema.pending` nur an den Admin-Hinweis, auch Zusammenfassungen und Entwarnungen. So mailt ein frisch aktualisiertes System nicht wegen Zuständen, die schon vor dem Upgrade bestanden. `disk.low` und die Quellen mit Ereignis sind ausgenommen.
+
+#### Seite Monitoring → Alarme
+
+Die Seite `/admin/monitor-email-alerts` (bisher *E-Mail-Benachrichtigungen*, Route unverändert) zeigt oben die **offenen Alarme**: alle nicht entwarnten und dazu entwarnte `error`/`critical`, die noch niemand bestätigt hat (genau die, für die der Admin-Hinweis steht). Je Alarm: Schwere, Titel, Schlüssel, Quelle, Text, erste und letzte Auslösung (UTC), Anzahl und unterdrückte Wiederholungen, Entwarnung und Bestätigung. In der Schonfrist nach dem Upgrade nennt die Seite deren Ende.
+
+- **Bestätigen** (`acknowledge_alert`, POST mit CSRF-Token): beendet den Admin-Hinweis für den Alarm; Audit `alerts.acknowledged` mit dem Konto.
+- **Alarm-Einstellungen** (`save_alert_settings`): Mindestschwere für Mail und Webhook, Cooldown je Schwere, Mail-Budget, Entwarnungsmail sowie die Grenzen von `backup.stale` und `mail.queue_stale` (Tabelle oben). Werte außerhalb der Grenzen werden auf die Grenze gesetzt; Audit `alerts.settings_saved`.
+- **Testalarm** (`send_test_alert`): löst `system.test` in der gewählten Schwere aus und entwarnt ihn sofort. Er läuft über alle Kanäle wie ein echter Alarm (Mindestschwere, Mail-Budget) und beginnt immer eine neue Phase, damit ein zweiter Test nicht im Cooldown hängen bleibt. Bei `error` und `critical` folgt eine Entwarnungsmail, der Admin-Hinweis bleibt bis zur Bestätigung. Die Meldung nennt die Kanäle, über die er zugestellt wurde.
+- Darunter wie bisher Empfänger, Mail-Schalter, Monitoring-Schwellen, Security-Alarmierung und die Test-E-Mail.
+
+Vor dem Datenbank-Update auf v28 zeigt die Seite statt der Alarme einen Hinweis.
 
 Bestätigen und Ändern erfordern das Recht `manage_alerts` ([RBAC.md](../users-groups/RBAC.md#alarm-recht-manage_alerts-seit-430)). Hooks für Plugins: `cms_alert_raised` und `cms_alert_resolved` ([HOOKS-REFERENCE.md](../../core/HOOKS-REFERENCE.md#alarme-seit-430)).
 
