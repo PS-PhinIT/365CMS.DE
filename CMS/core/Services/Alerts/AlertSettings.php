@@ -168,6 +168,31 @@ final class AlertSettings
         return $values;
     }
 
+    /** Plugin-Alarmtyp eingeschaltet (`alerts.plugin.<slug>.<typ>.enabled`, Standard an). */
+    public function pluginEnabled(string $baseKey): bool
+    {
+        return trim($this->raw(AlertTypes::optionPrefix($baseKey) . 'enabled', '1')) !== '0';
+    }
+
+    /** Eingestellte Schwere eines Plugin-Alarmtyps oder dessen Standard. */
+    public function pluginSeverity(string $baseKey, string $default): string
+    {
+        $value = strtolower(trim($this->raw(AlertTypes::optionPrefix($baseKey) . 'severity')));
+
+        return in_array($value, AlertService::SEVERITIES, true) ? $value : $default;
+    }
+
+    /** Eingestellte Schwelle eines Plugin-Alarmtyps in ihren Grenzen oder deren Standard. */
+    public function pluginThreshold(string $baseKey, string $name, int $default, int $min, int $max): int
+    {
+        $raw = trim($this->raw(AlertTypes::optionPrefix($baseKey) . 'threshold.' . $name));
+        if ($raw === '' || preg_match('/^\d{1,8}\z/', $raw) !== 1) {
+            return $default;
+        }
+
+        return max($min, min($max, (int) $raw));
+    }
+
     /**
      * Eingabe für `monitor_alert_email` → Adressen mit „, “ getrennt, oder null bei mehr als
      * {@see Channels\MailChannel::MAX_RECIPIENTS} oder einer ungültigen Adresse. Leer bleibt leer.

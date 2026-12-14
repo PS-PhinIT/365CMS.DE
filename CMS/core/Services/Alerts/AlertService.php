@@ -36,7 +36,8 @@ final class AlertService
 {
     public const SEVERITIES = ['info', 'warning', 'error', 'critical'];
     public const SOURCES = ['cron', 'backup', 'offsite', 'update', 'schema', 'mail_queue', 'security', 'webhook', 'system', 'payment'];
-    public const KEY_PATTERN = '/^[a-z][a-z0-9_]*\.[a-z0-9_]+(?::[a-z0-9_.-]{1,60})?\z/';
+    /** Core: `bereich.name[:teil]`; Plugins (W3.7): `plugin:<slug>:<typ>[:teil]`, siehe {@see AlertTypes}. */
+    public const KEY_PATTERN = '/^(?:[a-z][a-z0-9_]*\.[a-z0-9_]+|plugin:[a-z0-9][a-z0-9_-]{0,32}:[a-z][a-z0-9_]{0,40})(?::[a-z0-9_.-]{1,60})?\z/';
     public const PLUGIN_SOURCE_PATTERN = '/^plugin:[a-z0-9][a-z0-9_-]{0,32}\z/';
     public const MAX_KEY_LENGTH = 120;
     public const MAX_TITLE_LENGTH = 150;
@@ -73,11 +74,13 @@ final class AlertService
     private readonly string $table;
     private readonly \Closure $clock;
     private readonly \Closure $audit;
+    private readonly AlertTypes $types;
 
     /**
      * @param list<AlertChannel> $channels
      * @param (\Closure(): int)|null $clock Unix-Zeit (Tests)
      * @param (\Closure(string, string, array<string, mixed>, string): void)|null $audit Aktion, Text, Metadaten, Schwere
+     * @param AlertTypes|null $types Alarmtypen der Plugins; Standard: Filter `cms_alert_types`
      */
     public function __construct(
         private readonly Database $db,
@@ -85,7 +88,9 @@ final class AlertService
         private readonly array $channels = [],
         ?\Closure $clock = null,
         ?\Closure $audit = null,
+        ?AlertTypes $types = null,
     ) {
+        $this->types = $types ?? new AlertTypes();
         $this->table = $db->getPrefix() . AlertSchema::TABLE;
         $this->clock = $clock ?? static fn (): int => time();
         $this->audit = $audit ?? static function (string $action, string $description, array $metadata, string $severity): void {
@@ -103,6 +108,50 @@ final class AlertService
         return self::$instance;
     }
 
+    /** Alarmtypen der Plugins (W3.7). */
+    public function types(): AlertTypes
+    {
+        return $this->types;
+    }
+
+    /**
+     * Eingestellte Schwelle eines Plugin-Alarmtyps (W3.7): Wert aus *Monitoring → Alarme* in den Grenzen des Typs, sonst
+     * dessen Standard; null für unbekannte Typen oder Schwellen.
+     */
+    public function threshold(string $key, string $name): ?int
+    {
+        $base = AlertTypes::baseKey($key);
+        $definition = $base !== null ? ($this->types->get($base)['thresholds'][$name] ?? null) : null;
+        if ($definition === null) {
+            return null;
+        }
+
+        return $this->settings->pluginThreshold($base, $name, $definition['default'], $definition['min'], $definition['max']);
+    }
+
+    /**
+     * Entwarnt alle offenen Alarme einer Plugin-Quelle (`plugin:<slug>`), etwa wenn das Plugin deaktiviert oder gelöscht
+     * wird; Anzahl der offenen Alarme, die entwarnt wurden (höchstens 500 je Aufruf).
+     */
+    public function resolveSource(string $source, string $message = ''): int
+    {
+        if (preg_match(self::PLUGIN_SOURCE_PATTERN, $source) !== 1) {
+            return 0;
+        }
+        try {
+            $keys = $this->db->get_col("SELECT alert_key FROM {$this->table} WHERE source = ? AND resolved_at IS NULL ORDER BY alert_key ASC LIMIT 500", [$source]);
+        } catch (\Throwable $e) {
+            $this->log('error', 'Entwarnung der Quelle fehlgeschlagen ({exception}).', ['exception' => $e::class]);
+
+            return 0;
+        }
+        foreach ($keys as $key) {
+            $this->resolve((string) $key, $message);
+        }
+
+        return count($keys);
+    }
+
     /**
      * Kopie, die nur über die genannten Kanäle zustellt (gleiche Datenbank, Einstellungen, Uhr und Audit), etwa für
      * `alerts:test --channel=`.
@@ -113,7 +162,7 @@ final class AlertService
     {
         $channels = array_values(array_filter($this->channels, static fn (AlertChannel $channel): bool => in_array($channel->name(), $names, true)));
 
-        return new self($this->db, $this->settings, $channels, $this->clock, $this->audit);
+        return new self($this->db, $this->settings, $channels, $this->clock, $this->audit, $this->types);
     }
 
     /**
@@ -241,7 +290,7 @@ final class AlertService
             );
             foreach ($rows as $row) {
                 $alert = self::alertFromRow($row);
-                $threshold = $this->threshold($alert);
+                $threshold = $this->cooldownThreshold($alert);
                 $claim = $this->db->execute(
                     "UPDATE {$this->table} SET last_sent_at = ?, suppressed_count = 0
                      WHERE alert_key = ? AND resolved_at IS NULL AND suppressed_count > 0
@@ -408,6 +457,22 @@ final class AlertService
         if (!in_array($alert->severity, self::SEVERITIES, true)) {
             return 'invalid_severity';
         }
+        $severity = $alert->severity;
+        $pluginType = AlertTypes::baseKey($alert->key);
+        if ($pluginType !== null || str_starts_with($alert->source, 'plugin:')) {
+            // W3.7: Plugins melden nur angemeldete, eingeschaltete Typen unter ihrer eigenen Quelle.
+            $type = $pluginType !== null ? $this->types->get($pluginType) : null;
+            if ($type === null) {
+                return $pluginType === null ? 'plugin_key_required' : 'plugin_type_unknown';
+            }
+            if ($alert->source !== 'plugin:' . $type['slug']) {
+                return 'plugin_source_mismatch';
+            }
+            if (!$this->settings->pluginEnabled($pluginType)) {
+                return 'plugin_type_disabled';
+            }
+            $severity = $this->settings->pluginSeverity($pluginType, $type['severity']);
+        }
         $title = trim((string) preg_replace('/\s+/u', ' ', $alert->title));
         if ($title === '' || mb_strlen($title) > self::MAX_TITLE_LENGTH) {
             return $title === '' ? 'empty_title' : 'title_too_long';
@@ -420,7 +485,7 @@ final class AlertService
         return new Alert(
             $alert->key,
             $alert->source,
-            $alert->severity,
+            $severity,
             Redactor::redactText($title),
             Redactor::redactText($message),
             self::normalizeContext($alert->context)
@@ -498,7 +563,7 @@ final class AlertService
             $claim = $this->db->execute(
                 "UPDATE {$this->table} SET last_sent_at = ?, suppressed_count = 0
                  WHERE alert_key = ? AND (last_sent_at IS NULL OR last_sent_at < ?)",
-                [$now, $alert->key, $this->threshold($current)]
+                [$now, $alert->key, $this->cooldownThreshold($current)]
             );
             if ($claim->rowCount() !== 1) {
                 $this->db->execute("UPDATE {$this->table} SET suppressed_count = suppressed_count + 1 WHERE alert_key = ?", [$alert->key]);
@@ -615,7 +680,7 @@ final class AlertService
         return $statement->rowCount() === 1;
     }
 
-    private function threshold(Alert $alert): string
+    private function cooldownThreshold(Alert $alert): string
     {
         return gmdate('Y-m-d H:i:s', ($this->clock)() - 60 * $this->settings->cooldownMinutes($alert->severity, $alert->key));
     }

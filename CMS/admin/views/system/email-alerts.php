@@ -198,6 +198,74 @@ $securityLastSent = is_array($securityAlerts['last_sent'] ?? null) ? $securityAl
 			</div>
 		</div>
 
+		<?php $alertPluginTypes = is_array($alertOverview['plugin_types'] ?? null) ? $alertOverview['plugin_types'] : []; ?>
+		<div class="row row-cards mb-4">
+			<div class="col-12">
+				<div class="card">
+					<div class="card-header"><h3 class="card-title">Plugin-Alarmtypen</h3></div>
+					<div class="card-body">
+						<?php if ($alertPluginTypes === []): ?>
+							<div class="text-secondary">Kein aktives Plugin meldet Alarmtypen an (Filter <code>cms_alert_types</code>).</div>
+						<?php else: ?>
+							<div class="text-secondary small mb-4">Ausgeschaltete Typen nimmt die Alarmierung nicht an. Die Schwere ersetzt die des Plugins; Schwellen liest das Plugin mit <code>AlertService::threshold()</code>.<?php if (!$alertCanManage): ?> Ändern erfordert das Recht <code>manage_alerts</code>.<?php endif; ?></div>
+							<form method="post">
+								<input type="hidden" name="csrf_token" value="<?php echo $alertEsc($csrfToken ?? ''); ?>">
+								<input type="hidden" name="action" value="save_plugin_alert_types">
+								<fieldset<?php echo $alertCanManage ? '' : ' disabled'; ?>>
+									<?php foreach ($alertPluginTypes as $alertSlug => $alertTypes): ?>
+										<h4 class="mb-2">Plugin <code><?php echo $alertEsc($alertSlug); ?></code></h4>
+										<div class="table-responsive mb-4">
+											<table class="table table-vcenter card-table">
+												<thead><tr><th>Ein</th><th>Alarmtyp</th><th>Schwere</th><th>Schwellen</th></tr></thead>
+												<tbody>
+													<?php foreach ($alertTypes as $alertType): ?>
+														<?php
+														$alertTypeKey = (string) ($alertType['key'] ?? '');
+														$alertField = 'plugin_alert[' . $alertTypeKey . ']';
+														$alertId = 'fld-pa-' . preg_replace('/[^a-z0-9_-]/', '-', $alertTypeKey);
+														?>
+														<tr>
+															<td>
+																<label class="form-check form-switch m-0">
+																	<input id="<?php echo $alertEsc($alertId); ?>-enabled" class="form-check-input" type="checkbox" name="<?php echo $alertEsc($alertField); ?>[enabled]" value="1"<?php echo !empty($alertType['enabled']) ? ' checked' : ''; ?> aria-label="<?php echo $alertEsc((string) ($alertType['label'] ?? '')); ?> einschalten">
+																</label>
+															</td>
+															<td>
+																<div class="fw-semibold"><?php echo $alertEsc($alertType['label'] ?? ''); ?></div>
+																<div class="text-secondary small"><code><?php echo $alertEsc($alertTypeKey); ?></code><?php echo ($alertType['description'] ?? '') !== '' ? ' · ' . $alertEsc($alertType['description']) : ''; ?></div>
+															</td>
+															<td>
+																<select id="<?php echo $alertEsc($alertId); ?>-severity" class="form-select" name="<?php echo $alertEsc($alertField); ?>[severity]" aria-label="Schwere für <?php echo $alertEsc((string) ($alertType['label'] ?? '')); ?>">
+																	<?php foreach ($alertLabels as $severity => $severityLabel): ?>
+																		<option value="<?php echo $alertEsc($severity); ?>"<?php echo ($alertType['severity'] ?? '') === $severity ? ' selected' : ''; ?>><?php echo $alertEsc($severityLabel); ?><?php echo ($alertType['default_severity'] ?? '') === $severity ? ' (Standard)' : ''; ?></option>
+																	<?php endforeach; ?>
+																</select>
+															</td>
+															<td>
+																<?php $alertThresholds = is_array($alertType['thresholds'] ?? null) ? $alertType['thresholds'] : []; ?>
+																<?php if ($alertThresholds === []): ?>
+																	<span class="text-secondary">–</span>
+																<?php endif; ?>
+																<?php foreach ($alertThresholds as $alertName => $alertThreshold): ?>
+																	<label for="<?php echo $alertEsc($alertId . '-' . $alertName); ?>" class="form-label small text-secondary mb-1"><?php echo $alertEsc($alertThreshold['label'] ?? $alertName); ?><?php echo ($alertThreshold['unit'] ?? '') !== '' ? ' (' . $alertEsc($alertThreshold['unit']) . ')' : ''; ?>, <?php echo (int) ($alertThreshold['min'] ?? 0); ?> bis <?php echo (int) ($alertThreshold['max'] ?? 0); ?></label>
+																	<input id="<?php echo $alertEsc($alertId . '-' . $alertName); ?>" class="form-control mb-2" type="number" min="<?php echo (int) ($alertThreshold['min'] ?? 0); ?>" max="<?php echo (int) ($alertThreshold['max'] ?? 0); ?>" name="<?php echo $alertEsc($alertField); ?>[threshold][<?php echo $alertEsc($alertName); ?>]" value="<?php echo (int) ($alertThreshold['value'] ?? 0); ?>">
+																<?php endforeach; ?>
+															</td>
+														</tr>
+													<?php endforeach; ?>
+												</tbody>
+											</table>
+										</div>
+									<?php endforeach; ?>
+									<button type="submit" class="btn btn-primary">Plugin-Alarmtypen speichern</button>
+								</fieldset>
+							</form>
+						<?php endif; ?>
+					</div>
+				</div>
+			</div>
+		</div>
+
 		<div class="row row-cards">
 			<div class="col-12 col-xl-8">
 				<div class="card h-100">

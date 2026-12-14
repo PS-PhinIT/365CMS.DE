@@ -202,6 +202,16 @@ einem eigenen Abschnitt je Plugin mit Ein/Aus, Schwere und Schwellen wie die Cor
 angemeldet oder abgeschaltet sind, und liefert dem Plugin die eingestellten Schwellen über `AlertService::threshold()`.
 Ein deaktiviertes Plugin verschwindet aus der Oberfläche; seine offenen Alarme werden entwarnt.
 
+Umsetzung W3.7: Die Registry ist `Alerts\AlertTypes`. Sie liest den Filter einmal je Anfrage, verwirft ungültige
+Einträge (Schlüssel, Bezeichnung über 80 Zeichen, Schwere, mehr als fünf Schwellen, Schwellen außerhalb 0 bis
+10 000 000 oder mit `min` > `default` > `max`, Doppelte, mehr als 100 Typen) und vermerkt sie im Log-Kanal `alerts`.
+Ein Plugin-Schlüssel darf hinter dem Typ einen Zusatz tragen (`plugin:shop:sync:eu`); Ein/Aus, Schwere und Schwellen
+gelten für den Typ. `raise()` lehnt unter einer Plugin-Quelle Core-Schlüssel ab, ebenso unbekannte und abgeschaltete
+Typen und Typen unter fremder Quelle; die eingestellte Schwere ersetzt die gemeldete. Neu sind
+`AlertService::threshold($schlüssel, $name)` und `resolveSource('plugin:<slug>')`; `FeatureHooks\AlertHooks` hängt
+diese an `plugin_deactivated` und `plugin_deleted`. Da ein deaktiviertes Plugin den Filter nicht mehr bedient, fehlt
+es danach in der Oberfläche von selbst; seine Einstellungen bleiben in `settings` für eine spätere Aktivierung.
+
 ## Übergang von `SecurityAlertService`
 
 - Scan, Schwellen, Fenster und Einstellungen (`security_alert_*`) bleiben. Nur Zustellung und Cooldown wandern in

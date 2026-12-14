@@ -43,6 +43,7 @@ use CMS\Services\Alerts\AlertOutcome;
 use CMS\Services\Alerts\AlertSchema;
 use CMS\Services\Alerts\AlertService;
 use CMS\Services\Alerts\AlertSettings;
+use CMS\Services\Alerts\AlertTypes;
 use CMS\Services\Alerts\Channels\AdminNoticeChannel;
 use CMS\Services\Alerts\Channels\MailChannel;
 use CMS\Services\Alerts\Channels\WebhookChannel;
@@ -121,6 +122,8 @@ final class AlertFixture
     public RecordingChannel $webhook;
     public RecordingChannel $mail;
     public AlertService $service;
+    /** Alarmtypen der Plugins (W3.7): `plugin:shop:sync` mit Schwelle `max_age` (Minuten, 5 bis 1 440, Standard 60). */
+    public AlertTypes $types;
 
     /** @param array<string, string> $settings */
     public function __construct(public readonly MariaDbTestDatabase $db, array $settings = [], ?array $channels = null)
@@ -132,6 +135,7 @@ final class AlertFixture
         $this->notice = new RecordingChannel('admin_notice', 'ok', 'warning', false);
         $this->webhook = new RecordingChannel('webhook', 'ok', 'warning', false);
         $this->mail = new RecordingChannel('mail', 'ok', 'warning');
+        $this->types = new AlertTypes(static fn (): array => [shopAlertType()]);
         $this->service = $this->service($channels ?? [$this->notice, $this->webhook, $this->mail]);
     }
 
@@ -145,7 +149,8 @@ final class AlertFixture
             fn (): int => $this->time,
             function (string $action, string $description, array $metadata, string $severity): void {
                 $this->audit[] = [$action, $description, $metadata, $severity];
-            }
+            },
+            $this->types
         );
     }
 
@@ -168,6 +173,18 @@ final class AlertFixture
     {
         return $this->service->raise(new Alert($key, $source, $severity, $title, 'Der Lauf ist abgebrochen.', $context));
     }
+}
+
+/** Alarmtyp `plugin:shop:sync` des Test-Plugins „shop“ (W3.7). */
+function shopAlertType(array $override = []): array
+{
+    return $override + [
+        'key' => 'plugin:shop:sync',
+        'label' => 'Shop-Abgleich',
+        'description' => 'Abgleich mit dem Warenwirtschaftssystem',
+        'severity' => 'warning',
+        'thresholds' => ['max_age' => ['label' => 'Höchstalter', 'unit' => 'min', 'default' => 60, 'min' => 5, 'max' => 1440]],
+    ];
 }
 
 /** Neue Testdatenbank mit `settings` und `alert_state` (wie `SchemaManager::getSchemaQueries()`). */
@@ -231,7 +248,7 @@ T::run('Schlüssel, Quelle, Schwere', static function (): void {
     foreach (['cron.failed:daily', 'cron.stale', 'backup.failed:full', 'webhook.endpoint_disabled:12', 'disk.low', 'system.test', 'cron.callback_failed:cms_cron_daily', 'payment.after_cancel:ord-2026.1'] as $key) {
         T::check(AlertService::validKey($key), 'gültig: ' . $key);
     }
-    foreach (['', 'cron', 'Cron.failed', 'cron.failed:', 'cron.failed:a b', '1cron.x', 'cron..x', 'cron.failed:' . str_repeat('a', 61), "cron.stale\n", 'plugin:shop:sync', 'cron.x:' . str_repeat('a', 55) . '.' . str_repeat('b', 60)] as $key) {
+    foreach (['', 'cron', 'Cron.failed', 'cron.failed:', 'cron.failed:a b', '1cron.x', 'cron..x', 'cron.failed:' . str_repeat('a', 61), "cron.stale\n", 'plugin:shop', 'plugin:Shop:sync', 'plugin:shop:Sync', 'plugin:shop:1sync', 'plugin:shop:sync:', 'plugin::sync', 'cron.x:' . str_repeat('a', 55) . '.' . str_repeat('b', 60)] as $key) {
         T::check(!AlertService::validKey($key), 'ungültig: ' . json_encode($key));
     }
     T::check(!AlertService::validKey('a' . str_repeat('b', 59) . '.' . str_repeat('c', 60)), 'über 120 Zeichen abgelehnt');
@@ -440,7 +457,13 @@ T::run('Admin-Hinweis-Kanal, Registrierung', static function (): void {
     T::check($channel->deliver(alertDelivery('cron.stale', 'warning'), $settings) && $cleared === 1, 'Zustellung verwirft den Hinweis-Cache');
     T::same(['admin_notice', 'webhook', 'mail'], array_map(static fn (AlertChannel $c): string => $c->name(), AlertService::defaultChannels()), 'Kanäle des Cores in fester Reihenfolge');
 
+    $lifecycle = static fn (): array => [count(Hooks::getCallbacks('plugin_deactivated', 'action')), count(Hooks::getCallbacks('plugin_deleted', 'action'))];
+    [$deactivated, $deleted] = $lifecycle();
     AlertHooks::register();
+    T::same([$deactivated + 1, $deleted + 1], $lifecycle(), 'W3.7: Listener an plugin_deactivated und plugin_deleted');
+    T::same(['plugin_deactivated', 'plugin_deleted'], array_keys(AlertHooks::PLUGIN_LIFECYCLE), 'genau diese Plugin-Ereignisse');
+    $manager = (string) file_get_contents(ABSPATH . 'core/PluginManager.php');
+    T::check(str_contains($manager, "Hooks::doAction('plugin_deactivated', \$plugin);") && str_contains($manager, "Hooks::doAction('plugin_deleted', \$plugin);"), 'PluginManager löst beide Ereignisse aus');
     T::same('Alarm ausgelöst', WebhookService::events()['alert.raised'] ?? null, 'Webhook-Ereignis alert.raised über cms_webhook_event');
     $checks = (new ReflectionProperty(CMS\Services\AdminNoticeService::class, 'registeredChecks'))->getValue();
     T::check(isset($checks['Alarme']), 'Hinweis-Prüfung „Alarme“ registriert');
@@ -619,23 +642,145 @@ T::run('Alarm-Seite: Ansicht (gerendert)', static function (): void {
     T::same(1, substr_count($html, ' disabled>'), 'vor v28: nur der Testalarm gesperrt');
     $html = $render(['alerts' => [], 'quiet_until' => null] + $base);
     T::check(str_contains($html, 'Keine offenen oder unbestätigten Alarme.') && !str_contains($html, 'Schonfrist nach'), 'leer, ohne Schonfrist');
+    T::check(str_contains($html, 'Kein aktives Plugin meldet Alarmtypen an') && !str_contains($html, 'save_plugin_alert_types'), 'ohne Plugin-Typen: Hinweis statt Formular');
+
+    $pluginTypes = ['shop' => [
+        ['key' => 'plugin:shop:sync', 'label' => 'Abgleich <i>', 'description' => 'Text & mehr', 'default_severity' => 'warning', 'enabled' => true, 'severity' => 'error',
+            'thresholds' => ['max_age' => ['label' => 'Höchstalter', 'unit' => 'min', 'default' => 60, 'min' => 5, 'max' => 1440, 'value' => 90]]],
+        ['key' => 'plugin:shop:api', 'label' => 'API', 'description' => '', 'default_severity' => 'error', 'enabled' => false, 'severity' => 'error', 'thresholds' => []],
+    ]];
+    $html = $render(['plugin_types' => $pluginTypes] + $base);
+    T::same(1, substr_count($html, 'value="save_plugin_alert_types"'), 'ein Formular für die Plugin-Typen');
+    T::check(str_contains($html, 'Plugin <code>shop</code>') && str_contains($html, 'Abgleich &lt;i&gt;') && str_contains($html, '<code>plugin:shop:sync</code> · Text &amp; mehr'), 'Plugin, Bezeichnung und Beschreibung maskiert');
+    T::check(str_contains($html, 'name="plugin_alert[plugin:shop:sync][enabled]" value="1" checked') && str_contains($html, 'name="plugin_alert[plugin:shop:api][enabled]" value="1" aria-label'), 'Ein/Aus nach Einstellung');
+    T::check(str_contains($html, '<option value="error" selected>Fehler</option>') && str_contains($html, '<option value="warning">Warnung (Standard)</option>') && str_contains($html, '<option value="error" selected>Fehler (Standard)</option>'), 'Schwere gewählt, Standard markiert');
+    T::check(str_contains($html, 'type="number" min="5" max="1440" name="plugin_alert[plugin:shop:sync][threshold][max_age]" value="90"') && str_contains($html, 'Höchstalter (min), 5 bis 1440'), 'Schwelle mit Grenzen und Wert');
+    T::check(str_contains($html, 'id="fld-pa-plugin-shop-sync-max_age"') && str_contains($html, 'for="fld-pa-plugin-shop-sync-max_age"'), 'Feld-ID ohne Doppelpunkt, Label verknüpft');
+    T::same(1, substr_count($html, '<span class="text-secondary">–</span>'), 'Typ ohne Schwellen: Strich');
+    T::same(0, substr_count($html, ' disabled>'), 'mit Recht: Plugin-Formular offen');
+    T::same(3, substr_count($render(['plugin_types' => $pluginTypes, 'can_manage' => false] + $base), ' disabled>'), 'ohne Recht: auch das Plugin-Formular gesperrt');
 });
 
 T::run('Alarm-Seite: Einbindung (Quelltext)', static function () use ($source): void {
     $page = $source('CMS/admin/system-monitor-page.php');
-    T::check(str_contains($page, "'email-alerts' => ['save_monitoring_alerts', 'send_monitoring_test_email', 'save_alert_settings', 'acknowledge_alert', 'send_test_alert'],"), 'Aktionen der Seite');
-    T::check(str_contains($page, "'save_alert_settings' => 'manage_alerts',") && str_contains($page, "'acknowledge_alert' => 'manage_alerts',") && str_contains($page, "'send_test_alert' => 'manage_alerts',"), 'Aktionen verlangen manage_alerts');
+    T::check(str_contains($page, "'email-alerts' => ['save_monitoring_alerts', 'send_monitoring_test_email', 'save_alert_settings', 'acknowledge_alert', 'send_test_alert', 'save_plugin_alert_types'],"), 'Aktionen der Seite');
+    T::check(str_contains($page, "'save_alert_settings' => 'manage_alerts',") && str_contains($page, "'acknowledge_alert' => 'manage_alerts',") && str_contains($page, "'send_test_alert' => 'manage_alerts',") && str_contains($page, "'save_plugin_alert_types' => 'manage_alerts',"), 'Aktionen verlangen manage_alerts');
     T::check(str_contains($page, "'page_title' => 'Monitoring · Alarme',"), 'Seitentitel');
     T::check(str_contains($page, "&& (\$capability === null || \\CMS\\Auth::instance()->hasCapability(\$capability));"), 'Recht der Aktion wird geprüft');
     $module = $source('CMS/admin/modules/system/SystemInfoModule.php');
     T::check(str_contains($module, "\$recipients = AlertSettings::normalizeRecipients(\$settings['monitor_alert_email']);"), 'Empfänger beim Speichern geprüft');
-    foreach (["'save_alert_settings' => AlertAdmin::create()->saveSettings(\$post),", "'acknowledge_alert' => AlertAdmin::create()->acknowledge(\$post),", "'send_test_alert' => AlertAdmin::create()->sendTest(\$post),", "'alerts' => AlertAdmin::create()->overview(),"] as $needle) {
+    foreach (["'save_alert_settings' => AlertAdmin::create()->saveSettings(\$post),", "'acknowledge_alert' => AlertAdmin::create()->acknowledge(\$post),", "'send_test_alert' => AlertAdmin::create()->sendTest(\$post),", "'save_plugin_alert_types' => AlertAdmin::create()->savePluginTypes(\$post),", "'alerts' => AlertAdmin::create()->overview(),"] as $needle) {
         T::check(str_contains($module, $needle), 'Modul: ' . $needle);
     }
     $view = $source('CMS/admin/views/system/email-alerts.php');
-    T::same(5, substr_count($view, 'name="csrf_token"'), 'jedes Formular mit CSRF-Token (fünf Formulare)');
+    T::same(6, substr_count($view, 'name="csrf_token"'), 'jedes Formular mit CSRF-Token (sechs Formulare)');
     T::check(!str_contains($view, 'method="get"'), 'keine Aktion per GET');
     T::check(str_contains($source('CMS/admin/views/system/subnav.php'), "['slug' => 'monitor-email-alerts', 'label' => 'Alarme', 'url' => '/admin/monitor-email-alerts']"), 'Unternavigation „Alarme“');
+});
+
+T::run('Plugin-Alarmtypen: Anmeldung und Prüfung', static function (): void {
+    $types = static fn (array $entries): AlertTypes => new AlertTypes(static fn (): array => $entries);
+    $valid = $types([shopAlertType(), 'plugin:blog:spam' => ['label' => 'Spam-Welle', 'description' => '<b>Viele</b>   Spam-Kommentare'], shopAlertType(['key' => 'plugin:shop:api', 'label' => 'API-Fehler', 'severity' => 'error', 'thresholds' => []])]);
+    T::same(['plugin:blog:spam', 'plugin:shop:api', 'plugin:shop:sync'], array_keys($valid->all()), 'nach Slug und Bezeichnung sortiert; Schlüssel auch aus dem Index');
+    T::same(['key' => 'plugin:blog:spam', 'slug' => 'blog', 'type' => 'spam', 'label' => 'Spam-Welle', 'description' => 'Viele Spam-Kommentare', 'severity' => 'warning', 'thresholds' => []], $valid->get('plugin:blog:spam'), 'Standard-Schwere warning, Beschreibung ohne HTML');
+    T::same(['label' => 'Höchstalter', 'unit' => 'min', 'default' => 60, 'min' => 5, 'max' => 1440], $valid->get('plugin:shop:sync:eu')['thresholds']['max_age'] ?? null, 'get() mit Zusatz hinter dem Typ');
+    T::same([null, null, []], [$valid->get('plugin:shop:none'), $valid->get('cron.stale'), $valid->rejected()], 'unbekannt und Core: null; nichts verworfen');
+
+    $cases = [
+        'bad1' => [['key' => 'plugin:Shop:x', 'label' => 'X'], 'invalid_key'],
+        'bad2' => [['key' => 'cron.stale', 'label' => 'X'], 'invalid_key'],
+        'bad3' => [['key' => 'plugin:shop:a', 'label' => '  '], 'missing_label'],
+        'bad4' => [['key' => 'plugin:shop:b', 'label' => str_repeat('L', 81)], 'missing_label'],
+        'bad5' => [['key' => 'plugin:shop:c', 'label' => 'X', 'severity' => 'fatal'], 'invalid_severity'],
+        'bad6' => [['key' => 'plugin:shop:d', 'label' => 'X', 'thresholds' => array_fill_keys(['a', 'b', 'c', 'd', 'e', 'f'], ['label' => 'S', 'default' => 1])], 'invalid_thresholds'],
+        'bad7' => [['key' => 'plugin:shop:e', 'label' => 'X', 'thresholds' => ['Max' => ['label' => 'S', 'default' => 1]]], 'invalid_threshold'],
+        'bad8' => [['key' => 'plugin:shop:f', 'label' => 'X', 'thresholds' => ['max' => ['label' => 'S', 'default' => 1, 'min' => 2]]], 'invalid_threshold'],
+        'bad9' => [['key' => 'plugin:shop:g', 'label' => 'X', 'thresholds' => ['max' => ['label' => 'S', 'default' => 9, 'max' => 8]]], 'invalid_threshold'],
+        'bad10' => [['key' => 'plugin:shop:h', 'label' => 'X', 'thresholds' => ['max' => ['label' => 'S', 'default' => '5']]], 'invalid_threshold'],
+        'bad11' => [['key' => 'plugin:shop:i', 'label' => 'X', 'thresholds' => ['max' => ['label' => 'S', 'default' => 0, 'min' => -1]]], 'invalid_threshold'],
+        'bad12' => [['key' => 'plugin:shop:j', 'label' => 'X', 'thresholds' => ['max' => ['label' => 'S', 'default' => 1, 'max' => 10000001]]], 'invalid_threshold'],
+        'bad13' => [['key' => 'plugin:shop:k', 'label' => 'X', 'thresholds' => ['max' => ['default' => 1]]], 'invalid_threshold'],
+        'bad14' => [['key' => 'plugin:shop:l', 'label' => 'X', 'thresholds' => 'max'], 'invalid_thresholds'],
+        'bad15' => [['key' => 'plugin:shop:m', 'label' => 'X', 'thresholds' => ['max' => 5]], 'invalid_threshold'],
+        'bad16' => [['key' => 'plugin:shop:n', 'label' => 'X', 'thresholds' => ['max' => ['label' => 'S', 'default' => 1, 'min' => '0']]], 'invalid_threshold'],
+        'bad17' => [['key' => 'plugin:shop:o', 'label' => 'X', 'thresholds' => ['max' => ['label' => 'S', 'default' => 1, 'max' => 9.5]]], 'invalid_threshold'],
+    ];
+    $rejected = $types(array_merge(array_map(static fn (array $case): array => $case[0], array_values($cases)), ['kaputt', shopAlertType(), shopAlertType(['label' => 'Doppelt'])]))->rejected();
+    $expected = [];
+    foreach (array_values($cases) as $case) {
+        $expected[$case[0]['key']] = $case[1];
+    }
+    T::same($expected + ['17' => 'not_an_array', 'plugin:shop:sync' => 'duplicate'], $rejected, 'jeder ungültige Eintrag mit Grund');
+    $logged = [];
+    $logging = new AlertTypes(static fn (): array => ['kaputt', shopAlertType()], static function (array $rejected) use (&$logged): void {
+        $logged[] = $rejected;
+    });
+    $logging->all();
+    $logging->all();
+    $logging->rejected();
+    T::same([['0' => 'not_an_array']], $logged, 'verworfene Einträge einmal je Anfrage protokolliert');
+    $quiet = [];
+    $clean = new AlertTypes(static fn (): array => [shopAlertType()], static function (array $rejected) use (&$quiet): void {
+        $quiet[] = $rejected;
+    });
+    $clean->all();
+    T::same([], $quiet, 'ohne Verworfene kein Log-Eintrag');
+    $edge = $types([shopAlertType(['thresholds' => ['a' => ['label' => 'S', 'default' => 0, 'min' => 0, 'max' => 0], 'b' => ['label' => 'S', 'default' => 10000000, 'min' => 10000000], 'c' => ['label' => 'S', 'default' => 3], 'd' => ['label' => 'S', 'default' => 3], 'e' => ['label' => 'S', 'default' => 3]]]), ['key' => 'plugin:shop:z', 'label' => str_repeat('L', 80)]]);
+    T::same([[], 2, 10000000, ['label' => 'S', 'unit' => '', 'default' => 3, 'min' => 0, 'max' => 10000000]], [$edge->rejected(), count($edge->all()), $edge->get('plugin:shop:sync')['thresholds']['b']['max'], $edge->get('plugin:shop:sync')['thresholds']['c']], 'Grenzen: fünf Schwellen, 0 und 10 000 000, 80 Zeichen; Standard-Grenzen');
+
+    $many = [];
+    for ($i = 0; $i <= AlertTypes::MAX_TYPES; $i++) {
+        $many[] = ['key' => 'plugin:p' . $i . ':t', 'label' => 'T' . $i];
+    }
+    $limited = $types($many);
+    T::same([100, ['100' => 'too_many']], [count($limited->all()), $limited->rejected()], 'höchstens 100 Typen');
+    $throwing = new AlertTypes(static function (): array {
+        throw new RuntimeException('kaputt');
+    });
+    T::same([[], ['filter' => 'filter_failed']], [$throwing->all(), $throwing->rejected()], 'Filter wirft: keine Typen');
+    $scalar = new AlertTypes(static fn (): string => 'x');
+    T::same([[], ['filter' => 'not_an_array']], [$scalar->all(), $scalar->rejected()], 'Filter liefert kein Array');
+
+    $filter = static function (mixed $types): array {
+        $types = is_array($types) ? $types : [];
+        $types[] = shopAlertType();
+
+        return $types;
+    };
+    Hooks::addFilter(AlertTypes::FILTER, $filter);
+    try {
+        T::same(['plugin:shop:sync'], array_keys((new AlertTypes())->all()), 'Standard: Filter cms_alert_types');
+    } finally {
+        Hooks::removeFilter(AlertTypes::FILTER, $filter);
+    }
+    T::same([], (new AlertTypes())->all(), 'ohne Plugin: keine Typen');
+
+    foreach (['plugin:shop:sync' => 'plugin:shop:sync', 'plugin:shop:sync:eu.1' => 'plugin:shop:sync', 'plugin:my-shop_2:a1' => 'plugin:my-shop_2:a1', 'plugin:shop' => null, 'plugin:Shop:sync' => null, 'cron.stale' => null, 'xplugin:shop:sync' => null, 'plugin:shop:1x' => null] as $key => $base) {
+        T::same($base, AlertTypes::baseKey($key), 'baseKey ' . $key);
+    }
+    T::same('alerts.plugin.my-shop.sync.', AlertTypes::optionPrefix('plugin:my-shop:sync'), 'Präfix der Einstellungen');
+
+    $posted = ['plugin_alert' => [
+        'plugin:shop:sync' => ['enabled' => '1', 'severity' => 'critical', 'threshold' => ['max_age' => '2']],
+        'plugin:shop:api' => ['severity' => 'loud'],
+        'plugin:other:x' => ['enabled' => '1'],
+    ]];
+    T::same([
+        'alerts.plugin.blog.spam.enabled' => '0', 'alerts.plugin.blog.spam.severity' => 'warning',
+        'alerts.plugin.shop.api.enabled' => '0', 'alerts.plugin.shop.api.severity' => 'error',
+        'alerts.plugin.shop.sync.enabled' => '1', 'alerts.plugin.shop.sync.severity' => 'critical', 'alerts.plugin.shop.sync.threshold.max_age' => '5',
+    ], $valid->sanitize($posted), 'Formular: nur angemeldete Typen, Schwere sonst Standard, Schwelle auf die Untergrenze');
+    foreach (['99999' => '1440', '1440' => '1440', ' 30 ' => '30', 'abc' => '60', '-5' => '60', '123456789' => '60', '' => '60'] as $input => $stored) {
+        T::same($stored, $valid->sanitize(['plugin_alert' => ['plugin:shop:sync' => ['threshold' => ['max_age' => (string) $input]]]])['alerts.plugin.shop.sync.threshold.max_age'], 'Schwelle ' . json_encode((string) $input));
+    }
+    T::same('60', $valid->sanitize(['plugin_alert' => ['plugin:shop:sync' => ['threshold' => ['max_age' => ['5']]]]])['alerts.plugin.shop.sync.threshold.max_age'], 'Schwelle als Array: Standard');
+    T::same('0', $valid->sanitize(['plugin_alert' => 'x'])['alerts.plugin.shop.sync.enabled'], 'kaputtes Formular: aus');
+    T::same([], $types([])->sanitize($posted), 'ohne Typen: nichts zu speichern');
+
+    $settings = new AlertSettings(null, ['alerts.plugin.shop.sync.enabled' => '0', 'alerts.plugin.shop.sync.severity' => ' Critical ', 'alerts.plugin.shop.sync.threshold.max_age' => '3', 'alerts.plugin.shop.api.severity' => 'loud', 'alerts.plugin.shop.api.threshold.n' => '2000', 'alerts.plugin.shop.x.threshold.n' => 'zehn']);
+    T::same([false, true], [$settings->pluginEnabled('plugin:shop:sync'), $settings->pluginEnabled('plugin:shop:api')], 'Ein/Aus, Standard an');
+    T::same(['critical', 'error'], [$settings->pluginSeverity('plugin:shop:sync', 'warning'), $settings->pluginSeverity('plugin:shop:api', 'error')], 'Schwere eingestellt oder Standard');
+    T::same([5, 1440, 60, 60], [$settings->pluginThreshold('plugin:shop:sync', 'max_age', 60, 5, 1440), $settings->pluginThreshold('plugin:shop:api', 'n', 60, 5, 1440), $settings->pluginThreshold('plugin:shop:x', 'n', 60, 5, 1440), $settings->pluginThreshold('plugin:shop:none', 'n', 60, 5, 1440)], 'Schwelle in Grenzen, sonst Standard');
 });
 
 // ── Mit Datenbank ─────────────────────────────────────────────────────────────────────────────────
@@ -1007,8 +1152,8 @@ T::run('Ablehnung ohne Ausnahme', static function (): void {
     T::same(0, (int) $f->db->get_var('SELECT COUNT(*) FROM cms_alert_state'), 'keine Zeile');
     T::same([0, []], [count($f->mail->deliveries), $f->audit], 'keine Zustellung, kein Audit');
     T::same(AlertOutcome::Delivered, $f->service->raise(new Alert('cron.stale', 'cron', 'error', str_repeat('ä', 150), str_repeat('m', 2000))), 'genau 150 und 2 000 Zeichen angenommen');
-    T::same(AlertOutcome::Delivered, $f->service->raise(new Alert('disk.low', 'plugin:shop', 'warning', "Zwei\nZeilen  Titel", "\x07Text\r\nmit Umbruch ")), 'Plugin-Quelle angenommen');
-    T::same(['Zwei Zeilen Titel', "Text\nmit Umbruch"], [$f->row('disk.low')->title, $f->row('disk.low')->message], 'Titel einzeilig, Text ohne Steuerzeichen');
+    T::same(AlertOutcome::Delivered, $f->service->raise(new Alert('plugin:shop:sync', 'plugin:shop', 'warning', "Zwei\nZeilen  Titel", "\x07Text\r\nmit Umbruch ")), 'Plugin-Alarmtyp angenommen');
+    T::same(['Zwei Zeilen Titel', "Text\nmit Umbruch"], [$f->row('plugin:shop:sync')->title, $f->row('plugin:shop:sync')->message], 'Titel einzeilig, Text ohne Steuerzeichen');
 
     $f->db->execute('DROP TABLE cms_alert_state');
     T::same(AlertOutcome::Rejected, $f->raise('cron.stale'), 'Tabelle fehlt: Rejected statt Ausnahme');
@@ -1671,6 +1816,102 @@ T::run('Alarm-Seite: Übersicht, Bestätigen, Testalarm, Recht', static function
     $none = new AlertAdmin($fresh->service, new AlertSettings(null, []), static fn (): bool => true, static fn (): ?int => null, fn (): int => $f->time);
     T::same([false, []], [$none->overview()['available'], $none->overview()['alerts']], 'ohne alert_state: nicht verfügbar');
     T::same(['success' => false, 'error' => 'Alarme sind erst nach dem Datenbank-Update auf v28 verfügbar.'], $none->sendTest(['test_severity' => 'warning']), 'Testalarm ohne alert_state');
+});
+
+T::run('Plugin-Alarme: raise, Ein/Aus, Schwere, Schwelle, Entwarnung', static function (): void {
+    $db = alertDatabase();
+    $f = new AlertFixture($db);
+    $raise = static fn (string $key, string $source = 'plugin:shop', string $severity = 'warning'): AlertOutcome => $f->service->raise(new Alert($key, $source, $severity, 'Abgleich hängt', 'Seit 2 h kein Abgleich.'));
+    T::same(AlertOutcome::Delivered, $raise('plugin:shop:sync'), 'angemeldeter Typ angenommen');
+    T::same(AlertOutcome::Delivered, $raise('plugin:shop:sync:eu'), 'mit Zusatz hinter dem Typ');
+    T::same(['plugin:shop', 'warning'], [$f->row('plugin:shop:sync')->source, $f->row('plugin:shop:sync:eu')->severity], 'Quelle und Schwere gespeichert');
+    $count = (int) $db->get_var('SELECT COUNT(*) FROM cms_alert_state');
+    foreach ([
+        'Core-Schlüssel unter Plugin-Quelle' => ['disk.low', 'plugin:shop'],
+        'unbekannter Typ' => ['plugin:shop:other', 'plugin:shop'],
+        'fremde Plugin-Quelle' => ['plugin:shop:sync', 'plugin:blog'],
+        'Core-Quelle mit Plugin-Typ' => ['plugin:shop:sync', 'system'],
+        'Typ eines anderen Plugins' => ['plugin:blog:sync', 'plugin:blog'],
+    ] as $label => [$key, $source]) {
+        T::same(AlertOutcome::Rejected, $raise($key, $source), $label . ': Rejected');
+    }
+    T::same($count, (int) $db->get_var('SELECT COUNT(*) FROM cms_alert_state'), 'abgelehnte ohne Zeile');
+
+    $settings = new AlertSettings($db);
+    $settings->save(['alerts.plugin.shop.sync.severity' => 'critical', 'alerts.plugin.shop.sync.threshold.max_age' => '3']);
+    $f->service = $f->service([$f->notice, $f->webhook, $f->mail]);
+    T::same(AlertOutcome::Delivered, $raise('plugin:shop:sync:us', 'plugin:shop', 'info'), 'eingestellte Schwere');
+    T::same('critical', $f->row('plugin:shop:sync:us')->severity, 'Schwere aus den Einstellungen ersetzt die des Plugins');
+    T::same([5, 5, null, null, null], [$f->service->threshold('plugin:shop:sync', 'max_age'), $f->service->threshold('plugin:shop:sync:eu', 'max_age'), $f->service->threshold('plugin:shop:sync', 'other'), $f->service->threshold('plugin:shop:none', 'max_age'), $f->service->threshold('disk.low', 'max_age')], 'threshold(): Untergrenze, mit Zusatz; unbekannt null');
+    $settings->save(['alerts.plugin.shop.sync.threshold.max_age' => '90']);
+    T::same(90, $f->service([])->threshold('plugin:shop:sync', 'max_age'), 'threshold(): eingestellter Wert');
+    $settings->save(['alerts.plugin.shop.sync.threshold.max_age' => 'x']);
+    T::same(60, $f->service([])->threshold('plugin:shop:sync', 'max_age'), 'threshold(): sonst Standard');
+    T::same($f->types, $f->service->types(), 'types() liefert die Registry');
+    T::same($f->types, $f->service->onlyChannels(['mail'])->types(), 'onlyChannels() behält die Registry');
+
+    $settings->save(['alerts.plugin.shop.sync.enabled' => '0']);
+    $f->service = $f->service([$f->notice, $f->webhook, $f->mail]);
+    T::same(AlertOutcome::Rejected, $raise('plugin:shop:sync:jp'), 'ausgeschalteter Typ: Rejected');
+    T::same(null, $f->row('plugin:shop:sync:jp'), 'ohne Zeile');
+    $settings->save(['alerts.plugin.shop.sync.enabled' => '1']);
+    $f->service = $f->service([$f->notice, $f->webhook, $f->mail]);
+
+    $f->raise('cron.stale');
+    $before = count($f->mail->deliveries);
+    T::same(0, $f->service->resolveSource('cron'), 'nur Plugin-Quellen');
+    T::same(0, $f->service->resolveSource('plugin:blog'), 'Quelle ohne offene Alarme');
+    T::same(3, $f->service->resolveSource('plugin:shop', 'Plugin deaktiviert.'), 'drei offene Alarme entwarnt');
+    T::same(null, $f->row('cron.stale')->resolved_at, 'Core-Alarm bleibt offen');
+    T::check($f->row('plugin:shop:sync')->resolved_at !== null && $f->row('plugin:shop:sync:us')->resolved_at !== null, 'Plugin-Alarme entwarnt');
+    T::same(['resolved:plugin:shop:sync:us'], array_slice($f->mail->keys(), $before), 'Entwarnungsmail nur für den kritischen Alarm');
+    T::same(0, $f->service->resolveSource('plugin:shop'), 'zweites Mal: nichts mehr offen');
+
+    T::same(AlertOutcome::Delivered, $raise('plugin:shop:sync'), 'erneut ausgelöst');
+    T::same([0, 0, 0], [AlertHooks::resolvePlugin(['shop'], 'x', $f->service), AlertHooks::resolvePlugin('', 'x', $f->service), AlertHooks::resolvePlugin('blog', 'x', $f->service)], 'resolvePlugin: kein Slug, leer, ohne offene Alarme');
+    T::same(1, AlertHooks::resolvePlugin('Shop', AlertHooks::PLUGIN_LIFECYCLE['plugin_deactivated'], $f->service), 'resolvePlugin: Slug in Kleinbuchstaben');
+    T::same(0, AlertHooks::resolvePlugin('shop', 'x', (new AlertFixture(MariaDbTestDatabase::create('+00:00')))->service), 'vor v28: 0 ohne Ausnahme');
+
+    $db->execute('ALTER TABLE cms_alert_state CHANGE source herkunft VARCHAR(40)');
+    T::same(0, $f->service->resolveSource('plugin:shop'), 'kaputte Tabelle: 0 ohne Ausnahme');
+});
+
+T::run('Alarm-Seite: Plugin-Alarmtypen', static function (): void {
+    $db = alertDatabase();
+    $f = new AlertFixture($db);
+    $canManage = true;
+    $audit = [];
+    $admin = new AlertAdmin($f->service, new AlertSettings($db), static function () use (&$canManage): bool {
+        return $canManage;
+    }, static fn (): ?int => 7, fn (): int => $f->time, static function (string $action, string $text, array $meta, string $severity) use (&$audit): void {
+        $audit[] = [$action, $severity, $meta];
+    });
+    $expected = ['shop' => [[
+        'key' => 'plugin:shop:sync', 'label' => 'Shop-Abgleich', 'description' => 'Abgleich mit dem Warenwirtschaftssystem', 'default_severity' => 'warning',
+        'enabled' => true, 'severity' => 'warning',
+        'thresholds' => ['max_age' => ['label' => 'Höchstalter', 'unit' => 'min', 'default' => 60, 'min' => 5, 'max' => 1440, 'value' => 60]],
+    ]]];
+    T::same($expected, $admin->overview()['plugin_types'], 'Übersicht: Typen nach Plugin mit Standardwerten');
+    T::same(['success' => true, 'message' => 'Plugin-Alarmtypen gespeichert.'], $admin->savePluginTypes(['plugin_alert' => ['plugin:shop:sync' => ['severity' => 'error', 'threshold' => ['max_age' => '120']]]]), 'speichern');
+    $saved = ['alerts.plugin.shop.sync.enabled' => '0', 'alerts.plugin.shop.sync.severity' => 'error', 'alerts.plugin.shop.sync.threshold.max_age' => '120'];
+    T::same(['alerts.plugin_types_saved', 'warning', $saved], $audit[0] ?? null, 'Audit mit den gespeicherten Werten');
+    $expected['shop'][0] = array_replace($expected['shop'][0], ['enabled' => false, 'severity' => 'error']);
+    $expected['shop'][0]['thresholds']['max_age']['value'] = 120;
+    $fresh = new AlertAdmin($f->service, new AlertSettings($db), static fn (): bool => true, static fn (): ?int => null, fn (): int => $f->time);
+    T::same($expected, $fresh->overview()['plugin_types'], 'Übersicht zeigt die gespeicherten Werte');
+    T::same(AlertOutcome::Rejected, $f->service([])->raise(new Alert('plugin:shop:sync', 'plugin:shop', 'warning', 'T', '')), 'ausgeschaltet gespeichert: Rejected');
+
+    $canManage = false;
+    T::same(['success' => false, 'error' => 'Für Alarme fehlt das Recht „manage_alerts“.'], $admin->savePluginTypes(['plugin_alert' => ['plugin:shop:sync' => ['enabled' => '1']]]), 'ohne manage_alerts verweigert');
+    T::same('0', (new AlertSettings($db))->raw('alerts.plugin.shop.sync.enabled'), 'nichts geändert');
+    $canManage = true;
+
+    $f->types = new AlertTypes(static fn (): array => []);
+    $empty = new AlertAdmin($f->service([]), new AlertSettings($db), static fn (): bool => true, static fn (): ?int => null, fn (): int => $f->time);
+    T::same([[], ['success' => false, 'error' => 'Kein Plugin meldet Alarmtypen an.']], [$empty->overview()['plugin_types'], $empty->savePluginTypes([])], 'ohne Typen: leer, nichts zu speichern');
+    $f->types = new AlertTypes(static fn (): array => [shopAlertType()]);
+    $broken = new AlertAdmin($f->service([]), new AlertSettings(null, []), static fn (): bool => true, static fn (): ?int => null, fn (): int => $f->time);
+    T::same(['success' => false, 'error' => 'Plugin-Alarmtypen konnten nicht gespeichert werden. Bitte Logs prüfen.'], $broken->savePluginTypes([]), 'Speichern scheitert: Fehlermeldung');
 });
 
 T::run('Konsole alerts:list, alerts:test, alerts:ack', static function (): void {

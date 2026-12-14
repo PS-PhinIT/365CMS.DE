@@ -108,11 +108,12 @@ Die Seite `/admin/monitor-email-alerts` (bisher *E-Mail-Benachrichtigungen*, Rou
 - **Bestätigen** (`acknowledge_alert`, POST mit CSRF-Token): beendet den Admin-Hinweis für den Alarm; Audit `alerts.acknowledged` mit dem Konto.
 - **Alarm-Einstellungen** (`save_alert_settings`): Mindestschwere für Mail und Webhook, Cooldown je Schwere, Mail-Budget, Entwarnungsmail sowie die Grenzen von `backup.stale` und `mail.queue_stale` (Tabelle oben). Werte außerhalb der Grenzen werden auf die Grenze gesetzt; Audit `alerts.settings_saved`.
 - **Testalarm** (`send_test_alert`): löst `system.test` in der gewählten Schwere aus und entwarnt ihn sofort. Er läuft über alle Kanäle wie ein echter Alarm (Mindestschwere, Mail-Budget) und beginnt immer eine neue Phase, damit ein zweiter Test nicht im Cooldown hängen bleibt. Bei `error` und `critical` folgt eine Entwarnungsmail, der Admin-Hinweis bleibt bis zur Bestätigung. Die Meldung nennt die Kanäle, über die er zugestellt wurde.
+- **Plugin-Alarmtypen** (`save_plugin_alert_types`, seit W3.7): je aktivem Plugin, das über `cms_alert_types` Typen anmeldet, eine Tabelle mit Ein/Aus, Schwere (Standard des Plugins markiert) und den Schwellen mit ihren Grenzen. Ausgeschaltete Typen nimmt die Alarmierung nicht an; die Schwere ersetzt die des Plugins. Werte unter `alerts.plugin.<slug>.<typ>.*`; Audit `alerts.plugin_types_saved`. Ohne angemeldete Typen steht dort nur ein Hinweis. Beim Deaktivieren oder Löschen eines Plugins werden seine offenen Alarme entwarnt.
 - Darunter wie bisher Empfänger, Mail-Schalter, Monitoring-Schwellen, Security-Alarmierung und die Test-E-Mail.
 
 Vor dem Datenbank-Update auf v28 zeigt die Seite statt der Alarme einen Hinweis.
 
-Bestätigen und Ändern erfordern das Recht `manage_alerts` ([RBAC.md](../users-groups/RBAC.md#alarm-recht-manage_alerts-seit-430)). Hooks für Plugins: `cms_alert_raised` und `cms_alert_resolved` ([HOOKS-REFERENCE.md](../../core/HOOKS-REFERENCE.md#alarme-seit-430)).
+Bestätigen und Ändern erfordern das Recht `manage_alerts` ([RBAC.md](../users-groups/RBAC.md#alarm-recht-manage_alerts-seit-430)). Hooks für Plugins: `cms_alert_types`, `cms_alert_raised` und `cms_alert_resolved` ([HOOKS-REFERENCE.md](../../core/HOOKS-REFERENCE.md#alarme-seit-430)).
 
 ### Cron
 

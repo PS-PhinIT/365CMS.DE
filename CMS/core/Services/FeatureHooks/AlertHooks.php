@@ -1,7 +1,8 @@
 <?php
 /**
  * Hooks der Alarmierung (4.3.0): Webhook-Ereignis `alert.raised` und Admin-Hinweis für unbestätigte Alarme (W3.2),
- * Quellen mit Ereignis (W3.3, `Alerts\Sources\EventSources`) und Prüfung von `cron.stale` bei Admin-Aufrufen (W3.4). Die stündliche Zusammenfassung unterdrückter
+ * Quellen mit Ereignis (W3.3, `Alerts\Sources\EventSources`), Prüfung von `cron.stale` bei Admin-Aufrufen (W3.4) und
+ * Entwarnung der Plugin-Alarme beim Deaktivieren oder Löschen eines Plugins (W3.7). Die stündliche Zusammenfassung unterdrückter
  * Wiederholungen und der Sicherheits-Scan hängen in `Bootstrap` an `cms_cron_hourly`.
  *
  * @package CMSv2\Core\Services
@@ -28,6 +29,11 @@ final class AlertHooks
 {
     /** Hinweis-Prüfung, die bei Admin-Aufrufen `cron.stale` prüft (W3.4); liefert selbst nie einen Hinweis. */
     public const CRON_STALE_CHECK_NAME = 'Alarme: Cron-Ausfall';
+    /** Plugin-Ereignis → Entwarnungstext (W3.7). */
+    public const PLUGIN_LIFECYCLE = [
+        'plugin_deactivated' => 'Plugin deaktiviert; offene Alarme des Plugins entwarnt.',
+        'plugin_deleted' => 'Plugin gelöscht; offene Alarme des Plugins entwarnt.',
+    ];
 
     public static function register(): void
     {
@@ -67,5 +73,28 @@ final class AlertHooks
             }
         );
         EventSources::register();
+        // W3.7: Ein deaktiviertes oder gelöschtes Plugin meldet nichts mehr; seine offenen Alarme bleiben nicht stehen.
+        foreach (self::PLUGIN_LIFECYCLE as $action => $message) {
+            Hooks::addAction($action, static function (mixed $slug) use ($message): void {
+                self::resolvePlugin($slug, $message);
+            });
+        }
+    }
+
+    /** Entwarnt die offenen Alarme der Quelle `plugin:<slug>`; Anzahl, 0 vor v28 oder bei ungültigem Slug. */
+    public static function resolvePlugin(mixed $slug, string $message, ?AlertService $alerts = null): int
+    {
+        if (!is_string($slug)) {
+            return 0;
+        }
+        try {
+            // Vor v28 fehlt alert_state; ohne die Prüfung liefe nur eine scheiternde Abfrage mit Log-Eintrag.
+            $alerts ??= AlertService::instance();
+
+            return $alerts->available() ? $alerts->resolveSource('plugin:' . strtolower($slug), $message) : 0;
+        } catch (\Throwable) {
+            // Deaktivieren und Löschen dürfen an der Entwarnung nicht scheitern.
+            return 0;
+        }
     }
 }

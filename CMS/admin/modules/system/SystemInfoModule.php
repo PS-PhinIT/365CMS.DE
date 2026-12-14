@@ -253,6 +253,7 @@ class SystemInfoModule
             'save_alert_settings' => AlertAdmin::create()->saveSettings($post),
             'acknowledge_alert' => AlertAdmin::create()->acknowledge($post),
             'send_test_alert' => AlertAdmin::create()->sendTest($post),
+            'save_plugin_alert_types' => AlertAdmin::create()->savePluginTypes($post),
             'run_cron_direct' => $this->runCronDirect($post),
             'run_cron_loopback' => $this->runCronLoopback($post),
             default => ['success' => false, 'error' => 'Unbekannte Aktion.'],

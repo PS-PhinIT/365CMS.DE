@@ -14,7 +14,7 @@ if (!defined('ABSPATH')) {
 
 /**
  * Logik der Seite *Monitoring → Alarme* (`/admin/monitor-email-alerts`, seit 4.3.0): Übersicht der offenen und
- * unbestätigten Alarme, Alarm-Einstellungen, Bestätigen und Testalarm. Ändern, Bestätigen und Testalarm verlangen
+ * unbestätigten Alarme, Alarm-Einstellungen, Plugin-Alarmtypen (W3.7), Bestätigen und Testalarm. Ändern, Bestätigen und Testalarm verlangen
  * `manage_alerts`; das Ansehen regelt die Seite.
  */
 final class AlertAdmin
@@ -70,7 +70,58 @@ final class AlertAdmin
             'quiet_until' => $quietUntil !== null && ($this->clock)() < $quietUntil ? gmdate('Y-m-d H:i', $quietUntil) . ' UTC' : null,
             'recipients' => count(MailChannel::recipients($this->settings)),
             'severity_labels' => self::SEVERITY_LABELS,
+            'plugin_types' => $this->pluginTypes(),
         ];
+    }
+
+    /**
+     * Angemeldete Alarmtypen der Plugins (W3.7) nach Slug, je Typ mit den eingestellten Werten.
+     *
+     * @return array<string, list<array<string, mixed>>>
+     */
+    public function pluginTypes(): array
+    {
+        $groups = [];
+        foreach ($this->alerts->types()->all() as $key => $type) {
+            $thresholds = [];
+            foreach ($type['thresholds'] as $name => $threshold) {
+                $thresholds[$name] = $threshold + ['value' => $this->settings->pluginThreshold($key, $name, $threshold['default'], $threshold['min'], $threshold['max'])];
+            }
+            $groups[$type['slug']][] = [
+                'key' => $key,
+                'label' => $type['label'],
+                'description' => $type['description'],
+                'default_severity' => $type['severity'],
+                'enabled' => $this->settings->pluginEnabled($key),
+                'severity' => $this->settings->pluginSeverity($key, $type['severity']),
+                'thresholds' => $thresholds,
+            ];
+        }
+
+        return $groups;
+    }
+
+    /**
+     * Speichert Ein/Aus, Schwere und Schwellen der Plugin-Alarmtypen (W3.7).
+     *
+     * @param array<string, mixed> $post
+     * @return array{success: bool, message?: string, error?: string}
+     */
+    public function savePluginTypes(array $post): array
+    {
+        if (!($this->canManage)()) {
+            return self::denied();
+        }
+        $values = $this->alerts->types()->sanitize($post);
+        if ($values === []) {
+            return ['success' => false, 'error' => 'Kein Plugin meldet Alarmtypen an.'];
+        }
+        if (!$this->settings->save($values)) {
+            return ['success' => false, 'error' => 'Plugin-Alarmtypen konnten nicht gespeichert werden. Bitte Logs prüfen.'];
+        }
+        $this->audit('alerts.plugin_types_saved', 'Plugin-Alarmtypen gespeichert', $values, 'warning');
+
+        return ['success' => true, 'message' => 'Plugin-Alarmtypen gespeichert.'];
     }
 
     /**

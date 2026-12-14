@@ -15,7 +15,7 @@ const CMS_ADMIN_SYSTEM_MONITOR_SECTION_ACTIONS = [
     'disk' => [],
     'scheduled-tasks' => [],
     'health-check' => [],
-    'email-alerts' => ['save_monitoring_alerts', 'send_monitoring_test_email', 'save_alert_settings', 'acknowledge_alert', 'send_test_alert'],
+    'email-alerts' => ['save_monitoring_alerts', 'send_monitoring_test_email', 'save_alert_settings', 'acknowledge_alert', 'send_test_alert', 'save_plugin_alert_types'],
     'cron' => ['run_cron_direct', 'run_cron_loopback'],
 ];
 
@@ -24,6 +24,7 @@ const CMS_ADMIN_SYSTEM_MONITOR_ACTION_CAPABILITIES = [
     'save_alert_settings' => 'manage_alerts',
     'acknowledge_alert' => 'manage_alerts',
     'send_test_alert' => 'manage_alerts',
+    'save_plugin_alert_types' => 'manage_alerts',
 ];
 
 const CMS_ADMIN_SYSTEM_MONITOR_PAGE_CONFIGS = [
