@@ -1,6 +1,6 @@
 # 365CMS 4.3: Übernahme offener 4.2.x-Punkte
 
-> **Stand:** 2026-12-13 (4.2.21 freigegeben) | **Quellen:** [Audit 4.2.0](../audit/AUDIT-KATALOG-4.2.0.md) (Berichte unter `../audit/audit_2026-11-23/`), [v4.2.X-Katalog](../v4.2/CATALOG.md) | **Regel:** [D43-10](DECISIONS.md#d43-10--abnahme-der-offenen-42x-punkte)
+> **Stand:** 2026-12-14 (W5.1: Abgleich vor 4.3.0; 4.2.21 freigegeben) | **Quellen:** [Audit 4.2.0](../audit/AUDIT-KATALOG-4.2.0.md) (Berichte unter `../audit/audit_2026-11-23/`), [v4.2.X-Katalog](../v4.2/CATALOG.md) | **Regel:** [D43-10](DECISIONS.md#d43-10--abnahme-der-offenen-42x-punkte)
 
 Offene Punkte bleiben in der 4.2.x-Linie und werden nicht als 4.3-Funktion umbenannt. Diese Liste legt fest, welche
 davon **vor 4.3.0 geschlossen** sein müssen (Gate), welche 4.3 selbst **mit erledigt** (die neue Funktion deckt den
@@ -13,11 +13,15 @@ Spalte „Braucht“: was zur Prüfung nötig ist und im Repository allein nicht
 **Stand 13.12.2026:** Alle Gate-Punkte sind geprüft; 4.2.21 ist als Abschluss der 4.2.x-Linie freigegeben. Was noch
 fehlt, braucht ein echtes Fremdsystem oder einen Schlüssel des Betreibers und ist in der Spalte „Rest“ benannt.
 
+**Abgleich 14.12.2026 (W5.1):** Alle Gate-Punkte bleiben geschlossen. Reste, die 4.3 selbst abdeckt, sind in der Spalte
+„Rest“ als erledigt markiert (mit Paket). Was danach offen bleibt, braucht ein Fremdsystem, einen Menschen oder einen
+Schlüssel des Betreibers; keiner dieser Reste ist eine Sicherheitslücke ohne Gegenmaßnahme, keiner blockiert 4.3.0.
+
 | Punkt | Stand | Rest | Verweis 4.3 |
 |---|---|---|---|
 | AP-07.4 | **geschlossen 07.12.2026:** Secrets nie in Logs, Fehlern, Exporten, Sicherungen (statisch und mit Testinstallation, `Redactor`) | Rotation mit echter Schlüsseländerung | V43-05 |
-| AP-09.3 | **geschlossen 10.12.2026:** Update mit präparierten Paketen praktisch geprüft; Update-Sperre, CRC32 und Größe je Eintrag, Rückfall bei Fehlern, `db_migration_failures` (TMP-AP09-1 bis 4) | Sicherung vor dem Update (INFO-3) und Wiederherstellung nach Abbruch mitten im Tausch (INFO-4) | V43-03, V43-04 |
-| AP-10.2, 10.3, 10.6 | **geschlossen 10.12.2026:** Transaktionen, Sperrfolge, Zähler und Zeitzonen auf MariaDB 10.11 und MySQL 8.0 mit Parallel-Läufen; Befunde TMP-AP10-3 bis 10 behoben | Storno und Gutschrift unter Parallelität, Zähler-Neuberechnung (INFO-3) | V43-02, V43-03 |
+| AP-09.3 | **geschlossen 10.12.2026:** Update mit präparierten Paketen praktisch geprüft; Update-Sperre, CRC32 und Größe je Eintrag, Rückfall bei Fehlern, `db_migration_failures` (TMP-AP09-1 bis 4) | INFO-3 erledigt mit 4.3 (Hinweis „Letzte Sicherung“ beim Core-Update W1.3, `schema:update --backup` und `backup:create` W2.2); INFO-4 (Wiederherstellung nach Abbruch mitten im Tausch) offen, Notfallweg `backup:restore` auf der Konsole (W2.4) | V43-03, V43-04 |
+| AP-10.2, 10.3, 10.6 | **geschlossen 10.12.2026:** Transaktionen, Sperrfolge, Zähler und Zeitzonen auf MariaDB 10.11 und MySQL 8.0 mit Parallel-Läufen; Befunde TMP-AP10-3 bis 10 behoben | erledigt: Storno und Gutschrift unter Parallelität (4.2.10, AP-10.1, Suite `invoices` auf MariaDB, 13.12.2026); Zähler-Neuberechnung (INFO-3) mit 4.3 W4.6 `community:recount` | V43-02, V43-03 |
 | AP-12.7 | **geschlossen 10.12.2026:** Cron und Warteschlangen; Netzfehler bricht den Mail-Stapel ab (TMP-AP12-5), Ereignisse der Community angebunden (TMP-AP12-6); Wartezeit verdoppelt sich (13.12.2026, TMP-AP12-18) | – | V43-03 |
 | AP-17.2 | **geschlossen 10.12.2026:** Tracking erst nach Zustimmung, im Browser geprüft (TMP-AP17-5 bis 10) | – | – |
 | AP-18.4 | **geschlossen 10.12.2026:** Sicherung und Wiederherstellung praktisch auf MariaDB und MySQL 8.0 (`backup-restore`, TMP-AP18-7); S3-kompatibles Ziel (MinIO) am 13.12.2026 geprüft (TMP-AP06-3) | – | V43-01, V43-04 |
@@ -25,20 +29,20 @@ fehlt, braucht ein echtes Fremdsystem oder einen Schlüssel des Betreibers und i
 | AP-20.1 | **geschlossen 07.12.2026:** TLS, Header-Bereinigung, Warteschlange (TMP-AP20-1), Absender nur aus Konfiguration | – | V43-02 |
 | AP-20.5 | **geschlossen 10.12.2026:** Zeitlimit und Fehlerfall externer Dienste mit Attrappen; LDAP-Zeitlimit, S3-Zeitlimit nach Nutzlast, Log-Maske (TMP-AP20-3 bis 5) | gemeinsame Maske für Fremdtexte (INFO-3), viele hängende Webhooks | V43-04 |
 | 42X-03 | **geschlossen 07.12.2026:** MariaDB-Prüflauf in der CI | – | – |
-| 42X-06 | **umgesetzt 08.12.2026 (4.2.9):** Signaturprüfung der Update-Pakete; **Entscheidung 13.12.2026:** 4.2.21 wird unsigniert ausgeliefert wie 4.2.0, der Anker folgt | Ed25519-Schlüssel des Betreibers erzeugen und als Anker hinterlegen | V43-03 |
+| 42X-06 | **umgesetzt 08.12.2026 (4.2.9):** Signaturprüfung der Update-Pakete; **Entscheidung 13.12.2026:** 4.2.21 wird unsigniert ausgeliefert wie 4.2.0, der Anker folgt | Ed25519-Schlüssel des Betreibers erzeugen und als Anker hinterlegen; 4.3.0 wird ebenfalls unsigniert ausgeliefert ([D43-12](DECISIONS.md#d43-12--paketsignatur)) | V43-03 |
 | AP-16.2 | **geschlossen 08.12.2026:** Bibliotheken mit Upstream abgeglichen (AP16-4) | – | – |
 
 ## Durch 4.3 mit erledigt
 
 | Punkt | Inhalt | Wird abgedeckt durch |
 |---|---|---|
-| AP-12.7 (Teil) | Admin „Jetzt verarbeiten“ ohne Warteschlangen-Sperre | Sperre `mail-queue` ([WORKER-PREFLIGHT.md](WORKER-PREFLIGHT.md#sperrnamen)) |
-| AP-09.3 (Teil) | keine Sicherung vor Update (INFO-3), Tausch nicht atomar (INFO-4) | INFO-3: Hinweis „Letzte Sicherung“ beim Core-Update (W1.3, erledigt 14.12.2026); `schema:update --backup` folgt mit W2.2 |
-| AP-18.4 (Teil) | Sicherung ohne Fehler-Hook | Hook `cms_backup_failed` (W1.5, erledigt 14.12.2026); Alarm `backup.failed:*` mit W3 |
-| AP-15.2 (Teil), 42X-15 (Teil) | Cron-Fehlerisolierung: in 4.2.15 umgesetzt (07.12.2026); 4.3 ergänzt nur den Alarm | Hook `cms_cron_callback_failed` (W1.5, erledigt 14.12.2026); Alarm `cron.callback_failed:<hook>` mit W3 |
+| AP-12.7 (Teil) | Admin „Jetzt verarbeiten“ ohne Warteschlangen-Sperre | Sperre `mail-queue` ([WORKER-PREFLIGHT.md](WORKER-PREFLIGHT.md#sperrnamen)), erledigt mit W1.2 |
+| AP-09.3 (Teil) | keine Sicherung vor Update (INFO-3), Tausch nicht atomar (INFO-4) | INFO-3: Hinweis „Letzte Sicherung“ beim Core-Update (W1.3) und `schema:update --backup` (W2.2), beide erledigt 14.12.2026; INFO-4 siehe Gate-Tabelle |
+| AP-18.4 (Teil) | Sicherung ohne Fehler-Hook | Hook `cms_backup_failed` (W1.5) und Alarm `backup.failed:<typ>` (W3.3), erledigt 14.12.2026 |
+| AP-15.2 (Teil), 42X-15 (Teil) | Cron-Fehlerisolierung: in 4.2.15 umgesetzt (07.12.2026); 4.3 ergänzt nur den Alarm | Hook `cms_cron_callback_failed` (W1.5) und Alarm `cron.callback_failed:<hook>` (W3.3), erledigt 14.12.2026 |
 | AP-20 (PERF-410-49) | WXR-Import läuft hinter nginx nach 60 s in 504 | W4.1 (erledigt 14.12.2026): Import in Schritten von 20 s, `cms-importer` 3.2.0 |
 | AP-20 INFO-4 | LDAP-Anmeldung ohne Anbindung an die Login-Seite | W4.5 (erledigt 14.12.2026): `/cms-login?method=ldap`, Knopf per Einstellung, gemeinsame Anmeldesperre |
-| AP-08 INFO-1 bis INFO-6 (ohne Restrisiken mit echtem Anbieter) | `livemode`, Webhook-Ziel beim Anlegen, Zahlung nach Storno, Erstattung, PDF-Umbruch, Monatsletzter | W4.2 bis W4.4, beschlossen 14.12.2026 (D43-14) |
+| AP-08 INFO-1 bis INFO-6 (ohne Restrisiken mit echtem Anbieter) | `livemode`, Webhook-Ziel beim Anlegen, Zahlung nach Storno, Erstattung, PDF-Umbruch, Monatsletzter | W4.2 bis W4.4 (D43-14), erledigt 14.12.2026 |
 | AP-10 INFO-3 | kein Werkzeug zum Neuberechnen der Community-Zähler | W4.6 `community:recount` (erledigt 14.12.2026) |
 
 ## Unabhängig (blockiert 4.3.0 nicht)
@@ -50,9 +54,9 @@ fehlt, braucht ein echtes Fremdsystem oder einen Schlüssel des Betreibers und i
 | AP-05 | erledigt 13.12.2026: Vorschau-Rahmen und Header unter Apache 2.4 mit PHP-FPM im Browser, TMP-AP05-3 bis 7 behoben; CORP für öffentliche Bilder entschieden (INFO-3) | – | – |
 | AP-06.5–06.7 | 06.6 erledigt (TMP-AP06-2); 06.7 erledigt mit S3-kompatiblem Ziel, Aufbewahrung nach Sicherungszeit (TMP-AP06-3, 13.12.2026) | 06.5 präparierte Archive im Browser; TMP-AP06-4 (0-Byte-WebP ab 16384 px), TMP-AP06-5 (`Content-Length` leerer Datei) | Testinstallation |
 | AP-07 | erledigt | Rotation mit echter Schlüsseländerung | Testinstallation |
-| AP-08.3–08.8 | erledigt 10.12.2026 mit Anbieter-Attrappe: Zustandswechsel atomar (TMP-AP08-1), keine Rechnung aus Testkäufen (TMP-AP08-2), Webhooks, Test-/Live-Modus; **Entscheidung 13.12.2026:** die Attrappe genügt als Abnahme | Entscheidungen INFO-1 bis INFO-6; Löschfrist alter offener Zustellungen nur im Code geprüft | Betreiber |
+| AP-08.3–08.8 | erledigt 10.12.2026 mit Anbieter-Attrappe: Zustandswechsel atomar (TMP-AP08-1), keine Rechnung aus Testkäufen (TMP-AP08-2), Webhooks, Test-/Live-Modus; **Entscheidung 13.12.2026:** die Attrappe genügt als Abnahme | Entscheidungen INFO-1 bis INFO-6 erledigt mit 4.3 W4.2 bis W4.4; Löschfrist alter offener Zustellungen nur im Code geprüft | Betreiber |
 | AP-09 | erledigt | parallele erste Requests nach dem Tausch (Migration) | Testinstallation |
-| AP-10 | erledigt bis auf INFO-3 | Werkzeug zum Neuberechnen der Community-Zähler; Schritt 4.1.8 → 4.2.0 (kein Tag `V4.1.8`, kein Paket) | Tag oder Paket 4.1.8 |
+| AP-10 | erledigt bis auf INFO-3 | Werkzeug zum Neuberechnen der Community-Zähler erledigt mit 4.3 W4.6; Schritt 4.1.8 → 4.2.0 (kein Tag `V4.1.8`, kein Paket) | Tag oder Paket 4.1.8 |
 | AP-11 | erledigt bis auf Browser-Reste: Ereignisse angebunden, Abmeldelink (RFC 8058), Rechte (TMP-AP11-2 bis 7); INFO-5 `touchSeen()` gedrosselt (13.12.2026) | 11.6 Löschmodi im Einzelnen, 11.10 verwaiste Uploads, 11.11 Massenaktionen, Export und Papierkorb im Browser | Testinstallation, Browser |
 | AP-12.1–12.6, 12.8, 42X-02 | erledigt: 42X-02 und 11.13 auf MariaDB und MySQL 8.0; Suite `core-performance`; Befunde TMP-AP12-7 bis 18 behoben, darunter Indizes über `REQUIRED_INDEXES` (INFO-11), weniger feste Abfragen (INFO-12), PDF-Grenze, `emailDatabaseBackup()` entfernt (INFO-17) | Formulareingänge auf MySQL 8.0 (Hash-Join); Lasttest mit MariaDB außerhalb der Community | MySQL 8.0 |
 | AP-13.3 (Rest) | erledigt 13.12.2026: INFO-2 bis INFO-4 entschieden und umgesetzt (Kontakt-Einstellungen, Customizer, `cms-importer` 3.1.1), tote Theme-Dateien entfernt | – | – |
