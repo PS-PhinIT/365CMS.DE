@@ -630,7 +630,7 @@ T::run('W2.1: Befehle gegen MariaDB (Testinstallation, eigener Prozess je Aufruf
     T::same([0, '0 * * * *'], [$cli('cron:status', '--json')['code'], $cli('cron:status', '--json')['json']['data']['hourly_expression'] ?? null], 'cron:status');
     $check = $cli('check', '--json');
     T::check(in_array($check['code'], [0, 3], true) && isset($check['json']['data']['checks']['database'], $check['json']['data']['checks']['schema']), 'check: Ergebnis der Vorprüfung mit Datenbank und Schema', $check['stdout']);
-    T::same('ok (v27)', $check['json']['data']['checks']['schema'] ?? null, 'check: Schema v27 ok');
+    T::same('ok (' . CMS\SchemaManager::SCHEMA_VERSION . ')', $check['json']['data']['checks']['schema'] ?? null, 'check: Schema aktuell ok');
 
     $report = $root . 'diagnose.json';
     $diagnose = $cli('diagnose', '--output=' . $report, '--json');
@@ -1141,12 +1141,12 @@ T::run('W2.2: Befehle gegen MariaDB (Schema, Update, Sicherung, update.php)', st
 
     // schema:status / schema:update
     $status = $cli('schema:status', '--json');
-    T::same([0, false, 'v27'], [$status['code'], $status['json']['data']['schema']['schema_update_required'] ?? null, $status['json']['data']['schema']['installed_schema_version'] ?? null], 'schema:status: aktuell', $status['stdout'] . $status['stderr']);
+    T::same([0, false, CMS\SchemaManager::SCHEMA_VERSION], [$status['code'], $status['json']['data']['schema']['schema_update_required'] ?? null, $status['json']['data']['schema']['installed_schema_version'] ?? null], 'schema:status: aktuell', $status['stdout'] . $status['stderr']);
     $pdo->exec("UPDATE cms_settings SET option_value = 'v26' WHERE option_name = 'db_schema_version'");
     $pdo->exec("DELETE FROM cms_settings WHERE option_name = 'installed_cms_schema_version'");
     $pending = $cli('schema:status', '--json', '--exit-on=warning');
     T::same([1, true], [$pending['code'], $pending['json']['data']['schema']['schema_update_required'] ?? null], 'schema:status: ausstehend, --exit-on=warning ergibt 1', $pending['stdout']);
-    T::check(str_contains((string) ($pending['json']['message'] ?? ''), 'v26 → v27'), 'schema:status nennt den Sprung');
+    T::check(str_contains((string) ($pending['json']['message'] ?? ''), 'v26 → ' . CMS\SchemaManager::SCHEMA_VERSION), 'schema:status nennt den Sprung');
 
     $lock = $hold('schema');
     $busy = $cli('schema:update', '--json');
@@ -1163,9 +1163,9 @@ T::run('W2.2: Befehle gegen MariaDB (Schema, Update, Sicherung, update.php)', st
 
     $updated = $cli('schema:update', '--backup', '--json');
     $backupName = (string) ($updated['json']['data']['backup'] ?? '');
-    T::same([0, 'ok', 'v27'], [$updated['code'], $updated['json']['status'] ?? null, $setting('db_schema_version')], 'schema:update --backup: Exit 0, Schema v27', $updated['stdout'] . $updated['stderr']);
+    T::same([0, 'ok', CMS\SchemaManager::SCHEMA_VERSION], [$updated['code'], $updated['json']['status'] ?? null, $setting('db_schema_version')], 'schema:update --backup: Exit 0, Schema aktuell', $updated['stdout'] . $updated['stderr']);
     T::check(preg_match('/^database_backup_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(?:-\d+)?$/', $backupName) === 1 && is_file($root . 'backups/' . $backupName . '/manifest.json'), 'die Sicherung vor dem Update liegt vor', $backupName);
-    T::same(['v26', 'v27'], [$updated['json']['data']['before']['installed_schema_version'] ?? null, $updated['json']['data']['after']['installed_schema_version'] ?? null], 'data: Stand vorher und nachher');
+    T::same(['v26', CMS\SchemaManager::SCHEMA_VERSION], [$updated['json']['data']['before']['installed_schema_version'] ?? null, $updated['json']['data']['after']['installed_schema_version'] ?? null], 'data: Stand vorher und nachher');
     $audit = $pdo->query("SELECT action, severity, metadata FROM cms_audit_log WHERE action IN ('system.schema.updated', 'cli.schema:update', 'cli.backup:create') ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
     T::same(['cli.schema:update', 'cli.schema:update', 'cli.schema:update', 'system.schema.updated', 'cli.schema:update'], array_column($audit, 'action'), 'Audit: je Lauf ein Eintrag cli.schema:update, das Fachereignis nur beim gelungenen Update', T::export(array_column($audit, 'action')));
     $last = json_decode((string) ($audit[4]['metadata'] ?? ''), true);

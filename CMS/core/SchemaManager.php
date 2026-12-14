@@ -40,8 +40,12 @@ class SchemaManager
      * v27 (Release 4.2.0, Entwicklungsstand): die 28 Tabellen FEATURE_TABLES_V27 des Community-Moduls und der
      * einmalige Update-Schritt `capabilities_v27` (Rechte `community.*`, Rolle `moderator`); gleicher Aufbau wie v26
      * (DOC/workflow/specs/community/DATA-MODEL.md, HANDOFF-PR2-PR5.md).
+     *
+     * v28 (Release 4.3.0): Tabelle FEATURE_TABLES_V28 (`alert_state`, Zustand der Alarme) und der einmalige Update-Schritt
+     * `capabilities_v28` (Recht `manage_alerts`, Übernahme von `security_alerts.last_sent`; Services\Alerts\AlertSchema);
+     * keine bestehende Tabelle ändert Spalten oder Indizes (DOC_PLAN/v4.3/DATA-MODEL.md).
      */
-    public const SCHEMA_VERSION = 'v27';
+    public const SCHEMA_VERSION = 'v28';
 
     /**
      * Tabellen der Core-Funktionen seit v25 (Formulare, Downloads, Feed-Aggregator) in Abhängigkeitsreihenfolge.
@@ -99,8 +103,16 @@ class SchemaManager
     ];
 
     /**
-     * Spalten, die das Zielschema mindestens braucht (zusätzlich zu den Tabellen aus FEATURE_TABLES, FEATURE_TABLES_V26 und
-     * FEATURE_TABLES_V27). v27 ergänzt `notifications.group_key` und `notifications.event_count` sowie die nach PR #1
+     * v28 (Release 4.3.0): Zustand der Alarme, eine Zeile je Schlüssel (DOC_PLAN/v4.3/DATA-MODEL.md). Neuinstallation,
+     * Update (MigrationManager) und Laufzeitprüfung nutzen dieselbe Liste und dieselbe Definition.
+     *
+     * @var list<string>
+     */
+    public const FEATURE_TABLES_V28 = ['alert_state'];
+
+    /**
+     * Spalten, die das Zielschema mindestens braucht (zusätzlich zu den Tabellen aus FEATURE_TABLES, FEATURE_TABLES_V26,
+     * FEATURE_TABLES_V27 und FEATURE_TABLES_V28). v28 verlangt alle Spalten von `alert_state`. v27 ergänzt `notifications.group_key` und `notifications.event_count` sowie die nach PR #1
      * hinzugekommene Spalte `community_badges.description_en` (Entwicklungsinstallationen aus PR #1 erhalten sie über
      * ensureFeatureSchema()).
      * Grundlage der Integritätsprüfung im Datenbank-Update (DatabaseUpdateRunner, DB-410-04).
@@ -124,6 +136,7 @@ class SchemaManager
         'page_revisions' => ['created_by'],
         'roles' => ['member_dashboard_access', 'sort_order'],
         'ai_quota_usage' => ['scope_name', 'period_key', 'user_id', 'provider_id', 'request_count', 'character_count'],
+        'alert_state' => ['alert_key', 'source', 'severity', 'title', 'message', 'context_json', 'first_raised_at', 'last_raised_at', 'last_sent_at', 'last_channels', 'occurrences', 'suppressed_count', 'acknowledged_at', 'acknowledged_by', 'resolved_at'],
     ];
 
     /**
@@ -174,6 +187,10 @@ class SchemaManager
         ],
         'form_submissions' => [
             'idx_form_submissions_created' => ['created_at'],
+        ],
+        'alert_state' => [
+            'idx_open' => ['resolved_at', 'severity', 'last_raised_at'],
+            'idx_source' => ['source', 'last_raised_at'],
         ],
     ];
 
@@ -2247,6 +2264,31 @@ class SchemaManager
                 updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 INDEX idx_community_notify_queue_kind (kind)
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Community: offene Zustellaufträge (Benachrichtigungen)'",
+
+            // ── v28 (Release 4.3.0): Alarme (DOC_PLAN/v4.3/DATA-MODEL.md) ──────────────────────────────────────────────
+            // Eine Zeile je Schlüssel (`cron.failed:daily`), Zeiten in UTC. context_json ist redigiert, acknowledged_by eine
+            // Konto-ID ohne Fremdschlüssel (UserDataEraser setzt sie beim Löschen des Kontos auf NULL). Keine Historie: einzelne
+            // Vorkommen stehen im Audit-Log (alerts.raised) und im Log-Kanal alerts.
+            'alert_state' => "CREATE TABLE IF NOT EXISTS {$p}alert_state (
+                alert_key VARCHAR(120) NOT NULL,
+                source VARCHAR(40) NOT NULL DEFAULT 'system',
+                severity VARCHAR(10) NOT NULL DEFAULT 'warning',
+                title VARCHAR(150) NOT NULL DEFAULT '',
+                message TEXT NULL,
+                context_json LONGTEXT NULL,
+                first_raised_at DATETIME NOT NULL,
+                last_raised_at DATETIME NOT NULL,
+                last_sent_at DATETIME NULL,
+                last_channels VARCHAR(60) NULL,
+                occurrences INT UNSIGNED NOT NULL DEFAULT 1,
+                suppressed_count INT UNSIGNED NOT NULL DEFAULT 0,
+                acknowledged_at DATETIME NULL,
+                acknowledged_by INT UNSIGNED NULL,
+                resolved_at DATETIME NULL,
+                PRIMARY KEY (alert_key),
+                INDEX idx_open (resolved_at, severity, last_raised_at),
+                INDEX idx_source (source, last_raised_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Alarme: Zustand je Schlüssel'",
         ];
     }
 
@@ -3047,7 +3089,7 @@ class SchemaManager
     private function ensureFeatureSchema(): void
     {
         $queries = self::getSchemaQueries($this->prefix, $this->charset);
-        foreach (array_merge(self::FEATURE_TABLES, self::FEATURE_TABLES_V26, self::FEATURE_TABLES_V27) as $table) {
+        foreach (array_merge(self::FEATURE_TABLES, self::FEATURE_TABLES_V26, self::FEATURE_TABLES_V27, self::FEATURE_TABLES_V28) as $table) {
             if (!isset($queries[$table])) {
                 continue;
             }
@@ -3113,6 +3155,13 @@ class SchemaManager
             \CMS\Services\Community\Support\CommunityCapabilities::migrate($this->db);
         } catch (\Throwable $e) {
             error_log(sprintf('SchemaManager::ensureFeatureSchema(capabilities_v27) failed: %s', $this->sanitizeDiagnosticText($e->getMessage())));
+        }
+
+        // v28 (capabilities_v28): Recht `manage_alerts` und Übernahme von `security_alerts.last_sent`, einmalig (Marker in settings).
+        try {
+            \CMS\Services\Alerts\AlertSchema::migrate($this->db);
+        } catch (\Throwable $e) {
+            error_log(sprintf('SchemaManager::ensureFeatureSchema(capabilities_v28) failed: %s', $this->sanitizeDiagnosticText($e->getMessage())));
         }
 
         // v26: Zahlungsanbieter (PaymentService, Bereich 5a).

@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Rollen & Rechte (RBAC)
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.24, Schema v27 | **Rolle:** `moderator` (Community-Systemrolle) | **Status:** Stable
+> **Stand:** 2026-12-14 | **Version:** 4.3.0 (in Entwicklung), Schema v28 | **Rolle:** `moderator` (Community-Systemrolle) | **Status:** Stable
 > **Route:** `/admin/roles` (Alt-Route `/admin/rbac` leitet um) | **Capability:** `manage_users` | **CSRF-Aktion:** `admin_roles`
 
 ## English (summary)
@@ -34,7 +34,7 @@ Alle Rollen besitzen `read`, `edit_profile` und `view_content`. Der Alias `admin
 | Benutzer | `users.view`, `users.create`, `users.edit`, `users.delete`, `users.roles`, `manage_users` |
 | Themes | `themes.view`, `themes.activate`, `themes.customize`, `themes.install` |
 | Plugins | `plugins.view`, `plugins.activate`, `plugins.install`, `plugins.settings` |
-| Einstellungen | `settings.view`, `settings.edit`, `settings.system`, `manage_settings`, `manage_system` |
+| Einstellungen | `settings.view`, `settings.edit`, `settings.system`, `manage_settings`, `manage_system`, `manage_alerts` (seit 4.3.0) |
 | KI | `manage_ai_services`, `use_ai_translation`, `use_ai_rewrite`, `use_ai_summary`, `use_ai_seo_meta` |
 | Analyse | `view_analytics` |
 | Kommentare | `comments.view`, `comments.moderate`, `comments.delete` |
@@ -83,6 +83,10 @@ Der Schritt überschreibt nie eine vorhandene Zeile: Ein ausdrücklich entzogene
 **Übrige Rollen (Entscheidung):** `subscriber`, `contributor` und eigene Rollen, die vor dem Update auf 4.2.0 bestehen, erhalten `community.view` und `community.participate` **nicht automatisch**. Konten dieser Rollen sehen die Community nicht, auch wenn Gäste sie lesen dürfen, und die Rechte je Forum ändern daran nichts. Wer sie beteiligen will, setzt im Rollen-Editor (Gruppe „Community“) die Haken bei `community.view` und gegebenenfalls `community.participate`. Eine nach dem Update angelegte Rolle übernimmt die Rechte ihrer Vorlage („Rechte übernehmen von“, Standard Mitglied), also auch die Community-Rechte.
 
 **SSO-Standardrolle:** War in *Einstellungen → SSO* eine eigene Rolle `moderator` als Standardrolle eingetragen, gilt ab 4.2.0 `member`; mit „Rollen synchronisieren“ fallen über SSO angelegte Konten mit der Rolle `moderator` ohne Mapping-Treffer bei der nächsten Anmeldung auf `member` zurück. Details: [../security/SSO-ENTRA.md](../security/SSO-ENTRA.md).
+
+### Alarm-Recht `manage_alerts` (seit 4.3.0)
+
+`manage_alerts` erlaubt, die Alarme unter *Monitoring → Alarme* zu ändern und zu bestätigen; ansehen bleibt bei `manage_system`. Den einmaligen Schritt `capabilities_v28` führt das Datenbank-Update auf Schema v28 aus. Er trägt das Recht nur für `admin` ein und überschreibt keine vorhandene Zeile. Andere Rollen erhalten es nur ausdrücklich in der Matrix. Über die Registrierung ist es nie vergebbar (`UserService::REGISTRATION_BLOCKED_CAPABILITIES`).
 
 ### Auflösung zur Laufzeit
 

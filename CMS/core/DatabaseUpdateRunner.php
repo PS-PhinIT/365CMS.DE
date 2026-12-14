@@ -262,7 +262,7 @@ final class DatabaseUpdateRunner
     }
 
     /**
-     * DB-410-04: Fehlende Teile des Zielschemas – alle Feature-Tabellen (v25/v26/v27), die Pflichtspalten aus
+     * DB-410-04: Fehlende Teile des Zielschemas – alle Feature-Tabellen (v25/v26/v27/v28), die Pflichtspalten aus
      * SchemaManager::REQUIRED_COLUMNS und `posts.status` als VARCHAR. Bisher prüfte das Update nur `ai_quota_usage`
      * und meldete Erfolg, auch wenn v26-Tabellen fehlten. v27: dazu Kommentar und Kollation der Spalten aus
      * SchemaManager::REQUIRED_COLUMN_DEFINITIONS und die Indizes aus SchemaManager::REQUIRED_INDEXES (Name und Spalten), damit
@@ -303,7 +303,7 @@ final class DatabaseUpdateRunner
 
         $known = array_flip($tables);
         $missing = [];
-        foreach (array_merge(SchemaManager::FEATURE_TABLES, SchemaManager::FEATURE_TABLES_V26, SchemaManager::FEATURE_TABLES_V27, array_keys(SchemaManager::REQUIRED_COLUMNS)) as $table) {
+        foreach (array_merge(SchemaManager::FEATURE_TABLES, SchemaManager::FEATURE_TABLES_V26, SchemaManager::FEATURE_TABLES_V27, SchemaManager::FEATURE_TABLES_V28, array_keys(SchemaManager::REQUIRED_COLUMNS)) as $table) {
             if (!isset($known[$prefix . $table])) {
                 $missing[] = 'table:' . $table;
             }
@@ -358,8 +358,8 @@ final class DatabaseUpdateRunner
             }
         }
 
-        // v27: Der einmalige Rechte-Schritt (capabilities_v27) setzt seinen Marker erst nach dem Eintragen; fehlt er,
-        // wiederholt MigrationManager::run(true) den Schritt (INSERT IGNORE, überschreibt nichts).
+        // v27/v28: Die einmaligen Rechte-Schritte (capabilities_v27, capabilities_v28) setzen ihren Marker erst nach dem
+        // Eintragen; fehlt er, wiederholt MigrationManager::run(true) den Schritt (INSERT IGNORE, überschreibt nichts).
         if (isset($known[$prefix . 'settings'])) {
             try {
                 if ((int) $this->db->get_var(
@@ -367,6 +367,12 @@ final class DatabaseUpdateRunner
                     [\CMS\Services\Community\Support\CommunityCapabilities::MARKER]
                 ) === 0) {
                     $missing[] = 'option:' . \CMS\Services\Community\Support\CommunityCapabilities::MARKER;
+                }
+                if ((int) $this->db->get_var(
+                    'SELECT COUNT(*) FROM ' . $prefix . 'settings WHERE option_name = ?',
+                    [\CMS\Services\Alerts\AlertSchema::MARKER]
+                ) === 0) {
+                    $missing[] = 'option:' . \CMS\Services\Alerts\AlertSchema::MARKER;
                 }
             } catch (\Throwable) {
                 $missing[] = 'schema:unreadable';

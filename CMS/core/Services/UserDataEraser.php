@@ -37,11 +37,20 @@ final class UserDataEraser
         'ai_quota_usage',
     ];
 
+    /**
+     * Tabellen ohne Präfix => Spalte mit der Konto-ID, die beim Löschen auf NULL gesetzt wird; die Zeile bleibt.
+     * 4.3.0 (Schema v28): `alert_state.acknowledged_by` (wer einen Alarm bestätigt hat; DOC_PLAN/v4.3/DATA-MODEL.md).
+     */
+    public const NULLIFY = [
+        'alert_state' => 'acknowledged_by',
+    ];
+
     /** Angezeigter Name anonymisierter Kommentare. */
     public const COMMENT_AUTHOR_PLACEHOLDER = 'Gelöschtes Konto';
 
     /**
-     * @return array<string, int> Tabelle (ohne Präfix) => gelöschte Zeilen; fehlende Tabellen fehlen im Ergebnis
+     * @return array<string, int> Tabelle (ohne Präfix) => gelöschte Zeilen (bei NULLIFY: geänderte Zeilen); fehlende
+     *                            Tabellen fehlen im Ergebnis
      */
     public static function erase(\PDO $pdo, string $prefix, int $userId): array
     {
@@ -57,6 +66,15 @@ final class UserDataEraser
                 $deleted[$table] = $statement->rowCount();
             } catch (\PDOException) {
                 // Tabelle fehlt (Altinstallation, Funktion nicht aktiv) oder ist durch eine Fremdschlüssel-Regel gesperrt.
+            }
+        }
+        foreach (self::NULLIFY as $table => $column) {
+            try {
+                $statement = $pdo->prepare('UPDATE ' . $prefix . $table . ' SET ' . $column . ' = NULL WHERE ' . $column . ' = ?');
+                $statement->execute([$userId]);
+                $deleted[$table] = $statement->rowCount();
+            } catch (\PDOException) {
+                // Tabelle fehlt (Installation vor v28).
             }
         }
 

@@ -111,6 +111,7 @@ function cms_get_default_role_definitions(): array {
                 'manage_users' => true,
                 'manage_settings' => true,
                 'manage_system' => true,
+                'manage_alerts' => true,
                 'manage_pages' => true,
                 'edit_all_posts' => true,
                 'delete_all_posts' => true,

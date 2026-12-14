@@ -51,7 +51,7 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 |---|---:|
 | `CMS/admin/` | 421 |
 | `CMS/assets/` | 3136 (mostly bundled libraries) |
-| `CMS/core/` | 530 |
+| `CMS/core/` | 531 |
 | `CMS/themes/` | 37 |
 | `CMS/member/` | 18 |
 | `CMS/plugins/` | 15 |
@@ -156,7 +156,7 @@ Root-Klassen in `CMS/core/`:
 - `PageManager.php`
 - `PluginManager.php`
 - `Router.php`
-- `SchemaManager.php` (`SCHEMA_VERSION = 'v27'`; `FEATURE_TABLES_V26`, `FEATURE_TABLES_V27`)
+- `SchemaManager.php` (`SCHEMA_VERSION = 'v28'` seit 4.3.0; `FEATURE_TABLES_V26`, `FEATURE_TABLES_V27`, `FEATURE_TABLES_V28`)
 - `Security.php`
 - `Slug.php`
 - `SubscriptionManager.php`
@@ -182,7 +182,7 @@ Subdirectories:
 
 Service PHP files currently present at `core/Services/` root include: `AccountPrivacyExport`, `AdminNavigationService`, `AdminNoticeService`, `AdminSiteContextService`, `AdminToolbarService`, `AdminUiPreferenceService`, `AnalyticsService`, `AntispamService`, `AssetOptimizerService`, `AzureMailTokenProvider`, `BackupService`, `BatchJobService`, `CmsAuthPageService`, `CommentService`, `ContentChangesService`, `ContentEditPermission`, `ContentLanguageCopyService`, `ContentLocalizationService`, `ContentMediaPlacementService`, `CookieConsentService`, `CoreModuleService`, `CoreWebVitalsService`, `CronExpressionAdapter`, `CronRunnerService`, `CryptoService`, `CsvExchange`, `DashboardService`, `DataRetentionService`, `EditorialCalendarService`, `EditorJsRenderer`, `EditorJsService`, `EditorService`, `ElfinderService`, `EmailChangeService`, `EmailVerificationService`, `EnvironmentInfoService`, `ErrorReportService`, `FeatureUsageService`, `FeedService`, `FileUploadService`, `GraphApiService`, `ImageService`, `IndexingService`, `IntegratedPluginService`, `JwtService`, `LandingPageService`, `LoginThrottleSettings`, `MailLogService`, `MailQueueService`, `MailService`, `MarketplaceEndpoints`, `MediaDeliveryService`, `MediaService`, `MediaUsageService`, `MemberContentService`, `MemberService`, `MessageService`, `MonitoringTrendService`, `NotificationService`, `OpcacheWarmupService`, `OptionStore`, `PageTemplateService`, `PdfService`, `PerformanceSafetyNetService`, `PermalinkService`, `PluginSiteAssignmentService`, `PostPublishChecklistService`, `PostRevisionService`, `PrivateStorageService`, `PurifierService`, `RedirectService`, `SearchService`, `SecurityAlertService`, `SecurityRuntimeService`, `SeoAnalysisService`, `SeoBrokenLinkService`, `SEOService`, `SeoTrendService`, `SettingsService`, `SitemapService`, `SiteSearchService`, `SiteTableService`, `StatusService`, `SystemService`, `ThemeCustomizer`, `TrackingService`, `TranslationService`, `TranslationStatusService`, `TrustedProxyService`, `UpdateService`, `UserDataEraser`, `UserDataExporter`, `UserService`.
 
-Service subfolders: `AdminMenu/`, `AI/`, `Backup/`, `Community/`, `Content/`, `ContentTypes/`, `Downloads/`, `EditorJs/`, `Exchange/`, `FeatureHooks/`, `Feed/`, `Forms/`, `Incident/`, `Knowledgebase/`, `Landing/`, `Legal/`, `Media/`, `Newsletter/`, `Payments/`, `PluginMigration/`, `Retention/`, `ReusableBlocks/`, `Search/`, `Security/`, `SEO/`, `SiteTable/`, `Timeline/`, `Trash/`, `Webhooks/`.
+Service subfolders: `AdminMenu/`, `AI/`, `Alerts/`, `Backup/`, `Community/`, `Content/`, `ContentTypes/`, `Downloads/`, `EditorJs/`, `Exchange/`, `FeatureHooks/`, `Feed/`, `Forms/`, `Incident/`, `Knowledgebase/`, `Landing/`, `Legal/`, `Media/`, `Newsletter/`, `Payments/`, `PluginMigration/`, `Retention/`, `ReusableBlocks/`, `Search/`, `Security/`, `SEO/`, `SiteTable/`, `Timeline/`, `Trash/`, `Webhooks/`.
 
 Identität, Medien, Redaktion, Betrieb / Identity, media, editorial, operations:
 
@@ -191,6 +191,7 @@ Identität, Medien, Redaktion, Betrieb / Identity, media, editorial, operations:
 - `Services/Media/` additions, `AvifDerivativeService.php`, `AvifRegenerationService.php` (AVIF), `ImageOrientation.php` (EXIF orientation for GD output / EXIF-Ausrichtung für GD-Ausgaben), `ImagePixelLimit.php` (pixel limit before decoding / Pixelgrenze vor dem Dekodieren), `ImageMetadataStripper.php` (`strip_exif` without re-encoding / ohne Neukodierung), `MediaUsageIndex.php`, `MediaUsageRebuildService.php`, `MediaUsageStoreInterface.php`, `DatabaseMediaUsageStore.php`, `MediaPathNormalizer.php`, `MediaReferenceExtractor.php` (interface), `MediaReferenceTitles.php` (optional interface: titles of many items in one query / Titel vieler Inhalte in einer Abfrage) and `Usage/` (`ContentTableReferenceExtractor`, `DownloadReferenceExtractor`, `FormReferenceExtractor`, `HubSiteReferenceExtractor`, `ThemeReferenceExtractor`)
 - `Services/Content/`, `ContentStatus.php` (status values incl. `pending`), `ContentWorkflow.php` (four-eyes review, preview links / Vier-Augen-Prinzip, Vorschau-Links), `ContentExpiryService.php` (expiry and review reminders / Ablauf und Wiedervorlage)
 - `Services/ReusableBlocks/`, `ReusableBlock.php`, `ReusableBlockService.php`, `ReusableBlockMediaExtractor.php` (EditorJS block templates / EditorJS Block Vorlagen)
+- `Services/Alerts/`, `AlertSchema.php` (schema v28 step `capabilities_v28` / einmaliger Schritt von Schema v28, 4.3.0)
 - `Services/Backup/`, `OffsiteBackupService.php`, `S3Client.php`, `S3Config.php`, `SigV4Signer.php` (S3-compatible offsite backups / S3-kompatible Offsite-Backups)
 - `Services/Webhooks/WebhookService.php`, outbound webhooks / ausgehende Webhooks
 - `Services/Payments/`, `PaymentService.php`, `PaymentSettings.php`, `PaymentGatewayInterface.php`, `AbstractGateway.php`, `StripeGateway.php`, `MollieGateway.php`

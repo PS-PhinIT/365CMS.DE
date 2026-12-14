@@ -21,6 +21,8 @@ $mode = (string) preg_replace('/_nofn$/', '', $mode);
 $host = (string) getenv('CMS_TEST_DB_HOST');
 $user = (string) getenv('CMS_TEST_DB_USER');
 $pass = (string) getenv('CMS_TEST_DB_PASS');
+// Wie config.php einer Installation: feste Zeitzone (4.3.0, Übernahme von security_alerts.last_sent rechnet sie in UTC um).
+date_default_timezone_set('Europe/Berlin');
 
 define('ABSPATH', $root);
 define('CORE_PATH', $root . 'core/');

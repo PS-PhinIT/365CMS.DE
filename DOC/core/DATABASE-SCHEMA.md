@@ -1,10 +1,10 @@
 # 365CMS Projektdokumentation | Core: Datenbank & Schema
 
-> **Stand:** 2026-12-14 | **Version:** 4.2.24 | **Schema:** `v27` | **Status:** Stable
+> **Stand:** 2026-12-14 | **Version:** 4.3.0 (in Entwicklung) | **Schema:** `v28` | **Status:** Stable
 
 ## English (summary)
 
-365CMS stores its data in MySQL 5.7 or later or in MariaDB, accessed through the PDO wrapper `CMS\Database`. Every table name starts with `DB_PREFIX` (default `cms_`); tables use InnoDB and `utf8mb4_unicode_ci`. The base schema (118 tables) is defined once in `SchemaManager::getSchemaQueries()`: 44 core tables, 2 admin tables and the 30 feature tables of `SchemaManager::FEATURE_TABLES` (v25), 14 tables of v26 and 28 Community tables of v27. A fresh installation creates every table from that list. Existing installations are brought up to date by `MigrationManager` (once per schema version) and by an idempotent runtime check. The database update (*Admin → Updates* or `update.php`) repairs the schema, verifies it against the integrity lists `REQUIRED_COLUMNS`, `REQUIRED_COLUMN_DEFINITIONS` and `REQUIRED_INDEXES`, and only then records the new version. Since 4.3.0 it runs under the job lock `schema` and writes an audit entry. A few tables (redirects, menus, cookie consent and others) are created on demand by their services. None of these steps deletes content.
+365CMS stores its data in MySQL 5.7 or later or in MariaDB, accessed through the PDO wrapper `CMS\Database`. Every table name starts with `DB_PREFIX` (default `cms_`); tables use InnoDB and `utf8mb4_unicode_ci`. The base schema (119 tables) is defined once in `SchemaManager::getSchemaQueries()`: 44 core tables, 2 admin tables and the 30 feature tables of `SchemaManager::FEATURE_TABLES` (v25), 14 tables of v26, 28 Community tables of v27 and the alert table `alert_state` of v28 (4.3.0). The one-time step `capabilities_v28` grants the right `manage_alerts` to `admin` and copies `security_alerts.last_sent` into `alert_state`, so the security mail cooldown survives the update. A fresh installation creates every table from that list. Existing installations are brought up to date by `MigrationManager` (once per schema version) and by an idempotent runtime check. The database update (*Admin → Updates* or `update.php`) repairs the schema, verifies it against the integrity lists `REQUIRED_COLUMNS`, `REQUIRED_COLUMN_DEFINITIONS` and `REQUIRED_INDEXES`, and only then records the new version. Since 4.3.0 it runs under the job lock `schema` and writes an audit entry. A few tables (redirects, menus, cookie consent and others) are created on demand by their services. None of these steps deletes content.
 
 ## Deutsch
 
@@ -14,11 +14,11 @@
 |---|---|
 | Datenbank | MySQL ab 5.7 oder MariaDB; die Vorprüfung vor Updates sperrt ältere Versionen |
 | Zugriff | `CMS\Database`: PDO mit nativen Prepared Statements, Fehler als Exception |
-| Tabellen | 118 im Schema `v27`, dazu einige bedarfsweise angelegte Tabellen |
+| Tabellen | 119 im Schema `v28`, dazu einige bedarfsweise angelegte Tabellen |
 | Präfix | `DB_PREFIX` aus `config/app.php`, Standard `cms_`. Diese Seite nennt Tabellen ohne Präfix |
 | Engine und Zeichensatz | InnoDB, `utf8mb4` mit der festen Kollation `utf8mb4_unicode_ci` (nicht der Standard des Servers) |
-| Zeitwerte | `DATETIME` bzw. `TIMESTAMP` in der Zeitzone von PHP, die Verbindung gleicht `time_zone` an. Ausnahme: Die Community schreibt UTC |
-| Schemastand | Code: `SchemaManager::SCHEMA_VERSION` und `MigrationManager::SCHEMA_VERSION` (beide `v27`); Datenbank: Option `db_schema_version` |
+| Zeitwerte | `DATETIME` bzw. `TIMESTAMP` in der Zeitzone von PHP, die Verbindung gleicht `time_zone` an. Ausnahmen: Community und `alert_state` schreiben UTC |
+| Schemastand | Code: `SchemaManager::SCHEMA_VERSION` und `MigrationManager::SCHEMA_VERSION` (beide `v28`); Datenbank: Option `db_schema_version` |
 
 ### Datenbankschicht (`CMS\Database`)
 
@@ -51,8 +51,8 @@ Die Definition jeder Tabelle steht nur einmal in `SchemaManager::getSchemaQuerie
 
 | Weg | Auslöser | Ablauf |
 |---|---|---|
-| Neuinstallation und erster Request | Flag-Datei `cache/db_schema_v27.flag` fehlt | `createTables()`: alle Anweisungen aus `getSchemaQueries()`, danach `MigrationManager::run()`, Laufzeitprüfung und Standard-Admin, zuletzt die Flag-Datei |
-| Jeder weitere Request | Flag-Datei vorhanden | nur die Laufzeitprüfung, und die nur, wenn `cache/db_runtime_schema_v27_<hash>.flag` fehlt. Der Hash stammt aus `SchemaManager.php`, ein neuer Codestand löst also genau einen Lauf aus |
+| Neuinstallation und erster Request | Flag-Datei `cache/db_schema_v28.flag` fehlt | `createTables()`: alle Anweisungen aus `getSchemaQueries()`, danach `MigrationManager::run()`, Laufzeitprüfung und Standard-Admin, zuletzt die Flag-Datei |
+| Jeder weitere Request | Flag-Datei vorhanden | nur die Laufzeitprüfung, und die nur, wenn `cache/db_runtime_schema_v28_<hash>.flag` fehlt. Der Hash stammt aus `SchemaManager.php`, ein neuer Codestand löst also genau einen Lauf aus |
 | Migration | `db_schema_version` liegt unter der Zielversion | `MigrationManager::run()` führt die `ALTER`-Schritte bis zur Zielversion aus und speichert danach die Version |
 | Datenbank-Update | *Admin → Updates* oder `update.php` | Reparatur, Integritätsprüfung, Versionsstände schreiben (siehe unten) |
 
@@ -62,7 +62,7 @@ Die Definition jeder Tabelle steht nur einmal in `SchemaManager::getSchemaQuerie
 
 **Laufzeitprüfung** (`ensureRuntimeSchema()`). Sie gleicht ältere Installationen an:
 
-- legt fehlende Tabellen an, die frühere Versionen erst bei Bedarf erzeugten (`password_resets`, `site_tables`, `ai_quota_usage`, `orders`), und alle Tabellen aus `FEATURE_TABLES`, `FEATURE_TABLES_V26` und `FEATURE_TABLES_V27`;
+- legt fehlende Tabellen an, die frühere Versionen erst bei Bedarf erzeugten (`password_resets`, `site_tables`, `ai_quota_usage`, `orders`), und alle Tabellen aus `FEATURE_TABLES`, `FEATURE_TABLES_V26`, `FEATURE_TABLES_V27` und `FEATURE_TABLES_V28`; führt die einmaligen Rechte-Schritte `capabilities_v27` und `capabilities_v28` aus, falls ihr Marker fehlt;
 - ergänzt Spalten, die der Code liest, aber ältere Schemawege nicht anlegten (u. a. Slugs und Beschreibungen der Kategorien und Schlagwörter, Bearbeitung von Kommentaren, Papierkorb-Spalten, Spalten der Bestellungen und des Audit-Protokolls);
 - stellt `posts.status` von einem `ENUM` auf `VARCHAR(20)` um und Schlagwörter in Beiträgen und Revisionen auf `TEXT`;
 - legt die generierten Sprachspalten von `posts` an (Option `posts_locale_columns`);
@@ -85,16 +85,17 @@ Scheitert ein Schritt, bleibt die Installationsversion unverändert und das Upda
 
 | Meldung | Bedeutung |
 |---|---|
-| `table:<tabelle>` | eine Tabelle aus `FEATURE_TABLES`, `FEATURE_TABLES_V26`, `FEATURE_TABLES_V27` oder `REQUIRED_COLUMNS` fehlt |
+| `table:<tabelle>` | eine Tabelle aus `FEATURE_TABLES`, `FEATURE_TABLES_V26`, `FEATURE_TABLES_V27`, `FEATURE_TABLES_V28` oder `REQUIRED_COLUMNS` fehlt |
 | `column:<tabelle>.<spalte>` | eine Pflichtspalte aus `REQUIRED_COLUMNS` fehlt |
 | `column:<tabelle>.<spalte> (Kommentar/Kollation)` | Kommentar oder Kollation weicht von `REQUIRED_COLUMN_DEFINITIONS` ab (derzeit `notifications.group_key` und `notifications.event_count`) |
 | `index:<tabelle>.<index>` | ein Index aus `REQUIRED_INDEXES` fehlt oder hat andere Spalten |
 | `column:posts.status (VARCHAR(20))` | die Statusspalte der Beiträge ist noch ein `ENUM` |
 | `option:capabilities_v27` | der einmalige Rechte-Schritt der Community fehlt |
+| `option:capabilities_v28` | der einmalige Schritt von v28 fehlt (Recht `manage_alerts`, Übernahme von `security_alerts.last_sent`) |
 | `migration:<n> Schritt(e) fehlgeschlagen` | der letzte Migrationslauf hatte Fehler (`db_migration_failures`) |
 | `schema:unreadable` | `information_schema` war nicht lesbar |
 
-`REQUIRED_INDEXES` enthält derzeit `notifications.idx_user_group`, `community_topics.idx_community_topics_unanswered_all` und `idx_community_topics_solved`, `posts.idx_posts_status_views` und `idx_posts_created`, `users.idx_users_status`, `idx_users_created` und `idx_users_last_login` sowie `form_submissions.idx_form_submissions_created`.
+`REQUIRED_INDEXES` enthält derzeit `notifications.idx_user_group`, `community_topics.idx_community_topics_unanswered_all` und `idx_community_topics_solved`, `posts.idx_posts_status_views` und `idx_posts_created`, `users.idx_users_status`, `idx_users_created` und `idx_users_last_login`, `form_submissions.idx_form_submissions_created` sowie seit v28 `alert_state.idx_open` und `idx_source`.
 
 ### Tabellen
 
@@ -187,6 +188,7 @@ Den Papierkorb von Seiten, Beiträgen und Hub-Sites beschreibt [CONTENT-TYPE-PRO
 | `batch_jobs` | id, job_type, scope_key, status, total, processed, failed, state_json, errors_json, message, lock_token, locked_until, created_by, created_at, updated_at, finished_at | Lange Admin-Aufgaben in Schritten (Suchindex, Thumbnails, Import): je Typ und Bereich höchstens ein aktiver Auftrag, jeder Schritt unter einer Sperre mit Ablauf (120 s); erledigte Aufträge werden nach 30 Tagen entfernt | v25 |
 | `backup_offsite_uploads` | id, backup_name, target, object_prefix, status, bytes, files, attempts, last_error, uploaded_at, created_at, updated_at | Offsite-Status je Sicherung und Ziel (S3-kompatibel), eindeutig je `backup_name` und `target` | v26 |
 | `webhook_endpoints` | id, name, url, events_json, secret_encrypted, is_active, consecutive_failures, disabled_reason, created_by, created_at, updated_at | Empfänger ausgehender Webhooks; das Geheimnis ist über `CryptoService` verschlüsselt | v26 |
+| `alert_state` | alert_key, source, severity, title, message, context_json, first_raised_at, last_raised_at, last_sent_at, last_channels, occurrences, suppressed_count, acknowledged_at, acknowledged_by, resolved_at | Zustand der Alarme (seit 4.3.0): eine Zeile je Schlüssel (`cron.failed:daily`), Zeiten in UTC, `context_json` redigiert; `acknowledged_by` ist eine Konto-ID ohne Fremdschlüssel, beim Löschen des Kontos setzt `UserDataEraser` sie auf NULL. Entwarnte Zeilen löscht die Aufbewahrung nach 90 Tagen (Regel `alert_state`, Spalte `resolved_at`); einzelne Vorkommen stehen im Audit-Log, nicht hier | v28 |
 | `webhook_deliveries` | id, endpoint_id, delivery_uuid, event, payload_json, status, attempts, next_attempt_at, response_status, last_error, created_at, delivered_at | Zustell-Warteschlange der Webhooks mit Wiederholungen; `delivery_uuid` eindeutig | v26 |
 
 #### Formulare
@@ -380,6 +382,12 @@ Stand nach v25: 76 Tabellen.
 
 Innerhalb von v27 kamen ohne neue Versionsnummer hinzu: `community_notify_queue`, `community_badges.description_en`, die Indizes `idx_community_topics_unanswered_all` und `idx_community_topics_solved` und seit 4.2.12 die Indizes für die Startseite „Beliebt“ und die Admin-Listen (`posts`, `users`, `form_submissions`). Bestehende Installationen erhalten sie über die Laufzeitprüfung; das Datenbank-Update prüft sie über die Integritätslisten.
 
+#### Schema v28 (4.3.0)
+
+- die Tabelle `alert_state` (`FEATURE_TABLES_V28`) mit den Indizes `idx_open` (`resolved_at`, `severity`, `last_raised_at`) und `idx_source` (`source`, `last_raised_at`); keine bestehende Tabelle ändert Spalten oder Indizes;
+- einmaliger Schritt `capabilities_v28` (`Services\Alerts\AlertSchema`): Recht `manage_alerts` für `admin` (Alarme ändern und bestätigen; ansehen bleibt bei `manage_system`), vorhandene Zeilen in `role_permissions` werden nie überschrieben; danach Übernahme von `security_alerts.last_sent` in `alert_state`. Je Sicherheitsart mit gültigem Zeitpunkt entsteht eine entwarnte Zeile `security.bruteforce`, `security.antispam` oder `security.firewall` mit `last_sent_at` = Zeitpunkt der letzten Mail, umgerechnet von der Zeitzone der Installation in UTC. So gilt der Cooldown der Sicherheitsalarme nach dem Update weiter, und es kommen nicht sofort alle Sicherheitsmails erneut. Vorhandene Zeilen bleiben unverändert (`INSERT IGNORE`), die Einstellung aus 4.2 bleibt stehen. Der Marker entsteht erst, wenn beides geschrieben ist;
+- Rückweg: Ein Code-Stand von 4.2 läuft gegen ein v28-Schema weiter (die zusätzliche Tabelle wird ignoriert); sein Datenbank-Update verweigert den Schema-Downgrade.
+
 ### Wichtige Optionen in `settings`
 
 | Option | Inhalt |
@@ -388,6 +396,8 @@ Innerhalb von v27 kamen ohne neue Versionsnummer hinzu: `community_notify_queue`
 | `installed_cms_version`, `installed_cms_schema_version`, `installed_cms_updated_at` | Stand nach dem letzten erfolgreichen Datenbank-Update |
 | `db_migration_failures` | Fehler des letzten Migrationslaufs (JSON); leer nach einem fehlerfreien Lauf |
 | `capabilities_v27` | Marker des einmaligen Rechte-Schritts der Community |
+| `capabilities_v28` | Marker des einmaligen Schritts von v28 (Recht `manage_alerts`, Übernahme von `security_alerts.last_sent`) |
+| `security_alerts.last_sent` | Zeitpunkt der letzten Sicherheitsmail je Art (`bruteforce`, `antispam`, `firewall`), JSON aus 4.2; bleibt nach dem Update stehen |
 | `posts_locale_columns` | `1`, sobald die generierten Sprachspalten von `posts` nutzbar sind |
 | `cms_knowledgebase_version`, `cms_newsletter_version` | Stand der Tabellen von Knowledgebase und Newsletter |
 | `active_plugins` | JSON-Liste der aktiven Plugin-Slugs |

@@ -13,7 +13,7 @@ Runtime snapshot verified against 4.2.0 on 2026-11-23; 4.2.21 to 4.2.23 (2026-12
 | Merkmal | Wert | Quelle |
 |---|---|---|
 | Core-Version | `4.2.24`, Release `2026-12-13`, Status `stable` (4.2.24 ändert nur Dokumentation; Funktionsstand 4.2.23) | `CMS/core/Version.php`, `CMS/update.json` |
-| Schema | `v27` (118 Tabellen: 90 bis `v26` plus 28 des Community-Moduls, `FEATURE_TABLES_V27`) | `SchemaManager::SCHEMA_VERSION`, `MigrationManager::SCHEMA_VERSION`, `SchemaManager::FEATURE_TABLES_V26`, `SchemaManager::FEATURE_TABLES_V27`, [DATABASE-SCHEMA.md](DATABASE-SCHEMA.md) |
+| Schema | `v27` im Release 4.2.24 (118 Tabellen: 90 bis `v26` plus 28 des Community-Moduls, `FEATURE_TABLES_V27`); im Entwicklungsstand 4.3.0 `v28` (119 Tabellen, dazu `alert_state`, `FEATURE_TABLES_V28`) | `SchemaManager::SCHEMA_VERSION`, `MigrationManager::SCHEMA_VERSION`, `SchemaManager::FEATURE_TABLES_V26`, `SchemaManager::FEATURE_TABLES_V27`, [DATABASE-SCHEMA.md](DATABASE-SCHEMA.md) |
 | PHP | ≥ 8.4.1 | `CMS_MIN_PHP_VERSION` in `CMS/config.php` und `CMS\Version::MIN_PHP` (es zählt das Maximum, `Version::minimumPhp()`), `min_php` in `update.json` |
 | Datenbank | MySQL ≥ 5.7 / MariaDB (empfohlen MySQL 8.0+ / MariaDB 10.6+) | Update-Preflight |
 | Standard-Theme | `cms-default` 1.1.1 („Meridian CMS Default“) | `CMS/themes/cms-default/theme.json` |

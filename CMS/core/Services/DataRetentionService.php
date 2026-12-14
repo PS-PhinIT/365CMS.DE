@@ -41,6 +41,8 @@ final class DataRetentionService
         // Audit 4.2.0 (AP-17): Abweisungen von Firewall, Antispam, Formularen und Community mit IP und Browserkennung.
         // Bisher löschte nur die Firewall (7 Tage) und nur, solange sie eingeschaltet war.
         'security_log' => 7,
+        // 4.3.0 (Schema v28): entwarnte Alarme; offene Alarme (resolved_at NULL) bleiben.
+        'alert_state' => 90,
     ];
 
     /** Fristen, die zusätzlich über Optionen im Admin gesetzt werden können. */
@@ -59,6 +61,7 @@ final class DataRetentionService
         'activity_log' => 'created_at',
         'audit_log' => 'created_at',
         'security_log' => 'created_at',
+        'alert_state' => 'resolved_at',
     ];
 
     public const DELETE_BATCH_SIZE = 5000;
@@ -378,6 +381,7 @@ final class DataRetentionService
             'activity_log' => ['Aktivitätsprotokoll', $securityAuditUrl],
             'audit_log' => ['Audit-Protokoll', $securityAuditUrl],
             'security_log' => ['Sicherheitsprotokoll (Firewall, Spam-Abweisungen)', ''],
+            'alert_state' => ['Entwarnte Alarme', ''],
         ];
 
         foreach ($builtIn as $key => [$label, $settingsUrl]) {

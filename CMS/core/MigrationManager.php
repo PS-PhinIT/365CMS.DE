@@ -32,7 +32,7 @@ class MigrationManager
      * Aktuelle Schema-Version – erhöhen wenn neue Migrations hinzukommen.
      * Wird in cms_settings (option_name = 'db_schema_version') gespeichert.
      */
-    public const SCHEMA_VERSION = 'v27'; // Release 4.2.0, Community-Modul (siehe SchemaManager::SCHEMA_VERSION)
+    public const SCHEMA_VERSION = 'v28'; // Release 4.2.0, Community-Modul (siehe SchemaManager::SCHEMA_VERSION)
 
     /** Option mit den Fehlern des letzten Migrationslaufs (JSON), siehe failures(). */
     public const FAILURES_OPTION = 'db_migration_failures';
@@ -300,9 +300,9 @@ class MigrationManager
 
         // v25: Tabellen der in den Core übernommenen Funktionen (Formulare, Downloads, Feed-Aggregator) –
         // dieselben Definitionen wie bei der Neuinstallation, in Abhängigkeitsreihenfolge. v26 ergänzt die Tabellen von
-        // 4.1.0, v27 die 28 Tabellen des Community-Moduls (4.2.0).
+        // 4.1.0, v27 die 28 Tabellen des Community-Moduls (4.2.0), v28 die Tabelle `alert_state` (4.3.0).
         $schemaQueries = SchemaManager::getSchemaQueries($p, $charset);
-        foreach (array_merge(SchemaManager::FEATURE_TABLES, SchemaManager::FEATURE_TABLES_V26, SchemaManager::FEATURE_TABLES_V27) as $featureTable) {
+        foreach (array_merge(SchemaManager::FEATURE_TABLES, SchemaManager::FEATURE_TABLES_V26, SchemaManager::FEATURE_TABLES_V27, SchemaManager::FEATURE_TABLES_V28) as $featureTable) {
             if (isset($schemaQueries[$featureTable])) {
                 $migrations[] = $schemaQueries[$featureTable];
             }
@@ -357,6 +357,15 @@ class MigrationManager
             \CMS\Services\Community\Support\CommunityCapabilities::migrate($this->db);
         } catch (\Throwable $e) {
             error_log('MigrationManager: capabilities_v27: ' . $e->getMessage());
+        }
+
+        // v28 (capabilities_v28): Recht `manage_alerts` für „admin“ und Übernahme von `security_alerts.last_sent` in
+        // `alert_state` (entwarnte Zeilen mit dem Zeitpunkt der letzten Sicherheitsmail, damit der Cooldown weiter gilt).
+        // Einmalig und ohne Überschreiben wie capabilities_v27; ein fehlender Marker fällt im Datenbank-Update auf.
+        try {
+            \CMS\Services\Alerts\AlertSchema::migrate($this->db);
+        } catch (\Throwable $e) {
+            error_log('MigrationManager: capabilities_v28: ' . $e->getMessage());
         }
 
         // Version persistieren. Sie wird auch nach einem gescheiterten Schritt geschrieben, sonst liefe der ganze Durchlauf

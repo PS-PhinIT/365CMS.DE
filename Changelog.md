@@ -25,6 +25,9 @@ Schwerpunkt Betrieb: gemeinsame Sperren für Hintergrundaufgaben, eine zentrale 
 - Konsole: Befehle für Konten als Notfallzugang. `user:create` legt ein Konto an, `user:reset-password` setzt ein neues Passwort oder sendet einen Link zum Zurücksetzen, `user:unlock` hebt die Anmeldesperre eines Kontos auf, `user:mfa-reset` setzt die Zwei-Faktor-Anmeldung zurück und benachrichtigt das Konto. Passwörter nimmt die Konsole nur über STDIN an (`--password-stdin`, im Terminal ohne Echo), nie als Argument; die Passwort-Richtlinie gilt wie im Admin.
 
 - Erweiterungen: Plugins können eigene Konsolenbefehle anmelden, über den neuen Filter `cms_cli_commands` und im eigenen Namensraum (`shop:sync`). Für sie gelten dieselben Regeln wie für die Befehle des Core: Bestätigung, Vorprüfung, Audit, Exitcodes. Einen Core-Befehl kann ein Plugin nicht ersetzen. Namen in Core-Bereichen wie `cache:` oder `user:` werden verworfen und als Hinweis gemeldet. `php cli.php help plugins` listet die Befehle aus Plugins. Mit `--no-plugins` sind sie abgeschaltet (Exit 4). Beispiel in der Plugin-Dokumentation.
+- Datenbank: Schema v28 mit der neuen Tabelle `alert_state`. Sie hält je Alarm den Zustand (zuerst und zuletzt ausgelöst, Anzahl, letzte Zustellung, Entwarnung, Bestätigung); alle Zeiten in UTC. Das Datenbank-Update und die Integritätsprüfung kennen Tabelle, Spalten und Indizes.
+- Rechte: Neues Recht `manage_alerts` für Alarm-Einstellungen und das Bestätigen von Alarmen. Administratoren haben es ab Werk, andere Rollen erhalten es nur über die Rollenverwaltung; bei der Registrierung lässt es sich nicht vergeben.
+- Datenaufbewahrung: Neue Regel „Entwarnte Alarme“, Standard 90 Tage nach der Entwarnung.
 ### Geändert
 - Cron: Lauf- und Mail-Sperre nutzen die neue Sperre (`cache/locks/cron.lock` und `cache/locks/mail-queue.lock`) statt `cache/.cron-run.lock` und `cache/.cron-mail.lock`. Für den Übergang werden die alten Dateien mitgeprüft und mitgehalten: Ein noch laufender Cron der Version 4.2 blockiert den neuen und umgekehrt.
 - Cron: Lässt sich das Sperrverzeichnis nicht anlegen, meldet der Lauf `lock_unavailable` und schreibt einen Eintrag ins Fehlerprotokoll, statt „läuft bereits“ zu melden.
@@ -37,6 +40,8 @@ Schwerpunkt Betrieb: gemeinsame Sperren für Hintergrundaufgaben, eine zentrale 
 - Audit: Das Datenbank-Update schreibt bei jedem Lauf einen Eintrag (erfolgreich oder fehlgeschlagen) und meldet Fehler im Log-Kanal `schema`. Einträge, die während eines Cron-Laufs entstehen, tragen Quelle, Betriebssystem-Benutzer und Task.
 - Datenbank-Update: `update.php` auf der Konsole ist ein Alias von `cli.php schema:status` bzw. `schema:update`. Ausgabe und Exit-Codes bleiben gleich; ein Lauf schreibt zusätzlich den Audit-Eintrag `cli.schema:update`.
 - Konsole: Pflichtoptionen eines Befehls werden vor dem Start des CMS geprüft; die Hilfe kennzeichnet sie mit „(Pflicht)“.
+- Sicherheits-Alarme: Das Datenbank-Update übernimmt die Zeitpunkte der letzten Sicherheits-Alarmmails (Brute-Force, AntiSpam, Firewall) aus `security_alerts.last_sent` als bereits zugestellt und entwarnt nach `alert_state`, umgerechnet nach UTC. So geht nach dem Update keine Alarmmail doppelt hinaus.
+- Datenschutz: Beim Löschen eines Kontos wird die Bestätigung eines Alarms durch dieses Konto entfernt; der Alarm selbst bleibt.
 - Installer: Die erzeugte `config.php` leitet die Konsole ohne `config/app.php` nicht zum Installer weiter, sondern beendet sie mit einer Meldung, wie schon den Cron.
 
 ### Sicherheit
