@@ -51,7 +51,7 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 |---|---:|
 | `CMS/admin/` | 421 |
 | `CMS/assets/` | 3136 (mostly bundled libraries) |
-| `CMS/core/` | 489 |
+| `CMS/core/` | 492 |
 | `CMS/themes/` | 37 |
 | `CMS/member/` | 18 |
 | `CMS/plugins/` | 15 |
@@ -174,7 +174,7 @@ Subdirectories:
 | `core/Contracts/` | interfaces (cache, DB, logger, …) |
 | `core/Http/` | `Client.php` (HTTP client with SSRF protection / HTTP-Client mit SSRF-Schutz), `InlineStyleRewriter.php`, `Request.php`, `SessionLock.php` |
 | `core/Member/` | `PluginDashboardRegistry.php`, `MemberI18n.php`, `MemberSanitizer.php` (member-area texts and input sanitising / Texte und Eingabebereinigung des Mitgliederbereichs) |
-| `core/Ops/` | `JobLock.php`, `JobLockException.php`, `Preflight.php`, `PreflightReport.php` (4.3.0: named job locks under `cache/locks/` and shared pre-flight checks / benannte Betriebssperren unter `cache/locks/` und gemeinsame Vorprüfung) |
+| `core/Ops/` | `JobLock.php`, `JobLockException.php`, `OpsContext.php`, `Preflight.php`, `PreflightReport.php`, `Redactor.php`, `RunResult.php` (4.3.0: job locks, pre-flight checks, run results, redaction / Betriebssperren, Vorprüfung, Laufergebnis, Redigieren) |
 | `core/Routing/` | `AdminRouter.php`, `ApiRouter.php`, `MemberRouter.php`, `PublicRouter.php`, `SsoRouter.php` (4.1.0, Entra ID), `PaymentRouter.php` (4.1.0, `/payments/webhook/*`, `/payments/return/*`), `ThemeArchiveRepository.php`, `ThemeRouter.php` |
 | `core/Services/` | domain services (see [FILELIST.md](FILELIST.md) and [DEVLIST.md](DEVLIST.md)) |
 

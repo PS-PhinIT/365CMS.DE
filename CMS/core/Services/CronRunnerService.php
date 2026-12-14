@@ -7,6 +7,7 @@ use CMS\Bootstrap;
 use CMS\Hooks;
 use CMS\Ops\JobLock;
 use CMS\Ops\JobLockException;
+use CMS\Ops\OpsContext;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -166,6 +167,9 @@ final class CronRunnerService
             return $this->lockActiveResponse($task, $mode, $source, $result);
         }
 
+        // 4.3.0 (W1.5): Audit-Einträge während des Laufs tragen Quelle `cron`, OS-Benutzer und Task.
+        $previousContext = OpsContext::activate(OpsContext::forProcess('cron', 'cron:' . $task));
+
         try {
             Bootstrap::instance();
 
@@ -288,6 +292,7 @@ final class CronRunnerService
                 'error' => 'Cron-Lauf fehlgeschlagen. Details wurden intern protokolliert.',
             ];
         } finally {
+            OpsContext::restore($previousContext);
             $this->releaseLock($lockHandle);
         }
     }
@@ -434,6 +439,21 @@ final class CronRunnerService
         } catch (\Throwable) {
             // Statusprotokoll darf den Cron-Lauf nie beeinträchtigen.
         }
+        // 4.3.0 (W1.5): Anknüpfung für die Alarme `cron.failed:<task>` und deren Entwarnung.
+        $this->notify('cms_cron_run_finished', $task, $success);
+    }
+
+    /** Löst eine Anknüpfung aus; ein werfender Listener bricht den Cron-Lauf nicht ab. */
+    private function notify(string $action, mixed ...$args): void
+    {
+        try {
+            Hooks::doAction($action, ...$args);
+        } catch (\Throwable $e) {
+            \CMS\Logger::instance()->withChannel('cron')->warning('Cron notification listener failed.', [
+                'action' => $action,
+                'exception_class' => get_class($e),
+            ]);
+        }
     }
 
     private function normalizeTask(mixed $task): string
@@ -563,6 +583,8 @@ final class CronRunnerService
                 'exception_class' => get_class($e),
                 'exception_message' => $this->truncateForLog($e->getMessage()),
             ]);
+            // 4.3.0 (W1.5): Anknüpfung für den Alarm `cron.callback_failed:<hook>`; nur Hook-Name und Klassenname.
+            $this->notify('cms_cron_callback_failed', $hook, $e::class);
         });
 
         return $failed;

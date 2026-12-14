@@ -151,6 +151,11 @@ final class DatabaseUpdateRunner
             } catch (\Throwable) {
                 // Das Schema-Update selbst bleibt erfolgreich, wenn die optionale Historie scheitert.
             }
+            // 4.3.0 (W1.5): Audit für jeden Weg (Admin, update.php, Konsole).
+            $this->audit('system.schema.updated', 'Datenbank-Update ausgeführt.', [
+                'from_schema' => (string) ($before['installed_schema_version'] ?? ''),
+                'to_schema' => SchemaManager::SCHEMA_VERSION,
+            ], 'info');
 
             return [
                 'success' => true,
@@ -160,6 +165,21 @@ final class DatabaseUpdateRunner
             ];
         } catch (\Throwable $e) {
             error_log('DatabaseUpdateRunner::run failed: ' . $this->sanitizeDiagnosticText($e->getMessage()));
+            // 4.3.0 (W1.5): Fehlerprotokoll, Audit und Anknüpfung für den Alarm `schema.failed` (nur Klassenname).
+            try {
+                Logger::instance()->withChannel('schema')->error('Database update failed.', [
+                    'exception_class' => $e::class,
+                    'detail' => $this->sanitizeDiagnosticText($e->getMessage()),
+                ]);
+            } catch (\Throwable) {
+                // Protokollierung darf das Ergebnis des Datenbank-Updates nicht verändern.
+            }
+            $this->audit('system.schema.update_failed', 'Datenbank-Update fehlgeschlagen.', ['exception_class' => $e::class], 'critical');
+            try {
+                Hooks::doAction('cms_schema_update_failed', $e::class);
+            } catch (\Throwable) {
+                // Ein werfender Listener ändert das Ergebnis nicht.
+            }
 
             return [
                 'success' => false,
@@ -169,6 +189,16 @@ final class DatabaseUpdateRunner
             ];
         } finally {
             $lock->release();
+        }
+    }
+
+    /** @param array<string, string> $metadata */
+    private function audit(string $action, string $description, array $metadata, string $severity): void
+    {
+        try {
+            AuditLogger::instance()->log(AuditLogger::CAT_SYSTEM, $action, $description, 'schema', null, $metadata, $severity);
+        } catch (\Throwable) {
+            // Audit darf das Ergebnis des Datenbank-Updates nicht verändern.
         }
     }
 

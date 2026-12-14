@@ -252,7 +252,11 @@ Vorgesehen, in 4.2.0 nicht ausgelöst (P2): Name, Konstante und Signatur stehen 
 | `cms_cron_mail_queue` | Action | `$context` |
 | `cms_cron_hourly` | Action | –; jeder Listener läuft einzeln abgesichert: wirft einer, laufen die übrigen weiter, der Fehler steht im Log-Kanal `cron` und der Cron-Lauf gilt als fehlgeschlagen |
 | `cms_cron_daily` | Action | –; Fehlerbehandlung wie `cms_cron_hourly` |
+| `cms_cron_callback_failed` | Action | `string $hook, string $exceptionClass`; seit 4.3.0: ein Listener eines Cron-Hooks hat geworfen (ohne Meldungstext); ein werfender Listener dieses Hooks bricht den Cron-Lauf nicht ab |
+| `cms_cron_run_finished` | Action | `string $task, bool $success`; seit 4.3.0: nach jedem Cron-Lauf, auch wenn der Status nicht gespeichert werden konnte |
 | `cms_backup_created` | Action | `string $backupName`; nach jedem erfolgreichen vollen oder Datenbank-Backup |
+| `cms_backup_failed` | Action | `string $type` (`full` oder `database`), `string $errorCode` (z. B. `lock_unavailable`, sonst `failed`); seit 4.3.0: Backup gescheitert; eine belegte Sperre zählt nicht |
+| `cms_schema_update_failed` | Action | `string $exceptionClass`; seit 4.3.0: Datenbank-Update gescheitert (Admin, `update.php`, Konsole) |
 | `cms_backup_offsite_uploaded` | Action | `string $backupName, int $bytes`; Offsite-Kopie erfolgreich |
 | `cms_backup_offsite_failed` | Action | `string $backupName, string $error`; Offsite-Kopie fehlgeschlagen, Fehler ohne Zugangsdaten |
 | `cms_content_status_changed` | Action | `string $type, int $id, string $from, string $to, int $userId`; jeder Statuswechsel von Beiträgen/Seiten beim Speichern, in der Freigabe und in Sammelaktionen |

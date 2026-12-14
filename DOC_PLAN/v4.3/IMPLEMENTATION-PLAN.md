@@ -1,6 +1,6 @@
 # 365CMS 4.3: Umsetzungsplan
 
-> **Stand:** 2026-12-14 | **Reihenfolge:** W0 → W1 → (W2 ∥ W3 ∥ W5) → W4 | **Status:** in Umsetzung in PR #213 (W0 und W1.1 bis W1.3 erledigt)
+> **Stand:** 2026-12-14 | **Reihenfolge:** W0 → W1 → (W2 ∥ W3 ∥ W5) → W4 | **Status:** in Umsetzung in PR #213 (W0 und W1 erledigt)
 
 Alle Arbeitspakete werden in PR #213 umgesetzt, je Paket mit Code, Tests und Doku (`DOC/`), und sind zusammen
 **Version 4.3.0** (ein Changelog-Abschnitt). Erst 4.3.1 und folgende sind Fehlerbehebungen zu 4.3.0
@@ -22,8 +22,8 @@ Größen: **S** bis 1 Tag, **M** 2–3 Tage, **L** 4–5 Tage (eine Person, inkl
 | W1.1 | `JobLock`, Sperrverzeichnis, Übergang alter Sperrdateien; **erledigt 13.12.2026** | `core/Ops/JobLock.php`, `core/Ops/JobLockException.php`, `CronRunnerService` (der PSR-4-Autoloader findet `CMS\Ops` ohne Änderung) | M | W0 |
 | W1.2 | Sperren nachziehen: Admin-Warteschlange, `DatabaseUpdateRunner`, `BackupService` (mit Offsite-Nachholen), `DataRetentionService`, `UpdateService`; `update.php` endet bei belegter Sperre mit 75; **erledigt 14.12.2026** | `MailSettingsModule.php`, `DatabaseUpdateRunner.php`, `BackupService.php`, `OffsiteBackupService.php`, `DataRetentionService.php`, `DataRetentionModule.php`, `UpdateService.php` | M | W1.1 |
 | W1.3 | `Preflight` mit Profilen; Update-Prüfungen aus `UpdatesModule` verschieben; Hinweis auf fehlende Sicherung vor dem Core-Update; **erledigt 14.12.2026** | `core/Ops/Preflight.php`, `core/Ops/PreflightReport.php`, `admin/modules/system/UpdatesModule.php`, `UpdateService.php` | M | W1.1 |
-| W1.4 | `RunResult`, `OpsContext`, `Redactor`; Audit-Metadaten `source` | `core/Ops/*.php`, `AuditLogger.php` (nur Metadaten-Zusammenführung) | M | – |
-| W1.5 | Alarm-Anbindung der Cron-Fehlerisolierung (Isolierung selbst seit 4.2.15), Hook `cms_backup_failed`, Audit und Fehlerlog in `DatabaseUpdateRunner` | `CronRunnerService.php`, `BackupService.php`, `DatabaseUpdateRunner.php` | S | – |
+| W1.4 | `RunResult`, `OpsContext`, `Redactor`; Audit-Metadaten `source`; **erledigt 14.12.2026** | `core/Ops/*.php`, `AuditLogger.php` (nur Metadaten-Zusammenführung) | M | – |
+| W1.5 | Alarm-Anbindung der Cron-Fehlerisolierung (Isolierung selbst seit 4.2.15), Hook `cms_backup_failed`, Audit und Fehlerlog in `DatabaseUpdateRunner`; umgesetzt als Hooks `cms_cron_callback_failed`, `cms_cron_run_finished`, `cms_backup_failed`, `cms_schema_update_failed`, die W3 an den `AlertService` bindet; Cron-Lauf setzt `OpsContext` `cron`; **erledigt 14.12.2026** | `CronRunnerService.php`, `BackupService.php`, `DatabaseUpdateRunner.php` | S | – |
 
 **Gate W1:** Sperr- und Preflight-Fälle aus dem [Testplan](TEST-PLAN.md#sperren-und-vorprüfung-ops) grün; Admin- und
 Cron-Verhalten unverändert bis auf die nachgezogenen Sperren.

@@ -145,7 +145,7 @@ class BackupService
      */
     public function createFullBackup(): array
     {
-        return $this->withBackupLock('create-full', fn (): array => $this->buildFullBackup());
+        return $this->reportBackupFailure('full', $this->withBackupLock('create-full', fn (): array => $this->buildFullBackup()));
     }
 
     /** Vollbackup ohne eigene Sperre (Aufrufer hält `backup`, z. B. die Rückfallsicherung der Wiederherstellung). */
@@ -247,7 +247,7 @@ class BackupService
      */
     public function createStandaloneDatabaseBackup(): array
     {
-        return $this->withBackupLock('create-database', fn (): array => $this->buildStandaloneDatabaseBackup());
+        return $this->reportBackupFailure('database', $this->withBackupLock('create-database', fn (): array => $this->buildStandaloneDatabaseBackup()));
     }
 
     private function buildStandaloneDatabaseBackup(): array
@@ -2680,6 +2680,28 @@ class BackupService
             'error' => JobLock::busyMessage('backup', 'Ein Backup oder eine Wiederherstellung'),
             'error_code' => 'lock_active',
         ];
+    }
+
+    /**
+     * 4.3.0 (W1.5): Hook `cms_backup_failed` (Typ `full`|`database`, Fehlercode) für den Alarm `backup.failed:<typ>`.
+     * Eine belegte Sperre ist kein Fehler und löst nichts aus.
+     *
+     * @param array<string, mixed> $result
+     * @return array<string, mixed>
+     */
+    private function reportBackupFailure(string $type, array $result): array
+    {
+        if (!empty($result['success']) || ($result['error_code'] ?? '') === 'lock_active') {
+            return $result;
+        }
+
+        try {
+            \CMS\Hooks::doAction('cms_backup_failed', $type, (string) ($result['error_code'] ?? 'failed'));
+        } catch (\Throwable $e) {
+            Logger::instance()->withChannel('backup')->warning('Folgeaktion nach gescheitertem Backup fehlgeschlagen.', ['type' => $type, 'exception' => $e::class]);
+        }
+
+        return $result;
     }
 
     private function notifyBackupCreated(string $backupName): void

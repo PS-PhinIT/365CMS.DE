@@ -539,6 +539,9 @@ try {
         T::same(true, $status['update_required'] ?? null, 'Updates-Seite bietet das Datenbank-Update an');
         $update = $step($tmp . '/v41', $db, 'update');
         T::same(false, (bool) ($update['success'] ?? true), 'Datenbank-Update meldet keinen Erfolg, solange der Index nicht angelegt werden kann', (string) ($update['message'] ?? ''));
+        // 4.3.0 (W1.5): Jeder Weg des Datenbank-Updates schreibt ein Audit; eine belegte Sperre zählt nicht als Lauf.
+        $audit = static fn (string $action): array => $pdo->query("SELECT severity FROM `{$db}`.cms_audit_log WHERE action = " . $pdo->quote($action))->fetchAll(PDO::FETCH_COLUMN);
+        T::same(['critical'], $audit('system.schema.update_failed'), 'gescheitertes Datenbank-Update: Audit-Eintrag (critical)');
 
         $pdo->exec("ALTER TABLE `{$db}`.cms_community_topics " . implode(', ', array_map(static fn (string $add): string => 'DROP INDEX ' . explode(' ', $add)[2], $fill)));
 
@@ -560,6 +563,7 @@ try {
         $update = $step($tmp . '/v41', $db, 'update');
         T::check(!empty($update['success']), 'Datenbank-Update holt die Indizes nach und meldet Erfolg', (string) ($update['message'] ?? ''));
         T::check($updatedAt() !== 'vor-dem-test', 'nach Freigabe der Sperre schreibt der Runner die Installationsversion');
+        T::same([['critical'], ['info']], [$audit('system.schema.update_failed'), $audit('system.schema.updated')], 'Audit: ein Fehlschlag, ein Erfolg, kein Eintrag für den Lauf bei belegter Sperre');
         T::same([], $step($tmp . '/v41', $db, 'status')['missing'] ?? ['?'], 'Integritätsprüfung: nichts fehlt');
         $compareGolden($pdo, $db);
         T::same([], array_values(array_diff($freshStructure, $structure($db))), 'nichts fehlt gegenüber der Neuinstallation');

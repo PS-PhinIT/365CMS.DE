@@ -8,6 +8,7 @@
  * Offsite-Nachholen, Datenaufbewahrung und Update-Installation bei belegter Sperre; Mail-Knopf und Datenbank-Update
  * per Quelltextprüfung (das Datenbank-Update prüft die Suite schema-upgrade gegen eine echte Datenbank).
  * W1.3: Preflight (Speicher, Erweiterungen, Profil `status`, Wartungssperre, Sicherung, Paketprüfung) ohne Datenbank.
+ * W1.4: Redactor, RunResult, OpsContext. W1.5: Anknüpfungen für Alarme (Cron, Backup, Datenbank-Update).
  *
  * Aufruf aus dem Repository-Wurzelverzeichnis: php TESTS/ops/run.php [-v]
  */
@@ -16,8 +17,11 @@ declare(strict_types=1);
 
 use CMS\Ops\JobLock;
 use CMS\Ops\JobLockException;
+use CMS\Ops\OpsContext;
 use CMS\Ops\Preflight;
 use CMS\Ops\PreflightReport;
+use CMS\Ops\Redactor;
+use CMS\Ops\RunResult;
 use CMS\Services\Security\UpdateSignatureVerifier;
 
 $opsRoot = sys_get_temp_dir() . '/cms-ops-test-' . getmypid() . '-' . bin2hex(random_bytes(3));
@@ -544,6 +548,149 @@ T::run('W1.3: Paketprüfung und Einbindung in Admin und UpdateService', static f
     T::check(!str_contains($module, "'PHP-Erweiterung: '") && !str_contains($module, 'function buildComponentPreflight'), 'keine eigenen Prüfungen mehr im Update-Modul');
     $service = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Services/UpdateService.php');
     T::check(str_contains($service, 'Preflight::extensionRequirements()') && str_contains($service, 'Preflight::diskRequirement('), 'UpdateService nutzt dieselben Prüfungen');
+});
+
+T::run('W1.4: Redactor entfernt Secrets und Personenbezug', static function (): void {
+    $jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJlLXRlc3Q';
+    $secrets = ['Smtp-Geheim-17', 'AKIAEXAMPLEKEY01', 'wJalrXUtnFEMIK7MDENG', 'cron-token-4711', $jwt, 'Db-Pass-99', 'max@example.de', '192.168.1.20', '2001:db8::7'];
+    $input = [
+        'smtp_password' => 'Smtp-Geheim-17',
+        'offsite' => ['access_key' => 'AKIAEXAMPLEKEY01', 'secretKey' => 'wJalrXUtnFEMIK7MDENG', 'bucket' => 'sicherung'],
+        'url' => 'https://cms.example.test/cron.php?task=all&token=cron-token-4711',
+        'note' => 'Authorization: Bearer ' . $jwt,
+        'dsn_text' => 'mysql:host=db;dbname=cms;password=Db-Pass-99',
+        'contact' => 'Antwort an max@example.de von 192.168.1.20 bzw. 2001:db8::7.',
+        'exception' => new RuntimeException('password=Db-Pass-99'),
+        'version' => 'MariaDB 10.11.6, Lauf 12:30:45, Version 4.3.0',
+        'count' => 3,
+    ];
+    $json = (string) json_encode(Redactor::redact($input), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    foreach ($secrets as $secret) {
+        T::check(!str_contains($json, $secret), 'entfernt: ' . substr($secret, 0, 12) . '…', $json);
+    }
+    $out = Redactor::redact($input);
+    T::same('sicherung', $out['offsite']['bucket'], 'harmlose Werte bleiben');
+    T::same('MariaDB 10.11.6, Lauf 12:30:45, Version 4.3.0', $out['version'], 'Versionen und Uhrzeiten sind keine IP-Adressen');
+    T::same(['RuntimeException', 3], [$out['exception'], $out['count']], 'Ausnahme nur als Klassenname, Zahlen unverändert');
+    T::same('Token [entfernt] gültig', Redactor::redactText('Token ' . $jwt . ' gültig'), 'JWT auch ohne Bearer');
+    T::same('https://[entfernt]@example.test/', Redactor::redactText('https://user:pa55@example.test/'), 'Zugangsdaten in URLs');
+    T::same('[entfernt] danach', Redactor::redactText("-----BEGIN PRIVATE KEY-----\nMIIabc\n-----END PRIVATE KEY----- danach"), 'PEM-Block');
+    T::same(['[entfernt]', '[entfernt]', 'zip', 3], array_values(array_intersect_key(Redactor::redact(['client_ip' => '1', 'user_agent' => 'x', 'description' => 'zip', 'mail_queue' => 3]), array_flip(['client_ip', 'user_agent', 'description', 'mail_queue']))), 'Schlüssel mit Personenbezug, ohne Fehltreffer bei description/mail_queue');
+    $deep = ['a' => ['b' => ['c' => ['d' => ['e' => ['f' => ['g' => ['h' => ['i' => 'tief']]]]]]]]];
+    T::check(!str_contains((string) json_encode(Redactor::redact($deep)), 'tief'), 'Verschachtelung begrenzt');
+});
+
+T::run('W1.4: RunResult – Exitcodes, Ausgabe, Übersetzung alter Rückgaben', static function (): void {
+    $exits = [];
+    foreach ([RunResult::OK, RunResult::ERROR, RunResult::USAGE, RunResult::BLOCKED, RunResult::DENIED, RunResult::BUSY] as $status) {
+        $exits[$status] = (new RunResult($status, $status === RunResult::OK ? '' : 'x'))->exitCode();
+    }
+    T::same(['ok' => 0, 'error' => 1, 'usage' => 2, 'blocked' => 3, 'denied' => 4, 'busy' => 75], $exits, 'Exitcodes wie in der Konsole');
+    try {
+        new RunResult('kaputt');
+        T::check(false, 'unbekannter Status wird abgelehnt');
+    } catch (InvalidArgumentException) {
+        T::check(true, 'unbekannter Status wird abgelehnt');
+    }
+
+    $pick = static fn (RunResult $r): array => [$r->status, $r->code, $r->exitCode()];
+    // CronRunnerService::run()
+    T::same(['ok', '', 0], $pick(RunResult::fromLegacy(['success' => true, 'task' => 'all', 'mode' => 'cli', 'source' => 'cli', 'result' => []])), 'Cron erfolgreich');
+    T::same(['busy', 'lock_active', 75], $pick(RunResult::fromLegacy(['success' => false, 'task' => 'all', 'error_code' => 'lock_active', 'error' => 'Cron läuft bereits.'])), 'Cron: Sperre belegt → busy');
+    T::same(['error', 'lock_unavailable', 1], $pick(RunResult::fromLegacy(['success' => false, 'error_code' => 'lock_unavailable', 'error' => 'Sperrverzeichnis fehlt.'])), 'Cron: Sperrverzeichnis fehlt → error');
+    T::same(['busy', 'maintenance', 75], $pick(RunResult::fromLegacy(['success' => false, 'error' => 'maintenance', 'retry_after' => 30])), 'cron.php während eines Core-Updates → busy');
+    // DatabaseUpdateRunner::run()
+    $downgrade = RunResult::fromLegacy(['success' => false, 'message' => 'Ein Datenbank-Downgrade wird nicht ausgeführt.', 'before' => [], 'after' => []]);
+    T::same(['error', 'failed', 1, 'Ein Datenbank-Downgrade wird nicht ausgeführt.'], [...$pick($downgrade), $downgrade->message], 'Datenbank-Update ohne Code → failed mit Meldung');
+    T::same(['busy', 'lock_active', 75], $pick(RunResult::fromLegacy(['success' => false, 'error_code' => 'lock_active', 'message' => 'Ein Datenbank-Update läuft bereits.'])), 'Datenbank-Update: Sperre belegt');
+    // BackupService::create*()
+    $backup = RunResult::fromLegacy(['success' => true, 'name' => 'backup_2026-12-14_031500', 'message' => 'Backup erstellt.'], 1234);
+    T::same(['ok', ['name' => 'backup_2026-12-14_031500'], 1234], [$backup->status, $backup->data, $backup->durationMs], 'Backup erfolgreich: Fachdaten ohne success/message');
+    $failed = RunResult::fromLegacy(['success' => false, 'error' => 'Speicher voll.']);
+    T::same(['error', 'failed', 'Speicher voll.'], [$failed->status, $failed->code, $failed->message], 'Backup-Fehler: Meldung aus error');
+
+    $array = RunResult::fromLegacy(['success' => false, 'error_code' => 'lock_active', 'error' => 'belegt', 'smtp_password' => 'x'])->toArray();
+    T::same([[['code' => 'lock_active', 'message' => 'belegt']], '[entfernt]'], [$array['errors'], $array['data']['smtp_password']], 'toArray: errors und redigierte Daten');
+    T::same([], RunResult::ok('fertig')->toArray()['errors'], 'Erfolg ohne errors');
+
+    $blocked = RunResult::fromPreflight(new PreflightReport('backup', [Preflight::diskRow(Preflight::diskRequirement(ABSPATH, 1000)), Preflight::backupRow(0, 1)]));
+    T::same(['blocked', 'disk_low', 3], $pick($blocked), 'Vorprüfung blockiert → Exit 3 mit erstem Code');
+    T::same(1, count($blocked->warnings), 'Hinweise der Vorprüfung werden Warnungen');
+});
+
+T::run('W1.4: OpsContext und Audit-Metadaten', static function (): void {
+    T::same(null, OpsContext::active(), 'ohne Lauf kein aktiver Kontext');
+    T::same(['action' => 'x'], OpsContext::mergeAuditMetadata(['action' => 'x']), 'ohne Kontext bleiben Audit-Metadaten unverändert');
+    $context = new OpsContext('cli', "backup:create\n--yes", 'deploy');
+    T::same(['source' => 'cli', 'os_user' => 'deploy', 'command' => 'backup:create --yes'], $context->auditMetadata(), 'Quelle, OS-Benutzer, Befehl (Steuerzeichen entfernt)');
+    $previous = OpsContext::activate($context);
+    try {
+        T::same(['source' => 'admin', 'name' => 'b', 'os_user' => 'deploy', 'command' => 'backup:create --yes'], OpsContext::mergeAuditMetadata(['source' => 'admin', 'name' => 'b']), 'aktiver Kontext ergänzt, Werte des Aufrufers haben Vorrang');
+    } finally {
+        OpsContext::restore($previous);
+    }
+    T::same(null, OpsContext::active(), 'restore stellt den vorherigen Zustand her');
+    try {
+        new OpsContext('shell');
+        T::check(false, 'unbekannte Quelle wird abgelehnt');
+    } catch (InvalidArgumentException) {
+        T::check(true, 'unbekannte Quelle wird abgelehnt');
+    }
+    T::check(OpsContext::forProcess('cron', 'cron:run')->osUser !== '', 'OS-Benutzer des Prozesses ermittelt');
+
+    $audit = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/AuditLogger.php');
+    $merge = strpos($audit, '$metadata = OpsContext::mergeAuditMetadata($metadata);');
+    $sanitize = strpos($audit, '$metadata = $this->sanitizeMetadata($metadata);');
+    T::check($merge !== false && $sanitize !== false && $merge < $sanitize, 'AuditLogger ergänzt den Kontext vor der Bereinigung');
+});
+
+T::run('W1.5: Anknüpfungen für Alarme (Cron-Callback, Cron-Lauf, Backup) und Kontext im Cron', static function (): void {
+    $seen = [];
+    \CMS\Hooks::addAction('cms_cron_callback_failed', static function (string $hook, string $class) use (&$seen): void {
+        $seen[] = ['callback', $hook, $class];
+    });
+    \CMS\Hooks::addAction('cms_cron_run_finished', static function (string $task, bool $success) use (&$seen): void {
+        $seen[] = ['run', $task, $success];
+    });
+    \CMS\Hooks::addAction('cms_backup_failed', static function (string $type, string $code) use (&$seen): void {
+        $seen[] = ['backup', $type, $code];
+    });
+    \CMS\Hooks::addAction('w15_probe_hook', static function (): void {
+        throw new DomainException('Callback kaputt, password=geheim');
+    });
+    \CMS\Hooks::addAction('w15_probe_hook', static function () use (&$seen): void {
+        $seen[] = ['zweiter Callback lief'];
+    });
+    \CMS\Hooks::addAction('cms_cron_callback_failed', static function (): void {
+        throw new LogicException('werfender Listener');
+    });
+
+    $cron = opsBare(\CMS\Services\CronRunnerService::class);
+    $failed = (new ReflectionMethod($cron, 'runCronHookIsolated'))->invoke($cron, 'w15_probe_hook');
+    T::same(1, $failed, 'ein Callback fehlgeschlagen');
+    T::same([['callback', 'w15_probe_hook', 'DomainException'], ['zweiter Callback lief']], $seen, 'cms_cron_callback_failed mit Hook und Klassenname, ohne Meldungstext; werfender Listener bricht nichts ab');
+
+    $seen = [];
+    (new ReflectionMethod($cron, 'recordRunStatus'))->invoke($cron, false, 'daily', 'Fehler');
+    T::same([['run', 'daily', false]], $seen, 'cms_cron_run_finished meldet Task und Ergebnis (auch wenn die Einstellungen nicht schreibbar sind)');
+
+    $seen = [];
+    $backup = opsBare(\CMS\Services\BackupService::class);
+    $report = new ReflectionMethod($backup, 'reportBackupFailure');
+    $report->invoke($backup, 'full', ['success' => true, 'name' => 'x']);
+    $report->invoke($backup, 'full', ['success' => false, 'error_code' => 'lock_active', 'error' => 'belegt']);
+    $report->invoke($backup, 'database', ['success' => false, 'error' => 'Speicher voll']);
+    $report->invoke($backup, 'full', ['success' => false, 'error_code' => 'lock_unavailable', 'error' => 'Sperre']);
+    T::same([['backup', 'database', 'failed'], ['backup', 'full', 'lock_unavailable']], $seen, 'cms_backup_failed nur bei echtem Fehler, nicht bei belegter Sperre');
+
+    $source = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Services/BackupService.php');
+    T::check(str_contains($source, "return \$this->reportBackupFailure('full', \$this->withBackupLock('create-full',") && str_contains($source, "return \$this->reportBackupFailure('database', \$this->withBackupLock('create-database',"), 'beide Backup-Wege melden Fehler');
+    $cronSource = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Services/CronRunnerService.php');
+    $activate = strpos($cronSource, "OpsContext::activate(OpsContext::forProcess('cron', 'cron:' . \$task));");
+    $restore = strpos($cronSource, "OpsContext::restore(\$previousContext);");
+    T::check($activate !== false && $restore !== false && $activate < $restore, 'Cron-Lauf setzt den Kontext cron und stellt ihn wieder her');
+    $runner = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/DatabaseUpdateRunner.php');
+    T::check(str_contains($runner, "Hooks::doAction('cms_schema_update_failed', \$e::class);"), 'Datenbank-Update: cms_schema_update_failed mit Klassenname');
 });
 
 T::run('CronRunnerService nutzt JobLock mit den Namen cron und mail-queue', static function (): void {
