@@ -114,6 +114,14 @@ final class Application
             'backup:list' => new Commands\BackupListCommand(),
             'backup:verify' => new Commands\BackupVerifyCommand(),
             'backup:offsite-retry' => new Commands\BackupOffsiteRetryCommand(),
+            'search:reindex' => new Commands\SearchReindexCommand(),
+            'sitemap:regenerate' => new Commands\SitemapRegenerateCommand(),
+            'webhooks:deliver' => new Commands\WebhooksDeliverCommand(),
+            'retention:run' => new Commands\RetentionRunCommand(),
+            'user:create' => new Commands\UserCreateCommand(),
+            'user:reset-password' => new Commands\UserResetPasswordCommand(),
+            'user:unlock' => new Commands\UserUnlockCommand(),
+            'user:mfa-reset' => new Commands\UserMfaResetCommand(),
         ];
     }
 
@@ -269,6 +277,14 @@ final class Application
                 throw new UsageException('missing_argument', 'Für „' . $name . '“ fehlt das Argument <' . $argument . '>.');
             }
         }
+        $options = $input->options();
+        foreach ($command->options() as $option => $definition) {
+            $value = $options[$option] ?? null;
+            if (!empty($definition['required']) && $value !== true && trim((string) $value) === '') {
+                throw new UsageException('missing_value', 'Für „' . $name . '“ fehlt die Option --' . $option
+                    . (isset($definition['description']) ? ' (' . $definition['description'] . ')' : '') . '.');
+            }
+        }
     }
 
     private function writeAudit(string $name, Command $command, Input $input, RunResult $result): void
@@ -307,7 +323,7 @@ final class Application
             'code' => $result->code,
             'exit_code' => $result->exitCode(),
             'duration_ms' => $result->durationMs,
-        ] + $extra;
+        ] + $extra + ($command instanceof AbstractCommand ? $command->auditMetadata($result) : []);
         $severity = $command->destructive() || !$result->succeeded() ? 'warning' : 'info';
         $message = 'Konsole: ' . $name . ($result->succeeded() ? ' ausgeführt.' : ' fehlgeschlagen (' . $result->code . ').');
 
@@ -384,7 +400,7 @@ final class Application
             $usage .= !empty($definition['required']) ? ' <' . $argument . '>' : ' [<' . $argument . '>]';
         }
         foreach ($command->options() as $option => $definition) {
-            $usage .= ' [--' . $option . (!empty($definition['value']) ? '=<' . (isset($definition['choices']) ? implode('|', $definition['choices']) : 'wert') . '>' : '') . ']';
+            $usage .= ' ' . (!empty($definition['required']) ? '' : '[') . '--' . $option . (!empty($definition['value']) ? '=<' . (isset($definition['choices']) ? implode('|', $definition['choices']) : 'wert') . '>' : '') . (!empty($definition['required']) ? '' : ']');
         }
 
         if ($out->isJson()) {
@@ -414,7 +430,7 @@ final class Application
             $out->line('Optionen:');
             foreach ($command->options() as $option => $definition) {
                 $out->line('  --' . $option . (!empty($definition['value']) ? '=<wert>' : '') . '  ' . ($definition['description'] ?? '')
-                    . (isset($definition['choices']) ? ' (' . implode(', ', $definition['choices']) . ')' : ''));
+                    . (isset($definition['choices']) ? ' (' . implode(', ', $definition['choices']) . ')' : '') . (!empty($definition['required']) ? ' (Pflicht)' : ''));
             }
         }
         $out->line();

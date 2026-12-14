@@ -42,6 +42,7 @@ Empfänger prüfen: `hex(HMAC-SHA256(geheimnis, timestamp + "." + body)) == sign
 - **2xx** = zugestellt. Sonst bis zu 5 Wiederholungen nach 1, 5, 30, 120 und 720 Minuten, danach „aufgegeben“.
 - **410 Gone** deaktiviert den Empfänger sofort; **20 Fehlschläge in Folge** ebenfalls (Hook `cms_webhook_endpoint_disabled`).
 - Zugestellt wird nur im Cron (`cms_cron_mail_queue` minütlich, sonst `cms_cron_hourly`), nie während einer Seitenanfrage. Seit 4.2.12 übernimmt ein Lauf die Zustellung vor dem Senden; „Test senden“ und ein gleichzeitiger Cron-Lauf senden dasselbe Ereignis nicht doppelt.
+- **Konsole (seit 4.3.0):** `php CMS/cli.php webhooks:deliver [--max-seconds=<s>]` sendet fällige Zustellungen wie der Cron, bis nichts mehr fällig ist; fehlgeschlagene und aufgegebene Zustellungen erscheinen als Warnung ([../../core/CLI.md](../../core/CLI.md#suche-sitemap-und-webhooks)).
 
 ### Technik
 

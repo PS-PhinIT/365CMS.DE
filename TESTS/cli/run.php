@@ -639,7 +639,7 @@ T::run('W2.1: Befehle gegen MariaDB (Testinstallation, eigener Prozess je Aufruf
 
 T::run('W2.2: Befehle für Schema, Update und Sicherung (Art, Vorprüfung, Übersetzung der Ergebnisse)', static function (): void {
     $all = Application::coreCommands();
-    $w22 = array_slice($all, 12, null, true);
+    $w22 = array_slice($all, 12, 8, true);
     T::same(['schema:status', 'schema:update', 'update:check', 'update:preflight', 'backup:create', 'backup:list', 'backup:verify', 'backup:offsite-retry'], array_keys($w22), 'die acht Befehle aus W2.2');
     $writing = ['schema:update', 'backup:create', 'backup:offsite-retry'];
     $profiles = ['schema:update' => 'schema', 'backup:create' => 'backup'];
@@ -733,21 +733,174 @@ T::run('W2.2: Befehle für Schema, Update und Sicherung (Art, Vorprüfung, Über
     T::check(str_contains($update, "(\$result['error_code'] ?? '') === 'lock_active' ? 75 : 1"), 'update.php: Exitcodes wie bisher');
 });
 
-T::run('W2.2: Befehle gegen MariaDB (Schema, Update, Sicherung, update.php)', static function (): void {
+T::run('W2.3: Befehle für Suche, Sitemap, Webhooks, Aufbewahrung und Konten (Art, Budget, Passwort-Eingabe)', static function (): void {
+    require_once dirname(__DIR__, 2) . '/CMS/core/WP_Error.php';
+    $all = Application::coreCommands();
+    $w23 = array_slice($all, 20, 8, true);
+    T::same(['search:reindex', 'sitemap:regenerate', 'webhooks:deliver', 'retention:run', 'user:create', 'user:reset-password', 'user:unlock', 'user:mfa-reset'], array_keys($w23), 'die acht Befehle aus W2.3');
+    $categories = ['sitemap:regenerate' => 'setting', 'user:create' => 'user', 'user:reset-password' => 'user', 'user:unlock' => 'security', 'user:mfa-reset' => 'security'];
+    foreach ($w23 as $name => $command) {
+        T::check(($command->writes() || $command->destructive()) && $command->preflightProfile() === null && $command->description() !== '', $name . ': schreibend, ohne Vorprüfung, mit Beschreibung');
+        T::same($name === 'user:mfa-reset', $command->destructive(), $name . ': ' . ($name === 'user:mfa-reset' ? 'zerstörend' : 'nicht zerstörend'));
+        T::same($categories[$name] ?? 'system', $command->auditCategory(), $name . ': Audit-Kategorie ' . ($categories[$name] ?? 'system'));
+    }
+    foreach (['search:reindex', 'webhooks:deliver'] as $name) {
+        T::check(isset($w23[$name]->options()['max-seconds']), $name . ' hat --max-seconds');
+    }
+    foreach (['user:create', 'user:reset-password'] as $name) {
+        T::check(isset($w23[$name]->options()['password-stdin']) && !isset($w23[$name]->options()['password']), $name . ': nur --password-stdin, keine Option --password');
+    }
+
+    // --max-seconds
+    $definitions = static fn (string $name): ?array => isset($all[$name]) ? $all[$name]->options() : null;
+    T::same([null, 1, 86400], [
+        AbstractCommand::maxSeconds(Input::parse(['search:reindex'], $definitions)),
+        AbstractCommand::maxSeconds(Input::parse(['search:reindex', '--max-seconds=1'], $definitions)),
+        AbstractCommand::maxSeconds(Input::parse(['search:reindex', '--max-seconds=86400'], $definitions)),
+    ], '--max-seconds: ohne Angabe kein Budget, 1 bis 86400');
+    foreach (['0', '86401', '-5', '1.5', 'abc'] as $bad) {
+        $code = '';
+        try {
+            AbstractCommand::maxSeconds(Input::parse(['search:reindex', '--max-seconds=' . $bad], $definitions));
+        } catch (UsageException $e) {
+            $code = $e->errorCode;
+        }
+        T::same('invalid_value', $code, '--max-seconds=' . $bad . ' ist ein Benutzungsfehler');
+    }
+
+    // search:reindex: Schleife über Schritte des Auftrags
+    $output = new Output('json', fopen('php://memory', 'w+'), fopen('php://memory', 'w+'));
+    $time = 0.0;
+    $clock = static function () use (&$time): float {
+        return $time;
+    };
+    $steps = static function (array $jobs) use (&$time): \Closure {
+        return static function (int $id) use (&$jobs, &$time): array {
+            $time += 1.0;
+
+            return array_shift($jobs) ?? ['id' => $id, 'status' => 'failed', 'message' => 'leer'];
+        };
+    };
+    $sleep = static function (int $microseconds) use (&$time): void {
+        $time += $microseconds / 1_000_000;
+    };
+    $job = static fn (string $status, int $processed = 0, array $more = []): array => $more + ['id' => 7, 'status' => $status, 'processed' => $processed, 'total' => 3, 'failed' => 0];
+    $done = CMS\Cli\Commands\SearchReindexCommand::loop($job('running'), $steps([$job('running', 1), $job('running', 2), $job('done', 3)]), null, $output, $sleep, [], $clock);
+    T::same(['ok', 0, 'done', 3, []], [$done->status, $done->exitCode(), $done->data['status'], $done->data['processed'], $done->warnings], 'search:reindex: Schritte bis done, Exit 0');
+    $time = 0.0;
+    $budget = CMS\Cli\Commands\SearchReindexCommand::loop($job('running'), $steps([$job('running', 1), $job('running', 2), $job('running', 3), $job('done', 3)]), 2, $output, $sleep, [], $clock);
+    T::same(['ok', 0, [AbstractCommand::BUDGET_EXHAUSTED], true, 2], [$budget->status, $budget->exitCode(), $budget->warnings, $budget->data['budget_exhausted'] ?? null, $budget->data['processed']], 'search:reindex --max-seconds: sauber beendet mit Warnung budget_exhausted, Exit 0');
+    $time = 0.0;
+    $busy = CMS\Cli\Commands\SearchReindexCommand::loop($job('running'), static fn (int $id): array => $job('running', 1, ['busy' => true]), null, $output, $sleep, [], $clock);
+    T::same(['busy', 'job_busy', 75], [$busy->status, $busy->code, $busy->exitCode()], 'search:reindex: dauerhaft von anderem Vorgang belegt, Exit 75');
+    T::check($time >= 150.0 && $time < 152.0, 'search:reindex wartet auf den belegten Auftrag höchstens rund 150 s', (string) $time);
+    $time = 0.0;
+    $freed = CMS\Cli\Commands\SearchReindexCommand::loop($job('running'), $steps([$job('running', 1, ['busy' => true]), $job('done', 3)]), null, $output, $sleep, [], $clock);
+    T::same('ok', $freed->status, 'search:reindex: kurz belegt, danach fertig');
+    $time = 0.0;
+    T::same(['error', 'job_cancelled'], [($r = CMS\Cli\Commands\SearchReindexCommand::loop($job('running'), $steps([$job('cancelled', 1)]), null, $output, $sleep, [], $clock))->status, $r->code], 'search:reindex: abgebrochen, Exit 1');
+    $time = 0.0;
+    $failed = CMS\Cli\Commands\SearchReindexCommand::loop($job('running'), $steps([$job('failed', 1, ['message' => 'Index defekt'])]), null, $output, $sleep, [], $clock);
+    T::check($failed->code === 'job_failed' && str_contains($failed->message, 'Index defekt'), 'search:reindex: gescheitert mit Meldung des Auftrags');
+    $partly = CMS\Cli\Commands\SearchReindexCommand::loop($job('done', 3, ['failed' => 2]), $steps([]), null, $output, $sleep, [], $clock);
+    T::check($partly->status === 'ok' && str_contains($partly->warnings[0] ?? '', '2 Einträge'), 'search:reindex: fertig mit Fehlern je Eintrag als Warnung');
+
+    // webhooks:deliver: Durchgänge bis nichts mehr fällig ist
+    $time = 0.0;
+    $calls = [];
+    $results = [['delivered' => 3, 'failed' => 1, 'dead' => 0], ['delivered' => 2, 'failed' => 0, 'dead' => 1], ['delivered' => 0, 'failed' => 0, 'dead' => 0]];
+    $deliver = static function (float $seconds) use (&$results, &$calls, &$time): array {
+        $calls[] = $seconds;
+        $time += 5.0;
+
+        return array_shift($results) ?? ['delivered' => 0, 'failed' => 0, 'dead' => 0];
+    };
+    $sent = CMS\Cli\Commands\WebhooksDeliverCommand::passes($deliver, null, $output, $clock);
+    T::same([['delivered' => 5, 'failed' => 1, 'dead' => 1, 'budget_exhausted' => false], 3, 2], [$sent->data, count($calls), count($sent->warnings)], 'webhooks:deliver: Summen über alle Durchgänge, Warnungen für fehlgeschlagen und aufgegeben');
+    T::same(0, $sent->exitCode(), 'webhooks:deliver: fehlgeschlagene Zustellungen sind kein Fehler des Laufs');
+    $time = 0.0;
+    $calls = [];
+    $results = array_fill(0, 10, ['delivered' => 1, 'failed' => 0, 'dead' => 0]);
+    $limited = CMS\Cli\Commands\WebhooksDeliverCommand::passes($deliver, 12, $output, $clock);
+    T::same([3, [AbstractCommand::BUDGET_EXHAUSTED], true], [count($calls), $limited->warnings, $limited->data['budget_exhausted']], 'webhooks:deliver --max-seconds=12: drei Durchgänge, dann budget_exhausted');
+    T::check(abs(($calls[2] ?? 0) - 2.0) < 0.001, 'webhooks:deliver: letzter Durchgang nur mit der Restzeit', T::export($calls));
+
+    // user:create: Fehler von UserService
+    T::same(['error', 'password_policy', 1], [($r = CMS\Cli\Commands\UserCreateCommand::failure(new CMS\WP_Error('weak_password', 'zu kurz')))->status, $r->code, $r->exitCode()], 'schwaches Passwort: password_policy, Exit 1');
+    T::same('email_exists', CMS\Cli\Commands\UserCreateCommand::failure(new CMS\WP_Error('email_exists', 'vergeben'))->code, 'andere Fehler behalten ihren Code');
+    $app = new Application(['user:create' => $all['user:create'], 'user:reset-password' => $all['user:reset-password'], 'user:mfa-reset' => $all['user:mfa-reset']], static function (): void {
+        throw new RuntimeException('darf nicht booten');
+    }, static function (): void {
+    }, static fn (): bool => false);
+    T::same([2, 'missing_value'], [($r = cliRun($app, ['user:create', '--username=a', '--email=a@example.test', '--role=member', '--json']))['code'], $r['json']['errors'][0]['code'] ?? null], 'user:create ohne --password-stdin: Exit 2 vor dem Laden des CMS');
+    T::same([2, 'invalid_option'], [($r = cliRun($app, ['user:create', '--password=geheim', '--json']))['code'], $r['json']['errors'][0]['code'] ?? null], 'user:create --password=…: unbekannte Option, Exit 2');
+    T::same([2, 'confirmation_required'], [($r = cliRun($app, ['user:mfa-reset', '--user=1', '--json']))['code'], $r['json']['errors'][0]['code'] ?? null], 'user:mfa-reset ohne --yes: Exit 2');
+
+    // Passwort von STDIN
+    $stream = static function (string $content) {
+        $handle = fopen('php://memory', 'w+');
+        fwrite($handle, $content);
+        rewind($handle);
+
+        return $handle;
+    };
+    T::same(' mit Leerzeichen  ', CMS\Cli\SecretInput::read(false, $stream(" mit Leerzeichen  \r\nzweite Zeile\n")), 'STDIN: genau die erste Zeile, nur der Zeilenumbruch fällt weg');
+    T::same('ohne-umbruch', CMS\Cli\SecretInput::read(false, $stream('ohne-umbruch')), 'STDIN: letzte Zeile ohne Umbruch');
+    foreach (['leer' => '', 'nur Umbruch' => "\n"] as $label => $content) {
+        $code = '';
+        try {
+            CMS\Cli\SecretInput::read(false, $stream($content));
+        } catch (UsageException $e) {
+            $code = $e->errorCode;
+        }
+        T::same('missing_value', $code, 'STDIN ' . $label . ': Benutzungsfehler missing_value');
+    }
+    $code = '';
+    try {
+        CMS\Cli\SecretInput::read(false, $stream(str_repeat('x', 5000)));
+    } catch (UsageException $e) {
+        $code = $e->errorCode;
+    }
+    T::same('invalid_value', $code, 'STDIN: mehr als 4096 Bytes werden abgewiesen');
+
+    // Audit: betroffenes Konto als ID
+    $entries = [];
+    $collect = static function (string $category, string $action, string $message, array $metadata, string $severity) use (&$entries): void {
+        $entries[] = [$category, $action, $severity, $metadata['target_user_id'] ?? null, $metadata['options']['user'] ?? null];
+    };
+    $input = Input::parse(['user:mfa-reset', '--user=alice@example.test', '--yes'], $definitions);
+    Application::recordAudit('user:mfa-reset', $all['user:mfa-reset'], $input, RunResult::ok('x', ['id' => 42, 'username' => 'alice']), $collect);
+    Application::recordAudit('user:unlock', $all['user:unlock'], Input::parse(['user:unlock', '--user=alice'], $definitions), RunResult::failure(RunResult::ERROR, 'user_not_found', 'x'), $collect);
+    T::same([['security', 'cli.user:mfa-reset', 'warning', 42, '[entfernt]'], ['security', 'cli.user:unlock', 'warning', null, 'alice']], $entries, 'Audit: target_user_id aus dem Ergebnis, E-Mail-Adresse in --user redigiert, MFA-Rücksetzung als warning');
+
+    // Quelltext
+    $auth = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Services/CmsAuthPageService.php');
+    T::check(str_contains($auth, 'public function sendPasswordResetLink(') && str_contains($auth, '$this->sendPasswordResetLink($email, $locale);'), 'öffentliches Formular und Konsole senden den Link über dieselbe Methode');
+    T::check(!str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Auth.php'), "'mfa_verify'"), 'Auth.php setzt den MFA-Zähler weiter nicht zurück (LoginLockoutService getrennt)');
+});
+
+/**
+ * Testinstallation gegen MariaDB für die Ende-zu-Ende-Abschnitte (W2.2, W2.3): eigene Datenbank, eigener Root mit
+ * Verweisen auf core/admin/includes, Schema angelegt. null = übersprungen (kein `CMS_TEST_DB_*` oder PHP zu alt).
+ *
+ * @return ?array{root: string, db: string, pdo: PDO, cli: \Closure, stdin: \Closure, process: \Closure, hold: \Closure, updatePhp: \Closure}
+ */
+function cliSite(string $tag): ?array
+{
     $host = (string) getenv('CMS_TEST_DB_HOST');
     if ($host === '' || (string) getenv('CMS_TEST_DB_USER') === '' || !extension_loaded('pdo_mysql')) {
         T::info('übersprungen: CMS_TEST_DB_HOST/CMS_TEST_DB_USER nicht gesetzt');
 
-        return;
+        return null;
     }
     if (version_compare(PHP_VERSION, CMS\Version::minimumPhp(), '<')) {
         T::info('übersprungen: PHP ' . PHP_VERSION . ' liegt unter dem Minimum ' . CMS\Version::minimumPhp() . ' (Vorprüfung und config.php sperren)');
 
-        return;
+        return null;
     }
     $admin = new PDO('mysql:host=' . $host . ';charset=utf8mb4', (string) getenv('CMS_TEST_DB_USER'), (string) getenv('CMS_TEST_DB_PASS'), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
-    $dbName = TestDatabasePrefix::resolve('cmscli2') . getmypid();
-    $root = sys_get_temp_dir() . '/cms-cli-w22-' . getmypid() . '-' . bin2hex(random_bytes(3)) . '/';
+    $dbName = TestDatabasePrefix::resolve('cmscli') . getmypid() . '_' . $tag;
+    $root = sys_get_temp_dir() . '/cms-cli-' . $tag . '-' . getmypid() . '-' . bin2hex(random_bytes(3)) . '/';
     foreach (['cache', 'logs', 'backups', 'assets', 'uploads'] as $dir) {
         mkdir($root . $dir, 0775, true);
     }
@@ -763,8 +916,13 @@ T::run('W2.2: Befehle gegen MariaDB (Schema, Update, Sicherung, update.php)', st
         $admin->exec("DROP DATABASE IF EXISTS `{$dbName}`");
         shell_exec('rm -rf ' . escapeshellarg($root));
     });
-    $process = static function (string $command): array {
-        $handle = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    // STDIN: null = geschlossen (wie `</dev/null`), sonst der Inhalt.
+    $process = static function (string $command, ?string $stdin = null): array {
+        $handle = proc_open($command, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        if ($stdin !== null) {
+            fwrite($pipes[0], $stdin);
+        }
+        fclose($pipes[0]);
         $stdout = (string) stream_get_contents($pipes[1]);
         $stderr = (string) stream_get_contents($pipes[2]);
         fclose($pipes[1]);
@@ -773,17 +931,35 @@ T::run('W2.2: Befehle gegen MariaDB (Schema, Update, Sicherung, update.php)', st
 
         return ['code' => $code, 'stdout' => $stdout, 'stderr' => $stderr, 'json' => json_decode($stdout, true)];
     };
-    $cli = static fn (string ...$args): array => $process(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/harness.php') . ' ' . implode(' ', array_map('escapeshellarg', array_merge([$root, $dbName], $args))));
-    $updatePhp = static fn (string ...$args): array => $process(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($root . 'update.php') . ' ' . implode(' ', array_map('escapeshellarg', $args)));
-    $pdo = new PDO('mysql:host=' . $host . ';dbname=' . $dbName . ';charset=utf8mb4', (string) getenv('CMS_TEST_DB_USER'), (string) getenv('CMS_TEST_DB_PASS'), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
-    T::same(0, $cli('install')['code'], 'Testinstallation angelegt');
-    $hold = static function (string $name) use ($root) {
-        @mkdir($root . 'cache/locks', 0775, true);
-        $handle = fopen($root . 'cache/locks/' . $name . '.lock', 'c+');
-        flock($handle, LOCK_EX);
+    $command = static fn (array $args): string => escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/harness.php') . ' ' . implode(' ', array_map('escapeshellarg', array_merge([$root, $dbName], $args)));
+    $cli = static fn (string ...$args): array => $process($command($args));
+    $site = [
+        'root' => $root,
+        'db' => $dbName,
+        'pdo' => new PDO('mysql:host=' . $host . ';dbname=' . $dbName . ';charset=utf8mb4', (string) getenv('CMS_TEST_DB_USER'), (string) getenv('CMS_TEST_DB_PASS'), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]),
+        'cli' => $cli,
+        'stdin' => static fn (?string $stdin, string ...$args): array => $process($command($args), $stdin),
+        'process' => $process,
+        'hold' => static function (string $name) use ($root) {
+            @mkdir($root . 'cache/locks', 0775, true);
+            $handle = fopen($root . 'cache/locks/' . $name . '.lock', 'c+');
+            flock($handle, LOCK_EX);
 
-        return $handle;
-    };
+            return $handle;
+        },
+        'updatePhp' => static fn (string ...$args): array => $process(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($root . 'update.php') . ' ' . implode(' ', array_map('escapeshellarg', $args))),
+    ];
+    T::same(0, $cli('install')['code'], 'Testinstallation angelegt');
+
+    return $site;
+}
+
+T::run('W2.2: Befehle gegen MariaDB (Schema, Update, Sicherung, update.php)', static function (): void {
+    $site = cliSite('w22');
+    if ($site === null) {
+        return;
+    }
+    ['root' => $root, 'pdo' => $pdo, 'cli' => $cli, 'hold' => $hold, 'updatePhp' => $updatePhp] = $site;
     $setting = static fn (string $name): string|false => $pdo->query('SELECT option_value FROM cms_settings WHERE option_name = ' . $pdo->quote($name))->fetchColumn();
 
     // schema:status / schema:update
@@ -884,6 +1060,118 @@ T::run('W2.2: Befehle gegen MariaDB (Schema, Update, Sicherung, update.php)', st
     $check = $cli('update:check', '--json');
     T::check($check['code'] === 0 && is_bool($check['json']['data']['update_available'] ?? null) && ($check['json']['data']['current_version'] ?? '') === CMS\Version::CURRENT, 'update:check: Exit 0, installierte Version und Ergebnis', $check['stdout'] . $check['stderr']);
     T::check(!isset($check['json']['data']['download_url']) && !isset($check['json']['data']['changelog']), 'update:check zeigt keine Download-Adresse und keinen Changelog-Text');
+});
+
+T::run('W2.3: Befehle gegen MariaDB (Suche, Sitemap, Webhooks, Aufbewahrung, Konten mit STDIN)', static function (): void {
+    $site = cliSite('w23');
+    if ($site === null) {
+        return;
+    }
+    ['root' => $root, 'pdo' => $pdo, 'cli' => $cli, 'stdin' => $stdin, 'hold' => $hold] = $site;
+    $audits = static fn (string $command): array => $pdo->query('SELECT severity, metadata FROM cms_audit_log WHERE action = ' . $pdo->quote('cli.' . $command) . ' ORDER BY id')->fetchAll(PDO::FETCH_ASSOC);
+    $user = static fn (string $name): array|false => $pdo->query('SELECT id, username, email, role, status, password FROM cms_users WHERE username = ' . $pdo->quote($name))->fetch(PDO::FETCH_ASSOC);
+    $secret = 'Konsole-Passwort-2026!x';
+
+    // search:reindex, sitemap:regenerate, webhooks:deliver
+    $pdo->exec("INSERT INTO cms_posts (title, slug, content, status, author_id, created_at, updated_at, published_at) VALUES ('Konsolentest', 'konsolentest', '<p>Suchbarer Inhalt</p>', 'published', 1, NOW(), NOW(), NOW())");
+    $reindex = $cli('search:reindex', '--max-seconds=60', '--json');
+    T::same([0, 'done'], [$reindex['code'], $reindex['json']['data']['status'] ?? null], 'search:reindex: Exit 0, Auftrag fertig', $reindex['stdout'] . $reindex['stderr']);
+    T::check(($reindex['json']['data']['total'] ?? 0) >= 1 && ($reindex['json']['data']['processed'] ?? -1) === ($reindex['json']['data']['total'] ?? -2), 'search:reindex: alle Einträge verarbeitet', $reindex['stdout']);
+    T::same(1, count($audits('search:reindex')), 'search:reindex: ein Audit-Eintrag');
+
+    $sitemap = $cli('sitemap:regenerate', '--json');
+    $files = array_column((array) ($sitemap['json']['data']['files'] ?? []), 'file');
+    T::check($sitemap['code'] === 0 && in_array('sitemap.xml', $files, true) && is_file($root . 'sitemap.xml'), 'sitemap:regenerate: Exit 0, sitemap.xml geschrieben', $sitemap['stdout'] . $sitemap['stderr']);
+    T::check(str_contains((string) file_get_contents($root . 'sitemap.xml'), '<sitemapindex') && !str_contains($sitemap['stdout'], $root), 'sitemap:regenerate: Sitemap-Index, keine Pfade in der Ausgabe');
+    T::same(['setting'], $pdo->query("SELECT category FROM cms_audit_log WHERE action = 'cli.sitemap:regenerate'")->fetchAll(PDO::FETCH_COLUMN), 'sitemap:regenerate: Audit in der Kategorie setting');
+
+    $webhooks = $cli('webhooks:deliver', '--max-seconds=10', '--json');
+    T::same([0, 0, false], [$webhooks['code'], $webhooks['json']['data']['delivered'] ?? null, $webhooks['json']['data']['budget_exhausted'] ?? null], 'webhooks:deliver ohne fällige Zustellungen: Exit 0', $webhooks['stdout'] . $webhooks['stderr']);
+
+    // retention:run
+    $pdo->exec("INSERT INTO cms_security_log (action, ip_address, created_at) VALUES ('blocked', '192.0.2.9', NOW() - INTERVAL 30 DAY), ('blocked', '192.0.2.9', NOW())");
+    $dry = $cli('retention:run', '--dry-run', '--rule=security_log', '--json');
+    T::same([0, true, ['security_log' => 1]], [$dry['code'], $dry['json']['data']['dry_run'] ?? null, $dry['json']['data']['due'] ?? null], 'retention:run --dry-run --rule: zählt nur, Exit 0', $dry['stdout'] . $dry['stderr']);
+    $countLog = static fn (): int => (int) $pdo->query('SELECT COUNT(*) FROM cms_security_log')->fetchColumn();
+    T::same(2, $countLog(), 'Trockenlauf löscht nichts');
+    T::same([2, 'invalid_value'], [($r = $cli('retention:run', '--rule=gibtsnicht', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], 'retention:run --rule=unbekannt: Exit 2');
+    $lock = $hold('retention');
+    T::same([75, 'lock_active', 2], [($r = $cli('retention:run', '--rule=security_log', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null, $countLog()], 'retention:run bei belegter Sperre: Exit 75, nichts gelöscht');
+    flock($lock, LOCK_UN);
+    fclose($lock);
+    $rule = $cli('retention:run', '--rule=security_log', '--json');
+    T::same([0, ['security_log' => 1], 1], [$rule['code'], $rule['json']['data']['deleted'] ?? null, $countLog()], 'retention:run --rule: den alten Eintrag entfernt', $rule['stdout'] . $rule['stderr']);
+    $full = $cli('retention:run', '--json');
+    T::check($full['code'] === 0 && is_int($full['json']['data']['total'] ?? null) && isset($full['json']['data']['deleted']['audit_log']), 'retention:run: alle Regeln, Exit 0', $full['stdout'] . $full['stderr']);
+    T::same(5, count($audits('retention:run')), 'retention:run: je Lauf nach dem Laden ein Audit-Eintrag (auch Trockenlauf, unbekannte Regel, belegte Sperre)');
+
+    // user:create
+    $weak = $stdin("kurz\n", 'user:create', '--username=konsole', '--email=konsole@example.test', '--role=editor', '--password-stdin', '--json');
+    T::same([1, 'password_policy', false], [$weak['code'], $weak['json']['errors'][0]['code'] ?? null, $user('konsole')], 'user:create mit schwachem Passwort: Exit 1, kein Konto', $weak['stdout'] . $weak['stderr']);
+    $empty = $stdin(null, 'user:create', '--username=konsole', '--email=konsole@example.test', '--role=editor', '--password-stdin', '--json');
+    T::same([2, 'missing_value', false], [$empty['code'], $empty['json']['errors'][0]['code'] ?? null, $user('konsole')], 'user:create ohne STDIN: Exit 2, kein Konto', $empty['stdout']);
+    T::same([2, 'invalid_value'], [($r = $stdin($secret . "\n", 'user:create', '--username=konsole', '--email=konsole@example.test', '--role=gott', '--password-stdin', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], 'user:create mit unbekannter Rolle: Exit 2');
+    $created = $stdin($secret . "\n", 'user:create', '--username=konsole', '--email=konsole@example.test', '--role=editor', '--password-stdin', '--json');
+    $row = $user('konsole');
+    T::same([0, 'editor', 'active'], [$created['code'], $row['role'] ?? null, $row['status'] ?? null], 'user:create: Exit 0, Konto aktiv mit Rolle', $created['stdout'] . $created['stderr']);
+    T::check(is_array($row) && password_verify($secret, (string) $row['password']) && ($created['json']['data']['id'] ?? 0) === (int) $row['id'], 'user:create: Passwort gesetzt, ID in der Ausgabe');
+    T::same([1, 'username_exists'], [($r = $stdin($secret . "\n", 'user:create', '--username=konsole', '--email=andere@example.test', '--password-stdin', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], 'user:create mit vergebenem Namen: Exit 1');
+    $id = (int) ($row['id'] ?? 0);
+
+    // user:reset-password
+    $newSecret = 'Zweites-Konsolen-Passwort-2027?';
+    $reset = $stdin($newSecret . "\n", 'user:reset-password', '--user=konsole', '--password-stdin', '--json');
+    T::check($reset['code'] === 0 && password_verify($newSecret, (string) ($user('konsole')['password'] ?? '')), 'user:reset-password --password-stdin: neues Passwort gilt', $reset['stdout'] . $reset['stderr']);
+    T::same([1, 'password_policy'], [($r = $stdin("kurz\n", 'user:reset-password', '--user=' . $id, '--password-stdin', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], 'user:reset-password mit schwachem Passwort: Exit 1');
+    T::check(password_verify($newSecret, (string) ($user('konsole')['password'] ?? '')), 'abgewiesenes Passwort ändert nichts');
+    T::same([2, 'invalid_option'], [($r = $cli('user:reset-password', '--user=konsole', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], 'user:reset-password ohne Verfahren: Exit 2');
+    T::same([1, 'user_not_found'], [($r = $cli('user:reset-password', '--user=niemand', '--send-link', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], 'user:reset-password für unbekanntes Konto: Exit 1');
+    $link = $cli('user:reset-password', '--user=konsole@example.test', '--send-link', '--json');
+    T::check(in_array([$link['code'], $link['json']['errors'][0]['code'] ?? ''], [[0, ''], [1, 'reset_link_failed']], true), 'user:reset-password --send-link: gesendet oder ehrlich gescheitert', $link['stdout'] . $link['stderr']);
+    T::same(1, (int) $pdo->query("SELECT COUNT(*) FROM cms_password_resets WHERE email = 'konsole@example.test'")->fetchColumn(), 'user:reset-password --send-link legt einen Reset-Token an');
+    T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM cms_login_attempts WHERE action LIKE 'forgot_password%'")->fetchColumn(), 'user:reset-password --send-link zählt nicht in die Drosselung des öffentlichen Formulars');
+    $pdo->exec("UPDATE cms_users SET status = 'banned' WHERE id = " . $id);
+    T::same([1, 'user_inactive'], [($r = $cli('user:reset-password', '--user=' . $id, '--send-link', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], 'user:reset-password --send-link für gesperrtes Konto: Exit 1');
+    $pdo->exec("UPDATE cms_users SET status = 'active' WHERE id = " . $id);
+
+    // user:unlock
+    $pdo->exec("INSERT INTO cms_login_attempts (username, ip_address, action, attempted_at) VALUES
+        ('uid:{$id}', '192.0.2.1', 'login_account', NOW()), ('login:konsole', '192.0.2.1', 'login_account', NOW()), ('KONSOLE', '192.0.2.1', 'login', NOW()),
+        ('konsole@example.test', '192.0.2.1', 'login', NOW()), ('user:{$id}', '192.0.2.1', 'mfa_verify', NOW()),
+        ('uid:1', '192.0.2.1', 'login_account', NOW()), ('admin', '192.0.2.1', 'login', NOW()), ('user:1', '192.0.2.1', 'mfa_verify', NOW())");
+    $unlock = $cli('user:unlock', '--user=konsole', '--json');
+    $left = $pdo->query("SELECT CONCAT(action, ':', username) FROM cms_login_attempts WHERE ip_address = '192.0.2.1' ORDER BY id")->fetchAll(PDO::FETCH_COLUMN);
+    T::same([0, 5], [$unlock['code'], $unlock['json']['data']['removed_attempts'] ?? null], 'user:unlock: Exit 0, fünf Einträge des Kontos entfernt', $unlock['stdout'] . $unlock['stderr']);
+    T::same(['login_account:uid:1', 'login:admin', 'mfa_verify:user:1'], $left, 'user:unlock: Einträge anderer Konten bleiben', T::export($left));
+    T::same([2, 'missing_value'], [($r = $cli('user:unlock', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], 'user:unlock ohne --user: Exit 2');
+
+    // user:mfa-reset
+    $pdo->exec("INSERT INTO cms_user_meta (user_id, meta_key, meta_value) VALUES ({$id}, 'mfa_enabled', '1'), ({$id}, 'mfa_secret', 'verschluesselt')");
+    $pdo->exec("INSERT INTO cms_login_attempts (username, ip_address, action, attempted_at) VALUES ('user:{$id}', '192.0.2.2', 'mfa_verify', NOW()), ('uid:{$id}', '192.0.2.2', 'login_account', NOW())");
+    $denied = $cli('user:mfa-reset', '--user=konsole', '--json');
+    T::same([2, 'confirmation_required', 2], [$denied['code'], $denied['json']['errors'][0]['code'] ?? null, (int) $pdo->query("SELECT COUNT(*) FROM cms_user_meta WHERE user_id = {$id} AND meta_key LIKE 'mfa_%'")->fetchColumn()], 'user:mfa-reset ohne --yes: Exit 2, MFA bleibt');
+    $mfa = $cli('user:mfa-reset', '--user=konsole', '--yes', '--json');
+    T::same([0, true], [$mfa['code'], $mfa['json']['data']['two_factor_reset'] ?? null], 'user:mfa-reset --yes: Exit 0', $mfa['stdout'] . $mfa['stderr']);
+    T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM cms_user_meta WHERE user_id = {$id} AND meta_key LIKE 'mfa_%'")->fetchColumn(), 'user:mfa-reset: Secret und Status entfernt');
+    T::same(['login_account:uid:' . $id], $pdo->query("SELECT CONCAT(action, ':', username) FROM cms_login_attempts WHERE ip_address = '192.0.2.2'")->fetchAll(PDO::FETCH_COLUMN), 'user:mfa-reset: nur der MFA-Zähler zurückgesetzt, nicht die Passwortsperre');
+    T::check(is_bool($mfa['json']['data']['notified'] ?? null) && (($mfa['json']['data']['notified'] ?? false) || ($mfa['json']['warnings'] ?? []) !== []), 'user:mfa-reset: Benachrichtigung gesendet oder Warnung');
+    T::same([0, false], [($r = $cli('user:mfa-reset', '--user=' . $id, '--yes', '--json'))['code'], $r['json']['data']['two_factor_reset'] ?? null], 'user:mfa-reset ohne eingerichtetes MFA: Exit 0, nichts geändert');
+    T::same(1, (int) $pdo->query("SELECT COUNT(*) FROM cms_audit_log WHERE action = 'mfa_disabled'")->fetchColumn(), 'Fachereignis mfa_disabled einmal');
+
+    // Audit der Kontobefehle
+    $mfaAudit = $audits('user:mfa-reset');
+    $meta = json_decode((string) ($mfaAudit[0]['metadata'] ?? ''), true);
+    T::same([2, 'warning', $id, 'cli'], [count($mfaAudit), $mfaAudit[0]['severity'] ?? null, $meta['target_user_id'] ?? null, $meta['source'] ?? null], 'Audit user:mfa-reset: warning mit target_user_id und Quelle cli; ohne --yes kein Eintrag (vor dem Laden abgewiesen)');
+    T::same([5, 6, 1], [count($audits('user:create')), count($audits('user:reset-password')), count($audits('user:unlock'))], 'Audit: je Lauf eines Kontobefehls nach dem Laden ein Eintrag, Benutzungsfehler vor dem Laden ohne');
+    $allAudit = (string) json_encode($pdo->query('SELECT description, metadata FROM cms_audit_log')->fetchAll(PDO::FETCH_ASSOC));
+    $logs = '';
+    foreach (glob($root . 'logs/*') ?: [] as $file) {
+        $logs .= (string) file_get_contents($file);
+    }
+    foreach ([$secret, $newSecret] as $value) {
+        T::check(!str_contains($allAudit, $value) && !str_contains($logs, $value), 'Passwort steht weder im Audit noch in einem Log');
+    }
+    T::check(!str_contains($created['stdout'] . $reset['stdout'], $secret) && !str_contains($reset['stdout'], $newSecret), 'Passwort erscheint nicht in der Ausgabe');
 });
 
 T::run('Quelltext: SAPI-Sperre, Webserver-Regeln, Plugins, Konfiguration', static function (): void {

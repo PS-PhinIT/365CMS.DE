@@ -33,8 +33,8 @@ class Auth
     private const DEFAULT_SESSION_LIFETIME_MEMBER = 2_592_000;
     /** user_meta-Schlüssel der Token-Version: erhöhen beendet alle Sitzungen und API-Tokens. */
     public const TOKEN_VERSION_META_KEY = 'auth_token_version';
-    /** login_attempts.action für Fehlversuche je Konto (Folgeaudit OFFEN-25). */
-    private const ACCOUNT_FAILURE_ACTION = 'login_account';
+    /** login_attempts.action für Fehlversuche je Konto (Folgeaudit OFFEN-25); öffentlich seit 4.3.0 für `LoginLockoutService`. */
+    public const ACCOUNT_FAILURE_ACTION = 'login_account';
     private const ACCOUNT_FAILURE_WINDOW = 900;
     private const ACCOUNT_FAILURE_FREE_ATTEMPTS = 5;
     private const ACCOUNT_FAILURE_MAX_DELAY = 30;

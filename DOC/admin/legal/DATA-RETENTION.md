@@ -57,6 +57,9 @@ Die Community-Regeln registriert `CommunityRetention::registerAll()` unabhängig
   und versucht es am nächsten Tag erneut.
 - Abschnitt *IP-Adressen in Kommentaren*: Frist in Tagen (0 = nie) und Vorgehen (kürzen oder entfernen). Die
   Kommentare selbst bleiben erhalten.
+- **Konsole (seit 4.3.0):** `php CMS/cli.php retention:run` führt alle Regeln aus, `--rule=<schlüssel>` eine,
+  `--dry-run` zeigt nur die fälligen Einträge wie der Probelauf. Dieselbe Sperre `retention`: läuft schon ein
+  Durchgang, endet der Befehl mit Exit-Code 75 ([../../core/CLI.md](../../core/CLI.md#datenaufbewahrung)).
 
 
 ### Erweiterung

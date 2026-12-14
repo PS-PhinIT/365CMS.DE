@@ -1,0 +1,92 @@
+<?php
+declare(strict_types=1);
+
+namespace CMS\Cli\Commands;
+
+use CMS\Cli\AbstractCommand;
+use CMS\Cli\Input;
+use CMS\Cli\Output;
+use CMS\Cli\UsageException;
+use CMS\Ops\JobLock;
+use CMS\Ops\RunResult;
+use CMS\Services\DataRetentionService;
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+/**
+ * `retention:run` (4.3.0): Datenaufbewahrung wie *Recht → Datenaufbewahrung*, unter der Sperre `retention`.
+ * `--rule` führt eine Regel aus, `--dry-run` zählt nur, was der nächste Lauf entfernen würde.
+ */
+final class RetentionRunCommand extends AbstractCommand
+{
+    public function description(): string
+    {
+        return 'Datenaufbewahrung ausführen (alle Regeln oder eine)';
+    }
+
+    public function options(): array
+    {
+        return [
+            'rule' => ['value' => true, 'description' => 'nur diese Regel (Schlüssel wie auf der Admin-Seite)'],
+            'dry-run' => ['description' => 'nur zählen, nichts löschen'],
+        ];
+    }
+
+    public function writes(): bool
+    {
+        return true;
+    }
+
+    public function execute(Input $input, Output $output): RunResult
+    {
+        $service = DataRetentionService::getInstance();
+        $rules = array_keys($service->getRules());
+        $rule = $input->option('rule');
+        if ($rule !== null && !in_array($rule, $rules, true)) {
+            throw new UsageException('invalid_value', 'Unbekannte Regel „' . mb_substr($rule, 0, 60) . '“ für --rule; bekannt: ' . implode(', ', $rules) . '.');
+        }
+
+        if ($input->flag('dry-run')) {
+            $counts = $service->dryRun();
+            if ($rule !== null) {
+                $counts = [$rule => $counts[$rule] ?? null];
+            }
+            $failed = array_keys(array_filter($counts, static fn (?int $count): bool => $count === null));
+            $due = array_sum(array_filter($counts, 'is_int'));
+
+            return RunResult::ok('Trockenlauf: ' . $due . ' Einträge wären fällig; nichts gelöscht.', ['dry_run' => true, 'due' => $counts],
+                $failed === [] ? [] : ['Zählung fehlgeschlagen für: ' . implode(', ', $failed) . '.']);
+        }
+
+        if ($rule !== null) {
+            $result = $service->runRule($rule);
+            if (!empty($result['busy'])) {
+                return self::busy();
+            }
+            if (!empty($result['error'])) {
+                return RunResult::failure(RunResult::ERROR, 'rule_failed', 'Die Regel „' . $rule . '“ ist fehlgeschlagen; Details im Log-Kanal retention.', ['deleted' => [$rule => 0]]);
+            }
+
+            return RunResult::ok('Regel „' . $rule . '“: ' . (int) ($result['count'] ?? 0) . ' Einträge entfernt.', ['deleted' => [$rule => (int) ($result['count'] ?? 0)]]);
+        }
+
+        $result = $service->runIfFree();
+        if ($result === null) {
+            return self::busy();
+        }
+        $errors = (array) ($service->getLastRun()['errors'] ?? []);
+        $data = ['deleted' => $result, 'total' => array_sum($result)];
+        if ($errors !== []) {
+            return RunResult::failure(RunResult::ERROR, 'rule_failed', 'Fehlgeschlagen: ' . implode(', ', $errors) . '; die übrigen Regeln liefen (Details im Log-Kanal retention).', $data);
+        }
+
+        return RunResult::ok($data['total'] . ' Einträge entfernt.', $data);
+    }
+
+    private static function busy(): RunResult
+    {
+        return RunResult::failure(RunResult::BUSY, 'lock_active', JobLock::busyMessage('retention', 'Die Datenaufbewahrung'));
+    }
+}

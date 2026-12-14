@@ -27,9 +27,11 @@ interface Command
      * - `value`: `true` = nimmt einen Wert (`--name=wert` oder `--name wert`), sonst Schalter;
      * - `choices`: erlaubte Werte;
      * - `sensitive`: Wert erscheint nie im Audit;
+     * - `required`: Pflicht (seit 4.3.0); fehlt sie oder ist der Wert leer, ist das ein Benutzungsfehler vor dem Laden
+     *   des CMS;
      * - `description`: Text für die Hilfe.
      *
-     * @return array<string, array{value?: bool, choices?: list<string>, sensitive?: bool, description?: string}>
+     * @return array<string, array{value?: bool, choices?: list<string>, sensitive?: bool, required?: bool, description?: string}>
      */
     public function options(): array;
 

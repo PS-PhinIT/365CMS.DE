@@ -36,6 +36,10 @@ define('CMS_VERSION', \CMS\Version::CURRENT);
 ini_set('log_errors', '1');
 ini_set('error_log', $root . 'logs/harness.log');
 require_once $root . 'core/autoload.php';
+// Wie Bootstrap::loadDependencies() im Modus cli: globale Hilfsfunktionen und Vendor-Autoloader.
+// assets/ ist im Test-Root ein echtes Verzeichnis, daher der Autoloader aus dem Repository.
+require_once $root . 'includes/functions.php';
+require_once dirname(__DIR__, 2) . '/CMS/assets/autoload.php';
 
 if ($args === ['install']) {
     $pdo = new PDO('mysql:host=' . DB_HOST . ';dbname=' . $dbName . ';charset=utf8mb4', DB_USER, DB_PASS, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
@@ -65,5 +69,7 @@ if ($args === ['admin-preflight']) {
 }
 
 // Wie Application::create(), aber ohne Bootstrap (keine Plugins, keine Session) und ohne root-Sperre (der Container läuft als root).
+// Die Core-Funktionsbereiche meldet Bootstrap::initializeCore() auch im Modus cli an (Inhaltstypen der Suche, Aufbewahrungsregeln).
+\CMS\Services\FeatureHooks\Registry::register();
 $app = new \CMS\Cli\Application(\CMS\Cli\Application::coreCommands(), null, null, static fn (): bool => false, static fn (): ?bool => null);
 exit($app->run(array_merge(['cli.php'], $args)));

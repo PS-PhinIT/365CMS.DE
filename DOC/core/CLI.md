@@ -1,10 +1,10 @@
 # 365CMS Projektdokumentation | Core: Konsole (`cli.php`)
 
-> **Stand:** 2026-12-14 | **Version:** 4.3.0 (in Entwicklung) | **Status:** Rahmen, Betriebs-, Datenbank-, Update- und Sicherungsbefehle umgesetzt, weitere Befehle folgen
+> **Stand:** 2026-12-14 | **Version:** 4.3.0 (in Entwicklung) | **Status:** Rahmen, Betriebs-, Datenbank-, Update-, Sicherungs-, Inhalts- und Kontobefehle umgesetzt, weitere Befehle folgen
 
 ## English (summary)
 
-`CMS/cli.php` is the command-line entry point of 365CMS (since 4.3.0). It runs only under the PHP CLI SAPI: a web request gets an empty 404 before any configuration is loaded, and `.htaccess` plus the nginx example block the file as well. Every command returns a run result with a stable exit code (0 ok, 1 error, 2 usage, 3 blocked, 4 denied, 75 busy). `--json` prints exactly one JSON object on STDOUT. The console refuses to run as root unless `--allow-root` is given, asks before destructive commands (or accepts `--yes`), and writes one audit entry `cli.<command>` for every writing or destructive command. While a core update is running, it ends with exit code 75 before loading the core. Available so far: `status`, `check`, `diagnose`, `maintenance:on|off`, `cache:clear`, `cache:opcache-reset`, `cron:run`, `cron:status`, `queue:status`, `queue:run`, `queue:release-stale`, `schema:status`, `schema:update`, `update:check`, `update:preflight`, `backup:create`, `backup:list`, `backup:verify`, `backup:offsite-retry`. `php update.php` on the command line is an alias of `schema:status`/`schema:update` with unchanged output; further commands follow during 4.3.0 and are listed by `php cli.php help`.
+`CMS/cli.php` is the command-line entry point of 365CMS (since 4.3.0). It runs only under the PHP CLI SAPI: a web request gets an empty 404 before any configuration is loaded, and `.htaccess` plus the nginx example block the file as well. Every command returns a run result with a stable exit code (0 ok, 1 error, 2 usage, 3 blocked, 4 denied, 75 busy). `--json` prints exactly one JSON object on STDOUT. The console refuses to run as root unless `--allow-root` is given, asks before destructive commands (or accepts `--yes`), and writes one audit entry `cli.<command>` for every writing or destructive command. While a core update is running, it ends with exit code 75 before loading the core. Available so far: `status`, `check`, `diagnose`, `maintenance:on|off`, `cache:clear`, `cache:opcache-reset`, `cron:run`, `cron:status`, `queue:status`, `queue:run`, `queue:release-stale`, `schema:status`, `schema:update`, `update:check`, `update:preflight`, `backup:create`, `backup:list`, `backup:verify`, `backup:offsite-retry`, `search:reindex`, `sitemap:regenerate`, `webhooks:deliver`, `retention:run`, `user:create`, `user:reset-password`, `user:unlock`, `user:mfa-reset`. Passwords are never accepted as arguments: `--password-stdin` reads one line from STDIN. `php update.php` on the command line is an alias of `schema:status`/`schema:update` with unchanged output; further commands follow during 4.3.0 and are listed by `php cli.php help`.
 
 ## Deutsch
 
@@ -62,7 +62,7 @@ Regeln für die Kommandozeile:
 | `unknown_command` | `usage` | Befehl nicht vorhanden |
 | `invalid_option` | `usage` | unbekannte Option oder Option eines Befehls vor dem Befehl |
 | `invalid_value` | `usage` | Wert an einer Option ohne Wert oder außerhalb der erlaubten Auswahl |
-| `missing_value` | `usage` | Option ohne den nötigen Wert |
+| `missing_value` | `usage` | Option ohne den nötigen Wert, fehlende Pflichtoption, leere Eingabe bei `--password-stdin` |
 | `missing_argument`, `unexpected_argument` | `usage` | Pflichtargument fehlt bzw. zu viele Argumente |
 | `confirmation_required` | `usage` | zerstörender Befehl ohne Terminal und ohne `--yes` |
 | `confirmation_declined` | `usage` | Rückfrage im Terminal verneint |
@@ -103,7 +103,7 @@ Im Textmodus stehen Meldung und Daten auf STDOUT (`schlüssel: wert`), Warnungen
 1. `cli.php` prüft die SAPI und die Update-Sperre `cache/.update.lock` (gleiche Regel wie `cron.php`: höchstens eine Stunde gültig). Erst danach lädt es Konfiguration und Autoloader.
 2. Die Kommandozeile wird zerlegt; `--version` und die Hilfe werden ohne CMS beantwortet.
 3. Läuft der Prozess als root und fehlt `--allow-root`, endet der Lauf mit Exit 4. Grund: Dateien, die der Befehl anlegt, gehörten sonst root und wären für PHP-FPM nicht beschreibbar. Die Hilfe ist auch als root erlaubt.
-4. Pflichtargumente werden geprüft.
+4. Pflichtargumente und Pflichtoptionen werden geprüft.
 5. Zerstörende Befehle fragen im Terminal nach (bestätigt mit „ja“, „j“, „yes“ oder „y“). Ohne Terminal und ohne `--yes` endet der Lauf mit `confirmation_required`.
 6. Das CMS startet (`Bootstrap`). Mit `--no-plugins` lädt der `PluginManager` keine Plugins.
 7. Für die Dauer des Befehls ist der `OpsContext` `cli` aktiv. Audit-Einträge, die der Befehl selbst schreibt, erhalten so `source`, `os_user` und `command`.
@@ -112,7 +112,7 @@ Im Textmodus stehen Meldung und Daten auf STDOUT (`schlüssel: wert`), Warnungen
 
 ### Audit
 
-Jeder schreibende oder zerstörende Befehl, der gestartet wurde, schreibt genau einen Eintrag über `AuditLogger`, auch wenn er fehlschlägt oder die Vorprüfung ihn blockiert. Benutzungsfehler, die root-Sperre und ein gescheiterter Start des CMS erzeugen keinen Eintrag:
+Jeder schreibende oder zerstörende Befehl, der gestartet wurde, schreibt genau einen Eintrag über `AuditLogger`, auch wenn er fehlschlägt, die Vorprüfung ihn blockiert oder er selbst einen Benutzungsfehler meldet (etwa eine unbekannte Rolle). Benutzungsfehler vor dem Start (Optionen, Argumente, Bestätigung), die root-Sperre und ein gescheiterter Start des CMS erzeugen keinen Eintrag:
 
 | Feld | Wert |
 |---|---|
@@ -120,13 +120,13 @@ Jeder schreibende oder zerstörende Befehl, der gestartet wurde, schreibt genau 
 | Aktion | `cli.<befehl>`, z. B. `cli.cache:clear` |
 | Schweregrad | `info`; `warning` bei zerstörenden Befehlen und bei Fehlschlägen |
 | Benutzer | leer (kein Web-Konto) |
-| Metadaten | `source` (`cli`), `os_user`, `command`, `options`, `arguments`, `status`, `code`, `exit_code`, `duration_ms` |
+| Metadaten | `source` (`cli`), `os_user`, `command`, `options`, `arguments`, `status`, `code`, `exit_code`, `duration_ms`; dazu, was der Befehl über `auditMetadata()` ergänzt (bei `user:*` `target_user_id`) |
 
 Werte sensibler Optionen stehen als `[entfernt]` im Eintrag, alle übrigen Werte laufen durch `Ops\Redactor`. Lesende Befehle schreiben keinen Audit-Eintrag.
 
 ### Befehle
 
-`php CMS/cli.php help` listet die vorhandenen Befehle, `php CMS/cli.php help <befehl>` zeigt Argumente, Optionen und die Art. Art: **L** lesend, **S** schreibend (Audit-Eintrag). Weitere Befehle (Suche, Sitemap, Webhooks, Datenaufbewahrung, Konten, Wiederherstellung) kommen im Lauf von 4.3.0 hinzu.
+`php CMS/cli.php help` listet die vorhandenen Befehle, `php CMS/cli.php help <befehl>` zeigt Argumente, Optionen und die Art. Art: **L** lesend, **S** schreibend (Audit-Eintrag), **Z** zerstörend (Bestätigung, Audit mit `warning`). Die Wiederherstellung und Befehle aus Plugins kommen im Lauf von 4.3.0 hinzu.
 
 #### Betrieb und Diagnose
 
@@ -192,6 +192,50 @@ Ein Core-Update installiert die Konsole nicht ([D43-08](../../DOC_PLAN/v4.3/DECI
 
 Die Wiederherstellung (`backup:restore`) folgt mit W2.4.
 
+#### Suche, Sitemap und Webhooks
+
+| Befehl | Art | Optionen | Wirkung |
+|---|---|---|---|
+| `search:reindex` | S | `--max-seconds=1..86400` | Neuaufbau des Suchindex wie *System → Suchindex → Neu aufbauen*: derselbe Auftrag (`search_index_rebuild`), dieselben Schritte. Läuft schon ein Neuaufbau (auch aus dem Admin), setzt der Befehl ihn fort (`resumed`). Arbeitet gerade ein anderer Vorgang am Auftrag, wartet er bis zu 150 Sekunden, dann Exit 75 (`job_busy`). Mit `--max-seconds` endet er nach dem Budget mit Exit 0 und der Warnung `budget_exhausted`; der nächste Aufruf macht weiter. Abgebrochen: `job_cancelled`, gescheitert: `job_failed` (Exit 1). `data`: `job_id`, `status`, `processed`, `total`, `failed`, `resumed` |
+| `sitemap:regenerate` | S | – | Sitemap-Bundle neu schreiben wie *Sitemap neu generieren* im SEO-Bereich (`sitemap.xml` und die Teil-Sitemaps im Web-Root). `data.files` nennt Dateinamen und Größen, keine Pfade. Scheitert es: `sitemap_failed` (Exit 1). Audit-Kategorie `setting` |
+| `webhooks:deliver` | S | `--max-seconds=1..86400` | fällige Webhook-Zustellungen senden wie der Cron, in Durchgängen zu höchstens 50 Zustellungen und 20 Sekunden, bis nichts mehr fällig ist (höchstens 500 Durchgänge). Fehlgeschlagene und aufgegebene Zustellungen sind Warnungen, kein Fehler des Laufs. Mit `--max-seconds` endet er nach dem Budget mit `budget_exhausted`. `data`: `delivered`, `failed`, `dead`, `budget_exhausted` |
+
+`budget_exhausted` ist die einzige Warnung mit festem Text: Skripte erkennen daran, dass der Lauf nicht fertig ist,
+aber sauber beendet wurde. Beispiel für einen großen Index bei einem Hoster, der Prozesse nach fünf Minuten beendet
+(die Schleife endet, sobald der Neuaufbau fertig ist oder scheitert):
+
+```bash
+while php CMS/cli.php search:reindex --max-seconds=240 --json | grep -q '"budget_exhausted"'; do sleep 5; done
+```
+
+#### Datenaufbewahrung
+
+| Befehl | Art | Optionen | Wirkung |
+|---|---|---|---|
+| `retention:run` | S | `--rule=<schlüssel>`, `--dry-run` | Löschfristen anwenden wie die Seite *Löschfristen* (`/admin/data-retention`): ohne `--rule` alle Regeln (wie der tägliche Cron und *Alle Regeln jetzt ausführen*), mit `--rule` eine (wie *Jetzt ausführen*). Die Schlüssel sind die der Seite, z. B. `page_views`, `not_found_logs`, `log_files`, `audit_log`, `security_log`; ein unbekannter Schlüssel ist ein Benutzungsfehler und nennt die bekannten. `--dry-run` zählt nur, was fällig wäre (`data.due`). Belegte Sperre `retention`: Exit 75. Scheitert eine Regel: Exit 1 (`rule_failed`), die übrigen laufen trotzdem. `data`: `deleted` je Regel, `total` |
+
+#### Konten
+
+| Befehl | Art | Optionen | Wirkung |
+|---|---|---|---|
+| `user:create` | S | `--username`, `--email`, `--role`, `--password-stdin` | Konto anlegen wie in der Benutzerverwaltung, Status aktiv. Benutzername, Adresse und `--password-stdin` sind Pflicht, `--role` hat den Standard `member`; eine unbekannte Rolle ist ein Benutzungsfehler und nennt die vorhandenen. Passwort-Richtlinie wie im Admin: ein zu schwaches Passwort ergibt Exit 1 (`password_policy`) ohne Konto. Vergebener Name oder vergebene Adresse: `username_exists`, `email_exists` |
+| `user:reset-password` | S | `--user`, `--password-stdin` oder `--send-link` | genau eines der beiden Verfahren. `--password-stdin` setzt das neue Passwort (Richtlinie und Verlauf wie im Admin). `--send-link` sendet den Link zum Zurücksetzen wie *Passwort vergessen*, aber an ein bekanntes Konto und ohne die Drosselung des öffentlichen Formulars; nur für aktive und unbestätigte Konten (`user_inactive`). Lässt sich die Mail nicht übergeben: `reset_link_failed` (Exit 1) |
+| `user:unlock` | S | `--user` | Anmeldesperre eines Kontos aufheben: Fehlversuche je Konto, Anmeldeversuche mit Benutzername oder Adresse und Fehlversuche des zweiten Faktors. Einträge anderer Konten, auch von derselben IP, bleiben. `data.removed_attempts` |
+| `user:mfa-reset` | Z | `--user`, `--yes` | Zwei-Faktor-Anmeldung zurücksetzen (Notfallzugang): Secret, Status und Backup-Codes entfernen, Fehlversuche des zweiten Faktors löschen, das Konto per Mail benachrichtigen. Die Passwortsperre bleibt. Ist MFA nicht eingerichtet, ändert der Befehl nichts (`two_factor_reset` = false). Ließ sich die Mail nicht senden, ist das eine Warnung |
+
+`--user` nimmt eine ID (nur Ziffern), eine E-Mail-Adresse (mit `@`) oder einen Benutzernamen. Unbekannt: Exit 1
+(`user_not_found`). Im Audit steht das Konto als `target_user_id`; eine Adresse in `--user` wird dort redigiert.
+
+**Passwörter nimmt die Konsole nie als Argument an**: Sie stünden sonst in der Prozessliste und im Shell-Verlauf.
+`--password-stdin` liest genau eine Zeile von STDIN (höchstens 4096 Bytes; nur der Zeilenumbruch am Ende fällt weg,
+Leerzeichen gehören zum Passwort). Im Terminal fragt die Konsole zweimal ohne Echo; weichen die Eingaben ab, endet
+sie mit `password_mismatch`. Eine leere Eingabe ist `missing_value` (Exit 2). Das Passwort erscheint weder in der
+Ausgabe noch im Audit oder in einem Log.
+
+```bash
+printf '%s\n' "$NEUES_PASSWORT" | sudo -u www-data php CMS/cli.php user:reset-password --user=redaktion --password-stdin
+```
+
 Dienste, die ein Befehl aufruft, schreiben ihre eigenen Audit-Einträge weiter (etwa `system.maintenance.enabled` mit „über die Konsole“). Sie tragen wie der Eintrag `cli.<befehl>` die Quelle `cli`, den OS-Benutzer und den Befehl.
 
 ### Einen Befehl schreiben
@@ -217,12 +261,16 @@ final class StatusCommand extends \CMS\Cli\AbstractCommand
 
 | Methode | Standard | Bedeutung |
 |---|---|---|
-| `options()` | keine | `['name' => ['value' => true, 'choices' => [...], 'sensitive' => true, 'description' => '…']]` |
+| `options()` | keine | `['name' => ['value' => true, 'choices' => [...], 'sensitive' => true, 'required' => true, 'description' => '…']]`; `required` prüft die Konsole vor dem Start des CMS |
 | `arguments()` | keine | `['name' => ['required' => true, 'description' => '…']]` in Reihenfolge |
 | `writes()` | `false` | schreibend: Audit-Eintrag |
 | `destructive()` | `false` | zerstörend: zusätzlich Bestätigung, Audit mit `warning` |
 | `auditCategory()` | `system` | Kategorie des Audit-Eintrags |
 | `preflightProfile()` | `null` | Profil für `Ops\Preflight` (`status`, `general`, `update`, `schema`, `backup`) |
+| `auditMetadata(RunResult)` | `[]` | zusätzliche skalare Metadaten für den Audit-Eintrag (nur `AbstractCommand`) |
+
+Für lange Läufe gibt es `AbstractCommand::MAX_SECONDS` (Option `--max-seconds`) mit `maxSeconds($input)` und die
+Warnung `AbstractCommand::BUDGET_EXHAUSTED`. Geheime Eingaben liest `CMS\Cli\SecretInput::read()`.
 
 Ausgaben: `Output::line()` schreibt nur im Textmodus auf STDOUT, `Output::progress()` auf STDERR (nicht bei `--quiet`). Das Ergebnis gibt der Befehl als `Ops\RunResult` zurück; die Konsole formatiert es und leitet den Exitcode ab.
 

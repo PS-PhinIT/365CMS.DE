@@ -26,6 +26,10 @@ TOTP or a user-verified passkey are confined to the MFA setup until they add a f
   die IP-Grenze von Passwort-Login und Re-Authentifizierung auch bei gleichzeitigen Anfragen.
 - Änderungen werden im Audit-Log festgehalten (`security.login_thresholds_updated`).
 - Dienst: `CMS\Services\LoginThrottleSettings` (`maxAttempts()`, `lockoutSeconds()`, `describe()`, `save()`).
+- **Konsole (seit 4.3.0):** `php CMS/cli.php user:unlock --user=<id|name|mail>` hebt die Sperre eines Kontos auf
+  (Fehlversuche je Konto, Anmeldeversuche mit dessen Benutzername oder Adresse, Fehlversuche des zweiten Faktors);
+  Einträge anderer Konten von derselben IP bleiben. Dienst: `CMS\Services\Security\LoginLockoutService`. Der
+  Passwort-Login selbst setzt den Zähler des zweiten Faktors weiterhin nicht zurück.
 
 ## Passwort-Richtlinie
 

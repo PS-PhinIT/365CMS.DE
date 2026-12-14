@@ -138,7 +138,7 @@ Die Installation eines Core-Updates über die Konsole ist **nicht** Teil von 4.3
 |---|---|---|---|---|
 | `retention:run` | S | `--rule=<schlüssel>`, `--dry-run` | `DataRetentionService::run` / `runRule` / `dryRun` | W2.3 |
 | `user:create` | S | `--username=`, `--email=`, `--role=`, `--password-stdin` | `UserService::createUser`; Passwort-Richtlinie über `PasswordPolicyService::validate` | W2.3 |
-| `user:reset-password` | S | `--user=<id\|name\|mail>`, `--password-stdin` oder `--send-link` | Passwort setzen (Richtlinie, Verlauf) bzw. `CmsAuthPageService::requestPasswordReset` | W2.3 |
+| `user:reset-password` | S | `--user=<id\|name\|mail>`, `--password-stdin` oder `--send-link` | Passwort setzen (Richtlinie, Verlauf) bzw. Link wie *Passwort vergessen* (`CmsAuthPageService::sendPasswordResetLink`, ohne die Drosselung des öffentlichen Formulars) | W2.3 |
 | `user:unlock` | S | `--user=` | Anmeldesperre aufheben (Login-Drosselung) | W2.3 |
 | `user:mfa-reset` | Z | `--user=`, `--yes` | MFA eines Kontos zurücksetzen (Notfallzugang); Audit `severity=warning`, Mail an das Konto | W2.3 |
 
