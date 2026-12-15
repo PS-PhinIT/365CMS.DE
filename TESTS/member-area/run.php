@@ -314,6 +314,17 @@ T::run('Favoriten: Titel, Permalink, merken und entfernen (MD-16)', static funct
     T::check(!$service->toggleFavorite(5, 1), 'erneutes Umschalten entfernt');
     T::check(!$service->removeFavorite(5, 1), 'Entfernen ohne Eintrag liefert false');
 
+    // Audit 4.3 QUER-04: geplanter Beitrag (published mit Datum in der Zukunft) ist nicht merkbar und erscheint nicht.
+    $future = date('Y-m-d H:i:s', time() + 86400);
+    $db->execute("INSERT INTO cms_posts (id, title, slug, status, author_id, published_at, created_at) VALUES (3, 'Sperrfrist', 'sperrfrist', 'published', 3, ?, ?)", [$future, $future]);
+    T::check(!$service->toggleFavorite(5, 3), 'geplanter Beitrag lässt sich nicht merken');
+    $db->execute('INSERT INTO cms_favorites (user_id, post_id) VALUES (5, 3)');
+    T::same([], $service->getFavoritePosts(5), 'geplanter Beitrag erscheint nicht in der Merkliste (z. B. vor der Umplanung gemerkt)');
+    T::same(0, $service->getContentStats(5)['favorites'], 'und zählt nicht');
+    $db->execute('UPDATE cms_posts SET published_at = ? WHERE id = 3', [date('Y-m-d H:i:s', time() - 60)]);
+    T::same(['Sperrfrist'], array_column($service->getFavoritePosts(5), 'title'), 'nach Erreichen des Datums sichtbar');
+    $db->execute('DELETE FROM cms_favorites WHERE post_id = 3');
+
     $db->execute("INSERT INTO cms_comments (post_id, user_id, content, status, post_date) VALUES (1, 5, '<p>Guter <b>Beitrag</b></p>', 'approved', '2026-02-01 08:00:00'),
         (1, 5, 'Spam', 'spam', '2026-02-02 08:00:00')");
     $comments = $service->getRecentComments(5);
