@@ -2,7 +2,7 @@
 
 > **Stand:** 2026-12-15 | **Prüfstand:** 4.3.0 / Schema v28 / `main` = `d9afc7d68`
 > **Vorgänger:** Audit-Katalog 4.2.0 (`git show 7070b4eaf^:DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md`)
-> **Umsetzung:** Arbeitspakete in Abschnitt 5; Befunde der Schwere „mittel“ gehen in 4.3.1
+> **Umsetzung:** Arbeitspakete in Abschnitt 5; die sechs Befunde der Schwere „mittel“ sind für 4.3.1 umgesetzt (AP-431-01 … 06, Stand 2026-12-15)
 
 ## English (summary)
 
@@ -10,7 +10,8 @@ Read-only audit of 365CMS 4.3.0 in five areas: alerting (ALERT), console command
 (OPS), the 4.2 carry-over features implemented in 4.3.0 (REST) and a cross-cutting sweep of the existing code base
 (QUER). 47 findings, of which 2 are duplicates: no critical or high finding, 6 medium, 23 low, 18 notes. Every medium
 finding was re-checked against the code; all six hold. They are scheduled for 4.3.1 (work packages AP-431-01 …
-AP-431-06), each with a regression test. Low findings and notes are grouped into 4.3.2 packages.
+AP-431-06), each with a regression test; all six packages are implemented (status 2026-12-15). Low findings and notes
+are grouped into 4.3.2 packages.
 
 ## Deutsch
 
@@ -89,6 +90,7 @@ Verworfen wurde kein Befund. Zwei Einstufungen sind angepasst:
   - Übernahme nur bei aktivem Konto mit bestätigter Adresse, ohne privilegierte Rolle und ohne Rolle mit MFA-Zwang.
   - Bei einer Übernahme das lokale Passwort durch ein zufälliges ersetzen, damit andere Sitzungen enden.
   - Test: Ein unbestätigtes lokales Konto mit gleicher Adresse wird nicht zugeordnet und bekommt keinen `ldap_dn`. Ein bestätigtes wird übernommen, und sein altes Passwort gilt danach nicht mehr.
+- **Stand:** umgesetzt (`25a460c88`). `mayAdoptByEmail()` verlangt leeren DN, Status `active`, bestätigte Adresse, keine privilegierte Rolle und keine Rolle mit MFA-Zwang. Bei der Übernahme wird das Passwort ersetzt; der Passwort-Fingerabdruck der Sitzung beendet bestehende Sitzungen. Tests: Suite `ldap-login` (OpenLDAP, Konten `frank` unbestätigt und `gina` bestätigt) und `security/login-flow.php`.
 
 #### QUER-02 · `/api/media` (Editor.js) erlaubt jedem Mitglied mit `can_post` Datei-Uploads in öffentliche Ordner
 
@@ -112,6 +114,7 @@ Verworfen wurde kein Befund. Zwei Einstufungen sind angepasst:
   - Diese Uploads immer nach `editorjs/` legen, ohne `content_type`/`content_slug`, und nach den Mitgliederregeln prüfen: Bildtypen aus `member_allowed_types`, Größe `member_max_upload_size`.
   - `upload_file`, `upload_featured` und `list_images` nur für Admins.
   - Test: Ein Mitglied mit gültigem Token erhält bei `upload_file`, `upload_featured` und `list_images` 403. Bei `upload_image` mit `content_type=post` liegt die Datei unter `editorjs/`.
+- **Stand:** umgesetzt (`f06f442ca`), neue Klasse `EditorJsMediaPolicy`. Abweichend vom Vorschlag: Uploads von Mitgliedern (`upload_image`, `fetch_image`) verlangen zusätzlich `member_uploads_enabled` und landen im eigenen Ordner `editorjs/user-<id>`; `fetch_link` bleibt erlaubt. Editor.js prüft gegen die gespeicherten Medien-Einstellungen (QUER-03). Test: `security/editorjs-media-access.php`.
 
 #### QUER-01 · Wissensdatenbank zeigt geplante Beiträge öffentlich in „Verwandte Artikel“
 
@@ -130,6 +133,7 @@ Verworfen wurde kein Befund. Zwei Einstufungen sind angepasst:
   - `cms_post_publication_where('p')` an beiden Stellen verwenden.
   - Ebenso in `MemberContentService` (QUER-04, gleiche Ursache).
   - Test: Ein geplanter Beitrag erscheint weder in `getRelatedPosts()` noch im Rückfallzweig noch in der Merkliste.
+- **Stand:** umgesetzt (`6d9b37342`). Tests: neue Suite `content-visibility` (MariaDB, beide Abfragen der Wissensdatenbank) und Suite `member-area` (Merkliste).
 
 #### CLI-01 · `backup:restore` verliert den Wartungsmodus mit dem Datenbank-Import
 
@@ -148,6 +152,7 @@ Verworfen wurde kein Befund. Zwei Einstufungen sind angepasst:
   - `BackupService::restoreBackup()` setzt nach dem Datenbank-Import den Schalter `maintenance_mode` wieder, wenn er vorher an war. Der Zustand wird vor dem Import gelesen.
   - Der Wartungszustand gilt damit lückenlos für Konsole und Admin-Seite.
   - Test: Vollsicherung mit `maintenance_mode = 0`, Wartung an, Wiederherstellung. Unmittelbar nach dem Import (Hook vor dem Datei-Archiv) ist der Schalter 1, nach dem Befehl der Ausgangszustand.
+- **Stand:** umgesetzt (`53b6f3f09`). Zusätzlich hält `restoreBackup()` während des Datenbank-Imports die Update-Sperre `cache/.update.lock` (höchstens eine Stunde), damit Web, Cron und Konsole nicht in die halb importierte Datenbank schreiben. Neuer Hook `cms_backup_database_restored` nach dem Import, vor dem Datei-Archiv. Test: Suite `cli` (`backup:restore` mit Vollsicherung).
 
 #### ALERT-01 · Eskalation nach Bestätigung bleibt bestätigt
 
@@ -164,6 +169,7 @@ Verworfen wurde kein Befund. Zwei Einstufungen sind angepasst:
 - **Umsetzung (AP-431-05):**
   - Das Eskalations-UPDATE setzt auch `acknowledged_at = NULL, acknowledged_by = NULL`.
   - Test: warning → bestätigen → critical: offen, unbestätigt, als Admin-Hinweis sichtbar, erneut bestätigbar.
+- **Stand:** umgesetzt (`25a460c88`). Test: Suite `alerting`.
 
 #### REST-02 · Zahlung nach Storno: Stripe-Abo läuft weiter, Folgeabbuchungen ohne Alarm
 
@@ -181,8 +187,9 @@ Verworfen wurde kein Befund. Zwei Einstufungen sind angepasst:
 - **Umsetzung (AP-431-06):**
   - `subscription_id` vormerken und nach dem Commit beim Anbieter sofort beenden (`cancelRecurring`).
   - Ergebnis und Abo-ID in Alarmtext und Kontext aufnehmen.
-  - Eine Verlängerung für ein unbekanntes Abo löst den Alarm `payment.unknown_subscription:<abo>` (warning) aus.
+  - Eine Verlängerung für ein unbekanntes Abo löst einen Alarm (warning) aus.
   - Test mit der Anbieter-Attrappe: Eine Zahlung mit `sub_X` für eine stornierte Bestellung führt zu genau einem Aufruf `cancelRecurring('sub_X')`. `invoice.paid` für ein unbekanntes Abo löst den Alarm aus.
+- **Stand:** umgesetzt (`e3718fee5`). Der Alarm heißt `payment.unexpected_renewal:<abo>` (Abo-ID in Kleinbuchstaben) und gilt auch für gekündigte Abos; Bestätigen entwarnt ihn. Gehört die Abo-ID zu einem aktiven Abo hier, wird sie nicht beendet. Tests: Suiten `payments` und `alerting`.
 
 ### 4. Befunde „niedrig“ und Hinweise
 
@@ -256,14 +263,14 @@ Fundstellen beziehen sich auf `d9afc7d68`. Die Spalte *Paket* verweist auf Absch
 
 #### 4.3.1 (Befunde „mittel“ und gleiche Ursachen)
 
-| Paket | Befunde | Inhalt | Test |
-|---|---|---|---|
-| AP-431-01 | REST-01 | LDAP-Übernahme über E-Mail nur für aktive, bestätigte, unprivilegierte Konten ohne MFA-Zwang; Passwort bei Übernahme ersetzen | Suite `ldap` (ohne Server) |
-| AP-431-02 | QUER-02, QUER-03 | `/api/media` für Nicht-Admins nur Bilder nach `editorjs/` mit Mitgliederregeln; `upload_file`, `upload_featured`, `list_images` nur Admins; gespeicherte Medien-Einstellungen für Editor.js | Suite `editorjs-media` |
-| AP-431-03 | QUER-01, QUER-04 | Veröffentlichungsfilter in Wissensdatenbank und Merkliste | Suite `content-visibility` |
-| AP-431-04 | CLI-01 | Wartungsschalter nach dem Datenbank-Import wiederherstellen | Suite `cli` (`backup:restore`) |
-| AP-431-05 | ALERT-01 | Eskalation setzt die Bestätigung zurück | Suite `alerting` |
-| AP-431-06 | REST-02 | Abo nach Zahlung trotz Storno beim Anbieter beenden; Alarm für Verlängerung eines unbekannten Abos | Suite `payments` |
+| Paket | Befunde | Inhalt | Test | Stand |
+|---|---|---|---|---|
+| AP-431-01 | REST-01 | LDAP-Übernahme über E-Mail nur für aktive, bestätigte, unprivilegierte Konten ohne MFA-Zwang; Passwort bei Übernahme ersetzen | Suiten `ldap-login`, `security` | umgesetzt |
+| AP-431-02 | QUER-02, QUER-03 | `/api/media` für Nicht-Admins nur Bilder nach `editorjs/` mit Mitgliederregeln; `upload_file`, `upload_featured`, `list_images` nur Admins; gespeicherte Medien-Einstellungen für Editor.js | Suite `security` (`editorjs-media-access.php`) | umgesetzt |
+| AP-431-03 | QUER-01, QUER-04 | Veröffentlichungsfilter in Wissensdatenbank und Merkliste | Suiten `content-visibility`, `member-area` | umgesetzt |
+| AP-431-04 | CLI-01 | Wartungsschalter nach dem Datenbank-Import wiederherstellen | Suite `cli` (`backup:restore`) | umgesetzt |
+| AP-431-05 | ALERT-01 | Eskalation setzt die Bestätigung zurück | Suite `alerting` | umgesetzt |
+| AP-431-06 | REST-02 | Abo nach Zahlung trotz Storno beim Anbieter beenden; Alarm für Verlängerung eines unbekannten Abos | Suiten `payments`, `alerting` | umgesetzt |
 
 #### 4.3.2 (Sammelpakete „niedrig“ und Hinweise)
 
@@ -279,7 +286,7 @@ Fundstellen beziehen sich auf `d9afc7d68`. Die Spalte *Paket* verweist auf Absch
 Diese Testfälle fehlen bisher; sie gehören in die jeweiligen Pakete.
 
 - **Sicherung:**
-  - `backup:restore` mit Vollsicherung inklusive Datei-Archiv;
+  - ~~`backup:restore` mit Vollsicherung inklusive Datei-Archiv~~ (mit AP-431-04 ergänzt);
   - Symlink- und verschlüsselte Teile;
   - Wiederherstellung bei belegter Sperre.
 - **Konten und Status:**
