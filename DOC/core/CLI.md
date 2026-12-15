@@ -206,8 +206,12 @@ Ein Core-Update installiert die Konsole nicht ([D43-08](../../DOC_PLAN/v4.3/DECI
 4. Der Wartungsmodus wird eingeschaltet, dann läuft `BackupService::restoreBackup()` unter der Sperre `backup`:
    Prüfsummen und Entschlüsselung vor jeder Änderung, danach ein Rollback-Snapshot (Vollsicherung des Stands mit
    eingeschalteter Wartung), dann der Import. Scheitert der Datenbank-Import, spielt der Dienst den Snapshot zurück.
-5. Der Import überschreibt `cms_settings` und damit den Schalter des Wartungsmodus. Der Befehl setzt ihn danach
-   ausdrücklich: an, wenn er vor dem Befehl an war oder `--keep-maintenance` gesetzt ist, sonst aus.
+5. Der Import überschreibt `cms_settings` und damit den Schalter des Wartungsmodus. Seit 4.3.1 sperrt
+   `cache/.update.lock` während des Datenbank-Imports Website, Cron und Konsole (Antwort 503 bzw. Exit 75, vor jedem
+   Datenbankzugriff); direkt nach dem Import stellt der Dienst den Wartungsmodus von vorher wieder her, bevor das
+   Datei-Archiv folgt. Am Ende setzt der Befehl ihn ausdrücklich: an, wenn er vor dem Befehl an war oder
+   `--keep-maintenance` gesetzt ist, sonst aus. Bricht der Prozess während des Imports hart ab, bleibt die Sperre
+   höchstens eine Stunde bestehen (oder bis `cache/.update.lock` gelöscht ist).
 6. Weicht das Schema danach vom Core ab (ältere Sicherung), erscheint der Hinweis, `schema:update` auszuführen.
 
 | Ergebnis | Status, Code | Exit | Wartungsmodus danach |

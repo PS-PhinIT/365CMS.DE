@@ -34,6 +34,8 @@ const LDAP_TEST_PASSWORDS = [
     'carol' => 'Carol-Verzeichnis-3',
     'dave' => 'Dave-Verzeichnis-4',
     'erin' => 'Erin-Verzeichnis-5',
+    'frank' => 'Frank-Verzeichnis-6',
+    'gina' => 'Gina-Verzeichnis-7',
 ];
 
 if (($argv[1] ?? '') === '--install') {
@@ -317,6 +319,37 @@ T::run('Deaktiviertes Konto, Admin-Adresse im Verzeichnis, Zwei-Faktor-Prüfung'
     T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM cms_login_attempts")->fetchColumn(), 'keiner dieser Fälle zählt als Fehlversuch');
 });
 
+T::run('Audit 4.3 REST-01: Erstanmeldung übernimmt nur bestätigte lokale Konten', static function () use ($ldap, $pdo, $resetLimits): void {
+    $resetLimits();
+    $hash = password_hash('Lokal-Passwort-2026!', PASSWORD_BCRYPT);
+    $insert = $pdo->prepare("INSERT INTO cms_users (username, email, display_name, password, role, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'member', 'active', NOW(), NOW())");
+    // frank: Ein Dritter hat sich vorab mit der Firmenadresse registriert (Adresse unbestätigt, eigenes Passwort).
+    $insert->execute(['vorab-frank', 'frank@example.test', 'Vorab', $hash]);
+    $frankId = (int) $pdo->lastInsertId();
+    $jar = jar();
+    $frank = ldapPost($ldap, $jar, 'frank', LDAP_TEST_PASSWORDS['frank']);
+    T::check(str_contains(http($ldap, $frank['location'], $jar)['body'], 'keinem Benutzerkonto dieser Website zugeordnet'), 'unbestätigtes Konto mit gleicher Adresse: keine Übernahme, Meldung „nicht zugeordnet“');
+    T::check(http($ldap, '/member/dashboard', $jar)['status'] !== 200, 'keine Sitzung');
+    T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM cms_user_meta WHERE meta_key = 'ldap_dn' AND user_id = " . $frankId)->fetchColumn(), 'kein ldap_dn am vorab registrierten Konto');
+    T::same(['Vorab', $hash], array_values($pdo->query("SELECT display_name, password FROM cms_users WHERE id = " . $frankId)->fetch(\PDO::FETCH_ASSOC)), 'vorab registriertes Konto unverändert');
+
+    // gina: lokales Konto mit bestätigter Adresse → Übernahme; das lokale Passwort gilt danach nicht mehr.
+    $insert->execute(['gina-lokal', 'gina@example.test', 'Gina lokal', $hash]);
+    $ginaId = (int) $pdo->lastInsertId();
+    $pdo->prepare("INSERT INTO cms_user_meta (user_id, meta_key, meta_value) VALUES (?, 'email_verified_at', '2026-12-01 10:00:00')")->execute([$ginaId]);
+    $localJar = jar();
+    T::same('/member', parse_url(localPost($ldap, $localJar, 'gina-lokal', 'Lokal-Passwort-2026!')['location'], PHP_URL_PATH), 'gina: lokale Anmeldung vor der Zuordnung');
+    T::same(200, http($ldap, '/member/dashboard', $localJar)['status'], 'lokale Sitzung aktiv');
+    $gina = ldapPost($ldap, jar(), 'gina', LDAP_TEST_PASSWORDS['gina']);
+    T::same('/member', parse_url($gina['location'], PHP_URL_PATH), 'bestätigtes Konto: LDAP-Anmeldung übernimmt es');
+    T::same(1, (int) $pdo->query("SELECT COUNT(*) FROM cms_user_meta WHERE meta_key = 'ldap_dn' AND user_id = " . $ginaId)->fetchColumn(), 'ldap_dn am bestätigten Konto');
+    T::check((string) $pdo->query("SELECT password FROM cms_users WHERE id = " . $ginaId)->fetchColumn() !== $hash, 'lokales Passwort ersetzt');
+    T::check(http($ldap, '/member/dashboard', $localJar)['status'] !== 200, 'bestehende lokale Sitzung beendet');
+    $old = localPost($ldap, jar(), 'gina-lokal', 'Lokal-Passwort-2026!');
+    T::check(str_contains($old['location'], 'login_error'), 'altes lokales Passwort abgewiesen');
+    $resetLimits();
+});
+
 T::run('Admin: Einstellung „Im öffentlichen Login anzeigen“ speichern', static function () use ($ldap, $pdo, $resetLimits): void {
     $resetLimits();
     $jar = jar();
@@ -375,6 +408,8 @@ function seedDirectory(string $host, int $port, string $baseDn, string $adminDn,
         'carol' => ['Carol Beispiel', 'admin@example.test'],
         'dave' => ['Dave Beispiel', 'dave@example.test'],
         'erin' => ['Erin Beispiel', 'erin@example.test'],
+        'frank' => ['Frank Beispiel', 'frank@example.test'],
+        'gina' => ['Gina Beispiel', 'gina@example.test'],
     ];
     foreach ($persons as $uid => [$cn, $mail]) {
         $dn = 'uid=' . $uid . ',' . $people;

@@ -36,12 +36,28 @@ final class EditorJsMediaService
     public function handleMediaApiRequest(): void
     {
         try {
-            $this->requestGuard->ensureEditorAccess();
+            $access = $this->requestGuard->ensureEditorAccess();
             $this->requestGuard->verifyMediaToken();
 
             $action = (string) ($_POST['action'] ?? $_GET['action'] ?? '');
             $payload = $this->getJsonInput();
             $requestContext = array_merge($_GET, $_POST, $payload);
+
+            // Audit 4.3 QUER-02: Für Nicht-Admins nur Bilder nach den Regeln der Mitglieder-Uploads, in ihren eigenen
+            // Ordner und ohne frei wählbares Ziel (content_type/content_slug); Datei-Uploads und Bildbibliothek nur Admins.
+            EditorJsMediaPolicy::assertAllowed($action, $access, \CMS\Services\MediaService::getInstance()->getSettings());
+            if (!$access['admin']) {
+                $memberTarget = EditorJsMediaPolicy::memberTargetPath($access['user_id']);
+                $remoteUrl = ['url' => (string) ($payload['url'] ?? $_POST['url'] ?? $_GET['url'] ?? '')];
+                switch ($action) {
+                    case 'upload_image':
+                        $this->json($this->uploadService->uploadFile('image', true, $memberTarget, [], $_FILES, true));
+                        return;
+                    case 'fetch_image':
+                        $this->json($this->remoteMediaService->fetchImageByUrl($payload, $remoteUrl, $memberTarget, true));
+                        return;
+                }
+            }
 
             switch ($action) {
                 case 'list_images':

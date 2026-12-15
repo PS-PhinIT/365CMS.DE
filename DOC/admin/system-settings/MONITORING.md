@@ -88,6 +88,7 @@ Quellen mit Ereignis melden über Hooks an den `AlertService` (`Alerts\Sources\E
 | `webhook.endpoint_disabled:<id>` | warning | Empfänger nach 410 oder 20 Fehlschlägen abgeschaltet (`cms_webhook_endpoint_disabled`) | Empfänger wieder eingeschaltet oder gelöscht |
 | `security.bruteforce`, `security.antispam`, `security.firewall` | warning | stündlicher Sicherheits-Scan, Schwelle erreicht | Scan ohne Überschreitung |
 | `payment.after_cancel:<bestellung>` | warning | Zahlungsanbieter meldet eine Zahlung für eine stornierte Bestellung (seit 4.3.0); die Bestellung bleibt storniert | Bestätigen durch den Admin nach der Erstattung beim Anbieter |
+| `payment.unexpected_renewal:<abo>` | warning | Zahlungsanbieter bucht eine Verlängerung für ein Abo ab, das hier unbekannt oder gekündigt ist (seit 4.3.1); `<abo>` ist die Abo-ID in Kleinbuchstaben | Bestätigen durch den Admin, nachdem das Abo beim Anbieter beendet und die Zahlung erstattet ist |
 
 #### Prüfer
 

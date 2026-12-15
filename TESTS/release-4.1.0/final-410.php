@@ -60,7 +60,9 @@ T::run('DOC-410-01: Changelog nach Keep a Changelog, aktuelle Version mit Datum'
     $changelog = (string) file_get_contents(dirname($root) . '/Changelog.md');
     $suites = count(glob(dirname($root) . '/TESTS/*/run.php') ?: []);
     T::check($suites >= 35, "seit 4.1.5 sind keine Suiten weggefallen ({$suites})");
-    T::check(str_contains($changelog, "\n## [Unreleased]\n"), 'Abschnitt [Unreleased] vorhanden');
+    // Seit 4.3.0 ist ein leerer Abschnitt [Unreleased] entfallen (Changelog auf main); gibt es ihn, steht er oben.
+    preg_match('/^## \[([^\]]+)\]/m', $changelog, $first);
+    T::check(!str_contains($changelog, "\n## [Unreleased]\n") || ($first[1] ?? '') === 'Unreleased', 'Abschnitt [Unreleased] nur ganz oben');
     $current = \CMS\Version::CURRENT;
     T::check(str_contains($changelog, '## [' . $current . '] - ' . \CMS\Version::RELEASE_DATE), "aktuelle Version {$current} mit Datum " . \CMS\Version::RELEASE_DATE);
     preg_match_all('/^## \[([^\]]+)\](.*)$/m', $changelog, $headings, PREG_SET_ORDER);

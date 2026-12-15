@@ -959,6 +959,25 @@ T::run('acknowledge(), openAlerts()', static function (): void {
     T::check($f->row('disk.low')->acknowledged_at !== null, 'Wiederholung in der Phase lässt die Bestätigung stehen');
 });
 
+T::run('Audit 4.3 ALERT-01: Eskalation hebt die Bestätigung auf', static function (): void {
+    $f = new AlertFixture(alertDatabase());
+    $f->raise('disk.low', 'warning', 'system');
+    T::check($f->service->acknowledge('disk.low', 7), 'warning bestätigt');
+    $f->minutes(1);
+    $f->raise('disk.low', 'warning', 'system');
+    $f->raise('disk.low', 'info', 'system');
+    T::same('7', (string) $f->row('disk.low')->acknowledged_by, 'gleiche oder niedrigere Schwere: Bestätigung bleibt');
+    $f->minutes(1);
+    $sent = count($f->mail->keys());
+    $f->raise('disk.low', 'critical', 'system');
+    $row = $f->row('disk.low');
+    T::same(['critical', null, null, null], [$row->severity, $row->acknowledged_at, $row->acknowledged_by, $row->resolved_at], 'critical: offen und wieder unbestätigt');
+    T::same($sent + 1, count($f->mail->keys()), 'Eskalation wird zugestellt');
+    T::same(['disk.low'], array_column(array_filter($f->service->openAlerts(), static fn (array $a): bool => $a['acknowledged_at'] === null), 'alert_key'), 'erscheint wieder unter den unbestätigten offenen Alarmen');
+    T::check($f->service->acknowledge('disk.low', 8), 'eskalierter Alarm erneut bestätigbar');
+    T::same('8', (string) $f->row('disk.low')->acknowledged_by, 'neue Bestätigung');
+});
+
 T::run('flushSuppressed(): Zusammenfassung nach dem Cooldown', static function (): void {
     $f = new AlertFixture(alertDatabase());
     $f->raise('cron.failed:daily', 'error');
@@ -1937,10 +1956,33 @@ T::run('W4.3: Alarm payment.after_cancel, Bestätigen entwarnt', static function
     $f->raise('cron.stale', 'warning');
     $f->service->acknowledge('cron.stale', 3);
     T::same(null, $f->row('cron.stale')->resolved_at, 'andere Schlüssel bleiben nach dem Bestätigen offen');
-    T::same(['payment.after_cancel'], AlertService::RESOLVE_ON_ACK, 'nur payment.after_cancel');
+    T::same(['payment.after_cancel', 'payment.unexpected_renewal'], AlertService::RESOLVE_ON_ACK, 'nur payment.after_cancel und (4.3.1) payment.unexpected_renewal');
 
     $none = new AlertFixture(MariaDbTestDatabase::create('+00:00'));
     T::same(AlertOutcome::Rejected, CMS\Services\Payments\PaymentService::raiseAfterCancel($payment, $none->service), 'vor v28: kein Alarm, keine Ausnahme');
+});
+
+T::run('Audit 4.3 REST-02: Alarme payment.after_cancel mit Abo und payment.unexpected_renewal', static function (): void {
+    $f = new AlertFixture(alertDatabase());
+    $payment = ['order_id' => 50, 'order_number' => 'BST202511-0050', 'provider' => 'stripe', 'amount_cents' => 1199, 'currency' => 'EUR',
+        'subscription_id' => 'sub_Storno1', 'subscription_cancelled' => true];
+    T::same(AlertOutcome::Delivered, CMS\Services\Payments\PaymentService::raiseAfterCancel($payment, $f->service), 'Alarm ausgelöst');
+    $row = $f->row('payment.after_cancel:50');
+    T::check(str_contains($row->message, 'Abo sub_Storno1 wurde beim Anbieter beendet'), 'Text nennt das beendete Abo: ' . $row->message);
+    T::same(['subscription_id' => 'sub_Storno1', 'subscription_cancelled' => true], array_intersect_key((array) json_decode((string) $row->context_json, true), ['subscription_id' => 1, 'subscription_cancelled' => 1]), 'Kontext mit Abo-ID und Ergebnis');
+    CMS\Services\Payments\PaymentService::raiseAfterCancel(['order_id' => 51, 'subscription_cancelled' => false] + $payment, $f->service);
+    T::check(str_contains($f->row('payment.after_cancel:51')->message, 'konnte nicht beendet werden'), 'nicht beendet: Text sagt es');
+
+    $renewal = ['provider' => 'stripe', 'subscription_id' => 'sub_Fremd9', 'reason' => 'unknown', 'amount_cents' => 1199, 'currency' => 'EUR'];
+    T::same(AlertOutcome::Delivered, CMS\Services\Payments\PaymentService::raiseUnexpectedRenewal($renewal, $f->service), 'Alarm unerwartete Verlängerung ausgelöst');
+    $row = $f->row('payment.unexpected_renewal:sub_fremd9');
+    T::same(['payment', 'warning', 'Abbuchung ohne Abo: sub_Fremd9'], [$row->source, $row->severity, $row->title], 'Schlüssel in Kleinbuchstaben, Quelle, Schwere, Titel');
+    T::check(str_contains($row->message, '11,99 EUR') && str_contains($row->message, 'nicht bekannt ist'), 'Text nennt Betrag und Grund: ' . $row->message);
+    T::same('sub_Fremd9', json_decode((string) $row->context_json, true)['subscription_id'] ?? '', 'Kontext mit Original-ID');
+    CMS\Services\Payments\PaymentService::raiseUnexpectedRenewal(['subscription_id' => 'tr_Ä/x', 'reason' => 'cancelled'] + $renewal, $f->service);
+    T::check($f->row('payment.unexpected_renewal:tr___x') !== null && str_contains($f->row('payment.unexpected_renewal:tr___x')->message, 'gekündigt ist'), 'fremde Zeichen im Schlüssel ersetzt, Grund gekündigt');
+    T::same(true, $f->service->acknowledge('payment.unexpected_renewal:sub_fremd9', 3), 'bestätigt');
+    T::check($f->row('payment.unexpected_renewal:sub_fremd9')->resolved_at !== null, 'Bestätigen entwarnt');
 });
 
 T::run('Konsole alerts:list, alerts:test, alerts:ack', static function (): void {
