@@ -1130,6 +1130,8 @@ function cliSite(string $tag): ?array
             return $handle;
         },
         'updatePhp' => static fn (string ...$args): array => $process(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($root . 'update.php') . ' ' . implode(' ', array_map('escapeshellarg', $args))),
+        // Befehlszeile für einen Lauf im Hintergrund (proc_open durch den Test)
+        'command' => $command,
     ];
     T::same(0, $cli('install')['code'], 'Testinstallation angelegt');
 
@@ -1436,6 +1438,64 @@ T::run('W2.4: backup:restore gegen MariaDB (Sperre, Wartungsmodus, Rückfall, Au
     T::same([0, '1', true], [($r = $cli('backup:restore', $name, '--yes', '--json'))['code'], $get('maintenance_mode'), $r['json']['data']['maintenance'] ?? null], 'Wartung war an: bleibt nach dem Import an');
     $set('maintenance_mode', '0');
     T::same([0, '1'], [$cli('backup:restore', $name, '--yes', '--keep-maintenance', '--json')['code'], $get('maintenance_mode')], '--keep-maintenance: Wartung bleibt an');
+
+    // Audit 4.3 CLI-01: Vollsicherung (Dump + Datei-Archiv) mit Wartung aus. Der Dump legt settings mit maintenance_mode = 0
+    // neu an; bis zum Ende der Dateiwiederherstellung muss die Wartung trotzdem gelten, während des Imports die Update-Sperre.
+    $set('maintenance_mode', '0');
+    file_put_contents($root . 'uploads/w24-datei.txt', 'aus der Sicherung');
+    $full = $cli('backup:create', '--type=full', '--json');
+    $fullName = (string) ($full['json']['data']['name'] ?? '');
+    T::check($full['code'] === 0 && $fullName !== '', 'Vollsicherung angelegt', $full['stdout'] . $full['stderr']);
+    @mkdir($root . 'plugins', 0775, true);
+    file_put_contents($root . 'plugins/cli-hooks.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+\CMS\Hooks::addAction('cms_backup_database_restored', static function (string $name, bool $withFiles): void {
+    $db = \CMS\Database::instance();
+    file_put_contents(ABSPATH . 'cache/w24-hook.json', json_encode([
+        'name' => $name,
+        'with_files' => $withFiles,
+        'maintenance_mode' => (string) $db->get_var('SELECT option_value FROM ' . $db->getPrefix() . "settings WHERE option_name = 'maintenance_mode'"),
+        'maintenance_active' => \CMS\Services\AdminToolbarService::maintenanceActive(),
+        'update_lock' => is_file(ABSPATH . 'cache/.update.lock'),
+    ]));
+});
+PHP);
+    $restoredFull = $cli('backup:restore', $fullName, '--yes', '--json');
+    $hook = json_decode((string) @file_get_contents($root . 'cache/w24-hook.json'), true) ?: [];
+    T::same([0, true, true], [$restoredFull['code'], $restoredFull['json']['data']['restored_database'] ?? null, $restoredFull['json']['data']['restored_files'] ?? null], 'Vollsicherung eingespielt: Datenbank und Dateien', $restoredFull['stdout'] . $restoredFull['stderr']);
+    T::same(['name' => $fullName, 'with_files' => true, 'maintenance_mode' => '1', 'maintenance_active' => true, 'update_lock' => false], $hook, 'nach dem Import, vor den Dateien: Wartung wieder an (Sicherung hatte sie aus), Update-Sperre schon frei');
+    T::same(['0', false], [$get('maintenance_mode'), is_file($root . 'cache/.update.lock')], 'danach: Wartung wie vorher aus, keine Update-Sperre');
+
+    // Während des Imports: Update-Sperre (Dump mit eingeschobener Pause, Prüfsumme nachgerechnet; Lauf im Hintergrund)
+    @unlink($root . 'cache/w24-hook.json');
+    $dir = $copy($fullName, 'full_backup_2099-01-01_00-00-04');
+    $data = $manifest($dir);
+    $fullDump = (string) $data['database'];
+    $sql = (string) gzdecode((string) file_get_contents($dir . $fullDump));
+    $at = (int) strpos($sql, 'INSERT INTO `cms_settings`');
+    file_put_contents($dir . $fullDump, gzencode(substr($sql, 0, $at) . "DO SLEEP(3);\n" . substr($sql, $at)));
+    $data['checksums']['database']['value'] = hash_file('sha256', $dir . $fullDump);
+    file_put_contents($dir . 'manifest.json', json_encode($data));
+    $handle = proc_open($site['command'](['backup:restore', 'full_backup_2099-01-01_00-00-04', '--yes', '--json']), [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    fclose($pipes[0]);
+    $seen = '';
+    for ($i = 0; $i < 300 && $seen === ''; $i++) {
+        $seen = is_file($root . 'cache/.update.lock') ? trim((string) @file_get_contents($root . 'cache/.update.lock')) : '';
+        usleep(50000);
+    }
+    // Der echte Einstieg cli.php prüft die Update-Sperre vor der Konfiguration (die Testinstallation nutzt sonst harness.php).
+    copy(dirname(__DIR__, 2) . '/CMS/cli.php', $root . 'cli.php');
+    $busy = $site['process'](escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($root . 'cli.php') . ' status --json');
+    $out = (string) stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    $exit = proc_close($handle);
+    T::check(ctype_digit($seen) && (int) $seen > time() && (int) $seen <= time() + 3600, 'während des Imports: cache/.update.lock mit Ablaufzeit (höchstens 60 Minuten)', $seen);
+    T::same(75, $busy['code'], 'währenddessen: weiterer Konsolenaufruf (cli.php) endet mit Exit 75 (Update-Sperre)', $busy['stdout'] . $busy['stderr']);
+    T::same([0, false, '0'], [$exit, is_file($root . 'cache/.update.lock'), $get('maintenance_mode')], 'danach: Exit 0, Sperre entfernt, Wartung wie vorher', $out);
+    @unlink($root . 'plugins/cli-hooks.php');
 });
 
 T::run('W2.5: Plugin-Befehl gegen MariaDB (Filter cms_cli_commands, Audit, --no-plugins)', static function (): void {
