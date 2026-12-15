@@ -42,7 +42,7 @@ final class AlertService
      * Schlüssel ohne eigene Entwarnung (W4.3): Das Bestätigen entwarnt sie, etwa `payment.after_cancel:<bestellung>`,
      * den nur der Admin nach der Erstattung beim Anbieter erledigen kann.
      */
-    public const RESOLVE_ON_ACK = ['payment.after_cancel'];
+    public const RESOLVE_ON_ACK = ['payment.after_cancel', 'payment.unexpected_renewal'];
     public const PLUGIN_SOURCE_PATTERN = '/^plugin:[a-z0-9][a-z0-9_-]{0,32}\z/';
     public const MAX_KEY_LENGTH = 120;
     public const MAX_TITLE_LENGTH = 150;

@@ -49,8 +49,11 @@ final class PaymentService
     /** Release-Prüfung 4.1.0 (FUN-410-37): Anbieter-Abo, das nach dem Commit angelegt wird. @var array<int, mixed>|null */
     private ?array $pendingRecurring = null;
 
-    /** 4.3.0 (W4.3): Zahlung nach Storno, die nach dem Commit gemeldet wird. @var array<string, int|string>|null */
+    /** 4.3.0 (W4.3): Zahlung nach Storno, die nach dem Commit gemeldet wird. @var array<string, int|string|bool>|null */
     private ?array $pendingAfterCancel = null;
+
+    /** 4.3.1 (Audit 4.3 REST-02): Verlängerung eines unbekannten oder gekündigten Abos, nach dem Commit gemeldet. @var array<string, int|string>|null */
+    private ?array $pendingUnexpectedRenewal = null;
 
     /** Release-Prüfung 4.1.0 (FUN-410-21): Anbieter-Abo, das gerade zugewiesen wird (nicht beenden). */
     public static string $assigningProviderSubscriptionId = '';
@@ -64,8 +67,10 @@ final class PaymentService
     private \Closure $clock;
     /** @var \Closure(int, int, string): bool */
     private \Closure $assigner;
-    /** @var \Closure(array<string, int|string>): void Zahlung nach Storno melden (W4.3) */
+    /** @var \Closure(array<string, int|string|bool>): void Zahlung nach Storno melden (W4.3) */
     private \Closure $afterCancel;
+    /** @var \Closure(array<string, int|string>): void Verlängerung eines unbekannten oder gekündigten Abos melden (4.3.1) */
+    private \Closure $unexpectedRenewal;
 
     /**
      * @param array<string, PaymentGatewayInterface>|null $gateways
@@ -76,10 +81,14 @@ final class PaymentService
         ?array $gateways = null,
         ?\Closure $clock = null,
         ?\Closure $assigner = null,
-        ?\Closure $afterCancel = null
+        ?\Closure $afterCancel = null,
+        ?\Closure $unexpectedRenewal = null
     ) {
         $this->afterCancel = $afterCancel ?? static function (array $payment): void {
             self::raiseAfterCancel($payment);
+        };
+        $this->unexpectedRenewal = $unexpectedRenewal ?? static function (array $renewal): void {
+            self::raiseUnexpectedRenewal($renewal);
         };
         $this->db = $db ?? Database::instance();
         $this->prefix = $this->db->getPrefix();
@@ -349,6 +358,7 @@ final class PaymentService
         $this->pendingRecurring = null;
         // W4.3: Vormerkung gilt nur für dieses Ereignis (auch nach einem Fehler im vorigen).
         $this->pendingAfterCancel = null;
+        $this->pendingUnexpectedRenewal = null;
         try {
             $outcome = $this->process($provider, $event);
             if ($ownTransaction) {
@@ -358,6 +368,8 @@ final class PaymentService
         } catch (\Throwable $e) {
             // FUN-410-37: Nach einem Rollback wird kein Anbieter-Abo angelegt (die Wiederholung legt es dann an).
             $this->pendingRecurring = null;
+            $this->pendingAfterCancel = null;
+            $this->pendingUnexpectedRenewal = null;
             if ($ownTransaction && $pdo->inTransaction()) {
                 $pdo->rollBack();
             }
@@ -377,6 +389,7 @@ final class PaymentService
         }
         $recurringError = $this->runPendingRecurring();
         $this->reportAfterCancel();
+        $this->reportUnexpectedRenewal();
         if ($recurringError !== '') {
             $outcome['error'] = trim((string) ($outcome['error'] ?? '') . ' ' . $recurringError);
         }
@@ -614,11 +627,17 @@ final class PaymentService
     {
         $subscription = $this->subscriptionFor($provider, (string) $event['subscription_id']);
         if ($subscription === null) {
+            // Audit 4.3 REST-02: Der Anbieter bucht ab, ohne dass es hier ein Abo gibt (etwa nach einer Zahlung auf eine
+            // stornierte Bestellung) – ohne Alarm bemerkte das niemand.
+            $this->noteUnexpectedRenewal($provider, $event, 'unknown');
+
             return ['status' => 'failed', 'error' => 'Abo unbekannt.'];
         }
         // FUN-410-20: Ein gekündigtes oder durch einen Tarifwechsel ersetztes Abo wird nie wieder aktiv; die Abbuchung
         // beim Anbieter steht am Ereignis, damit sie dort beendet und erstattet werden kann.
         if (strtolower((string) ($subscription['status'] ?? '')) === 'cancelled') {
+            $this->noteUnexpectedRenewal($provider, $event, 'cancelled');
+
             return ['status' => 'failed', 'error' => 'Verlängerung für ein gekündigtes Abo – das Abo beim Anbieter beenden und die Zahlung prüfen.'];
         }
         $now = ($this->clock)();
@@ -771,6 +790,13 @@ final class PaymentService
             'amount_cents' => (int) ($event['amount_cents'] ?? 0),
             'currency' => (string) ($event['currency'] ?? ''),
         ];
+        // Audit 4.3 REST-02: Ein Abo-Checkout legt das Abo beim Anbieter schon an (Stripe). Ohne Beenden buchte es jede
+        // Periode weiter ab, ohne Leistung; beendet wird nach dem Commit (reportAfterCancel()).
+        $subscriptionId = (string) ($event['subscription_id'] ?? '');
+        if ($subscriptionId !== '') {
+            $this->pendingAfterCancel['subscription_id'] = mb_substr($subscriptionId, 0, 255);
+            $this->pendingAfterCancel['user_id'] = (int) ($order['user_id'] ?? 0);
+        }
 
         return ['status' => 'failed', 'order_id' => $orderId, 'error' => 'Zahlung nach Storno: Bestellung bleibt storniert, Betrag beim Anbieter erstatten.'];
     }
@@ -779,8 +805,30 @@ final class PaymentService
     private function reportAfterCancel(): void
     {
         $pending = $this->pendingAfterCancel;
+        $this->pendingAfterCancel = null;
         if ($pending === null) {
             return;
+        }
+        $subscriptionId = (string) ($pending['subscription_id'] ?? '');
+        if ($subscriptionId !== '') {
+            // Gehört das Anbieter-Abo inzwischen zu einem aktiven Abo hier, bleibt es bestehen (nur melden).
+            $local = $this->subscriptionFor((string) $pending['provider'], $subscriptionId);
+            if ($local !== null && strtolower((string) ($local['status'] ?? '')) === 'active') {
+                $pending['subscription_cancelled'] = false;
+            } else {
+                try {
+                    $result = $this->cancelRecurring([
+                        'provider' => (string) $pending['provider'],
+                        'provider_subscription_id' => $subscriptionId,
+                        'user_id' => (int) ($pending['user_id'] ?? 0),
+                    ], false);
+                    $pending['subscription_cancelled'] = !empty($result['success']);
+                } catch (\Throwable $e) {
+                    $pending['subscription_cancelled'] = false;
+                    Logger::instance()->withChannel('payments')->warning('Anbieter-Abo nach Zahlung auf stornierte Bestellung nicht beendet.', ['order_id' => $pending['order_id'], 'exception' => $e::class]);
+                }
+            }
+            unset($pending['user_id']);
         }
         try {
             ($this->afterCancel)($pending);
@@ -806,13 +854,84 @@ final class PaymentService
             return \CMS\Services\Alerts\AlertOutcome::Rejected;
         }
         $amount = number_format(((int) $payment['amount_cents']) / 100, 2, ',', '.') . ' ' . $payment['currency'];
+        $context = ['order_id' => $payment['order_id'], 'provider' => $payment['provider'], 'amount_cents' => $payment['amount_cents'], 'currency' => $payment['currency']];
+        $subscriptionNote = '';
+        if ((string) ($payment['subscription_id'] ?? '') !== '') {
+            $context['subscription_id'] = (string) $payment['subscription_id'];
+            $context['subscription_cancelled'] = !empty($payment['subscription_cancelled']);
+            $subscriptionNote = !empty($payment['subscription_cancelled'])
+                ? ' Das zugehörige Abo ' . $payment['subscription_id'] . ' wurde beim Anbieter beendet.'
+                : ' Das zugehörige Abo ' . $payment['subscription_id'] . ' konnte nicht beendet werden – beim Anbieter von Hand beenden.';
+        }
         return $alerts->raise(new \CMS\Services\Alerts\Alert(
             'payment.after_cancel:' . $payment['order_id'],
             'payment',
             'warning',
             'Zahlung nach Storno: Bestellung ' . ($payment['order_number'] !== '' ? $payment['order_number'] : '#' . $payment['order_id']),
-            'Für die stornierte Bestellung ist eine Zahlung über ' . $amount . ' eingegangen (' . $payment['provider'] . '). Die Bestellung bleibt storniert; den Betrag beim Anbieter erstatten und den Alarm danach bestätigen.',
-            ['order_id' => $payment['order_id'], 'provider' => $payment['provider'], 'amount_cents' => $payment['amount_cents'], 'currency' => $payment['currency']]
+            'Für die stornierte Bestellung ist eine Zahlung über ' . $amount . ' eingegangen (' . $payment['provider'] . '). Die Bestellung bleibt storniert; den Betrag beim Anbieter erstatten und den Alarm danach bestätigen.' . $subscriptionNote,
+            $context
+        ));
+    }
+
+    /**
+     * 4.3.1 (Audit 4.3 REST-02): Der Anbieter meldet eine Verlängerung für ein Abo, das hier unbekannt oder gekündigt ist.
+     *
+     * @param array<string, mixed> $event
+     */
+    private function noteUnexpectedRenewal(string $provider, array $event, string $reason): void
+    {
+        $this->pendingUnexpectedRenewal = [
+            'provider' => $provider,
+            'subscription_id' => mb_substr((string) ($event['subscription_id'] ?? ''), 0, 255),
+            'reason' => $reason,
+            'amount_cents' => (int) ($event['amount_cents'] ?? 0),
+            'currency' => (string) ($event['currency'] ?? ''),
+        ];
+    }
+
+    private function reportUnexpectedRenewal(): void
+    {
+        $pending = $this->pendingUnexpectedRenewal;
+        $this->pendingUnexpectedRenewal = null;
+        if ($pending === null || $pending['subscription_id'] === '') {
+            return;
+        }
+        try {
+            ($this->unexpectedRenewal)($pending);
+        } catch (\Throwable $e) {
+            Logger::instance()->withChannel('payments')->warning('Alarm „unerwartete Verlängerung“ nicht ausgelöst.', ['provider' => $pending['provider'], 'exception' => $e::class]);
+        }
+    }
+
+    /**
+     * Alarm `payment.unexpected_renewal:<abo>` (warning, Quelle `payment`): Verlängerung für ein unbekanntes oder gekündigtes
+     * Abo. Der Schlüssel enthält die Abo-ID in Kleinbuchstaben, der Kontext die Original-ID.
+     *
+     * @param array<string, int|string> $renewal
+     */
+    public static function raiseUnexpectedRenewal(array $renewal, ?\CMS\Services\Alerts\AlertService $alerts = null): \CMS\Services\Alerts\AlertOutcome
+    {
+        try {
+            Logger::instance()->withChannel('payments')->warning('Verlängerung für ein unbekanntes oder gekündigtes Abo; Abo beim Anbieter beenden.', ['provider' => $renewal['provider'], 'reason' => $renewal['reason']]);
+        } catch (\Throwable) {
+            // Protokoll darf den Alarm nicht verhindern.
+        }
+        $alerts ??= \CMS\Services\Alerts\AlertService::instance();
+        if (!$alerts->available()) {
+            return \CMS\Services\Alerts\AlertOutcome::Rejected;
+        }
+        $subscriptionId = (string) $renewal['subscription_id'];
+        $suffix = substr((string) preg_replace('/[^a-z0-9_.-]/u', '_', mb_strtolower($subscriptionId)), 0, 60);
+        $amount = number_format(((int) $renewal['amount_cents']) / 100, 2, ',', '.') . ' ' . $renewal['currency'];
+
+        return $alerts->raise(new \CMS\Services\Alerts\Alert(
+            'payment.unexpected_renewal:' . $suffix,
+            'payment',
+            'warning',
+            'Abbuchung ohne Abo: ' . $subscriptionId,
+            'Der Zahlungsanbieter (' . $renewal['provider'] . ') hat ' . $amount . ' für das Abo ' . $subscriptionId . ' abgebucht, das hier '
+                . ($renewal['reason'] === 'cancelled' ? 'gekündigt ist' : 'nicht bekannt ist') . '. Das Abo beim Anbieter beenden, die Zahlung erstatten und den Alarm danach bestätigen.',
+            ['provider' => $renewal['provider'], 'subscription_id' => $subscriptionId, 'reason' => $renewal['reason'], 'amount_cents' => $renewal['amount_cents'], 'currency' => $renewal['currency']]
         ));
     }
 
