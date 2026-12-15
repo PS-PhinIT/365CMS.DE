@@ -6,7 +6,7 @@ Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzu
 
 ## [4.3.1] - 2026-12-15
 
-Fehlerbehebungen aus dem Audit 4.3.x (`DOC_PLAN/v4.3/AUDIT-4.3.md`, die sechs Befunde der Schwere „mittel“). Kein Datenbank-Update; das Schema bleibt v28. Diese Version ist noch in Arbeit; das Datum ist das des Merges.
+Fehlerbehebungen aus dem Audit 4.3.x: die sechs Befunde der Schwere „mittel“. Kein Datenbank-Update; das Schema bleibt v28. Diese Version ist noch in Arbeit; das Datum ist das des Merges.
 
 ### Hinzugefügt
 - Erweiterungen: Neuer Hook `cms_backup_database_restored` nach dem Datenbank-Import einer Wiederherstellung, vor dem Einspielen der Dateien. Er übergibt den Namen der Sicherung und ob noch ein Datei-Archiv folgt.
