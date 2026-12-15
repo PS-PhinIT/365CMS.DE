@@ -26,7 +26,7 @@ final class EditorJsUploadService
      * @param array<string,mixed> $files
      * @return array{success:int,file?:array<string,mixed>,message?:string}
      */
-    public function uploadFile(string $fieldName, bool $imagesOnly, string $targetPath = 'editorjs', array $post = [], array $files = []): array
+    public function uploadFile(string $fieldName, bool $imagesOnly, string $targetPath = 'editorjs', array $post = [], array $files = [], bool $memberContext = false): array
     {
         $file = $files[$fieldName] ?? null;
         if (!is_array($file) || $file === []) {
@@ -38,7 +38,7 @@ final class EditorJsUploadService
 
         $targetPath = $this->resolveRequestedTargetPath($post, $targetPath);
 
-        return $this->storeUploadedFile($file, $imagesOnly, $targetPath);
+        return $this->storeUploadedFile($file, $imagesOnly, $targetPath, $memberContext);
     }
 
     /**
@@ -93,10 +93,27 @@ final class EditorJsUploadService
     }
 
     /**
+     * Prüfregeln eines Editor.js-Uploads: die gespeicherten Medien-Einstellungen (Typen, Größe, Sperrlisten), für Mitglieder
+     * mit deren Typen und Größe. Audit 4.3 QUER-03: Vorher galten nur zwei Schlüssel, alles andere kam aus den
+     * Werkseinstellungen (alle Typgruppen, 64M), unabhängig von der Konfiguration unter *Medien → Einstellungen*.
+     *
+     * @return array<string,mixed>
+     */
+    public function validationSettings(bool $memberContext = false): array
+    {
+        $media = MediaService::getInstance();
+
+        return array_merge($media->buildUploadValidationSettings($media->getSettings(), $memberContext), [
+            'sanitize_filenames' => true,
+            'unique_filenames' => true,
+        ]);
+    }
+
+    /**
      * @param array<string,mixed> $file
      * @return array{success:int,file?:array<string,mixed>,message?:string}
      */
-    public function storeUploadedFile(array $file, bool $imagesOnly, string $targetPath = 'editorjs'): array
+    public function storeUploadedFile(array $file, bool $imagesOnly, string $targetPath = 'editorjs', bool $memberContext = false): array
     {
         if ($imagesOnly) {
             $file = $this->normalizeImageUploadFile($file);
@@ -111,10 +128,7 @@ final class EditorJsUploadService
             ];
         }
 
-        $validationSettings = [
-            'sanitize_filenames' => true,
-            'unique_filenames' => true,
-        ];
+        $validationSettings = $this->validationSettings($memberContext);
 
         $storedFile = MediaService::getInstance()->uploadFile($file, trim($targetPath, '/'), $validationSettings, $imagesOnly);
 
