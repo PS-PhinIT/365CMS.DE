@@ -180,14 +180,21 @@ T::run('AP-01 / 01.7: LDAP-Abgleich übernimmt per E-Mail keine privilegierten K
     // Gemessen: Ein Verzeichniseintrag mit der Adresse des lokalen Admins wurde dessen Konto zugeordnet
     // (Anzeigename überschrieben, ldap_dn gesetzt); eine LDAP-Anmeldung hätte die Admin-Sitzung geöffnet.
     $provider = \CMS\Auth\LDAP\LdapAuthProvider::class;
-    T::check($provider::mayAdoptByEmail('member', ''), 'Mitglied ohne Zuordnung: Übernahme erlaubt');
+    T::check($provider::mayAdoptByEmail('member', '', 'active', true), 'aktives Mitglied mit bestätigter Adresse ohne Zuordnung: Übernahme erlaubt');
     foreach (['admin', 'Admin ', 'editor', 'author', 'moderator'] as $role) {
-        T::check(!$provider::mayAdoptByEmail($role, ''), 'Rolle ' . trim($role) . ': keine Übernahme per E-Mail');
+        T::check(!$provider::mayAdoptByEmail($role, '', 'active', true), 'Rolle ' . trim($role) . ': keine Übernahme per E-Mail');
     }
-    T::check(!$provider::mayAdoptByEmail('member', 'uid=andere,ou=people,dc=example,dc=test'), 'Konto mit anderem DN: keine Übernahme');
+    T::check(!$provider::mayAdoptByEmail('member', 'uid=andere,ou=people,dc=example,dc=test', 'active', true), 'Konto mit anderem DN: keine Übernahme');
+    // Audit 4.3 REST-01: vorab registriertes Konto mit fremder Adresse (unbestätigt) bzw. inaktives Konto oder MFA-Zwang.
+    T::check(!$provider::mayAdoptByEmail('member', '', 'active', false), 'Adresse nicht bestätigt: keine Übernahme');
+    foreach (['inactive', 'pending', 'banned', ''] as $status) {
+        T::check(!$provider::mayAdoptByEmail('member', '', $status, true), 'Status „' . $status . '“: keine Übernahme');
+    }
+    T::check(!$provider::mayAdoptByEmail('member', '', 'active', true, ['Member ']), 'Rolle mit MFA-Zwang: keine Übernahme');
+    T::check($provider::mayAdoptByEmail('member', '', 'active', true, ['admin']), 'MFA-Zwang nur für andere Rollen: Übernahme erlaubt');
 
     $source = (string) file_get_contents(ABSPATH . 'core/Auth/LDAP/LdapAuthProvider.php');
-    $guard = strpos($source, "if (\$existing !== null && \$existing['via'] === 'email'\n            && !self::mayAdoptByEmail(\$existing['role'], \$existing['ldap_dn'])) {");
+    $guard = strpos($source, "if (\$existing !== null && \$existing['via'] === 'email'\n            && !self::mayAdoptByEmail(\$existing['role'], \$existing['ldap_dn'], \$existing['status'], self::emailVerified(\$existing['id']), self::mfaEnforcedRoles())) {");
     $update = strpos($source, 'UPDATE {$prefix}users SET display_name = ?');
     T::check($guard !== false && $update !== false && $guard < $update, 'Prüfung steht vor der Aktualisierung des lokalen Kontos');
     $skip = $guard !== false ? substr($source, $guard, 900) : '';

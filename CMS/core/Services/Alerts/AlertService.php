@@ -543,9 +543,10 @@ final class AlertService
                 $claimed = $newPhase && $rank >= 2;
             }
             if (!$newPhase) {
-                // Offene Phase: die Schwere steigt nur; der Lauf, der sie anhebt, stellt sofort zu.
+                // Offene Phase: die Schwere steigt nur; der Lauf, der sie anhebt, stellt sofort zu. Audit 4.3 ALERT-01: Eine
+                // Eskalation hebt die Bestätigung auf, sonst bliebe der schwerere Alarm ohne Admin-Hinweis und unbestätigbar.
                 $claimed = $this->db->execute(
-                    "UPDATE {$this->table} SET severity = ?, last_sent_at = ?, suppressed_count = 0
+                    "UPDATE {$this->table} SET severity = ?, last_sent_at = ?, suppressed_count = 0, acknowledged_at = NULL, acknowledged_by = NULL
                      WHERE alert_key = ? AND resolved_at IS NULL AND FIELD(severity, 'info', 'warning', 'error', 'critical') < ?",
                     [$alert->severity, $now, $alert->key, $rank + 1]
                 )->rowCount() === 1;

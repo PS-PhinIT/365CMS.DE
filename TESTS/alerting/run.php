@@ -959,6 +959,25 @@ T::run('acknowledge(), openAlerts()', static function (): void {
     T::check($f->row('disk.low')->acknowledged_at !== null, 'Wiederholung in der Phase lässt die Bestätigung stehen');
 });
 
+T::run('Audit 4.3 ALERT-01: Eskalation hebt die Bestätigung auf', static function (): void {
+    $f = new AlertFixture(alertDatabase());
+    $f->raise('disk.low', 'warning', 'system');
+    T::check($f->service->acknowledge('disk.low', 7), 'warning bestätigt');
+    $f->minutes(1);
+    $f->raise('disk.low', 'warning', 'system');
+    $f->raise('disk.low', 'info', 'system');
+    T::same('7', (string) $f->row('disk.low')->acknowledged_by, 'gleiche oder niedrigere Schwere: Bestätigung bleibt');
+    $f->minutes(1);
+    $sent = count($f->mail->keys());
+    $f->raise('disk.low', 'critical', 'system');
+    $row = $f->row('disk.low');
+    T::same(['critical', null, null, null], [$row->severity, $row->acknowledged_at, $row->acknowledged_by, $row->resolved_at], 'critical: offen und wieder unbestätigt');
+    T::same($sent + 1, count($f->mail->keys()), 'Eskalation wird zugestellt');
+    T::same(['disk.low'], array_column(array_filter($f->service->openAlerts(), static fn (array $a): bool => $a['acknowledged_at'] === null), 'alert_key'), 'erscheint wieder unter den unbestätigten offenen Alarmen');
+    T::check($f->service->acknowledge('disk.low', 8), 'eskalierter Alarm erneut bestätigbar');
+    T::same('8', (string) $f->row('disk.low')->acknowledged_by, 'neue Bestätigung');
+});
+
 T::run('flushSuppressed(): Zusammenfassung nach dem Cooldown', static function (): void {
     $f = new AlertFixture(alertDatabase());
     $f->raise('cron.failed:daily', 'error');
