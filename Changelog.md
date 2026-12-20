@@ -4,9 +4,7 @@ Alle nennenswerten Änderungen an 365CMS stehen in dieser Datei, die neueste Ver
 
 Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzugefügt, Geändert, Veraltet, Entfernt, Behoben und Sicherheit, soweit es dort etwas zu melden gibt. Die Versionsnummern orientieren sich an Semantic Versioning (Major.Minor.Patch), das Datum steht im Format JJJJ-MM-TT. Die Vorversionen 0.5 bis 0.9 stehen in einem gemeinsamen Abschnitt. Die Reihen 1.0 bis 3.5 sind je Minor-Version zusammengefasst, weil dort oft Dutzende bis mehrere hundert Patch-Versionen in kurzer Zeit erschienen. Ab 4.0 steht jede Version einzeln.
 
-## [4.3.1] - 2026-12-15
-
-Fehlerbehebungen aus dem Audit 4.3.x: die sechs Befunde der Schwere „mittel“. Kein Datenbank-Update; das Schema bleibt v28. Diese Version ist noch in Arbeit; das Datum ist das des Merges.
+## [4.3.1] - 2026-12-20
 
 ### Hinzugefügt
 - Erweiterungen: Neuer Hook `cms_backup_database_restored` nach dem Datenbank-Import einer Wiederherstellung, vor dem Einspielen der Dateien. Er übergibt den Namen der Sicherung und ob noch ein Datei-Archiv folgt.
@@ -25,8 +23,6 @@ Fehlerbehebungen aus dem Audit 4.3.x: die sechs Befunde der Schwere „mittel“
 - Wissensdatenbank: „Verwandte Artikel“ zeigte geplante Beiträge vor ihrem Veröffentlichungsdatum mit Titel, Kategorie und Link öffentlich an.
 
 ## [4.3.0] - 2026-12-14
-
-Schwerpunkt Betrieb: gemeinsame Sperren für Hintergrundaufgaben, eine zentrale Konsole (`cli.php`) und Alarme per Admin-Hinweis, Mail und Webhook. Dazu kommen die aus 4.2 übernommenen Reste: WordPress-Import in Schritten, Korrekturen bei Zahlungen und Rechnungen, Prüfung von Webhook-Zielen, LDAP-Anmeldung im öffentlichen Login und die Neuberechnung der Community-Zähler. Datenbankschema v28 (neue Tabelle `alert_state`); nach dem Tausch der Dateien `php cli.php schema:update --backup` ausführen oder *Admin → Updates* öffnen. Das Paket ist nicht signiert; geprüft wird die SHA-256-Prüfsumme.
 
 ### Hinzugefügt
 - Betrieb: Gemeinsame, benannte Sperre für Hintergrundaufgaben. Jede Sperre ist eine Datei unter `cache/locks/<name>.lock` und gilt, solange der Prozess lebt, der sie hält. Bricht ein Lauf ab oder wird der Prozess beendet, ist die Sperre sofort wieder frei; liegen gebliebene Sperren gibt es nicht mehr. Die Datei zeigt, welche Quelle die Sperre hält, mit Prozess, Host und Startzeit.
@@ -116,8 +112,6 @@ Dokumentations-Release. Am Funktionsumfang und an der Datenbank ändert sich nic
 - Rechtstexte: Blöcke wie Abstand, Spalten, Bild, Button, Akkordeon oder Bild + Text gingen beim Speichern verloren. Rechtstexte erlauben jetzt dieselben Editor.js-Blöcke wie Seiten und werden genauso bereinigt.
 
 ## [4.2.21] - 2026-12-13
-
-Dieses Release enthält die Versionen 4.2.1 bis 4.2.20; ein Update von 4.2.0 bringt alle Änderungen dieser Abschnitte mit. Das Datenbankschema bleibt auf v27. Das Update ist als kritisch gekennzeichnet. Die Pakete sind nicht signiert, im Signaturmodus `enforce` werden sie abgelehnt.
 
 ### Hinzugefügt
 - Editor.js: Neuer Block „Zeitleiste“ (`timeline`) für Beiträge und Seiten mit bis zu 25 Einträgen. Jeder Eintrag hat Jahr, Monat oder eine eigene Bezeichnung, Titel, formatierten Text, Bild oder Video, Link und optional eine Kennzeichnung als Meilenstein.
