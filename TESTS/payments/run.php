@@ -164,6 +164,7 @@ function pyFixture(array $settings = []): array
     };
     $config = pySettings($settings);
     $afterCancel = new \ArrayObject(['reports' => [], 'throw' => false]);
+    $renewals = new \ArrayObject();
     $clockFn = static fn (): int => (int) $clock['now'];
     $service = new P(
         $db,
@@ -181,10 +182,13 @@ function pyFixture(array $settings = []): array
                 throw new \RuntimeException('Alarmdienst weg');
             }
             $afterCancel['reports'] = [...$afterCancel['reports'], $payment];
+        },
+        static function (array $renewal) use ($renewals): void {
+            $renewals[] = $renewal;
         }
     );
 
-    return ['db' => $db, 'service' => $service, 'calls' => $calls, 'responses' => $responses, 'assigned' => $assigned, 'clock' => $clock, 'afterCancel' => $afterCancel];
+    return ['db' => $db, 'service' => $service, 'calls' => $calls, 'responses' => $responses, 'assigned' => $assigned, 'clock' => $clock, 'afterCancel' => $afterCancel, 'renewals' => $renewals];
 }
 
 function pyOrder(Database $db, array $values = []): int
@@ -856,6 +860,66 @@ T::run('W4.3: Zahlung nach Storno (AP-08 INFO-3)', static function (): void {
 
     $source = (string) file_get_contents(ABSPATH . 'core/Services/Payments/PaymentService.php');
     T::check(str_contains($source, "\$this->reportAfterCancel();") && strpos($source, "\$this->reportAfterCancel();") > strpos($source, '$pdo->commit();'), 'Meldung erst nach dem Commit');
+});
+
+T::run('Audit 4.3 REST-02: Abo-Zahlung nach Storno beendet das Anbieter-Abo, fremde Verlängerung alarmiert', static function (): void {
+    $paid = static fn (string $eventId, string $session, int $orderId, string $subscription): string => pyStripeBody($eventId, 'checkout.session.completed',
+        ['id' => $session, 'mode' => 'subscription', 'payment_status' => 'paid', 'amount_total' => 1199, 'currency' => 'eur', 'metadata' => ['order_id' => (string) $orderId],
+            'subscription' => $subscription, 'customer' => 'cus_storno']);
+    $deletes = static fn (array $f): array => array_values(array_map(
+        static fn (array $call): string => $call['url'],
+        array_filter($f['calls']->getArrayCopy(), static fn (array $call): bool => $call['method'] === 'DELETE')
+    ));
+
+    // Stornierte Abo-Bestellung, Stripe legt mit der Zahlung das Abo an: Es wird sofort beendet.
+    $f = pyFixture();
+    $f['responses']['DELETE https://api.stripe.com/v1/subscriptions/sub_Storno1'] = ['status' => 200, 'body' => '{"id":"sub_Storno1","status":"canceled"}'];
+    $id = pyOrder($f['db'], ['order_number' => 'BST202511-0050', 'provider' => 'stripe', 'provider_checkout_id' => 'cs_sub', 'status' => 'cancelled']);
+    $body = $paid('evt_sub_after', 'cs_sub', $id, 'sub_Storno1');
+    T::same(200, $f['service']->handleWebhook('stripe', pyStripeHeaders($body), $body)['status'], 'Antwort 200');
+    T::same('cancelled', pyOrderRow($f['db'], $id)['status'], 'Bestellung bleibt storniert');
+    T::same(['https://api.stripe.com/v1/subscriptions/sub_Storno1'], $deletes($f), 'Anbieter-Abo sofort gelöscht (DELETE, nicht zum Periodenende)');
+    T::same([['order_id' => $id, 'order_number' => 'BST202511-0050', 'provider' => 'stripe', 'amount_cents' => 1199, 'currency' => 'EUR',
+        'subscription_id' => 'sub_Storno1', 'subscription_cancelled' => true]], $f['afterCancel']['reports'], 'Meldung nennt Abo-ID und Ergebnis, ohne Konto-ID');
+    T::same([[], 0], [$f['assigned']->getArrayCopy(), (int) $f['db']->get_var('SELECT COUNT(*) FROM cms_user_subscriptions')], 'kein Abo hier angelegt');
+    T::check($f['service']->handleWebhook('stripe', pyStripeHeaders($body), $body)['status'] === 200 && count($deletes($f)) === 1 && count($f['afterCancel']['reports']) === 1, 'Wiederholung: kein zweites Löschen, keine zweite Meldung');
+
+    // Löschen scheitert: Meldung sagt es, damit der Admin das Abo von Hand beendet.
+    $f = pyFixture();
+    $f['responses']['DELETE https://api.stripe.com/v1/subscriptions/sub_Storno2'] = ['status' => 500, 'body' => '{"error":{"message":"kaputt"}}'];
+    $id = pyOrder($f['db'], ['provider' => 'stripe', 'provider_checkout_id' => 'cs_sub2', 'status' => 'cancelled']);
+    $body = $paid('evt_sub_after2', 'cs_sub2', $id, 'sub_Storno2');
+    T::same(200, $f['service']->handleWebhook('stripe', pyStripeHeaders($body), $body)['status'], 'Anbieter-Fehler: trotzdem 200');
+    T::same([false, 'sub_Storno2'], [$f['afterCancel']['reports'][0]['subscription_cancelled'] ?? null, $f['afterCancel']['reports'][0]['subscription_id'] ?? null], 'Meldung: nicht beendet');
+
+    // Gehört das Anbieter-Abo zu einem aktiven Abo hier (andere Bestellung), bleibt es bestehen.
+    $f = pyFixture();
+    $f['db']->insert('user_subscriptions', ['user_id' => 7, 'plan_id' => 3, 'status' => 'active', 'billing_cycle' => 'monthly', 'start_date' => '2025-11-15 00:00:00',
+        'provider' => 'stripe', 'provider_subscription_id' => 'sub_Aktiv1']);
+    $id = pyOrder($f['db'], ['provider' => 'stripe', 'provider_checkout_id' => 'cs_sub3', 'status' => 'cancelled']);
+    $body = $paid('evt_sub_after3', 'cs_sub3', $id, 'sub_Aktiv1');
+    $f['service']->handleWebhook('stripe', pyStripeHeaders($body), $body);
+    T::same([[], false], [$deletes($f), $f['afterCancel']['reports'][0]['subscription_cancelled'] ?? null], 'aktives Abo hier: nicht gelöscht, nur gemeldet');
+
+    // Verlängerung für ein unbekanntes Abo: Alarm nach dem Commit, Ereignis wie bisher fehlgeschlagen.
+    $f = pyFixture();
+    $unknown = pyStripeBody('evt_unk', 'invoice.paid', ['id' => 'in_unk', 'billing_reason' => 'subscription_cycle', 'subscription' => 'sub_Fremd9', 'amount_paid' => 1199, 'currency' => 'eur']);
+    $f['service']->handleWebhook('stripe', pyStripeHeaders($unknown), $unknown);
+    T::same('failed', (string) $f['db']->get_var("SELECT status FROM cms_payment_events WHERE provider_event_id = 'evt_unk'"), 'Ereignis fehlgeschlagen');
+    T::same([['provider' => 'stripe', 'subscription_id' => 'sub_Fremd9', 'reason' => 'unknown', 'amount_cents' => 1199, 'currency' => 'EUR']], $f['renewals']->getArrayCopy(), 'Meldung: unbekanntes Abo mit Betrag');
+    $f['service']->handleWebhook('stripe', pyStripeHeaders($unknown), $unknown);
+    T::same(1, count($f['renewals']), 'Wiederholung des Ereignisses: keine zweite Meldung');
+    $f['db']->insert('user_subscriptions', ['user_id' => 7, 'plan_id' => 3, 'status' => 'cancelled', 'billing_cycle' => 'monthly', 'start_date' => '2025-11-15 00:00:00',
+        'provider' => 'stripe', 'provider_subscription_id' => 'sub_Weg1']);
+    $gone = pyStripeBody('evt_gone', 'invoice.paid', ['id' => 'in_gone', 'billing_reason' => 'subscription_cycle', 'subscription' => 'sub_Weg1', 'amount_paid' => 1199, 'currency' => 'eur']);
+    $f['service']->handleWebhook('stripe', pyStripeHeaders($gone), $gone);
+    T::same(['sub_Weg1', 'cancelled'], [$f['renewals'][1]['subscription_id'] ?? '', $f['renewals'][1]['reason'] ?? ''], 'gekündigtes Abo: Meldung mit Grund');
+    $first = pyStripeBody('evt_first', 'invoice.paid', ['id' => 'in_first', 'billing_reason' => 'subscription_create', 'subscription' => 'sub_Neu1', 'amount_paid' => 1199, 'currency' => 'eur']);
+    $f['service']->handleWebhook('stripe', pyStripeHeaders($first), $first);
+    T::same(2, count($f['renewals']), 'erste Rechnung eines Abos (subscription_create): keine Meldung');
+
+    $source = (string) file_get_contents(ABSPATH . 'core/Services/Payments/PaymentService.php');
+    T::check(strpos($source, "\$this->reportUnexpectedRenewal();") > strpos($source, '$pdo->commit();'), 'Meldung erst nach dem Commit');
 });
 
 T::run('Audit 4.2.0 (TMP-AP08-1): failed, cancelled und refunded nur als bedingtes UPDATE', static function (): void {

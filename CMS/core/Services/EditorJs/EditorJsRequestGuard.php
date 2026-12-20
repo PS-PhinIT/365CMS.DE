@@ -15,14 +15,20 @@ if (!defined('ABSPATH')) {
 
 final class EditorJsRequestGuard
 {
-    public function ensureEditorAccess(): void
+    /**
+     * Prüft den Zugang zur Media-API und liefert, ob das Konto Administrator ist (sonst gelten die Regeln von
+     * `EditorJsMediaPolicy` für Mitglieder).
+     *
+     * @return array{admin: bool, user_id: int}
+     */
+    public function ensureEditorAccess(): array
     {
         if (!class_exists(\CMS\Auth::class) || !\CMS\Auth::instance()->isLoggedIn()) {
             throw new \RuntimeException('Nicht autorisiert.', 403);
         }
 
         if (\CMS\Auth::instance()->isAdmin()) {
-            return;
+            return ['admin' => true, 'user_id' => (int) (\CMS\Auth::instance()->currentUser()->id ?? 0)];
         }
 
         $currentUser = \CMS\Auth::instance()->currentUser();
@@ -41,6 +47,8 @@ final class EditorJsRequestGuard
         if (empty($permissions['can_post'])) {
             throw new \RuntimeException('Nicht autorisiert.', 403);
         }
+
+        return ['admin' => false, 'user_id' => $userId];
     }
 
     public function verifyMediaToken(): void

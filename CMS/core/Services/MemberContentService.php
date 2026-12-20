@@ -53,8 +53,8 @@ final class MemberContentService
             'favorites' => $this->count(
                 "SELECT COUNT(*) FROM {$this->prefix}favorites f
                  INNER JOIN {$this->prefix}posts p ON p.id = f.post_id
-                 WHERE f.user_id = ? AND p.status = 'published' AND p.trashed_at IS NULL",
-                [$userId]
+                 WHERE f.user_id = ? AND p.status = 'published' AND (p.published_at IS NULL OR p.published_at <= ?) AND p.trashed_at IS NULL",
+                [$userId, self::now()]
             ),
             'comments' => $this->count(
                 "SELECT COUNT(*) FROM {$this->prefix}comments WHERE user_id = ? AND status IN ('approved', 'pending')",
@@ -127,10 +127,10 @@ final class MemberContentService
                         p.title, p.title_en, p.slug, p.slug_en, p.published_at, p.created_at
                  FROM {$this->prefix}favorites f
                  INNER JOIN {$this->prefix}posts p ON p.id = f.post_id
-                 WHERE f.user_id = ? AND p.status = 'published' AND p.trashed_at IS NULL
+                 WHERE f.user_id = ? AND p.status = 'published' AND (p.published_at IS NULL OR p.published_at <= ?) AND p.trashed_at IS NULL
                  ORDER BY f.created_at DESC, f.id DESC
                  LIMIT ?",
-                [$userId, max(1, min(200, $limit))]
+                [$userId, self::now(), max(1, min(200, $limit))]
             );
         } catch (\Throwable) {
             return [];
@@ -211,12 +211,22 @@ final class MemberContentService
         }
     }
 
+    /**
+     * Öffentlich sichtbar: veröffentlicht und nicht geplant (Audit 4.3 QUER-04: sonst ließen sich geplante Beiträge über
+     * durchprobierte IDs merken, und die Merkliste zeigte Titel und Permalink vor der Veröffentlichung). Gleiche Regel wie
+     * `cms_post_publication_where()`; Veröffentlichungszeiten sind in Ortszeit gespeichert.
+     */
     private function isPublishedPost(int $postId): bool
     {
         return $this->count(
-            "SELECT COUNT(*) FROM {$this->prefix}posts WHERE id = ? AND status = 'published' AND trashed_at IS NULL",
-            [$postId]
+            "SELECT COUNT(*) FROM {$this->prefix}posts WHERE id = ? AND status = 'published' AND (published_at IS NULL OR published_at <= ?) AND trashed_at IS NULL",
+            [$postId, self::now()]
         ) > 0;
+    }
+
+    private static function now(): string
+    {
+        return date('Y-m-d H:i:s');
     }
 
     /**

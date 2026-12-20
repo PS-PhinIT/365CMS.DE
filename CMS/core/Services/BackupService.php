@@ -84,6 +84,8 @@ class BackupService
     private const FILE_BACKUP_DIRECTORIES = ['uploads', 'themes', 'plugins'];
     /** Ältere Vollbackups enthalten noch assets/; diese Einträge werden beim Restore übersprungen. */
     private const RESTORE_SKIPPED_LEGACY_DIRECTORIES = ['assets'];
+    /** Update-Sperre, die `index.php`, `cron.php` und `cli.php` vor jedem Datenbankzugriff auswerten (Audit 4.3 CLI-01). */
+    private const RESTORE_UPDATE_LOCK = 'cache/.update.lock';
     private const ALLOWED_DOWNLOAD_PARTS = ['database', 'files'];
     private const BACKUP_HASH_ALGORITHM = 'sha256';
     private const VALIDATION_CRITICAL_TABLE_SUFFIXES = ['users', 'settings', 'pages', 'posts'];
@@ -1051,6 +1053,66 @@ class BackupService
         }
     }
 
+    /** Wartungsmodus laut Tabelle `settings` (ohne Zwischenspeicher: der Import ersetzt die Tabelle). */
+    private function storedMaintenanceMode(): bool
+    {
+        try {
+            return (string) $this->db->get_var(
+                "SELECT option_value FROM {$this->db->getPrefix()}settings WHERE option_name = 'maintenance_mode' LIMIT 1"
+            ) === '1';
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    private function storeMaintenanceMode(bool $active): void
+    {
+        try {
+            $this->db->execute(
+                "INSERT INTO {$this->db->getPrefix()}settings (option_name, option_value) VALUES ('maintenance_mode', ?)
+                 ON DUPLICATE KEY UPDATE option_value = VALUES(option_value)",
+                [$active ? '1' : '0']
+            );
+            \CMS\Services\OptionStore::getInstance()->flush();
+        } catch (\Throwable $e) {
+            Logger::instance()->withChannel('backup')->error('Wartungsmodus nach dem Datenbank-Import nicht wiederhergestellt.', ['exception' => $e->getMessage()]);
+        }
+    }
+
+    /**
+     * Legt `cache/.update.lock` (Ablaufzeit 60 Minuten, wie beim Core-Update) für die Dauer des Datenbank-Imports an. Eine
+     * schon aktive Sperre bleibt unangetastet; entfernt wird nur die eigene. Nicht anlegbar: ohne Sperre weiter (wie vor 4.3.1).
+     *
+     * @return \Closure(): void gibt die Sperre frei
+     */
+    private function holdRestoreUpdateLock(): \Closure
+    {
+        $path = ABSPATH . self::RESTORE_UPDATE_LOCK;
+        $mtime = is_file($path) ? (int) @filemtime($path) : 0;
+        if ($mtime > 0) {
+            // Gleiche Auswertung wie in index.php: Ablaufzeit aus dem Inhalt, höchstens 60 Minuten ab Änderungszeit.
+            $until = (int) trim((string) @file_get_contents($path, false, null, 0, 32));
+            $until = $until > 0 ? min($until, $mtime + 3600) : $mtime + 3600;
+            if ($until > time()) {
+                return static function (): void {
+                };
+            }
+        }
+        $content = (string) (time() + 3600);
+        if (!is_dir(dirname($path)) || @file_put_contents($path, $content, LOCK_EX) === false) {
+            Logger::instance()->withChannel('backup')->warning('Update-Sperre für den Datenbank-Import nicht anlegbar; Website bleibt währenddessen erreichbar.', ['path' => self::RESTORE_UPDATE_LOCK]);
+
+            return static function (): void {
+            };
+        }
+
+        return static function () use ($path, $content): void {
+            if (is_file($path) && trim((string) @file_get_contents($path, false, null, 0, 32)) === $content) {
+                @unlink($path);
+            }
+        };
+    }
+
     /** @return array{success:bool, restored_database:bool, restored_files:bool, rollback_backup:string} */
     private function restoreBackupLocked(string $backupName): array
     {
@@ -1098,13 +1160,26 @@ class BackupService
             $rollbackName = (string) $rollbackBackup['name'];
 
             if ($databaseSource !== '') {
+                // Audit 4.3 CLI-01: Der Dump legt `settings` neu an und damit meist `maintenance_mode = 0`. Während des
+                // Imports sperrt `cache/.update.lock` Website, Cron und Konsole (vor jedem Datenbankzugriff, der Bestand ist
+                // unvollständig); danach gilt der Wartungsmodus von vorher wieder, bevor die Dateien folgen.
+                $maintenanceBefore = $this->storedMaintenanceMode();
+                $releaseUpdateLock = $this->holdRestoreUpdateLock();
                 try {
-                    $this->restoreDatabaseDump($databaseSource);
-                } catch (\Throwable $e) {
-                    // Audit 4.2.0 AP-18.4: Ein Dump, der mittendrin scheitert, hinterließ einen Teil-Restore.
-                    throw $this->rollbackFailedDatabaseRestore($rollbackName, $e);
+                    try {
+                        $this->restoreDatabaseDump($databaseSource);
+                    } catch (\Throwable $e) {
+                        // Audit 4.2.0 AP-18.4: Ein Dump, der mittendrin scheitert, hinterließ einen Teil-Restore.
+                        throw $this->rollbackFailedDatabaseRestore($rollbackName, $e);
+                    }
+                    $restoredDatabase = true;
+                    if ($maintenanceBefore) {
+                        $this->storeMaintenanceMode(true);
+                    }
+                } finally {
+                    $releaseUpdateLock();
                 }
-                $restoredDatabase = true;
+                \CMS\Hooks::doAction('cms_backup_database_restored', $backupName, $filesSource !== '');
             }
 
             if ($filesSource !== '') {

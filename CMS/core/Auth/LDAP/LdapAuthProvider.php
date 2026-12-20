@@ -183,10 +183,12 @@ final class LdapAuthProvider
 
         // Über die E-Mail-Adresse nur unprivilegierte Konten ohne andere Verzeichniszuordnung übernehmen
         // (wie die automatische Verknüpfung bei Entra-SSO). Sonst bestimmte ein Verzeichniseintrag mit der
-        // Adresse eines lokalen Admins, wessen Konto er übernimmt.
+        // Adresse eines lokalen Admins, wessen Konto er übernimmt. Audit 4.3 REST-01: zudem nur aktive Konten mit
+        // bestätigter Adresse und ohne MFA-Zwang – sonst übernähme ein Mitarbeiter bei der ersten LDAP-Anmeldung ein
+        // Konto, das ein Dritter vorher mit seiner Adresse registriert hat (und dessen Passwort weiter gälte).
         if ($existing !== null && $existing['via'] === 'email'
-            && !self::mayAdoptByEmail($existing['role'], $existing['ldap_dn'])) {
-            \CMS\Logger::instance()->withChannel('ldap')->warning('LDAP user sync skipped: e-mail matches a privileged or differently linked local account.', [
+            && !self::mayAdoptByEmail($existing['role'], $existing['ldap_dn'], $existing['status'], self::emailVerified($existing['id']), self::mfaEnforcedRoles())) {
+            \CMS\Logger::instance()->withChannel('ldap')->warning('LDAP user sync skipped: e-mail matches a local account that may not be adopted.', [
                 'user_id' => $existing['id'],
                 'ldap_dn' => (string) ($ldapUser['dn'] ?? ''),
             ]);
@@ -194,11 +196,19 @@ final class LdapAuthProvider
                 'success' => false,
                 'action' => 'skipped',
                 'user_id' => null,
-                'message' => 'LDAP-Eintrag übersprungen: Die E-Mail-Adresse gehört zu einem lokalen Konto mit erweiterten Rechten oder einer anderen Verzeichniszuordnung.',
+                'message' => 'LDAP-Eintrag übersprungen: Die E-Mail-Adresse gehört zu einem lokalen Konto, das nicht automatisch zugeordnet wird (erweiterte Rechte, andere Verzeichniszuordnung, inaktiv oder Adresse nicht bestätigt).',
             ];
         }
 
         if ($existingUserId !== null) {
+            if ($existing['via'] === 'email') {
+                // Erste Zuordnung eines lokalen Kontos: Ab jetzt meldet das Verzeichnis an. Das lokale Passwort wird durch
+                // ein zufälliges ersetzt; über den Passwort-Fingerprint enden damit auch bestehende Sitzungen des Kontos.
+                $db->execute(
+                    "UPDATE {$prefix}users SET password = ?, updated_at = NOW() WHERE id = ?",
+                    [Security::instance()->hashPassword(bin2hex(random_bytes(32))), $existingUserId]
+                );
+            }
             // Nur Name aktualisieren
             $db->execute(
                 "UPDATE {$prefix}users SET display_name = ?, updated_at = NOW() WHERE id = ?",
@@ -509,16 +519,44 @@ final class LdapAuthProvider
 
     /**
      * Darf ein über die E-Mail-Adresse gefundenes lokales Konto dem Verzeichniseintrag zugeordnet werden?
-     * Nicht bei Rollen mit erweiterten Rechten und nicht, wenn das Konto schon einem anderen DN zugeordnet ist.
+     * Nur ein aktives Konto mit bestätigter Adresse, ohne Rolle mit erweiterten Rechten oder MFA-Zwang und ohne
+     * Zuordnung zu einem anderen DN – dieselben Regeln wie die automatische Verknüpfung bei Entra-SSO
+     * (`IdentityLinker::autoLinkCandidate()`).
+     *
+     * @param list<string> $mfaRoles Rollen mit MFA-Zwang
      */
-    public static function mayAdoptByEmail(string $role, string $linkedDn): bool
+    public static function mayAdoptByEmail(string $role, string $linkedDn, string $status, bool $emailVerified, array $mfaRoles = []): bool
     {
+        $role = strtolower(trim($role));
+
         return $linkedDn === ''
-            && !in_array(strtolower(trim($role)), \CMS\Auth\SSO\IdentityLinker::PRIVILEGED_ROLES, true);
+            && $status === 'active'
+            && $emailVerified
+            && !in_array($role, \CMS\Auth\SSO\IdentityLinker::PRIVILEGED_ROLES, true)
+            && !in_array($role, array_map(static fn (string $r): string => strtolower(trim($r)), $mfaRoles), true);
+    }
+
+    private static function emailVerified(int $userId): bool
+    {
+        try {
+            return \CMS\Services\EmailVerificationService::getInstance()->isEmailVerified($userId);
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /** @return list<string> */
+    private static function mfaEnforcedRoles(): array
+    {
+        try {
+            return array_values(array_map('strval', \CMS\Services\Security\MfaEnforcementService::getInstance()->enforcedRoles()));
+        } catch (\Throwable) {
+            return [];
+        }
     }
 
     /**
-     * @return array{id: int, via: string, role: string, ldap_dn: string}|null
+     * @return array{id: int, via: string, role: string, ldap_dn: string, status: string}|null
      */
     private function findExistingUser(string $email, string $dn): ?array
     {
@@ -532,12 +570,12 @@ final class LdapAuthProvider
             $stmt->execute([$dn]);
             $metaRow = $stmt->fetch();
             if ($metaRow && isset($metaRow->user_id)) {
-                return ['id' => (int)$metaRow->user_id, 'via' => 'dn', 'role' => '', 'ldap_dn' => $dn];
+                return ['id' => (int)$metaRow->user_id, 'via' => 'dn', 'role' => '', 'ldap_dn' => $dn, 'status' => ''];
             }
         }
 
         $stmt = $db->prepare(
-            "SELECT u.id, u.role, m.meta_value AS ldap_dn FROM {$prefix}users u
+            "SELECT u.id, u.role, u.status, m.meta_value AS ldap_dn FROM {$prefix}users u
              LEFT JOIN {$prefix}user_meta m ON m.user_id = u.id AND m.meta_key = 'ldap_dn'
              WHERE u.email = ? LIMIT 1"
         );
@@ -552,6 +590,7 @@ final class LdapAuthProvider
             'via' => 'email',
             'role' => (string)($userRow->role ?? ''),
             'ldap_dn' => (string)($userRow->ldap_dn ?? ''),
+            'status' => (string)($userRow->status ?? ''),
         ];
     }
 

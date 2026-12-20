@@ -74,6 +74,10 @@ if ($args === ['admin-preflight']) {
 \CMS\Services\FeatureHooks\Registry::register();
 // Plugin-Befehle (W2.5): `<root>/plugins/cli-test.php` steht für ein Plugin, das PluginManager beim Laden einbindet;
 // eingebunden wird es nur, wenn die Konsole Plugins verlangt (wie Bootstrap ohne --no-plugins).
+// Hooks eines Plugins, das Bootstrap bei jedem Befehl lädt (Audit 4.3 CLI-01: Beobachter für backup:restore).
+if (is_file($root . 'plugins/cli-hooks.php')) {
+    require_once $root . 'plugins/cli-hooks.php';
+}
 $plugins = static function (array $core) use ($root): mixed {
     if (is_file($root . 'plugins/cli-test.php')) {
         require_once $root . 'plugins/cli-test.php';

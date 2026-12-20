@@ -313,7 +313,7 @@ final class EntryRepository
                 {$tagNamesSql} AS tag_names
             FROM {$prefix}posts p
             LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
-            WHERE p.status = 'published' AND {$localeAvailability}
+            WHERE " . self::publishedPostCondition('p') . " AND {$localeAvailability}
             ORDER BY COALESCE(p.published_at, p.created_at) DESC
             LIMIT 250";
 
@@ -1411,6 +1411,20 @@ final class EntryRepository
         return $normalized !== '' ? $normalized : 'de';
     }
 
+    /**
+     * Öffentlich sichtbare Beiträge: veröffentlicht und nicht geplant. Audit 4.3 QUER-01: „Verwandte Artikel“ zeigte auch
+     * geplante Beiträge (`published` mit Datum in der Zukunft) – im Rückfallzweig sogar zuerst. Gleiche Regel wie
+     * `cms_post_publication_where()` aller anderen öffentlichen Beitragsabfragen.
+     */
+    private static function publishedPostCondition(string $alias): string
+    {
+        if (function_exists('cms_post_publication_where')) {
+            return \cms_post_publication_where($alias);
+        }
+
+        return "({$alias}.status = 'published' AND ({$alias}.published_at IS NULL OR {$alias}.published_at <= '" . date('Y-m-d H:i:s') . "'))";
+    }
+
     private function buildPostLocaleAvailabilityExpression(string $alias, string $locale): string
     {
         $locale = $this->normalizeContentLocale($locale);
@@ -1654,7 +1668,7 @@ final class EntryRepository
         $prefix = $db->getPrefix();
         $locale = $this->normalizeContentLocale($locale);
         $localeAvailability = $this->buildPostLocaleAvailabilityExpression('p', $locale);
-        $conditions = ["p.status = 'published'", $localeAvailability];
+        $conditions = [self::publishedPostCondition('p'), $localeAvailability];
         /** @var array<string, int> $params */
         $params = [];
 

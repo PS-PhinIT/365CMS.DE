@@ -4,6 +4,26 @@ Alle nennenswerten Änderungen an 365CMS stehen in dieser Datei, die neueste Ver
 
 Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzugefügt, Geändert, Veraltet, Entfernt, Behoben und Sicherheit, soweit es dort etwas zu melden gibt. Die Versionsnummern orientieren sich an Semantic Versioning (Major.Minor.Patch), das Datum steht im Format JJJJ-MM-TT. Die Vorversionen 0.5 bis 0.9 stehen in einem gemeinsamen Abschnitt. Die Reihen 1.0 bis 3.5 sind je Minor-Version zusammengefasst, weil dort oft Dutzende bis mehrere hundert Patch-Versionen in kurzer Zeit erschienen. Ab 4.0 steht jede Version einzeln.
 
+## [4.3.1] - 2026-12-15
+
+Fehlerbehebungen aus dem Audit 4.3.x: die sechs Befunde der Schwere „mittel“. Kein Datenbank-Update; das Schema bleibt v28. Diese Version ist noch in Arbeit; das Datum ist das des Merges.
+
+### Hinzugefügt
+- Erweiterungen: Neuer Hook `cms_backup_database_restored` nach dem Datenbank-Import einer Wiederherstellung, vor dem Einspielen der Dateien. Er übergibt den Namen der Sicherung und ob noch ein Datei-Archiv folgt.
+- Alarme: Neuer Alarm `payment.unexpected_renewal:<abo>` (Warnung), wenn der Zahlungsanbieter eine Verlängerung für ein hier unbekanntes oder gekündigtes Abo abbucht. Bestätigen entwarnt ihn.
+
+### Behoben
+- Wiederherstellung: `backup:restore` und die Wiederherstellung im Admin verloren den Wartungsmodus mit dem Datenbank-Import, weil die Sicherung die Einstellungen mit ihrem eigenen Stand zurückschrieb. Website und Cron liefen dadurch wieder, während die Dateien noch eingespielt wurden. Der Schalter wird jetzt direkt nach dem Import wiederhergestellt. Während des Imports gilt zusätzlich die Update-Sperre (höchstens eine Stunde), sodass Web, Cron und Konsole nicht in die halb importierte Datenbank schreiben.
+- Alarme: Eskalierte ein bereits bestätigter Alarm auf eine höhere Schwere, blieb er bestätigt. Er erschien dann nicht als Admin-Hinweis und ließ sich nicht erneut bestätigen. Die Eskalation hebt die Bestätigung jetzt auf.
+- Zahlungen: Kam die Zahlung eines Abo-Checkouts erst nach dem Storno der Bestellung an, lief das schon angelegte Abo beim Anbieter weiter, und jede weitere Abbuchung wurde still verworfen. Das Anbieter-Abo wird jetzt sofort beendet; der Alarm `payment.after_cancel` nennt Abo-ID und Ergebnis.
+- Merkliste: Geplante Beiträge ließen sich vor ihrem Veröffentlichungsdatum merken und erschienen mit Titel und Link in der Merkliste und ihrer Anzahl.
+- Medien: Editor.js prüfte Uploads gegen die Werkseinstellungen statt gegen die gespeicherten Medien-Einstellungen (Dateitypen, Größe).
+
+### Sicherheit
+- LDAP: Die erste LDAP-Anmeldung übernahm ein lokales Konto mit derselben E-Mail-Adresse auch dann, wenn die Adresse nie bestätigt wurde. War die Registrierung offen und die E-Mail-Bestätigung aus, konnte sich so jemand vorab mit der Adresse eines Mitarbeiters registrieren und das Konto danach mitbenutzen. Übernommen werden jetzt nur aktive Konten mit bestätigter Adresse, ohne privilegierte Rolle und ohne Rolle mit MFA-Zwang. Bei der Übernahme wird das lokale Passwort ersetzt, bestehende Sitzungen enden.
+- Medien: Über die Editor.js-Schnittstelle `/api/media` konnte jedes Mitglied mit einem Editor im Profil beliebige Dateitypen in öffentliche Ordner hochladen und die ganze Bildbibliothek auflisten. Mitglieder dürfen jetzt nur noch Bilder hochladen oder per Adresse laden, nur bei eingeschalteten Mitglieder-Uploads, nach den Mitgliederregeln (Typen, Größe) und in den eigenen Ordner `editorjs/user-<id>`. Datei-Uploads, Beitragsbilder und die Bildliste bleiben Administratoren vorbehalten.
+- Wissensdatenbank: „Verwandte Artikel“ zeigte geplante Beiträge vor ihrem Veröffentlichungsdatum mit Titel, Kategorie und Link öffentlich an.
+
 ## [4.3.0] - 2026-12-14
 
 Schwerpunkt Betrieb: gemeinsame Sperren für Hintergrundaufgaben, eine zentrale Konsole (`cli.php`) und Alarme per Admin-Hinweis, Mail und Webhook. Dazu kommen die aus 4.2 übernommenen Reste: WordPress-Import in Schritten, Korrekturen bei Zahlungen und Rechnungen, Prüfung von Webhook-Zielen, LDAP-Anmeldung im öffentlichen Login und die Neuberechnung der Community-Zähler. Datenbankschema v28 (neue Tabelle `alert_state`); nach dem Tausch der Dateien `php cli.php schema:update --backup` ausführen oder *Admin → Updates* öffnen. Das Paket ist nicht signiert; geprüft wird die SHA-256-Prüfsumme.

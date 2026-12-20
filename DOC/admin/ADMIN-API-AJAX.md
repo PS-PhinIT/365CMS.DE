@@ -24,7 +24,7 @@ Admin screens are classic server-rendered forms (Post/Redirect/Get). Asynchronou
 | `POST /api/v1/admin/graph/test` | Admin + CSRF `admin_mail_api` | Microsoft-Graph-Verbindungstest |
 | `POST /api/upload` | angemeldet + CSRF `media_action` (Feld `csrf_token` oder Header `X-CSRF-Token`) | allgemeiner Datei-Upload (`FileUploadService::handleUploadRequest()`); für Mitglieder mit Speicherkontingent (`CMS_MEMBER_UPLOAD_QUOTA_MB`, Standard 200 MB, [media/MEDIA.md](media/MEDIA.md#upload-prüfung)) |
 | `POST /api/v1/auth/token`, `POST /api/v1/auth/refresh` | angemeldete Session bzw. Refresh-Token, nur mit `JWT_SECRET` | JWT für API-Clients ([../core/API-REFERENCE.md](../core/API-REFERENCE.md)) |
-| `GET\|POST /api/media` | Editor-Token `editorjs_media` | Editor.js-Bild-/Datei-Upload und Medienbibliothek (`EditorJsService::handleMediaApiRequest()`) |
+| `GET\|POST /api/media` | Editor-Token `editorjs_media` | Editor.js-Bild-/Datei-Upload und Medienbibliothek (`EditorJsService::handleMediaApiRequest()`). Seit 4.3.1 (`EditorJsMediaPolicy`): Nicht-Admins (WYSIWYG-Profilfeld im Mitgliederbereich) nur `upload_image`/`fetch_image` bei eingeschalteten Mitglieder-Uploads, mit Typen und Größe der Mitglieder-Uploads, Ablage `uploads/editorjs/user-<id>/`, sowie `fetch_link`; `upload_file`, `upload_featured` und `list_images` nur Admins. Alle Editor.js-Uploads prüfen gegen *Medien → Einstellungen* |
 
 Fehlerantworten sind JSON (`{"error":"…"}`) mit passendem HTTP-Status (401, 403, 404, 413, 422, 429, 500).
 

@@ -42,7 +42,7 @@ final class AlertService
      * Schlüssel ohne eigene Entwarnung (W4.3): Das Bestätigen entwarnt sie, etwa `payment.after_cancel:<bestellung>`,
      * den nur der Admin nach der Erstattung beim Anbieter erledigen kann.
      */
-    public const RESOLVE_ON_ACK = ['payment.after_cancel'];
+    public const RESOLVE_ON_ACK = ['payment.after_cancel', 'payment.unexpected_renewal'];
     public const PLUGIN_SOURCE_PATTERN = '/^plugin:[a-z0-9][a-z0-9_-]{0,32}\z/';
     public const MAX_KEY_LENGTH = 120;
     public const MAX_TITLE_LENGTH = 150;
@@ -543,9 +543,10 @@ final class AlertService
                 $claimed = $newPhase && $rank >= 2;
             }
             if (!$newPhase) {
-                // Offene Phase: die Schwere steigt nur; der Lauf, der sie anhebt, stellt sofort zu.
+                // Offene Phase: die Schwere steigt nur; der Lauf, der sie anhebt, stellt sofort zu. Audit 4.3 ALERT-01: Eine
+                // Eskalation hebt die Bestätigung auf, sonst bliebe der schwerere Alarm ohne Admin-Hinweis und unbestätigbar.
                 $claimed = $this->db->execute(
-                    "UPDATE {$this->table} SET severity = ?, last_sent_at = ?, suppressed_count = 0
+                    "UPDATE {$this->table} SET severity = ?, last_sent_at = ?, suppressed_count = 0, acknowledged_at = NULL, acknowledged_by = NULL
                      WHERE alert_key = ? AND resolved_at IS NULL AND FIELD(severity, 'info', 'warning', 'error', 'critical') < ?",
                     [$alert->severity, $now, $alert->key, $rank + 1]
                 )->rowCount() === 1;
