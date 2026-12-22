@@ -530,13 +530,13 @@ Einstieg: `CMS/cron.php`. Services: `CronRunnerService`, `CronExpressionAdapter`
 
 **English**
 
-`MediaService`, `MediaDeliveryService`, `FileUploadService`, `ImageService`, `ElfinderService`, `ContentMediaPlacementService`. Admin: `CMS/admin/media.php`. Member: `CMS/member/media.php`.
+`MediaService`, `MediaDeliveryService`, `FileUploadService`, `ImageService`, `ContentMediaPlacementService`. Admin: `CMS/admin/media.php`. Member: `CMS/member/media.php`.
 
 Uploads land in `CMS/uploads/`. Executable uploads must stay blocked. Docs: [admin/media/README.md](admin/media/README.md), [admin/media/MEDIA.md](admin/media/MEDIA.md).
 
 **Deutsch**
 
-`MediaService`, `MediaDeliveryService`, `FileUploadService`, `ImageService`, `ElfinderService`, `ContentMediaPlacementService`. Admin: `CMS/admin/media.php`. Member: `CMS/member/media.php`.
+`MediaService`, `MediaDeliveryService`, `FileUploadService`, `ImageService`, `ContentMediaPlacementService`. Admin: `CMS/admin/media.php`. Member: `CMS/member/media.php`.
 
 Uploads landen in `CMS/uploads/`. Ausführbare Uploads müssen blockiert bleiben. Doku: [admin/media/README.md](admin/media/README.md), [admin/media/MEDIA.md](admin/media/MEDIA.md).
 

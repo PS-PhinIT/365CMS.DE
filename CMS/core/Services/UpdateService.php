@@ -1002,6 +1002,7 @@ class UpdateService
      *  - Link-Local      169.254.0.0/16, fe80::/10
      *  - Private (RFC1918) 10.x, 172.16-31.x, 192.168.x
      *  - Unique Local    fc00::/7
+     *  - Site-Local      fec0::/10 (Audit 4.3 REST-08)
      *  - Multicast       224.0.0.0/4, ff00::/8
      *
      * @param  string $ip  V4 oder V6 Adresse

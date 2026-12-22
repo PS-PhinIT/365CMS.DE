@@ -245,7 +245,7 @@ If you configure by hand, replace **every** placeholder.
 | `CMS_HTTPS_REDIRECT_STRATEGY` | default `upstream` |
 | `CMS_HSTS_MODE` | default `https-only` |
 | `CMS_HSTS_MAX_AGE` | default `31536000` |
-| `LDAP_*` | optional LDAP / Active Directory; `LDAP_TIMEOUT` (since 4.2.20, seconds, 1 to 60, default 5) limits connect, StartTLS, bind and search |
+| `LDAP_*` | optional LDAP / Active Directory; `LDAP_TIMEOUT` (since 4.2.20, seconds, 1 to 60, default 5) limits connect, StartTLS, bind and search; `LDAP_LOCKOUT_THRESHOLD` (since 4.3.2, 0 = off, at most 10, default 3) and `LDAP_LOCKOUT_WINDOW` (since 4.3.2, 60 to 7200 seconds, default 1800) set the per-directory-account lock of the company-account login ([admin/users-groups/AUTH-SETTINGS.md](admin/users-groups/AUTH-SETTINGS.md#anmeldung-mit-firmenkonto-seit-430)) |
 | `CMS_TRUSTED_PROXIES` | optional: trusted reverse proxies / CDNs for the client IP (IPs, CIDR ranges or `cloudflare`, `private`, `auto`, `*`, `off`); takes precedence over the admin setting under *Security → Firewall* |
 | `JWT_SECRET`, `JWT_TTL`, `JWT_ISSUER` | API JWT: Bearer login for `/api/*` (`POST /api/v1/auth/token`) is active only with an explicit `JWT_SECRET` of at least 32 characters; `JWT_TTL` default `3600`, `JWT_ISSUER` default `SITE_URL` |
 | `SMTP_*` | mail; empty `SMTP_HOST` falls back to `mail()` |
@@ -292,7 +292,7 @@ Bei manueller Einrichtung **alle** Platzhalter ersetzen.
 | `CMS_HTTPS_REDIRECT_STRATEGY` | Standard `upstream` |
 | `CMS_HSTS_MODE` | Standard `https-only` |
 | `CMS_HSTS_MAX_AGE` | Standard `31536000` |
-| `LDAP_*` | optional LDAP / Active Directory; `LDAP_TIMEOUT` (seit 4.2.20, Sekunden, 1 bis 60, Standard 5) begrenzt Verbindung, StartTLS, Bind und Suche |
+| `LDAP_*` | optional LDAP / Active Directory; `LDAP_TIMEOUT` (seit 4.2.20, Sekunden, 1 bis 60, Standard 5) begrenzt Verbindung, StartTLS, Bind und Suche; `LDAP_LOCKOUT_THRESHOLD` (seit 4.3.2, 0 = aus, höchstens 10, Standard 3) und `LDAP_LOCKOUT_WINDOW` (seit 4.3.2, 60 bis 7200 Sekunden, Standard 1800) steuern die Sperre je Verzeichniskonto der Anmeldung mit Firmenkonto ([admin/users-groups/AUTH-SETTINGS.md](admin/users-groups/AUTH-SETTINGS.md#anmeldung-mit-firmenkonto-seit-430)) |
 | `CMS_TRUSTED_PROXIES` | optional: vertrauenswürdige Reverse-Proxys/CDNs für die Client-IP (IPs, CIDR-Bereiche oder `cloudflare`, `private`, `auto`, `*`, `off`); hat Vorrang vor der Admin-Einstellung unter *Sicherheit → Firewall* |
 | `JWT_SECRET`, `JWT_TTL`, `JWT_ISSUER` | API-JWT: Bearer-Anmeldung für `/api/*` (`POST /api/v1/auth/token`) nur mit ausdrücklich gesetztem `JWT_SECRET` ab 32 Zeichen; `JWT_TTL` Standard `3600`, `JWT_ISSUER` Standard `SITE_URL` |
 | `SMTP_*` | Mail; leerer `SMTP_HOST` fällt auf `mail()` zurück |

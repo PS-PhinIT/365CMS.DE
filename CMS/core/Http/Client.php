@@ -380,7 +380,7 @@ final class Client
 
     /**
      * true, wenn die Adresse nicht öffentlich routbar ist (privat, reserviert, Loopback,
-     * Link-Local, CGNAT, NAT64, IPv4-mapped IPv6 …). Gemeinsamer SSRF-Filter für
+     * Link-Local, Site-Local, CGNAT, NAT64, IPv4-mapped IPv6 …). Gemeinsamer SSRF-Filter für
      * Http\Client, FeedService und UpdateService.
      */
     public static function isNonPublicIp(string $ip): bool
@@ -410,6 +410,11 @@ final class Client
         }
         if ($packed !== false && strlen($packed) === 16) {
             if (ord($packed[0]) === 0xFF) {
+                return true;
+            }
+            // Audit 4.3 REST-08: Site-Local fec0::/10 (RFC 3879 abgekündigt) ist nicht global routbar,
+            // FILTER_FLAG_GLOBAL_RANGE stuft den Bereich aber als öffentlich ein.
+            if (ord($packed[0]) === 0xFE && (ord($packed[1]) & 0xC0) === 0xC0) {
                 return true;
             }
             $embedded = self::embeddedIpv4($packed);

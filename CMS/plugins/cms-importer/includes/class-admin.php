@@ -1195,8 +1195,15 @@ class CMS_Importer_Admin
             return 'Import-Datei wurde blockiert: eingebetteter Script-Code erkannt.';
         }
 
-        if ($extension === 'xml' && stripos($sample, '<!DOCTYPE') !== false) {
-            return 'Import-Datei wurde blockiert: XML-DOCTYPE ist aus Sicherheitsgründen nicht erlaubt.';
+        if ($extension === 'xml') {
+            // Audit 4.3 REST-09: DOCTYPE strukturell im Prolog suchen statt per Textsuche in den ersten 256 KiB. So greift die
+            // Sperre auch hinter langem Prolog, und „<!DOCTYPE“ als Text im Inhalt (CDATA) sperrt nicht mehr fälschlich.
+            // Nicht feststellbar (Prolog nicht wohlgeformt, JSON-Inhalt in .xml): Textsuche wie bisher; der Parser lehnt
+            // kaputtes XML ohnehin mit eigener Meldung ab.
+            $hasDoctype = $this->xml_file_has_doctype($filePath);
+            if ($hasDoctype === true || ($hasDoctype === null && stripos($sample, '<!DOCTYPE') !== false)) {
+                return 'Import-Datei wurde blockiert: XML-DOCTYPE ist aus Sicherheitsgründen nicht erlaubt.';
+            }
         }
 
         if ($extension === 'json') {
@@ -1207,6 +1214,41 @@ class CMS_Importer_Admin
         }
 
         return null;
+    }
+
+    /**
+     * Prüft strukturell, ob eine XML-Datei eine Dokumenttyp-Deklaration enthält (Audit 4.3 REST-09). XMLReader liest nur bis
+     * zum ersten Element, denn eine DOCTYPE darf nur im Prolog davor stehen. Entitäten werden dabei weder geladen noch ersetzt.
+     *
+     * @return bool|null true = DOCTYPE vorhanden, false = keine, null = nicht feststellbar (Prolog nicht lesbar)
+     */
+    private function xml_file_has_doctype(string $filePath): ?bool
+    {
+        if (!class_exists(\XMLReader::class)) {
+            return null;
+        }
+
+        $reader = new \XMLReader();
+        $previous = libxml_use_internal_errors(true);
+        try {
+            if (!$reader->open($filePath, null, LIBXML_NONET)) {
+                return null;
+            }
+            while ($reader->read()) {
+                if ($reader->nodeType === \XMLReader::DOC_TYPE) {
+                    return true;
+                }
+                if ($reader->nodeType === \XMLReader::ELEMENT) {
+                    return false;
+                }
+            }
+
+            return null;
+        } finally {
+            $reader->close();
+            libxml_clear_errors();
+            libxml_use_internal_errors($previous);
+        }
     }
 
     /**

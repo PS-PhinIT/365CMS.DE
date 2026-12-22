@@ -13,7 +13,7 @@ Legally compliant invoices for German VAT law (§ 14 UStG). An invoice is create
 
 | Anlass | Auslöser | Leistungszeitraum |
 |---|---|---|
-| Zahlungseingang einer Erstbestellung | Hook `cms_payment_succeeded(int $orderId, string $provider, array $event)` aus Bereich 5a | ab Zahlungsdatum (`paid_at`), ein Abrechnungszeitraum (`billing_cycle`; einmalig = Leistungsdatum) |
+| Zahlungseingang einer Erstbestellung | Hook `cms_payment_succeeded(int $orderId, string $provider, array $event)` aus Bereich 5a | ab Zahlungsdatum (`paid_at`) bis zum Kalendertag vor dem Folgetermin, ein Abrechnungszeitraum (`billing_cycle`; einmalig = Leistungsdatum) |
 | Abo-Verlängerung | Hook `cms_subscription_renewed(int $subscriptionRowId, int $userId, int $renewalOrderId, int $periodEndTimestamp, bool $testMode)`: eigene bezahlte Zeile in `orders` | Periodenende minus Abrechnungszeitraum bis Periodenende |
 | Manuell (z. B. Rechnungskauf) | *Abos → Rechnungen → Rechnung für Bestellung erstellen* | wie Erstbestellung |
 

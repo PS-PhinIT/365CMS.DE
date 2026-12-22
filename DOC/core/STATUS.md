@@ -17,7 +17,7 @@ Runtime snapshot verified against 4.2.0 on 2026-11-23; 4.2.21 to 4.2.23 (2026-12
 | PHP | ≥ 8.4.1 | `CMS_MIN_PHP_VERSION` in `CMS/config.php` und `CMS\Version::MIN_PHP` (es zählt das Maximum, `Version::minimumPhp()`), `min_php` in `update.json` |
 | Datenbank | MySQL ≥ 5.7 / MariaDB (empfohlen MySQL 8.0+ / MariaDB 10.6+) | Update-Preflight |
 | Standard-Theme | `cms-default` 1.1.1 („Meridian CMS Default“) | `CMS/themes/cms-default/theme.json` |
-| Mitgeliefertes Plugin | `cms-importer` 3.2.0 | `CMS/plugins/cms-importer/cms-importer.php` |
+| Mitgeliefertes Plugin | `cms-importer` 3.2.1 | `CMS/plugins/cms-importer/cms-importer.php` |
 | Änderungshistorie | alle Releases | [../../Changelog.md](../../Changelog.md) |
 
 

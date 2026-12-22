@@ -1851,18 +1851,27 @@ T::run('W2.3: Befehle gegen MariaDB (Suche, Sitemap, Webhooks, Aufbewahrung, Kon
         ('konsole@example.test', '192.0.2.1', 'login', NOW()), ('user:{$id}', '192.0.2.1', 'mfa_verify', NOW()),
         ('uid:1', '192.0.2.1', 'login_account', NOW()), ('admin', '192.0.2.1', 'login', NOW()), ('user:1', '192.0.2.1', 'mfa_verify', NOW()),
         ('konsole', '203.0.113.66', 'login', NOW())");
+    // Audit 4.3 REST-05: Sperre je Verzeichniskonto (Schlüssel wie Auth::ldapLockKey(): DN aus user_meta ldap_dn, eingegebener Name).
+    $ldapKey = static fn (string $kind, string $value): string => 'ldap:' . $kind . ':' . substr(hash('sha256', mb_strtolower(trim($value), 'UTF-8')), 0, 40);
+    $pdo->exec("INSERT INTO cms_user_meta (user_id, meta_key, meta_value) VALUES ({$id}, 'ldap_dn', 'uid=konsole,ou=people,dc=example,dc=test')");
+    $ldapRow = $pdo->prepare("INSERT INTO cms_login_attempts (username, ip_address, action, attempted_at) VALUES (?, '192.0.2.1', 'ldap_account', NOW())");
+    $ldapRow->execute([$ldapKey('dn', 'UID=Konsole,ou=people,dc=example,dc=test')]);
+    $ldapRow->execute([$ldapKey('name', 'konsole')]);
+    $ldapRow->execute([$ldapKey('dn', 'uid=fremd,ou=people,dc=example,dc=test')]);
+    $fremd = 'ldap_account:' . $ldapKey('dn', 'uid=fremd,ou=people,dc=example,dc=test');
     // Audit 4.3 CLI-04: Ohne --ip bleiben die Anmeldeversuche, die in die Sperre je IP zählen (auch die des Angreifers).
     $unlock = $cli('user:unlock', '--user=konsole', '--json');
     $left = static fn (): array => $pdo->query("SELECT CONCAT(action, ':', username) FROM cms_login_attempts WHERE ip_address = '192.0.2.1' ORDER BY id")->fetchAll(PDO::FETCH_COLUMN);
-    T::same([0, 3, 3], [$unlock['code'], $unlock['json']['data']['removed_attempts'] ?? null, $unlock['json']['data']['per_address_attempts_kept'] ?? null], 'user:unlock: Exit 0, drei Einträge des Kontos entfernt, drei IP-Zeilen bleiben', $unlock['stdout'] . $unlock['stderr']);
+    T::same([0, 5, 3], [$unlock['code'], $unlock['json']['data']['removed_attempts'] ?? null, $unlock['json']['data']['per_address_attempts_kept'] ?? null], 'user:unlock: Exit 0, fünf Einträge des Kontos entfernt (auch die Sperre je Verzeichniskonto), drei IP-Zeilen bleiben', $unlock['stdout'] . $unlock['stderr']);
     T::check(str_contains(implode(' ', $unlock['json']['warnings'] ?? []), '--ip=<adresse>'), 'user:unlock: Warnung nennt die verbleibenden IP-Zeilen und --ip', T::export($unlock['json']['warnings'] ?? []));
-    T::same(['login:KONSOLE', 'login:konsole@example.test', 'login_account:uid:1', 'login:admin', 'mfa_verify:user:1'], $left(), 'user:unlock ohne --ip: Sperre je IP bleibt (auch die eines Angreifers)', T::export($left()));
+    T::same(['login:KONSOLE', 'login:konsole@example.test', 'login_account:uid:1', 'login:admin', 'mfa_verify:user:1', $fremd], $left(), 'user:unlock ohne --ip: Sperre je IP bleibt (auch die eines Angreifers)', T::export($left()));
     T::same([2, 'invalid_value'], [($r = $cli('user:unlock', '--user=konsole', '--ip=kein-ip', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], 'user:unlock --ip ohne gültige Adresse: Exit 2');
     $unlockIp = $cli('user:unlock', '--user=konsole', '--ip=192.0.2.1', '--json');
     T::same([0, 2, 1], [$unlockIp['code'], $unlockIp['json']['data']['removed_attempts'] ?? null, $unlockIp['json']['data']['per_address_attempts_kept'] ?? null], 'user:unlock --ip: nur die Zeilen dieser Adresse entfernt', $unlockIp['stdout'] . $unlockIp['stderr']);
-    T::same(['login_account:uid:1', 'login:admin', 'mfa_verify:user:1'], $left(), 'user:unlock: Einträge anderer Konten bleiben', T::export($left()));
+    T::same(['login_account:uid:1', 'login:admin', 'mfa_verify:user:1', $fremd], $left(), 'user:unlock: Einträge anderer Konten bleiben (auch deren Sperre je Verzeichniskonto)', T::export($left()));
     T::same(1, (int) $pdo->query("SELECT COUNT(*) FROM cms_login_attempts WHERE ip_address = '203.0.113.66' AND action = 'login'")->fetchColumn(), 'user:unlock --ip: Zähler der fremden IP bleibt');
     T::check(!str_contains($unlockIp['stdout'], '192.0.2.1'), 'user:unlock: die IP-Adresse erscheint nicht in der Ausgabe');
+    $pdo->exec("DELETE FROM cms_user_meta WHERE user_id = {$id} AND meta_key = 'ldap_dn'");
     T::same([2, 'missing_value'], [($r = $cli('user:unlock', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], 'user:unlock ohne --user: Exit 2');
 
     // user:mfa-reset

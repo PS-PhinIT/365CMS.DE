@@ -27,8 +27,9 @@ final class LoginLockoutService
     public const SCOPES = ['login', 'mfa'];
 
     /**
-     * @param list<string> $scopes `login`: Fehlversuche je Konto; Anmeldeversuche, die in die Sperre je IP zählen, nur
-     *                             mit `$ip` und nur von dieser Adresse. `mfa`: Fehlversuche des zweiten Faktors
+     * @param list<string> $scopes `login`: Fehlversuche je Konto und seit 4.3.2 die Sperre je Verzeichniskonto der
+     *                             Anmeldung mit Firmenkonto; Anmeldeversuche, die in die Sperre je IP zählen, nur mit
+     *                             `$ip` und nur von dieser Adresse. `mfa`: Fehlversuche des zweiten Faktors
      * @param ?string $ip          IP-Adresse (Form wie gespeichert), deren Anmeldeversuche mit diesem Konto ebenfalls
      *                             entfernt werden (seit 4.3.2)
      * @return int entfernte Einträge
@@ -41,6 +42,18 @@ final class LoginLockoutService
             if ($ip !== null && $ip !== '') {
                 $keys[] = ['action' => 'login', 'identifiers' => [$username, $email], 'ip' => $ip];
             }
+            // Audit 4.3 REST-05: Sperre je Verzeichniskonto (DN aus user_meta ldap_dn, dazu eingegebene Namen ohne Eintrag).
+            $ldapKeys = [];
+            foreach ([$username, $email] as $name) {
+                if (trim($name) !== '') {
+                    $ldapKeys[] = Auth::ldapLockKey('name', $name);
+                }
+            }
+            $ldapDn = self::ldapDn($userId);
+            if ($ldapDn !== '') {
+                $ldapKeys[] = Auth::ldapLockKey('dn', $ldapDn);
+            }
+            $keys[] = ['action' => Auth::LDAP_FAILURE_ACTION, 'identifiers' => $ldapKeys, 'ip' => null];
         }
         if (in_array('mfa', $scopes, true)) {
             $keys[] = ['action' => 'mfa_verify', 'identifiers' => ['user:' . $userId], 'ip' => null];
@@ -95,5 +108,15 @@ final class LoginLockoutService
             array_map(Security::normalizeRateLimitIdentifier(...), $identifiers),
             static fn (string $identifier): bool => $identifier !== '' && $identifier !== 'login:'
         )));
+    }
+
+    private static function ldapDn(int $userId): string
+    {
+        $db = Database::instance();
+
+        return trim((string) ($db->get_var(
+            "SELECT meta_value FROM {$db->getPrefix()}user_meta WHERE user_id = ? AND meta_key = 'ldap_dn' LIMIT 1",
+            [$userId]
+        ) ?? ''));
     }
 }

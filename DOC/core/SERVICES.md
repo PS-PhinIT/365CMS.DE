@@ -75,7 +75,6 @@ Container-Aliase: `db`, `logger`, `cache`, `purifier`, `mail`, `settings`, `mail
 | `MediaDeliveryService` | geschützte Auslieferung `/media-file` |
 | `FileUploadService` | allgemeiner Upload-Endpunkt `/api/upload` |
 | `ImageService` | GD-Bildbearbeitung (Skalieren, WebP, Thumbnails) |
-| `ElfinderService` | abgesicherter elFinder-Connector (nur wenn die Bibliothek vorhanden ist) |
 
 ### Benutzer, Mitglieder, Kommunikation
 

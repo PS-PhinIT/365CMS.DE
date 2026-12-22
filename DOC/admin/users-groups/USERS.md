@@ -91,7 +91,8 @@ Für den Notfall, etwa wenn kein Admin-Konto mehr erreichbar ist, gibt es auf de
 - `user:reset-password --user=<id|name|mail>` mit `--password-stdin` (neues Passwort) oder `--send-link` (Link wie
   *Passwort vergessen*). Ist ein rein numerischer Benutzername zugleich die ID eines anderen Kontos, lehnt die Konsole
   `--user=<zahl>` als mehrdeutig ab (seit 4.3.2); dann die E-Mail-Adresse angeben.
-- `user:unlock` hebt eine Anmeldesperre auf (`--ip=<adresse>` gibt zusätzlich die Sperre je IP für diese Adresse frei),
+- `user:unlock` hebt eine Anmeldesperre auf (seit 4.3.2 auch die Sperre der Anmeldung mit Firmenkonto;
+  `--ip=<adresse>` gibt zusätzlich die Sperre je IP für diese Adresse frei),
   `user:mfa-reset --yes` setzt die Zwei-Faktor-Anmeldung zurück und benachrichtigt das Konto per Mail. Verbleibende
   Passkeys meldet der Befehl; `--revoke-passkeys` entfernt sie, `--end-sessions` beendet alle Sitzungen und API-Tokens.
 

@@ -33,3 +33,13 @@ T::run('Audit 4.2.0 AP-03: SSRF-Zieladressen (isNonPublicIp)', static function (
         T::check(!Client::isNonPublicIp($ip), 'erlaubt (öffentliche Adresse, auch eingebettet): ' . $ip);
     }
 });
+
+T::run('Audit 4.3 REST-08: IPv6 Site-Local (fec0::/10) gilt als nicht öffentlich', static function (): void {
+    foreach (['fec0::1', 'FEC0::1', '[fec0::1]', 'fec0:0:0:0:0:0:0:1', 'fed0::1', 'feff:ffff::1'] as $ip) {
+        T::check(Client::isNonPublicIp($ip), 'gesperrt (Site-Local): ' . $ip);
+    }
+    // Grenzen: Nachbarbereiche bleiben gesperrt, öffentliche Adressen bleiben erlaubt.
+    T::check(Client::isNonPublicIp('febf::1'), 'gesperrt (Link-Local): febf::1');
+    T::check(Client::isNonPublicIp('ff02::1'), 'gesperrt (Multicast): ff02::1');
+    T::check(!Client::isNonPublicIp('2606:4700:4700::1111'), 'erlaubt: 2606:4700:4700::1111');
+});

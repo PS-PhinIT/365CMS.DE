@@ -35,6 +35,11 @@ class Auth
     public const TOKEN_VERSION_META_KEY = 'auth_token_version';
     /** login_attempts.action für Fehlversuche je Konto (Folgeaudit OFFEN-25); öffentlich seit 4.3.0 für `LoginLockoutService`. */
     public const ACCOUNT_FAILURE_ACTION = 'login_account';
+    /**
+     * Audit 4.3 REST-05: login_attempts.action für Fehlversuche je Verzeichniskonto (Anmeldung mit Firmenkonto). Die Kennung
+     * ist {@see ldapLockKey()}: der DN, bei unbekanntem Namen der eingegebene Name.
+     */
+    public const LDAP_FAILURE_ACTION = 'ldap_account';
     private const ACCOUNT_FAILURE_WINDOW = 900;
     private const ACCOUNT_FAILURE_FREE_ATTEMPTS = 5;
     private const ACCOUNT_FAILURE_MAX_DELAY = 30;
@@ -422,6 +427,13 @@ class Auth
      * Zähler für Passwort und LDAP, sonst verdoppelte der zweite Weg die erlaubten Versuche), und die Verzögerung je Konto
      * nutzt denselben Schlüssel wie der Passwort-Login. Als Fehlversuch zählen nur unbekannter Name und falsches Passwort;
      * ein nicht erreichbares Verzeichnis sperrt niemanden aus.
+     *
+     * Audit 4.3 REST-05: Dazu kommt eine harte Grenze je Verzeichniskonto, unabhängig von IP, Sitzung und Schreibweise des
+     * Namens (Schlüssel ist der DN). Nach einer Kette von `LDAP_LOCKOUT_THRESHOLD` Fehlversuchen (Standard 3), deren Abstände
+     * und deren letzter höchstens `LDAP_LOCKOUT_WINDOW` Sekunden (Standard 1800) zurückliegen, bindet das CMS dieses Konto
+     * nicht mehr, auch nicht mit richtigem Passwort. So sperrt der CMS-Login das Konto nicht im Verzeichnis (badPwdCount).
+     * Gesperrte Versuche verlängern die Sperre nicht, zählen aber im IP-Limit „login“ wie ein Fehlversuch; ein gelungener
+     * Bind löscht die Kette; `user:unlock` hebt sie auf.
      */
     public function loginViaLdap(string $username, string $password, bool $remember = false): bool|string
     {
@@ -463,13 +475,24 @@ class Auth
                 return $accountDelayMessage;
             }
 
-            $result = $authManager->authenticateViaLdap($username, $password, $remember);
+            $ldapLockKey = null;
+            $lockThreshold = \CMS\Auth\LDAP\LdapAuthProvider::lockoutThreshold();
+            $guard = $lockThreshold > 0
+                ? $this->ldapAccountLockGuard($clientIp, $username, $lockThreshold, \CMS\Auth\LDAP\LdapAuthProvider::lockoutWindow(), $ldapLockKey)
+                : null;
+            $result = $authManager->authenticateViaLdap($username, $password, $remember, $guard);
             if ($result === true || $result === 'MFA_REQUIRED') {
                 $this->clearAccountLoginFailures($accountKey);
             } elseif ($authManager->ldap()->lastFailure() === \CMS\Auth\LDAP\LdapAuthProvider::FAILURE_CREDENTIALS) {
                 $counts = true;
                 $this->recordAccountLoginFailure($accountKey);
+            } elseif ($authManager->ldap()->lastFailure() === \CMS\Auth\LDAP\LdapAuthProvider::FAILURE_LOCKED) {
+                // Audit 4.3 REST-05: Auch ein gesperrter Versuch kostet Dienstkonto-Bind, Suche und Audit-Zeile. Er bleibt im
+                // IP-Limit „login“ stehen, sonst schickte eine IP für einen gesperrten Namen beliebig viele Anfragen an das
+                // Verzeichnis. Die Kette je Verzeichniskonto und die Kontoverzögerung verlängert er nicht.
+                $counts = true;
             }
+            $this->settleLdapAccountLock($ldapLockKey, $clientIp, $authManager->ldap()->lastFailure());
 
             return $result;
         } finally {
@@ -493,6 +516,108 @@ class Auth
         }
 
         return $id !== null && (int) $id > 0 ? 'uid:' . (int) $id : 'login:' . mb_strtolower($loginIdentifier, 'UTF-8');
+    }
+
+    /**
+     * Audit 4.3 REST-05: Kennung der Sperre je Verzeichniskonto in `login_attempts.username` (höchstens 50 Zeichen).
+     * `$kind` ist `dn` (gefundener Eintrag) oder `name` (unbekannter Name); Groß- und Kleinschreibung zählt nicht.
+     */
+    public static function ldapLockKey(string $kind, string $value): string
+    {
+        return 'ldap:' . $kind . ':' . substr(hash('sha256', mb_strtolower(trim($value), 'UTF-8')), 0, 40);
+    }
+
+    /**
+     * Audit 4.3 REST-05: Kettenregel der Sperre je Verzeichniskonto. `$ages` sind die Sekunden seit den jüngsten
+     * Fehlversuchen, der neueste zuerst. Gesperrt ist, wenn die `$threshold` neuesten eine Kette bilden: der neueste höchstens
+     * `$window` Sekunden alt und jeder Abstand zum nächstälteren höchstens `$window`. So zählt das CMS wie ein Verzeichnis,
+     * das seinen Fehlerzähler erst nach `$window` Sekunden ohne Fehlversuch zurücksetzt.
+     *
+     * @param list<int> $ages
+     */
+    public static function ldapFailureChainBlocks(array $ages, int $threshold, int $window): bool
+    {
+        $ages = array_values($ages);
+        if ($threshold < 1 || count($ages) < $threshold || (int) $ages[0] > $window) {
+            return false;
+        }
+        for ($i = 0; $i < $threshold - 1; $i++) {
+            if ((int) $ages[$i + 1] - (int) $ages[$i] > $window) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Audit 4.3 REST-05: Wächter für {@see \CMS\Auth\LDAP\LdapAuthProvider::authenticate()}. Trägt vor der Prüfung einen
+     * Versuch ein (gegen Wettläufe, wie beim IP-Limit) und nimmt ihn bei Sperre zurück. Bei Freigabe steht die Kennung danach
+     * in `$lockKey`, damit {@see settleLdapAccountLock()} den Eintrag je nach Ergebnis behält, löscht oder zurücknimmt.
+     */
+    private function ldapAccountLockGuard(string $clientIp, string $username, int $threshold, int $window, ?string &$lockKey): \Closure
+    {
+        return function (string $dn) use ($clientIp, $username, $threshold, $window, &$lockKey): bool {
+            $key = $dn !== '' ? self::ldapLockKey('dn', $dn) : self::ldapLockKey('name', $username);
+            Security::recordDbRateLimitAttempt($clientIp, self::LDAP_FAILURE_ACTION, $key);
+            if (self::ldapFailureChainBlocks($this->ldapFailureAges($key, $threshold + 1), $threshold + 1, $window)) {
+                Security::releaseDbRateLimitAttempt($clientIp, self::LDAP_FAILURE_ACTION, $key);
+
+                return false;
+            }
+            $lockKey = $key;
+
+            return true;
+        };
+    }
+
+    /**
+     * Audit 4.3 REST-05: Nach dem Bind: Falsches Passwort oder unbekannter Name bleibt als Fehlversuch stehen; ein gelungener
+     * Bind (auch wenn danach Abgleich, Status oder zweiter Faktor scheitern) löscht die Kette, wie das Verzeichnis seinen
+     * Zähler; jeder andere Ausgang (nicht erreichbar) nimmt den eigenen Eintrag zurück.
+     */
+    private function settleLdapAccountLock(?string $lockKey, string $clientIp, string $lastFailure): void
+    {
+        if ($lockKey === null || $lastFailure === \CMS\Auth\LDAP\LdapAuthProvider::FAILURE_CREDENTIALS) {
+            return;
+        }
+        if ($lastFailure !== '') {
+            Security::releaseDbRateLimitAttempt($clientIp, self::LDAP_FAILURE_ACTION, $lockKey);
+
+            return;
+        }
+        try {
+            $db = Database::instance();
+            $db->execute(
+                "DELETE FROM {$db->getPrefix()}login_attempts WHERE username = ? AND action = ?",
+                [$lockKey, self::LDAP_FAILURE_ACTION]
+            );
+        } catch (\Throwable) {
+        }
+    }
+
+    /**
+     * Audit 4.3 REST-05: Sekunden seit den jüngsten Fehlversuchen einer Kennung, der neueste zuerst. Beide Zeiten aus der
+     * Datenbank, ohne Umrechnung zwischen Zeitzonen. Bei Datenbankfehlern leer (keine Sperre, wie countDbIdentifierAttempts()).
+     *
+     * @return list<int>
+     */
+    private function ldapFailureAges(string $key, int $limit): array
+    {
+        try {
+            $db = Database::instance();
+            $rows = $db->get_col(
+                "SELECT GREATEST(0, UNIX_TIMESTAMP() - UNIX_TIMESTAMP(attempted_at)) FROM {$db->getPrefix()}login_attempts
+                  WHERE username = ? AND action = ? ORDER BY attempted_at DESC, id DESC LIMIT " . max(1, $limit),
+                [$key, self::LDAP_FAILURE_ACTION]
+            );
+        } catch (\Throwable $e) {
+            error_log('Auth::ldapFailureAges() Fehler: ' . $e->getMessage());
+
+            return [];
+        }
+
+        return array_map(static fn (mixed $age): int => (int) $age, is_array($rows) ? array_values($rows) : []);
     }
 
     /**

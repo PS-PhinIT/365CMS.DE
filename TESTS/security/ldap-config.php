@@ -140,3 +140,101 @@ T::run('AP-20 / 20.5: LDAP-Test hängt nicht an einem Server, der annimmt und sc
     }
     fclose($silent);
 });
+
+/**
+ * Audit 4.3 REST-04/REST-05: Kindprozess mit einem LdapRecord-Ersatz, der Binds zählt und kein Netz braucht. Ohne PHP-Erweiterung
+ * ldap setzt das Skript die wenigen LDAP_*-Konstanten selbst, die LdapRecord beim Aufbau der Verbindung und der Suche liest.
+ * `$guard` ist PHP-Quelltext für den Wächter von authenticate() (`null` = ohne). Ausgabe je Fall: Ergebnis, Grund
+ * (lastFailure), die gebundenen DNs und die DNs, die der Wächter gesehen hat.
+ */
+$cmsLdapCountingScript = static function (string $guard) use ($cmsLdapChildScript): string {
+    $constants = <<<'PHP'
+        foreach (['LDAP_DEREF_NEVER' => 0, 'LDAP_OPT_PROTOCOL_VERSION' => 17, 'LDAP_OPT_REFERRALS' => 8, 'LDAP_OPT_NETWORK_TIMEOUT' => 20485,
+            'LDAP_OPT_ERROR_STRING' => 50, 'LDAP_OPT_DIAGNOSTIC_MESSAGE' => 50, 'LDAP_OPT_SERVER_CONTROLS' => 18, 'LDAP_ESCAPE_FILTER' => 1,
+            'LDAP_ESCAPE_DN' => 2, 'LDAP_CONTROL_PAGEDRESULTS' => '1.2.840.113556.1.4.319'] as $name => $value) {
+            defined($name) || define($name, $value);
+        }
+        PHP;
+
+    return str_replace('__GUARD__', $guard, $cmsLdapChildScript($constants . "\n" . <<<'PHP'
+        final class CountingLdap extends \LdapRecord\Ldap
+        {
+            public array $binds = [];
+            private array $entries = [];
+            private const PASSWORDS = ['cn=svc,dc=lab,dc=example' => 'lab-ldap-passwort', 'uid=alice,ou=people,dc=lab,dc=example' => 'richtig'];
+            public function connect(string|array $hosts = [], int $port = 389, ?string $protocol = null): bool { $this->connection = true; $this->host = '127.0.0.1'; return true; }
+            public function isConnected(): bool { return true; }
+            public function setOption(int $option, mixed $value): bool { return true; }
+            public function bind(?string $dn = null, ?string $password = null, ?array $controls = null): \LdapRecord\LdapResultResponse
+            {
+                $this->binds[] = (string) $dn;
+                $this->bound = (self::PASSWORDS[$dn] ?? null) === $password;
+                return new \LdapRecord\LdapResultResponse($this->bound ? 0 : 49);
+            }
+            public function search(string $dn, string $filter, array $attributes, bool $onlyAttributes = false, int $size = 0, int $time = 0, int $deref = 0, ?array $controls = null): mixed
+            {
+                $this->entries = str_contains($filter, '=alice)')
+                    ? ['count' => 1, 0 => ['dn' => 'uid=alice,ou=people,dc=lab,dc=example', 'uid' => ['count' => 1, 0 => 'alice'], 'count' => 1]]
+                    : ['count' => 0];
+                return 'ergebnis';
+            }
+            public function parseResult(mixed $result, int &$errorCode = 0, ?string &$dn = null, ?string &$errorMessage = null, ?array &$referrals = null, ?array &$controls = null): \LdapRecord\LdapResultResponse|false { return new \LdapRecord\LdapResultResponse(0); }
+            public function getEntries(mixed $result): array { return $this->entries; }
+            public function freeResult(mixed $result): bool { return true; }
+            public function getLastError(): ?string { return 'Invalid credentials'; }
+            public function errNo(): ?int { return 49; }
+            public function getDetailedError(): ?\LdapRecord\DetailedError { return null; }
+        }
+        $provider = \CMS\Auth\LDAP\LdapAuthProvider::instance();
+        $fake = new CountingLdap();
+        (new ReflectionProperty($provider, 'connection'))->setValue($provider, new \LdapRecord\Connection(\CMS\Auth\LDAP\LdapAuthProvider::connectionConfig(), $fake));
+        $out = [];
+        foreach (['niemand' => ['niemand', 'falsch'], 'alice_falsch' => ['alice', 'falsch'], 'alice_richtig' => ['alice', 'richtig']] as $case => [$user, $password]) {
+            $fake->binds = [];
+            $seen = [];
+            $guard = __GUARD__;
+            $result = $guard === null ? $provider->authenticate($user, $password) : $provider->authenticate($user, $password, $guard);
+            $out[$case] = ['result' => $result === null ? null : 'user', 'reason' => $provider->lastFailure(), 'binds' => $fake->binds, 'seen' => $seen];
+        }
+        echo json_encode($out);
+        PHP));
+};
+
+T::run('Audit 4.3 REST-04: unbekannter Name bindet so oft wie ein falsches Passwort', static function () use ($cmsLdapChild, $cmsLdapCountingScript): void {
+    $run = $cmsLdapChild($cmsLdapCountingScript('null'), ['389', '0', '0'], [], 20.0);
+    if ($run === null) {
+        T::info('proc_open nicht verfügbar: Bind-Zählung übersprungen');
+
+        return;
+    }
+    $data = json_decode($run[0], true);
+    T::check(is_array($data) && isset($data['niemand'], $data['alice_falsch'], $data['alice_richtig']), 'Kindprozess liefert alle drei Fälle', mb_substr($run[0], 0, 300));
+    if (!is_array($data) || !isset($data['niemand'], $data['alice_falsch'], $data['alice_richtig'])) {
+        return;
+    }
+    T::same(count($data['alice_falsch']['binds']), count($data['niemand']['binds']), 'unbekannter Name: gleich viele Binds wie falsches Passwort', T::export($data['niemand']['binds']));
+    T::same('credentials', $data['niemand']['reason'], 'unbekannter Name bleibt Fehlversuch (credentials)');
+    T::same('cn=365cms-timing-dummy,dc=lab,dc=example', $data['niemand']['binds'][1] ?? null, 'Ausgleichs-Bind mit festem DN ohne Eintrag');
+    T::same('cn=svc,dc=lab,dc=example', end($data['niemand']['binds']), 'danach wieder als Dienstkonto gebunden');
+    T::same(null, $data['niemand']['result'], 'unbekannter Name: kein Ergebnis');
+    T::same(['credentials', 'user', ''], [$data['alice_falsch']['reason'], $data['alice_richtig']['result'], $data['alice_richtig']['reason']], 'Gegenprobe: falsches Passwort abgewiesen, richtiges angemeldet');
+});
+
+T::run('Audit 4.3 REST-05: gesperrtes Verzeichniskonto bindet nicht, bekannt und unbekannt gleich', static function () use ($cmsLdapChild, $cmsLdapCountingScript): void {
+    $guard = 'function (string $dn) use (&$seen): bool { $seen[] = $dn; return false; }';
+    $run = $cmsLdapChild($cmsLdapCountingScript($guard), ['389', '0', '0'], [], 20.0);
+    if ($run === null) {
+        T::info('proc_open nicht verfügbar: Bind-Zählung übersprungen');
+
+        return;
+    }
+    $data = json_decode($run[0], true);
+    T::check(is_array($data) && isset($data['niemand'], $data['alice_richtig']), 'Kindprozess liefert die Fälle', mb_substr($run[0], 0, 300));
+    if (!is_array($data) || !isset($data['niemand'], $data['alice_richtig'])) {
+        return;
+    }
+    $service = ['cn=svc,dc=lab,dc=example'];
+    T::same([$service, $service, $service], [$data['niemand']['binds'], $data['alice_falsch']['binds'], $data['alice_richtig']['binds']], 'gesperrt: nur der Dienstkonto-Bind, kein Ausgleichs-Bind und kein Bind mit dem Passwort');
+    T::same(['locked', 'locked'], [$data['niemand']['reason'], $data['alice_richtig']['reason']], 'Grund locked, auch mit richtigem Passwort');
+    T::same([[''], ['uid=alice,ou=people,dc=lab,dc=example']], [$data['niemand']['seen'], $data['alice_richtig']['seen']], 'Wächter genau einmal, mit dem DN (leer bei unbekanntem Namen)');
+});

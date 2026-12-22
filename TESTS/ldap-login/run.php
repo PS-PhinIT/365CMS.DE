@@ -14,8 +14,9 @@
  *   CMS_TEST_DB_HOST=127.0.0.1 CMS_TEST_DB_USER=… CMS_TEST_DB_PASS=… \
  *   CMS_TEST_LDAP_HOST=127.0.0.1 CMS_TEST_LDAP_PORT=3389 php TESTS/ldap-login/run.php [-v]
  *
- * Ohne Datenbank oder ohne PHP-Erweiterung `ldap` überspringt sich die Suite (Hinweis, Exit 0). Ohne `CMS_TEST_LDAP_HOST`
- * laufen nur die Teile ohne Verzeichnisserver. Weitere Variablen (Standard für `osixia/openldap` mit LDAP_DOMAIN=example.test):
+ * Ohne Datenbank überspringt sich die Suite (Hinweis, Exit 0). Ohne PHP-Erweiterung `ldap` läuft nur die Kontoanlage direkt
+ * über `LdapAuthProvider` (Audit 4.3 REST-03, ohne Verzeichnisserver). Ohne `CMS_TEST_LDAP_HOST` laufen nur die Teile ohne
+ * Verzeichnisserver. Weitere Variablen (Standard für `osixia/openldap` mit LDAP_DOMAIN=example.test):
  * `CMS_TEST_LDAP_BASE_DN` (dc=example,dc=test), `CMS_TEST_LDAP_ADMIN_DN` (cn=admin,dc=example,dc=test),
  * `CMS_TEST_LDAP_ADMIN_PASS` (ldapadmin).
  */
@@ -36,6 +37,8 @@ const LDAP_TEST_PASSWORDS = [
     'erin' => 'Erin-Verzeichnis-5',
     'frank' => 'Frank-Verzeichnis-6',
     'gina' => 'Gina-Verzeichnis-7',
+    'hans' => 'Hans-Verzeichnis-8',
+    'lang' => 'Lang-Verzeichnis-9',
 ];
 
 if (($argv[1] ?? '') === '--install') {
@@ -46,8 +49,6 @@ if (($argv[1] ?? '') === '--install') {
 $skip = null;
 if ((string) getenv('CMS_TEST_DB_HOST') === '' || (string) getenv('CMS_TEST_DB_USER') === '' || !extension_loaded('pdo_mysql') || !extension_loaded('curl')) {
     $skip = 'übersprungen: CMS_TEST_DB_HOST/CMS_TEST_DB_USER nicht gesetzt (oder pdo_mysql/curl fehlt)';
-} elseif (!extension_loaded('ldap')) {
-    $skip = 'übersprungen: PHP-Erweiterung ldap fehlt';
 }
 if ($skip !== null) {
     echo '  ' . $skip . PHP_EOL;
@@ -87,6 +88,216 @@ if ($code !== 0) {
     T::finish();
 }
 $pdo = sitePdo($dbName);
+
+// ── Ohne Verzeichnisserver und ohne PHP-Erweiterung ldap: Kontoanlage direkt ────────────────────────────────────
+
+T::run('Audit 4.3 REST-03: Kontoanlage mit vergebenem Namen, zu langer Adresse, Anlegefehler, Erstsynchronisierung', static function () use ($siteDir, $pdo): void {
+    // Ein lokal registriertes Konto trägt zufällig denselben Namen wie der Verzeichniseintrag, aber eine andere Adresse.
+    $hash = password_hash('Lokal-Jdoe-2026!', PASSWORD_BCRYPT);
+    $pdo->prepare("INSERT INTO cms_users (username, email, display_name, password, role, status, created_at, updated_at) VALUES ('jdoe', 'jdoe.privat@example.org', 'Jemand lokal', ?, 'member', 'active', NOW(), NOW())")->execute([$hash]);
+    $localId = (int) $pdo->lastInsertId();
+    $data = providerChild($siteDir, <<<'PHP'
+        $provider = \CMS\Auth\LDAP\LdapAuthProvider::instance();
+        $entry = static fn (string $uid, string $mail, string $cn, string $ou = 'people'): array => ['dn' => 'uid=' . $uid . ',ou=' . $ou . ',dc=example,dc=test', 'uid' => ['count' => 1, 0 => $uid], 'mail' => ['count' => 1, 0 => $mail], 'cn' => ['count' => 1, 0 => $cn], 'count' => 3];
+        $out = ['strict' => str_contains((string) \CMS\Database::instance()->get_var('SELECT @@SESSION.sql_mode'), 'STRICT')];
+        $run = static function (callable $call): array {
+            try {
+                return ['ok' => $call()];
+            } catch (\Throwable $e) {
+                return ['exception' => get_class($e) . ': ' . $e->getMessage()];
+            }
+        };
+        $jdoe = $entry('jdoe', 'jdoe@example.test', 'John Doe');
+        $out['same_name'] = $run(static fn () => $provider->syncLocalUserDetailed($jdoe));
+        $out['same_name_again'] = $run(static fn () => $provider->syncLocalUserDetailed($jdoe));
+        $out['long_mail'] = $run(static fn () => $provider->syncLocalUserDetailed($entry('lang', str_repeat('l', 95) . '@example.test', 'Lang Beispiel')));
+        $out['long_cn'] = $run(static fn () => $provider->syncLocalUserDetailed($entry('kurt', 'kurt@example.test', str_repeat('K', 150))));
+        // Erstsynchronisierung: ein Eintrag scheitert im Abgleich (zu langer Anzeigename für ein verknüpftes Konto), der nächste
+        // wird trotzdem angelegt.
+        $out['directory'] = $run(static fn () => (new \ReflectionMethod($provider, 'syncDirectoryEntries'))->invoke($provider, [$entry('jdoe', 'jdoe@example.test', str_repeat('J', 150)), $entry('maria', 'maria@example.test', 'Maria Beispiel')]));
+        echo json_encode($out, JSON_UNESCAPED_UNICODE);
+        PHP);
+    T::check(is_array($data), 'Kindprozess liefert ein Ergebnis', T::export($data));
+    if (!is_array($data)) {
+        return;
+    }
+
+    $created = $data['same_name']['ok'] ?? null;
+    T::same('created', $created['action'] ?? ($data['same_name']['exception'] ?? null), 'lokales Konto mit gleichem Namen: neues Konto statt Datenbankfehler');
+    $user = $pdo->query("SELECT id, username FROM cms_users WHERE email = 'jdoe@example.test'")->fetch(\PDO::FETCH_ASSOC);
+    T::check(is_array($user) && preg_match('/^jdoe-[0-9a-f]{4}$/', (string) $user['username']) === 1, 'neues Konto mit freiem Namen jdoe-xxxx', T::export($user));
+    T::same(['jdoe', 'jdoe.privat@example.org', 'Jemand lokal', $hash], array_values($pdo->query("SELECT username, email, display_name, password FROM cms_users WHERE id = " . $localId)->fetch(\PDO::FETCH_ASSOC)), 'lokales Konto jdoe unverändert');
+    T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM cms_user_meta WHERE meta_key = 'ldap_dn' AND user_id = " . $localId)->fetchColumn(), 'lokales Konto jdoe nicht mit dem Verzeichnis verknüpft');
+    T::same(['updated', (int) ($user['id'] ?? 0)], [$data['same_name_again']['ok']['action'] ?? null, (int) ($data['same_name_again']['ok']['user_id'] ?? 0)], 'zweiter Abgleich: dasselbe Konto über den DN, kein drittes');
+
+    T::same(['error', 'Die E-Mail-Adresse des LDAP-Eintrags ist zu lang für ein lokales Konto.'], [$data['long_mail']['ok']['action'] ?? ($data['long_mail']['exception'] ?? null), $data['long_mail']['ok']['message'] ?? null], 'E-Mail-Adresse über 100 Zeichen: Fehler statt Datenbankfehler oder gekürzter Adresse');
+    T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM cms_users WHERE email LIKE 'lll%'")->fetchColumn(), 'kein Konto mit (gekürzter) langer Adresse');
+
+    if (($data['strict'] ?? false) === true) {
+        T::same(['error', 'Lokaler Benutzer konnte nicht angelegt werden.'], [$data['long_cn']['ok']['action'] ?? ($data['long_cn']['exception'] ?? null), $data['long_cn']['ok']['message'] ?? null], 'Anlegen scheitert in der Datenbank (Anzeigename zu lang): Fehler statt Ausnahme');
+        T::same(['created' => 1, 'updated' => 0, 'skipped' => 0, 'errors' => 1], $data['directory']['ok'] ?? ($data['directory']['exception'] ?? null), 'Erstsynchronisierung: fehlerhafter Eintrag zählt als Fehler, der Lauf geht weiter');
+        T::same(1, (int) $pdo->query("SELECT COUNT(*) FROM cms_users WHERE email = 'maria@example.test'")->fetchColumn(), 'Eintrag nach dem Fehler angelegt');
+    } else {
+        T::info('Datenbank ohne Strict-Modus: Anlegefehler über zu langen Anzeigenamen nicht nachstellbar');
+    }
+    $pdo->exec("DELETE FROM cms_users WHERE email IN ('jdoe@example.test', 'maria@example.test', 'kurt@example.test') OR id = " . $localId);
+    $pdo->exec('DELETE FROM cms_user_meta WHERE user_id NOT IN (SELECT id FROM cms_users)');
+});
+
+T::run('Audit 4.3 REST-05: Sperre je Verzeichniskonto in der Datenbank (Wächter und Auswertung, ohne Verzeichnisserver)', static function () use ($siteDir, $pdo): void {
+    $pdo->exec('DELETE FROM cms_login_attempts');
+    $data = providerChild($siteDir, <<<'PHP'
+        $auth = (new \ReflectionClass(\CMS\Auth::class))->newInstanceWithoutConstructor();
+        $guardMethod = new \ReflectionMethod($auth, 'ldapAccountLockGuard');
+        $settle = new \ReflectionMethod($auth, 'settleLdapAccountLock');
+        $db = \CMS\Database::instance();
+        $dn = 'uid=erin,ou=people,dc=example,dc=test';
+        $dnKey = \CMS\Auth::ldapLockKey('dn', $dn);
+        $rows = static fn (string $key): int => (int) $db->get_var("SELECT COUNT(*) FROM {$db->getPrefix()}login_attempts WHERE action = 'ldap_account' AND username = ?", [$key]);
+        // Ein Versuch: Wächter mit DN (leer = unbekannter Name), danach Auswertung mit dem Grund des Binds.
+        $attempt = static function (string $seenDn, string $lastFailure) use ($auth, $guardMethod, $settle): array {
+            $lockKey = null;
+            $args = ['192.0.2.10', 'Erin', 3, 1800, &$lockKey];
+            $guard = $guardMethod->invokeArgs($auth, $args);
+            $allowed = $guard($seenDn);
+            if ($allowed) {
+                $settle->invoke($auth, $lockKey, '192.0.2.10', $lastFailure);
+            }
+            return ['allowed' => $allowed, 'key' => $lockKey];
+        };
+        $out = [];
+        foreach ([1, 2, 3] as $i) {
+            $out['fail' . $i] = $attempt($dn, 'credentials');
+        }
+        $out['rows_after_three'] = $rows($dnKey);
+        $out['fourth'] = $attempt(strtoupper($dn), '');
+        $out['rows_after_fourth'] = $rows($dnKey);
+        $out['unknown_unavailable'] = $attempt('', 'unavailable');
+        $out['rows_name_after_unavailable'] = $rows(\CMS\Auth::ldapLockKey('name', 'erin'));
+        $ids = $db->get_col("SELECT id FROM {$db->getPrefix()}login_attempts WHERE action = 'ldap_account' AND username = ? ORDER BY id", [$dnKey]);
+        foreach ([50, 25, 0] as $i => $minutes) {
+            $db->execute("UPDATE {$db->getPrefix()}login_attempts SET attempted_at = NOW() - INTERVAL {$minutes} MINUTE WHERE id = ?", [(int) ($ids[$i] ?? 0)]);
+        }
+        $out['chain'] = $attempt($dn, '');
+        $db->execute("UPDATE {$db->getPrefix()}login_attempts SET attempted_at = attempted_at - INTERVAL 31 MINUTE WHERE action = 'ldap_account'");
+        $out['after_window'] = $attempt($dn, '');
+        $out['rows_after_success'] = $rows($dnKey);
+        echo json_encode($out);
+        PHP);
+    T::check(is_array($data), 'Kindprozess liefert ein Ergebnis', T::export($data));
+    if (!is_array($data)) {
+        return;
+    }
+    T::same([true, true, true, 3], [$data['fail1']['allowed'] ?? null, $data['fail2']['allowed'] ?? null, $data['fail3']['allowed'] ?? null, $data['rows_after_three'] ?? null], 'drei Fehlversuche: Bind erlaubt, jeder bleibt als Eintrag stehen');
+    T::same([false, null, 3], [$data['fourth']['allowed'] ?? null, (array_key_exists('key', $data['fourth'] ?? []) ? $data['fourth']['key'] : 'fehlt'), $data['rows_after_fourth'] ?? null], 'vierter Versuch (DN in anderer Schreibweise): gesperrt, eigener Eintrag zurückgenommen');
+    T::same([true, 0], [$data['unknown_unavailable']['allowed'] ?? null, $data['rows_name_after_unavailable'] ?? null], 'unbekannter Name: eigener Zähler; „nicht erreichbar“ nimmt den Eintrag zurück');
+    T::same(false, $data['chain']['allowed'] ?? null, 'Kette mit Abständen von 25 Minuten: weiter gesperrt');
+    T::same([true, 0], [$data['after_window']['allowed'] ?? null, $data['rows_after_success'] ?? null], '31 Minuten nach dem letzten Fehlversuch frei; gelungener Bind löscht die Kette');
+    $pdo->exec('DELETE FROM cms_login_attempts');
+});
+
+T::run('Audit 4.3 REST-05: gesperrte Versuche zählen im IP-Limit „login“, nicht in der Kette je Verzeichniskonto (loginViaLdap)', static function () use ($siteDir, $pdo): void {
+    $pdo->exec('DELETE FROM cms_login_attempts');
+    $pdo->exec("DELETE FROM cms_audit_log WHERE action IN ('ldap_login_failed', 'login_blocked')");
+    // Ganzer Weg über Auth::loginViaLdap() mit Datenbank, ohne Verzeichnisserver: ein LdapRecord-Ersatz zählt die Binds (wie in
+    // TESTS/security/ldap-config.php). Ohne PHP-Erweiterung ldap meldet AuthManager::isLdapEnabled() „nicht eingerichtet“;
+    // der Kindprozess setzt dafür extension_loaded() im Namensraum CMS\Auth und die LDAP-Konstanten, die LdapRecord liest.
+    $data = providerChild($siteDir, <<<'PHP'
+        foreach (['LDAP_DEREF_NEVER' => 0, 'LDAP_OPT_PROTOCOL_VERSION' => 17, 'LDAP_OPT_REFERRALS' => 8, 'LDAP_OPT_NETWORK_TIMEOUT' => 20485,
+            'LDAP_OPT_ERROR_STRING' => 50, 'LDAP_OPT_DIAGNOSTIC_MESSAGE' => 50, 'LDAP_OPT_SERVER_CONTROLS' => 18, 'LDAP_ESCAPE_FILTER' => 1,
+            'LDAP_ESCAPE_DN' => 2, 'LDAP_CONTROL_PAGEDRESULTS' => '1.2.840.113556.1.4.319'] as $name => $value) {
+            defined($name) || define($name, $value);
+        }
+        if (!extension_loaded('ldap')) {
+            eval('namespace CMS\Auth; function extension_loaded(string $name): bool { return $name === "ldap" || \extension_loaded($name); }');
+        }
+        $_SERVER['REMOTE_ADDR'] = '192.0.2.20';
+        final class CountingLdap extends \LdapRecord\Ldap
+        {
+            public array $binds = [];
+            private array $entries = [];
+            private const PASSWORDS = ['cn=svc,dc=lab,dc=example' => 'lab-ldap-passwort', 'uid=alice,ou=people,dc=lab,dc=example' => 'richtig'];
+            public function connect(string|array $hosts = [], int $port = 389, ?string $protocol = null): bool { $this->connection = true; $this->host = '127.0.0.1'; return true; }
+            public function isConnected(): bool { return true; }
+            public function setOption(int $option, mixed $value): bool { return true; }
+            public function bind(?string $dn = null, ?string $password = null, ?array $controls = null): \LdapRecord\LdapResultResponse
+            {
+                $this->binds[] = (string) $dn;
+                $this->bound = (self::PASSWORDS[$dn] ?? null) === $password;
+                return new \LdapRecord\LdapResultResponse($this->bound ? 0 : 49);
+            }
+            public function search(string $dn, string $filter, array $attributes, bool $onlyAttributes = false, int $size = 0, int $time = 0, int $deref = 0, ?array $controls = null): mixed
+            {
+                $this->entries = str_contains($filter, '=alice)')
+                    ? ['count' => 1, 0 => ['dn' => 'uid=alice,ou=people,dc=lab,dc=example', 'uid' => ['count' => 1, 0 => 'alice'], 'count' => 1]]
+                    : ['count' => 0];
+                return 'ergebnis';
+            }
+            public function parseResult(mixed $result, int &$errorCode = 0, ?string &$dn = null, ?string &$errorMessage = null, ?array &$referrals = null, ?array &$controls = null): \LdapRecord\LdapResultResponse|false { return new \LdapRecord\LdapResultResponse(0); }
+            public function getEntries(mixed $result): array { return $this->entries; }
+            public function freeResult(mixed $result): bool { return true; }
+            public function getLastError(): ?string { return 'Invalid credentials'; }
+            public function errNo(): ?int { return 49; }
+            public function getDetailedError(): ?\LdapRecord\DetailedError { return null; }
+        }
+        $provider = \CMS\Auth\LDAP\LdapAuthProvider::instance();
+        $fake = new CountingLdap();
+        (new ReflectionProperty($provider, 'connection'))->setValue($provider, new \LdapRecord\Connection(\CMS\Auth\LDAP\LdapAuthProvider::connectionConfig(), $fake));
+        $db = \CMS\Database::instance();
+        $rows = static fn (): array => array_map('intval', array_values((array) $db->get_row(
+            "SELECT SUM(action = 'login') AS ip, SUM(action = 'ldap_account') AS chain, SUM(action = 'login_account') AS account FROM {$db->getPrefix()}login_attempts"
+        )));
+        $attempt = static function (string $password) use ($fake): array {
+            $fake->binds = [];
+            $result = \CMS\Auth::instance()->loginViaLdap('alice', $password);
+            return ['result' => $result, 'binds' => $fake->binds];
+        };
+        $out = ['enabled' => \CMS\Auth\AuthManager::instance()->isLdapEnabled(), 'invalid' => \CMS\Auth\AuthManager::LDAP_INVALID_MESSAGE, 'locked_message' => \CMS\Auth\AuthManager::LDAP_LOCKED_MESSAGE, 'fail' => [], 'locked' => []];
+        foreach ([1, 2, 3] as $i) {
+            $out['fail'][] = $attempt('falsch-' . $i);
+        }
+        $out['rows_after_fail'] = $rows();
+        foreach ([1, 2, 3, 4] as $i) {
+            $out['locked'][] = $attempt('richtig');
+        }
+        $out['rows_after_locked'] = $rows();
+        $out['audit'] = $db->get_col("SELECT action FROM {$db->getPrefix()}audit_log WHERE action IN ('ldap_login_failed', 'login_blocked') ORDER BY id");
+        echo json_encode($out, JSON_UNESCAPED_UNICODE);
+        PHP, <<<'PHP'
+        define('LDAP_HOST', '127.0.0.1');
+        define('LDAP_PORT', 389);
+        define('LDAP_BASE_DN', 'dc=lab,dc=example');
+        define('LDAP_USERNAME', 'cn=svc,dc=lab,dc=example');
+        define('LDAP_PASSWORD', 'lab-ldap-passwort');
+        define('LDAP_USE_SSL', false);
+        define('LDAP_USE_TLS', false);
+        PHP);
+    T::check(is_array($data) && ($data['enabled'] ?? false) === true, 'Kindprozess liefert ein Ergebnis, LDAP gilt als eingerichtet', mb_substr(is_array($data) ? T::export($data) : (string) $data, 0, 600));
+    if (!is_array($data) || ($data['enabled'] ?? false) !== true) {
+        return;
+    }
+    $service = 'cn=svc,dc=lab,dc=example';
+    $invalid = (string) ($data['invalid'] ?? '');
+    T::same([$invalid, $invalid, $invalid], array_column($data['fail'], 'result'), 'drei falsche Passwörter: abgewiesen');
+    T::same([3, 3, 3], $data['rows_after_fail'] ?? null, 'je drei Einträge im IP-Limit „login“, in der Kette je Verzeichniskonto und in der Kontoverzögerung');
+
+    $locked = (string) ($data['locked_message'] ?? '');
+    $results = array_column($data['locked'], 'result');
+    T::same([$locked, $locked], array_slice($results, 0, 2), 'Versuche 4 und 5 (richtiges Passwort): Sperre je Verzeichniskonto');
+    T::same([[$service], [$service]], array_slice(array_column($data['locked'], 'binds'), 0, 2), 'gesperrt: nur Dienstkonto-Bind, kein Bind mit dem Passwort');
+    T::check(str_starts_with((string) ($results[2] ?? ''), 'Zu viele Login-Versuche') && str_starts_with((string) ($results[3] ?? ''), 'Zu viele Login-Versuche'), 'ab dem sechsten Versuch greift das IP-Limit (Standard 5 Fehlversuche)', T::export($results));
+    T::same([[], []], array_slice(array_column($data['locked'], 'binds'), 2, 2), 'IP-Limit: keine weitere Anfrage an das Verzeichnis');
+    T::same([5, 3, 3], $data['rows_after_locked'] ?? null, 'gesperrte Versuche bleiben im IP-Limit stehen, verlängern weder die Kette je Verzeichniskonto noch die Kontoverzögerung');
+    T::same(['ldap_login_failed', 'ldap_login_failed', 'ldap_login_failed', 'ldap_login_failed', 'ldap_login_failed', 'login_blocked', 'login_blocked'], $data['audit'] ?? null, 'Audit: fünf Zeilen ldap_login_failed, danach nur noch login_blocked');
+    $pdo->exec('DELETE FROM cms_login_attempts');
+});
+
+if (!extension_loaded('ldap')) {
+    $why = 'Anmeldung über HTTP übersprungen: PHP-Erweiterung ldap fehlt';
+    echo '  ' . $why . PHP_EOL;
+    T::info($why);
+    T::finish();
+}
 
 // Ein Server, der Verbindungen annimmt und nie antwortet (Zeitlimit), und ein geschlossener Port (sofortiger Fehler).
 $silent = proc_open([PHP_BINARY, '-r', '$s = stream_socket_server("tcp://127.0.0.1:0"); $n = stream_socket_get_name($s, false); fwrite(STDOUT, substr($n, strrpos($n, ":") + 1) . "\n"); fflush(STDOUT); $c = []; while (true) { $x = @stream_socket_accept($s, 60); if ($x) { $c[] = $x; } }'], [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'a']], $silentPipes);
@@ -170,7 +381,7 @@ if ($ldapHost === '') {
 }
 
 $seeded = seedDirectory($ldapHost, $ldapPort, $baseDn, $adminDn, $adminPass);
-T::check($seeded === true, 'Verzeichnis gefüllt: ' . (is_string($seeded) ? $seeded : 'ou=people mit fünf Personen'));
+T::check($seeded === true, 'Verzeichnis gefüllt: ' . (is_string($seeded) ? $seeded : 'ou=people mit ' . count(LDAP_TEST_PASSWORDS) . ' Personen'));
 if ($seeded !== true) {
     T::finish();
 }
@@ -350,6 +561,78 @@ T::run('Audit 4.3 REST-01: Erstanmeldung übernimmt nur bestätigte lokale Konte
     $resetLimits();
 });
 
+T::run('Audit 4.3 REST-03: Anmeldung mit lokal vergebenem Namen und mit zu langer Adresse', static function () use ($ldap, $pdo, $resetLimits): void {
+    $resetLimits();
+    $hash = password_hash('Lokal-Hans-2026!', PASSWORD_BCRYPT);
+    $pdo->prepare("INSERT INTO cms_users (username, email, display_name, password, role, status, created_at, updated_at) VALUES ('hans', 'hans.privat@example.org', 'Hans lokal', ?, 'member', 'active', NOW(), NOW())")->execute([$hash]);
+    $localId = (int) $pdo->lastInsertId();
+    $first = ldapPost($ldap, jar(), 'hans', LDAP_TEST_PASSWORDS['hans']);
+    T::same('/member', parse_url($first['location'], PHP_URL_PATH), 'lokal vergebener Name: Anmeldung statt HTTP 500 (HTTP ' . $first['status'] . ')');
+    $user = $pdo->query("SELECT id, username FROM cms_users WHERE email = 'hans@example.test'")->fetch(\PDO::FETCH_ASSOC);
+    T::check(is_array($user) && preg_match('/^hans-[0-9a-f]{4}$/', (string) $user['username']) === 1, 'neues Konto mit freiem Namen hans-xxxx', T::export($user));
+    T::same(['hans', 'hans.privat@example.org', 'Hans lokal', $hash], array_values($pdo->query("SELECT username, email, display_name, password FROM cms_users WHERE id = " . $localId)->fetch(\PDO::FETCH_ASSOC)), 'lokales Konto hans unverändert');
+    T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM cms_user_meta WHERE meta_key = 'ldap_dn' AND user_id = " . $localId)->fetchColumn(), 'lokales Konto hans nicht mit dem Verzeichnis verknüpft');
+    $dn = $pdo->query("SELECT meta_value FROM cms_user_meta WHERE meta_key = 'ldap_dn' AND user_id = " . (int) ($user['id'] ?? 0))->fetchColumn();
+    T::same('uid=hans,ou=people,dc=example,dc=test', strtolower((string) $dn), 'DN am neuen Konto');
+    $again = ldapPost($ldap, jar(), 'hans', LDAP_TEST_PASSWORDS['hans']);
+    T::same('/member', parse_url($again['location'], PHP_URL_PATH), 'zweite Anmeldung');
+    T::same(1, (int) $pdo->query("SELECT COUNT(*) FROM cms_users WHERE email = 'hans@example.test'")->fetchColumn(), 'kein zweites Konto');
+
+    $jar = jar();
+    $long = ldapPost($ldap, $jar, 'lang', LDAP_TEST_PASSWORDS['lang']);
+    T::check(str_contains(http($ldap, $long['location'], $jar)['body'], 'keinem Benutzerkonto dieser Website zugeordnet'), 'Adresse über 100 Zeichen: Meldung „nicht zugeordnet“ statt HTTP 500 (HTTP ' . $long['status'] . ')');
+    $audit = $pdo->query("SELECT metadata FROM cms_audit_log WHERE action = 'ldap_login_failed' ORDER BY id DESC LIMIT 1")->fetchColumn();
+    T::check(str_contains((string) $audit, '"reason":"sync"'), 'Audit ldap_login_failed mit Grund sync');
+    T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM cms_users WHERE email LIKE 'lll%'")->fetchColumn(), 'kein Konto mit gekürzter Adresse');
+    T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM cms_login_attempts")->fetchColumn(), 'keiner dieser Fälle zählt als Fehlversuch');
+});
+
+T::run('Audit 4.3 REST-05: harte Grenze je Verzeichniskonto, unabhängig von IP und Schreibweise', static function () use ($ldap, $pdo, $resetLimits): void {
+    $resetLimits();
+    $ldapRows = static fn (): int => (int) $pdo->query("SELECT COUNT(*) FROM cms_login_attempts WHERE action = 'ldap_account'")->fetchColumn();
+    foreach ([['erin', 'falsch-1'], ['erin', 'falsch-2'], ['erin@example.test', 'falsch-3']] as [$name, $password]) {
+        ldapPost($ldap, jar(), $name, $password);
+    }
+    T::same([1, 3], array_map('intval', $pdo->query("SELECT COUNT(DISTINCT username), COUNT(*) FROM cms_login_attempts WHERE action = 'ldap_account'")->fetch(\PDO::FETCH_NUM)), 'drei Fehlversuche unter einer Kennung (DN), auch mit der E-Mail-Adresse');
+    // Andere IP nachbilden: IP-Limit und Kontoverzögerung entfernen, nur die Sperre je Verzeichniskonto bleibt.
+    $pdo->exec("DELETE FROM cms_login_attempts WHERE action <> 'ldap_account'");
+
+    $jar = jar();
+    $locked = ldapPost($ldap, $jar, 'erin', LDAP_TEST_PASSWORDS['erin']);
+    T::check(str_contains(http($ldap, $locked['location'], $jar)['body'], 'vorübergehend gesperrt'), 'vierter Versuch mit richtigem Passwort: gesperrt');
+    T::check(http($ldap, '/member/dashboard', $jar)['status'] !== 200, 'gesperrt: keine Sitzung');
+    T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM cms_users WHERE email = 'erin@example.test'")->fetchColumn(), 'gesperrt: kein Bind, kein lokales Konto');
+    // Audit 4.3 REST-05: Der gesperrte Versuch bleibt im IP-Limit „login“ stehen (eine IP kann so nicht beliebig viele Anfragen
+    // an das Verzeichnis schicken), verlängert die Kette je Verzeichniskonto aber nicht.
+    T::same([3, 1], [$ldapRows(), (int) $pdo->query("SELECT COUNT(*) FROM cms_login_attempts WHERE action = 'login'")->fetchColumn()], 'gesperrter Versuch verlängert die Sperre nicht und zählt im IP-Limit');
+    $audit = $pdo->query("SELECT metadata FROM cms_audit_log WHERE action = 'ldap_login_failed' ORDER BY id DESC LIMIT 1")->fetchColumn();
+    T::check(str_contains((string) $audit, '"reason":"locked"'), 'Audit ldap_login_failed mit Grund locked');
+
+    // Kettenregel: Abstände von 25 Minuten halten die Sperre, obwohl in den letzten 30 Minuten nur zwei Fehlversuche liegen.
+    $ids = $pdo->query("SELECT id FROM cms_login_attempts WHERE action = 'ldap_account' ORDER BY id")->fetchAll(\PDO::FETCH_COLUMN);
+    foreach ([50, 25, 0] as $i => $minutes) {
+        $pdo->exec('UPDATE cms_login_attempts SET attempted_at = NOW() - INTERVAL ' . $minutes . ' MINUTE WHERE id = ' . (int) ($ids[$i] ?? 0));
+    }
+    $jar = jar();
+    $chain = ldapPost($ldap, $jar, 'erin', LDAP_TEST_PASSWORDS['erin']);
+    T::check(str_contains(http($ldap, $chain['location'], $jar)['body'], 'vorübergehend gesperrt'), 'Kette mit Abständen unter 30 Minuten: weiter gesperrt');
+    $pdo->exec("UPDATE cms_login_attempts SET attempted_at = attempted_at - INTERVAL 31 MINUTE WHERE action = 'ldap_account'");
+    $free = ldapPost($ldap, jar(), 'erin', LDAP_TEST_PASSWORDS['erin']);
+    T::same('/member', parse_url($free['location'], PHP_URL_PATH), '31 Minuten nach dem letzten Fehlversuch: angemeldet');
+    T::same(0, $ldapRows(), 'gelungener Bind löscht die Kette');
+
+    // Unbekannter Name: dieselbe Sperre und dieselbe Meldung (keine Kontenaufzählung über die Sperre). Die gesperrten Versuche
+    // oben stehen im IP-Limit; andere IP nachbilden, sonst griffe beim vierten Versuch das IP-Limit statt der Sperre je Konto.
+    $pdo->exec("DELETE FROM cms_login_attempts WHERE action = 'login'");
+    for ($i = 1; $i <= 3; $i++) {
+        ldapPost($ldap, jar(), 'niemand-rest05', 'falsch-' . $i);
+    }
+    $jar = jar();
+    $unknown = ldapPost($ldap, $jar, 'niemand-rest05', 'falsch-4');
+    T::check(str_contains(http($ldap, $unknown['location'], $jar)['body'], 'vorübergehend gesperrt'), 'unbekannter Name: nach drei Fehlversuchen dieselbe Sperrmeldung');
+    $resetLimits();
+});
+
 T::run('Admin: Einstellung „Im öffentlichen Login anzeigen“ speichern', static function () use ($ldap, $pdo, $resetLimits): void {
     $resetLimits();
     $jar = jar();
@@ -377,7 +660,7 @@ T::finish();
 
 // ── Hilfsfunktionen ─────────────────────────────────────────────────────────────────────────────────────────────
 
-/** Verzeichnis füllen: ou=people und fünf Personen (vorher entfernt, damit wiederholte Läufe gleich starten). */
+/** Verzeichnis füllen: ou=people und die Personen aus LDAP_TEST_PASSWORDS (vorher entfernt, damit wiederholte Läufe gleich starten). */
 function seedDirectory(string $host, int $port, string $baseDn, string $adminDn, string $adminPass): bool|string
 {
     $conn = ldap_connect('ldap://' . $host . ':' . $port);
@@ -410,6 +693,9 @@ function seedDirectory(string $host, int $port, string $baseDn, string $adminDn,
         'erin' => ['Erin Beispiel', 'erin@example.test'],
         'frank' => ['Frank Beispiel', 'frank@example.test'],
         'gina' => ['Gina Beispiel', 'gina@example.test'],
+        'hans' => ['Hans Beispiel', 'hans@example.test'],
+        // Audit 4.3 REST-03: Adresse länger als die Spalte email (100 Zeichen).
+        'lang' => ['Lang Beispiel', str_repeat('l', 95) . '@example.test'],
     ];
     foreach ($persons as $uid => [$cn, $mail]) {
         $dn = 'uid=' . $uid . ',' . $people;
@@ -429,6 +715,24 @@ function seedDirectory(string $host, int $port, string $baseDn, string $adminDn,
     ldap_unbind($conn);
 
     return true;
+}
+
+/**
+ * Audit 4.3 REST-03: PHP-Quelltext in einem Kindprozess mit der Konfiguration der Testinstallation ausführen (Datenbank wie
+ * die Website); liefert die JSON-Ausgabe dekodiert, sonst die Rohausgabe. `$prelude` läuft vor `config.php` (etwa
+ * LDAP-Konstanten, die die Konfiguration sonst mit leeren Werten belegt; ohne `$prelude` keine LDAP-Konstanten).
+ */
+function providerChild(string $siteDir, string $body, string $prelude = ''): mixed
+{
+    $file = tempnam(sys_get_temp_dir(), 'cms-ldap-provider-');
+    $minPhp = version_compare(PHP_VERSION, '8.4.1', '<') ? "define('CMS_MIN_PHP_VERSION', PHP_VERSION);\n" : '';
+    file_put_contents($file, "<?php\ndeclare(strict_types=1);\ndefine('ABSPATH', " . var_export($siteDir . '/', true) . ");\n" . $minPhp
+        . $prelude . "\nrequire ABSPATH . 'config.php';\nrequire ABSPATH . 'core/autoload.php';\n" . $body . "\n");
+    $output = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($file) . ' 2>&1');
+    @unlink($file);
+    $data = json_decode($output, true);
+
+    return is_array($data) ? $data : $output;
 }
 
 function adminPdo(): \PDO

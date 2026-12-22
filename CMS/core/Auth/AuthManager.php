@@ -234,19 +234,24 @@ final class AuthManager
     public const LDAP_UNAVAILABLE_MESSAGE = 'Der Anmeldedienst Ihres Unternehmens ist gerade nicht erreichbar. Bitte versuchen Sie es später erneut.';
     public const LDAP_NOT_CONFIGURED_MESSAGE = 'Die Anmeldung mit Firmenkonto ist nicht eingerichtet.';
     public const LDAP_SYNC_FAILED_MESSAGE = 'Ihr Firmenkonto konnte keinem Benutzerkonto dieser Website zugeordnet werden. Bitte wenden Sie sich an die Verwaltung der Website.';
+    /** Audit 4.3 REST-05: Sperre je Verzeichniskonto im CMS (bewusst ohne „Zu viele Login-Versuche“ der Sperre je IP). */
+    public const LDAP_LOCKED_MESSAGE = 'Zu viele fehlgeschlagene Anmeldeversuche mit diesem Firmenkonto. Zum Schutz Ihres Kontos im Unternehmensverzeichnis ist die Anmeldung hier vorübergehend gesperrt. Bitte versuchen Sie es später erneut oder wenden Sie sich an die Verwaltung der Website.';
 
     /**
      * Authentifizierung über LDAP-Server.
      * Bei Erfolg wird der Nutzer in der lokalen DB angelegt/synchronisiert
      * und eine Session gestartet.
      *
-     * Ohne Anmeldesperre: Der öffentliche Login ruft {@see \CMS\Auth::loginViaLdap()} auf, das IP-Limit und
-     * Kontoverzögerung wie beim Passwort-Login vorschaltet. Ob ein Fehlschlag dort zählt, sagt
-     * `ldap()->lastFailure()` (nur {@see LdapAuthProvider::FAILURE_CREDENTIALS}).
+     * Ohne eigene Anmeldesperre: Der öffentliche Login ruft {@see \CMS\Auth::loginViaLdap()} auf, das IP-Limit und
+     * Kontoverzögerung wie beim Passwort-Login vorschaltet und über `$beforeBind` die Sperre je Verzeichniskonto prüft
+     * (Audit 4.3 REST-05, {@see LdapAuthProvider::authenticate()}). Ob ein Fehlschlag dort zählt, sagt
+     * `ldap()->lastFailure()` ({@see LdapAuthProvider::FAILURE_CREDENTIALS}; {@see LdapAuthProvider::FAILURE_LOCKED} nur im
+     * IP-Limit).
      *
+     * @param (\Closure(string): bool)|null $beforeBind
      * @return bool|string true bei Erfolg, 'MFA_REQUIRED' oder Fehlertext sonst
      */
-    public function authenticateViaLdap(string $username, string $password, bool $remember = false): bool|string
+    public function authenticateViaLdap(string $username, string $password, bool $remember = false, ?\Closure $beforeBind = null): bool|string
     {
         if (!$this->isLdapEnabled()) {
             return self::LDAP_NOT_CONFIGURED_MESSAGE;
@@ -254,7 +259,7 @@ final class AuthManager
 
         $ldap = $this->ldap();
 
-        $ldapUser = $ldap->authenticate($username, $password);
+        $ldapUser = $ldap->authenticate($username, $password, $beforeBind);
         if ($ldapUser === null) {
             $reason = $ldap->lastFailure();
             $this->auditLdapFailure($username, $reason !== '' ? $reason : LdapAuthProvider::FAILURE_UNAVAILABLE);
@@ -262,12 +267,22 @@ final class AuthManager
             return match ($reason) {
                 LdapAuthProvider::FAILURE_CREDENTIALS => self::LDAP_INVALID_MESSAGE,
                 LdapAuthProvider::FAILURE_NOT_CONFIGURED => self::LDAP_NOT_CONFIGURED_MESSAGE,
+                LdapAuthProvider::FAILURE_LOCKED => self::LDAP_LOCKED_MESSAGE,
                 default => self::LDAP_UNAVAILABLE_MESSAGE,
             };
         }
 
-        // Lokalen Benutzer anlegen oder synchronisieren
-        $userId = $ldap->syncLocalUser($ldapUser);
+        // Lokalen Benutzer anlegen oder synchronisieren. Audit 4.3 REST-03: Datenbankfehler beim Abgleich (auch im Pfad
+        // „aktualisieren“) enden wie ein gescheiterter Abgleich mit Audit-Grund sync statt mit HTTP 500.
+        try {
+            $userId = $ldap->syncLocalUser($ldapUser);
+        } catch (\Throwable $e) {
+            \CMS\Logger::instance()->withChannel('ldap')->error('LDAP user sync failed unexpectedly.', [
+                'ldap_dn' => (string) ($ldapUser['dn'] ?? ''),
+                'exception' => $e,
+            ]);
+            $userId = null;
+        }
         if ($userId === null) {
             $this->auditLdapFailure($username, 'sync');
             return self::LDAP_SYNC_FAILED_MESSAGE;
