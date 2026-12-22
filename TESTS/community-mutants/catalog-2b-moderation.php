@@ -53,7 +53,7 @@ return [
     'mod-iphash-scope' => [$mod, 'if (in_array((int) $row[\'forum_id\'], $scope[\'forum_ids\'], true)) {', 'if (true) {', $suite, false, 'ipHashes: nur Beiträge im Moderationsbereich', false, []],
     'mod-solution-log-own' => [$mod, '$foreign = $starter !== $actorId;', '$foreign = true;', $suite, false, 'Lösung: Protokoll nur, wenn der Handelnde nicht der Themenstarter ist', false, []],
     'mod-hide-solution-hook' => [$mod, '$hooks[] = [Events::SOLUTION_UNMARKED, $topicId, $postId, $actor];', '', $suite, false, 'Ausblenden der Lösung löst solution_unmarked aus', false, []],
-    'mod-covers-skipped' => [$mod, 'if (!$this->book->covers($topicId, $plan)) {', 'if (false) {', $suite, false, 'Planprüfung unter der Sperre: neuer Autor ⇒ neuer Versuch', false, []],
+    'mod-authors-not-relocked' => [$book, '[...$plan, ...$this->posts->lockPublishedAuthors($topicId)]', '$plan', $suite, false, 'Aktion am ganzen Thema: neuer Autor seit dem Plan wird unter der Themensperre mitgesperrt und gebucht', false, []],
     'mod-plan-forum-unchecked' => [$mod, 'if ((int) $topic[\'forum_id\'] !== $forumId) {', 'if (false) {', $suite, false, 'Planprüfung unter der Sperre: Forumswechsel ⇒ neuer Versuch', false, []],
     'mod-expire-no-touch' => [$mod, '$this->forums->touch($forumIds, $now);', '', $suite, false, 'expire(): version der betroffenen Foren + 1 (Cache der Listen)', false, []],
     'mod-move-plan-unchecked' => [$mod, 'if ((int) $topic[\'forum_id\'] !== $sourceId) {', 'if (false) {', $suite, false, 'Thema verschieben: Forumswechsel zwischen Plan und Sperre ⇒ neuer Versuch', false, []],

@@ -360,6 +360,26 @@ final class PostRepository extends AbstractRepository
         return ['total' => $total, 'users' => $users];
     }
 
+    /**
+     * Autoren veröffentlichter Beiträge eines Themas als sperrende Leseanweisung (`idx_community_posts_topic`), aufsteigend, ohne
+     * Beiträge ohne Autor. Nur unter der Themensperre (`CounterBook::lockAuthors()`): Jeder Pfad sperrt das Thema vor seinen
+     * Beiträgen, die Zeilen sind dann frei. Als sperrende Anweisung legt sie unter REPEATABLE READ keinen Schnappschuss an; die
+     * Mitgliedersperre danach liegt weiter vor der ersten nicht sperrenden Leseanweisung.
+     *
+     * @return list<int>
+     */
+    public function lockPublishedAuthors(int $topicId): array
+    {
+        $ids = array_map(static fn (array $row): int => (int) $row['user_id'], $this->fetchAll(
+            'SELECT DISTINCT user_id FROM ' . $this->table(self::TABLE) . " WHERE topic_id = ? AND status = 'published' AND user_id IS NOT NULL"
+            . self::forUpdate(),
+            [$topicId]
+        ));
+        sort($ids);
+
+        return $ids;
+    }
+
     /** Alle Beiträge eines Themas in ein Forum umhängen (Thema verschieben; `idx_community_posts_topic`). Liefert `rowCount()`. */
     public function setTopicForum(int $topicId, int $forumId): int
     {

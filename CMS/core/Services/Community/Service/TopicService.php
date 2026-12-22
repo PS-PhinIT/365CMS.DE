@@ -484,12 +484,13 @@ final class TopicService
     }
 
     /**
-     * @param list<int> $plan gesperrte Statistikzeilen (`CounterBook::plan()`)
-     * @return array<string, mixed>|null null: das Thema hat das Forum gewechselt oder ein neuer Autor ist hinzugekommen, der Aufrufer beginnt von vorn
+     * @param list<int> $plan Plan der Statistikzeilen (`CounterBook::plan()`); gesperrt werden Plan und Autorenkreis unter der Themensperre
+     * @return array<string, mixed>|null null: das Thema hat das Forum gewechselt, der Aufrufer beginnt von vorn
      */
     private function deleteLocked(int $userId, int $topicId, int $forumId, bool $moderates, int $nowTs, string $now, array $plan): ?array
     {
-        // Sperrreihenfolge: Forum → Thema → Statistik der Mitglieder (aufsteigend), alles vor der ersten nicht sperrenden Leseanweisung.
+        // Sperrreihenfolge: Forum → Thema → veröffentlichte Beiträge (Autorenkreis) → Statistik der Mitglieder (aufsteigend), alles vor
+        // der ersten nicht sperrenden Leseanweisung.
         $forum = $this->forums->lockForUpdate($forumId);
         if ($forum === null) {
             return self::failure('forum_not_found');
@@ -501,10 +502,7 @@ final class TopicService
         if ((int) $topic['forum_id'] !== $forumId) {
             return null;
         }
-        $this->book->lock($plan, $now);
-        if (!$this->book->covers($topicId, $plan)) {
-            return null;
-        }
+        $plan = $this->book->lockAuthors($topicId, $plan, $now);
 
         $decision = $this->decide($userId, 'delete', ['topic_id' => $topicId, 'now' => $nowTs, 'fresh' => true]);
         if (!$decision->allowed) {

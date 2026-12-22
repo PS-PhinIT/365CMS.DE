@@ -106,16 +106,22 @@ final class CounterBook
     }
 
     /**
-     * Unter den Sperren: sind alle Autoren veröffentlichter Beiträge gesperrt? `false` heißt, seit dem Plan hat jemand Neues
-     * veröffentlicht; der Aufrufer beginnt von vorn.
+     * Sperrt die Statistikzeilen einer Aktion am ganzen Thema (Ebene 4) und liefert die gesperrte Menge. Aufruf unter Forums- und
+     * Themensperre, vor der ersten nicht sperrenden Leseanweisung: Der Autorenkreis wird dort mit einer sperrenden Leseanweisung neu
+     * bestimmt (`PostRepository::lockPublishedAuthors()`), mit dem Plan vereinigt und in einem Zug aufsteigend gesperrt. Wer seit dem
+     * Plan im Thema veröffentlicht hat, ist so mitgesperrt, statt den Versuch zu verwerfen; danach kommt niemand mehr hinzu, weil jeder
+     * veröffentlichende Pfad das Thema sperrt. Fehlt einem solchen Autor die Statistikzeile, legt `lockMany()` sie im Ausnahmefall an.
      *
-     * @param list<int> $lockedUserIds
+     * @param list<int> $plan Plan aus `plan()` (Zeilen von `prepare()` angelegt)
+     * @return list<int> gesperrte Mitglieder, aufsteigend: Plan und alle Autoren veröffentlichter Beiträge
      */
-    public function covers(int $topicId, array $lockedUserIds): bool
+    public function lockAuthors(int $topicId, array $plan, string $nowUtc): array
     {
-        $authors = array_keys($this->posts->publishedByAuthor($topicId)['users']);
+        $ids = array_values(array_unique(array_map('intval', [...$plan, ...$this->posts->lockPublishedAuthors($topicId)])));
+        sort($ids);
+        $this->stats->lockMany($ids, $nowUtc);
 
-        return array_diff(array_map('intval', $authors), array_map('intval', $lockedUserIds)) === [];
+        return $ids;
     }
 
     /**
@@ -196,7 +202,7 @@ final class CounterBook
      *
      * @param array<string, mixed> $forum
      * @param array<string, mixed> $topic Zustand nach dem Schreiben (`published`)
-     * @param list<int> $lockedUserIds gesperrte Statistikzeilen (Plan nach `covers()`)
+     * @param list<int> $lockedUserIds gesperrte Statistikzeilen (Ergebnis von `lockAuthors()`)
      * @param array<string, mixed>|null $publishedFirst
      */
     public function topicPublished(array $forum, array $topic, array $lockedUserIds, string $nowUtc, ?array $publishedFirst = null): void

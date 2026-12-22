@@ -11,7 +11,8 @@
  * - `restore()` stellt `previous_status` wieder her (`published`, `hidden`, `pending`) und bucht bei `published` die Zähler als
  *   genaue Umkehrung des Löschens (`CounterBook::topicPublished()`, Semantik S1). Abgelehnte Themen sind nicht wiederherstellbar
  *   (`invalid_state`): die Moderation hat sie bewusst abgelehnt; die Freigabe bleibt ein Moderationsschritt. Sperrfolge wie die
- *   Freigabe: Forum → Thema → erster Beitrag → Statistik der Autoren (aufsteigend). Protokoll `topic.restore` (`from = deleted`).
+ *   Freigabe: Forum → Thema → erster Beitrag → veröffentlichte Beiträge (Autorenkreis) → Statistik der Autoren (aufsteigend).
+ *   Protokoll `topic.restore` (`from = deleted`).
  * - `purge()` löscht Beiträge, Revisionen, Reaktionen, Anhänge (Zeilen, danach Dateien), Meldungen, Abos, Lesemarken, Umfragen,
  *   Benachrichtigungsaufträge, Verweis-Themen und zuletzt das Thema. Je 100 Beiträge eine Transaktion (ein Thema kann Tausende
  *   Beiträge haben); bricht der Lauf ab, bleibt das Thema `deleted` mit den restlichen Beiträgen und der nächste Aufruf setzt
@@ -53,7 +54,7 @@ final class TopicTrashService
     /** Größte Seite von `list()` (wie der Core-Papierkorb). */
     public const PAGE_MAX = 500;
 
-    /** Versuche, wenn sich Forum oder Autorenkreis zwischen Lesen und Sperren ändern. */
+    /** Versuche, wenn das Thema zwischen Lesen und Sperren das Forum wechselt (den Autorenkreis bestimmt `CounterBook::lockAuthors()` unter der Sperre). */
     private const MAX_ATTEMPTS = 3;
 
     private static ?self $instance = null;
@@ -230,7 +231,7 @@ final class TopicTrashService
             return $this->databaseError('trash.restore', $e, ['topic_id' => $topicId]);
         }
         if ($result === null) {
-            return $this->databaseError('trash.restore', new \RuntimeException('Thema wechselte wiederholt Forum oder Autoren.'), ['topic_id' => $topicId]);
+            return $this->databaseError('trash.restore', new \RuntimeException('Thema wechselte wiederholt das Forum.'), ['topic_id' => $topicId]);
         }
         if (!empty($result['success'])) {
             $this->fire(Events::TOPIC_RESTORED, $topicId, $forumId, max(0, $actorId), (string) $result['status']);
@@ -240,8 +241,8 @@ final class TopicTrashService
     }
 
     /**
-     * @param list<int> $plan gesperrte Statistikzeilen (`CounterBook::plan()`)
-     * @return array<string, mixed>|null null: Forum oder Autorenkreis haben sich geändert, der Aufrufer beginnt von vorn
+     * @param list<int> $plan Plan der Statistikzeilen (`CounterBook::plan()`); gesperrt werden Plan und Autorenkreis unter der Themensperre
+     * @return array<string, mixed>|null null: das Thema hat das Forum gewechselt, der Aufrufer beginnt von vorn
      */
     private function restoreLocked(int $topicId, int $forumId, int $actorId, array $plan, string $now): ?array
     {
@@ -258,10 +259,7 @@ final class TopicTrashService
         }
         $firstId = (int) ($topic['first_post_id'] ?? 0);
         $first = $firstId > 0 ? $this->posts->lockForUpdate($firstId) : null;
-        $this->book->lock($plan, $now);
-        if (!$this->book->covers($topicId, $plan)) {
-            return null;
-        }
+        $plan = $this->book->lockAuthors($topicId, $plan, $now);
         $previous = (string) ($topic['previous_status'] ?? '');
         if (self::isRejected($topic, $first)) {
             return self::failure('invalid_state') + ['reason' => 'rejected'];
