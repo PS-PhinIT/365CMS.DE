@@ -76,3 +76,31 @@ T::run('AP-16 / 16.4: OPML-Import lehnt DOCTYPE und Entitäten ab', static funct
     T::check(\CMS\Services\Feed\OpmlService::parse(str_replace(['<rss version="2.0"><channel>', '</channel></rss>'], ['<opml version="2.0"><body>', '</body></opml>'], $cmsXmlLaughs())) === null, 'Entity-Vervielfachung: abgelehnt');
     T::check(is_array(\CMS\Services\Feed\OpmlService::parse('<?xml version="1.0"?><opml version="2.0"><body><outline text="A" xmlUrl="https://example.test/feed"/></body></opml>')), 'gültige OPML-Datei wird gelesen');
 });
+
+T::run('Audit 4.3 REST-09: Importer sperrt DOCTYPE strukturell, auch hinter langem Prolog; „<!DOCTYPE“ im Inhalt bleibt erlaubt', static function (): void {
+    require_once ABSPATH . 'plugins/cms-importer/includes/class-admin.php';
+    $admin = CMS_Importer_Admin::instance();
+    $check = new ReflectionMethod($admin, 'validate_import_payload_file');
+    $validate = static function (string $content) use ($admin, $check): ?string {
+        $file = tempnam(sys_get_temp_dir(), 'cms-wxr-doctype-');
+        file_put_contents($file, $content);
+        try {
+            return $check->invoke($admin, $file, 'xml');
+        } finally {
+            @unlink($file);
+        }
+    };
+    $block = 'Import-Datei wurde blockiert: XML-DOCTYPE ist aus Sicherheitsgründen nicht erlaubt.';
+    $channel = '<channel><title>T</title><link>https://example.test/</link><wp:wxr_version>1.2</wp:wxr_version>%s</channel>';
+    $body = '<rss version="2.0" xmlns:wp="http://wordpress.org/export/1.2/">' . sprintf($channel, '') . '</rss>';
+
+    T::same($block, $validate('<?xml version="1.0"?><!DOCTYPE rss [<!ENTITY x "I">]>' . $body), 'kurze DOCTYPE wird gesperrt');
+    T::same($block, $validate('<?xml version="1.0"?><!--' . str_repeat('A', 300000) . '--><!DOCTYPE rss [<!ENTITY x "I">]>' . $body), 'DOCTYPE hinter 300 KB Kommentar wird gesperrt');
+    T::same($block, $validate('<?xml version="1.0"?>' . str_repeat(' ', 300000) . '<!DOCTYPE rss SYSTEM "x.dtd">' . $body), 'DOCTYPE hinter 300 KB Leerraum wird gesperrt');
+    $cdata = '<rss version="2.0" xmlns:wp="http://wordpress.org/export/1.2/">'
+        . sprintf($channel, '<item><title>Code</title><description><![CDATA[Beispiel: <!DOCTYPE html><html></html>]]></description></item>') . '</rss>';
+    T::same(null, $validate('<?xml version="1.0"?>' . $cdata), '„<!DOCTYPE“ als Text in CDATA ist keine DOCTYPE');
+    T::same(null, $validate('<?xml version="1.0"?>' . $body), 'gültige WXR ohne DOCTYPE geht durch');
+    T::same(null, $validate('{"redirections":[]}'), 'JSON-Inhalt in .xml bleibt erlaubt (Rückfall auf Textsuche)');
+    T::same($block, $validate('xx <!DOCTYPE rss><rss/>'), 'nicht lesbarer Prolog mit DOCTYPE: Rückfall auf Textsuche sperrt wie bisher');
+});

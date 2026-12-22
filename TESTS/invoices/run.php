@@ -410,6 +410,9 @@ T::run('Nummernformat und Nummernkreis (reine Regeln)', static function (): void
     T::same(['start' => '2026-02-28', 'end' => '2026-03-30'], I::servicePeriod('monthly', 0, strtotime('2026-03-31 00:00:00')), 'W4.2: Ende 31.03. minus ein Monat = 28.02. statt 03.03.');
     T::same(['start' => '2026-03-01', 'end' => '2026-04-01'], I::servicePeriod('monthly', 0, strtotime('2026-04-01 00:30:00')), 'W4.2: Rückrechnung in Ortszeit (01.04. 00:30 Berlin ist in UTC noch der 31.03.)');
     T::same(['start' => '2028-02-29', 'end' => '2029-02-27'], I::servicePeriod('yearly', strtotime('2028-02-29 10:00')), 'W4.2: Schalttag jährlich bis vor den 28.02.');
+    T::same(['start' => '2025-03-30', 'end' => '2026-03-29'], I::servicePeriod('yearly', strtotime('2025-03-30 00:30')), 'Audit 4.3 REST-07: Sommerzeitbeginn (29.03.2026, 23-h-Tag) kürzt den Zeitraum nicht um einen Tag');
+    T::same(['start' => '2029-02-26', 'end' => '2029-03-25'], I::servicePeriod('monthly', strtotime('2029-02-26 00:30')), 'Audit 4.3 REST-07: monatlich über den Sommerzeitbeginn (25.03.2029)');
+    T::same(['start' => '2026-09-25', 'end' => '2026-10-24'], I::servicePeriod('monthly', strtotime('2026-09-25 23:30')), 'Audit 4.3 REST-07: Sommerzeitende (25.10.2026, 25-h-Tag) verlängert den Zeitraum nicht um einen Tag');
 });
 
 T::run('Rechnung bei Zahlungseingang: Nummer, PDF, Ablage, Snapshot, Mail, Hook', static function (): void {
