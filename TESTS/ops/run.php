@@ -9,6 +9,8 @@
  * per Quelltextprüfung (das Datenbank-Update prüft die Suite schema-upgrade gegen eine echte Datenbank).
  * W1.3: Preflight (Speicher, Erweiterungen, Profil `status`, Wartungssperre, Sicherung, Paketprüfung) ohne Datenbank.
  * W1.4: Redactor, RunResult, OpsContext. W1.5: Anknüpfungen für Alarme (Cron, Backup, Datenbank-Update).
+ * Audit 4.3 (4.3.2): gemeinsame Maskierung (OPS-02), Protokoll gescheiterter Prüfungen (OPS-08), busy bei laufendem
+ * Core-Update (OPS-11).
  *
  * Aufruf aus dem Repository-Wurzelverzeichnis: php TESTS/ops/run.php [-v]
  */
@@ -526,6 +528,32 @@ T::run('W1.3: Preflight – Profil status, Wartungssperre, Sicherung, Wartungsmo
     T::same([['info', 'maintenance_off'], ['ok', '']], [$pick(Preflight::maintenanceRow(false)), $pick(Preflight::maintenanceRow(true))], 'Wartungsmodus aus: nur info (kein Dauerhinweis)');
 });
 
+T::run('Audit 4.3 OPS-08: gescheiterte Einzelprüfung steht im Log-Kanal preflight', static function (): void {
+    // Die Suite setzt LOG_LEVEL auf emergency; für diesen Block das Mindest-Level des Loggers anheben.
+    $logger = CMS\Logger::instance();
+    $prop = new ReflectionProperty(CMS\Logger::class, 'minLevel');
+    $before = $prop->getValue($logger);
+    $prop->setValue($logger, 'warning');
+    $file = LOG_PATH . 'preflight-' . date('Y-m-d') . '.log';
+    @unlink($file);
+    try {
+        Preflight::run('status');
+        T::check(!is_file($file), 'ohne gescheiterte Prüfung kein Eintrag');
+        $report = Preflight::run('general');
+        $failed = array_values(array_filter($report->checks, static fn (array $r): bool => $r['code'] === 'check_failed'));
+        T::same(['schema'], array_column($failed, 'key'), 'Vorbedingung: Schema-Prüfung scheitert ohne Datenbank');
+        T::same('warning', $failed[0]['status'] ?? null, 'gescheiterte Prüfung bleibt ein Hinweis');
+        T::check(str_contains($failed[0]['instruction'] ?? '', 'Log-Kanal preflight'), 'Hinweis nennt den Kanal');
+        $log = (string) @file_get_contents($file);
+        T::check(str_contains($log, '[WARNING] [preflight]') && str_contains($log, '"check":"schema"') && str_contains($log, '"profile":"general"'), 'Ausnahme protokolliert', $log);
+        T::check(str_contains($log, 'Exception: Error: ') && str_contains($log, 'Database.php:'), 'Klasse und Fundstelle der Ausnahme im Log', $log);
+        T::same(1, substr_count($log, '[preflight]'), 'genau ein Eintrag je gescheiterter Prüfung');
+    } finally {
+        $prop->setValue($logger, $before);
+        @unlink($file);
+    }
+});
+
 T::run('W1.3: Paketprüfung und Einbindung in Admin und UpdateService', static function (): void {
     $verifier = new UpdateSignatureVerifier([]);
     $payload = ['update_available' => true, 'latest_version' => '9.9.9', 'sha256' => str_repeat('a', 64), 'signatures' => []];
@@ -651,6 +679,14 @@ T::run('W1.4: RunResult – Exitcodes, Ausgabe, Übersetzung alter Rückgaben', 
     $blocked = RunResult::fromPreflight(new PreflightReport('backup', [Preflight::diskRow(Preflight::diskRequirement(ABSPATH, 1000)), Preflight::backupRow(0, 1)]));
     T::same(['blocked', 'disk_low', 3], $pick($blocked), 'Vorprüfung blockiert → Exit 3 mit erstem Code');
     T::same(1, count($blocked->warnings), 'Hinweise der Vorprüfung werden Warnungen');
+});
+
+T::run('Audit 4.3 OPS-11: Vorprüfung mit laufendem Core-Update ergibt busy (Exit 75)', static function (): void {
+    $pick = static fn (RunResult $r): array => [$r->status, $r->code, $r->exitCode()];
+    $busy = RunResult::fromPreflight(new PreflightReport('schema', [Preflight::diskRow(Preflight::diskRequirement(ABSPATH, 1000)), Preflight::updateLockRow(time() + 600)]));
+    T::same(['busy', 'update_in_progress', 75], $pick($busy), 'laufendes Core-Update: busy, Exit 75 wie cli.php');
+    T::check(str_contains($busy->message, 'Freier Speicher') && str_contains($busy->message, 'Update-Sperre'), 'alle Sperrgründe bleiben in der Meldung', $busy->message);
+    T::same(['blocked', 'disk_low', 3], $pick(RunResult::fromPreflight(new PreflightReport('schema', [Preflight::diskRow(Preflight::diskRequirement(ABSPATH, 1000)), Preflight::updateLockRow(0)]))), 'ohne Update-Sperre bleibt es bei blocked, Exit 3');
 });
 
 T::run('W1.4: OpsContext und Audit-Metadaten', static function (): void {

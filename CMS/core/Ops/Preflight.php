@@ -5,6 +5,7 @@ namespace CMS\Ops;
 
 use CMS\Database;
 use CMS\DatabaseUpdateRunner;
+use CMS\Logger;
 use CMS\Services\BackupService;
 use CMS\Services\OptionStore;
 use CMS\Services\Security\UpdateSignatureVerifier;
@@ -75,8 +76,9 @@ final class Preflight
                     'signature' => [self::signatureRow(UpdateSignatureVerifier::fromEnvironment())],
                 }];
             } catch (\Throwable $e) {
+                self::logCheckFailure($profile, $check, $e);
                 $rows[] = self::row($check, 'Prüfung ' . $check, 'nicht ermittelbar', '—', 'warning',
-                    'Prüfung fehlgeschlagen; Fehlerprotokoll prüfen.', 'check_failed');
+                    'Prüfung fehlgeschlagen; Fehlerprotokoll prüfen (Log-Kanal preflight).', 'check_failed');
             }
         }
 
@@ -560,5 +562,22 @@ final class Preflight
             'code' => $code,
             'path' => $path,
         ];
+    }
+
+    /**
+     * Gescheiterte Einzelprüfung protokollieren. Audit 4.3 OPS-08: Die Zeile meldet nur „Fehlerprotokoll prüfen“; hier
+     * steht die Ursache (Klasse, Meldung, Fundstelle). Ein Fehler beim Protokollieren ändert das Ergebnis nicht.
+     */
+    private static function logCheckFailure(string $profile, string $check, \Throwable $e): void
+    {
+        try {
+            Logger::instance()->withChannel('preflight')->warning('Vorprüfung: Prüfung {check} im Profil {profile} fehlgeschlagen.', [
+                'profile' => $profile,
+                'check' => $check,
+                'exception' => $e,
+            ]);
+        } catch (\Throwable) {
+            // Die Protokollierung darf das Ergebnis der Vorprüfung nicht verändern.
+        }
     }
 }
