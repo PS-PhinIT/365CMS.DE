@@ -464,7 +464,6 @@ function swapService(): array
     $store = CaptchaStore::memory();
     $service = new CaptchaService($store);
     $property = new \ReflectionProperty(CaptchaService::class, 'instance');
-    $property->setAccessible(true);
     $property->setValue(null, $service);
 
     return [$service, $store];
@@ -553,7 +552,6 @@ T::run('Registrierung: Einstellung, Prüfung vor dem Anlegen des Kontos, Vorlage
     $service = (new \ReflectionClass(\CMS\Services\CmsAuthPageService::class))->newInstanceWithoutConstructor();
     // Ohne Konstruktor (keine Datenbank): nur der Logger wird gebraucht, falls die Seitenliste nicht ladbar ist.
     $logger = new \ReflectionProperty(\CMS\Services\CmsAuthPageService::class, 'logger');
-    $logger->setAccessible(true);
     $logger->setValue($service, \CMS\Logger::instance()->withChannel('test'));
     $defaults = (new \ReflectionMethod($service, 'getDefaultSettings'))->invoke($service);
     T::same('0', $defaults['register_captcha'] ?? null, 'Standard: aus (eigene Themes müssen das Feld erst ausgeben)');

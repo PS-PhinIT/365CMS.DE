@@ -222,11 +222,9 @@ T::run('ComposeController: Captcha vor dem Speichern, Fehlschlag mit neuer Aufga
     // Ablauf an der Methode: der Controller prüft nur, wenn das Gate es verlangt, und nimmt die Felder aus $_POST.
     $reflection = new \ReflectionClass(CaptchaGate::class);
     $property = $reflection->getProperty('instance');
-    $property->setAccessible(true);
     $previous = $property->getValue(null);
     $controller = (new \ReflectionClass(ComposeController::class))->newInstanceWithoutConstructor();
     $method = new \ReflectionMethod(ComposeController::class, 'captchaFailure');
-    $method->setAccessible(true);
     try {
         [$gate] = gate(['captcha_mode' => 'first_post', 'captcha_provider' => 'math'], ['topics' => 0, 'posts' => 0, 'level' => 0]);
         $property->setValue(null, $gate);
