@@ -1651,25 +1651,49 @@ T::run('Audit 4.3 ALERT-03: sofortige Webhook-Zustellung schaltet Empfänger ab,
     T::same(2, $g->service->flushSuppressed(), 'zwei Zusammenfassungen');
     T::same([5.0], $now, 'eine sofortige Zustellung je Lauf');
 
-    // Eine werfende Aufgabe ändert das Ergebnis nicht und bleibt nicht im Puffer.
-    $ran = 0;
-    $h = new AlertFixture(alertDatabase());
-    $h->notice->onDeliver = static function () use (&$ran): void {
-        AlertService::afterDispatch('test.throws', static function () use (&$ran): void {
-            $ran++;
-            throw new RuntimeException('kaputt');
+    // Eine werfende Aufgabe ändert das Ergebnis nicht, bleibt nicht im Puffer und wird protokolliert.
+    // Die Suite läuft mit LOG_LEVEL emergency; für diesen Teil schreibt der Logger ab `error` in einen eigenen Ordner.
+    $logger = CMS\Logger::instance();
+    $logPath = new ReflectionProperty(CMS\Logger::class, 'logPath');
+    $minLevel = new ReflectionProperty(CMS\Logger::class, 'minLevel');
+    $previous = [$logPath->getValue($logger), $minLevel->getValue($logger)];
+    $logDir = sys_get_temp_dir() . '/cms-alerting-log-' . getmypid() . '-' . bin2hex(random_bytes(3)) . '/';
+    mkdir($logDir);
+    $logPath->setValue($logger, $logDir);
+    $minLevel->setValue($logger, 'error');
+    $alertsLog = static fn (): string => (string) @file_get_contents($logDir . 'alerts-' . date('Y-m-d') . '.log');
+    try {
+        $ran = 0;
+        $h = new AlertFixture(alertDatabase());
+        $h->notice->onDeliver = static function () use (&$ran): void {
+            AlertService::afterDispatch('test.throws', static function () use (&$ran): void {
+                $ran++;
+                throw new RuntimeException('kaputt-geheim');
+            });
+        };
+        T::same(AlertOutcome::Delivered, $h->raise('cron.stale', 'error'), 'werfende Aufgabe: weiter Delivered');
+        T::same(1, $ran, 'Aufgabe lief nach dem Alarm');
+        $log = $alertsLog();
+        T::check(str_contains($log, '[ERROR] [alerts] Nachgelagerte Aufgabe test.throws ist gescheitert (RuntimeException).'), 'werfende Aufgabe: Eintrag im Kanal alerts mit Aufgabe und Ausnahmeklasse');
+        T::same(1, substr_count($log, 'Nachgelagerte Aufgabe'), 'genau ein Eintrag');
+        T::check(!str_contains($log, 'kaputt-geheim'), 'Ausnahmemeldung nicht im Log');
+        $h->notice->onDeliver = null;
+        T::same(AlertOutcome::Delivered, $h->raise('cron.failed:daily', 'error'), 'nächster Alarm normal');
+        T::same(1, $ran, 'Puffer leer: Aufgabe nicht noch einmal');
+        T::same(1, substr_count($alertsLog(), 'Nachgelagerte Aufgabe'), 'kein weiterer Eintrag');
+        AlertService::afterDispatch('test.now', static function () use (&$ran): void {
+            $ran += 10;
+            throw new LogicException('kaputt-geheim');
         });
-    };
-    T::same(AlertOutcome::Delivered, $h->raise('cron.stale', 'error'), 'werfende Aufgabe: weiter Delivered');
-    T::same(1, $ran, 'Aufgabe lief nach dem Alarm');
-    $h->notice->onDeliver = null;
-    T::same(AlertOutcome::Delivered, $h->raise('cron.failed:daily', 'error'), 'nächster Alarm normal');
-    T::same(1, $ran, 'Puffer leer: Aufgabe nicht noch einmal');
-    AlertService::afterDispatch('test.now', static function () use (&$ran): void {
-        $ran += 10;
-        throw new RuntimeException('kaputt');
-    });
-    T::same(11, $ran, 'ohne laufenden Alarm: sofort ausgeführt, wirft nicht');
+        T::same(11, $ran, 'ohne laufenden Alarm: sofort ausgeführt, wirft nicht');
+        T::check(str_contains($alertsLog(), 'Nachgelagerte Aufgabe test.now ist gescheitert (LogicException).'), 'ohne laufenden Alarm: ebenfalls protokolliert');
+        T::check(!str_contains($alertsLog(), 'kaputt-geheim'), 'auch dort ohne Ausnahmemeldung');
+    } finally {
+        $logPath->setValue($logger, $previous[0]);
+        $minLevel->setValue($logger, $previous[1]);
+        array_map('unlink', glob($logDir . '*') ?: []);
+        @rmdir($logDir);
+    }
 });
 
 T::run('Sicherheits-Scan über den AlertService', static function (): void {
