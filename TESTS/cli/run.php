@@ -605,14 +605,57 @@ T::run('Audit 4.3 CLI-10: diagnose --output nur außerhalb des CMS-Verzeichnisse
         T::same(022, umask(), 'umask danach wie vorher');
         T::same(['usage', 'invalid_value'], $run($outside . '/d.json'), 'vorhandene Datei wird nicht überschrieben');
         T::same(['error', 'output_unwritable'], $run($outside . '/fehlt/x.json'), 'fehlendes Zielverzeichnis: output_unwritable (Exit 1)');
+
+        // Audit 4.3 CLI-10 (Nacharbeit): Pfad zwischen fopen und Nachprüfung tauschen (Prüfstelle des Befehls). Weder unlink noch
+        // chmod dürfen ein fremdes Ziel treffen; gelöscht wird nur der eigene Inode.
+        $victims = ['im CMS-Verzeichnis' => $cliRoot . '/cache/victim.json', 'außerhalb' => $outside . '/victim.json'];
+        foreach ($victims as $where => $victim) {
+            file_put_contents($victim, 'fremd');
+            chmod($victim, 0644);
+            $target = $outside . '/swap-' . md5($where) . '.json';
+            CMS\Cli\Commands\DiagnoseCommand::useAfterOpenHook(static function (string $file) use ($victim): void {
+                rename($file, $file . '.ours');
+                symlink($victim, $file);
+            });
+            T::same(['error', 'output_unwritable'], $run($target), 'Pfad nach fopen gegen Symlink (Ziel ' . $where . ') getauscht: output_unwritable');
+            clearstatcache();
+            T::check(is_file($victim) && (string) file_get_contents($victim) === 'fremd', 'Symlink-Tausch (' . $where . '): fremde Datei nicht gelöscht, Inhalt unverändert');
+            T::same(0644, fileperms($victim) & 0777, 'Symlink-Tausch (' . $where . '): Rechte der fremden Datei unverändert');
+            T::check(is_link($target) && readlink($target) === $victim, 'Symlink-Tausch (' . $where . '): untergeschobener Link bleibt, sein Ziel wird nicht angefasst');
+            @unlink($target);
+            @unlink($target . '.ours');
+            @unlink($victim);
+        }
+        $target = $outside . '/swap-file.json';
+        CMS\Cli\Commands\DiagnoseCommand::useAfterOpenHook(static function (string $file): void {
+            rename($file, $file . '.ours');
+            file_put_contents($file, 'fremd');
+            chmod($file, 0644);
+        });
+        T::same(['error', 'output_unwritable'], $run($target), 'Pfad nach fopen gegen fremde Datei getauscht: output_unwritable');
+        clearstatcache();
+        T::check((string) file_get_contents($target) === 'fremd' && (fileperms($target) & 0777) === 0644, 'fremde Datei am Pfad bleibt mit Inhalt und Rechten');
+        @unlink($target);
+        @unlink($target . '.ours');
+        $target = $outside . '/widened.json';
+        CMS\Cli\Commands\DiagnoseCommand::useAfterOpenHook(static function (string $file): void {
+            chmod($file, 0640);
+        });
+        T::same(['error', 'output_unwritable'], $run($target), 'eigene Datei mit weiteren Rechten als 0600 (z. B. Default-ACL): output_unwritable');
+        clearstatcache();
+        T::check(!file_exists($target), 'eigene Datei mit weiteren Rechten wird gelöscht');
+        CMS\Cli\Commands\DiagnoseCommand::useAfterOpenHook(null);
+        T::same(['ok', ''], $run($outside . '/after-hook.json'), 'ohne Prüfstelle wieder geschrieben');
     } finally {
+        CMS\Cli\Commands\DiagnoseCommand::useAfterOpenHook(null);
         chdir($cwd);
         umask($previousUmask);
     }
-    // Das Zeitfenster zwischen Anlegen und chmod lässt sich im Prozess nicht beobachten: Reihenfolge im Quelltext.
+    // Die umask um das fopen lässt sich im Prozess nur am Ergebnis (0600) beobachten: Reihenfolge im Quelltext.
     $source = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Cli/Commands/DiagnoseCommand.php');
     $fopen = (int) strpos($source, "@fopen(\$file, 'x')");
-    T::check($fopen > 0 && (int) strpos($source, 'umask(0077)') < $fopen && (int) strpos($source, '@chmod($file, 0600)') > $fopen && (int) strpos($source, '@chmod($file, 0600)') < (int) strpos($source, 'fwrite('), 'umask(0077) vor fopen, chmod 0600 vor fwrite');
+    T::check($fopen > 0 && (int) strpos($source, 'umask(0077)') < $fopen, 'umask(0077) vor fopen');
+    T::check(preg_match('/\bchmod\s*\(/', $source) === 0, 'Audit 4.3 CLI-10: kein chmod über den Pfad');
     T::check((int) strpos($source, '$real = realpath($file);') > $fopen && (int) strpos($source, '$real = realpath($file);') < (int) strpos($source, 'fwrite('), 'Nachprüfung (realpath, Symlink) nach fopen, vor dem Schreiben');
 });
 
@@ -1471,12 +1514,12 @@ T::run('W2.3: Befehle gegen MariaDB (Suche, Sitemap, Webhooks, Aufbewahrung, Kon
     // Audit 4.3 CLI-04: Ohne --ip bleiben die Anmeldeversuche, die in die Sperre je IP zählen (auch die des Angreifers).
     $unlock = $cli('user:unlock', '--user=konsole', '--json');
     $left = static fn (): array => $pdo->query("SELECT CONCAT(action, ':', username) FROM cms_login_attempts WHERE ip_address = '192.0.2.1' ORDER BY id")->fetchAll(PDO::FETCH_COLUMN);
-    T::same([0, 3, 3], [$unlock['code'], $unlock['json']['data']['removed_attempts'] ?? null, $unlock['json']['data']['ip_attempts_kept'] ?? null], 'user:unlock: Exit 0, drei Einträge des Kontos entfernt, drei IP-Zeilen bleiben', $unlock['stdout'] . $unlock['stderr']);
+    T::same([0, 3, 3], [$unlock['code'], $unlock['json']['data']['removed_attempts'] ?? null, $unlock['json']['data']['per_address_attempts_kept'] ?? null], 'user:unlock: Exit 0, drei Einträge des Kontos entfernt, drei IP-Zeilen bleiben', $unlock['stdout'] . $unlock['stderr']);
     T::check(str_contains(implode(' ', $unlock['json']['warnings'] ?? []), '--ip=<adresse>'), 'user:unlock: Warnung nennt die verbleibenden IP-Zeilen und --ip', T::export($unlock['json']['warnings'] ?? []));
     T::same(['login:KONSOLE', 'login:konsole@example.test', 'login_account:uid:1', 'login:admin', 'mfa_verify:user:1'], $left(), 'user:unlock ohne --ip: Sperre je IP bleibt (auch die eines Angreifers)', T::export($left()));
     T::same([2, 'invalid_value'], [($r = $cli('user:unlock', '--user=konsole', '--ip=kein-ip', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], 'user:unlock --ip ohne gültige Adresse: Exit 2');
     $unlockIp = $cli('user:unlock', '--user=konsole', '--ip=192.0.2.1', '--json');
-    T::same([0, 2, 1], [$unlockIp['code'], $unlockIp['json']['data']['removed_attempts'] ?? null, $unlockIp['json']['data']['ip_attempts_kept'] ?? null], 'user:unlock --ip: nur die Zeilen dieser Adresse entfernt', $unlockIp['stdout'] . $unlockIp['stderr']);
+    T::same([0, 2, 1], [$unlockIp['code'], $unlockIp['json']['data']['removed_attempts'] ?? null, $unlockIp['json']['data']['per_address_attempts_kept'] ?? null], 'user:unlock --ip: nur die Zeilen dieser Adresse entfernt', $unlockIp['stdout'] . $unlockIp['stderr']);
     T::same(['login_account:uid:1', 'login:admin', 'mfa_verify:user:1'], $left(), 'user:unlock: Einträge anderer Konten bleiben', T::export($left()));
     T::same(1, (int) $pdo->query("SELECT COUNT(*) FROM cms_login_attempts WHERE ip_address = '203.0.113.66' AND action = 'login'")->fetchColumn(), 'user:unlock --ip: Zähler der fremden IP bleibt');
     T::check(!str_contains($unlockIp['stdout'], '192.0.2.1'), 'user:unlock: die IP-Adresse erscheint nicht in der Ausgabe');

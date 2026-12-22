@@ -19,6 +19,19 @@ if (!defined('ABSPATH')) {
  */
 final class DiagnoseCommand extends AbstractCommand
 {
+    /** Nur für Tests: läuft zwischen fopen und der Nachprüfung (Tausch des Pfads nachstellen). */
+    private static ?\Closure $afterOpen = null;
+
+    /**
+     * Nur für Tests: Rückruf zwischen fopen und Nachprüfung setzen (null = keiner).
+     *
+     * @internal
+     */
+    public static function useAfterOpenHook(?\Closure $hook): void
+    {
+        self::$afterOpen = $hook;
+    }
+
     public function description(): string
     {
         return 'Redigierter Diagnosebericht (JSON)';
@@ -56,7 +69,7 @@ final class DiagnoseCommand extends AbstractCommand
         if (!is_string($json)) {
             return self::unwritable();
         }
-        // Audit 4.3 CLI-10: 0600 ab dem Anlegen (umask nur um das fopen); chmod sofort danach, falls eine Default-ACL greift.
+        // Audit 4.3 CLI-10: 0600 ab dem Anlegen (umask nur um das fopen). fopen 'x' (O_CREAT|O_EXCL) folgt keinem Symlink.
         $previousUmask = umask(0077);
         try {
             $handle = @fopen($file, 'x');
@@ -66,24 +79,31 @@ final class DiagnoseCommand extends AbstractCommand
         if ($handle === false) {
             return self::unwritable();
         }
-        @chmod($file, 0600);
-        // Nachprüfung gegen einen Symlink, der zwischen Prüfung und fopen entstand: die eben angelegte Datei wieder löschen.
+        if (self::$afterOpen !== null) {
+            (self::$afterOpen)($file);
+        }
+        // Audit 4.3 CLI-10 (Nachprüfung): Der Pfad muss noch unsere eben angelegte Datei (dev/ino des Handles) benennen, aufgelöst
+        // außerhalb des CMS-Verzeichnisses liegen und darf keine weiteren Rechte als 0600 tragen (z. B. per Default-ACL). Kein
+        // chmod über den Pfad: Wurde er zwischen fopen und hier gegen einen Symlink oder eine fremde Datei getauscht, träfe es
+        // das fremde Ziel. Gelöscht wird nur unser eigener Inode, ein untergeschobener Link oder eine fremde Datei bleibt.
         $real = realpath($file);
-        if (is_link($file) || $real === false || self::isInsideWebroot($real)) {
+        $stat = fstat($handle);
+        $mode = is_array($stat) ? (int) $stat['mode'] : 0777;
+        if (!self::pathIsHandle($handle, $file, false) || $real === false || !self::pathIsHandle($handle, $real, true)
+            || self::isInsideWebroot($real) || ($mode & 0077) !== 0) {
+            self::unlinkIfOwn($handle, $file);
             fclose($handle);
-            if ($real !== false) {
-                @unlink($real);
-            }
 
             return self::unwritable();
         }
         $written = fwrite($handle, $json . PHP_EOL);
-        fclose($handle);
         if ($written !== strlen($json) + 1) {
-            @unlink($file);
+            self::unlinkIfOwn($handle, $file);
+            fclose($handle);
 
             return self::unwritable();
         }
+        fclose($handle);
 
         return RunResult::ok('Diagnosebericht geschrieben.', ['file' => basename($file), 'bytes' => strlen($json) + 1]);
     }
@@ -91,6 +111,36 @@ final class DiagnoseCommand extends AbstractCommand
     private static function unwritable(): RunResult
     {
         return RunResult::failure(RunResult::ERROR, 'output_unwritable', 'Der Bericht ließ sich nicht schreiben.');
+    }
+
+    /**
+     * Audit 4.3 CLI-10: Benennt der Pfad denselben Inode wie das offene Handle? `$follow = false` prüft den Pfad selbst
+     * (lstat, ein Symlink hat einen eigenen Inode und passt nie), `true` das aufgelöste Ziel (stat).
+     *
+     * @param resource $handle
+     */
+    private static function pathIsHandle($handle, string $path, bool $follow): bool
+    {
+        clearstatcache(true, $path);
+        $own = fstat($handle);
+        $named = $follow ? @stat($path) : @lstat($path);
+        if (!is_array($own) || !is_array($named) || ($own['mode'] & 0170000) !== 0100000) {
+            return false;
+        }
+
+        return $own['dev'] === $named['dev'] && $own['ino'] === $named['ino'];
+    }
+
+    /**
+     * Audit 4.3 CLI-10: Den Pfad nur löschen, wenn er unmittelbar davor noch unsere Datei benennt; unlink folgt keinem Symlink.
+     *
+     * @param resource $handle
+     */
+    private static function unlinkIfOwn($handle, string $file): void
+    {
+        if (self::pathIsHandle($handle, $file, false)) {
+            @unlink($file);
+        }
     }
 
     /** Liegt der aufgelöste Pfad im CMS-Verzeichnis (ABSPATH, aufgelöst) oder ist er es selbst? */

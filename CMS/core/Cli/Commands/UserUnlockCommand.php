@@ -18,7 +18,9 @@ if (!defined('ABSPATH')) {
  * `user:unlock` (4.3.0): Anmelde- und MFA-Sperren eines Kontos aufheben (`LoginLockoutService::clear()`).
  *
  * Seit 4.3.2 (Audit 4.3 CLI-04) bleiben Anmeldeversuche, die in die Sperre je IP zählen, ohne `--ip=<adresse>` stehen
- * (sonst bekäme ein Angreifer gegen das Konto neue Versuche); `data.ip_attempts_kept` und eine Warnung nennen sie.
+ * (sonst bekäme ein Angreifer gegen das Konto neue Versuche); `data.per_address_attempts_kept` und eine Warnung nennen sie.
+ * Audit 4.3 CLI-04 (Nacharbeit): Der Schlüssel enthält keinen Teil, den der Redactor als Personenbezug liest (`ip`, `email` …),
+ * damit der Zählwert ohne Ausnahme im Redactor in Ausgabe und Audit lesbar bleibt.
  */
 final class UserUnlockCommand extends AbstractCommand
 {
@@ -70,7 +72,7 @@ final class UserUnlockCommand extends AbstractCommand
 
         return RunResult::ok(
             $removed > 0 ? 'Anmeldesperre für „' . (string) $user->username . '“ aufgehoben.' : 'Für „' . (string) $user->username . '“ bestand keine Anmeldesperre.',
-            UserLookup::describe($user) + ['removed_attempts' => $removed, 'ip_attempts_kept' => $kept],
+            UserLookup::describe($user) + ['removed_attempts' => $removed, 'per_address_attempts_kept' => $kept],
             $warnings
         );
     }

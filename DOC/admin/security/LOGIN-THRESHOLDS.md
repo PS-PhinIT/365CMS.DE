@@ -31,7 +31,7 @@ TOTP or a user-verified passkey are confined to the MFA setup until they add a f
   (Fehlversuche je Konto, Fehlversuche des zweiten Faktors); Einträge anderer Konten von derselben IP bleiben.
   Anmeldeversuche mit dessen Benutzername oder Adresse, die in die Sperre je IP zählen, entfernt der Befehl seit 4.3.2
   nur mit `--ip=<adresse>` und nur von dieser Adresse, sonst bekäme ein Angreifer gegen das Konto neue Versuche.
-  Verbleibende Zeilen nennt er als Warnung (`data.ip_attempts_kept`); ohne `--ip` endet die Sperre je IP des
+  Verbleibende Zeilen nennt er als Warnung (`data.per_address_attempts_kept`); ohne `--ip` endet die Sperre je IP des
   Kontoinhabers mit der Sperrdauer. Dienst: `CMS\Services\Security\LoginLockoutService`. Der
   Passwort-Login selbst setzt den Zähler des zweiten Faktors weiterhin nicht zurück.
 

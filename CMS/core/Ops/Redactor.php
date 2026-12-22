@@ -27,12 +27,6 @@ final class Redactor
     /** Schlüsselteile (snake_case) mit Personenbezug oder Verbindungsangaben. */
     private const PERSONAL_PARTS = ['email', 'ip', 'iban', 'phone', 'recipient', 'dsn'];
 
-    /**
-     * Zählwerte ohne Personenbezug, deren Schlüssel nur dem Namen nach einen Teil wie `ip` enthält (Audit 4.3 CLI-04:
-     * `user:unlock` meldet `ip_attempts_kept`, die Anzahl verbleibender Anmeldeversuche je IP, keine Adresse).
-     */
-    private const COUNT_KEYS = ['ip_attempts_kept'];
-
     public static function redact(mixed $value, int|string $key = '', int $depth = 0): mixed
     {
         if ($key !== '' && self::isRedactedKey($key)) {
@@ -49,7 +43,7 @@ final class Redactor
 
     public static function isRedactedKey(int|string $key): bool
     {
-        if (is_int($key) || in_array($key, self::COUNT_KEYS, true)) {
+        if (is_int($key)) {
             return false;
         }
         if (Logger::isSensitiveKey($key)) {
