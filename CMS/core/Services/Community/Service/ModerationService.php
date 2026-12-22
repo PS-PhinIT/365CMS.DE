@@ -11,9 +11,11 @@
  *   Nicht sichtbare Ziele ergeben dasselbe wie fehlende; fehlende oder gemischte Beiträge laufen beim Verschieben als Köder-ID durch `can()`.
  * - Ablauf jeder Schreibmethode: Ziel im Autocommit lesen, Plan bilden, Statistikzeilen des Plans anlegen; dann `Transaction::run()` mit
  *   allen Sperren in der Reihenfolge des Musters (Forum → Thema → Beitrag → Statistik, je Ebene aufsteigend), danach erst lesen:
- *   Planprüfung (Abweichung ⇒ `null`, neuer Versuch, höchstens drei) → `can(…, fresh)` mit den gesperrten Zeilen → Zustand und
- *   Idempotenz → Schreiben → `CounterBook` → `reassign*` der Meldungen → Protokoll als letzte Anweisung. Hooks nach dem Commit, nur bei
- *   `changed = true`, Akteur 0 bei Systemaktionen.
+ *   Planprüfung (Orts- oder Lösungswechsel ⇒ `null`, neuer Versuch, höchstens drei) → `can(…, fresh)` mit den gesperrten Zeilen →
+ *   Zustand und Idempotenz → Schreiben → `CounterBook` → `reassign*` der Meldungen → Protokoll als letzte Anweisung. Hooks nach dem
+ *   Commit, nur bei `changed = true`, Akteur 0 bei Systemaktionen. Aktionen am ganzen Thema (Ausblenden, Wiederherstellen,
+ *   Freigeben) verwerfen einen neuen Autor nicht: `CounterBook::lockAuthors()` bestimmt den Autorenkreis unter der Themensperre
+ *   neu und sperrt ihn mit, sodass gleichzeitige Antworten die Aktion nicht mehr in `db_error` treiben.
  * - `changed = false`: der Zustand bestand schon (kein Schreiben, kein Protokoll, kein Hook, Erfolg).
  * - Pflichtgrund (`REASON_REQUIRED`, Einstellung `moderation_reason_required`) vor Uhr und `can()`, ohne Datenbankanweisung.
  * - Lese-APIs geben weder `ip_hash` noch `body_html` noch Rohtext fremder Zitate aus (§1 Nr. 9): die Warteschlange läuft über
@@ -1036,7 +1038,8 @@ final class ModerationService
     private function topicStatusLocked(string $action, ?int $actorId, int $topicId, int $forumId, array $plan, ?string $reason, int $nowTs, array $auto): ?array
     {
         $now = self::utc($nowTs);
-        // Sperrfolge TA: Forum → Thema → [erster Beitrag] → Statistik des Plans (aufsteigend).
+        // Sperrfolge TA: Forum → Thema → [erster Beitrag] → veröffentlichte Beiträge (Autorenkreis) → Statistik von Plan und
+        // Autorenkreis (aufsteigend).
         $locked = $this->lockTopicInForum($forumId, $topicId);
         if (!isset($locked['topic'])) {
             return $locked;
@@ -1050,10 +1053,7 @@ final class ModerationService
             }
         }
         if ($action !== 'topic.reject') {
-            $this->book->lock($plan, $now);
-            if (!$this->book->covers($topicId, $plan)) {
-                return null;
-            }
+            $plan = $this->book->lockAuthors($topicId, $plan, $now);
         }
         if ($actorId !== null) {
             $decision = $this->decide($actorId, $action, ['topic' => $topic, 'forum' => $forum, 'now' => $nowTs, 'fresh' => true]);

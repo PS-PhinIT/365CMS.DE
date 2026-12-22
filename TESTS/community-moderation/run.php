@@ -687,12 +687,12 @@ T::run('Sperren: Reihenfolge je Muster, alle Sperren vor der ersten nicht sperre
     $check('markSolution', static fn () => $w->mod->markSolution($mod, $t, $p[1]), ['forums', 'topics', 'posts', 'user_stats']);
     $check('unmarkSolution', static fn () => $w->mod->unmarkSolution($mod, $t), ['forums', 'topics', 'user_stats']);
     $from = count($w->db->log);
-    $check('approveTopic', static fn () => $w->mod->approveTopic($mod, $pt), ['forums', 'topics', 'posts', 'user_stats']);
+    $check('approveTopic', static fn () => $w->mod->approveTopic($mod, $pt), ['forums', 'topics', 'posts', 'posts', 'user_stats']);
     $inserts = array_values(array_filter(mdTrace($w, $from), static fn (array $st): bool => str_starts_with($st['sql'], 'INSERT IGNORE INTO cms_community_user_stats')));
     T::same([[false], [1, 1, 0]], [array_column($inserts, 'tx'), $w->counts($n)], 'approveTopic: fehlende Statistikzeile des Starters entsteht im Autocommit (CounterBook::prepare), gebucht unter der Sperre');
     $check('rejectTopic', static fn () => $w->mod->rejectTopic($mod, $rt, 'Grund'), ['forums', 'topics', 'posts']);
-    $check('hideTopic', static fn () => $w->mod->hideTopic($mod, $t, 'Grund'), ['forums', 'topics', 'user_stats']);
-    $check('restoreTopic', static fn () => $w->mod->restoreTopic($mod, $t), ['forums', 'topics', 'posts', 'user_stats']);
+    $check('hideTopic', static fn () => $w->mod->hideTopic($mod, $t, 'Grund'), ['forums', 'topics', 'posts', 'user_stats']);
+    $check('restoreTopic', static fn () => $w->mod->restoreTopic($mod, $t), ['forums', 'topics', 'posts', 'posts', 'user_stats']);
     mdSolve($w, $t, $p[1], $s);
     $w->recount();
     $trace = $check('movePosts', static fn () => $w->mod->movePosts($mod, [$p[4], $p[1]], $dst), ['forums', 'forums', 'topics', 'topics', 'posts', 'user_stats']);
@@ -777,7 +777,7 @@ T::run('Sperren: Verschieben schreibt Verweis-Themen erst nach dem Umhängen der
 /** Muster der ersten Forensperre (Beginn jeder Transaktion der Moderation). */
 const MD_FORUM_LOCK = '/^SELECT \* FROM cms_community_forums WHERE id = \? LIMIT 1 FOR UPDATE$/';
 
-T::run('Wiederholung: Forumswechsel, neuer Autor und Lösungswechsel zwischen Plan und Sperre ⇒ zweiter Versuch; dreimal ⇒ db_error', static function (): void {
+T::run('Wiederholung: Forums- und Lösungswechsel zwischen Plan und Sperre ⇒ zweiter Versuch, neuer Autor ⇒ unter der Sperre mitgesperrt; dreimal ⇒ db_error', static function (): void {
     $w = new MdWorld();
     $mod = $w->db->user(['role' => 'moderator']);
     $s = $w->db->user();
@@ -801,7 +801,8 @@ T::run('Wiederholung: Forumswechsel, neuer Autor und Lösungswechsel zwischen Pl
     mdAudit($w, 'Ausblenden nach Forumswechsel');
     T::same([$f2], array_column(array_filter($w->logRows(), static fn (array $r): bool => $r['action'] === 'topic.hide'), 'forum_id'), 'Protokoll mit dem Forum des zweiten Versuchs');
 
-    // Neuer Autor zwischen Plan und Sperre: covers() scheitert, zweiter Versuch mit neuem Plan
+    // Neuer Autor zwischen Plan und Sperre: lockAuthors() liest den Autorenkreis unter der Themensperre neu und sperrt ihn mit;
+    // kein zweiter Versuch (gleichzeitige Antworten treiben das Ausblenden nicht mehr in db_error, race-hide-reply)
     $w->mod->restoreTopic($mod, $t);
     $w->db->beforeExecute[MD_FORUM_LOCK] = static function () use ($w, $t, $n): void {
         $w->db->post(['topic' => $t, 'user' => $n, 'created_at' => mdUtc(900), 'body' => 'Neuer Autor']);
@@ -809,8 +810,10 @@ T::run('Wiederholung: Forumswechsel, neuer Autor und Lösungswechsel zwischen Pl
     };
     $from = count($w->db->log);
     $result = $w->mod->hideTopic($mod, $t, 'Grund');
-    $statsLocks = array_values(array_filter(mdTrace($w, $from), static fn (array $st): bool => $st['kind'] === 'lock' && $st['table'] === 'user_stats'));
-    T::same(['ok', [[$s, $a], [$s, $a, $n]], [0, 0, 0]], [mdOutcome($result), array_column($statsLocks, 'params'), $w->counts($n)], 'neuer Autor: zweiter Versuch sperrt ihn mit und bucht ihn');
+    $trace = mdTrace($w, $from);
+    $statsLocks = array_values(array_filter($trace, static fn (array $st): bool => $st['kind'] === 'lock' && $st['table'] === 'user_stats'));
+    $authorLocks = array_values(array_filter($trace, static fn (array $st): bool => $st['kind'] === 'lock' && $st['table'] === 'posts'));
+    T::same(['ok', [[$f2]], [[$t]], [[$s, $a, $n]], [0, 0, 0]], [mdOutcome($result), mdForumLocks($w, $from), array_column($authorLocks, 'params'), array_column($statsLocks, 'params'), $w->counts($n)], 'neuer Autor: ein Versuch, Autorenkreis unter der Themensperre gelesen, neuer Autor mitgesperrt und gebucht');
     mdAudit($w, 'Ausblenden mit neuem Autor');
     $w->mod->restoreTopic($mod, $t);
 

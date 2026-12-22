@@ -1895,9 +1895,9 @@ T::run('Rechteprüfung: Aktion und Kontext je Dienst; erneut unter den Sperren m
     $w->canLog = [];
     $w->topics->delete($a, $topic);
     T::same(
-        [['delete', ['topic_id' => $topic, 'now' => ccAt(300)], []], ['moderate', ['forum_id' => $forum, 'now' => ccAt(300)], []], ['delete', ['topic_id' => $topic, 'now' => ccAt(300), 'fresh' => true], ['forums', 'topics', 'user_stats']]],
+        [['delete', ['topic_id' => $topic, 'now' => ccAt(300)], []], ['moderate', ['forum_id' => $forum, 'now' => ccAt(300)], []], ['delete', ['topic_id' => $topic, 'now' => ccAt(300), 'fresh' => true], ['forums', 'topics', 'posts', 'user_stats']]],
         array_map(static fn (array $c): array => [$c['action'], $c['context'], $locks($w, $c['queries'])], $calls($w)),
-        'delete (Thema): Kontext topic_id (kein post_id), Moderationsfrage, unter den Sperren Forum, Thema, Mitglied'
+        'delete (Thema): Kontext topic_id (kein post_id), Moderationsfrage, unter den Sperren Forum, Thema, Autorenkreis, Mitglied'
     );
 
     $w->canLog = [];
@@ -1943,7 +1943,7 @@ T::run('Sperrreihenfolge: Forum → Thema → Beitrag → Mitglied bei jeder Sch
     T::same(['forums', 'topics', 'posts', 'user_stats'], $dedupe($w->lockOrder($from)), 'delete (Beitrag): Forum, Thema, Beitrag, Mitglied');
     $from = count($w->db->log);
     $w->topics->delete($a, $topic);
-    T::same(['forums', 'topics', 'user_stats'], $dedupe($w->lockOrder($from)), 'delete (Thema): Forum, Thema, Mitglied');
+    T::same(['forums', 'topics', 'posts', 'user_stats'], $dedupe($w->lockOrder($from)), 'delete (Thema): Forum, Thema, Autorenkreis (Beiträge), Mitglied');
 });
 
 T::run('Uhr: jeder Aufruf liest die Uhr genau einmal (alle Zeiten UTC), Hilfsabfragen gar nicht', static function (): void {
@@ -2979,7 +2979,7 @@ T::run('B2: in jeder Schreibaktion kommen alle Sperren vor der ersten nicht sper
     $check('edit (mit Titel)', static fn () => $w->posts->edit($a, (int) $created['post_id'], 'Themenstart, bearbeitet', 'Neuer Titel im Protokoll'), ['forums', 'topics', 'posts']);
     $w->at(180);
     $check('delete (Beitrag)', static fn () => $w->posts->delete($b, $reply), ['forums', 'topics', 'posts', 'user_stats']);
-    $check('delete (Thema)', static fn () => $w->topics->delete($a, $topic), ['forums', 'topics', 'user_stats']);
+    $check('delete (Thema)', static fn () => $w->topics->delete($a, $topic), ['forums', 'topics', 'posts', 'user_stats']);
 
     // Auch bei einer Dublette unter der Sperre (gleichzeitig abgesendet): erst sperren, dann suchen
     $w2 = new CcWorld();

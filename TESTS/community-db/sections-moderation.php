@@ -10,7 +10,7 @@
  *  race-move-cross      Thema X A → B und Y B → A gleichzeitig, 20 Runden: kein `db_error` (Foren aufsteigend gesperrt)
  *  race-pin-limit       49 wirksame Pins, 8 Prozesse heften 8 Themen an: genau einer gelingt, 7 × `pin_limit`; dazu ein fester Ablauf
  *                       (A hält seine Sperren in can(fresh), B wartet an der Forensperre und erhält danach `pin_limit`)
- *  race-hide-reply      Thema ausblenden, gleichzeitig antworten 6 neue Autoren: Planprüfung wiederholt, Mitgliederzähler stimmen
+ *  race-hide-reply      Thema ausblenden, gleichzeitig antworten 6 neue Autoren: Autorenkreis unter der Themensperre, Mitgliederzähler stimmen
  *  race-hide-overlap    8 Prozesse blenden je ein Thema mit 30 gemeinsamen Autoren dreimal aus und ein: kein `db_error`
  *  race-bulk            Massenfreigabe von 100 Antworten, gleichzeitig 7 Antworten in denselben Themen: kein `db_error`, Orakel
  *  inject-moderation    Fehler an jeder Anweisung von approveTopic, hideTopic, moveTopic, movePosts, markSolution: Zustand unverändert,
@@ -539,6 +539,7 @@ cdbSection('explain-moderation', 'explain-moderation: Abfragen der Moderation nu
     $gates = [
         'Pin-Zählung (countPinned)' => [static fn () => $topics->countPinned($forum, $now), ['keys' => ['idx_community_topics_forum_list'], 'maxReads' => 60]],
         'Autoren eines Themas (publishedByAuthor)' => [static fn () => $posts->publishedByAuthor($someTopic), ['keys' => ['idx_community_posts_topic'], 'maxReads' => 20, 'temporary' => true, 'filesort' => true]],
+        'Autorenkreis unter der Themensperre (lockPublishedAuthors)' => [static fn () => $posts->lockPublishedAuthors($someTopic), ['keys' => ['idx_community_posts_topic'], 'maxReads' => 20, 'temporary' => true]],
         'Statistiksperre (lockMany, 40 Mitglieder)' => [static fn () => $stats->lockMany($data['users'], $now), ['keys' => ['PRIMARY'], 'maxReads' => 60]],
         'Warteschlange global (queue)' => [static fn () => $posts->queue(null, null, 20), ['keys' => ['idx_community_posts_queue'], 'maxReads' => 60]],
         'Warteschlange Zählung (queueSummary)' => [static fn () => $posts->queueSummary(null), ['keys' => ['idx_community_posts_queue'], 'maxReads' => 1100, 'maxScan' => PostRepository::QUEUE_COUNT_MAX + 10]],
