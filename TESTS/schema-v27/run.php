@@ -507,7 +507,6 @@ T::run('Rechte: Katalog und Standards (CommunityCapabilities)', static function 
     require_once ABSPATH . 'admin/modules/users/RolesModule.php';
     $module = (new ReflectionClass('RolesModule'))->newInstanceWithoutConstructor();
     $method = new ReflectionMethod('RolesModule', 'getDefaultPermissions');
-    $method->setAccessible(true);
     /** @var array<string, array<string, bool>> $matrix */
     $matrix = $method->invoke($module);
     foreach (Caps::DEFAULT_GRANTS as $role => $grants) {

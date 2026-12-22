@@ -17,7 +17,6 @@ T::run('Routing: Datums-Parameter der Permalink-Struktur fangen keine Core-Pfade
     $class = new ReflectionClass(Router::class);
     $router = $class->newInstanceWithoutConstructor();
     $match = $class->getMethod('matchRoute');
-    $match->setAccessible(true);
     $hit = static fn (string $pattern, string $uri): array|false => $match->invoke($router, $pattern, $uri);
 
     foreach (['/download/handbuch', '/downloads/handbuch', '/kb/dkim', '/feed/security'] as $uri) {
