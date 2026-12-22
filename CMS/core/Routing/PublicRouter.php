@@ -957,7 +957,7 @@ final class PublicRouter
         $commentFormValues = [
             'author' => $this->requestString($_POST['author'] ?? '', 120),
             'email' => $this->requestString($_POST['email'] ?? '', 254),
-            'comment' => $this->requestString($_POST['comment'] ?? '', 5000),
+            'comment' => $this->requestMultilineString($_POST['comment'] ?? '', 5000),
             'comment_anonymous' => !empty($_POST['comment_anonymous']),
         ];
 
@@ -973,7 +973,7 @@ final class PublicRouter
             $postId,
             $this->requestString($_POST['author'] ?? '', 120),
             $this->requestString($_POST['email'] ?? '', 254),
-            $this->requestString($_POST['comment'] ?? '', 5000),
+            $this->requestMultilineString($_POST['comment'] ?? '', 5000),
             Security::getClientIp(),
             isset($currentUser->id) ? (int)$currentUser->id : null,
             $isAnonymousComment
@@ -1501,6 +1501,23 @@ final class PublicRouter
         if ($stripTags) {
             $value = strip_tags($value);
         }
+
+        return function_exists('mb_substr') ? mb_substr($value, 0, max(1, $maxLength), 'UTF-8') : substr($value, 0, max(1, $maxLength));
+    }
+
+    /**
+     * Wie requestString(), aber für mehrzeilige Felder (textarea): Zeilenumbrüche bleiben als "\n" erhalten, alle übrigen
+     * Steuerzeichen entfallen. Ein Umbruch zählt für die Längengrenze als ein Zeichen, wie bei `maxlength` im Browser.
+     */
+    private function requestMultilineString(mixed $value, int $maxLength): string
+    {
+        if (!is_scalar($value)) {
+            return '';
+        }
+
+        $value = str_replace(["\r\n", "\r"], "\n", trim((string) $value));
+        $value = preg_replace('/[\x00-\x09\x0B-\x1F\x7F]+/u', '', $value) ?? '';
+        $value = strip_tags($value);
 
         return function_exists('mb_substr') ? mb_substr($value, 0, max(1, $maxLength), 'UTF-8') : substr($value, 0, max(1, $maxLength));
     }

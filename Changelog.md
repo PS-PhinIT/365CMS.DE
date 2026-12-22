@@ -4,6 +4,11 @@ Alle nennenswerten Änderungen an 365CMS stehen in dieser Datei, die neueste Ver
 
 Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzugefügt, Geändert, Veraltet, Entfernt, Behoben und Sicherheit, soweit es dort etwas zu melden gibt. Die Versionsnummern orientieren sich an Semantic Versioning (Major.Minor.Patch), das Datum steht im Format JJJJ-MM-TT. Die Vorversionen 0.5 bis 0.9 stehen in einem gemeinsamen Abschnitt. Die Reihen 1.0 bis 3.5 sind je Minor-Version zusammengefasst, weil dort oft Dutzende bis mehrere hundert Patch-Versionen in kurzer Zeit erschienen. Ab 4.0 steht jede Version einzeln.
 
+## [Unreleased]
+
+### Behoben
+- Kommentare: Zeilenumbrüche gingen beim Absenden ersatzlos verloren, aus zwei Zeilen wurde „Zeile 1Zeile 2“. Sie bleiben jetzt erhalten, im gespeicherten Kommentar und im Formular nach einem Fehler. Bereits gespeicherte Kommentare lassen sich nicht wiederherstellen, dort fehlen die Umbrüche in der Datenbank.
+
 ## [4.3.1] - 2026-12-20
 
 ### Hinzugefügt
