@@ -1,6 +1,6 @@
 # 365CMS Planungsstand
 
-> **Stand:** 2026-12-14 | **Aktueller Release:** 4.3.0 | **Aktuelles Schema:** v28
+> **Stand:** 2026-12-20 | **Aktueller Release:** 4.3.1 | **Aktuelles Schema:** v28
 
 Dieses Dokument ist die zentrale Statusquelle für alle Pläne und Spezifikationen unter `DOC_PLAN/`.
 Historische Entwurfs-, PR- und Zielversionsangaben in den Unterlagen beschreiben ihren damaligen Stand;
@@ -8,13 +8,14 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 
 ## Gesamtstatus
 
-| Bereich | Status am 14.12.2026 | Nächster Umfang |
+| Bereich | Status am 20.12.2026 | Nächster Umfang |
 |---|---|---|
 | Operative Workflows | ✅ auf 4.3.0 abgeglichen | Nur bei Produktänderungen fortschreiben |
 | Admin-Menü/Profile | ✅ ausgeliefert | Regressionsprüfung bei neuen Admin-Seiten |
 | Integrierte Plugins | ✅ 4.0.0-Parität hergestellt | Abweichungen nur als neue Anforderung behandeln |
 | v4.1 Bereiche 1–5 | ✅ in 4.1.0 ausgeliefert | v26 bleibt historische Schema-Basis |
 | v4.1 Bereich 6: CLI/Alerting | ✅ in 4.3.0 ausgeliefert (14.12.2026, PR #213): Konsole, Sperren, Vorprüfung, Alarme, Schema v28 | Fehlerbehebungen ab 4.3.1 |
+| Audit 4.3.x | ✅ 47 Befunde ([v4.3/AUDIT-4.3.md](v4.3/AUDIT-4.3.md)); die sechs „mittel“ in 4.3.1 ausgeliefert (20.12.2026, PR #216) | Befunde „niedrig“ und Hinweise als AP-432-01 … 04 in 4.3.2 |
 | Übernommene 4.2-Reste | ✅ in 4.3.0 ausgeliefert: WXR-Import in Schritten, Zahlungen, Webhook-Ziel, PDF-Umbruch, LDAP-Anmeldung, `community:recount` | Reste mit Fremdsystem, Mensch oder Betreiberschlüssel nach [v4.3/CARRYOVER-4.2X.md](v4.3/CARRYOVER-4.2X.md) |
 | Audit 4.2.0 (AP-01 bis AP-20) | ✅ alle Prüfpunkte geprüft, Befunde behoben und mit 4.2.21 ausgeliefert (13.12.2026); Gate vor 4.3.0 geschlossen | Reste mit Fremdsystem, Mensch oder Betreiberentscheidung nach [v4.3/CARRYOVER-4.2X.md](v4.3/CARRYOVER-4.2X.md) |
 | Community P1 | ✅ in 4.2.0 ausgeliefert, Schema v27; Abnahme 42X-01 bis 42X-15 abgeschlossen | Screenreader-Stichprobe (42X-04), Theme-Patch im externen Theme (42X-01) |
@@ -45,6 +46,13 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 - [x] Gate-Punkte aus der 4.2.x-Linie geschlossen ([v4.3/CARRYOVER-4.2X.md](v4.3/CARRYOVER-4.2X.md), 10.12.2026);
   offen bleibt nur der Ed25519-Schlüssel des Betreibers für 42X-06 (4.2.21 bis 4.2.24 bewusst unsigniert, Entscheidung 13.12.2026;
   4.3.0 ebenfalls unsigniert, Entscheidung 14.12.2026).
+
+### Release 4.3.1 und 4.3.2
+
+- [x] Audit 4.3.x: Katalog mit 47 Befunden, davon 6 „mittel“, 0 hoch, 0 kritisch ([v4.3/AUDIT-4.3.md](v4.3/AUDIT-4.3.md), 15.12.2026).
+- [x] **4.3.1 ausgeliefert** (20.12.2026, unsigniert, PR #216): AP-431-01 … 06 mit Regressionstests, Schema unverändert v28.
+  Der Marketplace-Upload `RELEASE/PUBLIC/` steht auf 4.3.1; hochladen muss ihn der Betreiber.
+- [ ] 4.3.2: Sammelpakete AP-432-01 … AP-432-04 (Befunde „niedrig“ und Hinweise) und die fehlenden Testfälle aus dem Katalog.
 
 ### Inhaltsplattform
 
