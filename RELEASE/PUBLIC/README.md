@@ -2,7 +2,7 @@
 
 Inhalt für `https://365cms.de/marketplace/`. Der Ordner wird 1:1 in das Marketplace-Verzeichnis der Website hochgeladen (`CMS/marketplace/` der Installation, die das Plugin cms-marketplace betreibt). Danach finden alle 365CMS-Installationen die neuen Versionen über ihre Standard-Endpunkte.
 
-Stand: 365CMS 4.3.1, 6 Plugins, 13 Themes, erzeugt am 20.12.2026 (Plugins und Themes unverändert aus dem Stand vom 13.12.2026, `--keep-catalog`).
+Stand: 365CMS 4.3.2, 6 Plugins, 13 Themes, erzeugt am 22.12.2026 (Plugins und Themes unverändert aus dem Stand vom 13.12.2026, `--keep-catalog`).
 
 ## Aufbau
 
@@ -41,10 +41,10 @@ Der Core folgt keinen Weiterleitungen und lädt nur über https von 365cms.de, w
 
 | Paket | Version | SHA-256 |
 |---|---|---|
-| 365CMS-4.3.1-update.zip | 4.3.1 | `7c60e22155b12a6ff7d87be194406f17a45a7602a5e1765ce6b76baff1dd61cf` |
-| 365CMS-4.3.1-full.zip | 4.3.1 | `e902240de580514d524291569813368776680554e8a20805c4bea565d617dffd` |
+| 365CMS-4.3.2-update.zip | 4.3.2 | `6980363edd9b5c1f6338bb52ec120ee40a88fc478cd507e93fa47f2c7da24037` |
+| 365CMS-4.3.2-full.zip | 4.3.2 | `9dda0d35f62717a7fd8bc08036cfbe9a57bf7105fa9f4b055b33c2aa7ba0de5d` |
 
-`update.json` trägt `critical: true` und `schema_version: v28` aus `RELEASE/365CMS-4.3.1-update.json`. Die Pakete sind nicht signiert, der Core prüft die SHA-256.
+`update.json` trägt `critical: true` und `schema_version: v28` aus `RELEASE/365CMS-4.3.2-update.json`. Die Pakete sind nicht signiert, der Core prüft die SHA-256.
 
 ### Plugins
 
@@ -75,7 +75,7 @@ Der Core folgt keinen Weiterleitungen und lädt nur über https von 365cms.de, w
 | rundschau | 2.1.1 |
 | technexus | 2.1.1 |
 
-Alle Plugins und Themes sind mit 365CMS 4.2.24 geprüft (`tested_up_to`, mit 4.3.0 und 4.3.1 nicht erneut geprüft und deshalb unverändert) und setzen 365CMS 4.0.0 sowie PHP 8.4.1 voraus.
+Alle Plugins und Themes sind mit 365CMS 4.2.24 geprüft (`tested_up_to`, mit 4.3.0, 4.3.1 und 4.3.2 nicht erneut geprüft und deshalb unverändert) und setzen 365CMS 4.0.0 sowie PHP 8.4.1 voraus.
 
 ## Neu bauen
 
