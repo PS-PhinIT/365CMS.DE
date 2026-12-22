@@ -29,6 +29,8 @@ if (!defined('ABSPATH')) {
  * 4. Kanäle in der Reihenfolge der Liste (Admin-Hinweis, Webhook, Mail); Mails zählen gegen
  *    `alerts.max_mails_per_hour`, ein Viertel davon (abgerundet) bleibt `critical`-Alarmen vorbehalten; über dem Budget
  *    verworfene Mails werden nicht nachgeholt (Audit 4.3 ALERT-06). Fehler eines Kanals stoppen die anderen nicht.
+ *    Arbeit eines Kanals, die selbst Alarme auslösen kann (sofortige Webhook-Zustellung), läuft über
+ *    `afterDispatch()` erst nach dem geschützten Abschnitt (Audit 4.3 ALERT-03).
  * 5. `last_channels` setzen, Hook `cms_alert_raised` (`Alert`, `AlertOutcome`), Audit `alerts.raised`.
  *
  * `raise()` wirft nie: ungültige Alarme, verschachtelte Aufrufe (ein Hook ruft `raise()`) und interne Fehler enden
@@ -79,8 +81,16 @@ final class AlertService
 
     private static ?self $instance = null;
 
-    /** Tiefe laufender `raise()`/`resolve()`-Aufrufe über alle Instanzen (Rekursionsschutz für Hooks und Kanäle). */
+    /** Tiefe laufender `raise()`/`resolve()`/`flushSuppressed()`-Aufrufe über alle Instanzen (Rekursionsschutz für Hooks und Kanäle). */
     private static int $depth = 0;
+
+    /**
+     * Audit 4.3 ALERT-03: Aufgaben der Kanäle, die erst laufen, wenn kein `raise()`/`resolve()`/`flushSuppressed()` mehr
+     * läuft (Name → Aufgabe; gleicher Name nur einmal je äußerem Aufruf).
+     *
+     * @var array<string, \Closure(): void>
+     */
+    private static array $afterDispatch = [];
 
     private readonly string $table;
     private readonly \Closure $clock;
@@ -216,7 +226,55 @@ final class AlertService
 
             return AlertOutcome::Rejected;
         } finally {
-            self::$depth--;
+            self::leave();
+        }
+    }
+
+    /**
+     * Führt eine Aufgabe aus, sobald kein `raise()`/`resolve()`/`flushSuppressed()` mehr läuft (sofort, wenn keiner
+     * läuft). Gedacht für Kanäle, deren Arbeit selbst Alarme auslösen kann (sofortige Webhook-Zustellung, Audit 4.3
+     * ALERT-03); eine Aufgabe gleichen Namens läuft je äußerem Aufruf nur einmal, die erste gewinnt. Wirft nie, Fehler
+     * gehen in den Log-Kanal `alerts`.
+     *
+     * @internal nur für die Kanäle des Cores
+     * @param \Closure(): void $task
+     */
+    public static function afterDispatch(string $name, \Closure $task): void
+    {
+        if (self::$depth > 0) {
+            self::$afterDispatch[$name] ??= $task;
+
+            return;
+        }
+        self::runAfterDispatch($name, $task);
+    }
+
+    /** Verlässt den geschützten Abschnitt; der äußerste Aufruf arbeitet danach die Aufgaben aus {@see afterDispatch()} ab. */
+    private static function leave(): void
+    {
+        self::$depth--;
+        if (self::$depth > 0) {
+            return;
+        }
+        while (self::$afterDispatch !== []) {
+            $name = (string) array_key_first(self::$afterDispatch);
+            $task = self::$afterDispatch[$name];
+            // Vor dem Aufruf entfernen: löst die Aufgabe selbst einen Alarm aus, plant dessen Kanal neu ein.
+            unset(self::$afterDispatch[$name]);
+            self::runAfterDispatch($name, $task);
+        }
+    }
+
+    private static function runAfterDispatch(string $name, \Closure $task): void
+    {
+        try {
+            $task();
+        } catch (\Throwable $e) {
+            try {
+                Logger::instance()->withChannel('alerts')->log('error', 'Nachgelagerte Aufgabe {task} ist gescheitert ({exception}).', ['task' => $name, 'exception' => $e::class]);
+            } catch (\Throwable) {
+                // Protokollierung darf die Quelle nie zum Absturz bringen.
+            }
         }
     }
 
@@ -249,7 +307,7 @@ final class AlertService
         } catch (\Throwable $e) {
             $this->log('error', 'Entwarnung fehlgeschlagen ({exception}).', ['exception' => $e::class, 'key' => self::safeKey($key)]);
         } finally {
-            self::$depth--;
+            self::leave();
         }
     }
 
@@ -321,7 +379,7 @@ final class AlertService
         } catch (\Throwable $e) {
             $this->log('error', 'Zusammenfassungen fehlgeschlagen ({exception}).', ['exception' => $e::class]);
         } finally {
-            self::$depth--;
+            self::leave();
         }
 
         return $delivered;

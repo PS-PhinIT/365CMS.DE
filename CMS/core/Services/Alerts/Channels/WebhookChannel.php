@@ -20,7 +20,7 @@ if (!defined('ABSPATH')) {
  * Abschaltung wie alle Webhooks. Mindestschwere `alerts.webhook_min_severity`; keine Entwarnungen. Alarme der Quelle
  * `webhook` werden nicht per Webhook verteilt (Rekursionsschutz). Ohne aktiven Empfänger, der `alert.raised` abonniert
  * hat, übernimmt der Kanal nichts (kein Fehlschlag im Protokoll). Für `critical` im Cron- oder Konsolenlauf folgt
- * direkt eine Zustellung fälliger Webhooks mit 5 s Budget.
+ * direkt nach dem Alarm (einmal je `raise()`/`flushSuppressed()`) eine Zustellung fälliger Webhooks mit 5 s Budget.
  */
 final class WebhookChannel implements AlertChannel
 {
@@ -28,6 +28,8 @@ final class WebhookChannel implements AlertChannel
     public const EVENT = 'alert.raised';
     public const EVENT_LABEL = 'Alarm ausgelöst';
     public const CRITICAL_DELIVERY_BUDGET_SECONDS = 5.0;
+    /** Name der sofortigen Zustellung in {@see AlertService::afterDispatch()} (einmal je Alarm bzw. Lauf). */
+    public const AFTER_DISPATCH_TASK = 'webhook.deliver_due';
 
     /**
      * @param \Closure(string, array<string, mixed>): int $dispatch Ereignis, Nutzlast → Anzahl eingestellter Zustellungen
@@ -86,7 +88,12 @@ final class WebhookChannel implements AlertChannel
     {
         $queued = ($this->dispatch)(self::EVENT, $this->payload($delivery));
         if ($queued > 0 && $delivery->alert->severity === 'critical' && ($this->batchRun)()) {
-            ($this->deliverNow)(self::CRITICAL_DELIVERY_BUDGET_SECONDS);
+            // Audit 4.3 ALERT-03: erst nach dem Alarm senden; schaltet die Zustellung einen Empfänger ab, kommt der Alarm
+            // webhook.endpoint_disabled:<id> sonst nicht am Rekursionsschutz vorbei.
+            $deliverNow = $this->deliverNow;
+            AlertService::afterDispatch(self::AFTER_DISPATCH_TASK, static function () use ($deliverNow): void {
+                $deliverNow(self::CRITICAL_DELIVERY_BUDGET_SECONDS);
+            });
         }
 
         return $queued > 0;

@@ -1560,6 +1560,112 @@ T::run('Quellen Ende zu Ende: Webhook-Empfänger abgeschaltet und wieder aktiv',
     }
 });
 
+T::run('Audit 4.3 ALERT-03: sofortige Webhook-Zustellung schaltet Empfänger ab, Alarm kommt an', static function (): void {
+    $db = alertDatabase();
+    $queries = CMS\SchemaManager::getSchemaQueries('cms_', 'utf8mb4');
+    $db->execute($queries['webhook_endpoints']);
+    $db->execute($queries['webhook_deliveries']);
+    $endpoint = static function (int $failures) use ($db): int {
+        $db->execute("INSERT INTO cms_webhook_endpoints (name, url, events_json, secret_encrypted, is_active, consecutive_failures, created_by, created_at, updated_at)
+                      VALUES ('Chat', 'https://hooks.example.org/in', ?, 'geheim', 1, ?, 1, NOW(), NOW())", [json_encode(['alert.raised']), $failures]);
+
+        return (int) $db->get_var('SELECT MAX(id) FROM cms_webhook_endpoints');
+    };
+    $status = 410;
+    $webhooks = new WebhookService($db, static fn (string $p): string => $p, static fn (string $v): string => $v, static function (string $url, array $headers, string $body) use (&$status): array {
+        return ['success' => false, 'status' => $status, 'error' => 'HTTP ' . $status];
+    });
+    $webhook = new WebhookChannel(
+        static fn (string $event, array $payload): int => $webhooks->dispatch($event, $payload),
+        static function (float $budget) use ($webhooks): void {
+            $webhooks->deliverDue(20, $budget);
+        },
+        static fn (): bool => true,
+        static function () use ($webhooks): bool {
+            foreach ($webhooks->endpoints() as $endpoint) {
+                if ($endpoint['is_active'] && in_array('alert.raised', $endpoint['events'], true)) {
+                    return true;
+                }
+            }
+
+            return false;
+        },
+        'https://cms.example.test',
+        '4.3.2'
+    );
+    $f = new AlertFixture($db);
+    $f->service = $f->service([$f->notice, $webhook]);
+    $instance = new ReflectionProperty(AlertService::class, 'instance');
+    $instance->setValue(null, $f->service);
+    $state = static function (int $id) use ($f): array {
+        $row = $f->row('webhook.endpoint_disabled:' . $id);
+
+        return $row === null ? [] : [$row->source, $row->severity, $row->resolved_at];
+    };
+    try {
+        T::check(Hooks::getCallbacks('cms_webhook_endpoint_disabled', 'action') !== [], 'Listener registriert (AlertHooks)');
+        $gone = $endpoint(0);
+        T::same(AlertOutcome::Delivered, $f->service->raise(new Alert('disk.low', 'system', 'critical', 'Speicher fast voll', '')), 'critical-Alarm zugestellt');
+        T::same([0, 'Empfänger meldet 410 Gone.'], [(int) $db->get_var('SELECT is_active FROM cms_webhook_endpoints WHERE id = ?', [$gone]), (string) $db->get_var('SELECT disabled_reason FROM cms_webhook_endpoints WHERE id = ?', [$gone])], '410: Empfänger bei der sofortigen Zustellung abgeschaltet');
+        T::same(['webhook', 'warning', null], $state($gone), '410: Alarm trotz Abschaltung im critical-Alarm');
+        T::same(['raised:disk.low', 'raised:webhook.endpoint_disabled:' . $gone], $f->notice->keys(), '410: Admin-Hinweis für beide Alarme');
+
+        $status = 500;
+        $failing = $endpoint(WebhookService::MAX_CONSECUTIVE_FAILURES - 1);
+        T::same(AlertOutcome::Delivered, $f->raise('update.critical', 'critical', 'update'), 'zweiter critical-Alarm zugestellt');
+        T::same('20 Fehlschläge in Folge.', (string) $db->get_var('SELECT disabled_reason FROM cms_webhook_endpoints WHERE id = ?', [$failing]), '20. Fehlschlag: Empfänger abgeschaltet');
+        T::same(['webhook', 'warning', null], $state($failing), '20. Fehlschlag: Alarm kommt an');
+    } finally {
+        $instance->setValue(null, null);
+    }
+
+    // Bündelung: eine sofortige Zustellung je Alarm bzw. je Lauf von flushSuppressed().
+    $now = [];
+    $counting = new WebhookChannel(
+        static fn (string $event, array $payload): int => 1,
+        static function (float $budget) use (&$now): void {
+            $now[] = $budget;
+        },
+        static fn (): bool => true,
+        static fn (): bool => true,
+        'https://cms.example.test',
+        '4.3.2'
+    );
+    $g = new AlertFixture(alertDatabase());
+    $g->service = $g->service([$counting]);
+    $g->raise('disk.low', 'critical', 'system');
+    $g->raise('schema.failed', 'critical', 'schema');
+    T::same([5.0, 5.0], $now, 'je critical-Alarm eine sofortige Zustellung nach dem Alarm');
+    $g->minutes(1);
+    $g->raise('disk.low', 'critical', 'system');
+    $g->raise('schema.failed', 'critical', 'schema');
+    T::same([5.0, 5.0], $now, 'Wiederholung im Cooldown: nichts');
+    $g->minutes(30);
+    $now = [];
+    T::same(2, $g->service->flushSuppressed(), 'zwei Zusammenfassungen');
+    T::same([5.0], $now, 'eine sofortige Zustellung je Lauf');
+
+    // Eine werfende Aufgabe ändert das Ergebnis nicht und bleibt nicht im Puffer.
+    $ran = 0;
+    $h = new AlertFixture(alertDatabase());
+    $h->notice->onDeliver = static function () use (&$ran): void {
+        AlertService::afterDispatch('test.throws', static function () use (&$ran): void {
+            $ran++;
+            throw new RuntimeException('kaputt');
+        });
+    };
+    T::same(AlertOutcome::Delivered, $h->raise('cron.stale', 'error'), 'werfende Aufgabe: weiter Delivered');
+    T::same(1, $ran, 'Aufgabe lief nach dem Alarm');
+    $h->notice->onDeliver = null;
+    T::same(AlertOutcome::Delivered, $h->raise('cron.failed:daily', 'error'), 'nächster Alarm normal');
+    T::same(1, $ran, 'Puffer leer: Aufgabe nicht noch einmal');
+    AlertService::afterDispatch('test.now', static function () use (&$ran): void {
+        $ran += 10;
+        throw new RuntimeException('kaputt');
+    });
+    T::same(11, $ran, 'ohne laufenden Alarm: sofort ausgeführt, wirft nicht');
+});
+
 T::run('Sicherheits-Scan über den AlertService', static function (): void {
     $f = new AlertFixture(alertDatabase(), ['monitor_email_notifications_enabled' => '1', 'security_email_notifications_enabled' => '1', 'monitor_alert_email' => 'ops@example.org']);
     $scanner = (new ReflectionClass(SecurityAlertService::class))->newInstanceWithoutConstructor();
