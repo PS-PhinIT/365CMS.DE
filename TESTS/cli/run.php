@@ -1489,6 +1489,30 @@ T::run('W2.2: Befehle gegen MariaDB (Schema, Update, Sicherung, update.php)', st
     T::check(!isset($check['json']['data']['download_url']) && !isset($check['json']['data']['changelog']), 'update:check zeigt keine Download-Adresse und keinen Changelog-Text');
 });
 
+T::run('Audit 4.3 OPS-10: update.php bei Update-Sperre gegen MariaDB (Schema bleibt, kein Audit)', static function (): void {
+    $site = cliSite('o10');
+    if ($site === null) {
+        return;
+    }
+    ['root' => $root, 'pdo' => $pdo, 'updatePhp' => $updatePhp] = $site;
+    $setting = static fn (string $name): string|false => $pdo->query('SELECT option_value FROM cms_settings WHERE option_name = ' . $pdo->quote($name))->fetchColumn();
+    $count = static fn (): int => (int) $pdo->query("SELECT COUNT(*) FROM cms_audit_log WHERE action = 'cli.schema:update'")->fetchColumn();
+    $pdo->exec("UPDATE cms_settings SET option_value = 'v26' WHERE option_name = 'db_schema_version'");
+    $pdo->exec("DELETE FROM cms_settings WHERE option_name = 'installed_cms_schema_version'");
+    file_put_contents($root . 'cache/.update.lock', (string) (time() + 600));
+    try {
+        foreach ([['--status'], []] as $args) {
+            $run = $updatePhp(...$args);
+            T::same([75, 'update_in_progress'], [$run['code'], $run['json']['error_code'] ?? null], 'update.php ' . (implode(' ', $args) ?: '(Lauf)') . ' bei Update-Sperre: Exit 75', $run['stdout'] . $run['stderr']);
+        }
+        T::same(['v26', 0], [$setting('db_schema_version'), $count()], 'Schema unverändert (auch --status hebt es nicht an), kein Audit');
+    } finally {
+        @unlink($root . 'cache/.update.lock');
+    }
+    $run = $updatePhp();
+    T::same([0, true, CMS\SchemaManager::SCHEMA_VERSION], [$run['code'], $run['json']['success'] ?? null, $setting('db_schema_version')], 'ohne Sperre: Lauf wie bisher', $run['stdout'] . $run['stderr']);
+});
+
 T::run('W2.3: Befehle gegen MariaDB (Suche, Sitemap, Webhooks, Aufbewahrung, Konten mit STDIN)', static function (): void {
     $site = cliSite('w23');
     if ($site === null) {
@@ -1994,6 +2018,25 @@ T::run('cli.php als Prozess', static function () use ($cliRoot): void {
     T::check($missing['code'] === 1 && $missing['out'] === '' && str_contains($missing['err'], $expected), 'ohne config/app.php: Exit 1, eine Zeile auf STDERR', $missing['code'] . ' ' . $missing['out'] . $missing['err']);
 });
 
+T::run('Audit 4.3 OPS-10: update.php als Prozess mit Update-Sperre', static function () use ($cliRoot): void {
+    $dir = $cliRoot . '/legacy';
+    mkdir($dir . '/cache', 0775, true);
+    copy(dirname(__DIR__, 2) . '/CMS/update.php', $dir . '/update.php');
+    file_put_contents($dir . '/config.php', "<?php\necho 'KONFIGURATION GELADEN';\nexit(0);\n");
+    $lock = $dir . '/cache/.update.lock';
+    file_put_contents($lock, (string) (time() + 600));
+    foreach ([[], ['--status'], ['--dry-run']] as $args) {
+        $run = cliProcess($dir . '/update.php', $args);
+        $json = json_decode($run['out'], true);
+        $label = 'update.php ' . (implode(' ', $args) ?: '(Lauf)');
+        T::same([75, false, 'update_in_progress', ['success', 'error_code', 'message', 'before', 'after']], [$run['code'], $json['success'] ?? null, $json['error_code'] ?? null, is_array($json) ? array_keys($json) : null], $label . ' bei Update-Sperre: Exit 75, JSON wie bei belegter Sperre', $run['out'] . $run['err']);
+        T::check(!str_contains($run['out'], 'KONFIGURATION GELADEN'), $label . ': Konfiguration nicht geladen');
+    }
+    touch($lock, time() - 7200);
+    $expired = cliProcess($dir . '/update.php', ['--status']);
+    T::check(str_contains($expired['out'], 'KONFIGURATION GELADEN'), 'abgelaufene Sperre: Konfiguration wird geladen', $expired['out']);
+});
+
 T::run('Audit 4.3 CLI-08: ohne PHP-Erweiterung posix (Prozess mit disable_functions)', static function () use ($cliRoot): void {
     $probe = $cliRoot . '/uid-probe.php';
     file_put_contents($probe, "<?php\ndefine('ABSPATH', __DIR__ . '/');\nspl_autoload_register(static function (string \$c): void {\n    \$f = " . var_export(dirname(__DIR__, 2) . '/CMS/core/', true) . " . str_replace('\\\\', '/', substr(\$c, 4)) . '.php';\n    if (str_starts_with(\$c, 'CMS\\\\') && is_file(\$f)) { require \$f; }\n});\necho json_encode([function_exists('posix_geteuid'), CMS\\Cli\\Application::processIsRoot(), CMS\\Ops\\OpsContext::effectiveUid(), CMS\\Ops\\OpsContext::detectOsUser()]);\n");
@@ -2010,6 +2053,10 @@ T::run('cli.php im Web: 404 ohne Inhalt', static function () use ($cliRoot): voi
     mkdir($web, 0775, true);
     copy($repo . '/CMS/cli.php', $web . '/cli.php');
     file_put_contents($web . '/config.php', "<?php\necho 'KONFIGURATION GELADEN';\n");
+    // Audit 4.3 OPS-10: update.php im Web während der Update-Sperre.
+    copy($repo . '/CMS/update.php', $web . '/update.php');
+    mkdir($web . '/cache', 0775, true);
+    file_put_contents($web . '/cache/.update.lock', (string) (time() + 600));
     // Audit 4.3 OPS-05: Nicht-CLI-SAPI ohne REQUEST_METHOD (wie php-cgi auf der Kommandozeile) über einen Router.
     file_put_contents($web . '/router.php', "<?php\nif ((\$_SERVER['REQUEST_URI'] ?? '') === '/ohne-methode') {\n    unset(\$_SERVER['REQUEST_METHOD']);\n    require __DIR__ . '/cli.php';\n}\n\nreturn false;\n");
     $serverErr = $cliRoot . '/web-server.err';
@@ -2052,6 +2099,10 @@ T::run('cli.php im Web: 404 ohne Inhalt', static function () use ($cliRoot): voi
         $body = @file_get_contents('http://127.0.0.1:' . $port . '/ohne-methode', false, $context);
         $status = (string) ($http_response_header[0] ?? '');
         T::check(str_contains($status, ' 404') && (string) $body === '', 'ohne REQUEST_METHOD: weiter 404 ohne Inhalt', $status . ' ' . $body);
+        $body = @file_get_contents('http://127.0.0.1:' . $port . '/update.php', false, $context);
+        $headers = implode("\n", $http_response_header ?? []);
+        T::check(str_contains($headers, ' 503') && str_contains($headers, 'Retry-After: '), 'update.php bei Update-Sperre: 503 mit Retry-After', $headers);
+        T::same('Ein Core-Update läuft, bitte später erneut versuchen.', (string) $body, 'update.php: Hinweis statt Konfiguration');
     } finally {
         proc_terminate($server);
         proc_close($server);
