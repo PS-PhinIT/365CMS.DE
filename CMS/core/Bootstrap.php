@@ -112,16 +112,15 @@ class Bootstrap
     /**
      * 4.3.0: `cli.php cache:opcache-reset` hinterlegt eine Marke, weil die Konsole nur ihren eigenen OPcache leeren
      * könnte. Der erste Web-Request, der die Marke löschen kann, leert den OPcache von PHP-FPM bzw. mod_php einmal.
+     * Audit 4.3 OPS-06 (4.3.2): Das Ergebnis (geleert, nicht geladen, aus, abgelehnt) steht in `opcache-reset.result`
+     * und erscheint in `status`; bisher meldete `status` auch nach einem abgelehnten Reset nur „nicht ausstehend“.
      */
     private function consumeOpcacheResetRequest(): void
     {
         if ($this->mode === 'cli') {
             return;
         }
-        $marker = \CMS\Ops\JobLock::directory() . DIRECTORY_SEPARATOR . 'opcache-reset.request';
-        if (is_file($marker) && @unlink($marker) && function_exists('opcache_reset')) {
-            @opcache_reset();
-        }
+        \CMS\Ops\OpcacheResetRequest::consume();
     }
 
     /**

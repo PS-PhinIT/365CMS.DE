@@ -319,10 +319,8 @@ class AuditLogger
 
     private function maskInlineSecrets(string $value): string
     {
-        $value = preg_replace('/([?&](?:token|csrf_token|nonce|key|secret|password|pass)=)[^&\s]+/i', '$1***', $value) ?? $value;
-        $value = preg_replace('/\b(Bearer\s+)[A-Za-z0-9._~+\/-]+=*/i', '$1***', $value) ?? $value;
-        $value = preg_replace('/\b(password|passwd|secret|token|credential|api[_-]?key)(\s*[=:]\s*)[^\s&]+/i', '$1$2***', $value) ?? $value;
-
-        return $value;
+        // Audit 4.3 OPS-02: dieselben Muster wie Logger und Ops\Redactor (bisher eine ältere Kopie ohne `client_secret=`,
+        // JSON-Schlüssel, `Authorization: Basic` und URL-Zugangsdaten).
+        return Logger::maskCredentialsInText($value);
     }
 }

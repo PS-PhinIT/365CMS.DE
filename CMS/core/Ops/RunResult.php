@@ -99,7 +99,10 @@ final class RunResult
         );
     }
 
-    /** Sperrt die Vorprüfung, ergibt `blocked` mit dem ersten Code; sonst `ok` mit den Hinweisen. */
+    /**
+     * Sperrt die Vorprüfung, ergibt `blocked` mit dem ersten Code; sperrt sie wegen eines Codes „später erneut
+     * versuchen“ (`update_in_progress`), `busy` mit diesem Code (Exit 75 wie `cli.php`). Sonst `ok` mit den Hinweisen.
+     */
     public static function fromPreflight(PreflightReport $report): self
     {
         $warnings = array_map(static fn (array $row): string => $row['label'] . ': ' . $row['instruction'], $report->warnings());
@@ -107,7 +110,23 @@ final class RunResult
             return new self(self::OK, '', 'Vorprüfung ohne Befund.', [], $warnings);
         }
 
-        return new self(self::BLOCKED, $report->codes()[0] ?? 'preflight_blocked', implode(' | ', $report->blockingMessages()), [], $warnings);
+        // Audit 4.3 OPS-11: Ein laufendes Core-Update ist kein dauerhafter Sperrgrund. Nur sperrende Zeilen zählen; die
+        // Meldung nennt weiter alle Sperrgründe, ein bleibendes Problem zeigt der nächste Lauf mit Exit 3.
+        $busyCode = '';
+        foreach ($report->checks as $row) {
+            if (($row['status'] ?? '') === 'blocked' && in_array($row['code'] ?? '', self::BUSY_CODES, true)) {
+                $busyCode = (string) $row['code'];
+                break;
+            }
+        }
+
+        return new self(
+            $busyCode !== '' ? self::BUSY : self::BLOCKED,
+            $busyCode !== '' ? $busyCode : ($report->codes()[0] ?? 'preflight_blocked'),
+            implode(' | ', $report->blockingMessages()),
+            [],
+            $warnings
+        );
     }
 
     public function withDuration(int $durationMs): self

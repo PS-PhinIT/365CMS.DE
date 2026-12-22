@@ -202,7 +202,7 @@ Root classes, Auth, Routing, and the service list are inventoried in [CMSFILESTR
 | AI | `Services/AI/` (admin area only) |
 | Member | `AccountPrivacyExport` (Kern-Datei der Admin-Auskunft), `MemberService`, `MessageService`, `UserDataEraser` (Aufräumen beim endgültigen Löschen eines Kontos), `UserDataExporter` (Kern-Tabellen für Selbst- und Admin-Auskunft) |
 | Ops | `BackupService`, `UpdateService`, `StatusService`, `SystemService` |
-| Operations core (4.3.0) | `core/Ops/`: `JobLock` (shared locks of cron, mail queue, backup, schema and other jobs), `Preflight` (checks for admin, console and cron), `RunResult`, `OpsContext`, `Redactor` |
+| Operations core (4.3.0) | `core/Ops/`: `JobLock` (shared locks of cron, mail queue, backup, schema and other jobs), `Preflight` (checks for admin, console and cron), `RunResult`, `OpsContext`, `Redactor`, `OpcacheResetRequest` (4.3.2: OPcache reset marker and result) |
 | Console (4.3.0) | `core/Cli/`: `Application`, `Input`, `Output`, `PluginCommands` (filter `cms_cli_commands`), `Commands/` (one class per command) ([core/CLI.md](core/CLI.md)) |
 | Alerts (4.3.0) | `Services/Alerts/`: `AlertService`, `AlertSettings`, `AlertSchema`, `AlertTypes`, `AlertAdmin`, `Channels/` (admin notice, webhook `alert.raised`, mail), `Sources/` (event sources and hourly checks) ([admin/system-settings/MONITORING.md](admin/system-settings/MONITORING.md#alarmierung-seit-430)) |
 

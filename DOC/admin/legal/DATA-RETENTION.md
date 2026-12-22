@@ -19,6 +19,7 @@ where the data lives; comment IP retention is configured on this page.
 | Core Web Vitals | `core_web_vitals` | 90 Tage | Löschen | Filter |
 | 404-Monitor | `not_found_logs` | 90 Tage | Löschen | Filter |
 | Tages-Logdateien (auch das PHP-Fehlerlog, das der Tageslauf als `error-JJJJ-MM-TT.log` ablegt) | `log_files` | 30 Tage | Löschen | Filter |
+| Freie Sperrdateien (`cache/locks/*.lock` bzw. `CMS_LOCK_PATH`, etwa `cms-importer-<id>.lock`; seit 4.3.2). Die Regel erfasst jede Datei `<name>.lock` im Sperrverzeichnis; ein eigenes `CMS_LOCK_PATH` darf deshalb nur 365CMS nutzen, nie `/run/lock`, `/var/lock` oder `/tmp` | `lock_files` | 30 Tage unbenutzt | Löschen (gehaltene Sperren bleiben) | Filter |
 | Aktivitäts-/Audit-Protokoll | `activity_log`, `audit_log` | nie | Löschen | Sicherheit → Sicherheits-Audit |
 | Sicherheitsprotokoll (Abweisungen von Firewall, Antispam, Formularen und Community mit IP und Browserkennung) | `security_log` | 7 Tage | Löschen, auch bei ausgeschalteter Firewall | Filter |
 | Suchbegriff-Statistik | `search_terms` | 365 Tage | Löschen | Suchindex → Einstellungen |

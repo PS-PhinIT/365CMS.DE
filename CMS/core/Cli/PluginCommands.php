@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace CMS\Cli;
 
+use CMS\Ops\Preflight;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -11,8 +13,8 @@ if (!defined('ABSPATH')) {
  * Befehle aus Plugins über den Filter `cms_cli_commands` (4.3.0, W2.5).
  *
  * Ein Plugin gibt das Array mit seinen Befehlen ergänzt zurück. Angenommen wird nur, was einen eigenen Namensraum
- * hat (`<namensraum>:<aktion>`, Kleinbuchstaben, Ziffern, Bindestrich), keinen Namensraum des Core belegt und
- * `Command` implementiert. Alles andere wird verworfen und als Hinweis gemeldet; ein Plugin kann so weder einen
+ * hat (`<namensraum>:<aktion>`, Kleinbuchstaben, Ziffern, Bindestrich), keinen Namensraum des Core belegt,
+ * `Command` implementiert und ein bekanntes Vorprüfungsprofil ({@see Preflight::PROFILES}) oder keines hat. Alles andere wird verworfen und als Hinweis gemeldet; ein Plugin kann so weder einen
  * Core-Befehl ersetzen noch die Konsole am Start hindern.
  */
 final class PluginCommands
@@ -62,6 +64,19 @@ final class PluginCommands
             }
             if (!$command instanceof Command) {
                 $rejected[] = 'Plugin-Befehl „' . $name . '“ verworfen: ' . get_debug_type($command) . ' implementiert nicht CMS\\Cli\\Command.';
+                continue;
+            }
+            // Audit 4.3 OPS-04: Ein unbekanntes Profil ließ Preflight::run() werfen (Fatal, Exit 255, kein JSON). Das
+            // catch je Befehl verhindert, dass loadPlugins() wegen eines Befehls alle Plugin-Befehle verwirft.
+            try {
+                $profile = $command->preflightProfile();
+            } catch (\Throwable $e) {
+                $rejected[] = 'Plugin-Befehl „' . $name . '“ verworfen: preflightProfile() ist abgebrochen (' . $e::class . ').';
+                continue;
+            }
+            if ($profile !== null && !in_array($profile, Preflight::PROFILES, true)) {
+                $rejected[] = 'Plugin-Befehl „' . $name . '“ verworfen: unbekanntes Vorprüfungsprofil „' . mb_substr($profile, 0, 40)
+                    . '“ (erlaubt: ' . implode(', ', Preflight::PROFILES) . ').';
                 continue;
             }
             $commands[$name] = $command;

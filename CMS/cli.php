@@ -3,7 +3,8 @@
  * 365CMS-Konsole (4.3): php cli.php <befehl> [argumente] [optionen]
  *
  * Nur für die Kommandozeile. Im Web antwortet die Datei mit 404 ohne Inhalt, noch bevor die Konfiguration geladen wird;
- * `.htaccess` und das nginx-Beispiel sperren sie zusätzlich. Übersicht der Befehle: php cli.php help
+ * `.htaccess` und das nginx-Beispiel sperren sie zusätzlich. Startet ein anderes PHP-Binary sie auf der Kommandozeile
+ * (php-cgi), endet sie mit einer Zeile auf STDERR und Exit 1. Übersicht der Befehle: php cli.php help
  *
  * @package 365CMS
  */
@@ -12,6 +13,12 @@ declare(strict_types=1);
 
 if (PHP_SAPI !== 'cli') {
     http_response_code(404);
+    // Audit 4.3 OPS-05: Ohne REQUEST_METHOD ist es kein Web-Aufruf, sondern ein anderes PHP-Binary auf der
+    // Kommandozeile (etwa php-cgi im Cron): sichtbar scheitern statt stumm mit Exit 0. STDERR gibt es nur in der CLI-SAPI.
+    if (!isset($_SERVER['REQUEST_METHOD'])) {
+        @file_put_contents('php://stderr', '365CMS-Konsole kann nicht starten: cli.php läuft nur mit dem CLI-Binary von PHP (aktiv: ' . PHP_SAPI . '). Im Cron z. B. /usr/bin/php8.4 statt php-cgi verwenden.' . PHP_EOL);
+        exit(1);
+    }
     exit;
 }
 

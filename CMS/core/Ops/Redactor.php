@@ -14,8 +14,10 @@ if (!defined('ABSPATH')) {
  *
  * - Schlüssel: Zugangsdaten wie im Logger (`Logger::isSensitiveKey()`), dazu Personenbezug (`email`, `mail`, `ip`,
  *   `ip_address`, `user_agent`, `iban`, `phone`, `recipient`) und Verbindungsangaben (`dsn`). Der Wert wird zu `[entfernt]`.
- * - Werte: Bearer-Token, PEM-Blöcke, JWT, Zugangsdaten in URLs (`https://user:pass@`), `password=…`/`token=…` in
- *   Text, Query und DSN, E-Mail-Adressen sowie IPv4/IPv6-Adressen.
+ * - Werte: PEM-Blöcke, JWT, E-Mail-Adressen, IPv4/IPv6-Adressen und Zugangsdaten in Texten über
+ *   `Logger::maskCredentialsInText()` (Bearer, `Authorization: Basic …`, URL-Zugangsdaten auch ohne Benutzer wie
+ *   `redis://:pw@`, `password=…`/`token=…` in Text, Query und DSN, zusammengesetzte Namen wie `db_password`,
+ *   `client_secret`, `access_token`, JSON-Schlüssel).
  * - Ausnahmen werden zum Klassennamen, andere Objekte ebenso; nie `getMessage()`.
  */
 final class Redactor
@@ -63,13 +65,12 @@ final class Redactor
     public static function redactText(string $value): string
     {
         $r = self::REMOVED;
+        $value = preg_replace('/-----BEGIN [A-Z0-9 ]+-----.*?(?:-----END [A-Z0-9 ]+-----|$)/s', $r, $value) ?? $value;
+        // Audit 4.3 OPS-02: Zugangsdaten über dieselben Muster wie der Logger; vor dem E-Mail-Muster, damit der Host in
+        // `redis://[entfernt]@cache.local` lesbar bleibt.
+        $value = Logger::maskCredentialsInText($value, $r);
         $patterns = [
-            '/-----BEGIN [A-Z0-9 ]+-----.*?(?:-----END [A-Z0-9 ]+-----|$)/s' => $r,
-            '/\bBearer\s+[A-Za-z0-9._~+\/-]+=*/i' => 'Bearer ' . $r,
             '/\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*/' => $r,
-            '#\b([a-z][a-z0-9+.-]*://)[^/\s:@]+:[^/\s@]*@#i' => '$1' . $r . '@',
-            '/([?&;](?:token|csrf_token|nonce|key|secret|password|passwd|pass|pwd|signature|sig)=)[^&;\s]+/i' => '$1' . $r,
-            '/\b(password|passwd|passphrase|secret|token|credential|api[_-]?key|access[_-]?key|secret[_-]?key)(\s*[=:]\s*)("[^"]*"|\'[^\']*\'|[^\s&;,]+)/i' => '$1$2' . $r,
             '/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/' => $r,
         ];
         foreach ($patterns as $pattern => $replacement) {
