@@ -1155,6 +1155,30 @@ T::run('Redaktion von Titel, Text und Kontext', static function (): void {
     T::same([200, str_repeat('ä', 200), 1.5, false, null], [mb_strlen($stored['long']), $stored['short'], $stored['float'], $stored['flag'], $stored['none']], 'Zeichenkette auf 200 Zeichen gekürzt, Skalare bleiben');
 });
 
+T::run('Audit 4.3 ALERT-02: Titel und Text nach der Redaktion gekürzt', static function (): void {
+    $f = new AlertFixture(alertDatabase());
+    // Unabhängig vom Standard des Servers: strikter Modus, in dem ein zu langer Titel das UPDATE scheitern lässt.
+    $f->db->execute("SET SESSION sql_mode = 'STRICT_TRANS_TABLES,NO_ENGINE_SUBSTITUTION'");
+    $title = str_repeat('T', 143) . ' a@b.de';
+    $message = str_repeat('m', 1990) . ' a@b.de';
+    T::same([150, 1997], [mb_strlen($title), mb_strlen($message)], 'Eingabe innerhalb der Grenzen');
+    T::same(AlertOutcome::Delivered, $f->service->raise(new Alert('cron.stale', 'cron', 'error', $title, $message)), 'genau 150 Zeichen mit Redaktion angenommen');
+    T::same(mb_substr(str_repeat('T', 143) . ' [entfernt]', 0, 150), $f->mail->deliveries[0]->alert->title, 'Titel der Zustellung nach der Redaktion auf 150 Zeichen gekürzt');
+    T::same(2000, mb_strlen($f->mail->deliveries[0]->alert->message), 'Text nach der Redaktion auf 2 000 Zeichen gekürzt');
+    T::check(!str_contains($f->mail->deliveries[0]->alert->title . $f->mail->deliveries[0]->alert->message, 'a@b.de'), 'erst redigiert, dann gekürzt');
+    $f->minutes(1);
+    T::same(AlertOutcome::Suppressed, $f->service->raise(new Alert('cron.stale', 'cron', 'error', $title, $message)), 'Wiederholung in der offenen Phase nicht abgelehnt');
+    T::same(2, (int) $f->row('cron.stale')->occurrences, 'Wiederholung gezählt');
+    $f->minutes(1);
+    T::same(AlertOutcome::Delivered, $f->service->raise(new Alert('cron.stale', 'cron', 'critical', $title, '')), 'Eskalation zugestellt');
+    T::same(2, count($f->mail->deliveries), 'Eskalation auch per Mail');
+    $f->service->resolve('cron.stale');
+    $f->minutes(120);
+    T::same(AlertOutcome::Delivered, $f->service->raise(new Alert('cron.stale', 'cron', 'error', $title, '')), 'neue Phase nach Entwarnung zugestellt');
+    T::same(null, $f->row('cron.stale')->resolved_at, 'Phase wieder offen');
+    T::same(150, mb_strlen((string) $f->row('cron.stale')->title), 'gespeicherter Titel 150 Zeichen');
+});
+
 T::run('Ablehnung ohne Ausnahme', static function (): void {
     $f = new AlertFixture(alertDatabase());
     $cases = [

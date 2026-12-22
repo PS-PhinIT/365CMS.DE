@@ -18,7 +18,8 @@ if (!defined('ABSPATH')) {
  * Cooldowns, globales Mail-Budget, Kanäle in fester Reihenfolge und Hooks für Plugins.
  *
  * Ablauf von `raise()`:
- * 1. Prüfen und normalisieren (Schlüssel, Quelle, Schwere, Längen); Titel, Text und Kontext durch den `Redactor`.
+ * 1. Prüfen und normalisieren (Schlüssel, Quelle, Schwere, Längen); Titel, Text und Kontext durch den `Redactor`,
+ *    danach auf 150 bzw. 2 000 Zeichen gekürzt (Audit 4.3 ALERT-02).
  * 2. `alert_state` schreiben: neue Zeile oder neue Phase (war entwarnt) oder Wiederholung der offenen Phase
  *    (`occurrences + 1`, Schwere steigt nur).
  * 3. Zustellen, wenn die Schwere gestiegen ist, eine neue Phase mit `error`/`critical` beginnt oder die letzte
@@ -490,12 +491,14 @@ final class AlertService
             return 'message_too_long';
         }
 
+        // Audit 4.3 ALERT-02: Der Redactor kann verlängern (`[entfernt]` ist länger als z. B. „::1“); erst redigieren,
+        // dann kürzen, sonst scheitert das UPDATE von `title VARCHAR(150)` unter striktem sql_mode.
         return new Alert(
             $alert->key,
             $alert->source,
             $severity,
-            Redactor::redactText($title),
-            Redactor::redactText($message),
+            mb_substr(Redactor::redactText($title), 0, self::MAX_TITLE_LENGTH),
+            mb_substr(Redactor::redactText($message), 0, self::MAX_MESSAGE_LENGTH),
             self::normalizeContext($alert->context)
         );
     }
