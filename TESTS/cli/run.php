@@ -576,13 +576,70 @@ T::run('W2.1: Core-Befehle, Art und Ampel', static function (): void {
     T::same(2, RunResult::ok()->withExitCode(2)->withDuration(5)->exitCode(), 'withDuration behält die Ampel');
 });
 
+T::run('Audit 4.3 OPS-06: OPcache-Marke wertet opcache_reset() aus und hält das Ergebnis fest', static function (): void {
+    $r = CMS\Ops\OpcacheResetRequest::class;
+    @mkdir(CMS\Ops\JobLock::directory(), 0775, true);
+    @unlink($r::markerPath());
+    @unlink($r::resultPath());
+    T::same(null, $r::consume(static fn (): string => 'reset'), 'ohne Marke: nichts');
+
+    T::check($r::request() && $r::pending(), 'request() legt die Marke an');
+    $refused = $r::consume(static fn (): string => 'refused');
+    T::same([false, 'refused', PHP_SAPI], [$refused['ok'] ?? null, $refused['reason'] ?? null, $refused['sapi'] ?? null], 'abgelehnt: ok false');
+    T::same(false, $r::pending(), 'Marke eingelöst, auch bei Fehlschlag');
+    T::same(['refused', false], [$r::lastResult()['reason'] ?? null, $r::lastResult()['ok'] ?? null], 'Ergebnis festgehalten');
+    T::same('0664', sprintf('%04o', fileperms($r::resultPath()) & 0777), 'Ergebnisdatei 0664 (Gruppe darf löschen)');
+    T::same(null, $r::consume(static fn (): string => 'reset'), 'zweiter Request: nichts (genau einer leert)');
+
+    foreach (['not_loaded', 'disabled', 'reset'] as $reason) {
+        $r::request();
+        T::same(false, is_file($r::resultPath()), 'request() löscht das alte Ergebnis (' . $reason . ')');
+        $result = $r::consume(static fn (): string => $reason);
+        T::same([true, $reason], [$result['ok'] ?? null, $result['reason'] ?? null], $reason . ': ok true (nichts veraltet bzw. geleert)');
+    }
+    $r::request();
+    T::same('refused', $r::consume(static fn (): string => 'unbekannt')['reason'] ?? null, 'unbekannter Grund gilt als abgelehnt');
+    $r::request();
+    T::same('refused', $r::consume(static function (): string {
+        throw new RuntimeException('x');
+    })['reason'] ?? null, 'Ausnahme gilt als abgelehnt');
+
+    file_put_contents($r::resultPath(), '{kaputt');
+    T::same(null, $r::lastResult(), 'kaputte Ergebnisdatei: kein Ergebnis');
+    file_put_contents($r::resultPath(), '{"at":1,"ok":true,"reason":"irgendwas"}');
+    T::same(null, $r::lastResult(), 'unbekannter Grund in der Datei: kein Ergebnis');
+
+    // Symlinks an der Stelle von Marke und Ergebnis (OPS-01-Regel): das Ziel bleibt unverändert.
+    $victim = rtrim(ABSPATH, '/') . '/ops06-victim.txt';
+    file_put_contents($victim, 'GEHEIM');
+    @unlink($r::resultPath());
+    @unlink($r::markerPath());
+    symlink($victim, $r::markerPath());
+    T::same(false, $r::request(), 'Symlink statt Marke: request() lehnt ab');
+    T::same(false, $r::pending(), 'Symlink zählt nicht als offene Marke');
+    T::same(null, $r::consume(static fn (): string => 'reset'), 'Symlink als Marke: kein Reset');
+    T::check(!is_link($r::markerPath()), 'Symlink als Marke wird entfernt');
+    T::same('GEHEIM', file_get_contents($victim), 'Ziel der Marke unverändert');
+    file_put_contents($r::markerPath(), '1');
+    symlink($victim, $r::resultPath());
+    $r::consume(static fn (): string => 'refused');
+    T::same('GEHEIM', file_get_contents($victim), 'Symlink statt Ergebnisdatei: Ziel unverändert');
+    T::same(null, $r::lastResult(), 'Ergebnis über Symlink wird nicht gelesen');
+    unlink($r::resultPath());
+    unlink($victim);
+    T::check(str_contains($r::reasonText('refused'), 'opcache.restrict_api'), 'Text bei Ablehnung nennt opcache.restrict_api');
+});
+
 T::run('W2.1: Quelltext (OPcache-Marke, Toolbar, Diagnosebericht)', static function (): void {
     $core = dirname(__DIR__, 2) . '/CMS/';
     $bootstrap = (string) file_get_contents($core . 'core/Bootstrap.php');
     T::check(preg_match('/private function consumeOpcacheResetRequest\(\): void\s*\{\s*if \(\$this->mode === \'cli\'\) \{\s*return;/', $bootstrap) === 1, 'Bootstrap löst die Marke nur außerhalb der Konsole ein');
-    T::check(str_contains($bootstrap, "'opcache-reset.request'") && str_contains($bootstrap, 'is_file($marker) && @unlink($marker) && function_exists(\'opcache_reset\')'), 'erst löschen, dann leeren: genau ein Request leert den OPcache');
+    // Audit 4.3 OPS-06: Bootstrap löst die Marke über OpcacheResetRequest ein (löschen, dann leeren, Ergebnis festhalten).
+    T::check(str_contains($bootstrap, '\CMS\Ops\OpcacheResetRequest::consume();'), 'Bootstrap löst die Marke über OpcacheResetRequest ein');
+    $request = (string) file_get_contents($core . 'core/Ops/OpcacheResetRequest.php');
+    T::check(str_contains($request, 'if (!is_file($marker) || !@unlink($marker)) {' . "\n            return null;\n        }"), 'erst löschen, dann leeren: genau ein Request leert den OPcache');
     T::check(str_contains($bootstrap, "\$this->validateBundledPhpPlatform();\n        Debug::checkpoint('bootstrap.platform_validated', ['mode' => \$this->mode]);\n        \$this->consumeOpcacheResetRequest();"), 'Bootstrap ruft die Prüfung beim Start auf');
-    T::same(CMS\Cli\Commands\OpcacheResetCommand::MARKER, 'opcache-reset.request', 'Befehl und Bootstrap nutzen dieselbe Marke');
+    T::same([CMS\Ops\OpcacheResetRequest::MARKER, 'opcache-reset.request'], [CMS\Cli\Commands\OpcacheResetCommand::MARKER, CMS\Ops\OpcacheResetRequest::MARKER], 'Befehl und Bootstrap nutzen dieselbe Marke');
     $toolbar = (string) file_get_contents($core . 'core/Services/AdminToolbarService.php');
     T::check(str_contains($toolbar, "if ((\$scope === 'all' && PHP_SAPI !== 'cli') || \$scope === 'opcache') {"), 'Toolbar-Bereich all leert auf der Konsole keinen OPcache');
     T::check(str_contains($toolbar, "'über die Konsole' : 'über die Admin-Toolbar'"), 'Audit-Text nennt die Konsole');
@@ -656,6 +713,22 @@ T::run('W2.1: Befehle gegen MariaDB (Testinstallation, eigener Prozess je Aufruf
     $marker = $cli('cache:opcache-reset', '--json');
     T::check($marker['code'] === 0 && is_file($root . 'cache/locks/opcache-reset.request'), 'cache:opcache-reset legt die Marke im Sperrverzeichnis an');
     T::same(true, $cli('status', '--json')['json']['data']['opcache_reset_pending'] ?? null, 'status zeigt die offene Marke');
+    // Audit 4.3 OPS-06: Ein Web-Request hat die Marke eingelöst, der Reset wurde abgelehnt.
+    unlink($root . 'cache/locks/' . CMS\Ops\OpcacheResetRequest::MARKER);
+    $resultFile = $root . 'cache/locks/' . CMS\Ops\OpcacheResetRequest::RESULT;
+    file_put_contents($resultFile, (string) json_encode(['at' => time(), 'ok' => false, 'reason' => 'refused', 'sapi' => 'fpm-fcgi']));
+    $refusedStatus = $cli('status', '--json');
+    $opcacheWarnings = static fn (array $run): array => array_values(array_filter((array) ($run['json']['warnings'] ?? []), static fn ($w): bool => str_contains((string) $w, 'OPcache-Reset')));
+    T::same([false, false, 'refused', 'fpm-fcgi'], [$refusedStatus['json']['data']['opcache_reset_pending'] ?? null, $refusedStatus['json']['data']['opcache_reset_last']['ok'] ?? null, $refusedStatus['json']['data']['opcache_reset_last']['reason'] ?? null, $refusedStatus['json']['data']['opcache_reset_last']['sapi'] ?? null], 'status: letzter Reset abgelehnt', $refusedStatus['stdout']);
+    T::same(['Der letzte OPcache-Reset im Webserver ist fehlgeschlagen: opcache_reset() wurde abgelehnt, etwa durch opcache.restrict_api.'], $opcacheWarnings($refusedStatus), 'status warnt nach abgelehntem Reset');
+    T::same(1, $cli('status', '--json', '--exit-on=warning')['code'], 'status --exit-on=warning: 1 nach abgelehntem Reset');
+    file_put_contents($resultFile, (string) json_encode(['at' => time(), 'ok' => true, 'reason' => 'not_loaded', 'sapi' => 'fpm-fcgi']));
+    $notLoaded = $cli('status', '--json');
+    T::same(['not_loaded', []], [$notLoaded['json']['data']['opcache_reset_last']['reason'] ?? null, $opcacheWarnings($notLoaded)], 'OPcache im Webserver nicht geladen: Ergebnis ohne Warnung');
+    file_put_contents($resultFile, (string) json_encode(['at' => time(), 'ok' => false, 'reason' => 'refused', 'sapi' => 'fpm-fcgi']));
+    T::same(0, $cli('cache:opcache-reset', '--quiet')['code'], 'cache:opcache-reset erneut');
+    $again = $cli('status', '--json');
+    T::same([false, true, null, []], [is_file($resultFile), $again['json']['data']['opcache_reset_pending'] ?? null, array_key_exists('opcache_reset_last', (array) ($again['json']['data'] ?? [])) ? $again['json']['data']['opcache_reset_last'] : 'fehlt', $opcacheWarnings($again)], 'neue Marke: altes Ergebnis gelöscht, keine Warnung', $again['stdout']);
     T::same(0, $cli('cache:clear', '--scope=pages', '--quiet')['code'], 'cache:clear --scope=pages');
     $cron = $cli('cron:run', '--task=nope', '--json');
     T::same([2, 'invalid_value'], [$cron['code'], $cron['json']['errors'][0]['code'] ?? null], 'cron:run mit unbekannter Aufgabe: Benutzungsfehler');
