@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Übersicht
 
-> **Stand:** 2026-12-14 | **Version:** 4.3.0 | **Schema:** v28 | **Status:** Stable
+> **Stand:** 2026-12-20 | **Version:** 4.3.1 | **Schema:** v28 | **Status:** Stable
 
 ## English (summary)
 
@@ -26,7 +26,7 @@ This folder documents the runtime core in `CMS/core/`: bootstrap and request lif
 
 ### Kernfakten
 
-- `CMS\Version::CURRENT = '4.3.0'`, Schema `v28`, PHP ≥ 8.4.1.
+- `CMS\Version::CURRENT = '4.3.1'`, Schema `v28`, PHP ≥ 8.4.1.
 - Einstieg `CMS/index.php` → `CMS\Bootstrap` → Modus `cli`/`api`/`admin`/`web` → `CMS\Router`.
 - Routing nach Präfix: `/api` → `ApiRouter`, `/admin` → `AdminRouter`, `/member`/`/dashboard` → `MemberRouter`, Rest → `PublicRouter` + `ThemeRouter`.
 - Erweiterung über `CMS\Hooks`, Plugins (`CMS/plugins/`) und Themes (`CMS/themes/`).

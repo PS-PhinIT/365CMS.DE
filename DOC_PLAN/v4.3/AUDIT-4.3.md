@@ -2,7 +2,7 @@
 
 > **Stand:** 2026-12-15 | **Prüfstand:** 4.3.0 / Schema v28 / `main` = `d9afc7d68`
 > **Vorgänger:** Audit-Katalog 4.2.0 (`git show 7070b4eaf^:DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md`)
-> **Umsetzung:** Arbeitspakete in Abschnitt 5; die sechs Befunde der Schwere „mittel“ sind für 4.3.1 umgesetzt (AP-431-01 … 06, Stand 2026-12-15)
+> **Umsetzung:** Arbeitspakete in Abschnitt 5; die sechs Befunde der Schwere „mittel“ sind umgesetzt (AP-431-01 … 06) und mit 4.3.1 ausgeliefert (20.12.2026, PR #216)
 
 ## English (summary)
 

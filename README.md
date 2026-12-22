@@ -7,7 +7,7 @@
 **Self-hosted PHP CMS for websites, blogs and member portals.**<br>
 No framework, no build step, no Composer run on the server.
 
-[![Version](https://img.shields.io/badge/version-4.3.0-2563eb?style=flat-square)](https://github.com/PS-PhinIT/365CMS.DE/releases)
+[![Version](https://img.shields.io/badge/version-4.3.1-2563eb?style=flat-square)](https://github.com/PS-PhinIT/365CMS.DE/releases)
 [![PHP](https://img.shields.io/badge/PHP-8.4.1%2B-777BB4?style=flat-square&logo=php&logoColor=white)](https://www.php.net/)
 [![Database](https://img.shields.io/badge/MySQL%20%7C%20MariaDB-utf8mb4-4479A1?style=flat-square&logo=mysql&logoColor=white)](#requirements)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--or--later-orange?style=flat-square)](LICENSE)
@@ -48,7 +48,7 @@ No framework, no build step, no Composer run on the server.
 
 It is built for people who run a company site, a technical blog or a member portal and do not want to assemble the basics from a dozen plugins. Forms, newsletter, knowledge base, downloads, feed aggregator and a community forum ship in the core. Security measures such as a strict Content Security Policy, passkeys and per-role MFA are part of the core as well.
 
-Current version: **4.3.0**, released `2026-12-14`. Release 4.3.0 adds a command-line console (`cli.php`), shared locks for background jobs and alerts by admin notice, mail and webhook; see [README-4.3.0.md](RELEASE/README-4.3.0.md).
+Current version: **4.3.1**, released `2026-12-20`. Release 4.3.1 fixes the medium findings of the audit of 4.3.0 (LDAP sign-in, Editor.js uploads by members, scheduled posts, restoring backups, alerts, payments after cancellation), without a schema change; see [README-4.3.1.md](RELEASE/README-4.3.1.md). Release 4.3.0 added the command-line console (`cli.php`), shared locks for background jobs and alerts by admin notice, mail and webhook ([README-4.3.0.md](RELEASE/README-4.3.0.md)).
 
 ## Features
 
@@ -161,7 +161,7 @@ git clone https://github.com/PS-PhinIT/365CMS.DE.git
 
 ```bash
 # in the folder with the downloaded packages
-sha256sum -c --ignore-missing 365CMS-4.3.0-SHA256SUMS.txt
+sha256sum -c --ignore-missing 365CMS-4.3.1-SHA256SUMS.txt
 
 # after copying the new code, in the installation's CMS/ folder, as the web server user
 php cli.php schema:status            # show the database status
@@ -233,7 +233,7 @@ Bundled components keep their own licences (MIT, BSD, ISC, Apache-2.0, LGPL, SIL
 
 ## Changelog
 
-All changes are listed in [Changelog.md](Changelog.md) (German). Release notes per package are in `RELEASE/README-<version>.md`, for example [README-4.3.0.md](RELEASE/README-4.3.0.md).
+All changes are listed in [Changelog.md](Changelog.md) (German). Release notes per package are in `RELEASE/README-<version>.md`, for example [README-4.3.1.md](RELEASE/README-4.3.1.md).
 
 ---
 
@@ -241,7 +241,7 @@ All changes are listed in [Changelog.md](Changelog.md) (German). Release notes p
 
 ## Deutsch
 
-**365CMS** ist ein selbst gehostetes CMS in PHP ohne Framework und ohne Build-Schritt, für Firmenwebsites, Fachblogs und Mitgliederportale. Formulare, Newsletter, Knowledgebase, Downloads, Feed-Aggregator und ein Community-Forum gehören zum Core. Aktuell ist Version **4.3.0** vom 14.12.2026 mit der Konsole `cli.php`, gemeinsamen Sperren für Hintergrundaufgaben und Alarmen per Admin-Hinweis, Mail und Webhook ([README-4.3.0.md](RELEASE/README-4.3.0.md)).
+**365CMS** ist ein selbst gehostetes CMS in PHP ohne Framework und ohne Build-Schritt, für Firmenwebsites, Fachblogs und Mitgliederportale. Formulare, Newsletter, Knowledgebase, Downloads, Feed-Aggregator und ein Community-Forum gehören zum Core. Aktuell ist Version **4.3.1** vom 20.12.2026 mit den Korrekturen aus dem Audit von 4.3.0 ([README-4.3.1.md](RELEASE/README-4.3.1.md)); 4.3.0 brachte die Konsole `cli.php`, gemeinsame Sperren für Hintergrundaufgaben und Alarme per Admin-Hinweis, Mail und Webhook ([README-4.3.0.md](RELEASE/README-4.3.0.md)).
 
 **Auf einen Blick**
 
