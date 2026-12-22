@@ -1917,8 +1917,11 @@ T::run('W4.6: community:recount gegen MariaDB (Trockenlauf, --forum, Sperre, Aud
 T::run('Quelltext: SAPI-Sperre, Webserver-Regeln, Plugins, Konfiguration', static function (): void {
     $repo = dirname(__DIR__, 2);
     $cli = (string) file_get_contents($repo . '/CMS/cli.php');
-    $sapi = strpos($cli, "if (PHP_SAPI !== 'cli') {\n    http_response_code(404);\n    exit;\n}");
+    // Audit 4.3 OPS-05: Der SAPI-Block meldet ein anderes PHP-Binary auf der Kommandozeile (ohne REQUEST_METHOD).
+    $sapi = strpos($cli, "if (PHP_SAPI !== 'cli') {\n    http_response_code(404);\n");
+    $sapiBlock = $sapi === false ? '' : substr($cli, $sapi, (int) strpos($cli, "\n}\n", $sapi) - $sapi);
     T::check($sapi !== false && $sapi < (int) strpos($cli, "require_once __DIR__ . '/config.php';"), 'cli.php: 404 im Web vor dem Laden der Konfiguration');
+    T::check(str_contains($sapiBlock, "if (!isset(\$_SERVER['REQUEST_METHOD'])) {") && str_contains($sapiBlock, "'php://stderr'") && str_contains($sapiBlock, 'exit(1);') && !str_contains($sapiBlock, 'STDERR,'), 'cli.php: ohne REQUEST_METHOD Zeile auf php://stderr und Exit 1', $sapiBlock);
     T::check(str_contains((string) file_get_contents($repo . '/CMS/.htaccess'), 'RewriteRule ^(?:config\.php|cli\.php|'), '.htaccess sperrt cli.php');
     T::same(2, substr_count((string) file_get_contents($repo . '/DOC/INSTALLATION.md'), 'location ~* ^/(?:config\.php|cli\.php|'), 'nginx-Beispiel (DE und EN) sperrt cli.php');
     $plugins = (string) file_get_contents($repo . '/CMS/core/PluginManager.php');
@@ -2007,12 +2010,15 @@ T::run('cli.php im Web: 404 ohne Inhalt', static function () use ($cliRoot): voi
     mkdir($web, 0775, true);
     copy($repo . '/CMS/cli.php', $web . '/cli.php');
     file_put_contents($web . '/config.php', "<?php\necho 'KONFIGURATION GELADEN';\n");
+    // Audit 4.3 OPS-05: Nicht-CLI-SAPI ohne REQUEST_METHOD (wie php-cgi auf der Kommandozeile) über einen Router.
+    file_put_contents($web . '/router.php', "<?php\nif ((\$_SERVER['REQUEST_URI'] ?? '') === '/ohne-methode') {\n    unset(\$_SERVER['REQUEST_METHOD']);\n    require __DIR__ . '/cli.php';\n}\n\nreturn false;\n");
+    $serverErr = $cliRoot . '/web-server.err';
 
     $port = 0;
     $server = null;
     for ($try = 0; $try < 5 && $server === null; $try++) {
         $port = random_int(20000, 45000);
-        $process = proc_open([PHP_BINARY, '-S', '127.0.0.1:' . $port, '-t', $web], [0 => ['pipe', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
+        $process = proc_open([PHP_BINARY, '-S', '127.0.0.1:' . $port, '-t', $web, $web . '/router.php'], [0 => ['pipe', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', $serverErr, 'w']], $pipes);
         if (!is_resource($process)) {
             continue;
         }
@@ -2043,10 +2049,16 @@ T::run('cli.php im Web: 404 ohne Inhalt', static function () use ($cliRoot): voi
         $status = (string) ($http_response_header[0] ?? '');
         T::check(str_contains($status, ' 404'), 'Antwort 404', $status);
         T::same('', (string) $body, 'kein Inhalt, die Konfiguration wird nicht geladen');
+        $body = @file_get_contents('http://127.0.0.1:' . $port . '/ohne-methode', false, $context);
+        $status = (string) ($http_response_header[0] ?? '');
+        T::check(str_contains($status, ' 404') && (string) $body === '', 'ohne REQUEST_METHOD: weiter 404 ohne Inhalt', $status . ' ' . $body);
     } finally {
         proc_terminate($server);
         proc_close($server);
     }
+    $log = (string) @file_get_contents($serverErr);
+    T::check(str_contains($log, '365CMS-Konsole kann nicht starten: cli.php läuft nur mit dem CLI-Binary von PHP (aktiv: cli-server)'), 'ohne REQUEST_METHOD: Zeile auf STDERR', $log);
+    T::check(!str_contains($log, 'KONFIGURATION GELADEN'), 'ohne REQUEST_METHOD: Konfiguration nicht geladen');
 });
 
 T::finish();
