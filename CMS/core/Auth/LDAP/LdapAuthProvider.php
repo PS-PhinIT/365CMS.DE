@@ -39,7 +39,7 @@ final class LdapAuthProvider
     public const FAILURE_UNAVAILABLE = 'unavailable';
     /** LDAP ist nicht eingerichtet. */
     public const FAILURE_NOT_CONFIGURED = 'not_configured';
-    /** Audit 4.3 REST-05: Im CMS vorübergehend gesperrt, kein Bind mit dem Passwort (zählt nicht für die Sperre je IP). */
+    /** Audit 4.3 REST-05: Im CMS vorübergehend gesperrt, kein Bind mit dem Passwort (zählt im IP-Limit, nicht in der Kette je Konto). */
     public const FAILURE_LOCKED = 'locked';
 
     /**

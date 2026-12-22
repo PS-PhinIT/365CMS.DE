@@ -245,7 +245,8 @@ final class AuthManager
      * Ohne eigene Anmeldesperre: Der öffentliche Login ruft {@see \CMS\Auth::loginViaLdap()} auf, das IP-Limit und
      * Kontoverzögerung wie beim Passwort-Login vorschaltet und über `$beforeBind` die Sperre je Verzeichniskonto prüft
      * (Audit 4.3 REST-05, {@see LdapAuthProvider::authenticate()}). Ob ein Fehlschlag dort zählt, sagt
-     * `ldap()->lastFailure()` (nur {@see LdapAuthProvider::FAILURE_CREDENTIALS}).
+     * `ldap()->lastFailure()` ({@see LdapAuthProvider::FAILURE_CREDENTIALS}; {@see LdapAuthProvider::FAILURE_LOCKED} nur im
+     * IP-Limit).
      *
      * @param (\Closure(string): bool)|null $beforeBind
      * @return bool|string true bei Erfolg, 'MFA_REQUIRED' oder Fehlertext sonst

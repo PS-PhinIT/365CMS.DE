@@ -61,7 +61,10 @@ T::run('4.3.0 W4.5: Anmeldung mit Firmenkonto unter derselben Sperre wie der Pas
     $verify = strpos($ldap, '$authManager->authenticateViaLdap($username, $password, $remember, $guard)');
     T::check($record !== false && $check !== false && $delay !== false && $verify !== false && $record < $check && $check < $delay && $delay < $verify, 'Eintrag im IP-Limit „login“, Limitprüfung und Kontoverzögerung vor der LDAP-Prüfung');
     T::check(preg_match("/finally \\{\\s*if \\(!\\\$counts\\) \\{\\s*Security::releaseDbRateLimitAttempt\\(\\\$clientIp, 'login', \\\$username\\);/", $ldap) === 1, 'Eintrag wird zurückgenommen, wenn der Versuch kein Fehlversuch war (finally)');
-    T::same(1, substr_count($ldap, '$counts = true;'), 'genau eine Stelle markiert einen Fehlversuch');
+    // Audit 4.3 REST-05: Zweite Stelle ist der gesperrte Versuch (bleibt im IP-Limit, ohne Kontoverzögerung); Verhalten mit
+    // Datenbank prüft die Suite ldap-login.
+    T::same(2, substr_count($ldap, '$counts = true;'), 'genau zwei Stellen lassen den Eintrag im IP-Limit stehen (Fehlversuch, gesperrter Versuch)');
+    T::check(preg_match('/lastFailure\\(\\) === \\\\CMS\\\\Auth\\\\LDAP\\\\LdapAuthProvider::FAILURE_LOCKED\\) \\{\\s*(?:\\/\\/[^\\n]*\\s*)*\\$counts = true;\\s*\\}/', $ldap) === 1, 'gesperrter Versuch zählt im IP-Limit, ohne Kontoverzögerung');
     T::check(preg_match('/lastFailure\\(\\) === \\\\CMS\\\\Auth\\\\LDAP\\\\LdapAuthProvider::FAILURE_CREDENTIALS\\) \\{\\s*\\$counts = true;\\s*\\$this->recordAccountLoginFailure\\(\\$accountKey\\);/', $ldap) === 1, 'nur unbekannter Name oder falsches Passwort zählt (nicht „Verzeichnis nicht erreichbar“)');
 
     $provider = (string) file_get_contents(ABSPATH . 'core/Auth/LDAP/LdapAuthProvider.php');

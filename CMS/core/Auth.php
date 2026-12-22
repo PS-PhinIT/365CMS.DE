@@ -432,7 +432,8 @@ class Auth
      * Namens (Schlüssel ist der DN). Nach einer Kette von `LDAP_LOCKOUT_THRESHOLD` Fehlversuchen (Standard 3), deren Abstände
      * und deren letzter höchstens `LDAP_LOCKOUT_WINDOW` Sekunden (Standard 1800) zurückliegen, bindet das CMS dieses Konto
      * nicht mehr, auch nicht mit richtigem Passwort. So sperrt der CMS-Login das Konto nicht im Verzeichnis (badPwdCount).
-     * Gesperrte Versuche verlängern die Sperre nicht; ein gelungener Bind löscht die Kette; `user:unlock` hebt sie auf.
+     * Gesperrte Versuche verlängern die Sperre nicht, zählen aber im IP-Limit „login“ wie ein Fehlversuch; ein gelungener
+     * Bind löscht die Kette; `user:unlock` hebt sie auf.
      */
     public function loginViaLdap(string $username, string $password, bool $remember = false): bool|string
     {
@@ -485,6 +486,11 @@ class Auth
             } elseif ($authManager->ldap()->lastFailure() === \CMS\Auth\LDAP\LdapAuthProvider::FAILURE_CREDENTIALS) {
                 $counts = true;
                 $this->recordAccountLoginFailure($accountKey);
+            } elseif ($authManager->ldap()->lastFailure() === \CMS\Auth\LDAP\LdapAuthProvider::FAILURE_LOCKED) {
+                // Audit 4.3 REST-05: Auch ein gesperrter Versuch kostet Dienstkonto-Bind, Suche und Audit-Zeile. Er bleibt im
+                // IP-Limit „login“ stehen, sonst schickte eine IP für einen gesperrten Namen beliebig viele Anfragen an das
+                // Verzeichnis. Die Kette je Verzeichniskonto und die Kontoverzögerung verlängert er nicht.
+                $counts = true;
             }
             $this->settleLdapAccountLock($ldapLockKey, $clientIp, $authManager->ldap()->lastFailure());
 

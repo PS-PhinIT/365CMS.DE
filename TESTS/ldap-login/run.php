@@ -196,6 +196,102 @@ T::run('Audit 4.3 REST-05: Sperre je Verzeichniskonto in der Datenbank (Wächter
     $pdo->exec('DELETE FROM cms_login_attempts');
 });
 
+T::run('Audit 4.3 REST-05: gesperrte Versuche zählen im IP-Limit „login“, nicht in der Kette je Verzeichniskonto (loginViaLdap)', static function () use ($siteDir, $pdo): void {
+    $pdo->exec('DELETE FROM cms_login_attempts');
+    $pdo->exec("DELETE FROM cms_audit_log WHERE action IN ('ldap_login_failed', 'login_blocked')");
+    // Ganzer Weg über Auth::loginViaLdap() mit Datenbank, ohne Verzeichnisserver: ein LdapRecord-Ersatz zählt die Binds (wie in
+    // TESTS/security/ldap-config.php). Ohne PHP-Erweiterung ldap meldet AuthManager::isLdapEnabled() „nicht eingerichtet“;
+    // der Kindprozess setzt dafür extension_loaded() im Namensraum CMS\Auth und die LDAP-Konstanten, die LdapRecord liest.
+    $data = providerChild($siteDir, <<<'PHP'
+        foreach (['LDAP_DEREF_NEVER' => 0, 'LDAP_OPT_PROTOCOL_VERSION' => 17, 'LDAP_OPT_REFERRALS' => 8, 'LDAP_OPT_NETWORK_TIMEOUT' => 20485,
+            'LDAP_OPT_ERROR_STRING' => 50, 'LDAP_OPT_DIAGNOSTIC_MESSAGE' => 50, 'LDAP_OPT_SERVER_CONTROLS' => 18, 'LDAP_ESCAPE_FILTER' => 1,
+            'LDAP_ESCAPE_DN' => 2, 'LDAP_CONTROL_PAGEDRESULTS' => '1.2.840.113556.1.4.319'] as $name => $value) {
+            defined($name) || define($name, $value);
+        }
+        if (!extension_loaded('ldap')) {
+            eval('namespace CMS\Auth; function extension_loaded(string $name): bool { return $name === "ldap" || \extension_loaded($name); }');
+        }
+        $_SERVER['REMOTE_ADDR'] = '192.0.2.20';
+        final class CountingLdap extends \LdapRecord\Ldap
+        {
+            public array $binds = [];
+            private array $entries = [];
+            private const PASSWORDS = ['cn=svc,dc=lab,dc=example' => 'lab-ldap-passwort', 'uid=alice,ou=people,dc=lab,dc=example' => 'richtig'];
+            public function connect(string|array $hosts = [], int $port = 389, ?string $protocol = null): bool { $this->connection = true; $this->host = '127.0.0.1'; return true; }
+            public function isConnected(): bool { return true; }
+            public function setOption(int $option, mixed $value): bool { return true; }
+            public function bind(?string $dn = null, ?string $password = null, ?array $controls = null): \LdapRecord\LdapResultResponse
+            {
+                $this->binds[] = (string) $dn;
+                $this->bound = (self::PASSWORDS[$dn] ?? null) === $password;
+                return new \LdapRecord\LdapResultResponse($this->bound ? 0 : 49);
+            }
+            public function search(string $dn, string $filter, array $attributes, bool $onlyAttributes = false, int $size = 0, int $time = 0, int $deref = 0, ?array $controls = null): mixed
+            {
+                $this->entries = str_contains($filter, '=alice)')
+                    ? ['count' => 1, 0 => ['dn' => 'uid=alice,ou=people,dc=lab,dc=example', 'uid' => ['count' => 1, 0 => 'alice'], 'count' => 1]]
+                    : ['count' => 0];
+                return 'ergebnis';
+            }
+            public function parseResult(mixed $result, int &$errorCode = 0, ?string &$dn = null, ?string &$errorMessage = null, ?array &$referrals = null, ?array &$controls = null): \LdapRecord\LdapResultResponse|false { return new \LdapRecord\LdapResultResponse(0); }
+            public function getEntries(mixed $result): array { return $this->entries; }
+            public function freeResult(mixed $result): bool { return true; }
+            public function getLastError(): ?string { return 'Invalid credentials'; }
+            public function errNo(): ?int { return 49; }
+            public function getDetailedError(): ?\LdapRecord\DetailedError { return null; }
+        }
+        $provider = \CMS\Auth\LDAP\LdapAuthProvider::instance();
+        $fake = new CountingLdap();
+        (new ReflectionProperty($provider, 'connection'))->setValue($provider, new \LdapRecord\Connection(\CMS\Auth\LDAP\LdapAuthProvider::connectionConfig(), $fake));
+        $db = \CMS\Database::instance();
+        $rows = static fn (): array => array_map('intval', array_values((array) $db->get_row(
+            "SELECT SUM(action = 'login') AS ip, SUM(action = 'ldap_account') AS chain, SUM(action = 'login_account') AS account FROM {$db->getPrefix()}login_attempts"
+        )));
+        $attempt = static function (string $password) use ($fake): array {
+            $fake->binds = [];
+            $result = \CMS\Auth::instance()->loginViaLdap('alice', $password);
+            return ['result' => $result, 'binds' => $fake->binds];
+        };
+        $out = ['enabled' => \CMS\Auth\AuthManager::instance()->isLdapEnabled(), 'invalid' => \CMS\Auth\AuthManager::LDAP_INVALID_MESSAGE, 'locked_message' => \CMS\Auth\AuthManager::LDAP_LOCKED_MESSAGE, 'fail' => [], 'locked' => []];
+        foreach ([1, 2, 3] as $i) {
+            $out['fail'][] = $attempt('falsch-' . $i);
+        }
+        $out['rows_after_fail'] = $rows();
+        foreach ([1, 2, 3, 4] as $i) {
+            $out['locked'][] = $attempt('richtig');
+        }
+        $out['rows_after_locked'] = $rows();
+        $out['audit'] = $db->get_col("SELECT action FROM {$db->getPrefix()}audit_log WHERE action IN ('ldap_login_failed', 'login_blocked') ORDER BY id");
+        echo json_encode($out, JSON_UNESCAPED_UNICODE);
+        PHP, <<<'PHP'
+        define('LDAP_HOST', '127.0.0.1');
+        define('LDAP_PORT', 389);
+        define('LDAP_BASE_DN', 'dc=lab,dc=example');
+        define('LDAP_USERNAME', 'cn=svc,dc=lab,dc=example');
+        define('LDAP_PASSWORD', 'lab-ldap-passwort');
+        define('LDAP_USE_SSL', false);
+        define('LDAP_USE_TLS', false);
+        PHP);
+    T::check(is_array($data) && ($data['enabled'] ?? false) === true, 'Kindprozess liefert ein Ergebnis, LDAP gilt als eingerichtet', mb_substr(is_array($data) ? T::export($data) : (string) $data, 0, 600));
+    if (!is_array($data) || ($data['enabled'] ?? false) !== true) {
+        return;
+    }
+    $service = 'cn=svc,dc=lab,dc=example';
+    $invalid = (string) ($data['invalid'] ?? '');
+    T::same([$invalid, $invalid, $invalid], array_column($data['fail'], 'result'), 'drei falsche Passwörter: abgewiesen');
+    T::same([3, 3, 3], $data['rows_after_fail'] ?? null, 'je drei Einträge im IP-Limit „login“, in der Kette je Verzeichniskonto und in der Kontoverzögerung');
+
+    $locked = (string) ($data['locked_message'] ?? '');
+    $results = array_column($data['locked'], 'result');
+    T::same([$locked, $locked], array_slice($results, 0, 2), 'Versuche 4 und 5 (richtiges Passwort): Sperre je Verzeichniskonto');
+    T::same([[$service], [$service]], array_slice(array_column($data['locked'], 'binds'), 0, 2), 'gesperrt: nur Dienstkonto-Bind, kein Bind mit dem Passwort');
+    T::check(str_starts_with((string) ($results[2] ?? ''), 'Zu viele Login-Versuche') && str_starts_with((string) ($results[3] ?? ''), 'Zu viele Login-Versuche'), 'ab dem sechsten Versuch greift das IP-Limit (Standard 5 Fehlversuche)', T::export($results));
+    T::same([[], []], array_slice(array_column($data['locked'], 'binds'), 2, 2), 'IP-Limit: keine weitere Anfrage an das Verzeichnis');
+    T::same([5, 3, 3], $data['rows_after_locked'] ?? null, 'gesperrte Versuche bleiben im IP-Limit stehen, verlängern weder die Kette je Verzeichniskonto noch die Kontoverzögerung');
+    T::same(['ldap_login_failed', 'ldap_login_failed', 'ldap_login_failed', 'ldap_login_failed', 'ldap_login_failed', 'login_blocked', 'login_blocked'], $data['audit'] ?? null, 'Audit: fünf Zeilen ldap_login_failed, danach nur noch login_blocked');
+    $pdo->exec('DELETE FROM cms_login_attempts');
+});
+
 if (!extension_loaded('ldap')) {
     $why = 'Anmeldung über HTTP übersprungen: PHP-Erweiterung ldap fehlt';
     echo '  ' . $why . PHP_EOL;
@@ -506,7 +602,9 @@ T::run('Audit 4.3 REST-05: harte Grenze je Verzeichniskonto, unabhängig von IP 
     T::check(str_contains(http($ldap, $locked['location'], $jar)['body'], 'vorübergehend gesperrt'), 'vierter Versuch mit richtigem Passwort: gesperrt');
     T::check(http($ldap, '/member/dashboard', $jar)['status'] !== 200, 'gesperrt: keine Sitzung');
     T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM cms_users WHERE email = 'erin@example.test'")->fetchColumn(), 'gesperrt: kein Bind, kein lokales Konto');
-    T::same([3, 0], [$ldapRows(), (int) $pdo->query("SELECT COUNT(*) FROM cms_login_attempts WHERE action = 'login'")->fetchColumn()], 'gesperrter Versuch verlängert die Sperre nicht und zählt nicht im IP-Limit');
+    // Audit 4.3 REST-05: Der gesperrte Versuch bleibt im IP-Limit „login“ stehen (eine IP kann so nicht beliebig viele Anfragen
+    // an das Verzeichnis schicken), verlängert die Kette je Verzeichniskonto aber nicht.
+    T::same([3, 1], [$ldapRows(), (int) $pdo->query("SELECT COUNT(*) FROM cms_login_attempts WHERE action = 'login'")->fetchColumn()], 'gesperrter Versuch verlängert die Sperre nicht und zählt im IP-Limit');
     $audit = $pdo->query("SELECT metadata FROM cms_audit_log WHERE action = 'ldap_login_failed' ORDER BY id DESC LIMIT 1")->fetchColumn();
     T::check(str_contains((string) $audit, '"reason":"locked"'), 'Audit ldap_login_failed mit Grund locked');
 
@@ -523,7 +621,9 @@ T::run('Audit 4.3 REST-05: harte Grenze je Verzeichniskonto, unabhängig von IP 
     T::same('/member', parse_url($free['location'], PHP_URL_PATH), '31 Minuten nach dem letzten Fehlversuch: angemeldet');
     T::same(0, $ldapRows(), 'gelungener Bind löscht die Kette');
 
-    // Unbekannter Name: dieselbe Sperre und dieselbe Meldung (keine Kontenaufzählung über die Sperre).
+    // Unbekannter Name: dieselbe Sperre und dieselbe Meldung (keine Kontenaufzählung über die Sperre). Die gesperrten Versuche
+    // oben stehen im IP-Limit; andere IP nachbilden, sonst griffe beim vierten Versuch das IP-Limit statt der Sperre je Konto.
+    $pdo->exec("DELETE FROM cms_login_attempts WHERE action = 'login'");
     for ($i = 1; $i <= 3; $i++) {
         ldapPost($ldap, jar(), 'niemand-rest05', 'falsch-' . $i);
     }
@@ -621,12 +721,13 @@ function seedDirectory(string $host, int $port, string $baseDn, string $adminDn,
  * Audit 4.3 REST-03: PHP-Quelltext in einem Kindprozess mit der Konfiguration der Testinstallation ausführen (Datenbank wie
  * die Website, keine LDAP-Konstanten); liefert die JSON-Ausgabe dekodiert, sonst die Rohausgabe.
  */
-function providerChild(string $siteDir, string $body): mixed
+/** `$prelude` läuft vor `config.php` (etwa LDAP-Konstanten, die die Konfiguration sonst mit leeren Werten belegt). */
+function providerChild(string $siteDir, string $body, string $prelude = ''): mixed
 {
     $file = tempnam(sys_get_temp_dir(), 'cms-ldap-provider-');
     $minPhp = version_compare(PHP_VERSION, '8.4.1', '<') ? "define('CMS_MIN_PHP_VERSION', PHP_VERSION);\n" : '';
     file_put_contents($file, "<?php\ndeclare(strict_types=1);\ndefine('ABSPATH', " . var_export($siteDir . '/', true) . ");\n" . $minPhp
-        . "require ABSPATH . 'config.php';\nrequire ABSPATH . 'core/autoload.php';\n" . $body . "\n");
+        . $prelude . "\nrequire ABSPATH . 'config.php';\nrequire ABSPATH . 'core/autoload.php';\n" . $body . "\n");
     $output = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($file) . ' 2>&1');
     @unlink($file);
     $data = json_decode($output, true);
