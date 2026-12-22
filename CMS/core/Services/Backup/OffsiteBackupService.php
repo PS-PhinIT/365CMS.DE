@@ -327,6 +327,9 @@ final class OffsiteBackupService
     /**
      * Neueste lokale Backups (Verzeichnis mit manifest.json), für die es noch keine Statuszeile gibt.
      *
+     * Rollback-Snapshots einer Wiederherstellung (`rollback_for` im Manifest) holt der Cron nicht nach; „Jetzt offsite
+     * kopieren“ bleibt möglich.
+     *
      * @return list<string>
      */
     private function untrackedLocalBackups(int $limit): array
@@ -342,7 +345,22 @@ final class OffsiteBackupService
             return [];
         }
         arsort($candidates);
-        $names = array_slice(array_keys($candidates), 0, max(1, $limit));
+        // Audit 4.3 CLI-09: Der Snapshot vor einer Wiederherstellung ist oft der fehlerhafte Stand; nachgeholt und in die
+        // Aufbewahrung gezählt, verdrängte er ein gutes Offsite-Backup.
+        $names = [];
+        foreach (array_keys($candidates) as $name) {
+            $manifest = json_decode((string) @file_get_contents($this->backupRoot . $name . '/manifest.json'), true);
+            if (is_array($manifest) && !empty($manifest['rollback_for'])) {
+                continue;
+            }
+            $names[] = (string) $name;
+            if (count($names) >= max(1, $limit)) {
+                break;
+            }
+        }
+        if ($names === []) {
+            return [];
+        }
         $known = $this->db->get_col(
             "SELECT backup_name FROM {$this->prefix}backup_offsite_uploads WHERE target = ? AND backup_name IN (" . implode(',', array_fill(0, count($names), '?')) . ')',
             array_merge([self::TARGET], $names)

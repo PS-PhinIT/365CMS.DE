@@ -9,7 +9,8 @@
  * Verschlüsselung, `validateBackup()` mit Restore-Dry-Run, Wiederherstellung in eine zweite, leere Datenbank (neu
  * aufgesetzte Instanz, auch mit anderer Sitzungszone), nach Datenänderung in dieselbe Datenbank und aus einer
  * Offsite-Kopie (S3-Ziel als lokales Verzeichnis nachgebildet), jeweils mit Vergleich aller Tabellen (Struktur und
- * Zeilen). Beschädigte, gekürzte, ersetzte und manipulierte Backups, präparierte Datei-Archive und ein fehlender Schlüssel werden abgelehnt;
+ * Zeilen). Beschädigte, gekürzte, ersetzte und manipulierte Backups, präparierte Datei-Archive, Symlink-Teile (auch verschlüsselt)
+ * und ein fehlender Schlüssel werden abgelehnt;
  * die Ziel-Datenbank bleibt dabei unverändert (kein Teil-Restore, notfalls automatischer Rückfall auf den Snapshot).
  * Dazu Ablage außerhalb des Webroots, Schutzdateien, Rechte, Namen und Löschen. Die Offsite-Aufbewahrung prüft TESTS/s3-backup.
  *
@@ -446,6 +447,37 @@ T::run('Beschädigte und manipulierte Backups werden abgelehnt (kein Teil-Restor
         $rejected('full_backup_2026-01-01_00-00-' . $suffix, $reason, 'Datei-Archiv mit ' . $entry);
     }
     T::check(!file_exists(dirname($backupRoot) . '/ausbruch.php') && !file_exists(dirname($backupRoot) . '/cms/ausbruch.php'), 'nichts außerhalb der Zielverzeichnisse geschrieben');
+
+    // Audit 4.3 CLI-02: Teile als Symlink nach außerhalb des Backup-Roots (Klartext, verschlüsselt, Datei-Archiv). Die Sicherung
+    // gilt als unvollständig; validate blockiert ohne Dry-Run, restore bricht vor dem Snapshot ab.
+    $outside = dirname($backupRoot) . '/outside/';
+    mkdir($outside, 0755);
+    $dir = $copy($plainBackup, 'database_backup_2026-01-01_00-00-11');
+    rename($dir . $plainDump, $outside . 'a-' . $plainDump);
+    symlink($outside . 'a-' . $plainDump, $dir . $plainDump);
+    $rejected('database_backup_2026-01-01_00-00-11', 'symbolischer Link', 'Dump als Symlink nach außen');
+    $validation = $step($databases['dst'], 'validate', 'database_backup_2026-01-01_00-00-11')['result'] ?? [];
+    T::same(['blocked', 'blocked', []], [$validation['summary']['status'] ?? null, $validation['restore_dry_run']['status'] ?? null, $validation['table_probes'] ?? null], 'Dump als Symlink: validate blockiert, kein Dry-Run, keine Tabellenproben', (string) json_encode($validation, JSON_UNESCAPED_UNICODE));
+    $listed = array_column($step($databases['dst'], 'list')['result'] ?? [], 'status', 'name');
+    T::same('incomplete', $listed['database_backup_2026-01-01_00-00-11'] ?? null, 'Dump als Symlink: Liste zeigt unvollständig');
+
+    $dir = $copy($encryptedBackup, 'database_backup_2026-01-01_00-00-12');
+    rename($dir . $encryptedDump, $outside . 'b-' . $encryptedDump);
+    symlink($outside . 'b-' . $encryptedDump, $dir . $encryptedDump);
+    $rejected('database_backup_2026-01-01_00-00-12', 'symbolischer Link', 'verschlüsselter Dump als Symlink nach außen');
+
+    $dir = $copy($plainBackup, 'full_backup_2026-01-01_00-00-13');
+    $zip = new ZipArchive();
+    $zip->open($outside . 'files.zip', ZipArchive::CREATE);
+    $zip->addFromString('uploads/ok.txt', 'ok');
+    $zip->close();
+    symlink($outside . 'files.zip', $dir . 'files.zip');
+    $manifest = $manifestOf($dir);
+    $manifest['type'] = 'full';
+    $manifest['files'] = 'files.zip';
+    $manifest['checksums']['files'] = ['algorithm' => 'sha256', 'value' => hash_file('sha256', $outside . 'files.zip')];
+    file_put_contents($dir . 'manifest.json', json_encode($manifest));
+    $rejected('full_backup_2026-01-01_00-00-13', 'symbolischer Link', 'Datei-Archiv als Symlink nach außen');
 
     // Altformat ohne Manifest und Prüfsumme (einzelne SQL-Datei im Backup-Root): gekürzt an einer Anweisungsgrenze und mitten
     // in einer Anweisung. Die Wiederherstellung muss scheitern und den vorherigen Stand zurückspielen.

@@ -20,7 +20,8 @@ if (!defined('ABSPATH')) {
  * `backup:create` (4.3.0): Voll- oder Datenbanksicherung unter der Sperre `backup`, Vorprüfung `backup` (Speicher,
  * Schreibrechte, Update-Sperre). Ist Offsite eingeschaltet, kopiert der Hook `cms_backup_created` die Sicherung wie im
  * Admin. `--offsite` verlangt die Kopie ausdrücklich: Ist sie danach nicht hochgeladen, lädt der Befehl selbst hoch und
- * endet bei einem Fehler mit Exit 1 (die lokale Sicherung bleibt erhalten).
+ * endet bei einem Fehler mit Exit 1, hält eine andere Sicherung die Sperre `backup`, mit Exit 75 (`lock_active`, seit
+ * 4.3.2); die lokale Sicherung bleibt in beiden Fällen erhalten.
  */
 final class BackupCreateCommand extends AbstractCommand
 {
@@ -80,11 +81,15 @@ final class BackupCreateCommand extends AbstractCommand
             return RunResult::ok('Sicherung erstellt und offsite kopiert.', $data);
         }
 
+        // Audit 4.3 CLI-12: belegte Sperre `backup` ist „später erneut“ (Exit 75), kein Fehler der Kopie.
+        $code = (string) ($upload['error_code'] ?? 'offsite_failed');
+        $busy = $code === 'lock_active';
+
         return RunResult::failure(
-            RunResult::ERROR,
-            (string) ($upload['error_code'] ?? 'offsite_failed'),
-            'Sicherung erstellt, die Offsite-Kopie ist fehlgeschlagen: ' . (string) ($upload['error'] ?? 'unbekannter Fehler')
-                . ' Nachholen mit backup:offsite-retry.',
+            $busy ? RunResult::BUSY : RunResult::ERROR,
+            $code,
+            ($busy ? 'Sicherung erstellt, die Offsite-Kopie ist zurückgestellt: ' : 'Sicherung erstellt, die Offsite-Kopie ist fehlgeschlagen: ')
+                . (string) ($upload['error'] ?? 'unbekannter Fehler') . ' Nachholen mit backup:offsite-retry.',
             $data
         );
     }
@@ -118,7 +123,7 @@ final class BackupCreateCommand extends AbstractCommand
             return ['success' => false, 'error_code' => 'lock_unavailable', 'error' => 'Die Sperrdatei für Sicherungen konnte nicht angelegt werden.'];
         }
         if ($lock === null) {
-            return ['success' => false, 'error' => JobLock::busyMessage('backup', 'Eine andere Sicherung')];
+            return ['success' => false, 'error_code' => 'lock_active', 'error' => JobLock::busyMessage('backup', 'Eine andere Sicherung')];
         }
         try {
             $result = $offsite->uploadBackup($name);

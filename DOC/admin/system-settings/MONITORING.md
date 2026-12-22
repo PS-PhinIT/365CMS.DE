@@ -80,7 +80,7 @@ Quellen mit Ereignis melden über Hooks an den `AlertService` (`Alerts\Sources\E
 |---|---|---|---|
 | `cron.failed:<task>` | error | Cron-Lauf der Task endet mit Fehler (`cms_cron_run_finished`) | nächster erfolgreicher Lauf derselben Task |
 | `cron.callback_failed:<hook>` | warning | ein Listener eines Cron-Hooks wirft (`cms_cron_callback_failed`); Hook-Name klein, nur `a-z0-9_.-` | nächster Lauf des Hooks ohne Fehler (`cms_cron_hook_finished`) |
-| `backup.failed:<typ>` | error | volle oder Datenbank-Sicherung gescheitert (`cms_backup_failed`, Fehlercode im Kontext); eine belegte Sperre zählt nicht | nächste Sicherung desselben Typs (`cms_backup_created`) |
+| `backup.failed:<typ>` | error | volle oder Datenbank-Sicherung gescheitert (`cms_backup_failed`, Fehlercode im Kontext); eine belegte Sperre zählt nicht | nächste Sicherung desselben Typs (`cms_backup_created`, nicht der Rollback-Snapshot einer Wiederherstellung) |
 | `offsite.failed` | error | Offsite-Kopie gescheitert (`cms_backup_offsite_failed`); der Fehlertext des Ziels bleibt im Log | nächster erfolgreicher Upload |
 | `update.critical` | critical | frische Prüfung meldet ein als kritisch markiertes Core-Update (`cms_update_core_checked`) | Prüfung ohne kritisches Update (installiert ≥ angeboten oder nicht mehr kritisch) |
 | `update.failed` | error | Installation eines Updates gescheitert (`cms_update_install_failed`, Audit-Aktion und Typ im Kontext); eine belegte Installationssperre zählt nicht | nächste gelungene Installation |

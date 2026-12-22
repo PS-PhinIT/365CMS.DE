@@ -740,6 +740,51 @@ T::run('W2.2: Befehle für Schema, Update und Sicherung (Art, Vorprüfung, Über
     T::check(str_contains($update, "(\$result['error_code'] ?? '') === 'lock_active' ? 75 : 1"), 'update.php: Exitcodes wie bisher');
 });
 
+T::run('Audit 4.3 CLI-12: backup:create --offsite bei belegter Sperre backup (Exit 75 statt 1)', static function (): void {
+    // Sicherung gelingt (Unterklasse ohne Datenbank), Offsite-Ziel vollständig, automatisches Kopieren aus.
+    $fake = new class () extends CMS\Services\BackupService {
+        public function __construct()
+        {
+        }
+
+        public function createStandaloneDatabaseBackup(): array
+        {
+            return ['success' => true, 'name' => 'database_backup_2026-01-01_00-00-00', 'manifest' => ['size' => 1234]];
+        }
+    };
+    $backupInstance = new ReflectionProperty(CMS\Services\BackupService::class, 'instance');
+    $offsiteInstance = new ReflectionProperty(CMS\Services\Backup\OffsiteBackupService::class, 'instance');
+    $loader = new ReflectionProperty(CMS\Services\Backup\OffsiteBackupService::class, 'settingsLoader');
+    $target = ['enabled' => false, 'endpoint' => 's3.example.test', 'region' => 'eu-central-1', 'bucket' => 'sicherung', 'access_key' => 'AK', 'secret_key' => 'SK'];
+    $offsite = (new ReflectionClass(CMS\Services\Backup\OffsiteBackupService::class))->newInstanceWithoutConstructor();
+    $loader->setValue($offsite, static fn (): array => $target);
+    $backupInstance->setValue(null, $fake);
+    $offsiteInstance->setValue(null, $offsite);
+    $command = new CMS\Cli\Commands\BackupCreateCommand();
+    $run = static fn (): RunResult => $command->execute(
+        Input::parse(['backup:create', '--type=database', '--offsite'], static fn (string $name): ?array => $name === 'backup:create' ? $command->options() : null),
+        new Output(Output::QUIET, fopen('php://memory', 'w'), fopen('php://memory', 'w'))
+    );
+    $hold = CMS\Ops\JobLock::acquire('backup', 60, 'test:cli12');
+    try {
+        T::check($hold !== null, 'Sperre backup im Test gehalten');
+        $busy = $run();
+        T::same(['busy', 'lock_active', 75], [$busy->status, $busy->code, $busy->exitCode()], 'backup:create --offsite bei belegter Sperre: Exit 75, lock_active', $busy->message);
+        T::same('database_backup_2026-01-01_00-00-00', $busy->data['name'] ?? null, 'Name der lokalen Sicherung bleibt in data');
+        T::check(str_contains($busy->message, 'backup:offsite-retry'), 'Meldung nennt das Nachholen', $busy->message);
+        $hold?->release();
+        $hold = null;
+        // Gegenprobe: unvollständiges Ziel bleibt ein Fehler (Exit 1).
+        $loader->setValue($offsite, static fn (): array => ['secret_key' => ''] + $target);
+        $failed = $run();
+        T::same(['error', 'offsite_not_configured', 1], [$failed->status, $failed->code, $failed->exitCode()], 'Gegenprobe: Ziel unvollständig bleibt Exit 1');
+    } finally {
+        $hold?->release();
+        $backupInstance->setValue(null, null);
+        $offsiteInstance->setValue(null, null);
+    }
+});
+
 T::run('W2.3: Befehle für Suche, Sitemap, Webhooks, Aufbewahrung und Konten (Art, Budget, Passwort-Eingabe)', static function (): void {
     require_once dirname(__DIR__, 2) . '/CMS/core/WP_Error.php';
     $all = Application::coreCommands();
@@ -1380,8 +1425,13 @@ T::run('W2.4: backup:restore gegen MariaDB (Sperre, Wartungsmodus, Rückfall, Au
     T::same([1, 'backup_not_found'], $code($cli('backup:restore', 'database_backup_1999-01-01_00-00-00', '--yes', '--json')), 'unbekannte Sicherung: Exit 1');
     T::same([2, 'invalid_value'], $code($cli('backup:restore', '../config', '--yes', '--json')), 'Pfad als Name: Exit 2');
 
+    // Audit 4.3 CLI-09: Die belegte Sperre wird vor dem Wartungsmodus erkannt (kein Ein/Aus, kein Audit system.maintenance.*).
+    $toggles = static fn (): int => (int) $pdo->query("SELECT COUNT(*) FROM cms_audit_log WHERE action LIKE 'system.maintenance.%'")->fetchColumn();
+    $togglesBefore = $toggles();
     $lock = $hold('backup');
     T::same([75, 'lock_active', 'nachher', '0'], [...$code($cli('backup:restore', $name, '--yes', '--json')), $get('w24_marker'), $get('maintenance_mode')], 'belegte Sperre: Exit 75, nichts geändert, Wartung wieder aus');
+    T::same([75, 'lock_active', '0'], [...$code($cli('backup:restore', $name, '--yes', '--keep-maintenance', '--json')), $get('maintenance_mode')], 'belegte Sperre mit --keep-maintenance: Wartung bleibt aus');
+    T::same(0, $toggles() - $togglesBefore, 'belegte Sperre: Wartungsmodus nicht angefasst (kein Audit system.maintenance.*)');
     flock($lock, LOCK_UN);
     fclose($lock);
 
@@ -1421,9 +1471,26 @@ T::run('W2.4: backup:restore gegen MariaDB (Sperre, Wartungsmodus, Rückfall, Au
     T::same([1, 'restore_rolled_back', 'nachher', '0'], [...$code($rolled), $get('w24_marker'), $get('maintenance_mode')], 'gescheiterter Import: Exit 1, Stand wie vorher, Wartung wieder aus', $rolled['stdout'] . $rolled['stderr']);
     T::check(str_contains((string) ($rolled['json']['errors'][0]['message'] ?? ''), 'zurückgespielt'), 'Meldung nennt den Rückfall');
 
+    // Audit 4.3 CLI-09: Der Rollback-Snapshot löst cms_backup_created nicht aus (Positivkontrolle über backup:create).
+    @mkdir($root . 'plugins', 0775, true);
+    file_put_contents($root . 'plugins/cli-hooks.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+\CMS\Hooks::addAction('cms_backup_created', static function (string $name, string $type): void {
+    file_put_contents(ABSPATH . 'cache/w24-created.log', $name . ' ' . $type . "\n", FILE_APPEND);
+});
+PHP);
+    $control = $cli('backup:create', '--type=database', '--json');
+    T::check($control['code'] === 0 && str_ends_with(trim((string) @file_get_contents($root . 'cache/w24-created.log')), ' database'), 'Positivkontrolle: backup:create löst cms_backup_created aus', $control['stdout'] . $control['stderr']);
+    @unlink($root . 'cache/w24-created.log');
+
     // Erfolg
     $restored = $cli('backup:restore', $name, '--yes', '--json');
     $rollback = (string) ($restored['json']['data']['rollback_backup'] ?? '');
+    T::same('', (string) @file_get_contents($root . 'cache/w24-created.log'), 'Rollback-Snapshot löst cms_backup_created nicht aus (keine Offsite-Kopie, keine Aufbewahrung)');
+    T::same($name, $manifest($root . 'backups/' . $rollback . '/')['rollback_for'] ?? null, 'Manifest des Snapshots nennt die eingespielte Sicherung (rollback_for)');
+    @unlink($root . 'plugins/cli-hooks.php');
     T::same([0, 'vorher', '0', true, false, false], [$restored['code'], $get('w24_marker'), $get('maintenance_mode'), $restored['json']['data']['restored_database'] ?? null, $restored['json']['data']['restored_files'] ?? null, $restored['json']['data']['maintenance'] ?? null], 'Wiederherstellung: Exit 0, alter Stand, Wartung aus', $restored['stdout'] . $restored['stderr']);
     T::check($rollback !== '' && is_file($root . 'backups/' . $rollback . '/manifest.json'), 'Rollback-Snapshot liegt vor', $rollback);
     $snapshot = $root . 'backups/' . $rollback . '/' . (string) ($manifest($root . 'backups/' . $rollback . '/')['database'] ?? '-');

@@ -384,7 +384,7 @@ T::run('W1.2: Backup, Wiederherstellung und Offsite-Wiederholung unter der Sperr
     }
 
     $source = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Services/BackupService.php');
-    T::check(str_contains($source, '$rollbackBackup = $this->buildFullBackup();'), 'Rückfallsicherung der Wiederherstellung ohne zweite Sperre (sonst blockiert sie sich selbst)');
+    T::check(str_contains($source, '$rollbackBackup = $this->buildFullBackup($backupName);'), 'Rückfallsicherung der Wiederherstellung ohne zweite Sperre (sonst blockiert sie sich selbst)');
 });
 
 T::run('W1.2: Datenaufbewahrung unter der Sperre retention', static function (): void {

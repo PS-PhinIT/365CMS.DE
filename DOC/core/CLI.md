@@ -190,8 +190,8 @@ Ein Core-Update installiert die Konsole nicht ([D43-08](../../DOC_PLAN/v4.3/DECI
 
 | Befehl | Art | Optionen | Wirkung |
 |---|---|---|---|
-| `backup:create` | S | `--type=full\|database`, `--offsite` | Voll- (Standard) oder Datenbanksicherung wie *System → Backups*, unter der Sperre `backup` und mit der Vorprüfung `backup` (unter 1 GB freiem Speicher im Sicherungsverzeichnis: Exit 3, `disk_low`). Ist die Offsite-Kopie eingeschaltet, lädt sie wie im Admin automatisch hoch. `--offsite` verlangt die Kopie: Fehlt sie danach, lädt der Befehl selbst hoch, auch wenn das automatische Kopieren aus ist. Scheitert das (`offsite_not_configured`, `offsite_failed`), endet er mit Exit 1, die lokale Sicherung bleibt. `data`: `name`, `type`, `size_bytes`, `encrypted`, `offsite` |
-| `backup:list` | L | `--limit=1..100` | Sicherungen, neueste zuerst (Standard 25): Name, Art, Zustand (`ok`, `incomplete`, `pending`), Zeitpunkt, Alter in Stunden, Größe, verschlüsselt, Core-Version, Offsite-Stand (`uploaded`, `pending`, `failed`, `deleted`, `disabled`). Unvollständige Sicherungen erscheinen als Warnung. Pfade gibt der Befehl nicht aus |
+| `backup:create` | S | `--type=full\|database`, `--offsite` | Voll- (Standard) oder Datenbanksicherung wie *System → Backups*, unter der Sperre `backup` und mit der Vorprüfung `backup` (unter 1 GB freiem Speicher im Sicherungsverzeichnis: Exit 3, `disk_low`). Ist die Offsite-Kopie eingeschaltet, lädt sie wie im Admin automatisch hoch. `--offsite` verlangt die Kopie: Fehlt sie danach, lädt der Befehl selbst hoch, auch wenn das automatische Kopieren aus ist. Scheitert das (`offsite_not_configured`, `offsite_failed`), endet er mit Exit 1, die lokale Sicherung bleibt. Hält eine andere Sicherung oder Wiederherstellung die Sperre `backup`, endet er nach der lokalen Sicherung mit Exit 75 (`lock_active`, seit 4.3.2); die Kopie holt `backup:offsite-retry` (oder der tägliche Cron) nach. `data`: `name`, `type`, `size_bytes`, `encrypted`, `offsite` |
+| `backup:list` | L | `--limit=1..100` | Sicherungen, neueste zuerst (Standard 25): Name, Art, Zustand (`ok`, `incomplete` bei fehlendem oder verlinktem Teil, `pending`), Zeitpunkt, Alter in Stunden, Größe, verschlüsselt, Core-Version, Offsite-Stand (`uploaded`, `pending`, `failed`, `deleted`, `disabled`). Unvollständige Sicherungen erscheinen als Warnung. Pfade gibt der Befehl nicht aus |
 | `backup:verify` | L | `<name>`, `--no-restore-test` | Prüfung wie *System → Backups → Prüfen*: Manifest, SHA-256 je Datei, Entschlüsselbarkeit, wichtige Tabellen im Dump und eine Probe-Wiederherstellung in eine temporäre Datenbank (braucht das Recht `CREATE DATABASE`; ohne es nur ein Hinweis). Abweichende Zeilenzahlen gegenüber dem aktuellen Stand sind ein Hinweis, eine sperrende Prüfung ergibt Exit 1 (`backup_invalid`), eine unbekannte Sicherung `backup_not_found`. `--no-restore-test` lässt die Probe-Wiederherstellung aus |
 | `backup:offsite-retry` | S | – | ausstehende und fehlgeschlagene Offsite-Kopien nachholen wie der tägliche Cron (höchstens drei Versuche je Sicherung). Hält eine Sicherung oder Wiederherstellung die Sperre `backup`: Exit 75. Schlägt eine Kopie fehl: Exit 1 (`offsite_failed`). Ist Offsite aus, endet der Befehl ohne Wirkung mit Exit 0 |
 
@@ -203,9 +203,13 @@ Ein Core-Update installiert die Konsole nicht ([D43-08](../../DOC_PLAN/v4.3/DECI
 2. Vorprüfung `backup` (freier Speicher für den Rollback-Snapshot, Schreibrechte, Update-Sperre).
 3. Stammt die Sicherung von einer neueren Core-Version, endet der Befehl mit Exit 3 (`backup_newer`): Die
    Datenbank wäre danach neuer als der Code. `--allow-newer` übergeht das bewusst.
-4. Der Wartungsmodus wird eingeschaltet, dann läuft `BackupService::restoreBackup()` unter der Sperre `backup`:
-   Prüfsummen und Entschlüsselung vor jeder Änderung, danach ein Rollback-Snapshot (Vollsicherung des Stands mit
-   eingeschalteter Wartung), dann der Import. Scheitert der Datenbank-Import, spielt der Dienst den Snapshot zurück.
+4. Ist die Sperre `backup` belegt, endet der Befehl mit Exit 75 (`lock_active`), ohne den Wartungsmodus anzufassen
+   (seit 4.3.2, auch mit `--keep-maintenance`). Sonst wird der Wartungsmodus eingeschaltet, dann läuft
+   `BackupService::restoreBackup()` unter der Sperre `backup`: Prüfsummen und Entschlüsselung vor jeder Änderung,
+   danach ein Rollback-Snapshot (Vollsicherung des Stands mit eingeschalteter Wartung), dann der Import. Scheitert der
+   Datenbank-Import, spielt der Dienst den Snapshot zurück. Der Snapshot trägt seit 4.3.2 im Manifest `rollback_for`
+   (Name der eingespielten Sicherung) und löst keine Offsite-Kopie, Aufbewahrung oder Entwarnung aus (kein
+   `cms_backup_created`, auch nicht beim täglichen Nachholen).
 5. Der Import überschreibt `cms_settings` und damit den Schalter des Wartungsmodus. Seit 4.3.1 sperrt
    `cache/.update.lock` während des Datenbank-Imports Website, Cron und Konsole (Antwort 503 bzw. Exit 75, vor jedem
    Datenbankzugriff); direkt nach dem Import stellt der Dienst den Wartungsmodus von vorher wieder her, bevor das
@@ -219,8 +223,8 @@ Ein Core-Update installiert die Konsole nicht ([D43-08](../../DOC_PLAN/v4.3/DECI
 | wiederhergestellt; `data`: `name`, `restored_database`, `restored_files`, `rollback_backup`, `maintenance` | `ok` | 0 | wie vorher bzw. `--keep-maintenance` |
 | Sicherung unbekannt | `error`, `backup_not_found` | 1 | unverändert |
 | neuere Core-Version | `blocked`, `backup_newer` | 3 | unverändert |
-| Sperre `backup` belegt | `busy`, `lock_active` | 75 | wie vorher |
-| abgewiesen vor jeder Änderung (unvollständig, Prüfsumme, Entschlüsselung, kein Snapshot) | `error`, `restore_rejected` | 1 | wie vorher |
+| Sperre `backup` belegt | `busy`, `lock_active` | 75 | unverändert (nicht umgeschaltet, auch mit `--keep-maintenance`) |
+| abgewiesen vor jeder Änderung (unvollständig, Symlink-Teil, Prüfsumme, Entschlüsselung, kein Snapshot) | `error`, `restore_rejected` | 1 | wie vorher |
 | Import gescheitert, Snapshot zurückgespielt | `error`, `restore_rolled_back` | 1 | wie vorher |
 | Import und Rückfall gescheitert | `error`, `rollback_failed` | 1 | **bleibt an**; Snapshot aus der Meldung von Hand einspielen |
 | Datenbank eingespielt, Datei-Archiv nicht | `error`, `files_restore_failed` | 1 | **bleibt an** |
