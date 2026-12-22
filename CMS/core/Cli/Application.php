@@ -402,18 +402,20 @@ final class Application
     private function execute(string $name, Command $command, Input $input, Output $out): RunResult
     {
         $warnings = [];
-        $profile = $command->preflightProfile();
-        if ($profile !== null) {
-            $check = ($this->preflight)($profile);
-            if (!$check->succeeded()) {
-                $this->logFailure($name, $check, null);
-
-                return $check;
-            }
-            $warnings = $check->warnings;
-        }
-
         try {
+            // Audit 4.3 OPS-04: Die Vorprüfung steht im try, damit ein unbekanntes Profil oder eine werfende Vorprüfung
+            // wie eine Ausnahme im Befehl endet (Exit 1, JSON, Audit) statt mit einem Fatal (Exit 255).
+            $profile = $command->preflightProfile();
+            if ($profile !== null) {
+                $check = ($this->preflight)($profile);
+                if (!$check->succeeded()) {
+                    $this->logFailure($name, $check, null);
+
+                    return $check;
+                }
+                $warnings = $check->warnings;
+            }
+
             $result = $command->execute($input, $out);
         } catch (UsageException $e) {
             return self::usage($e);
@@ -498,7 +500,7 @@ final class Application
             'code' => $result->code,
             'exit_code' => $result->exitCode(),
             'duration_ms' => $result->durationMs,
-        ] + $extra + ($command instanceof AbstractCommand ? $command->auditMetadata($result) : []);
+        ] + $extra + self::commandAuditMetadata($name, $command, $result);
         $severity = $command->destructive() || !$result->succeeded() ? 'warning' : 'info';
         $message = 'Konsole: ' . $name . ($result->succeeded() ? ' ausgeführt.' : ' fehlgeschlagen (' . $result->code . ').');
 
@@ -507,6 +509,26 @@ final class Application
         } catch (\Throwable $e) {
             // Ein fehlendes Audit ändert das Ergebnis nicht, wird aber protokolliert.
             error_log('365CMS cli: Audit für ' . $name . ' fehlgeschlagen: ' . $e::class);
+        }
+    }
+
+    /**
+     * Zusätzliche Audit-Metadaten des Befehls. Audit 4.3 OPS-04: Wirft `auditMetadata()`, ist der Befehl schon gelaufen;
+     * der Eintrag entsteht trotzdem und nennt die Klasse der Ausnahme (`audit_metadata_failed`).
+     *
+     * @return array<string, scalar>
+     */
+    private static function commandAuditMetadata(string $name, Command $command, RunResult $result): array
+    {
+        if (!$command instanceof AbstractCommand) {
+            return [];
+        }
+        try {
+            return $command->auditMetadata($result);
+        } catch (\Throwable $e) {
+            error_log('365CMS cli: Audit-Metadaten für ' . $name . ' fehlgeschlagen: ' . $e::class);
+
+            return ['audit_metadata_failed' => $e::class];
         }
     }
 

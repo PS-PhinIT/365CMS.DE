@@ -1119,6 +1119,84 @@ T::run('W2.5: Plugin-Befehle über cms_cli_commands (Namen, Kollisionen, --no-pl
     T::check(str_contains($source, "plugins: static fn (array \$core): mixed => \\CMS\\Hooks::applyFilters(PluginCommands::FILTER, [], \$core)"), 'Application::create() fragt den Filter cms_cli_commands ab');
 });
 
+T::run('Audit 4.3 OPS-04: unbekanntes Vorprüfungsprofil und werfende Plugin-Angaben', static function (): void {
+    $boom = new class extends AbstractCommand {
+        public function description(): string
+        {
+            return 'x';
+        }
+
+        public function preflightProfile(): ?string
+        {
+            throw new RuntimeException('geheim');
+        }
+
+        public function execute(Input $input, Output $output): RunResult
+        {
+            return RunResult::ok('');
+        }
+    };
+    $checked = PluginCommands::validate([
+        'shop:bad' => new CliTestCommand(null, [], [], false, false, 'gibtsnicht'),
+        'shop:ok' => new CliTestCommand(null, [], [], false, false, 'backup'),
+        'shop:boom' => $boom,
+    ], []);
+    T::same(['shop:ok'], array_keys($checked['commands']), 'nur der Befehl mit bekanntem Profil wird angenommen');
+    $rejected = implode("\n", $checked['rejected']);
+    T::check(str_contains($rejected, '„shop:bad“ verworfen: unbekanntes Vorprüfungsprofil „gibtsnicht“ (erlaubt: status, general, update, schema, backup).'), 'Hinweis nennt das unbekannte Profil', $rejected);
+    T::check(str_contains($rejected, '„shop:boom“ verworfen: preflightProfile() ist abgebrochen (RuntimeException).') && !str_contains($rejected, 'geheim'), 'Hinweis nennt die Ausnahme, nicht ihren Text', $rejected);
+
+    $strict = static fn (string $profile): RunResult => in_array($profile, CMS\Ops\Preflight::PROFILES, true)
+        ? RunResult::ok('Vorprüfung ohne Befund.')
+        : throw new InvalidArgumentException('Unbekanntes Preflight-Profil: ' . $profile);
+    $bad = new CliTestCommand(null, [], [], false, false, 'gibtsnicht');
+    $plugins = static fn (): array => ['shop:bad' => $bad, 'shop:ok' => new CliTestCommand(null, [], [], false, false, 'backup')];
+    $run = cliRun(cliApp(['status' => new CliTestCommand()], ['plugins' => $plugins, 'preflight' => $strict, 'boot' => static function (): void {
+    }]), ['shop:bad', '--json']);
+    T::same([2, 'unknown_command'], [$run['code'], $run['json']['errors'][0]['code'] ?? null], 'Plugin mit unbekanntem Profil: verworfen, Exit 2');
+    T::check(str_contains($run['err'], 'unbekanntes Vorprüfungsprofil'), 'Hinweis auf STDERR', $run['err']);
+    T::same(0, $bad->calls, 'der verworfene Befehl läuft nicht');
+    T::same(0, cliRun(cliApp(['status' => new CliTestCommand()], ['plugins' => $plugins, 'preflight' => $strict, 'boot' => static function (): void {
+    }]), ['shop:ok', '--json'])['code'], 'die übrigen Plugin-Befehle bleiben');
+
+    // Schutzschicht in execute(): ein registrierter Befehl, an validate() vorbei.
+    $entries = [];
+    $audit = static function (string $category, string $action, string $message, array $metadata, string $severity) use (&$entries): void {
+        $entries[] = [$action, $metadata['exit_code'] ?? null, $metadata['code'] ?? null, $metadata['audit_metadata_failed'] ?? null];
+    };
+    $write = new CliTestCommand(null, [], [], true, false, 'gibtsnicht');
+    $guarded = cliRun(cliApp(['demo:write' => $write], ['preflight' => $strict, 'audit' => $audit]), ['demo:write', '--json']);
+    T::same([1, 'error', 'exception'], [$guarded['code'], $guarded['json']['status'] ?? null, $guarded['json']['errors'][0]['code'] ?? null], 'werfende Vorprüfung: Exit 1, Code exception, JSON-Rahmen');
+    T::same(0, $write->calls, 'der Befehl läuft nicht');
+    T::same([['cli.demo:write', 1, 'exception', null]], $entries, 'Audit-Eintrag trotz Ausnahme in der Vorprüfung');
+
+    $entries = [];
+    $metaFails = new class extends AbstractCommand {
+        public function description(): string
+        {
+            return 'x';
+        }
+
+        public function writes(): bool
+        {
+            return true;
+        }
+
+        public function auditMetadata(RunResult $result): array
+        {
+            throw new RuntimeException('kaputt');
+        }
+
+        public function execute(Input $input, Output $output): RunResult
+        {
+            return RunResult::ok('Erledigt.');
+        }
+    };
+    $meta = cliRun(cliApp(['demo:meta' => $metaFails], ['audit' => $audit]), ['demo:meta', '--json']);
+    T::same([0, 'ok'], [$meta['code'], $meta['json']['status'] ?? null], 'werfende Audit-Metadaten: Ergebnis bleibt, Exit 0');
+    T::same([['cli.demo:meta', 0, '', 'RuntimeException']], $entries, 'Audit-Eintrag mit audit_metadata_failed');
+});
+
 /**
  * Testinstallation gegen MariaDB für die Ende-zu-Ende-Abschnitte (W2.2, W2.3): eigene Datenbank, eigener Root mit
  * Verweisen auf core/admin/includes, Schema angelegt. null = übersprungen (kein `CMS_TEST_DB_*` oder PHP zu alt).
