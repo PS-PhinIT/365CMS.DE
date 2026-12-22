@@ -888,6 +888,11 @@ T::run('W2.3: Befehle für Suche, Sitemap, Webhooks, Aufbewahrung und Konten (Ar
     foreach (['user:create', 'user:reset-password'] as $name) {
         T::check(isset($w23[$name]->options()['password-stdin']) && !isset($w23[$name]->options()['password']), $name . ': nur --password-stdin, keine Option --password');
     }
+    // Audit 4.3 CLI-04/CLI-05: --ip nimmt einen Wert (kein reiner Schalter), die Schalter von user:mfa-reset nehmen keinen.
+    T::same(['user', 'ip'], array_keys($w23['user:unlock']->options()), 'user:unlock: Optionen --user und --ip');
+    T::check(!empty($w23['user:unlock']->options()['ip']['value']), 'user:unlock: --ip verlangt eine Adresse');
+    $mfaOptions = $w23['user:mfa-reset']->options();
+    T::check(isset($mfaOptions['revoke-passkeys'], $mfaOptions['end-sessions']) && empty($mfaOptions['revoke-passkeys']['value']) && empty($mfaOptions['end-sessions']['value']), 'user:mfa-reset: Schalter --revoke-passkeys und --end-sessions');
 
     // --max-seconds
     $definitions = static fn (string $name): ?array => isset($all[$name]) ? $all[$name]->options() : null;
@@ -1461,11 +1466,20 @@ T::run('W2.3: Befehle gegen MariaDB (Suche, Sitemap, Webhooks, Aufbewahrung, Kon
     $pdo->exec("INSERT INTO cms_login_attempts (username, ip_address, action, attempted_at) VALUES
         ('uid:{$id}', '192.0.2.1', 'login_account', NOW()), ('login:konsole', '192.0.2.1', 'login_account', NOW()), ('KONSOLE', '192.0.2.1', 'login', NOW()),
         ('konsole@example.test', '192.0.2.1', 'login', NOW()), ('user:{$id}', '192.0.2.1', 'mfa_verify', NOW()),
-        ('uid:1', '192.0.2.1', 'login_account', NOW()), ('admin', '192.0.2.1', 'login', NOW()), ('user:1', '192.0.2.1', 'mfa_verify', NOW())");
+        ('uid:1', '192.0.2.1', 'login_account', NOW()), ('admin', '192.0.2.1', 'login', NOW()), ('user:1', '192.0.2.1', 'mfa_verify', NOW()),
+        ('konsole', '203.0.113.66', 'login', NOW())");
+    // Audit 4.3 CLI-04: Ohne --ip bleiben die Anmeldeversuche, die in die Sperre je IP zählen (auch die des Angreifers).
     $unlock = $cli('user:unlock', '--user=konsole', '--json');
-    $left = $pdo->query("SELECT CONCAT(action, ':', username) FROM cms_login_attempts WHERE ip_address = '192.0.2.1' ORDER BY id")->fetchAll(PDO::FETCH_COLUMN);
-    T::same([0, 5], [$unlock['code'], $unlock['json']['data']['removed_attempts'] ?? null], 'user:unlock: Exit 0, fünf Einträge des Kontos entfernt', $unlock['stdout'] . $unlock['stderr']);
-    T::same(['login_account:uid:1', 'login:admin', 'mfa_verify:user:1'], $left, 'user:unlock: Einträge anderer Konten bleiben', T::export($left));
+    $left = static fn (): array => $pdo->query("SELECT CONCAT(action, ':', username) FROM cms_login_attempts WHERE ip_address = '192.0.2.1' ORDER BY id")->fetchAll(PDO::FETCH_COLUMN);
+    T::same([0, 3, 3], [$unlock['code'], $unlock['json']['data']['removed_attempts'] ?? null, $unlock['json']['data']['ip_attempts_kept'] ?? null], 'user:unlock: Exit 0, drei Einträge des Kontos entfernt, drei IP-Zeilen bleiben', $unlock['stdout'] . $unlock['stderr']);
+    T::check(str_contains(implode(' ', $unlock['json']['warnings'] ?? []), '--ip=<adresse>'), 'user:unlock: Warnung nennt die verbleibenden IP-Zeilen und --ip', T::export($unlock['json']['warnings'] ?? []));
+    T::same(['login:KONSOLE', 'login:konsole@example.test', 'login_account:uid:1', 'login:admin', 'mfa_verify:user:1'], $left(), 'user:unlock ohne --ip: Sperre je IP bleibt (auch die eines Angreifers)', T::export($left()));
+    T::same([2, 'invalid_value'], [($r = $cli('user:unlock', '--user=konsole', '--ip=kein-ip', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], 'user:unlock --ip ohne gültige Adresse: Exit 2');
+    $unlockIp = $cli('user:unlock', '--user=konsole', '--ip=192.0.2.1', '--json');
+    T::same([0, 2, 1], [$unlockIp['code'], $unlockIp['json']['data']['removed_attempts'] ?? null, $unlockIp['json']['data']['ip_attempts_kept'] ?? null], 'user:unlock --ip: nur die Zeilen dieser Adresse entfernt', $unlockIp['stdout'] . $unlockIp['stderr']);
+    T::same(['login_account:uid:1', 'login:admin', 'mfa_verify:user:1'], $left(), 'user:unlock: Einträge anderer Konten bleiben', T::export($left()));
+    T::same(1, (int) $pdo->query("SELECT COUNT(*) FROM cms_login_attempts WHERE ip_address = '203.0.113.66' AND action = 'login'")->fetchColumn(), 'user:unlock --ip: Zähler der fremden IP bleibt');
+    T::check(!str_contains($unlockIp['stdout'], '192.0.2.1'), 'user:unlock: die IP-Adresse erscheint nicht in der Ausgabe');
     T::same([2, 'missing_value'], [($r = $cli('user:unlock', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], 'user:unlock ohne --user: Exit 2');
 
     // user:mfa-reset
@@ -1485,7 +1499,48 @@ T::run('W2.3: Befehle gegen MariaDB (Suche, Sitemap, Webhooks, Aufbewahrung, Kon
     $mfaAudit = $audits('user:mfa-reset');
     $meta = json_decode((string) ($mfaAudit[0]['metadata'] ?? ''), true);
     T::same([2, 'warning', $id, 'cli'], [count($mfaAudit), $mfaAudit[0]['severity'] ?? null, $meta['target_user_id'] ?? null, $meta['source'] ?? null], 'Audit user:mfa-reset: warning mit target_user_id und Quelle cli; ohne --yes kein Eintrag (vor dem Laden abgewiesen)');
-    T::same([5, 6, 1], [count($audits('user:create')), count($audits('user:reset-password')), count($audits('user:unlock'))], 'Audit: je Lauf eines Kontobefehls nach dem Laden ein Eintrag, Benutzungsfehler vor dem Laden ohne');
+    T::same([5, 6, 3], [count($audits('user:create')), count($audits('user:reset-password')), count($audits('user:unlock'))], 'Audit: je Lauf eines Kontobefehls nach dem Laden ein Eintrag, Benutzungsfehler vor dem Laden ohne');
+    T::check(!str_contains((string) json_encode($audits('user:unlock')), '192.0.2.1'), 'Audit user:unlock: --ip redigiert');
+
+    // Audit 4.3 CLI-05: Passkeys bei user:mfa-reset melden, auf Wunsch entfernen; Sitzungen beenden.
+    $pdo->exec("INSERT INTO cms_user_meta (user_id, meta_key, meta_value) VALUES ({$id}, 'mfa_enabled', '1'), ({$id}, 'mfa_secret', 'verschluesselt')");
+    $pdo->exec("INSERT INTO cms_passkey_credentials (user_id, credential_id, public_key, name, user_verified) VALUES ({$id}, 'cli05-a', 'pk', 'A', NULL), ({$id}, 'cli05-b', 'pk', 'B', 1), (1, 'cli05-admin', 'pk', 'Admin', 1)");
+    $pk = static fn (int $u): int => (int) $pdo->query("SELECT COUNT(*) FROM cms_passkey_credentials WHERE user_id = {$u}")->fetchColumn();
+    $kept = $cli('user:mfa-reset', '--user=konsole', '--yes', '--json');
+    T::same([0, true, 2, 0, 2], [$kept['code'], $kept['json']['data']['two_factor_reset'] ?? null, $kept['json']['data']['passkeys'] ?? null, $kept['json']['data']['passkeys_revoked'] ?? null, $pk($id)], 'user:mfa-reset: TOTP zurückgesetzt, Passkeys gemeldet und behalten', $kept['stdout'] . $kept['stderr']);
+    T::check(str_contains(implode(' ', $kept['json']['warnings'] ?? []), '--revoke-passkeys'), 'user:mfa-reset: Warnung bei verbleibenden Passkeys', T::export($kept['json']['warnings'] ?? []));
+    $pdo->exec("INSERT INTO cms_sessions (id, user_id, ip_address, user_agent, expires_at) VALUES ('cli05-s1', {$id}, '192.0.2.5', 'x', NOW() + INTERVAL 1 HOUR), ('cli05-s2', 1, '192.0.2.5', 'x', NOW() + INTERVAL 1 HOUR)");
+    $revoke = $cli('user:mfa-reset', '--user=konsole', '--yes', '--revoke-passkeys', '--end-sessions', '--json');
+    T::same([0, false, 2, 0, true], [$revoke['code'], $revoke['json']['data']['two_factor_reset'] ?? null, $revoke['json']['data']['passkeys_revoked'] ?? null, $revoke['json']['data']['passkeys'] ?? null, $revoke['json']['data']['sessions_ended'] ?? null], 'user:mfa-reset --revoke-passkeys --end-sessions ohne TOTP: Passkeys entfernt, Sitzungen beendet', $revoke['stdout'] . $revoke['stderr']);
+    T::same([0, 1], [$pk($id), $pk(1)], 'Passkey des anderen Kontos bleibt');
+    $sessions = static fn (int $u): int => (int) $pdo->query("SELECT COUNT(*) FROM cms_sessions WHERE user_id = {$u}")->fetchColumn();
+    T::same([0, 1, '1'], [$sessions($id), $sessions(1), $pdo->query("SELECT meta_value FROM cms_user_meta WHERE user_id = {$id} AND meta_key = 'auth_token_version'")->fetchColumn()], 'Sitzungen des Kontos beendet, Token-Version erhöht, anderes Konto unberührt');
+    T::same([1, 1], [
+        (int) $pdo->query("SELECT COUNT(*) FROM cms_audit_log WHERE action = 'passkeys_revoked' AND entity_id = {$id}")->fetchColumn(),
+        (int) $pdo->query("SELECT COUNT(*) FROM cms_audit_log WHERE action = 'sessions_revoked' AND metadata LIKE '%\"initiator\":\"cli\"%'")->fetchColumn(),
+    ], 'Audit passkeys_revoked und sessions_revoked (Initiator cli)');
+    $again = $cli('user:mfa-reset', '--user=konsole', '--yes', '--revoke-passkeys', '--json');
+    T::same([0, false, 0, 0, []], [$again['code'], $again['json']['data']['two_factor_reset'] ?? null, $again['json']['data']['passkeys_revoked'] ?? null, $again['json']['data']['passkeys'] ?? null, $again['json']['warnings'] ?? []], 'user:mfa-reset wiederholt: nichts mehr zu tun, keine Warnung', $again['stdout']);
+
+    // Audit 4.3 CLI-03: Eine reine Zahl sucht ID und Benutzernamen; zwei Treffer sind ein Benutzungsfehler.
+    $pdo->exec("INSERT INTO cms_users (id, username, email, password, display_name, role, status, created_at) VALUES
+        (1001, 'ziel', 'ziel@example.test', 'x', 'Ziel', 'admin', 'active', NOW()),
+        (1002, '4711', 'zahl@example.test', 'x', 'Zahl', 'member', 'active', NOW()),
+        (1003, '1001', 'kollision@example.test', 'x', 'Kollision', 'member', 'active', NOW()),
+        (1004, '1004', 'selbst@example.test', 'x', 'Selbst', 'member', 'active', NOW())");
+    $pdo->exec("INSERT INTO cms_user_meta (user_id, meta_key, meta_value) VALUES (1001, 'mfa_enabled', '1'), (1001, 'mfa_secret', 'v'), (1003, 'mfa_enabled', '1'), (1003, 'mfa_secret', 'v')");
+    T::same([0, 1002], [($r = $cli('user:unlock', '--user=4711', '--json'))['code'], $r['json']['data']['id'] ?? null], '--user=4711: numerischer Benutzername ohne gleiche ID wird gefunden', $r['stdout'] . $r['stderr']);
+    $ambiguous = $cli('user:unlock', '--user=1001', '--json');
+    $ambiguousMessage = (string) ($ambiguous['json']['errors'][0]['message'] ?? '');
+    T::same([2, 'ambiguous_user'], [$ambiguous['code'], $ambiguous['json']['errors'][0]['code'] ?? null], '--user=1001 passt auf ID 1001 und Benutzername 1001: Exit 2', $ambiguous['stdout'] . $ambiguous['stderr']);
+    T::check(str_contains($ambiguousMessage, 'ID 1003') && !str_contains($ambiguousMessage, 'ziel') && !str_contains($ambiguousMessage, '@'), 'ambiguous_user: Meldung nennt nur IDs, keine Namen oder Adressen', $ambiguousMessage);
+    T::same([2, 'ambiguous_user'], [($r = $cli('user:mfa-reset', '--user=1001', '--yes', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], 'user:mfa-reset --user=1001: Exit 2, nichts geändert');
+    T::same(4, (int) $pdo->query("SELECT COUNT(*) FROM cms_user_meta WHERE user_id IN (1001, 1003) AND meta_key LIKE 'mfa_%'")->fetchColumn(), 'ambiguous_user: MFA beider Konten bleibt');
+    T::same([0, 1004], [($r = $cli('user:unlock', '--user=1004', '--json'))['code'], $r['json']['data']['id'] ?? null], '--user=1004: ID und Name desselben Kontos sind eindeutig');
+    T::same([0, 1003], [($r = $cli('user:unlock', '--user=kollision@example.test', '--json'))['code'], $r['json']['data']['id'] ?? null], 'Ausweg über die E-Mail-Adresse');
+    $lastMfa = $audits('user:mfa-reset');
+    $lastMeta = json_decode((string) (end($lastMfa)['metadata'] ?? ''), true) ?: [];
+    T::same(['ambiguous_user', 2, false], [$lastMeta['code'] ?? null, $lastMeta['exit_code'] ?? null, isset($lastMeta['target_user_id'])], 'Audit user:mfa-reset bei ambiguous_user: Code und Exit 2, kein Zielkonto');
     $allAudit = (string) json_encode($pdo->query('SELECT description, metadata FROM cms_audit_log')->fetchAll(PDO::FETCH_ASSOC));
     $logs = '';
     foreach (glob($root . 'logs/*') ?: [] as $file) {

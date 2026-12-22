@@ -119,7 +119,7 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | `user_email_change_requested` | Action | `$userId, $newEmail, $initiator` (`'member'`/`'admin'`; Bestätigungslink an die neue Adresse verschickt, nicht wenn die Adresse einem anderen Konto gehört; seit 4.0.0) |
 | `user_email_changed` | Action | `$userId, $previousEmail, $newEmail` (nach Bestätigung über `/cms-confirm-email-change` oder Admin-Änderung ohne Bestätigung; seit 4.0.0) |
 | `guest_orders_assigned` | Action | `$userId, $count` (Gastbestellungen der bestätigten Adresse dem Konto zugeordnet; seit 4.0.0) |
-| `user_sessions_revoked` | Action | `$userId, $initiator` (`'member'`/`'admin'`; alle Sitzungen und API-Tokens beendet, `Auth::revokeAllSessions()`; seit 4.0.0) |
+| `user_sessions_revoked` | Action | `$userId, $initiator` (`'member'`/`'admin'`, seit 4.3.2 auch `'cli'` aus `user:mfa-reset --end-sessions`; alle Sitzungen und API-Tokens beendet, `Auth::revokeAllSessions()`; seit 4.0.0) |
 | `cms_password_changed` | Action | `$userId, $source` (`'register'`, `'member'`, `'admin_create'`, `'admin_update'`, `'reset'`; nach jedem gespeicherten Passwort, `PasswordPolicyService::recordChange()`) |
 | `cms_sso_login` | Action | `$userId, $provider` (`'entra'`), `$claims` (`tid`, `oid`, `name`, `email`, `roles`, `groups`, `amr`; nie Tokens); nach jeder SSO-Anmeldung mit fertiger Sitzung |
 | `cms_sso_user_provisioned` | Action | `$userId, $provider, $claims`; Konto bei der ersten SSO-Anmeldung angelegt |

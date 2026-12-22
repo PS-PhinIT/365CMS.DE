@@ -595,6 +595,7 @@ T::run('W1.4: Redactor entfernt Secrets und Personenbezug', static function (): 
     T::same('https://[entfernt]@example.test/', Redactor::redactText('https://user:pa55@example.test/'), 'Zugangsdaten in URLs');
     T::same('[entfernt] danach', Redactor::redactText("-----BEGIN PRIVATE KEY-----\nMIIabc\n-----END PRIVATE KEY----- danach"), 'PEM-Block');
     T::same(['[entfernt]', '[entfernt]', 'zip', 3], array_values(array_intersect_key(Redactor::redact(['client_ip' => '1', 'user_agent' => 'x', 'description' => 'zip', 'mail_queue' => 3]), array_flip(['client_ip', 'user_agent', 'description', 'mail_queue']))), 'Schlüssel mit Personenbezug, ohne Fehltreffer bei description/mail_queue');
+    T::same(['ip_attempts_kept' => 3, 'ip_attempts' => '[entfernt]', 'ip' => '[entfernt]'], Redactor::redact(['ip_attempts_kept' => 3, 'ip_attempts' => '203.0.113.66', 'ip' => '203.0.113.66']), 'Zählwert ip_attempts_kept bleibt lesbar (Audit 4.3 CLI-04), andere ip-Schlüssel nicht');
     $deep = ['a' => ['b' => ['c' => ['d' => ['e' => ['f' => ['g' => ['h' => ['i' => 'tief']]]]]]]]];
     T::check(!str_contains((string) json_encode(Redactor::redact($deep)), 'tief'), 'Verschachtelung begrenzt');
 });
