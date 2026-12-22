@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Zahlungen
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
+> **Stand:** 2026-12-22 | **Version:** 4.3.2 | **Status:** Stable
 > **Route:** `/admin/payments` | **Capability:** `payments.manage` | **CSRF-Aktion:** `admin_payments`
 
 ## English (summary)
@@ -71,7 +71,7 @@ Die Unix-Zeitstempel von Stripe/Mollie beschreiben instanztlose Zeitpunkte. `use
 
 Dasselbe Ablaufdatum kann deshalb in `current_period_end` und in `end_date`/`next_billing_date` bei einer von UTC abweichenden Zone eine andere Uhrzeit zeigen; es bleibt derselbe Zeitpunkt. `payment_events` wird getrennt davon in UTC protokolliert. Provider-Ende wird nie vor dem Speichern in Ortszeit umgerechnet, und die Ortszeitspalten werden nicht mit UTC-Zeichenketten befüllt.
 
-**Monatsletzter (seit 4.3.0):** Monats- und Jahresschritte bleiben am Monatsende (`BillingCycle`). Ein Monatsabo ab dem 31.01. endet am 28.02. (29.02. im Schaltjahr) statt am 03.03., ein Jahresabo ab dem 29.02. am 28.02. des Folgejahres. Gerechnet wird in der Zeitzone der Seite, gleich für das Periodenende ohne Angabe des Anbieters (`PaymentService::periodEnd()`), für den Leistungszeitraum der Rechnung und für `next_billing_date` beim Zuweisen eines Pakets. Liefert der Anbieter ein Periodenende, gilt dieses. Jeder Schritt geht vom vorigen Datum aus: Nach einem kurzen Monat bleibt der Tag kleiner (31.01. → 28.02. → 28.03.).
+**Monatsletzter (seit 4.3.0):** Monats- und Jahresschritte bleiben am Monatsende (`BillingCycle`). Ein Monatsabo ab dem 31.01. endet am 28.02. (29.02. im Schaltjahr) statt am 03.03., ein Jahresabo ab dem 29.02. am 28.02. des Folgejahres. Gerechnet wird in der Zeitzone der Seite, gleich für das Periodenende ohne Angabe des Anbieters (`PaymentService::periodEnd()`), für den Leistungszeitraum der Rechnung und für `next_billing_date` beim Zuweisen eines Pakets. Liefert der Anbieter ein Periodenende, gilt dieses. Jeder Schritt geht vom vorigen Datum aus: Nach einem kurzen Monat bleibt der Tag kleiner (31.01. → 28.02. → 28.03.). Der Leistungszeitraum einer Rechnung endet am Kalendertag vor dem Folgetermin, auch wenn dazwischen die Sommerzeit beginnt oder endet (seit 4.3.2; vorher konnte er an diesen Tagen einen Tag zu kurz oder zu lang ausfallen).
 
 Für die Anzeige rechnet die Mitgliederseite (*Abonnement*, Hinweis „Nächste Verlängerung“) `current_period_end` aus UTC in die PHP-Zeitzone um; nur ohne gültigen Wert greift sie auf `next_billing_date`/`end_date` zurück.
 

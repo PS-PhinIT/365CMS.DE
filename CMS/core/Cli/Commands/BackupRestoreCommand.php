@@ -8,6 +8,7 @@ use CMS\Cli\Input;
 use CMS\Cli\Output;
 use CMS\Database;
 use CMS\DatabaseUpdateRunner;
+use CMS\Ops\JobLock;
 use CMS\Ops\RunResult;
 use CMS\Services\AdminToolbarService;
 use CMS\Services\BackupService;
@@ -21,7 +22,8 @@ if (!defined('ABSPATH')) {
  * `backup:restore` (4.3.0, W2.4, D43-08): Sicherung einspielen wie *System → Backups → Wiederherstellen*, als
  * Notfallweg, wenn das Web nicht mehr läuft.
  *
- * Ablauf: Wartungsmodus an, `BackupService::restoreBackup()` (Sperre `backup`, Prüfsummen und Entschlüsselung vor jeder
+ * Ablauf: Sperre `backup` prüfen (belegt: Exit 75, Wartungsmodus unberührt; seit 4.3.2), Wartungsmodus an,
+ * `BackupService::restoreBackup()` (Sperre `backup`, Prüfsummen und Entschlüsselung vor jeder
  * Änderung, Rollback-Snapshot, automatischer Rückfall bei gescheitertem Import), danach den Wartungsmodus auf den Stand
  * vor dem Befehl setzen. Der Import überschreibt `cms_settings` und damit auch den Schalter selbst; deshalb wird er
  * nach dem Lauf ausdrücklich geschrieben. Ist der Bestand nach einem Fehler unklar, bleibt die Wartung an.
@@ -93,6 +95,11 @@ final class BackupRestoreCommand extends AbstractCommand
 
         $wasOn = AdminToolbarService::maintenanceActive();
         $keep = $input->flag('keep-maintenance');
+        // Audit 4.3 CLI-09: belegte Sperre vor dem Wartungsmodus erkennen (kein Ein/Aus, kein Audit, kein Cache-Leeren).
+        // Verbindlich nimmt die Sperre weiter restoreBackup(); im Wettlauf greift der Weg über failed().
+        if (JobLock::isHeld('backup')) {
+            return RunResult::failure(RunResult::BUSY, 'lock_active', JobLock::busyMessage('backup', 'Ein Backup oder eine Wiederherstellung'), ['name' => $name, 'maintenance' => $wasOn]);
+        }
         if (!$wasOn && !($this->maintenance)(true)) {
             return RunResult::failure(RunResult::ERROR, 'maintenance_failed', 'Der Wartungsmodus ließ sich nicht einschalten; nichts wiederhergestellt.', ['name' => $name]);
         }

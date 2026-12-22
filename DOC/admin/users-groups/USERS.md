@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Benutzer
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Rolle:** `moderator` als Community-Systemrolle | **Status:** Stable
+> **Stand:** 2026-12-22 | **Version:** 4.3.2 | **Rolle:** `moderator` als Community-Systemrolle | **Status:** Stable
 > **Route:** `/admin/users` | **Capability:** `manage_users` | **CSRF-Aktion:** `admin_users`
 
 ## English (summary)
@@ -89,9 +89,12 @@ Für den Notfall, etwa wenn kein Admin-Konto mehr erreichbar ist, gibt es auf de
 - `php CMS/cli.php user:create --username=<name> --email=<adresse> --role=admin --password-stdin` legt ein aktives
   Konto an; die Passwort-Richtlinie gilt wie hier.
 - `user:reset-password --user=<id|name|mail>` mit `--password-stdin` (neues Passwort) oder `--send-link` (Link wie
-  *Passwort vergessen*).
-- `user:unlock` hebt eine Anmeldesperre auf, `user:mfa-reset --yes` setzt die Zwei-Faktor-Anmeldung zurück und
-  benachrichtigt das Konto per Mail.
+  *Passwort vergessen*). Ist ein rein numerischer Benutzername zugleich die ID eines anderen Kontos, lehnt die Konsole
+  `--user=<zahl>` als mehrdeutig ab (seit 4.3.2); dann die E-Mail-Adresse angeben.
+- `user:unlock` hebt eine Anmeldesperre auf (seit 4.3.2 auch die Sperre der Anmeldung mit Firmenkonto;
+  `--ip=<adresse>` gibt zusätzlich die Sperre je IP für diese Adresse frei),
+  `user:mfa-reset --yes` setzt die Zwei-Faktor-Anmeldung zurück und benachrichtigt das Konto per Mail. Verbleibende
+  Passkeys meldet der Befehl; `--revoke-passkeys` entfernt sie, `--end-sessions` beendet alle Sitzungen und API-Tokens.
 
 Passwörter kommen nur über STDIN, nie als Argument. Jeder Lauf steht im Audit-Log (`cli.user:*` mit `target_user_id`).
 Einzelheiten in [../../core/CLI.md](../../core/CLI.md#konten).

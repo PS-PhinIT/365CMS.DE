@@ -214,7 +214,8 @@ class UpdateService
             return $result;
         }
         
-        $latestVersion = ltrim($release['tag_name'] ?? $currentVersion, 'v');
+        // Audit 4.3 OPS-03: Die Tags des Projekts beginnen mit einem großen V (V4.2.0); ohne das meldete der GitHub-Weg nie ein Update.
+        $latestVersion = ltrim($release['tag_name'] ?? $currentVersion, 'vV');
         $updateAvailable = version_compare($latestVersion, $currentVersion, '>');
         
         $downloadUrl = $this->resolveAllowedUpdateUrl((string) ($release['zipball_url'] ?? ''));
@@ -1001,6 +1002,7 @@ class UpdateService
      *  - Link-Local      169.254.0.0/16, fe80::/10
      *  - Private (RFC1918) 10.x, 172.16-31.x, 192.168.x
      *  - Unique Local    fc00::/7
+     *  - Site-Local      fec0::/10 (Audit 4.3 REST-08)
      *  - Multicast       224.0.0.0/4, ff00::/8
      *
      * @param  string $ip  V4 oder V6 Adresse

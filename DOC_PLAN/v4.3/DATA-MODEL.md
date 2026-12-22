@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS {prefix}alert_state (
 |---|---|
 | Zeitwerte | UTC, `Y-m-d H:i:s` (wie Community-Tabellen); Anzeige in der Zeitzone der Installation |
 | Personenbezug | keiner: `context_json` ist redigiert, `acknowledged_by` ist eine Konto-ID ohne Fremdschlüssel. Beim endgültigen Löschen eines Kontos setzt `UserDataEraser` `acknowledged_by` auf `NULL` (Erweiterung um eine Update-Regel, kein Löschen) |
-| Größe | eine Zeile je Schlüssel; Schlüssel mit variablem Teil (`:<task>`, `:<id>`) sind begrenzt (Tasks, Endpunkte). Obergrenze 1 000 Zeilen; darüber verwirft `raise()` neue Schlüssel der Quelle `plugin:*` und meldet `alerts.state_full` |
+| Größe | eine Zeile je Schlüssel; Schlüssel mit variablem Teil (`:<task>`, `:<id>`) sind begrenzt (Tasks, Endpunkte). Obergrenze 1 000 Zeilen; ab 1 000 Zeilen (gezählt wird die ganze Tabelle) verwirft `raise()` neue Schlüssel der Quelle `plugin:*`: Log-Grund `state_full`, Audit `alerts.state_full` höchstens einmal je Stunde (umgesetzt in 4.3.2) |
 | Aufbewahrung | entwarnte Zeilen nach 90 Tagen löschen (Regel `alert_state`, Datumsspalte `resolved_at`) |
 | Keine Historie | Einzelne Vorkommen stehen im Audit-Log (`alerts.raised`) und im Logger-Kanal `alerts`; eine eigene Verlaufstabelle ist nicht vorgesehen ([D43-04](DECISIONS.md#d43-04--alarmereignis)) |
 

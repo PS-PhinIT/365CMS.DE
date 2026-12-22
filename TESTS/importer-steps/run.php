@@ -6,7 +6,9 @@
  * Geprüft wird: Schritte enden am Zeitbudget (Testuhr), mindestens ein Eintrag je Schritt, Position und Zähler stehen nach
  * jedem Eintrag im selben Import-Log, Zähler und Meta-Bericht über alle Schritte stimmen mit einem Lauf in einem Stück überein,
  * ein abgeschlossener Import liefert sein Ergebnis erneut, ein zweiter Schritt desselben Imports ist belegt (`busy`),
- * eine geänderte Datei bricht ab, ein abgebrochener Schritt setzt an der gespeicherten Position fort, und ein zweiter
+ * eine geänderte Datei bricht ab, ein abgebrochener Schritt setzt an der gespeicherten Position fort (auch ohne „Duplikate
+ * überspringen“ ohne Dublette bei Beiträgen, Seiten und TablePress-Tabellen samt [site-table]-Verweisen, Audit 4.3 REST-06),
+ * und ein zweiter
  * Import derselben Datei überspringt alles. Die Abnahme mit 5.600 Einträgen (`CMS_TEST_IMPORT_ITEMS`, Standard 5600)
  * misst Lesen und Schritte: kein Schritt über dem Budget (Standard 20 s) plus einem Eintrag.
  *
@@ -239,6 +241,106 @@ T::run('Schritte: belegt, unbekannt, geänderte Datei, Fortsetzen nach Abbruch',
     // Der Eintrag des abgebrochenen Schritts war schon angelegt, sein Zählerstand aber nicht gespeichert: beim Wiederholen
     // erkennt die Zuordnung ihn als vorhanden.
     T::check($r['imported'] === 11 && $r['skipped'] === 1 && $r['errors'] === 0, 'Zähler: 11 importiert, 1 beim Wiederholen übersprungen (' . $r['imported'] . '/' . $r['skipped'] . '/' . $r['errors'] . ')');
+});
+
+T::run('Audit 4.3 REST-06: Fortsetzen nach Abbruch ohne „Duplikate überspringen“ legt keine Dublette an', static function () use ($dbReady): void {
+    if (!$dbReady) {
+        return;
+    }
+    $opts = ['download_images' => false, 'skip_duplicates' => false];
+    // Abbruch nach dem angelegten Eintrag, aber vor dem Speichern der Position; danach mit neuer Instanz bis zum Ende.
+    $abortAndResume = static function (MariaDbTestDatabase $db, string $file, string $xml) use ($opts): array {
+        [$path, $parsed] = importerFile($file, $xml);
+        $service = new CMS_Importer_Service();
+        $service->set_clock((new StepClock(1.0))(...));
+        $logId = (int) $service->start($parsed, $path, $file, 0, $opts)['log_id'];
+        $service->step($parsed, $logId, 3.0);
+        $before = (int) importerLogRow($db, $logId)['position'];
+        $db->failOn = ['/UPDATE cms_import_log\s+SET position/'];
+        $thrown = false;
+        $fresh = new CMS_Importer_Service();
+        $fresh->set_clock((new StepClock(1.0))(...));
+        try {
+            $fresh->step($parsed, $logId, 3.0);
+        } catch (\Throwable) {
+            $thrown = true;
+        }
+        $db->failOn = [];
+        T::check($thrown, $file . ': Schritt bricht beim Speichern des Zustands ab');
+        T::same($before, (int) importerLogRow($db, $logId)['position'], $file . ': Position bleibt beim letzten gespeicherten Stand');
+        $resume = new CMS_Importer_Service();
+        $resume->set_clock((new StepClock(1.0))(...));
+        $guard = 0;
+        do {
+            $r = $resume->step($parsed, $logId, 3.0);
+        } while (empty($r['done']) && empty($r['error']) && ++$guard < 5000);
+        T::check(!empty($r['done']), $file . ': Import schließt ab (' . ($r['error'] ?? '') . ')');
+
+        return $r;
+    };
+
+    $db = importerDb();
+    $r = $abortAndResume($db, 'ohne-dubletten.xml', importerWxr(12));
+    T::same(12, (int) $db->get_var('SELECT COUNT(*) FROM cms_posts'), 'Beiträge: jeder genau einmal');
+    T::same(0, (int) $db->get_var("SELECT COUNT(*) FROM cms_posts WHERE slug REGEXP '-[0-9]+-[0-9]+$'"), 'Beiträge: kein Slug mit Zählerzusatz (post-4-2)');
+    T::same(0, (int) $db->get_var("SELECT COUNT(*) FROM cms_posts p WHERE NOT EXISTS (SELECT 1 FROM cms_import_items i WHERE i.target_type = 'post' AND i.target_id = p.id AND i.target_created = 1)"), 'Beiträge: jeder mit Zuordnung (Aufräumen findet alle)');
+    T::check($r['imported'] === 11 && $r['skipped'] === 1 && $r['errors'] === 0, 'Beiträge: 11 importiert, 1 beim Wiederholen übersprungen (' . $r['imported'] . '/' . $r['skipped'] . '/' . $r['errors'] . ')');
+    T::same(1, (int) ($r['skip_reasons']['Bereits in diesem Import angelegt'] ?? 0), 'Beiträge: Grund „Bereits in diesem Import angelegt“');
+    T::same(4, (int) $db->get_var('SELECT COUNT(*) FROM cms_comments'), 'Kommentare: je Beitrag mit Kommentar genau einer');
+
+    $db = importerDb();
+    $r = $abortAndResume($db, 'ohne-dubletten-seiten.xml', importerWxr(0, 6));
+    T::same(6, (int) $db->get_var('SELECT COUNT(*) FROM cms_pages'), 'Seiten: jede genau einmal');
+    T::same(0, (int) $db->get_var("SELECT COUNT(*) FROM cms_pages WHERE slug REGEXP '-[0-9]+-[0-9]+$'"), 'Seiten: kein Slug mit Zählerzusatz');
+    T::check($r['imported'] === 5 && $r['skipped'] === 1 && $r['errors'] === 0, 'Seiten: 5 importiert, 1 beim Wiederholen übersprungen (' . $r['imported'] . '/' . $r['skipped'] . '/' . $r['errors'] . ')');
+
+    // Audit 4.3 REST-06: TablePress-Tabellen stehen in der Liste vor den Beiträgen; der Abbruch trifft also eine Tabelle. Jeder
+    // Beitrag verweist mit [table id="k" /] auf eine Tabelle und muss nach dem Fortsetzen auf die zuerst angelegte zeigen.
+    $db = importerDb();
+    $xml = importerWxr(0);
+    $tables = '';
+    $posts = '';
+    for ($k = 1; $k <= 4; $k++) {
+        $tables .= '<item><title><![CDATA[Tabelle ' . $k . ']]></title><link>https://wp.example.test/?tablepress_table=' . $k . '</link>'
+            . '<dc:creator><![CDATA[redaktion]]></dc:creator><guid isPermaLink="false">https://wp.example.test/?p=' . (500 + $k) . '</guid>'
+            . '<description></description><content:encoded><![CDATA[[["Name","Wert"],["Zeile ' . $k . '","' . $k . '"]]' . "\n" . ']]></content:encoded>'
+            . '<excerpt:encoded><![CDATA[]]></excerpt:encoded><wp:post_id>' . (500 + $k) . '</wp:post_id>'
+            . '<wp:post_date><![CDATA[2025-01-0' . $k . ' 10:00:00]]></wp:post_date><wp:post_date_gmt><![CDATA[2025-01-0' . $k . ' 10:00:00]]></wp:post_date_gmt>'
+            . '<wp:post_name><![CDATA[tabelle-' . $k . ']]></wp:post_name><wp:status><![CDATA[publish]]></wp:status><wp:post_parent>0</wp:post_parent>'
+            . '<wp:menu_order>0</wp:menu_order><wp:post_type><![CDATA[tablepress_table]]></wp:post_type><wp:post_password><![CDATA[]]></wp:post_password>'
+            . '<wp:postmeta><wp:meta_key><![CDATA[_tablepress_table_options]]></wp:meta_key><wp:meta_value><![CDATA[{"table_head":true}]]></wp:meta_value></wp:postmeta>'
+            . '<wp:postmeta><wp:meta_key><![CDATA[_tablepress_export_table_id]]></wp:meta_key><wp:meta_value><![CDATA[' . $k . ']]></wp:meta_value></wp:postmeta>'
+            . "</item>\n";
+        $posts .= '<item><title><![CDATA[Mit Tabelle ' . $k . ']]></title><link>https://wp.example.test/?p=' . (600 + $k) . '</link>'
+            . '<dc:creator><![CDATA[redaktion]]></dc:creator><guid isPermaLink="false">https://wp.example.test/?p=' . (600 + $k) . '</guid>'
+            . '<description></description><content:encoded><![CDATA[<p>Vor der Tabelle.</p>' . "\n\n" . '[table id="' . $k . '" /]' . "\n\n" . '<p>Danach.</p>]]></content:encoded>'
+            . '<excerpt:encoded><![CDATA[]]></excerpt:encoded><wp:post_id>' . (600 + $k) . '</wp:post_id>'
+            . '<wp:post_date><![CDATA[2025-02-0' . $k . ' 10:00:00]]></wp:post_date><wp:post_date_gmt><![CDATA[2025-02-0' . $k . ' 10:00:00]]></wp:post_date_gmt>'
+            . '<wp:post_name><![CDATA[mit-tabelle-' . $k . ']]></wp:post_name><wp:status><![CDATA[publish]]></wp:status><wp:post_parent>0</wp:post_parent>'
+            . '<wp:menu_order>0</wp:menu_order><wp:post_type><![CDATA[post]]></wp:post_type><wp:post_password><![CDATA[]]></wp:post_password>'
+            . "</item>\n";
+    }
+    $r = $abortAndResume($db, 'ohne-dubletten-tabellen.xml', str_replace('</channel>', $tables . $posts . '</channel>', $xml));
+    T::same(['Tabelle 1', 'Tabelle 2', 'Tabelle 3', 'Tabelle 4'], array_map(static fn (object $row): string => (string) $row->table_name, $db->get_results('SELECT table_name FROM cms_site_tables ORDER BY table_name') ?? []), 'Tabellen: jede genau einmal');
+    T::check($r['imported'] === 7 && $r['skipped'] === 1 && $r['errors'] === 0, 'Tabellen: 7 importiert (3 Tabellen, 4 Beiträge), 1 beim Wiederholen übersprungen (' . $r['imported'] . '/' . $r['skipped'] . '/' . $r['errors'] . ')');
+    T::same(['Bereits in diesem Import angelegt' => 1], $r['skip_reasons'] ?? null, 'Tabellen: Grund „Bereits in diesem Import angelegt“');
+    $original = [];
+    foreach ($db->get_results('SELECT MIN(id) AS id, table_name FROM cms_site_tables GROUP BY table_name') ?? [] as $row) {
+        $original[(int) substr((string) $row->table_name, strlen('Tabelle '))] = (int) $row->id;
+    }
+    $mapped = [];
+    foreach ($db->get_results("SELECT source_reference, target_id FROM cms_import_items WHERE target_type = 'site_table' AND target_created = 1") ?? [] as $row) {
+        $mapped[(int) $row->source_reference] = (int) $row->target_id;
+    }
+    ksort($mapped);
+    ksort($original);
+    T::same($original, $mapped, 'Tabellen: Zuordnung zeigt auf die zuerst angelegte Tabelle');
+    $resolved = [];
+    foreach ($db->get_results("SELECT slug, content FROM cms_posts WHERE slug LIKE 'mit-tabelle-%' ORDER BY slug") ?? [] as $row) {
+        $resolved[(int) substr((string) $row->slug, strlen('mit-tabelle-'))] = preg_match('/\[site-table id=(?:&quot;|\\\\?")(\d+)(?:&quot;|\\\\?")\]/', (string) $row->content, $m) === 1 ? (int) $m[1] : 0;
+    }
+    ksort($resolved);
+    T::same($original, $resolved, 'Beiträge: [site-table id] verweist auf die zuerst angelegte Tabelle (auch für die beim Fortsetzen übersprungene)');
 });
 
 T::run('Oberfläche: importer.js sendet weiter, wartet bei busy, wiederholt Fehler (Browser)', static function (): void {

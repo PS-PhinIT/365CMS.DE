@@ -19,6 +19,9 @@ final class OpsContext
 {
     public const SOURCES = ['cli', 'cron', 'admin', 'web'];
 
+    /** OS-Benutzer, wenn er ohne PHP-Erweiterung posix nicht ermittelbar ist (Audit 4.3 CLI-08). */
+    public const UNKNOWN_USER = 'unknown';
+
     private static ?self $active = null;
 
     public readonly string $command;
@@ -75,7 +78,33 @@ final class OpsContext
         return array_filter(['source' => $this->source, 'os_user' => $this->osUser, 'command' => $this->command], static fn (string $value): bool => $value !== '');
     }
 
-    /** Name des effektiven OS-Benutzers (POSIX), sonst Besitzer des Skripts; leer, wenn nicht ermittelbar. */
+    /**
+     * Effektive Benutzerkennung des Prozesses: aus der PHP-Erweiterung posix, sonst unter Linux aus `/proc/self/status`
+     * (Zeile `Uid:`, zweites Feld). Audit 4.3 CLI-08: So greift die root-Sperre auch auf Linux-Hosts ohne posix, ohne
+     * dort jeden Aufruf auf `--allow-root` umzustellen. null, wenn nicht ermittelbar.
+     *
+     * @param string $procStatus anderer Pfad als `/proc/self/status` (nur für Tests)
+     */
+    public static function effectiveUid(string $procStatus = '/proc/self/status'): ?int
+    {
+        if (function_exists('posix_geteuid')) {
+            return posix_geteuid();
+        }
+        if (PHP_OS_FAMILY !== 'Linux' || !is_file($procStatus) || !is_readable($procStatus)) {
+            return null;
+        }
+        $status = @file_get_contents($procStatus, false, null, 0, 8192);
+        if (!is_string($status) || preg_match('/^Uid:\s+\d+\s+(\d+)\b/m', $status, $match) !== 1) {
+            return null;
+        }
+
+        return (int) $match[1];
+    }
+
+    /**
+     * Name des effektiven OS-Benutzers (POSIX); sonst `unknown`. Audit 4.3 CLI-08: get_current_user() nennt den Besitzer
+     * des Skripts, nicht den ausführenden Benutzer, und wird deshalb nicht mehr verwendet.
+     */
     public static function detectOsUser(): string
     {
         if (function_exists('posix_geteuid') && function_exists('posix_getpwuid')) {
@@ -85,7 +114,7 @@ final class OpsContext
             }
         }
 
-        return (string) get_current_user();
+        return self::UNKNOWN_USER;
     }
 
     private static function clean(string $value, int $maxLength): string

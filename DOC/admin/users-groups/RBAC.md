@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Rollen & Rechte (RBAC)
 
-> **Stand:** 2026-12-20 | **Version:** 4.3.1, Schema v28 | **Rolle:** `moderator` (Community-Systemrolle) | **Status:** Stable
+> **Stand:** 2026-12-22 | **Version:** 4.3.2, Schema v28 | **Rolle:** `moderator` (Community-Systemrolle) | **Status:** Stable
 > **Route:** `/admin/roles` (Alt-Route `/admin/rbac` leitet um) | **Capability:** `manage_users` | **CSRF-Aktion:** `admin_roles`
 
 ## English (summary)
@@ -86,7 +86,7 @@ Der Schritt überschreibt nie eine vorhandene Zeile: Ein ausdrücklich entzogene
 
 ### Alarm-Recht `manage_alerts` (seit 4.3.0)
 
-`manage_alerts` erlaubt auf der Seite *Monitoring → Alarme* (`/admin/monitor-email-alerts`), die Alarm-Einstellungen zu ändern, Alarme zu bestätigen und einen Testalarm auszulösen; zusätzlich zum Zugang der Monitoring-Seiten (Admin mit `manage_settings`), der auch zum Ansehen genügt. Ohne das Recht sind diese Formulare gesperrt. Den einmaligen Schritt `capabilities_v28` führt das Datenbank-Update auf Schema v28 aus. Er trägt das Recht nur für `admin` ein und überschreibt keine vorhandene Zeile. Andere Rollen erhalten es nur ausdrücklich in der Matrix. Über die Registrierung ist es nie vergebbar (`UserService::REGISTRATION_BLOCKED_CAPABILITIES`).
+`manage_alerts` erlaubt auf der Seite *Monitoring → Alarme* (`/admin/monitor-email-alerts`), die Alarm-Einstellungen zu ändern, Alarme zu bestätigen, einen Testalarm auszulösen, Plugin-Alarmtypen einzustellen und (seit 4.3.2) Empfänger, Mail-Schalter und Schwellen zu speichern; zusätzlich zum Zugang der Monitoring-Seiten (Admin mit `manage_settings`), der auch zum Ansehen genügt. Die Test-E-Mail braucht das Recht nicht. Ohne das Recht sind diese Formulare gesperrt. Da die Monitoring-Seiten nur die Rolle `admin` erreicht und `admin` jedes Recht besitzt (auch bei `granted = 0` in der Matrix), wirkt die Sperre im Backend derzeit nicht; das Recht ist für eine spätere Öffnung der Seite vorgesehen. Den einmaligen Schritt `capabilities_v28` führt das Datenbank-Update auf Schema v28 aus. Er trägt das Recht nur für `admin` ein und überschreibt keine vorhandene Zeile. Andere Rollen erhalten es nur ausdrücklich in der Matrix. Über die Registrierung ist es nie vergebbar (`UserService::REGISTRATION_BLOCKED_CAPABILITIES`).
 
 ### Auflösung zur Laufzeit
 

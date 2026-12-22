@@ -57,7 +57,7 @@ Quellen, Redaktion). Alle drei laufen im Gesamtlauf mit.
 | Cooldown abgelaufen | eine Zustellung mit „n× seit letzter Meldung“, Zähler 0 |
 | Schwere steigt im Cooldown (`warning` → `error`) | sofortige Zustellung |
 | `resolve()` nach Zustellung | Entwarnung (wenn `alerts.send_resolved`), neue Phase beim nächsten `raise()` |
-| 1 000 Aufrufe in einer Minute, 50 Schlüssel | höchstens 20 Mails (Budget), alle Admin-Hinweise vorhanden |
+| 1 000 Aufrufe in einer Minute, 50 Schlüssel | höchstens 15 Mails für Nicht-critical (Budget 20 minus Reserve 5, seit 4.3.2), alle Admin-Hinweise vorhanden |
 | zwei Prozesse melden gleichzeitig | genau eine Zustellung |
 | Mail-Kanal wirft | Webhook und Admin-Hinweis trotzdem; Alarm `mail.*` nicht über die Warteschlange |
 | Webhook-Quelle | kein `alert.raised` für Quelle `webhook` |

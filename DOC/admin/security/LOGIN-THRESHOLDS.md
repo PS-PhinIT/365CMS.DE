@@ -1,6 +1,6 @@
 # 365CMS: Admin: Login & Sperren
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
+> **Stand:** 2026-12-22 | **Version:** 4.3.2 | **Status:** Stable
 
 ## English (summary)
 
@@ -22,14 +22,29 @@ TOTP or a user-verified passkey are confined to the MFA setup until they add a f
   erlaubten Bereichs werden begrenzt. *Wieder Werte aus config/app.php verwenden* entfernt die Einstellung.
 - Gezählt werden Fehlversuche je IP-Adresse in der Tabelle `login_attempts`. Das gilt für die Admin- und die
   Mitglieder-Anmeldung (`Auth::login()`) und seit 4.3.0 für die Anmeldung mit Firmenkonto (`Auth::loginViaLdap()`,
-  gemeinsamer Zähler, ein nicht erreichbares Verzeichnis zählt nicht); die Passwort-Zurücksetzung per Link wird höchstens so großzügig begrenzt wie
+  gemeinsamer Zähler, ein nicht erreichbares Verzeichnis zählt nicht, seit 4.3.2 zählen Versuche mit, die die Sperre je
+  Verzeichniskonto abweist); die Passwort-Zurücksetzung per Link wird höchstens so großzügig begrenzt wie
   der Login. Die zusätzliche Verzögerung je Konto nach 5 Fehlversuchen bleibt unabhängig davon aktiv. Seit 4.2.1 hält
   die IP-Grenze von Passwort-Login und Re-Authentifizierung auch bei gleichzeitigen Anfragen.
+- Seit 4.3.2 hat die Anmeldung mit Firmenkonto zusätzlich eine harte Grenze je Verzeichniskonto (DN), unabhängig von
+  IP und Schreibweise: nach 3 Fehlversuchen in einer Kette mit Abständen von höchstens 30 Minuten bindet das CMS das
+  Konto bis 30 Minuten nach dem letzten Fehlversuch nicht mehr (Aktion `ldap_account`, Konstanten
+  `LDAP_LOCKOUT_THRESHOLD` und `LDAP_LOCKOUT_WINDOW`, keine Einstellung auf dieser Seite). Sie schützt das Konto vor
+  einer Sperre im Active Directory. Gesperrte Versuche verlängern diese Kette nicht, zählen aber im IP-Limit oben.
+  `user:unlock` hebt sie nur für Verzeichniskonten auf, die schon ein lokales Konto haben (DN in `ldap_dn`); eine
+  gesperrte erste Anmeldung endet nach `LDAP_LOCKOUT_WINDOW`, oder `LDAP_LOCKOUT_THRESHOLD` 0 schaltet die Sperre
+  vorübergehend ab. Einzelheiten unter
+  [../users-groups/AUTH-SETTINGS.md](../users-groups/AUTH-SETTINGS.md#anmeldung-mit-firmenkonto-seit-430).
 - Änderungen werden im Audit-Log festgehalten (`security.login_thresholds_updated`).
 - Dienst: `CMS\Services\LoginThrottleSettings` (`maxAttempts()`, `lockoutSeconds()`, `describe()`, `save()`).
 - **Konsole (seit 4.3.0):** `php CMS/cli.php user:unlock --user=<id|name|mail>` hebt die Sperre eines Kontos auf
-  (Fehlversuche je Konto, Anmeldeversuche mit dessen Benutzername oder Adresse, Fehlversuche des zweiten Faktors);
-  Einträge anderer Konten von derselben IP bleiben. Dienst: `CMS\Services\Security\LoginLockoutService`. Der
+  (Fehlversuche je Konto, Fehlversuche des zweiten Faktors, seit 4.3.2 auch die Sperre je Verzeichniskonto der
+  Anmeldung mit Firmenkonto, sofern das Verzeichniskonto schon ein lokales Konto hat); Einträge anderer Konten von
+  derselben IP bleiben.
+  Anmeldeversuche mit dessen Benutzername oder Adresse, die in die Sperre je IP zählen, entfernt der Befehl seit 4.3.2
+  nur mit `--ip=<adresse>` und nur von dieser Adresse, sonst bekäme ein Angreifer gegen das Konto neue Versuche.
+  Verbleibende Zeilen nennt er als Warnung (`data.per_address_attempts_kept`); ohne `--ip` endet die Sperre je IP des
+  Kontoinhabers mit der Sperrdauer. Dienst: `CMS\Services\Security\LoginLockoutService`. Der
   Passwort-Login selbst setzt den Zähler des zweiten Faktors weiterhin nicht zurück.
 
 ## Passwort-Richtlinie

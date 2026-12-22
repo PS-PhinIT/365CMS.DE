@@ -8,7 +8,7 @@ use CMS\Cli\Input;
 use CMS\Cli\Output;
 use CMS\Database;
 use CMS\DatabaseUpdateRunner;
-use CMS\Ops\JobLock;
+use CMS\Ops\OpcacheResetRequest;
 use CMS\Ops\Preflight;
 use CMS\Ops\RunResult;
 use CMS\Services\AdminToolbarService;
@@ -61,7 +61,19 @@ final class StatusCommand extends AbstractCommand
         $data['queue'] = $this->section(fn (): array => $this->queue());
         $data['backup'] = $this->section(fn (): array => $this->backup());
         $data['disk_free_bytes'] = $this->disk();
-        $data['opcache_reset_pending'] = is_file(JobLock::directory() . DIRECTORY_SEPARATOR . 'opcache-reset.request');
+        $data['opcache_reset_pending'] = OpcacheResetRequest::pending();
+        // Audit 4.3 OPS-06: Ergebnis des letzten Resets im Webserver. Warnung nur bei „abgelehnt“ (OPcache aktiv, Reset
+        // verweigert); ohne OPcache gibt es nichts zu leeren. Bei offener neuer Marke zählt deren Ergebnis.
+        $last = OpcacheResetRequest::lastResult();
+        $data['opcache_reset_last'] = $last === null ? null : [
+            'at' => date('Y-m-d H:i:s', $last['at']),
+            'ok' => $last['ok'],
+            'reason' => $last['reason'],
+            'sapi' => $last['sapi'],
+        ];
+        if ($last !== null && $last['reason'] === 'refused' && !$data['opcache_reset_pending']) {
+            $this->warnings[] = 'Der letzte OPcache-Reset im Webserver ist fehlgeschlagen: ' . OpcacheResetRequest::reasonText($last['reason']) . '.';
+        }
         $data['level'] = $this->errors !== [] ? 'error' : ($this->warnings !== [] ? 'warning' : 'ok');
 
         $message = $this->errors === [] && $this->warnings === []
@@ -90,16 +102,19 @@ final class StatusCommand extends AbstractCommand
     private function schema(): array
     {
         $status = (new DatabaseUpdateRunner(Database::instance()))->getStatus();
-        if (!empty($status['schema_downgrade_detected'])) {
-            $this->errors[] = 'Die Datenbank hat ein neueres Schema als der Code.';
-        } elseif (!empty($status['schema_update_required'])) {
-            $this->errors[] = 'Ein Datenbank-Update steht aus.';
+        // Audit 4.3 CLI-06: Gleiche Bewertung wie `schema:status` (auch offener Versionsstand, Core-Downgrade bei gleichem
+        // Schema); bei `status` ist ein ausstehendes Update aber ein Fehler der Ampel, nicht nur eine Warnung.
+        [$message, $warnings, $errors] = SchemaStatusCommand::describe($status);
+        if ($errors > 0 || $warnings !== []) {
+            $this->errors[] = $message;
         }
+        $downgrade = !empty($status['downgrade_detected']);
 
         return [
             'installed' => (string) $status['installed_schema_version'],
             'target' => (string) $status['target_schema_version'],
-            'update_required' => (bool) $status['schema_update_required'],
+            'update_required' => !$downgrade && (!empty($status['schema_update_required']) || !empty($status['version_update_required'])),
+            'downgrade' => $downgrade,
         ];
     }
 

@@ -11,7 +11,8 @@ if (!defined('ABSPATH')) {
  * Benannte Betriebssperre für Cron, Konsole und Admin (4.3, W1.1).
  *
  * Technik: `flock(LOCK_EX | LOCK_NB)` auf `<Sperrverzeichnis>/<name>.lock`. Das Sperrverzeichnis ist `cache/locks/`
- * oder die Konstante `CMS_LOCK_PATH` (lokaler Speicher; `flock` ist auf NFS unzuverlässig). Die Datei enthält als
+ * oder die Konstante `CMS_LOCK_PATH` (lokaler Speicher, den nur 365CMS nutzt; `flock` ist auf NFS unzuverlässig, und
+ * `pruneFree()` entfernt dort alte freie `*.lock`-Dateien jeder Herkunft). Die Datei enthält als
  * JSON Name, Quelle, PID, Host, Startzeit und Ablauf; der Inhalt dient nur der Anzeige („läuft seit …“).
  *
  * - Freigabe mit `release()`, beim Zerstören des Objekts oder mit dem Prozessende (das Betriebssystem gibt `flock`
@@ -22,8 +23,14 @@ if (!defined('ABSPATH')) {
  * - Übergang von 4.2: Hält ein 4.2-Prozess die alte Sperrdatei unter `cache/` (`.cron-run.lock`, `.cron-mail.lock`,
  *   `.update-install.lock`), gilt die Sperre als belegt. Umgekehrt hält `acquire()` die alte Datei mit, damit auch
  *   4.2-Code (etwa nach einem Rückfall) die Sperre respektiert.
- * - Rechte: Verzeichnis 0775, Dateien 0664, damit Konsole und PHP-FPM unter verschiedenen Benutzern derselben Gruppe
- *   dieselbe Sperre öffnen können.
+ * - Rechte: Verzeichnis 0775, Dateien 0660, damit Konsole und PHP-FPM unter verschiedenen Benutzern derselben Gruppe
+ *   dieselbe Sperre öffnen können, andere Benutzer aber nicht (Leserecht reicht für eine blockierende Lesesperre).
+ *   Ältere Dateien mit 0664 zieht der Besitzer beim nächsten acquire() nach.
+ * - Symbolische Links, harte Links und Nicht-Dateien anstelle einer Sperrdatei werden abgelehnt (`JobLockException`,
+ *   `lock_unavailable`), damit über die Sperre keine fremde Datei überschrieben oder geleert wird. Ein für alle
+ *   beschreibbares Sperrverzeichnis meldet {@see directoryProblem()} (Hinweis in `check`, abgelehnt wird es nicht).
+ * - Aufräumen: Freie Sperrdateien, die länger als die Frist `lock_files` (Standard 30 Tage) unbenutzt sind, entfernt
+ *   die Datenaufbewahrung ({@see pruneFree()}); acquire() erkennt eine dabei entfernte Datei und öffnet neu.
  *
  * ```php
  * $lock = JobLock::acquire('backup', ttlSeconds: 3600, source: 'cli');   // null, wenn belegt
@@ -42,6 +49,11 @@ final class JobLock
 
     /** `\z` statt `$`: `$` ließe einen abschließenden Zeilenumbruch durch. */
     private const NAME_PATTERN = '/^[a-z0-9][a-z0-9-]{0,62}\z/';
+    /** Dateinamen der Sperren (NAME_PATTERN plus Endung); `opcache-reset.*` und versteckte 4.2-Dateien passen nicht. */
+    private const FILE_PATTERN = '/^[a-z0-9][a-z0-9-]{0,62}\.lock\z/';
+    /** Versuche, die Sperrdatei zu öffnen, wenn sie dabei verschwindet oder ersetzt wird (Aufräumen, Audit 4.3 OPS-13). */
+    private const MAX_OPEN_ATTEMPTS = 3;
+    private const FILE_MODE = 0660;
     private const MAX_TTL_SECONDS = 604800;
     /** Wartezeit vor dem zweiten Versuch: Eine Statusabfrage (`holder()`) hält die Datei kurz geteilt gesperrt. */
     private const RETRY_DELAY_MICROSECONDS = 25000;
@@ -82,17 +94,37 @@ final class JobLock
     {
         self::assertName($name);
         $path = self::path($name);
-        $handle = self::openLockFile($path);
+        for ($attempt = 1; ; $attempt++) {
+            $handle = self::openLockFile($path);
+            if ($handle === null) {
+                // Datei zwischen Öffnen und Prüfen verschwunden oder ersetzt: neu öffnen.
+                if ($attempt < self::MAX_OPEN_ATTEMPTS) {
+                    continue;
+                }
 
-        if (!self::tryExclusive($handle)) {
+                return null;
+            }
+            if (!self::tryExclusive($handle)) {
+                fclose($handle);
+
+                return null;
+            }
+            if (!self::isUnlinked($handle)) {
+                break;
+            }
+            // Audit 4.3 OPS-13: Die Aufbewahrung (pruneFree) hat die freie Datei zwischen Öffnen und Sperren entfernt.
+            // Die Sperre läge auf einer verwaisten Datei, die ein zweiter Prozess nicht mehr sieht; deshalb neu öffnen.
+            flock($handle, LOCK_UN);
             fclose($handle);
-
-            return null;
+            if ($attempt >= self::MAX_OPEN_ATTEMPTS) {
+                return null;
+            }
         }
 
         $legacyHandle = null;
         $legacyPath = self::legacyPath($name);
-        if ($legacyPath !== null && is_file($legacyPath)) {
+        // Audit 4.3 OPS-01: 4.2 legte nie Links an; ein Link an dieser Stelle wird nicht geöffnet.
+        if ($legacyPath !== null && is_file($legacyPath) && !is_link($legacyPath)) {
             $legacy = @fopen($legacyPath, 'r');
             if (is_resource($legacy)) {
                 if (!self::tryExclusive($legacy)) {
@@ -123,7 +155,7 @@ final class JobLock
         self::assertName($name);
         $path = self::path($name);
         $info = null;
-        if (is_file($path)) {
+        if (is_file($path) && !is_link($path)) {
             $handle = @fopen($path, 'r');
             if (is_resource($handle)) {
                 if (flock($handle, LOCK_SH | LOCK_NB)) {
@@ -183,6 +215,78 @@ final class JobLock
         return preg_match(self::NAME_PATTERN, $name) === 1;
     }
 
+    /**
+     * Unsicheres Sperrverzeichnis? Audit 4.3 OPS-01: Ist es für alle beschreibbar (o+w, auch mit Sticky-Bit), kann jeder
+     * lokale Benutzer Sperrdateien vorab anlegen oder löschen und so den gegenseitigen Ausschluss aushebeln. In 4.3.2
+     * nur ein Hinweis für `check` (`lock_permissions`), keine Ablehnung. null = unauffällig, nicht vorhanden oder Windows.
+     */
+    public static function directoryProblem(?string $directory = null): ?string
+    {
+        if (DIRECTORY_SEPARATOR === '\\') {
+            return null;
+        }
+        $directory ??= self::directory();
+        clearstatcache(true, $directory);
+        $perms = @fileperms($directory);
+        if ($perms === false || !is_dir($directory) || ($perms & 0002) === 0) {
+            return null;
+        }
+
+        return sprintf('für alle beschreibbar (%04o)', $perms & 07777);
+    }
+
+    /**
+     * Entfernt freie Sperrdateien, die seit `$unusedSeconds` nicht benutzt wurden (Änderungszeit = letztes acquire bzw.
+     * release), etwa `cms-importer-<log_id>.lock` (Audit 4.3 OPS-13). Gehaltene Sperren bleiben; gelöscht wird nur unter
+     * LOCK_EX und nur, wenn der Pfad noch auf die gesperrte Datei zeigt. Mit `$countOnly` wird nur gezählt (Trockenlauf).
+     * Soll unter der Sperre `retention` laufen (Datenaufbewahrung). Wirft nie. Erfasst jede Datei `<name>.lock` im
+     * Sperrverzeichnis, auch fremde; ein eigenes `CMS_LOCK_PATH` darf deshalb nur 365CMS nutzen (nicht /run/lock,
+     * /var/lock oder /tmp).
+     */
+    public static function pruneFree(int $unusedSeconds, bool $countOnly = false): int
+    {
+        if ($unusedSeconds <= 0) {
+            return 0;
+        }
+        $directory = self::directory();
+        $entries = is_dir($directory) ? @scandir($directory) : false;
+        if (!is_array($entries)) {
+            return 0;
+        }
+        $cutoff = time() - $unusedSeconds;
+        $windows = DIRECTORY_SEPARATOR === '\\';
+        $count = 0;
+        foreach ($entries as $entry) {
+            if (preg_match(self::FILE_PATTERN, $entry) !== 1) {
+                continue;
+            }
+            $path = $directory . DIRECTORY_SEPARATOR . $entry;
+            clearstatcache(true, $path);
+            if (is_link($path) || !is_file($path) || (int) @filemtime($path) >= $cutoff) {
+                continue;
+            }
+            $handle = @fopen($path, 'r');
+            if (!is_resource($handle)) {
+                continue;
+            }
+            if (flock($handle, ($countOnly ? LOCK_SH : LOCK_EX) | LOCK_NB)) {
+                $stat = @fstat($handle);
+                clearstatcache(true, $path);
+                $current = @lstat($path);
+                $unused = is_array($stat) && (int) $stat['mtime'] < $cutoff;
+                $same = $windows || (is_array($stat) && is_array($current) && self::isRegularFile($current)
+                    && self::sameFile($stat, $current) && (int) $stat['nlink'] > 0);
+                if ($unused && $same && ($countOnly || @unlink($path))) {
+                    $count++;
+                }
+                flock($handle, LOCK_UN);
+            }
+            fclose($handle);
+        }
+
+        return $count;
+    }
+
     public function name(): string
     {
         return $this->name;
@@ -225,7 +329,15 @@ final class JobLock
         return $file === null ? null : rtrim((string) ABSPATH, '/\\') . DIRECTORY_SEPARATOR . 'cache' . DIRECTORY_SEPARATOR . $file;
     }
 
-    /** @return resource */
+    /**
+     * Sperrdatei öffnen (anlegen). Audit 4.3 OPS-01: Ein symbolischer Link, ein harter Link oder eine Nicht-Datei an der
+     * Stelle der Sperrdatei wird abgelehnt, bevor etwas geschrieben wird; die Prüfung vor dem Öffnen verhindert, dass ein
+     * hängender Link ein Ziel anlegt, die Prüfung danach einen Tausch dazwischen. PHP kennt kein O_NOFOLLOW: Wird genau
+     * in diesem Moment ein hängender Link untergeschoben, entsteht höchstens eine leere Zieldatei.
+     *
+     * @return resource|null null = die Datei ist beim Öffnen verschwunden oder wurde ersetzt; erneut versuchen
+     * @throws JobLockException
+     */
     private static function openLockFile(string $path)
     {
         $directory = dirname($path);
@@ -236,16 +348,80 @@ final class JobLock
             @chmod($directory, 0775);
         }
 
-        $existed = is_file($path);
+        clearstatcache(true, $path);
+        $before = @lstat($path);
+        if ($before !== false && !self::isRegularFile($before)) {
+            throw new JobLockException('Sperrdatei ist ein symbolischer Link oder keine reguläre Datei.', $path);
+        }
         $handle = @fopen($path, 'c+');
         if (!is_resource($handle)) {
             throw new JobLockException('Sperrdatei konnte nicht geöffnet werden.', $path);
         }
-        if (!$existed) {
-            @chmod($path, 0664);
+        $opened = @fstat($handle);
+        if (!is_array($opened)) {
+            fclose($handle);
+            throw new JobLockException('Sperrdatei konnte nicht geöffnet werden.', $path);
+        }
+
+        if (DIRECTORY_SEPARATOR !== '\\') {
+            clearstatcache(true, $path);
+            $current = @lstat($path);
+            // Verschwunden (pruneFree, Audit 4.3 OPS-13): kein Fehler, sondern neu öffnen.
+            if ($current === false || (int) $opened['nlink'] === 0) {
+                fclose($handle);
+
+                return null;
+            }
+            if (!self::isRegularFile($current)) {
+                fclose($handle);
+                throw new JobLockException('Sperrdatei wurde beim Öffnen durch einen symbolischen Link ersetzt.', $path);
+            }
+            if ((int) $opened['nlink'] > 1) {
+                fclose($handle);
+                throw new JobLockException('Sperrdatei ist mehrfach verlinkt (harter Link).', $path);
+            }
+            if (!self::sameFile($opened, $current) || ($before !== false && !self::sameFile($before, $opened))) {
+                fclose($handle);
+
+                return null;
+            }
+        }
+
+        // Neue Dateien 0660; 0664 aus 4.3.0/4.3.1 nachziehen, wenn der Prozess Besitzer ist (sonst scheitert chmod still).
+        // clearstatcache danach, weil chmod den Cache von lstat/fileperms nicht leert.
+        if ($before === false || ((int) $opened['mode'] & 0007) !== 0) {
+            @chmod($path, self::FILE_MODE);
+            clearstatcache(true, $path);
         }
 
         return $handle;
+    }
+
+    /** @param array<int|string, int> $stat */
+    private static function isRegularFile(array $stat): bool
+    {
+        return ((int) $stat['mode'] & 0170000) === 0100000;
+    }
+
+    /**
+     * @param array<int|string, int> $a
+     * @param array<int|string, int> $b
+     */
+    private static function sameFile(array $a, array $b): bool
+    {
+        return (int) $a['dev'] === (int) $b['dev'] && (int) $a['ino'] === (int) $b['ino'];
+    }
+
+    /**
+     * Wurde die geöffnete Datei inzwischen gelöscht (keine Verzeichnisverweise mehr)?
+     *
+     * @param resource $handle
+     */
+    private static function isUnlinked($handle): bool
+    {
+        $stat = @fstat($handle);
+
+        return is_array($stat) && (int) ($stat['nlink'] ?? 1) === 0;
     }
 
     /** @param resource $handle */
@@ -261,7 +437,7 @@ final class JobLock
 
     private static function isFileHeld(string $path): bool
     {
-        if (!is_file($path)) {
+        if (!is_file($path) || is_link($path)) {
             return false;
         }
         $handle = @fopen($path, 'r');

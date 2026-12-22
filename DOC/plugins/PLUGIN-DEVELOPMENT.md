@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Plugin-Entwicklung
 
-> **Stand:** 2026-12-20 | **Version:** 4.3.1 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
+> **Stand:** 2026-12-22 | **Version:** 4.3.2 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
 > **Kurzbeschreibung:** Complete development reference for 365CMS plugins, covering lifecycle, hooks, admin and member integration, persistence, security, assets, routing, testing, and release quality.
 
 # 365CMS Plugin Development
@@ -203,7 +203,7 @@ final class SyncCommand extends \CMS\Cli\AbstractCommand
 });
 ```
 
-- Names are `<namespace>:<action>` (lower case, digits, hyphen, at most 64 characters) in the plugin's own namespace. Core namespaces (`alerts`, `backup`, `cache`, `check`, `cli`, `community`, `core`, `cron`, `diagnose`, `help`, `maintenance`, `queue`, `retention`, `schema`, `search`, `sitemap`, `status`, `system`, `update`, `user`, `webhooks`) are reserved; such entries, invalid names and values that do not implement `CMS\Cli\Command` are dropped with a notice on STDERR and in the log channel `cli`.
+- Names are `<namespace>:<action>` (lower case, digits, hyphen, at most 64 characters) in the plugin's own namespace. Core namespaces (`alerts`, `backup`, `cache`, `check`, `cli`, `community`, `core`, `cron`, `diagnose`, `help`, `maintenance`, `queue`, `retention`, `schema`, `search`, `sitemap`, `status`, `system`, `update`, `user`, `webhooks`) are reserved; such entries, invalid names and values that do not implement `CMS\Cli\Command` are dropped with a notice on STDERR and in the log channel `cli`. Since 4.3.2 the same applies to commands whose `preflightProfile()` returns an unknown profile (allowed: `null`, `status`, `general`, `update`, `schema`, `backup`) or throws.
 - The console only asks the filter when the first word could be a plugin command (and for `help plugins`); core commands run without it. `--no-plugins` turns plugin commands off (exit 4, `plugins_disabled`).
 - The core frame applies: required arguments and options, confirmation for `destructive()`, preflight, exactly one audit entry `cli.shop:sync`, exit codes and redaction. Never take passwords as arguments; use `\CMS\Cli\SecretInput::read()` with `--password-stdin` style options. Details: [CLI.md](../core/CLI.md#erweiterung-durch-plugins).
 
@@ -239,7 +239,7 @@ if ($alerts->available()) {
 
 - *Monitoring → Alerts* shows the types per plugin with on/off, severity and thresholds; the values are stored under `alerts.plugin.<slug>.<type>.*`. The severity set there replaces the one passed to `raise()`. `threshold()` returns the configured value within the type's limits, otherwise the default; `null` for unknown types or thresholds.
 - A key may carry a suffix after the type (`plugin:my-shop:sync:eu`); settings apply to the type. Thresholds are integers from 0 to 10 000 000 with `min` ≤ `default` ≤ `max`. Invalid entries are dropped and noted in the log channel `alerts`; at most 100 types are accepted.
-- `raise()` rejects (`AlertOutcome::Rejected`) core keys under a plugin source, unknown or switched-off types and types under another plugin's source. When the plugin is deactivated or deleted, its open alerts are resolved; its settings stay for a later activation.
+- `raise()` rejects (`AlertOutcome::Rejected`) core keys under a plugin source, unknown or switched-off types and types under another plugin's source, and since 4.3.2 new keys while `alert_state` holds 1,000 rows (log reason `state_full`); keep suffixes after the type bounded. When the plugin is deactivated or deleted, its open alerts are resolved, since 4.3.2 also when the CMS deactivates it on load (missing bootstrap file, load error); its settings stay for a later activation.
 
 #### Content Security Policy
 
@@ -547,7 +547,7 @@ final class SyncCommand extends \CMS\Cli\AbstractCommand
 });
 ```
 
-- Namen haben die Form `<namensraum>:<aktion>` (Kleinbuchstaben, Ziffern, Bindestrich, höchstens 64 Zeichen) im eigenen Namensraum des Plugins. Core-Namensräume (`alerts`, `backup`, `cache`, `check`, `cli`, `community`, `core`, `cron`, `diagnose`, `help`, `maintenance`, `queue`, `retention`, `schema`, `search`, `sitemap`, `status`, `system`, `update`, `user`, `webhooks`) sind reserviert. Solche Einträge, ungültige Namen und Werte ohne `CMS\Cli\Command` verwirft die Konsole mit einem Hinweis auf STDERR und im Log-Kanal `cli`.
+- Namen haben die Form `<namensraum>:<aktion>` (Kleinbuchstaben, Ziffern, Bindestrich, höchstens 64 Zeichen) im eigenen Namensraum des Plugins. Core-Namensräume (`alerts`, `backup`, `cache`, `check`, `cli`, `community`, `core`, `cron`, `diagnose`, `help`, `maintenance`, `queue`, `retention`, `schema`, `search`, `sitemap`, `status`, `system`, `update`, `user`, `webhooks`) sind reserviert. Solche Einträge, ungültige Namen und Werte ohne `CMS\Cli\Command` verwirft die Konsole mit einem Hinweis auf STDERR und im Log-Kanal `cli`. Seit 4.3.2 gilt das auch für Befehle, deren `preflightProfile()` ein unbekanntes Profil liefert (erlaubt: `null`, `status`, `general`, `update`, `schema`, `backup`) oder eine Ausnahme wirft.
 - Die Konsole fragt den Filter nur ab, wenn das erste Wort ein Plugin-Befehl sein kann (und bei `help plugins`); Core-Befehle laufen ohne ihn. `--no-plugins` schaltet Plugin-Befehle ab (Exit 4, `plugins_disabled`).
 - Es gilt der Rahmen des Core: Pflichtargumente und -optionen, Bestätigung bei `destructive()`, Vorprüfung, genau ein Audit-Eintrag `cli.shop:sync`, Exitcodes und Redaktion. Passwörter nie als Argument annehmen, sondern über eine Option nach dem Muster `--password-stdin` mit `\CMS\Cli\SecretInput::read()`. Einzelheiten: [CLI.md](../core/CLI.md#erweiterung-durch-plugins).
 
@@ -583,7 +583,7 @@ if ($alerts->available()) {
 
 - *Monitoring → Alarme* zeigt die Typen je Plugin mit Ein/Aus, Schwere und Schwellen; die Werte liegen unter `alerts.plugin.<slug>.<typ>.*`. Die dort eingestellte Schwere ersetzt die an `raise()` übergebene. `threshold()` liefert den eingestellten Wert in den Grenzen des Typs, sonst den Standard; `null` für unbekannte Typen oder Schwellen.
 - Ein Schlüssel darf hinter dem Typ einen Zusatz tragen (`plugin:my-shop:sync:eu`); die Einstellungen gelten für den Typ. Schwellen sind ganze Zahlen von 0 bis 10 000 000 mit `min` ≤ `default` ≤ `max`. Ungültige Einträge werden verworfen und im Log-Kanal `alerts` vermerkt; angenommen werden höchstens 100 Typen.
-- `raise()` lehnt Core-Schlüssel unter einer Plugin-Quelle, unbekannte oder abgeschaltete Typen und Typen unter der Quelle eines anderen Plugins ab (`AlertOutcome::Rejected`). Wird das Plugin deaktiviert oder gelöscht, werden seine offenen Alarme entwarnt; seine Einstellungen bleiben für eine spätere Aktivierung.
+- `raise()` lehnt Core-Schlüssel unter einer Plugin-Quelle, unbekannte oder abgeschaltete Typen und Typen unter der Quelle eines anderen Plugins ab (`AlertOutcome::Rejected`), seit 4.3.2 auch neue Schlüssel, solange `alert_state` 1 000 Zeilen hält (Grund `state_full`); Zusätze hinter dem Typ deshalb begrenzt halten. Wird das Plugin deaktiviert oder gelöscht, werden seine offenen Alarme entwarnt, seit 4.3.2 auch, wenn das CMS es beim Laden selbst deaktiviert (Startdatei fehlt, Ladefehler); seine Einstellungen bleiben für eine spätere Aktivierung.
 
 #### Content Security Policy
 

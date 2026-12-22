@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | INDEX
-> **Stand:** 2026-12-20 | **Version:** 4.3.1 | **Status:** Stable | **Schema:** v28
+> **Stand:** 2026-12-22 | **Version:** 4.3.2 | **Status:** Stable | **Schema:** v28
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -23,11 +23,11 @@
 
 **English**
 
-This index lists every document under `DOC/`. The current version is `4.3.1` (fixes from the audit of 4.3.0; since 4.3.0 console `cli.php`, shared locks, alerts; schema `v28`). Runtime code lives in [`CMS/`](../CMS/). The overview with the recommended reading order is [README.md](README.md).
+This index lists every document under `DOC/`. The current version is `4.3.2` (fixes from the audit of 4.3.0; since 4.3.0 console `cli.php`, shared locks, alerts; schema `v28`). Runtime code lives in [`CMS/`](../CMS/). The overview with the recommended reading order is [README.md](README.md).
 
 **Deutsch**
 
-Dieser Index führt jedes Dokument unter `DOC/`. Aktuell ist Version `4.3.1` (Korrekturen aus dem Audit von 4.3.0; seit 4.3.0 Konsole `cli.php`, gemeinsame Sperren, Alarme; Schema `v28`). Der Code liegt in [`CMS/`](../CMS/). Den Überblick mit Lesereihenfolge enthält [README.md](README.md).
+Dieser Index führt jedes Dokument unter `DOC/`. Aktuell ist Version `4.3.2` (Korrekturen aus dem Audit von 4.3.0; seit 4.3.0 Konsole `cli.php`, gemeinsame Sperren, Alarme; Schema `v28`). Der Code liegt in [`CMS/`](../CMS/). Den Überblick mit Lesereihenfolge enthält [README.md](README.md).
 
 | Task / Aufgabe | Start / Einstieg | Next / danach |
 |---|---|---|
@@ -323,11 +323,11 @@ Abläufe Schritt für Schritt, die mehrere Bereiche berühren.
 
 **English**
 
-Version `4.3.1` (2026-12-20) fixes the medium findings of the audit of 4.3.0 without a schema change. Version `4.3.0` (2026-12-14) added the console `CMS/cli.php`, shared locks for background jobs and alerts by admin notice, mail and webhook; schema `v28` adds the table `alert_state`. Changes per release are in [../Changelog.md](../Changelog.md); release packages and their notes are in `RELEASE/`.
+Version `4.3.2` (2026-12-22) fixes the low findings and notes of the audit of 4.3.0, version `4.3.1` (2026-12-20) its medium findings, both without a schema change. Version `4.3.0` (2026-12-14) added the console `CMS/cli.php`, shared locks for background jobs and alerts by admin notice, mail and webhook; schema `v28` adds the table `alert_state`. Changes per release are in [../Changelog.md](../Changelog.md); release packages and their notes are in `RELEASE/`.
 
 **Deutsch**
 
-Version `4.3.1` (20.12.2026) behebt die Befunde „mittel“ aus dem Audit von 4.3.0, ohne Schemaänderung. Version `4.3.0` (14.12.2026) brachte die Konsole `CMS/cli.php`, gemeinsame Sperren für Hintergrundaufgaben und Alarme per Admin-Hinweis, Mail und Webhook; das Schema `v28` ergänzt die Tabelle `alert_state`. Änderungen je Release stehen in [../Changelog.md](../Changelog.md), Release-Pakete und ihre Hinweise unter `RELEASE/`.
+Version `4.3.2` (22.12.2026) behebt die Befunde „niedrig“ und die Hinweise aus dem Audit von 4.3.0, Version `4.3.1` (20.12.2026) dessen Befunde „mittel“, beide ohne Schemaänderung. Version `4.3.0` (14.12.2026) brachte die Konsole `CMS/cli.php`, gemeinsame Sperren für Hintergrundaufgaben und Alarme per Admin-Hinweis, Mail und Webhook; das Schema `v28` ergänzt die Tabelle `alert_state`. Änderungen je Release stehen in [../Changelog.md](../Changelog.md), Release-Pakete und ihre Hinweise unter `RELEASE/`.
 
 | Document / Dokument | Purpose / Zweck |
 |---|---|

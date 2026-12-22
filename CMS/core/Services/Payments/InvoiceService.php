@@ -1265,7 +1265,7 @@ final class InvoiceService
     }
 
     /**
-     * Leistungszeitraum: Verlängerung = Ende minus Abrechnungszeitraum bis Ende; sonst ab Zahlung.
+     * Leistungszeitraum: Verlängerung = Ende minus Abrechnungszeitraum bis Ende; sonst ab Zahlung bis zum Kalendertag vor dem Folgetermin.
      *
      * @return array{start: string, end: string}
      */
@@ -1282,7 +1282,11 @@ final class InvoiceService
             return ['start' => date('Y-m-d', (int) BillingCycle::shift($periodEnd, $cycle, -1, $zone)), 'end' => date('Y-m-d', $periodEnd - 1)];
         }
 
-        return ['start' => date('Y-m-d', $paidTs), 'end' => date('Y-m-d', (int) BillingCycle::shift($paidTs, $cycle, 1, $zone) - 86400)];
+        // Audit 4.3 REST-07: Ende = Kalendertag vor dem Folgetermin in der Zeitzone der Seite, nicht minus 86400 s
+        // (Tage mit 23 oder 25 Stunden beim Sommerzeitwechsel).
+        $paid = (new \DateTimeImmutable('@' . $paidTs))->setTimezone($zone);
+
+        return ['start' => $paid->format('Y-m-d'), 'end' => BillingCycle::addMonths($paid, BillingCycle::MONTHS[$cycle])->modify('-1 day')->format('Y-m-d')];
     }
 
     private static function countryCode(string $country): string

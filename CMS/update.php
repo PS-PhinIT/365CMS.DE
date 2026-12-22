@@ -5,10 +5,46 @@ declare(strict_types=1);
  * 365CMS Datenbank-Updater
  *
  * Web: Nur für angemeldete Administratoren mit manage_settings und CSRF-Schutz.
- * CLI: php update.php [--status|--dry-run] (seit 4.3.0 Alias von `cli.php schema:status` bzw. `schema:update`)
+ * CLI: php update.php [--status|--dry-run] (seit 4.3.0 Alias von `cli.php schema:status` bzw. `schema:update`). Prüft
+ * seit 4.3.2 die Update-Sperre, aber weder die Vorprüfung `schema` noch root (dafür `cli.php schema:update` nutzen).
  *
  * @package 365CMS
  */
+
+// Audit 4.3 OPS-10: Update-Sperre wie in cli.php und cron.php. Während eines Core-Updates oder des Datenbank-Imports
+// einer Wiederherstellung kann die Installation unvollständig sein; schon das Öffnen der Datenbank kann das Schema
+// anheben. Deshalb hier ohne config.php, core/, Autoloader und Datenbank. Exit 75 = später erneut versuchen.
+(static function (): void {
+    $lockFile = __DIR__ . '/cache/.update.lock';
+    $lockMtime = is_file($lockFile) ? (int) @filemtime($lockFile) : 0;
+    if ($lockMtime <= 0) {
+        return;
+    }
+    $lockUntil = (int) trim((string) @file_get_contents($lockFile, false, null, 0, 32));
+    $lockUntil = $lockUntil > 0 ? min($lockUntil, $lockMtime + 3600) : $lockMtime + 3600;
+    if ($lockUntil <= time()) {
+        return;
+    }
+    $message = 'Ein Core-Update läuft, bitte später erneut versuchen.';
+    if (PHP_SAPI === 'cli') {
+        // Dieselben Schlüssel wie bei belegter Sperre `schema`; before/after leer, weil die Datenbank nicht geöffnet wird.
+        fwrite(STDOUT, (string) json_encode([
+            'success' => false,
+            'error_code' => 'update_in_progress',
+            'message' => $message,
+            'before' => new stdClass(),
+            'after' => new stdClass(),
+        ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . PHP_EOL);
+        exit(75);
+    }
+    http_response_code(503);
+    header('Retry-After: ' . max(5, min(120, $lockUntil - time())));
+    header('Cache-Control: no-store, private');
+    header('X-Robots-Tag: noindex');
+    header('Content-Type: text/plain; charset=UTF-8');
+    echo $message;
+    exit;
+})();
 
 if (!defined('ABSPATH')) {
     define('ABSPATH', __DIR__ . DIRECTORY_SEPARATOR);

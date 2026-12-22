@@ -13,12 +13,16 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-/** `check`: allgemeine Vorprüfung (PHP, Datenbank, Erweiterungen, Schreibrechte, Schema, Update-Sperre) (4.3.0). */
+/**
+ * `check`: allgemeine Vorprüfung (PHP, Datenbank, Erweiterungen, Schreibrechte, Schema, Update-Sperre) (4.3.0).
+ * Audit 4.3 OPS-07 (4.3.2): zusätzlich Sperrverzeichnis (Rechte, Gruppe, überfällige Sperren), dessen Dateisystem
+ * (NFS/SMB) und die Besitzer von cache/, uploads/ und Sicherungsverzeichnis; Befunde als Hinweise.
+ */
 final class CheckCommand extends AbstractCommand
 {
     public function description(): string
     {
-        return 'Vorprüfung: PHP, Datenbank, Erweiterungen, Schreibrechte, Schema, Update-Sperre';
+        return 'Vorprüfung: PHP, Datenbank, Erweiterungen, Schreibrechte, Sperrverzeichnis, Besitzer, Schema, Update-Sperre';
     }
 
     public function options(): array

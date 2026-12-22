@@ -1,6 +1,6 @@
 # 365CMS: Admin: Löschfristen
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
+> **Stand:** 2026-12-22 | **Version:** 4.3.2 | **Status:** Stable
 
 ## English (summary)
 
@@ -19,6 +19,7 @@ where the data lives; comment IP retention is configured on this page.
 | Core Web Vitals | `core_web_vitals` | 90 Tage | Löschen | Filter |
 | 404-Monitor | `not_found_logs` | 90 Tage | Löschen | Filter |
 | Tages-Logdateien (auch das PHP-Fehlerlog, das der Tageslauf als `error-JJJJ-MM-TT.log` ablegt) | `log_files` | 30 Tage | Löschen | Filter |
+| Freie Sperrdateien (`cache/locks/*.lock` bzw. `CMS_LOCK_PATH`, etwa `cms-importer-<id>.lock`; seit 4.3.2). Die Regel erfasst jede Datei `<name>.lock` im Sperrverzeichnis; ein eigenes `CMS_LOCK_PATH` darf deshalb nur 365CMS nutzen, nie `/run/lock`, `/var/lock` oder `/tmp` | `lock_files` | 30 Tage unbenutzt | Löschen (gehaltene Sperren bleiben) | Filter |
 | Aktivitäts-/Audit-Protokoll | `activity_log`, `audit_log` | nie | Löschen | Sicherheit → Sicherheits-Audit |
 | Sicherheitsprotokoll (Abweisungen von Firewall, Antispam, Formularen und Community mit IP und Browserkennung) | `security_log` | 7 Tage | Löschen, auch bei ausgeschalteter Firewall | Filter |
 | Suchbegriff-Statistik | `search_terms` | 365 Tage | Löschen | Suchindex → Einstellungen |
@@ -54,12 +55,15 @@ Die Community-Regeln registriert `CommunityRetention::registerAll()` unabhängig
   Links zu den Einstellungen, *Jetzt ausführen* (nur bei Frist > 0, mit Bestätigung).
 - Cron-Lauf, *Alle Regeln jetzt ausführen* und *Jetzt ausführen* teilen sich seit 4.3.0 die Sperre `retention`.
   Läuft bereits ein Durchgang, meldet die Seite „Die Datenaufbewahrung läuft bereits“; der Cron überspringt den Lauf
-  und versucht es am nächsten Tag erneut.
+  und versucht es am nächsten Tag erneut. Lässt sich die Sperrdatei nicht anlegen (seit 4.3.2), meldet die Seite
+  „Die Sperrdatei der Datenaufbewahrung konnte nicht angelegt werden“ (Details im Log-Kanal `retention`); der Cron
+  überspringt den Lauf.
 - Abschnitt *IP-Adressen in Kommentaren*: Frist in Tagen (0 = nie) und Vorgehen (kürzen oder entfernen). Die
   Kommentare selbst bleiben erhalten.
 - **Konsole (seit 4.3.0):** `php CMS/cli.php retention:run` führt alle Regeln aus, `--rule=<schlüssel>` eine,
   `--dry-run` zeigt nur die fälligen Einträge wie der Probelauf. Dieselbe Sperre `retention`: läuft schon ein
-  Durchgang, endet der Befehl mit Exit-Code 75 ([../../core/CLI.md](../../core/CLI.md#datenaufbewahrung)).
+  Durchgang, endet der Befehl mit Exit-Code 75; ist die Sperrdatei nicht anlegbar, mit Exit-Code 1
+  (`lock_unavailable`, seit 4.3.2) ([../../core/CLI.md](../../core/CLI.md#datenaufbewahrung)).
 
 
 ### Erweiterung

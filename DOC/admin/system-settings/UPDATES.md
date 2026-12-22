@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Updates
 
-> **Stand:** 2026-12-20 | **Version:** 4.3.1 | **Status:** Stable
+> **Stand:** 2026-12-22 | **Version:** 4.3.2 | **Status:** Stable
 > **Route:** `/admin/updates` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_updates`
 
 ## English (summary)
@@ -13,7 +13,7 @@
 
 | Bereich | Inhalt |
 |---|---|
-| Core | installierte Version (`CMS\Version::CURRENT`, derzeit `4.3.1`), verfügbare Version laut Update-Quelle, Release-Notizen, kritisch ja/nein (bei `"critical": true` roter Hinweis „Kritisches Update verfügbar“) |
+| Core | installierte Version (`CMS\Version::CURRENT`, derzeit `4.3.2`), verfügbare Version laut Update-Quelle, Release-Notizen, kritisch ja/nein (bei `"critical": true` roter Hinweis „Kritisches Update verfügbar“) |
 | Datenbank | installierte und Ziel-Schema-Version (`SchemaManager::SCHEMA_VERSION`, seit 4.3.0 `v28`), Downgrade-Erkennung |
 | Plugins | installierte vs. verfügbare Versionen aus der Plugin-Registry |
 | Theme | aktives Theme vs. Marktplatz-Version |
@@ -44,11 +44,11 @@ Erlaubte Hosts: `365cms.de`, `www.365cms.de`, `365network.de`, `www.365network.d
 {
   "slug": "365cms-core",
   "type": "core",
-  "version": "4.3.1",
+  "version": "4.3.2",
   "min_php": "8.4.1",
-  "released": "2026-12-20",
+  "released": "2026-12-22",
   "schema_version": "v28",
-  "download_url": "https://365cms.de/marketplace/core/365cms/365CMS-4.3.1-update.zip",
+  "download_url": "https://365cms.de/marketplace/core/365cms/365CMS-4.3.2-update.zip",
   "changelog_url": "https://raw.githubusercontent.com/PS-PhinIT/365CMS.DE/main/Changelog.md",
   "checksum_sha256": "<64 Hex-Zeichen>",
   "notes": "…",
@@ -91,7 +91,7 @@ Die Vorabprüfung prüft die Signatur bereits gegen Version und Prüfsumme aus d
 
 `DatabaseUpdateRunner::run()` führt die idempotenten `CREATE`/`ALTER`-Migrationen von `SchemaManager`/`MigrationManager` erneut aus (es werden keine Daten gelöscht) und schreibt danach `installed_cms_version`, `installed_cms_schema_version` und `db_schema_version`. Ein **Downgrade** (Datenbank neuer als Code) wird nicht automatisch ausgeführt. Seit 4.2.9 werden gescheiterte Migrationsschritte in der Option `db_migration_failures` festgehalten; Integritätsprüfung und Datenbank-Update melden sie, und das Update bleibt ausstehend, bis ein fehlerfreier Lauf sie löscht.
 
-Seit 4.3.0 läuft das Datenbank-Update unter der Sperre `schema`. Ein zweiter gleichzeitiger Lauf (Admin-Seite, `CMS/update.php` auf der Konsole) bricht vor jeder Änderung mit „Ein Datenbank-Update läuft bereits seit …“ ab (`error_code` `lock_active`); auf der Konsole endet `CMS/update.php` dann mit Exit-Code 75 statt 1, damit Deploy-Skripte den Lauf später wiederholen können. Ist die Sperrdatei nicht anlegbar, lautet der Code `lock_unavailable` (Exit-Code 1). Jeder Lauf schreibt seit 4.3.0 ein Audit (`system.schema.updated` mit altem und neuem Schema bzw. `system.schema.update_failed`, Schwere `critical`) und bei einem Fehler einen Eintrag im Log-Kanal `schema`; ein Lauf, der an der belegten Sperre scheitert, zählt nicht. Auf der Konsole gibt es dafür `php CMS/cli.php schema:status` und `schema:update` (optional mit `--backup`), dazu `update:check` und `update:preflight` mit denselben Prüfungen wie diese Seite ([../../core/CLI.md](../../core/CLI.md#datenbank-und-update)); `CMS/update.php` auf der Konsole ist ein Alias und schreibt seitdem zusätzlich den Eintrag `cli.schema:update`.
+Seit 4.3.0 läuft das Datenbank-Update unter der Sperre `schema`. Ein zweiter gleichzeitiger Lauf (Admin-Seite, `CMS/update.php` auf der Konsole) bricht vor jeder Änderung mit „Ein Datenbank-Update läuft bereits seit …“ ab (`error_code` `lock_active`); auf der Konsole endet `CMS/update.php` dann mit Exit-Code 75 statt 1, damit Deploy-Skripte den Lauf später wiederholen können. Ist die Sperrdatei nicht anlegbar, lautet der Code `lock_unavailable` (Exit-Code 1). Jeder Lauf schreibt seit 4.3.0 ein Audit (`system.schema.updated` mit altem und neuem Schema bzw. `system.schema.update_failed`, Schwere `critical`) und bei einem Fehler einen Eintrag im Log-Kanal `schema`; ein Lauf, der an der belegten Sperre scheitert, zählt nicht. Auf der Konsole gibt es dafür `php CMS/cli.php schema:status` und `schema:update` (optional mit `--backup`), dazu `update:check` und `update:preflight` mit denselben Prüfungen wie diese Seite ([../../core/CLI.md](../../core/CLI.md#datenbank-und-update)); `CMS/update.php` auf der Konsole ist ein Alias und schreibt seitdem zusätzlich den Eintrag `cli.schema:update`. Seit 4.3.2 prüft `CMS/update.php` vor jedem Datenbankzugriff die Update-Sperre `cache/.update.lock`: Während eines Core-Updates endet es auf der Konsole mit Exit-Code 75 (`error_code` `update_in_progress`, auch mit `--status`), im Web mit 503. Die root-Sperre und die Vorprüfung `schema` von `cli.php` gelten für `update.php` nicht; deshalb als Benutzer des Webservers starten (`sudo -u www-data php CMS/update.php`). Meldet die Vorprüfung eines Konsolenbefehls (`schema:update`, `backup:create` …) die Update-Sperre, endet er seit 4.3.2 mit Exit-Code 75 statt 3, wie `cli.php` selbst.
 
 ### Empfohlener Ablauf
 

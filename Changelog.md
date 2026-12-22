@@ -4,10 +4,62 @@ Alle nennenswerten Änderungen an 365CMS stehen in dieser Datei, die neueste Ver
 
 Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzugefügt, Geändert, Veraltet, Entfernt, Behoben und Sicherheit, soweit es dort etwas zu melden gibt. Die Versionsnummern orientieren sich an Semantic Versioning (Major.Minor.Patch), das Datum steht im Format JJJJ-MM-TT. Die Vorversionen 0.5 bis 0.9 stehen in einem gemeinsamen Abschnitt. Die Reihen 1.0 bis 3.5 sind je Minor-Version zusammengefasst, weil dort oft Dutzende bis mehrere hundert Patch-Versionen in kurzer Zeit erschienen. Ab 4.0 steht jede Version einzeln.
 
-## [Unreleased]
+## [4.3.2] - 2026-12-22
+
+### Hinzugefügt
+- LDAP: Sperre je Firmenkonto. Nach 3 Fehlversuchen mit demselben Verzeichniskonto in einer Kette von je höchstens 30 Minuten bindet die Anmeldung mit Firmenkonto dieses Konto vorübergehend nicht mehr, auch nicht mit dem richtigen Passwort. Die Sperre gilt unabhängig von IP-Adresse, Sitzung und Schreibweise des Namens. So kann der CMS-Login das Konto im Active Directory nicht mehr sperren. Abgewiesene Versuche zählen weiter im IP-Limit `login`. Einstellbar über `LDAP_LOCKOUT_THRESHOLD` (0 = aus, höchstens 10, Standard 3) und `LDAP_LOCKOUT_WINDOW` (60 bis 7200 Sekunden, Standard 1800). `user:unlock` hebt die Sperre für Verzeichniskonten mit lokalem Konto auf, Audit-Grund `locked`.
+- Konsole: `user:unlock --ip=<adresse>` entfernt zusätzlich die Anmeldeversuche mit diesem Konto, die in die Sperre je IP zählen, aber nur von dieser Adresse.
+- Konsole: `user:mfa-reset` kennt `--revoke-passkeys` (entfernt alle Passkeys des Kontos, Audit `passkeys_revoked`) und `--end-sessions` (beendet alle Sitzungen und API-Tokens). Ohne Schalter nennt der Befehl verbleibende Passkeys in `data.passkeys` und als Warnung, denn ohne TOTP meldet ein Passkey allein an.
+- Konsole: `check` prüft das Sperrverzeichnis. Es meldet fehlendes Gruppenschreibrecht, ein für alle beschreibbares Verzeichnis und Sperrdateien in fremder Gruppe oder ohne Schreibrecht (`lock_permissions`), überfällige Sperren (`lock_overdue`) und ein Sperrverzeichnis auf NFS oder SMB (`lock_on_network_fs`). Es nennt die Besitzer von `cache/`, `uploads/` und dem Sicherungsverzeichnis. Ein nicht anlegbares oder nicht beschreibbares Sperrverzeichnis blockiert (`lock_dir_unusable`, Exit 3).
+- Konsole: `status` zeigt, wie der letzte OPcache-Reset im Webserver ausging (`opcache_reset_last`). Lehnt PHP den Reset ab (`opcache.restrict_api`), warnt `status`.
+- Datenaufbewahrung: Neue Regel `lock_files` entfernt freie Sperrdateien, die 30 Tage unbenutzt sind (etwa `cms-importer-<id>.lock`). Gehaltene Sperren bleiben.
+
+### Geändert
+- Alarme: Ein Viertel des Mail-Budgets (`alerts.max_mails_per_hour`, abgerundet) bleibt Mails zu `critical`-Alarmen vorbehalten (neu, eskaliert oder wiederholt). Bisher konnte eine Flut von Warnungen das Budget aufbrauchen, und die Mail eines kritischen Alarms fiel aus. Beim Standard von 20 Mails je Stunde gehen für `warning`, `error` und Entwarnungen höchstens 15 Mails hinaus. Über dem Budget verworfene Mails werden wie bisher nicht nachgeholt; Admin-Hinweis und Webhook stellen weiter zu.
+- Alarme: Hält `alert_state` 1 000 Zeilen, nimmt die Alarmierung keine neuen Schlüssel von Plugins (`plugin:*`) mehr an (Log-Grund `state_full`, Audit `alerts.state_full` höchstens einmal je Stunde). Vorhandene Schlüssel und Core-Alarme laufen weiter.
+- Monitoring → Alarme: Das Formular „E-Mail und Schwellen“ verlangt wie die übrigen Änderungen der Seite das Recht `manage_alerts`. Für die Rolle `admin` ändert sich nichts.
+- Konsole: `status` bewertet das Schema wie `schema:status`. Ein offener Versionsstand und ein Core-Downgrade bei gleichem Schema sind Fehler der Ampel. `data.schema` enthält zusätzlich `downgrade`; `data.schema.update_required` ist jetzt auch bei offenem Versionsstand `true` und bei einem erkannten Downgrade immer `false`. Nach dem Tausch der Dateien zeigt `status --exit-on=error` deshalb Rot, bis `schema:update` gelaufen ist.
+- Wiederherstellung: Der Rollback-Snapshot vor einer Wiederherstellung trägt im Manifest `rollback_for` und löst `cms_backup_created` nicht mehr aus. Er wird weder sofort noch beim täglichen Nachholen offsite kopiert und verdrängt so kein gutes Offsite-Backup mehr. „Jetzt offsite kopieren“ bleibt möglich.
+- Sperrdateien: Neue Sperrdateien bekommen die Rechte 0660 statt 0664; bestehende zieht ihr Besitzer bei der nächsten Nutzung nach.
+- Konsole: Sperrt eine Zeile der Vorprüfung wegen eines laufenden Core-Updates, endet der Befehl mit Exit 75 (`update_in_progress`) statt 3, auch wenn weitere Zeilen sperren.
+- Konsole: `update:check` erwartet von der Update-Quelle eine Version der Form `x.y.z` (optional mit Zusatz `-…` oder `+…`; ein vorangestelltes `v` oder `V` fällt weg). Meldet die Quelle ein Update mit ungültiger Version, endet der Befehl mit `update_version_invalid` (Exit 1); ohne verfügbares Update bleibt `latest_version` leer, und es gibt nur eine Warnung.
+- Updates: Die Update-Prüfung über GitHub erkennt Tags mit großem `V` (etwa `V4.3.2`) und meldet solche Updates wieder.
+- Konsole: Plugin-Befehle mit unbekanntem oder werfendem `preflightProfile()` werden bei der Anmeldung verworfen. Wirft `auditMetadata()`, entsteht der Audit-Eintrag trotzdem (`audit_metadata_failed`).
+- LDAP: Ein unbekannter Name löst dieselben Verzeichnisanfragen aus wie ein falsches Passwort (Ausgleichs-Bind auf `cn=365cms-timing-dummy,<LDAP_BASE_DN>`). Vorhandene Namen sind nicht mehr an der Antwortzeit erkennbar.
+- cms-importer 3.2.1: Ein abgebrochener Import ohne „Duplikate überspringen“ legt beim Fortsetzen bereits angelegte Beiträge, Seiten und Tabellen nicht noch einmal an („Bereits in diesem Import angelegt“).
+
+### Entfernt
+- Der ungenutzte elFinder-Connector `CMS\Services\ElfinderService` ist nicht mehr im Core. Er hatte keine Zugriffs-, CSRF- und Upload-Prüfung; im Core und in den mitgelieferten Plugins gab es keine Nutzung.
 
 ### Behoben
+- Alarme: Ersetzte der Redactor in einem Titel nahe 150 Zeichen etwas (etwa eine E-Mail-Adresse), wurde der Titel länger als die Spalte. Unter striktem `sql_mode` gingen dann Wiederholungen, Eskalationen und neue Phasen verloren, und eine Eskalation galt als zugestellt. Titel und Text werden jetzt nach der Redaktion auf 150 bzw. 2 000 Zeichen gekürzt.
+- Alarme: Schaltete die sofortige Webhook-Zustellung eines `critical`-Alarms einen Empfänger ab, ging der Alarm `webhook.endpoint_disabled:<id>` verloren. Die sofortige Zustellung läuft jetzt erst nach dem Alarm.
+- Monitoring → Alarme: Die Security-Alarmierung zeigte bei mehreren Empfängern „Inaktiv“, obwohl die Mails an alle Adressen gingen.
+- Plugins: Deaktivierte das CMS ein Plugin beim Laden selbst (Startdatei fehlt oder wirft), blieben dessen offene Alarme stehen. Sie werden jetzt entwarnt. Alarme, die bis 4.3.1 so offen geblieben sind, beendet „Bestätigen“ oder `alerts:ack <schlüssel>`.
+- Konsole: `backup:restore` schaltete bei belegter Sperre `backup` kurz den Wartungsmodus ein und wieder aus, mit `--keep-maintenance` blieb er sogar an. Der Befehl erkennt die Sperre jetzt vorher und endet mit Exit 75.
+- Konsole: `backup:create --offsite` endete bei belegter Sperre `backup` nach der lokalen Sicherung mit Exit 1 (`offsite_failed`) statt 75 (`lock_active`).
+- Datenaufbewahrung: Eine nicht anlegbare Sperrdatei meldete „läuft bereits“ (Exit 75), und Automatisierungen wiederholten endlos. Jetzt Exit 1 (`lock_unavailable`) mit eigener Meldung.
+- Konsole: `--user=<zahl>` suchte nur die Konto-ID und traf so bei einem numerischen Benutzernamen still ein anderes Konto, auch bei `user:mfa-reset`. Eine Zahl sucht jetzt ID und Benutzernamen; passt sie auf zwei Konten, endet der Befehl mit Exit 2 (`ambiguous_user`).
+- Konsole: `php CMS/update.php` hob während eines Core-Updates oder einer Wiederherstellung das Schema an. Es prüft jetzt vor jedem Datenbankzugriff die Update-Sperre (Exit 75, im Web 503).
+- Konsole: `cli.php` endete unter einem falschen PHP-Binary (etwa `php-cgi` im Cron) stumm mit Exit 0. Jetzt mit Meldung auf STDERR und Exit 1.
+- Konsole: Nach Strg+C während der Passworteingabe blieb das Terminal ohne Echo. Die Konsole stellt den Terminalzustand jetzt immer wieder her (`input_aborted`). Lässt sich das Echo im Terminal nicht abschalten (kein `stty`, `proc_open` gesperrt, Windows), liest sie kein Passwort und endet mit `echo_unavailable` (Exit 2); dann das Passwort per Umleitung an `--password-stdin` übergeben.
+- Konsole: Ob der Webserver einen mit `cache:opcache-reset` angeforderten Reset ausgeführt hatte, war nicht zu sehen. Der nächste Web-Aufruf hält das Ergebnis jetzt fest; `status` zeigt es (`opcache_reset_last`) und warnt, wenn PHP den Reset ablehnt (`refused`, etwa wegen `opcache.restrict_api`). Fehlt OPcache im Webserver oder ist es aus, gilt das nicht als Fehler. Der Befehl selbst meldet weiterhin nur, dass der Reset vorgemerkt ist.
+- Konsole: Wirft eine Einzelprüfung der Vorprüfung, steht die Ursache jetzt im Log-Kanal `preflight`, auf den die Meldung verweist.
+- LDAP: War der Verzeichnisname lokal schon vergeben, brach die erste Anmeldung mit HTTP 500 ab. Das neue Konto heißt jetzt `<name>-xxxx`; eine zu lange E-Mail-Adresse oder ein Fehler beim Anlegen endet mit der Meldung „nicht zugeordnet“ (Audit-Grund `sync`). Die Erstsynchronisierung macht nach fehlerhaften Einträgen weiter.
+- Rechnungen: Über eine Zeitumstellung endete der Leistungszeitraum einen Tag zu früh. Das Ende wird jetzt kalendarisch berechnet.
 - Kommentare: Zeilenumbrüche gingen beim Absenden ersatzlos verloren, aus zwei Zeilen wurde „Zeile 1Zeile 2“. Sie bleiben jetzt erhalten, im gespeicherten Kommentar und im Formular nach einem Fehler. Bereits gespeicherte Kommentare lassen sich nicht wiederherstellen, dort fehlen die Umbrüche in der Datenbank.
+
+### Sicherheit
+- Konsole: `user:unlock` setzte mit der Kontosperre auch die Zähler je IP-Adresse zurück, auch die eines Angreifers gegen das Konto. Diese Zähler entfernt der Befehl jetzt nur mit `--ip=<adresse>` und nur für diese Adresse; verbleibende nennt er als Warnung und in `data.per_address_attempts_kept`.
+- Konsole: `user:mfa-reset` ließ Passkeys unberührt, sodass ein Passkey ohne PIN danach allein anmeldete. Der Befehl nennt sie jetzt und entfernt sie mit `--revoke-passkeys`.
+- Sicherung: Ein Dump oder Datei-Archiv als symbolischer Link bestand die Prüfung; die Wiederherstellung brach dann erst nach Snapshot und Datenbank-Import ab, ein verschlüsselter Dump wurde von außerhalb eingespielt. Solche Sicherungen gelten jetzt als unvollständig.
+- Konsole: `diagnose --output` schrieb den Bericht auch ins CMS-Verzeichnis und folgte hängenden Symlinks. Ziele im CMS-Verzeichnis lehnt der Befehl jetzt ab (`output_in_webroot`); die Datei hat vom Anlegen an 0600, und ein nachträglich getauschter Pfad endet mit `output_unwritable`, ohne fremde Dateien zu ändern.
+- Sperrdateien: Symbolische Links, harte Links und Nicht-Dateien an der Stelle einer Sperrdatei werden abgelehnt (`lock_unavailable`), statt fremde Dateien zu leeren oder zu beschreiben. Marke und Ergebnis des OPcache-Resets werden ebenfalls nie über einen Link oder in eine Nicht-Datei geschrieben; `cache:opcache-reset` endet dann mit `marker_unwritable` (Exit 1).
+- Konsole: Steuerzeichen aus Datenbank, Update-Quelle oder Plugins können im Textmodus keine Zeilen mehr vortäuschen und das Terminal nicht steuern (`Output::clean()`); das JSON bleibt unverändert.
+- Konsole, Logger und Audit maskieren Zugangsdaten mit denselben Mustern, darunter `Authorization: Basic …` und URLs wie `redis://:passwort@host`.
+- Konsole: Ohne PHP-Erweiterung `posix` lief die Konsole auch als root und trug als `os_user` den Besitzer von `cli.php` ein. Unter Linux liest sie die Benutzerkennung jetzt aus `/proc/self/status`; ist auch das nicht möglich, endet jeder Befehl außer `--version` und `help` ohne `--allow-root` mit Exit 4 (`root_unknown`). Windows ist nicht betroffen. `os_user` ist ohne `posix` `unknown`.
+- SSRF-Schutz: IPv6-Site-Local-Adressen (`fec0::/10`) gelten als nicht öffentlich.
+- cms-importer: Die DOCTYPE-Sperre beim XML-Import prüft den XML-Prolog strukturell (bis zum ersten Element) statt per Textsuche in den ersten 256 KiB. Ein DOCTYPE hinter langen Kommentaren oder Leerraum wird jetzt gesperrt; „<!DOCTYPE“ als Text im Inhalt (etwa in CDATA) sperrt nicht mehr fälschlich. Ist der Prolog nicht lesbar, gilt weiter die Textsuche.
 
 ## [4.3.1] - 2026-12-20
 

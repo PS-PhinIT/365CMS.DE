@@ -19,8 +19,10 @@ const CMS_ADMIN_SYSTEM_MONITOR_SECTION_ACTIONS = [
     'cron' => ['run_cron_direct', 'run_cron_loopback'],
 ];
 
-// 4.3.0 (W3.5): Aktionen mit zusätzlichem Recht (D43-05).
+// 4.3.0 (W3.5): Aktionen mit zusätzlichem Recht (D43-05); 4.3.2 (Audit 4.3 ALERT-07): auch Empfänger und Schwellen.
+// Die Test-E-Mail ändert nichts und bleibt ohne zusätzliches Recht.
 const CMS_ADMIN_SYSTEM_MONITOR_ACTION_CAPABILITIES = [
+    'save_monitoring_alerts' => 'manage_alerts',
     'save_alert_settings' => 'manage_alerts',
     'acknowledge_alert' => 'manage_alerts',
     'send_test_alert' => 'manage_alerts',

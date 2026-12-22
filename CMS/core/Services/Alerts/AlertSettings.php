@@ -16,7 +16,7 @@ if (!defined('ABSPATH')) {
  * |---|---|---|
  * | `alerts.cooldown_minutes.<schwere>` | 30 / 60 / 240 / 1440 | 5 bis 10 080 |
  * | `alerts.mail_min_severity`, `alerts.webhook_min_severity` | `warning` | eine der Schweren |
- * | `alerts.max_mails_per_hour` | 20 | 1 bis 500 |
+ * | `alerts.max_mails_per_hour` | 20 | 1 bis 500; ein Viertel davon (abgerundet) nur für `critical` (Audit 4.3 ALERT-06) |
  * | `alerts.send_resolved` | `1` | `0`/`1` |
  * | `security_alert_cooldown_minutes` | 180 | 15 bis 10 080; Cooldown der Schlüssel `security.*` (wie 4.2) |
  * | `alerts.backup_max_age_hours` | 26 | 1 bis 720; Schwelle `backup.stale` (W3.4) |
@@ -30,6 +30,8 @@ final class AlertSettings
     public const COOLDOWN_DEFAULTS = ['critical' => 30, 'error' => 60, 'warning' => 240, 'info' => 1440];
     public const DEFAULT_MIN_SEVERITY = 'warning';
     public const DEFAULT_MAX_MAILS_PER_HOUR = 20;
+    /** Audit 4.3 ALERT-06: ein Viertel des Mail-Budgets (abgerundet) bleibt neuen `critical`-Alarmen vorbehalten. */
+    public const CRITICAL_MAIL_RESERVE_DIVISOR = 4;
     public const SECURITY_COOLDOWN_DEFAULT = 180;
     public const BACKUP_MAX_AGE_HOURS_DEFAULT = 26;
     public const MAIL_QUEUE_MAX_AGE_MINUTES_DEFAULT = 30;
@@ -92,6 +94,15 @@ final class AlertSettings
     public function maxMailsPerHour(): int
     {
         return self::clampInt($this->raw('alerts.max_mails_per_hour'), self::DEFAULT_MAX_MAILS_PER_HOUR, 1, 500);
+    }
+
+    /**
+     * Teil des Mail-Budgets, den nur `critical`-Alarme nutzen (Audit 4.3 ALERT-06): ein Viertel, abgerundet (20 → 5);
+     * unter 4 Mails je Stunde keiner.
+     */
+    public function criticalMailReserve(): int
+    {
+        return intdiv($this->maxMailsPerHour(), self::CRITICAL_MAIL_RESERVE_DIVISOR);
     }
 
     public function sendResolved(): bool

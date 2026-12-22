@@ -48,7 +48,12 @@ final class SchemaStatusCommand extends AbstractCommand
         $missing = array_values(array_map('strval', (array) ($status['schema_missing'] ?? [])));
 
         if (!empty($status['downgrade_detected'])) {
-            return ['Die Datenbank ist neuer als dieser Core (' . $installed . ' > ' . $target . ').', [
+            // Audit 4.3 CLI-06: Core-Downgrade bei gleichem Schema nennt die Version (sonst „v28 > v28“).
+            $what = $installed !== $target
+                ? $installed . ' > ' . $target
+                : 'Version ' . ((string) ($status['installed_version'] ?? '') ?: 'unbekannt') . ' > ' . (string) ($status['target_version'] ?? '') . ', Schema ' . $target;
+
+            return ['Die Datenbank ist neuer als dieser Core (' . $what . ').', [
                 'Ein Downgrade wird nicht ausgeführt; den Core auf die passende Version bringen.',
             ], 1];
         }
