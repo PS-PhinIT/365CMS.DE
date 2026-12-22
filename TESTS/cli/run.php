@@ -598,6 +598,19 @@ T::run('W2.1: Befehle gegen MariaDB (Testinstallation, eigener Prozess je Aufruf
     T::check(in_array('Es gibt keine vollständige Sicherung.', $status['json']['warnings'] ?? [], true) && in_array('Der stündliche Cron-Lauf ist seit über zwei Stunden nicht gelaufen.', $status['json']['warnings'] ?? [], true), 'status meldet fehlende Sicherung und fehlenden Cron-Lauf');
     T::same([1, 0], [$cli('status', '--json', '--exit-on=warning')['code'], $cli('status', '--quiet', '--exit-on=error')['code']], 'status --exit-on: Warnungen ergeben 1 nur mit warning');
 
+    // Audit 4.3 CLI-06: offener Versionsstand und Core-Downgrade bei gleichem Schema sind bei `status` Fehler der Ampel.
+    $setVersion = static fn (string $v): bool => $pdo->prepare("UPDATE cms_settings SET option_value = ? WHERE option_name = 'installed_cms_version'")->execute([$v]);
+    $setVersion('4.0.0');
+    $pending = $cli('status', '--json', '--exit-on=error');
+    T::same([2, 'error', true, false], [$pending['code'], $pending['json']['data']['level'] ?? null, $pending['json']['data']['schema']['update_required'] ?? null, $pending['json']['data']['schema']['downgrade'] ?? null], 'status: nur Versionsstand offen ist ein Fehler (CLI-06)', $pending['stdout'] . $pending['stderr']);
+    T::check(in_array('Fehler: Datenbank-Update ausstehend (Version 4.0.0 → ' . CMS\Version::CURRENT . ', Schema ' . CMS\SchemaManager::SCHEMA_VERSION . ').', $pending['json']['warnings'] ?? [], true), 'status nennt den offenen Versionsstand', T::export($pending['json']['warnings'] ?? []));
+    $setVersion('99.0.0');
+    $down = $cli('status', '--json', '--exit-on=error');
+    T::same([2, 'error', false, true], [$down['code'], $down['json']['data']['level'] ?? null, $down['json']['data']['schema']['update_required'] ?? null, $down['json']['data']['schema']['downgrade'] ?? null], 'status: Core-Downgrade bei gleichem Schema ist ein Fehler (CLI-06)', $down['stdout']);
+    T::check(in_array('Fehler: Die Datenbank ist neuer als dieser Core (Version 99.0.0 > ' . CMS\Version::CURRENT . ', Schema ' . CMS\SchemaManager::SCHEMA_VERSION . ').', $down['json']['warnings'] ?? [], true), 'status nennt den Core-Downgrade', T::export($down['json']['warnings'] ?? []));
+    $setVersion(CMS\Version::CURRENT);
+    T::same(0, $cli('status', '--quiet', '--exit-on=error')['code'], 'status nach Zurücksetzen der Version wieder ohne Fehler');
+
     $pdo->exec("INSERT INTO cms_mail_queue (recipient, subject, body, status, created_at) VALUES ('a@example.test', 'S', 'B', 'pending', '2026-01-01 10:00:00')");
     $pdo->exec("INSERT INTO cms_mail_queue (recipient, subject, body, status, error_category, created_at) VALUES ('b@example.test', 'S', 'B', 'failed', 'stale_lock', NOW())");
     $queue = $cli('queue:status', '--json');
@@ -675,6 +688,11 @@ T::run('W2.2: Befehle für Schema, Update und Sicherung (Art, Vorprüfung, Über
     T::same(['Datenbank-Update ausstehend (Version 4.2.0 → 4.3.0, Schema v28).', 1], [$message, count($warnings)], 'nur Versionsstand offen: Meldung nennt die Version');
     [$message, $warnings] = CMS\Cli\Commands\SchemaStatusCommand::describe(['installed_schema_version' => 'v28', 'target_schema_version' => 'v28', 'schema_update_required' => true, 'schema_missing' => ['index:alert_state.idx_open']]);
     T::same(['Datenbank-Update ausstehend (Schema v28 unvollständig).', 2], [$message, count($warnings)], 'Schema gleich, aber Lücken: „unvollständig“ mit den fehlenden Elementen');
+    // Audit 4.3 CLI-06: Core-Downgrade bei gleichem Schema nennt die Version (vorher „v28 > v28“).
+    [$message, , $errors] = CMS\Cli\Commands\SchemaStatusCommand::describe(['installed_version' => '4.3.2', 'target_version' => '4.3.1', 'installed_schema_version' => 'v28', 'target_schema_version' => 'v28', 'downgrade_detected' => true]);
+    T::same(['Die Datenbank ist neuer als dieser Core (Version 4.3.2 > 4.3.1, Schema v28).', 1], [$message, $errors], 'Core-Downgrade bei gleichem Schema: Meldung nennt die Version (CLI-06)');
+    [$message] = CMS\Cli\Commands\SchemaStatusCommand::describe(['installed_schema_version' => 'v29', 'target_schema_version' => 'v27', 'downgrade_detected' => true]);
+    T::same('Die Datenbank ist neuer als dieser Core (v29 > v27).', $message, 'Schema-Downgrade: Meldung wie bisher');
 
     // update:preflight
     $row = static fn (string $key, string $status, string $code = ''): array => ['key' => $key, 'label' => strtoupper($key), 'current' => 'c', 'required' => 'r', 'status' => $status, 'instruction' => 'tun', 'code' => $code, 'path' => '/geheim/pfad'];
