@@ -29,7 +29,6 @@ $closureSubscriptionManager = static function (array $settings): \CMS\Subscripti
     $reflection = new \ReflectionClass(\CMS\SubscriptionManager::class);
     $manager = $reflection->newInstanceWithoutConstructor();
     $property = $reflection->getProperty('settingsCache');
-    $property->setAccessible(true);
     $property->setValue($manager, $settings + ['notification_before_expiry' => '7', 'auto_renewal' => '1', 'grace_period_days' => '3', 'notification_email' => '']);
 
     return $manager;

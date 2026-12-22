@@ -47,6 +47,7 @@ Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzu
 - Konsole: Wirft eine Einzelprüfung der Vorprüfung, steht die Ursache jetzt im Log-Kanal `preflight`, auf den die Meldung verweist.
 - LDAP: War der Verzeichnisname lokal schon vergeben, brach die erste Anmeldung mit HTTP 500 ab. Das neue Konto heißt jetzt `<name>-xxxx`; eine zu lange E-Mail-Adresse oder ein Fehler beim Anlegen endet mit der Meldung „nicht zugeordnet“ (Audit-Grund `sync`). Die Erstsynchronisierung macht nach fehlerhaften Einträgen weiter.
 - Rechnungen: Über eine Zeitumstellung endete der Leistungszeitraum einen Tag zu früh. Das Ende wird jetzt kalendarisch berechnet.
+- Kommentare: Zeilenumbrüche gingen beim Absenden ersatzlos verloren, aus zwei Zeilen wurde „Zeile 1Zeile 2“. Sie bleiben jetzt erhalten, im gespeicherten Kommentar und im Formular nach einem Fehler. Bereits gespeicherte Kommentare lassen sich nicht wiederherstellen, dort fehlen die Umbrüche in der Datenbank.
 
 ### Sicherheit
 - Konsole: `user:unlock` setzte mit der Kontosperre auch die Zähler je IP-Adresse zurück, auch die eines Angreifers gegen das Konto. Diese Zähler entfernt der Befehl jetzt nur mit `--ip=<adresse>` und nur für diese Adresse; verbleibende nennt er als Warnung und in `data.per_address_attempts_kept`.

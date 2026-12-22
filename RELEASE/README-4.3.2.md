@@ -43,6 +43,7 @@ This release directory documents the distributable `4.3.2` packages. The release
   - `fec0::/10` is treated as private.
   - The service period on invoices is correct across a DST change.
   - The unused elFinder connector is removed.
+  - Line breaks in comments are kept when a comment is submitted. Comments saved before 4.3.2 cannot be restored.
 
 **Update notes:**
 
@@ -108,6 +109,7 @@ Dieses Verzeichnis dokumentiert die auslieferbaren Pakete `4.3.2`. Release ist d
   - `fec0::/10` gilt als privat.
   - Der Leistungszeitraum auf Rechnungen stimmt über eine Zeitumstellung hinweg.
   - Der ungenutzte elFinder-Connector entfällt.
+  - Zeilenumbrüche in Kommentaren bleiben beim Absenden erhalten. Vor 4.3.2 gespeicherte Kommentare lassen sich nicht wiederherstellen.
 
 **Hinweise zum Update:**
 

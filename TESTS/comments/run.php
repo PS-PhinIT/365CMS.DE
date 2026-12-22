@@ -1,0 +1,238 @@
+<?php
+/**
+ * Kommentare: Zeilenumbrüche vom Formular bis zur Ausgabe. `PublicRouter::requestString()` entfernte alle Steuerzeichen
+ * samt Umbruch, aus "Zeile 1\nZeile 2" wurde "Zeile 1Zeile 2".
+ *
+ * Durchläuft den echten Weg: `handleCommentPost()` → `CommentService` → `PurifierService` (Profil `strict`) → Freigabe und
+ * Bearbeitung über `CommentsModule` → Template `blog-single.php` von cms-default. Datenbank ist SQLite im Speicher, die
+ * Theme-Helfer (`meridian_*`) sind Platzhalter, weil nur der Kommentarbereich geprüft wird.
+ *
+ * Aufruf aus dem Repository-Wurzelverzeichnis: php TESTS/comments/run.php [-v]
+ */
+
+declare(strict_types=1);
+
+define('ABSPATH', dirname(__DIR__, 2) . '/CMS/');
+define('SITE_URL', 'https://example.test');
+define('CMS_DEBUG', false);
+define('LOG_LEVEL', 'emergency');
+define('LOG_PATH', sys_get_temp_dir() . '/cms-tests-logs/');
+
+spl_autoload_register(static function (string $class): void {
+    if (!str_starts_with($class, 'CMS\\')) {
+        return;
+    }
+    $file = ABSPATH . 'core/' . str_replace('\\', '/', substr($class, 4)) . '.php';
+    if (is_file($file)) {
+        require $file;
+    }
+});
+
+require_once dirname(__DIR__) . '/lib/TestRunner.php';
+require_once ABSPATH . 'assets/htmlpurifier/HTMLPurifier.auto.php';
+require_once ABSPATH . 'includes/functions/escaping.php';
+require_once ABSPATH . 'admin/modules/comments/CommentsModule.php';
+
+use CMS\Services\CommentService;
+use CMS\Services\Forms\FormSpamGuard;
+use CMS\Services\PurifierService;
+
+T::$verbose = in_array('-v', $argv ?? [], true);
+
+if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
+    T::info('pdo_sqlite fehlt: Suite übersprungen');
+    T::finish();
+}
+
+function current_user_can(string $capability): bool { return $capability === 'comments.moderate'; }
+function time_ago(string|int $datetime): string { return ''; }
+function meridian_t(string $key, array $params = []): string { return $key; }
+function meridian_setting(string $section, string $key, mixed $default = null): mixed { return $default; }
+function meridian_post_url(array|object $post): string { return SITE_URL . '/blog/test'; }
+function meridian_archive_url(string $type = '', string $slug = ''): string { return SITE_URL . '/blog'; }
+function meridian_format_date(string $date, bool $short = true): string { return $date; }
+function meridian_author_initials(string $name): string { return 'X'; }
+function meridian_reading_time(string $content): int { return 1; }
+function meridian_show_author(): bool { return false; }
+/** @return list<object> */
+function meridian_get_related_posts(int $categoryId, int $excludeId, int $limit = 3): array { return []; }
+
+final class CommentRedirect extends RuntimeException
+{
+}
+
+final class CommentTestDatabase extends \CMS\Database
+{
+    public PDO $sqlite;
+
+    public function __construct()
+    {
+        $this->prefix = 'cms_';
+        $this->sqlite = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_OBJ]);
+        $this->sqlite->exec("CREATE TABLE cms_comments (id INTEGER PRIMARY KEY, post_id INTEGER, user_id INTEGER, author TEXT, author_email TEXT,
+            author_ip TEXT, content TEXT, status TEXT, post_date TEXT DEFAULT CURRENT_TIMESTAMP, edited_at TEXT, edited_by INTEGER)");
+        $this->sqlite->exec('CREATE TABLE cms_posts (id INTEGER PRIMARY KEY, title TEXT, slug TEXT, status TEXT, allow_comments INTEGER)');
+        $this->sqlite->exec('CREATE TABLE cms_settings (option_name TEXT, option_value TEXT, autoload INTEGER)');
+        $this->sqlite->exec('CREATE TABLE cms_spam_blacklist (id INTEGER PRIMARY KEY, type TEXT, value TEXT)');
+        $this->sqlite->exec("INSERT INTO cms_posts VALUES (42, 'Test', 'test', 'published', 1)");
+    }
+
+    public function prepare(string $sql): \PDOStatement|false
+    {
+        $sql = preg_replace('/\(NOW\(\) - INTERVAL (\d+) MINUTE\)/', "datetime('now', '-$1 minutes')", $sql) ?? $sql;
+
+        return $this->sqlite->prepare($sql);
+    }
+
+    public function execute(string $sql, array $params = []): \PDOStatement
+    {
+        if (str_contains($sql, 'audit_log')) {
+            return $this->sqlite->query('SELECT 1');
+        }
+        $stmt = $this->prepare($sql);
+        $stmt->execute(array_values($params));
+
+        return $stmt;
+    }
+
+    public function insert(string $table, array $data): int|bool
+    {
+        if ($table !== 'comments') {
+            return 1;
+        }
+        $this->execute('INSERT INTO cms_comments (' . implode(', ', array_keys($data)) . ') VALUES (' . implode(', ', array_fill(0, count($data), '?')) . ')', $data);
+
+        return (int) $this->sqlite->lastInsertId();
+    }
+
+    public function update(string $table, array $data, array $where): bool
+    {
+        $set = implode(', ', array_map(static fn (string $column): string => $column . ' = ?', array_keys($data)));
+        $this->execute("UPDATE cms_{$table} SET {$set} WHERE id = ?", [...array_values($data), $where['id']]);
+
+        return true;
+    }
+}
+
+$db = new CommentTestDatabase();
+(new ReflectionProperty(\CMS\Database::class, 'instance'))->setValue(null, $db);
+(new ReflectionProperty(\CMS\Auth::class, 'instance'))->setValue(null, (new ReflectionClass(\CMS\Auth::class))->newInstanceWithoutConstructor());
+
+$_SESSION = [];
+$_SERVER['REMOTE_ADDR'] = '198.51.100.7';
+$_SERVER['HTTP_USER_AGENT'] = 'Mozilla/5.0';
+$_SERVER['HTTP_REFERER'] = SITE_URL . '/blog/test';
+
+$routerDouble = new class () extends \CMS\Router {
+    public function __construct()
+    {
+    }
+
+    public function redirect(string $url, int $status = 302): void
+    {
+        throw new CommentRedirect($url);
+    }
+};
+$public = new \CMS\Routing\PublicRouter($routerDouble);
+
+/** Formular abschicken; liefert den gespeicherten Kommentar oder null. */
+$submit = static function (array $fields) use ($public, $db): ?object {
+    $db->sqlite->exec('DELETE FROM cms_comments');
+    $_SESSION = [];
+    $token = FormSpamGuard::timestampToken(CommentService::START_TOKEN_PREFIX . '42', time() - 30);
+    $_POST = $fields + ['post_id' => '42', 'csrf_token' => $token, 'comment_started_at' => $token, 'comment_hp' => '', 'url' => '',
+        'author' => 'Leser', 'email' => 'leser@example.test'];
+    try {
+        $public->handleCommentPost();
+    } catch (CommentRedirect) {
+    }
+
+    return $db->get_row('SELECT * FROM cms_comments LIMIT 1');
+};
+
+/** Beitragsseite von cms-default rendern. */
+$render = static function (): string {
+    $post = (object) ['id' => 42, 'title' => 'Test', 'slug' => 'test', 'content' => '<p>Text</p>', 'allow_comments' => 1, 'tags' => []];
+    $currentUser = null;
+    ob_start();
+    try {
+        require ABSPATH . 'themes/cms-default/blog-single.php';
+    } finally {
+        $html = (string) ob_get_clean();
+    }
+
+    return $html;
+};
+
+$textarea = static fn (string $html): ?string => preg_match('~<textarea name="comment"[^>]*>(.*?)</textarea>~s', $html, $m) === 1 ? $m[1] : null;
+$commentText = static fn (string $html): ?string => preg_match('~<div class="comment-text">(.*?)</div>~s', $html, $m) === 1 ? $m[1] : null;
+
+T::run('Mehrzeiliger Kommentar: speichern, freigeben, in cms-default anzeigen', static function () use ($submit, $render, $commentText, $db): void {
+    $comment = $submit(['comment' => "Zeile 1\r\nZeile 2\r\n\r\nZeile 4"]);
+    T::same("Zeile 1\nZeile 2\n\nZeile 4", $comment->content ?? null, 'Umbrüche als "\n" gespeichert');
+    T::same('pending', $comment->status ?? null, 'wartet auf Freigabe');
+    T::same(null, $commentText($render()), 'vor der Freigabe nicht sichtbar');
+
+    $result = (new CommentsModule())->updateStatus((int) ($comment->id ?? 0), 'approved');
+    T::same(true, $result['success'] ?? null, 'Freigabe über CommentsModule');
+    T::same("Zeile 1<br />\nZeile 2<br />\n<br />\nZeile 4", $commentText($render()), 'Theme zeigt die Umbrüche');
+});
+
+T::run('Eingaben nach einem Fehler: Umbrüche stehen im Formular', static function () use ($submit, $render, $textarea): void {
+    T::same(null, $submit(['comment' => "Zeile 1\r\nZeile 2", 'csrf_token' => 'falsch']), 'ungültiges Token: nicht gespeichert');
+    T::same("Zeile 1\nZeile 2", $textarea($render()), 'nach ungültigem Token');
+    T::same(null, $submit(['comment' => "Zeile 1\r\nZeile 2", 'email' => 'keine-adresse']), 'ungültige E-Mail: nicht gespeichert');
+    T::same("Zeile 1\nZeile 2", $textarea($render()), 'nach abgelehnter Eingabe');
+});
+
+T::run('Übrige Steuerzeichen, Tags und Längengrenze', static function () use ($submit): void {
+    T::same("ab\ncd\ne", $submit(['comment' => "a\x00\x08\tb\nc\x0B\x0C\x1B\x7Fd\re"])->content ?? null, 'nur Umbrüche bleiben, einzelnes "\r" wird "\n"');
+    T::same("fett\nx", $submit(['comment' => "<b\nclass=\"x\">fett</b>\n<script>x</script>"])->content ?? null, 'Tags werden weiter entfernt');
+    T::same(null, $submit(['comment' => "\r\n \n\t"]), 'nur Leerraum: abgewiesen');
+    T::same(null, $submit(['comment' => ['a', 'b']]), 'Array: abgewiesen');
+
+    $exact = str_repeat("ä\r\n", 2499) . 'ab';
+    T::same(str_replace("\r\n", "\n", $exact), $submit(['comment' => $exact])->content ?? null, '5000 Zeichen: Umbruch zählt als ein Zeichen');
+    T::same(5000, mb_strlen((string) ($submit(['comment' => str_repeat("ä\r\n", 2499) . 'abcdef'])->content ?? '')), 'längere Eingaben enden bei 5000 Zeichen');
+});
+
+T::run('Einzeilige Felder verlieren Umbrüche weiterhin', static function () use ($submit): void {
+    $comment = $submit(['author' => "Max\r\nBcc: x", 'email' => "leser@\r\nexample.test", 'comment' => 'Text']);
+    T::same('MaxBcc: x', $comment->author ?? null, 'author');
+    T::same('leser@example.test', $comment->author_email ?? null, 'email');
+
+    $submit(['author' => "Max\nMuster", 'email' => "a\r\nb", 'comment' => 'Text']);
+    $values = $_SESSION['comment_form_state'][42]['values'] ?? [];
+    T::same(['MaxMuster', 'ab'], [$values['author'] ?? null, $values['email'] ?? null], 'author und email in den Formularwerten');
+
+    $token = FormSpamGuard::timestampToken(CommentService::START_TOKEN_PREFIX . '42', time() - 30);
+    T::check($submit(['csrf_token' => substr($token, 0, 5) . "\r\n" . substr($token, 5), 'comment' => 'Text']) !== null, 'csrf_token');
+});
+
+T::run('Bearbeiten im Admin (CommentsModule)', static function () use ($submit, $db): void {
+    $comment = $submit(['comment' => "Zeile 1\r\nZeile 2"]);
+    $id = (int) ($comment->id ?? 0);
+    $row = static fn (): ?object => $db->get_row('SELECT content, edited_at FROM cms_comments WHERE id = ?', [$id]);
+    $purifier = PurifierService::getInstance();
+    $available = new ReflectionProperty(PurifierService::class, 'available');
+    T::same(true, $purifier->isAvailable(), 'HTMLPurifier ist geladen');
+
+    // Zweiter Dienst ohne HTMLPurifier: Fallback-Sanitierung lässt "\r\n" stehen.
+    $fallback = (new ReflectionClass(PurifierService::class))->newInstanceWithoutConstructor();
+    $available->setValue($fallback, false);
+    $instance = new ReflectionProperty(PurifierService::class, 'instance');
+
+    foreach (['HTMLPurifier' => $purifier, 'Fallback' => $fallback] as $name => $service) {
+        $instance->setValue(null, $service);
+        $db->sqlite->exec("UPDATE cms_comments SET content = 'Zeile 1\nZeile 2', edited_at = NULL");
+        (new CommentsModule())->edit($id, 'Leser', "Zeile 1\r\nZeile 2");
+        T::same(null, $row()?->edited_at, $name . ': unverändert abgeschickt (Browser sendet "\r\n") gilt nicht als bearbeitet');
+
+        $result = (new CommentsModule())->edit($id, 'Leser', "Zeile 1\r\n\r\nZeile <b>3</b>");
+        T::same(true, $result['success'] ?? null, $name . ': gespeichert');
+        T::same("Zeile 1\n\nZeile <b>3</b>", $row()?->content, $name . ': Umbrüche bleiben erhalten');
+    }
+    $instance->setValue(null, $purifier);
+});
+
+T::finish();
