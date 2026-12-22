@@ -27,7 +27,8 @@ if (!defined('ABSPATH')) {
  *    Zustellung wird nur gezählt (Flatterschutz; so gilt auch der aus 4.2 übernommene Cooldown der Sicherheitsmails).
  *    Gleichzeitige Läufe entscheiden über ein bedingtes `UPDATE`: nur der Lauf, der die Zeile ändert, stellt zu.
  * 4. Kanäle in der Reihenfolge der Liste (Admin-Hinweis, Webhook, Mail); Mails zählen gegen
- *    `alerts.max_mails_per_hour`. Fehler eines Kanals stoppen die anderen nicht.
+ *    `alerts.max_mails_per_hour`, ein Viertel davon (abgerundet) bleibt `critical`-Alarmen vorbehalten; über dem Budget
+ *    verworfene Mails werden nicht nachgeholt (Audit 4.3 ALERT-06). Fehler eines Kanals stoppen die anderen nicht.
  * 5. `last_channels` setzen, Hook `cms_alert_raised` (`Alert`, `AlertOutcome`), Audit `alerts.raised`.
  *
  * `raise()` wirft nie: ungültige Alarme, verschachtelte Aufrufe (ein Hook ruft `raise()`) und interne Fehler enden
@@ -617,8 +618,8 @@ final class AlertService
                 if (!$channel->wants($delivery, $this->settings)) {
                     continue;
                 }
-                if ($name === self::MAIL_CHANNEL && !$this->consumeMailBudget()) {
-                    $this->log('warning', 'Alarm-Mail über dem Stundenbudget unterdrückt.', ['key' => $delivery->alert->key]);
+                if ($name === self::MAIL_CHANNEL && !$this->consumeMailBudget($delivery)) {
+                    $this->log('warning', 'Alarm-Mail über dem Stundenbudget unterdrückt.', ['key' => $delivery->alert->key, 'severity' => $delivery->alert->severity]);
                     continue;
                 }
                 if ($channel->deliver($delivery, $this->settings)) {
@@ -670,11 +671,17 @@ final class AlertService
 
     /**
      * Verbraucht eine Mail aus dem Budget der laufenden Stunde (UTC); über dem Budget zählt `alerts.mail_budget_dropped`.
+     * Audit 4.3 ALERT-06: Die Reserve ({@see AlertSettings::criticalMailReserve()}) nutzen nur Alarme mit `critical`;
+     * alle anderen Mails und Entwarnungen enden beim Budget minus Reserve. Verworfene Mails werden nicht nachgeholt.
      */
-    private function consumeMailBudget(): bool
+    private function consumeMailBudget(AlertDelivery $delivery): bool
     {
         $hour = gmdate('Y-m-d H', ($this->clock)());
-        if ($this->bumpHourCounter(self::MAIL_BUDGET_OPTION, $hour, $this->settings->maxMailsPerHour())) {
+        $limit = $this->settings->maxMailsPerHour();
+        if ($delivery->isResolved() || $delivery->alert->severity !== 'critical') {
+            $limit -= $this->settings->criticalMailReserve();
+        }
+        if ($this->bumpHourCounter(self::MAIL_BUDGET_OPTION, $hour, $limit)) {
             return true;
         }
         $this->bumpHourCounter(self::MAIL_DROPPED_OPTION, $hour, null);

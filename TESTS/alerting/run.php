@@ -1007,18 +1007,18 @@ T::run('Mail-Budget: 1 000 Aufrufe, 50 Schlüssel', static function (): void {
             $f->time++;
         }
     }
-    T::same(20, count($f->mail->deliveries), 'höchstens 20 Mails je Stunde');
+    T::same(15, count($f->mail->deliveries), 'höchstens 15 Mails je Stunde (20 minus Reserve 5 für critical, Audit 4.3 ALERT-06)');
     T::same(50, count($f->notice->deliveries), 'Admin-Hinweis für alle 50 Schlüssel');
     T::same(50, count($f->webhook->deliveries), 'Webhook für alle 50 Schlüssel');
     $hour = gmdate('Y-m-d H', $f->time);
-    T::same($hour . '|20', $f->db->get_var("SELECT option_value FROM cms_settings WHERE option_name = 'alerts.mail_budget'"), 'Budget-Zähler');
-    T::same($hour . '|30', $f->db->get_var("SELECT option_value FROM cms_settings WHERE option_name = 'alerts.mail_budget_dropped'"), 'unterdrückte Mails gezählt');
+    T::same($hour . '|15', $f->db->get_var("SELECT option_value FROM cms_settings WHERE option_name = 'alerts.mail_budget'"), 'Budget-Zähler');
+    T::same($hour . '|35', $f->db->get_var("SELECT option_value FROM cms_settings WHERE option_name = 'alerts.mail_budget_dropped'"), 'unterdrückte Mails gezählt');
     T::same('admin_notice,webhook', $f->row('cron.failed:task49')->last_channels, 'über dem Budget: ohne mail');
     T::same(950, (int) $f->db->get_var('SELECT SUM(suppressed_count) FROM cms_alert_state'), 'Wiederholungen gezählt');
 
     $f->time = gmmktime(11, 0, 0, 12, 7, 2026);
     $f->raise('cron.failed:neu', 'error');
-    T::same(21, count($f->mail->deliveries), 'neue Stunde: Budget wieder frei');
+    T::same(16, count($f->mail->deliveries), 'neue Stunde: Budget wieder frei');
     T::same(gmdate('Y-m-d H', $f->time) . '|1', $f->db->get_var("SELECT option_value FROM cms_settings WHERE option_name = 'alerts.mail_budget'"), 'Zähler der neuen Stunde');
 
     $g = new AlertFixture(alertDatabase(), ['alerts.max_mails_per_hour' => '2']);
@@ -1028,6 +1028,44 @@ T::run('Mail-Budget: 1 000 Aufrufe, 50 Schlüssel', static function (): void {
     T::same(2, count($g->mail->deliveries), 'eingestelltes Budget 2');
     $g->service->resolve('cron.failed:a');
     T::same(2, count($g->mail->deliveries), 'Entwarnungsmail zählt ebenfalls gegen das Budget');
+});
+
+T::run('Mail-Budget: Reserve für critical (Audit 4.3 ALERT-06)', static function (): void {
+    T::same([0, 0, 1, 5, 125], [
+        (new AlertSettings(null, ['alerts.max_mails_per_hour' => '1']))->criticalMailReserve(),
+        (new AlertSettings(null, ['alerts.max_mails_per_hour' => '3']))->criticalMailReserve(),
+        (new AlertSettings(null, ['alerts.max_mails_per_hour' => '4']))->criticalMailReserve(),
+        (new AlertSettings(null, []))->criticalMailReserve(),
+        (new AlertSettings(null, ['alerts.max_mails_per_hour' => '500']))->criticalMailReserve(),
+    ], 'Reserve ein Viertel (abgerundet), unter 4 keine');
+
+    $f = new AlertFixture(alertDatabase());
+    for ($i = 0; $i < 20; $i++) {
+        $f->raise('cron.failed:t' . $i, 'error');
+    }
+    T::same(15, count($f->mail->deliveries), 'error: höchstens Budget minus Reserve');
+    T::same(AlertOutcome::Delivered, $f->raise('backup.failed:full', 'critical', 'backup'), 'critical zugestellt');
+    T::same('raised:backup.failed:full', $f->mail->keys()[15] ?? null, 'critical nutzt die Reserve');
+    T::same('admin_notice,webhook,mail', $f->row('backup.failed:full')->last_channels, 'critical mit Mail');
+    foreach (['c1', 'c2', 'c3', 'c4', 'c5'] as $k) {
+        $f->raise('backup.failed:' . $k, 'critical', 'backup');
+    }
+    T::same(20, count($f->mail->deliveries), 'critical bis zum vollen Budget');
+    T::same('admin_notice,webhook', $f->row('backup.failed:c5')->last_channels, 'Gesamtbudget bleibt hart');
+    $hour = gmdate('Y-m-d H', $f->time);
+    T::same([$hour . '|20', $hour . '|6'], [
+        $f->db->get_var("SELECT option_value FROM cms_settings WHERE option_name = 'alerts.mail_budget'"),
+        $f->db->get_var("SELECT option_value FROM cms_settings WHERE option_name = 'alerts.mail_budget_dropped'"),
+    ], 'gemeinsamer Zähler; verworfen: fünf error und ein critical');
+
+    $h = new AlertFixture(alertDatabase());
+    for ($i = 0; $i < 15; $i++) {
+        $h->raise('cron.failed:t' . $i, 'error');
+    }
+    $h->raise('backup.failed:full', 'critical', 'backup');
+    T::same(16, count($h->mail->deliveries), '15 error und ein critical');
+    $h->service->resolve('cron.failed:t0');
+    T::same(16, count($h->mail->deliveries), 'Entwarnung nutzt die Reserve nicht');
 });
 
 T::run('Kanalfehler stoppen die anderen nicht', static function (): void {
