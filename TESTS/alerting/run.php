@@ -1919,6 +1919,44 @@ T::run('Plugin-Alarme: raise, Ein/Aus, Schwere, Schwelle, Entwarnung', static fu
     T::same(0, $f->service->resolveSource('plugin:shop'), 'kaputte Tabelle: 0 ohne Ausnahme');
 });
 
+T::run('Audit 4.3 ALERT-08: Obergrenze von alert_state', static function (): void {
+    $f = new AlertFixture(alertDatabase());
+    $plugin = static fn (string $key): AlertOutcome => $f->service->raise(new Alert($key, 'plugin:shop', 'warning', 'Abgleich hängt', 'x'));
+    $rows = static fn (): int => (int) $f->db->get_var('SELECT COUNT(*) FROM cms_alert_state');
+    $stateFull = static fn (): array => array_values(array_filter($f->audit, static fn (array $a): bool => $a[0] === 'alerts.state_full'));
+    T::same(1000, AlertService::MAX_STATE_ROWS, 'Obergrenze 1 000 Zeilen');
+    T::same(AlertOutcome::Delivered, $plugin('plugin:shop:sync'), 'Plugin-Alarm angenommen');
+    $values = [];
+    for ($i = 1; $i <= 998; $i++) {
+        $values[] = "('cron.failed:t{$i}', 'cron', 'warning', 'T', '{$f->now()}', '{$f->now()}')";
+    }
+    $f->db->execute('INSERT INTO cms_alert_state (alert_key, source, severity, title, first_raised_at, last_raised_at) VALUES ' . implode(', ', $values));
+    T::same(999, $rows(), '999 Zeilen');
+
+    T::same(AlertOutcome::Delivered, $plugin('plugin:shop:sync:neu'), 'bei 999 Zeilen: neuer Plugin-Schlüssel angenommen');
+    T::same(1000, $rows(), 'genau 1 000 Zeilen erlaubt');
+    T::same(AlertOutcome::Rejected, $plugin('plugin:shop:sync:voll'), 'bei 1 000 Zeilen: neuer Plugin-Schlüssel abgelehnt');
+    T::same([null, 1000], [$f->row('plugin:shop:sync:voll'), $rows()], 'keine Zeile angelegt');
+    T::same([['alerts.state_full', 'Alarmtabelle voll: neuer Plugin-Alarm verworfen (plugin:shop:sync:voll)', ['alert_key' => 'plugin:shop:sync:voll', 'alert_source' => 'plugin:shop', 'rows' => 1000, 'limit' => 1000], 'warning']], $stateFull(), 'Audit alerts.state_full');
+    T::same(AlertOutcome::Rejected, $plugin('plugin:shop:sync:voll2'), 'zweiter neuer Schlüssel in derselben Stunde: abgelehnt');
+    T::same(1, count($stateFull()), 'Audit höchstens einmal je Stunde');
+    T::same(gmdate('Y-m-d H', $f->time) . '|1', $f->db->get_var("SELECT option_value FROM cms_settings WHERE option_name = 'alerts.state_full'"), 'Stundenzähler');
+    $f->minutes(60);
+    T::same(AlertOutcome::Rejected, $plugin('plugin:shop:sync:voll3'), 'nächste Stunde: weiter abgelehnt');
+    T::same(2, count($stateFull()), 'nächste Stunde: neues Audit');
+
+    T::same(AlertOutcome::Suppressed, $plugin('plugin:shop:sync'), 'vorhandener Schlüssel: Wiederholung trotz voller Tabelle');
+    T::same(2, (int) $f->row('plugin:shop:sync')->occurrences, 'Wiederholung gezählt');
+    $f->service->resolve('plugin:shop:sync:neu');
+    $outcome = $plugin('plugin:shop:sync:neu');
+    T::check($outcome !== AlertOutcome::Rejected, 'vorhandener Schlüssel: neue Phase trotz voller Tabelle (' . $outcome->value . ')');
+    T::same(null, $f->row('plugin:shop:sync:neu')->resolved_at, 'Phase wieder offen');
+    T::same(AlertOutcome::Delivered, $f->raise('cron.failed:neu'), 'Core-Schlüssel nicht begrenzt');
+    T::same(1001, $rows(), 'Core-Alarme dürfen darüber hinaus');
+    $f->db->execute("DELETE FROM cms_alert_state WHERE alert_key IN ('cron.failed:t1', 'cron.failed:t2')");
+    T::same(AlertOutcome::Delivered, $plugin('plugin:shop:sync:wieder'), 'unter 1 000 Zeilen: wieder angenommen');
+});
+
 T::run('Alarm-Seite: Plugin-Alarmtypen', static function (): void {
     $db = alertDatabase();
     $f = new AlertFixture($db);

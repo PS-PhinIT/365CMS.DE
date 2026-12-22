@@ -53,6 +53,10 @@ final class AlertService
     public const MAIL_CHANNEL = 'mail';
     public const MAIL_BUDGET_OPTION = 'alerts.mail_budget';
     public const MAIL_DROPPED_OPTION = 'alerts.mail_budget_dropped';
+    /** Audit 4.3 ALERT-08: Obergrenze von `alert_state`; ab hier nimmt `raise()` keine neuen Schlüssel der Quelle `plugin:*` an. */
+    public const MAX_STATE_ROWS = 1000;
+    /** Stundenzähler „Stunde|1“: Audit `alerts.state_full` höchstens einmal je Stunde (UTC). */
+    public const STATE_FULL_OPTION = 'alerts.state_full';
     public const HOOK_RAISED = 'cms_alert_raised';
     public const HOOK_RESOLVED = 'cms_alert_resolved';
     public const ADMIN_NOTICE_CHANNEL = 'admin_notice';
@@ -514,6 +518,11 @@ final class AlertService
         $suppressedSinceLast = 0;
 
         $before = $this->row($alert->key);
+        // Audit 4.3 ALERT-08: Ein Plugin mit Schlüsselzusatz je Objekt soll die Tabelle nicht unbegrenzt füllen.
+        // Vorhandene Schlüssel und Core-Alarme laufen weiter.
+        if ($before === null && str_starts_with($alert->source, 'plugin:') && $this->stateFull($alert)) {
+            return AlertOutcome::Rejected;
+        }
         if ($before === null) {
             $inserted = $this->db->execute(
                 "INSERT IGNORE INTO {$this->table} (alert_key, source, severity, title, message, context_json,
@@ -690,6 +699,29 @@ final class AlertService
         );
 
         return $statement->rowCount() === 1;
+    }
+
+    /**
+     * Audit 4.3 ALERT-08: true, wenn `alert_state` die Obergrenze erreicht hat (gezählt werden alle Zeilen, auch
+     * entwarnte); meldet das im Log (jedes Mal) und im Audit (einmal je Stunde).
+     */
+    private function stateFull(Alert $alert): bool
+    {
+        $rows = (int) $this->db->get_var("SELECT COUNT(*) FROM {$this->table}");
+        if ($rows < self::MAX_STATE_ROWS) {
+            return false;
+        }
+        $this->log('warning', 'Alarm abgelehnt: {reason}', ['reason' => 'state_full', 'key' => $alert->key, 'rows' => $rows, 'limit' => self::MAX_STATE_ROWS]);
+        if ($this->bumpHourCounter(self::STATE_FULL_OPTION, gmdate('Y-m-d H', ($this->clock)()), 1)) {
+            $this->audit(
+                'alerts.state_full',
+                'Alarmtabelle voll: neuer Plugin-Alarm verworfen (' . $alert->key . ')',
+                ['alert_key' => $alert->key, 'alert_source' => $alert->source, 'rows' => $rows, 'limit' => self::MAX_STATE_ROWS],
+                'warning'
+            );
+        }
+
+        return true;
     }
 
     private function cooldownThreshold(Alert $alert): string
