@@ -2116,8 +2116,26 @@ T::run('Audit 4.3 CLI-08: ohne PHP-Erweiterung posix (Prozess mit disable_functi
     $run = cliProcess($probe, [], ['-d', 'disable_functions=posix_geteuid,posix_getpwuid,posix_getuid']);
     $json = json_decode($run['out'], true);
     T::same(0, $run['code'], 'Kindprozess läuft', $run['out'] . $run['err']);
-    T::same([false, PHP_OS_FAMILY === 'Windows' ? false : null, null], is_array($json) ? array_slice($json, 0, 3) : $json, 'ohne posix: posix_geteuid fehlt, root-Erkennung und Benutzerkennung unbekannt (null)');
+    if (PHP_OS_FAMILY === 'Linux') {
+        // Unter Linux kommt die Benutzerkennung ohne posix aus /proc/self/status; sie gleicht der des Testprozesses.
+        $uid = posix_geteuid();
+        T::same([false, $uid === 0, $uid], is_array($json) ? array_slice($json, 0, 3) : $json, 'ohne posix unter Linux: Benutzerkennung aus /proc/self/status, root-Erkennung wirkt');
+    } else {
+        T::same([false, PHP_OS_FAMILY === 'Windows' ? false : null, null], is_array($json) ? array_slice($json, 0, 3) : $json, 'ohne posix: posix_geteuid fehlt, root-Erkennung und Benutzerkennung unbekannt (null)');
+    }
     T::same('unknown', is_array($json) ? ($json[3] ?? null) : null, 'ohne posix: os_user unknown statt Dateibesitzer');
+
+    // Ohne lesbares /proc bleibt die Benutzerkennung unbekannt (Kindprozess mit anderem Pfad für den Status).
+    $probeNoProc = $cliRoot . '/uid-probe-noproc.php';
+    file_put_contents($probeNoProc, str_replace('CMS\\Ops\\OpsContext::effectiveUid()', 'CMS\\Ops\\OpsContext::effectiveUid(' . var_export($cliRoot . '/kein-proc-status', true) . ')', (string) file_get_contents($probe)));
+    $noProc = json_decode(cliProcess($probeNoProc, [], ['-d', 'disable_functions=posix_geteuid,posix_getpwuid,posix_getuid'])['out'], true);
+    T::same(null, is_array($noProc) && array_key_exists(2, $noProc) ? $noProc[2] : 'fehlt', 'ohne posix und ohne /proc: Benutzerkennung unbekannt (null)');
+    $statusFile = $cliRoot . '/proc-status-probe';
+    file_put_contents($statusFile, "Name:\tphp\nUid:\t1000\t33\t33\t33\nGid:\t33\t33\t33\t33\n");
+    $probeFile = $cliRoot . '/uid-probe-file.php';
+    file_put_contents($probeFile, str_replace('CMS\\Ops\\OpsContext::effectiveUid()', 'CMS\\Ops\\OpsContext::effectiveUid(' . var_export($statusFile, true) . ')', (string) file_get_contents($probe)));
+    $fromFile = json_decode(cliProcess($probeFile, [], ['-d', 'disable_functions=posix_geteuid,posix_getpwuid,posix_getuid'])['out'], true);
+    T::same(PHP_OS_FAMILY === 'Linux' ? 33 : null, is_array($fromFile) && array_key_exists(2, $fromFile) ? $fromFile[2] : 'fehlt', 'Uid-Zeile: effektive Kennung (zweites Feld) statt der realen');
 });
 
 T::run('cli.php im Web: 404 ohne Inhalt', static function () use ($cliRoot): void {

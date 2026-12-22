@@ -20,7 +20,7 @@ php CMS/cli.php help plugins
 ```
 
 - Die Konsole läuft nur unter der PHP-CLI. Ein Aufruf über den Webserver erhält 404 ohne Inhalt, noch bevor die Konfiguration geladen wird. Zusätzlich sperren `.htaccess` und das nginx-Beispiel in [../INSTALLATION.md](../INSTALLATION.md) die Datei (403). Seit 4.3.2 meldet ein Aufruf mit einem anderen PHP-Binary ohne Webserver (etwa `php-cgi` im Cron) auf STDERR, dass das CLI-Binary nötig ist, und endet mit Exit 1 statt stumm mit Exit 0.
-- Die root-Sperre braucht die PHP-Erweiterung `posix`. Fehlt sie (außer unter Windows), kann die Konsole nicht prüfen, ob sie als root läuft, und endet seit 4.3.2 mit Exit 4 (`root_unknown`); `--allow-root` setzt sich bewusst darüber hinweg. `os_user` im Audit ist dann `unknown`.
+- Die root-Sperre liest die effektive Benutzerkennung über die PHP-Erweiterung `posix`, ohne sie unter Linux aus `/proc/self/status`. Ist beides nicht möglich (außer unter Windows), kann die Konsole nicht prüfen, ob sie als root läuft, und endet seit 4.3.2 mit Exit 4 (`root_unknown`); `--allow-root` setzt sich bewusst darüber hinweg. Ohne `posix` ist `os_user` im Audit `unknown`.
 - Das Arbeitsverzeichnis ist beliebig; Pfade gelten relativ zur Installation.
 - Die Konsole lädt `config.php` wie `cron.php`. Fehlt `config/app.php`, endet sie mit einer Meldung auf STDERR und Exit 1, statt zum Installer umzuleiten.
 - `help` und `--version` laden das CMS nicht. Sie funktionieren deshalb auch ohne Datenbank. Ausnahme: `help plugins` und die Hilfe zu einem Plugin-Befehl, denn Plugins melden ihre Befehle erst beim Laden an.
@@ -69,7 +69,7 @@ Regeln für die Kommandozeile:
 | `confirmation_required` | `usage` | zerstörender Befehl ohne Terminal und ohne `--yes` |
 | `confirmation_declined` | `usage` | Rückfrage im Terminal verneint |
 | `root_denied` | `denied` | Lauf als root ohne `--allow-root` |
-| `root_unknown` | `denied` | seit 4.3.2: ohne PHP-Erweiterung `posix` ist nicht prüfbar, ob der Lauf als root erfolgt; ohne `--allow-root` abgelehnt |
+| `root_unknown` | `denied` | seit 4.3.2: weder über die PHP-Erweiterung `posix` noch über `/proc/self/status` ist prüfbar, ob der Lauf als root erfolgt; ohne `--allow-root` abgelehnt |
 | `echo_unavailable` | `usage` | seit 4.3.2: Passwortabfrage im Terminal, aber das Echo ließ sich nicht abschalten (`stty`); das Passwort wird dann nicht gelesen |
 | `input_aborted` | `usage` | seit 4.3.2: Passwortabfrage im Terminal mit Strg+C abgebrochen; das Terminal wird wiederhergestellt |
 | `plugins_disabled` | `denied` | möglicher Plugin-Befehl (eigener Namensraum) mit `--no-plugins` |
@@ -109,7 +109,7 @@ Im Textmodus stehen Meldung und Daten auf STDOUT (`schlüssel: wert`), Warnungen
 1. `cli.php` prüft die SAPI und die Update-Sperre `cache/.update.lock` (gleiche Regel wie `cron.php`: höchstens eine Stunde gültig). Erst danach lädt es Konfiguration und Autoloader.
 2. Ist das erste Wort kein Core-Befehl, aber ein möglicher Plugin-Befehl (`<namensraum>:<aktion>` außerhalb der Core-Namensräume), oder heißt der Aufruf `help plugins`, prüft die Konsole zuerst die root-Sperre (Schritt 4), startet dann das CMS und fragt den Filter `cms_cli_commands` ab (siehe [Erweiterung durch Plugins](#erweiterung-durch-plugins)). Mit `--no-plugins` entfällt das.
 3. Die Kommandozeile wird zerlegt; `--version` und die Hilfe werden ohne CMS beantwortet.
-4. Läuft der Prozess als root und fehlt `--allow-root`, endet der Lauf mit Exit 4. Grund: Dateien, die der Befehl anlegt, gehörten sonst root und wären für PHP-FPM nicht beschreibbar. Die Hilfe ist auch als root erlaubt. Ohne PHP-Erweiterung `posix` gilt seit 4.3.2 dasselbe (`root_unknown`), weil die Prüfung nicht möglich ist.
+4. Läuft der Prozess als root und fehlt `--allow-root`, endet der Lauf mit Exit 4. Grund: Dateien, die der Befehl anlegt, gehörten sonst root und wären für PHP-FPM nicht beschreibbar. Die Hilfe ist auch als root erlaubt. Ohne PHP-Erweiterung `posix` liest die Konsole die Benutzerkennung unter Linux aus `/proc/self/status`; ist auch das nicht möglich, gilt seit 4.3.2 dasselbe (`root_unknown`).
 5. Pflichtargumente und Pflichtoptionen werden geprüft.
 6. Zerstörende Befehle fragen im Terminal nach (bestätigt mit „ja“, „j“, „yes“ oder „y“). Ohne Terminal und ohne `--yes` endet der Lauf mit `confirmation_required`.
 7. Das CMS startet (`Bootstrap`), falls es nicht schon für Plugin-Befehle gestartet ist. Mit `--no-plugins` lädt der `PluginManager` keine Plugins.

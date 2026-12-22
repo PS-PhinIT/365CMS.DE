@@ -78,10 +78,27 @@ final class OpsContext
         return array_filter(['source' => $this->source, 'os_user' => $this->osUser, 'command' => $this->command], static fn (string $value): bool => $value !== '');
     }
 
-    /** Effektive Benutzerkennung des Prozesses (PHP-Erweiterung posix); null, wenn nicht ermittelbar. */
-    public static function effectiveUid(): ?int
+    /**
+     * Effektive Benutzerkennung des Prozesses: aus der PHP-Erweiterung posix, sonst unter Linux aus `/proc/self/status`
+     * (Zeile `Uid:`, zweites Feld). Audit 4.3 CLI-08: So greift die root-Sperre auch auf Linux-Hosts ohne posix, ohne
+     * dort jeden Aufruf auf `--allow-root` umzustellen. null, wenn nicht ermittelbar.
+     *
+     * @param string $procStatus anderer Pfad als `/proc/self/status` (nur für Tests)
+     */
+    public static function effectiveUid(string $procStatus = '/proc/self/status'): ?int
     {
-        return function_exists('posix_geteuid') ? posix_geteuid() : null;
+        if (function_exists('posix_geteuid')) {
+            return posix_geteuid();
+        }
+        if (PHP_OS_FAMILY !== 'Linux' || !is_file($procStatus) || !is_readable($procStatus)) {
+            return null;
+        }
+        $status = @file_get_contents($procStatus, false, null, 0, 8192);
+        if (!is_string($status) || preg_match('/^Uid:\s+\d+\s+(\d+)\b/m', $status, $match) !== 1) {
+            return null;
+        }
+
+        return (int) $match[1];
     }
 
     /**

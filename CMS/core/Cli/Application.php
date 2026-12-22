@@ -350,8 +350,8 @@ final class Application
     }
 
     /**
-     * root-Sperre für beide Wege (Core- und Plugin-Befehle). Audit 4.3 CLI-08: Ohne PHP-Erweiterung posix ist nicht
-     * erkennbar, ob der Lauf als root erfolgt; dann gilt die Sperre ebenfalls (Code `root_unknown`), statt still zu
+     * root-Sperre für beide Wege (Core- und Plugin-Befehle). Audit 4.3 CLI-08: Ist ohne PHP-Erweiterung posix auch
+     * über `/proc` nicht erkennbar, ob der Lauf als root erfolgt; dann gilt die Sperre ebenfalls (Code `root_unknown`), statt still zu
      * entfallen.
      */
     private function rootGuard(bool $allowRoot, string $script): ?RunResult
@@ -372,7 +372,7 @@ final class Application
         return RunResult::failure(
             RunResult::DENIED,
             'root_unknown',
-            'Die Konsole kann nicht prüfen, ob sie als root läuft (PHP-Erweiterung posix fehlt). Die Erweiterung posix '
+            'Die Konsole kann nicht prüfen, ob sie als root läuft (PHP-Erweiterung posix fehlt, /proc nicht lesbar). Die Erweiterung posix '
             . 'aktivieren oder, wenn der Aufruf sicher nicht als root läuft, bewusst --allow-root setzen.'
         );
     }
@@ -714,7 +714,7 @@ final class Application
 
     /**
      * Läuft der Prozess als root (effektive Benutzerkennung 0)? Unter Windows (kein root) nein; null, wenn die
-     * PHP-Erweiterung posix fehlt und die Benutzerkennung daher nicht ermittelbar ist (Audit 4.3 CLI-08).
+     * Benutzerkennung weder über posix noch unter Linux über `/proc/self/status` ermittelbar ist (Audit 4.3 CLI-08).
      */
     public static function processIsRoot(): ?bool
     {
