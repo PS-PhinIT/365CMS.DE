@@ -557,6 +557,65 @@ T::run('W2.1: Quelltext (OPcache-Marke, Toolbar, Diagnosebericht)', static funct
     T::check(str_contains((string) file_get_contents($core . 'admin/modules/system/SystemInfoModule.php'), 'public function buildDiagnosticReportPayload(): array'), 'Diagnosebericht ist für die Konsole erreichbar');
 });
 
+T::run('Audit 4.3 CLI-10: diagnose --output nur außerhalb des CMS-Verzeichnisses, 0600 ab dem Anlegen', static function () use ($cliRoot): void {
+    // Stub nur für diesen Block: Im Hauptprozess lädt sonst niemand die echte Klasse (W2.1 liest nur ihren Quelltext).
+    @mkdir($cliRoot . '/admin/modules/system', 0775, true);
+    file_put_contents($cliRoot . '/admin/modules/system/SystemInfoModule.php', "<?php\nfinal class SystemInfoModule { public function buildDiagnosticReportPayload(): array { return ['manifest' => ['report_type' => 'cli-test']]; } }\n");
+    $outside = sys_get_temp_dir() . '/cms-cli-diag-' . getmypid() . '-' . bin2hex(random_bytes(3));
+    mkdir($outside, 0700);
+    symlink($cliRoot . '/cache', $outside . '/into-webroot');
+    symlink($cliRoot . '/cache/leak.json', $outside . '/dangling.json');
+    register_shutdown_function(static function () use ($outside): void {
+        foreach (glob($outside . '/*') ?: [] as $entry) {
+            @unlink($entry);
+        }
+        @rmdir($outside);
+    });
+    $command = new CMS\Cli\Commands\DiagnoseCommand();
+    $run = static function (string $target) use ($command): array {
+        try {
+            $result = $command->execute(
+                Input::parse(['diagnose', '--output=' . $target], static fn (string $name): ?array => $name === 'diagnose' ? $command->options() : null),
+                new Output(Output::QUIET, fopen('php://memory', 'w'), fopen('php://memory', 'w'))
+            );
+
+            return [$result->status, $result->code];
+        } catch (UsageException $e) {
+            return ['usage', $e->errorCode];
+        }
+    };
+    $previousUmask = umask(022);
+    $cwd = (string) getcwd();
+    try {
+        T::same(['usage', 'output_in_webroot'], $run($cliRoot . '/diag.json'), 'Ziel direkt im CMS-Verzeichnis: Exit 2 output_in_webroot');
+        T::check(!file_exists($cliRoot . '/diag.json'), 'keine Datei im CMS-Verzeichnis angelegt');
+        chdir($cliRoot);
+        T::same(['usage', 'output_in_webroot'], $run('rel.json'), 'relativer Pfad aus dem CMS-Verzeichnis: abgelehnt');
+        chdir($cwd);
+        T::check(!file_exists($cliRoot . '/rel.json'), 'relativ: keine Datei angelegt');
+        T::same(['usage', 'output_in_webroot'], $run($cliRoot . '/cache/../logs/x.json'), 'Pfad mit „..“ ins CMS-Verzeichnis: abgelehnt');
+        T::same(['usage', 'output_in_webroot'], $run($outside . '/into-webroot/s.json'), 'Verzeichnis-Symlink von außen ins CMS-Verzeichnis: abgelehnt');
+        T::check(!file_exists($cliRoot . '/cache/s.json'), 'über den Verzeichnis-Symlink nichts geschrieben');
+        T::same(['usage', 'invalid_value'], $run($outside . '/dangling.json'), 'hängender Symlink als Ziel: invalid_value');
+        T::check(!file_exists($cliRoot . '/cache/leak.json'), 'hängender Symlink: sein Ziel im CMS-Verzeichnis wird nicht angelegt');
+        T::same(['ok', ''], $run($outside . '/d.json'), 'Ziel außerhalb: geschrieben');
+        clearstatcache();
+        T::same(0600, fileperms($outside . '/d.json') & 0777, 'Bericht mit Rechten 0600');
+        T::same('cli-test', json_decode((string) file_get_contents($outside . '/d.json'), true)['manifest']['report_type'] ?? null, 'Bericht enthält das JSON');
+        T::same(022, umask(), 'umask danach wie vorher');
+        T::same(['usage', 'invalid_value'], $run($outside . '/d.json'), 'vorhandene Datei wird nicht überschrieben');
+        T::same(['error', 'output_unwritable'], $run($outside . '/fehlt/x.json'), 'fehlendes Zielverzeichnis: output_unwritable (Exit 1)');
+    } finally {
+        chdir($cwd);
+        umask($previousUmask);
+    }
+    // Das Zeitfenster zwischen Anlegen und chmod lässt sich im Prozess nicht beobachten: Reihenfolge im Quelltext.
+    $source = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Cli/Commands/DiagnoseCommand.php');
+    $fopen = (int) strpos($source, "@fopen(\$file, 'x')");
+    T::check($fopen > 0 && (int) strpos($source, 'umask(0077)') < $fopen && (int) strpos($source, '@chmod($file, 0600)') > $fopen && (int) strpos($source, '@chmod($file, 0600)') < (int) strpos($source, 'fwrite('), 'umask(0077) vor fopen, chmod 0600 vor fwrite');
+    T::check((int) strpos($source, '$real = realpath($file);') > $fopen && (int) strpos($source, '$real = realpath($file);') < (int) strpos($source, 'fwrite('), 'Nachprüfung (realpath, Symlink) nach fopen, vor dem Schreiben');
+});
+
 T::run('W2.1: Befehle gegen MariaDB (Testinstallation, eigener Prozess je Aufruf)', static function (): void {
     $host = (string) getenv('CMS_TEST_DB_HOST');
     if ($host === '' || (string) getenv('CMS_TEST_DB_USER') === '' || !extension_loaded('pdo_mysql')) {
@@ -645,7 +704,16 @@ T::run('W2.1: Befehle gegen MariaDB (Testinstallation, eigener Prozess je Aufruf
     T::check(in_array($check['code'], [0, 3], true) && isset($check['json']['data']['checks']['database'], $check['json']['data']['checks']['schema']), 'check: Ergebnis der Vorprüfung mit Datenbank und Schema', $check['stdout']);
     T::same('ok (' . CMS\SchemaManager::SCHEMA_VERSION . ')', $check['json']['data']['checks']['schema'] ?? null, 'check: Schema aktuell ok');
 
-    $report = $root . 'diagnose.json';
+    // Audit 4.3 CLI-10: Ziel außerhalb des CMS-Verzeichnisses (ABSPATH des Harness ist $root).
+    $reportDir = rtrim($root, '/') . '-out';
+    @mkdir($reportDir, 0700);
+    register_shutdown_function(static function () use ($reportDir): void {
+        @unlink($reportDir . '/diagnose.json');
+        @rmdir($reportDir);
+    });
+    T::same([2, 'output_in_webroot'], [($r = $cli('diagnose', '--output=' . $root . 'x.json', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], 'diagnose --output im CMS-Verzeichnis: Exit 2 output_in_webroot');
+    T::check(!file_exists($root . 'x.json'), 'kein Bericht im CMS-Verzeichnis');
+    $report = $reportDir . '/diagnose.json';
     $diagnose = $cli('diagnose', '--output=' . $report, '--json');
     $decoded = json_decode((string) @file_get_contents($report), true);
     T::check($diagnose['code'] === 0 && isset($decoded['manifest']['report_type']) && (fileperms($report) & 0777) === 0600, 'diagnose --output schreibt den Bericht mit 0600', $diagnose['stdout']);

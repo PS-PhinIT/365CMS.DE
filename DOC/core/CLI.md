@@ -137,7 +137,7 @@ Werte sensibler Optionen stehen als `[entfernt]` im Eintrag, alle übrigen Werte
 |---|---|---|---|
 | `status` | L | `--exit-on=warning\|error` | Version, Schema, Wartungsmodus, Update-Sperre, letzter Cron-Lauf, Mail-Warteschlange, letzte Sicherung und Offsite-Kopien, freier Speicher, offene OPcache-Marke. Befunde stehen in `warnings`, die Gesamtstufe in `data.level` (`ok`, `warning`, `error`). `data.schema`: `installed`, `target`, `update_required` (Schema oder Versionsstand offen), `downgrade` (seit 4.3.2) |
 | `check` | L | `--exit-on=warning\|error` | Vorprüfung `general`: PHP, Datenbank, Erweiterungen, Schreibrechte, Schema, Update-Sperre. Blockiert eine Zeile, endet der Befehl mit Exit 3 |
-| `diagnose` | L | `--output=<datei>` | redigierter Diagnosebericht wie *Systeminfo → Diagnosebericht exportieren*, als JSON. Mit `--output` in eine neue Datei (Rechte `0600`; eine vorhandene Datei wird nicht überschrieben), sonst auf STDOUT |
+| `diagnose` | L | `--output=<datei>` | redigierter Diagnosebericht wie *Systeminfo → Diagnosebericht exportieren*, als JSON. Mit `--output` in eine neue Datei außerhalb des CMS-Verzeichnisses (Rechte `0600` ab dem Anlegen; eine vorhandene Datei oder ein Symlink wird nicht überschrieben), sonst auf STDOUT. Ein Ziel im CMS-Verzeichnis lehnt der Befehl seit 4.3.2 mit Exit 2 (`output_in_webroot`) ab, auch über relative Pfade, `..` oder Symlinks; ein fehlendes Zielverzeichnis ergibt Exit 1 (`output_unwritable`). Wer STDOUT umleitet, wählt das Ziel selbst und legt es ebenfalls außerhalb des CMS-Verzeichnisses an |
 | `maintenance:on` | S | `--message=<text>` | Wartungsmodus einschalten, optional mit Wartungsnachricht (erlaubt: `p`, `strong`, `em`, `br`) |
 | `maintenance:off` | S | – | Wartungsmodus ausschalten |
 
