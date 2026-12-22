@@ -43,6 +43,8 @@ final class DataRetentionService
         'security_log' => 7,
         // 4.3.0 (Schema v28): entwarnte Alarme; offene Alarme (resolved_at NULL) bleiben.
         'alert_state' => 90,
+        // Audit 4.3 OPS-13: freie Sperrdateien unter cache/locks/ (z. B. cms-importer-<log_id>), unbenutzt seit der Frist.
+        'lock_files' => 30,
     ];
 
     /** Fristen, die zusätzlich über Optionen im Admin gesetzt werden können. */
@@ -178,6 +180,7 @@ final class DataRetentionService
         }
 
         $result['log_files'] = $days['log_files'] > 0 ? $this->pruneLogFiles($days['log_files']) : 0;
+        $result['lock_files'] = $days['lock_files'] > 0 ? JobLock::pruneFree($days['lock_files'] * 86400) : 0;
 
         foreach (self::$registeredRules as $key => $rule) {
             try {
@@ -323,6 +326,7 @@ final class DataRetentionService
         return match ($key) {
             'not_found_logs' => RedirectService::getInstance()->pruneNotFoundLogs($retentionDays),
             'log_files' => $this->pruneLogFiles($retentionDays),
+            'lock_files' => JobLock::pruneFree($retentionDays * 86400),
             default => 0,
         };
     }
@@ -378,6 +382,7 @@ final class DataRetentionService
             'core_web_vitals' => ['Core Web Vitals', ''],
             'not_found_logs' => ['404-Monitor', ''],
             'log_files' => ['Tages-Logdateien', ''],
+            'lock_files' => ['Freie Sperrdateien', ''],
             'activity_log' => ['Aktivitätsprotokoll', $securityAuditUrl],
             'audit_log' => ['Audit-Protokoll', $securityAuditUrl],
             'security_log' => ['Sicherheitsprotokoll (Firewall, Spam-Abweisungen)', ''],
@@ -464,6 +469,9 @@ final class DataRetentionService
 
         if ($key === 'log_files') {
             return $this->pruneLogFiles($retentionDays, true);
+        }
+        if ($key === 'lock_files') {
+            return JobLock::pruneFree($retentionDays * 86400, true);
         }
 
         $table = $key === 'not_found_logs' ? 'not_found_logs' : $key;

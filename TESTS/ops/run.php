@@ -9,7 +9,8 @@
  * per Quelltextprüfung (das Datenbank-Update prüft die Suite schema-upgrade gegen eine echte Datenbank).
  * W1.3: Preflight (Speicher, Erweiterungen, Profil `status`, Wartungssperre, Sicherung, Paketprüfung) ohne Datenbank.
  * W1.4: Redactor, RunResult, OpsContext. W1.5: Anknüpfungen für Alarme (Cron, Backup, Datenbank-Update).
- * Audit 4.3 (4.3.2): gemeinsame Maskierung (OPS-02), Protokoll gescheiterter Prüfungen (OPS-08), busy bei laufendem
+ * Audit 4.3 (4.3.2): Symlinks, harte Links und Rechte 0660 (OPS-01), Aufräumen freier Sperrdateien (OPS-13), gemeinsame
+ * Maskierung (OPS-02), Protokoll gescheiterter Prüfungen (OPS-08), busy bei laufendem
  * Core-Update (OPS-11).
  *
  * Aufruf aus dem Repository-Wurzelverzeichnis: php TESTS/ops/run.php [-v]
@@ -213,17 +214,93 @@ T::run('Überfällige Sperre bleibt gültig und wird als overdue gemeldet', stat
     $lock?->release();
 });
 
-T::run('Rechte: Verzeichnis 0775, neue Sperrdatei 0664', static function (): void {
+T::run('Rechte: Verzeichnis 0775, neue Sperrdatei 0660 (Audit 4.3 OPS-01)', static function (): void {
     $old = umask(0022);
     try {
         opsRemove(JobLock::directory());
         $lock = JobLock::acquire('schema');
         T::same('0775', sprintf('%04o', fileperms(JobLock::directory()) & 0777), 'Sperrverzeichnis 0775');
-        T::same('0664', sprintf('%04o', fileperms(JobLock::path('schema')) & 0777), 'Sperrdatei 0664');
+        T::same('0660', sprintf('%04o', fileperms(JobLock::path('schema')) & 0777), 'Sperrdatei 0660');
         $lock?->release();
+        // Aus 4.3.0/4.3.1 liegen Dateien mit 0664: Der Besitzer zieht sie beim nächsten acquire() nach.
+        file_put_contents(JobLock::path('retention'), '');
+        chmod(JobLock::path('retention'), 0664);
+        JobLock::acquire('retention')?->release();
+        clearstatcache();
+        T::same('0660', sprintf('%04o', fileperms(JobLock::path('retention')) & 0777), 'bestehende Sperrdatei 0664 → 0660');
     } finally {
         umask($old);
     }
+});
+
+T::run('Audit 4.3 OPS-01: Symlink, harter Link und Nicht-Datei als Sperrdatei werden abgelehnt', static function (): void {
+    $dir = JobLock::directory();
+    @mkdir($dir, 0775, true);
+    $victim = rtrim(ABSPATH, '/') . '/ops01-victim.txt';
+    file_put_contents($victim, 'GEHEIM');
+    $refused = static function (string $name): ?JobLockException {
+        try {
+            $lock = JobLock::acquire($name);
+            $lock?->release();
+
+            return null;
+        } catch (JobLockException $e) {
+            return $e;
+        }
+    };
+
+    @unlink(JobLock::path('backup'));
+    symlink($victim, JobLock::path('backup'));
+    $e = $refused('backup');
+    T::check($e !== null, 'Symlink: JobLockException (lock_unavailable)');
+    T::same(JobLock::path('backup'), $e?->path(), 'Ausnahme nennt die Sperrdatei');
+    T::same('GEHEIM', file_get_contents($victim), 'Ziel des Symlinks unverändert');
+    T::check(JobLock::holder('backup') === null, 'holder() folgt keinem Symlink');
+    unlink(JobLock::path('backup'));
+
+    $target = rtrim(ABSPATH, '/') . '/ops01-neu.txt';
+    @unlink(JobLock::path('schema'));
+    symlink($target, JobLock::path('schema'));
+    T::check($refused('schema') !== null, 'hängender Symlink: JobLockException');
+    T::check(!file_exists($target), 'hängender Symlink: kein Ziel angelegt');
+    unlink(JobLock::path('schema'));
+
+    @unlink(JobLock::path('retention'));
+    link($victim, JobLock::path('retention'));
+    T::check($refused('retention') !== null, 'harter Link: JobLockException');
+    T::same('GEHEIM', file_get_contents($victim), 'harter Link: Datei unverändert');
+    unlink(JobLock::path('retention'));
+
+    @unlink(JobLock::path('search-index'));
+    mkdir(JobLock::path('search-index'));
+    T::check($refused('search-index') !== null, 'Verzeichnis statt Datei: JobLockException');
+    rmdir(JobLock::path('search-index'));
+
+    // 4.2-Datei als Symlink wird weder geöffnet noch mitgehalten.
+    $legacy = rtrim(ABSPATH, '/') . '/cache/.cron-run.lock';
+    @unlink($legacy);
+    symlink($victim, $legacy);
+    $cron = JobLock::acquire('cron');
+    T::check($cron instanceof JobLock, 'Symlink an Stelle der 4.2-Datei: Sperre trotzdem nehmbar');
+    $cron?->release();
+    T::same('GEHEIM', file_get_contents($victim), '4.2-Symlink: Ziel unverändert');
+    unlink($legacy);
+
+    $ww = rtrim(ABSPATH, '/') . '/ww-locks';
+    mkdir($ww);
+    chmod($ww, 0777);
+    T::same('acquired:' . $ww . '/backup.lock', OpsChild::once('acquire', 'backup', $ww), 'für alle beschreibbares Verzeichnis: in 4.3.2 nicht abgelehnt');
+    T::same('für alle beschreibbar (0777)', JobLock::directoryProblem($ww), 'directoryProblem() meldet o+w');
+    chmod($ww, 01777);
+    T::same('für alle beschreibbar (1777)', JobLock::directoryProblem($ww), 'auch mit Sticky-Bit');
+    chmod($ww, 0775);
+    T::same(null, JobLock::directoryProblem($ww), '0775: unauffällig');
+    T::same(null, JobLock::directoryProblem($ww . '/fehlt'), 'fehlendes Verzeichnis: kein Befund');
+
+    $lock = JobLock::acquire('backup');
+    T::check($lock instanceof JobLock, 'danach normale Sperre im Standardverzeichnis');
+    $lock?->release();
+    @unlink($victim);
 });
 
 T::run('Anderer Prozess hält die Sperre; Freigabe bei Prozessende (SIGKILL)', static function (): void {
@@ -448,6 +525,60 @@ T::run('W1.2: Admin-Queue und Datenbank-Update nehmen ihre Sperren', static func
     $repairAt = strpos($runner, '$failures = $this->db->repairTables();');
     T::check($lockAt !== false && $repairAt !== false && $lockAt < $repairAt, 'DatabaseUpdateRunner: Sperre schema vor der Migration');
     T::check(str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/CMS/update.php'), "=== 'lock_active' ? 75 : 1"), 'update.php (Konsole): Exit 75 bei belegter Sperre');
+});
+
+T::run('Audit 4.3 OPS-13: Aufbewahrung entfernt alte, freie Sperrdateien', static function (): void {
+    $old = time() - 40 * 86400;
+    foreach (['cms-importer-1', 'cms-importer-2', 'cms-importer-3', 'schema'] as $name) {
+        JobLock::acquire($name)?->release();
+    }
+    foreach (['cms-importer-1', 'cms-importer-2', 'schema'] as $name) {
+        touch(JobLock::path($name), $old);
+    }
+    $dir = JobLock::directory();
+    foreach (['opcache-reset.request', 'Fremd.lock', '.cron-run.lock'] as $file) {
+        file_put_contents($dir . '/' . $file, '');
+        touch($dir . '/' . $file, $old);
+    }
+    $child = OpsChild::start('hold', 'cms-importer-2');
+    try {
+        T::same('ready', $child->firstLine, 'Kindprozess hält cms-importer-2');
+        touch(JobLock::path('cms-importer-2'), $old);
+        T::same(2, JobLock::pruneFree(30 * 86400, true), 'Trockenlauf zählt nur freie, alte Sperrdateien');
+        T::check(is_file(JobLock::path('cms-importer-1')) && is_file(JobLock::path('schema')), 'Trockenlauf löscht nichts');
+        T::same(2, JobLock::pruneFree(30 * 86400), 'zwei freie, alte Sperrdateien entfernt');
+        T::check(!is_file(JobLock::path('cms-importer-1')) && !is_file(JobLock::path('schema')), 'cms-importer-1 und schema entfernt');
+        T::check(is_file(JobLock::path('cms-importer-2')) && (JobLock::holder('cms-importer-2')['pid'] ?? 0) === $child->pid(), 'gehaltene Sperre bleibt');
+        T::check(is_file(JobLock::path('cms-importer-3')), 'junge Sperrdatei bleibt');
+        foreach (['opcache-reset.request', 'Fremd.lock', '.cron-run.lock'] as $file) {
+            T::check(is_file($dir . '/' . $file), 'fremde Datei bleibt: ' . $file);
+        }
+        T::same(0, JobLock::pruneFree(0), 'Frist 0: nichts');
+    } finally {
+        $child->stop();
+    }
+    $lock = JobLock::acquire('schema');
+    T::check($lock instanceof JobLock && (JobLock::holder('schema')['pid'] ?? 0) === getmypid(), 'entfernte Sperre wird beim nächsten acquire() neu angelegt');
+    $lock?->release();
+
+    $isUnlinked = new ReflectionMethod(JobLock::class, 'isUnlinked');
+    $probe = $dir . '/nlink-probe.lock';
+    $handle = fopen($probe, 'c+');
+    T::same(false, $isUnlinked->invoke(null, $handle), 'vorhandene Datei: nicht verwaist');
+    unlink($probe);
+    T::same(true, $isUnlinked->invoke(null, $handle), 'gelöschte, noch offene Datei: verwaist (acquire öffnet neu)');
+    fclose($handle);
+
+    T::same(30, CMS\Services\DataRetentionService::DEFAULT_RETENTION_DAYS['lock_files'] ?? null, 'Regel lock_files: 30 Tage');
+    $retention = opsBare(CMS\Services\DataRetentionService::class);
+    JobLock::acquire('cms-importer-9')?->release();
+    touch(JobLock::path('cms-importer-9'), $old);
+    T::same(1, (new ReflectionMethod($retention, 'countBuiltInDue'))->invoke($retention, 'lock_files', 30), 'Trockenlauf der Regel zählt die Datei');
+    T::same(1, (new ReflectionMethod($retention, 'runBuiltInRule'))->invoke($retention, 'lock_files', 30), 'Regel entfernt die Datei');
+    T::check(!is_file(JobLock::path('cms-importer-9')), 'Datei entfernt');
+    foreach (['opcache-reset.request', 'Fremd.lock', '.cron-run.lock', 'cms-importer-3.lock'] as $file) {
+        @unlink($dir . '/' . $file);
+    }
 });
 
 T::run('W1.3: Preflight – freier Speicher 0,9 / 1,5 / 3 GB', static function (): void {
