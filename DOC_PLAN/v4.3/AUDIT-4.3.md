@@ -2,7 +2,7 @@
 
 > **Stand:** 2026-12-15 | **Prüfstand:** 4.3.0 / Schema v28 / `main` = `d9afc7d68`
 > **Vorgänger:** Audit-Katalog 4.2.0 (`git show 7070b4eaf^:DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md`)
-> **Umsetzung:** Arbeitspakete in Abschnitt 5; die sechs Befunde der Schwere „mittel“ sind umgesetzt (AP-431-01 … 06) und mit 4.3.1 ausgeliefert (20.12.2026, PR #216)
+> **Umsetzung:** Arbeitspakete in Abschnitt 5; die sechs Befunde der Schwere „mittel“ sind umgesetzt (AP-431-01 … 06) und mit 4.3.1 ausgeliefert (20.12.2026, PR #216). Die Befunde „niedrig“ und die Hinweise sind mit 4.3.2 umgesetzt (AP-432-01 … 04, 22.12.2026, PR #220); Teile, die eine Produktentscheidung oder ein Schema brauchen, stehen für 4.4 in Abschnitt 5
 
 ## English (summary)
 
@@ -274,12 +274,37 @@ Fundstellen beziehen sich auf `d9afc7d68`. Die Spalte *Paket* verweist auf Absch
 
 #### 4.3.2 (Sammelpakete „niedrig“ und Hinweise)
 
-| Paket | Befunde |
-|---|---|
-| AP-432-01 | ALERT-02 … ALERT-08 |
-| AP-432-02 | CLI-02 … CLI-07, CLI-09, CLI-10, CLI-12 |
-| AP-432-03 | CLI-08/OPS-09, CLI-11/OPS-12, OPS-01 … OPS-08, OPS-10, OPS-11, OPS-13 |
-| AP-432-04 | REST-03 … REST-09, QUER-05 |
+Vor der Umsetzung wurde jeder Befund am Stand `184d8ca6b` erneut geprüft; alle 37 bestehen. Jeder Befund hat einen Regressionstest, der ohne die Änderung scheitert.
+
+| Paket | Befunde | Inhalt | Test | Stand |
+|---|---|---|---|---|
+| AP-432-01 | ALERT-02 … ALERT-08 | Titel und Text nach der Redaktion kürzen; sofortige Webhook-Zustellung nach dem Alarm (`AlertService::afterDispatch()`, intern); Empfängerliste der Security-Alarmierung; Entwarnung bei automatischer Plugin-Deaktivierung; Reserve für `critical` (ein Viertel des Budgets, innerhalb der Grenze); `manage_alerts` für „E-Mail und Schwellen“; Obergrenze 1 000 Zeilen für neue `plugin:*`-Schlüssel | Suite `alerting` | umgesetzt |
+| AP-432-02 | CLI-02 … CLI-07, CLI-09, CLI-10, CLI-12 | Symlink-Teile einer Sicherung unvollständig; `--user` sucht ID und Benutzernamen (`ambiguous_user`); `user:unlock --ip=<adresse>`, Feld `per_address_attempts_kept`; `user:mfa-reset` mit `--revoke-passkeys`, `--end-sessions`; `status` mit Versionsstand und Downgrade; `lock_unavailable` bei der Aufbewahrung; Restore prüft die Sperre vor der Wartung, Rollback-Snapshot ohne Offsite (`rollback_for`); `diagnose --output` außerhalb des CMS, 0600, Inode-Prüfung; `lock_active` bei `backup:create --offsite` | Suiten `cli`, `ops`, `backup-restore`, `s3-backup` | umgesetzt |
+| AP-432-03 | CLI-08/OPS-09, CLI-11/OPS-12, OPS-01 … OPS-08, OPS-10, OPS-11, OPS-13 | root-Erkennung ohne posix über `/proc`, sonst `root_unknown`; Passworteingabe ohne stummes Terminal; JobLock lehnt Symlinks, harte Links und Nicht-Dateien ab, 0660; gemeinsame Maskierung (`Logger::maskCredentialsInText()`); `Output::clean()`, Versionsprüfung in `update:check`; Profilprüfung bei Plugin-Befehlen; `cli.php` unter falscher SAPI Exit 1; Ergebnis des OPcache-Resets; `check` mit Sperrverzeichnis, Rechten, NFS, Besitzern; Log-Kanal `preflight`; `update.php` prüft die Update-Sperre; `busy` bei laufendem Update; Löschfrist `lock_files` | Suiten `cli`, `ops`, `security` | umgesetzt; OPS-10 teilweise |
+| AP-432-04 | REST-03 … REST-09, QUER-05 | eindeutiger lokaler Benutzername bei LDAP, abgefangene Kontoanlage; Ausgleichs-Bind für unbekannte Namen; Sperre je Verzeichniskonto (`LDAP_LOCKOUT_THRESHOLD`, `LDAP_LOCKOUT_WINDOW`), gesperrte Versuche zählen im IP-Limit; Importer prüft die Zuordnung auch ohne „Duplikate überspringen“ (cms-importer 3.2.1); Leistungszeitraum kalendarisch; `fec0::/10` privat; DOCTYPE strukturell; elFinder-Connector entfernt | Suiten `ldap-login` (OpenLDAP-Teil in CI), `security`, `importer-steps`, `invoices`, `cli` | umgesetzt; REST-03 und REST-06 teilweise |
+
+Entscheidungen in 4.3.2:
+
+- ALERT-06: Die Reserve liegt innerhalb von `alerts.max_mails_per_hour`. „Budget vor dem Claim“ abgelehnt, weil sonst Admin-Hinweis und Webhook ausfielen. Verworfene Mails werden nicht nachgeholt.
+- CLI-04: nur die Wert-Option `--ip=<adresse>`, kein Schalter, der alle Adressen freigäbe.
+- CLI-05: Passkeys werden nur auf Wunsch entfernt, standardmäßig gemeldet.
+- CLI-08: Unter Linux ohne posix liest die Konsole die Benutzerkennung aus `/proc/self/status`; `root_unknown` nur, wenn auch das nicht geht.
+- OPS-01: Ein für alle beschreibbares Sperrverzeichnis meldet `check` als Hinweis `lock_permissions`; abgelehnt wird es nicht.
+- OPS-07: kein Alarm `ops.lock_overdue`; `check` meldet überfällige Sperren als Hinweis `lock_overdue`.
+- REST-05: Die Sperre je Verzeichniskonto ist standardmäßig an (3 Fehlversuche, 30 Minuten). Sie ersetzt „bewusst keine harte Sperre“. Restkanäle: Schreibweisen teilen sich bei bekannten Einträgen einen Zähler; Dritte können die CMS-Anmeldung eines Kontos mit 3 Anfragen je 30 Minuten blockiert halten; `user:unlock` erreicht nur Verzeichniskonten mit lokalem Konto.
+
+Für 4.4 vorgemerkt:
+
+- ALERT-05: `alerts:resolve` bzw. „Entwarnen“ für Alarme, die vor 4.3.2 verwaist sind.
+- CLI-05: Passkeys bei `user:mfa-reset` standardmäßig entfernen (`--keep-passkeys`).
+- CLI-06: Prüfer `schema.pending` meldet auch einen offenen Versionsstand.
+- OPS-01: harte Ablehnung eines für alle beschreibbaren Sperrverzeichnisses, mit Ankündigung.
+- OPS-07: Alarm `ops.lock_overdue:<name>`, sobald Erfahrungswerte für Schwellen vorliegen.
+- OPS-10: root-Sperre und Vorprüfung `schema` in `update.php`, mit Ankündigung.
+- OPS-13: Sperrdateien nur löschen, wenn sie von 365CMS stammen.
+- REST-03 (b): Zuordnung über objectGUID/entryUUID statt DN.
+- REST-05: `user:unlock --ldap=<name|DN>` für gesperrte erste Anmeldungen.
+- REST-06 (B): Inhalt und Zuordnung des Imports atomar speichern.
 
 #### Fehlende Testfälle
 
@@ -287,18 +312,18 @@ Diese Testfälle fehlen bisher; sie gehören in die jeweiligen Pakete.
 
 - **Sicherung:**
   - ~~`backup:restore` mit Vollsicherung inklusive Datei-Archiv~~ (mit AP-431-04 ergänzt);
-  - Symlink- und verschlüsselte Teile;
-  - Wiederherstellung bei belegter Sperre.
+  - ~~Symlink- und verschlüsselte Teile~~ (AP-432-02);
+  - ~~Wiederherstellung bei belegter Sperre~~ (AP-432-02).
 - **Konten und Status:**
-  - numerischer Benutzername;
-  - `user:unlock` mit Zeilen fremder IPs;
-  - `user:mfa-reset` mit Passkey;
-  - `status` bei ausstehender Version.
+  - ~~numerischer Benutzername~~ (AP-432-02);
+  - ~~`user:unlock` mit Zeilen fremder IPs~~ (AP-432-02);
+  - ~~`user:mfa-reset` mit Passkey~~ (AP-432-02);
+  - ~~`status` bei ausstehender Version~~ (AP-432-02).
 - **Nebenläufigkeit und Wiederaufnahme:**
   - `community:recount` parallel zu Antworten;
   - `webhooks:deliver` parallel zu `cron:run`;
   - Wiederaufnahme von `search:reindex` auf MariaDB.
-- **Redactor:** Muster aus OPS-02.
+- ~~**Redactor:** Muster aus OPS-02~~ (AP-432-03).
 
 ### 6. Geprüft ohne Befund (Auszug)
 

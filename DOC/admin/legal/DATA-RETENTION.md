@@ -1,6 +1,6 @@
 # 365CMS: Admin: Löschfristen
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
+> **Stand:** 2026-12-22 | **Version:** 4.3.2 | **Status:** Stable
 
 ## English (summary)
 

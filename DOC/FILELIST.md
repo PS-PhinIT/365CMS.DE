@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | FILELIST
-> **Stand:** 2026-12-20 | **Version:** 4.3.1 | **Status:** Stable | **Schema:** v28
+> **Stand:** 2026-12-22 | **Version:** 4.3.2 | **Status:** Stable | **Schema:** v28
 
 ## Table of contents | Inhaltsverzeichnis
 

@@ -1,6 +1,6 @@
 # 365CMS Planungsstand
 
-> **Stand:** 2026-12-20 | **Aktueller Release:** 4.3.1 | **Aktuelles Schema:** v28
+> **Stand:** 2026-12-22 | **Aktueller Release:** 4.3.2 | **Aktuelles Schema:** v28
 
 Dieses Dokument ist die zentrale Statusquelle für alle Pläne und Spezifikationen unter `DOC_PLAN/`.
 Historische Entwurfs-, PR- und Zielversionsangaben in den Unterlagen beschreiben ihren damaligen Stand;
@@ -15,7 +15,7 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 | Integrierte Plugins | ✅ 4.0.0-Parität hergestellt | Abweichungen nur als neue Anforderung behandeln |
 | v4.1 Bereiche 1–5 | ✅ in 4.1.0 ausgeliefert | v26 bleibt historische Schema-Basis |
 | v4.1 Bereich 6: CLI/Alerting | ✅ in 4.3.0 ausgeliefert (14.12.2026, PR #213): Konsole, Sperren, Vorprüfung, Alarme, Schema v28 | Fehlerbehebungen ab 4.3.1 |
-| Audit 4.3.x | ✅ 47 Befunde ([v4.3/AUDIT-4.3.md](v4.3/AUDIT-4.3.md)); die sechs „mittel“ in 4.3.1 ausgeliefert (20.12.2026, PR #216) | Befunde „niedrig“ und Hinweise als AP-432-01 … 04 in 4.3.2 |
+| Audit 4.3.x | ✅ 47 Befunde ([v4.3/AUDIT-4.3.md](v4.3/AUDIT-4.3.md)); die sechs „mittel“ in 4.3.1 (20.12.2026, PR #216), „niedrig“ und Hinweise in 4.3.2 (22.12.2026, PR #220) ausgeliefert | vorgemerkte Teile für 4.4 (Abschnitt 5 des Katalogs) |
 | Übernommene 4.2-Reste | ✅ in 4.3.0 ausgeliefert: WXR-Import in Schritten, Zahlungen, Webhook-Ziel, PDF-Umbruch, LDAP-Anmeldung, `community:recount` | Reste mit Fremdsystem, Mensch oder Betreiberschlüssel nach [v4.3/CARRYOVER-4.2X.md](v4.3/CARRYOVER-4.2X.md) |
 | Audit 4.2.0 (AP-01 bis AP-20) | ✅ alle Prüfpunkte geprüft, Befunde behoben und mit 4.2.21 ausgeliefert (13.12.2026); Gate vor 4.3.0 geschlossen | Reste mit Fremdsystem, Mensch oder Betreiberentscheidung nach [v4.3/CARRYOVER-4.2X.md](v4.3/CARRYOVER-4.2X.md) |
 | Community P1 | ✅ in 4.2.0 ausgeliefert, Schema v27; Abnahme 42X-01 bis 42X-15 abgeschlossen | Screenreader-Stichprobe (42X-04), Theme-Patch im externen Theme (42X-01) |
@@ -52,7 +52,9 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 - [x] Audit 4.3.x: Katalog mit 47 Befunden, davon 6 „mittel“, 0 hoch, 0 kritisch ([v4.3/AUDIT-4.3.md](v4.3/AUDIT-4.3.md), 15.12.2026).
 - [x] **4.3.1 ausgeliefert** (20.12.2026, unsigniert, PR #216): AP-431-01 … 06 mit Regressionstests, Schema unverändert v28.
   Der Marketplace-Upload `RELEASE/PUBLIC/` steht auf 4.3.1; hochladen muss ihn der Betreiber.
-- [ ] 4.3.2: Sammelpakete AP-432-01 … AP-432-04 (Befunde „niedrig“ und Hinweise) und die fehlenden Testfälle aus dem Katalog.
+- [x] **4.3.2 ausgeliefert** (22.12.2026, unsigniert, PR #220): AP-432-01 … 04 (Befunde „niedrig“ und Hinweise) mit Regressionstests und den fehlenden Testfällen aus dem Katalog, Schema unverändert v28.
+  Der Marketplace-Upload `RELEASE/PUBLIC/` steht auf 4.3.2 (cms-importer 3.2.1); hochladen muss ihn der Betreiber.
+- [ ] 4.4: vorgemerkte Teile aus dem Audit 4.3 ([v4.3/AUDIT-4.3.md](v4.3/AUDIT-4.3.md), Abschnitt 5).
 
 ### Inhaltsplattform
 

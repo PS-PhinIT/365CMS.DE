@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Konsole (`cli.php`)
 
-> **Stand:** 2026-12-20 | **Version:** 4.3.1 | **Status:** Stable
+> **Stand:** 2026-12-22 | **Version:** 4.3.2 | **Status:** Stable
 
 ## English (summary)
 
