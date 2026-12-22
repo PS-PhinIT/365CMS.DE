@@ -41,8 +41,8 @@ Der Core folgt keinen Weiterleitungen und lädt nur über https von 365cms.de, w
 
 | Paket | Version | SHA-256 |
 |---|---|---|
-| 365CMS-4.3.2-update.zip | 4.3.2 | `6980363edd9b5c1f6338bb52ec120ee40a88fc478cd507e93fa47f2c7da24037` |
-| 365CMS-4.3.2-full.zip | 4.3.2 | `9dda0d35f62717a7fd8bc08036cfbe9a57bf7105fa9f4b055b33c2aa7ba0de5d` |
+| 365CMS-4.3.2-update.zip | 4.3.2 | `6d1b27a63fb1d8c7152b349470b9c0f15ef029e80b7560a6cdda225669b6a877` |
+| 365CMS-4.3.2-full.zip | 4.3.2 | `ff07f204bcb7a19b85fac0f9cfe789d8631316042ce3b1a8a750426eb0021f58` |
 
 `update.json` trägt `critical: true` und `schema_version: v28` aus `RELEASE/365CMS-4.3.2-update.json`. Die Pakete sind nicht signiert, der Core prüft die SHA-256.
 
