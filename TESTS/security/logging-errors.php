@@ -157,6 +157,9 @@ T::run('AP-20 / 20.5: Log maskiert Geheimnisse in Fehlertexten externer Dienste 
         'x_api_key=LABAPIKEY99' => 'LABAPIKEY99',
         'password=geheim' => 'geheim',
         'Bearer sk_test_LABSTRIPE51xyz' => 'sk_test_LABSTRIPE51xyz',
+        // Audit 4.3 OPS-02: Basic-Kopfzeile und URL-Zugangsdaten ohne Benutzer.
+        'Authorization: Basic dXNlcjpHZWhlaW0tNw==' => 'dXNlcjpHZWhlaW0tNw',
+        'redis://:LAB-REDIS-PW@cache:6379' => 'LAB-REDIS-PW',
     ] as $input => $secret) {
         T::check(!str_contains($mask($input), $secret), 'maskiert: ' . $input, $mask($input));
     }

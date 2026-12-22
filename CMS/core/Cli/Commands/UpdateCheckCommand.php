@@ -19,6 +19,9 @@ final class UpdateCheckCommand extends AbstractCommand
     /** Felder des Update-Eintrags, die die Konsole zeigt (ohne Changelog-Text und Download-Adressen). */
     private const FIELDS = ['current_version', 'latest_version', 'update_available', 'critical', 'release_date', 'install_supported', 'requires_php', 'requires_cms'];
 
+    /** Versionsformat wie UpdateSignatureVerifier, aber mit \z (kein Zeilenumbruch am Ende); Audit 4.3 OPS-03. */
+    private const VERSION_PATTERN = '/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]{1,32})?\z/';
+
     public function description(): string
     {
         return 'Nach einem Core-Update suchen (nur anzeigen)';
@@ -31,7 +34,20 @@ final class UpdateCheckCommand extends AbstractCommand
 
     public function execute(Input $input, Output $output): RunResult
     {
-        $update = UpdateService::getInstance()->checkCoreUpdates($input->flag('refresh') ? true : null);
+        return self::evaluate(UpdateService::getInstance()->checkCoreUpdates($input->flag('refresh') ? true : null));
+    }
+
+    /**
+     * Ergebnis aus dem Update-Eintrag von UpdateService (öffentlich für Tests).
+     *
+     * Audit 4.3 OPS-03: Die gemeldete Version steht in der Meldung und muss deshalb dem Format x.y.z (optional `-…`/`+…`)
+     * folgen; ein führendes v/V (GitHub-Tags) wird entfernt. Ist sie ungültig und meldet die Quelle ein Update, endet der
+     * Befehl mit `update_version_invalid` (Exit 1); ohne Update genügt ein Hinweis.
+     *
+     * @param array<string, mixed> $update
+     */
+    public static function evaluate(array $update): RunResult
+    {
         $data = [];
         foreach (self::FIELDS as $field) {
             if (array_key_exists($field, $update)) {
@@ -44,8 +60,26 @@ final class UpdateCheckCommand extends AbstractCommand
             $data['manual_reason'] = (string) $update['manual_reason'];
         }
 
+        $warnings = [];
+        $latest = $data['latest_version'] ?? null;
+        if ($latest !== null) {
+            $latest = is_string($latest) ? ltrim(trim($latest), 'vV') : $latest;
+            if (!is_string($latest) || preg_match(self::VERSION_PATTERN, $latest) !== 1) {
+                $data['latest_version'] = null;
+                if ($data['update_available']) {
+                    $data['update_available'] = false;
+                    unset($data['manual_reason']);
+
+                    return RunResult::failure(RunResult::ERROR, 'update_version_invalid', 'Die Update-Quelle meldet keine gültige Versionsnummer (erwartet x.y.z); bitte die Update-Quelle unter System → Updates prüfen.', $data);
+                }
+                $warnings[] = 'Die Update-Quelle meldet keine gültige Versionsnummer (x.y.z).';
+            } else {
+                $data['latest_version'] = $latest;
+            }
+        }
+
         if (!$data['update_available']) {
-            return RunResult::ok('Kein Core-Update verfügbar (installiert ' . ($data['current_version'] ?? '?') . ').', $data);
+            return RunResult::ok('Kein Core-Update verfügbar (installiert ' . ($data['current_version'] ?? '?') . ').', $data, $warnings);
         }
         $warnings = $data['critical'] ? ['Kritisches Update: zeitnah installieren (System → Updates).'] : [];
 

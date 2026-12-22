@@ -336,14 +336,43 @@ class Logger implements LoggerInterface
 
     private function maskInlineSecrets(string $value): string
     {
-        $value = preg_replace('/([?&](?:token|csrf_token|nonce|key|secret|password|pass)=)[^&\s]+/i', '$1***', $value) ?? $value;
-        $value = preg_replace('/\b(Bearer\s+)[A-Za-z0-9._~+\/-]+=*/i', '$1***', $value) ?? $value;
+        return self::maskCredentialsInText($value);
+    }
+
+    /**
+     * Gemeinsame Muster für Zugangsdaten in Freitext (Logger, AuditLogger, Ops\Redactor). Idempotent: bereits ersetzte
+     * Werte bleiben gleich.
+     *
+     * Audit 4.3 OPS-02: Erfasst `Authorization: Basic …` (auch `Proxy-Authorization`, das Verfahren bleibt lesbar),
+     * Bearer-Token, Zugangsdaten in URLs auch ohne Benutzer (`redis://:pw@host`), kurze Namen in Query und DSN
+     * (`?sig=`, `;password=`) sowie zusammengesetzte Namen (`db_password=`, `client_secret=`, `access_token:`) auch in
+     * JSON (`"client_secret":"…"`, escaped `\"…\"`) und mit Werten in Anführungszeichen samt Leerzeichen. Nicht erfasst:
+     * Digest-Kopfzeilen (nur das erste Wort) und `pass=` außerhalb einer Query (mehrdeutig, etwa bypass).
+     */
+    public static function maskCredentialsInText(string $value, string $mask = '***'): string
+    {
+        $value = preg_replace_callback(
+            '/\b((?:proxy[_-]?)?authorization\\\\?["\']?\s*[=:]\s*\\\\?["\']?)(?:(basic|bearer|negotiate|ntlm|token|apikey)\s+)?[^\s"\'\\\\,;]+/i',
+            static fn (array $m): string => $m[1] . (($m[2] ?? '') !== '' ? $m[2] . ' ' : '') . $mask,
+            $value
+        ) ?? $value;
+        $value = preg_replace('/\b(Bearer\s+)[A-Za-z0-9._~+\/-]+=*/i', '${1}' . $mask, $value) ?? $value;
+        $value = preg_replace('#\b([a-z][a-z0-9+.-]*://)[^/\s:@]*:[^/\s@]*@#i', '${1}' . $mask . '@', $value) ?? $value;
+        $value = preg_replace('/([?&;](?:token|csrf_token|nonce|key|secret|password|passwd|pass|pwd|signature|sig)=)[^&;#\s]+/i', '${1}' . $mask, $value) ?? $value;
         // Audit 4.2.0 (AP-20, TMP-AP20-5): auch zusammengesetzte Namen (`client_secret=`, `access_token:`, `secret_key=`)
-        // und JSON-Schreibweise (`"client_secret":"…"`). Bisher verlangte `\b` eine Wortgrenze direkt vor `secret`, ein
-        // Fehlertext der Gegenstelle mit `client_secret=…` landete deshalb im Klartext im Log.
-        $value = preg_replace(
-            '/\b([A-Za-z0-9_-]*(?:password|passwd|passphrase|secret|token|credential|api[_-]?key|(?:secret|private|access)[_-]?key))(["\']?\s*[=:]\s*["\']?)[^\s&"\',}]+/i',
-            '$1$2***',
+        // und JSON-Schreibweise (`"client_secret":"…"`). Im Wert bleibt `]` erlaubt, damit `[entfernt]` gleich bleibt.
+        $value = preg_replace_callback(
+            '/\b([A-Za-z0-9_-]*(?:password|passwd|passphrase|secret|token|credential|api[_-]?key|(?:secret|private|access)[_-]?key))(\\\\?["\']?\s*[=:]\s*)(\\\\?"(?:[^"\\\\]|\\\\(?!"))*\\\\?"|\'[^\']*\'|[^\s&;,"\'}]+)/i',
+            static function (array $m) use ($mask): string {
+                $quote = match (true) {
+                    str_starts_with($m[3], '\\"') => '\\"',
+                    str_starts_with($m[3], '"') => '"',
+                    str_starts_with($m[3], "'") => "'",
+                    default => '',
+                };
+
+                return $m[1] . $m[2] . $quote . $mask . $quote;
+            },
             $value
         ) ?? $value;
 

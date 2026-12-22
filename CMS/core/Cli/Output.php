@@ -16,7 +16,8 @@ if (!defined('ABSPATH')) {
  * - `json` (`--json`): genau ein JSON-Objekt auf STDOUT, Fortschritt und Hinweise nur auf STDERR;
  * - `quiet` (`--quiet`): nichts bei Erfolg, Fehler weiter auf STDERR.
  *
- * Ergebnisse laufen über {@see RunResult::toArray()} und damit durch den Redactor. Farben gibt es nicht.
+ * Ergebnisse laufen über {@see RunResult::toArray()} und damit durch den Redactor. Farben gibt es nicht. Im Text- und
+ * Quiet-Modus ersetzt {@see clean()} Steuerzeichen durch Leerzeichen; JSON bleibt unverändert.
  */
 final class Output
 {
@@ -71,11 +72,23 @@ final class Output
         return $this->mode === self::JSON;
     }
 
+    /**
+     * Steuerzeichen (C0 außer Tab, also auch Zeilenumbrüche, DEL und C1 als UTF-8) durch ein Leerzeichen ersetzen.
+     *
+     * Audit 4.3 OPS-03: Meldungen aus der Update-Quelle, aus Plugins oder aus Daten erzeugen so keine Terminal-Escapes
+     * (ANSI/OSC) und keine gefälschten Zeilen. Bewusst ohne /u, damit ungültiges UTF-8 nicht zu null führt;
+     * `\xC2[\x80-\x9F]` trifft in gültigem UTF-8 nur U+0080 bis U+009F.
+     */
+    public static function clean(string $text): string
+    {
+        return (string) preg_replace('/(?:[\x00-\x08\x0A-\x1F\x7F]|\xC2[\x80-\x9F])+/', ' ', $text);
+    }
+
     /** Textzeile auf STDOUT, nur im Textmodus. */
     public function line(string $text = ''): void
     {
         if ($this->mode === self::TEXT) {
-            fwrite($this->stdout, $text . PHP_EOL);
+            $this->write($this->stdout, $text);
         }
     }
 
@@ -83,7 +96,7 @@ final class Output
     public function progress(string $text): void
     {
         if ($this->mode !== self::QUIET) {
-            fwrite($this->stderr, $text . PHP_EOL);
+            $this->write($this->stderr, $text);
         }
     }
 
@@ -91,14 +104,25 @@ final class Output
     public function notice(string $text): void
     {
         if ($this->mode !== self::QUIET) {
-            fwrite($this->stderr, 'Hinweis: ' . $text . PHP_EOL);
+            $this->write($this->stderr, 'Hinweis: ' . $text);
         }
     }
 
     /** Fehlerzeile auf STDERR, in jedem Modus. */
     public function error(string $text): void
     {
-        fwrite($this->stderr, $text . PHP_EOL);
+        $this->write($this->stderr, $text);
+    }
+
+    /**
+     * Einzige Stelle, an der Text auf STDOUT/STDERR geht (außer JSON): Meldung, Warnungen, Fehlerzeile, Schlüssel und
+     * Werte, Hilfe und Fortschritt laufen durch {@see clean()} (Audit 4.3 OPS-03).
+     *
+     * @param resource $stream
+     */
+    private function write($stream, string $text): void
+    {
+        fwrite($stream, self::clean($text) . PHP_EOL);
     }
 
     public function result(string $command, RunResult $result, string $cmsVersion, string $schemaVersion): void
@@ -185,7 +209,7 @@ final class Output
         return match (true) {
             $value === null => '–',
             is_bool($value) => $value ? 'ja' : 'nein',
-            is_scalar($value) => (string) preg_replace('/[\x00-\x08\x0B-\x1F\x7F]+/', ' ', (string) $value),
+            is_scalar($value) => self::clean((string) $value),
             default => get_debug_type($value),
         };
     }

@@ -740,6 +740,64 @@ T::run('W2.2: Befehle für Schema, Update und Sicherung (Art, Vorprüfung, Über
     T::check(str_contains($update, "(\$result['error_code'] ?? '') === 'lock_active' ? 75 : 1"), 'update.php: Exitcodes wie bisher');
 });
 
+T::run('Audit 4.3 OPS-03: Steuerzeichen in der Textausgabe, Version aus der Update-Quelle', static function (): void {
+    $capture = static function (string $mode, \Closure $fn): array {
+        $out = fopen('php://memory', 'w+');
+        $err = fopen('php://memory', 'w+');
+        $fn(new Output($mode, $out, $err));
+        rewind($out);
+        rewind($err);
+
+        return [(string) stream_get_contents($out), (string) stream_get_contents($err)];
+    };
+    $message = "Meldung ü → \e]0;titel\x07\e[2J";
+    $okResult = RunResult::ok($message, ["sch\e[31mlüssel" => 'x', 'c1' => "a\u{009B}31mb", 'nl' => "4.4.0\nupdate_available: nein", 'liste' => ["k\e[1m" => "v\e[1m"]], ["Warn\e[5mung"]);
+    $failed = RunResult::failure(RunResult::ERROR, 'failed', "Fehl\e]8;;http://x\e\\er");
+    [$stdout, $stderr] = $capture(Output::TEXT, static function (Output $o) use ($okResult, $failed): void {
+        $o->result('demo:x', $okResult, '4.3.1', 'v28');
+        $o->result('demo:x', $failed, '4.3.1', 'v28');
+        $o->notice("No\e[2Jtiz");
+        $o->progress("Fort\rschritt");
+        $o->line("Zei\x1bLe");
+    });
+    $withoutLineEnds = str_replace("\n", '', $stdout . $stderr);
+    T::check(preg_match('/[\x00-\x08\x0B-\x1F\x7F]|\xC2[\x80-\x9F]/', $withoutLineEnds) === 0, 'keine Steuerzeichen außer dem Zeilenende auf STDOUT und STDERR', T::export($stdout . $stderr));
+    T::check(preg_match('/^update_available: nein$/m', $stdout) === 0, 'Zeilenumbruch im Wert erzeugt keine eigene Zeile');
+    T::check(str_contains($stdout, 'Meldung ü → ') && str_contains($stdout, 'nl: 4.4.0 update_available: nein'), 'Umlaute und Pfeil bleiben, LF wird Leerzeichen', $stdout);
+    T::check(str_contains($stderr, 'Hinweis: No [2Jtiz') && str_contains($stderr, 'Fehler (failed): Fehl') && str_contains($stderr, 'Fort schritt'), 'Hinweis, Fehler und Fortschritt bereinigt', $stderr);
+    T::same("a\tb", Output::clean("a\tb"), 'Tab bleibt');
+    T::same('x y', Output::clean("x\xC2\x9By"), 'C1 als UTF-8 wird ersetzt');
+    T::same("ü → – „x“ \u{00A0}", Output::clean("ü → – „x“ \u{00A0}"), 'Umlaut, Pfeil, Gedankenstrich, Anführungszeichen und NBSP bleiben');
+    [$json] = $capture(Output::JSON, static function (Output $o) use ($okResult): void {
+        $o->result('demo:x', $okResult, '4.3.1', 'v28');
+    });
+    T::same($message, json_decode($json, true)['message'] ?? null, 'JSON bleibt exakt, auch mit ESC');
+
+    $pick = static fn (RunResult $r): array => [$r->status, $r->code, $r->exitCode(), $r->data['latest_version'] ?? null, $r->data['update_available'] ?? null];
+    $check = static fn (string|int|null $latest, bool $available = true, bool $critical = false): RunResult => CMS\Cli\Commands\UpdateCheckCommand::evaluate(['current_version' => '4.3.1', 'latest_version' => $latest, 'update_available' => $available, 'critical' => $critical]);
+    $valid = $check('4.4.0');
+    T::same(['ok', '', 0, '4.4.0', true], $pick($valid), 'gültige Version: ok');
+    T::same('Core-Update verfügbar: 4.3.1 → 4.4.0.', $valid->message, 'Meldung nennt die Version');
+    T::same(['ok', '', 0, '4.4.0-rc.1', true], $pick($check('4.4.0-rc.1')), 'Vorabversion bleibt gültig');
+    foreach (['V4.4.0', 'v4.4.0'] as $tag) {
+        T::same('Core-Update verfügbar: 4.3.1 → 4.4.0.', $check($tag)->message, $tag . ' (GitHub-Tag) wird ohne Präfix gemeldet');
+    }
+    $evil = $check("4.4.0\e]0;x\x07");
+    T::same(['error', 'update_version_invalid', 1, null, false], $pick($evil), 'Escape in der Version: update_version_invalid, Exit 1');
+    T::check(!str_contains($evil->message, "\e"), 'Meldung ohne Escape');
+    T::same('4.4.0', $check(" 4.4.0\n")->data['latest_version'] ?? null, 'Leerraum am Rand wird entfernt');
+    foreach (['4.4', "4.4.0\nupdate_available: nein", '4.4.0.1'] as $bad) {
+        T::same('update_version_invalid', $check($bad)->code, 'ungültige Version ' . T::export($bad) . ' mit Update: Fehler');
+    }
+    $noUpdate = $check('4.4', false);
+    T::same(['ok', '', 0, null, false], $pick($noUpdate), 'ungültige Version ohne Update: ok, Version leer');
+    T::same(['Die Update-Quelle meldet keine gültige Versionsnummer (x.y.z).'], $noUpdate->warnings, 'ungültige Version ohne Update: Hinweis');
+    T::same('Kein Core-Update verfügbar (installiert 4.3.1).', $check('4.3.1', false)->message, 'gleiche Version: kein Update');
+    T::same(['Kritisches Update: zeitnah installieren (System → Updates).'], $check('4.4.0', true, true)->warnings, 'kritisches Update weiter mit Hinweis');
+    $updateService = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Services/UpdateService.php');
+    T::check(str_contains($updateService, "ltrim(\$release['tag_name'] ?? \$currentVersion, 'vV')"), 'GitHub-Weg: Tags mit großem V (V4.2.0) werden wie v behandelt');
+});
+
 T::run('W2.3: Befehle für Suche, Sitemap, Webhooks, Aufbewahrung und Konten (Art, Budget, Passwort-Eingabe)', static function (): void {
     require_once dirname(__DIR__, 2) . '/CMS/core/WP_Error.php';
     $all = Application::coreCommands();

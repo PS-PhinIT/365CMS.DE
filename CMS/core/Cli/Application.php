@@ -674,7 +674,7 @@ final class Application
         if (!defined('STDIN') || !function_exists('stream_isatty') || !@stream_isatty(STDIN)) {
             return null;
         }
-        fwrite(STDERR, $question);
+        fwrite(STDERR, Output::clean($question));
         $line = fgets(STDIN);
 
         return $line !== false && in_array(strtolower(trim($line)), ['j', 'ja', 'y', 'yes'], true);

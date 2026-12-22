@@ -580,6 +580,41 @@ T::run('W1.4: Redactor entfernt Secrets und Personenbezug', static function (): 
     T::check(!str_contains((string) json_encode(Redactor::redact($deep)), 'tief'), 'Verschachtelung begrenzt');
 });
 
+T::run('Audit 4.3 OPS-02: Redactor und Logger maskieren Zugangsdaten mit denselben Mustern', static function (): void {
+    $pairs = [
+        'db_password=Geheim-1 weiter' => ['db_password=[entfernt] weiter', 'Geheim-1'],
+        'client_secret=Geheim-2 weiter' => ['client_secret=[entfernt] weiter', 'Geheim-2'],
+        'https://api.example.test/x?access_token=Geheim-3&a=1' => ['https://api.example.test/x?access_token=[entfernt]&a=1', 'Geheim-3'],
+        '{"client_secret":"Geheim-4","db_password":"Geheim-5","x":1}' => ['{"client_secret":"[entfernt]","db_password":"[entfernt]","x":1}', 'Geheim-4'],
+        '{\"password\":\"Geheim-6\"}' => ['{\"password\":\"[entfernt]\"}', 'Geheim-6'],
+        'access_token: Geheim-10' => ['access_token: [entfernt]', 'Geheim-10'],
+        'Authorization: Basic dXNlcjpHZWhlaW0tNw==' => ['Authorization: Basic [entfernt]', 'dXNlcjpHZWhlaW0tNw'],
+        'Proxy-Authorization: Basic dXNlcjpHZWhlaW0tNw==' => ['Proxy-Authorization: Basic [entfernt]', 'dXNlcjpHZWhlaW0tNw'],
+        'redis://:Geheim-8@cache.local:6379/0' => ['redis://[entfernt]@cache.local:6379/0', 'Geheim-8'],
+        'redis://:Geheim-8@redis:6379' => ['redis://[entfernt]@redis:6379', 'Geheim-8'],
+        "password='Geheim 13'" => ["password='[entfernt]'", 'Geheim'],
+        'DB_PASSWORD="Geheim 14"' => ['DB_PASSWORD="[entfernt]"', 'Geheim'],
+        'privateKey: Geheim-15' => ['privateKey: [entfernt]', 'Geheim-15'],
+    ];
+    foreach ($pairs as $input => [$expected, $secret]) {
+        T::same($expected, Redactor::redactText($input), 'Redactor: ' . $input);
+        $logged = CMS\Logger::maskCredentialsInText($input);
+        T::check(!str_contains($logged, $secret), 'Logger: ' . $input, $logged);
+    }
+    T::same('redis://***@redis:6379', CMS\Logger::maskCredentialsInText('redis://:Geheim-8@redis:6379'), 'Logger: URL-Zugangsdaten ohne Benutzer, Host bleibt');
+    foreach (['token_endpoint=https://login.microsoftonline.com/x/oauth2/v2.0/token', 'token_count=5 tokenizer=x mail_queue=3', 'Die Authorization ist fehlgeschlagen.', 'Basic-Paket gebucht', 'MariaDB 10.11.6, Lauf 12:30:45, Version 4.3.0', 'https://example.test:8443/pfad'] as $plain) {
+        T::same($plain, Redactor::redactText($plain), 'Redactor unverändert: ' . $plain);
+        T::same($plain, CMS\Logger::maskCredentialsInText($plain), 'Logger unverändert: ' . $plain);
+    }
+    T::same('ssh://git@github.com/x', CMS\Logger::maskCredentialsInText('ssh://git@github.com/x'), 'Logger: URL ohne Passwort bleibt');
+    $once = Redactor::redactText('mysql:host=db;dbname=cms;password=Db-Pass-99');
+    T::same('mysql:host=db;dbname=cms;password=[entfernt]', $once, 'DSN: Passwort entfernt');
+    T::same($once, Redactor::redactText($once), 'Redactor ist idempotent ([entfernt] bleibt)');
+    T::same('Authorization: Basic ***', CMS\Logger::maskCredentialsInText('Authorization: Basic ***'), 'Logger ist idempotent');
+    $audit = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/AuditLogger.php');
+    T::check(str_contains($audit, 'return Logger::maskCredentialsInText($value);'), 'AuditLogger nutzt dieselben Muster');
+});
+
 T::run('W1.4: RunResult – Exitcodes, Ausgabe, Übersetzung alter Rückgaben', static function (): void {
     $exits = [];
     foreach ([RunResult::OK, RunResult::ERROR, RunResult::USAGE, RunResult::BLOCKED, RunResult::DENIED, RunResult::BUSY] as $status) {
