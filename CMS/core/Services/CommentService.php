@@ -391,7 +391,7 @@ class CommentService
             return ['success' => false, 'changed' => false, 'error' => 'Der Autorname darf nicht leer sein.'];
         }
 
-        $cleanContent = trim(PurifierService::getInstance()->purify($content, 'strict'));
+        $cleanContent = $this->purifyContent($content);
         if ($cleanContent === '') {
             return ['success' => false, 'changed' => false, 'error' => 'Der Kommentar darf nicht leer sein.'];
         }
@@ -569,9 +569,15 @@ class CommentService
         return $this->substringUtf8($authorName, 0, self::MAX_AUTHOR_LENGTH);
     }
 
+    /** Profil `strict`; Umbrüche immer als "\n" (HTMLPurifier gibt PHP_EOL aus, der Fallback lässt "\r\n" stehen). */
+    private function purifyContent(string $content): string
+    {
+        return trim(str_replace(["\r\n", "\r"], "\n", PurifierService::getInstance()->purify($content, 'strict')));
+    }
+
     private function sanitizeCommentContent(string $content): string
     {
-        $cleanContent = trim(PurifierService::getInstance()->purify($content, 'strict'));
+        $cleanContent = $this->purifyContent($content);
         if ($cleanContent === '') {
             return '';
         }

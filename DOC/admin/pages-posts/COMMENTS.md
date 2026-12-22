@@ -70,7 +70,7 @@ Alle Aktionen werden mit Ergebnis (verarbeitet/fehlgeschlagen) im Audit-Log prot
 ### Ablauf eines Frontend-Kommentars
 
 1. Das Theme rendert das Formular mit CSRF-Token `comment_<postId>`.
-2. `POST /comments/post` prüft Token, Länge (max. 5000 Zeichen) und Pflichtfelder.
+2. `POST /comments/post` prüft Token, Länge (max. 5000 Zeichen) und Pflichtfelder. Im Kommentartext bleiben Zeilenumbrüche als `\n` erhalten (ein Umbruch zählt als ein Zeichen), übrige Steuerzeichen und HTML-Tags werden entfernt; Name und E-Mail sind einzeilig.
 3. `CommentService::createPendingComment()` normalisiert Name, E-Mail und IP, prüft, ob der Beitrag kommentierbar ist (Status `published` und `allow_comments = 1`) und wendet ein **Flood-Limit** pro E-Mail/IP/Benutzer an.
 4. Angemeldete Mitglieder können „anonym“ kommentieren; angezeigt wird dann „Anonym“.
 5. Der Kommentar wird mit Status `pending` gespeichert, Administratoren erhalten eine Benachrichtigungs-E-Mail mit Link zu `/admin/comments`.
