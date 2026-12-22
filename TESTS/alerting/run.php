@@ -464,6 +464,7 @@ T::run('Admin-Hinweis-Kanal, Registrierung', static function (): void {
     T::same(['plugin_deactivated', 'plugin_deleted'], array_keys(AlertHooks::PLUGIN_LIFECYCLE), 'genau diese Plugin-Ereignisse');
     $manager = (string) file_get_contents(ABSPATH . 'core/PluginManager.php');
     T::check(str_contains($manager, "Hooks::doAction('plugin_deactivated', \$plugin);") && str_contains($manager, "Hooks::doAction('plugin_deleted', \$plugin);"), 'PluginManager löst beide Ereignisse aus');
+    T::check(str_contains($manager, 'AlertHooks::resolvePlugin($pluginSlug, Services\\FeatureHooks\\AlertHooks::PLUGIN_AUTO_DISABLED)'), 'Audit 4.3 ALERT-05: loadPlugins() entwarnt automatisch deaktivierte Plugins');
     T::same('Alarm ausgelöst', WebhookService::events()['alert.raised'] ?? null, 'Webhook-Ereignis alert.raised über cms_webhook_event');
     $checks = (new ReflectionProperty(CMS\Services\AdminNoticeService::class, 'registeredChecks'))->getValue();
     T::check(isset($checks['Alarme']), 'Hinweis-Prüfung „Alarme“ registriert');
@@ -2290,6 +2291,49 @@ T::run('Konsole alerts:list, alerts:test, alerts:ack', static function (): void 
     $none = static fn (): AlertService => $fresh->service;
     foreach ([[new CMS\Cli\Commands\AlertsListCommand($none), ['alerts:list']], [new CMS\Cli\Commands\AlertsTestCommand($none), ['alerts:test']], [new CMS\Cli\Commands\AlertsAckCommand($none), ['alerts:ack', 'disk.low']]] as [$command, $argv]) {
         T::same([3, 'schema_pending'], array_slice($run($command, $argv), 0, 2), $argv[0] . ' vor v28: Exit 3');
+    }
+});
+
+// Als letzter Block: setzt PLUGIN_PATH für den Rest des Prozesses und die Singletons von PluginManager und Datenbank.
+T::run('Plugin-Alarme: automatische Deaktivierung beim Laden entwarnt (Audit 4.3 ALERT-05)', static function (): void {
+    $db = alertDatabase();
+    $db->execute(CMS\SchemaManager::getSchemaQueries('cms_', 'utf8mb4')['audit_log']);
+    $f = new AlertFixture($db);
+    $f->types = new AlertTypes(static fn (): array => [shopAlertType(), shopAlertType(['key' => 'plugin:broken:sync', 'severity' => 'critical'])]);
+    $f->service = $f->service([$f->notice, $f->webhook, $f->mail]);
+    T::same(AlertOutcome::Delivered, $f->service->raise(new Alert('plugin:shop:sync', 'plugin:shop', 'warning', 'Abgleich hängt', '')), 'Alarm des Plugins shop');
+    T::same(AlertOutcome::Delivered, $f->service->raise(new Alert('plugin:broken:sync', 'plugin:broken', 'warning', 'Abgleich hängt', '')), 'kritischer Alarm des Plugins broken');
+    T::same(AlertOutcome::Delivered, $f->raise('cron.stale'), 'Core-Alarm');
+    $db->execute("INSERT INTO cms_settings (option_name, option_value, autoload) VALUES ('active_plugins', ?, 1)", [json_encode(['shop', 'broken'])]);
+
+    // „shop“ ohne Ordner (Startdatei fehlt), „broken“ wirft beim Laden.
+    $dir = sys_get_temp_dir() . '/cms-alert05-' . getmypid() . '/';
+    mkdir($dir . 'broken', 0777, true);
+    file_put_contents($dir . 'broken/broken.php', "<?php\nthrow new RuntimeException('kaputt');\n");
+    defined('PLUGIN_PATH') || define('PLUGIN_PATH', $dir);
+    $previous = [];
+    foreach ([[CMS\Database::class, $db], [AlertService::class, $f->service], [CMS\Services\OptionStore::class, null], [CMS\PluginManager::class, null]] as [$class, $value]) {
+        $property = new ReflectionProperty($class, 'instance');
+        $previous[] = [$property, $property->getValue()];
+        $property->setValue(null, $value);
+    }
+    try {
+        T::same($dir, PLUGIN_PATH, 'Pluginordner der Probe');
+        CMS\PluginManager::instance()->loadPlugins();
+        T::same('[]', (string) $db->get_var("SELECT option_value FROM cms_settings WHERE option_name = 'active_plugins'"), 'beide Plugins automatisch deaktiviert');
+        T::check($f->row('plugin:shop:sync')->resolved_at !== null, 'Startdatei fehlt: Alarm entwarnt');
+        T::check($f->row('plugin:broken:sync')->resolved_at !== null, 'Ladefehler: Alarm entwarnt');
+        T::same(null, $f->row('cron.stale')->resolved_at, 'Core-Alarm bleibt offen');
+        T::same(0, $f->service->resolveSource('plugin:shop'), 'nichts mehr offen');
+        $last = $f->mail->deliveries[count($f->mail->deliveries) - 1];
+        T::same(['resolved:plugin:broken:sync', AlertHooks::PLUGIN_AUTO_DISABLED], [$last->kind . ':' . $last->alert->key, $last->resolvedMessage], 'Entwarnungsmail für den kritischen Alarm mit Grund');
+    } finally {
+        foreach ($previous as [$property, $value]) {
+            $property->setValue(null, $value);
+        }
+        @unlink($dir . 'broken/broken.php');
+        @rmdir($dir . 'broken');
+        @rmdir($dir);
     }
 });
 
