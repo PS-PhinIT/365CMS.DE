@@ -112,7 +112,7 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | `cms_admin_menu` | Action | keine (Menüs mit `add_menu_page()`/`add_submenu_page()` registrieren) |
 | `cms_admin_menu_preferred_parents` | Filter | `$parents` (Menü-Slug ⇒ [Profil ⇒ Gruppen-ID]); **ohne Wirkung** seit „Aktive Plugins“ (nur Kompatibilität), ergänzt `cms_admin_menu_set_preferred_parent()` ([ADMIN-MENU.md](../admin/ADMIN-MENU.md#4-plugin-menüs-im-abschnitt-aktive-plugins)) |
 | `admin_head` / `admin_body_end` | Action | keine (Admin-Layout) |
-| `plugin_activated`, `plugin_deactivated`, `plugin_before_delete`, `plugin_deleted` | Action | `$slug`; seit 4.3.0 entwarnen `plugin_deactivated` und `plugin_deleted` die offenen Alarme der Quelle `plugin:<slug>` |
+| `plugin_activated`, `plugin_deactivated`, `plugin_before_delete`, `plugin_deleted` | Action | `$slug`; seit 4.3.0 entwarnen `plugin_deactivated` und `plugin_deleted` die offenen Alarme der Quelle `plugin:<slug>`. Die automatische Deaktivierung beim Laden (Startdatei fehlt, Ladefehler) feuert `plugin_deactivated` nicht; die Alarme entwarnt der Core dort selbst (seit 4.3.2) |
 | `plugin_installed` | Action | – |
 | `user_registered` | Action | `$userId` |
 | `user_email_verified` | Action | `$userId` (Adresse per Link aus `/cms-verify-email` bestätigt; seit 4.0.0) |
@@ -293,7 +293,7 @@ Vorgesehen, in 4.2.0 nicht ausgelöst (P2): Name, Konstante und Signatur stehen 
 | `cms_alert_resolved` | Action | `string $key`; nachdem ein offener Alarm entwarnt wurde |
 | `cms_alert_types` | Filter | `array $types` (beginnt leer); seit 4.3.0: Alarmtypen der Plugins, je Eintrag `key` (`plugin:<slug>:<typ>`), `label`, optional `description`, `severity`, `thresholds` (bis zu fünf: `label`, `unit`, `default`, `min`, `max`). Einmal je Anfrage gelesen; ungültige Einträge werden verworfen ([PLUGIN-DEVELOPMENT.md](../plugins/PLUGIN-DEVELOPMENT.md)) |
 
-Beide Hooks laufen einzeln abgesichert: ein werfender Callback stoppt die übrigen nicht (Log-Kanal `alerts`). Ein `raise()`, `resolve()` oder `flushSuppressed()` aus diesen Hooks (oder aus einem Kanal) wird verworfen.
+Beide Hooks laufen einzeln abgesichert: ein werfender Callback stoppt die übrigen nicht (Log-Kanal `alerts`). Ein `raise()`, `resolve()` oder `flushSuppressed()` aus diesen Hooks (oder aus einem Kanal) wird verworfen. Die sofortige Webhook-Zustellung eines `critical`-Alarms läuft seit 4.3.2 erst nach dem Alarm und nach `cms_alert_raised`; schaltet sie einen Empfänger ab, löst `cms_webhook_endpoint_disabled` seinen Alarm deshalb aus.
 
 Die Core-Quellen hängen an den Betriebs-Hooks oben (`Alerts\Sources\EventSources`, registriert über `FeatureHooks\AlertHooks`): `cms_cron_run_finished`, `cms_cron_callback_failed`/`cms_cron_hook_finished`, `cms_backup_failed`/`cms_backup_created`, `cms_backup_offsite_failed`/`cms_backup_offsite_uploaded`, `cms_update_core_checked`, `cms_update_install_failed`/`cms_update_installed`, `cms_schema_update_failed`/`cms_schema_updated` und `cms_webhook_endpoint_disabled`/`cms_webhook_endpoint_enabled`/`cms_webhook_endpoint_deleted`. Schlüssel und Schwere je Quelle: [MONITORING.md](../admin/system-settings/MONITORING.md#quellen).
 

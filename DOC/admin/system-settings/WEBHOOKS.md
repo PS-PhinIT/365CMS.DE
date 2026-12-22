@@ -30,7 +30,7 @@ Menü *Einstellungen → Webhooks* (Kacheln) bzw. `/admin/webhooks`:
 | `order.paid`, `order.failed`, `subscription.renewed` | Zahlung bestätigt, fehlgeschlagen, Abo verlängert (Bereich 5a) | `order_id`, `provider` bzw. `subscription_id`, `order_id`, `period_end` |
 | `alert.raised` | Alarm zugestellt (seit 4.3.0, ab `alerts.webhook_min_severity`; nicht für Alarme der Quelle `webhook`) | `alert` (`key`, `source`, `severity`, `title`, `message`, `first_raised_at`, `occurrences`, `suppressed_since_last`, `context`), `site` (`url`, `cms_version`); Texte und Kontext redigiert |
 
-`alert.raised` meldet die Alarmierung ([MONITORING.md](MONITORING.md#alarmierung-seit-430)); ein `critical`-Alarm im Cron oder auf der Konsole wird sofort zugestellt, sonst im nächsten Cron-Lauf. Ein Test-Ereignis `webhook.test` sendet der Knopf „Test senden“.
+`alert.raised` meldet die Alarmierung ([MONITORING.md](MONITORING.md#alarmierung-seit-430)); ein `critical`-Alarm im Cron oder auf der Konsole wird direkt nach dem Alarm zugestellt, sonst im nächsten Cron-Lauf. Ein Test-Ereignis `webhook.test` sendet der Knopf „Test senden“.
 
 Weitere Ereignisse liefern Plugins über den Filter `cms_webhook_event` (`['bereich.aktion' => 'Bezeichnung']`) und lösen sie mit `WebhookService::getInstance()->dispatch('bereich.aktion', [...])` aus.
 
@@ -41,7 +41,7 @@ Weitere Ereignisse liefern Plugins über den Filter `cms_webhook_event` (`['bere
 Empfänger prüfen: `hex(HMAC-SHA256(geheimnis, timestamp + "." + body)) == signatur` (zeitkonstant vergleichen) und den Zeitstempel auf höchstens 5 Minuten Abweichung. Die `X-365CMS-Delivery`-ID eignet sich zum Erkennen von Wiederholungen.
 
 - **2xx** = zugestellt. Sonst bis zu 5 Wiederholungen nach 1, 5, 30, 120 und 720 Minuten, danach „aufgegeben“.
-- **410 Gone** deaktiviert den Empfänger sofort; **20 Fehlschläge in Folge** ebenfalls (Hook `cms_webhook_endpoint_disabled`). Seit 4.3.0 folgt der Alarm `webhook.endpoint_disabled:<id>` (warning, als Admin-Hinweis und Mail, nie per Webhook); Wiedereinschalten oder Löschen des Empfängers entwarnt ihn.
+- **410 Gone** deaktiviert den Empfänger sofort; **20 Fehlschläge in Folge** ebenfalls (Hook `cms_webhook_endpoint_disabled`). Seit 4.3.0 folgt der Alarm `webhook.endpoint_disabled:<id>` (warning, als Admin-Hinweis und Mail, nie per Webhook); Wiedereinschalten oder Löschen des Empfängers entwarnt ihn. Seit 4.3.2 folgt er auch, wenn die sofortige Zustellung eines `critical`-Alarms den Empfänger abschaltet; bis 4.3.1 ging er in diesem Fall verloren.
 - Zugestellt wird nur im Cron (`cms_cron_mail_queue` minütlich, sonst `cms_cron_hourly`), nie während einer Seitenanfrage. Seit 4.2.12 übernimmt ein Lauf die Zustellung vor dem Senden; „Test senden“ und ein gleichzeitiger Cron-Lauf senden dasselbe Ereignis nicht doppelt.
 - **Konsole (seit 4.3.0):** `php CMS/cli.php webhooks:deliver [--max-seconds=<s>]` sendet fällige Zustellungen wie der Cron, bis nichts mehr fällig ist; fehlgeschlagene und aufgegebene Zustellungen erscheinen als Warnung ([../../core/CLI.md](../../core/CLI.md#suche-sitemap-und-webhooks)).
 

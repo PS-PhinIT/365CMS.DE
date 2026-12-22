@@ -153,6 +153,11 @@ class PluginManager
         if (!empty($disabledPlugins)) {
             $this->activePlugins = array_values(array_diff($this->activePlugins, $disabledPlugins));
             $this->saveActivePlugins();
+            // Audit 4.3 ALERT-05: Ein automatisch deaktiviertes Plugin meldet nichts mehr; seine offenen Alarme entwarnen.
+            // Direkt statt über `plugin_deactivated`: AlertHooks hängt sich erst nach dem Laden der Plugins an (Bootstrap).
+            foreach ($disabledPlugins as $pluginSlug) {
+                Services\FeatureHooks\AlertHooks::resolvePlugin($pluginSlug, Services\FeatureHooks\AlertHooks::PLUGIN_AUTO_DISABLED);
+            }
         }
 
         Hooks::doAction('plugins_loaded');

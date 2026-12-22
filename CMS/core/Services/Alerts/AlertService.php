@@ -18,7 +18,8 @@ if (!defined('ABSPATH')) {
  * Cooldowns, globales Mail-Budget, Kanäle in fester Reihenfolge und Hooks für Plugins.
  *
  * Ablauf von `raise()`:
- * 1. Prüfen und normalisieren (Schlüssel, Quelle, Schwere, Längen); Titel, Text und Kontext durch den `Redactor`.
+ * 1. Prüfen und normalisieren (Schlüssel, Quelle, Schwere, Längen); Titel, Text und Kontext durch den `Redactor`,
+ *    danach auf 150 bzw. 2 000 Zeichen gekürzt (Audit 4.3 ALERT-02).
  * 2. `alert_state` schreiben: neue Zeile oder neue Phase (war entwarnt) oder Wiederholung der offenen Phase
  *    (`occurrences + 1`, Schwere steigt nur).
  * 3. Zustellen, wenn die Schwere gestiegen ist, eine neue Phase mit `error`/`critical` beginnt oder die letzte
@@ -26,7 +27,10 @@ if (!defined('ABSPATH')) {
  *    Zustellung wird nur gezählt (Flatterschutz; so gilt auch der aus 4.2 übernommene Cooldown der Sicherheitsmails).
  *    Gleichzeitige Läufe entscheiden über ein bedingtes `UPDATE`: nur der Lauf, der die Zeile ändert, stellt zu.
  * 4. Kanäle in der Reihenfolge der Liste (Admin-Hinweis, Webhook, Mail); Mails zählen gegen
- *    `alerts.max_mails_per_hour`. Fehler eines Kanals stoppen die anderen nicht.
+ *    `alerts.max_mails_per_hour`, ein Viertel davon (abgerundet) bleibt `critical`-Alarmen vorbehalten; über dem Budget
+ *    verworfene Mails werden nicht nachgeholt (Audit 4.3 ALERT-06). Fehler eines Kanals stoppen die anderen nicht.
+ *    Arbeit eines Kanals, die selbst Alarme auslösen kann (sofortige Webhook-Zustellung), läuft über
+ *    `afterDispatch()` erst nach dem geschützten Abschnitt (Audit 4.3 ALERT-03).
  * 5. `last_channels` setzen, Hook `cms_alert_raised` (`Alert`, `AlertOutcome`), Audit `alerts.raised`.
  *
  * `raise()` wirft nie: ungültige Alarme, verschachtelte Aufrufe (ein Hook ruft `raise()`) und interne Fehler enden
@@ -52,6 +56,10 @@ final class AlertService
     public const MAIL_CHANNEL = 'mail';
     public const MAIL_BUDGET_OPTION = 'alerts.mail_budget';
     public const MAIL_DROPPED_OPTION = 'alerts.mail_budget_dropped';
+    /** Audit 4.3 ALERT-08: Obergrenze von `alert_state`; ab hier nimmt `raise()` keine neuen Schlüssel der Quelle `plugin:*` an. */
+    public const MAX_STATE_ROWS = 1000;
+    /** Stundenzähler „Stunde|1“: Audit `alerts.state_full` höchstens einmal je Stunde (UTC). */
+    public const STATE_FULL_OPTION = 'alerts.state_full';
     public const HOOK_RAISED = 'cms_alert_raised';
     public const HOOK_RESOLVED = 'cms_alert_resolved';
     public const ADMIN_NOTICE_CHANNEL = 'admin_notice';
@@ -73,8 +81,16 @@ final class AlertService
 
     private static ?self $instance = null;
 
-    /** Tiefe laufender `raise()`/`resolve()`-Aufrufe über alle Instanzen (Rekursionsschutz für Hooks und Kanäle). */
+    /** Tiefe laufender `raise()`/`resolve()`/`flushSuppressed()`-Aufrufe über alle Instanzen (Rekursionsschutz für Hooks und Kanäle). */
     private static int $depth = 0;
+
+    /**
+     * Audit 4.3 ALERT-03: Aufgaben der Kanäle, die erst laufen, wenn kein `raise()`/`resolve()`/`flushSuppressed()` mehr
+     * läuft (Name → Aufgabe; gleicher Name nur einmal je äußerem Aufruf).
+     *
+     * @var array<string, \Closure(): void>
+     */
+    private static array $afterDispatch = [];
 
     private readonly string $table;
     private readonly \Closure $clock;
@@ -210,7 +226,55 @@ final class AlertService
 
             return AlertOutcome::Rejected;
         } finally {
-            self::$depth--;
+            self::leave();
+        }
+    }
+
+    /**
+     * Führt eine Aufgabe aus, sobald kein `raise()`/`resolve()`/`flushSuppressed()` mehr läuft (sofort, wenn keiner
+     * läuft). Gedacht für Kanäle, deren Arbeit selbst Alarme auslösen kann (sofortige Webhook-Zustellung, Audit 4.3
+     * ALERT-03); eine Aufgabe gleichen Namens läuft je äußerem Aufruf nur einmal, die erste gewinnt. Wirft nie, Fehler
+     * gehen in den Log-Kanal `alerts`.
+     *
+     * @internal nur für die Kanäle des Cores
+     * @param \Closure(): void $task
+     */
+    public static function afterDispatch(string $name, \Closure $task): void
+    {
+        if (self::$depth > 0) {
+            self::$afterDispatch[$name] ??= $task;
+
+            return;
+        }
+        self::runAfterDispatch($name, $task);
+    }
+
+    /** Verlässt den geschützten Abschnitt; der äußerste Aufruf arbeitet danach die Aufgaben aus {@see afterDispatch()} ab. */
+    private static function leave(): void
+    {
+        self::$depth--;
+        if (self::$depth > 0) {
+            return;
+        }
+        while (self::$afterDispatch !== []) {
+            $name = (string) array_key_first(self::$afterDispatch);
+            $task = self::$afterDispatch[$name];
+            // Vor dem Aufruf entfernen: löst die Aufgabe selbst einen Alarm aus, plant dessen Kanal neu ein.
+            unset(self::$afterDispatch[$name]);
+            self::runAfterDispatch($name, $task);
+        }
+    }
+
+    private static function runAfterDispatch(string $name, \Closure $task): void
+    {
+        try {
+            $task();
+        } catch (\Throwable $e) {
+            try {
+                Logger::instance()->withChannel('alerts')->log('error', 'Nachgelagerte Aufgabe {task} ist gescheitert ({exception}).', ['task' => $name, 'exception' => $e::class]);
+            } catch (\Throwable) {
+                // Protokollierung darf die Quelle nie zum Absturz bringen.
+            }
         }
     }
 
@@ -243,7 +307,7 @@ final class AlertService
         } catch (\Throwable $e) {
             $this->log('error', 'Entwarnung fehlgeschlagen ({exception}).', ['exception' => $e::class, 'key' => self::safeKey($key)]);
         } finally {
-            self::$depth--;
+            self::leave();
         }
     }
 
@@ -315,7 +379,7 @@ final class AlertService
         } catch (\Throwable $e) {
             $this->log('error', 'Zusammenfassungen fehlgeschlagen ({exception}).', ['exception' => $e::class]);
         } finally {
-            self::$depth--;
+            self::leave();
         }
 
         return $delivered;
@@ -490,12 +554,14 @@ final class AlertService
             return 'message_too_long';
         }
 
+        // Audit 4.3 ALERT-02: Der Redactor kann verlängern (`[entfernt]` ist länger als z. B. „::1“); erst redigieren,
+        // dann kürzen, sonst scheitert das UPDATE von `title VARCHAR(150)` unter striktem sql_mode.
         return new Alert(
             $alert->key,
             $alert->source,
             $severity,
-            Redactor::redactText($title),
-            Redactor::redactText($message),
+            mb_substr(Redactor::redactText($title), 0, self::MAX_TITLE_LENGTH),
+            mb_substr(Redactor::redactText($message), 0, self::MAX_MESSAGE_LENGTH),
             self::normalizeContext($alert->context)
         );
     }
@@ -511,6 +577,11 @@ final class AlertService
         $suppressedSinceLast = 0;
 
         $before = $this->row($alert->key);
+        // Audit 4.3 ALERT-08: Ein Plugin mit Schlüsselzusatz je Objekt soll die Tabelle nicht unbegrenzt füllen.
+        // Vorhandene Schlüssel und Core-Alarme laufen weiter.
+        if ($before === null && str_starts_with($alert->source, 'plugin:') && $this->stateFull($alert)) {
+            return AlertOutcome::Rejected;
+        }
         if ($before === null) {
             $inserted = $this->db->execute(
                 "INSERT IGNORE INTO {$this->table} (alert_key, source, severity, title, message, context_json,
@@ -605,8 +676,8 @@ final class AlertService
                 if (!$channel->wants($delivery, $this->settings)) {
                     continue;
                 }
-                if ($name === self::MAIL_CHANNEL && !$this->consumeMailBudget()) {
-                    $this->log('warning', 'Alarm-Mail über dem Stundenbudget unterdrückt.', ['key' => $delivery->alert->key]);
+                if ($name === self::MAIL_CHANNEL && !$this->consumeMailBudget($delivery)) {
+                    $this->log('warning', 'Alarm-Mail über dem Stundenbudget unterdrückt.', ['key' => $delivery->alert->key, 'severity' => $delivery->alert->severity]);
                     continue;
                 }
                 if ($channel->deliver($delivery, $this->settings)) {
@@ -658,11 +729,17 @@ final class AlertService
 
     /**
      * Verbraucht eine Mail aus dem Budget der laufenden Stunde (UTC); über dem Budget zählt `alerts.mail_budget_dropped`.
+     * Audit 4.3 ALERT-06: Die Reserve ({@see AlertSettings::criticalMailReserve()}) nutzen nur Alarme mit `critical`;
+     * alle anderen Mails und Entwarnungen enden beim Budget minus Reserve. Verworfene Mails werden nicht nachgeholt.
      */
-    private function consumeMailBudget(): bool
+    private function consumeMailBudget(AlertDelivery $delivery): bool
     {
         $hour = gmdate('Y-m-d H', ($this->clock)());
-        if ($this->bumpHourCounter(self::MAIL_BUDGET_OPTION, $hour, $this->settings->maxMailsPerHour())) {
+        $limit = $this->settings->maxMailsPerHour();
+        if ($delivery->isResolved() || $delivery->alert->severity !== 'critical') {
+            $limit -= $this->settings->criticalMailReserve();
+        }
+        if ($this->bumpHourCounter(self::MAIL_BUDGET_OPTION, $hour, $limit)) {
             return true;
         }
         $this->bumpHourCounter(self::MAIL_DROPPED_OPTION, $hour, null);
@@ -687,6 +764,29 @@ final class AlertService
         );
 
         return $statement->rowCount() === 1;
+    }
+
+    /**
+     * Audit 4.3 ALERT-08: true, wenn `alert_state` die Obergrenze erreicht hat (gezählt werden alle Zeilen, auch
+     * entwarnte); meldet das im Log (jedes Mal) und im Audit (einmal je Stunde).
+     */
+    private function stateFull(Alert $alert): bool
+    {
+        $rows = (int) $this->db->get_var("SELECT COUNT(*) FROM {$this->table}");
+        if ($rows < self::MAX_STATE_ROWS) {
+            return false;
+        }
+        $this->log('warning', 'Alarm abgelehnt: {reason}', ['reason' => 'state_full', 'key' => $alert->key, 'rows' => $rows, 'limit' => self::MAX_STATE_ROWS]);
+        if ($this->bumpHourCounter(self::STATE_FULL_OPTION, gmdate('Y-m-d H', ($this->clock)()), 1)) {
+            $this->audit(
+                'alerts.state_full',
+                'Alarmtabelle voll: neuer Plugin-Alarm verworfen (' . $alert->key . ')',
+                ['alert_key' => $alert->key, 'alert_source' => $alert->source, 'rows' => $rows, 'limit' => self::MAX_STATE_ROWS],
+                'warning'
+            );
+        }
+
+        return true;
     }
 
     private function cooldownThreshold(Alert $alert): string

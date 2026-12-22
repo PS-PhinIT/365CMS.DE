@@ -29,6 +29,11 @@ final class AlertHooks
 {
     /** Hinweis-Prüfung, die bei Admin-Aufrufen `cron.stale` prüft (W3.4); liefert selbst nie einen Hinweis. */
     public const CRON_STALE_CHECK_NAME = 'Alarme: Cron-Ausfall';
+    /**
+     * Entwarnungstext, wenn `PluginManager::loadPlugins()` ein Plugin selbst deaktiviert (Startdatei fehlt, Ladefehler;
+     * Audit 4.3 ALERT-05).
+     */
+    public const PLUGIN_AUTO_DISABLED = 'Plugin automatisch deaktiviert; offene Alarme des Plugins entwarnt.';
     /** Plugin-Ereignis → Entwarnungstext (W3.7). */
     public const PLUGIN_LIFECYCLE = [
         'plugin_deactivated' => 'Plugin deaktiviert; offene Alarme des Plugins entwarnt.',
