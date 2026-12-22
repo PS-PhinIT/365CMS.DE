@@ -6,7 +6,8 @@
  * Geprüft wird: Schritte enden am Zeitbudget (Testuhr), mindestens ein Eintrag je Schritt, Position und Zähler stehen nach
  * jedem Eintrag im selben Import-Log, Zähler und Meta-Bericht über alle Schritte stimmen mit einem Lauf in einem Stück überein,
  * ein abgeschlossener Import liefert sein Ergebnis erneut, ein zweiter Schritt desselben Imports ist belegt (`busy`),
- * eine geänderte Datei bricht ab, ein abgebrochener Schritt setzt an der gespeicherten Position fort, und ein zweiter
+ * eine geänderte Datei bricht ab, ein abgebrochener Schritt setzt an der gespeicherten Position fort (auch ohne „Duplikate
+ * überspringen“ ohne Dublette, Audit 4.3 REST-06), und ein zweiter
  * Import derselben Datei überspringt alles. Die Abnahme mit 5.600 Einträgen (`CMS_TEST_IMPORT_ITEMS`, Standard 5600)
  * misst Lesen und Schritte: kein Schritt über dem Budget (Standard 20 s) plus einem Eintrag.
  *
@@ -239,6 +240,58 @@ T::run('Schritte: belegt, unbekannt, geänderte Datei, Fortsetzen nach Abbruch',
     // Der Eintrag des abgebrochenen Schritts war schon angelegt, sein Zählerstand aber nicht gespeichert: beim Wiederholen
     // erkennt die Zuordnung ihn als vorhanden.
     T::check($r['imported'] === 11 && $r['skipped'] === 1 && $r['errors'] === 0, 'Zähler: 11 importiert, 1 beim Wiederholen übersprungen (' . $r['imported'] . '/' . $r['skipped'] . '/' . $r['errors'] . ')');
+});
+
+T::run('Audit 4.3 REST-06: Fortsetzen nach Abbruch ohne „Duplikate überspringen“ legt keine Dublette an', static function () use ($dbReady): void {
+    if (!$dbReady) {
+        return;
+    }
+    $opts = ['download_images' => false, 'skip_duplicates' => false];
+    // Abbruch nach dem angelegten Eintrag, aber vor dem Speichern der Position; danach mit neuer Instanz bis zum Ende.
+    $abortAndResume = static function (MariaDbTestDatabase $db, string $file, string $xml) use ($opts): array {
+        [$path, $parsed] = importerFile($file, $xml);
+        $service = new CMS_Importer_Service();
+        $service->set_clock((new StepClock(1.0))(...));
+        $logId = (int) $service->start($parsed, $path, $file, 0, $opts)['log_id'];
+        $service->step($parsed, $logId, 3.0);
+        $before = (int) importerLogRow($db, $logId)['position'];
+        $db->failOn = ['/UPDATE cms_import_log\s+SET position/'];
+        $thrown = false;
+        $fresh = new CMS_Importer_Service();
+        $fresh->set_clock((new StepClock(1.0))(...));
+        try {
+            $fresh->step($parsed, $logId, 3.0);
+        } catch (\Throwable) {
+            $thrown = true;
+        }
+        $db->failOn = [];
+        T::check($thrown, $file . ': Schritt bricht beim Speichern des Zustands ab');
+        T::same($before, (int) importerLogRow($db, $logId)['position'], $file . ': Position bleibt beim letzten gespeicherten Stand');
+        $resume = new CMS_Importer_Service();
+        $resume->set_clock((new StepClock(1.0))(...));
+        $guard = 0;
+        do {
+            $r = $resume->step($parsed, $logId, 3.0);
+        } while (empty($r['done']) && empty($r['error']) && ++$guard < 5000);
+        T::check(!empty($r['done']), $file . ': Import schließt ab (' . ($r['error'] ?? '') . ')');
+
+        return $r;
+    };
+
+    $db = importerDb();
+    $r = $abortAndResume($db, 'ohne-dubletten.xml', importerWxr(12));
+    T::same(12, (int) $db->get_var('SELECT COUNT(*) FROM cms_posts'), 'Beiträge: jeder genau einmal');
+    T::same(0, (int) $db->get_var("SELECT COUNT(*) FROM cms_posts WHERE slug REGEXP '-[0-9]+-[0-9]+$'"), 'Beiträge: kein Slug mit Zählerzusatz (post-4-2)');
+    T::same(0, (int) $db->get_var("SELECT COUNT(*) FROM cms_posts p WHERE NOT EXISTS (SELECT 1 FROM cms_import_items i WHERE i.target_type = 'post' AND i.target_id = p.id AND i.target_created = 1)"), 'Beiträge: jeder mit Zuordnung (Aufräumen findet alle)');
+    T::check($r['imported'] === 11 && $r['skipped'] === 1 && $r['errors'] === 0, 'Beiträge: 11 importiert, 1 beim Wiederholen übersprungen (' . $r['imported'] . '/' . $r['skipped'] . '/' . $r['errors'] . ')');
+    T::same(1, (int) ($r['skip_reasons']['Bereits in diesem Import angelegt'] ?? 0), 'Beiträge: Grund „Bereits in diesem Import angelegt“');
+    T::same(4, (int) $db->get_var('SELECT COUNT(*) FROM cms_comments'), 'Kommentare: je Beitrag mit Kommentar genau einer');
+
+    $db = importerDb();
+    $r = $abortAndResume($db, 'ohne-dubletten-seiten.xml', importerWxr(0, 6));
+    T::same(6, (int) $db->get_var('SELECT COUNT(*) FROM cms_pages'), 'Seiten: jede genau einmal');
+    T::same(0, (int) $db->get_var("SELECT COUNT(*) FROM cms_pages WHERE slug REGEXP '-[0-9]+-[0-9]+$'"), 'Seiten: kein Slug mit Zählerzusatz');
+    T::check($r['imported'] === 5 && $r['skipped'] === 1 && $r['errors'] === 0, 'Seiten: 5 importiert, 1 beim Wiederholen übersprungen (' . $r['imported'] . '/' . $r['skipped'] . '/' . $r['errors'] . ')');
 });
 
 T::run('Oberfläche: importer.js sendet weiter, wartet bei busy, wiederholt Fehler (Browser)', static function (): void {

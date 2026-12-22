@@ -5,7 +5,7 @@
 
 ## English (summary)
 
-Installed plugins are managed at `/admin/plugins` (`CMS/admin/plugins.php` → `CMS/admin/modules/plugins/PluginsModule.php` → `CMS/admin/views/plugins/list.php`, runtime `CMS\PluginManager`). Plugins live in `CMS/plugins/<slug>/<slug>.php`; their metadata comes from the file header (`Plugin Name`, `Description`, `Version`, `Author`, `Requires`, `Requires Plugins`, `Requires CMS`) and an optional `update.json`. Active slugs are stored in `cms_settings.option_name = 'active_plugins'`. Actions: `activate`, `deactivate`, `delete`. The shipped plugin `cms-importer` (3.2.0) is protected against deletion and upload overwrite. Since 3.2.0 (365CMS 4.3.0) its WXR import runs in time-limited steps (default 20 s, filter `cms_importer_step_seconds`) with progress stored in `import_log`; the admin UI sends the next step automatically and the import log offers "Fortsetzen" for interrupted imports.
+Installed plugins are managed at `/admin/plugins` (`CMS/admin/plugins.php` → `CMS/admin/modules/plugins/PluginsModule.php` → `CMS/admin/views/plugins/list.php`, runtime `CMS\PluginManager`). Plugins live in `CMS/plugins/<slug>/<slug>.php`; their metadata comes from the file header (`Plugin Name`, `Description`, `Version`, `Author`, `Requires`, `Requires Plugins`, `Requires CMS`) and an optional `update.json`. Active slugs are stored in `cms_settings.option_name = 'active_plugins'`. Actions: `activate`, `deactivate`, `delete`. The shipped plugin `cms-importer` (3.2.1) is protected against deletion and upload overwrite. Since 3.2.0 (365CMS 4.3.0) its WXR import runs in time-limited steps (default 20 s, filter `cms_importer_step_seconds`) with progress stored in `import_log`; the admin UI sends the next step automatically and the import log offers "Fortsetzen" for interrupted imports.
 
 Plugin admin pages live at `/admin/plugins/<plugin>/<page>`. They appear in the collapsed sidebar section **"Aktive Plugins"** (active plugins) at the end of the sidebar, in every profile ([ADMIN-MENU.md](../ADMIN-MENU.md#4-plugin-menüs-im-abschnitt-aktive-plugins)). Only a custom layout can place them elsewhere.
 
@@ -62,7 +62,7 @@ Die Site-Liste kommt aus `CMS\Services\AdminSiteContextService` (Option `admin_s
 
 | Slug | Name | Version | Zweck |
 |---|---|---|---|
-| `cms-importer` | CMS WordPress Importer | 3.2.0 | Import von WordPress-WXR (Beiträge, Seiten, Kommentare, Tabellen, SEO-Metadaten, Bilder) und Rank-Math-Settings-JSON (SEO-Defaults, Weiterleitungen); unbekannte Meta-Felder als Markdown-Bericht |
+| `cms-importer` | CMS WordPress Importer | 3.2.1 | Import von WordPress-WXR (Beiträge, Seiten, Kommentare, Tabellen, SEO-Metadaten, Bilder) und Rank-Math-Settings-JSON (SEO-Defaults, Weiterleitungen); unbekannte Meta-Felder als Markdown-Bericht |
 
 #### WordPress-Import in Schritten (seit 3.2.0, 365CMS 4.3.0)
 
@@ -76,11 +76,11 @@ Antwort unter dem Timeout eines Proxys (nginx: 60 s).
 | Stand | nach jedem Eintrag in `import_log` (`position`, `items`, Zähler, `state_json`); die Datei wird je Schritt neu gelesen und muss im Import-Ordner bleiben |
 | Oberfläche | „Importiere… X von Y Einträgen“; der nächste Schritt (`cms_action=cms_importer_import_step`) startet automatisch. Läuft noch ein Schritt desselben Imports (Doppelklick, zweiter Tab), wartet sie; Server- und Netzfehler wiederholt sie dreimal im Abstand von 3 s |
 | Ohne JavaScript | Knopf „Import fortsetzen (X von Y)“ unter der Meldung |
-| Unterbrochen | *Import-Protokoll*: „Bei X von Y“ und Knopf „Fortsetzen“. Der Eintrag, in dem abgebrochen wurde, wird wiederholt und als vorhanden übersprungen |
+| Unterbrochen | *Import-Protokoll*: „Bei X von Y“ und Knopf „Fortsetzen“. Der Eintrag, in dem abgebrochen wurde, wird wiederholt und als vorhanden übersprungen. Seit 3.2.1 (365CMS 4.3.2) auch ohne „Duplikate überspringen“: Erkannt wird er über die Zuordnung, die dieser Import angelegt hat (Grund „Bereits in diesem Import angelegt“). Restlücke: Bricht der Prozess genau zwischen dem Anlegen des Inhalts und dem Speichern seiner Zuordnung ab (Fatal Error, Zeitlimit), legt das Fortsetzen ohne „Duplikate überspringen“ weiterhin eine Kopie an; mit der Option entsteht keine Kopie, der Inhalt gilt dann aber als „Slug bereits vorhanden“ und wird vom Aufräumen nicht entfernt |
 | Geänderte Datei | Hat die Datei seit dem Start eine andere Zahl von Einträgen, bricht der Schritt mit Fehler ab |
 | Bilder | Downloads laufen im Schritt; nach dem doppelten Zeitbudget bleiben weitere Bilder des laufenden Eintrags extern verlinkt (zusätzlich zum Budget `cms_importer_image_budget_seconds`) |
 | Bericht | Unbekannte Meta-Felder werden je Schritt in `import_meta` gesammelt; der Bericht entsteht nach dem letzten Schritt |
-| Zweiter Import | Derselben Datei: alle vorhandenen Einträge werden übersprungen |
+| Zweiter Import | Derselben Datei mit „Duplikate überspringen“ (Standard): alle vorhandenen Einträge werden übersprungen; ohne die Option entstehen bewusst Kopien |
 
 Gemessen (Testsuite `importer-steps`, Abnahme hinter nginx): 5.600 Einträge (8,4 MB) in zwei Anfragen, die
 längste 20,3 s, kein 504; der zweite Import überspringt alle 5.600 in einer Anfrage (6,7 s). Gegenprobe mit nginx 10 s:

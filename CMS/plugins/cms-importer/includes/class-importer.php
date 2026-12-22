@@ -632,6 +632,22 @@ class CMS_Importer_Service
             return;
         }
 
+        // Audit 4.3 REST-06: Auch ohne „Duplikate überspringen“ nicht doppelt anlegen, was dieser Import schon angelegt hat
+        // (Abbruch nach dem Eintrag, aber vor dem Speichern der Position).
+        if (!$this->options['skip_duplicates']) {
+            $createdInThisImport = $this->find_mapping_created_in_this_import($db, $p, $sourceType, (int) ($item['wp_id'] ?? 0), $sourceReference, 'post');
+            if ($createdInThisImport !== null) {
+                if ($locale !== 'de') {
+                    $this->import_into_localized_post($db, $p, $item, $sourceType, $sourceReference, $createdInThisImport, $base_slug, $locale, $isCustomType);
+                    return;
+                }
+
+                $this->import_comments_for_post($db, $p, $item, $createdInThisImport['target_id'], $createdInThisImport['target_slug'], (string) ($item['date'] ?? ''));
+                $this->skip_item('Bereits in diesem Import angelegt');
+                return;
+            }
+        }
+
         if ($this->options['skip_duplicates']) {
             $existingPostId = (int) ($db->get_var(
                 "SELECT id FROM {$p}posts WHERE slug = ? ORDER BY id ASC LIMIT 1",
@@ -780,6 +796,21 @@ class CMS_Importer_Service
             $this->skip_item_comments($item);
             $this->skip_item('Bereits per Import-Mapping vorhanden');
             return;
+        }
+
+        // Audit 4.3 REST-06: wie bei Beiträgen, keine Dublette nach Abbruch ohne „Duplikate überspringen“.
+        if (!$this->options['skip_duplicates']) {
+            $createdInThisImport = $this->find_mapping_created_in_this_import($db, $p, 'page', (int) ($item['wp_id'] ?? 0), $sourceReference, 'page');
+            if ($createdInThisImport !== null) {
+                if ($locale !== 'de') {
+                    $this->import_into_localized_page($db, $p, $item, $sourceReference, $createdInThisImport, $base_slug, $locale);
+                    return;
+                }
+
+                $this->skip_item_comments($item);
+                $this->skip_item('Bereits in diesem Import angelegt');
+                return;
+            }
         }
 
         if ($this->options['skip_duplicates']) {
@@ -991,6 +1022,16 @@ class CMS_Importer_Service
                     $this->table_reference_map[$legacyTableId] = $existingByMapping['target_id'];
                 }
                 $this->skip_item('Bereits per Import-Mapping vorhanden');
+                return;
+            }
+        } else {
+            // Audit 4.3 REST-06: wie bei Beiträgen, keine Dublette nach Abbruch ohne „Duplikate überspringen“.
+            $createdInThisImport = $this->find_mapping_created_in_this_import($db, $p, 'tablepress_table', (int) ($item['wp_id'] ?? 0), $legacyTableId !== '' ? $legacyTableId : null, 'site_table');
+            if ($createdInThisImport !== null) {
+                if ($legacyTableId !== '') {
+                    $this->table_reference_map[$legacyTableId] = $createdInThisImport['target_id'];
+                }
+                $this->skip_item('Bereits in diesem Import angelegt');
                 return;
             }
         }
@@ -2210,6 +2251,38 @@ class CMS_Importer_Service
              ORDER BY id DESC",
             [$sourceType, $sourceReference, $targetType]
         ), $targetType, $cleanupStale);
+    }
+
+    /**
+     * Zuordnung, die dieser Import (log_id) selbst angelegt hat (Audit 4.3 REST-06). Nach einem Abbruch zwischen Eintrag und
+     * gespeicherter Position steht sie schon, Position und Zähler aber nicht. Ein gelöschtes Ziel zählt als nicht vorhanden;
+     * veraltete Zeilen werden hier nicht aufgeräumt.
+     *
+     * @return array{target_id:int,target_slug:string}|null null = in diesem Import noch nicht angelegt
+     */
+    private function find_mapping_created_in_this_import(\CMS\Database $db, string $p, string $sourceType, int $sourceWpId, ?string $sourceReference, string $targetType): ?array
+    {
+        if ($this->log_id <= 0) {
+            return null;
+        }
+
+        if ($sourceWpId > 0) {
+            $filter = 'source_wp_id = ?';
+            $value = $sourceWpId;
+        } elseif ($sourceReference !== null && $sourceReference !== '') {
+            $filter = 'source_reference = ?';
+            $value = $sourceReference;
+        } else {
+            return null;
+        }
+
+        return $this->resolve_existing_mapping_rows($db, $p, $db->get_results(
+            "SELECT id, target_id, target_slug
+             FROM {$p}import_items
+             WHERE log_id = ? AND target_created = 1 AND source_type = ? AND target_type = ? AND {$filter}
+             ORDER BY id DESC",
+            [$this->log_id, $sourceType, $targetType, $value]
+        ), $targetType, false);
     }
 
     /**
