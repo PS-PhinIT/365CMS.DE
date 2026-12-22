@@ -976,6 +976,81 @@ T::run('W2.3: Befehle für Suche, Sitemap, Webhooks, Aufbewahrung und Konten (Ar
     T::check(!str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Auth.php'), "'mfa_verify'"), 'Auth.php setzt den MFA-Zähler weiter nicht zurück (LoginLockoutService getrennt)');
 });
 
+T::run('Audit 4.3 CLI-11: Passworteingabe im Terminal (Echo, Strg+C, Zustand des Terminals)', static function () use ($cliRoot): void {
+    // Terminal angenommen, aber auf dem Stream lässt sich kein Echo abschalten: nichts lesen.
+    $memory = fopen('php://memory', 'w+');
+    fwrite($memory, "geheim\ngeheim\n");
+    rewind($memory);
+    $file = tmpfile();
+    fwrite($file, "geheim\ngeheim\n");
+    rewind($file);
+    foreach (['php://memory' => $memory, 'tmpfile' => $file] as $label => $handle) {
+        $code = '';
+        try {
+            CMS\Cli\SecretInput::read(true, $handle);
+        } catch (UsageException $e) {
+            $code = $e->errorCode;
+        }
+        T::same(['echo_unavailable', 0], [$code, ftell($handle)], 'Terminal ohne abschaltbares Echo (' . $label . '): echo_unavailable, nichts gelesen');
+    }
+
+    // Echter Terminalpfad über ein pty.
+    $probe = @proc_open([PHP_BINARY, '-r', 'exit(0);'], [0 => ['pty'], 1 => ['pty'], 2 => ['pty']], $probePipes);
+    if (PHP_OS_FAMILY === 'Windows' || !is_resource($probe) || trim((string) shell_exec('command -v stty 2>/dev/null')) === '') {
+        T::info('übersprungen: kein pty für proc_open oder kein stty');
+
+        return;
+    }
+    foreach ($probePipes as $pipe) {
+        @fclose($pipe);
+    }
+    proc_close($probe);
+    $repo = dirname(__DIR__, 2);
+    $child = $cliRoot . '/secret-child.php';
+    file_put_contents($child, "<?php\ndefine('ABSPATH', __DIR__ . '/');\nrequire " . var_export($repo . '/CMS/core/Cli/UsageException.php', true) . ";\nrequire " . var_export($repo . '/CMS/core/Cli/SecretInput.php', true) . ";\n"
+        . "shell_exec('stty echo');\n\$before = trim((string) shell_exec('stty -g'));\n"
+        . "try {\n    \$result = ['ok' => CMS\\Cli\\SecretInput::read()];\n} catch (CMS\\Cli\\UsageException \$e) {\n    \$result = ['code' => \$e->errorCode];\n}\n"
+        . "\$result['restored'] = trim((string) shell_exec('stty -g')) === \$before;\necho 'RESULT=' . json_encode(\$result) . \"\\n\";\n");
+    $drive = static function (array $inputs) use ($child): array {
+        $process = proc_open([PHP_BINARY, $child], [0 => ['pty'], 1 => ['pty'], 2 => ['pty']], $pipes);
+        stream_set_blocking($pipes[1], false);
+        $buffer = '';
+        $sent = 0;
+        $deadline = microtime(true) + 5.0;
+        while (microtime(true) < $deadline) {
+            $chunk = @fread($pipes[1], 8192);
+            if (is_string($chunk) && $chunk !== '') {
+                $buffer .= $chunk;
+            }
+            if ($sent < count($inputs) && substr_count($buffer, 'Passwort') > $sent) {
+                fwrite($pipes[0], $inputs[$sent++]);
+            }
+            if (preg_match('/RESULT=\{.*\}\r?\n/', $buffer) === 1 || (!proc_get_status($process)['running'] && ($chunk === false || $chunk === ''))) {
+                break;
+            }
+            usleep(20000);
+        }
+        $running = proc_get_status($process)['running'];
+        if ($running) {
+            proc_terminate($process, 9);
+        }
+        foreach ($pipes as $pipe) {
+            @fclose($pipe);
+        }
+        proc_close($process);
+        $json = preg_match('/RESULT=(\{.*\})/', $buffer, $m) === 1 ? json_decode($m[1], true) : null;
+
+        return ['running' => $running, 'json' => $json, 'before' => explode('RESULT=', $buffer)[0]];
+    };
+    $aborted = $drive(["geh\x03"]);
+    T::same([false, 'input_aborted', true], [$aborted['running'], $aborted['json']['code'] ?? null, $aborted['json']['restored'] ?? null], 'Strg+C im ersten Prompt: input_aborted, Terminal wiederhergestellt');
+    $typed = $drive(["geheim-pty\n", "geheim-pty\n"]);
+    T::same(['geheim-pty', true], [$typed['json']['ok'] ?? null, $typed['json']['restored'] ?? null], 'zwei gleiche Eingaben: Passwort, Terminal wiederhergestellt');
+    T::check(!str_contains($typed['before'], 'geheim-pty'), 'kein Echo der Eingabe', $typed['before']);
+    $second = $drive(["eins\n", "zw\x03"]);
+    T::same(['input_aborted', true], [$second['json']['code'] ?? null, $second['json']['restored'] ?? null], 'Strg+C im zweiten Prompt: input_aborted, Terminal wiederhergestellt');
+});
+
 T::run('W2.4: backup:restore (Art, Zuordnung der Ausnahmen, Wartungsmodus)', static function (): void {
     $all = Application::coreCommands();
     $restore = $all['backup:restore'] ?? null;
