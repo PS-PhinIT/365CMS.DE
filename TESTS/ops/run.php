@@ -397,12 +397,31 @@ T::run('W1.2: Datenaufbewahrung unter der Sperre retention', static function ():
     } finally {
         $child->stop();
     }
+    // Audit 4.3 CLI-07: Sperrdatei nicht anlegbar (an ihrer Stelle liegt ein Verzeichnis, wirkt auch als root) ist kein „läuft bereits“.
+    $path = JobLock::path('retention');
+    @unlink($path);
+    mkdir($path);
+    try {
+        $retention = opsBare(\CMS\Services\DataRetentionService::class);
+        $thrown = null;
+        try {
+            $retention->runIfFree();
+        } catch (JobLockException $e) {
+            $thrown = $e;
+        }
+        T::check($thrown instanceof JobLockException, 'runIfFree(): Sperrdatei nicht anlegbar → JobLockException statt null (nicht „läuft bereits“)');
+        T::same([], $retention->run(), 'run(): Sperrdatei nicht anlegbar → nichts gelöscht, keine Ausnahme (Cron)');
+    } finally {
+        rmdir($path);
+    }
     $source = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Services/DataRetentionService.php');
     T::check(str_contains($source, "\$lock = \$this->acquireRetentionLock('rule:' . \$key);"), 'runRule() nimmt dieselbe Sperre');
     $admin = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/admin/modules/legal/DataRetentionModule.php');
     T::check(str_contains($admin, '$result = $this->service->runIfFree();') && substr_count($admin, "__('retention.error.busy')") === 2, 'Admin: „Alle ausführen“ und Einzelregel melden die belegte Sperre');
+    T::check(substr_count($admin, "__('retention.error.lock_unavailable')") === 2, 'Admin: „Alle ausführen“ und Einzelregel melden die nicht anlegbare Sperrdatei eigens (CLI-07)');
     foreach (['de', 'en'] as $lang) {
         T::check(str_contains((string) file_get_contents(dirname(__DIR__, 2) . "/CMS/lang/{$lang}.yaml"), '"retention.error.busy":'), "Übersetzung retention.error.busy ({$lang})");
+        T::check(str_contains((string) file_get_contents(dirname(__DIR__, 2) . "/CMS/lang/{$lang}.yaml"), '"retention.error.lock_unavailable":'), "Übersetzung retention.error.lock_unavailable ({$lang})");
     }
 });
 

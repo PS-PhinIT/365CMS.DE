@@ -8,6 +8,7 @@ use CMS\Cli\Input;
 use CMS\Cli\Output;
 use CMS\Cli\UsageException;
 use CMS\Ops\JobLock;
+use CMS\Ops\JobLockException;
 use CMS\Ops\RunResult;
 use CMS\Services\DataRetentionService;
 
@@ -17,7 +18,8 @@ if (!defined('ABSPATH')) {
 
 /**
  * `retention:run` (4.3.0): Datenaufbewahrung wie *Recht → Datenaufbewahrung*, unter der Sperre `retention`.
- * `--rule` führt eine Regel aus, `--dry-run` zählt nur, was der nächste Lauf entfernen würde.
+ * `--rule` führt eine Regel aus, `--dry-run` zählt nur, was der nächste Lauf entfernen würde. Belegte Sperre: Exit 75
+ * (`lock_active`); nicht anlegbare Sperrdatei: Exit 1 (`lock_unavailable`, seit 4.3.2).
  */
 final class RetentionRunCommand extends AbstractCommand
 {
@@ -62,6 +64,9 @@ final class RetentionRunCommand extends AbstractCommand
 
         if ($rule !== null) {
             $result = $service->runRule($rule);
+            if (!empty($result['lock_unavailable'])) {
+                return self::lockUnavailable();
+            }
             if (!empty($result['busy'])) {
                 return self::busy();
             }
@@ -72,7 +77,11 @@ final class RetentionRunCommand extends AbstractCommand
             return RunResult::ok('Regel „' . $rule . '“: ' . (int) ($result['count'] ?? 0) . ' Einträge entfernt.', ['deleted' => [$rule => (int) ($result['count'] ?? 0)]]);
         }
 
-        $result = $service->runIfFree();
+        try {
+            $result = $service->runIfFree();
+        } catch (JobLockException) {
+            return self::lockUnavailable();
+        }
         if ($result === null) {
             return self::busy();
         }
@@ -88,5 +97,11 @@ final class RetentionRunCommand extends AbstractCommand
     private static function busy(): RunResult
     {
         return RunResult::failure(RunResult::BUSY, 'lock_active', JobLock::busyMessage('retention', 'Die Datenaufbewahrung'));
+    }
+
+    /** Audit 4.3 CLI-07: Sperrdatei nicht anlegbar ist ein Fehler (Exit 1), kein „läuft bereits“ (Exit 75); kein Pfad. */
+    private static function lockUnavailable(): RunResult
+    {
+        return RunResult::failure(RunResult::ERROR, JobLockException::CODE, 'Die Sperrdatei für die Datenaufbewahrung konnte nicht angelegt werden (Schreibrechte im Sperrverzeichnis prüfen; Details im Log-Kanal retention).');
     }
 }

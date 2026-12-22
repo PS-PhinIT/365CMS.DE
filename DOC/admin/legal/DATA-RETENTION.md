@@ -54,12 +54,15 @@ Die Community-Regeln registriert `CommunityRetention::registerAll()` unabhängig
   Links zu den Einstellungen, *Jetzt ausführen* (nur bei Frist > 0, mit Bestätigung).
 - Cron-Lauf, *Alle Regeln jetzt ausführen* und *Jetzt ausführen* teilen sich seit 4.3.0 die Sperre `retention`.
   Läuft bereits ein Durchgang, meldet die Seite „Die Datenaufbewahrung läuft bereits“; der Cron überspringt den Lauf
-  und versucht es am nächsten Tag erneut.
+  und versucht es am nächsten Tag erneut. Lässt sich die Sperrdatei nicht anlegen (seit 4.3.2), meldet die Seite
+  „Die Sperrdatei der Datenaufbewahrung konnte nicht angelegt werden“ (Details im Log-Kanal `retention`); der Cron
+  überspringt den Lauf.
 - Abschnitt *IP-Adressen in Kommentaren*: Frist in Tagen (0 = nie) und Vorgehen (kürzen oder entfernen). Die
   Kommentare selbst bleiben erhalten.
 - **Konsole (seit 4.3.0):** `php CMS/cli.php retention:run` führt alle Regeln aus, `--rule=<schlüssel>` eine,
   `--dry-run` zeigt nur die fälligen Einträge wie der Probelauf. Dieselbe Sperre `retention`: läuft schon ein
-  Durchgang, endet der Befehl mit Exit-Code 75 ([../../core/CLI.md](../../core/CLI.md#datenaufbewahrung)).
+  Durchgang, endet der Befehl mit Exit-Code 75; ist die Sperrdatei nicht anlegbar, mit Exit-Code 1
+  (`lock_unavailable`, seit 4.3.2) ([../../core/CLI.md](../../core/CLI.md#datenaufbewahrung)).
 
 
 ### Erweiterung

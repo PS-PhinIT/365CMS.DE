@@ -1328,11 +1328,19 @@ T::run('W2.3: Befehle gegen MariaDB (Suche, Sitemap, Webhooks, Aufbewahrung, Kon
     T::same([75, 'lock_active', 2], [($r = $cli('retention:run', '--rule=security_log', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null, $countLog()], 'retention:run bei belegter Sperre: Exit 75, nichts gelöscht');
     flock($lock, LOCK_UN);
     fclose($lock);
+    // Audit 4.3 CLI-07: Sperrdatei nicht anlegbar (Verzeichnis an ihrer Stelle) ist Exit 1 lock_unavailable, nicht 75.
+    $lockFile = $root . 'cache/locks/retention.lock';
+    @unlink($lockFile);
+    mkdir($lockFile);
+    T::same([1, 'lock_unavailable', 2], [($r = $cli('retention:run', '--rule=security_log', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null, $countLog()], 'retention:run --rule bei nicht anlegbarer Sperrdatei: Exit 1 lock_unavailable, nichts gelöscht', $r['stdout'] . $r['stderr']);
+    T::check(!str_contains($r['stdout'] . $r['stderr'], rtrim($root, '/')), 'lock_unavailable: kein Pfad in der Ausgabe');
+    T::same([1, 'lock_unavailable', 2], [($r = $cli('retention:run', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null, $countLog()], 'retention:run (alle Regeln) bei nicht anlegbarer Sperrdatei: Exit 1, nichts gelöscht', $r['stdout'] . $r['stderr']);
+    rmdir($lockFile);
     $rule = $cli('retention:run', '--rule=security_log', '--json');
     T::same([0, ['security_log' => 1], 1], [$rule['code'], $rule['json']['data']['deleted'] ?? null, $countLog()], 'retention:run --rule: den alten Eintrag entfernt', $rule['stdout'] . $rule['stderr']);
     $full = $cli('retention:run', '--json');
     T::check($full['code'] === 0 && is_int($full['json']['data']['total'] ?? null) && isset($full['json']['data']['deleted']['audit_log']), 'retention:run: alle Regeln, Exit 0', $full['stdout'] . $full['stderr']);
-    T::same(5, count($audits('retention:run')), 'retention:run: je Lauf nach dem Laden ein Audit-Eintrag (auch Trockenlauf, unbekannte Regel, belegte Sperre)');
+    T::same(7, count($audits('retention:run')), 'retention:run: je Lauf nach dem Laden ein Audit-Eintrag (auch Trockenlauf, unbekannte Regel, belegte und nicht anlegbare Sperre)');
 
     // user:create
     $weak = $stdin("kurz\n", 'user:create', '--username=konsole', '--email=konsole@example.test', '--role=editor', '--password-stdin', '--json');

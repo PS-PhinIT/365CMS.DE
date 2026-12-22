@@ -127,20 +127,26 @@ final class DataRetentionService
 
     /**
      * Seit 4.3.0 unter der Sperre `retention`: Läuft schon ein Durchlauf (Cron, Konsole, Admin), liefert der zweite
-     * eine leere Liste und protokolliert das; der letzte Lauf bleibt unverändert.
+     * eine leere Liste und protokolliert das; der letzte Lauf bleibt unverändert. Ist die Sperre nicht anlegbar, ebenfalls
+     * eine leere Liste, der Fehler steht im Log-Kanal `retention`.
      *
      * @return array<string, int> Anzahl gelöschter Zeilen/Dateien je Bereich
      */
     public function run(): array
     {
-        return $this->runIfFree() ?? [];
+        try {
+            return $this->runIfFree() ?? [];
+        } catch (JobLockException) {
+            return [];
+        }
     }
 
     /**
-     * Wie `run()`, aber `null`, wenn ein anderer Durchlauf die Sperre hält oder sie nicht anlegbar ist (Admin
-     * unterscheidet so „läuft bereits“ von „nichts zu löschen“).
+     * Wie `run()`, aber `null`, wenn ein anderer Durchlauf die Sperre hält (Admin unterscheidet so „läuft bereits“ von
+     * „nichts zu löschen“).
      *
      * @return array<string, int>|null
+     * @throws JobLockException Sperrverzeichnis oder -datei nicht anlegbar (seit 4.3.2; vorher ebenfalls `null`)
      */
     public function runIfFree(): ?array
     {
@@ -202,9 +208,10 @@ final class DataRetentionService
     /**
      * Führt eine einzelne Regel sofort aus (Übersicht „Jetzt ausführen“) und speichert ihren letzten Lauf.
      *
-     * Seit 4.3.0 unter der Sperre `retention`; belegt: `error` mit `busy=true`, nichts gelöscht.
+     * Seit 4.3.0 unter der Sperre `retention`; belegt: `error` mit `busy=true`, nicht anlegbar (seit 4.3.2):
+     * `error` mit `lock_unavailable=true`; in beiden Fällen nichts gelöscht.
      *
-     * @return array{count:int,error:bool,busy?:bool}|null null = unbekannte Regel
+     * @return array{count:int,error:bool,busy?:bool,lock_unavailable?:bool}|null null = unbekannte Regel
      */
     public function runRule(string $key): ?array
     {
@@ -213,7 +220,11 @@ final class DataRetentionService
             return null;
         }
 
-        $lock = $this->acquireRetentionLock('rule:' . $key);
+        try {
+            $lock = $this->acquireRetentionLock('rule:' . $key);
+        } catch (JobLockException) {
+            return ['count' => 0, 'error' => true, 'lock_unavailable' => true];
+        }
         if ($lock === null) {
             return ['count' => 0, 'error' => true, 'busy' => true];
         }
@@ -252,7 +263,13 @@ final class DataRetentionService
         return ['count' => $count, 'error' => $error];
     }
 
-    /** Sperre `retention`; `null`, wenn belegt oder nicht anlegbar (beides protokolliert). */
+    /**
+     * Sperre `retention`; `null`, wenn belegt (protokolliert).
+     *
+     * Audit 4.3 CLI-07: Eine nicht anlegbare Sperrdatei ist kein „läuft bereits“; die Ausnahme geht an den Aufrufer.
+     *
+     * @throws JobLockException Sperrdatei nicht anlegbar (protokolliert)
+     */
     private function acquireRetentionLock(string $source): ?JobLock
     {
         try {
@@ -260,7 +277,7 @@ final class DataRetentionService
         } catch (JobLockException $e) {
             Logger::instance()->withChannel('retention')->error('Retention lock could not be opened.', ['path' => $e->path()]);
 
-            return null;
+            throw $e;
         }
         if ($lock === null) {
             Logger::instance()->withChannel('retention')->info('Datenaufbewahrung läuft bereits; Durchlauf übersprungen.', ['source' => $source]);

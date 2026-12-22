@@ -259,7 +259,7 @@ while php CMS/cli.php search:reindex --max-seconds=240 --json | grep -q '"budget
 
 | Befehl | Art | Optionen | Wirkung |
 |---|---|---|---|
-| `retention:run` | S | `--rule=<schlüssel>`, `--dry-run` | Löschfristen anwenden wie die Seite *Löschfristen* (`/admin/data-retention`): ohne `--rule` alle Regeln (wie der tägliche Cron und *Alle Regeln jetzt ausführen*), mit `--rule` eine (wie *Jetzt ausführen*). Die Schlüssel sind die der Seite, z. B. `page_views`, `not_found_logs`, `log_files`, `audit_log`, `security_log`; ein unbekannter Schlüssel ist ein Benutzungsfehler und nennt die bekannten. `--dry-run` zählt nur, was fällig wäre (`data.due`). Belegte Sperre `retention`: Exit 75. Scheitert eine Regel: Exit 1 (`rule_failed`), die übrigen laufen trotzdem. `data`: `deleted` je Regel, `total` |
+| `retention:run` | S | `--rule=<schlüssel>`, `--dry-run` | Löschfristen anwenden wie die Seite *Löschfristen* (`/admin/data-retention`): ohne `--rule` alle Regeln (wie der tägliche Cron und *Alle Regeln jetzt ausführen*), mit `--rule` eine (wie *Jetzt ausführen*). Die Schlüssel sind die der Seite, z. B. `page_views`, `not_found_logs`, `log_files`, `audit_log`, `security_log`; ein unbekannter Schlüssel ist ein Benutzungsfehler und nennt die bekannten. `--dry-run` zählt nur, was fällig wäre (`data.due`). Belegte Sperre `retention`: Exit 75. Lässt sich die Sperrdatei nicht anlegen (Schreibrechte im Sperrverzeichnis), seit 4.3.2 Exit 1 (`lock_unavailable`); nichts gelöscht. Scheitert eine Regel: Exit 1 (`rule_failed`), die übrigen laufen trotzdem. `data`: `deleted` je Regel, `total` |
 
 #### Konten
 
