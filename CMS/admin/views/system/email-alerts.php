@@ -271,103 +271,104 @@ $securityLastSent = is_array($securityAlerts['last_sent'] ?? null) ? $securityAl
 				<div class="card h-100">
 					<div class="card-header"><h3 class="card-title">E-Mail und Schwellen</h3></div>
 					<div class="card-body">
-						<div class="text-secondary small mb-4">Monitoring- und Security-Mails verwenden dieselbe Zieladresse und dieselbe bestehende Queue-/Mail-Infrastruktur. Die Auslösung bleibt read-only über den stündlichen Cron-Pfad; es werden keine Tokens in URLs eingebaut.</div>
+						<div class="text-secondary small mb-4">Monitoring- und Security-Mails verwenden dieselbe Zieladresse und dieselbe bestehende Queue-/Mail-Infrastruktur. Die Auslösung bleibt read-only über den stündlichen Cron-Pfad; es werden keine Tokens in URLs eingebaut.<?php if (!$alertCanManage): ?> Ändern erfordert das Recht <code>manage_alerts</code>.<?php endif; ?></div>
 						<form method="post">
 							<input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken ?? ''); ?>">
 							<input type="hidden" name="action" value="save_monitoring_alerts">
+							<fieldset<?php echo $alertCanManage ? '' : ' disabled'; ?>>
+								<label class="form-check form-switch mb-4">
+									<input class="form-check-input" type="checkbox" name="monitor_email_notifications_enabled" value="1" <?php echo ($settings['monitor_email_notifications_enabled'] ?? '0') === '1' ? 'checked' : ''; ?>>
+									<span class="form-check-label">Alarm-Mails aktivieren (Betrieb; Sicherheit über den eigenen Schalter unten)</span>
+								</label>
 
-							<label class="form-check form-switch mb-4">
-								<input class="form-check-input" type="checkbox" name="monitor_email_notifications_enabled" value="1" <?php echo ($settings['monitor_email_notifications_enabled'] ?? '0') === '1' ? 'checked' : ''; ?>>
-								<span class="form-check-label">Alarm-Mails aktivieren (Betrieb; Sicherheit über den eigenen Schalter unten)</span>
-							</label>
-
-							<div class="row">
-								<div class="col-md-6">
-									<div class="mb-3">
-										<label for="fld-monitor_alert_email" class="form-label">Empfänger-E-Mail</label>
-										<div class="form-hint mb-2">Bis zu fünf Adressen, durch Komma getrennt.</div>
-										<input id="fld-monitor_alert_email" class="form-control" type="email" multiple name="monitor_alert_email" value="<?php echo htmlspecialchars((string)($settings['monitor_alert_email'] ?? '')); ?>">
+								<div class="row">
+									<div class="col-md-6">
+										<div class="mb-3">
+											<label for="fld-monitor_alert_email" class="form-label">Empfänger-E-Mail</label>
+											<div class="form-hint mb-2">Bis zu fünf Adressen, durch Komma getrennt.</div>
+											<input id="fld-monitor_alert_email" class="form-control" type="email" multiple name="monitor_alert_email" value="<?php echo htmlspecialchars((string)($settings['monitor_alert_email'] ?? '')); ?>">
+										</div>
+									</div>
+									<div class="col-md-3">
+										<div class="mb-3">
+											<label for="fld-monitor_response_threshold_ms" class="form-label">Antwortzeit-Schwelle (ms)</label>
+											<input id="fld-monitor_response_threshold_ms" class="form-control" type="number" min="100" name="monitor_response_threshold_ms" value="<?php echo htmlspecialchars((string)($settings['monitor_response_threshold_ms'] ?? '800')); ?>">
+										</div>
+									</div>
+									<div class="col-md-3">
+										<div class="mb-3">
+											<label for="fld-monitor_disk_threshold_percent" class="form-label">Disk-Warnung ab (%)</label>
+											<input id="fld-monitor_disk_threshold_percent" class="form-control" type="number" min="1" max="99" name="monitor_disk_threshold_percent" value="<?php echo htmlspecialchars((string)($settings['monitor_disk_threshold_percent'] ?? '85')); ?>">
+										</div>
 									</div>
 								</div>
-								<div class="col-md-3">
-									<div class="mb-3">
-										<label for="fld-monitor_response_threshold_ms" class="form-label">Antwortzeit-Schwelle (ms)</label>
-										<input id="fld-monitor_response_threshold_ms" class="form-control" type="number" min="100" name="monitor_response_threshold_ms" value="<?php echo htmlspecialchars((string)($settings['monitor_response_threshold_ms'] ?? '800')); ?>">
+
+								<label class="form-check form-switch mb-3">
+									<input class="form-check-input" type="checkbox" name="monitor_health_endpoint_enabled" value="1" <?php echo ($settings['monitor_health_endpoint_enabled'] ?? '0') === '1' ? 'checked' : ''; ?>>
+									<span class="form-check-label">Lokalen Health-Endpunkt aktiv prüfen</span>
+								</label>
+
+								<div class="mb-4">
+									<label for="fld-monitor_health_endpoint_path" class="form-label">Health-Endpunkt-Pfad</label>
+									<div class="form-hint mb-2">Nur lokale Pfade wie <code>/health</code> oder <code>/status/health</code>. Der Health-Check ruft diesen Pfad real gegen die eigene Installation auf.</div>
+									<input id="fld-monitor_health_endpoint_path" class="form-control" type="text" name="monitor_health_endpoint_path" value="<?php echo htmlspecialchars((string)($settings['monitor_health_endpoint_path'] ?? '/health')); ?>">
+								</div>
+
+								<hr class="my-4">
+
+								<div class="d-flex align-items-start justify-content-between gap-3 flex-wrap mb-3">
+									<div>
+										<h3 class="card-title mb-1">Security-Alarmierung</h3>
+										<div class="text-secondary small">Schwellenwert-basierte Mails für Login-Brute-Force, AntiSpam-Spitzen und Firewall-Blocks. Der Lauf verwendet die vorhandene Monitoring-Mail-Pipeline und den stündlichen Core-Cron.</div>
+									</div>
+									<span class="badge <?php echo !empty($securityAlerts['enabled']) ? 'bg-green-lt text-green' : 'bg-secondary-lt text-secondary'; ?>">
+										<?php echo !empty($securityAlerts['enabled']) ? 'Aktiv' : 'Inaktiv'; ?>
+									</span>
+								</div>
+
+								<label class="form-check form-switch mb-4">
+									<input class="form-check-input" type="checkbox" name="security_email_notifications_enabled" value="1" <?php echo ($settings['security_email_notifications_enabled'] ?? '0') === '1' ? 'checked' : ''; ?>>
+									<span class="form-check-label">Security-Alarmierung aktivieren</span>
+								</label>
+
+								<div class="row">
+									<div class="col-md-4">
+										<div class="mb-3">
+											<label for="fld-security_alert_window_minutes" class="form-label">Betrachtungsfenster (Min.)</label>
+											<input id="fld-security_alert_window_minutes" class="form-control" type="number" min="5" max="1440" name="security_alert_window_minutes" value="<?php echo htmlspecialchars((string)($settings['security_alert_window_minutes'] ?? '60')); ?>">
+										</div>
+									</div>
+									<div class="col-md-4">
+										<div class="mb-3">
+											<label for="fld-security_alert_cooldown_minutes" class="form-label">Cooldown (Min.)</label>
+											<input id="fld-security_alert_cooldown_minutes" class="form-control" type="number" min="15" max="10080" name="security_alert_cooldown_minutes" value="<?php echo htmlspecialchars((string)($settings['security_alert_cooldown_minutes'] ?? '180')); ?>">
+										</div>
 									</div>
 								</div>
-								<div class="col-md-3">
-									<div class="mb-3">
-										<label for="fld-monitor_disk_threshold_percent" class="form-label">Disk-Warnung ab (%)</label>
-										<input id="fld-monitor_disk_threshold_percent" class="form-control" type="number" min="1" max="99" name="monitor_disk_threshold_percent" value="<?php echo htmlspecialchars((string)($settings['monitor_disk_threshold_percent'] ?? '85')); ?>">
+
+								<div class="row">
+									<div class="col-md-4">
+										<div class="mb-3">
+											<label for="fld-security_alert_bruteforce_threshold" class="form-label">Login-Brute-Force ab</label>
+											<input id="fld-security_alert_bruteforce_threshold" class="form-control" type="number" min="1" max="10000" name="security_alert_bruteforce_threshold" value="<?php echo htmlspecialchars((string)($settings['security_alert_bruteforce_threshold'] ?? '15')); ?>">
+										</div>
+									</div>
+									<div class="col-md-4">
+										<div class="mb-3">
+											<label for="fld-security_alert_antispam_threshold" class="form-label">AntiSpam-Spitze ab</label>
+											<input id="fld-security_alert_antispam_threshold" class="form-control" type="number" min="1" max="10000" name="security_alert_antispam_threshold" value="<?php echo htmlspecialchars((string)($settings['security_alert_antispam_threshold'] ?? '10')); ?>">
+										</div>
+									</div>
+									<div class="col-md-4">
+										<div class="mb-3">
+											<label for="fld-security_alert_firewall_threshold" class="form-label">Firewall-Blocks ab</label>
+											<input id="fld-security_alert_firewall_threshold" class="form-control" type="number" min="1" max="10000" name="security_alert_firewall_threshold" value="<?php echo htmlspecialchars((string)($settings['security_alert_firewall_threshold'] ?? '10')); ?>">
+										</div>
 									</div>
 								</div>
-							</div>
 
-							<label class="form-check form-switch mb-3">
-								<input class="form-check-input" type="checkbox" name="monitor_health_endpoint_enabled" value="1" <?php echo ($settings['monitor_health_endpoint_enabled'] ?? '0') === '1' ? 'checked' : ''; ?>>
-								<span class="form-check-label">Lokalen Health-Endpunkt aktiv prüfen</span>
-							</label>
-
-							<div class="mb-4">
-								<label for="fld-monitor_health_endpoint_path" class="form-label">Health-Endpunkt-Pfad</label>
-								<div class="form-hint mb-2">Nur lokale Pfade wie <code>/health</code> oder <code>/status/health</code>. Der Health-Check ruft diesen Pfad real gegen die eigene Installation auf.</div>
-								<input id="fld-monitor_health_endpoint_path" class="form-control" type="text" name="monitor_health_endpoint_path" value="<?php echo htmlspecialchars((string)($settings['monitor_health_endpoint_path'] ?? '/health')); ?>">
-							</div>
-
-							<hr class="my-4">
-
-							<div class="d-flex align-items-start justify-content-between gap-3 flex-wrap mb-3">
-								<div>
-									<h3 class="card-title mb-1">Security-Alarmierung</h3>
-									<div class="text-secondary small">Schwellenwert-basierte Mails für Login-Brute-Force, AntiSpam-Spitzen und Firewall-Blocks. Der Lauf verwendet die vorhandene Monitoring-Mail-Pipeline und den stündlichen Core-Cron.</div>
-								</div>
-								<span class="badge <?php echo !empty($securityAlerts['enabled']) ? 'bg-green-lt text-green' : 'bg-secondary-lt text-secondary'; ?>">
-									<?php echo !empty($securityAlerts['enabled']) ? 'Aktiv' : 'Inaktiv'; ?>
-								</span>
-							</div>
-
-							<label class="form-check form-switch mb-4">
-								<input class="form-check-input" type="checkbox" name="security_email_notifications_enabled" value="1" <?php echo ($settings['security_email_notifications_enabled'] ?? '0') === '1' ? 'checked' : ''; ?>>
-								<span class="form-check-label">Security-Alarmierung aktivieren</span>
-							</label>
-
-							<div class="row">
-								<div class="col-md-4">
-									<div class="mb-3">
-										<label for="fld-security_alert_window_minutes" class="form-label">Betrachtungsfenster (Min.)</label>
-										<input id="fld-security_alert_window_minutes" class="form-control" type="number" min="5" max="1440" name="security_alert_window_minutes" value="<?php echo htmlspecialchars((string)($settings['security_alert_window_minutes'] ?? '60')); ?>">
-									</div>
-								</div>
-								<div class="col-md-4">
-									<div class="mb-3">
-										<label for="fld-security_alert_cooldown_minutes" class="form-label">Cooldown (Min.)</label>
-										<input id="fld-security_alert_cooldown_minutes" class="form-control" type="number" min="15" max="10080" name="security_alert_cooldown_minutes" value="<?php echo htmlspecialchars((string)($settings['security_alert_cooldown_minutes'] ?? '180')); ?>">
-									</div>
-								</div>
-							</div>
-
-							<div class="row">
-								<div class="col-md-4">
-									<div class="mb-3">
-										<label for="fld-security_alert_bruteforce_threshold" class="form-label">Login-Brute-Force ab</label>
-										<input id="fld-security_alert_bruteforce_threshold" class="form-control" type="number" min="1" max="10000" name="security_alert_bruteforce_threshold" value="<?php echo htmlspecialchars((string)($settings['security_alert_bruteforce_threshold'] ?? '15')); ?>">
-									</div>
-								</div>
-								<div class="col-md-4">
-									<div class="mb-3">
-										<label for="fld-security_alert_antispam_threshold" class="form-label">AntiSpam-Spitze ab</label>
-										<input id="fld-security_alert_antispam_threshold" class="form-control" type="number" min="1" max="10000" name="security_alert_antispam_threshold" value="<?php echo htmlspecialchars((string)($settings['security_alert_antispam_threshold'] ?? '10')); ?>">
-									</div>
-								</div>
-								<div class="col-md-4">
-									<div class="mb-3">
-										<label for="fld-security_alert_firewall_threshold" class="form-label">Firewall-Blocks ab</label>
-										<input id="fld-security_alert_firewall_threshold" class="form-control" type="number" min="1" max="10000" name="security_alert_firewall_threshold" value="<?php echo htmlspecialchars((string)($settings['security_alert_firewall_threshold'] ?? '10')); ?>">
-									</div>
-								</div>
-							</div>
-
-							<button type="submit" class="btn btn-primary">Einstellungen speichern</button>
+								<button type="submit" class="btn btn-primary">Einstellungen speichern</button>
+							</fieldset>
 						</form>
 					</div>
 				</div>

@@ -636,7 +636,9 @@ T::run('Alarm-Seite: Ansicht (gerendert)', static function (): void {
     T::same(0, substr_count($html, '<fieldset disabled') + substr_count($html, ' disabled>'), 'mit Recht: nichts gesperrt');
     $html = $render(['can_manage' => false] + $base);
     T::same(0, substr_count($html, 'value="acknowledge_alert"'), 'ohne Recht: kein Bestätigen');
-    T::same(2, substr_count($html, ' disabled>'), 'ohne Recht: Einstellungen und Testalarm gesperrt');
+    T::same(3, substr_count($html, ' disabled>'), 'ohne Recht: Einstellungen, Testalarm und E-Mail-Konfiguration gesperrt (Audit 4.3 ALERT-07)');
+    T::check(preg_match('/value="save_monitoring_alerts">\s*<fieldset disabled>/', $html) === 1, 'ohne Recht: Empfänger und Schwellen gesperrt (Audit 4.3 ALERT-07)');
+    T::same(2, substr_count($html, 'Ändern erfordert das Recht <code>manage_alerts</code>'), 'Hinweis auf das Recht auch bei Empfänger und Schwellen');
     T::check(str_contains($html, 'Ändern erfordert das Recht <code>manage_alerts</code>'), 'Hinweis auf das Recht');
     $html = $render(['available' => false, 'alerts' => []] + $base);
     T::check(str_contains($html, 'nach dem Datenbank-Update auf Schema v28 verfügbar') && !str_contains($html, '<table'), 'vor v28: Hinweis statt Tabelle');
@@ -659,13 +661,15 @@ T::run('Alarm-Seite: Ansicht (gerendert)', static function (): void {
     T::check(str_contains($html, 'id="fld-pa-plugin-shop-sync-max_age"') && str_contains($html, 'for="fld-pa-plugin-shop-sync-max_age"'), 'Feld-ID ohne Doppelpunkt, Label verknüpft');
     T::same(1, substr_count($html, '<span class="text-secondary">–</span>'), 'Typ ohne Schwellen: Strich');
     T::same(0, substr_count($html, ' disabled>'), 'mit Recht: Plugin-Formular offen');
-    T::same(3, substr_count($render(['plugin_types' => $pluginTypes, 'can_manage' => false] + $base), ' disabled>'), 'ohne Recht: auch das Plugin-Formular gesperrt');
+    T::same(4, substr_count($render(['plugin_types' => $pluginTypes, 'can_manage' => false] + $base), ' disabled>'), 'ohne Recht: auch das Plugin-Formular gesperrt');
 });
 
 T::run('Alarm-Seite: Einbindung (Quelltext)', static function () use ($source): void {
     $page = $source('CMS/admin/system-monitor-page.php');
     T::check(str_contains($page, "'email-alerts' => ['save_monitoring_alerts', 'send_monitoring_test_email', 'save_alert_settings', 'acknowledge_alert', 'send_test_alert', 'save_plugin_alert_types'],"), 'Aktionen der Seite');
     T::check(str_contains($page, "'save_alert_settings' => 'manage_alerts',") && str_contains($page, "'acknowledge_alert' => 'manage_alerts',") && str_contains($page, "'send_test_alert' => 'manage_alerts',") && str_contains($page, "'save_plugin_alert_types' => 'manage_alerts',"), 'Aktionen verlangen manage_alerts');
+    T::check(str_contains($page, "'save_monitoring_alerts' => 'manage_alerts',"), 'Audit 4.3 ALERT-07: Empfänger und Schwellen verlangen manage_alerts');
+    T::check(!str_contains($page, "'send_monitoring_test_email' => "), 'Test-E-Mail ohne zusätzliches Recht');
     T::check(str_contains($page, "'page_title' => 'Monitoring · Alarme',"), 'Seitentitel');
     T::check(str_contains($page, "&& (\$capability === null || \\CMS\\Auth::instance()->hasCapability(\$capability));"), 'Recht der Aktion wird geprüft');
     $module = $source('CMS/admin/modules/system/SystemInfoModule.php');
