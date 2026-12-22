@@ -495,6 +495,7 @@ T::run('Quellen mit Ereignis: Auslöser (Quelltext)', static function () use ($s
     foreach (['MailService', 'MailQueueService', 'dispatchAlertMail', 'isSuppressedByCooldown', 'getMessage()'] as $gone) {
         T::check(!str_contains($security, $gone), 'Sicherheits-Scan ohne ' . $gone);
     }
+    T::check(!str_contains($security, 'filter_var($recipient, FILTER_VALIDATE_EMAIL)'), 'Audit 4.3 ALERT-04: Empfängerliste nicht als eine Adresse geprüft');
 });
 
 T::run('Quellen mit Ereignis: Registrierung', static function (): void {
@@ -1725,6 +1726,38 @@ T::run('Sicherheits-Scan über den AlertService', static function (): void {
     $fresh = new AlertFixture(MariaDbTestDatabase::create('+00:00'));
     $summary = $scanner->reportSnapshot($snapshot(30, 30, 30), $config, $fresh->service, $auditor);
     T::same([false, [], 'Alarme sind erst nach dem Datenbank-Update verfügbar.'], [$summary['success'], $summary['alerts_triggered'], $summary['message']], 'ohne alert_state: nichts gemeldet');
+});
+
+T::run('Audit 4.3 ALERT-04: Security-Alarmierung mit mehreren Empfängern aktiv', static function (): void {
+    $db = alertDatabase();
+    $scanner = (new ReflectionClass(SecurityAlertService::class))->newInstanceWithoutConstructor();
+    foreach (['db' => $db, 'prefix' => 'cms_', 'logger' => CMS\Logger::instance()->withChannel('security.alerts')] as $name => $value) {
+        (new ReflectionProperty(SecurityAlertService::class, $name))->setValue($scanner, $value);
+    }
+    $config = static function (array $values) use ($db, $scanner): array {
+        foreach ($values as $name => $value) {
+            $db->execute('INSERT INTO cms_settings (option_name, option_value, autoload) VALUES (?, ?, 0) ON DUPLICATE KEY UPDATE option_value = VALUES(option_value)', [$name, $value]);
+        }
+
+        return (new ReflectionMethod(SecurityAlertService::class, 'getConfiguration'))->invoke($scanner);
+    };
+    $config(['monitor_email_notifications_enabled' => '1', 'security_email_notifications_enabled' => '1']);
+    $cases = [
+        'ops@example.org' => [true, 'eine Adresse'],
+        'ops@example.org, team@example.org' => [true, 'zwei Adressen wie gespeichert: aktiv'],
+        'a@example.org; b@example.org c@example.org' => [true, 'Semikolon und Leerzeichen'],
+        'kaputt' => [false, 'ungültige Adresse: inaktiv'],
+        '' => [false, 'ohne Empfänger: inaktiv'],
+        'kaputt, ops@example.org' => [true, 'Altwert: wie der Mail-Kanal an die gültige Adresse'],
+    ];
+    foreach ($cases as $recipient => [$enabled, $label]) {
+        $c = $config(['monitor_alert_email' => $recipient]);
+        T::same($enabled, $c['enabled'], $label);
+        T::same(MailChannel::recipients(new AlertSettings(null, ['monitor_alert_email' => $recipient])) !== [], $c['enabled'], 'wie der Mail-Kanal: ' . json_encode($recipient));
+    }
+    $c = $config(['monitor_alert_email' => 'ops@example.org, team@example.org']);
+    T::same('ops@example.org, team@example.org', $c['recipient'], 'roher Empfänger bleibt');
+    T::same(false, $config(['security_email_notifications_enabled' => '0'])['enabled'], 'ohne Security-Schalter inaktiv');
 });
 
 T::run('Prüfer cron.stale: Grenze, Intervall, nie gelaufen, Entwarnung', static function (): void {

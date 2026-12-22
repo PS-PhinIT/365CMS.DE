@@ -10,6 +10,8 @@ use CMS\Services\Alerts\Alert;
 use CMS\Services\Alerts\AlertOutcome;
 use CMS\Services\Alerts\AlertSchema;
 use CMS\Services\Alerts\AlertService;
+use CMS\Services\Alerts\AlertSettings;
+use CMS\Services\Alerts\Channels\MailChannel;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -222,10 +224,13 @@ final class SecurityAlertService
         $pipelineEnabled = ($settings['monitor_email_notifications_enabled'] ?? '0') === '1';
         $securityEnabled = ($settings['security_email_notifications_enabled'] ?? '0') === '1';
         $recipient = trim((string) ($settings['monitor_alert_email'] ?? ''));
+        // Audit 4.3 ALERT-04: dieselbe Empfängerliste wie der Mail-Kanal (bis zu fünf Adressen, Komma, Semikolon oder
+        // Leerzeichen), nicht den ganzen Text als eine Adresse prüfen.
+        $recipients = MailChannel::recipients(new AlertSettings(null, ['monitor_alert_email' => $recipient]));
 
         return [
             'pipeline_enabled' => $pipelineEnabled,
-            'enabled' => $pipelineEnabled && $securityEnabled && filter_var($recipient, FILTER_VALIDATE_EMAIL) !== false,
+            'enabled' => $pipelineEnabled && $securityEnabled && $recipients !== [],
             'recipient' => $recipient,
             'bruteforce_threshold' => max(1, min(10000, (int) ($settings['security_alert_bruteforce_threshold'] ?? 15))),
             'antispam_threshold' => max(1, min(10000, (int) ($settings['security_alert_antispam_threshold'] ?? 10))),
