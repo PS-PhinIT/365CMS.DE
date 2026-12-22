@@ -1323,10 +1323,18 @@ T::run('W2.3: Befehle gegen MariaDB (Suche, Sitemap, Webhooks, Aufbewahrung, Kon
         ('uid:{$id}', '192.0.2.1', 'login_account', NOW()), ('login:konsole', '192.0.2.1', 'login_account', NOW()), ('KONSOLE', '192.0.2.1', 'login', NOW()),
         ('konsole@example.test', '192.0.2.1', 'login', NOW()), ('user:{$id}', '192.0.2.1', 'mfa_verify', NOW()),
         ('uid:1', '192.0.2.1', 'login_account', NOW()), ('admin', '192.0.2.1', 'login', NOW()), ('user:1', '192.0.2.1', 'mfa_verify', NOW())");
+    // Audit 4.3 REST-05: Sperre je Verzeichniskonto (Schlüssel wie Auth::ldapLockKey(): DN aus user_meta ldap_dn, eingegebener Name).
+    $ldapKey = static fn (string $kind, string $value): string => 'ldap:' . $kind . ':' . substr(hash('sha256', mb_strtolower(trim($value), 'UTF-8')), 0, 40);
+    $pdo->exec("INSERT INTO cms_user_meta (user_id, meta_key, meta_value) VALUES ({$id}, 'ldap_dn', 'uid=konsole,ou=people,dc=example,dc=test')");
+    $ldapRow = $pdo->prepare("INSERT INTO cms_login_attempts (username, ip_address, action, attempted_at) VALUES (?, '192.0.2.1', 'ldap_account', NOW())");
+    $ldapRow->execute([$ldapKey('dn', 'UID=Konsole,ou=people,dc=example,dc=test')]);
+    $ldapRow->execute([$ldapKey('name', 'konsole')]);
+    $ldapRow->execute([$ldapKey('dn', 'uid=fremd,ou=people,dc=example,dc=test')]);
     $unlock = $cli('user:unlock', '--user=konsole', '--json');
     $left = $pdo->query("SELECT CONCAT(action, ':', username) FROM cms_login_attempts WHERE ip_address = '192.0.2.1' ORDER BY id")->fetchAll(PDO::FETCH_COLUMN);
-    T::same([0, 5], [$unlock['code'], $unlock['json']['data']['removed_attempts'] ?? null], 'user:unlock: Exit 0, fünf Einträge des Kontos entfernt', $unlock['stdout'] . $unlock['stderr']);
-    T::same(['login_account:uid:1', 'login:admin', 'mfa_verify:user:1'], $left, 'user:unlock: Einträge anderer Konten bleiben', T::export($left));
+    T::same([0, 7], [$unlock['code'], $unlock['json']['data']['removed_attempts'] ?? null], 'user:unlock: Exit 0, sieben Einträge des Kontos entfernt (auch die Sperre je Verzeichniskonto)', $unlock['stdout'] . $unlock['stderr']);
+    T::same(['login_account:uid:1', 'login:admin', 'mfa_verify:user:1', 'ldap_account:' . $ldapKey('dn', 'uid=fremd,ou=people,dc=example,dc=test')], $left, 'user:unlock: Einträge anderer Konten bleiben', T::export($left));
+    $pdo->exec("DELETE FROM cms_user_meta WHERE user_id = {$id} AND meta_key = 'ldap_dn'");
     T::same([2, 'missing_value'], [($r = $cli('user:unlock', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], 'user:unlock ohne --user: Exit 2');
 
     // user:mfa-reset

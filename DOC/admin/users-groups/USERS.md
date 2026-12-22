@@ -90,7 +90,8 @@ Für den Notfall, etwa wenn kein Admin-Konto mehr erreichbar ist, gibt es auf de
   Konto an; die Passwort-Richtlinie gilt wie hier.
 - `user:reset-password --user=<id|name|mail>` mit `--password-stdin` (neues Passwort) oder `--send-link` (Link wie
   *Passwort vergessen*).
-- `user:unlock` hebt eine Anmeldesperre auf, `user:mfa-reset --yes` setzt die Zwei-Faktor-Anmeldung zurück und
+- `user:unlock` hebt eine Anmeldesperre auf (seit 4.3.2 auch die Sperre der Anmeldung mit Firmenkonto),
+  `user:mfa-reset --yes` setzt die Zwei-Faktor-Anmeldung zurück und
   benachrichtigt das Konto per Mail.
 
 Passwörter kommen nur über STDIN, nie als Argument. Jeder Lauf steht im Audit-Log (`cli.user:*` mit `target_user_id`).

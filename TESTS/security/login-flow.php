@@ -57,7 +57,8 @@ T::run('4.3.0 W4.5: Anmeldung mit Firmenkonto unter derselben Sperre wie der Pas
     $record = strpos($ldap, "Security::recordDbRateLimitAttempt(\$clientIp, 'login', \$username);");
     $check = strpos($ldap, "checkDbRateLimit(\$clientIp, 'login', \$maxLoginAttempts + 1, \$loginLockout)");
     $delay = strpos($ldap, '$this->delayRepeatedAccountFailures($accountKey, $username)');
-    $verify = strpos($ldap, '$authManager->authenticateViaLdap($username, $password, $remember)');
+    // Audit 4.3 REST-05: Aufruf mit dem Wächter der Sperre je Verzeichniskonto.
+    $verify = strpos($ldap, '$authManager->authenticateViaLdap($username, $password, $remember, $guard)');
     T::check($record !== false && $check !== false && $delay !== false && $verify !== false && $record < $check && $check < $delay && $delay < $verify, 'Eintrag im IP-Limit „login“, Limitprüfung und Kontoverzögerung vor der LDAP-Prüfung');
     T::check(preg_match("/finally \\{\\s*if \\(!\\\$counts\\) \\{\\s*Security::releaseDbRateLimitAttempt\\(\\\$clientIp, 'login', \\\$username\\);/", $ldap) === 1, 'Eintrag wird zurückgenommen, wenn der Versuch kein Fehlversuch war (finally)');
     T::same(1, substr_count($ldap, '$counts = true;'), 'genau eine Stelle markiert einen Fehlversuch');
@@ -67,6 +68,46 @@ T::run('4.3.0 W4.5: Anmeldung mit Firmenkonto unter derselben Sperre wie der Pas
     $auth2 = substr($provider, (int) strpos($provider, 'public function authenticate('), 4000);
     T::check(str_contains($auth2, "if (trim(\$username) === '' || \$password === '') {"), 'leeres Passwort erreicht den Server nicht (kein anonymer Bind)');
     T::check(strpos($auth2, 'FAILURE_UNAVAILABLE') < strpos($auth2, '$this->findLdapUser('), 'Fehler beim Dienstkonto-Bind gilt als „nicht erreichbar“');
+});
+
+T::run('Audit 4.3 REST-03: Datenbankfehler beim Abgleich enden als „nicht zugeordnet“ statt HTTP 500', static function (): void {
+    // Verhalten gegen MariaDB und OpenLDAP prüft die Suite ldap-login; hier die Einbindung in AuthManager.
+    $manager = (string) file_get_contents(ABSPATH . 'core/Auth/AuthManager.php');
+    $method = substr($manager, (int) strpos($manager, 'public function authenticateViaLdap('), 5000);
+    T::check(preg_match("/try \\{\\s*\\\$userId = \\\$ldap->syncLocalUser\\(\\\$ldapUser\\);\\s*\\} catch \\(\\\\Throwable \\\$e\\) \\{.*?\\\$userId = null;\\s*\\}\\s*if \\(\\\$userId === null\\) \\{\\s*\\\$this->auditLdapFailure\\(\\\$username, 'sync'\\);/s", $method) === 1, 'Ausnahme im Abgleich führt in den bestehenden Pfad mit Audit-Grund sync');
+});
+
+T::run('Audit 4.3 REST-05: harte Grenze je Verzeichniskonto (Kettenregel)', static function (): void {
+    T::same(false, \CMS\Auth::ldapFailureChainBlocks([], 3, 1800), 'keine Fehlversuche: frei');
+    T::same(false, \CMS\Auth::ldapFailureChainBlocks([10, 20], 3, 1800), 'zwei Fehlversuche: frei');
+    T::same(true, \CMS\Auth::ldapFailureChainBlocks([10, 20, 30], 3, 1800), 'drei Fehlversuche kurz hintereinander: gesperrt');
+    T::same(false, \CMS\Auth::ldapFailureChainBlocks([1801, 1900, 2000], 3, 1800), 'neuester Fehlversuch älter als das Fenster: frei');
+    T::same(true, \CMS\Auth::ldapFailureChainBlocks([0, 1500, 3000], 3, 1800), 'Kette über mehr als ein Fenster (ein gleitendes Fenster zählte nur zwei): gesperrt');
+    T::same(false, \CMS\Auth::ldapFailureChainBlocks([0, 1000, 2801], 3, 1800), 'Lücke über dem Fenster unterbricht die Kette: frei');
+    T::same(false, \CMS\Auth::ldapFailureChainBlocks([0, 1, 2], 0, 1800), 'Schwelle 0: aus');
+    T::same(\CMS\Auth::ldapLockKey('dn', 'UID=Erin,ou=people,dc=example,dc=test'), \CMS\Auth::ldapLockKey('dn', 'uid=erin,ou=people,dc=example,dc=test'), 'DN-Schlüssel ohne Unterschied der Groß- und Kleinschreibung');
+    T::check(\CMS\Auth::ldapLockKey('dn', 'erin') !== \CMS\Auth::ldapLockKey('name', 'erin'), 'DN- und Namensschlüssel getrennt');
+    T::check(strlen(\CMS\Auth::ldapLockKey('name', str_repeat('x', 300))) <= 60, 'Schlüssel passt in login_attempts.username (60)');
+    T::same([3, 1800], [\CMS\Auth\LDAP\LdapAuthProvider::lockoutThreshold(), \CMS\Auth\LDAP\LdapAuthProvider::lockoutWindow()], 'ohne Konstanten: Schwelle 3, Fenster 1800 s');
+    T::same('locked', \CMS\Auth\LDAP\LdapAuthProvider::FAILURE_LOCKED, 'eigener Grund locked');
+    T::check(!str_contains(\CMS\Auth\AuthManager::LDAP_LOCKED_MESSAGE, 'Zu viele Login-Versuche'), 'Meldung unterscheidet sich von der Sperre je IP');
+
+    // Struktur: Wächter genau einmal, nach der Suche und vor dem Ausgleichs-Bind (REST-04) und vor dem Bind mit dem Passwort.
+    $provider = (string) file_get_contents(ABSPATH . 'core/Auth/LDAP/LdapAuthProvider.php');
+    $method = substr($provider, (int) strpos($provider, 'public function authenticate('), 6000);
+    $search = strpos($method, '$this->findLdapUser(');
+    $guard = strpos($method, '$beforeBind($dn)');
+    $dummy = strpos($method, "if (\$dn === '') {");
+    $bind = strpos($method, '->auth()->attempt($dn');
+    T::check($search !== false && $guard !== false && $dummy !== false && $bind !== false && $search < $guard && $guard < $dummy && $dummy < $bind, 'authenticate(): Suche, Wächter, Ausgleichs-Bind, Bind mit Passwort in dieser Reihenfolge');
+    T::same(1, substr_count($method, '$beforeBind('), 'Wächter wird genau einmal aufgerufen');
+
+    $auth = (string) file_get_contents(ABSPATH . 'core/Auth.php');
+    $start = (int) strpos($auth, 'public function loginViaLdap(');
+    $ldap = substr($auth, $start, (int) strpos($auth, 'private function loginAccountKey(') - $start);
+    $call = strpos($ldap, 'authenticateViaLdap(');
+    T::check($call !== false && !str_contains(substr($ldap, 0, (int) $call), 'ldapFailureChainBlocks(') && !str_contains(substr($ldap, 0, (int) $call), 'ldapFailureAges('), 'loginViaLdap(): keine Sperrprüfung vor der Suche im Verzeichnis (sonst andere Antwortzeit für gesperrte unbekannte Namen)');
+    T::check(str_contains($ldap, '$this->settleLdapAccountLock($ldapLockKey, $clientIp, $authManager->ldap()->lastFailure());'), 'loginViaLdap(): Eintrag nach dem Bind behalten, löschen oder zurücknehmen');
 });
 
 T::run('AP-01 / 01.2: IP-Grenze des Passwort-Logins ohne Wettlauf (TMP-AP01-2)', static function (): void {

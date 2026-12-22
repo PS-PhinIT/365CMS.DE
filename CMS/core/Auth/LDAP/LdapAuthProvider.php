@@ -7,7 +7,8 @@
  *
  * Konfiguration über Konstanten in config/app.php:
  *   LDAP_HOST, LDAP_PORT, LDAP_BASE_DN, LDAP_USERNAME, LDAP_PASSWORD,
- *   LDAP_USE_SSL (ldaps), LDAP_USE_TLS (StartTLS), LDAP_FILTER, LDAP_DEFAULT_ROLE, optional LDAP_TIMEOUT (Sekunden)
+ *   LDAP_USE_SSL (ldaps), LDAP_USE_TLS (StartTLS), LDAP_FILTER, LDAP_DEFAULT_ROLE, optional LDAP_TIMEOUT (Sekunden),
+ *   optional LDAP_LOCKOUT_THRESHOLD (0 = aus, höchstens 10) und LDAP_LOCKOUT_WINDOW (60 bis 7200 Sekunden)
  *
  * @package CMSv2\Core\Auth\LDAP
  */
@@ -38,6 +39,18 @@ final class LdapAuthProvider
     public const FAILURE_UNAVAILABLE = 'unavailable';
     /** LDAP ist nicht eingerichtet. */
     public const FAILURE_NOT_CONFIGURED = 'not_configured';
+    /** Audit 4.3 REST-05: Im CMS vorübergehend gesperrt, kein Bind mit dem Passwort (zählt nicht für die Sperre je IP). */
+    public const FAILURE_LOCKED = 'locked';
+
+    /**
+     * Audit 4.3 REST-05: Fehlversuche je Verzeichniskonto bis zur Sperre im CMS (`LDAP_LOCKOUT_THRESHOLD`, 0 = aus, höchstens
+     * 10) und höchster Abstand der Fehlversuche einer Kette in Sekunden (`LDAP_LOCKOUT_WINDOW`, 60 bis 7200).
+     */
+    public const DEFAULT_LOCKOUT_THRESHOLD = 3;
+    public const DEFAULT_LOCKOUT_WINDOW = 1800;
+
+    /** Audit 4.3 REST-04: RDN ohne Verzeichniseintrag für den Ausgleichs-Bind bei unbekanntem Namen (Ergebnis wird nie ausgewertet). */
+    public const TIMING_DUMMY_RDN = 'cn=365cms-timing-dummy';
 
     private ?Connection $connection = null;
 
@@ -53,12 +66,28 @@ final class LdapAuthProvider
 
     // ── Öffentliche API ──────────────────────────────────────────────────────
 
+    /** Audit 4.3 REST-05: Schwelle der Sperre je Verzeichniskonto, 0 = aus. */
+    public static function lockoutThreshold(): int
+    {
+        return defined('LDAP_LOCKOUT_THRESHOLD') ? max(0, min(10, (int) LDAP_LOCKOUT_THRESHOLD)) : self::DEFAULT_LOCKOUT_THRESHOLD;
+    }
+
+    /** Audit 4.3 REST-05: höchster Abstand zweier Fehlversuche einer Kette und Dauer der Sperre nach dem letzten (Sekunden). */
+    public static function lockoutWindow(): int
+    {
+        return defined('LDAP_LOCKOUT_WINDOW') ? max(60, min(7200, (int) LDAP_LOCKOUT_WINDOW)) : self::DEFAULT_LOCKOUT_WINDOW;
+    }
+
     /**
      * Benutzer gegen LDAP authentifizieren.
      *
+     * Audit 4.3 REST-05: `$beforeBind` erhält nach der Suche den DN (leer bei unbekanntem Namen) und entscheidet, ob mit dem
+     * Passwort gebunden wird. Liefert er nicht true, endet der Versuch mit {@see FAILURE_LOCKED}, ohne weiteren Bind.
+     *
+     * @param (\Closure(string): bool)|null $beforeBind
      * @return array|null  LDAP-Benutzerdaten bei Erfolg, null bei Fehlschlag
      */
-    public function authenticate(string $username, string $password): ?array
+    public function authenticate(string $username, string $password, ?\Closure $beforeBind = null): ?array
     {
         $this->lastFailure = '';
         if (!$this->isConfigured()) {
@@ -89,14 +118,20 @@ final class LdapAuthProvider
             }
 
             $user = $this->findLdapUser($conn, $username);
-            if ($user === null) {
-                $this->lastFailure = self::FAILURE_CREDENTIALS;
+            // DN des gefundenen Users zum Bind verwenden
+            $dn = is_array($user) && is_string($user['dn'] ?? null) ? $user['dn'] : '';
+
+            // Audit 4.3 REST-05: Sperre je Verzeichniskonto genau einmal und vor dem Ausgleichs-Bind prüfen. Gesperrt kostet
+            // damit für bekannte und unbekannte Namen gleich viel (Dienstkonto-Bind und Suche) und bindet nicht mehr.
+            if ($beforeBind !== null && $beforeBind($dn) !== true) {
+                $this->lastFailure = self::FAILURE_LOCKED;
                 return null;
             }
 
-            // DN des gefundenen Users zum Bind verwenden
-            $dn = $user['dn'] ?? '';
             if ($dn === '') {
+                // Audit 4.3 REST-04: gleiche Bind-Folge wie bei falschem Passwort, damit bekannte Verzeichnisnamen nicht an der
+                // Antwortzeit erkennbar sind.
+                $this->bindTimingDummy($conn, $password);
                 $this->lastFailure = self::FAILURE_CREDENTIALS;
                 return null;
             }
@@ -129,6 +164,16 @@ final class LdapAuthProvider
     public function lastFailure(): string
     {
         return $this->lastFailure;
+    }
+
+    /**
+     * Audit 4.3 REST-04: Bind mit einem DN ohne Eintrag und danach wieder als Dienstkonto, wie attempt() bei einem bekannten
+     * Namen. Das Ergebnis zählt nicht. Ein abgewiesener Bind endet in attempt() mit false; wirft das erneute Binden als
+     * Dienstkonto, gilt wie bei einem bekannten Namen „nicht erreichbar“.
+     */
+    private function bindTimingDummy(Connection $conn, string $password): void
+    {
+        $conn->auth()->attempt(self::TIMING_DUMMY_RDN . ',' . LDAP_BASE_DN, $password);
     }
 
     /**
@@ -225,17 +270,60 @@ final class LdapAuthProvider
             ];
         }
 
+        // Audit 4.3 REST-03: Die Spalte email fasst 100 Zeichen. Ohne Strict-Modus kürzte die Datenbank die Adresse still.
+        if (mb_strlen($email, 'UTF-8') > 100) {
+            \CMS\Logger::instance()->withChannel('ldap')->warning('LDAP user sync failed: e-mail address too long for a local account.', [
+                'ldap_dn' => (string) ($ldapUser['dn'] ?? ''),
+            ]);
+            return [
+                'success' => false,
+                'action' => 'error',
+                'user_id' => null,
+                'message' => 'Die E-Mail-Adresse des LDAP-Eintrags ist zu lang für ein lokales Konto.',
+            ];
+        }
+
+        // Audit 4.3 REST-03: Ein lokales Konto mit demselben Namen wird nicht übernommen (das wäre eine Kontoübernahme); das
+        // neue Konto erhält einen freien Namen mit Zusatz.
+        $localUsername = $this->uniqueLocalUsername($username);
+        if ($localUsername === '') {
+            \CMS\Logger::instance()->withChannel('ldap')->warning('LDAP user sync failed: no free local username.', [
+                'ldap_dn' => (string) ($ldapUser['dn'] ?? ''),
+            ]);
+            return [
+                'success' => false,
+                'action' => 'error',
+                'user_id' => null,
+                'message' => 'Für den LDAP-Eintrag ließ sich kein freier lokaler Benutzername bilden.',
+            ];
+        }
+        if ($localUsername !== $username) {
+            \CMS\Logger::instance()->withChannel('ldap')->info('LDAP user created with alternative username because the directory name is taken locally or too long.', [
+                'ldap_dn' => (string) ($ldapUser['dn'] ?? ''),
+                'username' => $localUsername,
+            ]);
+        }
+
         // Neuen Benutzer anlegen – Zufallspasswort (LDAP übernimmt Auth)
         $randomPassword = Security::instance()->hashPassword(bin2hex(random_bytes(32)));
         $defaultRole = defined('LDAP_DEFAULT_ROLE') ? LDAP_DEFAULT_ROLE : 'member';
 
-        $db->execute(
-            "INSERT INTO {$prefix}users (username, email, display_name, password, role, status, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, 'active', NOW(), NOW())",
-            [$username, $email, $name, $randomPassword, $defaultRole]
-        );
-
-        $userId = (int)$db->getPdo()->lastInsertId();
+        // Audit 4.3 REST-03: Integritätsfehler (Wettlauf um Name oder Adresse, zu langer Anzeigename) enden als Fehler statt
+        // als HTTP 500; die Anmeldung meldet dann „nicht zugeordnet“ mit Audit-Grund sync.
+        try {
+            $db->execute(
+                "INSERT INTO {$prefix}users (username, email, display_name, password, role, status, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, 'active', NOW(), NOW())",
+                [$localUsername, $email, $name, $randomPassword, $defaultRole]
+            );
+            $userId = (int)$db->getPdo()->lastInsertId();
+        } catch (\PDOException $e) {
+            \CMS\Logger::instance()->withChannel('ldap')->warning('LDAP user sync failed: local account could not be created.', [
+                'ldap_dn' => (string) ($ldapUser['dn'] ?? ''),
+                'exception' => $e,
+            ]);
+            $userId = 0;
+        }
         if ($userId === 0) {
             return [
                 'success' => false,
@@ -294,30 +382,7 @@ final class LdapAuthProvider
 
             $entries = $this->findDirectoryUsers($conn, max(1, min(1000, $limit)));
 
-            $created = 0;
-            $updated = 0;
-            $skipped = 0;
-            $errors = 0;
-
-            foreach ($entries as $entry) {
-                $result = $this->syncLocalUserDetailed($entry);
-                switch ($result['action']) {
-                    case 'created':
-                        $created++;
-                        break;
-                    case 'updated':
-                        $updated++;
-                        break;
-                    case 'skipped':
-                        $skipped++;
-                        break;
-                    default:
-                        if (!$result['success']) {
-                            $errors++;
-                        }
-                        break;
-                }
-            }
+            ['created' => $created, 'updated' => $updated, 'skipped' => $skipped, 'errors' => $errors] = $this->syncDirectoryEntries($entries);
 
             $processed = count($entries);
             $message = sprintf(
@@ -349,6 +414,52 @@ final class LdapAuthProvider
                 'processed' => 0,
             ];
         }
+    }
+
+    /**
+     * Einträge der Erstsynchronisierung einzeln abgleichen und zählen. Audit 4.3 REST-03: Ein fehlerhafter Eintrag zählt als
+     * Fehler und bricht den Lauf nicht ab; die Zähler bleiben stimmig, und Datenbankmeldungen erscheinen nicht im Admin.
+     *
+     * @param array<int, array> $entries
+     * @return array{created: int, updated: int, skipped: int, errors: int}
+     */
+    private function syncDirectoryEntries(array $entries): array
+    {
+        $created = 0;
+        $updated = 0;
+        $skipped = 0;
+        $errors = 0;
+
+        foreach ($entries as $entry) {
+            try {
+                $result = $this->syncLocalUserDetailed($entry);
+            } catch (\Throwable $e) {
+                $errors++;
+                \CMS\Logger::instance()->withChannel('ldap')->warning('LDAP directory sync entry failed.', [
+                    'ldap_dn' => is_array($entry) ? (string) ($entry['dn'] ?? '') : '',
+                    'exception' => $e,
+                ]);
+                continue;
+            }
+            switch ($result['action']) {
+                case 'created':
+                    $created++;
+                    break;
+                case 'updated':
+                    $updated++;
+                    break;
+                case 'skipped':
+                    $skipped++;
+                    break;
+                default:
+                    if (!$result['success']) {
+                        $errors++;
+                    }
+                    break;
+            }
+        }
+
+        return ['created' => $created, 'updated' => $updated, 'skipped' => $skipped, 'errors' => $errors];
     }
 
     /**
@@ -385,6 +496,35 @@ final class LdapAuthProvider
             && LDAP_HOST !== ''
             && defined('LDAP_BASE_DN')
             && LDAP_BASE_DN !== '';
+    }
+
+    /**
+     * Audit 4.3 REST-03: lokaler Benutzername für ein neues Konto. Der Verzeichnisname bleibt, wenn er frei ist und in die Spalte
+     * passt (60 Zeichen); sonst Kurzform mit Zufallszusatz wie bei SSO (`name-1a2b`). Leer, wenn kein freier Name gefunden wird.
+     */
+    private function uniqueLocalUsername(string $username): string
+    {
+        if (mb_strlen($username, 'UTF-8') <= 60 && !$this->usernameTaken($username)) {
+            return $username;
+        }
+
+        $base = \CMS\Auth\SSO\IdentityLinker::usernameBase($username);
+        for ($i = 0; $i < 6; $i++) {
+            $candidate = $base . '-' . bin2hex(random_bytes(2));
+            if (!$this->usernameTaken($candidate)) {
+                return $candidate;
+            }
+        }
+
+        return '';
+    }
+
+    /** Benutzername lokal vergeben? Die Kollation unterscheidet wie der UNIQUE-Schlüssel nicht nach Groß- und Kleinschreibung. */
+    private function usernameTaken(string $username): bool
+    {
+        $db = Database::instance();
+
+        return (int) $db->get_var("SELECT COUNT(*) FROM {$db->getPrefix()}users WHERE username = ?", [$username]) > 0;
     }
 
     // ── LDAP-Suche ───────────────────────────────────────────────────────────

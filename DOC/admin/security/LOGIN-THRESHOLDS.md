@@ -25,10 +25,17 @@ TOTP or a user-verified passkey are confined to the MFA setup until they add a f
   gemeinsamer Zähler, ein nicht erreichbares Verzeichnis zählt nicht); die Passwort-Zurücksetzung per Link wird höchstens so großzügig begrenzt wie
   der Login. Die zusätzliche Verzögerung je Konto nach 5 Fehlversuchen bleibt unabhängig davon aktiv. Seit 4.2.1 hält
   die IP-Grenze von Passwort-Login und Re-Authentifizierung auch bei gleichzeitigen Anfragen.
+- Seit 4.3.2 hat die Anmeldung mit Firmenkonto zusätzlich eine harte Grenze je Verzeichniskonto (DN), unabhängig von
+  IP und Schreibweise: nach 3 Fehlversuchen in einer Kette mit Abständen von höchstens 30 Minuten bindet das CMS das
+  Konto bis 30 Minuten nach dem letzten Fehlversuch nicht mehr (Aktion `ldap_account`, Konstanten
+  `LDAP_LOCKOUT_THRESHOLD` und `LDAP_LOCKOUT_WINDOW`, keine Einstellung auf dieser Seite). Sie schützt das Konto vor
+  einer Sperre im Active Directory; Einzelheiten unter
+  [../users-groups/AUTH-SETTINGS.md](../users-groups/AUTH-SETTINGS.md#anmeldung-mit-firmenkonto-seit-430).
 - Änderungen werden im Audit-Log festgehalten (`security.login_thresholds_updated`).
 - Dienst: `CMS\Services\LoginThrottleSettings` (`maxAttempts()`, `lockoutSeconds()`, `describe()`, `save()`).
 - **Konsole (seit 4.3.0):** `php CMS/cli.php user:unlock --user=<id|name|mail>` hebt die Sperre eines Kontos auf
-  (Fehlversuche je Konto, Anmeldeversuche mit dessen Benutzername oder Adresse, Fehlversuche des zweiten Faktors);
+  (Fehlversuche je Konto, Anmeldeversuche mit dessen Benutzername oder Adresse, Fehlversuche des zweiten Faktors,
+  seit 4.3.2 auch die Sperre je Verzeichniskonto der Anmeldung mit Firmenkonto);
   Einträge anderer Konten von derselben IP bleiben. Dienst: `CMS\Services\Security\LoginLockoutService`. Der
   Passwort-Login selbst setzt den Zähler des zweiten Faktors weiterhin nicht zurück.
 

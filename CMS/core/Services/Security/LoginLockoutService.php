@@ -25,7 +25,8 @@ final class LoginLockoutService
 
     /**
      * @param list<string> $scopes `login` (Fehlversuche je Konto, Anmeldeversuche mit Benutzername oder E-Mail, die in
-     *                             die Sperre je IP zählen), `mfa` (Fehlversuche des zweiten Faktors)
+     *                             die Sperre je IP zählen, und seit 4.3.2 die Sperre je Verzeichniskonto der Anmeldung mit
+     *                             Firmenkonto), `mfa` (Fehlversuche des zweiten Faktors)
      * @return int entfernte Einträge
      */
     public static function clear(int $userId, string $username, string $email, array $scopes = self::SCOPES): int
@@ -34,6 +35,18 @@ final class LoginLockoutService
         if (in_array('login', $scopes, true)) {
             $keys[Auth::ACCOUNT_FAILURE_ACTION] = ['uid:' . $userId, 'login:' . mb_strtolower($username, 'UTF-8'), 'login:' . mb_strtolower($email, 'UTF-8')];
             $keys['login'] = [$username, $email];
+            // Audit 4.3 REST-05: Sperre je Verzeichniskonto (DN aus user_meta ldap_dn, dazu eingegebene Namen ohne Eintrag).
+            $ldapKeys = [];
+            foreach ([$username, $email] as $name) {
+                if (trim($name) !== '') {
+                    $ldapKeys[] = Auth::ldapLockKey('name', $name);
+                }
+            }
+            $ldapDn = self::ldapDn($userId);
+            if ($ldapDn !== '') {
+                $ldapKeys[] = Auth::ldapLockKey('dn', $ldapDn);
+            }
+            $keys[Auth::LDAP_FAILURE_ACTION] = $ldapKeys;
         }
         if (in_array('mfa', $scopes, true)) {
             $keys['mfa_verify'] = ['user:' . $userId];
@@ -56,5 +69,15 @@ final class LoginLockoutService
         }
 
         return $removed;
+    }
+
+    private static function ldapDn(int $userId): string
+    {
+        $db = Database::instance();
+
+        return trim((string) ($db->get_var(
+            "SELECT meta_value FROM {$db->getPrefix()}user_meta WHERE user_id = ? AND meta_key = 'ldap_dn' LIMIT 1",
+            [$userId]
+        ) ?? ''));
     }
 }
