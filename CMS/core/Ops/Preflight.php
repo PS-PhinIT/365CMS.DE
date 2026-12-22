@@ -24,6 +24,9 @@ if (!defined('ABSPATH')) {
  *
  * Die Prüfungen stammen aus `UpdatesModule::getPreflightData()` und `UpdateService::getSystemRequirements()` (4.2);
  * beide nutzen jetzt diese Klasse, damit Admin-Seite und Konsole dasselbe Ergebnis zeigen.
+ *
+ * 4.3.2 (Audit 4.3 OPS-07): Das Profil `general` (`cli.php check`) prüft zusätzlich das Sperrverzeichnis (`locks`,
+ * `lock_running`), dessen Dateisystem (`lock_fs`) und meldet die Besitzer der Datenverzeichnisse (`owners`).
  */
 final class Preflight
 {
@@ -33,11 +36,16 @@ final class Preflight
     public const WARN_FREE_BYTES = 2147483648;  // 2 GB: darunter Hinweis
     public const MIN_MYSQL_VERSION = '5.7.0';
     public const BACKUP_MAX_AGE_SECONDS = 86400;
+    /** Höchstens so viele Sperrdateien prüft `check` (nach Name sortiert). */
+    public const MAX_LOCK_FILES = 200;
+    /** Dateisysteme, auf denen `flock` unzuverlässig ist. */
+    public const NETWORK_FILESYSTEMS = ['nfs', 'nfs4', 'cifs', 'smb3', 'smbfs'];
 
     /** Prüfungen je Profil, in Anzeigereihenfolge. */
     private const PROFILE_CHECKS = [
         'status' => ['php', 'paths'],
-        'general' => ['php', 'database', 'extensions', 'paths', 'schema', 'update_lock'],
+        // Audit 4.3 OPS-07: Sperrverzeichnis, laufende Sperren, Dateisystem und Besitzer nur in `general` (`check`).
+        'general' => ['php', 'database', 'extensions', 'paths', 'locks', 'lock_fs', 'owners', 'schema', 'update_lock'],
         'update' => ['php', 'database', 'extensions', 'disk', 'paths', 'update_lock', 'maintenance', 'signature'],
         'schema' => ['php', 'database', 'extensions', 'disk', 'paths', 'update_lock', 'backup'],
         'backup' => ['php', 'database', 'disk', 'paths', 'schema', 'update_lock'],
@@ -71,6 +79,9 @@ final class Preflight
                     'paths' => self::pathRows(self::runtimePathRequirements(self::PROFILE_PATHS[$profile])),
                     'schema' => [self::schemaRow()],
                     'update_lock' => [self::updateLockRow(self::updateLockUntil())],
+                    'locks' => [self::lockDirectoryRow(), self::lockRunningRow()],
+                    'lock_fs' => [self::lockFilesystemRow()],
+                    'owners' => [self::ownerRow(self::ownerRequirements())],
                     'maintenance' => [self::maintenanceRow()],
                     'backup' => [self::backupRow()],
                     'signature' => [self::signatureRow(UpdateSignatureVerifier::fromEnvironment())],
@@ -562,6 +573,265 @@ final class Preflight
             'code' => $code,
             'path' => $path,
         ];
+    }
+
+    /**
+     * Sperrverzeichnis (Audit 4.3 OPS-07): anlegbar bzw. beschreibbar (sonst `lock_dir_unusable`, blockiert), Verzeichnis
+     * mit Gruppenschreibrecht und nicht für alle beschreibbar, Sperrdateien gruppenbeschreibbar (0660), in der Gruppe des
+     * Verzeichnisses und beschreibbar (sonst Hinweis `lock_permissions`). Rechte und Gruppe nicht unter Windows.
+     *
+     * @return array<string, string>
+     */
+    public static function lockDirectoryRow(?string $directory = null): array
+    {
+        $dir = rtrim($directory ?? JobLock::directory(), '/\\');
+        $label = 'Sperrverzeichnis';
+        $required = 'beschreibbar, Verzeichnis 0775, Dateien 0660 (mindestens Gruppe rw)';
+        clearstatcache();
+        $unusable = 'Sperrverzeichnis anlegen bzw. beschreibbar machen (0775, Gruppe des Webservers) oder CMS_LOCK_PATH auf ein lokales Verzeichnis setzen; ohne Sperrverzeichnis laufen Cron, Mail-Warteschlange, Sicherung und Datenbank-Update nicht.';
+        if (!is_dir($dir)) {
+            $ancestor = self::nearestExisting($dir);
+            if (!file_exists($dir) && $ancestor !== null && is_dir($ancestor) && is_writable($ancestor)) {
+                return self::row('locks', $label, 'wird beim ersten Lauf angelegt', $required, 'ok', '', '', $dir);
+            }
+
+            return self::row('locks', $label, 'Fehlt', $required, 'blocked', $unusable, 'lock_dir_unusable', $dir);
+        }
+        if (!is_writable($dir)) {
+            return self::row('locks', $label, 'Nicht beschreibbar', $required, 'blocked', $unusable, 'lock_dir_unusable', $dir);
+        }
+
+        $posix = PHP_OS_FAMILY !== 'Windows';
+        $findings = [];
+        $dirPerms = (int) @fileperms($dir) & 07777;
+        if ($posix && ($dirPerms & 0070) !== 0070) {
+            $findings[] = sprintf('Verzeichnis %04o', $dirPerms);
+        }
+        $open = JobLock::directoryProblem($dir);
+        if ($open !== null) {
+            $findings[] = $open;
+        }
+        [$files, $total] = self::lockFiles($dir);
+        $lists = ['ohne Gruppenschreibrecht' => [], 'andere Gruppe' => [], 'nicht beschreibbar' => []];
+        $dirGroup = @filegroup($dir);
+        foreach ($files as $file) {
+            $name = basename($file);
+            if ($posix && ((int) @fileperms($file) & 0060) !== 0060) {
+                $lists['ohne Gruppenschreibrecht'][] = $name;
+            }
+            if ($posix && $dirGroup !== false && @filegroup($file) !== $dirGroup) {
+                $lists['andere Gruppe'][] = $name;
+            }
+            if (!is_writable($file)) {
+                $lists['nicht beschreibbar'][] = $name;
+            }
+        }
+        foreach ($lists as $what => $names) {
+            if ($names !== []) {
+                $findings[] = $what . ': ' . implode(', ', array_slice($names, 0, 5)) . (count($names) > 5 ? ', …' : '');
+            }
+        }
+        if ($findings !== []) {
+            return self::row('locks', $label, implode('; ', $findings), $required, 'warning',
+                'Konsole und PHP-FPM müssen dieselben Sperrdateien öffnen können: Verzeichnis auf 0775 setzen (mit setgid 2775 erben neue Dateien die Gruppe, nie für alle beschreibbar), Sperrdateien auf 0660, beide der Gruppe des Webservers zuordnen (z. B. chgrp -R www-data <Verzeichnis>) und die Konsole als Benutzer des Webservers starten.',
+                'lock_permissions', $dir);
+        }
+        $current = sprintf('%04o, %d Sperrdateien', $dirPerms, $total)
+            . ($total > count($files) ? sprintf(' (erste %d von %d geprüft)', count($files), $total) : '');
+
+        return self::row('locks', $label, $current, $required, 'ok', '', '', $dir);
+    }
+
+    /**
+     * Laufende Sperren (Audit 4.3 OPS-07): Hält ein Lauf seine Sperre länger als sein `ttl_seconds`, Hinweis
+     * `lock_overdue`. Sperren werden nie nach Zeit gebrochen; ein Alarm dafür ist für 4.4 vorgemerkt.
+     *
+     * @return array<string, string>
+     */
+    public static function lockRunningRow(): array
+    {
+        $dir = JobLock::directory();
+        $overdue = [];
+        $held = [];
+        foreach (self::lockFiles($dir)[0] as $file) {
+            $name = basename($file, '.lock');
+            if (!JobLock::isValidName($name)) {
+                continue;
+            }
+            $holder = JobLock::holder($name);
+            if ($holder === null) {
+                continue;
+            }
+            $since = (int) $holder['started_at'] > 0 ? ' seit ' . date('d.m.Y H:i', (int) $holder['started_at']) : '';
+            if ($holder['overdue']) {
+                $overdue[] = $name . $since . ' (PID ' . (int) $holder['pid'] . ($holder['host'] !== '' ? ', Host ' . $holder['host'] : '') . ')';
+            } else {
+                $held[] = $name . $since;
+            }
+        }
+        if ($overdue !== []) {
+            return self::row('lock_running', 'Laufende Sperren', implode('; ', array_slice($overdue, 0, 5)), 'nicht überfällig', 'warning',
+                'Ein Lauf hält seine Sperre länger als vorgesehen. Prozess prüfen und bei einem Hänger beenden; die Sperre wird mit dem Prozessende frei. Sperren werden nie nach Zeit gebrochen.',
+                'lock_overdue', $dir);
+        }
+
+        return self::row('lock_running', 'Laufende Sperren', $held === [] ? 'keine' : implode('; ', array_slice($held, 0, 5)), 'nicht überfällig', 'ok', '', '', $dir);
+    }
+
+    /**
+     * Dateisystem des wirksamen Sperrverzeichnisses laut `/proc/mounts` (Audit 4.3 OPS-07). `flock` ist auf NFS/SMB
+     * unzuverlässig: Hinweis `lock_on_network_fs`. Ohne `/proc/mounts` (BSD, macOS, Windows) nur `info`.
+     *
+     * @param string|false|null $mounts Inhalt von /proc/mounts (Test); null = lesen
+     * @return array<string, string>
+     */
+    public static function lockFilesystemRow(?string $directory = null, string|false|null $mounts = null): array
+    {
+        $dir = rtrim($directory ?? JobLock::directory(), '/\\');
+        $label = 'Dateisystem der Sperren';
+        $required = 'lokales Dateisystem';
+        $mounts ??= is_readable('/proc/mounts') ? @file_get_contents('/proc/mounts') : false;
+        $path = self::resolveExisting($dir);
+        $best = null;
+        if (is_string($mounts) && $mounts !== '' && $path !== '') {
+            foreach (preg_split('/\R/', $mounts) ?: [] as $line) {
+                $fields = preg_split('/\s+/', trim($line)) ?: [];
+                if (count($fields) < 3) {
+                    continue;
+                }
+                $point = (string) preg_replace_callback('/\\\\([0-7]{3})/', static fn (array $m): string => chr((int) octdec($m[1])), $fields[1]);
+                $point = $point === '/' ? '/' : rtrim($point, '/');
+                $matches = $point === '/' || $path === $point || str_starts_with($path, $point . '/');
+                // Längster Mountpunkt gewinnt; bei gleicher Länge die spätere Zeile (darübergelegter Mount).
+                if ($matches && ($best === null || strlen($point) >= strlen($best[0]))) {
+                    $best = [$point, $fields[2]];
+                }
+            }
+        }
+        if ($best === null) {
+            return self::row('lock_fs', $label, 'nicht ermittelbar', $required, 'info',
+                'Sperrverzeichnis auf lokalem Speicher halten; flock ist auf NFS unzuverlässig.', '', $dir);
+        }
+        if (in_array(strtolower($best[1]), self::NETWORK_FILESYSTEMS, true)) {
+            return self::row('lock_fs', $label, $best[1] . ' (' . $best[0] . ')', $required, 'warning',
+                'flock ist auf Netzwerk-Dateisystemen unzuverlässig; zwei Prozesse könnten denselben Lauf gleichzeitig starten. In config/app.php CMS_LOCK_PATH auf ein lokales Verzeichnis setzen, das Webserver und Konsole gemeinsam nutzen.',
+                'lock_on_network_fs', $dir);
+        }
+
+        return self::row('lock_fs', $label, $best[1], $required, 'ok', '', '', $dir);
+    }
+
+    /**
+     * Besitzer von cache/, uploads/ und Sicherungsverzeichnis (Audit 4.3 OPS-07, SECURITY-PRIVACY C3). Unter Windows leer.
+     *
+     * @return array<string, array{path: string, uid: int|null, name: string}>
+     */
+    public static function ownerRequirements(): array
+    {
+        if (PHP_OS_FAMILY === 'Windows') {
+            return [];
+        }
+        $paths = [
+            'cache' => ABSPATH . 'cache',
+            'uploads' => defined('UPLOAD_PATH') ? (string) constant('UPLOAD_PATH') : ABSPATH . 'uploads',
+            'backups' => BackupService::resolveConfiguredBackupRoot(),
+        ];
+        $owners = [];
+        foreach ($paths as $key => $path) {
+            $path = rtrim($path, '/\\');
+            $uid = file_exists($path) ? @fileowner($path) : false;
+            $uid = is_int($uid) ? $uid : null;
+            $name = '';
+            if ($uid !== null) {
+                $entry = function_exists('posix_getpwuid') ? @posix_getpwuid($uid) : false;
+                $name = is_array($entry) && isset($entry['name']) ? (string) $entry['name'] : '#' . $uid;
+            }
+            $owners[$key] = ['path' => $path, 'uid' => $uid, 'name' => $name];
+        }
+
+        return $owners;
+    }
+
+    /**
+     * Meldet die Besitzer nur (keine Warnung): root:www-data mit Gruppenschreibrecht ist eine gültige Einrichtung, und
+     * nicht beschreibbare Verzeichnisse bzw. Sperrdateien melden schon `paths` und `locks`.
+     *
+     * @param array<string, array{path: string, uid: int|null, name: string}> $owners
+     * @return array<string, string>
+     */
+    public static function ownerRow(array $owners, ?int $processUid = null): array
+    {
+        $label = 'Besitzer der Datenverzeichnisse';
+        $required = 'Benutzer bzw. Gruppe des Webservers';
+        if ($owners === []) {
+            return self::row('owners', $label, 'nicht ermittelbar', $required, 'info', '');
+        }
+        $parts = [];
+        $rootPath = '';
+        foreach ($owners as $key => $owner) {
+            $parts[] = $key . ': ' . ($owner['uid'] === null ? 'fehlt' : $owner['name']);
+            if ($owner['uid'] === 0 && $rootPath === '') {
+                $rootPath = $owner['path'];
+            }
+        }
+        $processUid ??= OpsContext::effectiveUid();
+        if ($rootPath !== '' && $processUid !== 0) {
+            return self::row('owners', $label, implode(', ', $parts), $required, 'info',
+                'Ein Verzeichnis gehört root. Das ist nur in Ordnung, wenn die Gruppe des Webservers schreiben darf (etwa root:www-data mit 2775); sonst den Besitzer auf den Benutzer des Webservers setzen und die Konsole als dieser Benutzer starten.',
+                '', $rootPath);
+        }
+
+        return self::row('owners', $label, implode(', ', $parts), $required, 'ok', '');
+    }
+
+    /**
+     * Sperrdateien des Verzeichnisses, nach Name sortiert, höchstens MAX_LOCK_FILES.
+     *
+     * @return array{0: list<string>, 1: int}
+     */
+    private static function lockFiles(string $dir): array
+    {
+        $entries = is_dir($dir) ? @scandir($dir) : false;
+        $files = [];
+        foreach (is_array($entries) ? $entries : [] as $entry) {
+            $path = $dir . DIRECTORY_SEPARATOR . $entry;
+            if (str_ends_with($entry, '.lock') && $entry[0] !== '.' && is_file($path) && !is_link($path)) {
+                $files[] = $path;
+            }
+        }
+        sort($files);
+
+        return [array_slice($files, 0, self::MAX_LOCK_FILES), count($files)];
+    }
+
+    /** Nächster existierender Pfad auf dem Weg nach oben; null, wenn keiner existiert. */
+    private static function nearestExisting(string $path): ?string
+    {
+        $current = $path;
+        while (!file_exists($current)) {
+            $parent = dirname($current);
+            if ($parent === $current) {
+                return null;
+            }
+            $current = $parent;
+        }
+
+        return $current;
+    }
+
+    /** realpath des nächsten existierenden Vorfahren plus der noch fehlende Rest (Symlinks wie cache → /mnt/nfs). */
+    private static function resolveExisting(string $path): string
+    {
+        $existing = self::nearestExisting($path);
+        if ($existing === null) {
+            return $path;
+        }
+        $real = realpath($existing);
+        if ($real === false) {
+            return $path;
+        }
+
+        return rtrim($real, '/\\') . substr($path, strlen(rtrim($existing, '/\\')));
     }
 
     /**

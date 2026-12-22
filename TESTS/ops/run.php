@@ -9,7 +9,8 @@
  * per Quelltextprüfung (das Datenbank-Update prüft die Suite schema-upgrade gegen eine echte Datenbank).
  * W1.3: Preflight (Speicher, Erweiterungen, Profil `status`, Wartungssperre, Sicherung, Paketprüfung) ohne Datenbank.
  * W1.4: Redactor, RunResult, OpsContext. W1.5: Anknüpfungen für Alarme (Cron, Backup, Datenbank-Update).
- * Audit 4.3 (4.3.2): Symlinks, harte Links und Rechte 0660 (OPS-01), Aufräumen freier Sperrdateien (OPS-13), gemeinsame
+ * Audit 4.3 (4.3.2): Symlinks, harte Links und Rechte 0660 (OPS-01), check mit Sperrverzeichnis, Dateisystem und
+ * Besitzern (OPS-07), Aufräumen freier Sperrdateien (OPS-13), gemeinsame
  * Maskierung (OPS-02), Protokoll gescheiterter Prüfungen (OPS-08), busy bei laufendem
  * Core-Update (OPS-11).
  *
@@ -657,6 +658,96 @@ T::run('W1.3: Preflight – Profil status, Wartungssperre, Sicherung, Wartungsmo
     T::same(['warning', 'backup_stale'], $pick(Preflight::backupRow($now - 86401, $now)), 'Sicherung älter als 24 h: Hinweis');
     T::same(['ok', ''], $pick(Preflight::backupRow($now - 3600, $now)), 'frische Sicherung: ok');
     T::same([['info', 'maintenance_off'], ['ok', '']], [$pick(Preflight::maintenanceRow(false)), $pick(Preflight::maintenanceRow(true))], 'Wartungsmodus aus: nur info (kein Dauerhinweis)');
+});
+
+T::run('Audit 4.3 OPS-07: check prüft Sperrverzeichnis, laufende Sperren, Dateisystem und Besitzer', static function (): void {
+    $keys = array_column(Preflight::run('general')->checks, 'key');
+    T::same(['locks', 'lock_running', 'lock_fs', 'owners'], array_values(array_intersect($keys, ['locks', 'lock_running', 'lock_fs', 'owners'])), 'Profil general: neue Zeilen in dieser Reihenfolge');
+    T::check(array_search('locks', $keys, true) > array_search('path:assets', $keys, true), 'Sperrverzeichnis nach den Schreibrechten', T::export($keys));
+    T::same(['php', 'path:cache', 'path:logs'], array_column(Preflight::run('status')->checks, 'key'), 'Profil status unverändert');
+    $row = static fn (array $r): array => [$r['status'], $r['code']];
+
+    $old = umask(0022);
+    $d = rtrim(ABSPATH, '/') . '/ops07-locks';
+    try {
+        opsRemove($d);
+        mkdir($d, 0775);
+        chmod($d, 0775);
+        file_put_contents($d . '/backup.lock', '');
+        chmod($d . '/backup.lock', 0660);
+        $ok = Preflight::lockDirectoryRow($d);
+        T::same([['ok', ''], '0775, 1 Sperrdateien'], [$row($ok), $ok['current']], 'Verzeichnis 0775, Datei 0660: ok', T::export($ok));
+        T::check(str_contains($ok['required'], '0660'), 'Vorgabe nennt 0660');
+        chmod($d, 0755);
+        $narrow = Preflight::lockDirectoryRow($d);
+        T::check($row($narrow) === ['warning', 'lock_permissions'] && str_contains($narrow['current'], 'Verzeichnis 0755'), 'Verzeichnis ohne Gruppenschreibrecht: Hinweis', T::export($narrow));
+        T::check(str_contains($narrow['instruction'], '0660') && !str_contains($narrow['instruction'], '0664'), 'Anleitung nennt 0660');
+        chmod($d, 0777);
+        $open = Preflight::lockDirectoryRow($d);
+        T::check($row($open) === ['warning', 'lock_permissions'] && str_contains($open['current'], 'für alle beschreibbar (0777)'), 'für alle beschreibbar: Hinweis (OPS-01)', T::export($open));
+        chmod($d, 0775);
+        chmod($d . '/backup.lock', 0600);
+        $file = Preflight::lockDirectoryRow($d);
+        T::check($row($file) === ['warning', 'lock_permissions'] && str_contains($file['current'], 'ohne Gruppenschreibrecht: backup.lock'), 'Sperrdatei ohne Gruppenschreibrecht: Hinweis', T::export($file));
+        chmod($d . '/backup.lock', 0660);
+        $otherGid = function_exists('posix_getgid') ? (posix_getgid() === 0 ? 65534 : 0) : null;
+        if ($otherGid !== null && @chgrp($d . '/backup.lock', $otherGid)) {
+            clearstatcache();
+            $group = Preflight::lockDirectoryRow($d);
+            T::check(str_contains($group['current'], 'andere Gruppe: backup.lock'), 'Sperrdatei in anderer Gruppe: Hinweis', T::export($group));
+            @chgrp($d . '/backup.lock', (int) filegroup($d));
+        } else {
+            T::info('Gruppenwechsel nicht möglich, Prüfung übersprungen');
+        }
+        $missing = Preflight::lockDirectoryRow($d . '/neu');
+        T::check($row($missing) === ['ok', ''] && str_contains($missing['current'], 'angelegt'), 'fehlendes Verzeichnis unter beschreibbarem Elternteil: ok', T::export($missing));
+        file_put_contents($d . '/datei', 'x');
+        T::same(['blocked', 'lock_dir_unusable'], $row(Preflight::lockDirectoryRow($d . '/datei/locks')), 'Pfad unter einer Datei: blockiert');
+        T::same(['blocked', 'lock_dir_unusable'], $row(Preflight::lockDirectoryRow($d . '/datei')), 'Datei statt Verzeichnis: blockiert');
+    } finally {
+        umask($old);
+        opsRemove($d);
+    }
+
+    $lock = JobLock::acquire('search-index', 1);
+    $handle = fopen(JobLock::path('search-index'), 'r+');
+    ftruncate($handle, 0);
+    fwrite($handle, (string) json_encode(['name' => 'search-index', 'source' => 'cli', 'pid' => 4711, 'host' => 'web1', 'started_at' => time() - 100, 'ttl_seconds' => 10]));
+    fclose($handle);
+    $running = Preflight::lockRunningRow();
+    T::check($row($running) === ['warning', 'lock_overdue'] && str_contains($running['current'], 'search-index seit ') && str_contains($running['current'], '(PID 4711, Host web1)'), 'überfällige Sperre: Hinweis lock_overdue', T::export($running));
+    $lock?->release();
+    $free = Preflight::lockRunningRow();
+    T::same([['ok', ''], 'keine'], [$row($free), $free['current']], 'nach release(): keine laufende Sperre');
+    $backup = JobLock::acquire('backup', 3600);
+    T::check(str_contains(Preflight::lockRunningRow()['current'], 'backup seit '), 'laufende, nicht überfällige Sperre: ok mit Name');
+    $backup?->release();
+
+    $base = (string) realpath(rtrim(ABSPATH, '/'));
+    $locks = $base . '/cache/locks';
+    $nfs = "rootfs / ext4 rw 0 0\nsrv:/x {$base}/cache nfs4 rw 0 0\n";
+    $fs = Preflight::lockFilesystemRow($locks, $nfs);
+    T::check($row($fs) === ['warning', 'lock_on_network_fs'] && str_contains($fs['current'], 'nfs4 (' . $base . '/cache)'), 'Sperrverzeichnis auf NFS: Hinweis', T::export($fs));
+    T::check(str_contains($fs['instruction'], 'CMS_LOCK_PATH'), 'Hinweis empfiehlt CMS_LOCK_PATH');
+    T::same(['ok', 'tmpfs'], [Preflight::lockFilesystemRow($locks, $nfs . "tmpfs {$base}/cache tmpfs rw 0 0\n")['status'], Preflight::lockFilesystemRow($locks, $nfs . "tmpfs {$base}/cache tmpfs rw 0 0\n")['current']], 'darübergelegter Mount gewinnt');
+    T::same('ok', Preflight::lockFilesystemRow($locks, "rootfs / ext4 rw 0 0\nsrv:/x {$base}/cachefoo nfs rw 0 0\n")['status'], 'Präfix ohne Trenner trifft nicht');
+    $spaced = $base . '/mit leer';
+    T::same('cifs', explode(' ', Preflight::lockFilesystemRow($spaced . '/locks', "rootfs / ext4 rw 0 0\n//nas/x " . str_replace(' ', '\\040', $spaced) . " cifs rw 0 0\n")['current'])[0], 'Oktal-Escape im Mountpunkt dekodiert');
+    T::same(['info', '', 'nicht ermittelbar'], [Preflight::lockFilesystemRow($locks, false)['status'], Preflight::lockFilesystemRow($locks, false)['code'], Preflight::lockFilesystemRow($locks, false)['current']], 'ohne /proc/mounts: info');
+    @mkdir($base . '/nfs-ziel');
+    @symlink($base . '/nfs-ziel', $base . '/nfs-link');
+    T::same('lock_on_network_fs', Preflight::lockFilesystemRow($base . '/nfs-link/locks', "rootfs / ext4 rw 0 0\nsrv:/x {$base}/nfs-ziel nfs rw 0 0\n")['code'], 'Symlink wird über den existierenden Vorfahren aufgelöst');
+    @unlink($base . '/nfs-link');
+    @rmdir($base . '/nfs-ziel');
+
+    $owners = ['cache' => ['path' => '/x/cache', 'uid' => 0, 'name' => 'root'], 'uploads' => ['path' => '/x/uploads', 'uid' => 33, 'name' => 'www-data'], 'backups' => ['path' => '/x/backups', 'uid' => null, 'name' => '']];
+    $rootOwned = Preflight::ownerRow($owners, 33);
+    T::same(['info', '', 'cache: root, uploads: www-data, backups: fehlt', '/x/cache'], [$rootOwned['status'], $rootOwned['code'], $rootOwned['current'], $rootOwned['path']], 'root-eigenes Verzeichnis: nur gemeldet (info), keine Warnung');
+    T::same(['ok', ''], $row(Preflight::ownerRow($owners, 0)), 'Prozess als root: ok');
+    T::same('ok', Preflight::ownerRow(['cache' => ['path' => '/x/cache', 'uid' => 33, 'name' => 'www-data']], 33)['status'], 'alle www-data: ok');
+    T::same('info', Preflight::ownerRow([])['status'], 'nicht ermittelbar: info');
+    T::same(['cache', 'uploads', 'backups'], array_keys(Preflight::ownerRequirements()), 'Besitzer von cache, uploads und Sicherungen');
+    T::check(!in_array('warning', array_column(array_filter(Preflight::run('general')->checks, static fn (array $r): bool => $r['key'] === 'owners'), 'status'), true), 'owners warnt nie');
 });
 
 T::run('Audit 4.3 OPS-08: gescheiterte Einzelprüfung steht im Log-Kanal preflight', static function (): void {
