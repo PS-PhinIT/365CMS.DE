@@ -464,7 +464,7 @@ T::run('W1.2: Backup, Wiederherstellung und Offsite-Wiederholung unter der Sperr
     }
 
     $source = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Services/BackupService.php');
-    T::check(str_contains($source, '$rollbackBackup = $this->buildFullBackup();'), 'Rückfallsicherung der Wiederherstellung ohne zweite Sperre (sonst blockiert sie sich selbst)');
+    T::check(str_contains($source, '$rollbackBackup = $this->buildFullBackup($backupName);'), 'Rückfallsicherung der Wiederherstellung ohne zweite Sperre (sonst blockiert sie sich selbst)');
 });
 
 T::run('W1.2: Datenaufbewahrung unter der Sperre retention', static function (): void {
@@ -477,12 +477,31 @@ T::run('W1.2: Datenaufbewahrung unter der Sperre retention', static function ():
     } finally {
         $child->stop();
     }
+    // Audit 4.3 CLI-07: Sperrdatei nicht anlegbar (an ihrer Stelle liegt ein Verzeichnis, wirkt auch als root) ist kein „läuft bereits“.
+    $path = JobLock::path('retention');
+    @unlink($path);
+    mkdir($path);
+    try {
+        $retention = opsBare(\CMS\Services\DataRetentionService::class);
+        $thrown = null;
+        try {
+            $retention->runIfFree();
+        } catch (JobLockException $e) {
+            $thrown = $e;
+        }
+        T::check($thrown instanceof JobLockException, 'runIfFree(): Sperrdatei nicht anlegbar → JobLockException statt null (nicht „läuft bereits“)');
+        T::same([], $retention->run(), 'run(): Sperrdatei nicht anlegbar → nichts gelöscht, keine Ausnahme (Cron)');
+    } finally {
+        rmdir($path);
+    }
     $source = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Services/DataRetentionService.php');
     T::check(str_contains($source, "\$lock = \$this->acquireRetentionLock('rule:' . \$key);"), 'runRule() nimmt dieselbe Sperre');
     $admin = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/admin/modules/legal/DataRetentionModule.php');
     T::check(str_contains($admin, '$result = $this->service->runIfFree();') && substr_count($admin, "__('retention.error.busy')") === 2, 'Admin: „Alle ausführen“ und Einzelregel melden die belegte Sperre');
+    T::check(substr_count($admin, "__('retention.error.lock_unavailable')") === 2, 'Admin: „Alle ausführen“ und Einzelregel melden die nicht anlegbare Sperrdatei eigens (CLI-07)');
     foreach (['de', 'en'] as $lang) {
         T::check(str_contains((string) file_get_contents(dirname(__DIR__, 2) . "/CMS/lang/{$lang}.yaml"), '"retention.error.busy":'), "Übersetzung retention.error.busy ({$lang})");
+        T::check(str_contains((string) file_get_contents(dirname(__DIR__, 2) . "/CMS/lang/{$lang}.yaml"), '"retention.error.lock_unavailable":'), "Übersetzung retention.error.lock_unavailable ({$lang})");
     }
 });
 
@@ -829,6 +848,8 @@ T::run('W1.4: Redactor entfernt Secrets und Personenbezug', static function (): 
     T::same('https://[entfernt]@example.test/', Redactor::redactText('https://user:pa55@example.test/'), 'Zugangsdaten in URLs');
     T::same('[entfernt] danach', Redactor::redactText("-----BEGIN PRIVATE KEY-----\nMIIabc\n-----END PRIVATE KEY----- danach"), 'PEM-Block');
     T::same(['[entfernt]', '[entfernt]', 'zip', 3], array_values(array_intersect_key(Redactor::redact(['client_ip' => '1', 'user_agent' => 'x', 'description' => 'zip', 'mail_queue' => 3]), array_flip(['client_ip', 'user_agent', 'description', 'mail_queue']))), 'Schlüssel mit Personenbezug, ohne Fehltreffer bei description/mail_queue');
+    T::same(['per_address_attempts_kept' => 3, 'ip_attempts' => '[entfernt]', 'ip' => '[entfernt]'], Redactor::redact(['per_address_attempts_kept' => 3, 'ip_attempts' => '203.0.113.66', 'ip' => '203.0.113.66']), 'Zählwert per_address_attempts_kept von user:unlock bleibt ohne Ausnahme im Redactor lesbar (Audit 4.3 CLI-04), ip-Schlüssel nicht');
+    T::same(['[entfernt]', '[entfernt]'], array_values(Redactor::redact(['ip_attempts_kept' => 3, 'remote_addr_count' => 1])), 'Audit 4.3 CLI-04: keine Ausnahme mehr für Zählwerte mit ip-Teil im Schlüssel');
     $deep = ['a' => ['b' => ['c' => ['d' => ['e' => ['f' => ['g' => ['h' => ['i' => 'tief']]]]]]]]];
     T::check(!str_contains((string) json_encode(Redactor::redact($deep)), 'tief'), 'Verschachtelung begrenzt');
 });

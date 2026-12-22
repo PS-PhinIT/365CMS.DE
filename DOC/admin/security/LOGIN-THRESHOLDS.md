@@ -28,8 +28,11 @@ TOTP or a user-verified passkey are confined to the MFA setup until they add a f
 - Änderungen werden im Audit-Log festgehalten (`security.login_thresholds_updated`).
 - Dienst: `CMS\Services\LoginThrottleSettings` (`maxAttempts()`, `lockoutSeconds()`, `describe()`, `save()`).
 - **Konsole (seit 4.3.0):** `php CMS/cli.php user:unlock --user=<id|name|mail>` hebt die Sperre eines Kontos auf
-  (Fehlversuche je Konto, Anmeldeversuche mit dessen Benutzername oder Adresse, Fehlversuche des zweiten Faktors);
-  Einträge anderer Konten von derselben IP bleiben. Dienst: `CMS\Services\Security\LoginLockoutService`. Der
+  (Fehlversuche je Konto, Fehlversuche des zweiten Faktors); Einträge anderer Konten von derselben IP bleiben.
+  Anmeldeversuche mit dessen Benutzername oder Adresse, die in die Sperre je IP zählen, entfernt der Befehl seit 4.3.2
+  nur mit `--ip=<adresse>` und nur von dieser Adresse, sonst bekäme ein Angreifer gegen das Konto neue Versuche.
+  Verbleibende Zeilen nennt er als Warnung (`data.per_address_attempts_kept`); ohne `--ip` endet die Sperre je IP des
+  Kontoinhabers mit der Sperrdauer. Dienst: `CMS\Services\Security\LoginLockoutService`. Der
   Passwort-Login selbst setzt den Zähler des zweiten Faktors weiterhin nicht zurück.
 
 ## Passwort-Richtlinie

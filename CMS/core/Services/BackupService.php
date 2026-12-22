@@ -163,8 +163,14 @@ class BackupService
         return $this->reportBackupFailure('full', $this->withBackupLock('create-full', fn (): array => $this->buildFullBackup()));
     }
 
-    /** Vollbackup ohne eigene Sperre (Aufrufer hält `backup`, z. B. die Rückfallsicherung der Wiederherstellung). */
-    private function buildFullBackup(): array
+    /**
+     * Vollbackup ohne eigene Sperre (Aufrufer hält `backup`, z. B. die Rückfallsicherung der Wiederherstellung).
+     *
+     * Audit 4.3 CLI-09: Mit `$rollbackFor` (Name der einzuspielenden Sicherung) entsteht der Rollback-Snapshot einer
+     * Wiederherstellung; kein `cms_backup_created` (keine Offsite-Kopie, keine Aufbewahrung, keine Entwarnung),
+     * Manifest-Feld `rollback_for`.
+     */
+    private function buildFullBackup(string $rollbackFor = ''): array
     {
         $backupPath = null;
 
@@ -196,6 +202,9 @@ class BackupService
                 'cms_version' => $this->getCmsVersion(),
                 'checksums' => $this->buildBackupChecksums($backupPath, $dbFile, $filesZip),
             ];
+            if ($rollbackFor !== '') {
+                $manifest['rollback_for'] = $rollbackFor;
+            }
             if ($encryption !== null) {
                 $manifest['encryption'] = $encryption;
             }
@@ -207,7 +216,9 @@ class BackupService
             
             // Log backup
             $this->logBackup('full', $backupName, $manifest['size']);
-            $this->notifyBackupCreated($backupName, 'full');
+            if ($rollbackFor === '') {
+                $this->notifyBackupCreated($backupName, 'full');
+            }
             
             return [
                 'success' => true,
@@ -957,15 +968,23 @@ class BackupService
         $issues = [];
         $databaseFile = trim(basename((string) ($manifest['database'] ?? '')));
         $filesArchive = trim(basename((string) ($manifest['files'] ?? '')));
-        $databaseAvailable = $databaseFile !== '' && is_file($path . DIRECTORY_SEPARATOR . $databaseFile);
-        $filesAvailable = $filesArchive !== '' && is_file($path . DIRECTORY_SEPARATOR . $filesArchive);
+        // Audit 4.3 CLI-02: Ein Teil, der ein symbolischer Link ist (oder außerhalb des Roots liegt), macht die Sicherung
+        // unvollständig. Sonst prüfte erst der Import den Root, nach Snapshot und ggf. eingespieltem Dump.
+        $databaseLinked = $databaseFile !== '' && $this->isLinkedBackupPart($path . DIRECTORY_SEPARATOR . $databaseFile);
+        $filesLinked = $filesArchive !== '' && $this->isLinkedBackupPart($path . DIRECTORY_SEPARATOR . $filesArchive);
+        $databaseAvailable = $databaseFile !== '' && !$databaseLinked && is_file($path . DIRECTORY_SEPARATOR . $databaseFile);
+        $filesAvailable = $filesArchive !== '' && !$filesLinked && is_file($path . DIRECTORY_SEPARATOR . $filesArchive);
         if ($databaseFile === '' && $filesArchive === '') {
             $issues[] = 'Manifest verweist auf keine Sicherungsdateien';
         }
-        if ($databaseFile !== '' && !$databaseAvailable) {
+        if ($databaseLinked) {
+            $issues[] = 'Datenbank-Dump ist ein symbolischer Link (' . $databaseFile . ')';
+        } elseif ($databaseFile !== '' && !$databaseAvailable) {
             $issues[] = 'Datenbank-Dump fehlt (' . $databaseFile . ')';
         }
-        if ($filesArchive !== '' && !$filesAvailable) {
+        if ($filesLinked) {
+            $issues[] = 'Datei-Archiv ist ein symbolischer Link (' . $filesArchive . ')';
+        } elseif ($filesArchive !== '' && !$filesAvailable) {
             $issues[] = 'Datei-Archiv fehlt (' . $filesArchive . ')';
         }
 
@@ -978,6 +997,12 @@ class BackupService
         $manifest['error'] = $issues === [] ? '' : 'Backup ist unvollständig: ' . implode('; ', $issues) . '.';
 
         return $manifest;
+    }
+
+    /** Audit 4.3 CLI-02: Teil einer Sicherung, der kein eigener Eintrag im Backup-Verzeichnis ist (symbolischer Link oder Ziel außerhalb). */
+    private function isLinkedBackupPart(string $path): bool
+    {
+        return is_link($path) || (file_exists($path) && !$this->isWithinBackupRoot($path));
     }
 
     /** @return array<string, mixed>|null */
@@ -1153,7 +1178,7 @@ class BackupService
                 $this->assertRestorableFilesArchive($filesSource);
             }
 
-            $rollbackBackup = $this->buildFullBackup();
+            $rollbackBackup = $this->buildFullBackup($backupName);
             if (empty($rollbackBackup['success']) || empty($rollbackBackup['name'])) {
                 throw new \RuntimeException('Vor der Wiederherstellung konnte kein Sicherungs-Snapshot erstellt werden.');
             }
@@ -1468,11 +1493,12 @@ class BackupService
     /** @param array<string, mixed> $record */
     private function resolveBackupDatabasePath(array $record): string
     {
+        // Audit 4.3 CLI-02: keine Symlink-Teile lesen (Prüfung, Entschlüsselung, Dry-Run, Download).
         $name = trim(basename((string) ($record['name'] ?? '')));
         if ($name !== '' && $this->isLegacyDatabaseBackupFile($name)) {
             $path = $this->backupRoot() . $name;
 
-            return is_file($path) ? $path : '';
+            return is_file($path) && !$this->isLinkedBackupPart($path) ? $path : '';
         }
 
         $databaseFile = trim(basename((string) ($record['database'] ?? '')));
@@ -1482,7 +1508,7 @@ class BackupService
 
         $path = $this->backupRoot() . $name . DIRECTORY_SEPARATOR . $databaseFile;
 
-        return is_file($path) ? $path : '';
+        return is_file($path) && !$this->isLinkedBackupPart($path) ? $path : '';
     }
 
     /** @param array<string, mixed> $record */
@@ -1496,7 +1522,7 @@ class BackupService
 
         $path = $this->backupRoot() . $name . DIRECTORY_SEPARATOR . $filesArchive;
 
-        return is_file($path) ? $path : '';
+        return is_file($path) && !$this->isLinkedBackupPart($path) ? $path : '';
     }
 
     private function restoreDatabaseDump(string $filePath): void
@@ -3066,6 +3092,10 @@ class BackupService
     {
         if ($path === '') {
             return ['path' => '', 'decrypted' => false, 'key_id' => ''];
+        }
+        // Audit 4.3 CLI-02: Die Entschlüsselung schreibt ins Arbeitsverzeichnis im Root; die Quelle muss selbst dort liegen.
+        if ($this->isLinkedBackupPart($path) || !is_file($path)) {
+            throw new \RuntimeException($label . ': Datei ist ein symbolischer Link oder liegt außerhalb des Backup-Verzeichnisses.');
         }
 
         $crypto = CryptoService::getInstance();

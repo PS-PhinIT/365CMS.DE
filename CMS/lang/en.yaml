@@ -1738,6 +1738,7 @@ default:
   "retention.notice.settings_saved": "Settings saved."
   "retention.error.run_failed": "The rule could not be run."
   "retention.error.busy": "Data retention is already running. Please try again in a few minutes."
+  "retention.error.lock_unavailable": "The data retention lock file could not be created. Details have been logged internally."
   "retention.error.run_all_partial": "%d entries processed; failed: %s"
   "retention.error.save_failed": "Saving failed."
   "retention.error.unknown_action": "Unknown action."

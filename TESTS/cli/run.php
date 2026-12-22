@@ -646,6 +646,108 @@ T::run('W2.1: Quelltext (OPcache-Marke, Toolbar, Diagnosebericht)', static funct
     T::check(str_contains((string) file_get_contents($core . 'admin/modules/system/SystemInfoModule.php'), 'public function buildDiagnosticReportPayload(): array'), 'Diagnosebericht ist für die Konsole erreichbar');
 });
 
+T::run('Audit 4.3 CLI-10: diagnose --output nur außerhalb des CMS-Verzeichnisses, 0600 ab dem Anlegen', static function () use ($cliRoot): void {
+    // Stub nur für diesen Block: Im Hauptprozess lädt sonst niemand die echte Klasse (W2.1 liest nur ihren Quelltext).
+    @mkdir($cliRoot . '/admin/modules/system', 0775, true);
+    file_put_contents($cliRoot . '/admin/modules/system/SystemInfoModule.php', "<?php\nfinal class SystemInfoModule { public function buildDiagnosticReportPayload(): array { return ['manifest' => ['report_type' => 'cli-test']]; } }\n");
+    $outside = sys_get_temp_dir() . '/cms-cli-diag-' . getmypid() . '-' . bin2hex(random_bytes(3));
+    mkdir($outside, 0700);
+    symlink($cliRoot . '/cache', $outside . '/into-webroot');
+    symlink($cliRoot . '/cache/leak.json', $outside . '/dangling.json');
+    register_shutdown_function(static function () use ($outside): void {
+        foreach (glob($outside . '/*') ?: [] as $entry) {
+            @unlink($entry);
+        }
+        @rmdir($outside);
+    });
+    $command = new CMS\Cli\Commands\DiagnoseCommand();
+    $run = static function (string $target) use ($command): array {
+        try {
+            $result = $command->execute(
+                Input::parse(['diagnose', '--output=' . $target], static fn (string $name): ?array => $name === 'diagnose' ? $command->options() : null),
+                new Output(Output::QUIET, fopen('php://memory', 'w'), fopen('php://memory', 'w'))
+            );
+
+            return [$result->status, $result->code];
+        } catch (UsageException $e) {
+            return ['usage', $e->errorCode];
+        }
+    };
+    $previousUmask = umask(022);
+    $cwd = (string) getcwd();
+    try {
+        T::same(['usage', 'output_in_webroot'], $run($cliRoot . '/diag.json'), 'Ziel direkt im CMS-Verzeichnis: Exit 2 output_in_webroot');
+        T::check(!file_exists($cliRoot . '/diag.json'), 'keine Datei im CMS-Verzeichnis angelegt');
+        chdir($cliRoot);
+        T::same(['usage', 'output_in_webroot'], $run('rel.json'), 'relativer Pfad aus dem CMS-Verzeichnis: abgelehnt');
+        chdir($cwd);
+        T::check(!file_exists($cliRoot . '/rel.json'), 'relativ: keine Datei angelegt');
+        T::same(['usage', 'output_in_webroot'], $run($cliRoot . '/cache/../logs/x.json'), 'Pfad mit „..“ ins CMS-Verzeichnis: abgelehnt');
+        T::same(['usage', 'output_in_webroot'], $run($outside . '/into-webroot/s.json'), 'Verzeichnis-Symlink von außen ins CMS-Verzeichnis: abgelehnt');
+        T::check(!file_exists($cliRoot . '/cache/s.json'), 'über den Verzeichnis-Symlink nichts geschrieben');
+        T::same(['usage', 'invalid_value'], $run($outside . '/dangling.json'), 'hängender Symlink als Ziel: invalid_value');
+        T::check(!file_exists($cliRoot . '/cache/leak.json'), 'hängender Symlink: sein Ziel im CMS-Verzeichnis wird nicht angelegt');
+        T::same(['ok', ''], $run($outside . '/d.json'), 'Ziel außerhalb: geschrieben');
+        clearstatcache();
+        T::same(0600, fileperms($outside . '/d.json') & 0777, 'Bericht mit Rechten 0600');
+        T::same('cli-test', json_decode((string) file_get_contents($outside . '/d.json'), true)['manifest']['report_type'] ?? null, 'Bericht enthält das JSON');
+        T::same(022, umask(), 'umask danach wie vorher');
+        T::same(['usage', 'invalid_value'], $run($outside . '/d.json'), 'vorhandene Datei wird nicht überschrieben');
+        T::same(['error', 'output_unwritable'], $run($outside . '/fehlt/x.json'), 'fehlendes Zielverzeichnis: output_unwritable (Exit 1)');
+
+        // Audit 4.3 CLI-10 (Nacharbeit): Pfad zwischen fopen und Nachprüfung tauschen (Prüfstelle des Befehls). Weder unlink noch
+        // chmod dürfen ein fremdes Ziel treffen; gelöscht wird nur der eigene Inode.
+        $victims = ['im CMS-Verzeichnis' => $cliRoot . '/cache/victim.json', 'außerhalb' => $outside . '/victim.json'];
+        foreach ($victims as $where => $victim) {
+            file_put_contents($victim, 'fremd');
+            chmod($victim, 0644);
+            $target = $outside . '/swap-' . md5($where) . '.json';
+            CMS\Cli\Commands\DiagnoseCommand::useAfterOpenHook(static function (string $file) use ($victim): void {
+                rename($file, $file . '.ours');
+                symlink($victim, $file);
+            });
+            T::same(['error', 'output_unwritable'], $run($target), 'Pfad nach fopen gegen Symlink (Ziel ' . $where . ') getauscht: output_unwritable');
+            clearstatcache();
+            T::check(is_file($victim) && (string) file_get_contents($victim) === 'fremd', 'Symlink-Tausch (' . $where . '): fremde Datei nicht gelöscht, Inhalt unverändert');
+            T::same(0644, fileperms($victim) & 0777, 'Symlink-Tausch (' . $where . '): Rechte der fremden Datei unverändert');
+            T::check(is_link($target) && readlink($target) === $victim, 'Symlink-Tausch (' . $where . '): untergeschobener Link bleibt, sein Ziel wird nicht angefasst');
+            @unlink($target);
+            @unlink($target . '.ours');
+            @unlink($victim);
+        }
+        $target = $outside . '/swap-file.json';
+        CMS\Cli\Commands\DiagnoseCommand::useAfterOpenHook(static function (string $file): void {
+            rename($file, $file . '.ours');
+            file_put_contents($file, 'fremd');
+            chmod($file, 0644);
+        });
+        T::same(['error', 'output_unwritable'], $run($target), 'Pfad nach fopen gegen fremde Datei getauscht: output_unwritable');
+        clearstatcache();
+        T::check((string) file_get_contents($target) === 'fremd' && (fileperms($target) & 0777) === 0644, 'fremde Datei am Pfad bleibt mit Inhalt und Rechten');
+        @unlink($target);
+        @unlink($target . '.ours');
+        $target = $outside . '/widened.json';
+        CMS\Cli\Commands\DiagnoseCommand::useAfterOpenHook(static function (string $file): void {
+            chmod($file, 0640);
+        });
+        T::same(['error', 'output_unwritable'], $run($target), 'eigene Datei mit weiteren Rechten als 0600 (z. B. Default-ACL): output_unwritable');
+        clearstatcache();
+        T::check(!file_exists($target), 'eigene Datei mit weiteren Rechten wird gelöscht');
+        CMS\Cli\Commands\DiagnoseCommand::useAfterOpenHook(null);
+        T::same(['ok', ''], $run($outside . '/after-hook.json'), 'ohne Prüfstelle wieder geschrieben');
+    } finally {
+        CMS\Cli\Commands\DiagnoseCommand::useAfterOpenHook(null);
+        chdir($cwd);
+        umask($previousUmask);
+    }
+    // Die umask um das fopen lässt sich im Prozess nur am Ergebnis (0600) beobachten: Reihenfolge im Quelltext.
+    $source = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Cli/Commands/DiagnoseCommand.php');
+    $fopen = (int) strpos($source, "@fopen(\$file, 'x')");
+    T::check($fopen > 0 && (int) strpos($source, 'umask(0077)') < $fopen, 'umask(0077) vor fopen');
+    T::check(preg_match('/\bchmod\s*\(/', $source) === 0, 'Audit 4.3 CLI-10: kein chmod über den Pfad');
+    T::check((int) strpos($source, '$real = realpath($file);') > $fopen && (int) strpos($source, '$real = realpath($file);') < (int) strpos($source, 'fwrite('), 'Nachprüfung (realpath, Symlink) nach fopen, vor dem Schreiben');
+});
+
 T::run('W2.1: Befehle gegen MariaDB (Testinstallation, eigener Prozess je Aufruf)', static function (): void {
     $host = (string) getenv('CMS_TEST_DB_HOST');
     if ($host === '' || (string) getenv('CMS_TEST_DB_USER') === '' || !extension_loaded('pdo_mysql')) {
@@ -686,6 +788,19 @@ T::run('W2.1: Befehle gegen MariaDB (Testinstallation, eigener Prozess je Aufruf
     T::same([0, 'ok', 'warning', false], [$status['code'], $status['json']['status'] ?? null, $status['json']['data']['level'] ?? null, $status['json']['data']['schema']['update_required'] ?? null], 'status: Exit 0, Stufe warning, Schema aktuell', $status['stdout'] . $status['stderr']);
     T::check(in_array('Es gibt keine vollständige Sicherung.', $status['json']['warnings'] ?? [], true) && in_array('Der stündliche Cron-Lauf ist seit über zwei Stunden nicht gelaufen.', $status['json']['warnings'] ?? [], true), 'status meldet fehlende Sicherung und fehlenden Cron-Lauf');
     T::same([1, 0], [$cli('status', '--json', '--exit-on=warning')['code'], $cli('status', '--quiet', '--exit-on=error')['code']], 'status --exit-on: Warnungen ergeben 1 nur mit warning');
+
+    // Audit 4.3 CLI-06: offener Versionsstand und Core-Downgrade bei gleichem Schema sind bei `status` Fehler der Ampel.
+    $setVersion = static fn (string $v): bool => $pdo->prepare("UPDATE cms_settings SET option_value = ? WHERE option_name = 'installed_cms_version'")->execute([$v]);
+    $setVersion('4.0.0');
+    $pending = $cli('status', '--json', '--exit-on=error');
+    T::same([2, 'error', true, false], [$pending['code'], $pending['json']['data']['level'] ?? null, $pending['json']['data']['schema']['update_required'] ?? null, $pending['json']['data']['schema']['downgrade'] ?? null], 'status: nur Versionsstand offen ist ein Fehler (CLI-06)', $pending['stdout'] . $pending['stderr']);
+    T::check(in_array('Fehler: Datenbank-Update ausstehend (Version 4.0.0 → ' . CMS\Version::CURRENT . ', Schema ' . CMS\SchemaManager::SCHEMA_VERSION . ').', $pending['json']['warnings'] ?? [], true), 'status nennt den offenen Versionsstand', T::export($pending['json']['warnings'] ?? []));
+    $setVersion('99.0.0');
+    $down = $cli('status', '--json', '--exit-on=error');
+    T::same([2, 'error', false, true], [$down['code'], $down['json']['data']['level'] ?? null, $down['json']['data']['schema']['update_required'] ?? null, $down['json']['data']['schema']['downgrade'] ?? null], 'status: Core-Downgrade bei gleichem Schema ist ein Fehler (CLI-06)', $down['stdout']);
+    T::check(in_array('Fehler: Die Datenbank ist neuer als dieser Core (Version 99.0.0 > ' . CMS\Version::CURRENT . ', Schema ' . CMS\SchemaManager::SCHEMA_VERSION . ').', $down['json']['warnings'] ?? [], true), 'status nennt den Core-Downgrade', T::export($down['json']['warnings'] ?? []));
+    $setVersion(CMS\Version::CURRENT);
+    T::same(0, $cli('status', '--quiet', '--exit-on=error')['code'], 'status nach Zurücksetzen der Version wieder ohne Fehler');
 
     $pdo->exec("INSERT INTO cms_mail_queue (recipient, subject, body, status, created_at) VALUES ('a@example.test', 'S', 'B', 'pending', '2026-01-01 10:00:00')");
     $pdo->exec("INSERT INTO cms_mail_queue (recipient, subject, body, status, error_category, created_at) VALUES ('b@example.test', 'S', 'B', 'failed', 'stale_lock', NOW())");
@@ -737,7 +852,16 @@ T::run('W2.1: Befehle gegen MariaDB (Testinstallation, eigener Prozess je Aufruf
     T::check(in_array($check['code'], [0, 3], true) && isset($check['json']['data']['checks']['database'], $check['json']['data']['checks']['schema']), 'check: Ergebnis der Vorprüfung mit Datenbank und Schema', $check['stdout']);
     T::same('ok (' . CMS\SchemaManager::SCHEMA_VERSION . ')', $check['json']['data']['checks']['schema'] ?? null, 'check: Schema aktuell ok');
 
-    $report = $root . 'diagnose.json';
+    // Audit 4.3 CLI-10: Ziel außerhalb des CMS-Verzeichnisses (ABSPATH des Harness ist $root).
+    $reportDir = rtrim($root, '/') . '-out';
+    @mkdir($reportDir, 0700);
+    register_shutdown_function(static function () use ($reportDir): void {
+        @unlink($reportDir . '/diagnose.json');
+        @rmdir($reportDir);
+    });
+    T::same([2, 'output_in_webroot'], [($r = $cli('diagnose', '--output=' . $root . 'x.json', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], 'diagnose --output im CMS-Verzeichnis: Exit 2 output_in_webroot');
+    T::check(!file_exists($root . 'x.json'), 'kein Bericht im CMS-Verzeichnis');
+    $report = $reportDir . '/diagnose.json';
     $diagnose = $cli('diagnose', '--output=' . $report, '--json');
     $decoded = json_decode((string) @file_get_contents($report), true);
     T::check($diagnose['code'] === 0 && isset($decoded['manifest']['report_type']) && (fileperms($report) & 0777) === 0600, 'diagnose --output schreibt den Bericht mit 0600', $diagnose['stdout']);
@@ -780,6 +904,11 @@ T::run('W2.2: Befehle für Schema, Update und Sicherung (Art, Vorprüfung, Über
     T::same(['Datenbank-Update ausstehend (Version 4.2.0 → 4.3.0, Schema v28).', 1], [$message, count($warnings)], 'nur Versionsstand offen: Meldung nennt die Version');
     [$message, $warnings] = CMS\Cli\Commands\SchemaStatusCommand::describe(['installed_schema_version' => 'v28', 'target_schema_version' => 'v28', 'schema_update_required' => true, 'schema_missing' => ['index:alert_state.idx_open']]);
     T::same(['Datenbank-Update ausstehend (Schema v28 unvollständig).', 2], [$message, count($warnings)], 'Schema gleich, aber Lücken: „unvollständig“ mit den fehlenden Elementen');
+    // Audit 4.3 CLI-06: Core-Downgrade bei gleichem Schema nennt die Version (vorher „v28 > v28“).
+    [$message, , $errors] = CMS\Cli\Commands\SchemaStatusCommand::describe(['installed_version' => '4.3.2', 'target_version' => '4.3.1', 'installed_schema_version' => 'v28', 'target_schema_version' => 'v28', 'downgrade_detected' => true]);
+    T::same(['Die Datenbank ist neuer als dieser Core (Version 4.3.2 > 4.3.1, Schema v28).', 1], [$message, $errors], 'Core-Downgrade bei gleichem Schema: Meldung nennt die Version (CLI-06)');
+    [$message] = CMS\Cli\Commands\SchemaStatusCommand::describe(['installed_schema_version' => 'v29', 'target_schema_version' => 'v27', 'downgrade_detected' => true]);
+    T::same('Die Datenbank ist neuer als dieser Core (v29 > v27).', $message, 'Schema-Downgrade: Meldung wie bisher');
 
     // update:preflight
     $row = static fn (string $key, string $status, string $code = ''): array => ['key' => $key, 'label' => strtoupper($key), 'current' => 'c', 'required' => 'r', 'status' => $status, 'instruction' => 'tun', 'code' => $code, 'path' => '/geheim/pfad'];
@@ -903,6 +1032,51 @@ T::run('Audit 4.3 OPS-03: Steuerzeichen in der Textausgabe, Version aus der Upda
     T::check(str_contains($updateService, "ltrim(\$release['tag_name'] ?? \$currentVersion, 'vV')"), 'GitHub-Weg: Tags mit großem V (V4.2.0) werden wie v behandelt');
 });
 
+T::run('Audit 4.3 CLI-12: backup:create --offsite bei belegter Sperre backup (Exit 75 statt 1)', static function (): void {
+    // Sicherung gelingt (Unterklasse ohne Datenbank), Offsite-Ziel vollständig, automatisches Kopieren aus.
+    $fake = new class () extends CMS\Services\BackupService {
+        public function __construct()
+        {
+        }
+
+        public function createStandaloneDatabaseBackup(): array
+        {
+            return ['success' => true, 'name' => 'database_backup_2026-01-01_00-00-00', 'manifest' => ['size' => 1234]];
+        }
+    };
+    $backupInstance = new ReflectionProperty(CMS\Services\BackupService::class, 'instance');
+    $offsiteInstance = new ReflectionProperty(CMS\Services\Backup\OffsiteBackupService::class, 'instance');
+    $loader = new ReflectionProperty(CMS\Services\Backup\OffsiteBackupService::class, 'settingsLoader');
+    $target = ['enabled' => false, 'endpoint' => 's3.example.test', 'region' => 'eu-central-1', 'bucket' => 'sicherung', 'access_key' => 'AK', 'secret_key' => 'SK'];
+    $offsite = (new ReflectionClass(CMS\Services\Backup\OffsiteBackupService::class))->newInstanceWithoutConstructor();
+    $loader->setValue($offsite, static fn (): array => $target);
+    $backupInstance->setValue(null, $fake);
+    $offsiteInstance->setValue(null, $offsite);
+    $command = new CMS\Cli\Commands\BackupCreateCommand();
+    $run = static fn (): RunResult => $command->execute(
+        Input::parse(['backup:create', '--type=database', '--offsite'], static fn (string $name): ?array => $name === 'backup:create' ? $command->options() : null),
+        new Output(Output::QUIET, fopen('php://memory', 'w'), fopen('php://memory', 'w'))
+    );
+    $hold = CMS\Ops\JobLock::acquire('backup', 60, 'test:cli12');
+    try {
+        T::check($hold !== null, 'Sperre backup im Test gehalten');
+        $busy = $run();
+        T::same(['busy', 'lock_active', 75], [$busy->status, $busy->code, $busy->exitCode()], 'backup:create --offsite bei belegter Sperre: Exit 75, lock_active', $busy->message);
+        T::same('database_backup_2026-01-01_00-00-00', $busy->data['name'] ?? null, 'Name der lokalen Sicherung bleibt in data');
+        T::check(str_contains($busy->message, 'backup:offsite-retry'), 'Meldung nennt das Nachholen', $busy->message);
+        $hold?->release();
+        $hold = null;
+        // Gegenprobe: unvollständiges Ziel bleibt ein Fehler (Exit 1).
+        $loader->setValue($offsite, static fn (): array => ['secret_key' => ''] + $target);
+        $failed = $run();
+        T::same(['error', 'offsite_not_configured', 1], [$failed->status, $failed->code, $failed->exitCode()], 'Gegenprobe: Ziel unvollständig bleibt Exit 1');
+    } finally {
+        $hold?->release();
+        $backupInstance->setValue(null, null);
+        $offsiteInstance->setValue(null, null);
+    }
+});
+
 T::run('W2.3: Befehle für Suche, Sitemap, Webhooks, Aufbewahrung und Konten (Art, Budget, Passwort-Eingabe)', static function (): void {
     require_once dirname(__DIR__, 2) . '/CMS/core/WP_Error.php';
     $all = Application::coreCommands();
@@ -920,6 +1094,11 @@ T::run('W2.3: Befehle für Suche, Sitemap, Webhooks, Aufbewahrung und Konten (Ar
     foreach (['user:create', 'user:reset-password'] as $name) {
         T::check(isset($w23[$name]->options()['password-stdin']) && !isset($w23[$name]->options()['password']), $name . ': nur --password-stdin, keine Option --password');
     }
+    // Audit 4.3 CLI-04/CLI-05: --ip nimmt einen Wert (kein reiner Schalter), die Schalter von user:mfa-reset nehmen keinen.
+    T::same(['user', 'ip'], array_keys($w23['user:unlock']->options()), 'user:unlock: Optionen --user und --ip');
+    T::check(!empty($w23['user:unlock']->options()['ip']['value']), 'user:unlock: --ip verlangt eine Adresse');
+    $mfaOptions = $w23['user:mfa-reset']->options();
+    T::check(isset($mfaOptions['revoke-passkeys'], $mfaOptions['end-sessions']) && empty($mfaOptions['revoke-passkeys']['value']) && empty($mfaOptions['end-sessions']['value']), 'user:mfa-reset: Schalter --revoke-passkeys und --end-sessions');
 
     // --max-seconds
     $definitions = static fn (string $name): ?array => isset($all[$name]) ? $all[$name]->options() : null;
@@ -1623,11 +1802,19 @@ T::run('W2.3: Befehle gegen MariaDB (Suche, Sitemap, Webhooks, Aufbewahrung, Kon
     T::same([75, 'lock_active', 2], [($r = $cli('retention:run', '--rule=security_log', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null, $countLog()], 'retention:run bei belegter Sperre: Exit 75, nichts gelöscht');
     flock($lock, LOCK_UN);
     fclose($lock);
+    // Audit 4.3 CLI-07: Sperrdatei nicht anlegbar (Verzeichnis an ihrer Stelle) ist Exit 1 lock_unavailable, nicht 75.
+    $lockFile = $root . 'cache/locks/retention.lock';
+    @unlink($lockFile);
+    mkdir($lockFile);
+    T::same([1, 'lock_unavailable', 2], [($r = $cli('retention:run', '--rule=security_log', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null, $countLog()], 'retention:run --rule bei nicht anlegbarer Sperrdatei: Exit 1 lock_unavailable, nichts gelöscht', $r['stdout'] . $r['stderr']);
+    T::check(!str_contains($r['stdout'] . $r['stderr'], rtrim($root, '/')), 'lock_unavailable: kein Pfad in der Ausgabe');
+    T::same([1, 'lock_unavailable', 2], [($r = $cli('retention:run', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null, $countLog()], 'retention:run (alle Regeln) bei nicht anlegbarer Sperrdatei: Exit 1, nichts gelöscht', $r['stdout'] . $r['stderr']);
+    rmdir($lockFile);
     $rule = $cli('retention:run', '--rule=security_log', '--json');
     T::same([0, ['security_log' => 1], 1], [$rule['code'], $rule['json']['data']['deleted'] ?? null, $countLog()], 'retention:run --rule: den alten Eintrag entfernt', $rule['stdout'] . $rule['stderr']);
     $full = $cli('retention:run', '--json');
     T::check($full['code'] === 0 && is_int($full['json']['data']['total'] ?? null) && isset($full['json']['data']['deleted']['audit_log']), 'retention:run: alle Regeln, Exit 0', $full['stdout'] . $full['stderr']);
-    T::same(5, count($audits('retention:run')), 'retention:run: je Lauf nach dem Laden ein Audit-Eintrag (auch Trockenlauf, unbekannte Regel, belegte Sperre)');
+    T::same(7, count($audits('retention:run')), 'retention:run: je Lauf nach dem Laden ein Audit-Eintrag (auch Trockenlauf, unbekannte Regel, belegte und nicht anlegbare Sperre)');
 
     // user:create
     $weak = $stdin("kurz\n", 'user:create', '--username=konsole', '--email=konsole@example.test', '--role=editor', '--password-stdin', '--json');
@@ -1662,11 +1849,20 @@ T::run('W2.3: Befehle gegen MariaDB (Suche, Sitemap, Webhooks, Aufbewahrung, Kon
     $pdo->exec("INSERT INTO cms_login_attempts (username, ip_address, action, attempted_at) VALUES
         ('uid:{$id}', '192.0.2.1', 'login_account', NOW()), ('login:konsole', '192.0.2.1', 'login_account', NOW()), ('KONSOLE', '192.0.2.1', 'login', NOW()),
         ('konsole@example.test', '192.0.2.1', 'login', NOW()), ('user:{$id}', '192.0.2.1', 'mfa_verify', NOW()),
-        ('uid:1', '192.0.2.1', 'login_account', NOW()), ('admin', '192.0.2.1', 'login', NOW()), ('user:1', '192.0.2.1', 'mfa_verify', NOW())");
+        ('uid:1', '192.0.2.1', 'login_account', NOW()), ('admin', '192.0.2.1', 'login', NOW()), ('user:1', '192.0.2.1', 'mfa_verify', NOW()),
+        ('konsole', '203.0.113.66', 'login', NOW())");
+    // Audit 4.3 CLI-04: Ohne --ip bleiben die Anmeldeversuche, die in die Sperre je IP zählen (auch die des Angreifers).
     $unlock = $cli('user:unlock', '--user=konsole', '--json');
-    $left = $pdo->query("SELECT CONCAT(action, ':', username) FROM cms_login_attempts WHERE ip_address = '192.0.2.1' ORDER BY id")->fetchAll(PDO::FETCH_COLUMN);
-    T::same([0, 5], [$unlock['code'], $unlock['json']['data']['removed_attempts'] ?? null], 'user:unlock: Exit 0, fünf Einträge des Kontos entfernt', $unlock['stdout'] . $unlock['stderr']);
-    T::same(['login_account:uid:1', 'login:admin', 'mfa_verify:user:1'], $left, 'user:unlock: Einträge anderer Konten bleiben', T::export($left));
+    $left = static fn (): array => $pdo->query("SELECT CONCAT(action, ':', username) FROM cms_login_attempts WHERE ip_address = '192.0.2.1' ORDER BY id")->fetchAll(PDO::FETCH_COLUMN);
+    T::same([0, 3, 3], [$unlock['code'], $unlock['json']['data']['removed_attempts'] ?? null, $unlock['json']['data']['per_address_attempts_kept'] ?? null], 'user:unlock: Exit 0, drei Einträge des Kontos entfernt, drei IP-Zeilen bleiben', $unlock['stdout'] . $unlock['stderr']);
+    T::check(str_contains(implode(' ', $unlock['json']['warnings'] ?? []), '--ip=<adresse>'), 'user:unlock: Warnung nennt die verbleibenden IP-Zeilen und --ip', T::export($unlock['json']['warnings'] ?? []));
+    T::same(['login:KONSOLE', 'login:konsole@example.test', 'login_account:uid:1', 'login:admin', 'mfa_verify:user:1'], $left(), 'user:unlock ohne --ip: Sperre je IP bleibt (auch die eines Angreifers)', T::export($left()));
+    T::same([2, 'invalid_value'], [($r = $cli('user:unlock', '--user=konsole', '--ip=kein-ip', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], 'user:unlock --ip ohne gültige Adresse: Exit 2');
+    $unlockIp = $cli('user:unlock', '--user=konsole', '--ip=192.0.2.1', '--json');
+    T::same([0, 2, 1], [$unlockIp['code'], $unlockIp['json']['data']['removed_attempts'] ?? null, $unlockIp['json']['data']['per_address_attempts_kept'] ?? null], 'user:unlock --ip: nur die Zeilen dieser Adresse entfernt', $unlockIp['stdout'] . $unlockIp['stderr']);
+    T::same(['login_account:uid:1', 'login:admin', 'mfa_verify:user:1'], $left(), 'user:unlock: Einträge anderer Konten bleiben', T::export($left()));
+    T::same(1, (int) $pdo->query("SELECT COUNT(*) FROM cms_login_attempts WHERE ip_address = '203.0.113.66' AND action = 'login'")->fetchColumn(), 'user:unlock --ip: Zähler der fremden IP bleibt');
+    T::check(!str_contains($unlockIp['stdout'], '192.0.2.1'), 'user:unlock: die IP-Adresse erscheint nicht in der Ausgabe');
     T::same([2, 'missing_value'], [($r = $cli('user:unlock', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], 'user:unlock ohne --user: Exit 2');
 
     // user:mfa-reset
@@ -1686,7 +1882,48 @@ T::run('W2.3: Befehle gegen MariaDB (Suche, Sitemap, Webhooks, Aufbewahrung, Kon
     $mfaAudit = $audits('user:mfa-reset');
     $meta = json_decode((string) ($mfaAudit[0]['metadata'] ?? ''), true);
     T::same([2, 'warning', $id, 'cli'], [count($mfaAudit), $mfaAudit[0]['severity'] ?? null, $meta['target_user_id'] ?? null, $meta['source'] ?? null], 'Audit user:mfa-reset: warning mit target_user_id und Quelle cli; ohne --yes kein Eintrag (vor dem Laden abgewiesen)');
-    T::same([5, 6, 1], [count($audits('user:create')), count($audits('user:reset-password')), count($audits('user:unlock'))], 'Audit: je Lauf eines Kontobefehls nach dem Laden ein Eintrag, Benutzungsfehler vor dem Laden ohne');
+    T::same([5, 6, 3], [count($audits('user:create')), count($audits('user:reset-password')), count($audits('user:unlock'))], 'Audit: je Lauf eines Kontobefehls nach dem Laden ein Eintrag, Benutzungsfehler vor dem Laden ohne');
+    T::check(!str_contains((string) json_encode($audits('user:unlock')), '192.0.2.1'), 'Audit user:unlock: --ip redigiert');
+
+    // Audit 4.3 CLI-05: Passkeys bei user:mfa-reset melden, auf Wunsch entfernen; Sitzungen beenden.
+    $pdo->exec("INSERT INTO cms_user_meta (user_id, meta_key, meta_value) VALUES ({$id}, 'mfa_enabled', '1'), ({$id}, 'mfa_secret', 'verschluesselt')");
+    $pdo->exec("INSERT INTO cms_passkey_credentials (user_id, credential_id, public_key, name, user_verified) VALUES ({$id}, 'cli05-a', 'pk', 'A', NULL), ({$id}, 'cli05-b', 'pk', 'B', 1), (1, 'cli05-admin', 'pk', 'Admin', 1)");
+    $pk = static fn (int $u): int => (int) $pdo->query("SELECT COUNT(*) FROM cms_passkey_credentials WHERE user_id = {$u}")->fetchColumn();
+    $kept = $cli('user:mfa-reset', '--user=konsole', '--yes', '--json');
+    T::same([0, true, 2, 0, 2], [$kept['code'], $kept['json']['data']['two_factor_reset'] ?? null, $kept['json']['data']['passkeys'] ?? null, $kept['json']['data']['passkeys_revoked'] ?? null, $pk($id)], 'user:mfa-reset: TOTP zurückgesetzt, Passkeys gemeldet und behalten', $kept['stdout'] . $kept['stderr']);
+    T::check(str_contains(implode(' ', $kept['json']['warnings'] ?? []), '--revoke-passkeys'), 'user:mfa-reset: Warnung bei verbleibenden Passkeys', T::export($kept['json']['warnings'] ?? []));
+    $pdo->exec("INSERT INTO cms_sessions (id, user_id, ip_address, user_agent, expires_at) VALUES ('cli05-s1', {$id}, '192.0.2.5', 'x', NOW() + INTERVAL 1 HOUR), ('cli05-s2', 1, '192.0.2.5', 'x', NOW() + INTERVAL 1 HOUR)");
+    $revoke = $cli('user:mfa-reset', '--user=konsole', '--yes', '--revoke-passkeys', '--end-sessions', '--json');
+    T::same([0, false, 2, 0, true], [$revoke['code'], $revoke['json']['data']['two_factor_reset'] ?? null, $revoke['json']['data']['passkeys_revoked'] ?? null, $revoke['json']['data']['passkeys'] ?? null, $revoke['json']['data']['sessions_ended'] ?? null], 'user:mfa-reset --revoke-passkeys --end-sessions ohne TOTP: Passkeys entfernt, Sitzungen beendet', $revoke['stdout'] . $revoke['stderr']);
+    T::same([0, 1], [$pk($id), $pk(1)], 'Passkey des anderen Kontos bleibt');
+    $sessions = static fn (int $u): int => (int) $pdo->query("SELECT COUNT(*) FROM cms_sessions WHERE user_id = {$u}")->fetchColumn();
+    T::same([0, 1, '1'], [$sessions($id), $sessions(1), $pdo->query("SELECT meta_value FROM cms_user_meta WHERE user_id = {$id} AND meta_key = 'auth_token_version'")->fetchColumn()], 'Sitzungen des Kontos beendet, Token-Version erhöht, anderes Konto unberührt');
+    T::same([1, 1], [
+        (int) $pdo->query("SELECT COUNT(*) FROM cms_audit_log WHERE action = 'passkeys_revoked' AND entity_id = {$id}")->fetchColumn(),
+        (int) $pdo->query("SELECT COUNT(*) FROM cms_audit_log WHERE action = 'sessions_revoked' AND metadata LIKE '%\"initiator\":\"cli\"%'")->fetchColumn(),
+    ], 'Audit passkeys_revoked und sessions_revoked (Initiator cli)');
+    $again = $cli('user:mfa-reset', '--user=konsole', '--yes', '--revoke-passkeys', '--json');
+    T::same([0, false, 0, 0, []], [$again['code'], $again['json']['data']['two_factor_reset'] ?? null, $again['json']['data']['passkeys_revoked'] ?? null, $again['json']['data']['passkeys'] ?? null, $again['json']['warnings'] ?? []], 'user:mfa-reset wiederholt: nichts mehr zu tun, keine Warnung', $again['stdout']);
+
+    // Audit 4.3 CLI-03: Eine reine Zahl sucht ID und Benutzernamen; zwei Treffer sind ein Benutzungsfehler.
+    $pdo->exec("INSERT INTO cms_users (id, username, email, password, display_name, role, status, created_at) VALUES
+        (1001, 'ziel', 'ziel@example.test', 'x', 'Ziel', 'admin', 'active', NOW()),
+        (1002, '4711', 'zahl@example.test', 'x', 'Zahl', 'member', 'active', NOW()),
+        (1003, '1001', 'kollision@example.test', 'x', 'Kollision', 'member', 'active', NOW()),
+        (1004, '1004', 'selbst@example.test', 'x', 'Selbst', 'member', 'active', NOW())");
+    $pdo->exec("INSERT INTO cms_user_meta (user_id, meta_key, meta_value) VALUES (1001, 'mfa_enabled', '1'), (1001, 'mfa_secret', 'v'), (1003, 'mfa_enabled', '1'), (1003, 'mfa_secret', 'v')");
+    T::same([0, 1002], [($r = $cli('user:unlock', '--user=4711', '--json'))['code'], $r['json']['data']['id'] ?? null], '--user=4711: numerischer Benutzername ohne gleiche ID wird gefunden', $r['stdout'] . $r['stderr']);
+    $ambiguous = $cli('user:unlock', '--user=1001', '--json');
+    $ambiguousMessage = (string) ($ambiguous['json']['errors'][0]['message'] ?? '');
+    T::same([2, 'ambiguous_user'], [$ambiguous['code'], $ambiguous['json']['errors'][0]['code'] ?? null], '--user=1001 passt auf ID 1001 und Benutzername 1001: Exit 2', $ambiguous['stdout'] . $ambiguous['stderr']);
+    T::check(str_contains($ambiguousMessage, 'ID 1003') && !str_contains($ambiguousMessage, 'ziel') && !str_contains($ambiguousMessage, '@'), 'ambiguous_user: Meldung nennt nur IDs, keine Namen oder Adressen', $ambiguousMessage);
+    T::same([2, 'ambiguous_user'], [($r = $cli('user:mfa-reset', '--user=1001', '--yes', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], 'user:mfa-reset --user=1001: Exit 2, nichts geändert');
+    T::same(4, (int) $pdo->query("SELECT COUNT(*) FROM cms_user_meta WHERE user_id IN (1001, 1003) AND meta_key LIKE 'mfa_%'")->fetchColumn(), 'ambiguous_user: MFA beider Konten bleibt');
+    T::same([0, 1004], [($r = $cli('user:unlock', '--user=1004', '--json'))['code'], $r['json']['data']['id'] ?? null], '--user=1004: ID und Name desselben Kontos sind eindeutig');
+    T::same([0, 1003], [($r = $cli('user:unlock', '--user=kollision@example.test', '--json'))['code'], $r['json']['data']['id'] ?? null], 'Ausweg über die E-Mail-Adresse');
+    $lastMfa = $audits('user:mfa-reset');
+    $lastMeta = json_decode((string) (end($lastMfa)['metadata'] ?? ''), true) ?: [];
+    T::same(['ambiguous_user', 2, false], [$lastMeta['code'] ?? null, $lastMeta['exit_code'] ?? null, isset($lastMeta['target_user_id'])], 'Audit user:mfa-reset bei ambiguous_user: Code und Exit 2, kein Zielkonto');
     $allAudit = (string) json_encode($pdo->query('SELECT description, metadata FROM cms_audit_log')->fetchAll(PDO::FETCH_ASSOC));
     $logs = '';
     foreach (glob($root . 'logs/*') ?: [] as $file) {
@@ -1720,8 +1957,13 @@ T::run('W2.4: backup:restore gegen MariaDB (Sperre, Wartungsmodus, Rückfall, Au
     T::same([1, 'backup_not_found'], $code($cli('backup:restore', 'database_backup_1999-01-01_00-00-00', '--yes', '--json')), 'unbekannte Sicherung: Exit 1');
     T::same([2, 'invalid_value'], $code($cli('backup:restore', '../config', '--yes', '--json')), 'Pfad als Name: Exit 2');
 
+    // Audit 4.3 CLI-09: Die belegte Sperre wird vor dem Wartungsmodus erkannt (kein Ein/Aus, kein Audit system.maintenance.*).
+    $toggles = static fn (): int => (int) $pdo->query("SELECT COUNT(*) FROM cms_audit_log WHERE action LIKE 'system.maintenance.%'")->fetchColumn();
+    $togglesBefore = $toggles();
     $lock = $hold('backup');
     T::same([75, 'lock_active', 'nachher', '0'], [...$code($cli('backup:restore', $name, '--yes', '--json')), $get('w24_marker'), $get('maintenance_mode')], 'belegte Sperre: Exit 75, nichts geändert, Wartung wieder aus');
+    T::same([75, 'lock_active', '0'], [...$code($cli('backup:restore', $name, '--yes', '--keep-maintenance', '--json')), $get('maintenance_mode')], 'belegte Sperre mit --keep-maintenance: Wartung bleibt aus');
+    T::same(0, $toggles() - $togglesBefore, 'belegte Sperre: Wartungsmodus nicht angefasst (kein Audit system.maintenance.*)');
     flock($lock, LOCK_UN);
     fclose($lock);
 
@@ -1761,9 +2003,26 @@ T::run('W2.4: backup:restore gegen MariaDB (Sperre, Wartungsmodus, Rückfall, Au
     T::same([1, 'restore_rolled_back', 'nachher', '0'], [...$code($rolled), $get('w24_marker'), $get('maintenance_mode')], 'gescheiterter Import: Exit 1, Stand wie vorher, Wartung wieder aus', $rolled['stdout'] . $rolled['stderr']);
     T::check(str_contains((string) ($rolled['json']['errors'][0]['message'] ?? ''), 'zurückgespielt'), 'Meldung nennt den Rückfall');
 
+    // Audit 4.3 CLI-09: Der Rollback-Snapshot löst cms_backup_created nicht aus (Positivkontrolle über backup:create).
+    @mkdir($root . 'plugins', 0775, true);
+    file_put_contents($root . 'plugins/cli-hooks.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+\CMS\Hooks::addAction('cms_backup_created', static function (string $name, string $type): void {
+    file_put_contents(ABSPATH . 'cache/w24-created.log', $name . ' ' . $type . "\n", FILE_APPEND);
+});
+PHP);
+    $control = $cli('backup:create', '--type=database', '--json');
+    T::check($control['code'] === 0 && str_ends_with(trim((string) @file_get_contents($root . 'cache/w24-created.log')), ' database'), 'Positivkontrolle: backup:create löst cms_backup_created aus', $control['stdout'] . $control['stderr']);
+    @unlink($root . 'cache/w24-created.log');
+
     // Erfolg
     $restored = $cli('backup:restore', $name, '--yes', '--json');
     $rollback = (string) ($restored['json']['data']['rollback_backup'] ?? '');
+    T::same('', (string) @file_get_contents($root . 'cache/w24-created.log'), 'Rollback-Snapshot löst cms_backup_created nicht aus (keine Offsite-Kopie, keine Aufbewahrung)');
+    T::same($name, $manifest($root . 'backups/' . $rollback . '/')['rollback_for'] ?? null, 'Manifest des Snapshots nennt die eingespielte Sicherung (rollback_for)');
+    @unlink($root . 'plugins/cli-hooks.php');
     T::same([0, 'vorher', '0', true, false, false], [$restored['code'], $get('w24_marker'), $get('maintenance_mode'), $restored['json']['data']['restored_database'] ?? null, $restored['json']['data']['restored_files'] ?? null, $restored['json']['data']['maintenance'] ?? null], 'Wiederherstellung: Exit 0, alter Stand, Wartung aus', $restored['stdout'] . $restored['stderr']);
     T::check($rollback !== '' && is_file($root . 'backups/' . $rollback . '/manifest.json'), 'Rollback-Snapshot liegt vor', $rollback);
     $snapshot = $root . 'backups/' . $rollback . '/' . (string) ($manifest($root . 'backups/' . $rollback . '/')['database'] ?? '-');

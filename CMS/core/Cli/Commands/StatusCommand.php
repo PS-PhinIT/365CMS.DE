@@ -102,16 +102,19 @@ final class StatusCommand extends AbstractCommand
     private function schema(): array
     {
         $status = (new DatabaseUpdateRunner(Database::instance()))->getStatus();
-        if (!empty($status['schema_downgrade_detected'])) {
-            $this->errors[] = 'Die Datenbank hat ein neueres Schema als der Code.';
-        } elseif (!empty($status['schema_update_required'])) {
-            $this->errors[] = 'Ein Datenbank-Update steht aus.';
+        // Audit 4.3 CLI-06: Gleiche Bewertung wie `schema:status` (auch offener Versionsstand, Core-Downgrade bei gleichem
+        // Schema); bei `status` ist ein ausstehendes Update aber ein Fehler der Ampel, nicht nur eine Warnung.
+        [$message, $warnings, $errors] = SchemaStatusCommand::describe($status);
+        if ($errors > 0 || $warnings !== []) {
+            $this->errors[] = $message;
         }
+        $downgrade = !empty($status['downgrade_detected']);
 
         return [
             'installed' => (string) $status['installed_schema_version'],
             'target' => (string) $status['target_schema_version'],
-            'update_required' => (bool) $status['schema_update_required'],
+            'update_required' => !$downgrade && (!empty($status['schema_update_required']) || !empty($status['version_update_required'])),
+            'downgrade' => $downgrade,
         ];
     }
 

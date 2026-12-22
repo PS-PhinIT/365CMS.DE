@@ -399,6 +399,36 @@ final class WebAuthnAdapter
         return $stmt->rowCount() > 0;
     }
 
+    /**
+     * Alle Passkeys eines Kontos entfernen (Notfallzugang `user:mfa-reset --revoke-passkeys`, Audit 4.3 CLI-05).
+     *
+     * @return int Anzahl entfernter Passkeys
+     */
+    public function deleteAllForUser(int $userId): int
+    {
+        if ($userId <= 0 || !$this->ensureCredentialsTable()) {
+            return 0;
+        }
+
+        $db = Database::instance();
+        $stmt = $db->prepare("DELETE FROM {$db->getPrefix()}passkey_credentials WHERE user_id = ?");
+        $stmt->execute([$userId]);
+        $count = $stmt->rowCount();
+        if ($count > 0) {
+            AuditLogger::instance()->log(
+                AuditLogger::CAT_SECURITY,
+                'passkeys_revoked',
+                'Alle Passkeys des Kontos entfernt.',
+                'user',
+                $userId,
+                ['count' => $count],
+                'warning'
+            );
+        }
+
+        return $count;
+    }
+
     public function isAvailable(): bool
     {
         return $this->ensureCredentialsTable();
