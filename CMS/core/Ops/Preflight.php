@@ -588,7 +588,8 @@ final class Preflight
         $label = 'Sperrverzeichnis';
         $required = 'beschreibbar, Verzeichnis 0775, Dateien 0660 (mindestens Gruppe rw)';
         clearstatcache();
-        $unusable = 'Sperrverzeichnis anlegen bzw. beschreibbar machen (0775, Gruppe des Webservers) oder CMS_LOCK_PATH auf ein lokales Verzeichnis setzen; ohne Sperrverzeichnis laufen Cron, Mail-Warteschlange, Sicherung und Datenbank-Update nicht.';
+        // Audit 4.3 OPS-13: Ein eigenes CMS_LOCK_PATH darf nur 365CMS nutzen, weil pruneFree() dort alte freie *.lock-Dateien löscht.
+        $unusable = 'Sperrverzeichnis anlegen bzw. beschreibbar machen (0775, Gruppe des Webservers) oder CMS_LOCK_PATH auf ein lokales Verzeichnis setzen, das nur 365CMS nutzt (nicht /run/lock, /var/lock oder /tmp; die Löschfrist lock_files entfernt dort alte freie *.lock-Dateien); ohne Sperrverzeichnis laufen Cron, Mail-Warteschlange, Sicherung und Datenbank-Update nicht.';
         if (!is_dir($dir)) {
             $ancestor = self::nearestExisting($dir);
             if (!file_exists($dir) && $ancestor !== null && is_dir($ancestor) && is_writable($ancestor)) {
@@ -713,8 +714,9 @@ final class Preflight
                 'Sperrverzeichnis auf lokalem Speicher halten; flock ist auf NFS unzuverlässig.', '', $dir);
         }
         if (in_array(strtolower($best[1]), self::NETWORK_FILESYSTEMS, true)) {
+            // Audit 4.3 OPS-13: Hinweis nennt, dass das neue Verzeichnis nur 365CMS gehören darf (Löschfrist lock_files).
             return self::row('lock_fs', $label, $best[1] . ' (' . $best[0] . ')', $required, 'warning',
-                'flock ist auf Netzwerk-Dateisystemen unzuverlässig; zwei Prozesse könnten denselben Lauf gleichzeitig starten. In config/app.php CMS_LOCK_PATH auf ein lokales Verzeichnis setzen, das Webserver und Konsole gemeinsam nutzen.',
+                'flock ist auf Netzwerk-Dateisystemen unzuverlässig; zwei Prozesse könnten denselben Lauf gleichzeitig starten. In config/app.php CMS_LOCK_PATH auf ein lokales Verzeichnis setzen, das Webserver und Konsole gemeinsam nutzen und das nur 365CMS gehört (nicht /run/lock, /var/lock oder /tmp; die Löschfrist lock_files entfernt dort alte freie *.lock-Dateien).',
                 'lock_on_network_fs', $dir);
         }
 

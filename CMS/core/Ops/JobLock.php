@@ -11,7 +11,8 @@ if (!defined('ABSPATH')) {
  * Benannte Betriebssperre für Cron, Konsole und Admin (4.3, W1.1).
  *
  * Technik: `flock(LOCK_EX | LOCK_NB)` auf `<Sperrverzeichnis>/<name>.lock`. Das Sperrverzeichnis ist `cache/locks/`
- * oder die Konstante `CMS_LOCK_PATH` (lokaler Speicher; `flock` ist auf NFS unzuverlässig). Die Datei enthält als
+ * oder die Konstante `CMS_LOCK_PATH` (lokaler Speicher, den nur 365CMS nutzt; `flock` ist auf NFS unzuverlässig, und
+ * `pruneFree()` entfernt dort alte freie `*.lock`-Dateien jeder Herkunft). Die Datei enthält als
  * JSON Name, Quelle, PID, Host, Startzeit und Ablauf; der Inhalt dient nur der Anzeige („läuft seit …“).
  *
  * - Freigabe mit `release()`, beim Zerstören des Objekts oder mit dem Prozessende (das Betriebssystem gibt `flock`
@@ -238,7 +239,9 @@ final class JobLock
      * Entfernt freie Sperrdateien, die seit `$unusedSeconds` nicht benutzt wurden (Änderungszeit = letztes acquire bzw.
      * release), etwa `cms-importer-<log_id>.lock` (Audit 4.3 OPS-13). Gehaltene Sperren bleiben; gelöscht wird nur unter
      * LOCK_EX und nur, wenn der Pfad noch auf die gesperrte Datei zeigt. Mit `$countOnly` wird nur gezählt (Trockenlauf).
-     * Soll unter der Sperre `retention` laufen (Datenaufbewahrung). Wirft nie.
+     * Soll unter der Sperre `retention` laufen (Datenaufbewahrung). Wirft nie. Erfasst jede Datei `<name>.lock` im
+     * Sperrverzeichnis, auch fremde; ein eigenes `CMS_LOCK_PATH` darf deshalb nur 365CMS nutzen (nicht /run/lock,
+     * /var/lock oder /tmp).
      */
     public static function pruneFree(int $unusedSeconds, bool $countOnly = false): int
     {

@@ -704,6 +704,8 @@ T::run('Audit 4.3 OPS-07: check prüft Sperrverzeichnis, laufende Sperren, Datei
         file_put_contents($d . '/datei', 'x');
         T::same(['blocked', 'lock_dir_unusable'], $row(Preflight::lockDirectoryRow($d . '/datei/locks')), 'Pfad unter einer Datei: blockiert');
         T::same(['blocked', 'lock_dir_unusable'], $row(Preflight::lockDirectoryRow($d . '/datei')), 'Datei statt Verzeichnis: blockiert');
+        $unusableHint = Preflight::lockDirectoryRow($d . '/datei')['instruction'];
+        T::check(str_contains($unusableHint, 'nur 365CMS nutzt') && str_contains($unusableHint, 'lock_files'), 'Audit 4.3 OPS-13: Hinweis verlangt ein Verzeichnis nur für 365CMS', $unusableHint);
     } finally {
         umask($old);
         opsRemove($d);
@@ -729,6 +731,7 @@ T::run('Audit 4.3 OPS-07: check prüft Sperrverzeichnis, laufende Sperren, Datei
     $fs = Preflight::lockFilesystemRow($locks, $nfs);
     T::check($row($fs) === ['warning', 'lock_on_network_fs'] && str_contains($fs['current'], 'nfs4 (' . $base . '/cache)'), 'Sperrverzeichnis auf NFS: Hinweis', T::export($fs));
     T::check(str_contains($fs['instruction'], 'CMS_LOCK_PATH'), 'Hinweis empfiehlt CMS_LOCK_PATH');
+    T::check(str_contains($fs['instruction'], 'nur 365CMS gehört') && str_contains($fs['instruction'], '/run/lock'), 'Audit 4.3 OPS-13: Hinweis verlangt ein Verzeichnis nur für 365CMS', $fs['instruction']);
     T::same(['ok', 'tmpfs'], [Preflight::lockFilesystemRow($locks, $nfs . "tmpfs {$base}/cache tmpfs rw 0 0\n")['status'], Preflight::lockFilesystemRow($locks, $nfs . "tmpfs {$base}/cache tmpfs rw 0 0\n")['current']], 'darübergelegter Mount gewinnt');
     T::same('ok', Preflight::lockFilesystemRow($locks, "rootfs / ext4 rw 0 0\nsrv:/x {$base}/cachefoo nfs rw 0 0\n")['status'], 'Präfix ohne Trenner trifft nicht');
     $spaced = $base . '/mit leer';
