@@ -20,7 +20,7 @@ if (!defined('ABSPATH')) {
  * Rahmen der Konsole `cli.php` (4.3, W2.0).
  *
  * Ablauf je Aufruf: Kommandozeile zerlegen ({@see Input}), `--version` und Hilfe ohne Laden des CMS beantworten, Lauf als
- * root ohne `--allow-root` verweigern (Exit 4), Argumente prüfen, zerstörende Befehle bestätigen lassen, das CMS laden,
+ * root oder ohne erkennbare Benutzerkennung ohne `--allow-root` verweigern (Exit 4), Argumente prüfen, zerstörende Befehle bestätigen lassen, das CMS laden,
  * mit {@see OpsContext} `cli` die Vorprüfung und den Befehl ausführen, bei schreibenden Befehlen genau einen Audit-Eintrag
  * schreiben und das Ergebnis über {@see Output} ausgeben. Rückgabe ist der Exitcode aus {@see RunResult}.
  *
@@ -55,7 +55,7 @@ final class Application
      * @param array<string, Command> $commands
      * @param ?\Closure(Input): void $boot lädt das CMS, nur vor dem Ausführen eines Befehls
      * @param ?\Closure(string, string, string, array<string, mixed>, string): void $audit Kategorie, Aktion, Text, Metadaten, Schweregrad
-     * @param ?\Closure(): bool $isRoot
+     * @param ?\Closure(): ?bool $isRoot null = nicht ermittelbar (ohne PHP-Erweiterung posix)
      * @param ?\Closure(string): ?bool $confirm Rückfrage; null = kein Terminal
      * @param ?\Closure(string): RunResult $preflight Vorprüfung je Profil
      * @param ?\Closure(array<string, Command>): mixed $plugins nach dem Laden des CMS: Rückgabe des Filters
@@ -166,8 +166,8 @@ final class Application
         // Geladen wird nur, wenn ein unbekannter Befehl oder `help plugins` es verlangt; Core-Befehle zerlegt und
         // prüft die Konsole weiter ohne CMS.
         if ($this->wantsPlugins($args)) {
-            if (($this->isRoot)() && !self::rawGlobal($args, 'allow-root')) {
-                return $this->finish($out, self::firstWord($args), self::rootDenied($script), $started);
+            if (($failed = $this->rootGuard(self::rawGlobal($args, 'allow-root'), $script)) !== null) {
+                return $this->finish($out, self::firstWord($args), $failed, $started);
             }
             $failed = $this->boot(Input::parse([], static fn (): ?array => null));
             if ($failed !== null) {
@@ -216,8 +216,8 @@ final class Application
         $name = $input->command;
         $command = $this->commands[$name];
 
-        if (($this->isRoot)() && !$input->global('allow-root')) {
-            return $this->finish($out, $name, self::rootDenied($script), $started);
+        if (($failed = $this->rootGuard($input->global('allow-root'), $script)) !== null) {
+            return $this->finish($out, $name, $failed, $started);
         }
 
         try {
@@ -347,6 +347,34 @@ final class Application
         $out->line('Hilfe zu einem Befehl: ' . $script . ' help <befehl>');
 
         return 0;
+    }
+
+    /**
+     * root-Sperre für beide Wege (Core- und Plugin-Befehle). Audit 4.3 CLI-08: Ohne PHP-Erweiterung posix ist nicht
+     * erkennbar, ob der Lauf als root erfolgt; dann gilt die Sperre ebenfalls (Code `root_unknown`), statt still zu
+     * entfallen.
+     */
+    private function rootGuard(bool $allowRoot, string $script): ?RunResult
+    {
+        if ($allowRoot) {
+            return null;
+        }
+        $root = ($this->isRoot)();
+        if ($root === false) {
+            return null;
+        }
+
+        return $root === null ? self::rootUnknown() : self::rootDenied($script);
+    }
+
+    private static function rootUnknown(): RunResult
+    {
+        return RunResult::failure(
+            RunResult::DENIED,
+            'root_unknown',
+            'Die Konsole kann nicht prüfen, ob sie als root läuft (PHP-Erweiterung posix fehlt). Die Erweiterung posix '
+            . 'aktivieren oder, wenn der Aufruf sicher nicht als root läuft, bewusst --allow-root setzen.'
+        );
     }
 
     private static function rootDenied(string $script): RunResult
@@ -684,10 +712,18 @@ final class Application
         return SchemaManager::SCHEMA_VERSION;
     }
 
-    /** Läuft der Prozess als root (effektive Benutzerkennung 0)? Ohne POSIX-Erweiterung: nein. */
-    public static function processIsRoot(): bool
+    /**
+     * Läuft der Prozess als root (effektive Benutzerkennung 0)? Unter Windows (kein root) nein; null, wenn die
+     * PHP-Erweiterung posix fehlt und die Benutzerkennung daher nicht ermittelbar ist (Audit 4.3 CLI-08).
+     */
+    public static function processIsRoot(): ?bool
     {
-        return function_exists('posix_geteuid') && posix_geteuid() === 0;
+        $uid = OpsContext::effectiveUid();
+        if ($uid !== null) {
+            return $uid === 0;
+        }
+
+        return PHP_OS_FAMILY === 'Windows' ? false : null;
     }
 
     /** Rückfrage im Terminal; null, wenn STDIN kein Terminal ist. */

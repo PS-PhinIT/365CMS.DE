@@ -281,6 +281,38 @@ T::run('root-Sperre (Exit 4) und --allow-root', static function (): void {
     T::same(Application::processIsRoot(), function_exists('posix_geteuid') && posix_geteuid() === 0, 'processIsRoot() folgt der effektiven Benutzerkennung');
 });
 
+T::run('Audit 4.3 CLI-08: root-Sperre bei unbekannter Benutzerkennung', static function (): void {
+    $command = new CliTestCommand();
+    $app = cliApp(['demo:read' => $command], ['isRoot' => static fn (): ?bool => null]);
+    $r = cliRun($app, ['demo:read', '--json']);
+    T::same([4, 'denied', 'root_unknown'], [$r['code'], $r['json']['status'] ?? null, $r['json']['errors'][0]['code'] ?? null], 'unbekannte Benutzerkennung ohne --allow-root: Exit 4, root_unknown');
+    T::same(0, $command->calls, 'der Befehl läuft nicht');
+    T::same(0, cliRun($app, ['demo:read', '--allow-root'])['code'], 'mit --allow-root läuft er');
+    T::same(0, cliRun($app, ['help'])['code'], 'Hilfe bleibt erlaubt');
+
+    $boots = 0;
+    $filterCalls = 0;
+    $plugins = cliApp(['status' => new CliTestCommand()], [
+        'isRoot' => static fn (): ?bool => null,
+        'boot' => static function () use (&$boots): void {
+            $boots++;
+        },
+        'plugins' => static function () use (&$filterCalls): array {
+            $filterCalls++;
+
+            return ['shop:sync' => new CliTestCommand()];
+        },
+    ]);
+    $p = cliRun($plugins, ['shop:sync', '--json']);
+    T::same([4, 'root_unknown'], [$p['code'], $p['json']['errors'][0]['code'] ?? null], 'Plugin-Weg: ebenfalls Exit 4');
+    T::same([0, 0], [$boots, $filterCalls], 'Sperre vor dem Laden der Plugins');
+
+    T::same(OpsContext::UNKNOWN_USER, 'unknown', 'OS-Benutzer ohne posix: unknown');
+    if (function_exists('posix_geteuid')) {
+        T::same([posix_geteuid() === 0, posix_geteuid()], [Application::processIsRoot(), OpsContext::effectiveUid()], 'mit posix: root-Erkennung über die effektive Benutzerkennung');
+    }
+});
+
 T::run('Zerstörende Befehle brauchen eine Bestätigung', static function (): void {
     $command = new CliTestCommand(null, [], [], false, true);
     $questions = [];
@@ -1825,11 +1857,12 @@ T::run('Quelltext: SAPI-Sperre, Webserver-Regeln, Plugins, Konfiguration', stati
  * Startet `cli.php` als eigenen Prozess.
  *
  * @param list<string> $args
+ * @param list<string> $phpArgs Optionen für PHP vor dem Skript (z. B. `-d disable_functions=…`)
  * @return array{code: int, out: string, err: string}
  */
-function cliProcess(string $script, array $args): array
+function cliProcess(string $script, array $args, array $phpArgs = []): array
 {
-    $process = proc_open(array_merge([PHP_BINARY, $script], $args), [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    $process = proc_open(array_merge([PHP_BINARY], $phpArgs, [$script], $args), [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
     if (!is_resource($process)) {
         return ['code' => -1, 'out' => '', 'err' => 'nicht startbar'];
     }
@@ -1881,6 +1914,16 @@ T::run('cli.php als Prozess', static function () use ($cliRoot): void {
     $missing = cliProcess($bare . '/cli.php', ['--version']);
     $expected = version_compare(PHP_VERSION, '8.4.1', '<') ? 'benötigt mindestens PHP' : '365CMS-Konsole kann nicht starten: config/app.php fehlt.';
     T::check($missing['code'] === 1 && $missing['out'] === '' && str_contains($missing['err'], $expected), 'ohne config/app.php: Exit 1, eine Zeile auf STDERR', $missing['code'] . ' ' . $missing['out'] . $missing['err']);
+});
+
+T::run('Audit 4.3 CLI-08: ohne PHP-Erweiterung posix (Prozess mit disable_functions)', static function () use ($cliRoot): void {
+    $probe = $cliRoot . '/uid-probe.php';
+    file_put_contents($probe, "<?php\ndefine('ABSPATH', __DIR__ . '/');\nspl_autoload_register(static function (string \$c): void {\n    \$f = " . var_export(dirname(__DIR__, 2) . '/CMS/core/', true) . " . str_replace('\\\\', '/', substr(\$c, 4)) . '.php';\n    if (str_starts_with(\$c, 'CMS\\\\') && is_file(\$f)) { require \$f; }\n});\necho json_encode([function_exists('posix_geteuid'), CMS\\Cli\\Application::processIsRoot(), CMS\\Ops\\OpsContext::effectiveUid(), CMS\\Ops\\OpsContext::detectOsUser()]);\n");
+    $run = cliProcess($probe, [], ['-d', 'disable_functions=posix_geteuid,posix_getpwuid,posix_getuid']);
+    $json = json_decode($run['out'], true);
+    T::same(0, $run['code'], 'Kindprozess läuft', $run['out'] . $run['err']);
+    T::same([false, PHP_OS_FAMILY === 'Windows' ? false : null, null], is_array($json) ? array_slice($json, 0, 3) : $json, 'ohne posix: posix_geteuid fehlt, root-Erkennung und Benutzerkennung unbekannt (null)');
+    T::same('unknown', is_array($json) ? ($json[3] ?? null) : null, 'ohne posix: os_user unknown statt Dateibesitzer');
 });
 
 T::run('cli.php im Web: 404 ohne Inhalt', static function () use ($cliRoot): void {

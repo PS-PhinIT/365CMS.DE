@@ -19,6 +19,9 @@ final class OpsContext
 {
     public const SOURCES = ['cli', 'cron', 'admin', 'web'];
 
+    /** OS-Benutzer, wenn er ohne PHP-Erweiterung posix nicht ermittelbar ist (Audit 4.3 CLI-08). */
+    public const UNKNOWN_USER = 'unknown';
+
     private static ?self $active = null;
 
     public readonly string $command;
@@ -75,7 +78,16 @@ final class OpsContext
         return array_filter(['source' => $this->source, 'os_user' => $this->osUser, 'command' => $this->command], static fn (string $value): bool => $value !== '');
     }
 
-    /** Name des effektiven OS-Benutzers (POSIX), sonst Besitzer des Skripts; leer, wenn nicht ermittelbar. */
+    /** Effektive Benutzerkennung des Prozesses (PHP-Erweiterung posix); null, wenn nicht ermittelbar. */
+    public static function effectiveUid(): ?int
+    {
+        return function_exists('posix_geteuid') ? posix_geteuid() : null;
+    }
+
+    /**
+     * Name des effektiven OS-Benutzers (POSIX); sonst `unknown`. Audit 4.3 CLI-08: get_current_user() nennt den Besitzer
+     * des Skripts, nicht den ausführenden Benutzer, und wird deshalb nicht mehr verwendet.
+     */
     public static function detectOsUser(): string
     {
         if (function_exists('posix_geteuid') && function_exists('posix_getpwuid')) {
@@ -85,7 +97,7 @@ final class OpsContext
             }
         }
 
-        return (string) get_current_user();
+        return self::UNKNOWN_USER;
     }
 
     private static function clean(string $value, int $maxLength): string
