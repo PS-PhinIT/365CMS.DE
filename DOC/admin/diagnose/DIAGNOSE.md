@@ -30,7 +30,7 @@ Diagnostic screens are rendered by `CMS/admin/system-monitor-page.php` (sections
 
 ### Diagnose: Assets (`/admin/monitor-assets`)
 
-Verzeichnisgrößen, Dateirechte und das **Vendor-Inventar** aus `CMS\VendorRegistry` (gebündelte Bibliotheken unter `CMS/assets/`, Version, Status, Prüfsymbol). Details: [../../assets/README.md](../../assets/README.md).
+Eine Tabelle aller mitgelieferten Bibliotheken unter `CMS/assets/` und der eigenen Editor.js-Module: Name, Version in 365CMS und GitHub-Repository (eigene Module verweisen auf das 365CMS-Repository). Fehlt die Datei, steht „Datei fehlt“ neben der Version. Quelle ist `CMS\AssetInventory`; Details zu den Bibliotheken: [../../assets/README.md](../../assets/README.md).
 
 ### Fehlerreports
 
