@@ -35,3 +35,30 @@ T::run('AP-18 / 18.2: Sicherungs- und Editor-Kopien sind in .htaccess und im ngi
         }
     }
 });
+
+T::run('Audit 4.3 F7-4: Arbeitsverzeichnisse der Datei-Wiederherstellung sind in .htaccess und im nginx-Beispiel gesperrt', static function (): void {
+    $blocked = ['365cms_restore_stage_0123456789abcdef/uploads/member/7/a.pdf', '.365cms_restore_rollback_0123456789abcdef/uploads/2026/12/a.jpg',
+        '365cms_restore_rollback_0123456789abcdef/plugins/x/x.php', '.365cms_restore_stage_0123456789abcdef/archive/uploads/a.jpg'];
+    $allowed = ['uploads/2026/12/a.jpg', 'blog/365cms_restore_hilfe', 'index.php', 'themes/cms-default/style.css'];
+
+    $htaccess = (string) file_get_contents(ABSPATH . '.htaccess');
+    T::check(preg_match('/^\s*RewriteRule\s+(\S*365cms_restore\S*)\s+-\s+\[F,L,NC\]/m', $htaccess, $match) === 1, '.htaccess: Regel vorhanden');
+    $rules = ['.htaccess' => '~' . str_replace('~', '\~', $match[1] ?? '^$') . '~i'];
+
+    $doc = (string) file_get_contents(dirname(ABSPATH) . '/DOC/INSTALLATION.md');
+    preg_match_all('/^location ~ (\S*365cms_restore\S*) \{ return 403; \}/m', $doc, $nginx);
+    T::same(2, count($nginx[1]), 'INSTALLATION.md: nginx-Regel in beiden Sprachfassungen');
+    foreach ($nginx[1] as $i => $pattern) {
+        $rules['nginx #' . ($i + 1)] = '~' . str_replace('~', '\~', $pattern) . '~';
+    }
+
+    foreach ($rules as $label => $regex) {
+        $nginxRule = str_starts_with($label, 'nginx');
+        foreach ($blocked as $path) {
+            T::check(preg_match($regex, $nginxRule ? '/' . $path : $path) === 1, $label . ' sperrt ' . $path);
+        }
+        foreach ($allowed as $path) {
+            T::check(preg_match($regex, $nginxRule ? '/' . $path : $path) !== 1, $label . ' lässt ' . $path . ' durch');
+        }
+    }
+});

@@ -84,6 +84,7 @@ if (!function_exists('cms_admin_backups_render_status_badge')) {
         $storageEncryptionEnabled = !empty($storage['encryption_enabled']);
         $storageEncryptionAvailable = !empty($storage['encryption_available']);
         $storageLegacyCount = (int) ($storage['legacy_webroot_backups'] ?? 0);
+        $storageRestoreLeftovers = (int) ($storage['restore_leftovers'] ?? 0);
         ?>
         <div class="card mb-4">
             <div class="card-header">
@@ -117,6 +118,9 @@ if (!function_exists('cms_admin_backups_render_status_badge')) {
                         <?php endif; ?>
                         <?php if ($storageLegacyCount > 0): ?>
                             <div class="text-warning small mt-2">Im bisherigen Verzeichnis <code>backups/</code> des CMS liegen noch <?php echo $storageLegacyCount; ?> Backup(s). Diese erscheinen hier nicht mehr – in das neue Verzeichnis verschieben oder löschen.</div>
+                        <?php endif; ?>
+                        <?php if ($storageRestoreLeftovers > 0): ?>
+                            <div class="text-warning small mt-2">Im CMS-Verzeichnis liegen <?php echo $storageRestoreLeftovers; ?> Arbeitsverzeichnis(se) einer abgebrochenen Datei-Wiederherstellung (<code>.365cms_restore_*</code>/<code>365cms_restore_*</code>). Staging-Reste entfernt das CMS beim nächsten Backup oder Restore. Ein Rückfall-Verzeichnis (<code>…rollback…</code>) kann die einzige Kopie von <code>uploads/</code>, <code>themes/</code> oder <code>plugins/</code> enthalten: Inhalt prüfen, fehlende Verzeichnisse zurückverschieben, danach löschen.</div>
                         <?php endif; ?>
                     </div>
                     <div class="col-lg-6">

@@ -409,7 +409,7 @@ location ~ ^/(?:admin|member)(?:/|$) {
 }
 ```
 
-Do not serve `config/`, `logs/`, `cache/`, `backups/`, `private/` or `core/` as static files. Nginx ignores `.htaccess`, so the private paths must be mirrored explicitly:
+Do not serve `config/`, `logs/`, `cache/`, `backups/`, `private/` or `core/` as static files, nor the working directories of a file restore (`.365cms_restore_*`, up to 4.3.2 without the dot). Nginx ignores `.htaccess`, so the private paths must be mirrored explicitly:
 
 ```nginx
 # Private runtime paths, bundled libraries and installer internals
@@ -417,6 +417,7 @@ location ~ "^/cache/optimized-assets/[a-f0-9]{24}\.min\.(?:css|js)$" { try_files
 location ~ ^/(?:config|core|logs|backups|cache|private|vendor)(?:/|$) { return 403; }
 location ~* ^/(?:config\.php|cli\.php|composer\.(?:json|lock)|package(?:-lock)?\.json|phpunit\.xml(?:\.dist)?|README(?:\.md)?|Changelog(?:_old)?\.md)$ { return 403; }
 location ~ ^/install/.+\.php$ { return 403; }
+location ~ ^/\.?365cms_restore_ { return 403; }
 location ~ /\.(?!well-known/) { return 403; }
 location ~ (?:\.(?:bak|old|orig|save|swp|swo|tmp|dist)|~)$ { return 403; }
 
@@ -548,7 +549,7 @@ location ~ ^/(?:admin|member)(?:/|$) {
 }
 ```
 
-`config/`, `logs/`, `cache/`, `backups/`, `private/` und `core/` nicht als statische Dateien ausliefern. Nginx wertet keine `.htaccess` aus, deshalb müssen die privaten Pfade ausdrücklich nachgebildet werden:
+`config/`, `logs/`, `cache/`, `backups/`, `private/` und `core/` nicht als statische Dateien ausliefern, ebenso wenig die Arbeitsverzeichnisse einer Datei-Wiederherstellung (`.365cms_restore_*`, bis 4.3.2 ohne Punkt). Nginx wertet keine `.htaccess` aus, deshalb müssen die privaten Pfade ausdrücklich nachgebildet werden:
 
 ```nginx
 # Private Runtime-Pfade, gebündelte Libraries und Installer-Interna
@@ -556,6 +557,7 @@ location ~ "^/cache/optimized-assets/[a-f0-9]{24}\.min\.(?:css|js)$" { try_files
 location ~ ^/(?:config|core|logs|backups|cache|private|vendor)(?:/|$) { return 403; }
 location ~* ^/(?:config\.php|cli\.php|composer\.(?:json|lock)|package(?:-lock)?\.json|phpunit\.xml(?:\.dist)?|README(?:\.md)?|Changelog(?:_old)?\.md)$ { return 403; }
 location ~ ^/install/.+\.php$ { return 403; }
+location ~ ^/\.?365cms_restore_ { return 403; }
 location ~ /\.(?!well-known/) { return 403; }
 location ~ (?:\.(?:bak|old|orig|save|swp|swo|tmp|dist)|~)$ { return 403; }
 
