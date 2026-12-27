@@ -12,6 +12,7 @@ declare(strict_types=1);
 namespace CMS\Services;
 
 use CMS\Database;
+use CMS\Http\Client as HttpClient;
 use CMS\Logger;
 
 if (!defined('ABSPATH')) {
@@ -28,6 +29,8 @@ final class RedirectService
     public const NOT_FOUND_LOG_RETENTION_DAYS = 90;
     public const CSV_NOT_FOUND_EXPORT_COLUMNS = [...self::CSV_IMPORT_COLUMNS, 'request_host', 'hit_count', 'first_seen_at', 'last_seen_at', 'referrer_url'];
     public const CSV_IMPORT_MAX_ROWS = 5000;
+    /** Notiz neuer Regeln aus dem CSV-Import, wenn die Notizzelle leer ist. */
+    public const CSV_IMPORT_DEFAULT_NOTE = 'Per CSV-Import angelegt';
     /** Regeln je Seite in „SEO → Weiterleitungen“ (die Seite lädt nie alle Regeln, auch wenn es Zehntausende gibt). */
     public const REDIRECTS_PER_PAGE = 250;
     public const CSV_EXPORT_MAX_ROWS = 20000;
@@ -117,9 +120,20 @@ final class RedirectService
         }
 
         $requestHost = $this->normalizeHost($requestHost);
+
+        // Audit 4.2 NEW-AP20-1 (4.3.4): REQUEST_URI ist prozentkodiert (/%C3%BCber-uns), Regeln aus Formular und CSV-Import
+        // stehen oft mit Umlauten oder Leerzeichen in der Datenbank (/über-uns). Beide Formen suchen; gespeicherte Daten
+        // bleiben unverändert. Die Kollation gleicht die Schreibweise der Hex-Ziffern (%c3 / %C3) aus.
+        $decoded = rawurldecode($normalized);
+        $useDecoded = $decoded !== $normalized
+            && preg_match('//u', $decoded) === 1
+            && preg_match('/[\x00-\x1F\x7F]/', $decoded) !== 1
+            && !$this->shouldIgnorePath($decoded);
         $candidates = $this->db->get_results(
-            "SELECT * FROM {$this->prefix}redirect_rules WHERE source_path = ? AND is_active = 1",
-            [$normalized]
+            $useDecoded
+                ? "SELECT * FROM {$this->prefix}redirect_rules WHERE source_path IN (?, ?) AND is_active = 1"
+                : "SELECT * FROM {$this->prefix}redirect_rules WHERE source_path = ? AND is_active = 1",
+            $useDecoded ? [$normalized, $decoded] : [$normalized]
         ) ?: [];
 
         $bestMatch = null;
@@ -744,8 +758,10 @@ final class RedirectService
                 }
 
                 $notes = array_key_exists('notes', $record) ? trim((string)$record['notes']) : (string)($existing['notes'] ?? '');
-                if ($existing === null && $notes === '') {
-                    $notes = 'Per CSV-Import angelegt';
+                // Audit 4.2 AP-20.2-a (4.3.4): Eine leere Notizzelle lässt die Standardnotiz stehen, damit ein zweiter Import
+                // derselben Datei „unverändert“ meldet. Eigene Notizen löscht eine leere Zelle weiterhin.
+                if ($notes === '' && ($existing === null || trim((string)($existing['notes'] ?? '')) === self::CSV_IMPORT_DEFAULT_NOTE)) {
+                    $notes = self::CSV_IMPORT_DEFAULT_NOTE;
                 }
 
                 if (!str_starts_with($rawTarget, '/') && preg_match('#^https?://#i', $rawTarget) !== 1 && preg_match('#^[a-z][a-z0-9+.\-]*:#i', $rawTarget) === 1) {
@@ -935,6 +951,13 @@ final class RedirectService
         $target = trim($target);
         if ($target === '') {
             return '';
+        }
+
+        // Audit 4.2 NEW-AP20-2 (4.3.4): Absolute http(s)-Ziele nie als lokalen Pfad („/https://…“) speichern. Umlaute und
+        // IDN-Hosts werden kodiert. Ein ungültiges absolutes Ziel (z. B. ohne Host) bleibt stehen und wird von
+        // isValidTarget() mit „Die Ziel-URL ist ungültig.“ abgewiesen.
+        if (preg_match('#^https?://#i', $target) === 1) {
+            return HttpClient::asciiUrl($target);
         }
 
         if (filter_var($target, FILTER_VALIDATE_URL) !== false) {

@@ -430,6 +430,58 @@ final class Client
 
 
     /**
+     * Audit 4.2 AP-20.3-c / NEW-AP20-2 (4.3.4): Bringt eine URL mit Umlauten, Leerzeichen oder internationalem Host
+     * (IRI, z. B. `https://bücher.example/größe?q=ä`) in die ASCII-Form, die FILTER_VALIDATE_URL und cURL erwarten:
+     * Host per IDNA (UTS46, Punycode), in Pfad, Abfrage und Fragment jedes Byte außerhalb von 0x21–0x7E per
+     * Prozentkodierung. Reine ASCII-URLs kommen unverändert zurück. Die URL wird dabei nicht geprüft; Schema,
+     * Zugangsdaten und SSRF-Ziele prüft weiterhin der Aufrufer auf dem Ergebnis.
+     */
+    public static function asciiUrl(string $url): string
+    {
+        if (preg_match('/[^\x21-\x7E]/', $url) !== 1) {
+            return $url;
+        }
+
+        $encodeBytes = static fn (string $value): string => (string) preg_replace_callback(
+            '/[^\x21-\x7E]/',
+            static fn (array $match): string => rawurlencode($match[0]),
+            $value
+        );
+
+        $parts = parse_url($url);
+        if (!is_array($parts) || !isset($parts['scheme'], $parts['host']) || preg_match('#^[a-z][a-z0-9+.\-]*://#i', $url) !== 1) {
+            return $encodeBytes($url);
+        }
+
+        $host = (string) $parts['host'];
+        if (preg_match('/[^\x21-\x7E]/', $host) === 1) {
+            $ascii = function_exists('idn_to_ascii') ? idn_to_ascii($host, IDNA_DEFAULT, INTL_IDNA_VARIANT_UTS46) : false;
+            // Nicht umwandelbare Hosts bleiben stehen: die anschließende Prüfung des Aufrufers weist sie ab.
+            if (is_string($ascii) && $ascii !== '') {
+                $host = $ascii;
+            }
+        }
+
+        $result = $parts['scheme'] . '://';
+        if (isset($parts['user'])) {
+            $result .= $encodeBytes((string) $parts['user']) . (isset($parts['pass']) ? ':' . $encodeBytes((string) $parts['pass']) : '') . '@';
+        }
+        $result .= $host;
+        if (isset($parts['port'])) {
+            $result .= ':' . $parts['port'];
+        }
+        $result .= $encodeBytes((string) ($parts['path'] ?? ''));
+        if (isset($parts['query'])) {
+            $result .= '?' . $encodeBytes((string) $parts['query']);
+        }
+        if (isset($parts['fragment'])) {
+            $result .= '#' . $encodeBytes((string) $parts['fragment']);
+        }
+
+        return $result;
+    }
+
+    /**
      * In einer IPv6-Adresse (16 Byte) eingebettete IPv4-Adresse: IPv4-kompatibel (::/96), IPv4-übersetzt (::ffff:0:0:0/96),
      * IPv4-abgebildet (::ffff:0:0/96) und 6to4 (2002::/16). `::` und `::1` gehören nicht dazu. Sonst null.
      */

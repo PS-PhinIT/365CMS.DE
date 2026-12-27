@@ -3,7 +3,8 @@
  * CSV-Export und -Import für Admin-Massenbearbeitung (Weiterleitungen, SEO-Metadaten).
  *
  * Exporte: UTF-8 mit BOM, Semikolon getrennt (Excel-kompatibel), Schutz vor CSV-Formel-Injection.
- * Importe: Trennzeichen-Erkennung (; , Tab), Windows-1252-Fallback, Spaltenzuordnung über Aliase.
+ * Importe: Trennzeichen-Erkennung (; , Tab, Excel-Zeile `sep=`), UTF-8/UTF-16 mit BOM, Windows-1252-Fallback,
+ * Spaltenzuordnung über Aliase.
  *
  * @package CMS\Services
  */
@@ -141,34 +142,14 @@ final class CsvExchange
      */
     public static function parse(string $content, array $headerAliases, array $requiredFields, int $maxRows, string $expectedColumnsHint = ''): array
     {
-        if (str_starts_with($content, "\xEF\xBB\xBF")) {
-            $content = substr($content, 3);
-        }
-
-        if (preg_match('//u', $content) !== 1) {
-            $converted = function_exists('mb_convert_encoding')
-                ? mb_convert_encoding($content, 'UTF-8', 'Windows-1252')
-                : (function_exists('iconv') ? iconv('Windows-1252', 'UTF-8//IGNORE', $content) : false);
-            if (!is_string($converted) || preg_match('//u', $converted) !== 1) {
-                throw new \InvalidArgumentException('Die CSV-Datei konnte nicht gelesen werden. Bitte als UTF-8 speichern.');
-            }
-            $content = $converted;
-        }
+        $content = self::toUtf8($content);
+        $declaredDelimiter = self::stripSeparatorLine($content);
 
         if (trim($content) === '') {
             throw new \InvalidArgumentException('Die CSV-Datei ist leer.');
         }
 
-        $firstLine = preg_split('/\r\n|\r|\n/', $content, 2)[0] ?? '';
-        $delimiter = self::DELIMITER;
-        $bestCount = 0;
-        foreach ([';', ',', "\t"] as $candidate) {
-            $count = substr_count($firstLine, $candidate);
-            if ($count > $bestCount) {
-                $bestCount = $count;
-                $delimiter = $candidate;
-            }
-        }
+        $delimiter = $declaredDelimiter ?? self::detectDelimiter($content);
 
         $handle = fopen('php://temp', 'w+b');
         if ($handle === false) {
@@ -230,6 +211,77 @@ final class CsvExchange
         }
 
         return $records;
+    }
+
+    /**
+     * Bringt den Inhalt einer CSV-Datei nach UTF-8 (ohne BOM). Erkannt werden UTF-8 mit und ohne BOM, UTF-16 LE/BE mit BOM
+     * (Excel „Unicode-Text“) und sonst Windows-1252 (Excel „CSV (Trennzeichen-getrennt)“). Gemeinsam genutzt von den
+     * Importen für Weiterleitungen, SEO-Metadaten, Newsletter-Empfänger und Wissensdatenbank-Pakete (Audit 4.2 AP-20.2, 4.3.4).
+     *
+     * @throws \InvalidArgumentException wenn sich der Inhalt nicht umwandeln lässt
+     */
+    public static function toUtf8(string $content): string
+    {
+        if (str_starts_with($content, "\xEF\xBB\xBF")) {
+            $content = substr($content, 3);
+        } elseif (str_starts_with($content, "\xFF\xFE") || str_starts_with($content, "\xFE\xFF")) {
+            $encoding = str_starts_with($content, "\xFF\xFE") ? 'UTF-16LE' : 'UTF-16BE';
+            $body = substr($content, 2);
+            $converted = function_exists('mb_convert_encoding')
+                ? @mb_convert_encoding($body, 'UTF-8', $encoding)
+                : (function_exists('iconv') ? @iconv($encoding, 'UTF-8', $body) : false);
+            if (!is_string($converted) || preg_match('//u', $converted) !== 1 || (strlen($body) % 2) !== 0) {
+                throw new \InvalidArgumentException('Die CSV-Datei konnte nicht gelesen werden. Bitte als UTF-8 speichern.');
+            }
+
+            return $converted;
+        }
+
+        if (preg_match('//u', $content) === 1) {
+            return $content;
+        }
+
+        $converted = function_exists('mb_convert_encoding')
+            ? mb_convert_encoding($content, 'UTF-8', 'Windows-1252')
+            : (function_exists('iconv') ? iconv('Windows-1252', 'UTF-8//IGNORE', $content) : false);
+        if (!is_string($converted) || preg_match('//u', $converted) !== 1) {
+            throw new \InvalidArgumentException('Die CSV-Datei konnte nicht gelesen werden. Bitte als UTF-8 speichern.');
+        }
+
+        return $converted;
+    }
+
+    /**
+     * Entfernt eine Excel-Zeile `sep=;` am Anfang und liefert das dort angegebene Trennzeichen (sonst null).
+     */
+    public static function stripSeparatorLine(string &$content): ?string
+    {
+        if (preg_match('/^sep=([;,\t|])[ \t]*(?:\r\n|\r|\n)/i', $content, $match) !== 1) {
+            return null;
+        }
+
+        $content = substr($content, strlen($match[0]));
+
+        return $match[1];
+    }
+
+    /**
+     * Trennzeichen aus der ersten Zeile: das häufigste von ; , und Tab (Gleichstand: ; vor , vor Tab).
+     */
+    public static function detectDelimiter(string $content): string
+    {
+        $firstLine = preg_split('/\r\n|\r|\n/', $content, 2)[0] ?? '';
+        $delimiter = self::DELIMITER;
+        $bestCount = 0;
+        foreach ([';', ',', "\t"] as $candidate) {
+            $count = substr_count($firstLine, $candidate);
+            if ($count > $bestCount) {
+                $bestCount = $count;
+                $delimiter = $candidate;
+            }
+        }
+
+        return $delimiter;
     }
 
     public static function parseBoolean(string $value): ?bool

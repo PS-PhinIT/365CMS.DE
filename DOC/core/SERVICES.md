@@ -147,7 +147,7 @@ Container-Aliase: `db`, `logger`, `cache`, `purifier`, `mail`, `settings`, `mail
 | `DataRetentionService` | tägliches Löschen alter Telemetrie- und Protokolldaten (Filter `cms_data_retention_days`); weitere Regeln über `registerRule()` (siehe unten) |
 | `EnvironmentInfoService` | Umgebungsinfo für *System › Info*: PHP-Erweiterungen mit der Funktion, die sie brauchen, OPcache und Datenbank |
 | `OptionStore` | Request-Cache für die Tabelle `settings` (Autoload-Werte in einer Abfrage) |
-| `CsvExchange` | CSV-Export/-Import im Admin (BOM, Trennzeichen-Erkennung, Schutz vor Formel-Injection) |
+| `CsvExchange` | CSV-Export/-Import im Admin (BOM, Trennzeichen-Erkennung inkl. Excel-Zeile `sep=`, Zeichensatz über `toUtf8()`: UTF-8, UTF-16 mit BOM, Windows-1252; Schutz vor Formel-Injection) |
 | `MarketplaceEndpoints` | zentrale Marketplace- und Core-Update-URLs mit Fallback auf die offiziellen Werte |
 
 ### Admin-Oberfläche
@@ -205,7 +205,7 @@ Container-Aliase: `db`, `logger`, `cache`, `purifier`, `mail`, `settings`, `mail
 - Singleton mit `getInstance()`, keine globalen Variablen.
 - Datenbank nur über `CMS\Database` mit Platzhaltern.
 - Fehler per `Logger::instance()->withChannel('plugin.<slug>')` protokollieren, Ergebnis-Arrays `['success' => bool, 'error' => '…']` zurückgeben.
-- Ausgehende HTTP-Aufrufe über `CMS\Http\Client`.
+- Ausgehende HTTP-Aufrufe über `CMS\Http\Client`. Adressen mit Umlauten oder internationaler Domain vorher mit `Client::asciiUrl()` umwandeln (IDN-Host in Punycode, übrige Nicht-ASCII-Bytes prozentkodiert, seit 4.3.4); geprüft wird die URL dadurch nicht.
 
 ### Verwandte Dokumente
 
