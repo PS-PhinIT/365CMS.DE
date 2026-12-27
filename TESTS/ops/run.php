@@ -725,8 +725,109 @@ T::run('Audit 4.3 F7-2: automatische Migration und Diagnose-Reparatur nur unter 
     $repair = substr($module, (int) strpos($module, 'public function repairTables()'), 3500);
     T::check(strpos($create, "acquireSchemaLock('admin:create-tables')") < strpos($create, '$schema->clearFlag();') && str_contains($create, "} finally {\n            \$lock->release();"), 'Diagnose „Fehlende Tabellen erstellen“: Sperre vor clearFlag(), Freigabe in finally');
     T::check(strpos($repair, "acquireSchemaLock('admin:repair-tables')") < strpos($repair, 'CHECK TABLE') && str_contains($repair, "} finally {\n            \$lock->release();"), 'Diagnose „Tabellen reparieren“: Sperre vor CHECK TABLE, Freigabe in finally');
-    T::check(str_contains($module, 'JobLock::busyMessage(MigrationManager::LOCK_NAME'), 'Diagnose meldet die belegte Sperre');
+    // 4.3.4: Die Meldung baut der gemeinsame Helfer MigrationManager::acquireSchemaLockForAction() (aus dem Modul verlegt).
+    T::check(str_contains($module, 'MigrationManager::acquireSchemaLockForAction(') && str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/MigrationManager.php'), "'error' => JobLock::busyMessage(self::LOCK_NAME, \$activity)"), 'Diagnose meldet die belegte Sperre');
     T::check(str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/MigrationManager.php'), 'CMS_SCHEMA_BOOTSTRAP_LOCK'), 'Ausnahme CMS_SCHEMA_BOOTSTRAP_LOCK');
+});
+
+// 4.3.4 (Audit 4.3 Rest „REPAIR/OPTIMIZE“, NEW-UM-01): Tabellenwartung in Performance-Modul, Diagnose, SystemService und
+// StatusService nur unter der Sperre schema. Belegt: Meldung „läuft bereits“, keine Anweisung an die Datenbank.
+T::run('Audit 4.3 Rest: REPAIR/OPTIMIZE TABLE nur unter der Sperre schema (Performance, Diagnose, Dienste)', static function (): void {
+    // Datenbank-Ersatz: zählt jeden Zugriff; ein Zugriff bricht mit „stub“ ab (kein echtes OPTIMIZE nötig).
+    $db = new class extends \CMS\Database {
+        public int $calls = 0;
+
+        public function __construct()
+        {
+        }
+
+        public function getConnection(): PDO
+        {
+            $this->calls++;
+            throw new RuntimeException('stub');
+        }
+
+        public function getPrefix(): string
+        {
+            return 'cms_';
+        }
+
+        public function get_results(string $query, array $params = []): array
+        {
+            $this->calls++;
+            throw new RuntimeException('stub');
+        }
+    };
+    $system = opsBare(\CMS\Services\SystemService::class);
+    $status = opsBare(\CMS\Services\StatusService::class);
+    foreach ([[$system, 'db'], [$status, 'db']] as [$object, $property]) {
+        $reflection = new ReflectionProperty($object, $property);
+        $reflection->setValue($object, $db);
+    }
+    $statusPrefix = new ReflectionProperty($status, 'prefix');
+    $statusPrefix->setValue($status, 'cms_');
+
+    $child = OpsChild::start('hold', 'schema');
+    try {
+        T::same('ready', $child->firstLine, 'Kindprozess hält schema (Datenbank-Update oder Wiederherstellung)');
+        $busy = \CMS\MigrationManager::acquireSchemaLockForAction('admin:performance-optimize');
+        T::same([false, 'lock_active'], [is_array($busy) ? ($busy['success'] ?? null) : 'JobLock', is_array($busy) ? ($busy['error_code'] ?? '') : ''], 'acquireSchemaLockForAction(): belegt → lock_active');
+        T::check(is_array($busy) && str_contains((string) ($busy['error'] ?? ''), 'läuft bereits seit'), 'Meldung „läuft bereits seit …“', T::export($busy));
+        foreach (['optimizeTables', 'repairTables'] as $method) {
+            $message = '';
+            try {
+                $system->{$method}();
+            } catch (RuntimeException $e) {
+                $message = $e->getMessage();
+            }
+            T::check(str_contains($message, 'läuft bereits'), "SystemService::{$method}(): belegt → Ausnahme „läuft bereits“", $message);
+        }
+        foreach (['repairDatabase', 'cleanupOverhead'] as $method) {
+            $result = $status->{$method}();
+            T::same('lock_active', $result instanceof \CMS\WP_Error ? $result->get_error_code() : T::export($result), "StatusService::{$method}(): belegt → WP_Error lock_active");
+        }
+        T::same(0, $db->calls, 'belegt: kein Zugriff auf die Datenbank (kein REPAIR/OPTIMIZE)');
+    } finally {
+        $child->stop();
+    }
+
+    $lock = \CMS\MigrationManager::acquireSchemaLockForAction('admin:performance-optimize');
+    T::check($lock instanceof JobLock, 'Sperre frei: acquireSchemaLockForAction() liefert die Sperre');
+    T::check(JobLock::isHeldHere('schema'), 'Sperre gehalten');
+    $message = '';
+    try {
+        $system->optimizeTables();
+    } catch (RuntimeException $e) {
+        $message = $e->getMessage();
+    }
+    T::same('stub', $message, 'gehaltene Sperre (Admin-Aktion): SystemService arbeitet ohne zweiten Sperrversuch');
+    $lock instanceof JobLock && $lock->release();
+    foreach (['optimizeTables', 'repairTables'] as $method) {
+        $message = '';
+        try {
+            $system->{$method}();
+        } catch (RuntimeException $e) {
+            $message = $e->getMessage();
+        }
+        T::same(['stub', null], [$message, JobLock::holder('schema')], "SystemService::{$method}(): Sperre frei → läuft, danach wieder freigegeben");
+    }
+    $result = $status->repairDatabase();
+    T::same(['repair_failed', null], [$result instanceof \CMS\WP_Error ? $result->get_error_code() : T::export($result), JobLock::holder('schema')], 'StatusService::repairDatabase(): Sperre frei → läuft (Ersatz-Datenbank meldet Fehler), danach wieder freigegeben');
+
+    // Admin-Aktionen: Sperre vor Vorschau, Snapshot und OPTIMIZE/REPAIR, Freigabe in finally.
+    $performance = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/admin/modules/seo/PerformanceModule.php');
+    foreach ([['optimizeDatabase', 'admin:performance-optimize', 'optimizeTables()'], ['repairDatabase', 'admin:performance-repair', 'repairTables()']] as [$method, $source, $call]) {
+        $start = (int) strpos($performance, 'private function ' . $method . '(): array');
+        $body = substr($performance, $start, (int) strpos($performance, "\n    private function ", $start + 10) - $start);
+        $lockAt = strpos($body, "acquireSchemaLockForAction('{$source}')");
+        T::check($lockAt !== false && $lockAt < strpos($body, 'getDatabaseMetrics()') && $lockAt < strpos($body, 'createDatabaseSnapshot(') && $lockAt < strpos($body, '$this->systemService->' . $call), "Performance {$method}(): Sperre vor Vorschau, Snapshot und {$call}");
+        T::check(str_contains($body, "} finally {\n            \$lock->release();"), "Performance {$method}(): Freigabe in finally");
+    }
+    $module = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/admin/modules/system/SystemInfoModule.php');
+    $optimize = substr($module, (int) strpos($module, 'public function optimizeDatabase()'), 2500);
+    $lockAt = strpos($optimize, "acquireSchemaLock('admin:optimize-tables')");
+    T::check($lockAt !== false && $lockAt < strpos($optimize, 'optimizeTables()') && str_contains($optimize, "} finally {\n            \$lock->release();"), 'Diagnose „Datenbank optimieren“: Sperre vor optimizeTables(), Freigabe in finally');
+    T::check(str_contains($module, 'MigrationManager::acquireSchemaLockForAction('), 'Diagnose nutzt den gemeinsamen Helfer');
 });
 
 T::run('W1.2: Datenaufbewahrung unter der Sperre retention', static function (): void {

@@ -9,6 +9,8 @@ if (!defined('ABSPATH')) {
 
 use CMS\Database;
 use CMS\Debug;
+use CMS\MigrationManager;
+use CMS\Ops\JobLock;
 use CMS\Security;
 use PDO;
 
@@ -559,8 +561,14 @@ class SystemService {
     
     /**
      * Repair database tables
+     *
+     * 4.3.4 (Audit 4.3 Rest): unter der Sperre `schema`; belegt oder nicht anlegbar → RuntimeException mit Meldung.
      */
     public function repairTables(): array {
+        return $this->runUnderSchemaLock('service:repair-tables', fn (): array => $this->repairTablesLocked());
+    }
+
+    private function repairTablesLocked(): array {
         $prefix = $this->db->getPrefix();
         $supportedEngines = ['MYISAM', 'ARCHIVE', 'CSV'];
         $results = [];
@@ -587,8 +595,33 @@ class SystemService {
     
     /**
      * Optimize database tables
+     *
+     * 4.3.4 (Audit 4.3 Rest): unter der Sperre `schema` (OPTIMIZE baut InnoDB-Tabellen neu auf); belegt oder nicht
+     * anlegbar → RuntimeException mit Meldung. Admin-Aktionen nehmen die Sperre vorher selbst ({@see JobLock::isHeldHere()}).
      */
     public function optimizeTables(): array {
+        return $this->runUnderSchemaLock('service:optimize-tables', fn (): array => $this->optimizeTablesLocked());
+    }
+
+    /**
+     * @param callable(): array $work
+     */
+    private function runUnderSchemaLock(string $source, callable $work): array {
+        if (JobLock::isHeldHere(MigrationManager::LOCK_NAME)) {
+            return $work();
+        }
+        $lock = MigrationManager::acquireSchemaLockForAction($source);
+        if (!$lock instanceof JobLock) {
+            throw new \RuntimeException((string) $lock['error']);
+        }
+        try {
+            return $work();
+        } finally {
+            $lock->release();
+        }
+    }
+
+    private function optimizeTablesLocked(): array {
         $prefix = $this->db->getPrefix();
         $supportedEngines = ['INNODB', 'MYISAM', 'ARCHIVE'];
         $results = [];
