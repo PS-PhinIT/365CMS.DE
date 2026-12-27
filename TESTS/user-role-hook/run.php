@@ -71,6 +71,9 @@ spl_autoload_register(static function (string $class): void {
     if ($class === 'CMS\\Services\\UserService') {
         urhRequire('core/Services/UserService.php');
     }
+    if ($class === 'CMS\\Auth\\SSO\\EntraSsoService') {
+        urhRequire('core/Auth/SSO/EntraSsoService.php');
+    }
 }, true, true);
 spl_autoload_register(static function (string $class): void {
     if (!str_starts_with($class, 'CMS\\')) {
@@ -109,6 +112,10 @@ function urhMutants(): array
     $roleIsolatedOpen = '\\CMS\\Hooks::doActionIsolated($hook, static function (\\Throwable $e) use ($hook): void {';
     $roleIsolatedClose = '}, $role, $other);';
     $roleDeletedCall = "\$this->announceRole('cms_role_deleted', \$role, \$fallbackRole);";
+    $userIsolatedOpen = "\\CMS\\Hooks::doActionIsolated('user_role_changed', static function (\\Throwable \$e) use (\$userId, \$source): void {";
+    $userIsolatedClose = '}, $userId, $fromRole, $toRole, $source);';
+    $ssoCall = 'UserService::announceRoleChange($userId, $from, $to, UserService::ROLE_SOURCE_SSO);';
+    $entra = 'core/Auth/SSO/EntraSsoService.php';
 
     return [
         'update-ohne-meldung' => ['file' => $users, 'rule' => 'updateUser meldet den Wechsel', 'edits' => [[$updateCall, '']]],
@@ -118,7 +125,27 @@ function urhMutants(): array
         ]],
         'unveraendert-meldet' => ['file' => $users, 'rule' => 'unveränderte Rolle meldet nichts', 'edits' => [['strcasecmp($fromRole, $toRole) === 0', 'false']]],
         'gross-klein-zaehlt' => ['file' => $users, 'rule' => 'Groß-/Kleinschreibung ist kein Wechsel', 'edits' => [['strcasecmp($fromRole, $toRole) === 0', '$fromRole === $toRole']]],
-        'verbraucher-wirft-durch' => ['file' => $users, 'rule' => 'werfender Verbraucher kippt das Ergebnis nicht', 'edits' => [[$loggerCall, 'throw $e; ' . $loggerCall]]],
+        'verbraucher-wirft-durch' => ['file' => $users, 'rule' => 'werfender Verbraucher kippt das Ergebnis nicht', 'edits' => [
+            [$userIsolatedOpen, "\\CMS\\Hooks::doAction('user_role_changed', \$userId, \$fromRole, \$toRole, \$source); \$unused = static function (\\Throwable \$e) use (\$userId, \$source): void {"],
+            [$userIsolatedClose, '};'],
+        ]],
+        // 42X-09 (4.3.4): der alte Stand (ein try um alle Verbraucher) hielt spätere Verbraucher auf.
+        'verbraucher-nicht-isoliert' => ['file' => $users, 'rule' => 'ein früh werfender Verbraucher von user_role_changed hält die späteren nicht auf', 'edits' => [
+            [$userIsolatedOpen, "try { \\CMS\\Hooks::doAction('user_role_changed', \$userId, \$fromRole, \$toRole, \$source); } catch (\\Throwable \$e) { (static function (\\Throwable \$e) use (\$userId, \$source): void {"],
+            [$userIsolatedClose, '})($e); }'],
+        ]],
+        'sso-nicht-isoliert' => ['file' => $entra, 'rule' => 'SSO-Rollenwechsel läuft über announceRoleChange (isoliert, protokolliert)', 'edits' => [
+            [$ssoCall, "Hooks::doAction('user_role_changed', \$userId, \$from, \$to, 'sso');"],
+        ]],
+        // NEW-RH-01 (4.3.4): die übrigen SSO-Hooks laufen ebenfalls einzeln abgesichert (cms_sso_login: Quelltextprüfung
+        // mit Gegenprobe, der Aufruf liegt hinter Auth/Sitzung in finishLogin).
+        'sso-provisioned-nicht-isoliert' => ['file' => $entra, 'rule' => 'werfender Verbraucher von cms_sso_user_provisioned bricht die Anmeldung nicht ab', 'edits' => [
+            ["\$this->fireIsolated('cms_sso_user_provisioned', ", "Hooks::doAction('cms_sso_user_provisioned', "],
+        ]],
+        'sso-hilfe-nicht-isoliert' => ['file' => $entra, 'rule' => 'fireIsolated sichert jeden Verbraucher ab und protokolliert auf Kanal sso', 'edits' => [
+            ['Hooks::doActionIsolated($hook, static function (\\Throwable $e) use ($hook): void {', 'Hooks::doAction($hook, ...$args); $unused = static function (\\Throwable $e) use ($hook): void {'],
+            ['        }, ...$args);', '        };'],
+        ]],
         'verbraucher-fehler-nicht-protokolliert' => ['file' => $users, 'rule' => 'Verbraucherfehler wird protokolliert', 'edits' => [[$loggerCall, "(static fn (...\$arguments) => null)('Ein Verbraucher von user_role_changed ist fehlgeschlagen.', ["]]],
         'bulk-ohne-meldung' => ['file' => $users, 'rule' => 'Sammelaktion meldet je Konto', 'edits' => [['self::announceRoleChange($userId, (string) $from, $role, $source);', '']]],
         'bulk-unbekanntes-konto-gelingt' => ['file' => $users, 'rule' => 'unbekannte Konto-ID zählt als Fehler', 'edits' => [[
@@ -842,8 +869,40 @@ T::run('announceRoleChange: Entscheidung, Argumente, Ausnahmeschutz', static fun
     T::same(true, UserService::announceRoleChange(1, 'member', 'editor', 'admin_update'), 'auch Error-Typen (TypeError) dringen nicht durch');
     T::same(true, str_contains(urhLogText(), 'TypeError: anderer Fehlertyp'), 'TypeError protokolliert');
 
+    // 42X-09 (4.3.4): ein früh werfender Verbraucher (Plugin, Priorität 5) hält die späteren nicht auf.
+    $f = new UrhFixture('sqlite', []);
+    Hooks::addAction('user_role_changed', static function (): void {
+        throw new \RuntimeException('Plugin-Verbraucher kaputt');
+    }, 5);
+    $later = new \ArrayObject();
+    Hooks::addAction('user_role_changed', static function (...$args) use ($later): void {
+        $later[] = $args;
+    }, 20);
+    T::same(true, UserService::announceRoleChange(3, 'member', 'editor', 'admin_bulk'), 'früh werfender Verbraucher: Rückgabe true');
+    T::same([[3, 'member', 'editor', 'admin_bulk']], [...$later->getArrayCopy()], 'früh werfender Verbraucher: späterer Verbraucher erhält die Meldung');
+    T::same([[3, 'member', 'editor', 'admin_bulk']], $f->events(), 'früh werfender Verbraucher: Beobachter (Priorität 10) erhält die Meldung');
+    T::same(1, substr_count(urhLogText(), 'Ein Verbraucher von user_role_changed ist fehlgeschlagen'), 'früh werfender Verbraucher: genau ein Protokolleintrag');
+
+    // SSO-Rollen-Mapping (EntraSsoService::reportProvisioning): gleiche Absicherung, keine Ausnahme verlässt die Anmeldung.
+    $f = new UrhFixture('sqlite', []);
+    Hooks::addAction('user_role_changed', static function (): void {
+        throw new \RuntimeException('Plugin-Verbraucher kaputt');
+    }, 5);
+    $sso = (new \ReflectionClass(\CMS\Auth\SSO\EntraSsoService::class))->newInstanceWithoutConstructor();
+    $thrown = null;
+    try {
+        (new \ReflectionMethod($sso, 'reportProvisioning'))->invoke($sso, 4, ['linked' => 'existing', 'role_change' => ['from' => 'member', 'to' => 'editor']], []);
+    } catch (\Throwable $e) {
+        $thrown = $e::class . ': ' . $e->getMessage();
+    }
+    T::same([null, [[4, 'member', 'editor', 'sso']]], [$thrown, $f->events()], 'SSO: werfender Verbraucher verlässt die Anmeldung nicht, späterer Verbraucher erhält (id, von, nach, sso)');
+    T::same(1, substr_count(urhLogText(), '"source":"sso"'), 'SSO: Verbraucherfehler auf user.service protokolliert (Quelle sso)');
+    $f = new UrhFixture('sqlite', []);
+    (new \ReflectionMethod($sso, 'reportProvisioning'))->invoke($sso, 4, ['linked' => 'existing', 'role_change' => ['from' => 'Editor', 'to' => 'editor']], []);
+    T::same([], $f->events(), 'SSO: nur Schreibweise geändert → keine Meldung (wie alle Quellen)');
+
     T::same(
-        ['admin_bulk', 'admin_update', 'role_deleted', 'role_renamed'],
+        ['admin_bulk', 'admin_update', 'role_deleted', 'role_renamed', 'sso'],
         (static function (): array {
             $values = [];
             foreach ((new \ReflectionClass(UserService::class))->getConstants() as $name => $value) {
@@ -855,9 +914,85 @@ T::run('announceRoleChange: Entscheidung, Argumente, Ausnahmeschutz', static fun
 
             return $values;
         })(),
-        'Quellen als Konstanten ROLE_SOURCE_* (ohne sso, das setzt EntraSsoService)'
+        'Quellen als Konstanten ROLE_SOURCE_* (sso seit 4.3.4 als ROLE_SOURCE_SSO)'
     );
 });
+
+T::run('SSO-Hooks cms_sso_user_provisioned und cms_sso_login: jeder Verbraucher einzeln abgesichert (NEW-RH-01)', static function (): void {
+    $sso = (new \ReflectionClass(\CMS\Auth\SSO\EntraSsoService::class))->newInstanceWithoutConstructor();
+    $report = new \ReflectionMethod($sso, 'reportProvisioning');
+    $claims = ['tid' => 'tenant-1', 'oid' => 'object-1'];
+
+    // Erste Entra-Anmeldung legt das Konto an; ein Plugin (Priorität 5) wirft, ein späterer Verbraucher (10) muss trotzdem laufen.
+    new UrhFixture('sqlite', []);
+    Hooks::addAction('cms_sso_user_provisioned', static function (): void {
+        throw new \RuntimeException('Provisionierungs-Plugin kaputt');
+    }, 5);
+    $seen = new \ArrayObject();
+    Hooks::addAction('cms_sso_user_provisioned', static function (...$args) use ($seen): void {
+        $seen[] = $args;
+    }, 10);
+    $thrown = null;
+    try {
+        $report->invoke($sso, 9, ['linked' => 'provisioned'], $claims);
+    } catch (\Throwable $e) {
+        $thrown = $e::class . ': ' . $e->getMessage();
+    }
+    T::same(null, $thrown, 'cms_sso_user_provisioned: werfender Verbraucher verlässt reportProvisioning nicht (Anmeldung läuft weiter)');
+    T::same([[9, 'entra', $claims]], $seen->getArrayCopy(), 'cms_sso_user_provisioned: späterer Verbraucher erhält (Konto, Anbieter, Claims)');
+    $ssoLog = '';
+    foreach (glob(LOG_PATH . 'sso-*.log') ?: [] as $file) {
+        $ssoLog .= (string) file_get_contents($file);
+    }
+    T::same(
+        [1, true],
+        [substr_count($ssoLog, 'Ein Verbraucher von cms_sso_user_provisioned ist fehlgeschlagen'), str_contains($ssoLog, 'Provisionierungs-Plugin kaputt')],
+        'cms_sso_user_provisioned: genau ein Protokolleintrag mit Ausnahme auf Kanal sso'
+    );
+
+    // Die Hilfe selbst: auch cms_sso_login (nach der Sitzung) läuft über sie; ein werfender Logger hält nichts auf.
+    new UrhFixture('sqlite', []);
+    Hooks::addAction('cms_sso_login', static function (): void {
+        throw new \TypeError('Login-Plugin kaputt');
+    }, 5);
+    $seen = new \ArrayObject();
+    Hooks::addAction('cms_sso_login', static function (...$args) use ($seen): void {
+        $seen[] = $args;
+    }, 10);
+    $thrown = null;
+    try {
+        (new \ReflectionMethod($sso, 'fireIsolated'))->invoke($sso, 'cms_sso_login', 9, 'entra', $claims);
+    } catch (\Throwable $e) {
+        $thrown = $e::class . ': ' . $e->getMessage();
+    }
+    T::same([null, [[9, 'entra', $claims]]], [$thrown, $seen->getArrayCopy()], 'fireIsolated(cms_sso_login): keine Ausnahme, späterer Verbraucher erhält die Meldung');
+    T::same(1, substr_count(urhLogText(), 'Ein Verbraucher von cms_sso_login ist fehlgeschlagen'), 'fireIsolated(cms_sso_login): Fehler protokolliert');
+
+    $entra = (string) file_get_contents(ABSPATH . 'core/Auth/SSO/EntraSsoService.php');
+    $problems = urhSsoHookProblems($entra);
+    T::same([], $problems, 'Quelltext: cms_sso_user_provisioned und cms_sso_login nur über fireIsolated');
+    T::check(
+        in_array('cms_sso_login läuft über fireIsolated', urhSsoHookProblems(urhBad($entra, "\$this->fireIsolated('cms_sso_login', ", "Hooks::doAction('cms_sso_login', ")), true),
+        'Gegenprobe: direkter doAction für cms_sso_login wird erkannt'
+    );
+});
+
+/** @return list<string> */
+function urhSsoHookProblems(string $entra): array
+{
+    $problems = [];
+    foreach (['cms_sso_user_provisioned', 'cms_sso_login'] as $hook) {
+        if (substr_count($entra, "'" . $hook . "'") !== 1 || !str_contains($entra, "\$this->fireIsolated('" . $hook . "', \$userId, EntraSettings::PROVIDER, \$publicClaims);")) {
+            $problems[] = $hook . ' läuft über fireIsolated';
+        }
+    }
+    $helper = urhMethod($entra, 'fireIsolated');
+    if (!str_contains($helper, 'Hooks::doActionIsolated($hook, ') || !str_contains($helper, "withChannel('sso')")) {
+        $problems[] = 'fireIsolated sichert jeden Verbraucher ab und protokolliert auf Kanal sso';
+    }
+
+    return $problems;
+}
 
 // ── Quelltext: Auslösestellen, Reihenfolge, Doku, Schreibstellen ────────────────────────────────────────
 
@@ -884,14 +1019,14 @@ function urhSiteProblems(string $users, string $roles, string $entra): array
 {
     $problems = [];
     $announce = urhMethod($users, 'announceRoleChange');
-    if (substr_count($users, "Hooks::doAction('user_role_changed'") !== 1
-        || !str_contains($announce, "Hooks::doAction('user_role_changed', \$userId, \$fromRole, \$toRole, \$source)")) {
+    if (substr_count($users, "Hooks::doActionIsolated('user_role_changed'") !== 1 || str_contains($users, "Hooks::doAction('user_role_changed'")
+        || !str_contains($announce, "Hooks::doActionIsolated('user_role_changed', ") || !str_contains($announce, '}, $userId, $fromRole, $toRole, $source);')) {
         $problems[] = 'announceRoleChange löst den Hook als einzige Stelle in UserService aus';
     }
     if (!str_contains($announce, 'strcasecmp(')) {
         $problems[] = 'announceRoleChange vergleicht ohne Groß-/Kleinschreibung';
     }
-    if (!str_contains($announce, 'catch (\\Throwable') || !str_contains($announce, "withChannel('user.service')")) {
+    if (!str_contains($announce, 'doActionIsolated(') || !str_contains($announce, "withChannel('user.service')")) {
         $problems[] = 'announceRoleChange schützt vor Ausnahmen von Verbrauchern und protokolliert (Kanal user.service)';
     }
 
@@ -921,7 +1056,7 @@ function urhSiteProblems(string $users, string $roles, string $entra): array
     if (!str_contains(urhMethod($roles, 'lockUserIdsWithRole'), 'FOR UPDATE')) {
         $problems[] = 'lockUserIdsWithRole sperrt mit FOR UPDATE';
     }
-    if (!str_contains($entra, "Hooks::doAction('user_role_changed', \$userId, \$from, \$to, 'sso')")) {
+    if (!str_contains($entra, 'UserService::announceRoleChange($userId, $from, $to, UserService::ROLE_SOURCE_SSO);') || str_contains($entra, "'user_role_changed'")) {
         $problems[] = 'EntraSsoService meldet sso';
     }
 
@@ -1022,13 +1157,14 @@ T::run('Quelltext: Auslösestellen und Reihenfolge (mit Gegenprobe auf schlechte
     $bad = [
         'Aufruf in updateUser entfernt' => [urhBad($users, "self::announceRoleChange(\$user_id, (string) (\$user->role ?? ''), (string) \$update_data['role'], self::ROLE_SOURCE_ADMIN_UPDATE);", ''), $roles, $entra, 'updateUser meldet admin_update nach dem Schreiben'],
         'kein Vergleich in announceRoleChange' => [urhBad($users, 'strcasecmp($fromRole, $toRole)', 'strcmp($fromRole, $toRole)'), $roles, $entra, 'announceRoleChange vergleicht ohne Groß-/Kleinschreibung'],
-        'kein Ausnahmeschutz' => [urhBad($users, 'catch (\\Throwable $e) {' . "\n            Logger::instance()->withChannel('user.service')->warning('Ein Verbraucher", 'catch (\\LogicException $e) {' . "\n            Logger::instance()->withChannel('user.service')->warning('Ein Verbraucher"), $roles, $entra, 'announceRoleChange schützt vor Ausnahmen von Verbrauchern und protokolliert (Kanal user.service)'],
+        'kein Ausnahmeschutz' => [urhBad($users, "Hooks::doActionIsolated('user_role_changed', static function", "Hooks::doAction('user_role_changed', static function"), $roles, $entra, 'announceRoleChange schützt vor Ausnahmen von Verbrauchern und protokolliert (Kanal user.service)'],
         'Sammelaktion ohne changeRole' => [urhBad($users, '$this->changeRole($user_id, (string)$data[\'role\'], self::ROLE_SOURCE_ADMIN_BULK)', '$this->db->update(\'users\', [\'role\' => $data[\'role\']], [\'id\' => $user_id])'), $roles, $entra, 'bulkAction ruft changeRole mit admin_bulk'],
         'changeRole ohne Prüfung auf unbekanntes Konto' => [urhBad($users, '$from === null || ', ''), $roles, $entra, 'changeRole meldet nach dem Schreiben und lehnt unbekannte Konten ab'],
         'Meldung beim Umbenennen entfernt' => [$users, urhBad($roles, '$this->announceRoleChanges($affectedUserIds, $currentRole, $newRole, UserService::ROLE_SOURCE_ROLE_RENAMED);', ''), $entra, 'updateRole meldet ROLE_SOURCE_ROLE_RENAMED nach dem Commit'],
         'Meldung beim Löschen entfernt' => [$users, urhBad($roles, '$this->announceRoleChanges($affectedUserIds, $role, $fallbackRole, UserService::ROLE_SOURCE_ROLE_DELETED);', ''), $entra, 'deleteRole meldet ROLE_SOURCE_ROLE_DELETED nach dem Commit'],
         'Konto-IDs ohne FOR UPDATE' => [$users, urhBad($roles, ' ORDER BY id ASC FOR UPDATE', ' ORDER BY id ASC'), $entra, 'lockUserIdsWithRole sperrt mit FOR UPDATE'],
-        'SSO-Aufruf entfernt' => [$users, $roles, urhBad($entra, "'user_role_changed'", "'user_role_modified'"), 'EntraSsoService meldet sso'],
+        'SSO-Aufruf entfernt' => [$users, $roles, urhBad($entra, 'UserService::announceRoleChange($userId, $from, $to, UserService::ROLE_SOURCE_SSO);', ''), 'EntraSsoService meldet sso'],
+        'SSO meldet direkt' => [$users, $roles, urhBad($entra, 'UserService::announceRoleChange($userId, $from, $to, UserService::ROLE_SOURCE_SSO);', "Hooks::doAction('user_role_changed', \$userId, \$from, \$to, 'sso');"), 'EntraSsoService meldet sso'],
     ];
     foreach ($bad as $label => [$badUsers, $badRoles, $badEntra, $expected]) {
         $problems = urhSiteProblems($badUsers, $badRoles, $badEntra);
@@ -1136,7 +1272,7 @@ T::run('Dokumentation: Quellen in HOOKS-REFERENCE.md', static function (): void 
         if (preg_match('/(?:int )?\$userId, (?:string )?\$fromRole, (?:string )?\$toRole, (?:string )?\$source/', $text) !== 1) {
             $absent[] = '$userId, $fromRole, $toRole, $source';
         }
-        foreach (['UserService::updateUser()', 'UserService::bulkAction()', 'RolesModule', 'nie bei unveränderter Rolle'] as $phrase) {
+        foreach (['UserService::updateUser()', 'UserService::bulkAction()', 'RolesModule', 'nie bei unveränderter Rolle', 'doActionIsolated'] as $phrase) {
             if (!str_contains($text, $phrase)) {
                 $absent[] = $phrase;
             }
