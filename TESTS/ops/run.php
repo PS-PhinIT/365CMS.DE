@@ -1135,24 +1135,54 @@ T::run('W1.3: Preflight – Profil status, Wartungssperre, Sicherung, Wartungsmo
         T::same(['ok', ''], $swapRow($profile), 'update_swap im Profil ' . $profile . ': ok ohne Journal und Reste');
     }
     T::same(null, $swapRow('status'), 'Profil status ohne update_swap');
+    // 4.3.5: Sicherheits-Audit (Zeile „Reste abgebrochener Updates“) und Konsolenbefehl status (Feld update_leftovers).
+    require_once dirname(__DIR__, 2) . '/CMS/admin/modules/security/SecurityAuditModule.php';
+    require_once dirname(__DIR__, 2) . '/CMS/includes/functions/escaping.php'; // cms_truncate_text() für die Audit-Zeile
+    $audit = static function (): array {
+        $module = (new ReflectionClass(\SecurityAuditModule::class))->newInstanceWithoutConstructor();
+        $check = (new ReflectionMethod($module, 'buildUpdateLeftoversCheck'))->invoke($module);
+
+        return [$check['name'], $check['status'], $check['detail']];
+    };
+    $statusLeftovers = static function (): array {
+        $command = new \CMS\Cli\Commands\StatusCommand();
+        $found = (new ReflectionMethod($command, 'updateLeftovers'))->invoke($command);
+
+        return [$found, (new ReflectionProperty($command, 'warnings'))->getValue($command)];
+    };
+    T::same(['Reste abgebrochener Updates', 'ok'], array_slice($audit(), 0, 2), 'Sicherheits-Audit ohne Journal und Reste: ok');
+    T::same([[], []], $statusLeftovers(), 'status ohne Reste: keine Warnung');
+    $auditSource = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/admin/modules/security/SecurityAuditModule.php');
+    T::check(str_contains($auditSource, '$checks[] = $this->buildUpdateLeftoversCheck();'), 'Sicherheits-Audit enthält die Zeile „Reste abgebrochener Updates“');
+    $statusSource = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Cli/Commands/StatusCommand.php');
+    T::check(str_contains($statusSource, "\$data['update_leftovers'] = \$this->section(fn (): array => \$this->updateLeftovers());"), 'status gibt update_leftovers aus');
     $journal = ABSPATH . 'cache/.update-swap.json';
     file_put_contents($journal, '{"format":1}');
     foreach (['general', 'update', 'schema'] as $profile) {
         T::same(['blocked', 'update_interrupted'], $swapRow($profile), 'Tauschjournal blockiert Profil ' . $profile);
     }
+    $interrupted = $audit();
+    T::check($interrupted[1] === 'critical' && str_contains($interrupted[2], 'update-recover.php'), 'Sicherheits-Audit mit Tauschjournal: kritisch, nennt update-recover.php', T::export($interrupted));
     T::check(str_contains(implode(' ', Preflight::run('update')->blockingMessages()), 'update-recover.php'), 'Sperrgrund nennt update-recover.php');
     unlink($journal);
     $leftover = ABSPATH . 'plugins/365cms_upd_backup_0123456789abcdef';
     mkdir($leftover . '/demo', 0775, true);
     file_put_contents($leftover . '/demo/demo.php', 'x');
     T::same(['ok', ''], $swapRow('general'), 'frischer Rest (unter 6 Stunden): kein Hinweis');
+    T::same('ok', $audit()[1], 'Sicherheits-Audit: frischer Rest ohne Hinweis');
     touch($leftover, time() - 7 * 3600);
     T::same(['warning', 'update_leftovers'], $swapRow('general'), 'Rest älter als 6 Stunden: Hinweis');
+    $old = $audit();
+    T::check($old[1] === 'warning' && str_contains($old[2], 'plugins/365cms_upd_backup_0123456789abcdef'), 'Sicherheits-Audit: Rest älter als 6 Stunden ist eine Warnung mit Namen', T::export($old));
+    [$found, $warnings] = $statusLeftovers();
+    T::same([['name' => 'plugins/365cms_upd_backup_0123456789abcdef', 'kind' => 'backup', 'age_hours' => 7, 'has_files' => true]], $found, 'status: update_leftovers nennt Rest, Art, Alter und Inhalt');
+    T::check(count($warnings) === 1 && str_contains($warnings[0], '1 Arbeitsverzeichnis(se) abgebrochener Updates') && str_contains($warnings[0], '365cms_upd_backup_0123456789abcdef'), 'status: eine Warnung (Ampel mit --exit-on=warning)', T::export($warnings));
     mkdir(ABSPATH . 'plugins/365cms_upd_notes', 0775);
     touch(ABSPATH . 'plugins/365cms_upd_notes', time() - 7 * 3600);
     T::same(1, count(\CMS\Services\UpdateService::findUpdateWorkdirs()), 'nur Namen mit 16 Hex-Zeichen zählen');
     exec('rm -rf ' . escapeshellarg(ABSPATH . 'plugins'));
     T::same(['ok', ''], $swapRow('general'), 'nach dem Aufräumen: ok');
+    T::same('ok', $audit()[1], 'Sicherheits-Audit nach dem Aufräumen: ok');
 
     $now = 1_800_000_000;
     $pick = static fn (array $r): array => [$r['status'], $r['code']];

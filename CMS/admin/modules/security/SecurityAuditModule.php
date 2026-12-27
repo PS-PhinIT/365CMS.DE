@@ -311,6 +311,7 @@ class SecurityAuditModule
         $checks[] = $this->buildBackupCheck();
         $checks[] = $this->buildBackupStorageCheck();
         $checks[] = $this->buildStoredSecretsKeyCheck();
+        $checks[] = $this->buildUpdateLeftoversCheck();
 
         try {
             $weakAdmins = $this->db->get_var(
@@ -512,6 +513,34 @@ class SecurityAuditModule
         }
 
         return $this->buildCheck($name, $summary['status'], $summary['detail']);
+    }
+
+    /**
+     * 4.3.5 (Audit 4.2 AP-09.3 INFO-4): unterbrochener Core-Tausch (Tauschjournal) und Arbeitsverzeichnisse abgebrochener
+     * Updates (`365cms_upd_stage_*`, `365cms_upd_backup_*`) älter als 6 Stunden; Bewertung wie die Zeile `update_swap` der
+     * Vorprüfung. Rollback-Verzeichnisse können alte Plugin- oder Theme-Dateien enthalten.
+     *
+     * @return array{name:string, status:string, detail:string}
+     */
+    private function buildUpdateLeftoversCheck(): array
+    {
+        $name = 'Reste abgebrochener Updates';
+
+        try {
+            $row = \CMS\Ops\Preflight::updateSwapRow(is_file(\CMS\Services\UpdateService::swapJournalPath()), \CMS\Services\UpdateService::findUpdateWorkdirs());
+        } catch (\Throwable $e) {
+            $this->logFailure('security.audit.update_leftovers_check_failed', 'Reste abgebrochener Updates konnten für das Sicherheits-Audit nicht ermittelt werden.', [
+                'exception' => $e::class,
+            ]);
+
+            return $this->buildCheck($name, 'warning', 'Reste abgebrochener Updates konnten nicht ermittelt werden – Protokoll prüfen.');
+        }
+
+        return match ($row['status']) {
+            'blocked' => $this->buildCheck($name, 'critical', $row['instruction']),
+            'warning' => $this->buildCheck($name, 'warning', $row['instruction']),
+            default => $this->buildCheck($name, 'ok', 'Kein unterbrochener Core-Tausch und keine Arbeitsverzeichnisse abgebrochener Updates (365cms_upd_*), die älter als 6 Stunden sind.'),
+        };
     }
 
     /**
