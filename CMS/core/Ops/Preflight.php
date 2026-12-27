@@ -8,6 +8,7 @@ use CMS\DatabaseUpdateRunner;
 use CMS\Logger;
 use CMS\Services\BackupService;
 use CMS\Services\OptionStore;
+use CMS\Services\UpdateService;
 use CMS\Services\Security\UpdateSignatureVerifier;
 use CMS\Version;
 
@@ -47,9 +48,10 @@ final class Preflight
     private const PROFILE_CHECKS = [
         'status' => ['php', 'paths'],
         // Audit 4.3 OPS-07: Sperrverzeichnis, laufende Sperren, Dateisystem und Besitzer nur in `general` (`check`).
-        'general' => ['php', 'database', 'extensions', 'paths', 'locks', 'lock_fs', 'owners', 'schema', 'update_lock'],
-        'update' => ['php', 'database', 'extensions', 'disk', 'paths', 'update_lock', 'maintenance', 'signature'],
-        'schema' => ['php', 'database', 'extensions', 'disk', 'paths', 'update_lock', 'backup'],
+        // 4.3.4 (Audit 4.2 AP-09.3 INFO-4): `update_swap` = Tauschjournal eines abgebrochenen Core-Updates, alte Reste.
+        'general' => ['php', 'database', 'extensions', 'paths', 'locks', 'lock_fs', 'owners', 'schema', 'update_lock', 'update_swap'],
+        'update' => ['php', 'database', 'extensions', 'disk', 'paths', 'update_lock', 'update_swap', 'maintenance', 'signature'],
+        'schema' => ['php', 'database', 'extensions', 'disk', 'paths', 'update_lock', 'update_swap', 'backup'],
         'backup' => ['php', 'database', 'disk', 'paths', 'schema', 'update_lock'],
     ];
 
@@ -81,6 +83,7 @@ final class Preflight
                     'paths' => self::pathRows(self::runtimePathRequirements(self::PROFILE_PATHS[$profile])),
                     'schema' => [self::schemaRow()],
                     'update_lock' => [self::updateLockRow(self::updateLockUntil())],
+                    'update_swap' => [self::updateSwapRow(is_file(UpdateService::swapJournalPath()), UpdateService::findUpdateWorkdirs())],
                     'locks' => [self::lockDirectoryRow(), self::lockRunningRow()],
                     'lock_fs' => [self::lockFilesystemRow()],
                     'owners' => [self::ownerRow(self::ownerRequirements())],
@@ -382,6 +385,33 @@ final class Preflight
             ? self::row('update_lock', 'Update-Sperre', 'aktiv bis ' . date('H:i', $until), 'frei', 'blocked',
                 'Ein Core-Update tauscht gerade Dateien aus; nach dessen Ende erneut versuchen.', 'update_in_progress')
             : self::row('update_lock', 'Update-Sperre', 'frei', 'frei', 'ok', '');
+    }
+
+    /**
+     * 4.3.4 (Audit 4.2 AP-09.3 INFO-4, NEW-UM-02): Tauschjournal eines mitten im Tausch abgebrochenen Core-Updates
+     * (`blocked`, `update_interrupted`) und Arbeitsverzeichnisse abgebrochener Updates, die älter als 6 Stunden sind
+     * (`warning`, `update_leftovers`; das nächste Update räumt sie unter der Sperre update-install auf).
+     *
+     * @param list<array{path: string, kind: string, age: int, has_files: bool}> $leftovers
+     * @return array<string, string>
+     */
+    public static function updateSwapRow(bool $journalPending, array $leftovers = []): array
+    {
+        if ($journalPending) {
+            return self::row('update_swap', 'Core-Tausch', 'unterbrochen', 'abgeschlossen', 'blocked',
+                'Ein Core-Update wurde mitten im Tausch abgebrochen. Auf der Konsole `php CMS/update-recover.php` ausführen (Status, dann --rollback oder --forward).',
+                'update_interrupted', UpdateService::UPDATE_SWAP_JOURNAL);
+        }
+        if ($leftovers !== []) {
+            $names = array_map(static fn (array $item): string => basename(dirname($item['path'])) . '/' . basename($item['path']), $leftovers);
+
+            return self::row('update_swap', 'Core-Tausch', count($leftovers) . ' Rest(e) abgebrochener Updates', 'keine', 'warning',
+                'Arbeitsverzeichnisse abgebrochener Updates: ' . implode(', ', array_slice($names, 0, 5)) . (count($names) > 5 ? ' …' : '')
+                . '. Das nächste Update räumt Staging-Reste auf und schiebt fehlende Plugins oder Themes zurück; Rollback-Verzeichnisse mit Inhalt prüfen und danach löschen.',
+                'update_leftovers');
+        }
+
+        return self::row('update_swap', 'Core-Tausch', 'abgeschlossen', 'abgeschlossen', 'ok', '');
     }
 
     /** @return array<string, string> */

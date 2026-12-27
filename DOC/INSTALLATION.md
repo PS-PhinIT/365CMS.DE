@@ -423,7 +423,7 @@ Do not serve `config/`, `logs/`, `cache/`, `backups/`, `private/` or `core/` as 
 # Private runtime paths, bundled libraries and installer internals
 location ~ "^/cache/optimized-assets/[a-f0-9]{24}\.min\.(?:css|js)$" { try_files $uri =404; }
 location ~ ^/(?:config|core|logs|backups|cache|private|vendor)(?:/|$) { return 403; }
-location ~* ^/(?:config\.php|cli\.php|composer\.(?:json|lock)|package(?:-lock)?\.json|phpunit\.xml(?:\.dist)?|README(?:\.md)?|Changelog(?:_old)?\.md)$ { return 403; }
+location ~* ^/(?:config\.php|cli\.php|update-recover\.php|composer\.(?:json|lock)|package(?:-lock)?\.json|phpunit\.xml(?:\.dist)?|README(?:\.md)?|Changelog(?:_old)?\.md)$ { return 403; }
 location ~ ^/install/.+\.php$ { return 403; }
 location ~ ^/\.?365cms_restore_ { return 403; }
 location ~ /\.(?!well-known/) { return 403; }
@@ -563,7 +563,7 @@ location ~ ^/(?:admin|member)(?:/|$) {
 # Private Runtime-Pfade, gebündelte Libraries und Installer-Interna
 location ~ "^/cache/optimized-assets/[a-f0-9]{24}\.min\.(?:css|js)$" { try_files $uri =404; }
 location ~ ^/(?:config|core|logs|backups|cache|private|vendor)(?:/|$) { return 403; }
-location ~* ^/(?:config\.php|cli\.php|composer\.(?:json|lock)|package(?:-lock)?\.json|phpunit\.xml(?:\.dist)?|README(?:\.md)?|Changelog(?:_old)?\.md)$ { return 403; }
+location ~* ^/(?:config\.php|cli\.php|update-recover\.php|composer\.(?:json|lock)|package(?:-lock)?\.json|phpunit\.xml(?:\.dist)?|README(?:\.md)?|Changelog(?:_old)?\.md)$ { return 403; }
 location ~ ^/install/.+\.php$ { return 403; }
 location ~ ^/\.?365cms_restore_ { return 403; }
 location ~ /\.(?!well-known/) { return 403; }
@@ -663,6 +663,10 @@ After configuration:
 
 Change the first admin password immediately after install.
 
+Since 4.3.4 step 5 holds the operations lock `schema` (`cache/locks/schema.lock`) from writing `CMS/config/app.php` until the tables and the administrator exist. A request arriving in that window (bot, monitoring) skips table creation and does not create an additional `admin` account. A second installer run at the same time (other tab) stops with "Die Installation läuft bereits". If the lock file cannot be created, the installer continues without the lock as before and writes a warning to the PHP error log.
+
+Without the installer, the first request on an empty database creates the account `admin` with a random password and writes it to `CMS/logs/admin-credentials.txt` (mode 0600 from the start). Since 4.3.4 the file is only written when this account was actually created; if an account named `admin` (or with `ADMIN_EMAIL`) already exists without the role `admin`, the log says "Default admin not created" and no file appears.
+
 **Deutsch**
 
 Nach korrekter Konfiguration:
@@ -675,6 +679,10 @@ Nach korrekter Konfiguration:
 6. Beim Installer wird das erste Admin-Konto im Installer angelegt (Schritt 5 von 6)
 
 Das erste Admin-Passwort nach der Installation sofort ändern.
+
+Seit 4.3.4 hält Schritt 5 die Betriebssperre `schema` (`cache/locks/schema.lock`) vom Schreiben der `CMS/config/app.php` bis Tabellen und Administrator angelegt sind. Ein Request in diesem Zeitfenster (Bot, Monitoring) überspringt die Tabellenanlage und legt kein zusätzliches Konto `admin` an. Ein zweiter gleichzeitiger Installer-Lauf (anderer Tab) bricht mit „Die Installation läuft bereits“ ab. Ist die Sperrdatei nicht anlegbar, installiert der Installer wie bisher ohne Sperre und schreibt eine Warnung ins PHP-Fehlerprotokoll.
+
+Ohne Installer legt der erste Request auf einer leeren Datenbank das Konto `admin` mit Zufallspasswort an und schreibt es nach `CMS/logs/admin-credentials.txt` (von Anfang an Rechte 0600). Seit 4.3.4 entsteht die Datei nur, wenn dieses Konto tatsächlich angelegt wurde; gibt es schon ein Konto `admin` (oder eines mit `ADMIN_EMAIL`) ohne die Rolle `admin`, steht im Protokoll „Default admin not created“, und es entsteht keine Datei.
 
 ---
 
@@ -691,7 +699,7 @@ Scheduled work runs through `CMS/cron.php`; run it as the web server user so tha
 */5 * * * * php /var/www/365cms/CMS/cron.php --task=all --quiet
 ```
 
-Since 4.3.0 `php CMS/cli.php cron:run` does the same run; existing lines with `cron.php` keep working. Runs share locks with the admin, so a second run ends with exit code 75 instead of running twice. The console `CMS/cli.php` (help: `php CMS/cli.php help`) also offers status checks for monitoring agents (`status --exit-on=warning`, `check --exit-on=error`), the database update (`schema:update --backup`), backups and emergency access. It refuses to run as root unless `--allow-root` is given; start it with `sudo -u www-data`. The root check needs the PHP extension `posix` (recommended); without it the console refuses to run unless `--allow-root` is given (since 4.3.2). Use the CLI binary (`php`, e.g. `/usr/bin/php8.4`), not `php-cgi`: since 4.3.2 `cli.php` reports a wrong binary on STDERR with exit code 1. `cron.php` under `php-cgi` does not show this message, so check the crontab binary. `php CMS/update.php` checks, like `schema:update`, the update lock, since 4.3.3 also the root check (exit 4, `--allow-root`) and the `schema` preflight (exit 3); run it as `sudo -u www-data` as well. Web servers must not serve `cli.php`: `.htaccess` blocks it, and the nginx example above contains the same rule. Details: [core/CLI.md](core/CLI.md).
+Since 4.3.0 `php CMS/cli.php cron:run` does the same run; existing lines with `cron.php` keep working. Runs share locks with the admin, so a second run ends with exit code 75 instead of running twice. The console `CMS/cli.php` (help: `php CMS/cli.php help`) also offers status checks for monitoring agents (`status --exit-on=warning`, `check --exit-on=error`), the database update (`schema:update --backup`), backups and emergency access. It refuses to run as root unless `--allow-root` is given; start it with `sudo -u www-data`. The root check needs the PHP extension `posix` (recommended); without it the console refuses to run unless `--allow-root` is given (since 4.3.2). Use the CLI binary (`php`, e.g. `/usr/bin/php8.4`), not `php-cgi`: since 4.3.2 `cli.php` reports a wrong binary on STDERR with exit code 1. `cron.php` under `php-cgi` does not show this message, so check the crontab binary. `php CMS/update.php` checks, like `schema:update`, the update lock, since 4.3.3 also the root check (exit 4, `--allow-root`) and the `schema` preflight (exit 3); run it as `sudo -u www-data` as well. Web servers must not serve `cli.php`: `.htaccess` blocks it, and the nginx example above contains the same rule. The same applies to `update-recover.php` (since 4.3.4): if a core update dies in the middle of the file swap, the site answers 503 "Update unterbrochen" and the console exits with 75 until `sudo -u www-data php CMS/update-recover.php --rollback` (or `--forward`) resolves it ([admin/system-settings/UPDATES.md](admin/system-settings/UPDATES.md#abbruch-und-wiederherstellung)). Details: [core/CLI.md](core/CLI.md).
 
 **Deutsch**
 
@@ -704,7 +712,7 @@ Geplante Aufgaben laufen über `CMS/cron.php`; als Benutzer des Webservers start
 */5 * * * * php /var/www/365cms/CMS/cron.php --task=all --quiet
 ```
 
-Seit 4.3.0 führt `php CMS/cli.php cron:run` denselben Lauf aus; bestehende Zeilen mit `cron.php` laufen unverändert. Läufe teilen sich die Sperren mit dem Admin: Ein zweiter gleichzeitiger Lauf endet mit Exitcode 75, statt doppelt zu arbeiten. Die Konsole `CMS/cli.php` (Hilfe: `php CMS/cli.php help`) bietet außerdem Statusprüfungen für Monitoring-Agenten (`status --exit-on=warning`, `check --exit-on=error`), das Datenbank-Update (`schema:update --backup`), Sicherungen und Notfallzugänge. Als root startet sie nur mit `--allow-root`; deshalb mit `sudo -u www-data` aufrufen. Die root-Sperre braucht die PHP-Erweiterung `posix` (empfohlen); ohne sie startet die Konsole seit 4.3.2 nur mit `--allow-root`. Das CLI-Binary verwenden (`php`, z. B. `/usr/bin/php8.4`), nicht `php-cgi`: `cli.php` meldet ein falsches Binary seit 4.3.2 auf STDERR mit Exitcode 1. `cron.php` unter `php-cgi` zeigt diese Meldung nicht, deshalb das Binary in der Crontab prüfen. `php CMS/update.php` prüft wie `schema:update` die Update-Sperre, seit 4.3.3 auch die root-Sperre (Exit 4, `--allow-root`) und die Vorprüfung `schema` (Exit 3); ebenfalls mit `sudo -u www-data` starten. Webserver dürfen `cli.php` nicht ausliefern: `.htaccess` sperrt sie, das nginx-Beispiel oben enthält dieselbe Regel. Details: [core/CLI.md](core/CLI.md).
+Seit 4.3.0 führt `php CMS/cli.php cron:run` denselben Lauf aus; bestehende Zeilen mit `cron.php` laufen unverändert. Läufe teilen sich die Sperren mit dem Admin: Ein zweiter gleichzeitiger Lauf endet mit Exitcode 75, statt doppelt zu arbeiten. Die Konsole `CMS/cli.php` (Hilfe: `php CMS/cli.php help`) bietet außerdem Statusprüfungen für Monitoring-Agenten (`status --exit-on=warning`, `check --exit-on=error`), das Datenbank-Update (`schema:update --backup`), Sicherungen und Notfallzugänge. Als root startet sie nur mit `--allow-root`; deshalb mit `sudo -u www-data` aufrufen. Die root-Sperre braucht die PHP-Erweiterung `posix` (empfohlen); ohne sie startet die Konsole seit 4.3.2 nur mit `--allow-root`. Das CLI-Binary verwenden (`php`, z. B. `/usr/bin/php8.4`), nicht `php-cgi`: `cli.php` meldet ein falsches Binary seit 4.3.2 auf STDERR mit Exitcode 1. `cron.php` unter `php-cgi` zeigt diese Meldung nicht, deshalb das Binary in der Crontab prüfen. `php CMS/update.php` prüft wie `schema:update` die Update-Sperre, seit 4.3.3 auch die root-Sperre (Exit 4, `--allow-root`) und die Vorprüfung `schema` (Exit 3); ebenfalls mit `sudo -u www-data` starten. Webserver dürfen `cli.php` nicht ausliefern: `.htaccess` sperrt sie, das nginx-Beispiel oben enthält dieselbe Regel. Dasselbe gilt seit 4.3.4 für `update-recover.php`: Bricht ein Core-Update mitten im Tausch der Dateien ab, antwortet die Website mit 503 „Update unterbrochen“ und die Konsole mit Exit-Code 75, bis `sudo -u www-data php CMS/update-recover.php --rollback` (oder `--forward`) den Stand auflöst ([admin/system-settings/UPDATES.md](admin/system-settings/UPDATES.md#abbruch-und-wiederherstellung)). Details: [core/CLI.md](core/CLI.md).
 
 ---
 

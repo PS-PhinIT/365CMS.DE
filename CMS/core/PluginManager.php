@@ -698,7 +698,11 @@ class PluginManager
 
     private function isValidPluginSlug(string $plugin): bool
     {
-        return preg_match('/^[a-z0-9][a-z0-9_-]*$/', strtolower(trim($plugin))) === 1;
+        $plugin = strtolower(trim($plugin));
+
+        // NEW-UM-02 (4.3.4): Arbeitsverzeichnisse des Updaters (365cms_upd_stage_*/365cms_upd_backup_*) sind nie Plugins.
+        // Bis 4.3.3 erschien ein nach Abbruch liegen gebliebenes Rollback-Verzeichnis als zweites, aktivierbares Plugin.
+        return preg_match('/^[a-z0-9][a-z0-9_-]*$/', $plugin) === 1 && !str_starts_with($plugin, '365cms_upd_');
     }
 
     private function resolvePluginDirectory(string $plugin): string

@@ -7,6 +7,8 @@ if (!defined('ABSPATH')) {
 
 use CMS\AuditLogger;
 use CMS\Hooks;
+use CMS\MigrationManager;
+use CMS\Ops\JobLock;
 use CMS\Services\ImageService;
 use CMS\Services\MediaService;
 use CMS\Services\OpcacheWarmupService;
@@ -1685,102 +1687,122 @@ final class PerformanceModule
 
     private function optimizeDatabase(): array
     {
-        $metrics = $this->getDatabaseMetrics();
-        $preview = $metrics['maintenance_preview'] ?? [];
-        if ((int)($preview['optimize_supported_count'] ?? 0) <= 0) {
-            return ['success' => false, 'error' => 'Es wurden keine unterstützten Tabellen für OPTIMIZE TABLE gefunden.'];
+        // Audit 4.3 Rest (4.3.4): Sperre schema vor Vorschau und Snapshot, damit OPTIMIZE TABLE nicht neben einem
+        // Datenbank-Update oder einer Wiederherstellung läuft. Belegt: sofort melden, kein unnötiges Snapshot-Backup.
+        $lock = MigrationManager::acquireSchemaLockForAction('admin:performance-optimize');
+        if (!$lock instanceof JobLock) {
+            return $lock;
         }
-
-        $snapshot = $this->safetyNetService->createDatabaseSnapshot('optimize_database');
-        if (empty($snapshot['success'])) {
-            return ['success' => false, 'error' => (string)($snapshot['error'] ?? 'Vor der Datenbank-Wartung konnte kein Backup erstellt werden.')];
-        }
-
-        $snapshotInfo = is_array($snapshot['snapshot'] ?? null) ? $snapshot['snapshot'] : [];
-        $result = $this->systemService->optimizeTables();
-        $success = 0;
-        $skipped = 0;
-        $failed = 0;
-        foreach ($result as $row) {
-            if (!empty($row['success'])) {
-                $success++;
-            } elseif (!empty($row['skipped'])) {
-                $skipped++;
-            } else {
-                $failed++;
+        try {
+            $metrics = $this->getDatabaseMetrics();
+            $preview = $metrics['maintenance_preview'] ?? [];
+            if ((int)($preview['optimize_supported_count'] ?? 0) <= 0) {
+                return ['success' => false, 'error' => 'Es wurden keine unterstützten Tabellen für OPTIMIZE TABLE gefunden.'];
             }
+
+            $snapshot = $this->safetyNetService->createDatabaseSnapshot('optimize_database');
+            if (empty($snapshot['success'])) {
+                return ['success' => false, 'error' => (string)($snapshot['error'] ?? 'Vor der Datenbank-Wartung konnte kein Backup erstellt werden.')];
+            }
+
+            $snapshotInfo = is_array($snapshot['snapshot'] ?? null) ? $snapshot['snapshot'] : [];
+            $result = $this->systemService->optimizeTables();
+            $success = 0;
+            $skipped = 0;
+            $failed = 0;
+            foreach ($result as $row) {
+                if (!empty($row['success'])) {
+                    $success++;
+                } elseif (!empty($row['skipped'])) {
+                    $skipped++;
+                } else {
+                    $failed++;
+                }
+            }
+
+            AuditLogger::instance()->log(
+                AuditLogger::CAT_SYSTEM,
+                'performance.database.optimize',
+                'Datenbanktabellen optimiert',
+                'database',
+                null,
+                [
+                    'success_count' => $success,
+                    'skipped_count' => $skipped,
+                    'failed_count' => $failed,
+                    'snapshot_id' => $this->sanitizeAuditString((string)($snapshotInfo['snapshot_id'] ?? ''), 64),
+                    'backup_name' => $this->sanitizeAuditString((string)($snapshotInfo['backup_name'] ?? ''), 120),
+                ],
+                $failed > 0 ? 'error' : 'warning'
+            );
+
+            return [
+                'success' => $failed === 0 || $success > 0 || $skipped > 0,
+                'message' => sprintf('%d Tabelle(n) optimiert, %d übersprungen, %d fehlgeschlagen.', $success, $skipped, $failed) . $this->buildDatabaseRollbackHint($snapshotInfo),
+            ];
+        } finally {
+            $lock->release();
         }
-
-        AuditLogger::instance()->log(
-            AuditLogger::CAT_SYSTEM,
-            'performance.database.optimize',
-            'Datenbanktabellen optimiert',
-            'database',
-            null,
-            [
-                'success_count' => $success,
-                'skipped_count' => $skipped,
-                'failed_count' => $failed,
-                'snapshot_id' => $this->sanitizeAuditString((string)($snapshotInfo['snapshot_id'] ?? ''), 64),
-                'backup_name' => $this->sanitizeAuditString((string)($snapshotInfo['backup_name'] ?? ''), 120),
-            ],
-            $failed > 0 ? 'error' : 'warning'
-        );
-
-        return [
-            'success' => $failed === 0 || $success > 0 || $skipped > 0,
-            'message' => sprintf('%d Tabelle(n) optimiert, %d übersprungen, %d fehlgeschlagen.', $success, $skipped, $failed) . $this->buildDatabaseRollbackHint($snapshotInfo),
-        ];
     }
 
     private function repairDatabase(): array
     {
-        $metrics = $this->getDatabaseMetrics();
-        $preview = $metrics['maintenance_preview'] ?? [];
-        if ((int)($preview['repair_supported_count'] ?? 0) <= 0) {
-            return ['success' => false, 'error' => 'Es wurden keine unterstützten Tabellen für REPAIR TABLE gefunden.'];
+        // Audit 4.3 Rest (4.3.4): Sperre schema vor Vorschau und Snapshot, damit REPAIR TABLE nicht neben einem
+        // Datenbank-Update oder einer Wiederherstellung läuft. Belegt: sofort melden, kein unnötiges Snapshot-Backup.
+        $lock = MigrationManager::acquireSchemaLockForAction('admin:performance-repair');
+        if (!$lock instanceof JobLock) {
+            return $lock;
         }
-
-        $snapshot = $this->safetyNetService->createDatabaseSnapshot('repair_tables');
-        if (empty($snapshot['success'])) {
-            return ['success' => false, 'error' => (string)($snapshot['error'] ?? 'Vor der Datenbank-Wartung konnte kein Backup erstellt werden.')];
-        }
-
-        $snapshotInfo = is_array($snapshot['snapshot'] ?? null) ? $snapshot['snapshot'] : [];
-        $result = $this->systemService->repairTables();
-        $success = 0;
-        $skipped = 0;
-        $failed = 0;
-        foreach ($result as $row) {
-            if (!empty($row['success'])) {
-                $success++;
-            } elseif (!empty($row['skipped'])) {
-                $skipped++;
-            } else {
-                $failed++;
+        try {
+            $metrics = $this->getDatabaseMetrics();
+            $preview = $metrics['maintenance_preview'] ?? [];
+            if ((int)($preview['repair_supported_count'] ?? 0) <= 0) {
+                return ['success' => false, 'error' => 'Es wurden keine unterstützten Tabellen für REPAIR TABLE gefunden.'];
             }
+
+            $snapshot = $this->safetyNetService->createDatabaseSnapshot('repair_tables');
+            if (empty($snapshot['success'])) {
+                return ['success' => false, 'error' => (string)($snapshot['error'] ?? 'Vor der Datenbank-Wartung konnte kein Backup erstellt werden.')];
+            }
+
+            $snapshotInfo = is_array($snapshot['snapshot'] ?? null) ? $snapshot['snapshot'] : [];
+            $result = $this->systemService->repairTables();
+            $success = 0;
+            $skipped = 0;
+            $failed = 0;
+            foreach ($result as $row) {
+                if (!empty($row['success'])) {
+                    $success++;
+                } elseif (!empty($row['skipped'])) {
+                    $skipped++;
+                } else {
+                    $failed++;
+                }
+            }
+
+            AuditLogger::instance()->log(
+                AuditLogger::CAT_SYSTEM,
+                'performance.database.repair',
+                'Datenbanktabellen geprüft oder repariert',
+                'database',
+                null,
+                [
+                    'success_count' => $success,
+                    'skipped_count' => $skipped,
+                    'failed_count' => $failed,
+                    'snapshot_id' => $this->sanitizeAuditString((string)($snapshotInfo['snapshot_id'] ?? ''), 64),
+                    'backup_name' => $this->sanitizeAuditString((string)($snapshotInfo['backup_name'] ?? ''), 120),
+                ],
+                $failed > 0 ? 'error' : 'warning'
+            );
+
+            return [
+                'success' => $failed === 0 || $success > 0 || $skipped > 0,
+                'message' => sprintf('%d Tabelle(n) repariert bzw. geprüft, %d übersprungen, %d fehlgeschlagen.', $success, $skipped, $failed) . $this->buildDatabaseRollbackHint($snapshotInfo),
+            ];
+        } finally {
+            $lock->release();
         }
-
-        AuditLogger::instance()->log(
-            AuditLogger::CAT_SYSTEM,
-            'performance.database.repair',
-            'Datenbanktabellen geprüft oder repariert',
-            'database',
-            null,
-            [
-                'success_count' => $success,
-                'skipped_count' => $skipped,
-                'failed_count' => $failed,
-                'snapshot_id' => $this->sanitizeAuditString((string)($snapshotInfo['snapshot_id'] ?? ''), 64),
-                'backup_name' => $this->sanitizeAuditString((string)($snapshotInfo['backup_name'] ?? ''), 120),
-            ],
-            $failed > 0 ? 'error' : 'warning'
-        );
-
-        return [
-            'success' => $failed === 0 || $success > 0 || $skipped > 0,
-            'message' => sprintf('%d Tabelle(n) repariert bzw. geprüft, %d übersprungen, %d fehlgeschlagen.', $success, $skipped, $failed) . $this->buildDatabaseRollbackHint($snapshotInfo),
-        ];
     }
 
     private function rollbackDatabaseMaintenance(): array

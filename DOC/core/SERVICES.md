@@ -124,8 +124,8 @@ Container-Aliase: `db`, `logger`, `cache`, `purifier`, `mail`, `settings`, `mail
 
 | Service | Aufgabe |
 |---|---|
-| `SystemService` | Systeminfo, Tabellenprüfung, Logs, Wartung |
-| `StatusService` | Health-Checks (DB, Dateisystem, PHP, Sicherheit, Performance) |
+| `SystemService` | Systeminfo, Tabellenprüfung, Logs, Wartung; `optimizeTables()`/`repairTables()` seit 4.3.4 unter der Sperre `schema` (belegt oder nicht anlegbar → `RuntimeException`; hält der Aufrufer sie schon, kein zweiter Versuch) |
+| `StatusService` | Health-Checks (DB, Dateisystem, PHP, Sicherheit, Performance); `repairDatabase()`/`cleanupOverhead()` seit 4.3.4 unter der Sperre `schema` (belegt → `WP_Error` `lock_active`) |
 | `DashboardService` | Kennzahlen für das Admin-Dashboard |
 | `AnalyticsService`, `TrackingService`, `CoreWebVitalsService` | Seitenaufrufe, Besucher, Web Vitals |
 | `FeatureUsageService` | Nutzung von Admin-Funktionen |
