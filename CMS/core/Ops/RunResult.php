@@ -134,7 +134,18 @@ final class RunResult
         return new self($this->status, $this->code, $this->message, $this->data, $this->warnings, max(0, $durationMs), $this->exitOverride);
     }
 
-    /** Ampel als Exitcode (0 grün, 1 gelb, 2 rot) für `status` und `check` mit `--exit-on`; der Status bleibt. */
+    /**
+     * Audit 4.3 F7-3: zusätzliche Daten (vorhandene Felder gehen vor) und Warnungen; Status, Exitcode und Dauer bleiben.
+     *
+     * @param array<string, mixed> $data
+     * @param list<string> $warnings
+     */
+    public function withExtra(array $data, array $warnings): self
+    {
+        return new self($this->status, $this->code, $this->message, $this->data + $data, [...$this->warnings, ...$warnings], $this->durationMs, $this->exitOverride);
+    }
+
+        /** Ampel als Exitcode (0 grün, 1 gelb, 2 rot) für `status` und `check` mit `--exit-on`; der Status bleibt. */
     public function withExitCode(int $exitCode): self
     {
         if (!in_array($exitCode, [0, 1, 2], true)) {

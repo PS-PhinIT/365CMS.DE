@@ -15,6 +15,7 @@ use CMS\Cli\AbstractCommand;
 use CMS\Cli\Application;
 use CMS\Cli\Input;
 use CMS\Cli\Output;
+use CMS\Cli\OutputCapture;
 use CMS\Cli\PluginCommands;
 use CMS\Cli\UsageException;
 use CMS\Ops\OpsContext;
@@ -125,23 +126,28 @@ final class CliTestCommand extends AbstractCommand
 }
 
 /**
- * Führt die Konsole in diesem Prozess aus.
+ * Führt die Konsole in diesem Prozess aus. `leak`: was am Ausgaberahmen vorbei auf STDOUT gelangt wäre (Audit 4.3 F7-3).
  *
  * @param list<string> $args
- * @return array{code: int, out: string, err: string, json: ?array<string, mixed>}
+ * @return array{code: int, out: string, err: string, json: ?array<string, mixed>, leak: string}
  */
 function cliRun(Application $app, array $args): array
 {
     $stdout = fopen('php://memory', 'w+');
     $stderr = fopen('php://memory', 'w+');
-    $code = $app->run(array_merge(['cli.php'], $args), $stdout, $stderr);
+    ob_start();
+    try {
+        $code = $app->run(array_merge(['cli.php'], $args), $stdout, $stderr);
+    } finally {
+        $leak = (string) ob_get_clean();
+    }
     rewind($stdout);
     rewind($stderr);
     $out = (string) stream_get_contents($stdout);
     $err = (string) stream_get_contents($stderr);
     $json = json_decode($out, true);
 
-    return ['code' => $code, 'out' => $out, 'err' => $err, 'json' => is_array($json) ? $json : null];
+    return ['code' => $code, 'out' => $out, 'err' => $err, 'json' => is_array($json) ? $json : null, 'leak' => $leak];
 }
 
 /**
@@ -410,6 +416,123 @@ T::run('Ausnahmen im Befehl: Exit 1, Kanal cli im Log', static function () use (
     $log = (string) @file_get_contents($cliRoot . '/logs/cli-' . date('Y-m-d') . '.log');
     T::check(str_contains($log, 'demo:throw') && str_contains($log, 'RuntimeException'), 'Eintrag im Kanal cli', $log);
     T::check(!str_contains($log, 'abc123'), 'das Protokoll redigiert Geheimnisse aus der Meldung');
+});
+
+T::run('Audit 4.3 F7-3: Ausgaben neben Output (echo aus Plugins) gelangen nicht auf STDOUT', static function () use ($cliRoot): void {
+    // Keine T::-Aufrufe in den Closures: mit -v landeten deren Zeilen in der abgefangenen Ausgabe.
+    $echo = new CliTestCommand(static function (Input $input, Output $output): RunResult {
+        echo "Befehl: \x1b[31mrot\x1b[0m password=abc123\n";
+        print "Warning: simuliert\n";
+        $output->line('line-text');
+        $output->progress('fortschritt');
+
+        return RunResult::ok('Fertig.', ['a' => 1], ['eigene Warnung']);
+    });
+    $boot = static function (): void {
+        echo "Laden: Plugin sagt hallo\n";
+    };
+    $app = static fn (): Application => cliApp(['demo:echo' => $echo], ['boot' => $boot]);
+    $level = ob_get_level();
+
+    $json = cliRun($app(), ['demo:echo', '--json']);
+    $captured = (string) ($json['json']['data']['captured_output'] ?? '');
+    T::same(['', 0, true, 1], [$json['leak'], $json['code'], str_starts_with($json['out'], '{'), $json['json']['data']['a'] ?? null], '--json: nichts am Rahmen vorbei, STDOUT ist ein Objekt', $json['leak'] . $json['out']);
+    T::check(str_contains($captured, 'Laden: Plugin sagt hallo') && str_contains($captured, 'Befehl:') && str_contains($captured, 'Warning: simuliert'), '--json: Auszug in data.captured_output (Laden und Befehl)', $captured);
+    T::check(!str_contains($json['out'], 'abc123') && !str_contains($json['out'], "\x1b") && !str_contains($json['out'], '\u001b'), '--json: Auszug redigiert, ohne Steuerzeichen', $captured);
+    $warnings = $json['json']['warnings'] ?? [];
+    T::check(($warnings[0] ?? '') === 'eigene Warnung' && str_contains($warnings[1] ?? '', 'Unerwartete Ausgabe abgefangen') && str_contains($warnings[1] ?? '', 'data.captured_output'), '--json: eigene Warnung bleibt, Hinweis auf die abgefangene Ausgabe folgt', T::export($warnings));
+    T::same($level, ob_get_level(), 'Pufferebene danach wie vorher');
+
+    $text = cliRun($app(), ['demo:echo']);
+    T::same('', $text['leak'], 'Text: nichts am Rahmen vorbei');
+    T::check(str_starts_with($text['out'], "line-text\nFertig.\na: 1\n") && !str_contains($text['out'], 'Plugin sagt hallo'), 'Text: STDOUT trägt nur die Ausgabe über Output', $text['out']);
+    T::check(str_contains($text['err'], 'Warnung: Unerwartete Ausgabe abgefangen') && str_contains($text['err'], 'Laden: Plugin sagt hallo') && !str_contains($text['err'], 'abc123'), 'Text: Warnung mit Auszug auf STDERR', $text['err']);
+    $log = (string) @file_get_contents($cliRoot . '/logs/cli-' . date('Y-m-d') . '.log');
+    T::check(str_contains($log, 'Unerwartete Ausgabe abgefangen.') && str_contains($log, 'demo:echo'), 'Eintrag im Kanal cli');
+
+    $quiet = cliRun($app(), ['demo:echo', '--quiet']);
+    T::same(['', '', ''], [$quiet['leak'], $quiet['out'], $quiet['err']], '--quiet: nichts auf STDOUT und STDERR');
+
+    $throw = cliRun(cliApp(['demo:boom' => new CliTestCommand(static function (): RunResult {
+        echo 'vor der Ausnahme';
+        throw new RuntimeException('kaputt');
+    })]), ['demo:boom', '--json']);
+    T::same(['', 1, 'vor der Ausnahme'], [$throw['leak'], $throw['code'], $throw['json']['data']['captured_output'] ?? null], 'Ausnahme nach echo: Exit 1, Ausgabe abgefangen');
+
+    $big = cliRun(cliApp(['demo:big' => new CliTestCommand(static function (): RunResult {
+        echo str_repeat('ä', 100000);
+
+        return RunResult::ok('Fertig.');
+    })]), ['demo:big', '--json']);
+    $bigCaptured = (string) ($big['json']['data']['captured_output'] ?? '');
+    T::check($big['leak'] === '' && strlen($bigCaptured) <= OutputCapture::MAX_BYTES + 10 && str_ends_with($bigCaptured, ' …') && mb_check_encoding($bigCaptured, 'UTF-8'), 'große Ausgabe: Auszug gekürzt, gültiges UTF-8', (string) strlen($bigCaptured));
+    T::check(str_contains(implode(' ', $big['json']['warnings'] ?? []), '200000 Bytes'), 'große Ausgabe: Warnung nennt die Größe');
+
+    // Ein Plugin schließt den Puffer: bis zur nächsten Prüfstelle kann Ausgabe durchkommen (dokumentierte Grenze).
+    $closer = cliRun(cliApp(['demo:close' => new CliTestCommand(static function (): RunResult {
+        echo 'davor';
+        ob_end_clean();
+        echo "danach\n";
+
+        return RunResult::ok('Fertig.');
+    })], ['boot' => $boot]), ['demo:close', '--json']);
+    T::same(["danach\n", true], [$closer['leak'], is_array($closer['json'])], 'Puffer vom Plugin geschlossen: Ausgabe danach kommt durch, das Ergebnis bleibt ein Objekt', $closer['out']);
+    T::check(str_contains(implode(' ', $closer['json']['warnings'] ?? []), 'Ausgabepuffer geschlossen') && str_contains((string) ($closer['json']['data']['captured_output'] ?? ''), 'davor'), 'Puffer geschlossen: Warnung nennt es, Auszug enthält die Ausgabe davor', T::export($closer['json']['warnings'] ?? []));
+    T::same($level, ob_get_level(), 'Pufferebene danach wie vorher (Puffer geschlossen)');
+
+    // Prüfstelle nach dem Laden: Schließt ein Plugin beim Laden den Puffer, fängt die Konsole danach wieder ab.
+    $reopen = cliRun(cliApp(['demo:echo' => $echo], ['boot' => static function (): void {
+        echo 'beim Laden';
+        ob_end_clean();
+    }]), ['demo:echo', '--json']);
+    T::check($reopen['leak'] === '' && str_contains((string) ($reopen['json']['data']['captured_output'] ?? ''), 'Befehl:'), 'nach dem Laden wieder abgefangen (Prüfstelle)', $reopen['leak']);
+
+    // Ausweg CMS_CLI_STRAY_OUTPUT = passthrough: Text wie bis 4.3.2, --json bleibt geschützt.
+    $raw = static fn (): Application => new Application(['demo:raw' => new CliTestCommand(static function (): RunResult {
+        echo "roh\n";
+
+        return RunResult::ok('Fertig.');
+    })], null, static function (): void {
+    }, static fn (): bool => false, null, null, null, true);
+    $passText = cliRun($raw(), ['demo:raw']);
+    $passJson = cliRun($raw(), ['demo:raw', '--json']);
+    T::same(["roh\n", '', 'roh'], [$passText['leak'], $passJson['leak'], $passJson['json']['data']['captured_output'] ?? null], 'passthrough: Text unverändert, --json abgefangen');
+
+    // Hilfe als Text (ohne finish()): Hinweis auf STDERR.
+    $help = cliRun(cliApp(['demo:echo' => $echo], ['plugins' => static function (): array {
+        echo 'Filter sagt hallo';
+
+        return [];
+    }]), ['help', 'plugins']);
+    T::check($help['leak'] === '' && !str_contains($help['out'], 'Filter sagt hallo') && str_contains($help['err'], 'Hinweis: Unerwartete Ausgabe abgefangen'), 'help plugins als Text: Hinweis auf STDERR', $help['err']);
+
+    // exit im Plugin beim Laden (eigener Prozess): STDOUT bleibt leer, der Hinweis steht auf STDERR.
+    $script = $cliRoot . '/f73-exit.php';
+    file_put_contents($script, '<?php
+declare(strict_types=1);
+define(\'ABSPATH\', __DIR__ . \'/\');
+define(\'LOG_PATH\', __DIR__ . \'/logs/\');
+spl_autoload_register(static function (string $class): void {
+    $file = ' . var_export(dirname(__DIR__, 2) . '/CMS/core/', true) . ' . str_replace(\'\\\\\', \'/\', substr($class, 4)) . \'.php\';
+    if (str_starts_with($class, \'CMS\\\\\') && is_file($file)) {
+        require $file;
+    }
+});
+$command = new class extends CMS\Cli\AbstractCommand {
+    public function description(): string { return \'Test\'; }
+    public function execute(CMS\Cli\Input $input, CMS\Cli\Output $output): CMS\Ops\RunResult { return CMS\Ops\RunResult::ok(\'Fertig.\'); }
+};
+$app = new CMS\Cli\Application([\'demo:exit\' => $command], static function (): void {
+    echo \'Plugin vor exit\';
+    exit(1);
+}, static function (): void {
+}, static fn (): bool => false);
+exit($app->run($argv));
+');
+    $exit = cliProcess($script, ['demo:exit', '--json']);
+    T::same([1, ''], [$exit['code'], $exit['out']], 'exit beim Laden: Exit 1, nichts auf STDOUT', $exit['out'] . $exit['err']);
+    T::check(str_contains($exit['err'], 'Hinweis: Unerwartete Ausgabe abgefangen') && str_contains($exit['err'], 'Plugin vor exit'), 'exit beim Laden: Hinweis mit Auszug auf STDERR', $exit['err']);
+    T::same(false, Application::strayOutputPassthrough(), 'ohne Konstante: abfangen');
 });
 
 T::run('Laden des CMS, --no-plugins, Vorprüfung', static function (): void {
@@ -1372,6 +1495,7 @@ T::run('W2.5: Plugin-Befehle über cms_cli_commands (Namen, Kollisionen, --no-pl
     // Ende zu Ende: Testplan W2.5 – Core-Name, ungültiger Name, gültiger Name.
     $boots = 0;
     $filterCalls = 0;
+    $filterSawCore = null;
     $entries = [];
     $plugin = new CliTestCommand(static fn (Input $input): RunResult => RunResult::ok('Synchronisiert: ' . $input->argument(0, '-'), ['items' => 3]), ['dry-run' => ['description' => 'nur zählen']], ['shop' => ['required' => true, 'description' => 'Shop']], true, false, null, 'plugin');
     $hijack = new CliTestCommand(static fn (): RunResult => RunResult::ok('übernommen'));
@@ -1383,9 +1507,10 @@ T::run('W2.5: Plugin-Befehle über cms_cli_commands (Namen, Kollisionen, --no-pl
         'audit' => static function (string $category, string $action, string $message, array $metadata, string $severity) use (&$entries): void {
             $entries[] = [$category, $action, $metadata['exit_code'] ?? null];
         },
-        'plugins' => static function (array $core) use (&$filterCalls, $plugin, $hijack): array {
+        // Audit 4.3 F7-3: Keine T::-Aufrufe in Closures der Konsole (mit -v landete deren Zeile in der abgefangenen Ausgabe).
+        'plugins' => static function (array $core) use (&$filterCalls, &$filterSawCore, $plugin, $hijack): array {
             $filterCalls++;
-            T::check(isset($core['status']), 'der Filter bekommt die vorhandenen Befehle');
+            $filterSawCore = isset($core['status']);
             $commands = [];
             $commands['cache:clear'] = $hijack;
             $commands['Shop Sync'] = new CliTestCommand();
@@ -1399,6 +1524,7 @@ T::run('W2.5: Plugin-Befehle über cms_cli_commands (Namen, Kollisionen, --no-pl
     $run = cliRun($app, ['shop:sync', 'berlin', '--dry-run', '--json']);
     T::same([0, 'Synchronisiert: berlin', ['items' => 3]], [$run['code'], $run['json']['message'] ?? null, $run['json']['data'] ?? null], 'gültiger Plugin-Befehl läuft (Argument, Option, Daten)');
     T::same([1, 1], [$boots, $filterCalls], 'CMS und Filter je genau einmal');
+    T::same(true, $filterSawCore, 'der Filter bekommt die vorhandenen Befehle');
     T::check(str_contains($run['err'], 'Hinweis: Plugin-Befehl „cache:clear“ verworfen') && str_contains($run['err'], 'Hinweis: Plugin-Befehl „Shop Sync“ verworfen'), 'Core-Name und ungültiger Name: Hinweis auf STDERR', $run['err']);
     T::same(['plugin', 'cli.shop:sync', 0], $entries[0] ?? null, 'Plugin-Befehl mit writes(): Audit cli.<befehl> mit seiner Kategorie');
     T::same(1, count($entries), 'genau ein Audit-Eintrag');
@@ -2132,6 +2258,9 @@ T::run('W2.5: Plugin-Befehl gegen MariaDB (Filter cms_cli_commands, Audit, --no-
 <?php
 declare(strict_types=1);
 
+// Audit 4.3 F7-3: Ausgabe am Ausgaberahmen vorbei, beim Laden und im Befehl.
+echo "Plugin geladen\n";
+
 final class CliTestPluginPing extends \CMS\Cli\AbstractCommand
 {
     public function description(): string
@@ -2156,6 +2285,7 @@ final class CliTestPluginPing extends \CMS\Cli\AbstractCommand
 
     public function execute(\CMS\Cli\Input $input, \CMS\Cli\Output $output): \CMS\Ops\RunResult
     {
+        echo "im Befehl\n";
         $db = \CMS\Database::instance();
         $db->execute('INSERT INTO ' . $db->getPrefix() . 'settings (option_name, option_value, autoload) VALUES (?, ?, 0) ON DUPLICATE KEY UPDATE option_value = VALUES(option_value)', ['cli_plugin_ping', (string) $input->option('note', 'leer')]);
 
@@ -2177,6 +2307,8 @@ PHP);
     $ping = $cli('demo:ping', '--note=hallo', '--json');
     T::same([0, 'ok', 'demo:ping', 'Ping gespeichert.'], [$ping['code'], $ping['json']['status'] ?? null, $ping['json']['command'] ?? null, $ping['json']['message'] ?? null], 'Plugin-Befehl über den echten Filter: Exit 0', $ping['stderr']);
     T::same('hallo', $setting(), 'der Plugin-Befehl schreibt in die Datenbank');
+    $captured = (string) ($ping['json']['data']['captured_output'] ?? '');
+    T::check(str_contains($captured, 'Plugin geladen') && str_contains($captured, 'im Befehl') && str_starts_with($ping['stdout'], '{'), 'Audit 4.3 F7-3: echo des Plugins abgefangen, STDOUT bleibt ein JSON-Objekt', $ping['stdout']);
     T::same(1, $audits('cli.demo:ping'), 'genau ein Audit-Eintrag cli.demo:ping');
     $row = $pdo->query("SELECT category, metadata FROM cms_audit_log WHERE action = 'cli.demo:ping'")->fetch(PDO::FETCH_ASSOC) ?: [];
     $meta = json_decode((string) ($row['metadata'] ?? ''), true) ?: [];
