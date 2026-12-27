@@ -18,9 +18,9 @@ if (!class_exists('PerformanceModule', false)) {
 
 final class PerformanceModule
 {
+    // Audit 4.3.6 FILES-10: statt der Sonderregel für alte elFinder-Vorschaubilder überspringt shouldExcludeMediaPath()
+    // alle versteckten Ordner und Dateien unter uploads/.
     private const MEDIA_EXCLUDED_PATH_PARTS = [
-        '/uploads/.elfinder/.tmb/',
-        '\\uploads\\.elfinder\\.tmb\\',
         '/cache/performance-webp-backups/',
         '\\cache\\performance-webp-backups\\',
     ];
@@ -2039,6 +2039,11 @@ final class PerformanceModule
     private function shouldExcludeMediaPath(string $path): bool
     {
         $normalizedPath = str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $path);
+        $uploadRoot = rtrim(str_replace(['/', '\\'], DIRECTORY_SEPARATOR, ABSPATH . 'uploads'), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+        if (str_starts_with($normalizedPath, $uploadRoot)
+            && str_contains(DIRECTORY_SEPARATOR . substr($normalizedPath, strlen($uploadRoot)), DIRECTORY_SEPARATOR . '.')) {
+            return true;
+        }
 
         foreach (self::MEDIA_EXCLUDED_PATH_PARTS as $excludedPart) {
             $normalizedExcludedPart = str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $excludedPart);

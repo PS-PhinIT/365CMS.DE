@@ -229,6 +229,16 @@ class SecurityAuditModule
                 $htaccess ? 'ok' : 'warning',
                 $htaccess ? 'Upload-Verzeichnis ist geschützt.' : 'Kein .htaccess im Upload-Verzeichnis. PHP-Ausführung sollte blockiert sein.'
             );
+
+            // Audit 4.3.6 FILES-10: Der elFinder-Connector ist seit 4.3.2 entfernt, seine Vorschaubilder liefert der Core
+            // nicht mehr aus. Ein verbliebener Ordner uploads/.elfinder ist Altbestand und kann gelöscht werden.
+            if (is_dir($uploadsDir . '.elfinder')) {
+                $checks[] = $this->buildCheck(
+                    'Altbestand uploads/.elfinder',
+                    'warning',
+                    'Der Ordner uploads/.elfinder stammt vom entfernten Dateimanager elFinder (vor 4.3.2) und wird nicht mehr verwendet. Ordner samt Inhalt löschen.'
+                );
+            }
         }
 
         $checks[] = $this->buildCheck(
