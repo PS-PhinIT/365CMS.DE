@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | Workflow: API-Integration
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable | **Statusquelle:** [STATUS.md](../../DOC_PLAN/STATUS.md)
+> **Stand:** 2026-12-27 | **Version:** 4.3.2 | **Status:** Stable | **Statusquelle:** [STATUS.md](../../DOC_PLAN/STATUS.md)
 > **Quellen:** `CMS/core/Routing/ApiRouter.php`, `CMS/core/Api.php`, `CMS/core/Router.php`, `CMS/core/Bootstrap.php`, `CMS/core/Services/FileUploadService.php`, `CMS/core/Services/JwtService.php`
 
 ## English (summary)
@@ -18,7 +18,7 @@ This workflow describes how to consume the shipped JSON endpoints and how a plug
 | GET | `/api/v1/admin/posts`, `/pages`, `/users`, `/mail/logs` | Admin + Capability |
 | POST | `/api/v1/admin/mail/test`, `/api/v1/admin/graph/test` | Admin + CSRF `admin_mail_api` |
 | POST | `/api/upload` | angemeldet + CSRF `media_action` |
-| GET/POST | `/api/media` | Editor.js-Token `editorjs_media` |
+| GET/POST | `/api/media` | Editor.js-Token `editorjs_media`; Nicht-Admins seit 4.3.1 nur Bilder und nur bei eingeschalteten Mitglieder-Uploads |
 | POST | `/api/v1/auth/token` | angemeldete Session, gleiche Herkunft, 10 je Stunde und IP; nur mit `JWT_SECRET` |
 | POST | `/api/v1/auth/refresh` | Refresh-Token, 30 je Stunde und IP; nur mit `JWT_SECRET` |
 

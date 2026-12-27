@@ -1,7 +1,7 @@
 # 365CMS Projektdokumentation | Mitglieder-Routen
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
-> **Kurzbeschreibung:** Routenreferenz für authentifizierte Member-Seiten, Theme-Overrides, Plugin-Dispatch, Weiterleitungen, Nutzungs-Tracking und 404-Fallbacks. Sie entspricht dem Stand von `MemberRouter.php` in Version 4.2.24.
+> **Stand:** 2026-12-27 | **Version:** 4.3.2 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
+> **Kurzbeschreibung:** Routenreferenz für authentifizierte Member-Seiten, Theme-Overrides, Plugin-Dispatch, Weiterleitungen, Nutzungs-Tracking und 404-Fallbacks. Sie entspricht dem Stand von `MemberRouter.php` in Version 4.3.2.
 
 # 365CMS Member Routes
 

@@ -1,6 +1,6 @@
 # 365CMS: Admin: Downloads
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
+> **Stand:** 2026-12-27 | **Version:** 4.3.2 | **Status:** Stable
 
 ## English (summary)
 

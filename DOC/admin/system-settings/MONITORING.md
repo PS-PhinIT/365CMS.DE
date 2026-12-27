@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Monitoring, Cron & Alarme
 
-> **Stand:** 2026-12-22 | **Version:** 4.3.2 | **Status:** Stable
+> **Stand:** 2026-12-27 | **Version:** 4.3.2 | **Status:** Stable
 > **Routen:** `/admin/monitor-response-time`, `/admin/monitor-cron-status`, `/admin/monitor-disk-usage`, `/admin/monitor-scheduled-tasks`, `/admin/monitor-health-check`, `/admin/monitor-email-alerts`, `/admin/monitor-warnings` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_system_info`
 
 ## English (summary)
@@ -163,6 +163,7 @@ Administratoren mit `manage_system` sehen am Avatar im Fußbereich der Seitenlei
 | `backup_missing` / `backup_outdated` | kein vollständiges Backup bzw. letztes älter als 24 Stunden | `/admin/backups` |
 | `core_update` | Core-Update verfügbar | `/admin/updates` |
 | `plugin_updates` | Plugin-Updates verfügbar (Abfrage zusätzlich 1 Stunde gecacht) | `/admin/updates` |
+| `alerts` | unbestätigte Alarme (seit 4.3.0), siehe [Seite Monitoring → Alarme](#seite-monitoring--alarme) | `/admin/monitor-email-alerts` |
 
 ### Verwandte Dokumente
 

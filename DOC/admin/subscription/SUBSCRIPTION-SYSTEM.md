@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Abo-System & Einstellungen
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
+> **Stand:** 2026-12-27 | **Version:** 4.3.2 | **Status:** Stable
 > **Route:** `/admin/subscription-settings` (Alt-Route `/admin/subscriptions` leitet um) | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_sub_settings`
 
 ## English (summary)
@@ -59,7 +59,7 @@ Diese Schalter sind die *Legacy-Settings* der gleichnamigen Core-Module. Der Mod
 | `canAccessPlugin($userId, $slug)` | Prüft `plugin_<slug>` des Pakets (z. B. `plugin_events`); ohne Limitdurchsetzung immer `true` |
 | `checkLimit($userId, $resource)` | Liest `limit_<resource>` des Pakets (`experts`, `companies`, `events`, `speakers`, `storage_mb`) und vergleicht mit der aktuellen Nutzung: `-1` = unbegrenzt, `0` = gesperrt, sonst `Nutzung < Limit` |
 | `getCurrentUsage()` / `updateUsage()` | Zähler in `cms_subscription_usage` lesen/schreiben |
-| `assignSubscription($userId, $planId, $cycle)` | Neues aktives Abo, bisheriges wird `cancelled` |
+| `assignSubscription($userId, $planId, $cycle)` | Neues aktives Abo, bisheriges wird `cancelled`. Monats- und Jahresabos bleiben seit 4.3.0 am Monatsende (31.01. → 28.02. bzw. 29.02. statt 03.03.) |
 | `assignConfiguredDefaultPlan($userId)` | Standardpaket zuweisen |
 | `getRenewalSettings()`, `getSubscriptionRenewalNotice()`, `getRenewalOverview()` | Verlängerungs- und Ablaufhinweise (Kulanzzeit, Erinnerung vor Ablauf) |
 | `getAllPlans()`, `getPlan()`, `seedDefaultPlans()` | Paketverwaltung |
