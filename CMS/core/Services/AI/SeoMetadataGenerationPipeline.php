@@ -51,7 +51,7 @@ final class SeoMetadataGenerationPipeline
     private function buildPrompt(string $sourceText, string $contentType, string $locale, array $promptTemplate): array
     {
         $schemaTypes = implode('|', \CMS\Services\SEO\SeoSchemaRenderer::typeOptionsFor($contentType === 'page' ? 'page' : 'post'));
-        $contract = '{"excerpt":"string","focus_keyphrase":"string","keywords":["string"],"meta_title":"string","meta_description":"string","og_title":"string","og_description":"string","twitter_title":"string","twitter_description":"string","twitter_card":"summary_large_image|summary","schema_type":"' . $schemaTypes . '","sitemap_priority":"0.0-1.0","sitemap_changefreq":"always|daily|weekly|monthly|yearly","robots_index":true,"robots_follow":true}';
+        $contract = '{"excerpt":"string","focus_keyphrase":"string","keywords":["string"],"meta_title":"string","meta_description":"string","og_title":"string","og_description":"string","twitter_title":"string","twitter_description":"string","twitter_card":"summary_large_image|summary","schema_type":"' . $schemaTypes . '","sitemap_priority":"0.0-1.0","sitemap_changefreq":"always|daily|weekly|monthly|yearly"}';
         $systemPrompt = 'You are a strict CMS SEO metadata engine. Analyze only the supplied CMS primary content and create useful, factual SEO metadata for human review. '
             . 'Never invent facts, URLs, image URLs, people, quotes, certifications, statistics or claims. '
             . 'Return only a valid JSON object with exactly these keys: ' . $contract;
@@ -206,8 +206,8 @@ final class SeoMetadataGenerationPipeline
             'sitemap_changefreq' => in_array((string) ($metadata['sitemap_changefreq'] ?? ''), ['always', 'daily', 'weekly', 'monthly', 'yearly'], true)
                 ? (string) $metadata['sitemap_changefreq']
                 : (string) $fallback['sitemap_changefreq'],
-            'robots_index' => $this->normalizeBoolean($metadata['robots_index'] ?? null, (bool) $fallback['robots_index']),
-            'robots_follow' => $this->normalizeBoolean($metadata['robots_follow'] ?? null, (bool) $fallback['robots_follow']),
+            // Audit 4.2 AP-19 (4.3.4): Robots-Direktiven (index/follow) setzt nur die Redaktion. Ein eingeschleuster Satz im
+            // Haupttext konnte sonst über die Anbieter-Antwort noindex/nofollow vorschlagen, das der Editor ohne Rückfrage übernahm.
         ];
     }
 
@@ -238,8 +238,6 @@ final class SeoMetadataGenerationPipeline
             'schema_type' => $contentType === 'page' ? 'WebPage' : 'Article',
             'sitemap_priority' => $contentType === 'page' ? '0.8' : '0.7',
             'sitemap_changefreq' => $contentType === 'page' ? 'weekly' : 'monthly',
-            'robots_index' => true,
-            'robots_follow' => true,
         ];
     }
 
@@ -338,27 +336,6 @@ final class SeoMetadataGenerationPipeline
         }
 
         return number_format(max(0, min(1, (float) $value)), 1, '.', '');
-    }
-
-    private function normalizeBoolean(mixed $value, bool $fallback): bool
-    {
-        if (is_bool($value)) {
-            return $value;
-        }
-
-        if (is_int($value) || is_float($value)) {
-            return (bool) $value;
-        }
-
-        $normalized = strtolower(trim((string) $value));
-        if (in_array($normalized, ['1', 'true', 'yes'], true)) {
-            return true;
-        }
-        if (in_array($normalized, ['0', 'false', 'no'], true)) {
-            return false;
-        }
-
-        return $fallback;
     }
 
     private function normalizeLocale(string $value): string

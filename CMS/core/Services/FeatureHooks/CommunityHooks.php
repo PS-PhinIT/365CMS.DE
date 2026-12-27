@@ -74,6 +74,10 @@ final class CommunityHooks
         Hooks::addAction('cms_cron_daily', static function (): void {
             self::guard(static fn () => CommunityRetention::registerAll());
         }, 1);
+        // 4.3.4 (NEW-BC-01): auch für `retention:run` auf der Konsole und jeden anderen Leser der Regeln.
+        Hooks::addAction(\CMS\Services\DataRetentionService::REGISTER_ACTION, static function (): void {
+            self::guard(static fn () => CommunityRetention::registerAll());
+        }, 5);
         Hooks::addAction('cms_cron_daily', static function (): void {
             self::guard(static fn () => CommunityPrivacy::pruneExports());
         }, 47);

@@ -151,10 +151,9 @@ The SEO Creator can prepare reviewable metadata based on the current primary tex
 - Open Graph title and description;
 - Twitter title, description, and card type;
 - schema type;
-- sitemap priority and change frequency;
-- robots index and follow suggestions.
+- sitemap priority and change frequency.
 
-The SEO workflow does not modify the document title, slug, canonical URL, image URLs, or hreflang group through the AI response. These fields are protected by a server-side whitelist and must be managed through their normal CMS controls.
+The SEO workflow does not modify the document title, slug, canonical URL, image URLs, hreflang group, or the robots directives (index/follow) through the AI response. Since 4.3.4 robots directives are set by the editorial team only; before, an instruction injected into the primary text could make the provider suggest `noindex`/`nofollow`, which the editor applied without asking. These fields are protected by a server-side whitelist and must be managed through their normal CMS controls.
 
 SEO output is a suggestion. Verify length, truthfulness, search intent, brand language, accessibility, and the actual page before saving or publishing any metadata.
 
@@ -465,6 +464,8 @@ The translation pipeline accepts a payload containing editor data plus optional 
 
 The pipeline never silently reorders blocks. A provider response with the wrong number of translations is an error. Empty translations fall back to the original segment rather than creating an empty block.
 
+`AiService` sanitizes the provider result again on the server: the Editor.js data through `EditorJsSanitizer`, and since 4.3.4 the translated title (max. 255 characters) and excerpt (max. 2,000 characters) as plain text (tags removed, entities decoded, tags created by decoding removed again, control characters removed). Provider responses are treated as data only: tool calls (`tool_calls`) are ignored and nothing is saved or published automatically.
+
 ### 20. Content draft contract
 
 `ContentDraftGenerationPipeline` accepts:
@@ -484,7 +485,7 @@ The provider response must decode to `{"content":"..."}`. The result is sanitize
 
 The allowed response includes:
 
-`excerpt`, `focus_keyphrase`, `keywords`, `meta_title`, `meta_description`, `og_title`, `og_description`, `twitter_title`, `twitter_description`, `twitter_card`, `schema_type`, `sitemap_priority`, `sitemap_changefreq`, `robots_index`, and `robots_follow`.
+`excerpt`, `focus_keyphrase`, `keywords`, `meta_title`, `meta_description`, `og_title`, `og_description`, `twitter_title`, `twitter_description`, `twitter_card`, `schema_type`, `sitemap_priority`, and `sitemap_changefreq` (since 4.3.4 without `robots_index`/`robots_follow`; robots directives are set by the editorial team only).
 
 The pipeline explicitly excludes document title, URL, slug, canonical URL, Open Graph image, Twitter image, and hreflang group. Custom prompt templates cannot remove the mandatory structured payload or security rules.
 
@@ -749,10 +750,9 @@ Der SEO Creator erstellt aus dem Haupttext einer Seite oder eines Beitrags einen
 - Open-Graph-Titel und -Description;
 - Twitter-Titel, -Description und Card-Typ;
 - Schema-Typ;
-- Sitemap-Priorität und Änderungsfrequenz;
-- Robots-Index- und Follow-Vorschläge.
+- Sitemap-Priorität und Änderungsfrequenz.
 
-Dokumenttitel, Slug, Canonical-URL, Bild-URLs und hreflang-Gruppe werden nicht aus der AI-Antwort übernommen. Dafür gelten die normalen CMS-Steuerungen.
+Dokumenttitel, Slug, Canonical-URL, Bild-URLs, hreflang-Gruppe und Robots-Direktiven (index/follow) werden nicht aus der AI-Antwort übernommen. Robots-Direktiven setzt seit 4.3.4 nur die Redaktion; vorher konnte ein in den Haupttext eingeschleuster Satz den Anbieter `noindex`/`nofollow` vorschlagen lassen, und der Editor übernahm das ohne Rückfrage. Dafür gelten die normalen CMS-Steuerungen.
 
 SEO-Ergebnisse sind Vorschläge. Länge, Wahrheit, Suchintention, Marke, Barrierefreiheit und der echte Seiteninhalt müssen vor dem Speichern geprüft werden.
 
@@ -1002,6 +1002,8 @@ Die Pipeline verarbeitet Editor-Daten mit optionalem Titel, Excerpt, Slug, Conte
 
 Blöcke werden nicht still umsortiert. Eine falsche Anzahl von Übersetzungen ist ein Fehler. Leere Providertexte fallen auf den Ausgangstext zurück, damit keine leeren Blöcke entstehen.
 
+`AiService` bereinigt das Ergebnis serverseitig erneut: die Editor.js-Daten über `EditorJsSanitizer`, seit 4.3.4 auch Titel (höchstens 255 Zeichen) und Kurzfassung (höchstens 2.000 Zeichen) als reinen Text (Tags entfernt, Entitäten dekodiert, dabei entstandene Tags erneut entfernt, Steuerzeichen entfernt). Anbieter-Antworten gelten nur als Daten: Werkzeugaufrufe (`tool_calls`) werden ignoriert, nichts wird automatisch gespeichert oder veröffentlicht.
+
 ### 20. Content-Draft-Vertrag
 
 `ContentDraftGenerationPipeline` akzeptiert `summary`, `outline` oder `cta`, ein Briefing bis 2.000 Zeichen, Kontext bis 12.000 Zeichen, Tonalität bis 120 Zeichen, Locale, Provider und optionale Vorlage.
@@ -1012,7 +1014,7 @@ Die Providerantwort muss `{"content":"..."}` liefern. Der Pipeline-Output wird s
 
 Der SEO-Pipeline ist ein nicht leerer Haupttext erforderlich. Die Providerantwort wird als strukturiertes JSON dekodiert, normalisiert, längenbegrenzt und bei fehlenden Werten mit sicheren Fallbacks ergänzt.
 
-Erlaubte Felder sind `excerpt`, `focus_keyphrase`, `keywords`, `meta_title`, `meta_description`, `og_title`, `og_description`, `twitter_title`, `twitter_description`, `twitter_card`, `schema_type`, `sitemap_priority`, `sitemap_changefreq`, `robots_index` und `robots_follow`.
+Erlaubte Felder sind `excerpt`, `focus_keyphrase`, `keywords`, `meta_title`, `meta_description`, `og_title`, `og_description`, `twitter_title`, `twitter_description`, `twitter_card`, `schema_type`, `sitemap_priority` und `sitemap_changefreq` (seit 4.3.4 ohne `robots_index`/`robots_follow`; Robots-Direktiven setzt nur die Redaktion).
 
 Dokumenttitel, URL, Slug, Canonical-URL, Open-Graph-Bild, Twitter-Bild und hreflang-Gruppe sind ausdrücklich ausgeschlossen. Vorlagen können den strukturierten Payload und die Pflicht-Sicherheitsregeln nicht entfernen.
 

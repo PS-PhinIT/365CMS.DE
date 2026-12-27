@@ -28,6 +28,7 @@ if (!class_exists('CMS\\Hooks')) {
     eval('namespace CMS; final class Hooks {
         public static function applyFilters(string $tag, $value, ...$args): mixed { return $value; }
         public static function doAction(string $tag, ...$args): void {}
+        public static function doActionIsolated(string $tag, ?callable $onError, ...$args): void {}
     }');
 }
 spl_autoload_register(static function (string $class) use ($root): void {

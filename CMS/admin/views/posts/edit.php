@@ -1244,8 +1244,6 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                 'schemaTypeId' => 'schemaType',
                 'sitemapPriorityId' => 'sitemapPriority',
                 'sitemapChangefreqId' => 'sitemapChangefreq',
-                'robotsIndexId' => 'postRobotsIndex',
-                'robotsFollowId' => 'postRobotsFollow',
             ] : null,
             'aiTranslation' => ($aiTranslationEnabled && $isEnglishEditorView) ? [
                 'buttonId' => 'translatePostDeToEnButton',

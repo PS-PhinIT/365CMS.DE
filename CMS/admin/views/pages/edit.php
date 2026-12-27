@@ -946,8 +946,6 @@ $isEnglishEditorView = $editorLocale === 'en';
                 'schemaTypeId' => 'pageSchemaType',
                 'sitemapPriorityId' => 'pageSitemapPriority',
                 'sitemapChangefreqId' => 'pageSitemapChangefreq',
-                'robotsIndexId' => 'pageRobotsIndex',
-                'robotsFollowId' => 'pageRobotsFollow',
             ] : null,
             'aiTranslation' => ($aiTranslationEnabled && $isEnglishEditorView) ? [
                 'buttonId' => 'translatePageDeToEnButton',

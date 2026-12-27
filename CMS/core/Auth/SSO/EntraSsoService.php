@@ -20,6 +20,7 @@ namespace CMS\Auth\SSO;
 use CMS\AuditLogger;
 use CMS\Auth;
 use CMS\Hooks;
+use CMS\Logger;
 use CMS\Security;
 use CMS\Services\Security\MfaEnforcementService;
 use CMS\Services\UserService;
@@ -263,9 +264,23 @@ final class EntraSsoService
             'mfa' => $mfaProof,
             'tid' => (string) $claims['tid'],
         ]);
-        Hooks::doAction('cms_sso_login', $userId, EntraSettings::PROVIDER, $publicClaims);
+        $this->fireIsolated('cms_sso_login', $userId, EntraSettings::PROVIDER, $publicClaims);
 
         return ['type' => 'login', 'purpose' => 'login', 'target' => $flow['redirect'], 'message' => ''];
+    }
+
+    /**
+     * Löst einen SSO-Hook aus, jeder Verbraucher einzeln abgesichert (4.3.4, NEW-RH-01): Ein fehlerhaftes Plugin bricht die
+     * Anmeldung nicht ab (sonst Konto angelegt bzw. Sitzung gesetzt, aber Fehlerseite) und hält spätere Verbraucher nicht
+     * auf. Fehler stehen im Protokoll auf Kanal `sso`.
+     */
+    private function fireIsolated(string $hook, mixed ...$args): void
+    {
+        Hooks::doActionIsolated($hook, static function (\Throwable $e) use ($hook): void {
+            Logger::instance()->withChannel('sso')->warning('Ein Verbraucher von ' . $hook . ' ist fehlgeschlagen.', [
+                'exception' => $e,
+            ]);
+        }, ...$args);
     }
 
     /**
@@ -276,7 +291,7 @@ final class EntraSsoService
     {
         if (($resolved['linked'] ?? '') === 'provisioned') {
             $this->audit('sso_user_provisioned', 'Konto über Entra-Anmeldung angelegt.', $userId, ['tid' => (string) ($publicClaims['tid'] ?? '')]);
-            Hooks::doAction('cms_sso_user_provisioned', $userId, EntraSettings::PROVIDER, $publicClaims);
+            $this->fireIsolated('cms_sso_user_provisioned', $userId, EntraSettings::PROVIDER, $publicClaims);
         }
         if (($resolved['linked'] ?? '') === 'auto') {
             $this->audit('sso_linked', 'Konto automatisch mit Entra verknüpft (bestätigte Adresse, erlaubte Domain).', $userId, ['mode' => 'auto']);
@@ -285,7 +300,7 @@ final class EntraSsoService
             $from = (string) $resolved['role_change']['from'];
             $to = (string) $resolved['role_change']['to'];
             $this->audit('sso_role_changed', 'Rolle über Entra-Mapping geändert.', $userId, ['from' => $from, 'to' => $to], 'warning');
-            Hooks::doAction('user_role_changed', $userId, $from, $to, 'sso');
+            UserService::announceRoleChange($userId, $from, $to, UserService::ROLE_SOURCE_SSO);
         }
         if (!empty($resolved['overage'])) {
             $this->audit('sso_groups_overage', 'Entra liefert zu viele Gruppen (Overage); nur App-Rollen werden ausgewertet.', $userId, [], 'warning');

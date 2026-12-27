@@ -7,7 +7,8 @@
  * Übersicht Recht → Löschfristen und laufen im täglichen Lauf von `DataRetentionService` mit. Registriert
  * werden sie erst im Admin (`cms_init_admin`) und vor dem täglichen Lauf (`cms_cron_daily`, Priorität 1 –
  * der Lauf selbst hängt an Priorität 40), damit Frontend- und API-Anfragen den Übersetzungsdienst nicht
- * allein für die Regelbezeichnung laden müssen.
+ * allein für die Regelbezeichnung laden müssen. Seit 4.3.4 zusätzlich an `DataRetentionService::REGISTER_ACTION`
+ * (einmal je Prozess vor dem ersten Lesen der Regeln, z. B. durch `retention:run` auf der Konsole).
  *
  * Die jährliche Prüf-Erinnerung der Erklärung zur Barrierefreiheit (Recht → Legal Sites) hängt als Prüfung an
  * `AdminNoticeService`; sie wird erst ausgewertet, wenn das Admin-Dashboard die Systemhinweise abruft.
@@ -36,6 +37,8 @@ final class SystemFeatureHooks
     {
         Hooks::addAction('cms_init_admin', [self::class, 'registerRetentionRules'], 5);
         Hooks::addAction('cms_cron_daily', [self::class, 'registerRetentionRules'], 1);
+        // 4.3.4 (NEW-BC-01): auch für `retention:run` auf der Konsole und jeden anderen Leser der Regeln.
+        Hooks::addAction(DataRetentionService::REGISTER_ACTION, [self::class, 'registerRetentionRules'], 5);
         AdminNoticeService::registerCheck(
             'Barrierefreiheitserklärung',
             static fn (): ?array => AccessibilityStatementService::getInstance()->reviewNotice()

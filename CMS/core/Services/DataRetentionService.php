@@ -86,8 +86,19 @@ final class DataRetentionService
     /** Admin-Übersicht aller Regeln. */
     public const ADMIN_PATH = '/admin/data-retention';
 
+    /**
+     * Action, an der Funktionsbereiche ihre Regeln anmelden (4.3.4, NEW-BC-01). Sie wird einmal je Prozess vor dem
+     * ersten Lesen oder Ausführen der Regeln ausgelöst (`getRules()`, `dryRun()`, `run()`, `runRule()`), damit Admin-Seite,
+     * täglicher Cron und `retention:run` auf der Konsole dieselben Regeln sehen. Jeder Verbraucher läuft einzeln
+     * abgesichert; Fehler stehen im Log-Kanal `retention`.
+     */
+    public const REGISTER_ACTION = 'cms_retention_register_rules';
+
     /** @var array<string, RetentionRule> zusätzliche Regeln der Funktionsbereiche */
     private static array $registeredRules = [];
+
+    /** Wurde `REGISTER_ACTION` in diesem Prozess schon ausgelöst? */
+    private static bool $registrationRequested = false;
 
     private static ?self $instance = null;
 
@@ -167,6 +178,7 @@ final class DataRetentionService
     /** @return array<string, int> */
     private function runLocked(): array
     {
+        $this->requestRuleRegistration();
         $days = $this->getRetentionDays();
         $result = [];
         $errors = [];
@@ -402,12 +414,29 @@ final class DataRetentionService
     }
 
     /**
+     * Löst einmal je Prozess `REGISTER_ACTION` aus (4.3.4, NEW-BC-01). Vorher meldeten Community, Kommentar-IPs, Mail und
+     * Feature-Telemetrie ihre Regeln nur an `cms_init_admin` und `cms_cron_daily` an; `retention:run` auf der Konsole
+     * kannte sie deshalb nicht.
+     */
+    private function requestRuleRegistration(): void
+    {
+        if (self::$registrationRequested) {
+            return;
+        }
+        self::$registrationRequested = true;
+        Hooks::doActionIsolated(self::REGISTER_ACTION, function (\Throwable $e): void {
+            $this->logFailure('register_rules', $e);
+        });
+    }
+
+    /**
      * Alle Regeln (Core-Fristen und registrierte Regeln) für Übersicht und Trockenlauf.
      *
      * @return array<string, RetentionRule>
      */
     public function getRules(): array
     {
+        $this->requestRuleRegistration();
         $days = $this->getRetentionDays();
         $translate = static fn (string $text): string => function_exists('__') ? (string) __($text) : $text;
         $securityAuditUrl = '/admin/security-audit';
