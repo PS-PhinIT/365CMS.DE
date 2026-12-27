@@ -1,6 +1,6 @@
 # 365CMS Planungsstand
 
-> **Stand:** 2026-12-27 | **Aktueller Release:** 4.3.3 | **Aktuelles Schema:** v28
+> **Stand:** 2026-12-27 | **Aktueller Release:** 4.3.4 | **Aktuelles Schema:** v28
 
 Dieses Dokument ist die zentrale Statusquelle für alle Pläne und Spezifikationen unter `DOC_PLAN/`.
 Historische Entwurfs-, PR- und Zielversionsangaben in den Unterlagen beschreiben ihren damaligen Stand;
