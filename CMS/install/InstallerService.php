@@ -636,6 +636,18 @@ final class InstallerService
         }
 
         $content = $this->buildConfigContent($data);
+        // Audit 4.3.6 UPD-03: Konstanten der bisherigen config/app.php, die die Vorlage nicht kennt (z. B.
+        // CMS_UPDATE_TRUST_ANCHORS, CMS_UPDATE_SIGNATURE_MODE, CMS_LOCK_PATH), im Block „Eigene Konstanten“ übernehmen.
+        if (is_file($configPath)) {
+            if (!class_exists(\CMS\ConfigCustomConstants::class)) {
+                require_once dirname(__DIR__) . '/core/ConfigCustomConstants.php';
+            }
+            $merged = \CMS\ConfigCustomConstants::merge((string) @file_get_contents($configPath), $content);
+            if ($merged['error'] !== '') {
+                return $merged['error'];
+            }
+            $content = $merged['content'];
+        }
 
         // Rechte vor dem Schreiben der Geheimnisse setzen: Datenbankpasswort, AUTH_KEY, SECURE_AUTH_KEY und JWT_SECRET
         // dürfen nie kurz oder dauerhaft mit Standardrechten (meist 0644, für alle lesbar) auf der Platte liegen.

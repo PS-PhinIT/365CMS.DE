@@ -1,0 +1,162 @@
+<?php
+/**
+ * Audit 4.3.6 UPD-03: Neu geschriebene config/app.php behält eigene Konstanten (Installer: Update/Neuinstallation,
+ * Einstellungsmodul: Ersatzvorlage). Ohne Datenbank; die geschriebene Datei wird in einem eigenen Prozess geladen.
+ * Wird von TESTS/security/run.php eingebunden.
+ */
+
+declare(strict_types=1);
+
+/** Eigene Zeilen, die die Vorlagen nicht kennen (bis 4.3.5 gingen sie beim Neuschreiben verloren). */
+function upd03CustomLines(): string
+{
+    return "\n// Von Hand ergänzt\n"
+        . "define('CMS_UPDATE_SIGNATURE_MODE', 'enforce');\n"
+        . "define('CMS_UPDATE_TRUST_ANCHORS', 'release-2027:ed25519:" . str_repeat('A', 43) . "=');\n"
+        . "defined('CMS_LOCK_PATH') || define('CMS_LOCK_PATH', '/var/lock/365cms');\n"
+        . "define('LDAP_TIMEOUT', 5);\n"
+        . "define(\"CMS_CUSTOM_LIST\", ['a', 'b; c', \"d)\"]);\n"
+        . "define('CMS_CUSTOM_EXPR', SITE_URL . '/extern');\n";
+}
+
+/**
+ * Lädt config/app.php unter `$root` in einem eigenen Prozess und liefert die Konstanten und den Signaturmodus.
+ *
+ * @return array<string, mixed>
+ */
+function upd03Load(string $root): array
+{
+    $script = $root . '/load-config.php';
+    file_put_contents($script, '<?php
+define("ABSPATH", ' . var_export($root . '/', true) . ');
+spl_autoload_register(static function (string $class): void {
+    $file = ' . var_export(dirname(__DIR__, 2) . '/CMS/core/', true) . ' . str_replace("\\\\", "/", substr($class, 4)) . ".php";
+    if (str_starts_with($class, "CMS\\\\") && is_file($file)) { require $file; }
+});
+require ABSPATH . "config/app.php";
+$out = [];
+foreach (["CMS_UPDATE_SIGNATURE_MODE", "CMS_UPDATE_TRUST_ANCHORS", "CMS_LOCK_PATH", "LDAP_TIMEOUT", "CMS_CUSTOM_LIST", "CMS_CUSTOM_EXPR", "SITE_NAME", "SITE_URL"] as $c) {
+    $out[$c] = defined($c) ? constant($c) : null;
+}
+$out["mode"] = \CMS\Services\Security\UpdateSignatureVerifier::fromEnvironment()->mode();
+echo json_encode($out);
+');
+    $output = shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($script) . ' 2>&1');
+
+    return json_decode((string) $output, true) ?? ['raw' => (string) $output];
+}
+
+function upd03Cleanup(string $dir): void
+{
+    if (is_link($dir . '/core')) {
+        unlink($dir . '/core');
+    }
+    if (!is_dir($dir)) {
+        return;
+    }
+    $items = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST);
+    foreach ($items as $item) {
+        $item->isDir() && !$item->isLink() ? @rmdir($item->getPathname()) : @unlink($item->getPathname());
+    }
+    @rmdir($dir);
+}
+
+T::run('Audit 4.3.6 UPD-03: Zusammenführen eigener Konstanten (ConfigCustomConstants)', static function (): void {
+    $old = "<?php\ndefine('DB_HOST', 'localhost');\n" . upd03CustomLines() . "define('VAR_BASED', \$x . 'y');\n";
+    $defines = \CMS\ConfigCustomConstants::defines($old);
+    T::same("['a', 'b; c', \"d)\"]", $defines['CMS_CUSTOM_LIST'] ?? null, 'Wert-Ausdruck mit Klammern, Komma und Semikolon in Strings vollständig');
+    T::same("SITE_URL . '/extern'", $defines['CMS_CUSTOM_EXPR'] ?? null, 'Ausdruck mit Konstante bleibt Ausdruck');
+    $merged = \CMS\ConfigCustomConstants::merge($old, "<?php\ndefine('DB_HOST', 'db');\n");
+    T::check(str_starts_with($merged['error'], 'Fehler: Eigene Konstante(n) VAR_BASED verwenden Variablen'), 'Wert mit Variable: Abbruch statt stillem Verlust', $merged['error']);
+    $merged = \CMS\ConfigCustomConstants::merge("<?php\ndefine('DB_HOST', 'localhost');\n" . upd03CustomLines(), "<?php\ndefine('DB_HOST', 'db');\n");
+    T::same('', $merged['error'], 'ohne Variablen: kein Fehler');
+    T::same(['CMS_UPDATE_SIGNATURE_MODE', 'CMS_UPDATE_TRUST_ANCHORS', 'CMS_LOCK_PATH', 'LDAP_TIMEOUT', 'CMS_CUSTOM_LIST', 'CMS_CUSTOM_EXPR'], $merged['carried'], 'übernommen: alle Namen, die die neue Datei nicht kennt');
+    T::check(!str_contains($merged['content'], "'localhost'"), 'Werte der Vorlage gewinnen (DB_HOST aus der neuen Datei)');
+    T::check(str_contains($merged['content'], \CMS\ConfigCustomConstants::BLOCK_START) && str_contains($merged['content'], "defined('CMS_UPDATE_SIGNATURE_MODE') || define('CMS_UPDATE_SIGNATURE_MODE', 'enforce');"), 'markierter Block „Eigene Konstanten“');
+    T::same([], \CMS\ConfigCustomConstants::missing("<?php\ndefine('DB_HOST', 'localhost');\n" . upd03CustomLines(), $merged['content']), 'Gegenprobe: keine Konstante fehlt');
+    // Wiederholtes Schreiben: der Block wird nicht verdoppelt.
+    $again = \CMS\ConfigCustomConstants::merge($merged['content'], "<?php\ndefine('DB_HOST', 'db');\n");
+    T::same(1, substr_count($again['content'], \CMS\ConfigCustomConstants::BLOCK_START), 'zweites Neuschreiben: ein Block');
+    T::same($merged['content'], $again['content'], 'zweites Neuschreiben: gleicher Inhalt');
+});
+
+T::run('Audit 4.3.6 UPD-03: Installer (install.php → Update) behält eigene Konstanten, Signaturzwang bleibt', static function (): void {
+    require_once ABSPATH . 'install/InstallerService.php';
+    $dir = sys_get_temp_dir() . '/cms-upd03-inst-' . getmypid() . '-' . bin2hex(random_bytes(3));
+    @mkdir($dir, 0777, true);
+    symlink(ABSPATH . 'core', $dir . '/core'); // config/app.php bindet core/Version.php ein
+    try {
+        $data = array_fill_keys([
+            'admin_email', 'auth_key', 'cms_backup_path', 'cms_encryption_key', 'cms_encryption_keys_previous', 'cms_hsts_mode',
+            'cms_https_redirect_strategy', 'cms_private_path', 'db_charset', 'db_host', 'db_name', 'db_pass', 'db_prefix', 'db_user',
+            'default_theme', 'jwt_issuer', 'jwt_secret', 'ldap_base_dn', 'ldap_default_role', 'ldap_filter', 'ldap_host',
+            'ldap_password', 'ldap_username', 'nonce_key', 'secure_auth_key', 'site_name', 'smtp_encryption', 'smtp_from_email',
+            'smtp_from_name', 'smtp_host', 'smtp_pass', 'smtp_user',
+        ], 'x');
+        $data = ['created_at' => '2026-12-27 10:00:00', 'debug_mode' => 'false', 'site_url' => 'https://alt.example.test', 'admin_email' => 'a@example.test',
+            'cms_hsts_max_age' => 300, 'jwt_ttl' => 3600, 'login_timeout' => 900, 'max_login_attempts' => 5, 'smtp_port' => 587, 'ldap_port' => 389,
+            'ldap_use_ssl' => false, 'ldap_use_tls' => true, 'db_prefix' => 'cms_', 'site_name' => 'Alt', 'cms_hsts_mode' => 'off', 'cms_https_redirect_strategy' => 'auto'] + $data;
+        $service = new \CMS\Install\InstallerService($dir);
+        T::same(true, $service->createConfigFile($data), 'Ausgangskonfiguration geschrieben');
+        file_put_contents($dir . '/config/app.php', upd03CustomLines(), FILE_APPEND);
+        $before = upd03Load($dir);
+        T::same('enforce', $before['mode'] ?? null, 'vorher: Signaturzwang aktiv', T::export($before));
+
+        $existing = $service->parseExistingConfig();
+        T::check(is_array($existing), 'bestehende Konfiguration erkannt');
+        T::same(true, $service->updateConfigFile((array) $existing, ['site_name' => 'Neu', 'site_url' => 'https://neu.example.test', 'admin_email' => 'n@example.test', 'debug_mode' => 'false']), 'Update schreibt config/app.php neu');
+        $after = upd03Load($dir);
+        T::same('Neu', $after['SITE_NAME'] ?? null, 'neuer Website-Name übernommen', T::export($after));
+        T::same('enforce', $after['mode'] ?? null, 'Signaturzwang bleibt (CMS_UPDATE_SIGNATURE_MODE übernommen)');
+        foreach (['CMS_UPDATE_TRUST_ANCHORS', 'CMS_LOCK_PATH', 'LDAP_TIMEOUT', 'CMS_CUSTOM_LIST'] as $constant) {
+            T::same($before[$constant] ?? 'fehlt vorher', $after[$constant] ?? 'fehlt', $constant . ' bleibt erhalten');
+        }
+        T::same('https://neu.example.test/extern', $after['CMS_CUSTOM_EXPR'] ?? null, 'Ausdruck mit SITE_URL wird mit dem neuen Wert ausgewertet');
+
+        // Eine Konstante mit Variable lässt sich nicht übernehmen: die Datei bleibt unverändert.
+        $content = (string) file_get_contents($dir . '/config/app.php');
+        file_put_contents($dir . '/config/app.php', $content . "\$base = '/srv';\ndefine('CMS_FROM_VAR', \$base . '/x');\n");
+        $result = $service->updateConfigFile((array) $service->parseExistingConfig(), ['site_name' => 'Noch neuer']);
+        T::check(is_string($result) && str_contains($result, 'CMS_FROM_VAR'), 'Konstante mit Variable: Abbruch mit Meldung', T::export($result));
+        T::same('Neu', upd03Load($dir)['SITE_NAME'] ?? null, 'Datei nach dem Abbruch unverändert');
+    } finally {
+        upd03Cleanup($dir);
+    }
+});
+
+T::run('Audit 4.3.6 UPD-03: Einstellungsmodul (Ersatzvorlage) behält eigene Konstanten', static function (): void {
+    $dir = sys_get_temp_dir() . '/cms-upd03-set-' . getmypid() . '-' . bin2hex(random_bytes(3));
+    @mkdir($dir . '/config', 0777, true);
+    symlink(ABSPATH . 'core', $dir . '/core');
+    try {
+        // SITE_NAME über getenv(): das gezielte Ersetzen greift nicht, das Modul schreibt die Ersatzvorlage.
+        file_put_contents($dir . '/config/app.php', "<?php\ndeclare(strict_types=1);\nif (!defined('ABSPATH')) {\n    define('ABSPATH', dirname(__DIR__) . DIRECTORY_SEPARATOR);\n}\n"
+            . "define('CMS_DEBUG', false);\ndefine('DB_HOST', 'localhost');\ndefine('DB_NAME', 'cms');\ndefine('DB_USER', 'cms');\ndefine('DB_PASS', 'geheim');\ndefine('DB_PREFIX', 'cms_');\n"
+            . "define('SITE_NAME', getenv('CMS_SITE_NAME') ?: 'Alt');\ndefine('SITE_URL', 'https://alt.example.test');\ndefine('ADMIN_EMAIL', 'a@example.test');\n" . upd03CustomLines());
+        $child = $dir . '/settings-child.php';
+        file_put_contents($child, '<?php
+declare(strict_types=1);
+define("ABSPATH", ' . var_export($dir . '/', true) . ');
+spl_autoload_register(static function (string $class): void {
+    $file = ' . var_export(dirname(__DIR__, 2) . '/CMS/core/', true) . ' . str_replace("\\\\", "/", substr($class, 4)) . ".php";
+    if (str_starts_with($class, "CMS\\\\") && is_file($file)) { require $file; }
+});
+require ' . var_export(dirname(__DIR__, 2) . '/CMS/admin/modules/settings/SettingsModule.php', true) . ';
+$module = (new ReflectionClass(SettingsModule::class))->newInstanceWithoutConstructor();
+$existing = ["db_host" => "localhost", "db_name" => "cms", "db_user" => "cms", "db_pass" => "geheim", "db_prefix" => "cms_", "auth_key" => "k1", "secure_auth_key" => "k2", "nonce_key" => "k3", "site_name" => "Alt", "site_url" => "https://alt.example.test", "admin_email" => "a@example.test"];
+$result = (new ReflectionMethod($module, "updateConfigFile"))->invoke($module, $existing, ["site_name" => "Neu", "site_url" => "https://neu.example.test", "admin_email" => "n@example.test", "debug_mode" => "false"]);
+echo json_encode($result);
+');
+        $result = shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($child) . ' 2>&1');
+        T::same('true', trim((string) $result), 'Einstellungsmodul schreibt config/app.php (Ersatzvorlage)');
+        $written = (string) file_get_contents($dir . '/config/app.php');
+        T::check(!str_contains($written, "getenv('CMS_SITE_NAME')"), 'Ersatzvorlage verwendet (nicht gezielt ersetzt)');
+        $after = upd03Load($dir);
+        T::same('Neu', $after['SITE_NAME'] ?? null, 'neuer Website-Name', T::export($after));
+        T::same('enforce', $after['mode'] ?? null, 'Signaturzwang bleibt');
+        T::same('/var/lock/365cms', $after['CMS_LOCK_PATH'] ?? null, 'CMS_LOCK_PATH bleibt');
+        T::same(['a', 'b; c', 'd)'], $after['CMS_CUSTOM_LIST'] ?? null, 'Array-Konstante bleibt');
+    } finally {
+        upd03Cleanup($dir);
+    }
+});
