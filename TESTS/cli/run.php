@@ -2009,6 +2009,20 @@ T::run('W2.3: Befehle gegen MariaDB (Suche, Sitemap, Webhooks, Aufbewahrung, Kon
     $full = $cli('retention:run', '--json');
     T::check($full['code'] === 0 && is_int($full['json']['data']['total'] ?? null) && isset($full['json']['data']['deleted']['audit_log']), 'retention:run: alle Regeln, Exit 0', $full['stdout'] . $full['stderr']);
     T::same(7, count($audits('retention:run')), 'retention:run: je Lauf nach dem Laden ein Audit-Eintrag (auch Trockenlauf, unbekannte Regel, belegte und nicht anlegbare Sperre)');
+    // NEW-BC-01 (4.3.4): die Konsole kennt alle Regeln der Seite Löschfristen, auch die erst spät angemeldeten
+    // (Community, Kommentar-IPs, Mail-Warteschlange, Feature-Telemetrie); vorher nur cms_init_admin/cms_cron_daily.
+    $allDry = $cli('retention:run', '--dry-run', '--json');
+    $dueKeys = array_keys((array) ($allDry['json']['data']['due'] ?? []));
+    T::same(
+        [0, []],
+        [$allDry['code'], array_values(array_diff(['community.orphan_uploads', 'community.ip_hash', 'comment_ips', 'feature_usage', 'mail_queue', 'security_log'], $dueKeys))],
+        'retention:run --dry-run: kennt auch Community-, Kommentar-IP-, Mail- und Telemetrie-Regeln',
+        $allDry['stdout'] . $allDry['stderr']
+    );
+    $community = $cli('retention:run', '--rule=community.orphan_uploads', '--json');
+    T::same([0, true], [$community['code'], array_key_exists('community.orphan_uploads', (array) ($community['json']['data']['deleted'] ?? []))], 'retention:run --rule=community.orphan_uploads: Exit 0 statt „Unbekannte Regel“', $community['stdout'] . $community['stderr']);
+    $fullKeys = array_keys((array) ($full['json']['data']['deleted'] ?? []));
+    T::same([], array_values(array_diff(['community.orphan_uploads', 'comment_ips', 'mail_queue', 'feature_usage'], $fullKeys)), 'retention:run ohne --rule: wendet auch diese Regeln an (wie der Tageslauf)');
 
     // user:create
     $weak = $stdin("kurz\n", 'user:create', '--username=konsole', '--email=konsole@example.test', '--role=editor', '--password-stdin', '--json');
