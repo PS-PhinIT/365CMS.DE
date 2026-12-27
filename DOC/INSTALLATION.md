@@ -504,6 +504,8 @@ location ~* ^/uploads/.+\.(?:svg|woff2?|ttf|otf|eot|mp4|webm|mp3|ogg|wav|pdf|zip
 
 `add_header` inside a location replaces all `add_header` directives inherited from the `server` block. If you set security headers there, repeat them in these locations. The hashed files under `cache/optimized-assets/` may also get `expires 1y;` in their own location.
 
+Admin assets (since 4.3.6): the admin and the editor load the minified files `*.min.css`/`*.min.js` that ship next to their sources in `CMS/assets/css/` and `CMS/assets/js/` (about a third smaller before compression); no build step is needed on the server. `cms_asset_url()` appends `?v=<file time>`, so the rules above may cache `/assets/` for a year (`immutable`) and an update still reaches every browser at once. Keep Brotli or Gzip on for `text/css` and `application/javascript`: together with minification `editor-init.js` goes over the wire at roughly 40 KB (gzip) instead of 255 KB. If you edit a source file on the server, the source is served until its `.min` file is regenerated; with `CMS_DEBUG` the sources are always served.
+
 **Deutsch**
 
 ### Apache
@@ -643,6 +645,8 @@ location ~* ^/uploads/.+\.(?:svg|woff2?|ttf|otf|eot|mp4|webm|mp3|ogg|wav|pdf|zip
 ```
 
 `add_header` in einer Location ersetzt alle aus dem `server`-Block geerbten `add_header`-Anweisungen. Wer dort Sicherheits-Header setzt, muss sie in diesen Locations wiederholen. Die Hash-Dateien unter `cache/optimized-assets/` dürfen in ihrer eigenen Location zusätzlich `expires 1y;` erhalten.
+
+Admin-Assets (seit 4.3.6): Admin und Editor laden die minifizierten Dateien `*.min.css`/`*.min.js`, die neben ihren Quellen in `CMS/assets/css/` und `CMS/assets/js/` mitgeliefert werden (vor der Kompression rund ein Drittel kleiner); auf dem Server ist kein Build-Schritt nötig. `cms_asset_url()` hängt `?v=<Dateizeit>` an, deshalb dürfen die Regeln oben `/assets/` ein Jahr lang cachen (`immutable`), und ein Update erreicht trotzdem jeden Browser sofort. Brotli oder Gzip für `text/css` und `application/javascript` bleiben eingeschaltet: Zusammen mit der Minifizierung geht `editor-init.js` mit rund 40 KB (gzip) statt 255 KB über die Leitung. Wer eine Quelldatei auf dem Server ändert, bekommt die Quelle ausgeliefert, bis die `.min`-Datei neu erzeugt ist; mit `CMS_DEBUG` immer die Quellen.
 
 ---
 

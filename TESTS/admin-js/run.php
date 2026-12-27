@@ -7,10 +7,13 @@
  * (Chromium; mit `--min` gegen die minifizierten Fassungen). Hier stehen die Teile, die sich ohne Browser prüfen lassen:
  * welche Dateien der Server ausliefert, Regelgleichheit Client/Server und die minifizierten Fassungen (PERF-15).
  *
- * Aufruf aus dem Repository-Wurzelverzeichnis: php TESTS/admin-js/run.php [-v]
+ * Aufruf aus dem Repository-Wurzelverzeichnis: php TESTS/admin-js/run.php [-v] [--write-min]
+ *   --write-min  erzeugt alle .min-Dateien neu (vor dem Commit nach einer Änderung an einer Quelle)
  */
 
 declare(strict_types=1);
+
+use CMS\Services\AdminAssetMinifier;
 
 define('ABSPATH', dirname(__DIR__, 2) . '/CMS/');
 define('ASSETS_PATH', ABSPATH . 'assets/');
@@ -33,6 +36,13 @@ require_once dirname(__DIR__) . '/lib/TestRunner.php';
 require_once ABSPATH . 'includes/functions/options-runtime.php';
 
 T::$verbose = in_array('-v', $argv ?? [], true);
+
+if (in_array('--write-min', $argv ?? [], true)) {
+    foreach (AdminAssetMinifier::writeAll(ASSETS_PATH) as $file => $size) {
+        printf("%-48s %8d -> %8d Byte\n", $file, $size['source'], $size['minified']);
+    }
+    exit(0);
+}
 
 $read = static fn (string $path): string => (string) file_get_contents(ABSPATH . $path);
 
@@ -117,6 +127,83 @@ T::run('AJS-12: Fehlermeldungen im Taxonomie-Panel als Text', static function ()
     $source = $read('assets/js/admin.js');
     T::check(!str_contains($source, "formError.innerHTML"), 'admin.js setzt formError nicht per innerHTML');
     T::check(str_contains($source, 'function setErrorLines('), 'Zeilen über Textknoten und <br>');
+});
+
+T::run('PERF-15: minifizierte Fassungen der Admin-Assets', static function () use ($read): void {
+    $sources = AdminAssetMinifier::sources(ASSETS_PATH);
+    T::check(count($sources) >= 60, 'Quellen gefunden (' . count($sources) . ')');
+    foreach (['css/admin.css', 'css/editor-ui.css', 'js/editor-init.js', 'js/admin-content-editor.js', 'js/editor-link-properties.js', 'js/editor-blocks/timeline-block.js'] as $expected) {
+        T::check(in_array($expected, $sources, true), $expected . ' wird minifiziert');
+    }
+    $saved = 0;
+    $total = 0;
+    foreach ($sources as $relative) {
+        $source = (string) file_get_contents(ASSETS_PATH . $relative);
+        $minFile = ASSETS_PATH . AdminAssetMinifier::minPath($relative);
+        $current = is_file($minFile) ? (string) file_get_contents($minFile) : '';
+        // Gleich der neu erzeugten Fassung: Quelle und .min sind auf demselben Stand (sonst --write-min vergessen).
+        T::same(AdminAssetMinifier::build($relative, $source), $current, AdminAssetMinifier::minPath($relative) . ' passt zur Quelle');
+        T::check(AdminAssetMinifier::isFresh(ASSETS_PATH . $relative, $minFile), $relative . ': Prüfsumme in der ersten Zeile');
+        $saved += strlen($source) - strlen($current);
+        $total += strlen($source);
+    }
+    T::check($total > 0 && $saved / $total > 0.25, sprintf('mindestens 25 %% kleiner (%.0f %%)', $total > 0 ? 100 * $saved / $total : 0));
+    T::check(!in_array('js/post-editor/editor.js', $sources, true) && AdminAssetMinifier::covers('js/admin.js') && !AdminAssetMinifier::covers('js/admin.min.js'), 'ES-Module und .min-Dateien selbst sind ausgenommen');
+
+    // Release-Paket: build-release.php packt den Stand aus `git archive`; die .min-Dateien müssen versioniert sein.
+    $root = dirname(ABSPATH);
+    exec('git -C ' . escapeshellarg($root) . ' ls-files -- CMS/assets 2>/dev/null', $tracked, $code);
+    if ($code === 0 && $tracked !== []) {
+        $tracked = array_flip($tracked);
+        $missing = array_values(array_filter($sources, static fn (string $relative): bool => !isset($tracked['CMS/assets/' . AdminAssetMinifier::minPath($relative)])));
+        T::same([], $missing, 'jede .min-Datei ist versioniert (git archive nimmt sie ins Release-Paket)');
+    } else {
+        T::info('kein Git-Stand – Versionierung der .min-Dateien nicht geprüft');
+    }
+});
+
+T::run('PERF-15: cms_asset_url() liefert die passende .min-Fassung', static function () use ($read): void {
+    $tmp = sys_get_temp_dir() . '/cms-admin-js-' . bin2hex(random_bytes(4)) . '/';
+    mkdir($tmp . 'css', 0777, true);
+    mkdir($tmp . 'js', 0777, true);
+    try {
+        $source = ".a {\n    color: red;\n}\n";
+        file_put_contents($tmp . 'css/admin-probe.css', $source);
+        T::same('css/admin-probe.css', AdminAssetMinifier::resolve('css/admin-probe.css', $tmp), 'ohne .min: Quelle');
+        file_put_contents($tmp . 'css/admin-probe.min.css', AdminAssetMinifier::build('css/admin-probe.css', $source));
+        touch($tmp . 'css/admin-probe.css', time() - 60);
+        touch($tmp . 'css/admin-probe.min.css', time());
+        T::same('css/admin-probe.min.css', AdminAssetMinifier::resolve('css/admin-probe.css', $tmp), '.min neuer als die Quelle: .min');
+        touch($tmp . 'css/admin-probe.min.css', time() - 120);
+        T::same('css/admin-probe.min.css', AdminAssetMinifier::resolve('css/admin-probe.css', $tmp), '.min älter, aber Prüfsumme passt (Checkout-Reihenfolge): .min');
+        file_put_contents($tmp . 'css/admin-probe.css', $source . ".b { color: blue; }\n");
+        touch($tmp . 'css/admin-probe.css', time());
+        T::same('css/admin-probe.css', AdminAssetMinifier::resolve('css/admin-probe.css', $tmp), 'Quelle auf dem Server geändert: Quelle statt veralteter .min');
+        file_put_contents($tmp . 'css/other.css', $source);
+        file_put_contents($tmp . 'css/other.min.css', 'x');
+        T::same('css/other.css', AdminAssetMinifier::resolve('css/other.css', $tmp), 'Dateien außerhalb der Liste bleiben unberührt');
+    } finally {
+        exec('rm -rf ' . escapeshellarg($tmp));
+    }
+
+    $function = $read('includes/functions/options-runtime.php');
+    T::check(preg_match('/function cms_asset_url\(.*?AdminAssetMinifier::resolve\(/s', $function) === 1, 'cms_asset_url() fragt AdminAssetMinifier::resolve()');
+    T::check(str_contains($read('assets/js/editor-blocks/download-block.js'), 'download-block(?:\\.min)?\\.js'), 'download-block.js findet sein Skript-Tag auch als .min');
+});
+
+T::run('PERF-15: Minifizierer – Grenzfälle', static function (): void {
+    $js = "var a = b\n(c)\nvar r = /\\/\\/[a-z]*/g; // Kommentar\nvar t = `x \${ {a: 1}.a } // kein Kommentar`;\nreturn\nx\na = b + +c - -d\n";
+    $min = AdminAssetMinifier::minifyJs($js);
+    T::check(str_contains($min, "b\n(c)"), 'Zeilenumbruch vor ( bleibt (ASI)', $min);
+    T::check(str_contains($min, '/\\/\\/[a-z]*/g'), 'regulärer Ausdruck mit // bleibt', $min);
+    T::check(str_contains($min, '`x ${{a:1}.a} // kein Kommentar`'), 'Text im Template-Literal bleibt (auch „//“), der Ausdruck in ${…} wird wie Code behandelt', $min);
+    T::check(str_contains($min, "return\nx"), 'return und Ausdruck in getrennten Zeilen bleiben getrennt', $min);
+    T::check(str_contains($min, 'b+ +c- -d'), 'kein ++ / -- aus + + und - -', $min);
+    T::check(!str_contains($min, 'Kommentar;') && !str_contains($min, '// Kommentar'), 'Zeilenkommentar entfernt', $min);
+
+    $css = "/* x */\n.a , .b > .c :hover {\n  color : red ;\n  background: url( 'a b.png' ) ;\n  width: calc(1px + 2px);\n}\n@media (max-width: 10px) {\n  .d { margin: 0 }\n}\n";
+    $min = AdminAssetMinifier::minifyCss($css);
+    T::same(".a,.b > .c :hover{color :red;background:url( 'a b.png' );width:calc(1px + 2px)}@media (max-width:10px){.d{margin:0}}", $min, 'CSS: Leerraum um { } ; , entfernt, Nachfahren-Kombinator und calc() bleiben');
 });
 
 T::finish();

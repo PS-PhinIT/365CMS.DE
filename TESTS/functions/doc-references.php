@@ -112,15 +112,37 @@ T::run('Doku: Datei-Inventare nennen die vorhandenen Module, Services, Styleshee
         T::check(str_contains($services, '`' . $class), 'SERVICES.md nennt den Service ' . $class);
     }
 
+    // Minifizierte Fassungen (*.min.css/*.min.js, Audit 4.3.6 PERF-15) sind erzeugte Begleiter einer Quelle: Das Inventar
+    // nennt die Quelle und die Regel, nicht jede .min-Datei; zu jeder .min-Datei muss die Quelle vorhanden und genannt sein.
+    $isMin = static fn (string $name): bool => preg_match('/\.min\.(?:css|js)$/', $name) === 1;
+    $sourceOf = static fn (string $name): string => (string) preg_replace('/\.min\.(css|js)$/', '.$1', $name);
+    $minified = [];
     $styles = docRefEntries('CMS/assets/css', false, '.css');
     $scripts = docRefEntries('CMS/assets/js', false, '.js');
+    foreach (['CMS/assets/css' => $styles, 'CMS/assets/js' => $scripts] as $dir => $names) {
+        foreach (array_filter($names, $isMin) as $name) {
+            $minified[] = $dir . '/' . $name;
+        }
+    }
+    $styles = array_values(array_filter($styles, static fn (string $name): bool => !$isMin($name)));
+    $scripts = array_values(array_filter($scripts, static fn (string $name): bool => !$isMin($name)));
     foreach (array_merge($styles, $scripts) as $asset) {
         T::check(str_contains($inventory, '- `' . $asset . '`'), 'CMSFILESTRUCTUR.md nennt ' . $asset);
     }
     $modules = 0;
     foreach (docRefEntries('CMS/assets/js', true) as $folder) {
         T::check(str_contains($inventory, '- `' . $folder . '/`:'), 'CMSFILESTRUCTUR.md nennt den ES-Modul-Ordner ' . $folder);
-        $modules += count(docRefEntries('CMS/assets/js/' . $folder, false, '.js'));
+        $folderScripts = docRefEntries('CMS/assets/js/' . $folder, false, '.js');
+        foreach (array_filter($folderScripts, $isMin) as $name) {
+            $minified[] = 'CMS/assets/js/' . $folder . '/' . $name;
+        }
+        $modules += count(array_filter($folderScripts, static fn (string $name): bool => !$isMin($name)));
+    }
+    foreach ($minified as $file) {
+        T::check(is_file(dirname(__DIR__, 2) . '/' . $sourceOf($file)), $file . ': Quelle ' . basename($sourceOf($file)) . ' vorhanden');
+    }
+    if ($minified !== []) {
+        T::check(str_contains($inventory, '`*.min.css`') && str_contains($inventory, '`*.min.js`'), 'CMSFILESTRUCTUR.md beschreibt die minifizierten Fassungen (*.min.css, *.min.js)');
     }
     T::check(
         str_contains($inventory, '| ' . count($styles) . ' stylesheets |')

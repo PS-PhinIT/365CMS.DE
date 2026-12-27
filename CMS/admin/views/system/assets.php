@@ -113,6 +113,9 @@ $modifiedCount = count(array_filter($assets, static fn(array $asset): bool => !e
                                 <td class="text-end text-nowrap">
                                     <?php if (!empty($asset['available'])): ?>
                                         <?php echo $escape($formatSize((int) $asset['size'])); ?>
+                                        <?php if (!empty($asset['minified'])): ?>
+                                            <br><span class="text-secondary small" title="Ausgeliefert wird die minifizierte Fassung (.min)">.min: <?php echo $escape($formatSize((int) $asset['minified'])); ?></span>
+                                        <?php endif; ?>
                                     <?php else: ?>
                                         <span class="badge bg-danger-lt">Datei fehlt</span>
                                     <?php endif; ?>

@@ -13,6 +13,7 @@ define('ABSPATH', dirname(__DIR__, 2) . '/CMS/');
 require dirname(__DIR__) . '/lib/TestRunner.php';
 require ABSPATH . 'core/Version.php';
 require ABSPATH . 'core/AssetInventory.php';
+require ABSPATH . 'core/Services/AdminAssetMinifier.php';
 
 $rows = \CMS\AssetInventory::all();
 
@@ -24,6 +25,19 @@ T::run('Inventar: jede Zeile hat vorhandene Datei, Version und GitHub-Link', sta
         if ($row['own']) {
             T::same('https://github.com/PS-PhinIT/365CMS.DE', $row['url'], $row['name'] . ' verweist auf das 365CMS-Repository');
         }
+    }
+});
+
+T::run('Inventar: eigene Editor-Module nennen die ausgelieferte .min-Fassung (Audit 4.3.6, PERF-15)', static function () use ($rows): void {
+    foreach ($rows as $row) {
+        if (!$row['own']) {
+            T::same(0, $row['minified'], $row['name'] . ': Fremdpaket ohne eigene .min-Angabe');
+            continue;
+        }
+        $minFile = ABSPATH . 'assets/' . \CMS\Services\AdminAssetMinifier::minPath($row['path']);
+        T::check(is_file($minFile), $row['name'] . ': ' . \CMS\Services\AdminAssetMinifier::minPath($row['path']) . ' vorhanden');
+        T::same(is_file($minFile) ? (int) filesize($minFile) : -1, $row['minified'], $row['name'] . ': Größe der .min-Fassung');
+        T::check($row['minified'] > 0 && $row['minified'] < $row['size'], $row['name'] . ': .min kleiner als die Quelle');
     }
 });
 
