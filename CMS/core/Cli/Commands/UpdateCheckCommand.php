@@ -61,6 +61,14 @@ final class UpdateCheckCommand extends AbstractCommand
         }
 
         $warnings = [];
+        // Audit 4.3.6 UPD-07: UpdateService::checkCoreUpdates() prüft das Format selbst und meldet dann kein Update.
+        if (!empty($update['version_invalid'])) {
+            $data['latest_version'] = null;
+            $data['update_available'] = false;
+            unset($data['manual_reason']);
+
+            return RunResult::failure(RunResult::ERROR, 'update_version_invalid', 'Die Update-Quelle meldet keine gültige Versionsnummer (erwartet x.y.z); bitte die Update-Quelle unter System → Updates prüfen.', $data);
+        }
         $latest = $data['latest_version'] ?? null;
         if ($latest !== null) {
             $latest = is_string($latest) ? ltrim(trim($latest), 'vV') : $latest;

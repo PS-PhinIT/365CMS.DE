@@ -40,6 +40,12 @@ class UpdateService
      */
     private const RUNTIME_CORE_ENTRIES = ['backups', 'cache', 'config', 'config.php', 'logs', 'marketplace', 'private', 'uploads'];
 
+    /**
+     * Audit 4.3.6 UPD-07: Versionsformat der Core-Update-Quelle (Marktplatz-Feed bzw. GitHub-Tag ohne führendes v), streng
+     * `x.y.z` wie die ausgelieferten Releases. Abweichende Angaben (`4.3.6-evil`, leer, Steuerzeichen) gelten als
+     * „kein Update verfügbar“ und werden protokolliert.
+     */
+    public const CORE_VERSION_PATTERN = '/^\d{1,4}\.\d{1,4}\.\d{1,4}\z/';
     private const UPDATE_MAX_ARCHIVE_ENTRIES = 5000;
     private const UPDATE_MAX_ARCHIVE_FILE_BYTES = 268435456;
     private const UPDATE_MAX_ARCHIVE_UNCOMPRESSED_BYTES = 536870912;
@@ -178,6 +184,10 @@ class UpdateService
         if (is_array($marketplaceRelease) && !empty($marketplaceRelease)) {
             $latestVersion = (string) ($marketplaceRelease['version'] ?? $marketplaceRelease['latest_version'] ?? '');
 
+            if ($latestVersion !== '' && preg_match(self::CORE_VERSION_PATTERN, $latestVersion) !== 1) {
+                return $this->rejectInvalidCoreVersion($currentVersion, $latestVersion, 'marketplace');
+            }
+
             if ($latestVersion !== '') {
                 $downloadUrl = $this->resolveAllowedUpdateUrl((string) ($marketplaceRelease['download_url'] ?? ''));
                 $sha256 = $this->resolveIntegrityHashValue($marketplaceRelease);
@@ -233,7 +243,11 @@ class UpdateService
         }
         
         // Audit 4.3 OPS-03: Die Tags des Projekts beginnen mit einem großen V (V4.2.0); ohne das meldete der GitHub-Weg nie ein Update.
+        $release['tag_name'] = is_scalar($release['tag_name'] ?? null) ? (string) $release['tag_name'] : $currentVersion;
         $latestVersion = ltrim($release['tag_name'] ?? $currentVersion, 'vV');
+        if (preg_match(self::CORE_VERSION_PATTERN, $latestVersion) !== 1) {
+            return $this->rejectInvalidCoreVersion($currentVersion, $latestVersion, 'github');
+        }
         $updateAvailable = version_compare($latestVersion, $currentVersion, '>');
         
         $downloadUrl = $this->resolveAllowedUpdateUrl((string) ($release['zipball_url'] ?? ''));
@@ -262,6 +276,38 @@ class UpdateService
         return $result;
     }
     
+    /**
+     * Audit 4.3.6 UPD-07: Die Update-Quelle meldet keine gültige Versionsnummer. Ergebnis „kein Update“ mit Fehlertext
+     * (Admin-Seite, Warnzentrale über den Cache, `update:check` → `update_version_invalid`), kurz zwischengespeichert wie
+     * ein Ausfall der Quelle; der gemeldete Wert steht nur gekürzt und ohne Steuerzeichen im Log.
+     *
+     * @return array<string, mixed>
+     */
+    private function rejectInvalidCoreVersion(string $currentVersion, string $reportedVersion, string $source): array
+    {
+        Logger::instance()->withChannel('updates.service')->error('Core-Update-Quelle meldet eine ungültige Versionsnummer.', [
+            'source' => $source,
+            'reported_version' => mb_substr(preg_replace('/[\x00-\x1F\x7F]+/', ' ', $reportedVersion) ?? '', 0, 40),
+        ]);
+        $result = [
+            'current_version' => $currentVersion,
+            'latest_version' => $currentVersion,
+            'update_available' => false,
+            'version_invalid' => true,
+            'error' => 'Die Update-Quelle meldet keine gültige Versionsnummer (erwartet x.y.z); Update vorerst nicht verfügbar.',
+            'changelog' => '',
+            'changelog_items' => [],
+            'release_date' => '',
+            'download_url' => '',
+            'sha256' => '',
+            'install_supported' => false,
+            'critical' => false,
+        ];
+        $this->setCache(self::CORE_UPDATE_CACHE_KEY, $result, self::REMOTE_CHECK_FAILURE_CACHE_DURATION);
+
+        return $result;
+    }
+
     /**
      * Check for plugin updates
      */
