@@ -47,6 +47,24 @@ final class RetentionRule
         }
     }
 
+    /**
+     * Übersetzter Text eines eingebauten Regel-Schlüssels (`retention.rule.<regel>` bzw. `retention.rule.<regel>_desc`) oder
+     * `$fallback`, wenn der Übersetzungsdienst fehlt oder den Schlüssel nicht kennt (Audit 4.3.6, REFS-09).
+     */
+    public static function text(string $key, string $fallback): string
+    {
+        if (!function_exists('__')) {
+            return $fallback;
+        }
+        try {
+            $translated = (string) __($key);
+        } catch (\Throwable) {
+            return $fallback;
+        }
+
+        return $translated === '' || $translated === $key ? $fallback : $translated;
+    }
+
     public function days(): int
     {
         return max(0, (int) ($this->days)());

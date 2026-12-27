@@ -146,10 +146,11 @@ final class CommunityRetention
     {
         $rules = [];
         foreach (self::META as $key => [$label, $description, $action]) {
+            // Audit 4.3.6 (REFS-09): Sprachschlüssel `retention.rule.community.<regel>`; die deutschen Texte sind der Rückfall.
             $rules[] = new RetentionRule(
                 self::PREFIX . $key,
-                $label,
-                $description,
+                RetentionRule::text('retention.rule.' . self::PREFIX . $key, $label),
+                RetentionRule::text('retention.rule.' . self::PREFIX . $key . '_desc', $description),
                 fn (): int => $this->days()[$key] ?? 0,
                 fn (): int => $this->countDue($key),
                 fn (): int => $this->prune($key),

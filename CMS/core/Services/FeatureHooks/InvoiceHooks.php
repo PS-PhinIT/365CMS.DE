@@ -165,8 +165,12 @@ final class InvoiceHooks
     {
         DataRetentionService::registerRule(new RetentionRule(
             self::RETENTION_RULE,
-            'Rechnungen',
-            'Aufbewahrung 10 Jahre ab Ende des Ausstellungsjahres (§ 147 AO, § 14b UStG). Keine automatische Löschung; DSGVO-Löschungen setzen einen Sperrvermerk.',
+            // Audit 4.3.6 (REFS-09): Sprachschlüssel statt fester deutscher Texte.
+            RetentionRule::text('retention.rule.' . self::RETENTION_RULE, 'Rechnungen'),
+            RetentionRule::text(
+                'retention.rule.' . self::RETENTION_RULE . '_desc',
+                'Aufbewahrung 10 Jahre ab Ende des Ausstellungsjahres (§ 147 AO, § 14b UStG). Keine automatische Löschung; DSGVO-Löschungen setzen einen Sperrvermerk.'
+            ),
             static fn (): int => 0,
             static fn (): int => 0,
             static fn (): int => 0,
