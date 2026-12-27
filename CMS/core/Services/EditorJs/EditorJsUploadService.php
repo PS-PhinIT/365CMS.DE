@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace CMS\Services\EditorJs;
 
 use CMS\Logger;
+use CMS\Services\Media\MemberUploadQuota;
 use CMS\Services\MediaDeliveryService;
 use CMS\Services\MediaService;
 
@@ -26,7 +27,7 @@ final class EditorJsUploadService
      * @param array<string,mixed> $files
      * @return array{success:int,file?:array<string,mixed>,message?:string}
      */
-    public function uploadFile(string $fieldName, bool $imagesOnly, string $targetPath = 'editorjs', array $post = [], array $files = [], bool $memberContext = false): array
+    public function uploadFile(string $fieldName, bool $imagesOnly, string $targetPath = 'editorjs', array $post = [], array $files = [], bool $memberContext = false, int $quotaUserId = 0): array
     {
         $file = $files[$fieldName] ?? null;
         if (!is_array($file) || $file === []) {
@@ -38,7 +39,7 @@ final class EditorJsUploadService
 
         $targetPath = $this->resolveRequestedTargetPath($post, $targetPath);
 
-        return $this->storeUploadedFile($file, $imagesOnly, $targetPath, $memberContext);
+        return $this->storeUploadedFile($file, $imagesOnly, $targetPath, $memberContext, $quotaUserId);
     }
 
     /**
@@ -110,10 +111,14 @@ final class EditorJsUploadService
     }
 
     /**
+     * `$quotaUserId` > 0: Upload eines Mitglieds, der auf dessen Speicherkontingent zählt (Audit 4.3.6 FILES-05). Prüfung und
+     * Ablage laufen wie in FileUploadService unter der Sperre je Mitglied; gezählt werden `member/user-<id>` und
+     * `editorjs/user-<id>`, bei `fetch_image` mit der Größe der heruntergeladenen Datei.
+     *
      * @param array<string,mixed> $file
-     * @return array{success:int,file?:array<string,mixed>,message?:string}
+     * @return array{success:int,file?:array<string,mixed>,message?:string,code?:string}
      */
-    public function storeUploadedFile(array $file, bool $imagesOnly, string $targetPath = 'editorjs', bool $memberContext = false): array
+    public function storeUploadedFile(array $file, bool $imagesOnly, string $targetPath = 'editorjs', bool $memberContext = false, int $quotaUserId = 0): array
     {
         if ($imagesOnly) {
             $file = $this->normalizeImageUploadFile($file);
@@ -129,8 +134,41 @@ final class EditorJsUploadService
         }
 
         $validationSettings = $this->validationSettings($memberContext);
+        $mediaService = MediaService::getInstance();
 
-        $storedFile = MediaService::getInstance()->uploadFile($file, trim($targetPath, '/'), $validationSettings, $imagesOnly);
+        $quotaLock = null;
+        if ($quotaUserId > 0) {
+            $quotaLimit = MemberUploadQuota::limitBytes();
+            if ($quotaLimit > 0) {
+                $quotaLock = MemberUploadQuota::lock($quotaUserId);
+                $quotaUsed = $mediaService->memberUploadBytes($quotaUserId);
+                $incoming = (int) ($file['size'] ?? 0);
+                $tmpName = (string) ($file['tmp_name'] ?? '');
+                if ($tmpName !== '' && is_file($tmpName)) {
+                    $incoming = max($incoming, (int) filesize($tmpName));
+                }
+                if (!MemberUploadQuota::allows($quotaUsed, $incoming, $quotaLimit)) {
+                    MemberUploadQuota::release($quotaLock);
+                    Logger::instance()->withChannel('editorjs.upload')->warning('Editor.js-Upload: Speicherkontingent des Mitglieds ausgeschöpft', [
+                        'user_id' => $quotaUserId,
+                        'used_bytes' => $quotaUsed,
+                        'limit_bytes' => $quotaLimit,
+                    ]);
+
+                    return [
+                        'success' => 0,
+                        'code' => 'upload.member_quota_exceeded',
+                        'message' => 'Dein Speicherplatz für Uploads ist ausgeschöpft (' . intdiv($quotaLimit, 1048576) . ' MB). Lösche nicht mehr benötigte Dateien und versuche es erneut.',
+                    ];
+                }
+            }
+        }
+
+        try {
+            $storedFile = $mediaService->uploadFileDetailed($file, trim($targetPath, '/'), $validationSettings, $imagesOnly);
+        } finally {
+            MemberUploadQuota::release($quotaLock);
+        }
 
         if ($storedFile instanceof \CMS\WP_Error) {
             Logger::instance()->withChannel('editorjs.upload')->warning('Editor.js-Upload wurde abgelehnt', [
@@ -147,7 +185,7 @@ final class EditorJsUploadService
 
         return [
             'success' => 1,
-            'file' => $this->buildFilePayload((string) $storedFile, $targetPath),
+            'file' => $this->buildExistingFilePayload((string) ($storedFile['path'] ?? '')),
         ];
     }
 
@@ -360,25 +398,6 @@ final class EditorJsUploadService
         $message = preg_replace('/\s+/u', ' ', $message) ?? $message;
 
         return function_exists('mb_substr') ? mb_substr(trim($message), 0, 300) : substr(trim($message), 0, 300);
-    }
-
-    /**
-     * @return array{url:string,name:string,size:int,extension:string}
-     */
-    private function buildFilePayload(string $storedFile, string $targetPath): array
-    {
-        $normalizedTargetPath = trim($targetPath, '/');
-        $relativePath = ($normalizedTargetPath !== '' ? $normalizedTargetPath . '/' : '') . ltrim($storedFile, '/');
-        $fullPath = rtrim((string) UPLOAD_PATH, '/\\') . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relativePath);
-        $mediaDelivery = MediaDeliveryService::getInstance();
-        $accessUrl = $this->toRelativeMediaUrl($mediaDelivery->buildAccessUrl($relativePath, true));
-
-        return [
-            'url' => $accessUrl,
-            'name' => basename($storedFile),
-            'size' => file_exists($fullPath) ? (int) filesize($fullPath) : 0,
-            'extension' => strtolower((string) pathinfo($storedFile, PATHINFO_EXTENSION)),
-        ];
     }
 
     /**

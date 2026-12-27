@@ -38,7 +38,7 @@ final class EditorJsRemoteMediaService
      * @param array<string,mixed> $post
      * @return array{success:int,file?:array<string,mixed>,message?:string}
      */
-    public function fetchImageByUrl(array $payload = [], array $post = [], string $defaultTarget = 'editorjs', bool $memberContext = false): array
+    public function fetchImageByUrl(array $payload = [], array $post = [], string $defaultTarget = 'editorjs', bool $memberContext = false, int $quotaUserId = 0): array
     {
         $url = $this->normalizeRemoteUrl((string) ($payload['url'] ?? $post['url'] ?? ''));
 
@@ -73,7 +73,8 @@ final class EditorJsRemoteMediaService
                 $uploadPayload,
                 true,
                 $this->uploadService->resolveRequestedTargetPath($post, $defaultTarget),
-                $memberContext
+                $memberContext,
+                $quotaUserId
             );
         } finally {
             $this->cleanupTemporaryFile($tmpFile);

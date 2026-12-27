@@ -51,6 +51,43 @@ final class EditorJsRequestGuard
         return ['admin' => false, 'user_id' => $userId];
     }
 
+    /** Aktionen, für die der Server eine fremde URL abruft. */
+    public const REMOTE_FETCH_ACTIONS = ['fetch_link', 'fetch_image'];
+    /** Zähler in `login_attempts` (Aktion, Kennung `user:<id>`). */
+    public const REMOTE_FETCH_RATE_ACTION = 'editorjs_remote_fetch';
+    public const REMOTE_FETCH_WINDOW = 600;
+    /** Höchstzahl je Konto und Zeitfenster: Mitglieder 30, Redaktion (Admins) 120 in 10 Minuten. */
+    public const REMOTE_FETCH_MEMBER_LIMIT = 30;
+    public const REMOTE_FETCH_ADMIN_LIMIT = 120;
+
+    /**
+     * Audit 4.3.6 INJECT-05: `fetch_link` und `fetch_image` lösen je Anfrage einen ausgehenden Abruf aus. Ohne Grenze ließ
+     * sich der Server als Abruf-Relay nutzen. Gezählt wird je Konto (unabhängig von der IP) vor dem Abruf und danach erneut,
+     * damit gleichzeitige Anfragen einander sehen; über der Grenze antwortet die API mit 429.
+     *
+     * @param array{admin: bool, user_id: int} $access
+     */
+    public function enforceRemoteFetchLimit(string $action, array $access): void
+    {
+        if (!in_array($action, self::REMOTE_FETCH_ACTIONS, true) || !class_exists(\CMS\Security::class)) {
+            return;
+        }
+
+        $userId = (int) ($access['user_id'] ?? 0);
+        $identifier = 'user:' . max(0, $userId);
+        $limit = !empty($access['admin']) ? self::REMOTE_FETCH_ADMIN_LIMIT : self::REMOTE_FETCH_MEMBER_LIMIT;
+
+        $count = static fn (): int => \CMS\Security::countDbIdentifierAttempts($identifier, self::REMOTE_FETCH_RATE_ACTION, self::REMOTE_FETCH_WINDOW);
+        // Abgelehnte Anfragen zählen nicht mit, sonst verlängerte jeder weitere Versuch die Sperre.
+        if ($count() >= $limit) {
+            throw new \RuntimeException('Zu viele Abrufe externer Adressen. Bitte warte einige Minuten.', 429);
+        }
+        \CMS\Security::recordDbRateLimitAttempt(\CMS\Security::getClientIp(), self::REMOTE_FETCH_RATE_ACTION, $identifier);
+        if ($count() > $limit) {
+            throw new \RuntimeException('Zu viele Abrufe externer Adressen. Bitte warte einige Minuten.', 429);
+        }
+    }
+
     public function verifyMediaToken(): void
     {
         $token = '';

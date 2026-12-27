@@ -61,7 +61,7 @@ Metadaten entfernen (`strip_exif`; auch bei erhaltenen Originalen ohne Neukodier
 
 ### Auslieferung
 
-- Öffentliche Dateien: direkt unter `/uploads/…`; `protect_uploads_dir` schreibt eine `.htaccess` (kein Directory-Listing, `nosniff`, Download-Disposition für Nicht-Bilder). Unter nginx gleichwertige Regeln selbst setzen.
+- Öffentliche Dateien: direkt unter `/uploads/…`; `protect_uploads_dir` schreibt eine `.htaccess` (kein Directory-Listing, `nosniff`, Download-Disposition für Nicht-Bilder, Sperre für Skripte und versteckte Dateien ohne Rücksicht auf Groß-/Kleinschreibung), seit 4.3.6 nur bei geändertem Inhalt; ist die Option aus, bleibt die Sperre bestehen. Unter nginx gleichwertige Regeln selbst setzen.
 - Geschützte/Mitgliederdateien: `GET /media-file?path=<relativ>&disposition=inline|attachment` prüft Pfad, Lesbarkeit und bei `member/user-<id>/…` Eigentümer oder Admin. Leere Dateien werden mit `Content-Length: 0` ausgeliefert.
 
 ### Medien im Inhalt verwenden

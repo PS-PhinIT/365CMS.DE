@@ -52,6 +52,13 @@ class MediaService {
      * Benutzer als Apache; mit 0640 verweigert Apache dann jede Datei unter uploads/ (403, AH00529).
      */
     private const UPLOADS_HTACCESS_MODE = 0644;
+    /**
+     * Kennzeile der erzeugten uploads/.htaccess (Audit 4.3.6 FILES-03/FILES-04). Fehlt sie (mitgelieferte Datei, ältere
+     * Fassung nach einem Update), schreibt der Konstruktor die Datei einmal neu; sonst nur das Speichern der Einstellungen.
+     */
+    public const UPLOADS_POLICY_MARKER = '# 365CMS uploads-policy v2';
+    /** Endungen, die unter uploads/ nie ausgeliefert werden (wie die mitgelieferte CMS/uploads/.htaccess). */
+    private const UPLOADS_DENIED_EXTENSIONS = 'php[0-9]?|phtml|phar|shtml|cgi|pl|py|sh|bash|ksh|zsh|asp|aspx|jsp|jspx|js[pm]|war';
     private const PUBLIC_MEDIA_FILE_MODE = 0644;
     private const PRIVATE_MEDIA_FILE_MODE = 0640;
 
@@ -117,14 +124,26 @@ class MediaService {
             $this->logger
         );
 
-        $settings = $this->getSettings();
-        $protectionResult = $this->syncUploadsProtection((bool) ($settings['protect_uploads_dir'] ?? true));
-        if ($protectionResult instanceof WP_Error) {
-            $this->logger->warning('Upload-Verzeichnis-Schutz konnte beim Initialisieren nicht synchronisiert werden.', [
-                'error_code' => $protectionResult->get_error_code(),
-                'error_message' => $protectionResult->get_error_message(),
-            ]);
+        // Audit 4.3.6 FILES-04: Die Schutzdatei wird nicht mehr bei jeder Instanziierung neu geschrieben, sondern beim
+        // Speichern der Medien- bzw. Leistungs-Einstellungen. Hier nur noch lesend: Fehlt die Kennzeile der aktuellen
+        // Fassung (frische Installation mit der mitgelieferten Datei, ältere Fassung nach einem Update), einmal angleichen.
+        if (!$this->uploadsProtectionIsCurrent()) {
+            $protectionResult = $this->syncUploadDirectoryPolicy();
+            if ($protectionResult instanceof WP_Error) {
+                $this->logger->warning('Upload-Verzeichnis-Schutz konnte beim Initialisieren nicht synchronisiert werden.', [
+                    'error_code' => $protectionResult->get_error_code(),
+                    'error_message' => $protectionResult->get_error_message(),
+                ]);
+            }
         }
+    }
+
+    /** Trägt uploads/.htaccess die Kennzeile der aktuellen Fassung? Nur lesend, ohne Datenbankzugriff. */
+    private function uploadsProtectionIsCurrent(): bool
+    {
+        $content = @file_get_contents($this->uploadPath . DIRECTORY_SEPARATOR . '.htaccess', false, null, 0, 512);
+
+        return is_string($content) && str_starts_with($content, self::UPLOADS_POLICY_MARKER . "\n");
     }
 
     /**
@@ -863,6 +882,20 @@ class MediaService {
         }
     }
 
+    /**
+     * Belegter Speicher eines Mitglieds für das Upload-Kontingent: eigener Upload-Ordner `member/user-<id>` und der Ordner
+     * der Editor.js-Bilder `editorjs/user-<id>` (Audit 4.3.6 FILES-05).
+     */
+    public function memberUploadBytes(int $userId): int
+    {
+        if ($userId <= 0) {
+            return 0;
+        }
+
+        return $this->managedDirectoryBytes('member/user-' . $userId)
+            + $this->managedDirectoryBytes(EditorJs\EditorJsMediaPolicy::memberTargetPath($userId));
+    }
+
     /** Belegter Speicher eines verwalteten Ordners in Byte (Kontingent der Mitglieder-Uploads); 0 bei ungültigem Pfad. */
     public function managedDirectoryBytes(string $relativePath): int
     {
@@ -1020,18 +1053,61 @@ class MediaService {
     {
         $settings = $this->getSettings();
 
-        return $this->syncUploadsProtection((bool) ($settings['protect_uploads_dir'] ?? false));
+        return $this->syncUploadsProtection((bool) ($settings['protect_uploads_dir'] ?? true));
     }
 
+    /**
+     * Schreibt uploads/.htaccess nur, wenn sich der Inhalt ändert (Audit 4.3.6 FILES-04). Ohne Schutz bleibt die Sperre
+     * für Skripte und versteckte Dateien stehen; entfernt werden nur die erzeugten Kopf- und Cache-Regeln.
+     */
     private function syncUploadsProtection(bool $enabled): bool|WP_Error {
         $htaccessPath = $this->uploadPath . DIRECTORY_SEPARATOR . '.htaccess';
+        $content = $this->buildUploadsProtectionContent($enabled);
+
+        if (is_file($htaccessPath) && !is_link($htaccessPath)) {
+            $current = @file_get_contents($htaccessPath);
+            if (is_string($current) && hash_equals(hash('sha256', $content), hash('sha256', $current))) {
+                return true;
+            }
+        }
+
+        if (!$this->writeFileAtomically($htaccessPath, $content, self::UPLOADS_HTACCESS_MODE)) {
+            return new WP_Error(
+                $enabled ? 'protection_write_failed' : 'protection_remove_failed',
+                $enabled ? 'Upload-Verzeichnis-Schutz konnte nicht geschrieben werden.' : 'Upload-Verzeichnis-Schutz konnte nicht entfernt werden.'
+            );
+        }
+
+        return true;
+    }
+
+    /**
+     * Inhalt der uploads/.htaccess (Audit 4.3.6 FILES-03, FILES-06): Grundlage ist die mitgelieferte CMS/uploads/.htaccess
+     * (ohne MultiViews, Sperre für Skript-Endungen und versteckte Dateien ohne Rücksicht auf Groß-/Kleinschreibung,
+     * Ausweichregel ohne mod_authz_core). Mit Schutz kommen `Content-Disposition: attachment` für alles außer Bildern und
+     * die Cache-Regeln für Bilder dazu; auch die Bildregel beachtet die Groß-/Kleinschreibung nicht (`foto.JPG`).
+     */
+    private function buildUploadsProtectionContent(bool $enabled): string
+    {
+        $content = self::UPLOADS_POLICY_MARKER . "\n"
+            . "# Erzeugt von 365CMS (MediaService). Wird beim Speichern der Medien-Einstellungen neu geschrieben.\n"
+            . "# Uploads are public media, never executable application code.\n"
+            . "Options -Indexes -MultiViews -ExecCGI\n"
+            . "\n"
+            . "# Deny hidden files and common server-side/script formats, even if a handler\n"
+            . "# is configured for them by the hosting environment.\n"
+            . "<FilesMatch \"(?i)^(?:\\..*|.*\\.(?:" . self::UPLOADS_DENIED_EXTENSIONS . "))$\">\n"
+            . "    <IfModule mod_authz_core.c>\n"
+            . "        Require all denied\n"
+            . "    </IfModule>\n"
+            . "    <IfModule !mod_authz_core.c>\n"
+            . "        Order Allow,Deny\n"
+            . "        Deny from all\n"
+            . "    </IfModule>\n"
+            . "</FilesMatch>\n";
 
         if (!$enabled) {
-            if (file_exists($htaccessPath) && !unlink($htaccessPath)) {
-                return new WP_Error('protection_remove_failed', 'Upload-Verzeichnis-Schutz konnte nicht entfernt werden.');
-            }
-
-            return true;
+            return $content;
         }
 
         $cachePolicy = $this->resolvePublicUploadCachePolicy();
@@ -1043,12 +1119,13 @@ class MediaService {
             ? 'access plus ' . $cacheTtl . ' seconds'
             : 'access plus 0 seconds';
 
-        $content = "Options -Indexes\n"
+        return $content
+            . "\n"
             . "<IfModule mod_headers.c>\n"
             . "    Header always set X-Content-Type-Options \"nosniff\"\n"
             . "    Header always set Content-Disposition \"attachment\"\n"
             . "</IfModule>\n"
-            . "<FilesMatch \"\\.(avif|bmp|gif|ico|jpe?g|png|webp)$\">\n"
+            . "<FilesMatch \"(?i)\\.(avif|bmp|gif|ico|jpe?g|png|webp)$\">\n"
             . "    <IfModule mod_headers.c>\n"
             . "        Header always unset Content-Disposition\n"
             . "        Header always set Content-Disposition \"inline\"\n"
@@ -1061,16 +1138,7 @@ class MediaService {
             . "        ExpiresActive On\n"
             . "        ExpiresDefault \"" . $expiresRule . "\"\n"
             . "    </IfModule>\n"
-            . "</FilesMatch>\n"
-            . "<FilesMatch \"\\.(php[0-9]?|phtml|phar|shtml|cgi|pl|py|sh|bash|ksh|zsh|asp|aspx|jsp|jspx|js[pm]|war)$\">\n"
-            . "    Require all denied\n"
-            . "</FilesMatch>\n"
-            . "Options -ExecCGI\n";
-        if (!$this->writeFileAtomically($htaccessPath, $content, self::UPLOADS_HTACCESS_MODE)) {
-            return new WP_Error('protection_write_failed', 'Upload-Verzeichnis-Schutz konnte nicht geschrieben werden.');
-        }
-
-        return true;
+            . "</FilesMatch>\n";
     }
 
     /** @return array{enabled:bool,ttl:int} */
@@ -1703,9 +1771,28 @@ class MediaService {
     }
 
     /**
-     * Upload a file
+     * Upload a file. Liefert nur den gespeicherten Dateinamen (öffentliche Signatur); den Pfad samt Datumsordner
+     * (`organize_month_year`) liefert uploadFileDetailed().
      */
     public function uploadFile(array $file, string $targetPath = '', ?array $validationSettings = null, bool $preserveOriginalImage = false): string|WP_Error {
+        $result = $this->uploadFileDetailed($file, $targetPath, $validationSettings, $preserveOriginalImage);
+
+        return $result instanceof WP_Error ? $result : (string) ($result['name'] ?? '');
+    }
+
+    /**
+     * Upload mit den Prüfregeln des Aufrufers (Editor.js, Theme-Logo). Ergebnis wie UploadHandler::uploadFile(): `path` ist
+     * der tatsächliche Ablagepfad relativ zu uploads/, mit Datumsordner, wenn `organize_month_year` gilt; `size` ist die
+     * Größe nach dem Entfernen der Metadaten.
+     *
+     * Audit 4.3.6 FILES-01: Vorher wurde der Pfad aus Ziel und Dateiname neu gebaut, ohne Datumsordner. EXIF/GPS-Entfernung,
+     * WebP/AVIF-Fassungen und Dateimodus liefen dann ins Leere, und Editor.js speicherte eine URL ohne Datumsordner (404).
+     *
+     * @param array<string,mixed> $file
+     * @return array<string,mixed>|WP_Error
+     */
+    public function uploadFileDetailed(array $file, string $targetPath = '', ?array $validationSettings = null, bool $preserveOriginalImage = false): array|WP_Error
+    {
         // Release-Prüfung 4.1.0 (PERF, batch:5): neue Datei, gemerkte Kandidatenliste verwerfen.
         $this->derivativeCandidateMemo = [];
         $settings = $this->getSettings();
@@ -1720,9 +1807,26 @@ class MediaService {
         }
 
         $storedName = (string) ($result['name'] ?? '');
-        $storedRelativePath = trim(($targetPath !== '' ? trim($targetPath, '/\\') . '/' : '') . $storedName, '/');
+        $storedRelativePath = trim(str_replace('\\', '/', (string) ($result['path'] ?? '')), '/');
+        if ($storedRelativePath === '') {
+            $storedRelativePath = trim(($targetPath !== '' ? trim($targetPath, '/\\') . '/' : '') . $storedName, '/');
+        }
+        $result['path'] = $storedRelativePath;
         $storedAbsolutePath = rtrim($this->uploadPath, '/\\') . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $storedRelativePath);
 
+        $this->postProcessStoredUpload($storedAbsolutePath, $storedName, $settings, $preserveOriginalImage);
+
+        clearstatcache(true, $storedAbsolutePath);
+        if (is_file($storedAbsolutePath)) {
+            $result['size'] = (int) filesize($storedAbsolutePath);
+        }
+
+        return $result;
+    }
+
+    /** Schritte nach dem Ablegen einer Editor.js-/Logo-Datei: Metadaten, WebP/AVIF-Fassungen, Dateimodus. */
+    private function postProcessStoredUpload(string $storedAbsolutePath, string $storedName, array $settings, bool $preserveOriginalImage): void
+    {
         if ($preserveOriginalImage) {
             $this->stripImageMetadataLosslessly($storedAbsolutePath, $settings);
         } else {
@@ -1736,8 +1840,63 @@ class MediaService {
         $this->generateUploadAvifDerivatives($storedAbsolutePath, $settings);
 
         $this->applyGeneratedImageFileModes($storedAbsolutePath);
+    }
 
-        return $storedName;
+    /**
+     * Reparatur nach Audit 4.3.6 FILES-01: Bis 4.3.5 speicherte Editor.js bei eingeschalteten Datumsordnern die URL
+     * `<ziel>/<name>`, die Datei lag aber unter `<ziel>/JJJJ/MM/TT/<name>` (ohne Entfernen der Metadaten und ohne
+     * WebP/AVIF). Gibt es zum verwiesenen, fehlenden Pfad genau eine solche Datei, wird sie an den verwiesenen Pfad
+     * verschoben (die gespeicherten Inhalte bleiben unverändert gültig) und wie ein neuer Upload nachbearbeitet.
+     *
+     * Status: `exists` (Pfad vorhanden), `not_found`, `ambiguous` (mehrere Datumsordner), `would_repair` (Trockenlauf),
+     * `repaired`, `failed`.
+     *
+     * @return array{status:string, path:string, from?:string, candidates?:list<string>, message?:string}
+     */
+    public function repairMisplacedDatedUpload(string $referencedPath, bool $dryRun = false): array
+    {
+        $path = $this->normalizeManagedRelativePath($referencedPath);
+        if ($path === '' || $this->containsHiddenManagedSegment($path)) {
+            return ['status' => 'not_found', 'path' => $path];
+        }
+        if ($this->pathExists($path)) {
+            return ['status' => 'exists', 'path' => $path];
+        }
+
+        $directory = trim(str_replace('\\', '/', dirname($path)), './');
+        $name = basename($path);
+        $root = rtrim($this->uploadPath, '/\\');
+        $escape = static fn (string $value): string => (string) preg_replace('/[*?\[\]\\\\]/', '\\\\$0', $value);
+        $pattern = $escape($root . '/' . ($directory !== '' ? $directory . '/' : ''))
+            . '[0-9][0-9][0-9][0-9]/[0-9][0-9]/[0-9][0-9]/' . $escape($name);
+        $candidates = [];
+        foreach (glob($pattern, GLOB_NOSORT) ?: [] as $candidate) {
+            if (is_file($candidate) && !is_link($candidate)) {
+                $candidates[] = ltrim(str_replace('\\', '/', substr($candidate, strlen($root))), '/');
+            }
+        }
+        sort($candidates);
+        if ($candidates === []) {
+            return ['status' => 'not_found', 'path' => $path];
+        }
+        if (count($candidates) > 1) {
+            return ['status' => 'ambiguous', 'path' => $path, 'candidates' => $candidates];
+        }
+        $from = $candidates[0];
+        if ($dryRun) {
+            return ['status' => 'would_repair', 'path' => $path, 'from' => $from];
+        }
+
+        $moved = $this->moveFile($from, $path);
+        if ($moved instanceof WP_Error) {
+            return ['status' => 'failed', 'path' => $path, 'from' => $from, 'message' => $moved->get_error_message()];
+        }
+
+        $absolute = $root . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $path);
+        $this->derivativeCandidateMemo = [];
+        $this->postProcessStoredUpload($absolute, $name, $this->getSettings(), $this->isImageExtension(strtolower((string) pathinfo($name, PATHINFO_EXTENSION))));
+
+        return ['status' => 'repaired', 'path' => $path, 'from' => $from];
     }
 
     /**

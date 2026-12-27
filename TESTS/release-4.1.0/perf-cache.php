@@ -96,7 +96,7 @@ T::run('PERF cache:7/cwv:3/cache:4: Asset-Versionen und Uploads ohne immutable',
     T::check(preg_match("/new URL\\('\\.\\.\\/photoswipe\\/', import\\.meta\\.url\\)/", $src('assets/js/photoswipe-init.js')) === 1, 'Init-Modul löst die Bibliothek über import.meta.url auf (Query unschädlich)');
 
     $ht = $src('.htaccess');
-    $images = strpos($ht, '<FilesMatch "\.(jpg|jpeg|gif|png|webp|avif|ico|svg)$">');
+    $images = strpos($ht, '<FilesMatch "(?i)\.(jpg|jpeg|gif|png|webp|avif|ico|svg)$">');
     $uploads = strpos($ht, 'Header set Cache-Control "public, max-age=86400, stale-while-revalidate=604800" env=CMS_UPLOAD_REQUEST');
     $end = $images !== false ? strpos($ht, '</FilesMatch>', $images) : false;
     T::check($images !== false && $uploads !== false && $end !== false && $uploads > $images && $uploads < $end, 'uploads/-Bilder: kein immutable (Datei ersetzen behält die URL)');

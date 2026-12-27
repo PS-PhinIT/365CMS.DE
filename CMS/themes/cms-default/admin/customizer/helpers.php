@@ -62,9 +62,16 @@ function cms_default_theme_customizer_sanitize_asset_url(mixed $value): string
     return in_array($scheme, ['http', 'https'], true) ? $url : '';
 }
 
+/**
+ * URL des hochgeladenen Logos. `$storedLogo` ist der Ablagepfad relativ zu uploads/ (MediaService::uploadFileDetailed(),
+ * ggf. mit Datumsordner); ein bloßer Dateiname gilt wie bisher als Datei in theme-logos/ (Audit 4.3.6 FILES-01).
+ */
 function cms_default_theme_customizer_build_uploaded_logo_path(string $storedLogo): string
 {
-    return cms_default_theme_customizer_sanitize_asset_url('/uploads/theme-logos/' . ltrim($storedLogo, '/'));
+    $storedLogo = trim(str_replace('\\', '/', $storedLogo), '/');
+    $relativePath = str_contains($storedLogo, '/') ? $storedLogo : 'theme-logos/' . $storedLogo;
+
+    return cms_default_theme_customizer_sanitize_asset_url('/uploads/' . $relativePath);
 }
 
 function cms_default_theme_customizer_verify_csrf(): bool
@@ -217,12 +224,12 @@ function cms_default_theme_customizer_handle_logo_upload(ThemeCustomizer $custom
         return 'Ungültiges Dateiformat. Erlaubt: JPG, PNG, GIF, WebP, BMP, ICO';
     }
 
-    $storedLogo = MediaService::getInstance()->uploadFile($file, 'theme-logos');
+    $storedLogo = MediaService::getInstance()->uploadFileDetailed($file, 'theme-logos');
     if ($storedLogo instanceof \CMS\WP_Error) {
         return 'Logo-Upload fehlgeschlagen: ' . $storedLogo->get_error_message();
     }
 
-    $customizer->set('header', 'logo_url', cms_default_theme_customizer_build_uploaded_logo_path((string) $storedLogo));
+    $customizer->set('header', 'logo_url', cms_default_theme_customizer_build_uploaded_logo_path((string) ($storedLogo['path'] ?? $storedLogo['name'] ?? '')));
 
     return null;
 }
