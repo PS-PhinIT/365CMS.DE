@@ -19,9 +19,9 @@ Der Ordner `CMS/assets/css/` enthält **keine Drittanbieter-Bibliothek**, sonder
 
 | Gruppe | Dateien |
 |---|---|
-| Admin-Grundgerüst | `admin-tabler.css` (Design-Tokens `--cms-*`, Schriften), `admin-shell.css` (Layout), `admin-sidebar.css`, `admin.css` |
+| Admin-Grundgerüst | `admin-tabler.css` (Design-Tokens `--cms-*`, Schriften), `admin-shell.css` (Layout), `admin.css` |
 | Admin-Bereiche | `admin-*.css` je Seite, z. B. `admin-post-editor.css`, `admin-editorial-calendar.css`, `admin-forms.css`, `admin-newsletter.css`, `admin-sidebar-editor.css` |
-| Öffentliche Inhalte | `main.css`, `editorjs-content.css` (Editor.js-Blöcke), `hub-sites.css`, `downloads.css`, `feeds.css`, `forms-public.css`, `knowledgebase-public.css`, `knowledgebase-tooltip.css`, `newsletter-public.css`, `community.css`, `captcha.css`, `cms-cookie-consent.css`, `a11y-contrast.css` |
+| Öffentliche Inhalte | `editorjs-content.css` (Editor.js-Blöcke), `hub-sites.css`, `downloads.css`, `feeds.css`, `forms-public.css`, `knowledgebase-public.css`, `knowledgebase-tooltip.css`, `newsletter-public.css`, `community.css`, `captcha.css`, `cms-cookie-consent.css`, `a11y-contrast.css` |
 | Mitgliederbereich | `member-dashboard.css`, `member-newsletter.css`, `cms-mfa.css` |
 | Editor.js-Block „Zeitleiste“ (4.2.21) | `timeline.css` (Frontend und Editor-Vorschau: sechs Darstellungen, Hover-/Fokus-Hervorhebung), `timeline-editor.css` (Bearbeitungsoberfläche im Editor) |
 | Editor.js-Block „Vorfallsanzeige“ (4.2.23) | `incidents.css` (Frontend und Editor-Vorschau: Zeitstrahl, Kompakt, Kacheln, Farben je Schweregrad), `incidents-editor.css` (Bearbeitungsoberfläche im Editor) |
