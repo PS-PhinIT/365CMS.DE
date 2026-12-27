@@ -15,7 +15,7 @@
 
 ## Verwendung in 365CMS
 
-- relative Zeitangaben in `time_ago()` (`CMS/includes/functions/redirects-auth.php`)
+- relative Zeitangaben in `time_ago()` (`CMS/includes/functions/redirects-auth.php`); seit 4.3.4 mit optionaler Sprache (`time_ago($zeit, 'en')` → „2 minutes ago“, ohne Angabe Deutsch), ohne Carbon feste deutsche und englische Rückfalltexte
 - Lokalisierung über den Carbon-Translator (Symfony Translation)
 
 ## Abhängigkeiten

@@ -513,6 +513,29 @@ final class AiService
 
         $pipelineResult['editor_data'] = $sanitizedData;
         $pipelineResult['editor_json'] = $sanitized;
+
+        // Audit 4.2 AP-19 (4.3.4): Titel und Kurzfassung der Anbieter-Antwort sind reiner Text (Verteidigung in der Tiefe;
+        // vorher kamen sie unverändert zurück, z. B. `<img src=x onerror=…>`, und wurden erst beim Speichern bereinigt).
+        $pipelineResult['title'] = $this->sanitizeTranslatedPlainText((string) ($pipelineResult['title'] ?? ''), 255, false);
+        $pipelineResult['excerpt'] = $this->sanitizeTranslatedPlainText((string) ($pipelineResult['excerpt'] ?? ''), 2000, true);
+    }
+
+    /**
+     * Klartext aus einer Anbieter-Antwort: Tags entfernen, Entitäten dekodieren, dabei entstandene Tags erneut entfernen,
+     * Steuerzeichen und Mehrfach-Leerraum glätten, Länge begrenzen.
+     */
+    private function sanitizeTranslatedPlainText(string $value, int $maxLength, bool $keepLineBreaks): string
+    {
+        $value = html_entity_decode(strip_tags($value), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        // Erst durch das Dekodieren entstandene Tags (auch ungeschlossene) erneut entfernen; ein `<` vor Leerraum bleibt Text.
+        $value = strip_tags(preg_replace('/<\/?[a-z!][^>]*>/i', '', $value) ?? '');
+        $value = str_replace(["\r\n", "\r"], "\n", $value);
+        $value = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]+/u', ' ', $value) ?? '';
+        $value = $keepLineBreaks
+            ? (preg_replace('/[ \t]+/u', ' ', $value) ?? '')
+            : (preg_replace('/\s+/u', ' ', $value) ?? '');
+
+        return $this->truncateText(trim($value), $maxLength);
     }
 
     private function sanitizeContentDraftInput(string $value, int $maxLength): string

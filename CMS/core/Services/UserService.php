@@ -93,12 +93,14 @@ class UserService {
     ];
 
     /**
-     * Quellen des Hooks `user_role_changed` (HOOKS-REFERENCE.md). Dazu kommt `'sso'` aus `EntraSsoService`.
+     * Quellen des Hooks `user_role_changed` (HOOKS-REFERENCE.md). `ROLE_SOURCE_SSO` meldet `EntraSsoService` (Rollen-Mapping,
+     * seit 4.3.4 ebenfalls über `announceRoleChange()`).
      */
     public const ROLE_SOURCE_ADMIN_UPDATE = 'admin_update';
     public const ROLE_SOURCE_ADMIN_BULK = 'admin_bulk';
     public const ROLE_SOURCE_ROLE_RENAMED = 'role_renamed';
     public const ROLE_SOURCE_ROLE_DELETED = 'role_deleted';
+    public const ROLE_SOURCE_SSO = 'sso';
     
     private Database $db;
     private string $prefix;
@@ -337,8 +339,10 @@ class UserService {
      * Meldet einen tatsächlich geänderten Konto-Rollenwechsel über den Hook `user_role_changed($userId, $from, $to, $source)`.
      *
      * Keine Meldung bei unveränderter Rolle (Groß-/Kleinschreibung zählt nicht) oder ungültiger Konto-ID. Die Rolle ist
-     * zu diesem Zeitpunkt bereits geschrieben: Wirft ein Verbraucher, wird das protokolliert und die Änderung gilt weiter
-     * als gelungen (kein falscher Fehler in der Oberfläche).
+     * zu diesem Zeitpunkt bereits geschrieben: Jeder Verbraucher läuft einzeln abgesichert (`Hooks::doActionIsolated()`,
+     * seit 4.3.4). Wirft einer, wird das auf `user.service` protokolliert, spätere Verbraucher laufen trotzdem, und die
+     * Änderung gilt weiter als gelungen (kein falscher Fehler in der Oberfläche, keine abgebrochene SSO-Anmeldung). Die
+     * Methode wirft nie, auch dann nicht, wenn der Logger selbst wirft.
      *
      * @param string $source eine der Konstanten `ROLE_SOURCE_*`
      * @return bool true, wenn der Hook ausgelöst wurde
@@ -348,15 +352,14 @@ class UserService {
             return false;
         }
 
-        try {
-            \CMS\Hooks::doAction('user_role_changed', $userId, $fromRole, $toRole, $source);
-        } catch (\Throwable $e) {
+        // 4.3.4 (42X-09): jeder Verbraucher einzeln abgesichert; ein früher werfender hält spätere nicht auf.
+        \CMS\Hooks::doActionIsolated('user_role_changed', static function (\Throwable $e) use ($userId, $source): void {
             Logger::instance()->withChannel('user.service')->warning('Ein Verbraucher von user_role_changed ist fehlgeschlagen.', [
                 'user_id' => $userId,
                 'source' => $source,
                 'exception' => $e,
             ]);
-        }
+        }, $userId, $fromRole, $toRole, $source);
 
         return true;
     }

@@ -410,4 +410,18 @@ T::run('Blockauswahl des Editors', static function (): void {
     T::check(str_contains($source, "block: 'incidents'"), 'Vorfallsanzeige steht in der Blockauswahl');
 });
 
+T::run('Embed-Bildunterschrift: Enter legt einen Absatz an (Audit 4.2 AP-16.3 INFO-6)', static function (): void {
+    // Verhalten im Browser: TESTS/editorjs-blocks/browser/run.js, Abschnitt „Embed-Bildunterschrift: Enter“ (braucht Chromium).
+    $source = (string) file_get_contents(ABSPATH . 'assets/js/editor-init.js');
+    $start = strpos($source, 'function createEmbedCaptionEnterHandler(');
+    T::check($start !== false, 'editor-init.js hat einen eigenen Enter-Handler für die Bildunterschrift von Embeds');
+    $body = $start === false ? '' : substr($source, $start, (int) strpos($source, "\n    }\n", $start) - $start);
+    T::check(str_contains($body, "closest('.embed-tool__caption')"), 'greift nur in der Bildunterschrift eines Embeds');
+    T::check(str_contains($body, 'event.shiftKey') && str_contains($body, 'event.isComposing'), 'Shift+Enter und IME-Komposition bleiben beim Editor');
+    T::check(str_contains($body, 'event.preventDefault()') && str_contains($body, 'event.stopPropagation()'), 'Editor.js-Handler (split) wird nicht erreicht');
+    T::check(str_contains($body, 'editor.blocks.insert(undefined, {}, undefined, index + 1, true)'), 'neuer Standardblock direkt hinter dem Embed');
+    T::check(preg_match("/holder\\.addEventListener\\('keydown', embedCaptionEnterHandler, true\\)/", $source) === 1, 'in der Capture-Phase am Holder gebunden');
+    T::check(preg_match("/holder\\.removeEventListener\\('keydown', embedCaptionEnterHandler, true\\)/", $source) === 1, 'destroy() löst den Handler wieder');
+});
+
 T::finish();

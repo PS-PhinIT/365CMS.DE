@@ -60,7 +60,7 @@ Bestätigen und Abmelden passieren bewusst erst per POST: Mailfilter wie Microso
 
 ### Import und Export
 
-- **Import:** CSV-Datei oder eingefügter Text, je Zeile `E-Mail;Vorname;Nachname;Thema` (Kopfzeile erlaubt, Trennzeichen `;` oder `,`, max. 5 MB). Vorhandene Adressen bleiben unverändert. Status wahlweise „Unbestätigt. Bestätigungsmail senden“ oder „Aktiv (Einwilligung liegt vor)“; das Vorliegen der Einwilligung muss bestätigt werden.
+- **Import:** CSV-Datei oder eingefügter Text, je Zeile `E-Mail;Vorname;Nachname;Thema` (Kopfzeile erlaubt, Trennzeichen `;` oder `,`, max. 5 MB und höchstens 20.000 Zeilen ohne Kopfzeile). Zeichensatz UTF-8 (mit oder ohne BOM), UTF-16 mit BOM oder Windows-1252 (Excel „CSV (Trennzeichen-getrennt)“); Umlaute in Namen bleiben erhalten. Eine Excel-Zeile `sep=;` am Anfang wird übersprungen. Größere Dateien werden mit Meldung abgewiesen und müssen aufgeteilt werden (bis 4.3.3 wurden sie ohne Hinweis gekürzt). Vorhandene Adressen bleiben unverändert; ein erneuter Import derselben Datei legt nichts doppelt an. Status wahlweise „Unbestätigt. Bestätigungsmail senden“ oder „Aktiv (Einwilligung liegt vor)“; das Vorliegen der Einwilligung muss bestätigt werden.
 - **Export:** CSV mit E-Mail, Name, Status, Thema, Sprache, Quelle, den Zeitpunkten von Anmeldung, Einwilligung, Bestätigung und Abmeldung sowie der Spalte `user_id` (verknüpftes Benutzerkonto, leer ohne Konto).
 
 ### Datenschutz

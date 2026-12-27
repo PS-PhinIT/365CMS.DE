@@ -156,4 +156,15 @@ T::run('Embed-Vorlagen im Editor ohne style-Attribut', static function () use ($
     T::check(str_contains($css, '.cms-embed-frame--full-width {') && str_contains($css, '.cms-embed-frame--centered {'), 'Ersatzklassen in admin.css');
 });
 
+T::run('Fremd-HTML im Editor wird inert geparst (Audit 4.2 AP-15, CodeQL js/xss)', static function () use ($repository): void {
+    // Verhalten im Browser: TESTS/editorjs-blocks/browser/run.js, Abschnitt „Einfügen von HTML: inert geparst“.
+    $source = (string) file_get_contents($repository . '/CMS/assets/js/editor-init.js');
+    T::check(str_contains($source, "inertHtmlDocument = document.implementation.createHTMLDocument('');"), 'eigenes HTML-Dokument ohne Browsing-Kontext');
+    foreach (['stripTags' => 'element', 'htmlToBlocks' => 'root'] as $function => $variable) {
+        $start = strpos($source, 'function ' . $function . '(value) {');
+        $body = $start === false ? '' : substr($source, $start, 400);
+        T::check($body !== '' && str_contains($body, 'var ' . $variable . ' = createInertContainer();') && !str_contains($body, "document.createElement('div')"), $function . '() parst nicht mehr in einem <div> der Seite');
+    }
+});
+
 T::finish();

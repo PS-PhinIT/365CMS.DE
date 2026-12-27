@@ -43,6 +43,10 @@ Vor jedem Speichern oder Veröffentlichen eines Rechtstexts steht der Haken **�
 
 Mit Haken schreibt das Modul je Bereich `legal_<typ>_reviewed_at` (Zeitpunkt) und `legal_<typ>_reviewed_by` (Benutzername) sowie einen Audit-Eintrag `legal.texts.reviewed` mit Benutzer, Bereichen, Vorgang und Zeitpunkt. Die Karte jedes Bereichs zeigt „geprüft am … von …“ oder „Noch nicht als geprüft bestätigt“.
 
+### Bedienung per Tastatur und Bildschirmleser
+
+Die fünf Bereiche des Rechtsprofils (Unternehmensprofil, Adresse & Kontakt, Register & Pflichtangaben, Datenschutz-Setup, Website-Funktionen) sind seit 4.3.4 Reiter nach WAI-ARIA (`role="tab"` mit `aria-selected` und `aria-controls`, Bereiche als `tabpanel`). Nur der aktive Reiter liegt in der Tab-Reihenfolge; Pfeil links/rechts wechselt den Reiter, Pos1 und Ende springen zum ersten bzw. letzten. Bei 320 px Fensterbreite bricht der Button „Alle Standardwerte speichern & Dokumente aktualisieren“ um, und lange Wörter in Editor-Blöcken (etwa die Überschrift „Erklärung zur Barrierefreiheit“) brechen um, statt die Seite seitlich scrollen zu lassen.
+
 ### Vorlagen ohne Prüf- und Herkunftshinweis
 
 Die Vorlagen enthalten keinen Hinweis auf ihre Herkunft, das Vorlagenprofil oder eine ausstehende Prüfung. Die Prüfung bestätigt der Betreiber mit dem Haken, nicht der veröffentlichte Text. Der Hinweis des Vorlagenprofils (`jurisdiction_note`) erscheint nur im Admin unter den Standardwerten.

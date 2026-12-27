@@ -953,10 +953,30 @@ class MediaService {
             'jpg', 'jpeg' => imagejpeg($image, $targetPath, $quality),
             'png' => imagepng($image, $targetPath, max(0, min(9, (int) round((100 - $quality) / 10)))),
             'gif' => imagegif($image, $targetPath),
-            'webp' => function_exists('imagewebp') ? imagewebp($image, $targetPath, $quality) : false,
+            'webp' => $this->writeGdWebp($image, $targetPath, $quality),
             'bmp' => function_exists('imagebmp') ? imagebmp($image, $targetPath) : false,
             default => false,
         };
+    }
+
+    /**
+     * TMP-AP06-4: `imagewebp()` meldet über 16383 px Kantenlänge Erfolg und schreibt 0 Byte. Nur eine nicht leere Datei gilt als
+     * geschrieben; eine leere wird entfernt, damit der Aufrufer die Sicherung zurückspielt.
+     */
+    private function writeGdWebp(\GdImage $image, string $path, int $quality): bool
+    {
+        if (!function_exists('imagewebp') || !ImageProcessor::fitsWebp(imagesx($image), imagesy($image))) {
+            return false;
+        }
+        $written = imagewebp($image, $path, $quality);
+        clearstatcache(true, $path);
+        if (!$written || !is_file($path) || (int) filesize($path) <= 0) {
+            @unlink($path);
+
+            return false;
+        }
+
+        return true;
     }
 
     private function restoreManagedReplacementBackup(?string $backupPath, string $targetAbsolutePath): void
@@ -1104,7 +1124,7 @@ class MediaService {
             'jpg', 'jpeg' => imagejpeg($image, $path, $quality),
             'png' => imagepng($image, $path, max(0, min(9, (int)round((100 - $quality) / 10)))),
             'gif' => imagegif($image, $path),
-            'webp' => function_exists('imagewebp') ? imagewebp($image, $path, $quality) : false,
+            'webp' => $this->writeGdWebp($image, $path, $quality),
             'bmp' => function_exists('imagebmp') ? imagebmp($image, $path) : false,
             default => false,
         };
@@ -1322,8 +1342,12 @@ class MediaService {
         clearstatcache(true, $absolutePath);
         $sourceSize = (int) (filesize($absolutePath) ?: 0);
 
+        clearstatcache(true, $webpPath);
+        if (is_file($webpPath) && (int) (filesize($webpPath) ?: 0) === 0) {
+            // TMP-AP06-4: leere Begleitdatei aus älteren Versionen entfernen, sonst gilt sie als vorhanden.
+            @unlink($webpPath);
+        }
         if (is_file($webpPath)) {
-            clearstatcache(true, $webpPath);
             $webpTime = (int) (filemtime($webpPath) ?: 0);
             $sourceTime = (int) (filemtime($absolutePath) ?: 0);
             if ($webpTime >= $sourceTime) {

@@ -1242,6 +1242,10 @@ class BackupService
                         throw $this->rollbackFailedDatabaseRestore($rollbackName, $e);
                     }
                     $restoredDatabase = true;
+                    // 4.3.4 (NEW-07-2): Die eingespielten Daten können Geheimnisse mit einem früheren Schlüssel enthalten (Sicherung
+                    // von vor einem Schlüsselwechsel). Das Flag des aktuellen Schlüsselrings vergessen, damit der nächste Request
+                    // Einstellungen, TOTP und Webhook-Geheimnisse wieder auf den aktuellen Schlüssel bringt.
+                    $this->db->forgetSchemaOnce('stored_secrets');
                     if ($maintenanceBefore) {
                         $this->storeMaintenanceMode(true);
                     }

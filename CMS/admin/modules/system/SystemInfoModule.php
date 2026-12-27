@@ -303,36 +303,45 @@ class SystemInfoModule
 
     public function optimizeDatabase(): array
     {
+        // NEW-UM-01 (4.3.4): OPTIMIZE TABLE (InnoDB: Neuaufbau) nicht neben Datenbank-Update oder Wiederherstellung.
+        $lock = $this->acquireSchemaLock('admin:optimize-tables');
+        if (!$lock instanceof JobLock) {
+            return $lock;
+        }
         try {
-            $results = $this->service->optimizeTables();
-            $success = 0;
-            $failed = 0;
-            foreach ($results as $result) {
-                if (!empty($result['success'])) {
-                    $success++;
-                } else {
-                    $failed++;
+            try {
+                $results = $this->service->optimizeTables();
+                $success = 0;
+                $failed = 0;
+                foreach ($results as $result) {
+                    if (!empty($result['success'])) {
+                        $success++;
+                    } else {
+                        $failed++;
+                    }
                 }
+
+                AuditLogger::instance()->log(
+                    AuditLogger::CAT_SYSTEM,
+                    'system.database.optimize',
+                    'Datenbankoptimierung aus Diagnosebereich gestartet',
+                    'database',
+                    null,
+                    ['success' => $success, 'failed' => $failed],
+                    'warning'
+                );
+
+                return ['success' => true, 'message' => $success . ' Tabelle(n) optimiert' . ($failed > 0 ? ', ' . $failed . ' fehlgeschlagen' : '') . '.'];
+            } catch (\Throwable $e) {
+                return $this->buildActionFailureResponse(
+                    'system.database.optimize_failed',
+                    'Die Datenbankoptimierung konnte nicht abgeschlossen werden.',
+                    $e,
+                    'database'
+                );
             }
-
-            AuditLogger::instance()->log(
-                AuditLogger::CAT_SYSTEM,
-                'system.database.optimize',
-                'Datenbankoptimierung aus Diagnosebereich gestartet',
-                'database',
-                null,
-                ['success' => $success, 'failed' => $failed],
-                'warning'
-            );
-
-            return ['success' => true, 'message' => $success . ' Tabelle(n) optimiert' . ($failed > 0 ? ', ' . $failed . ' fehlgeschlagen' : '') . '.'];
-        } catch (\Throwable $e) {
-            return $this->buildActionFailureResponse(
-                'system.database.optimize_failed',
-                'Die Datenbankoptimierung konnte nicht abgeschlossen werden.',
-                $e,
-                'database'
-            );
+        } finally {
+            $lock->release();
         }
     }
 
@@ -677,23 +686,12 @@ class SystemInfoModule
      */
     private function acquireSchemaLock(string $source): JobLock|array
     {
-        try {
-            $lock = JobLock::acquire(MigrationManager::LOCK_NAME, MigrationManager::LOCK_TTL_SECONDS, $source);
-        } catch (JobLockException $e) {
-            $this->logModuleFailure('system.schema.lock_unavailable', $e, 'database');
-
-            return [
-                'success' => false,
-                'error' => 'Die Sperrdatei für Schemaänderungen konnte nicht angelegt werden. ' . $e->advice(),
-                'error_code' => 'lock_unavailable',
-            ];
-        }
-
-        return $lock ?? [
-            'success' => false,
-            'error' => JobLock::busyMessage(MigrationManager::LOCK_NAME, 'Ein Datenbank-Update oder eine Tabellenreparatur'),
-            'error_code' => 'lock_active',
-        ];
+        // 4.3.4: gemeinsamer Helfer mit Performance-Modul und Diensten (MigrationManager::acquireSchemaLockForAction()).
+        return MigrationManager::acquireSchemaLockForAction(
+            $source,
+            'Ein Datenbank-Update oder eine Tabellenreparatur',
+            fn (JobLockException $e) => $this->logModuleFailure('system.schema.lock_unavailable', $e, 'database')
+        );
     }
 
     /** @return array<string, mixed> */

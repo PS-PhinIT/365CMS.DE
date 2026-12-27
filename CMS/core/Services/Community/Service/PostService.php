@@ -41,6 +41,7 @@ namespace CMS\Services\Community\Service;
 use CMS\Database;
 use CMS\Logger;
 use CMS\Services\Community\Repository\ForumRepository;
+use CMS\Services\Community\Repository\ModerationLogRepository;
 use CMS\Services\Community\Repository\PostRepository;
 use CMS\Services\Community\Repository\ReadStateRepository;
 use CMS\Services\Community\Repository\TopicRepository;
@@ -83,6 +84,7 @@ final class PostService
     private PostRepository $posts;
     private ReadStateRepository $readStates;
     private UserStatsRepository $stats;
+    private ModerationLogRepository $log;
     private CounterBook $book;
     private QuoteService $quotes;
     private WriteGate $gate;
@@ -118,6 +120,7 @@ final class PostService
         $this->posts = new PostRepository($this->db);
         $this->readStates = new ReadStateRepository($this->db);
         $this->stats = new UserStatsRepository($this->db);
+        $this->log = new ModerationLogRepository($this->db);
         $this->book = new CounterBook($this->db);
         $this->quotes = new QuoteService($this->db, $this->settings, $this->clock, $this->can);
         $this->gate = new WriteGate($guard);
@@ -657,9 +660,14 @@ final class PostService
      * des Themas, Beitragszähler von Forum und Autor; „letzter Beitrag“ von Thema und Forum werden neu bestimmt, falls sie
      * betroffen waren.
      *
+     * Löscht jemand anderes als der Autor (Moderation, auch über die Sammelaktion), schreibt die Löschung in derselben Transaktion
+     * einen Eintrag `post.delete` ins Moderationsprotokoll (`$reason` normalisiert wie `normalizeReason()`, Details `from` und
+     * `solution_cleared`); scheitert das Schreiben, bleibt der Beitrag unverändert (`db_error`). Eigene Löschungen bleiben ohne
+     * Protokoll (seit 4.3.4, Audit 4.2 AP-11.11; vorher fehlte der Eintrag und der Grund ging verloren).
+     *
      * @return array<string, mixed> bei Erfolg `post_id`, `topic_id`, `forum_id`, `previous_status`, `mode`
      */
-    public function delete(int $userId, int $postId): array
+    public function delete(int $userId, int $postId, ?string $reason = null): array
     {
         if ($postId < 1) {
             return self::failure('invalid_input');
@@ -673,6 +681,7 @@ final class PostService
             return self::failure('invalid_input');
         }
         $now = gmdate('Y-m-d H:i:s', $nowTs);
+        $reason = self::normalizeReason($reason);
 
         try {
             $result = null;
@@ -689,7 +698,7 @@ final class PostService
                     $this->stats->ensure((int) $post['user_id'], $now);
                 }
                 $result = Transaction::run($this->db, fn (): ?array => $this->deleteLocked(
-                    $userId, $postId, (int) $post['topic_id'], (int) $post['forum_id'], $nowTs, $now
+                    $userId, $postId, (int) $post['topic_id'], (int) $post['forum_id'], $nowTs, $now, $reason
                 ));
             }
         } catch (\PDOException | \RuntimeException $e) {
@@ -708,7 +717,7 @@ final class PostService
     /**
      * @return array<string, mixed>|null null: Beitrag oder Thema wechselte Thema/Forum, der Aufrufer beginnt von vorn
      */
-    private function deleteLocked(int $userId, int $postId, int $topicId, int $forumId, int $nowTs, string $now): ?array
+    private function deleteLocked(int $userId, int $postId, int $topicId, int $forumId, int $nowTs, string $now, ?string $reason = null): ?array
     {
         // Sperrreihenfolge: Forum → Thema → Beitrag → Mitglied (der Autor, dessen Zähler sinkt), alles vor der ersten nicht sperrenden Leseanweisung.
         $forum = $this->forums->lockForUpdate($forumId);
@@ -744,15 +753,28 @@ final class PostService
             return $done + ['already_deleted' => true];
         }
 
-        $this->posts->update($postId, ['status' => 'deleted', 'status_reason' => $authorId === $userId ? 'author' : 'moderator', 'updated_at' => $now]);
-        if ($previous !== 'published') {
-            return $done;
+        $byModeration = $authorId !== $userId;
+        $this->posts->update($postId, ['status' => 'deleted', 'status_reason' => $byModeration ? 'moderator' : 'author', 'updated_at' => $now]);
+        $cleared = false;
+        if ($previous === 'published') {
+            // Zähler wie beim Ausblenden über CounterBook (seit 4.3.0, W4.6): Thema `reply_count − 1` und `last_*`, Forum und Autor nur bei
+            // zählendem Thema. Bis 4.2 blieb dabei eine gelöschte Lösung als Lösung stehen und `has_attachments` gesetzt, obwohl der
+            // gelöschte Beitrag den einzigen Anhang trug.
+            $cleared = $this->book->postUnpublished($forum, $topic, ['status' => 'deleted'] + $post, $now);
         }
-
-        // Zähler wie beim Ausblenden über CounterBook (seit 4.3.0, W4.6): Thema `reply_count − 1` und `last_*`, Forum und Autor nur bei
-        // zählendem Thema. Bis 4.2 blieb dabei eine gelöschte Lösung als Lösung stehen und `has_attachments` gesetzt, obwohl der
-        // gelöschte Beitrag den einzigen Anhang trug.
-        $this->book->postUnpublished($forum, $topic, ['status' => 'deleted'] + $post, $now);
+        if ($byModeration) {
+            // Löschen durch die Moderation steht im Protokoll (seit 4.3.4, Audit 4.2 AP-11.11), in derselben Transaktion wie die Wirkung.
+            $this->log->add([
+                'actor_id' => $userId,
+                'action' => 'post.delete',
+                'target_type' => 'post',
+                'target_id' => $postId,
+                'forum_id' => $forumId,
+                'reason' => $reason,
+                'details' => ['from' => $previous, 'solution_cleared' => $cleared],
+                'created_at' => $now,
+            ]);
+        }
 
         return $done;
     }

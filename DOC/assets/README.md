@@ -218,7 +218,8 @@ Wichtig im aktuellen Stand:
 ## Interne Bild-Assets <!-- UPDATED: 2026-09-06 -->
 
 Der produktive Bildbestand liegt unter `CMS/assets/images/` und umfasst aktuell
-13 PNG-Dateien für Dashboard-Icons, Logos, Schriftzüge und Markenzeichen.
+6 PNG-Dateien für Dashboard-Icons, Logos und Markenzeichen sowie
+`plugin-not-found.svg`.
 
 Die vollständige Dateiliste mit Abmessungen und Verwendungszweck steht in
 [`assets/images/README.md`](images/README.md). Die übergeordnete Runtime-Struktur
@@ -252,6 +253,7 @@ Zusätzliche Hinweise:
 - `js/tabler-bootstrap-bridge.js` stellt `window.bootstrap` für Tabler ab 1.4 (`window.tabler`, in 1.6 weiterhin `window.tabler.bootstrap`) bereit
 - seit `3.3.42` sind Tabler Icons produktiv lokal unter `CMS/assets/tabler-icons/` eingebunden; der Admin-Header lädt keine externen jsDelivr-/Tabler-Icon-Webfonts mehr
 - `DOC/FILELIST.md` bleibt die lesbare Strukturreferenz für die aktuelle Runtime-Oberfläche
+- seit `4.3.4` liefert 365CMS keine Upstream-Dateien mehr mit, die zur Laufzeit niemand lädt: Upstream-`README.md`/`CHANGELOG.md` in `ai-platform`, `mailer`, `mime`, `translation` und `melbahja-seo`, die nur als Herkunftsangabe dienenden `composer.json` in `bacon-qr-code`, `dasprid-enum`, `doctrine-lexer`, `melbahja-seo`, `polyfill-ctype`, `polyfill-intl-idn`, `polyfill-intl-normalizer`, `polyfill-mbstring`, `psr/{Log,Clock,SimpleCache,EventDispatcher}` und `symfony-contracts` (samt Unterpaketen), das Entwickler-Skript `translation/Resources/bin/`, die Upstream-Testdatei unter `ai-platform/src/Result/Stream/Delta/Tests/`, die alternativen HTMLPurifier-Einstiegspunkte (`HTMLPurifier.{kses,func,includes,safe-includes,path,composer}.php`, geladen wird nur `HTMLPurifier.auto.php`) und die Vorlage `HTMLPurifier/DefinitionCache/Decorator/Template.php.in`. Die `LICENSE`-Dateien bleiben erhalten; die genauen Stände stehen in `.github/deps/composer.lock`. Beim nächsten Bundle-Update diese Dateien nicht wieder einspielen. Die `composer.json` der Pakete, die `Bootstrap` und `VendorRegistry` zur Versionsanzeige lesen, bleiben dagegen Pflicht.
 
 ---
 
@@ -309,6 +311,6 @@ Abgleich mit `CMS/assets/`, `CMS/assets/autoload.php` und `CMS/core/VendorRegist
 | `Carbon` | 3.15.2 | `time_ago()` in `includes/functions/redirects-auth.php` |
 | `suneditor` | 3.4.3 | `EditorService` (Member-Profil), nur bei `setting_editor_type = suneditor` |
 | `dompdf` | 3.1.6 | `CMS/vendor/dompdf/`, `PdfService` (z. B. PDF-Export im Router) |
-| `images/` | 13 PNG + `plugin-not-found.svg` | Logos, Dashboard-Icons, Member-Platzhalter |
+| `images/` | 6 PNG + `plugin-not-found.svg` | Logos, Dashboard-Icons, Member-Platzhalter |
 
 Nicht (mehr) im Repository: `cookieconsent`, `filepond`, `elfinder`, `gridjs`, `simplepie`, `msgraph` unter `CMS/assets/` sowie der Staging-Ordner `ASSETS/` im Repository-Root. Upstream-Updates werden seit 2026-10-04 als ZIP-Archive unter `CMS_ASSETS/` im Repository-Root abgelegt (nicht deployt). Die Unterordner-READMEs dieser Pakete wurden in `3.4.19` aus `DOC/assets/` entfernt.

@@ -50,7 +50,7 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 | Area / Bereich | Files / Dateien |
 |---|---:|
 | `CMS/admin/` | 421 |
-| `CMS/assets/` | 3136 (mostly bundled libraries) |
+| `CMS/assets/` | 3091 (mostly bundled libraries) |
 | `CMS/core/` | 559 |
 | `CMS/themes/` | 37 |
 | `CMS/member/` | 18 |
@@ -62,7 +62,7 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 | `CMS/views/` | 31 |
 | `CMS/vendor/` | 326 (`dompdf`) |
 | `CMS/licenses/` | 17 |
-| `CMS/assets/css/` | 40 stylesheets |
+| `CMS/assets/css/` | 38 stylesheets |
 | `CMS/assets/js/` | 64 scripts + 29 ES modules (`admin-shell/`, `captcha/`, `community/`, `editor-blocks/`, `member/`, `post-editor/`) |
 
 ---
@@ -101,6 +101,7 @@ Verified files in `CMS/`:
 
 - `.htaccess`
 - `cli.php` (4.3.0: console, CLI only / Konsole, nur Kommandozeile)
+- `update-recover.php` (4.3.4: recovery after an aborted core swap, CLI only / Wiederherstellung nach abgebrochenem Core-Tausch, nur Kommandozeile)
 - `config.php`
 - `cron.php`
 - `index.php`
@@ -187,7 +188,7 @@ Service subfolders: `AdminMenu/`, `AI/`, `Alerts/`, `Backup/`, `Community/`, `Co
 Identität, Medien, Redaktion, Betrieb / Identity, media, editorial, operations:
 
 - `Services/Community/` (community module / Community-Modul, 4.2.0): `Support/` (settings, capabilities, URLs, rendering, cursor, transaction and read-scope helpers; 4.3.3: recount hint / Hinweis zur Neuberechnung), `Repository/` (categories, forums, topics, posts, read states, members, bans, reports, subscriptions, reactions, attachments, drafts, trash and search; 4.3.0: `RecountRepository` for `community:recount`), `Service/` (access, writing, moderation, sanctions, notifications, reactions, ranks, uploads, drafts, profiles, search and media extraction; 4.3.0: `CounterRecount` recomputes counters / Zähler neu berechnen), and `Http/` (`PublicController`, `ComposeController`, `AttachmentController`, `ApiController`). Root integration files include `CommunityContentProvider`, `CommunityLegal`, `CommunityMemberSection`, `CommunityPrivacy` and `CommunityRetention`. Betrieb und Architektur: [admin/community/README.md](admin/community/README.md), [member/COMMUNITY.md](member/COMMUNITY.md).
-- `Services/Security/`, `PasswordPolicyService.php` (password policy, history, maximum age / Passwort-Richtlinie, Historie, Höchstalter), `LoginLockoutService.php` (lift one account's login lockout, 4.3.0 / Anmeldesperre eines Kontos aufheben), `MfaEnforcementService.php` (role-based MFA enforcement / rollenbasierter MFA-Zwang; gate: `Router::enforceAccountGates()`), `UpdateSignatureVerifier.php`, `UpdateTrustAnchors.php` (signed core update packages, trust anchors / signierte Core-Update-Pakete, Vertrauensanker, 4.2.9)
+- `Services/Security/`, `PasswordPolicyService.php` (password policy, history, maximum age / Passwort-Richtlinie, Historie, Höchstalter), `LoginLockoutService.php` (lift one account's login lockout, 4.3.0 / Anmeldesperre eines Kontos aufheben), `MfaEnforcementService.php` (role-based MFA enforcement / rollenbasierter MFA-Zwang; gate: `Router::enforceAccountGates()`), `UpdateSignatureVerifier.php`, `UpdateTrustAnchors.php` (signed core update packages, trust anchors / signierte Core-Update-Pakete, Vertrauensanker, 4.2.9), `StoredSecretKeyReport.php` (key IDs of stored secrets for the security audit / Schlüssel-IDs gespeicherter Geheimnisse für das Sicherheits-Audit, 4.3.4)
 - `Services/Media/` additions, `AvifDerivativeService.php`, `AvifRegenerationService.php` (AVIF), `ImageOrientation.php` (EXIF orientation for GD output / EXIF-Ausrichtung für GD-Ausgaben), `ImagePixelLimit.php` (pixel limit before decoding / Pixelgrenze vor dem Dekodieren), `ImageMetadataStripper.php` (`strip_exif` without re-encoding / ohne Neukodierung), `MediaUsageIndex.php`, `MediaUsageRebuildService.php`, `MediaUsageStoreInterface.php`, `DatabaseMediaUsageStore.php`, `MediaPathNormalizer.php`, `MediaReferenceExtractor.php` (interface), `MediaReferenceTitles.php` (optional interface: titles of many items in one query / Titel vieler Inhalte in einer Abfrage) and `Usage/` (`ContentTableReferenceExtractor`, `DownloadReferenceExtractor`, `FormReferenceExtractor`, `HubSiteReferenceExtractor`, `ThemeReferenceExtractor`)
 - `Services/Content/`, `ContentStatus.php` (status values incl. `pending`), `ContentWorkflow.php` (four-eyes review, preview links / Vier-Augen-Prinzip, Vorschau-Links), `ContentExpiryService.php` (expiry and review reminders / Ablauf und Wiedervorlage)
 - `Services/ReusableBlocks/`, `ReusableBlock.php`, `ReusableBlockService.php`, `ReusableBlockMediaExtractor.php` (EditorJS block templates / EditorJS Block Vorlagen)
@@ -357,7 +358,6 @@ Subfolders / Unterordner: `admin/` (customizer: `customizer.php`, `customizer/co
 - `admin-post-editor.css`
 - `admin-shell.css`
 - `admin-sidebar-editor.css`
-- `admin-sidebar.css`
 - `admin-site-tables.css`
 - `admin-tabler.css`
 - `admin.css`
@@ -374,7 +374,6 @@ Subfolders / Unterordner: `admin/` (customizer: `customizer.php`, `customizer/co
 - `incidents.css`
 - `knowledgebase-public.css`
 - `knowledgebase-tooltip.css`
-- `main.css`
 - `member-dashboard.css`
 - `member-newsletter.css`
 - `newsletter-public.css`

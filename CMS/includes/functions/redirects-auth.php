@@ -181,9 +181,13 @@ function get_current_user_id(): int {
 }
 
 /**
- * Time ago helper — human-readable relative timestamps
+ * Relative Zeitangabe („vor 5 Minuten“ / „5 minutes ago“).
+ *
+ * `$locale` (seit 4.3.4, Audit 4.2 AP-14.5): Sprache der Ausgabe, z. B. die Request-Sprache im Theme
+ * (`meridian_current_request_locale()`); `null` bleibt Deutsch wie bis 4.3.3. Mit Carbon formatiert Carbon in dieser
+ * Sprache, sonst gibt es feste Texte für Deutsch und Englisch (jede Sprache außer `en…` ergibt Deutsch).
  */
-function time_ago(string|int $datetime): string {
+function time_ago(string|int $datetime, ?string $locale = null): string {
     if (is_string($datetime)) {
         $timestamp = strtotime($datetime);
     } else {
@@ -194,47 +198,55 @@ function time_ago(string|int $datetime): string {
         return '-';
     }
 
+    $locale = strtolower(str_replace('-', '_', trim((string) ($locale ?? 'de'))));
+    if (preg_match('/^[a-z]{2}(?:_[a-z]{2})?$/', $locale) !== 1) {
+        $locale = 'de';
+    }
+    $english = str_starts_with($locale, 'en');
+
     if (class_exists('Carbon\\Carbon')) {
         try {
-            return \Carbon\Carbon::createFromTimestamp($timestamp)->locale('de')->diffForHumans();
+            return \Carbon\Carbon::createFromTimestamp($timestamp)->locale($english ? 'en' : 'de')->diffForHumans();
         } catch (\Throwable) {
         }
     }
 
     $diff = time() - $timestamp;
+    $unit = static function (int $count, string $de, string $dePlural, string $en) use ($english): string {
+        if ($english) {
+            return $count . ' ' . $en . ($count > 1 ? 's' : '') . ' ago';
+        }
+
+        return 'vor ' . $count . ' ' . ($count > 1 ? $dePlural : $de);
+    };
 
     if ($diff < 0) {
-        return 'In der Zukunft';
+        return $english ? 'In the future' : 'In der Zukunft';
     }
     if ($diff < 60) {
-        return 'Gerade eben';
+        return $english ? 'Just now' : 'Gerade eben';
     }
     if ($diff < 3600) {
-        $mins = (int) floor($diff / 60);
-        return 'vor ' . $mins . ' Minute' . ($mins > 1 ? 'n' : '');
+        return $unit((int) floor($diff / 60), 'Minute', 'Minuten', 'minute');
     }
     if ($diff < 86400) {
-        $hours = (int) floor($diff / 3600);
-        return 'vor ' . $hours . ' Stunde' . ($hours > 1 ? 'n' : '');
+        return $unit((int) floor($diff / 3600), 'Stunde', 'Stunden', 'hour');
     }
     if ($diff < 604800) {
         $days = (int) floor($diff / 86400);
         if ($days === 1) {
-            return 'Gestern';
+            return $english ? 'Yesterday' : 'Gestern';
         }
-        return 'vor ' . $days . ' Tagen';
+        return $unit($days, 'Tag', 'Tagen', 'day');
     }
     if ($diff < 2592000) {
-        $weeks = (int) floor($diff / 604800);
-        return 'vor ' . $weeks . ' Woche' . ($weeks > 1 ? 'n' : '');
+        return $unit((int) floor($diff / 604800), 'Woche', 'Wochen', 'week');
     }
     if ($diff < 31536000) {
-        $months = (int) floor($diff / 2592000);
-        return 'vor ' . $months . ' Monat' . ($months > 1 ? 'en' : '');
+        return $unit((int) floor($diff / 2592000), 'Monat', 'Monaten', 'month');
     }
 
-    $years = (int) floor($diff / 31536000);
-    return 'vor ' . $years . ' Jahr' . ($years > 1 ? 'en' : '');
+    return $unit((int) floor($diff / 31536000), 'Jahr', 'Jahren', 'year');
 }
 
 /**

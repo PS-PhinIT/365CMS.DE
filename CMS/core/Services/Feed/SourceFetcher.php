@@ -124,13 +124,16 @@ final class SourceFetcher
         if ($timestamp === null && !empty($item['date'])) {
             $timestamp = strtotime((string) $item['date']) ?: null;
         }
+        $itemTimestamp = $timestamp;
         if ($timestamp === null || $timestamp > $now) {
             $timestamp = $now;
         }
 
         $guid = trim((string) ($item['guid'] ?? ''));
         if ($guid === '') {
-            $guid = $link !== '' ? $link : hash('sha256', $title . '|' . $timestamp);
+            // Audit 4.2 AP-20.3-c (4.3.4): Ohne guid und Link nicht über den Abrufzeitpunkt hashen, sonst entsteht derselbe
+            // Eintrag bei jedem Abruf neu. Mit Datum zählt das Datum des Eintrags, ohne Datum der Text.
+            $guid = $link !== '' ? $link : hash('sha256', $title . '|' . ($itemTimestamp !== null ? (string) $itemTimestamp : $descriptionSource));
         }
 
         $image = (string) ($item['thumbnail'] ?? '');

@@ -316,8 +316,16 @@ final class ImageService
             return null;
         }
 
-        $success = imagewebp($image, $webpPath, $quality);
+        $success = Media\ImageProcessor::fitsWebp(imagesx($image), imagesy($image)) && imagewebp($image, $webpPath, $quality);
         unset($image);
+        clearstatcache(true, $webpPath);
+        if (!$success || !is_file($webpPath) || (int) filesize($webpPath) <= 0) {
+            // TMP-AP06-4: GD meldet auch bei zu großen Maßen Erfolg und hinterlässt 0 Byte.
+            if (is_file($webpPath) && (int) filesize($webpPath) <= 0) {
+                @unlink($webpPath);
+            }
+            $success = false;
+        }
 
         if ($success && $deleteOriginal && $webpPath !== $sourcePath) {
             $this->deleteFile($sourcePath);
@@ -650,7 +658,8 @@ final class ImageService
             'jpg', 'jpeg' => imagejpeg($image, $path, $quality),
             'png'         => imagepng($image, $path, (int)round(9 - ($quality / 100 * 9))),
             'gif'         => imagegif($image, $path),
-            'webp'        => $this->webpSupport ? imagewebp($image, $path, $quality) : false,
+            // TMP-AP06-4: über 16383 px schreibt GD eine leere Datei und meldet Erfolg.
+            'webp'        => $this->webpSupport && Media\ImageProcessor::fitsWebp(imagesx($image), imagesy($image)) ? imagewebp($image, $path, $quality) : false,
             'bmp'         => function_exists('imagebmp') ? imagebmp($image, $path) : false,
             'avif'        => $this->avifSupport ? imageavif($image, $path, $quality) : false,
             default       => imagejpeg($image, $path, $quality),

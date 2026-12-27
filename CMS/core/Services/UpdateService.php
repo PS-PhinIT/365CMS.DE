@@ -50,6 +50,22 @@ class UpdateService
     private const UPDATE_MAINTENANCE_LOCK_TTL = 300;
     private const INSTALL_LOCK_BUSY_MESSAGE = 'Ein anderes Update wird bereits installiert.';
 
+    /**
+     * 4.3.4 (Audit 4.2 AP-09.3 INFO-4): Tauschjournal des Core-Tauschs. Es entsteht vor dem ersten rename(), nennt
+     * Rollback-, Staging- und Zielverzeichnis sowie den Plan (weggeschobene, kopierte und neu eingesetzte Einträge) und
+     * wird erst nach Erfolg oder vollständigem Rückfall gelöscht. Solange es liegt, antworten index.php, cron.php,
+     * orders.php, cli.php und update.php ohne Ablauf mit 503 bzw. Exit 75; `php CMS/update-recover.php` löst es auf.
+     * `cache/` steht in RUNTIME_CORE_ENTRIES und wird nie verschoben.
+     */
+    public const UPDATE_SWAP_JOURNAL = 'cache/.update-swap.json';
+    public const UPDATE_SWAP_JOURNAL_FORMAT = 1;
+    /** Arbeitsverzeichnisse des Updaters (Staging und Rollback) neben dem Ziel; nur diese räumt cleanupUpdateWorkdirs() auf. */
+    public const UPDATE_WORKDIR_PATTERN = '/^365cms_upd_(stage|backup)_[0-9a-f]{16}\z/';
+    /** Ab diesem Alter melden Vorprüfung und Sicherheits-Audit liegen gebliebene Arbeitsverzeichnisse (6 Stunden). */
+    public const UPDATE_WORKDIR_STALE_SECONDS = 21600;
+    private const WORKDIR_HTACCESS = 'Require all denied';
+    private const SWAP_JOURNAL_PENDING_MESSAGE = 'Ein früheres Core-Update wurde mitten im Tausch abgebrochen. Zuerst auf der Konsole `php CMS/update-recover.php` ausführen (Status, dann --rollback oder --forward).';
+
     private const ALLOWED_UPDATE_HOSTS = [
         '365cms.de',
         'www.365cms.de',
@@ -90,6 +106,8 @@ class UpdateService
     private string $coreUpdateUrl;
     /** Release-Prüfung 4.1.0 (PERF, blocking:1): true, sobald ein Remote-Abruf der laufenden Prüfung scheiterte. */
     private bool $remoteFetchFailed = false;
+    /** @var array{from_version: string, to_version: string, stage: string}|null Angaben für das Tauschjournal des laufenden Core-Updates */
+    private ?array $pendingSwapJournal = null;
     
     /**
      * Singleton instance
@@ -1345,6 +1363,13 @@ class UpdateService
         try {
             $lockHandle = $this->acquireInstallLock();
 
+            // 4.3.4 (INFO-4): Ein unterbrochener Core-Tausch muss erst aufgelöst werden; sonst mischte ein neuer Lauf zwei
+            // halbe Stände. Danach Reste abgebrochener Läufe unter der Sperre aufräumen (NEW-UM-02).
+            if ($type === 'core' && is_file(self::swapJournalPath())) {
+                throw new \RuntimeException(self::SWAP_JOURNAL_PENDING_MESSAGE);
+            }
+            $this->cleanupUpdateWorkdirs();
+
             // Temporäre Datei erstellen (eigene .zip-Benennung, kein tempnam-Leak)
             $tmpFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR
                 . '365cms_upd_' . bin2hex(random_bytes(8)) . '.zip';
@@ -1425,6 +1450,11 @@ class UpdateService
                     set_time_limit(300);
                 }
                 $maintenanceLockFile = $this->setMaintenanceLock();
+                $this->pendingSwapJournal = [
+                    'from_version' => defined('CMS_VERSION') ? (string) CMS_VERSION : Version::CURRENT,
+                    'to_version' => $version,
+                    'stage' => rtrim($stagingRoot, '/\\'),
+                ];
             }
 
             if ($this->canUseAtomicDirectorySwap($type, $targetDir)) {
@@ -1462,6 +1492,7 @@ class UpdateService
             $message = match (true) {
                 str_contains($e->getMessage(), 'automatische Wiederherstellung ist unvollständig') => 'Update konnte nicht vollständig zurückgerollt werden. Das Recovery-Verzeichnis wurde erhalten; bitte die CMS-Logs prüfen.',
                 $e->getMessage() === self::INSTALL_LOCK_BUSY_MESSAGE => self::INSTALL_LOCK_BUSY_MESSAGE,
+                $e->getMessage() === self::SWAP_JOURNAL_PENDING_MESSAGE => self::SWAP_JOURNAL_PENDING_MESSAGE,
                 default => 'Update konnte nicht installiert werden.',
             };
 
@@ -1482,7 +1513,9 @@ class UpdateService
                 unlink($tmpFile);
             }
 
-            if ($stagingRoot !== '' && is_dir($stagingRoot)) {
+            $this->pendingSwapJournal = null;
+            // INFO-4: Bei unvollständigem Rückfall bleibt das Journal liegen; update-recover.php braucht dann das Staging.
+            if ($stagingRoot !== '' && is_dir($stagingRoot) && !$this->swapJournalReferences($stagingRoot)) {
                 $this->removeDirectory($stagingRoot);
             }
 
@@ -2255,13 +2288,24 @@ class UpdateService
         return $normalizedTarget !== '' && $normalizedTarget !== $absoluteRoot;
     }
 
+    /**
+     * Plugin- und Theme-Tausch per rename(). NEW-UM-02 (4.3.4): Das alte Verzeichnis kommt als Unterordner in den
+     * Rollback-Container (`365cms_upd_backup_<hex>/<slug>`), nicht als Container selbst. Ein Abbruch zwischen den beiden
+     * rename() hinterlässt so einen Ordner, der nicht als Plugin oder Theme erscheint und dessen Unterordner den Slug
+     * nennt; cleanupUpdateWorkdirs() schiebt ihn beim nächsten Update zurück.
+     */
     private function swapDirectoryAtomically(string $sourceDir, string $targetDir, string $backupPath): void
     {
         $targetExists = is_dir($targetDir);
         $backupCreated = false;
+        $backupTarget = $backupPath . DIRECTORY_SEPARATOR . basename(rtrim($targetDir, '/\\'));
 
         if ($targetExists) {
-            if (!rename($targetDir, $backupPath)) {
+            if (!is_dir($backupPath) && !mkdir($backupPath, 0755, true) && !is_dir($backupPath)) {
+                throw new \RuntimeException('Rollback-Verzeichnis konnte nicht erstellt werden: ' . $backupPath);
+            }
+            if (!rename($targetDir, $backupTarget)) {
+                $this->removeDirectory($backupPath);
                 throw new \RuntimeException('Bestehendes Zielverzeichnis konnte nicht in das Backup verschoben werden: ' . $targetDir);
             }
 
@@ -2269,10 +2313,11 @@ class UpdateService
         }
 
         if (!rename($sourceDir, $targetDir)) {
-            if ($backupCreated && !is_dir($targetDir) && is_dir($backupPath)) {
-                if (!rename($backupPath, $targetDir)) {
+            if ($backupCreated && !is_dir($targetDir) && is_dir($backupTarget)) {
+                if (!rename($backupTarget, $targetDir)) {
                     throw new \RuntimeException('Staging-Verzeichnis konnte nicht installiert werden und das Backup konnte nicht automatisch wiederhergestellt werden. Das Recovery-Verzeichnis bleibt erhalten: ' . $backupPath);
                 }
+                $this->removeDirectory($backupPath);
             }
 
             throw new \RuntimeException('Staging-Verzeichnis konnte nicht atomar in das Ziel verschoben werden: ' . $targetDir);
@@ -2293,88 +2338,53 @@ class UpdateService
             throw new \RuntimeException('Zielverzeichnis konnte nicht vorbereitet werden: ' . $targetDir);
         }
 
+        // 4.3.4 (INFO-4): Plan vor dem ersten rename() aus den beiden Verzeichnislisten; er steht im Tauschjournal.
+        $plan = $this->buildContentSwapPlan($sourceDir, $targetDir, $type);
+
         if (!mkdir($backupPath, 0755, true) && !is_dir($backupPath)) {
             throw new \RuntimeException('Rollback-Verzeichnis konnte nicht erstellt werden: ' . $backupPath);
+        }
+
+        $journal = null;
+        if ($type === 'core') {
+            try {
+                $journal = $this->writeSwapJournal($targetDir, $sourceDir, $backupPath, $plan);
+            } catch (\Throwable $e) {
+                $this->removeDirectory($backupPath);
+                throw $e;
+            }
         }
 
         $backedUpEntries = [];
         /** @var array<string, true> $copiedEntries Dateien, die nur als Kopie gesichert sind (Original bleibt bis zum rename() im Ziel) */
         $copiedEntries = [];
         $movedEntries = [];
-        $preservedCoreEntries = $type === 'core'
-            ? self::RUNTIME_CORE_ENTRIES
-            : [];
-        // In plugins/ und themes/ ersetzt ein Core-Update nur die mitgelieferten Unterordner;
-        // nachinstallierte Plugins und eigene Themes bleiben erhalten.
-        $mergedCoreEntries = $type === 'core' ? ['plugins', 'themes'] : [];
-        // Dateien der obersten Ebene (index.php, cron.php, .htaccess …) werden beim Core-Update nicht
-        // weggeschoben, sondern ins Backup kopiert und per rename() atomar überschrieben. So existieren
-        // Einstiegsdateien durchgehend und beantworten Anfragen über die Update-Sperre mit 503.
-        $isOverwritableFile = static fn (string $entry): bool => $type === 'core'
-            && is_file($targetDir . DIRECTORY_SEPARATOR . $entry) && !is_link($targetDir . DIRECTORY_SEPARATOR . $entry)
-            && is_file($sourceDir . DIRECTORY_SEPARATOR . $entry) && !is_link($sourceDir . DIRECTORY_SEPARATOR . $entry);
 
         try {
-            foreach ($this->listDirectoryEntries($targetDir) as $entry) {
-                if (in_array($entry, $preservedCoreEntries, true) || $isOverwritableFile($entry)) {
-                    continue;
+            foreach ($plan['backup'] as $relative) {
+                if (!$this->moveUpdateEntry($targetDir, $backupPath, $relative)) {
+                    throw new \RuntimeException('Bestehender Zielinhalt konnte nicht ins Rollback-Verzeichnis verschoben werden: ' . $relative);
                 }
-
-                if (in_array($entry, $mergedCoreEntries, true) && is_dir($targetDir . DIRECTORY_SEPARATOR . $entry)) {
-                    $packagedDir = $sourceDir . DIRECTORY_SEPARATOR . $entry;
-                    foreach (is_dir($packagedDir) ? $this->listDirectoryEntries($packagedDir) : [] as $child) {
-                        $relative = $entry . DIRECTORY_SEPARATOR . $child;
-                        $existing = $targetDir . DIRECTORY_SEPARATOR . $relative;
-                        if (!file_exists($existing) && !is_link($existing)) {
-                            continue;
-                        }
-                        if (!$this->moveUpdateEntry($targetDir, $backupPath, $relative)) {
-                            throw new \RuntimeException('Bestehender Zielinhalt konnte nicht ins Rollback-Verzeichnis verschoben werden: ' . $relative);
-                        }
-                        $backedUpEntries[] = $relative;
-                    }
-                    continue;
-                }
-
-                if (!$this->moveUpdateEntry($targetDir, $backupPath, $entry)) {
-                    throw new \RuntimeException('Bestehender Zielinhalt konnte nicht ins Rollback-Verzeichnis verschoben werden: ' . $entry);
-                }
-
-                $backedUpEntries[] = $entry;
+                $backedUpEntries[] = $relative;
             }
 
-            foreach ($this->listDirectoryEntries($sourceDir) as $entry) {
-                if (in_array($entry, $preservedCoreEntries, true)) {
-                    throw new \RuntimeException('Core-Update-Paket enthält einen installationsspezifischen Laufzeitpfad: ' . $entry);
-                }
-
-                if (in_array($entry, $mergedCoreEntries, true)
-                    && is_dir($sourceDir . DIRECTORY_SEPARATOR . $entry)
-                    && is_dir($targetDir . DIRECTORY_SEPARATOR . $entry)
-                ) {
-                    foreach ($this->listDirectoryEntries($sourceDir . DIRECTORY_SEPARATOR . $entry) as $child) {
-                        $relative = $entry . DIRECTORY_SEPARATOR . $child;
-                        if (!$this->moveUpdateEntry($sourceDir, $targetDir, $relative)) {
-                            throw new \RuntimeException('Staging-Inhalt konnte nicht in das Ziel verschoben werden: ' . $relative);
-                        }
-                        $movedEntries[] = $relative;
+            foreach ($plan['movein'] as $relative) {
+                // Dateien der obersten Ebene (index.php, cron.php, .htaccess …) werden beim Core-Update nicht
+                // weggeschoben, sondern ins Backup kopiert und per rename() atomar überschrieben. So existieren
+                // Einstiegsdateien durchgehend und beantworten Anfragen über die Update-Sperre mit 503.
+                if (in_array($relative, $plan['copied'], true)) {
+                    if (!copy($targetDir . DIRECTORY_SEPARATOR . $relative, $backupPath . DIRECTORY_SEPARATOR . $relative)) {
+                        throw new \RuntimeException('Bestehende Datei konnte nicht ins Rollback-Verzeichnis kopiert werden: ' . $relative);
                     }
-                    continue;
+                    $backedUpEntries[] = $relative;
+                    $copiedEntries[$relative] = true;
                 }
 
-                if ($isOverwritableFile($entry)) {
-                    if (!copy($targetDir . DIRECTORY_SEPARATOR . $entry, $backupPath . DIRECTORY_SEPARATOR . $entry)) {
-                        throw new \RuntimeException('Bestehende Datei konnte nicht ins Rollback-Verzeichnis kopiert werden: ' . $entry);
-                    }
-                    $backedUpEntries[] = $entry;
-                    $copiedEntries[$entry] = true;
+                if (!$this->moveUpdateEntry($sourceDir, $targetDir, $relative)) {
+                    throw new \RuntimeException('Staging-Inhalt konnte nicht in das Ziel verschoben werden: ' . $relative);
                 }
 
-                if (!$this->moveUpdateEntry($sourceDir, $targetDir, $entry)) {
-                    throw new \RuntimeException('Staging-Inhalt konnte nicht in das Ziel verschoben werden: ' . $entry);
-                }
-
-                $movedEntries[] = $entry;
+                $movedEntries[] = $relative;
             }
         } catch (\Throwable $e) {
             $rollbackFailures = [];
@@ -2407,6 +2417,7 @@ class UpdateService
             }
 
             if ($rollbackFailures !== []) {
+                // INFO-4: Das Journal bleibt liegen; die Einstiegsdateien sperren, bis update-recover.php den Stand auflöst.
                 throw new \RuntimeException(
                     'Update fehlgeschlagen und die automatische Wiederherstellung ist unvollständig. Das Recovery-Verzeichnis bleibt erhalten: '
                     . $backupPath . '. Details: ' . implode('; ', $rollbackFailures),
@@ -2420,13 +2431,383 @@ class UpdateService
             if (!$this->directoryContainsFiles($backupPath)) {
                 $this->removeDirectory($backupPath);
             }
+            $this->clearSwapJournal($journal);
 
             throw $e;
         }
 
+        // INFO-4: Tausch vollständig. Phase „swapped“ vor dem Löschen des Backups: Bricht das Löschen ab, darf eine
+        // Wiederherstellung nicht auf ein halb gelöschtes Backup zurückfallen, nur noch vorwärts aufräumen.
+        if ($journal !== null) {
+            try {
+                $this->writeSwapJournal($targetDir, $sourceDir, $backupPath, $plan, 'swapped');
+            } catch (\Throwable) {
+                // Der Tausch ist vollständig; ein Journal „swapping“ führte sonst zu einem Rückfall. Lieber ohne Journal
+                // aufräumen: Ein Abbruch beim Löschen hinterlässt dann nur ein Rollback-Verzeichnis (Hinweis der Vorprüfung).
+                $this->clearSwapJournal($journal);
+            }
+        }
         if (is_dir($backupPath)) {
             $this->removeDirectory($backupPath);
         }
+        $this->clearSwapJournal($journal);
+    }
+
+    /**
+     * Plan des Inhaltstauschs (INFO-4), deterministisch aus Quelle und Ziel: `backup` = alte Einträge, die ins
+     * Rollback-Verzeichnis wandern (in plugins/ und themes/ nur die mitgelieferten Unterordner), `copied` = Dateien der
+     * obersten Ebene, die nur kopiert und dann per rename() überschrieben werden, `movein` = neue Einträge in
+     * Einsetzreihenfolge (enthält auch `copied`). Relative Pfade mit DIRECTORY_SEPARATOR.
+     *
+     * @return array{backup: list<string>, copied: list<string>, movein: list<string>}
+     */
+    private function buildContentSwapPlan(string $sourceDir, string $targetDir, string $type): array
+    {
+        $preservedCoreEntries = $type === 'core' ? self::RUNTIME_CORE_ENTRIES : [];
+        // In plugins/ und themes/ ersetzt ein Core-Update nur die mitgelieferten Unterordner;
+        // nachinstallierte Plugins und eigene Themes bleiben erhalten.
+        $mergedCoreEntries = $type === 'core' ? ['plugins', 'themes'] : [];
+        $isOverwritableFile = static fn (string $entry): bool => $type === 'core'
+            && is_file($targetDir . DIRECTORY_SEPARATOR . $entry) && !is_link($targetDir . DIRECTORY_SEPARATOR . $entry)
+            && is_file($sourceDir . DIRECTORY_SEPARATOR . $entry) && !is_link($sourceDir . DIRECTORY_SEPARATOR . $entry);
+
+        $plan = ['backup' => [], 'copied' => [], 'movein' => []];
+        foreach ($this->listDirectoryEntries($sourceDir) as $entry) {
+            if (in_array($entry, $preservedCoreEntries, true)) {
+                throw new \RuntimeException('Core-Update-Paket enthält einen installationsspezifischen Laufzeitpfad: ' . $entry);
+            }
+        }
+
+        foreach ($this->listDirectoryEntries($targetDir) as $entry) {
+            if (in_array($entry, $preservedCoreEntries, true) || $isOverwritableFile($entry)) {
+                continue;
+            }
+
+            if (in_array($entry, $mergedCoreEntries, true) && is_dir($targetDir . DIRECTORY_SEPARATOR . $entry)) {
+                $packagedDir = $sourceDir . DIRECTORY_SEPARATOR . $entry;
+                foreach (is_dir($packagedDir) ? $this->listDirectoryEntries($packagedDir) : [] as $child) {
+                    $relative = $entry . DIRECTORY_SEPARATOR . $child;
+                    $existing = $targetDir . DIRECTORY_SEPARATOR . $relative;
+                    if (file_exists($existing) || is_link($existing)) {
+                        $plan['backup'][] = $relative;
+                    }
+                }
+                continue;
+            }
+
+            $plan['backup'][] = $entry;
+        }
+
+        foreach ($this->listDirectoryEntries($sourceDir) as $entry) {
+            if (in_array($entry, $mergedCoreEntries, true)
+                && is_dir($sourceDir . DIRECTORY_SEPARATOR . $entry)
+                && is_dir($targetDir . DIRECTORY_SEPARATOR . $entry)
+            ) {
+                foreach ($this->listDirectoryEntries($sourceDir . DIRECTORY_SEPARATOR . $entry) as $child) {
+                    $plan['movein'][] = $entry . DIRECTORY_SEPARATOR . $child;
+                }
+                continue;
+            }
+
+            if ($isOverwritableFile($entry)) {
+                $plan['copied'][] = $entry;
+            }
+            $plan['movein'][] = $entry;
+        }
+
+        return $plan;
+    }
+
+    /** Absoluter Pfad des Tauschjournals (INFO-4). */
+    public static function swapJournalPath(): string
+    {
+        return rtrim((string) ABSPATH, '/\\') . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, self::UPDATE_SWAP_JOURNAL);
+    }
+
+    /**
+     * Tauschjournal lesen (INFO-4). `null`, wenn keins vorliegt oder es kein Objekt ist.
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function readSwapJournal(): ?array
+    {
+        $file = self::swapJournalPath();
+        clearstatcache(true, $file);
+        if (!is_file($file)) {
+            return null;
+        }
+        $data = json_decode((string) @file_get_contents($file, false, null, 0, 1048576), true);
+
+        return is_array($data) ? $data : [];
+    }
+
+    /**
+     * Schreibt das Tauschjournal atomar (Temp-Datei, fsync, rename) nach cache/.update-swap.json.
+     *
+     * @param array{backup: list<string>, copied: list<string>, movein: list<string>} $plan
+     */
+    private function writeSwapJournal(string $targetDir, string $sourceDir, string $backupPath, array $plan, string $phase = 'swapping'): string
+    {
+        $file = self::swapJournalPath();
+        $directory = dirname($file);
+        if (!is_dir($directory) && !mkdir($directory, 0755, true) && !is_dir($directory)) {
+            throw new \RuntimeException('Verzeichnis für das Tauschjournal konnte nicht angelegt werden: ' . $directory);
+        }
+        $normalize = static fn (array $entries): array => array_map(static fn (string $entry): string => str_replace(DIRECTORY_SEPARATOR, '/', $entry), $entries);
+        // Das Staging ist das direkte Geschwister des Ziels (365cms_upd_stage_*); die Paketwurzel liegt darin oder darunter.
+        $stage = (string) ($this->pendingSwapJournal['stage'] ?? '');
+        if ($stage === '') {
+            $stage = rtrim($sourceDir, '/\\');
+            $parent = dirname(rtrim($targetDir, '/\\'));
+            while (dirname($stage) !== $parent && dirname($stage) !== $stage) {
+                $stage = dirname($stage);
+            }
+        }
+        $lockFile = '';
+        try {
+            $lockFile = JobLock::path('update-install');
+        } catch (\Throwable) {
+        }
+        $journal = [
+            'format' => self::UPDATE_SWAP_JOURNAL_FORMAT,
+            'phase' => $phase,
+            'pid' => getmypid(),
+            'host' => (string) (gethostname() ?: ''),
+            'started_at' => date('c'),
+            'from_version' => (string) ($this->pendingSwapJournal['from_version'] ?? ''),
+            'to_version' => (string) ($this->pendingSwapJournal['to_version'] ?? ''),
+            'target' => rtrim($targetDir, '/\\'),
+            'source' => rtrim($sourceDir, '/\\'),
+            'stage' => $stage,
+            'backup' => rtrim($backupPath, '/\\'),
+            'lock_file' => $lockFile,
+            'plan' => [
+                'backup' => $normalize($plan['backup']),
+                'copied' => $normalize($plan['copied']),
+                'movein' => $normalize($plan['movein']),
+            ],
+        ];
+        $json = json_encode($journal, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        $temporary = $file . '.' . bin2hex(random_bytes(4)) . '.tmp';
+        $handle = @fopen($temporary, 'xb');
+        $written = false;
+        if (is_resource($handle)) {
+            $written = fwrite($handle, $json . "\n") === strlen($json) + 1 && fflush($handle) && (!function_exists('fsync') || fsync($handle));
+            fclose($handle);
+        }
+        if (!$written || !@rename($temporary, $file)) {
+            @unlink($temporary);
+            throw new \RuntimeException('Tauschjournal konnte nicht geschrieben werden: ' . $file);
+        }
+        @chmod($file, 0640);
+
+        return $file;
+    }
+
+    private function clearSwapJournal(?string $journal): void
+    {
+        if ($journal !== null && is_file($journal) && !@unlink($journal)) {
+            Logger::instance()->withChannel('updates.service')->error('Update swap journal could not be removed.', ['path' => $journal]);
+        }
+    }
+
+    /** Gehört `$directory` zum Tauschjournal (Staging oder Rollback)? Solche Verzeichnisse bleiben liegen. */
+    private function swapJournalReferences(string $directory): bool
+    {
+        $journal = self::readSwapJournal();
+        if ($journal === null) {
+            return false;
+        }
+        $directory = rtrim($directory, '/\\');
+
+        return in_array($directory, [(string) ($journal['stage'] ?? ''), (string) ($journal['backup'] ?? '')], true);
+    }
+
+    /**
+     * Orte der Arbeitsverzeichnisse: `core` = Elternordner des CMS-Verzeichnisses (Core-Updates), `plugin`/`theme` =
+     * plugins/ bzw. themes/ (Plugin- und Theme-Updates legen Staging und Rollback neben dem Ziel an).
+     *
+     * @return array<string, string>
+     */
+    private static function updateWorkdirRoots(): array
+    {
+        $abspath = rtrim((string) ABSPATH, '/\\');
+
+        return [
+            'core' => dirname($abspath),
+            'plugin' => defined('PLUGIN_PATH') ? rtrim((string) constant('PLUGIN_PATH'), '/\\') : $abspath . DIRECTORY_SEPARATOR . 'plugins',
+            'theme' => defined('THEME_PATH') ? rtrim((string) constant('THEME_PATH'), '/\\') : $abspath . DIRECTORY_SEPARATOR . 'themes',
+        ];
+    }
+
+    /**
+     * Arbeitsverzeichnisse abgebrochener Updates (`365cms_upd_stage_*`, `365cms_upd_backup_*`) neben dem CMS-Verzeichnis
+     * sowie in plugins/ und themes/, die zu keinem Tauschjournal gehören. `$minAgeSeconds` = 0 liefert alle.
+     *
+     * @return list<array{path: string, kind: string, age: int, has_files: bool}>
+     */
+    public static function findUpdateWorkdirs(int $minAgeSeconds = self::UPDATE_WORKDIR_STALE_SECONDS): array
+    {
+        $journal = self::readSwapJournal() ?? [];
+        $referenced = array_filter([(string) ($journal['stage'] ?? ''), (string) ($journal['backup'] ?? '')]);
+        $found = [];
+        foreach (array_unique(self::updateWorkdirRoots()) as $root) {
+            foreach (is_dir($root) ? (scandir($root) ?: []) : [] as $entry) {
+                if (preg_match(self::UPDATE_WORKDIR_PATTERN, $entry, $match) !== 1) {
+                    continue;
+                }
+                $path = $root . DIRECTORY_SEPARATOR . $entry;
+                if (!is_dir($path) || is_link($path) || in_array($path, $referenced, true)) {
+                    continue;
+                }
+                $age = max(0, time() - (int) @filemtime($path));
+                if ($age < $minAgeSeconds) {
+                    continue;
+                }
+                $found[] = ['path' => $path, 'kind' => $match[1], 'age' => $age, 'has_files' => self::treeHasFiles($path)];
+            }
+        }
+
+        return $found;
+    }
+
+    private static function treeHasFiles(string $directory): bool
+    {
+        try {
+            foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($directory, \FilesystemIterator::SKIP_DOTS)) as $item) {
+                if (!$item instanceof \SplFileInfo || !$item->isDir() || $item->isLink()) {
+                    return true;
+                }
+            }
+        } catch (\UnexpectedValueException) {
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * NEW-UM-02 / INFO-4 (4.3.4): Reste abgebrochener Updates unter der Sperre update-install aufräumen. Staging-
+     * Verzeichnisse sind dann verwaist und werden gelöscht (neben dem CMS-Verzeichnis erst nach 6 Stunden). Ein Rollback-Container in plugins/ bzw. themes/ mit genau einem
+     * Unterordner `<slug>` (Layout seit 4.3.4) oder mit `<slug>.php` als Plugin-Datei (Layout bis 4.3.3) wird
+     * zurückgeschoben, wenn `plugins/<slug>` bzw. `themes/<slug>` fehlt. Rollback-Verzeichnisse mit Inhalt, die nicht
+     * zurückgeschoben werden können, bleiben liegen (nie blind löschen), werden protokolliert und per .htaccess gesperrt;
+     * leere werden entfernt. Verzeichnisse aus einem Tauschjournal bleiben unberührt.
+     *
+     * @return array{removed: list<string>, restored: list<string>, kept: list<string>}
+     */
+    private function cleanupUpdateWorkdirs(): array
+    {
+        $result = ['removed' => [], 'restored' => [], 'kept' => []];
+        $journalPending = is_file(self::swapJournalPath());
+        foreach (self::updateWorkdirRoots() as $kind => $root) {
+            if ($kind === 'core' && $journalPending) {
+                continue;
+            }
+            foreach (is_dir($root) ? $this->listDirectoryEntries($root) : [] as $entry) {
+                if (preg_match(self::UPDATE_WORKDIR_PATTERN, $entry, $match) !== 1) {
+                    continue;
+                }
+                $path = $root . DIRECTORY_SEPARATOR . $entry;
+                if (!is_dir($path) || is_link($path) || $this->swapJournalReferences($path)) {
+                    continue;
+                }
+                // Den Elternordner des CMS-Verzeichnisses teilen sich ggf. mehrere Installationen, deren Sperre
+                // update-install hier nicht gilt: dort nur Reste, die älter als 6 Stunden sind.
+                if ($kind === 'core' && time() - (int) @filemtime($path) < self::UPDATE_WORKDIR_STALE_SECONDS) {
+                    continue;
+                }
+                try {
+                    if ($match[1] === 'backup' && $kind !== 'core') {
+                        $restored = $this->restoreComponentFromBackup($root, $path, $kind);
+                        if ($restored !== null) {
+                            $result['restored'][] = $kind . ':' . $restored;
+                            Logger::instance()->withChannel('updates.service')->warning('Abgebrochenes Update: fehlendes Verzeichnis aus dem Rollback zurückgeschoben.', [
+                                'type' => $kind,
+                                'slug' => $restored,
+                                'backup' => $entry,
+                            ]);
+                        }
+                    }
+                    if ($match[1] === 'stage' || !$this->directoryContainsFiles($path)
+                        || array_diff($this->listDirectoryEntries($path), ['.htaccess']) === []) {
+                        $this->removeDirectory($path);
+                        $result['removed'][] = $entry;
+                        continue;
+                    }
+                    $this->protectUpdateWorkdir($path);
+                    $result['kept'][] = $entry;
+                    Logger::instance()->withChannel('updates.service')->warning('Rollback-Verzeichnis eines abgebrochenen Updates gefunden; Inhalt prüfen und danach löschen.', [
+                        'type' => $kind,
+                        'directory' => $entry,
+                    ]);
+                } catch (\Throwable $e) {
+                    Logger::instance()->withChannel('updates.service')->warning('Arbeitsverzeichnis eines abgebrochenen Updates konnte nicht aufgeräumt werden.', [
+                        'directory' => $entry,
+                        'exception_class' => $e::class,
+                    ]);
+                }
+            }
+        }
+
+        return $result;
+    }
+
+    /** NEW-UM-02: Slug aus einem Rollback-Container bestimmen und zurückschieben, wenn das Ziel fehlt. */
+    private function restoreComponentFromBackup(string $root, string $backupPath, string $kind): ?string
+    {
+        // Die eigene Sperrdatei eines früher behaltenen Rests zählt nicht mit.
+        $children = array_values(array_diff($this->listDirectoryEntries($backupPath), ['.htaccess']));
+        $slugPattern = '/^[a-z0-9][a-z0-9_-]*\z/i';
+        // Layout seit 4.3.4: genau ein Unterordner <slug>.
+        if (count($children) === 1 && preg_match($slugPattern, $children[0]) === 1 && is_dir($backupPath . DIRECTORY_SEPARATOR . $children[0])
+            && !is_link($backupPath . DIRECTORY_SEPARATOR . $children[0])) {
+            $slug = $children[0];
+            $target = $root . DIRECTORY_SEPARATOR . $slug;
+            if (file_exists($target) || is_link($target)) {
+                return null;
+            }
+
+            return rename($backupPath . DIRECTORY_SEPARATOR . $slug, $target) ? $slug : null;
+        }
+        // Layout bis 4.3.3 (nur Plugins): Der Container ist das alte Plugin-Verzeichnis; <slug>.php mit Kopf „Plugin Name:“.
+        if ($kind !== 'plugin') {
+            return null;
+        }
+        $candidates = [];
+        foreach ($children as $child) {
+            $file = $backupPath . DIRECTORY_SEPARATOR . $child;
+            if (str_ends_with($child, '.php') && is_file($file) && !is_link($file) && preg_match($slugPattern, substr($child, 0, -4)) === 1
+                && str_contains((string) @file_get_contents($file, false, null, 0, 8192), 'Plugin Name:')) {
+                $candidates[] = substr($child, 0, -4);
+            }
+        }
+        if (count($candidates) !== 1) {
+            return null;
+        }
+        $slug = strtolower($candidates[0]);
+        $target = $root . DIRECTORY_SEPARATOR . $slug;
+        if (file_exists($target) || is_link($target)) {
+            return null;
+        }
+        // Eine früher von protectUpdateWorkdir() angelegte Sperre gehört nicht ins Plugin.
+        $htaccess = $backupPath . DIRECTORY_SEPARATOR . '.htaccess';
+        if (is_file($htaccess) && trim((string) @file_get_contents($htaccess)) === self::WORKDIR_HTACCESS) {
+            @unlink($htaccess);
+        }
+        @chmod($backupPath, 0755);
+
+        return rename($backupPath, $target) ? $slug : null;
+    }
+
+    /** Liegen gebliebenes Rollback-Verzeichnis mit Inhalt: Webzugriff sperren (Apache) und Rechte einschränken. */
+    private function protectUpdateWorkdir(string $path): void
+    {
+        $htaccess = $path . DIRECTORY_SEPARATOR . '.htaccess';
+        if (!is_file($htaccess)) {
+            @file_put_contents($htaccess, self::WORKDIR_HTACCESS . "\n");
+        }
+        @chmod($path, 0700);
     }
 
     private function directoryContainsFiles(string $directory): bool

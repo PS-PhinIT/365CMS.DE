@@ -791,6 +791,22 @@ class Database implements DatabaseInterface
         @file_put_contents($flagFile, date('Y-m-d H:i:s'), LOCK_EX);
     }
 
+    /**
+     * Vergisst den Lauf von `runSchemaOnce($key, …)` für diese Installation (alle Codestände und Varianten): der nächste
+     * Aufruf führt den Callback wieder aus. Genutzt nach einer Wiederherstellung (4.3.4, NEW-07-2): die eingespielten Daten
+     * können Geheimnisse mit einem früheren Schlüssel enthalten, obwohl das Flag des aktuellen Schlüsselrings noch steht.
+     */
+    public function forgetSchemaOnce(string $key): void
+    {
+        $key = preg_replace('/[^a-z0-9_]/', '', strtolower($key)) ?? '';
+        if ($key === '' || !defined('ABSPATH')) {
+            return;
+        }
+        foreach (glob(ABSPATH . 'cache/db_runtime_' . $key . '_' . $this->prefix . '*.flag') ?: [] as $flag) {
+            @unlink($flag);
+        }
+    }
+
     private function sanitizeDiagnosticText(string $value, int $maxLength = 500): string
     {
         $value = $this->maskInlineSecrets($value);

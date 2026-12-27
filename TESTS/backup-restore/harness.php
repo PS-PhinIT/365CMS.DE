@@ -14,9 +14,15 @@
  *   list              BackupService::listBackups() und getStorageStatus()
  *   preflight         CMS\Ops\Preflight::run() für general, backup, schema und update (je Zeile `key=status`, dazu die Codes)
  *   offsite <name> <bucket>  OffsiteBackupService::uploadBackup() an ein S3-Ziel, das ein lokales Verzeichnis nachbildet
+ *   seed-secrets      Audit 4.2 AP-07: SMTP-Passwort (verschlüsselte Einstellung), TOTP-Secret (Konto 7) und Webhook-Geheimnis anlegen
+ *   boot              Start-Migration wie beim Request: Bootstrap::migrateStoredSecrets() (über Reflection, echter Code)
+ *   inspect-secrets   Schlüssel-ID und Klartext der drei Geheimnisse, Flag-Dateien `stored_secrets`, Audit-Prüfung
+ *                     (`StoredSecretKeyReport`)
  *
  * `-` als Backup-Root: CMS_BACKUP_PATH bleibt undefiniert (Standard `<cmsRoot>/backups/`). Umgebung: CMS_TEST_DB_HOST,
- * CMS_TEST_DB_USER, CMS_TEST_DB_PASS; optional BR_ENCRYPTION_KEY (anderer Schlüssel = andere Installation). Die Zeitzone
+ * CMS_TEST_DB_USER, CMS_TEST_DB_PASS; optional BR_ENCRYPTION_KEY (anderer Schlüssel = andere Installation),
+ * BR_PREVIOUS_KEYS (CMS_ENCRYPTION_KEYS_PREVIOUS) und BR_KEEP_SCHEMA_FLAGS=1 (Schema-Flags nicht verwerfen, für den
+ * Nachweis der einmaligen Start-Migration). Die Zeitzone
  * bestimmt wie im CMS die Sitzungszone der Datenbank (`Database::connect()`). Ausgabe: eine JSON-Zeile (letzte Zeile).
  */
 
@@ -47,6 +53,9 @@ foreach ([
 ] as $constant => $value) {
     define($constant, $value);
 }
+if ((string) getenv('BR_PREVIOUS_KEYS') !== '') {
+    define('CMS_ENCRYPTION_KEYS_PREVIOUS', (string) getenv('BR_PREVIOUS_KEYS'));
+}
 if ($backupRoot !== '-') {
     define('CMS_BACKUP_PATH', rtrim($backupRoot, '/') . '/');
 }
@@ -58,8 +67,10 @@ ini_set('log_errors', '1');
 ini_set('error_log', $root . 'logs/harness.log');
 require_once $root . 'core/autoload.php';
 // Mehrere Datenbanken teilen sich die Testinstallation: Schema-Flags gelten je Datenbank, also vor jedem Schritt verwerfen.
-foreach (glob($root . 'cache/db_*.flag') ?: [] as $flag) {
-    @unlink($flag);
+if ((string) getenv('BR_KEEP_SCHEMA_FLAGS') !== '1') {
+    foreach (glob($root . 'cache/db_*.flag') ?: [] as $flag) {
+        @unlink($flag);
+    }
 }
 
 $out = ['action' => $action];
@@ -144,6 +155,45 @@ try {
                 static fn (\CMS\Services\Backup\S3Config $config): \CMS\Services\Backup\S3Client => new \CMS\Services\Backup\S3Client($config, $transport)
             );
             $out['result'] = $offsite->uploadBackup($name);
+            break;
+        case 'seed-secrets':
+            $crypto = \CMS\Services\CryptoService::getInstance();
+            \CMS\Services\SettingsService::getInstance()->set('mail', 'smtp_password', 'smtp-geheim-1', true);
+            $db->execute("INSERT INTO cms_users (id, username, email, password, display_name, role, status) VALUES (7, 'rot7', 'rot7@example.test', 'x', 'Rot', 'admin', 'active')");
+            $db->execute("INSERT INTO cms_user_meta (user_id, meta_key, meta_value) VALUES (7, 'mfa_secret', ?)", [$crypto->encrypt('JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', \CMS\Services\CryptoService::CONTEXT_MFA, '7:mfa_secret')]);
+            $db->execute("INSERT INTO cms_webhook_endpoints (id, name, url, events_json, secret_encrypted, is_active, created_by, created_at, updated_at) VALUES (3, 'Empfänger', 'https://hooks.example.com/in', '[\"order.paid\"]', '', 1, 7, NOW(), NOW())");
+            $db->execute('UPDATE cms_webhook_endpoints SET secret_encrypted = ? WHERE id = 3', [$crypto->encrypt('webhook-geheim-3', 'settings', 'webhook:3')]);
+            $out['current_key'] = $crypto->currentKeyId();
+            break;
+        case 'boot':
+            $bootstrap = (new \ReflectionClass(\CMS\Bootstrap::class))->newInstanceWithoutConstructor();
+            (new \ReflectionProperty($bootstrap, 'db'))->setValue($bootstrap, $db);
+            (new \ReflectionMethod($bootstrap, 'migrateStoredSecrets'))->invoke($bootstrap);
+            $out['flags'] = array_map('basename', glob($root . 'cache/db_runtime_stored_secrets_*.flag') ?: []);
+            break;
+        case 'inspect-secrets':
+            $crypto = \CMS\Services\CryptoService::getInstance();
+            $out['current_key'] = $crypto->currentKeyId();
+            $read = static function (callable $decrypt): string {
+                try {
+                    return (string) $decrypt();
+                } catch (\Throwable $e) {
+                    return 'FEHLER ' . $e->getMessage();
+                }
+            };
+            $setting = (string) $db->get_var("SELECT option_value FROM cms_settings WHERE option_name = 'mail.smtp_password'");
+            $totp = (string) $db->get_var("SELECT meta_value FROM cms_user_meta WHERE user_id = 7 AND meta_key = 'mfa_secret'");
+            $webhook = (string) $db->get_var('SELECT secret_encrypted FROM cms_webhook_endpoints WHERE id = 3');
+            $out['key_ids'] = ['settings' => $crypto->keyIdOf($setting), 'mfa' => $crypto->keyIdOf($totp), 'webhooks' => $crypto->keyIdOf($webhook)];
+            $out['plain'] = [
+                'settings' => $read(static fn (): string => $crypto->decrypt($setting, \CMS\Services\CryptoService::CONTEXT_SETTINGS, 'mail.smtp_password')),
+                'mfa' => $read(static fn (): string => $crypto->decrypt($totp, \CMS\Services\CryptoService::CONTEXT_MFA, '7:mfa_secret')),
+                'webhooks' => $read(static fn (): string => $crypto->decrypt($webhook, 'settings', 'webhook:3')),
+            ];
+            $report = (new \CMS\Services\Security\StoredSecretKeyReport($db, $crypto))->collect();
+            $out['report'] = $report;
+            $out['audit'] = \CMS\Services\Security\StoredSecretKeyReport::summarize($report);
+            $out['flags'] = array_map('basename', glob($root . 'cache/db_runtime_stored_secrets_*.flag') ?: []);
             break;
         default:
             throw new \InvalidArgumentException('Unbekannte Aktion: ' . $action);

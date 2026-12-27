@@ -11,6 +11,28 @@ declare(strict_types=1);
 // weil die Installation währenddessen unvollständig sein kann. cache/.update.lock enthält die Ablaufzeit
 // (Unix-Zeit); eine leere, manuell angelegte Datei gilt 60 Minuten. Höchstalter 60 Minuten ab Änderungszeit.
 (static function (): void {
+    // 4.3.4 (Audit 4.2 AP-09.3 INFO-4): Liegt das Tauschjournal eines mitten im Tausch abgebrochenen Core-Updates vor,
+    // ist die Installation halb getauscht. Sperre ohne Ablauf, bis `php CMS/update-recover.php` sie auflöst; so bootet
+    // nie ein halber Core und migriert nichts. Notausgang: cache/.update-swap.json von Hand löschen (nicht empfohlen).
+    if (is_file(__DIR__ . '/cache/.update-swap.json')) {
+        if (PHP_SAPI === 'cli') {
+            fwrite(STDERR, "365CMS: Update unterbrochen – Wiederherstellung erforderlich: php CMS/update-recover.php\n");
+            exit(75);
+        }
+        http_response_code(503);
+        header('Retry-After: 120');
+        header('Cache-Control: no-store, private');
+        header('X-Robots-Tag: noindex');
+        $swapPath = (string) (parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?? '/');
+        if (preg_match('#^/(?:[a-z]{2}(?:-[a-z]{2})?/)?api(?:/|$)#i', $swapPath) === 1 || basename(__FILE__) === 'cron.php') {
+            header('Content-Type: application/json; charset=utf-8');
+            echo '{"success":false,"error":"update_interrupted","retry_after":120}';
+        } else {
+            header('Content-Type: text/html; charset=utf-8');
+            echo '<!DOCTYPE html><html lang="de"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="robots" content="noindex"><title>Wartung</title></head><body><h1>Wartung</h1><p>Update unterbrochen – Wiederherstellung erforderlich. Die Website ist vorübergehend nicht erreichbar.</p></body></html>';
+        }
+        exit;
+    }
     $lockFile = __DIR__ . '/cache/.update.lock';
     $lockMtime = is_file($lockFile) ? (int) @filemtime($lockFile) : 0;
     if ($lockMtime <= 0) {

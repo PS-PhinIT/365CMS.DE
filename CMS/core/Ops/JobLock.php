@@ -68,8 +68,8 @@ final class JobLock
      * Neue Core-Sperren hier eintragen (die Suite ops prüft das).
      */
     private const KNOWN_NAMES = ['cron', 'mail-queue', 'update-install', 'backup', 'retention', 'schema', 'community-recount'];
-    /** Dynamische Namen des mitgelieferten Importers, auch bei deaktiviertem Plugin aufräumen. */
-    private const KNOWN_PREFIXES = ['cms-importer-'];
+    /** Dynamische Namen des mitgelieferten Importers (auch bei deaktiviertem Plugin) und seit 4.3.4 der Plätze für Zahlungs-Webhooks. */
+    private const KNOWN_PREFIXES = ['cms-importer-', 'payment-webhook-'];
     /** Schlüssel, die writeInfo() schreibt (sortiert): Inhalt einer abgebrochenen 365CMS-Sperre. */
     private const INFO_KEYS = ['host', 'name', 'pid', 'source', 'started_at', 'ttl_seconds'];
     /** Der JSON-Inhalt bleibt unter 400 Bytes; größere Dateien stammen nicht von JobLock. */
@@ -345,7 +345,7 @@ final class JobLock
      * LOCK_EX und nur, wenn der Pfad noch auf die gesperrte Datei zeigt. Mit `$countOnly` wird nur gezählt (Trockenlauf).
      * Soll unter der Sperre `retention` laufen (Datenaufbewahrung). Wirft nie.
      *
-     * Seit 4.3.3 nur erkennbare 365CMS-Sperrdateien: leer mit einem Namen von 365CMS (KNOWN_NAMES, `cms-importer-<id>`,
+     * Seit 4.3.3 nur erkennbare 365CMS-Sperrdateien: leer mit einem Namen von 365CMS (KNOWN_NAMES, `cms-importer-<id>`, `payment-webhook-<n>`,
      * {@see registerName()}) oder mit dem JSON-Inhalt einer abgebrochenen Sperre (genau die Schlüssel von writeInfo(),
      * passender Name). Andere fällige Dateien bleiben und stehen in `skipped_foreign`/`foreign`. Ein eigenes
      * `CMS_LOCK_PATH` soll trotzdem nur 365CMS nutzen, weil gleichnamige Sperren anderer Software kollidieren.

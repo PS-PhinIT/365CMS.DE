@@ -151,6 +151,24 @@ final class CryptoService
     }
 
     /**
+     * Anzahl der Einträge aus CMS_ENCRYPTION_KEYS_PREVIOUS (4.3.4): für den Hinweis im Sicherheits-Audit, ob die Liste
+     * geleert werden kann.
+     */
+    public function previousKeyCount(): int
+    {
+        return count($this->previousKeys);
+    }
+
+    /**
+     * Schlüssel-ID eines mit encrypt() erzeugten Werts, null bei Klartext oder unlesbarem Format (4.3.4, Audit 4.2 AP-07):
+     * für die Prüfung im Sicherheits-Audit, ob noch Werte einen früheren Schlüssel brauchen.
+     */
+    public function keyIdOf(string $value): ?string
+    {
+        return $this->parse($value)['key_id'] ?? null;
+    }
+
+    /**
      * Verschlüsselt einen Wert. $binding (z. B. Optionsname oder Benutzer-ID) wird als
      * Associated Data authentifiziert: ein Chiffrat lässt sich nicht in eine andere Zeile kopieren.
      */

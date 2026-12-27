@@ -1162,6 +1162,15 @@ button.cms-site-switcher__toggle[aria-expanded="true"] {
     font-weight: 600;
 }
 
+/* Der Name der aktuellen Seite bricht um statt mit „…“ gekürzt zu werden (Textabstände nach WCAG 1.4.12, Audit 4.2 AP-14);
+   die übergeordneten Stufen bleiben einzeilig gekürzt, sie sind Links mit vollem Ziel. */
+.cms-topbar__crumb.cms-topbar__crumb--current {
+    overflow: visible;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+    white-space: normal;
+}
+
 .cms-topbar__site-dot {
     flex: 0 0 auto;
     width: 8px;

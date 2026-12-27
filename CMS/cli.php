@@ -25,17 +25,22 @@ if (PHP_SAPI !== 'cli') {
 // Update-Sperre wie in cron.php: Während eines Core-Updates kann die Installation unvollständig sein, deshalb hier
 // ohne core/, Autoloader und Datenbank. Exit 75 = später erneut versuchen.
 (static function (array $args): void {
+    // 4.3.4 (Audit 4.2 AP-09.3 INFO-4): Tauschjournal eines abgebrochenen Core-Updates = Sperre ohne Ablauf, bis
+    // `php CMS/update-recover.php` den halb getauschten Stand auflöst.
+    $swapPending = is_file(__DIR__ . '/cache/.update-swap.json');
     $lockFile = __DIR__ . '/cache/.update.lock';
     $lockMtime = is_file($lockFile) ? (int) @filemtime($lockFile) : 0;
-    if ($lockMtime <= 0) {
+    if ($lockMtime <= 0 && !$swapPending) {
         return;
     }
     $lockUntil = (int) trim((string) @file_get_contents($lockFile, false, null, 0, 32));
     $lockUntil = $lockUntil > 0 ? min($lockUntil, $lockMtime + 3600) : $lockMtime + 3600;
-    if ($lockUntil <= time()) {
+    if ($lockUntil <= time() && !$swapPending) {
         return;
     }
-    $message = 'Ein Core-Update läuft, bitte später erneut versuchen.';
+    $message = $swapPending
+        ? 'Update unterbrochen – Wiederherstellung erforderlich: php CMS/update-recover.php (Status), dann --rollback oder --forward.'
+        : 'Ein Core-Update läuft, bitte später erneut versuchen.';
     if (in_array('--json', $args, true)) {
         echo json_encode([
             'command' => '',
@@ -44,7 +49,7 @@ if (PHP_SAPI !== 'cli') {
             'message' => $message,
             'data' => new stdClass(),
             'warnings' => [],
-            'errors' => [['code' => 'update_in_progress', 'message' => $message]],
+            'errors' => [['code' => $swapPending ? 'update_interrupted' : 'update_in_progress', 'message' => $message]],
             'duration_ms' => 0,
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT) . PHP_EOL;
     } else {

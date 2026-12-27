@@ -56,6 +56,10 @@ final class PaymentRouter
             }
         }
         $result = PaymentService::getInstance()->handleWebhook(strtolower(preg_replace('/[^a-z]/i', '', $provider) ?? ''), $headers, $raw);
+        if ($result['status'] === 503) {
+            // Audit 4.2.0 (AP-20.5): Überlast oder Anbieter nicht erreichbar; der Anbieter wiederholt.
+            header('Retry-After: ' . PaymentService::WEBHOOK_RETRY_AFTER_SECONDS);
+        }
         http_response_code($result['status']);
         echo $result['message'];
     }

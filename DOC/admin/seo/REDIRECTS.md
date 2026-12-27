@@ -18,8 +18,8 @@ Redirect rules are managed at `/admin/redirect-manager` (`CMS/admin/redirect-man
 
 | Feld | Hinweis |
 |---|---|
-| Quellpfad (`source_path`) | Pfad ab `/`, z. B. `/alter-artikel`; `/` allein ist nicht erlaubt |
-| Ziel (`target_url`) | interner Pfad oder absolute `http(s)`-URL; darf nicht identisch mit der Quelle sein |
+| Quellpfad (`source_path`) | Pfad ab `/`, z. B. `/alter-artikel`; `/` allein ist nicht erlaubt. Umlaute und Leerzeichen sind erlaubt (`/über-uns`) und dürfen auch kodiert eingetragen werden (`/%C3%BCber-uns`); beide Formen treffen die Anfrage des Browsers |
+| Ziel (`target_url`) | interner Pfad oder absolute `http(s)`-URL; darf nicht identisch mit der Quelle sein. Absolute Ziele mit Umlauten oder internationaler Domain werden kodiert gespeichert (`https://bücher.example/über?q=ä` → `https://xn--bcher-kva.example/%C3%BCber?q=%C3%A4`); ein absolutes Ziel ohne gültigen Host wird mit „Die Ziel-URL ist ungültig.“ abgewiesen |
 | Typ (`redirect_type`) | `301` (dauerhaft, Standard) oder `302` (temporär) |
 | Site-Scope (`site_scope`) | optionaler Host (z. B. für Hub-Domains); leer = alle Domains |
 | Aktiv (`is_active`) | Regeln lassen sich per `toggle_redirect` pausieren |
@@ -51,13 +51,16 @@ Der 404-Export ergänzt `request_host;hit_count;first_seen_at;last_seen_at;refer
 
 Importregeln:
 
-- Pflichtspalten sind `source_path` und `target_url`; deutsche Spaltennamen (`Quelle`, `Ziel`, `Site`, `Typ`, `Aktiv`, `Notiz`) werden ebenfalls erkannt. Trennzeichen `;`, `,` oder Tab werden automatisch erkannt, Windows-1252-Dateien nach UTF-8 umgewandelt.
+- Pflichtspalten sind `source_path` und `target_url`; deutsche Spaltennamen (`Quelle`, `Ziel`, `Site`, `Typ`, `Aktiv`, `Notiz`) werden ebenfalls erkannt. Trennzeichen `;`, `,` oder Tab werden automatisch erkannt; eine Excel-Kopfzeile `sep=;` legt das Trennzeichen fest und wird übersprungen. Gelesen werden UTF-8 (mit oder ohne BOM), UTF-16 mit BOM (Excel „Unicode-Text“) und Windows-1252 (Excel „CSV (Trennzeichen-getrennt)“); alles wird nach UTF-8 umgewandelt.
 - Zeilen ohne `target_url` werden übersprungen.
+- Eine leere `notes`-Zelle gibt neuen Regeln die Notiz „Per CSV-Import angelegt“. Bei bestehenden Regeln mit genau dieser Notiz bleibt sie stehen, sodass ein erneuter Import derselben Datei „unverändert“ meldet (seit 4.3.4). Eine eigene Notiz leert eine leere Zelle weiterhin; die Standardnotiz selbst lässt sich nur im Formular löschen.
 - Vorhandene Regeln werden über `redirect_id` oder: ohne ID, über Quelle + `site_scope` gefunden und aktualisiert; unveränderte Regeln werden nicht angefasst. Alle anderen Zeilen legen neue Regeln an.
 - `site_scope`: leer bzw. `global` = alle Sites, sonst `host:domain.tld` oder `path:/hub-pfad`. `redirect_type`: `301` oder `302`. `is_active`: `1`/`0` bzw. `ja`/`nein`. Fehlt eine Spalte, bleibt bei bestehenden Regeln der bisherige Wert erhalten.
 - Jede Zeile wird wie im Formular geprüft (gültige Quelle und Ziel, keine Selbstweiterleitung, keine Dubletten). Als Ziel sind nur Pfade/Slugs und `http(s)`-URLs erlaubt. Kommt Quelle + Site mehrfach mit identischen Werten vor, zählt die Wiederholung als unverändert; abweichende Werte werden als Fehler gemeldet.
 - Fehlerhafte Zeilen werden mit Zeilennummer gemeldet, gültige Zeilen trotzdem übernommen (Hinweis in Gelb statt Rot, wenn Teile übernommen wurden). Der Import läuft in einer Datenbank-Transaktion.
 - Exporte und Importe werden im Audit-Log protokolliert (`seo.redirects.export.csv`, `seo.not_found.export.csv`, `seo.redirects.import.csv`).
+
+**Hinweis zu älteren Regeln:** Bis 4.3.3 wurden absolute Ziele mit Umlauten oder internationaler Domain als lokaler Pfad `/https://…` ohne Query gespeichert und führten auf eine 404-Seite. Solche Regeln bleiben beim Update stehen. In der Liste bzw. im Weiterleitungs-Export nach Zielen suchen, die mit `/http` beginnen, und das Ziel neu eintragen.
 
 ### Automatische Weiterleitungen
 
@@ -74,7 +77,7 @@ Ist unter *SEO → Technisches SEO* `auto_redirect_slug` aktiv (Standard), legt 
 
 ### Ablauf einer Anfrage
 
-1. `Router` prüft vor dem Routing `RedirectService::findRedirect($path, $host)`; passt eine aktive Regel (Host-spezifisch vor global), wird mit dem Regeltyp umgeleitet und der Trefferzähler erhöht.
+1. `Router` prüft vor dem Routing `RedirectService::findRedirect($path, $host)`; passt eine aktive Regel (Host-spezifisch vor global), wird mit dem Regeltyp umgeleitet und der Trefferzähler erhöht. Der Pfad der Anfrage ist prozentkodiert; gesucht wird in der kodierten und in der dekodierten Form (nur gültiges UTF-8 ohne Steuerzeichen), damit auch Regeln wie `/über-uns` oder `/a b` greifen (seit 4.3.4, vorher 404).
 2. Findet keine Route, ruft `Router::render404()` `logNotFound()` auf (einmal je Anfrage) und liefert die 404-Seite des Themes.
 
 ### Datenschutz
