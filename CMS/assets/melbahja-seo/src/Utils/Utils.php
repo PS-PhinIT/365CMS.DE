@@ -48,10 +48,12 @@ class Utils
 			$url['query'] = "?{$url['query']}";
 		}
 
+		$port = isset($url['port']) ? ":{$url['port']}" : '';
+
 		return str_replace(
 			['&', "'", '"', '>', '<'],
 			['&amp;', '&apos;', '&quot;', '&gt;', '&lt;'],
-			$url['scheme'] . "://{$url['host']}" . (isset($url['port']) ? ':' . $url['port'] : '') . "{$url['path']}{$url['query']}"
+			$url['scheme'] . "://{$url['host']}{$port}{$url['path']}{$url['query']}"
 		);
 	}
 
@@ -68,16 +70,15 @@ class Utils
 		$url['query'] = $url['query'] ?? '';
 
 		if ($url['path'] !== '') {
-			// 365CMS-Patch: bereits kodierte Segmente nicht doppelt kodieren (%C3%BC -> %25C3%25BC).
-			$url['path'] = implode('/', array_map(static fn(string $segment): string => rawurlencode(rawurldecode($segment)), explode('/', $url['path'])));
+			$url['path'] = implode('/', array_map('rawurlencode', array_map('rawurldecode', explode('/', $url['path']))));
 		}
 
 		if ($url['query'] !== '') {
 			$url['query'] = "?{$url['query']}";
 		}
 
-		// 365CMS-Patch: Port erhalten (Sites auf Nicht-Standard-Ports verloren ihn in allen Sitemap-URLs).
-		return "{$url['scheme']}://{$url['host']}" . (isset($url['port']) ? ':' . $url['port'] : '') . "{$url['path']}{$url['query']}";
+		$port = isset($url['port']) ? ":{$url['port']}" : '';
+		return "{$url['scheme']}://{$url['host']}{$port}{$url['path']}{$url['query']}";
 	}
 
 	/**
@@ -119,13 +120,14 @@ class Utils
 	 * Normalize a date value to ISO 8601 format.
 	 *
 	 * @param string|int $date
+	 * @param string     $format
 	 * @return string ISO 8601 date.
 	 * @throws SeoException if the format is invalid.
 	 */
-	public static function formatDate(string|int $date): string
+	public static function formatDate(string|int $date, string $format = 'c'): string
 	{
-		if (($timestamp = is_int($date) ? $date : strtotime($date)) !== false) {
-			return date('c', $timestamp);
+		if (($ts = is_int($date) ? $date : strtotime($date)) !== false) {
+			return date($format, $ts);
 		}
 
 		throw new SeoException("Invalid date format: {$date}");

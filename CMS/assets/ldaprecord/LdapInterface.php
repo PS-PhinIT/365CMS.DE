@@ -4,6 +4,7 @@ namespace LdapRecord;
 
 use LDAP\Connection;
 use LDAP\Result;
+use SensitiveParameter;
 
 /**
  * @see https://ldap.com/ldap-oid-reference-guide
@@ -502,7 +503,7 @@ interface LdapInterface
      *
      * @throws LdapRecordException
      */
-    public function bind(?string $dn = null, ?string $password = null, ?array $controls = null): LdapResultResponse;
+    public function bind(?string $dn = null, #[SensitiveParameter] ?string $password = null, ?array $controls = null): LdapResultResponse;
 
     /**
      * Bind to the LDAP directory using SASL.
@@ -517,7 +518,7 @@ interface LdapInterface
      * @see https://php.net/manual/en/function.ldap-sasl-bind.php
      * @see https://www.iana.org/assignments/sasl-mechanisms/sasl-mechanisms.xhtml
      */
-    public function saslBind(?string $dn = null, ?string $password = null, array $options = []): bool;
+    public function saslBind(?string $dn = null, #[SensitiveParameter] ?string $password = null, array $options = []): bool;
 
     /**
      * Adds an entry to the current connection.
@@ -563,6 +564,19 @@ interface LdapInterface
      * @throws LdapRecordException
      */
     public function modifyBatch(string $dn, array $values): bool;
+
+    /**
+     * Modify a password using the RFC 3062 Password Modify extended operation.
+     *
+     * Returns the server-generated password when no new password is supplied,
+     * true on success when a new password is given, or false on failure.
+     *
+     * @see https://www.php.net/manual/en/function.ldap-exop-passwd.php
+     * @see https://www.rfc-editor.org/rfc/rfc3062
+     *
+     * @throws LdapRecordException
+     */
+    public function exopPasswd(string $user = '', #[SensitiveParameter] string $oldPassword = '', #[SensitiveParameter] string $newPassword = '', ?array &$controls = null): bool|string;
 
     /**
      * Add attribute values to current attributes.

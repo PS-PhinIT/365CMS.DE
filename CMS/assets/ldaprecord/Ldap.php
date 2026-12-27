@@ -5,6 +5,7 @@ namespace LdapRecord;
 use LDAP\Connection as RawLdapConnection;
 use Ldap\Result;
 use Ldap\ResultEntry;
+use SensitiveParameter;
 
 class Ldap implements LdapInterface
 {
@@ -272,11 +273,11 @@ class Ldap implements LdapInterface
     /**
      * {@inheritdoc}
      */
-    public function bind(?string $dn = null, ?string $password = null, ?array $controls = null): LdapResultResponse
+    public function bind(?string $dn = null, #[SensitiveParameter] ?string $password = null, ?array $controls = null): LdapResultResponse
     {
         /** @var \LDAP\Result $result */
         $result = $this->executeFailableOperation(function () use ($dn, $password, $controls) {
-            return ldap_bind_ext($this->connection, $dn, $password ? html_entity_decode($password) : null, $controls);
+            return ldap_bind_ext($this->connection, $dn, $password, $controls);
         });
 
         $response = $this->parseResult($result);
@@ -289,7 +290,7 @@ class Ldap implements LdapInterface
     /**
      * {@inheritdoc}
      */
-    public function saslBind(?string $dn = null, ?string $password = null, array $options = []): bool
+    public function saslBind(?string $dn = null, #[SensitiveParameter] ?string $password = null, array $options = []): bool
     {
         return $this->executeFailableOperation(function () use ($dn, $password, $options) {
             $options = array_merge([
@@ -303,7 +304,7 @@ class Ldap implements LdapInterface
             return $this->bound = ldap_sasl_bind(
                 $this->connection,
                 $dn,
-                $password ? html_entity_decode($password) : null,
+                $password,
                 $options['mech'],
                 $options['realm'],
                 $options['authc_id'],
@@ -365,6 +366,22 @@ class Ldap implements LdapInterface
     {
         return $this->executeFailableOperation(function () use ($dn, $values) {
             return ldap_modify_batch($this->connection, $dn, $values);
+        });
+    }
+
+    /**
+     * {@inheritdoc}
+     */
+    public function exopPasswd(string $user = '', #[SensitiveParameter] string $oldPassword = '', #[SensitiveParameter] string $newPassword = '', ?array &$controls = null): bool|string
+    {
+        if (! function_exists('ldap_exop_passwd')) {
+            throw new LdapRecordException(
+                'The function [ldap_exop_passwd] is unavailable. Ensure your PHP LDAP extension supports extended operations.'
+            );
+        }
+
+        return $this->executeFailableOperation(function () use ($user, $oldPassword, $newPassword, &$controls) {
+            return ldap_exop_passwd($this->connection, $user, $oldPassword, $newPassword, $controls);
         });
     }
 

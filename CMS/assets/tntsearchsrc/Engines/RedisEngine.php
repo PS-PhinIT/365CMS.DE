@@ -34,7 +34,9 @@ class RedisEngine implements EngineInterface
     public bool $asYouType = false;
     public bool $fuzziness = false;
     public int $fuzzy_prefix_length = 2;
+    public int $fuzzy_max_expansions = 50;
     public int $fuzzy_distance = 2;
+    public bool $fuzzy_no_limit = false;
     public int $maxDocs = 500;
     public Client $redis;
 
@@ -154,7 +156,7 @@ class RedisEngine implements EngineInterface
         $this->saveToIndex($stems, $documentId);
     }
 
-    public function saveToIndex(Collection $stems, int $docId)
+    public function saveToIndex(Collection $stems, $docId)
     {
         $terms = $this->saveWordlist($stems);
         $this->saveDoclist($terms, $docId);
@@ -211,7 +213,7 @@ class RedisEngine implements EngineInterface
         return $terms;
     }
 
-    public function saveDoclist(array $terms, int $docId)
+    public function saveDoclist(array $terms, $docId)
     {
         foreach ($terms as $term => $docsHits) {
             $redisKey = "{$this->indexName}:doclist:{$term}:{$docId}";
@@ -219,7 +221,7 @@ class RedisEngine implements EngineInterface
         }
     }
 
-    public function saveHitList(array $stems, int $docId, array $termsList)
+    public function saveHitList(array $stems, $docId, array $termsList)
     {
     }
 
@@ -291,10 +293,9 @@ class RedisEngine implements EngineInterface
         // Get all document IDs from the hash field
         $doclist = $this->redis->keys($redisKey);
 
-        // Sort the document IDs if needed
-        if (!$noLimit) {
-            sort($doclist);
-        }
+        // KEYS returns the keys in no particular order, so sort them by
+        // document ID to get the same result order on every Redis server
+        sort($doclist, SORT_NATURAL);
 
         $documents = [];
 
@@ -306,7 +307,7 @@ class RedisEngine implements EngineInterface
 
             $document = [
                 'term_id' => $word[0]['term'],
-                'doc_id' => $docId,
+                'doc_id' => $this->castDocId($docId),
                 'hit_count' => $this->redis->hget($doclistKey, 'num_hits'),
             ];
 
@@ -316,7 +317,7 @@ class RedisEngine implements EngineInterface
         return new Collection($documents);
     }
 
-    public function delete(int $documentId)
+    public function delete($documentId)
     {
         // Fetch the terms associated with the given document ID from doclist
         $doclistKey = $this->indexName . ':doclist:*:' . $documentId;
@@ -442,13 +443,14 @@ class RedisEngine implements EngineInterface
             $doclistKey = $this->indexName . ':doclist:' . $word['term'] . ":*";
 
             $doclist = $this->redis->keys($doclistKey);
+            sort($doclist, SORT_NATURAL);
             foreach ($doclist as $doc) {
                 $hitCount = $this->redis->hget($doc, 'num_hits');
                 $parts = explode(':', $doc);
                 $docId = $parts[3];
 
                 $docs[] = [
-                    "doc_id" => $docId,
+                    "doc_id" => $this->castDocId($docId),
                     "hit_count" => $hitCount,
                 ];
             }
@@ -529,7 +531,7 @@ class RedisEngine implements EngineInterface
         $excludedDocs = array_map(function ($doc) {
             $parts = explode(':', $doc);
             $docId = $parts[3];
-            return ['doc_id' => $docId];
+            return ['doc_id' => $this->castDocId($docId)];
         }, $excludedDocs);
 
         // Retrieve all keys matching the pattern
@@ -541,7 +543,7 @@ class RedisEngine implements EngineInterface
             $parts = explode(':', $doc);
             $docId = $parts[3];
             $documents[] = [
-                'doc_id' => $docId,
+                'doc_id' => $this->castDocId($docId),
             ];
         }
 
@@ -551,6 +553,19 @@ class RedisEngine implements EngineInterface
         });
 
         return new Collection($filteredDocuments);
+    }
+
+    /**
+     * Redis returns every document ID as a string. Return integer IDs as
+     * integers, as the PDO engines do and as search() does through its array keys.
+     *
+     * @param string $docId
+     *
+     * @return int|string
+     */
+    private function castDocId(string $docId)
+    {
+        return (string)(int)$docId === $docId ? (int)$docId : $docId;
     }
 
     public function flushIndex(string $indexName)

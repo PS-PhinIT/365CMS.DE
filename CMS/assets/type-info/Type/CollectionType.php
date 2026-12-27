@@ -14,6 +14,7 @@ namespace Symfony\Component\TypeInfo\Type;
 use Symfony\Component\TypeInfo\Exception\InvalidArgumentException;
 use Symfony\Component\TypeInfo\Type;
 use Symfony\Component\TypeInfo\TypeIdentifier;
+use Symfony\Component\TypeInfo\TypeMismatch;
 
 /**
  * Represents a key/value collection type.
@@ -22,6 +23,14 @@ use Symfony\Component\TypeInfo\TypeIdentifier;
  * @author Baptiste Leduc <baptiste.leduc@gmail.com>
  *
  * @template T of BuiltinType<TypeIdentifier::ARRAY>|BuiltinType<TypeIdentifier::ITERABLE>|ObjectType|GenericType
+ *
+ * @extends Type<(
+ *     T is BuiltinType<TypeIdentifier::ARRAY> ? array :
+ *     T is BuiltinType<TypeIdentifier::ITERABLE> ? iterable :
+ *     T is GenericType<BuiltinType<TypeIdentifier::ARRAY>> ? array :
+ *     T is GenericType<BuiltinType<TypeIdentifier::ITERABLE>> ? iterable :
+ *     object
+ * )>
  *
  * @implements WrappingTypeInterface<T>
  */
@@ -92,9 +101,17 @@ class CollectionType extends Type implements WrappingTypeInterface
         $normalizedTypes = [];
         $boolTypes = [];
         $objectTypes = [];
+        $seenTypes = [];
 
         foreach ($types as $type) {
             foreach (($type instanceof UnionType ? $type->getTypes() : [$type]) as $t) {
+                $key = (string) $t;
+                // Compare objects structurally so equal instances are deduplicated.
+                if (\in_array($t, $seenTypes[$key] ?? [])) {
+                    continue;
+                }
+                $seenTypes[$key][] = $t;
+
                 // cannot create an union with a standalone type
                 if ($t->isIdentifiedBy(TypeIdentifier::MIXED)) {
                     return Type::mixed();
@@ -116,9 +133,6 @@ class CollectionType extends Type implements WrappingTypeInterface
             }
         }
 
-        $boolTypes = array_unique($boolTypes);
-        $objectTypes = array_unique($objectTypes);
-
         // cannot create an union with either "true" and "false", "bool" must be used instead
         if ($boolTypes) {
             $normalizedTypes[] = \count($boolTypes) > 1 ? Type::bool() : $boolTypes[0];
@@ -129,8 +143,6 @@ class CollectionType extends Type implements WrappingTypeInterface
             $hasBuiltinObjectType = array_filter($objectTypes, static fn (Type $t): bool => $t->isSatisfiedBy(static fn (Type $t): bool => $t instanceof BuiltinType));
             $normalizedTypes = [...$normalizedTypes, ...($hasBuiltinObjectType ? [Type::object()] : $objectTypes)];
         }
-
-        $normalizedTypes = array_values(array_unique($normalizedTypes));
 
         return \count($normalizedTypes) > 1 ? self::union(...$normalizedTypes) : $normalizedTypes[0];
     }
@@ -147,32 +159,28 @@ class CollectionType extends Type implements WrappingTypeInterface
 
     public function getCollectionKeyType(): Type
     {
-        $defaultCollectionKeyType = self::arrayKey();
-
         if ($this->type instanceof GenericType) {
             return match (\count($this->type->getVariableTypes())) {
                 2 => $this->type->getVariableTypes()[0],
                 1 => self::int(),
-                default => $defaultCollectionKeyType,
+                default => self::arrayKey(),
             };
         }
 
-        return $defaultCollectionKeyType;
+        return self::arrayKey();
     }
 
     public function getCollectionValueType(): Type
     {
-        $defaultCollectionValueType = self::mixed();
-
         if ($this->type instanceof GenericType) {
             return match (\count($this->type->getVariableTypes())) {
                 2 => $this->type->getVariableTypes()[1],
                 1 => $this->type->getVariableTypes()[0],
-                default => $defaultCollectionValueType,
+                default => self::mixed(),
             };
         }
 
-        return $defaultCollectionValueType;
+        return self::mixed();
     }
 
     /**
@@ -185,18 +193,19 @@ class CollectionType extends Type implements WrappingTypeInterface
 
     public function accepts(mixed $value): bool
     {
-        if (!parent::accepts($value)) {
+        if ($this->isList() && (!\is_array($value) || !array_is_list($value))) {
             return false;
         }
 
-        if ($this->isList() && (!\is_array($value) || !array_is_list($value))) {
+        if (!parent::accepts($value)) {
             return false;
         }
 
         $keyType = $this->getCollectionKeyType();
         $valueType = $this->getCollectionValueType();
 
-        if (is_iterable($value)) {
+        // only iterate values that can be traversed again, other iterators may be one-shot (e.g. generators) or destructive (e.g. heaps)
+        if (\is_array($value) || $value instanceof \IteratorAggregate || $value instanceof \ArrayIterator) {
             foreach ($value as $k => $v) {
                 // key or value do not match
                 if (!$keyType->accepts($k) || !$valueType->accepts($v)) {
@@ -206,6 +215,39 @@ class CollectionType extends Type implements WrappingTypeInterface
         }
 
         return true;
+    }
+
+    public function getMismatches(mixed $value): array
+    {
+        if (!\is_array($value) || ($this->isList() && !array_is_list($value)) || !parent::accepts($value)) {
+            return parent::getMismatches($value);
+        }
+
+        $keyType = $this->getCollectionKeyType();
+        $valueType = $this->getCollectionValueType();
+        $mismatches = [];
+
+        foreach ($value as $k => $v) {
+            if (!$keyType->accepts($k)) {
+                return [new TypeMismatch('', $this, 'array')];
+            }
+
+            foreach ($valueType->getMismatches($v) as $mismatch) {
+                $mismatches[] = $mismatch->withParentPath("[$k]");
+            }
+        }
+
+        return $mismatches;
+    }
+
+    /**
+     * @param-immediately-invoked-callable $mapper
+     */
+    public function map(callable $mapper): Type
+    {
+        $type = $this->type->map($mapper);
+
+        return $mapper($type === $this->type ? $this : new self($type, $this->isList));
     }
 
     public function __toString(): string

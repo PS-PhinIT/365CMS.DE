@@ -2,7 +2,7 @@
 
 > **English summary:** Tabler is the primary admin UI framework of 365CMS. Details in German below.
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Tabler:** 1.6.1 | **Tabler Icons:** 3.48.0
+> **Stand:** 2026-12-27 | **Version:** 4.3.4 | **Tabler:** 1.8.6 | **Tabler Icons:** 3.62.0
 
 ## Kurzbeschreibung
 
@@ -19,6 +19,10 @@
 - direkte JS-Einbindung in `CMS/admin/partials/footer.php`
 - seit `3.3.42` lädt der Admin-Header die Tabler Icons nicht mehr über jsDelivr/CDN, sondern ausschließlich lokal über `/assets/tabler-icons/tabler-icons.min.css`
 
+## Update auf Tabler 1.8.6 (4.3.4)
+
+- `dist/css/tabler.min.css` und `dist/js/tabler.min.js` aus npm `@tabler/core@1.8.6`, wieder ohne `sourceMappingURL`-Kommentar. Gegenüber 1.6.1 entfällt keine CSS-Klasse. Das Erscheinungsbild wurde nicht im Browser verglichen.
+
 ## Update auf Tabler 1.6.1 (3.4.18)
 
 - Übernommen werden nur `dist/css/tabler.min.css` und `dist/js/tabler.min.js` aus dem npm-Paket `@tabler/core@1.6.1` (das GitHub-Archiv `CMS_ASSETS/tabler--tabler-core-1.6.1.zip` enthält kein `dist/`).
@@ -28,7 +32,7 @@
 
 ## Lokale Icon-Webfonts
 
-Die Webfont-Dateien aus `CMS/assets/tabler-icons/fonts/` (Stand 3.48.0 aus npm `@tabler/icons-webfont`, bytegleich; keine Icons gegenüber 3.41.1 entfernt) sind produktiver Runtime-Bestand. Sie ersetzen den früheren externen Tabler-Icons-CDN-Request im Admin und müssen bei Asset-Refreshes gemeinsam mit `tabler-icons.min.css` erhalten bleiben.
+Die Webfont-Dateien aus `CMS/assets/tabler-icons/fonts/` (Stand 3.62.0 aus npm `@tabler/icons-webfont`, bytegleich) sind produktiver Runtime-Bestand. Seit 3.62.0 verweist `tabler-icons.min.css` auf 51 Teilschriften je Kategorie (`unicode-range`, nur woff2); der Browser lädt nur die benötigten. Bei Asset-Refreshes genau die im CSS referenzierten Dateien übernehmen. Gegenüber 3.48.0 ist keines der im Code verwendeten Icons entfallen.
 
 ## Website / GitHub
 

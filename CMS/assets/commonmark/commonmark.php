@@ -6,13 +6,13 @@
  * Copyright (c) Colin O'Dell und Mitwirkende (league/commonmark, league/config); Dragonfly Development Inc.,
  *   Beau Simensen (dflydev/dot-access-data); David Grudl (nette/schema, nette/utils).
  * Pakete:
- *   league/commonmark        2.10.7   8eb53e906fd60c67038d22f1f1cab420ed58b8be
+ *   league/commonmark        2.11.5   e2a3df68b1ab87afda1929016432f63f9c429809
  *   league/config            1.2.0    754b3604fb2984c71f4af4a9cbe7b57f346ec1f3
  *   dflydev/dot-access-data  3.0.3    a23a2bf4f31d3518f3ecb38660c95715dfead60f
  *   nette/schema             1.4.0    af9fa8a86bfca9b02b10346220db26e62ef942ec
- *   nette/utils              4.1.6    6bf24518accf32cf845bca305e0b92078700fd01
+ *   nette/utils              4.1.7    08d394957db169a7295fcd455f63af200721610d
  * Namensräume verschoben unter CMS\Vendor\ (z. B. CMS\Vendor\League\CommonMark\MarkdownConverter).
- * Dateien: 240, Typen: 258
+ * Dateien: 247, Typen: 265
  */
 
 declare(strict_types=1);
@@ -689,6 +689,7 @@ namespace CMS\Vendor\League\CommonMark\Delimiter {
 
 use CMS\Vendor\League\CommonMark\Delimiter\Processor\CacheableDelimiterProcessorInterface;
 use CMS\Vendor\League\CommonMark\Delimiter\Processor\DelimiterProcessorCollection;
+use CMS\Vendor\League\CommonMark\Delimiter\Processor\NonWrappingDelimiterProcessorInterface;
 use CMS\Vendor\League\CommonMark\Node\Inline\AdjacentTextMerger;
 use CMS\Vendor\League\CommonMark\Node\Node;
 
@@ -717,9 +718,16 @@ private int $remainingDelimiters = 0;
 
     public function push(DelimiterInterface $newDelimiter): void
     {
-        if ($this->remainingDelimiters-- <= 0) {
+
+        $cost = \max(1, $newDelimiter->getLength());
+        if ($cost > $this->remainingDelimiters) {
+
+            $this->remainingDelimiters = 0;
+
             return;
         }
+
+        $this->remainingDelimiters -= $cost;
 
         $newDelimiter->setPrevious($this->top);
 
@@ -798,6 +806,20 @@ unset($this->missingIndexCache[$delimiter]);
         $this->removeDelimiter($delimiter);
     }
 
+private function nearestOpenerOnStack(array &$openers): ?DelimiterInterface
+    {
+        while (($opener = \end($openers)) !== false) {
+
+            if ($opener->getPrevious() !== null || $opener->getNext() !== null || $opener === $this->top) {
+                return $opener;
+            }
+
+            \array_pop($openers);
+        }
+
+        return null;
+    }
+
     private function removeDelimitersBetween(DelimiterInterface $opener, DelimiterInterface $closer): void
     {
         $delimiter      = $closer->getPrevious();
@@ -862,6 +884,8 @@ public function processDelimiters($stackBottom, DelimiterProcessorCollection $pr
 
         $openersBottom = [];
 
+$nonWrappingOpeners = [];
+
         $stackBottomPosition = \is_int($stackBottom) ? $stackBottom : self::getIndex($stackBottom);
 
 $closer = $this->findEarliest($stackBottomPosition);
@@ -871,6 +895,10 @@ while ($closer !== null) {
 
             $delimiterProcessor = $processors->getDelimiterProcessor($closingDelimiterChar);
             if (! $closer->canClose() || $delimiterProcessor === null) {
+                if ($delimiterProcessor instanceof NonWrappingDelimiterProcessorInterface && $closer->canOpen()) {
+                    $nonWrappingOpeners[$closingDelimiterChar][] = $closer;
+                }
+
                 $closer = $closer->getNext();
                 continue;
             }
@@ -887,6 +915,11 @@ while ($closer !== null) {
             $openerFound          = false;
             $potentialOpenerFound = false;
             $opener               = $closer->getPrevious();
+            if ($delimiterProcessor instanceof NonWrappingDelimiterProcessorInterface) {
+
+$opener = isset($nonWrappingOpeners[$openingDelimiterChar]) ? $this->nearestOpenerOnStack($nonWrappingOpeners[$openingDelimiterChar]) : null;
+            }
+
             while ($opener !== null && ($openerPosition = self::getIndex($opener)) > $stackBottomPosition && $openerPosition >= ($openersBottom[$openersBottomCacheKey] ?? 0)) {
                 if ($opener->canOpen() && $opener->getChar() === $openingDelimiterChar) {
                     $potentialOpenerFound = true;
@@ -912,6 +945,10 @@ $next = $closer->getNext();
                     $this->removeDelimiter($closer);
                     $closer = $next;
                 } else {
+                    if ($delimiterProcessor instanceof NonWrappingDelimiterProcessorInterface && $closer->canOpen()) {
+                        $nonWrappingOpeners[$closingDelimiterChar][] = $closer;
+                    }
+
                     $closer = $closer->getNext();
                 }
 
@@ -929,9 +966,12 @@ $opener->setLength($opener->getLength() - $useDelims);
             $openerNode->setLiteral(\substr($openerNode->getLiteral(), 0, -$useDelims));
             $closerNode->setLiteral(\substr($closerNode->getLiteral(), 0, -$useDelims));
 
-            $this->removeDelimitersBetween($opener, $closer);
+if (! $delimiterProcessor instanceof NonWrappingDelimiterProcessorInterface) {
+                $this->removeDelimitersBetween($opener, $closer);
 
 AdjacentTextMerger::mergeTextNodesBetweenExclusive($openerNode, $closerNode);
+            }
+
             $delimiterProcessor->process($openerNode, $closerNode, $useDelims);
 
 if ($opener->getLength() === 0) {
@@ -1125,6 +1165,16 @@ public function getDelimiterCharacters(): array
     {
         return \count($this->processorsByChar);
     }
+}
+}
+
+// league/commonmark/src/Delimiter/Processor/NonWrappingDelimiterProcessorInterface.php
+
+
+namespace CMS\Vendor\League\CommonMark\Delimiter\Processor {
+
+interface NonWrappingDelimiterProcessorInterface extends DelimiterProcessorInterface
+{
 }
 }
 
@@ -1879,6 +1929,339 @@ final class UnexpectedEncodingException extends \RuntimeException implements Com
 }
 }
 
+// league/commonmark/src/Node/Node.php
+
+
+namespace CMS\Vendor\League\CommonMark\Node {
+
+use CMS\Vendor\Dflydev\DotAccessData\Data;
+use CMS\Vendor\League\CommonMark\Exception\InvalidArgumentException;
+
+abstract class Node
+{
+
+    public Data $data;
+
+protected int $depth = 0;
+
+protected ?Node $parent = null;
+
+protected ?Node $previous = null;
+
+protected ?Node $next = null;
+
+protected ?Node $firstChild = null;
+
+protected ?Node $lastChild = null;
+
+    public function __construct()
+    {
+        $this->data = new Data([
+            'attributes' => [],
+        ]);
+    }
+
+    public function previous(): ?Node
+    {
+        return $this->previous;
+    }
+
+    public function next(): ?Node
+    {
+        return $this->next;
+    }
+
+    public function parent(): ?Node
+    {
+        return $this->parent;
+    }
+
+    protected function setParent(?Node $node = null): void
+    {
+        $this->parent = $node;
+        $this->depth  = $node === null ? 0 : $node->depth + 1;
+    }
+
+public function insertAfter(Node $sibling): void
+    {
+        if ($sibling === $this) {
+            return;
+        }
+
+        $sibling->detach();
+        $sibling->next = $this->next;
+
+        if ($sibling->next) {
+            $sibling->next->previous = $sibling;
+        }
+
+        $sibling->previous = $this;
+        $this->next        = $sibling;
+        $sibling->setParent($this->parent);
+
+        if (! $sibling->next && $sibling->parent) {
+            $sibling->parent->lastChild = $sibling;
+        }
+    }
+
+public function insertBefore(Node $sibling): void
+    {
+        if ($sibling === $this) {
+            return;
+        }
+
+        $sibling->detach();
+        $sibling->previous = $this->previous;
+
+        if ($sibling->previous) {
+            $sibling->previous->next = $sibling;
+        }
+
+        $sibling->next  = $this;
+        $this->previous = $sibling;
+        $sibling->setParent($this->parent);
+
+        if (! $sibling->previous && $sibling->parent) {
+            $sibling->parent->firstChild = $sibling;
+        }
+    }
+
+    public function replaceWith(Node $replacement): void
+    {
+        if ($replacement === $this) {
+            return;
+        }
+
+        $replacement->detach();
+        $this->insertAfter($replacement);
+        $this->detach();
+    }
+
+    public function detach(): void
+    {
+        if ($this->previous) {
+            $this->previous->next = $this->next;
+        } elseif ($this->parent) {
+            $this->parent->firstChild = $this->next;
+        }
+
+        if ($this->next) {
+            $this->next->previous = $this->previous;
+        } elseif ($this->parent) {
+            $this->parent->lastChild = $this->previous;
+        }
+
+        $this->parent   = null;
+        $this->next     = null;
+        $this->previous = null;
+        $this->depth    = 0;
+    }
+
+    public function hasChildren(): bool
+    {
+        return $this->firstChild !== null;
+    }
+
+    public function firstChild(): ?Node
+    {
+        return $this->firstChild;
+    }
+
+    public function lastChild(): ?Node
+    {
+        return $this->lastChild;
+    }
+
+public function children(): iterable
+    {
+        $children = [];
+        for ($current = $this->firstChild; $current !== null; $current = $current->next) {
+            $children[] = $current;
+        }
+
+        return $children;
+    }
+
+    public function appendChild(Node $child): void
+    {
+        if ($this->lastChild) {
+            $this->lastChild->insertAfter($child);
+        } else {
+            $child->detach();
+            $child->setParent($this);
+            $this->lastChild = $this->firstChild = $child;
+        }
+    }
+
+public function prependChild(Node $child): void
+    {
+        if ($this->firstChild) {
+            $this->firstChild->insertBefore($child);
+        } else {
+            $child->detach();
+            $child->setParent($this);
+            $this->lastChild = $this->firstChild = $child;
+        }
+    }
+
+public function detachChildren(): void
+    {
+        foreach ($this->children() as $children) {
+            $children->setParent(null);
+        }
+
+        $this->firstChild = $this->lastChild = null;
+    }
+
+public function replaceChildren(iterable $children): void
+    {
+        $this->detachChildren();
+        foreach ($children as $item) {
+            $this->appendChild($item);
+        }
+    }
+
+    public function getDepth(): int
+    {
+
+$depth = 0;
+        for ($node = $this->parent; $node !== null; $node = $node->parent) {
+            $depth++;
+        }
+
+        return $depth;
+    }
+
+    public function walker(): NodeWalker
+    {
+        return new NodeWalker($this);
+    }
+
+    public function iterator(int $flags = 0): NodeIterator
+    {
+        return new NodeIterator($this, $flags);
+    }
+
+public function __clone()
+    {
+
+        $this->parent   = null;
+        $this->previous = null;
+        $this->next     = null;
+
+$children         = $this->children();
+        $this->firstChild = $this->lastChild = null;
+
+foreach ($children as $child) {
+            $this->appendChild(clone $child);
+        }
+
+$this->data = clone $this->data;
+    }
+
+    public static function assertInstanceOf(Node $node): void
+    {
+        if (! $node instanceof static) {
+            throw new InvalidArgumentException(\sprintf('Incompatible node type: expected %s, got %s', static::class, \get_class($node)));
+        }
+    }
+}
+}
+
+// league/commonmark/src/Node/Block/AbstractBlock.php
+
+
+namespace CMS\Vendor\League\CommonMark\Node\Block {
+
+use CMS\Vendor\League\CommonMark\Exception\InvalidArgumentException;
+use CMS\Vendor\League\CommonMark\Node\Node;
+
+abstract class AbstractBlock extends Node
+{
+    protected ?int $startLine = null;
+
+    protected ?int $endLine = null;
+
+    protected function setParent(?Node $node = null): void
+    {
+        if ($node && ! $node instanceof self) {
+            throw new InvalidArgumentException('Parent of block must also be block (cannot be inline)');
+        }
+
+        parent::setParent($node);
+    }
+
+    public function setStartLine(?int $startLine): void
+    {
+        $this->startLine = $startLine;
+        if ($this->endLine === null) {
+            $this->endLine = $startLine;
+        }
+    }
+
+    public function getStartLine(): ?int
+    {
+        return $this->startLine;
+    }
+
+    public function setEndLine(?int $endLine): void
+    {
+        $this->endLine = $endLine;
+    }
+
+    public function getEndLine(): ?int
+    {
+        return $this->endLine;
+    }
+}
+}
+
+// league/commonmark/src/Extension/Attributes/Node/Attributes.php
+
+
+namespace CMS\Vendor\League\CommonMark\Extension\Attributes\Node {
+
+use CMS\Vendor\League\CommonMark\Node\Block\AbstractBlock;
+
+final class Attributes extends AbstractBlock
+{
+    public const TARGET_PARENT   = 0;
+    public const TARGET_PREVIOUS = 1;
+    public const TARGET_NEXT     = 2;
+
+private array $attributes;
+
+    private int $target = self::TARGET_NEXT;
+
+public function __construct(array $attributes)
+    {
+        parent::__construct();
+
+        $this->attributes = $attributes;
+    }
+
+public function getAttributes(): array
+    {
+        return $this->attributes;
+    }
+
+public function setAttributes(array $attributes): void
+    {
+        $this->attributes = $attributes;
+    }
+
+    public function getTarget(): int
+    {
+        return $this->target;
+    }
+
+    public function setTarget(int $target): void
+    {
+        $this->target = $target;
+    }
+}
+}
+
 // league/commonmark/src/Extension/Attributes/Util/AttributesHelper.php
 
 
@@ -1890,10 +2273,17 @@ use CMS\Vendor\League\CommonMark\Util\RegexHelper;
 
 final class AttributesHelper
 {
-    private const SINGLE_ATTRIBUTE = '\s*([.]-?[_a-z][^\s.}]*|[#][^\s}]+|' . RegexHelper::PARTIAL_ATTRIBUTENAME . RegexHelper::PARTIAL_ATTRIBUTEVALUESPEC . ')\s*';
-    private const ATTRIBUTE_LIST   = '/\G{:?(' . self::SINGLE_ATTRIBUTE . ')+}/i';
+
+    private const SINGLE_ATTRIBUTE = '\s*+(?:[.]-?[_a-z][^\s.}]*+|[#][^\s}]++|' . RegexHelper::PARTIAL_ATTRIBUTENAME . '\s*+=\s*+(?:(?:[^"\'=<>`\x00-\x20}]++|}(?=[^"\'=<>`\x00-\x20}]*+}))++|\'[^\']*+\'|"[^"]*+"))\s*+';
+    private const ATTRIBUTE_LIST   = '/^{:?+(?:' . self::SINGLE_ATTRIBUTE . ')++}/i';
+
+private const MAX_ATTRIBUTE_LIST_BYTES = 8192;
 
 private const WHITESPACE = " \t\n\r\0\x0B\x0C";
+
+private static array $allowListSource = [];
+
+private static array $allowListLookup = [];
 
 public static function parseAttributes(Cursor $cursor): array
     {
@@ -1906,14 +2296,17 @@ if ($cursor->getCharacter() !== '{') {
             return [];
         }
 
-$attributeExpression = $cursor->matchInPlace(self::ATTRIBUTE_LIST);
-        if ($attributeExpression === null) {
+$window = \substr($cursor->getLine(), $cursor->getBytePosition(), self::MAX_ATTRIBUTE_LIST_BYTES);
+        if (\preg_match(self::ATTRIBUTE_LIST, $window, $matches) !== 1) {
             $cursor->restoreState($state);
 
             return [];
         }
 
-$attributeExpression = \ltrim(\substr($attributeExpression, 1, -1), ':');
+        $attributeExpression = $matches[0];
+        $cursor->advanceBy(\mb_strlen($attributeExpression, 'UTF-8'));
+
+$attributeExpression = \ltrim(\substr($attributeExpression, 1), ':');
         $attributeCursor     = new Cursor($attributeExpression);
 
 $attributes = [];
@@ -1932,23 +2325,26 @@ $attributes = [];
 
 [$name, $value] = \explode('=', $attribute, 2);
 
-            if ($value === 'true') {
+$name = self::lowercase(\trim($name, self::WHITESPACE));
+
+if ($value === 'true' && $name !== 'class' && $name !== 'id') {
                 $attributes[$name] = true;
                 continue;
             }
 
+            $value = \trim($value, self::WHITESPACE);
             $first = $value[0];
             $last  = \substr($value, -1);
-            if (($first === '"' && $last === '"') || ($first === "'" && $last === "'") && \strlen($value) > 1) {
-                $value = \substr($value, 1, -1);
+            if (\strlen($value) > 1 && (($first === '"' && $last === '"') || ($first === "'" && $last === "'"))) {
+                $value = \trim(\substr($value, 1, -1), self::WHITESPACE);
             }
 
-            if (\strtolower(\trim($name, self::WHITESPACE)) === 'class') {
-                foreach (\array_filter(\explode(' ', \trim($value, self::WHITESPACE))) as $class) {
+            if ($name === 'class') {
+                foreach (\array_filter(\explode(' ', $value)) as $class) {
                     $attributes['class'][] = $class;
                 }
             } else {
-                $attributes[\trim($name, self::WHITESPACE)] = \trim($value, self::WHITESPACE);
+                $attributes[$name] = $value;
             }
         }
 
@@ -1997,7 +2393,16 @@ public static function classList($class): array
 
 public static function filterAttributes(array $attributes, array $allowList, bool $allowUnsafeLinks): array
     {
-        $allowList = \array_fill_keys($allowList, true);
+
+        if ($allowList !== self::$allowListSource) {
+            self::$allowListSource = $allowList;
+            self::$allowListLookup = [];
+            foreach ($allowList as $allowedName) {
+                self::$allowListLookup[self::lowercase($allowedName)] = true;
+            }
+        }
+
+        $allowed = self::$allowListLookup;
 
         foreach ($attributes as $name => $value) {
 
@@ -2006,14 +2411,14 @@ if (\preg_match('/^' . RegexHelper::PARTIAL_ATTRIBUTENAME . '$/i', (string) $nam
                 continue;
             }
 
-            $attrNameLower = \strtolower((string) $name);
+            $attrNameLower = self::lowercase((string) $name);
 
 if (! $allowUnsafeLinks && ($attrNameLower === 'href' || $attrNameLower === 'src') && \is_string($value) && RegexHelper::isLinkPotentiallyUnsafe($value)) {
                 unset($attributes[$name]);
                 continue;
             }
 
-if ($allowList === []) {
+if ($allowed === []) {
 
                 if (\str_starts_with($attrNameLower, 'on')) {
                     unset($attributes[$name]);
@@ -2022,12 +2427,17 @@ if ($allowList === []) {
                 continue;
             }
 
-if (! isset($allowList[$name])) {
+            if (! isset($allowed[$attrNameLower])) {
                 unset($attributes[$name]);
             }
         }
 
         return $attributes;
+    }
+
+private static function lowercase(string $name): string
+    {
+        return \strtr($name, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz');
     }
 }
 }
@@ -2101,27 +2511,61 @@ use CMS\Vendor\League\CommonMark\Parser\InlineParserContext;
 
 final class EmailAutolinkParser implements InlineParserInterface
 {
-    private const REGEX = '[A-Za-z0-9.\-_+]+@[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_.]+';
+
+private const REGEX = '(?:\G(?<=[A-Za-z0-9\-_])(?:\.[A-Za-z0-9][A-Za-z0-9\-_]*+){1,64}+|(?:(?<![A-Za-z0-9])(?:mailto|xmpp):|\G|(?<![A-Za-z0-9.\-_+]))[A-Za-z0-9.\-_+]++@[A-Za-z0-9\-_]*+(?:(?:\.[A-Za-z0-9][A-Za-z0-9\-_]*+){1,64}+(?:(?<=[A-Za-z])|(?!@))|(?!@|\.[A-Za-z0-9])))';
+
+    private const ALPHANUMERIC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+
+    private const LABEL_CHARACTERS = self::ALPHANUMERIC . '-_';
+
+private const RESOURCE_CHARACTERS = self::ALPHANUMERIC . '@.-_';
 
     public function getMatchDefinition(): InlineParserMatch
     {
-        return InlineParserMatch::regex(self::REGEX);
+
+return InlineParserMatch::regex(self::REGEX)->caseSensitive();
     }
 
     public function parse(InlineParserContext $inlineContext): bool
     {
-        $email = $inlineContext->getFullMatch();
+        $match = $inlineContext->getFullMatch();
 
-        if (\in_array(\substr($email, -1), ['-', '_'], true)) {
+        $atPosition = \strpos($match, '@');
+        if ($atPosition === false) {
             return false;
         }
 
-if (\substr($email, -1) === '.') {
-            $email = \substr($email, 0, -1);
+if (\strpos($match, '.', $atPosition) === false) {
+            return false;
         }
 
-        $inlineContext->getCursor()->advanceBy(\strlen($email));
-        $inlineContext->getContainer()->appendChild(new Link('mailto:' . $email, $email));
+        $cursor = $inlineContext->getCursor();
+        $line   = $cursor->getLine();
+        $start  = $cursor->getBytePosition();
+        $end    = $start + \strlen($match);
+        while (($line[$end] ?? '') === '.' && \strspn($line, self::ALPHANUMERIC, $end + 1, 1) === 1) {
+            $end += 2 + \strspn($line, self::LABEL_CHARACTERS, $end + 2);
+        }
+
+        $email = \substr($line, $start, $end - $start);
+
+$resource = '';
+        if (\strpos($email, 'xmpp:') === 0 && ($line[$end] ?? '') === '/') {
+            $resource = \rtrim(\substr($line, $end + 1, \strspn($line, self::RESOURCE_CHARACTERS, $end + 1)), '.-_');
+        }
+
+$lastChar       = \substr($email, -1);
+        $endsWithLetter = ($lastChar >= 'a' && $lastChar <= 'z') || ($lastChar >= 'A' && $lastChar <= 'Z');
+        if ($resource !== '') {
+            $email .= '/' . $resource;
+        } elseif (! $endsWithLetter) {
+            return false;
+        }
+
+$url = \strpos($email, ':') === false ? 'mailto:' . $email : $email;
+
+        $cursor->advanceBy(\strlen($email));
+        $inlineContext->getContainer()->appendChild(new Link($url, $email));
 
         return true;
     }
@@ -2134,6 +2578,7 @@ if (\substr($email, -1) === '.') {
 namespace CMS\Vendor\League\CommonMark\Extension\Autolink {
 
 use CMS\Vendor\League\CommonMark\Extension\CommonMark\Node\Inline\Link;
+use CMS\Vendor\League\CommonMark\Parser\Cursor;
 use CMS\Vendor\League\CommonMark\Parser\Inline\InlineParserInterface;
 use CMS\Vendor\League\CommonMark\Parser\Inline\InlineParserMatch;
 use CMS\Vendor\League\CommonMark\Parser\InlineParserContext;
@@ -2142,20 +2587,22 @@ final class UrlAutolinkParser implements InlineParserInterface
 {
     private const ALLOWED_AFTER = [null, ' ', "\t", "\n", "\x0b", "\x0c", "\x0d", '*', '_', '~', '('];
 
+    private const TRAILING_PUNCTUATION = ['?' => true, '!' => true, '.' => true, ',' => true, ':' => true, '*' => true, '_' => true, '~' => true, "'" => true, '"' => true];
+
 private const REGEX = '~
         (
             # Must start with a supported scheme + auth, or "www"
             (?:
-                (?:%s)://                                                                            # protocol
-                (?:(?:(?:[\_\.\pL\pN-]|%%[0-9A-Fa-f]{2})+:)?((?:[\_\.\pL\pN-]|%%[0-9A-Fa-f]{2})+)@)? # basic auth
+                (?:%s)://                                                                                  # protocol
+                (?:(?:(?:[\_\.\pL\pN-]++|%%[0-9A-Fa-f]{2})++:)?(?:[\_\.\pL\pN-]++|%%[0-9A-Fa-f]{2})++@)?   # basic auth
             |www\.)
             (?:
                 (?:
                     (?:xn--[a-z0-9-]++\.)*+xn--[a-z0-9-]++            # a domain name using punycode
                         |
-                    (?:[\pL\pN\pS\pM\-\_]++\.){1,127}[\pL\pN\pM]++    # a multi-level domain name; total length must be 253 bytes or less
+                    (?:[\pL\pN\pS\pM\-\_]++\.){1,127}[\pL\pN\pM]++(?:-++[\pL\pN\pM]++)*+ # a multi-level domain name; total length must be 253 bytes or less
                         |
-                    [a-z0-9\-\_]++                                    # a single-level domain name
+                    [\pL\pN\pM\-\_]++                                 # a single-level domain name
                 )\.?
                     |                                                 # or
                 \d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}                    # an IP address
@@ -2164,11 +2611,14 @@ private const REGEX = '~
                     (?:(?:(?:(?:(?:(?:(?:[0-9a-f]{1,4})):){6})(?:(?:(?:(?:(?:[0-9a-f]{1,4})):(?:(?:[0-9a-f]{1,4})))|(?:(?:(?:(?:(?:25[0-5]|(?:[1-9]|1[0-9]|2[0-4])?[0-9]))\.){3}(?:(?:25[0-5]|(?:[1-9]|1[0-9]|2[0-4])?[0-9])))))))|(?:(?:::(?:(?:(?:[0-9a-f]{1,4})):){5})(?:(?:(?:(?:(?:[0-9a-f]{1,4})):(?:(?:[0-9a-f]{1,4})))|(?:(?:(?:(?:(?:25[0-5]|(?:[1-9]|1[0-9]|2[0-4])?[0-9]))\.){3}(?:(?:25[0-5]|(?:[1-9]|1[0-9]|2[0-4])?[0-9])))))))|(?:(?:(?:(?:(?:[0-9a-f]{1,4})))?::(?:(?:(?:[0-9a-f]{1,4})):){4})(?:(?:(?:(?:(?:[0-9a-f]{1,4})):(?:(?:[0-9a-f]{1,4})))|(?:(?:(?:(?:(?:25[0-5]|(?:[1-9]|1[0-9]|2[0-4])?[0-9]))\.){3}(?:(?:25[0-5]|(?:[1-9]|1[0-9]|2[0-4])?[0-9])))))))|(?:(?:(?:(?:(?:(?:[0-9a-f]{1,4})):){0,1}(?:(?:[0-9a-f]{1,4})))?::(?:(?:(?:[0-9a-f]{1,4})):){3})(?:(?:(?:(?:(?:[0-9a-f]{1,4})):(?:(?:[0-9a-f]{1,4})))|(?:(?:(?:(?:(?:25[0-5]|(?:[1-9]|1[0-9]|2[0-4])?[0-9]))\.){3}(?:(?:25[0-5]|(?:[1-9]|1[0-9]|2[0-4])?[0-9])))))))|(?:(?:(?:(?:(?:(?:[0-9a-f]{1,4})):){0,2}(?:(?:[0-9a-f]{1,4})))?::(?:(?:(?:[0-9a-f]{1,4})):){2})(?:(?:(?:(?:(?:[0-9a-f]{1,4})):(?:(?:[0-9a-f]{1,4})))|(?:(?:(?:(?:(?:25[0-5]|(?:[1-9]|1[0-9]|2[0-4])?[0-9]))\.){3}(?:(?:25[0-5]|(?:[1-9]|1[0-9]|2[0-4])?[0-9])))))))|(?:(?:(?:(?:(?:(?:[0-9a-f]{1,4})):){0,3}(?:(?:[0-9a-f]{1,4})))?::(?:(?:[0-9a-f]{1,4})):)(?:(?:(?:(?:(?:[0-9a-f]{1,4})):(?:(?:[0-9a-f]{1,4})))|(?:(?:(?:(?:(?:25[0-5]|(?:[1-9]|1[0-9]|2[0-4])?[0-9]))\.){3}(?:(?:25[0-5]|(?:[1-9]|1[0-9]|2[0-4])?[0-9])))))))|(?:(?:(?:(?:(?:(?:[0-9a-f]{1,4})):){0,4}(?:(?:[0-9a-f]{1,4})))?::)(?:(?:(?:(?:(?:[0-9a-f]{1,4})):(?:(?:[0-9a-f]{1,4})))|(?:(?:(?:(?:(?:25[0-5]|(?:[1-9]|1[0-9]|2[0-4])?[0-9]))\.){3}(?:(?:25[0-5]|(?:[1-9]|1[0-9]|2[0-4])?[0-9])))))))|(?:(?:(?:(?:(?:(?:[0-9a-f]{1,4})):){0,5}(?:(?:[0-9a-f]{1,4})))?::)(?:(?:[0-9a-f]{1,4})))|(?:(?:(?:(?:(?:(?:[0-9a-f]{1,4})):){0,6}(?:(?:[0-9a-f]{1,4})))?::))))
                 \]  # an IPv6 address
             )
-            (?::[0-9]+)?                              # a port (optional)
-            (?:/ (?:[\pL\pN\-._\~!$&\'()*+,;=:@]|%%[0-9A-Fa-f]{2})* )*        # a path
-            (?:\? (?:[\pL\pN\-._\~!$&\'\[\]()*+,;=:@/?]|%%[0-9A-Fa-f]{2})* )? # a query (optional)
-            (?:\# (?:[\pL\pN\-._\~!$&\'()*+,;=:@/?]|%%[0-9A-Fa-f]{2})* )?     # a fragment (optional)
+            (?::([0-9]++))?                                                       # a port (optional)
         )~ixuA';
+
+private const PATH_QUERY_FRAGMENT_REGEX = '~
+        (?:/ (?:[\pL\pN\-._\~!$&\'()*+,;=:@/]++|%[0-9A-Fa-f]{2})*+ )?+       # a path
+        (?:\? (?:[\pL\pN\-._\~!$&\'\[\]()*+,;=:@/?]++|%[0-9A-Fa-f]{2})*+ )?+ # a query (optional)
+        (?:\# (?:[\pL\pN\-._\~!$&\'()*+,;=:@/?]++|%[0-9A-Fa-f]{2})*+ )?+     # a fragment (optional)
+    ~ixuA';
 
 private array $prefixes = ['www.'];
 
@@ -2176,10 +2626,13 @@ private string $finalRegex;
 
     private string $defaultProtocol;
 
+private ?\WeakReference $failedCursor = null;
+
 public function __construct(array $allowedProtocols = ['http', 'https', 'ftp'], string $defaultProtocol = 'http')
     {
+        $quotedProtocols = \array_map(static fn (string $protocol): string => \preg_quote($protocol, '~'), $allowedProtocols);
 
-        $this->finalRegex = \sprintf(self::REGEX, \implode('|', $allowedProtocols));
+$this->finalRegex = \sprintf(self::REGEX, \implode('|', $quotedProtocols));
 
         foreach ($allowedProtocols as $protocol) {
             $this->prefixes[] = $protocol . '://';
@@ -2202,23 +2655,68 @@ $previousChar = $cursor->peek(-1);
             return false;
         }
 
-if (! \preg_match($this->finalRegex, $cursor->getLine(), $matches, 0, $cursor->getBytePosition())) {
+        if ($this->failedCursor !== null && $this->failedCursor->get() === $cursor) {
             return false;
         }
 
-$url = \rtrim($matches[0], '?!.,:*_~');
+        $line     = $cursor->getLine();
+        $position = $cursor->getBytePosition();
 
-if (\preg_match('/(.+)(&[A-Za-z0-9]+;)$/', $url, $matches)) {
-            $url = $matches[1];
+$isWww = \substr_compare($line, 'www.', $position, 4, true) === 0;
+        if ($isWww && \substr_compare($line, 'www.', $position, 4) !== 0) {
+            return false;
         }
 
-if (\substr($url, -1) === ')' && ($diff = self::diffParens($url)) > 0) {
-            $url = \substr($url, 0, -$diff);
+$hostStart = $isWww ? $position : (int) \strpos($line, '://', $position) + 3;
+        if ($hostStart >= \strlen($line)) {
+            return false;
+        }
+
+$isValidDomain = true;
+        if ($line[$hostStart] !== '[') {
+            if (! $isWww && ! self::isHostChar($line, $hostStart)) {
+                return false;
+            }
+
+            $isValidDomain = self::checkDomain($line, $hostStart);
+            if ($isValidDomain === false) {
+                return false;
+            }
+        }
+
+$result = \preg_match($this->finalRegex, $line, $matches, 0, $position);
+        if ($result === false) {
+            $this->failedCursor = \WeakReference::create($cursor);
+        }
+
+        if ($result !== 1) {
+            return false;
+        }
+
+        $matchEnd = $position + \strlen($matches[0]);
+
+        $result = \preg_match(self::PATH_QUERY_FRAGMENT_REGEX, $line, $rest, 0, $matchEnd);
+        if ($result === false) {
+            $this->failedCursor = \WeakReference::create($cursor);
+        }
+
+        if ($result !== 1) {
+            return false;
+        }
+
+if ($isValidDomain === true && $rest[0] === '' && ($matches[2] ?? '') === '' && self::continuesHost($line, $matchEnd)) {
+            return false;
+        }
+
+        $url = self::trimTrailingDelimiters($matches[0] . $rest[0]);
+
+if ($isWww && \strlen($url) <= 4) {
+            return false;
         }
 
         $cursor->advanceBy(\mb_strlen($url, 'UTF-8'));
 
-if (\substr($url, 0, 4) === 'www.') {
+if ($isWww) {
             $inlineContext->getContainer()->appendChild(new Link($this->defaultProtocol . '://' . $url, $url));
 
             return true;
@@ -2229,17 +2727,147 @@ if (\substr($url, 0, 4) === 'www.') {
         return true;
     }
 
-private static function diffParens(string $content): int
+private static function trimTrailingDelimiters(string $url): string
     {
+        $end     = \strlen($url);
+        $opening = \substr_count($url, '(');
+        $closing = \substr_count($url, ')');
 
-\preg_match_all('/[()]/', $content, $matches);
+        while ($end > 0) {
+            $c = $url[$end - 1];
 
-        $charCount = ['(' => 0, ')' => 0];
-        foreach ($matches[0] as $char) {
-            $charCount[$char]++;
+            if ($c === ')') {
+                if ($closing <= $opening) {
+                    break;
+                }
+
+                $closing--;
+                $end--;
+            } elseif (isset(self::TRAILING_PUNCTUATION[$c])) {
+                $end--;
+            } elseif ($c === ';') {
+                $start = $end - 2;
+                while ($start > 0 && self::isAsciiAlnum($url[$start])) {
+                    $start--;
+                }
+
+                if ($start >= 0 && $start < $end - 2 && $url[$start] === '&') {
+                    $end = $start;
+                } else {
+                    $end--;
+                }
+            } else {
+                break;
+            }
         }
 
-        return $charCount[')'] - $charCount['('];
+        return \substr($url, 0, $end);
+    }
+
+private static function checkDomain(string $line, int $hostStart): ?bool
+    {
+        $length = \strlen($line);
+        $dots   = 0;
+
+        for ($end = $hostStart + \max(1, self::hostCharLength($line, $hostStart)); $end < $length; $end++) {
+            if ($line[$end] === '\\' && $end + 1 < $length) {
+                $end++;
+            }
+
+            $c = $line[$end];
+            if ($c === '.') {
+                if (++$dots > 10) {
+                    return null;
+                }
+            } elseif ($c !== '_' && $c !== '-') {
+                $charLength = self::hostCharLength($line, $end);
+                if ($charLength === 0) {
+                    break;
+                }
+
+                $end += $charLength - 1;
+            }
+        }
+
+        if (! self::continuesUrl($line, $end)) {
+            while ($end > $hostStart + 1 && ($line[$end - 1] === '_' || $line[$end - 1] === '.')) {
+                $end--;
+            }
+        }
+
+        $underscores         = 0;
+        $previousUnderscores = 0;
+        for ($i = $hostStart + 1; $i < $end; $i++) {
+            if ($line[$i] === '_') {
+                $underscores++;
+            } elseif ($line[$i] === '.') {
+                $previousUnderscores = $underscores;
+                $underscores         = 0;
+            }
+        }
+
+        return $previousUnderscores === 0 && $underscores === 0;
+    }
+
+private static function continuesUrl(string $line, int $offset): bool
+    {
+        $c = $line[$offset] ?? '';
+        if ($c === ':') {
+            return self::isAsciiAlnum($line[$offset + 1] ?? '');
+        }
+
+        return $c === '/' || $c === '?' || $c === '#' || $c === '@';
+    }
+
+private static function continuesHost(string $line, int $offset): bool
+    {
+        $skipped = \strspn($line, '-_', $offset);
+        $offset += $skipped;
+        if ($offset >= \strlen($line)) {
+            return false;
+        }
+
+        if ($skipped > 0 && self::continuesUrl($line, $offset)) {
+            return true;
+        }
+
+        if (\ord($line[$offset]) < 0x80) {
+            return self::isAsciiAlnum($line[$offset]);
+        }
+
+        return self::isLetterOrNumber($line, $offset);
+    }
+
+private static function isLetterOrNumber(string $line, int $offset): bool
+    {
+        return \preg_match('/[\pL\pN\pM]/uA', $line, $matches, 0, $offset) === 1;
+    }
+
+private static function isHostChar(string $line, int $offset): bool
+    {
+        return self::hostCharLength($line, $offset) > 0;
+    }
+
+private static function hostCharLength(string $line, int $offset): int
+    {
+        $byte = \ord($line[$offset]);
+        if ($byte < 0x80) {
+            $isSpace       = $byte === 0x09 || $byte === 0x0A || $byte === 0x0C || $byte === 0x0D || $byte === 0x20;
+            $isPunctuation = ($byte >= 0x21 && $byte <= 0x2F) || ($byte >= 0x3A && $byte <= 0x40) || ($byte >= 0x5B && $byte <= 0x60) || ($byte >= 0x7B && $byte <= 0x7E);
+
+            return $isSpace || $isPunctuation ? 0 : 1;
+        }
+
+        if (\preg_match('/[^\x00-\x7F\p{P}\x{A0}\x{1680}\x{2000}-\x{200A}\x{202F}\x{205F}\x{3000}]++/uA', $line, $matches, 0, $offset) !== 1) {
+            return 0;
+        }
+
+        return \strlen($matches[0]);
+    }
+
+private static function isAsciiAlnum(string $c): bool
+    {
+        return ($c >= 'a' && $c <= 'z') || ($c >= 'A' && $c <= 'Z') || ($c >= '0' && $c <= '9');
     }
 }
 }
@@ -2432,275 +3060,6 @@ if ($opener->getLength() >= 2 && $closer->getLength() >= 2) {
 
 \min($closer->getLength(), 2),
         );
-    }
-}
-}
-
-// league/commonmark/src/Node/Node.php
-
-
-namespace CMS\Vendor\League\CommonMark\Node {
-
-use CMS\Vendor\Dflydev\DotAccessData\Data;
-use CMS\Vendor\League\CommonMark\Exception\InvalidArgumentException;
-
-abstract class Node
-{
-
-    public Data $data;
-
-protected int $depth = 0;
-
-protected ?Node $parent = null;
-
-protected ?Node $previous = null;
-
-protected ?Node $next = null;
-
-protected ?Node $firstChild = null;
-
-protected ?Node $lastChild = null;
-
-    public function __construct()
-    {
-        $this->data = new Data([
-            'attributes' => [],
-        ]);
-    }
-
-    public function previous(): ?Node
-    {
-        return $this->previous;
-    }
-
-    public function next(): ?Node
-    {
-        return $this->next;
-    }
-
-    public function parent(): ?Node
-    {
-        return $this->parent;
-    }
-
-    protected function setParent(?Node $node = null): void
-    {
-        $this->parent = $node;
-        $this->depth  = $node === null ? 0 : $node->depth + 1;
-    }
-
-public function insertAfter(Node $sibling): void
-    {
-        $sibling->detach();
-        $sibling->next = $this->next;
-
-        if ($sibling->next) {
-            $sibling->next->previous = $sibling;
-        }
-
-        $sibling->previous = $this;
-        $this->next        = $sibling;
-        $sibling->setParent($this->parent);
-
-        if (! $sibling->next && $sibling->parent) {
-            $sibling->parent->lastChild = $sibling;
-        }
-    }
-
-public function insertBefore(Node $sibling): void
-    {
-        $sibling->detach();
-        $sibling->previous = $this->previous;
-
-        if ($sibling->previous) {
-            $sibling->previous->next = $sibling;
-        }
-
-        $sibling->next  = $this;
-        $this->previous = $sibling;
-        $sibling->setParent($this->parent);
-
-        if (! $sibling->previous && $sibling->parent) {
-            $sibling->parent->firstChild = $sibling;
-        }
-    }
-
-    public function replaceWith(Node $replacement): void
-    {
-        $replacement->detach();
-        $this->insertAfter($replacement);
-        $this->detach();
-    }
-
-    public function detach(): void
-    {
-        if ($this->previous) {
-            $this->previous->next = $this->next;
-        } elseif ($this->parent) {
-            $this->parent->firstChild = $this->next;
-        }
-
-        if ($this->next) {
-            $this->next->previous = $this->previous;
-        } elseif ($this->parent) {
-            $this->parent->lastChild = $this->previous;
-        }
-
-        $this->parent   = null;
-        $this->next     = null;
-        $this->previous = null;
-        $this->depth    = 0;
-    }
-
-    public function hasChildren(): bool
-    {
-        return $this->firstChild !== null;
-    }
-
-    public function firstChild(): ?Node
-    {
-        return $this->firstChild;
-    }
-
-    public function lastChild(): ?Node
-    {
-        return $this->lastChild;
-    }
-
-public function children(): iterable
-    {
-        $children = [];
-        for ($current = $this->firstChild; $current !== null; $current = $current->next) {
-            $children[] = $current;
-        }
-
-        return $children;
-    }
-
-    public function appendChild(Node $child): void
-    {
-        if ($this->lastChild) {
-            $this->lastChild->insertAfter($child);
-        } else {
-            $child->detach();
-            $child->setParent($this);
-            $this->lastChild = $this->firstChild = $child;
-        }
-    }
-
-public function prependChild(Node $child): void
-    {
-        if ($this->firstChild) {
-            $this->firstChild->insertBefore($child);
-        } else {
-            $child->detach();
-            $child->setParent($this);
-            $this->lastChild = $this->firstChild = $child;
-        }
-    }
-
-public function detachChildren(): void
-    {
-        foreach ($this->children() as $children) {
-            $children->setParent(null);
-        }
-
-        $this->firstChild = $this->lastChild = null;
-    }
-
-public function replaceChildren(iterable $children): void
-    {
-        $this->detachChildren();
-        foreach ($children as $item) {
-            $this->appendChild($item);
-        }
-    }
-
-    public function getDepth(): int
-    {
-        return $this->depth;
-    }
-
-    public function walker(): NodeWalker
-    {
-        return new NodeWalker($this);
-    }
-
-    public function iterator(int $flags = 0): NodeIterator
-    {
-        return new NodeIterator($this, $flags);
-    }
-
-public function __clone()
-    {
-
-        $this->parent   = null;
-        $this->previous = null;
-        $this->next     = null;
-
-$children         = $this->children();
-        $this->firstChild = $this->lastChild = null;
-
-foreach ($children as $child) {
-            $this->appendChild(clone $child);
-        }
-
-$this->data = clone $this->data;
-    }
-
-    public static function assertInstanceOf(Node $node): void
-    {
-        if (! $node instanceof static) {
-            throw new InvalidArgumentException(\sprintf('Incompatible node type: expected %s, got %s', static::class, \get_class($node)));
-        }
-    }
-}
-}
-
-// league/commonmark/src/Node/Block/AbstractBlock.php
-
-
-namespace CMS\Vendor\League\CommonMark\Node\Block {
-
-use CMS\Vendor\League\CommonMark\Exception\InvalidArgumentException;
-use CMS\Vendor\League\CommonMark\Node\Node;
-
-abstract class AbstractBlock extends Node
-{
-    protected ?int $startLine = null;
-
-    protected ?int $endLine = null;
-
-    protected function setParent(?Node $node = null): void
-    {
-        if ($node && ! $node instanceof self) {
-            throw new InvalidArgumentException('Parent of block must also be block (cannot be inline)');
-        }
-
-        parent::setParent($node);
-    }
-
-    public function setStartLine(?int $startLine): void
-    {
-        $this->startLine = $startLine;
-        if ($this->endLine === null) {
-            $this->endLine = $startLine;
-        }
-    }
-
-    public function getStartLine(): ?int
-    {
-        return $this->startLine;
-    }
-
-    public function setEndLine(?int $endLine): void
-    {
-        $this->endLine = $endLine;
-    }
-
-    public function getEndLine(): ?int
-    {
-        return $this->endLine;
     }
 }
 }
@@ -3465,6 +3824,18 @@ final class BlockQuoteStartParser implements BlockStartParserInterface
 }
 }
 
+// league/commonmark/src/Parser/Block/BlockContinueParserWithFastPathInterface.php
+
+
+namespace CMS\Vendor\League\CommonMark\Parser\Block {
+
+interface BlockContinueParserWithFastPathInterface extends BlockContinueParserInterface
+{
+
+    public function tryContinueWithoutCursor(string $line): bool;
+}
+}
+
 // league/commonmark/src/Extension/CommonMark/Parser/Block/FencedCodeParser.php
 
 
@@ -3474,11 +3845,12 @@ use CMS\Vendor\League\CommonMark\Extension\CommonMark\Node\Block\FencedCode;
 use CMS\Vendor\League\CommonMark\Parser\Block\AbstractBlockContinueParser;
 use CMS\Vendor\League\CommonMark\Parser\Block\BlockContinue;
 use CMS\Vendor\League\CommonMark\Parser\Block\BlockContinueParserInterface;
+use CMS\Vendor\League\CommonMark\Parser\Block\BlockContinueParserWithFastPathInterface;
 use CMS\Vendor\League\CommonMark\Parser\Cursor;
 use CMS\Vendor\League\CommonMark\Util\ArrayCollection;
 use CMS\Vendor\League\CommonMark\Util\RegexHelper;
 
-final class FencedCodeParser extends AbstractBlockContinueParser
+final class FencedCodeParser extends AbstractBlockContinueParser implements BlockContinueParserWithFastPathInterface
 {
 
     private FencedCode $block;
@@ -3494,6 +3866,22 @@ private ArrayCollection $strings;
     public function getBlock(): FencedCode
     {
         return $this->block;
+    }
+
+    public function tryContinueWithoutCursor(string $line): bool
+    {
+
+        if ($this->block->getOffset() !== 0) {
+            return false;
+        }
+
+if (\strpos($line, $this->block->getChar()) !== false) {
+            return false;
+        }
+
+        $this->addLine($line);
+
+        return true;
     }
 
     public function tryContinue(Cursor $cursor, BlockContinueParserInterface $activeBlockParser): ?BlockContinue
@@ -3558,7 +3946,8 @@ final class FencedCodeStartParser implements BlockStartParserInterface
         }
 
         $indent = $cursor->getIndent();
-        $fence  = $cursor->matchInPlace('/\G[ \t]*(?:`{3,}+(?!.*`)|~{3,})/');
+
+        $fence = $cursor->matchInPlace('/\G[ \t]*+(?:`{3,}+(?![^`]*+`)|~{3,}+)/');
         if ($fence === null) {
             return BlockStart::none();
         }
@@ -3681,7 +4070,7 @@ class HeadingStartParser implements BlockStartParserInterface
         $str   = $cursor->getRemainder();
         $str   = \preg_replace('/^[ \t]*#+[ \t]*$/', '', $str);
         \assert(\is_string($str));
-        $str = \preg_replace('/[ \t]+#+[ \t]*$/', '', $str);
+        $str = \preg_replace('/(?<![ \t])[ \t]++#++[ \t]*+$/', '', $str);
         \assert(\is_string($str));
 
         return new HeadingParser($level, $str);
@@ -3813,7 +4202,7 @@ $match = RegexHelper::matchAt(
             return false;
         }
 
-return ! $parserState->getActiveBlockParser()->canHaveLazyContinuationLines();
+return ! ($parserState->getActiveBlockParser()->getBlock() instanceof Paragraph);
     }
 }
 }
@@ -3827,10 +4216,11 @@ use CMS\Vendor\League\CommonMark\Extension\CommonMark\Node\Block\IndentedCode;
 use CMS\Vendor\League\CommonMark\Parser\Block\AbstractBlockContinueParser;
 use CMS\Vendor\League\CommonMark\Parser\Block\BlockContinue;
 use CMS\Vendor\League\CommonMark\Parser\Block\BlockContinueParserInterface;
+use CMS\Vendor\League\CommonMark\Parser\Block\BlockContinueParserWithFastPathInterface;
 use CMS\Vendor\League\CommonMark\Parser\Cursor;
 use CMS\Vendor\League\CommonMark\Util\ArrayCollection;
 
-final class IndentedCodeParser extends AbstractBlockContinueParser
+final class IndentedCodeParser extends AbstractBlockContinueParser implements BlockContinueParserWithFastPathInterface
 {
 
     private IndentedCode $block;
@@ -3846,6 +4236,23 @@ private ArrayCollection $strings;
     public function getBlock(): IndentedCode
     {
         return $this->block;
+    }
+
+    public function tryContinueWithoutCursor(string $line): bool
+    {
+        if ($line === '') {
+            $this->addLine('');
+
+            return true;
+        }
+
+if (\strncmp($line, '    ', Cursor::INDENT_LEVEL) !== 0) {
+            return false;
+        }
+
+        $this->addLine(\substr($line, Cursor::INDENT_LEVEL));
+
+        return true;
     }
 
     public function tryContinue(Cursor $cursor, BlockContinueParserInterface $activeBlockParser): ?BlockContinue
@@ -3926,6 +4333,8 @@ namespace CMS\Vendor\League\CommonMark\Extension\CommonMark\Parser\Block {
 use CMS\Vendor\League\CommonMark\Extension\CommonMark\Node\Block\ListBlock;
 use CMS\Vendor\League\CommonMark\Extension\CommonMark\Node\Block\ListData;
 use CMS\Vendor\League\CommonMark\Extension\CommonMark\Node\Block\ListItem;
+use CMS\Vendor\League\CommonMark\Extension\DescriptionList\Node\Description;
+use CMS\Vendor\League\CommonMark\Extension\DescriptionList\Node\DescriptionList;
 use CMS\Vendor\League\CommonMark\Node\Block\AbstractBlock;
 use CMS\Vendor\League\CommonMark\Parser\Block\AbstractBlockContinueParser;
 use CMS\Vendor\League\CommonMark\Parser\Block\BlockContinue;
@@ -3995,8 +4404,16 @@ $subitem = $item->firstChild();
     private static function endsWithBlankLine(AbstractBlock $block): bool
     {
         $next = $block->next();
+        if (! $next instanceof AbstractBlock || $block->getEndLine() === $next->getStartLine() - 1) {
+            return false;
+        }
 
-        return $next instanceof AbstractBlock && $block->getEndLine() !== $next->getStartLine() - 1;
+return ! (self::isDescription($block) && self::isDescription($next));
+    }
+
+    private static function isDescription(AbstractBlock $block): bool
+    {
+        return $block instanceof Description || $block instanceof DescriptionList;
     }
 }
 }
@@ -4010,6 +4427,7 @@ use CMS\Vendor\League\CommonMark\Extension\CommonMark\Node\Block\ListBlock;
 use CMS\Vendor\League\CommonMark\Extension\CommonMark\Node\Block\ListData;
 use CMS\Vendor\League\CommonMark\Parser\Block\BlockStart;
 use CMS\Vendor\League\CommonMark\Parser\Block\BlockStartParserInterface;
+use CMS\Vendor\League\CommonMark\Parser\Block\ParagraphParser;
 use CMS\Vendor\League\CommonMark\Parser\Cursor;
 use CMS\Vendor\League\CommonMark\Parser\MarkdownParserStateInterface;
 use CMS\Vendor\League\CommonMark\Util\RegexHelper;
@@ -4021,7 +4439,7 @@ final class ListBlockStartParser implements BlockStartParserInterface, Configura
 
     private ?ConfigurationInterface $config = null;
 
-private ?string $listMarkerRegex = null;
+private ?array $bulletMarkers = null;
 
     public function setConfiguration(ConfigurationInterface $configuration): void
     {
@@ -4034,7 +4452,7 @@ private ?string $listMarkerRegex = null;
             return BlockStart::none();
         }
 
-        $listData = $this->parseList($cursor, $parserState->getParagraphContent() !== null);
+$listData = $this->parseList($cursor, $parserState->getLastMatchedBlockParser() instanceof ParagraphParser);
         if ($listData === null) {
             return BlockStart::none();
         }
@@ -4057,18 +4475,20 @@ $listBlockParser->getBlock()->setTight(true);
     {
         $indent = $cursor->getIndent();
 
-        $tmpCursor = clone $cursor;
-        $tmpCursor->advanceToNextNonSpaceOrTab();
-        $rest = $tmpCursor->getRemainder();
+$line     = $cursor->getLine();
+        $position = $cursor->getNextNonSpacePosition();
+        $offset   = $cursor->getBytePosition() + $position - $cursor->getPosition();
 
-        if (\preg_match($this->listMarkerRegex ?? $this->generateListMarkerRegex(), $rest) === 1) {
+        $marker = $cursor->getNextNonSpaceCharacter();
+        if ($marker !== null && isset(($this->bulletMarkers ?? $this->loadBulletMarkers())[$marker])) {
             $data               = new ListData();
             $data->markerOffset = $indent;
             $data->type         = ListBlock::TYPE_BULLET;
             $data->delimiter    = null;
-            $data->bulletChar   = $rest[0];
+            $data->bulletChar   = $marker;
             $markerLength       = 1;
-        } elseif (($matches = RegexHelper::matchFirst('/^(\d{1,9})([.)])/', $rest)) && (! $inParagraph || $matches[1] === '1')) {
+            $markerBytes        = \strlen($marker);
+        } elseif (\preg_match('/\G(\d{1,9})([.)])/', $line, $matches, 0, $offset) === 1 && (! $inParagraph || (int) $matches[1] === 1)) {
             $data               = new ListData();
             $data->markerOffset = $indent;
             $data->type         = ListBlock::TYPE_ORDERED;
@@ -4076,17 +4496,20 @@ $listBlockParser->getBlock()->setTight(true);
             $data->delimiter    = $matches[2] === '.' ? ListBlock::DELIM_PERIOD : ListBlock::DELIM_PAREN;
             $data->bulletChar   = null;
             $markerLength       = \strlen($matches[0]);
+            $markerBytes        = $markerLength;
         } else {
             return null;
         }
 
-$nextChar = $tmpCursor->peek($markerLength);
+$nextChar = $cursor->getCharacter($position + $markerLength);
         if (! ($nextChar === null || $nextChar === "\t" || $nextChar === ' ')) {
             return null;
         }
 
-if ($inParagraph && ! RegexHelper::matchAt(RegexHelper::REGEX_NON_SPACE, $rest, $markerLength)) {
-            return null;
+if ($inParagraph) {
+            if (! \preg_match(RegexHelper::REGEX_NON_SPACE, $line, $matches, 0, $offset + $markerBytes)) {
+                return null;
+            }
         }
 
         $cursor->advanceToNextNonSpaceOrTab();
@@ -4120,17 +4543,25 @@ if ($inParagraph && ! RegexHelper::matchAt(RegexHelper::REGEX_NON_SPACE, $rest, 
         return $markerLength + $spacesAfterMarker;
     }
 
-private function generateListMarkerRegex(): string
+private function loadBulletMarkers(): array
     {
 
         if ($this->config === null) {
-            return $this->listMarkerRegex = '/^[*+-]/';
+            return $this->bulletMarkers = ['*' => true, '+' => true, '-' => true];
         }
 
         $markers = $this->config->get('commonmark/unordered_list_markers');
         \assert(\is_array($markers));
 
-        return $this->listMarkerRegex = '/^[' . \preg_quote(\implode('', $markers), '/') . ']/';
+$this->bulletMarkers = [];
+        foreach ($markers as $marker) {
+            $chars = \preg_split('//u', (string) $marker, -1, \PREG_SPLIT_NO_EMPTY);
+            foreach ($chars === false ? \str_split((string) $marker) : $chars as $char) {
+                $this->bulletMarkers[(string) $char] = true;
+            }
+        }
+
+        return $this->bulletMarkers;
     }
 }
 }
@@ -4251,7 +4682,6 @@ use CMS\Vendor\League\CommonMark\Parser\Block\BlockStart;
 use CMS\Vendor\League\CommonMark\Parser\Block\BlockStartParserInterface;
 use CMS\Vendor\League\CommonMark\Parser\Cursor;
 use CMS\Vendor\League\CommonMark\Parser\MarkdownParserStateInterface;
-use CMS\Vendor\League\CommonMark\Util\RegexHelper;
 
 final class ThematicBreakStartParser implements BlockStartParserInterface
 {
@@ -4261,8 +4691,14 @@ final class ThematicBreakStartParser implements BlockStartParserInterface
             return BlockStart::none();
         }
 
-        $match = RegexHelper::matchAt(RegexHelper::REGEX_THEMATIC_BREAK, $cursor->getLine(), $cursor->getNextNonSpacePosition());
-        if ($match === null) {
+        $marker = $cursor->getNextNonSpaceCharacter();
+        if ($marker !== '*' && $marker !== '-' && $marker !== '_') {
+            return BlockStart::none();
+        }
+
+$line   = $cursor->getLine();
+        $offset = $cursor->getBytePosition();
+        if (\strspn($line, $marker . " \t", $offset) !== \strlen($line) - $offset || \substr_count($line, $marker, $offset) < 3) {
             return BlockStart::none();
         }
 
@@ -4286,7 +4722,7 @@ use CMS\Vendor\League\CommonMark\Util\UrlEncoder;
 
 final class AutolinkParser implements InlineParserInterface
 {
-    private const EMAIL_REGEX      = '<([a-zA-Z0-9.!#$%&\'*+\\/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*)>';
+    private const EMAIL_REGEX      = '<([a-zA-Z0-9.!#$%&\'*+\\/=?^_`{|}~-]++@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*+)>';
     private const OTHER_LINK_REGEX = '<([A-Za-z][A-Za-z0-9.+-]{1,31}:[^<>\x00-\x20]*)>';
 
     public function getMatchDefinition(): InlineParserMatch
@@ -4340,14 +4776,17 @@ private array $seenBackticks = [];
 
     public function getMatchDefinition(): InlineParserMatch
     {
-        return InlineParserMatch::regex('`+');
+
+return InlineParserMatch::regex('(?<!`)`|(?<=(?<!\\\\)\\\\`|(?<!\\\\)\\\\\\\\\\\\`)`');
     }
 
     public function parse(InlineParserContext $inlineContext): bool
     {
-        $ticks  = $inlineContext->getFullMatch();
         $cursor = $inlineContext->getCursor();
-        $cursor->advanceBy($inlineContext->getFullMatchLength());
+        $ticks  = $cursor->matchInPlace('/\\G`+/');
+        if ($ticks === null) {
+            return false;
+        }
 
         $currentPosition = $cursor->getPosition();
         $previousState   = $cursor->saveState();
@@ -4390,7 +4829,7 @@ private function findMatchingTicks(int $openTickLength, Cursor $cursor): bool
             return false;
         }
 
-if ($this->lastCursorScanned && isset($this->seenBackticks[$openTickLength]) && $this->seenBackticks[$openTickLength] <= $cursor->getPosition()) {
+if ($this->lastCursorScanned && ($this->seenBackticks[$openTickLength] ?? 0) <= $cursor->getPosition()) {
             return false;
         }
 
@@ -4560,14 +4999,14 @@ private function tryParseInlineLinkAndTitle(Cursor $cursor): ?array
         $previousState = $cursor->saveState();
 
         $cursor->advanceBy(1);
-        $cursor->advanceToNextNonSpaceOrNewline();
+        self::skipSpacesTabsAndNewline($cursor);
         if (($dest = LinkParserHelper::parseLinkDestination($cursor)) === null) {
             $cursor->restoreState($previousState);
 
             return null;
         }
 
-        $cursor->advanceToNextNonSpaceOrNewline();
+        self::skipSpacesTabsAndNewline($cursor);
         $previousCharacter = $cursor->peek(-1);
 
         \assert(\is_string($previousCharacter));
@@ -4578,7 +5017,7 @@ private function tryParseInlineLinkAndTitle(Cursor $cursor): ?array
             $title = LinkParserHelper::parseLinkTitle($cursor) ?? '';
         }
 
-        $cursor->advanceToNextNonSpaceOrNewline();
+        self::skipSpacesTabsAndNewline($cursor);
 
         if ($cursor->getCurrentCharacter() !== ')') {
             $cursor->restoreState($previousState);
@@ -4589,6 +5028,11 @@ private function tryParseInlineLinkAndTitle(Cursor $cursor): ?array
         $cursor->advanceBy(1);
 
         return ['url' => $dest, 'title' => $title];
+    }
+
+private static function skipSpacesTabsAndNewline(Cursor $cursor): void
+    {
+        $cursor->matchInPlace('/\G[ \t]*+(?:\n[ \t]*+)?/');
     }
 
     private function tryParseReference(Cursor $cursor, ReferenceMapInterface $referenceMap, Bracket $opener, int $startPos): ?ReferenceInterface
@@ -4725,6 +5169,7 @@ final class EscapableParser implements InlineParserInterface
 namespace CMS\Vendor\League\CommonMark\Extension\CommonMark\Parser\Inline {
 
 use CMS\Vendor\League\CommonMark\Extension\CommonMark\Node\Inline\HtmlInline;
+use CMS\Vendor\League\CommonMark\Parser\Cursor;
 use CMS\Vendor\League\CommonMark\Parser\Inline\InlineParserInterface;
 use CMS\Vendor\League\CommonMark\Parser\Inline\InlineParserMatch;
 use CMS\Vendor\League\CommonMark\Parser\InlineParserContext;
@@ -4732,19 +5177,89 @@ use CMS\Vendor\League\CommonMark\Util\RegexHelper;
 
 final class HtmlInlineParser implements InlineParserInterface
 {
+
+    private const TAG_REGEX = '/(*NO_START_OPT)\G(?:' . RegexHelper::PARTIAL_OPENTAG . '|' . RegexHelper::PARTIAL_CLOSETAG . ')/';
+
+private ?\WeakReference $cursor = null;
+
+private string $tagRegex = self::TAG_REGEX;
+
+private array $lastTerminator = [];
+
     public function getMatchDefinition(): InlineParserMatch
     {
-        return InlineParserMatch::regex(RegexHelper::PARTIAL_HTMLTAG)->caseSensitive();
+
+return InlineParserMatch::regex('<(?=[A-Za-z\/!?])')->caseSensitive();
     }
 
     public function parse(InlineParserContext $inlineContext): bool
     {
-        $inline = $inlineContext->getFullMatch();
+        $cursor = $inlineContext->getCursor();
+        $line   = $cursor->getLine();
+        $start  = $cursor->getBytePosition();
 
-        $inlineContext->getCursor()->advanceBy($inlineContext->getFullMatchLength());
+        if ($this->cursor === null || $this->cursor->get() !== $cursor) {
+            $this->cursor         = \WeakReference::create($cursor);
+            $this->lastTerminator = [];
+
+            $this->tagRegex = self::TAG_REGEX . (\mb_check_encoding($line, 'ASCII') ? '' : 'u');
+        }
+
+        $next = $line[$start + 1] ?? '';
+        if ($next === '!' || $next === '?') {
+            $inline = $this->matchUntilTerminator($line, $start);
+        } elseif (\preg_match($this->tagRegex, $line, $m, 0, $start) === 1) {
+            $inline = $m[0];
+        } else {
+            $inline = null;
+        }
+
+        if ($inline === null) {
+            return false;
+        }
+
+        $cursor->advanceBy(\mb_strlen($inline, 'UTF-8'));
         $inlineContext->getContainer()->appendChild(new HtmlInline($inline));
 
         return true;
+    }
+
+private function matchUntilTerminator(string $line, int $start): ?string
+    {
+        if (\substr_compare($line, '<!--', $start, 4) === 0) {
+            foreach (['<!-->', '<!--->'] as $emptyComment) {
+                if (\substr_compare($line, $emptyComment, $start, \strlen($emptyComment)) === 0) {
+                    return $emptyComment;
+                }
+            }
+
+            [$openerLength, $terminator] = [4, '-->'];
+        } elseif ($line[$start + 1] === '?') {
+            [$openerLength, $terminator] = [2, '?>'];
+        } elseif (\substr_compare($line, '<![CDATA[', $start, 9) === 0) {
+            [$openerLength, $terminator] = [9, ']]>'];
+        } elseif (self::isAsciiLetter($line[$start + 2] ?? '')) {
+
+            [$openerLength, $terminator] = [3, '>'];
+        } else {
+            return null;
+        }
+
+        $from = $start + $openerLength;
+        $last = $this->lastTerminator[$terminator] ??= \strrpos($line, $terminator);
+        if ($last === false || $last < $from) {
+            return null;
+        }
+
+        $end = \strpos($line, $terminator, $from);
+        \assert($end !== false);
+
+        return \substr($line, $start, $end + \strlen($terminator) - $start);
+    }
+
+    private static function isAsciiLetter(string $char): bool
+    {
+        return ($char >= 'a' && $char <= 'z') || ($char >= 'A' && $char <= 'Z');
     }
 }
 }
@@ -5496,6 +6011,49 @@ public function getXmlAttributes(Node $node): array
 }
 }
 
+// league/commonmark/src/Extension/DescriptionList/Node/Description.php
+
+
+namespace CMS\Vendor\League\CommonMark\Extension\DescriptionList\Node {
+
+use CMS\Vendor\League\CommonMark\Node\Block\AbstractBlock;
+use CMS\Vendor\League\CommonMark\Node\Block\TightBlockInterface;
+
+class Description extends AbstractBlock implements TightBlockInterface
+{
+    private bool $tight;
+
+    public function __construct(bool $tight = false)
+    {
+        parent::__construct();
+
+        $this->tight = $tight;
+    }
+
+    public function isTight(): bool
+    {
+        return $this->tight;
+    }
+
+    public function setTight(bool $tight): void
+    {
+        $this->tight = $tight;
+    }
+}
+}
+
+// league/commonmark/src/Extension/DescriptionList/Node/DescriptionList.php
+
+
+namespace CMS\Vendor\League\CommonMark\Extension\DescriptionList\Node {
+
+use CMS\Vendor\League\CommonMark\Node\Block\AbstractBlock;
+
+class DescriptionList extends AbstractBlock
+{
+}
+}
+
 // league/commonmark/src/Extension/DisallowedRawHtml/DisallowedRawHtmlExtension.php
 
 
@@ -5577,7 +6135,7 @@ private ConfigurationInterface $config;
 
 $regex = \sprintf('/<(\/?(?:%s)(?:[\s\/>]|$))/i', \implode('|', \array_map('preg_quote', $tags)));
 
-return \preg_replace($regex, '&lt;$1', $rendered);
+return \preg_replace($regex, '&lt;$1', $rendered) ?? \htmlspecialchars($rendered, \ENT_NOQUOTES);
     }
 
     public function setConfiguration(ConfigurationInterface $configuration): void
@@ -5587,6 +6145,45 @@ return \preg_replace($regex, '&lt;$1', $rendered);
         if ($this->innerRenderer instanceof ConfigurationAwareInterface) {
             $this->innerRenderer->setConfiguration($configuration);
         }
+    }
+}
+}
+
+// league/commonmark/src/Reference/ReferenceableInterface.php
+
+
+namespace CMS\Vendor\League\CommonMark\Reference {
+
+interface ReferenceableInterface
+{
+    public function getReference(): ReferenceInterface;
+}
+}
+
+// league/commonmark/src/Extension/Footnote/Node/Footnote.php
+
+
+namespace CMS\Vendor\League\CommonMark\Extension\Footnote\Node {
+
+use CMS\Vendor\League\CommonMark\Node\Block\AbstractBlock;
+use CMS\Vendor\League\CommonMark\Reference\ReferenceInterface;
+use CMS\Vendor\League\CommonMark\Reference\ReferenceableInterface;
+
+final class Footnote extends AbstractBlock implements ReferenceableInterface
+{
+
+    private ReferenceInterface $reference;
+
+    public function __construct(ReferenceInterface $reference)
+    {
+        parent::__construct();
+
+        $this->reference = $reference;
+    }
+
+    public function getReference(): ReferenceInterface
+    {
+        return $this->reference;
     }
 }
 }
@@ -6019,6 +6616,7 @@ final class TableExtension implements ConfigurableExtensionInterface
 
 namespace CMS\Vendor\League\CommonMark\Extension\Table {
 
+use CMS\Vendor\League\CommonMark\Node\Node;
 use CMS\Vendor\League\CommonMark\Parser\Block\AbstractBlockContinueParser;
 use CMS\Vendor\League\CommonMark\Parser\Block\BlockContinue;
 use CMS\Vendor\League\CommonMark\Parser\Block\BlockContinueParserInterface;
@@ -6042,17 +6640,17 @@ private array $headerCells;
 
 private bool $nextIsSeparatorLine = true;
 
-    private int $remainingAutocompletedCells;
+private int $maxAutocompletedCells;
 
 private bool $canHaveLazyContinuationLines = false;
 
 public function __construct(array $columns, array $headerCells, int $remainingAutocompletedCells = self::DEFAULT_MAX_AUTOCOMPLETED_CELLS)
     {
-        $this->block                       = new Table();
-        $this->bodyLines                   = new ArrayCollection();
-        $this->columns                     = $columns;
-        $this->headerCells                 = $headerCells;
-        $this->remainingAutocompletedCells = $remainingAutocompletedCells;
+        $this->block                 = new Table();
+        $this->bodyLines             = new ArrayCollection();
+        $this->columns               = $columns;
+        $this->headerCells           = $headerCells;
+        $this->maxAutocompletedCells = $remainingAutocompletedCells;
     }
 
     public function canHaveLazyContinuationLines(): bool
@@ -6068,13 +6666,9 @@ public function __construct(array $columns, array $headerCells, int $remainingAu
     public function tryContinue(Cursor $cursor, BlockContinueParserInterface $activeBlockParser): ?BlockContinue
     {
 
-$this->canHaveLazyContinuationLines = \strpos($cursor->getLine(), '|') === false;
+$this->canHaveLazyContinuationLines = \trim($cursor->getRemainder(), " \t") !== '|';
 
-        if ($this->canHaveLazyContinuationLines) {
-            return BlockContinue::none();
-        }
-
-        return BlockContinue::at($cursor);
+        return BlockContinue::none();
     }
 
     public function addLine(string $line): void
@@ -6104,6 +6698,9 @@ $this->canHaveLazyContinuationLines = \strpos($cursor->getLine(), '|') === false
             $headerRow->appendChild($tableCell);
         }
 
+$root               = $this->getRootNode();
+        $autocompletedCells = (int) $root->data->get('table_extension/autocompleted_cells', 0);
+
         $body = null;
         foreach ($this->bodyLines as $rowLine) {
             $cells = self::split($rowLine);
@@ -6111,9 +6708,9 @@ $this->canHaveLazyContinuationLines = \strpos($cursor->getLine(), '|') === false
 
 for ($i = 0; $i < $headerColumns; $i++) {
 
-                if (! isset($cells[$i]) && $this->remainingAutocompletedCells-- <= 0) {
+                if (! isset($cells[$i]) && ++$autocompletedCells > $this->maxAutocompletedCells) {
 
-                    return;
+                    break;
                 }
 
                 $cell      = $cells[$i] ?? '';
@@ -6129,6 +6726,18 @@ for ($i = 0; $i < $headerColumns; $i++) {
 
             $body->appendChild($row);
         }
+
+        $root->data->set('table_extension/autocompleted_cells', \min($autocompletedCells, $this->maxAutocompletedCells));
+    }
+
+    private function getRootNode(): Node
+    {
+        $node = $this->block;
+        while (($parent = $node->parent()) !== null) {
+            $node = $parent;
+        }
+
+        return $node;
     }
 
     private function parseCell(string $cell, int $column, InlineParserEngineInterface $inlineParser): TableCell
@@ -6144,42 +6753,26 @@ for ($i = 0; $i < $headerColumns; $i++) {
 
 public static function split(string $line): array
     {
-
-$line   = \trim($line);
-        $length = \strlen($line);
-
-        $i = 0;
-        if ($length > 0 && $line[0] === '|') {
-            $i = 1;
-        }
-
+        $line  = \trim($line);
+        $start = ($line[0] ?? '') === '|' ? 1 : 0;
         $cells = [];
-        $sb    = '';
+        $cell  = '';
 
-        for (; $i < $length; $i++) {
-            switch ($c = $line[$i]) {
-                case '\\':
-                    if ($i + 1 < $length && $line[$i + 1] === '|') {
+        while (($pipe = \strpos($line, '|', $start)) !== false) {
 
-$sb .= '|';
-                        $i++;
-                    } else {
-
-                        $sb .= '\\';
-                    }
-
-                    break;
-                case '|':
-                    $cells[] = $sb;
-                    $sb      = '';
-                    break;
-                default:
-                    $sb .= $c;
+            if ($pipe > $start && $line[$pipe - 1] === '\\') {
+                $cell .= \substr($line, $start, $pipe - $start - 1);
+                $cell .= '|';
+            } else {
+                $cells[] = $cell . \substr($line, $start, $pipe - $start);
+                $cell    = '';
             }
+
+            $start = $pipe + 1;
         }
 
-        if ($sb !== '') {
-            $cells[] = $sb;
+        if ($cell !== '' || $start < \strlen($line)) {
+            $cells[] = $cell . \substr($line, $start);
         }
 
         return $cells;
@@ -6382,6 +6975,10 @@ final class TableStartParser implements BlockStartParserInterface
 
     public function tryStart(Cursor $cursor, MarkdownParserStateInterface $parserState): ?BlockStart
     {
+        if ($cursor->isIndented()) {
+            return BlockStart::none();
+        }
+
         $paragraph = $parserState->getParagraphContent();
         if ($paragraph === null) {
             return BlockStart::none();
@@ -6402,19 +6999,23 @@ $headerCells = TableParser::split($lastLine);
 
         $cursor->advanceToEnd();
 
-        $parsers = [];
+        $parsers     = [];
+        $lineOffsets = [];
 
         if ($lastLineBreak !== false) {
             $p = new ParagraphParser();
             $p->addLine(\substr($paragraph, 0, $lastLineBreak));
             $parsers[] = $p;
+
+$lineOffsets = [null, 1];
         }
 
         $parsers[] = new TableParser($columns, $headerCells, $this->maxAutocompletedCells);
 
         return BlockStart::of(...$parsers)
             ->at($cursor)
-            ->replaceActiveBlockParser();
+            ->replaceActiveBlockParser()
+            ->withLineOffsets(...$lineOffsets);
     }
 
 private static function parseSeparator(Cursor $cursor): array
@@ -6425,7 +7026,8 @@ $line   = $cursor->getRemainder();
 
         $columns = [];
         $pipes   = 0;
-        $valid   = false;
+
+        $valid = false;
 
         for ($i = 0; $i < $length;) {
             switch ($c = $line[$i]) {
@@ -6437,7 +7039,7 @@ $line   = $cursor->getRemainder();
                         return [];
                     }
 
-$valid = true;
+                    $valid = true;
                     break;
                 case '-':
                 case ':':
@@ -6449,7 +7051,8 @@ $valid = true;
                     $left  = false;
                     $right = false;
                     if ($c === ':') {
-                        $left = true;
+                        $left  = true;
+                        $valid = true;
                         $i++;
                     }
 
@@ -6463,6 +7066,7 @@ $valid = true;
 
                     if ($i < $length && $line[$i] === ':') {
                         $right = true;
+                        $valid = true;
                         $i++;
                     }
 
@@ -6561,7 +7165,9 @@ final class TaskListItemMarker extends AbstractInline
 
 namespace CMS\Vendor\League\CommonMark\Extension\TaskList {
 
+use CMS\Vendor\League\CommonMark\Extension\Attributes\Node\Attributes;
 use CMS\Vendor\League\CommonMark\Extension\CommonMark\Node\Block\ListItem;
+use CMS\Vendor\League\CommonMark\Extension\Footnote\Node\Footnote;
 use CMS\Vendor\League\CommonMark\Node\Block\Paragraph;
 use CMS\Vendor\League\CommonMark\Parser\Inline\InlineParserInterface;
 use CMS\Vendor\League\CommonMark\Parser\Inline\InlineParserMatch;
@@ -6579,7 +7185,16 @@ final class TaskListItemMarkerParser implements InlineParserInterface
     {
         $container = $inlineContext->getContainer();
 
-if ($container->hasChildren() || ! ($container instanceof Paragraph && $container->parent() && $container->parent() instanceof ListItem)) {
+if (! $container instanceof Paragraph || ! $container->parent() instanceof ListItem || $container->hasChildren()) {
+            return false;
+        }
+
+$previous = $container->previous();
+        while ($previous instanceof Attributes || $previous instanceof Footnote) {
+            $previous = $previous->previous();
+        }
+
+        if ($previous !== null) {
             return false;
         }
 
@@ -6707,11 +7322,7 @@ if (\substr($content, 0, 3) === "\xEF\xBB\xBF") {
 
 public function getLines(): iterable
     {
-        $this->splitLinesIfNeeded();
-
-        \assert($this->lines !== null);
-
-foreach ($this->lines as $i => $line) {
+        foreach ($this->splitLinesIfNeeded() as $i => $line) {
             yield $this->lineOffset + $i + 1 => $line;
         }
     }
@@ -6725,10 +7336,10 @@ foreach ($this->lines as $i => $line) {
         return $this->lineCount;
     }
 
-    private function splitLinesIfNeeded(): void
+private function splitLinesIfNeeded(): array
     {
         if ($this->lines !== null) {
-            return;
+            return $this->lines;
         }
 
         $lines = \preg_split('/\r\n|\n|\r/', $this->content);
@@ -6743,6 +7354,8 @@ if (\end($this->lines) === '') {
         }
 
         $this->lineCount = \count($this->lines);
+
+        return $this->lines;
     }
 }
 }
@@ -7394,6 +8007,8 @@ private bool $replaceActiveBlockParser = false;
 
     private bool $isAborting = false;
 
+private array $lineOffsets = [];
+
     private function __construct(BlockContinueParserInterface ...$blockParsers)
     {
         $this->blockParsers = $blockParsers;
@@ -7431,6 +8046,18 @@ public function replaceActiveBlockParser(): self
         $this->replaceActiveBlockParser = true;
 
         return $this;
+    }
+
+public function withLineOffsets(?int ...$lineOffsets): self
+    {
+        $this->lineOffsets = \array_values($lineOffsets);
+
+        return $this;
+    }
+
+public function getLineOffsets(): array
+    {
+        return $this->lineOffsets;
     }
 
 public static function none(): ?self
@@ -7859,49 +8486,78 @@ if ($this->lastTabPosition === false || $this->currentPosition > $this->lastTabP
             return;
         }
 
-        if ($this->isMultibyte) {
-            $startByte    = $this->byteOffset($this->currentPosition);
-            $endByte      = $this->byteOffset(\min($this->currentPosition + $characters, $this->length));
-            $nextFewChars = \substr($this->line, $startByte, $endByte - $startByte);
-        } else {
-            $nextFewChars = \substr($this->line, $this->currentPosition, $characters);
+        $byte      = $this->isMultibyte ? $this->byteOffset($this->currentPosition) : $this->currentPosition;
+        $lineBytes = \strlen($this->line);
+
+        if ($characters < 0) {
+
+$sliceLength = $this->isMultibyte ? $this->byteOffset($this->currentPosition + $characters) - $byte : $characters;
+            if ($sliceLength === 0 || $lineBytes + $sliceLength <= $byte) {
+                return;
+            }
         }
 
-        if ($characters === 1) {
-            $asArray = [$nextFewChars];
-        } elseif ($this->isMultibyte) {
+        while ($byte < $lineBytes) {
+            if (! $this->isMultibyte && $characters > 4) {
 
-            $asArray = \mb_str_split($nextFewChars, 1, 'UTF-8');
-        } else {
-            $asArray = \str_split($nextFewChars);
-        }
-
-        foreach ($asArray as $c) {
-            if ($c === "\t") {
-                $charsToTab = 4 - ($this->column % 4);
-                if ($advanceByColumns) {
-                    $this->partiallyConsumedTab = $charsToTab > $characters;
-                    $charsToAdvance             = $charsToTab > $characters ? $characters : $charsToTab;
-                    $this->column              += $charsToAdvance;
-                    $this->currentPosition     += $this->partiallyConsumedTab ? 0 : 1;
-                    $characters                -= $charsToAdvance;
-                } else {
+                $run = \strcspn($this->line, "\t", $byte, $characters);
+                if ($run > 0) {
                     $this->partiallyConsumedTab = false;
-                    $this->column              += $charsToTab;
-                    $this->currentPosition++;
-                    $characters--;
+                    $this->currentPosition     += $run;
+                    $this->column              += $run;
+                    $characters                -= $run;
+                    $byte                      += $run;
+
+                    if ($characters === 0 || $byte === $lineBytes) {
+                        break;
+                    }
                 }
+            }
+
+            $character = $this->line[$byte];
+            if ($character === "\t") {
+                $charsToTab = 4 - ($this->column % 4);
+                if ($advanceByColumns && $charsToTab > $characters) {
+                    $this->partiallyConsumedTab = true;
+                    $this->column              += $characters;
+
+                    break;
+                }
+
+                $this->column += $charsToTab;
+                $characters   -= $advanceByColumns ? $charsToTab : 1;
             } else {
-                $this->partiallyConsumedTab = false;
-                $this->currentPosition++;
                 $this->column++;
                 $characters--;
+            }
+
+            $this->partiallyConsumedTab = false;
+            $this->currentPosition++;
+
+            if ($this->isMultibyte) {
+
+                $lead  = \ord($character);
+                $byte += $lead < 0x80 ? 1 : ($lead < 0xE0 ? 2 : ($lead < 0xF0 ? 3 : 4));
+
+                if ($this->currentPosition % self::BYTE_OFFSET_CHECKPOINT_INTERVAL === 0) {
+                    $checkpoint                                 = \intdiv($this->currentPosition, self::BYTE_OFFSET_CHECKPOINT_INTERVAL);
+                    $this->byteOffsetCheckpoints[$checkpoint] ??= $byte;
+                }
+            } else {
+                $byte++;
             }
 
             if ($characters <= 0) {
                 break;
             }
         }
+
+        if (! $this->isMultibyte) {
+            return;
+        }
+
+$this->lastByteOffsetPosition = $this->currentPosition;
+        $this->lastByteOffset         = $byte;
     }
 
 public function advanceBySpaceOrTab(): bool
@@ -8248,17 +8904,32 @@ final class NewlineParser implements InlineParserInterface
 
     public function parse(InlineParserContext $inlineContext): bool
     {
-        $inlineContext->getCursor()->advanceBy(1);
+        $cursor = $inlineContext->getCursor();
 
 $spaces     = 0;
         $lastInline = $inlineContext->getContainer()->lastChild();
         if ($lastInline instanceof Text) {
             $trimmed = \rtrim($lastInline->getLiteral(), ' ');
             $spaces  = \strlen($lastInline->getLiteral()) - \strlen($trimmed);
+
+if ($spaces > 0 && $cursor->peek(-$spaces) !== ' ') {
+                $typed = 0;
+                while ($cursor->peek(-1 - $typed) === ' ') {
+                    $typed++;
+                }
+
+                if ($typed > 0) {
+                    $trimmed .= \str_repeat(' ', $spaces - $typed);
+                    $spaces   = $typed;
+                }
+            }
+
             if ($spaces) {
                 $lastInline->setLiteral($trimmed);
             }
         }
+
+        $cursor->advanceBy(1);
 
         if ($spaces >= 2) {
             $inlineContext->getContainer()->appendChild(new Newline(Newline::HARDBREAK));
@@ -8372,6 +9043,7 @@ interface InlineParserEngineInterface
 namespace CMS\Vendor\League\CommonMark\Parser {
 
 use CMS\Vendor\League\CommonMark\Environment\EnvironmentInterface;
+use CMS\Vendor\League\CommonMark\Exception\UnexpectedEncodingException;
 use CMS\Vendor\League\CommonMark\Node\Block\AbstractBlock;
 use CMS\Vendor\League\CommonMark\Node\Inline\AdjacentTextMerger;
 use CMS\Vendor\League\CommonMark\Node\Inline\Text;
@@ -8387,6 +9059,8 @@ private ReferenceMapInterface $referenceMap;
 
 private array $parsers = [];
 
+private int $slotCount;
+
     public function __construct(EnvironmentInterface $environment, ReferenceMapInterface $referenceMap)
     {
         $this->environment  = $environment;
@@ -8396,43 +9070,74 @@ private array $parsers = [];
             \assert($parser instanceof InlineParserInterface);
             $regex = $parser->getMatchDefinition()->getRegex();
 
-            $this->parsers[] = [$parser, $regex, \strlen($regex) !== \mb_strlen($regex, 'UTF-8')];
+            $this->parsers[] = [$parser, $regex, \strlen($regex) !== \mb_strlen($regex, 'UTF-8'), \strpos($regex, '\K') !== false];
         }
+
+        $this->slotCount = \max(1, \count($this->parsers) * 2);
     }
 
     public function parse(string $contents, AbstractBlock $block): void
     {
-        $contents = \trim($contents);
-        $cursor   = new Cursor($contents);
+
+        $contents = \ltrim(\rtrim($contents, " \t\n\r\0\x0B\f"), " \t\n\r\0\x0B");
+
+$candidates = $this->matchParsers($contents);
+
+if ($candidates === []) {
+            if ($contents !== '') {
+                $this->addPlainText($contents, $block);
+            }
+
+            AdjacentTextMerger::mergeChildNodes($block);
+
+            return;
+        }
+
+        $cursor = new Cursor($contents);
 
         $inlineParserContext = new InlineParserContext($cursor, $block, $this->referenceMap, $this->environment->getConfiguration()->get('max_delimiters_per_line'));
 
-foreach ($this->matchParsers($contents) as $matchPosition => $parsers) {
-            $currentPosition = $cursor->getPosition();
+        $lastPosition = -1;
+        $parsed       = true;
+        foreach ($candidates as $key => $matches) {
+            $matchPosition = \intdiv($key, $this->slotCount);
 
-            if ($currentPosition > $matchPosition) {
+            if ($matchPosition !== $lastPosition) {
+                if (! $parsed) {
+
+                    $this->addPlainText((string) $cursor->getCurrentCharacter(), $block);
+                    $cursor->advance();
+                }
+
+                $lastPosition    = $matchPosition;
+                $currentPosition = $cursor->getPosition();
+
+                if ($currentPosition > $matchPosition) {
+                    $parsed = true;
+                    continue;
+                }
+
+if ($currentPosition < $matchPosition) {
+                    $cursor->advanceBy($matchPosition - $currentPosition);
+                    $this->addPlainText($cursor->getPreviousText(), $block);
+                }
+
+                $parsed = false;
+            } elseif ($parsed) {
+
                 continue;
             }
 
-if ($currentPosition < $matchPosition) {
-                $cursor->advanceBy($matchPosition - $currentPosition);
-                $this->addPlainText($cursor->getPreviousText(), $block);
-            }
-
-$parsed = false;
-            foreach ($parsers as [$parser, $matches]) {
-                if ($parser->parse($inlineParserContext->withMatches($matches))) {
-
-                    $parsed = true;
+$parser = $this->parsers[$key % $this->slotCount >> 1][0];
+            foreach (self::matchSets($matches) as $set) {
+                if ($parsed = $parser->parse($inlineParserContext->withMatches($set))) {
                     break;
                 }
             }
+        }
 
-            if ($parsed) {
-                continue;
-            }
-
-$this->addPlainText((string) $cursor->getCurrentCharacter(), $block);
+        if (! $parsed) {
+            $this->addPlainText((string) $cursor->getCurrentCharacter(), $block);
             $cursor->advance();
         }
 
@@ -8447,6 +9152,24 @@ $delimiterStack = $inlineParserContext->getDelimiterStack();
 AdjacentTextMerger::mergeChildNodes($block);
     }
 
+private static function matchSets($matches): array
+    {
+        if (! \is_array($matches)) {
+            return [[$matches]];
+        }
+
+        if (\is_array(\reset($matches))) {
+
+            $sets = $matches;
+
+            return $sets;
+        }
+
+$set = $matches;
+
+        return [$set];
+    }
+
     private function addPlainText(string $text, AbstractBlock $container): void
     {
         $lastInline = $container->lastChild();
@@ -8459,45 +9182,115 @@ AdjacentTextMerger::mergeChildNodes($block);
 
 private function matchParsers(string $contents): array
     {
-        $contents    = \trim($contents);
         $isMultibyte = ! \mb_check_encoding($contents, 'ASCII');
+        $slotCount   = $this->slotCount;
 
-        $ret = [];
+if (\preg_match('//u', $contents) !== 1) {
+            throw new UnexpectedEncodingException('Unexpected encoding - UTF-8 or ASCII was expected');
+        }
 
-        foreach ($this->parsers as [$parser, $regex, $isRegexMultibyte]) {
-            if ($isMultibyte || $isRegexMultibyte) {
+        $ret            = [];
+        $slot           = 0;
+        $lastByteOffset = 0;
+        $lastCharOffset = 0;
+        $lastKey        = -1;
+
+$collect = static function (array $match) use (&$ret, &$slot, &$lastByteOffset, &$lastCharOffset, &$lastKey, $contents, $isMultibyte, $slotCount): string {
+
+$fullMatch = $match[0];
+
+            if ($isMultibyte) {
+
+$lastCharOffset += \mb_strlen(\substr($contents, $lastByteOffset, $fullMatch[1] - $lastByteOffset), 'UTF-8');
+                $lastByteOffset  = $fullMatch[1];
+                $offset          = $lastCharOffset;
+            } else {
+                $offset = $fullMatch[1];
+            }
+
+            $key = $offset * $slotCount + $slot;
+            if ($key === $lastKey) {
+                $key++;
+            }
+
+            $lastKey = $key;
+
+            if (\count($match) === 1) {
+                $ret[$key] = $fullMatch[0];
+
+                return '';
+            }
+
+$matches = \array_column($match, 0);
+            \assert($matches !== []);
+            $ret[$key] = $matches;
+
+            return '';
+        };
+
+        foreach ($this->parsers as $parserIndex => [, $regex, $isRegexMultibyte, $usesK]) {
+            $isUtf8Regex = $isMultibyte || $isRegexMultibyte;
+            if ($isUtf8Regex) {
                 $regex .= 'u';
             }
 
-if (! \preg_match_all($regex, $contents, $matches, \PREG_OFFSET_CAPTURE | \PREG_SET_ORDER)) {
+if ($usesK) {
+                foreach ($this->collectWithMatchAll($regex, $contents, $isMultibyte, $parserIndex * 2) as $key => $sets) {
+                    $ret[$key] = $sets;
+                }
+
                 continue;
             }
 
-$lastByteOffset = 0;
+if (\preg_match($regex, $contents) !== 1) {
+                continue;
+            }
+
+            $slot           = $parserIndex * 2;
+            $lastByteOffset = 0;
             $lastCharOffset = 0;
-            foreach ($matches as $match) {
-                if ($isMultibyte) {
+            $lastKey        = -1;
 
-$lastCharOffset += \mb_strlen(\substr($contents, $lastByteOffset, $match[0][1] - $lastByteOffset), 'UTF-8');
-                    $lastByteOffset  = $match[0][1];
-                    $offset          = $lastCharOffset;
-                } else {
-                    $offset = \intval($match[0][1]);
+            if (\preg_replace_callback($regex, $collect, $contents, -1, $count, \PREG_OFFSET_CAPTURE) !== null) {
+                continue;
+            }
+
+foreach ($ret as $key => $unused) {
+                if ($key % $slotCount >> 1 === $parserIndex) {
+                    unset($ret[$key]);
                 }
-
-$m = \array_column($match, 0);
-
-                if ($m === []) {
-                    continue;
-                }
-
-$ret[$offset][] = [$parser, $m];
             }
         }
 
 \ksort($ret);
 
         return $ret;
+    }
+
+private function collectWithMatchAll(string $regex, string $contents, bool $isMultibyte, int $slot): array
+    {
+        $found = [];
+        if (! \preg_match_all($regex, $contents, $matches, \PREG_OFFSET_CAPTURE | \PREG_SET_ORDER)) {
+            return $found;
+        }
+
+        $lastByteOffset = 0;
+        $lastCharOffset = 0;
+        foreach ($matches as $match) {
+            if ($isMultibyte) {
+                $lastCharOffset += \mb_strlen(\substr($contents, $lastByteOffset, $match[0][1] - $lastByteOffset), 'UTF-8');
+                $lastByteOffset  = $match[0][1];
+                $offset          = $lastCharOffset;
+            } else {
+                $offset = \intval($match[0][1]);
+            }
+
+            $matched = \array_column($match, 0);
+            \assert($matched !== []);
+            $found[$offset * $this->slotCount + $slot][] = $matched;
+        }
+
+        return $found;
     }
 }
 }
@@ -8530,6 +9323,7 @@ use CMS\Vendor\League\CommonMark\Input\MarkdownInput;
 use CMS\Vendor\League\CommonMark\Node\Block\Document;
 use CMS\Vendor\League\CommonMark\Node\Block\Paragraph;
 use CMS\Vendor\League\CommonMark\Parser\Block\BlockContinueParserInterface;
+use CMS\Vendor\League\CommonMark\Parser\Block\BlockContinueParserWithFastPathInterface;
 use CMS\Vendor\League\CommonMark\Parser\Block\BlockContinueParserWithInlinesInterface;
 use CMS\Vendor\League\CommonMark\Parser\Block\BlockStart;
 use CMS\Vendor\League\CommonMark\Parser\Block\BlockStartParserInterface;
@@ -8549,8 +9343,6 @@ private int $maxNestingLevel;
 private ReferenceMap $referenceMap;
 
 private int $lineNumber = 0;
-
-private Cursor $cursor;
 
 private array $activeBlockParsers = [];
 
@@ -8600,37 +9392,49 @@ private function parseLine(string $line): void
 
         $line = \str_replace("\0", "\u{FFFD}", $line);
 
-        $this->cursor = new Cursor($line);
+$count = \count($this->activeBlockParsers);
+        if (
+            $count === 2
+            && $this->activeBlockParsers[1] instanceof BlockContinueParserWithFastPathInterface
+            && \mb_check_encoding($line, 'UTF-8')
+            && $this->activeBlockParsers[1]->tryContinueWithoutCursor($line)
+        ) {
+            return;
+        }
 
-        $matches = $this->parseBlockContinuation();
+        $cursor = new Cursor($line);
+
+        $matches = $this->parseBlockContinuation($cursor, $count);
         if ($matches === null) {
             return;
         }
 
-        $unmatchedBlocks = \count($this->activeBlockParsers) - $matches;
+        $unmatchedBlocks = $count - $matches;
         $blockParser     = $this->activeBlockParsers[$matches - 1];
+
+        $nestingLevel    = $matches - 1;
         $startedNewBlock = false;
 
 $tryBlockStarts = $blockParser->getBlock() instanceof Paragraph || $blockParser->isContainer();
         while ($tryBlockStarts) {
 
-            if ($this->cursor->isBlank()) {
-                $this->cursor->advanceToEnd();
+            if ($cursor->isBlank()) {
+                $cursor->advanceToEnd();
                 break;
             }
 
-            if ($blockParser->getBlock()->getDepth() >= $this->maxNestingLevel) {
+            if ($nestingLevel >= $this->maxNestingLevel) {
                 break;
             }
 
-            $blockStart = $this->findBlockStart($blockParser);
+            $blockStart = $this->findBlockStart($cursor, $blockParser);
             if ($blockStart === null || $blockStart->isAborting()) {
-                $this->cursor->advanceToNextNonSpaceOrTab();
+                $cursor->advanceToNextNonSpaceOrTab();
                 break;
             }
 
             if (($state = $blockStart->getCursorState()) !== null) {
-                $this->cursor->restoreState($state);
+                $cursor->restoreState($state);
             }
 
             $startedNewBlock = true;
@@ -8645,14 +9449,18 @@ if ($unmatchedBlocks > 0) {
                 $oldBlockLineStart = $this->prepareActiveBlockParserForReplacement();
             }
 
-            foreach ($blockStart->getBlockParsers() as $newBlockParser) {
-                $blockParser    = $this->addChild($newBlockParser, $oldBlockLineStart);
+            $lineOffsets = $blockStart->getLineOffsets();
+            foreach ($blockStart->getBlockParsers() as $i => $newBlockParser) {
+                $startLine      = isset($lineOffsets[$i]) ? $this->lineNumber - $lineOffsets[$i] : $oldBlockLineStart;
+                $blockParser    = $this->addChild($newBlockParser, $startLine);
                 $tryBlockStarts = $newBlockParser->isContainer();
             }
+
+            $nestingLevel = \count($this->activeBlockParsers) - 1;
         }
 
-if (! $startedNewBlock && ! $this->cursor->isBlank() && $this->getActiveBlockParser()->canHaveLazyContinuationLines()) {
-            $this->getActiveBlockParser()->addLine($this->cursor->getRemainder());
+if (! $startedNewBlock && ! $cursor->isBlank() && $this->getActiveBlockParser()->canHaveLazyContinuationLines()) {
+            $this->getActiveBlockParser()->addLine($cursor->getRemainder());
         } else {
 
             if ($unmatchedBlocks > 0) {
@@ -8660,33 +9468,33 @@ if (! $startedNewBlock && ! $this->cursor->isBlank() && $this->getActiveBlockPar
             }
 
             if (! $blockParser->isContainer()) {
-                $this->getActiveBlockParser()->addLine($this->cursor->getRemainder());
-            } elseif (! $this->cursor->isBlank()) {
+                $this->getActiveBlockParser()->addLine($cursor->getRemainder());
+            } elseif (! $cursor->isBlank()) {
                 $this->addChild(new ParagraphParser());
-                $this->getActiveBlockParser()->addLine($this->cursor->getRemainder());
+                $this->getActiveBlockParser()->addLine($cursor->getRemainder());
             }
         }
     }
 
-    private function parseBlockContinuation(): ?int
+    private function parseBlockContinuation(Cursor $cursor, int $count): ?int
     {
 
 $matches = 1;
-        for ($i = 1; $i < \count($this->activeBlockParsers); $i++) {
+        for ($i = 1; $i < $count; $i++) {
             $blockParser   = $this->activeBlockParsers[$i];
-            $blockContinue = $blockParser->tryContinue(clone $this->cursor, $this->getActiveBlockParser());
+            $blockContinue = $blockParser->tryContinue(clone $cursor, $this->activeBlockParsers[$count - 1]);
             if ($blockContinue === null) {
                 break;
             }
 
             if ($blockContinue->isFinalize()) {
-                $this->closeBlockParsers(\count($this->activeBlockParsers) - $i, $this->lineNumber);
+                $this->closeBlockParsers($count - $i, $this->lineNumber);
 
                 return null;
             }
 
             if (($state = $blockContinue->getCursorState()) !== null) {
-                $this->cursor->restoreState($state);
+                $cursor->restoreState($state);
             }
 
             $matches++;
@@ -8695,13 +9503,13 @@ $matches = 1;
         return $matches;
     }
 
-    private function findBlockStart(BlockContinueParserInterface $lastMatchedBlockParser): ?BlockStart
+    private function findBlockStart(Cursor $cursor, BlockContinueParserInterface $lastMatchedBlockParser): ?BlockStart
     {
         $matchedBlockParser = new MarkdownParserState($this->getActiveBlockParser(), $lastMatchedBlockParser);
 
         foreach ($this->environment->getBlockStartParsers() as $blockStartParser) {
             \assert($blockStartParser instanceof BlockStartParserInterface);
-            if (($result = $blockStartParser->tryStart(clone $this->cursor, $matchedBlockParser)) !== null) {
+            if (($result = $blockStartParser->tryStart(clone $cursor, $matchedBlockParser)) !== null) {
                 return $result;
             }
         }
@@ -9072,6 +9880,7 @@ public function getIterator(): \Traversable
 
 namespace CMS\Vendor\League\CommonMark\Reference {
 
+use CMS\Vendor\League\CommonMark\Exception\UnexpectedEncodingException;
 use CMS\Vendor\League\CommonMark\Parser\Cursor;
 use CMS\Vendor\League\CommonMark\Util\LinkParserHelper;
 
@@ -9136,13 +9945,28 @@ public function getReferences(): iterable
 
         $this->paragraph .= $line;
 
+        if ($line === '') {
+            return;
+        }
+
+if (
+            $this->state === self::PARAGRAPH ||
+            ($this->state === self::START_DEFINITION && ($line[\strspn($line, " \t")] ?? '') !== '[')
+        ) {
+
+            if (! \mb_check_encoding($line, 'UTF-8')) {
+                throw new UnexpectedEncodingException('Unexpected encoding - UTF-8 or ASCII was expected');
+            }
+
+            $this->state = self::PARAGRAPH;
+
+            return;
+        }
+
         $cursor = new Cursor($line);
         while (! $cursor->isAtEnd()) {
             $result = false;
             switch ($this->state) {
-                case self::PARAGRAPH:
-
-return;
                 case self::START_DEFINITION:
                     $result = $this->parseStartDefinition($cursor);
                     break;
@@ -9254,6 +10078,9 @@ $this->referenceValid = true;
         } elseif ($advanced === 0) {
 
             return false;
+        } elseif (! \in_array($cursor->getCurrentCharacter(), ['"', "'", '('], true)) {
+
+return false;
         }
 
         $this->state = self::START_TITLE;
@@ -9311,9 +10138,8 @@ $this->referenceValid = true;
             return false;
         }
 
-$endDelimiterFound = false;
-        if (\substr($title, -1) === $this->titleDelimiter) {
-            $endDelimiterFound = true;
+$endDelimiterFound = \preg_match('/(?<!\\\\)(?:\\\\{2})*' . \preg_quote($this->titleDelimiter, '/') . '$/D', $cursor->getPreviousText()) === 1;
+        if ($endDelimiterFound) {
 
             $title = \substr($title, 0, -1);
         }
@@ -9403,6 +10229,7 @@ public function getXmlAttributes(Node $node): array
 
 namespace CMS\Vendor\League\CommonMark\Renderer\Block {
 
+use CMS\Vendor\League\CommonMark\Extension\DescriptionList\Node\Description;
 use CMS\Vendor\League\CommonMark\Node\Block\Paragraph;
 use CMS\Vendor\League\CommonMark\Node\Block\TightBlockInterface;
 use CMS\Vendor\League\CommonMark\Node\Node;
@@ -9443,7 +10270,8 @@ public function getXmlAttributes(Node $node): array
         $i = 2;
         while (($node = $node->parent()) && $i--) {
             if ($node instanceof TightBlockInterface) {
-                return $node->isTight();
+
+                return $node->isTight() && ! ($i === 0 && $node instanceof Description);
             }
         }
 
@@ -9813,19 +10641,18 @@ final class Html5EntityDecoder
 private static function fromDecimal($number): string
     {
 
-if (empty($number) || $number > 0x2FFFF) {
-            return self::fromHex('fffd');
+if ($number > 0x10FFFF) {
+            return "\u{FFFD}";
         }
 
-        $entity = '&#' . $number . ';';
-
-        $converted = \mb_decode_numericentity($entity, [0x0, 0x2FFFF, 0, 0xFFFF], 'UTF-8');
-
-        if ($converted === $entity) {
-            return self::fromHex('fffd');
+        $number = (int) $number;
+        if ($number <= 0 || ($number >= 0xD800 && $number <= 0xDFFF)) {
+            return "\u{FFFD}";
         }
 
-        return $converted;
+        $char = \mb_chr($number, 'UTF-8');
+
+        return $char === false ? "\u{FFFD}" : $char;
     }
 
 private static function fromHex(string $hexChars): string
@@ -10041,7 +10868,7 @@ public static function parseLinkTitle(Cursor $cursor): ?string
 
         $excluded     = \preg_quote($endDelimiter === ')' ? '()' : $endDelimiter, '/');
         $endDelimiter = \preg_quote($endDelimiter, '/');
-        $regex        = \sprintf('/(%s|[^%s\x00])*(?:%s)?/', RegexHelper::PARTIAL_ESCAPED_CHAR, $excluded, $endDelimiter);
+        $regex        = \sprintf('/(?:%s|[^%s\x00\\\\]++|\\\\)*+(?:%s)?/', RegexHelper::PARTIAL_ESCAPED_CHAR, $excluded, $endDelimiter);
         if (($partialTitle = $cursor->matchInPlace($regex)) === null) {
             return null;
         }
@@ -10091,31 +10918,31 @@ $line       = $cursor->getLine();
         return $destination;
     }
 
-private static ?\WeakReference $lastCursor       = null;
-    private static bool $lastCursorLacksClosingBrace = false;
-
     private static function parseDestinationBraces(Cursor $cursor): ?string
     {
 
-if (self::$lastCursor !== null && self::$lastCursor->get() === $cursor) {
-            if (self::$lastCursorLacksClosingBrace) {
+$line  = $cursor->getLine();
+        $start = $cursor->getBytePosition();
+        $end   = $start + 1;
+
+        while (true) {
+            $end += \strcspn($line, "<>\n\\\x00", $end);
+            $char = $line[$end] ?? null;
+            if ($char === '>') {
+                break;
+            }
+
+if ($char !== '\\' || ! isset($line[$end + 1]) || $line[$end + 1] === "\n") {
                 return null;
             }
-        } else {
-            self::$lastCursor = \WeakReference::create($cursor);
+
+            $end += 2;
         }
 
-        if ($res = $cursor->matchInPlace('/\G' . RegexHelper::PARTIAL_LINK_DESTINATION_BRACES . '/')) {
-            self::$lastCursorLacksClosingBrace = false;
+        $destination = \substr($line, $start + 1, $end - $start - 1);
+        $cursor->advanceBy(\mb_strlen($destination, 'UTF-8') + 2);
 
-return UrlEncoder::unescapeAndEncode(
-                RegexHelper::unescape(\substr($res, 1, -1))
-            );
-        }
-
-        self::$lastCursorLacksClosingBrace = true;
-
-        return null;
+        return UrlEncoder::unescapeAndEncode(RegexHelper::unescape($destination));
     }
 }
 }
@@ -10170,34 +10997,48 @@ use CMS\Vendor\League\CommonMark\Extension\CommonMark\Node\Block\HtmlBlock;
 final class RegexHelper
 {
 
-    public const PARTIAL_ENTITY                = '&(?>#x[a-f0-9]{1,6}|#[0-9]{1,7}|[a-z][a-z0-9]{1,31});';
-    public const PARTIAL_ESCAPABLE             = '[!"#$%&\'()*+,.\/:;<=>?@[\\\\\]^_`{|}~-]';
-    public const PARTIAL_ESCAPED_CHAR          = '\\\\' . self::PARTIAL_ESCAPABLE;
-    public const PARTIAL_IN_DOUBLE_QUOTES      = '"(' . self::PARTIAL_ESCAPED_CHAR . '|[^"\x00])*"';
-    public const PARTIAL_IN_SINGLE_QUOTES      = '\'(' . self::PARTIAL_ESCAPED_CHAR . '|[^\'\x00])*\'';
-    public const PARTIAL_IN_PARENS             = '\\((' . self::PARTIAL_ESCAPED_CHAR . '|[^)\x00])*\\)';
-    public const PARTIAL_REG_CHAR              = '[^\\\\()\x00-\x20]';
-    public const PARTIAL_IN_PARENS_NOSP        = '\((' . self::PARTIAL_REG_CHAR . '|' . self::PARTIAL_ESCAPED_CHAR . '|\\\\)*\)';
-    public const PARTIAL_TAGNAME               = '[A-Za-z][A-Za-z0-9-]*';
-    public const PARTIAL_BLOCKTAGNAME          = '(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h1|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)';
-    public const PARTIAL_ATTRIBUTENAME         = '[A-Za-z_:][A-Za-z0-9:._-]*';
-    public const PARTIAL_UNQUOTEDVALUE         = '[^"\'=<>`\x00-\x20]+';
-    public const PARTIAL_SINGLEQUOTEDVALUE     = '\'[^\']*\'';
-    public const PARTIAL_DOUBLEQUOTEDVALUE     = '"[^"]*"';
-    public const PARTIAL_ATTRIBUTEVALUE        = '(?:' . self::PARTIAL_UNQUOTEDVALUE . '|' . self::PARTIAL_SINGLEQUOTEDVALUE . '|' . self::PARTIAL_DOUBLEQUOTEDVALUE . ')';
-    public const PARTIAL_ATTRIBUTEVALUESPEC    = '(?:' . '\s*=' . '\s*' . self::PARTIAL_ATTRIBUTEVALUE . ')';
-    public const PARTIAL_ATTRIBUTE             = '(?:' . '\s+' . self::PARTIAL_ATTRIBUTENAME . self::PARTIAL_ATTRIBUTEVALUESPEC . '?)';
-    public const PARTIAL_OPENTAG               = '<' . self::PARTIAL_TAGNAME . self::PARTIAL_ATTRIBUTE . '*+' . '\s*+\/?+>';
-    public const PARTIAL_CLOSETAG              = '<\/' . self::PARTIAL_TAGNAME . '\s*+[>]';
-    public const PARTIAL_OPENBLOCKTAG          = '<' . self::PARTIAL_BLOCKTAGNAME . self::PARTIAL_ATTRIBUTE . '*+' . '\s*+\/?+>';
-    public const PARTIAL_CLOSEBLOCKTAG         = '<\/' . self::PARTIAL_BLOCKTAGNAME . '\s*+[>]';
-    public const PARTIAL_HTMLCOMMENT           = '(?:<!-->|<!--->|<!--[\s\S]*?-->)';
+    public const PARTIAL_ENTITY       = '&(?>#x[a-f0-9]{1,6}|#[0-9]{1,7}|[a-z][a-z0-9]{1,31});';
+    public const PARTIAL_ESCAPABLE    = '[!"#$%&\'()*+,.\/:;<=>?@[\\\\\]^_`{|}~-]';
+    public const PARTIAL_ESCAPED_CHAR = '\\\\' . self::PARTIAL_ESCAPABLE;
+
+    public const PARTIAL_IN_DOUBLE_QUOTES = '"(' . self::PARTIAL_ESCAPED_CHAR . '|[^"\x00])*"';
+
+    public const PARTIAL_IN_SINGLE_QUOTES = '\'(' . self::PARTIAL_ESCAPED_CHAR . '|[^\'\x00])*\'';
+
+    public const PARTIAL_IN_PARENS = '\\((' . self::PARTIAL_ESCAPED_CHAR . '|[^)\x00])*\\)';
+
+    public const PARTIAL_REG_CHAR = '[^\\\\()\x00-\x20]';
+
+    public const PARTIAL_IN_PARENS_NOSP = '\((' . self::PARTIAL_REG_CHAR . '|' . self::PARTIAL_ESCAPED_CHAR . '|\\\\)*\)';
+    public const PARTIAL_TAGNAME        = '[A-Za-z][A-Za-z0-9-]*+';
+
+    public const PARTIAL_BLOCKTAGNAME       = '(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h1|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)';
+    public const PARTIAL_ATTRIBUTENAME      = '[A-Za-z_:][A-Za-z0-9:._-]*';
+    public const PARTIAL_UNQUOTEDVALUE      = '[^"\'=<>`\x00-\x20]+';
+    public const PARTIAL_SINGLEQUOTEDVALUE  = '\'[^\']*\'';
+    public const PARTIAL_DOUBLEQUOTEDVALUE  = '"[^"]*"';
+    public const PARTIAL_ATTRIBUTEVALUE     = '(?:' . self::PARTIAL_UNQUOTEDVALUE . '|' . self::PARTIAL_SINGLEQUOTEDVALUE . '|' . self::PARTIAL_DOUBLEQUOTEDVALUE . ')';
+    public const PARTIAL_ATTRIBUTEVALUESPEC = '(?:' . '\s*=' . '\s*' . self::PARTIAL_ATTRIBUTEVALUE . ')';
+    public const PARTIAL_ATTRIBUTE          = '(?:' . '\s+' . self::PARTIAL_ATTRIBUTENAME . self::PARTIAL_ATTRIBUTEVALUESPEC . '?)';
+    public const PARTIAL_OPENTAG            = '<' . self::PARTIAL_TAGNAME . self::PARTIAL_ATTRIBUTE . '*+' . '\s*+\/?+>';
+    public const PARTIAL_CLOSETAG           = '<\/' . self::PARTIAL_TAGNAME . '\s*+[>]';
+
+    public const PARTIAL_OPENBLOCKTAG = '<' . self::PARTIAL_BLOCKTAGNAME . self::PARTIAL_ATTRIBUTE . '*+' . '\s*+\/?+>';
+
+    public const PARTIAL_CLOSEBLOCKTAG = '<\/' . self::PARTIAL_BLOCKTAGNAME . '\s*+[>]';
+
+    public const PARTIAL_HTMLCOMMENT = '(?:<!-->|<!--->|<!--[\s\S]*?-->)';
+
     public const PARTIAL_PROCESSINGINSTRUCTION = '[<][?][\s\S]*?[?][>]';
-    public const PARTIAL_DECLARATION           = '<![A-Za-z]+' . '[^>]*>';
-    public const PARTIAL_CDATA                 = '<!\[CDATA\[[\s\S]*?]\]>';
-    public const PARTIAL_HTMLTAG               = '(?:' . self::PARTIAL_OPENTAG . '|' . self::PARTIAL_CLOSETAG . '|' . self::PARTIAL_HTMLCOMMENT . '|' .
+
+    public const PARTIAL_DECLARATION = '<![A-Za-z][^>]*+>';
+
+    public const PARTIAL_CDATA = '<!\[CDATA\[[\s\S]*?]\]>';
+
+    public const PARTIAL_HTMLTAG = '(?:' . self::PARTIAL_OPENTAG . '|' . self::PARTIAL_CLOSETAG . '|' . self::PARTIAL_HTMLCOMMENT . '|' .
         self::PARTIAL_PROCESSINGINSTRUCTION . '|' . self::PARTIAL_DECLARATION . '|' . self::PARTIAL_CDATA . ')';
-    public const PARTIAL_HTMLBLOCKOPEN         = '<(?:' . self::PARTIAL_BLOCKTAGNAME . '(?:[\s\/>]|$)' . '|' .
+
+    public const PARTIAL_HTMLBLOCKOPEN = '<(?:' . self::PARTIAL_BLOCKTAGNAME . '(?:[\s\/>]|$)' . '|' .
         '\/' . self::PARTIAL_BLOCKTAGNAME . '(?:[\s>]|$)' . '|' . '[?!])';
 
     public const PARTIAL_LINK_TITLE_UNANCHORED = '(?:"(' . self::PARTIAL_ESCAPED_CHAR . '|[^"\x00])*+"' .
@@ -10212,12 +11053,13 @@ final class RegexHelper
     public const REGEX_NON_SPACE          = '/[^ \t\f\v\r\n]/';
 
     public const REGEX_WHITESPACE_CHAR         = '/^[ \t\n\x0b\x0c\x0d]/';
-    public const REGEX_UNICODE_WHITESPACE_CHAR = '/^\pZ|\s/u';
-    public const REGEX_THEMATIC_BREAK          = '/^(?:(?:\*[ \t]*){3,}|(?:_[ \t]*){3,}|(?:-[ \t]*){3,})$/';
+    public const REGEX_UNICODE_WHITESPACE_CHAR = '/^[\p{Zs}\t\n\f\r]/u';
 
-    public const PARTIAL_LINK_DESTINATION_BRACES = '(?:<(?:[^<>\\n\\\\\\x00]|\\\\.)*>)';
+    public const REGEX_THEMATIC_BREAK = '/^(?:(?:\*[ \t]*+){3,}+|(?:_[ \t]*+){3,}+|(?:-[ \t]*+){3,}+)$/';
 
-    public const REGEX_LINK_DESTINATION_BRACES = '/^' . self::PARTIAL_LINK_DESTINATION_BRACES . '/';
+    public const PARTIAL_LINK_DESTINATION_BRACES = '(?:<(?:[^<>\\n\\\\\\x00]++|\\\\.)*+>)';
+
+    public const REGEX_LINK_DESTINATION_BRACES = '/^(?:<(?:[^<>\\n\\\\\\x00]|\\\\.)*>)/';
 
 public static function isEscapable(string $character): bool
     {
@@ -10269,12 +11111,15 @@ public static function matchFirst(string $pattern, string $subject, int $offset 
 
 public static function unescape(string $string): string
     {
-        $allEscapedChar = '/\\\\(' . self::PARTIAL_ESCAPABLE . ')/';
 
-        $escaped = \preg_replace($allEscapedChar, '$1', $string);
-        \assert(\is_string($escaped));
+        $result = \preg_replace_callback(
+            '/\\\\(' . self::PARTIAL_ESCAPABLE . ')|' . self::PARTIAL_ENTITY . '/i',
+            static fn (array $matches) => $matches[1] ?? Html5EntityDecoder::decode($matches[0]),
+            $string
+        );
+        \assert(\is_string($result));
 
-        return \preg_replace_callback('/' . self::PARTIAL_ENTITY . '/i', static fn ($e) => Html5EntityDecoder::decode($e[0]), $escaped);
+        return $result;
     }
 
 public static function getHtmlBlockOpenRegex(int $type): string
@@ -10291,7 +11136,7 @@ public static function getHtmlBlockOpenRegex(int $type): string
             case HtmlBlock::TYPE_5_CDATA:
                 return '/^<!\[CDATA\[/i';
             case HtmlBlock::TYPE_6_BLOCK_ELEMENT:
-                return '%^</?+(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[123456]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|section|source|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:\s++|[/]?+[>]|$)%i';
+                return '%^</?+(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[123456]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:\s++|[/]?+[>]|$)%i';
             case HtmlBlock::TYPE_7_MISC_ELEMENT:
                 return '/^(?:' . self::PARTIAL_OPENTAG . '|' . self::PARTIAL_CLOSETAG . ')\\s*$/i';
             default:
@@ -10322,7 +11167,7 @@ public static function isLinkPotentiallyUnsafe(string $url): bool
 
 $url = \ltrim(\str_replace(["\t", "\n", "\r"], '', $url), "\x00..\x20");
 
-        return \preg_match(self::REGEX_UNSAFE_PROTOCOL, $url) !== 0 && \preg_match(self::REGEX_SAFE_DATA_PROTOCOL, $url) === 0;
+        return \preg_match(self::REGEX_UNSAFE_PROTOCOL, $url) !== 0 && \preg_match(self::REGEX_SAFE_DATA_PROTOCOL, $url) !== 1;
     }
 }
 }
@@ -13378,7 +14223,7 @@ final public function __call(string $m, array $args): mixed
 			}
 		}
 
-		if (count($args) === 0) {
+		if ($args === []) {
 
 		} elseif (count($args) === 1) {
 			$this->attrs[$m] = $args[0];
@@ -13915,7 +14760,7 @@ public static function isBuiltinType(string $type): bool
 		return Validators::isBuiltinType($type);
 	}
 
-#[\Deprecated('use Nette\Utils\Validators::isClassKeyword()')]
+#[\Deprecated('use Nette\Utils\Validators::isClassKeyword()', since: '4.0')]
 	public static function isClassKeyword(string $name): bool
 	{
 		return Validators::isClassKeyword($name);
@@ -14222,7 +15067,7 @@ class Strings
 
 	public const TrimCharacters = " \t\n\r\0\x0B\u{A0}\u{2000}\u{2001}\u{2002}\u{2003}\u{2004}\u{2005}\u{2006}\u{2007}\u{2008}\u{2009}\u{200A}\u{200B}\u{2028}\u{3000}";
 
-	#[\Deprecated('use Strings::TrimCharacters')]
+	#[\Deprecated('use Strings::TrimCharacters', since: '4.0')]
 	public const TRIM_CHARACTERS = self::TrimCharacters;
 
 public static function checkEncoding(string $s): bool
@@ -14304,7 +15149,7 @@ public static function normalize(string $s): string
 
 $s = self::pcre('preg_replace', ['#[\x00-\x08\x0B-\x1F\x7F-\x9F]+#u', '', $s]);
 
-$s = self::pcre('preg_replace', ['#[\t ]+$#m', '', $s]);
+$s = self::pcre('preg_replace', ['#[\t ]++(*SKIP)$#m', '', $s]);
 
 $s = trim($s, "\n");
 
@@ -14350,8 +15195,14 @@ $s = strtr($s, [
 			]);
 		}
 
-		$s = \Transliterator::create('Any-Latin; Latin-ASCII')?->transliterate($s)
-			?? throw new Nette\InvalidStateException('Transliterator::transliterate() failed.');
+		$transliterator = \Transliterator::create('Any-Latin; Latin-ASCII')
+			?? throw new Nette\InvalidStateException('Transliterator::create() failed.');
+
+$s = self::pcre('preg_replace_callback', [
+			'#^.{1,500}$|[^\x00-\x20]{1,500}\pM*+#Dsu',
+			fn(array $m) => $transliterator->transliterate($m[0]),
+			$s,
+		]);
 
 if ($iconv === 'glibc') {
 			$s = strtr($s, '?', "\x01");
@@ -14490,7 +15341,8 @@ public static function length(string $s): int
 public static function trim(string $s, string $charlist = self::TrimCharacters): string
 	{
 		$charlist = preg_quote($charlist, '#');
-		return self::replace($s, '#^[' . $charlist . ']+|[' . $charlist . ']+$#Du');
+
+		return self::replace($s, '#^[' . $charlist . ']+|[' . $charlist . ']++(*SKIP)$#Du');
 	}
 
 public static function padLeft(string $s, int $length, string $pad = ' '): string
@@ -14589,8 +15441,8 @@ public static function split(
 
 		$pattern .= $utf8 ? 'u' : '';
 		$m = self::pcre('preg_split', [$pattern, $subject, $limit, $flags | PREG_SPLIT_DELIM_CAPTURE]);
-		return $utf8 && $captureOffset
-			? self::bytesToChars($subject, [$m])[0]
+		return $utf8 && ($flags & PREG_SPLIT_OFFSET_CAPTURE)
+			? self::createOffsetConverter($subject)($m)
 			: $m;
 	}
 
@@ -14618,8 +15470,8 @@ public static function match(
 			return null;
 		} elseif (!self::pcre('preg_match', [$pattern, $subject, &$m, $flags, $offset])) {
 			return null;
-		} elseif ($utf8 && $captureOffset) {
-			return self::bytesToChars($subject, [$m])[0];
+		} elseif ($utf8 && ($flags & PREG_OFFSET_CAPTURE)) {
+			return self::createOffsetConverter($subject)($m);
 		} else {
 			return $m;
 		}
@@ -14647,16 +15499,22 @@ public static function matchAll(
 			return (function () use ($utf8, $captureOffset, $flags, $subject, $pattern, $offset) {
 				$counter = 0;
 				$m = [];
+				$convert = self::createOffsetConverter($subject);
+				$char = preg_match('#u[a-zA-Z\s]*$#D', $pattern) ? '#.#su' : '#.#s';
 				while (
 					$offset <= strlen($subject) - ($counter ? 1 : 0)
 					&& self::pcre('preg_match', [$pattern, $subject, &$m, $flags, $offset])
 				) {
 
-					$offset = $m[0][1] + max(1, strlen($m[0][0]));
+					$offset = $m[0][1] + strlen($m[0][0]);
+					if ($m[0][0] === '') {
+						$offset += strlen(self::match($subject, $char, offset: $offset)[0] ?? ' ');
+					}
+
 					if (!$captureOffset) {
-						$m = array_map(fn($item) => $item[0], $m);
+						$m = array_map(fn($item) => is_string($item) ? $item : $item[0], $m);
 					} elseif ($utf8) {
-						$m = self::bytesToChars($subject, [$m])[0];
+						$m = $convert($m);
 					}
 					yield $counter++ => $m;
 				}
@@ -14679,8 +15537,8 @@ public static function matchAll(
 			($flags & PREG_PATTERN_ORDER) ? $flags : ($flags | PREG_SET_ORDER),
 			$offset,
 		]);
-		return $utf8 && $captureOffset
-			? self::bytesToChars($subject, $m)
+		return $utf8 && ($flags & PREG_OFFSET_CAPTURE)
+			? array_map(self::createOffsetConverter($subject), $m)
 			: $m;
 	}
 
@@ -14702,9 +15560,18 @@ public static function replace(
 
 			$flags = ($captureOffset ? PREG_OFFSET_CAPTURE : 0) | ($unmatchedAsNull ? PREG_UNMATCHED_AS_NULL : 0);
 			if ($utf8) {
-				$pattern = is_array($pattern) ? array_map(fn($item) => $item . 'u', $pattern) : $pattern . 'u';
+				$pattern = array_map(fn($item) => $item . 'u', (array) $pattern);
 				if ($captureOffset) {
-					$replacement = fn($m) => $replacement(self::bytesToChars($subject, [$m])[0]);
+					foreach ($pattern as $item) {
+						$convert = self::createOffsetConverter($subject);
+						$callback = function (array $m) use ($replacement, $convert) {
+							$m = $convert($m);
+							return $replacement($m);
+						};
+						$subject = self::pcre('preg_replace_callback', [$item, $callback, $subject, $limit, 0, $flags]);
+					}
+
+					return $subject;
 				}
 			}
 
@@ -14722,23 +15589,25 @@ public static function replace(
 		return self::pcre('preg_replace', [$pattern, $replacement, $subject, $limit]);
 	}
 
-private static function bytesToChars(string $s, array $groups): array
+private static function createOffsetConverter(string $s): \Closure
 	{
 		$lastBytes = $lastChars = 0;
-		foreach ($groups as &$matches) {
-			foreach ($matches as &$match) {
-				if ($match[1] > $lastBytes) {
-					$lastChars += self::length(substr($s, $lastBytes, $match[1] - $lastBytes));
-				} elseif ($match[1] < $lastBytes) {
-					$lastChars -= self::length(substr($s, $match[1], $lastBytes - $match[1]));
+		return function (array $match) use ($s, &$lastBytes, &$lastChars): array {
+			foreach ($match as &$group) {
+				if (is_string($group) || $group[1] === -1) {
+					continue;
+				} elseif ($group[1] > $lastBytes) {
+					$lastChars += self::length(substr($s, $lastBytes, $group[1] - $lastBytes));
+				} elseif ($group[1] < $lastBytes) {
+					$lastChars -= self::length(substr($s, $group[1], $lastBytes - $group[1]));
 				}
 
-				$lastBytes = $match[1];
-				$match[1] = $lastChars;
+				$lastBytes = $group[1];
+				$group[1] = $lastChars;
 			}
-		}
 
-		return $groups;
+			return $match;
+		};
 	}
 
 public static function pcre(string $func, array $args): mixed
@@ -14795,7 +15664,7 @@ private static function fromReflectionType(
 		if ($type instanceof \ReflectionNamedType) {
 			$name = self::resolve($type->getName(), $of);
 			return $asObject
-				? new self($type->allowsNull() && $name !== 'mixed' ? [$name, 'null'] : [$name])
+				? new self($type->allowsNull() && strcasecmp($name, 'mixed') !== 0 ? [$name, 'null'] : [$name])
 				: $name;
 
 		} elseif ($type instanceof \ReflectionUnionType || $type instanceof \ReflectionIntersectionType) {
@@ -14816,7 +15685,8 @@ public static function fromString(string $type): self
 		}
 
 		if ($type[0] === '?') {
-			return new self([substr($type, 1), 'null']);
+			$name = substr($type, 1);
+			return new self(strcasecmp($name, 'mixed') === 0 ? [$name] : [$name, 'null']);
 		}
 
 		$unions = [];
@@ -14869,15 +15739,11 @@ public static function resolve(
 
 private function __construct(array $types, string $kind = '|')
 	{
-		$o = array_search('null', $types, strict: true);
-		if ($o !== false) {
-			array_splice($types, (int) $o, 1);
-			$types[] = 'null';
-		}
-
-		$this->types = array_values($types);
-		$this->singleName = is_string($types[0]) && ($types[1] ?? 'null') === 'null' ? $types[0] : null;
-		$this->kind = count($types) > 1 ? $kind : '';
+		$others = array_filter($types, fn($t) => !is_string($t) || strcasecmp($t, 'null') !== 0);
+		$null = array_slice(array_diff_key($types, $others), 0, 1);
+		$this->types = [...$others, ...$null];
+		$this->singleName = is_string($this->types[0]) && count($others) <= 1 ? $this->types[0] : null;
+		$this->kind = count($this->types) > 1 ? $kind : '';
 	}
 
 public function __toString(): string
@@ -14937,7 +15803,7 @@ public function isSimple(): bool
 		return $this->singleName !== null;
 	}
 
-#[\Deprecated('use isSimple()')]
+#[\Deprecated('use isSimple()', since: '3.2.9')]
 	public function isSingle(): bool
 	{
 		return $this->singleName !== null;
@@ -14960,7 +15826,7 @@ public function isClassKeyword(): bool
 
 public function allows(string|self $type): bool
 	{
-		if ($this->types === ['mixed']) {
+		if ($this->singleName !== null && strcasecmp($this->singleName, 'mixed') === 0) {
 			return true;
 		}
 

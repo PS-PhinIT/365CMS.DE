@@ -43,7 +43,7 @@ if (!function_exists('cms_vendor_psr4_map')) {
             'Psr\\Clock\\'           => ['psr/Clock'],
             'Psr\\SimpleCache\\'     => ['psr/SimpleCache'],
 
-            // ─── Symfony Contracts (symfony/contracts 3.6.1, vollständig) ─
+            // ─── Symfony Contracts (symfony/contracts 3.8.1, vollständig) ─
             'Symfony\\Contracts\\' => ['symfony-contracts'],
 
             // ─── Symfony Polyfills (greifen nur ohne passende PHP-Extension) ─
@@ -54,7 +54,7 @@ if (!function_exists('cms_vendor_psr4_map')) {
             'Symfony\\Polyfill\\Intl\\Grapheme\\'   => ['polyfill-intl-grapheme'],
             'Symfony\\Polyfill\\Uuid\\'             => ['polyfill-uuid'],
 
-            // ─── Symfony Komponenten (8.0.x) ──────────────────────────────
+            // ─── Symfony Komponenten (8.2.x) ──────────────────────────────
             'Symfony\\Component\\Mailer\\'          => ['mailer'],
             'Symfony\\Component\\Mime\\'            => ['mime'],
             'Symfony\\Component\\Translation\\'     => ['translation'],

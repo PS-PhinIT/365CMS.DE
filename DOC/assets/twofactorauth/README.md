@@ -1,6 +1,6 @@
 # RobThree TwoFactorAuth
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Status:** Stable
+> **Stand:** 2026-12-27 | **Version:** 4.3.4 | **Status:** Stable
 > **English summary:** RobThree/TwoFactorAuth provides TOTP-based multi-factor authentication. Details in German below.
 
 ## Kurzbeschreibung
