@@ -31,8 +31,8 @@ if (!defined('ABSPATH')) {
 final class LinkRelPolicy
 {
     /**
-     * Erlaubte `rel`-Werte (D436-03). Gleiche Liste in `assets/js/editor-init.js` (`CMS_ALLOWED_REL`).
-     * `follow` und `dofollow` sind keine Linktypen und fallen weg (D436-04).
+     * Erlaubte `rel`-Werte (D435-03). Gleiche Liste in `assets/js/editor-init.js` (`CMS_ALLOWED_REL`).
+     * `follow` und `dofollow` sind keine Linktypen und fallen weg (D435-04).
      */
     public const ALLOWED_REL = [
         'nofollow',
@@ -83,7 +83,7 @@ final class LinkRelPolicy
     }
 
     /**
-     * Linkbeziehung eines Blocks mit eigener URL (`button`, `linkTool`: `data.rel`, L-07, D436-20): nur Werte aus
+     * Linkbeziehung eines Blocks mit eigener URL (`button`, `linkTool`: `data.rel`, L-07, D435-20): nur Werte aus
      * `SEO_TOKENS`, klein, ohne Dubletten, in der Reihenfolge der Eingabe. Leer, wenn nichts Erlaubtes übrig bleibt.
      */
     public static function blockRel(mixed $rel): string

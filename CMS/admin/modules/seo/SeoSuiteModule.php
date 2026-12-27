@@ -61,9 +61,9 @@ final class SeoSuiteModule
 		'seo_technical_noindex_tags' => '0',
 		'seo_technical_pagination_rel' => '1',
 		'seo_technical_broken_link_scan' => '1',
-		// Linkregel für als Anzeige gekennzeichnete Beiträge (4.3.5, D436-06): externe Links zusätzlich nofollow.
+		// Linkregel für als Anzeige gekennzeichnete Beiträge (4.3.5, D435-06): externe Links zusätzlich nofollow.
 		'seo_sponsored_add_nofollow' => '1',
-		// Sichtbarer Werbehinweis „(Werbung)“ hinter Werbelinks nicht gekennzeichneter Beiträge (4.3.5, D436-18), Standard aus.
+		// Sichtbarer Werbehinweis „(Werbung)“ hinter Werbelinks nicht gekennzeichneter Beiträge (4.3.5, D435-18), Standard aus.
 		'seo_sponsored_link_marker' => '0',
 		'seo_custom_header_code' => '',
 	];
@@ -99,7 +99,7 @@ final class SeoSuiteModule
 		'seo_sitemap_news_enabled' => '0',
 		'seo_sitemap_news_publication_name' => '365CMS',
 		'seo_sitemap_news_language' => 'de',
-		// Als Anzeige gekennzeichnete Beiträge nicht in news.xml (4.3.5, D436-17), Standard an.
+		// Als Anzeige gekennzeichnete Beiträge nicht in news.xml (4.3.5, D435-17), Standard an.
 		'seo_sitemap_news_exclude_sponsored' => '1',
 	];
 

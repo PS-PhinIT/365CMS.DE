@@ -5708,7 +5708,7 @@
         addTool(tools, 'underline', {}, false);
         addTool(tools, 'strikethrough', {}, false);
         // Link-Eigenschaften als Inline-Werkzeug (editor-link-properties.js); sichtbar nur dort, wo eine Inline-Toolbar
-        // aktiv ist (KB-Editoren). Ersetzt das frühere Plugin „hyperlink“ (D436-19).
+        // aktiv ist (KB-Editoren). Ersetzt das frühere Plugin „hyperlink“ (D435-19).
         addTool(tools, 'cmsLink', {}, false);
         addTool(tools, 'marker', {}, false);
         addTool(tools, 'spoiler', {}, false);

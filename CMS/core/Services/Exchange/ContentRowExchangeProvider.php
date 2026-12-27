@@ -12,7 +12,7 @@
  *
  * 4.3.5: Das öffentliche Aktualisierungsdatum (`content_updated_at`, Update-Badge) und die Kennzeichnung „Anzeige“
  * (`post_meta_json` → `_cms.sponsored`, geprüft) überstehen Export und Import. Ein Import entfernt eine gespeicherte
- * Kennzeichnung nie (S-04, D436-14): Fehlt sie im Datensatz (z. B. älterer Export), bleibt die des vorhandenen Beitrags.
+ * Kennzeichnung nie (S-04, D435-14): Fehlt sie im Datensatz (z. B. älterer Export), bleibt die des vorhandenen Beitrags.
  * Jede übernommene Änderung schreibt `post.sponsored_changed` mit `source = import` (S-03).
  *
  * @package CMSv2\Core\Services
@@ -321,7 +321,7 @@ final class ContentRowExchangeProvider implements ExchangeProvider
      * Kennzeichnung „Anzeige“ des Ziels mit dem Import abgleichen (nur Beiträge, nur wenn der Datensatz `post_meta_json`
      * mitbringt; sonst bleibt die Spalte beim Überschreiben ohnehin unberührt). Eine gespeicherte Kennzeichnung bleibt,
      * wenn der Import keine enthält: Ein Export kennt kein „nicht gekennzeichnet“, und Entfernen ist bei
-     * veröffentlichten Beiträgen dem Veröffentlichungsrecht im Editor vorbehalten (D436-14). Bei gleichen sichtbaren
+     * veröffentlichten Beiträgen dem Veröffentlichungsrecht im Editor vorbehalten (D435-14). Bei gleichen sichtbaren
      * Angaben bleiben `set_by`/`set_at` des Bestands.
      *
      * @param array<string, mixed> $values Spaltenwerte, `post_meta_json` wird ggf. angepasst

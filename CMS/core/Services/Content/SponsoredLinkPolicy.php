@@ -1,6 +1,6 @@
 <?php
 /**
- * Linkregel beim Ausgeben (4.3.5, S-06, D436-05/D436-06/D436-21).
+ * Linkregel beim Ausgeben (4.3.5, S-06, D435-05/D435-06/D435-21).
  *
  * Ist ein Inhalt als „Anzeige“ gekennzeichnet, bekommen alle **externen** Links (`LinkRelPolicy::isExternal`)
  * `sponsored` und – nach Einstellung `seo_sponsored_add_nofollow`, Standard an – `nofollow`. Interne Links,
@@ -79,7 +79,7 @@ final class SponsoredLinkPolicy
     }
 
     /**
-     * Sichtbarer Werbehinweis (4.3.5, S-10, D436-18): Ist `seo_sponsored_link_marker` an, steht hinter jedem Link mit
+     * Sichtbarer Werbehinweis (4.3.5, S-10, D435-18): Ist `seo_sponsored_link_marker` an, steht hinter jedem Link mit
      * `sponsored` im `rel` ein `<span class="cms-ad-marker">(Werbung)</span>` – nur in Inhalten, die nicht als Anzeige
      * gekennzeichnet sind (dort steht der Hinweis schon am Anfang). Erzeugt beim Ausgeben; das JSON bleibt unverändert,
      * Abschalten wirkt sofort. Ohne Einstellung oder ohne passenden Link byte-gleich.

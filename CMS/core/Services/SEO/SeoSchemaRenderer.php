@@ -221,7 +221,7 @@ final class SeoSchemaRenderer
     }
 
     /**
-     * `sponsor` für als Anzeige gekennzeichnete Beiträge mit Auftraggeber (4.3.5, S-08, D436-15): Organisation mit Name
+     * `sponsor` für als Anzeige gekennzeichnete Beiträge mit Auftraggeber (4.3.5, S-08, D435-15): Organisation mit Name
      * und – falls gepflegt – Website. Der Schema-Typ bleibt; ohne Kennzeichnung oder ohne Sponsorname nichts.
      *
      * @param array<string,mixed> $payload

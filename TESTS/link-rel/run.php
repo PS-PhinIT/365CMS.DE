@@ -1,6 +1,6 @@
 <?php
 /**
- * Link-Beziehungen und Linkregel für gekennzeichnete Beiträge (4.3.5, L-01/L-02/L-07/S-01/S-05/S-06; Plan DOC_PLAN/v4.3.6).
+ * Link-Beziehungen und Linkregel für gekennzeichnete Beiträge (4.3.5, L-01/L-02/L-07/S-01/S-05/S-06; Plan DOC_PLAN/v4.3.5).
  *
  * - Eine `rel`-Allowlist (`LinkRelPolicy::ALLOWED_REL`) für Server-Sanitizer, Purifier und Client-Sanitizer
  *   (`editor-init.js`); `sponsored` und `ugc` überstehen Speichern und Rendern, Altinhalte rendern byte-gleich.
@@ -107,7 +107,7 @@ T::run('L-01: eine rel-Allowlist für PHP, Purifier und JavaScript', static func
     T::same(
         ['nofollow', 'sponsored', 'ugc', 'noopener', 'noreferrer', 'external', 'author', 'bookmark', 'license', 'tag'],
         LinkRelPolicy::ALLOWED_REL,
-        'ALLOWED_REL entspricht D436-03'
+        'ALLOWED_REL entspricht D435-03'
     );
     T::check(!in_array('follow', LinkRelPolicy::ALLOWED_REL, true) && !in_array('dofollow', LinkRelPolicy::ALLOWED_REL, true), 'follow/dofollow sind keine Tokens');
 

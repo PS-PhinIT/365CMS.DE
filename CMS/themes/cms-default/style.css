@@ -2035,7 +2035,7 @@ img { display: block; max-width: 100%; }
 .badge-g { background: #dcfce7; color: #16a34a; }
 .badge-b { background: #dbeafe; color: #1d4ed8; }
 .meridian-update-badge { display: inline-flex; align-items: center; padding: .05rem .3rem; border-radius: 999px; background: rgba(100,116,139,.10); color: var(--ink-ghost); font-family: var(--font-sans); font-size: .56rem; font-weight: 600; letter-spacing: .05em; line-height: 1.4; white-space: nowrap; }
-/* Kennzeichnung „Anzeige“ (4.3.5, S-07, D436-08): bewusst nicht dezent wie das Update-Badge. Weißer Text auf
+/* Kennzeichnung „Anzeige“ (4.3.5, S-07, D435-08): bewusst nicht dezent wie das Update-Badge. Weißer Text auf
    #9a3412 (Kontrast 7,3:1, unabhängig vom Untergrund), mindestens 0,7 rem, fett, Text statt Symbol. */
 .meridian-sponsored-badge { display: inline-flex; align-items: center; margin-right: .35rem; padding: .1rem .45rem; border-radius: 999px; background: #9a3412; color: #fff; font-family: var(--font-sans); font-size: .72rem; font-weight: 700; letter-spacing: .04em; line-height: 1.4; text-transform: uppercase; white-space: nowrap; vertical-align: middle; }
 .meridian-sponsored-badge.cms-sponsored-badge--single { font-size: .78rem; margin-right: .6rem; }
@@ -2047,7 +2047,7 @@ img { display: block; max-width: 100%; }
 .meridian-sponsored-notice { margin: 0 0 1.5rem; padding: .75rem 1rem; border-left: 4px solid #9a3412; border-radius: 6px; background: #fff7ed; color: #7c2d12; font-family: var(--font-sans); font-size: .92rem; line-height: 1.5; }
 .meridian-sponsored-notice .cms-sponsored-notice__label { margin-right: .35rem; text-transform: uppercase; letter-spacing: .04em; }
 .meridian-sponsored-notice a { color: inherit; text-decoration: underline; }
-/* Sichtbarer Werbehinweis hinter Werbelinks (Einstellung „seo_sponsored_link_marker“, D436-18). */
+/* Sichtbarer Werbehinweis hinter Werbelinks (Einstellung „seo_sponsored_link_marker“, D435-18). */
 .cms-ad-marker { margin-left: .2em; color: var(--ink-soft, #44443f); font-size: .85em; white-space: nowrap; }
 
 /* === POST FOOTER / TAGS / SHARE === */

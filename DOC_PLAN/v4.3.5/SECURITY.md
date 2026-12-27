@@ -1,4 +1,4 @@
-# 365CMS 4.3.6: Sicherheitsvertrag
+# 365CMS 4.3.5: Sicherheitsvertrag
 
 > **Stand:** 2026-12-27 | **Gilt für:** Link-Eigenschaften (L) und Kennzeichnung „Anzeige“ (S)
 
@@ -19,7 +19,7 @@ Browser läuft beim Speichern durch `EditorJsSanitizer` → `EditorJsHtmlSanitiz
 | beliebige `rel`-Werte | nur Tokens aus `LinkRelPolicy::ALLOWED_REL`; alles andere fällt weg |
 | `target` mit Fenstername | nur `_blank`, `_self` (`EditorJsHtmlSanitizer.php:251-254`) |
 | `title` mit HTML | `plainText()`, höchstens 160 Zeichen |
-| `data-*` am `<a>` | weiter verboten (D436-02) |
+| `data-*` am `<a>` | weiter verboten (D435-02) |
 
 ## `target="_blank"` und `noopener`
 
@@ -88,7 +88,7 @@ Browser läuft beim Speichern durch `EditorJsSanitizer` → `EditorJsHtmlSanitiz
 
 ## Kein offener Redirect, keine neuen Endpunkte
 
-- 4.3.6 führt keinen Klick-Zähler, keinen `/go/`-Endpunkt und keine Link-Weiterleitung ein.
+- 4.3.5 führt keinen Klick-Zähler, keinen `/go/`-Endpunkt und keine Link-Weiterleitung ein.
 - Das Panel ruft keine Server-API auf. Die Hosterkennung im Browser nutzt `window.location.host` und das Attribut
   `data-cms-site-hosts` am `<body>` (nur Anzeige, keine Sicherheitsentscheidung). Verbindlich ist allein
   `LinkRelPolicy::isExternal` beim Rendern.

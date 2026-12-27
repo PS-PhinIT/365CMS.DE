@@ -1,6 +1,6 @@
 <?php
 /**
- * Kennzeichnung „Gesponsert / Anzeige“ für Inhalte (4.3.5, S-01, D436-01/D436-12).
+ * Kennzeichnung „Gesponsert / Anzeige“ für Inhalte (4.3.5, S-01, D435-01/D435-12).
  *
  * Speicherort ohne Schemaänderung: reservierter Schlüssel `_cms.sponsored` in der Meta-JSON-Spalte des Inhalts
  * (Beiträge: `posts.post_meta_json`). Der Namensraum `_cms` gehört dem Kern; andere Schlüssel darunter bleiben beim
@@ -18,7 +18,7 @@
  *   `sponsored_label`, `sponsor_name`, `sponsor_url`, `sponsored_disclosure`).
  * - `mergeIntoMetaJson()` schreibt/entfernt `_cms.sponsored` in einem Meta-JSON-String.
  *
- * Typoffen: `CONTENT_TYPES` ordnet Inhaltstyp → Tabelle/Spalte zu. In 4.3.5 nur `post` (D436-12); Seiten
+ * Typoffen: `CONTENT_TYPES` ordnet Inhaltstyp → Tabelle/Spalte zu. In 4.3.5 nur `post` (D435-12); Seiten
  * (`pages.page_meta_json`) lassen sich später ohne Umbau ergänzen.
  *
  * @package CMSv2\Core\Services\Content
@@ -41,7 +41,7 @@ final class SponsoredContentService
     public const META_KEY = 'sponsored';
     public const VERSION = 1;
 
-    /** Sichtbare Kennzeichnung (D436-07); Standard „Anzeige“. */
+    /** Sichtbare Kennzeichnung (D435-07); Standard „Anzeige“. */
     public const LABELS = ['anzeige', 'werbung', 'gesponsert'];
     public const DEFAULT_LABEL = 'anzeige';
 

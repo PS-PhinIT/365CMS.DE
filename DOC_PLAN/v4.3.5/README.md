@@ -1,10 +1,10 @@
-# 365CMS 4.3.6: Link-Eigenschaften im Editor und Kennzeichnung „Anzeige“
+# 365CMS 4.3.5: Link-Eigenschaften im Editor und Kennzeichnung „Anzeige“
 
-> **Stand:** 2026-12-27 | **Ausgangsbasis:** 4.3.4 / Schema v28 (4.3.5 in Arbeit) | **Zielversion:** 4.3.6 / Schema v28 | **Status:** Planung, gegen den Code von 4.3.4 geprüft (27.12.2026), Entscheidungen offen
+> **Stand:** 2026-12-27 | **Ausgangsbasis:** 4.3.4 / Schema v28 | **Zielversion:** 4.3.5 / Schema v28 | **Status:** ✅ mit 4.3.5 ausgeliefert (27.12.2026); Planung gegen den Code von 4.3.4 geprüft, Entscheidungen D435-01 … D435-22 angenommen
 
-Dieser Ordner plant zwei zusammenhängende Funktionen für 4.3.6. Beide hängen an derselben Stelle: den
+Dieser Ordner plant zwei zusammenhängende Funktionen für 4.3.5. Beide hängen an derselben Stelle: den
 `rel`-Werten von Links in Editor.js-Inhalten. Die Spezifikation beschreibt den Soll-Stand. Maßgeblich für das
-Verhalten bleiben Code und `DOC/`. 4.3.6 ist ein eigener PR nach 4.3.5.
+Verhalten bleiben Code und `DOC/`. Ausgeliefert mit 4.3.5 zusammen mit den Resten aus 4.3.4.
 
 ## Ziel
 
@@ -21,14 +21,14 @@ Verhalten bleiben Code und `DOC/`. 4.3.6 ist ein eigener PR nach 4.3.5.
 
 - **„Alle Links“ heißt hier „alle externen Links“.** Interne Links, `mailto:`, `tel:` und Anker bleiben
   unverändert; `sponsored` auf eigene Seiten hätte keinen Nutzen und schwächt nur die interne Verlinkung
-  (D436-05).
+  (D435-05).
 - **Badge-Text.** Gewünscht war „Sponsored“. Vorschlag ist „Anzeige“ als Standard mit Auswahl „Werbung“ oder
   „Gesponsert“, weil englische oder weiche Begriffe auf deutschsprachigen Seiten nach den in
-  [SOURCES.md](SOURCES.md) zitierten Fachberichten als nicht deutlich genug gelten (D436-07).
+  [SOURCES.md](SOURCES.md) zitierten Fachberichten als nicht deutlich genug gelten (D435-07).
 - **Vorbild „(Aktualisiert)“.** Das heutige Update-Badge lautet fest `[UPDATE]` (Englisch, nicht übersetzt,
   `CMS/themes/cms-default/functions.php:1441`); „Aktualisiert“ steht nur als Beschriftung in der Meta-Zeile der
   Einzelansicht (`blog-single.php:159-161`). Das Anzeige-Badge übernimmt Form und Stellen, aber nicht den
-  dezenten Stil (D436-08).
+  dezenten Stil (D435-08).
 
 ## Befund in Kürze
 
@@ -65,11 +65,11 @@ Details mit Fundstellen stehen in [DESIGN.md](DESIGN.md).
   `textContent` und `setAttribute`. Kein `innerHTML` mit Fremdwerten, keine Inline-Styles im Markup, Position
   per CSSOM (`CMS/core/Security.php:317-325`, `CMS/assets/js/cms-csp-runtime.js:76-92`).
 - **Keine Schemaänderung.** Schema bleibt v28. Das Beitragsflag liegt in `posts.post_meta_json` unter dem
-  reservierten Schlüssel `_cms.sponsored` (D436-01). Eine Spalte wäre v29 und ist für einen 4.3.x-Patch nicht
+  reservierten Schlüssel `_cms.sponsored` (D435-01). Eine Spalte wäre v29 und ist für einen 4.3.x-Patch nicht
   vorgesehen.
 - **Gespeicherte Inhalte bleiben kompatibel.** Das Editor.js-JSON bekommt kein neues Format. `rel` und `target`
   stehen wie bisher im `<a>` des Inline-HTML. Die Beitragsregel wirkt nur beim Ausgeben und schreibt das JSON nie
-  um. Abschalten wirkt rückwirkend. Eine Datenmigration gibt es nicht und braucht es nicht: Vor 4.3.6 gespeicherte
+  um. Abschalten wirkt rückwirkend. Eine Datenmigration gibt es nicht und braucht es nicht: Vor 4.3.5 gespeicherte
   Inhalte enthalten kein `sponsored`/`ugc`, weil beides beim Speichern entfernt wurde. Wer solche Links hatte,
   muss sie nach dem Update im Panel neu setzen (Hinweis im Changelog).
 - **Ausgabe bestehender Inhalte bleibt byte-gleich.** Die Normalisierung behält die Reihenfolge der vorhandenen
@@ -84,7 +84,7 @@ Details mit Fundstellen stehen in [DESIGN.md](DESIGN.md).
   `CMS/lang/de.yaml` und `CMS/lang/en.yaml` (Badge über `meridian_t()`, Admin über `__()` wie
   `calendar.planned_at.*` in `edit.php:851`). Die Editor-Oberfläche in JavaScript ist heute fest deutsch
   (`EDITOR_I18N_DE`, `editor-init.js:44ff.`; Auswahl-Leiste `admin-content-editor.js:2951-2975`); das Panel folgt
-  dem (D436-22). Der Badge-Text richtet sich nach der Sprache der Anfrage.
+  dem (D435-22). Der Badge-Text richtet sich nach der Sprache der Anfrage.
 - **Rechtliches ist Information, keine Rechtsberatung.** Die Vorgaben zur Werbekennzeichnung stehen mit Quellen
   in [SOURCES.md](SOURCES.md).
 
@@ -94,7 +94,7 @@ Details mit Fundstellen stehen in [DESIGN.md](DESIGN.md).
 |---|---|
 | [CATALOG.md](CATALOG.md) | Arbeitspakete L-01 … L-08 (L-09 entfällt), S-01 … S-12, Q-01 … Q-05 mit Dateien, Akzeptanz, Tests, Aufwand |
 | [DESIGN.md](DESIGN.md) | Datenfluss Editor → JSON → Sanitizer → Renderer → Theme/Feed; Flag-Speicherung; Vorrangtabelle |
-| [DECISIONS.md](DECISIONS.md) | Entscheidungen D436-01 … D436-22 mit Optionen und Vorschlag |
+| [DECISIONS.md](DECISIONS.md) | Entscheidungen D435-01 … D435-22 mit Optionen und Vorschlag |
 | [SECURITY.md](SECURITY.md) | XSS, Attribut-Einschleusung, URL-Schemata, CSP/Trusted Types, Rechte |
 | [SOURCES.md](SOURCES.md) | Google, schema.org, Recht DE/EU, WCAG, lokale Evidenz |
 
@@ -109,22 +109,22 @@ Details mit Fundstellen stehen in [DESIGN.md](DESIGN.md).
 | W5 Optional | L-07, S-11, S-12 | Block-`rel`, API-Feld, Exchange-Lücke |
 | W6 Abnahme | Q-02 … Q-05 | Browserläufe, Doku, Changelog |
 
-## Abgrenzung (nicht in 4.3.6)
+## Abgrenzung (nicht in 4.3.5)
 
 - **Seiten und Plugin-Inhaltstypen.** Der Dienst für das Flag ist typoffen gebaut, die Oberfläche gibt es in
-  4.3.6 nur für Beiträge (D436-12). Seiten folgen später.
+  4.3.5 nur für Beiträge (D435-12). Seiten folgen später.
 - **Revisionen des Flags.** `post_revisions` hat keine Spalte für `post_meta_json`
-  (`CMS/core/SchemaManager.php:612-641`). Nachweis über das Audit-Log statt Revision (D436-13). Eine Revisionsspalte
+  (`CMS/core/SchemaManager.php:612-641`). Nachweis über das Audit-Log statt Revision (D435-13). Eine Revisionsspalte
   ist ein Kandidat für 4.4 (Custom Fields).
 - **Ausnahmen pro Link im gesponserten Beitrag.** Kein `data-cms-link-exempt`; das Beitragsflag gewinnt für alle
-  externen Links (D436-05).
+  externen Links (D435-05).
 - **Änderung des `_blank`-Zwangs** für absolute Links auf die eigene Domain
   (`EditorJsHtmlSanitizer.php:255-257`, `editor-init.js:597-599`). Das ändert die Ausgabe bestehender Inhalte
-  und bleibt für 4.4 vorgemerkt (D436-09). Das Panel setzt `target` immer ausdrücklich, damit `_self` erhalten
+  und bleibt für 4.4 vorgemerkt (D435-09). Das Panel setzt `target` immer ausdrücklich, damit `_self` erhalten
   bleibt.
 - **Interne Linksuche** (Beitrag auswählen statt URL tippen). Eigener Ausbau.
 - **Badge in Suchergebnissen und Hub-Sites.** `SearchDocument` trägt keine Meta-Daten
-  (`CMS/core/Services/ContentTypes/SearchDocument.php:23-31`). In 4.3.6 nur geprüft und dokumentiert; Ausbau
+  (`CMS/core/Services/ContentTypes/SearchDocument.php:23-31`). In 4.3.5 nur geprüft und dokumentiert; Ausbau
   danach (siehe DESIGN.md, Abschnitt 6).
 - **Externes Theme `cms-phinit`.** Es braucht einen eigenen Badge-Patch im Theme-Repository, wie bei 42X-01. Der
   Kern liefert dafür den Helfer `cms_post_sponsorship()` und zwei Filter.

@@ -1450,7 +1450,7 @@ if (!function_exists('meridian_post_update_badge')) {
 }
 
 /**
- * Kennzeichnung „Anzeige“ eines Beitrags (4.3.5, S-07, D436-08) an allen Stellen des Update-Badges, in der Einzelansicht
+ * Kennzeichnung „Anzeige“ eines Beitrags (4.3.5, S-07, D435-08) an allen Stellen des Update-Badges, in der Einzelansicht
  * vor dem Titel (`single`) und als Hinweiskasten am Inhaltsanfang (`notice`). Nutzt den Kernhelfer
  * `cms_post_sponsored_badge()` (Text aus `theme.post.sponsored.*` in der Sprache der Anfrage) und ergänzt die
  * Theme-Klasse. Ohne Kennzeichnung leer – die Ausgabe der Vorlagen bleibt dann byte-gleich.

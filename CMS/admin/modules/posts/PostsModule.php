@@ -3207,7 +3207,7 @@ class PostsModule
 
     /**
      * Feld-ID eines Vorlagenfelds. Ein führender Unterstrich ist dem Kern vorbehalten (`_cms` in `post_meta_json`,
-     * 4.3.5 D436-01); solche Felder werden ignoriert.
+     * 4.3.5 D435-01); solche Felder werden ignoriert.
      */
     private function sanitizeTemplateFieldKey(string $value): string
     {

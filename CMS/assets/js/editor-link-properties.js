@@ -20,8 +20,8 @@
  * Client-Sanitizer (`window.CmsEditorLinkRel.sanitizeUrl`), `rel` nur mit Werten aus der gemeinsamen Allowlist.
  * Verbindlich bleibt der Server-Sanitizer beim Speichern und Rendern.
  *
- * Texte sind fest deutsch wie die übrige Editor-Oberfläche (D436-22). Die Datei lädt vor editor-init.js; die
- * Bindung übernimmt createCmsEditor() (D436-10).
+ * Texte sind fest deutsch wie die übrige Editor-Oberfläche (D435-22). Die Datei lädt vor editor-init.js; die
+ * Bindung übernimmt createCmsEditor() (D435-10).
  */
 'use strict';
 
@@ -762,7 +762,7 @@
             } else {
                 link.removeAttribute('title');
             }
-            // Ziel immer ausdrücklich setzen, damit „_self“ den _blank-Zwang für http(s)-Links nicht auslöst (D436-09).
+            // Ziel immer ausdrücklich setzen, damit „_self“ den _blank-Zwang für http(s)-Links nicht auslöst (D435-09).
             link.setAttribute('target', blankTarget ? '_blank' : '_self');
             if (rel !== '') {
                 link.setAttribute('rel', rel);
@@ -1047,7 +1047,7 @@
             }
             link = selectionLink(selection);
             if (!link && selection.isCollapsed) {
-                // Ohne Link und ohne Auswahl bleibt die Taste unberührt (D436-11).
+                // Ohne Link und ohne Auswahl bleibt die Taste unberührt (D435-11).
                 return;
             }
             event.preventDefault();

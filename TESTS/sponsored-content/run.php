@@ -1,13 +1,13 @@
 <?php
 /**
- * Kennzeichnung „Anzeige“ – Oberfläche, Rechte, Nebenwege und Ausgabe (4.3.5, S-02 … S-12, D436-13/14/18; Q-04).
+ * Kennzeichnung „Anzeige“ – Oberfläche, Rechte, Nebenwege und Ausgabe (4.3.5, S-02 … S-12, D435-13/14/18; Q-04).
  *
  * Teil 1 (immer, SQLite im Speicher wie `link-rel`):
- * - S-03/D436-14: Entfernen bei veröffentlichten Beiträgen nur mit Veröffentlichungsrecht, Meldung, Audit nach dem Speichern.
+ * - S-03/D435-14: Entfernen bei veröffentlichten Beiträgen nur mit Veröffentlichungsrecht, Meldung, Audit nach dem Speichern.
  * - S-04: Mitglieder-Entwürfe und Vorlagenfelder mit `_` können `_cms` nicht setzen; Import normalisiert `_cms`,
  *   entfernt beim Überschreiben keine Kennzeichnung und protokolliert Änderungen (`source = import`).
  * - S-12: `content_updated_at` im Inhaltsaustausch.
- * - D436-18: sichtbarer Werbehinweis hinter Werbelinks (Einstellung, Standard aus), idempotent, sonst byte-gleich.
+ * - D435-18: sichtbarer Werbehinweis hinter Werbelinks (Einstellung, Standard aus), idempotent, sonst byte-gleich.
  * - Hinweis im Editor (Werbelink ohne Kennzeichnung), Theme-Stellen, Sprachschlüssel, Einstellungen, API-Feld.
  *
  * Teil 2 (nur mit `CMS_TEST_DB_HOST`/`CMS_TEST_DB_USER`): Wegwerf-Installation mit eingebautem PHP-Server wie
@@ -123,7 +123,7 @@ sponsoredSetOption(SponsoredLinkPolicy::SETTING_LINK_MARKER, null);
 
 // ───────────────────────────── S-03: Rechte und Audit ─────────────────────────────
 
-T::run('S-03/D436-14: Entfernen bei veröffentlichten Beiträgen nur mit Veröffentlichungsrecht', static function () use ($db): void {
+T::run('S-03/D435-14: Entfernen bei veröffentlichten Beiträgen nur mit Veröffentlichungsrecht', static function () use ($db): void {
     $db->sqlite->exec('DELETE FROM cms_posts');
     $stmt = $db->sqlite->prepare('INSERT INTO cms_posts (id, title, status, author_id, post_meta_json) VALUES (?, ?, ?, ?, ?)');
     $stmt->execute([20, 'Live', 'published', 7, sponsoredJson(['label' => 'werbung', 'sponsor_name' => 'Firma', 'set_by' => 3, 'set_at' => '2026-01-01T00:00:00+00:00'], ['subtitle' => 'x'])]);
@@ -317,9 +317,9 @@ T::run('S-03/S-04: Import mit Überschreiben entfernt die Kennzeichnung nie stil
     $db->sqlite->exec('DELETE FROM cms_audit_log');
 });
 
-// ───────────────────────────── D436-18: sichtbarer Werbehinweis ─────────────────────────────
+// ───────────────────────────── D435-18: sichtbarer Werbehinweis ─────────────────────────────
 
-T::run('D436-18: Werbehinweis hinter Werbelinks (Einstellung, Standard aus)', static function (): void {
+T::run('D435-18: Werbehinweis hinter Werbelinks (Einstellung, Standard aus)', static function (): void {
     $html = '<p>Text <a href="https://shop.example/x" rel="sponsored noopener">Shop</a> und <a href="https://ext.example/">Ext</a>.</p>';
     $plain = LinkContext::fromRow('post', ['id' => 1, 'post_meta_json' => null]);
     $sponsored = LinkContext::fromRow('post', ['id' => 2, 'post_meta_json' => sponsoredJson()]);
@@ -544,7 +544,7 @@ T::run('E2E S-06/S-07/S-08: Einzelansicht mit Badge, Hinweis, rel und JSON-LD sp
     T::check(!str_contains($page['body'], 'cms-ad-marker'), 'kein zusätzlicher Werbehinweis im gekennzeichneten Beitrag');
 });
 
-T::run('E2E D436-18: Werbehinweis nur mit Einstellung, nur bei nicht gekennzeichneten Beiträgen', static function () use ($base, $pdo): void {
+T::run('E2E D435-18: Werbehinweis nur mit Einstellung, nur bei nicht gekennzeichneten Beiträgen', static function () use ($base, $pdo): void {
     $blog = sponsoredRequest($base, '/blog', null);
     preg_match('#href="([^"]*neutraler-beitrag[^"]*)"#', $blog['body'], $m);
     $path = (string) (parse_url((string) ($m[1] ?? ''), PHP_URL_PATH) ?? '');

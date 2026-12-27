@@ -1,6 +1,6 @@
 # 365CMS Planungsstand
 
-> **Stand:** 2026-12-27 | **Aktueller Release:** 4.3.4 | **Aktuelles Schema:** v28
+> **Stand:** 2026-12-27 | **Aktueller Release:** 4.3.5 | **Aktuelles Schema:** v28
 
 Dieses Dokument ist die zentrale Statusquelle für alle Pläne und Spezifikationen unter `DOC_PLAN/`.
 Historische Entwurfs-, PR- und Zielversionsangaben in den Unterlagen beschreiben ihren damaligen Stand;
@@ -25,7 +25,8 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 | Mehrsprachigkeit (Inhaltsplattform C) | 🔴 für 4.4.0 eingeplant | Architektur erst nach B |
 | Live Editor Preview | 🔴 für 4.4.0 eingeplant | CSP-sichere Split-View im Editor |
 | Managed Public API | 🔴 für 4.4.0 eingeplant | Client Credentials/API-Keys, Scopes und OpenAPI |
-| Link-Eigenschaften im Editor, Kennzeichnung „Anzeige“ | 🔴 für 4.3.6 geplant ([v4.3.6/README.md](v4.3.6/README.md), Schema bleibt v28), Plan am 27.12.2026 gegen den Code von 4.3.4 geprüft und korrigiert | Entscheidungen D436-01 … D436-22 freigeben, vor allem die Abweichungen vom Wunsch (D436-05 nur externe Links, D436-07 Badge „Anzeige“ statt „Sponsored“); eigener PR nach 4.3.5 |
+| Link-Eigenschaften im Editor, Kennzeichnung „Anzeige“ | ✅ in 4.3.5 ausgeliefert (27.12.2026, [v4.3.5/README.md](v4.3.5/README.md), Schema bleibt v28); Entscheidungen D435-01 … D435-22 angenommen | Kennzeichnung für Seiten (Dienst vorbereitet), Bildschirmleser-Stichprobe des Link-Panels |
+| Audit 4.3.x (4.3.6) | 🔴 geplant nach 4.3.5 | Umfang festlegen; Unterlagen unter `DOC_PLAN/v4.3.6/` |
 
 ## Noch offene Punkte
 
@@ -64,6 +65,16 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 - [x] **4.3.4 ausgeliefert** (27.12.2026, unsigniert): AP-434-01 … 07 mit den Restpunkten aus dem Audit von 4.2.0 (Medien und Archive, Fremdtexte und Webhooks, Schlüsselwechsel, Rollen-Hooks und KI, CSV- und Feed-Importe, Abbruch im Update-Tausch, Barrierefreiheit und Moderation), je mit Regressionstest; dazu aktualisierte und bereinigte Bibliotheken (alle unter `CMS/assets/`, kein `CMS/vendor/` mehr), Schema unverändert v28. Abgleich der Reste in [v4.3/CARRYOVER-4.2X.md](v4.3/CARRYOVER-4.2X.md).
   Der Marketplace-Upload `RELEASE/PUBLIC/` steht auf 4.3.4, die Core-Pakete liegen seitdem nur noch unter `RELEASE/PUBLIC/core/365cms/`; hochladen muss ihn der Betreiber.
 - [x] Lücken aus der Nachprüfung von 4.3.4 mit 4.3.5 schließen ([v4.3/CARRYOVER-4.2X.md](v4.3/CARRYOVER-4.2X.md#mit-435-geschlossen)): feste Theme-Texte (AP-14.5), umgekehrte Kollision im Content-Import, Audit-Zeile für Update-Reste, Entra `error[]`, Cache des `AdminNoticeService`, Abfragemuster in `ApiRouter`/`FeedService`, zwei Reste zu WCAG 1.4.12.
+
+### Release 4.3.5
+
+- [x] **4.3.5 ausgeliefert** (27.12.2026, unsigniert): Link-Eigenschaften im Editor und Kennzeichnung „Anzeige“ für Beiträge ([v4.3.5/README.md](v4.3.5/README.md), Entscheidungen D435-01 … D435-22), die Lücken aus der Nachprüfung von 4.3.4 (siehe oben), Leistung von Kategoriearchiv und Formulareingängen (AP-434-06), Archivprüfung für Update, Sicherung und Doku-Sync sowie die wiederhergestellten Werkzeuge unter `RELEASE/tools/`; Schema unverändert v28.
+  Der Marketplace-Upload `RELEASE/PUBLIC/` steht auf 4.3.5; hochladen muss ihn der Betreiber.
+- [ ] Offen über 4.3.5 hinaus: Bildschirmleser-Stichprobe (42X-04, AP-14.3, Link-Panel), Kategoriezählung auf MySQL 8.0 ab rund 25.000 Beiträgen und Kategoriefilter im Redaktionskalender, Seitenaufteilung des Medienordners (INFO-13), Suchen unter Last und Lauf hinter nginx/PHP-FPM, Kennzeichnung „Anzeige“ für Seiten (Changelog 4.3.5, „Bekannte offene Punkte“).
+
+### Audit 4.3.x (4.3.6)
+
+- [ ] Audit über die Linie 4.3.x, geplant nach 4.3.5; Unterlagen folgen unter `DOC_PLAN/v4.3.6/`.
 
 ### Inhaltsplattform
 
@@ -108,5 +119,6 @@ Diese Punkte sind für 4.4 in [v4.4/README.md](v4.4/README.md) zusammengeführt.
 - [Community-Roadmap](v4.2/ROADMAP.md) und [Community-Übersicht](v4.2/README.md)
 - [Roadmap Inhaltsplattform](ROADMAP-CONTENT-PLATFORM.md)
 - [Release 4.3](v4.3/README.md)
+- [Release 4.3.5: Link-Eigenschaften und Kennzeichnung „Anzeige“](v4.3.5/README.md)
 - [Release 4.4](v4.4/README.md)
 - [Admin-Menü-Profile](ADMIN-MENU-PROFILE.md)

@@ -94,7 +94,7 @@
     // Ohne 'textColor' (Custom Element bricht beim Klonen des Inline-Popovers ab).
     // 'cmsLink' (Link-Eigenschaften, editor-link-properties.js) statt des eingebauten 'link': Dessen Sanitizer-Regel
     // `a: {target: "_blank", rel: "nofollow"}` entfernt beim Speichern von Tabellen und Listen jedes andere `rel`
-    // und `target="_self"`, und es belegt dasselbe Kürzel Cmd+K wie das Panel (L-06, D436-11). Nur wenn das Modul
+    // und `target="_self"`, und es belegt dasselbe Kürzel Cmd+K wie das Panel (L-06, D435-11). Nur wenn das Modul
     // fehlt, bleibt das eingebaute 'link'.
     var KB_INLINE_TOOL_ORDER = ['bold', 'italic', 'cmsLink', 'underline', 'marker', 'strikethrough', 'inlineCode'];
     var KB_BUILTIN_INLINE_TOOLS = ['bold', 'italic', 'link'];

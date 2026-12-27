@@ -11,12 +11,12 @@
  *   bleibt unverändert erhalten.
  * Ist der Beitrag nicht gekennzeichnet und gab es keinen `_cms`-Block, bleibt `post_meta_json` unangetastet.
  *
- * Rechte (S-03, D436-14): Setzen und Ändern mit Bearbeitungsrecht (prüft `PostsModule::save()`). Entfernen bei einem
+ * Rechte (S-03, D435-14): Setzen und Ändern mit Bearbeitungsrecht (prüft `PostsModule::save()`). Entfernen bei einem
  * veröffentlichten Beitrag (Status `published`, auch geplant) nur mit Veröffentlichungsrecht
  * (`ContentWorkflow::canPublishWith`, ohne Vier-Augen-Regel); sonst bleibt der alte Zustand und `consumeNotice()` liefert
  * eine Meldung für die Speicherantwort.
  *
- * Nachweis (S-03, D436-13): Jede Änderung (an, aus, Kennzeichnung, Sponsor, Hinweistext) schreibt nach erfolgreichem
+ * Nachweis (S-03, D435-13): Jede Änderung (an, aus, Kennzeichnung, Sponsor, Hinweistext) schreibt nach erfolgreichem
  * Speichern (`cms_after_post_save`) einen Audit-Eintrag `post.sponsored_changed` (Kategorie `content`) mit altem und
  * neuem Zustand. Der Inhaltsaustausch schreibt denselben Eintrag über `recordChange()` mit `source = import`.
  * Revisionen enthalten die Kennzeichnung nicht (`post_revisions` hat kein `post_meta_json`).
@@ -99,7 +99,7 @@ final class SponsoredContentHooks
                 $new = $input['value'];
                 if ($new === null && $old !== null && ($stored['status'] ?? '') === 'published'
                     && !self::mayRemove((int) $userId, (int) ($stored['author_id'] ?? 0))) {
-                    // D436-14: Eine Kennzeichnung verschwindet nicht still.
+                    // D435-14: Eine Kennzeichnung verschwindet nicht still.
                     $new = $old;
                     $denied = true;
                     $notice = self::translate(

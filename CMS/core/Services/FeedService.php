@@ -273,7 +273,7 @@ final class FeedService
             $description = $this->buildPublicFeedDescription($excerpt, $content);
             $categoryName = trim((string) ($postData['category_name'] ?? ''));
             $author = trim((string) ($postData['author_name'] ?? ''));
-            // Kennzeichnung „Anzeige“ (4.3.5, S-09, D436-16): Feedreader zeigen kein Badge, deshalb Label als Titelpräfix
+            // Kennzeichnung „Anzeige“ (4.3.5, S-09, D435-16): Feedreader zeigen kein Badge, deshalb Label als Titelpräfix
             // (Sprache des Feeds) und als eigene <category>.
             $sponsorship = SponsoredContentService::getInstance()->fromRow($postRow, 'post');
             $sponsoredLabel = $sponsorship !== null ? SponsoredContentService::getInstance()->label($sponsorship, $locale) : '';

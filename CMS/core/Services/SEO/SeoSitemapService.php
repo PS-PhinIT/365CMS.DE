@@ -821,7 +821,7 @@ final class SeoSitemapService
             [date('Y-m-d H:i:s', time() - 2 * 86400)]
         ) ?: [];
 
-        // Als Anzeige gekennzeichnete Beiträge sind keine Nachrichten (4.3.5, S-09, D436-17): Standard ausschließen.
+        // Als Anzeige gekennzeichnete Beiträge sind keine Nachrichten (4.3.5, S-09, D435-17): Standard ausschließen.
         // Gefiltert wird in PHP (kein JSON-SQL); die Hauptsitemap bleibt unverändert.
         $excludeSponsored = $this->metaService->getSetting('sitemap_news_exclude_sponsored', '1') !== '0';
         $sponsoredService = \CMS\Services\Content\SponsoredContentService::getInstance();
