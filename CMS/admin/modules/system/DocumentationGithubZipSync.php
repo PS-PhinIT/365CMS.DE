@@ -430,6 +430,8 @@ final class DocumentationGithubZipSync
     {
         $hasEntries = false;
         $totalUncompressedSize = 0;
+        $seenFiles = [];
+        $seenFolders = [];
 
         if ($zip->numFiles < 1 || $zip->numFiles > self::MAX_ZIP_ENTRIES) {
             return false;
@@ -465,6 +467,25 @@ final class DocumentationGithubZipSync
                 if (preg_match('/[\x00-\x1F\x7F]/', $segment) === 1) {
                     return false;
                 }
+            }
+
+            // 4.3.5: doppelte Einträge und Datei/Ordner-Kollisionen (in jeder Reihenfolge) ablehnen; welcher Eintrag gewinnt, hinge
+            // sonst von der ZIP-Bibliothek ab, und extractTo() scheiterte mitten im Entpacken an einer Datei auf einem Ordnernamen.
+            $entryPath = rtrim($normalized, '/');
+            $isFolderEntry = str_ends_with($normalized, '/');
+            if (isset($seenFiles[$entryPath]) || (!$isFolderEntry && isset($seenFolders[$entryPath]))) {
+                return false;
+            }
+            for ($folder = dirname($entryPath); $folder !== '.' && $folder !== '' && $folder !== '/'; $folder = dirname($folder)) {
+                if (isset($seenFiles[$folder])) {
+                    return false;
+                }
+                $seenFolders[$folder] = true;
+            }
+            if ($isFolderEntry) {
+                $seenFolders[$entryPath] = true;
+            } else {
+                $seenFiles[$entryPath] = true;
             }
 
             $stat = $zip->statIndex($index);

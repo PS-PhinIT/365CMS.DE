@@ -2041,6 +2041,8 @@ class BackupService
         $totalUncompressedSize = 0;
         $firstSegments = [];
         $secondSegments = [];
+        $seenFiles = [];
+        $seenFolders = [];
 
         for ($index = 0; $index < $entryCount; $index++) {
             $entryName = $zip->getNameIndex($index);
@@ -2062,6 +2064,25 @@ class BackupService
                 || preg_match('/[\x00-\x1F\x7F]/', $normalized) === 1
             ) {
                 return $invalid('Das Archiv enthält ungültige oder unsichere Pfade.');
+            }
+
+            // 4.3.5: doppelte Einträge und Datei/Ordner-Kollisionen (in jeder Reihenfolge) ablehnen; welcher Eintrag gewinnt, hinge
+            // sonst von der ZIP-Bibliothek ab, und extractTo() scheiterte mitten im Entpacken an einer Datei auf einem Ordnernamen.
+            $entryPath = rtrim($normalized, '/');
+            $isFolderEntry = str_ends_with($normalized, '/');
+            if (isset($seenFiles[$entryPath]) || (!$isFolderEntry && isset($seenFolders[$entryPath]))) {
+                return $invalid('Das Archiv enthält doppelte Einträge oder eine Datei und einen Ordner gleichen Namens.');
+            }
+            for ($folder = dirname($entryPath); $folder !== '.' && $folder !== '' && $folder !== '/'; $folder = dirname($folder)) {
+                if (isset($seenFiles[$folder])) {
+                    return $invalid('Das Archiv enthält doppelte Einträge oder eine Datei und einen Ordner gleichen Namens.');
+                }
+                $seenFolders[$folder] = true;
+            }
+            if ($isFolderEntry) {
+                $seenFolders[$entryPath] = true;
+            } else {
+                $seenFiles[$entryPath] = true;
             }
 
             $stat = $zip->statIndex($index);

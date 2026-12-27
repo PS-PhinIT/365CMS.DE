@@ -601,6 +601,7 @@ final class ContentExchangeService
         $total = 0;
         $entries = [];
         $seen = [];
+        $folders = [];
         for ($i = 0; $i < $zip->numFiles; $i++) {
             $stat = $zip->statIndex($i);
             if (!is_array($stat)) {
@@ -617,6 +618,17 @@ final class ContentExchangeService
             // Audit 4.2 (06.5): Doppelte Namen ablehnen; welcher Eintrag gelesen würde, hinge sonst von der ZIP-Bibliothek ab.
             if (isset($seen[$clean])) {
                 return sprintf((string) __('exchange.error.entry_name'), mb_substr($name, 0, 120));
+            }
+            // Datei und Ordner gleichen Namens („data/a“ und „data/a/b“) in beliebiger Reihenfolge ablehnen (4.3.5): Kommt der
+            // Ordner zuerst, würde die Datei sonst auf einen Ordner geschrieben (PHP-Warnung, irreführend not_zip).
+            if (isset($folders[$clean])) {
+                return sprintf((string) __('exchange.error.entry_name'), mb_substr($name, 0, 120));
+            }
+            for ($folder = dirname($clean); $folder !== '.' && $folder !== ''; $folder = dirname($folder)) {
+                if (isset($seen[$folder])) {
+                    return sprintf((string) __('exchange.error.entry_name'), mb_substr($name, 0, 120));
+                }
+                $folders[$folder] = true;
             }
             $seen[$clean] = true;
             $total += (int) $stat['size'];
@@ -647,6 +659,9 @@ final class ContentExchangeService
             $realParent = realpath($parent);
             if ($realParent === false || !str_starts_with($realParent . DIRECTORY_SEPARATOR, $root . DIRECTORY_SEPARATOR)) {
                 return sprintf((string) __('exchange.error.entry_name'), $relative);
+            }
+            if (is_dir($target) || is_link($target)) {
+                return sprintf((string) __('exchange.error.entry_name'), mb_substr($relative, 0, 120));
             }
             $in = $zip->getStreamIndex($index);
             $out = fopen($target, 'wb');

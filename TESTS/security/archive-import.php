@@ -5,7 +5,7 @@
  *
  * Die Archive entstehen zur Laufzeit mit ZipArchive (Zip-Slip, absolute Pfade, Backslash, Laufwerk, Doppelpunkt,
  * symbolische Links über die Unix-Attribute, zu viele Einträge, gefälschte Größenangaben per Byte-Patch im lokalen und
- * zentralen Header, doppelte Namen, Datei/Ordner-Kollision). Geprüft wird `ContentExchangeService::stageArchive()`,
+ * zentralen Header, doppelte Namen, Datei/Ordner-Kollision in beiden Reihenfolgen). Geprüft wird `ContentExchangeService::stageArchive()`,
  * also der Code hinter dem Upload unter Inhalte → Import/Export nach der Prüfung von Upload, Endung und 256 MB.
  * Der private Speicher wird für die Dauer der Prüfung auf ein temporäres Verzeichnis umgelenkt.
  */
@@ -147,6 +147,34 @@ T::run('AP-06 / 06.5: präparierte Archive gegen den Content-Exchange-Import', s
         $duplicate = $service->stageArchive($duplicatePath);
         T::check(($duplicate['success'] ?? true) === false && ($duplicate['error'] ?? '') === 'exchange.error.entry_name', 'doppelter Eintragsname: abgelehnt');
 
+        // Datei/Ordner-Kollision in beiden Reihenfolgen (4.3.5): Steht „data/a/b.jsonl“ vor „data/a“, legte das Entpacken den
+        // Ordner data/a an und fopen() auf den Ordner scheiterte mit PHP-Warnung und „not_zip“ statt „Unzulässiger Eintrag“.
+        $collisions = [
+            'Datei vor Ordner (data/a, dann data/a/b.jsonl)' => [['data/a', 'x'], ['data/a/b.jsonl', 'y']],
+            'Ordner vor Datei (data/a/b.jsonl, dann data/a)' => [['data/a/b.jsonl', 'y'], ['data/a', 'x']],
+            'Ordner tiefer vor Datei (files/m/n/o.jpg, dann files/m)' => [['files/m/n/o.jpg', 'y'], ['files/m', 'x']],
+        ];
+        foreach ($collisions as $label => $entries) {
+            $files = [];
+            foreach ($entries as [$entry, $content]) {
+                $files[$entry] = hash('sha256', $content);
+            }
+            $zipPath = $build('collision-' . md5($label) . '.zip', $entries, $files);
+            $warnings = [];
+            set_error_handler(static function (int $severity, string $message) use (&$warnings): bool {
+                $warnings[] = $message;
+
+                return true;
+            });
+            try {
+                $collision = $service->stageArchive($zipPath);
+            } finally {
+                restore_error_handler();
+            }
+            T::check(($collision['success'] ?? true) === false && ($collision['error'] ?? '') === 'exchange.error.entry_name', $label . ': abgelehnt (entry_name), ist ' . (string) ($collision['error'] ?? 'angenommen'));
+            T::same([], $warnings, $label . ': keine PHP-Warnung');
+        }
+
         $unlisted = $service->stageArchive($build('unlisted.zip', [['data/extra.jsonl', 'x']]));
         T::check(($unlisted['success'] ?? true) === false && ($unlisted['error'] ?? '') === 'exchange.error.checksum_file', 'Datei ohne Eintrag im Manifest: abgelehnt');
 
@@ -201,4 +229,85 @@ T::run('AP-06 / 06.5: ungenutzter Plugin-ZIP-Upload ohne Größenprüfung nach d
         }
     }
     T::same([], $callers, 'kein Aufrufer mit hochgeladener Datei im CMS');
+});
+
+T::run('4.3.5: Update, Sicherung und Doku-Sync lehnen doppelte Einträge und Datei/Ordner-Kollisionen vor extractTo() ab', static function (): void {
+    if (!class_exists(\ZipArchive::class)) {
+        T::info('ext-zip fehlt: Archivprüfung übersprungen');
+
+        return;
+    }
+    require_once ABSPATH . 'admin/modules/system/DocumentationGithubZipSync.php';
+
+    $base = sys_get_temp_dir() . '/cms-archive-extract-' . getmypid() . '-' . bin2hex(random_bytes(3));
+    mkdir($base, 0777, true);
+    /** @param list<array{0:string,1:string|null}> $entries Name, Inhalt (null = Ordner-Eintrag) */
+    $build = static function (string $name, array $entries, array $rename = []) use ($base): string {
+        $path = $base . '/' . $name . '.zip';
+        $zip = new \ZipArchive();
+        $zip->open($path, \ZipArchive::CREATE | \ZipArchive::OVERWRITE);
+        foreach ($entries as [$entry, $content]) {
+            $content === null ? $zip->addEmptyDir($entry) : $zip->addFromString($entry, $content);
+        }
+        $zip->close();
+        foreach ($rename as $from => $to) {
+            // gleiche Länge: Name in lokalem und zentralem Header ersetzen (ZipArchive legt keine doppelten Namen an)
+            file_put_contents($path, str_replace($from, $to, (string) file_get_contents($path)));
+        }
+
+        return $path;
+    };
+    $checkers = [
+        'UpdateService::validateZipEntries' => static function (\ZipArchive $zip): bool {
+            $service = (new ReflectionClass(\CMS\Services\UpdateService::class))->newInstanceWithoutConstructor();
+
+            return (bool) (new ReflectionMethod($service, 'validateZipEntries'))->invoke($service, $zip);
+        },
+        'BackupService::inspectRestoreArchive' => static function (\ZipArchive $zip): bool {
+            $service = (new ReflectionClass(\CMS\Services\BackupService::class))->newInstanceWithoutConstructor();
+
+            return (bool) ((new ReflectionMethod($service, 'inspectRestoreArchive'))->invoke($service, $zip)['valid'] ?? false);
+        },
+        'DocumentationGithubZipSync::validateZipEntries' => static function (\ZipArchive $zip): bool {
+            $sync = (new ReflectionClass(\DocumentationGithubZipSync::class))->newInstanceWithoutConstructor();
+
+            return (bool) (new ReflectionMethod($sync, 'validateZipEntries'))->invoke($sync, $zip);
+        },
+    ];
+    $cases = [
+        'gültig mit Ordner-Einträgen (Gegenprobe)' => [true, $build('ok', [['uploads/', null], ['uploads/a/', null], ['uploads/a/b.txt', 'x'], ['uploads/c.txt', 'y']])],
+        'doppelter Dateiname' => [false, $build('dup', [['uploads/p.txt', 'gut'], ['uploads/q.txt', 'boese']], ['uploads/q.txt' => 'uploads/p.txt'])],
+        'Datei vor Ordner' => [false, $build('file-first', [['uploads/a', 'x'], ['uploads/a/b.txt', 'y']])],
+        'Ordner vor Datei' => [false, $build('folder-first', [['uploads/a/b.txt', 'y'], ['uploads/a', 'x']])],
+        'Ordner-Eintrag vor Datei gleichen Namens' => [false, $build('dir-entry', [['uploads/a/', null], ['uploads/x', 'z']], ['uploads/x' => 'uploads/a'])],
+    ];
+
+    $names = static function (string $path): array {
+        $zip = new \ZipArchive();
+        $zip->open($path, \ZipArchive::RDONLY);
+        $list = [];
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            $list[] = (string) $zip->getNameIndex($i);
+        }
+        $zip->close();
+
+        return $list;
+    };
+    T::same(['uploads/p.txt', 'uploads/p.txt'], $names($cases['doppelter Dateiname'][1]), 'Archiv mit doppeltem Namen gebaut');
+    T::same(['uploads/a/', 'uploads/a'], $names($cases['Ordner-Eintrag vor Datei gleichen Namens'][1]), 'Archiv mit Ordner- und Datei-Eintrag gleichen Namens gebaut');
+
+    try {
+        foreach ($cases as $label => [$expected, $path]) {
+            $zip = new \ZipArchive();
+            if (!T::check($zip->open($path, \ZipArchive::RDONLY) === true, $label . ': Archiv lesbar')) {
+                continue;
+            }
+            foreach ($checkers as $checker => $check) {
+                T::same($expected, $check($zip), $checker . ': ' . $label . ($expected ? ' angenommen' : ' abgelehnt'));
+            }
+            $zip->close();
+        }
+    } finally {
+        exec('rm -rf ' . escapeshellarg($base));
+    }
 });
