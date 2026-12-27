@@ -8,6 +8,7 @@
  * ein abgeschlossener Import liefert sein Ergebnis erneut, ein zweiter Schritt desselben Imports ist belegt (`busy`),
  * eine geänderte Datei bricht ab, ein abgebrochener Schritt setzt an der gespeicherten Position fort (auch ohne „Duplikate
  * überspringen“ ohne Dublette bei Beiträgen, Seiten und TablePress-Tabellen samt [site-table]-Verweisen, Audit 4.3 REST-06),
+ * jeder Eintrag entsteht mit Schlagwörtern, SEO-Metadaten und Zuordnung in einer Transaktion (Audit 4.3 REST-06 B, 4.3.3),
  * und ein zweiter
  * Import derselben Datei überspringt alles. Die Abnahme mit 5.600 Einträgen (`CMS_TEST_IMPORT_ITEMS`, Standard 5600)
  * misst Lesen und Schritte: kein Schritt über dem Budget (Standard 20 s) plus einem Eintrag.
@@ -341,6 +342,139 @@ T::run('Audit 4.3 REST-06: Fortsetzen nach Abbruch ohne „Duplikate überspring
     }
     ksort($resolved);
     T::same($original, $resolved, 'Beiträge: [site-table id] verweist auf die zuerst angelegte Tabelle (auch für die beim Fortsetzen übersprungene)');
+});
+
+T::run('Audit 4.3 REST-06 (B): Inhalt, Metadaten und Zuordnung je Eintrag in einer Transaktion', static function () use ($dbReady): void {
+    if (!$dbReady) {
+        return;
+    }
+    $opts = ['download_images' => false, 'skip_duplicates' => false];
+    $count = static fn (MariaDbTestDatabase $db, string $sql): int => (int) $db->get_var($sql);
+    $start = static function (string $file, string $xml, array $options) : array {
+        [$path, $parsed] = importerFile($file, $xml);
+        $service = new CMS_Importer_Service();
+        $service->set_clock((new StepClock(1.0))(...));
+        $logId = (int) $service->start($parsed, $path, $file, 0, $options)['log_id'];
+
+        return [$parsed, $logId];
+    };
+    $finish = static function (array $parsed, int $logId): array {
+        $service = new CMS_Importer_Service();
+        $service->set_clock((new StepClock(1.0))(...));
+        $guard = 0;
+        do {
+            $r = $service->step($parsed, $logId, 3.0);
+        } while (empty($r['done']) && empty($r['error']) && ++$guard < 5000);
+
+        return $r;
+    };
+    $leftovers = static fn (MariaDbTestDatabase $db, string $type): array => [
+        $count($db, 'SELECT COUNT(*) FROM cms_' . $type . 's'),
+        $count($db, 'SELECT COUNT(*) FROM cms_import_items'),
+        $count($db, 'SELECT COUNT(*) FROM cms_post_tag_rel'),
+        $count($db, "SELECT COUNT(*) FROM cms_seo_meta WHERE content_type = '" . $type . "'"),
+    ];
+    $mappingInsert = '/INSERT INTO `cms_import_items`/';
+
+    // (a) Harter Abbruch (Fatal Error) zwischen Beitrag und Zuordnung: nichts bleibt, Fortsetzen legt jeden Beitrag einmal an.
+    $db = importerDb();
+    [$parsed, $logId] = $start('atomar.xml', importerWxr(3), $opts);
+    $db->throwOn = [$mappingInsert => new \Error('Testabbruch')];
+    $thrown = false;
+    try {
+        $aborted = new CMS_Importer_Service();
+        $aborted->set_clock((new StepClock(1.0))(...));
+        $aborted->step($parsed, $logId, 0.0);
+    } catch (\Error) {
+        $thrown = true;
+    }
+    $db->throwOn = [];
+    T::check($thrown, 'Schritt bricht beim Speichern der Zuordnung hart ab');
+    T::same([0, 0, 0, 0], $leftovers($db, 'post'), 'nach dem Abbruch: kein Beitrag, keine Zuordnung, keine Schlagwort-Zuordnung, keine SEO-Metadaten');
+    $r = $finish($parsed, $logId);
+    T::same(3, $count($db, 'SELECT COUNT(*) FROM cms_posts'), 'Fortsetzen: drei Beiträge');
+    T::same(0, $count($db, "SELECT COUNT(*) FROM cms_posts WHERE slug REGEXP '-[0-9]+-[0-9]+$'"), 'Fortsetzen: kein Slug mit Zählerzusatz (post-1-2)');
+    T::same(0, $count($db, "SELECT COUNT(*) FROM cms_posts p WHERE NOT EXISTS (SELECT 1 FROM cms_import_items i WHERE i.target_type = 'post' AND i.target_id = p.id AND i.target_created = 1)"), 'Fortsetzen: jeder Beitrag mit Zuordnung');
+    T::same([3, 0, 0], [$r['imported'] ?? null, $r['skipped'] ?? null, $r['errors'] ?? null], 'Fortsetzen: 3 importiert, nichts übersprungen, keine Fehler');
+
+    // (f) Beitrag und Zuordnung liefen in derselben Transaktion, ohne DDL darin; (g) davor eine Anweisung über Database
+    // (Verbindungsprüfung vor BEGIN, außerhalb der Transaktion).
+    $postInsert = null;
+    foreach ($db->log as $i => $sql) {
+        if (preg_match('/INSERT INTO `cms_posts`/', $sql) === 1) {
+            $postInsert = $i;
+        }
+    }
+    $mapping = null;
+    foreach ($db->log as $i => $sql) {
+        if ($postInsert !== null && $i > $postInsert && preg_match($mappingInsert, $sql) === 1) {
+            $mapping = $i;
+            break;
+        }
+    }
+    T::check($postInsert !== null && $mapping !== null && $db->txAt($postInsert) && $db->txAt($mapping), 'Beitrag und Zuordnung innerhalb einer Transaktion');
+    T::check($postInsert !== null && trim($db->log[$postInsert - 1] ?? '') === 'SELECT 1' && !$db->txAt($postInsert - 1), 'vor BEGIN eine Anweisung über Database außerhalb der Transaktion (Verbindungsprüfung)');
+    $ddlInTx = array_values(array_filter(array_keys($db->log), static fn (int $i): bool => $db->txAt($i) && preg_match('/^\s*(ALTER|CREATE|DROP|SHOW|TRUNCATE|RENAME)\b/i', $db->log[$i]) === 1));
+    T::same([], array_map(static fn (int $i): string => $db->log[$i], $ddlInTx), 'keine Schemaanweisung innerhalb einer Transaktion (beendete sie implizit)');
+
+    // (b) Fehler beim Speichern der Zuordnung: Beitrag zurückgenommen, als Fehler gezählt, nicht als importiert.
+    $db = importerDb();
+    [$parsed, $logId] = $start('atomar-b.xml', importerWxr(3), $opts);
+    $db->failOn = [$mappingInsert];
+    $one = new CMS_Importer_Service();
+    $one->set_clock((new StepClock(1.0))(...));
+    $r = $one->step($parsed, $logId, 0.5);
+    $db->failOn = [];
+    T::same([1, 0, 1], [$r['position'] ?? null, $r['imported'] ?? null, $r['errors'] ?? null], 'Zuordnung scheitert: Eintrag verarbeitet, 0 importiert, 1 Fehler');
+    T::same([0, 0, 0, 0], $leftovers($db, 'post'), 'Zuordnung scheitert: Beitrag, Schlagwörter und SEO-Metadaten zurückgenommen');
+    $finish($parsed, $logId);
+    T::same([2, 0], [$count($db, 'SELECT COUNT(*) FROM cms_posts'), $count($db, "SELECT COUNT(*) FROM cms_posts p WHERE NOT EXISTS (SELECT 1 FROM cms_import_items i WHERE i.target_type = 'post' AND i.target_id = p.id)")], 'übrige Beiträge mit Zuordnung angelegt');
+
+    // (c) Seiten.
+    $db = importerDb();
+    [$parsed, $logId] = $start('atomar-c.xml', importerWxr(0, 2), $opts);
+    $db->failOn = [$mappingInsert];
+    $one = new CMS_Importer_Service();
+    $one->set_clock((new StepClock(1.0))(...));
+    $r = $one->step($parsed, $logId, 0.5);
+    $db->failOn = [];
+    T::same([0, 1], [$r['imported'] ?? null, $r['errors'] ?? null], 'Seite: Zuordnung scheitert, 1 Fehler');
+    $left = $leftovers($db, 'page');
+    T::same([0, 0, 0], [$left[0], $left[1], $left[3]], 'Seite, SEO-Metadaten und Zuordnung zurückgenommen');
+
+    // (d) TablePress-Tabelle.
+    $db = importerDb();
+    $table = '<item><title><![CDATA[Tabelle 1]]></title><link>https://wp.example.test/?tablepress_table=1</link>'
+        . '<dc:creator><![CDATA[redaktion]]></dc:creator><guid isPermaLink="false">https://wp.example.test/?p=501</guid>'
+        . '<description></description><content:encoded><![CDATA[[["Name","Wert"],["Zeile 1","1"]]' . "\n" . ']]></content:encoded>'
+        . '<excerpt:encoded><![CDATA[]]></excerpt:encoded><wp:post_id>501</wp:post_id>'
+        . '<wp:post_date><![CDATA[2025-01-01 10:00:00]]></wp:post_date><wp:post_date_gmt><![CDATA[2025-01-01 10:00:00]]></wp:post_date_gmt>'
+        . '<wp:post_name><![CDATA[tabelle-1]]></wp:post_name><wp:status><![CDATA[publish]]></wp:status><wp:post_parent>0</wp:post_parent>'
+        . '<wp:menu_order>0</wp:menu_order><wp:post_type><![CDATA[tablepress_table]]></wp:post_type><wp:post_password><![CDATA[]]></wp:post_password>'
+        . '<wp:postmeta><wp:meta_key><![CDATA[_tablepress_export_table_id]]></wp:meta_key><wp:meta_value><![CDATA[1]]></wp:meta_value></wp:postmeta>'
+        . "</item>\n";
+    [$parsed, $logId] = $start('atomar-d.xml', str_replace('</channel>', $table . '</channel>', importerWxr(0)), $opts);
+    $db->failOn = [$mappingInsert];
+    $r = $finish($parsed, $logId);
+    $db->failOn = [];
+    T::same([0, 0, 0, 1], [$count($db, 'SELECT COUNT(*) FROM cms_site_tables'), $count($db, 'SELECT COUNT(*) FROM cms_import_items'), $r['imported'] ?? null, $r['errors'] ?? null], 'Tabelle: Zuordnung scheitert, Tabelle zurückgenommen, 1 Fehler');
+
+    // (e) Kommentare: Der erste Lauf legt den Kommentar nicht an; im zweiten Lauf (Beiträge über die Zuordnung übersprungen)
+    // scheitert nur die Zuordnung des Kommentars. Der Kommentar bleibt nicht ohne Zuordnung stehen, der dritte Lauf legt ihn
+    // genau einmal an.
+    $db = importerDb();
+    $xml = importerWxr(3);
+    $db->failOn = ['/INSERT INTO `cms_comments`/'];
+    $finish(...$start('kommentar.xml', $xml, $opts));
+    $db->failOn = [];
+    T::same([3, 0], [$count($db, 'SELECT COUNT(*) FROM cms_posts'), $count($db, 'SELECT COUNT(*) FROM cms_comments')], 'erster Lauf: drei Beiträge, Kommentar gescheitert');
+    $withDuplicates = ['download_images' => false, 'skip_duplicates' => true];
+    $db->failOn = [$mappingInsert];
+    $r = $finish(...$start('kommentar.xml', $xml, $withDuplicates));
+    $db->failOn = [];
+    T::same([0, 1], [$count($db, 'SELECT COUNT(*) FROM cms_comments'), $r['errors'] ?? null], 'zweiter Lauf: Zuordnung des Kommentars scheitert, Kommentar zurückgenommen, 1 Fehler');
+    $finish(...$start('kommentar.xml', $xml, $withDuplicates));
+    T::same([1, 1], [$count($db, 'SELECT COUNT(*) FROM cms_comments'), $count($db, "SELECT COUNT(*) FROM cms_import_items WHERE target_type = 'comment'")], 'dritter Lauf: Kommentar genau einmal, mit Zuordnung');
 });
 
 T::run('Oberfläche: importer.js sendet weiter, wartet bei busy, wiederholt Fehler (Browser)', static function (): void {
