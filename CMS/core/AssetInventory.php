@@ -18,6 +18,240 @@ final class AssetInventory
 {
     private const CMS_REPOSITORY = 'https://github.com/PS-PhinIT/365CMS.DE';
 
+    /** Abfrage der neuesten Stable-Stände bei npm und Packagist (Spalte Upstream aktuell). */
+    public const UPSTREAM_CHECKED = '2026-12-27';
+
+    /** Paket => neuester Upstream-Stand zum Prüfdatum */
+    private const UPSTREAM = [
+        '@tabler/core' => '1.8.6',
+        '@tabler/icons-webfont' => '3.62.0',
+        'photoswipe' => '5.4.4',
+        'dompurify' => '3.5.2',
+        'suneditor' => '3.4.3',
+        'firebase/php-jwt' => '7.3.1',
+        'directorytree/ldaprecord' => '4.1.4',
+        'robthree/twofactorauth' => '3.0.3',
+        'bacon/bacon-qr-code' => '3.1.1',
+        'dasprid/enum' => '1.0.7',
+        'lbuchs/webauthn' => '2.2.0',
+        'symfony/mailer' => '8.2.2',
+        'symfony/mime' => '8.2.2',
+        'egulias/email-validator' => '4.0.5',
+        'doctrine/lexer' => '3.0.3',
+        'teamtnt/tntsearch' => '5.4.0',
+        'league/commonmark' => '2.11.5',
+        'league/config' => '1.2.0',
+        'dflydev/dot-access-data' => '3.0.3',
+        'nette/schema' => '1.4.0',
+        'nette/utils' => '4.1.7',
+        'melbahja/seo' => '3.1.0',
+        'ezyang/htmlpurifier' => '4.19.1',
+        'poliander/cron' => '3.4.0',
+        'symfony/translation' => '8.2.2',
+        'symfony/yaml' => '8.2.2',
+        'symfony/event-dispatcher' => '8.2.1',
+        'nesbot/carbon' => '3.17.0',
+        'symfony/clock' => '8.2.0',
+        'symfony/contracts (service, translation, event-dispatcher, http-client, deprecation)' => '3.8.1',
+        'symfony/polyfill-mbstring' => '1.44.1',
+        'symfony/polyfill-ctype' => '1.37.0',
+        'symfony/polyfill-intl-idn' => '1.43.0',
+        'symfony/polyfill-intl-normalizer' => '1.43.0',
+        'psr/log' => '3.0.2',
+        'psr/container' => '2.0.2',
+        'psr/event-dispatcher' => '1.0.0',
+        'psr/clock' => '1.0.0',
+        'psr/simple-cache' => '3.0.0',
+        '@editorjs/editorjs' => '2.31.7',
+        '@editorjs/paragraph' => '2.11.10',
+        '@editorjs/header' => '2.8.9',
+        '@editorjs/list' => '2.0.9',
+        '@editorjs/image' => '2.10.3',
+        '@editorjs/quote' => '2.7.6',
+        '@editorjs/code' => '2.9.4',
+        '@editorjs/table' => '2.4.6',
+        '@coolbytes/editorjs-delimiter' => '1.0.4',
+        '@editorjs/embed' => '2.8.0',
+        '@editorjs/link' => '2.6.2',
+        '@editorjs/attaches' => '1.3.2',
+        '@editorjs/warning' => '1.4.1',
+        'editorjs-alert' => '1.1.4',
+        '@editorjs/raw' => '2.5.1',
+        '@editorjs/inline-code' => '1.5.2',
+        '@editorjs/underline' => '1.2.1',
+        '@sotaproject/strikethrough' => '1.0.1',
+        'editorjs-hyperlink' => '1.0.6',
+        'editorjs-text-color-plugin' => '2.0.4',
+        '@iizotikov/editor-js-tg-spoiler' => '1.0.6',
+        '@coolbytes/editorjs-anchor' => '1.0.8',
+        'editorjs-text-alignment-blocktune' => '1.0.3',
+        'editorjs-indent-tune' => '1.4.4',
+        '@editorjs/text-variant-tune' => '1.0.3',
+        'editorjs-collapsible-block' => '1.0.1',
+        'editorjs-undo' => '2.0.28',
+        'editorjs-drag-drop' => '1.1.16',
+        'dompdf/dompdf' => '3.1.6',
+        'dompdf/php-font-lib' => '1.0.2',
+        'dompdf/php-svg-lib' => '1.0.2',
+        'masterminds/html5' => '2.13.0',
+        'sabberworm/php-css-parser' => '9.5.0',
+    ];
+
+    /** Paket => lokale Anpassung; beim Update erhalten */
+    private const CHANGES = [
+        'lbuchs/webauthn' => 'WebAuthn.php: Origin nur exakte RP-ID oder Subdomain, ohne curl_close()',
+        'melbahja/seo' => 'Fünf Dateien in src/ (u. a. HttpClient.php ohne curl_close())',
+        'poliander/cron' => 'Nur die Herkunftsangabe im Dateikopf von CronExpression.php',
+        'league/commonmark' => 'Mit den vier Abhängigkeiten zu einer Datei unter CMS\\Vendor\\ gebündelt',
+        '@editorjs/list' => 'Lokal geänderter Upstream-Build',
+        '@editorjs/image' => 'Ohne new Function (CSP)',
+        '@editorjs/quote' => 'Lokal geänderter Upstream-Build',
+        '@editorjs/code' => 'Lokal geänderter Upstream-Build',
+        '@coolbytes/editorjs-delimiter' => 'Standard-Linienbreite 35 statt 25',
+        '@editorjs/embed' => 'Lokal geänderter Upstream-Build',
+        '@editorjs/link' => 'Lokal gebaut, keinem Upstream-Build exakt zuzuordnen; ohne new Function',
+        '@editorjs/attaches' => 'Ohne new Function (CSP)',
+        '@editorjs/raw' => 'Lokal geänderter Upstream-Build',
+        '@editorjs/underline' => 'Lokal geänderter Upstream-Build',
+        'editorjs-hyperlink' => 'Lokal gebaut, keinem Upstream-Build exakt zuzuordnen; ohne eval',
+    ];
+
+    /** PHP-Paket => Klasse oder Interface, das sich laden lassen muss */
+    private const PROBES = [
+        'firebase/php-jwt' => 'Firebase\\JWT\\JWT',
+        'directorytree/ldaprecord' => 'LdapRecord\\Connection',
+        'robthree/twofactorauth' => 'RobThree\\Auth\\TwoFactorAuth',
+        'bacon/bacon-qr-code' => 'BaconQrCode\\Writer',
+        'dasprid/enum' => 'DASPRiD\\Enum\\AbstractEnum',
+        'lbuchs/webauthn' => 'lbuchs\\WebAuthn\\WebAuthn',
+        'symfony/mailer' => 'Symfony\\Component\\Mailer\\Mailer',
+        'symfony/mime' => 'Symfony\\Component\\Mime\\Email',
+        'egulias/email-validator' => 'Egulias\\EmailValidator\\EmailValidator',
+        'doctrine/lexer' => 'Doctrine\\Common\\Lexer\\AbstractLexer',
+        'teamtnt/tntsearch' => 'TeamTNT\\TNTSearch\\TNTSearch',
+        'league/commonmark' => 'CMS\\Vendor\\League\\CommonMark\\MarkdownConverter',
+        'league/config' => 'CMS\\Vendor\\League\\Config\\Configuration',
+        'dflydev/dot-access-data' => 'CMS\\Vendor\\Dflydev\\DotAccessData\\Data',
+        'nette/schema' => 'CMS\\Vendor\\Nette\\Schema\\Processor',
+        'nette/utils' => 'CMS\\Vendor\\Nette\\Utils\\Strings',
+        'melbahja/seo' => 'Melbahja\\Seo\\Sitemap',
+        'ezyang/htmlpurifier' => 'HTMLPurifier',
+        'poliander/cron' => 'Poliander\\Cron\\CronExpression',
+        'symfony/translation' => 'Symfony\\Component\\Translation\\Translator',
+        'symfony/yaml' => 'Symfony\\Component\\Yaml\\Yaml',
+        'symfony/event-dispatcher' => 'Symfony\\Component\\EventDispatcher\\EventDispatcher',
+        'nesbot/carbon' => 'Carbon\\Carbon',
+        'symfony/clock' => 'Symfony\\Component\\Clock\\Clock',
+        'symfony/contracts (service, translation, event-dispatcher, http-client, deprecation)' => 'Symfony\\Contracts\\Service\\ServiceSubscriberInterface',
+        'symfony/polyfill-mbstring' => 'Symfony\\Polyfill\\Mbstring\\Mbstring',
+        'symfony/polyfill-ctype' => 'Symfony\\Polyfill\\Ctype\\Ctype',
+        'symfony/polyfill-intl-idn' => 'Symfony\\Polyfill\\Intl\\Idn\\Idn',
+        'symfony/polyfill-intl-normalizer' => 'Symfony\\Polyfill\\Intl\\Normalizer\\Normalizer',
+        'psr/log' => 'Psr\\Log\\LoggerInterface',
+        'psr/container' => 'Psr\\Container\\ContainerInterface',
+        'psr/event-dispatcher' => 'Psr\\EventDispatcher\\EventDispatcherInterface',
+        'psr/clock' => 'Psr\\Clock\\ClockInterface',
+        'psr/simple-cache' => 'Psr\\SimpleCache\\CacheInterface',
+        'dompdf/dompdf' => 'Dompdf\\Dompdf',
+        'dompdf/php-font-lib' => 'FontLib\\Font',
+        'dompdf/php-svg-lib' => 'Svg\\Document',
+        'masterminds/html5' => 'Masterminds\\HTML5',
+        'sabberworm/php-css-parser' => 'Sabberworm\\CSS\\Parser',
+    ];
+
+    /** Paket bzw. eigenes Modul => Funktion, die es braucht */
+    private const USED_BY = [
+        '@tabler/core' => 'Admin- und Mitgliederbereich',
+        '@tabler/icons-webfont' => 'Adminbereich',
+        'photoswipe' => 'Frontend, wenn die Lightbox im Theme aktiviert ist',
+        'dompurify' => 'CSP-Laufzeit im Browser (cms-csp-runtime.js)',
+        'suneditor' => 'Mitgliederprofil und Community, nur mit Editor-Typ „SunEditor“',
+        'firebase/php-jwt' => 'API-Anmeldung (JwtService) und Entra-ID-SSO',
+        'directorytree/ldaprecord' => 'LDAP-Anmeldung',
+        'robthree/twofactorauth' => 'Zwei-Faktor-Anmeldung',
+        'bacon/bacon-qr-code' => 'Zwei-Faktor-Anmeldung',
+        'dasprid/enum' => 'bacon-qr-code',
+        'lbuchs/webauthn' => 'Passkey-Anmeldung',
+        'symfony/mailer' => 'E-Mail-Versand (MailService)',
+        'symfony/mime' => 'E-Mail-Versand (MailService)',
+        'egulias/email-validator' => 'E-Mail-Versand (MailService)',
+        'doctrine/lexer' => 'egulias/email-validator',
+        'teamtnt/tntsearch' => 'Suche (SearchService) und Community-Suche',
+        'league/commonmark' => 'Markdown der Community',
+        'league/config' => 'league/commonmark',
+        'dflydev/dot-access-data' => 'league/commonmark',
+        'nette/schema' => 'league/commonmark',
+        'nette/utils' => 'league/commonmark',
+        'melbahja/seo' => 'SEO-Modul: Schema.org, Sitemaps, Indexierung',
+        'ezyang/htmlpurifier' => 'HTML-Bereinigung: PurifierService, Kommentare, Community',
+        'poliander/cron' => 'Cron und geplante Aufgaben',
+        'symfony/translation' => 'Übersetzungen (TranslationService)',
+        'symfony/yaml' => 'Sprachkataloge (TranslationService)',
+        'symfony/event-dispatcher' => 'symfony/mailer',
+        'nesbot/carbon' => 'Relative Zeitangaben (time_ago)',
+        'symfony/clock' => 'nesbot/carbon',
+        'symfony/contracts (service, translation, event-dispatcher, http-client, deprecation)' => 'Symfony-Pakete (Mailer, Translation u. a.)',
+        'symfony/polyfill-mbstring' => 'Nur ohne PHP-Erweiterung mbstring',
+        'symfony/polyfill-ctype' => 'Nur ohne PHP-Erweiterung ctype',
+        'symfony/polyfill-intl-idn' => 'Nur ohne PHP-Erweiterung intl',
+        'symfony/polyfill-intl-normalizer' => 'Nur ohne PHP-Erweiterung intl',
+        'psr/log' => 'Mail- und LDAP-Bibliotheken',
+        'psr/container' => 'symfony/contracts',
+        'psr/event-dispatcher' => 'symfony/event-dispatcher, league/commonmark',
+        'psr/clock' => 'symfony/clock',
+        'psr/simple-cache' => 'directorytree/ldaprecord',
+        '@editorjs/editorjs' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        '@editorjs/paragraph' => 'Wird mit dem Editor geladen; im Editor hat das eigene 365CMS-Modul Vorrang',
+        '@editorjs/header' => 'Wird mit dem Editor geladen; im Editor hat das eigene 365CMS-Modul Vorrang',
+        '@editorjs/list' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        '@editorjs/image' => 'Wird mit dem Editor geladen; im Editor hat das eigene 365CMS-Modul Vorrang',
+        '@editorjs/quote' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        '@editorjs/code' => 'Wird mit dem Editor geladen; im Editor hat das eigene 365CMS-Modul Vorrang',
+        '@editorjs/table' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        '@coolbytes/editorjs-delimiter' => 'Wird mit dem Editor geladen; im Editor hat das eigene 365CMS-Modul Vorrang',
+        '@editorjs/embed' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        '@editorjs/attaches' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        '@editorjs/warning' => 'Wird mit dem Editor geladen; im Editor hat das eigene 365CMS-Modul Vorrang',
+        'editorjs-alert' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        '@editorjs/raw' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        '@editorjs/inline-code' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        '@editorjs/underline' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        '@sotaproject/strikethrough' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        'editorjs-text-color-plugin' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        '@iizotikov/editor-js-tg-spoiler' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        '@coolbytes/editorjs-anchor' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        'editorjs-text-alignment-blocktune' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        'editorjs-indent-tune' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        '@editorjs/text-variant-tune' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        'editorjs-collapsible-block' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        'editorjs-undo' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        'editorjs-drag-drop' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        'dompdf/dompdf' => 'PDF-Export und Rechnungen',
+        'dompdf/php-font-lib' => 'Dompdf (PDF-Erzeugung)',
+        'dompdf/php-svg-lib' => 'Dompdf (PDF-Erzeugung)',
+        'masterminds/html5' => 'Dompdf (PDF-Erzeugung)',
+        'sabberworm/php-css-parser' => 'Dompdf (PDF-Erzeugung)',
+        'Text' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        'Überschrift' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        'Liste' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        'Bild' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        'Galerie' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        'Bild + Text' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        'Button' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        'Zitat' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        'Hinweisbox' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        'Code' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        'Abstand' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        'Trennlinie' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        'Markieren' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        'Block kopieren/einfügen' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        'Download' => 'Editor.js-Editor und Download-Verwaltung',
+        'Formular' => 'Editor.js-Editor und Formular-Baukasten',
+        'Vorlagen' => 'Editor.js-Editor und wiederverwendbare Blöcke',
+        'Zeitleiste' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        'Vorfallsanzeige' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+    ];
+
     /** Name, Pfad unter CMS/assets/, Version, Repository, Kategorie, Lizenz, Website, Zweck */
     private const LIBRARIES = [
         ['@tabler/core', 'tabler/', '1.8.6', 'https://github.com/tabler/tabler', 'UI', 'MIT', 'https://tabler.io/', 'Oberfläche (CSS/JS) des Admin- und Mitgliederbereichs'],
@@ -119,10 +353,16 @@ final class AssetInventory
 
     /**
      * @return list<array{name: string, path: string, version: string, url: string, category: string, license: string,
-     *     website: string, purpose: string, own: bool, modified: bool, size: int, available: bool}>
+     *     website: string, purpose: string, own: bool, modified: bool, change: string, upstream: string, outdated: bool,
+     *     loadable: ?bool, used_by: string, size: int, available: bool}>
      */
     public static function all(): array
     {
+        $autoload = ABSPATH . 'assets/autoload.php';
+        if (is_file($autoload)) {
+            require_once $autoload;
+        }
+
         $rows = [];
         foreach (self::LIBRARIES as [$name, $path, $version, $url, $category, $license, $website, $purpose]) {
             $rows[] = self::row($name, $path, $version, $url, $category, $license, $website, $purpose, false);
@@ -138,11 +378,14 @@ final class AssetInventory
 
     /**
      * @return array{name: string, path: string, version: string, url: string, category: string, license: string,
-     *     website: string, purpose: string, own: bool, modified: bool, size: int, available: bool}
+     *     website: string, purpose: string, own: bool, modified: bool, change: string, upstream: string, outdated: bool,
+     *     loadable: ?bool, used_by: string, size: int, available: bool}
      */
     private static function row(string $name, string $path, string $version, string $url, string $category, string $license, string $website, string $purpose, bool $own): array
     {
         $file = ABSPATH . 'assets/' . $path;
+        $upstream = $own ? '' : (self::UPSTREAM[$name] ?? '');
+        preg_match('/\d+(?:\.\d+)+/', $version, $number);
 
         return [
             'name' => $name,
@@ -154,10 +397,24 @@ final class AssetInventory
             'website' => $website,
             'purpose' => $purpose,
             'own' => $own,
-            'modified' => str_contains($version, 'angepasst') || str_contains($version, 'lokal gebaut'),
+            'used_by' => self::USED_BY[$name] ?? '',
+            'modified' => isset(self::CHANGES[$name]),
+            'change' => self::CHANGES[$name] ?? '',
+            'upstream' => $upstream,
+            'outdated' => $upstream !== '' && version_compare($number[0] ?? '0', $upstream, '<'),
+            'loadable' => isset(self::PROBES[$name]) ? self::loadable(self::PROBES[$name]) : null,
             'size' => self::size($file),
             'available' => file_exists($file),
         ];
+    }
+
+    private static function loadable(string $symbol): bool
+    {
+        try {
+            return class_exists($symbol) || interface_exists($symbol);
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     private static function size(string $path): int

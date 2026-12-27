@@ -17,6 +17,9 @@ $formatSize = static fn(int $bytes): string => $bytes >= 1048576
 $categories = array_values(array_unique(array_column($assets, 'category')));
 sort($categories, SORT_NATURAL | SORT_FLAG_CASE);
 $ownCount = count(array_filter($assets, static fn(array $asset): bool => !empty($asset['own'])));
+$outdatedCount = count(array_filter($assets, static fn(array $asset): bool => !empty($asset['outdated'])));
+$brokenCount = count(array_filter($assets, static fn(array $asset): bool => ($asset['loadable'] ?? null) === false));
+$checked = date('d.m.Y', strtotime(\CMS\AssetInventory::UPSTREAM_CHECKED));
 $modifiedCount = count(array_filter($assets, static fn(array $asset): bool => !empty($asset['modified'])));
 ?>
 
@@ -38,7 +41,7 @@ $modifiedCount = count(array_filter($assets, static fn(array $asset): bool => !e
             <div class="card-body border-bottom">
                 <div class="row g-2 align-items-center">
                     <div class="col-12 col-md-5">
-                        <input type="search" class="form-control" id="assetSearch" aria-label="Assets durchsuchen" placeholder="Name, Zweck, Pfad oder Lizenz suchen…">
+                        <input type="search" class="form-control" id="assetSearch" aria-label="Assets durchsuchen" placeholder="Name, Zweck, Verwendung, Pfad oder Lizenz suchen…">
                     </div>
                     <div class="col-12 col-md-3">
                         <select class="form-select" id="assetCategory" aria-label="Kategorie filtern">
@@ -52,9 +55,14 @@ $modifiedCount = count(array_filter($assets, static fn(array $asset): bool => !e
                         <span class="badge bg-primary-lt"><?php echo $ownCount; ?> eigene 365CMS-Module</span>
                         <span class="badge bg-secondary-lt"><?php echo count($assets) - $ownCount; ?> Fremdpakete</span>
                         <span class="badge bg-yellow-lt"><?php echo $modifiedCount; ?> lokal angepasst</span>
+                        <span class="badge <?php echo $outdatedCount > 0 ? 'bg-orange-lt' : 'bg-green-lt'; ?>"><?php echo $outdatedCount; ?> veraltet</span>
+                        <?php if ($brokenCount > 0): ?>
+                            <span class="badge bg-red-lt"><?php echo $brokenCount; ?> laden nicht</span>
+                        <?php endif; ?>
                     </div>
                 </div>
                 <div class="text-secondary small mt-2" id="assetCounter" aria-live="polite"><?php echo count($assets); ?> von <?php echo count($assets); ?> Einträgen</div>
+                <div class="text-secondary small">Upstream-Stände bei npm und Packagist abgefragt am <?php echo $escape($checked); ?>, keine Live-Abfrage.</div>
             </div>
             <div class="table-responsive">
                 <table class="table table-vcenter card-table">
@@ -63,15 +71,17 @@ $modifiedCount = count(array_filter($assets, static fn(array $asset): bool => !e
                             <th scope="col">Asset</th>
                             <th scope="col">Kategorie</th>
                             <th scope="col">Version in 365CMS</th>
+                            <th scope="col">Upstream aktuell</th>
                             <th scope="col">Lizenz</th>
                             <th scope="col">Pfad unter <code>assets/</code></th>
                             <th scope="col" class="text-end">Größe</th>
+                            <th scope="col">PHP-Ladeprüfung</th>
                             <th scope="col">Links</th>
                         </tr>
                     </thead>
                     <tbody>
                         <?php foreach ($assets as $asset): ?>
-                            <tr data-asset-category="<?php echo $escape($asset['category']); ?>" data-asset-search="<?php echo $escape(mb_strtolower(implode(' ', [$asset['name'], $asset['purpose'], $asset['path'], $asset['license']]))); ?>">
+                            <tr data-asset-category="<?php echo $escape($asset['category']); ?>" data-asset-search="<?php echo $escape(mb_strtolower(implode(' ', [$asset['name'], $asset['purpose'], $asset['change'], $asset['used_by'], $asset['path'], $asset['license']]))); ?>">
                                 <td>
                                     <div class="fw-semibold">
                                         <?php echo $escape($asset['name']); ?>
@@ -83,10 +93,20 @@ $modifiedCount = count(array_filter($assets, static fn(array $asset): bool => !e
                                         <?php endif; ?>
                                     </div>
                                     <div class="text-secondary small"><?php echo $escape($asset['purpose']); ?></div>
+                                    <div class="small">Verwendet von: <?php echo $escape($asset['used_by']); ?></div>
+                                    <?php if (!empty($asset['change'])): ?>
+                                        <div class="small">Angepasst: <?php echo $escape($asset['change']); ?></div>
+                                    <?php endif; ?>
                                 </td>
                                 <td><span class="badge bg-secondary-lt"><?php echo $escape($asset['category']); ?></span></td>
                                 <td>
                                     <?php echo $escape(preg_replace('/ \(lokal[^)]*\)$/', '', (string) $asset['version'])); ?>
+                                </td>
+                                <td class="text-nowrap">
+                                    <?php echo $escape($asset['upstream'] !== '' ? $asset['upstream'] : '—'); ?>
+                                    <?php if (!empty($asset['outdated'])): ?>
+                                        <span class="badge bg-orange-lt ms-1">Update</span>
+                                    <?php endif; ?>
                                 </td>
                                 <td><?php echo $escape($asset['license']); ?></td>
                                 <td><code class="text-break"><?php echo $escape($asset['path']); ?></code></td>
@@ -95,6 +115,15 @@ $modifiedCount = count(array_filter($assets, static fn(array $asset): bool => !e
                                         <?php echo $escape($formatSize((int) $asset['size'])); ?>
                                     <?php else: ?>
                                         <span class="badge bg-danger-lt">Datei fehlt</span>
+                                    <?php endif; ?>
+                                </td>
+                                <td>
+                                    <?php if ($asset['loadable'] === null): ?>
+                                        <span class="text-secondary">—</span>
+                                    <?php elseif ($asset['loadable']): ?>
+                                        <span class="badge bg-green-lt">Lädt</span>
+                                    <?php else: ?>
+                                        <span class="badge bg-red-lt">Lädt nicht</span>
                                     <?php endif; ?>
                                 </td>
                                 <td>
