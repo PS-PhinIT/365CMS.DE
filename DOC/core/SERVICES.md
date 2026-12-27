@@ -59,7 +59,7 @@ Container-Aliase: `db`, `logger`, `cache`, `purifier`, `mail`, `settings`, `mail
 | `SeoAnalysisService` | SEO-/Lesbarkeitsanalyse im Editor, Auflösung von Titel-Variablen (`%title%`, `%%sitename%%`, seit 3.4.08) |
 | `SeoBrokenLinkService` | stündlicher Broken-Link-Scan |
 | `SeoTrendService` | SEO-Kennzahlen-Verlauf |
-| `SitemapService` | Sitemap-Erzeugung mit `melbahja/seo` |
+| `SitemapService` | Sitemap-Erzeugung mit `melbahja/seo`; seit 4.3.6 streamend und mit Teil-Sitemaps zu höchstens 25 000 URLs (`posts-1.xml` …) |
 | `IndexingService` | IndexNow, Google-URL-Benachrichtigungen |
 | `RedirectService` | Weiterleitungen, 404-Protokoll, automatische Slug-Redirects |
 

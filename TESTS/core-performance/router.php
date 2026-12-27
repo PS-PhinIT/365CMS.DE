@@ -10,6 +10,8 @@
  *  - `log`: alle über `prepare()`/`query()` gesendeten SQL-Texte (für Muster, N+1 und DDL);
  *  - `status`: HTTP-Status.
  *
+ * `CMS_PERF_PHP_XML=1`: XML-Dateien im Wurzelverzeichnis (Sitemap-Bundle) nicht statisch, sondern über `index.php` ausliefern.
+ *
  * Testumgebung mit PHP unter der Mindestversion des Releases: Die Versionsschranke wird für diesen Server auf die laufende
  * Version gesetzt (die Suite misst Abfragen, nicht die Plattform).
  */
@@ -27,7 +29,10 @@ if ($site === '' || $stats === '') {
 
 $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 $file = realpath($site . $path);
-if ($file !== false && is_file($file) && !str_ends_with($file, '.php')) {
+// Suite `sitemap` (Audit 4.3.6 PERF-12): mit CMS_PERF_PHP_XML=1 auch vorhandene XML-Dateien über das CMS ausliefern (Webserver
+// ohne Regel für statische Dateien), damit Cache-Header und bedingte Anfragen des PHP-Wegs prüfbar sind.
+$phpXml = getenv('CMS_PERF_PHP_XML') === '1' && str_ends_with($path, '.xml');
+if ($file !== false && is_file($file) && !str_ends_with($file, '.php') && !$phpXml) {
     return false;
 }
 
