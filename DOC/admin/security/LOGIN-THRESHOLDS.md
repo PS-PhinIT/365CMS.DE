@@ -31,16 +31,18 @@ TOTP or a user-verified passkey are confined to the MFA setup until they add a f
   Konto bis 30 Minuten nach dem letzten Fehlversuch nicht mehr (Aktion `ldap_account`, Konstanten
   `LDAP_LOCKOUT_THRESHOLD` und `LDAP_LOCKOUT_WINDOW`, keine Einstellung auf dieser Seite). Sie schützt das Konto vor
   einer Sperre im Active Directory. Gesperrte Versuche verlängern diese Kette nicht, zählen aber im IP-Limit oben.
-  `user:unlock` hebt sie nur für Verzeichniskonten auf, die schon ein lokales Konto haben (DN in `ldap_dn`); eine
-  gesperrte erste Anmeldung endet nach `LDAP_LOCKOUT_WINDOW`, oder `LDAP_LOCKOUT_THRESHOLD` 0 schaltet die Sperre
-  vorübergehend ab. Einzelheiten unter
+  `user:unlock --user=<id|name|mail>` hebt sie für Verzeichniskonten mit lokalem Konto auf (DN in `ldap_dn`), seit
+  4.3.3 hebt `user:unlock --ldap=<anmeldename|mail|DN>` sie auch für eine gesperrte erste Anmeldung ohne lokales Konto
+  auf; ohne Eingriff endet sie nach `LDAP_LOCKOUT_WINDOW`. Einzelheiten unter
   [../users-groups/AUTH-SETTINGS.md](../users-groups/AUTH-SETTINGS.md#anmeldung-mit-firmenkonto-seit-430).
 - Änderungen werden im Audit-Log festgehalten (`security.login_thresholds_updated`).
 - Dienst: `CMS\Services\LoginThrottleSettings` (`maxAttempts()`, `lockoutSeconds()`, `describe()`, `save()`).
 - **Konsole (seit 4.3.0):** `php CMS/cli.php user:unlock --user=<id|name|mail>` hebt die Sperre eines Kontos auf
   (Fehlversuche je Konto, Fehlversuche des zweiten Faktors, seit 4.3.2 auch die Sperre je Verzeichniskonto der
   Anmeldung mit Firmenkonto, sofern das Verzeichniskonto schon ein lokales Konto hat); Einträge anderer Konten von
-  derselben IP bleiben.
+  derselben IP bleiben. Seit 4.3.3 hebt `php CMS/cli.php user:unlock --ldap=<anmeldename|mail|DN>` die Sperre je
+  Verzeichniskonto auch ohne lokales Konto auf (etwa `--ldap=m.muster` oder
+  `--ldap="uid=m.muster,ou=people,dc=example,dc=com"`); einen Namen löst die Konsole über das Verzeichnis zum DN auf.
   Anmeldeversuche mit dessen Benutzername oder Adresse, die in die Sperre je IP zählen, entfernt der Befehl seit 4.3.2
   nur mit `--ip=<adresse>` und nur von dieser Adresse, sonst bekäme ein Angreifer gegen das Konto neue Versuche.
   Verbleibende Zeilen nennt er als Warnung (`data.per_address_attempts_kept`); ohne `--ip` endet die Sperre je IP des

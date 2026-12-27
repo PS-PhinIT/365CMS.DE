@@ -92,7 +92,8 @@ Für den Notfall, etwa wenn kein Admin-Konto mehr erreichbar ist, gibt es auf de
   *Passwort vergessen*). Ist ein rein numerischer Benutzername zugleich die ID eines anderen Kontos, lehnt die Konsole
   `--user=<zahl>` als mehrdeutig ab (seit 4.3.2); dann die E-Mail-Adresse angeben.
 - `user:unlock` hebt eine Anmeldesperre auf (seit 4.3.2 auch die Sperre der Anmeldung mit Firmenkonto;
-  `--ip=<adresse>` gibt zusätzlich die Sperre je IP für diese Adresse frei),
+  `--ip=<adresse>` gibt zusätzlich die Sperre je IP für diese Adresse frei; seit 4.3.3 `--ldap=<anmeldename|DN>` statt
+  `--user` für Verzeichniskonten ohne lokales Konto),
   `user:mfa-reset --yes` setzt die Zwei-Faktor-Anmeldung zurück, entfernt seit 4.3.3 auch alle Passkeys des Kontos
   (`--keep-passkeys` behält sie) und benachrichtigt das Konto per Mail; `--end-sessions` beendet alle Sitzungen und
   API-Tokens.

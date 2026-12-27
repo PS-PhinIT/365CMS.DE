@@ -723,31 +723,35 @@ class CMS_Importer_Service
         ];
 
         try {
+            // Schemaänderung vor der Transaktion (DDL beendet sie unter MySQL/MariaDB implizit).
             $this->ensure_localized_content_columns($db, $p, 'post');
-            $post_id = $db->insert('posts', $data);
-            if ($post_id === false) {
-                throw new \RuntimeException($db->last_error !== '' ? $db->last_error : 'Insert in posts fehlgeschlagen.');
-            }
+            // Audit 4.3 REST-06 (B): Beitrag, Schlagwörter, SEO-Metadaten und Zuordnung ganz oder gar nicht.
+            $post_id = $this->run_item_transaction($db, function () use ($db, $p, $data, $tagNames, $prepared, $sourceType, $sourceReference, $item, $slug, $locale): int {
+                $post_id = $db->insert('posts', $data);
+                if ($post_id === false) {
+                    throw new \RuntimeException($db->last_error !== '' ? $db->last_error : 'Insert in posts fehlgeschlagen.');
+                }
+                $post_id = (int) $post_id;
+                $this->sync_post_tags($db, $p, $post_id, $tagNames);
+                $this->save_seo_meta('post', $post_id, $prepared['seo']);
+                $this->store_import_item($db, $p, [
+                    'log_id'           => $this->log_id,
+                    'source_type'      => $sourceType,
+                    'source_wp_id'     => (int) ($item['wp_id'] ?? 0),
+                    'source_reference' => $sourceReference,
+                    'source_slug'      => (string) ($item['slug'] ?? ''),
+                    'source_url'       => (string) ($item['link'] ?? ''),
+                    'target_type'      => 'post',
+                    'target_id'        => $post_id,
+                    'target_created'   => 1,
+                    'target_slug'      => $slug,
+                    'target_url'       => $this->build_target_url('post', $slug, $post_id, (string) ($item['date'] ?? ''), $locale),
+                ], true);
 
-            $post_id = (int) $post_id;
+                return $post_id;
+            });
             $this->imported++;
             $this->import_breakdown[$isCustomType ? 'others' : 'posts']++;
-
-            $this->sync_post_tags($db, $p, $post_id, $tagNames);
-            $this->save_seo_meta('post', $post_id, $prepared['seo']);
-            $this->store_import_item($db, $p, [
-                'log_id'           => $this->log_id,
-                'source_type'      => $sourceType,
-                'source_wp_id'     => (int) ($item['wp_id'] ?? 0),
-                'source_reference' => $sourceReference,
-                'source_slug'      => (string) ($item['slug'] ?? ''),
-                'source_url'       => (string) ($item['link'] ?? ''),
-                'target_type'      => 'post',
-                'target_id'        => $post_id,
-                'target_created'   => 1,
-                'target_slug'      => $slug,
-                'target_url'       => $this->build_target_url('post', $slug, $post_id, (string) ($item['date'] ?? ''), $locale),
-            ]);
             $this->collect_taxonomy_fallback_meta($item, 'post');
             $this->collect_unknown_meta($item);
             $this->import_comments_for_post($db, $p, $item, $post_id, $slug, (string) ($item['date'] ?? ''), $locale);
@@ -882,27 +886,31 @@ class CMS_Importer_Service
 
         try {
             $this->ensure_localized_content_columns($db, $p, 'page');
-            $page_id = $db->insert('pages', $data);
-            if ($page_id === false) {
-                throw new \RuntimeException($db->last_error !== '' ? $db->last_error : 'Insert in pages fehlgeschlagen.');
-            }
+            // Audit 4.3 REST-06 (B): Seite, SEO-Metadaten und Zuordnung in einer Transaktion.
+            $this->run_item_transaction($db, function () use ($db, $p, $data, $prepared, $sourceReference, $item, $slug, $locale): int {
+                $page_id = $db->insert('pages', $data);
+                if ($page_id === false) {
+                    throw new \RuntimeException($db->last_error !== '' ? $db->last_error : 'Insert in pages fehlgeschlagen.');
+                }
+                $this->save_seo_meta('page', (int) $page_id, $prepared['seo']);
+                $this->store_import_item($db, $p, [
+                    'log_id'           => $this->log_id,
+                    'source_type'      => 'page',
+                    'source_wp_id'     => (int) ($item['wp_id'] ?? 0),
+                    'source_reference' => $sourceReference,
+                    'source_slug'      => (string) ($item['slug'] ?? ''),
+                    'source_url'       => (string) ($item['link'] ?? ''),
+                    'target_type'      => 'page',
+                    'target_id'        => (int) $page_id,
+                    'target_created'   => 1,
+                    'target_slug'      => $slug,
+                    'target_url'       => $this->build_target_url('page', $slug, (int) $page_id, (string) ($item['date'] ?? ''), $locale),
+                ], true);
 
+                return (int) $page_id;
+            });
             $this->imported++;
             $this->import_breakdown['pages']++;
-            $this->save_seo_meta('page', (int) $page_id, $prepared['seo']);
-            $this->store_import_item($db, $p, [
-                'log_id'           => $this->log_id,
-                'source_type'      => 'page',
-                'source_wp_id'     => (int) ($item['wp_id'] ?? 0),
-                'source_reference' => $sourceReference,
-                'source_slug'      => (string) ($item['slug'] ?? ''),
-                'source_url'       => (string) ($item['link'] ?? ''),
-                'target_type'      => 'page',
-                'target_id'        => (int) $page_id,
-                'target_created'   => 1,
-                'target_slug'      => $slug,
-                'target_url'       => $this->build_target_url('page', $slug, (int) $page_id, (string) ($item['date'] ?? ''), $locale),
-            ]);
             $this->collect_taxonomy_fallback_meta($item, 'page');
             $this->collect_unknown_meta($item);
             $this->skip_item_comments($item);
@@ -970,28 +978,31 @@ class CMS_Importer_Service
             }
 
             try {
-                $commentId = $db->insert('comments', $data);
-                if ($commentId === false) {
-                    throw new \RuntimeException($db->last_error !== '' ? $db->last_error : 'Insert in comments fehlgeschlagen.');
-                }
+                // Audit 4.3 REST-06 (B): Kommentar und Zuordnung in einer Transaktion; sonst legte das Fortsetzen ihn erneut an.
+                $this->run_item_transaction($db, function () use ($db, $p, $data, $comment, $sourceReference, $item, $targetUrl): int {
+                    $commentId = $db->insert('comments', $data);
+                    if ($commentId === false) {
+                        throw new \RuntimeException($db->last_error !== '' ? $db->last_error : 'Insert in comments fehlgeschlagen.');
+                    }
+                    $commentId = (int) $commentId;
+                    $this->store_import_item($db, $p, [
+                        'log_id' => $this->log_id,
+                        'source_type' => 'wp_comment',
+                        'source_wp_id' => (int) ($comment['comment_id'] ?? 0),
+                        'source_reference' => $sourceReference,
+                        'source_slug' => (string) ($item['slug'] ?? ''),
+                        'source_url' => (string) ($item['link'] ?? ''),
+                        'target_type' => 'comment',
+                        'target_id' => $commentId,
+                        'target_created' => 1,
+                        'target_slug' => null,
+                        'target_url' => $targetUrl !== null ? $targetUrl . '#comment-' . $commentId : null,
+                    ], true);
 
-                $commentId = (int) $commentId;
+                    return $commentId;
+                });
                 $this->comments_imported++;
                 $this->import_breakdown['comments']++;
-
-                $this->store_import_item($db, $p, [
-                    'log_id' => $this->log_id,
-                    'source_type' => 'wp_comment',
-                    'source_wp_id' => (int) ($comment['comment_id'] ?? 0),
-                    'source_reference' => $sourceReference,
-                    'source_slug' => (string) ($item['slug'] ?? ''),
-                    'source_url' => (string) ($item['link'] ?? ''),
-                    'target_type' => 'comment',
-                    'target_id' => $commentId,
-                    'target_created' => 1,
-                    'target_slug' => null,
-                    'target_url' => $targetUrl !== null ? $targetUrl . '#comment-' . $commentId : null,
-                ]);
             } catch (\Throwable $e) {
                 $this->comments_skipped++;
                 $this->errors++;
@@ -1080,38 +1091,45 @@ class CMS_Importer_Service
             $columns = ['table_name', 'description', 'columns_json', 'rows_json', 'settings_json', 'created_at', 'updated_at'];
             $placeholders = ['?', '?', '?', '?', '?', '?', '?'];
 
+            // SHOW COLUMNS vor der Transaktion.
             if ($this->has_table_slug_column($db, $p)) {
                 $columns[] = 'table_slug';
                 $placeholders[] = '?';
                 $params[] = $tableSlug;
             }
 
-            $db->execute(
-                'INSERT INTO ' . $p . 'site_tables (' . implode(', ', $columns) . ') VALUES (' . implode(', ', $placeholders) . ')',
-                $params
-            );
+            // Audit 4.3 REST-06 (B): Tabelle und Zuordnung in einer Transaktion; die Tabellen-ID kommt erst nach dem Commit in
+            // die Verweisliste für [site-table], damit eine zurückgenommene ID keinen Verweis auflöst.
+            $tableId = $this->run_item_transaction($db, function () use ($db, $p, $columns, $placeholders, $params, $item, $legacyTableId, $tableSlug): int {
+                $db->execute(
+                    'INSERT INTO ' . $p . 'site_tables (' . implode(', ', $columns) . ') VALUES (' . implode(', ', $placeholders) . ')',
+                    $params
+                );
+                $tableId = (int) $db->lastInsertId();
+                if ($tableId <= 0) {
+                    throw new \RuntimeException('Insert in site_tables fehlgeschlagen.');
+                }
+                $this->store_import_item($db, $p, [
+                    'log_id'           => $this->log_id,
+                    'source_type'      => 'tablepress_table',
+                    'source_wp_id'     => (int) ($item['wp_id'] ?? 0),
+                    'source_reference' => $legacyTableId !== '' ? $legacyTableId : null,
+                    'source_slug'      => (string) ($item['slug'] ?? ''),
+                    'source_url'       => (string) ($item['link'] ?? ''),
+                    'target_type'      => 'site_table',
+                    'target_id'        => $tableId,
+                    'target_created'   => 1,
+                    'target_slug'      => $tableSlug,
+                    'target_url'       => '[site-table id="' . $tableId . '"]',
+                ], true);
 
-            $tableId = (int) $db->lastInsertId();
+                return $tableId;
+            });
             $this->imported++;
             $this->import_breakdown['tables']++;
-
             if ($legacyTableId !== '') {
                 $this->table_reference_map[$legacyTableId] = $tableId;
             }
-
-            $this->store_import_item($db, $p, [
-                'log_id'           => $this->log_id,
-                'source_type'      => 'tablepress_table',
-                'source_wp_id'     => (int) ($item['wp_id'] ?? 0),
-                'source_reference' => $legacyTableId !== '' ? $legacyTableId : null,
-                'source_slug'      => (string) ($item['slug'] ?? ''),
-                'source_url'       => (string) ($item['link'] ?? ''),
-                'target_type'      => 'site_table',
-                'target_id'        => $tableId,
-                'target_created'   => 1,
-                'target_slug'      => $tableSlug,
-                'target_url'       => '[site-table id="' . $tableId . '"]',
-            ]);
 
             $this->collect_unknown_meta($item);
         } catch (\Throwable $e) {
@@ -1158,58 +1176,62 @@ class CMS_Importer_Service
         $updatedAt = $this->safe_date((string) ($item['modified'] ?? ''));
 
         try {
-            if ($existingRule !== null) {
-                $db->execute(
-                    "UPDATE {$p}redirect_rules
-                     SET target_url = ?, redirect_type = ?, is_active = ?, notes = ?, hits = ?, last_hit_at = ?, updated_at = ?
-                     WHERE id = ?",
-                    [
-                        $targetUrl,
-                        $redirectType,
-                        $isActive,
-                        $notes,
-                        $hits,
-                        $lastHitAt,
-                        $updatedAt ?? date('Y-m-d H:i:s'),
-                        (int) ($existingRule->id ?? 0),
-                    ]
-                );
+            // Audit 4.3 REST-06 (B): Regel und Zuordnung in einer Transaktion (Tabellen legt ensure_redirect_rule_tables() vorher an).
+            $this->run_item_transaction($db, function () use ($db, $p, $existingRule, $targetUrl, $redirectType, $isActive, $notes, $hits, $lastHitAt, $createdAt, $updatedAt, $sourcePath, $sourceReference): int {
+                if ($existingRule !== null) {
+                    $db->execute(
+                        "UPDATE {$p}redirect_rules
+                         SET target_url = ?, redirect_type = ?, is_active = ?, notes = ?, hits = ?, last_hit_at = ?, updated_at = ?
+                         WHERE id = ?",
+                        [
+                            $targetUrl,
+                            $redirectType,
+                            $isActive,
+                            $notes,
+                            $hits,
+                            $lastHitAt,
+                            $updatedAt ?? date('Y-m-d H:i:s'),
+                            (int) ($existingRule->id ?? 0),
+                        ]
+                    );
 
-                $ruleId = (int) ($existingRule->id ?? 0);
-                $targetCreated = 0;
-            } else {
-                $ruleId = (int) $db->insert('redirect_rules', [
-                    'source_path' => $sourcePath,
+                    $ruleId = (int) ($existingRule->id ?? 0);
+                    $targetCreated = 0;
+                } else {
+                    $ruleId = (int) $db->insert('redirect_rules', [
+                        'source_path' => $sourcePath,
+                        'target_url' => $targetUrl,
+                        'redirect_type' => $redirectType,
+                        'is_active' => $isActive,
+                        'notes' => $notes,
+                        'hits' => $hits,
+                        'last_hit_at' => $lastHitAt,
+                        'created_at' => $createdAt,
+                        'updated_at' => $updatedAt,
+                    ]);
+                    $targetCreated = 1;
+                }
+
+                if ($ruleId <= 0) {
+                    throw new \RuntimeException('Redirect-Regel konnte nicht gespeichert werden.');
+                }
+
+                $this->store_import_item($db, $p, [
+                    'log_id' => $this->log_id,
+                    'source_type' => 'rank_math_redirection',
+                    'source_wp_id' => null,
+                    'source_reference' => $sourceReference !== '' ? $sourceReference : $sourcePath,
+                    'source_slug' => $sourcePath,
+                    'source_url' => $sourcePath,
+                    'target_type' => 'redirect',
+                    'target_id' => $ruleId,
+                    'target_created' => $targetCreated,
+                    'target_slug' => $sourcePath,
                     'target_url' => $targetUrl,
-                    'redirect_type' => $redirectType,
-                    'is_active' => $isActive,
-                    'notes' => $notes,
-                    'hits' => $hits,
-                    'last_hit_at' => $lastHitAt,
-                    'created_at' => $createdAt,
-                    'updated_at' => $updatedAt,
-                ]);
-                $targetCreated = 1;
-            }
+                ], true);
 
-            if ($ruleId <= 0) {
-                throw new \RuntimeException('Redirect-Regel konnte nicht gespeichert werden.');
-            }
-
-            $this->store_import_item($db, $p, [
-                'log_id' => $this->log_id,
-                'source_type' => 'rank_math_redirection',
-                'source_wp_id' => null,
-                'source_reference' => $sourceReference !== '' ? $sourceReference : $sourcePath,
-                'source_slug' => $sourcePath,
-                'source_url' => $sourcePath,
-                'target_type' => 'redirect',
-                'target_id' => $ruleId,
-                'target_created' => $targetCreated,
-                'target_slug' => $sourcePath,
-                'target_url' => $targetUrl,
-            ]);
-
+                return $ruleId;
+            });
             $this->imported++;
             $this->import_breakdown['redirects']++;
         } catch (\Throwable $e) {
@@ -2531,7 +2553,11 @@ class CMS_Importer_Service
         ];
     }
 
-    private function store_import_item(\CMS\Database $db, string $p, array $payload): void
+    /**
+     * Import-Zuordnung anlegen oder aktualisieren. Audit 4.3 REST-06 (B): Mit `$required` (innerhalb von run_item_transaction())
+     * wirft ein Fehler, damit der Eintrag zurückgenommen und vom Aufrufer als Fehler gezählt wird; sonst zählt er wie bisher.
+     */
+    private function store_import_item(\CMS\Database $db, string $p, array $payload, bool $required = false): void
     {
         $existing = null;
         $existingTargetCreated = null;
@@ -2576,6 +2602,9 @@ class CMS_Importer_Service
 
         if ($existing !== null) {
             $updated = $db->update('import_items', $data, ['id' => (int) $existing]);
+            if ($updated === false && $required) {
+                throw new \RuntimeException('Import-Zuordnung konnte nicht aktualisiert werden: ' . $db->last_error);
+            }
             if ($updated === false) {
                 $this->errors++;
                 error_log('CMS_Importer: Import-Mapping konnte nicht aktualisiert werden: ' . $db->last_error);
@@ -2584,9 +2613,50 @@ class CMS_Importer_Service
         }
 
         $insertedId = $db->insert('import_items', $data);
+        if ($insertedId === false && $required) {
+            throw new \RuntimeException('Import-Zuordnung konnte nicht gespeichert werden: ' . $db->last_error);
+        }
         if ($insertedId === false) {
             $this->errors++;
             error_log('CMS_Importer: Import-Mapping konnte nicht gespeichert werden: ' . $db->last_error);
+        }
+    }
+
+    /**
+     * Audit 4.3 REST-06 (B): Inhalt, Schlagwörter, SEO-Metadaten und Import-Zuordnung eines Eintrags in einer Transaktion.
+     * Bricht etwas dazwischen ab (Ausnahme, Fatal Error, Zeitlimit, getrennte Verbindung), bleibt nichts halb angelegt; das
+     * Fortsetzen legt den Eintrag genau einmal an. Muster wie RedirectService::importCsv(): eine laufende Transaktion des
+     * Aufrufers wird mitbenutzt (dann entscheidet der Aufrufer). Schemaänderungen (ALTER/CREATE, SHOW) und Bild-Downloads
+     * gehören VOR den Aufruf: DDL beendet unter MySQL/MariaDB die Transaktion implizit.
+     *
+     * @template T
+     * @param \Closure(): T $work
+     * @return T
+     */
+    private function run_item_transaction(\CMS\Database $db, \Closure $work): mixed
+    {
+        // Über Database, damit eine nach langen Bild-Downloads getrennte Verbindung vor BEGIN geprüft und außerhalb der
+        // Transaktion neu aufgebaut wird (ensureConnection; auch mit älteren Cores, deren getPdo() nicht prüft).
+        $db->get_var('SELECT 1');
+        $pdo = $db->getPdo();
+        $owns = !$pdo->inTransaction() && $pdo->beginTransaction();
+        try {
+            $result = $work();
+            if ($owns) {
+                $pdo->commit();
+            }
+
+            return $result;
+        } catch (\Throwable $e) {
+            if ($owns) {
+                try {
+                    if ($pdo->inTransaction()) {
+                        $pdo->rollBack();
+                    }
+                } catch (\Throwable) {
+                }
+            }
+            throw $e;
         }
     }
 
@@ -3211,35 +3281,40 @@ class CMS_Importer_Service
 
         try {
             $this->ensure_localized_content_columns($db, $p, 'post');
-            $updated = $db->update('posts', [
-                'slug_en' => $baseSlug,
-                'title_en' => $this->sanitize_title((string) ($item['title'] ?? '')),
-                'content_en' => $prepared['content'],
-                'excerpt_en' => $prepared['excerpt'],
-                'updated_at' => $updatedAt,
-            ], [
-                'id' => $targetId,
-            ]);
+            // Audit 4.3 REST-06 (B): Übersetzung und Zuordnung in einer Transaktion.
+            $this->run_item_transaction($db, function () use ($db, $p, $item, $sourceType, $sourceReference, $targetId, $baseSlug, $locale, $prepared, $updatedAt): int {
+                $updated = $db->update('posts', [
+                    'slug_en' => $baseSlug,
+                    'title_en' => $this->sanitize_title((string) ($item['title'] ?? '')),
+                    'content_en' => $prepared['content'],
+                    'excerpt_en' => $prepared['excerpt'],
+                    'updated_at' => $updatedAt,
+                ], [
+                    'id' => $targetId,
+                ]);
 
-            if ($updated === false) {
-                throw new \RuntimeException($db->last_error !== '' ? $db->last_error : 'Update lokalisierter Post-Inhalte fehlgeschlagen.');
-            }
+                if ($updated === false) {
+                    throw new \RuntimeException($db->last_error !== '' ? $db->last_error : 'Update lokalisierter Post-Inhalte fehlgeschlagen.');
+                }
 
+                $this->store_import_item($db, $p, [
+                    'log_id' => $this->log_id,
+                    'source_type' => $sourceType,
+                    'source_wp_id' => (int) ($item['wp_id'] ?? 0),
+                    'source_reference' => $sourceReference,
+                    'source_slug' => (string) ($item['slug'] ?? ''),
+                    'source_url' => (string) ($item['link'] ?? ''),
+                    'target_type' => 'post',
+                    'target_id' => $targetId,
+                    'target_created' => 0,
+                    'target_slug' => $baseSlug,
+                    'target_url' => $this->build_target_url('post', $baseSlug, $targetId, (string) ($item['date'] ?? ''), $locale),
+                ], true);
+
+                return $targetId;
+            });
             $this->imported++;
             $this->import_breakdown[$isCustomType ? 'others' : 'posts']++;
-            $this->store_import_item($db, $p, [
-                'log_id' => $this->log_id,
-                'source_type' => $sourceType,
-                'source_wp_id' => (int) ($item['wp_id'] ?? 0),
-                'source_reference' => $sourceReference,
-                'source_slug' => (string) ($item['slug'] ?? ''),
-                'source_url' => (string) ($item['link'] ?? ''),
-                'target_type' => 'post',
-                'target_id' => $targetId,
-                'target_created' => 0,
-                'target_slug' => $baseSlug,
-                'target_url' => $this->build_target_url('post', $baseSlug, $targetId, (string) ($item['date'] ?? ''), $locale),
-            ]);
             $this->collect_taxonomy_fallback_meta($item, 'post');
             $this->collect_unknown_meta($item);
             $this->import_comments_for_post($db, $p, $item, $targetId, $baseSlug, (string) ($item['date'] ?? ''), $locale);
@@ -3265,34 +3340,39 @@ class CMS_Importer_Service
 
         try {
             $this->ensure_localized_content_columns($db, $p, 'page');
-            $updated = $db->update('pages', [
-                'slug_en' => $baseSlug,
-                'title_en' => $this->sanitize_title((string) ($item['title'] ?? '')),
-                'content_en' => $prepared['content'],
-                'updated_at' => $updatedAt,
-            ], [
-                'id' => $targetId,
-            ]);
+            // Audit 4.3 REST-06 (B): Übersetzung und Zuordnung in einer Transaktion.
+            $this->run_item_transaction($db, function () use ($db, $p, $item, $sourceReference, $targetId, $baseSlug, $locale, $prepared, $updatedAt): int {
+                $updated = $db->update('pages', [
+                    'slug_en' => $baseSlug,
+                    'title_en' => $this->sanitize_title((string) ($item['title'] ?? '')),
+                    'content_en' => $prepared['content'],
+                    'updated_at' => $updatedAt,
+                ], [
+                    'id' => $targetId,
+                ]);
 
-            if ($updated === false) {
-                throw new \RuntimeException($db->last_error !== '' ? $db->last_error : 'Update lokalisierter Seiten-Inhalte fehlgeschlagen.');
-            }
+                if ($updated === false) {
+                    throw new \RuntimeException($db->last_error !== '' ? $db->last_error : 'Update lokalisierter Seiten-Inhalte fehlgeschlagen.');
+                }
 
+                $this->store_import_item($db, $p, [
+                    'log_id' => $this->log_id,
+                    'source_type' => 'page',
+                    'source_wp_id' => (int) ($item['wp_id'] ?? 0),
+                    'source_reference' => $sourceReference,
+                    'source_slug' => (string) ($item['slug'] ?? ''),
+                    'source_url' => (string) ($item['link'] ?? ''),
+                    'target_type' => 'page',
+                    'target_id' => $targetId,
+                    'target_created' => 0,
+                    'target_slug' => $baseSlug,
+                    'target_url' => $this->build_target_url('page', $baseSlug, $targetId, (string) ($item['date'] ?? ''), $locale),
+                ], true);
+
+                return $targetId;
+            });
             $this->imported++;
             $this->import_breakdown['pages']++;
-            $this->store_import_item($db, $p, [
-                'log_id' => $this->log_id,
-                'source_type' => 'page',
-                'source_wp_id' => (int) ($item['wp_id'] ?? 0),
-                'source_reference' => $sourceReference,
-                'source_slug' => (string) ($item['slug'] ?? ''),
-                'source_url' => (string) ($item['link'] ?? ''),
-                'target_type' => 'page',
-                'target_id' => $targetId,
-                'target_created' => 0,
-                'target_slug' => $baseSlug,
-                'target_url' => $this->build_target_url('page', $baseSlug, $targetId, (string) ($item['date'] ?? ''), $locale),
-            ]);
             $this->collect_taxonomy_fallback_meta($item, 'page');
             $this->collect_unknown_meta($item);
             $this->skip_item_comments($item);

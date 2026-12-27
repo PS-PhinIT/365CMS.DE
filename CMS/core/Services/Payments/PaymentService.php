@@ -668,6 +668,8 @@ final class PaymentService
     /**
      * Release-Prüfung 4.1.0 (FUN-410-38): Vorlage für Folgebestellungen. Zuerst die letzte bezahlte Bestellung beim
      * Anbieter, sonst die letzte bezahlte oder erstattete Bestellung des Pakets (z. B. nach Anbieterwechsel).
+     * Audit 4.3 F7-7: „letzte“ nach Zahlungszeit (`paid_at`, ersatzweise `created_at`), bei gleicher Zeit die größere ID; zwei
+     * offene Bestellungen können in umgekehrter Reihenfolge bezahlt werden.
      *
      * @param array<string, mixed> $subscription
      * @return array<string, mixed>|null
@@ -677,8 +679,8 @@ final class PaymentService
         $userId = (int) $subscription['user_id'];
         $planId = (int) $subscription['plan_id'];
 
-        return $this->findOrder("user_id = ? AND plan_id = ? AND provider = ? AND status = 'paid' ORDER BY id DESC", [$userId, $planId, $provider])
-            ?? $this->findOrder("user_id = ? AND plan_id = ? AND status IN ('paid', 'refunded') ORDER BY id DESC", [$userId, $planId]);
+        return $this->findOrder("user_id = ? AND plan_id = ? AND provider = ? AND status = 'paid' ORDER BY COALESCE(paid_at, created_at) DESC, id DESC", [$userId, $planId, $provider])
+            ?? $this->findOrder("user_id = ? AND plan_id = ? AND status IN ('paid', 'refunded') ORDER BY COALESCE(paid_at, created_at) DESC, id DESC", [$userId, $planId]);
     }
 
     /**
@@ -961,7 +963,8 @@ final class PaymentService
      * Release-Prüfung 4.1.0 (FUN-410-27): vollständige Erstattung oder Rückbuchung. Bestellung → `refunded`,
      * Rechnung → Stornorechnung, zugehöriges Abo endet sofort (auch beim Anbieter, damit nicht weiter abgebucht wird).
      * Seit 4.3.0 (W4.2, AP-08 INFO-4) nur, wenn die erstattete Bestellung die aktuelle Periode bezahlt hat: Gibt es eine
-     * neuere bezahlte Bestellung desselben Kontos und Pakets (Verlängerung), läuft das Abo weiter.
+     * neuere bezahlte Bestellung desselben Kontos und Pakets (Verlängerung), läuft das Abo weiter. Seit 4.3.3 (Audit 4.3
+     * F7-7) heißt „neuer“ später bezahlt, nicht größere ID ({@see newerPaidOrderExists()}).
      *
      * @param array<string, mixed> $event
      * @return array{status: string, error?: string, order_id?: int}
@@ -994,11 +997,8 @@ final class PaymentService
 
         $userId = (int) ($order['user_id'] ?? 0);
         $planId = (int) ($order['plan_id'] ?? 0);
-        $newer = $userId > 0 ? (int) $this->db->get_var(
-            "SELECT COUNT(*) FROM {$this->prefix}orders WHERE user_id = ? AND plan_id = ? AND id > ? AND status = 'paid'",
-            [$userId, $planId, $orderId]
-        ) : 0;
-        if ($newer > 0) {
+        // $order ist der Stand vor der Erstattung (paid_at, created_at unverändert).
+        if ($this->newerPaidOrderExists($order)) {
             Hooks::doAction('cms_payment_refunded', $orderId, $provider, $event);
 
             return ['status' => 'processed', 'order_id' => $orderId, 'error' => 'Erstattung einer früheren Periode: Das Abo läuft weiter, weil eine neuere Zahlung die aktuelle Periode deckt.'];
@@ -1023,6 +1023,37 @@ final class PaymentService
         Hooks::doAction('cms_payment_refunded', $orderId, $provider, $event);
 
         return ['status' => 'processed', 'order_id' => $orderId];
+    }
+
+    /**
+     * Audit 4.3 F7-7: Gibt es eine später bezahlte Bestellung desselben Kontos und Pakets? „Später“ heißt nach Zahlungszeit
+     * (`paid_at`, ersatzweise `created_at`), bei gleicher Zeit die größere ID. Zwei offene Bestellungen desselben Pakets können
+     * in umgekehrter Reihenfolge bezahlt werden; bis 4.3.2 entschied die ID. `updated_at` zählt nicht, weil jede Änderung (auch
+     * die Erstattung selbst) es neu setzt. Ohne jede Zeitangabe gilt die bisherige Regel (größere ID).
+     *
+     * @param array<string, mixed> $order Bestellung vor der Erstattung
+     */
+    private function newerPaidOrderExists(array $order): bool
+    {
+        $userId = (int) ($order['user_id'] ?? 0);
+        if ($userId <= 0) {
+            return false;
+        }
+        $orderId = (int) ($order['id'] ?? 0);
+        $planId = (int) ($order['plan_id'] ?? 0);
+        $at = trim((string) ($order['paid_at'] ?? '')) !== '' ? (string) $order['paid_at'] : trim((string) ($order['created_at'] ?? ''));
+        if ($at === '') {
+            return (int) $this->db->get_var(
+                "SELECT COUNT(*) FROM {$this->prefix}orders WHERE user_id = ? AND plan_id = ? AND id > ? AND status = 'paid'",
+                [$userId, $planId, $orderId]
+            ) > 0;
+        }
+
+        return (int) $this->db->get_var(
+            "SELECT COUNT(*) FROM {$this->prefix}orders WHERE user_id = ? AND plan_id = ? AND status = 'paid' AND id <> ?
+             AND (COALESCE(paid_at, created_at) > ? OR (COALESCE(paid_at, created_at) = ? AND id > ?))",
+            [$userId, $planId, $orderId, $at, $at, $orderId]
+        ) > 0;
     }
 
     /**

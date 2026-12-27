@@ -1036,7 +1036,11 @@ class Auth
         }
     }
 
-    private function normalizeLoginIdentifier(string $value): string
+    /**
+     * Eingegebenen Anmeldenamen normalisieren (Tags, Steuerzeichen, höchstens 254 Zeichen). Audit 4.3 REST-05 (4.3.3):
+     * öffentlich, damit `user:unlock --ldap` den Namen wie die Anmeldung normalisiert.
+     */
+    public static function normalizeLoginIdentifier(string $value): string
     {
         $value = trim(strip_tags($value));
         $value = preg_replace('/[\x00-\x1F\x7F]+/u', '', $value) ?? '';
