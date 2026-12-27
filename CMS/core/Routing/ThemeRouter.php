@@ -755,13 +755,20 @@ final class ThemeRouter
         // beides absteigend), ganze Zeilen samt LONGTEXT nur für die Seite. Vorher las OFFSET n alle n + 9 Zeilen komplett
         // (60.000 Beiträge, OFFSET 45.000: 788 statt 15 ms). Die Gleichstand-Regel verhindert doppelte und fehlende Beiträge über
         // Seiten hinweg bei gleichem Datum (z. B. nach einem Import).
+        // MySQL 8.0 wählte ohne Hinweis idx_status_published und las für jede übersprungene Zeile den Datensatz, um has_locale_* zu
+        // prüfen (25.000 Beiträge, letzte Seite: 77 statt 17 ms); der Optimizer-Hinweis nennt den Index (status, has_locale_*,
+        // published_at), aus dem die IDs ohne Zeilenzugriff kommen. MariaDB wählt ihn selbst und überliest den Hinweis; fehlt der Index,
+        // gibt MySQL nur eine Warnung aus.
+        $indexHint = in_array($locale, ['de', 'en'], true) && str_contains($localeFilter, 'has_locale_' . $locale)
+            ? '/*+ INDEX(p idx_status_locale_' . $locale . ') */ '
+            : '';
         $sortKey = $this->archiveRepository->postSortKey('p');
         $posts = $db->get_results(
             // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- Werte über Platzhalter; Spalten- und Sprachausdruck aus fester Liste bzw. geprüftem Sprachcode, LIMIT als Ganzzahl
             "SELECT p.*, c.name AS category_name, " . $this->categorySlugSelectExpression($locale) . ",
                     COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), NULLIF(u.username, ''), 'Autor') AS author_name
              FROM (
-                SELECT p.id, {$sortKey} AS sort_at
+                SELECT {$indexHint}p.id, {$sortKey} AS sort_at
                   FROM {$prefix}posts p
                  WHERE {$publication} AND {$localeFilter}
                  ORDER BY {$sortKey} DESC, p.id DESC

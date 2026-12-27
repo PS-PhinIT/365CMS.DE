@@ -176,6 +176,9 @@ if (($argv[1] ?? '') === '--save-hook') {
     runSaveHook((string) $argv[2], (int) $argv[4]);
     exit(0);
 }
+if (($argv[1] ?? '') === '--db-update-v29') {
+    exit(runSchemaV29Update((string) $argv[2]));
+}
 
 // Ohne Datenbankserver: Sprachkatalog-Cache, Rechte je Rolle, Verschiebe-Ziele, Kategorie-Zahlen (läuft immer).
 require __DIR__ . '/contracts.php';
@@ -226,8 +229,10 @@ $sizes['media'] = max(500, $sizes['media']);
 $seeded = CoreSiteFixture::seed(sitePdo($dbName), 'cms_', $sizes, $siteDir . '/uploads');
 // Medien-Verwendungsindex als aufgebaut markieren und füllen wie nach dem Lauf unter Medien → Werkzeuge (Ordneransicht nutzt ihn).
 seedMediaUsage(sitePdo($dbName), $seeded);
-// Schema v29: Sortierschlüssel der Schlagwort-Zuordnungen wie nach dem Datenbank-Update (die Fixture schreibt die Zuordnungen ohne).
-sitePdo($dbName)->exec('UPDATE cms_post_tag_rel r JOIN cms_posts p ON p.id = r.post_id SET r.sort_at = COALESCE(p.published_at, p.created_at)');
+// Schema v29 wie nach dem Datenbank-Update: Die Fixture schreibt nach der Installation, die Übernahmen (published_at, Freitext-Schlagwörter,
+// post_tag_rel.sort_at) holt bei mehr als 5 000 Zeilen erst das ausdrückliche Update nach (bei kleineren Tabellen schon der erste Aufruf).
+passthru(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' --db-update-v29 ' . escapeshellarg($siteDir), $v29Code);
+T::same(0, $v29Code, 'Schema v29: Indizes und Datenübernahmen wie im Datenbank-Update erledigt');
 T::info(sprintf('Testinstallation: %d Beiträge, %d Seiten, %d Benutzer, %d Medien, %d Kommentare in %.1f s', $seeded['posts'], $seeded['pages'], $seeded['users'], $seeded['media'], $seeded['comments'], microtime(true) - $started));
 
 [$server, $base] = startServer($siteDir);
@@ -670,11 +675,8 @@ function installSite(string $siteDir, string $dbName): void
     exit($ok ? 0 : 1);
 }
 
-/**
- * Hook `cms_after_post_save` im Prozess der Testinstallation (Konfiguration und Klassen der Installation, eigene Verbindung), wie
- * nach dem Speichern im Beitragseditor. Für die Pflege von `post_tag_rel.sort_at` (4.3.6, PERF-18).
- */
-function runSaveHook(string $siteDir, int $postId): void
+/** Klassen und Konfiguration der Testinstallation in diesem Prozess laden (für Hilfsaufrufe ohne Webserver). */
+function bootSite(string $siteDir): void
 {
     define('ABSPATH', $siteDir . '/');
     if (version_compare(PHP_VERSION, '8.4.1', '<')) {
@@ -689,6 +691,34 @@ function runSaveHook(string $siteDir, int $postId): void
             }
         }
     });
+}
+
+/**
+ * Indizes und Datenübernahmen von Schema v29 wie im ausdrücklichen Datenbank-Update (`MigrationManager`, `$explicit = true`).
+ * Gibt 0 zurück, wenn alle Marken gesetzt und alle Indizes vorhanden sind.
+ */
+function runSchemaV29Update(string $siteDir): int
+{
+    bootSite($siteDir);
+    $db = \CMS\Database::instance();
+    $result = \CMS\Services\Schema\SchemaV29::ensureIndexes($db, true) + \CMS\Services\Schema\SchemaV29::migrate($db, true);
+    $failed = array_filter($result, static fn (string $outcome): bool => !in_array($outcome, ['done', 'already', 'created'], true));
+    if ($failed !== [] || \CMS\Services\Schema\SchemaV29::pendingMarkers($db) !== []) {
+        fwrite(STDERR, json_encode($result, JSON_UNESCAPED_UNICODE) . PHP_EOL);
+
+        return 1;
+    }
+
+    return 0;
+}
+
+/**
+ * Hook `cms_after_post_save` im Prozess der Testinstallation (Konfiguration und Klassen der Installation, eigene Verbindung), wie
+ * nach dem Speichern im Beitragseditor. Für die Pflege von `post_tag_rel.sort_at` (4.3.6, PERF-18).
+ */
+function runSaveHook(string $siteDir, int $postId): void
+{
+    bootSite($siteDir);
     \CMS\Services\FeatureHooks\FeedHooks::register();
     \CMS\Hooks::doAction('cms_after_post_save', $postId, [], []);
 }

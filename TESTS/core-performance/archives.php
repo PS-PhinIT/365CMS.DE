@@ -96,7 +96,7 @@ T::run('Blog: ?page=N und ?p=N, Seite hinter der letzten 404, Canonical ?page=N,
         T::check($shown === $slice, $path . ': Beiträge ' . (($pageNo - 1) * $blogPerPage + 1) . '–' . (($pageNo - 1) * $blogPerPage + count($slice)) . ' (nicht Seite 1)', 'erwartet ' . implode(',', $slice) . "\nangezeigt " . implode(',', $shown) . "\nSeite 1 " . implode(',', $first));
     }
     T::check(in_array(end($expected), archiveShown(request($base, '/blog?page=' . $last, null, '', null)['body'], $expected), true), 'letzte Seite enthält den ältesten Beitrag');
-    foreach (['/blog?page=' . ($last + 1), '/blog?p=' . ($last + 1), '/blog?p=999', '/blog?p=99999', '/blog?page=99999999999999999999'] as $path) {
+    foreach (['/blog?page=' . ($last + 1), '/blog?p=' . ($last + 1), '/blog?p=' . ($last * 2), '/blog?p=99999', '/blog?page=99999999999999999999'] as $path) {
         T::same(404, request($base, $path, null, '', null)['status'], $path . ': 404 statt letzter Seite (vorher 200 mit Canonical auf die zu große Zahl)');
     }
 
@@ -133,7 +133,7 @@ T::run('Blog: Deferred Join, Reihenfolge aus dem Index, letzte Seite schnell (PE
     if (!T::check($list !== '', 'Listenabfrage im Protokoll der Seite')) {
         return;
     }
-    T::check(preg_match('/FROM \(\s*SELECT p\.id, p\.published_at AS sort_at\s+FROM cms_posts p/', $list) === 1, 'Liste: erst nur IDs (Deferred Join), ganze Zeilen nur für die Seite', $list);
+    T::check(preg_match('/FROM \(\s*SELECT (\/\*\+ INDEX\(p idx_status_locale_de\) \*\/ )?p\.id, p\.published_at AS sort_at\s+FROM cms_posts p/', $list) === 1, 'Liste: erst nur IDs (Deferred Join), ganze Zeilen nur für die Seite', $list);
     T::check(preg_match('/ORDER BY p\.published_at DESC, p\.id DESC\s+LIMIT/', $list) === 1, 'Liste: nach published_at, bei Gleichstand nach id (ohne COALESCE, Index nutzbar)', $list);
     $plan = explainRows($archivePdo, $list, []);
     $detail = (string) json_encode($plan, JSON_UNESCAPED_UNICODE);
