@@ -301,7 +301,7 @@ $numRecent        = count($recentSidebar);
             <div class="card-footer">
                 <time><?php echo meridian_format_date($post->published_at ?? $post->created_at, true); ?></time>
                 <?php echo meridian_post_update_badge($post); ?>
-                <a href="<?php echo htmlspecialchars(meridian_post_url($post), ENT_QUOTES, 'UTF-8'); ?>" class="read-link">Lesen →</a>
+                <a href="<?php echo htmlspecialchars(meridian_post_url($post), ENT_QUOTES, 'UTF-8'); ?>" class="read-link"><?php echo esc_html(meridian_t('theme.list.read')); ?></a>
             </div>
         </div>
     </div>
@@ -323,7 +323,7 @@ $numRecent        = count($recentSidebar);
         <p><?php echo htmlspecialchars(meridian_excerpt((string) ($post->excerpt ?: $post->content), 120)); ?></p>
         <?php echo meridian_post_update_badge($post); ?>
         <a href="<?php echo htmlspecialchars(meridian_post_url($post), ENT_QUOTES, 'UTF-8'); ?>" class="feature-link">
-            <?php echo htmlspecialchars($post->category_name ?: 'Weiterlesen'); ?> →
+            <?php echo htmlspecialchars($post->category_name ?: meridian_t('theme.list.read_more')); ?> →
         </a>
     </div>
     <?php endforeach; ?>

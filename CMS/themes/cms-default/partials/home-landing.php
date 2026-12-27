@@ -422,7 +422,7 @@ main.site-main       { padding: 0 !important; margin: 0 !important; }
     $pdo = \CMS\Database::instance()->getConnection();
     try {
         $stmtLp = $pdo->prepare(
-            "SELECT p.*, COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), NULLIF(u.username, ''), 'Autor') AS author_name, c.name AS category_name, c.slug AS category_slug
+            "SELECT p.*, COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), NULLIF(u.username, ''), :fallback_author) AS author_name, c.name AS category_name, c.slug AS category_slug
              FROM {$prefix}posts p
              LEFT JOIN {$prefix}users u ON p.author_id = u.id
              LEFT JOIN {$prefix}post_categories c ON p.category_id = c.id
@@ -430,13 +430,13 @@ main.site-main       { padding: 0 !important; margin: 0 !important; }
              ORDER BY p.published_at DESC
              LIMIT " . $lpPostsCount
         );
-        $stmtLp->execute();
+        $stmtLp->execute([':fallback_author' => meridian_t('theme.author.label')]);
         $lpPosts = $stmtLp->fetchAll(\PDO::FETCH_OBJ);
     } catch (\Throwable $e) { $lpPosts = []; }
     ?>
     <?php if (!empty($lpPosts)): ?>
     <div class="lp-posts-section">
-        <div class="section-label"><h2>Aktuelle Beiträge</h2></div>
+        <div class="section-label"><h2><?php echo esc_html(meridian_t('theme.widget.recent_posts')); ?></h2></div>
         <div class="card-grid">
             <?php foreach ($lpPosts as $post): ?>
             <div class="card">
@@ -473,7 +473,7 @@ main.site-main       { padding: 0 !important; margin: 0 !important; }
                     <div class="card-footer">
                         <time><?php echo meridian_format_date($post->published_at ?? $post->created_at, true); ?></time>
                         <?php echo meridian_post_update_badge($post); ?>
-                        <a href="<?php echo htmlspecialchars(meridian_post_url($post), ENT_QUOTES, 'UTF-8'); ?>" class="read-link">Lesen →</a>
+                        <a href="<?php echo htmlspecialchars(meridian_post_url($post), ENT_QUOTES, 'UTF-8'); ?>" class="read-link"><?php echo esc_html(meridian_t('theme.list.read')); ?></a>
                     </div>
                 </div>
             </div>
@@ -483,7 +483,7 @@ main.site-main       { padding: 0 !important; margin: 0 !important; }
     <?php else: ?>
     <div class="empty-state" style="padding:3rem 0;">
         <p style="font-size:3rem;margin:0">📰</p>
-        <p><strong>Noch keine Artikel veröffentlicht</strong></p>
+        <p><strong><?php echo esc_html(meridian_t('theme.list.none_published')); ?></strong></p>
     </div>
     <?php endif; ?>
 
@@ -499,8 +499,8 @@ main.site-main       { padding: 0 !important; margin: 0 !important; }
     <?php else: ?>
     <div class="empty-state" style="padding:3rem 0;">
         <p style="font-size:3rem;margin:0">📝</p>
-        <p><strong>Freitext-Bereich ist aktiv</strong></p>
-        <p class="text-muted">Trage im Admin unter <a href="/admin/landing-page?tab=content">Landing Page → Content</a> einen Text ein, damit dieser Bereich im Frontend ausgegeben wird.</p>
+        <p><strong><?php echo esc_html(meridian_t('theme.landing.text_empty_title')); ?></strong></p>
+        <p class="text-muted"><?php echo str_replace('{link}', '<a href="/admin/landing-page?tab=content">' . esc_html(meridian_t('theme.landing.text_empty_link')) . '</a>', esc_html(meridian_t('theme.landing.text_empty_hint'))); ?></p>
     </div>
     <?php endif; ?>
 
@@ -508,8 +508,8 @@ main.site-main       { padding: 0 !important; margin: 0 !important; }
     <!-- Fallback: Keine LP-Inhalte konfiguriert -->
     <div class="empty-state" style="padding:3rem 0;">
         <p style="font-size:3rem;margin:0">🏗️</p>
-        <p><strong>Startseite noch nicht konfiguriert</strong></p>
-        <p class="text-muted">Richte die Landing Page unter <a href="/admin/landing-page">Admin → Landing Page</a> ein.</p>
+        <p><strong><?php echo esc_html(meridian_t('theme.landing.not_configured_title')); ?></strong></p>
+        <p class="text-muted"><?php echo str_replace('{link}', '<a href="/admin/landing-page">' . esc_html(meridian_t('theme.landing.not_configured_link')) . '</a>', esc_html(meridian_t('theme.landing.not_configured_hint'))); ?></p>
     </div>
     <?php endif; ?>
 

@@ -1756,7 +1756,7 @@ function meridian_document_title(string $siteTitle, array $context = []): string
         $label = trim((string) $context['title']);
     } elseif (preg_match('#^(?:/en)?/(?:search|suche)$#', $path) === 1) {
         $query = is_string($_GET['q'] ?? null) ? trim((string) $_GET['q']) : '';
-        $label = $query !== '' ? 'Suche: ' . mb_substr($query, 0, 80) : 'Suche';
+        $label = $query !== '' ? meridian_t('theme.search.title_query', ['{query}' => mb_substr($query, 0, 80)]) : meridian_t('theme.search.heading');
     } elseif (preg_match('#^(?:/en)?/blog$#', $path) === 1) {
         $label = 'Blog';
     }
@@ -1767,7 +1767,7 @@ function meridian_document_title(string $siteTitle, array $context = []): string
 
     $pageNumber = (int) ($context['currentPage'] ?? 0);
     if ($pageNumber > 1) {
-        $label .= ' – Seite ' . $pageNumber;
+        $label .= ' – ' . meridian_t('theme.pagination.page_n', ['{page}' => $pageNumber]);
     }
 
     return $label . ' ' . $separator . ' ' . $siteTitle;
@@ -1791,14 +1791,15 @@ function meridian_current_request_locale(): string
  * Theme-Text in der Request-Sprache (/en/… → en), Schlüssel aus CMS/lang/<locale>.yaml.
  *
  * @param array<string, string|int> $params Platzhalter, z. B. ['{count}' => 3]
+ * @param string|null $locale Sprache ausdrücklich (z. B. 'de' für den Vergleich mit der deutschen Vorgabe), sonst die Request-Sprache
  */
-function meridian_t(string $key, array $params = []): string
+function meridian_t(string $key, array $params = [], ?string $locale = null): string
 {
-    static $locale = null;
-    $locale ??= meridian_current_request_locale();
+    static $requestLocale = null;
+    $requestLocale ??= meridian_current_request_locale();
 
     try {
-        return \CMS\Services\TranslationService::getInstance()->translate($key, 'default', array_map('strval', $params), $locale);
+        return \CMS\Services\TranslationService::getInstance()->translate($key, 'default', array_map('strval', $params), $locale ?? $requestLocale);
     } catch (\Throwable) {
         return $key;
     }
@@ -1908,6 +1909,24 @@ function meridian_setting(string $section, string $key, mixed $default = null): 
     } catch (\Throwable $e) {
         return $default;
     }
+}
+
+/**
+ * Text aus dem Customizer in der Seitensprache (Audit 4.2 AP-14.5): Eingegebene Texte bleiben unverändert. Steht dort noch die
+ * deutsche Vorgabe (Wert des Sprachschlüssels in lang/de.yaml), kommt der Text aus dem Schlüssel in der Sprache der Seite.
+ */
+if (!function_exists('meridian_setting_text')) {
+function meridian_setting_text(string $section, string $key, string $langKey): string
+{
+    $localized = meridian_t($langKey);
+    $value = meridian_setting($section, $key, $localized);
+    if (!is_string($value)) {
+        return $localized;
+    }
+    $german = meridian_t($langKey, [], 'de');
+
+    return ($german !== '' && $german !== $langKey && trim($value) === $german) ? $localized : $value;
+}
 }
 
 /**
