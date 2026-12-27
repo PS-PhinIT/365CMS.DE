@@ -109,6 +109,15 @@ final class EntraSsoService
     }
 
     /**
+     * Fehlercode aus dem Rücksprung (`?error=…`) für Protokoll und Meldung: nur ein String aus Kleinbuchstaben und `_`, sonst
+     * `error`. 4.3.5 (Audit 4.2 NEW-AP20-MASK-2): `?error[]=x` ergab vorher „Array to string conversion“.
+     */
+    public static function callbackErrorCode(mixed $value): string
+    {
+        return is_string($value) && preg_match('/^[a-z_]{1,60}$/', $value) === 1 ? $value : 'error';
+    }
+
+    /**
      * Verarbeitet den Rücksprung von Microsoft.
      *
      * @param array<string, mixed> $query
@@ -144,14 +153,14 @@ final class EntraSsoService
         }
 
         if (isset($query['error'])) {
-            $error = preg_match('/^[a-z_]{1,60}$/', (string) $query['error']) === 1 ? (string) $query['error'] : 'error';
+            $error = self::callbackErrorCode($query['error']);
             $this->fail('sso_login_failed', 'Entra-Anmeldung von Microsoft abgelehnt oder abgebrochen.', null, ['error' => $error]);
 
             return $this->error($purpose, $error === 'access_denied' ? 'cancelled' : 'generic', 400);
         }
 
         $provider = $this->provider();
-        $exchange = $provider->exchangeCode((string) ($query['code'] ?? ''), $flow['verifier'], EntraSettings::redirectUri());
+        $exchange = $provider->exchangeCode(is_string($query['code'] ?? null) ? $query['code'] : '', $flow['verifier'], EntraSettings::redirectUri());
         if (!$exchange['ok']) {
             $this->fail('sso_login_failed', 'Token-Abruf bei Entra fehlgeschlagen.', null, [
                 'error' => (string) ($exchange['error'] ?? ''),
