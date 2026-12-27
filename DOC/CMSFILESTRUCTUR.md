@@ -50,7 +50,7 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 | Area / Bereich | Files / Dateien |
 |---|---:|
 | `CMS/admin/` | 421 |
-| `CMS/assets/` | 3136 (mostly bundled libraries) |
+| `CMS/assets/` | 3091 (mostly bundled libraries) |
 | `CMS/core/` | 559 |
 | `CMS/themes/` | 37 |
 | `CMS/member/` | 18 |
@@ -62,7 +62,7 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 | `CMS/views/` | 31 |
 | `CMS/vendor/` | 326 (`dompdf`) |
 | `CMS/licenses/` | 17 |
-| `CMS/assets/css/` | 40 stylesheets |
+| `CMS/assets/css/` | 38 stylesheets |
 | `CMS/assets/js/` | 64 scripts + 29 ES modules (`admin-shell/`, `captcha/`, `community/`, `editor-blocks/`, `member/`, `post-editor/`) |
 
 ---
@@ -358,7 +358,6 @@ Subfolders / Unterordner: `admin/` (customizer: `customizer.php`, `customizer/co
 - `admin-post-editor.css`
 - `admin-shell.css`
 - `admin-sidebar-editor.css`
-- `admin-sidebar.css`
 - `admin-site-tables.css`
 - `admin-tabler.css`
 - `admin.css`
@@ -375,7 +374,6 @@ Subfolders / Unterordner: `admin/` (customizer: `customizer.php`, `customizer/co
 - `incidents.css`
 - `knowledgebase-public.css`
 - `knowledgebase-tooltip.css`
-- `main.css`
 - `member-dashboard.css`
 - `member-newsletter.css`
 - `newsletter-public.css`

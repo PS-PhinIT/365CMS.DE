@@ -26,7 +26,7 @@ Administrators do not install or update these files through the CMS. Use the doc
 
 `CMS/assets/ai-platform/` contains the PSR-4 namespace `Symfony\AI\Platform\` under `src/`, registered by the CMS asset autoloader. The subtree exposes model, platform, message, tool, result, structured-output, token-usage, vector, event, and JSON-schema contracts, plus provider bridge interfaces and exceptions. Its package metadata requires PHP 8.2+, `ext-fileinfo`, PSR logging, Symfony 7.3/8.0 components, and the package's serializer/property dependencies.
 
-The bundle is marked experimental by its upstream README and is maintained as a read-only subtree split. The local `README.md`, `CHANGELOG.md`, `LICENSE`, and `composer.json` are reference files; upstream compatibility changes must be evaluated against the CMS adapters before adoption. Do not add a second copy or modify vendor source in place.
+The bundle is marked experimental by its upstream README and is maintained as a read-only subtree split. Only `LICENSE` and `composer.json` are kept locally as reference files (upstream `README.md`, `CHANGELOG.md` and the upstream test file under `src/` were removed in 4.3.4 because nothing loads them); upstream compatibility changes must be evaluated against the CMS adapters before adoption. Do not add a second copy or modify vendor source in place.
 
 The relevant integration points are:
 
@@ -44,7 +44,7 @@ The relevant integration points are:
 
 ### Maintenance and security rules
 
-Keep the JavaScript CSP-compatible and external; do not add inline scripts or secrets. Keep AI calls in the PHP service layer, preserve private/no-index response headers, and validate every request server-side. When the platform subtree changes, review its changelog and composer constraints, run the existing PHP checks, and update the version and asset inventory documentation.
+Keep the JavaScript CSP-compatible and external; do not add inline scripts or secrets. Keep AI calls in the PHP service layer, preserve private/no-index response headers, and validate every request server-side. When the platform subtree changes, review the upstream changelog (symfony/ai-platform repository) and composer constraints, run the existing PHP checks, and update the version and asset inventory documentation.
 
 ## Deutsch
 
@@ -67,7 +67,7 @@ Administratoren installieren oder aktualisieren diese Dateien nicht im CMS. Verw
 
 `CMS/assets/ai-platform/` stellt unter `src/` den PSR-4-Namespace `Symfony\AI\Platform\` bereit, der über den CMS-Asset-Autoloader registriert ist. Der Baum enthält Verträge und Implementierungen für Models, Plattformen, Messages, Tools, Results, Structured Output, Token Usage, Vektoren, Events und JSON-Schemas sowie Provider-Schnittstellen und Exceptions. Die Paketmetadaten erfordern PHP 8.2+, `ext-fileinfo`, PSR-Logging, Symfony-Komponenten 7.3/8.0 sowie Serializer-/Property-Abhängigkeiten.
 
-Das Bundle ist laut Upstream-README experimentell und wird als schreibgeschützter Subtree geführt. `README.md`, `CHANGELOG.md`, `LICENSE` und `composer.json` dienen als Referenz; Upstream-Kompatibilitätsänderungen müssen vor der Übernahme gegen die CMS-Adapter geprüft werden. Keine zweite Kopie anlegen und Vendor-Quellcode nicht direkt verändern.
+Das Bundle ist laut Upstream-README experimentell und wird als schreibgeschützter Subtree geführt. Lokal dienen nur `LICENSE` und `composer.json` als Referenz (Upstream-`README.md`, -`CHANGELOG.md` und die Upstream-Testdatei unter `src/` sind seit 4.3.4 entfernt, weil nichts sie lädt); Upstream-Kompatibilitätsänderungen müssen vor der Übernahme gegen die CMS-Adapter geprüft werden. Keine zweite Kopie anlegen und Vendor-Quellcode nicht direkt verändern.
 
 Die relevanten Integrationspunkte sind:
 
@@ -85,4 +85,4 @@ Die relevanten Integrationspunkte sind:
 
 ### Wartungs- und Sicherheitsregeln
 
-JavaScript bleibt CSP-kompatibel und extern; Inline-Scripts und Secrets sind unzulässig. AI-Aufrufe bleiben in der PHP-Service-Schicht, private/no-index-Header bleiben erhalten und jeder Request wird serverseitig validiert. Bei Änderungen am Platform-Subtree sind Changelog und Composer-Anforderungen zu prüfen, vorhandene PHP-Prüfungen auszuführen sowie Versions- und Asset-Inventar zu aktualisieren.
+JavaScript bleibt CSP-kompatibel und extern; Inline-Scripts und Secrets sind unzulässig. AI-Aufrufe bleiben in der PHP-Service-Schicht, private/no-index-Header bleiben erhalten und jeder Request wird serverseitig validiert. Bei Änderungen am Platform-Subtree sind der Upstream-Changelog (Repository symfony/ai-platform) und die Composer-Anforderungen zu prüfen, vorhandene PHP-Prüfungen auszuführen sowie Versions- und Asset-Inventar zu aktualisieren.
