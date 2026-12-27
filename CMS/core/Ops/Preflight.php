@@ -27,6 +27,8 @@ if (!defined('ABSPATH')) {
  *
  * 4.3.2 (Audit 4.3 OPS-07): Das Profil `general` (`cli.php check`) prüft zusätzlich das Sperrverzeichnis (`locks`,
  * `lock_running`), dessen Dateisystem (`lock_fs`) und meldet die Besitzer der Datenverzeichnisse (`owners`).
+ * 4.3.3: Ein für alle beschreibbares Sperrverzeichnis blockiert (`lock_dir_insecure`, OPS-01); überfällige Sperren
+ * meldet zusätzlich der Alarm `ops.lock_overdue:<name>` (OPS-07).
  */
 final class Preflight
 {
@@ -656,7 +658,8 @@ final class Preflight
 
     /**
      * Laufende Sperren (Audit 4.3 OPS-07): Hält ein Lauf seine Sperre länger als sein `ttl_seconds`, Hinweis
-     * `lock_overdue`. Sperren werden nie nach Zeit gebrochen; ein Alarm dafür ist für 4.4 vorgemerkt.
+     * `lock_overdue`. Sperren werden nie nach Zeit gebrochen; seit 4.3.3 zusätzlich Alarm `ops.lock_overdue:<name>`
+     * (Alerts\Sources\LockOverdueCheck, Schwelle `alerts.lock_overdue_percent`).
      *
      * @return array<string, string>
      */

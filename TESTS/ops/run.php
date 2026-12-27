@@ -902,7 +902,24 @@ T::run('Audit 4.3 OPS-07: check prüft Sperrverzeichnis, laufende Sperren, Datei
     fclose($handle);
     $running = Preflight::lockRunningRow();
     T::check($row($running) === ['warning', 'lock_overdue'] && str_contains($running['current'], 'search-index seit ') && str_contains($running['current'], '(PID 4711, Host web1)'), 'überfällige Sperre: Hinweis lock_overdue', T::export($running));
+    // Audit 4.3 OPS-07 (4.3.3): heldLocks() für den Alarm ops.lock_overdue:<name>.
+    $held = JobLock::heldLocks();
+    T::same([['search-index', true, 4711]], array_map(static fn (array $h): array => [$h['name'], $h['overdue'], $h['pid']], (array) $held), 'heldLocks(): die gehaltene, überfällige Sperre');
     $lock?->release();
+    T::same([], JobLock::heldLocks(), 'heldLocks(): nach release() keine');
+    T::same('[]', OpsChild::once('held-locks', '-', rtrim(ABSPATH, '/') . '/held-fehlt'), 'heldLocks(): fehlendes Sperrverzeichnis → [] (Kindprozess mit CMS_LOCK_PATH)');
+    T::check(!is_dir(rtrim(ABSPATH, '/') . '/held-fehlt'), 'heldLocks() legt kein Verzeichnis an');
+    if (function_exists('posix_geteuid') && posix_geteuid() !== 0) {
+        $dir = JobLock::directory();
+        chmod($dir, 0);
+        try {
+            T::same(null, JobLock::heldLocks(), 'heldLocks(): Verzeichnis nicht lesbar → null (nichts entwarnen)');
+        } finally {
+            chmod($dir, 0775);
+        }
+    } else {
+        T::info('root: nicht lesbares Sperrverzeichnis übersprungen');
+    }
     $free = Preflight::lockRunningRow();
     T::same([['ok', ''], 'keine'], [$row($free), $free['current']], 'nach release(): keine laufende Sperre');
     $backup = JobLock::acquire('backup', 3600);

@@ -53,6 +53,7 @@ use CMS\Services\Alerts\Sources\BackupStaleCheck;
 use CMS\Services\Alerts\Sources\CronStaleCheck;
 use CMS\Services\Alerts\Sources\DiskSpaceCheck;
 use CMS\Services\Alerts\Sources\EventSources;
+use CMS\Services\Alerts\Sources\LockOverdueCheck;
 use CMS\Services\Alerts\Sources\MailQueueCheck;
 use CMS\Services\Alerts\Sources\SchemaPendingCheck;
 use CMS\Services\DataRetentionService;
@@ -527,6 +528,16 @@ T::run('Prüfer: Einstellungen, Zeitplan-Intervall, Befehl alerts:check', static
     T::same([720, 5], [$settings->backupMaxAgeHours(), $settings->mailQueueMaxAgeMinutes()], 'Grenzen: höchstens 720 h, mindestens 5 min');
     T::same([7200, 3600], [CronStaleCheck::MIN_THRESHOLD_SECONDS, CronStaleCheck::DEFAULT_INTERVAL_SECONDS], 'Grenze mindestens 2 h, Intervall ohne Zeitplan 1 h');
     T::same(['cron.stale', 'backup.stale', 'mail.queue_stale', 'mail.queue_poisoned', 'schema.pending'], AlertService::QUIET_KEYS, 'Schonfrist für die Prüfer außer disk.low');
+    // Audit 4.3 OPS-07 (4.3.3): Schwelle ops.lock_overdue in Prozent, 0 = aus, sonst 100 bis 1000.
+    T::same([200, 0, 100, 1000, 200, 150], array_map(static fn (string $v): int => (new AlertSettings(null, ['alerts.lock_overdue_percent' => $v]))->lockOverduePercent(), ['', '0', '50', '99999', 'abc', ' 150 ']), 'alerts.lock_overdue_percent: Standard 200, 0 = aus, Grenzen 100 bis 1000');
+    T::same(200, (new AlertSettings(null, []))->lockOverduePercent(), 'ohne Einstellung: 200 %');
+    T::same('ops.lock_overdue:backup', LockOverdueCheck::key('backup'), 'Schlüssel ops.lock_overdue:<name>');
+    $long = str_repeat('a', 54) . '-xyz-1';
+    $longKey = LockOverdueCheck::key(str_repeat('a', 57) . '-xyzab');
+    T::check(AlertService::validKey($longKey) && strlen(substr($longKey, strlen('ops.lock_overdue:'))) === 60, 'Name mit 63 Zeichen: gültiger Schlüssel, Suffix 60 Zeichen', $longKey);
+    T::same($longKey, LockOverdueCheck::key(str_repeat('a', 57) . '-xyzab'), 'gekürzter Schlüssel ist stabil');
+    T::check(LockOverdueCheck::key(str_repeat('b', 51) . '-1234567890a') !== LockOverdueCheck::key(str_repeat('b', 51) . '-1234567890b'), 'gleicher Anfang, anderer Name: anderer Schlüssel');
+    T::same('ops.lock_overdue:' . $long, LockOverdueCheck::key($long), 'bis 60 Zeichen ungekürzt');
 
     if (!class_exists(\Poliander\Cron\CronExpression::class)) {
         require_once ABSPATH . 'assets/cron/CronExpression.php';
@@ -562,7 +573,7 @@ T::run('Prüfer: Einbindung (Quelltext)', static function () use ($source): void
     T::check($cronCheck !== false && $cronCheck < strpos($hooks, 'AdminNoticeChannel::CHECK_NAME,'), 'Admin-Aufrufe prüfen cron.stale vor dem Hinweis „Alarme“');
     T::check(str_contains($hooks, 'CronStaleCheck::create()->run($alerts);'), 'mit dem echten Prüfer');
     $defaults = $source('CMS/core/Services/Alerts/Sources/AlertChecks.php');
-    foreach (['CronStaleCheck::create()', 'BackupStaleCheck::create($settings)', 'MailQueueCheck::create($db, $settings)', 'DiskSpaceCheck::create()', 'SchemaPendingCheck::create($db)'] as $check) {
+    foreach (['CronStaleCheck::create()', 'BackupStaleCheck::create($settings)', 'MailQueueCheck::create($db, $settings)', 'DiskSpaceCheck::create()', 'SchemaPendingCheck::create($db)', 'LockOverdueCheck::create($settings)'] as $check) {
         T::check(str_contains($defaults, $check), 'Standard-Prüfer: ' . $check);
     }
 });
@@ -575,6 +586,7 @@ T::run('Alarm-Seite: Einstellungen aus dem Formular', static function (): void {
         'alerts.cooldown_minutes.error' => '60',
         'alerts.cooldown_minutes.info' => '1440',
         'alerts.cooldown_minutes.warning' => '240',
+        'alerts.lock_overdue_percent' => '200',
         'alerts.mail_min_severity' => 'warning',
         'alerts.mail_queue_max_age_minutes' => '30',
         'alerts.max_mails_per_hour' => '20',
@@ -592,7 +604,8 @@ T::run('Alarm-Seite: Einstellungen aus dem Formular', static function (): void {
         $values['alerts.cooldown_minutes.warning'], $values['alerts.cooldown_minutes.info'], $values['alerts.max_mails_per_hour'], $values['alerts.backup_max_age_hours'],
         $values['alerts.mail_queue_max_age_minutes'], $values['alerts.send_resolved'],
     ], 'Grenzen, unbekannte Schwere → warning, kein Array, keine fremden Optionen');
-    T::same(10, count($values), 'nur die zehn Optionen der Seite');
+    T::same(11, count($values), 'nur die elf Optionen der Seite');
+    T::same(['0', '100', '1000', '200'], array_map(static fn (string $v): string => AlertSettings::sanitize(['alerts_lock_overdue_percent' => $v])['alerts.lock_overdue_percent'], ['0', '50', '5000', 'x']), 'Audit 4.3 OPS-07: Sperre überfällig ab 0 (aus) oder 100 bis 1000 %');
     $settings = new AlertSettings(null, ['alerts.mail_min_severity' => 'critical', 'alerts.cooldown_minutes.error' => '90', 'alerts.send_resolved' => '0']);
     T::same(['critical', '90', '0'], [$settings->formValues()['alerts.mail_min_severity'], $settings->formValues()['alerts.cooldown_minutes.error'], $settings->formValues()['alerts.send_resolved']], 'Formular zeigt die wirksamen Werte');
     T::same(false, $settings->save(['alerts.max_mails_per_hour' => '5']), 'ohne Datenbank: nicht gespeichert');
@@ -1904,6 +1917,58 @@ T::run('Prüfer disk.low: Grenzen, knapperes Volume, Eskalation', static functio
     $volumes = ['cms' => 10 * $gb];
     $check->run($f->service);
     T::check($f->row('disk.low')->resolved_at !== null, 'genug frei: entwarnt');
+});
+
+T::run('Audit 4.3 OPS-07: Prüfer ops.lock_overdue: Grenze, Faktor, Entwarnung, Abschalten', static function (): void {
+    $db = alertDatabase();
+    $f = new AlertFixture($db);
+    $holders = [];
+    $pct = 200;
+    $check = new LockOverdueCheck(static function () use (&$holders): ?array {
+        return $holders;
+    }, static function () use (&$pct): int {
+        return $pct;
+    }, fn (): int => $f->time);
+    $holder = static fn (string $name, int $ttl, int $startedAt): array => ['name' => $name, 'source' => 'cron:cli', 'pid' => 4711, 'host' => 'web1', 'started_at' => $startedAt, 'ttl_seconds' => $ttl, 'overdue' => true, 'legacy' => false];
+    T::same('locks', $check->name(), 'Kurzname locks');
+
+    $holders = null;
+    T::same(['ops.lock_overdue' => 'skipped'], $check->run($f->service), 'Sperrverzeichnis nicht lesbar: übersprungen');
+    $holders = [];
+    T::same(['ops.lock_overdue' => 'resolved'], $check->run($f->service), 'keine Sperre gehalten');
+    $holders = [$holder('backup', 7200, $f->time - 14400)];
+    T::same(['ops.lock_overdue' => 'resolved'], $check->run($f->service), 'genau 200 %: noch nicht überfällig');
+    T::same(null, $f->row('ops.lock_overdue:backup'), 'kein Alarm');
+    $holders = [$holder('backup', 7200, $f->time - 14401), $holder('cron', 3600, 0)];
+    T::same(['ops.lock_overdue:backup' => 'raised'], $check->run($f->service), 'über 200 %: Alarm; Sperre ohne Startzeit (4.2) zählt nicht');
+    $row = $f->row('ops.lock_overdue:backup');
+    $context = json_decode((string) $row->context_json, true);
+    T::same(['system', 'warning', 'Sperre „backup“ überfällig'], [$row->source, $row->severity, $row->title], 'warning, Quelle system, Titel');
+    T::same(['backup', 4711, 'web1', 240, 120, 240], [$context['lock'] ?? null, $context['pid'] ?? null, $context['host'] ?? null, $context['held_minutes'] ?? null, $context['ttl_minutes'] ?? null, $context['threshold_minutes'] ?? null], 'Kontext: Name, PID, Host, Minuten');
+    T::check(str_contains($row->message, 'Sperren werden nie nach Zeit gebrochen') && str_contains($row->message, 'php CMS/cli.php check'), 'Text: nie gebrochen, Hinweis auf check', $row->message);
+    T::same(['raised:ops.lock_overdue:backup'], $f->mail->keys(), 'Mail versandt');
+
+    $pct = 100;
+    $holders = [$holder('backup', 7200, $f->time - 14401), $holder('mail-queue', 900, $f->time - 901)];
+    T::same(['ops.lock_overdue:backup' => 'raised', 'ops.lock_overdue:mail-queue' => 'raised'], $check->run($f->service), 'Faktor 100 %: mail-queue nach 901 s überfällig');
+
+    $f->raise('ops.lockxoverdue:x', 'warning', 'system');
+    $f->raise('cron.failed:x');
+    $holders = [$holder('backup', 7200, $f->time - 10)];
+    T::same(['ops.lock_overdue:backup' => 'resolved', 'ops.lock_overdue:mail-queue' => 'resolved', 'ops.lock_overdue' => 'resolved'], $check->run($f->service), 'neuer Lauf bzw. frei: beide entwarnt');
+    T::check($f->row('ops.lock_overdue:backup')->resolved_at !== null && $f->row('ops.lock_overdue:mail-queue')->resolved_at !== null, 'entwarnt in alert_state');
+    T::check($f->row('ops.lockxoverdue:x')->resolved_at === null && $f->row('cron.failed:x')->resolved_at === null, 'fremde Schlüssel bleiben offen (LIKE mit Escape)');
+
+    $holders = [$holder('backup', 7200, $f->time - 20000)];
+    $check->run($f->service);
+    $pct = 0;
+    T::same(['ops.lock_overdue:backup' => 'resolved', 'ops.lock_overdue' => 'skipped'], $check->run($f->service), 'abgeschaltet (0): offene Alarme entwarnt');
+    T::check($f->row('ops.lock_overdue:backup')->resolved_at !== null, 'Alarm entwarnt');
+
+    $pct = 200;
+    $check->run($f->service);
+    T::same(['ops.lock_overdue:backup'], $f->service->openKeys('ops.lock_overdue:'), 'openKeys(): nur passende offene Schlüssel');
+    T::same([], $f->service->openKeys('kaputt%'), 'openKeys(): ungültiges Präfix');
 });
 
 T::run('Prüfer schema.pending: eine Stunde Wartezeit, Entwarnung', static function (): void {

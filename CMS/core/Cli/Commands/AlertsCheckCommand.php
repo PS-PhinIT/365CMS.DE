@@ -16,7 +16,7 @@ if (!defined('ABSPATH')) {
 
 /**
  * `alerts:check` (4.3.0, W3.4): führt die Zustandsprüfer aus wie der stündliche Cron (Cron-Ausfall, Sicherungsalter,
- * Mail-Warteschlange, Speicher, ausstehendes Datenbank-Update). Für eine Überwachung außerhalb des Cron, die einen
+ * Mail-Warteschlange, Speicher, ausstehendes Datenbank-Update, seit 4.3.3 überfällige Sperren). Für eine Überwachung außerhalb des Cron, die einen
  * stehenden Cron bemerken soll. Ergebnis je Schlüssel: `raised`, `resolved`, `skipped`, `waiting` oder `failed`.
  */
 final class AlertsCheckCommand extends AbstractCommand
@@ -28,7 +28,7 @@ final class AlertsCheckCommand extends AbstractCommand
 
     public function description(): string
     {
-        return 'Alarme: Zustandsprüfer ausführen (Cron-Ausfall, Sicherung, Mail-Warteschlange, Speicher, Schema)';
+        return 'Alarme: Zustandsprüfer ausführen (Cron-Ausfall, Sicherung, Mail-Warteschlange, Speicher, Schema, Sperren)';
     }
 
     public function writes(): bool

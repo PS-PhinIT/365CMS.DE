@@ -14,6 +14,7 @@
  * - `acquire`: einmal `JobLock::acquire(<name>)`; meldet `acquired:<pfad>`, `busy` oder `unavailable:<pfad>`
  *   (mit `:<grund>`, wenn der Grund nicht `lock_unavailable` ist, etwa `lock_dir_insecure`).
  * - `cron`: `CronRunnerService::run(['task' => <name>, 'mode' => 'admin'])` und gibt das Ergebnis als JSON aus.
+ * - `held-locks`: `JobLock::heldLocks()` als JSON (Audit 4.3 OPS-07; <name> wird nicht genutzt).
  *
  * Erbt `CMS_TEST_MUTANT` vom Elternprozess und lädt dieselben Mutanten.
  */
@@ -85,6 +86,10 @@ switch ($mode) {
         } catch (\CMS\Ops\JobLockException $e) {
             echo 'unavailable:' . $e->path() . ($e->reason() !== \CMS\Ops\JobLockException::CODE ? ':' . $e->reason() : '') . "\n";
         }
+        break;
+
+    case 'held-locks':
+        echo json_encode(\CMS\Ops\JobLock::heldLocks()) . "\n";
         break;
 
     case 'cron':

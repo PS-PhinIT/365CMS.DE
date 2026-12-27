@@ -23,7 +23,7 @@ interface AlertCheck
     public const WAITING = 'waiting';
     public const FAILED = 'failed';
 
-    /** Kurzname für Protokoll und Ausgabe (`cron`, `backup`, `mail_queue`, `disk`, `schema`). */
+    /** Kurzname für Protokoll und Ausgabe (`cron`, `backup`, `mail_queue`, `disk`, `schema`, seit 4.3.3 `locks`). */
     public function name(): string;
 
     /**

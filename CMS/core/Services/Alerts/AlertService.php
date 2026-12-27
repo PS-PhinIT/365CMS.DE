@@ -404,6 +404,29 @@ final class AlertService
     }
 
     /**
+     * Schlüssel offener Alarme mit dem Präfix `<basis>:` (Audit 4.3 OPS-07), etwa `ops.lock_overdue:`; nach Schlüssel
+     * sortiert, höchstens 500. Ungültiges Präfix oder Fehler: `[]`.
+     *
+     * @return list<string>
+     */
+    public function openKeys(string $prefix, int $limit = 500): array
+    {
+        if (preg_match('/^[a-z][a-z0-9_]*\.[a-z0-9_]+:\z/', $prefix) !== 1) {
+            return [];
+        }
+        try {
+            $keys = $this->db->get_col(
+                "SELECT alert_key FROM {$this->table} WHERE resolved_at IS NULL AND alert_key LIKE ? ESCAPE '!' ORDER BY alert_key ASC LIMIT " . max(1, min(500, $limit)),
+                [str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $prefix) . '%']
+            );
+        } catch (\Throwable) {
+            return [];
+        }
+
+        return array_values(array_map('strval', $keys));
+    }
+
+    /**
      * Alarme für die Übersicht und den Admin-Hinweis: offene sowie entwarnte `error`/`critical`, die noch niemand
      * bestätigt hat. Offene zuerst, dann nach Schwere und letzter Auslösung.
      *

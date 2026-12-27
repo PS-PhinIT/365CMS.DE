@@ -2223,7 +2223,9 @@ T::run('W3.6: alerts:* gegen MariaDB (eigener Prozess je Aufruf, Audit)', static
     T::same(2, $bad['code'], 'ungültiger Schlüssel: Exit 2');
 
     $check = $cli('alerts:check', '--json');
-    T::same(['cron.stale', 'backup.stale', 'mail.queue_stale', 'mail.queue_poisoned', 'disk.low', 'schema.pending'], array_keys($check['json']['data']['checks'] ?? []), 'alerts:check: alle sechs Prüfer', $check['stdout'] . $check['stderr']);
+    // Audit 4.3 OPS-07 (4.3.3): siebter Prüfer ops.lock_overdue (keine Sperre gehalten: entwarnt).
+    T::same(['cron.stale', 'backup.stale', 'mail.queue_stale', 'mail.queue_poisoned', 'disk.low', 'schema.pending', 'ops.lock_overdue'], array_keys($check['json']['data']['checks'] ?? []), 'alerts:check: alle sieben Prüfer', $check['stdout'] . $check['stderr']);
+    T::same('resolved', $check['json']['data']['checks']['ops.lock_overdue'] ?? null, 'alerts:check: keine überfällige Sperre');
 });
 
 T::run('W4.6: community:recount gegen MariaDB (Trockenlauf, --forum, Sperre, Audit)', static function (): void {

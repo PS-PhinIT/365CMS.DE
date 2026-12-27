@@ -215,6 +215,41 @@ final class JobLock
         return $what . ' läuft bereits' . ($startedAt > 0 ? ' seit ' . date('d.m.Y H:i', $startedAt) : '') . '.';
     }
 
+    /**
+     * Alle gehaltenen Sperren im Sperrverzeichnis, nach Name sortiert, ohne Obergrenze (Audit 4.3 OPS-07, Alarm
+     * `ops.lock_overdue:<name>`). `[]`, wenn das Verzeichnis fehlt; `null`, wenn es sich nicht lesen lässt (Zustand
+     * unbekannt, damit kein Alarm fälschlich entwarnt wird). Wirft nie.
+     *
+     * @return list<array{name: string, source: string, pid: int, host: string, started_at: int, ttl_seconds: int, overdue: bool, legacy: bool}>|null
+     */
+    public static function heldLocks(): ?array
+    {
+        $directory = self::directory();
+        if (!is_dir($directory)) {
+            return [];
+        }
+        $entries = @scandir($directory);
+        if (!is_array($entries)) {
+            return null;
+        }
+        $held = [];
+        foreach ($entries as $entry) {
+            if (preg_match(self::FILE_PATTERN, $entry) !== 1) {
+                continue;
+            }
+            try {
+                $holder = self::holder(substr($entry, 0, -5));
+            } catch (\Throwable) {
+                continue;
+            }
+            if ($holder !== null) {
+                $held[] = $holder;
+            }
+        }
+
+        return $held;
+    }
+
     /** Sperrverzeichnis ohne abschließenden Trenner: `CMS_LOCK_PATH` oder `<ABSPATH>/cache/locks`. */
     public static function directory(): string
     {
