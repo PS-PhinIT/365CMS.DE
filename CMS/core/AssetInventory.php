@@ -1,6 +1,6 @@
 <?php
 /**
- * Inventar für /admin/monitor-assets: gebündelte Fremdbibliotheken und eigene Editor.js-Module.
+ * Inventar für /admin/monitor-assets: gebündelte Fremdbibliotheken (ohne die Ordner css/, js/ und fonts/).
  * Die Versionen müssen DOC/assets/README.md entsprechen (TESTS/asset-inventory); DOC/ wird nicht ausgeliefert.
  *
  * @package CMSv2\Core
@@ -16,8 +16,6 @@ if (!defined('ABSPATH')) {
 
 final class AssetInventory
 {
-    private const CMS_REPOSITORY = 'https://github.com/PS-PhinIT/365CMS.DE';
-
     /** Name, Pfad unter CMS/assets/, Version, Repository, Kategorie, Lizenz, Website, Zweck */
     private const LIBRARIES = [
         ['@tabler/core', 'tabler/', '1.8.6', 'https://github.com/tabler/tabler', 'UI', 'MIT', 'https://tabler.io/', 'Oberfläche (CSS/JS) des Admin- und Mitgliederbereichs'],
@@ -92,58 +90,29 @@ final class AssetInventory
         ['dompdf/php-svg-lib', 'dompdf-php-svg-lib/', '1.0.2', 'https://github.com/dompdf/php-svg-lib', 'PDF', 'LGPL-3.0-or-later', 'https://packagist.org/packages/dompdf/php-svg-lib', 'SVG für Dompdf'],
         ['masterminds/html5', 'masterminds-html5/', '2.13.0', 'https://github.com/Masterminds/html5-php', 'PDF', 'MIT', 'https://masterminds.github.io/html5-php/', 'HTML5-Parser für Dompdf'],
         ['sabberworm/php-css-parser', 'sabberworm-php-css-parser/', '9.5.0', 'https://github.com/MyIntervals/PHP-CSS-Parser', 'PDF', 'MIT', 'https://packagist.org/packages/sabberworm/php-css-parser', 'CSS-Parser für Dompdf'],
-        ['Inter (Schrift)', 'fonts/inter/', '5.3.0', 'https://github.com/fontsource/font-files', 'Schrift', 'OFL-1.1', 'https://fontsource.org/fonts/inter', 'Selbst gehostete Webschrift'],
-        ['JetBrains Mono (Schrift)', 'fonts/jetbrains-mono/', '5.3.0', 'https://github.com/fontsource/font-files', 'Schrift', 'OFL-1.1', 'https://fontsource.org/fonts/jetbrains-mono', 'Selbst gehostete Webschrift'],
-        ['Source Serif 4 (Schrift)', 'fonts/source-serif-4/', '5.3.1', 'https://github.com/fontsource/font-files', 'Schrift', 'OFL-1.1', 'https://fontsource.org/fonts/source-serif-4', 'Selbst gehostete Webschrift'],
-    ];
-
-    /** Eigene Editor.js-Blöcke und -Werkzeuge: Name, Skript unter CMS/assets/js/, Zweck. Version = CMS-Version. */
-    private const EDITOR_MODULES = [
-        ['Text', 'editor-init.js', 'Absatz'],
-        ['Überschrift', 'editor-init.js', 'Zwischenüberschriften'],
-        ['Liste', 'editor-init.js', 'Aufzählungen und Nummerierungen'],
-        ['Bild', 'editor-init.js', 'Einzelbild aus der Mediathek'],
-        ['Galerie', 'editor-init.js', 'Bildergalerie'],
-        ['Bild + Text', 'editor-init.js', 'Bild neben Text'],
-        ['Button', 'editor-init.js', 'Schaltfläche mit Link'],
-        ['Zitat', 'editor-init.js', 'Zitat mit Quelle'],
-        ['Hinweisbox', 'editor-init.js', 'Hervorgehobener Hinweis'],
-        ['Code', 'editor-init.js', 'Quelltext'],
-        ['Abstand', 'editor-init.js', 'Senkrechter Abstand'],
-        ['Trennlinie', 'editor-init.js', 'Trenner zwischen Abschnitten'],
-        ['Markieren', 'editor-init.js', 'Inline: Textmarker'],
-        ['Block kopieren/einfügen', 'editor-init.js', 'Tune: Blöcke kopieren und einfügen'],
-        ['Download', 'editor-blocks/download-block.js', 'Download aus der Download-Verwaltung'],
-        ['Formular', 'editor-blocks/form-block.js', 'Formular aus dem Formular-Baukasten'],
-        ['Vorlagen', 'editor-blocks/reusable-block.js', 'Wiederverwendbare Blöcke'],
-        ['Zeitleiste', 'editor-blocks/timeline-block.js', 'Ereignisse als Zeitleiste'],
-        ['Vorfallsanzeige', 'editor-blocks/incident-block.js', 'Störungen und Sicherheitsvorfälle'],
     ];
 
     /**
      * @return list<array{name: string, path: string, version: string, url: string, category: string, license: string,
-     *     website: string, purpose: string, own: bool, modified: bool, size: int, available: bool}>
+     *     website: string, purpose: string, modified: bool, size: int, available: bool}>
      */
     public static function all(): array
     {
         $rows = [];
         foreach (self::LIBRARIES as [$name, $path, $version, $url, $category, $license, $website, $purpose]) {
-            $rows[] = self::row($name, $path, $version, $url, $category, $license, $website, $purpose, false);
+            $rows[] = self::row($name, $path, $version, $url, $category, $license, $website, $purpose);
         }
-        foreach (self::EDITOR_MODULES as [$name, $script, $purpose]) {
-            $rows[] = self::row($name, 'js/' . $script, Version::CURRENT, self::CMS_REPOSITORY, '365CMS-Modul', 'AGPL-3.0-or-later', '', $purpose, true);
-        }
-        // Eigene Module zuerst, danach nach Name ohne Rücksicht auf "@".
-        usort($rows, static fn(array $a, array $b): int => [$b['own'], strtolower(ltrim($a['name'], '@'))] <=> [$a['own'], strtolower(ltrim($b['name'], '@'))]);
+        // Nach Name ohne Rücksicht auf "@".
+        usort($rows, static fn(array $a, array $b): int => strtolower(ltrim($a['name'], '@')) <=> strtolower(ltrim($b['name'], '@')));
 
         return $rows;
     }
 
     /**
      * @return array{name: string, path: string, version: string, url: string, category: string, license: string,
-     *     website: string, purpose: string, own: bool, modified: bool, size: int, available: bool}
+     *     website: string, purpose: string, modified: bool, size: int, available: bool}
      */
-    private static function row(string $name, string $path, string $version, string $url, string $category, string $license, string $website, string $purpose, bool $own): array
+    private static function row(string $name, string $path, string $version, string $url, string $category, string $license, string $website, string $purpose): array
     {
         $file = ABSPATH . 'assets/' . $path;
 
@@ -156,7 +125,6 @@ final class AssetInventory
             'license' => $license,
             'website' => $website,
             'purpose' => $purpose,
-            'own' => $own,
             'modified' => str_contains($version, 'angepasst') || str_contains($version, 'lokal gebaut'),
             'size' => self::size($file),
             'available' => file_exists($file),
