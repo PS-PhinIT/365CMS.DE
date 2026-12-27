@@ -122,10 +122,21 @@ final class NewsletterMailer
     /**
      * Bestätigungsmail (Double-Opt-In). Wird direkt versendet; nur wenn das scheitert, über die Warteschlange.
      *
+     * RACE-03: Vor dem Versand wird er atomar beansprucht (`NewsletterRepository::claimConfirmationSend()`): höchstens eine Mail je
+     * Empfänger und CONFIRMATION_RESEND_LOCK, auch bei parallelen Anmeldungen. Ohne Beanspruchung `false` (keine Mail). Scheitert
+     * der Versand, gilt wieder der vorige Zeitpunkt. `$force` (Admin: „erneut senden“, Import, Anlegen) übergeht die Sperre.
+     *
      * @param array<string, mixed> $subscriber
      */
-    public static function sendConfirmation(array $subscriber): bool
+    public static function sendConfirmation(array $subscriber, bool $force = false): bool
     {
+        $repo = NewsletterRepository::instance();
+        $id = (int) ($subscriber['id'] ?? 0);
+        $previous = $repo->claimConfirmationSend($id, $force);
+        if ($previous === false) {
+            return false;
+        }
+
         $locale = NewsletterI18n::locale((string) ($subscriber['locale'] ?? 'de'));
         $url = NewsletterI18n::url('/newsletter/confirm/' . rawurlencode((string) $subscriber['optin_token']), $locale);
         $site = self::siteName();
@@ -142,8 +153,8 @@ final class NewsletterMailer
         if (!$result['success']) {
             $result = self::deliver((string) $subscriber['email'], $subject, $html, [], false);
         }
-        if ($result['success']) {
-            NewsletterRepository::instance()->markConfirmationSent((int) $subscriber['id']);
+        if (!$result['success']) {
+            $repo->releaseConfirmationSend($id, $previous);
         }
 
         return $result['success'];

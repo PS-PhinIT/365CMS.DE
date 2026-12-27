@@ -2668,7 +2668,7 @@ default:
   "newsletter.admin.import_consent_note": "Imported by an administrator"
   "newsletter.admin.import_done": "Import complete: %d new, %d already present, %d invalid."
   "newsletter.admin.import_file": "CSV file"
-  "newsletter.admin.import_hint": "One per line: email;first name;last name;topic (only email is required, header line allowed, separator ; or ,, UTF-8 or Windows-1252, at most 20,000 lines). Existing addresses are not changed. Undefined topics are replaced by the topic selected below."
+  "newsletter.admin.import_hint": "With a header line, columns are matched by name (email, first_name, last_name, status, segment, language), so your own export can be imported unchanged. Without a header line, one per line: email;first name;last name;topic. Only email is required, separator ; or ,, UTF-8 or Windows-1252, at most 20,000 lines. Existing addresses are not changed. Unsubscribed and bounced addresses keep their status. Undefined topics are replaced by the topic selected below."
   "newsletter.admin.import_pending": "Unconfirmed – send confirmation email"
   "newsletter.admin.import_text": "Or paste addresses"
   "newsletter.admin.import_title": "Import subscribers"

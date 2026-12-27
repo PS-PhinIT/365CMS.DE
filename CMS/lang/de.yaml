@@ -2668,7 +2668,7 @@ default:
   "newsletter.admin.import_consent_note": "Import durch die Verwaltung"
   "newsletter.admin.import_done": "Import abgeschlossen: %d neu, %d schon vorhanden, %d ungültig."
   "newsletter.admin.import_file": "CSV-Datei"
-  "newsletter.admin.import_hint": "Je Zeile: E-Mail;Vorname;Nachname;Thema (nur die E-Mail ist Pflicht, Kopfzeile erlaubt, Trennzeichen ; oder ,, UTF-8 oder Windows-1252, höchstens 20.000 Zeilen). Vorhandene Adressen werden nicht verändert. Nicht definierte Themen werden durch das unten gewählte Thema ersetzt."
+  "newsletter.admin.import_hint": "Mit Kopfzeile werden die Spalten über ihren Namen zugeordnet (email, first_name, last_name, status, segment, language; auch E-Mail, Vorname, Nachname, Thema, Sprache), der eigene Export lässt sich so unverändert einlesen. Ohne Kopfzeile je Zeile: E-Mail;Vorname;Nachname;Thema. Nur die E-Mail ist Pflicht, Trennzeichen ; oder ,, UTF-8 oder Windows-1252, höchstens 20.000 Zeilen. Vorhandene Adressen werden nicht verändert. Abgemeldete und unzustellbare Adressen behalten ihren Status. Nicht definierte Themen werden durch das unten gewählte Thema ersetzt."
   "newsletter.admin.import_pending": "Unbestätigt – Bestätigungsmail senden"
   "newsletter.admin.import_text": "Oder Adressen einfügen"
   "newsletter.admin.import_title": "Abonnenten importieren"
