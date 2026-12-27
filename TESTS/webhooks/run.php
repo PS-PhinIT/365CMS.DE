@@ -287,12 +287,149 @@ T::run('Löschfrist', static function (): void {
     $s->createEndpoint('A', 'https://hooks.example.com/a', ['user.registered'], 1);
     $s->dispatch('user.registered', ['user_id' => 1]);
     $s->deliverDue();
-    $s->dispatch('user.registered', ['user_id' => 2]);
     $f['clock']['now'] += 31 * 86400;
+    // Seit 4.3.4 (AP-08 08.7) gibt die Löschfrist nach 30 Tagen noch offene Zustellungen auf; die ausstehende Zustellung
+    // ist deshalb frisch (eigener Fall unten).
+    $s->dispatch('user.registered', ['user_id' => 2]);
     T::same(1, $s->countPurgeable(30), 'nur abgeschlossene, ältere Zustellungen');
     T::same(1, $s->purgeDeliveries(30), 'gelöscht');
     T::same('pending', (string) $f['db']->get_var('SELECT status FROM cms_webhook_deliveries'), 'ausstehende bleiben');
     T::check($s->deleteEndpoint(1) && (int) $f['db']->get_var('SELECT COUNT(*) FROM cms_webhook_deliveries') === 0, 'Löschen des Empfängers entfernt seine Zustellungen');
+});
+
+/**
+ * Audit 4.2.0 (AP-20.5): Dienst mit eigenem Transport. Der Transport bekommt das Zeitlimit als vierten Parameter.
+ */
+function whCustomService(Database $db, \Closure $transport, \ArrayObject $clock): W
+{
+    return new W(
+        $db,
+        static fn (string $plain, int $id): string => 'ENC[' . $id . ']' . strrev($plain),
+        static fn (string $value, int $id): string => str_starts_with($value, 'ENC[' . $id . ']') ? strrev(substr($value, strlen('ENC[' . $id . ']'))) : '',
+        $transport,
+        static fn (): int => (int) $clock['now'],
+        null,
+        static fn (string $host): array => ['93.184.215.14']
+    );
+}
+
+T::run('AP-08 (08.7): nach 30 Tagen noch offene Zustellungen werden aufgegeben, nicht verspätet gesendet', static function (): void {
+    $f = whFixture();
+    $s = $f['service'];
+    $a = $s->createEndpoint('A', 'https://hooks.example.com/a', ['user.registered'], 1);
+    $s->dispatch('user.registered', ['user_id' => 1]);
+    $s->dispatch('user.registered', ['user_id' => 2]);
+    // Zweite Zustellung ohne Termin (z. B. Altbestand): wurde nie zugestellt und nie gelöscht.
+    $f['db']->execute("UPDATE cms_webhook_deliveries SET next_attempt_at = NULL WHERE id = 2");
+    $f['clock']['now'] += 40 * 86400;
+    $s->dispatch('user.registered', ['user_id' => 3]);
+    T::same(2, $s->countPurgeable(30), 'Trockenlauf zählt die beiden alten offenen Zustellungen');
+    T::same(['pending', 'pending', 'pending'], array_column($f['db']->get_results('SELECT status FROM cms_webhook_deliveries ORDER BY id'), 'status'), 'Trockenlauf ändert nichts');
+    T::same(['delivered' => 1, 'failed' => 0, 'dead' => 0], $s->deliverDue(), 'nur die frische Zustellung wird gesendet');
+    T::same(1, count($f['sent']), 'genau ein Versand');
+    T::same(['user_id' => 3], json_decode((string) $f['sent'][0]['body'], true)['data'] ?? null, 'gesendet wurde das frische Ereignis, nicht das 40 Tage alte');
+    $rows = $f['db']->get_results('SELECT status, last_error, next_attempt_at FROM cms_webhook_deliveries ORDER BY id');
+    T::same([['dead', W::STALE_PENDING_REASON, null], ['dead', W::STALE_PENDING_REASON, null], ['delivered', null, null]],
+        array_map(static fn (object $r): array => [$r->status, $r->last_error, $r->next_attempt_at], $rows), 'alte offene Zustellungen (fällig und ohne Termin) aufgegeben, mit Grund');
+    T::same(2, $s->purgeDeliveries(30), 'Löschfrist entfernt sie');
+    T::same(['delivered'], array_column($f['db']->get_results('SELECT status FROM cms_webhook_deliveries'), 'status'), 'frische Zustellung bleibt');
+
+    // Löschfrist ohne vorherigen Cron-Lauf: purgeDeliveries() gibt selbst auf und löscht.
+    $s->dispatch('user.registered', ['user_id' => 4]);
+    $f['clock']['now'] += 31 * 86400;
+    T::same([2, 2], [$s->countPurgeable(30), $s->purgeDeliveries(30)], 'Löschfrist allein: alte offene und alte zugestellte Zustellung gezählt und gelöscht');
+    T::same(0, (int) $f['db']->get_var('SELECT COUNT(*) FROM cms_webhook_deliveries'), 'nichts übrig');
+
+    // Wiedereinschalten: Reste aus der inaktiven Zeit (Wettlauf dispatch/Abschalten) gehen nicht mehr hinaus.
+    $id = (int) $a['id'];
+    $s->dispatch('user.registered', ['user_id' => 5]);
+    $f['db']->execute('UPDATE cms_webhook_endpoints SET is_active = 0, disabled_reason = ? WHERE id = ?', ['von Hand', $id]);
+    $f['clock']['now'] += 3 * 86400;
+    $before = count($f['sent']);
+    T::same(['success' => true], $s->updateEndpoint($id, 'A', 'https://hooks.example.com/a', ['user.registered'], true), 'Wiedereinschalten');
+    T::same(['dead', 'Vor dem Wiedereinschalten angelegt.'], array_values((array) $f['db']->get_row("SELECT status, last_error FROM cms_webhook_deliveries ORDER BY id DESC LIMIT 1")), 'Zustellung aus der inaktiven Zeit aufgegeben');
+    T::same(['delivered' => 0, 'failed' => 0, 'dead' => 0], $s->deliverDue(), 'danach nichts fällig');
+    T::same($before, count($f['sent']), 'Transport nicht aufgerufen');
+    $s->dispatch('user.registered', ['user_id' => 6]);
+    T::same(['delivered' => 1, 'failed' => 0, 'dead' => 0], $s->deliverDue(), 'neue Ereignisse nach dem Wiedereinschalten werden zugestellt');
+    T::same(['success' => true], $s->updateEndpoint($id, 'A2', 'https://hooks.example.com/a', ['user.registered'], true), 'Umbenennen eines aktiven Empfängers…');
+    $s->dispatch('user.registered', ['user_id' => 7]);
+    T::same(['success' => true], $s->updateEndpoint($id, 'A3', 'https://hooks.example.com/a', ['user.registered'], true), '…und noch einmal mit offener Zustellung');
+    T::same('pending', (string) $f['db']->get_var('SELECT status FROM cms_webhook_deliveries ORDER BY id DESC LIMIT 1'), 'gibt bei einem aktiven Empfänger nichts auf');
+    T::check(str_contains(whSource('core/Services/FeatureHooks/WebhookHooks.php'), 'nach 30 Tagen noch offene'), 'Beschreibung der Löschregel nennt offene Zustellungen');
+});
+
+T::run('AP-20.5: hängende Empfänger verdrängen keine gesunden und überziehen das Budget nicht', static function (): void {
+    $db = whDatabase();
+    $clock = new \ArrayObject(['now' => strtotime('2026-11-15 10:00:00')]);
+    $calls = new \ArrayObject();
+    $sleep = new \ArrayObject(['on' => false]);
+    $transport = static function (string $url, array $headers, string $body, int $timeout = W::TIMEOUT) use ($calls, $sleep): array {
+        $calls[] = ['host' => (string) parse_url($url, PHP_URL_HOST), 'timeout' => $timeout];
+        if (str_contains($url, 'hang.example.com')) {
+            if ($sleep['on']) {
+                usleep($timeout * 1000000);
+            }
+
+            return ['success' => false, 'status' => 0, 'error' => 'Operation timed out after ' . $timeout . '000 milliseconds'];
+        }
+
+        return ['success' => true, 'status' => 204];
+    };
+    $s = whCustomService($db, $transport, $clock);
+    $hang = (int) $s->createEndpoint('Hängt', 'https://hang.example.com/h', ['user.registered'], 1)['id'];
+    $ok = (int) $s->createEndpoint('Gesund', 'https://ok.example.com/o', ['user.registered'], 1)['id'];
+    for ($i = 1; $i <= 3; $i++) {
+        $s->dispatch('user.registered', ['user_id' => $i]);
+    }
+    T::same(['delivered' => 3, 'failed' => 1, 'dead' => 0], $s->deliverDue(), 'ein Fehlversuch an den hängenden Empfänger, alles an den gesunden zugestellt');
+    $hosts = array_column($calls->getArrayCopy(), 'host');
+    T::same(1, count(array_keys($hosts, 'hang.example.com', true)), '(a) hängender Empfänger: genau ein Versuch je Lauf');
+    T::same(3, count(array_keys($hosts, 'ok.example.com', true)), '(a) gesunder Empfänger: alle drei Zustellungen');
+    T::same([['pending', 0], ['pending', 0]], array_map(static fn (object $r): array => [$r->status, (int) $r->attempts],
+        $db->get_results('SELECT status, attempts FROM cms_webhook_deliveries WHERE endpoint_id = ? AND attempts = 0 ORDER BY id', [$hang])), '(a) übrige Zustellungen des hängenden Empfängers bleiben offen, ohne gezählten Versuch');
+    T::same([10, 10, 10, 10], array_column($calls->getArrayCopy(), 'timeout'), '(c) ohne Budgetgrenze: Zeitlimit 10 s');
+
+    // (b) Gestörter Empfänger (consecutive_failures > 0) kommt nach dem gesunden, auch wenn seine Zustellung älter ist.
+    $calls->exchangeArray([]);
+    $clock['now'] += 120;
+    $s->dispatch('user.registered', ['user_id' => 4]);
+    $s->deliverDue(50, 3.5);
+    T::same('ok.example.com', $calls[0]['host'] ?? '', '(b) erster Aufruf an den gesunden Empfänger');
+    T::same(3, $calls[0]['timeout'] ?? 0, '(c) Zeitlimit höchstens Restbudget: deliverDue(50, 3.5) → 3 s');
+    T::same(1, count(array_keys(array_column($calls->getArrayCopy(), 'host'), 'hang.example.com', true)), '(a) wieder nur ein Versuch an den hängenden Empfänger');
+    T::same(0, (int) $db->get_var("SELECT COUNT(*) FROM cms_webhook_deliveries WHERE endpoint_id = ? AND status <> 'delivered'", [$ok]), 'gesunder Empfänger: alles zugestellt');
+
+    // (d) Zeitmessung: Der Transport wartet sein Zeitlimit ab (wie ein Empfänger, der nie antwortet).
+    $sleep['on'] = true;
+    $calls->exchangeArray([]);
+    $clock['now'] += 3600;
+    $started = microtime(true);
+    $s->deliverDue(50, 1.5);
+    $elapsed = microtime(true) - $started;
+    T::check($elapsed < 2.5, '(d) deliverDue(50, 1.5) mit hängendem Empfänger dauert < 2,5 s', sprintf('%.2f s', $elapsed));
+    T::same([1], array_column($calls->getArrayCopy(), 'timeout'), '(d) ein Versuch mit 1 s Zeitlimit');
+
+    // Eine URL-Ablehnung ist keine Transportstörung: jede Zustellung zählt wie bisher einen Fehlversuch.
+    $sleep['on'] = false;
+    $calls->exchangeArray([]);
+    $clock['now'] += 7200;
+    $db->execute("UPDATE cms_webhook_endpoints SET is_active = 0 WHERE id = ?", [$hang]);
+    $bad = (int) $s->createEndpoint('Altziel', 'https://alt.example.com/x', ['user.registered'], 1)['id'];
+    $db->execute("UPDATE cms_webhook_endpoints SET url = 'http://alt.example.com/x' WHERE id = ?", [$bad]);
+    $s->dispatch('user.registered', ['user_id' => 5]);
+    $s->dispatch('user.registered', ['user_id' => 6]);
+    $s->deliverDue();
+    T::same(2, (int) $db->get_var('SELECT SUM(attempts) FROM cms_webhook_deliveries WHERE endpoint_id = ?', [$bad]), 'abgelehnte URL: beide Zustellungen mit gezähltem Versuch');
+    T::same([], array_values(array_filter(array_column($calls->getArrayCopy(), 'host'), static fn (string $h): bool => $h === 'alt.example.com')), 'abgelehnte URL: kein Transportaufruf');
+    T::same([20.0, 5.0, 0.0, 20.0], [
+        \CMS\Services\FeatureHooks\WebhookHooks::cronBudget(120.0),
+        \CMS\Services\FeatureHooks\WebhookHooks::cronBudget(5.0),
+        \CMS\Services\FeatureHooks\WebhookHooks::cronBudget(0.0),
+        \CMS\Services\FeatureHooks\WebhookHooks::cronBudget(),
+    ], 'Cron: Budget höchstens Restzeit des Cron-Laufs (ohne Grenze 20 s)');
+    T::check(str_contains(whSource('core/Services/FeatureHooks/WebhookHooks.php'), 'deliverDue(50, self::cronBudget())')
+        && str_contains(whSource('core/Services/FeatureHooks/WebhookHooks.php'), 'CronRunnerService::remainingSeconds()'), 'Cron-Hooks nutzen die Restzeit des Cron-Laufs');
 });
 
 T::run('Zustellung praktisch: echter HTTP-Empfänger, Signaturprüfung beim Empfänger, gleichzeitiger Cron (AP-12 INFO-9)', static function (): void {
@@ -317,6 +454,9 @@ usleep(200000);
 http_response_code($valid ? 204 : 401);
 PHP);
     $f = whFixture();
+    // Der Dienst unten nutzt die echte Uhr (der Empfänger prüft den Zeitstempel); seit 4.3.4 (AP-08 08.7) gäbe er sonst
+    // die mit der Testuhr angelegte, scheinbar 30 Tage alte Zustellung auf.
+    $f['clock']['now'] = time();
     $s0 = $f['service'];
     $endpoint = $s0->createEndpoint('Kunde', 'https://hooks.example.com/365cms', ['content.published'], 1);
     $probe = stream_socket_server('tcp://127.0.0.1:0');
@@ -384,7 +524,9 @@ T::run('Einbindung (Quelltext)', static function (): void {
     T::check(str_contains(whSource('core/Services/FeatureHooks/Registry.php'), 'WebhookHooks::class'), 'Hooks registriert');
     T::check(str_contains(whSource('core/Services/Content/ContentWorkflow.php'), "Hooks::doAction('cms_content_status_changed'"), 'Statuswechsel-Hook im Freigabe-Ablauf');
     $service = whSource('core/Services/Webhooks/WebhookService.php');
-    T::check(str_contains($service, "'maxBytes' => self::RESPONSE_LIMIT") && str_contains($service, 'RESPONSE_LIMIT = 65536') && str_contains($service, "'timeout' => self::TIMEOUT"), 'Antwort auf 64 KB begrenzt, Timeout 10 s');
+    T::check(str_contains($service, "'maxBytes' => self::RESPONSE_LIMIT") && str_contains($service, 'RESPONSE_LIMIT = 65536') && str_contains($service, 'TIMEOUT = 10;')
+        && str_contains($service, 'string $body, int $timeout = self::TIMEOUT): array') && str_contains($service, "\$timeout = max(1, min(self::TIMEOUT, \$timeout));") && str_contains($service, "'timeout' => \$timeout,"),
+        'Antwort auf 64 KB begrenzt, Timeout höchstens 10 s (seit 4.3.4 höchstens das Restbudget des Laufs)');
     T::check(str_contains($service, '\\CMS\\Http\\Client::getInstance()->post('), 'Zustellung über Http\\Client (SSRF-Schutz)');
     T::check(str_contains(whSource('admin/webhooks.php'), "hasCapability('webhooks.manage')") && str_contains(whSource('admin/modules/users/RolesModule.php'), "'webhooks.manage'"), 'Recht webhooks.manage');
     $view = whSource('admin/views/system/webhooks.php');

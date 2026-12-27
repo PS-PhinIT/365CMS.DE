@@ -80,7 +80,9 @@ class AuditLogger
             $userAgent = $this->sanitizeLogText((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 500);
             $category = $this->sanitizeIdentifier($category, 40, self::CAT_SYSTEM);
             $action = $this->sanitizeIdentifier($action, 100, 'unknown');
-            $description = $this->sanitizeLogText($description, 1000);
+            // Audit 4.2.0 (AP-20.5, INFO-3): Zugangsdaten in der Beschreibung maskieren wie in den Metadaten. Bewusst nur
+            // Zugangsdaten: Audit-Texte nennen zu Recht Benutzernamen und Adressen.
+            $description = $this->sanitizeLogText($this->maskInlineSecrets($description), 1000);
             $entityType = $this->sanitizeIdentifier($entityType, 100, '');
             $severity = $this->sanitizeSeverity($severity);
             // 4.3.0 (W1.4): Läufe aus Konsole und Cron ergänzen Quelle, OS-Benutzer und Befehl (Werte des Aufrufers haben Vorrang).

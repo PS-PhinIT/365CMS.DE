@@ -15,6 +15,12 @@ define('CMS_DEBUG', false);
 define('LOG_LEVEL', 'emergency');
 define('LOG_PATH', sys_get_temp_dir() . '/cms-tests-logs/');
 define('SITE_URL', 'https://shop.example');
+// Audit 4.2.0 (AP-20.5): Mollie-Webhooks belegen Plätze über JobLock; eigenes Sperrverzeichnis statt CMS/cache/locks.
+define('CMS_LOCK_PATH', sys_get_temp_dir() . '/cms-payments-locks-' . getmypid());
+register_shutdown_function(static function (): void {
+    array_map('unlink', glob(CMS_LOCK_PATH . '/*.lock') ?: []);
+    @rmdir(CMS_LOCK_PATH);
+});
 
 // Gegenprobe-Haken (TESTS/lib/Mutant.php, Audit 4.2.0): mit CMS_TEST_MUTANT=<name> lädt der Autoloader eine Mutante.
 require_once dirname(__DIR__) . '/lib/Mutant.php';
@@ -1065,6 +1071,108 @@ T::run('Audit 4.2.0 (TMP-AP08-2): Zahlungsereignisse nennen den Testmodus (keine
         $f['service']->handleWebhook('stripe', pyStripeHeaders($cycle, PY_NOW + 86400 * 30), $cycle);
         T::same(['paid' => [$expected], 'renewed' => [$expected]], $seen->getArrayCopy(), $label . ': test_mode am Zahlungsereignis und an der Verlängerung');
     }
+});
+
+T::run('AP-20.5 INFO-3: Fehlertexte der Anbieter werden an Zahlungsereignissen maskiert gespeichert', static function (): void {
+    $f = pyFixture();
+    $id = pyOrder($f['db'], ['provider' => 'mollie', 'provider_checkout_id' => 'tr_MaskTest01', 'user_id' => 9]);
+    $f['responses']['GET https://api.mollie.com/v2/payments/tr_MaskTest01'] = ['status' => 200, 'body' => (string) json_encode([
+        'id' => 'tr_MaskTest01', 'status' => 'paid', 'amount' => ['value' => '11.99', 'currency' => 'EUR'], 'metadata' => ['order_id' => $id],
+        'sequenceType' => 'first', 'customerId' => 'cst_8wmqcHMN4U',
+    ])];
+    // Gegenstelle spiegelt einen Schlüssel samt Zeilenumbruch zurück (Abo anlegen schlägt fehl).
+    $f['responses']['POST https://api.mollie.com/v2/customers/cst_8wmqcHMN4U/subscriptions'] = ['status' => 422, 'body' => (string) json_encode([
+        'detail' => "Invalid api_key=live_LAB123\r\nX-Injected: 1\x07 von 203.0.113.77",
+    ])];
+    T::same(200, $f['service']->handleWebhook('mollie', [], 'id=tr_MaskTest01')['status'], 'Zahlung verarbeitet');
+    $error = (string) $f['db']->get_var("SELECT error FROM cms_payment_events WHERE provider_event_id = 'tr_MaskTest01:paid'");
+    T::check(str_contains($error, 'Automatische Verlängerung nicht eingerichtet: Mollie: Invalid api_key=[entfernt]'), 'Fehlertext lesbar, Schlüssel als [entfernt]', $error);
+    T::check(!str_contains($error, 'live_LAB123') && !str_contains($error, '203.0.113.77'), 'weder Schlüssel noch IP-Adresse gespeichert', $error);
+    T::check(preg_match('/[\x00-\x1F\x7F]/', $error) !== 1, 'keine Steuerzeichen (CR, LF, BEL) im gespeicherten Fehler', T::export($error));
+});
+
+T::run('AP-20.5: Mollie-Webhooks begrenzt, kürzeres Zeitlimit, 503 bei nicht erreichbarer API (INFO-6)', static function (): void {
+    $db = pyDatabase();
+    $config = pySettings();
+    $calls = new \ArrayObject();
+    $responses = new \ArrayObject();
+    // Transport mit Zeitlimit (fünfter Parameter); ohne passende Antwort: keine Verbindung (Status 0).
+    $transport = static function (string $method, string $url, string $body, array $headers, ?int $timeout = null) use ($calls, $responses): array {
+        $calls[] = ['call' => $method . ' ' . $url, 'timeout' => $timeout];
+        foreach ($responses as $prefix => $response) {
+            if (str_starts_with($method . ' ' . $url, (string) $prefix)) {
+                return $response;
+            }
+        }
+
+        return ['status' => 0, 'body' => '', 'error' => 'Operation timed out after 8000 milliseconds'];
+    };
+    $clock = static fn (): int => PY_NOW;
+    $service = new P($db, $config, ['stripe' => new StripeGateway($config, $transport, $clock), 'mollie' => new MollieGateway($config, $transport)], $clock,
+        static fn (int $userId, int $planId, string $cycle): bool => true, static function (array $payment): void {
+        }, static function (array $renewal): void {
+        });
+
+    // (a) INFO-6: API nicht erreichbar → 503 statt 400, damit Mollie wiederholt.
+    T::same(['status' => 503, 'message' => 'Später erneut.'], $service->handleWebhook('mollie', [], 'id=tr_abcd1234'), '(a) Mollie-API nicht erreichbar → 503');
+    $responses['GET https://api.mollie.com/v2/payments/tr_bad5xx'] = ['status' => 502, 'body' => '<html>Bad Gateway</html>'];
+    $responses['GET https://api.mollie.com/v2/payments/tr_busy429'] = ['status' => 429, 'body' => '{"detail":"Too many requests"}'];
+    $responses['GET https://api.mollie.com/v2/payments/tr_gone404'] = ['status' => 404, 'body' => '{"detail":"Not found"}'];
+    T::same([503, 503, 400], [
+        $service->handleWebhook('mollie', [], 'id=tr_bad5xx')['status'],
+        $service->handleWebhook('mollie', [], 'id=tr_busy429')['status'],
+        $service->handleWebhook('mollie', [], 'id=tr_gone404')['status'],
+    ], '(a) 5xx und 429 → 503, unbekannte Zahlung (404) bleibt 400');
+    T::same(0, (int) $db->get_var('SELECT COUNT(*) FROM cms_payment_events'), 'nichts gespeichert');
+
+    // (b) Zeitlimit: Abruf im Webhook höchstens 8 s, Checkout mit dem Standard (20 s).
+    T::same([8, 8, 8, 8], array_column($calls->getArrayCopy(), 'timeout'), '(b) Webhook-Abruf mit 8 s Zeitlimit');
+    $calls->exchangeArray([]);
+    $responses['POST https://api.mollie.com/v2/customers'] = ['status' => 201, 'body' => '{"id":"cst_test1"}'];
+    $responses['POST https://api.mollie.com/v2/payments'] = ['status' => 201, 'body' => '{"id":"tr_test1","_links":{"checkout":{"href":"https://www.mollie.com/checkout/tr_test1"}}}'];
+    $order = pyOrder($db);
+    T::check($service->startCheckout($order, 'mollie', 'https://shop.example')['success'], 'Checkout angelegt');
+    T::same([null, null], array_column($calls->getArrayCopy(), 'timeout'), '(b) Checkout ohne eigenes Zeitlimit (Standard 20 s)');
+    $gateway = pySource('core/Services/Payments/AbstractGateway.php');
+    T::check(str_contains($gateway, 'public const TIMEOUT = 20;') && str_contains($gateway, "'timeout' => \$timeout,") && str_contains($gateway, 'public const WEBHOOK_LOOKUP_TIMEOUT = 8;')
+        && str_contains($gateway, "'connectTimeout' => max(1, min(self::CONNECT_TIMEOUT, intdiv(\$timeout, 2))),"), '(b) Standard-Transport: 20 s bzw. Zeitlimit des Aufrufs, Verbindungsaufbau die Hälfte');
+
+    // (c) Plätze: Sind alle belegt, antwortet der Webhook sofort 503 ohne Abruf beim Anbieter.
+    T::same(4, P::webhookSlots(), 'Standard: 4 Plätze');
+    T::same([0, 0, 8, 8, 32, 4, 4, 4, 4], array_map([P::class, 'parseWebhookSlots'], [0, '0', 8, ' 8 ', 99, -1, 'viele', 2.5, true]), 'CMS_PAYMENT_WEBHOOK_SLOTS: 0 = ohne Begrenzung, höchstens 32, ungültig = 4');
+    $held = [];
+    for ($i = 1; $i <= 4; $i++) {
+        $held[] = \CMS\Ops\JobLock::acquire(P::WEBHOOK_SLOT_PREFIX . $i, 60, 'test');
+    }
+    T::check(!in_array(null, $held, true), 'alle vier Plätze im Test belegt');
+    $calls->exchangeArray([]);
+    $responses['GET https://api.mollie.com/v2/payments/tr_open1234'] = ['status' => 200, 'body' => '{"id":"tr_open1234","status":"open"}'];
+    T::same(['status' => 503, 'message' => 'Später erneut.'], $service->handleWebhook('mollie', [], 'id=tr_open1234'), '(c) alle Plätze belegt → 503');
+    T::same(0, count($calls), '(c) kein Abruf beim Anbieter');
+    // Stripe prüft nur die Signatur (kein Abruf) und ist nicht begrenzt.
+    $stripeBody = pyStripeBody('evt_slots', 'checkout.session.expired', ['id' => 'cs_x', 'metadata' => ['order_id' => '0']]);
+    T::same(200, $service->handleWebhook('stripe', pyStripeHeaders($stripeBody), $stripeBody)['status'], '(c) Stripe bleibt unbegrenzt');
+    $held[3]->release();
+    T::same(['status' => 200, 'message' => 'OK'], $service->handleWebhook('mollie', [], 'id=tr_open1234'), '(c) nach Freigabe eines Platzes wieder verarbeitet');
+    T::same(1, count($calls), '(c) ein Abruf beim Anbieter');
+    T::same(null, \CMS\Ops\JobLock::holder(P::WEBHOOK_SLOT_PREFIX . '4'), '(c) Platz nach dem Webhook wieder frei');
+    foreach ($held as $lock) {
+        $lock?->release();
+    }
+
+    // Router: 503 mit Retry-After; JobLock räumt die Platz-Dateien als eigene auf.
+    $router = pySource('core/Routing/PaymentRouter.php');
+    T::check(str_contains($router, "if (\$result['status'] === 503)") && str_contains($router, "header('Retry-After: ' . PaymentService::WEBHOOK_RETRY_AFTER_SECONDS);"), 'Router setzt Retry-After bei 503');
+    T::same(60, P::WEBHOOK_RETRY_AFTER_SECONDS, 'Retry-After 60 s');
+    T::check(in_array('payment-webhook-', (new ReflectionClassConstant(\CMS\Ops\JobLock::class, 'KNOWN_PREFIXES'))->getValue(), true), 'Platz-Sperren gelten bei der Aufräumregel als eigene Dateien');
+
+    // Konstante CMS_PAYMENT_WEBHOOK_SLOTS (am Ende, weil Konstanten nicht zurückgesetzt werden können).
+    define('CMS_PAYMENT_WEBHOOK_SLOTS', '1');
+    T::same(1, P::webhookSlots(), 'CMS_PAYMENT_WEBHOOK_SLOTS = 1');
+    $one = \CMS\Ops\JobLock::acquire(P::WEBHOOK_SLOT_PREFIX . '1', 60, 'test');
+    T::same(503, $service->handleWebhook('mollie', [], 'id=tr_open1234')['status'], 'mit einem Platz: belegt → 503');
+    $one?->release();
+    T::same(200, $service->handleWebhook('mollie', [], 'id=tr_open1234')['status'], 'mit einem Platz: frei → 200');
 });
 
 T::finish();

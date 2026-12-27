@@ -33,6 +33,12 @@ final class MollieGateway extends AbstractGateway
         return 'mollie';
     }
 
+    /** Mollie signiert nicht; jeder Webhook fragt beim Anbieter nach (Audit 4.2.0, AP-20.5). */
+    public function webhookFetchesFromProvider(): bool
+    {
+        return true;
+    }
+
     public function label(): string
     {
         return 'Mollie';
@@ -107,9 +113,17 @@ final class MollieGateway extends AbstractGateway
         if (preg_match(self::PAYMENT_ID, $id) !== 1) {
             return ['valid' => false, 'error' => 'Unbekannte Zahlungs-ID.'];
         }
-        $result = $this->call('GET', self::API . 'payments/' . rawurlencode($id), '', $this->headers());
+        // Audit 4.2.0 (AP-20.5): kürzeres Zeitlimit als beim Checkout (8 statt 20 s), damit ein Webhook bei langsamer
+        // API keinen PHP-Worker lange hält. Nicht erreichbar, 429 oder 5xx: `retry` → Antwort 503 (INFO-6), Mollie wiederholt.
+        $result = $this->call('GET', self::API . 'payments/' . rawurlencode($id), '', $this->headers(), self::WEBHOOK_LOOKUP_TIMEOUT);
         if ($result['error'] !== '' || ($result['data']['id'] ?? '') !== $id) {
-            return ['valid' => false, 'error' => $result['error'] !== '' ? $result['error'] : 'Zahlung beim Anbieter nicht gefunden.'];
+            $status = (int) $result['status'];
+
+            return [
+                'valid' => false,
+                'error' => $result['error'] !== '' ? $result['error'] : 'Zahlung beim Anbieter nicht gefunden.',
+                'retry' => $status === 0 || $status === 429 || $status >= 500,
+            ];
         }
 
         return ['valid' => true, 'events' => [self::mapPayment($result['data'])]];

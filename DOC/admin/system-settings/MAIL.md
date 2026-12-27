@@ -52,7 +52,7 @@ Eigene App-Registrierung (Client-Credentials) für Graph-Zugriffe, z. B. durch M
 
 ### Mail-Log
 
-`cms_mail_log` protokolliert jeden Versand (Empfänger, Betreff, Status, Fehler, Transport, Metadaten). `clear_logs` leert das Protokoll; einsehbar auch über `GET /api/v1/admin/mail/logs`.
+`cms_mail_log` protokolliert jeden Versand (Empfänger, Betreff, Status, Fehler, Transport, Metadaten). `clear_logs` leert das Protokoll; einsehbar auch über `GET /api/v1/admin/mail/logs`. Seit 4.3.4 ist der Fehlertext maskiert (`Ops\Redactor::foreignText()`, höchstens 500 Zeichen): Zugangsdaten, Token, E-Mail- und IP-Adressen aus der Antwort des SMTP-Servers oder von Azure stehen als `[entfernt]`, Steuerzeichen werden zu Leerzeichen. Empfänger, Host und Port stehen weiter in eigenen Spalten bzw. in den Metadaten. Dieselbe Maske gilt für den Fehlertext der Mail-Warteschlange.
 
 ### Mail-Queue
 

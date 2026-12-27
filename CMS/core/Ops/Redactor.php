@@ -26,6 +26,9 @@ final class Redactor
 
     private const MAX_DEPTH = 8;
 
+    /** {@see foreignText()}: längere Fremdtexte werden vor dem Maskieren auf diese Bytezahl gekürzt. */
+    public const FOREIGN_TEXT_INPUT_LIMIT = 16384;
+
     /** Schlüsselteile (snake_case) mit Personenbezug oder Verbindungsangaben. */
     private const PERSONAL_PARTS = ['email', 'ip', 'iban', 'phone', 'recipient', 'dsn'];
 
@@ -62,6 +65,34 @@ final class Redactor
             || str_contains($normalized, 'remote_addr');
     }
 
+    /**
+     * Audit 4.2.0 (AP-20.5, INFO-3), seit 4.3.4: die eine Maske für Fremdtexte, bevor sie gespeichert werden.
+     *
+     * Fremdtexte sind Fehlermeldungen der Gegenstelle (SMTP-Server, Azure/Entra, Stripe, Mollie, Webhook-Empfänger).
+     * Sie landen im Mail-Protokoll, an Zahlungsereignissen, im Webhook-Protokoll und im Audit-Log und können
+     * zurückgespiegelte Zugangsdaten, Token, E-Mail- oder IP-Adressen enthalten.
+     *
+     * Ablauf: Eingabe vorab auf {@see FOREIGN_TEXT_INPUT_LIMIT} Byte begrenzen (Regex-Kosten), ungültiges UTF-8
+     * ersetzen, Steuerzeichen (C0, DEL, C1, Bidi-Steuerzeichen) zu Leerzeichen, Leerraum zusammenfassen, dann
+     * {@see redactText()} (Zugangsdaten, JWT, PEM, E-Mail, IP → `[entfernt]`) und erst danach auf `$maxLength` Zeichen
+     * kürzen, damit ein angeschnittenes Geheimnis nicht unmaskiert stehen bleibt. Idempotent.
+     */
+    public static function foreignText(string $value, int $maxLength = 500): string
+    {
+        $maxLength = max(1, $maxLength);
+        if (strlen($value) > self::FOREIGN_TEXT_INPUT_LIMIT) {
+            $value = substr($value, 0, self::FOREIGN_TEXT_INPUT_LIMIT);
+        }
+        $value = mb_scrub($value, 'UTF-8');
+        $value = preg_replace('/[\x{00}-\x{1F}\x{7F}-\x{9F}\x{200E}\x{200F}\x{202A}-\x{202E}\x{2066}-\x{2069}]+/u', ' ', $value) ?? '';
+        $value = trim(preg_replace('/\s+/u', ' ', $value) ?? '');
+        if ($value === '') {
+            return '';
+        }
+
+        return rtrim(mb_substr(self::redactText($value), 0, $maxLength, 'UTF-8'));
+    }
+
     public static function redactText(string $value): string
     {
         $r = self::REMOVED;
@@ -82,6 +113,12 @@ final class Redactor
         return preg_replace_callback('/(?<![\w.:])[0-9A-Fa-f.:]{2,45}(?![\w:])/', static function (array $match) use ($r): string {
             $candidate = rtrim($match[0], '.');
             if (filter_var($candidate, FILTER_VALIDATE_IP) === false) {
+                // 4.3.4 (AP-20.5): IPv4 mit Port (`203.0.113.7:443`, etwa aus Verbindungsfehlern); der Port bleibt lesbar.
+                if (preg_match('/^(\d{1,3}(?:\.\d{1,3}){3})(:\d{1,5})$/', $candidate, $parts) === 1
+                    && filter_var($parts[1], FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false) {
+                    return $r . $parts[2] . substr($match[0], strlen($candidate));
+                }
+
                 return $match[0];
             }
 

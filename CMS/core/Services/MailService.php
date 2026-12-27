@@ -18,6 +18,7 @@ declare(strict_types=1);
 namespace CMS\Services;
 
 use CMS\Logger;
+use CMS\Ops\Redactor;
 use Symfony\Component\Mailer\SentMessage;
 use Symfony\Component\Mailer\Transport\Smtp\Auth\XOAuth2Authenticator;
 use Symfony\Component\Mailer\Transport\Smtp\EsmtpTransport;
@@ -1240,9 +1241,14 @@ class MailService
         return in_array(strtolower($headerName), self::BLOCKED_HEADER_NAMES, true);
     }
 
+    /**
+     * Audit 4.2.0 (AP-20.5, INFO-3), seit 4.3.4: Fehlertext des Transports (SMTP-Antwort, Azure, Graph) für Mail-Protokoll
+     * und Log. Zugangsdaten, Token, E-Mail- und IP-Adressen werden zu `[entfernt]`; Empfänger, Host und Port stehen in
+     * eigenen Spalten bzw. in `meta`.
+     */
     private function sanitizeErrorMessage(string $error): string
     {
-        return mb_substr($this->sanitizeHeaderValue($error), 0, self::MAX_ERROR_LENGTH);
+        return Redactor::foreignText($error, self::MAX_ERROR_LENGTH);
     }
 
     /**
