@@ -651,6 +651,9 @@ T::run('Tabelle von vor 4.3.0: Spalten werden ergänzt', static function () use 
     T::check(true, 'zweiter Aufruf ohne Fehler');
 });
 
+// Audit 4.3.6 (AP-436-16): Bereinigung, Dateierkennung, Schemastand, Schritt-Import unter der Sperre.
+require __DIR__ . '/audit436.php';
+
 T::run('Abnahme: ' . ((int) (getenv('CMS_TEST_IMPORT_ITEMS') ?: 5600)) . ' Einträge in Schritten, zweiter Lauf überspringt alles', static function () use ($dbReady): void {
     if (!$dbReady) {
         return;

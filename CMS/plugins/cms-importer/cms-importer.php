@@ -76,8 +76,9 @@ final class CMS_Importer
 
     public function init(): void
     {
-        // Tabellen ggf. anlegen
-        CMS_Importer_DB::create_tables();
+        // Audit 4.3.6 AIHUB-03: Tabellen nur bei geändertem Schemastand anlegen bzw. ergänzen (gespeicherte Option im
+        // Options-Cache). Bis 3.2.2 liefen hier in jeder Anfrage drei CREATE TABLE und drei SHOW COLUMNS.
+        CMS_Importer_DB::ensure_schema();
     }
 
     public function on_activation(string $plugin): void

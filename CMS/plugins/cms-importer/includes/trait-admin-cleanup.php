@@ -20,7 +20,7 @@ define('CMS_IMPORTER_ADMIN_CLEANUP_TRAIT_LOADED', true);
 trait CMS_Importer_Admin_Cleanup_Trait
 {
     /**
-     * @return array{posts:int,pages:int,tables:int,seo_total:int,seo_settings:int,seo_meta:int,logs:int,mappings:int,meta:int,reports:int}
+     * @return array{posts:int,pages:int,tables:int,tables_imported:int,seo_total:int,seo_settings:int,seo_meta:int,logs:int,mappings:int,meta:int,reports:int}
      */
     private function get_cleanup_stats(): array
     {
@@ -29,6 +29,7 @@ trait CMS_Importer_Admin_Cleanup_Trait
                 'posts' => 0,
                 'pages' => 0,
                 'tables' => 0,
+                'tables_imported' => 0,
                 'seo_total' => 0,
                 'seo_settings' => 0,
                 'seo_meta' => 0,
@@ -49,6 +50,7 @@ trait CMS_Importer_Admin_Cleanup_Trait
             'posts' => $this->count_table_rows($db, $p . 'posts'),
             'pages' => $this->count_table_rows($db, $p . 'pages'),
             'tables' => $this->count_table_rows($db, $p . 'site_tables'),
+            'tables_imported' => count($this->get_imported_site_table_ids($db, $p)),
             'seo_total' => $seoSettings + $seoMeta,
             'seo_settings' => $seoSettings,
             'seo_meta' => $seoMeta,
@@ -91,43 +93,36 @@ trait CMS_Importer_Admin_Cleanup_Trait
         }
 
         try {
-            if ($this->has_table($db, $p . 'post_tag_rel')) {
-                $removedTagRelations = (int) ($db->execute("DELETE FROM {$p}post_tag_rel")?->rowCount() ?? 0);
-            }
-
-            if ($this->has_table($db, $p . 'posts')) {
-                $db->execute("DELETE FROM {$p}posts");
-            }
-
-            if ($this->has_table($db, $p . 'pages')) {
-                $db->execute("DELETE FROM {$p}pages");
-            }
-
-            if ($this->has_table($db, $p . 'post_tags')) {
-                $db->execute("UPDATE {$p}post_tags SET post_count = 0");
-            }
-
-            if ($this->has_table($db, $p . 'seo_meta')) {
-                $removedSeo += (int) ($db->execute("DELETE FROM {$p}seo_meta WHERE content_type IN ('post', 'page')")?->rowCount() ?? 0);
-            }
-
-            if ($this->has_table($db, $p . 'import_items')) {
-                $removedMappings = (int) ($db->execute("DELETE FROM {$p}import_items WHERE target_type IN ('post', 'page')")?->rowCount() ?? 0);
-            }
-
-            // Release-Prüfung 4.1.0 (FUN-410-33): Das Zurücksetzen löscht ohne die Lösch-Hooks einzelner Inhalte. Damit
-            // keine verwaisten Verweise bleiben (Verwendungsnachweis, Block-Vorlagen, Freigabeverlauf, Vorschau-Links,
-            // Kategorien, Revisionen, Kommentare), werden die abhängigen Zeilen hier mitgelöscht.
-            foreach (['media_usage', 'reusable_block_usage', 'content_workflow_events', 'content_preview_links'] as $dependent) {
-                if ($this->has_table($db, $p . $dependent)) {
-                    $db->execute("DELETE FROM {$p}{$dependent} WHERE content_type IN ('post', 'page')");
+            // Audit 4.3.6 AIHUB-06: alle Löschanweisungen in einer Transaktion.
+            $this->run_cleanup_transaction($db, function () use ($db, $p, &$removedTagRelations, &$removedSeo, &$removedMappings): void {
+                if ($this->has_table($db, $p . 'post_tag_rel')) {
+                    $removedTagRelations = (int) ($db->execute("DELETE FROM {$p}post_tag_rel")?->rowCount() ?? 0);
                 }
-            }
-            foreach (['post_category_rel', 'post_revisions', 'page_revisions', 'comments'] as $dependent) {
-                if ($this->has_table($db, $p . $dependent)) {
-                    $db->execute("DELETE FROM {$p}{$dependent}");
+
+                if ($this->has_table($db, $p . 'posts')) {
+                    $db->execute("DELETE FROM {$p}posts");
                 }
-            }
+
+                if ($this->has_table($db, $p . 'pages')) {
+                    $db->execute("DELETE FROM {$p}pages");
+                }
+
+                if ($this->has_table($db, $p . 'post_tags')) {
+                    $db->execute("UPDATE {$p}post_tags SET post_count = 0");
+                }
+
+                if ($this->has_table($db, $p . 'seo_meta')) {
+                    $removedSeo += (int) ($db->execute("DELETE FROM {$p}seo_meta WHERE content_type IN ('post', 'page')")?->rowCount() ?? 0);
+                }
+
+                if ($this->has_table($db, $p . 'import_items')) {
+                    $removedMappings = (int) ($db->execute("DELETE FROM {$p}import_items WHERE target_type IN ('post', 'page')")?->rowCount() ?? 0);
+                }
+
+                // Release-Prüfung 4.1.0 (FUN-410-33): abhängige Zeilen ohne Lösch-Hooks mitlöschen (Verwendungsnachweis,
+                // Block-Vorlagen, Freigabeverlauf, Vorschau-Links, Kategorien, Revisionen, Kommentare).
+                $this->cleanup_content_dependents($db, $p, ['post', 'page']);
+            });
         } catch (\Throwable $e) {
             return ['Bereinigung von Beiträgen/Seiten fehlgeschlagen: ' . $e->getMessage(), 'error', null];
         }
@@ -226,6 +221,7 @@ trait CMS_Importer_Admin_Cleanup_Trait
                 'tag_relations' => 0,
                 'seo_meta' => 0,
                 'mappings' => 0,
+                'dependents' => 0,
                 'remaining_posts' => 0,
             ]];
         }
@@ -235,33 +231,41 @@ trait CMS_Importer_Admin_Cleanup_Trait
         $deletedSeoMeta = 0;
         $deletedMappings = 0;
 
+        $deletedDependents = 0;
+
         try {
-            if ($this->has_table($db, $p . 'comments') && $this->has_table($db, $p . 'posts')) {
-                $deletedComments = (int) ($db->execute(
-                    "DELETE c FROM {$p}comments c INNER JOIN {$p}posts p ON c.post_id = p.id"
-                )?->rowCount() ?? 0);
-            }
+            // Audit 4.3.6 AIHUB-06: alle Löschanweisungen in einer Transaktion.
+            $this->run_cleanup_transaction($db, function () use ($db, $p, &$deletedComments, &$deletedTagRelations, &$deletedSeoMeta, &$deletedMappings, &$deletedDependents): void {
+                if ($this->has_table($db, $p . 'comments') && $this->has_table($db, $p . 'posts')) {
+                    $deletedComments = (int) ($db->execute(
+                        "DELETE c FROM {$p}comments c INNER JOIN {$p}posts p ON c.post_id = p.id"
+                    )?->rowCount() ?? 0);
+                }
 
-            if ($this->has_table($db, $p . 'post_tag_rel')) {
-                $deletedTagRelations = (int) ($db->execute("DELETE FROM {$p}post_tag_rel")?->rowCount() ?? 0);
-            }
+                if ($this->has_table($db, $p . 'post_tag_rel')) {
+                    $deletedTagRelations = (int) ($db->execute("DELETE FROM {$p}post_tag_rel")?->rowCount() ?? 0);
+                }
 
-            if ($this->has_table($db, $p . 'posts')) {
-                $db->execute("DELETE FROM {$p}posts");
-            }
+                if ($this->has_table($db, $p . 'posts')) {
+                    $db->execute("DELETE FROM {$p}posts");
+                }
 
-            if ($this->has_table($db, $p . 'post_tags')) {
-                $db->execute("UPDATE {$p}post_tags SET post_count = 0");
-            }
+                if ($this->has_table($db, $p . 'post_tags')) {
+                    $db->execute("UPDATE {$p}post_tags SET post_count = 0");
+                }
 
-            if ($this->has_table($db, $p . 'seo_meta')) {
-                $deletedSeoMeta = (int) ($db->execute("DELETE FROM {$p}seo_meta WHERE content_type = ?", ['post'])?->rowCount() ?? 0);
-            }
+                if ($this->has_table($db, $p . 'seo_meta')) {
+                    $deletedSeoMeta = (int) ($db->execute("DELETE FROM {$p}seo_meta WHERE content_type = ?", ['post'])?->rowCount() ?? 0);
+                }
 
-            if ($this->has_table($db, $p . 'import_items')) {
-                $deletedMappings += (int) ($db->execute("DELETE FROM {$p}import_items WHERE target_type = ?", ['post'])?->rowCount() ?? 0);
-                $deletedMappings += (int) ($db->execute("DELETE FROM {$p}import_items WHERE target_type = ?", ['comment'])?->rowCount() ?? 0);
-            }
+                if ($this->has_table($db, $p . 'import_items')) {
+                    $deletedMappings += (int) ($db->execute("DELETE FROM {$p}import_items WHERE target_type = ?", ['post'])?->rowCount() ?? 0);
+                    $deletedMappings += (int) ($db->execute("DELETE FROM {$p}import_items WHERE target_type = ?", ['comment'])?->rowCount() ?? 0);
+                }
+
+                // Audit 4.3.6 AIHUB-05: dieselben abhängigen Zeilen wie „Alle Inhalte löschen“, beschränkt auf Beiträge.
+                $deletedDependents = array_sum($this->cleanup_content_dependents($db, $p, ['post']));
+            });
         } catch (\Throwable $e) {
             return ['Bereinigung der Beiträge fehlgeschlagen: ' . $e->getMessage(), 'error', null];
         }
@@ -282,6 +286,9 @@ trait CMS_Importer_Admin_Cleanup_Trait
         }
         if ($deletedMappings > 0) {
             $extras[] = $deletedMappings . ' Import-Mappings';
+        }
+        if ($deletedDependents > 0) {
+            $extras[] = $deletedDependents . ' abhängige Einträge (Revisionen, Verwendungen, Freigabeverlauf)';
         }
         if ($extras !== []) {
             $message .= ' Zusätzlich bereinigt: ' . implode(', ', $extras) . '.';
@@ -307,6 +314,7 @@ trait CMS_Importer_Admin_Cleanup_Trait
             'tag_relations' => $deletedTagRelations,
             'seo_meta' => $deletedSeoMeta,
             'mappings' => $deletedMappings,
+            'dependents' => $deletedDependents,
             'remaining_posts' => $remainingPosts,
         ]];
     }
@@ -330,6 +338,7 @@ trait CMS_Importer_Admin_Cleanup_Trait
                 'deleted_pages' => 0,
                 'seo_meta' => 0,
                 'mappings' => 0,
+                'dependents' => 0,
                 'remaining_pages' => 0,
             ]];
         }
@@ -337,18 +346,26 @@ trait CMS_Importer_Admin_Cleanup_Trait
         $deletedSeoMeta = 0;
         $deletedMappings = 0;
 
+        $deletedDependents = 0;
+
         try {
-            if ($this->has_table($db, $p . 'pages')) {
-                $db->execute("DELETE FROM {$p}pages");
-            }
+            // Audit 4.3.6 AIHUB-06: alle Löschanweisungen in einer Transaktion.
+            $this->run_cleanup_transaction($db, function () use ($db, $p, &$deletedSeoMeta, &$deletedMappings, &$deletedDependents): void {
+                if ($this->has_table($db, $p . 'pages')) {
+                    $db->execute("DELETE FROM {$p}pages");
+                }
 
-            if ($this->has_table($db, $p . 'seo_meta')) {
-                $deletedSeoMeta = (int) ($db->execute("DELETE FROM {$p}seo_meta WHERE content_type = ?", ['page'])?->rowCount() ?? 0);
-            }
+                if ($this->has_table($db, $p . 'seo_meta')) {
+                    $deletedSeoMeta = (int) ($db->execute("DELETE FROM {$p}seo_meta WHERE content_type = ?", ['page'])?->rowCount() ?? 0);
+                }
 
-            if ($this->has_table($db, $p . 'import_items')) {
-                $deletedMappings = (int) ($db->execute("DELETE FROM {$p}import_items WHERE target_type = ?", ['page'])?->rowCount() ?? 0);
-            }
+                if ($this->has_table($db, $p . 'import_items')) {
+                    $deletedMappings = (int) ($db->execute("DELETE FROM {$p}import_items WHERE target_type = ?", ['page'])?->rowCount() ?? 0);
+                }
+
+                // Audit 4.3.6 AIHUB-05: dieselben abhängigen Zeilen wie „Alle Inhalte löschen“, beschränkt auf Seiten.
+                $deletedDependents = array_sum($this->cleanup_content_dependents($db, $p, ['page']));
+            });
         } catch (\Throwable $e) {
             return ['Bereinigung der Seiten fehlgeschlagen: ' . $e->getMessage(), 'error', null];
         }
@@ -363,6 +380,9 @@ trait CMS_Importer_Admin_Cleanup_Trait
         }
         if ($deletedMappings > 0) {
             $extras[] = $deletedMappings . ' Import-Mappings';
+        }
+        if ($deletedDependents > 0) {
+            $extras[] = $deletedDependents . ' abhängige Einträge (Revisionen, Verwendungen, Freigabeverlauf)';
         }
         if ($extras !== []) {
             $message .= ' Zusätzlich bereinigt: ' . implode(', ', $extras) . '.';
@@ -386,11 +406,17 @@ trait CMS_Importer_Admin_Cleanup_Trait
             'deleted_pages' => $deletedPages,
             'seo_meta' => $deletedSeoMeta,
             'mappings' => $deletedMappings,
+            'dependents' => $deletedDependents,
             'remaining_pages' => $remainingPages,
         ]];
     }
 
     /**
+     * „Nur Tabellen löschen“: entfernt nur Tabellen, die der Importer angelegt hat (Audit 4.3.6 AIHUB-01). Hub-Sites
+     * (content_mode = hub) sowie im CMS angelegte oder kopierte Tabellen bleiben stehen, und der ID-Zähler von site_tables
+     * wird nicht zurückgesetzt: Shortcodes [site-table id=N] und [hub-site id=N] in Beiträgen zeigen danach nie auf eine
+     * neue Tabelle mit derselben ID. Bis 3.2.2 löschte die Aktion jede Zeile von site_tables und setzte den Zähler auf 1.
+     *
      * @return array{0:string,1:string,2:array<string,int>|null}
      */
     private function cleanup_tables_entries(bool $resetSequences = false): array
@@ -402,41 +428,50 @@ trait CMS_Importer_Admin_Cleanup_Trait
         $db = CMS\Database::instance();
         $p = $db->getPrefix();
 
-        $plannedTables = $this->count_table_rows($db, $p . 'site_tables');
+        $totalBefore = $this->count_table_rows($db, $p . 'site_tables');
+        $importedIds = $this->get_imported_site_table_ids($db, $p);
+        $plannedTables = count($importedIds);
         if ($plannedTables === 0) {
-            return ['Es sind aktuell keine Tabellen vorhanden. Es wurden keine Tabellen bereinigt.', 'warning', [
+            return ['Es sind aktuell keine importierten Tabellen vorhanden. Hub-Sites und im CMS angelegte Tabellen bleiben unberührt; es wurde nichts gelöscht.', 'warning', [
                 'planned_tables' => 0,
                 'deleted_tables' => 0,
                 'mappings' => 0,
                 'remaining_tables' => 0,
+                'kept_tables' => $totalBefore,
             ]];
         }
 
+        $deletedTables = 0;
         $deletedMappings = 0;
 
         try {
-            if ($this->has_table($db, $p . 'site_tables')) {
-                $db->execute("DELETE FROM {$p}site_tables");
-                $this->reset_auto_increment($db, $p . 'site_tables');
-            }
-
-            if ($this->has_table($db, $p . 'import_items')) {
-                $deletedMappings = (int) ($db->execute("DELETE FROM {$p}import_items WHERE target_type = ?", ['site_table'])?->rowCount() ?? 0);
-            }
+            // Audit 4.3.6 AIHUB-06: Tabellen und ihre Zuordnungen in einer Transaktion.
+            $this->run_cleanup_transaction($db, function () use ($db, $p, $importedIds, &$deletedTables, &$deletedMappings): void {
+                foreach (array_chunk($importedIds, 500) as $chunk) {
+                    $deletedTables += $this->delete_rows_by_ids($db, $p . 'site_tables', 'id', $chunk);
+                    if ($this->has_table($db, $p . 'import_items')) {
+                        $deletedMappings += $this->delete_rows_by_target_ids($db, $p . 'import_items', 'site_table', $chunk);
+                    }
+                }
+            });
         } catch (\Throwable $e) {
             return ['Bereinigung der Tabellen fehlgeschlagen: ' . $e->getMessage(), 'error', null];
         }
 
-        $remainingTables = $this->count_table_rows($db, $p . 'site_tables');
-        $deletedTables = max(0, $plannedTables - $remainingTables);
-        $message = sprintf('Tabellen-Bereinigung abgeschlossen: %d/%d Tabellen entfernt.', $deletedTables, $plannedTables);
+        $remainingTables = count($this->filter_existing_ids($db, $p . 'site_tables', $importedIds));
+        $keptTables = $this->count_table_rows($db, $p . 'site_tables') - $remainingTables;
+        $message = sprintf('Tabellen-Bereinigung abgeschlossen: %d/%d importierte Tabellen entfernt.', $deletedTables, $plannedTables);
         if ($deletedMappings > 0) {
             $message .= ' Zusätzlich bereinigt: ' . $deletedMappings . ' Import-Mappings.';
         }
+        if ($keptTables > 0) {
+            $message .= ' Erhalten bleiben ' . $keptTables . ' weitere Tabellen (Hub-Sites sowie im CMS angelegte oder kopierte Tabellen).';
+        }
         if ($remainingTables > 0) {
-            $message .= ' Achtung: Es sind weiterhin ' . $remainingTables . ' Tabellen vorhanden.';
+            $message .= ' Achtung: Es sind weiterhin ' . $remainingTables . ' importierte Tabellen vorhanden.';
         }
 
+        // Der ID-Zähler von site_tables bleibt auch mit „Zähler zurücksetzen“ stehen (Verweise in Beiträgen).
         if ($resetSequences) {
             $sequenceNotice = $this->buildSequenceResetNotice($db, [
                 $p . 'import_items' => 'Import-Mappings',
@@ -451,7 +486,53 @@ trait CMS_Importer_Admin_Cleanup_Trait
             'deleted_tables' => $deletedTables,
             'mappings' => $deletedMappings,
             'remaining_tables' => $remainingTables,
+            'kept_tables' => max(0, $keptTables),
         ]];
+    }
+
+    /**
+     * IDs der Tabellen, die der Importer angelegt hat, ohne Hub-Sites (Audit 4.3.6 AIHUB-01). Erkannt über die
+     * Zuordnung in import_items (target_type site_table, target_created = 1) oder die Herkunftsmarke `import_source` in
+     * settings_json (seit 3.2.3), deren `table_slug` zum Slug der Zeile passen muss; eine im CMS kopierte Tabelle hat
+     * einen anderen Slug und gilt nicht als importiert. Tabellen aus Importen vor 3.2.3, deren Verlauf gelöscht wurde,
+     * erkennt die Bereinigung nicht mehr; sie bleiben stehen.
+     *
+     * @return list<int>
+     */
+    private function get_imported_site_table_ids(\CMS\Database $db, string $p): array
+    {
+        if (!$this->has_table($db, $p . 'site_tables')) {
+            return [];
+        }
+
+        $mapped = [];
+        if ($this->has_table($db, $p . 'import_items')) {
+            $createdFilter = $this->has_column($db, $p . 'import_items', 'target_created') ? ' AND target_created = 1' : '';
+            foreach ($db->get_col("SELECT DISTINCT target_id FROM {$p}import_items WHERE target_type = 'site_table' AND target_id IS NOT NULL{$createdFilter}") ?: [] as $id) {
+                $mapped[(int) $id] = true;
+            }
+        }
+
+        $hasSlug = $this->has_column($db, $p . 'site_tables', 'table_slug');
+        $ids = [];
+        $rows = $db->get_results('SELECT id, ' . ($hasSlug ? 'table_slug' : "'' AS table_slug") . ", settings_json FROM {$p}site_tables") ?: [];
+        foreach ($rows as $row) {
+            $id = (int) ($row->id ?? 0);
+            $settings = json_decode((string) ($row->settings_json ?? ''), true);
+            $settings = is_array($settings) ? $settings : [];
+            if ($id <= 0 || (string) ($settings['content_mode'] ?? 'table') === 'hub') {
+                continue;
+            }
+            $marker = is_array($settings['import_source'] ?? null) ? $settings['import_source'] : [];
+            $markedHere = ($marker['plugin'] ?? '') === 'cms-importer'
+                && (string) ($marker['table_slug'] ?? '') !== ''
+                && (string) ($marker['table_slug'] ?? '') === (string) ($row->table_slug ?? '');
+            if (isset($mapped[$id]) || $markedHere) {
+                $ids[] = $id;
+            }
+        }
+
+        return $ids;
     }
 
     /**
@@ -486,17 +567,20 @@ trait CMS_Importer_Admin_Cleanup_Trait
         $deletedMappings = 0;
 
         try {
-            if ($this->has_table($db, $p . 'settings')) {
-                $deletedSettings = (int) ($db->execute("DELETE FROM {$p}settings WHERE option_name LIKE ? ESCAPE '\\\\'", ['seo\\_%'])?->rowCount() ?? 0);
-            }
+            // Audit 4.3.6 AIHUB-06: alle Löschanweisungen in einer Transaktion.
+            $this->run_cleanup_transaction($db, function () use ($db, $p, &$deletedSettings, &$deletedSeoMeta, &$deletedMappings): void {
+                if ($this->has_table($db, $p . 'settings')) {
+                    $deletedSettings = (int) ($db->execute("DELETE FROM {$p}settings WHERE option_name LIKE ? ESCAPE '\\\\'", ['seo\\_%'])?->rowCount() ?? 0);
+                }
 
-            if ($this->has_table($db, $p . 'seo_meta')) {
-                $deletedSeoMeta = (int) ($db->execute("DELETE FROM {$p}seo_meta")?->rowCount() ?? 0);
-            }
+                if ($this->has_table($db, $p . 'seo_meta')) {
+                    $deletedSeoMeta = (int) ($db->execute("DELETE FROM {$p}seo_meta")?->rowCount() ?? 0);
+                }
 
-            if ($this->has_table($db, $p . 'import_items')) {
-                $deletedMappings = (int) ($db->execute("DELETE FROM {$p}import_items WHERE target_type = ?", ['setting_bundle'])?->rowCount() ?? 0);
-            }
+                if ($this->has_table($db, $p . 'import_items')) {
+                    $deletedMappings = (int) ($db->execute("DELETE FROM {$p}import_items WHERE target_type = ?", ['setting_bundle'])?->rowCount() ?? 0);
+                }
+            });
         } catch (\Throwable $e) {
             return ['Bereinigung der SEO-Daten fehlgeschlagen: ' . $e->getMessage(), 'error', null];
         }
@@ -554,18 +638,27 @@ trait CMS_Importer_Admin_Cleanup_Trait
         $removedReports = 0;
 
         try {
-            $removedReports = $this->cleanup_report_files($db, $p);
+            // Berichtspfade vor dem Löschen der Protokolle lesen, Dateien erst nach dem Commit entfernen.
+            $reportPaths = $this->collect_report_paths($db, $p);
 
-            if ($this->has_table($db, $p . 'import_meta')) {
-                $db->execute("DELETE FROM {$p}import_meta");
-            }
+            // Audit 4.3.6 AIHUB-06: alle Löschanweisungen in einer Transaktion.
+            $this->run_cleanup_transaction($db, function () use ($db, $p): void {
+                if ($this->has_table($db, $p . 'import_meta')) {
+                    $db->execute("DELETE FROM {$p}import_meta");
+                }
 
-            if ($this->has_table($db, $p . 'import_items')) {
-                $db->execute("DELETE FROM {$p}import_items");
-            }
+                if ($this->has_table($db, $p . 'import_items')) {
+                    $db->execute("DELETE FROM {$p}import_items");
+                }
 
-            if ($this->has_table($db, $p . 'import_log')) {
-                $db->execute("DELETE FROM {$p}import_log");
+                if ($this->has_table($db, $p . 'import_log')) {
+                    $db->execute("DELETE FROM {$p}import_log");
+                }
+            });
+
+            $removedReports = $this->delete_report_files($reportPaths);
+            if (method_exists($this, 'clear_step_cache')) {
+                $this->clear_step_cache();
             }
         } catch (\Throwable $e) {
             return ['Bereinigung des Import-Verlaufs fehlgeschlagen: ' . $e->getMessage(), 'error', null];
@@ -603,13 +696,85 @@ trait CMS_Importer_Admin_Cleanup_Trait
     private function has_table(\CMS\Database $db, string $tableName): bool
     {
         try {
-            return (int) ($db->get_var(
-                'SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?',
-                [defined('DB_NAME') ? DB_NAME : '', $tableName]
-            ) ?? 0) > 0;
+            // Aktuelle Datenbank (DATABASE()) statt der Konstante DB_NAME; Treffer merkt Database je Anfrage.
+            return $db->tableExists($tableName);
         } catch (\Throwable) {
             return false;
         }
+    }
+
+    /**
+     * Löschanweisungen einer Bereinigung in einer Transaktion (Audit 4.3.6 AIHUB-06): Scheitert eine, bleibt der Bereich
+     * vollständig erhalten statt halb gelöscht. DDL (Zähler zurücksetzen) läuft erst danach.
+     */
+    private function run_cleanup_transaction(\CMS\Database $db, \Closure $work): mixed
+    {
+        $db->get_var('SELECT 1');
+        $pdo = $db->getPdo();
+        $owns = !$pdo->inTransaction() && $pdo->beginTransaction();
+        try {
+            $result = $work();
+            if ($owns) {
+                $pdo->commit();
+            }
+
+            return $result;
+        } catch (\Throwable $e) {
+            if ($owns) {
+                try {
+                    if ($pdo->inTransaction()) {
+                        $pdo->rollBack();
+                    }
+                } catch (\Throwable) {
+                }
+            }
+            throw $e;
+        }
+    }
+
+    /**
+     * Abhängige Zeilen gelöschter Beiträge bzw. Seiten ohne Fremdschlüssel (Release-Prüfung 4.1.0 FUN-410-33; seit
+     * Audit 4.3.6 AIHUB-05 gemeinsam für „Alle Inhalte“, „Nur Beiträge“ und „Nur Seiten“). Die Bereinigungen löschen ohne
+     * die Lösch-Hooks einzelner Inhalte; ohne diesen Schritt blieben Verwendungsnachweise, Block-Verwendungen,
+     * Freigabeverlauf, Vorschau-Links, Übersetzungsstand, Download-Verwendungen und Revisionen verwaist stehen.
+     *
+     * @param list<string> $contentTypes 'post' und/oder 'page'; die Bereinigung hat alle Inhalte dieser Typen gelöscht
+     * @return array<string, int> gelöschte Zeilen je Tabelle
+     */
+    private function cleanup_content_dependents(\CMS\Database $db, string $p, array $contentTypes): array
+    {
+        $contentTypes = array_values(array_intersect(['post', 'page'], $contentTypes));
+        if ($contentTypes === []) {
+            return [];
+        }
+
+        $removed = [];
+        $placeholders = implode(', ', array_fill(0, count($contentTypes), '?'));
+        // Tabellen mit content_type/content_id, deren Zeilen zu Beiträgen bzw. Seiten gehören (ohne Fremdschlüssel).
+        foreach (['media_usage', 'reusable_block_usage', 'content_workflow_events', 'content_preview_links', 'translation_sync', 'downloads_usage'] as $dependent) {
+            if ($this->has_table($db, $p . $dependent)) {
+                $removed[$dependent] = (int) ($db->execute(
+                    "DELETE FROM {$p}{$dependent} WHERE content_type IN ({$placeholders})",
+                    $contentTypes
+                )?->rowCount() ?? 0);
+            }
+        }
+
+        $whole = [];
+        if (in_array('post', $contentTypes, true)) {
+            // Kategorien und Schlagwörter entfernt zwar der Fremdschlüssel; ohne ihn (ältere Installationen) bliebe sonst etwas stehen.
+            $whole = array_merge($whole, ['post_category_rel', 'post_tag_rel', 'post_revisions', 'comments']);
+        }
+        if (in_array('page', $contentTypes, true)) {
+            $whole[] = 'page_revisions';
+        }
+        foreach ($whole as $dependent) {
+            if ($this->has_table($db, $p . $dependent)) {
+                $removed[$dependent] = (int) ($db->execute("DELETE FROM {$p}{$dependent}")?->rowCount() ?? 0);
+            }
+        }
+
+        return $removed;
     }
 
     private function count_table_rows(\CMS\Database $db, string $tableName): int
@@ -1132,8 +1297,7 @@ trait CMS_Importer_Admin_Cleanup_Trait
         }
 
         try {
-            $stmt = $db->query("SHOW COLUMNS FROM {$tableName} LIKE '{$columnName}'");
-            return $stmt instanceof \PDOStatement && (bool) $stmt->fetch();
+            return $db->columnExists($tableName, $columnName);
         } catch (\Throwable) {
             return false;
         }
@@ -1233,7 +1397,25 @@ trait CMS_Importer_Admin_Cleanup_Trait
 
     private function cleanup_report_files(\CMS\Database $db, string $p): int
     {
+        return $this->delete_report_files($this->collect_report_paths($db, $p));
+    }
+
+    /** @param array<string, string> $paths */
+    private function delete_report_files(array $paths): int
+    {
         $deleted = 0;
+        foreach ($paths as $path) {
+            if (is_file($path) && @unlink($path)) {
+                $deleted++;
+            }
+        }
+
+        return $deleted;
+    }
+
+    /** @return array<string, string> Berichtsdateien aus import_log und dem Berichtsordner */
+    private function collect_report_paths(\CMS\Database $db, string $p): array
+    {
         $paths = [];
 
         if ($this->has_table($db, $p . 'import_log')) {
@@ -1261,12 +1443,6 @@ trait CMS_Importer_Admin_Cleanup_Trait
             }
         }
 
-        foreach ($paths as $path) {
-            if (is_file($path) && @unlink($path)) {
-                $deleted++;
-            }
-        }
-
-        return $deleted;
+        return $paths;
     }
 }

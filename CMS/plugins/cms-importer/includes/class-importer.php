@@ -44,8 +44,50 @@ require_once __DIR__ . '/trait-importer-content.php';
 class CMS_Importer_DB
 {
     /**
-     * Erstellt die benötigten Tabellen, falls noch nicht vorhanden.
-     * Legt außerdem das Upload-Verzeichnis uploads/import/ an.
+     * Schemastand der Plugin-Tabellen (Audit 4.3.6 AIHUB-03). Bei jeder Änderung an create_tables() oder den ensure_*-Schritten
+     * erhöhen: ensure_schema() führt die DDL dann einmal aus und speichert den Stand in der Option SCHEMA_OPTION.
+     */
+    public const SCHEMA_VERSION = 1;
+
+    /** Option (Tabelle `settings`, autoload) mit dem zuletzt angelegten Schemastand. */
+    public const SCHEMA_OPTION = 'cms_importer_db_version';
+
+    /**
+     * Legt Tabellen und Spalten nur an, wenn der gespeicherte Schemastand nicht SCHEMA_VERSION ist (Audit 4.3.6 AIHUB-03).
+     * Läuft bei cms_init in jeder Anfrage: Der Stand kommt aus dem Options-Cache (autoload), im Normalfall also ohne eigene
+     * Abfrage und ohne CREATE TABLE oder SHOW COLUMNS. Ein Plugin-Update mit höherem SCHEMA_VERSION migriert beim nächsten Aufruf.
+     */
+    public static function ensure_schema(): void
+    {
+        if (!class_exists('CMS\Database')) {
+            return;
+        }
+        if (self::stored_schema_version() === (string) self::SCHEMA_VERSION) {
+            return;
+        }
+
+        self::create_tables();
+    }
+
+    /** Gespeicherter Schemastand oder null (noch nie angelegt, vor 3.2.3). */
+    public static function stored_schema_version(): ?string
+    {
+        try {
+            if (class_exists('CMS\Services\OptionStore')) {
+                return \CMS\Services\OptionStore::getInstance()->get(self::SCHEMA_OPTION);
+            }
+            $db = CMS\Database::instance();
+            $value = $db->get_var('SELECT option_value FROM ' . $db->getPrefix() . 'settings WHERE option_name = ? LIMIT 1', [self::SCHEMA_OPTION]);
+
+            return $value !== null && $value !== false ? (string) $value : null;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * Erstellt die benötigten Tabellen, falls noch nicht vorhanden, ergänzt fehlende Spalten und speichert danach den
+     * Schemastand (SCHEMA_OPTION). Aufruf bei Aktivierung und über ensure_schema(); legt außerdem uploads/import/ an.
      */
     public static function create_tables(): void
     {
@@ -115,9 +157,12 @@ class CMS_Importer_DB
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
         ");
 
-        self::ensure_import_item_columns($db, $p);
-        self::ensure_import_log_step_columns($db, $p);
-        self::ensure_post_author_display_name_column($db, $p);
+        $complete = self::ensure_import_item_columns($db, $p);
+        $complete = self::ensure_import_log_step_columns($db, $p) && $complete;
+        $complete = self::ensure_post_author_display_name_column($db, $p) && $complete;
+        if ($complete) {
+            self::store_schema_version($db, $p);
+        }
 
         // Upload-Ordner für Import-Dateien anlegen
         if (defined('UPLOAD_PATH')) {
@@ -128,7 +173,7 @@ class CMS_Importer_DB
         }
     }
 
-    private static function ensure_import_item_columns(\CMS\Database $db, string $p): void
+    private static function ensure_import_item_columns(\CMS\Database $db, string $p): bool
     {
         try {
             $targetCreated = $db->query("SHOW COLUMNS FROM {$p}import_items LIKE 'target_created'");
@@ -137,11 +182,15 @@ class CMS_Importer_DB
             }
         } catch (\Throwable $e) {
             error_log('CMS_Importer_DB::ensure_import_item_columns() warning: ' . $e->getMessage());
+
+            return false;
         }
+
+        return true;
     }
 
     /** Schrittweiser Import (4.3.0, W4.1): Position, Anzahl und Zustand im selben Import-Log. */
-    private static function ensure_import_log_step_columns(\CMS\Database $db, string $p): void
+    private static function ensure_import_log_step_columns(\CMS\Database $db, string $p): bool
     {
         try {
             $state = $db->query("SHOW COLUMNS FROM {$p}import_log LIKE 'state_json'");
@@ -151,10 +200,14 @@ class CMS_Importer_DB
             }
         } catch (\Throwable $e) {
             error_log('CMS_Importer_DB::ensure_import_log_step_columns() warning: ' . $e->getMessage());
+
+            return false;
         }
+
+        return true;
     }
 
-    private static function ensure_post_author_display_name_column(\CMS\Database $db, string $p): void
+    private static function ensure_post_author_display_name_column(\CMS\Database $db, string $p): bool
     {
         try {
             $authorDisplay = $db->query("SHOW COLUMNS FROM {$p}posts LIKE 'author_display_name'");
@@ -163,6 +216,23 @@ class CMS_Importer_DB
             }
         } catch (\Throwable $e) {
             error_log('CMS_Importer_DB::ensure_post_author_display_name_column() warning: ' . $e->getMessage());
+
+            return false;
+        }
+
+        return true;
+    }
+
+    private static function store_schema_version(\CMS\Database $db, string $p): void
+    {
+        try {
+            $db->execute(
+                "INSERT INTO {$p}settings (option_name, option_value, autoload) VALUES (?, ?, 1)
+                 ON DUPLICATE KEY UPDATE option_value = VALUES(option_value), autoload = 1",
+                [self::SCHEMA_OPTION, (string) self::SCHEMA_VERSION]
+            );
+        } catch (\Throwable $e) {
+            error_log('CMS_Importer_DB::store_schema_version() warning: ' . $e->getMessage());
         }
     }
 }
@@ -295,15 +365,21 @@ class CMS_Importer_Service
         return ['log_id' => $this->log_id, 'total' => $items, 'position' => 0, 'done' => false];
     }
 
+    /** Sperre einer Bereinigung im Importer (Audit 4.3.6 AIHUB-06); Schritte warten, solange sie gehalten wird. */
+    public const CLEANUP_LOCK = 'cms-importer-cleanup';
+
     /**
      * Ein Schritt: importiert ab der gespeicherten Position, bis `$seconds` verbraucht sind (mindestens einen Eintrag),
      * und speichert Position und Zähler nach jedem Eintrag im selben Import-Log. Nach dem letzten Eintrag folgen
      * Meta-Bericht und Abschluss; ein abgeschlossener Import liefert sein Ergebnis erneut.
      *
+     * @param array|\Closure $parsed Ergebnis von CMS_Importer_XML_Parser::parse() oder ein Lader `fn(array $state): array`, den der
+     *                              Schritt erst unter der Sperre und nur für einen offenen Import aufruft (Audit 4.3.6 AIHUB-07);
+     *                              liefert er `['error' => …]` oder `['errors' => [...]]`, endet der Schritt mit dieser Meldung
      * @param float|null $seconds Zeitbudget; null = `step_seconds()`, 0 = ohne Grenze
      * @return array<string, mixed> Fortschritt (`done` false, `log_id`, `position`, `total`, Zähler) oder das Ergebnis (`done` true)
      */
-    public function step(array $parsed, int $log_id, ?float $seconds = null): array
+    public function step(array|\Closure $parsed, int $log_id, ?float $seconds = null): array
     {
         if (!class_exists('CMS\Database')) {
             return ['error' => 'CMS\\Database nicht verfügbar'];
@@ -327,12 +403,34 @@ class CMS_Importer_Service
         }
 
         try {
+            // Audit 4.3.6 AIHUB-06: Während einer Bereinigung im Importer (Sperre CLEANUP_LOCK) wartet der Schritt; die
+            // Oberfläche sendet ihn nach „busy“ erneut.
+            if ($lock !== null && \CMS\Ops\JobLock::isHeld(self::CLEANUP_LOCK)) {
+                return ['error' => 'Eine Bereinigung im Importer läuft gerade; der Import wartet.', 'busy' => true, 'log_id' => $log_id];
+            }
+
             $state = $this->load_step_state($db, $p, $log_id);
             if ($state === null) {
                 return ['error' => 'Import ' . $log_id . ' gibt es nicht oder er wurde nicht schrittweise gestartet.'];
             }
             if (isset($state['result']) && is_array($state['result'])) {
                 return $state['result'];
+            }
+
+            // Audit 4.3.6 AIHUB-07: Die Einträge erst lesen, wenn die Sperre gehalten wird und der Import noch offen ist.
+            // Ein zweiter Schritt (busy) oder ein abgeschlossener Import liest die Datei damit nicht mehr.
+            if ($parsed instanceof \Closure) {
+                $loaded = $parsed($state);
+                if (!is_array($loaded)) {
+                    return ['error' => 'Die Importdatei konnte nicht gelesen werden.', 'log_id' => $log_id];
+                }
+                if (isset($loaded['error'])) {
+                    return ['error' => (string) $loaded['error'], 'log_id' => $log_id];
+                }
+                if (!empty($loaded['errors'])) {
+                    return ['error' => 'Import-Dateifehler: ' . implode('; ', array_map('strval', (array) $loaded['errors'])), 'log_id' => $log_id];
+                }
+                $parsed = $loaded;
             }
 
             $this->reset_counters();
@@ -1057,8 +1155,12 @@ class CMS_Importer_Service
         $description  = trim((string) ($table['description'] ?? ''));
         $columnsJson  = json_encode($table['columns'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $rowsJson     = json_encode($table['rows'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        $settingsJson = json_encode($table['settings'] ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $tableSlug    = $this->build_unique_table_slug($db, $p, (string) ($table['slug'] ?? $tableName));
+        // Herkunftsmarke (Audit 4.3.6 AIHUB-01): „Nur Tabellen löschen“ erkennt importierte Tabellen daran, auch wenn der
+        // Import-Verlauf gelöscht wurde. Der Slug bindet die Marke an diese Zeile; eine kopierte Tabelle hat einen anderen.
+        $tableSettings = is_array($table['settings'] ?? null) && !array_is_list($table['settings']) ? $table['settings'] : [];
+        $tableSettings['import_source'] = ['plugin' => 'cms-importer', 'log_id' => $this->log_id, 'table_slug' => $tableSlug];
+        $settingsJson = json_encode($tableSettings, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $createdAt    = $this->resolve_original_created_at($item);
         $updatedAt    = $this->resolve_original_updated_at($item, $createdAt);
 
