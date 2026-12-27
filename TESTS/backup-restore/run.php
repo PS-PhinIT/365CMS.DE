@@ -495,15 +495,39 @@ T::run('Beschädigte und manipulierte Backups werden abgelehnt (kein Teil-Restor
     file_put_contents($dir . 'manifest.json', json_encode($manifest));
     $rejected('full_backup_2026-01-01_00-00-13', 'symbolischer Link', 'Datei-Archiv als Symlink nach außen');
 
-    // Audit 4.3 F7-4: Das Entpacken scheitert erst im Staging (Eintrag `uploads/x` ist Datei und Verzeichnis zugleich; die
-    // Vorprüfung lässt das Archiv durch). Kein Live-Verzeichnis wird angefasst, kein Arbeitsverzeichnis bleibt liegen.
+    // 4.3.5 (AP-06.5/S7): Eintrag `uploads/x` als Datei und als Verzeichnis (beide Reihenfolgen) lehnt schon die Vorprüfung ab,
+    // vor dem Snapshot. Bis 4.3.4 ließ sie das Archiv durch und erst extractTo() scheiterte im Staging.
+    $hashes = $fileHashes();
+    foreach (['14a' => ['uploads/x', 'uploads/x/y.txt'], '14b' => ['uploads/x/y.txt', 'uploads/x']] as $suffix => $order) {
+        $name = 'full_backup_2026-01-01_00-00-' . $suffix;
+        $dir = $copy($plainBackup, $name);
+        unlink($dir . $plainDump);
+        $zip = new ZipArchive();
+        $zip->open($dir . 'files.zip', ZipArchive::CREATE);
+        $zip->addFromString('uploads/ok.txt', 'ok');
+        foreach ($order as $entry) {
+            $zip->addFromString($entry, $entry === 'uploads/x' ? 'Datei' : 'unter der Datei');
+        }
+        $zip->close();
+        $manifest = $manifestOf($dir);
+        unset($manifest['database'], $manifest['checksums']['database']);
+        $manifest['type'] = 'full';
+        $manifest['files'] = 'files.zip';
+        $manifest['checksums']['files'] = ['algorithm' => 'sha256', 'value' => hash_file('sha256', $dir . 'files.zip')];
+        file_put_contents($dir . 'manifest.json', json_encode($manifest));
+        $rejected($name, 'Datei und einen Ordner gleichen Namens', 'Datei-Archiv mit Datei/Ordner-Kollision (' . implode(' vor ', $order) . ')');
+    }
+    T::same($hashes, $fileHashes(), 'Datei/Ordner-Kollision: uploads/themes/plugins unverändert');
+
+    // Audit 4.3 F7-4: Das Entpacken scheitert erst im Staging (Dateiname über 255 Byte, die Vorprüfung lässt das Archiv durch;
+    // bis 4.3.4 prüfte dieser Fall eine Datei/Ordner-Kollision, die seit 4.3.5 die Vorprüfung ablehnt). Kein Live-Verzeichnis
+    // wird angefasst, kein Arbeitsverzeichnis bleibt liegen.
     $dir = $copy($plainBackup, 'full_backup_2026-01-01_00-00-14');
     unlink($dir . $plainDump);
     $zip = new ZipArchive();
     $zip->open($dir . 'files.zip', ZipArchive::CREATE);
     $zip->addFromString('uploads/ok.txt', 'ok');
-    $zip->addFromString('uploads/x', 'Datei');
-    $zip->addFromString('uploads/x/y.txt', 'unter der Datei');
+    $zip->addFromString('uploads/' . str_repeat('n', 300) . '.txt', 'Name zu lang für das Dateisystem');
     $zip->close();
     $manifest = $manifestOf($dir);
     unset($manifest['database'], $manifest['checksums']['database']);
