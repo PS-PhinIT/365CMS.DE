@@ -261,3 +261,16 @@ T::run('AP-01 / 01.9: Registrierung im Wettlauf um eine Adresse antwortet wie be
     T::check(preg_match('/notifyExistingAccountOfRegistration\(\$raceUserId, \$email\);\s*return true;/', $raceBody) === 1, 'belegte Adresse: Hinweis an den Inhaber, gleiche Antwort wie sonst');
     T::check(str_contains($raceBody, "return 'Benutzername bereits vergeben.';"), 'belegter Name: dieselbe Meldung wie bei der Vorprüfung');
 });
+
+T::run('Audit 4.3.6 AUTH-02: cms_device ist als Hilfscookie dokumentiert, nicht als Schutz gegen Session-Diebstahl', static function (): void {
+    // Entscheidung (Audit 4.3.6, F8-3): Doku korrigieren, das Cookie wird nicht erzwungen. Ein gestohlenes Session-Cookie
+    // ohne passendes `cms_device` bekommt ein neues ausgestellt; die Doku darf daraus keinen Schutz ableiten.
+    $doc = (string) file_get_contents(dirname(ABSPATH) . '/DOC/core/SECURITY.md');
+    T::check(!str_contains($doc, 'erschwert Session-Diebstahl'), 'SECURITY.md verspricht keinen Schutz vor Session-Diebstahl mehr');
+    T::check(preg_match('/`cms_device`[^\n]*Hilfscookie für verzögerte Sitzungen[^\n]*\*\*keine\*\* Sitzungsbindung/', $doc) === 1, 'SECURITY.md beschreibt das Hilfscookie und schließt die Sitzungsbindung aus');
+    T::check(!str_contains($doc, 'device binding'), 'englische Übersicht nennt keine Gerätebindung mehr');
+
+    // Verhalten, das die Doku beschreibt: fehlendes oder ungültiges Cookie wird neu ausgestellt, die Sitzung läuft weiter.
+    $source = (string) file_get_contents(ABSPATH . 'core/Auth.php');
+    T::check(preg_match('/if \(!\$this->hasValidDeviceCookie\(\$userId\)\) \{\s*\$this->bindCurrentSessionToDeviceCookie\(\$userId\);\s*\}/', $source) === 1, 'checkSession stellt das Cookie neu aus statt abzumelden');
+});

@@ -376,4 +376,28 @@ T::run('Oberfläche: Landmarks, Meldungen, CSP (UI-01, UI-08, UI-16, UI-12)', st
     T::check(preg_match('/rgb\(99 102 241/', $css) !== 1 && !str_contains($css, 'max-width: 1024px'), 'CSS: keine festen Indigo-Werte, Bootstrap-Breakpoints');
 });
 
+
+T::run('Audit 4.3.6 AUTH-05: Passkey-Registrierungs-Challenge gilt höchstens fünf Minuten', static function (): void {
+    $now = 1_800_000_000;
+    $session = static fn (mixed $challenge, mixed $at): array => ['member_passkey_challenge' => $challenge, 'member_passkey_challenge_at' => $at];
+    T::same(300, MemberController::PASSKEY_REGISTRATION_CHALLENGE_TTL, 'Gültigkeit wie die Login-Challenge (300 s)');
+    T::same('abc', MemberController::passkeyRegistrationChallenge($session('abc', $now), $now), 'frisch ausgestellt: gültig');
+    T::same('abc', MemberController::passkeyRegistrationChallenge($session('abc', $now - 300), $now), 'genau 300 s alt: gültig');
+    T::same('', MemberController::passkeyRegistrationChallenge($session('abc', $now - 301), $now), '301 s alt: abgelaufen');
+    T::same('', MemberController::passkeyRegistrationChallenge($session('abc', $now - 86400), $now), 'einen Tag alt (offener Tab): abgelaufen');
+    T::same('', MemberController::passkeyRegistrationChallenge(['member_passkey_challenge' => 'abc'], $now), 'ohne Zeitstempel (Sitzung vor dem Update): abgelaufen');
+    T::same('', MemberController::passkeyRegistrationChallenge($session('abc', $now + 60), $now), 'Zeitstempel in der Zukunft: abgelehnt');
+    T::same('', MemberController::passkeyRegistrationChallenge($session('abc', (string) $now), $now), 'Zeitstempel kein int: abgelehnt');
+    T::same('', MemberController::passkeyRegistrationChallenge($session('', $now), $now), 'leere Challenge: abgelehnt');
+
+    // Einbindung: Ausstellen setzt den Zeitstempel, der Handler prüft über die Funktion und räumt beide Schlüssel ab.
+    $source = (string) file_get_contents(ABSPATH . 'member/includes/class-member-controller.php');
+    T::check(preg_match('/\$_SESSION\[\'member_passkey_challenge\'\] = [^;]+;\s*\$_SESSION\[\'member_passkey_challenge_at\'\] = time\(\);/', $source) === 1, 'Ausstellen speichert den Zeitpunkt');
+    $use = strpos($source, '$challenge = self::passkeyRegistrationChallenge($_SESSION, time());');
+    $process = strpos($source, 'WebAuthnAdapter::instance()->processRegistration(');
+    T::check($use !== false && $process !== false && $use < $process, 'Registrierung prüft das Alter vor der Verarbeitung');
+    T::check(substr_count($source, "unset(\$_SESSION['member_passkey_challenge'], \$_SESSION['member_passkey_challenge_at']);") >= 2, 'abgelaufene und verbrauchte Challenge werden entfernt');
+    T::check(!str_contains($source, "(string)(\$_SESSION['member_passkey_challenge'] ?? '')"), 'kein ungeprüfter Zugriff auf die Challenge mehr');
+});
+
 T::finish();

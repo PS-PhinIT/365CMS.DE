@@ -6,7 +6,7 @@
  * Rate-Limit `sso_callback` je IP → `state` einlösen (einmalig, 10 min) → Code gegen ID-Token tauschen (PKCE) →
  * ID-Token prüfen → Konto zuordnen (`IdentityLinker`) → Sitzung über `Auth::completeLoginForUserId()` (neue
  * Session-ID). `amr` mit MFA-Nachweis zählt für die Sitzung als zweiter Faktor (Bereich 1b); ohne Nachweis und mit
- * lokalem TOTP folgt die lokale Code-Abfrage wie beim Passwort-Login.
+ * lokalem Faktor (TOTP oder Passkey mit User Verification) folgt die lokale Abfrage `/mfa-challenge` wie beim Passwort-Login.
  *
  * Gespeichert werden keine Tokens, nur `tid`/`oid`, Zeitpunkte und für die Sitzung das MFA-Ergebnis.
  *
@@ -235,12 +235,10 @@ final class EntraSsoService
         }
         $this->reportProvisioning($userId, $resolved, $publicClaims);
 
-        // Ohne MFA-Nachweis aus Entra: lokales TOTP wie beim Passwort-Login abfragen.
-        if (!$mfaProof && $auth->isMfaEnabled($userId)) {
-            $_SESSION['mfa_pending_user_id'] = $userId;
-            $_SESSION['mfa_pending_remember'] = '0';
-            $_SESSION['mfa_pending_since'] = time();
-            $_SESSION['mfa_failed_attempts'] = 0;
+        // Ohne MFA-Nachweis aus Entra: lokalen zweiten Faktor wie beim Passwort-Login abfragen (TOTP oder, seit Audit 4.3.6
+        // AUTH-01, Passkey mit User Verification).
+        if (!$mfaProof && $auth->requiresSecondFactor($userId)) {
+            $auth->beginPendingSecondFactor($userId, false);
             // SEC-410-01: Nach der Code-Abfrage gilt die Sitzung weiter als SSO-Sitzung (Sperre „Lokale Anmeldung“,
             // frische SSO-Anmeldung); ein Passwort-Ablauf-Flag aus einem früheren Versuch gilt hier nicht.
             $_SESSION[self::SESSION_SSO_PENDING] = $userId;

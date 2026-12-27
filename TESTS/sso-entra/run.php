@@ -796,9 +796,17 @@ T::run('Audit 4.1.0: SSO-Sitzung nach lokaler Code-Abfrage, Trennen, API-Tokens'
     $service = $read('core/Auth/SSO/EntraSsoService.php');
     T::check(str_contains($service, '$_SESSION[self::SESSION_SSO_PENDING] = $userId;'), 'Entra-Anmeldung mit lokalem TOTP merkt die Herkunft');
     $manager = $read('core/Auth/AuthManager.php');
-    T::check(str_contains($manager, 'private function completePendingLogin(int $userId): bool') && substr_count($manager, '$this->completePendingLogin($userId)') === 2, 'TOTP und Backup-Code schließen über completePendingLogin ab');
+    // Audit 4.3.6 AUTH-01: dazu der Passkey als zweiter Schritt.
+    T::check(str_contains($manager, 'private function completePendingLogin(int $userId): bool') && substr_count($manager, '$this->completePendingLogin($userId)') === 3, 'TOTP, Backup-Code und Passkey schließen über completePendingLogin ab');
     T::check(str_contains($manager, 'EntraSsoService::markSsoSession($userId);'), 'nach der Code-Abfrage wird die SSO-Herkunft wiederhergestellt');
-    T::check(substr_count($manager, 'unset($_SESSION[EntraSsoService::SESSION_SSO_PENDING]);') === 2, 'Passkey- und LDAP-Weg verwerfen ein altes SSO-Merkmal');
+    // Audit 4.3.6 AUTH-01: Passkey- und LDAP-Weg starten die Abfrage über Auth::beginPendingSecondFactor(), das das Merkmal verwirft;
+    // der Entra-Weg setzt es erst danach.
+    $authSource = $read('core/Auth.php');
+    $begin = substr($authSource, (int) strpos($authSource, 'public function beginPendingSecondFactor('), 900);
+    T::check(str_contains($begin, '$_SESSION[\\CMS\\Auth\\SSO\\EntraSsoService::SESSION_SSO_PENDING],'), 'beginPendingSecondFactor verwirft ein altes SSO-Merkmal');
+    T::check(substr_count($manager, '$this->sessionAuth->beginPendingSecondFactor($userId, ') === 2, 'Passkey- und LDAP-Weg starten die Abfrage über beginPendingSecondFactor');
+    $beginAt = strpos($service, '$auth->beginPendingSecondFactor($userId, false);');
+    T::check($beginAt !== false && $beginAt < (int) strpos($service, '$_SESSION[self::SESSION_SSO_PENDING] = $userId;'), 'Entra setzt das SSO-Merkmal nach dem Start der Abfrage');
 
     // SEC-410-02: Trennen nur, solange die lokale Anmeldung nicht eingeschränkt ist (Admins immer).
     $controller = $read('member/includes/class-member-controller.php');
@@ -838,7 +846,7 @@ T::run('Einbindung (statisch)', static function () use ($root): void {
     T::check($rate !== false && $state !== false && $exchange !== false && $verify !== false && $rate < $state && $state < $exchange && $exchange < $verify, 'Reihenfolge: Rate-Limit → state → Code → ID-Token');
     T::check(str_contains($service, 'completeLoginForUserId($userId)'), 'Sitzung über completeLoginForUserId (neue Session-ID)');
     T::check(preg_match('/if \(\$mfaProof\) \{\s*\$_SESSION\[MfaEnforcementService::SESSION_SSO_MFA\] = \$userId;/', $service) === 1, 'SSO-MFA-Flag nur mit Nachweis aus amr');
-    T::check(str_contains($service, "!\$mfaProof && \$auth->isMfaEnabled(\$userId)"), 'ohne Nachweis lokales TOTP abfragen');
+    T::check(str_contains($service, "!\$mfaProof && \$auth->requiresSecondFactor(\$userId)"), 'ohne Nachweis lokalen zweiten Faktor (TOTP oder Passkey) abfragen');
     T::check(str_contains($service, 'unset($_SESSION[MfaEnforcementService::SESSION_PASSWORD_CHANGE])'), 'SSO setzt kein Passwort-Ablauf-Flag');
     T::check(!preg_match('/audit\([^;]*id_token/', $service) && !str_contains($service, "set(EntraSettings::GROUP, 'id_token'"), 'Tokens werden nicht protokolliert oder gespeichert');
     T::check(str_contains($service, "Auth::instance()->currentUser()") && str_contains($service, "\$userId !== (int) \$flow['user_id']"), 'Verknüpfen nur für das Konto, das den Vorgang gestartet hat');
@@ -868,7 +876,7 @@ T::run('Einbindung (statisch)', static function () use ($root): void {
         return true;
     };
     $authManager = $read('core/Auth/AuthManager.php');
-    T::check($gateBefore($auth, 'public function login(', "rejectLocalLogin((int) \$user->id, 'password'", ['isMfaEnabled(', 'completeAuthenticatedSession(']), 'Passwort-Login beachtet „Lokale Anmeldung“ (vor MFA und Sitzung)');
+    T::check($gateBefore($auth, 'public function login(', "rejectLocalLogin((int) \$user->id, 'password'", ['requiresSecondFactor(', 'completeAuthenticatedSession(']), 'Passwort-Login beachtet „Lokale Anmeldung“ (vor MFA und Sitzung)');
     T::check($gateBefore($authManager, 'public function authenticateViaPasskey(', "rejectLocalLogin(\$userId, 'passkey')", ["'MFA_REQUIRED'", 'completeLoginForUserId(']), 'Passkey-Login beachtet „Lokale Anmeldung“ (vor MFA und Sitzung)');
     T::check($gateBefore($authManager, 'public function authenticateViaLdap(', "rejectLocalLogin(\$userId, 'ldap')", ["'MFA_REQUIRED'", 'completeLoginForUserId(']), 'LDAP-Login beachtet „Lokale Anmeldung“ (vor MFA und Sitzung)');
     T::check(!str_contains($authManager . $auth, 'passwordLoginAllowed('), 'keine Sonderprüfung nur für Passwörter mehr');
