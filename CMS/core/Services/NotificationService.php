@@ -56,6 +56,13 @@ final class NotificationService
 
     private Database $db;
     private string $prefix;
+    /**
+     * Audit 4.3.6 (PERF-08): ungelesene Benachrichtigungen je Konto für diesen Request (Kopfzeile und Dashboard des
+     * Mitgliederbereichs zählen beide). Jede Schreibmethode dieses Dienstes verwirft den Stand; er gilt höchstens 5 Sekunden.
+     *
+     * @var array<int, array{0: int, 1: int}>
+     */
+    private array $unreadMemo = [];
 
     public static function getInstance(): self
     {
@@ -76,6 +83,7 @@ final class NotificationService
      */
     public function create(int $userId, string $type, string $title, string $message = '', string $url = ''): int
     {
+        $this->unreadMemo = [];
         $type = strtolower(trim($type));
         if ($userId <= 0 || !self::isKnownType($type)) {
             return 0;
@@ -130,6 +138,7 @@ final class NotificationService
      */
     public function notifyGrouped(int $userId, string $type, ?string $groupKey, array $texts): array
     {
+        $this->unreadMemo = [];
         $type = strtolower(trim($type));
         $title = MemberSanitizer::text((string) ($texts['title'] ?? ''), self::TITLE_MAX);
         $message = MemberSanitizer::multiline((string) ($texts['message'] ?? ''), self::MESSAGE_MAX);
@@ -194,6 +203,7 @@ final class NotificationService
     /** Alle ungelesenen Hinweise einer Gruppe als gelesen markieren (Themenbesuch, PR #4); Anzahl der geänderten Zeilen, bei Fehler 0. */
     public function markGroupRead(int $userId, string $groupKey): int
     {
+        $this->unreadMemo = [];
         if ($userId <= 0 || trim($groupKey) === '') {
             return 0;
         }
@@ -237,6 +247,7 @@ final class NotificationService
 
     public function markRead(int $userId, int $id): bool
     {
+        $this->unreadMemo = [];
         if ($userId <= 0 || $id <= 0) {
             return false;
         }
@@ -256,6 +267,7 @@ final class NotificationService
     /** @return int Anzahl der neu als gelesen markierten Einträge */
     public function markAllRead(int $userId): int
     {
+        $this->unreadMemo = [];
         if ($userId <= 0) {
             return 0;
         }
@@ -278,14 +290,21 @@ final class NotificationService
             return 0;
         }
 
+        $memo = $this->unreadMemo[$userId] ?? null;
+        if ($memo !== null && time() - $memo[1] <= 5) {
+            return $memo[0];
+        }
         try {
-            return (int) ($this->db->get_var(
+            $count = (int) ($this->db->get_var(
                 "SELECT COUNT(*) FROM {$this->prefix}notifications WHERE user_id = ? AND is_read = 0",
                 [$userId]
             ) ?? 0);
         } catch (\Throwable) {
             return 0;
         }
+        $this->unreadMemo[$userId] = [$count, time()];
+
+        return $count;
     }
 
     /**

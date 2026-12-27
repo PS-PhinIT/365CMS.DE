@@ -305,6 +305,85 @@ T::run('Wartende Inhalte und Badge-Zahl', static function (): void {
     T::check($forAnna[0]['submitted_at'] !== '', 'Einreichungszeitpunkt im Widget');
 });
 
+// Audit 4.3.6 (PERF-08): Die Badge-Zahl zählte über pendingItems(500) – höchstens 200 je Typ (LIMIT der Liste), also falsch
+// ab 201 wartenden Inhalten. Dashboard-Widget und Badges lasen dieselben Zeilen je Aufruf erneut.
+T::run('Badge-Zahl ohne Obergrenze, wartende Inhalte einmal je Request (Audit 4.3.6 PERF-08)', static function (): void {
+    $f = wfFixture(true);
+    $db = $f['db'];
+    // 620 wartende Beiträge von Dirk; 300 davon hat Anna eingereicht, 20 Anna selbst verfasst.
+    for ($id = 1000; $id < 1620; $id++) {
+        $author = $id < 1020 ? 1 : 4;
+        $db->execute("INSERT INTO cms_posts (id, title, status, author_id, published_at, updated_at) VALUES (?, ?, 'pending', ?, NULL, ?)", [$id, 'Wartend ' . $id, $author, '2026-11-02 08:00:00']);
+        $db->execute("INSERT INTO cms_content_workflow_events (content_type, content_id, locale, action, from_status, to_status, user_id, comment, created_at) VALUES ('post', ?, '', ?, 'draft', 'pending', ?, NULL, '2026-11-02 08:00:00')", [$id, W::ACTION_SUBMITTED, $id < 1320 ? 1 : 4]);
+    }
+    $w = $f['workflow'];
+    T::same(620, $w->pendingCount(), 'ohne Prüfende-Filter: alle 620 (vorher höchstens 200)');
+    T::same(620, $w->pendingCount(2, wfCan(2), 'post'), 'Ben (zweite Person): alle 620 Beiträge');
+    // Anna: nicht die 20 eigenen und nicht die 320 von ihr eingereichten (die eigenen 20 sind darunter).
+    T::same(620 - 320, $w->pendingCount(1, wfCan(1), 'post'), 'Anna (zweite Person): ohne eigene und selbst eingereichte (300)');
+    T::same(0, $w->pendingCount(4, wfCan(4)), 'ohne Recht: 0');
+    $f['second']['on'] = false;
+    T::same(620, $w->pendingCount(1, wfCan(1), 'post'), 'ohne Vier-Augen-Einstellung: Anna zählt alle 620');
+    T::same(8, count($w->pendingItems(8)), 'Widget: höchstens die angefragte Zahl');
+
+    // Kleine Mengen: Widget und Badges lesen die wartenden Zeilen einmal; ein Freigabe-Schritt verwirft den Stand.
+    $g = wfFixture(true);
+    $counting = new class ($g['db']) extends Database {
+        public int $selects = 0;
+
+        public function __construct(private Database $inner)
+        {
+        }
+
+        public function execute(string $sql, array $params = []): \PDOStatement
+        {
+            if (preg_match('/^\s*SELECT/i', $sql) === 1) {
+                $this->selects++;
+            }
+
+            return $this->inner->execute($sql, $params);
+        }
+
+        public function get_var(string $query, array $params = []): mixed
+        {
+            $value = $this->execute($query, $params)->fetchColumn();
+
+            return $value === false ? null : $value;
+        }
+
+        public function get_results(string $query, array $params = []): array
+        {
+            return $this->execute($query, $params)->fetchAll(PDO::FETCH_OBJ);
+        }
+
+        public function get_row(string $query, array $params = []): ?object
+        {
+            return $this->execute($query, $params)->fetch(PDO::FETCH_OBJ) ?: null;
+        }
+
+        public function getPrefix(): string
+        {
+            return 'cms_';
+        }
+    };
+    $clock = $g['clock'];
+    $v = new W($counting, static fn (): bool => true, static fn (string $role, string $cap): bool => $role === 'admin', static fn (): int => (int) $clock['now'], static function (): void {
+    });
+    $v->submit('post', 12, 4);
+    $v->submit('page', 20, 2);
+    $counting->selects = 0;
+    $widget = $v->pendingItems(8, 1, wfCan(1));
+    $afterWidget = $counting->selects;
+    $badgePosts = $v->pendingCount(1, wfCan(1), 'post');
+    $badgePages = $v->pendingCount(1, wfCan(1), 'page');
+    T::same(2, count($widget), 'Widget: zwei wartende Inhalte');
+    T::same([1, 1], [$badgePosts, $badgePages], 'Badges aus denselben Zeilen');
+    T::same($afterWidget, $counting->selects, 'Badges ohne weitere Abfrage nach dem Widget (' . $afterWidget . ' Abfragen)');
+    $g['db']->execute("INSERT INTO cms_posts (id, title, status, author_id, published_at, updated_at) VALUES (15, 'Entwurf Dirk 2', 'draft', 4, NULL, '2026-11-01 08:00:00')");
+    $v->submit('post', 15, 4);
+    T::same(2, $v->pendingCount(1, wfCan(1), 'post'), 'nach einem Freigabe-Schritt: Stand neu gelesen');
+});
+
 T::run('Sammelaktion: Aufteilen nach Freigaberecht', static function (): void {
     $f = wfFixture(true);
     $w = $f['workflow'];

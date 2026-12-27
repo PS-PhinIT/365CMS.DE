@@ -37,6 +37,19 @@ class Database implements DatabaseInterface
     private array $schemaExistsCache = [];
 
     /**
+     * Audit 4.3.6 (PERF-08): Existenzprüfungen über Requests hinweg in einer Datei unter cache/ (je Datenbank, Präfix und
+     * Schemastand). Treffer gelten eine Stunde, Fehlanzeigen fünf Minuten; CREATE/ALTER/DROP/RENAME über diese Klasse,
+     * flushSchemaCache() und eine Schemareparatur (SchemaManager::clearFlag()) löschen die Datei. Nur im Web-Request
+     * (nicht auf der Konsole), damit Cron, Konsole und Tests den Stand der Datenbank immer direkt lesen.
+     *
+     * @var array<string, array{0: bool, 1: int}>|null
+     */
+    private ?array $persistentSchemaCache = null;
+    private int $schemaCallbackDepth = 0;
+    private const SCHEMA_CACHE_HIT_TTL = 3600;
+    private const SCHEMA_CACHE_MISS_TTL = 300;
+
+    /**
      * Audit 4.2.0 (AP-10.8): Fehlercodes einer abgerissenen Verbindung (2006 „server has gone away“, 2013 „Lost connection“,
      * 4031 MySQL 8 nach `wait_timeout`, 1927 MariaDB nach `KILL`).
      */
@@ -356,8 +369,11 @@ class Database implements DatabaseInterface
     {
         $head = strtoupper(substr(ltrim($sql), 0, 7));
         // Release-Prüfung 4.1.0 (PERF, db:3): Schemaänderungen verwerfen den Request-Cache der Existenzprüfungen.
-        if ($this->schemaExistsCache !== [] && preg_match('/^(?:CREATE|ALTER|DROP|RENAME)\b/', $head) === 1) {
-            $this->schemaExistsCache = [];
+        if (preg_match('/^(?:CREATE|ALTER|DROP|RENAME)\b/', $head) === 1) {
+            if ($this->schemaExistsCache !== []) {
+                $this->schemaExistsCache = [];
+            }
+            $this->forgetPersistentSchemaCache(self::ddlTables($sql));
             return;
         }
         if (!str_starts_with($head, 'INSERT') && !str_starts_with($head, 'UPDATE')
@@ -687,6 +703,14 @@ class Database implements DatabaseInterface
         if (isset($this->schemaExistsCache[$cacheKey])) {
             return true;
         }
+        // Audit 4.3.6 (PERF-08): Stand aus früheren Requests.
+        $known = $this->persistentSchemaLookup($cacheKey);
+        if ($known !== null) {
+            if ($known) {
+                $this->schemaExistsCache[$cacheKey] = true;
+            }
+            return $known;
+        }
 
         $exists = (int)($this->get_var(
             'SELECT COUNT(*)
@@ -698,6 +722,7 @@ class Database implements DatabaseInterface
         if ($exists) {
             $this->schemaExistsCache[$cacheKey] = true;
         }
+        $this->persistentSchemaRemember($cacheKey, $exists);
 
         return $exists;
     }
@@ -716,6 +741,13 @@ class Database implements DatabaseInterface
         if (isset($this->schemaExistsCache[$cacheKey])) {
             return true;
         }
+        $known = $this->persistentSchemaLookup($cacheKey);
+        if ($known !== null) {
+            if ($known) {
+                $this->schemaExistsCache[$cacheKey] = true;
+            }
+            return $known;
+        }
 
         $exists = (int)($this->get_var(
             'SELECT COUNT(*)
@@ -728,8 +760,128 @@ class Database implements DatabaseInterface
         if ($exists) {
             $this->schemaExistsCache[$cacheKey] = true;
         }
+        $this->persistentSchemaRemember($cacheKey, $exists);
 
         return $exists;
+    }
+
+    /**
+     * Audit 4.3.6 (PERF-08): Datei des requestübergreifenden Existenz-Caches ('' = ausgeschaltet: Konsole, ohne ABSPATH).
+     * Der Name beginnt mit db_runtime_, damit SchemaManager::clearFlag() ihn bei einer Reparatur mit entfernt.
+     */
+    private function persistentSchemaCacheFile(): string
+    {
+        if (PHP_SAPI === 'cli' || PHP_SAPI === 'phpdbg' || !defined('ABSPATH')) {
+            return '';
+        }
+        $database = defined('DB_NAME') ? (string) DB_NAME : '';
+        $host = defined('DB_HOST') ? (string) DB_HOST : '';
+        $version = class_exists(SchemaManager::class) ? SchemaManager::SCHEMA_VERSION : '';
+
+        return ABSPATH . 'cache/db_runtime_exists_' . preg_replace('/[^a-z0-9_]/i', '', $this->prefix)
+            . substr(hash('sha256', $host . '|' . $database . '|' . $version), 0, 16) . '.flag';
+    }
+
+    private function persistentSchemaLookup(string $key): ?bool
+    {
+        if ($this->persistentSchemaCache === null) {
+            $this->persistentSchemaCache = [];
+            $file = $this->persistentSchemaCacheFile();
+            if ($file !== '' && is_file($file)) {
+                $decoded = json_decode((string) @file_get_contents($file), true);
+                $this->persistentSchemaCache = is_array($decoded) ? $decoded : [];
+            }
+        }
+        $entry = $this->persistentSchemaCache[$key] ?? null;
+        if (!is_array($entry) || count($entry) !== 2) {
+            return null;
+        }
+        $exists = (bool) $entry[0];
+        $ttl = $exists ? self::SCHEMA_CACHE_HIT_TTL : self::SCHEMA_CACHE_MISS_TTL;
+
+        return ((int) $entry[1]) + $ttl >= time() ? $exists : null;
+    }
+
+    private function persistentSchemaRemember(string $key, bool $exists): void
+    {
+        $file = $this->persistentSchemaCacheFile();
+        if ($file === '' || (!$exists && $this->schemaCallbackDepth > 0)) {
+            return;
+        }
+        $this->persistentSchemaCache ??= [];
+        $this->persistentSchemaCache[$key] = [$exists, time()];
+        $dir = dirname($file);
+        if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
+            return;
+        }
+        // Einträge anderer Requests übernehmen, die seit dem Lesen dazugekommen sind.
+        $current = is_file($file) ? json_decode((string) @file_get_contents($file), true) : [];
+        $merged = (is_array($current) ? $current : []);
+        $merged[$key] = [$exists, time()];
+        @file_put_contents($file, (string) json_encode($merged), LOCK_EX);
+    }
+
+    /**
+     * Verwirft den requestübergreifenden Existenz-Cache: ohne Angaben ganz, sonst die Einträge der genannten Tabellen und alle
+     * Fehlanzeigen; mit $onlyMisses nur die Fehlanzeigen.
+     *
+     * @param list<string> $tables
+     */
+    private function forgetPersistentSchemaCache(array $tables = [], bool $onlyMisses = false): void
+    {
+        $this->persistentSchemaCache = null;
+        $file = $this->persistentSchemaCacheFile();
+        if ($file === '' || !is_file($file)) {
+            return;
+        }
+        if ($tables === [] && !$onlyMisses) {
+            @unlink($file);
+            return;
+        }
+        $current = json_decode((string) @file_get_contents($file), true);
+        if (!is_array($current)) {
+            @unlink($file);
+            return;
+        }
+        $kept = [];
+        foreach ($current as $key => $entry) {
+            if (!is_array($entry) || empty($entry[0])) {
+                continue;
+            }
+            $name = (string) preg_replace('/^[tc]:([^.]*).*$/', '$1', (string) $key);
+            if (in_array(strtolower($name), $tables, true)) {
+                continue;
+            }
+            $kept[$key] = $entry;
+        }
+        if ($kept === []) {
+            @unlink($file);
+            return;
+        }
+        @file_put_contents($file, (string) json_encode($kept), LOCK_EX);
+    }
+
+    /**
+     * Tabellen einer DDL-Anweisung (CREATE/ALTER/DROP/RENAME TABLE …); leer, wenn nicht eindeutig (dann wird alles verworfen).
+     *
+     * @return list<string>
+     */
+    private static function ddlTables(string $sql): array
+    {
+        $tables = [];
+        if (preg_match('/^\s*(?:CREATE\s+(?:TEMPORARY\s+)?TABLE(?:\s+IF\s+NOT\s+EXISTS)?|ALTER\s+TABLE|DROP\s+(?:TEMPORARY\s+)?TABLE(?:\s+IF\s+EXISTS)?|RENAME\s+TABLE)\s+(.+)$/is', $sql, $m) !== 1) {
+            return [];
+        }
+        $list = preg_split('/[\s(]/', trim($m[1]), 2)[0] ?? '';
+        if (preg_match('/^RENAME/i', ltrim($sql)) === 1 || preg_match('/^DROP/i', ltrim($sql)) === 1) {
+            preg_match_all('/`?([A-Za-z0-9_]+)`?\s*(?:,|\bTO\b|$)/i', $m[1], $all);
+            $tables = $all[1] ?? [];
+        } else {
+            $tables = [trim($list, '`')];
+        }
+        $tables = array_values(array_filter(array_map('strtolower', $tables), static fn (string $t): bool => preg_match('/^[a-z0-9_]+$/', $t) === 1));
+
+        return $tables;
     }
 
     /**
@@ -739,6 +891,7 @@ class Database implements DatabaseInterface
     public function flushSchemaCache(): void
     {
         $this->schemaExistsCache = [];
+        $this->forgetPersistentSchemaCache();
     }
 
     /**
@@ -774,7 +927,17 @@ class Database implements DatabaseInterface
             return;
         }
 
-        if ($callback() === false) {
+        // Audit 4.3.6 (PERF-08): Schema-Callbacks legen Tabellen und Spalten teils über getPdo()->exec() an (ohne noteWrite()).
+        // Fehlanzeigen aus dem Callback werden deshalb nicht gemerkt und danach alle gemerkten Fehlanzeigen verworfen; Treffer
+        // bleiben gültig (die Callbacks legen an, sie löschen nicht).
+        $this->schemaCallbackDepth++;
+        try {
+            $result = $callback();
+        } finally {
+            $this->schemaCallbackDepth--;
+            $this->forgetPersistentSchemaCache([], true);
+        }
+        if ($result === false) {
             return;
         }
 
