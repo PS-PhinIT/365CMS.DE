@@ -69,6 +69,8 @@ Meilenstein und Ausblick sind in allen Darstellungen gekennzeichnet; in den Kach
 
 Upload und Mediathek kommen aus dem Editor: Blöcke, die sich mit `media: true` an `window.CMS_EDITORJS_BLOCKS` anmelden, erhalten in `config` den Bild- und Datei-Upload (`imageUploader`, `fileUploader`) und die Mediathek-Auswahl (`openImageLibrary`) von `editor-init.js`.
 
+Im Editor (seit 4.3.6): Ein Block kann in der Anmeldung eine Funktion `normalize` mitgeben (`window.CMS_EDITORJS_BLOCKS.push({ name, toolClass, normalize })`, auch als `definition.normalize`). `editor-init.js` ruft sie für gespeicherte Inhalte beim Laden und für Blöcke aus der Block-Zwischenablage auf, bevor das Tool die Daten sieht. Zeitleiste und Vorfallsanzeige bereinigen damit ihre Textfelder mit denselben Inline-Regeln wie Absätze (`window.CmsEditorSanitize.html()`); HTML wird nur in einem inerten Dokument geparst, sodass `onerror`- oder andere Ereignis-Attribute aus fremden Daten im Editor nicht ausgeführt werden.
+
 Bereinigung: höchstens 25 Einträge; leere Einträge entfallen. Titel, Bezeichnungen, Alternativtexte und Bildunterschriften als reiner Text, der Text mit den Inline-Regeln des Editors (`EditorJsHtmlSanitizer::sanitizeInline()`), Medien nur aus `/uploads/…`, `/media-file?…` oder http(s), Videos nur als Videodatei, Links nur http(s), `mailto:`, `tel:` oder relativ. Die Ausgabe nutzt ausschließlich Klassen (CSP ohne `style`-Attribute).
 
 Automatisierte Tests: Suite „editorjs-blocks“ des Testverzeichnisses (Bereinigung, Ausgabe, Registrierung).

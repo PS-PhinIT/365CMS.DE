@@ -49,6 +49,10 @@ files/media/<pfad>       Mediendateien (ohne Vorschaubilder; sie werden beim Imp
 4. *Import starten*: Reihenfolge Kategorien → Schlagwörter → Medien → Formulare → Seiten/Beiträge → Hub-Sites; je
    Schritt 25 Datensätze. Danach zeigt die Seite das Ergebnis je Typ und alle Meldungen.
 
+Scheitert der Abruf des Ergebnisses (abgelaufene Sitzung, Fehlerseite statt JSON, Meldung des Servers wie „Auftrag
+abgelaufen“), zeigt die Seite seit 4.3.6 eine Fehlermeldung (die des Servers, sonst eine allgemeine) und gibt *Export
+starten* bzw. *Import starten* wieder frei; vorher blieb die Seite ohne Rückmeldung stehen.
+
 Konfliktschlüssel: Slug (Kategorien, Schlagwörter, Seiten, Beiträge), Adresse (`table_slug`, Hub-Sites), Pfad
 (Medien). Kategorien- und Medienverweise werden auf die neuen IDs bzw. Adressen umgeschrieben, Editor.js-Inhalte beim
 Import erneut bereinigt. Domains von Hub-Sites werden nicht übernommen und im Ergebnis genannt.

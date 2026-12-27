@@ -53,6 +53,7 @@ Viele Admin-Fehlermeldungen bieten „Fehler melden“ an. Der Bericht wird übe
 | Komponente | Ziel | Hinweise |
 |---|---|---|
 | `CMS\Logger` | `CMS/logs/<kanal>-JJJJ-MM-TT.log` | Kanäle über `Logger::instance()->withChannel('admin.posts')`; Mindest-Level `WARNING`, mit `CMS_DEBUG` `DEBUG` oder per Konstante `LOG_LEVEL` (Groß-/Kleinschreibung egal; ein unbekannter Wert gilt als nicht gesetzt); ab `CRITICAL` zusätzlich ins Audit-Log |
+| Editor-Skripte (Browser) | Browser-Konsole | Status-Meldungen von `editor-init.js` und `admin-content-editor.js` (`info`/`log`, z. B. `[EditorJS] [EJS-CHAIN-…]`) erscheinen seit 4.3.6 nur mit `CMS_DEBUG`: Admin- und Mitgliederbereich setzen dann `data-cms-debug="1"` am `<body>`. Warnungen und Fehler erscheinen immer |
 | `CMS\AuditLogger` | `cms_audit_log` | Kategorien `auth`, `content`, `theme`, `plugin`, `user`, `setting`, `media`, `system`, `security` |
 | Sicherheitsereignisse | `cms_security_log` | Firewall, Anti-Spam, Formulare, Community; volle IP-Adresse, seit 4.2.17 nach 7 Tagen gelöscht (Regel `security_log`) |
 | Vorprüfung | `CMS/logs/preflight-JJJJ-MM-TT.log` | seit 4.3.2: Wirft eine Einzelprüfung von `Ops\Preflight` (Update-Seite, `cli.php check` und andere Befehle), steht hier Profil, Prüfung, Klasse, Meldung und Fundstelle der Ausnahme; die Zeile der Vorprüfung meldet nur „Prüfung fehlgeschlagen“ |

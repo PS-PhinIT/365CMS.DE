@@ -117,9 +117,10 @@ foreach (['cms-admin/' => 'js/admin-shell', 'cms-editor/' => 'js/post-editor'] a
 </head>
 <?php
 // Hosts der eigenen Installation für die Anzeige „intern/extern“ im Link-Panel des Editors (nur Anzeige, keine
-// Sicherheitsentscheidung; verbindlich ist LinkRelPolicy::isExternal() beim Rendern).
+// Sicherheitsentscheidung; verbindlich ist LinkRelPolicy::isExternal() beim Rendern). `data-cms-debug` nur bei CMS_DEBUG: Erst dann
+// schreiben die Editor-Skripte Status-Meldungen (info/log) in die Konsole (Audit 4.3.6, AJS-10).
 $adminSiteHosts = class_exists(\CMS\Services\Content\LinkRelPolicy::class) ? implode(' ', \CMS\Services\Content\LinkRelPolicy::siteHosts()) : '';
 ?>
-<body class="layout-fluid admin-body"<?= $adminSiteHosts !== '' ? ' data-cms-site-hosts="' . htmlspecialchars($adminSiteHosts, ENT_QUOTES, 'UTF-8') . '"' : '' ?>>
+<body class="layout-fluid admin-body"<?= $adminSiteHosts !== '' ? ' data-cms-site-hosts="' . htmlspecialchars($adminSiteHosts, ENT_QUOTES, 'UTF-8') . '"' : '' ?><?= defined('CMS_DEBUG') && CMS_DEBUG ? ' data-cms-debug="1"' : '' ?>>
     <a class="cms-skip-link" href="#cms-main">Zum Inhalt springen</a>
     <div class="page">

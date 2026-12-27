@@ -61,7 +61,7 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 | `CMS/lang/` | 2 |
 | `CMS/views/` | 31 |
 | `CMS/licenses/` | 17 |
-| `CMS/assets/css/` | 38 stylesheets |
+| `CMS/assets/css/` | 39 stylesheets |
 | `CMS/assets/js/` | 65 scripts + 30 ES modules (`admin-shell/`, `captcha/`, `community/`, `editor-blocks/`, `member/`, `post-editor/`) |
 
 ---
@@ -366,6 +366,7 @@ Subfolders / Unterordner: `admin/` (customizer: `customizer.php`, `customizer/co
 - `community.css`
 - `downloads.css`
 - `editorjs-content.css`
+- `editor-ui.css`
 - `feeds.css`
 - `forms-public.css`
 - `hub-sites.css`

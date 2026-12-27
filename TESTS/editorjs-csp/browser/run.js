@@ -73,7 +73,8 @@ function editorJsFiles() {
     return match ? Array.from(match[1].matchAll(/'([^']+)'/g)).map((m) => 'editorjs/' + m[1]) : [];
 }
 
-const ADMIN_CSS = ['tabler/css/tabler.min.css', 'css/admin-tabler.css', 'css/admin.css'];
+// Editor-Oberfläche seit 4.3.6 in editor-ui.css (EditorJsAssetService lädt sie mit jedem Editor, AJS-02).
+const ADMIN_CSS = ['tabler/css/tabler.min.css', 'css/admin-tabler.css', 'css/admin.css', 'css/editor-ui.css'];
 const publicHtml = php(['public']);
 const fixtureJson = php(['fixture']);
 const editorContexts = {};

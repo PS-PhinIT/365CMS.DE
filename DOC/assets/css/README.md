@@ -20,6 +20,7 @@ Der Ordner `CMS/assets/css/` enthält **keine Drittanbieter-Bibliothek**, sonder
 | Gruppe | Dateien |
 |---|---|
 | Admin-Grundgerüst | `admin-tabler.css` (Design-Tokens `--cms-*`, Schriften), `admin-shell.css` (Layout), `admin.css` |
+| Editor-Oberfläche (4.3.6) | `editor-ui.css`: Rahmen, Schnellleiste und Statuszeile des Editors, eigene Block-Tools, Mediathek-Auswahl, Einbettungen, Panel „Link-Eigenschaften“; lädt `EditorJsAssetService` mit jedem Editor (Admin und Mitgliederbereich) |
 | Admin-Bereiche | `admin-*.css` je Seite, z. B. `admin-post-editor.css`, `admin-editorial-calendar.css`, `admin-forms.css`, `admin-newsletter.css`, `admin-sidebar-editor.css` |
 | Öffentliche Inhalte | `editorjs-content.css` (Editor.js-Blöcke), `hub-sites.css`, `downloads.css`, `feeds.css`, `forms-public.css`, `knowledgebase-public.css`, `knowledgebase-tooltip.css`, `newsletter-public.css`, `community.css`, `captcha.css`, `cms-cookie-consent.css`, `a11y-contrast.css` |
 | Mitgliederbereich | `member-dashboard.css`, `member-newsletter.css`, `cms-mfa.css` |
