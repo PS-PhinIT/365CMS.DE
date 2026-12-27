@@ -279,6 +279,8 @@ T::run('4.3.5: Update, Sicherung und Doku-Sync lehnen doppelte Einträge und Dat
         'doppelter Dateiname' => [false, $build('dup', [['uploads/p.txt', 'gut'], ['uploads/q.txt', 'boese']], ['uploads/q.txt' => 'uploads/p.txt'])],
         'Datei vor Ordner' => [false, $build('file-first', [['uploads/a', 'x'], ['uploads/a/b.txt', 'y']])],
         'Ordner vor Datei' => [false, $build('folder-first', [['uploads/a/b.txt', 'y'], ['uploads/a', 'x']])],
+        'doppelter Name über leeres Segment (a//b)' => [false, $build('dslash-dup', [['uploads/p.txt', 'gut'], ['uploads//p.txt', 'boese']])],
+        'Kollision über leeres Segment (a//b)' => [false, $build('dslash-col', [['uploads/a', 'x'], ['uploads//a/b.txt', 'y']])],
         'Ordner-Eintrag vor Datei gleichen Namens' => [false, $build('dir-entry', [['uploads/a/', null], ['uploads/x', 'z']], ['uploads/x' => 'uploads/a'])],
     ];
 

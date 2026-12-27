@@ -471,7 +471,7 @@ final class DocumentationGithubZipSync
 
             // 4.3.5: doppelte Einträge und Datei/Ordner-Kollisionen (in jeder Reihenfolge) ablehnen; welcher Eintrag gewinnt, hinge
             // sonst von der ZIP-Bibliothek ab, und extractTo() scheiterte mitten im Entpacken an einer Datei auf einem Ordnernamen.
-            $entryPath = rtrim($normalized, '/');
+            $entryPath = implode('/', $segments); // leere Segmente (a//b) zählen nicht: gleicher Schlüssel wie beim Entpacken
             $isFolderEntry = str_ends_with($normalized, '/');
             if (isset($seenFiles[$entryPath]) || (!$isFolderEntry && isset($seenFolders[$entryPath]))) {
                 return false;
