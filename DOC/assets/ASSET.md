@@ -12,13 +12,13 @@
 ---
 
 ## Aktive Runtime-Bundles <!-- UPDATED: 2026-10-04 -->
-Führende Quelle für **aktive Laufzeitpfade** ist `CMS/assets/`. Das Root-Verzeichnis `CMS_ASSETS/` (Upstream-Archive als ZIP, früher `ASSETS/`) ist **Staging-/Quellmaterial**, nicht die produktive Wahrheit.
+Führende Quelle für **aktive Laufzeitpfade** ist `CMS/assets/`. Nachprüfbare Herkunft ist die Registry-Angabe in der Spalte *Quelle* (npm bzw. Packagist mit Version; Prüfsummen liefert die Registry, z. B. `npm view <paket>@<version> dist.integrity`). Die Upstream-Archive (ZIP) der Maintainer lagen früher im Root-Verzeichnis `CMS_ASSETS/` (davor `ASSETS/`); seit Commit `f67289011` liegt `CMS_ASSETS/` in einem **privaten Repository** und ist nicht Teil dieses Repositories. Es ist **Staging-/Quellmaterial**, nicht die produktive Wahrheit.
 
-| Library | Runtime-Stand | Zweck | Produktiver Pfad | Quelle (Staging) | Hinweis | Website | GitHub |
+| Library | Runtime-Stand | Zweck | Produktiver Pfad | Quelle (Registry; Archive im privaten `CMS_ASSETS/`) | Hinweis | Website | GitHub |
 |---|---|---|---|---|---|---|---|
 | `tabler` | `1.8.6` | Admin-/Member-UI | `CMS/assets/tabler/` | npm `@tabler/core@1.8.6` (`dist/`) | nur `css/tabler.min.css` und `js/tabler.min.js` übernehmen, jeweils ohne abschließenden `sourceMappingURL`-Kommentar (keine `.map`-Dateien in der Runtime); Flags/Payments/Marketing/`img/`/`libs/` werden nicht geladen | [tabler.io](https://tabler.io/) | [tabler/tabler](https://github.com/tabler/tabler) |
-| `editorjs` | `2.31.7` | Block-Editor | `CMS/assets/editorjs/` | `CMS_ASSETS/editor.js-2.31.7.zip` (Quellarchiv) bzw. npm `@editorjs/editorjs@2.31.7` `dist/editorjs.umd.js` | kuratierter Runtime-Satz aus Core-Dateien und gezielt gebauten Plugin-Artefakten wie `delimiter.umd.js` | [editorjs.io](https://editorjs.io/) | [codex-team/editor.js](https://github.com/codex-team/editor.js) |
-| `suneditor` | `3.4.3` | Legacy-WYSIWYG | `CMS/assets/suneditor/` | `CMS_ASSETS/suneditor-3.4.3.zip` (Inhalt des npm-Pakets `suneditor@3.4.3` inkl. `dist/`, Registry-Integrität siehe [`suneditor/README.md`](suneditor/README.md)) | Runtime wird aus `dist/` + `src/langs/de.js` übernommen; 3.4.x schließt die Sanitizer-Advisories aus 3.3.x | [suneditor.com](https://suneditor.com/) | [JiHong88/suneditor](https://github.com/JiHong88/suneditor) |
+| `editorjs` | `2.31.7` | Block-Editor | `CMS/assets/editorjs/` | npm `@editorjs/editorjs@2.31.7` `dist/editorjs.umd.js` (Quellarchiv `editor.js-2.31.7.zip` nur im privaten `CMS_ASSETS/`) | kuratierter Runtime-Satz aus Core-Dateien und gezielt gebauten Plugin-Artefakten wie `delimiter.umd.js` | [editorjs.io](https://editorjs.io/) | [codex-team/editor.js](https://github.com/codex-team/editor.js) |
+| `suneditor` | `3.4.3` | Legacy-WYSIWYG | `CMS/assets/suneditor/` | npm `suneditor@3.4.3` inkl. `dist/` (Registry-Integrität siehe [`suneditor/README.md`](suneditor/README.md); Archiv `suneditor-3.4.3.zip` nur im privaten `CMS_ASSETS/`) | Runtime wird aus `dist/` + `src/langs/de.js` übernommen; 3.4.x schließt die Sanitizer-Advisories aus 3.3.x | [suneditor.com](https://suneditor.com/) | [JiHong88/suneditor](https://github.com/JiHong88/suneditor) |
 | `photoswipe` | `5.4.4` | Lightbox | `CMS/assets/photoswipe/` | npm `photoswipe@5.4.4` (`dist/*.esm.min.js`, `dist/photoswipe.css`) | nur produktive Frontend-Dateien übernehmen | [photoswipe.com](https://photoswipe.com/) | [dimsemenov/PhotoSwipe](https://github.com/dimsemenov/PhotoSwipe) |
 | `Carbon` | `3.17.0` | Datum / Zeit | `CMS/assets/Carbon/src/Carbon/`, `CMS/assets/Carbon/lazy/Carbon/` | Packagist `nesbot/carbon` 3.17.0 (`src/Carbon/`, `lazy/`) | Upstream-Layout `src/` + `lazy/` beibehalten (relative `lazy/`-Requires); ohne `Laravel/`, `PHPStan/`, `Cli/`; `symfony/polyfill-time` nicht übernommen (nur für `\Time\Duration`, im CMS ungenutzt) | [carbonphp.github.io/carbon](https://carbonphp.github.io/carbon/) | [CarbonPHP/carbon](https://github.com/CarbonPHP/carbon) |
 | `ldaprecord` | `4.1.4` | LDAP / Active Directory | `CMS/assets/ldaprecord/` | Packagist `directorytree/ldaprecord` 4.1.4 (`src/`) | kompletter Source-Ordner für PSR-4, ohne `Testing/` | [ldaprecord.com](https://ldaprecord.com/) | [DirectoryTree/LdapRecord](https://github.com/DirectoryTree/LdapRecord) |
@@ -38,9 +38,9 @@ Führende Quelle für **aktive Laufzeitpfade** ist `CMS/assets/`. Das Root-Verze
 | `htmlpurifier` | `4.19.1` (Tag `v4.19.1`) | XSS-Schutz | `CMS/assets/htmlpurifier/` | Packagist `ezyang/htmlpurifier` (`library/`) | produktive Sanitizer-Basis | [htmlpurifier.org](https://htmlpurifier.org/) | [ezyang/htmlpurifier](https://github.com/ezyang/htmlpurifier) |
 | `melbahja-seo` | `3.1.0` (Tag `v3.1.0`, Commit `2e2f35c`; 5 Dateien unter `src/Sitemap/`, `src/Utils/` (inkl. `HttpClient.php` ohne `curl_close()`), `src/Interfaces/` lokal angepasst) | SEO-Helfer | `CMS/assets/melbahja-seo/` | Packagist `melbahja/seo` | mittelfristig in Core-Services zerlegbar | [packagist.org/packages/melbahja/seo](https://packagist.org/packages/melbahja/seo) | [melbahja/seo](https://github.com/melbahja/seo) |
 | `psr` | Log 3.0.2, EventDispatcher 1.0.0, Container 2.0.2, Clock 1.0.0, SimpleCache 3.0.0 | PSR-Interfaces | `CMS/assets/psr/` | Packagist `psr/*` | vollständige Originalpakete statt Minimal-Shim | [php-fig.org/psr](https://www.php-fig.org/psr/) | [php-fig](https://github.com/php-fig) |
-| `dompdf` | `3.1.6` | PDF-Erzeugung | `CMS/assets/dompdf*/`, `CMS/assets/masterminds-html5/`, `CMS/assets/sabberworm-php-css-parser/` | `CMS_ASSETS/dompdf-3.1.6.zip` (`dompdf/vendor/`), dazu `PHP-CSS-Parser-9.5.0.zip` und `html5-php-2.13.0.zip` | je Paket ein Ordner, geladen über `assets/autoload.php`; `sabberworm/php-css-parser` 9.5.0 und `masterminds/html5` 2.13.0 ersetzen die im Dompdf-Archiv enthaltenen 8.9.0/2.10.0 | [dompdf.github.io](https://dompdf.github.io/) | [dompdf/dompdf](https://github.com/dompdf/dompdf) |
+| `dompdf` | `3.1.6` | PDF-Erzeugung | `CMS/assets/dompdf*/`, `CMS/assets/masterminds-html5/`, `CMS/assets/sabberworm-php-css-parser/` | Packagist `dompdf/dompdf` 3.1.6, `dompdf/php-font-lib` 1.0.2, `dompdf/php-svg-lib` 1.0.2, `sabberworm/php-css-parser` 9.5.0, `masterminds/html5` 2.13.0 (Archive `dompdf-3.1.6.zip`, `PHP-CSS-Parser-9.5.0.zip`, `html5-php-2.13.0.zip` nur im privaten `CMS_ASSETS/`) | je Paket ein Ordner, geladen über `assets/autoload.php`; `sabberworm/php-css-parser` 9.5.0 und `masterminds/html5` 2.13.0 ersetzen die im Dompdf-Archiv enthaltenen 8.9.0/2.10.0; seit 4.3.6 nur `src/`/`lib/`, Lizenz-, Autoren- und `VERSION`-Dateien, ohne `bin/`, `phpunit.xml`, `README`/`CHANGELOG`/`RELEASE`/`UPGRADING` und `composer.json` | [dompdf.github.io](https://dompdf.github.io/) | [dompdf/dompdf](https://github.com/dompdf/dompdf) |
 | `fonts` | Inter `5.3.0`, JetBrains Mono `5.3.0`, Source Serif 4 `5.3.1` (Fontsource-Variable-Pakete) | Admin-Schriften: UI, Code, Beitragstitel im Editor | `CMS/assets/fonts/<schrift>/` | npm `@fontsource-variable/inter`, `@fontsource-variable/jetbrains-mono`, `@fontsource-variable/source-serif-4` (`files/*-latin-wght-normal.woff2`, `*-latin-ext-wght-normal.woff2`) | nur die variablen WOFF2-Dateien (latin, latin-ext) plus `LICENSE` (SIL OFL 1.1); eingebunden per `@font-face` in `admin-tabler.css`, keine externen Font-Requests | [fontsource.org](https://fontsource.org/) | [fontsource/font-files](https://github.com/fontsource/font-files) |
-| `css/js/images` | intern | 365CMS-eigene Runtime-Assets | `CMS/assets/css/`, `CMS/assets/js/`, `CMS/assets/images/` | `ASSETS/css/`, `ASSETS/js/`, `ASSETS/images/` | kein Third-Party-Bundle; Bildinventar siehe [`DOC/assets/images/README.md`](images/README.md) | – | – |
+| `css/js/images` | intern | 365CMS-eigene Runtime-Assets | `CMS/assets/css/`, `CMS/assets/js/`, `CMS/assets/images/` | eigene Quelle ist `CMS/assets/` selbst (der frühere Staging-Ordner `ASSETS/` ist nicht mehr im Repository) | kein Third-Party-Bundle; Bildinventar siehe [`DOC/assets/images/README.md`](images/README.md) | – | – |
 
 Zusätzlich produktiv relevant:
 
@@ -54,16 +54,17 @@ Die Website-/GitHub-Spalten nennen das Hauptprojekt. Die vollständige Upstream-
 
 ## Synchronisationsregeln <!-- UPDATED: 2026-10-04 -->
 
-Die Synchronisation von `/ASSETS` nach `/CMS/assets` ist **selektiv**, nicht spiegelnd. Ein vollständiges Rekursiv-Kopieren ganzer Upstream-Repositories würde Tests, Build-Tooling, `node_modules`, Dokumentation oder falsche Laufzeitpfade mit in die Runtime tragen.
+Die Synchronisation aus dem Staging (früher `/ASSETS`, heute das private `CMS_ASSETS/`) bzw. aus dem Registry-Paket nach `/CMS/assets` ist **selektiv**, nicht spiegelnd. Ein vollständiges Rekursiv-Kopieren ganzer Upstream-Repositories würde Tests, Build-Tooling, `node_modules`, Dokumentation oder falsche Laufzeitpfade mit in die Runtime tragen.
 
 Wichtige Regeln im aktuellen Stand:
 
-1. **`CMS_ASSETS/` (früher `ASSETS/`) ist Staging, `CMS/assets/` ist Runtime.**
+1. **`CMS_ASSETS/` (privates Repository, früher `ASSETS/` hier im Repository) ist Staging, `CMS/assets/` ist Runtime.**
 2. **Frontend-Bundles nur als Build-Artefakte übernehmen.** Das gilt insbesondere für `tabler`, `PhotoSwipe`, `editor.js` und `suneditor`.
 3. **`editorjs` bleibt kuratiert.** Der Core `editorjs.umd.js` wird bytegleich aus dem offiziellen Build übernommen (aktuell 2.31.7); die lokal angepassten Plugin-Bundles (z. B. `link.umd.js`, `delimiter.umd.js`) sind davon unabhängig. Die Runtime orientiert sich an `CMS/core/Services/EditorJs/EditorJsAssetService.php`, nicht am gesamten Plugin-Baum; Zusatzartefakte wie `delimiter.umd.js` müssen bei neuen Plugin-Ständen gezielt gebaut oder aktualisiert werden.
 4. **`suneditor` ist ein Sonderfall.** Für die Runtime werden `suneditor.min.js`, `suneditor.min.css` und `src/langs/de.js` (das ungenutzte `suneditor-contents.min.css` ist seit 3.4.19 nicht mehr Teil der Runtime) aus dem gebauten Paketstand übernommen; fehlt `dist/` nach einem frischen Upstream-Download, kommen die Artefakte aus dem npm-Paket gleicher Version oder SunEditor wird lokal gebaut. Einziger CMS-Aufrufer ist `EditorService::render()` (Member-Profil, nur bei `setting_editor_type = suneditor`); er nutzt die 3.x-API: Plugins explizit übergeben, `value`, `events.onChange`, `$.html.get()`/`$.html.set()`.
 5. **`dompdf` liegt seit 4.3.4 unter `CMS/assets/`** und lädt wie alle anderen Pakete über `CMS/assets/autoload.php`.
 6. **Sicherheits- und Standard-Bibliotheken nicht umstrukturieren, solange der Autoload-Vertrag stabil bleiben muss.** Das betrifft u. a. `htmlpurifier`, `php-jwt`, `webauthn`, `twofactorauth`, `ldaprecord`, `mailer`, `mime` und `translation`.
+7. **Keine Entwicklerdateien übernehmen (seit 4.3.6 geprüft).** Nicht nach `CMS/assets/`: `bin/`-Skripte, `phpunit.xml*`, Tests, Build-Tooling und Paket-Doku (`README`, `CHANGELOG`, `RELEASE`, `UPGRADING`). `LICENSE`-, `AUTHORS`-/`CREDITS`-Dateien bleiben. Ein automatischer Test lehnt `*/bin/*.php` und `phpunit.xml*` unter `CMS/assets/` ab, für die Dompdf-Pakete auch die Paket-Doku.
 
 ---
 
@@ -96,7 +97,7 @@ Es gibt **keine zentrale Repo-weite Bundling-Pipeline**. Asset-Updates sind weit
 
 Empfohlener Ablauf pro Update:
 
-1. Quellstand in `CMS_ASSETS/` (ZIP-Archive) bzw. im Upstream-Paket prüfen
+1. Quellstand im Upstream-Paket prüfen (npm/Packagist mit Version und Registry-Prüfsumme); die ZIP-Archive in `CMS_ASSETS/` gibt es nur im privaten Asset-Repository der Maintainer
 2. Nur den tatsächlich produktiven Runtime-Scope nach `CMS/assets/` übernehmen
 3. `CMS/assets/autoload.php` sowie Core-Verträge (`VendorRegistry`, `PdfService`, Editor-Services) gegen Pfadänderungen prüfen
 4. Falls ein Upstream nur Source-Dateien enthält, den Build lokal erzeugen und **erst dann** die Artefakte übernehmen
@@ -128,10 +129,10 @@ dort und in [`DOC/FILELIST.md`](../FILELIST.md) gemeinsam zu ergänzen.
 
 ## Neue Kandidaten außerhalb der Runtime <!-- UPDATED: 2026-10-04 -->
 
-Folgende Pakete liegen als Archiv unter `CMS_ASSETS/`, sind aber **nicht** produktiv in `CMS/assets/` integriert:
+Folgende Pakete liegen als Archiv im privaten `CMS_ASSETS/` (nicht in diesem Repository), sind aber **nicht** produktiv in `CMS/assets/` integriert:
 
-- `symfony/cache` (`CMS_ASSETS/cache-8.1.8.zip`)
-- `phpstan/phpstan` (`CMS_ASSETS/phpstan-2.2.16.zip`): Entwicklungswerkzeug, nie Teil der Runtime
+- `symfony/cache` 8.1.8 (Packagist, Archiv `cache-8.1.8.zip`)
+- `phpstan/phpstan` 2.2.16 (Packagist, Archiv `phpstan-2.2.16.zip`): Entwicklungswerkzeug, nie Teil der Runtime
 
 Hinweis seit `3.3.42`: Tabler Icons wurden aus dem Beobachtungskandidaten-Status in die produktive Runtime übernommen. Die lokale Kopie unter `CMS/assets/tabler-icons/` ersetzt externe jsDelivr-/Tabler-Icon-Webfont-Requests im Admin-Header.
 
@@ -144,7 +145,7 @@ Für diese Kandidaten gilt:
 
 Zusätzlich wichtig im aktuellen Stand:
 
-- Das zuvor mitgeführte Paket `stichoza/google-translate-php` wurde **bewusst aus `/ASSETS` entfernt** und wird nicht weiter als aktiver Integrationskandidat geführt.
+- Das zuvor mitgeführte Paket `stichoza/google-translate-php` wurde **bewusst aus dem früheren Staging-Ordner `/ASSETS` entfernt** und wird nicht weiter als aktiver Integrationskandidat geführt.
 - Die früheren Beobachtungskandidaten `guzzlehttp/guzzle`, `adhocore/jwt`, `monolog-bundle` und `msgraph-sdk-php` lagen nur im alten Staging-Ordner `ASSETS/`, der nicht mehr im Repository ist. Sie werden nicht weiter geführt; der Graph-Mailversand nutzt eigene HTTP-Aufrufe (`AzureMailTokenProvider`). Die zugehörigen Staging-/Referenz-Einträge in `CMS/core/VendorRegistry.php` sind seit 3.4.19 entfernt.
 - Für Übersetzungs- und Rewrite-Funktionen gilt der **providerbasierte AI-Services-Ansatz**; Details stehen in [ai/AI-SERVICES.md](../ai/AI-SERVICES.md) und im Admin-Kontext unter [admin/system-settings/AI-SERVICES.md](../admin/system-settings/AI-SERVICES.md).
 

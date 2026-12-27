@@ -9,7 +9,7 @@
 
 ## Quellordner
 
-- Originalquelle: offizieller Build `dist/editorjs.umd.js` aus npm `@editorjs/editorjs@2.31.7` (Quellarchiv: `CMS_ASSETS/editor.js-2.31.7.zip`, enthält kein `dist/`)
+- Originalquelle: offizieller Build `dist/editorjs.umd.js` aus npm `@editorjs/editorjs@2.31.7` (das Quellarchiv `editor.js-2.31.7.zip` liegt nur im privaten Asset-Repository `CMS_ASSETS/` und enthält kein `dist/`)
 - Runtime-Ziel: `CMS/assets/editorjs/editorjs.umd.js`
 
 ## Verwendung in 365CMS
@@ -30,6 +30,7 @@
 - Der Core wird bytegleich aus dem offiziellen 2.31.7-Build in `CMS/assets/editorjs/editorjs.umd.js` bereitgestellt. Der bisherige 2.31.6-Core war ebenfalls unverändert; lokale 365CMS-Anpassungen stecken ausschließlich in den Plugin-Bundles (z. B. lokal gebautes `delimiter.umd.js`) und in `CMS/assets/js/editor-init.js`, die vom Core-Update unberührt bleiben.
 - Die Page/Post-Tools werden als lokale UMD-Dateien aus `CMS/assets/editorjs/` geladen: Core, Basis-Tools und stabile Erweiterungen werden deterministisch vor `CMS/assets/js/editor-init.js` eingebunden.
 - `CMS/assets/js/editor-init.js` ist nur noch die 365CMS-Factory/Normalizer-Schicht: Sie verdrahtet die UMD-Globals (`Paragraph`, `Header`, `EditorjsList`, `ImageTool`, `Quote`, `CodeTool`, `Table`, `Delimiter`, `Embed`, `LinkTool`, `AttachesTool`, `Warning`, `RawTool`, `Accordion`/`AccordionBlock`, `CmsImageGalleryTool`, `InlineCode`, `Underline`, `Strikethrough`, `CmsLinkInlineTool`, `TgSpoilerEditorJS`, `ColorPlugin`) sowie lokale Factory-Tools wie `CmsMarkerTool` und die Plugin-Globals (`Undo`, `DragDrop`) mit Upload-, Save-, History- und Legacy-Datenkompatibilität.
+- `link.umd.js` ist lokal gebaut (Basis `@editorjs/link` ≈ 2.6.2, keinem npm-Build exakt zuzuordnen; Quelle und Build-Weg liegen nicht im Repository). Prüfbar ist nur die ausgelieferte Datei: 30 601 Bytes, SHA-256 `1a373ccc1789178fe0c3a8629f5407ffecadf8687f5234b0d2151ee350527dcf`. Ein automatischer Test vergleicht die Datei mit diesem Wert; wer sie ändert, trägt hier den neuen Wert ein.
 - `link.umd.js`, `image.umd.js` und `attaches.umd.js` sind gegenüber dem npm-Build lokal angepasst: Der mitgebündelte `@codexteam/ajax`-Shim ermittelt das globale Objekt über `globalThis` statt `new Function("return this")`, und der `setImmediate`-Polyfill führt keine String-Callbacks mehr aus. Damit laufen sie unter der Produktiv-CSP (kein `unsafe-eval`, Trusted Types) ohne `securitypolicyviolation`. Beim Aktualisieren eines dieser Pakete die Anpassung erneut anwenden; die automatischen CSP-Tests schlagen sonst fehl.
 - Plugin-Registrierung ist defensiv: optionale Tools werden nur aktiviert, wenn ihr lokales UMD-Global tatsächlich vorhanden ist. Dadurch gibt es keine toten Toolbar-Buttons und keine parallelen Modul-/Eval-Loader.
 
