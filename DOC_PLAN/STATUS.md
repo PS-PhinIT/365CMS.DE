@@ -57,7 +57,13 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
   Der Marketplace-Upload `RELEASE/PUBLIC/` steht auf 4.3.2 (cms-importer 3.2.1); hochladen muss ihn der Betreiber.
 - [x] **4.3.3 ausgeliefert** (27.12.2026, unsigniert): AP-433-01 … 04 mit den für 4.4 vorgemerkten Teilen aus dem Audit 4.3, den offenen Fragen aus Abschnitt 7 und den fehlenden Testfällen, je mit Regressionstest; Schema unverändert v28.
   Der Marketplace-Upload `RELEASE/PUBLIC/` steht auf 4.3.3 (cms-importer 3.2.2 im Core-Paket); hochladen muss ihn der Betreiber.
-- [ ] Restpunkte nach 4.3.3 ([v4.3/AUDIT-4.3.md](v4.3/AUDIT-4.3.md), Abschnitt 5): REPAIR/OPTIMIZE ohne Sperre `schema`, `createDefaultAdmin()` bei gleichzeitigem Erststart, Sperrrichtlinie im Verzeichnis (Betrieb).
+- [x] Restpunkte nach 4.3.3 ([v4.3/AUDIT-4.3.md](v4.3/AUDIT-4.3.md), Abschnitt 5): REPAIR/OPTIMIZE ohne Sperre `schema` und `createDefaultAdmin()` bei gleichzeitigem Erststart erledigt mit 4.3.4 (AP-434-05, Suiten `ops` und `schema-upgrade`); die Sperrrichtlinie im Verzeichnis bleibt Sache des Betriebs.
+
+### Release 4.3.4
+
+- [x] **4.3.4 ausgeliefert** (27.12.2026, unsigniert): AP-434-01 … 07 mit den Restpunkten aus dem Audit von 4.2.0 (Medien und Archive, Fremdtexte und Webhooks, Schlüsselwechsel, Rollen-Hooks und KI, CSV- und Feed-Importe, Abbruch im Update-Tausch, Barrierefreiheit und Moderation), je mit Regressionstest; dazu aktualisierte und bereinigte Bibliotheken (alle unter `CMS/assets/`, kein `CMS/vendor/` mehr), Schema unverändert v28. Abgleich der Reste in [v4.3/CARRYOVER-4.2X.md](v4.3/CARRYOVER-4.2X.md).
+  Der Marketplace-Upload `RELEASE/PUBLIC/` steht auf 4.3.4, die Core-Pakete liegen seitdem nur noch unter `RELEASE/PUBLIC/core/365cms/`; hochladen muss ihn der Betreiber.
+- [x] Lücken aus der Nachprüfung von 4.3.4 mit 4.3.5 schließen ([v4.3/CARRYOVER-4.2X.md](v4.3/CARRYOVER-4.2X.md#mit-435-geschlossen)): feste Theme-Texte (AP-14.5), umgekehrte Kollision im Content-Import, Audit-Zeile für Update-Reste, Entra `error[]`, Cache des `AdminNoticeService`, Abfragemuster in `ApiRouter`/`FeedService`, zwei Reste zu WCAG 1.4.12.
 
 ### Inhaltsplattform
 
