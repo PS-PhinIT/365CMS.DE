@@ -54,6 +54,9 @@ function meridian_format_date(string $date, bool $short = true): string { return
 function meridian_author_initials(string $name): string { return 'X'; }
 function meridian_reading_time(string $content): int { return 1; }
 function meridian_show_author(): bool { return false; }
+// Seit 4.3.5 gibt blog-single.php die Kennzeichnung „Anzeige“ aus; hier nicht gekennzeichnet (Suite sponsored-content prüft sie).
+function meridian_post_sponsored_badge(array|object $post, string $context = 'list'): string { return ''; }
+function meridian_post_sponsored_class(array|object $post): string { return ''; }
 /** @return list<object> */
 function meridian_get_related_posts(int $categoryId, int $excludeId, int $limit = 3): array { return []; }
 
