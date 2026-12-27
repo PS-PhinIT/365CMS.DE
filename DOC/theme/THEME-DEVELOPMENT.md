@@ -77,7 +77,7 @@ Health-Check beim Aktivieren (`ThemeManager::healthCheckTheme()`): `style.css` v
 |---|---|
 | `home` | keine (die Startseite liest selbst: Customizer-Modus `posts` oder `landing`) |
 | `page` | `$page` (Array, `content` = gerendertes, bereinigtes HTML; auch Hub-Sites; ab 3.4.20 zusätzlich `meta` aus der Seitenvorlage), `$contentLocale`. Mit gewählter Seitenvorlage wird deren Datei (z. B. `page-landing.php`) statt `page.php` gerendert. |
-| `blog` | `$posts` (Objekte), `$total`, `$currentPage`, `$totalPages`, `$perPage` (Paginierung `?p=N`) |
+| `blog` | `$posts` (Objekte), `$total`, `$currentPage`, `$totalPages`, `$perPage` (Paginierung `?page=N`, ältere Links mit `?p=N` werden weiter gelesen; hinter der letzten Seite 404) |
 | `blog-single` | `$post` (Objekt), `$contentLocale` |
 | `category` | `$category` (Array), `$posts`, `$query`, `$total`, `$currentPage`, `$totalPages`, `$perPage`; Übersicht `/kategorie` mit `$overviewItems` |
 | `tag` | `$tag` (`name`, `slug`, `slug_de`, `slug_en`), `$posts`, `$query`, … ; Übersicht `/tag` mit `$overviewItems` |
@@ -87,6 +87,7 @@ Health-Check beim Aktivieren (`ThemeManager::healthCheckTheme()`): `style.css` v
 | `error` (und `<status>.php`) | `$error_code` (int), `$error_title`, `$error_message` (leer = Theme-Standardtext), `$title` (nur wenn ein Titel übergeben wurde). Eigenständiger Modus zusätzlich `$error_standalone = true` und bei 503 `$error_retry_after` (Sekunden): ohne Header/Footer, ohne Datenbankzugriff, das Template gibt das ganze HTML-Dokument aus. |
 | `login`, `register`, `forgot-password` | nur im Auth-Modus `legacy` ([../admin/themes-design/CMS-LOGINPAGE.md](../admin/themes-design/CMS-LOGINPAGE.md)) |
 
+- **Reihenfolge der Listen (ab 4.3.6):** Blog, Kategorie-, Tag- und Autorenarchiv, Startseite und Feed sortieren nach `published_at` absteigend, bei gleichem Zeitpunkt nach `id` absteigend, damit kein Beitrag beim Blättern doppelt erscheint oder fehlt. Ein veröffentlichter Beitrag ohne `published_at` (ältere Daten vor dem Datenbank-Update) wird nach `created_at` einsortiert. Eigene Beitragsabfragen eines Themes sollten dieselbe Regel nutzen: `(new \CMS\Routing\ThemeArchiveRepository())->postSortKey('p') . ' DESC, p.id DESC'`.
 - **Suche:** Treffer sind bereits gefiltert (jedes Suchwort im sichtbaren Text) und sortiert; ohne Suchbegriff keine Treffer. Formulare senden `q`, `type`, `sort`.
 - **Links:** Beitrags-URLs mit `PermalinkService::buildPostUrl()`, Archive mit `cms_get_archive_url()`, lokalisierte Pfade mit `ContentLocalizationService::buildLocalizedPath()`.
 - **Aktueller Inhalt im Header (ab 3.4.20):** `ThemeManager::render()` setzt vor `header.php` `$GLOBALS['post']` bzw. `$GLOBALS['page']` (bei `404`/`error` werden beide entfernt). Darauf bauen die Core-SEO-Ausgabe (`SEOService::renderCurrentHeadTags()`: Beschreibung, Robots, Canonical, hreflang, Open Graph, Twitter, JSON-LD) und `SEOService::getCurrentSeoPayload()` auf. Themes müssen die Variablen nicht mehr selbst setzen.

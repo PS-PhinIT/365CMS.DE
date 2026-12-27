@@ -118,7 +118,7 @@ Seit 3.5.6 sind alle suchmaschinenbezogenen Einstellungen hier gebündelt (vorhe
 ### Technisches SEO (`/admin/seo-technical`)
 
 - **Archive noindex** (`noindex_archives`) und **Tags noindex** (`noindex_tags`): Kategorie- bzw. Schlagwort-Archive (alle Archiv-Basen und Sprachen) erhalten `noindex`.
-- **Pagination-SEO** (`pagination_rel`, Standard an): Folgeseiten (`?p=2`, `?page=2`) erhalten einen eigenen Canonical mit Seitenparameter; aus = Canonical der ersten Seite. `rel="prev/next"` wird nicht ausgegeben (von Google nicht mehr ausgewertet).
+- **Pagination-SEO** (`pagination_rel`, Standard an): Folgeseiten (`?page=2`, ältere Links `?p=2`) erhalten einen eigenen Canonical mit `?page=N`, dem Parameter der Seitenlinks; aus = Canonical der ersten Seite. `rel="prev/next"` wird nicht ausgegeben (von Google nicht mehr ausgewertet).
 - **Hreflang** (`hreflang_enabled`): DE/EN-Gruppen.
 - **Automatische Weiterleitung bei Slug-Änderung** (`auto_redirect_slug`, Standard an): 301-Regel vom alten auf den neuen Pfad, für Beiträge nur, wenn der Beitrag öffentlich war, und nie beim Autosave.
 - **Broken-Link-Scan** (`SeoBrokenLinkService`) mit Ignorierliste.
