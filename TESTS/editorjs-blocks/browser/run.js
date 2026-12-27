@@ -506,6 +506,23 @@ async function savedBlocks(page) {
         check(page.errors.length === 0 && embedState.length === 1 && embedState[0].startsWith('embed:Bild'), 'Shift+Enter bleibt beim Editor (kein neuer Block, kein Fehler): ' + JSON.stringify(embedState));
         await page.close();
 
+        // Audit 4.2 AP-15 (CodeQL js/xss): eingefügtes HTML wird in einem inerten Dokument geparst, Handler fremder Bilder laufen nicht.
+        console.log('\n== Einfügen von HTML: inert geparst');
+        page = await openEditor(browser, base, 'type=post');
+        await page.click('#editorjs .codex-editor__redactor');
+        await page.locator('#editorjs .cms-editorjs-paragraph, #editorjs .ce-paragraph').first().click();
+        await page.evaluate(() => {
+            const data = new DataTransfer();
+            data.setData('text/html', '<h2>Eingefügter Titel</h2><p>Absatz <b>fett</b></p><img src="/cms-paste-probe.png" onerror="window.__cmsPasteProbe = (window.__cmsPasteProbe || 0) + 1">');
+            data.setData('text/plain', 'Eingefügter Titel Absatz fett');
+            document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+        });
+        await page.waitForTimeout(1200);
+        const pasted = await savedBlocks(page);
+        check(pasted.some((b) => b.type === 'header' && /Eingefügter Titel/.test(b.data.text || '')) && pasted.some((b) => b.type === 'paragraph' && /Absatz/.test(b.data.text || '')), 'Überschrift, Absatz und Bild aus dem eingefügten HTML: ' + JSON.stringify(pasted.map((b) => b.type)));
+        check(await page.evaluate(() => window.__cmsPasteProbe === undefined), 'onerror des eingefügten Bildes läuft beim Umwandeln nicht (der Bildblock übernimmt nur die Adresse)');
+        await page.close();
+
         console.log('\n== Vorfallsanzeige im Frontend');
         page = await browser.newPage({ viewport: { width: 1200, height: 900 }, deviceScaleFactor: 2 });
         page.errors = [];

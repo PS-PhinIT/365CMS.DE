@@ -279,10 +279,25 @@
         }
     }
 
+    var inertHtmlDocument = null;
+
+    /**
+     * Leerer Container in einem eigenen HTML-Dokument ohne Browsing-Kontext: Fremd-HTML (Zwischenablage, Altbestand) wird dort
+     * geparst wie in einem `<div>` der Seite, aber Bilder laden nicht und Event-Handler wie `<img onerror>` laufen nicht – auch
+     * ohne Trusted Types/CSP (Audit 4.2 AP-15, CodeQL js/xss in stripTags() und htmlToBlocks()).
+     */
+    function createInertContainer() {
+        if (!inertHtmlDocument && document.implementation && typeof document.implementation.createHTMLDocument === 'function') {
+            inertHtmlDocument = document.implementation.createHTMLDocument('');
+        }
+
+        return (inertHtmlDocument || document).createElement('div');
+    }
+
     function stripTags(value) {
-        var element = document.createElement('div');
+        var element = createInertContainer();
         element.innerHTML = String(value || '').replace(/<br\s*\/?>/gi, '\n');
-        return (element.textContent || element.innerText || '').trim();
+        return (element.textContent || '').trim();
     }
 
     function escapeHtml(value) {
@@ -1615,7 +1630,7 @@
     }
 
     function htmlToBlocks(value) {
-        var root = document.createElement('div');
+        var root = createInertContainer();
         var source;
         var blocks = [];
 
