@@ -17,6 +17,15 @@ final class SeoBrokenLinkService
     private const IGNORE_KEY = 'ignored_paths';
     private const MAX_FINDINGS = 150;
     private const MAX_SOURCE_PREVIEW = 5;
+    /** Geprüfte Inhalte je Typ (zuletzt geänderte zuerst), wie bisher über SeoAuditService. */
+    private const SCAN_ROW_LIMIT_PER_TYPE = 1000;
+    /** Inhalte je Abfrage beim Linkscan (Audit 4.3.6 PERF-17). */
+    private const SCAN_CONTENT_BATCH = 100;
+    /** Typ => [Tabelle ohne Präfix, geprüfte Status]. */
+    private const SCAN_SOURCES = [
+        'page' => ['pages', ['published', 'draft', 'pending', 'private']],
+        'post' => ['posts', ['published', 'draft']],
+    ];
     private const STATIC_PUBLIC_PATHS = [
         '/',
         '/blog',
@@ -85,9 +94,27 @@ final class SeoBrokenLinkService
         $startedAt = microtime(true);
 
         try {
+            // Audit 4.3.6 PERF-17: nur id, Titel, Slug und Datum der Inhalte, die Inhalte selbst blockweise (vorher bis zu
+            // 2 × 1.000 Zeilen mit allen SEO-Spalten und vollem Inhalt auf einmal).
             $auditRows = $this->loadAuditRows();
             $redirectData = $this->redirectService->getAdminData();
             $knownValidPaths = $this->collectKnownValidPaths($auditRows, $redirectData);
+
+            $contentLinks = $this->collectContentLinks($auditRows);
+            $sitemapCandidates = $this->loadSitemapCandidates();
+
+            // Ziele außerhalb der geprüften Inhalte (ältere Beiträge, Sitemap mit mehr Einträgen) gegen die Datenbank prüfen,
+            // statt sie als defekt zu melden.
+            $unknownPaths = [];
+            foreach ($contentLinks as $entry) {
+                foreach ($entry['paths'] as $path) {
+                    $unknownPaths[$path] = true;
+                }
+            }
+            foreach ($sitemapCandidates as $candidate) {
+                $unknownPaths[(string) ($candidate['target_path'] ?? '')] = true;
+            }
+            $knownValidPaths += $this->resolveExistingContentPaths(array_keys(array_diff_key($unknownPaths, $knownValidPaths, ['' => true])));
 
             $findings = [];
             $sourceOccurrences = [
@@ -97,13 +124,12 @@ final class SeoBrokenLinkService
                 'not_found_log' => 0,
             ];
 
-            foreach ($auditRows as $row) {
-                $sourceTitle = trim((string) ($row['title'] ?? ''));
-                $sourceType = trim((string) ($row['type'] ?? ''));
-                $sourceSlug = trim((string) ($row['slug'] ?? ''));
-                $contentLinks = $this->extractInternalPathsFromHtml((string) ($row['content'] ?? ''));
+            foreach ($contentLinks as $entry) {
+                $sourceTitle = $entry['title'];
+                $sourceType = $entry['type'];
+                $sourceSlug = $entry['slug'];
 
-                foreach ($contentLinks as $targetPath) {
+                foreach ($entry['paths'] as $targetPath) {
                     if (isset($knownValidPaths[$targetPath])) {
                         continue;
                     }
@@ -117,7 +143,7 @@ final class SeoBrokenLinkService
                 }
             }
 
-            foreach ($this->loadSitemapCandidates() as $candidate) {
+            foreach ($sitemapCandidates as $candidate) {
                 $targetPath = (string) ($candidate['target_path'] ?? '');
                 if ($targetPath === '' || isset($knownValidPaths[$targetPath])) {
                     continue;
@@ -352,8 +378,141 @@ final class SeoBrokenLinkService
      */
     private function loadAuditRows(): array
     {
-        $rows = $this->seoService->getAuditRows();
-        return is_array($rows) ? $rows : [];
+        // Audit 4.3.6 PERF-17: eigene schlanke Abfrage statt SEOService::getAuditRows() (alle SEO-Spalten und voller Inhalt).
+        // Dieselbe Auswahl wie bisher: je Typ die zuletzt geänderten Inhalte in den geprüften Status.
+        $rows = [];
+        foreach (self::SCAN_SOURCES as $type => [$table, $statuses]) {
+            $statusList = "'" . implode("', '", $statuses) . "'";
+            $result = $this->db->get_results(
+                "SELECT id, title, slug, published_at, created_at
+                 FROM {$this->prefix}{$table}
+                 WHERE status IN ({$statusList})
+                 ORDER BY updated_at DESC
+                 LIMIT " . self::SCAN_ROW_LIMIT_PER_TYPE
+            ) ?: [];
+            foreach ($result as $row) {
+                $rows[] = [
+                    'type' => $type,
+                    'id' => (int) ($row->id ?? 0),
+                    'title' => (string) ($row->title ?? ''),
+                    'slug' => (string) ($row->slug ?? ''),
+                    'published_at' => (string) ($row->published_at ?? ''),
+                    'created_at' => (string) ($row->created_at ?? ''),
+                ];
+            }
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Interne Linkziele je Inhalt; die Inhalte werden in Blöcken zu SCAN_CONTENT_BATCH Zeilen geladen.
+     *
+     * @param list<array<string, mixed>> $auditRows
+     * @return list<array{type: string, title: string, slug: string, paths: list<string>}>
+     */
+    private function collectContentLinks(array $auditRows): array
+    {
+        $byType = [];
+        foreach ($auditRows as $row) {
+            $byType[(string) $row['type']][(int) $row['id']] = $row;
+        }
+
+        $result = [];
+        foreach ($byType as $type => $rows) {
+            $table = self::SCAN_SOURCES[$type][0] ?? null;
+            if ($table === null) {
+                continue;
+            }
+            foreach (array_chunk(array_keys($rows), self::SCAN_CONTENT_BATCH) as $ids) {
+                $placeholders = implode(',', array_fill(0, count($ids), '?'));
+                $contents = $this->db->get_results(
+                    "SELECT id, content FROM {$this->prefix}{$table} WHERE id IN ({$placeholders})",
+                    $ids
+                ) ?: [];
+                $contentById = [];
+                foreach ($contents as $content) {
+                    $contentById[(int) ($content->id ?? 0)] = (string) ($content->content ?? '');
+                }
+                foreach ($ids as $id) {
+                    $paths = $this->extractInternalPathsFromContent($contentById[$id] ?? '');
+                    if ($paths === []) {
+                        continue;
+                    }
+                    $result[] = [
+                        'type' => $type,
+                        'title' => trim((string) ($rows[$id]['title'] ?? '')),
+                        'slug' => trim((string) ($rows[$id]['slug'] ?? '')),
+                        'paths' => $paths,
+                    ];
+                }
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Prüft Linkziele gegen Beiträge und Seiten in der Datenbank (Slug, englischer Slug, Permalink und Altpfad).
+     *
+     * @param list<string> $paths
+     * @return array<string, true>
+     */
+    private function resolveExistingContentPaths(array $paths): array
+    {
+        $slugs = [];
+        foreach ($paths as $path) {
+            $base = (string) preg_replace('#^/en(?=/|$)#', '', $path);
+            $base = trim($base, '/');
+            if ($base === '') {
+                continue;
+            }
+            $slugs[rawurldecode($base)] = true;
+            $slugs[rawurldecode((string) basename($base))] = true;
+        }
+        if ($slugs === []) {
+            return [];
+        }
+
+        $existing = [];
+        $add = function (string $path) use (&$existing): void {
+            $normalized = $this->normalizeInternalPath($path);
+            if ($normalized !== '') {
+                $existing[$normalized] = true;
+            }
+        };
+        foreach (array_chunk(array_keys($slugs), 200) as $chunk) {
+            $placeholders = implode(',', array_fill(0, count($chunk), '?'));
+            $params = array_merge($chunk, $chunk);
+            foreach (self::SCAN_SOURCES as $type => [$table, $statuses]) {
+                $statusList = "'" . implode("', '", $statuses) . "'";
+                $dates = $type === 'post' ? ', published_at, created_at' : '';
+                $rows = $this->db->get_results(
+                    "SELECT slug, slug_en{$dates} FROM {$this->prefix}{$table}
+                     WHERE status IN ({$statusList}) AND (slug IN ({$placeholders}) OR slug_en IN ({$placeholders}))",
+                    $params
+                ) ?: [];
+                foreach ($rows as $row) {
+                    $slug = trim((string) ($row->slug ?? ''));
+                    $slugEn = trim((string) ($row->slug_en ?? ''));
+                    if ($slug === '') {
+                        continue;
+                    }
+                    if ($type === 'post') {
+                        $publishedAt = (string) ($row->published_at ?? '');
+                        $createdAt = (string) ($row->created_at ?? '');
+                        $add($this->permalinkService->buildPostPathFromValues($slug, $publishedAt, $createdAt));
+                        $add($this->permalinkService->getLegacyPostPath($slug));
+                        $add($this->permalinkService->buildPostPathFromValues($slugEn !== '' ? $slugEn : $slug, $publishedAt, $createdAt, 'en'));
+                        continue;
+                    }
+                    $add('/' . ltrim($slug, '/'));
+                    $add('/en/' . ltrim($slugEn !== '' ? $slugEn : $slug, '/'));
+                }
+            }
+        }
+
+        return $existing;
     }
 
     /**
@@ -495,7 +654,8 @@ final class SeoBrokenLinkService
     {
         $candidates = [];
 
-        foreach (['sitemap.xml', 'pages.xml', 'posts.xml', 'en-pages.xml', 'en-posts.xml', 'plugins.xml', 'images.xml', 'news.xml'] as $fileName) {
+        // Audit 4.3.6 PERF-01: alle Dateien des Bundles, auch nummerierte Teile (posts-1.xml, posts-2.xml …).
+        foreach (\CMS\Services\SEO\SeoSitemapService::bundleFiles(ABSPATH) as $fileName) {
             $filePath = ABSPATH . $fileName;
             if (!is_file($filePath) || !is_readable($filePath)) {
                 continue;
@@ -528,6 +688,72 @@ final class SeoBrokenLinkService
     }
 
     /**
+     * Audit 4.3.6 PERF-17: Editor.js-Inhalte liegen als JSON vor (`href=\"…\"`, `\/blog\/…`); die Regex fand darin nichts.
+     * JSON wird deshalb dekodiert: HTML in Blocktexten (Absatz, Liste, Tabelle, Zitat …) und Link-Felder von Blöcken
+     * (`link`, `url`, `href`, z. B. Link-Karte und Button) werden geprüft. Altinhalte in HTML wie bisher.
+     *
+     * @return list<string>
+     */
+    private function extractInternalPathsFromContent(string $content): array
+    {
+        $content = trim($content);
+        if ($content === '') {
+            return [];
+        }
+
+        if ($content[0] === '{' || $content[0] === '[') {
+            $decoded = json_decode($content, true);
+            if (is_array($decoded)) {
+                $html = [];
+                $hrefs = [];
+                $this->collectEditorJsStrings($decoded, $html, $hrefs);
+                $paths = [];
+                foreach (array_merge($this->extractInternalPathsFromHtml(implode("\n", $html)), array_map(fn (string $href): string => $this->normalizeInternalPath($href), $hrefs)) as $path) {
+                    if ($path !== '') {
+                        $paths[$path] = $path;
+                    }
+                }
+
+                return array_values($paths);
+            }
+        }
+
+        return $this->extractInternalPathsFromHtml($content);
+    }
+
+    /**
+     * @param array<mixed> $node
+     * @param list<string> $html
+     * @param list<string> $hrefs
+     */
+    private function collectEditorJsStrings(array $node, array &$html, array &$hrefs, int $depth = 0): void
+    {
+        if ($depth > 32) {
+            return;
+        }
+
+        foreach ($node as $key => $value) {
+            if (is_array($value)) {
+                // Datei-Angaben von Bild-, Galerie- und Anhangblöcken sind keine Links.
+                if ($key !== 'file') {
+                    $this->collectEditorJsStrings($value, $html, $hrefs, $depth + 1);
+                }
+                continue;
+            }
+            if (!is_string($value) || $value === '') {
+                continue;
+            }
+            if (in_array($key, ['link', 'url', 'href'], true)) {
+                $hrefs[] = $value;
+                continue;
+            }
+            if (str_contains($value, '<a')) {
+                $html[] = $value;
+            }
+        }
+    }
+
+    /**
      * @return list<string>
      */
     private function extractInternalPathsFromHtml(string $html): array
@@ -538,7 +764,7 @@ final class SeoBrokenLinkService
 
         $paths = [];
         foreach ($matches[1] as $href) {
-            $path = $this->normalizeInternalPath((string) $href);
+            $path = $this->normalizeInternalPath(html_entity_decode((string) $href, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
             if ($path === '') {
                 continue;
             }
