@@ -39,6 +39,7 @@ Je Formular werden nur die Felder des jeweiligen Tabs gespeichert.
 
 - **Papierkorb:** Löschen setzt `trashed_at`; der Eintrag verschwindet aus `/kb`, Glossar, Sitemap, Auto-Verlinkung und Suche. Wiederherstellen und endgültiges Löschen unter *Papierkorb* (`/admin/trash?type=kb_entry`); die allgemeine Löschfrist des Papierkorbs gilt.
 - **Suche:** Aktive Einträge stehen im Suchindex (Typ `kb_entry`, DE `/kb/<slug>`, EN `/en/kb/<slug>`). Speichern, Papierkorb und Löschen aktualisieren den Index sofort; CSV-Importe und der Hardreset ebenfalls. Der stündliche Abgleich erfasst zusätzlich Änderungen ohne Hook (z. B. Kategorie umbenannt).
+- **Auto-Verlinkung (Leistung, seit 4.3.6):** Die aktiven Einträge für die Verlinkung liegen im Cache (`kb_linking_entries_*`, 24 Stunden). Der Schlüssel enthält einen Stand aus Anzahl, IDs, letzter Änderung und einer Prüfsumme der verlinkungsrelevanten Felder; Anlegen, Bearbeiten, Deaktivieren, Papierkorb und Import wirken daher beim nächsten Seitenaufruf, auch ohne „Cache leeren“. Je Seite prüft der Linker nur Einträge, deren Fokusbegriff oder Synonym im Text vorkommt; tausend Einträge kosten so kaum mehr als zehn.
 - **Import/Export:** Typ „Knowledgebase-Eintrag“ unter *System → Import/Export*; Kategorien werden beim Import bei Bedarf angelegt.
 
 ### Öffentliche Seiten und Theme-Overrides

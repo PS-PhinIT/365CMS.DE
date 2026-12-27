@@ -97,7 +97,7 @@ final class Linker
 
     private function linkHtml(string $html): string
     {
-        $entries = EntryRepository::instance()->getActiveEntriesForLinking();
+        $entries = $this->candidateEntries(EntryRepository::instance()->getActiveEntriesForLinking(), $html);
         if ($entries === []) {
             return $html;
         }
@@ -135,6 +135,39 @@ final class Linker
         }
 
         return $output;
+    }
+
+    /**
+     * Audit 4.3.6 (PERF-04): nur Einträge, von denen mindestens ein Begriff im HTML vorkommt (einfache Unicode-Faltung wie
+     * PCRE /iu, also auch für Begriffe mit Groß-/Kleinschreibung eine Obermenge). Vorher prüfte replaceTextSegment() jeden
+     * Begriff jedes Eintrags per Regex gegen jedes Textsegment (1.000 Einträge: Beitrag 23 → 250 ms). Reihenfolge und Regeln
+     * der Ersetzung bleiben unverändert, sie laufen nur noch für die gefundenen Einträge.
+     *
+     * @param array<int, array<string, mixed>> $entries
+     * @return list<array<string, mixed>>
+     */
+    private function candidateEntries(array $entries, string $html): array
+    {
+        if ($entries === [] || trim($html) === '') {
+            return [];
+        }
+
+        $folded = mb_convert_case($html, MB_CASE_FOLD_SIMPLE, 'UTF-8');
+        $candidates = [];
+        foreach ($entries as $entry) {
+            $terms = $entry['folded_terms'] ?? null;
+            if (!is_array($terms)) {
+                $terms = array_map(static fn($term): string => mb_convert_case(trim((string) $term), MB_CASE_FOLD_SIMPLE, 'UTF-8'), (array) ($entry['terms'] ?? []));
+            }
+            foreach ($terms as $term) {
+                if ($term !== '' && str_contains($folded, (string) $term)) {
+                    $candidates[] = $entry;
+                    break;
+                }
+            }
+        }
+
+        return $candidates;
     }
 
     /**
