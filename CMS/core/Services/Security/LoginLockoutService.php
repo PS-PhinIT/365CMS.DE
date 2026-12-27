@@ -93,8 +93,9 @@ final class LoginLockoutService
         $ldapKeys = [Auth::ldapLockKey('name', $name), Auth::ldapLockKey('dn', $name)];
         $isDn = str_contains($name, '=');
         if ($isDn) {
-            // „uid=x, ou=y“ mit Leerzeichen wie „uid=x,ou=y“ aus dem Verzeichnis.
-            $ldapKeys[] = Auth::ldapLockKey('dn', preg_replace('/\s*([,=+])\s*/u', '$1', $name) ?? $name);
+            // „uid=x, ou=y“ mit Leerzeichen wie „uid=x,ou=y“ aus dem Verzeichnis. Maskierte Zeichen im Wert („CN=Muster\, Lena“)
+            // bleiben samt folgendem Leerzeichen unverändert, denn das Verzeichnis liefert sie so.
+            $ldapKeys[] = Auth::ldapLockKey('dn', preg_replace('/(?<!\\\\)\s*(?<!\\\\)([,=+])\s*/u', '$1', $name) ?? $name);
         }
 
         $db = Database::instance();

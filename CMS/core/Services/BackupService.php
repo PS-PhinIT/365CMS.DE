@@ -2298,9 +2298,11 @@ class BackupService
     private function cleanupStaleRestoreDirectories(string $parentDir): array
     {
         $result = ['removed' => [], 'rollback' => []];
-        try {
-            $parentDir = rtrim($parentDir, '/\\');
-            foreach ($this->listDirectoryEntries($parentDir) as $entry) {
+        $parentDir = rtrim($parentDir, '/\\');
+        // Fehler je Eintrag abfangen: Ein Verzeichnis, das dieser Benutzer nicht lesen oder löschen kann (etwa von einer
+        // Wiederherstellung unter einem anderen Betriebssystem-Benutzer), beendet nicht das Aufräumen der übrigen.
+        foreach ($this->listDirectoryEntries($parentDir) as $entry) {
+            try {
                 $kind = $this->restoreWorkdirKind($parentDir, $entry);
                 if ($kind === null) {
                     continue;
@@ -2321,11 +2323,11 @@ class BackupService
                     ['directory' => $entry]
                 );
                 $result['rollback'][] = $entry;
-            }
-        } catch (\Throwable $e) {
-            try {
-                Logger::instance()->withChannel('backup')->warning('Aufräumen der Restore-Arbeitsverzeichnisse fehlgeschlagen.', ['exception_class' => $e::class]);
-            } catch (\Throwable) {
+            } catch (\Throwable $e) {
+                try {
+                    Logger::instance()->withChannel('backup')->warning('Aufräumen eines Restore-Arbeitsverzeichnisses fehlgeschlagen.', ['directory' => $entry, 'exception_class' => $e::class]);
+                } catch (\Throwable) {
+                }
             }
         }
 
@@ -2368,6 +2370,12 @@ class BackupService
 
     private function restoreWorkdirHoldsLiveData(string $path): bool
     {
+        // Ein Rückfall-Verzeichnis, das dieser Benutzer nicht lesen kann, gilt nie als leer: Es kann die einzige Kopie
+        // der Live-Daten enthalten (Wiederherstellung unter einem anderen Benutzer abgebrochen).
+        if (!is_readable($path) || @scandir($path) === false) {
+            return true;
+        }
+
         return array_intersect($this->listDirectoryEntries($path), self::FILE_BACKUP_DIRECTORIES) !== [];
     }
 

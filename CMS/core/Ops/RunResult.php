@@ -145,7 +145,7 @@ final class RunResult
         return new self($this->status, $this->code, $this->message, $this->data + $data, [...$this->warnings, ...$warnings], $this->durationMs, $this->exitOverride);
     }
 
-        /** Ampel als Exitcode (0 grün, 1 gelb, 2 rot) für `status` und `check` mit `--exit-on`; der Status bleibt. */
+    /** Ampel als Exitcode (0 grün, 1 gelb, 2 rot) für `status` und `check` mit `--exit-on`; der Status bleibt. */
     public function withExitCode(int $exitCode): self
     {
         if (!in_array($exitCode, [0, 1, 2], true)) {

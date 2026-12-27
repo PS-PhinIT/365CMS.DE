@@ -747,8 +747,21 @@ T::run('Audit 4.3 REST-05 (4.3.3): gesperrte erste Anmeldung mit user:unlock --l
         "define('LDAP_HOST', %s);\ndefine('LDAP_PORT', %d);\ndefine('LDAP_BASE_DN', %s);\ndefine('LDAP_USERNAME', %s);\ndefine('LDAP_PASSWORD', %s);\ndefine('LDAP_USE_SSL', false);\ndefine('LDAP_USE_TLS', false);",
         var_export($ldapHost, true), $ldapPort, var_export($baseDn, true), var_export($adminDn, true), var_export($adminPass, true)
     );
-    $cleared = providerChild($siteDir, 'echo json_encode(\CMS\Services\Security\LoginLockoutService::clearLdap("lena"));', $prelude);
-    T::same(['removed' => 3, 'directory' => 'found', 'local_user_id' => null], $cleared, 'clearLdap(lena): DN über das Verzeichnis gefunden, drei Fehlversuche entfernt');
+    // Über den Konsolenbefehl selbst (Application wie cli.php), nicht nur über clearLdap(): JSON-Felder und Audit mit
+    // ldap_directory=found prüfen.
+    $cleared = providerChild(
+        $siteDir,
+        "exit(\\CMS\\Cli\\Application::create()->run(['cli.php', 'user:unlock', '--ldap=lena', '--json', '--allow-root']));",
+        "define('CMS_CLI_RUNNING', true);\n" . $prelude
+    );
+    T::same(
+        [0, 'ok', 3, 'found', null],
+        [$cleared['exit_code'] ?? null, $cleared['status'] ?? null, $cleared['data']['removed_attempts'] ?? null, $cleared['data']['ldap_directory'] ?? null, $cleared['data']['local_user_id'] ?? null],
+        'user:unlock --ldap=lena: DN über das Verzeichnis gefunden, drei Fehlversuche entfernt',
+        is_array($cleared) ? json_encode($cleared, JSON_UNESCAPED_UNICODE) : (string) $cleared
+    );
+    $unlockAudit = json_decode((string) $pdo->query("SELECT metadata FROM cms_audit_log WHERE action = 'cli.user:unlock' ORDER BY id DESC LIMIT 1")->fetchColumn(), true);
+    T::same(['found', 'lena'], [$unlockAudit['ldap_directory'] ?? null, $unlockAudit['options']['ldap'] ?? null], 'Audit cli.user:unlock: Verzeichnissuche found, Option --ldap', T::export($unlockAudit));
     T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM cms_login_attempts WHERE action = 'ldap_account'")->fetchColumn(), 'keine Sperre je Verzeichniskonto mehr');
     $ok = ldapPost($ldap, jar(), 'lena', LDAP_TEST_PASSWORDS['lena']);
     T::same('/member', parse_url($ok['location'], PHP_URL_PATH), 'danach: angemeldet');

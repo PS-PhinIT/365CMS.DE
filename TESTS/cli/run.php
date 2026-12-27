@@ -2112,6 +2112,13 @@ T::run('W2.3: Befehle gegen MariaDB (Suche, Sitemap, Webhooks, Aufbewahrung, Kon
     $byDn = $cli('user:unlock', '--ldap=UID=Neu.Person, ou=people, dc=example, dc=test', '--json');
     T::same([0, 1, 'skipped'], array_slice($fields($byDn), 0, 3), 'user:unlock --ldap=<DN> (andere Schreibweise, Leerzeichen): Sperre des DN entfernt, keine Suche', $byDn['stdout'] . $byDn['stderr']);
     T::same(['ldap_account:' . $ldapKey('dn', $fremdDn)], $left(), 'user:unlock --ldap=<DN>: nur die fremde Sperre bleibt', T::export($left()));
+    // Maskiertes Komma im Wert (AD: „CN=Muster\, Lena“): Das Leerzeichen danach gehört zum Wert und bleibt; die Leerzeichen
+    // um trennende Kommas zählen weiter nicht.
+    $maskDn = 'cn=muster\\, lena,ou=people,dc=example,dc=test';
+    $ldapRow->execute([$ldapKey('dn', $maskDn)]);
+    $byMaskDn = $cli('user:unlock', '--ldap=CN=Muster\\, Lena, OU=people, DC=example, DC=test', '--json');
+    T::same([0, 1, 'skipped'], array_slice($fields($byMaskDn), 0, 3), 'user:unlock --ldap=<DN> mit maskiertem Komma und Leerzeichen: Sperre entfernt', $byMaskDn['stdout'] . $byMaskDn['stderr']);
+    T::same(['ldap_account:' . $ldapKey('dn', $fremdDn)], $left(), 'user:unlock --ldap=<DN> mit maskiertem Komma: nur die fremde Sperre bleibt', T::export($left()));
     // Lokales Konto mit DN: dessen DN-Sperre wird mit aufgehoben, die Ausgabe verweist auf --user.
     $pdo->exec("INSERT INTO cms_user_meta (user_id, meta_key, meta_value) VALUES ({$id}, 'ldap_dn', 'uid=konsole,ou=people,dc=example,dc=test')");
     $ldapRow->execute([$ldapKey('dn', 'uid=konsole,ou=people,dc=example,dc=test')]);
