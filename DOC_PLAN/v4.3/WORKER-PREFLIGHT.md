@@ -31,7 +31,7 @@ try {
 |---|---|---|---|
 | `cron` | `CronRunnerService` (alle Tasks außer Mail) | `cache/.cron-run.lock` | Pfad wandert, Verhalten gleich |
 | `mail-queue` | Cron, `queue:run`, Admin „Jetzt verarbeiten“ | `cache/.cron-mail.lock`, Admin ohne Sperre | Admin nimmt die Sperre (Fehler 4.2.0) |
-| `schema` | `DatabaseUpdateRunner`, `update.php` (seit 4.3.3 auch auf der Konsole mit Vorprüfung), `schema:update`; seit 4.3.3 auch Wiederherstellung, Start-Migration und Reparatur in *System → Info* | keine | neu |
+| `schema` | `DatabaseUpdateRunner`, `update.php` (seit 4.3.3 auch auf der Konsole mit Vorprüfung), `schema:update`; seit 4.3.3 auch Wiederherstellung, Start-Migration und Reparatur in *System → Diagnose (Datenbank)* | keine | neu |
 | `backup` | `BackupService` (Erstellen, Wiederherstellen), Offsite-Wiederholung | keine | neu; Wiederherstellung schließt Erstellen aus |
 | `update-install` | `UpdateService::downloadAndInstallUpdate` | `cache/.update-install.lock` | Pfad wandert |
 | `search-index` | `search:reindex`, Admin-Neuaufbau | Batch-Job mit `locked_until` | Batch-Job bleibt; Sperre nur für den Konsolen-Durchlauf |

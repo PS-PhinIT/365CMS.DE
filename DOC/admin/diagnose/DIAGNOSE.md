@@ -23,7 +23,7 @@ Diagnostic screens are rendered by `CMS/admin/system-monitor-page.php` (sections
 |---|---|
 | `clear_cache` | Datei-/APCu-Cache leeren |
 | `optimize_db` | `OPTIMIZE TABLE` für CMS-Tabellen |
-| `create_tables` | fehlende Tabellen aus `SchemaManager` anlegen; seit 4.3.3 unter der Sperre `schema` (läuft ein Datenbank-Update, eine Wiederherstellung oder eine andere Reparatur, meldet die Aktion „… läuft bereits seit …“ und ändert nichts) |
+| `create_tables` | fehlende Tabellen aus `SchemaManager` anlegen; seit 4.3.3 unter der Sperre `schema` (läuft ein Datenbank-Update, eine Wiederherstellung oder eine andere Reparatur, meldet die Aktion „… läuft bereits seit …“ und ändert nichts; ist die Sperrdatei nicht anlegbar, auch bei einem für alle beschreibbaren Sperrverzeichnis, bricht sie mit Ursache und Abhilfe ab, `lock_unavailable`, statt wie die automatische Migration ohne Sperre zu laufen) |
 | `repair_tables` | jede Tabelle mit `CHECK TABLE` prüfen und nur auffällige reparieren (ausdrückliche Tabellenprüfung; kann bei großen Tabellen dauern); seit 4.3.3 unter der Sperre `schema` wie `create_tables` |
 | `export_diagnostic_report` | Diagnosebericht (System, Datenbank, letzte Logs) als Datei herunterladen: zum Weitergeben an den Support. Geheimnisse (Token, Passwörter, Schlüssel, `Authorization`, Cron-Token in URLs) sind redigiert; seit 4.2.18 sind E-Mail-Adressen auf die Domain (`***@example.org`) und IP-Adressen wie bei Seitenaufrufen gekürzt (IPv4 letztes Oktett, IPv6 48 Bit). Absolute Serverpfade und Hostname bleiben enthalten |
 | `clear_error_reports` | Fehlerreports löschen |
