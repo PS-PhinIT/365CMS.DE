@@ -91,13 +91,18 @@
      * EditorJS-Instanz für Textblöcke wieder aktiviert.
      */
     var KB_INLINE_TEXT_BLOCKS = ['paragraph', 'header', 'list', 'quote', 'table', 'warning', 'alert', 'image', 'mediaText', 'accordion'];
-    // Bewusst ohne 'hyperlink' (setzt unter EditorJS 2.31 keinen Link und hinterlässt Markierungs-Spans)
-    // und ohne 'textColor' (Custom Element bricht beim Klonen des Inline-Popovers ab); stattdessen das eingebaute 'link'.
-    var KB_INLINE_TOOL_ORDER = ['bold', 'italic', 'link', 'underline', 'marker', 'strikethrough', 'inlineCode'];
+    // Ohne 'textColor' (Custom Element bricht beim Klonen des Inline-Popovers ab).
+    // 'cmsLink' (Link-Eigenschaften, editor-link-properties.js) statt des eingebauten 'link': Dessen Sanitizer-Regel
+    // `a: {target: "_blank", rel: "nofollow"}` entfernt beim Speichern von Tabellen und Listen jedes andere `rel`
+    // und `target="_self"`, und es belegt dasselbe Kürzel Cmd+K wie das Panel (L-06, D436-11). Nur wenn das Modul
+    // fehlt, bleibt das eingebaute 'link'.
+    var KB_INLINE_TOOL_ORDER = ['bold', 'italic', 'cmsLink', 'underline', 'marker', 'strikethrough', 'inlineCode'];
     var KB_BUILTIN_INLINE_TOOLS = ['bold', 'italic', 'link'];
 
     function resolveInlineTools(tools) {
-        return KB_INLINE_TOOL_ORDER.filter(function (name) {
+        return KB_INLINE_TOOL_ORDER.map(function (name) {
+            return name === 'cmsLink' && !tools.cmsLink ? 'link' : name;
+        }).filter(function (name) {
             return KB_BUILTIN_INLINE_TOOLS.indexOf(name) !== -1 || !!tools[name];
         });
     }

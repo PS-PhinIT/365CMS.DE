@@ -38,7 +38,6 @@ final class EditorJsAssetService
         'inline-code.umd.js',
         'underline.umd.js',
         'strikethrough.umd.js',
-        'hyperlink.umd.js',
         'text-color.umd.js',
         'spoiler.umd.js',
         'anchor.umd.js',
@@ -538,6 +537,8 @@ final class EditorJsAssetService
             $urls[] = $this->buildAssetUrl($script);
         }
 
+        // Link-Eigenschaften (Panel für URL, Ziel und rel); createCmsEditor() bindet es in onReady.
+        $urls[] = $this->buildAssetUrl('js/editor-link-properties.js');
         $urls[] = $this->buildAssetUrl('js/editor-init.js');
 
         return $urls;

@@ -83,6 +83,29 @@ final class LinkRelPolicy
     }
 
     /**
+     * Linkbeziehung eines Blocks mit eigener URL (`button`, `linkTool`: `data.rel`, L-07, D436-20): nur Werte aus
+     * `SEO_TOKENS`, klein, ohne Dubletten, in der Reihenfolge der Eingabe. Leer, wenn nichts Erlaubtes übrig bleibt.
+     */
+    public static function blockRel(mixed $rel): string
+    {
+        if (is_array($rel)) {
+            $rel = implode(' ', array_filter($rel, 'is_string'));
+        }
+        if (!is_string($rel)) {
+            return '';
+        }
+
+        $tokens = [];
+        foreach (preg_split('/\s+/', strtolower(trim($rel))) ?: [] as $token) {
+            if (in_array($token, self::SEO_TOKENS, true) && !in_array($token, $tokens, true)) {
+                $tokens[] = $token;
+            }
+        }
+
+        return implode(' ', $tokens);
+    }
+
+    /**
      * Hängt fehlende Tokens an einen vorhandenen `rel`-Wert an. Vorhandene Tokens bleiben in Reihenfolge und
      * Schreibweise erhalten (Vergleich ohne Groß-/Kleinschreibung); nur Tokens aus `ALLOWED_REL` werden ergänzt.
      * Fehlt nichts, kommt `$rel` unverändert zurück. Zweimal angewendet ergibt dasselbe wie einmal.

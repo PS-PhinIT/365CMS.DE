@@ -6,7 +6,10 @@
  *                            (EditorJsAssetService::EDITOR_JS_FILES, Block-Skripte, editor-init.js,
  *                            admin-content-editor.js; alle per defer) und den Konfigurationsfeldern der Editor-Views,
  *                            `&blocks=0` lässt die Block-Skripte weg, `&cap=0` simuliert fehlende Download-Rechte,
- *                            `&manage=0` das fehlende Recht „Downloads verwalten“,
+ *                            `&manage=0` das fehlende Recht „Downloads verwalten“, `&content=links` lädt Beispiel-
+ *                            inhalte mit Links (Absatz, Überschrift, Liste, Tabelle, Zitat, Bild + Text), `&content={…}`
+ *                            ein gespeichertes Editor.js-JSON (Neuladen nach dem Speichern),
+ * - /kb?content=…            KB-Editor wie in der Wissensdatenbank (admin-knowledgebase.js: Inline-Toolbar an),
  * - /layouts                 die vier Download-Templates mit Beispieldaten,
  * - /timeline                die drei Zeitleisten-Layouts (Frontend-Renderer, timeline.css/.js),
  * - /incidents               die drei Layouts der Vorfallsanzeige (Frontend-Renderer, incidents.css/.js),
@@ -37,7 +40,48 @@ function escapeAttr(value) {
     return String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 }
 
-function editorPage(type, withBlocks) {
+// Beispielinhalte mit Links für die Link-Eigenschaften (L-03 … L-06).
+const LINK_FIXTURE = {
+    time: 1,
+    version: '2.31.7',
+    blocks: [
+        { id: 'p1', type: 'paragraph', data: { text: 'Text mit <a href="https://partner.example/p" target="_blank" rel="noopener noreferrer">Partnerlink</a> und <a href="/intern">intern</a>.' } },
+        { id: 'h1', type: 'header', data: { text: 'Titel mit <a href="https://partner.example/h">Link</a>', level: 2 } },
+        { id: 'l1', type: 'list', data: { style: 'unordered', meta: {}, items: [{ content: 'Punkt mit <a href="https://partner.example/l">Listenlink</a>', meta: {}, items: [] }] } },
+        { id: 't1', type: 'table', data: { withHeadings: false, content: [['Zelle mit <a href="https://partner.example/t">Tabellenlink</a>', 'B']] } },
+        { id: 'q1', type: 'quote', data: { text: 'Zitat mit <a href="https://partner.example/q">Zitatlink</a>', caption: '', alignment: 'left' } },
+        { id: 'm1', type: 'mediaText', data: { file: { url: '/uploads/demo-1.svg' }, alt: 'Bild', heading: '', text: '<p>Bild-Text mit <a href="https://partner.example/m">Medienlink</a></p>' } },
+        { id: 'p2', type: 'paragraph', data: { text: 'Ohne Link: hier wird ein neuer Link gesetzt.' } }
+    ]
+};
+
+function initialContent(value) {
+    if (value === 'links') {
+        return JSON.stringify(LINK_FIXTURE);
+    }
+    return value && value.charAt(0) === '{' ? value : '';
+}
+
+function kbPage(content) {
+    const scripts = editorJsFiles().map((file) => 'editorjs/' + file).concat(['js/editor-link-properties.js', 'js/editor-init.js', 'js/admin-knowledgebase.js']);
+    const css = ['tabler/css/tabler.min.css', 'css/admin-tabler.css', 'css/admin.css'];
+    // Wie editorjs-inline-boot.php: createCmsEditor() nach dem Laden, Speichern in ein verstecktes Feld.
+    const boot = 'document.addEventListener("DOMContentLoaded",function(){var input=document.getElementById("kbContent");'
+        + 'var data={};try{data=JSON.parse(input.value||"{}");}catch(e){}'
+        + 'window.kbEditor=window.createCmsEditor("kbEditor",data,"/api/media","test",{onChange:function(output){input.value=JSON.stringify(output);}});});';
+
+    return '<!doctype html><html lang="de"><head><meta charset="utf-8"><title>KB-Editor</title>'
+        + css.map((file) => '<link rel="stylesheet" href="/assets/' + file + '">').join('')
+        + '</head><body><div class="page-body"><div class="container-xl admin-knowledgebase-editor" style="max-width:1100px;padding:24px">'
+        + '<input type="hidden" id="kbContent" value="' + escapeAttr(content) + '">'
+        + '<div class="editorjs-wrap"><div id="kbEditor" class="editorjs-holder"></div></div>'
+        + '</div></div>'
+        + scripts.map((file) => '<script src="/assets/' + file + '" defer></script>').join('\n')
+        + '<script>' + boot + '</script>'
+        + '</body></html>';
+}
+
+function editorPage(type, withBlocks, content) {
     const page = type === 'page';
     const ids = page
         ? { form: 'pageForm', input: 'editorContent', plain: 'pagePlainEditorDe', wrap: 'pagePlainEditorWrapDe' }
@@ -46,7 +90,7 @@ function editorPage(type, withBlocks) {
     if (withBlocks) {
         scripts.push('js/editor-blocks/block-preview.js', 'js/editor-blocks/download-block.js', 'js/editor-blocks/form-block.js', 'js/editor-blocks/timeline-block.js', 'js/editor-blocks/incident-block.js');
     }
-    scripts.push('js/editor-init.js', 'js/admin-content-editor.js');
+    scripts.push('js/editor-link-properties.js', 'js/editor-init.js', 'js/admin-content-editor.js');
     const editorConfig = {
         formId: ids.form,
         mediaUploadUrl: '/api/media',
@@ -61,7 +105,7 @@ function editorPage(type, withBlocks) {
         + '</head><body><div class="page-body"><div class="container-xl" style="max-width:1100px;padding:24px">'
         + '<form id="' + ids.form + '" method="post" action="#">'
         + '<input type="text" id="title" name="title" value="Testinhalt" class="form-control mb-3">'
-        + '<input type="hidden" id="' + ids.input + '" name="content" value="">'
+        + '<input type="hidden" id="' + ids.input + '" name="content" value="' + escapeAttr(content || '') + '">'
         + '<div class="cms-editor-plain-wrap" id="' + ids.wrap + '" hidden><textarea id="' + ids.plain + '" disabled></textarea></div>'
         + '<div class="editorjs-wrap" id="editorjs_wrap" data-editor-state="loading"><div id="editorjs" class="editorjs-holder"></div></div>'
         + '</form>'
@@ -141,7 +185,12 @@ function create(state) {
             state.uploads = [];
             state.fields = PROPERTY_FIELDS.slice();
             response.writeHead(200, { 'Content-Type': 'text/html; charset=UTF-8' });
-            response.end(editorPage(url.searchParams.get('type') === 'page' ? 'page' : 'post', url.searchParams.get('blocks') !== '0'));
+            response.end(editorPage(url.searchParams.get('type') === 'page' ? 'page' : 'post', url.searchParams.get('blocks') !== '0', initialContent(url.searchParams.get('content') || '')));
+            return;
+        }
+        if (url.pathname === '/kb') {
+            response.writeHead(200, { 'Content-Type': 'text/html; charset=UTF-8' });
+            response.end(kbPage(initialContent(url.searchParams.get('content') || 'links')));
             return;
         }
         if (url.pathname === '/timeline') {
@@ -248,4 +297,4 @@ function create(state) {
     });
 }
 
-module.exports = { create: create };
+module.exports = { create: create, LINK_FIXTURE: LINK_FIXTURE };

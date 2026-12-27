@@ -1,6 +1,6 @@
 <?php
 /**
- * Link-Beziehungen und Linkregel für gekennzeichnete Beiträge (4.3.5, L-01/L-02/S-01/S-05/S-06; Plan DOC_PLAN/v4.3.6).
+ * Link-Beziehungen und Linkregel für gekennzeichnete Beiträge (4.3.5, L-01/L-02/L-07/S-01/S-05/S-06; Plan DOC_PLAN/v4.3.6).
  *
  * - Eine `rel`-Allowlist (`LinkRelPolicy::ALLOWED_REL`) für Server-Sanitizer, Purifier und Client-Sanitizer
  *   (`editor-init.js`); `sponsored` und `ugc` überstehen Speichern und Rendern, Altinhalte rendern byte-gleich.
@@ -559,6 +559,50 @@ T::run('S-06: Einstellung seo_sponsored_add_nofollow im SEO-Modul (Standard an)'
     T::check(str_contains($module, "'seo_sponsored_add_nofollow' => !empty(\$post['sponsored_add_nofollow']) ? '1' : '0',"), 'wird gespeichert');
     $view = (string) file_get_contents(ABSPATH . 'admin/views/seo/technical.php');
     T::check(str_contains($view, 'name="sponsored_add_nofollow"'), 'Kontrollkästchen in SEO → Technisch');
+});
+
+T::run('L-07: Linkbeziehung für Button und Link-Karte (data.rel) – Speichern, Rendern, Altinhalte byte-gleich', static function (): void {
+    T::same('sponsored nofollow', LinkRelPolicy::blockRel('Sponsored evil nofollow sponsored noopener'), 'blockRel: nur nofollow/sponsored/ugc, klein, ohne Doppelte, Reihenfolge bleibt');
+    T::same('ugc', LinkRelPolicy::blockRel(['ugc', 'x', 7]), 'blockRel: Liste von Tokens');
+    T::same('', LinkRelPolicy::blockRel(null), 'blockRel: kein Wert');
+    T::same('', LinkRelPolicy::blockRel('external author'), 'blockRel: Tokens außerhalb der SEO-Werte fallen weg');
+
+    $legacyJson = (string) json_encode(['blocks' => [
+        ['type' => 'button', 'data' => ['text' => 'Kaufen', 'url' => 'https://shop.example/p']],
+        ['type' => 'button', 'data' => ['text' => 'Eigen', 'url' => 'https://example.test/x']],
+        ['type' => 'linkTool', 'data' => ['link' => 'https://card.example/', 'meta' => ['title' => 'Karte']]],
+    ]]);
+    $legacySaved = (new \CMS\Services\EditorJs\EditorJsSanitizer())->sanitize($legacyJson);
+    T::check(!str_contains($legacySaved, '"rel"'), 'Blöcke ohne Linkbeziehung bekommen beim Speichern kein rel-Feld', $legacySaved);
+    $legacyHtml = \CMS\Services\EditorJsRenderer::getInstance()->render($legacySaved);
+    T::check(str_contains($legacyHtml, 'href="https://shop.example/p" target="_blank" rel="noopener noreferrer">Kaufen</a>'), 'Altinhalt: externer Button wie bisher', $legacyHtml);
+    T::check(str_contains($legacyHtml, 'href="https://example.test/x" target="_blank" rel="noopener noreferrer">Eigen</a>'), 'Altinhalt: Button mit absoluter eigener Adresse wie bisher', $legacyHtml);
+    T::check(str_contains($legacyHtml, '<a href="https://card.example/" target="_blank" rel="noopener noreferrer">'), 'Altinhalt: Link-Karte wie bisher', $legacyHtml);
+
+    $json = (string) json_encode(['blocks' => [
+        ['type' => 'button', 'data' => ['text' => 'Kaufen', 'url' => 'https://shop.example/p', 'rel' => 'Sponsored evil" onclick nofollow sponsored']],
+        ['type' => 'button', 'data' => ['text' => 'Eigen', 'url' => 'https://example.test/x', 'rel' => 'nofollow']],
+        ['type' => 'linkTool', 'data' => ['link' => 'https://card.example/', 'meta' => ['title' => 'Karte'], 'rel' => ['ugc', 'x']]],
+        ['type' => 'linkTool', 'data' => ['link' => 'https://card.example/2', 'meta' => ['title' => 'Karte 2'], 'rel' => 'bogus']],
+    ]]);
+    $saved = (new \CMS\Services\EditorJs\EditorJsSanitizer())->sanitize($json);
+    $blocks = json_decode($saved, true)['blocks'] ?? [];
+    T::same('sponsored nofollow', $blocks[0]['data']['rel'] ?? null, 'Button: rel beim Speichern auf die Allowlist reduziert');
+    T::same('nofollow', $blocks[1]['data']['rel'] ?? null, 'interner Button: rel gespeichert');
+    T::same('ugc', $blocks[2]['data']['rel'] ?? null, 'Link-Karte: rel gespeichert');
+    T::check(!array_key_exists('rel', $blocks[3]['data'] ?? []), 'Link-Karte: unbekanntes rel fällt samt Feld weg');
+
+    $html = \CMS\Services\EditorJsRenderer::getInstance()->render($saved);
+    T::check(str_contains($html, 'href="https://shop.example/p" target="_blank" rel="sponsored nofollow noopener noreferrer">Kaufen</a>'), 'Button extern: sponsored nofollow + noopener noreferrer', $html);
+    T::check(str_contains($html, 'href="https://example.test/x" target="_blank" rel="nofollow noopener noreferrer">Eigen</a>'), 'Button mit eigener Adresse: gewähltes rel vor noopener noreferrer', $html);
+    T::check(str_contains($html, '<a href="https://card.example/" target="_blank" rel="ugc noopener noreferrer">'), 'Link-Karte: ugc + noopener noreferrer', $html);
+    T::check(str_contains($html, '<a href="https://card.example/2" target="_blank" rel="noopener noreferrer">'), 'Link-Karte ohne gültiges rel wie bisher', $html);
+    T::check(!str_contains($html, 'onclick') && !str_contains($html, 'evil'), 'keine fremden Werte in der Ausgabe', $html);
+
+    $sponsored = new LinkContext('post', 10, SponsoredContentService::getInstance()->normalizeStored(['enabled' => true]));
+    linkRelSetOption(SponsoredLinkPolicy::SETTING_ADD_NOFOLLOW, null);
+    $out = SponsoredLinkPolicy::apply($html, $sponsored);
+    T::same('sponsored nofollow noopener noreferrer', linkRelMap($out)['https://shop.example/p'] ?? '', 'Linkregel gekennzeichneter Beiträge doppelt keine Tokens');
 });
 
 T::finish();

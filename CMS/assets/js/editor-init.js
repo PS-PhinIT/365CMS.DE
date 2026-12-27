@@ -34,7 +34,7 @@
     EXTRA_BLOCKS.forEach(function (block) {
         BLOCK_TOOL_NAMES.push(block.name);
     });
-    var INLINE_TOOL_NAMES = ['inlineCode', 'underline', 'strikethrough', 'hyperlink', 'marker', 'spoiler', 'textColor'];
+    var INLINE_TOOL_NAMES = ['inlineCode', 'underline', 'strikethrough', 'cmsLink', 'marker', 'spoiler', 'textColor'];
     var TUNE_TOOL_NAMES = ['anchor', 'alignmentTune', 'indentTune', 'textVariant', 'blockClipboard'];
     var PLUGIN_NAMES = ['undo', 'dragDrop'];
     var TOOL_NAMES = BLOCK_TOOL_NAMES.concat(INLINE_TOOL_NAMES, TUNE_TOOL_NAMES);
@@ -42,6 +42,14 @@
     var CMS_BLOCK_CLIPBOARD_PREFIX = 'CMS_EDITORJS_BLOCKS_V1:';
     // Erlaubte Link-Beziehungen: gleiche Liste wie LinkRelPolicy::ALLOWED_REL (PHP); ein Test vergleicht beide.
     var CMS_ALLOWED_REL = ['nofollow', 'sponsored', 'ugc', 'noopener', 'noreferrer', 'external', 'author', 'bookmark', 'license', 'tag'];
+    // Linkbeziehung für Blöcke mit eigener URL (Button, Link-Karte; data.rel, L-07): nur die SEO-Werte.
+    var BLOCK_REL_TOKENS = ['nofollow', 'sponsored', 'ugc'];
+    var BLOCK_REL_LABELS = { nofollow: 'nofollow (nicht folgen)', sponsored: 'sponsored (bezahlt, Werbung)', ugc: 'ugc (Nutzerinhalt)' };
+    var BLOCK_REL_ICONS = {
+        nofollow: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="2"/><path d="M6.5 17.5l11-11" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+        sponsored: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 4v16M16 8.5c0-1.5-1.8-2.5-4-2.5s-4 1-4 2.75S9.8 11.5 12 12s4 1.25 4 3-1.8 3-4 3-4-1-4-2.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+        ugc: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="8" r="3.5" stroke="currentColor" stroke-width="2"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>'
+    };
     // Deutsche Oberfläche für Editor.js-Core, Plugins und Block-Tunes (i18n.messages).
     var EDITOR_I18N_DE = {
         ui: {
@@ -82,7 +90,6 @@
             'Raw HTML': 'HTML',
             'Table': 'Tabelle',
             'Link': 'Link',
-            'Hyperlink': 'Link',
             'Marker': 'Markierung',
             'Bold': 'Fett',
             'Italic': 'Kursiv',
@@ -105,11 +112,6 @@
             },
             link: {
                 'Add a link': 'Link einfügen'
-            },
-            hyperlink: {
-                'Save': 'Übernehmen',
-                'Select target': 'Ziel wählen',
-                'Select rel': 'rel-Attribut wählen'
             },
             paragraph: {
                 'Enter something': 'Text eingeben'
@@ -242,7 +244,7 @@
         inlineCode: ['InlineCode'],
         underline: ['Underline'],
         strikethrough: ['Strikethrough'],
-        hyperlink: ['Hyperlink'],
+        cmsLink: ['CmsLinkInlineTool'],
         marker: ['CmsMarkerTool', 'Marker'],
         spoiler: ['TgSpoilerEditorJS', 'Spoiler'],
         textColor: ['ColorPlugin'],
@@ -678,14 +680,43 @@
         return config;
     }
 
+    /**
+     * Editor.js-Regel (html-janitor) für <a> beim save(): `href` nur mit erlaubtem Schema, `target` nur `_blank`/`_self`,
+     * `rel` nur mit Werten aus CMS_ALLOWED_REL (fremde Werte werden entfernt, ein leeres Ergebnis entfernt das Attribut).
+     * Verbindlich bleibt der Server-Sanitizer (EditorJsHtmlSanitizer, LinkRelPolicy).
+     */
+    function getLinkSanitizeRule() {
+        return {
+            href: function (value) {
+                return sanitizeEditableUrl(value) !== '';
+            },
+            title: true,
+            target: function (value) {
+                return value === '_blank' || value === '_self';
+            },
+            rel: function (value, node) {
+                var tokens = [];
+
+                String(value || '').toLowerCase().split(/\s+/).forEach(function (token) {
+                    if (CMS_ALLOWED_REL.indexOf(token) !== -1 && tokens.indexOf(token) === -1) {
+                        tokens.push(token);
+                    }
+                });
+                if (tokens.length === 0) {
+                    return false;
+                }
+                if (tokens.join(' ') !== value && node && typeof node.setAttribute === 'function') {
+                    node.setAttribute('rel', tokens.join(' '));
+                }
+
+                return true;
+            }
+        };
+    }
+
     function getInlineSanitizeConfig() {
         return {
-            a: {
-                href: true,
-                title: true,
-                target: true,
-                rel: true
-            },
+            a: getLinkSanitizeRule(),
             b: {},
             strong: {},
             i: {},
@@ -1227,13 +1258,138 @@
             size = 'medium';
         }
 
-        return {
+        var normalized = {
             url: sanitizeEditableUrl(source.url || source.link || ''),
             text: stripTags(String(source.text || source.label || '')),
             align: align,
             color: color,
             size: size
         };
+        var rel = normalizeBlockRel(source.rel);
+
+        // Linkbeziehung nur, wenn gesetzt: gespeicherte Blöcke ohne `rel` bleiben unverändert (L-07).
+        if (rel !== '') {
+            normalized.rel = rel;
+        }
+
+        return normalized;
+    }
+
+    /** Linkbeziehung eines Blocks mit eigener URL (`button`, `linkTool`): nur nofollow, sponsored, ugc (wie LinkRelPolicy::blockRel). */
+    function normalizeBlockRel(value) {
+        var tokens = [];
+
+        (Array.isArray(value) ? value.join(' ') : String(value || '')).toLowerCase().split(/\s+/).forEach(function (token) {
+            if (BLOCK_REL_TOKENS.indexOf(token) !== -1 && tokens.indexOf(token) === -1) {
+                tokens.push(token);
+            }
+        });
+
+        return tokens.join(' ');
+    }
+
+    /**
+     * Auswahl „Linkbeziehung“ (Kontrollkästchen nofollow, sponsored, ugc) für Blöcke mit eigener URL.
+     * Gibt { element, value() } zurück; onChange wird bei jeder Änderung aufgerufen.
+     */
+    function createBlockRelControl(initial, readOnly, onChange) {
+        var fieldset = createElement('fieldset', 'cms-editorjs-block-rel');
+        var legend = createElement('legend', 'cms-editorjs-block-rel__legend', 'Linkbeziehung');
+        var current = normalizeBlockRel(initial).split(' ');
+        var inputs = {};
+
+        fieldset.appendChild(legend);
+        BLOCK_REL_TOKENS.forEach(function (token) {
+            var label = createElement('label', 'cms-editorjs-block-rel__option');
+            var input = document.createElement('input');
+
+            input.type = 'checkbox';
+            input.value = token;
+            input.checked = current.indexOf(token) !== -1;
+            input.disabled = !!readOnly;
+            input.setAttribute('data-block-rel', token);
+            input.addEventListener('change', function () {
+                if (typeof onChange === 'function') {
+                    onChange();
+                }
+            });
+            label.appendChild(input);
+            label.appendChild(document.createTextNode(' ' + BLOCK_REL_LABELS[token]));
+            inputs[token] = input;
+            fieldset.appendChild(label);
+        });
+
+        return {
+            element: fieldset,
+            value: function () {
+                return BLOCK_REL_TOKENS.filter(function (token) { return inputs[token].checked; }).join(' ');
+            }
+        };
+    }
+
+    /**
+     * Link-Karte (@editorjs/link) mit Linkbeziehung `data.rel` (L-07): drei Schalter im Block-Menü, `rel` nur beim
+     * Speichern ergänzt. Ohne Auswahl speichert der Block wie bisher nur `link` und `meta`.
+     */
+    function withLinkToolRel(LinkToolClass) {
+        if (typeof LinkToolClass !== 'function' || LinkToolClass.cmsLinkRel === true) {
+            return LinkToolClass;
+        }
+
+        var CmsLinkTool = class extends LinkToolClass {
+            constructor(options) {
+                super(options);
+                this.cmsRel = normalizeBlockRel(options && options.data ? options.data.rel : '');
+                this.cmsBlock = options && options.block ? options.block : null;
+            }
+
+            renderSettings() {
+                var base = typeof super.renderSettings === 'function' ? super.renderSettings() : [];
+                var self = this;
+                var items = BLOCK_REL_TOKENS.map(function (token) {
+                    return {
+                        icon: BLOCK_REL_ICONS[token],
+                        label: 'Linkbeziehung: ' + BLOCK_REL_LABELS[token],
+                        isActive: function () {
+                            return self.cmsRel.split(' ').indexOf(token) !== -1;
+                        },
+                        toggle: true,
+                        closeOnActivate: false,
+                        onActivate: function () {
+                            var tokens = self.cmsRel === '' ? [] : self.cmsRel.split(' ');
+                            var index = tokens.indexOf(token);
+
+                            if (index === -1) {
+                                tokens.push(token);
+                            } else {
+                                tokens.splice(index, 1);
+                            }
+                            self.cmsRel = normalizeBlockRel(tokens);
+                            if (self.cmsBlock && typeof self.cmsBlock.dispatchChange === 'function') {
+                                self.cmsBlock.dispatchChange();
+                            }
+                        }
+                    };
+                });
+
+                return (Array.isArray(base) ? base : (base ? [base] : [])).concat(items);
+            }
+
+            save(wrapper) {
+                var data = Object.assign({}, super.save(wrapper));
+
+                if (this.cmsRel !== '') {
+                    data.rel = this.cmsRel;
+                } else {
+                    delete data.rel;
+                }
+
+                return data;
+            }
+        };
+        CmsLinkTool.cmsLinkRel = true;
+
+        return CmsLinkTool;
     }
 
     function normalizeImageData(data) {
@@ -4309,7 +4465,7 @@
             return { title: 'Button', icon: '⬜' };
         }
         static get sanitize() {
-            return { url: true, text: true, align: true, color: true, size: true };
+            return { url: true, text: true, align: true, color: true, size: true, rel: true };
         }
         static get isReadOnlySupported() {
             return true;
@@ -4354,6 +4510,9 @@
                 ['large', 'Groß']
             ], this.data.size || 'medium');
             var updatePreview = this.updatePreview.bind(this, wrapper, preview, link, text, url, align, color, size);
+            var relControl = createBlockRelControl(this.data.rel || '', this.readOnly, function () {
+                notifyToolChanged(wrapper);
+            });
 
             controls.dataset.cmsEditorUi = 'true';
             controls.dataset.mutationFree = 'true';
@@ -4376,6 +4535,7 @@
             controls.appendChild(this.createSetting('Ausrichtung', align));
             controls.appendChild(this.createSetting('Farbe', color));
             controls.appendChild(this.createSetting('Größe', size));
+            controls.appendChild(relControl.element);
 
             [text, url, align, color, size].forEach(function (element) {
                 var handleChange = function () {
@@ -4389,7 +4549,7 @@
 
             wrapper.appendChild(preview);
             wrapper.appendChild(controls);
-            this.nodes = { wrapper: wrapper, preview: preview, link: link, text: text, url: url, align: align, color: color, size: size };
+            this.nodes = { wrapper: wrapper, preview: preview, link: link, text: text, url: url, align: align, color: color, size: size, rel: relControl };
             updatePreview();
 
             return wrapper;
@@ -4431,7 +4591,8 @@
                 text: this.nodes.text ? this.nodes.text.value.trim() : '',
                 align: this.nodes.align ? this.nodes.align.value : 'left',
                 color: this.nodes.color ? this.nodes.color.value : 'primary',
-                size: this.nodes.size ? this.nodes.size.value : 'medium'
+                size: this.nodes.size ? this.nodes.size.value : 'medium',
+                rel: this.nodes.rel ? this.nodes.rel.value() : ''
             });
         }
     }
@@ -4634,7 +4795,8 @@
     window.CmsEditorLinkRel = Object.freeze({
         allowed: Object.freeze(CMS_ALLOWED_REL.slice()),
         seoTokens: Object.freeze(['nofollow', 'sponsored', 'ugc']),
-        sanitizeUrl: sanitizeEditableUrl
+        sanitizeUrl: sanitizeEditableUrl,
+        sanitizeRule: getLinkSanitizeRule
     });
 
     class SpacerTool {
@@ -5521,16 +5683,9 @@
         addTool(tools, 'inlineCode', {}, false);
         addTool(tools, 'underline', {}, false);
         addTool(tools, 'strikethrough', {}, false);
-        addTool(tools, 'hyperlink', {
-            config: {
-                shortcut: 'CMD+L',
-                target: '_blank',
-                rel: 'noopener noreferrer',
-                availableTargets: ['_blank', '_self'],
-                availableRels: ['noopener noreferrer', 'nofollow', 'external'],
-                validate: false
-            }
-        }, false);
+        // Link-Eigenschaften als Inline-Werkzeug (editor-link-properties.js); sichtbar nur dort, wo eine Inline-Toolbar
+        // aktiv ist (KB-Editoren). Ersetzt das frühere Plugin „hyperlink“ (D436-19).
+        addTool(tools, 'cmsLink', {}, false);
         addTool(tools, 'marker', {}, false);
         addTool(tools, 'spoiler', {}, false);
         addTool(tools, 'textColor', {
@@ -5644,6 +5799,9 @@
                 headers: csrfToken ? { 'X-CSRF-Token': csrfToken } : {}
             }
         }, availableBlockTunes), false);
+        if (tools.linkTool) {
+            tools.linkTool.class = withLinkToolRel(tools.linkTool.class);
+        }
         addTool(tools, 'attaches', withBlockTunes({
             config: {
                 uploader: buildFileUploader(uploadUrl, csrfToken, getUploadContext),
@@ -5835,6 +5993,25 @@
         };
     }
 
+    /** Link-Eigenschaften (editor-link-properties.js, L-03): Panel für Links im Editor; ohne das Modul kein Panel. */
+    function bindLinkProperties(holder, editor) {
+        var module = window.CmsEditorLinkProperties;
+
+        if (!module || typeof module.bind !== 'function') {
+            return function () {};
+        }
+        try {
+            return module.bind(holder, editor, {
+                notifyChanged: notifyToolChanged,
+                sanitizeUrl: sanitizeEditableUrl,
+                allowedRel: CMS_ALLOWED_REL.slice()
+            });
+        } catch (error) {
+            logWarn('Link properties init failed.', error);
+            return function () {};
+        }
+    }
+
     function createCmsEditor(holderId, initialData, uploadUrl, csrfToken, options) {
         var holder = document.getElementById(holderId);
         var editor;
@@ -5847,6 +6024,7 @@
         var changeSyncDestroyed = false;
         var originalDestroy;
         var cleanupBlockClipboard = function () {};
+        var cleanupLinkProperties = function () {};
         var embedCaptionEnterHandler = null;
         var syncEditorChange;
         var runEditorChangeSync;
@@ -5963,6 +6141,7 @@
                     holder.setAttribute('aria-busy', 'false');
                     if (!resolvedOptions.readOnly) {
                         cleanupBlockClipboard = bindCmsBlockClipboardBehavior(holder, editor);
+                        cleanupLinkProperties = bindLinkProperties(holder, editor);
                     }
                     initializeEditorPlugins(editor, holder, normalizedData);
                     logInfo('Editor ready.', { holderId: holderId, tools: TOOL_NAMES });
@@ -6028,6 +6207,7 @@
                 delete holder.cmsEditorNativeChangeHandler;
             }
             cleanupBlockClipboard();
+            cleanupLinkProperties();
             if (embedCaptionEnterHandler) {
                 holder.removeEventListener('keydown', embedCaptionEnterHandler, true);
                 if (holder.cmsEmbedCaptionEnterHandler === embedCaptionEnterHandler) {

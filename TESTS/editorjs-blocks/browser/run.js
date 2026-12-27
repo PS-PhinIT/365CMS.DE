@@ -1,7 +1,8 @@
 /**
  * Browser-Test (Playwright/Chromium, ohne Datenbank): Core-Blöcke „Download“ und „Formular“ im Beitrags- und
  * Seiteneditor – Blockauswahl, Einfügen, Auswahl-Tab mit Filtern, Upload-Tab mit Kategorie und Eigenschaften,
- * vier Templates.
+ * vier Templates; Link-Eigenschaften (4.3.5): Hover, Tastatur, Touch, Auswahl-Leiste, KB-Editor, rel in allen
+ * Textblöcken nach Speichern und Neuladen, Linkbeziehung für Button und Link-Karte.
  *
  * Aufruf aus dem Repository-Wurzelverzeichnis:
  *   node TESTS/editorjs-blocks/browser/run.js [Verzeichnis für Screenshots]
@@ -96,6 +97,22 @@ async function savedBlocks(page) {
             return [];
         }
     });
+}
+
+// Editor mit Beispiel-Links öffnen (Harness /editor?…&content=… bzw. /kb); fremde Hosts werden lokal beantwortet.
+async function openLinkEditor(browser, base, url, holder, initScript) {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 1100 } });
+    page.errors = [];
+    page.on('pageerror', (error) => page.errors.push(error.message));
+    await page.route('https://partner.example/**', (route) => route.fulfill({ status: 204, body: '' }));
+    if (initScript) {
+        await page.addInitScript(initScript);
+    }
+    await page.goto(base + url);
+    await page.waitForSelector((holder || '#editorjs') + ' .codex-editor', { timeout: 20000 });
+    await page.waitForFunction((selector) => document.querySelectorAll(selector + ' .ce-block').length > 0, holder || '#editorjs');
+    await page.waitForTimeout(700);
+    return page;
 }
 
 (async () => {
@@ -553,6 +570,271 @@ async function savedBlocks(page) {
             }
         }
         check(page.errors.length === 0, 'keine JavaScript-Fehler im Frontend der Vorfallsanzeige' + (page.errors.length ? ': ' + page.errors.join(' | ') : ''));
+        await page.close();
+
+        // ---------------------------------------------------------------------------------------------------------
+        // Link-Eigenschaften (4.3.5, L-03 … L-08, Q-02): Panel für URL, Ziel und Beziehung (rel)
+        // ---------------------------------------------------------------------------------------------------------
+        console.log('\n== Link-Eigenschaften: Maus (Beitrag)');
+        page = await openLinkEditor(browser, base, '/editor?type=post&content=links');
+        const panel = page.locator('.cms-link-props');
+        const partner = page.locator('#editorjs a', { hasText: 'Partnerlink' });
+        check(await page.evaluate(() => typeof window.CmsEditorLinkProperties === 'object' && typeof window.CmsLinkInlineTool === 'function' && typeof window.Hyperlink === 'undefined'), 'Modul geladen, Plugin „hyperlink“ nicht mehr im Bundle');
+        await partner.hover();
+        await page.waitForTimeout(120);
+        check(!(await panel.isVisible()), 'kurzes Überfahren öffnet noch nicht (Verzögerung)');
+        await page.waitForTimeout(400);
+        check(await panel.isVisible(), 'Hover über einen Link öffnet das Panel');
+        check(await panel.getAttribute('role') === 'dialog' && await panel.getAttribute('aria-modal') === 'false' && /Link-Eigenschaften/.test(await panel.locator('#' + (await panel.getAttribute('aria-labelledby'))).textContent()), 'Panel: role=dialog, aria-modal=false, Name „Link-Eigenschaften“');
+        check(await page.evaluate(() => !document.querySelector('.cms-link-props').contains(document.activeElement)), 'Hover nimmt keinen Fokus');
+        check(await panel.locator('.cms-link-props__url').inputValue() === 'https://partner.example/p' && await panel.locator('.cms-link-props__blank').isChecked(), 'URL und „In neuem Tab öffnen“ aus dem Link übernommen');
+        check((await panel.locator('.cms-link-props__scope').textContent()) === 'Externer Link', 'Anzeige „Externer Link“');
+        await page.mouse.move(5, 5);
+        await page.waitForTimeout(450);
+        check(!(await panel.isVisible()), 'Panel schließt, wenn der Zeiger Link und Panel verlässt');
+        await partner.hover();
+        await page.waitForTimeout(450);
+        await panel.hover();
+        await page.waitForTimeout(450);
+        check(await panel.isVisible(), 'Panel bleibt offen, solange der Zeiger darüber ist');
+        await page.keyboard.press('Escape');
+        check(!(await panel.isVisible()), 'Escape schließt das Panel ohne Zeigerbewegung');
+        await page.mouse.move(5, 5);
+        await partner.hover();
+        await page.waitForTimeout(450);
+        await panel.locator('[data-preset="sponsored"]').click();
+        check(await panel.locator('[data-rel-token="sponsored"]').isChecked() && !(await panel.locator('[data-rel-token="nofollow"]').isChecked()), 'Schnellwahl „Bezahlt / Werbung“ setzt sponsored');
+        check(await panel.locator('[data-rel-token="noopener"]').isChecked() && await panel.locator('[data-rel-token="noopener"]').isDisabled(), 'bei neuem Tab ist noopener gesetzt und gesperrt');
+        await panel.locator('.cms-link-props__apply').click();
+        check(await partner.getAttribute('rel') === 'sponsored noopener noreferrer' && await partner.getAttribute('target') === '_blank', 'Übernehmen: rel="sponsored noopener noreferrer", target="_blank"');
+        let linkBlocks = await savedBlocks(page);
+        check(/rel=\"sponsored noopener noreferrer\"/.test(linkBlocks[0].data.text), 'sponsored steht im gespeicherten JSON (Absatz)');
+        await page.keyboard.press('Control+z');
+        await page.waitForTimeout(900);
+        check(await page.locator('#editorjs a', { hasText: 'Partnerlink' }).getAttribute('rel') === 'noopener noreferrer', 'Strg+Z nimmt die Änderung als eigenen Schritt zurück (Undo)');
+        await page.keyboard.press('Control+Shift+z');
+        await page.waitForTimeout(900);
+        await page.mouse.move(5, 5);
+        const intern = page.locator('#editorjs a', { hasText: /^intern$/ });
+        await intern.hover();
+        await page.waitForTimeout(450);
+        check((await panel.locator('.cms-link-props__scope').textContent()) === 'Interner Link' && !(await panel.locator('.cms-link-props__blank').isChecked()), 'interner Link: Anzeige „Interner Link“, gleicher Tab');
+        await panel.locator('[data-rel-token="nofollow"]').check();
+        check(/interne Verlinkung/.test(await panel.locator('.cms-link-props__notice').textContent()), 'Warnhinweis bei nofollow an einem internen Link (erlaubt)');
+        await panel.locator('.cms-link-props__url').fill('javascript:alert(1)');
+        check(await panel.locator('.cms-link-props__url').getAttribute('aria-invalid') === 'true' && await panel.locator('.cms-link-props__apply').isDisabled(), 'ungültige URL: aria-invalid, Übernehmen gesperrt');
+        await panel.locator('.cms-link-props__url').fill('/intern');
+        await panel.locator('.cms-link-props__remove').click();
+        check(!(await page.locator('#editorjs a', { hasText: /^intern$/ }).count()) && /und intern\./.test(await page.locator('#editorjs .ce-block').first().innerText()), 'Link entfernen: <a> aufgelöst, Text bleibt');
+        check(await page.evaluate(() => document.activeElement !== document.body && !!document.activeElement.closest('#editorjs')), 'nach dem Entfernen liegt der Fokus wieder im Editor');
+        linkBlocks = await savedBlocks(page);
+        check(!/href=\"\/intern\"/.test(linkBlocks[0].data.text), 'entfernter Link fehlt im gespeicherten JSON');
+        check(page.errors.length === 0, 'keine JavaScript-Fehler (Maus)' + (page.errors.length ? ': ' + page.errors.join(' | ') : ''));
+        await page.close();
+
+        console.log('\n== Link-Eigenschaften: Tastatur, alle Textblöcke, Neuladen (Seite)');
+        page = await openLinkEditor(browser, base, '/editor?type=page&content=links');
+        const kPanel = page.locator('.cms-link-props');
+        const cases = [['paragraph', 'Partnerlink'], ['header', 'Link'], ['list', 'Listenlink'], ['table', 'Tabellenlink'], ['quote', 'Zitatlink'], ['mediaText', 'Medienlink']];
+        let hintChecked = false;
+        for (const [type, text] of cases) {
+            const anchorLink = page.locator('#editorjs a', { hasText: new RegExp('^' + text + '$') }).first();
+            await anchorLink.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+            if (!hintChecked) {
+                await anchorLink.click();
+            } else {
+                // Cursor per Tastatur-Fokus in den Link setzen (der Hinweis des vorigen Links kann die Zeile verdecken).
+                await anchorLink.evaluate((node) => {
+                    const editable = node.closest('[contenteditable="true"]');
+                    const range = document.createRange();
+                    editable.focus();
+                    range.setStart(node.firstChild, 2);
+                    range.collapse(true);
+                    window.getSelection().removeAllRanges();
+                    window.getSelection().addRange(range);
+                });
+            }
+            await page.waitForTimeout(150);
+            if (!hintChecked) {
+                hintChecked = true;
+                const hint = page.locator('.cms-link-props-hint');
+                check(await hint.isVisible() && /Strg\+K|Cmd\+K/.test(await hint.innerText()), 'Cursor im Link: Hinweis „Link-Eigenschaften (Strg+K)“');
+                check(/Link-Eigenschaften mit (Strg|Cmd)\+K/.test(await page.locator('.cms-link-props-live').textContent()) && await page.locator('.cms-link-props-live').getAttribute('aria-live') === 'polite', 'Ansage über aria-live="polite"');
+                check(await page.evaluate(() => document.activeElement.isContentEditable), 'der Hinweis nimmt keinen Fokus');
+                await page.keyboard.press('Escape');
+                check(await hint.isHidden() && await page.evaluate(() => document.activeElement.isContentEditable), 'Escape blendet den Hinweis aus, Fokus bleibt im Text');
+            }
+            await page.keyboard.press('Control+k');
+            await page.waitForTimeout(100);
+            const focusOk = await page.evaluate(() => document.activeElement && document.activeElement.classList.contains('cms-link-props__url'));
+            if (type === 'paragraph') {
+                check(await kPanel.isVisible() && focusOk, 'Strg+K öffnet das Panel, Fokus im URL-Feld');
+                await page.keyboard.press('Shift+Tab');
+                check(await page.evaluate(() => document.activeElement.classList.contains('cms-link-props__close')), 'Shift+Tab vom URL-Feld führt zu „Schließen“ (erstes Element)');
+                await page.keyboard.press('Shift+Tab');
+                check(await page.evaluate(() => document.activeElement.classList.contains('cms-link-props__open')), 'Shift+Tab vom ersten Element springt zum letzten Element im Panel');
+                await page.keyboard.press('Tab');
+                check(await page.evaluate(() => document.activeElement.classList.contains('cms-link-props__close')), 'Tab vom letzten Element springt zurück zum ersten');
+                await page.keyboard.press('Escape');
+                const back = await page.evaluate(() => {
+                    const selection = window.getSelection();
+                    const node = selection.anchorNode && (selection.anchorNode.nodeType === 1 ? selection.anchorNode : selection.anchorNode.parentElement);
+                    return { hidden: document.querySelector('.cms-link-props').hidden, inLink: !!(node && node.closest('a')), editable: document.activeElement.isContentEditable };
+                });
+                check(back.hidden && back.inLink && back.editable, 'Escape schließt, Cursor und Fokus wieder am Link');
+                await page.keyboard.press('Control+k');
+            } else {
+                check(await kPanel.isVisible() && focusOk, type + ': Strg+K öffnet das Panel');
+            }
+            await kPanel.locator('[data-rel-token="nofollow"]').check();
+            await kPanel.locator('[data-rel-token="sponsored"]').check();
+            await kPanel.locator('.cms-link-props__url').press('Enter');
+            check(!(await kPanel.isVisible()) && await page.evaluate(() => document.activeElement !== document.body), type + ': Enter übernimmt, Fokus zurück im Editor');
+        }
+        const before = await page.evaluate(() => document.activeElement.isContentEditable);
+        const plain = page.locator('#editorjs .ce-block').last().locator('[contenteditable="true"]');
+        await plain.click();
+        const prevented = await page.evaluate(() => {
+            const event = new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true });
+            document.activeElement.dispatchEvent(event);
+            return event.defaultPrevented;
+        });
+        check(before && !prevented && !(await kPanel.isVisible()), 'Strg+K ohne Link und ohne Auswahl bleibt unberührt');
+        linkBlocks = await savedBlocks(page);
+        const relOf = (blocks, type) => {
+            const block = blocks.find((b) => b.type === type);
+            const match = block ? JSON.stringify(block.data).match(/<a [^>]*rel=\\"([^"\\]*)\\"/) : null;
+            return match ? match[1] : '';
+        };
+        for (const [type] of cases) {
+            check(/\bnofollow\b/.test(relOf(linkBlocks, type)) && /\bsponsored\b/.test(relOf(linkBlocks, type)), type + ': rel mit nofollow und sponsored gespeichert (' + relOf(linkBlocks, type) + ')');
+        }
+        check(page.errors.length === 0, 'keine JavaScript-Fehler (Tastatur)' + (page.errors.length ? ': ' + page.errors.join(' | ') : ''));
+        const savedJson = await page.evaluate(() => document.querySelector('#editorContent').value);
+        await page.close();
+        page = await openLinkEditor(browser, base, '/editor?type=page&content=' + encodeURIComponent(savedJson));
+        const reloaded = await page.evaluate(() => Array.from(document.querySelectorAll('#editorjs a')).map((a) => a.getAttribute('rel') || ''));
+        check(reloaded.length >= 6 && reloaded.filter((rel) => /nofollow/.test(rel) && /sponsored/.test(rel)).length === 6, 'nach dem Neuladen tragen alle sechs Links weiter nofollow und sponsored');
+        await page.locator('#editorjs .ce-block').last().locator('[contenteditable="true"]').click();
+        await page.keyboard.type(' ');
+        linkBlocks = await savedBlocks(page);
+        check(cases.every(([type]) => /sponsored/.test(relOf(linkBlocks, type))), 'erneutes Speichern behält rel in allen Blöcken');
+        await page.close();
+
+        console.log('\n== Link-Eigenschaften: Auswahl-Leiste (Beitrag)');
+        page = await openLinkEditor(browser, base, '/editor?type=post&content=links');
+        const sPanel = page.locator('.cms-link-props');
+        const target = page.locator('#editorjs .ce-block').last().locator('[contenteditable="true"]');
+        await target.click();
+        await target.evaluate((node) => {
+            const range = document.createRange();
+            range.setStart(node.firstChild, 0);
+            range.setEnd(node.firstChild, 10);
+            const selection = window.getSelection();
+            selection.removeAllRanges();
+            selection.addRange(range);
+        });
+        await target.dispatchEvent('mouseup');
+        await page.waitForSelector('.cms-editor-selection-bubble:not([hidden])');
+        let prompted = false;
+        page.once('dialog', (dialog) => { prompted = true; dialog.dismiss(); });
+        await page.locator('.cms-editor-selection-bubble button[aria-label="Link setzen"]').click();
+        check(await sPanel.isVisible() && !prompted, 'Knopf „Link“ der Auswahl-Leiste öffnet das Panel statt window.prompt');
+        check(/Ohne Link:/.test(await sPanel.locator('.cms-link-props__text').textContent()) && await sPanel.locator('.cms-link-props__remove').isHidden(), 'Panel zeigt die Auswahl, ohne „Link entfernen“');
+        await sPanel.locator('.cms-link-props__url').fill('example.org/angebot');
+        await sPanel.locator('[data-preset="ugc"]').click();
+        await sPanel.locator('.cms-link-props__blank').uncheck();
+        await sPanel.locator('.cms-link-props__title-input').fill('Angebot');
+        await sPanel.locator('.cms-link-props__apply').click();
+        const created = await target.innerHTML();
+        check(created.includes('<a href="https://example.org/angebot" title="Angebot" target="_self" rel="ugc">Ohne Link:</a>'), 'neuer Link mit https://, Titel, target="_self", rel="ugc": ' + created);
+        linkBlocks = await savedBlocks(page);
+        check(/rel=\\"ugc\\"/.test(JSON.stringify(linkBlocks[linkBlocks.length - 1].data)), 'neuer Link mit ugc gespeichert');
+        check(page.errors.length === 0, 'keine JavaScript-Fehler (Auswahl-Leiste)' + (page.errors.length ? ': ' + page.errors.join(' | ') : ''));
+        await page.close();
+
+        console.log('\n== Link-Eigenschaften: Touch');
+        const touch = await browser.newContext({ viewport: { width: 820, height: 1000 }, hasTouch: true });
+        page = await touch.newPage();
+        page.errors = [];
+        page.on('pageerror', (error) => page.errors.push(error.message));
+        await page.route('https://partner.example/**', (route) => route.fulfill({ status: 204, body: '' }));
+        await page.goto(base + '/editor?type=post&content=links');
+        await page.waitForSelector('#editorjs .codex-editor');
+        await page.waitForTimeout(800);
+        await page.locator('#editorjs a', { hasText: 'Partnerlink' }).tap();
+        await page.waitForTimeout(250);
+        const hintBox = await page.locator('.cms-link-props-hint__button').boundingBox();
+        check(!!hintBox && hintBox.width >= 44 && hintBox.height >= 44, 'Tippen auf einen Link zeigt den Knopf „Link-Eigenschaften“ (≥ 44 × 44 px)');
+        check(!(await page.locator('.cms-link-props').isVisible()), 'Tippen allein öffnet das Panel nicht (Linktext bleibt bearbeitbar)');
+        await page.locator('.cms-link-props-hint__button').tap();
+        check(await page.locator('.cms-link-props').isVisible() && await page.evaluate(() => document.activeElement.classList.contains('cms-link-props__url')), 'Tippen auf den Knopf öffnet das Panel, Fokus im URL-Feld');
+        check(page.errors.length === 0, 'keine JavaScript-Fehler (Touch)');
+        await touch.close();
+
+        console.log('\n== Link-Eigenschaften: Wissensdatenbank (L-06)');
+        page = await openLinkEditor(browser, base, '/kb', '#kbEditor');
+        await page.locator('#kbEditor .ce-block').last().locator('[contenteditable="true"]').click({ clickCount: 3 });
+        await page.waitForTimeout(400);
+        const inlineTools = await page.evaluate(() => Array.from(document.querySelectorAll('.ce-popover--opened [data-item-name]')).map((n) => n.dataset.itemName));
+        check(inlineTools.includes('cmsLink') && !inlineTools.includes('link'), 'Inline-Toolbar der KB: „cmsLink“ statt des Core-Werkzeugs „link“ (' + inlineTools.join(', ') + ')');
+        await page.locator('.ce-popover--opened [data-item-name="cmsLink"]').click();
+        check(await page.locator('.cms-link-props').isVisible(), 'Inline-Werkzeug öffnet das Panel für die Auswahl');
+        await page.keyboard.press('Escape');
+        const kbTable = page.locator('#kbEditor a', { hasText: 'Tabellenlink' });
+        await kbTable.click();
+        await page.keyboard.press('Control+k');
+        check(await page.locator('.cms-link-props').isVisible(), 'Strg+K im KB-Editor öffnet das Panel (nur eines reagiert)');
+        await page.locator('.cms-link-props [data-preset="sponsored"]').click();
+        await page.locator('.cms-link-props__blank').uncheck();
+        await page.locator('.cms-link-props__apply').click();
+        await page.waitForTimeout(700);
+        let kbBlocks = await page.evaluate(() => JSON.parse(document.getElementById('kbContent').value || '{}').blocks || []);
+        check(relOf(kbBlocks, 'table') === 'sponsored' && /target=\\"_self\\"/.test(JSON.stringify(kbBlocks.find((b) => b.type === 'table').data)), 'KB-Tabelle: rel="sponsored" und target="_self" überstehen das Speichern');
+        check(page.errors.length === 0, 'keine JavaScript-Fehler (KB)' + (page.errors.length ? ': ' + page.errors.join(' | ') : ''));
+        await page.close();
+        // Gegenprobe zur Entscheidung L-06: Mit dem Core-Werkzeug „link“ (Modul ohne Inline-Werkzeug) entfernt Editor.js
+        // beim Speichern der Tabelle rel und target. Bricht diese Prüfung, hat sich das Core-Verhalten geändert.
+        page = await openLinkEditor(browser, base, '/kb', '#kbEditor', () => {
+            Object.defineProperty(window, 'CmsLinkInlineTool', { configurable: false, get: () => undefined, set: () => {} });
+        });
+        await page.locator('#kbEditor a', { hasText: 'Tabellenlink' }).click();
+        await page.keyboard.press('Control+k');
+        await page.locator('.cms-link-props [data-preset="sponsored"]').click();
+        await page.locator('.cms-link-props__apply').click();
+        await page.waitForTimeout(700);
+        kbBlocks = await page.evaluate(() => JSON.parse(document.getElementById('kbContent').value || '{}').blocks || []);
+        check(relOf(kbBlocks, 'table') === '', 'Gegenprobe: mit dem Core-Werkzeug „link“ geht rel in der KB-Tabelle verloren');
+        await page.close();
+
+        console.log('\n== Linkbeziehung für Button und Link-Karte (L-07)');
+        const blockContent = JSON.stringify({ blocks: [
+            { type: 'button', data: { url: 'https://partner.example/b', text: 'Kaufen', align: 'left', color: 'primary', size: 'medium' } },
+            { type: 'linkTool', data: { link: 'https://partner.example/k', meta: { title: 'Karte' } } },
+            { type: 'linkTool', data: { link: 'https://partner.example/k2', meta: { title: 'Karte 2' }, rel: 'ugc' } }
+        ] });
+        page = await openLinkEditor(browser, base, '/editor?type=post&content=' + encodeURIComponent(blockContent));
+        let relBlocks = await savedBlocks(page);
+        if (!relBlocks.length) {
+            await page.locator('.cms-editorjs-tool--button input').first().press('End');
+            relBlocks = await savedBlocks(page);
+        }
+        await page.locator('.cms-editorjs-tool--button').hover();
+        await page.locator('.cms-editorjs-tool--button [data-block-rel="sponsored"]').check({ force: true });
+        relBlocks = await savedBlocks(page);
+        check(relBlocks[0].data.rel === 'sponsored' && relBlocks[1].data.rel === undefined && relBlocks[2].data.rel === 'ugc', 'Button: Linkbeziehung gespeichert; Link-Karte ohne Auswahl ohne rel, vorhandenes rel bleibt');
+        await page.locator('#editorjs .ce-block').nth(1).click();
+        await page.locator('.ce-toolbar__settings-btn').click({ force: true });
+        await page.waitForSelector('.ce-popover--opened .ce-popover-item');
+        await page.locator('.ce-popover--opened .ce-popover-item', { hasText: 'Linkbeziehung: sponsored' }).click();
+        for (let attempt = 0; attempt < 10; attempt++) {
+            relBlocks = await savedBlocks(page);
+            if (relBlocks[1] && relBlocks[1].data.rel) {
+                break;
+            }
+        }
+        check(relBlocks[1].data.rel === 'sponsored', 'Link-Karte: Schalter im Block-Menü speichert data.rel');
+        check(page.errors.length === 0, 'keine JavaScript-Fehler (Blöcke)' + (page.errors.length ? ': ' + page.errors.join(' | ') : ''));
         await page.close();
 
         console.log('\n== Layouts');
