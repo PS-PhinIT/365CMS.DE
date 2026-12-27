@@ -25,6 +25,15 @@ class Router
      */
     public const PUBLIC_FORM_TOKEN_FILTER = 'cms_public_form_persistent_token';
 
+    /**
+     * Audit 4.3.6 (REFS-24): Öffentliche POST-Routen eines Plugins ohne CSRF-Token des Cores, z. B. für signierte Aufrufe
+     * fremder Systeme. Callback: fn(array $routes): array – je Eintrag `['path' => '/mein-plugin/aktion', 'verify' => callable]`.
+     * Der Core übergeht seine CSRF-Prüfung nur, wenn der Pfad genau passt und `verify(string $routingUri, string $method)`
+     * die Anfrage selbst geprüft hat (Signatur, eigenes Token) und `true` liefert. Einträge ohne `verify` gelten nicht.
+     * Ersetzt die feste Ausnahme für das M365-Lizenz-Plugin (bis 4.3.5).
+     */
+    public const CSRF_EXEMPT_ROUTES_FILTER = 'cms_csrf_exempt_public_routes';
+
     private static ?self $instance = null;
     private string $requestUri;
     private string $requestMethod;
@@ -249,6 +258,10 @@ class Router
             return;
         }
 
+        if ($this->maybeRedirectHubAccountPath($routingUri)) {
+            return;
+        }
+
         if ($this->maybeRedirectHubAliasDomain($routingUri)) {
             return;
         }
@@ -293,7 +306,7 @@ class Router
         $isProtectedMethod = in_array($method, ['POST', 'PUT', 'DELETE', 'PATCH'], true);
 
         if ($isProtectedMethod
-            && !$this->isM365LicPublicEvaluationRequest($routingUri, $method)
+            && !$this->isPluginVerifiedPublicRequest($routingUri, $method)
             && !$this->isApiRequest($routingUri)
             && !$this->isAdminRequest($routingUri)
             && !$this->isMemberRequest($routingUri)
@@ -536,7 +549,16 @@ class Router
 
             $page = $pageManager->getPageBySlug($slug, $this->getRequestLocale());
             $locale = $this->getRequestLocale();
-            if ($page && $page['status'] === 'published' && $pageManager->pageMatchesLocaleAvailability($page, $locale)) {
+            // Audit 4.3.6 (CORE-02): Private Seiten und die Entwurfsvorschau unabhängig von der Permalinkstruktur, mit
+            // derselben Prüfung wie der Seiten-Rückfall in ThemeRouter (vorher hier nur `published`, sonst 404).
+            $visibility = $page !== null && $pageManager->pageMatchesLocaleAvailability($page, $locale)
+                ? Routing\ContentVisibility::decide($page, 'manage_pages')
+                : Routing\ContentVisibility::DENY;
+            if ($visibility === Routing\ContentVisibility::LOGIN) {
+                $this->redirect(Routing\ContentVisibility::loginRedirectPath($locale), 302);
+                return;
+            }
+            if ($page && $visibility !== Routing\ContentVisibility::DENY) {
                 $requestBaseUri = (string)($this->requestContext['base_uri'] ?? $routingUri);
                 $canonicalPath = $this->buildLocalizedPagePath($page, $locale);
                 $localizedCanonicalContext = Services\ContentLocalizationService::getInstance()->resolveRequestContext($canonicalPath);
@@ -558,7 +580,9 @@ class Router
                     );
                 }
 
-                if (!$this->sendConditionalPublicPageHeaders('page', $page, $locale)) {
+                if ($visibility === Routing\ContentVisibility::PREVIEW) {
+                    Routing\ContentVisibility::sendPreviewHeaders();
+                } elseif (!$this->sendConditionalPublicPageHeaders('page', $page, $locale)) {
                     return;
                 }
 
@@ -611,6 +635,18 @@ class Router
                 return;
             }
         } catch (\Throwable $e) {
+            // Audit 4.3.6 (CORE-10): Ein Datenbankfehler ist kein „nicht gefunden“. 503 mit Retry-After hält Crawler davon
+            // ab, die Seite aus dem Index zu nehmen, und das Monitoring sieht den Serverfehler.
+            if (self::isDatabaseFailure($e)) {
+                Logger::instance()->withChannel('router')->error('Dynamic page lookup failed (database).', [
+                    'slug' => $slug ?? $uri,
+                    'request_uri' => $uri,
+                    'exception' => $e,
+                ]);
+                $this->renderError(503, 'Vorübergehend nicht verfügbar', 'Die Seite kann gerade nicht geladen werden. Bitte versuche es in einigen Minuten erneut.');
+                return;
+            }
+
             Logger::instance()->withChannel('router')->warning('Dynamic page lookup failed.', [
                 'slug' => $slug ?? $uri,
                 'request_uri' => $uri,
@@ -619,6 +655,25 @@ class Router
         }
 
         $this->render404();
+    }
+
+    /**
+     * Audit 4.3.6 (CORE-10): Stammt die Ausnahme aus der Datenbankschicht (PDO oder die Laufzeitfehler von `Database`)?
+     */
+    public static function isDatabaseFailure(\Throwable $e): bool
+    {
+        for ($current = $e; $current !== null; $current = $current->getPrevious()) {
+            if ($current instanceof \PDOException) {
+                return true;
+            }
+
+            if ($current instanceof \RuntimeException
+                && preg_match('/^(Database (connection|prepare error|query error)|PDO prepare failed)/', $current->getMessage()) === 1) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function redirectLegacyEnglishPostSlug(string $routingUri): bool
@@ -703,6 +758,74 @@ class Router
         exit;
     }
 
+    /**
+     * Pfade der Anmeldung, des Adminbereichs und des Mitgliederbereichs (Audit 4.3.6, AIHUB-12): unter einer Hub-Domain
+     * nicht ausliefern, sondern auf die Hauptdomain umleiten.
+     */
+    private const HUB_ACCOUNT_PATHS = ['/login', '/register', '/forgot-password', '/logout', '/cms-login', '/cms-register',
+        '/cms-password-forgot', '/cms-verify-email', '/cms-confirm-email-change', '/mfa-challenge', '/mfa-setup', '/mfa-disable'];
+
+    /** @var list<string> Präfixe wie HUB_ACCOUNT_PATHS (der Pfad selbst und alles darunter). */
+    private const HUB_ACCOUNT_PREFIXES = ['/admin', '/member', '/cms-login'];
+
+    public static function isHubAccountPath(string $routingUri): bool
+    {
+        $path = '/' . trim($routingUri, '/');
+        if (in_array($path, self::HUB_ACCOUNT_PATHS, true)) {
+            return true;
+        }
+
+        foreach (self::HUB_ACCOUNT_PREFIXES as $prefix) {
+            if ($path === $prefix || str_starts_with($path, $prefix . '/')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Audit 4.3.6 (AIHUB-12): Login, Admin und Mitgliederbereich gibt es nur unter der Hauptdomain (SITE_URL). Unter einer
+     * Hub-Domain leitet der Router diese Pfade dauerhaft um (GET/HEAD 301, andere Methoden 308), damit Sitzungen, Cookies
+     * und Formulare nicht je Domain entstehen. Übrige Pfade der Hub-Domain bleiben wie bisher.
+     */
+    private function maybeRedirectHubAccountPath(string $routingUri): bool
+    {
+        if (PHP_SAPI === 'cli' || !self::isHubAccountPath($routingUri)) {
+            return false;
+        }
+
+        $siteUrl = rtrim((string) SITE_URL, '/');
+        $requestHost = $this->normalizeHost((string) ($_SERVER['HTTP_HOST'] ?? ''));
+        $mainHost = $this->normalizeHost((string) (parse_url($siteUrl, PHP_URL_HOST) ?? ''));
+        if ($requestHost === '' || $mainHost === '' || $requestHost === $mainHost) {
+            return false;
+        }
+
+        try {
+            if (!Services\SiteTableService::getInstance()->isHubDomain($requestHost)) {
+                return false;
+            }
+        } catch (\Throwable) {
+            return false;
+        }
+
+        $requestUri = (string) ($_SERVER['REQUEST_URI'] ?? '/');
+        if ($requestUri === '' || $requestUri[0] !== '/' || str_starts_with($requestUri, '//') || preg_match('/[\r\n]/', $requestUri) === 1) {
+            $requestUri = '/';
+        }
+
+        if (headers_sent()) {
+            return false;
+        }
+
+        $status = in_array($this->requestMethod, ['GET', 'HEAD'], true) ? 301 : 308;
+        CacheManager::instance()->sendResponseHeaders('private');
+        http_response_code($status);
+        header('Location: ' . $siteUrl . $requestUri, true, $status);
+        exit;
+    }
+
     private function maybeRedirectHubAliasDomain(string $routingUri): bool
     {
         if (!in_array($this->requestMethod, ['GET', 'HEAD'], true)) {
@@ -768,49 +891,44 @@ class Router
             && strtolower((string)$_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest';
     }
 
-    private function isM365LicPublicEvaluationRequest(string $routingUri, string $method): bool
+    /**
+     * Audit 4.3.6 (REFS-24): Plugin-Route ohne CSRF-Token des Cores, siehe {@see self::CSRF_EXEMPT_ROUTES_FILTER}.
+     * Nur mit Prüfung durch das Plugin; Fehler im Prüfer zählen als „nicht geprüft“.
+     */
+    private function isPluginVerifiedPublicRequest(string $routingUri, string $method): bool
     {
-        if ($method !== 'POST') {
+        if (Hooks::getCallbacks(self::CSRF_EXEMPT_ROUTES_FILTER) === []) {
             return false;
         }
 
-        if (!isset($_POST['evaluation_csrf_token']) || !array_key_exists('requirements_payload', $_POST)) {
+        $routes = Hooks::applyFilters(self::CSRF_EXEMPT_ROUTES_FILTER, []);
+        if (!is_array($routes)) {
             return false;
         }
 
-        $routeSlug = $this->resolveM365LicRouteSlug();
-        if ($routeSlug === '') {
-            return false;
+        foreach ($routes as $route) {
+            if (!is_array($route) || !is_string($route['path'] ?? null) || !is_callable($route['verify'] ?? null)) {
+                continue;
+            }
+
+            $path = '/' . trim($route['path'], '/');
+            if ($path === '/' || $path !== $routingUri) {
+                continue;
+            }
+
+            try {
+                return ($route['verify'])($routingUri, $method) === true;
+            } catch (\Throwable $e) {
+                Logger::instance()->withChannel('router')->warning('Plugin verification of CSRF-exempt route failed.', [
+                    'routing_uri' => $routingUri,
+                    'exception' => $e,
+                ]);
+
+                return false;
+            }
         }
 
-        return in_array($routingUri, [
-            '/' . $routeSlug,
-            '/' . $routeSlug . '/eu-vergleich',
-        ], true);
-    }
-
-    private function resolveM365LicRouteSlug(): string
-    {
-        static $routeSlug = null;
-
-        if ($routeSlug !== null) {
-            return $routeSlug;
-        }
-
-        $routeSlug = '';
-
-        if (!class_exists('\\CMS_M365LIC_Repository')) {
-            return $routeSlug;
-        }
-
-        try {
-            $settings = \CMS_M365LIC_Repository::instance()->get_settings();
-            $routeSlug = trim((string) ($settings['route_slug'] ?? 'm365-lizenzberater'), '/');
-        } catch (\Throwable $e) {
-            $routeSlug = '';
-        }
-
-        return $routeSlug;
+        return false;
     }
 
     private function respondWithPublicPostNotFound(string $routingUri): never
@@ -857,12 +975,44 @@ class Router
         }
 
         $publicHtmlTtl = $this->resolvePublicHtmlCacheTtl();
+        // Audit 4.3.6 (CORE-05): Die öffentlichen Header stehen vor dem Routing fest. Endet die Antwort als Fehler (429 der
+        // Suche, 403, 404, 5xx) oder als vorübergehende Weiterleitung, werden sie beim Senden auf „private, no-store“ gesetzt,
+        // auch wenn ein Theme oder Plugin den Status selbst setzt.
+        if (PHP_SAPI !== 'cli') {
+            header_register_callback(static function (): void {
+                self::downgradeCacheHeadersForStatus((int) http_response_code());
+            });
+        }
+
         if ($publicHtmlTtl <= 0) {
             $cache->sendResponseHeaders('public_no_cache', 0);
             return;
         }
 
         $cache->sendResponseHeaders('public', $publicHtmlTtl);
+    }
+
+    /**
+     * Audit 4.3.6 (CORE-05): Status, deren Antwort nie öffentlich zwischengespeichert werden darf: alle Fehler (4xx, 5xx)
+     * und vorübergehende Weiterleitungen. 301/308 und 304 bleiben öffentlich.
+     */
+    public static function statusRequiresPrivateCaching(int $status): bool
+    {
+        return $status >= 400 || in_array($status, [302, 303, 307], true);
+    }
+
+    /** Läuft beim Senden der Header (header_register_callback), siehe applyRequestCacheHeaders(). */
+    private static function downgradeCacheHeadersForStatus(int $status): void
+    {
+        if (!self::statusRequiresPrivateCaching($status)) {
+            return;
+        }
+
+        // Auch wenn Cache-Control schon „no-store“ trägt (renderError()): Expires und Surrogate-Control des öffentlichen
+        // Profils stünden sonst weiter auf max-age.
+        CacheManager::instance()->sendResponseHeaders('private');
+        header_remove('ETag');
+        header_remove('Last-Modified');
     }
 
     private function requestHasPersonalizedAuthState(): bool
@@ -911,7 +1061,16 @@ class Router
         return max(60, min(86400, $ttl));
     }
 
-    private function sendConditionalPublicPageHeaders(string $type, array $resource, string $locale): bool
+    /**
+     * ETag und Last-Modified für eine öffentliche Seite, einen Beitrag (Audit 4.3.6, PERF-06) oder eine Hub-Site; beantwortet
+     * passende bedingte Anfragen mit 304.
+     *
+     * @param array<string,mixed> $resource Zeile mit `id`, `updated_at` (oder `created_at`) und optional `content_updated_at`
+     * @param int $rotateSeconds > 0: Validatoren wechseln spätestens nach so vielen Sekunden (Seiten mit zeitlich begrenzten
+     *                           Formular-Token, z. B. das Kommentarformular der Beitragsseite)
+     * @return bool false = 304 gesendet, nichts weiter ausgeben
+     */
+    public function sendConditionalPublicPageHeaders(string $type, array $resource, string $locale, int $rotateSeconds = 0): bool
     {
         if (!in_array($this->requestMethod, ['GET', 'HEAD'], true)) {
             return true;
@@ -939,12 +1098,75 @@ class Router
         if ($lastModifiedTs === false || $lastModifiedTs <= 0) {
             return true;
         }
+        $contentUpdatedTs = strtotime((string) ($resource['content_updated_at'] ?? ''));
+        if ($contentUpdatedTs !== false && $contentUpdatedTs > $lastModifiedTs) {
+            $lastModifiedTs = $contentUpdatedTs;
+        }
         $siteVersion = CacheManager::siteContentVersion();
+        $key = self::buildPublicPageValidatorKey($type, $resourceId, $locale, $siteVersion);
+        if ($rotateSeconds > 0) {
+            $periodStart = intdiv(time(), $rotateSeconds) * $rotateSeconds;
+            $key .= '|r' . $periodStart;
+            $lastModifiedTs = max($lastModifiedTs, $periodStart);
+        }
 
-        return CacheManager::instance()->sendConditionalHeaders(
-            self::buildPublicPageValidatorKey($type, $resourceId, $locale, $siteVersion),
-            max($lastModifiedTs, $siteVersion)
-        );
+        return CacheManager::instance()->sendConditionalHeaders($key, max($lastModifiedTs, $siteVersion));
+    }
+
+    /** Sekunden, nach denen die Validatoren der Listen spätestens wechseln. */
+    private const LISTING_VALIDATOR_ROTATION = 43200;
+
+    /**
+     * Audit 4.3.6 (PERF-06): ETag und Last-Modified für Beitragslisten (Startseite, /blog, Archive). Der Inhalt einer Liste
+     * ändert sich mit der seitenweiten Inhaltsversion (jedes Speichern von Beiträgen, Seiten, Menüs, Einstellungen) und mit
+     * jedem geplanten Beitrag, der live geht. Letzteres liefert der jüngste erreichte Veröffentlichungszeitpunkt (eine
+     * Abfrage über `idx_status_published`, 60 Sekunden zwischengespeichert, also im Rahmen des öffentlichen max-age).
+     * Pfad und Abfrage (Seite, Filter) gehören zum Schlüssel.
+     *
+     * @return bool false = 304 gesendet, nichts weiter ausgeben
+     */
+    public function sendConditionalListingHeaders(string $type): bool
+    {
+        if (!in_array($this->requestMethod, ['GET', 'HEAD'], true) || $this->requestHasPersonalizedAuthState()) {
+            return true;
+        }
+
+        $siteVersion = CacheManager::siteContentVersion();
+        $lastModified = max($siteVersion, self::latestReachedPublication());
+
+        // Wie bei Beiträgen: spätestens alle 12 Stunden neue Validatoren (signierte Formular-Token im Seitenrahmen).
+        $periodStart = intdiv(time(), self::LISTING_VALIDATOR_ROTATION) * self::LISTING_VALIDATOR_ROTATION;
+        $locale = $this->getRequestLocale();
+        $key = 'list:' . $type . ':' . $this->requestUri . ':' . $locale
+            . '|' . (defined('CMS_VERSION') ? (string) CMS_VERSION : '')
+            . '|' . $siteVersion . '|r' . $periodStart;
+
+        return CacheManager::instance()->sendConditionalHeaders($key, max($lastModified, $periodStart));
+    }
+
+    /** Unix-Zeit des jüngsten Beitrags, der bereits öffentlich ist (geplante zählen ab ihrem Datum); 0 ohne Beiträge. */
+    private static function latestReachedPublication(): int
+    {
+        $cache = CacheManager::instance();
+        $cached = $cache->get('router_latest_publication');
+        if (is_array($cached) && isset($cached['ts'])) {
+            return (int) $cached['ts'];
+        }
+
+        try {
+            $db = Database::instance();
+            $value = $db->get_var(
+                "SELECT MAX(published_at) FROM {$db->getPrefix()}posts WHERE status = 'published' AND published_at <= ?",
+                [date('Y-m-d H:i:s')]
+            );
+            $timestamp = is_string($value) && $value !== '' ? (int) strtotime($value) : 0;
+        } catch (\Throwable) {
+            return 0;
+        }
+
+        $cache->set('router_latest_publication', ['ts' => max(0, $timestamp)], 60);
+
+        return max(0, $timestamp);
     }
 
     /**
@@ -999,6 +1221,9 @@ class Router
             return;
         }
 
+        // Audit 4.3.6 (CORE-05): Kein öffentliches max-age auf 404 (vorgeschaltete Caches lieferten eine eben veröffentlichte
+        // Seite sonst noch Minuten als 404 aus).
+        CacheManager::instance()->sendResponseHeaders('private');
         http_response_code(404);
 
         $rendered = '';
@@ -1141,6 +1366,11 @@ class Router
         $locationPath = $this->buildRedirectLocationPath($targetPath);
 
         if (!headers_sent()) {
+            // Audit 4.3.6 (CORE-05): Vorübergehende Weiterleitungen (z. B. auf den Login bei privaten Inhalten) hängen vom
+            // Zustand der Anfrage ab und dürfen nicht mit den vorab gesetzten öffentlichen Cache-Headern ausgehen.
+            if (in_array($status, [302, 303, 307], true)) {
+                CacheManager::instance()->sendResponseHeaders('private');
+            }
             http_response_code($status);
             header('Location: ' . $locationPath, true, $status);
             exit;

@@ -30,7 +30,7 @@ CMS/core/
 ├── Http/                      # Client, Request, InlineStyleRewriter, SessionLock
 ├── Member/                    # PluginDashboardRegistry, MemberI18n, MemberSanitizer
 ├── Ops/                       # JobLock, Preflight, RunResult, Redactor, OpsContext (Betrieb, seit 4.3.0)
-├── Routing/                   # ApiRouter, AdminRouter, MemberRouter, PublicRouter, SsoRouter, PaymentRouter, ThemeRouter, ThemeArchiveRepository
+├── Routing/                   # ApiRouter, AdminRouter, MemberRouter, PublicRouter, SsoRouter, PaymentRouter, ThemeRouter, ThemeArchiveRepository, ContentVisibility
 └── Services/                  # 92 Fachservices im Wurzelordner, dazu Unterordner (Auswahl):
     ├── AI/ (+ Providers/)      # KI-Dienste
     ├── Alerts/                # Alarmdienst (AlertService, Channels/, Sources/), seit 4.3.0

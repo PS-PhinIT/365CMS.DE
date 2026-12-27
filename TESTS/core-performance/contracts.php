@@ -393,3 +393,50 @@ T::run('Öffentliche PDF-Ansicht: Längengrenze und Zwischenspeicher für erzeug
     T::check(!is_file($cacheDir . $key . '.pdf'), 'abgelaufener Eintrag beim nächsten Ablegen gelöscht');
     T::same(null, $pdf->cachedPublicPdf('../' . str_repeat('a', 61)), 'Schlüssel nur aus 64 Hex-Zeichen (kein Pfad)');
 });
+
+T::run('Audit 4.3.6 CORE-15: CacheManager liefert auf APCu-Ebene und Datei-Ebene dieselben Werte', static function () use ($contractRoot): void {
+    // APCu-Attrappe im globalen Namensraum (im Container fehlt die Erweiterung; der Singleton nutzt APCu im CLI ohnehin nicht).
+    if (!function_exists('apcu_store')) {
+        eval('function apcu_store($key, $value = null, $ttl = 0) { $GLOBALS["cmsTestApcu"][$key] = [$value, $ttl > 0 ? time() + $ttl : 0]; return true; }
+              function apcu_fetch($key, &$success = null) { $e = $GLOBALS["cmsTestApcu"][$key] ?? null; $success = $e !== null && ($e[1] === 0 || $e[1] >= time()); return $success ? $e[0] : false; }
+              function apcu_delete($key) { unset($GLOBALS["cmsTestApcu"][$key]); return true; }');
+    }
+    $GLOBALS['cmsTestApcu'] = [];
+    $dir = $contractRoot . 'cache-core15/';
+    @mkdir($dir, 0775, true);
+    $make = static function (bool $apcu) use ($dir): \CMS\CacheManager {
+        $cache = (new \ReflectionClass(\CMS\CacheManager::class))->newInstanceWithoutConstructor();
+        (new \ReflectionProperty(\CMS\CacheManager::class, 'cacheDir'))->setValue($cache, $dir);
+        (new \ReflectionProperty(\CMS\CacheManager::class, 'useApcu'))->setValue($cache, $apcu);
+
+        return $cache;
+    };
+    $withApcu = $make(true);
+    $fileOnly = $make(false);
+
+    $values = [
+        'Objekt' => (object) ['a' => 1, 'b' => ['c' => 'd']],
+        'Kommazahl 1.0' => 1.0,
+        'verschachtelte Kommazahl' => ['preis' => 2.0, 'menge' => 3],
+        'Text' => 'abc',
+    ];
+    foreach ($values as $label => $value) {
+        T::check($withApcu->set('core15_' . md5($label), $value, 600), $label . ': gespeichert');
+        $l1 = $withApcu->get('core15_' . md5($label));
+        $l2 = $fileOnly->get('core15_' . md5($label));
+        T::check($l1 === $l2, $label . ': APCu und Datei liefern denselben Wert und Typ', T::export($l1) . ' / ' . T::export($l2));
+    }
+    T::same(['a' => 1, 'b' => ['c' => 'd']], $withApcu->get('core15_' . md5('Objekt')), 'Objekt kommt auf beiden Ebenen als Array zurück');
+    T::check(is_float($fileOnly->get('core15_' . md5('Kommazahl 1.0'))), '1.0 bleibt in der Datei eine Kommazahl');
+
+    $withApcu->set('core15_ttl', 'alt', 600);
+    T::check($withApcu->set('core15_ttl', 'neu', 0), 'TTL 0: set() meldet Erfolg');
+    T::same(null, $withApcu->get('core15_ttl'), 'TTL 0 löscht den Eintrag (APCu), statt ihn unbegrenzt zu halten');
+    T::same(null, $fileOnly->get('core15_ttl'), 'TTL 0 löscht den Eintrag (Datei)');
+
+    $withApcu->set('core15_json', 'alt', 600);
+    T::check(!$withApcu->set('core15_json', NAN, 600), 'nicht als JSON darstellbar: set() meldet Fehler');
+    T::same(null, $withApcu->get('core15_json'), 'nach dem Fehler: weder neuer noch alter Wert in APCu');
+    T::same(null, $fileOnly->get('core15_json'), 'nach dem Fehler: kein veralteter Wert in der Datei');
+    unset($GLOBALS['cmsTestApcu']);
+});

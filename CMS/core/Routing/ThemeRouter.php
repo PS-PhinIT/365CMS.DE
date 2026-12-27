@@ -10,7 +10,6 @@ declare(strict_types=1);
 namespace CMS\Routing;
 
 use CMS\Api;
-use CMS\Services\CmsAuthPageService;
 use CMS\Database;
 use CMS\Http\Request;
 use CMS\PageManager;
@@ -168,6 +167,10 @@ final class ThemeRouter
 
     public function renderHome(): void
     {
+        // Audit 4.3.6 (PERF-06): ETag/Last-Modified, 304 bei unverändertem Stand (Router::sendConditionalListingHeaders()).
+        if (!$this->router->sendConditionalListingHeaders('home')) {
+            return;
+        }
         ThemeManager::instance()->render('home');
     }
 
@@ -704,6 +707,10 @@ final class ThemeRouter
 
     public function renderBlogIndex(): void
     {
+        if (!$this->router->sendConditionalListingHeaders('blog')) {
+            return;
+        }
+
         $requestedCategory = trim(Request::stringFromGet('category'));
         if ($requestedCategory !== '') {
             $resolvedCategorySlug = $this->resolveRequestedCategorySlug($requestedCategory);
@@ -762,6 +769,10 @@ final class ThemeRouter
 
     public function renderCategoryArchive(string $slug): void
     {
+        if (!$this->router->sendConditionalListingHeaders('category')) {
+            return;
+        }
+
         $slug = trim(rawurldecode($slug));
         if ($slug === '') {
             $this->router->render404();
@@ -922,6 +933,10 @@ final class ThemeRouter
 
     public function renderTagArchive(string $slug): void
     {
+        if (!$this->router->sendConditionalListingHeaders('tag')) {
+            return;
+        }
+
         $normalizedSlug = $this->archiveRepository->normalizeArchiveSlug(rawurldecode($slug));
         if ($normalizedSlug === '') {
             $this->router->render404();
@@ -1283,8 +1298,10 @@ final class ThemeRouter
              FROM {$prefix}posts p
              LEFT JOIN {$prefix}users u ON u.id = p.author_id
              LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
-             WHERE {$slugField} AND {$localeAvailability}",
-            $slugParams
+             WHERE {$slugField} AND {$localeAvailability}" . ($locale === 'en' ? '
+             ORDER BY (p.slug_en = ?) DESC, p.id ASC
+             LIMIT 1' : ''),
+            $locale === 'en' ? [...$slugParams, $slug] : $slugParams
         );
 
         if (!$postRow) {
@@ -1295,8 +1312,10 @@ final class ThemeRouter
                      FROM {$prefix}posts p
                      LEFT JOIN {$prefix}users u ON u.id = p.author_id
                      LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
-                     WHERE (p.slug_en = ? OR p.slug = ?) AND {$englishAvailability}",
-                    [$slug, $slug]
+                     WHERE (p.slug_en = ? OR p.slug = ?) AND {$englishAvailability}
+                     ORDER BY (p.slug_en = ?) DESC, p.id ASC
+                     LIMIT 1",
+                    [$slug, $slug, $slug]
                 );
 
                 if ($englishRow && ((string) ($englishRow->status ?? '') === 'private' || \cms_post_is_publicly_visible($englishRow))) {
@@ -1353,12 +1372,23 @@ final class ThemeRouter
             return;
         }
 
+        // Audit 4.3.6 (PERF-06): ETag/Last-Modified wie bei Seiten; ein bedingter Aufruf mit unverändertem Stand erhält 304.
+        // Nur für öffentliche Beiträge (private und Vorschau sind nie öffentlich zwischengespeichert). Die Validatoren
+        // wechseln alle 12 Stunden, damit das signierte Token des Kommentarformulars (24 Stunden gültig) nicht veraltet.
+        // Rückmeldung des Kommentarformulars (Sitzung, einmalig): diese Antwort ist persönlich, ohne Validatoren und privat.
+        if (session_status() === PHP_SESSION_ACTIVE && !empty($_SESSION['comment_form_state'][(int) ($postRow->id ?? 0)])) {
+            \CMS\CacheManager::instance()->sendResponseHeaders('private');
+        } elseif (\cms_post_is_publicly_visible($postRow)
+            && !$this->router->sendConditionalPublicPageHeaders('post', (array) $postRow, $locale, intdiv(Services\Forms\FormSpamGuard::MAX_AGE, 2))) {
+            return;
+        }
+
         $postData = $this->attachLegacyCompatibleTagsToPost($postData);
 
         $post = (object)$postData;
         if (\cms_post_is_publicly_visible($postRow) && $this->shouldCountPostView()) {
-            // `updated_at = updated_at` verhindert, dass ON UPDATE CURRENT_TIMESTAMP jeden Aufruf als Änderung stempelt.
-            $db->execute("UPDATE {$prefix}posts SET views = views + 1, updated_at = updated_at WHERE id = ?", [(int)$post->id]);
+            // Audit 4.3.6 (PERF-06): gepuffert statt UPDATE je Aufruf, gesammelt geschrieben (Services\PostViewCounter).
+            Services\PostViewCounter::record((int) $post->id);
         }
 
         if (!empty($post->content)) {
@@ -1836,42 +1866,22 @@ final class ThemeRouter
 
     private function buildLocalizedLoginRedirectPath(): string
     {
-        $requestUri = (string) ($_SERVER['REQUEST_URI'] ?? '/');
-        $loginPath = CmsAuthPageService::getInstance()->getPublicPath('login', $this->router->getRequestLocale());
-
-        return $loginPath . '?redirect=' . urlencode($requestUri);
+        return ContentVisibility::loginRedirectPath($this->router->getRequestLocale());
     }
 
-    /** @param array<string,mixed>|object $content */
+    /**
+     * Audit 4.3.6 (CORE-02): dieselbe Prüfung wie die Seitenroute des Routers, siehe {@see ContentVisibility}.
+     *
+     * @param array<string,mixed>|object $content
+     */
     private function canCurrentViewerAccessUnpublishedContent(array|object $content, string $capability): bool
     {
-        $auth = \CMS\Auth::instance();
-        $viewer = $auth->currentUser();
-        $viewerId = (int) ($viewer->id ?? 0);
-        $authorId = is_array($content)
-            ? (int) ($content['author_id'] ?? 0)
-            : (int) ($content->author_id ?? 0);
-
-        if ($viewerId <= 0) {
-            return false;
-        }
-
-        if (\CMS\Auth::isAdmin() || $auth->hasCapability($capability)) {
-            return true;
-        }
-
-        return $authorId > 0 && $authorId === $viewerId;
+        return ContentVisibility::canViewUnpublished($content, $capability);
     }
 
     private function sendDraftPreviewHeaders(): void
     {
-        if (headers_sent()) {
-            return;
-        }
-
-        header('X-Robots-Tag: noindex, nofollow', true);
-        header('Cache-Control: private, no-store, no-cache, must-revalidate', true);
-        header('Pragma: no-cache', true);
+        ContentVisibility::sendPreviewHeaders();
     }
 
 

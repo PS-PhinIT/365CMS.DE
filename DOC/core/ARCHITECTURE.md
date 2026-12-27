@@ -93,13 +93,13 @@ Plugins ergänzen Routen im Hook `register_routes` (`$router->addRoute('GET', '/
 **Dispatch-Ablauf (`Router::dispatch()`):**
 
 1. Sprachkontext auflösen (`ContentLocalizationService::resolveRequestContext()`): `/en/…` → `locale = en`, `base_uri` ohne Präfix.
-2. Cache-Header setzen (öffentlich/privat, siehe [../admin/performance/PERFORMANCE.md](../admin/performance/PERFORMANCE.md)).
-3. Hub-Alias-Domains umleiten.
+2. Cache-Header setzen (öffentlich/privat, siehe [../admin/performance/PERFORMANCE.md](../admin/performance/PERFORMANCE.md)). Endet eine zunächst öffentliche Antwort mit einem Status ab 400 oder einer vorübergehenden Weiterleitung, stellt ein Header-Rückruf sie auf `private, no-store` um (seit 4.3.6).
+3. Hub-Domains: Login, Registrierung, Passwort, MFA, `/admin…` und `/member…` per 301 (andere Methoden 308) auf dieselbe Adresse unter `SITE_URL` (seit 4.3.6), danach Hub-Alias-Domains umleiten.
 4. Weiterleitungsregeln prüfen (`RedirectService::findRedirect()`).
 5. Unter `/api` optionale Bearer-Anmeldung (`Auth::authenticateBearerToken()`), danach die Konto-Weiche `enforceAccountGates()` (abgelaufenes Passwort, MFA-Zwang je Rolle; seit 4.1.0).
-6. **Globaler CSRF-Schutz** für `POST/PUT/PATCH/DELETE` außerhalb von `/api`, `/admin`, `/member`: Token `csrf_token` der Aktion `form_guard` erforderlich (Ausnahmen: Login/Registrierung/Passwort, Logout, Kontakt, Kommentare, MFA, Theme-Favoriten mit eigenem Token). Fehlender Token → 404, ungültiger → 403. Ohne Token laufen außerdem `/contact/`, `/newsletter/`, `/cms-community-unsubscribe/` und `/payments/webhook/` (eigene Prüfung bzw. Signatur des Zahlungsanbieters).
+6. **Globaler CSRF-Schutz** für `POST/PUT/PATCH/DELETE` außerhalb von `/api`, `/admin`, `/member`: Token `csrf_token` der Aktion `form_guard` erforderlich (Ausnahmen: Login/Registrierung/Passwort, Logout, Kontakt, Kommentare, MFA, Theme-Favoriten mit eigenem Token). Fehlender Token → 404, ungültiger → 403. Ohne Token laufen außerdem `/contact/`, `/newsletter/`, `/cms-community-unsubscribe/` und `/payments/webhook/` (eigene Prüfung bzw. Signatur des Zahlungsanbieters). Plugins nennen eigene Routen ohne Core-Token über den Filter `cms_csrf_exempt_public_routes`, jeweils mit einem Prüfer, der die Anfrage selbst bestätigt (seit 4.3.6, siehe [HOOKS-REFERENCE.md](HOOKS-REFERENCE.md)).
 7. Exakter Routentreffer → Muster-Treffer (`/pfad/:param`).
-8. Landing-Alias, dann **dynamische Auflösung**: zuerst Hub-Site per Slug, dann Seite per Slug (DE/EN), beide werden über das Theme-Template `page` gerendert. Beiträge laufen über die vom `ThemeRouter` registrierte Permalink-Route (`PermalinkService`).
+8. Landing-Alias, dann **dynamische Auflösung**: zuerst Hub-Site per Slug, dann Seite per Slug (DE/EN), beide werden über das Theme-Template `page` gerendert. Seiten folgen dabei `Routing\ContentVisibility` wie Beiträge: private Seiten nur für Angemeldete (Anonyme erhalten 302 auf den Login), Entwürfe als Vorschau mit `noindex` nur für Autor und Berechtigte, sonst 404. Unter `/en/` hat ein passender EN-Slug Vorrang vor dem DE-Slug einer anderen Seite. Wirft die Abfrage einen Datenbankfehler, antwortet der Router mit 503 und `Retry-After` statt 404 (seit 4.3.6). Beiträge laufen über die vom `ThemeRouter` registrierte Permalink-Route (`PermalinkService`).
 9. Sonst `render404()` (404-Protokoll, Theme-Template `404.php`).
 
 `HEAD` wird wie `GET` behandelt. `Router::redirect()` erlaubt nur interne bzw. zulässige Ziele.

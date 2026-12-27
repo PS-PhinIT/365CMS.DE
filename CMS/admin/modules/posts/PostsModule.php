@@ -3767,10 +3767,14 @@ class PostsModule
         return date('Y-m-d H:i:s');
     }
 
+    /**
+     * Audit 4.3.6 (CORE-08): Ein DE-Slug darf auch nicht der EN-Slug eines anderen Datensatzes sein (wie isLocalizedSlugTaken()
+     * umgekehrt), sonst trifft /en/<slug> zwei Inhalte.
+     */
     private function isSlugTaken(string $slug, int $ignoreId = 0): bool
     {
-        $params = [$slug];
-        $sql = "SELECT COUNT(*) FROM {$this->prefix}posts WHERE slug = ?";
+        $params = [$slug, $slug];
+        $sql = "SELECT COUNT(*) FROM {$this->prefix}posts WHERE (slug = ? OR slug_en = ?)";
 
         if ($ignoreId > 0) {
             $sql .= " AND id != ?";

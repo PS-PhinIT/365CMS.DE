@@ -1,6 +1,8 @@
 <?php
 /**
- * Sichtbarkeit geplanter Beiträge außerhalb der Beitragsseiten (Audit 4.3, AP-431-03: QUER-01, QUER-04).
+ * Sichtbarkeit geplanter Beiträge außerhalb der Beitragsseiten (Audit 4.3, AP-431-03: QUER-01, QUER-04), dazu seit Audit 4.3.6
+ * (AP-436-05) EN-Slugs (CORE-08: Rangfolge in PageManager, Eindeutigkeit über beide Spalten) und der HTTP-Teil `http.php`
+ * (private Seiten, Entwurfsvorschau, Cache-Header, ETag, Weiterleitungen, Hub-Domains).
  *
  * Ein geplanter Beitrag ist `published` mit `published_at` in der Zukunft. Geprüft wird gegen MariaDB/MySQL mit den echten
  * CREATE-Texten aus `SchemaManager`, dass die Wissensdatenbank ihn weder in „Verwandte Artikel“ (Relevanzabfrage mit
@@ -35,6 +37,7 @@ require_once dirname(__DIR__) . '/lib/TestRunner.php';
 require_once dirname(__DIR__) . '/lib/MariaDbTestDatabase.php';
 
 use CMS\Database;
+use CMS\PageManager;
 use CMS\SchemaManager;
 use CMS\Services\Knowledgebase\Repository\EntryRepository;
 
@@ -87,5 +90,47 @@ T::run('Audit 4.3 QUER-01: Wissensdatenbank „Verwandte Artikel“ ohne geplant
     sort($after);
     T::same([1, 2], $after, 'nach Erreichen des Datums: sichtbar');
 });
+
+T::run('Audit 4.3.6 CORE-08: getPageBySlug(en) bevorzugt den EN-Slug, unabhängig von der Zeilenreihenfolge', static function (): void {
+    foreach (['A zuerst' => [1, 2], 'B zuerst' => [2, 1]] as $label => [$idA, $idB]) {
+        $db = MariaDbTestDatabase::create();
+        $db->getPdo()->exec(SchemaManager::getSchemaQueries('cms_', 'utf8mb4')['pages']);
+        (new ReflectionProperty(Database::class, 'instance'))->setValue(null, $db);
+        $insert = $db->getPdo()->prepare("INSERT INTO cms_pages (id, slug, slug_en, title, content, status) VALUES (?, ?, ?, ?, 'x', 'published')");
+        $insert->execute([$idA, 'about', 'about-en', 'Seite A']);
+        $insert->execute([$idB, 'zweite', 'about', 'Seite B']);
+        $manager = (new ReflectionClass(PageManager::class))->newInstanceWithoutConstructor();
+        (new ReflectionProperty(PageManager::class, 'db'))->setValue($manager, $db);
+        (new ReflectionProperty(PageManager::class, 'prefix'))->setValue($manager, 'cms_');
+        T::same('Seite B', $manager->getPageBySlug('about', 'en')['title'] ?? null, $label . ': /en/about trifft die Seite mit slug_en = about');
+        T::same('Seite B', $manager->getPageBySlug('zweite', 'en')['title'] ?? null, $label . ': DE-Slug unter /en weiterhin gefunden');
+        T::same('Seite A', $manager->getPageBySlug('about', 'de')['title'] ?? null, $label . ': /about (DE) trifft die Seite mit slug = about');
+        $db->dispose();
+    }
+});
+
+T::run('Audit 4.3.6 CORE-08: Eindeutigkeit des Slugs prüft auch den EN-Slug anderer Seiten und Beiträge', static function (): void {
+    $db = MariaDbTestDatabase::create();
+    $queries = SchemaManager::getSchemaQueries('cms_', 'utf8mb4');
+    $db->getPdo()->exec($queries['pages']);
+    $db->getPdo()->exec($queries['posts']);
+    $db->getPdo()->exec("INSERT INTO cms_pages (id, slug, slug_en, title, content, status) VALUES (1, 'zweite', 'about', 'B', 'x', 'published')");
+    $db->getPdo()->exec("INSERT INTO cms_posts (id, slug, slug_en, title, content, status, author_id) VALUES (1, 'beitrag-b', 'news', 'B', 'x', 'published', 1)");
+    foreach ([['PagesModule', 'admin/modules/pages/PagesModule.php', 'about', 'zweite'], ['PostsModule', 'admin/modules/posts/PostsModule.php', 'news', 'beitrag-b']] as [$class, $file, $takenEn, $ownSlug]) {
+        require_once ABSPATH . $file;
+        $module = (new ReflectionClass($class))->newInstanceWithoutConstructor();
+        (new ReflectionProperty($class, 'db'))->setValue($module, $db);
+        (new ReflectionProperty($class, 'prefix'))->setValue($module, 'cms_');
+        $taken = new ReflectionMethod($class, 'isSlugTaken');
+        $short = (new ReflectionClass($class))->getShortName();
+        T::check($taken->invoke($module, $takenEn, 0) === true, $short . ': DE-Slug „' . $takenEn . '“ ist als EN-Slug eines anderen Datensatzes vergeben');
+        T::check($taken->invoke($module, $takenEn, 1) === false, $short . ': der eigene EN-Slug zählt nicht');
+        T::check($taken->invoke($module, $ownSlug, 0) === true, $short . ': DE-Slug wie bisher geprüft');
+        T::check($taken->invoke($module, 'frei', 0) === false, $short . ': freier Slug');
+    }
+    $db->dispose();
+});
+
+require __DIR__ . '/http.php';
 
 T::finish();
