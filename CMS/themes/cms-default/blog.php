@@ -142,7 +142,8 @@ $tagCloud = meridian_get_tags(20); // [name, slug, count] – Links über den Sl
                 <form action="<?php echo SITE_URL; ?>/search" method="GET" role="search">
                     <div style="display:flex;gap:.5rem;">
                         <input type="search" name="q" class="form-control form-control--sm"
-                               placeholder="<?php echo esc_html(meridian_t('theme.search.articles_placeholder')); ?>" autocomplete="off"
+                               aria-label="<?php echo esc_attr(meridian_t('theme.search.articles_placeholder')); ?>"
+                               placeholder="<?php echo esc_attr(meridian_t('theme.search.articles_placeholder')); ?>" autocomplete="off"
                                value="<?php echo htmlspecialchars(\CMS\Http\Request::stringFromGet('q')); ?>">
                         <button type="submit" class="btn-solid" aria-label="<?php echo esc_html(meridian_t('theme.header.search_submit')); ?>">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
