@@ -270,4 +270,4 @@ Automatische Prüfungen ohne Datenbank (PHP ≥ 8.4.1):
 | 5a–5e | Unit-Tests für Validator, Registry, Builder, Plugin-API und Sidebar-Modell mit Fake-Rechten |
 | 6 | Installer-Schritt im eigenen PHP-Prozess ohne Autoloader |
 
-Der Test ändert nie Rollen oder Rechte in der Datenbank. Er läuft in der CI im Workflow `security.yml`.
+Der Test ändert nie Rollen oder Rechte in der Datenbank.

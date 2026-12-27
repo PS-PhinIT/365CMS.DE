@@ -191,7 +191,7 @@ To build your own, start with [THEME-DEVELOPMENT.md](theme/THEME-DEVELOPMENT.md)
 
 Pull requests are welcome. Keep them focused, describe changed behaviour in `DOC/` and in [Changelog.md](../Changelog.md), and follow the [Code of Conduct](../CODE_OF_CONDUCT.md).
 
-Before you open a pull request, run `php -l` on changed files and the test runner `run-all.php` (69 suites, most of them without a database). The [security workflow](../.github/workflows/security.yml) runs Semgrep, Trivy, a PHP lint and all tests against MariaDB 10.11 and MySQL 8.0.
+Before you open a pull request, run `php -l` on changed files and the test runner `run-all.php` (69 suites, most of them without a database).
 
 ## Reporting security issues
 
@@ -205,7 +205,7 @@ Bundled components keep their own licences (MIT, BSD, ISC, Apache-2.0, LGPL, SIL
 
 ## Changelog
 
-Current version: `4.3.3` (`CMS/core/Version.php`: `RELEASE_DATE = '2026-12-27'`), PHP 8.4.1+, database schema `v28`. All changes are listed in [Changelog.md](../Changelog.md) (German). Release notes per package are in `RELEASE/README-<version>.md`, for example [README-4.3.3.md](../RELEASE/README-4.3.3.md).
+Current version: `4.3.3` (`CMS/core/Version.php`: `RELEASE_DATE = '2026-12-27'`), PHP 8.4.1+, database schema `v28`. All changes are listed in [Changelog.md](../Changelog.md) (German). Release notes per package are in `RELEASE/README-<version>.md`, for example [README-4.3.4.md](../RELEASE/README-4.3.4.md).
 
 ---
 

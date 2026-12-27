@@ -50,7 +50,7 @@ Verified top-level entries of this repository:
 | `RELEASE/` | directory | release packages per version: `365CMS-<version>-update.zip`, `-full.zip`, `-update.json`, `-SHA256SUMS.txt` and `README-<version>.md` (packages unsigned since 4.2.21; the 4.2.0 packages remain as baseline for upgrade checks); `tools/build-release.php` builds them reproducibly from a commit (since 4.3.0), `tools/sign-update.php` creates keys, signs and verifies packages (since 4.2.9); `PUBLIC/` holds the upload for `https://365cms.de/marketplace/` (core, public plugins and themes in marketplace format), built by `tools/build-public.php` |
 | `DOC_PLAN/` | directory | internal, versioned planning documents; not part of the published documentation |
 | `SCREENSHOTS/` | directory | screenshots |
-| `.github/` | directory | `CODEOWNERS`, `SECURITY`, `dependabot.yml`, `workflows/security.yml`, `deps/` (dependency manifests for the scans) |
+| `.github/` | directory | `CODEOWNERS`, `SECURITY.md` |
 | `.gitattributes` | file | git attributes |
 | `LICENSE` | file | licence (AGPL-3.0-or-later); third-party licences in `CMS/THIRD-PARTY-NOTICES.md` |
 | `README.md` | file | public project README |
@@ -58,7 +58,7 @@ Verified top-level entries of this repository:
 | `CODE_OF_CONDUCT.md` | file | code of conduct |
 | `.gitignore` | file | git ignore rules |
 
-`ASSETS/` (asset staging), `AUDIT/` and `tools/` are referenced in older notes and in `VendorRegistry` (staging paths) but are **not** part of this repository; they exist only in local maintainer workspaces. The automated tests are versioned in the repository and run in CI; they are not part of the release packages.
+`ASSETS/` (asset staging), `AUDIT/` and `tools/` are referenced in older notes and in `VendorRegistry` (staging paths) but are **not** part of this repository; they exist only in local maintainer workspaces. The automated tests are versioned in the repository; they are not part of the release packages.
 
 There is **no** `var/` directory in this repository. Application logs are configured as `CMS/logs/` (`LOG_PATH` in `config/app.php`).
 
@@ -73,7 +73,7 @@ Verifizierte Top-Level-Einträge dieses Repositories:
 | `RELEASE/` | Verzeichnis | Release-Pakete je Version: `365CMS-<Version>-update.zip`, `-full.zip`, `-update.json`, `-SHA256SUMS.txt` und `README-<Version>.md` (seit 4.2.21 unsigniert; die Pakete 4.2.0 bleiben als Ausgangsstand für Upgrade-Prüfungen); `tools/build-release.php` baut sie reproduzierbar aus einem Commit (seit 4.3.0), `tools/sign-update.php` erzeugt Schlüssel, signiert und prüft Pakete (seit 4.2.9); `PUBLIC/` enthält den Upload für `https://365cms.de/marketplace/` (Core, öffentliche Plugins und Themes im Marketplace-Format), gebaut mit `tools/build-public.php` |
 | `DOC_PLAN/` | Verzeichnis | interne, versionierte Planungsunterlagen; nicht Teil der veröffentlichten Dokumentation |
 | `SCREENSHOTS/` | Verzeichnis | Screenshots |
-| `.github/` | Verzeichnis | `CODEOWNERS`, `SECURITY`, `dependabot.yml`, `workflows/security.yml`, `deps/` (Abhängigkeitsmanifeste für die Scans) |
+| `.github/` | Verzeichnis | `CODEOWNERS`, `SECURITY.md` |
 | `.gitattributes` | Datei | Git-Attribute |
 | `LICENSE` | Datei | Lizenz (AGPL-3.0-or-later); Fremdlizenzen in `CMS/THIRD-PARTY-NOTICES.md` |
 | `README.md` | Datei | öffentliches Projekt-README |
@@ -81,7 +81,7 @@ Verifizierte Top-Level-Einträge dieses Repositories:
 | `CODE_OF_CONDUCT.md` | Datei | Verhaltenskodex |
 | `.gitignore` | Datei | Git-Ignore-Regeln |
 
-`ASSETS/` (Asset-Staging), `AUDIT/` und `tools/` werden in älteren Notizen und in `VendorRegistry` (Staging-Pfade) erwähnt, sind aber **nicht** Teil dieses Repositories. Die automatisierten Tests sind im Repository versioniert und laufen in der CI; sie gehören nicht zu den Release-Paketen und werden in der Dokumentation nicht einzeln genannt.
+`ASSETS/` (Asset-Staging), `AUDIT/` und `tools/` werden in älteren Notizen und in `VendorRegistry` (Staging-Pfade) erwähnt, sind aber **nicht** Teil dieses Repositories. Die automatisierten Tests sind im Repository versioniert; sie gehören nicht zu den Release-Paketen und werden in der Dokumentation nicht einzeln genannt.
 
 Es gibt **kein** Verzeichnis `var/` in diesem Repository. Anwendungslogs sind als `CMS/logs/` konfiguriert (`LOG_PATH` in `config/app.php`).
 

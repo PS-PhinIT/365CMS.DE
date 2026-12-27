@@ -11,7 +11,6 @@ No framework, no build step, no Composer run on the server.
 [![PHP](https://img.shields.io/badge/PHP-8.4.1%2B-777BB4?style=flat-square&logo=php&logoColor=white)](https://www.php.net/)
 [![Database](https://img.shields.io/badge/MySQL%20%7C%20MariaDB-utf8mb4-4479A1?style=flat-square&logo=mysql&logoColor=white)](#requirements)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--or--later-orange?style=flat-square)](LICENSE)
-[![Security](https://github.com/PS-PhinIT/365CMS.DE/actions/workflows/security.yml/badge.svg)](https://github.com/PS-PhinIT/365CMS.DE/actions/workflows/security.yml)
 [![Website](https://img.shields.io/badge/website-365cms.de-0ea5e9?style=flat-square)](https://365cms.de/)
 
 [Website](https://365cms.de/) · [Documentation](DOC/README.md) · [Quick start](#quick-start) · [Changelog](Changelog.md) · [Deutsch](#deutsch)
@@ -219,7 +218,7 @@ To build your own, start with [THEME-DEVELOPMENT.md](DOC/theme/THEME-DEVELOPMENT
 
 Pull requests are welcome. Keep them focused, describe changed behaviour in `DOC/` and in [Changelog.md](Changelog.md), and follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-Before you open a pull request, run `php -l` on changed files and the test runner `run-all.php` (69 suites, most of them without a database). The [security workflow](.github/workflows/security.yml) runs Semgrep, Trivy, a PHP lint and all tests against MariaDB 10.11 and MySQL 8.0.
+Before you open a pull request, run `php -l` on changed files and the test runner `run-all.php` (69 suites, most of them without a database).
 
 ## Reporting security issues
 
