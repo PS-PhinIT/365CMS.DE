@@ -4,7 +4,7 @@
 
 ## English (summary)
 
-Documentation for building 365CMS themes. Themes live in `CMS/themes/<slug>/` and are rendered by `CMS\ThemeManager`. The shipped reference theme is **Meridian CMS Default** (`cms-default`, version 1.1.1). Start with [THEME-DEVELOPMENT.md](THEME-DEVELOPMENT.md) for the contract.
+Documentation for building 365CMS themes. Themes live in `CMS/themes/<slug>/` and are rendered by `CMS\ThemeManager`. The shipped reference theme is **Meridian CMS Default** (`cms-default`, version 1.2.0). Start with [THEME-DEVELOPMENT.md](THEME-DEVELOPMENT.md) for the contract.
 
 ## Deutsch
 

@@ -70,7 +70,7 @@ Health-Check beim Aktivieren (`ThemeManager::healthCheckTheme()`): `style.css` v
 
 - **Rahmen:** `ThemeManager::render()` bindet `header.php`, das Template und `footer.php` ein und zählt den Seitenaufruf (`TrackingService`). Templates rufen den Rahmen nicht selbst auf; nur `error.php` im eigenständigen Modus (Fatal-Handler, Wartungsmodus) gibt ein vollständiges Dokument aus.
 - **Fehlerseiten (ab 3.4.16):** `Router::renderError(int $status, string $title = '', string $message = '')` rendert für jeden Status außer 404 das Theme-Template `<status>.php` (z. B. `403.php`), sonst `error.php`; fehlt beides, die eingebaute Core-Seite. 404 läuft weiter über `render404()` → `404.php`. Der Router nutzt das für CSRF-Fehler (403), Methoden ohne Route (405 mit `Allow`-Header), Webserver-Fehler per `ErrorDocument` (`REDIRECT_STATUS` 400–599) und den Wartungsmodus (503). Bei 429/503 setzt er `Retry-After`, bei allen Fehlern `Cache-Control: no-store`.
-- **Template-Hierarchie:** `<template>.php` → `index.php`. Der Filter `template_name` kann umleiten. Für `authors` und `sitemap` (Routen `/autoren`, `/sitemap`) greift ohne eigenes Template der Fallback.
+- **Template-Hierarchie:** `<template>.php` → `index.php`. Der Filter `template_name` kann umleiten. `authors` (Routen `/authors`, `/autoren`) und `sitemap` (Route `/sitemap`) rendert der Router ohne Daten; ohne eigenes Template greift `index.php`. `cms-default` bringt seit 1.2.0 eigene Vorlagen `authors.php` und `sitemap.php` mit (Theme-Helfer `meridian_authors_index()`, `meridian_html_sitemap_pages()`, `meridian_html_sitemap_posts()`). Auch `index.php` bindet `header.php` und `footer.php` nicht selbst ein; die Theme-Prüfung meldet `require`/`include` dieser Dateien in Templates.
 - **Daten je Template** (als Variablen verfügbar):
 
 | Template | Variablen |
@@ -129,9 +129,9 @@ Health-Check beim Aktivieren (`ThemeManager::healthCheckTheme()`): `style.css` v
 
 ### 8. Versionierung & Auslieferung
 
-- `theme.json`, `update.json` (`min_cms_version` muss zum verwendeten Kern passen; `cms-default` nutzt aktuell `4.0.0`), `style.css` und die Versionskonstante in `functions.php` (bei `cms-default`: `MERIDIAN_THEME_VERSION`) tragen dieselbe Version.
+- `theme.json`, `update.json` (`min_cms_version` muss zum verwendeten Kern passen; `cms-default` 1.2.0 verlangt `4.3.6`), `style.css`, die Versionskonstante in `functions.php` (bei `cms-default`: `MERIDIAN_THEME_VERSION`) und das `@version` im Dateikopf von `functions.php` tragen dieselbe Version.
 - Auslieferung als ZIP mit dem Theme-Ordner auf oberster Ebene; für den Marketplace mit SHA-256-Prüfsumme ([../admin/themes-design/MARKETPLACE.md](../admin/themes-design/MARKETPLACE.md)).
-- Die automatischen Prüfungen des Repositories prüfen jedes Theme unter `CMS/themes/` auf diesen Vertrag (CSP-Runtime im Header, `body_end` vor `</body>`, kein eigener Seitenrahmen in Templates, Nonces, keine Inline-Handler, `javascript:`-URLs oder `eval()`, gleiche Version in `theme.json`, `update.json`, `style.css` und `functions.php`).
+- Die automatischen Prüfungen des Repositories prüfen jedes Theme unter `CMS/themes/` auf diesen Vertrag (CSP-Runtime im Header, `body_end` vor `</body>`, kein eigener Seitenrahmen in Templates (weder `get_header()` noch `require`/`include` von `header.php`/`footer.php`), jede in `theme.json` unter `templates` genannte Datei vorhanden, Vorlagen `sitemap` und `authors` bei Themes mit Vorlagenliste, Verweise auf `CMS/assets/…` nur auf vorhandene Dateien, Nonces, keine Inline-Handler, `javascript:`-URLs oder `eval()`, gleiche Version in `theme.json`, `update.json`, `style.css` und `functions.php`).
 
 ### 9. Änderungen für Themes in 4.2.0
 

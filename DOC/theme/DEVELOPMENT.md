@@ -11,7 +11,7 @@ Practical workflow for building or changing a theme: start from `cms-default` (c
 ### 1. Startpunkt
 
 1. `CMS/themes/cms-default/` nach `CMS/themes/mein-theme/` kopieren.
-2. In `style.css` (`Theme Name`, `Version`, `Author`), `theme.json` (`name`, `slug`, `version`), `update.json` (`slug`, `name`, `version`, `min_cms_version` passend zur unterstützten CMS-Version, aktuell im Referenz-Theme `4.0.0`) und `functions.php` (Klassen- und Konstantennamen, z. B. `MERIDIAN_*` → eigenes Präfix) anpassen.
+2. In `style.css` (`Theme Name`, `Version`, `Author`), `theme.json` (`name`, `slug`, `version`), `update.json` (`slug`, `name`, `version`, `min_cms_version` passend zur unterstützten CMS-Version, aktuell im Referenz-Theme `4.3.6`) und `functions.php` (Klassen- und Konstantennamen, z. B. `MERIDIAN_*` → eigenes Präfix) anpassen.
 3. Unter `/admin/themes` aktivieren: der Health-Check prüft Pflichtdateien und PHP-Syntax.
 
 ### 2. Lokale Entwicklung

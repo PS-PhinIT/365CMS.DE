@@ -31,18 +31,18 @@ Building blocks of the reference theme `CMS/themes/cms-default/`: page templates
 | `partials/blog-list-cards.php` / `blog-grid-cards.php` | Beitragskarten als Liste bzw. Raster |
 | `partials/archive-overview.php` | Übersicht aller Kategorien/Tags mit Anzahl und Paginierung |
 | `partials/sidebar.php` | Seitenleiste (neueste Beiträge, Kategorien, Tags) |
-| `partials/newsletter.php` | Newsletter-Box (Texte aus dem Customizer-Bereich `newsletter`) |
+| `partials/newsletter.php` | Newsletter-Box (Texte aus dem Customizer-Bereich `newsletter`); seit 1.2.0 ein Link auf die Anmeldeseite des Newsletter-Moduls (`meridian_newsletter_url()`, `/newsletter` bzw. `/en/newsletter`) statt eines Formulars, das an die Registrierung ging. Startseite, `index.php` und Seitenleiste binden dieselbe Box ein. |
 
 ### Helfer (`functions.php`)
 
 | Gruppe | Funktionen (Auszug) |
 |---|---|
 | Einstellungen | `meridian_setting($bereich, $schluessel, $standard)`: Customizer-Wert lesen; `meridian_setting_text($bereich, $schluessel, $sprachschluessel)`: Customizer-Text, die unveränderte deutsche Vorgabe in der Seitensprache |
-| Inhalte | `meridian_get_posts()`, `meridian_get_recent_posts()`, `meridian_get_related_posts()`, `meridian_get_categories()`, `meridian_get_tags()`, `meridian_post_tags()`, `meridian_excerpt()`, `meridian_reading_time()`, `meridian_post_update_badge()`, `meridian_post_sponsored_badge()`, `meridian_post_sponsored_class()`, `meridian_format_date()` |
-| Bilder | `meridian_get_picture_sources()` (WebP), `meridian_image_loading_attributes()` (lazy/eager), `meridian_image_dimension_attributes()`, `meridian_safe_public_media_url()` |
-| Navigation | `meridian_nav_menu()`, `theme_get_menu()` |
+| Inhalte | `meridian_get_posts()` (Autor: Anzeigename des Beitrags oder Benutzers, sonst `theme.post.default_author`, nie der Login-Name), `meridian_get_recent_posts()`, `meridian_get_related_posts()`, `meridian_get_categories()`, `meridian_get_tags()`, `meridian_post_tags()`, `meridian_excerpt()` (seit 1.2.0 reiner, nicht escapter Text: Editor.js-JSON wird gerendert, Tags entfernt, Entitäten dekodiert; Vorlagen escapen einmal bei der Ausgabe), `meridian_reading_time()`, `meridian_post_update_badge()`, `meridian_post_sponsored_badge()`, `meridian_post_sponsored_class()`, `meridian_format_date()`, `meridian_time_datetime_attribute()` (ISO-8601 für `<time datetime>`), `meridian_html_sitemap_pages()`, `meridian_html_sitemap_posts()`, `meridian_authors_index()` |
+| Bilder | `meridian_get_picture_sources()` (WebP), `meridian_get_responsive_picture_sources()` (Breiten-srcset aus erzeugten Größen), `meridian_hero_picture($bild, $sizes)` (Titelbild von Beitrag, Seite und Startseite mit srcset, AVIF/WebP, festen Maßen und `fetchpriority="high"`), `meridian_media_alt_text()` (Alternativtext aus der Mediathek, sonst `alt=""`), `meridian_image_loading_attributes()` (lazy/eager), `meridian_image_dimension_attributes()`, `meridian_safe_public_media_url()` |
+| Navigation | `meridian_nav_menu()`, `meridian_menu_url()` (seit 1.2.0: nur relative Pfade bekommen die Website-Adresse; `mailto:`, `tel:`, `#…`, `//…` und absolute Adressen bleiben, `javascript:` wird `#`), `theme_get_menu()`, `meridian_published_page_available()` (optionale Seiten wie Impressum und Datenschutz, eine zwischengespeicherte Abfrage je Anfrage) |
 | Konto | `meridian_is_logged_in()`, `meridian_auth_url()`, `meridian_account_path()`, `meridian_get_flash()` |
-| Sicherheit/URLs | `meridian_safe_public_url()` |
+| Sicherheit/URLs | `meridian_safe_public_url()`, `meridian_safe_link_url()` (Links aus Einstellungen: http(s), `mailto:`, `tel:`, Pfad), `meridian_css_color()`, `meridian_css_length()`, `meridian_css_font_stack()` (Werte für den `<style>`-Block) |
 | Ausgabe | `meridian_output_fonts()`, `meridian_output_custom_styles()`, `meridian_copyright()`, `meridian_author_initials()`, `meridian_cat_gradient()` |
 | Sprache | `meridian_current_request_locale()` (`/en/…` → `en`), `meridian_t($schluessel, $platzhalter, ?$sprache)`: Theme-Text aus `CMS/lang/<sprache>.yaml` (Schlüssel `theme.*`), `meridian_format_date($datum, $kurz, ?$sprache)`, `meridian_number($zahl, ?$sprache)` |
 
