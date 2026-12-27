@@ -9308,3 +9308,20 @@ body.admin-body .admin-section-toolbar__actions {
         min-width: 0;
     }
 }
+
+/* Seitenkopf: Der Titel behält mindestens seine Wortbreite; reicht der Platz nicht, rutschen die Aktionsbuttons in die nächste
+   Zeile, statt den Titel zu überdecken (Bootstrap `.col` hat flex-basis 0; Textabstände nach WCAG 1.4.12 und 320 px,
+   Audit 4.2 AP-14, /admin/forms). */
+.page-header .row > .col {
+    min-width: min-content;
+    max-width: 100%;
+}
+
+/* Schmale Fenster: Beschriftungen von Buttons in Karten brechen um, statt die Seite zu verbreitern („Sitemap-Einstellungen
+   speichern“, „Berechtigungen speichern“; Textabstände nach WCAG 1.4.12, Audit 4.2 AP-14). Reine Symbolbuttons bleiben. */
+@media (max-width: 575.98px) {
+    .page-body .card .btn:not(.btn-icon) {
+        white-space: normal;
+    }
+}
+

@@ -223,3 +223,44 @@ T::run('AP-14 INFO-6: Rechtstexte-Ansicht mit Reitern nach WAI-ARIA und ohne Üb
     T::check(preg_match('/\.admin-legal-sites-global-save \.btn \{\s*white-space: normal;/', $admin) === 1, 'globaler Speichern-Button bricht um (scrollWidth 320 statt 352)');
     T::check(preg_match('/\.editorjs-holder \.cms-editorjs-tool > \* \{\s*min-width: 0;/', $admin) === 1 && preg_match('/\.editorjs-holder \.cms-editorjs-editable \{\s*overflow-wrap: anywhere;/', $admin) === 1, 'Editor.js-Grid: lange Wörter brechen um (Überschrift „Erklärung zur Barrierefreiheit“ bei 320 px)');
 });
+
+/** Regelblock eines Selektors (erster Treffer) aus einem Stylesheet, ohne Kommentare. */
+function a11yPagesRule(string $css, string $selector): ?string
+{
+    $css = (string) preg_replace('~/\*.*?\*/~s', '', $css);
+    return preg_match('/(?:^|\})\s*' . preg_quote($selector, '/') . '\s*\{([^}]*)\}/m', $css, $m) === 1 ? $m[1] : null;
+}
+
+T::run('NEW-AP14-01: Mitgliederkarten ohne Zeilenkürzung und Überlauf-Abschnitt aus dem Theme (Audit 4.2)', static function (): void {
+    $member = a11yPagesRead('assets/css/member-dashboard.css');
+    $p = a11yPagesRule($member, 'body.member-shell .card-body p') ?? '';
+    T::check(str_contains($p, 'display: block;') && str_contains($p, '-webkit-line-clamp: unset;') && str_contains($p, 'line-clamp: none;') && str_contains($p, 'overflow: visible;'), 'Absätze in Karten: Theme-Kürzung auf drei Zeilen zurückgesetzt');
+    T::check(str_contains(a11yPagesRule($member, 'body.member-shell .card') ?? '', 'overflow: visible;'), 'Karten schneiden keinen Inhalt ab (Theme: .card { overflow: hidden })');
+    T::check(str_contains(a11yPagesRule($member, 'body.member-shell .card-footer') ?? '', 'display: block;'), 'Kartenfuß ohne Theme-Flexzeile (Hinweis unter dem Formular, text-end wirksam)');
+    T::check(str_contains(a11yPagesRule($member, 'body.member-shell .table-responsive') ?? '', 'position: relative;'), 'Tabellen-Bildlauf hält versteckte Kopfzellentexte (kein Überlauf bei 320 px)');
+    // Die Theme-Regeln, die zurückgesetzt werden, bestehen weiter (Beitragskarten).
+    $theme = a11yPagesRead('themes/cms-default/style.css');
+    T::check(str_contains($theme, '-webkit-line-clamp: 3') || str_contains($theme, '-webkit-line-clamp:3'), 'Theme kürzt Beitragskarten weiter auf drei Zeilen (Rücksetzung nötig)');
+    $header = a11yPagesRead('member/partials/header.php');
+    T::check(str_contains($header, "\$bodyClass = 'member-shell "), 'Mitglieder-Layout trägt die Klasse member-shell');
+});
+
+T::run('AP-14 WCAG 1.4.12: Textabstände ohne abgeschnittenen Text und ohne Überdeckung (Audit 4.2)', static function (): void {
+    $member = a11yPagesRead('assets/css/member-dashboard.css');
+    $nav = a11yPagesRule($member, 'body.member-shell .navbar-vertical[class*="navbar-expand"] .navbar-nav .nav-link-title') ?? '';
+    T::check(str_contains($nav, 'white-space: normal;') && str_contains($nav, 'text-overflow: clip;') && str_contains($nav, 'overflow: visible;'), 'Mitglieder-Navigation: lange Einträge brechen um (Tabler: nowrap und …)');
+    T::check(str_contains(a11yPagesRule($member, 'body.member-shell .card .btn') ?? '', 'white-space: normal;'), 'Mitgliederkarten: Buttons brechen um');
+
+    $admin = a11yPagesRead('assets/css/admin.css');
+    $col = a11yPagesRule($admin, '.page-header .row > .col') ?? '';
+    T::check(str_contains($col, 'min-width: min-content;'), 'Admin-Seitenkopf: Titelspalte behält ihre Wortbreite, Aktionsbuttons rutschen darunter (/admin/forms bei 320 px)');
+    T::check(preg_match('/@media \(max-width: 575\.98px\) \{\s*\.page-body \.card \.btn:not\(\.btn-icon\) \{\s*white-space: normal;/', $admin) === 1, 'Admin bei schmalem Fenster: Buttons in Karten brechen um (/admin/seo-sitemap, /admin/roles)');
+
+    $shell = a11yPagesRead('assets/css/admin-shell.css');
+    $crumb = a11yPagesRule($shell, '.cms-topbar__crumb.cms-topbar__crumb--current') ?? '';
+    T::check(str_contains($crumb, 'white-space: normal;') && str_contains($crumb, 'text-overflow: clip;'), 'Topbar: Name der aktuellen Seite bricht um statt „…“');
+
+    $dashboard = a11yPagesRead('assets/css/admin-dashboard.css');
+    $line = a11yPagesRule($dashboard, '.dashboard-header-line') ?? '';
+    T::check($line !== '' && !str_contains($line, 'nowrap') && !str_contains($line, 'ellipsis') && !str_contains($line, 'max-height'), 'Dashboard: Begrüßungszeile mit Datum ohne Kürzung');
+});

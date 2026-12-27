@@ -422,3 +422,48 @@ body.member-shell {
         --bs-gutter-x: 1rem;
     }
 }
+
+/* Theme-Regeln für Beitragskarten treffen die Tabler-Karten des Mitgliederbereichs: Das Theme-Stylesheet (cms-default:
+   `.card-body p` mit `-webkit-line-clamp: 3`, `.card { overflow: hidden }`) kommt über den Hook `head` nach diesem Stylesheet
+   und schnitt Hinweistexte nach drei Zeilen ab (Newsletter-Bestätigung, Pflichtfeld-Hinweis der Einwilligung, Sicherheitswert;
+   Audit 4.2 NEW-AP14-01). Im Mitgliederbereich gelten wieder die Tabler-Vorgaben. */
+body.member-shell .card-body p {
+    display: block;
+    -webkit-line-clamp: unset;
+    line-clamp: none;
+    overflow: visible;
+}
+
+body.member-shell .card {
+    overflow: visible;
+}
+
+/* Ebenfalls aus dem Theme: `.card-footer { display: flex; justify-content: space-between }` stellte Hinweistexte neben das
+   Formular (bei 320 px über den Rand hinaus) und hob `text-end` auf. */
+body.member-shell .card-footer {
+    display: block;
+}
+
+/* Ohne `overflow: hidden` an der Karte bleibt der Bildlauf der Tabelle der Rahmen: absolut positionierte Hilfstexte
+   (`.visually-hidden` in Kopfzellen) bleiben darin, statt die Seite bei 320 px zu verbreitern. */
+body.member-shell .table-responsive {
+    position: relative;
+}
+
+/* Textabstände nach WCAG 1.4.12 (Audit 4.2 AP-14): Lange Einträge der Seitenleiste („Benachrichtigungen“) brechen um, statt mit
+   „…“ gekürzt zu werden (Tabler: nowrap und text-overflow: ellipsis); lange Wörter in Karten sprengen die Spalte nicht. */
+body.member-shell .navbar-vertical[class*="navbar-expand"] .navbar-nav .nav-link-title {
+    overflow: visible;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+    white-space: normal;
+}
+
+body.member-shell .card-body {
+    overflow-wrap: anywhere;
+}
+
+/* Lange Beschriftungen („Datenschutzeinstellungen speichern“) brechen in Karten um, statt bei 320 px über den Rand zu ragen. */
+body.member-shell .card .btn {
+    white-space: normal;
+}
