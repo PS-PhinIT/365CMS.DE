@@ -24,7 +24,7 @@ if (empty($sbTags)) {
     $sbTags = meridian_get_tags(20);
 }
 ?>
-<aside class="sidebar" aria-label="Seiten-Seitenleiste">
+<aside class="sidebar" aria-label="<?php echo esc_html(meridian_t('theme.widget.sidebar_label')); ?>">
 
     <!-- Newsletter Widget -->
     <?php require __DIR__ . '/newsletter.php'; ?>
@@ -32,7 +32,7 @@ if (empty($sbTags)) {
     <!-- Kategorien Widget -->
     <?php if (!empty($sbCats)): ?>
     <div class="sidebar-widget">
-        <div class="widget-title">Kategorien</div>
+        <div class="widget-title"><?php echo esc_html(meridian_t('theme.widget.categories')); ?></div>
         <ul class="sidebar-cat-list" style="list-style:none;margin:0;padding:0;">
             <?php foreach ($sbCats as $cat):
                 $cat = (array) $cat;
@@ -59,7 +59,7 @@ if (empty($sbTags)) {
     <!-- Zuletzt erschienen Widget -->
     <?php if (!empty($sbRecent)): ?>
     <div class="sidebar-widget">
-        <div class="widget-title">Zuletzt erschienen</div>
+        <div class="widget-title"><?php echo esc_html(meridian_t('theme.widget.latest')); ?></div>
         <?php foreach ($sbRecent as $i => $rp):
             $rp    = (array)$rp;
             $rLink = meridian_post_url($rp);
@@ -86,7 +86,7 @@ if (empty($sbTags)) {
     <!-- Tag-Cloud Widget -->
     <?php if (!empty($sbTags)): ?>
     <div class="sidebar-widget">
-        <div class="widget-title">Tags</div>
+        <div class="widget-title"><?php echo esc_html(meridian_t('theme.widget.tags')); ?></div>
         <div class="tag-cloud" style="display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.5rem;">
             <?php foreach ($sbTags as $tag): $tagLink = meridian_tag_link_data($tag); if ($tagLink['name'] === '') { continue; } ?>
             <a href="<?php echo htmlspecialchars(meridian_archive_url('tag', $tagLink['slug']), ENT_QUOTES, 'UTF-8'); ?>"

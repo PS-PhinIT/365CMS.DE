@@ -27,12 +27,6 @@ $totalPages  = $totalPages  ?? 1;
 $showSidebar = meridian_show_sidebar();
 $activeCategory = htmlspecialchars(\CMS\Http\Request::stringFromGet('category'));
 $activeTag      = htmlspecialchars(\CMS\Http\Request::stringFromGet('tag'));
-$pageTitle      = 'Blog';
-if ($activeCategory) {
-    $pageTitle = 'Kategorie: ' . $activeCategory;
-} elseif ($activeTag) {
-    $pageTitle = 'Tag: ' . $activeTag;
-}
 
 // Sidebar-Daten
 $recentSidebar = meridian_get_recent_posts(5);
@@ -44,7 +38,7 @@ $tagCloud = meridian_get_tags(20); // [name, slug, count] – Links über den Sl
 
     <!-- Content Area -->
     <div class="content-main">
-        <h1 class="sr-only">Blog<?php echo (int) ($currentPage ?? 1) > 1 ? ' – Seite ' . (int) $currentPage : ''; ?></h1>
+        <h1 class="sr-only">Blog<?php echo (int) ($currentPage ?? 1) > 1 ? ' – ' . esc_html(meridian_t('theme.pagination.page_n', ['{page}' => (int) $currentPage])) : ''; ?></h1>
 
             <?php if (!empty($posts)): ?>
             <?php

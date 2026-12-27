@@ -87,7 +87,7 @@ $menuEditorBaseUrl = '/admin/menu-editor';
                 <div class="card-header">
                     <h3 class="card-title">Theme-Positionen</h3>
                 </div>
-                <div class="list-group list-group-flush">
+                <div class="list-group list-group-flush menu-theme-locations">
                     <?php foreach ($locationOverview as $locationInfo): ?>
                         <?php
                         $locationSlug = (string) ($locationInfo['slug'] ?? '');
@@ -97,8 +97,8 @@ $menuEditorBaseUrl = '/admin/menu-editor';
                         $isActiveLocation = $currentMenu && (int) $currentMenu->id === $assignedMenuId;
                         ?>
                         <div class="list-group-item<?php echo $isActiveLocation ? ' active' : ''; ?>">
-                            <div class="d-flex align-items-start justify-content-between gap-2">
-                                <div>
+                            <div class="d-flex align-items-start justify-content-between gap-2 menu-theme-location">
+                                <div class="menu-theme-location__text">
                                     <div class="fw-medium"><?php echo htmlspecialchars($locationLabel); ?></div>
                                     <div class="small <?php echo $isActiveLocation ? 'text-white-50' : 'text-muted'; ?>">
                                         <code><?php echo htmlspecialchars($locationSlug); ?></code>

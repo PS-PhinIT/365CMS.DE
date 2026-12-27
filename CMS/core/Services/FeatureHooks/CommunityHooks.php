@@ -127,10 +127,11 @@ final class CommunityHooks
         // Dauerhaftes CSRF-Token für die JSON-API (mehrere Aufrufe je Seite); der Router prüft es vor der Route.
         Hooks::addFilter(\CMS\Router::PUBLIC_FORM_TOKEN_FILTER, [ApiController::class, 'tokenFilter'], 10);
 
-        // Hinweis im Admin: Warteschlange wartet länger als 24 Stunden.
-        AdminNoticeService::registerCheck('Community-Warteschlange', static fn (): ?array => self::queueNotice());
+        // Hinweis im Admin: Warteschlange wartet länger als 24 Stunden. Die Hinweise liegen in einem gemeinsamen Cache für alle
+        // Konten; die Berechtigung prüft AdminNoticeService bei der Ausgabe je Konto (4.3.5, Audit 4.3).
+        AdminNoticeService::registerCheck('Community-Warteschlange', static fn (): ?array => self::queueNotice(), 'community.moderate');
         // Audit 4.3 F7-8: einmaliger Hinweis nach einem Update von einer Version vor 4.3.0.
-        AdminNoticeService::registerCheck('Community-Zähler', static fn (): ?array => self::recountNotice());
+        AdminNoticeService::registerCheck('Community-Zähler', static fn (): ?array => self::recountNotice(), 'community.manage');
 
         Hooks::addAction('user_role_changed', static function (mixed $userId = 0): void {
             self::guard(static fn () => self::forgetUser((int) $userId));
@@ -155,9 +156,6 @@ final class CommunityHooks
     /** @return array<string, string>|null */
     private static function queueNotice(): ?array
     {
-        if (!Auth::instance()->hasCapability('community.moderate')) {
-            return null;
-        }
         $summary = (new PostRepository())->queueSummary(null);
         $oldest = $summary['oldest_at'] ?? null;
         $ts = is_string($oldest) && $oldest !== '' ? strtotime($oldest . ' UTC') : false;
@@ -178,7 +176,7 @@ final class CommunityHooks
     /** @return array<string, string>|null */
     private static function recountNotice(): ?array
     {
-        if (!Auth::instance()->hasCapability('community.manage') || !RecountHint::pending()) {
+        if (!RecountHint::pending()) {
             return null;
         }
 

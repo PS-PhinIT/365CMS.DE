@@ -13,9 +13,10 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-$nlTitle  = meridian_setting('newsletter', 'widget_title',    'Kein Artikel verpassen');
-$nlDesc   = meridian_setting('newsletter', 'widget_desc',     'Praxiswissen direkt ins Postfach – kein Spam, jederzeit abbestellbar.');
-$nlBtn    = meridian_setting('newsletter', 'widget_btn_text', 'Jetzt abonnieren →');
+// Customizer-Texte bleiben wie eingegeben; nur die unveränderte deutsche Vorgabe folgt der Seitensprache (Audit 4.2 AP-14.5).
+$nlTitle  = meridian_setting_text('newsletter', 'widget_title',    'theme.newsletter.title');
+$nlDesc   = meridian_setting_text('newsletter', 'widget_desc',     'theme.newsletter.text_practice');
+$nlBtn    = meridian_setting_text('newsletter', 'widget_btn_text', 'theme.newsletter.submit');
 // Es gibt keine Route /newsletter/subscribe – wie in home.php zur Registrierung weiterleiten (E-Mail wird dort vorbelegt).
 $nlAction = meridian_auth_url('register');
 ?>
@@ -28,10 +29,10 @@ $nlAction = meridian_auth_url('register');
     <form action="<?php echo htmlspecialchars($nlAction, ENT_QUOTES, 'UTF-8'); ?>" method="GET" class="newsletter-form">
         <div style="display:flex;gap:.4rem;flex-wrap:wrap;">
             <input type="email" name="email"
-                   placeholder="deine@email.de"
+                   placeholder="<?php echo esc_html(meridian_t('theme.newsletter.email_placeholder')); ?>"
                    required
                    autocomplete="email"
-                   aria-label="E-Mail-Adresse für Newsletter"
+                   aria-label="<?php echo esc_html(meridian_t('theme.newsletter.email_label')); ?>"
                    style="flex:1;min-width:140px;padding:.5rem .75rem;border:1.5px solid var(--rule);border-radius:var(--r);font-size:.85rem;background:var(--surface);color:var(--ink);">
             <button type="submit"
                     style="padding:.5rem 1rem;background:var(--accent-dark, #a06b18);color:#fff;border:none;border-radius:var(--r);font-size:.82rem;font-weight:600;cursor:pointer;white-space:nowrap;transition:background .2s;">

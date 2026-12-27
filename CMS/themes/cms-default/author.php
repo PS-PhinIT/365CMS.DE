@@ -25,7 +25,7 @@ $totalPages  = $totalPages  ?? 1;
 
 // Autor-Daten normalisieren
 $a            = (array)($author ?? []);
-$authorName   = htmlspecialchars($a['display_name'] ?? $a['username'] ?? 'Autor', ENT_QUOTES, 'UTF-8');
+$authorName   = htmlspecialchars($a['display_name'] ?? $a['username'] ?? meridian_t('theme.author.label'), ENT_QUOTES, 'UTF-8');
 $authorBioRaw = (string)($a['bio'] ?? $a['description'] ?? '');
 $authorBio    = $authorBioRaw !== ''
     ? \CMS\Services\EditorService::getInstance()->renderContent($authorBioRaw)
@@ -44,7 +44,7 @@ $tagCloud      = meridian_get_tags(20); // [name, slug, count] – Links über d
 <div class="archive-header author-header" style="background:var(--surface-tint);border-bottom:1px solid var(--rule);padding:2.5rem 0 2rem;">
     <div class="container" style="max-width:var(--max);margin:0 auto;padding:0 1.5rem;">
         <nav class="breadcrumb" aria-label="Breadcrumb" style="font-size:.8rem;color:var(--ink-muted);margin-bottom:1.25rem;">
-            <a href="<?php echo SITE_URL; ?>/" style="color:var(--ink-muted);text-decoration:none;">Startseite</a>
+            <a href="<?php echo SITE_URL; ?>/" style="color:var(--ink-muted);text-decoration:none;"><?php echo esc_html(meridian_t('theme.nav.home')); ?></a>
             <span style="margin:0 .4rem;">›</span>
             <a href="<?php echo SITE_URL; ?>/blog" style="color:var(--ink-muted);text-decoration:none;">Blog</a>
             <span style="margin:0 .4rem;">›</span>

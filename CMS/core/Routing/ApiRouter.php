@@ -318,6 +318,17 @@ final class ApiRouter
 
         $where = [];
         $params = [];
+        $postsFrom = "{$prefix}posts p";
+        if ($category > 0) {
+            // 4.3.5 (wie das Kategoriearchiv, Audit 4.2 NEW-01): erst die Beiträge der Kategorie über idx_category und
+            // idx_category_id (UNION), statt für jeden Beitrag „category_id = ? OR EXISTS …“ zu prüfen. Die Platzhalter stehen
+            // vor denen der WHERE-Bedingungen.
+            $postsFrom = "(SELECT id FROM {$prefix}posts WHERE category_id = ?
+                 UNION SELECT post_id FROM {$prefix}post_category_rel WHERE category_id = ?) cat
+                 JOIN {$prefix}posts p ON p.id = cat.id";
+            $params[] = $category;
+            $params[] = $category;
+        }
         if ($status === 'all') {
             $where[] = "p.status != 'trash'";
         } elseif ($status === 'published') {
@@ -334,18 +345,9 @@ final class ApiRouter
             $like = '%' . \cms_escape_like($search) . '%';
             array_push($params, $like, $like, $like, $like);
         }
-        if ($category > 0) {
-            $where[] = "(p.category_id = ? OR EXISTS (
-                SELECT 1
-                FROM {$prefix}post_category_rel pcr
-                WHERE pcr.post_id = p.id AND pcr.category_id = ?
-            ))";
-            $params[] = $category;
-            $params[] = $category;
-        }
         $whereStr = $where ? 'WHERE ' . implode(' AND ', $where) : '';
 
-        $total = (int)$db->get_var("SELECT COUNT(*) FROM {$prefix}posts p {$whereStr}", $params);
+        $total = (int)$db->get_var("SELECT COUNT(*) FROM {$postsFrom} {$whereStr}", $params);
         $rows = $db->get_results(
                 // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- Werte über Platzhalter; LIMIT/OFFSET als Ganzzahl, Sortierung aus fester Liste
                 "SELECT p.id, p.title, p.title_en, p.slug, p.slug_en, p.status, p.views, p.featured_image,
@@ -378,7 +380,7 @@ final class ApiRouter
                         THEN 1
                         ELSE 0
                     END AS has_english_variant
-             FROM {$prefix}posts p
+             FROM {$postsFrom}
              LEFT JOIN {$prefix}users u ON u.id = p.author_id
              LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
              {$whereStr}
