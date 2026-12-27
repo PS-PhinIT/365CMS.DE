@@ -198,6 +198,56 @@
             });
         });
 
+        // Audit 4.3.6 (PERF-03/PERF-13): Zeilenaktionen über ein gemeinsames Formular statt eines Formulars je Aktion und Zeile.
+        var rowActionForm = document.getElementById('commentRowActionForm');
+
+        function submitRowAction(trigger) {
+            if (!rowActionForm) {
+                return;
+            }
+            var action = trigger.getAttribute('data-comment-action') || '';
+            rowActionForm.elements.action.value = action;
+            rowActionForm.elements.id.value = trigger.getAttribute('data-comment-id') || '';
+            rowActionForm.elements.new_status.value = action === 'status' ? (trigger.getAttribute('data-comment-status') || '') : '';
+
+            if (action !== 'delete') {
+                submitForm(rowActionForm);
+                return;
+            }
+
+            var message = 'Kommentar wirklich löschen? Dies kann nicht rückgängig gemacht werden.';
+            var confirmDelete = function () {
+                submitForm(rowActionForm);
+            };
+            try {
+                if (typeof cmsConfirm === 'function') {
+                    cmsConfirm({
+                        title: 'Kommentar löschen',
+                        message: message,
+                        confirmText: 'Löschen',
+                        confirmClass: 'btn-danger',
+                        statusClass: 'bg-danger',
+                        onConfirm: confirmDelete,
+                    });
+                    return;
+                }
+            } catch (error) {
+                console.warn('Bestätigungsdialog für das Löschen eines Kommentars fehlgeschlagen, Fallback auf window.confirm wird verwendet.', error);
+            }
+            if (window.confirm(message)) {
+                confirmDelete();
+            }
+        }
+
+        document.addEventListener('click', function (event) {
+            var trigger = event.target instanceof Element ? event.target.closest('.js-comment-row-action') : null;
+            if (!trigger) {
+                return;
+            }
+            event.preventDefault();
+            submitRowAction(trigger);
+        });
+
         var editModal = document.getElementById('commentEditModal');
         var editId = document.getElementById('commentEditId');
         var editAuthor = document.getElementById('commentEditAuthor');

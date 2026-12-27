@@ -2332,4 +2332,63 @@ T::run('Teil 7: Schema v25 (Neuinstallation, Update, Laufzeit)', static function
     }
 });
 
+// Audit 4.3.6 (PERF-03, CORE-13, PERF-13): Seitenzahl und Seitengröße der Admin-Listen. ?page=99999999999999999999 ergab vorher
+// einen Float-Offset (PHP 8.5: „The float … is not representable as an int“); jetzt begrenzt auf 1 … MAX_PAGE und danach auf die
+// letzte vorhandene Seite.
+T::run('Admin-Listen: Seitenzahl, Seitengröße, Seitenleiste (Audit 4.3.6 CORE-13, PERF-03)', static function (): void {
+    $warnings = [];
+    set_error_handler(static function (int $no, string $message) use (&$warnings): bool {
+        $warnings[] = $message;
+
+        return true;
+    });
+    try {
+        $cases = [
+            '99999999999999999999' => \CMS\Http\ListPagination::MAX_PAGE, '1e20' => \CMS\Http\ListPagination::MAX_PAGE,
+            '1e999' => \CMS\Http\ListPagination::MAX_PAGE, '1000001' => \CMS\Http\ListPagination::MAX_PAGE,
+            '7' => 7, ' 7 ' => 7, '2.9' => 2, '0' => 1, '-3' => 1, 'abc' => 1, 'nan' => 1, 'INF' => 1, '' => 1, '0x1A' => 1,
+        ];
+        foreach ($cases as $input => $expected) {
+            T::same($expected, \CMS\Http\ListPagination::page((string) $input), 'page(' . var_export((string) $input, true) . ') = ' . $expected);
+        }
+        T::same(1, \CMS\Http\ListPagination::page(['2']), 'page(Array) = 1');
+        T::same(1, \CMS\Http\ListPagination::page(null), 'page(null) = 1');
+        T::same(\CMS\Http\ListPagination::MAX_PAGE, \CMS\Http\ListPagination::page(PHP_INT_MAX), 'page(PHP_INT_MAX) begrenzt');
+        T::same(100, \CMS\Http\ListPagination::perPage('100'), 'perPage(100) erlaubt');
+        T::same(50, \CMS\Http\ListPagination::perPage('75'), 'perPage(75) → Standard 50');
+        T::same(50, \CMS\Http\ListPagination::perPage('1e20'), 'perPage(1e20) → Standard 50');
+        $r = \CMS\Http\ListPagination::resolve(101, \CMS\Http\ListPagination::MAX_PAGE, 50);
+        T::same(['page' => 3, 'pages' => 3, 'per_page' => 50, 'offset' => 100, 'total' => 101], $r, 'resolve(): Seite hinter dem Ende → letzte Seite');
+        T::same(['page' => 1, 'pages' => 1, 'per_page' => 50, 'offset' => 0, 'total' => 0], \CMS\Http\ListPagination::resolve(0, 5, 50), 'resolve(): leere Liste');
+        T::same([1, null, 8, 9, 10, 11, 12, null, 20], \CMS\Http\ListPagination::window(10, 20), 'window(): erste, letzte und Nachbarn, Lücken als null');
+        T::same([1, 2, 3], \CMS\Http\ListPagination::window(1, 3), 'window(): wenige Seiten vollständig');
+        // UserService::getUsers(): Grenzen ohne (int)-Cast eines Floats.
+        $bound = new ReflectionMethod(\CMS\Services\UserService::class, 'listBound');
+        T::same(PHP_INT_MAX, $bound->invoke(null, 1e30, 0, PHP_INT_MAX, 0), 'UserService::listBound(1e30) begrenzt ohne Warnung');
+        T::same(20, $bound->invoke(null, NAN, 1, 1000, 20), 'UserService::listBound(NAN) → Standard');
+        T::same(1000, $bound->invoke(null, '99999999999999999999', 1, 1000, 20), 'UserService::listBound(String) begrenzt');
+    } finally {
+        restore_error_handler();
+    }
+    T::same([], $warnings, 'keine PHP-Warnung');
+
+    // Seitenleiste (Partial) und Sprite der Zeilensymbole.
+    $listPagination = ['page' => 4, 'pages' => 9, 'per_page' => 100, 'total' => 850];
+    $listPaginationUrl = '/admin/posts';
+    $listPaginationQuery = ['status' => 'draft', 'category' => 0, 'q' => 'a&b'];
+    $listPaginationSizes = [50, 100, 200];
+    $listPaginationLabel = 'Beiträgen';
+    ob_start();
+    require ABSPATH . 'admin/views/partials/list-pagination.php';
+    $html = (string) ob_get_clean();
+    T::check(str_contains($html, 'data-page="4" data-pages="9" data-total="850"'), 'Seitenleiste: Datenattribute');
+    T::check(str_contains($html, '301–400 von 850 Beiträgen'), 'Seitenleiste: Bereich und Gesamtzahl', $html);
+    T::check(str_contains($html, 'href="/admin/posts?status=draft&amp;q=a%26b&amp;per_page=100&amp;page=5" rel="next"') || str_contains($html, 'rel="next" href="/admin/posts?status=draft&amp;q=a%26b&amp;per_page=100&amp;page=5"'), 'Seitenleiste: Weiter mit Filtern und Seitengröße, ohne leere Filter', $html);
+    T::check(str_contains($html, 'href="/admin/posts?status=draft&amp;q=a%26b&amp;per_page=200"'), 'Seitenleiste: Seitengröße wechseln beginnt auf Seite 1', $html);
+    T::check(!str_contains($html, 'category=0'), 'Seitenleiste: leere Filter fehlen in den Links');
+    $sprite = \CMS\Services\AdminListIcons::sprite(['edit', 'trash', 'unbekannt']);
+    T::check(substr_count($sprite, '<symbol ') === 2 && str_contains($sprite, 'id="cms-li-edit"') && !str_contains($sprite, 'unbekannt'), 'Sprite: nur bekannte Symbole');
+    T::same('<svg class="icon" width="24" height="24" aria-hidden="true" focusable="false"><use href="#cms-li-trash"/></svg>', \CMS\Services\AdminListIcons::icon('trash'), 'Symbol als <use>');
+});
+
 T::finish();

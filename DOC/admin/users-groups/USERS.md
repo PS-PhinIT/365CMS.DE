@@ -31,6 +31,7 @@ User accounts are managed at `/admin/users` (`CMS/admin/users.php` → `CMS/admi
 ### Liste
 
 - **Filter:** Rolle (`?role=`), Status (`?status=active|inactive|banned|unverified`), Suche (`?q=` Benutzername, E-Mail, Name), Seite (`?page=`).
+- 25 Benutzer je Seite, Seitenleiste mit Gesamtzahl unter der Tabelle. Seit 4.3.6 ist `?page` auf 1 bis 1.000.000 und danach auf die letzte vorhandene Seite begrenzt; Werte wie `?page=1e20` oder `?page=99999999999999999999` zeigen die letzte Seite statt einer PHP-Warnung („float … not representable as an int“) und einer leeren Liste.
 - Spalten: Benutzer, E-Mail, Rolle, Status, Gruppen, letzter Login, Registrierung.
 - Die Kopfzeile zählt unbestätigte Konten („N E-Mail unbestätigt“), sobald es welche gibt.
 - **Sammelaktionen:**

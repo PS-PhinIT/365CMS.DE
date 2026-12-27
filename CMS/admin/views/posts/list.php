@@ -32,6 +32,9 @@ $statusLabels = [
     'trash'     => [\CMS\Services\Trash\TrashSupport::t('trash.list.status_label'), 'bg-red-lt text-red'],
 ];
 $tt = static fn (string $key, string|int ...$args): string => htmlspecialchars(\CMS\Services\Trash\TrashSupport::t($key, ...$args), ENT_QUOTES, 'UTF-8');
+$pagination = is_array($data['pagination'] ?? null) ? $data['pagination'] : ['page' => 1, 'pages' => 1, 'per_page' => count($posts), 'total' => count($posts)];
+// Audit 4.3.6 (PERF-13): Zeilensymbole aus dem Sprite der Seite statt je Zeile als Inline-SVG.
+$rowIcon = static fn (string $name): string => \CMS\Services\AdminListIcons::icon($name);
 ?>
 
 <?php
@@ -72,6 +75,14 @@ $postsHasMultipleAuthors = count($postsAuthorKeys) > 1;
 
 <div class="page-body">
     <div class="container-xl">
+        <?php echo \CMS\Services\AdminListIcons::sprite(['edit', 'trash', 'trash-x', 'restore']); ?>
+        <?php /* Audit 4.3.6 (PERF-03): ein Formular für die Zeilenaktionen; die Schaltflächen tragen Aktion und ID als data-Attribute. */ ?>
+        <form method="post" action="/admin/posts" id="postsRowActionForm" class="d-none">
+            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
+            <input type="hidden" name="action" value="">
+            <input type="hidden" name="id" value="">
+            <input type="hidden" name="list_status" value="<?php echo htmlspecialchars($listStatusValue, ENT_QUOTES, 'UTF-8'); ?>">
+        </form>
 
         <?php if (!empty($alert)): ?>
             <?php $alertData = $alert; $alertMarginClass = 'mb-3'; require __DIR__ . '/../partials/flash-alert.php'; ?>
@@ -362,37 +373,11 @@ $postsHasMultipleAuthors = count($postsAuthorKeys) > 1;
                                 <td class="table-actions content-listing-table__actions-cell">
                                     <div class="table-row-actions table-row-actions--icons">
                                         <?php if ($isTrashView): ?>
-                                        <form method="post" action="/admin/posts" class="d-inline">
-                                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
-                                            <input type="hidden" name="action" value="restore">
-                                            <input type="hidden" name="id" value="<?php echo $postId; ?>">
-                                            <input type="hidden" name="list_status" value="trash">
-                                            <button type="submit" class="btn btn-outline-success btn-sm btn-icon js-row-action" aria-label="<?php echo $tt('trash.action.restore'); ?>" title="<?php echo $tt('trash.action.restore'); ?>">
-                                                <svg xmlns="http://www.w3.org/2000/svg" class="icon" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M9 14l-4 -4l4 -4"/><path d="M5 10h11a4 4 0 1 1 0 8h-1"/></svg>
-                                            </button>
-                                        </form>
-                                        <form method="post" action="/admin/posts" class="d-inline">
-                                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
-                                            <input type="hidden" name="action" value="delete_permanently">
-                                            <input type="hidden" name="id" value="<?php echo $postId; ?>">
-                                            <input type="hidden" name="list_status" value="trash">
-                                            <button type="button" class="btn btn-ghost-danger btn-sm btn-icon content-listing-delete-action js-row-action" aria-label="<?php echo $tt('trash.action.delete_permanently'); ?>" title="<?php echo $tt('trash.action.delete_permanently'); ?>" data-cms-confirm-modal data-cms-confirm-title="<?php echo $tt('trash.confirm.delete_title'); ?>" data-cms-confirm-message="<?php echo $tt('trash.confirm.delete_message'); ?>" data-cms-confirm-text="<?php echo $tt('trash.action.delete_permanently'); ?>" data-cms-confirm-class="btn-danger">
-                                                <svg xmlns="http://www.w3.org/2000/svg" class="icon" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M4 7h16"/><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12"/><path d="M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3"/><path d="M10 12l4 4m0 -4l-4 4"/></svg>
-                                            </button>
-                                        </form>
+<button type="button" form="postsRowActionForm" class="btn btn-outline-success btn-sm btn-icon js-row-action" data-row-action="restore" data-row-id="<?php echo $postId; ?>" aria-label="<?php echo $tt('trash.action.restore'); ?>" title="<?php echo $tt('trash.action.restore'); ?>"><?php echo $rowIcon('restore'); ?></button>
+<button type="button" form="postsRowActionForm" class="btn btn-ghost-danger btn-sm btn-icon content-listing-delete-action js-row-action" data-row-action="delete_permanently" data-row-id="<?php echo $postId; ?>" aria-label="<?php echo $tt('trash.action.delete_permanently'); ?>" title="<?php echo $tt('trash.action.delete_permanently'); ?>" data-cms-confirm-modal data-cms-confirm-title="<?php echo $tt('trash.confirm.delete_title'); ?>" data-cms-confirm-message="<?php echo $tt('trash.confirm.delete_message'); ?>" data-cms-confirm-text="<?php echo $tt('trash.action.delete_permanently'); ?>" data-cms-confirm-class="btn-danger"><?php echo $rowIcon('trash-x'); ?></button>
                                         <?php else: ?>
-                                        <a href="/admin/posts?action=edit&id=<?php echo $postId; ?>" class="btn btn-outline-primary btn-sm btn-icon js-row-action" aria-label="Beitrag bearbeiten" title="Bearbeiten">
-                                            <svg xmlns="http://www.w3.org/2000/svg" class="icon" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M7 7h10v10H7z" opacity="0"/><path d="M16.474 5.408a2.077 2.077 0 1 1 2.937 2.937l-9.19 9.19a6 6 0 0 1 -2.52 1.51l-2.093 .698l.698 -2.093a6 6 0 0 1 1.51 -2.52z"/><path d="M14.474 7.408l2.118 2.118"/></svg>
-                                        </a>
-                                        <form method="post" action="/admin/posts" class="d-inline">
-                                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
-                                            <input type="hidden" name="action" value="trash">
-                                            <input type="hidden" name="id" value="<?php echo $postId; ?>">
-                                            <input type="hidden" name="list_status" value="<?php echo htmlspecialchars($listStatusValue, ENT_QUOTES, 'UTF-8'); ?>">
-                                            <button type="button" class="btn btn-ghost-danger btn-sm btn-icon content-listing-delete-action js-row-action" aria-label="<?php echo $tt('trash.action.move'); ?>" title="<?php echo $tt('trash.action.move'); ?>" data-cms-confirm-modal data-cms-confirm-title="<?php echo $tt('trash.confirm.move_title'); ?>" data-cms-confirm-message="<?php echo $tt('trash.confirm.move_message'); ?>" data-cms-confirm-text="<?php echo $tt('trash.action.move'); ?>" data-cms-confirm-class="btn-danger">
-                                                <svg xmlns="http://www.w3.org/2000/svg" class="icon" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M4 7l16 0"/><path d="M10 11l0 6"/><path d="M14 11l0 6"/><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12"/><path d="M9 7l1 -3h4l1 3"/></svg>
-                                            </button>
-                                        </form>
+<a href="/admin/posts?action=edit&id=<?php echo $postId; ?>" class="btn btn-outline-primary btn-sm btn-icon js-row-action" aria-label="Beitrag bearbeiten" title="Bearbeiten"><?php echo $rowIcon('edit'); ?></a>
+<button type="button" form="postsRowActionForm" class="btn btn-ghost-danger btn-sm btn-icon content-listing-delete-action js-row-action" data-row-action="trash" data-row-id="<?php echo $postId; ?>" aria-label="<?php echo $tt('trash.action.move'); ?>" title="<?php echo $tt('trash.action.move'); ?>" data-cms-confirm-modal data-cms-confirm-title="<?php echo $tt('trash.confirm.move_title'); ?>" data-cms-confirm-message="<?php echo $tt('trash.confirm.move_message'); ?>" data-cms-confirm-text="<?php echo $tt('trash.action.move'); ?>" data-cms-confirm-class="btn-danger"><?php echo $rowIcon('trash'); ?></button>
                                         <?php endif; ?>
                                     </div>
                                 </td>
@@ -400,27 +385,16 @@ $postsHasMultipleAuthors = count($postsAuthorKeys) > 1;
                         <?php endforeach; ?>
                     <?php endif; ?>
                     </tbody>
-                    <tfoot>
-                        <tr>
-                            <td colspan="<?php echo $postsHasMultipleAuthors ? 8 : 7; ?>">
-                                <div class="content-listing-table-footer">
-                                    <div class="content-listing-table-footer__summary" id="postsRangeSummary">Zeige 0-0 von 0 Einträgen</div>
-                                    <div class="content-listing-table-footer__controls">
-                                        <label for="postsPageSize" class="small text-secondary mb-0">Pro Seite</label>
-                                        <select id="postsPageSize" class="form-select form-select-sm">
-                                            <option value="10">10</option>
-                                            <option value="25" selected>25</option>
-                                            <option value="50">50</option>
-                                        </select>
-                                        <button type="button" class="btn btn-sm btn-outline-secondary" id="postsPrevPage">Zurück</button>
-                                        <button type="button" class="btn btn-sm btn-outline-secondary" id="postsNextPage">Weiter</button>
-                                    </div>
-                                </div>
-                            </td>
-                        </tr>
-                    </tfoot>
                 </table>
             </div>
+            <?php
+            $listPagination = $pagination;
+            $listPaginationUrl = '/admin/posts';
+            $listPaginationQuery = ['status' => $filter, 'category' => $catFilter, 'sponsored' => $sponsoredFilter ? '1' : '', 'q' => $search];
+            $listPaginationSizes = \CMS\Http\ListPagination::PAGE_SIZES;
+            $listPaginationLabel = 'Beiträgen';
+            require __DIR__ . '/../partials/list-pagination.php';
+            ?>
         </div>
 
     </div>
@@ -464,11 +438,7 @@ function applyFilters() {
     var selectAll = document.getElementById('postsSelectAll');
     var table = document.getElementById('postsListingTable');
     var sortButtons = Array.prototype.slice.call(document.querySelectorAll('#postsListingTable .js-content-sort'));
-    var pageSizeSelect = document.getElementById('postsPageSize');
-    var prevPageButton = document.getElementById('postsPrevPage');
-    var nextPageButton = document.getElementById('postsNextPage');
-    var rangeSummary = document.getElementById('postsRangeSummary');
-    var currentPage = 1;
+    var rowActionForm = document.getElementById('postsRowActionForm');
     var currentSortKey = '';
     var currentSortDirection = 'asc';
 
@@ -513,38 +483,23 @@ function applyFilters() {
         return !!target.closest('a, button, input, select, textarea, label, .js-row-action');
     }
 
-    function applyPagination() {
-        var rows = getRows();
-        var pageSize = pageSizeSelect ? parseInt(pageSizeSelect.value, 10) || 25 : rows.length || 1;
-        var totalRows = rows.length;
-        var totalPages = Math.max(1, Math.ceil(totalRows / pageSize));
-        if (currentPage > totalPages) {
-            currentPage = totalPages;
+    // Audit 4.3.6 (PERF-03): Zeilenaktionen über ein gemeinsames Formular (Aktion und ID aus data-Attributen). Capture-Phase:
+    // die Felder stehen fest, bevor cms-inline-actions.js die Bestätigung öffnet und das Formular abschickt.
+    document.addEventListener('click', function(event) {
+        var trigger = event.target instanceof Element ? event.target.closest('[data-row-action][form="postsRowActionForm"]') : null;
+        if (!trigger || !rowActionForm) {
+            return;
         }
-        if (currentPage < 1) {
-            currentPage = 1;
+        rowActionForm.elements.action.value = trigger.getAttribute('data-row-action') || '';
+        rowActionForm.elements.id.value = trigger.getAttribute('data-row-id') || '';
+        if (!trigger.hasAttribute('data-cms-confirm-modal')) {
+            event.preventDefault();
+            cmsSubmitFormSafely(rowActionForm);
         }
-        var startIndex = (currentPage - 1) * pageSize;
-        var endIndex = Math.min(startIndex + pageSize, totalRows);
-        rows.forEach(function(row, index) {
-            row.style.display = (index >= startIndex && index < endIndex) ? '' : 'none';
-        });
-        var from = totalRows === 0 ? 0 : startIndex + 1;
-        var to = totalRows === 0 ? 0 : endIndex;
-        if (rangeSummary) {
-            rangeSummary.textContent = 'Seite ' + currentPage + '/' + totalPages + ' · Zeige ' + from + '-' + to + ' von ' + totalRows + ' Einträgen';
-        }
-        if (prevPageButton) {
-            prevPageButton.disabled = currentPage <= 1;
-        }
-        if (nextPageButton) {
-            nextPageButton.disabled = currentPage >= totalPages;
-        }
-    }
+    }, true);
 
     function applySort() {
         if (!table || !table.tBodies.length || !currentSortKey) {
-            applyPagination();
             return;
         }
         var tbody = table.tBodies[0];
@@ -564,7 +519,6 @@ function applyFilters() {
         rows.forEach(function(row) {
             tbody.appendChild(row);
         });
-        applyPagination();
     }
 
     function syncSortIndicators() {
@@ -774,30 +728,11 @@ function applyFilters() {
                 currentSortKey = key;
                 currentSortDirection = 'asc';
             }
-            currentPage = 1;
             syncSortIndicators();
             applySort();
         });
     });
 
-    if (pageSizeSelect) {
-        pageSizeSelect.addEventListener('change', function() {
-            currentPage = 1;
-            applyPagination();
-        });
-    }
-    if (prevPageButton) {
-        prevPageButton.addEventListener('click', function() {
-            currentPage -= 1;
-            applyPagination();
-        });
-    }
-    if (nextPageButton) {
-        nextPageButton.addEventListener('click', function() {
-            currentPage += 1;
-            applyPagination();
-        });
-    }
     updateBulkActionUi();
     updateBulkState();
     syncSortIndicators();

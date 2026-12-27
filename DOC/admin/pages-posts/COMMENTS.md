@@ -8,6 +8,7 @@
 Comment moderation lives at `/admin/comments` (`CMS/admin/comments.php` → `CMS/admin/modules/comments/CommentsModule.php` → `CMS/admin/views/comments/list.php`; persistence in `CMS/core/Services/CommentService.php`).
 
 - Status tabs: `all`, `pending`, `approved`, `spam`, `trash`.
+- Since 4.3.6 the list is paginated on the server: 50 per page (`per_page=100|200`), `page=<n>`, total from the tab counters or `CommentService::countComments()`.
 - Filters: free text `q`, `author_scope` (`all|registered|guest|anonymous`), `link_scope` (`all|linked|orphaned`), `content_view` (`excerpt|full`).
 - POST actions: `status`, `edit` (author name + content, requires `comments.moderate`; the frontend then shows “Bearbeitet vom Administrator”), `delete`, `bulk` (`approve|spam|trash|delete`, max. 100 IDs), `empty_trash`.
 - Frontend submissions go to `POST /comments/post` with a per-post CSRF token (`comment_<postId>`), are rate-limited and always start as `pending`; administrators receive an e-mail notification.
@@ -43,6 +44,8 @@ Comment moderation lives at `/admin/comments` (`CMS/admin/comments.php` → `CMS
   - Verknüpfung `link_scope`: `linked` (Beitrag existiert) oder `orphaned` (Beitrag gelöscht)
   - Darstellung `content_view`: `excerpt` (gekürzt) oder `full`
 - Jede Zeile zeigt Autor mit Initialen-Avatar, E-Mail, Datum, Status-Badge und den Link zum Beitrag (sofern vorhanden).
+- **Seiten (seit 4.3.6):** 50 Kommentare je Seite (`?per_page=100` oder `200`), Seitenleiste mit Gesamtzahl unter der Tabelle, `?page=<n>`; neueste zuerst, bei gleichem Zeitpunkt die höhere ID. Ohne Suche und Schnellfilter kommt die Gesamtzahl aus den Zählern der Reiter, sonst aus `CommentService::countComments()` mit denselben Bedingungen wie die Liste. Bis 4.3.5 zeigte die Liste fest die neuesten 200 Kommentare (rund 2,5 MB HTML); jetzt rund 230 KB je Seite.
+- Die Aktionen einer Zeile stehen im Menü „Aktionen“; alle Zeilen teilen sich ein Formular (`#commentRowActionForm`, Aktion und ID aus `data-comment-*`), die Symbole kommen aus einem SVG-Sprite der Seite (`<use href="#cms-li-…">`). Löschen fragt vorher nach.
 - Bearbeitete Kommentare tragen in der Liste den Hinweis „Bearbeitet vom Administrator · Datum“.
 
 ### Kommentar bearbeiten
