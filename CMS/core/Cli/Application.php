@@ -398,10 +398,22 @@ final class Application
      */
     private function rootGuard(bool $allowRoot, string $script): ?RunResult
     {
+        return self::rootCheck($allowRoot, $script, $this->isRoot);
+    }
+
+    /**
+     * root-Sperre (Audit 4.3 CLI-08) auch für Einstiege außerhalb der Konsole (Audit 4.3 OPS-10, seit 4.3.3:
+     * `php update.php`). null = erlaubt. `$isRoot` = null nutzt {@see processIsRoot()}; mit `$allowRoot` entfällt die
+     * Erkennung.
+     *
+     * @param ?\Closure(): ?bool $isRoot
+     */
+    public static function rootCheck(bool $allowRoot, string $script, ?\Closure $isRoot = null): ?RunResult
+    {
         if ($allowRoot) {
             return null;
         }
-        $root = ($this->isRoot)();
+        $root = ($isRoot ?? self::processIsRoot(...))();
         if ($root === false) {
             return null;
         }

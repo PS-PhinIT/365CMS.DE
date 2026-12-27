@@ -416,7 +416,8 @@ class MailSettingsModule
         try {
             $lock = JobLock::acquire('mail-queue', 900, 'admin:manual');
         } catch (JobLockException $e) {
-            return $this->failResult('mail.queue.run_failed', 'Die Sperrdatei der Mail-Queue konnte nicht angelegt werden.', $e);
+            // Audit 4.3 OPS-01 (4.3.3): Hinweis nennt die Ursache (auch „für alle beschreibbar“).
+            return $this->failResult('mail.queue.run_failed', 'Die Sperrdatei der Mail-Queue konnte nicht angelegt werden. ' . $e->advice(), $e);
         }
         if ($lock === null) {
             return $this->errorResult(JobLock::busyMessage('mail-queue', 'Die Mail-Queue-Verarbeitung'), ['error_code' => 'lock_active']);

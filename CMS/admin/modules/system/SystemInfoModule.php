@@ -15,6 +15,9 @@ use CMS\CacheManager;
 use CMS\Database;
 use CMS\Http\Client as HttpClient;
 use CMS\Http\SessionLock;
+use CMS\MigrationManager;
+use CMS\Ops\JobLock;
+use CMS\Ops\JobLockException;
 use CMS\SchemaManager;
 use CMS\Services\Alerts\AlertAdmin;
 use CMS\Services\Alerts\AlertSettings;
@@ -565,87 +568,132 @@ class SystemInfoModule
 
     public function createMissingTables(): array
     {
+        // Audit 4.3 F7-2 (4.3.3): unter der Sperre schema wie Datenbank-Update und Start-Migration.
+        $lock = $this->acquireSchemaLock('admin:create-tables');
+        if (!$lock instanceof JobLock) {
+            return $lock;
+        }
         try {
-            $db = Database::instance();
-            $schema = new SchemaManager($db);
-            $schema->clearFlag();
-            $schema->createTables();
-            AuditLogger::instance()->log(
-                AuditLogger::CAT_SYSTEM,
-                'system.schema.create_missing',
-                'Fehlende Tabellen/Migrationen aus dem Diagnosebereich erstellt',
-                'database',
-                null,
-                [],
-                'warning'
-            );
-            return ['success' => true, 'message' => 'Fehlende Tabellen wurden erstellt und Migrationen ausgeführt.'];
-        } catch (\Throwable $e) {
-            return $this->buildActionFailureResponse(
-                'system.schema.create_missing_failed',
-                'Fehlende Tabellen oder Migrationen konnten nicht erstellt werden.',
-                $e,
-                'database'
-            );
+            try {
+                $db = Database::instance();
+                $schema = new SchemaManager($db);
+                $schema->clearFlag();
+                $schema->createTables();
+                AuditLogger::instance()->log(
+                    AuditLogger::CAT_SYSTEM,
+                    'system.schema.create_missing',
+                    'Fehlende Tabellen/Migrationen aus dem Diagnosebereich erstellt',
+                    'database',
+                    null,
+                    [],
+                    'warning'
+                );
+                return ['success' => true, 'message' => 'Fehlende Tabellen wurden erstellt und Migrationen ausgeführt.'];
+            } catch (\Throwable $e) {
+                return $this->buildActionFailureResponse(
+                    'system.schema.create_missing_failed',
+                    'Fehlende Tabellen oder Migrationen konnten nicht erstellt werden.',
+                    $e,
+                    'database'
+                );
+            }
+        } finally {
+            $lock->release();
         }
     }
 
     public function repairTables(): array
     {
+        // Audit 4.3 F7-2 (4.3.3): CHECK/REPAIR TABLE nicht neben einem Datenbank-Update oder einer Wiederherstellung.
+        $lock = $this->acquireSchemaLock('admin:repair-tables');
+        if (!$lock instanceof JobLock) {
+            return $lock;
+        }
         try {
-            $db = Database::instance();
-            $pdo = $db->getPdo();
-            $prefix = $db->getPrefix();
-            $tables = $this->getTablesSafe();
-            $repaired = 0;
-            $errors = [];
+            try {
+                $db = Database::instance();
+                $pdo = $db->getPdo();
+                $prefix = $db->getPrefix();
+                $tables = $this->getTablesSafe();
+                $repaired = 0;
+                $errors = [];
 
-            foreach ($tables as $info) {
-                if (!is_array($info) || empty($info['exists'])) {
-                    continue;
-                }
+                foreach ($tables as $info) {
+                    if (!is_array($info) || empty($info['exists'])) {
+                        continue;
+                    }
 
-                $fullTable = $prefix . $info['name'];
-                $check = $pdo->query("CHECK TABLE `{$fullTable}`");
-                $row = $check ? $check->fetch(\PDO::FETCH_ASSOC) : null;
-                $status = $row['Msg_text'] ?? 'OK';
+                    $fullTable = $prefix . $info['name'];
+                    $check = $pdo->query("CHECK TABLE `{$fullTable}`");
+                    $row = $check ? $check->fetch(\PDO::FETCH_ASSOC) : null;
+                    $status = $row['Msg_text'] ?? 'OK';
 
-                if (stripos($status, 'ok') === false) {
-                    $repair = $pdo->query("REPAIR TABLE `{$fullTable}`");
-                    $repairRow = $repair ? $repair->fetch(\PDO::FETCH_ASSOC) : null;
-                    $repairStatus = $repairRow['Msg_text'] ?? 'unknown';
-                    if (stripos($repairStatus, 'ok') !== false) {
-                        $repaired++;
-                    } else {
-                        $errors[] = $info['name'] . ': ' . $repairStatus;
+                    if (stripos($status, 'ok') === false) {
+                        $repair = $pdo->query("REPAIR TABLE `{$fullTable}`");
+                        $repairRow = $repair ? $repair->fetch(\PDO::FETCH_ASSOC) : null;
+                        $repairStatus = $repairRow['Msg_text'] ?? 'unknown';
+                        if (stripos($repairStatus, 'ok') !== false) {
+                            $repaired++;
+                        } else {
+                            $errors[] = $info['name'] . ': ' . $repairStatus;
+                        }
                     }
                 }
+
+                $message = $repaired > 0 ? $repaired . ' Tabelle(n) repariert.' : 'Alle Tabellen sind in Ordnung — keine Reparatur nötig.';
+                if ($errors !== []) {
+                    $message .= ' Fehler bei: ' . implode(', ', $errors);
+                }
+
+                AuditLogger::instance()->log(
+                    AuditLogger::CAT_SYSTEM,
+                    'system.database.repair',
+                    'Tabellenprüfung/Reparatur aus dem Diagnosebereich ausgeführt',
+                    'database',
+                    null,
+                    ['repaired' => $repaired, 'errors' => $errors],
+                    $errors === [] ? 'warning' : 'critical'
+                );
+
+                return ['success' => true, 'message' => $message];
+            } catch (\Throwable $e) {
+                return $this->buildActionFailureResponse(
+                    'system.database.repair_failed',
+                    'Die Tabellenprüfung oder Reparatur konnte nicht abgeschlossen werden.',
+                    $e,
+                    'database'
+                );
             }
-
-            $message = $repaired > 0 ? $repaired . ' Tabelle(n) repariert.' : 'Alle Tabellen sind in Ordnung — keine Reparatur nötig.';
-            if ($errors !== []) {
-                $message .= ' Fehler bei: ' . implode(', ', $errors);
-            }
-
-            AuditLogger::instance()->log(
-                AuditLogger::CAT_SYSTEM,
-                'system.database.repair',
-                'Tabellenprüfung/Reparatur aus dem Diagnosebereich ausgeführt',
-                'database',
-                null,
-                ['repaired' => $repaired, 'errors' => $errors],
-                $errors === [] ? 'warning' : 'critical'
-            );
-
-            return ['success' => true, 'message' => $message];
-        } catch (\Throwable $e) {
-            return $this->buildActionFailureResponse(
-                'system.database.repair_failed',
-                'Die Tabellenprüfung oder Reparatur konnte nicht abgeschlossen werden.',
-                $e,
-                'database'
-            );
+        } finally {
+            $lock->release();
         }
+    }
+
+    /**
+     * Sperre `schema` für die Diagnose-Aktionen (Audit 4.3 F7-2, wie BackupService::acquireBackupLock()). Belegt:
+     * `lock_active` ohne Audit-Eintrag; nicht anlegbar: `lock_unavailable` mit Ursache.
+     *
+     * @return JobLock|array{success: false, error: string, error_code: string}
+     */
+    private function acquireSchemaLock(string $source): JobLock|array
+    {
+        try {
+            $lock = JobLock::acquire(MigrationManager::LOCK_NAME, MigrationManager::LOCK_TTL_SECONDS, $source);
+        } catch (JobLockException $e) {
+            $this->logModuleFailure('system.schema.lock_unavailable', $e, 'database');
+
+            return [
+                'success' => false,
+                'error' => 'Die Sperrdatei für Schemaänderungen konnte nicht angelegt werden. ' . $e->advice(),
+                'error_code' => 'lock_unavailable',
+            ];
+        }
+
+        return $lock ?? [
+            'success' => false,
+            'error' => JobLock::busyMessage(MigrationManager::LOCK_NAME, 'Ein Datenbank-Update oder eine Tabellenreparatur'),
+            'error_code' => 'lock_active',
+        ];
     }
 
     /** @return array<string, mixed> */

@@ -8,6 +8,7 @@ use CMS\Cli\Input;
 use CMS\Cli\Output;
 use CMS\Cli\UsageException;
 use CMS\Ops\JobLock;
+use CMS\Ops\JobLockException;
 use CMS\Ops\RunResult;
 use CMS\Services\Community\Service\CounterRecount;
 
@@ -77,6 +78,9 @@ final class CommunityRecountCommand extends AbstractCommand
             $report = $service->run($forum === null ? null : (int) $forum, $dryRun);
         } catch (\InvalidArgumentException $e) {
             throw new UsageException('invalid_value', 'Forum ' . (int) $forum . ' gibt es nicht (--forum).');
+        } catch (JobLockException $e) {
+            // Audit 4.3 OPS-01 (4.3.3): Sperrdatei nicht anlegbar ist Exit 1 lock_unavailable mit Ursache, nicht `exception`.
+            return RunResult::failure(RunResult::ERROR, JobLockException::CODE, 'Die Sperrdatei für die Neuberechnung konnte nicht angelegt werden. ' . $e->advice());
         }
         if ($report === null) {
             return RunResult::failure(RunResult::BUSY, 'lock_active', JobLock::busyMessage(CounterRecount::LOCK, 'Die Neuberechnung der Community-Zähler'));

@@ -16,7 +16,9 @@ if (!defined('ABSPATH')) {
 /**
  * `check`: allgemeine Vorprüfung (PHP, Datenbank, Erweiterungen, Schreibrechte, Schema, Update-Sperre) (4.3.0).
  * Audit 4.3 OPS-07 (4.3.2): zusätzlich Sperrverzeichnis (Rechte, Gruppe, überfällige Sperren), dessen Dateisystem
- * (NFS/SMB) und die Besitzer von cache/, uploads/ und Sicherungsverzeichnis; Befunde als Hinweise.
+ * (NFS/SMB) und die Besitzer von cache/, uploads/ und Sicherungsverzeichnis; Befunde als Hinweise. Seit 4.3.3
+ * blockiert ein für alle beschreibbares Sperrverzeichnis (`lock_dir_insecure`, Audit 4.3 OPS-01); überfällige
+ * Sperren meldet zusätzlich der Alarm `ops.lock_overdue:<name>` (Audit 4.3 OPS-07).
  */
 final class CheckCommand extends AbstractCommand
 {

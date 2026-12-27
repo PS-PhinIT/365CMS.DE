@@ -60,12 +60,18 @@ final class OpsChild
     {
     }
 
-    /** Startet `child.php` und liest die erste Ausgabezeile (wartet höchstens 10 s). */
-    public static function start(string $mode, string $name, string $lockPath = ''): self
+    /**
+     * Startet `child.php` und liest die erste Ausgabezeile (wartet höchstens 10 s). `$flags`: Schalter für child.php
+     * (kommagetrennt, etwa `allow-world-writable`); dann steht `$lockPath` (leer = Standard) immer an vierter Stelle.
+     */
+    public static function start(string $mode, string $name, string $lockPath = '', string $flags = ''): self
     {
         $command = [PHP_BINARY, __DIR__ . '/child.php', ABSPATH, $mode, $name];
-        if ($lockPath !== '') {
+        if ($lockPath !== '' || $flags !== '') {
             $command[] = $lockPath;
+        }
+        if ($flags !== '') {
+            $command[] = $flags;
         }
         $process = proc_open($command, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
         if (!is_resource($process)) {
@@ -91,9 +97,9 @@ final class OpsChild
     }
 
     /** Führt einen Kurzbefehl aus (`probe-legacy`, `acquire`, `cron`) und liefert die Ausgabe. */
-    public static function once(string $mode, string $name, string $lockPath = ''): string
+    public static function once(string $mode, string $name, string $lockPath = '', string $flags = ''): string
     {
-        $child = self::start($mode, $name, $lockPath);
+        $child = self::start($mode, $name, $lockPath, $flags);
         $child->stop();
 
         return $child->firstLine;
@@ -287,21 +293,85 @@ T::run('Audit 4.3 OPS-01: Symlink, harter Link und Nicht-Datei als Sperrdatei we
     T::same('GEHEIM', file_get_contents($victim), '4.2-Symlink: Ziel unverändert');
     unlink($legacy);
 
-    $ww = rtrim(ABSPATH, '/') . '/ww-locks';
-    mkdir($ww);
-    chmod($ww, 0777);
-    T::same('acquired:' . $ww . '/backup.lock', OpsChild::once('acquire', 'backup', $ww), 'für alle beschreibbares Verzeichnis: in 4.3.2 nicht abgelehnt');
-    T::same('für alle beschreibbar (0777)', JobLock::directoryProblem($ww), 'directoryProblem() meldet o+w');
-    chmod($ww, 01777);
-    T::same('für alle beschreibbar (1777)', JobLock::directoryProblem($ww), 'auch mit Sticky-Bit');
-    chmod($ww, 0775);
-    T::same(null, JobLock::directoryProblem($ww), '0775: unauffällig');
-    T::same(null, JobLock::directoryProblem($ww . '/fehlt'), 'fehlendes Verzeichnis: kein Befund');
-
     $lock = JobLock::acquire('backup');
     T::check($lock instanceof JobLock, 'danach normale Sperre im Standardverzeichnis');
     $lock?->release();
     @unlink($victim);
+});
+
+T::run('Audit 4.3 OPS-01 (4.3.3): für alle beschreibbares Sperrverzeichnis wird gesichert oder abgelehnt', static function (): void {
+    $ww = rtrim(ABSPATH, '/') . '/ww-locks';
+    mkdir($ww);
+    $perm = static function () use ($ww): string {
+        clearstatcache();
+
+        return sprintf('%04o', fileperms($ww) & 07777);
+    };
+    T::same(null, JobLock::directoryProblem($ww), '0775: unauffällig');
+    T::same(null, JobLock::directoryProblem($ww . '/fehlt'), 'fehlendes Verzeichnis: kein Befund');
+    chmod($ww, 0777);
+    T::same('für alle beschreibbar (0777)', JobLock::directoryProblem($ww), 'directoryProblem() meldet o+w');
+    T::same('acquired:' . $ww . '/backup.lock', OpsChild::once('acquire', 'backup', $ww), 'eigenes Verzeichnis 0777: Sperre genommen');
+    T::same('0775', $perm(), 'eigenes Verzeichnis: o+w entzogen (0777 → 0775)');
+    chmod($ww, 02777);
+    T::same('acquired:' . $ww . '/backup.lock', OpsChild::once('acquire', 'backup', $ww), 'eigenes Verzeichnis 2777: Sperre genommen');
+    T::same('2775', $perm(), 'setgid bleibt (2777 → 2775)');
+
+    chmod($ww, 01777);
+    T::same('für alle beschreibbar (1777)', JobLock::directoryProblem($ww), 'auch mit Sticky-Bit');
+    T::same('unavailable:' . $ww . ':lock_dir_insecure', OpsChild::once('acquire', 'schema', $ww), 'Sticky-Bit: abgelehnt mit Grund lock_dir_insecure');
+    T::same('1777', $perm(), 'Sticky-Bit: Rechte nie geändert');
+    T::check(!file_exists($ww . '/schema.lock'), 'Sticky-Bit: keine Sperrdatei angelegt');
+
+    // Im Elternprozess mit dem Standardverzeichnis.
+    $default = JobLock::directory();
+    @mkdir($default, 0775, true);
+    chmod($default, 01777);
+    $e = null;
+    try {
+        JobLock::acquire('schema')?->release();
+    } catch (JobLockException $caught) {
+        $e = $caught;
+    } finally {
+        chmod($default, 0775);
+    }
+    T::same([JobLockException::REASON_DIR_INSECURE, $default], [$e?->reason(), $e?->path()], 'acquire(): JobLockException mit Grund lock_dir_insecure und Verzeichnis');
+    T::check(str_contains((string) $e?->advice(), 'chmod o-w') && str_contains((string) $e?->advice(), 'CMS_LOCK_ALLOW_WORLD_WRITABLE'), 'advice(): nennt chmod o-w und die Ausnahme', (string) $e?->advice());
+    T::check(!str_contains((string) $e?->advice(), '777'), 'advice(): schlägt nie 777 vor');
+    T::same([JobLockException::CODE, true], [(new JobLockException('t', '/x'))->reason(), str_contains((new JobLockException('t', '/x'))->advice(), 'Schreibrechte')], 'Standardgrund lock_unavailable, Hinweis „Schreibrechte“');
+
+    if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+        chmod($ww, 0777);
+        chown($ww, 65534);
+        try {
+            T::same('unavailable:' . $ww . ':lock_dir_insecure', OpsChild::once('acquire', 'schema', $ww), 'fremder Besitzer: abgelehnt');
+            T::same('0777', $perm(), 'fremder Besitzer: Rechte nicht geändert');
+        } finally {
+            chown($ww, 0);
+        }
+    } else {
+        T::info('nicht root: fremder Besitzer übersprungen');
+    }
+
+    chmod($ww, 0777);
+    T::same('acquired:' . $ww . '/search-index.lock', OpsChild::once('acquire', 'search-index', $ww, 'allow-world-writable'), 'Ausnahme CMS_LOCK_ALLOW_WORLD_WRITABLE: Sperre genommen');
+    T::same('0777', $perm(), 'Ausnahme: nichts geändert');
+    chmod($ww, 01777);
+    T::same('acquired:' . $ww . '/search-index.lock', OpsChild::once('acquire', 'search-index', $ww, 'allow-world-writable'), 'Ausnahme auch mit Sticky-Bit');
+
+    // Cron-Lauf (Hauptweg für Betreiber): lock_unavailable mit Ursache in der Meldung, ohne 777-Empfehlung.
+    $cron = json_decode(OpsChild::once('cron', 'hourly', $ww), true);
+    T::same([false, 'lock_unavailable'], [$cron['success'] ?? null, $cron['error_code'] ?? null], 'Cron mit Sticky-Verzeichnis: lock_unavailable (Exit 1)');
+    T::check(str_contains((string) ($cron['error'] ?? ''), 'für alle beschreibbar') && str_contains((string) ($cron['error'] ?? ''), 'chmod o-w'), 'Cron-Meldung nennt die Ursache', (string) ($cron['error'] ?? ''));
+    chmod($ww, 0775);
+
+    $root = dirname(__DIR__, 2) . '/CMS/';
+    T::check(str_contains((string) file_get_contents($root . 'core/Cli/Commands/QueueRunCommand.php'), 'catch (JobLockException $e)'), 'queue:run fängt JobLockException');
+    T::check(str_contains((string) file_get_contents($root . 'core/Cli/Commands/CommunityRecountCommand.php'), 'catch (JobLockException $e)'), 'community:recount fängt JobLockException');
+    T::check(str_contains((string) file_get_contents($root . 'plugins/cms-importer/includes/class-importer.php'), 'catch (\\CMS\\Ops\\JobLockException $e)'), 'cms-importer step() fängt JobLockException');
+    foreach (['core/Services/BackupService.php', 'core/DatabaseUpdateRunner.php', 'core/Services/UpdateService.php', 'admin/modules/system/MailSettingsModule.php', 'core/Cli/Commands/BackupCreateCommand.php', 'core/Cli/Commands/RetentionRunCommand.php', 'admin/modules/legal/DataRetentionModule.php'] as $file) {
+        T::check(str_contains((string) file_get_contents($root . $file), '->advice()'), 'Meldung mit Ursache (advice): ' . $file);
+    }
 });
 
 T::run('Anderer Prozess hält die Sperre; Freigabe bei Prozessende (SIGKILL)', static function (): void {
@@ -467,6 +537,198 @@ T::run('W1.2: Backup, Wiederherstellung und Offsite-Wiederholung unter der Sperr
     T::check(str_contains($source, '$rollbackBackup = $this->buildFullBackup($backupName);'), 'Rückfallsicherung der Wiederherstellung ohne zweite Sperre (sonst blockiert sie sich selbst)');
 });
 
+T::run('Audit 4.3 F7-1: Wiederherstellung nimmt zusätzlich die Sperre schema', static function (): void {
+    $backup = opsBare(\CMS\Services\BackupService::class);
+    $restore = static function () use ($backup): ?Throwable {
+        try {
+            $backup->restoreBackup('full_backup_2026-01-01_00-00-00');
+        } catch (Throwable $e) {
+            return $e;
+        }
+
+        return null;
+    };
+    $child = OpsChild::start('hold', 'schema');
+    try {
+        T::same('ready', $child->firstLine, 'Kindprozess hält schema (Datenbank-Update läuft)');
+        $e = $restore();
+        T::same([\CMS\Services\BackupService::RESTORE_LOCK_ACTIVE, true], [$e?->getCode(), str_contains((string) $e?->getMessage(), 'Ein Datenbank-Update läuft bereits')], 'restoreBackup(): schema belegt → Code 75 vor jeder Änderung', (string) $e?->getMessage());
+        T::same(null, JobLock::holder('backup'), 'Sperre backup wieder frei');
+        T::same($child->pid(), JobLock::holder('schema')['pid'] ?? null, 'schema hält weiter der Kindprozess');
+    } finally {
+        $child->stop();
+    }
+    $e = $restore();
+    T::check(str_contains((string) $e?->getMessage(), 'nicht gefunden'), 'schema frei: Wiederherstellung läuft bis zur Prüfung der Sicherung', (string) $e?->getMessage());
+    T::check(!JobLock::isHeld('schema') && !JobLock::isHeld('backup'), 'beide Sperren nach dem Lauf frei (finally)');
+
+    $child = OpsChild::start('hold', 'backup');
+    try {
+        $e = $restore();
+        T::check(str_contains((string) $e?->getMessage(), 'Ein Backup oder eine Wiederherstellung läuft bereits'), 'backup belegt: Meldung zur Sicherung', (string) $e?->getMessage());
+        T::same(false, JobLock::isHeld('schema'), 'backup belegt: schema wird nicht genommen (Reihenfolge backup → schema)');
+    } finally {
+        $child->stop();
+    }
+
+    $runner = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/DatabaseUpdateRunner.php');
+    T::check(str_contains($runner, "'Eine Wiederherstellung' : 'Ein Datenbank-Update'"), 'DatabaseUpdateRunner nennt eine laufende Wiederherstellung');
+    $command = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Cli/Commands/BackupRestoreCommand.php');
+    T::check(str_contains($command, "'schema' => 'Ein Datenbank-Update'"), 'backup:restore prüft schema vor dem Wartungsmodus');
+});
+
+T::run('Audit 4.3 F7-2: automatische Migration und Diagnose-Reparatur nur unter der Sperre schema', static function (): void {
+    if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
+        T::info('pdo_sqlite fehlt: Prüfung übersprungen');
+
+        return;
+    }
+    // SQLite-Ersatz wie TESTS/security/migration-failures.php: settings echt, alle anderen Anweisungen nur aufgezeichnet.
+    $pdo = new class ('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]) extends PDO {
+        /** @var list<string> */
+        public array $executed = [];
+
+        private static function sqlite(string $sql): string
+        {
+            return (string) preg_replace('/ON DUPLICATE KEY UPDATE .*$/s', 'ON CONFLICT(option_name) DO UPDATE SET option_value = excluded.option_value', $sql);
+        }
+
+        public function exec(string $statement): int|false
+        {
+            if (str_contains($statement, 'cms_settings') && preg_match('/^\s*(INSERT|UPDATE|DELETE|SELECT|CREATE TABLE cms_settings \()/i', $statement) === 1) {
+                return parent::exec(self::sqlite($statement));
+            }
+            $this->executed[] = $statement;
+
+            return 0;
+        }
+
+        public function prepare(string $query, array $options = []): PDOStatement|false
+        {
+            return parent::prepare(self::sqlite($query), $options);
+        }
+    };
+    $pdo->exec('CREATE TABLE cms_settings (option_name TEXT PRIMARY KEY, option_value TEXT, autoload INTEGER)');
+    $pdo->exec("INSERT INTO cms_settings (option_name, option_value, autoload) VALUES ('db_schema_version', 'v28', 0)");
+    $db = new class ($pdo) extends \CMS\Database {
+        public function __construct(private PDO $sqlite)
+        {
+        }
+
+        public function getPdo(): PDO
+        {
+            return $this->sqlite;
+        }
+
+        public function getPrefix(): string
+        {
+            return 'cms_';
+        }
+
+        public function tableExists(string $table): bool
+        {
+            return $table === 'cms_settings';
+        }
+
+        public function get_col(string $query, array $params = []): array
+        {
+            return ['cms_settings'];
+        }
+
+        public function get_results(string $query, array $params = []): array
+        {
+            return [];
+        }
+
+        public function get_var(string $query, array $params = []): mixed
+        {
+            $stmt = $this->sqlite->prepare($query);
+            $stmt->execute(array_values($params));
+
+            return $stmt->fetchColumn();
+        }
+    };
+    $marker = static fn (): string => (string) $pdo->query("SELECT option_value FROM cms_settings WHERE option_name = 'db_schema_version'")->fetchColumn();
+    $setMarker = static fn (string $v) => $pdo->exec("UPDATE cms_settings SET option_value = '{$v}' WHERE option_name = 'db_schema_version'");
+    $schema = new \CMS\SchemaManager($db);
+    $flags = [$schema->getFlagFile(), $schema->getRuntimeFlagFile()];
+    $lockFile = JobLock::path('schema');
+    $previousLog = ini_set('error_log', '/dev/null');
+    try {
+        // (1) Nichts ausstehend: kein Zugriff auf die Sperrdatei, keine DDL.
+        JobLock::acquire('schema')?->release();
+        touch($lockFile, time() - 1000);
+        clearstatcache();
+        $mtime = filemtime($lockFile);
+        (new \CMS\MigrationManager($db))->run();
+        foreach ($flags as $flag) {
+            @mkdir(dirname($flag), 0775, true);
+            file_put_contents($flag, 'x');
+        }
+        $schema->createTables();
+        clearstatcache();
+        T::same([[], $mtime], [$pdo->executed, filemtime($lockFile)], 'aktuell: run() und createTables() ohne Sperre und ohne DDL');
+        foreach ($flags as $flag) {
+            @unlink($flag);
+        }
+
+        // (2) Ein anderer Prozess hält schema (Datenbank-Update, Wiederherstellung): nichts migrieren.
+        $setMarker('v27');
+        $child = OpsChild::start('hold', 'schema');
+        try {
+            T::same('ready', $child->firstLine, 'Kindprozess hält schema');
+            (new \CMS\MigrationManager($db))->run();
+            T::same([[], 'v27'], [$pdo->executed, $marker()], 'Start-Migration bei belegter Sperre: übersprungen, Marke bleibt v27');
+            try {
+                $schema->createTables();
+            } catch (Throwable) {
+            }
+            T::same([[], false], [$pdo->executed, is_file($flags[0])], 'createTables() bei belegter Sperre: keine DDL, keine Flag-Datei');
+            $forced = new \CMS\MigrationManager($db);
+            $forced->run(true);
+            T::check(str_contains(implode(' ', $forced->failures()), 'läuft bereits'), 'erzwungener Lauf meldet „läuft bereits“', T::export($forced->failures()));
+            T::check(str_contains(implode(' ', (new \CMS\MigrationManager($db))->repairTables()), 'läuft bereits'), 'repairTables() meldet „läuft bereits“');
+            T::same([], $pdo->executed, 'keine Anweisung ausgeführt');
+            T::same('skipped', OpsChild::once('migrate', 'auto'), 'dritter Prozess (Start-Migration): übersprungen');
+            T::same('ran', OpsChild::once('migrate', 'auto', '', 'no-bootstrap-lock'), 'CMS_SCHEMA_BOOTSTRAP_LOCK = false: Start-Migration ohne Sperre (wie 4.3.2)');
+            T::same('skipped', OpsChild::once('migrate', 'repair', '', 'no-bootstrap-lock'), 'CMS_SCHEMA_BOOTSTRAP_LOCK gilt nicht für Reparatur und Diagnose');
+        } finally {
+            $child->stop();
+        }
+
+        // (3) Sperre frei: migriert.
+        (new \CMS\MigrationManager($db))->run();
+        T::check(count($pdo->executed) > 100 && $marker() === \CMS\MigrationManager::SCHEMA_VERSION, 'Sperre frei: migriert (Marke v28)', (string) count($pdo->executed));
+        T::same(null, JobLock::holder('schema'), 'Sperre danach frei');
+
+        // (4) Wer schema schon hält (Datenbank-Update), migriert ohne sich auszusperren.
+        $setMarker('v27');
+        $lock = JobLock::acquire('schema');
+        T::check(JobLock::isHeldHere('schema'), 'isHeldHere(): gehaltene Sperre');
+        (new \CMS\MigrationManager($db))->run();
+        T::same(\CMS\MigrationManager::SCHEMA_VERSION, $marker(), 'gehaltene Sperre: run() migriert');
+        $lock?->release();
+        T::same(false, JobLock::isHeldHere('schema'), 'isHeldHere() nach release()');
+        $again = JobLock::acquire('schema');
+        unset($again);
+        T::same(false, JobLock::isHeldHere('schema'), 'isHeldHere() nach dem Destruktor');
+    } finally {
+        ini_set('error_log', (string) $previousLog);
+        foreach ($flags as $flag) {
+            @unlink($flag);
+        }
+    }
+
+    // (5) Diagnose-Aktionen: Sperre vor jeder Änderung, Freigabe in finally.
+    $module = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/admin/modules/system/SystemInfoModule.php');
+    $create = substr($module, (int) strpos($module, 'public function createMissingTables()'), 2500);
+    $repair = substr($module, (int) strpos($module, 'public function repairTables()'), 3500);
+    T::check(strpos($create, "acquireSchemaLock('admin:create-tables')") < strpos($create, '$schema->clearFlag();') && str_contains($create, "} finally {\n            \$lock->release();"), 'Diagnose „Fehlende Tabellen erstellen“: Sperre vor clearFlag(), Freigabe in finally');
+    T::check(strpos($repair, "acquireSchemaLock('admin:repair-tables')") < strpos($repair, 'CHECK TABLE') && str_contains($repair, "} finally {\n            \$lock->release();"), 'Diagnose „Tabellen reparieren“: Sperre vor CHECK TABLE, Freigabe in finally');
+    T::check(str_contains($module, 'JobLock::busyMessage(MigrationManager::LOCK_NAME'), 'Diagnose meldet die belegte Sperre');
+    T::check(str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/MigrationManager.php'), 'CMS_SCHEMA_BOOTSTRAP_LOCK'), 'Ausnahme CMS_SCHEMA_BOOTSTRAP_LOCK');
+});
+
 T::run('W1.2: Datenaufbewahrung unter der Sperre retention', static function (): void {
     $child = OpsChild::start('hold', 'retention');
     try {
@@ -601,6 +863,93 @@ T::run('Audit 4.3 OPS-13: Aufbewahrung entfernt alte, freie Sperrdateien', stati
     }
 });
 
+T::run('Audit 4.3 OPS-13 (4.3.3): Aufbewahrung löscht nur Sperrdateien von 365CMS', static function (): void {
+    $dir = JobLock::directory();
+    $old = time() - 40 * 86400;
+    // Vorher: alte freie Reste früherer Tests entfernen, damit die Summen unten genau stimmen.
+    JobLock::pruneFree(86400);
+    foreach (glob($dir . '/*.lock') ?: [] as $file) {
+        if (filemtime($file) < time() - 86400 && JobLock::holder(basename($file, '.lock')) === null) {
+            @unlink($file);
+        }
+    }
+    $files = ['other-app', 'foreign-job', 'json-other', 'big', 'schema', 'cms-importer-77', 'ops-test-plugin-5', 'ops-test-unreg', 'ops-test-crash'];
+    try {
+        file_put_contents($dir . '/other-app.lock', "4711\n");
+        file_put_contents($dir . '/foreign-job.lock', '');
+        file_put_contents($dir . '/json-other.lock', (string) json_encode(['name' => 'anders', 'source' => '', 'pid' => 1, 'host' => 'h', 'started_at' => 1, 'ttl_seconds' => 1]));
+        file_put_contents($dir . '/big.lock', str_repeat('x', 2000));
+        JobLock::acquire('schema')?->release();
+        JobLock::acquire('cms-importer-77')?->release();
+        JobLock::registerName('ops-test-plugin-', true);
+        JobLock::acquire('ops-test-plugin-5')?->release();
+        JobLock::acquire('ops-test-unreg')?->release();
+        // Abgebrochene Sperre: JSON-Inhalt bleibt liegen (Prozess beendet ohne release()).
+        $crash = OpsChild::start('hold', 'ops-test-crash');
+        T::same('ready', $crash->firstLine, 'Kindprozess hält ops-test-crash');
+        $crash->kill();
+        T::check(str_contains((string) file_get_contents(JobLock::path('ops-test-crash')), '"name":"ops-test-crash"'), 'abgebrochene Sperre: JSON-Inhalt liegt noch');
+        foreach ($files as $name) {
+            touch($dir . '/' . $name . '.lock', $old);
+        }
+
+        $dry = JobLock::pruneFreeReport(30 * 86400, true);
+        $foreign = ['big.lock', 'foreign-job.lock', 'json-other.lock', 'ops-test-unreg.lock', 'other-app.lock'];
+        $sorted = $dry['foreign'];
+        sort($sorted);
+        T::same($foreign, $sorted, 'Trockenlauf: fremde Dateien benannt');
+        T::same(['removed' => 4, 'skipped_foreign' => 5], ['removed' => $dry['removed'], 'skipped_foreign' => $dry['skipped_foreign']], 'Trockenlauf: 4 eigene fällig, 5 fremde übersprungen');
+        T::same(4, JobLock::pruneFree(30 * 86400), 'vier eigene Sperrdateien entfernt');
+        foreach (['schema', 'cms-importer-77', 'ops-test-plugin-5', 'ops-test-crash'] as $name) {
+            T::check(!is_file($dir . '/' . $name . '.lock'), 'entfernt: ' . $name . '.lock');
+        }
+        foreach (['other-app', 'foreign-job', 'json-other', 'big', 'ops-test-unreg'] as $name) {
+            T::check(is_file($dir . '/' . $name . '.lock'), 'fremde Datei bleibt: ' . $name . '.lock');
+        }
+        T::same('4711', trim((string) file_get_contents($dir . '/other-app.lock')), 'Inhalt der fremden Datei unverändert');
+        T::check(in_array('other-app.lock', JobLock::pruneFreeReport(30 * 86400)['foreign'], true), 'echter Lauf meldet die fremde Datei');
+
+        $thrown = false;
+        try {
+            JobLock::registerName('Bad_', true);
+        } catch (InvalidArgumentException) {
+            $thrown = true;
+        }
+        T::check($thrown, 'registerName(): ungültiges Präfix abgelehnt');
+        $thrown = false;
+        try {
+            JobLock::registerName('ohne-strich', true);
+        } catch (InvalidArgumentException) {
+            $thrown = true;
+        }
+        T::check($thrown, 'registerName(): Präfix muss auf „-“ enden');
+
+        // Regel lock_files der Datenaufbewahrung: fremde Datei wird weder gezählt noch gelöscht.
+        $retention = opsBare(CMS\Services\DataRetentionService::class);
+        JobLock::acquire('cms-importer-78')?->release();
+        touch(JobLock::path('cms-importer-78'), $old);
+        touch($dir . '/other-app.lock', $old);
+        T::same(1, (new ReflectionMethod($retention, 'countBuiltInDue'))->invoke($retention, 'lock_files', 30), 'Trockenlauf der Regel zählt nur die eigene Datei');
+        T::same(1, (new ReflectionMethod($retention, 'runBuiltInRule'))->invoke($retention, 'lock_files', 30), 'Regel entfernt nur die eigene Datei');
+        T::check(is_file($dir . '/other-app.lock') && !is_file(JobLock::path('cms-importer-78')), 'fremde Datei bleibt, eigene entfernt');
+
+        // Drift: jeder feste Sperrname im Core ist bekannt.
+        $known = (new ReflectionClassConstant(JobLock::class, 'KNOWN_NAMES'))->getValue();
+        $names = ['cron', 'mail-queue', CMS\Services\Community\Service\CounterRecount::LOCK];
+        $core = dirname(__DIR__, 2) . '/CMS/core';
+        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($core, FilesystemIterator::SKIP_DOTS)) as $file) {
+            if ($file->getExtension() === 'php' && preg_match_all("/JobLock::acquire\\('([a-z0-9-]+)'/", (string) file_get_contents($file->getPathname()), $m) > 0) {
+                array_push($names, ...$m[1]);
+            }
+        }
+        T::same([], array_values(array_diff(array_unique($names), $known)), 'alle Core-Sperrnamen stehen in KNOWN_NAMES', T::export(array_unique($names)));
+    } finally {
+        foreach ([...$files, 'cms-importer-78'] as $name) {
+            @unlink($dir . '/' . $name . '.lock');
+        }
+    }
+});
+
 T::run('W1.3: Preflight – freier Speicher 0,9 / 1,5 / 3 GB', static function (): void {
     $gb = 1073741824;
     $row = static fn (int|false $free): array => Preflight::diskRow(Preflight::diskRequirement(ABSPATH, $free));
@@ -703,7 +1052,15 @@ T::run('Audit 4.3 OPS-07: check prüft Sperrverzeichnis, laufende Sperren, Datei
         T::check(str_contains($narrow['instruction'], '0660') && !str_contains($narrow['instruction'], '0664'), 'Anleitung nennt 0660');
         chmod($d, 0777);
         $open = Preflight::lockDirectoryRow($d);
-        T::check($row($open) === ['warning', 'lock_permissions'] && str_contains($open['current'], 'für alle beschreibbar (0777)'), 'für alle beschreibbar: Hinweis (OPS-01)', T::export($open));
+        T::check($row($open) === ['blocked', 'lock_dir_insecure'] && str_contains($open['current'], 'für alle beschreibbar (0777)'), 'Audit 4.3 OPS-01 (4.3.3): für alle beschreibbar blockiert', T::export($open));
+        T::check(str_contains($open['instruction'], 'CMS_LOCK_ALLOW_WORLD_WRITABLE') && str_contains($open['instruction'], 'o-w') && !str_contains($open['instruction'], 'chmod 777'), 'Anleitung: o-w und Ausnahme', $open['instruction']);
+        T::check(str_contains($open['required'], 'nie für alle beschreibbar'), 'Vorgabe nennt „nie für alle beschreibbar“');
+        clearstatcache();
+        T::same('0777', sprintf('%04o', fileperms($d) & 07777), 'check ändert nichts');
+        $allowed = Preflight::lockDirectoryRow($d, true);
+        T::check($row($allowed) === ['warning', 'lock_permissions'] && str_contains($allowed['current'], 'erlaubt über CMS_LOCK_ALLOW_WORLD_WRITABLE'), 'mit Ausnahme: Hinweis lock_permissions', T::export($allowed));
+        chmod($d, 01777);
+        T::same(['blocked', 'lock_dir_insecure'], $row(Preflight::lockDirectoryRow($d)), 'Sticky-Bit: ebenfalls blockiert');
         chmod($d, 0775);
         chmod($d . '/backup.lock', 0600);
         $file = Preflight::lockDirectoryRow($d);
@@ -737,7 +1094,24 @@ T::run('Audit 4.3 OPS-07: check prüft Sperrverzeichnis, laufende Sperren, Datei
     fclose($handle);
     $running = Preflight::lockRunningRow();
     T::check($row($running) === ['warning', 'lock_overdue'] && str_contains($running['current'], 'search-index seit ') && str_contains($running['current'], '(PID 4711, Host web1)'), 'überfällige Sperre: Hinweis lock_overdue', T::export($running));
+    // Audit 4.3 OPS-07 (4.3.3): heldLocks() für den Alarm ops.lock_overdue:<name>.
+    $held = JobLock::heldLocks();
+    T::same([['search-index', true, 4711]], array_map(static fn (array $h): array => [$h['name'], $h['overdue'], $h['pid']], (array) $held), 'heldLocks(): die gehaltene, überfällige Sperre');
     $lock?->release();
+    T::same([], JobLock::heldLocks(), 'heldLocks(): nach release() keine');
+    T::same('[]', OpsChild::once('held-locks', '-', rtrim(ABSPATH, '/') . '/held-fehlt'), 'heldLocks(): fehlendes Sperrverzeichnis → [] (Kindprozess mit CMS_LOCK_PATH)');
+    T::check(!is_dir(rtrim(ABSPATH, '/') . '/held-fehlt'), 'heldLocks() legt kein Verzeichnis an');
+    if (function_exists('posix_geteuid') && posix_geteuid() !== 0) {
+        $dir = JobLock::directory();
+        chmod($dir, 0);
+        try {
+            T::same(null, JobLock::heldLocks(), 'heldLocks(): Verzeichnis nicht lesbar → null (nichts entwarnen)');
+        } finally {
+            chmod($dir, 0775);
+        }
+    } else {
+        T::info('root: nicht lesbares Sperrverzeichnis übersprungen');
+    }
     $free = Preflight::lockRunningRow();
     T::same([['ok', ''], 'keine'], [$row($free), $free['current']], 'nach release(): keine laufende Sperre');
     $backup = JobLock::acquire('backup', 3600);

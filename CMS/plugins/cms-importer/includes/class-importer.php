@@ -314,7 +314,13 @@ class CMS_Importer_Service
         // Zwei Schritte desselben Imports (Doppelklick, zweiter Tab) dürfen nicht gleichzeitig laufen.
         $lock = null;
         if (class_exists('CMS\\Ops\\JobLock')) {
-            $lock = \CMS\Ops\JobLock::acquire('cms-importer-' . $log_id, 600, 'cms-importer');
+            try {
+                $lock = \CMS\Ops\JobLock::acquire('cms-importer-' . $log_id, 600, 'cms-importer');
+            } catch (\CMS\Ops\JobLockException $e) {
+                // Audit 4.3 OPS-01 (365CMS 4.3.3): Sperrdatei nicht anlegbar (etwa für alle beschreibbares Sperrverzeichnis)
+                // ergibt eine Fehlermeldung statt eines unbehandelten Fehlers im AJAX-Schritt.
+                return ['error' => trim('Sperrdatei für den Import nicht anlegbar. ' . (method_exists($e, 'advice') ? $e->advice() : '')), 'log_id' => $log_id];
+            }
             if ($lock === null) {
                 return ['error' => 'Ein Schritt dieses Imports läuft bereits.', 'busy' => true, 'log_id' => $log_id];
             }

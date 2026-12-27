@@ -21,6 +21,7 @@ if (!defined('ABSPATH')) {
  * | `security_alert_cooldown_minutes` | 180 | 15 bis 10 080; Cooldown der Schlüssel `security.*` (wie 4.2) |
  * | `alerts.backup_max_age_hours` | 26 | 1 bis 720; Schwelle `backup.stale` (W3.4) |
  * | `alerts.mail_queue_max_age_minutes` | 30 | 5 bis 1440; Schwelle `mail.queue_stale` (W3.4) |
+ * | `alerts.lock_overdue_percent` | 200 | 100 bis 1000, 0 = aus; Schwelle `ops.lock_overdue:<name>` in Prozent der vorgesehenen Laufzeit einer Sperre (Audit 4.3 OPS-07, 4.3.3) |
  * | `capabilities_v28` | – | Zeitpunkt des Schritts von Schema v28 (UTC); 24 h danach endet die Schonfrist der Prüfer |
  *
  * Fehlt die Tabelle oder ist ein Wert ungültig, gilt der Standard.
@@ -35,6 +36,7 @@ final class AlertSettings
     public const SECURITY_COOLDOWN_DEFAULT = 180;
     public const BACKUP_MAX_AGE_HOURS_DEFAULT = 26;
     public const MAIL_QUEUE_MAX_AGE_MINUTES_DEFAULT = 30;
+    public const LOCK_OVERDUE_PERCENT_DEFAULT = 200;
     /** Schonfrist nach dem Upgrade auf v28: Prüfer melden nur als Admin-Hinweis (Fehlalarme nach dem Update). */
     public const QUIET_SECONDS_AFTER_UPGRADE = 86400;
 
@@ -120,6 +122,24 @@ final class AlertSettings
         return self::clampInt($this->raw('alerts.mail_queue_max_age_minutes'), self::MAIL_QUEUE_MAX_AGE_MINUTES_DEFAULT, 5, 1440);
     }
 
+    /** Audit 4.3 OPS-07: Schwelle für `ops.lock_overdue:<name>` in Prozent der Laufzeit einer Sperre; 0 = Prüfung aus. */
+    public function lockOverduePercent(): int
+    {
+        return self::normalizeLockOverduePercent($this->raw('alerts.lock_overdue_percent'));
+    }
+
+    /** Leer oder ungültig → 200, 0 bleibt 0 (aus), sonst 100 bis 1000. */
+    private static function normalizeLockOverduePercent(string $value): int
+    {
+        $value = trim($value);
+        if ($value === '' || preg_match('/^\d{1,7}$/', $value) !== 1) {
+            return self::LOCK_OVERDUE_PERCENT_DEFAULT;
+        }
+        $percent = (int) $value;
+
+        return $percent === 0 ? 0 : max(100, min(1000, $percent));
+    }
+
     /** Ende der Schonfrist (Unix-Zeit): Schritt `capabilities_v28` plus 24 h; null ohne gültigen Zeitpunkt. */
     public function quietUntil(): ?int
     {
@@ -150,6 +170,7 @@ final class AlertSettings
             'alerts.send_resolved' => $this->sendResolved() ? '1' : '0',
             'alerts.backup_max_age_hours' => (string) $this->backupMaxAgeHours(),
             'alerts.mail_queue_max_age_minutes' => (string) $this->mailQueueMaxAgeMinutes(),
+            'alerts.lock_overdue_percent' => (string) $this->lockOverduePercent(),
         ];
     }
 
@@ -174,6 +195,9 @@ final class AlertSettings
             $values[$option] = (string) self::clampInt(is_scalar($value) ? (string) $value : '', (int) $defaults[$option], $min, $max);
         }
         $values['alerts.send_resolved'] = !empty($field('alerts.send_resolved')) ? '1' : '0';
+        // Audit 4.3 OPS-07: nicht über FORM_LIMITS, weil 0 (aus) unter dem Minimum 100 liegt.
+        $percent = $field('alerts.lock_overdue_percent');
+        $values['alerts.lock_overdue_percent'] = (string) self::normalizeLockOverduePercent(is_scalar($percent) ? (string) $percent : '');
         ksort($values);
 
         return $values;

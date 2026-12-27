@@ -72,6 +72,7 @@ final class CounterRecount
      * @return array{dry_run: bool, forum: int|null, checked: array{topics: int, posts: int, forums: int, members: int},
      *     changed: array{topics: int, posts: int, forums: int, members: int}, examples: list<string>}|null null = Sperre belegt
      * @throws \InvalidArgumentException unbekanntes Forum
+     * @throws \CMS\Ops\JobLockException Sperrdatei nicht anlegbar (seit 4.3.3 auch bei für alle beschreibbarem Sperrverzeichnis)
      */
     public function run(?int $forumId = null, bool $dryRun = false): ?array
     {

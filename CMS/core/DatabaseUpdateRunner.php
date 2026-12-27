@@ -144,21 +144,26 @@ final class DatabaseUpdateRunner
         try {
             $lock = JobLock::acquire('schema', 1800, 'schema:' . PHP_SAPI);
         } catch (JobLockException $e) {
-            error_log('DatabaseUpdateRunner::run lock unavailable: ' . $this->sanitizeDiagnosticText($e->path()));
+            error_log('DatabaseUpdateRunner::run lock unavailable: ' . $this->sanitizeDiagnosticText($e->path()) . ' (' . $e->reason() . ')');
 
             return [
                 'success' => false,
                 'error_code' => 'lock_unavailable',
-                'message' => 'Die Sperrdatei für das Datenbank-Update konnte nicht angelegt werden (Schreibrechte im Cache-Verzeichnis prüfen).',
+                // Audit 4.3 OPS-01 (4.3.3): Hinweis nennt die Ursache (auch „für alle beschreibbar“).
+                'message' => 'Die Sperrdatei für das Datenbank-Update konnte nicht angelegt werden. ' . $e->advice(),
                 'before' => $before,
                 'after' => $before,
             ];
         }
         if ($lock === null) {
+            // Audit 4.3 F7-1 (4.3.3): Die Wiederherstellung hält die Sperre `schema` für ihre ganze Dauer.
+            $holder = JobLock::holder('schema');
+            $what = str_starts_with((string) ($holder['source'] ?? ''), 'backup:restore') ? 'Eine Wiederherstellung' : 'Ein Datenbank-Update';
+
             return [
                 'success' => false,
                 'error_code' => 'lock_active',
-                'message' => JobLock::busyMessage('schema', 'Ein Datenbank-Update'),
+                'message' => JobLock::busyMessage('schema', $what),
                 'before' => $before,
                 'after' => $before,
             ];

@@ -7,6 +7,7 @@ use CMS\Cli\AbstractCommand;
 use CMS\Cli\Input;
 use CMS\Cli\Output;
 use CMS\Ops\JobLock;
+use CMS\Ops\JobLockException;
 use CMS\Ops\RunResult;
 use CMS\Services\MailQueueService;
 
@@ -35,7 +36,12 @@ final class QueueRunCommand extends AbstractCommand
     public function execute(Input $input, Output $output): RunResult
     {
         $limit = CronRunCommand::limit($input);
-        $lock = JobLock::acquire('mail-queue', 900, 'cli');
+        try {
+            $lock = JobLock::acquire('mail-queue', 900, 'cli');
+        } catch (JobLockException $e) {
+            // Audit 4.3 OPS-01 (4.3.3): nicht anlegbar (etwa für alle beschreibbares Sperrverzeichnis) ist Exit 1, keine Ausnahme.
+            return RunResult::failure(RunResult::ERROR, JobLockException::CODE, 'Die Sperrdatei für den Mail-Versand konnte nicht angelegt werden. ' . $e->advice());
+        }
         if ($lock === null) {
             return RunResult::failure(RunResult::BUSY, 'lock_active', JobLock::busyMessage('mail-queue', 'Der Mail-Versand'));
         }

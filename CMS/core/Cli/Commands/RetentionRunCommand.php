@@ -65,7 +65,7 @@ final class RetentionRunCommand extends AbstractCommand
         if ($rule !== null) {
             $result = $service->runRule($rule);
             if (!empty($result['lock_unavailable'])) {
-                return self::lockUnavailable();
+                return self::lockUnavailable((string) ($result['advice'] ?? 'Schreibrechte im Sperrverzeichnis prüfen.'));
             }
             if (!empty($result['busy'])) {
                 return self::busy();
@@ -79,8 +79,8 @@ final class RetentionRunCommand extends AbstractCommand
 
         try {
             $result = $service->runIfFree();
-        } catch (JobLockException) {
-            return self::lockUnavailable();
+        } catch (JobLockException $e) {
+            return self::lockUnavailable($e->advice());
         }
         if ($result === null) {
             return self::busy();
@@ -99,9 +99,12 @@ final class RetentionRunCommand extends AbstractCommand
         return RunResult::failure(RunResult::BUSY, 'lock_active', JobLock::busyMessage('retention', 'Die Datenaufbewahrung'));
     }
 
-    /** Audit 4.3 CLI-07: Sperrdatei nicht anlegbar ist ein Fehler (Exit 1), kein „läuft bereits“ (Exit 75); kein Pfad. */
-    private static function lockUnavailable(): RunResult
+    /**
+     * Audit 4.3 CLI-07: Sperrdatei nicht anlegbar ist ein Fehler (Exit 1), kein „läuft bereits“ (Exit 75); kein Pfad.
+     * OPS-01 (4.3.3): `$advice` aus der JobLockException nennt die Ursache (auch „für alle beschreibbar“).
+     */
+    private static function lockUnavailable(string $advice): RunResult
     {
-        return RunResult::failure(RunResult::ERROR, JobLockException::CODE, 'Die Sperrdatei für die Datenaufbewahrung konnte nicht angelegt werden (Schreibrechte im Sperrverzeichnis prüfen; Details im Log-Kanal retention).');
+        return RunResult::failure(RunResult::ERROR, JobLockException::CODE, 'Die Sperrdatei für die Datenaufbewahrung konnte nicht angelegt werden (Details im Log-Kanal retention). ' . $advice);
     }
 }

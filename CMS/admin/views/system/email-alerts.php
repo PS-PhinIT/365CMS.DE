@@ -168,6 +168,10 @@ $securityLastSent = is_array($securityAlerts['last_sent'] ?? null) ? $securityAl
 										<label for="fld-alerts_mail_queue_max_age_minutes" class="form-label">Mail wartet höchstens (Min.)</label>
 										<input id="fld-alerts_mail_queue_max_age_minutes" class="form-control" type="number" min="5" max="1440" name="alerts_mail_queue_max_age_minutes" value="<?php echo $alertEsc($alertSettings['alerts.mail_queue_max_age_minutes'] ?? ''); ?>">
 									</div>
+									<div class="col-md-4 mb-3">
+										<label for="fld-alerts_lock_overdue_percent" class="form-label">Sperre überfällig ab (% der vorgesehenen Laufzeit, 0 = aus)</label>
+										<input id="fld-alerts_lock_overdue_percent" class="form-control" type="number" min="0" max="1000" name="alerts_lock_overdue_percent" value="<?php echo $alertEsc($alertSettings['alerts.lock_overdue_percent'] ?? ''); ?>">
+									</div>
 								</div>
 								<label class="form-check form-switch mb-4">
 									<input class="form-check-input" type="checkbox" name="alerts_send_resolved" value="1"<?php echo ($alertSettings['alerts.send_resolved'] ?? '1') === '1' ? ' checked' : ''; ?>>

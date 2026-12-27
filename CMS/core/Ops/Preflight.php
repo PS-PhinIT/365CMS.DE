@@ -27,6 +27,8 @@ if (!defined('ABSPATH')) {
  *
  * 4.3.2 (Audit 4.3 OPS-07): Das Profil `general` (`cli.php check`) prüft zusätzlich das Sperrverzeichnis (`locks`,
  * `lock_running`), dessen Dateisystem (`lock_fs`) und meldet die Besitzer der Datenverzeichnisse (`owners`).
+ * 4.3.3: Ein für alle beschreibbares Sperrverzeichnis blockiert (`lock_dir_insecure`, OPS-01); überfällige Sperren
+ * meldet zusätzlich der Alarm `ops.lock_overdue:<name>` (OPS-07).
  */
 final class Preflight
 {
@@ -577,19 +579,24 @@ final class Preflight
 
     /**
      * Sperrverzeichnis (Audit 4.3 OPS-07): anlegbar bzw. beschreibbar (sonst `lock_dir_unusable`, blockiert), Verzeichnis
-     * mit Gruppenschreibrecht und nicht für alle beschreibbar, Sperrdateien gruppenbeschreibbar (0660), in der Gruppe des
-     * Verzeichnisses und beschreibbar (sonst Hinweis `lock_permissions`). Rechte und Gruppe nicht unter Windows.
+     * mit Gruppenschreibrecht, Sperrdateien gruppenbeschreibbar (0660), in der Gruppe des Verzeichnisses und beschreibbar
+     * (sonst Hinweis `lock_permissions`). Rechte und Gruppe nicht unter Windows. Audit 4.3 OPS-01 (4.3.3): Für alle
+     * beschreibbar (auch mit Sticky-Bit) blockiert mit `lock_dir_insecure`, weil acquire() es ablehnt; mit
+     * `CMS_LOCK_ALLOW_WORLD_WRITABLE` bleibt es ein Hinweis `lock_permissions`. `check` ändert nichts auf der Platte.
      *
+     * @param bool|null $allowWorldWritable Ausnahme (Test); null = {@see JobLock::worldWritableAllowed()}
      * @return array<string, string>
      */
-    public static function lockDirectoryRow(?string $directory = null): array
+    public static function lockDirectoryRow(?string $directory = null, ?bool $allowWorldWritable = null): array
     {
         $dir = rtrim($directory ?? JobLock::directory(), '/\\');
         $label = 'Sperrverzeichnis';
-        $required = 'beschreibbar, Verzeichnis 0775, Dateien 0660 (mindestens Gruppe rw)';
+        $required = 'beschreibbar, Verzeichnis 0775, Dateien 0660 (mindestens Gruppe rw), nie für alle beschreibbar';
+        $allow = $allowWorldWritable ?? JobLock::worldWritableAllowed();
         clearstatcache();
-        // Audit 4.3 OPS-13: Ein eigenes CMS_LOCK_PATH darf nur 365CMS nutzen, weil pruneFree() dort alte freie *.lock-Dateien löscht.
-        $unusable = 'Sperrverzeichnis anlegen bzw. beschreibbar machen (0775, Gruppe des Webservers) oder CMS_LOCK_PATH auf ein lokales Verzeichnis setzen, das nur 365CMS nutzt (nicht /run/lock, /var/lock oder /tmp; die Löschfrist lock_files entfernt dort alte freie *.lock-Dateien); ohne Sperrverzeichnis laufen Cron, Mail-Warteschlange, Sicherung und Datenbank-Update nicht.';
+        // Audit 4.3 OPS-13: Ein eigenes CMS_LOCK_PATH soll nur 365CMS nutzen (gleichnamige Sperren kollidieren; die Löschfrist
+        // lock_files räumt dort seit 4.3.3 nur erkennbare 365CMS-Sperrdateien auf).
+        $unusable = 'Sperrverzeichnis anlegen bzw. beschreibbar machen (0775, Gruppe des Webservers) oder CMS_LOCK_PATH auf ein lokales Verzeichnis setzen, das nur 365CMS nutzt (nicht /run/lock, /var/lock oder /tmp; gleichnamige Sperren anderer Software kollidieren, und die Löschfrist lock_files entfernt dort alte freie Sperrdateien von 365CMS); ohne Sperrverzeichnis laufen Cron, Mail-Warteschlange, Sicherung und Datenbank-Update nicht.';
         if (!is_dir($dir)) {
             $ancestor = self::nearestExisting($dir);
             if (!file_exists($dir) && $ancestor !== null && is_dir($ancestor) && is_writable($ancestor)) {
@@ -609,8 +616,14 @@ final class Preflight
             $findings[] = sprintf('Verzeichnis %04o', $dirPerms);
         }
         $open = JobLock::directoryProblem($dir);
+        if ($open !== null && !$allow) {
+            // Audit 4.3 OPS-01 (4.3.3): acquire() lehnt das Verzeichnis ab; check zeigt nur, ändert nichts.
+            return self::row('locks', $label, $open, $required, 'blocked',
+                'Schreibrecht für alle entziehen: chmod o-w <Verzeichnis> (0775, mit setgid 2775, Gruppe des Webservers). Sonst können andere lokale Benutzer Sperrdateien vorab anlegen oder austauschen und Cron, Mail-Warteschlange, Sicherung und Datenbank-Update blockieren; seit 4.3.3 verweigern diese Läufe deshalb die Sperre (lock_unavailable). Gehört das Verzeichnis dem ausführenden Prozess und hat es kein Sticky-Bit, entzieht 365CMS das Recht beim nächsten Lauf selbst. Nur wenn Webserver und Konsole keine gemeinsame Gruppe haben (Shared Hosting): in config/app.php define(\'CMS_LOCK_ALLOW_WORLD_WRITABLE\', true). Verzeichnisse mit Sticky-Bit wie /tmp oder /run/lock nie als CMS_LOCK_PATH verwenden.',
+                'lock_dir_insecure', $dir);
+        }
         if ($open !== null) {
-            $findings[] = $open;
+            $findings[] = $open . ' (erlaubt über CMS_LOCK_ALLOW_WORLD_WRITABLE)';
         }
         [$files, $total] = self::lockFiles($dir);
         $lists = ['ohne Gruppenschreibrecht' => [], 'andere Gruppe' => [], 'nicht beschreibbar' => []];
@@ -645,7 +658,8 @@ final class Preflight
 
     /**
      * Laufende Sperren (Audit 4.3 OPS-07): Hält ein Lauf seine Sperre länger als sein `ttl_seconds`, Hinweis
-     * `lock_overdue`. Sperren werden nie nach Zeit gebrochen; ein Alarm dafür ist für 4.4 vorgemerkt.
+     * `lock_overdue`. Sperren werden nie nach Zeit gebrochen; seit 4.3.3 zusätzlich Alarm `ops.lock_overdue:<name>`
+     * (Alerts\Sources\LockOverdueCheck, Schwelle `alerts.lock_overdue_percent`).
      *
      * @return array<string, string>
      */
@@ -716,7 +730,7 @@ final class Preflight
         if (in_array(strtolower($best[1]), self::NETWORK_FILESYSTEMS, true)) {
             // Audit 4.3 OPS-13: Hinweis nennt, dass das neue Verzeichnis nur 365CMS gehören darf (Löschfrist lock_files).
             return self::row('lock_fs', $label, $best[1] . ' (' . $best[0] . ')', $required, 'warning',
-                'flock ist auf Netzwerk-Dateisystemen unzuverlässig; zwei Prozesse könnten denselben Lauf gleichzeitig starten. In config/app.php CMS_LOCK_PATH auf ein lokales Verzeichnis setzen, das Webserver und Konsole gemeinsam nutzen und das nur 365CMS gehört (nicht /run/lock, /var/lock oder /tmp; die Löschfrist lock_files entfernt dort alte freie *.lock-Dateien).',
+                'flock ist auf Netzwerk-Dateisystemen unzuverlässig; zwei Prozesse könnten denselben Lauf gleichzeitig starten. In config/app.php CMS_LOCK_PATH auf ein lokales Verzeichnis setzen, das Webserver und Konsole gemeinsam nutzen und das nur 365CMS gehört (nicht /run/lock, /var/lock oder /tmp; gleichnamige Sperren anderer Software kollidieren, und die Löschfrist lock_files entfernt dort alte freie Sperrdateien von 365CMS).',
                 'lock_on_network_fs', $dir);
         }
 

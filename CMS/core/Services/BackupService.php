@@ -51,7 +51,8 @@ class BackupService
 
     /**
      * Codes der `RuntimeException` aus `restoreBackup()` (4.3.0, W2.4). 0 = abgebrochen, bevor sich am Bestand etwas
-     * geändert hat (unbekannt, unvollständig, Prüfsumme, Entschlüsselung, kein Rollback-Snapshot).
+     * geändert hat (unbekannt, unvollständig, Prüfsumme, Entschlüsselung, kein Rollback-Snapshot). 75/76 auch, wenn die
+     * Sperre `schema` belegt bzw. nicht anlegbar ist (Audit 4.3 F7-1, seit 4.3.3: Datenbank-Update läuft).
      */
     public const RESTORE_LOCK_ACTIVE = 75;
     public const RESTORE_LOCK_UNAVAILABLE = 76;
@@ -1072,10 +1073,37 @@ class BackupService
         }
 
         try {
-            return $this->restoreBackupLocked($backupName);
+            // Audit 4.3 F7-1 (4.3.3): Sperre `schema` für die ganze Wiederherstellung (Prüfung, Snapshot, Import, Rückfall),
+            // damit kein Datenbank-Update gleichzeitig läuft. Reihenfolge immer backup → schema, beide ohne Warten.
+            $schemaLock = $this->acquireRestoreSchemaLock();
+            try {
+                return $this->restoreBackupLocked($backupName);
+            } finally {
+                $schemaLock->release();
+            }
         } finally {
             $lock->release();
         }
+    }
+
+    /**
+     * Sperre `schema` für die Wiederherstellung (Audit 4.3 F7-1). Belegt: Code RESTORE_LOCK_ACTIVE (75), nicht
+     * anlegbar: RESTORE_LOCK_UNAVAILABLE (76); in beiden Fällen ist nichts geändert.
+     */
+    private function acquireRestoreSchemaLock(): JobLock
+    {
+        try {
+            $lock = JobLock::acquire('schema', 7200, 'backup:restore');
+        } catch (JobLockException $e) {
+            Logger::instance()->withChannel('backup')->error('Schema lock could not be opened for restore.', ['path' => $e->path(), 'reason' => $e->reason()]);
+
+            throw new \RuntimeException('Die Sperrdatei für das Datenbank-Update konnte nicht angelegt werden; nichts wiederhergestellt. ' . $e->advice(), self::RESTORE_LOCK_UNAVAILABLE, $e);
+        }
+        if ($lock === null) {
+            throw new \RuntimeException(JobLock::busyMessage('schema', 'Ein Datenbank-Update') . ' Die Wiederherstellung wurde nicht gestartet; nach dessen Ende erneut versuchen.', self::RESTORE_LOCK_ACTIVE);
+        }
+
+        return $lock;
     }
 
     /** Wartungsmodus laut Tabelle `settings` (ohne Zwischenspeicher: der Import ersetzt die Tabelle). */
@@ -1107,6 +1135,8 @@ class BackupService
     /**
      * Legt `cache/.update.lock` (Ablaufzeit 60 Minuten, wie beim Core-Update) für die Dauer des Datenbank-Imports an. Eine
      * schon aktive Sperre bleibt unangetastet; entfernt wird nur die eigene. Nicht anlegbar: ohne Sperre weiter (wie vor 4.3.1).
+     * Seit 4.3.3 schließt die Sperre `schema` (ganze Wiederherstellung) das Datenbank-Update aus (Audit 4.3 F7-1); diese
+     * Datei hält während des Imports nur Website, Cron und neu startende Prozesse fern.
      *
      * @return \Closure(): void gibt die Sperre frei
      */
@@ -2799,11 +2829,12 @@ class BackupService
         try {
             $lock = JobLock::acquire('backup', 7200, $source);
         } catch (JobLockException $e) {
-            Logger::instance()->withChannel('backup')->error('Backup lock could not be opened.', ['path' => $e->path()]);
+            Logger::instance()->withChannel('backup')->error('Backup lock could not be opened.', ['path' => $e->path(), 'reason' => $e->reason()]);
 
             return [
                 'success' => false,
-                'error' => 'Die Sperrdatei für Backups konnte nicht angelegt werden (Schreibrechte im Cache-Verzeichnis prüfen).',
+                // Audit 4.3 OPS-01 (4.3.3): Hinweis nennt die Ursache (auch „für alle beschreibbar“).
+                'error' => 'Die Sperrdatei für Backups konnte nicht angelegt werden. ' . $e->advice(),
                 'error_code' => 'lock_unavailable',
             ];
         }

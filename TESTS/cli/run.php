@@ -287,6 +287,21 @@ T::run('root-Sperre (Exit 4) und --allow-root', static function (): void {
     T::same(Application::processIsRoot(), function_exists('posix_geteuid') && posix_geteuid() === 0, 'processIsRoot() folgt der effektiven Benutzerkennung');
 });
 
+T::run('Audit 4.3 OPS-10: Application::rootCheck() für update.php', static function (): void {
+    T::same(null, Application::rootCheck(false, 'php update.php', static fn (): ?bool => false), 'kein root: erlaubt');
+    $denied = Application::rootCheck(false, 'php update.php', static fn (): ?bool => true);
+    T::same(['denied', 'root_denied', 4], [$denied?->status, $denied?->code, $denied?->exitCode()], 'root: root_denied, Exit 4');
+    T::check(str_contains((string) $denied?->message, 'sudo -u www-data php update.php'), 'Meldung nennt den Aufruf als Webserver-Benutzer', (string) $denied?->message);
+    $unknown = Application::rootCheck(false, 'php update.php', static fn (): ?bool => null);
+    T::same(['denied', 'root_unknown', 4], [$unknown?->status, $unknown?->code, $unknown?->exitCode()], 'nicht erkennbar: root_unknown, Exit 4');
+    $calls = 0;
+    T::same([null, 0], [Application::rootCheck(true, 'php update.php', static function () use (&$calls): ?bool {
+        $calls++;
+
+        return true;
+    }), $calls], '--allow-root: erlaubt ohne Erkennung');
+});
+
 T::run('Audit 4.3 CLI-08: root-Sperre bei unbekannter Benutzerkennung', static function (): void {
     $command = new CliTestCommand();
     $app = cliApp(['demo:read' => $command], ['isRoot' => static fn (): ?bool => null]);
@@ -1095,6 +1110,10 @@ T::run('W2.2: Befehle für Schema, Update und Sicherung (Art, Vorprüfung, Über
     $update = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/update.php');
     T::check(str_contains($update, "OpsContext::forProcess('cli', \$statusOnly ? 'schema:status' : 'schema:update')") && str_contains($update, "['entry' => 'update.php']"), 'update.php setzt den Kontext cli und schreibt beim Lauf das Audit');
     T::check(str_contains($update, "(\$result['error_code'] ?? '') === 'lock_active' ? 75 : 1"), 'update.php: Exitcodes wie bisher');
+    // Audit 4.3 OPS-10 (4.3.3): root-Sperre vor dem Öffnen der Datenbank, Vorprüfung schema beim Lauf.
+    $rootAt = strpos($update, 'Application::rootCheck(');
+    T::check($rootAt !== false && $rootAt < (int) strpos($update, 'new DatabaseUpdateRunner('), 'update.php: root-Sperre vor dem Öffnen der Datenbank');
+    T::check(str_contains($update, "Preflight::run('schema')"), 'update.php: Vorprüfung schema');
 });
 
 T::run('Audit 4.3 OPS-03: Steuerzeichen in der Textausgabe, Version aus der Update-Quelle', static function (): void {
@@ -1687,7 +1706,7 @@ T::run('Audit 4.3 OPS-04: unbekanntes Vorprüfungsprofil und werfende Plugin-Ang
  * Testinstallation gegen MariaDB für die Ende-zu-Ende-Abschnitte (W2.2, W2.3): eigene Datenbank, eigener Root mit
  * Verweisen auf core/admin/includes, Schema angelegt. null = übersprungen (kein `CMS_TEST_DB_*` oder PHP zu alt).
  *
- * @return ?array{root: string, db: string, pdo: PDO, cli: \Closure, stdin: \Closure, process: \Closure, hold: \Closure, updatePhp: \Closure}
+ * @return ?array{root: string, db: string, pdo: PDO, cli: \Closure, stdin: \Closure, process: \Closure, hold: \Closure, updatePhp: \Closure, updatePhpRaw: \Closure}
  */
 function cliSite(string $tag): ?array
 {
@@ -1751,7 +1770,9 @@ function cliSite(string $tag): ?array
 
             return $handle;
         },
-        'updatePhp' => static fn (string ...$args): array => $process(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($root . 'update.php') . ' ' . implode(' ', array_map('escapeshellarg', $args))),
+        // Audit 4.3 OPS-10: update.php prüft seit 4.3.3 root; der Testcontainer läuft als root, daher --allow-root.
+        'updatePhp' => static fn (string ...$args): array => $process(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($root . 'update.php') . ' ' . implode(' ', array_map('escapeshellarg', [...$args, '--allow-root']))),
+        'updatePhpRaw' => static fn (string ...$args): array => $process(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($root . 'update.php') . ' ' . implode(' ', array_map('escapeshellarg', $args))),
         // Befehlszeile für einen Lauf im Hintergrund (proc_open durch den Test)
         'command' => $command,
     ];
@@ -1890,6 +1911,50 @@ T::run('Audit 4.3 OPS-10: update.php bei Update-Sperre gegen MariaDB (Schema ble
     }
     $run = $updatePhp();
     T::same([0, true, CMS\SchemaManager::SCHEMA_VERSION], [$run['code'], $run['json']['success'] ?? null, $setting('db_schema_version')], 'ohne Sperre: Lauf wie bisher', $run['stdout'] . $run['stderr']);
+});
+
+T::run('Audit 4.3 OPS-10: update.php mit root-Sperre und Vorprüfung schema gegen MariaDB', static function (): void {
+    $site = cliSite('o10r');
+    if ($site === null) {
+        return;
+    }
+    ['root' => $root, 'pdo' => $pdo, 'updatePhp' => $updatePhp, 'updatePhpRaw' => $updatePhpRaw] = $site;
+    $setting = static fn (string $name): string|false => $pdo->query('SELECT option_value FROM cms_settings WHERE option_name = ' . $pdo->quote($name))->fetchColumn();
+    $count = static fn (): int => (int) $pdo->query("SELECT COUNT(*) FROM cms_audit_log WHERE action = 'cli.schema:update'")->fetchColumn();
+    $keys = ['success', 'error_code', 'message', 'before', 'after'];
+    $pdo->exec("UPDATE cms_settings SET option_value = 'v26' WHERE option_name = 'db_schema_version'");
+    $pdo->exec("DELETE FROM cms_settings WHERE option_name = 'installed_cms_schema_version'");
+
+    // (1) root ohne --allow-root: Die Datenbank wird nicht geöffnet. Ohne Flag-Dateien würde das Öffnen createTables()
+    // samt Migration ausführen (Flag-Datei, Marke v28).
+    if (CMS\Cli\Application::processIsRoot() === true) {
+        $flag = $root . 'cache/db_schema_' . CMS\SchemaManager::SCHEMA_VERSION . '.flag';
+        foreach ([$flag, ...(glob($root . 'cache/db_runtime_schema_*.flag') ?: [])] as $file) {
+            @unlink($file);
+        }
+        foreach ([[], ['--status']] as $args) {
+            $run = $updatePhpRaw(...$args);
+            T::same([4, 'root_denied', $keys], [$run['code'], $run['json']['error_code'] ?? null, array_keys((array) $run['json'])], 'update.php ' . (implode(' ', $args) ?: '(Lauf)') . ' als root: Exit 4, root_denied', $run['stdout'] . $run['stderr']);
+        }
+        T::same([false, 'v26', 0], [is_file($flag), $setting('db_schema_version'), $count()], 'als root: Datenbank nicht geöffnet (keine Flag-Datei, Marke v26, kein Audit)');
+    } else {
+        T::info('root-Teil übersprungen: Test läuft nicht als root');
+    }
+
+    // (2) Vorprüfung schema blockiert (logs/ fehlt): Exit 3, kein Update, Audit warning.
+    shell_exec('rm -rf ' . escapeshellarg($root . 'logs'));
+    $run = $updatePhp();
+    T::same([3, 'path_not_writable', $keys], [$run['code'], $run['json']['error_code'] ?? null, array_keys((array) $run['json'])], 'Vorprüfung blockiert: Exit 3, path_not_writable', $run['stdout'] . $run['stderr']);
+    T::same([false, 0], [$setting('installed_cms_schema_version'), (int) $pdo->query("SELECT COUNT(*) FROM cms_audit_log WHERE action LIKE 'system.schema.%'")->fetchColumn()], 'kein Datenbank-Update gelaufen');
+    $audit = $pdo->query("SELECT severity, metadata FROM cms_audit_log WHERE action = 'cli.schema:update' ORDER BY id DESC")->fetchAll(PDO::FETCH_ASSOC);
+    $meta = json_decode((string) ($audit[0]['metadata'] ?? ''), true);
+    T::same([1, 'warning', 'blocked', 'path_not_writable', 3, 'update.php'], [count($audit), $audit[0]['severity'] ?? null, $meta['status'] ?? null, $meta['code'] ?? null, $meta['exit_code'] ?? null, $meta['entry'] ?? null], 'ein Audit cli.schema:update (warning, blocked, Exit 3, entry update.php)', T::export($meta));
+
+    // (3) Vorprüfung frei: Lauf wie in 4.2, Hinweise auf STDERR.
+    mkdir($root . 'logs', 0775);
+    $ok = $updatePhp();
+    T::same([0, true, ['success', 'message', 'before', 'after']], [$ok['code'], $ok['json']['success'] ?? null, array_keys((array) $ok['json'])], 'Vorprüfung frei: Exit 0, JSON wie 4.2', $ok['stdout'] . $ok['stderr']);
+    T::check(str_contains($ok['stderr'], '365CMS: Hinweis: Letzte Sicherung'), 'Hinweis der Vorprüfung auf STDERR', $ok['stderr']);
 });
 
 T::run('W2.3: Befehle gegen MariaDB (Suche, Sitemap, Webhooks, Aufbewahrung, Konten mit STDIN)', static function (): void {
@@ -2116,6 +2181,14 @@ T::run('W2.4: backup:restore gegen MariaDB (Sperre, Wartungsmodus, Rückfall, Au
     T::same(0, $toggles() - $togglesBefore, 'belegte Sperre: Wartungsmodus nicht angefasst (kein Audit system.maintenance.*)');
     flock($lock, LOCK_UN);
     fclose($lock);
+    // Audit 4.3 F7-1 (4.3.3): Ein laufendes Datenbank-Update (Sperre schema) hält die Wiederherstellung ebenso ab.
+    $lock = $hold('schema');
+    $r = $cli('backup:restore', $name, '--yes', '--json');
+    T::same([75, 'lock_active', 'nachher', '0'], [...$code($r), $get('w24_marker'), $get('maintenance_mode')], 'Sperre schema belegt (Datenbank-Update läuft): Exit 75, nichts geändert, Wartung unberührt', $r['stdout'] . $r['stderr']);
+    T::check(str_contains((string) ($r['json']['errors'][0]['message'] ?? ''), 'Datenbank-Update läuft bereits'), 'Meldung nennt das Datenbank-Update', (string) ($r['json']['errors'][0]['message'] ?? ''));
+    T::same(0, $toggles() - $togglesBefore, 'Sperre schema: Wartungsmodus nicht angefasst');
+    flock($lock, LOCK_UN);
+    fclose($lock);
 
     // Sicherung einer neueren Core-Version
     $copy = static function (string $from, string $to) use ($root): string {
@@ -2209,12 +2282,24 @@ declare(strict_types=1);
         'maintenance_active' => \CMS\Services\AdminToolbarService::maintenanceActive(),
         'update_lock' => is_file(ABSPATH . 'cache/.update.lock'),
     ]));
+    // Audit 4.3 F7-1 (4.3.3): Ein Datenbank-Update während der Wiederherstellung wird abgelehnt.
+    $run = (new \CMS\DatabaseUpdateRunner($db))->run();
+    $hook = json_decode((string) file_get_contents(ABSPATH . 'cache/w24-hook.json'), true);
+    $hook['schema_run'] = $run['error_code'] ?? (!empty($run['success']) ? 'ok' : 'failed');
+    $hook['schema_message'] = (string) ($run['message'] ?? '');
+    file_put_contents(ABSPATH . 'cache/w24-hook.json', json_encode($hook));
 });
 PHP);
     $restoredFull = $cli('backup:restore', $fullName, '--yes', '--json');
     $hook = json_decode((string) @file_get_contents($root . 'cache/w24-hook.json'), true) ?: [];
     T::same([0, true, true], [$restoredFull['code'], $restoredFull['json']['data']['restored_database'] ?? null, $restoredFull['json']['data']['restored_files'] ?? null], 'Vollsicherung eingespielt: Datenbank und Dateien', $restoredFull['stdout'] . $restoredFull['stderr']);
+    $schemaRun = [$hook['schema_run'] ?? null, (string) ($hook['schema_message'] ?? '')];
+    unset($hook['schema_run'], $hook['schema_message']);
     T::same(['name' => $fullName, 'with_files' => true, 'maintenance_mode' => '1', 'maintenance_active' => true, 'update_lock' => false], $hook, 'nach dem Import, vor den Dateien: Wartung wieder an (Sicherung hatte sie aus), Update-Sperre schon frei');
+    T::same('lock_active', $schemaRun[0], 'Audit 4.3 F7-1: Datenbank-Update während der Wiederherstellung: lock_active');
+    T::check(str_contains($schemaRun[1], 'Eine Wiederherstellung läuft bereits'), 'Meldung nennt die Wiederherstellung', $schemaRun[1]);
+    $after = $cli('schema:update', '--json');
+    T::same(0, $after['code'], 'nach der Wiederherstellung: schema:update läuft (Sperre frei)', $after['stdout'] . $after['stderr']);
     T::same(['0', false], [$get('maintenance_mode'), is_file($root . 'cache/.update.lock')], 'danach: Wartung wie vorher aus, keine Update-Sperre');
 
     // Während des Imports: Update-Sperre (Dump mit eingeschobener Pause, Prüfsumme nachgerechnet; Lauf im Hintergrund)
@@ -2378,7 +2463,9 @@ T::run('W3.6: alerts:* gegen MariaDB (eigener Prozess je Aufruf, Audit)', static
     T::same([1, 'not_found'], [($r = $cli('alerts:resolve', 'plugin:weg:sync', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], 'alerts:resolve zweites Mal: Exit 1, not_found');
 
     $check = $cli('alerts:check', '--json');
-    T::same(['cron.stale', 'backup.stale', 'mail.queue_stale', 'mail.queue_poisoned', 'disk.low', 'schema.pending'], array_keys($check['json']['data']['checks'] ?? []), 'alerts:check: alle sechs Prüfer', $check['stdout'] . $check['stderr']);
+    // Audit 4.3 OPS-07 (4.3.3): siebter Prüfer ops.lock_overdue (keine Sperre gehalten: entwarnt).
+    T::same(['cron.stale', 'backup.stale', 'mail.queue_stale', 'mail.queue_poisoned', 'disk.low', 'schema.pending', 'ops.lock_overdue'], array_keys($check['json']['data']['checks'] ?? []), 'alerts:check: alle sieben Prüfer', $check['stdout'] . $check['stderr']);
+    T::same('resolved', $check['json']['data']['checks']['ops.lock_overdue'] ?? null, 'alerts:check: keine überfällige Sperre');
 });
 
 T::run('W4.6: community:recount gegen MariaDB (Trockenlauf, --forum, Sperre, Audit)', static function (): void {
