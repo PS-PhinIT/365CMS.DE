@@ -41,6 +41,7 @@ const LDAP_TEST_PASSWORDS = [
     'lang' => 'Lang-Verzeichnis-9',
     'ines' => 'Ines-Verzeichnis-11',
     'jule' => 'Jule-Verzeichnis-12',
+    'lena' => 'Lena-Verzeichnis-10',
 ];
 
 if (($argv[1] ?? '') === '--install') {
@@ -351,6 +352,9 @@ T::run('Audit 4.3 REST-05: gesperrte Versuche zählen im IP-Limit „login“, n
         $out['rows_after_locked'] = $rows();
         $out['audit'] = $db->get_col("SELECT action FROM {$db->getPrefix()}audit_log WHERE action IN ('ldap_login_failed', 'login_blocked') ORDER BY id");
         $out['search_attributes'] = $fake->attributes[0] ?? [];
+        // Audit 4.3 REST-05 (4.3.3): user:unlock --ldap ohne lokales Konto: DN über das Verzeichnis, Sperre und Kontoverzögerung weg.
+        $out['clear'] = \CMS\Services\Security\LoginLockoutService::clearLdap('alice');
+        $out['rows_after_clear'] = $rows();
         echo json_encode($out, JSON_UNESCAPED_UNICODE);
         PHP, <<<'PHP'
         define('LDAP_HOST', '127.0.0.1');
@@ -381,6 +385,8 @@ T::run('Audit 4.3 REST-05: gesperrte Versuche zählen im IP-Limit „login“, n
     // Audit 4.3 REST-03b: Die Suche fordert die Kennungsattribute ausdrücklich an (entryUUID ist operational).
     $searched = array_map('strtolower', (array) ($data['search_attributes'] ?? []));
     T::check(in_array('entryuuid', $searched, true) && in_array('objectguid', $searched, true), 'Suche fordert objectGUID und entryUUID an', T::export($searched));
+    T::same(['removed' => 6, 'directory' => 'found', 'local_user_id' => null], $data['clear'] ?? null, 'clearLdap(alice) ohne lokales Konto: DN über das Verzeichnis gefunden, drei Fehlversuche der Kette und drei der Kontoverzögerung entfernt');
+    T::same([5, 0, 0], $data['rows_after_clear'] ?? null, 'nach clearLdap: Kette und Kontoverzögerung leer, IP-Limit bleibt');
     $pdo->exec('DELETE FROM cms_login_attempts');
 });
 
@@ -725,6 +731,32 @@ T::run('Audit 4.3 REST-05: harte Grenze je Verzeichniskonto, unabhängig von IP 
     $resetLimits();
 });
 
+T::run('Audit 4.3 REST-05 (4.3.3): gesperrte erste Anmeldung mit user:unlock --ldap aufheben (OpenLDAP)', static function () use ($ldap, $pdo, $resetLimits, $siteDir, $ldapHost, $ldapPort, $baseDn, $adminDn, $adminPass): void {
+    $resetLimits();
+    foreach (['falsch-1', 'falsch-2', 'falsch-3'] as $password) {
+        ldapPost($ldap, jar(), 'lena@example.test', $password);
+    }
+    // Andere IP nachbilden: nur die Sperre je Verzeichniskonto bleibt.
+    $pdo->exec("DELETE FROM cms_login_attempts WHERE action <> 'ldap_account'");
+    $jar = jar();
+    $locked = ldapPost($ldap, $jar, 'lena', LDAP_TEST_PASSWORDS['lena']);
+    T::check(str_contains(http($ldap, $locked['location'], $jar)['body'], 'vorübergehend gesperrt'), 'vierter Versuch mit richtigem Passwort: gesperrt');
+    T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM cms_users WHERE email = 'lena@example.test'")->fetchColumn(), 'kein lokales Konto zu lena');
+
+    $prelude = sprintf(
+        "define('LDAP_HOST', %s);\ndefine('LDAP_PORT', %d);\ndefine('LDAP_BASE_DN', %s);\ndefine('LDAP_USERNAME', %s);\ndefine('LDAP_PASSWORD', %s);\ndefine('LDAP_USE_SSL', false);\ndefine('LDAP_USE_TLS', false);",
+        var_export($ldapHost, true), $ldapPort, var_export($baseDn, true), var_export($adminDn, true), var_export($adminPass, true)
+    );
+    $cleared = providerChild($siteDir, 'echo json_encode(\CMS\Services\Security\LoginLockoutService::clearLdap("lena"));', $prelude);
+    T::same(['removed' => 3, 'directory' => 'found', 'local_user_id' => null], $cleared, 'clearLdap(lena): DN über das Verzeichnis gefunden, drei Fehlversuche entfernt');
+    T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM cms_login_attempts WHERE action = 'ldap_account'")->fetchColumn(), 'keine Sperre je Verzeichniskonto mehr');
+    $ok = ldapPost($ldap, jar(), 'lena', LDAP_TEST_PASSWORDS['lena']);
+    T::same('/member', parse_url($ok['location'], PHP_URL_PATH), 'danach: angemeldet');
+    $pdo->exec("DELETE FROM cms_users WHERE email = 'lena@example.test'");
+    $pdo->exec('DELETE FROM cms_user_meta WHERE user_id NOT IN (SELECT id FROM cms_users)');
+    $resetLimits();
+});
+
 T::run('Audit 4.3 REST-03b: verschobener DN und wiederverwendeter DN (OpenLDAP)', static function () use ($ldap, $pdo, $resetLimits, $ldapHost, $ldapPort, $baseDn, $adminDn, $adminPass): void {
     $resetLimits();
     $conn = ldapAdmin($ldapHost, $ldapPort, $adminDn, $adminPass);
@@ -848,6 +880,8 @@ function seedDirectory(string $host, int $port, string $baseDn, string $adminDn,
         // Audit 4.3 REST-03b: ines wird verschoben (ou=moved), jule gelöscht und unter demselben DN neu angelegt.
         'ines' => ['Ines Beispiel', 'ines@example.test'],
         'jule' => ['Jule Beispiel', 'jule@example.test'],
+        // Audit 4.3 REST-05 (4.3.3): gesperrte erste Anmeldung, aufgehoben mit user:unlock --ldap.
+        'lena' => ['Lena Beispiel', 'lena@example.test'],
     ];
     $moved = 'ou=moved,' . $baseDn;
     @ldap_delete($conn, 'uid=ines,' . $moved);

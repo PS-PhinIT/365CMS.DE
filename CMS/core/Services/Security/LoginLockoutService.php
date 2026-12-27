@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace CMS\Services\Security;
 
 use CMS\Auth;
+use CMS\Auth\LDAP\LdapAuthProvider;
 use CMS\Database;
 use CMS\Security;
 use CMS\Services\LoginThrottleSettings;
@@ -20,11 +21,22 @@ if (!defined('ABSPATH')) {
  * Versuche anderer Konten von derselben IP bleiben bestehen. Anmeldeversuche, die in die Sperre je IP zählen (Aktion
  * `login`), entfernt er seit 4.3.2 nur für eine ausdrücklich genannte IP-Adresse: Sonst setzte er auch den Zähler eines
  * Angreifers zurück, der das Konto von seiner IP aus angreift (Audit 4.3 CLI-04).
+ *
+ * Seit 4.3.3 hebt clearLdap() die Sperre je Verzeichniskonto der Anmeldung mit Firmenkonto über Anmeldenamen oder DN auf,
+ * auch ohne lokales Konto (`user:unlock --ldap`, Audit 4.3 REST-05).
  */
 final class LoginLockoutService
 {
     /** Kennungen je `login_attempts.action`, die zum Konto gehören. */
     public const SCOPES = ['login', 'mfa'];
+
+    /** Audit 4.3 REST-05 (4.3.3): Ergebnis der Verzeichnissuche in clearLdap() (`data.ldap_directory` von `user:unlock --ldap`). */
+    public const LDAP_DIRECTORY_FOUND = 'found';
+    public const LDAP_DIRECTORY_NOT_FOUND = 'not_found';
+    public const LDAP_DIRECTORY_UNAVAILABLE = 'unavailable';
+    public const LDAP_DIRECTORY_NOT_CONFIGURED = 'not_configured';
+    /** Eingabe ist ein DN (keine Suche nötig) oder leer. */
+    public const LDAP_DIRECTORY_SKIPPED = 'skipped';
 
     /**
      * @param list<string> $scopes `login`: Fehlversuche je Konto und seit 4.3.2 die Sperre je Verzeichniskonto der
@@ -59,6 +71,80 @@ final class LoginLockoutService
             $keys[] = ['action' => 'mfa_verify', 'identifiers' => ['user:' . $userId], 'ip' => null];
         }
 
+        return self::deleteKeys($keys);
+    }
+
+    /**
+     * Audit 4.3 REST-05 (4.3.3): Sperre je Verzeichniskonto der Anmeldung mit Firmenkonto über Anmeldenamen, E-Mail-Adresse
+     * oder DN aufheben, auch ohne lokales Konto (gesperrte erste Anmeldung). Einen Namen löst das Verzeichnis zum DN auf (gleicher
+     * Suchfilter wie die Anmeldung); ein DN wird direkt verwendet. Dazu kommen die Sperre unter dem eingegebenen Namen, der DN
+     * eines lokalen Kontos mit genau diesem Benutzernamen oder dieser Adresse und die Verzögerung je Konto für den Namen.
+     * Anmeldeversuche, die in die Sperre je IP zählen, nur mit `$ip` (wie clear()).
+     *
+     * @return array{removed: int, directory: string, local_user_id: ?int}
+     */
+    public static function clearLdap(string $nameOrDn, ?string $ip = null): array
+    {
+        $name = Auth::normalizeLoginIdentifier($nameOrDn);
+        if ($name === '') {
+            return ['removed' => 0, 'directory' => self::LDAP_DIRECTORY_SKIPPED, 'local_user_id' => null];
+        }
+        // Ein Namensschlüssel trifft nie einen DN-Schlüssel; beide zu löschen ist unschädlich.
+        $ldapKeys = [Auth::ldapLockKey('name', $name), Auth::ldapLockKey('dn', $name)];
+        $isDn = str_contains($name, '=');
+        if ($isDn) {
+            // „uid=x, ou=y“ mit Leerzeichen wie „uid=x,ou=y“ aus dem Verzeichnis.
+            $ldapKeys[] = Auth::ldapLockKey('dn', preg_replace('/\s*([,=+])\s*/u', '$1', $name) ?? $name);
+        }
+
+        $db = Database::instance();
+        $localUserId = null;
+        $linked = $db->get_row(
+            "SELECT u.id, m.meta_value FROM {$db->getPrefix()}users u
+             JOIN {$db->getPrefix()}user_meta m ON m.user_id = u.id AND m.meta_key = 'ldap_dn'
+             WHERE u.username = ? OR u.email = ? LIMIT 1",
+            [$name, $name]
+        );
+        if ($linked !== null && trim((string) $linked->meta_value) !== '') {
+            $ldapKeys[] = Auth::ldapLockKey('dn', trim((string) $linked->meta_value));
+            $localUserId = (int) $linked->id;
+        }
+
+        $provider = LdapAuthProvider::instance();
+        if ($isDn) {
+            $directory = self::LDAP_DIRECTORY_SKIPPED;
+        } elseif (!$provider->isConfigured()) {
+            $directory = self::LDAP_DIRECTORY_NOT_CONFIGURED;
+        } else {
+            $dn = $provider->findDn($name);
+            if ($dn === null) {
+                $directory = self::LDAP_DIRECTORY_UNAVAILABLE;
+            } elseif ($dn === '') {
+                $directory = self::LDAP_DIRECTORY_NOT_FOUND;
+            } else {
+                $directory = self::LDAP_DIRECTORY_FOUND;
+                $ldapKeys[] = Auth::ldapLockKey('dn', $dn);
+            }
+        }
+
+        $keys = [
+            ['action' => Auth::LDAP_FAILURE_ACTION, 'identifiers' => $ldapKeys, 'ip' => null],
+            // Verzögerung je Konto unter dem eingegebenen Namen (Auth::loginAccountKey() ohne lokales Konto).
+            ['action' => Auth::ACCOUNT_FAILURE_ACTION, 'identifiers' => ['login:' . mb_strtolower($name, 'UTF-8')], 'ip' => null],
+        ];
+        if ($ip !== null && $ip !== '') {
+            $keys[] = ['action' => 'login', 'identifiers' => [$name], 'ip' => $ip];
+        }
+
+        return ['removed' => self::deleteKeys($keys), 'directory' => $directory, 'local_user_id' => $localUserId];
+    }
+
+    /**
+     * @param list<array{action: string, identifiers: list<string>, ip: ?string}> $keys
+     * @return int entfernte Einträge
+     */
+    private static function deleteKeys(array $keys): int
+    {
         $db = Database::instance();
         $removed = 0;
         foreach ($keys as ['action' => $action, 'identifiers' => $identifiers, 'ip' => $keyIp]) {

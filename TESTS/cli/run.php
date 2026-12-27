@@ -1095,8 +1095,10 @@ T::run('W2.3: Befehle für Suche, Sitemap, Webhooks, Aufbewahrung und Konten (Ar
         T::check(isset($w23[$name]->options()['password-stdin']) && !isset($w23[$name]->options()['password']), $name . ': nur --password-stdin, keine Option --password');
     }
     // Audit 4.3 CLI-04/CLI-05: --ip nimmt einen Wert (kein reiner Schalter), die Schalter von user:mfa-reset nehmen keinen.
-    T::same(['user', 'ip'], array_keys($w23['user:unlock']->options()), 'user:unlock: Optionen --user und --ip');
-    T::check(!empty($w23['user:unlock']->options()['ip']['value']), 'user:unlock: --ip verlangt eine Adresse');
+    // Audit 4.3 REST-05 (4.3.3): --ldap für Verzeichniskonten ohne lokales Konto; --user ist dafür nicht mehr Pflicht.
+    T::same(['user', 'ldap', 'ip'], array_keys($w23['user:unlock']->options()), 'user:unlock: Optionen --user, --ldap und --ip');
+    T::check(!empty($w23['user:unlock']->options()['ip']['value']) && !empty($w23['user:unlock']->options()['ldap']['value']), 'user:unlock: --ip verlangt eine Adresse, --ldap einen Namen oder DN');
+    T::check(empty($w23['user:unlock']->options()['user']['required']), 'user:unlock: --user ist keine Pflichtoption (Prüfung in execute())');
     $mfaOptions = $w23['user:mfa-reset']->options();
     T::check(isset($mfaOptions['revoke-passkeys'], $mfaOptions['end-sessions']) && empty($mfaOptions['revoke-passkeys']['value']) && empty($mfaOptions['end-sessions']['value']), 'user:mfa-reset: Schalter --revoke-passkeys und --end-sessions');
 
@@ -1891,8 +1893,49 @@ T::run('W2.3: Befehle gegen MariaDB (Suche, Sitemap, Webhooks, Aufbewahrung, Kon
     $mfaAudit = $audits('user:mfa-reset');
     $meta = json_decode((string) ($mfaAudit[0]['metadata'] ?? ''), true);
     T::same([2, 'warning', $id, 'cli'], [count($mfaAudit), $mfaAudit[0]['severity'] ?? null, $meta['target_user_id'] ?? null, $meta['source'] ?? null], 'Audit user:mfa-reset: warning mit target_user_id und Quelle cli; ohne --yes kein Eintrag (vor dem Laden abgewiesen)');
-    T::same([5, 6, 3], [count($audits('user:create')), count($audits('user:reset-password')), count($audits('user:unlock'))], 'Audit: je Lauf eines Kontobefehls nach dem Laden ein Eintrag, Benutzungsfehler vor dem Laden ohne');
+    // Audit 4.3 REST-05 (4.3.3): user:unlock ohne --user und --ldap scheitert erst in execute() und steht damit im Audit.
+    T::same([5, 6, 4], [count($audits('user:create')), count($audits('user:reset-password')), count($audits('user:unlock'))], 'Audit: je Lauf eines Kontobefehls nach dem Laden ein Eintrag (auch user:unlock ohne --user/--ldap), Benutzungsfehler vor dem Laden ohne');
     T::check(!str_contains((string) json_encode($audits('user:unlock')), '192.0.2.1'), 'Audit user:unlock: --ip redigiert');
+
+    // Audit 4.3 REST-05 (4.3.3): user:unlock --ldap hebt die Sperre je Verzeichniskonto auch ohne lokales Konto auf. LDAP ist hier
+    // nicht eingerichtet (Verzeichnissuche: not_configured); die Suche über das Verzeichnis prüft TESTS/ldap-login mit OpenLDAP.
+    $pdo->exec('DELETE FROM cms_login_attempts');
+    $neuDn = 'uid=neu.person,ou=people,dc=example,dc=test';
+    $fremdDn = 'uid=fremd,ou=people,dc=example,dc=test';
+    foreach ([$ldapKey('name', 'neu.person'), $ldapKey('dn', $neuDn), $ldapKey('dn', $fremdDn)] as $key) {
+        $ldapRow->execute([$key]);
+    }
+    $pdo->exec("INSERT INTO cms_login_attempts (username, ip_address, action, attempted_at) VALUES
+        ('login:neu.person', '192.0.2.1', 'login_account', NOW()), ('neu.person', '192.0.2.1', 'login', NOW()), ('neu.person', '203.0.113.66', 'login', NOW())");
+    $fields = static fn (array $r): array => [$r['code'], $r['json']['data']['removed_attempts'] ?? null, $r['json']['data']['ldap_directory'] ?? null, $r['json']['data']['per_address_attempts_kept'] ?? null];
+    $byName = $cli('user:unlock', '--ldap=Neu.Person', '--json');
+    T::same([0, 2, 'not_configured', 2], $fields($byName), 'user:unlock --ldap=<name> ohne lokales Konto: Sperre unter dem Namen und Kontoverzögerung entfernt', $byName['stdout'] . $byName['stderr']);
+    $warnings = implode(' ', $byName['json']['warnings'] ?? []);
+    T::check(str_contains($warnings, '--ldap=<DN>') && str_contains($warnings, '--ip=<adresse>'), 'user:unlock --ldap: Warnungen nennen --ldap=<DN> und --ip=<adresse>', $warnings);
+    T::same(['ldap_account:' . $ldapKey('dn', $neuDn), 'ldap_account:' . $ldapKey('dn', $fremdDn), 'login:neu.person'], $left(), 'user:unlock --ldap=<name>: DN-Sperre, fremde Sperre und IP-Zeile bleiben', T::export($left()));
+    $byNameIp = $cli('user:unlock', '--ldap=Neu.Person', '--ip=192.0.2.1', '--json');
+    T::same([0, 1, 'not_configured', 1], $fields($byNameIp), 'user:unlock --ldap --ip: nur die IP-Zeile dieser Adresse entfernt', $byNameIp['stdout'] . $byNameIp['stderr']);
+    T::same(1, (int) $pdo->query("SELECT COUNT(*) FROM cms_login_attempts WHERE ip_address = '203.0.113.66' AND action = 'login'")->fetchColumn(), 'user:unlock --ldap --ip: Zähler der fremden IP bleibt');
+    T::check(!str_contains($byNameIp['stdout'], '192.0.2.1'), 'user:unlock --ldap: die IP-Adresse erscheint nicht in der Ausgabe');
+    $byDn = $cli('user:unlock', '--ldap=UID=Neu.Person, ou=people, dc=example, dc=test', '--json');
+    T::same([0, 1, 'skipped'], array_slice($fields($byDn), 0, 3), 'user:unlock --ldap=<DN> (andere Schreibweise, Leerzeichen): Sperre des DN entfernt, keine Suche', $byDn['stdout'] . $byDn['stderr']);
+    T::same(['ldap_account:' . $ldapKey('dn', $fremdDn)], $left(), 'user:unlock --ldap=<DN>: nur die fremde Sperre bleibt', T::export($left()));
+    // Lokales Konto mit DN: dessen DN-Sperre wird mit aufgehoben, die Ausgabe verweist auf --user.
+    $pdo->exec("INSERT INTO cms_user_meta (user_id, meta_key, meta_value) VALUES ({$id}, 'ldap_dn', 'uid=konsole,ou=people,dc=example,dc=test')");
+    $ldapRow->execute([$ldapKey('dn', 'uid=konsole,ou=people,dc=example,dc=test')]);
+    $linked = $cli('user:unlock', '--ldap=konsole', '--json');
+    T::same([0, 1, $id], [$linked['code'], $linked['json']['data']['removed_attempts'] ?? null, $linked['json']['data']['local_user_id'] ?? null], 'user:unlock --ldap=<name> mit lokalem Konto: dessen DN-Sperre entfernt, Konto-ID in der Ausgabe', $linked['stdout'] . $linked['stderr']);
+    T::check(str_contains(implode(' ', $linked['json']['warnings'] ?? []), 'user:unlock --user=' . $id), 'user:unlock --ldap mit lokalem Konto: Warnung verweist auf --user', T::export($linked['json']['warnings'] ?? []));
+    $pdo->exec("DELETE FROM cms_user_meta WHERE user_id = {$id} AND meta_key = 'ldap_dn'");
+    T::same([2, 'invalid_option'], [($r = $cli('user:unlock', '--user=konsole', '--ldap=x', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], 'user:unlock mit --user und --ldap: Exit 2');
+    T::same([2, 'missing_value'], [($r = $cli('user:unlock', '--ldap=', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], 'user:unlock mit leerem --ldap: Exit 2');
+    $cli('user:unlock', '--ldap=neu.person@example.test', '--json');
+    $ldapAudits = array_map(static fn (array $row): array => (array) json_decode((string) $row['metadata'], true), $audits('user:unlock'));
+    $lastAudit = end($ldapAudits);
+    T::same(['[entfernt]', 'not_configured'], [$lastAudit['options']['ldap'] ?? null, $lastAudit['ldap_directory'] ?? null], 'Audit user:unlock --ldap: E-Mail-Adresse redigiert, Ergebnis der Verzeichnissuche');
+    $linkedAudit = array_values(array_filter($ldapAudits, static fn (array $m): bool => ($m['options']['ldap'] ?? '') === 'konsole'));
+    T::same($id, $linkedAudit[0]['target_user_id'] ?? null, 'Audit user:unlock --ldap mit lokalem Konto: target_user_id');
+    $pdo->exec('DELETE FROM cms_login_attempts');
 
     // Audit 4.3 CLI-05: Passkeys bei user:mfa-reset melden, auf Wunsch entfernen; Sitzungen beenden.
     $pdo->exec("INSERT INTO cms_user_meta (user_id, meta_key, meta_value) VALUES ({$id}, 'mfa_enabled', '1'), ({$id}, 'mfa_secret', 'verschluesselt')");

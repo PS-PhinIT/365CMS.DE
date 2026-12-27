@@ -12,6 +12,8 @@
  *   optional LDAP_UID_ATTRIBUTE (seit 4.3.3: Attribut der stabilen Verzeichniskennung; auto = objectGUID, sonst entryUUID;
  *   'none' = aus)
  *
+ * Seit 4.3.3 sucht findDn() für `user:unlock --ldap` den DN eines Anmeldenamens.
+ *
  * @package CMSv2\Core\Auth\LDAP
  */
 
@@ -258,6 +260,31 @@ final class LdapAuthProvider
             ]);
             return null;
         }
+    }
+
+    /**
+     * Audit 4.3 REST-05 (4.3.3): DN zu einem Anmeldenamen über Dienstkonto und Suchfilter wie bei der Anmeldung (für
+     * `user:unlock --ldap`). Der DN ist derselbe Text, mit dem authenticate() die Sperre je Verzeichniskonto bildet.
+     *
+     * @return string|null DN, '' ohne Eintrag, null wenn LDAP nicht eingerichtet oder das Verzeichnis nicht erreichbar ist
+     *                     (auch ohne PHP-Erweiterung ldap)
+     */
+    public function findDn(string $username): ?string
+    {
+        if (!$this->isConfigured() || trim($username) === '') {
+            return null;
+        }
+        try {
+            $conn = $this->getConnection();
+            $conn->connect();
+            $user = $this->findLdapUser($conn, $username);
+        } catch (\Throwable $e) {
+            \CMS\Logger::instance()->withChannel('ldap')->warning('LDAP lookup for unlock failed.', ['exception' => $e]);
+
+            return null;
+        }
+
+        return is_array($user) && is_string($user['dn'] ?? null) ? $user['dn'] : '';
     }
 
     /** Grund des letzten Fehlschlags von authenticate(): eine der Konstanten FAILURE_*, leer nach Erfolg. */
