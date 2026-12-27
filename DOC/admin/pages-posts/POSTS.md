@@ -113,7 +113,7 @@ Seit 4.3.5. Im Panel *Veröffentlichung* direkt unter dem Aktualisierungsdatum s
 
 **Redaktioneller Hinweis.** Kennzeichnen Sie Beiträge, für die es Geld, Produkte oder eine andere Gegenleistung gab. Die Kennzeichnung muss für Leser auf den ersten Blick erkennbar sein; das Theme zeigt sie deshalb über dem Titel, am Inhaltsanfang und in allen Beitragslisten. Information, keine Rechtsberatung.
 
-**Hinweis in der Checkliste.** Enthält der Inhalt (DE oder EN) einen Link mit `rel="sponsored"`, der Beitrag ist aber nicht gekennzeichnet, zeigt die Checkliste den Hinweis „Dieser Beitrag enthält Werbelinks. Beitrag als Anzeige kennzeichnen?“ mit einem Sprung zur Gruppe. Der Hinweis blockiert nichts.
+**Hinweis in der Checkliste.** Enthält der Inhalt (DE oder EN) einen Link mit `rel="sponsored"` (Inline-Link oder Linkbeziehung eines Buttons bzw. einer Link-Karte), der Beitrag ist aber nicht gekennzeichnet, zeigt die Checkliste den Hinweis „Dieser Beitrag enthält Werbelinks. Beitrag als Anzeige kennzeichnen?“ mit einem Sprung zur Gruppe. Der Hinweis blockiert nichts.
 
 **Speicherung.** Die Angaben liegen in `post_meta_json` unter dem reservierten Schlüssel `_cms.sponsored` (`v`, `enabled`, `label`, `sponsor_name`, `sponsor_url`, `disclosure`, `set_by`, `set_at`); keine Schemaänderung. `set_by` und `set_at` setzt der Server, sobald sich sichtbare Angaben ändern. Vorlagenfelder dürfen nicht mit `_` beginnen und können den Block deshalb nicht überschreiben.
 

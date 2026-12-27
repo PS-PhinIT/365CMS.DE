@@ -5,14 +5,16 @@
  *   „Gesponserter Beitrag (Anzeige)“; umgeschaltet wird das Attribut `hidden`, kein Inline-Style.
  * - Bei der Kennzeichnung „Gesponsert“ erscheint ein Hinweis, dass der Begriff auf deutschsprachigen Seiten oft nicht
  *   genügt.
- * - Redaktionshilfe: Enthält der Editor einen Link mit `rel="sponsored"`, der Beitrag ist aber nicht gekennzeichnet,
+ * - Redaktionshilfe: Enthält der Editor einen Link mit `rel="sponsored"` (Inline-Link, Linkbeziehung eines Buttons oder
+ *   einer Link-Karte), der Beitrag ist aber nicht gekennzeichnet,
  *   zeigt die Checkliste den Hinweis „Beitrag als Anzeige kennzeichnen?“ (kein Pflichtpunkt). Dieselbe Prüfung macht
  *   der Server beim Laden (PostPublishChecklistService::containsSponsoredLinks()).
  *
  * Texte kommen aus dem Formular (Sprachdateien über `__()`); das Modul erzeugt keine eigenen Texte.
  */
 
-const SPONSORED_LINK_SELECTOR = 'a[rel~="sponsored" i]';
+// Inline-Links, Button (Kontrollkästchen „Linkbeziehung“) und Link-Karte (`data-cms-block-rel`, editor-init.js).
+const SPONSORED_LINK_SELECTOR = 'a[rel~="sponsored" i], input[data-block-rel="sponsored"]:checked, [data-cms-block-rel~="sponsored"]';
 
 export function initSponsored(form, { announce = null } = {}) {
     const group = form.querySelector('[data-sponsored-group]');
@@ -91,9 +93,11 @@ export function initSponsored(form, { announce = null } = {}) {
             subtree: true,
             childList: true,
             attributes: true,
-            attributeFilter: ['rel'],
+            attributeFilter: ['rel', 'data-cms-block-rel'],
         }));
     }
+    // Kontrollkästchen ändern nur die Eigenschaft `checked`, kein Attribut.
+    holders.forEach((holder) => holder.addEventListener('change', scheduleLinkHint));
 
     updateDetails();
     updateWarning();

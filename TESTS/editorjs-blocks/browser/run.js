@@ -834,6 +834,7 @@ async function openLinkEditor(browser, base, url, holder, initScript) {
             }
         }
         check(relBlocks[1].data.rel === 'sponsored', 'Link-Karte: Schalter im Block-Menü speichert data.rel');
+        check(await page.locator('#editorjs .ce-block').nth(1).locator('[data-cms-block-rel="sponsored"]').count() === 1, 'Link-Karte: Linkbeziehung als data-cms-block-rel am Block (Hinweis „Anzeige“)');
         check(page.errors.length === 0, 'keine JavaScript-Fehler (Blöcke)' + (page.errors.length ? ': ' + page.errors.join(' | ') : ''));
         await page.close();
 

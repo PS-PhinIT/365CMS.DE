@@ -1341,6 +1341,29 @@
                 super(options);
                 this.cmsRel = normalizeBlockRel(options && options.data ? options.data.rel : '');
                 this.cmsBlock = options && options.block ? options.block : null;
+                this.cmsRelHost = null;
+            }
+
+            // Linkbeziehung als Attribut am Block (`data-cms-block-rel`), damit die Redaktionshilfe „Anzeige“
+            // (post-editor/sponsored.js) sie ohne save() erkennt.
+            syncCmsRelAttribute() {
+                if (!this.cmsRelHost || typeof this.cmsRelHost.setAttribute !== 'function') {
+                    return;
+                }
+                if (this.cmsRel !== '') {
+                    this.cmsRelHost.setAttribute('data-cms-block-rel', this.cmsRel);
+                } else {
+                    this.cmsRelHost.removeAttribute('data-cms-block-rel');
+                }
+            }
+
+            render() {
+                var element = super.render();
+
+                this.cmsRelHost = element || null;
+                this.syncCmsRelAttribute();
+
+                return element;
             }
 
             renderSettings() {
@@ -1365,6 +1388,7 @@
                                 tokens.splice(index, 1);
                             }
                             self.cmsRel = normalizeBlockRel(tokens);
+                            self.syncCmsRelAttribute();
                             if (self.cmsBlock && typeof self.cmsBlock.dispatchChange === 'function') {
                                 self.cmsBlock.dispatchChange();
                             }

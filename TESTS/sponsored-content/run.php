@@ -202,6 +202,11 @@ T::run('S-02: Bedienelemente im Editor, Liste und Speichern', static function ()
     T::check(str_contains($js, 'export function initSponsored'), 'sponsored.js exportiert initSponsored');
     T::check(str_contains($js, 'a[rel~="sponsored" i]') && str_contains($js, 'MutationObserver'), 'Hinweis folgt dem Editorinhalt');
     T::check(!str_contains($js, 'innerHTML'), 'sponsored.js setzt kein innerHTML (Trusted Types)');
+    // Integration 4.3.5: Linkbeziehung von Button (Kontrollkästchen) und Link-Karte (`data-cms-block-rel`) zählt wie ein Inline-Link.
+    T::check(str_contains($js, 'input[data-block-rel="sponsored"]:checked') && str_contains($js, '[data-cms-block-rel~="sponsored"]'), 'Hinweis erkennt sponsored an Button und Link-Karte');
+    T::check(str_contains($js, "'data-cms-block-rel'") && str_contains($js, "addEventListener('change', scheduleLinkHint)"), 'Hinweis folgt Kontrollkästchen und Block-Menü');
+    $editorInit = (string) file_get_contents(ABSPATH . 'assets/js/editor-init.js');
+    T::check(str_contains($editorInit, "setAttribute('data-cms-block-rel'") && str_contains($editorInit, 'self.syncCmsRelAttribute();'), 'Link-Karte spiegelt data.rel als data-cms-block-rel');
     $editor = (string) file_get_contents(ABSPATH . 'assets/js/post-editor/editor.js');
     T::check(str_contains($editor, "from 'cms-editor/sponsored.js'") && str_contains($editor, 'initSponsored(form'), 'editor.js bindet das Modul ein');
 
