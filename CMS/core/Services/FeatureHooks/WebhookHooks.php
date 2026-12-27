@@ -13,6 +13,7 @@ namespace CMS\Services\FeatureHooks;
 use CMS\Hooks;
 use CMS\Logger;
 use CMS\Services\Content\ContentStatus;
+use CMS\Services\CronRunnerService;
 use CMS\Services\DataRetentionService;
 use CMS\Services\Retention\RetentionRule;
 use CMS\Services\Webhooks\WebhookService;
@@ -62,11 +63,24 @@ final class WebhookHooks
 
         foreach (['cms_cron_mail_queue', 'cms_cron_hourly'] as $cron) {
             Hooks::addAction($cron, static function (): void {
-                self::guard(static fn () => WebhookService::getInstance()->deliverDue());
+                self::guard(static fn () => WebhookService::getInstance()->deliverDue(50, self::cronBudget()));
             });
         }
 
         Hooks::addAction('cms_init', [self::class, 'registerRetentionRule'], 20);
+    }
+
+    /**
+     * Audit 4.2.0 (AP-20.5), seit 4.3.4: Budget je Cron-Hook höchstens die Restzeit des Cron-Laufs
+     * ({@see CronRunnerService::remainingSeconds()}); ohne Grenze (CLI) das Standardbudget von 20 s.
+     */
+    public static function cronBudget(?float $remaining = null): float
+    {
+        $remaining ??= CronRunnerService::remainingSeconds();
+
+        return $remaining === null
+            ? WebhookService::DELIVER_TIME_BUDGET_SECONDS
+            : max(0.0, min(WebhookService::DELIVER_TIME_BUDGET_SECONDS, $remaining));
     }
 
     public static function registerRetentionRule(): void
@@ -75,7 +89,7 @@ final class WebhookHooks
         DataRetentionService::registerRule(new RetentionRule(
             self::RETENTION_RULE,
             'Webhook-Zustellprotokoll',
-            'Zugestellte und aufgegebene Webhook-Zustellungen nach 30 Tagen löschen.',
+            'Zugestellte, aufgegebene und nach 30 Tagen noch offene Webhook-Zustellungen nach 30 Tagen löschen.',
             static fn (): int => self::RETENTION_DAYS,
             static fn (): int => $service->countPurgeable(self::RETENTION_DAYS),
             static fn (): int => $service->purgeDeliveries(self::RETENTION_DAYS),
