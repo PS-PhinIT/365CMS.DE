@@ -144,7 +144,9 @@ Root-Klassen in `CMS/core/`:
 - `autoload.php`
 - `Bootstrap.php`
 - `CacheManager.php`
+- `ConfigCustomConstants.php` (seit 4.3.6: übernimmt beim Neuschreiben von `config/app.php` Konstanten, die die Vorlage nicht kennt)
 - `Container.php`
+- `core-root-entries.json` (seit 4.3.6: Core-Einträge der obersten CMS-Ebene, `entries` und `obsolete`; nur diese entfernt der Core-Updater)
 - `Database.php`
 - `DatabaseUpdateRunner.php`
 - `Debug.php`
