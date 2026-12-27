@@ -275,7 +275,7 @@ Abgleich mit `CMS/assets/`, `CMS/assets/autoload.php` und `CMS/core/VendorRegist
 | `tabler` | 1.6.1 (`tabler.min.css`/`tabler.min.js` ohne `sourceMappingURL`-Kommentar) | Admin-/Member-Partials, `js/tabler-bootstrap-bridge.js` |
 | `photoswipe` | 5.4.4 (ESM-Build) | `Bootstrap.php` (Customizer `performance.enable_photoswipe`), `js/photoswipe-init.js` |
 | `tabler-icons` | 3.48.0 | Admin-Header (lokal) |
-| `htmlpurifier` | 4.19.0 | eigener Autoloader in `assets/autoload.php`; `PurifierService` (Cache `cache/htmlpurifier`) |
+| `htmlpurifier` | 4.19.0 | eigener Autoloader in `assets/autoload.php`; `PurifierService` (Cache nur `cache/htmlpurifier`, seit 4.3.6 kein Rückfall auf das Temp-Verzeichnis) |
 | `cron` (poliander/cron) | 3.3.1 | `CronExpressionAdapter` |
 | `twofactorauth` + `bacon-qr-code` | 3.0.3 / 3.1.1 | `Auth/MFA/TotpAdapter.php` |
 | `webauthn` | 2.2.0 | `Auth/Passkey/WebAuthnAdapter.php` |
