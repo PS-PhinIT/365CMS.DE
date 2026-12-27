@@ -11,7 +11,6 @@ No framework, no build step, no Composer run on the server.
 [![PHP](https://img.shields.io/badge/PHP-8.4.1%2B-777BB4?style=flat-square&logo=php&logoColor=white)](https://www.php.net/)
 [![Database](https://img.shields.io/badge/MySQL%20%7C%20MariaDB-utf8mb4-4479A1?style=flat-square&logo=mysql&logoColor=white)](#requirements)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--or--later-orange?style=flat-square)](LICENSE)
-[![Security](https://github.com/PS-PhinIT/365CMS.DE/actions/workflows/security.yml/badge.svg)](https://github.com/PS-PhinIT/365CMS.DE/actions/workflows/security.yml)
 [![Website](https://img.shields.io/badge/website-365cms.de-0ea5e9?style=flat-square)](https://365cms.de/)
 
 [Website](https://365cms.de/) · [Documentation](DOC/README.md) · [Quick start](#quick-start) · [Changelog](Changelog.md) · [Deutsch](#deutsch)
@@ -125,7 +124,7 @@ Current version: **4.3.4**, released `2026-12-27`. Release 4.3.4 fixes the remai
 
 ## Quick start
 
-**1. Get the code.** Clone the repository or download a full package (`365CMS-<version>-full.zip`) from [Releases](https://github.com/PS-PhinIT/365CMS.DE/releases) or [`RELEASE/`](RELEASE/).
+**1. Get the code.** Clone the repository or download a full package (`365CMS-<version>-full.zip`) from [Releases](https://github.com/PS-PhinIT/365CMS.DE/releases) or [`RELEASE/PUBLIC/core/365cms/`](RELEASE/PUBLIC/core/365cms/).
 
 ```bash
 git clone https://github.com/PS-PhinIT/365CMS.DE.git
@@ -144,24 +143,25 @@ git clone https://github.com/PS-PhinIT/365CMS.DE.git
 ```
 
 > [!IMPORTANT]
-> Nginx ignores `.htaccess`. Block `config/`, `private/`, `logs/`, `backups/` and `cli.php` yourself; the rules are in [INSTALLATION.md](DOC/INSTALLATION.md).
+> Nginx ignores `.htaccess`. Block `config/`, `private/`, `logs/`, `backups/`, `cli.php` and `update-recover.php` yourself; the rules are in [INSTALLATION.md](DOC/INSTALLATION.md).
 
 ## Updating
 
 **From the admin.** *Admin > Updates* (`/admin/updates`) reads the update manifest `update.json` from 365cms.de, with GitHub as fallback. The updater downloads only from allowlisted hosts, checks the SHA-256 checksum from the manifest and installs only newer versions. `config/`, `uploads/`, `private/`, `backups/`, `logs/` and `cache/` stay untouched. Afterwards run the database update on the same page.
 
-**By hand.** Each release in [`RELEASE/`](RELEASE/) consists of:
+**By hand.** Since 4.3.4 the packages of the current release are in [`RELEASE/PUBLIC/core/365cms/`](RELEASE/PUBLIC/core/365cms/), the same files 365cms.de serves under `/marketplace/core/365cms/`; [`RELEASE/`](RELEASE/) keeps the release notes:
 
 | File | Content |
 |:---|:---|
-| `365CMS-<version>-update.zip` | Code only, for existing installations |
-| `365CMS-<version>-full.zip` | Complete package for new installations |
-| `365CMS-<version>-SHA256SUMS.txt` | Checksums of both archives |
-| `README-<version>.md` | Release notes and update hints |
+| `RELEASE/PUBLIC/core/365cms/365CMS-<version>-update.zip` | Code only, for existing installations |
+| `RELEASE/PUBLIC/core/365cms/365CMS-<version>-full.zip` | Complete package for new installations |
+| `RELEASE/PUBLIC/SHA256SUMS` | Checksums of all files in `RELEASE/PUBLIC/` (paths relative to that folder, e.g. `core/365cms/…`) |
+| `RELEASE/README-<version>.md` | Release notes and update hints |
 
 ```bash
-# in the folder with the downloaded packages
-sha256sum -c --ignore-missing 365CMS-4.3.4-SHA256SUMS.txt
+# in RELEASE/PUBLIC/ of a checkout; a single downloaded package is compared with
+# sha256 (update package) or full_package_sha256 (full package) in core/365cms/update.json
+sha256sum -c --ignore-missing SHA256SUMS
 
 # after copying the new code, in the installation's CMS/ folder, as the web server user
 php cli.php schema:status            # show the database status
@@ -202,7 +202,7 @@ Most documents contain an English and a German part.
 │   └── themes/       cms-default
 ├── DOC/              documentation
 ├── DOC_PLAN/         plans, audits, roadmap
-├── RELEASE/          update and full packages with SHA-256 sums
+├── RELEASE/          release notes; PUBLIC/ holds packages and SHA-256 sums
 └── SCREENSHOTS/
 ```
 
@@ -219,7 +219,7 @@ To build your own, start with [THEME-DEVELOPMENT.md](DOC/theme/THEME-DEVELOPMENT
 
 Pull requests are welcome. Keep them focused, describe changed behaviour in `DOC/` and in [Changelog.md](Changelog.md), and follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-Before you open a pull request, run `php -l` on changed files and the test runner `run-all.php` (69 suites, most of them without a database). The [security workflow](.github/workflows/security.yml) runs Semgrep, Trivy, a PHP lint and all tests against MariaDB 10.11 and MySQL 8.0.
+Before you open a pull request, run `php -l` on changed files and the test runner `run-all.php` (69 suites, most of them without a database).
 
 ## Reporting security issues
 
@@ -241,7 +241,7 @@ All changes are listed in [Changelog.md](Changelog.md) (German). Release notes p
 
 ## Deutsch
 
-**365CMS** ist ein selbst gehostetes CMS in PHP ohne Framework und ohne Build-Schritt, für Firmenwebsites, Fachblogs und Mitgliederportale. Formulare, Newsletter, Knowledgebase, Downloads, Feed-Aggregator und ein Community-Forum gehören zum Core. Aktuell ist Version **4.3.4** vom 27.12.2026 mit den Restpunkten aus dem Audit von 4.2.0 und aktualisierten, bereinigten Bibliotheken ([README-4.3.4.md](RELEASE/README-4.3.4.md)); 4.3.3 brachte die restlichen, bisher für 4.4 vorgemerkten Punkten aus dem Audit von 4.3.0 ; 4.3.2 behob die Befunde „niedrig“, 4.3.1 behob die Befunde „mittel“; 4.3.0 brachte die Konsole `cli.php`, gemeinsame Sperren für Hintergrundaufgaben und Alarme per Admin-Hinweis, Mail und Webhook.
+**365CMS** ist ein selbst gehostetes CMS in PHP ohne Framework und ohne Build-Schritt, für Firmenwebsites, Fachblogs und Mitgliederportale. Formulare, Newsletter, Knowledgebase, Downloads, Feed-Aggregator und ein Community-Forum gehören zum Core. Aktuell ist Version **4.3.4** vom 27.12.2026 mit den Restpunkten aus dem Audit von 4.2.0 und aktualisierten, bereinigten Bibliotheken ([README-4.3.4.md](RELEASE/README-4.3.4.md)); 4.3.3 brachte die restlichen, bisher für 4.4 vorgemerkten Punkte aus dem Audit von 4.3.0; 4.3.2 behob die Befunde „niedrig“, 4.3.1 behob die Befunde „mittel“; 4.3.0 brachte die Konsole `cli.php`, gemeinsame Sperren für Hintergrundaufgaben und Alarme per Admin-Hinweis, Mail und Webhook.
 
 **Auf einen Blick**
 
@@ -262,7 +262,7 @@ All changes are listed in [Changelog.md](Changelog.md) (German). Release notes p
 */5 * * * * php /pfad/zu/CMS/cron.php --task=all --quiet
 ```
 
-**Update:** Über *Admin > Updates* oder von Hand mit den Paketen aus [`RELEASE/`](RELEASE/). Vorher die SHA-256-Prüfsumme mit der Datei `SHA256SUMS.txt` vergleichen; nach dem Tausch der Dateien `php cli.php schema:update --backup` ausführen. Die Pakete sind derzeit nicht signiert. Vor jedem Update ein Backup anlegen.
+**Update:** Über *Admin > Updates* oder von Hand mit den Paketen aus [`RELEASE/PUBLIC/core/365cms/`](RELEASE/PUBLIC/core/365cms/). Vorher die SHA-256-Prüfsumme prüfen (in `RELEASE/PUBLIC/`: `sha256sum -c --ignore-missing SHA256SUMS`; ein einzeln geladenes Paket mit `sha256` bzw. `full_package_sha256` aus `core/365cms/update.json` vergleichen); nach dem Tausch der Dateien `php cli.php schema:update --backup` ausführen. Die Pakete sind derzeit nicht signiert. Vor jedem Update ein Backup anlegen.
 
 **Dokumentation:** [DOC/README.md](DOC/README.md), Installation in [DOC/INSTALLATION.md](DOC/INSTALLATION.md). Die meisten Dokumente haben einen englischen und einen deutschen Teil.
 

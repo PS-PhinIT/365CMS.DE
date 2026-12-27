@@ -63,7 +63,7 @@ Das CMS lädt Themes und Plugins nur aus `CMS/themes/` und `CMS/plugins/`.
 |---|---|
 | `CMS/` | productive application runtime |
 | `DOC/` | documentation |
-| `RELEASE/` | release packages per version (`365CMS-<version>-update.zip`, `-full.zip`, `-update.json`, `-SHA256SUMS.txt`, `README-<version>.md`); unsigned since 4.2.21. `tools/build-release.php` builds them reproducibly from a commit (4.3.0), `tools/sign-update.php` signs and verifies packages (4.2.9) once signing is used again; `PUBLIC/` is the marketplace upload (core, public plugins and themes), built by `tools/build-public.php` |
+| `RELEASE/` | `README-<version>.md` of the current release and `PUBLIC/`, the marketplace upload (core, public plugins and themes) with `SHA256SUMS`; since 4.3.4 the core packages are only in `PUBLIC/core/365cms/` (`365CMS-<version>-update.zip`, `-full.zip`, `update.json`), unsigned since 4.2.21. `tools/build-release.php` builds the core packages reproducibly from a commit (4.3.0; its output `365CMS-<version>-*` under `RELEASE/` is not committed), `tools/build-public.php` copies them into `PUBLIC/`, `tools/sign-update.php` signs and verifies packages (4.2.9) once signing is used again |
 | `DOC_PLAN/` | internal planning and audit reports (not part of the public documentation) |
 | `LICENSE` | licence (AGPL-3.0-or-later) |
 | `SCREENSHOTS/` | screenshots |
@@ -71,7 +71,7 @@ Das CMS lädt Themes und Plugins nur aus `CMS/themes/` und `CMS/plugins/`.
 | `README.md` | public README |
 | `Changelog.md` | changelog |
 
-`ASSETS/` and `tools/` are not part of this repository. The automated tests are versioned and run in CI; the documentation does not list individual test suites. / `ASSETS/` und `tools/` gehören nicht zu diesem Repository. Die automatisierten Tests sind versioniert und laufen in der CI; die Dokumentation nennt keine einzelnen Test-Suiten.
+`ASSETS/` and `tools/` are not part of this repository. The automated tests are versioned in the repository; the documentation does not list individual test suites. / `ASSETS/` und `tools/` gehören nicht zu diesem Repository. Die automatisierten Tests sind im Repository versioniert; die Dokumentation nennt keine einzelnen Test-Suiten.
 
 Rule: **always know whether you are editing runtime, documentation, or source context.**
 

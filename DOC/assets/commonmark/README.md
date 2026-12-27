@@ -7,7 +7,7 @@ Paketeinträge; keine Kollision mit Kopien derselben Bibliotheken in Plugins).
 
 ## Inhalt
 
-| Paket | Version | dist-Referenz (`.github/deps/composer.lock`) | Lizenz |
+| Paket | Version | dist-Referenz | Lizenz |
 |---|---|---|---|
 | `league/commonmark` | 2.11.5 | `e2a3df68b1ab87afda1929016432f63f9c429809` | BSD-3-Clause |
 | `league/config` | 1.2.0 | `754b3604fb2984c71f4af4a9cbe7b57f346ec1f3` | BSD-3-Clause |
@@ -16,8 +16,7 @@ Paketeinträge; keine Kollision mit Kopien derselben Bibliotheken in Plugins).
 | `nette/utils` | 4.1.7 | `08d394957db169a7295fcd455f63af200721610d` | BSD-3-Clause (gewählt aus BSD-3-Clause, GPL-2.0-only, GPL-3.0-only) |
 
 Nicht im Bündel: `psr/event-dispatcher` (liegt unter `CMS/assets/psr/EventDispatcher/`), `symfony/deprecation-contracts`
-(in `symfony/contracts` unter `CMS/assets/symfony-contracts/`), `symfony/polyfill-php80` (in `.github/deps/composer.json` per `replace`
-ausgeblendet; PHP ≥ 8.4).
+(in `symfony/contracts` unter `CMS/assets/symfony-contracts/`), `symfony/polyfill-php80` (PHP ≥ 8.4).
 
 | Datei | Bytes | SHA-256 (über LF-normalisierte Bytes) |
 |---|---|---|
@@ -40,7 +39,7 @@ ausgeblendet; PHP ≥ 8.4).
 
 ## Bauen und prüfen
 
-Das Build-Skript und die Lockdatei unter `.github/deps/` sind seit dem 27.12.2026 nicht mehr im Repository; vor dem Bauen aus der Historie holen (`git show a48e4ba^:.github/deps/build-commonmark-bundle.php`). Die Lockdatei dort nennt noch die alten Stände und muss vorher mit den Versionen aus der Tabelle oben aktualisiert werden.
+Das Build-Skript `build-commonmark-bundle.php`, die Lockdatei `composer.lock` und das Manifest `composer.json` (früher unter `.github/deps/`) sind seit dem 27.12.2026 (Commit `a48e4ba`) nicht mehr im Repository. Die folgenden Schritte beschreiben den Bau, wie er bis dahin lief; die Pfade `.github/deps/…` gibt es im Repository nicht mehr.
 
 1. Leeres Verzeichnis, darin genau die Stände der Lockdatei installieren (git-Quellen genügen):
    `composer require --no-plugins --no-scripts --prefer-source league/commonmark:2.11.5 league/config:1.2.0 dflydev/dot-access-data:3.0.3 nette/schema:1.4.0 nette/utils:4.1.7`
@@ -52,15 +51,12 @@ Das Build-Skript und die Lockdatei unter `.github/deps/` sind seit dem 27.12.202
    ```
    Das Skript bricht ab, wenn Version oder dist-Referenz eines Pakets im Vendor-Verzeichnis von der Lockdatei abweicht, eine Quelle ohne
    `declare(strict_types=1)` ist oder Klassennamen als Zeichenkette enthält. Zwei Läufe ergeben dieselben Bytes.
-3. Reproduzierbarkeit prüfen, ohne zu schreiben: derselbe Aufruf mit `--verify` (Exit 0 = byte-gleich). Die automatischen Tests prüfen das
-   ebenfalls, wenn `CMS_TEST_COMMONMARK_VENDOR=<verzeichnis>/vendor` gesetzt ist (sonst nur ein Hinweis).
+3. Reproduzierbarkeit prüfen, ohne zu schreiben: derselbe Aufruf mit `--verify` (Exit 0 = byte-gleich).
 4. Prüfsummen und Bytes oben eintragen; `ContentRenderer::VERSION` erhöhen und den Fingerabdruck der Render-Tests (`CR_FINGERPRINTS`)
    ergänzen, denn das HTML im Cache hängt vom Bündel ab.
-5. Bei einem Versionswechsel zusätzlich die Pins in `.github/deps/composer.json` und die Lockdatei
-   (`composer update --no-install --ignore-platform-reqs league/commonmark league/config dflydev/dot-access-data nette/schema nette/utils`
-   in `.github/deps/`), die Zeilen in `DOC/assets/README.md` und `ASSET.md` sowie die Tabelle oben anpassen.
+5. Bei einem Versionswechsel zusätzlich die Zeilen in `DOC/assets/README.md` und `ASSET.md` sowie die Tabelle oben anpassen.
 
-Automatisch geprüft werden am Bündel: Pins, `replace`, Kopfzeilen = Lockdatei, Prüfsummen, genau zwei Dateien, nur Namensräume
+Automatisch geprüft werden am Bündel: Kopfzeilen = Tabelle oben (Version, dist-Referenz), Prüfsummen, genau zwei Dateien, nur Namensräume
 `CMS\Vendor\…`, Lizenz nennt alle fünf Pakete, `.gitattributes`; dazu Laden über den Assets-Autoloader, keine globalen Klassen, jede
 Einfuhr vorhanden, Konfiguration im Schema und der XSS-Korpus des Renderers.
 

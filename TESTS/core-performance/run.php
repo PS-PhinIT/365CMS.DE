@@ -21,7 +21,23 @@
  *
  *   CMS_TEST_DB_HOST='127.0.0.1;port=3306' CMS_TEST_DB_USER=root CMS_TEST_DB_PASS=… php TESTS/core-performance/run.php [-v]
  *
- * `CMS_TEST_PERF_SCALE` (Standard 1) skaliert die Datenmenge; die Budgets hängen nicht von ihr ab.
+ * `CMS_TEST_PERF_SCALE` (Standard 1) skaliert die Datenmenge. Die Budgets hängen nicht von ihr ab, mit einer Ausnahme: Stapelabfragen
+ * mit fester Stapelgröße (`batchedLookups()`, z. B. der Verwendungsindex der Mediathek mit 200 Pfaden je Abfrage) zählen als eine
+ * Abfrage, wenn alle Stapel bis auf den letzten voll sind. Ihre Zahl wächst mit der Datenmenge (Medienordner mit 4.160 Dateien bei
+ * Faktor 10: 21 statt 3 Stapel, Audit 4.2 NEW-02); ein Rückfall auf eine Abfrage je Zeile fällt als nicht voller Stapel auf.
+ *
+ * Lasttest (Audit 4.2 AP-12, Lasttest außerhalb der Community): Mit `CMS_TEST_LOAD=1` folgt ein paralleler Lauf über die wichtigsten
+ * Seiten (eingebauter PHP-Server mit 8 Prozessen, `CMS_TEST_LOAD_REQUESTS` Aufrufe je Seite, Standard 40, davon 8 gleichzeitig) mit
+ * p95-Grenzen je Seite (`CMS_TEST_LOAD_P95_FRONTEND`, Standard 2000 ms; `CMS_TEST_LOAD_P95_ADMIN`, Standard 4000 ms). Ohne
+ * `CMS_TEST_PERF_SCALE` gilt dann Faktor 10 (50.000 Beiträge, 30.000 Formulareingänge). Die Zeiten des eingebauten Servers sind
+ * Vergleichswerte; harte Prüfungen bleiben Abfragezahl und EXPLAIN. Nicht Teil von `run-all.php`-Läufen ohne die Variable:
+ *
+ *   CMS_TEST_LOAD=1 CMS_TEST_DB_HOST=… CMS_TEST_DB_USER=… CMS_TEST_DB_PASS=… php TESTS/core-performance/run.php
+ *
+ * Die Testinstallation (`<temp>/cms-core-performance-<präfix><pid>-<zufall>`, Datenbank gleichen Namens) verlinkt `admin/`, `core/`,
+ * `includes/` usw. per symbolischer Verknüpfung in dieses Repository: Dateien darin NICHT bearbeiten, das ändert den Arbeitsbaum.
+ * Für Messungen mit geändertem Code `CMS_TEST_PERF_COPY=1` setzen (echte Kopie statt Verknüpfungen) und mit `CMS_TEST_PERF_KEEP=1`
+ * stehen lassen. Der Zufallsanteil trennt parallele Läufe auch dort, wo jeder Prozess dieselbe PID hat (Container: PID 1).
  */
 
 declare(strict_types=1);
@@ -70,7 +86,8 @@ function pages(): array
         ['Admin: Seiten', '/admin/pages', 'admin', 34, 200],
         ['Admin: Benutzer', '/admin/users', 'admin', 40, 200],
         ['Admin: Medien', '/admin/media', 'admin', 19, 200],
-        ['Admin: Medienordner', '/admin/media?path=2025/03', 'admin', 25, 200],
+        // Stapelabfragen des Verwendungsindex zählen als eine (batchSummary(), Audit 4.2 NEW-02): 25 → 23 (gemessen 27.12.2026).
+        ['Admin: Medienordner', '/admin/media?path=2025/03', 'admin', 23, 200],
         ['Admin: Bestellungen', '/admin/orders', 'admin', 26, 200],
         ['Admin: Formulare', '/admin/forms', 'admin', 26, 200],
         ['Admin: Formulareingänge', '/admin/form-submissions', 'admin', 21, 200],
@@ -108,6 +125,49 @@ function repeatLimit(string $pattern): int
     ][$pattern] ?? N_PLUS_ONE_MAX;
 }
 
+/** Abfragen des CSV-Exports ohne die Stapel (Anmeldung, Rechte, Einstellungen, Audit-Eintrag; gemessen 27.12.2026). */
+const CSV_EXPORT_BASE = 10;
+
+/** Gleichzeitige Aufrufe und Prozesse des eingebauten Servers im Lasttest. */
+const LOAD_CONCURRENCY = 8;
+
+/**
+ * Seiten des Lasttests: [Pfad, Konto, Grenze (frontend, admin oder info = nur Hinweis), erlaubte Status].
+ * Der Medienordner ist ohne Seitenaufteilung (FOLGEAUDIT-AP-12 INFO-13, UI-Entscheidung offen): Faktor 10 = 4.160 Dateien, 41 MB
+ * HTML, p95 rund 7 s; deshalb nur Hinweis. Ebenso die Suchen (LIKE über Titel, Auszug und Inhalt, jede Zeile wird gelesen; die
+ * Kategoriesuche liest seit 4.3.5 nur die Beiträge der Kategorie): bei Faktor 10 unter Last p95 mehrere Sekunden, offen. Die Suche
+ * drosselt viele Aufrufe einer Adresse bewusst (429).
+ *
+ * @return list<array{0: string, 1: ?string, 2: string, 3: list<int>}>
+ */
+function loadPages(): array
+{
+    return [
+        ['/', null, 'frontend', [200]],
+        ['/blog', null, 'frontend', [200]],
+        ['/blog?page=50', null, 'frontend', [200]],
+        ['/blog/beitrag-4000', null, 'frontend', [200]],
+        ['/kategorie/kategorie-3', null, 'frontend', [200]],
+        ['/kategorie/kategorie-9', null, 'frontend', [200]],
+        ['/kategorie/kategorie-3?page=20', null, 'frontend', [200]],
+        ['/tag/schlagwort-5', null, 'frontend', [200]],
+        ['/kategorie/kategorie-3?q=Nummer+12', null, 'info', [200]],
+        ['/search?q=Technik', null, 'info', [200, 429]],
+        ['/gibt-es-nicht-12345', null, 'frontend', [404]],
+        ['/feed', null, 'frontend', [200]],
+        ['/sitemap', null, 'frontend', [200]],
+        ['/member/dashboard', 'member', 'admin', [200]],
+        ['/admin', 'admin', 'admin', [200]],
+        ['/admin/posts', 'admin', 'admin', [200]],
+        ['/admin/users', 'admin', 'admin', [200]],
+        ['/admin/orders', 'admin', 'admin', [200]],
+        ['/admin/form-submissions', 'admin', 'admin', [200]],
+        ['/admin/form-submissions?status=new', 'admin', 'admin', [200]],
+        ['/admin/comments', 'admin', 'admin', [200]],
+        ['/admin/media?path=2025/03', 'admin', 'info', [200]],
+    ];
+}
+
 if (($argv[1] ?? '') === '--install') {
     installSite((string) $argv[2], (string) $argv[3]);
     exit(0);
@@ -124,8 +184,10 @@ if ($host === '' || (string) getenv('CMS_TEST_DB_USER') === '' || !extension_loa
     T::finish();
 }
 
-$dbName = TestDatabasePrefix::resolve('cperf_') . getmypid();
-$siteDir = sys_get_temp_dir() . '/cms-core-performance-' . getmypid();
+// Audit 4.2 NEW-03: Präfix, PID und Zufall, damit parallele oder stehengelassene Läufe (Container: immer PID 1) sich nicht
+// gegenseitig die Installation überschreiben oder löschen.
+$dbName = TestDatabasePrefix::resolve('cperf_') . getmypid() . '_' . bin2hex(random_bytes(3));
+$siteDir = sys_get_temp_dir() . '/cms-core-performance-' . $dbName;
 $server = null;
 register_shutdown_function(static function () use (&$server, $dbName, $siteDir): void {
     if (is_resource($server)) {
@@ -153,7 +215,8 @@ if ($code !== 0) {
     T::check(false, 'Testinstallation angelegt (Installer)');
     T::finish();
 }
-$scale = max(0.05, (float) (getenv('CMS_TEST_PERF_SCALE') ?: 1));
+$loadTest = getenv('CMS_TEST_LOAD') === '1';
+$scale = max(0.05, (float) (getenv('CMS_TEST_PERF_SCALE') ?: ($loadTest ? 10 : 1)));
 $sizes = array_map(static fn (int $n): int => max(10, (int) round($n * $scale)), CoreSiteFixture::DEFAULT_SIZES);
 $sizes['media'] = max(500, $sizes['media']);
 $seeded = CoreSiteFixture::seed(sitePdo($dbName), 'cms_', $sizes, $siteDir . '/uploads');
@@ -186,7 +249,14 @@ T::run('Abfragen je Seite: Budget, kein N+1, keine Schema-Arbeit (zweiter Aufruf
         $questions = budgetQuestions($page);
         $total += $questions;
         T::check($questions <= $budget, $label . ': ' . $questions . ' Abfragen (Budget ' . $budget . ')', patternReport($page['log']));
-        $repeats = array_filter(patterns($page['log']), static fn (int $count, string $pattern): bool => $count > repeatLimit($pattern), ARRAY_FILTER_USE_BOTH);
+        $batches = batchSummary($page['log']);
+        T::check($batches['problems'] === [], $label . ': Stapelabfragen voll (höchstens der letzte Stapel kleiner)', implode("\n", $batches['problems']));
+        foreach ($batches['families'] as $family => [$statements, $values]) {
+            if ($statements > 1) {
+                T::info(sprintf('%-30s %s: %d Stapel für %d Werte (als eine Abfrage gezählt)', $label, $family, $statements, $values));
+            }
+        }
+        $repeats = array_filter(patterns($batches['log']), static fn (int $count, string $pattern): bool => $count > repeatLimit($pattern), ARRAY_FILTER_USE_BOTH);
         T::check($repeats === [], $label . ': kein Abfragemuster öfter als ' . N_PLUS_ONE_MAX . ' mal', implode("\n", array_map(static fn (string $sql, int $n): string => $n . ' × ' . substr($sql, 0, 200), array_keys($repeats), $repeats)));
         $ddl = array_values(array_filter($page['log'], static fn (string $sql): bool => preg_match('/^\s*(CREATE|ALTER|DROP|SHOW\s+(FULL\s+)?(COLUMNS|INDEX))\b/i', $sql) === 1));
         T::check($page['ddl'] === 0, $label . ': keine Schema-Arbeit im Dauerbetrieb (' . $page['ddl'] . ' laut Server)', implode("\n", array_map(static fn (string $sql): string => substr(preg_replace('/\s+/', ' ', $sql) ?? '', 0, 160), $ddl)));
@@ -208,7 +278,7 @@ T::run('Folgeseiten einer Liste: nicht mehr Abfragen als die erste Seite', stati
 // AP-12.2: Startseite „Beliebt“ (INFO-11) und die Listen und Zähler im Adminbereich lasen vor 4.2.12 die ganze Tabelle und sortierten
 // sie (EXPLAIN: type ALL, „Using filesort“), weil views, created_at, status und last_login keinen Index hatten. Die Anweisungen
 // sind die der Seiten (allgemeines Abfrageprotokoll des Servers, Werte eingesetzt); die Indizes stehen in SchemaManager::REQUIRED_INDEXES.
-T::run('Indizes für Startseite „Beliebt“ und Admin-Listen: EXPLAIN ohne Vollscan und ohne Sortierung (AP-12.2)', static function () use ($dbName): void {
+T::run('Indizes für Startseite „Beliebt“ und Admin-Listen: EXPLAIN ohne Vollscan und ohne Sortierung (AP-12.2)', static function () use ($dbName, $base, $stats, &$jars): void {
     $now = date('Y-m-d H:i:s');
     $checks = [
         // [Bezeichnung, Anweisung, Alias der Haupttabelle, sortiert die Anweisung (ORDER BY … LIMIT)]
@@ -217,7 +287,6 @@ T::run('Indizes für Startseite „Beliebt“ und Admin-Listen: EXPLAIN ohne Vol
         // Bei 2.000 Benutzern sortiert der Optimierer lieber im Speicher (Kostenwahl, mit und ohne Index); geprüft wird deshalb an
         // einer Kopie mit 20-facher Zeilenzahl und denselben Indizes (CREATE TABLE … LIKE), wie sie eine große Installation hat.
         ['Admin: Benutzer, Seite 8, 40.000 Benutzer (UserService)', 'SELECT u.*, (SELECT COUNT(*) FROM cms_user_group_members ugm WHERE ugm.user_id = u.id) AS group_count FROM cms_perf_users_x20 u ORDER BY u.created_at DESC LIMIT 25 OFFSET 175', 'u', true],
-        ['Admin: Formulareingänge (FormSubmissionService)', "SELECT s.*, f.title AS form_title, (SELECT COUNT(*) FROM cms_form_submission_files sf WHERE sf.submission_id = s.id) AS file_count FROM cms_form_submissions s LEFT JOIN cms_form_forms f ON f.id = s.form_id WHERE 1=1 AND s.status <> 'trash' ORDER BY s.created_at DESC, s.id DESC LIMIT 25 OFFSET 0", 's', true],
         ['Admin-Übersicht: aktive Benutzer (DashboardService)', "SELECT COUNT(*) FROM cms_users WHERE status = 'active'", 'cms_users', false],
         ['Admin-Übersicht: heute angemeldet', 'SELECT COUNT(*) FROM cms_users WHERE last_login >= CURDATE() AND last_login < CURDATE() + INTERVAL 1 DAY', 'cms_users', false],
         ['Admin-Übersicht: heute registriert', 'SELECT COUNT(*) FROM cms_users WHERE created_at >= CURDATE() AND created_at < CURDATE() + INTERVAL 1 DAY', 'cms_users', false],
@@ -231,16 +300,20 @@ T::run('Indizes für Startseite „Beliebt“ und Admin-Listen: EXPLAIN ohne Vol
         SELECT CONCAT('x', u.id, '_', n.n), CONCAT('x', u.id, '_', n.n, '@example.test'), u.password, u.display_name, u.role, u.status, u.created_at - INTERVAL n.n DAY
         FROM cms_users u CROSS JOIN (SELECT id AS n FROM cms_users ORDER BY id LIMIT 19) n");
     $pdo->query('ANALYZE TABLE cms_posts, cms_users, cms_form_submissions, cms_perf_users_x20')->fetchAll();
-    $mysql = !str_contains((string) $pdo->query('SELECT VERSION()')->fetchColumn(), 'MariaDB');
-    foreach ($checks as [$label, $sql, $alias, $sorted]) {
-        // MySQL 8.0 verbindet die Formulareingänge mit den zwei Formularen der Testinstallation per Hash-Join und sortiert danach
-        // (Kostenwahl bei zwei Formularen); auf MySQL nur als Hinweis, offen im AP-12-Bericht (12.2).
-        if ($mysql && str_starts_with($label, 'Admin: Formulareingänge')) {
-            $plan = $pdo->query('EXPLAIN ' . $sql)->fetchAll(\PDO::FETCH_ASSOC);
-            T::info($label . ' (MySQL): ' . (string) json_encode(array_map(static fn (array $r): string => $r['table'] . ':' . $r['type'] . ':' . ($r['key'] ?? '-'), $plan)));
-            continue;
+    // Audit 4.2 AP-12.2 (Rest MySQL 8.0): Die Liste der Formulareingänge kommt aus dem Protokoll der Seite (Anweisung des Codes, nicht
+    // abgeschrieben), ohne und mit Statusfilter. Vor 4.3.5 verband sie die Formulare per LEFT JOIN; MySQL 8.0 wählte bei bis zu drei
+    // Formularen (frische Installation: zwei) einen Hash-Join über alle Eingänge mit Sortierung (EXPLAIN s: ALL, filesort).
+    foreach (['/admin/form-submissions' => [], '/admin/form-submissions?status=new' => ['new']] as $path => $params) {
+        $page = request($base, $path, $jars['admin'] ?? null, $stats, 'x' . md5($path));
+        $logged = array_values(array_filter($page['log'], static fn (string $sql): bool => str_contains($sql, 'FROM cms_form_submissions s') && str_contains($sql, 'ORDER BY s.created_at DESC')));
+        T::check(count($logged) === 1, 'Admin: Formulareingänge ' . $path . ': Listenabfrage im Protokoll der Seite (' . count($logged) . ')');
+        if ($logged !== []) {
+            $checks[] = ['Admin: Formulareingänge ' . $path . ' (FormSubmissionService::list)', $logged[0], 's', true, $params];
         }
-        $plan = $pdo->query('EXPLAIN ' . $sql)->fetchAll(\PDO::FETCH_ASSOC);
+    }
+    foreach ($checks as $check) {
+        [$label, $sql, $alias, $sorted] = $check;
+        $plan = explainRows($pdo, $sql, $check[4] ?? []);
         $row = array_values(array_filter($plan, static fn (array $r): bool => ($r['table'] ?? '') === $alias))[0] ?? [];
         $detail = json_encode($plan, JSON_UNESCAPED_UNICODE);
         T::check(($row['type'] ?? 'ALL') !== 'ALL' && ($row['key'] ?? null) !== null, $label . ': über einen Index (' . ($row['type'] ?? '?') . ', ' . ($row['key'] ?? 'kein Index') . ')', (string) $detail);
@@ -253,6 +326,149 @@ T::run('Indizes für Startseite „Beliebt“ und Admin-Listen: EXPLAIN ohne Vol
     $root = dirname(__DIR__, 2) . '/CMS';
     T::check(str_contains((string) file_get_contents($root . '/themes/cms-default/home.php'), 'ORDER BY p.views DESC'), 'home.php sortiert „Beliebt“ nach p.views');
     T::check(str_contains((string) file_get_contents($root . '/core/Services/DashboardService.php'), 'WHERE last_login >= CURDATE() AND last_login < CURDATE() + INTERVAL 1 DAY'), 'DashboardService zählt „heute“ als Bereich (kein DATE() auf der Spalte)');
+    $formService = (string) file_get_contents($root . '/core/Services/Forms/FormSubmissionService.php');
+    $listMethod = preg_match('/public function list\(.*?\n    }\n/s', $formService, $m) === 1 ? $m[0] : '';
+    T::check($listMethod !== '' && !str_contains($listMethod, 'LEFT JOIN {$this->formsTable}'), 'FormSubmissionService::list() liest Formulartitel ohne LEFT JOIN (Hash-Join auf MySQL 8.0)');
+});
+
+// Audit 4.2 NEW-01 (Lasttest): Das Kategoriearchiv prüfte vor 4.3.5 „Haupt- ODER Zusatzkategorie“ per OR mit EXISTS für jeden
+// veröffentlichten Beitrag (EXPLAIN: p über idx_status_published, DEPENDENT SUBQUERY auf post_category_rel, filesort); bei 50.000
+// Beiträgen 1,2 s je Aufruf, unter Last p95 8,7 s. Jetzt erst die Beiträge der Kategorie über idx_category und idx_category_id.
+T::run('Kategoriearchiv: EXPLAIN liest nur die Beiträge der Kategorie (Audit 4.2 NEW-01)', static function () use ($dbName, $base, $stats, $scale): void {
+    $pdo = sitePdo($dbName);
+    $pdo->query('ANALYZE TABLE cms_posts, cms_post_category_rel')->fetchAll();
+    // Kategorie und Unterkategorien wie ThemeArchiveRepository::getCategoryArchiveIds().
+    $ids = [(int) $pdo->query("SELECT id FROM cms_post_categories WHERE slug = 'kategorie-3'")->fetchColumn()];
+    for ($level = $ids; $level !== [];) {
+        $level = array_map('intval', $pdo->query('SELECT id FROM cms_post_categories WHERE parent_id IN (' . implode(',', $level) . ')')->fetchAll(\PDO::FETCH_COLUMN));
+        $ids = array_merge($ids, $level);
+    }
+    // Gleiche Beiträge in gleicher Reihenfolge wie die frühere Abfrage (OR EXISTS über alle veröffentlichten Beiträge), hier direkt
+    // in SQL; p.id DESC als Gleichstand-Regel ist neu (vorher bei gleichem Datum zufällig).
+    $perPage = (int) ($pdo->query("SELECT option_value FROM cms_settings WHERE option_name = 'posts_per_page'")->fetchColumn() ?: 10);
+    $perPage = ctype_digit((string) $perPage) && $perPage > 0 ? min(100, $perPage) : 10;
+    $childIds = [(int) $pdo->query("SELECT id FROM cms_post_categories WHERE slug = 'kategorie-9'")->fetchColumn()];
+    foreach ([['/kategorie/kategorie-3', $ids, 1, ''], ['/kategorie/kategorie-3?page=20', $ids, 20, ''], ['/kategorie/kategorie-9', $childIds, 1, ''], ['/kategorie/kategorie-3?q=Nummer+12', $ids, 1, 'Nummer 12']] as [$path, $catIds, $pageNo, $q]) {
+        $in = implode(',', array_map('intval', $catIds));
+        $search = $q !== '' ? ' AND (p.title LIKE ? OR p.excerpt LIKE ? OR p.content LIKE ?)' : '';
+        $reference = $pdo->prepare("SELECT p.slug FROM cms_posts p WHERE p.status = 'published' AND (p.published_at IS NULL OR p.published_at <= NOW()) AND p.has_locale_de = 1
+            AND (p.category_id IN ({$in}) OR EXISTS (SELECT 1 FROM cms_post_category_rel pcr WHERE pcr.post_id = p.id AND pcr.category_id IN ({$in}))){$search}
+            ORDER BY COALESCE(p.published_at, p.created_at) DESC, p.id DESC LIMIT {$perPage} OFFSET " . (($pageNo - 1) * $perPage));
+        $reference->execute($q !== '' ? array_fill(0, 3, '%' . $q . '%') : []);
+        $expected = $reference->fetchAll(\PDO::FETCH_COLUMN);
+        $body = request($base, $path, null, '', null)['body'];
+        preg_match_all('#/blog/(beitrag-\d+)#', $body, $m);
+        $shown = array_values(array_intersect(array_values(array_unique($m[1])), $expected));
+        T::check($expected !== [] && $shown === $expected, $path . ': dieselben ' . count($expected) . ' Beiträge in derselben Reihenfolge wie die bisherige Abfrage', 'erwartet ' . implode(',', $expected) . "\nangezeigt " . implode(',', array_values(array_unique($m[1]))));
+    }
+    foreach (['/kategorie/kategorie-3', '/kategorie/kategorie-3?page=20'] as $path) {
+        $page = request($base, $path, null, $stats, 'k' . md5($path));
+        T::same(200, $page['status'], $path . ': Status 200');
+        $logged = array_values(array_filter($page['log'], static fn (string $sql): bool => str_contains($sql, 'post_category_rel') && preg_match('/^\s*SELECT\s+(STRAIGHT_JOIN\s+)?(COUNT\(\*\)|p\.\*)/', $sql) === 1));
+        T::check(count($logged) === 2, $path . ': Zählung und Liste im Protokoll der Seite (' . count($logged) . ')');
+        foreach ($logged as $sql) {
+            $kind = preg_match('/^\s*SELECT\s+(STRAIGHT_JOIN\s+)?COUNT\(\*\)/', $sql) === 1 ? 'Zählung' : 'Liste';
+            // Ohne Suchbegriff sind alle Platzhalter Kategorie-IDs: je Teilabfrage zweimal (Haupt- und Zusatzkategorie).
+            $placeholders = substr_count($sql, '?');
+            if (!T::check($placeholders > 0 && $placeholders % (2 * count($ids)) === 0, $path . ' ' . $kind . ': Platzhalter je Teilabfrage für ' . count($ids) . ' Kategorien zweimal (' . $placeholders . ')')) {
+                continue;
+            }
+            $plan = explainRows($pdo, $sql, array_merge(...array_fill(0, intdiv($placeholders, count($ids)), $ids)));
+            $detail = (string) json_encode($plan, JSON_UNESCAPED_UNICODE);
+            $dependent = array_filter($plan, static fn (array $r): bool => str_contains(strtoupper((string) ($r['select_type'] ?? '')), 'DEPENDENT'));
+            T::check($dependent === [], $path . ' ' . $kind . ': keine abhängige Unterabfrage je Beitrag', $detail);
+            $scans = array_filter($plan, static fn (array $r): bool => in_array($r['table'] ?? '', ['p', 'cms_posts', 'cms_post_category_rel'], true) && ($r['type'] ?? '') === 'ALL');
+            T::check($scans === [], $path . ' ' . $kind . ': Beiträge und Zuordnungen ohne Vollscan', $detail);
+            // Beiträge der Kategorie über idx_category; die Zuordnungstabelle über einen ihrer Indizes (bei kleinem Anteil der
+            // Kategorie liest der Optimierer lieber den abdeckenden Index unique_post_category ganz als idx_category_id plus Zeile).
+            $byTable = static fn (string $table): array => array_values(array_filter($plan, static fn (array $r): bool => ($r['table'] ?? '') === $table));
+            T::check(in_array('idx_category', array_column($byTable('cms_posts'), 'key'), true), $path . ' ' . $kind . ': Beiträge der Kategorie über idx_category', $detail);
+            $rel = $byTable('cms_post_category_rel');
+            T::check($rel !== [] && array_intersect(array_column($rel, 'key'), ['idx_category_id', 'unique_post_category']) !== [], $path . ' ' . $kind . ': Zusatzkategorien über einen Index der Zuordnungstabelle', $detail);
+            // Beitragszeilen nur über den Primärschlüssel (Kategorie zuerst), ganz aus einem Index ohne Zeilenzugriff
+            // (idx_status_locale_*: Status, Sprache, Veröffentlichungsdatum, ID) oder – Teil „ohne Veröffentlichungsdatum“ der
+            // Liste – über beide Spalten von idx_status_published (status = …, published_at IS NULL). Vorher: alle veröffentlichten
+            // Beiträge über idx_status_published (nur status) bzw. einen anderen Index mit EXISTS je Zeile.
+            $p = array_values(array_filter($plan, static fn (array $r): bool => ($r['table'] ?? '') === 'p'));
+            $rowAccess = static fn (array $r): bool => in_array($r['type'], ['eq_ref', 'const'], true)
+                || preg_match('/(^|;\s*)Using index($|;)/', (string) ($r['Extra'] ?? '')) === 1
+                || (($r['key'] ?? '') === 'idx_status_published' && substr_count((string) ($r['ref'] ?? ''), 'const') === 2);
+            // Bei kleiner Datenmenge darf der Optimierer die veröffentlichten Beiträge über den Status lesen (MySQL 8.0 bei 5.000
+            // Beiträgen); verbindlich ab Faktor 5, darunter Hinweis. Die Form der Abfrage prüfen die Punkte oben.
+            $rowsOk = $p !== [] && array_reduce($p, static fn (bool $ok, array $r): bool => $ok && $rowAccess($r), true);
+            if ($scale >= 5) {
+                T::check($rowsOk, $path . ' ' . $kind . ': Beitragszeilen nur über den Primärschlüssel oder ganz aus einem Index', $detail);
+            } elseif (!$rowsOk) {
+                T::info($path . ' ' . $kind . ': Beitragszeilen über ' . implode(', ', array_map(static fn (array $r): string => $r['type'] . ' ' . ($r['key'] ?? '-'), $p)) . ' (Faktor ' . $scale . ', erst ab Faktor 5 geprüft)');
+            }
+        }
+    }
+});
+
+// Audit 4.2 AP-12.2 (Rest): Der CSV-Export blätterte vor 4.3.5 mit LIMIT 500 OFFSET n durch alle Eingänge. Jeder Stapel las alle
+// vorherigen Zeilen erneut (quadratisch; 150.000 Eingänge auf MySQL 8.0: über 200 s ohne Ausgabe), und Eingänge, die während des
+// Exports hinzukamen oder gelöscht wurden, verschoben die Stapel (doppelte oder fehlende Zeilen). Jetzt über (created_at, id).
+T::run('CSV-Export Formulareingänge: Keyset statt OFFSET (Audit 4.2 AP-12.2)', static function () use ($dbName, $base, $stats, &$jars): void {
+    $expected = array_map('intval', sitePdo($dbName)->query("SELECT id FROM cms_form_submissions WHERE status <> 'trash' ORDER BY created_at DESC, id DESC")->fetchAll(\PDO::FETCH_COLUMN));
+    $started = microtime(true);
+    $page = request($base, '/admin/form-submissions?export=csv', $jars['admin'] ?? null, $stats, 'csv' . md5((string) count($expected)));
+    $seconds = microtime(true) - $started;
+    T::same(200, $page['status'], 'CSV-Export: Status 200');
+    $handle = fopen('php://temp', 'w+b');
+    fwrite($handle, (string) preg_replace('/^\xEF\xBB\xBF/', '', $page['body']));
+    rewind($handle);
+    $header = fgetcsv($handle, null, ';', '"', '');
+    $ids = [];
+    while (($row = fgetcsv($handle, null, ';', '"', '')) !== false) {
+        if ($row !== [null]) {
+            $ids[] = (int) $row[0];
+        }
+    }
+    fclose($handle);
+    T::check(is_array($header) && count($header) >= 7, 'CSV-Export: Kopfzeile mit Spalten');
+    T::same(count($expected), count($ids), 'CSV-Export: alle ' . count($expected) . ' Eingänge außerhalb des Papierkorbs');
+    T::same(count($ids), count(array_unique($ids)), 'CSV-Export: keine ID doppelt');
+    T::check($ids === $expected, 'CSV-Export: Reihenfolge wie die Liste (Datum, dann ID absteigend)');
+    $offsets = array_values(array_filter($page['log'], static fn (string $sql): bool => str_contains($sql, 'cms_form_submissions') && preg_match('/\bOFFSET\s+[1-9]/i', $sql) === 1));
+    T::check($offsets === [], 'CSV-Export: kein OFFSET über die Eingänge (' . count($offsets) . ' Anweisungen)', implode("\n", array_map(static fn (string $sql): string => substr((string) preg_replace('/\s+/', ' ', $sql), 0, 200), array_slice($offsets, 0, 3))));
+    // Ein Stapel je 500 Eingänge, dazu die leere Abfrage nach einem vollen letzten Stapel; der Rest wie eine Seite des Adminbereichs.
+    $batches = intdiv(count($expected), 500) + 1;
+    $budget = CSV_EXPORT_BASE + $batches;
+    T::check(budgetQuestions($page) <= $budget, 'CSV-Export: ' . budgetQuestions($page) . ' Abfragen (Budget ' . CSV_EXPORT_BASE . ' + ' . $batches . ' Stapel)', patternReport($page['log']));
+    T::info(sprintf('CSV-Export: %d Eingänge, %d Abfragen, %.2f s, %d KB', count($ids), budgetQuestions($page), $seconds, (int) (strlen($page['body']) / 1024)));
+});
+
+// Audit 4.2 AP-12 (Lasttest außerhalb der Community): parallele Aufrufe gegen die skalierte Installation, p95 je Seite. Vor 4.3.5
+// lag das Kategoriearchiv bei Faktor 10 unter 8 parallelen Aufrufen bei p95 8,7 s (NEW-01).
+T::run('Lasttest: parallele Aufrufe, p95 je Seite (CMS_TEST_LOAD=1, Audit 4.2 AP-12)', static function () use ($loadTest, $siteDir, $scale, &$jars): void {
+    if (!$loadTest) {
+        T::info('übersprungen: CMS_TEST_LOAD=1 nicht gesetzt (Lasttest mit Faktor 10 dauert mehrere Minuten)');
+
+        return;
+    }
+    $perPage = max(8, (int) (getenv('CMS_TEST_LOAD_REQUESTS') ?: 40));
+    $limits = ['frontend' => (int) (getenv('CMS_TEST_LOAD_P95_FRONTEND') ?: 2000), 'admin' => (int) (getenv('CMS_TEST_LOAD_P95_ADMIN') ?: 4000)];
+    [$loadServer, $loadBase] = startServer($siteDir, LOAD_CONCURRENCY, true);
+    try {
+        T::info(sprintf('Lasttest: Faktor %s, %d Aufrufe je Seite, %d gleichzeitig, Grenzen p95 Frontend %d ms, Adminbereich %d ms', (string) $scale, $perPage, LOAD_CONCURRENCY, $limits['frontend'], $limits['admin']));
+        foreach (loadPages() as [$path, $account, $kind, $statuses]) {
+            $jar = $account !== null ? ($jars[$account] ?? null) : null;
+            request($loadBase, $path, $jar, '', null);
+            $result = loadRun($loadBase, $path, $jar, $perPage, LOAD_CONCURRENCY);
+            $unexpected = array_diff_key($result['codes'], array_flip($statuses));
+            T::check($unexpected === [], $path . ': Status ' . implode('/', $statuses), (string) json_encode($result['codes']));
+            $line = sprintf('%-28s p50 %5d ms, p95 %5d ms, max %5d ms, %6d KB, %s', $path, $result['p50'], $result['p95'], $result['max'], $result['kb'], (string) json_encode($result['codes']));
+            if ($kind === 'info') {
+                T::info($line . ' (nur Hinweis)');
+                continue;
+            }
+            T::check($result['p95'] <= $limits[$kind], sprintf('%s: p95 %d ms (Grenze %d ms)', $path, $result['p95'], $limits[$kind]), $line);
+            T::info($line);
+        }
+    } finally {
+        proc_terminate($loadServer);
+        proc_close($loadServer);
+    }
 });
 
 // AP-12.8: Lighthouse mobil gegen dieselbe Installation (nur mit node, Playwright, Lighthouse und chrome-launcher, sonst Hinweis).
@@ -312,6 +528,8 @@ function sitePdo(string $dbName): \PDO
 /**
  * Testinstallation ohne Kopie des Codes: Verzeichnisse und Dateien des Repositorys als symbolische Verknüpfung, eigene `cache/`,
  * `logs/`, `uploads/`, `config/` und eigene Kopien von `index.php` und `config.php` (beide bestimmen Pfade über `__DIR__`).
+ * Wer in der Testinstallation Code ändert, ändert das Repository. Mit `CMS_TEST_PERF_COPY=1` eine echte Kopie (Messungen mit
+ * geändertem Code, Audit 4.2 NEW-03).
  */
 function buildSite(string $siteDir): void
 {
@@ -322,7 +540,11 @@ function buildSite(string $siteDir): void
         if (in_array($entry, ['.', '..', 'cache', 'logs', 'uploads', 'config', 'backups', 'private', 'index.php', 'config.php', 'install.lock'], true)) {
             continue;
         }
-        symlink($source . '/' . $entry, $siteDir . '/' . $entry);
+        if (getenv('CMS_TEST_PERF_COPY') === '1') {
+            copyTree($source . '/' . $entry, $siteDir . '/' . $entry);
+        } else {
+            symlink($source . '/' . $entry, $siteDir . '/' . $entry);
+        }
     }
     copy($source . '/index.php', $siteDir . '/index.php');
     copy($source . '/config.php', $siteDir . '/config.php');
@@ -388,8 +610,79 @@ function seedMediaUsage(\PDO $pdo, array $sizes): void
     $pdo->prepare("INSERT INTO cms_settings (option_name, option_value, autoload) VALUES ('media_usage_index_built_at', ?, 1)")->execute([$now]);
 }
 
+/**
+ * EXPLAIN einer protokollierten Anweisung mit ihren Platzhalterwerten.
+ *
+ * @param list<mixed> $params
+ * @return list<array<string, mixed>>
+ */
+function explainRows(\PDO $pdo, string $sql, array $params): array
+{
+    $statement = $pdo->prepare('EXPLAIN ' . $sql);
+    $statement->execute($params);
+
+    return $statement->fetchAll(\PDO::FETCH_ASSOC);
+}
+
+/**
+ * Lastlauf: `$count` Aufrufe einer Seite, je `$concurrency` gleichzeitig (curl_multi), Zeiten in Millisekunden.
+ *
+ * @return array{p50: int, p95: int, max: int, kb: int, codes: array<int, int>}
+ */
+function loadRun(string $base, string $path, ?string $jar, int $count, int $concurrency): array
+{
+    $multi = curl_multi_init();
+    $queued = 0;
+    $active = 0;
+    $times = [];
+    $codes = [];
+    $bytes = 0;
+    $add = static function () use ($multi, $base, $path, $jar, $count, &$queued, &$active): void {
+        if ($queued >= $count) {
+            return;
+        }
+        $ch = curl_init($base . $path);
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 120, CURLOPT_HTTPHEADER => ['User-Agent: Mozilla/5.0 (X11; Linux x86_64) core-performance-load']]);
+        if ($jar !== null) {
+            curl_setopt($ch, CURLOPT_COOKIEFILE, $jar);
+        }
+        curl_multi_add_handle($multi, $ch);
+        $queued++;
+        $active++;
+    };
+    for ($i = 0; $i < $concurrency; $i++) {
+        $add();
+    }
+    do {
+        curl_multi_exec($multi, $running);
+        curl_multi_select($multi, 0.05);
+        while (($info = curl_multi_info_read($multi)) !== false) {
+            $ch = $info['handle'];
+            $times[] = (int) round(curl_getinfo($ch, CURLINFO_TOTAL_TIME) * 1000);
+            $code = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+            $codes[$code] = ($codes[$code] ?? 0) + 1;
+            $bytes = strlen((string) curl_multi_getcontent($ch));
+            curl_multi_remove_handle($multi, $ch);
+            curl_close($ch);
+            $active--;
+            $add();
+        }
+    } while ($running > 0 || $active > 0);
+    curl_multi_close($multi);
+    sort($times);
+    $n = count($times);
+
+    return [
+        'p50' => $n > 0 ? $times[intdiv($n, 2)] : 0,
+        'p95' => $n > 0 ? $times[min($n - 1, (int) ceil($n * 0.95) - 1)] : 0,
+        'max' => $n > 0 ? $times[$n - 1] : 0,
+        'kb' => (int) ($bytes / 1024),
+        'codes' => $codes,
+    ];
+}
+
 /** @return array{0: resource, 1: string} Prozess und Basis-URL */
-function startServer(string $siteDir, int $workers = 1): array
+function startServer(string $siteDir, int $workers = 1, bool $opcache = false): array
 {
     $probe = stream_socket_server('tcp://127.0.0.1:0');
     $port = (int) substr((string) stream_socket_get_name($probe, false), strrpos((string) stream_socket_get_name($probe, false), ':') + 1);
@@ -401,7 +694,9 @@ function startServer(string $siteDir, int $workers = 1): array
     if ($workers > 1) {
         $env['PHP_CLI_SERVER_WORKERS'] = (string) $workers;
     }
-    $process = proc_open([PHP_BINARY, '-S', '127.0.0.1:' . $port, '-t', $siteDir, __DIR__ . '/router.php'], [0 => ['file', '/dev/null', 'r'], 1 => ['file', $siteDir . '/logs/server.log', 'a'], 2 => ['file', $siteDir . '/logs/server.log', 'a']], $pipes, $siteDir, $env);
+    // Lasttest: OPcache wie im Betrieb (sonst übersetzt jeder Aufruf den ganzen Code neu); die Zählläufe brauchen es nicht.
+    $command = $opcache ? [PHP_BINARY, '-d', 'opcache.enable_cli=1', '-S', '127.0.0.1:' . $port, '-t', $siteDir, __DIR__ . '/router.php'] : [PHP_BINARY, '-S', '127.0.0.1:' . $port, '-t', $siteDir, __DIR__ . '/router.php'];
+    $process = proc_open($command, [0 => ['file', '/dev/null', 'r'], 1 => ['file', $siteDir . '/logs/server.log', 'a'], 2 => ['file', $siteDir . '/logs/server.log', 'a']], $pipes, $siteDir, $env);
     $base = 'http://127.0.0.1:' . $port;
     for ($i = 0; $i < 100; $i++) {
         $socket = @fsockopen('127.0.0.1', $port, $errno, $errstr, 0.1);
@@ -491,7 +786,63 @@ function budgetQuestions(array $page): int
 {
     $occasional = array_filter($page['log'], static fn (string $sql): bool => preg_match('/^\s*DELETE FROM \S*login_attempts WHERE attempted_at < \?/i', $sql) === 1);
 
-    return $page['questions'] - count($occasional);
+    return $page['questions'] - count($occasional) - batchSummary($page['log'])['extra'];
+}
+
+/**
+ * Stapelabfragen mit fester Stapelgröße (Audit 4.2 NEW-02): [Muster (Gruppe 1 = Name der Familie), Stapelgröße]. Ihre Zahl wächst
+ * mit der Datenmenge (z. B. Dateien eines Medienordners), nicht mit der Zahl der Listenzeilen einer Seite.
+ *
+ * @return list<array{0: string, 1: int}>
+ */
+function batchedLookups(): array
+{
+    return [
+        // DatabaseMediaUsageStore::rowsForPaths() (CHUNK = 200): Verwendungen aller Dateien des Medienordners.
+        ['/^\s*SELECT media_path, content_type, content_id, context FROM (cms_media_usage) WHERE media_path IN \(([?,\s]*)\)/', 200],
+        // ContentTableReferenceExtractor::describeMany() (500 je Abfrage): Titel der verwendenden Beiträge und Seiten.
+        ['/^\s*SELECT id, title, slug FROM (cms_posts|cms_pages) WHERE id IN \(([?,\s]*)\)/', 500],
+    ];
+}
+
+/**
+ * Stapelabfragen einer Anfrage: Stapel je Familie, Zahl der zusätzlichen Stapel (zählen nicht gegen das Budget), Verstöße (mehr als
+ * ein nicht voller Stapel = keine Stapelung, sondern Abfragen je Zeile) und das Protokoll mit einem Stapel je gültiger Familie.
+ *
+ * @param list<string> $log
+ * @return array{extra: int, problems: list<string>, families: array<string, array{0: int, 1: int}>, log: list<string>}
+ */
+function batchSummary(array $log): array
+{
+    $members = [];
+    foreach ($log as $index => $sql) {
+        foreach (batchedLookups() as [$regex, $chunk]) {
+            if (preg_match($regex, $sql, $m) === 1) {
+                $members[$m[1]][] = [$index, substr_count($m[2], '?'), $chunk];
+                break;
+            }
+        }
+    }
+    $extra = 0;
+    $problems = [];
+    $families = [];
+    $drop = [];
+    foreach ($members as $family => $statements) {
+        $sizes = array_column($statements, 1);
+        $chunk = $statements[0][2];
+        $notFull = count(array_filter($sizes, static fn (int $size): bool => $size !== $chunk));
+        $families[$family] = [count($statements), array_sum($sizes)];
+        if ($notFull > 1) {
+            $problems[] = $family . ': ' . $notFull . ' von ' . count($statements) . ' Stapeln nicht voll (' . $chunk . '), Größen ' . implode(', ', $sizes);
+            continue;
+        }
+        $extra += count($statements) - 1;
+        foreach (array_slice($statements, 1) as [$index]) {
+            $drop[$index] = true;
+        }
+    }
+
+    return ['extra' => $extra, 'problems' => $problems, 'families' => $families, 'log' => array_values(array_diff_key($log, $drop))];
 }
 
 function patternReport(array $log): string
@@ -502,6 +853,21 @@ function patternReport(array $log): string
     }
 
     return implode("\n", $lines);
+}
+
+function copyTree(string $source, string $target): void
+{
+    if (is_link($source) || is_file($source)) {
+        copy($source, $target);
+
+        return;
+    }
+    mkdir($target, 0755, true);
+    foreach (scandir($source) ?: [] as $entry) {
+        if ($entry !== '.' && $entry !== '..') {
+            copyTree($source . '/' . $entry, $target . '/' . $entry);
+        }
+    }
 }
 
 function removeTree(string $dir): void

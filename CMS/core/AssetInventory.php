@@ -427,9 +427,24 @@ final class AssetInventory
         if (!is_dir($path)) {
             return 0;
         }
+        // Nicht lesbare Unterordner (CATCH_GET_CHILD) und Dateien ohne stat (z. B. verwaiste Symlinks) zählen nicht mit,
+        // statt die Seite mit einer Ausnahme abzubrechen; die Größe ist dann eine Untergrenze.
         $size = 0;
-        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($path, \FilesystemIterator::SKIP_DOTS)) as $file) {
-            $size += $file->getSize();
+        try {
+            $files = new \RecursiveIteratorIterator(
+                new \RecursiveDirectoryIterator($path, \FilesystemIterator::SKIP_DOTS),
+                \RecursiveIteratorIterator::LEAVES_ONLY,
+                \RecursiveIteratorIterator::CATCH_GET_CHILD
+            );
+            foreach ($files as $file) {
+                try {
+                    $size += (int) $file->getSize();
+                } catch (\RuntimeException) {
+                    continue;
+                }
+            }
+        } catch (\UnexpectedValueException) {
+            return $size;
         }
 
         return $size;

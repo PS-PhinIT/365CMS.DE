@@ -25,7 +25,7 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 | Mehrsprachigkeit (Inhaltsplattform C) | 🔴 für 4.4.0 eingeplant | Architektur erst nach B |
 | Live Editor Preview | 🔴 für 4.4.0 eingeplant | CSP-sichere Split-View im Editor |
 | Managed Public API | 🔴 für 4.4.0 eingeplant | Client Credentials/API-Keys, Scopes und OpenAPI |
-| Link-Eigenschaften im Editor, Kennzeichnung „Anzeige“ | 🔴 für 4.3.5 geplant ([v4.3.5/README.md](v4.3.5/README.md), Schema bleibt v28) | Entscheidungen D435-01 … D435-21 freigeben, eigener PR nach 4.3.4 |
+| Link-Eigenschaften im Editor, Kennzeichnung „Anzeige“ | 🔴 für 4.3.6 geplant ([v4.3.6/README.md](v4.3.6/README.md), Schema bleibt v28), Plan am 27.12.2026 gegen den Code von 4.3.4 geprüft und korrigiert | Entscheidungen D436-01 … D436-22 freigeben, vor allem die Abweichungen vom Wunsch (D436-05 nur externe Links, D436-07 Badge „Anzeige“ statt „Sponsored“); eigener PR nach 4.3.5 |
 
 ## Noch offene Punkte
 

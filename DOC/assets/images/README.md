@@ -26,8 +26,8 @@ interne Runtime-Assets und kein Drittanbieter-Paket.
 
 | Datei | Abmessungen | Verwendung |
 |---|---:|---|
-| `365CMS-DASHBOARD-Admin-100px.png` | 90 × 100 px | Admin-Dashboard / Administration |
-| `365CMS-DASHBOARD-Member-100px.png` | 90 × 100 px | Member-Dashboard / Mitgliederbereich |
+| `365CMS-DASHBOARD-Admin-100px.png` | 90 × 100 px | Icon im Admin-Header |
+| `365CMS-DASHBOARD-Member-100px.png` | 90 × 100 px | Logo und Favicon im Mitgliederbereich |
 
 ### Logos mit Text
 
@@ -52,9 +52,13 @@ interne Runtime-Assets und kein Drittanbieter-Paket.
   Theme-Templates referenziert werden.
 - Im Code genutzt werden `LOGO_365CMS-150px.png` (Logo in den
   Schema.org-Daten), `LOGO_365CMS-wo_Text-50px.png` (Standard-Favicon über den
-  Filter `site_favicon_default`) und `plugin-not-found.svg`. `LOGO_365CMS-75px.png`
-  ist von außen verlinkt (README im Repository-Root), die Dashboard-Icons und
-  `LOGO_365CMS-wo_Text-75px.png` gehören zum Markenbestand.
+  Filter `site_favicon_default`), `365CMS-DASHBOARD-Admin-100px.png` (Icon im
+  Admin-Header, `admin/partials/header.php`), `365CMS-DASHBOARD-Member-100px.png`
+  (Logo im Mitgliederbereich und dort Favicon über `site_favicon_default`,
+  `member/partials/header.php`) und `plugin-not-found.svg`.
+  `LOGO_365CMS-wo_Text-75px.png` ist von außen verlinkt (README im
+  Repository-Root und `DOC/README.md`, über `https://365cms.de/assets/images/`).
+  `LOGO_365CMS-75px.png` nutzt derzeit nichts; es gehört nur zum Markenbestand.
 - Seit 4.3.4 sind die ungenutzten Varianten `LOGO_365CMS-100px.png`,
   `-120px.png`, `-125px.png`, `-wo_Text-150px.png` und die drei reinen
   Schriftzüge `LOGO_365CMS-onlyText-125px/160px/200px.png` nicht mehr

@@ -357,8 +357,11 @@ T::run('Konfiguration: Manifeste und .gitignore sind in sich stimmig', static fu
 
     $core = $read('CMS/update.json');
     $manifests = ['CMS/update.json' => $core];
-    if (is_file($root . '/RELEASE/365CMS-' . $core['version'] . '-update.json')) {
-        $manifests['RELEASE'] = $read('RELEASE/365CMS-' . $core['version'] . '-update.json');
+    // Seit 4.3.4 liegt das veröffentlichte Manifest nur noch im Marketplace-Upload (RELEASE/PUBLIC/core/365cms/update.json).
+    // Geprüft wird, solange es dieselbe Version beschreibt (beim Release-Schnitt wird es neu gebaut).
+    $public = is_file($root . '/RELEASE/PUBLIC/core/365cms/update.json') ? $read('RELEASE/PUBLIC/core/365cms/update.json') : [];
+    if (($public['version'] ?? null) === $core['version']) {
+        $manifests['RELEASE'] = $public;
         T::same($core['notes'], $manifests['RELEASE']['notes'], 'Release-Manifest trägt denselben Hinweistext');
         T::same($core['checksum_sha256'], $manifests['RELEASE']['checksum_sha256'], 'Release-Manifest trägt dieselbe Prüfsumme');
     }

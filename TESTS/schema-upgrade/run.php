@@ -178,25 +178,38 @@ try {
     $zip = new ZipArchive();
     $sources = [];
     // 42X-08: Ausgangspakete. Liegt ein Paket nicht mehr unter RELEASE/ (seit 4.2.0 nur der aktuelle Stand), kommt es aus dem Commit
-    // vor seiner Löschung, geprüft gegen die SHA256SUMS desselben Commits. Ein flacher Checkout (CI) hat die Historie nicht: dann
-    // 4.0.0 aus dem Git-Tag, 4.1.8 entfällt mit Hinweis.
-    $releasePackage = static function (string $version) use ($repo, $tmp): ?string {
+    // vor seiner Löschung, geprüft gegen die SHA256SUMS desselben Commits. Audit 4.2 AP-10 (Schritt 4.1.8 → 4.2.0): Ein flacher
+    // Checkout (CI) hat die Historie nicht; dann aus dem festen Commit in $releaseHistory (einzeln holen: git fetch --no-tags
+    // --depth=1 --filter=blob:none origin <commit>),
+    // geprüft gegen die hier hinterlegte Prüfsumme des ausgelieferten Pakets. Fehlt auch er: 4.0.0 aus dem Git-Tag, 4.1.8 entfällt
+    // mit Hinweis (in der CI: Fehler, siehe „Ausgangsstände“).
+    $releaseHistory = [
+        // Version => [letzter Commit mit dem Paket unter RELEASE/ (vor b85a8a49 „delete old Release Files“), SHA-256 des Pakets]
+        '4.0.0' => ['13e759784c31f152770732561177b7f88c21ad89', '925ce53c769ac175cfd1ef81faa94a70a57b733bd8ef89a2bff488e5b643ca72'],
+        '4.1.8' => ['13e759784c31f152770732561177b7f88c21ad89', '54d22b37f5d07c4f1b878d57b9ee105abab9022e40583053c0c4817b1a0dcdde'],
+    ];
+    $releasePackage = static function (string $version) use ($repo, $tmp, $releaseHistory): ?string {
         $file = $repo . '/RELEASE/365CMS-' . $version . '-full.zip';
         if (is_file($file)) {
             return $file;
         }
         $git = 'git -C ' . escapeshellarg($repo) . ' ';
         $deletedIn = trim((string) shell_exec($git . 'log -1 --format=%H --diff-filter=D -- ' . escapeshellarg('RELEASE/365CMS-' . $version . '-full.zip') . ' 2>/dev/null'));
-        if (preg_match('/^[0-9a-f]{40}$/', $deletedIn) !== 1) {
+        $commit = preg_match('/^[0-9a-f]{40}$/', $deletedIn) === 1 ? $deletedIn . '^' : ($releaseHistory[$version][0] ?? '');
+        if ($commit === '') {
             return null;
         }
         $target = $tmp . '/365CMS-' . $version . '-full.zip';
         @mkdir($tmp, 0755, true);
-        shell_exec($git . 'show ' . escapeshellarg($deletedIn . '^:RELEASE/365CMS-' . $version . '-full.zip') . ' > ' . escapeshellarg($target) . ' 2>/dev/null');
-        $sums = (string) shell_exec($git . 'show ' . escapeshellarg($deletedIn . '^:RELEASE/365CMS-' . $version . '-SHA256SUMS.txt') . ' 2>/dev/null');
-        $expected = preg_match('/^([0-9a-f]{64})\s+365CMS-' . preg_quote($version, '/') . '-full\.zip$/m', $sums, $match) === 1 ? $match[1] : '';
+        @unlink($target);
+        shell_exec($git . 'show ' . escapeshellarg($commit . ':RELEASE/365CMS-' . $version . '-full.zip') . ' > ' . escapeshellarg($target) . ' 2>/dev/null');
+        $expected = $releaseHistory[$version][1] ?? '';
+        if ($expected === '') {
+            $sums = (string) shell_exec($git . 'show ' . escapeshellarg($commit . ':RELEASE/365CMS-' . $version . '-SHA256SUMS.txt') . ' 2>/dev/null');
+            $expected = preg_match('/^([0-9a-f]{64})\s+365CMS-' . preg_quote($version, '/') . '-full\.zip$/m', $sums, $match) === 1 ? $match[1] : '';
+        }
 
-        return is_file($target) && $expected !== '' && hash_equals($expected, (string) hash_file('sha256', $target)) ? $target : null;
+        return is_file($target) && filesize($target) > 0 && $expected !== '' && hash_equals($expected, (string) hash_file('sha256', $target)) ? $target : null;
     };
     $package400 = $releasePackage('4.0.0');
     if ($package400 !== null && $zip->open($package400) === true) {
@@ -235,8 +248,13 @@ try {
         }
     }
     T::run('Ausgangsstände für die Upgrade-Prüfung', static function () use ($sources): void {
+        // Audit 4.2 AP-10: In der CI (GitHub Actions setzt CI=true) muss der Workflow Tags und den Paket-Commit holen; fehlt dort ein
+        // Ausgangsstand, ist das ein Fehler statt eines stillen Hinweises (sonst liefe z. B. der Schritt 4.1.8 → 4.2.0 nie).
+        $ci = getenv('CI') === 'true';
         foreach (['4.0.0 (v25)', '4.1.8 (v26)', '4.2.0 (v27)'] as $label) {
-            if (!isset($sources[$label])) {
+            if ($ci) {
+                T::check(isset($sources[$label]), 'CI: Ausgangsstand ' . $label . ' vorhanden (Paket, Git-Historie, fester Paket-Commit oder Tag)');
+            } elseif (!isset($sources[$label])) {
                 T::info('übersprungen: Ausgangsstand ' . $label . ' weder als Paket unter RELEASE/ (oder in der Git-Historie) noch als Git-Tag vorhanden');
             }
         }

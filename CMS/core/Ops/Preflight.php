@@ -497,7 +497,7 @@ final class Preflight
                     $state['sodium'] ? 'Erzwungen, aber kein gültiger Schlüssel' : 'Erzwungen, aber sodium fehlt',
                     'warning',
                     $state['sodium']
-                        ? 'Alle hinterlegten Schlüssel sind abgelaufen, widerrufen oder fehlerhaft; automatische Core-Updates sind gesperrt. Core manuell mit dem Vollpaket aktualisieren (Signatur vorher mit RELEASE/tools/sign-update.php verify prüfen).'
+                        ? 'Alle hinterlegten Schlüssel sind abgelaufen, widerrufen oder fehlerhaft; automatische Core-Updates sind gesperrt. Core manuell mit dem Vollpaket aktualisieren (Signatur vorher mit RELEASE/tools/sign-update.php verify aus dem Repository prüfen, ohne Signatur die SHA-256 mit full_package_sha256 aus dem Update-Feed vergleichen); Schlüsselwechsel siehe DOC/core/SECURITY.md, Abschnitt 8a.'
                         : 'PHP-Erweiterung sodium aktivieren; ohne sie sind automatische Core-Updates gesperrt.',
                 ],
         };

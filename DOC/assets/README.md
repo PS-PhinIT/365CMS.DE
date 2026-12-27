@@ -4,7 +4,7 @@
 ## Inhaltsverzeichnis
 - <a>Tabellarische Übersicht</a>
 - <a>Upstream-Quellen (Website & GitHub)</a>
-- <a>Versionsüberwachung (Dependabot / Trivy)</a>
+- <a>Versionsüberwachung</a>
 - <a>Runtime-Details</a>
 - <a>Pfad, Autoload und Sonderfälle</a>
 - <a>Interne Bild-Assets</a>
@@ -16,7 +16,7 @@
 | Kategorie | Library | Runtime-Stand | Zweck | Eingebunden in |
 |---|---|---|---|---|
 | UI | `tabler` | `1.8.6` (nur `tabler.min.css` / `tabler.min.js`) | Admin-UI-Framework | Admin / Member |
-| UI | `tabler-icons` | `3.62.0` (nur `tabler-icons.min.css` + woff2/woff/ttf) | Icon-Webfont | Admin |
+| UI | `tabler-icons` | `3.62.0` (nur `tabler-icons.min.css` + 51 woff2-Teilschriften unter `fonts/`) | Icon-Webfont | Admin |
 | UI | `photoswipe` | `5.4.4` | Lightbox | Frontend |
 | Editor | `editorjs` | `2.31.7` (Core) | Block-Editor | Admin / Frontend |
 | Editor | `suneditor` | `3.4.3` | Legacy-WYSIWYG (nur bei `setting_editor_type = suneditor`) | Member-Profil |
@@ -53,18 +53,18 @@ Vollständige Liste aller **Fremd-Assets** unter `CMS/assets/` mit offizieller W
 
 Stand **2026-12-27** (4.3.4): alle Bundles auf den neuesten Stable-Stand angehoben, der mit den Abhängigkeiten auflösbar ist; `composer audit` und `npm audit` meldeten für die neuen Stände kein Advisory. Die Spalte *Upstream aktuell* wurde für die angehobenen Pakete am selben Tag abgefragt.
 
-Frühere Prüfung am **2026-11-13**: Die Spalte *Runtime-Stand* wurde per Datei-Abgleich gegen die Upstream-Tags (PHP: Git-Blob-Hashes aller `.php`-Dateien je Tag; JS: SHA-256 der Build-Artefakte aus den npm-Paketen) bestimmt, nicht mehr nur aus Paket-Metadaten übernommen. Frühere Angaben „Snapshot“ bzw. „aktuelle Stable“ sind damit durch exakte Versionen ersetzt; „lokal angepasst“ heißt: Upstream-Build dieser Version mit 365CMS-Änderungen (Datei nicht bytegleich). Die Spalte *Upstream aktuell* nennt den neuesten Stable-Stand auf Packagist bzw. npm zum Prüfzeitpunkt; sie ist ein Hinweis für das nächste Update, kein Pflicht-Upgrade. Für keinen Runtime-Stand war am Prüftag ein Advisory gelistet (`composer audit --locked` und `npm audit --package-lock-only` in `.github/deps/`). Wo ein Projekt keine eigene Website hat, steht die Packagist- bzw. npm-Seite.
+Frühere Prüfung am **2026-11-13**: Die Spalte *Runtime-Stand* wurde per Datei-Abgleich gegen die Upstream-Tags (PHP: Git-Blob-Hashes aller `.php`-Dateien je Tag; JS: SHA-256 der Build-Artefakte aus den npm-Paketen) bestimmt, nicht mehr nur aus Paket-Metadaten übernommen. Frühere Angaben „Snapshot“ bzw. „aktuelle Stable“ sind damit durch exakte Versionen ersetzt; „lokal angepasst“ heißt: Upstream-Build dieser Version mit 365CMS-Änderungen (Datei nicht bytegleich). Die Spalte *Upstream aktuell* nennt den neuesten Stable-Stand auf Packagist bzw. npm zum Prüfzeitpunkt; sie ist ein Hinweis für das nächste Update, kein Pflicht-Upgrade. Für keinen Runtime-Stand war am Prüftag ein Advisory gelistet (`composer audit --locked` und `npm audit --package-lock-only` über die damaligen Spiegel-Manifeste, die seit 27.12.2026 nicht mehr im Repository liegen). Wo ein Projekt keine eigene Website hat, steht die Packagist- bzw. npm-Seite.
 
 Hinweise zum Abgleich:
 
 - `firebase/php-jwt` wird inzwischen unter **`googleapis/php-jwt`** gepflegt; der Paketname auf Packagist bleibt `firebase/php-jwt`.
-- `nesbot/carbon` liegt inzwischen unter **`CarbonPHP/carbon`**, die Doku unter `carbonphp.github.io/carbon`. Am 10.12.2026 wegen zweier Advisories (quadratische Laufzeit in `isoFormat()` und `CarbonInterval::fromString()`, betroffen bis 3.15.1) auf 3.15.2 angehoben; die neue Abhängigkeit `symfony/polyfill-time` wird nicht gebündelt und steht deshalb in `.github/deps/composer.json` unter `replace`.
+- `nesbot/carbon` liegt inzwischen unter **`CarbonPHP/carbon`**, die Doku unter `carbonphp.github.io/carbon`. Am 10.12.2026 wegen zweier Advisories (quadratische Laufzeit in `isoFormat()` und `CarbonInterval::fromString()`, betroffen bis 3.15.1) auf 3.15.2 angehoben; die neue Abhängigkeit `symfony/polyfill-time` wird nicht gebündelt (nur für `\Time\Duration`, im CMS ungenutzt).
 - Die Symfony-Contracts werden aus dem Sammel-Repo `symfony/contracts` übernommen (Unterordner `Deprecation`, `EventDispatcher`, `HttpClient`, `Service`, `Translation`).
 - `psr/simple-cache` wird nur von `ldaprecord` benötigt und fehlte bisher in den Listen.
 - `symfony/polyfill-ctype` hat keinen eigenen Split-Tag für jeden Monorepo-Stand: maßgeblich ist der letzte Tag, in dem sich die Komponente geändert hat (`1.37.0`), auch wenn die Dateien aus `polyfill-1.43.0.zip` stammen.
 - `melbahja/seo` ist Stand `3.1.0` mit fünf lokal angepassten Dateien (`src/Utils/Utils.php`, `src/Utils/HttpClient.php` (ohne `curl_close()`, seit PHP 8.5 veraltet), `src/Sitemap/LinksBuilder.php`, `src/Sitemap/IndexBuilder.php`, `src/Interfaces/SitemapBuilderInterface.php`); `lbuchs/webauthn` 2.2.0 ist in `WebAuthn.php` lokal angepasst (`_checkOrigin()` nur exakte RP-ID oder Subdomain, ohne `curl_close()`; Release-Prüfung 4.1.0, SEC-410-17/FUN-410-40); `poliander/cron` 3.4.0 weicht nur in der Herkunftsangabe im Dateikopf von `CronExpression.php` ab.
-- `@tabler/core` 1.8.6 enthält in `tabler.min.js` Bootstrap `5.3.8` und `@popperjs/core` `2.11.8`; beide werden in `.github/deps/package.json` mitgeführt.
-- `league/commonmark` und seine vier Abhängigkeiten liegen nicht als Ordnerkopie vor, sondern als **eine gescopte Datei** `CMS/assets/commonmark/commonmark.php` (Namensraum `CMS\Vendor\…`, nur die transitiv benötigten 247 von 378 Dateien, Kommentare entfernt). Die Zeilen oben nennen deshalb dieselbe Datei; Bau, Prüfsummen und Lizenzen stehen in [commonmark/README.md](commonmark/README.md). `symfony/polyfill-php80` ist per `replace` ausgeblendet (PHP ≥ 8.4), `symfony/deprecation-contracts` deckt `symfony/contracts` ab, `psr/event-dispatcher` liegt schon unter `CMS/assets/psr/`.
+- `@tabler/core` 1.8.6 enthält in `tabler.min.js` Bootstrap `5.3.8` und `@popperjs/core` `2.11.8`.
+- `league/commonmark` und seine vier Abhängigkeiten liegen nicht als Ordnerkopie vor, sondern als **eine gescopte Datei** `CMS/assets/commonmark/commonmark.php` (Namensraum `CMS\Vendor\…`, nur die transitiv benötigten 247 von 378 Dateien, Kommentare entfernt). Die Zeilen oben nennen deshalb dieselbe Datei; Bau, Prüfsummen und Lizenzen stehen in [commonmark/README.md](commonmark/README.md). `symfony/polyfill-php80` ist nicht enthalten (PHP ≥ 8.4), `symfony/deprecation-contracts` deckt `symfony/contracts` ab, `psr/event-dispatcher` liegt schon unter `CMS/assets/psr/`.
 
 ### PHP- und JS-Bundles unter `CMS/assets/`
 
@@ -155,22 +155,16 @@ Hinweise zum Abgleich:
 
 ---
 
-## Versionsüberwachung (Dependabot / Trivy)
+## Versionsüberwachung
 
-Die Bundles unter `CMS/assets/` sind Kopien ohne Lockfile; weder Dependabot noch Trivy können dort Versionen erkennen. Die Spiegel-Manifeste unter `.github/deps/`, `.github/dependabot.yml` und `.github/workflows/security.yml` wurden am 27.12.2026 (Commit `a48e4ba`) aus dem Repository entfernt. **Seitdem gibt es keine automatische Überwachung.** Die Test-Suite `security` erwartet diese Dateien noch und schlägt deshalb fehl.
-
-Der letzte Stand der Manifeste und das Build-Skript für das CommonMark-Bündel liegen in der Git-Historie, zum Beispiel:
-
-```bash
-git show a48e4ba^:.github/deps/build-commonmark-bundle.php > build-commonmark-bundle.php
-```
+Die Bundles unter `CMS/assets/` sind Kopien ohne Lockfile. Die Spiegel-Manifeste unter `.github/deps/` (Composer- und npm-Manifest mit Lockdateien, Build-Skript des CommonMark-Bündels), `.github/dependabot.yml` und der Sicherheits-Workflow `.github/workflows/security.yml` wurden am 27.12.2026 (Commit `a48e4ba`) aus dem Repository entfernt. **Seitdem gibt es keine automatische Versions- oder Advisory-Überwachung und keine Build-Manifeste im Repository.** Die automatischen Tests gleichen nur noch die ausgelieferten Bundles mit der Spalte *Runtime-Stand* in diesem Dokument ab.
 
 **Bei jedem Bundle-Update:**
 
-1. Stände mit Packagist bzw. npm abgleichen und mit `composer audit --locked` / `npm audit` gegen Advisories prüfen (Manifeste dafür aus der Historie holen).
+1. Stände mit Packagist bzw. npm abgleichen und gegen Advisories prüfen.
 2. Neue Dateien nach `CMS/assets/` übernehmen, lokale Anpassungen erhalten (Drei-Wege-Vergleich alt/neu/lokal).
 3. Spalte *Runtime-Stand* in diesem Dokument, in `ASSET.md` und in `CMS/THIRD-PARTY-NOTICES.md` nachziehen, dann die automatischen Tests ausführen.
-4. Nur CommonMark-Bündel: Bündel und `LICENSE` neu bauen, Prüfsummen in `DOC/assets/commonmark/README.md` eintragen und `ContentRenderer::VERSION` erhöhen (Ablauf dort).
+4. Nur CommonMark-Bündel: Bündel und `LICENSE` neu bauen, Prüfsummen in `DOC/assets/commonmark/README.md` eintragen und `ContentRenderer::VERSION` erhöhen (Hinweise dort; das Build-Skript liegt nicht mehr im Repository).
 
 Grenzen: Die lokal gebauten Editor.js-Plugins `link` und `hyperlink` sind keinem Upstream-Build exakt zuordenbar und mit dem nächstliegenden Stand eingetragen (Abgleich 08.12.2026: jeweils der eingetragenen Version am nächsten, `hyperlink` ohne die `eval`-Aufrufe des npm-Builds). `anchor.umd.js` ist der unveränderte npm-Build von `@coolbytes/editorjs-anchor` 1.0.8; bis 4.2.15 stand hier fälschlich das gleichnamige Paket `editorjs-anchor`.
 

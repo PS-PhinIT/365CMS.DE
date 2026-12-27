@@ -514,7 +514,7 @@ final class VendorRegistry
                         throw new \RuntimeException('CommonMark-Bündel rendert nicht wie erwartet.');
                     }
                 },
-                'notes' => 'Markdown-Renderer der Community (ContentRenderer): league/commonmark 2.11.5 mit league/config 1.2.0, dflydev/dot-access-data 3.0.3, nette/schema 1.4.0 und nette/utils 4.1.7 als eine gescopte Datei (Namensraum CMS\\Vendor\\, PHP ab 8.2). Gebaut aus .github/deps/composer.lock, Prüfsummen in DOC/assets/commonmark/README.md.',
+                'notes' => 'Markdown-Renderer der Community (ContentRenderer): league/commonmark 2.11.5 mit league/config 1.2.0, dflydev/dot-access-data 3.0.3, nette/schema 1.4.0 und nette/utils 4.1.7 als eine gescopte Datei (Namensraum CMS\\Vendor\\, PHP ab 8.2). Versionen, dist-Referenzen und Prüfsummen in DOC/assets/commonmark/README.md.',
             ],
             [
                 'package' => 'tntsearch',

@@ -26,11 +26,6 @@ desktop.ini
 .settings/
 .classpath
 *.txt
-!RELEASE/365CMS-3.5.0-SHA256SUMS.txt
-!RELEASE/365CMS-3.5.4-SHA256SUMS.txt
-!RELEASE/365CMS-3.5.5-SHA256SUMS.txt
-!RELEASE/365CMS-3.5.6-SHA256SUMS.txt
-!RELEASE/365CMS-4.0.0-SHA256SUMS.txt
 # Lizenztexte der eingebundenen Komponenten (THIRD-PARTY-NOTICES.md)
 !CMS/licenses/*.txt
 *.log
@@ -42,8 +37,6 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 package-lock.json
-# Spiegel-Manifest der gebündelten JS-Bibliotheken (Dependabot/Trivy), muss versioniert sein
-!.github/deps/package-lock.json
 # yarn.lock # Einkommentieren, wenn Yarn verwendet wird
 
 # Dev/Local Folders (Komplette Ordner ignorieren)
@@ -106,5 +99,7 @@ cache/*
 /CMS/cache
 /CMS/data
 /RELEASE/.build-*
+# Zwischendateien von RELEASE/tools/build-release.php; committet werden die Kopien in RELEASE/PUBLIC/core/365cms/
+/RELEASE/365CMS-*
 *.bak
 CMS/assets/*/Test/*

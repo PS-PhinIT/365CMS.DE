@@ -1,25 +1,12 @@
 <?php
 /**
- * Audit 4.2.0 (AP-15.7, 13.12.2026): Semgrep ist in der CI blockierend, bewertete Funde sind an der Fundstelle
- * mit Regel und Begründung markiert. Quelltext-Vertrag ohne Datenbank; eingebunden von TESTS/security/run.php.
+ * Audit 4.2.0 (AP-15.7, 13.12.2026): bewertete Semgrep-Funde sind an der Fundstelle mit Regel und Begründung markiert.
+ * Quelltext-Vertrag ohne Datenbank; eingebunden von TESTS/security/run.php.
  */
 
 declare(strict_types=1);
 
-T::run('AP-15.7: Semgrep-Job blockiert bei Funden', static function (): void {
-    $workflow = (string) file_get_contents(dirname(ABSPATH) . '/.github/workflows/security.yml');
-    $job = '';
-    if (preg_match('/^  semgrep:\n(.*?)(?=^  [a-z][a-z0-9-]*:\n)/ms', $workflow, $m) === 1) {
-        $job = $m[1];
-    }
-    T::check($job !== '', 'Job „semgrep“ gefunden');
-    T::check(preg_match('/semgrep scan[^\n]*--error/', $job) === 1, 'semgrep scan läuft mit --error (Funde lassen den Job scheitern)');
-    T::check(preg_match('/image:\s*semgrep\/semgrep:[0-9.]+@sha256:[0-9a-f]{64}/', $job) === 1, 'Semgrep-Image per Digest festgelegt');
-    T::check(!str_contains($job, 'continue-on-error'), 'Job ohne continue-on-error');
-    foreach (['p/php', 'p/javascript', 'p/secrets'] as $pack) {
-        T::check(str_contains($job, '--config ' . $pack), 'Regelpaket ' . $pack);
-    }
-});
+// Prüfung „Semgrep-Job blockiert bei Funden“ entfernt: .github/workflows/security.yml wurde am 27.12.2026 (a48e4ba) gelöscht.
 
 T::run('AP-15.7: Jede nosemgrep-Markierung nennt Regel und Begründung', static function (): void {
     $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(ABSPATH, FilesystemIterator::SKIP_DOTS));

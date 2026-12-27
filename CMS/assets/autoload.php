@@ -105,7 +105,7 @@ spl_autoload_register(static function (string $class): void {
     }
 
     // Gebündelte Einzeldateien: gescopte Namensräume (CMS\Vendor\…), eine Datei je Bündel, geladen beim ersten Bedarf.
-    // Erzeugt von .github/deps/build-commonmark-bundle.php; Prüfsumme in DOC/assets/commonmark/README.md.
+    // Generierte Datei (Build-Skript seit 27.12.2026 nicht mehr im Repository); Prüfsumme in DOC/assets/commonmark/README.md.
     static $bundles = [
         'CMS\\Vendor\\League\\CommonMark\\'     => 'commonmark/commonmark.php',
         'CMS\\Vendor\\League\\Config\\'         => 'commonmark/commonmark.php',
