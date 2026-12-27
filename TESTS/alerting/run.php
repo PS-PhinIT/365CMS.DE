@@ -1906,12 +1906,33 @@ T::run('Prüfer disk.low: Grenzen, knapperes Volume, Eskalation', static functio
     T::check($f->row('disk.low')->resolved_at !== null, 'genug frei: entwarnt');
 });
 
+/**
+ * Ergebnis von DatabaseUpdateRunner::getStatus() für die Prüfer-Tests (Audit 4.3 CLI-06).
+ *
+ * @param list<string> $missing
+ * @return array<string, mixed>
+ */
+function schemaStatus(string $schema, string $version, bool $schemaRequired, bool $versionRequired, bool $downgrade = false, array $missing = []): array
+{
+    return [
+        'installed_version' => $version,
+        'target_version' => CMS\Version::CURRENT,
+        'installed_schema_version' => $schema,
+        'target_schema_version' => CMS\SchemaManager::SCHEMA_VERSION,
+        'schema_update_required' => $schemaRequired,
+        'version_update_required' => $versionRequired,
+        'downgrade_detected' => $downgrade,
+        'schema_missing' => $missing,
+    ];
+}
+
 T::run('Prüfer schema.pending: eine Stunde Wartezeit, Entwarnung', static function (): void {
     $db = alertDatabase();
     $f = new AlertFixture($db);
-    $pending = 'v27';
-    $check = new SchemaPendingCheck($db, static function () use (&$pending): ?string {
-        return $pending;
+    $current = schemaStatus(CMS\SchemaManager::SCHEMA_VERSION, CMS\Version::CURRENT, false, false);
+    $status = schemaStatus('v27', '4.2.9', true, true);
+    $check = new SchemaPendingCheck($db, static function () use (&$status): array {
+        return $status;
     }, fn (): int => $f->time);
     $since = static fn (): ?string => ($v = $db->get_var("SELECT option_value FROM cms_settings WHERE option_name = 'alerts.schema_pending_since'")) === null ? null : (string) $v;
     T::same(['schema.pending' => 'waiting'], $check->run($f->service), 'erster Lauf: merkt sich den Zeitpunkt');
@@ -1921,18 +1942,28 @@ T::run('Prüfer schema.pending: eine Stunde Wartezeit, Entwarnung', static funct
     $f->minutes(1);
     T::same(['schema.pending' => 'raised'], $check->run($f->service), 'nach 60 min: Alarm');
     $row = $f->row('schema.pending');
-    T::same(['schema', 'warning', ['installed_schema' => 'v27', 'target_schema' => CMS\SchemaManager::SCHEMA_VERSION, 'pending_minutes' => 60]], [$row->source, $row->severity, json_decode($row->context_json, true)], 'schema.pending warning mit Ständen');
-    $pending = null;
+    T::same(['schema', 'warning', 'Datenbank-Update ausstehend', [
+        'state' => 'pending',
+        'installed_schema' => 'v27',
+        'target_schema' => CMS\SchemaManager::SCHEMA_VERSION,
+        'installed_version' => '4.2.9',
+        'target_version' => CMS\Version::CURRENT,
+        'missing_count' => 0,
+        'pending_minutes' => 60,
+    ]], [$row->source, $row->severity, $row->title, json_decode($row->context_json, true)], 'schema.pending warning mit Ständen');
+    T::check(str_contains((string) $row->message, 'Das Datenbank-Update auf ' . CMS\SchemaManager::SCHEMA_VERSION . ' steht seit 60 Minuten aus (installiert: v27)'), 'Schema hinter dem Code: bisheriger Text', (string) $row->message);
+    $status = $current;
     T::same(['schema.pending' => 'resolved'], $check->run($f->service), 'Schema aktuell: entwarnt');
     T::same(null, $since(), 'Zeitpunkt gelöscht');
-    $pending = 'kaputt; DROP';
+    $status = schemaStatus('kaputt; DROP', '<b>', true, true);
     $check->run($f->service);
     $db->execute("UPDATE cms_settings SET option_value = ? WHERE option_name = 'alerts.schema_pending_since'", [(string) ($f->time + 999)]);
     $check->run($f->service);
     T::same((string) $f->time, $since(), 'Zeitpunkt in der Zukunft: neu gesetzt');
     $f->minutes(61);
     $check->run($f->service);
-    T::same('unbekannt', json_decode($f->row('schema.pending')->context_json, true)['installed_schema'], 'ungültiger Stand: unbekannt');
+    $context = json_decode($f->row('schema.pending')->context_json, true);
+    T::same(['unbekannt', 'unbekannt'], [$context['installed_schema'], $context['installed_version']], 'ungültiger Stand: unbekannt');
     (new EventSources(static fn (): AlertService => $f->service))->schemaUpdated('v27', 'v28');
     T::check($f->row('schema.pending')->resolved_at !== null, 'gelungenes Datenbank-Update entwarnt sofort');
 
@@ -1942,6 +1973,70 @@ T::run('Prüfer schema.pending: eine Stunde Wartezeit, Entwarnung', static funct
     T::same('v27', $runner->pendingSchemaVersion(), 'v27 gespeichert: ausstehend');
     $db->execute("UPDATE cms_settings SET option_value = ? WHERE option_name = 'db_schema_version'", [CMS\SchemaManager::SCHEMA_VERSION]);
     T::same(null, $runner->pendingSchemaVersion(), 'Ziel erreicht: nichts');
+});
+
+T::run('Audit 4.3 CLI-06: Prüfer schema.pending meldet offenen Versionsstand, unvollständiges Schema und Downgrade', static function (): void {
+    $runner = CMS\DatabaseUpdateRunner::class;
+    T::same(
+        [$runner::STATE_CURRENT, $runner::STATE_PENDING, $runner::STATE_PENDING, $runner::STATE_DOWNGRADE],
+        [
+            $runner::updateState(schemaStatus('v28', '4.3.3', false, false)),
+            $runner::updateState(schemaStatus('v28', '4.3.1', false, true)),
+            $runner::updateState(schemaStatus('v28', '4.3.3', true, false, false, ['table:foo'])),
+            $runner::updateState(schemaStatus('v29', '9.9.9', true, false, true)),
+        ],
+        'updateState(): aktuell, Version offen, Schema offen, Downgrade geht vor'
+    );
+
+    $db = alertDatabase();
+    $f = new AlertFixture($db);
+    $target = CMS\SchemaManager::SCHEMA_VERSION;
+    $status = schemaStatus($target, '4.3.1', false, true);
+    $check = new SchemaPendingCheck($db, static function () use (&$status): array {
+        return $status;
+    }, fn (): int => $f->time);
+    $since = static fn (): ?string => ($v = $db->get_var("SELECT option_value FROM cms_settings WHERE option_name = 'alerts.schema_pending_since'")) === null ? null : (string) $v;
+
+    T::same(['schema.pending' => 'waiting'], $check->run($f->service), 'nur Installationsversion offen: Wartezeit beginnt');
+    $f->minutes(60);
+    T::same(['schema.pending' => 'raised'], $check->run($f->service), 'nur Installationsversion offen: nach 60 min Alarm');
+    $row = $f->row('schema.pending');
+    $context = json_decode($row->context_json, true);
+    T::same(['warning', 'Datenbank-Update ausstehend', 'pending', '4.3.1', CMS\Version::CURRENT, $target], [$row->severity, $row->title, $context['state'] ?? null, $context['installed_version'] ?? null, $context['target_version'] ?? null, $context['installed_schema'] ?? null], 'Versionsstand: warning mit Versionen im Kontext');
+    T::check(str_contains((string) $row->message, 'Version ' . CMS\Version::CURRENT) && str_contains((string) $row->message, 'schema:update') && str_contains((string) $row->message, 'installiert: 4.3.1'), 'Versionsstand: Text nennt Zielversion und schema:update', (string) $row->message);
+
+    $status = schemaStatus($target, CMS\Version::CURRENT, false, false);
+    T::same(['schema.pending' => 'resolved'], $check->run($f->service), 'Schema und Version aktuell: entwarnt');
+    T::check($f->row('schema.pending')->resolved_at !== null && $since() === null, 'entwarnt, Zeitpunkt gelöscht');
+
+    $f->minutes(1);
+    $status = schemaStatus($target, '9.9.9', false, false, true);
+    T::same(['schema.pending' => 'waiting'], $check->run($f->service), 'Downgrade: Wartezeit beginnt (bisher entwarnt)');
+    $f->minutes(60);
+    T::same(['schema.pending' => 'raised'], $check->run($f->service), 'Downgrade: nach 60 min Alarm');
+    $row = $f->row('schema.pending');
+    T::same(['Datenbank neuer als der Code', 'downgrade', '9.9.9'], [$row->title, json_decode($row->context_json, true)['state'] ?? null, json_decode($row->context_json, true)['installed_version'] ?? null], 'Downgrade: eigener Titel und Zustand');
+    T::check(str_contains((string) $row->message, 'neuer als dieser Core (Version ' . CMS\Version::CURRENT), 'Downgrade: Text nennt den Core', (string) $row->message);
+
+    $status = schemaStatus($target, CMS\Version::CURRENT, false, false);
+    $check->run($f->service);
+    $f->minutes(1);
+    $status = schemaStatus($target, CMS\Version::CURRENT, true, false, false, ['table:foo', 'column:bar.baz (Kommentar/Kollation)', '<script>', 'table:b']);
+    $check->run($f->service);
+    $f->minutes(60);
+    T::same(['schema.pending' => 'raised'], $check->run($f->service), 'unvollständiges Schema: nach 60 min Alarm');
+    $row = $f->row('schema.pending');
+    T::same(4, json_decode($row->context_json, true)['missing_count'] ?? null, 'unvollständiges Schema: Anzahl fehlender Elemente');
+    T::check(str_contains((string) $row->message, 'unvollständig') && str_contains((string) $row->message, 'table:foo, column:bar.baz (Kommentar/Kollation), unbekannt)') && !str_contains((string) $row->message, 'table:b'), 'unvollständiges Schema: höchstens drei Elemente im Text, fremde Zeichen ersetzt', (string) $row->message);
+
+    // Echte Bewertung über create(): gleiches Schema, Installationsversion daneben (bisher „aktuell“ entwarnt).
+    $real = alertDatabase();
+    $g = new AlertFixture($real);
+    $real->execute("INSERT INTO cms_settings (option_name, option_value, autoload) VALUES ('db_schema_version', ?, 1), ('installed_cms_schema_version', ?, 1), ('installed_cms_version', '9.9.9', 1)", [$target, $target]);
+    T::same(['schema.pending' => 'waiting'], SchemaPendingCheck::create($real)->run($g->service), 'Core-Downgrade bei gleichem Schema: nicht entwarnt');
+    $real->execute("UPDATE cms_settings SET option_value = '4.3.1' WHERE option_name = 'installed_cms_version'");
+    $real->execute("DELETE FROM cms_settings WHERE option_name = 'alerts.schema_pending_since'");
+    T::same(['schema.pending' => 'waiting'], SchemaPendingCheck::create($real)->run($g->service), 'Installationsversion hinter dem Code bei gleichem Schema: nicht entwarnt');
 });
 
 T::run('Prüfer: Läufer und Schonfrist nach dem Upgrade', static function (): void {
