@@ -94,7 +94,7 @@ Die [Firewall](FIREWALL.md) ist kein Inhaltsfilter: Sie begrenzt Anfragen je IP 
 | `ip` | gültige IPv4/IPv6 | `203.0.113.7` | Client-IP |
 | `domain` | gültiger Domainname | `spam-domain.tld` | Domain der Absenderadresse und verlinkte Rechner (`https://…`, `www.…`), jeweils samt Subdomains (`shop.spam-domain.tld`) |
 
-Doppelte Einträge (gleicher Typ und Wert) werden erkannt; Tabelle `cms_spam_blacklist` (eindeutiger Schlüssel `type`, `value`).
+Doppelte Einträge (gleicher Typ und Wert) werden erkannt; Tabelle `cms_spam_blacklist` (eindeutiger Schlüssel `type`, `value`). Seit 4.3.6 (Schema v29) gehört die Tabelle zum Kernschema und entsteht bei Neuinstallation und Datenbank-Update, nicht erst beim Öffnen dieser Seite. Fehlt sie (Datenbank-Update ausstehend), prüft der Antispam-Schutz ohne Sperrliste und schreibt dafür keinen Datenbankfehler ins Fehlerprotokoll. Ältere bedarfsweise angelegte Tabellen ohne eindeutigen Schlüssel verlieren beim Update exakte Duplikate.
 
 ### Einbindung in eigene Formulare
 

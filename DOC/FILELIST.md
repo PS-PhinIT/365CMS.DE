@@ -204,6 +204,7 @@ Root classes, Auth, Routing, and the service list are inventoried in [CMSFILESTR
 | Ops | `BackupService`, `UpdateService`, `StatusService`, `SystemService` |
 | Operations core (4.3.0) | `core/Ops/`: `JobLock` (shared locks of cron, mail queue, backup, schema and other jobs), `Preflight` (checks for admin, console and cron), `RunResult`, `OpsContext`, `Redactor`, `OpcacheResetRequest` (4.3.2: OPcache reset marker and result) |
 | Console (4.3.0) | `core/Cli/`: `Application`, `Input`, `Output`, `OutputCapture` (4.3.3, stray output), `PluginCommands` (filter `cms_cli_commands`), `Commands/` (one class per command) ([core/CLI.md](core/CLI.md)) |
+| Schema (4.3.6) | `Services/Schema/SchemaV29` (indexes and one-time data steps of schema v29), `Services/VisitorKey` (visitor key instead of the session ID in statistics) ([core/DATABASE-SCHEMA.md](core/DATABASE-SCHEMA.md#schema-v29-436)) |
 | Alerts (4.3.0) | `Services/Alerts/`: `AlertService`, `AlertSettings`, `AlertSchema`, `AlertTypes`, `AlertAdmin`, `Channels/` (admin notice, webhook `alert.raised`, mail), `Sources/` (event sources and hourly checks) ([admin/system-settings/MONITORING.md](admin/system-settings/MONITORING.md#alarmierung-seit-430)) |
 
 ---

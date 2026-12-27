@@ -4,7 +4,7 @@
 
 ## English (summary)
 
-365CMS stores its data in MySQL 5.7 or later or in MariaDB, accessed through the PDO wrapper `CMS\Database`. Every table name starts with `DB_PREFIX` (default `cms_`); tables use InnoDB and `utf8mb4_unicode_ci`. The base schema (119 tables) is defined once in `SchemaManager::getSchemaQueries()`: 44 core tables, 2 admin tables and the 30 feature tables of `SchemaManager::FEATURE_TABLES` (v25), 14 tables of v26, 28 Community tables of v27 and the alert table `alert_state` of v28 (4.3.0). The one-time step `capabilities_v28` grants the right `manage_alerts` to `admin` and copies `security_alerts.last_sent` into `alert_state`, so the security mail cooldown survives the update. A fresh installation creates every table from that list. Existing installations are brought up to date by `MigrationManager` (once per schema version) and by an idempotent runtime check. The database update (*Admin → Updates* or `update.php`) repairs the schema, verifies it against the integrity lists `REQUIRED_COLUMNS`, `REQUIRED_COLUMN_DEFINITIONS` and `REQUIRED_INDEXES`, and only then records the new version. Since 4.3.0 it runs under the job lock `schema` and writes an audit entry. Since 4.3.3 the automatic migration on first open, a restore and the repair actions under *System → Diagnose (Datenbank)* use the same lock, so they never run at the same time; an automatic migration that finds the lock held is skipped and a later request catches up. A few tables (redirects, menus, cookie consent and others) are created on demand by their services. None of these steps deletes content.
+365CMS stores its data in MySQL 5.7 or later or in MariaDB, accessed through the PDO wrapper `CMS\Database`. Every table name starts with `DB_PREFIX` (default `cms_`); tables use InnoDB and `utf8mb4_unicode_ci`. The base schema (121 tables) is defined once in `SchemaManager::getSchemaQueries()`: 44 core tables, 2 admin tables and the 30 feature tables of `SchemaManager::FEATURE_TABLES` (v25), 14 tables of v26, 28 Community tables of v27, the alert table `alert_state` of v28 (4.3.0) and, since v29 (4.3.6), `spam_blacklist` and `monitoring_trends`, which were previously only created on demand. The one-time step `capabilities_v28` grants the right `manage_alerts` to `admin` and copies `security_alerts.last_sent` into `alert_state`, so the security mail cooldown survives the update. Schema v29 adds three indexes (author archive, comment list, tag archive), the column `post_tag_rel.sort_at` and four one-time data steps: `published_at` for published posts, tags from the free-text column `posts.tags` into `post_tags`/`post_tag_rel`, `sort_at`, and replacing raw PHP session IDs in `page_views` and `core_web_vitals` with a keyed hash. On tables above 5,000 rows these indexes and steps run only in the explicit database update, never in a web request. A fresh installation creates every table from that list. Existing installations are brought up to date by `MigrationManager` (once per schema version) and by an idempotent runtime check. The database update (*Admin → Updates* or `update.php`) repairs the schema, verifies it against the integrity lists `REQUIRED_COLUMNS`, `REQUIRED_COLUMN_DEFINITIONS` and `REQUIRED_INDEXES`, and only then records the new version. Since 4.3.0 it runs under the job lock `schema` and writes an audit entry. Since 4.3.3 the automatic migration on first open, a restore and the repair actions under *System → Diagnose (Datenbank)* use the same lock, so they never run at the same time; an automatic migration that finds the lock held is skipped and a later request catches up. A few tables (redirects, menus, cookie consent and others) are created on demand by their services. None of these steps deletes content.
 
 ## Deutsch
 
@@ -14,11 +14,11 @@
 |---|---|
 | Datenbank | MySQL ab 5.7 oder MariaDB; die Vorprüfung vor Updates sperrt ältere Versionen |
 | Zugriff | `CMS\Database`: PDO mit nativen Prepared Statements, Fehler als Exception |
-| Tabellen | 119 im Schema `v28`, dazu einige bedarfsweise angelegte Tabellen |
+| Tabellen | 121 im Schema `v29`, dazu einige bedarfsweise angelegte Tabellen |
 | Präfix | `DB_PREFIX` aus `config/app.php`, Standard `cms_`. Diese Seite nennt Tabellen ohne Präfix |
 | Engine und Zeichensatz | InnoDB, `utf8mb4` mit der festen Kollation `utf8mb4_unicode_ci` (nicht der Standard des Servers) |
 | Zeitwerte | `DATETIME` bzw. `TIMESTAMP` in der Zeitzone von PHP, die Verbindung gleicht `time_zone` an. Ausnahmen: Community und `alert_state` schreiben UTC |
-| Schemastand | Code: `SchemaManager::SCHEMA_VERSION` und `MigrationManager::SCHEMA_VERSION` (beide `v28`); Datenbank: Option `db_schema_version` |
+| Schemastand | Code: `SchemaManager::SCHEMA_VERSION` und `MigrationManager::SCHEMA_VERSION` (beide `v29`); Datenbank: Option `db_schema_version` |
 
 ### Datenbankschicht (`CMS\Database`)
 
@@ -51,8 +51,8 @@ Die Definition jeder Tabelle steht nur einmal in `SchemaManager::getSchemaQuerie
 
 | Weg | Auslöser | Ablauf |
 |---|---|---|
-| Neuinstallation und erster Request | Flag-Datei `cache/db_schema_v28.flag` fehlt | `createTables()`: alle Anweisungen aus `getSchemaQueries()`, danach `MigrationManager::run()`, Laufzeitprüfung und Standard-Admin, zuletzt die Flag-Datei |
-| Jeder weitere Request | Flag-Datei vorhanden | nur die Laufzeitprüfung, und die nur, wenn `cache/db_runtime_schema_v28_<hash>.flag` fehlt. Der Hash stammt aus `SchemaManager.php`, ein neuer Codestand löst also genau einen Lauf aus |
+| Neuinstallation und erster Request | Flag-Datei `cache/db_schema_v29.flag` fehlt | `createTables()`: alle Anweisungen aus `getSchemaQueries()`, danach `MigrationManager::run()`, Laufzeitprüfung und Standard-Admin, zuletzt die Flag-Datei |
+| Jeder weitere Request | Flag-Datei vorhanden | nur die Laufzeitprüfung, und die nur, wenn `cache/db_runtime_schema_v29_<hash>.flag` fehlt. Der Hash stammt aus `SchemaManager.php`, ein neuer Codestand löst also genau einen Lauf aus |
 | Migration | `db_schema_version` liegt unter der Zielversion | `MigrationManager::run()` führt die `ALTER`-Schritte bis zur Zielversion aus und speichert danach die Version |
 | Datenbank-Update | *Admin → Updates* oder `update.php` | Reparatur, Integritätsprüfung, Versionsstände schreiben (siehe unten) |
 
@@ -64,11 +64,11 @@ Die Definition jeder Tabelle steht nur einmal in `SchemaManager::getSchemaQuerie
 
 **Laufzeitprüfung** (`ensureRuntimeSchema()`). Sie gleicht ältere Installationen an:
 
-- legt fehlende Tabellen an, die frühere Versionen erst bei Bedarf erzeugten (`password_resets`, `site_tables`, `ai_quota_usage`, `orders`), und alle Tabellen aus `FEATURE_TABLES`, `FEATURE_TABLES_V26`, `FEATURE_TABLES_V27` und `FEATURE_TABLES_V28`; führt die einmaligen Rechte-Schritte `capabilities_v27` und `capabilities_v28` aus, falls ihr Marker fehlt;
+- legt fehlende Tabellen an, die frühere Versionen erst bei Bedarf erzeugten (`password_resets`, `site_tables`, `ai_quota_usage`, `orders`), und alle Tabellen aus `FEATURE_TABLES`, `FEATURE_TABLES_V26`, `FEATURE_TABLES_V27`, `FEATURE_TABLES_V28` und `FEATURE_TABLES_V29`; führt die einmaligen Rechte-Schritte `capabilities_v27` und `capabilities_v28` aus, falls ihr Marker fehlt, und die Datenübernahmen von v29, soweit die Tabellen klein genug sind (siehe Schema v29);
 - ergänzt Spalten, die der Code liest, aber ältere Schemawege nicht anlegten (u. a. Slugs und Beschreibungen der Kategorien und Schlagwörter, Bearbeitung von Kommentaren, Papierkorb-Spalten, Spalten der Bestellungen und des Audit-Protokolls);
 - stellt `posts.status` von einem `ENUM` auf `VARCHAR(20)` um und Schlagwörter in Beiträgen und Revisionen auf `TEXT`;
 - legt die generierten Sprachspalten von `posts` an (Option `posts_locale_columns`);
-- gleicht `REQUIRED_COLUMN_DEFINITIONS` und `REQUIRED_INDEXES` an: fehlende Indizes werden angelegt, ein gleichnamiger Index mit anderen Spalten ersetzt;
+- gleicht `REQUIRED_COLUMN_DEFINITIONS` und `REQUIRED_INDEXES` an: fehlende Indizes werden angelegt, ein gleichnamiger Index mit anderen Spalten ersetzt. Ausnahme seit v29: Die Indizes aus `Services\Schema\SchemaV29::DEFERRED_INDEXES` entstehen im Web-Request nur auf Tabellen bis 5 000 Zeilen, sonst erst im Datenbank-Update;
 - entfernt doppelte Indizes, aber nur, wenn ein anderer vollständiger Index dieselben führenden Spalten abdeckt.
 
 #### Datenbank-Update (`DatabaseUpdateRunner`)
@@ -77,7 +77,7 @@ Die Definition jeder Tabelle steht nur einmal in `SchemaManager::getSchemaQuerie
 
 1. Ist die Datenbank neuer als der Code (Core- oder Schemaversion), bricht der Lauf ohne Änderung ab.
 2. Seit 4.3.0 läuft das Update unter der Sperre `schema`. Admin, `update.php` und Konsole migrieren so nie gleichzeitig; seit 4.3.3 auch nicht neben einer Wiederherstellung (Meldung „Eine Wiederherstellung läuft bereits seit …“), der automatischen Migration oder einer Tabellenreparatur der Diagnose. Bei belegter Sperre endet der Lauf mit `error_code` `lock_active`, bei einer nicht anlegbaren Sperrdatei mit `lock_unavailable`.
-3. `Database::repairTables()` löscht die Flag-Dateien und führt Tabellenanlage, Migration und Laufzeitprüfung erneut aus. Ein gescheiterter Migrationsschritt lässt das Update scheitern.
+3. `Database::repairTables()` löscht die Flag-Dateien und führt Tabellenanlage, Migration und Laufzeitprüfung erneut aus. Ein gescheiterter Migrationsschritt lässt das Update scheitern. Dieser Weg baut seit v29 auch die Indizes auf großen Tabellen und führt die zurückgestellten Datenübernahmen aus, in Stapeln und ohne PHP-Zeitlimit (`set_time_limit(0)`); auf großen Installationen kann das einige Minuten dauern. Dafür am besten die Konsole nutzen (`schema:update --backup`).
 4. `missingSchemaElements()` muss danach leer sein.
 5. Erst dann schreibt der Lauf `installed_cms_version`, `installed_cms_updated_at`, `installed_cms_schema_version` und `db_schema_version`, trägt das Update in die Update-Historie ein und schreibt den Audit-Eintrag `system.schema.updated` (`info`).
 
@@ -87,17 +87,18 @@ Scheitert ein Schritt, bleibt die Installationsversion unverändert und das Upda
 
 | Meldung | Bedeutung |
 |---|---|
-| `table:<tabelle>` | eine Tabelle aus `FEATURE_TABLES`, `FEATURE_TABLES_V26`, `FEATURE_TABLES_V27`, `FEATURE_TABLES_V28` oder `REQUIRED_COLUMNS` fehlt |
+| `table:<tabelle>` | eine Tabelle aus `FEATURE_TABLES`, `FEATURE_TABLES_V26`, `FEATURE_TABLES_V27`, `FEATURE_TABLES_V28`, `FEATURE_TABLES_V29` oder `REQUIRED_COLUMNS` fehlt |
 | `column:<tabelle>.<spalte>` | eine Pflichtspalte aus `REQUIRED_COLUMNS` fehlt |
 | `column:<tabelle>.<spalte> (Kommentar/Kollation)` | Kommentar oder Kollation weicht von `REQUIRED_COLUMN_DEFINITIONS` ab (derzeit `notifications.group_key` und `notifications.event_count`) |
 | `index:<tabelle>.<index>` | ein Index aus `REQUIRED_INDEXES` fehlt oder hat andere Spalten |
 | `column:posts.status (VARCHAR(20))` | die Statusspalte der Beiträge ist noch ein `ENUM` |
 | `option:capabilities_v27` | der einmalige Rechte-Schritt der Community fehlt |
 | `option:capabilities_v28` | der einmalige Schritt von v28 fehlt (Recht `manage_alerts`, Übernahme von `security_alerts.last_sent`) |
+| `option:schema_v29_published_at`, `option:schema_v29_legacy_tags`, `option:schema_v29_tag_sort_at`, `option:schema_v29_visitor_keys` | eine Datenübernahme von v29 steht noch aus (beim ersten Request zurückgestellt, weil die Tabelle mehr als 5 000 Zeilen hat, oder gescheitert); das Datenbank-Update holt sie nach |
 | `migration:<n> Schritt(e) fehlgeschlagen` | der letzte Migrationslauf hatte Fehler (`db_migration_failures`) |
 | `schema:unreadable` | `information_schema` war nicht lesbar |
 
-`REQUIRED_INDEXES` enthält derzeit `notifications.idx_user_group`, `community_topics.idx_community_topics_unanswered_all` und `idx_community_topics_solved`, `posts.idx_posts_status_views` und `idx_posts_created`, `users.idx_users_status`, `idx_users_created` und `idx_users_last_login`, `form_submissions.idx_form_submissions_created` sowie seit v28 `alert_state.idx_open` und `idx_source`.
+`REQUIRED_INDEXES` enthält derzeit `notifications.idx_user_group`, `community_topics.idx_community_topics_unanswered_all` und `idx_community_topics_solved`, `posts.idx_posts_status_views` und `idx_posts_created`, `users.idx_users_status`, `idx_users_created` und `idx_users_last_login`, `form_submissions.idx_form_submissions_created`, seit v28 `alert_state.idx_open` und `idx_source` sowie seit v29 `posts.idx_posts_author_status_published`, `comments.idx_comments_post_status_date` und `post_tag_rel.idx_post_tag_rel_tag_sort`.
 
 ### Tabellen
 
@@ -131,7 +132,7 @@ Die Spalten stehen in der Reihenfolge der Definition. Typen, Standardwerte und I
 | `post_revisions` | id, post_id, title, title_en, slug, slug_en, content, content_en, excerpt, excerpt_en, status, category_id, category_name, tags, author_id, author_display_name, author_display_url, published_at, content_updated_at, revision_type, created_by, featured_image, meta_title, meta_description, fingerprint, created_at | Stände eines Beitrags: `revision_type` (`manual`, `autosave`, `restore`, `baseline`, Altzeilen `legacy`), `fingerprint` (SHA-1 des Inhalts) gegen doppelte Stände; je Beitrag bleiben die letzten 30 | Basis |
 | `post_categories` | id, name, slug, slug_en, description, parent_id, sort_order, replacement_category_id, created_at | Beitragskategorien als Baum (`parent_id`); `replacement_category_id` nimmt die Beiträge einer gelöschten Kategorie auf | Basis |
 | `post_tags` | id, name, slug, slug_en, description, post_count, created_at | Schlagwörter mit Zähler `post_count` | Basis |
-| `post_tag_rel` | id, post_id, tag_id | Zuordnung Beitrag zu Schlagwort | Basis |
+| `post_tag_rel` | id, post_id, tag_id, sort_at | Zuordnung Beitrag zu Schlagwort. `sort_at` (seit v29) = `COALESCE(published_at, created_at)` des Beitrags, damit Tag-Archiv und Tag-Feed über den Index `idx_post_tag_rel_tag_sort (tag_id, sort_at, post_id)` sortieren, ohne alle Beiträge des Schlagworts zu lesen. Wer Schlagwörter, `published_at` oder `created_at` eines Beitrags ändert, ruft `SchemaV29::refreshTagSortAt()` auf | Basis |
 | `post_category_rel` | id, post_id, category_id | Zuordnung Beitrag zu weiteren Kategorien | Basis |
 | `comments` | id, post_id, user_id, author, author_email, author_ip, content, status, post_date, modified_at, edited_at, edited_by | Kommentare; `status`: `pending`, `approved`, `spam`, `trash`; `edited_at`/`edited_by` bei Bearbeitung durch die Moderation | Basis |
 | `landing_sections` | id, type, data, sort_order, created_at, updated_at | Abschnitte der Landing-Page (`data` als JSON) | Basis |
@@ -181,8 +182,8 @@ Den Papierkorb von Seiten, Beiträgen und Hub-Sites beschreibt [CONTENT-TYPE-PRO
 | `activity_log` | id, user_id, action, entity_type, entity_id, description, ip_address, user_agent, metadata, created_at | Aktivitätsprotokoll der Benutzeraktionen | Basis |
 | `audit_log` | id, user_id, category, action, entity_type, entity_id, description, ip_address, user_agent, metadata, severity, created_at | Audit-Protokoll mit Kategorie, Aktion und Schweregrad (`severity`: `info`, `warning`, `critical`) | Basis |
 | `security_log` | id, action, ip_address, request_uri, user_agent, rule_matched, user_id, extra, created_at | Sicherheitsereignisse (Firewall, Regeltreffer) | Basis |
-| `page_views` | id, page_id, page_slug, page_title, user_id, session_id, ip_address, user_agent, referrer, visited_at | Seitenaufrufe, IP-Adresse anonymisiert | Basis |
-| `core_web_vitals` | id, page_path, page_title, user_id, session_id, ip_address, user_agent, device_type, effective_connection, navigation_type, viewport_width, viewport_height, ttfb_ms, lcp_ms, inp_ms, cls, recorded_at | Messwerte TTFB, LCP, INP und CLS je Seite, Gerät und Verbindung | Basis |
+| `page_views` | id, page_id, page_slug, page_title, user_id, session_id, ip_address, user_agent, referrer, visited_at | Seitenaufrufe, IP-Adresse anonymisiert. `session_id` enthält seit v29 keinen Sitzungsschlüssel mehr, sondern einen Besucherschlüssel `vk1:` + 32 Hex-Zeichen (`Services\VisitorKey`, HMAC der Sitzungskennung); Bestandszeilen stellt die Datenübernahme `schema_v29_visitor_keys` um | Basis |
+| `core_web_vitals` | id, page_path, page_title, user_id, session_id, ip_address, user_agent, device_type, effective_connection, navigation_type, viewport_width, viewport_height, ttfb_ms, lcp_ms, inp_ms, cls, recorded_at | Messwerte TTFB, LCP, INP und CLS je Seite, Gerät und Verbindung; `session_id` wie bei `page_views` seit v29 ein Besucherschlüssel | Basis |
 | `mail_log` | id, recipient, subject, status, transport, provider, message_id, error_message, meta, source, created_at | Versandprotokoll der E-Mails | Basis |
 | `mail_queue` | id, recipient, subject, body, headers, content_type, source, status, attempts, max_attempts, available_at, sent_at, locked_at, last_attempt_at, attachment_path, attachment_name, attachment_mime, error_category, last_error, created_at, updated_at | Mail-Warteschlange mit Wiederholungen (`attempts`, `available_at`), Sperre (`locked_at`), Fehlerkategorie und Anhang | Basis |
 | `ai_quota_usage` | id, scope_name, period_key, user_id, provider_id, request_count, character_count, updated_at, created_at | Kontingente der KI-Funktionen, eindeutig je Bereich, Zeitraum, Konto und Anbieter | Basis |
@@ -190,6 +191,8 @@ Den Papierkorb von Seiten, Beiträgen und Hub-Sites beschreibt [CONTENT-TYPE-PRO
 | `batch_jobs` | id, job_type, scope_key, status, total, processed, failed, state_json, errors_json, message, lock_token, locked_until, created_by, created_at, updated_at, finished_at | Lange Admin-Aufgaben in Schritten (Suchindex, Thumbnails, Import): je Typ und Bereich höchstens ein aktiver Auftrag, jeder Schritt unter einer Sperre mit Ablauf (120 s); erledigte Aufträge werden nach 30 Tagen entfernt | v25 |
 | `backup_offsite_uploads` | id, backup_name, target, object_prefix, status, bytes, files, attempts, last_error, uploaded_at, created_at, updated_at | Offsite-Status je Sicherung und Ziel (S3-kompatibel), eindeutig je `backup_name` und `target` | v26 |
 | `webhook_endpoints` | id, name, url, events_json, secret_encrypted, is_active, consecutive_failures, disabled_reason, created_by, created_at, updated_at | Empfänger ausgehender Webhooks; das Geheimnis ist über `CryptoService` verschlüsselt | v26 |
+| `spam_blacklist` | id, type, value, created_at | Sperrliste des Antispam-Schutzes (`type` `word`, `email` oder `ip`), eindeutig je Typ und Wert (`uniq_type_value`). Bis 4.3.5 nur bedarfsweise von der Antispam-Seite angelegt | v29 |
+| `monitoring_trends` | id, captured_hour, captured_at, response_time_ms, response_status_code, response_has_error, disk_used_percent, disk_free_bytes, disk_total_bytes, cron_last_run_at, cron_lag_minutes, created_at, updated_at | stündliche Trend-Snapshots für Monitoring und Systeminfo (Antwortzeit, Speicher, Cron), eine Zeile je Stunde (`uniq_captured_hour`). Bis 4.3.5 nur bedarfsweise vom Cron-Snapshot angelegt | v29 |
 | `alert_state` | alert_key, source, severity, title, message, context_json, first_raised_at, last_raised_at, last_sent_at, last_channels, occurrences, suppressed_count, acknowledged_at, acknowledged_by, resolved_at | Zustand der Alarme (seit 4.3.0): eine Zeile je Schlüssel (`cron.failed:daily`), Zeiten in UTC, `context_json` redigiert; `acknowledged_by` ist eine Konto-ID ohne Fremdschlüssel, beim Löschen des Kontos setzt `UserDataEraser` sie auf NULL. Entwarnte Zeilen löscht die Aufbewahrung nach 90 Tagen (Regel `alert_state`, Spalte `resolved_at`); einzelne Vorkommen stehen im Audit-Log, nicht hier. Seit 4.3.2 Obergrenze 1 000 Zeilen für neue Plugin-Schlüssel (`plugin:*`) | v28 |
 | `webhook_deliveries` | id, endpoint_id, delivery_uuid, event, payload_json, status, attempts, next_attempt_at, response_status, last_error, created_at, delivered_at | Zustell-Warteschlange der Webhooks mit Wiederholungen; `delivery_uuid` eindeutig | v26 |
 
@@ -333,14 +336,12 @@ Diese Tabellen stehen nicht in `getSchemaQueries()`. Der jeweilige Dienst legt s
 | `seo_dashboard_trends` | `SeoTrendService` | Verlauf der SEO-Kennzahlen |
 | `redirect_rules`, `not_found_logs` | `RedirectService` (Weiterleitungen auch Plugin `cms-importer`) | Weiterleitungen und 404-Protokoll |
 | `firewall_rules` | `SecurityRuntimeService`, `FirewallModule` | Regeln der Firewall |
-| `spam_blacklist` | `AntispamModule` | Sperrliste gegen Spam |
 | `cookie_categories`, `cookie_services` | `CookieManagerModule` | Kategorien und Dienste der Einwilligung |
 | `privacy_requests` | `MemberService`, `PrivacyRequestsModule`, `DeletionRequestsModule` | DSGVO-Anfragen (Auskunft, Löschung) |
 | `role_permissions` | `RolesModule`, `cms_ensure_role_permissions_table()`, `CommunityCapabilities` | Abweichungen je Rolle und Recht (`granted` 1 oder 0) |
 | `menus`, `menu_items` | `MenuEditorModule` | Navigationsmenüs |
 | `error_reports` | `ErrorReportService` | Fehlerberichte aus dem Admin |
 | `feature_usage` | `FeatureUsageService` | Nutzung von Admin-Funktionen |
-| `monitoring_trends` | `MonitoringTrendService` | Verlauf von Antwortzeit, Speicher und Cron |
 | `import_log`, `import_meta`, `import_items` | Plugin `cms-importer` (`import_items` auch `SettingsModule`) | WordPress-Import; `import_log` seit Plugin 3.2.0 (365CMS 4.3.0) mit `position`, `items` und `state_json` (Stand eines schrittweisen Imports, ergänzt beim ersten Import) |
 
 Einige Dienste legen außerdem Tabellen des Basisschemas vorsorglich selbst an, falls sie fehlen (z. B. `TrackingService`, `ThemeCustomizer`, `SubscriptionManager`, `InvoiceService`). Maßgeblich für Neuinstallation und Update ist immer `getSchemaQueries()`.
@@ -390,6 +391,21 @@ Innerhalb von v27 kamen ohne neue Versionsnummer hinzu: `community_notify_queue`
 - einmaliger Schritt `capabilities_v28` (`Services\Alerts\AlertSchema`): Recht `manage_alerts` für `admin` (Alarme ändern und bestätigen; ansehen bleibt bei `manage_system`), vorhandene Zeilen in `role_permissions` werden nie überschrieben; danach Übernahme von `security_alerts.last_sent` in `alert_state`. Je Sicherheitsart mit gültigem Zeitpunkt entsteht eine entwarnte Zeile `security.bruteforce`, `security.antispam` oder `security.firewall` mit `last_sent_at` = Zeitpunkt der letzten Mail, umgerechnet von der Zeitzone der Installation in UTC. So gilt der Cooldown der Sicherheitsalarme nach dem Update weiter, und es kommen nicht sofort alle Sicherheitsmails erneut. Vorhandene Zeilen bleiben unverändert (`INSERT IGNORE`), die Einstellung aus 4.2 bleibt stehen. Der Marker entsteht erst, wenn beides geschrieben ist;
 - Rückweg: Ein Code-Stand von 4.2 läuft gegen ein v28-Schema weiter (die zusätzliche Tabelle wird ignoriert); sein Datenbank-Update verweigert den Schema-Downgrade.
 
+#### Schema v29 (4.3.6)
+
+Nur hinzufügend: keine Spalte und kein Index wird entfernt oder umgebaut.
+
+- Tabellen `spam_blacklist` und `monitoring_trends` (`FEATURE_TABLES_V29`). Beide legten bisher nur ihre Dienste bei Bedarf an; auf einer frischen Installation fehlten sie, und jede anonyme Kommentar- oder Formulareinsendung bzw. jeder Aufruf von Systeminfo und Monitoring schrieb einen Datenbankfehler ins Fehlerprotokoll. Leser prüfen seitdem vorher, ob die Tabelle existiert (`AntispamService`, `MonitoringTrendService::hasTrendTable()`). Eine vorhandene `spam_blacklist` ohne eindeutigen Schlüssel verliert beim Update exakte Duplikate (gleicher Typ und Wert, die älteste Zeile bleibt) und erhält `uniq_type_value`;
+- Indizes `posts.idx_posts_author_status_published (author_id, status, published_at)` für das Autorenarchiv, `comments.idx_comments_post_status_date (post_id, status, post_date)` für die Kommentarliste eines Beitrags und `post_tag_rel.idx_post_tag_rel_tag_sort (tag_id, sort_at, post_id)` für Tag-Archiv und Tag-Feed;
+- Spalte `post_tag_rel.sort_at` (`TIMESTAMP NULL`), angehängt; auf MySQL 8 und MariaDB ab 10.3 ohne Tabellenumbau;
+- Datenübernahmen (`Services\Schema\SchemaV29`), je mit Marke in `settings`, in Stapeln von 500 bis 5 000 Zeilen und wiederholbar:
+  - `schema_v29_published_at`: Veröffentlichte Beiträge ohne `published_at` erhalten `created_at`. `updated_at` bleibt unverändert. Der frühere Schritt von v12 lief bei jedem Migrationslauf ungebremst über die ganze Tabelle; er ist durch diesen ersetzt;
+  - `schema_v29_legacy_tags`: Schlagwörter aus der Freitextspalte `posts.tags` (kommagetrennt aus älteren Versionen und Importen) werden zu Einträgen in `post_tags` und `post_tag_rel`. Zerlegung und Slug wie im Beitragseditor (Komma oder Zeilenumbruch, Slug mit höchstens 100 Zeichen). Ein vorhandenes Schlagwort mit demselben Slug wird verwendet und nicht umbenannt, vorhandene Zuordnungen bleiben, `post_count` wird für berührte Schlagwörter neu gezählt. `posts.tags` selbst bleibt stehen;
+  - `schema_v29_tag_sort_at`: füllt `post_tag_rel.sort_at`;
+  - `schema_v29_visitor_keys`: ersetzt die rohen PHP-Sitzungskennungen in `page_views.session_id` und `core_web_vitals.session_id` durch Besucherschlüssel (`vk1:` + 32 Hex-Zeichen, HMAC-SHA256 mit einem aus `AUTH_KEY` und `SECURE_AUTH_KEY` abgeleiteten Schlüssel). Wer bisher die Tabellen lesen konnte (Sicherung, Datenbankabzug), konnte mit der Kennung eine noch laufende Sitzung übernehmen. Dieselbe Sitzung ergibt denselben Schlüssel, die Besucherzählung bleibt gleich. Schon umgestellte Werte erkennt der Schritt am Präfix und hasht sie nicht erneut;
+- Laufzeit: Die automatische Migration beim ersten Request und die Laufzeitprüfung bauen die drei Indizes und führen die Übernahmen nur aus, wenn die betroffene Tabelle höchstens 5 000 Zeilen hat (`SchemaV29::REQUEST_ROW_LIMIT`). Sonst bleiben Index bzw. Marke offen; die Integritätsprüfung meldet sie (`index:…`, `option:schema_v29_…`), die Updates-Seite bietet das Datenbank-Update an, und der Prüfer `schema.pending` meldet es. Bis dahin arbeitet der Code ohne die neuen Indizes weiter, nur langsamer. Das Datenbank-Update (`schema:update --backup` oder *System → Updates*) holt alles nach;
+- Rückweg: Ein Code-Stand von 4.3.5 läuft gegen ein v29-Schema weiter (zusätzliche Tabellen, Spalte und Indizes werden ignoriert); sein Datenbank-Update verweigert den Schema-Downgrade. Besucherschlüssel und übernommene Schlagwörter lassen sich nicht zurückverwandeln. Neue Aufrufe schreibt der alte Code wieder mit roher Sitzungskennung, bis der neue Code wieder läuft.
+
 ### Wichtige Optionen in `settings`
 
 | Option | Inhalt |
@@ -399,6 +415,7 @@ Innerhalb von v27 kamen ohne neue Versionsnummer hinzu: `community_notify_queue`
 | `db_migration_failures` | Fehler des letzten Migrationslaufs (JSON); leer nach einem fehlerfreien Lauf |
 | `capabilities_v27` | Marker des einmaligen Rechte-Schritts der Community |
 | `capabilities_v28` | Marker des einmaligen Schritts von v28 (Recht `manage_alerts`, Übernahme von `security_alerts.last_sent`) |
+| `schema_v29_published_at`, `schema_v29_legacy_tags`, `schema_v29_tag_sort_at`, `schema_v29_visitor_keys` | Marken der Datenübernahmen von v29 (Wert: Zeitpunkt in UTC); erst gesetzt, wenn der Schritt vollständig gelaufen ist |
 | `security_alerts.last_sent` | Zeitpunkt der letzten Sicherheitsmail je Art (`bruteforce`, `antispam`, `firewall`), JSON aus 4.2; bleibt nach dem Update stehen |
 | `posts_locale_columns` | `1`, sobald die generierten Sprachspalten von `posts` nutzbar sind |
 | `cms_knowledgebase_version`, `cms_newsletter_version` | Stand der Tabellen von Knowledgebase und Newsletter |
@@ -427,7 +444,9 @@ Ebenfalls je Konto, aber nicht sicherheitsrelevant: `admin_ui_prefs` (`AdminUiPr
 - Tabellennamen immer über `getPrefix()` bzw. `prefix()` bilden, nie fest schreiben.
 - Werte nie in SQL einsetzen, sondern Platzhalter `?` verwenden.
 - Eine neue Core-Tabelle bekommt ihre Definition nur in `getSchemaQueries()`, einen Eintrag in der passenden Liste (`FEATURE_TABLES…`), einen Migrationsschritt und eine höhere `SCHEMA_VERSION` in `SchemaManager` und `MigrationManager`.
-- Ein nachträglicher Index braucht nur die Zeile im `CREATE` von `getSchemaQueries()` und einen Eintrag in `REQUIRED_INDEXES`; Laufzeitprüfung und Datenbank-Update legen ihn bei Bestandsinstallationen an.
+- Ein nachträglicher Index braucht nur die Zeile im `CREATE` von `getSchemaQueries()` und einen Eintrag in `REQUIRED_INDEXES`; Laufzeitprüfung und Datenbank-Update legen ihn bei Bestandsinstallationen an. Kann die Tabelle groß werden (Beiträge, Kommentare, Statistik), gehört er zusätzlich in `SchemaV29::DEFERRED_INDEXES` (bzw. die Liste einer späteren Version), damit er nicht im Web-Request entsteht.
+- Code, der einen Index oder eine Datenübernahme von v29 braucht, muss auch ohne sie korrekt arbeiten (das Update kann ausstehen). `SchemaV29::isDone($db, SchemaV29::MARKER_…)` sagt, ob eine Übernahme gelaufen ist.
+- Sitzungsbezogene Statistik speichert nie `session_id()` selbst, sondern `VisitorKey::forCurrentSession()`.
 - Spalten nur nach `columnExists()` ergänzen (`ALTER TABLE … ADD COLUMN`).
 - Plugin-Tabellen idempotent mit `CREATE TABLE IF NOT EXISTS` anlegen, am besten über `Database::runSchemaOnce()`, und personenbezogene Daten bei `dsgvo_delete_data` löschen.
 - Ohne Fremdschlüssel muss der Dienst, der löscht, abhängige Zeilen selbst entfernen.

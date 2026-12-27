@@ -609,7 +609,8 @@ T::run('Audit 4.3 F7-2: automatische Migration und Diagnose-Reparatur nur unter 
         }
     };
     $pdo->exec('CREATE TABLE cms_settings (option_name TEXT PRIMARY KEY, option_value TEXT, autoload INTEGER)');
-    $pdo->exec("INSERT INTO cms_settings (option_name, option_value, autoload) VALUES ('db_schema_version', 'v28', 0)");
+    // Stand des Codes (seit 4.3.6 v29): „nichts ausstehend“.
+    $pdo->exec("INSERT INTO cms_settings (option_name, option_value, autoload) VALUES ('db_schema_version', '" . \CMS\MigrationManager::SCHEMA_VERSION . "', 0)");
     $db = new class ($pdo) extends \CMS\Database {
         public function __construct(private PDO $sqlite)
         {

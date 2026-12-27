@@ -87,14 +87,17 @@ function v28Database(bool $withAlertState = true): Database
 }
 
 T::run('Versionsstand', static function (): void {
-    T::same('v28', SchemaManager::SCHEMA_VERSION, 'SchemaManager::SCHEMA_VERSION ist v28');
+    // Seit 4.3.6 (Schema v29) steht die Marke höher; v28 bleibt Teil des Schemas (nur hinzufügende Schritte danach).
+    T::check(version_compare(substr(SchemaManager::SCHEMA_VERSION, 1), '28', '>='), 'SchemaManager::SCHEMA_VERSION ist mindestens v28', SchemaManager::SCHEMA_VERSION);
     T::same(SchemaManager::SCHEMA_VERSION, \CMS\MigrationManager::SCHEMA_VERSION, 'MigrationManager nennt dieselbe Marke');
 });
 
 T::run('Tabelle alert_state', static function () use ($queries): void {
     T::same(['alert_state'], SchemaManager::FEATURE_TABLES_V28, 'FEATURE_TABLES_V28 enthält genau alert_state');
-    T::same(119, count($queries), '119 Tabellendefinitionen (118 bis v27 + 1)');
-    T::same('alert_state', array_key_last($queries), 'Definition steht am Ende von getSchemaQueries()');
+    // Spätere Schema-Versionen hängen ihre Tabellen an (v29: FEATURE_TABLES_V29); alert_state steht direkt vor ihnen.
+    $later = defined(SchemaManager::class . '::FEATURE_TABLES_V29') ? SchemaManager::FEATURE_TABLES_V29 : [];
+    T::same(119 + count($later), count($queries), '119 Tabellendefinitionen bis v28 (118 bis v27 + 1), dazu die späterer Versionen');
+    T::same(['alert_state', ...$later], array_slice(array_keys($queries), 118), 'Definition steht nach den 118 Tabellen bis v27, vor denen späterer Versionen');
     $sql = (string) ($queries['alert_state'] ?? '');
     T::check(str_contains($sql, 'CREATE TABLE IF NOT EXISTS cms_alert_state ('), 'idempotentes CREATE mit Präfix');
     T::check(str_contains($sql, 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'), 'InnoDB, utf8mb4, feste Kollation');
@@ -135,9 +138,10 @@ T::run('Integritätsvertrag', static function () use ($queries, $src): void {
     $migration = $src('core/MigrationManager.php');
     $schema = $src('core/SchemaManager.php');
     $runner = $src('core/DatabaseUpdateRunner.php');
-    T::check(str_contains($migration, 'SchemaManager::FEATURE_TABLES_V27, SchemaManager::FEATURE_TABLES_V28)'), 'Update legt alert_state über dieselbe Definition an');
-    T::check(str_contains($schema, 'self::FEATURE_TABLES_V27, self::FEATURE_TABLES_V28)'), 'Laufzeitprüfung legt alert_state über dieselbe Definition an');
-    T::check(str_contains($runner, 'SchemaManager::FEATURE_TABLES_V28, array_keys(SchemaManager::REQUIRED_COLUMNS)'), 'Datenbank-Update prüft die Tabelle');
+    // Spätere Versionen hängen ihre Liste an (v29: `, SchemaManager::FEATURE_TABLES_V29`).
+    T::check(preg_match('/SchemaManager::FEATURE_TABLES_V27, SchemaManager::FEATURE_TABLES_V28(?:, SchemaManager::FEATURE_TABLES_V\d+)*\) as \$featureTable/', $migration) === 1, 'Update legt alert_state über dieselbe Definition an');
+    T::check(preg_match('/self::FEATURE_TABLES_V27, self::FEATURE_TABLES_V28(?:, self::FEATURE_TABLES_V\d+)*\) as \$table\b/', $schema) === 1, 'Laufzeitprüfung legt alert_state über dieselbe Definition an');
+    T::check(preg_match('/SchemaManager::FEATURE_TABLES_V28(?:, SchemaManager::FEATURE_TABLES_V\d+)*, array_keys\(SchemaManager::REQUIRED_COLUMNS\)/', $runner) === 1, 'Datenbank-Update prüft die Tabelle');
     T::check(str_contains($runner, "'option:' . \\CMS\\Services\\Alerts\\AlertSchema::MARKER"), 'Datenbank-Update meldet einen fehlenden Marker capabilities_v28');
     T::check(str_contains($migration, '\\CMS\\Services\\Alerts\\AlertSchema::migrate($this->db);') && str_contains($schema, '\\CMS\\Services\\Alerts\\AlertSchema::migrate($this->db);'), 'MigrationManager und ensureFeatureSchema führen capabilities_v28 aus');
     T::check(strpos($migration, 'AlertSchema::migrate') > strpos($migration, 'CommunityCapabilities::migrate') && strpos($migration, 'AlertSchema::migrate') < strpos($migration, '$this->saveVersion(self::SCHEMA_VERSION);'), 'MigrationManager: nach capabilities_v27, vor dem Schreiben der Marke');
@@ -233,7 +237,7 @@ T::run('Konto-Löschung und Aufbewahrung', static function (): void {
 
 T::run('Doku', static function () use ($root, $queries): void {
     $doc = (string) file_get_contents(dirname($root) . '/DOC/core/DATABASE-SCHEMA.md');
-    T::check(str_contains($doc, 'The base schema (' . count($queries) . ' tables)'), 'DATABASE-SCHEMA.md nennt 119 Tabellen');
+    T::check(str_contains($doc, 'The base schema (' . count($queries) . ' tables)'), 'DATABASE-SCHEMA.md nennt die Tabellenzahl (119 bis v28, seit v29 mehr)');
     T::check(str_contains($doc, '`capabilities_v28`') && str_contains($doc, '`manage_alerts`') && str_contains($doc, '`security_alerts.last_sent`'), 'DATABASE-SCHEMA.md nennt Marker, Recht und Übernahme');
     $row = '';
     foreach (explode("\n", $doc) as $line) {

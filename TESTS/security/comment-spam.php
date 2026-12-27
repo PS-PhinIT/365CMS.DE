@@ -39,6 +39,12 @@ $commentSpamFixture = static function (): array {
             return $stmt;
         }
 
+        // Seit 4.3.6 (RACE-06) fragt AntispamService vorher, ob die Sperrliste existiert.
+        public function tableExists(string $table): bool
+        {
+            return (int) $this->sqlite->query("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = " . $this->sqlite->quote($table))->fetchColumn() > 0;
+        }
+
         public function insert(string $table, array $data): int|bool
         {
             if ($table === 'security_log') {

@@ -316,7 +316,7 @@ final class DatabaseUpdateRunner
     }
 
     /**
-     * DB-410-04: Fehlende Teile des Zielschemas – alle Feature-Tabellen (v25/v26/v27/v28), die Pflichtspalten aus
+     * DB-410-04: Fehlende Teile des Zielschemas – alle Feature-Tabellen (v25 bis v29), die Pflichtspalten aus
      * SchemaManager::REQUIRED_COLUMNS und `posts.status` als VARCHAR. Bisher prüfte das Update nur `ai_quota_usage`
      * und meldete Erfolg, auch wenn v26-Tabellen fehlten. v27: dazu Kommentar und Kollation der Spalten aus
      * SchemaManager::REQUIRED_COLUMN_DEFINITIONS und die Indizes aus SchemaManager::REQUIRED_INDEXES (Name und Spalten), damit
@@ -357,7 +357,7 @@ final class DatabaseUpdateRunner
 
         $known = array_flip($tables);
         $missing = [];
-        foreach (array_merge(SchemaManager::FEATURE_TABLES, SchemaManager::FEATURE_TABLES_V26, SchemaManager::FEATURE_TABLES_V27, SchemaManager::FEATURE_TABLES_V28, array_keys(SchemaManager::REQUIRED_COLUMNS)) as $table) {
+        foreach (array_merge(SchemaManager::FEATURE_TABLES, SchemaManager::FEATURE_TABLES_V26, SchemaManager::FEATURE_TABLES_V27, SchemaManager::FEATURE_TABLES_V28, SchemaManager::FEATURE_TABLES_V29, array_keys(SchemaManager::REQUIRED_COLUMNS)) as $table) {
             if (!isset($known[$prefix . $table])) {
                 $missing[] = 'table:' . $table;
             }
@@ -413,7 +413,8 @@ final class DatabaseUpdateRunner
         }
 
         // v27/v28: Die einmaligen Rechte-Schritte (capabilities_v27, capabilities_v28) setzen ihren Marker erst nach dem
-        // Eintragen; fehlt er, wiederholt MigrationManager::run(true) den Schritt (INSERT IGNORE, überschreibt nichts).
+        // Eintragen; fehlt er, wiederholt MigrationManager::run(true) den Schritt (INSERT IGNORE, überschreibt nichts). v29: ebenso
+        // die Marken der Datenübernahmen (Services\Schema\SchemaV29::MARKERS).
         if (isset($known[$prefix . 'settings'])) {
             try {
                 if ((int) $this->db->get_var(
@@ -427,6 +428,10 @@ final class DatabaseUpdateRunner
                     [\CMS\Services\Alerts\AlertSchema::MARKER]
                 ) === 0) {
                     $missing[] = 'option:' . \CMS\Services\Alerts\AlertSchema::MARKER;
+                }
+                // v29 (4.3.6): Datenübernahmen, die der erste Request auf großen Tabellen dem Datenbank-Update überlässt.
+                foreach (\CMS\Services\Schema\SchemaV29::pendingMarkers($this->db) as $marker) {
+                    $missing[] = 'option:' . $marker;
                 }
             } catch (\Throwable) {
                 $missing[] = 'schema:unreadable';

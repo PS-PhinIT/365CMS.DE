@@ -81,7 +81,7 @@ T::run('FUN-410-28: Kulanzzeit im Zugriff (Quelltext)', static function () use (
 });
 
 T::run('Audit-Abschluss: Schema- und Rechte-Marker v26 (ab 4.2.0-Entwicklung: v27)', static function () use ($src): void {
-    T::check(in_array(\CMS\SchemaManager::SCHEMA_VERSION, ['v26', 'v27', 'v28'], true), 'SchemaManager: Marke v26 (4.1.x), v27 (4.2.x) oder v28 (4.3.0)');
+    T::check(in_array(\CMS\SchemaManager::SCHEMA_VERSION, ['v26', 'v27', 'v28', 'v29'], true), 'SchemaManager: Marke v26 (4.1.x), v27 (4.2.x), v28 (4.3.0) oder v29 (4.3.6)');
     T::same(\CMS\SchemaManager::SCHEMA_VERSION, \CMS\MigrationManager::SCHEMA_VERSION, 'MigrationManager: dieselbe Marke');
     $migration = $src('core/MigrationManager.php');
     T::check(str_contains($migration, '\\CMS\\Services\\Content\\ContentWorkflow::migrateCapabilities($this->db);'), 'capabilities_v26: Übernahme der Veröffentlichungsrechte läuft in der Migration');

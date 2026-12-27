@@ -40,7 +40,7 @@ class MigrationManager
      * Aktuelle Schema-Version – erhöhen wenn neue Migrations hinzukommen.
      * Wird in cms_settings (option_name = 'db_schema_version') gespeichert.
      */
-    public const SCHEMA_VERSION = 'v28'; // Release 4.3.0, Alarme (siehe SchemaManager::SCHEMA_VERSION)
+    public const SCHEMA_VERSION = 'v29'; // Release 4.3.6, Indizes, Tabellen und Datenübernahmen (siehe SchemaManager::SCHEMA_VERSION)
 
     /** Option mit den Fehlern des letzten Migrationslaufs (JSON), siehe failures(). */
     public const FAILURES_OPTION = 'db_migration_failures';
@@ -204,7 +204,7 @@ class MigrationManager
         // prüfen: Der vorige Halter kann gerade fertig geworden sein.
         $ran = self::runUnderSchemaLock(function () use ($force): void {
             if ($this->isPending($force, false)) {
-                $this->migrate();
+                $this->migrate($force);
             }
         }, ($force ? 'repair:' : 'bootstrap:') . PHP_SAPI, !$force);
         if (!$ran && $force) {
@@ -233,8 +233,11 @@ class MigrationManager
         return true;
     }
 
-    /** Die Migrationsschritte selbst (unter der Sperre schema). */
-    private function migrate(): void
+    /**
+     * Die Migrationsschritte selbst (unter der Sperre schema). `$explicit` (Datenbank-Update, Reparatur): auch Indexaufbau und
+     * Datenübernahmen von v29 auf großen Tabellen, ohne Zeitlimit; sonst (erster Request nach dem Update) nur bei kleinen Tabellen.
+     */
+    private function migrate(bool $explicit = false): void
     {
         $p   = $this->prefix;
         $pdo = $this->db->getPdo();
@@ -333,11 +336,8 @@ class MigrationManager
             // H-01: Audit-Log Action-Spalte (Fix für fehlende Spalte bei Update von alter Version)
             "ALTER TABLE `{$p}audit_log` ADD COLUMN `action` VARCHAR(100) NOT NULL DEFAULT 'unknown' AFTER `category`",
             "ALTER TABLE `{$p}audit_log` ADD INDEX `idx_action` (`action`)",
-                        // v12: published_at für Alt-Datensätze nachziehen, damit Sortierung/Datumsanzeige konsistent bleibt
-                        "UPDATE `{$p}posts`
-                         SET `published_at` = COALESCE(`created_at`, NOW())
-                         WHERE `status` = 'published'
-                             AND `published_at` IS NULL",
+            // v12: published_at für Alt-Datensätze nachziehen – seit v29 (4.3.6) als Stapel-Schritt in Services\Schema\SchemaV29
+            // (Marke schema_v29_published_at, `updated_at` bleibt, große Tabellen nur im Datenbank-Update).
             // v13: Notification-Center liest pro User chronologisch absteigend.
             "ALTER TABLE `{$p}notifications` ADD INDEX `idx_user_created` (`user_id`, `created_at`)",
             // v23: Sprachspalten wurden bisher nur von PostsModule::ensureColumns() (Admin) ergänzt –
@@ -426,11 +426,22 @@ class MigrationManager
             "ALTER TABLE `{$p}notifications` ADD INDEX `idx_user_group` (`user_id`, `group_key`, `is_read`)"
         );
 
+        // v29 (4.3.6, nur hinzufügend): Sortierspalte der Schlagwort-Zuordnungen, angehängt wie im CREATE (auf MySQL 8 und MariaDB
+        // ab 10.3 ohne Tabellenumbau). `spam_blacklist` aus der Laufzeitanlage von AntispamModule kann ohne eindeutigen Schlüssel
+        // bestehen (Altbestand mit Duplikaten): exakte Duplikate (gleicher Typ und Wert) entfernen, dann den Schlüssel anlegen.
+        array_push(
+            $migrations,
+            "ALTER TABLE `{$p}post_tag_rel` ADD COLUMN `sort_at` TIMESTAMP NULL DEFAULT NULL",
+            "DELETE b FROM `{$p}spam_blacklist` b INNER JOIN `{$p}spam_blacklist` a ON a.`type` = b.`type` AND a.`value` = b.`value` AND a.`id` < b.`id`",
+            "ALTER TABLE `{$p}spam_blacklist` ADD UNIQUE KEY `uniq_type_value` (`type`, `value`)",
+        );
+
         // v25: Tabellen der in den Core übernommenen Funktionen (Formulare, Downloads, Feed-Aggregator) –
         // dieselben Definitionen wie bei der Neuinstallation, in Abhängigkeitsreihenfolge. v26 ergänzt die Tabellen von
-        // 4.1.0, v27 die 28 Tabellen des Community-Moduls (4.2.0), v28 die Tabelle `alert_state` (4.3.0).
+        // 4.1.0, v27 die 28 Tabellen des Community-Moduls (4.2.0), v28 die Tabelle `alert_state` (4.3.0), v29 `spam_blacklist`
+        // und `monitoring_trends` (4.3.6).
         $schemaQueries = SchemaManager::getSchemaQueries($p, $charset);
-        foreach (array_merge(SchemaManager::FEATURE_TABLES, SchemaManager::FEATURE_TABLES_V26, SchemaManager::FEATURE_TABLES_V27, SchemaManager::FEATURE_TABLES_V28) as $featureTable) {
+        foreach (array_merge(SchemaManager::FEATURE_TABLES, SchemaManager::FEATURE_TABLES_V26, SchemaManager::FEATURE_TABLES_V27, SchemaManager::FEATURE_TABLES_V28, SchemaManager::FEATURE_TABLES_V29) as $featureTable) {
             if (isset($schemaQueries[$featureTable])) {
                 $migrations[] = $schemaQueries[$featureTable];
             }
@@ -494,6 +505,23 @@ class MigrationManager
             \CMS\Services\Alerts\AlertSchema::migrate($this->db);
         } catch (\Throwable $e) {
             error_log('MigrationManager: capabilities_v28: ' . $e->getMessage());
+        }
+
+        // v29 (4.3.6): Indizes für Autorenarchiv, Kommentarliste und Tag-Archiv sowie die Datenübernahmen (published_at,
+        // Legacy-Schlagwörter, sort_at, Besucherschlüssel statt Sitzungskennung). Beim ersten Request nach dem Update nur für
+        // kleine Tabellen; sonst bleiben Index bzw. Marke offen, die Integritätsprüfung meldet sie, und das Datenbank-Update
+        // ($explicit) holt sie nach. Ein Fehler zählt als gescheiterter Schritt (FAILURES_OPTION), ein Aufschub nicht.
+        try {
+            $v29 = \CMS\Services\Schema\SchemaV29::ensureIndexes($this->db, $explicit) + \CMS\Services\Schema\SchemaV29::migrate($this->db, $explicit);
+            foreach ($v29 as $element => $outcome) {
+                if (str_starts_with($outcome, 'failed')) {
+                    error_log('MigrationManager: schema_v29 ' . $element . ': ' . substr($outcome, 8));
+                    $this->failures[] = 'schema_v29 ' . $element . ': ' . substr($outcome, 8);
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log('MigrationManager: schema_v29: ' . $e->getMessage());
+            $this->failures[] = 'schema_v29: ' . mb_substr($e->getMessage(), 0, 300);
         }
 
         // Version persistieren. Sie wird auch nach einem gescheiterten Schritt geschrieben, sonst liefe der ganze Durchlauf

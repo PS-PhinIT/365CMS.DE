@@ -2690,6 +2690,13 @@ class SystemInfoModule
 
     private function loadLatestResponseTimeSnapshot(string $url): ?array
     {
+        // REFS-25 (4.3.6): ohne Tabelle (Schema vor v29, Datenbank-Update ausstehend) nicht abfragen. Database protokolliert jede
+        // fehlgeschlagene Abfrage, auch wenn der Aufrufer die Ausnahme abfängt; die Monitor-Seiten schrieben so je Aufruf
+        // „Table … monitoring_trends doesn't exist“ ins Fehlerprotokoll.
+        if (!MonitoringTrendService::getInstance()->hasTrendTable()) {
+            return null;
+        }
+
         try {
             $db = Database::instance();
             $row = $db->get_row(
