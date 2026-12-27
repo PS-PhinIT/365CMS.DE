@@ -1121,6 +1121,39 @@ T::run('W1.3: Preflight – Profil status, Wartungssperre, Sicherung, Wartungsmo
     unlink($lock);
     T::same(['ok', ''], [Preflight::updateLockRow(0)['status'], Preflight::updateLockRow(0)['code']], 'keine Sperre: ok');
 
+    // 4.3.4 (Audit 4.2 AP-09.3 INFO-4, NEW-UM-02): Zeile update_swap in general, update und schema.
+    $swapRow = static function (string $profile): ?array {
+        foreach (Preflight::run($profile)->checks as $row) {
+            if ($row['key'] === 'update_swap') {
+                return [$row['status'], $row['code']];
+            }
+        }
+
+        return null;
+    };
+    foreach (['general', 'update', 'schema'] as $profile) {
+        T::same(['ok', ''], $swapRow($profile), 'update_swap im Profil ' . $profile . ': ok ohne Journal und Reste');
+    }
+    T::same(null, $swapRow('status'), 'Profil status ohne update_swap');
+    $journal = ABSPATH . 'cache/.update-swap.json';
+    file_put_contents($journal, '{"format":1}');
+    foreach (['general', 'update', 'schema'] as $profile) {
+        T::same(['blocked', 'update_interrupted'], $swapRow($profile), 'Tauschjournal blockiert Profil ' . $profile);
+    }
+    T::check(str_contains(implode(' ', Preflight::run('update')->blockingMessages()), 'update-recover.php'), 'Sperrgrund nennt update-recover.php');
+    unlink($journal);
+    $leftover = ABSPATH . 'plugins/365cms_upd_backup_0123456789abcdef';
+    mkdir($leftover . '/demo', 0775, true);
+    file_put_contents($leftover . '/demo/demo.php', 'x');
+    T::same(['ok', ''], $swapRow('general'), 'frischer Rest (unter 6 Stunden): kein Hinweis');
+    touch($leftover, time() - 7 * 3600);
+    T::same(['warning', 'update_leftovers'], $swapRow('general'), 'Rest älter als 6 Stunden: Hinweis');
+    mkdir(ABSPATH . 'plugins/365cms_upd_notes', 0775);
+    touch(ABSPATH . 'plugins/365cms_upd_notes', time() - 7 * 3600);
+    T::same(1, count(\CMS\Services\UpdateService::findUpdateWorkdirs()), 'nur Namen mit 16 Hex-Zeichen zählen');
+    exec('rm -rf ' . escapeshellarg(ABSPATH . 'plugins'));
+    T::same(['ok', ''], $swapRow('general'), 'nach dem Aufräumen: ok');
+
     $now = 1_800_000_000;
     $pick = static fn (array $r): array => [$r['status'], $r['code']];
     T::same(['warning', 'backup_missing'], $pick(Preflight::backupRow(0, $now)), 'keine Sicherung: Hinweis');

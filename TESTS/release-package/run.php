@@ -113,6 +113,25 @@ if (version_compare($release, '4.3.0', '>=')) {
     }
 }
 
+// Seit 4.3.4 (Audit 4.2 AP-09.3 INFO-4): update-recover.php liegt auf oberster Ebene im Paket, .htaccess sperrt sie im
+// Web wie cli.php. Nur ab 4.3.4 geprüft; ältere Pakete enthalten die Datei nicht.
+$recoverDenyPattern = '/^\s*RewriteRule \^\(\?:config\\\\\.php\|cli\\\\\.php\|update-recover\\\\\.php\|[^\n]*\$ - \[F,L,NC\]\s*$/m';
+if (version_compare($release, '4.3.4', '>=')) {
+    release340Assert(is_file($cms . 'update-recover.php'), 'CMS/update-recover.php fehlt.');
+    release340Assert(preg_match($recoverDenyPattern, (string) file_get_contents($cms . '.htaccess')) === 1, 'CMS/.htaccess sperrt update-recover.php nicht.');
+    if (class_exists(ZipArchive::class)) {
+        foreach ([$updateZip => 'CMS/', $fullZip => '365CMS-' . $release . '/CMS/'] as $package => $prefix) {
+            $zip = new ZipArchive();
+            release340Assert($zip->open($package) === true, 'Release-Paket kann nicht geöffnet werden: ' . basename($package));
+            $packagedRecover = $zip->getFromName($prefix . 'update-recover.php');
+            $packagedHtaccess = (string) $zip->getFromName($prefix . '.htaccess');
+            $zip->close();
+            release340Assert(is_string($packagedRecover) && str_contains($packagedRecover, 'cache/.update-swap.json'), basename($package) . ' enthält update-recover.php nicht.');
+            release340Assert(preg_match($recoverDenyPattern, $packagedHtaccess) === 1, basename($package) . ': .htaccess sperrt update-recover.php nicht.');
+        }
+    }
+}
+
 $updateHash = hash_file('sha256', $updateZip);
 $checksumFile = $root . 'RELEASE' . DIRECTORY_SEPARATOR . '365CMS-' . $release . '-SHA256SUMS.txt';
 $checksums = is_file($checksumFile) ? (string) file_get_contents($checksumFile) : '';

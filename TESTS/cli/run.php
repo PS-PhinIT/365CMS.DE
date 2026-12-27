@@ -2877,6 +2877,101 @@ T::run('Audit 4.3 OPS-10: update.php als Prozess mit Update-Sperre', static func
     T::check(str_contains($expired['out'], 'KONFIGURATION GELADEN'), 'abgelaufene Sperre: Konfiguration wird geladen', $expired['out']);
 });
 
+T::run('Audit 4.2 AP-09.3 INFO-4: Einstiegsdateien bei liegendem Tauschjournal (Sperre ohne Ablauf)', static function () use ($cliRoot): void {
+    $repo = dirname(__DIR__, 2);
+    $dir = $cliRoot . '/swap-journal';
+    mkdir($dir . '/cache', 0775, true);
+    foreach (['index.php', 'cron.php', 'orders.php', 'cli.php', 'update.php', 'update-recover.php'] as $file) {
+        copy($repo . '/CMS/' . $file, $dir . '/' . $file);
+    }
+    file_put_contents($dir . '/config.php', "<?php\necho 'KONFIGURATION GELADEN';\nexit(0);\n");
+    // Journal liegt, die Wartungssperre ist abgelaufen (wie 5 Minuten nach einem abgebrochenen Tausch) bzw. fehlt.
+    file_put_contents($dir . '/cache/.update-swap.json', '{"format":1}');
+    file_put_contents($dir . '/cache/.update.lock', (string) (time() - 60));
+    touch($dir . '/cache/.update.lock', time() - 400);
+    foreach (['mit abgelaufener .update.lock', 'ohne .update.lock'] as $round => $label) {
+        if ($round === 1) {
+            unlink($dir . '/cache/.update.lock');
+        }
+        foreach (['index.php', 'cron.php', 'orders.php'] as $file) {
+            $run = cliProcess($dir . '/' . $file, []);
+            T::check($run['code'] === 75 && str_contains($run['err'], 'update-recover.php') && !str_contains($run['out'], 'KONFIGURATION GELADEN'), $file . ' ' . $label . ': Exit 75, Hinweis auf update-recover.php, Konfiguration nicht geladen', $run['code'] . ' ' . $run['out'] . $run['err']);
+        }
+        $cli = cliProcess($dir . '/cli.php', ['--version', '--json']);
+        $json = json_decode($cli['out'], true);
+        T::same([75, 'busy', 'update_interrupted'], [$cli['code'], $json['status'] ?? null, $json['errors'][0]['code'] ?? null], 'cli.php --json ' . $label . ': Exit 75, update_interrupted', $cli['out'] . $cli['err']);
+        T::check(str_contains((string) ($json['message'] ?? ''), 'update-recover.php'), 'cli.php --json ' . $label . ': Meldung nennt update-recover.php');
+        $cliText = cliProcess($dir . '/cli.php', ['help']);
+        T::check($cliText['code'] === 75 && $cliText['out'] === '' && str_contains($cliText['err'], 'update-recover.php'), 'cli.php ' . $label . ': Exit 75, Hinweis auf STDERR', $cliText['code'] . ' ' . $cliText['out'] . $cliText['err']);
+        $update = cliProcess($dir . '/update.php', ['--status']);
+        $json = json_decode($update['out'], true);
+        T::same([75, false, 'update_interrupted'], [$update['code'], $json['success'] ?? null, $json['error_code'] ?? null], 'update.php --status ' . $label . ': Exit 75, update_interrupted', $update['out'] . $update['err']);
+        T::check(!str_contains($update['out'], 'KONFIGURATION GELADEN'), 'update.php ' . $label . ': Konfiguration nicht geladen');
+    }
+    unlink($dir . '/cache/.update-swap.json');
+    $free = cliProcess($dir . '/update.php', ['--status']);
+    T::check(str_contains($free['out'], 'KONFIGURATION GELADEN'), 'ohne Journal und Sperre: update.php lädt die Konfiguration wie bisher', $free['out']);
+    $recover = cliProcess($dir . '/update-recover.php', ['--allow-root']);
+    T::check($recover['code'] === 0 && str_contains($recover['out'], 'Nichts zu tun'), 'update-recover.php ohne Journal: Exit 0, nichts zu tun', $recover['out'] . $recover['err']);
+    $unknown = cliProcess($dir . '/update-recover.php', ['--gibtsnicht']);
+    T::same(64, $unknown['code'], 'update-recover.php mit unbekannter Option: Exit 64');
+    if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+        $root = cliProcess($dir . '/update-recover.php', []);
+        T::same(4, $root['code'], 'update-recover.php als root ohne --allow-root: Exit 4', $root['out']);
+    }
+
+    // Web: index.php 503 mit Retry-After, API als JSON; update-recover.php 404 ohne Inhalt.
+    file_put_contents($dir . '/cache/.update-swap.json', '{"format":1}');
+    $port = 0;
+    $server = null;
+    for ($try = 0; $try < 5 && $server === null; $try++) {
+        $port = random_int(20000, 45000);
+        $process = proc_open([PHP_BINARY, '-S', '127.0.0.1:' . $port, '-t', $dir], [0 => ['pipe', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
+        $deadline = microtime(true) + 5.0;
+        while (is_resource($process) && microtime(true) < $deadline) {
+            $socket = @fsockopen('127.0.0.1', $port, $errno, $errstr, 0.2);
+            if (is_resource($socket)) {
+                fclose($socket);
+                $server = $process;
+                break;
+            }
+            usleep(50000);
+        }
+        if ($server === null && is_resource($process)) {
+            proc_terminate($process);
+            proc_close($process);
+        }
+    }
+    if ($server === null) {
+        T::check(false, 'Web-Server von PHP startet');
+
+        return;
+    }
+    try {
+        $context = stream_context_create(['http' => ['ignore_errors' => true, 'timeout' => 5, 'proxy' => '']]);
+        $get = static function (string $path) use ($port, $context): array {
+            $body = (string) @file_get_contents('http://127.0.0.1:' . $port . $path, false, $context);
+
+            return ['status' => (string) ($http_response_header[0] ?? ''), 'headers' => implode("\n", $http_response_header ?? []), 'body' => $body];
+        };
+        $page = $get('/index.php');
+        T::check(str_contains($page['status'], ' 503') && str_contains($page['headers'], 'Retry-After: 120') && str_contains($page['body'], 'Update unterbrochen') && !str_contains($page['body'], 'KONFIGURATION'), 'index.php im Web: 503, Retry-After 120, „Update unterbrochen“', $page['status'] . ' ' . $page['body']);
+        $cron = $get('/cron.php');
+        T::check(str_contains($cron['status'], ' 503') && str_contains($cron['body'], '"update_interrupted"'), 'cron.php im Web: 503 als JSON', $cron['status'] . ' ' . $cron['body']);
+        $recoverWeb = $get('/update-recover.php?--rollback');
+        T::check(str_contains($recoverWeb['status'], ' 404') && $recoverWeb['body'] === '', 'update-recover.php im Web: 404 ohne Inhalt', $recoverWeb['status'] . ' ' . $recoverWeb['body']);
+        T::check(is_file($dir . '/cache/.update-swap.json'), 'Webaufruf ändert nichts (Journal bleibt)');
+        $updateWeb = $get('/update.php');
+        T::check(str_contains($updateWeb['status'], ' 503') && !str_contains($updateWeb['body'], 'KONFIGURATION'), 'update.php im Web: 503', $updateWeb['status'] . ' ' . $updateWeb['body']);
+    } finally {
+        proc_terminate($server);
+        proc_close($server);
+    }
+
+    T::check(str_contains((string) file_get_contents($repo . '/CMS/.htaccess'), 'RewriteRule ^(?:config\.php|cli\.php|update-recover\.php|'), '.htaccess sperrt update-recover.php');
+    T::same(2, substr_count((string) file_get_contents($repo . '/DOC/INSTALLATION.md'), 'location ~* ^/(?:config\.php|cli\.php|update-recover\.php|'), 'nginx-Beispiel (DE und EN) sperrt update-recover.php');
+});
+
 T::run('Audit 4.3 CLI-08: ohne PHP-Erweiterung posix (Prozess mit disable_functions)', static function () use ($cliRoot): void {
     $probe = $cliRoot . '/uid-probe.php';
     file_put_contents($probe, "<?php\ndefine('ABSPATH', __DIR__ . '/');\nspl_autoload_register(static function (string \$c): void {\n    \$f = " . var_export(dirname(__DIR__, 2) . '/CMS/core/', true) . " . str_replace('\\\\', '/', substr(\$c, 4)) . '.php';\n    if (str_starts_with(\$c, 'CMS\\\\') && is_file(\$f)) { require \$f; }\n});\necho json_encode([function_exists('posix_geteuid'), CMS\\Cli\\Application::processIsRoot(), CMS\\Ops\\OpsContext::effectiveUid(), CMS\\Ops\\OpsContext::detectOsUser()]);\n");

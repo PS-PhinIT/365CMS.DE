@@ -17,22 +17,30 @@ declare(strict_types=1);
 // einer Wiederherstellung kann die Installation unvollständig sein; schon das Öffnen der Datenbank kann das Schema
 // anheben. Deshalb hier ohne config.php, core/, Autoloader und Datenbank. Exit 75 = später erneut versuchen.
 (static function (): void {
+    // 4.3.4 (Audit 4.2 AP-09.3 INFO-4): Tauschjournal eines abgebrochenen Core-Updates = Sperre ohne Ablauf, bis
+    // `php CMS/update-recover.php` den halb getauschten Stand auflöst; ein Datenbank-Update darauf migrierte einen halben Core.
+    $swapPending = is_file(__DIR__ . '/cache/.update-swap.json');
     $lockFile = __DIR__ . '/cache/.update.lock';
     $lockMtime = is_file($lockFile) ? (int) @filemtime($lockFile) : 0;
-    if ($lockMtime <= 0) {
+    if ($lockMtime <= 0 && !$swapPending) {
         return;
     }
     $lockUntil = (int) trim((string) @file_get_contents($lockFile, false, null, 0, 32));
     $lockUntil = $lockUntil > 0 ? min($lockUntil, $lockMtime + 3600) : $lockMtime + 3600;
-    if ($lockUntil <= time()) {
+    if ($lockUntil <= time() && !$swapPending) {
         return;
     }
-    $message = 'Ein Core-Update läuft, bitte später erneut versuchen.';
+    $message = $swapPending
+        ? 'Update unterbrochen – Wiederherstellung erforderlich: php CMS/update-recover.php'
+        : 'Ein Core-Update läuft, bitte später erneut versuchen.';
+    if ($swapPending) {
+        $lockUntil = time() + 120;
+    }
     if (PHP_SAPI === 'cli') {
         // Dieselben Schlüssel wie bei belegter Sperre `schema`; before/after leer, weil die Datenbank nicht geöffnet wird.
         fwrite(STDOUT, (string) json_encode([
             'success' => false,
-            'error_code' => 'update_in_progress',
+            'error_code' => $swapPending ? 'update_interrupted' : 'update_in_progress',
             'message' => $message,
             'before' => new stdClass(),
             'after' => new stdClass(),
@@ -44,7 +52,7 @@ declare(strict_types=1);
     header('Cache-Control: no-store, private');
     header('X-Robots-Tag: noindex');
     header('Content-Type: text/plain; charset=UTF-8');
-    echo $message;
+    echo $swapPending ? 'Update unterbrochen – Wiederherstellung erforderlich.' : $message;
     exit;
 })();
 

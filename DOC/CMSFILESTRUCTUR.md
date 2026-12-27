@@ -101,6 +101,7 @@ Verified files in `CMS/`:
 
 - `.htaccess`
 - `cli.php` (4.3.0: console, CLI only / Konsole, nur Kommandozeile)
+- `update-recover.php` (4.3.4: recovery after an aborted core swap, CLI only / Wiederherstellung nach abgebrochenem Core-Tausch, nur Kommandozeile)
 - `config.php`
 - `cron.php`
 - `index.php`

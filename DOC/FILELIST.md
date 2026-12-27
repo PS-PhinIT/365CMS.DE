@@ -98,6 +98,7 @@ Regel: **immer klären, ob gerade Runtime, Doku oder Quellkontext bearbeitet wir
 | `install.php` / `install/` | installer |
 | `cron.php` | cron entry |
 | `cli.php` | console (4.3.0), CLI only; `.htaccess` and the nginx example block it ([core/CLI.md](core/CLI.md)) |
+| `update-recover.php` | recovery after a core update aborted in the middle of the file swap (4.3.4), CLI only, without core/config/database; `.htaccess` and the nginx example block it ([admin/system-settings/UPDATES.md](admin/system-settings/UPDATES.md#abbruch-und-wiederherstellung)) |
 | `update.php` / `update.json` | updates |
 | `orders.php` | orders entry |
 | `core/` | bootstrap, security, routing, services |

@@ -11,6 +11,10 @@
  *    wird nicht getauscht; ZipArchive::extractTo() meldet in beiden Fällen Erfolg.
  *  - TMP-AP09-3: Nach vollständiger Wiederherstellung bleibt kein leeres Rollback-Verzeichnis liegen; eine schreibgeschützte
  *    Einstiegsdatei führt nicht zu einer falschen Meldung „Wiederherstellung unvollständig“ (nur als root mit chattr).
+ *  - 4.3.4 INFO-4: Abbruch mitten im Core-Tausch (SIGKILL über strace): Tauschjournal, Einstiegsdateien sperren ohne
+ *    Ablauf, `update-recover.php --rollback/--forward` ohne Core, Sperre update-install, präpariertes Journal.
+ *  - 4.3.4 NEW-UM-02: Abbruch beim Plugin-Update: kein `365cms_upd_*` in der Plugin-/Theme-Liste, der nächste Lauf
+ *    schiebt das Plugin zurück und räumt auf. Die strace-Fälle laufen nur unter Linux mit strace (sonst Hinweis).
  *
  *   php TESTS/update-swap/install-failures.php [-v]   (läuft auch als Teil von TESTS/update-swap/run.php)
  */
@@ -60,6 +64,10 @@ function ifWorker(array $job): void
     define('LOG_LEVEL', 'emergency');
     define('LOG_PATH', (string) $job['logs'] . '/');
     define('CMS_VERSION', '4.2.0');
+    if (!empty($job['paths'])) {
+        define('PLUGIN_PATH', ABSPATH . 'plugins/');
+        define('THEME_PATH', ABSPATH . 'themes/');
+    }
     ini_set('error_log', PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null');
     ifDefineTransport();
     $repoCore = dirname(__DIR__, 2) . '/CMS/core/';
@@ -132,6 +140,22 @@ function ifWorker(array $job): void
             '365CMS',
             '4.2.1'
         );
+    } elseif ($job['mode'] === 'plugin') {
+        $out['result'] = $service->downloadAndInstallUpdate(
+            'https://365cms.de/marketplace/plugins/' . (string) $job['slug'] . '.zip',
+            (string) hash_file('sha256', (string) $job['package']),
+            ABSPATH . 'plugins/' . (string) $job['slug'],
+            'plugin',
+            (string) $job['slug'],
+            '2.0.0'
+        );
+    } elseif ($job['mode'] === 'list') {
+        // Plugin- und Theme-Liste wie in der Verwaltung (ohne Datenbank: Instanzen ohne Konstruktor).
+        $plugins = (new ReflectionClass(\CMS\PluginManager::class))->newInstanceWithoutConstructor();
+        $themes = (new ReflectionClass(\CMS\ThemeManager::class))->newInstanceWithoutConstructor();
+        (new ReflectionProperty(\CMS\ThemeManager::class, 'activeTheme'))->setValue($themes, '');
+        $out['plugins'] = array_keys($plugins->getAvailablePlugins());
+        $out['themes'] = array_values(array_map(static fn (array $theme): string => (string) ($theme['folder'] ?? ''), $themes->getAvailableThemes()));
     } elseif ($job['mode'] === 'swap') {
         try {
             (new ReflectionMethod($service, 'swapDirectoryContentsWithRollback'))->invoke($service, (string) $job['source'], rtrim(ABSPATH, '/'), (string) $job['backup'], 'core');
@@ -376,6 +400,257 @@ T::run('TMP-AP09-3: schreibgeschützte Einstiegsdatei meldet keine unvollständi
     T::check($out['error'] !== '' && !str_contains((string) $out['error'], 'unvollständig'), 'Fehler ohne falsche Meldung „Wiederherstellung unvollständig“', (string) $out['error']);
     T::same($before, ifRead($dir . '/site/CMS'), 'Installation unverändert');
     T::same([], ifLeftovers($dir . '/site'), 'kein Recovery-Verzeichnis zurückgelassen');
+});
+
+/* ------------------------------------------------------------------ 4.3.4: Abbruch mitten im Tausch (strace) */
+
+$repoCms = dirname(__DIR__, 2) . '/CMS/';
+$hasStrace = PHP_OS_FAMILY === 'Linux' && trim((string) shell_exec('command -v strace 2>/dev/null')) !== '';
+
+/**
+ * Worker unter strace starten; der N-te rename()-Aufruf beendet ihn mit SIGKILL (wie ein OOM-Kill oder Neustart).
+ *
+ * @return int Exitcode des Workers (137 = SIGKILL)
+ */
+function ifKillAtRename(array $job, int $n): int
+{
+    $command = 'strace -f -qq -o /dev/null -e trace=rename,renameat,renameat2 -e inject=rename,renameat,renameat2:signal=KILL:when=' . $n
+        . ' ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' --worker ' . escapeshellarg(base64_encode((string) json_encode($job)))
+        . ' >/dev/null 2>&1; echo $?';
+
+    return (int) trim((string) shell_exec($command));
+}
+
+/** @return array{exit: int, out: string} */
+function ifPhp(string $script, array $args = []): array
+{
+    $command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($script);
+    foreach ($args as $arg) {
+        $command .= ' ' . escapeshellarg($arg);
+    }
+    exec($command . ' 2>&1', $lines, $exit);
+    clearstatcache();
+
+    return ['exit' => $exit, 'out' => implode("\n", $lines)];
+}
+
+$coreInstalled = [
+    'update.php' => 'alt-update',
+    'admin/a.php' => 'alt',
+    'core/Version.php' => '4.2.0',
+    'core/Database.php' => 'alt-db',
+    'includes/x.php' => 'alt',
+    'vendor/v.php' => 'alt',
+    'plugins/cms-importer/i.php' => 'alt',
+    'plugins/eigen/e.php' => 'eigen',
+    'themes/t/t.php' => 'alt',
+    'config/app.php' => 'zugangsdaten',
+];
+$corePackage = [
+    'update.php' => 'neu-update',
+    'admin/a.php' => 'neu',
+    'core/Version.php' => '4.2.1',
+    'core/Database.php' => 'neu-db',
+    'core/Neu.php' => 'neu',
+    'includes/x.php' => 'neu',
+    'vendor/v.php' => 'neu',
+    'plugins/cms-importer/i.php' => 'neu',
+    'themes/t/t.php' => 'neu',
+];
+
+/**
+ * Wegwerf-Installation mit den echten Dateien index.php und update-recover.php, Core-Update per SIGKILL beim N-ten
+ * rename() abbrechen. Liefert Verzeichnis, Stand vorher und Paketstand (ohne cache/).
+ *
+ * @return array{dir: string, cms: string, before: array<string, string>, after: array<string, string>, exit: int}
+ */
+function ifInterruptedCoreUpdate(array $installed, array $package, string $repoCms, int $n): array
+{
+    $dir = ifTemp();
+    $cms = $dir . '/site/CMS';
+    $index = (string) file_get_contents($repoCms . 'index.php');
+    $recover = (string) file_get_contents($repoCms . 'update-recover.php');
+    ifTree($cms, $installed + ['index.php' => $index, 'update-recover.php' => $recover, 'cache/.keep' => '']);
+    // Paket: neue Fassungen; index.php und update-recover.php als echte Dateien (mit Kennzeichen), damit beide Stände laufen.
+    $packageFiles = $package + ['index.php' => $index . "\n// neu\n", 'update-recover.php' => $recover . "\n// neu\n"];
+    ifZip($dir . '/package.zip', $packageFiles);
+    $before = ifRead($cms);
+    $expected = ['config/app.php' => $before['config/app.php'], 'plugins/eigen/e.php' => $before['plugins/eigen/e.php']];
+    foreach ($packageFiles as $path => $content) {
+        $expected[$path] = hash('sha256', $content);
+    }
+    ksort($expected);
+    $exit = ifKillAtRename(['mode' => 'install', 'root' => $cms, 'logs' => $dir . '/logs', 'package' => $dir . '/package.zip'], $n);
+
+    return ['dir' => $dir, 'cms' => $cms, 'before' => $before, 'after' => $expected, 'exit' => $exit];
+}
+
+T::run('INFO-4: Abbruch mitten im Core-Tausch – Journal, Sperre ohne Ablauf, update-recover.php', static function () use ($coreInstalled, $corePackage, $repoCms, $hasStrace): void {
+    if (!$hasStrace) {
+        T::info('übersprungen: braucht Linux und strace (z. B. mit dem PHP des Hosts ausführen)');
+
+        return;
+    }
+    // N=3: nur admin/ weggeschoben; N=9: admin/ neu, core/ und der Rest weggeschoben; N=12: core/ und index.php neu,
+    // Plugins/Themes noch im Rollback; N=14: Abbruch beim rename() einer Einstiegsdatei, deren Kopie schon gesichert ist.
+    foreach ([3, 9, 12, 14] as $n) {
+        foreach (['--rollback', '--forward'] as $action) {
+            $case = ifInterruptedCoreUpdate($coreInstalled, $corePackage, $repoCms, $n);
+            $cms = $case['cms'];
+            $label = 'SIGKILL beim ' . $n . '. rename(), ' . $action . ': ';
+            T::same(137, $case['exit'], $label . 'Worker per SIGKILL beendet');
+            T::check(is_file($cms . '/cache/.update-swap.json'), $label . 'Tauschjournal cache/.update-swap.json liegt vor');
+            T::check(count(ifLeftovers($case['dir'] . '/site')) >= 1, $label . 'Rollback-/Staging-Verzeichnis liegt (noch) neben der Installation');
+
+            // Wartungssperre abgelaufen (wie nach 5 Minuten): die Einstiegsdatei sperrt trotzdem, ohne den Core zu laden.
+            file_put_contents($cms . '/cache/.update.lock', (string) (time() - 10));
+            touch($cms . '/cache/.update.lock', time() - 400);
+            $entry = is_file($cms . '/index.php') ? ifPhp($cms . '/index.php') : ['exit' => -1, 'out' => 'index.php fehlt'];
+            T::same(75, $entry['exit'], $label . 'index.php endet mit Exit 75 trotz abgelaufener .update.lock', $entry['out']);
+            T::check(str_contains($entry['out'], 'update-recover.php'), $label . 'Hinweis nennt update-recover.php', $entry['out']);
+
+            $status = ifPhp($cms . '/update-recover.php', ['--status', '--allow-root']);
+            T::same(0, $status['exit'], $label . '--status ändert nichts und endet mit 0', $status['out']);
+            T::check(is_file($cms . '/cache/.update-swap.json'), $label . 'Journal nach --status unverändert vorhanden');
+
+            $run = ifPhp($cms . '/update-recover.php', [$action, '--allow-root']);
+            T::same(0, $run['exit'], $label . 'Wiederherstellung erfolgreich', $run['out']);
+            T::same($action === '--rollback' ? $case['before'] : $case['after'], ifRead($cms), $label . ($action === '--rollback' ? 'Stand vor dem Update' : 'Stand des Pakets'));
+            clearstatcache();
+            T::check(!is_file($cms . '/cache/.update-swap.json') && !is_file($cms . '/cache/.update.lock'), $label . 'Journal und Wartungssperre entfernt');
+            T::same([], ifLeftovers($case['dir'] . '/site'), $label . 'keine Staging-/Rollback-Verzeichnisse übrig');
+            $again = ifPhp($cms . '/update-recover.php', ['--allow-root']);
+            T::check($again['exit'] === 0 && str_contains($again['out'], 'Nichts zu tun'), $label . 'zweiter Aufruf: nichts zu tun', $again['out']);
+        }
+    }
+
+    // Neuer Update-Versuch bei liegendem Journal wird abgelehnt.
+    $case = ifInterruptedCoreUpdate($coreInstalled, $corePackage, $repoCms, 6);
+    $snapshot = ifRead($case['cms']);
+    $retry = ifRun(['mode' => 'install', 'root' => $case['cms'], 'logs' => $case['dir'] . '/logs', 'package' => $case['dir'] . '/package.zip']);
+    T::check(empty($retry['result']['success']) && str_contains((string) ($retry['result']['message'] ?? ''), 'update-recover.php'), 'neues Core-Update bei liegendem Journal abgelehnt', (string) ($retry['result']['message'] ?? ''));
+    T::same($snapshot, ifRead($case['cms']), 'abgelehnter Versuch ändert nichts');
+
+    // Sperre update-install belegt (Update-Prozess lebt noch): Exit 75, nichts geändert.
+    @mkdir($case['cms'] . '/cache/locks', 0755, true);
+    $holder = proc_open([PHP_BINARY, '-r', '$h = fopen($argv[1], "c"); flock($h, LOCK_EX); echo "ok\n"; fflush(STDOUT); fgets(STDIN);', $case['cms'] . '/cache/locks/update-install.lock'], [0 => ['pipe', 'r'], 1 => ['pipe', 'w']], $pipes);
+    fgets($pipes[1]);
+    $busy = ifPhp($case['cms'] . '/update-recover.php', ['--rollback', '--allow-root']);
+    fwrite($pipes[0], "\n");
+    fclose($pipes[0]);
+    fclose($pipes[1]);
+    proc_close($holder);
+    T::same(75, $busy['exit'], 'belegte Sperre update-install: Exit 75', $busy['out']);
+    T::same($snapshot, ifRead($case['cms']), 'belegte Sperre: nichts geändert');
+    T::check(is_file($case['cms'] . '/cache/.update-swap.json'), 'belegte Sperre: Journal bleibt');
+
+    // Präpariertes Journal: Pfade außerhalb, fremdes Präfix, Laufzeitpfad im Plan → Exit 1, nichts geändert.
+    $journalFile = $case['cms'] . '/cache/.update-swap.json';
+    $original = (string) file_get_contents($journalFile);
+    $journal = json_decode($original, true);
+    $outside = $case['dir'] . '/outside';
+    mkdir($outside . '/core', 0755, true);
+    file_put_contents($outside . '/core/x.php', 'fremd');
+    $mutations = [
+        'Rollback-Verzeichnis außerhalb (../)' => ['backup' => $case['cms'] . '/../../outside'],
+        'Rollback-Verzeichnis mit fremdem Präfix' => ['backup' => $case['dir'] . '/site/fremd_0123456789abcdef'],
+        'Staging außerhalb' => ['stage' => $outside, 'source' => $outside],
+        'Ziel ist nicht dieses CMS-Verzeichnis' => ['target' => $outside],
+        'Planeintrag mit ..' => ['plan' => ['backup' => ['../outside'], 'copied' => [], 'movein' => []]],
+        'Laufzeitpfad config im Plan' => ['plan' => ['backup' => ['config'], 'copied' => [], 'movein' => ['config']]],
+        'Phase swapped (nur --forward erlaubt)' => ['phase' => 'swapped'],
+        'unbekanntes Format' => ['format' => 2],
+    ];
+    $tree = static fn (): array => [ifRead($case['cms']), ifRead($outside), ifLeftovers($case['dir'] . '/site')];
+    $state = $tree();
+    foreach ($mutations as $title => $change) {
+        file_put_contents($journalFile, (string) json_encode(array_replace($journal, $change), JSON_UNESCAPED_SLASHES));
+        $crafted = ifPhp($case['cms'] . '/update-recover.php', ['--rollback', '--allow-root']);
+        T::same(1, $crafted['exit'], 'präpariertes Journal (' . $title . '): Exit 1', $crafted['out']);
+        T::same($state, $tree(), 'präpariertes Journal (' . $title . '): nichts geändert');
+    }
+    file_put_contents($journalFile, $original);
+    $final = ifPhp($case['cms'] . '/update-recover.php', ['--rollback', '--allow-root']);
+    T::same(0, $final['exit'], 'mit echtem Journal danach wiederherstellbar', $final['out']);
+    T::same($case['before'], ifRead($case['cms']), 'Stand vor dem Update');
+});
+
+T::run('NEW-UM-02: Abbruch beim Plugin-Update – kein Rest in der Plugin-Liste, nächster Lauf stellt wieder her', static function () use ($hasStrace): void {
+    if (!$hasStrace) {
+        T::info('übersprungen: braucht Linux und strace (z. B. mit dem PHP des Hosts ausführen)');
+
+        return;
+    }
+    $header = static fn (string $name, string $version): string => "<?php\n/**\n * Plugin Name: " . $name . "\n * Version: " . $version . "\n */\n";
+    $dir = ifTemp();
+    $cms = $dir . '/site/CMS';
+    ifTree($cms, [
+        'plugins/demo-plugin/demo-plugin.php' => $header('Demo', '1.0.0'),
+        'plugins/other-plugin/other-plugin.php' => $header('Other', '1.0.0'),
+        'themes/demo-theme/style.css' => "/*\nTheme Name: Demo\nVersion: 1.0.0\n*/\n",
+        'cache/.keep' => '',
+    ]);
+    $demoBefore = ifRead($cms . '/plugins/demo-plugin');
+    $zipPlugin = static function (string $file, string $slug, string $content): void {
+        $zip = new ZipArchive();
+        $zip->open($file, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+        $zip->addFromString($slug . '/' . $slug . '.php', $content);
+        $zip->close();
+    };
+    $zipPlugin($dir . '/demo.zip', 'demo-plugin', $header('Demo', '2.0.0'));
+    $zipPlugin($dir . '/other.zip', 'other-plugin', $header('Other', '2.0.0'));
+
+    // SIGKILL beim 2. rename(): altes Plugin liegt im Rollback-Verzeichnis, das neue noch im Staging.
+    $exit = ifKillAtRename(['mode' => 'plugin', 'slug' => 'demo-plugin', 'root' => $cms, 'logs' => $dir . '/logs', 'package' => $dir . '/demo.zip', 'paths' => true], 2);
+    T::same(137, $exit, 'Worker per SIGKILL beendet');
+    T::check(!is_dir($cms . '/plugins/demo-plugin'), 'plugins/demo-plugin fehlt nach dem Abbruch (Ausgangslage)');
+    T::check(count(ifLeftovers($cms . '/plugins')) >= 1, 'Rest des Updaters liegt in plugins/');
+
+    // Dazu ein Rest im Layout bis 4.3.3 (Container = altes Plugin-Verzeichnis mit Kopfzeile „Plugin Name:“ direkt darin):
+    // So sah jeder abgebrochene Plugin-Tausch bis 4.3.3 aus; er erschien als eigenes, aktivierbares Plugin.
+    ifTree($cms . '/plugins/365cms_upd_backup_0a1b2c3d4e5f6071', ['legacy-plugin.php' => $header('Legacy', '1.0.0')]);
+    $list = ifRun(['mode' => 'list', 'root' => $cms, 'logs' => $dir . '/logs', 'paths' => true]);
+    T::same([], array_values(array_filter((array) $list['plugins'], static fn (string $slug): bool => str_starts_with($slug, '365cms_upd_'))), 'Plugin-Liste enthält keinen Eintrag 365cms_upd_*', implode(', ', (array) $list['plugins']));
+    T::check(in_array('other-plugin', (array) $list['plugins'], true), 'übrige Plugins bleiben gelistet');
+
+    // Theme-Rest (Layout seit 4.3.4: Container mit Unterordner <slug>) wird ebenfalls nicht als Theme gelistet.
+    ifTree($cms . '/themes/365cms_upd_backup_0123456789abcdef/demo-theme', ['style.css' => "/*\nTheme Name: Demo alt\n*/\n"]);
+    ifTree($cms . '/themes/365cms_upd_stage_0123456789abcdef', ['style.css' => "/*\nTheme Name: Stage\n*/\n"]);
+    $list = ifRun(['mode' => 'list', 'root' => $cms, 'logs' => $dir . '/logs', 'paths' => true]);
+    T::same(['demo-theme'], (array) $list['themes'], 'Theme-Liste enthält keinen Eintrag 365cms_upd_*');
+
+    // Nächster Update-Lauf (anderes Plugin): fehlendes Plugin zurückgeschoben, keine Reste.
+    $next = ifRun(['mode' => 'plugin', 'slug' => 'other-plugin', 'root' => $cms, 'logs' => $dir . '/logs', 'package' => $dir . '/other.zip', 'paths' => true]);
+    T::check(!empty($next['result']['success']), 'nächstes Plugin-Update erfolgreich', (string) ($next['result']['message'] ?? ''));
+    T::same($demoBefore, is_dir($cms . '/plugins/demo-plugin') ? ifRead($cms . '/plugins/demo-plugin') : [], 'plugins/demo-plugin 1.0.0 wiederhergestellt');
+    T::check(is_file($cms . '/plugins/legacy-plugin/legacy-plugin.php'), 'Rest im alten Layout als plugins/legacy-plugin zurückgeschoben');
+    T::same([], ifLeftovers($cms . '/plugins'), 'keine 365cms_upd_* in plugins/');
+    // themes/demo-theme existiert: Der Rollback-Rest mit Inhalt bleibt (nie blind löschen), der Staging-Rest geht.
+    T::same(['365cms_upd_backup_0123456789abcdef'], ifLeftovers($cms . '/themes'), 'themes/: Staging-Rest gelöscht, Rollback-Rest mit Inhalt behalten');
+    T::check(is_file($cms . '/themes/365cms_upd_backup_0123456789abcdef/.htaccess'), 'behaltener Theme-Rest per .htaccess gesperrt');
+    // Fehlt das Theme, schiebt der nächste Lauf es aus dem Rest zurück.
+    ifRemove($cms . '/themes/demo-theme');
+    $next = ifRun(['mode' => 'plugin', 'slug' => 'other-plugin', 'root' => $cms, 'logs' => $dir . '/logs', 'package' => $dir . '/other.zip', 'paths' => true]);
+    T::check(!empty($next['result']['success']), 'Lauf mit Theme-Rest erfolgreich', (string) ($next['result']['message'] ?? ''));
+    T::check(is_file($cms . '/themes/demo-theme/style.css') && str_contains((string) file_get_contents($cms . '/themes/demo-theme/style.css'), 'Demo alt'), 'fehlendes Theme aus dem Rest zurückgeschoben');
+    T::same([], ifLeftovers($cms . '/themes'), 'danach keine 365cms_upd_* in themes/');
+    T::same(hash('sha256', $header('Other', '2.0.0')), ifRead($cms . '/plugins/other-plugin')['other-plugin.php'] ?? null, 'anderes Plugin aktualisiert');
+
+    // Rest im Layout bis 4.3.3 (Container = altes Plugin-Verzeichnis) wird ebenfalls zurückgeschoben.
+    ifRemove($cms . '/plugins/demo-plugin');
+    ifTree($cms . '/plugins/365cms_upd_backup_fedcba9876543210', ['demo-plugin.php' => $header('Demo', '1.0.0')]);
+    $next = ifRun(['mode' => 'plugin', 'slug' => 'other-plugin', 'root' => $cms, 'logs' => $dir . '/logs', 'package' => $dir . '/other.zip', 'paths' => true]);
+    T::check(!empty($next['result']['success']), 'Lauf mit Rest im alten Layout erfolgreich', (string) ($next['result']['message'] ?? ''));
+    T::same($demoBefore, is_dir($cms . '/plugins/demo-plugin') ? ifRead($cms . '/plugins/demo-plugin') : [], 'altes Layout: plugins/demo-plugin wiederhergestellt');
+    T::same([], ifLeftovers($cms . '/plugins'), 'altes Layout: keine Reste');
+
+    // Rollback-Rest mit Inhalt, dessen Ziel existiert: nie blind löschen, sondern behalten und sperren.
+    ifTree($cms . '/plugins/365cms_upd_backup_00112233445566aa/demo-plugin', ['demo-plugin.php' => $header('Demo', '0.9.0')]);
+    $next = ifRun(['mode' => 'plugin', 'slug' => 'other-plugin', 'root' => $cms, 'logs' => $dir . '/logs', 'package' => $dir . '/other.zip', 'paths' => true]);
+    T::check(!empty($next['result']['success']), 'Lauf mit nicht zurückschiebbarem Rest erfolgreich', (string) ($next['result']['message'] ?? ''));
+    T::check(is_file($cms . '/plugins/365cms_upd_backup_00112233445566aa/demo-plugin/demo-plugin.php'), 'Rest mit Inhalt bleibt erhalten');
+    T::check(is_file($cms . '/plugins/365cms_upd_backup_00112233445566aa/.htaccess'), 'Rest mit Inhalt per .htaccess gesperrt');
+    T::same($demoBefore, ifRead($cms . '/plugins/demo-plugin'), 'vorhandenes Plugin nicht überschrieben');
 });
 
 T::finish();
