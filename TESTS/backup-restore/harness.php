@@ -18,6 +18,11 @@
  *   boot              Start-Migration wie beim Request: Bootstrap::migrateStoredSecrets() (über Reflection, echter Code)
  *   inspect-secrets   Schlüssel-ID und Klartext der drei Geheimnisse, Flag-Dateien `stored_secrets`, Audit-Prüfung
  *                     (`StoredSecretKeyReport`)
+ *   maintenance       4.3.6 (INJECT-02/03): Tabellenwartung über SystemService (optimizeTables, repairTables, Tabellenzahl),
+ *                     StatusService (repairDatabase, cleanupOverhead) und die Kennzahlen des Performance-Moduls
+ *   db-layer          4.3.6 (CORE-06, INJECT-04): affected_rows() nach execute()/query()/delete(), LandingRepository,
+ *                     StatusService::cleanupOrphans(), LIKE unter NO_BACKSLASH_ESCAPES
+ *   verify-extract    4.3.6 (FILES-07): Nachprüfung entpackter Archiv-Einträge (Größe und CRC32) über Reflection
  *
  * `-` als Backup-Root: CMS_BACKUP_PATH bleibt undefiniert (Standard `<cmsRoot>/backups/`). Umgebung: CMS_TEST_DB_HOST,
  * CMS_TEST_DB_USER, CMS_TEST_DB_PASS; optional BR_ENCRYPTION_KEY (anderer Schlüssel = andere Installation),
@@ -194,6 +199,113 @@ try {
             $out['report'] = $report;
             $out['audit'] = \CMS\Services\Security\StoredSecretKeyReport::summarize($report);
             $out['flags'] = array_map('basename', glob($root . 'cache/db_runtime_stored_secrets_*.flag') ?: []);
+            break;
+        case 'maintenance':
+            // Zuerst die Kennzahlen und StatusService (OPTIMIZE von SystemService leert data_free der MyISAM-Tabellen).
+            require_once dirname(__DIR__, 2) . '/CMS/admin/modules/seo/PerformanceModule.php';
+            $metrics = (new \ReflectionMethod(\PerformanceModule::class, 'getDatabaseMetrics'))->invoke(new \PerformanceModule());
+            $status = \CMS\Services\StatusService::getInstance();
+            foreach (['status_repair' => 'repairDatabase', 'status_overhead' => 'cleanupOverhead'] as $key => $method) {
+                $result = $status->{$method}();
+                $out[$key] = $result instanceof \CMS\WP_Error ? ['error' => $result->get_error_message()] : $result;
+            }
+            $system = \CMS\Services\SystemService::instance();
+            $out['optimize'] = array_map('strval', array_keys($system->optimizeTables()));
+            $out['repair'] = array_map('strval', array_keys($system->repairTables()));
+            $out['cms_tables'] = $system->getDatabaseStatus()['cms_tables'] ?? null;
+            $out['performance'] = ['table_count' => $metrics['table_count'] ?? null, 'names' => array_column((array) ($metrics['maintenance_plan'] ?? []), 'name')];
+            break;
+        case 'db-layer':
+            require_once dirname(__DIR__, 2) . '/CMS/includes/functions/options-runtime.php';
+            $p = $db->getPrefix();
+            $db->execute("DELETE FROM {$p}landing_sections WHERE type IN ('feature', 'br-test')");
+            $first = (int) $db->insert('landing_sections', ['type' => 'br-test', 'data' => '{}', 'sort_order' => 1]);
+            $second = (int) $db->insert('landing_sections', ['type' => 'br-test', 'data' => '{}', 'sort_order' => 2]);
+            $rows = [];
+            $db->update('landing_sections', ['sort_order' => 7], ['type' => 'br-test']);
+            $rows['update_two'] = $db->affected_rows();
+            $db->delete('landing_sections', ['id' => $first]);
+            $rows['delete_existing'] = $db->affected_rows();
+            $db->delete('landing_sections', ['id' => $first]);
+            $rows['delete_missing'] = $db->affected_rows();
+            $db->execute("UPDATE {$p}landing_sections SET sort_order = 9 WHERE id = ?", [$second]);
+            $rows['execute_update'] = $db->affected_rows();
+            $db->get_var("SELECT COUNT(*) FROM {$p}landing_sections");
+            $rows['after_select'] = $db->affected_rows();
+            $db->query("DELETE FROM {$p}landing_sections WHERE id = " . $second);
+            $rows['query_delete'] = $db->affected_rows();
+            $db->execute("DELETE FROM {$p}landing_sections WHERE id = ?", [$second]);
+            $rows['execute_delete_missing'] = $db->affected_rows();
+            $out['affected'] = $rows;
+
+            $repository = new \CMS\Services\Landing\LandingRepository($db);
+            $feature = $repository->saveFeature(null, ['title' => 'Test', 'description' => 'Beschreibung', 'icon' => '⭐'], 1);
+            $db->update('landing_sections', ['sort_order' => 3], ['id' => 999999]);
+            $out['landing'] = [
+                'created' => $feature > 0,
+                'delete_existing' => $repository->deleteFeature($feature),
+                'delete_missing' => $repository->deleteFeature($feature),
+                'left' => (int) $db->get_var("SELECT COUNT(*) FROM {$p}landing_sections WHERE id = ?", [$feature]),
+            ];
+
+            $db->execute("INSERT INTO {$p}login_attempts (username, ip_address, attempted_at) VALUES ('alt1', '192.0.2.1', DATE_SUB(NOW(), INTERVAL 100 DAY)), ('alt2', '192.0.2.2', DATE_SUB(NOW(), INTERVAL 120 DAY))");
+            $db->update('landing_sections', ['sort_order' => 3], ['type' => 'nichts']);
+            $out['orphans'] = \CMS\Services\StatusService::getInstance()->cleanupOrphans()['deleted'] ?? null;
+
+            $out['session_nbe'] = str_contains((string) $db->get_var('SELECT @@SESSION.sql_mode'), 'NO_BACKSLASH_ESCAPES');
+            $raw = new \PDO('mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4', DB_USER, DB_PASS, [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]);
+            $like = static function (string $sql, string $pattern) use ($raw): array {
+                $statement = $raw->prepare($sql);
+                $result = [];
+                foreach (['a%b', 'axb', 'a\\%b'] as $value) {
+                    $statement->execute([$value, $pattern]);
+                    $result[] = (int) $statement->fetchColumn();
+                }
+
+                return $result;
+            };
+            $raw->exec("SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',NO_BACKSLASH_ESCAPES')");
+            $out['nbe_before'] = $like('SELECT ? LIKE ?', 'a' . \cms_escape_like('%') . 'b');
+            $out['nbe_escape_bang'] = $like("SELECT ? LIKE ? ESCAPE '!'", 'a' . \cms_escape_like('%', '!') . 'b');
+            $out['nbe_database_escape'] = $like("SELECT ? LIKE ? ESCAPE '!'", 'a' . \CMS\Database::escapeLike('%') . 'b');
+            $raw->exec(\CMS\Database::sessionInitCommand('utf8mb4'));
+            $out['nbe_after_init'] = [
+                'mode' => str_contains((string) $raw->query('SELECT @@SESSION.sql_mode')->fetchColumn(), 'NO_BACKSLASH_ESCAPES'),
+                'like' => $like('SELECT ? LIKE ?', 'a' . \cms_escape_like('%') . 'b'),
+            ];
+            break;
+        case 'verify-extract':
+            $work = sys_get_temp_dir() . '/br-extract-' . getmypid() . '-' . bin2hex(random_bytes(3));
+            mkdir($work . '/x', 0700, true);
+            $zip = new \ZipArchive();
+            $zip->open($work . '/a.zip', \ZipArchive::CREATE);
+            $zip->addEmptyDir('uploads/leer/');
+            $zip->addFromString('uploads/a.txt', 'Inhalt A');
+            $zip->addFromString('uploads/sub/b.txt', 'Inhalt B');
+            $zip->close();
+            $zip->open($work . '/a.zip');
+            $zip->extractTo($work . '/x');
+            $verify = new \ReflectionMethod($service, 'assertExtractedRestoreEntries');
+            $check = static function () use ($verify, $service, $zip, $work): string {
+                try {
+                    $verify->invoke($service, $zip, $work . '/x');
+
+                    return 'ok';
+                } catch (\Throwable $e) {
+                    return $e->getMessage();
+                }
+            };
+            $out['intact'] = $check();
+            file_put_contents($work . '/x/uploads/a.txt', 'Inhalt X');
+            $out['crc'] = $check();
+            file_put_contents($work . '/x/uploads/a.txt', 'Inhalt A');
+            file_put_contents($work . '/x/uploads/sub/b.txt', 'kürzer');
+            $out['size'] = $check();
+            file_put_contents($work . '/x/uploads/sub/b.txt', 'Inhalt B');
+            unlink($work . '/x/uploads/a.txt');
+            $out['missing'] = $check();
+            $zip->close();
+            exec('rm -rf ' . escapeshellarg($work));
             break;
         default:
             throw new \InvalidArgumentException('Unbekannte Aktion: ' . $action);

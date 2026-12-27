@@ -402,6 +402,11 @@ class BackupService
 
         $stmt = $this->db->query('SHOW TABLES');
         $tables = $stmt->fetchAll(\PDO::FETCH_COLUMN);
+        // 4.3.6 (INJECT-01): nur Tabellen dieser Installation (Präfix DB_PREFIX). Bis 4.3.5 sicherte der Dump jede Tabelle der
+        // Datenbank samt `DROP TABLE`; Daten fremder Anwendungen gelangten so in Sicherungen und Offsite-Ziele, und eine
+        // Wiederherstellung setzte deren Tabellen auf den alten Stand zurück. Exakter Vergleich in PHP (kein LIKE-Platzhalter).
+        $prefix = $this->db->getPrefix();
+        $tables = array_values(array_filter($tables, static fn (mixed $table): bool => is_string($table) && Database::hasTablePrefix($table, $prefix)));
 
         foreach ($tables as $table) {
             // Jeder Tabellenname wird gequotet; bis 4.2.17 fehlten Tabellen mit z. B. Bindestrich stillschweigend im Backup.
@@ -635,7 +640,12 @@ class BackupService
 
             // Relativen Pfad aus dem Iterator ableiten: realpath() würde bei symbolisch verlinkten
             // Basisverzeichnissen (z. B. uploads/ auf separatem Storage) falsche Archivpfade erzeugen.
-            $relativePath = $basePath . '/' . str_replace('\\', '/', $files->getSubPathname());
+            $subPath = str_replace('\\', '/', $files->getSubPathname());
+            // 4.3.6 (FILES-02): Arbeitsverzeichnisse einer Wiederherstellung im Linkziel gehören nicht in die Sicherung.
+            if (str_starts_with($subPath, self::RESTORE_STAGE_PREFIX) || str_starts_with($subPath, self::RESTORE_ROLLBACK_PREFIX)) {
+                continue;
+            }
+            $relativePath = $basePath . '/' . $subPath;
             $zip->addFile($file->getPathname(), $relativePath);
         }
     }
@@ -1211,6 +1221,7 @@ class BackupService
         $workspace = null;
         $restoredDatabase = false;
         $restoredFiles = false;
+        $skippedTables = [];
 
         try {
             // Verschlüsselte Teile vorab vollständig entschlüsseln (authentifiziert); ein fehlender
@@ -1236,12 +1247,20 @@ class BackupService
                 $releaseUpdateLock = $this->holdRestoreUpdateLock();
                 try {
                     try {
-                        $this->restoreDatabaseDump($databaseSource);
+                        $skippedTables = $this->restoreDatabaseDump($databaseSource);
                     } catch (\Throwable $e) {
                         // Audit 4.2.0 AP-18.4: Ein Dump, der mittendrin scheitert, hinterließ einen Teil-Restore.
                         throw $this->rollbackFailedDatabaseRestore($rollbackName, $e);
                     }
                     $restoredDatabase = true;
+                    if ($skippedTables !== []) {
+                        // 4.3.6 (INJECT-01): Sicherung bis 4.3.5 mit Tabellen anderer Anwendungen; diese bleiben unverändert.
+                        Logger::instance()->withChannel('backup')->warning('Wiederherstellung: Tabellen ohne das Präfix dieser Installation übersprungen.', [
+                            'backup' => $backupName,
+                            'tables' => array_slice($skippedTables, 0, 50),
+                            'count' => count($skippedTables),
+                        ]);
+                    }
                     // 4.3.4 (NEW-07-2): Die eingespielten Daten können Geheimnisse mit einem früheren Schlüssel enthalten (Sicherung
                     // von vor einem Schlüsselwechsel). Das Flag des aktuellen Schlüsselrings vergessen, damit der nächste Request
                     // Einstellungen, TOTP und Webhook-Geheimnisse wieder auf den aktuellen Schlüssel bringt.
@@ -1276,6 +1295,8 @@ class BackupService
             'restored_database' => $restoredDatabase,
             'restored_files' => $restoredFiles,
             'rollback_backup' => $rollbackName,
+            // 4.3.6 (INJECT-01): Tabellen anderer Installationen aus dem Dump, die nicht eingespielt wurden.
+            'skipped_tables' => $skippedTables,
         ];
     }
 
@@ -1573,7 +1594,10 @@ class BackupService
         return is_file($path) && !$this->isLinkedBackupPart($path) ? $path : '';
     }
 
-    private function restoreDatabaseDump(string $filePath): void
+    /**
+     * @return list<string> übersprungene Tabellen anderer Installationen (4.3.6, INJECT-01)
+     */
+    private function restoreDatabaseDump(string $filePath): array
     {
         if (!$this->isWithinBackupRoot($filePath) || !is_file($filePath) || !is_readable($filePath)) {
             throw new \RuntimeException('Backup-Dump ist nicht lesbar.');
@@ -1582,7 +1606,7 @@ class BackupService
         // Der Dump setzt sql_mode, time_zone und foreign_key_checks; danach gelten wieder die Werte der Sitzung.
         $restoreSession = $this->preserveSessionState($this->db->getPdo());
         try {
-            $this->executeSqlBackupFileOnConnection($this->db->getPdo(), $filePath);
+            return $this->executeSqlBackupFileOnConnection($this->db->getPdo(), $filePath);
         } finally {
             $restoreSession();
         }
@@ -1631,6 +1655,7 @@ class BackupService
             if (!$zip->extractTo($extractRoot)) {
                 throw new \RuntimeException('Backup-Archiv konnte nicht in das Staging-Verzeichnis entpackt werden.');
             }
+            $this->assertExtractedRestoreEntries($zip, $extractRoot);
         } catch (\Throwable $e) {
             if ($stagingRoot !== '') {
                 $this->removeDirectory($stagingRoot);
@@ -1657,8 +1682,28 @@ class BackupService
             throw new \RuntimeException('Backup-Archiv enthält keine wiederherstellbaren Dateien.');
         }
 
+        // 4.3.6 (FILES-02): Ist ein Zielverzeichnis ein symbolischer Link (uploads/ auf separatem Speicher), bleibt der Link
+        // bestehen und der Inhalt im Linkziel wird getauscht. Bis 4.3.5 wanderte der Link in das Rückfall-Verzeichnis, an seine
+        // Stelle trat ein lokaler Ordner, und der externe Speicher hing nicht mehr am CMS. Alle Linkziele vor jeder Änderung prüfen.
+        $linkedTargets = [];
+        try {
+            foreach ($entries as $entry) {
+                $targetPath = rtrim((string) ABSPATH, '/\\') . DIRECTORY_SEPARATOR . $entry;
+                if (!in_array($entry, self::FILE_BACKUP_DIRECTORIES, true) || !is_link($targetPath)) {
+                    continue;
+                }
+                $linkedTargets[$entry] = $this->resolveLinkedRestoreTarget($entry, $targetPath, $sourceRoot . DIRECTORY_SEPARATOR . $entry);
+            }
+        } catch (\Throwable $e) {
+            $this->removeDirectory($stagingRoot);
+            $this->removeDirectory($rollbackRoot);
+            throw $e;
+        }
+
         $backedUpTargets = [];
         $restoredTargets = [];
+        /** @var list<array{entry: string, target: string, stage: string, rollback: string, moved_out: list<string>, moved_in: list<string>}> $linkedSwaps */
+        $linkedSwaps = [];
 
         try {
             foreach ($entries as $entry) {
@@ -1675,10 +1720,15 @@ class BackupService
                     throw new \RuntimeException('Backup-Archiv enthält einen ungültigen Verzeichniseintrag.');
                 }
 
+                if (isset($linkedTargets[$entry])) {
+                    $linkedSwaps[] = $this->swapLinkedDirectoryContents($entry, $sourcePath, $linkedTargets[$entry]);
+                    continue;
+                }
+
                 $targetPath = rtrim((string) ABSPATH, '/\\') . DIRECTORY_SEPARATOR . $entry;
                 $rollbackPath = $rollbackRoot . DIRECTORY_SEPARATOR . $entry;
 
-                if (file_exists($targetPath)) {
+                if (file_exists($targetPath) || is_link($targetPath)) {
                     if (!rename($targetPath, $rollbackPath)) {
                         throw new \RuntimeException('Bestehendes Zielverzeichnis konnte nicht in das Rollback verschoben werden: ' . $entry);
                     }
@@ -1693,6 +1743,13 @@ class BackupService
                 $restoredTargets[] = $entry;
             }
         } catch (\Throwable $e) {
+            $strandedLinked = [];
+            foreach (array_reverse($linkedSwaps) as $swap) {
+                if (!$this->rollbackLinkedDirectorySwap($swap)) {
+                    $strandedLinked[] = $swap['entry'] . ' (' . basename($swap['rollback']) . ' in ' . $swap['target'] . ')';
+                }
+            }
+
             foreach (array_reverse($restoredTargets) as $entry) {
                 $targetPath = rtrim((string) ABSPATH, '/\\') . DIRECTORY_SEPARATOR . $entry;
                 $stagingPath = $sourceRoot . DIRECTORY_SEPARATOR . $entry;
@@ -1706,7 +1763,7 @@ class BackupService
                 $targetPath = rtrim((string) ABSPATH, '/\\') . DIRECTORY_SEPARATOR . $entry;
                 $rollbackPath = $rollbackRoot . DIRECTORY_SEPARATOR . $entry;
 
-                if (file_exists($rollbackPath)) {
+                if (file_exists($rollbackPath) || is_link($rollbackPath)) {
                     @rename($rollbackPath, $targetPath);
                 }
             }
@@ -1717,18 +1774,161 @@ class BackupService
             $stranded = array_values(array_filter($backedUpTargets, static fn (string $entry): bool => file_exists($rollbackRoot . DIRECTORY_SEPARATOR . $entry)));
             if ($stranded === []) {
                 $this->removeDirectory($rollbackRoot);
-                throw $e;
+                if ($strandedLinked === []) {
+                    throw $e;
+                }
             }
             Logger::instance()->withChannel('backup')->error('Rückfall-Verzeichnis nach gescheitertem Zurückverschieben behalten.', [
                 'directory' => basename($rollbackRoot),
                 'entries' => $stranded,
+                'linked' => $strandedLinked,
             ]);
-            throw new \RuntimeException($e->getMessage() . ' Rückfall-Verzeichnis ' . basename($rollbackRoot) . ' enthält noch Live-Daten ('
-                . implode(', ', $stranded) . '); nicht gelöscht, bitte zurückverschieben.', (int) $e->getCode(), $e);
+            $details = array_merge(
+                $stranded !== [] ? ['Rückfall-Verzeichnis ' . basename($rollbackRoot) . ' enthält noch Live-Daten (' . implode(', ', $stranded) . ')'] : [],
+                $strandedLinked !== [] ? ['Linkziele mit verbliebenem Rückfall-Verzeichnis: ' . implode(', ', $strandedLinked)] : []
+            );
+            throw new \RuntimeException($e->getMessage() . ' ' . implode('; ', $details) . '; nicht gelöscht, bitte zurückverschieben.', (int) $e->getCode(), $e);
         }
 
+        foreach ($linkedSwaps as $swap) {
+            $this->removeDirectory($swap['stage']);
+            $this->removeDirectory($swap['rollback']);
+        }
         $this->removeDirectory($stagingRoot);
         $this->removeDirectory($rollbackRoot);
+    }
+
+    /**
+     * 4.3.6 (FILES-02): Linkziel eines symlinkten Zielverzeichnisses: muss ein Verzeichnis sein und genug freien Platz für den
+     * entpackten Inhalt haben. Sonst wird die Wiederherstellung vor jeder Änderung abgelehnt.
+     */
+    private function resolveLinkedRestoreTarget(string $entry, string $targetPath, string $sourcePath): string
+    {
+        $real = realpath($targetPath);
+        if ($real === false || !is_dir($real)) {
+            throw new \RuntimeException('Zielverzeichnis ' . $entry . ' ist ein symbolischer Link ohne gültiges Verzeichnis als Ziel; Wiederherstellung abgebrochen.');
+        }
+        if (!is_writable($real)) {
+            throw new \RuntimeException('Zielverzeichnis ' . $entry . ' ist ein symbolischer Link auf ein nicht beschreibbares Verzeichnis; Wiederherstellung abgebrochen.');
+        }
+        if (is_dir($sourcePath)) {
+            $free = @disk_free_space($real);
+            $needed = (int) ceil($this->getDirectorySize($sourcePath) * self::RESTORE_FREE_SPACE_FACTOR);
+            if (is_float($free) && $free < $needed) {
+                throw new \RuntimeException('Nicht genug freier Speicherplatz im Linkziel von ' . $entry . ' (benötigt ca. ' . $this->formatBytes($needed)
+                    . ', frei: ' . $this->formatBytes((int) $free) . ').');
+            }
+        }
+
+        return $real;
+    }
+
+    /**
+     * 4.3.6 (FILES-02): Tauscht den Inhalt des Linkziels gegen den entpackten Stand. Arbeits- und Rückfall-Verzeichnis liegen im
+     * Linkziel selbst (gesperrt, Präfix wie im CMS-Verzeichnis), damit jedes Verschieben auf demselben Dateisystem bleibt; der
+     * entpackte Stand wird dorthin kopiert, wenn er auf einem anderen Dateisystem liegt. Scheitert ein Schritt, gilt wieder
+     * der vorherige Inhalt.
+     *
+     * @return array{entry: string, target: string, stage: string, rollback: string, moved_out: list<string>, moved_in: list<string>}
+     */
+    private function swapLinkedDirectoryContents(string $entry, string $sourcePath, string $realTarget): array
+    {
+        $swap = ['entry' => $entry, 'target' => $realTarget, 'stage' => '', 'rollback' => '', 'moved_out' => [], 'moved_in' => []];
+        try {
+            $swap['stage'] = $this->createProtectedRestoreDirectory($realTarget, self::RESTORE_STAGE_PREFIX);
+            $swap['rollback'] = $this->createProtectedRestoreDirectory($realTarget, self::RESTORE_ROLLBACK_PREFIX);
+            $stageContent = $swap['stage'] . DIRECTORY_SEPARATOR . 'content';
+            $rollbackContent = $swap['rollback'] . DIRECTORY_SEPARATOR . 'content';
+            if (!@mkdir($rollbackContent, 0700)) {
+                throw new \RuntimeException('Rückfall-Verzeichnis im Linkziel von ' . $entry . ' konnte nicht angelegt werden.');
+            }
+            if (!@rename($sourcePath, $stageContent)) {
+                $this->copyDirectoryTree($sourcePath, $stageContent);
+            }
+
+            $workDirectories = [basename($swap['stage']), basename($swap['rollback'])];
+            foreach ($this->listDirectoryEntries($realTarget) as $child) {
+                if (in_array($child, $workDirectories, true)) {
+                    continue;
+                }
+                if (!@rename($realTarget . DIRECTORY_SEPARATOR . $child, $rollbackContent . DIRECTORY_SEPARATOR . $child)) {
+                    throw new \RuntimeException('Bestehender Inhalt im Linkziel von ' . $entry . ' konnte nicht in das Rollback verschoben werden.');
+                }
+                $swap['moved_out'][] = $child;
+            }
+            foreach ($this->listDirectoryEntries($stageContent) as $child) {
+                if (!@rename($stageContent . DIRECTORY_SEPARATOR . $child, $realTarget . DIRECTORY_SEPARATOR . $child)) {
+                    throw new \RuntimeException('Backup-Dateien konnten nicht in das Linkziel von ' . $entry . ' verschoben werden.');
+                }
+                $swap['moved_in'][] = $child;
+            }
+        } catch (\Throwable $e) {
+            if (!$this->rollbackLinkedDirectorySwap($swap)) {
+                throw new \RuntimeException($e->getMessage() . ' Rückfall-Verzeichnis ' . basename($swap['rollback']) . ' im Linkziel ' . $realTarget
+                    . ' enthält noch Live-Daten; nicht gelöscht, bitte zurückverschieben.', (int) $e->getCode(), $e);
+            }
+            throw $e;
+        }
+
+        return $swap;
+    }
+
+    /**
+     * 4.3.6 (FILES-02): Macht einen Inhaltstausch im Linkziel rückgängig. false = ein Teil des vorherigen Inhalts liegt noch im
+     * Rückfall-Verzeichnis (bleibt gesperrt liegen und wird gemeldet).
+     *
+     * @param array{entry: string, target: string, stage: string, rollback: string, moved_out: list<string>, moved_in: list<string>} $swap
+     */
+    private function rollbackLinkedDirectorySwap(array $swap): bool
+    {
+        $target = $swap['target'];
+        foreach (array_reverse($swap['moved_in']) as $child) {
+            $path = $target . DIRECTORY_SEPARATOR . $child;
+            if (is_dir($path) && !is_link($path)) {
+                $this->removeDirectory($path);
+            } else {
+                @unlink($path);
+            }
+        }
+
+        $complete = true;
+        $rollbackContent = $swap['rollback'] !== '' ? $swap['rollback'] . DIRECTORY_SEPARATOR . 'content' : '';
+        foreach (array_reverse($swap['moved_out']) as $child) {
+            if (!@rename($rollbackContent . DIRECTORY_SEPARATOR . $child, $target . DIRECTORY_SEPARATOR . $child)) {
+                $complete = false;
+            }
+        }
+
+        if ($swap['stage'] !== '') {
+            $this->removeDirectory($swap['stage']);
+        }
+        if ($complete && $swap['rollback'] !== '') {
+            $this->removeDirectory($swap['rollback']);
+        }
+
+        return $complete;
+    }
+
+    /** 4.3.6 (FILES-02): Kopiert einen entpackten Stand (ohne Links, geprüft) auf ein anderes Dateisystem. */
+    private function copyDirectoryTree(string $source, string $destination): void
+    {
+        if (!@mkdir($destination, 0755) && !is_dir($destination)) {
+            throw new \RuntimeException('Arbeitsverzeichnis im Linkziel konnte nicht angelegt werden.');
+        }
+        foreach ($this->listDirectoryEntries($source) as $child) {
+            $from = $source . DIRECTORY_SEPARATOR . $child;
+            $to = $destination . DIRECTORY_SEPARATOR . $child;
+            if (is_link($from)) {
+                throw new \RuntimeException('Entpackter Stand enthält einen symbolischen Link.');
+            }
+            if (is_dir($from)) {
+                $this->copyDirectoryTree($from, $to);
+                continue;
+            }
+            if (!@copy($from, $to)) {
+                throw new \RuntimeException('Datei konnte nicht in das Linkziel kopiert werden (Speicherplatz prüfen).');
+            }
+        }
     }
 
 
@@ -1756,16 +1956,25 @@ class BackupService
             $restorePdo = $this->createDatabaseLevelPdoConnection($temporaryDatabase);
 
             $importing = true;
-            $this->executeSqlBackupFileOnConnection($restorePdo, $databasePath);
+            $skippedTables = $this->executeSqlBackupFileOnConnection($restorePdo, $databasePath);
             $importing = false;
             $comparison = $this->buildTemporaryRestoreComparison($restorePdo, $criticalTables);
+            $status = $comparison['status'];
+            $message = 'Temporärer Restore-Dry-Run erfolgreich durchgeführt.' . ($databaseHash !== '' ? ' Prüfbasis: ' . substr($databaseHash, 0, 16) . '…' : '');
+            if ($skippedTables !== []) {
+                // 4.3.6 (INJECT-01): ältere Sicherung mit Tabellen anderer Anwendungen; die Wiederherstellung lässt sie aus.
+                $status = $status === 'ok' ? 'warning' : $status;
+                $message .= ' ' . count($skippedTables) . ' Tabelle(n) ohne das Präfix dieser Installation werden nicht eingespielt: '
+                    . implode(', ', array_slice($skippedTables, 0, 10)) . (count($skippedTables) > 10 ? ', …' : '') . '.';
+            }
 
             return [
                 'requested' => true,
                 'performed' => true,
-                'status' => $comparison['status'],
-                'message' => 'Temporärer Restore-Dry-Run erfolgreich durchgeführt.' . ($databaseHash !== '' ? ' Prüfbasis: ' . substr($databaseHash, 0, 16) . '…' : ''),
+                'status' => $status,
+                'message' => $message,
                 'tables' => $comparison['tables'],
+                'skipped_tables' => $skippedTables,
             ];
         } catch (\Throwable $e) {
             Logger::instance()->withChannel('backup')->warning('Temporärer Restore-Dry-Run konnte nicht abgeschlossen werden.', [
@@ -1808,7 +2017,10 @@ class BackupService
      * Spielt einen Dump ein. Dumps dieses Dienstes (Kopfzeile DUMP_HEADER) müssen mit DUMP_FOOTER enden; sonst ist die
      * Datei gekürzt (z. B. Altformat ohne Prüfsumme, abgebrochene Übertragung) und der Aufrufer muss den Stand zurücksetzen.
      */
-    private function executeSqlBackupFileOnConnection(\PDO $pdo, string $filePath): void
+    /**
+     * @return list<string> übersprungene Tabellen anderer Installationen (4.3.6, INJECT-01)
+     */
+    private function executeSqlBackupFileOnConnection(\PDO $pdo, string $filePath): array
     {
         $result = $this->executeSqlStreamOnConnection($pdo, $this->createBackupLineReader($filePath));
 
@@ -1817,16 +2029,37 @@ class BackupService
         ) {
             throw new \RuntimeException('Datenbank-Dump ist unvollständig (Abschlusszeile fehlt) – Datei gekürzt oder beim Schreiben abgebrochen.');
         }
+
+        return $result['skipped'];
     }
 
     /**
      * Zerlegt SQL an Semikolons außerhalb von Zeichenketten und `Bezeichnern` und führt jede Anweisung aus.
      *
+     * 4.3.6 (INJECT-01): Anweisungen auf Tabellen ohne das Präfix dieser Installation (DROP/CREATE/INSERT/… auf `fremd_daten`,
+     * `cms2_posts`) werden nicht ausgeführt, sondern gemeldet. Sicherungen bis 4.3.5 enthalten jede Tabelle der Datenbank; sie
+     * bleiben wiederherstellbar, fremde Tabellen bleiben dabei unverändert.
+     *
      * @param iterable<mixed> $chunks
-     * @return array{first: string, last: string, unterminated: bool} erste und letzte ausgeführte Anweisung
+     * @return array{first: string, last: string, unterminated: bool, skipped: list<string>} erste und letzte Anweisung,
+     *         übersprungene fremde Tabellen
      */
     private function executeSqlStreamOnConnection(\PDO $pdo, iterable $chunks): array
     {
+        // Ohne Installation (Werkzeuge, Tests ohne Datenbank) ist kein Präfix bekannt: dann wird nichts übersprungen.
+        $prefix = isset($this->db) ? $this->db->getPrefix() : (defined('DB_PREFIX') ? (string) DB_PREFIX : '');
+        $skipped = [];
+        $run = function (string $sql) use ($pdo, $prefix, &$skipped): void {
+            $foreign = $this->foreignTablesOfStatement($sql, $prefix);
+            if ($foreign === []) {
+                $pdo->exec($sql);
+
+                return;
+            }
+            foreach ($foreign as $table) {
+                $skipped[$table] = true;
+            }
+        };
         $statement = '';
         $first = null;
         $last = '';
@@ -1884,7 +2117,7 @@ class BackupService
                 if ($char === ';' && !$inSingleQuote && !$inDoubleQuote) {
                     $trimmed = trim($statement);
                     if ($trimmed !== '') {
-                        $pdo->exec($trimmed);
+                        $run($trimmed);
                         $first ??= $trimmed;
                         $last = $trimmed;
                     }
@@ -1900,12 +2133,67 @@ class BackupService
         $unterminated = $inSingleQuote || $inDoubleQuote || $inBacktick || $isEscaped;
         $trimmed = trim($statement);
         if ($trimmed !== '') {
-            $pdo->exec($trimmed);
+            $run($trimmed);
             $first ??= $trimmed;
             $last = $trimmed;
         }
 
-        return ['first' => (string) $first, 'last' => $last, 'unterminated' => $unterminated];
+        return ['first' => (string) $first, 'last' => $last, 'unterminated' => $unterminated, 'skipped' => array_map('strval', array_keys($skipped))];
+    }
+
+    /**
+     * 4.3.6 (INJECT-01): Tabellen einer Dump-Anweisung, die nicht zu dieser Installation gehören (leer = ausführen).
+     * Erkannt werden die Anweisungen, mit denen Dumps Tabellen anlegen, löschen oder füllen (auch in bedingten Kommentaren `/*!40000 …` von
+     * mysqldump). Ein Name mit Datenbank davor (`andere_db`.`tabelle`) gilt immer als fremd. Andere Anweisungen (SET, …) laufen.
+     *
+     * @return list<string>
+     */
+    private function foreignTablesOfStatement(string $sql, string $prefix): array
+    {
+        // Führende Kommentare (`-- Table: …` aus dem Dump-Kopf je Tabelle) und die Hülle bedingter Kommentare entfernen.
+        $probe = $sql;
+        do {
+            $before = $probe;
+            $probe = (string) preg_replace('~^\s*(?:--[^\n]*(?:\n|$)|#[^\n]*(?:\n|$)|/\*(?!!).*?\*/)~s', '', $probe);
+        } while ($probe !== $before);
+        $probe = (string) preg_replace('~^\s*/\*!\d*\s*~', '', $probe);
+
+        $identifier = '(?:`(?:[^`]|``)+`|[A-Za-z0-9_$]+)';
+        $qualified = $identifier . '(?:\s*\.\s*' . $identifier . ')?';
+        $head = '~^\s*(?:'
+            . 'DROP\s+(?:TEMPORARY\s+)?(?:TABLE|VIEW)(?:\s+IF\s+EXISTS)?'
+            . '|CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMPORARY\s+)?TABLE(?:\s+IF\s+NOT\s+EXISTS)?'
+            . '|CREATE\s+(?:OR\s+REPLACE\s+)?(?:ALGORITHM\s*=\s*\w+\s+)?(?:DEFINER\s*=\s*\S+\s+)?(?:SQL\s+SECURITY\s+\w+\s+)?VIEW(?:\s+IF\s+NOT\s+EXISTS)?'
+            . '|INSERT(?:\s+(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE))*(?:\s+INTO)?'
+            . '|REPLACE(?:\s+(?:LOW_PRIORITY|DELAYED))*(?:\s+INTO)?'
+            . '|ALTER(?:\s+(?:ONLINE|IGNORE))*\s+TABLE(?:\s+IF\s+EXISTS)?'
+            . '|TRUNCATE(?:\s+TABLE)?'
+            . '|RENAME\s+TABLE'
+            . '|LOCK\s+TABLES?'
+            . '|DELETE(?:\s+(?:LOW_PRIORITY|QUICK|IGNORE))*\s+FROM'
+            . '|UPDATE(?:\s+(?:LOW_PRIORITY|IGNORE))*'
+            . ')\s+(' . $qualified . '(?:\s*(?:,|\bTO\b)\s*' . $qualified . ')*)~i';
+        if (preg_match($head, $probe, $match) !== 1) {
+            return [];
+        }
+
+        // Liste der Namen (DROP TABLE a, b; RENAME TABLE a TO b; LOCK TABLES a WRITE … nimmt nur den ersten Namen je Teil).
+        preg_match_all('~(' . $identifier . ')(\s*\.\s*' . $identifier . ')?~', (string) preg_replace('~\bTO\b~i', ',', $match[1]), $names, PREG_SET_ORDER);
+        $foreign = [];
+        foreach ($names as $name) {
+            $table = str_starts_with($name[1], '`') ? str_replace('``', '`', substr($name[1], 1, -1)) : $name[1];
+            if (($name[2] ?? '') !== '') {
+                // `datenbank`.`tabelle`: nie in eine andere Datenbank schreiben.
+                $inner = trim(ltrim(trim($name[2]), '.'));
+                $foreign[] = $table . '.' . (str_starts_with($inner, '`') ? str_replace('``', '`', substr($inner, 1, -1)) : $inner);
+                continue;
+            }
+            if (!Database::hasTablePrefix($table, $prefix)) {
+                $foreign[] = $table;
+            }
+        }
+
+        return array_values(array_unique($foreign));
     }
 
     private function createServerLevelPdoConnection(): \PDO
@@ -2068,14 +2356,19 @@ class BackupService
 
             // 4.3.5: doppelte Einträge und Datei/Ordner-Kollisionen (in jeder Reihenfolge) ablehnen; welcher Eintrag gewinnt, hinge
             // sonst von der ZIP-Bibliothek ab, und extractTo() scheiterte mitten im Entpacken an einer Datei auf einem Ordnernamen.
-            $entryPath = implode('/', $parts); // leere Segmente (a//b) zählen nicht: gleicher Schlüssel wie beim Entpacken
+            // 4.3.6 (FILES-07): Schlüssel ohne Groß-/Kleinschreibung und in Unicode-Form NFC. Auf Dateisystemen, die beides nicht
+            // unterscheiden (APFS, NTFS, casefold-ext4), überschrieb `uploads/A.txt` sonst still `uploads/a.txt` (oder NFD `ä`
+            // das NFC `ä`), und das Ergebnis wich ohne Meldung vom Archiv ab.
+            $entryPath = $this->restoreArchiveEntryKey(implode('/', $parts)); // leere Segmente (a//b) zählen nicht: gleicher Schlüssel wie beim Entpacken
             $isFolderEntry = str_ends_with($normalized, '/');
+            $duplicate = 'Das Archiv enthält doppelte Einträge oder eine Datei und einen Ordner gleichen Namens'
+                . ' (Groß-/Kleinschreibung und Unicode-Schreibweise zählen nicht als Unterschied).';
             if (isset($seenFiles[$entryPath]) || (!$isFolderEntry && isset($seenFolders[$entryPath]))) {
-                return $invalid('Das Archiv enthält doppelte Einträge oder eine Datei und einen Ordner gleichen Namens.');
+                return $invalid($duplicate);
             }
             for ($folder = dirname($entryPath); $folder !== '.' && $folder !== '' && $folder !== '/'; $folder = dirname($folder)) {
                 if (isset($seenFiles[$folder])) {
-                    return $invalid('Das Archiv enthält doppelte Einträge oder eine Datei und einen Ordner gleichen Namens.');
+                    return $invalid($duplicate);
                 }
                 $seenFolders[$folder] = true;
             }
@@ -2136,7 +2429,59 @@ class BackupService
             'entries' => $entryCount,
             'uncompressed_bytes' => $totalUncompressedSize,
             'skipped_directories' => array_values(array_intersect($topLevel, self::RESTORE_SKIPPED_LEGACY_DIRECTORIES)),
+            'directories' => array_values(array_intersect($topLevel, self::FILE_BACKUP_DIRECTORIES)),
         ];
+    }
+
+    /**
+     * 4.3.6 (FILES-07): Vergleichsschlüssel eines Archivpfads: Unicode-Form NFC und Kleinbuchstaben (ohne intl bzw. mbstring
+     * nur die verfügbare Stufe).
+     */
+    private function restoreArchiveEntryKey(string $path): string
+    {
+        if (class_exists(\Normalizer::class)) {
+            $normalized = \Normalizer::normalize($path, \Normalizer::FORM_C);
+            if (is_string($normalized)) {
+                $path = $normalized;
+            }
+        }
+
+        return function_exists('mb_strtolower') ? mb_strtolower($path, 'UTF-8') : strtolower($path);
+    }
+
+    /**
+     * 4.3.6 (FILES-07): Nach dem Entpacken jeden Eintrag nachprüfen (wie UpdateService beim Core-Update): Ordner vorhanden,
+     * Datei vorhanden, kein Link, Größe und CRC32 wie im Archiv. Eine stille Abweichung (Dateisystem ohne Unterscheidung von
+     * Groß-/Kleinschreibung, volle Platte, abgebrochenes Schreiben) bricht vor jeder Änderung an den Live-Verzeichnissen ab.
+     */
+    private function assertExtractedRestoreEntries(\ZipArchive $zip, string $extractRoot): void
+    {
+        $root = rtrim($extractRoot, '/\\') . DIRECTORY_SEPARATOR;
+        for ($index = 0; $index < $zip->numFiles; $index++) {
+            $stat = $zip->statIndex($index);
+            if (!is_array($stat) || !is_string($stat['name'] ?? null) || $stat['name'] === '') {
+                throw new \RuntimeException('Backup-Archiv wurde nicht vollständig entpackt (Eintrag ' . $index . ' nicht lesbar).');
+            }
+
+            $name = $stat['name'];
+            $path = $root . str_replace('/', DIRECTORY_SEPARATOR, rtrim($name, '/'));
+            clearstatcache(true, $path);
+            if (str_ends_with($name, '/')) {
+                if (!is_dir($path) || is_link($path)) {
+                    throw new \RuntimeException('Backup-Archiv wurde nicht vollständig entpackt: ' . $this->sanitizeValidationMessage($name));
+                }
+                continue;
+            }
+
+            if (!is_file($path) || is_link($path) || filesize($path) !== (int) ($stat['size'] ?? -1)) {
+                throw new \RuntimeException('Backup-Archiv wurde nicht vollständig entpackt: ' . $this->sanitizeValidationMessage($name));
+            }
+
+            $expectedCrc = sprintf('%08x', ((int) ($stat['crc'] ?? 0)) & 0xFFFFFFFF);
+            if (!hash_equals($expectedCrc, (string) hash_file('crc32b', $path))) {
+                throw new \RuntimeException('Entpackte Datei weicht vom Backup-Archiv ab (CRC32): ' . $this->sanitizeValidationMessage($name));
+            }
+        }
     }
 
     /** @return list<string> */
@@ -2197,6 +2542,14 @@ class BackupService
         $freeSpaceError = $this->checkRestoreFreeSpace($inspection['uncompressed_bytes']);
         if ($freeSpaceError !== '') {
             throw new \RuntimeException($freeSpaceError);
+        }
+
+        // 4.3.6 (FILES-02): symlinkte Zielverzeichnisse schon vor Snapshot und Datenbank prüfen (Ziel vorhanden und beschreibbar).
+        foreach ((array) ($inspection['directories'] ?? []) as $entry) {
+            $targetPath = rtrim((string) ABSPATH, '/\\') . DIRECTORY_SEPARATOR . $entry;
+            if (is_link($targetPath)) {
+                $this->resolveLinkedRestoreTarget((string) $entry, $targetPath, '');
+            }
         }
     }
 
@@ -2645,8 +2998,12 @@ class BackupService
     private function getCriticalTablesForValidation(): array
     {
         $tables = [];
-        $allTables = $this->db->get_col('SHOW TABLES');
         $prefix = $this->db->getPrefix();
+        // 4.3.6 (INJECT-01): auch der Rückfall auf „irgendwelche Tabellen“ bleibt bei Tabellen dieser Installation.
+        $allTables = array_values(array_filter(
+            $this->db->get_col('SHOW TABLES'),
+            static fn (mixed $table): bool => is_string($table) && Database::hasTablePrefix($table, $prefix)
+        ));
         $labels = [
             'users' => 'Benutzer',
             'settings' => 'Einstellungen',

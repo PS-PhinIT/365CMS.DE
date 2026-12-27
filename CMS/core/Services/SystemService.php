@@ -145,18 +145,19 @@ class SystemService {
             }
             
             // Count CMS tables
+            // 4.3.6 (INJECT-02): `_` im Präfix maskiert (ESCAPE '!'), danach exakt in PHP geprüft; `cms_%` zählte bis 4.3.5 auch
+            // `cms2_posts` oder `cmsold_users` einer anderen Installation in derselben Datenbank mit.
             $stmt = $pdo->prepare("
-                SELECT COUNT(*) as total 
+                SELECT TABLE_NAME AS table_name
                 FROM information_schema.TABLES 
                 WHERE table_schema = ?
-                AND table_name LIKE ?
+                AND table_name LIKE ? ESCAPE '!'
             ");
-            $stmt->execute([(string) DB_NAME, $prefix . '%']);
-            $result = $stmt;
-            
-            if ($result && $row = $result->fetch(PDO::FETCH_ASSOC)) {
-                $status['cms_tables'] = (int)($row['total'] ?? 0);
-            }
+            $stmt->execute([(string) DB_NAME, Database::prefixLikePattern($prefix)]);
+            $status['cms_tables'] = count(array_filter(
+                $stmt->fetchAll(PDO::FETCH_COLUMN) ?: [],
+                static fn (mixed $name): bool => Database::hasTablePrefix((string) $name, $prefix)
+            ));
             
         } catch (\Exception $e) {
             $status['connection_error'] = $e->getMessage();
@@ -653,18 +654,25 @@ class SystemService {
         $pdo = $this->db->getConnection();
         $prefix = $this->db->getPrefix();
 
+        // 4.3.6 (INJECT-02): `_` im Präfix maskiert (ESCAPE '!') und jede Zeile exakt nachgeprüft. Bis 4.3.5 liefen OPTIMIZE und
+        // REPAIR mit `cms_%` auch auf `cms2_posts` oder `cmsold_users` einer anderen Installation. Spalten mit Alias: MySQL 8
+        // liefert die Spaltennamen von information_schema sonst großgeschrieben (TABLE_NAME), die Ergebnisse waren dann leer.
         $stmt = $pdo->prepare(
-            "SELECT table_name, engine
-             FROM information_schema.tables
-             WHERE table_schema = DATABASE()
-               AND table_type = 'BASE TABLE'
-               AND table_name LIKE ?
-             ORDER BY table_name ASC"
+            "SELECT TABLE_NAME AS table_name, ENGINE AS engine
+             FROM information_schema.TABLES
+             WHERE TABLE_SCHEMA = DATABASE()
+               AND TABLE_TYPE = 'BASE TABLE'
+               AND TABLE_NAME LIKE ? ESCAPE '!'
+             ORDER BY TABLE_NAME ASC"
         );
-        $stmt->execute([$prefix . '%']);
+        $stmt->execute([Database::prefixLikePattern($prefix)]);
 
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
-        return is_array($rows) ? $rows : [];
+
+        return array_values(array_filter(
+            is_array($rows) ? $rows : [],
+            static fn (array $row): bool => Database::hasTablePrefix((string) ($row['table_name'] ?? ''), $prefix)
+        ));
     }
 
     /**

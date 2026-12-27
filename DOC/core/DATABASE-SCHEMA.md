@@ -30,14 +30,19 @@
 | `get_row()`, `get_var()`, `get_results()`, `get_col()` | Lesehelfer im Stil von WordPress, Zeilen als Objekte |
 | `fetchAll()`, `fetchOne()`, `exec()` | statische Kurzformen, Zeilen als Array |
 | `insert($table, $data)`, `update($table, $data, $where)`, `delete($table, $where)` | Schreibhelfer; Tabellenname ohne Präfix, Bezeichner werden geprüft |
-| `insert_id()`, `lastInsertId()`, `affected_rows()` | Ergebnis der letzten Anweisung |
+| `insert_id()`, `lastInsertId()` | ID der zuletzt eingefügten Zeile |
+| `affected_rows()` | Zeilen, die die letzte schreibende Anweisung geändert hat: `execute()`, `query()`, `insert()`, `update()` oder `delete()` (seit 4.3.6 auch nach `execute()`, `query()` und `delete()`; bis 4.3.5 galt dort noch der Wert des letzten `insert()`/`update()`). Die Lesehelfer ändern den Wert nicht. Für Statements aus `prepare()` das `rowCount()` des Statements verwenden |
 | `getPrefix()`, `prefix($table)` | Präfix bzw. vollständiger Tabellenname |
+| `prefixedTableNames()`, `Database::prefixLikePattern()`, `Database::hasTablePrefix()` | seit 4.3.6: Tabellen dieser Installation. Das LIKE-Muster maskiert `_` und `%` im Präfix (für `LIKE ? ESCAPE '!'`), jede Zeile wird zusätzlich exakt geprüft. Ein unmaskiertes `cms_%` traf auch `cms2_posts` oder `cmsold_users` einer anderen Installation |
+| `Database::escapeLike($wert)` | seit 4.3.6: maskiert `!`, `%` und `_` für `LIKE ? ESCAPE '!'`; wirkt unabhängig vom `sql_mode` |
 | `tableExists()`, `columnExists()`, `flushSchemaCache()` | Schemaprüfungen. Positive Ergebnisse bleiben für den Request im Speicher; `CREATE`, `ALTER`, `DROP` und `RENAME` über diese Klasse leeren ihn |
 | `runSchemaOnce($key, $sourceFile, $callback, $variant)` | Schemaprüfung eines Dienstes nur einmal je Codestand: Die Flag-Datei unter `cache/` enthält einen Hash der Quelldatei. Wirft der Callback oder liefert er `false`, läuft die Prüfung beim nächsten Request erneut. `forgetSchemaOnce($key)` (seit 4.3.4) löscht die Flags eines Schlüssels, z. B. nach einer Wiederherstellung (`stored_secrets`) |
 | `repairTables()` | Reparatur für das Datenbank-Update: Flag-Dateien löschen, Tabellen anlegen, Migrationen erzwingen; Rückgabe sind die fehlgeschlagenen Schritte |
 | `sessionTimeZoneDeviation()` | Abweichung von `NOW()` gegenüber der Uhrzeit von PHP in Minuten (0 = exakt) |
 | `isConnectionLost($e)` | erkennt eine abgerissene Verbindung (Fehler 2006, 2013, 4031, 1927) |
 | `getPdo()`, `getConnection()` | direkter PDO-Zugriff für Sonderfälle |
+
+**`sql_mode` und LIKE (seit 4.3.6).** Der Init-Befehl jeder Verbindung (`Database::sessionInitCommand()`) setzt den Zeichensatz und nimmt `NO_BACKSLASH_ESCAPES` aus dem `sql_mode` der Sitzung; die übrigen Modi (z. B. strikte Modi des Servers) bleiben. Grund: `cms_escape_like()`, `PDO::quote()` und die Dumps der Sicherung maskieren mit Backslash. Steht `NO_BACKSLASH_ESCAPES` in der Serverkonfiguration, wirkte unter MySQL ein Suchbegriff mit `%` oder `_` sonst als Platzhalter. Eigene Verbindungen (Plugins mit eigenem PDO) und Abfragen, die unabhängig vom Modus gleich wirken sollen, nutzen `cms_escape_like($wert, '!')` bzw. `Database::escapeLike($wert)` mit `LIKE ? ESCAPE '!'`; `cms_escape_like($wert)` ohne zweites Argument maskiert wie bisher mit Backslash.
 
 **Fehler.** Scheitert die Verbindung, wirft `Database` eine `RuntimeException` ohne Zugangsdaten und schreibt den bereinigten Grund ins Fehlerprotokoll. Im Debug-Modus erfasst `Debug::query()` jede Abfrage mit ihrer Laufzeit.
 

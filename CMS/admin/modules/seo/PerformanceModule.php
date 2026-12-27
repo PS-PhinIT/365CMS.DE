@@ -1085,19 +1085,25 @@ final class PerformanceModule
         $totalOverhead = 0;
 
         try {
-            $tables = $this->db->get_results(
-                "SELECT table_name,
-                        engine,
-                        table_rows,
-                        data_length,
-                        index_length,
-                        data_free
-                 FROM information_schema.tables
-                 WHERE table_schema = DATABASE()
-                 AND table_name LIKE ?
-                 ORDER BY (data_length + index_length) DESC",
-                [$this->prefix . '%']
-            );
+            // 4.3.6 (INJECT-02): `_` im Präfix maskiert (ESCAPE '!') und jede Zeile exakt nachgeprüft; `cms_%` zählte bis 4.3.5
+            // auch Tabellen anderer Installationen (`cms2_posts`) mit, und die Wartungsvorschau listete sie. Spalten mit Alias:
+            // MySQL 8 liefert die Spaltennamen von information_schema sonst großgeschrieben.
+            $tables = array_values(array_filter(
+                $this->db->get_results(
+                    "SELECT TABLE_NAME AS table_name,
+                            ENGINE AS engine,
+                            TABLE_ROWS AS table_rows,
+                            DATA_LENGTH AS data_length,
+                            INDEX_LENGTH AS index_length,
+                            DATA_FREE AS data_free
+                     FROM information_schema.TABLES
+                     WHERE TABLE_SCHEMA = DATABASE()
+                     AND TABLE_NAME LIKE ? ESCAPE '!'
+                     ORDER BY (DATA_LENGTH + INDEX_LENGTH) DESC",
+                    [\CMS\Database::prefixLikePattern($this->prefix)]
+                ),
+                fn (object $table): bool => \CMS\Database::hasTablePrefix((string) ($table->table_name ?? ''), $this->prefix)
+            ));
         } catch (\Throwable) {
             $tables = [];
         }
@@ -1479,15 +1485,8 @@ final class PerformanceModule
         }
 
         try {
-            $quotedTable = $this->db->getPdo()->quote($tableName);
-            if (!is_string($quotedTable)) {
-                $this->tableExistsCache[$tableName] = false;
-
-                return false;
-            }
-
-            $result = $this->db->getPdo()->query('SHOW TABLES LIKE ' . $quotedTable);
-            $this->tableExistsCache[$tableName] = $result !== false && $result->fetchColumn() !== false;
+            // 4.3.6 (INJECT-02): exakter Vergleich statt `SHOW TABLES LIKE` (dort ist `_` ein Platzhalter).
+            $this->tableExistsCache[$tableName] = $this->db->tableExists($tableName);
         } catch (\Throwable) {
             $this->tableExistsCache[$tableName] = false;
         }

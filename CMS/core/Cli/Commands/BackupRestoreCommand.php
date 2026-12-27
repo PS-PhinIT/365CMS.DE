@@ -120,6 +120,12 @@ final class BackupRestoreCommand extends AbstractCommand
             $warnings[] = 'Der Wartungsmodus ließ sich nach der Wiederherstellung nicht ' . ($maintenance ? 'einschalten' : 'ausschalten') . ' (maintenance:' . ($maintenance ? 'on' : 'off') . ').';
         }
         array_push($warnings, ...self::schemaWarnings());
+        // 4.3.6 (INJECT-01): Tabellen anderer Installationen aus älteren Sicherungen bleiben unverändert.
+        $skipped = array_map('strval', (array) ($restored['skipped_tables'] ?? []));
+        if ($skipped !== []) {
+            $warnings[] = count($skipped) . ' Tabelle(n) ohne das Präfix dieser Installation nicht eingespielt: '
+                . implode(', ', array_slice($skipped, 0, 10)) . (count($skipped) > 10 ? ', …' : '') . '.';
+        }
 
         return RunResult::ok(
             'Sicherung „' . $name . '“ wiederhergestellt; Rollback-Snapshot: ' . (string) ($restored['rollback_backup'] ?? '') . '.',
@@ -128,6 +134,7 @@ final class BackupRestoreCommand extends AbstractCommand
                 'restored_database' => !empty($restored['restored_database']),
                 'restored_files' => !empty($restored['restored_files']),
                 'rollback_backup' => (string) ($restored['rollback_backup'] ?? ''),
+                'skipped_tables' => $skipped,
                 'maintenance' => $maintenance,
             ],
             $warnings
