@@ -30,7 +30,7 @@ All performance screens are rendered by `CMS/admin/performance-page.php` with th
 | `perf_browser_cache_ttl` | 604800 (7 Tage) | wählbar: 3 Tage, 7 Tage, 31 Tage |
 | `perf_auto_clear_content_cache` | an | Cache nach dem Speichern von Inhalten automatisch leeren |
 | `perf_lazy_loading` | an | `loading="lazy"` für Bilder |
-| `perf_lazy_loading_eager_images` | 1 | Anzahl (0–5) der ersten Bilder am Seitenanfang, die sofort geladen werden (Schutz für Hero-/LCP-Bilder) |
+| `perf_lazy_loading_eager_images` | 1 | Anzahl (0–5) der ersten Bilder am Seitenanfang, die sofort geladen werden (Schutz für Hero-/LCP-Bilder). Seit 4.3.6 bekommt im Editor.js-Inhalt nur das erste Bild `fetchpriority="high"`; hat ein Beitrag ein Beitragsbild, lädt das Theme `cms-default` die Bilder im Inhalt verzögert |
 | `perf_minify_css` / `perf_minify_js` | aus | Minifizierte Auslieferung über `AssetOptimizerService` |
 | `perf_webp_uploads` | an | WebP-Variante beim Upload; Spiegel von `auto_webp` der Medien-Einstellungen (`config/media-settings.json`). Seit 4.2.13 zeigt und speichert die Seite den Stand der Medien-Einstellungen; vorher konnte ein älterer Spiegelwert eine Änderung unter *Medien → Einstellungen* zurückschreiben |
 | `perf_strip_exif` | an | Metadaten (EXIF, GPS, XMP, IPTC) beim Upload entfernen; entspricht `strip_exif` der Medien-Einstellungen. Erhaltene Originale werden ohne Bild-Neukodierung bereinigt; ICC und Ausrichtung bleiben. GD-EXIF-Lesen gilt nur für JPEG. Details: [../media/MEDIA.md](../media/MEDIA.md#metadaten-ausrichtung-und-transparenz) |

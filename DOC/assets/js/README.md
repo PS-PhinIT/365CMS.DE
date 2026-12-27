@@ -45,7 +45,7 @@ Beide Skripte setzen Laufzeitwerte über das CSSOM und nie als `style`-Attribut 
 
 ## CSP-Infrastruktur
 
-- `cms-csp-runtime.js`: Trusted-Types-`default`-Policy (DOMPurify) und Style-Nonce für dynamisch erzeugte `<style>`-Elemente; wird über `cms_csp_runtime_tags()` als erstes Script im `<head>` geladen (siehe [../dompurify/README.md](../dompurify/README.md))
+- `cms-csp-runtime.js`: Trusted-Types-`default`-Policy (DOMPurify) und Style-Nonce für dynamisch erzeugte `<style>`-Elemente; wird über `cms_csp_runtime_tags()` als erstes Script im `<head>` geladen (siehe [../dompurify/README.md](../dompurify/README.md)); im Frontend inline, seit 4.3.6 ohne Kommentare und Einrückung (rund 4,5 statt 7,8 KB je HTML-Antwort)
 - `cms-inline-actions.js`: CSP-konformer Ersatz für Inline-Event-Handler in Admin und Member-Bereich:
   - `data-cms-confirm="Text"` (Klick/Submit nur nach Bestätigung)
   - `data-cms-confirm-modal` + `data-cms-confirm-title|message|text|class` (cmsConfirm-Modal, danach Formular absenden)
