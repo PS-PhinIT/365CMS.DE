@@ -18,6 +18,7 @@ $counts     = is_array($data['counts'] ?? null) ? $data['counts'] : [];
 $filter     = (string)($data['filter'] ?? '');
 $catFilter  = (int)($data['catFilter'] ?? 0);
 $search     = (string)($data['search'] ?? '');
+$sponsoredFilter = !empty($data['sponsoredFilter']);
 $trashData  = is_array($data['trash'] ?? null) ? $data['trash'] : [];
 $isTrashView = !empty($trashData['is_view']);
 $trashCount = (int)($counts['trash'] ?? 0);
@@ -34,7 +35,7 @@ $tt = static fn (string $key, string|int ...$args): string => htmlspecialchars(\
 ?>
 
 <?php
-$postsHasActiveFilters = ($filter !== '') || ($catFilter > 0) || ($search !== '');
+$postsHasActiveFilters = ($filter !== '') || ($catFilter > 0) || ($search !== '') || $sponsoredFilter;
 $postsAuthorKeys = [];
 foreach ($posts as $postAuthorRow) {
     $postAuthorKey = strtolower(trim((string)($postAuthorRow['author'] ?? '')));
@@ -115,6 +116,13 @@ $postsHasMultipleAuthors = count($postsAuthorKeys) > 1;
                                     <?php echo htmlspecialchars((string) ($cat['option_label'] ?? $cat['name'] ?? '')); ?>
                                 </option>
                             <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="content-listing-filters__group">
+                        <label for="sponsoredFilter" class="form-label mb-0 small text-secondary"><?php echo htmlspecialchars(__('posts.sponsored.list_filter'), ENT_QUOTES, 'UTF-8'); ?></label>
+                        <select class="form-select form-select-sm" id="sponsoredFilter" name="sponsored" data-cms-call="applyFilters" data-cms-call-on="change">
+                            <option value=""><?php echo htmlspecialchars(__('posts.sponsored.list_filter_all'), ENT_QUOTES, 'UTF-8'); ?></option>
+                            <option value="1" <?php if ($sponsoredFilter) echo 'selected'; ?>><?php echo htmlspecialchars(__('posts.sponsored.list_filter_only'), ENT_QUOTES, 'UTF-8'); ?></option>
                         </select>
                     </div>
                     <div class="content-listing-filters__search">
@@ -307,6 +315,9 @@ $postsHasMultipleAuthors = count($postsAuthorKeys) > 1;
                                     </a>
                                     <?php endif; ?>
                                     <span class="content-listing-id-badge">#<?php echo $postId; ?></span>
+                                    <?php if (!empty($post['is_sponsored'])): ?>
+                                        <span class="badge bg-orange-lt text-orange ms-2"><?php echo htmlspecialchars(__('posts.sponsored.list_badge'), ENT_QUOTES, 'UTF-8'); ?></span>
+                                    <?php endif; ?>
                                     <?php if ($postHasEnglishVariant): ?>
                                         <span class="badge bg-secondary-lt ms-2">EN</span>
                                     <?php endif; ?>
@@ -421,10 +432,12 @@ function applyFilters() {
     var s = document.getElementById('statusFilter').value;
     var c = document.getElementById('categoryFilter').value;
     var q = document.getElementById('searchInput').value.trim();
+    var sponsored = document.getElementById('sponsoredFilter');
     var url = '/admin/posts?';
     var params = [];
     if (s) params.push('status=' + encodeURIComponent(s));
     if (c && c !== '0') params.push('category=' + encodeURIComponent(c));
+    if (sponsored && sponsored.value === '1') params.push('sponsored=1');
     if (q) params.push('q=' + encodeURIComponent(q));
     window.location.href = url + params.join('&');
 }

@@ -43,7 +43,7 @@ The JSON API is registered by `CMS\Routing\ApiRouter` (`CMS/core/Routing/ApiRout
 | `/api/v1/admin/users` | `page`, `limit`, `search`, `role` (Rolle, `all` oder `banned`), `status` (`active`, `inactive`, `banned`, auch `unverified`), `sort` (`username`, `email`, `display_name`, `role`, `status`, `created_at`), `order` |
 | `/api/v1/admin/mail/logs` | `page`, `limit` (10–200), `search`, `status` |
 
-Beiträge enthalten zusätzlich `effective_status` (`scheduled`, wenn `published_at` in der Zukunft liegt).
+Beiträge enthalten zusätzlich `effective_status` (`scheduled`, wenn `published_at` in der Zukunft liegt) und seit 4.3.5 `sponsored` (bool, als Anzeige gekennzeichnet) und `sponsored_label` (`anzeige`, `werbung`, `gesponsert` oder `null`), siehe [POSTS.md](../admin/pages-posts/POSTS.md#kennzeichnung-anzeige). `post_meta_json` selbst gibt die API nicht aus.
 
 ### Beispiele
 

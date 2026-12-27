@@ -63,6 +63,8 @@ final class SeoSuiteModule
 		'seo_technical_broken_link_scan' => '1',
 		// Linkregel für als Anzeige gekennzeichnete Beiträge (4.3.5, D436-06): externe Links zusätzlich nofollow.
 		'seo_sponsored_add_nofollow' => '1',
+		// Sichtbarer Werbehinweis „(Werbung)“ hinter Werbelinks nicht gekennzeichneter Beiträge (4.3.5, D436-18), Standard aus.
+		'seo_sponsored_link_marker' => '0',
 		'seo_custom_header_code' => '',
 	];
 
@@ -97,6 +99,8 @@ final class SeoSuiteModule
 		'seo_sitemap_news_enabled' => '0',
 		'seo_sitemap_news_publication_name' => '365CMS',
 		'seo_sitemap_news_language' => 'de',
+		// Als Anzeige gekennzeichnete Beiträge nicht in news.xml (4.3.5, D436-17), Standard an.
+		'seo_sitemap_news_exclude_sponsored' => '1',
 	];
 
 	private const MAX_INDEXING_URLS = 100;
@@ -395,6 +399,7 @@ final class SeoSuiteModule
 			'seo_technical_pagination_rel' => !empty($post['pagination_rel']) ? '1' : '0',
 			'seo_technical_broken_link_scan' => !empty($post['broken_link_scan']) ? '1' : '0',
 			'seo_sponsored_add_nofollow' => !empty($post['sponsored_add_nofollow']) ? '1' : '0',
+			'seo_sponsored_link_marker' => !empty($post['sponsored_link_marker']) ? '1' : '0',
 		]);
 
 		// Altlast: frei eingegebener Head-Code wird nur noch angezeigt und kann hier entfernt werden.
@@ -626,6 +631,7 @@ final class SeoSuiteModule
 			'seo_sitemap_news_enabled' => !empty($post['news_enabled']) ? '1' : '0',
 			'seo_sitemap_news_publication_name' => trim((string)($post['news_publication_name'] ?? '365CMS')),
 			'seo_sitemap_news_language' => $this->normalizeLanguageCode((string)($post['news_language'] ?? 'de')),
+			'seo_sitemap_news_exclude_sponsored' => !empty($post['news_exclude_sponsored']) ? '1' : '0',
 		]);
 
 		// FUN-410-52: neue Einstellungen gelten sofort, nicht erst nach dem nächsten Neuaufbau.

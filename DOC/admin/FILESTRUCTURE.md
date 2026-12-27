@@ -78,7 +78,7 @@ Seit 4.0.0 zusätzlich:
 | `CMS/assets/css/admin-shell.css` | Layout-Shell: Seitenleiste, Icon-Leiste, Drawer, Topbar, Site-Umschalter, Benutzerbereich |
 | `CMS/assets/css/admin-post-editor.css`, `admin-plugin-assignment.css` | Beitragseditor bzw. Plugin-Zuweisung |
 | `CMS/assets/js/admin-shell/` | ES-Module der Shell (`shell.js` als Einstieg, geladen in `partials/footer.php`; Importmap in `partials/header.php`) |
-| `CMS/assets/js/post-editor/` | ES-Module des Beitragseditors (`editor.js`, `checklist.js`, `dialog.js`, `focus-mode.js`, `autosave.js`, `revisions.js`) |
+| `CMS/assets/js/post-editor/` | ES-Module des Beitragseditors (`editor.js`, `checklist.js`, `dialog.js`, `focus-mode.js`, `autosave.js`, `revisions.js`, `sponsored.js`) |
 | `CMS/assets/js/admin-plugin-assignment.js` | „Alle“/„Keine“ je Site-Spalte |
 | `CMS/assets/fonts/` | lokal ausgelieferte Schriften Inter, Source Serif 4, JetBrains Mono (je mit Lizenzdatei) |
 

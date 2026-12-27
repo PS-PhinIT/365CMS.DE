@@ -138,6 +138,13 @@ $brokenLinkNotes = is_array($brokenLinkReport['notes'] ?? null) ? $brokenLinkRep
                             </label>
                             <div class="form-hint">Externe Links gekennzeichneter Beiträge erhalten beim Ausgeben immer <code>rel="sponsored"</code>. <code>nofollow</code> ergänzt den älteren, von mehr Suchmaschinen ausgewerteten Wert.</div>
                         </div>
+                        <div class="col-12">
+                            <label class="form-check">
+                                <input class="form-check-input" type="checkbox" name="sponsored_link_marker" value="1" <?= !empty($settings['seo_sponsored_link_marker']) ? 'checked' : '' ?>>
+                                <span class="form-check-label">Sichtbaren Hinweis „(Werbung)“ hinter Werbelinks anzeigen</span>
+                            </label>
+                            <div class="form-hint">Gilt für Links mit <code>rel="sponsored"</code> in Inhalten, die nicht als Anzeige gekennzeichnet sind; der Text entsteht beim Ausgeben und verschwindet beim Abschalten. Gekennzeichnete Beiträge tragen ihren Hinweis schon am Anfang. Information, keine Rechtsberatung.</div>
+                        </div>
 
                         <?php $legacyHeaderCode = (string)($settings['seo_custom_header_code'] ?? ''); ?>
                         <?php if (trim($legacyHeaderCode) !== ''): ?>

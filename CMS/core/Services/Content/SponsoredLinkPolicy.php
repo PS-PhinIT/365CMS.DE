@@ -33,6 +33,8 @@ if (!defined('ABSPATH')) {
 final class SponsoredLinkPolicy
 {
     public const SETTING_ADD_NOFOLLOW = 'seo_sponsored_add_nofollow';
+    public const SETTING_LINK_MARKER = 'seo_sponsored_link_marker';
+    public const MARKER_CLASS = 'cms-ad-marker';
     public const FILTER = 'cms_link_rel_policy';
 
     public static function apply(string $html, LinkContext $context): string
@@ -74,6 +76,51 @@ final class SponsoredLinkPolicy
         }
 
         return self::addNofollow() ? ['sponsored', 'nofollow'] : ['sponsored'];
+    }
+
+    /**
+     * Sichtbarer Werbehinweis (4.3.5, S-10, D436-18): Ist `seo_sponsored_link_marker` an, steht hinter jedem Link mit
+     * `sponsored` im `rel` ein `<span class="cms-ad-marker">(Werbung)</span>` – nur in Inhalten, die nicht als Anzeige
+     * gekennzeichnet sind (dort steht der Hinweis schon am Anfang). Erzeugt beim Ausgeben; das JSON bleibt unverändert,
+     * Abschalten wirkt sofort. Ohne Einstellung oder ohne passenden Link byte-gleich.
+     */
+    public static function markSponsoredLinks(string $html, LinkContext $context, string $locale = 'de'): string
+    {
+        if ($html === '' || $context->isSponsored() || stripos($html, 'sponsored') === false || !self::linkMarkerEnabled()) {
+            return $html;
+        }
+
+        $text = self::markerText($locale);
+
+        return LinkRelPolicy::insertAfterAnchors(
+            $html,
+            self::MARKER_CLASS,
+            static fn (string $href, string $rel): ?string => preg_match('/(?:^|\s)sponsored(?:\s|$)/i', $rel) === 1 ? $text : null
+        );
+    }
+
+    /** Einstellung `seo_sponsored_link_marker` (SEO → Technisch), Standard aus. */
+    public static function linkMarkerEnabled(): bool
+    {
+        try {
+            $value = \CMS\Services\OptionStore::getInstance()->get(self::SETTING_LINK_MARKER);
+        } catch (\Throwable) {
+            $value = null;
+        }
+
+        return (string) $value === '1';
+    }
+
+    private static function markerText(string $locale): string
+    {
+        $fallback = strtolower($locale) === 'en' ? '(Advertising)' : '(Werbung)';
+        try {
+            $text = \CMS\Services\TranslationService::getInstance()->translate('theme.post.sponsored.link_marker', 'default', [], strtolower($locale));
+
+            return $text !== '' && $text !== 'theme.post.sponsored.link_marker' ? $text : $fallback;
+        } catch (\Throwable) {
+            return $fallback;
+        }
     }
 
     /** Einstellung `seo_sponsored_add_nofollow` (SEO → Technisch), Standard an. */

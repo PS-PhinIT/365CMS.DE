@@ -36,7 +36,7 @@ $recentPosts = meridian_get_recent_posts(3);
         <h2 class="section-label" style="text-align:center;margin-bottom:1.5rem;"><?php echo esc_html(meridian_t('theme.404.recent_posts')); ?></h2>
         <div class="card-grid">
             <?php foreach ($recentPosts as $post): ?>
-            <article class="card">
+            <article class="card<?php echo meridian_post_sponsored_class($post); ?>">
                 <?php if (!empty($post['featured_image'])): ?>
                 <a href="<?php echo htmlspecialchars(meridian_post_url($post), ENT_QUOTES, 'UTF-8'); ?>" class="card-img">
                     <img src="<?php echo htmlspecialchars($post['featured_image']); ?>"
@@ -45,7 +45,7 @@ $recentPosts = meridian_get_recent_posts(3);
                 </a>
                 <?php endif; ?>
                 <div class="card-body">
-                    <h3 class="card-title">
+                    <?php echo meridian_post_sponsored_badge($post); ?><h3 class="card-title">
                         <a href="<?php echo htmlspecialchars(meridian_post_url($post), ENT_QUOTES, 'UTF-8'); ?>">
                             <?php echo htmlspecialchars($post['title']); ?>
                         </a>

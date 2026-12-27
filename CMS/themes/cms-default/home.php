@@ -149,7 +149,7 @@ $numRecent        = count($recentSidebar);
         ? meridian_image_dimension_attributes($heroImageReference, 1600, 900)
         : 'width="1600" height="900"';
 ?>
-<div class="hero-post">
+<div class="hero-post<?php echo meridian_post_sponsored_class($heroPost); ?>">
     <div class="hero-image">
         <?php if ($heroImage['url'] !== ''): ?>
         <picture>
@@ -190,7 +190,7 @@ $numRecent        = count($recentSidebar);
             <span class="meta-sep">·</span>
             <?php endif; ?>
             <time class="meta-date"><?php echo meridian_format_date($heroPost->published_at ?? $heroPost->created_at); ?></time>
-            <?php echo meridian_post_update_badge($heroPost); ?>
+            <?php echo meridian_post_sponsored_badge($heroPost), meridian_post_update_badge($heroPost); ?>
         </div>
     </div>
     <?php if ($ctaText && $ctaUrl): ?>
@@ -216,7 +216,7 @@ $numRecent        = count($recentSidebar);
             ? meridian_image_dimension_attributes($articleImageReference, 320, 218)
             : 'width="320" height="218"';
     ?>
-    <div class="article-row">
+    <div class="article-row<?php echo meridian_post_sponsored_class($post); ?>">
         <div class="art-thumb">
             <?php if ($articleImage['url'] !== ''): ?>
             <picture>
@@ -248,7 +248,7 @@ $numRecent        = count($recentSidebar);
             <?php endif; ?>
             <div class="art-meta">
                 <time><?php echo meridian_format_date($post->published_at ?? $post->created_at); ?></time>
-                <?php echo meridian_post_update_badge($post); ?>
+                <?php echo meridian_post_sponsored_badge($post), meridian_post_update_badge($post); ?>
             </div>
         </div>
     </div>
@@ -271,7 +271,7 @@ $numRecent        = count($recentSidebar);
             ? meridian_image_dimension_attributes($cardImageReference, 960, 560)
             : 'width="960" height="560"';
     ?>
-    <div class="card">
+    <div class="card<?php echo meridian_post_sponsored_class($post); ?>">
         <div class="card-thumb" style="background:<?php echo meridian_cat_gradient($post->category_name ?? ''); ?>">
             <?php if ($cardImage['url'] !== ''): ?>
             <picture>
@@ -300,7 +300,7 @@ $numRecent        = count($recentSidebar);
             <p><?php echo htmlspecialchars(meridian_excerpt((string) ($post->excerpt ?: $post->content), 100)); ?></p>
             <div class="card-footer">
                 <time><?php echo meridian_format_date($post->published_at ?? $post->created_at, true); ?></time>
-                <?php echo meridian_post_update_badge($post); ?>
+                <?php echo meridian_post_sponsored_badge($post), meridian_post_update_badge($post); ?>
                 <a href="<?php echo htmlspecialchars(meridian_post_url($post), ENT_QUOTES, 'UTF-8'); ?>" class="read-link">Lesen →</a>
             </div>
         </div>
@@ -314,14 +314,14 @@ $numRecent        = count($recentSidebar);
 <div class="section-label"><h2><?php echo esc_html(meridian_t('theme.list.focus')); ?></h2></div>
 <div class="feature-row">
     <?php foreach ($featurePosts as $post): ?>
-    <div class="feature-box">
+    <div class="feature-box<?php echo meridian_post_sponsored_class($post); ?>">
         <h3>
             <a href="<?php echo htmlspecialchars(meridian_post_url($post), ENT_QUOTES, 'UTF-8'); ?>">
                 <?php echo htmlspecialchars($post->title); ?>
             </a>
         </h3>
         <p><?php echo htmlspecialchars(meridian_excerpt((string) ($post->excerpt ?: $post->content), 120)); ?></p>
-        <?php echo meridian_post_update_badge($post); ?>
+        <?php echo meridian_post_sponsored_badge($post), meridian_post_update_badge($post); ?>
         <a href="<?php echo htmlspecialchars(meridian_post_url($post), ENT_QUOTES, 'UTF-8'); ?>" class="feature-link">
             <?php echo htmlspecialchars($post->category_name ?: 'Weiterlesen'); ?> →
         </a>
@@ -385,7 +385,7 @@ $numRecent        = count($recentSidebar);
                 <?php if (!empty($rArr['category_name'])): ?>
                 <div class="rcat"><?php echo htmlspecialchars($rArr['category_name']); ?></div>
                 <?php endif; ?>
-                <a href="<?php echo htmlspecialchars(meridian_post_url($rArr), ENT_QUOTES, 'UTF-8'); ?>">
+                <?php echo meridian_post_sponsored_badge($rArr, 'compact'); ?><a href="<?php echo htmlspecialchars(meridian_post_url($rArr), ENT_QUOTES, 'UTF-8'); ?>">
                     <?php echo htmlspecialchars($rArr['title'] ?? ''); ?>
                 </a>
                 <time><?php echo meridian_format_date($rArr['published_at'] ?? $rArr['created_at'] ?? '', true); ?></time>

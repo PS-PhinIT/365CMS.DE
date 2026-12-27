@@ -212,7 +212,37 @@ final class SeoSchemaRenderer
             $props['image'] = [(string) $payload['og_image']];
         }
 
+        $sponsor = $this->buildSponsorThing($payload);
+        if ($sponsor !== null) {
+            $props['sponsor'] = $sponsor;
+        }
+
         return new Thing(type: $type, props: $this->filterEmptyProps($props));
+    }
+
+    /**
+     * `sponsor` für als Anzeige gekennzeichnete Beiträge mit Auftraggeber (4.3.5, S-08, D436-15): Organisation mit Name
+     * und – falls gepflegt – Website. Der Schema-Typ bleibt; ohne Kennzeichnung oder ohne Sponsorname nichts.
+     *
+     * @param array<string,mixed> $payload
+     */
+    private function buildSponsorThing(array $payload): ?Thing
+    {
+        $content = $payload['content_source'] ?? null;
+        if (($payload['content_type'] ?? '') !== 'post' || (!is_array($content) && !is_object($content)) || !function_exists('cms_post_sponsorship')) {
+            return null;
+        }
+
+        $sponsorship = \cms_post_sponsorship($content);
+        $name = trim((string) ($sponsorship['sponsor_name'] ?? ''));
+        if ($sponsorship === null || $name === '') {
+            return null;
+        }
+
+        return new Thing(type: 'Organization', props: $this->filterEmptyProps([
+            'name' => $name,
+            'url' => trim((string) ($sponsorship['sponsor_url'] ?? '')),
+        ]));
     }
 
     private function buildOrganizationThing(): Thing

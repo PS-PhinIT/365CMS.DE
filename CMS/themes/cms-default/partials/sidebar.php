@@ -72,7 +72,7 @@ if (empty($sbTags)) {
                 <?php if ($rCat): ?>
                 <div class="rcat" style="font-size:.68rem;letter-spacing:.08em;text-transform:uppercase;color:var(--accent-text, var(--accent));font-weight:600;margin-bottom:.2rem;"><?php echo $rCat; ?></div>
                 <?php endif; ?>
-                <a href="<?php echo htmlspecialchars($rLink); ?>"
+                <?php echo meridian_post_sponsored_badge($rp, 'compact'); ?><a href="<?php echo htmlspecialchars($rLink); ?>"
                    style="font-size:.88rem;font-weight:600;line-height:1.35;color:var(--ink-soft);text-decoration:none;display:block;"><?php echo htmlspecialchars($rp['title'] ?? ''); ?></a>
                 <?php if ($rDate): ?>
                 <time style="font-size:.73rem;color:var(--ink-ghost);"><?php echo $rDate; ?></time>

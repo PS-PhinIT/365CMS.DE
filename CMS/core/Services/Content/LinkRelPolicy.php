@@ -241,6 +241,57 @@ final class LinkRelPolicy
         }
     }
 
+    /**
+     * Fügt hinter jedem HTML-`<a href>` ein `<span class="$class">Text</span>` ein, für das `$callback(string $href,
+     * string $rel): ?string` einen Text liefert (`null`/`''` = nichts). Steht dort schon ein solches `<span>`, bleibt der
+     * Link unverändert (idempotent). Ohne Einfügung kommt `$html` byte-gleich zurück. Text wird als Textknoten gesetzt.
+     *
+     * @param callable(string, string): ?string $callback
+     */
+    public static function insertAfterAnchors(string $html, string $class, callable $callback): string
+    {
+        if ($html === '' || $class === '' || stripos($html, '<a') === false || !class_exists(\Dom\HTMLDocument::class)) {
+            return $html;
+        }
+
+        try {
+            $document = \Dom\HTMLDocument::createFromString(
+                '<!DOCTYPE html><html><head></head><body></body></html>',
+                LIBXML_NOERROR
+            );
+            $body = $document->body;
+            if ($body === null) {
+                return $html;
+            }
+            $body->innerHTML = $html;
+
+            $changed = false;
+            foreach (iterator_to_array($body->getElementsByTagName('a'), false) as $anchor) {
+                if ($anchor->namespaceURI !== self::HTML_NAMESPACE || !$anchor->hasAttribute('href')) {
+                    continue;
+                }
+                $text = $callback((string) $anchor->getAttribute('href'), (string) $anchor->getAttribute('rel'));
+                if ($text === null || $text === '') {
+                    continue;
+                }
+                $next = $anchor->nextElementSibling;
+                if ($next !== null && $next->localName === 'span' && $next->classList->contains($class)) {
+                    continue;
+                }
+
+                $marker = $document->createElement('span');
+                $marker->setAttribute('class', $class);
+                $marker->textContent = $text;
+                $anchor->after($document->createTextNode(' '), $marker);
+                $changed = true;
+            }
+
+            return $changed ? $body->innerHTML : $html;
+        } catch (\Throwable) {
+            return $html;
+        }
+    }
+
     private static function normalizeHost(string $host): string
     {
         return trim(strtolower(trim($host)), '.');
