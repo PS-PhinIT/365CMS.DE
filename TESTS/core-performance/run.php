@@ -75,15 +75,15 @@ function pages(): array
         ['404', '/gibt-es-nicht-12345', null, 22, 404],
         ['RSS-Feed', '/feed', null, 10, 200],
         ['HTML-Sitemap', '/sitemap', null, 24, 200],
-        ['Mitglied: Übersicht', '/member/dashboard', 'member', 47, 200],
+        ['Mitglied: Übersicht', '/member/dashboard', 'member', 35, 200],
         ['Mitglied: Profil', '/member/profile', 'member', 24, 200],
         ['Mitglied: Benachrichtigungen', '/member/notifications', 'member', 25, 200],
         ['Mitglied: Abo', '/member/subscription', 'member', 28, 200],
         ['Mitglied: Rechnungen', '/member/invoices', 'member', 24, 200],
         ['Mitglied: Dateien', '/member/media', 'member', 24, 200],
-        ['Admin: Übersicht', '/admin', 'admin', 59, 200],
-        ['Admin: Beiträge', '/admin/posts', 'admin', 35, 200],
-        ['Admin: Seiten', '/admin/pages', 'admin', 34, 200],
+        ['Admin: Übersicht', '/admin', 'admin', 40, 200],
+        ['Admin: Beiträge', '/admin/posts', 'admin', 29, 200],
+        ['Admin: Seiten', '/admin/pages', 'admin', 29, 200],
         ['Admin: Benutzer', '/admin/users', 'admin', 40, 200],
         ['Admin: Medien', '/admin/media', 'admin', 19, 200],
         // Stapelabfragen des Verwendungsindex zählen als eine (batchSummary(), Audit 4.2 NEW-02): 25 → 23 (gemessen 27.12.2026).
@@ -100,6 +100,10 @@ function pagedLists(): array
 {
     return [
         ['Admin: Benutzer', '/admin/users', '/admin/users?page=20', 'admin'],
+        // Audit 4.3.6 (PERF-03): Beiträge, Seiten und Kommentare seitenweise wie die Benutzerliste.
+        ['Admin: Beiträge', '/admin/posts', '/admin/posts?page=50', 'admin'],
+        ['Admin: Seiten', '/admin/pages', '/admin/pages?page=5', 'admin'],
+        ['Admin: Kommentare', '/admin/comments', '/admin/comments?page=300', 'admin'],
         ['Blog', '/blog', '/blog?page=50', null],
         ['Kategorie', '/kategorie/kategorie-3', '/kategorie/kategorie-3?page=20', null],
     ];
@@ -115,9 +119,6 @@ function repeatLimit(string $pattern): int
     return [
         // SettingsService::getGroup(): eine Abfrage je Gruppe und Anfrage (Gruppen der Admin-Seiten), gemerkt je Anfrage.
         'SELECT option_name, option_value FROM cms_settings WHERE option_name LIKE ? ORDER BY option_name ASC' => PHP_INT_MAX,
-        // Zähler der Status-Reiter über der Seitenliste (je Status eine Zählung).
-        'SELECT COUNT(*) FROM cms_pages WHERE status = ?' => PHP_INT_MAX,
-        'SELECT COUNT(*) FROM cms_posts p WHERE p.status = ?' => PHP_INT_MAX,
         // Einzelne Einstellungen mit autoload = 0: die Schalter einer Seite, je Schlüssel einmal (Benutzerliste:
         // Mitgliederbereich und Abo-Sichtbarkeit). Die Versionsstände je Anfrage kommen seit 4.2.12 aus dem Options-Cache
         // (vorher Grenze 6). Eine Abfrage je Listenzeile überschreitet die Grenze.
@@ -260,6 +261,10 @@ T::run('Abfragen je Seite: Budget, kein N+1, keine Schema-Arbeit (zweiter Aufruf
         T::check($repeats === [], $label . ': kein Abfragemuster öfter als ' . N_PLUS_ONE_MAX . ' mal', implode("\n", array_map(static fn (string $sql, int $n): string => $n . ' × ' . substr($sql, 0, 200), array_keys($repeats), $repeats)));
         $ddl = array_values(array_filter($page['log'], static fn (string $sql): bool => preg_match('/^\s*(CREATE|ALTER|DROP|SHOW\s+(FULL\s+)?(COLUMNS|INDEX))\b/i', $sql) === 1));
         T::check($page['ddl'] === 0, $label . ': keine Schema-Arbeit im Dauerbetrieb (' . $page['ddl'] . ' laut Server)', implode("\n", array_map(static fn (string $sql): string => substr(preg_replace('/\s+/', ' ', $sql) ?? '', 0, 160), $ddl)));
+        // Audit 4.3.6 (PERF-08): Existenzprüfungen für Tabellen und Spalten kommen nach dem ersten Aufruf aus dem Cache bzw. dem
+        // Schemastand, nicht je Seitenaufruf aus information_schema.
+        $schemaQueries = array_values(array_filter($page['log'], static fn (string $sql): bool => stripos($sql, 'information_schema') !== false));
+        T::check($schemaQueries === [], $label . ': keine information_schema-Abfrage im Dauerbetrieb (' . count($schemaQueries) . ')', implode("\n", array_map(static fn (string $sql): string => substr(preg_replace('/\s+/', ' ', $sql) ?? '', 0, 160), $schemaQueries)));
         T::info(sprintf('%-30s %3d Abfragen (Budget %d)', $label, $questions, $budget));
     }
     T::info('Summe aller Seiten: ' . $total . ' Abfragen');
@@ -275,6 +280,81 @@ T::run('Folgeseiten einer Liste: nicht mehr Abfragen als die erste Seite', stati
     }
 });
 
+// Audit 4.3.6 (PERF-03, PERF-13, CORE-13): Beiträge, Seiten und Kommentare lasen vor 4.3.6 fest die neuesten 200 Einträge und
+// blätterten nur im Browser darin; ?page wurde ignoriert, ältere Einträge waren unerreichbar. Die Kommentarliste war mit 200
+// Zeilen und je Aktion einem Inline-SVG 2,5 MB groß. Eine riesige Seitenzahl in der Benutzerliste (?page=1e20) ergab einen
+// Float-Offset (PHP 8.5: „not representable as an int“).
+T::run('Admin-Listen seitenweise auf dem Server: Seite 2, letzte Seite, Gesamtzahl, Seitengröße (Audit 4.3.6 PERF-03, PERF-13, CORE-13)', static function () use ($dbName, $base, $stats, $siteDir, &$jars): void {
+    $pdo = sitePdo($dbName);
+    $jar = $jars['admin'] ?? null;
+    $ids = static fn (string $body): array => preg_match_all('/name="ids\[\]" value="(\d+)"/', $body, $m) > 0 ? array_map('intval', $m[1]) : [];
+    $pager = static function (string $body): array {
+        $attr = static fn (string $name): int => preg_match('/data-list-pagination[^>]*\bdata-' . $name . '="(\d+)"/', $body, $m) === 1 ? (int) $m[1] : 0;
+
+        return ['page' => $attr('page'), 'pages' => $attr('pages'), 'total' => $attr('total')];
+    };
+    $lists = [
+        // [Pfad, Gesamtzahl laut Datenbank, älteste ID nach der Sortierung der Liste]
+        ['/admin/posts', "SELECT COUNT(*) FROM cms_posts WHERE status <> 'trash'", "SELECT id FROM cms_posts WHERE status <> 'trash' ORDER BY created_at ASC, id ASC LIMIT 1"],
+        ['/admin/pages', "SELECT COUNT(*) FROM cms_pages WHERE status <> 'trash'", "SELECT id FROM cms_pages WHERE status <> 'trash' ORDER BY created_at ASC, id ASC LIMIT 1"],
+        ['/admin/comments', "SELECT COUNT(*) FROM cms_comments WHERE status <> 'spam'", "SELECT id FROM cms_comments WHERE status <> 'spam' ORDER BY post_date ASC, id ASC LIMIT 1"],
+    ];
+    foreach ($lists as [$path, $countSql, $oldestSql]) {
+        $total = (int) $pdo->query($countSql)->fetchColumn();
+        $oldest = (int) $pdo->query($oldestSql)->fetchColumn();
+        $first = request($base, $path, $jar, '', null);
+        $second = request($base, $path . '?page=2', $jar, '', null);
+        T::same([200, 200], [$first['status'], $second['status']], $path . ': Seite 1 und 2 mit Status 200');
+        $a = $ids($first['body']);
+        $b = $ids($second['body']);
+        T::same(50, count($a), $path . ': 50 Einträge auf Seite 1 (Standard)');
+        T::check($b !== [] && array_intersect($a, $b) === [], $path . '?page=2: andere Einträge als Seite 1', 'Seite 1: ' . implode(',', array_slice($a, 0, 10)) . "\nSeite 2: " . implode(',', array_slice($b, 0, 10)));
+        $info = $pager($first['body']);
+        T::same($total, $info['total'], $path . ': Gesamtzahl in der Seitenleiste wie in der Datenbank');
+        T::same((int) ceil($total / 50), $info['pages'], $path . ': Seitenzahl aus Gesamtzahl und 50 je Seite');
+        $last = request($base, $path . '?page=' . max(1, $info['pages']), $jar, '', null);
+        T::check(in_array($oldest, $ids($last['body']), true), $path . ': letzte Seite enthält den ältesten Eintrag (#' . $oldest . ')');
+        T::check(str_contains($first['body'], '?page=2'), $path . ': Seitenleiste verlinkt Seite 2');
+        $wide = request($base, $path . '?per_page=100&page=2', $jar, '', null);
+        $c = $ids($wide['body']);
+        T::check(count($c) === min(100, max(0, $total - 100)) && array_intersect($c, $a) === [], $path . '?per_page=100&page=2: 100 Einträge ab dem 101. (' . count($c) . ')');
+        $beyond = request($base, $path . '?page=99999999999999999999', $jar, '', null);
+        T::same($pager($beyond['body'])['pages'], $pager($beyond['body'])['page'], $path . '?page=99999999999999999999: letzte Seite statt leerer Liste');
+        $kb = (int) (strlen($first['body']) / 1024);
+        $elements = preg_match_all('/<[a-zA-Z][a-zA-Z0-9-]*/', $first['body']);
+        T::info(sprintf('%-16s %d Einträge, Seite 1: %d KB, %d Elemente, %d Inline-SVG', $path, $total, $kb, $elements, substr_count($first['body'], '<svg')));
+    }
+
+    // PERF-13: Moderationsliste unter 500 KB und 8.000 Elementen, Symbole als Sprite (<use>) statt je Aktion als Pfad.
+    $comments = request($base, '/admin/comments', $jar, '', null);
+    $elements = preg_match_all('/<[a-zA-Z][a-zA-Z0-9-]*/', $comments['body']);
+    T::check(strlen($comments['body']) < 500 * 1024, '/admin/comments: HTML unter 500 KB (' . (int) (strlen($comments['body']) / 1024) . ' KB)');
+    T::check($elements < 8000, '/admin/comments: unter 8.000 Elemente (' . $elements . ')');
+    T::check(str_contains($comments['body'], '<use href="#cms-li-') && substr_count($comments['body'], '<symbol id="cms-li-') >= 1, '/admin/comments: Zeilensymbole aus dem Sprite');
+    T::check(substr_count($comments['body'], '<form') < 10, '/admin/comments: kein Formular je Zeilenaktion (' . substr_count($comments['body'], '<form') . ' Formulare)');
+
+    // CORE-13: riesige oder exponentielle Seitenzahl in der Benutzerliste ohne PHP-Warnung, letzte Seite statt Float-Offset.
+    $logFiles = static function () use ($siteDir): string {
+        $text = '';
+        foreach (array_merge([$siteDir . '/logs/server.log'], glob($siteDir . '/logs/*.log') ?: [], glob($siteDir . '/logs/*/*.log') ?: []) as $file) {
+            $text .= (string) @file_get_contents($file);
+        }
+
+        return $text;
+    };
+    $before = substr_count($logFiles(), 'not representable');
+    $users = (int) $pdo->query('SELECT COUNT(*) FROM cms_users')->fetchColumn();
+    foreach (['/admin/users?page=1e20', '/admin/users?page=99999999999999999999', '/admin/users?page=-5', '/admin/users?page=abc'] as $path) {
+        $page = request($base, $path, $jar, '', null);
+        T::same(200, $page['status'], $path . ': Status 200');
+        T::check(!preg_match('/(Warning|Deprecated|Fatal error)\b.*?(representable|offset|page)/i', $page['body']), $path . ': keine PHP-Meldung in der Ausgabe');
+        $info = $pager($page['body']);
+        $expected = str_contains($path, '-5') || str_contains($path, 'abc') ? 1 : (int) ceil($users / 25);
+        T::same($expected, $info['page'], $path . ': Seite ' . $expected . ' von ' . $info['pages']);
+    }
+    T::same($before, substr_count($logFiles(), 'not representable'), 'Benutzerliste: keine Warnung „not representable as an int“ im Protokoll');
+});
+
 // AP-12.2: Startseite „Beliebt“ (INFO-11) und die Listen und Zähler im Adminbereich lasen vor 4.2.12 die ganze Tabelle und sortierten
 // sie (EXPLAIN: type ALL, „Using filesort“), weil views, created_at, status und last_login keinen Index hatten. Die Anweisungen
 // sind die der Seiten (allgemeines Abfrageprotokoll des Servers, Werte eingesetzt); die Indizes stehen in SchemaManager::REQUIRED_INDEXES.
@@ -283,7 +363,6 @@ T::run('Indizes für Startseite „Beliebt“ und Admin-Listen: EXPLAIN ohne Vol
     $checks = [
         // [Bezeichnung, Anweisung, Alias der Haupttabelle, sortiert die Anweisung (ORDER BY … LIMIT)]
         ['Startseite „Beliebt“ (themes/cms-default/home.php)', "SELECT p.*, COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), u.username) AS author_name, c.name AS category_name, c.slug AS category_slug FROM cms_posts p LEFT JOIN cms_users u ON p.author_id = u.id LEFT JOIN cms_post_categories c ON p.category_id = c.id WHERE (p.status = 'published' AND (p.published_at IS NULL OR p.published_at <= '{$now}')) AND p.id NOT IN (1, 2, 3, 4, 5, 6) ORDER BY p.views DESC LIMIT 3", 'p', true],
-        ['Admin: Beiträge (PostsModule)', "SELECT p.id, p.title, p.status, p.created_at, u.display_name AS author, c.name AS category_name, tu.display_name AS trashed_by_name FROM cms_posts p LEFT JOIN cms_users u ON p.author_id = u.id LEFT JOIN cms_post_categories c ON p.category_id = c.id LEFT JOIN cms_users tu ON p.trashed_by = tu.id WHERE p.status <> 'trash' ORDER BY p.created_at DESC LIMIT 200", 'p', true],
         // Bei 2.000 Benutzern sortiert der Optimierer lieber im Speicher (Kostenwahl, mit und ohne Index); geprüft wird deshalb an
         // einer Kopie mit 20-facher Zeilenzahl und denselben Indizes (CREATE TABLE … LIKE), wie sie eine große Installation hat.
         ['Admin: Benutzer, Seite 8, 40.000 Benutzer (UserService)', 'SELECT u.*, (SELECT COUNT(*) FROM cms_user_group_members ugm WHERE ugm.user_id = u.id) AS group_count FROM cms_perf_users_x20 u ORDER BY u.created_at DESC LIMIT 25 OFFSET 175', 'u', true],
@@ -303,6 +382,17 @@ T::run('Indizes für Startseite „Beliebt“ und Admin-Listen: EXPLAIN ohne Vol
     // Audit 4.2 AP-12.2 (Rest MySQL 8.0): Die Liste der Formulareingänge kommt aus dem Protokoll der Seite (Anweisung des Codes, nicht
     // abgeschrieben), ohne und mit Statusfilter. Vor 4.3.5 verband sie die Formulare per LEFT JOIN; MySQL 8.0 wählte bei bis zu drei
     // Formularen (frische Installation: zwei) einen Hash-Join über alle Eingänge mit Sortierung (EXPLAIN s: ALL, filesort).
+    // Audit 4.3.6 (PERF-03): Beitragsliste aus dem Protokoll der Seite (seitenweise, LIMIT … OFFSET); vorher fest abgeschrieben mit
+    // LIMIT 200. idx_posts_created enthält die ID (InnoDB), deshalb auch mit p.id als Gleichstand-Regel ohne Sortierung. Tiefe Seiten
+    // (großer OFFSET) darf der Optimierer per Vollscan lesen; das prüft der Test nicht.
+    foreach (['/admin/posts' => 'cms_posts p'] as $path => $table) {
+        $page = request($base, $path, $jars['admin'] ?? null, $stats, 'x' . md5($path));
+        $logged = array_values(array_filter(array_map(static fn (string $sql): string => (string) preg_replace('/\s+/', ' ', $sql), $page['log']), static fn (string $sql): bool => str_contains($sql, 'FROM ' . $table . ' ') && str_contains($sql, 'ORDER BY p.created_at DESC, p.id DESC LIMIT')));
+        T::check(count($logged) === 1, 'Admin: ' . $path . ': Listenabfrage im Protokoll der Seite (' . count($logged) . ')');
+        if ($logged !== []) {
+            $checks[] = ['Admin: ' . $path . ' (Listenabfrage)', $logged[0], 'p', true];
+        }
+    }
     foreach (['/admin/form-submissions' => [], '/admin/form-submissions?status=new' => ['new']] as $path => $params) {
         $page = request($base, $path, $jars['admin'] ?? null, $stats, 'x' . md5($path));
         $logged = array_values(array_filter($page['log'], static fn (string $sql): bool => str_contains($sql, 'FROM cms_form_submissions s') && str_contains($sql, 'ORDER BY s.created_at DESC')));
@@ -477,6 +567,24 @@ T::run('Kategorie-Feed und Admin-Beitragsliste nach Kategorie: EXPLAIN liest nur
     $apiSql = array_values(array_filter($api['log'], static fn (string $sql): bool => str_contains($sql, 'post_category_rel') && preg_match('/^\s*SELECT\s+(COUNT\(\*\)|p\.id, p\.title)/', $sql) === 1));
     if (T::check(count($apiSql) === 2, 'Admin-Beitragsliste nach Kategorie: Zählung und Liste im Protokoll (' . count($apiSql) . ')')) {
         $plans($apiSql, [$categoryId, $categoryId], 'Admin-Beitragsliste');
+    }
+
+    // Audit 4.3.6 (PERF-09): Die HTML-Liste /admin/posts?category=… prüfte noch „category_id = ? OR EXISTS …“ für jeden Beitrag;
+    // jetzt dieselbe Form wie die JSON-Liste. Gleiche Beiträge und Gesamtzahl wie die frühere Abfrage, Plan ohne EXISTS/OR.
+    $expectedHtml = array_map('intval', $pdo->query("SELECT p.id FROM cms_posts p WHERE p.status <> 'trash'
+        AND (p.category_id = {$categoryId} OR EXISTS (SELECT 1 FROM cms_post_category_rel pcr WHERE pcr.post_id = p.id AND pcr.category_id = {$categoryId}))
+        ORDER BY p.created_at DESC, p.id DESC LIMIT 50 OFFSET 50")->fetchAll(\PDO::FETCH_COLUMN));
+    $html = request($base, '/admin/posts?category=' . $categoryId . '&page=2', $jars['admin'] ?? null, $stats, 'htmlcat' . bin2hex(random_bytes(3)));
+    T::same(200, $html['status'], 'Admin-Beitragsliste (HTML) nach Kategorie: Status 200');
+    preg_match_all('/name="ids\[\]" value="(\d+)"/', $html['body'], $hm);
+    T::same($expectedHtml, array_map('intval', $hm[1]), 'Admin-Beitragsliste (HTML) nach Kategorie, Seite 2: dieselben Beiträge in derselben Reihenfolge');
+    T::check(preg_match('/data-list-pagination[^>]*data-total="' . $expectedTotal . '"/', $html['body']) === 1, 'Admin-Beitragsliste (HTML) nach Kategorie: Gesamtzahl ' . $expectedTotal);
+    $htmlSql = array_values(array_filter($html['log'], static fn (string $sql): bool => str_contains($sql, 'post_category_rel') && preg_match('/^\s*SELECT\s+(COUNT\(\*\)|p\.id, p\.title)/', $sql) === 1));
+    if (T::check(count($htmlSql) === 2, 'Admin-Beitragsliste (HTML) nach Kategorie: Zählung und Liste im Protokoll (' . count($htmlSql) . ')')) {
+        foreach ($htmlSql as $sql) {
+            T::check(!str_contains(strtoupper($sql), 'EXISTS') && preg_match('/category_id\s*=\s*\?\s+OR\b/i', $sql) !== 1, 'Admin-Beitragsliste (HTML): ohne EXISTS und ohne OR über die Kategorie', $sql);
+        }
+        $plans($htmlSql, [$categoryId, $categoryId], 'Admin-Beitragsliste (HTML)');
     }
 });
 
