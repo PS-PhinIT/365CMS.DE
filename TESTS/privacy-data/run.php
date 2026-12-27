@@ -105,6 +105,7 @@ T::run('PRIV-05 (F8-11): Upload-Ordner des Mitglieds samt Medienzeilen gelöscht
         mkdir($root . '/' . $dir, 0755, true);
     }
     mkdir($outside, 0755, true);
+    register_shutdown_function(static fn () => exec('rm -rf ' . escapeshellarg($root) . ' ' . escapeshellarg($outside)));
     file_put_contents($root . '/member/user-7/2026/foto.jpg', 'x');
     file_put_contents($root . '/member/user-7/avatar.png', 'x');
     file_put_contents($root . '/editorjs/user-7/bild.png', 'x');
@@ -146,7 +147,6 @@ T::run('PRIV-05 (F8-11): Upload-Ordner des Mitglieds samt Medienzeilen gelöscht
         T::check(str_contains((string) file_get_contents(ABSPATH . 'lang/' . $lang . '.yaml'), '"editorjs.image.removed": "' . $text . '"'), 'Sprachschlüssel editorjs.image.removed (' . $lang . ')');
     }
 
-    exec('rm -rf ' . escapeshellarg($root) . ' ' . escapeshellarg($outside));
 });
 
 T::run('PRIV-06: schwacher Schlüssel – keine neuen Geheimnisse, Schlüsselprüfung kritisch', static function (): void {
@@ -686,7 +686,19 @@ function pdServer(string $site, int $port)
 
 function pdJar(): string
 {
-    return (string) tempnam(sys_get_temp_dir(), 'cms-privacy-jar');
+    static $jars = null;
+    if ($jars === null) {
+        $jars = [];
+        register_shutdown_function(static function () use (&$jars): void {
+            foreach ($jars as $jar) {
+                @unlink($jar);
+            }
+        });
+    }
+    $jar = (string) tempnam(sys_get_temp_dir(), 'cms-privacy-jar');
+    $jars[] = $jar;
+
+    return $jar;
 }
 
 /** @return array<string, string> Name => Wert der Cookies in der Cookie-Datei */
