@@ -1,0 +1,202 @@
+<?php
+/**
+ * Audit 4.3.6 (ACCESS-02): Darf eine Seitentabelle über `/site-table/export/<id>/<format>` anonym heruntergeladen werden?
+ *
+ * Öffentlich ist eine Tabelle, wenn sie als Shortcode (`[site-table id="…"]`, `[table id=… /]`, `[hub-site id="…"]`) in
+ * mindestens einem öffentlich sichtbaren Inhalt steht:
+ * - veröffentlichte Beiträge (`cms_post_publication_where()`, nicht im Papierkorb), Deutsch oder Englisch,
+ * - veröffentlichte Seiten (Status `published`, `published_at` erreicht, nicht im Papierkorb),
+ * - aktive Wissensdatenbank-Einträge (nicht im Papierkorb),
+ * - eine Hub-Site (Hub-Sites sind über ihre Adresse immer öffentlich) oder eine andere Tabelle, die selbst öffentlich
+ *   ist (Verschachtelung bis {@see self::MAX_DEPTH} Ebenen, Zyklen werden erkannt).
+ * Eine Hub-Site selbst gilt als öffentlich. Entwürfe, geplante, private und gelöschte Inhalte zählen nicht.
+ *
+ * Die Prüfung läuft nur beim Export (selten) und filtert per `LIKE` vor; die genaue Erkennung macht derselbe Ausdruck wie
+ * beim Rendern, nachdem JSON- und HTML-Maskierung der Anführungszeichen aufgelöst ist (Editor.js speichert `\"`).
+ */
+
+declare(strict_types=1);
+
+namespace CMS\Services\SiteTable;
+
+use CMS\Database;
+use CMS\Json;
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+final class SiteTableExportGuard
+{
+    /** Höchste Verschachtelungstiefe Tabelle in Tabelle, die noch verfolgt wird. */
+    public const MAX_DEPTH = 5;
+
+    private const SHORTCODE_PATTERN = '/\[(?:site-table|table|hub-site)\s+id\s*=\s*["\']?(\d+)["\']?\s*\/?\]/i';
+
+    /** @var array<int, bool> Ergebnis je Tabellen-ID (Request-Cache). */
+    private array $cache = [];
+
+    public function __construct(
+        private Database $db,
+        private string $prefix,
+    ) {
+    }
+
+    public function isPubliclyEmbedded(int $tableId): bool
+    {
+        if ($tableId <= 0) {
+            return false;
+        }
+
+        if (!array_key_exists($tableId, $this->cache)) {
+            $visited = [];
+            $this->cache[$tableId] = $this->check($tableId, $visited, 0);
+        }
+
+        return $this->cache[$tableId];
+    }
+
+    /**
+     * IDs aller in einem Text eingebetteten Tabellen (Shortcodes, auch in JSON- oder HTML-maskierter Form).
+     *
+     * @return list<int>
+     */
+    public static function embeddedIds(string $text): array
+    {
+        if ($text === '' || (stripos($text, 'table') === false && stripos($text, 'hub-site') === false)) {
+            return [];
+        }
+
+        $text = str_replace(['\\"', "\\'", '\\/', '&quot;', '&#34;', '&#039;', '&#39;', '&apos;'], ['"', "'", '/', '"', '"', "'", "'", "'"], $text);
+        preg_match_all(self::SHORTCODE_PATTERN, $text, $matches);
+        $ids = [];
+        foreach ($matches[1] ?? [] as $raw) {
+            $id = (int) $raw;
+            if ($id > 0) {
+                $ids[$id] = $id;
+            }
+        }
+
+        return array_values($ids);
+    }
+
+    /** @param array<int, true> $visited */
+    private function check(int $tableId, array &$visited, int $depth): bool
+    {
+        if ($depth > self::MAX_DEPTH || isset($visited[$tableId])) {
+            return false;
+        }
+        $visited[$tableId] = true;
+
+        $own = $this->db->execute(
+            "SELECT settings_json FROM {$this->prefix}site_tables WHERE id = ? AND trashed_at IS NULL LIMIT 1",
+            [$tableId]
+        )->fetch(\PDO::FETCH_ASSOC);
+        if (!is_array($own)) {
+            return false;
+        }
+        if ($this->isHub((string) ($own['settings_json'] ?? ''))) {
+            return true;
+        }
+
+        if ($this->embeddedInPublishedContent($tableId)) {
+            return true;
+        }
+
+        foreach ($this->parentTables($tableId) as $parentId => $parentIsHub) {
+            if ($parentIsHub || $this->check($parentId, $visited, $depth + 1)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function embeddedInPublishedContent(int $tableId): bool
+    {
+        $idLike = '%' . $tableId . '%';
+        $postWhere = function_exists('cms_post_publication_where')
+            ? cms_post_publication_where()
+            : "(status = 'published' AND (published_at IS NULL OR published_at <= NOW()))";
+
+        $sources = [
+            "SELECT content, content_en FROM {$this->prefix}posts
+             WHERE {$postWhere} AND trashed_at IS NULL
+               AND ((content LIKE '%table%' AND content LIKE ?) OR (content_en LIKE '%table%' AND content_en LIKE ?))",
+            "SELECT content, content_en FROM {$this->prefix}pages
+             WHERE status = 'published' AND (published_at IS NULL OR published_at <= NOW()) AND trashed_at IS NULL
+               AND ((content LIKE '%table%' AND content LIKE ?) OR (content_en LIKE '%table%' AND content_en LIKE ?))",
+        ];
+        foreach ($sources as $sql) {
+            if ($this->anyRowEmbeds($sql, [$idLike, $idLike], $tableId)) {
+                return true;
+            }
+        }
+
+        $kbColumns = ['content', 'content_details', 'content_benefits', 'content_practice', 'content_notes', 'content_license', 'content_conclusion', 'content_links'];
+        $kbFilter = implode(' OR ', array_map(static fn (string $c): string => "({$c} LIKE '%table%' AND {$c} LIKE ?)", $kbColumns));
+        try {
+            return $this->anyRowEmbeds(
+                'SELECT ' . implode(', ', $kbColumns) . " FROM {$this->prefix}kb_entries
+                 WHERE is_active = 1 AND trashed_at IS NULL AND ({$kbFilter})",
+                array_fill(0, count($kbColumns), $idLike),
+                $tableId
+            );
+        } catch (\Throwable) {
+            // Wissensdatenbank-Tabelle fehlt (sehr alte Installation): kein öffentlicher Fundort.
+            return false;
+        }
+    }
+
+    /** @param list<string> $params */
+    private function anyRowEmbeds(string $sql, array $params, int $tableId): bool
+    {
+        $stmt = $this->db->execute($sql, $params);
+        while (($row = $stmt->fetch(\PDO::FETCH_ASSOC)) !== false) {
+            foreach ((array) $row as $value) {
+                if (is_string($value) && in_array($tableId, self::embeddedIds($value), true)) {
+                    $stmt->closeCursor();
+
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Tabellen, deren Beschreibung, Zeilen, Spalten oder Einstellungen die Tabelle einbetten.
+     *
+     * @return array<int, bool> ID => ist Hub-Site
+     */
+    private function parentTables(int $tableId): array
+    {
+        $idLike = '%' . $tableId . '%';
+        $stmt = $this->db->execute(
+            "SELECT id, description, columns_json, rows_json, settings_json FROM {$this->prefix}site_tables
+             WHERE trashed_at IS NULL AND id <> ?
+               AND (description LIKE ? OR columns_json LIKE ? OR rows_json LIKE ? OR settings_json LIKE ?)",
+            [$tableId, $idLike, $idLike, $idLike, $idLike]
+        );
+
+        $parents = [];
+        while (($row = $stmt->fetch(\PDO::FETCH_ASSOC)) !== false) {
+            foreach (['description', 'columns_json', 'rows_json', 'settings_json'] as $column) {
+                if (in_array($tableId, self::embeddedIds((string) ($row[$column] ?? '')), true)) {
+                    $parents[(int) $row['id']] = $this->isHub((string) ($row['settings_json'] ?? ''));
+                    break;
+                }
+            }
+        }
+
+        return $parents;
+    }
+
+    private function isHub(string $settingsJson): bool
+    {
+        $settings = Json::decodeArray($settingsJson, []);
+
+        return is_array($settings) && (string) ($settings['content_mode'] ?? 'table') === 'hub';
+    }
+}

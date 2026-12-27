@@ -47,7 +47,7 @@ class TablesModule
         'style_theme'        => 'default',
         'caption'            => '',
         'aria_label'         => '',
-        'allow_export_csv'   => true,
+        'allow_export_csv'   => false,
         'allow_export_json'  => false,
         'enable_search'      => true,
         'enable_sorting'     => true,

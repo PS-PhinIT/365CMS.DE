@@ -20,7 +20,7 @@ Reusable data tables are managed at `/admin/site-tables` (`CMS/admin/site-tables
 | Modul | `CMS/admin/modules/tables/TablesModule.php` |
 | Views | `CMS/admin/views/tables/list.php`, `edit.php`, `settings.php` |
 | Rendering | `CMS/core/Services/SiteTableService.php`, `SiteTable/SiteTableTableRenderer.php`, `SiteTableDisplaySettings.php`, `SiteTableContentSource.php` |
-| Export-Route | `ThemeRouter::streamSiteTableExport()` → `GET /site-table/export/:id/:format` |
+| Export-Route | `ThemeRouter::streamSiteTableExport()` → `GET /site-table/export/:id/:format` (Sichtbarkeit: `SiteTable/SiteTableExportGuard.php`) |
 
 ### Ansichten und Aktionen
 
@@ -53,9 +53,25 @@ Reusable data tables are managed at `/admin/site-tables` (`CMS/admin/site-tables
 | `responsive`, `caption`, `aria_label` | – | Barrierefreiheit und mobile Darstellung |
 | `enable_search`, `enable_sorting`, `enable_pagination`, `page_size` | an, an, an, 10 | Interaktive Funktionen (Grid.js-basierte Darstellung im Theme) |
 | `highlight_rows` | aus | Zeilen hervorheben |
-| `allow_export_csv` / `allow_export_json` | an / aus | Download-Buttons; Export über `/site-table/export/<id>/<csv\|json>` (einen Excel-Export gibt es nicht; die frühere, stets ausgeschaltete Option `allow_export_excel` ist seit 4.2.13 entfernt) |
+| `allow_export_csv` / `allow_export_json` | aus / aus | Download-Buttons; Export über `/site-table/export/<id>/<csv\|json>` (siehe „Export“; einen Excel-Export gibt es nicht; die frühere, stets ausgeschaltete Option `allow_export_excel` ist seit 4.2.13 entfernt). Seit 4.3.6 ist auch der CSV-Export für neue Tabellen und für Tabellen ohne gespeicherten Schalter aus |
 | `custom_css` | leer | Zusätzliche Styles für diese Tabelle |
 | `content_source_enabled`, `content_source_mode` (`items`), `content_source_item_keys`, `content_source_category_id` | aus | Tabelle aus CMS-Inhalten (z. B. Beiträge einer Kategorie) füllen |
+
+### Export
+
+`GET /site-table/export/<id>/csv` bzw. `/json` liefert die Tabelle als Datei (CSV mit Semikolon und BOM, Zellen gegen
+Formel-Injection entschärft; JSON mit `columns` und `rows`). Voraussetzungen:
+
+- Der Schalter `allow_export_csv` bzw. `allow_export_json` der Tabelle ist an.
+- Die Tabelle ist öffentlich eingebunden: als Shortcode in einem veröffentlichten Beitrag oder einer veröffentlichten Seite
+  (Status `published`, Veröffentlichungsdatum erreicht, nicht im Papierkorb; deutsche oder englische Fassung), in einem aktiven
+  Wissensdatenbank-Eintrag, in einer Hub-Site oder in einer anderen Tabelle, die selbst öffentlich eingebunden ist. Tabellen,
+  die nur in Entwürfen, geplanten oder gelöschten Inhalten stehen oder gar nicht eingebunden sind, liefern anonym und für
+  Mitglieder `404`.
+- Administratoren mit `manage_settings` (wie die Verwaltung der Seitentabellen) laden jede Tabelle herunter; diese Antwort
+  trägt `Cache-Control: private, no-store`.
+
+Bis 4.3.5 brach jeder Export mit HTTP 500 ab (die Slug-Funktion war als nicht aufrufbares Array-Callable übergeben).
 
 ### Einbindung
 

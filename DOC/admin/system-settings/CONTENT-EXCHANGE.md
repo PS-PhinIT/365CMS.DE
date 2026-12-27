@@ -51,7 +51,10 @@ files/media/<pfad>       Mediendateien (ohne Vorschaubilder; sie werden beim Imp
 
 Konfliktschlüssel: Slug (Kategorien, Schlagwörter, Seiten, Beiträge), Adresse (`table_slug`, Hub-Sites), Pfad
 (Medien). Kategorien- und Medienverweise werden auf die neuen IDs bzw. Adressen umgeschrieben, Editor.js-Inhalte beim
-Import erneut bereinigt. Domains von Hub-Sites werden nicht übernommen und im Ergebnis genannt.
+Import erneut bereinigt. Domains von Hub-Sites werden nicht übernommen und im Ergebnis genannt. Beim Überschreiben
+behält eine bestehende Hub-Site ihre eigenen Domains (bis 4.3.5 wurden sie geleert, die Produktivdomain lieferte die
+Hub-Site danach nicht mehr). Enthält ein Paket für eine Hub-Site oder Tabelle ungültiges JSON in `columns_json`,
+`rows_json` oder `settings_json`, scheitert dieser Datensatz mit Meldung; die vorhandene Zeile bleibt unverändert.
 
 ### Sicherheit
 

@@ -55,7 +55,7 @@ Leere Design-Felder übernehmen die Werte des gewählten Template-Profils. Mit �
 ### Auslieferung im Frontend
 
 1. **Slug:** `Router`/`ThemeRouter` lösen `/<hub_slug>` über `SiteTableService::getHubPageBySlug()` auf (DE und EN).
-2. **Eigene Domain:** Ist der aufgerufene Host in `hub_domains` eingetragen, liefert `Router` die Hub-Site als Startseite dieser Domain (`getHubPageByDomain()`). Die Domain muss per DNS/Vhost auf die 365CMS-Installation zeigen.
+2. **Eigene Domain:** Ist der aufgerufene Host in `hub_domains` eingetragen, liefert `Router` die Hub-Site als Startseite dieser Domain (`getHubPageByDomain()`). Die Domain muss per DNS/Vhost auf die 365CMS-Installation zeigen. Seit 4.3.6 liegt die Zuordnung Domain → Hub-Site als Autoload-Option `site_table_hub_domain_map` vor: Anfragen mit fremdem Host (Bots, Scanner) und die Erkennung der Hub-Domain fragen `site_tables` nicht mehr ab, eine Hub-Seite lädt nur ihre eigene Zeile. Die Zuordnung wird nach dem Speichern, Löschen, Verschieben in den Papierkorb, Wiederherstellen und Importieren von Hub-Sites sowie nach jeder schreibenden Admin-Anfrage (seitenweite Inhaltsversion) neu aufgebaut, spätestens nach 5 Minuten.
 3. **Shortcode:** `[hub-site id="12"]` in Seiten- oder Beitragsinhalt.
 
 ### Hinweise
