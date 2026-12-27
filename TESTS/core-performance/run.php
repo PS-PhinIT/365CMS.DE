@@ -135,7 +135,7 @@ const LOAD_CONCURRENCY = 8;
  * Seiten des Lasttests: [Pfad, Konto, Grenze (frontend, admin oder info = nur Hinweis), erlaubte Status].
  * Der Medienordner ist ohne Seitenaufteilung (FOLGEAUDIT-AP-12 INFO-13, UI-Entscheidung offen): Faktor 10 = 4.160 Dateien, 41 MB
  * HTML, p95 rund 7 s; deshalb nur Hinweis. Ebenso die Suchen (LIKE über Titel, Auszug und Inhalt, jede Zeile wird gelesen; die
- * Kategoriesuche liest seit 4.3.4 nur die Beiträge der Kategorie): bei Faktor 10 unter Last p95 mehrere Sekunden, offen. Die Suche
+ * Kategoriesuche liest seit 4.3.5 nur die Beiträge der Kategorie): bei Faktor 10 unter Last p95 mehrere Sekunden, offen. Die Suche
  * drosselt viele Aufrufe einer Adresse bewusst (429).
  *
  * @return list<array{0: string, 1: ?string, 2: string, 3: list<int>}>
@@ -301,7 +301,7 @@ T::run('Indizes für Startseite „Beliebt“ und Admin-Listen: EXPLAIN ohne Vol
         FROM cms_users u CROSS JOIN (SELECT id AS n FROM cms_users ORDER BY id LIMIT 19) n");
     $pdo->query('ANALYZE TABLE cms_posts, cms_users, cms_form_submissions, cms_perf_users_x20')->fetchAll();
     // Audit 4.2 AP-12.2 (Rest MySQL 8.0): Die Liste der Formulareingänge kommt aus dem Protokoll der Seite (Anweisung des Codes, nicht
-    // abgeschrieben), ohne und mit Statusfilter. Vor 4.3.4 verband sie die Formulare per LEFT JOIN; MySQL 8.0 wählte bei bis zu drei
+    // abgeschrieben), ohne und mit Statusfilter. Vor 4.3.5 verband sie die Formulare per LEFT JOIN; MySQL 8.0 wählte bei bis zu drei
     // Formularen (frische Installation: zwei) einen Hash-Join über alle Eingänge mit Sortierung (EXPLAIN s: ALL, filesort).
     foreach (['/admin/form-submissions' => [], '/admin/form-submissions?status=new' => ['new']] as $path => $params) {
         $page = request($base, $path, $jars['admin'] ?? null, $stats, 'x' . md5($path));
@@ -331,7 +331,7 @@ T::run('Indizes für Startseite „Beliebt“ und Admin-Listen: EXPLAIN ohne Vol
     T::check($listMethod !== '' && !str_contains($listMethod, 'LEFT JOIN {$this->formsTable}'), 'FormSubmissionService::list() liest Formulartitel ohne LEFT JOIN (Hash-Join auf MySQL 8.0)');
 });
 
-// Audit 4.2 NEW-01 (Lasttest): Das Kategoriearchiv prüfte vor 4.3.4 „Haupt- ODER Zusatzkategorie“ per OR mit EXISTS für jeden
+// Audit 4.2 NEW-01 (Lasttest): Das Kategoriearchiv prüfte vor 4.3.5 „Haupt- ODER Zusatzkategorie“ per OR mit EXISTS für jeden
 // veröffentlichten Beitrag (EXPLAIN: p über idx_status_published, DEPENDENT SUBQUERY auf post_category_rel, filesort); bei 50.000
 // Beiträgen 1,2 s je Aufruf, unter Last p95 8,7 s. Jetzt erst die Beiträge der Kategorie über idx_category und idx_category_id.
 T::run('Kategoriearchiv: EXPLAIN liest nur die Beiträge der Kategorie (Audit 4.2 NEW-01)', static function () use ($dbName, $base, $stats, $scale): void {
@@ -405,7 +405,7 @@ T::run('Kategoriearchiv: EXPLAIN liest nur die Beiträge der Kategorie (Audit 4.
     }
 });
 
-// Audit 4.2 AP-12.2 (Rest): Der CSV-Export blätterte vor 4.3.4 mit LIMIT 500 OFFSET n durch alle Eingänge. Jeder Stapel las alle
+// Audit 4.2 AP-12.2 (Rest): Der CSV-Export blätterte vor 4.3.5 mit LIMIT 500 OFFSET n durch alle Eingänge. Jeder Stapel las alle
 // vorherigen Zeilen erneut (quadratisch; 150.000 Eingänge auf MySQL 8.0: über 200 s ohne Ausgabe), und Eingänge, die während des
 // Exports hinzukamen oder gelöscht wurden, verschoben die Stapel (doppelte oder fehlende Zeilen). Jetzt über (created_at, id).
 T::run('CSV-Export Formulareingänge: Keyset statt OFFSET (Audit 4.2 AP-12.2)', static function () use ($dbName, $base, $stats, &$jars): void {
@@ -438,7 +438,7 @@ T::run('CSV-Export Formulareingänge: Keyset statt OFFSET (Audit 4.2 AP-12.2)', 
     T::info(sprintf('CSV-Export: %d Eingänge, %d Abfragen, %.2f s, %d KB', count($ids), budgetQuestions($page), $seconds, (int) (strlen($page['body']) / 1024)));
 });
 
-// Audit 4.2 AP-12 (Lasttest außerhalb der Community): parallele Aufrufe gegen die skalierte Installation, p95 je Seite. Vor 4.3.4
+// Audit 4.2 AP-12 (Lasttest außerhalb der Community): parallele Aufrufe gegen die skalierte Installation, p95 je Seite. Vor 4.3.5
 // lag das Kategoriearchiv bei Faktor 10 unter 8 parallelen Aufrufen bei p95 8,7 s (NEW-01).
 T::run('Lasttest: parallele Aufrufe, p95 je Seite (CMS_TEST_LOAD=1, Audit 4.2 AP-12)', static function () use ($loadTest, $siteDir, $scale, &$jars): void {
     if (!$loadTest) {

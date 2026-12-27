@@ -179,7 +179,8 @@ try {
     $sources = [];
     // 42X-08: Ausgangspakete. Liegt ein Paket nicht mehr unter RELEASE/ (seit 4.2.0 nur der aktuelle Stand), kommt es aus dem Commit
     // vor seiner Löschung, geprüft gegen die SHA256SUMS desselben Commits. Audit 4.2 AP-10 (Schritt 4.1.8 → 4.2.0): Ein flacher
-    // Checkout (CI) hat die Historie nicht; dann aus dem festen Commit in $releaseHistory (die CI holt ihn einzeln, ohne Historie),
+    // Checkout (CI) hat die Historie nicht; dann aus dem festen Commit in $releaseHistory (einzeln holen: git fetch --no-tags
+    // --depth=1 --filter=blob:none origin <commit>),
     // geprüft gegen die hier hinterlegte Prüfsumme des ausgelieferten Pakets. Fehlt auch er: 4.0.0 aus dem Git-Tag, 4.1.8 entfällt
     // mit Hinweis (in der CI: Fehler, siehe „Ausgangsstände“).
     $releaseHistory = [
@@ -247,7 +248,7 @@ try {
         }
     }
     T::run('Ausgangsstände für die Upgrade-Prüfung', static function () use ($sources): void {
-        // Audit 4.2 AP-10: In der CI (GitHub Actions setzt CI=true) holt der Workflow Tags und den Paket-Commit; fehlt dort ein
+        // Audit 4.2 AP-10: In der CI (GitHub Actions setzt CI=true) muss der Workflow Tags und den Paket-Commit holen; fehlt dort ein
         // Ausgangsstand, ist das ein Fehler statt eines stillen Hinweises (sonst liefe z. B. der Schritt 4.1.8 → 4.2.0 nie).
         $ci = getenv('CI') === 'true';
         foreach (['4.0.0 (v25)', '4.1.8 (v26)', '4.2.0 (v27)'] as $label) {
