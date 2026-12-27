@@ -15,6 +15,9 @@
  * - Ereignisse: `cms_payment_succeeded` (orderId, provider, event), `cms_payment_failed` (orderId|0, provider, event),
  *   `cms_subscription_renewed` (subscriptionRowId, userId, renewalOrderId, periodEnd, testMode), `cms_subscription_ended`.
  *   `cms_payment_succeeded` trägt im Ereignis `test_mode` (Testmodus der Zahlungseinstellungen beim Verarbeiten).
+ * - Audit 4.2.0 (AP-20.5, INFO-6), seit 4.3.4: Webhooks, für die beim Anbieter nachgefragt wird (Mollie), belegen einen
+ *   von {@see webhookSlots()} Plätzen (Konstante `CMS_PAYMENT_WEBHOOK_SLOTS`, Standard 4, 0 = ohne Begrenzung). Ist kein
+ *   Platz frei oder der Anbieter nicht erreichbar, lautet die Antwort 503 („Später erneut.“); der Anbieter wiederholt.
  *
  * @package CMSv2\Core\Services\Payments
  */
@@ -38,6 +41,13 @@ final class PaymentService
     public const RETURN_PATH = '/payments/return/';
     /** Zahlart im Checkout → Anbieter (PayPal läuft über Mollie). */
     public const METHOD_PROVIDER = ['stripe' => 'stripe', 'mollie' => 'mollie', 'paypal' => 'mollie'];
+    /** Audit 4.2.0 (AP-20.5): gleichzeitig verarbeitete Webhooks mit Abruf beim Anbieter (Konstante, 0 = ohne Grenze). */
+    public const WEBHOOK_SLOTS_CONSTANT = 'CMS_PAYMENT_WEBHOOK_SLOTS';
+    public const WEBHOOK_SLOTS_DEFAULT = 4;
+    public const WEBHOOK_SLOTS_MAX = 32;
+    /** Sperrnamen der Plätze: `payment-webhook-1` … `payment-webhook-<N>` ({@see \CMS\Ops\JobLock}). */
+    public const WEBHOOK_SLOT_PREFIX = 'payment-webhook-';
+    public const WEBHOOK_RETRY_AFTER_SECONDS = 60;
     private const TRANSITIONS = [
         'pending' => ['paid', 'failed', 'cancelled'],
         'failed' => ['paid', 'cancelled'],
@@ -304,11 +314,79 @@ final class PaymentService
         if ($gateway === null) {
             return ['status' => 404, 'message' => 'Unbekannter Anbieter.'];
         }
+        // Audit 4.2.0 (AP-20.5): Ein Webhook mit Abruf beim Anbieter hält bei langsamer API einen PHP-Worker. Höchstens
+        // webhookSlots() gleichzeitig, sonst sofort 503 ohne Abruf (der Anbieter wiederholt).
+        $slot = $gateway instanceof AbstractGateway && $gateway->webhookFetchesFromProvider() ? $this->acquireWebhookSlot($provider) : true;
+        if ($slot === false) {
+            return ['status' => 503, 'message' => 'Später erneut.'];
+        }
+        try {
+            return $this->processWebhook($gateway, $provider, $headers, $rawBody);
+        } finally {
+            if ($slot instanceof \CMS\Ops\JobLock) {
+                $slot->release();
+            }
+        }
+    }
+
+    /**
+     * Audit 4.2.0 (AP-20.5): Zahl der Plätze für Webhooks mit Abruf beim Anbieter aus `CMS_PAYMENT_WEBHOOK_SLOTS`
+     * (ganze Zahl 0 … 32; 0 = ohne Begrenzung; ungültige Werte = Standard 4).
+     */
+    public static function webhookSlots(): int
+    {
+        return defined(self::WEBHOOK_SLOTS_CONSTANT) ? self::parseWebhookSlots(constant(self::WEBHOOK_SLOTS_CONSTANT)) : self::WEBHOOK_SLOTS_DEFAULT;
+    }
+
+    /** Wert von `CMS_PAYMENT_WEBHOOK_SLOTS` → Zahl der Plätze (0 … 32, 0 = ohne Begrenzung, ungültig = 4). */
+    public static function parseWebhookSlots(mixed $value): int
+    {
+        if (is_string($value) && preg_match('/^\d{1,3}$/', trim($value)) === 1) {
+            $value = (int) trim($value);
+        }
+
+        return is_int($value) && $value >= 0 ? min(self::WEBHOOK_SLOTS_MAX, $value) : self::WEBHOOK_SLOTS_DEFAULT;
+    }
+
+    /**
+     * Einen freien Platz belegen. true = ohne Begrenzung (abgeschaltet oder Sperrverzeichnis nicht nutzbar, dann wie
+     * bis 4.3.3), false = alle Plätze belegt.
+     */
+    private function acquireWebhookSlot(string $provider): \CMS\Ops\JobLock|bool
+    {
+        $slots = self::webhookSlots();
+        if ($slots === 0) {
+            return true;
+        }
+        try {
+            for ($i = 1; $i <= $slots; $i++) {
+                $lock = \CMS\Ops\JobLock::acquire(self::WEBHOOK_SLOT_PREFIX . $i, 60, 'payment-webhook:' . $provider);
+                if ($lock !== null) {
+                    return $lock;
+                }
+            }
+        } catch (\Throwable $e) {
+            Logger::instance()->withChannel('payments')->warning('Webhook-Plätze nicht nutzbar; Webhook wird ohne Begrenzung verarbeitet.', ['provider' => $provider, 'exception' => $e::class]);
+
+            return true;
+        }
+        Logger::instance()->withChannel('payments')->notice('Alle Webhook-Plätze belegt; Antwort 503, der Anbieter wiederholt.', ['provider' => $provider, 'slots' => $slots]);
+
+        return false;
+    }
+
+    /**
+     * @param array<string, string> $headers
+     * @return array{status: int, message: string}
+     */
+    private function processWebhook(PaymentGatewayInterface $gateway, string $provider, array $headers, string $rawBody): array
+    {
         $parsed = $gateway->parseWebhook($headers, $rawBody);
         if (!$parsed['valid']) {
             Logger::instance()->withChannel('payments')->warning('Webhook abgelehnt.', ['provider' => $provider, 'error' => (string) ($parsed['error'] ?? '')]);
 
-            return ['status' => 400, 'message' => 'Ungültig.'];
+            // AP-20 INFO-6: Anbieter nicht erreichbar oder gestört → 503, damit er wiederholt; sonst 400.
+            return !empty($parsed['retry']) ? ['status' => 503, 'message' => 'Später erneut.'] : ['status' => 400, 'message' => 'Ungültig.'];
         }
         $retry = false;
         foreach ($parsed['events'] ?? [] as $event) {
@@ -395,7 +473,8 @@ final class PaymentService
         }
         $this->db->update('payment_events', [
             'status' => $outcome['status'],
-            'error' => isset($outcome['error']) ? mb_substr($outcome['error'], 0, 500) : null,
+            // Audit 4.2.0 (AP-20.5, INFO-3): Fehlertexte der Anbieter (Stripe, Mollie) maskiert und ohne Steuerzeichen.
+            'error' => isset($outcome['error']) ? \CMS\Ops\Redactor::foreignText((string) $outcome['error'], 500) : null,
             'order_id' => (int) ($outcome['order_id'] ?? $event['order_id'] ?? 0) ?: null,
             'processed_at' => $this->now(),
         ], ['id' => (int) $rowId]);
