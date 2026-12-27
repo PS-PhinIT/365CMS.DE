@@ -399,10 +399,11 @@ class Logger implements LoggerInterface
             },
             $value
         ) ?? $value;
-        // UPD-05: zusammengesetzte Bezeichner mit Leerzeichen als Trenner (`api_key Hunter2`, `client_secret abc`), nur wenn
-        // der Name wie ein Kontextschlüssel als Zugangsdatum gilt (cache_key, setting_key … bleiben).
+        // UPD-05: zusammengesetzte snake_case-Bezeichner mit Leerzeichen als Trenner (`api_key Hunter2`, `client_secret abc`),
+        // nur wenn der Name wie ein Kontextschlüssel als Zugangsdatum gilt (cache_key, setting_key … bleiben). Namen mit
+        // Bindestrich sind meist Fließtext („Microsoft-Graph-Token Fehler“) und bleiben unverändert.
         $value = preg_replace_callback(
-            '/\b([A-Za-z0-9]+(?:[_-][A-Za-z0-9]+)*[_-](?:password|passwd|passphrase|secret|token|credential|key|pass|pwd))[ \t]+(?![=:\s])([^\s&;,"\'}]+)/i',
+            '/\b([A-Za-z0-9]+(?:_[A-Za-z0-9]+)*_(?:password|passwd|passphrase|secret|token|credential|key|pass|pwd))[ \t]+(?![=:\s])([^\s&;,"\'}]+)/i',
             static fn (array $m): string => self::isSensitiveKey($m[1]) && $m[2] !== $mask && $m[2] !== '***' && $m[2] !== '[entfernt]'
                 ? $m[1] . ' ' . $mask
                 : $m[0],
