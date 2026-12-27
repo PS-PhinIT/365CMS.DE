@@ -370,47 +370,7 @@ class SEOService
 
             return $requestTitle !== '' ? $requestTitle : (string) $title;
         }, 1000);
-        Hooks::addFilter('phinit_head_meta_data', function (mixed $metaData): array {
-            $metaData = is_array($metaData) ? $metaData : [];
-            $requestMeta = $this->metaService->getRequestMeta();
-            if ($requestMeta === []) {
-                return $metaData;
-            }
-
-            $title = trim((string) ($requestMeta['title'] ?? ''));
-            $description = trim((string) ($requestMeta['description'] ?? ''));
-            $canonicalUrl = trim((string) ($requestMeta['canonical_url'] ?? ''));
-            $imageUrl = trim((string) ($requestMeta['og_image'] ?? $requestMeta['twitter_image'] ?? ''));
-
-            if ($title !== '') {
-                $metaData['og_title'] = (string) ($requestMeta['og_title'] ?? $title);
-                $metaData['twitter_title'] = (string) ($requestMeta['twitter_title'] ?? $title);
-            }
-            if ($description !== '') {
-                $metaData['description'] = $description;
-                $metaData['og_description'] = (string) ($requestMeta['og_description'] ?? $description);
-                $metaData['twitter_description'] = (string) ($requestMeta['twitter_description'] ?? $description);
-            }
-            if ($canonicalUrl !== '') {
-                $metaData['canonical_url'] = $canonicalUrl;
-                $metaData['og_url'] = $canonicalUrl;
-                $metaData['canonical_self'] = true;
-            }
-            if ($imageUrl !== '') {
-                $metaData['og_image'] = $imageUrl;
-                $metaData['twitter_image'] = (string) ($requestMeta['twitter_image'] ?? $imageUrl);
-                $metaData['twitter_card'] = (string) ($requestMeta['twitter_card'] ?? 'summary_large_image');
-            }
-            if (!empty($requestMeta['og_type'])) {
-                $metaData['og_type'] = (string) $requestMeta['og_type'];
-            }
-            if (array_key_exists('robots_index', $requestMeta) || array_key_exists('robots_follow', $requestMeta)) {
-                $metaData['robots'] = (!array_key_exists('robots_index', $requestMeta) || !empty($requestMeta['robots_index']) ? 'index' : 'noindex')
-                    . ','
-                    . (!array_key_exists('robots_follow', $requestMeta) || !empty($requestMeta['robots_follow']) ? 'follow' : 'nofollow');
-            }
-
-            return $metaData;
-        }, 1000);
+        // Audit 4.3.6 (REFS-24): Der Filter `phinit_head_meta_data` (PHINIT-Theme, weder im Repository noch im Marktplatz)
+        // entfällt; weder der Core noch ein ausgeliefertes Theme löste ihn aus.
     }
 }

@@ -39,13 +39,6 @@ $formatRelatedPostDate = static function (?string $dateValue, string $locale = '
         return '';
     }
 
-    if (function_exists('phinit_format_date')) {
-        try {
-            return (string) phinit_format_date($rawValue, 'numeric', $locale);
-        } catch (\Throwable) {
-        }
-    }
-
     $timestamp = strtotime($rawValue);
     if ($timestamp === false) {
         return '';
@@ -61,13 +54,6 @@ $estimateRelatedReadTime = static function (array $post): int {
 
     if ($contentSource === '') {
         return 0;
-    }
-
-    if (function_exists('phinit_reading_time')) {
-        try {
-            return max(1, (int) phinit_reading_time($contentSource));
-        } catch (\Throwable) {
-        }
     }
 
     $wordCount = str_word_count(strip_tags($contentSource));
