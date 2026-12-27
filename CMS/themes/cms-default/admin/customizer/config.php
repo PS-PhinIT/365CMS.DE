@@ -5,6 +5,8 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+// 1.2.0 (THEME-17): `min`/`max` begrenzen Zahlenfelder, `format` prüft Textfelder beim Speichern (url: http(s), mailto:, tel:
+// oder Pfad der Website; css_length: z. B. 0.05em; line_height: 1 bis 3). Ungültige Eingaben werden nicht gespeichert.
 return [
     'header' => [
         'title' => '🖼️ Header & Logo',
@@ -25,13 +27,15 @@ return [
                 'label' => 'Logo Höhe (px)',
                 'description' => 'Maximale Höhe des Logo-Bildes im Header.',
                 'type' => 'number',
+                'min' => 20,
+                'max' => 200,
                 'default' => 40,
             ],
             'logo_text' => [
                 'label' => 'Logo Text',
-                'description' => 'Wird angezeigt, wenn Typ = Nur Text.',
+                'description' => 'Wird angezeigt, wenn Typ = Nur Text. Leer = Seitenname aus den Einstellungen.',
                 'type' => 'text',
-                'default' => '365CMS',
+                'default' => '',
             ],
             'logo_tagline' => [
                 'label' => 'Tagline / Untertitel',
@@ -85,6 +89,8 @@ return [
                 'label' => 'Navigation Schriftgröße (px)',
                 'description' => 'Schriftgröße der Hauptmenü-Links.',
                 'type' => 'number',
+                'min' => 11,
+                'max' => 24,
                 'default' => 14,
             ],
             'nav_uppercase' => [
@@ -97,6 +103,7 @@ return [
                 'label' => 'Navigation Buchstabenabstand',
                 'description' => 'CSS letter-spacing, z. B. 0.05em oder 0.',
                 'type' => 'text',
+                'format' => 'css_length',
                 'default' => '0',
             ],
         ],
@@ -107,6 +114,8 @@ return [
             'max_width' => [
                 'label' => 'Maximale Seiten-Breite (px)',
                 'type' => 'number',
+                'min' => 600,
+                'max' => 2400,
                 'default' => 1140,
             ],
             'sticky_header' => [
@@ -128,18 +137,24 @@ return [
                 'label' => 'Text-Spalten-Breite (px)',
                 'description' => 'Maximale Breite des Haupt-Textbereichs (z. B. Blogartikel-Text).',
                 'type' => 'number',
+                'min' => 300,
+                'max' => 1600,
                 'default' => 680,
             ],
             'border_radius' => [
                 'label' => 'Eck-Radius (px)',
                 'description' => 'Abrundung von Karten, Buttons und Eingabefeldern.',
                 'type' => 'number',
+                'min' => 0,
+                'max' => 48,
                 'default' => 3,
             ],
             'card_gap' => [
                 'label' => 'Karten-Abstand (px)',
                 'description' => 'Abstand zwischen Grid-Karten und Artikel-Elementen.',
                 'type' => 'number',
+                'min' => 4,
+                'max' => 96,
                 'default' => 24,
             ],
             'show_back_to_top' => [
@@ -249,12 +264,15 @@ return [
                 'label' => 'Basis Schriftgröße (px)',
                 'description' => 'Standard-Schriftgröße für Fließtext.',
                 'type' => 'number',
+                'min' => 10,
+                'max' => 32,
                 'default' => 15,
             ],
             'line_height' => [
                 'label' => 'Zeilenhöhe',
                 'description' => 'z. B. 1.6 für entspanntes Lesen (Dezimalwert).',
                 'type' => 'text',
+                'format' => 'line_height',
                 'default' => '1.6',
             ],
             'heading_weight' => [
@@ -299,21 +317,28 @@ return [
                 'label' => 'Buchstabenabstand Überschriften',
                 'description' => 'CSS letter-spacing, z. B. -0.02em, 0.05em oder 0.',
                 'type' => 'text',
+                'format' => 'css_length',
                 'default' => '0',
             ],
             'h1_size' => [
                 'label' => 'H1 Schriftgröße (px)',
                 'type' => 'number',
+                'min' => 18,
+                'max' => 96,
                 'default' => 38,
             ],
             'h2_size' => [
                 'label' => 'H2 Schriftgröße (px)',
                 'type' => 'number',
+                'min' => 14,
+                'max' => 72,
                 'default' => 28,
             ],
             'h3_size' => [
                 'label' => 'H3 Schriftgröße (px)',
                 'type' => 'number',
+                'min' => 12,
+                'max' => 60,
                 'default' => 22,
             ],
         ],
@@ -377,21 +402,25 @@ return [
             'social_twitter' => [
                 'label' => 'Twitter / X URL',
                 'type' => 'text',
+                'format' => 'url',
                 'default' => '',
             ],
             'social_instagram' => [
                 'label' => 'Instagram URL',
                 'type' => 'text',
+                'format' => 'url',
                 'default' => '',
             ],
             'social_linkedin' => [
                 'label' => 'LinkedIn URL',
                 'type' => 'text',
+                'format' => 'url',
                 'default' => '',
             ],
             'social_youtube' => [
                 'label' => 'YouTube URL',
                 'type' => 'text',
+                'format' => 'url',
                 'default' => '',
             ],
         ],
@@ -492,6 +521,7 @@ return [
             'homepage_cta_url' => [
                 'label' => 'CTA Button URL',
                 'type' => 'text',
+                'format' => 'url',
                 'default' => '',
                 'description' => 'Ziel-URL des CTA-Buttons (z. B. /blog oder https://...).',
             ],

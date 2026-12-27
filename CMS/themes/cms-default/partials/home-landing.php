@@ -84,14 +84,16 @@ $renderLandingHtml = static function (string $html): string {
     return (string)strip_tags($html, $allowedTags);
 };
 
-$heroGradStart  = $safe($lpColors['hero_gradient_start'] ?? '#1a2744');
-$heroGradEnd    = $safe($lpColors['hero_gradient_end']   ?? '#0c1526');
-$heroBorderCol  = $safe($lpColors['hero_border']          ?? '#3b82f6');
-$heroTextColor  = $safe($lpColors['hero_text']            ?? '#ffffff');
-$featuresBgCol  = $safe($lpColors['features_bg']          ?? '#f8fafc');
-$featCardBg     = $safe($lpColors['feature_card_bg']      ?? '#ffffff');
-$featCardHover  = $safe($lpColors['feature_card_hover']   ?? '#3b82f6');
-$btnPrimary     = $safe($lpColors['primary_button']       ?? '#3b82f6');
+// THEME-17: Farben gehen in <style> und style=""; htmlspecialchars() verhindert dort kein `;}`. Nur Hex-Farben bzw.
+// CSS-Längen, sonst die Vorgabe.
+$heroGradStart  = meridian_css_color((string) ($lpColors['hero_gradient_start'] ?? ''), '#1a2744');
+$heroGradEnd    = meridian_css_color((string) ($lpColors['hero_gradient_end'] ?? ''), '#0c1526');
+$heroBorderCol  = meridian_css_color((string) ($lpColors['hero_border'] ?? ''), '#3b82f6');
+$heroTextColor  = meridian_css_color((string) ($lpColors['hero_text'] ?? ''), '#ffffff');
+$featuresBgCol  = meridian_css_color((string) ($lpColors['features_bg'] ?? ''), '#f8fafc');
+$featCardBg     = meridian_css_color((string) ($lpColors['feature_card_bg'] ?? ''), '#ffffff');
+$featCardHover  = meridian_css_color((string) ($lpColors['feature_card_hover'] ?? ''), '#3b82f6');
+$btnPrimary     = meridian_css_color((string) ($lpColors['primary_button'] ?? ''), '#3b82f6');
 $lpLogoUrl      = $resolveLandingAssetUrl((string)$lpLogo);
 $lpBgImageUrl   = $resolveLandingAssetUrl((string)($lpHeader['bg_image'] ?? ''));
 $lpLogoUrlEscaped = function_exists('esc_url') ? esc_url($lpLogoUrl) : $safe($lpLogoUrl);
@@ -103,13 +105,13 @@ $lpHasBgImage = $lpBgImageUrlEscaped !== '';
 $dCardBr     = max(0, min(48, (int)($lpDesign['card_border_radius']   ?? 12)));
 $dBtnBr      = max(0, min(50, (int)($lpDesign['button_border_radius'] ?? 8)));
 $dIconLayout = $lpDesign['card_icon_layout']  ?? 'top';   // 'top' | 'left'
-$dBorderCol  = $safe($lpDesign['card_border_color']  ?? '#e2e8f0');
-$dBorderW    = $safe($lpDesign['card_border_width']  ?? '1px');
+$dBorderCol  = meridian_css_color((string) ($lpDesign['card_border_color'] ?? ''), '#e2e8f0');
+$dBorderW    = meridian_css_length((string) ($lpDesign['card_border_width'] ?? '1px'), '1px');
 $dShadow     = $lpDesign['card_shadow']       ?? 'sm';   // none|sm|md|lg
 $dColumns    = $lpDesign['feature_columns']   ?? 'auto'; // auto|2|3|4
-$dContentBg  = $safe($lpDesign['content_section_bg'] ?? '#ffffff');
-$dFooterBg   = $safe($lpDesign['footer_bg'] ?? '#0f172a');
-$dFooterText = $safe($lpDesign['footer_text_color'] ?? '#cbd5e1');
+$dContentBg  = meridian_css_color((string) ($lpDesign['content_section_bg'] ?? ''), '#ffffff');
+$dFooterBg   = meridian_css_color((string) ($lpDesign['footer_bg'] ?? ''), '#0f172a');
+$dFooterText = meridian_css_color((string) ($lpDesign['footer_text_color'] ?? ''), '#cbd5e1');
 
 $shadowMap = [
     'none' => 'none',
@@ -469,7 +471,7 @@ main.site-main       { padding: 0 !important; margin: 0 !important; }
                 </div>
                 <div class="card-body">
                     <h3><a href="<?php echo htmlspecialchars(meridian_post_url($post), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($post->title); ?></a></h3>
-                    <p><?php echo meridian_excerpt((string)($post->excerpt ?: $post->content), 100); ?></p>
+                    <p><?php echo htmlspecialchars(meridian_excerpt((string)($post->excerpt ?: $post->content), 100), ENT_QUOTES, 'UTF-8'); ?></p>
                     <div class="card-footer">
                         <time><?php echo meridian_format_date($post->published_at ?? $post->created_at, true); ?></time>
                         <?php echo meridian_post_sponsored_badge($post), meridian_post_update_badge($post); ?>

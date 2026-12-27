@@ -31,7 +31,7 @@ $publishedWhere = function_exists('cms_post_publication_where') ? cms_post_publi
 $heroPost = null;
 try {
     $stmt = $pdo->prepare(
-        "SELECT p.*, COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), u.username) AS author_name, c.name AS category_name, c.slug AS category_slug
+        "SELECT p.*, COALESCE(NULLIF(TRIM(p.author_display_name), ''), NULLIF(TRIM(u.display_name), '')) AS author_name, c.name AS category_name, c.slug AS category_slug
          FROM {$prefix}posts p
          LEFT JOIN {$prefix}users u ON p.author_id = u.id
          LEFT JOIN {$prefix}post_categories c ON p.category_id = c.id
@@ -50,7 +50,7 @@ $articleList = [];
 try {
     $excludeId = $heroPost ? (int)$heroPost->id : 0;
     $stmt = $pdo->prepare(
-        "SELECT p.*, COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), u.username) AS author_name, c.name AS category_name, c.slug AS category_slug
+        "SELECT p.*, COALESCE(NULLIF(TRIM(p.author_display_name), ''), NULLIF(TRIM(u.display_name), '')) AS author_name, c.name AS category_name, c.slug AS category_slug
          FROM {$prefix}posts p
          LEFT JOIN {$prefix}users u ON p.author_id = u.id
          LEFT JOIN {$prefix}post_categories c ON p.category_id = c.id
@@ -73,7 +73,7 @@ try {
     ) ?: [0]; // Leerer Blog: ID 0 als Platzhalter, sonst stimmt die Parameterzahl nicht
     $placeholders = implode(',', array_fill(0, count($excludeIds), '?'));
     $stmt = $pdo->prepare(
-        "SELECT p.*, COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), u.username) AS author_name, c.name AS category_name, c.slug AS category_slug
+        "SELECT p.*, COALESCE(NULLIF(TRIM(p.author_display_name), ''), NULLIF(TRIM(u.display_name), '')) AS author_name, c.name AS category_name, c.slug AS category_slug
          FROM {$prefix}posts p
          LEFT JOIN {$prefix}users u ON p.author_id = u.id
          LEFT JOIN {$prefix}post_categories c ON p.category_id = c.id
@@ -97,7 +97,7 @@ try {
     ) ?: [0]; // Leerer Blog: sonst entstünde „NOT IN ()“
     $placeholders = implode(',', array_fill(0, count($allExclude), '?'));
     $stmt = $pdo->prepare(
-        "SELECT p.*, COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), u.username) AS author_name, c.name AS category_name, c.slug AS category_slug
+        "SELECT p.*, COALESCE(NULLIF(TRIM(p.author_display_name), ''), NULLIF(TRIM(u.display_name), '')) AS author_name, c.name AS category_name, c.slug AS category_slug
          FROM {$prefix}posts p
          LEFT JOIN {$prefix}users u ON p.author_id = u.id
          LEFT JOIN {$prefix}post_categories c ON p.category_id = c.id
@@ -126,7 +126,7 @@ $showHero         = (bool) meridian_setting('blog',     'show_hero_post',      t
                   && (bool) meridian_setting('homepage', 'homepage_show_hero',  true);
 $heroTitleOverride = (string) meridian_setting('homepage', 'homepage_hero_title',  '');
 $ctaText          = (string) meridian_setting('homepage', 'homepage_cta_text',    '');
-$ctaUrl           = (string) meridian_setting('homepage', 'homepage_cta_url',     '');
+$ctaUrl           = meridian_safe_link_url(meridian_setting('homepage', 'homepage_cta_url', '')); // THEME-17
 $numRecent        = count($recentSidebar);
 ?>
 <?php if ($homepageMode === 'landing'): ?>
@@ -141,32 +141,15 @@ $numRecent        = count($recentSidebar);
 <!-- ── Hero Post ──────────────────────────────────────────────────────────── -->
 <?php if ($showHero && $heroPost): ?>
 <?php
-    $heroImageReference = (string) ($heroPost->featured_image ?? '');
-    $heroImage = function_exists('meridian_get_picture_sources')
-        ? meridian_get_picture_sources($heroImageReference, null, 1600, 900)
-        : ['url' => '', 'avif_url' => '', 'webp_url' => '', 'width' => 1600, 'height' => 900];
-    $heroImageDimensions = function_exists('meridian_image_dimension_attributes')
-        ? meridian_image_dimension_attributes($heroImageReference, 1600, 900)
-        : 'width="1600" height="900"';
+    // THEME-15: Breiten-srcset, Alternativtext aus der Mediathek (sonst alt=""), fetchpriority="high" für das LCP-Bild.
+    $heroImageHtml = meridian_hero_picture((string) ($heroPost->featured_image ?? ''), '(max-width: 900px) 100vw, 420px', 1600, 900);
 ?>
 <div class="hero-post<?php echo meridian_post_sponsored_class($heroPost); ?>">
     <div class="hero-image">
-        <?php if ($heroImage['url'] !== ''): ?>
-        <picture>
-            <?php if (($heroImage['avif_url'] ?? '') !== ''): ?>
-            <source srcset="<?php echo htmlspecialchars($heroImage['avif_url'], ENT_QUOTES, 'UTF-8'); ?>" type="image/avif">
-            <?php endif; ?>
-            <?php if ($heroImage['webp_url'] !== ''): ?>
-            <source srcset="<?php echo htmlspecialchars($heroImage['webp_url'], ENT_QUOTES, 'UTF-8'); ?>" type="image/webp">
-            <?php endif; ?>
-            <img src="<?php echo htmlspecialchars($heroImage['url'], ENT_QUOTES, 'UTF-8'); ?>"
-                 alt="<?php echo htmlspecialchars($heroPost->title); ?>"
-                 <?php echo function_exists('meridian_image_loading_attributes') ? meridian_image_loading_attributes(true) : 'loading="eager" decoding="async"'; ?>
-                 <?php echo $heroImageDimensions; ?>>
-        </picture>
-        <?php endif; ?>
-        <?php if ($heroPost->category_slug): ?>
-        <div class="hero-cat-badge"><?php echo htmlspecialchars(strtoupper($heroPost->category_slug ?? '')); ?></div>
+        <?php echo $heroImageHtml; ?>
+        <?php if (trim((string) ($heroPost->category_name ?? '')) !== ''): ?>
+        <?php // THEME-28: Name der Kategorie (Großschreibung per CSS), nicht der Slug. ?>
+        <div class="hero-cat-badge"><?php echo htmlspecialchars((string) $heroPost->category_name, ENT_QUOTES, 'UTF-8'); ?></div>
         <?php endif; ?>
     </div>
     <div class="hero-body">
@@ -182,14 +165,17 @@ $numRecent        = count($recentSidebar);
         <p class="excerpt"><?php echo htmlspecialchars(meridian_excerpt($heroPost->excerpt, 200)); ?></p>
         <?php endif; ?>
         <div class="post-meta">
-            <?php if ($heroPost->author_name && meridian_show_author()): ?>
+            <?php // THEME-16: nie der Login-Name; ohne Anzeigenamen „Redaktion“ (theme.post.default_author).
+            $heroAuthor = trim((string) ($heroPost->author_name ?? '')) ?: meridian_t('theme.post.default_author'); ?>
+            <?php if (meridian_show_author()): ?>
             <div class="meta-author">
-                <div class="avatar-xs"><?php echo htmlspecialchars(meridian_author_initials($heroPost->author_name)); ?></div>
-                <?php echo htmlspecialchars($heroPost->author_name); ?>
+                <div class="avatar-xs"><?php echo htmlspecialchars(meridian_author_initials($heroAuthor)); ?></div>
+                <?php echo htmlspecialchars($heroAuthor); ?>
             </div>
             <span class="meta-sep">·</span>
             <?php endif; ?>
-            <time class="meta-date"><?php echo meridian_format_date($heroPost->published_at ?? $heroPost->created_at); ?></time>
+            <?php $heroDateRaw = (string) ($heroPost->published_at ?? $heroPost->created_at ?? ''); ?>
+            <time class="meta-date"<?php echo meridian_time_datetime_attribute($heroDateRaw); ?>><?php echo meridian_format_date($heroDateRaw); ?></time>
             <?php echo meridian_post_sponsored_badge($heroPost), meridian_post_update_badge($heroPost); ?>
         </div>
     </div>
@@ -237,17 +223,18 @@ $numRecent        = count($recentSidebar);
             <?php if ($post->category_name): ?>
             <div class="art-cat"><?php echo htmlspecialchars($post->category_name); ?></div>
             <?php endif; ?>
-            <div class="art-title">
+            <h3 class="art-title">
                 <a href="<?php echo htmlspecialchars(meridian_post_url($post), ENT_QUOTES, 'UTF-8'); ?>">
                     <?php echo htmlspecialchars($post->title); ?>
                 </a>
-            </div>
+            </h3>
             <?php $artExcerpt = $post->excerpt ?: meridian_excerpt((string) ($post->content ?? ''), 120); ?>
             <?php if ($artExcerpt): ?>
             <div class="art-excerpt"><?php echo htmlspecialchars($artExcerpt); ?></div>
             <?php endif; ?>
             <div class="art-meta">
-                <time><?php echo meridian_format_date($post->published_at ?? $post->created_at); ?></time>
+                <?php $artDateRaw = (string) ($post->published_at ?? $post->created_at ?? ''); ?>
+                <time<?php echo meridian_time_datetime_attribute($artDateRaw); ?>><?php echo meridian_format_date($artDateRaw); ?></time>
                 <?php echo meridian_post_sponsored_badge($post), meridian_post_update_badge($post); ?>
             </div>
         </div>
@@ -299,7 +286,7 @@ $numRecent        = count($recentSidebar);
             </h3>
             <p><?php echo htmlspecialchars(meridian_excerpt((string) ($post->excerpt ?: $post->content), 100)); ?></p>
             <div class="card-footer">
-                <time><?php echo meridian_format_date($post->published_at ?? $post->created_at, true); ?></time>
+                <time<?php echo meridian_time_datetime_attribute((string) ($post->published_at ?? $post->created_at ?? '')); ?>><?php echo meridian_format_date($post->published_at ?? $post->created_at, true); ?></time>
                 <?php echo meridian_post_sponsored_badge($post), meridian_post_update_badge($post); ?>
                 <a href="<?php echo htmlspecialchars(meridian_post_url($post), ENT_QUOTES, 'UTF-8'); ?>" class="read-link"><?php echo esc_html(meridian_t('theme.list.read')); ?></a>
             </div>
@@ -342,18 +329,10 @@ $numRecent        = count($recentSidebar);
 
 <!-- ── Sidebar ────────────────────────────────────────────────────────────── -->
 <?php if ($showSidebar): ?>
-<aside class="sidebar" aria-label="Sidebar">
+<aside class="sidebar" aria-label="<?php echo esc_attr(meridian_t('theme.aria.sidebar')); ?>">
 
-    <!-- Newsletter Widget -->
-    <div class="newsletter-widget">
-        <div class="widget-title">Newsletter</div>
-        <h3><?php echo esc_html(meridian_t('theme.newsletter.title')); ?></h3>
-        <p><?php echo esc_html(meridian_t('theme.newsletter.text')); ?></p>
-        <form action="<?php echo htmlspecialchars(meridian_auth_url('register'), ENT_QUOTES, 'UTF-8'); ?>" method="GET">
-            <input type="email" name="email" placeholder="<?php echo esc_html(meridian_t('theme.newsletter.email_placeholder')); ?>" required autocomplete="email" aria-label="<?php echo esc_html(meridian_t('theme.newsletter.email_label')); ?>">
-            <button type="submit"><?php echo esc_html(meridian_t('theme.newsletter.submit')); ?></button>
-        </form>
-    </div>
+    <!-- Newsletter Widget (THEME-20: Link zur Anmeldeseite des Newsletter-Moduls) -->
+    <?php require __DIR__ . '/partials/newsletter.php'; ?>
 
     <!-- Kategorien -->
     <?php if (!empty($sidebarCats)): ?>
@@ -388,7 +367,7 @@ $numRecent        = count($recentSidebar);
                 <?php echo meridian_post_sponsored_badge($rArr, 'compact'); ?><a href="<?php echo htmlspecialchars(meridian_post_url($rArr), ENT_QUOTES, 'UTF-8'); ?>">
                     <?php echo htmlspecialchars($rArr['title'] ?? ''); ?>
                 </a>
-                <time><?php echo meridian_format_date($rArr['published_at'] ?? $rArr['created_at'] ?? '', true); ?></time>
+                <time<?php echo meridian_time_datetime_attribute((string) ($rArr['published_at'] ?? $rArr['created_at'] ?? '')); ?>><?php echo meridian_format_date($rArr['published_at'] ?? $rArr['created_at'] ?? '', true); ?></time>
             </div>
         </div>
         <?php endforeach; ?>

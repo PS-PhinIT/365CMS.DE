@@ -60,7 +60,7 @@ $tagCloud      = meridian_get_tags(20); // [name, slug, count] – Links über d
 <!-- Tag-Archiv Header -->
 <div class="archive-header" style="background:var(--surface-tint);border-bottom:1px solid var(--rule);padding:2.5rem 0 2rem;">
     <div class="container" style="max-width:var(--max);margin:0 auto;padding:0 1.5rem;">
-        <nav class="breadcrumb" aria-label="Breadcrumb" style="font-size:.8rem;color:var(--ink-muted);margin-bottom:.75rem;">
+        <nav class="breadcrumb" aria-label="<?php echo esc_attr(meridian_t('theme.aria.breadcrumb')); ?>" style="font-size:.8rem;color:var(--ink-muted);margin-bottom:.75rem;">
             <a href="<?php echo SITE_URL; ?>/" style="color:var(--ink-muted);text-decoration:none;"><?php echo esc_html(meridian_t('theme.nav.home')); ?></a>
             <span style="margin:0 .4rem;">›</span>
             <a href="<?php echo SITE_URL; ?>/blog" style="color:var(--ink-muted);text-decoration:none;">Blog</a>

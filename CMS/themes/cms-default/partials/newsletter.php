@@ -2,7 +2,13 @@
 /**
  * Meridian CMS Default – Newsletter-Widget Partial
  *
- * Kann in Sidebar, Footer oder eigenständig eingebunden werden.
+ * Kann in Sidebar, Footer oder eigenständig eingebunden werden (Startseite, index.php und partials/sidebar.php nutzen es).
+ *
+ * THEME-20 (seit 1.2.0): Das Widget verlinkt die Anmeldeseite des Newsletter-Moduls (`/newsletter`, englisch
+ * `/en/newsletter`) mit Einwilligung, Doppel-Opt-in und CSRF-Schutz. Bis 1.1.1 schickte ein GET-Formular die Adresse an die
+ * Registrierung (`/cms-register?email=…`): Wer sich dort eintrug, bekam ein Benutzerkonto statt eines Abonnements, und die
+ * E-Mail-Adresse stand in Server-Logs und Verlauf. Ein eingebettetes Formular würde auf jeder Seite eine Sitzung für das
+ * CSRF-Token starten (kein Seiten-Cache für Gäste mehr).
  *
  * @package CMSv2\Themes\CmsDefault\Partials
  */
@@ -17,27 +23,12 @@ if (!defined('ABSPATH')) {
 $nlTitle  = meridian_setting_text('newsletter', 'widget_title',    'theme.newsletter.title');
 $nlDesc   = meridian_setting_text('newsletter', 'widget_desc',     'theme.newsletter.text_practice');
 $nlBtn    = meridian_setting_text('newsletter', 'widget_btn_text', 'theme.newsletter.submit');
-// Es gibt keine Route /newsletter/subscribe – wie in home.php zur Registrierung weiterleiten (E-Mail wird dort vorbelegt).
-$nlAction = meridian_auth_url('register');
 ?>
 <div class="newsletter-widget sidebar-widget">
-    <div class="widget-title">Newsletter</div>
-    <h3 style="font-family:var(--font-serif);font-size:1rem;margin:.25rem 0 .5rem;"><?php echo htmlspecialchars($nlTitle, ENT_QUOTES, 'UTF-8'); ?></h3>
-    <?php if ($nlDesc): ?>
-    <p style="font-size:.82rem;color:rgba(255,255,255,.75);margin:0 0 .9rem;line-height:1.5;"><?php echo htmlspecialchars($nlDesc, ENT_QUOTES, 'UTF-8'); ?></p>
+    <div class="widget-title"><?php echo esc_html(meridian_t('theme.newsletter.widget_label')); ?></div>
+    <h3><?php echo htmlspecialchars($nlTitle, ENT_QUOTES, 'UTF-8'); ?></h3>
+    <?php if ($nlDesc !== ''): ?>
+    <p><?php echo htmlspecialchars($nlDesc, ENT_QUOTES, 'UTF-8'); ?></p>
     <?php endif; ?>
-    <form action="<?php echo htmlspecialchars($nlAction, ENT_QUOTES, 'UTF-8'); ?>" method="GET" class="newsletter-form">
-        <div style="display:flex;gap:.4rem;flex-wrap:wrap;">
-            <input type="email" name="email"
-                   placeholder="<?php echo esc_html(meridian_t('theme.newsletter.email_placeholder')); ?>"
-                   required
-                   autocomplete="email"
-                   aria-label="<?php echo esc_html(meridian_t('theme.newsletter.email_label')); ?>"
-                   style="flex:1;min-width:140px;padding:.5rem .75rem;border:1.5px solid var(--rule);border-radius:var(--r);font-size:.85rem;background:var(--surface);color:var(--ink);">
-            <button type="submit"
-                    style="padding:.5rem 1rem;background:var(--accent-dark, #a06b18);color:#fff;border:none;border-radius:var(--r);font-size:.82rem;font-weight:600;cursor:pointer;white-space:nowrap;transition:background .2s;">
-                <?php echo htmlspecialchars($nlBtn, ENT_QUOTES, 'UTF-8'); ?>
-            </button>
-        </div>
-    </form>
+    <a class="newsletter-widget__button" href="<?php echo htmlspecialchars(meridian_newsletter_url(), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($nlBtn, ENT_QUOTES, 'UTF-8'); ?></a>
 </div>

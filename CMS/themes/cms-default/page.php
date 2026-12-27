@@ -22,23 +22,14 @@ $pageUpdatedLabel = $pageUpdated !== '' ? meridian_format_date($pageUpdated, fal
 $pageUpdatedAgo = $pageUpdated !== '' ? time_ago($pageUpdated, meridian_current_request_locale()) : '';
 $pageExcerptRaw = trim((string) ($page['meta_description'] ?? ''));
 $pageExcerpt = $pageExcerptRaw !== '' ? htmlspecialchars($pageExcerptRaw, ENT_QUOTES, 'UTF-8') : '';
-$pageSlug = trim((string) ($page['slug'] ?? ''));
-$pageImageReference = (string) ($page['featured_image'] ?? '');
-$pageImage = function_exists('meridian_get_picture_sources')
-    ? meridian_get_picture_sources($pageImageReference, null, 1600, 900)
-    : ['url' => '', 'avif_url' => '', 'webp_url' => '', 'width' => 1600, 'height' => 900];
-$pageImageDimensions = function_exists('meridian_image_dimension_attributes')
-    ? meridian_image_dimension_attributes($pageImageReference, 1600, 900)
-    : 'width="1600" height="900"';
-$pageImageLoading = function_exists('meridian_image_loading_attributes')
-    ? meridian_image_loading_attributes(true)
-    : 'loading="eager" decoding="async"';
+// THEME-15: Titelbild mit Breiten-srcset, Alternativtext aus der Mediathek statt Seitentitel.
+$pageImageHtml = meridian_hero_picture((string) ($page['featured_image'] ?? ''), '(max-width: 900px) 100vw, 420px', 1600, 900);
 $pageId = (int) ($page['id'] ?? 0);
 ?>
 
 <article class="page-detail">
     <div class="breadcrumb-bar">
-        <nav class="breadcrumb-inner" aria-label="Breadcrumb">
+        <nav class="breadcrumb-inner" aria-label="<?php echo esc_attr(meridian_t('theme.aria.breadcrumb')); ?>">
             <a href="<?php echo SITE_URL; ?>/"><?php echo esc_html(meridian_t('theme.nav.home')); ?></a>
             <span class="sep" aria-hidden="true">›</span>
             <span class="cur" aria-current="page"><?php echo $pageTitle; ?></span>
@@ -46,7 +37,7 @@ $pageId = (int) ($page['id'] ?? 0);
     </div>
 
     <div class="page-detail-shell">
-        <header class="page-hero<?php echo $pageImage['url'] !== '' ? ' page-hero--with-media' : ''; ?>">
+        <header class="page-hero<?php echo $pageImageHtml !== '' ? ' page-hero--with-media' : ''; ?>">
             <div class="page-hero__intro">
                 <div class="page-hero__eyebrow"><?php echo esc_html(meridian_t('theme.page.eyebrow')); ?></div>
                 <h1 class="page-hero__title"><?php echo $pageTitle; ?></h1>
@@ -62,27 +53,13 @@ $pageId = (int) ($page['id'] ?? 0);
                     <?php if ($pageUpdatedAgo !== ''): ?>
                     <span><?php echo htmlspecialchars($pageUpdatedAgo, ENT_QUOTES, 'UTF-8'); ?></span>
                     <?php endif; ?>
-                    <?php if ($pageSlug !== ''): ?>
-                    <span>Slug: <code><?php echo htmlspecialchars($pageSlug, ENT_QUOTES, 'UTF-8'); ?></code></span>
-                    <?php endif; ?>
                 </div>
                 <?php endif; ?>
             </div>
 
-            <?php if ($pageImage['url'] !== ''): ?>
+            <?php if ($pageImageHtml !== ''): ?>
             <figure class="page-hero__media">
-                <picture>
-                    <?php if (($pageImage['avif_url'] ?? '') !== ''): ?>
-                    <source srcset="<?php echo htmlspecialchars($pageImage['avif_url'], ENT_QUOTES, 'UTF-8'); ?>" type="image/avif">
-                    <?php endif; ?>
-                    <?php if ($pageImage['webp_url'] !== ''): ?>
-                    <source srcset="<?php echo htmlspecialchars($pageImage['webp_url'], ENT_QUOTES, 'UTF-8'); ?>" type="image/webp">
-                    <?php endif; ?>
-                    <img src="<?php echo htmlspecialchars($pageImage['url'], ENT_QUOTES, 'UTF-8'); ?>"
-                         alt="<?php echo $pageTitle; ?>"
-                         <?php echo $pageImageLoading; ?>
-                         <?php echo $pageImageDimensions; ?>>
-                </picture>
+                <?php echo $pageImageHtml; ?>
             </figure>
             <?php endif; ?>
         </header>

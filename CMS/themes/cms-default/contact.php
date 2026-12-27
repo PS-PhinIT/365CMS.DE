@@ -74,7 +74,7 @@ $esc = static fn(string $value): string => htmlspecialchars($value, ENT_QUOTES, 
 </style>
 
 <div class="container contact-page">
-    <nav class="breadcrumb" aria-label="Breadcrumb">
+    <nav class="breadcrumb" aria-label="<?php echo esc_attr(meridian_t('theme.aria.breadcrumb')); ?>">
         <a href="<?php echo SITE_URL; ?>/"><?php echo $isEnglish ? 'Home' : 'Startseite'; ?></a>
         <span class="sep" aria-hidden="true">›</span>
         <span aria-current="page"><?php echo $esc($contactCrumb); ?></span>

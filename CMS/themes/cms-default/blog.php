@@ -134,7 +134,7 @@ $tagCloud = meridian_get_tags(20); // [name, slug, count] – Links über den Sl
 
     <!-- Sidebar -->
     <?php if ($showSidebar): ?>
-    <aside class="sidebar" aria-label="Sidebar">
+    <aside class="sidebar" aria-label="<?php echo esc_attr(meridian_t('theme.aria.sidebar')); ?>">
 
         <!-- Suche in Sidebar -->
         <div>

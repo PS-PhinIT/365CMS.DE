@@ -5,7 +5,7 @@ declare(strict_types=1);
  * Meridian CMS Default Theme – Functions
  *
  * @package CMSDefault
- * @version 1.1.0
+ * @version 1.2.0
  */
 
 if (!defined('ABSPATH')) {
@@ -18,7 +18,7 @@ if (defined('MERIDIAN_THEME_FUNCTIONS_LOADED')) {
 
 define('MERIDIAN_THEME_FUNCTIONS_LOADED', true);
 
-define('MERIDIAN_THEME_VERSION', '1.1.1');
+define('MERIDIAN_THEME_VERSION', '1.2.0');
 define('MERIDIAN_THEME_DIR',     THEME_PATH . 'cms-default/');
 define('MERIDIAN_THEME_URL',     \CMS\ThemeManager::instance()->getThemeUrl());
 
@@ -94,6 +94,9 @@ class MeridianCMSDefaultTheme
 
         // Standard-Menü beim ersten Start
         \CMS\Hooks::addAction('cms_init', [$this, 'seedDefaultMenus']);
+
+        // 1.2.0 (THEME-02): Seitentitel der Übersichten /sitemap und /authors (Funktionen stehen weiter unten in der Datei).
+        \CMS\Hooks::addFilter('page_title', static fn (mixed $title): mixed => function_exists('meridian_overview_page_title') && is_string($title) ? meridian_overview_page_title($title) : $title, 20);
     }
 
     // ─── Preconnect / Performance ───────────────────────────────────────────
@@ -125,20 +128,13 @@ class MeridianCMSDefaultTheme
 
     // ─── Local / Remote Fonts ───────────────────────────────────────────────
 
+    /**
+     * Google-Fonts-Stylesheet, wenn externe Schriften erlaubt sind. Lokale Schriften (Datenschutz → „Lokale Schriften“)
+     * gibt der Core im Hook `head` aus (Bootstrap, Dateien des Font-Managers unter `uploads/fonts/<slug>.css`); bis 1.1.1
+     * suchte das Theme zusätzlich eine `assets/css/local-fonts.css`, die keine Komponente erzeugt (REFS-26).
+     */
     public function outputLocalFonts(): void
     {
-        $localCssPath = defined('ASSETS_PATH') ? ASSETS_PATH . 'css/local-fonts.css' : '';
-        $localCssUrl  = function_exists('cms_asset_url')
-            ? cms_asset_url('css/local-fonts.css')
-            : (defined('SITE_URL') ? SITE_URL . '/assets/css/local-fonts.css' : '');
-
-        if ($this->isLocalFontsEnabled() && $localCssPath && file_exists($localCssPath) && $localCssUrl) {
-            $href = htmlspecialchars($localCssUrl, ENT_QUOTES, 'UTF-8');
-            echo '<link rel="stylesheet" href="' . $href . '">' . "\n";
-
-            return;
-        }
-
         if (!$this->shouldLoadExternalFonts()) {
             return;
         }
@@ -286,7 +282,8 @@ class MeridianCMSDefaultTheme
             return '';
         }
 
-        return trim((string) $value);
+        // THEME-17: Schriftstapel gehen ungefiltert in den <style>-Block; nur Zeichen eines Schriftstapels zulassen.
+        return meridian_css_font_stack((string) $value);
     }
 
     private function sanitizeFontKey(string $fontKey): string
@@ -396,7 +393,7 @@ class MeridianCMSDefaultTheme
             if (!in_array($headingWeight, [600, 700, 800, 900])) { $headingWeight = 700; }
             $fontBody      = (string)$c->get('typography', 'font_family_body',    'dm-sans');
             $fontHeading   = (string)$c->get('typography', 'font_family_heading', 'libre-baskerville');
-            $lsHeadings    = (string)$c->get('typography', 'letter_spacing_headings', '0');
+            $lsHeadings    = meridian_css_length((string)$c->get('typography', 'letter_spacing_headings', '0'), '0');
             $h1Size        = max(18, (int)$c->get('typography', 'h1_size', 38));
             $h2Size        = max(14, (int)$c->get('typography', 'h2_size', 28));
             $h3Size        = max(12, (int)$c->get('typography', 'h3_size', 22));
@@ -424,7 +421,7 @@ class MeridianCMSDefaultTheme
             // ── Navigation ────────────────────────────────────────────────────
             $navFontSize   = max(11, (int)$c->get('navigation', 'nav_font_size',     14));
             $navUppercase  = (string)$c->get('navigation', 'nav_uppercase', '0') !== '0';
-            $navLetterSp   = (string)$c->get('navigation', 'nav_letter_spacing', '0');
+            $navLetterSp   = meridian_css_length((string)$c->get('navigation', 'nav_letter_spacing', '0'), '0');
 
             // ── Header-Streifen ───────────────────────────────────────────────
             $stripeEnabled = (string)$c->get('header', 'header_stripe_enabled', '1') !== '0';
@@ -442,24 +439,26 @@ class MeridianCMSDefaultTheme
 
             // ── CSS Custom Properties (:root) ─────────────────────────────────
             // Abgeleitete Farben berechnen (leere DB-Werte auf Style.css-Defaults zurückfallen)
-            $accent      = $accent      ?: '#c0862a';
-            $accentDark  = $accentDark  ?: '#a06b18';
-            $ink         = $ink         ?: '#1a1a18';
-            $inkSoft     = $inkSoft     ?: '#3d3d3a';
-            $inkMuted    = $inkMuted    ?: '#7a7a74';
-            $ground      = $ground      ?: '#f7f6f2';
-            $surface     = $surface     ?: '#ffffff';
-            $surfaceTint = $surfaceTint ?: '#f2f1ec';
-            $rule        = $rule        ?: '#e2e0d8';
-            $headerBg    = $headerBg    ?: '#ffffff';
-            $stripe      = $stripe      ?: '#1a1a18';
-            $linkColor   = $linkColor   ?: $accent;
-            $linkHover   = $linkHover   ?: $accentDark;
-            $catBarBg    = $catBarBg    ?: '#f2f1ec';
-            $catBarText  = $catBarText  ?: '#3d3d3a';
-            $footerBg    = $footerBg    ?: '#1a1a18';
-            $footerText  = $footerText  ?: '#9a9a94';
-            $footerAccent = $footerAccent ?: '#c0862a';
+            // THEME-17: nur Hex-Farben (#rgb, #rgba, #rrggbb, #rrggbbaa); Leeres und Ungültiges fällt auf die style.css-Vorgabe
+            // zurück. htmlspecialchars() schützte im CSS-Kontext nicht vor `;}`.
+            $accent      = meridian_css_color($accent, '#c0862a');
+            $accentDark  = meridian_css_color($accentDark, '#a06b18');
+            $ink         = meridian_css_color($ink, '#1a1a18');
+            $inkSoft     = meridian_css_color($inkSoft, '#3d3d3a');
+            $inkMuted    = meridian_css_color($inkMuted, '#7a7a74');
+            $ground      = meridian_css_color($ground, '#f7f6f2');
+            $surface     = meridian_css_color($surface, '#ffffff');
+            $surfaceTint = meridian_css_color($surfaceTint, '#f2f1ec');
+            $rule        = meridian_css_color($rule, '#e2e0d8');
+            $headerBg    = meridian_css_color($headerBg, '#ffffff');
+            $stripe      = meridian_css_color($stripe, '#1a1a18');
+            $linkColor   = meridian_css_color($linkColor, $accent);
+            $linkHover   = meridian_css_color($linkHover, $accentDark);
+            $catBarBg    = meridian_css_color($catBarBg, '#f2f1ec');
+            $catBarText  = meridian_css_color($catBarText, '#3d3d3a');
+            $footerBg    = meridian_css_color($footerBg, '#1a1a18');
+            $footerText  = meridian_css_color($footerText, '#9a9a94');
+            $footerAccent = meridian_css_color($footerAccent, '#c0862a');
             // Barrierefreiheit: Sekundärtexte (Datum, Lesezeit, Meta) und Akzent-Links müssen auf
             // Grund- und Kartenfläche WCAG AA (4,5:1) erreichen. Die Voreinstellungen lagen bei
             // 4,0:1 (ink-muted), 2,0:1 (ink-ghost) und 3,1:1 (accent als Textfarbe).
@@ -1358,6 +1357,182 @@ if (!function_exists('meridian_image_dimension_attributes')) {
     }
 }
 
+// ─── Ausgabe-Prüfungen für Customizer-Werte (THEME-17, seit 1.2.0) ────────────
+
+if (!function_exists('meridian_css_color')) {
+    /**
+     * Farbwert für den `<style>`-Block: nur Hex-Farben (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`), sonst `$fallback`.
+     * htmlspecialchars() schützt im CSS-Kontext nicht: `red;}body{display:none` wäre unverändert durchgegangen.
+     */
+    function meridian_css_color(mixed $value, string $fallback = ''): string
+    {
+        $color = trim((string) $value);
+        if (preg_match('/^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/', $color) === 1) {
+            return $color;
+        }
+
+        return $fallback !== '' && preg_match('/^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/', $fallback) === 1 ? $fallback : '';
+    }
+}
+
+if (!function_exists('meridian_css_length')) {
+    /**
+     * CSS-Länge oder Zahl (`0`, `1.6`, `-0.02em`, `0.05rem`, `2px`, `normal`) für den `<style>`-Block, sonst `$fallback`.
+     */
+    function meridian_css_length(mixed $value, string $fallback = '0'): string
+    {
+        $length = trim((string) $value);
+        if ($length === 'normal' || preg_match('/^-?(?:\d{1,4}(?:\.\d{1,4})?|\.\d{1,4})(?:px|em|rem|%|ch|ex|vw|vh|pt)?$/', $length) === 1) {
+            return $length;
+        }
+
+        return $fallback;
+    }
+}
+
+if (!function_exists('meridian_css_font_stack')) {
+    /**
+     * Schriftstapel für `font-family`: nur Buchstaben, Ziffern, Leerzeichen, Komma, Bindestrich, Unterstrich und
+     * Anführungszeichen; Anführungszeichen müssen paarig sein. Sonst leer (Aufrufer nimmt dann die Vorgabe des Themes).
+     */
+    function meridian_css_font_stack(mixed $value): string
+    {
+        $stack = trim((string) $value);
+        if ($stack === '' || strlen($stack) > 300 || preg_match('/^[A-Za-z0-9 ,\'"_-]+$/', $stack) !== 1) {
+            return '';
+        }
+        if (substr_count($stack, '"') % 2 !== 0 || substr_count($stack, "'") % 2 !== 0) {
+            return '';
+        }
+
+        return $stack;
+    }
+}
+
+if (!function_exists('meridian_safe_link_url')) {
+    /**
+     * Link-Ziel aus Theme-Einstellungen (Social-Links, CTA): `http(s)://…`, `mailto:`, `tel:` oder ein Pfad der Website
+     * (`/…`, `#…`); alles andere (`javascript:`, `data:`, Text) ergibt ''.
+     */
+    function meridian_safe_link_url(mixed $value): string
+    {
+        $url = trim((string) $value);
+        if ($url === '' || preg_match('/[\x00-\x1F\x7F\s]/', $url) === 1) {
+            return '';
+        }
+        if (preg_match('#^https?://#i', $url) === 1) {
+            return filter_var($url, FILTER_VALIDATE_URL) !== false ? $url : '';
+        }
+        if (preg_match('/^mailto:[^@\s]+@[^@\s]+$/i', $url) === 1 || preg_match('/^tel:\+?[0-9()\/.-]{3,32}$/i', $url) === 1) {
+            return $url;
+        }
+        if ((str_starts_with($url, '/') && !str_starts_with($url, '//')) || str_starts_with($url, '#')) {
+            return $url;
+        }
+
+        return '';
+    }
+}
+
+// ─── Bilder: Alternativtext und Titelbild (THEME-15, seit 1.2.0) ─────────────
+
+if (!function_exists('meridian_media_alt_text')) {
+    /**
+     * Alternativtext eines Bildes aus der Mediathek (`media.alt_text`, Pflege unter Medien → Alt-Texte). Bilder, die nur
+     * schmücken oder deren Inhalt die Überschrift daneben schon sagt, bekommen sonst `alt=""`: Der Titel als Alternativtext
+     * wurde von Screenreadern doppelt vorgelesen. Gemerkt je Anfrage und im CacheManager bis zur nächsten seitenweiten
+     * Änderung (jede schreibende Admin-Anfrage, also auch das Speichern eines Alt-Texts, setzt die Version neu).
+     */
+    function meridian_media_alt_text(?string $reference): string
+    {
+        static $resolved = [];
+
+        $localPath = meridian_get_local_image_path($reference);
+        $uploadPath = rtrim(str_replace('\\', '/', (string) (defined('UPLOAD_PATH') ? UPLOAD_PATH : '')), '/');
+        $localPath = str_replace('\\', '/', $localPath);
+        if ($localPath === '' || $uploadPath === '' || !str_starts_with($localPath, $uploadPath . '/')) {
+            return '';
+        }
+        $relative = ltrim(substr($localPath, strlen($uploadPath)), '/');
+        if ($relative === '' || str_contains($relative, '..')) {
+            return '';
+        }
+        if (array_key_exists($relative, $resolved)) {
+            return $resolved[$relative];
+        }
+
+        $version = class_exists('\\CMS\\CacheManager') ? \CMS\CacheManager::siteContentVersion() : 0;
+        $cacheKey = 'meridian_media_alt_' . hash('sha256', $relative);
+        $cache = null;
+        try {
+            $cache = \CMS\CacheManager::instance();
+            $stored = $cache->get($cacheKey);
+            if (is_array($stored) && (int) ($stored['version'] ?? -1) === $version && is_string($stored['alt'] ?? null)) {
+                return $resolved[$relative] = $stored['alt'];
+            }
+        } catch (\Throwable) {
+            $cache = null;
+        }
+
+        $alt = '';
+        try {
+            $db = \CMS\Database::instance();
+            $alt = trim((string) ($db->get_var("SELECT alt_text FROM {$db->getPrefix()}media WHERE filepath = ? LIMIT 1", [$relative]) ?? ''));
+        } catch (\Throwable) {
+            $alt = '';
+        }
+        $alt = mb_substr(trim(preg_replace('/\s+/u', ' ', strip_tags($alt)) ?? ''), 0, 255);
+
+        if ($cache !== null) {
+            try {
+                $cache->set($cacheKey, ['version' => $version, 'alt' => $alt], 3600);
+            } catch (\Throwable) {
+            }
+        }
+
+        return $resolved[$relative] = $alt;
+    }
+}
+
+if (!function_exists('meridian_hero_picture')) {
+    /**
+     * Titelbild über dem Inhalt (Beitrag, Seite, Startseiten-Hero) als `<picture>` mit Breiten-srcset aus erzeugten
+     * Bildgrößen, AVIF/WebP-Quellen, festen Abmessungen und `loading="eager" fetchpriority="high"` (LCP-Bild); Alternativtext
+     * aus der Mediathek, sonst `alt=""` (THEME-15). Leer, wenn es kein Bild gibt.
+     *
+     * @param array{img_class?: string, picture_class?: string, alt?: string, high_priority?: bool} $options
+     */
+    function meridian_hero_picture(?string $reference, string $sizes, int $fallbackWidth = 1600, int $fallbackHeight = 900, array $options = []): string
+    {
+        $reference = trim((string) $reference);
+        if ($reference === '') {
+            return '';
+        }
+
+        $image = meridian_get_responsive_picture_sources($reference, null, $fallbackWidth, $fallbackHeight);
+        if (($image['url'] ?? '') === '') {
+            return '';
+        }
+
+        $alt = array_key_exists('alt', $options) ? trim((string) $options['alt']) : meridian_media_alt_text($reference);
+        $dimensions = meridian_image_dimension_attributes($reference, $fallbackWidth, $fallbackHeight);
+        $loading = meridian_image_loading_attributes(true, (bool) ($options['high_priority'] ?? true));
+        $pictureClass = trim((string) ($options['picture_class'] ?? ''));
+        $imgClass = trim((string) ($options['img_class'] ?? ''));
+
+        return '<picture' . ($pictureClass !== '' ? ' class="' . htmlspecialchars($pictureClass, ENT_QUOTES, 'UTF-8') . '"' : '') . '>' . "\n"
+            . meridian_picture_source_tags($image, $sizes)
+            . '<img src="' . htmlspecialchars((string) $image['url'], ENT_QUOTES, 'UTF-8') . '"'
+            . meridian_picture_img_srcset_attributes($image, $sizes)
+            . ($imgClass !== '' ? ' class="' . htmlspecialchars($imgClass, ENT_QUOTES, 'UTF-8') . '"' : '')
+            . ' alt="' . htmlspecialchars($alt, ENT_QUOTES, 'UTF-8') . '"'
+            . ($loading !== '' ? ' ' . $loading : '')
+            . ($dimensions !== '' ? ' ' . $dimensions : '')
+            . '>' . "\n"
+            . '</picture>';
+    }
+}
+
 // ─── Template Helper-Funktionen ─────────────────────────────────────────────
 
 /**
@@ -1366,7 +1541,9 @@ if (!function_exists('meridian_image_dimension_attributes')) {
 if (!function_exists('meridian_reading_time')) {
     function meridian_reading_time(string $content): int
     {
-        $wordCount = str_word_count(strip_tags($content));
+        // THEME-28: str_word_count() zählt nur ASCII-Buchstaben („Übersicht“ ergab zwei Wörter, „für“ eines).
+        $words = preg_split('/\s+/u', trim(strip_tags($content)), -1, PREG_SPLIT_NO_EMPTY);
+        $wordCount = is_array($words) ? count($words) : 0;
         return max(1, (int)ceil($wordCount / 200));
     }
 }
@@ -1377,11 +1554,12 @@ if (!function_exists('meridian_reading_time')) {
 if (!function_exists('meridian_author_initials')) {
     function meridian_author_initials(string $name): string
     {
-        $parts = array_filter(explode(' ', trim($name)));
+        // THEME-28: mb_strtoupper() und Trennung an jedem Leerraum (strtoupper() ließ „ä“ klein, explode(' ') kannte keinen Tab).
+        $parts = preg_split('/\s+/u', trim($name), -1, PREG_SPLIT_NO_EMPTY) ?: [];
         if (count($parts) >= 2) {
-            return strtoupper(mb_substr($parts[0], 0, 1) . mb_substr(end($parts), 0, 1));
+            return mb_strtoupper(mb_substr($parts[0], 0, 1) . mb_substr((string) end($parts), 0, 1));
         }
-        return strtoupper(mb_substr($name, 0, 2));
+        return mb_strtoupper(mb_substr(trim($name), 0, 2));
     }
 }
 
@@ -1416,6 +1594,22 @@ if (!function_exists('meridian_format_date')) {
  * Ganze Zahl mit Tausendertrennzeichen der Seitensprache: Deutsch „1.234“, Englisch „1,234“ (seit 4.3.4; vorher ergab
  * `number_format()` ohne Trennzeichen auch auf deutschen Seiten „1,234“, Audit 4.2 AP-14.5). `$locale` null = Request-Sprache.
  */
+if (!function_exists('meridian_time_datetime_attribute')) {
+    /**
+     * ` datetime="2026-03-10T08:00:00+01:00"` für `<time>` (ISO 8601, THEME-28); leer bei leerem oder ungültigem Datum.
+     */
+    function meridian_time_datetime_attribute(string $dateStr): string
+    {
+        $dateStr = trim($dateStr);
+        $timestamp = $dateStr !== '' ? strtotime($dateStr) : false;
+        if ($timestamp === false) {
+            return '';
+        }
+
+        return ' datetime="' . htmlspecialchars(date('c', $timestamp), ENT_QUOTES, 'UTF-8') . '"';
+    }
+}
+
 if (!function_exists('meridian_number')) {
     function meridian_number(int|float $number, ?string $locale = null): string
     {
@@ -1495,21 +1689,66 @@ if (!function_exists('meridian_post_sponsored_class')) {
 }
 
 /**
- * Excerpt kürzen
+ * Auszug als reiner Text (THEME-01, seit 1.2.0): Der Rückgabewert ist NICHT escapt, Vorlagen escapen ihn genau einmal bei der
+ * Ausgabe. Editor.js-JSON wird zuerst über `EditorService::renderContent()` gerendert (nur Textblöcke, damit Bilder kein
+ * Eager-Budget des Renderers verbrauchen), danach Tags entfernt, Entitäten dekodiert, Leerraum zusammengefasst und an einer
+ * Wortgrenze gekürzt. Bis 1.1.1 kam bei Beiträgen ohne Auszug das rohe JSON (`{"time":…`) und doppelt escapter Text heraus.
  */
 if (!function_exists('meridian_excerpt')) {
     function meridian_excerpt(string $content, int $maxChars = 160): string
     {
-        $text = strip_tags($content);
+        $html = $content;
+        $trimmed = ltrim($content);
+        if ($trimmed !== '' && $trimmed[0] === '{') {
+            $decoded = json_decode($trimmed, true);
+            if (is_array($decoded) && is_array($decoded['blocks'] ?? null)) {
+                $textTypes = ['paragraph', 'header', 'list', 'checklist', 'quote', 'warning', 'alert', 'callout', 'core/paragraph', 'wp:paragraph', 'core/heading', 'wp:heading', 'core/list', 'wp:list', 'core/quote', 'wp:quote'];
+                $blocks = [];
+                foreach ($decoded['blocks'] as $block) {
+                    if (is_array($block) && in_array((string) ($block['type'] ?? ''), $textTypes, true)) {
+                        $blocks[] = $block;
+                    }
+                    if (count($blocks) >= 12) {
+                        break;
+                    }
+                }
+                $html = '';
+                if ($blocks !== []) {
+                    $json = (string) json_encode(['blocks' => $blocks] + array_intersect_key($decoded, ['time' => true, 'version' => true]), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                    try {
+                        $html = class_exists('\\CMS\\Services\\EditorService')
+                            ? \CMS\Services\EditorService::getInstance()->renderContent($json)
+                            : '';
+                    } catch (\Throwable) {
+                        $html = '';
+                    }
+                    if ($html === '') {
+                        // Ohne Renderer: Texte der Blöcke direkt (wie der Rückfall des EditorService).
+                        foreach ($blocks as $block) {
+                            $data = is_array($block['data'] ?? null) ? $block['data'] : [];
+                            $html .= ' ' . (string) ($data['text'] ?? '');
+                            foreach ((array) ($data['items'] ?? []) as $item) {
+                                $html .= ' ' . (is_array($item) ? (string) ($item['content'] ?? $item['text'] ?? '') : (string) $item);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        $html = preg_replace('#<(script|style|template)\b[^>]*>.*?</\1>#is', ' ', $html) ?? $html;
+        $text = strip_tags(preg_replace('/<[^>]*>/', ' ', $html) ?? $html);
+        $text = html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $text = trim(preg_replace('/\s+/u', ' ', $text) ?? $text);
         if (mb_strlen($text) <= $maxChars) {
-            return htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
+            return $text;
         }
         $cut = mb_substr($text, 0, $maxChars);
         $lastSpace = mb_strrpos($cut, ' ');
-        if ($lastSpace !== false) {
+        if ($lastSpace !== false && $lastSpace > 0) {
             $cut = mb_substr($cut, 0, $lastSpace);
         }
-        return htmlspecialchars($cut, ENT_QUOTES, 'UTF-8') . '…';
+        return rtrim($cut, " \t\n\r\0\x0B,;:-") . '…';
     }
 }
 
@@ -1552,6 +1791,29 @@ if (!function_exists('meridian_cat_gradient')) {
     }
 }
 
+if (!function_exists('meridian_menu_url')) {
+/**
+ * Ziel eines Menüeintrags (THEME-18): Nur relative Pfade bekommen die Website-Adresse vorangestellt. Absolute Ziele
+ * (`https://`, `mailto:`, `tel:`), Anker (`#…`), Abfragen (`?…`) und protokollrelative Adressen (`//…`) bleiben unverändert;
+ * `javascript:`, `data:` und `vbscript:` werden zu `#`. Bis 1.1.1 wurde aus `mailto:x@y` der Link `<SITE_URL>/mailto:x@y`.
+ */
+function meridian_menu_url(string $url, string $siteUrl = ''): string
+{
+    $url = trim($url);
+    if ($url === '') {
+        return '#';
+    }
+    if (preg_match('#^\s*(?:javascript|data|vbscript):#i', $url) === 1) {
+        return '#';
+    }
+    if ($url[0] === '#' || $url[0] === '?' || str_starts_with($url, '//') || preg_match('#^[a-z][a-z0-9+.-]*:#i', $url) === 1) {
+        return $url;
+    }
+
+    return rtrim($siteUrl, '/') . '/' . ltrim($url, '/');
+}
+}
+
 /**
  * Gibt das aktive Menü für eine Position aus (HTML-Liste)
  * Unterstützt Dropdowns für Meridan-Layout
@@ -1576,8 +1838,7 @@ function meridian_nav_menu(string $location, string $currentPath = ''): void
     $renderItems = function(array $list) use (&$renderItems, $siteUrl, $currentPath) {
         foreach ($list as $item) {
             $label    = htmlspecialchars($item['label'] ?? '', ENT_QUOTES, 'UTF-8');
-            $url      = $item['url'] ?? '#';
-            $fullUrl  = str_starts_with($url, 'http') ? $url : rtrim($siteUrl, '/') . '/' . ltrim($url, '/');
+            $fullUrl  = meridian_menu_url((string) ($item['url'] ?? '#'), $siteUrl);
             $target   = ($item['target'] ?? '_self') === '_blank' ? ' target="_blank" rel="noopener"' : '';
             
             // Active check
@@ -1652,6 +1913,100 @@ function meridian_archive_url(string $type, string $slug = ''): string
 }
 }
 
+if (!function_exists('meridian_optional_page_slugs')) {
+/**
+ * Slugs der optionalen Seiten, die Standardmenüs und Footer nur verlinken, wenn sie veröffentlicht sind.
+ *
+ * @return list<string>
+ */
+function meridian_optional_page_slugs(): array
+{
+    return ['about', 'ueber-uns', 'ueber', 'impressum', 'datenschutz'];
+}
+}
+
+if (!function_exists('meridian_published_page_slugs')) {
+/**
+ * Veröffentlichte optionale Seiten je Sprache (PERF-10, seit 1.2.0): eine Abfrage
+ * `SELECT slug, slug_en FROM pages WHERE status = 'published' AND (slug IN (…) OR slug_en IN (…))` ohne Seiteninhalt, gemerkt je
+ * Anfrage und im CacheManager bis zur nächsten seitenweiten Änderung (`CacheManager::siteContentVersion()`, jedes Speichern
+ * einer Seite setzt sie neu) bzw. höchstens zehn Minuten. Bis 1.1.1 lud jedes geprüfte Ziel die ganze Seitenzeile per
+ * `SELECT *` (bis zu fünf Abfragen je Seitenaufruf, mit zwei getrennten statischen Caches).
+ *
+ * @return array{de: array<string, true>, en: array<string, true>}
+ */
+function meridian_published_page_slugs(): array
+{
+    static $resolved = null;
+    if ($resolved !== null) {
+        return $resolved;
+    }
+
+    $empty = ['de' => [], 'en' => []];
+    $version = class_exists('\\CMS\\CacheManager') ? \CMS\CacheManager::siteContentVersion() : 0;
+    $cacheKey = 'meridian_optional_page_slugs';
+    $cache = null;
+    try {
+        $cache = \CMS\CacheManager::instance();
+        $stored = $cache->get($cacheKey);
+        if (is_array($stored) && (int) ($stored['version'] ?? -1) === $version && is_array($stored['slugs']['de'] ?? null) && is_array($stored['slugs']['en'] ?? null)) {
+            return $resolved = [
+                'de' => array_fill_keys(array_map('strval', $stored['slugs']['de']), true),
+                'en' => array_fill_keys(array_map('strval', $stored['slugs']['en']), true),
+            ];
+        }
+    } catch (\Throwable) {
+        $cache = null;
+    }
+
+    $slugs = meridian_optional_page_slugs();
+    $placeholders = implode(', ', array_fill(0, count($slugs), '?'));
+    try {
+        $db = \CMS\Database::instance();
+        $rows = $db->get_results(
+            "SELECT slug, slug_en FROM {$db->getPrefix()}pages WHERE status = 'published' AND (slug IN ({$placeholders}) OR slug_en IN ({$placeholders}))",
+            array_merge($slugs, $slugs)
+        ) ?: [];
+    } catch (\Throwable) {
+        // Ohne Tabelle oder Verbindung gilt keine optionale Seite als vorhanden (wie bisher).
+        return $resolved = $empty;
+    }
+
+    $found = $empty;
+    foreach ($rows as $row) {
+        $slug = (string) ($row->slug ?? '');
+        $slugEn = (string) ($row->slug_en ?? '');
+        if (in_array($slug, $slugs, true)) {
+            $found['de'][$slug] = true;
+            // Englische Anfrage: Seiten werden auch über den deutschen Slug gefunden (PageManager::getPageBySlug()).
+            $found['en'][$slug] = true;
+        }
+        if ($slugEn !== '' && in_array($slugEn, $slugs, true)) {
+            $found['en'][$slugEn] = true;
+        }
+    }
+
+    if ($cache !== null) {
+        try {
+            $cache->set($cacheKey, ['version' => $version, 'slugs' => ['de' => array_keys($found['de']), 'en' => array_keys($found['en'])]], 600);
+        } catch (\Throwable) {
+        }
+    }
+
+    return $resolved = $found;
+}
+}
+
+if (!function_exists('meridian_published_page_available')) {
+/** Ob eine der optionalen Seiten (`meridian_optional_page_slugs()`) in der Sprache veröffentlicht ist (PERF-10). */
+function meridian_published_page_available(string $slug, string $locale = 'de'): bool
+{
+    $pages = meridian_published_page_slugs();
+
+    return isset($pages[$locale === 'en' ? 'en' : 'de'][$slug]);
+}
+}
+
 if (!function_exists('meridian_default_link_available')) {
 /**
  * Ob ein Menüziel erreichbar ist. Geprüft werden nur die optionalen Seiten der Standardmenüs
@@ -1659,8 +2014,6 @@ if (!function_exists('meridian_default_link_available')) {
  */
 function meridian_default_link_available(string $url): bool
 {
-    static $cache = [];
-
     $path = (string) (parse_url(trim($url), PHP_URL_PATH) ?? '');
     $sitePath = defined('SITE_URL') ? rtrim((string) (parse_url((string) SITE_URL, PHP_URL_PATH) ?? ''), '/') : '';
     if ($sitePath !== '' && str_starts_with($path, $sitePath . '/')) {
@@ -1678,17 +2031,8 @@ function meridian_default_link_available(string $url): bool
         return true;
     }
 
-    $key = $locale . ':' . $slug;
-    if (!isset($cache[$key])) {
-        try {
-            $page = \CMS\PageManager::instance()->getPageBySlug($slug, $locale);
-            $cache[$key] = $page !== null && ($page['status'] ?? '') === 'published';
-        } catch (\Throwable) {
-            $cache[$key] = false;
-        }
-    }
-
-    return $cache[$key];
+    // PERF-10: eine leichte Existenzprüfung für alle optionalen Seiten statt je Ziel `SELECT *` (mit Inhalt) über PageManager.
+    return meridian_published_page_available($slug, $locale);
 }
 }
 
@@ -1706,14 +2050,7 @@ function meridian_footer_fallback_links(): array
         return $links;
     }
 
-    $pageExists = static function (string $slug): bool {
-        try {
-            $page = \CMS\PageManager::instance()->getPageBySlug($slug);
-            return $page !== null && ($page['status'] ?? '') === 'published';
-        } catch (\Throwable) {
-            return false;
-        }
-    };
+    $pageExists = static fn (string $slug): bool => meridian_published_page_available($slug, 'de');
 
     $links = [];
     foreach (['about', 'ueber-uns', 'ueber'] as $slug) {
@@ -1826,6 +2163,186 @@ function meridian_document_title(string $siteTitle, array $context = []): string
 }
 }
 
+// ─── Übersichtsseiten /sitemap und /authors (THEME-02, seit 1.2.0) ───────────
+
+if (!function_exists('meridian_overview_page_label')) {
+/**
+ * Seitentitel der Übersichtsseiten des Routers ohne eigenen Inhalt (`/sitemap`, `/authors` bzw. `/autoren`, auch unter
+ * `/en/`); '' für alle anderen Pfade.
+ */
+function meridian_overview_page_label(?string $path = null): string
+{
+    $path = '/' . trim((string) (parse_url((string) ($path ?? ($_SERVER['REQUEST_URI'] ?? '/')), PHP_URL_PATH) ?: '/'), '/');
+    if (preg_match('#^(?:/en)?/sitemap$#', $path) === 1) {
+        return meridian_t('theme.sitemap.title');
+    }
+    if (preg_match('#^(?:/en)?/(?:authors|autoren)$#', $path) === 1) {
+        return meridian_t('theme.authors.title');
+    }
+
+    return '';
+}
+}
+
+if (!function_exists('meridian_overview_page_title')) {
+/**
+ * Filter `page_title`: „Seitenübersicht | Seitenname“ bzw. „Autorinnen und Autoren | Seitenname“ statt nur des Seitennamens.
+ */
+function meridian_overview_page_title(string $title): string
+{
+    $statusCode = http_response_code();
+    if (is_int($statusCode) && $statusCode >= 400) {
+        return $title;
+    }
+    $label = meridian_overview_page_label();
+    if ($label === '' || str_starts_with($title, $label)) {
+        return $title;
+    }
+    $separator = '|';
+    try {
+        $separator = trim((string) \CMS\Services\SEOService::getInstance()->getTitleSeparator()) ?: '|';
+    } catch (\Throwable) {
+    }
+
+    return $label . ' ' . $separator . ' ' . $title;
+}
+}
+
+if (!function_exists('meridian_localized_site_path')) {
+/** Pfad einer Seite oder Übersicht in der Seitensprache (`/impressum`, englisch `/en/imprint`). */
+function meridian_localized_site_path(string $slug, ?string $locale = null): string
+{
+    $locale = $locale ?? meridian_current_request_locale();
+    $segments = array_filter(explode('/', trim($slug, '/')), static fn (string $segment): bool => $segment !== '');
+    $path = '/' . implode('/', array_map('rawurlencode', $segments));
+
+    return rtrim((string) SITE_URL, '/') . ($locale === 'en' ? '/en' : '') . ($path === '/' ? '/' : $path);
+}
+}
+
+if (!function_exists('meridian_html_sitemap_pages')) {
+/**
+ * Veröffentlichte Seiten für `/sitemap` in der Seitensprache (englisch nur Seiten mit englischem Titel und Inhalt, wie die
+ * XML-Sitemap). Eine Abfrage ohne Inhaltsspalten.
+ *
+ * @return list<array{title: string, url: string}>
+ */
+function meridian_html_sitemap_pages(int $limit = 500): array
+{
+    $locale = meridian_current_request_locale();
+    $limit = max(1, min(2000, $limit));
+    try {
+        $db = \CMS\Database::instance();
+        $where = $locale === 'en'
+            ? "AND CHAR_LENGTH(TRIM(COALESCE(title_en, ''))) > 0 AND CHAR_LENGTH(TRIM(COALESCE(content_en, ''))) > 0"
+            : "AND (CHAR_LENGTH(TRIM(COALESCE(title, ''))) > 0 OR CHAR_LENGTH(TRIM(COALESCE(content, ''))) > 0)";
+        $rows = $db->get_results(
+            "SELECT id, title, title_en, slug, slug_en FROM {$db->getPrefix()}pages WHERE status = 'published' {$where} ORDER BY title ASC LIMIT {$limit}"
+        ) ?: [];
+    } catch (\Throwable) {
+        return [];
+    }
+
+    $items = [];
+    foreach ($rows as $row) {
+        $slug = $locale === 'en' && trim((string) ($row->slug_en ?? '')) !== '' ? (string) $row->slug_en : (string) ($row->slug ?? '');
+        if (trim($slug) === '') {
+            continue;
+        }
+        $title = $locale === 'en' && trim((string) ($row->title_en ?? '')) !== '' ? (string) $row->title_en : (string) ($row->title ?? '');
+        $items[] = ['title' => trim($title) !== '' ? trim($title) : $slug, 'url' => meridian_localized_site_path($slug, $locale)];
+    }
+
+    return $items;
+}
+}
+
+if (!function_exists('meridian_html_sitemap_posts')) {
+/**
+ * Neueste veröffentlichte Beiträge für `/sitemap` (Titel, Adresse, Datum), eine Abfrage ohne Inhaltsspalten.
+ *
+ * @return list<array{title: string, url: string, date: string}>
+ */
+function meridian_html_sitemap_posts(int $limit = 100): array
+{
+    $locale = meridian_current_request_locale();
+    $limit = max(1, min(1000, $limit));
+    try {
+        $db = \CMS\Database::instance();
+        $rows = $db->get_results(
+            "SELECT p.id, p.title, p.title_en, p.slug, p.slug_en, p.published_at, p.created_at
+             FROM {$db->getPrefix()}posts p
+             WHERE " . cms_post_publication_where('p') . ' AND ' . meridian_post_locale_availability_expression('p') . "
+             ORDER BY COALESCE(p.published_at, p.created_at) DESC
+             LIMIT {$limit}"
+        ) ?: [];
+    } catch (\Throwable) {
+        return [];
+    }
+
+    $items = [];
+    foreach ($rows as $row) {
+        $data = (array) $row;
+        $title = $locale === 'en' && trim((string) ($data['title_en'] ?? '')) !== '' ? (string) $data['title_en'] : (string) ($data['title'] ?? '');
+        $items[] = [
+            'title' => trim($title),
+            'url' => meridian_post_url($data),
+            'date' => (string) ($data['published_at'] ?? $data['created_at'] ?? ''),
+        ];
+    }
+
+    return $items;
+}
+}
+
+if (!function_exists('meridian_authors_index')) {
+/**
+ * Autorinnen und Autoren mit veröffentlichten Beiträgen in der Seitensprache für `/authors`: Anzeigename (nie der
+ * Login-Name), Zahl der Beiträge und Profiladresse `/author/user-<id>`. Eine Abfrage.
+ *
+ * @return list<array{id: int, name: string, count: int, url: string}>
+ */
+function meridian_authors_index(int $limit = 500): array
+{
+    $locale = meridian_current_request_locale();
+    $limit = max(1, min(2000, $limit));
+    try {
+        $db = \CMS\Database::instance();
+        $prefix = $db->getPrefix();
+        $rows = $db->get_results(
+            "SELECT u.id, u.display_name, COUNT(p.id) AS post_count
+             FROM {$prefix}posts p
+             INNER JOIN {$prefix}users u ON u.id = p.author_id
+             WHERE " . cms_post_publication_where('p') . ' AND ' . meridian_post_locale_availability_expression('p') . "
+               AND COALESCE(u.status, 'active') <> 'banned'
+             GROUP BY u.id, u.display_name
+             ORDER BY post_count DESC, u.display_name ASC
+             LIMIT {$limit}"
+        ) ?: [];
+    } catch (\Throwable) {
+        return [];
+    }
+
+    $defaultAuthor = meridian_t('theme.post.default_author');
+    $items = [];
+    foreach ($rows as $row) {
+        $id = (int) ($row->id ?? 0);
+        if ($id <= 0) {
+            continue;
+        }
+        $name = trim((string) ($row->display_name ?? ''));
+        $items[] = [
+            'id' => $id,
+            'name' => $name !== '' ? $name : $defaultAuthor,
+            'count' => (int) ($row->post_count ?? 0),
+            'url' => meridian_localized_site_path('author/user-' . $id, $locale),
+        ];
+    }
+
+    return $items;
+}
+}
+
 if (!function_exists('meridian_current_request_locale')) {
 function meridian_current_request_locale(): string
 {
@@ -1881,6 +2398,18 @@ function meridian_auth_url(string $page = 'login', array $query = [], ?string $l
     }
 
     return rtrim((string) SITE_URL, '/') . $path;
+}
+
+if (!function_exists('meridian_newsletter_url')) {
+/**
+ * Anmeldeseite des Newsletter-Moduls in der Seitensprache (`/newsletter`, englisch `/en/newsletter`, THEME-20).
+ */
+function meridian_newsletter_url(?string $locale = null): string
+{
+    $locale = $locale ?? meridian_current_request_locale();
+
+    return rtrim((string) SITE_URL, '/') . ($locale === 'en' ? '/en' : '') . '/newsletter';
+}
 }
 
 /**
@@ -2299,7 +2828,10 @@ function meridian_get_posts(array $args = []): array
         $db     = \CMS\Database::instance();
         $prefix = $db->getPrefix();
     
-        $sql = "SELECT p.*, c.name AS category_name, c.slug AS category_slug, u.username AS author_name 
+        // THEME-16: Anzeigename wie in home.php, aber nie der Login-Name (Teil der Zugangsdaten). Ohne Namen
+        // setzt die Funktion unten den Rückfall theme.post.default_author.
+        $sql = "SELECT p.*, c.name AS category_name, c.slug AS category_slug,
+                       COALESCE(NULLIF(TRIM(p.author_display_name), ''), NULLIF(TRIM(u.display_name), '')) AS author_name
                 FROM {$prefix}posts p 
                 LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id 
                 LEFT JOIN {$prefix}users u ON u.id = p.author_id 
@@ -2343,7 +2875,16 @@ function meridian_get_posts(array $args = []): array
         $params[] = (int)$args['offset'];
 
         $rows = $db->get_results($sql, $params);
-        return $rows ? array_map(static fn(object $row): array => (array)$row, $rows) : [];
+        $defaultAuthor = meridian_t('theme.post.default_author');
+
+        return $rows ? array_map(static function (object $row) use ($defaultAuthor): array {
+            $post = (array) $row;
+            if (trim((string) ($post['author_name'] ?? '')) === '') {
+                $post['author_name'] = $defaultAuthor;
+            }
+
+            return $post;
+        }, $rows) : [];
 
     } catch (\Throwable $e) {
         // Fallback or log error

@@ -12,8 +12,13 @@ if (!defined('ABSPATH')) {
 }
 
 if (empty($post)) {
-    header('Location: ' . SITE_URL . '/blog');
-    exit;
+    // THEME-28: Fehlende Beiträge beantwortet der Router (ThemeRouter: 404 bzw. 410) vor dem Rendern. Hier ist header.php
+    // schon ausgegeben; ein header('Location: …') wirkte nicht mehr und exit brach die Seite ohne Fuß ab.
+    if (!headers_sent()) {
+        http_response_code(404);
+    }
+    echo '<div class="page-wrap page-wrap--full"><div class="content-main"><h1>' . esc_html(meridian_t('theme.404.title')) . '</h1><p>' . esc_html(meridian_t('theme.404.text')) . '</p></div></div>';
+    return;
 }
 
 // Prepare variables
@@ -36,16 +41,8 @@ $pReadMinutes = !empty($post->read_time) ? max(1, (int) $post->read_time) : meri
 $pRead = meridian_t('theme.post.reading_time', ['{minutes}' => $pReadMinutes]);
 $pShowRead = (bool) meridian_setting('blog', 'show_reading_time', true);
 $pTags = $post->tags ?? [];
-$pFeaturedImageReference = (string) ($post->featured_image ?? '');
-$pFeaturedImage = function_exists('meridian_get_picture_sources')
-  ? meridian_get_picture_sources($pFeaturedImageReference, null, 1600, 900)
-  : ['url' => '', 'avif_url' => '', 'webp_url' => '', 'width' => 1600, 'height' => 900];
-$pFeaturedImageDimensions = function_exists('meridian_image_dimension_attributes')
-  ? meridian_image_dimension_attributes($pFeaturedImageReference, 1600, 900)
-  : 'width="1600" height="900"';
-$pFeaturedLoading = function_exists('meridian_image_loading_attributes')
-  ? meridian_image_loading_attributes(true)
-  : 'loading="eager" decoding="async"';
+// THEME-15: Titelbild mit Breiten-srcset aus erzeugten Größen, Alternativtext aus der Mediathek statt Beitragstitel.
+$pFeaturedImageHtml = meridian_hero_picture((string) ($post->featured_image ?? ''), '(max-width: 1180px) 100vw, 1140px', 1600, 900);
 $pViews = max(0, (int) ($post->views ?? 0));
 
 if (is_string($pTags)) {
@@ -60,6 +57,28 @@ $showRelated  = (bool) meridian_setting('blog', 'show_related_posts', true);
 $showComments = (bool) meridian_setting('blog', 'show_comments', true);
 $showViews    = (bool) meridian_setting('blog', 'show_views', false);
 $showAuthor   = meridian_show_author();
+
+// THEME-21: Autorentext aus dem öffentlichen Profil (wie author.php), nicht der erfundene Sammeltext bis 1.1.1. Die
+// Profil-Sichtbarkeit gilt: Gäste sehen nur öffentliche Profile, die Bio nur, wenn sie im Profil freigegeben ist. Trägt der
+// Beitrag einen eigenen Autorennamen (author_display_name), gehört das Profil nicht zu diesem Namen: dann keine Bio.
+$pAuthorBioHtml = '';
+$pAuthorProfileUrl = '';
+$pAuthorId = (int) ($post->author_id ?? 0);
+if ($showAuthor && $pAuthorId > 0 && trim((string) ($post->author_display_name ?? '')) === '' && class_exists('\CMS\Services\MemberService')) {
+  try {
+    $pAuthorProfile = \CMS\Services\MemberService::getInstance()->getPublicAuthorProfile('user-' . $pAuthorId, meridian_is_logged_in());
+  } catch (\Throwable) {
+    $pAuthorProfile = null;
+  }
+  if (is_array($pAuthorProfile)) {
+    $pAuthorBioRaw = trim((string) ($pAuthorProfile['bio'] ?? ''));
+    $pAuthorBioHtml = $pAuthorBioRaw !== '' ? \CMS\Services\EditorService::getInstance()->renderContent($pAuthorBioRaw) : '';
+    $pAuthorProfilePath = (string) ($pAuthorProfile['profile_url'] ?? '');
+    if ($pAuthorProfilePath !== '' && str_starts_with($pAuthorProfilePath, '/')) {
+      $pAuthorProfileUrl = rtrim((string) SITE_URL, '/') . (meridian_current_request_locale() === 'en' ? '/en' : '') . $pAuthorProfilePath;
+    }
+  }
+}
 $postAllowsComments = (int) ($post->allow_comments ?? 1) === 1
   && (!class_exists('\CMS\Services\CommentService') || \CMS\Services\CommentService::getInstance()->areCommentsEnabledGlobally());
 $currentUser = class_exists('\CMS\Auth') ? \CMS\Auth::getCurrentUser() : null;
@@ -113,7 +132,7 @@ $relatedPosts = ($showRelated && function_exists('meridian_get_related_posts'))
 <article class="post-detail">
 
   <div class="breadcrumb-bar">
-    <nav class="breadcrumb-inner" aria-label="Breadcrumb">
+    <nav class="breadcrumb-inner" aria-label="<?php echo esc_attr(meridian_t('theme.aria.breadcrumb')); ?>">
       <a href="<?php echo SITE_URL; ?>/"><?php echo esc_html(meridian_t('theme.nav.home')); ?></a><span class="sep">›</span>
       <a href="<?php echo SITE_URL; ?>/blog">Blog</a><span class="sep">›</span>
       <a href="<?php echo htmlspecialchars(meridian_archive_url('category', (string) ($pCatSlug)), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($pCat, ENT_QUOTES, 'UTF-8'); ?></a><span class="sep">›</span>
@@ -186,20 +205,9 @@ $relatedPosts = ($showRelated && function_exists('meridian_get_related_posts'))
       </aside>
     </header>
 
-    <?php if ($pFeaturedImage['url'] !== ''): ?>
+    <?php if ($pFeaturedImageHtml !== ''): ?>
     <figure class="post-featured-figure">
-      <picture>
-        <?php if (($pFeaturedImage['avif_url'] ?? '') !== ''): ?>
-        <source srcset="<?php echo htmlspecialchars($pFeaturedImage['avif_url'], ENT_QUOTES, 'UTF-8'); ?>" type="image/avif">
-        <?php endif; ?>
-        <?php if ($pFeaturedImage['webp_url'] !== ''): ?>
-        <source srcset="<?php echo htmlspecialchars($pFeaturedImage['webp_url'], ENT_QUOTES, 'UTF-8'); ?>" type="image/webp">
-        <?php endif; ?>
-        <img src="<?php echo htmlspecialchars($pFeaturedImage['url'], ENT_QUOTES, 'UTF-8'); ?>"
-             alt="<?php echo $pTitle; ?>"
-             <?php echo $pFeaturedLoading; ?>
-             <?php echo $pFeaturedImageDimensions; ?>>
-      </picture>
+      <?php echo $pFeaturedImageHtml; ?>
     </figure>
     <?php endif; ?>
 
@@ -226,8 +234,12 @@ $relatedPosts = ($showRelated && function_exists('meridian_get_related_posts'))
         <div class="author-box-info">
           <div class="label"><?php echo esc_html(meridian_t('theme.post.about_author')); ?></div>
           <h2><?php echo htmlspecialchars($pAuthor, ENT_QUOTES, 'UTF-8'); ?></h2>
-          <div class="arole"><?php echo esc_html(meridian_t('theme.post.author_focus', ['{category}' => $pCat])); ?></div>
-          <p><?php echo esc_html(meridian_t('theme.post.author_bio')); ?></p>
+          <?php if ($pAuthorBioHtml !== ''): ?>
+          <div class="author-box-bio"><?php echo $pAuthorBioHtml; // EditorService::renderContent() sanitisiert ?></div>
+          <?php endif; ?>
+          <?php if ($pAuthorProfileUrl !== ''): ?>
+          <p class="author-box-link"><a href="<?php echo htmlspecialchars($pAuthorProfileUrl, ENT_QUOTES, 'UTF-8'); ?>"><?php echo esc_html(meridian_t('theme.post.author_profile')); ?></a></p>
+          <?php endif; ?>
         </div>
       </div>
     </div>

@@ -72,15 +72,15 @@ if (empty($listPosts)) {
                 </a>
             </div>
             <?php endif; ?>
-            <div class="art-title">
+            <h3 class="art-title">
                 <a href="<?php echo htmlspecialchars(meridian_post_url($item), ENT_QUOTES, 'UTF-8'); ?>"><?php echo $iTitle; ?></a>
-            </div>
+            </h3>
             <?php if ($iExcerpt): ?>
             <div class="art-excerpt"><?php echo $iExcerpt; ?></div>
             <?php endif; ?>
             <div class="art-meta">
                 <?php if ($iDate): ?>
-                <time><?php echo $iDate; ?></time>
+                <time<?php echo meridian_time_datetime_attribute((string) ($item->published_at ?? $item->created_at ?? '')); ?>><?php echo $iDate; ?></time>
                 <?php endif; ?>
                 <?php echo meridian_post_sponsored_badge($item), meridian_post_update_badge($item); ?>
             </div>
