@@ -37,7 +37,7 @@
 | i18n | `yaml` | `8.2.2` | Parser für `CMS/lang/*.yaml` | System |
 | AI | `symfony/ai-platform` | `0.15.0` (nur Basis, ohne `Bridge/`) | AI-Plattform-Grundvertrag / Core-Adapter-Basis | System / AI Services |
 | AI (transitiv) | `serializer`, `property-info`, `property-access`, `type-info`, `uid`, `string`, `event-dispatcher` | `serializer` 8.2.2, `property-info` 8.2.2, `type-info`/`uid` 8.2.1, `string` 8.2.2, `event-dispatcher` 8.2.1, `property-access` 8.2.2 | Abhängigkeiten der AI Platform | Transitiv |
-| AI (transitiv) | `oskarstark-enum-helper`, `phpdocumentor-*`, `phpstan-phpdoc-parser`, `webmozart-assert`, `doctrine-deprecations` | `enum-helper` 1.9.0, `reflection-common` 2.2.1, `reflection-docblock` 5.6.7, `type-resolver` 1.12.0, `phpdoc-parser` 2.6.1, `webmozart/assert` 1.12.1, `doctrine/deprecations` 1.2.0 | Abhängigkeiten der AI Platform | Transitiv |
+| AI (transitiv) | `oskarstark-enum-helper`, `phpdocumentor-*`, `phpstan-phpdoc-parser`, `webmozart-assert`, `doctrine-deprecations` | `enum-helper` 1.9.0, `reflection-common` 2.2.1, `reflection-docblock` 6.0.3, `type-resolver` 2.1.1, `phpdoc-parser` 2.6.1, `webmozart/assert` 2.6.0, `doctrine/deprecations` 1.2.0 | Abhängigkeiten der AI Platform | Transitiv |
 | Util | `Carbon` | `3.17.0` (`src/Carbon` + `lazy/Carbon`) | Datum / Zeit | System |
 | Util | `clock` + `psr/Clock` | `8.2.0` / `1.0.0` | Clock-Abstraktion für Carbon / AI | Transitiv |
 | Util | `psr` | `Log` 3.0.2, `EventDispatcher` 1.0.0, `Container` 2.0.2, `Clock` 1.0.0, `SimpleCache` 3.0.0 | PSR-Interfaces | Transitiv |
@@ -54,7 +54,7 @@ Vollständige Liste aller **Fremd-Assets** unter `CMS/assets/` und `CMS/vendor/`
 
 **Lizenzen:** 365CMS steht unter `AGPL-3.0-or-later` (seit 4.2.16, wegen `poliander/cron` unter GPL-3.0-or-later). Lizenztexte und Hinweise aller Komponenten: [`CMS/THIRD-PARTY-NOTICES.md`](../../CMS/THIRD-PARTY-NOTICES.md), fehlende Texte unter `CMS/licenses/`. Neue Komponenten brauchen eine Lizenz, die mit AGPL-3.0 vereinbar ist; eine automatische Prüfung (Suite `security`) gleicht das mit der Spalte *Lizenz* der Tabellen unten ab.
 
-Stand **2026-12-27** (4.3.4): alle Bundles auf den neuesten Stable-Stand angehoben, der mit den Abhängigkeiten auflösbar ist; `composer audit` und `npm audit` meldeten für die neuen Stände kein Advisory. Die Spalte *Upstream aktuell* wurde für die angehobenen Pakete am selben Tag abgefragt. Bewusst zurückgehalten: `phpdocumentor/reflection-docblock` (5.6.x), `phpdocumentor/type-resolver` (1.x) und `webmozart/assert` (1.x), weil `reflection-docblock` 5 die beiden 1.x-Linien vorgibt.
+Stand **2026-12-27** (4.3.4): alle Bundles auf den neuesten Stable-Stand angehoben, der mit den Abhängigkeiten auflösbar ist; `composer audit` und `npm audit` meldeten für die neuen Stände kein Advisory. Die Spalte *Upstream aktuell* wurde für die angehobenen Pakete am selben Tag abgefragt.
 
 Frühere Prüfung am **2026-11-13**: Die Spalte *Runtime-Stand* wurde per Datei-Abgleich gegen die Upstream-Tags (PHP: Git-Blob-Hashes aller `.php`-Dateien je Tag; JS: SHA-256 der Build-Artefakte aus den npm-Paketen) bestimmt, nicht mehr nur aus Paket-Metadaten übernommen. Frühere Angaben „Snapshot“ bzw. „aktuelle Stable“ sind damit durch exakte Versionen ersetzt; „lokal angepasst“ heißt: Upstream-Build dieser Version mit 365CMS-Änderungen (Datei nicht bytegleich). Die Spalte *Upstream aktuell* nennt den neuesten Stable-Stand auf Packagist bzw. npm zum Prüfzeitpunkt; sie ist ein Hinweis für das nächste Update, kein Pflicht-Upgrade. Für keinen Runtime-Stand war am Prüftag ein Advisory gelistet (`composer audit --locked` und `npm audit --package-lock-only` in `.github/deps/`). Wo ein Projekt keine eigene Website hat, steht die Packagist- bzw. npm-Seite.
 
@@ -110,10 +110,10 @@ Hinweise zum Abgleich:
 | AI (transitiv) | `symfony/event-dispatcher` | `CMS/assets/event-dispatcher/` | 8.2.1 | 8.2.1 | MIT | [symfony.com/components/EventDispatcher](https://symfony.com/components/EventDispatcher) | [symfony/event-dispatcher](https://github.com/symfony/event-dispatcher) |
 | AI (transitiv) | `oskarstark/enum-helper` | `CMS/assets/oskarstark-enum-helper/` | 1.9.0 | 1.9.0 | MIT | [packagist.org/packages/oskarstark/enum-helper](https://packagist.org/packages/oskarstark/enum-helper) | [OskarStark/enum-helper](https://github.com/OskarStark/enum-helper) |
 | AI (transitiv) | `phpdocumentor/reflection-common` | `CMS/assets/phpdocumentor-reflection-common/` | 2.2.1 | 2.2.1 | MIT | [phpdoc.org](https://www.phpdoc.org/) | [phpDocumentor/ReflectionCommon](https://github.com/phpDocumentor/ReflectionCommon) |
-| AI (transitiv) | `phpdocumentor/reflection-docblock` | `CMS/assets/phpdocumentor-reflection-docblock/` | 5.6.7 | 6.0.3 | MIT | [phpdoc.org](https://www.phpdoc.org/) | [phpDocumentor/ReflectionDocBlock](https://github.com/phpDocumentor/ReflectionDocBlock) |
-| AI (transitiv) | `phpdocumentor/type-resolver` | `CMS/assets/phpdocumentor-type-resolver/` | 1.12.0 | 2.1.1 | MIT | [phpdoc.org](https://www.phpdoc.org/) | [phpDocumentor/TypeResolver](https://github.com/phpDocumentor/TypeResolver) |
+| AI (transitiv) | `phpdocumentor/reflection-docblock` | `CMS/assets/phpdocumentor-reflection-docblock/` | 6.0.3 | 6.0.3 | MIT | [phpdoc.org](https://www.phpdoc.org/) | [phpDocumentor/ReflectionDocBlock](https://github.com/phpDocumentor/ReflectionDocBlock) |
+| AI (transitiv) | `phpdocumentor/type-resolver` | `CMS/assets/phpdocumentor-type-resolver/` | 2.1.1 | 2.1.1 | MIT | [phpdoc.org](https://www.phpdoc.org/) | [phpDocumentor/TypeResolver](https://github.com/phpDocumentor/TypeResolver) |
 | AI (transitiv) | `phpstan/phpdoc-parser` | `CMS/assets/phpstan-phpdoc-parser/` | 2.6.1 | 2.6.1 | MIT | [phpstan.org](https://phpstan.org/) | [phpstan/phpdoc-parser](https://github.com/phpstan/phpdoc-parser) |
-| AI (transitiv) | `webmozart/assert` | `CMS/assets/webmozart-assert/` | 1.12.1 | 2.6.0 | MIT | [packagist.org/packages/webmozart/assert](https://packagist.org/packages/webmozart/assert) | [webmozarts/assert](https://github.com/webmozarts/assert) |
+| AI (transitiv) | `webmozart/assert` | `CMS/assets/webmozart-assert/` | 2.6.0 | 2.6.0 | MIT | [packagist.org/packages/webmozart/assert](https://packagist.org/packages/webmozart/assert) | [webmozarts/assert](https://github.com/webmozarts/assert) |
 | AI (transitiv) | `doctrine/deprecations` | `CMS/assets/doctrine-deprecations/` | 1.2.0 | 1.2.0 | MIT | [doctrine-project.org](https://www.doctrine-project.org/) | [doctrine/deprecations](https://github.com/doctrine/deprecations) |
 | Util | `nesbot/carbon` | `CMS/assets/Carbon/` | 3.17.0 | 3.17.0 | MIT | [carbonphp.github.io/carbon](https://carbonphp.github.io/carbon/) | [CarbonPHP/carbon](https://github.com/CarbonPHP/carbon) |
 | Util | `symfony/clock` | `CMS/assets/clock/` | 8.2.0 | 8.2.0 | MIT | [symfony.com/components/Clock](https://symfony.com/components/Clock) | [symfony/clock](https://github.com/symfony/clock) |
@@ -286,7 +286,7 @@ Die kanonische AI-Konzeption liegt in [../ai/AI-SERVICES.md](../ai/AI-SERVICES.m
 
 ## Prüfstand 2026-12-27 (Asset-Update 4.3.4)
 
-- Geändert: 37 Pakete (Tabellen oben); neue Upstream-Dateien wurden ohne Framework-Integration (`*Bundle.php`, `Resources/config/`, `CacheWarmer/`) übernommen.
+- Geändert: die Pakete mit neuem Stand in den Tabellen oben, darunter die Hauptversionen `phpdocumentor/reflection-docblock` 6, `type-resolver` 2 und `webmozart/assert` 2; neue Upstream-Dateien wurden ohne Framework-Integration (`*Bundle.php`, `Resources/config/`, `CacheWarmer/`) übernommen.
 - Tabler Icons liegen seit 3.62.0 als Teilschriften je Kategorie vor (`fonts/tabler-icons.<kategorie>.woff2`, `unicode-range`); die früheren Gesamtdateien `tabler-icons.{ttf,woff,woff2}` sind entfallen. Keine der bisher verwendeten Icon- oder Tabler-Klassen ist weggefallen.
 - Unverändert aktuell: `photoswipe`, `suneditor`, `dompdf` (ohne `masterminds/html5`), `lbuchs/webauthn`, `twofactorauth`, `bacon-qr-code`, PSR-Pakete.
 - Schriften unter `CMS/assets/fonts/` wurden nicht geprüft.
