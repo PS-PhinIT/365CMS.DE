@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Backup & Restore
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Status:** Stable
+> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Stable
 > **Route:** `/admin/backups` (Alt-Route `/admin/backup` leitet um) | **Capability:** `manage_settings` oder `manage_system` | **CSRF-Aktion:** `admin_backups`
 
 ## English (summary)

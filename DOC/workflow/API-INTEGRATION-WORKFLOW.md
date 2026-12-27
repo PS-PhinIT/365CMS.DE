@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | Workflow: API-Integration
-> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Status:** Stable | **Statusquelle:** [STATUS.md](../../DOC_PLAN/STATUS.md)
+> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Stable | **Statusquelle:** [STATUS.md](../../DOC_PLAN/STATUS.md)
 > **Quellen:** `CMS/core/Routing/ApiRouter.php`, `CMS/core/Api.php`, `CMS/core/Router.php`, `CMS/core/Bootstrap.php`, `CMS/core/Services/FileUploadService.php`, `CMS/core/Services/JwtService.php`
 
 ## English (summary)

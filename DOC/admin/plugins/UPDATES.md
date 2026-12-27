@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Plugin-Updates
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Status:** Stable
+> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Stable
 > **Route:** `/admin/updates` (Bereich *Plugins*) | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_updates`
 
 ## English (summary)

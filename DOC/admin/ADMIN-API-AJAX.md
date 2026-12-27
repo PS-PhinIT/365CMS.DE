@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: API, AJAX und JSON-Endpunkte
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Status:** Stable
+> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Stable
 
 ## English (summary)
 
