@@ -15,6 +15,7 @@
  *    Ablauf, `update-recover.php --rollback/--forward` ohne Core, Sperre update-install, präpariertes Journal.
  *  - 4.3.4 NEW-UM-02: Abbruch beim Plugin-Update: kein `365cms_upd_*` in der Plugin-/Theme-Liste, der nächste Lauf
  *    schiebt das Plugin zurück und räumt auf. Die strace-Fälle laufen nur unter Linux mit strace (sonst Hinweis).
+ *  - Audit 4.3.6 FILES-08: Staging- und Rollback-Verzeichnisse tragen schon während des Updates eine Sperre (.htaccess).
  *
  *   php TESTS/update-swap/install-failures.php [-v]   (läuft auch als Teil von TESTS/update-swap/run.php)
  */
@@ -501,6 +502,10 @@ T::run('INFO-4: Abbruch mitten im Core-Tausch – Journal, Sperre ohne Ablauf, u
             T::same(137, $case['exit'], $label . 'Worker per SIGKILL beendet');
             T::check(is_file($cms . '/cache/.update-swap.json'), $label . 'Tauschjournal cache/.update-swap.json liegt vor');
             T::check(count(ifLeftovers($case['dir'] . '/site')) >= 1, $label . 'Rollback-/Staging-Verzeichnis liegt (noch) neben der Installation');
+            // Audit 4.3.6 FILES-08: Arbeitsverzeichnisse sind schon während des Tauschs gesperrt (ohne .htaccess im Plan).
+            foreach (ifLeftovers($case['dir'] . '/site') as $leftover) {
+                T::same("Require all denied\n", (string) @file_get_contents($case['dir'] . '/site/' . $leftover . '/.htaccess'), $label . 'FILES-08: ' . preg_replace('/[0-9a-f]{16}$/', '*', $leftover) . ' gesperrt');
+            }
 
             // Wartungssperre abgelaufen (wie nach 5 Minuten): die Einstiegsdatei sperrt trotzdem, ohne den Core zu laden.
             file_put_contents($cms . '/cache/.update.lock', (string) (time() - 10));
@@ -656,6 +661,11 @@ T::run('NEW-UM-02: Abbruch beim Plugin-Update – kein Rest in der Plugin-Liste,
     T::same(137, $exit, 'Worker per SIGKILL beendet');
     T::check(!is_dir($cms . '/plugins/demo-plugin'), 'plugins/demo-plugin fehlt nach dem Abbruch (Ausgangslage)');
     T::check(count(ifLeftovers($cms . '/plugins')) >= 1, 'Rest des Updaters liegt in plugins/');
+    // Audit 4.3.6 FILES-08: Staging (neues Plugin) und Rollback (altes Plugin) waren schon beim Abbruch per .htaccess gesperrt.
+    foreach (ifLeftovers($cms . '/plugins') as $leftover) {
+        T::same("Require all denied\n", (string) @file_get_contents($cms . '/plugins/' . $leftover . '/.htaccess'), 'FILES-08: ' . preg_replace('/[0-9a-f]{16}$/', '*', $leftover) . ' während des Updates gesperrt');
+    }
+    T::same(2, count(ifLeftovers($cms . '/plugins')), 'Staging und Rollback liegen beim Abbruch in plugins/');
 
     // Dazu ein Rest im Layout bis 4.3.3 (Container = altes Plugin-Verzeichnis mit Kopfzeile „Plugin Name:“ direkt darin):
     // So sah jeder abgebrochene Plugin-Tausch bis 4.3.3 aus; er erschien als eigenes, aktivierbares Plugin.

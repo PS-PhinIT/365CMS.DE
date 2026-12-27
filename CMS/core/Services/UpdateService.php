@@ -69,7 +69,29 @@ class UpdateService
     public const UPDATE_WORKDIR_PATTERN = '/^365cms_upd_(stage|backup)_[0-9a-f]{16}\z/';
     /** Ab diesem Alter melden Vorprüfung und Sicherheits-Audit liegen gebliebene Arbeitsverzeichnisse (6 Stunden). */
     public const UPDATE_WORKDIR_STALE_SECONDS = 21600;
+    /**
+     * Audit 4.3.6 UPD-01: Manifest der Einträge im CMS-Root, die vom Core stammen (relativ zum CMS-Root). Ein Core-Update
+     * entfernt nur Einträge aus dem Manifest der installierten Version, aus dem Manifest des neuen Pakets, aus
+     * CORE_ROOT_ENTRIES_FALLBACK und Einträge, die das neue Paket selbst mitbringt. Alles andere im CMS-Root (`.well-known/`,
+     * `.user.ini`, `robots.txt`, `favicon.ico`, Verifizierungsdateien, eigene Ordner) bleibt stehen.
+     */
+    public const CORE_ROOT_MANIFEST = 'core/core-root-entries.json';
+    /**
+     * Rückfall, wenn das Manifest der Installation fehlt (Installationen bis 4.3.5, Git-Checkouts): Einträge des
+     * Update-Pakets 4.3.6 und früher ausgelieferte Einträge laut Git-Historie (`entries` und `obsolete` des Manifests).
+     */
+    private const CORE_ROOT_ENTRIES_FALLBACK = [
+        '.htaccess', 'LICENSE', 'THIRD-PARTY-NOTICES.md', 'admin', 'assets', 'cli.php', 'core', 'cron.php', 'includes', 'index.php',
+        'install', 'install.php', 'lang', 'licenses', 'member', 'orders.php', 'plugins', 'themes', 'update-recover.php',
+        'update.php', 'views',
+        'CHANGELOG.md', 'DOC', 'README.md', 'data', 'default.php', 'media-proxy.php', 'tmp-hub-config-check.php',
+        'tmp-hub-db-check.php', 'tmp-hub-template-dump.php', 'update.json', 'vendor',
+    ];
+    /** Audit 4.3.6 UPD-01: Präfix der Sicherung einer angepassten .htaccess im CMS-Root (`.htaccess.bak-<Version>`). */
+    public const HTACCESS_BACKUP_PREFIX = '.htaccess.bak-';
     private const WORKDIR_HTACCESS = 'Require all denied';
+    /** Audit 4.3.6 FILES-08: Unterordner des Staging-Verzeichnisses, in den das Paket entpackt wird (neben der Sperrdatei). */
+    private const UPDATE_STAGE_PACKAGE_DIR = 'package';
     private const SWAP_JOURNAL_PENDING_MESSAGE = 'Ein früheres Core-Update wurde mitten im Tausch abgebrochen. Zuerst auf der Konsole `php CMS/update-recover.php` ausführen (Status, dann --rollback oder --forward).';
 
     private const ALLOWED_UPDATE_HOSTS = [
@@ -1468,18 +1490,24 @@ class UpdateService
                 throw new \RuntimeException('Update-Paket enthält ungültige oder unsichere Pfade.');
             }
 
-            if (!$zip->extractTo($stagingRoot)) {
+            $extractRoot = $stagingRoot . DIRECTORY_SEPARATOR . self::UPDATE_STAGE_PACKAGE_DIR;
+            if (!mkdir($extractRoot, 0755) && !is_dir($extractRoot)) {
+                $zip->close();
+                throw new \RuntimeException('Update-Paket konnte nicht in das Staging-Verzeichnis entpackt werden.');
+            }
+
+            if (!$zip->extractTo($extractRoot)) {
                 $zip->close();
                 throw new \RuntimeException('Update-Paket konnte nicht in das Staging-Verzeichnis entpackt werden.');
             }
 
             try {
-                $this->assertExtractedEntriesComplete($zip, $stagingRoot);
+                $this->assertExtractedEntriesComplete($zip, $extractRoot);
             } finally {
                 $zip->close();
             }
 
-            $installSource = $this->resolveSafeStagedDirectory($stagingRoot, $this->detectExtractedInstallRoot($stagingRoot));
+            $installSource = $this->resolveSafeStagedDirectory($stagingRoot, $this->detectExtractedInstallRoot($extractRoot));
             if ($installSource === '') {
                 throw new \RuntimeException('Update-Paket enthält keine sichere Staging-Struktur.');
             }
@@ -2238,8 +2266,44 @@ class UpdateService
         if (!mkdir($path, 0755, true) && !is_dir($path)) {
             throw new \RuntimeException('Temporäres Update-Verzeichnis konnte nicht erstellt werden: ' . $path);
         }
+        // Audit 4.3.6 FILES-08: Sperre ab dem Anlegen, nicht erst beim nächsten Lauf (cleanupUpdateWorkdirs). Das Paket
+        // wird deshalb in einen Unterordner entpackt (UPDATE_STAGE_PACKAGE_DIR), damit die Sperre nie mit installiert wird.
+        $this->writeWorkdirGuard($path);
 
         return $path;
+    }
+
+    /** Audit 4.3.6 FILES-08: `.htaccess` mit `Require all denied` im Arbeitsverzeichnis (Apache; nginx über die Regel in INSTALLATION.md). */
+    private function writeWorkdirGuard(string $path): void
+    {
+        $htaccess = rtrim($path, '/\\') . DIRECTORY_SEPARATOR . '.htaccess';
+        if (!is_file($htaccess) && @file_put_contents($htaccess, self::WORKDIR_HTACCESS . "\n", LOCK_EX) === false) {
+            Logger::instance()->withChannel('updates.service')->warning('Sperrdatei im Update-Arbeitsverzeichnis konnte nicht angelegt werden.', [
+                'directory' => basename($path),
+            ]);
+        }
+    }
+
+    /** Ist `$path` nur die Sperrdatei eines Arbeitsverzeichnisses (kein Inhalt des Pakets oder der Installation)? */
+    private function isWorkdirGuard(string $path): bool
+    {
+        return is_file($path) && !is_link($path) && trim((string) @file_get_contents($path, false, null, 0, 64)) === self::WORKDIR_HTACCESS;
+    }
+
+    /** Enthält ein Arbeitsverzeichnis außer der eigenen Sperrdatei noch Dateien? */
+    private function workdirContainsFiles(string $directory): bool
+    {
+        foreach ($this->listDirectoryEntries($directory) as $entry) {
+            $path = $directory . DIRECTORY_SEPARATOR . $entry;
+            if ($entry === '.htaccess' && $this->isWorkdirGuard($path)) {
+                continue;
+            }
+            if (!is_dir($path) || is_link($path) || $this->directoryContainsFiles($path)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function buildAdjacentTemporaryPath(string $parentDir, string $prefix): string
@@ -2371,6 +2435,8 @@ class UpdateService
             if (!is_dir($backupPath) && !mkdir($backupPath, 0755, true) && !is_dir($backupPath)) {
                 throw new \RuntimeException('Rollback-Verzeichnis konnte nicht erstellt werden: ' . $backupPath);
             }
+            // FILES-08: Das alte Plugin bzw. Theme liegt im Rollback-Container; restoreComponentFromBackup() übergeht die Sperre.
+            $this->writeWorkdirGuard($backupPath);
             if (!rename($targetDir, $backupTarget)) {
                 $this->removeDirectory($backupPath);
                 throw new \RuntimeException('Bestehendes Zielverzeichnis konnte nicht in das Backup verschoben werden: ' . $targetDir);
@@ -2411,6 +2477,11 @@ class UpdateService
         if (!mkdir($backupPath, 0755, true) && !is_dir($backupPath)) {
             throw new \RuntimeException('Rollback-Verzeichnis konnte nicht erstellt werden: ' . $backupPath);
         }
+        // Audit 4.3.6 FILES-08: Sperre im Rollback-Verzeichnis, außer der Plan sichert dort selbst eine `.htaccess`
+        // (die alte Fassung des CMS-Root; sie muss für den Rückfall unverändert bleiben).
+        if (!in_array('.htaccess', $plan['backup'], true) && !in_array('.htaccess', $plan['copied'], true)) {
+            $this->writeWorkdirGuard($backupPath);
+        }
 
         $journal = null;
         if ($type === 'core') {
@@ -2422,12 +2493,21 @@ class UpdateService
             }
         }
 
+        // Audit 4.3.6 UPD-01: Eine vom Paket abweichende .htaccess (eigene RewriteBase, Weiterleitungen, PHP-Werte) bleibt als
+        // `.htaccess.bak-<Version>` im CMS-Root liegen; die Vorabprüfung meldet sie in der Warnzentrale. Bei einem Rückfall
+        // wird die Sicherung wieder entfernt (die alte .htaccess ist dann wieder in Kraft).
+        $htaccessBackup = null;
+
         $backedUpEntries = [];
         /** @var array<string, true> $copiedEntries Dateien, die nur als Kopie gesichert sind (Original bleibt bis zum rename() im Ziel) */
         $copiedEntries = [];
         $movedEntries = [];
 
         try {
+            if ($type === 'core' && in_array('.htaccess', $plan['copied'], true)) {
+                $htaccessBackup = $this->backupCustomHtaccess($targetDir, $sourceDir);
+            }
+
             foreach ($plan['backup'] as $relative) {
                 if (!$this->moveUpdateEntry($targetDir, $backupPath, $relative)) {
                     throw new \RuntimeException('Bestehender Zielinhalt konnte nicht ins Rollback-Verzeichnis verschoben werden: ' . $relative);
@@ -2495,8 +2575,12 @@ class UpdateService
 
             // TMP-AP09-3: Nach vollständiger Wiederherstellung enthält das Rollback-Verzeichnis nur noch leere Ordner;
             // sonst blieb nach jedem gescheiterten Versuch ein `365cms_upd_backup_*` neben der Installation liegen.
-            if (!$this->directoryContainsFiles($backupPath)) {
+            // FILES-08: Die eigene Sperrdatei zählt dabei nicht als Inhalt.
+            if (!$this->workdirContainsFiles($backupPath)) {
                 $this->removeDirectory($backupPath);
+            }
+            if ($htaccessBackup !== null && $htaccessBackup['created']) {
+                @unlink($htaccessBackup['path']);
             }
             $this->clearSwapJournal($journal);
 
@@ -2518,11 +2602,125 @@ class UpdateService
             $this->removeDirectory($backupPath);
         }
         $this->clearSwapJournal($journal);
+        if ($htaccessBackup !== null) {
+            Logger::instance()->withChannel('updates.service')->warning('Core-Update: angepasste .htaccess gesichert; eigene Anpassungen in die neue .htaccess übernehmen.', [
+                'backup' => basename($htaccessBackup['path']),
+            ]);
+        }
+    }
+
+    /**
+     * Audit 4.3.6 UPD-01: `.htaccess` des CMS-Root sichern, wenn sie von der Fassung im Paket abweicht. Liegt schon eine
+     * inhaltsgleiche Sicherung vor (erneuter Versuch), wird sie wiederverwendet; sonst `-2`, `-3` … angehängt.
+     *
+     * @return array{path: string, created: bool}|null
+     */
+    private function backupCustomHtaccess(string $targetDir, string $sourceDir): ?array
+    {
+        $current = $targetDir . DIRECTORY_SEPARATOR . '.htaccess';
+        $packaged = $sourceDir . DIRECTORY_SEPARATOR . '.htaccess';
+        if (!is_file($current) || is_link($current) || !is_file($packaged)) {
+            return null;
+        }
+        $currentHash = (string) hash_file('sha256', $current);
+        if (hash_equals((string) hash_file('sha256', $packaged), $currentHash)) {
+            return null;
+        }
+        $version = (string) ($this->pendingSwapJournal['from_version'] ?? (defined('CMS_VERSION') ? (string) CMS_VERSION : Version::CURRENT));
+        $version = preg_replace('/[^0-9A-Za-z.-]+/', '', $version) ?? '';
+        $base = $targetDir . DIRECTORY_SEPARATOR . self::HTACCESS_BACKUP_PREFIX . ($version !== '' ? $version : date('Ymd-His'));
+        for ($i = 1; $i <= 50; $i++) {
+            $candidate = $base . ($i > 1 ? '-' . $i : '');
+            if (is_file($candidate) && !is_link($candidate) && hash_equals($currentHash, (string) hash_file('sha256', $candidate))) {
+                return ['path' => $candidate, 'created' => false];
+            }
+            if (file_exists($candidate) || is_link($candidate)) {
+                continue;
+            }
+            if (!copy($current, $candidate)) {
+                throw new \RuntimeException('Angepasste .htaccess konnte nicht gesichert werden: ' . basename($candidate));
+            }
+            @chmod($candidate, 0640);
+
+            return ['path' => $candidate, 'created' => true];
+        }
+
+        throw new \RuntimeException('Angepasste .htaccess konnte nicht gesichert werden (zu viele Sicherungen im CMS-Root).');
+    }
+
+    /**
+     * Audit 4.3.6 UPD-01: Sicherungen einer angepassten .htaccess im CMS-Root (`.htaccess.bak-*`), neueste zuerst. Für die
+     * Vorabprüfung bzw. Warnzentrale.
+     *
+     * @return list<string> Dateinamen
+     */
+    public static function findHtaccessBackups(?string $root = null): array
+    {
+        $root = rtrim($root ?? (string) ABSPATH, '/\\');
+        $found = [];
+        foreach (is_dir($root) ? (scandir($root) ?: []) : [] as $entry) {
+            if (str_starts_with($entry, self::HTACCESS_BACKUP_PREFIX) && is_file($root . DIRECTORY_SEPARATOR . $entry)) {
+                $found[$entry] = (int) @filemtime($root . DIRECTORY_SEPARATOR . $entry);
+            }
+        }
+        arsort($found);
+
+        return array_keys($found);
+    }
+
+    /**
+     * Audit 4.3.6 UPD-01: Einträge der obersten Ebene, die ein Core-Update entfernen bzw. ersetzen darf: Manifest der
+     * installierten Version und des Pakets, eingebauter Rückfall, Einträge des Pakets. Laufzeitpfade nie.
+     *
+     * @return array<string, true>
+     */
+    private function coreOwnedRootEntries(string $sourceDir, string $targetDir): array
+    {
+        $owned = array_fill_keys(self::CORE_ROOT_ENTRIES_FALLBACK, true);
+        foreach ([$targetDir, $sourceDir] as $root) {
+            foreach (self::readCoreRootManifest($root) as $entry) {
+                $owned[$entry] = true;
+            }
+        }
+        foreach ($this->listDirectoryEntries($sourceDir) as $entry) {
+            $owned[$entry] = true;
+        }
+
+        return array_diff_key($owned, array_flip(self::RUNTIME_CORE_ENTRIES));
+    }
+
+    /**
+     * Liest `core/core-root-entries.json` unter `$root` (`entries` und `obsolete`). Ungültige Namen (Pfadtrenner, `..`)
+     * werden übergangen; fehlt die Datei oder ist sie unlesbar, ist das Ergebnis leer.
+     *
+     * @return list<string>
+     */
+    public static function readCoreRootManifest(string $root): array
+    {
+        $file = rtrim($root, '/\\') . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, self::CORE_ROOT_MANIFEST);
+        if (!is_file($file) || is_link($file)) {
+            return [];
+        }
+        $data = json_decode((string) @file_get_contents($file, false, null, 0, 65536), true);
+        if (!is_array($data) || ($data['format'] ?? null) !== 1) {
+            return [];
+        }
+        $entries = [];
+        foreach (['entries', 'obsolete'] as $key) {
+            foreach (is_array($data[$key] ?? null) ? $data[$key] : [] as $entry) {
+                if (is_string($entry) && $entry !== '.' && $entry !== '..' && preg_match('/^[A-Za-z0-9._-]{1,120}\z/', $entry) === 1) {
+                    $entries[] = $entry;
+                }
+            }
+        }
+
+        return array_values(array_unique($entries));
     }
 
     /**
      * Plan des Inhaltstauschs (INFO-4), deterministisch aus Quelle und Ziel: `backup` = alte Einträge, die ins
-     * Rollback-Verzeichnis wandern (in plugins/ und themes/ nur die mitgelieferten Unterordner), `copied` = Dateien der
+     * Rollback-Verzeichnis wandern (in plugins/ und themes/ nur die mitgelieferten Unterordner, beim Core-Update seit
+     * 4.3.6 nur Einträge vom Core laut coreOwnedRootEntries()), `copied` = Dateien der
      * obersten Ebene, die nur kopiert und dann per rename() überschrieben werden, `movein` = neue Einträge in
      * Einsetzreihenfolge (enthält auch `copied`). Relative Pfade mit DIRECTORY_SEPARATOR.
      *
@@ -2531,6 +2729,9 @@ class UpdateService
     private function buildContentSwapPlan(string $sourceDir, string $targetDir, string $type): array
     {
         $preservedCoreEntries = $type === 'core' ? self::RUNTIME_CORE_ENTRIES : [];
+        // Audit 4.3.6 UPD-01: Beim Core-Update nur Einträge entfernen, die vom Core stammen (Allowlist); unbekannte Einträge
+        // im CMS-Root bleiben stehen. Bis 4.3.5 wanderte alles außer den Laufzeitpfaden ins Rollback und wurde gelöscht.
+        $coreOwnedEntries = $type === 'core' ? $this->coreOwnedRootEntries($sourceDir, $targetDir) : null;
         // In plugins/ und themes/ ersetzt ein Core-Update nur die mitgelieferten Unterordner;
         // nachinstallierte Plugins und eigene Themes bleiben erhalten.
         $mergedCoreEntries = $type === 'core' ? ['plugins', 'themes'] : [];
@@ -2559,6 +2760,10 @@ class UpdateService
                         $plan['backup'][] = $relative;
                     }
                 }
+                continue;
+            }
+
+            if ($coreOwnedEntries !== null && !isset($coreOwnedEntries[$entry])) {
                 continue;
             }
 

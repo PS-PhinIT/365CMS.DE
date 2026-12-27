@@ -84,11 +84,19 @@ function swapTestRun(string $source, string $target, string $backup): ?Throwable
     return null;
 }
 
+/** Manifest der Root-Einträge vom Core (core/core-root-entries.json, Audit 4.3.6 UPD-01). */
+function swapTestManifest(array $entries, array $obsolete = []): string
+{
+    return (string) json_encode(['format' => 1, 'entries' => $entries, 'obsolete' => $obsolete]);
+}
+
 $installed = [
     '.htaccess' => 'alt-htaccess',
     'index.php' => 'alt-index',
     'obsolete.php' => 'entfällt',
     'core/Version.php' => '3.5.6',
+    // Seit 4.3.6 entfernt ein Core-Update nur Einträge vom Core: obsolete.php stand im Manifest der installierten Version.
+    'core/core-root-entries.json' => swapTestManifest(['.htaccess', 'index.php', 'obsolete.php', 'core', 'plugins', 'themes']),
     'config.php' => 'stub',
     'config/app.php' => 'zugangsdaten',
     'uploads/downloads/handbuch.pdf' => 'pdf',
@@ -226,6 +234,167 @@ T::run('Fehler beim Tausch stellt den alten Stand vollständig wieder her', stat
     T::check($error instanceof RuntimeException && str_contains($error->getMessage(), 'Laufzeitpfad'), 'Paket mit Laufzeitpfad wird abgelehnt', $error?->getMessage() ?? 'kein Fehler');
     T::same($before, swapTestRead($base . '/target'), 'Installation ist danach unverändert (inkl. Plugins und Themes)');
     T::same($sourceBefore, swapTestRead($base . '/source'), 'Staging-Inhalt liegt wieder vollständig im Staging');
+
+    swapTestRemove($base);
+});
+
+T::run('Audit 4.3.6 UPD-01: Core-Update lässt fremde Einträge im CMS-Root stehen und sichert eine angepasste .htaccess', static function (): void {
+    $base = sys_get_temp_dir() . '/cms-update-swap-' . bin2hex(random_bytes(4));
+    $foreign = [
+        '.well-known/acme-challenge/tok' => 'acme',
+        '.well-known/security.txt' => 'Contact: mailto:security@example.test',
+        '.user.ini' => 'upload_max_filesize = 64M',
+        'robots.txt' => 'User-agent: *',
+        'favicon.ico' => 'ico',
+        'google1234.html' => 'google-site-verification: google1234.html',
+        'sitemap.xml' => '<urlset/>',
+        'eigener-ordner/datei.txt' => 'eigen',
+    ];
+    $customHtaccess = "RewriteEngine On\nRewriteBase /sub/\n";
+    swapTestTree($base . '/target', $foreign + [
+        '.htaccess' => $customHtaccess,
+        'index.php' => 'alt-index',
+        'obsolete.php' => 'entfällt',
+        'media-proxy.php' => 'bis 4.0 ausgeliefert',
+        'core/Version.php' => '4.3.5',
+        'core/core-root-entries.json' => swapTestManifest(['.htaccess', 'index.php', 'obsolete.php', 'core']),
+        'uploads/2026/12/bild.jpg' => 'bild',
+        'config/app.php' => 'zugangsdaten',
+    ]);
+    swapTestTree($base . '/source', [
+        '.htaccess' => "RewriteEngine On\nRewriteBase /\n",
+        'index.php' => 'neu-index',
+        'core/Version.php' => '4.3.6',
+        'core/core-root-entries.json' => swapTestManifest(['.htaccess', 'index.php', 'core']),
+    ]);
+
+    $error = swapTestRun($base . '/source', $base . '/target', $base . '/rollback');
+    T::check($error === null, 'Tausch ohne Fehler', $error?->getMessage() ?? '');
+    $after = swapTestRead($base . '/target');
+    foreach ($foreign as $path => $content) {
+        T::same($content, $after[$path] ?? null, $path . ' bleibt erhalten');
+    }
+    T::check(!isset($after['obsolete.php']), 'obsolete.php (im Manifest der installierten Version) wird weiterhin entfernt');
+    T::check(!isset($after['media-proxy.php']), 'früher ausgelieferte Core-Datei (eingebauter Rückfall) wird entfernt');
+    T::same('4.3.6', $after['core/Version.php'] ?? null, 'Core ersetzt');
+    T::same("RewriteEngine On\nRewriteBase /\n", $after['.htaccess'] ?? null, '.htaccess aus dem Paket ist aktiv');
+    $backups = array_values(array_filter(array_keys($after), static fn (string $path): bool => str_starts_with($path, '.htaccess.bak-')));
+    T::same(['.htaccess.bak-' . CMS\Version::CURRENT], $backups, 'abweichende .htaccess als .htaccess.bak-<Version> gesichert');
+    T::same($customHtaccess, $after[$backups[0] ?? ''] ?? null, 'Sicherung enthält die angepasste Fassung (RewriteBase /sub/)');
+    T::same($backups, UpdateService::findHtaccessBackups($base . '/target'), 'findHtaccessBackups() findet die Sicherung (Vorabprüfung, Warnzentrale)');
+    T::same('bild', $after['uploads/2026/12/bild.jpg'] ?? null, 'uploads/ unangetastet');
+    T::check(!is_dir($base . '/rollback'), 'Rollback-Verzeichnis wird nach Erfolg entfernt');
+
+    // Zweites Update mit gleicher .htaccess: keine weitere Sicherung; die vorhandene Sicherung bleibt als fremder Eintrag stehen.
+    swapTestRemove($base . '/source');
+    swapTestTree($base . '/source', [
+        '.htaccess' => "RewriteEngine On\nRewriteBase /\n",
+        'index.php' => 'neu-index-2',
+        'core/Version.php' => '4.3.7',
+        'core/core-root-entries.json' => swapTestManifest(['.htaccess', 'index.php', 'core']),
+    ]);
+    $error = swapTestRun($base . '/source', $base . '/target', $base . '/rollback');
+    T::check($error === null, 'zweiter Tausch ohne Fehler', $error?->getMessage() ?? '');
+    $again = swapTestRead($base . '/target');
+    T::same($backups, array_values(array_filter(array_keys($again), static fn (string $path): bool => str_starts_with($path, '.htaccess.bak-'))), 'unveränderte .htaccess: keine neue Sicherung, alte bleibt');
+    T::same('acme', $again['.well-known/acme-challenge/tok'] ?? null, '.well-known bleibt auch beim zweiten Update');
+
+    swapTestRemove($base);
+});
+
+T::run('Audit 4.3.6 UPD-01: gescheiterter Tausch entfernt die .htaccess-Sicherung wieder; fremde Einträge bleiben', static function (): void {
+    $base = sys_get_temp_dir() . '/cms-update-swap-' . bin2hex(random_bytes(4));
+    // Fehler beim Einsetzen von admin/: ohne root über ein schreibgeschütztes Ziel, als root (Container) über ein Paket auf
+    // einem anderen Dateisystem (rename() eines Verzeichnisses scheitert dort mit EXDEV, Dateien kopiert PHP).
+    $isRoot = function_exists('posix_geteuid') && posix_geteuid() === 0;
+    $source = $base . '/source';
+    if ($isRoot) {
+        $shm = '/dev/shm';
+        if (!is_dir($shm) || !is_writable($shm) || @stat($shm)['dev'] === @stat(sys_get_temp_dir())['dev']) {
+            T::info('als root ohne zweites Dateisystem (/dev/shm): Fehlerfall übersprungen');
+
+            return;
+        }
+        $source = $shm . '/cms-update-swap-src-' . bin2hex(random_bytes(4));
+    }
+    swapTestTree($base . '/target', [
+        '.htaccess' => "RewriteBase /sub/\n",
+        'index.php' => 'alt-index',
+        'robots.txt' => 'User-agent: *',
+        '.well-known/security.txt' => 'Contact: x',
+        'core/Version.php' => '4.3.5',
+        'admin/index.php' => 'alt-admin',
+    ]);
+    swapTestTree($source, ['.htaccess' => "RewriteBase /\n", 'index.php' => 'neu-index', 'core/Version.php' => '4.3.6', 'admin/index.php' => 'neu-admin']);
+    $before = swapTestRead($base . '/target');
+    if (!$isRoot) {
+        chmod($base . '/target/admin', 0555);
+        chmod($base . '/target', 0555);
+    }
+    set_error_handler(static fn (): bool => true);   // erwartete Warnungen von rename()
+    $error = swapTestRun($source, $base . '/target', $base . '/rollback');
+    restore_error_handler();
+    if (!$isRoot) {
+        chmod($base . '/target', 0755);
+        chmod($base . '/target/admin', 0755);
+    }
+    T::check($error instanceof RuntimeException, 'Tausch scheitert', $error?->getMessage() ?? 'kein Fehler');
+    T::same($before, swapTestRead($base . '/target'), 'Installation unverändert, keine .htaccess.bak-* übrig');
+    T::check(!is_dir($base . '/rollback'), 'leeres Rollback-Verzeichnis entfernt');
+
+    swapTestRemove($base);
+    swapTestRemove($source);
+});
+
+T::run('Audit 4.3.6 UPD-01: Manifest der Root-Einträge entspricht dem Update-Paket und dem eingebauten Rückfall', static function (): void {
+    $manifest = json_decode((string) file_get_contents(ABSPATH . UpdateService::CORE_ROOT_MANIFEST), true);
+    T::check(is_array($manifest) && ($manifest['format'] ?? null) === 1, 'core/core-root-entries.json lesbar (format 1)');
+    $runtime = ['backups', 'cache', 'config', 'config.php', 'logs', 'marketplace', 'private', 'uploads', 'update.json'];
+    $tracked = [];
+    // Versionierte Einträge laut Git; ohne Git (Container) die Einträge des Arbeitsverzeichnisses CMS/.
+    exec('git -C ' . escapeshellarg(ABSPATH) . ' ls-files . 2>/dev/null', $files, $code);
+    if ($code === 0 && $files !== []) {
+        foreach ($files as $file) {
+            $tracked[explode('/', $file, 2)[0]] = true;
+        }
+    } else {
+        foreach (array_diff(scandir(ABSPATH) ?: [], ['.', '..']) as $entry) {
+            $tracked[$entry] = true;
+        }
+    }
+    $expected = array_values(array_diff(array_keys($tracked), $runtime));
+    sort($expected);
+    $entries = (array) ($manifest['entries'] ?? []);
+    sort($entries);
+    T::same($expected, $entries, 'entries = oberste Ebene des Update-Pakets (versionierte Einträge ohne Laufzeitpfade und update.json)');
+    $fallback = (new ReflectionClassConstant(UpdateService::class, 'CORE_ROOT_ENTRIES_FALLBACK'))->getValue();
+    $listed = array_merge((array) ($manifest['entries'] ?? []), (array) ($manifest['obsolete'] ?? []));
+    sort($listed);
+    sort($fallback);
+    T::same($listed, $fallback, 'eingebauter Rückfall = entries + obsolete des Manifests');
+    T::same([], array_values(array_intersect($listed, ['backups', 'cache', 'config', 'config.php', 'logs', 'marketplace', 'private', 'uploads'])), 'keine Laufzeitpfade im Manifest');
+    T::same(UpdateService::readCoreRootManifest(ABSPATH), array_values(array_unique($listed === [] ? [] : array_merge((array) $manifest['entries'], (array) $manifest['obsolete']))), 'readCoreRootManifest() liest entries und obsolete');
+});
+
+T::run('Audit 4.3.6 FILES-08: Staging- und Rollback-Verzeichnisse sind ab dem Anlegen gesperrt', static function (): void {
+    $base = sys_get_temp_dir() . '/cms-update-swap-' . bin2hex(random_bytes(4));
+    mkdir($base, 0755, true);
+    $service = (new ReflectionClass(UpdateService::class))->newInstanceWithoutConstructor();
+    $stage = (new ReflectionMethod($service, 'createAdjacentTemporaryDirectory'))->invoke($service, $base, '365cms_upd_stage_');
+    T::check(preg_match(UpdateService::UPDATE_WORKDIR_PATTERN, basename($stage)) === 1, 'Name nach UPDATE_WORKDIR_PATTERN');
+    T::same("Require all denied\n", (string) @file_get_contents($stage . '/.htaccess'), 'Staging: .htaccess mit Require all denied direkt nach dem Anlegen');
+
+    // Core-Tausch: Rollback ohne eigene .htaccess im Plan bekommt die Sperre; nach Erfolg wird es entfernt.
+    swapTestTree($base . '/target', ['index.php' => 'alt', 'core/Version.php' => '4.3.5', 'admin/a.php' => 'alt']);
+    swapTestTree($base . '/source', ['index.php' => 'neu', 'core/Version.php' => '4.3.6', 'admin/a.php' => 'neu']);
+    $plan = (new ReflectionMethod($service, 'buildContentSwapPlan'))->invoke($service, $base . '/source', $base . '/target', 'core');
+    T::check(!in_array('.htaccess', $plan['backup'], true) && !in_array('.htaccess', $plan['copied'], true), 'Plan ohne .htaccess');
+    $error = swapTestRun($base . '/source', $base . '/target', $base . '/365cms_upd_backup_0123456789abcdef');
+    T::check($error === null && !is_dir($base . '/365cms_upd_backup_0123456789abcdef'), 'Tausch erfolgreich, Rollback entfernt', $error?->getMessage() ?? '');
+
+    $updateService = (string) file_get_contents(ABSPATH . 'core/Services/UpdateService.php');
+    T::check(str_contains($updateService, '$this->writeWorkdirGuard($backupPath);') && substr_count($updateService, '$this->writeWorkdirGuard(') >= 3, 'Sperre in Staging, Plugin-/Theme-Rollback und Core-Rollback');
+    T::check(str_contains($updateService, "self::UPDATE_STAGE_PACKAGE_DIR") && str_contains($updateService, '$zip->extractTo($extractRoot)'), 'Paket wird neben der Sperrdatei in einen Unterordner entpackt');
 
     swapTestRemove($base);
 });
