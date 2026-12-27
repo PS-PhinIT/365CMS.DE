@@ -38,7 +38,7 @@ final class StoredSecretKeyReport
     }
 
     /**
-     * @return array{current_key: string, previous_configured: int, total: int, stores: array<string, array<string, int>>,
+     * @return array{weak_key: bool, current_key: string, previous_configured: int, total: int, stores: array<string, array<string, int>>,
      *     previous: array<string, int>, missing: array<string, int>, unavailable: list<string>}
      *     `stores`: je Speicher Schlüssel-ID → Anzahl; `previous`: Werte je früherem, noch vorhandenem Schlüssel;
      *     `missing`: Werte je Schlüssel-ID, die im Schlüsselring fehlt; `unavailable`: nicht lesbare Speicher
@@ -54,6 +54,8 @@ final class StoredSecretKeyReport
 
         $current = $this->crypto->currentKeyId();
         $report = [
+            // Audit 4.3.6 (PRIV-06): Schlüssel aus Platzhaltern bzw. leeren AUTH_KEY/SECURE_AUTH_KEY abgeleitet.
+            'weak_key' => $this->crypto->hasWeakKey(),
             'current_key' => $current,
             'previous_configured' => $this->crypto->previousKeyCount(),
             'total' => 0,
@@ -120,6 +122,18 @@ final class StoredSecretKeyReport
         $unavailable = (array) ($report['unavailable'] ?? []);
         $unavailableHint = $unavailable === [] ? '' : ' Nicht geprüft (Tabelle nicht lesbar): '
             . implode(', ', array_map(static fn (string $store): string => self::STORE_LABELS[$store] ?? $store, $unavailable)) . '.';
+
+        // Audit 4.3.6 (PRIV-06): Ohne CMS_ENCRYPTION_KEY und mit Platzhaltern in AUTH_KEY/SECURE_AUTH_KEY ist der Hauptschlüssel aus
+        // öffentlich bekannten Texten ableitbar; ein Datenbankabzug genügt dann zum Entschlüsseln. Vorher nur im Backup-Status.
+        if (!empty($report['weak_key'])) {
+            return [
+                'status' => 'critical',
+                'detail' => sprintf(
+                    'Kein sicherer Schlüssel konfiguriert: CMS_ENCRYPTION_KEY fehlt und AUTH_KEY/SECURE_AUTH_KEY sind leer oder Platzhalter der Vorlage. Der Schlüssel ist öffentlich ableitbar, neue Geheimnisse (Passwörter, TOTP, Webhook-Geheimnisse) werden deshalb nicht gespeichert. In config/app.php einen zufälligen CMS_ENCRYPTION_KEY setzen (64 Hex-Zeichen); vorhandene Geheimnisse (%d) werden danach umgeschlüsselt. Kann ein Datenbankabzug in fremde Hände gelangt sein, die Geheimnisse beim jeweiligen Anbieter erneuern.',
+                    (int) ($report['total'] ?? 0)
+                ) . $unavailableHint,
+            ];
+        }
 
         $missing = (array) ($report['missing'] ?? []);
         if ($missing !== []) {

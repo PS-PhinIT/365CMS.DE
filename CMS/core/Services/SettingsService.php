@@ -174,7 +174,16 @@ class SettingsService
     public function set(string $group, string $key, mixed $value, bool $encrypted = false, int $autoload = 0): bool
     {
         $optionName = $this->buildOptionName($group, $key);
-        $storedValue = $this->encodeValue($value, $encrypted, $optionName);
+        try {
+            $storedValue = $this->encodeValue($value, $encrypted, $optionName);
+        } catch (WeakEncryptionKeyException $e) {
+            // Audit 4.3.6 (PRIV-06): Geheimnis mit öffentlich ableitbarem Schlüssel nicht speichern; der bisherige Wert bleibt.
+            $this->logger->error('Verschlüsselter Settings-Wert nicht gespeichert: kein sicherer Schlüssel konfiguriert ({option}).', [
+                'option' => $optionName,
+                'reason' => $e->getMessage(),
+            ]);
+            return false;
+        }
         $autoload = $autoload === 1 ? 1 : 0;
         // Release-Prüfung 4.1.0 (PERF, db:7): Gruppen-Cache auch bei fehlgeschlagenem Schreiben verwerfen.
         $this->groupCache = [];

@@ -171,9 +171,19 @@ final class CryptoService
     /**
      * Verschlüsselt einen Wert. $binding (z. B. Optionsname oder Benutzer-ID) wird als
      * Associated Data authentifiziert: ein Chiffrat lässt sich nicht in eine andere Zeile kopieren.
+     *
+     * Audit 4.3.6 (PRIV-06): Mit schwachem Schlüssel (hasWeakKey(): kein CMS_ENCRYPTION_KEY, AUTH_KEY/SECURE_AUTH_KEY leer
+     * oder Platzhalter der Vorlage) wird nichts verschlüsselt: Der Schlüssel wäre aus öffentlich bekannten Texten ableitbar.
+     * Vorhandene Werte bleiben lesbar (decrypt()); Sicherheits-Audit und Systemstatus melden den Zustand als kritisch.
+     *
+     * @throws WeakEncryptionKeyException bei schwachem Schlüssel
      */
     public function encrypt(string $plainText, string $context, string $binding = ''): string
     {
+        if ($this->weakKey) {
+            throw new WeakEncryptionKeyException();
+        }
+
         $keyId = $this->currentKeyId;
         $key = $this->subKey($this->keys[$keyId], $context);
 
