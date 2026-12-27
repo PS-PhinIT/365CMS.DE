@@ -63,4 +63,16 @@ T::run('Inventar: Versionen wie in DOC/assets/README.md', static function () use
     }
 });
 
+T::run('Inventar: Lizenz und Website wie in DOC/assets/README.md, jede Zeile hat Kategorie und Zweck', static function () use ($rows): void {
+    $listed = array_column($rows, null, 'name');
+    foreach (file(dirname(ABSPATH) . '/DOC/assets/README.md') ?: [] as $line) {
+        if (preg_match('/^\| [^|]+ \| `([^`]+)`[^|]* \| `CMS\/assets\/[^|]*\| [^|]+ \| [^|]+ \| ([^|]+?) \| \[[^\]]+\]\((https?:[^)]+)\) \|/', $line, $m) === 1) {
+            T::same([$m[2], $m[3]], [$listed[$m[1]]['license'] ?? '', $listed[$m[1]]['website'] ?? ''], $m[1] . ': Lizenz und Website');
+        }
+    }
+    foreach ($rows as $row) {
+        T::check($row['category'] !== '' && $row['purpose'] !== '' && $row['size'] > 0, $row['name'] . ': Kategorie, Zweck und Größe');
+    }
+});
+
 T::finish();
