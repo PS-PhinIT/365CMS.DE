@@ -698,7 +698,7 @@ Working model for this project:
 
 **Repo ↔ runtime file under `CMS/` ↔ deploy ↔ live check**
 
-Version source of truth: `CMS/core/Version.php` (`Version::CURRENT`). `CMS/update.json`, the feed `marketplace/core/365cms/update.json` on the marketplace host, the release manifests under `RELEASE/` and the newest `Changelog.md` heading must show the same version. Every PR gets its own version: new `Changelog.md` heading `### vX.Y.Z — DD.MM.YYYY` (no "unreleased" sections or `–` placeholders in the version column), `Version::CURRENT`, both `update.json` files and the release packages `RELEASE/365CMS-X.Y.Z-{update,full}.zip` with `SHA256SUMS` (unsigned since 4.2.21) are updated in the same PR.
+Version source of truth: `CMS/core/Version.php` (`Version::CURRENT`). `CMS/update.json`, the feed `marketplace/core/365cms/update.json` on the marketplace host, the published core feed `RELEASE/PUBLIC/core/365cms/update.json` and the newest `Changelog.md` heading must show the same version. Every PR gets its own version: new `Changelog.md` heading `### vX.Y.Z — DD.MM.YYYY` (no "unreleased" sections or `–` placeholders in the version column), `Version::CURRENT`, both `update.json` files and the release packages `RELEASE/PUBLIC/core/365cms/365CMS-X.Y.Z-{update,full}.zip` with `RELEASE/PUBLIC/SHA256SUMS` (unsigned since 4.2.21; until 4.3.3 directly under `RELEASE/`) are updated in the same PR.
 
 **Deutsch**
 
@@ -710,7 +710,7 @@ Arbeitsmodell dieses Projekts:
 
 **Repo ↔ Runtime-Datei unter `CMS/` ↔ Deploy ↔ Live-Prüfung**
 
-Versionsquelle: `CMS/core/Version.php` (`Version::CURRENT`). `CMS/update.json`, der Feed `marketplace/core/365cms/update.json` auf dem Marketplace-Host, die Release-Manifeste unter `RELEASE/` und die oberste Überschrift in `Changelog.md` müssen dieselbe Version zeigen. Jeder PR erhält eine eigene Version: neue Überschrift `### vX.Y.Z — TT.MM.JJJJ` in `Changelog.md` (keine Abschnitte „Unveröffentlicht“ und keine `–`-Platzhalter in der Versionsspalte); `Version::CURRENT`, beide `update.json` und die Release-Pakete `RELEASE/365CMS-X.Y.Z-{update,full}.zip` samt `SHA256SUMS` (seit 4.2.21 unsigniert) werden im selben PR angepasst.
+Versionsquelle: `CMS/core/Version.php` (`Version::CURRENT`). `CMS/update.json`, der Feed `marketplace/core/365cms/update.json` auf dem Marketplace-Host, der veröffentlichte Core-Feed `RELEASE/PUBLIC/core/365cms/update.json` und die oberste Überschrift in `Changelog.md` müssen dieselbe Version zeigen. Jeder PR erhält eine eigene Version: neue Überschrift `### vX.Y.Z — TT.MM.JJJJ` in `Changelog.md` (keine Abschnitte „Unveröffentlicht“ und keine `–`-Platzhalter in der Versionsspalte); `Version::CURRENT`, beide `update.json` und die Release-Pakete `RELEASE/PUBLIC/core/365cms/365CMS-X.Y.Z-{update,full}.zip` samt `RELEASE/PUBLIC/SHA256SUMS` (seit 4.2.21 unsigniert; bis 4.3.3 direkt unter `RELEASE/`) werden im selben PR angepasst.
 
 ---
 
