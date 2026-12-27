@@ -240,7 +240,10 @@ final class FormSubmissionService
     }
 
     /**
-     * @param array{form_id?: int, status?: string, search?: string, user_id?: int, ids?: list<int>, order?: string} $filter
+     * Formulartitel und -schlüssel als Unterabfragen statt LEFT JOIN (Audit 4.2 AP-12.2): Mit nur einer Tabelle im FROM nutzt auch
+     * MySQL 8.0 bei wenigen Formularen den Index für ORDER BY … LIMIT, statt per Hash-Join alle Eingänge zu lesen und zu sortieren.
+     *
+     * @param array{form_id?: int, status?: string, search?: string, user_id?: int, ids?: list<int>, order?: string, before?: array{0: string, 1: int}} $filter
      * @return list<array<string, mixed>>
      */
     public function list(array $filter = [], int $offset = 0, int $limit = 25): array
@@ -250,9 +253,11 @@ final class FormSubmissionService
         $offset = max(0, $offset);
         $order = ($filter['order'] ?? '') === 'trashed' ? 's.trashed_at DESC, s.id DESC' : 's.created_at DESC, s.id DESC';
         $rows = $this->db->get_results(
-            "SELECT s.*, f.title AS form_title, f.form_key AS form_key,
+            "SELECT s.*,
+                    (SELECT f.title FROM {$this->formsTable} f WHERE f.id = s.form_id) AS form_title,
+                    (SELECT f.form_key FROM {$this->formsTable} f WHERE f.id = s.form_id) AS form_key,
                     (SELECT COUNT(*) FROM {$this->filesTable} sf WHERE sf.submission_id = s.id) AS file_count
-               FROM {$this->table} s LEFT JOIN {$this->formsTable} f ON f.id = s.form_id
+               FROM {$this->table} s
               WHERE {$where}
               ORDER BY {$order}
               LIMIT {$limit} OFFSET {$offset}",
@@ -484,9 +489,13 @@ final class FormSubmissionService
         }
 
         $generator = (function () use ($filter, $base, $fieldColumns, $contentColumn): \Generator {
-            $offset = 0;
+            // Blättern über (created_at, id) statt OFFSET (Audit 4.2 AP-12.2): OFFSET liest bei jedem Stapel alle vorherigen
+            // Zeilen erneut (quadratisch) und verschiebt sich, wenn während des Exports Eingänge hinzukommen oder gelöscht werden.
+            // Die Reihenfolge ist die der Liste (s.created_at DESC, s.id DESC), deshalb ohne 'order'.
+            $cursor = $filter;
+            unset($cursor['order'], $cursor['before']);
             do {
-                $batch = $this->list($filter, $offset, 500);
+                $batch = $this->list($cursor, 0, 500);
                 foreach ($batch as $submission) {
                     $row = array_combine($base, [
                         (string) $submission['id'],
@@ -512,7 +521,10 @@ final class FormSubmissionService
                     }
                     yield $row;
                 }
-                $offset += count($batch);
+                $last = end($batch);
+                if ($last !== false) {
+                    $cursor['before'] = [(string) $last['created_at'], (int) $last['id']];
+                }
             } while (count($batch) === 500);
         })();
 
@@ -702,7 +714,10 @@ final class FormSubmissionService
     }
 
     /**
-     * @param array{form_id?: int, status?: string, search?: string, user_id?: int, ids?: list<int>} $filter
+     * 'before' ist nur für den Export (Blättern über Datum und ID, Reihenfolge s.created_at DESC, s.id DESC) und kommt nie aus
+     * Anfragedaten: FormSubmissionsModule::serviceFilter() baut nur form_id, status und search.
+     *
+     * @param array{form_id?: int, status?: string, search?: string, user_id?: int, ids?: list<int>, before?: array{0: string, 1: int}} $filter
      * @return array{0: string, 1: list<mixed>}
      */
     private function buildWhere(array $filter): array
@@ -732,6 +747,11 @@ final class FormSubmissionService
                 $where[] = 's.id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')';
                 array_push($params, ...$ids);
             }
+        }
+        if (isset($filter['before']) && is_array($filter['before']) && count($filter['before']) === 2) {
+            [$beforeAt, $beforeId] = $filter['before'];
+            $where[] = '(s.created_at < ? OR (s.created_at = ? AND s.id < ?))';
+            array_push($params, (string) $beforeAt, (string) $beforeAt, (int) $beforeId);
         }
         $search = trim((string) ($filter['search'] ?? ''));
         if ($search !== '') {

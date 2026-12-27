@@ -800,17 +800,13 @@ final class ThemeRouter
             $categoryIds = [(int) ($category->id ?? 0)];
         }
 
+        // Audit 4.2 NEW-01 (Lasttest AP-12): Beiträge der Kategorie (Haupt- oder Zusatzkategorie) zuerst über die Indizes idx_category
+        // und idx_category_id, statt für jeden veröffentlichten Beitrag „category_id IN … OR EXISTS …“ auszuwerten (50.000 Beiträge:
+        // 0,6 bis 0,8 s je Abfrage). Die Veröffentlichungs- und Sprachbedingung prüft der Optimierer dann über idx_status_locale_*.
         $categoryPlaceholders = implode(',', array_fill(0, count($categoryIds), '?'));
-        $categoryMatchSql = "(
-            p.category_id IN ({$categoryPlaceholders})
-            OR EXISTS (
-                SELECT 1
-                FROM {$prefix}post_category_rel pcr
-                WHERE pcr.post_id = p.id
-                  AND pcr.category_id IN ({$categoryPlaceholders})
-            )
-        )";
-        $where = [\cms_post_publication_where('p'), $this->buildPostLocaleAvailabilityExpression('p', $locale), $categoryMatchSql];
+        $categoryPostsSql = "(SELECT id FROM {$prefix}posts WHERE category_id IN ({$categoryPlaceholders})
+             UNION SELECT post_id FROM {$prefix}post_category_rel WHERE category_id IN ({$categoryPlaceholders}))";
+        $where = [\cms_post_publication_where('p'), $this->buildPostLocaleAvailabilityExpression('p', $locale)];
         $params = array_merge($categoryIds, $categoryIds);
 
         if ($query !== '') {
@@ -820,9 +816,14 @@ final class ThemeRouter
         }
 
         $whereSql = implode(' AND ', $where);
+        // Mit Suchbegriff muss jede Zeile gelesen werden (LIKE auf Titel, Auszug, Inhalt): dann ausdrücklich erst die Beiträge der
+        // Kategorie, sonst liest der Optimierer alle veröffentlichten Beiträge (50.000 Beiträge: 0,8 statt 2,2 s je Abfrage).
+        // Ohne Suchbegriff wählt er selbst (Index idx_status_locale_* ohne Zeilenzugriff, bei kleinen Kategorien die Kategorie zuerst).
+        $joinOrder = $query !== '' ? 'STRAIGHT_JOIN ' : '';
         $total = (int) $db->get_var(
-            "SELECT COUNT(*)
-             FROM {$prefix}posts p
+            "SELECT {$joinOrder}COUNT(*)
+             FROM {$categoryPostsSql} cat
+             JOIN {$prefix}posts p ON p.id = cat.id
              WHERE {$whereSql}",
             $params
         );
@@ -833,17 +834,43 @@ final class ThemeRouter
         }
         $offset = ($page - 1) * $perPage;
 
+        // Sortiert werden nur IDs, ganze Zeilen nur für die Seite; p.id DESC macht die Reihenfolge bei gleichem Datum eindeutig (kein
+        // Doppeln über Seiten). Ohne Suchbegriff der Sortierschlüssel COALESCE(published_at, created_at) in zwei getrennten Teilen: mit
+        // Datum ist er published_at und steht im Index idx_status_locale_* (ohne Zeilenzugriff), created_at wird nur für Beiträge ohne
+        // Veröffentlichungsdatum gelesen (50.000 Beiträge, Kategorie mit 9.900: 35 statt 440 ms).
+        if ($query === '') {
+            $pickSql = "SELECT p.id, p.published_at AS sort_at
+                  FROM {$categoryPostsSql} cat
+                  JOIN {$prefix}posts p ON p.id = cat.id
+                 WHERE {$whereSql} AND p.published_at IS NOT NULL
+                UNION ALL
+                SELECT p.id, p.created_at AS sort_at
+                  FROM {$categoryPostsSql} cat
+                  JOIN {$prefix}posts p ON p.id = cat.id
+                 WHERE {$whereSql} AND p.published_at IS NULL";
+            $pickParams = array_merge($params, $params);
+        } else {
+            $pickSql = "SELECT STRAIGHT_JOIN p.id, COALESCE(p.published_at, p.created_at) AS sort_at
+                  FROM {$categoryPostsSql} cat
+                  JOIN {$prefix}posts p ON p.id = cat.id
+                 WHERE {$whereSql}";
+            $pickParams = $params;
+        }
         $posts = $db->get_results(
             // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- Werte über Platzhalter; Spalten- und Sprachausdruck aus fester Liste bzw. geprüftem Sprachcode, LIMIT als Ganzzahl
             "SELECT p.*, c.name AS category_name, " . $this->categorySlugSelectExpression($locale) . ",
                     COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), NULLIF(u.username, ''), 'Autor') AS author_name
-             FROM {$prefix}posts p
+             FROM (
+                SELECT part.id, part.sort_at
+                  FROM ({$pickSql}) part
+                 ORDER BY part.sort_at DESC, part.id DESC
+                 LIMIT {$perPage} OFFSET {$offset}
+             ) pick
+             JOIN {$prefix}posts p ON p.id = pick.id
              LEFT JOIN {$prefix}users u ON u.id = p.author_id
              LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
-             WHERE {$whereSql}
-             ORDER BY COALESCE(p.published_at, p.created_at) DESC
-             LIMIT {$perPage} OFFSET {$offset}",
-            $params
+             ORDER BY pick.sort_at DESC, pick.id DESC",
+            $pickParams
         ) ?: [];
 
         ThemeManager::instance()->render('category', [
