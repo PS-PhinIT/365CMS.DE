@@ -47,7 +47,8 @@ Beim Abschließen einer Auskunft legt `AccountPrivacyExport` eine JSON-Datei `ac
 
 - **Ohne Konto** (Anfrage per Post oder E-Mail): Die Datei enthält nur die Abschnitte mit Adressbezug, also Gast-Kommentare und Gast-Bestellungen. Liefert die Adresse nichts, wird keine Datei angelegt; die Erfolgsmeldung nennt dann keinen Dateinamen.
 - **Download:** Die Liste „Export-Dateien: Kontodaten“ unter der Auskunftstabelle zeigt die letzten 20 Dateien. Der Download prüft den Dateinamen gegen ein festes Muster und sendet die Datei mit `Cache-Control: no-store`.
-- **Aufbewahrung:** Dateien werden nach 30 Tagen beim nächsten Export entfernt. Jeder Export wird im Audit-Log als `legal.privacy.account_export` vermerkt.
+- **Aufbewahrung:** Dateien werden nach 30 Tagen entfernt, seit 4.3.6 vom täglichen Cron (vorher erst beim nächsten Export); dasselbe gilt für die Rechnungsexporte (`invoices/privacy-exports/`). Jeder Export wird im Audit-Log als `legal.privacy.account_export` vermerkt.
+- **Löschung (seit 4.3.6):** Wird das Konto endgültig gelöscht oder ein Löschantrag ausgeführt (`dsgvo_delete_data`), löscht `PrivacyExportFiles` sofort alle Exportdateien der Person aus Konto, Rechnungen, Formularen, Newsletter und Community; zugeordnet über `subject.user_id` bzw. `subject.email` der Datei. Audit-Eintrag `legal.privacy.exports_deleted`.
 - Funktionsbereiche wie Community, Formulare, Newsletter und Rechnungen legen weiterhin eigene Dateien über `dsgvo_export_data` an (siehe unten).
 
 ### Aktionen: Löschung (`scope=deletion`)

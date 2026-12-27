@@ -137,7 +137,7 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | `cms_password_policy` | Filter | `$policy` (`min_length`, `require_uppercase`/`_lowercase`/`_digit`/`_special`, `max_age_days`, `history`); Ergebnis kann die Einstellungen nur verschärfen, nie abschwächen |
 | `subscription_assigned` | Action | `$userId, $planId` |
 | `dsgvo_export_data` | Action | `$userId, $email` (Auskunft abgeschlossen) |
-| `dsgvo_delete_data` | Action | `$userId, $email` (unmittelbar vor der endgültigen Kontolöschung: Plugins löschen hier ihre Daten) |
+| `dsgvo_delete_data` | Action | `$userId, $email` (unmittelbar vor der endgültigen Kontolöschung: Plugins löschen hier ihre Daten). Ausgelöst vom ausgeführten Löschantrag und seit 4.3.6 auch vom endgültigen Löschen unter *Benutzer* (`UserService::deleteUser($id, true)`), je Löschung genau einmal. `$email` ist nur die bestätigte Adresse (`EmailVerificationService::matchableEmail()`), sonst leer |
 | `performance_cache_purged` | Action | `'all', $report` |
 | `performance_cdn_purge_requested` | Action | `$payload` (CDN-Purge durch Plugin) |
 | `cms_data_retention_days` | Filter | `$days`: Tage je Bereich (`page_views`, `core_web_vitals`, `not_found_logs`, `log_files`, `lock_files` (seit 4.3.2), `activity_log`, `audit_log`, `security_log`, `alert_state`); 0 = nicht löschen, sonst mindestens 7 Tage (Protokolle 90), höchstens 3650 (`DataRetentionService::getRetentionDays()`) |

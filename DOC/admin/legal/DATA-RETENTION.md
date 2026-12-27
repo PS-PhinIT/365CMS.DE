@@ -22,6 +22,10 @@ where the data lives; comment IP retention is configured on this page.
 | Freie Sperrdateien (`cache/locks/*.lock` bzw. `CMS_LOCK_PATH`, etwa `cms-importer-<id>.lock`; seit 4.3.2). Seit 4.3.3 nur Sperrdateien von 365CMS: leer mit bekanntem Namen aus Core oder angemeldetem Plugin, oder mit gültiger Sperrinfo einer abgebrochenen Sperre (dann unabhängig vom Namen). Andere Dateien bleiben liegen; die Regel meldet sie im Protokoll `retention` als Warnung („fremde Dateien im Sperrverzeichnis nicht gelöscht“). Ein eigenes `CMS_LOCK_PATH` trotzdem nur für 365CMS nutzen, nie `/run/lock`, `/var/lock` oder `/tmp` | `lock_files` | 30 Tage unbenutzt | Löschen (gehaltene Sperren bleiben) | Filter |
 | Aktivitäts-/Audit-Protokoll | `activity_log`, `audit_log` | nie | Löschen | Sicherheit → Sicherheits-Audit |
 | Sicherheitsprotokoll (Abweisungen von Firewall, Antispam, Formularen und Community mit IP und Browserkennung) | `security_log` | 7 Tage | Löschen, auch bei ausgeschalteter Firewall | Filter |
+| Abgelaufene Sitzungen (Sitzungsregister mit IP und Browserkennung; seit 4.3.6) | `sessions` | 1 Tag nach Ablauf der Sitzung; Altzeilen ohne Ablaufzeit 1 Jahr plus Frist nach der letzten Aktivität | Löschen | Filter (mindestens 1 Tag) |
+| Abgelaufene Passwort-Links (mit E-Mail-Adresse; seit 4.3.6) | `password_resets` | 1 Tag nach Ablauf des Links | Löschen | Filter (mindestens 1 Tag) |
+| Anmeldeversuche und Ratenlimits (Kennung, IP; seit 4.3.6) | `login_attempts` | 2 Tage nach dem Versuch, länger als jede Sperre (längstes Fenster: 1 Tag) | Löschen | Filter (mindestens 2 Tage) |
+| Abgelaufene E-Mail-Bestätigungen (offene E-Mail-Änderungen `pending_email*` und Bestätigungs-Links `email_verification_token`/`_expires` im Benutzerkonto; seit 4.3.6) | `email_tokens` | 1 Tag nach Ablauf des Links | Löschen; der Bestätigungsstatus `email_verified_at` bleibt | Filter (mindestens 1 Tag) |
 | Suchbegriff-Statistik | `search_terms` | 365 Tage | Löschen | Suchindex → Einstellungen |
 | Download-Abrufe (Rohdaten) | `downloads.events` | 90 Tage | Löschen | Downloads → Einstellungen |
 | Formulareingänge | `forms.submissions` | 365 Tage (je Formular änderbar) | Löschen samt Dateien | Formulare → Einstellungen |
@@ -42,6 +46,16 @@ where the data lives; comment IP retention is configured on this page.
 | Community: Verwarnungen | `community.warnings` | 730 Tage nach Ablauf; ohne Ablauf 1825 Tage nach Anlage | Löschen | Community |
 | Community: Sperren | `community.bans` | 365 Tage nach Aufheben/Ablauf; dauerhaft bis zur Aufhebung | Löschen | Community |
 | Community: Bearbeitungsverlauf | `community.revisions` | 365 Tage | Löschen, jüngste Fassung bleibt | Community |
+
+Die Regeln `sessions`, `password_resets`, `login_attempts` und `email_tokens` (seit 4.3.6) zählen die Frist ab dem
+Ablauf bzw. ab dem Versuch. Vorher blieben diese Daten unbegrenzt liegen oder wurden nur zufällig bei einer Anmeldung
+bereinigt.
+
+Bezeichnungen und Beschreibungen der eingebauten Regeln (Core, Mail, Webhooks, Rechnungen, Community) kommen seit 4.3.6
+aus den Sprachschlüsseln `retention.rule.<schlüssel>` und `retention.rule.<schlüssel>_desc` (`CMS/lang/de.yaml`,
+`en.yaml`); der Hinweis „Frist per Filter …“ aus `retention.rule.filter_hint`. Die englische Oberfläche zeigt sie damit
+auf Englisch. Plugins übergeben ihre Texte weiter selbst; `RetentionRule::text($schlüssel, $rückfall)` liefert die
+Übersetzung oder den Rückfalltext.
 
 Gelöscht wird in Blöcken zu 5 000 Zeilen: je Tabelle und Lauf mindestens 40 Blöcke, danach weiter, solange das
 Zeitbudget von 20 Sekunden reicht (höchstens 2 000 Blöcke). Große Rückstände werden so in wenigen Läufen abgebaut.
