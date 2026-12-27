@@ -503,6 +503,31 @@ body.admin-body .cms-editor-title-input::placeholder {
     font-size: 0.75rem;
 }
 
+/* Redaktionshilfe „Werbelinks ohne Kennzeichnung“ (4.3.5, S-10): Hinweis, kein Pflichtpunkt */
+.cms-editor-checklist__advice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem 0.375rem;
+    margin: 0.5rem 0 0;
+    padding: 0.5rem 0.625rem;
+    border-left: 3px solid #b45309;
+    border-radius: var(--cms-radius);
+    background: #fff7ed;
+    color: #7c2d12;
+    font-size: 0.8125rem;
+}
+
+.cms-editor-checklist__advice[hidden],
+.cms-editor-sponsored__details[hidden],
+.cms-editor-sponsored__warning[hidden] {
+    display: none;
+}
+
+.cms-editor-sponsored__warning {
+    color: #9a3412;
+}
+
 /* Einklappbare Bereiche */
 .cms-editor-panel {
     border: 1px solid var(--cms-border);

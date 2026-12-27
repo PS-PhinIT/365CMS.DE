@@ -439,7 +439,7 @@ main.site-main       { padding: 0 !important; margin: 0 !important; }
         <div class="section-label"><h2>Aktuelle Beiträge</h2></div>
         <div class="card-grid">
             <?php foreach ($lpPosts as $post): ?>
-            <div class="card">
+            <div class="card<?php echo meridian_post_sponsored_class($post); ?>">
                 <div class="card-thumb" style="background:<?php echo meridian_cat_gradient($post->category_name ?? ''); ?>">
                     <?php if ($post->featured_image): ?>
                     <?php
@@ -472,7 +472,7 @@ main.site-main       { padding: 0 !important; margin: 0 !important; }
                     <p><?php echo meridian_excerpt((string)($post->excerpt ?: $post->content), 100); ?></p>
                     <div class="card-footer">
                         <time><?php echo meridian_format_date($post->published_at ?? $post->created_at, true); ?></time>
-                        <?php echo meridian_post_update_badge($post); ?>
+                        <?php echo meridian_post_sponsored_badge($post), meridian_post_update_badge($post); ?>
                         <a href="<?php echo htmlspecialchars(meridian_post_url($post), ENT_QUOTES, 'UTF-8'); ?>" class="read-link">Lesen →</a>
                     </div>
                 </div>

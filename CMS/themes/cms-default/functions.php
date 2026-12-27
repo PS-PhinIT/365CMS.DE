@@ -1438,7 +1438,59 @@ if (!function_exists('meridian_post_update_badge')) {
             ? trim((string) ($post['content_updated_at'] ?? ''))
             : trim((string) ($post->content_updated_at ?? ''));
 
-        return $contentUpdatedAt !== '' ? '<span class="meridian-update-badge">[UPDATE]</span>' : '';
+        // Text übersetzbar (4.3.5, S-07); Standard „UPDATE“ in beiden Sprachen, die Ausgabe bleibt gleich.
+        if ($contentUpdatedAt === '') {
+            return '';
+        }
+        $label = meridian_t('theme.post.update_badge');
+        $label = $label !== '' && $label !== 'theme.post.update_badge' ? $label : 'UPDATE';
+
+        return '<span class="meridian-update-badge">[' . esc_html($label) . ']</span>';
+    }
+}
+
+/**
+ * Kennzeichnung „Anzeige“ eines Beitrags (4.3.5, S-07, D436-08) an allen Stellen des Update-Badges, in der Einzelansicht
+ * vor dem Titel (`single`) und als Hinweiskasten am Inhaltsanfang (`notice`). Nutzt den Kernhelfer
+ * `cms_post_sponsored_badge()` (Text aus `theme.post.sponsored.*` in der Sprache der Anfrage) und ergänzt die
+ * Theme-Klasse. Ohne Kennzeichnung leer – die Ausgabe der Vorlagen bleibt dann byte-gleich.
+ *
+ * @param array<string,mixed>|object $post Zeile mit `post_meta_json`
+ */
+if (!function_exists('meridian_post_sponsored_badge')) {
+    function meridian_post_sponsored_badge(array|object $post, string $context = 'list'): string
+    {
+        if (!function_exists('cms_post_sponsored_badge')) {
+            return '';
+        }
+
+        $html = cms_post_sponsored_badge($post, $context, meridian_current_request_locale());
+        if ($html === '') {
+            return '';
+        }
+
+        if ($context === 'notice') {
+            return str_starts_with($html, '<p class="cms-sponsored-notice"')
+                ? '<p class="meridian-sponsored-notice cms-sponsored-notice"' . substr($html, strlen('<p class="cms-sponsored-notice"'))
+                : $html;
+        }
+
+        return str_starts_with($html, '<span class="cms-sponsored-badge ')
+            ? '<span class="meridian-sponsored-badge cms-sponsored-badge ' . substr($html, strlen('<span class="cms-sponsored-badge '))
+            : $html;
+    }
+}
+
+/**
+ * Zusatzklasse für Teaser gekennzeichneter Beiträge (sichtbar abgesetzt, MStV § 22 Abs. 1): ` meridian-sponsored-teaser`
+ * oder `''`.
+ *
+ * @param array<string,mixed>|object $post
+ */
+if (!function_exists('meridian_post_sponsored_class')) {
+    function meridian_post_sponsored_class(array|object $post): string
+    {
+        return function_exists('cms_post_sponsorship') && cms_post_sponsorship($post) !== null ? ' meridian-sponsored-teaser' : '';
     }
 }
 
@@ -2165,7 +2217,7 @@ function meridian_get_recent_posts(int $limit = 5, ?int $excludeId = null): arra
     try {
         $db     = \CMS\Database::instance();
         $prefix = $db->getPrefix();
-        $sql    = "SELECT p.id, p.title, p.slug, p.excerpt, p.featured_image, p.published_at, p.created_at, c.name AS category_name
+        $sql    = "SELECT p.id, p.title, p.slug, p.excerpt, p.featured_image, p.published_at, p.created_at, p.content_updated_at, p.post_meta_json, c.name AS category_name
                    FROM {$prefix}posts p
                    LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
                    WHERE " . (function_exists('cms_post_publication_where') ? cms_post_publication_where('p') : "p.status = 'published'");
@@ -2195,7 +2247,7 @@ function meridian_get_related_posts(int $categoryId, int $excludeId, int $limit 
         $db     = \CMS\Database::instance();
         $prefix = $db->getPrefix();
         $rows   = $db->get_results(
-            "SELECT p.id, p.title, p.slug, p.excerpt, p.featured_image, p.published_at, p.created_at, c.name AS category_name
+            "SELECT p.id, p.title, p.slug, p.excerpt, p.featured_image, p.published_at, p.created_at, p.content_updated_at, p.post_meta_json, c.name AS category_name
              FROM {$prefix}posts p
              LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
              WHERE " . (function_exists('cms_post_publication_where') ? cms_post_publication_where('p') : "p.status = 'published'") . " AND p.category_id = ? AND p.id != ?

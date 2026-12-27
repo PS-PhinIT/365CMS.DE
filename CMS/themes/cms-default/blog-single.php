@@ -125,7 +125,7 @@ $relatedPosts = ($showRelated && function_exists('meridian_get_related_posts'))
     <header class="post-hero">
       <div class="post-hero__intro">
         <div class="post-hero__eyebrow">
-          <a href="<?php echo htmlspecialchars(meridian_archive_url('category', (string) ($pCatSlug)), ENT_QUOTES, 'UTF-8'); ?>" class="post-hero__category"><?php echo htmlspecialchars($pCat, ENT_QUOTES, 'UTF-8'); ?></a>
+          <?php echo meridian_post_sponsored_badge($post, 'single'); ?><a href="<?php echo htmlspecialchars(meridian_archive_url('category', (string) ($pCatSlug)), ENT_QUOTES, 'UTF-8'); ?>" class="post-hero__category"><?php echo htmlspecialchars($pCat, ENT_QUOTES, 'UTF-8'); ?></a>
           <?php if ($pShowRead): ?>
           <span class="post-hero__sep">•</span>
           <span class="post-hero__reading"><?php echo htmlspecialchars($pRead, ENT_QUOTES, 'UTF-8'); ?></span>
@@ -204,7 +204,7 @@ $relatedPosts = ($showRelated && function_exists('meridian_get_related_posts'))
     <?php endif; ?>
 
     <?php // Release-Prüfung 4.1.0 (PERF, cwv:2): data-photoswipe, damit die für Beiträge geladene Lightbox den Inhalt auch findet. ?>
-    <div class="post-body post-body--detail" data-photoswipe>
+    <?php echo meridian_post_sponsored_badge($post, 'notice'); ?><div class="post-body post-body--detail" data-photoswipe>
       <?php echo $pContent; // Content is trusted ?>
     </div>
 
@@ -258,7 +258,7 @@ $relatedPosts = ($showRelated && function_exists('meridian_get_related_posts'))
                 ? meridian_image_dimension_attributes($rImageRef, 720, 405)
                 : 'width="720" height="405"';
         ?>
-        <article class="related-card related-card--detailed">
+        <article class="related-card related-card--detailed<?php echo meridian_post_sponsored_class($rp); ?>">
           <?php if ($rPicture['url'] !== ''): ?>
           <a href="<?php echo htmlspecialchars($rLink, ENT_QUOTES, 'UTF-8'); ?>" class="related-card__media">
             <picture>
@@ -281,7 +281,7 @@ $relatedPosts = ($showRelated && function_exists('meridian_get_related_posts'))
           <?php endif; ?>
           <div class="rc-body">
             <div class="rc-cat"><?php echo htmlspecialchars($rCat, ENT_QUOTES, 'UTF-8'); ?></div>
-            <div class="rc-title"><a href="<?php echo htmlspecialchars($rLink, ENT_QUOTES, 'UTF-8'); ?>"><?php echo $rTitle; ?></a></div>
+            <?php echo meridian_post_sponsored_badge($rp, 'compact'); ?><div class="rc-title"><a href="<?php echo htmlspecialchars($rLink, ENT_QUOTES, 'UTF-8'); ?>"><?php echo $rTitle; ?></a></div>
             <p class="rc-excerpt"><?php echo $rExcerpt; ?></p>
             <?php if ($rDate !== ''): ?><div class="rc-meta"><?php echo htmlspecialchars($rDate, ENT_QUOTES, 'UTF-8'); ?></div><?php endif; ?>
           </div>

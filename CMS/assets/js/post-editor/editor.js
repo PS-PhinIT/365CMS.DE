@@ -2,7 +2,7 @@
  * 365CMS Beitragseditor – Einstiegsmodul (4.0.0).
  *
  * Verdrahtet die kleinen Editor-Module mit dem bestehenden Formular:
- * Fokusmodus, Veröffentlichungs-Checkliste, Revisionen und Autosave.
+ * Fokusmodus, Veröffentlichungs-Checkliste, Kennzeichnung „Anzeige“, Revisionen und Autosave.
  * Die EditorJS-Integration (admin-content-editor.js) bleibt unverändert zuständig für
  * Inhalte, Validierung und das eigentliche Absenden.
  */
@@ -12,6 +12,7 @@ import { initAutosave } from 'cms-editor/autosave.js';
 import { initChecklist } from 'cms-editor/checklist.js';
 import { initFocusMode } from 'cms-editor/focus-mode.js';
 import { initRevisions } from 'cms-editor/revisions.js';
+import { initSponsored } from 'cms-editor/sponsored.js';
 
 function createAnnouncer() {
     const region = document.createElement('div');
@@ -161,6 +162,8 @@ function init() {
         beforeReveal: () => focusMode?.exit?.(),
         announce,
     });
+
+    initSponsored(form, { announce });
 
     const revisions = client && document.getElementById('postRevisionPanel')
         ? initRevisions(form, { client, announce })

@@ -42,7 +42,7 @@ if (empty($listPosts)) {
             ? meridian_image_dimension_attributes($iImageReference, 320, 218)
             : 'width="320" height="218"';
     ?>
-    <article class="article-row">
+    <article class="article-row<?php echo meridian_post_sponsored_class($item); ?>">
         <?php if ($iImage['url'] !== ''): ?>
         <a href="<?php echo htmlspecialchars(meridian_post_url($item), ENT_QUOTES, 'UTF-8'); ?>" class="art-thumb">
             <picture>
@@ -82,7 +82,7 @@ if (empty($listPosts)) {
                 <?php if ($iDate): ?>
                 <time><?php echo $iDate; ?></time>
                 <?php endif; ?>
-                <?php echo meridian_post_update_badge($item); ?>
+                <?php echo meridian_post_sponsored_badge($item), meridian_post_update_badge($item); ?>
             </div>
         </div>
     </article>

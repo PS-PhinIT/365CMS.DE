@@ -14,6 +14,7 @@ namespace CMS\Services;
 
 use CMS\Http\Client as HttpClient;
 use CMS\Services\Content\LinkContext;
+use CMS\Services\Content\SponsoredContentService;
 use CMS\Services\Content\SponsoredLinkPolicy;
 use CMS\Logger;
 
@@ -270,6 +271,13 @@ final class FeedService
             $description = $this->buildPublicFeedDescription($excerpt, $content);
             $categoryName = trim((string) ($postData['category_name'] ?? ''));
             $author = trim((string) ($postData['author_name'] ?? ''));
+            // Kennzeichnung „Anzeige“ (4.3.5, S-09, D436-16): Feedreader zeigen kein Badge, deshalb Label als Titelpräfix
+            // (Sprache des Feeds) und als eigene <category>.
+            $sponsorship = SponsoredContentService::getInstance()->fromRow($postRow, 'post');
+            $sponsoredLabel = $sponsorship !== null ? SponsoredContentService::getInstance()->label($sponsorship, $locale) : '';
+            if ($sponsoredLabel !== '') {
+                $title = $sponsoredLabel . ': ' . $title;
+            }
 
             $xml .= "  <item>\n";
             $xml .= '    <title>' . $this->escapeXml($title) . "</title>\n";
@@ -286,6 +294,9 @@ final class FeedService
             }
             if ($categoryName !== '') {
                 $xml .= '    <category>' . $this->escapeXml($categoryName) . "</category>\n";
+            }
+            if ($sponsoredLabel !== '' && $sponsoredLabel !== $categoryName) {
+                $xml .= '    <category>' . $this->escapeXml($sponsoredLabel) . "</category>\n";
             }
             if ($description !== '') {
                 $xml .= '    <description>' . $this->wrapCdata($description) . "</description>\n";

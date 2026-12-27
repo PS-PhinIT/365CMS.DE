@@ -197,6 +197,22 @@ if ($contentUpdatedAtValue !== '') {
     }
 }
 $treatUpdateAsNewChecked = !empty($post['treat_update_as_new']);
+// Kennzeichnung „Anzeige“ (4.3.5, S-02): gespeicherter Zustand aus `post_meta_json` → `_cms.sponsored`; nach einem
+// abgelehnten Speichervorgang die Eingaben des Formulars (`sponsored_form`, admin/posts.php).
+$sponsoredService = \CMS\Services\Content\SponsoredContentService::getInstance();
+$sponsoredStored = $post !== null ? $sponsoredService->fromMetaJson(is_string($post['post_meta_json'] ?? null) ? $post['post_meta_json'] : null) : null;
+$sponsoredForm = is_array($post['sponsored_form'] ?? null) ? $post['sponsored_form'] : [
+    'enabled' => $sponsoredStored !== null,
+    'label' => (string) ($sponsoredStored['label'] ?? \CMS\Services\Content\SponsoredContentService::DEFAULT_LABEL),
+    'sponsor_name' => (string) ($sponsoredStored['sponsor_name'] ?? ''),
+    'sponsor_url' => (string) ($sponsoredStored['sponsor_url'] ?? ''),
+    'disclosure' => (string) ($sponsoredStored['disclosure'] ?? ''),
+];
+$sponsoredEnabledChecked = !empty($sponsoredForm['enabled']);
+$sponsoredLabelValue = $sponsoredService->normalizeLabel($sponsoredForm['label'] ?? '');
+// Redaktionshilfe (S-10): Werbelinks ohne Kennzeichnung – nicht blockierender Hinweis an der Checkliste.
+$sponsoredLinkHintVisible = !$sponsoredEnabledChecked
+    && \CMS\Services\PostPublishChecklistService::getInstance()->containsSponsoredLinks($post['content'] ?? '', $post['content_en'] ?? '');
 $plannedAtField = \CMS\Services\EditorialCalendarService::getInstance()->getPlannedAtFieldValues($post);
 $metaTitle  = htmlspecialchars($post['meta_title'] ?? '');
 $metaDesc   = htmlspecialchars($post['meta_description'] ?? '');
@@ -818,6 +834,11 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                             <?php endforeach; ?>
                         </ul>
                         <p class="cms-editor-checklist__note">Pflicht für „Veröffentlichen“ und „Planen“.</p>
+                        <p class="cms-editor-checklist__advice" id="postSponsoredLinkHint" role="status" data-sponsored-link-hint<?php echo $sponsoredLinkHintVisible ? '' : ' hidden'; ?>>
+                            <i class="ti ti-speakerphone" aria-hidden="true"></i>
+                            <span><?php echo htmlspecialchars(__('posts.sponsored.link_hint'), ENT_QUOTES, 'UTF-8'); ?></span>
+                            <button type="button" class="btn btn-link btn-sm p-0 align-baseline" data-sponsored-jump><?php echo htmlspecialchars(__('posts.sponsored.link_hint_action'), ENT_QUOTES, 'UTF-8'); ?></button>
+                        </p>
                     </section>
 
                     <details class="cms-editor-panel" id="postPanelPublication" open>
@@ -876,6 +897,43 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                                     <span class="form-check-label">Als neuen Beitrag behandeln</span>
                                 </label>
                                 <div class="form-hint" id="treatUpdateAsNewHint">Setzt beim Speichern das Veröffentlichungsdatum auf das Aktualisierungsdatum (Beitrag rückt an die Spitze). Wird nicht gespeichert und gilt nur für diesen Speichervorgang.</div>
+                            </fieldset>
+                            <fieldset class="cms-editor-panel__group cms-editor-sponsored mt-3" id="postSponsoredGroup" data-sponsored-group>
+                                <legend class="form-label"><?php echo htmlspecialchars(__('posts.sponsored.legend'), ENT_QUOTES, 'UTF-8'); ?></legend>
+                                <input type="hidden" name="<?php echo \CMS\Services\Content\SponsoredContentService::FIELD_PRESENT; ?>" value="1">
+                                <label class="form-check mb-0">
+                                    <input type="checkbox" class="form-check-input" id="sponsoredEnabled" name="<?php echo \CMS\Services\Content\SponsoredContentService::FIELD_ENABLED; ?>" value="1" aria-describedby="sponsoredEnabledHint" aria-controls="sponsoredDetails"<?php echo $sponsoredEnabledChecked ? ' checked' : ''; ?>>
+                                    <span class="form-check-label"><?php echo htmlspecialchars(__('posts.sponsored.enabled'), ENT_QUOTES, 'UTF-8'); ?></span>
+                                </label>
+                                <div class="form-hint" id="sponsoredEnabledHint"><?php echo htmlspecialchars(__('posts.sponsored.enabled_hint'), ENT_QUOTES, 'UTF-8'); ?></div>
+                                <div class="cms-editor-sponsored__details" id="sponsoredDetails" data-sponsored-details<?php echo $sponsoredEnabledChecked ? '' : ' hidden'; ?>>
+                                    <div class="mt-2">
+                                        <label class="form-label" for="sponsoredLabel"><?php echo htmlspecialchars(__('posts.sponsored.label'), ENT_QUOTES, 'UTF-8'); ?></label>
+                                        <select class="form-select" id="sponsoredLabel" name="<?php echo \CMS\Services\Content\SponsoredContentService::FIELD_LABEL; ?>" aria-describedby="sponsoredLabelWarning">
+                                            <?php foreach (\CMS\Services\Content\SponsoredContentService::LABELS as $sponsoredLabelOption): ?>
+                                                <option value="<?php echo htmlspecialchars($sponsoredLabelOption, ENT_QUOTES, 'UTF-8'); ?>"<?php echo $sponsoredLabelValue === $sponsoredLabelOption ? ' selected' : ''; ?>><?php echo htmlspecialchars(__('posts.sponsored.label_' . $sponsoredLabelOption), ENT_QUOTES, 'UTF-8'); ?></option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                        <div class="form-hint cms-editor-sponsored__warning" id="sponsoredLabelWarning" data-sponsored-warning<?php echo $sponsoredLabelValue === 'gesponsert' ? '' : ' hidden'; ?>><?php echo htmlspecialchars(__('posts.sponsored.label_warning'), ENT_QUOTES, 'UTF-8'); ?></div>
+                                    </div>
+                                    <div class="mt-2">
+                                        <label class="form-label" for="sponsorName"><?php echo htmlspecialchars(__('posts.sponsored.sponsor_name'), ENT_QUOTES, 'UTF-8'); ?></label>
+                                        <input type="text" class="form-control" id="sponsorName" name="<?php echo \CMS\Services\Content\SponsoredContentService::FIELD_SPONSOR_NAME; ?>" maxlength="<?php echo \CMS\Services\Content\SponsoredContentService::MAX_SPONSOR_NAME; ?>" aria-describedby="sponsorNameHint" value="<?php echo htmlspecialchars((string) ($sponsoredForm['sponsor_name'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
+                                        <div class="form-hint" id="sponsorNameHint"><?php echo htmlspecialchars(__('posts.sponsored.sponsor_name_hint'), ENT_QUOTES, 'UTF-8'); ?></div>
+                                    </div>
+                                    <div class="mt-2">
+                                        <label class="form-label" for="sponsorUrl"><?php echo htmlspecialchars(__('posts.sponsored.sponsor_url'), ENT_QUOTES, 'UTF-8'); ?></label>
+                                        <input type="url" class="form-control" id="sponsorUrl" name="<?php echo \CMS\Services\Content\SponsoredContentService::FIELD_SPONSOR_URL; ?>" maxlength="<?php echo \CMS\Services\Content\SponsoredContentService::MAX_SPONSOR_URL; ?>" inputmode="url" placeholder="https://" aria-describedby="sponsorUrlHint" value="<?php echo htmlspecialchars((string) ($sponsoredForm['sponsor_url'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
+                                        <div class="form-hint" id="sponsorUrlHint"><?php echo htmlspecialchars(__('posts.sponsored.sponsor_url_hint'), ENT_QUOTES, 'UTF-8'); ?></div>
+                                    </div>
+                                    <div class="mt-2">
+                                        <label class="form-label" for="sponsoredDisclosure"><?php echo htmlspecialchars(__('posts.sponsored.disclosure'), ENT_QUOTES, 'UTF-8'); ?></label>
+                                        <textarea class="form-control" id="sponsoredDisclosure" name="<?php echo \CMS\Services\Content\SponsoredContentService::FIELD_DISCLOSURE; ?>" rows="2" maxlength="<?php echo \CMS\Services\Content\SponsoredContentService::MAX_DISCLOSURE; ?>" aria-describedby="sponsoredDisclosureHint"><?php echo htmlspecialchars((string) ($sponsoredForm['disclosure'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></textarea>
+                                        <div class="form-hint" id="sponsoredDisclosureHint"><?php echo htmlspecialchars(__('posts.sponsored.disclosure_hint'), ENT_QUOTES, 'UTF-8'); ?></div>
+                                    </div>
+                                    <div class="form-hint mt-2"><?php echo htmlspecialchars(__('posts.sponsored.revision_hint'), ENT_QUOTES, 'UTF-8'); ?></div>
+                                </div>
+                                <div class="form-hint mt-2 cms-editor-sponsored__legal"><?php echo htmlspecialchars(__('posts.sponsored.legal_hint'), ENT_QUOTES, 'UTF-8'); ?></div>
                             </fieldset>
                         </div>
                     </details>

@@ -59,7 +59,7 @@ final class LinkRelTestDatabase extends \CMS\Database
     {
         $this->prefix = 'cms_';
         $this->sqlite = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_OBJ]);
-        $this->sqlite->exec('CREATE TABLE cms_posts (id INTEGER PRIMARY KEY, title TEXT, post_meta_json TEXT)');
+        $this->sqlite->exec('CREATE TABLE cms_posts (id INTEGER PRIMARY KEY, title TEXT, status TEXT DEFAULT \'draft\', author_id INTEGER DEFAULT 1, post_meta_json TEXT)');
         $this->sqlite->exec('CREATE TABLE cms_settings (option_name TEXT, option_value TEXT, autoload INTEGER)');
     }
 

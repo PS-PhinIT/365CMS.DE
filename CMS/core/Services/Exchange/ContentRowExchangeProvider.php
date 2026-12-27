@@ -10,6 +10,9 @@
  * „Als Entwurf importieren“ setzt den Status auf `draft`. Nach dem Speichern laufen die normalen Speicher-Hooks
  * (Suchindex, Verwendungen, Übersetzungsstatus).
  *
+ * 4.3.5: Das öffentliche Aktualisierungsdatum (`content_updated_at`, Update-Badge) und die Kennzeichnung „Anzeige“
+ * (`post_meta_json` → `_cms.sponsored`, geprüft) überstehen Export und Import.
+ *
  * @package CMSv2\Core\Services
  */
 
@@ -19,6 +22,7 @@ namespace CMS\Services\Exchange;
 
 use CMS\Database;
 use CMS\Hooks;
+use CMS\Services\Content\SponsoredContentService;
 use CMS\Services\ContentTypes\ExchangeFilter;
 use CMS\Services\ContentTypes\ExchangeProvider;
 use CMS\Services\ContentTypes\ExportBatch;
@@ -38,10 +42,10 @@ final class ContentRowExchangeProvider implements ExchangeProvider
     private const COLUMNS = [
         'page' => ['title', 'title_en', 'slug', 'slug_en', 'content', 'content_en', 'excerpt', 'status', 'hide_title', 'show_title_toc',
             'featured_image', 'meta_title', 'meta_description', 'page_template', 'page_meta_json', 'author_id', 'category_id',
-            'created_at', 'updated_at', 'published_at', 'planned_at'],
+            'created_at', 'updated_at', 'published_at', 'planned_at', 'content_updated_at'],
         'post' => ['title', 'title_en', 'slug', 'slug_en', 'content', 'content_en', 'excerpt', 'excerpt_en', 'featured_image', 'status',
             'author_id', 'author_display_name', 'author_display_url', 'post_template', 'post_meta_json', 'category_id', 'tags',
-            'allow_comments', 'meta_title', 'meta_description', 'created_at', 'updated_at', 'published_at', 'planned_at'],
+            'allow_comments', 'meta_title', 'meta_description', 'created_at', 'updated_at', 'published_at', 'planned_at', 'content_updated_at'],
     ];
 
     private Database $db;
@@ -248,14 +252,14 @@ final class ContentRowExchangeProvider implements ExchangeProvider
                 'excerpt', 'excerpt_en', 'meta_description' => ExchangeSupport::text($value, 5000, true),
                 'featured_image' => mb_substr(ExchangeSupport::rewriteMedia(ExchangeSupport::text($value, 500), $context), 0, 500),
                 'author_display_url' => filter_var($value, FILTER_VALIDATE_URL) !== false ? mb_substr((string) $value, 0, 500) : '',
-                'page_meta_json', 'post_meta_json' => is_string($value) && is_array(json_decode($value, true)) ? ExchangeSupport::rewriteMedia($value, $context) : null,
+                'page_meta_json', 'post_meta_json' => $this->metaJson($value, $context),
                 'status' => in_array($value, self::STATUSES, true) ? $value : 'draft',
                 'author_id' => $context->authorFor((int) $value),
                 'category_id' => (int) $value > 0 ? ($context->resolve('category', (int) $value) ?? null) : null,
                 'hide_title', 'show_title_toc', 'allow_comments' => (int) (bool) $value,
                 'page_template', 'post_template' => preg_replace('/[^a-z0-9_\-]/i', '', (string) $value) ?: null,
                 'tags' => ExchangeSupport::text($value, 500),
-                'created_at', 'updated_at', 'published_at', 'planned_at' => self::dateTime($value),
+                'created_at', 'updated_at', 'published_at', 'planned_at', 'content_updated_at' => self::dateTime($value),
                 default => $value,
             };
         }
@@ -267,6 +271,39 @@ final class ContentRowExchangeProvider implements ExchangeProvider
         }
 
         return $values;
+    }
+
+    /**
+     * Meta-JSON eines Datensatzes: nur gültiges JSON, Medienadressen umgeschrieben. Der reservierte Kernblock `_cms`
+     * (4.3.5, S-04) wird nicht blind übernommen: Bei Beiträgen bleibt nur `_cms.sponsored`, geprüft über
+     * `SponsoredContentService::normalizeStored()` (unbekannte Schlüssel und ungültige Werte fallen weg); `set_by` ist
+     * das importierende Konto, weil Konto-IDs der Quellinstallation hier nichts bedeuten.
+     */
+    private function metaJson(mixed $value, ImportContext $context): ?string
+    {
+        if (!is_string($value)) {
+            return null;
+        }
+        $decoded = json_decode($value, true);
+        if (!is_array($decoded)) {
+            return null;
+        }
+
+        $json = ExchangeSupport::rewriteMedia($value, $context);
+        if (!array_key_exists(SponsoredContentService::META_NAMESPACE, $decoded)) {
+            return $json;
+        }
+
+        $service = SponsoredContentService::getInstance();
+        $sponsorship = $this->type === 'post' ? $service->fromMetaJson($json) : null;
+        if ($sponsorship !== null) {
+            $sponsorship['set_by'] = max(0, $context->userId);
+            if ($sponsorship['set_at'] === '') {
+                $sponsorship['set_at'] = date(DATE_ATOM);
+            }
+        }
+
+        return $service->mergeIntoMetaJson($service->carryReservedNamespace($json, null), $sponsorship);
     }
 
     /** @param array<string, mixed> $record */

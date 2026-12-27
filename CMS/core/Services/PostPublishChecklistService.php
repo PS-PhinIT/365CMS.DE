@@ -12,6 +12,10 @@
  * nicht verfügbare Downloads. Der Inhalt kommt aus `$state['content']` (String oder Liste) oder – beim
  * Speichern – aus {@see setPendingContents()} (gesetzt von DownloadHooks über `cms_prepare_post_save_payload`).
  *
+ * Redaktionshilfe „Werbelinks“ (4.3.5, S-10): {@see containsSponsoredLinks()} erkennt Links mit `rel="sponsored"`
+ * (Inline-HTML und `data.rel` von Button/Link-Karte). Der Editor zeigt dann bei nicht gekennzeichnetem Beitrag den
+ * Hinweis „Beitrag als Anzeige kennzeichnen?“ – kein Pflichtpunkt, blockiert nichts.
+ *
  * @package CMS\Services
  */
 
@@ -205,6 +209,46 @@ final class PostPublishChecklistService
         }
 
         return $message . ': ' . implode(' ', $result['missing'] ?? []);
+    }
+
+    /**
+     * Enthält einer der Editor.js-Inhalte einen Link mit `sponsored` im `rel` (Inline-`<a rel>` in Texten oder
+     * `data.rel` an Blöcken)? Ungültiges JSON wird als HTML-Text geprüft.
+     */
+    public function containsSponsoredLinks(mixed ...$contents): bool
+    {
+        foreach ($contents as $content) {
+            if (!is_scalar($content) || stripos((string) $content, 'sponsored') === false) {
+                continue;
+            }
+            $decoded = json_decode((string) $content, true);
+            if ($this->valueHasSponsoredLink(is_array($decoded) ? $decoded : (string) $content)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function valueHasSponsoredLink(mixed $value, string $key = ''): bool
+    {
+        if (is_array($value)) {
+            foreach ($value as $childKey => $child) {
+                if ($this->valueHasSponsoredLink($child, (string) $childKey)) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+        if (!is_string($value) || stripos($value, 'sponsored') === false) {
+            return false;
+        }
+        if ($key === 'rel') {
+            return preg_match('/(?:^|\s)sponsored(?:\s|$)/i', $value) === 1;
+        }
+
+        return preg_match('/<a\b[^>]*\brel\s*=\s*(["\'])[^"\']*?(?<![\w-])sponsored(?![\w-])[^"\']*\1/i', $value) === 1;
     }
 
     /**
