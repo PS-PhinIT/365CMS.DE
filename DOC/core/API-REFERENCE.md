@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: API-Referenz
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
+> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Status:** Stable
 
 ## English (summary)
 
@@ -12,7 +12,7 @@ The JSON API is registered by `CMS\Routing\ApiRouter` (`CMS/core/Routing/ApiRout
 
 | Methode | Route | Zugriff | Antwort |
 |---|---|---|---|
-| GET | `/api/v1/status` | öffentlich | `{"status":"ok"}`; das Feld `version` (z. B. `"4.2.24"`) nur für angemeldete Administratoren |
+| GET | `/api/v1/status` | öffentlich | `{"status":"ok"}`; das Feld `version` (z. B. `"4.3.3"`) nur für angemeldete Administratoren |
 | GET | `/api/v1/pages?q=<suche>` | angemeldet | `{"data":[…]}`: Seitensuche (`PageManager::search()`, leere Suche → leere Liste) |
 | GET | `/api/v1/pages/:slug` | angemeldet | `{"data":{…}}` oder `404 {"error":"Page not found"}` |
 | POST | `/api/v1/analytics/web-vitals` | gleiche Herkunft | `204` |
@@ -23,7 +23,7 @@ The JSON API is registered by `CMS\Routing\ApiRouter` (`CMS/core/Routing/ApiRout
 | POST | `/api/v1/admin/mail/test` | Admin + CSRF `admin_mail_api` | Ergebnis des Testversands |
 | POST | `/api/v1/admin/graph/test` | Admin + CSRF `admin_mail_api` | Ergebnis des Graph-Tests |
 | POST | `/api/upload` | angemeldet + CSRF `media_action` | Upload-Ergebnis (`FileUploadService`) |
-| GET/POST | `/api/media` | Editor-Token `editorjs_media` | Editor.js-Medien (Upload, Bibliothek, Remote-Bild) |
+| GET/POST | `/api/media` | Editor-Token `editorjs_media` | Editor.js-Medien (Upload, Bibliothek, Remote-Bild). Seit 4.3.1 dürfen Nicht-Admins nur Bilder hochladen oder per Adresse laden, bei eingeschalteten Mitglieder-Uploads ([../admin/ADMIN-API-AJAX.md](../admin/ADMIN-API-AJAX.md)) |
 | POST | `/api/v1/auth/token` | angemeldete Session + gleiche Herkunft, nur mit `JWT_SECRET` | `{"token_type":"Bearer","access_token":…,"expires_in":3600,"refresh_token":…}` (10 je Stunde/IP) |
 | POST | `/api/v1/auth/refresh` | Feld `refresh_token` (Form oder JSON), nur mit `JWT_SECRET` | `{"token_type":"Bearer","access_token":…,"expires_in":…}` (30 je Stunde/IP) |
 

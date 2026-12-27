@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: API, AJAX und JSON-Endpunkte
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
+> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Status:** Stable
 
 ## English (summary)
 
@@ -43,7 +43,7 @@ Diese Endpunkte senden `Cache-Control: private`, `X-Robots-Tag: noindex` und ver
 
 | Methode & Pfad | Zugriff / CSRF-Aktion | Zweck |
 |---|---|---|
-| `GET /admin/admin-ui?action=notices` | `read` + `manage_system` | Systemhinweise für den Sidebar-Footer (Cron-Fehler, Backup-Alter, Core-/Plugin-Updates); serverseitig 5 Minuten gecacht, Antwort mit `Cache-Control: private, max-age=300` |
+| `GET /admin/admin-ui?action=notices` | `read` + `manage_system` | Systemhinweise für den Sidebar-Footer (Cron-Fehler, Backup-Alter, Core-/Plugin-Updates, seit 4.3.0 unbestätigte Alarme); serverseitig 5 Minuten gecacht, Antwort mit `Cache-Control: private, max-age=300` |
 | `GET /admin/admin-ui?action=token` | `read` | frisches Token für `admin_ui` |
 | `POST /admin/admin-ui` `action=prefs` | `read` + `admin_ui` | Sidebar-Zustand je Benutzer speichern: `sidebar_collapsed` (0/1) und/oder `groups` (JSON `{id: bool}`) |
 | `POST /admin/admin-ui` `action=switch_site` | `read` + `admin_ui` | Site-Kontext wechseln (`site` = Schlüssel aus `AdminSiteContextService`) |

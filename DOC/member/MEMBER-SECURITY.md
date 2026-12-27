@@ -1,7 +1,7 @@
 # 365CMS Projektdokumentation | Mitglieder-Sicherheit
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
-> **Kurzbeschreibung:** Sicherheitsreferenz für Authentifizierung, CSRF, Capabilities, privates Caching, benutzerbezogene Medien, sichere Ausgabe und die Trennung von Member- und Admin-Bereich. Sie entspricht der Implementierung von Version 4.2.24.
+> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
+> **Kurzbeschreibung:** Sicherheitsreferenz für Authentifizierung, CSRF, Capabilities, privates Caching, benutzerbezogene Medien, sichere Ausgabe und die Trennung von Member- und Admin-Bereich. Sie entspricht der Implementierung von Version 4.3.2.
 
 # 365CMS Member Security
 
@@ -21,7 +21,7 @@ Use a unique password, enable TOTP/MFA or a passkey, review active sessions, and
 - Since 4.0.0, a new e-mail address entered on `/member/profile` (current password required) takes effect only after the link sent to that address is opened and the button **E-Mail-Adresse bestätigen** on that page is pressed (`/cms-confirm-email-change`, 48 hours, single use). Opening the link alone changes nothing, so mail filters that fetch links cannot confirm an address. The old address is notified and stays active until then. If the address already belongs to another account, the member sees the same response and the owner of that address gets a notice instead.
 - `sessions_revoke_all` (*Überall sonst abmelden*, current password required) ends all other sessions and invalidates issued API tokens; the current session stays signed in.
 - TOTP secrets are stored encrypted (`CryptoService`).
-- Media paths are normalized below `member/user-{id}`; traversal, foreign roots, and unbounded move targets are rejected. Uploads use `/api/upload`, a member token, configured size limits, and configured MIME/type allowlists. Since 4.2.6 each member has a storage quota (`CMS_MEMBER_UPLOAD_QUOTA_MB`, default 200 MB).
+- Media paths are normalized below `member/user-{id}`; traversal, foreign roots, and unbounded move targets are rejected. Uploads use `/api/upload`, a member token, configured size limits, and configured MIME/type allowlists. Since 4.2.6 each member has a storage quota (`CMS_MEMBER_UPLOAD_QUOTA_MB`, default 200 MB). Profile fields with the editor use `/api/media`: since 4.3.1 members can only add images there, only while `member_uploads_enabled` is on, stored publicly below `editorjs/user-{id}`.
 - Profile URLs, dynamic field types, dashboard links, colors, labels, and widget text are sanitized before persistence or output. Templates escape output with `htmlspecialchars`.
 - Plugin sections require login and may declare a capability. `null`/`member` allows every logged-in member, `admin` maps to `Auth::isAdmin()`, and any other value must match the user's role or a granted role capability (`Auth::hasCapability()`); unknown names fail closed since 4.0.0.
 - Admin configuration is separate from member access: it requires administrator status, an allowlisted capability, the enabled admin page module, and CSRF action `admin_member_dashboard`.
@@ -33,7 +33,7 @@ Use a unique password, enable TOTP/MFA or a passkey, review active sessions, and
 
 ## Deutsch: Anwenderblock
 
-Verwenden Sie ein einzigartiges Passwort, aktivieren Sie TOTP/MFA oder einen Passkey, prüfen Sie aktive Sitzungen und bewahren Sie Backup-Codes offline auf. Hochgeladene Dateien und Profildaten bleiben privat: Der Bereich ist auf das angemeldete Konto begrenzt und jede Änderung benötigt das Formular-Token der jeweiligen Seite.
+Verwenden Sie ein einzigartiges Passwort, aktivieren Sie TOTP/MFA oder einen Passkey, prüfen Sie aktive Sitzungen und bewahren Sie Backup-Codes offline auf. Dateien unter `/member/media` und nicht veröffentlichte Profildaten bleiben privat; Bilder, die Sie in ein Profilfeld mit Editor einfügen, sind öffentlich abrufbar. Der Bereich ist auf das angemeldete Konto begrenzt und jede Änderung benötigt das Formular-Token der jeweiligen Seite.
 
 ## Deutsch: Technikblock
 
@@ -48,6 +48,7 @@ Verwenden Sie ein einzigartiges Passwort, aktivieren Sie TOTP/MFA oder einen Pas
 - `sessions_revoke_all` („Überall sonst abmelden“, aktuelles Passwort erforderlich) beendet alle anderen Sitzungen und macht ausgestellte API-Tokens ungültig; die aktuelle Sitzung bleibt angemeldet.
 - TOTP-Secrets liegen seit 4.0.0 verschlüsselt in der Datenbank (`CryptoService`).
 - Medienpfade bleiben unter `member/user-{id}`; Traversal, fremde Roots und unbegrenzte Verschiebeziele werden abgewiesen. Uploads verwenden `/api/upload`, Member-Token, Größenlimits und konfigurierte Typ-Allowlist. Seit 4.2.6 gilt ein Speicherkontingent je Mitglied (`CMS_MEMBER_UPLOAD_QUOTA_MB`, Standard 200 MB).
+- Profilfelder mit Editor nutzen `/api/media`. Seit 4.3.1 (`EditorJsMediaPolicy`) dürfen Mitglieder dort nur Bilder hochladen oder per Adresse laden, nur bei `member_uploads_enabled`, mit den Typen und Größen der Mitglieder-Uploads und Ablage unter `editorjs/user-{id}`. Datei-Uploads, Beitragsbilder und die Bildliste sind Administratoren vorbehalten.
 - Profil-URLs, dynamische Feldtypen, Dashboard-Links, Farben, Labels und Widgettexte werden vor Speicherung oder Ausgabe bereinigt; Templates escapen mit `htmlspecialchars`.
 - Plugin-Bereiche benötigen Login und können eine Capability verlangen. `null`/`member` erlaubt jedes angemeldete Mitglied, `admin` entspricht `Auth::isAdmin()`, jeder andere Wert muss der Rolle des Benutzers oder einer seiner Rollen-Capabilities entsprechen (`Auth::hasCapability()`). Unbekannte Capability-Namen werden seit 4.0.0 verweigert (vorher freigegeben).
 - Die Admin-Konfiguration ist vom Member-Zugriff getrennt: Administratorstatus, Allowlist-Capability, aktiviertes Admin-Seitenmodul und CSRF-Aktion `admin_member_dashboard` sind erforderlich.

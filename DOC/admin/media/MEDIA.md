@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Medienverwaltung
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
+> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Status:** Stable
 > **Route:** `/admin/media` | **Capability:** `manage_media` | **CSRF-Aktion:** `admin_media`
 
 ## English (summary)
@@ -28,7 +28,7 @@ The media manager at `/admin/media` (`CMS/admin/media.php` → `CMS/admin/module
 | Nutzung | `CMS/core/Services/MediaUsageService.php` (Fassade), `Media/MediaUsageIndex.php`, `Media/MediaReferenceExtractor.php`, `Media/MediaUsageRebuildService.php`, `Media/Usage/*` | Wo wird eine Datei verwendet (Verwendungsnachweis über alle Inhaltsarten) |
 | AVIF | `Media/AvifDerivativeService.php`, `Media/AvifRegenerationService.php` | AVIF-Fassungen erzeugen, prüfen und nachgenerieren |
 | Auslieferung | `CMS/core/Services/MediaDeliveryService.php` → `GET /media-file` | Geschützte Dateien, Member-Uploads |
-| Upload-API | `ApiRouter`: `POST /api/upload`, `GET\|POST /api/media` | Editor- und Plugin-Uploads |
+| Upload-API | `ApiRouter`: `POST /api/upload`, `GET\|POST /api/media` | Editor- und Plugin-Uploads. `/api/media` prüft seit 4.3.1 gegen die gespeicherten Medien-Einstellungen (vorher gegen die Werkseinstellungen) |
 | Metadaten | `CMS/config/media-meta.json` | Kategorien, Tags, Alt-Texte. Schreibzugriffe laufen über `MediaRepository::updateMeta()` unter einer Dateisperre (`media-meta.json.lock`), damit sich parallele Uploads, Papierkorb und Import nicht gegenseitig überschreiben. Je Datei: `getFileMeta()`, `setFileMeta()` (ersetzen/entfernen), `mergeFileMeta()` (einzelne Felder). |
 | Einstellungen | `CMS/config/media-settings.json` | siehe Tab „Einstellungen“ |
 
@@ -111,7 +111,7 @@ Eigene Kategorien anlegen/löschen (Name und Slug max. 80 Zeichen). Systemkatego
 
 ### Upload-Prüfung
 
-1. Anzahl (≤ 20) und Gesamtgröße (≤ 100 MB) des Batches, Dateinamenslänge (≤ 180). Für Mitglieder-Uploads über `/api/upload` zusätzlich das Speicherkontingent je Mitglied (`Media\MemberUploadQuota`, Konstante `CMS_MEMBER_UPLOAD_QUOTA_MB` in `config/app.php`, Standard 200 MB, `0` = ohne Grenze; Prüfung und Ablage unter einer Sperre je Mitglied, seit 4.2.6).
+1. Anzahl (≤ 20) und Gesamtgröße (≤ 100 MB) des Batches, Dateinamenslänge (≤ 180). Für Mitglieder-Uploads über `/api/upload` zusätzlich das Speicherkontingent je Mitglied (`Media\MemberUploadQuota`, Konstante `CMS_MEMBER_UPLOAD_QUOTA_MB` in `config/app.php`, Standard 200 MB, `0` = ohne Grenze; Prüfung und Ablage unter einer Sperre je Mitglied, seit 4.2.6). Bilder, die Mitglieder über ein WYSIWYG-Profilfeld einfügen (`/api/media`), liegen seit 4.3.1 öffentlich unter `editorjs/user-<id>/`; es gelten `member_uploads_enabled`, `member_max_upload_size` und `member_allowed_types`, sie zählen aber nicht zum Kontingent.
 2. Erweiterung gegen `allowed_types`; gefährliche Endungen (`php`, `php3`–`php5`, `phtml`, `phar`, `exe`, `com`, `bat`, `cmd`, `ps1`, `sh`, `pl`, `cgi`, `jar`, `msi`, `vbs`, `scr`, `dll`, `asp`, `aspx`, `jspx`) werden abgelehnt, solange `block_dangerous_types` aktiv ist.
 3. MIME-Typ via `finfo` gegen die Erweiterung; Bilder werden bei `validate_image_content` dekodiert. Vorher prüft `Media\ImagePixelLimit` die Bildmaße im Dateikopf: Rasterbilder über 50 Megapixel werden abgelehnt (Schutz vor Dekompressionsbomben, Konstante `CMS_MAX_IMAGE_PIXELS` in `config/app.php`, mindestens 1 Megapixel, seit 4.2.6). Dieselbe Prüfung läuft in allen Bild-Ladern (`ImageProcessor`, `ImageService`, `MediaService`).
 4. Dateiname bereinigen und eindeutig machen (bei JPEG, PNG, GIF und WebP gilt der Dateistamm als belegt, wenn im Ordner schon ein Bild eines dieser Formate mit gleichem Stamm liegt: `urlaub.jpg` neben `urlaub.webp` wird zu `urlaub-1.jpg`, weil die WebP-Begleitdatei sonst das vorhandene WebP-Original überschriebe; ohne `unique_filenames` wird der Upload abgelehnt), dann Bildverarbeitung (Metadaten entfernen und EXIF-Ausrichtung anwenden, siehe „Metadaten, Ausrichtung und Transparenz“; skalieren, WebP, Thumbnails).

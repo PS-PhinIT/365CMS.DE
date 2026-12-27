@@ -166,6 +166,7 @@ Administratoren mit `manage_system` sehen am Avatar im Fußbereich der Seitenlei
 | `backup_missing` / `backup_outdated` | kein vollständiges Backup bzw. letztes älter als 24 Stunden | `/admin/backups` |
 | `core_update` | Core-Update verfügbar | `/admin/updates` |
 | `plugin_updates` | Plugin-Updates verfügbar (Abfrage zusätzlich 1 Stunde gecacht) | `/admin/updates` |
+| `alerts` | unbestätigte Alarme (seit 4.3.0), siehe [Seite Monitoring → Alarme](#seite-monitoring--alarme) | `/admin/monitor-email-alerts` |
 | `community-recount` | seit 4.3.3, nur mit eingeschaltetem Community-Modul und `community.manage`: Beiträge aus einer Version vor 4.3.0 und noch kein vollständiger `community:recount`, Hinweis nicht ausgeblendet und `CMS_COMMUNITY_RECOUNT_HINT` nicht `false` ([../community/README.md](../community/README.md)). Der Cache gilt für alle Konten: Wer die Liste zuerst aufbaut, bestimmt sie für 5 Minuten | `/admin/community` |
 
 ### Verwandte Dokumente

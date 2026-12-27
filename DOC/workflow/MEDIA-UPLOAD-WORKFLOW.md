@@ -1,10 +1,10 @@
 # 365CMS Projektdokumentation | Workflow: Medien-Upload
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable | **Statusquelle:** [STATUS.md](../../DOC_PLAN/STATUS.md)
+> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Status:** Stable | **Statusquelle:** [STATUS.md](../../DOC_PLAN/STATUS.md)
 > **Quellen:** `CMS/admin/media.php`, `CMS/admin/modules/media/MediaModule.php`, `CMS/core/Services/MediaService.php`, `CMS/core/Services/Media/UploadHandler.php`, `CMS/core/Services/Media/ImageProcessor.php`, `CMS/core/Services/Media/ImageOrientation.php`, `CMS/core/Services/Media/ImageMetadataStripper.php`, `CMS/core/Services/FileUploadService.php`, `CMS/core/Services/MediaDeliveryService.php`, `CMS/core/Services/EditorJsService.php`
 
 ## English (summary)
 
-There are three upload entry points: the admin media library (`/admin/media`, form POST), the generic JSON endpoint `POST /api/upload` (CSRF action `media_action`, field `file` or `filepond`, optional `target_path`) and the Editor.js endpoint `/api/media` (token `editorjs_media`). All of them end in `MediaService` → `UploadHandler`: extension allowlist, dangerous-extension block, `finfo` MIME check, image decoding, filename sanitising/uniqueness, then `ImageProcessor` (resize, WebP, optional AVIF, thumbnails). `strip_exif` removes EXIF/GPS, XMP and IPTC on every path: originals that are preserved (media library, member uploads, replace, Editor.js images) are cleaned without re-encoding (`ImageMetadataStripper`), the others are re-encoded with GD. The EXIF orientation is applied to every GD output (`ImageOrientation`), PNG transparency is kept. Members may upload only when `member_uploads_enabled` is on, only below `member/user-<id>/`, with their own size/type limits and, since 4.2.6, a storage quota per member (`CMS_MEMBER_UPLOAD_QUOTA_MB`, default 200 MB). Protected files are served via `GET /media-file`.
+There are three upload entry points: the admin media library (`/admin/media`, form POST), the generic JSON endpoint `POST /api/upload` (CSRF action `media_action`, field `file` or `filepond`, optional `target_path`) and the Editor.js endpoint `/api/media` (token `editorjs_media`). All of them end in `MediaService` → `UploadHandler`: extension allowlist, dangerous-extension block, `finfo` MIME check, image decoding, filename sanitising/uniqueness, then `ImageProcessor` (resize, WebP, optional AVIF, thumbnails). `strip_exif` removes EXIF/GPS, XMP and IPTC on every path: originals that are preserved (media library, member uploads, replace, Editor.js images) are cleaned without re-encoding (`ImageMetadataStripper`), the others are re-encoded with GD. The EXIF orientation is applied to every GD output (`ImageOrientation`), PNG transparency is kept. Members may upload only when `member_uploads_enabled` is on, only below `member/user-<id>/`, with their own size/type limits and, since 4.2.6, a storage quota per member (`CMS_MEMBER_UPLOAD_QUOTA_MB`, default 200 MB). Exception since 4.3.1: images inserted through a WYSIWYG profile field (`/api/media`) go to `editorjs/user-<id>/`, which is public, follow the same size/type limits and do not count towards the quota. Protected files are served via `GET /media-file`.
 
 ## Deutsch
 
@@ -14,7 +14,7 @@ There are three upload entry points: the admin media library (`/admin/media`, fo
 |---|---|---|---|
 | `/admin/media` (Bibliothek, Upload-Formular) | Administrator | Admin-Shell, CSRF der Medienseite | frei wählbarer Ordner unter `CMS/uploads/` |
 | `POST /api/upload` | angemeldet | CSRF `media_action` (Feld `csrf_token` oder Header `X-CSRF-Token`) | `target_path`/`path`; Mitglieder nur `member/user-<id>/…` |
-| `GET/POST /api/media` | Editor.js im Admin | Token `editorjs_media` | Upload, Bibliothek, Remote-Bild |
+| `GET/POST /api/media` | Editor.js im Admin; Mitglieder über ein WYSIWYG-Profilfeld | Token `editorjs_media` | Upload, Bibliothek, Remote-Bild; Mitglieder seit 4.3.1 nur Bilder (Upload oder per Adresse), nur bei `member_uploads_enabled`, Ablage öffentlich unter `editorjs/user-<id>/` |
 
 ### Ablauf `POST /api/upload`
 

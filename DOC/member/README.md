@@ -1,7 +1,7 @@
 # 365CMS Projektdokumentation | Mitgliederbereich
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
-> **Kurzbeschreibung:** Vollständige Referenz des privaten Member-Bereichs mit Seiten, Routing, Einstellungen, Erweiterungspunkten, Sicherheit und Fallbacks. Die Angaben entsprechen dem Code-Stand von Version 4.2.24.
+> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
+> **Kurzbeschreibung:** Vollständige Referenz des privaten Member-Bereichs mit Seiten, Routing, Einstellungen, Erweiterungspunkten, Sicherheit und Fallbacks. Die Angaben entsprechen dem Code-Stand von Version 4.3.2.
 
 # 365CMS Member Area
 

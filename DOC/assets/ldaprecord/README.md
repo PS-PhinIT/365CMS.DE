@@ -1,6 +1,6 @@
 # LdapRecord
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
+> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Status:** Stable
 > **English summary:** LdapRecord provides the LDAP / Active Directory connection for external directories. Details in German below.
 
 ## Kurzbeschreibung
@@ -20,7 +20,8 @@
 
 ## Produktive Funktionen
 
-- Authentifizierung gegen LDAP / Active Directory
+- Authentifizierung gegen LDAP / Active Directory, seit 4.3.0 auch im öffentlichen Login (`/cms-login?method=ldap`)
+- Sperre je Verzeichniskonto nach Fehlversuchen (seit 4.3.2, `LDAP_LOCKOUT_THRESHOLD`, `LDAP_LOCKOUT_WINDOW`), siehe [AUTH-SETTINGS.md](../../admin/users-groups/AUTH-SETTINGS.md)
 - lokale Benutzeranlage bzw. Aktualisierung bestehender CMS-Konten
 - Admin-initiierter LDAP-Erstsync für bis zu 250 Einträge pro Lauf
 

@@ -2,7 +2,7 @@
 
 > **English summary:** DOMPurify sanitizes HTML in the browser and backs the Trusted Types `default` policy required by the production CSP. Details in German below.
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Aktiv
+> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Status:** Aktiv
 
 ## Kurzbeschreibung
 

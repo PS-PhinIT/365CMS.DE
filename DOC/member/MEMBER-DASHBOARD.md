@@ -1,7 +1,7 @@
 # 365CMS Projektdokumentation | Mitglieder-Dashboard
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
-> **Kurzbeschreibung:** Referenz für Dashboard-Runtime, Bereiche, Widgets, Reihenfolge, Plugin-Integration, Benachrichtigungen, Favoriten und Sprachtexte des Core-Mitgliederbereichs (Code-Stand 4.2.24).
+> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
+> **Kurzbeschreibung:** Referenz für Dashboard-Runtime, Bereiche, Widgets, Reihenfolge, Plugin-Integration, Benachrichtigungen, Favoriten und Sprachtexte des Core-Mitgliederbereichs (Code-Stand 4.3.2).
 
 # 365CMS Member Dashboard
 
@@ -69,7 +69,7 @@ Ist das Dashboard abgeschaltet, führen `/member` und `/member/dashboard` mit ei
 
 `NotificationService::create()` akzeptiert die Typen `system|message|comment|event`, bereinigt Titel/Text, lässt als URL nur lokale Pfade oder http(s) zu und legt nichts an, wenn das Mitglied den Typ abbestellt hat (`notify_messages`, `notify_comments`, `notify_events`; `system` immer). Die Community nutzt zusätzlich Typen `community.*` und `notifyGrouped()`: Ungelesene Meldungen mit demselben `group_key` werden zu einem Eintrag gebündelt und `event_count` hochgezählt (Spalten seit Schema v27); `markGroupRead()` markiert eine Gruppe als gelesen. Nach dem Anlegen feuert die Action `cms_member_notification_created` (`$id, $userId, $type`). Auf `/member/notifications` markieren die Aktionen `notification_mark_read` und `notifications_mark_all_read` (CSRF `member_notifications_read`, PRG) Einträge als gelesen.
 
-Favoriten: Die Tabelle `favorites` enthält nur `user_id`/`post_id`; Titel und Permalink kommen per Join aus `posts` (nur veröffentlicht, nicht im Papierkorb) über `PermalinkService::buildPostPath()`. `POST /member/favorites` mit `action=favorite_toggle|favorite_remove`, `post_id`, `csrf_token` (`MemberController::csrfToken('favorites_action')`) und optional `return_to` (nur lokaler Pfad) merkt oder entfernt einen Beitrag.
+Favoriten: Die Tabelle `favorites` enthält nur `user_id`/`post_id`; Titel und Permalink kommen per Join aus `posts` (nur veröffentlicht, nicht im Papierkorb, seit 4.3.1 auch nicht vor dem geplanten Veröffentlichungsdatum) über `PermalinkService::buildPostPath()`. `POST /member/favorites` mit `action=favorite_toggle|favorite_remove`, `post_id`, `csrf_token` (`MemberController::csrfToken('favorites_action')`) und optional `return_to` (nur lokaler Pfad) merkt oder entfernt einen Beitrag.
 
 ### Plugin-Widgets
 

@@ -27,13 +27,13 @@
 
 This file is the **readable structure map**. It answers: where does something live, what does the running CMS load, and which paths matter when you change code.
 
-Product version in code: `4.2.24` (`CMS/core/Version.php`; feature state 4.2.23). PHP: 8.4.1+. Schema: `v27`.
+Product version in code: `4.3.3` (`CMS/core/Version.php`). PHP: 8.4.1+. Schema: `v28`.
 
 **Deutsch**
 
 Diese Datei ist die **lesbare Strukturkarte**. Sie beantwortet: wo liegt etwas, was lädt das laufende CMS, und welche Pfade zählen bei Änderungen.
 
-Produktversion im Code: `4.2.24` (`CMS/core/Version.php`; Funktionsstand 4.2.23). PHP: 8.4.1+. Schema: `v27`.
+Produktversion im Code: `4.3.3` (`CMS/core/Version.php`). PHP: 8.4.1+. Schema: `v28`.
 
 ### 1.1 Workspace context | Workspace-Kontext
 

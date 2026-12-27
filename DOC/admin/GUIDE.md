@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Bedienleitfaden
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
+> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Status:** Stable
 
 ## English (summary)
 
@@ -25,7 +25,7 @@ Abmelden über das Benutzermenü im Fußbereich der Seitenleiste (Klick auf den 
 
   Gruppen optionaler Module (z. B. SEO, KI-Dienste, Mitgliederbereich, Abos) erscheinen nur bei aktivem Modul. Gruppen sind zugeklappt, bis man sie öffnet; die Gruppe der aktiven Seite ist immer offen. *Einstellungen*, *Website-Zustand*, *Konfiguration* und *Berichte* öffnen Kachelseiten. Auf-/Zuklapp-Zustände und die eingeklappte Icon-Leiste (Schalter oben in der Seitenleiste) werden je Benutzer gespeichert. Unter 992 px Breite öffnet das Menü-Symbol in der Kopfzeile die Seitenleiste als Drawer.
 - Plugin-Seiten stehen in der Gruppe *Plugins* bzw. *Erweitern*; Plugins mit mehreren Seiten erhalten eine eigene Gruppe direkt danach. Welche Plugins in welcher Site erscheinen, legt *Einstellungen › Plugins › Plugin-Zuweisung* fest ([plugins/PLUGINS.md](plugins/PLUGINS.md#plugin-zuweisung)).
-- Ein Punkt am Avatar im Fußbereich zeigt Systemhinweise (fehlgeschlagener Cron-Lauf, Backup älter als 24 Stunden, verfügbare Updates); ein Klick öffnet die Liste.
+- Ein Punkt am Avatar im Fußbereich zeigt Systemhinweise (fehlgeschlagener Cron-Lauf, Backup älter als 24 Stunden, verfügbare Updates, seit 4.3.0 unbestätigte Alarme); ein Klick öffnet die Liste.
 - Fehlende Menüpunkte bedeuten: Modul deaktiviert (`/admin/modules`), Marketplace ausgeschaltet, der Eintrag ist im eigenen Layout ausgeblendet oder, bei Plugins, das Plugin ist der aktuellen Site nicht zugewiesen.
 - Das **Dashboard** zeigt offene Aufgaben unter „Nächste Aufmerksamkeit“ und lässt sich je Administrator personalisieren (sichtbare Bereiche, Widgets, Favoriten).
 
