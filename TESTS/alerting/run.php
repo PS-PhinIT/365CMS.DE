@@ -2628,4 +2628,18 @@ T::run('Plugin-Alarme: automatische Deaktivierung beim Laden entwarnt (Audit 4.3
     }
 });
 
+T::run('Audit 4.3.6 UPD-04: Alarm cron.as_root bei Cron-Lauf als root, Entwarnung beim nächsten Lauf als anderer Benutzer', static function (): void {
+    $f = new AlertFixture(alertDatabase());
+    $s = new EventSources(static fn (): AlertService => $f->service);
+    $s->cronRanAsRoot('all', 'cron.php');
+    $row = $f->row('cron.as_root');
+    T::same(['cron', 'warning', null], [$row?->source, $row?->severity, $row?->resolved_at], 'cron.as_root offen, warning, Quelle cron');
+    T::check(str_contains((string) $row?->message, 'crontab -u <Webserver-Benutzer> -e') && str_contains((string) $row?->message, 'CMS_CRON_ALLOW_ROOT'), 'Text nennt Crontab des Webserver-Benutzers und die Sperre ab 4.4');
+    T::same('{"task":"all","source":"cron.php"}', $row?->context_json, 'Kontext: Task und Quelle');
+    $s->cronRanAsUser('www-data');
+    T::check($f->row('cron.as_root')?->resolved_at !== null, 'Lauf als www-data entwarnt');
+    $source = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Services/Alerts/Sources/EventSources.php');
+    T::check(str_contains($source, "Hooks::addAction('cms_cron_ran_as_root', \$sources->cronRanAsRoot(...));") && str_contains($source, "Hooks::addAction('cms_cron_ran_as_user', \$sources->cronRanAsUser(...));"), 'Quellen hängen an cms_cron_ran_as_root/_user');
+});
+
 T::finish();

@@ -81,6 +81,7 @@ Quellen mit Ereignis melden über Hooks an den `AlertService` (`Alerts\Sources\E
 | Schlüssel | Schwere | Auslöser | Entwarnung |
 |---|---|---|---|
 | `cron.failed:<task>` | error | Cron-Lauf der Task endet mit Fehler (`cms_cron_run_finished`) | nächster erfolgreicher Lauf derselben Task |
+| `cron.as_root` | warning | seit 4.3.6: Cron-Lauf als root (`cms_cron_ran_as_root`); Text nennt die Crontab des Webserver-Benutzers und die Sperre ab 4.4 (Ausnahme `CMS_CRON_ALLOW_ROOT`) | nächster Lauf als anderer Benutzer (`cms_cron_ran_as_user`) |
 | `cron.callback_failed:<hook>` | warning | ein Listener eines Cron-Hooks wirft (`cms_cron_callback_failed`); Hook-Name klein, nur `a-z0-9_.-` | nächster Lauf des Hooks ohne Fehler (`cms_cron_hook_finished`) |
 | `backup.failed:<typ>` | error | volle oder Datenbank-Sicherung gescheitert (`cms_backup_failed`, Fehlercode im Kontext); eine belegte Sperre zählt nicht | nächste Sicherung desselben Typs (`cms_backup_created`, nicht der Rollback-Snapshot einer Wiederherstellung) |
 | `offsite.failed` | error | Offsite-Kopie gescheitert (`cms_backup_offsite_failed`); der Fehlertext des Ziels bleibt im Log | nächster erfolgreicher Upload |

@@ -144,7 +144,7 @@ $workerReadonlyFields = [
     ['label' => 'Webhook-/Cron-URL (Header-Token empfohlen)', 'value' => (string) ($queueConfig['cron_url'] ?? '')],
     ['label' => 'HTTP-Header', 'value' => (string) ($queueConfig['cron_header_name'] ?? 'X-CMS-Cron-Token') . ': ' . (string) ($queueConfig['cron_header_value'] ?? '')],
     ['label' => 'Legacy-URL mit Token', 'value' => (string) ($queueConfig['cron_url_with_token'] ?? '')],
-    ['label' => 'CLI-Beispiel', 'value' => (string) ($queueConfig['cli_command'] ?? '')],
+    ['label' => 'CLI-Beispiel (Crontab des Webserver-Benutzers, nie als root)', 'value' => (string) ($queueConfig['cli_command'] ?? '')],
 ];
 $queueLastRunText = !empty($queueLastRun['executed_at'])
     ? sprintf(

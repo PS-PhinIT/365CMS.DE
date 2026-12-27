@@ -7,6 +7,7 @@ use CMS\Database;
 use CMS\DatabaseUpdateRunner;
 use CMS\Logger;
 use CMS\Services\BackupService;
+use CMS\Services\CronRunnerService;
 use CMS\Services\OptionStore;
 use CMS\Services\UpdateService;
 use CMS\Services\Security\UpdateSignatureVerifier;
@@ -49,8 +50,10 @@ final class Preflight
         'status' => ['php', 'paths'],
         // Audit 4.3 OPS-07: Sperrverzeichnis, laufende Sperren, Dateisystem und Besitzer nur in `general` (`check`).
         // 4.3.4 (Audit 4.2 AP-09.3 INFO-4): `update_swap` = Tauschjournal eines abgebrochenen Core-Updates, alte Reste.
-        'general' => ['php', 'database', 'extensions', 'paths', 'locks', 'lock_fs', 'owners', 'schema', 'update_lock', 'update_swap'],
-        'update' => ['php', 'database', 'extensions', 'disk', 'paths', 'update_lock', 'update_swap', 'maintenance', 'signature'],
+        // Audit 4.3.6: `htaccess_backup` = vom Core-Update gesicherte, angepasste .htaccess (UPD-01, auch Warnzentrale),
+        // `cron_user` = letzter Cron-Lauf als root (UPD-04).
+        'general' => ['php', 'database', 'extensions', 'paths', 'locks', 'lock_fs', 'owners', 'schema', 'update_lock', 'update_swap', 'htaccess_backup', 'cron_user'],
+        'update' => ['php', 'database', 'extensions', 'disk', 'paths', 'update_lock', 'update_swap', 'htaccess_backup', 'maintenance', 'signature'],
         'schema' => ['php', 'database', 'extensions', 'disk', 'paths', 'update_lock', 'update_swap', 'backup'],
         'backup' => ['php', 'database', 'disk', 'paths', 'schema', 'update_lock'],
     ];
@@ -84,6 +87,8 @@ final class Preflight
                     'schema' => [self::schemaRow()],
                     'update_lock' => [self::updateLockRow(self::updateLockUntil())],
                     'update_swap' => [self::updateSwapRow(is_file(UpdateService::swapJournalPath()), UpdateService::findUpdateWorkdirs())],
+                    'htaccess_backup' => [self::htaccessBackupRow(UpdateService::findHtaccessBackups())],
+                    'cron_user' => [self::cronUserRow(self::lastCronRootRunAt())],
                     'locks' => [self::lockDirectoryRow(), self::lockRunningRow()],
                     'lock_fs' => [self::lockFilesystemRow()],
                     'owners' => [self::ownerRow(self::ownerRequirements())],
@@ -605,6 +610,56 @@ final class Preflight
             'code' => $code,
             'path' => $path,
         ];
+    }
+
+    /**
+     * Audit 4.3.6 UPD-01: Sicherungen einer angepassten .htaccess, die ein Core-Update im CMS-Root abgelegt hat
+     * (`.htaccess.bak-<Version>`, Hinweis `htaccess_customized`). Eigene Anpassungen in die neue .htaccess übernehmen
+     * und die Sicherung danach löschen.
+     *
+     * @param list<string> $backups Dateinamen, neueste zuerst
+     * @return array<string, string>
+     */
+    public static function htaccessBackupRow(array $backups): array
+    {
+        if ($backups === []) {
+            return self::row('htaccess_backup', '.htaccess nach Update', 'keine Sicherung', 'keine Sicherung', 'ok', '');
+        }
+
+        return self::row('htaccess_backup', '.htaccess nach Update', implode(', ', array_slice($backups, 0, 3)) . (count($backups) > 3 ? ' …' : ''), 'keine Sicherung', 'warning',
+            'Das Core-Update hat eine angepasste .htaccess ersetzt und die alte Fassung als ' . $backups[0] . ' im CMS-Root gesichert. '
+            . 'Eigene Anpassungen (RewriteBase, Weiterleitungen, PHP-Werte) in die neue .htaccess übernehmen und die Sicherung danach löschen.',
+            'htaccess_customized', $backups[0]);
+    }
+
+    /** Ohne Datenbank 0: deren Ausfall melden schon die Zeilen `database` und `schema`, nicht noch einmal diese Zeile. */
+    private static function lastCronRootRunAt(): int
+    {
+        try {
+            return CronRunnerService::lastRootRunAt();
+        } catch (\Throwable) {
+            return 0;
+        }
+    }
+
+    /**
+     * Audit 4.3.6 UPD-04: letzter Cron-Lauf als root (Hinweis `cron_as_root`). 4.3.6 warnt nur; ab 4.4 verweigert der
+     * Cron den Lauf als root (Ausnahme: Konstante `CMS_CRON_ALLOW_ROOT`).
+     *
+     * @param int $lastRootRunAt Unix-Zeit, 0 = letzter Lauf nicht als root
+     * @return array<string, string>
+     */
+    public static function cronUserRow(int $lastRootRunAt): array
+    {
+        if ($lastRootRunAt <= 0) {
+            return self::row('cron_user', 'Cron-Benutzer', 'nicht root', 'nicht root', 'ok', '');
+        }
+
+        return self::row('cron_user', 'Cron-Benutzer', 'root (zuletzt ' . date('Y-m-d H:i', $lastRootRunAt) . ')', 'Webserver-Benutzer', 'warning',
+            'Der Cron ist als root gelaufen; neue Dateien gehören dann root und sind für PHP im Webserver nicht mehr schreibbar. '
+            . 'Den Cron in der Crontab des Webserver-Benutzers eintragen (crontab -u <Webserver-Benutzer> -e) und root-eigene Dateien zurückgeben. '
+            . 'Ab 4.4 verweigert der Cron den Lauf als root (Ausnahme: Konstante CMS_CRON_ALLOW_ROOT).',
+            'cron_as_root');
     }
 
     /**

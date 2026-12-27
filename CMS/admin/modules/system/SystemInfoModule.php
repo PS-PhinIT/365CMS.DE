@@ -2093,9 +2093,10 @@ class SystemInfoModule
         $feedCronUrl = defined('SITE_URL')
             ? rtrim((string) SITE_URL, '/') . $cronWebPath . '?task=feeds&quiet=1&token=' . rawurlencode($cronToken)
             : '';
-        $defaultCliCommand = 'php ' . escapeshellarg($cronFilePath) . ' --task=all --quiet';
-        $mailQueueCliCommand = 'php ' . escapeshellarg($cronFilePath) . ' --task=mail-queue --limit=' . (int) ($queueConfig['batch_size'] ?? 10) . ' --quiet';
-        $feedCliCommand = 'php ' . escapeshellarg($cronFilePath) . ' --task=feeds --limit=5 --quiet';
+        // Audit 4.3.6 UPD-04: Befehle für die Crontab des Webserver-Benutzers (`sudo -u <Benutzer>`), nie als root.
+        $defaultCliCommand = MailQueueService::cronCommandForWebserverUser('php ' . escapeshellarg($cronFilePath) . ' --task=all --quiet');
+        $mailQueueCliCommand = MailQueueService::cronCommandForWebserverUser('php ' . escapeshellarg($cronFilePath) . ' --task=mail-queue --limit=' . (int) ($queueConfig['batch_size'] ?? 10) . ' --quiet');
+        $feedCliCommand = MailQueueService::cronCommandForWebserverUser('php ' . escapeshellarg($cronFilePath) . ' --task=feeds --limit=5 --quiet');
         $curlCommand = $cronBaseUrl !== ''
             ? 'curl -fsS ' . escapeshellarg($cronBaseUrl . '?task=all&format=json&token=' . rawurlencode($cronToken))
             : '';
@@ -2109,6 +2110,7 @@ class SystemInfoModule
             'hooks' => $mappedHooks,
             'hook_count' => count($mappedHooks),
             'last_run' => $lastRun,
+            'cron_user' => MailQueueService::webserverUser(),
             'commands' => [
                 'cli_all' => $defaultCliCommand,
                 'cli_mail_queue' => $mailQueueCliCommand,

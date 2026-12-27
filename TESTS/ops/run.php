@@ -1136,6 +1136,27 @@ T::run('W1.3: Preflight – Profil status, Wartungssperre, Sicherung, Wartungsmo
         T::same(['ok', ''], $swapRow($profile), 'update_swap im Profil ' . $profile . ': ok ohne Journal und Reste');
     }
     T::same(null, $swapRow('status'), 'Profil status ohne update_swap');
+    // Audit 4.3.6 UPD-01: gesicherte angepasste .htaccess (Profile general und update; update speist die Warnzentrale).
+    T::same(['ok', ''], [Preflight::htaccessBackupRow([])['status'], Preflight::htaccessBackupRow([])['code']], 'htaccess_backup ohne Sicherung: ok');
+    $bak = Preflight::htaccessBackupRow(['.htaccess.bak-4.3.5', '.htaccess.bak-4.3.4']);
+    T::same(['warning', 'htaccess_customized', '.htaccess.bak-4.3.5'], [$bak['status'], $bak['code'], $bak['path']], 'htaccess_backup mit Sicherung: Hinweis mit neuester Datei');
+    T::check(str_contains($bak['instruction'], 'RewriteBase') && str_contains($bak['instruction'], '.htaccess.bak-4.3.5'), 'Anleitung nennt Datei und Anpassungen');
+    $rowOf = static function (string $profile, string $key): ?array {
+        foreach (Preflight::run($profile)->checks as $row) {
+            if ($row['key'] === $key) {
+                return $row;
+            }
+        }
+
+        return null;
+    };
+    T::same('ok', $rowOf('update', 'htaccess_backup')['status'] ?? null, 'Profil update mit htaccess_backup (ohne Sicherung ok)');
+    T::same('ok', $rowOf('general', 'htaccess_backup')['status'] ?? null, 'Profil general mit htaccess_backup');
+    file_put_contents(ABSPATH . '.htaccess.bak-4.3.5', "RewriteBase /sub/\n");
+    T::same(['warning', 'htaccess_customized'], [$rowOf('update', 'htaccess_backup')['status'] ?? null, $rowOf('update', 'htaccess_backup')['code'] ?? null], 'liegt .htaccess.bak-* im CMS-Root: Hinweis im Profil update (Warnzentrale)');
+    unlink(ABSPATH . '.htaccess.bak-4.3.5');
+    // Audit 4.3.6 UPD-04: Zeile cron_user nur in general (check); ohne Datenbank kein zusätzlicher Fehler.
+    T::check($rowOf('general', 'cron_user') !== null && $rowOf('update', 'cron_user') === null, 'cron_user nur im Profil general');
     // 4.3.5: Sicherheits-Audit (Zeile „Reste abgebrochener Updates“) und Konsolenbefehl status (Feld update_leftovers).
     require_once dirname(__DIR__, 2) . '/CMS/admin/modules/security/SecurityAuditModule.php';
     require_once dirname(__DIR__, 2) . '/CMS/includes/functions/escaping.php'; // cms_truncate_text() für die Audit-Zeile
