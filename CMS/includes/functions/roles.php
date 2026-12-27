@@ -175,6 +175,9 @@ function cms_get_default_role_definitions(): array {
                 'community.ban' => true,
                 'community.manage' => true,
                 'community.view_private_data' => true,
+                // Audit 4.3.6 (ACCESS-06, F8-10): Rechnungen anlegen, stornieren, erneut senden. „admin“ hat es ohnehin implizit;
+                // anderen Rollen wird es nicht automatisch erteilt (`invoices.view` bleibt lesend).
+                'invoices.manage' => true,
             ],
         ],
         'editor' => [

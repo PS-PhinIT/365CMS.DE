@@ -7,7 +7,7 @@
 
 Roles and capabilities are managed at `/admin/roles` (`CMS/admin/roles.php` → `CMS/admin/modules/users/RolesModule.php` → `CMS/admin/views/users/roles.php`). Default role definitions live in `CMS/includes/functions/roles.php` (`cms_get_default_role_definitions()`); overrides are stored in `cms_role_permissions`. `Auth::hasCapability()` grants every capability to role `admin`; other roles are resolved via `cms_load_role_capabilities()`.
 
-**Important:** the admin area itself requires role `admin` (`Auth::isAdmin()` in `AdminRouter`). Capabilities of other roles therefore apply to the member area, the API, plugins and frontend features, not to `/admin`; the only exception are the few pages listed in `DelegatedAdminAccess::PAGES` (payments, invoices, reusable blocks, webhooks), which the role `moderator` cannot open.
+**Important:** the admin area itself requires role `admin` (`Auth::isAdmin()` in `AdminRouter`). Capabilities of other roles therefore apply to the member area, the API, plugins and frontend features, not to `/admin`; the only exception are the few pages listed in `DelegatedAdminAccess::PAGES` (payments, invoices, reusable blocks, webhooks), which the role `moderator` cannot open. Since 4.3.6 `invoices.view` is read-only; creating, cancelling and re-sending invoices needs `invoices.manage`, the invoice settings need `manage_settings`.
 
 ## Deutsch
 
@@ -48,7 +48,7 @@ Alle Rollen besitzen `read`, `edit_profile` und `view_content`. Der Alias `admin
 | Backups | `backups.offsite`: *Backup-Einstellungen* mit S3-Offsite-Ziel ([../system-settings/BACKUP.md](../system-settings/BACKUP.md)) |
 | Webhooks | `webhooks.manage`: ausgehende Webhooks ([../system-settings/WEBHOOKS.md](../system-settings/WEBHOOKS.md)) |
 | Community (seit 4.2.0) | `community.view` (Community sehen), `community.participate` (schreiben), `community.moderate` (globale Moderation: Warteschlange, Meldungen, Verwarnungen, befristete Sperren), `community.ban` (dauerhafte Sperren), `community.manage` (Struktur, Rechte, Einstellungen), `community.view_private_data` (gekürzte IP-Kennung, Verlauf gelöschter Beiträge); Standard: siehe [Community-Rechte](#community-rechte-und-rolle-moderator-seit-420) |
-| Zahlungen | `payments.manage`: Stripe/Mollie-Einstellungen und Zahlungsübersicht ([../subscription/PAYMENTS.md](../subscription/PAYMENTS.md)); `invoices.view`, Rechnungen aller Kunden ansehen und Storno erstellen ([../subscription/INVOICES.md](../subscription/INVOICES.md)) |
+| Zahlungen | `payments.manage`: Stripe/Mollie-Einstellungen und Zahlungsübersicht ([../subscription/PAYMENTS.md](../subscription/PAYMENTS.md)); `invoices.view`, Rechnungen aller Kunden ansehen und herunterladen (nur lesend); `invoices.manage` (seit 4.3.6), Rechnungen für Bestellungen erstellen, Storno-Rechnungen erstellen und Rechnungsmails erneut senden; die Rechnungseinstellungen (Nummernkreis, Absender) verlangen `manage_settings` ([../subscription/INVOICES.md](../subscription/INVOICES.md)) |
 
 Capability-Namen werden normalisiert (Kleinschreibung, `/`, `\` und `:` werden zu `.`).
 
@@ -97,7 +97,7 @@ Der Schritt überschreibt nie eine vorhandene Zeile: Ein ausdrücklich entzogene
 
 ### Wichtig: Adminbereich nur für `admin`
 
-`AdminRouter::renderAdminPage()` lässt nur `Auth::isAdmin()` (Rolle exakt `admin`) zu. Ein Editor oder Autor wird, unabhängig von seinen Capabilities, auf `/member` umgeleitet. Ausnahme seit 4.1.6: die Seiten in `DelegatedAdminAccess::PAGES` (*Zahlungen* `payments.manage`, *Rechnungen* `invoices.view`, *EditorJS Block Vorlagen* `blocks.reusable`, *Webhooks* `webhooks.manage`) öffnen auch Rollen mit der jeweiligen Capability. Feingranulare Rechte wirken daher auf:
+`AdminRouter::renderAdminPage()` lässt nur `Auth::isAdmin()` (Rolle exakt `admin`) zu. Ein Editor oder Autor wird, unabhängig von seinen Capabilities, auf `/member` umgeleitet. Ausnahme seit 4.1.6: die Seiten in `DelegatedAdminAccess::PAGES` (*Zahlungen* `payments.manage`, *Rechnungen* `invoices.view`, *EditorJS Block Vorlagen* `blocks.reusable`, *Webhooks* `webhooks.manage`) öffnen auch Rollen mit der jeweiligen Capability. Auf *Rechnungen* verlangen die Schreibaktionen seit 4.3.6 zusätzlich `invoices.manage` bzw. `manage_settings`. Feingranulare Rechte wirken daher auf:
 
 - Member-Bereich und Plugin-Bereiche im Member-Dashboard,
 - JSON-API (`/api/v1/…`, z. B. `/api/v1/admin/posts`) und Upload-Endpunkte (`/api/upload`, `/api/media`),
