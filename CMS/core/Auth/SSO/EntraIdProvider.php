@@ -20,6 +20,7 @@ declare(strict_types=1);
 namespace CMS\Auth\SSO;
 
 use CMS\Http\Client;
+use CMS\Ops\Redactor;
 use CMS\Services\SettingsService;
 use Firebase\JWT\BeforeValidException;
 use Firebase\JWT\ExpiredException;
@@ -147,10 +148,12 @@ final class EntraIdProvider implements OidcProviderInterface
             return ['ok' => false, 'error' => 'token_endpoint_unreachable'];
         }
         if (isset($data['error']) || empty($response['success'])) {
+            // Audit 4.2.0 (AP-20 INFO-6, AP-20.5), seit 4.3.4: nur Zeichenketten übernehmen; ein Fehlerobjekt ergab vorher
+            // eine PHP-Warnung („Array to string conversion“).
             return [
                 'ok' => false,
-                'error' => self::shortError((string) ($data['error'] ?? 'token_error')),
-                'description' => self::shortDescription((string) ($data['error_description'] ?? '')),
+                'error' => self::shortError(is_string($data['error'] ?? null) ? $data['error'] : 'token_error'),
+                'description' => self::shortDescription(is_string($data['error_description'] ?? null) ? $data['error_description'] : ''),
             ];
         }
 
@@ -473,11 +476,15 @@ final class EntraIdProvider implements OidcProviderInterface
         return preg_match('/^[a-z_]{1,60}$/', $error) === 1 ? $error : 'token_error';
     }
 
-    /** Nur der AADSTS-Code und ein kurzer, bereinigter Text (keine Trace-/Korrelations-IDs). */
+    /**
+     * Nur der AADSTS-Code und ein kurzer, bereinigter Text (keine Trace-/Korrelations-IDs). Audit 4.2.0 (AP-20.5),
+     * seit 4.3.4: erst maskieren ({@see Redactor::foreignText()}), dann Zeichen filtern. Vorher entfernte der Filter
+     * das `=` in `client_secret=…`, und die Maske des Audit-Logs griff nicht mehr.
+     */
     private static function shortDescription(string $description): string
     {
-        $firstLine = trim((string) strtok($description, "\r\n"));
-        $firstLine = (string) preg_replace('/[^\p{L}\p{N} .,:;\'"()\/_-]/u', '', $firstLine);
+        $firstLine = Redactor::foreignText((string) strtok($description, "\r\n"), 400);
+        $firstLine = trim((string) preg_replace('/[^\p{L}\p{N} .,:;\'"()\[\]\/_-]/u', '', $firstLine));
 
         return mb_substr($firstLine, 0, 200);
     }

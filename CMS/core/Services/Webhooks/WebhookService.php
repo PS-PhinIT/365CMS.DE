@@ -655,9 +655,10 @@ final class WebhookService
         ];
     }
 
+    /** Audit 4.2.0 (AP-20.5, INFO-3): Fehlertext des Transports mit der gemeinsamen Maske für Fremdtexte. */
     private static function cleanError(string $error): string
     {
-        return mb_substr(trim((string) preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $error)), 0, 300);
+        return \CMS\Ops\Redactor::foreignText($error, 300);
     }
 
     /**
