@@ -57,7 +57,7 @@ Der Zugriff setzt zusätzlich `isAdmin()` voraus (Admin-Bereich).
 
 ### Beitragseditor
 
-Zusätzlich zu den Feldern der Seiten (Titel/Slug/Inhalt DE+EN, Status, Beitragsbild, Meta-Titel, Meta-Beschreibung, erweiterte SEO-Felder) bietet der Beitragseditor die folgenden Felder. Wie bei Seiten darf ein DE-Slug seit 4.3.6 nicht mit dem EN-Slug eines anderen Beitrags übereinstimmen (und umgekehrt); unter `/en/…` gewinnt der Beitrag mit passendem EN-Slug. Der Aufrufzähler (`views`) wird gepuffert und höchstens einmal je Minute gesammelt geschrieben; die Zahl in der Liste kann daher kurz nachlaufen, `updated_at` ändert sich dadurch nicht.
+Zusätzlich zu den Feldern der Seiten (Titel/Slug/Inhalt DE+EN, Status, Beitragsbild, Meta-Titel, Meta-Beschreibung, erweiterte SEO-Felder) bietet der Beitragseditor die folgenden Felder. Wie bei Seiten darf ein DE-Slug seit 4.3.6 nicht mit dem EN-Slug eines anderen Beitrags übereinstimmen (und umgekehrt; Meldung „Dieser Slug ist bereits vergeben.“); unter `/en/…` gewinnt der Beitrag mit passendem EN-Slug. Der Aufrufzähler (`views`) wird gepuffert und höchstens einmal je Minute gesammelt geschrieben; die Zahl in der Liste kann daher kurz nachlaufen, `updated_at` ändert sich dadurch nicht.
 
 
 | Feld | Hinweis |

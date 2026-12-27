@@ -49,7 +49,7 @@ Die Seitenverwaltung pflegt statische Inhalte wie „Über uns“, Leistungsseit
 
 | Feld | Hinweis |
 |---|---|
-| Titel / Slug (DE, EN) | Slug wird bei leerem Feld aus dem Titel erzeugt; EN-Slug ist optional (`NULL`, wenn leer). Seit 4.3.6 darf ein DE-Slug nicht mit dem EN-Slug einer anderen Seite übereinstimmen (und umgekehrt); der Editor hängt dann eine Ziffer an (`about-2`). |
+| Titel / Slug (DE, EN) | Slug wird bei leerem Feld aus dem Titel erzeugt; EN-Slug ist optional (`NULL`, wenn leer). Seit 4.3.6 darf ein DE-Slug nicht mit dem EN-Slug einer anderen Seite übereinstimmen (und umgekehrt); das Speichern meldet dann „Dieser Slug ist bereits vergeben.“ |
 | Inhalt (DE, EN) | Editor.js-JSON. Der lokale Editor.js-Runtime wird über `EditorJsService::getPageAssets()` geladen; schlägt die Initialisierung fehl, greift ein clientseitiger Fallback. |
 | Status | `draft`, `published`, `private`. Standardwert aus *Einstellungen → Inhalte* (`setting_page_default_status`). |
 | Titel ausblenden (`hide_title`) | Unterdrückt die H1 im Theme. |
