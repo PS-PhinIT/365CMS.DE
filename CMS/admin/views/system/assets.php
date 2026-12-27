@@ -16,6 +16,7 @@ $formatSize = static fn(int $bytes): string => $bytes >= 1048576
     : number_format(max(1, $bytes / 1024), 0, ',', '.') . ' KB';
 $categories = array_values(array_unique(array_column($assets, 'category')));
 sort($categories, SORT_NATURAL | SORT_FLAG_CASE);
+$ownCount = count(array_filter($assets, static fn(array $asset): bool => !empty($asset['own'])));
 $modifiedCount = count(array_filter($assets, static fn(array $asset): bool => !empty($asset['modified'])));
 ?>
 
@@ -23,7 +24,7 @@ $modifiedCount = count(array_filter($assets, static fn(array $asset): bool => !e
     <div class="container-xl">
         <div class="page-pretitle">Diagnose</div>
         <h2 class="page-title">Assets</h2>
-        <div class="text-secondary mt-1">Mitgelieferte Bibliotheken mit ihrem Stand in 365CMS.</div>
+        <div class="text-secondary mt-1">Mitgelieferte Bibliotheken und eigene Editor.js-Module mit ihrem Stand in 365CMS.</div>
     </div>
 </div>
 
@@ -48,7 +49,8 @@ $modifiedCount = count(array_filter($assets, static fn(array $asset): bool => !e
                         </select>
                     </div>
                     <div class="col-12 col-md-4 text-md-end">
-                        <span class="badge bg-secondary-lt"><?php echo count($assets); ?> Pakete</span>
+                        <span class="badge bg-primary-lt"><?php echo $ownCount; ?> eigene 365CMS-Module</span>
+                        <span class="badge bg-secondary-lt"><?php echo count($assets) - $ownCount; ?> Fremdpakete</span>
                         <span class="badge bg-yellow-lt"><?php echo $modifiedCount; ?> lokal angepasst</span>
                     </div>
                 </div>
@@ -71,15 +73,20 @@ $modifiedCount = count(array_filter($assets, static fn(array $asset): bool => !e
                         <?php foreach ($assets as $asset): ?>
                             <tr data-asset-category="<?php echo $escape($asset['category']); ?>" data-asset-search="<?php echo $escape(mb_strtolower(implode(' ', [$asset['name'], $asset['purpose'], $asset['path'], $asset['license']]))); ?>">
                                 <td>
-                                    <div class="fw-semibold"><?php echo $escape($asset['name']); ?></div>
+                                    <div class="fw-semibold">
+                                        <?php echo $escape($asset['name']); ?>
+                                        <?php if (!empty($asset['own'])): ?>
+                                            <span class="badge bg-primary text-primary-fg ms-1">Eigenes Modul</span>
+                                        <?php endif; ?>
+                                        <?php if (!empty($asset['modified'])): ?>
+                                            <span class="badge bg-yellow text-yellow-fg ms-1">Angepasst</span>
+                                        <?php endif; ?>
+                                    </div>
                                     <div class="text-secondary small"><?php echo $escape($asset['purpose']); ?></div>
                                 </td>
                                 <td><span class="badge bg-secondary-lt"><?php echo $escape($asset['category']); ?></span></td>
                                 <td>
                                     <?php echo $escape(preg_replace('/ \(lokal[^)]*\)$/', '', (string) $asset['version'])); ?>
-                                    <?php if (!empty($asset['modified'])): ?>
-                                        <div><span class="badge bg-yellow-lt">lokal angepasst</span></div>
-                                    <?php endif; ?>
                                 </td>
                                 <td><?php echo $escape($asset['license']); ?></td>
                                 <td><code class="text-break"><?php echo $escape($asset['path']); ?></code></td>

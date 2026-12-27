@@ -1,7 +1,7 @@
 <?php
 /**
  * Inventar der Seite /admin/monitor-assets (`CMS\AssetInventory`): Es nennt jede Bibliothek unter CMS/assets/ mit dem
- * Stand aus DOC/assets/README.md, aber nichts aus css/, js/ und fonts/. Ohne Datenbank und Netzwerk.
+ * Stand aus DOC/assets/README.md und jedes eigene Editor.js-Modul. Ohne Datenbank und Netzwerk.
  *
  * Aufruf aus dem Repository-Wurzelverzeichnis: php TESTS/asset-inventory/run.php [-v]
  */
@@ -11,6 +11,7 @@ declare(strict_types=1);
 define('ABSPATH', dirname(__DIR__, 2) . '/CMS/');
 
 require dirname(__DIR__) . '/lib/TestRunner.php';
+require ABSPATH . 'core/Version.php';
 require ABSPATH . 'core/AssetInventory.php';
 
 $rows = \CMS\AssetInventory::all();
@@ -20,12 +21,15 @@ T::run('Inventar: jede Zeile hat vorhandene Datei, Version und GitHub-Link', sta
         T::check($row['available'], $row['name'] . ': ' . $row['path'] . ' ist vorhanden');
         T::check($row['version'] !== '', $row['name'] . ' hat eine Version');
         T::check(str_starts_with($row['url'], 'https://github.com/'), $row['name'] . ' verweist auf GitHub');
+        if ($row['own']) {
+            T::same('https://github.com/PS-PhinIT/365CMS.DE', $row['url'], $row['name'] . ' verweist auf das 365CMS-Repository');
+        }
     }
 });
 
-T::run('Inventar: nichts aus css/, js/ und fonts/', static function () use ($rows): void {
-    foreach (array_column($rows, 'path') as $path) {
-        T::check(preg_match('#^(css|js|fonts)/#', $path) !== 1, $path);
+T::run('Inventar: aus css/, js/ und fonts/ stehen nur eigene Module in der Liste', static function () use ($rows): void {
+    foreach ($rows as $row) {
+        T::check($row['own'] || preg_match('#^(css|js|fonts)/#', $row['path']) !== 1, $row['path']);
     }
 });
 
@@ -38,7 +42,7 @@ T::run('Inventar: kein Paket und kein Editor.js-Skript fehlt', static function (
         }
         T::check(array_filter($paths, static fn(string $path): bool => str_starts_with($path, $name . '/')) !== [], 'assets/' . $name . ' steht im Inventar');
     }
-    foreach (['editorjs/*.js'] as $pattern) {
+    foreach (['editorjs/*.js', 'js/editor-blocks/*-block.js'] as $pattern) {
         foreach (glob(ABSPATH . 'assets/' . $pattern) ?: [] as $file) {
             $path = substr($file, strlen(ABSPATH . 'assets/'));
             T::check(in_array($path, $paths, true), $path . ' steht im Inventar');
