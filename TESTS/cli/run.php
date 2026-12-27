@@ -1098,7 +1098,8 @@ T::run('W2.3: Befehle für Suche, Sitemap, Webhooks, Aufbewahrung und Konten (Ar
     T::same(['user', 'ip'], array_keys($w23['user:unlock']->options()), 'user:unlock: Optionen --user und --ip');
     T::check(!empty($w23['user:unlock']->options()['ip']['value']), 'user:unlock: --ip verlangt eine Adresse');
     $mfaOptions = $w23['user:mfa-reset']->options();
-    T::check(isset($mfaOptions['revoke-passkeys'], $mfaOptions['end-sessions']) && empty($mfaOptions['revoke-passkeys']['value']) && empty($mfaOptions['end-sessions']['value']), 'user:mfa-reset: Schalter --revoke-passkeys und --end-sessions');
+    T::check(isset($mfaOptions['keep-passkeys'], $mfaOptions['revoke-passkeys'], $mfaOptions['end-sessions']) && empty($mfaOptions['keep-passkeys']['value']) && empty($mfaOptions['revoke-passkeys']['value']) && empty($mfaOptions['end-sessions']['value']), 'user:mfa-reset: Schalter --keep-passkeys, --revoke-passkeys (Kompatibilität) und --end-sessions');
+    T::check(str_contains((string) ($mfaOptions['revoke-passkeys']['description'] ?? ''), 'veraltet'), 'user:mfa-reset: --revoke-passkeys als veraltet beschrieben (seit 4.3.3 Standard)');
 
     // --max-seconds
     $definitions = static fn (string $name): ?array => isset($all[$name]) ? $all[$name]->options() : null;
@@ -1894,16 +1895,25 @@ T::run('W2.3: Befehle gegen MariaDB (Suche, Sitemap, Webhooks, Aufbewahrung, Kon
     T::same([5, 6, 3], [count($audits('user:create')), count($audits('user:reset-password')), count($audits('user:unlock'))], 'Audit: je Lauf eines Kontobefehls nach dem Laden ein Eintrag, Benutzungsfehler vor dem Laden ohne');
     T::check(!str_contains((string) json_encode($audits('user:unlock')), '192.0.2.1'), 'Audit user:unlock: --ip redigiert');
 
-    // Audit 4.3 CLI-05: Passkeys bei user:mfa-reset melden, auf Wunsch entfernen; Sitzungen beenden.
+    // Audit 4.3 CLI-05: user:mfa-reset entfernt seit 4.3.3 standardmäßig alle Passkeys, --keep-passkeys behält sie;
+    // --revoke-passkeys bleibt als wirkungsloser Kompatibilitätsschalter; Sitzungen auf Wunsch beenden.
     $pdo->exec("INSERT INTO cms_user_meta (user_id, meta_key, meta_value) VALUES ({$id}, 'mfa_enabled', '1'), ({$id}, 'mfa_secret', 'verschluesselt')");
     $pdo->exec("INSERT INTO cms_passkey_credentials (user_id, credential_id, public_key, name, user_verified) VALUES ({$id}, 'cli05-a', 'pk', 'A', NULL), ({$id}, 'cli05-b', 'pk', 'B', 1), (1, 'cli05-admin', 'pk', 'Admin', 1)");
     $pk = static fn (int $u): int => (int) $pdo->query("SELECT COUNT(*) FROM cms_passkey_credentials WHERE user_id = {$u}")->fetchColumn();
-    $kept = $cli('user:mfa-reset', '--user=konsole', '--yes', '--json');
-    T::same([0, true, 2, 0, 2], [$kept['code'], $kept['json']['data']['two_factor_reset'] ?? null, $kept['json']['data']['passkeys'] ?? null, $kept['json']['data']['passkeys_revoked'] ?? null, $pk($id)], 'user:mfa-reset: TOTP zurückgesetzt, Passkeys gemeldet und behalten', $kept['stdout'] . $kept['stderr']);
-    T::check(str_contains(implode(' ', $kept['json']['warnings'] ?? []), '--revoke-passkeys'), 'user:mfa-reset: Warnung bei verbleibenden Passkeys', T::export($kept['json']['warnings'] ?? []));
+    $mfaRows = static fn (): int => (int) $pdo->query("SELECT COUNT(*) FROM cms_user_meta WHERE user_id = {$id} AND meta_key LIKE 'mfa_%'")->fetchColumn();
+    $conflict = $cli('user:mfa-reset', '--user=konsole', '--yes', '--keep-passkeys', '--revoke-passkeys', '--json');
+    T::same([2, 'invalid_option', 2, 2], [$conflict['code'], $conflict['json']['errors'][0]['code'] ?? null, $pk($id), $mfaRows()], 'user:mfa-reset --keep-passkeys --revoke-passkeys: Exit 2, nichts geändert', $conflict['stdout'] . $conflict['stderr']);
+    T::check(str_contains((string) ($conflict['json']['errors'][0]['message'] ?? ''), 'Die Optionen --keep-passkeys und --revoke-passkeys schließen sich aus.'), 'user:mfa-reset: Meldung nennt den Widerspruch der Schalter', (string) ($conflict['json']['errors'][0]['message'] ?? ''));
+    $conflictAudit = $audits('user:mfa-reset');
+    $conflictMeta = json_decode((string) (end($conflictAudit)['metadata'] ?? ''), true) ?: [];
+    T::same(['invalid_option', 2], [$conflictMeta['code'] ?? null, $conflictMeta['exit_code'] ?? null], 'Audit user:mfa-reset bei widersprüchlichen Schaltern: nach dem Laden abgewiesen, Code invalid_option');
+    $kept = $cli('user:mfa-reset', '--user=konsole', '--yes', '--keep-passkeys', '--json');
+    T::same([0, true, 2, 0, 2], [$kept['code'], $kept['json']['data']['two_factor_reset'] ?? null, $kept['json']['data']['passkeys'] ?? null, $kept['json']['data']['passkeys_revoked'] ?? null, $pk($id)], 'user:mfa-reset --keep-passkeys: TOTP zurückgesetzt, Passkeys gemeldet und behalten', $kept['stdout'] . $kept['stderr']);
+    $keptWarnings = implode(' ', $kept['json']['warnings'] ?? []);
+    T::check(str_contains($keptWarnings, '--keep-passkeys') && !str_contains($keptWarnings, '--revoke-passkeys'), 'user:mfa-reset --keep-passkeys: Warnung bei verbleibenden Passkeys', $keptWarnings);
     $pdo->exec("INSERT INTO cms_sessions (id, user_id, ip_address, user_agent, expires_at) VALUES ('cli05-s1', {$id}, '192.0.2.5', 'x', NOW() + INTERVAL 1 HOUR), ('cli05-s2', 1, '192.0.2.5', 'x', NOW() + INTERVAL 1 HOUR)");
-    $revoke = $cli('user:mfa-reset', '--user=konsole', '--yes', '--revoke-passkeys', '--end-sessions', '--json');
-    T::same([0, false, 2, 0, true], [$revoke['code'], $revoke['json']['data']['two_factor_reset'] ?? null, $revoke['json']['data']['passkeys_revoked'] ?? null, $revoke['json']['data']['passkeys'] ?? null, $revoke['json']['data']['sessions_ended'] ?? null], 'user:mfa-reset --revoke-passkeys --end-sessions ohne TOTP: Passkeys entfernt, Sitzungen beendet', $revoke['stdout'] . $revoke['stderr']);
+    $revoke = $cli('user:mfa-reset', '--user=konsole', '--yes', '--end-sessions', '--json');
+    T::same([0, false, 2, 0, true, false], [$revoke['code'], $revoke['json']['data']['two_factor_reset'] ?? null, $revoke['json']['data']['passkeys_revoked'] ?? null, $revoke['json']['data']['passkeys'] ?? null, $revoke['json']['data']['sessions_ended'] ?? null, str_contains(implode(' ', $revoke['json']['warnings'] ?? []), 'Passkey')], 'user:mfa-reset --end-sessions ohne TOTP: Passkeys standardmäßig entfernt, Sitzungen beendet', $revoke['stdout'] . $revoke['stderr']);
     T::same([0, 1], [$pk($id), $pk(1)], 'Passkey des anderen Kontos bleibt');
     $sessions = static fn (int $u): int => (int) $pdo->query("SELECT COUNT(*) FROM cms_sessions WHERE user_id = {$u}")->fetchColumn();
     T::same([0, 1, '1'], [$sessions($id), $sessions(1), $pdo->query("SELECT meta_value FROM cms_user_meta WHERE user_id = {$id} AND meta_key = 'auth_token_version'")->fetchColumn()], 'Sitzungen des Kontos beendet, Token-Version erhöht, anderes Konto unberührt');
@@ -1912,7 +1922,12 @@ T::run('W2.3: Befehle gegen MariaDB (Suche, Sitemap, Webhooks, Aufbewahrung, Kon
         (int) $pdo->query("SELECT COUNT(*) FROM cms_audit_log WHERE action = 'sessions_revoked' AND metadata LIKE '%\"initiator\":\"cli\"%'")->fetchColumn(),
     ], 'Audit passkeys_revoked und sessions_revoked (Initiator cli)');
     $again = $cli('user:mfa-reset', '--user=konsole', '--yes', '--revoke-passkeys', '--json');
-    T::same([0, false, 0, 0, []], [$again['code'], $again['json']['data']['two_factor_reset'] ?? null, $again['json']['data']['passkeys_revoked'] ?? null, $again['json']['data']['passkeys'] ?? null, $again['json']['warnings'] ?? []], 'user:mfa-reset wiederholt: nichts mehr zu tun, keine Warnung', $again['stdout']);
+    T::same([0, false, 0, 0, []], [$again['code'], $again['json']['data']['two_factor_reset'] ?? null, $again['json']['data']['passkeys_revoked'] ?? null, $again['json']['data']['passkeys'] ?? null, $again['json']['warnings'] ?? []], 'user:mfa-reset --revoke-passkeys (Kompatibilität) wiederholt: nichts mehr zu tun, keine Warnung', $again['stdout']);
+    $pdo->exec("INSERT INTO cms_user_meta (user_id, meta_key, meta_value) VALUES ({$id}, 'mfa_enabled', '1'), ({$id}, 'mfa_secret', 'verschluesselt')");
+    $pdo->exec("INSERT INTO cms_passkey_credentials (user_id, credential_id, public_key, name, user_verified) VALUES ({$id}, 'cli05-c', 'pk', 'C', 1)");
+    $both = $cli('user:mfa-reset', '--user=konsole', '--yes', '--json');
+    T::same([0, true, 1, 0, 0, 0], [$both['code'], $both['json']['data']['two_factor_reset'] ?? null, $both['json']['data']['passkeys_revoked'] ?? null, $both['json']['data']['passkeys'] ?? null, $pk($id), $mfaRows()], 'user:mfa-reset ohne Schalter: TOTP und Passkeys entfernt (Standard seit 4.3.3)', $both['stdout'] . $both['stderr']);
+    T::check(is_bool($both['json']['data']['notified'] ?? null) && str_contains((string) ($both['json']['message'] ?? ''), 'Passkey(s) entfernt'), 'user:mfa-reset ohne Schalter: Meldung nennt entfernte Passkeys', (string) ($both['json']['message'] ?? ''));
 
     // Audit 4.3 CLI-03: Eine reine Zahl sucht ID und Benutzernamen; zwei Treffer sind ein Benutzungsfehler.
     $pdo->exec("INSERT INTO cms_users (id, username, email, password, display_name, role, status, created_at) VALUES

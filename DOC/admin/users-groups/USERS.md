@@ -93,8 +93,9 @@ Für den Notfall, etwa wenn kein Admin-Konto mehr erreichbar ist, gibt es auf de
   `--user=<zahl>` als mehrdeutig ab (seit 4.3.2); dann die E-Mail-Adresse angeben.
 - `user:unlock` hebt eine Anmeldesperre auf (seit 4.3.2 auch die Sperre der Anmeldung mit Firmenkonto;
   `--ip=<adresse>` gibt zusätzlich die Sperre je IP für diese Adresse frei),
-  `user:mfa-reset --yes` setzt die Zwei-Faktor-Anmeldung zurück und benachrichtigt das Konto per Mail. Verbleibende
-  Passkeys meldet der Befehl; `--revoke-passkeys` entfernt sie, `--end-sessions` beendet alle Sitzungen und API-Tokens.
+  `user:mfa-reset --yes` setzt die Zwei-Faktor-Anmeldung zurück, entfernt seit 4.3.3 auch alle Passkeys des Kontos
+  (`--keep-passkeys` behält sie) und benachrichtigt das Konto per Mail; `--end-sessions` beendet alle Sitzungen und
+  API-Tokens.
 
 Passwörter kommen nur über STDIN, nie als Argument. Jeder Lauf steht im Audit-Log (`cli.user:*` mit `target_user_id`).
 Einzelheiten in [../../core/CLI.md](../../core/CLI.md#konten).
