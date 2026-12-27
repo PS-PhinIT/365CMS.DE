@@ -4,7 +4,8 @@
  *
  * Aufruf: php TESTS/theme-contract/run.php [weitere Theme-Wurzelverzeichnisse …]
  * Ohne Argumente werden die mitgelieferten Themes unter CMS/themes geprüft, dazu eine Gegenprobe der statischen Prüfung an einem
- * Beispiel-Theme und der Variablenvertrag der Community-Vorlagen (42X-01, siehe DOC/theme/THEME-DEVELOPMENT.md §10).
+ * Beispiel-Theme und der Variablenvertrag der Community-Vorlagen (42X-01, siehe DOC/theme/THEME-DEVELOPMENT.md §10), dazu
+ * cms-default über HTTP an einer eigenen Testinstallation (http.php, Audit 4.3.6 AP-436-12; braucht CMS_TEST_DB_*).
  */
 declare(strict_types=1);
 
@@ -248,6 +249,14 @@ if (array_slice($argv, 1) === []) {
         } finally {
             $w->close();
         }
+    }
+
+    // ── 5) cms-default im Betrieb (Audit 4.3.6, AP-436-12): eigene Testinstallation, Abrufe über HTTP ─────────────
+    // /en-Seiten (Crawl, nur Beiträge mit englischer Fassung, Sprachpräfix der Standardziele), Seed-Menüs, Footer-Texte und
+    // -Feed, Archiv-Kopfangaben, Legacy-Cookie-Banner und -Anmeldevorlagen. Ohne Datenbank (CMS_TEST_DB_*) übersprungen.
+    passthru(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/http.php'), $httpCode);
+    if ($httpCode !== 0) {
+        $fail('cms-default über HTTP (http.php): Exit-Code ' . $httpCode);
     }
 }
 
