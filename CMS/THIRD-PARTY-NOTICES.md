@@ -73,21 +73,7 @@ Pfade relativ zu `CMS/`. `assets/css/`, `assets/js/`, `assets/images/` und `asse
 | `poliander/cron` | `assets/cron/` | 3.4.0 | GPL-3.0-or-later | `licenses/poliander-cron.txt` | [github.com/poliander/cron](https://github.com/poliander/cron) |
 | `symfony/translation` | `assets/translation/` | 8.2.2 | MIT | `assets/translation/LICENSE` | [github.com/symfony/translation](https://github.com/symfony/translation) |
 | `symfony/yaml` | `assets/yaml/` | 8.2.2 | MIT | `assets/yaml/LICENSE` | [github.com/symfony/yaml](https://github.com/symfony/yaml) |
-| `symfony/ai-platform` | `assets/ai-platform/` | 0.15.0 | MIT | `assets/ai-platform/LICENSE` | [github.com/symfony/ai-platform](https://github.com/symfony/ai-platform) |
-| `symfony/serializer` | `assets/serializer/` | 8.2.2 | MIT | `assets/serializer/LICENSE` | [github.com/symfony/serializer](https://github.com/symfony/serializer) |
-| `symfony/property-info` | `assets/property-info/` | 8.2.2 | MIT | `assets/property-info/LICENSE` | [github.com/symfony/property-info](https://github.com/symfony/property-info) |
-| `symfony/property-access` | `assets/property-access/` | 8.2.2 | MIT | `assets/property-access/LICENSE` | [github.com/symfony/property-access](https://github.com/symfony/property-access) |
-| `symfony/type-info` | `assets/type-info/` | 8.2.1 | MIT | `assets/type-info/LICENSE` | [github.com/symfony/type-info](https://github.com/symfony/type-info) |
-| `symfony/uid` | `assets/uid/` | 8.2.1 | MIT | `assets/uid/LICENSE` | [github.com/symfony/uid](https://github.com/symfony/uid) |
-| `symfony/string` | `assets/string/` | 8.2.2 | MIT | `assets/string/LICENSE` | [github.com/symfony/string](https://github.com/symfony/string) |
 | `symfony/event-dispatcher` | `assets/event-dispatcher/` | 8.2.1 | MIT | `assets/event-dispatcher/LICENSE` | [github.com/symfony/event-dispatcher](https://github.com/symfony/event-dispatcher) |
-| `oskarstark/enum-helper` | `assets/oskarstark-enum-helper/` | 1.9.0 | MIT | `assets/oskarstark-enum-helper/LICENSE` | [github.com/OskarStark/enum-helper](https://github.com/OskarStark/enum-helper) |
-| `phpdocumentor/reflection-common` | `assets/phpdocumentor-reflection-common/` | 2.2.1 | MIT | `assets/phpdocumentor-reflection-common/LICENSE` | [github.com/phpDocumentor/ReflectionCommon](https://github.com/phpDocumentor/ReflectionCommon) |
-| `phpdocumentor/reflection-docblock` | `assets/phpdocumentor-reflection-docblock/` | 6.0.3 | MIT | `assets/phpdocumentor-reflection-docblock/LICENSE` | [github.com/phpDocumentor/ReflectionDocBlock](https://github.com/phpDocumentor/ReflectionDocBlock) |
-| `phpdocumentor/type-resolver` | `assets/phpdocumentor-type-resolver/` | 2.1.1 | MIT | `assets/phpdocumentor-type-resolver/LICENSE` | [github.com/phpDocumentor/TypeResolver](https://github.com/phpDocumentor/TypeResolver) |
-| `phpstan/phpdoc-parser` | `assets/phpstan-phpdoc-parser/` | 2.6.1 | MIT | `assets/phpstan-phpdoc-parser/LICENSE` | [github.com/phpstan/phpdoc-parser](https://github.com/phpstan/phpdoc-parser) |
-| `webmozart/assert` | `assets/webmozart-assert/` | 2.6.0 | MIT | `assets/webmozart-assert/LICENSE` | [github.com/webmozarts/assert](https://github.com/webmozarts/assert) |
-| `doctrine/deprecations` | `assets/doctrine-deprecations/` | 1.2.0 | MIT | `assets/doctrine-deprecations/LICENSE` | [github.com/doctrine/deprecations](https://github.com/doctrine/deprecations) |
 | `nesbot/carbon` | `assets/Carbon/` | 3.17.0 | MIT | `licenses/carbon.txt` | [github.com/CarbonPHP/carbon](https://github.com/CarbonPHP/carbon) |
 | `symfony/clock` | `assets/clock/` | 8.2.0 | MIT | `assets/clock/LICENSE` | [github.com/symfony/clock](https://github.com/symfony/clock) |
 | `symfony/contracts (service, translation, event-dispatcher, http-client, deprecation)` | `assets/symfony-contracts/` | 3.8.1 | MIT | `assets/symfony-contracts/LICENSE` | [github.com/symfony/contracts](https://github.com/symfony/contracts) |
@@ -95,8 +81,6 @@ Pfade relativ zu `CMS/`. `assets/css/`, `assets/js/`, `assets/images/` und `asse
 | `symfony/polyfill-ctype` | `assets/polyfill-ctype/` | 1.37.0 | MIT | `assets/polyfill-ctype/LICENSE` | [github.com/symfony/polyfill-ctype](https://github.com/symfony/polyfill-ctype) |
 | `symfony/polyfill-intl-idn` | `assets/polyfill-intl-idn/` | 1.43.0 | MIT | `assets/polyfill-intl-idn/LICENSE` | [github.com/symfony/polyfill-intl-idn](https://github.com/symfony/polyfill-intl-idn) |
 | `symfony/polyfill-intl-normalizer` | `assets/polyfill-intl-normalizer/` | 1.43.0 | MIT | `assets/polyfill-intl-normalizer/LICENSE` | [github.com/symfony/polyfill-intl-normalizer](https://github.com/symfony/polyfill-intl-normalizer) |
-| `symfony/polyfill-intl-grapheme` | `assets/polyfill-intl-grapheme/` | 1.44.1 | MIT | `assets/polyfill-intl-grapheme/LICENSE` | [github.com/symfony/polyfill-intl-grapheme](https://github.com/symfony/polyfill-intl-grapheme) |
-| `symfony/polyfill-uuid` | `assets/polyfill-uuid/` | 1.43.0 | MIT | `assets/polyfill-uuid/LICENSE` | [github.com/symfony/polyfill-uuid](https://github.com/symfony/polyfill-uuid) |
 | `psr/log` | `assets/psr/Log/` | 3.0.2 | MIT | `assets/psr/Log/LICENSE` | [github.com/php-fig/log](https://github.com/php-fig/log) |
 | `psr/container` | `assets/psr/Container/` | 2.0.2 | MIT | `assets/psr/Container/LICENSE` | [github.com/php-fig/container](https://github.com/php-fig/container) |
 | `psr/event-dispatcher` | `assets/psr/EventDispatcher/` | 1.0.0 | MIT | `assets/psr/EventDispatcher/LICENSE` | [github.com/php-fig/event-dispatcher](https://github.com/php-fig/event-dispatcher) |
@@ -130,15 +114,15 @@ Pfade relativ zu `CMS/`. `assets/css/`, `assets/js/`, `assets/images/` und `asse
 | `editorjs-collapsible-block` | `assets/editorjs/accordion.umd.js` | 1.0.1 | MIT | `licenses/editorjs-plugins.txt` | [github.com/sebmeister2077/editorjs-accordion](https://github.com/sebmeister2077/editorjs-accordion) |
 | `editorjs-undo` | `assets/editorjs/undo.umd.js` | 2.0.28 | MIT | `licenses/editorjs-plugins.txt` | [github.com/kommitters/editorjs-undo](https://github.com/kommitters/editorjs-undo) |
 | `editorjs-drag-drop` | `assets/editorjs/drag-drop.umd.js` | 1.1.16 | MIT | `licenses/editorjs-plugins.txt` | [github.com/kommitters/editorjs-drag-drop](https://github.com/kommitters/editorjs-drag-drop) |
-| `dompdf/dompdf` | `vendor/dompdf/dompdf/dompdf/` | 3.1.6 | LGPL-2.1 | `vendor/dompdf/dompdf/dompdf/LICENSE.LGPL` | [github.com/dompdf/dompdf](https://github.com/dompdf/dompdf) |
-| `dompdf/php-font-lib` | `vendor/dompdf/dompdf/php-font-lib/` | 1.0.2 | LGPL-2.1-or-later | `vendor/dompdf/dompdf/php-font-lib/LICENSE` | [github.com/dompdf/php-font-lib](https://github.com/dompdf/php-font-lib) |
-| `dompdf/php-svg-lib` | `vendor/dompdf/dompdf/php-svg-lib/` | 1.0.2 | LGPL-3.0-or-later | `vendor/dompdf/dompdf/php-svg-lib/LICENSE` | [github.com/dompdf/php-svg-lib](https://github.com/dompdf/php-svg-lib) |
-| `masterminds/html5` | `vendor/dompdf/masterminds/html5/` | 2.13.0 | MIT | `vendor/dompdf/masterminds/html5/LICENSE.txt` | [github.com/Masterminds/html5-php](https://github.com/Masterminds/html5-php) |
-| `sabberworm/php-css-parser` | `vendor/dompdf/sabberworm/php-css-parser/` | 9.5.0 | MIT | `vendor/dompdf/sabberworm/php-css-parser/LICENSE` | [github.com/MyIntervals/PHP-CSS-Parser](https://github.com/MyIntervals/PHP-CSS-Parser) |
+| `dompdf/dompdf` | `assets/dompdf/` | 3.1.6 | LGPL-2.1 | `assets/dompdf/LICENSE.LGPL` | [github.com/dompdf/dompdf](https://github.com/dompdf/dompdf) |
+| `dompdf/php-font-lib` | `assets/dompdf-php-font-lib/` | 1.0.2 | LGPL-2.1-or-later | `assets/dompdf-php-font-lib/LICENSE` | [github.com/dompdf/php-font-lib](https://github.com/dompdf/php-font-lib) |
+| `dompdf/php-svg-lib` | `assets/dompdf-php-svg-lib/` | 1.0.2 | LGPL-3.0-or-later | `assets/dompdf-php-svg-lib/LICENSE` | [github.com/dompdf/php-svg-lib](https://github.com/dompdf/php-svg-lib) |
+| `masterminds/html5` | `assets/masterminds-html5/` | 2.13.0 | MIT | `assets/masterminds-html5/LICENSE.txt` | [github.com/Masterminds/html5-php](https://github.com/Masterminds/html5-php) |
+| `sabberworm/php-css-parser` | `assets/sabberworm-php-css-parser/` | 9.5.0 | MIT | `assets/sabberworm-php-css-parser/LICENSE` | [github.com/MyIntervals/PHP-CSS-Parser](https://github.com/MyIntervals/PHP-CSS-Parser) |
 | Bootstrap (in `tabler.min.js`) | `assets/tabler/js/` | 5.3.8 | MIT | `licenses/bootstrap.txt` | [github.com/twbs/bootstrap](https://github.com/twbs/bootstrap) |
 | Popper (in `tabler.min.js`) | `assets/tabler/js/` | 2.11.8 | MIT | `licenses/popper.txt` | [github.com/floating-ui/floating-ui](https://github.com/floating-ui/floating-ui) |
 | Schrift Inter | `assets/fonts/inter/` | – | OFL-1.1 | `assets/fonts/inter/LICENSE` | [github.com/rsms/inter](https://github.com/rsms/inter) |
 | Schrift JetBrains Mono | `assets/fonts/jetbrains-mono/` | – | OFL-1.1 | `assets/fonts/jetbrains-mono/LICENSE` | [github.com/JetBrains/JetBrainsMono](https://github.com/JetBrains/JetBrainsMono) |
 | Schrift Source Serif 4 | `assets/fonts/source-serif-4/` | – | OFL-1.1 | `assets/fonts/source-serif-4/LICENSE` | [github.com/adobe-fonts/source-serif](https://github.com/adobe-fonts/source-serif) |
-| DejaVu-Schriften (Dompdf) | `vendor/dompdf/dompdf/dompdf/lib/fonts/` | 2.37 | Bitstream Vera / Arev, DejaVu-Änderungen gemeinfrei | `licenses/dompdf-dejavu-fonts.txt` | [github.com/dejavu-fonts/dejavu-fonts](https://github.com/dejavu-fonts/dejavu-fonts) |
-| Adobe Core-14 AFM (Dompdf) | `vendor/dompdf/dompdf/dompdf/lib/fonts/*.afm` | – | Adobe AFM-Lizenz (Hinweis in jeder Datei) | `vendor/dompdf/dompdf/dompdf/lib/fonts/mustRead.html` | – |
+| DejaVu-Schriften (Dompdf) | `assets/dompdf/lib/fonts/` | 2.37 | Bitstream Vera / Arev, DejaVu-Änderungen gemeinfrei | `licenses/dompdf-dejavu-fonts.txt` | [github.com/dejavu-fonts/dejavu-fonts](https://github.com/dejavu-fonts/dejavu-fonts) |
+| Adobe Core-14 AFM (Dompdf) | `assets/dompdf/lib/fonts/*.afm` | – | Adobe AFM-Lizenz (Hinweis in jeder Datei) | `assets/dompdf/lib/fonts/mustRead.html` | – |

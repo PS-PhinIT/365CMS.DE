@@ -109,7 +109,6 @@ Regel: **immer klären, ob gerade Runtime, Doku oder Quellkontext bearbeitet wir
 | `assets/` | CSS, JS, bundled libraries |
 | `includes/` | helpers |
 | `lang/` | `de.yaml`, `en.yaml` |
-| `vendor/` | extra vendor (`dompdf`) |
 | `views/` | extra views |
 | `uploads/`, `logs/`, `backups/` | storage / ops; `cache/` and `private/` are created at runtime when needed |
 | `licenses/`, `LICENSE`, `THIRD-PARTY-NOTICES.md` | licences |
@@ -313,7 +312,7 @@ Geladen durch `PluginManager` aus `CMS/plugins/<slug>/`. Derzeit installiert: nu
 | `CMS/uploads/` | public uploads; `.gitkeep` and `.htaccess` in git |
 | `CMS/cache/` | runtime-created cache, when enabled |
 | `CMS/install/` | 10 installer files (six steps, including "Admin layout") |
-| `CMS/vendor/` | `dompdf` only in this tree: **no TCPDF** |
+| `CMS/assets/dompdf/` | Dompdf: **no TCPDF** |
 | `CMS/views/` | extra views: `auth/`, `community/`, `downloads/`, `feeds/`, `knowledgebase/`, `member/`, `newsletter/`, `partials/` |
 | `CMS/private/` | private storage (`CMS_PRIVATE_PATH`), created at runtime |
 | `CMS/licenses/` | licence texts of bundled components |

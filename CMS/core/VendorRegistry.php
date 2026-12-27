@@ -83,7 +83,6 @@ final class VendorRegistry
             'assets-autoload' => $this->loadAssetsAutoloader(),
             'dompdf' => $this->loadDompdf(),
             'melbahja-seo' => $this->loadMelbahjaSeo(),
-            'symfony/ai-platform' => $this->loadAssetsAutoloader(),
             'symfony-contracts' => $this->loadAssetsAutoloader(),
             default => false,
         };
@@ -95,15 +94,7 @@ final class VendorRegistry
 
     private function loadDompdf(): bool
     {
-        $autoloadPath = ABSPATH . 'vendor' . DIRECTORY_SEPARATOR . 'dompdf' . DIRECTORY_SEPARATOR . 'autoload.php';
-
-        if (!is_file($autoloadPath)) {
-            return false;
-        }
-
-        require_once $autoloadPath;
-
-        return class_exists(\Dompdf\Dompdf::class);
+        return $this->loadAssetsAutoloader() && class_exists(\Dompdf\Dompdf::class);
     }
 
     private function loadMelbahjaSeo(): bool
@@ -410,7 +401,6 @@ final class VendorRegistry
             'assets-autoload' => ['url' => 'https://github.com/PS-PhinIT/365CMS.DE', 'label' => 'GitHub'],
             'dompdf' => ['url' => 'https://github.com/dompdf/dompdf', 'label' => 'GitHub'],
             'melbahja-seo' => ['url' => 'https://github.com/melbahja/Seo', 'label' => 'GitHub'],
-            'symfony/ai-platform' => ['url' => 'https://github.com/symfony/ai', 'label' => 'GitHub'],
             'symfony-contracts' => ['url' => 'https://github.com/symfony/contracts', 'label' => 'GitHub'],
             'htmlpurifier' => ['url' => 'https://github.com/ezyang/htmlpurifier', 'label' => 'GitHub'],
             'league/commonmark' => ['url' => 'https://github.com/thephpleague/commonmark', 'label' => 'GitHub'],
@@ -438,12 +428,6 @@ final class VendorRegistry
             'symfony/yaml' => ['url' => 'https://github.com/symfony/yaml', 'label' => 'GitHub'],
             'symfony/clock' => ['url' => 'https://github.com/symfony/clock', 'label' => 'GitHub'],
             'symfony/event-dispatcher' => ['url' => 'https://github.com/symfony/event-dispatcher', 'label' => 'GitHub'],
-            'symfony/serializer' => ['url' => 'https://github.com/symfony/serializer', 'label' => 'GitHub'],
-            'symfony/property-info' => ['url' => 'https://github.com/symfony/property-info', 'label' => 'GitHub'],
-            'symfony/property-access' => ['url' => 'https://github.com/symfony/property-access', 'label' => 'GitHub'],
-            'symfony/type-info' => ['url' => 'https://github.com/symfony/type-info', 'label' => 'GitHub'],
-            'symfony/uid' => ['url' => 'https://github.com/symfony/uid', 'label' => 'GitHub'],
-            'symfony/string' => ['url' => 'https://github.com/symfony/string', 'label' => 'GitHub'],
             'symfony/polyfills' => ['url' => 'https://github.com/symfony/polyfill', 'label' => 'GitHub'],
             'egulias/email-validator' => ['url' => 'https://github.com/egulias/EmailValidator', 'label' => 'GitHub'],
             'psr/container' => ['url' => 'https://www.php-fig.org/psr/psr-11/', 'label' => 'Website'],
@@ -479,9 +463,9 @@ final class VendorRegistry
             ],
             'dompdf' => [
                 'label' => 'Dompdf PDF-Renderer',
-                'path' => ABSPATH . 'vendor' . DIRECTORY_SEPARATOR . 'dompdf' . DIRECTORY_SEPARATOR . 'autoload.php',
-                'path_type' => 'file',
-                'notes' => 'Sonderpfad für PDF-Rendering außerhalb des Assets-Autoloaders. Benötigt ext-mbstring; PNG/GIF/WebP-Bilder zusätzlich ext-gd. Eigene Bilder (uploads/, assets/) werden lokal eingebettet, externe Bilder bleiben gesperrt (isRemoteEnabled=false).',
+                'path' => ABSPATH . 'assets' . DIRECTORY_SEPARATOR . 'dompdf',
+                'path_type' => 'dir',
+                'notes' => 'PDF-Rendering, geladen über den Assets-Autoloader. Benötigt ext-mbstring; PNG/GIF/WebP-Bilder zusätzlich ext-gd. Eigene Bilder (uploads/, assets/) werden lokal eingebettet, externe Bilder bleiben gesperrt (isRemoteEnabled=false).',
             ],
             'melbahja-seo' => [
                 'label' => 'melbahja/seo',
@@ -489,17 +473,11 @@ final class VendorRegistry
                 'path_type' => 'dir',
                 'notes' => 'Schema-, Sitemap- und Indexing-Bundle für SEO-Funktionen.',
             ],
-            'symfony/ai-platform' => [
-                'label' => 'Symfony AI Platform',
-                'path' => ABSPATH . 'assets' . DIRECTORY_SEPARATOR . 'ai-platform',
-                'path_type' => 'dir',
-                'notes' => 'Produktiv gebündelte AI-Plattform-Basis unter CMS/assets/ai-platform für Core-Adapter und AI-Services-Pfade.',
-            ],
             'symfony-contracts' => [
                 'label' => 'Symfony Contracts',
                 'path' => ABSPATH . 'assets' . DIRECTORY_SEPARATOR . 'symfony-contracts',
                 'path_type' => 'dir',
-                'notes' => 'Vollständige symfony/contracts 3.6.1 für Mailer, Translation, EventDispatcher und AI Platform.',
+                'notes' => 'Vollständige symfony/contracts 3.8.1 für Mailer, Translation und EventDispatcher.',
             ],
         ];
     }
@@ -586,7 +564,7 @@ final class VendorRegistry
                 'paths' => [$dir('clock'), $dir('psr', 'Clock')],
                 'symbol' => '\\Symfony\\Component\\Clock\\Clock',
                 'symbol_type' => 'class',
-                'notes' => 'Clock-Abstraktion für Carbon und AI Platform (inkl. psr/clock).',
+                'notes' => 'Clock-Abstraktion für Carbon (inkl. psr/clock).',
             ],
             [
                 'package' => 'lbuchs/webauthn',
@@ -633,7 +611,7 @@ final class VendorRegistry
                 'paths' => [$dir('psr', 'Log')],
                 'symbol' => '\\Psr\\Log\\LoggerInterface',
                 'symbol_type' => 'interface',
-                'notes' => 'PSR-3 (vollständig) für Mailer, AI Platform und LdapRecord.',
+                'notes' => 'PSR-3 (vollständig) für Mailer und LdapRecord.',
             ],
             [
                 'package' => 'psr/container',
@@ -682,7 +660,7 @@ final class VendorRegistry
                 'paths' => [$dir('event-dispatcher'), $dir('psr', 'EventDispatcher')],
                 'symbol' => '\\Symfony\\Component\\EventDispatcher\\EventDispatcher',
                 'symbol_type' => 'class',
-                'notes' => 'Event-Dispatcher für Mailer und AI Platform (inkl. psr/event-dispatcher).',
+                'notes' => 'Event-Dispatcher für Mailer (inkl. psr/event-dispatcher).',
             ],
             [
                 'package' => 'symfony-contracts',
@@ -690,19 +668,19 @@ final class VendorRegistry
                 'paths' => [$dir('symfony-contracts')],
                 'symbol' => '\\Symfony\\Contracts\\Service\\ResetInterface',
                 'symbol_type' => 'interface',
-                'notes' => 'symfony/contracts 3.6.1 (Service, Translation, EventDispatcher, HttpClient, Deprecation).',
+                'notes' => 'symfony/contracts 3.8.1 (Service, Translation, EventDispatcher, HttpClient, Deprecation).',
             ],
             [
                 'package' => 'symfony/polyfills',
                 'label' => 'Symfony Polyfills',
                 'paths' => [
                     $dir('polyfill-mbstring'), $dir('polyfill-ctype'), $dir('polyfill-intl-idn'),
-                    $dir('polyfill-intl-normalizer'), $dir('polyfill-intl-grapheme'), $dir('polyfill-uuid'),
+                    $dir('polyfill-intl-normalizer'),
                 ],
                 'symbol' => '\\Symfony\\Polyfill\\Mbstring\\Mbstring',
                 'symbol_type' => 'class',
                 'probe' => static fn(): string => mb_strtoupper('ä') . idn_to_ascii('bücher.example'),
-                'notes' => 'mbstring-, ctype-, intl-idn/-normalizer/-grapheme- und uuid-Polyfills; greifen nur ohne passende PHP-Extension.',
+                'notes' => 'mbstring-, ctype-, intl-idn- und intl-normalizer-Polyfills; greifen nur ohne passende PHP-Extension.',
             ],
             [
                 'package' => 'dompurify',
@@ -776,18 +754,6 @@ final class VendorRegistry
                 'symbol_type' => 'path',
                 'notes' => 'Logos und Branding-Assets.',
             ],
-            [
-                'package' => 'symfony/ai-platform',
-                'label' => 'Symfony AI Platform',
-                'paths' => [$dir('ai-platform', 'src')],
-                'symbol' => '\\Symfony\\AI\\Platform\\PlatformInterface',
-                'symbol_type' => 'interface',
-                'probe' => static fn(): object => new \Symfony\AI\Platform\Message\MessageBag(
-                    \Symfony\AI\Platform\Message\Message::forSystem('probe'),
-                    \Symfony\AI\Platform\Message\Message::ofUser('probe')
-                ),
-                'notes' => 'AI-Platform-Basis inkl. Serializer, PropertyInfo/-Access, TypeInfo, Uid, String, enum-helper und phpDocumentor-Reflection.',
-            ],
         ];
     }
 
@@ -797,19 +763,12 @@ final class VendorRegistry
     private function getBundledPlatformManifestDefinitions(): array
     {
         return [
-            'symfony/ai-platform' => ABSPATH . 'assets' . DIRECTORY_SEPARATOR . 'ai-platform' . DIRECTORY_SEPARATOR . 'composer.json',
             'symfony/mailer' => ABSPATH . 'assets' . DIRECTORY_SEPARATOR . 'mailer' . DIRECTORY_SEPARATOR . 'composer.json',
             'symfony/mime' => ABSPATH . 'assets' . DIRECTORY_SEPARATOR . 'mime' . DIRECTORY_SEPARATOR . 'composer.json',
             'symfony/translation' => ABSPATH . 'assets' . DIRECTORY_SEPARATOR . 'translation' . DIRECTORY_SEPARATOR . 'composer.json',
             'symfony/yaml' => ABSPATH . 'assets' . DIRECTORY_SEPARATOR . 'yaml' . DIRECTORY_SEPARATOR . 'composer.json',
             'symfony/clock' => ABSPATH . 'assets' . DIRECTORY_SEPARATOR . 'clock' . DIRECTORY_SEPARATOR . 'composer.json',
             'symfony/event-dispatcher' => ABSPATH . 'assets' . DIRECTORY_SEPARATOR . 'event-dispatcher' . DIRECTORY_SEPARATOR . 'composer.json',
-            'symfony/serializer' => ABSPATH . 'assets' . DIRECTORY_SEPARATOR . 'serializer' . DIRECTORY_SEPARATOR . 'composer.json',
-            'symfony/property-info' => ABSPATH . 'assets' . DIRECTORY_SEPARATOR . 'property-info' . DIRECTORY_SEPARATOR . 'composer.json',
-            'symfony/property-access' => ABSPATH . 'assets' . DIRECTORY_SEPARATOR . 'property-access' . DIRECTORY_SEPARATOR . 'composer.json',
-            'symfony/type-info' => ABSPATH . 'assets' . DIRECTORY_SEPARATOR . 'type-info' . DIRECTORY_SEPARATOR . 'composer.json',
-            'symfony/uid' => ABSPATH . 'assets' . DIRECTORY_SEPARATOR . 'uid' . DIRECTORY_SEPARATOR . 'composer.json',
-            'symfony/string' => ABSPATH . 'assets' . DIRECTORY_SEPARATOR . 'string' . DIRECTORY_SEPARATOR . 'composer.json',
             'egulias/email-validator' => ABSPATH . 'assets' . DIRECTORY_SEPARATOR . 'egulias-email-validator' . DIRECTORY_SEPARATOR . 'composer.json',
         ];
     }
@@ -820,8 +779,6 @@ final class VendorRegistry
             'assets-autoload' => defined('CMS_VENDOR_PATH') || (($this->loadedPackages['assets-autoload'] ?? false) === true),
             'dompdf' => (($this->loadedPackages['dompdf'] ?? false) === true) || class_exists(\Dompdf\Dompdf::class, false),
             'melbahja-seo' => (($this->loadedPackages['melbahja-seo'] ?? false) === true) || class_exists(\Melbahja\Seo\Schema::class, true),
-            'symfony/ai-platform' => is_dir(ABSPATH . 'assets' . DIRECTORY_SEPARATOR . 'ai-platform')
-                && interface_exists(\Symfony\AI\Platform\PlatformInterface::class, true),
             'symfony-contracts' => is_dir(ABSPATH . 'assets' . DIRECTORY_SEPARATOR . 'symfony-contracts')
                 && interface_exists(\Symfony\Contracts\Translation\TranslatorInterface::class, true),
             default => false,

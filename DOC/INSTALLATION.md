@@ -153,7 +153,6 @@ In production the contents of `CMS/` are typically the web root.
 | `CMS/cache/` | runtime cache |
 | `CMS/uploads/` | public uploads |
 | `CMS/marketplace/` | Marketplace host only (e.g. 365cms.de): feeds and packages written by the marketplace plugin; **kept untouched by core updates** |
-| `CMS/vendor/` | additional vendor code (currently `vendor/dompdf/`) |
 
 **Deutsch**
 
@@ -180,7 +179,6 @@ In produktiven Installationen ist in der Regel der Inhalt von `CMS/` das Webroot
 | `CMS/cache/` | Laufzeit-Cache |
 | `CMS/uploads/` | öffentliche Uploads |
 | `CMS/marketplace/` | nur auf Marketplace-Hosts (z. B. 365cms.de): vom Marketplace-Plugin geschriebene Feeds und Pakete; **bleibt bei Core-Updates unangetastet** |
-| `CMS/vendor/` | zusätzlicher Vendor-Code (aktuell `vendor/dompdf/`) |
 
 ---
 

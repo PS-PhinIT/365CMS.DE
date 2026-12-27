@@ -17,7 +17,7 @@
 ## Verwendung in 365CMS
 
 - Eingebunden in: `CMS/assets/autoload.php`
-- Wird benötigt von: `mailer/`, `event-dispatcher/`, `symfony-contracts/` (Service), `type-info/`, `clock/`, `Carbon/`, `ai-platform/`, Teile von `ldaprecord/`
+- Wird benötigt von: `mailer/`, `event-dispatcher/`, `symfony-contracts/` (Service), `clock/`, `Carbon/`, Teile von `ldaprecord/`
 
 ## Website / GitHub
 

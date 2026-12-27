@@ -2,7 +2,7 @@
 /**
  * Lizenz (AGPL-3.0-or-later) und Lizenzhinweise der eingebundenen Komponenten.
  * - LICENSE (Wurzel) und CMS/LICENSE enthalten denselben, unveränderten AGPL-3.0-Text.
- * - Jede Komponente unter CMS/assets/ und CMS/vendor/dompdf/ steht in CMS/THIRD-PARTY-NOTICES.md,
+ * - Jede Komponente unter CMS/assets/ steht in CMS/THIRD-PARTY-NOTICES.md,
  *   jeder dort genannte Lizenztext liegt vor.
  * - Jede Lizenz aus DOC/assets/README.md ist mit AGPL-3.0 vereinbar.
  * Wird von TESTS/security/run.php eingebunden.
@@ -32,13 +32,10 @@ T::run('Lizenz: jede eingebundene Komponente hat einen Hinweis und einen Lizenzt
         }
         T::check(str_contains($notices, '`assets/' . $name . '/'), 'THIRD-PARTY-NOTICES nennt assets/' . $name);
     }
-    foreach (['dompdf/dompdf/dompdf', 'dompdf/dompdf/php-font-lib', 'dompdf/dompdf/php-svg-lib', 'dompdf/masterminds/html5', 'dompdf/sabberworm/php-css-parser'] as $package) {
-        T::check(str_contains($notices, '`vendor/' . $package . '/'), 'THIRD-PARTY-NOTICES nennt vendor/' . $package);
-    }
     preg_match_all('/^\| [^|]+ \| [^|]+ \| [^|]+ \| [^|]+ \| ([^|]+) \|/m', $notices, $rows);
     $checked = 0;
     foreach ($rows[1] as $cell) {
-        preg_match_all('/`((?:licenses|assets|vendor)\/[^`]+)`/', $cell, $paths);
+        preg_match_all('/`((?:licenses|assets)\/[^`]+)`/', $cell, $paths);
         foreach ($paths[1] as $path) {
             $checked++;
             T::check(is_file(ABSPATH . $path) && filesize(ABSPATH . $path) > 200, 'Lizenztext vorhanden: ' . $path);

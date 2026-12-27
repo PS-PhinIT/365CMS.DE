@@ -1032,7 +1032,7 @@ T::run('Einstellungen und Rückgriff auf das Rechtstexte-Profil', static functio
 });
 
 T::run('Dompdf (echtes PDF, falls verfügbar)', static function (): void {
-    if (!is_file(ABSPATH . 'vendor/dompdf/autoload.php')) {
+    if (!is_file(ABSPATH . 'assets/dompdf/src/Dompdf.php')) {
         T::info('Dompdf nicht gebündelt – übersprungen');
 
         return;
