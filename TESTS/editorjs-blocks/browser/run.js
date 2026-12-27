@@ -438,6 +438,74 @@ async function savedBlocks(page) {
         check(incidentErrors.length === 0, 'keine JavaScript-Fehler der Vorfallsanzeige' + (incidentErrors.length ? ': ' + incidentErrors.join(' | ') : ''));
         await page.close();
 
+        // Audit 4.2 AP-16.3 INFO-6: Enter in der Bildunterschrift eines Embeds (Kernfehler in Editor.js 2.31.7, umgangen in editor-init.js).
+        console.log('\n== Embed-Bildunterschrift: Enter');
+        const embedBlocks = (p) => p.evaluate(() => Array.from(document.querySelectorAll('#editorjs .ce-block')).map((node) => {
+            const caption = node.querySelector('.embed-tool__caption');
+            if (caption) {
+                return 'embed:' + caption.textContent;
+            }
+            const editable = node.querySelector('[contenteditable="true"]');
+            return 'p:' + (editable ? editable.textContent : '');
+        }));
+        const freshEmbed = async () => {
+            const p = await openEditor(browser, base, 'type=post');
+            // Ohne Netz: der eingebettete Rahmen bekommt eine leere Seite.
+            await p.route(/youtube(-nocookie)?\.com/, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Embed</title>' }));
+            await p.click('#editorjs .codex-editor__redactor');
+            await p.locator('#editorjs .cms-editorjs-paragraph, #editorjs .ce-paragraph').first().click();
+            await p.evaluate(() => {
+                const data = new DataTransfer();
+                data.setData('text/plain', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+                document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+            });
+            await p.waitForSelector('#editorjs .embed-tool__caption', { timeout: 10000 });
+            await p.waitForTimeout(300);
+            p.errors = [];
+            return p;
+        };
+        page = await freshEmbed();
+        await page.locator('.embed-tool__caption').first().click();
+        await page.keyboard.press('Enter');
+        await page.waitForTimeout(400);
+        let embedState = await embedBlocks(page);
+        check(page.errors.length === 0, 'leere Bildunterschrift + Enter: kein JavaScript-Fehler' + (page.errors.length ? ': ' + page.errors.join(' | ') : ''));
+        check(JSON.stringify(embedState) === JSON.stringify(['embed:', 'p:']), 'leere Bildunterschrift + Enter: genau ein leerer Absatz hinter dem Embed: ' + JSON.stringify(embedState));
+        await page.keyboard.type('Weiter');
+        embedState = await embedBlocks(page);
+        check(embedState[1] === 'p:Weiter', 'Schreibmarke steht im neuen Absatz: ' + JSON.stringify(embedState));
+        await page.close();
+
+        page = await freshEmbed();
+        await page.locator('.embed-tool__caption').first().click();
+        await page.keyboard.type('Bildunterschrift');
+        for (let i = 0; i < 10; i++) {
+            await page.keyboard.press('ArrowLeft');
+        }
+        await page.keyboard.press('Enter');
+        await page.waitForTimeout(400);
+        embedState = await embedBlocks(page);
+        check(page.errors.length === 0 && JSON.stringify(embedState) === JSON.stringify(['embed:Bildunterschrift', 'p:']), 'Enter mitten in der Bildunterschrift teilt sie nicht: ' + JSON.stringify(embedState) + (page.errors.length ? ' ' + page.errors.join(' | ') : ''));
+        await page.locator('.embed-tool__caption').first().click();
+        await page.keyboard.press('End');
+        await page.keyboard.press('Shift+Home');
+        await page.keyboard.press('Enter');
+        await page.waitForTimeout(400);
+        embedState = await embedBlocks(page);
+        check(page.errors.length === 0 && embedState[0] === 'embed:Bildunterschrift', 'markierte Bildunterschrift + Enter: Text bleibt erhalten: ' + JSON.stringify(embedState));
+        const savedEmbed = (await savedBlocks(page)).find((b) => b.type === 'embed');
+        check(!!savedEmbed && savedEmbed.data.caption === 'Bildunterschrift', 'gespeicherte Bildunterschrift vollständig');
+        await page.close();
+
+        page = await freshEmbed();
+        await page.locator('.embed-tool__caption').first().click();
+        await page.keyboard.type('Bild');
+        await page.keyboard.press('Shift+Enter');
+        await page.waitForTimeout(400);
+        embedState = await embedBlocks(page);
+        check(page.errors.length === 0 && embedState.length === 1 && embedState[0].startsWith('embed:Bild'), 'Shift+Enter bleibt beim Editor (kein neuer Block, kein Fehler): ' + JSON.stringify(embedState));
+        await page.close();
+
         console.log('\n== Vorfallsanzeige im Frontend');
         page = await browser.newPage({ viewport: { width: 1200, height: 900 }, deviceScaleFactor: 2 });
         page.errors = [];

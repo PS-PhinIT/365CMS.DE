@@ -105,6 +105,7 @@ Damit entsteht ein WordPress-ähnliches Blockgefühl, während Sanitizer, Render
 
 - Das Inhaltsverzeichnis entsteht aus `header`-Blöcken und ihren Ankern im Frontend-Kontext; Themes müssen finale Sanitizer-Stufen so verdrahten, dass Heading-IDs erhalten bleiben oder danach stabil neu gesetzt werden. Einen eigenen ToC-Editorblock gibt es nicht.
 - Externe Embed-Provider werden aus Sicherheitsgründen als sichere Link-Embeds (statt unsandboxed iFrame-HTML) ausgegeben.
+- Enter in der Bildunterschrift eines Embed-Blocks: Editor.js 2.31.7 (unverändert in 2.32.0-rc.7, Embed 2.8.0) teilt dort den Block. Bei frisch eingefügten Embeds endet das mit dem Fehler „Failed to execute 'appendChild' on 'Node'“, sonst wandert der Rest der Bildunterschrift in einen neuen Absatz und markierter Text geht verloren. Seit 4.3.4 fängt `createCmsEditor()` die Taste in der Capture-Phase am Holder ab und legt wie am Blockende einen leeren Absatz hinter dem Embed an; die Bildunterschrift bleibt unverändert, Shift+Enter und IME-Eingaben bleiben beim Editor. Beim nächsten Core-Update (2.32.0 final) prüfen, ob der Kernfehler behoben ist und der Workaround entfallen kann.
 - Fallback-Textareas in Page/Post-Edit-Views sind hidden/disabled und werden nur eingeblendet, wenn die EditorJS-Initialisierung oder Readiness wirklich fehlschlägt.
 
 ## Sicherheits- und Betriebsvertrag

@@ -5757,6 +5757,60 @@
         dispatchPluginState(holder, editor);
     }
 
+    /**
+     * Enter in der Bildunterschrift eines Embed-Blocks (Audit 4.2 AP-16.3 INFO-6). Editor.js 2.31.7 (auch 2.32.0-rc.7) teilt
+     * dort den Block über BlockEvents.enter(): bei frisch eingefügten Embeds ist kein Input erkannt, split() ruft appendChild(undefined)
+     * auf („parameter 1 is not of type 'Node'“); sonst wandert der Rest der Bildunterschrift in einen neuen Absatz, markierter Text
+     * geht verloren. Der Handler läuft in der Capture-Phase am Holder vor dem Editor.js-Handler am Redactor und legt wie am Blockende
+     * einen leeren Absatz hinter dem Embed an; die Bildunterschrift bleibt unverändert. Shift+Enter und IME-Komposition bleiben beim
+     * Editor. Entfallen kann das, sobald ein Bundle-Update den Kernfehler behebt.
+     */
+    function createEmbedCaptionEnterHandler(holder, getEditor) {
+        return function (event) {
+            var target = event.target;
+            var editor = getEditor();
+            var blockNode;
+            var index = -1;
+
+            if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) {
+                return;
+            }
+            if (!target || typeof target.closest !== 'function' || !target.closest('.embed-tool__caption')) {
+                return;
+            }
+            if (!editor || !editor.blocks || typeof editor.blocks.insert !== 'function') {
+                return;
+            }
+
+            blockNode = target.closest('.ce-block');
+            if (!blockNode || !holder.contains(blockNode)) {
+                return;
+            }
+
+            event.preventDefault();
+            event.stopPropagation();
+
+            if (blockNode.dataset && blockNode.dataset.id && typeof editor.blocks.getBlockIndex === 'function') {
+                index = editor.blocks.getBlockIndex(blockNode.dataset.id);
+            }
+            if (typeof index !== 'number' || index < 0) {
+                index = editor.blocks.getCurrentBlockIndex();
+            }
+            if (typeof index !== 'number' || index < 0) {
+                return;
+            }
+
+            try {
+                editor.blocks.insert(undefined, {}, undefined, index + 1, true);
+                if (editor.caret && typeof editor.caret.setToBlock === 'function') {
+                    editor.caret.setToBlock(index + 1, 'start');
+                }
+            } catch (error) {
+                logWarn('Absatz nach Embed konnte nicht angelegt werden.', error);
+            }
+        };
+    }
+
     function createCmsEditor(holderId, initialData, uploadUrl, csrfToken, options) {
         var holder = document.getElementById(holderId);
         var editor;
@@ -5769,6 +5823,7 @@
         var changeSyncDestroyed = false;
         var originalDestroy;
         var cleanupBlockClipboard = function () {};
+        var embedCaptionEnterHandler = null;
         var syncEditorChange;
         var runEditorChangeSync;
         var reportEditorError = function (stage, error) {
@@ -5912,6 +5967,16 @@
         editor.cmsAvailableTools = Object.keys(tools);
         editor.cmsReadOnly = !!resolvedOptions.readOnly;
 
+        if (holder.cmsEmbedCaptionEnterHandler) {
+            holder.removeEventListener('keydown', holder.cmsEmbedCaptionEnterHandler, true);
+            delete holder.cmsEmbedCaptionEnterHandler;
+        }
+        if (!resolvedOptions.readOnly) {
+            embedCaptionEnterHandler = createEmbedCaptionEnterHandler(holder, function () { return editor; });
+            holder.cmsEmbedCaptionEnterHandler = embedCaptionEnterHandler;
+            holder.addEventListener('keydown', embedCaptionEnterHandler, true);
+        }
+
         if (editor.isReady && typeof editor.isReady.then === 'function') {
             editor.isReady.catch(function (error) {
                 holder.dataset.editorState = 'error';
@@ -5939,6 +6004,13 @@
                 delete holder.cmsEditorNativeChangeHandler;
             }
             cleanupBlockClipboard();
+            if (embedCaptionEnterHandler) {
+                holder.removeEventListener('keydown', embedCaptionEnterHandler, true);
+                if (holder.cmsEmbedCaptionEnterHandler === embedCaptionEnterHandler) {
+                    delete holder.cmsEmbedCaptionEnterHandler;
+                }
+                embedCaptionEnterHandler = null;
+            }
             holder.removeAttribute('aria-busy');
 
             destroyResult = originalDestroy ? originalDestroy() : undefined;
