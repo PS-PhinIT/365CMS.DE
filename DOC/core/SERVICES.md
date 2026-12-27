@@ -53,7 +53,7 @@ Container-Aliase: `db`, `logger`, `cache`, `purifier`, `mail`, `settings`, `mail
 
 | Service | Aufgabe |
 |---|---|
-| `SiteSearchService` | Seitensuche `/search`: Vorauswahl per LIKE, Prüfung auf sichtbaren Text, Relevanz-/Datumssortierung, Plugin-Treffer (seit 3.4.06) |
+| `SiteSearchService` | Seitensuche `/search`: Vorauswahl per LIKE (seit 4.3.6 für Seiten und Beiträge eingegrenzt über den Suchindex, ohne Index mit Zeitlimit und höchstens zwei gleichzeitigen Tabellendurchläufen; Umlaute, ß/ss und ae/oe/ue gleichwertig), Prüfung auf sichtbaren Text, Relevanz-/Datumssortierung, Plugin-Treffer (seit 3.4.06) |
 | `SearchService` | TNTSearch-Volltextindex für Plugins (`search_register_indices`) |
 | `SEOService` + `SEO\…` | Head-Ausgabe (Meta, OG, Twitter, Canonical, Hreflang), Schema.org, Sitemaps, Analytics-Einbindung, Einstellungen, Audit |
 | `SeoAnalysisService` | SEO-/Lesbarkeitsanalyse im Editor, Auflösung von Titel-Variablen (`%title%`, `%%sitename%%`, seit 3.4.08) |

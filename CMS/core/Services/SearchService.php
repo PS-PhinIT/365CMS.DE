@@ -1092,6 +1092,114 @@ final class SearchService
     }
 
     /**
+     * Audit 4.3.6 (PERF-22): Vorauswahl der Seitensuche aus dem Dokumentindex statt LIKE über alle Zeilen.
+     *
+     * Liefert die IDs aller Dokumente, die für jedes Wort einen Indexbegriff enthalten, der zum Wort passt: Der Begriff
+     * enthält das Wort (bzw. dessen gefaltete Form, ä → a, ß → ss), ist dessen Grundform, oder das Wort setzt einen
+     * Begriff über dessen Ende hinaus fort (Begriffe sind Grundformen: „bedingung“ trifft „beding“ aus „Bedingungen“).
+     * Die Menge ist damit eine Obermenge der LIKE-Treffer auf den sichtbaren Text; die Seitensuche prüft jede Zeile danach
+     * wie bisher per LIKE und Textabgleich.
+     *
+     * @param list<string> $words Wörter der Suche (klein geschrieben)
+     * @return list<int>|null null = kein Index, Fehler oder mehr als `$limit` Dokumente (dann LIKE-Rückfall)
+     */
+    public function documentCandidateIds(string $type, string $locale, array $words, int $limit = 5000): ?array
+    {
+        $tnt = $this->openDocumentIndex($type, $locale, false, false);
+        if ($tnt === null) {
+            return null;
+        }
+
+        $stemmer = self::stemmerForLocale($locale);
+        $candidates = null;
+        try {
+            $pdo = $tnt->engine->index;
+            foreach ($words as $word) {
+                foreach ($tnt->breakIntoTokens((string) $word) as $token) {
+                    $token = (string) $token;
+                    if ($token === '') {
+                        continue;
+                    }
+
+                    [$sql, $params] = self::candidateTermQuery($token, $stemmer);
+                    $stmt = $pdo->prepare('SELECT DISTINCT d.doc_id FROM doclist d WHERE d.term_id IN (SELECT w.id FROM wordlist w WHERE ' . $sql . ')');
+                    $stmt->execute($params);
+                    $ids = [];
+                    foreach ($stmt->fetchAll(\PDO::FETCH_COLUMN) ?: [] as $id) {
+                        $ids[(int) $id] = true;
+                    }
+
+                    $candidates = $candidates === null ? $ids : array_intersect_key($candidates, $ids);
+                    if ($candidates === []) {
+                        return [];
+                    }
+                    if (count($candidates) > $limit) {
+                        // Zu häufig für eine IN-Liste: weitere Wörter können noch einschränken.
+                        continue;
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            $this->logger->warning('Suchindex: Vorauswahl der Seitensuche fehlgeschlagen.', [
+                'type' => $type,
+                'locale' => $locale,
+                'exception' => $e,
+            ]);
+
+            return null;
+        }
+
+        if ($candidates === null || count($candidates) > $limit) {
+            return null;
+        }
+
+        return array_keys($candidates);
+    }
+
+    /**
+     * Bedingung über `wordlist.term` für ein Suchwort (siehe documentCandidateIds()).
+     *
+     * @param class-string $stemmer
+     * @return array{0: string, 1: list<string>}
+     */
+    private static function candidateTermQuery(string $token, string $stemmer): array
+    {
+        $escape = static fn (string $value): string => str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $value);
+        $forms = [$token];
+        $folded = strtr($token, ['ä' => 'a', 'ö' => 'o', 'ü' => 'u', 'ß' => 'ss']);
+        $forms[] = $folded;
+        // Umschreibungen (ae, oe, ue) wie gefaltete Umlaute: Der deutsche Stemmer speichert „Häuser“ als „haus“.
+        $forms[] = str_replace(['ae', 'oe', 'ue'], ['a', 'o', 'u'], $folded);
+        $forms = array_values(array_unique($forms));
+
+        $patterns = [];
+        $exact = [];
+        foreach ($forms as $form) {
+            $patterns['%' . $escape($form) . '%'] = true;
+            // Wort reicht über das Ende der gespeicherten Grundform hinaus (bis 6 Zeichen Endung, Grundform ab 3 Zeichen).
+            $length = mb_strlen($form);
+            for ($cut = max(3, $length - 6); $cut < $length; $cut++) {
+                $patterns['%' . $escape(mb_substr($form, 0, $cut))] = true;
+            }
+            try {
+                $stem = (string) $stemmer::stem($form);
+            } catch (\Throwable) {
+                $stem = '';
+            }
+            if ($stem !== '' && $stem !== $form) {
+                $exact[$stem] = true;
+            }
+        }
+
+        $conditions = array_fill(0, count($patterns), "w.term LIKE ? ESCAPE '!'");
+        if ($exact !== []) {
+            $conditions[] = 'w.term IN (' . implode(', ', array_fill(0, count($exact), '?')) . ')';
+        }
+
+        return ['(' . implode(' OR ', $conditions) . ')', array_merge(array_map('strval', array_keys($patterns)), array_map('strval', array_keys($exact)))];
+    }
+
+    /**
      * Gespeicherte Anzeigedaten (Titel, URL, Auszug) indexierter Dokumente.
      *
      * @param list<int> $ids
