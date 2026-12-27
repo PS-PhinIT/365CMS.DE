@@ -424,4 +424,65 @@ T::run('Embed-Bildunterschrift: Enter legt einen Absatz an (Audit 4.2 AP-16.3 IN
     T::check(preg_match("/holder\\.removeEventListener\\('keydown', embedCaptionEnterHandler, true\\)/", $source) === 1, 'destroy() löst den Handler wieder');
 });
 
+T::run('Sanitizer: Rohtext-Hüllen und Idempotenz, unabhängig von libxml (Audit 4.3.6 XSS-01)', static function (): void {
+    $sanitizer = \CMS\Services\EditorJs\EditorJsHtmlSanitizer::class;
+    T::check(true, 'PHP ' . PHP_VERSION . ', libxml ' . LIBXML_DOTTED_VERSION);
+    $payloads = ['<img src=x onerror=alert(1)>', '<script>alert(1)</script>', '<meta http-equiv="refresh" content="0;url=https://example.org/">'];
+    $wrappers = ['xmp', 'noembed', 'noframes', 'title', 'textarea', 'noscript', 'template', 'style'];
+    foreach (['sanitizeInline', 'sanitizeRawBlock'] as $method) {
+        foreach ($wrappers as $wrapper) {
+            foreach ($payloads as $payload) {
+                $out = $sanitizer::$method('A<' . $wrapper . '>' . $payload . '</' . $wrapper . '>B');
+                T::same('AB', $out, $method . ': <' . $wrapper . '> wird samt Inhalt verworfen (' . substr($payload, 0, 12) . '…)');
+            }
+        }
+        $out = $sanitizer::$method('A<plaintext><img src=x onerror=alert(1)>');
+        T::same('A', $out, $method . ': <plaintext> verwirft den Rest, ohne die interne Hülle (</body>) auszugeben');
+        $out = $sanitizer::$method('A<noembed><xmp><img src=x onerror=alert(document.domain)><meta http-equiv="refresh" content="3;url=https://example.org/phish"></xmp></noembed>B');
+        T::same('AB', $out, $method . ': verschachtelte Hüllen (Profil-Bio aus dem Befund) bleiben leer');
+    }
+    $iframe = $sanitizer::sanitizeRawBlock('<iframe src="https://example.org/"><img src=x onerror=alert(1)></iframe>');
+    T::check(str_contains($iframe, '<iframe src="https://example.org/"') && !str_contains($iframe, '<img') && !str_contains($iframe, 'onerror'), 'Rohtext-Inhalt eines erlaubten <iframe> wird nicht übernommen');
+    T::same('', $sanitizer::sanitizeInline('<iframe src="https://example.org/"><img src=x onerror=alert(1)></iframe>'), 'Inline: ausgepacktes <iframe> lässt keinen Rohtext zurück');
+
+    $inputs = [
+        'A<xmp><img src=x onerror=alert(1)></xmp>B',
+        '<p>Hallo <b>Welt</b> &amp; &lt;x&gt; ä ö ü €' . "\u{00A0}" . 'x</p>',
+        '<a href="https://example.org/?a=1&b=2" title="t &quot;x">Link</a> und <a href="/intern">intern</a>',
+        "<pre>\n\nzwei Umbrüche</pre>",
+        "<pre>\nein Umbruch</pre>",
+        '<table><caption>Titel</caption><tr><td colspan=2>a</td></tr></table>',
+        '<table><caption>&lt;b&gt;',
+        '<li><table><li></ol><td></address>',
+        '<li>x<dl></dt>y<li>"',
+        '<p><marquee><table>z',
+        'x<h1><td><strong><h2>y</strong>',
+        '<h2>a <article>b<h2>c',
+        'a</div></body><b>b</b>',
+        '<svg><p>x</p></svg>y',
+        '<ul><li>a<li>b</ul><span style="color:#f00">rot</span>',
+        '<img src="/a.png" alt="a<b" width="20"><code class="language-php">&lt;?php</code>',
+    ];
+    foreach (['sanitizeInline', 'sanitizeRawBlock'] as $method) {
+        foreach ($inputs as $input) {
+            $once = $sanitizer::$method($input);
+            T::same($once, $sanitizer::$method($once), $method . ' ist idempotent: ' . json_encode($input, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        }
+    }
+
+    T::same("<pre>\n\nzwei Umbrüche</pre>", $sanitizer::sanitizeRawBlock("<pre>\n\nzwei Umbrüche</pre>"), 'führender Umbruch im <pre> bleibt erhalten');
+    T::same('<b>fett</b> &amp; <a href="/x">Link</a>', $sanitizer::sanitizeInline('<b>fett</b> &amp; <a href="/x">Link</a>'), 'bereinigter Inhalt kommt byte-gleich zurück');
+
+    // Speicherpfad: Editor.js-JSON (Beiträge, Profil-Bio) speichert die Payloads nicht.
+    $json = (string) json_encode(['blocks' => [
+        ['type' => 'paragraph', 'data' => ['text' => 'Hallo <noembed><xmp><img src=x onerror=alert(1)></xmp></noembed>Ende']],
+        ['type' => 'raw', 'data' => ['html' => '<div>R<xmp><script>alert(1)</script></xmp></div>']],
+    ]]);
+    $stored = (new \CMS\Services\EditorJs\EditorJsSanitizer())->sanitize($json);
+    T::check(!str_contains($stored, 'onerror') && !str_contains($stored, '<script') && !str_contains($stored, '<img'), 'EditorJsSanitizer speichert keinen Rohtext-Payload', $stored);
+
+    $source = (string) file_get_contents(ABSPATH . 'core/Services/EditorJs/EditorJsHtmlSanitizer.php');
+    T::check(!str_contains($source, 'loadHTML(') && str_contains($source, 'Dom\\HTMLDocument'), 'Sanitizer nutzt den HTML5-Parser statt \\DOMDocument::loadHTML');
+});
+
 T::finish();
