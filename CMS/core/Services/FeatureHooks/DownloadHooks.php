@@ -104,7 +104,8 @@ final class DownloadHooks
         Hooks::addAction('body_end', static fn () => DownloadRenderer::getInstance()->printFooterAssets(), 25);
         Hooks::addAction('main_nav', [self::class, 'renderNavItem'], 10);
 
-        Hooks::addAction('cms_init', [self::class, 'registerRetentionRule'], 20);
+        // Audit 4.3.6 (PERF-24): erst beim Lesen der Regeln (Übersetzungen nicht bei jeder Anfrage laden).
+        Hooks::addAction(DataRetentionService::REGISTER_ACTION, [self::class, 'registerRetentionRule'], 20);
         // Vor der Datenaufbewahrung (Priorität 40): erst verdichten, dann alte Rohzeilen löschen.
         Hooks::addAction('cms_cron_daily', static function (): void {
             self::guard('Statistik-Verdichtung', static fn () => DownloadStatsService::getInstance()->aggregate());

@@ -61,12 +61,21 @@ T::run('AP-14.5: Datum, relative Zeit und Zahlen in der Seitensprache (Audit 4.2
 
     T::same(['1.234', '1,234', '12.345.678', '0'], [meridian_number(1234, 'de'), meridian_number(1234, 'en'), meridian_number(12345678), meridian_number(0, 'en')], 'Tausendertrennzeichen je Sprache (vorher number_format() ohne Trennzeichen: „1,234“ auch auf deutschen Seiten)');
 
-    if (class_exists('Carbon\\Carbon', false)) {
-        T::info('Carbon geladen: die festen Rückfalltexte von time_ago() werden hier nicht geprüft.');
-
-        return;
-    }
+    // Audit 4.3.6 PERF-16: time_ago() fragt Carbon nicht mehr an (vorher class_exists('Carbon\\Carbon') mit Autoload: rund 70
+    // Dateien auf jeder Beitrags- und Blogseite). Ein Autoloader wie der des CMS (VendorRegistry) merkt sich jede Anfrage.
+    $carbonRequests = [];
+    $carbonLoader = static function (string $class) use (&$carbonRequests): void {
+        if (str_starts_with($class, 'Carbon\\')) {
+            $carbonRequests[] = $class;
+        }
+    };
+    spl_autoload_register($carbonLoader);
     $now = time();
+    time_ago($now - 125, 'de');
+    time_ago(date('Y-m-d H:i:s', $now - 90000), 'en');
+    spl_autoload_unregister($carbonLoader);
+    T::same([], $carbonRequests, 'time_ago() lädt Carbon nicht (PERF-16)');
+
     T::same(['vor 2 Minuten', 'vor 2 Minuten', '2 minutes ago'], [time_ago($now - 125), time_ago($now - 125, 'de'), time_ago($now - 125, 'en')], 'time_ago(): ohne Sprache deutsch wie bis 4.3.3, mit en englisch');
     T::same(['vor 1 Stunde', '1 hour ago', 'Gestern', 'Yesterday', 'vor 3 Tagen', '3 days ago'], [time_ago($now - 3700, 'de'), time_ago($now - 3700, 'en'), time_ago($now - 90000, 'de'), time_ago($now - 90000, 'en'), time_ago($now - 3 * 86400 - 10, 'de'), time_ago($now - 3 * 86400 - 10, 'en_US')], 'Stunden und Tage');
     T::same(['Gerade eben', 'Just now', 'In der Zukunft', 'In the future', 'vor 2 Jahren', '2 years ago', '-'], [time_ago($now - 5, 'de'), time_ago($now - 5, 'en'), time_ago($now + 600, 'de'), time_ago($now + 600, 'en'), time_ago($now - 2 * 31536000 - 10, 'fr'), time_ago($now - 2 * 31536000 - 10, 'EN'), time_ago('kein Datum', 'en')], 'Rückfalltexte; unbekannte Sprache ergibt Deutsch');

@@ -286,7 +286,7 @@ Abgleich mit `CMS/assets/`, `CMS/assets/autoload.php` und `CMS/core/VendorRegist
 | `translation` / `yaml` | 8.1.5 / 8.1.11 | `TranslationService` (Kataloge `CMS/lang/*.yaml`) |
 | `tntsearch` | 5.3.0 | `SearchService` (Index `cache/search/`); die Seitensuche `/search` nutzt seit 3.4.06 `SiteSearchService` |
 | `commonmark` (Bündel) | 2.10.7 (4.2.0) | `Community\Support\ContentRenderer` (Markdown der Community) über `assets/autoload.php` (Präfixe `CMS\Vendor\…`); Probe in `VendorRegistry` |
-| `Carbon` | 3.15.2 | `time_ago()` in `includes/functions/redirects-auth.php` |
+| `Carbon` | 3.15.2 | Datums- und Zeitrechnung in Core und Plugins; `time_ago()` nutzt seit 4.3.6 eigene Texte ohne Carbon |
 | `suneditor` | 3.4.3 | `EditorService` (Member-Profil), nur bei `setting_editor_type = suneditor` |
 | `dompdf` | 3.1.6 | `CMS/assets/dompdf/`, `PdfService` (z. B. PDF-Export im Router) |
 | `images/` | 6 PNG + `plugin-not-found.svg` | Logos, Dashboard-Icons, Member-Platzhalter |

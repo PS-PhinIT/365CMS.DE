@@ -40,8 +40,12 @@ final class NewsletterHooks
     {
         Hooks::addAction('cms_init', static function (): void {
             self::guard('Schema-Prüfung', static fn () => NewsletterInstaller::maybeUpgrade());
-            self::guard('Löschfrist', static fn () => self::registerRetentionRule());
         }, 10);
+        // Audit 4.3.6 (PERF-24): Die Löschfrist übersetzt ihre Bezeichnung (__()). Angemeldet an cms_init lud das bei jeder
+        // Anfrage (auch Feed und API) den Übersetzungsdienst; jetzt erst, wenn jemand die Regeln liest oder ausführt.
+        Hooks::addAction(DataRetentionService::REGISTER_ACTION, static function (): void {
+            self::guard('Löschfrist', static fn () => self::registerRetentionRule());
+        }, 20);
 
         Hooks::addAction('register_routes', static function (mixed $router = null): void {
             if (is_object($router) && method_exists($router, 'addRoute')) {

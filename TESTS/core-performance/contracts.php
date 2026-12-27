@@ -114,6 +114,8 @@ $withDatabase = static function (Database $db, \Closure $body): void {
 
 T::run('Sprachkatalog aus dem CacheManager statt YAML je Anfrage (AP-12.3)', static function () use ($cmsRoot, $contractRoot): void {
     $service = (new \ReflectionClass(\CMS\Services\TranslationService::class))->newInstanceWithoutConstructor();
+    // Seit 4.3.6 (PERF-24) liegt davor die PHP-Katalogdatei (eigener Test unten); hier der Weg ohne sie (cache/lang nicht nutzbar).
+    (new \ReflectionProperty($service, 'phpCatalogDir'))->setValue($service, '');
     $load = new \ReflectionMethod($service, 'loadCatalogFile');
     $parse = new \ReflectionMethod($service, 'parseCatalogFile');
     $key = new \ReflectionMethod($service, 'catalogCacheKey');
@@ -161,7 +163,75 @@ T::run('Sprachkatalog aus dem CacheManager statt YAML je Anfrage (AP-12.3)', sta
     T::check(str_contains((string) @file_get_contents($contractRoot . 'error.log'), 'HMAC-Fehlschlag'), 'CacheManager meldet die Manipulation im Fehlerlog');
 
     $source = (string) file_get_contents($cmsRoot . 'core/Services/TranslationService.php');
-    T::check(str_contains($source, '$this->fallbackCatalog[$locale] = $this->loadCatalogFile($file);'), 'initTranslator() lädt über den Cache');
+    T::check(str_contains($source, '$this->fallbackCatalog[$locale] = $this->loadCatalogFile($file);'), 'ensureLocale() lädt über den Cache');
+});
+
+T::run('Sprachkatalog als PHP-Datei, nur die benutzte Sprache (PERF-24)', static function () use ($cmsRoot, $contractRoot): void {
+    $class = new \ReflectionClass(\CMS\Services\TranslationService::class);
+    T::check($class->hasMethod('getLoadedLocales') && $class->hasProperty('phpCatalogDir'), 'TranslationService lädt Kataloge je Sprache und kennt PHP-Katalogdateien');
+    if (!$class->hasProperty('phpCatalogDir')) {
+        return;
+    }
+
+    $service = $class->newInstanceWithoutConstructor();
+    $load = new \ReflectionMethod($service, 'loadCatalogFile');
+    $phpFile = new \ReflectionMethod($service, 'phpCatalogFile');
+    $parse = new \ReflectionMethod($service, 'parseCatalogFile');
+    $catalogDir = $contractRoot . 'cache/lang/';
+
+    $source = $cmsRoot . 'lang/de.yaml';
+    $target = (string) $phpFile->invoke($service, $source);
+    T::check(str_starts_with($target, $catalogDir) && preg_match('/\/de-[0-9a-f]{32}\.php$/', $target) === 1, 'Ziel cache/lang/de-<Schlüssel>.php');
+    $parsed = $parse->invoke($service, $source);
+    T::same($parsed, $load->invoke($service, $source), 'de: Katalog unverändert');
+    T::check(is_file($target), 'de: PHP-Katalogdatei geschrieben');
+    $data = (static fn (string $path): mixed => include $path)($target);
+    T::same($parsed, $data['catalog'] ?? null, 'de: PHP-Datei enthält den geparsten Katalog');
+    $started = microtime(true);
+    T::same($parsed, $load->invoke($service, $source), 'de: zweiter Aufruf aus der PHP-Datei');
+    T::info(sprintf('de: aus der PHP-Datei %.2f ms', (microtime(true) - $started) * 1000));
+
+    // Eigene Sprachdatei: PHP-Datei wird gelesen, Update der YAML erzeugt eine neue Datei und entfernt die alte.
+    $lang = $contractRoot . 'lang-php/';
+    @mkdir($lang, 0775, true);
+    $file = $lang . 'xy.yaml';
+    file_put_contents($file, "\"gruss\": \"Hallo\"\n");
+    touch($file, time() - 60);
+    clearstatcache();
+    T::same('Hallo', $load->invoke($service, $file)['default']['gruss'] ?? null, 'eigene Sprachdatei geladen');
+    $first = (string) $phpFile->invoke($service, $file);
+    T::check(is_file($first), 'PHP-Katalogdatei angelegt');
+    file_put_contents($first, "<?php\nreturn " . var_export(['format' => '1', 'source' => $file, 'catalog' => ['default' => ['gruss' => 'aus der PHP-Datei']]], true) . ";\n");
+    clearstatcache();
+    if (function_exists('opcache_invalidate')) {
+        opcache_invalidate($first, true);
+    }
+    T::same('aus der PHP-Datei', $load->invoke($service, $file)['default']['gruss'] ?? null, 'zweiter Aufruf liest die PHP-Datei, nicht YAML oder CacheManager');
+
+    file_put_contents($file, "\"gruss\": \"Hallo Welt\"\n");
+    clearstatcache();
+    T::same('Hallo Welt', $load->invoke($service, $file)['default']['gruss'] ?? null, 'geänderte Sprachdatei (Update) wird neu gelesen');
+    $second = (string) $phpFile->invoke($service, $file);
+    T::check($second !== $first && is_file($second) && !is_file($first), 'neue PHP-Datei, vorige Fassung entfernt');
+
+    // Fremde Dateien unter cache/lang werden nie eingebunden: Der Name hängt vom Geheimschlüssel der Installation ab.
+    $GLOBALS['cms_contract_foreign_catalog_included'] = false;
+    $foreign = $catalogDir . 'xy-' . str_repeat('a', 32) . '.php';
+    file_put_contents($foreign, "<?php\n\$GLOBALS['cms_contract_foreign_catalog_included'] = true;\nreturn ['format' => '1', 'source' => " . var_export($file, true) . ", 'catalog' => ['default' => ['gruss' => '<script>x</script>']]];\n");
+    T::same('Hallo Welt', $load->invoke($service, $file)['default']['gruss'] ?? null, 'fremde Datei mit erratenem Namen bleibt unbeachtet');
+    T::same(false, $GLOBALS['cms_contract_foreign_catalog_included'], 'fremde Datei nicht eingebunden');
+    // Inhalt für eine andere Quelle oder in anderem Format: verworfen, neu aus YAML.
+    file_put_contents($second, "<?php\nreturn ['format' => '1', 'source' => '/anders.yaml', 'catalog' => ['default' => ['gruss' => 'falsch']]];\n");
+    clearstatcache();
+    if (function_exists('opcache_invalidate')) {
+        opcache_invalidate($second, true);
+    }
+    T::same('Hallo Welt', $load->invoke($service, $file)['default']['gruss'] ?? null, 'PHP-Datei einer anderen Quelle wird verworfen');
+
+    $translation = (string) file_get_contents($cmsRoot . 'core/Services/TranslationService.php');
+    $constructor = substr($translation, (int) strpos($translation, 'private function __construct()'), 600);
+    T::check(!str_contains($constructor, 'initTranslator') && !str_contains($constructor, 'loadCatalogFile'), 'Konstruktor lädt keinen Katalog');
+    T::check(str_contains($translation, 'private function ensureLocale(string $locale): bool'), 'Kataloge werden je Sprache bei Bedarf geladen');
 });
 
 T::run('Rechte je Rolle: einmal je Anfrage gelesen, ohne DDL (AP-12.1/12.3)', static function () use ($withDatabase): void {
