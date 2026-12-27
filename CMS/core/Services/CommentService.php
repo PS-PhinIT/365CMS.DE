@@ -37,6 +37,8 @@ class CommentService
     public const START_TOKEN_PREFIX = 'comment-post|';
     private const FLOOD_WINDOW_MINUTES = 15;
     private const MAX_COMMENTS_PER_WINDOW = 5;
+    /** Aktion der Platzreservierung in `login_attempts` (RACE-02). */
+    public const RATE_LIMIT_ACTION = 'comment';
     private const IP_RETENTION_BATCH_SIZE = 500;
     private const IP_RETENTION_MAX_BATCHES = 40;
 
@@ -703,7 +705,21 @@ class CommentService
             $params
         ) ?? 0);
 
-        return $count >= self::MAX_COMMENTS_PER_WINDOW;
+        if ($count >= self::MAX_COMMENTS_PER_WINDOW) {
+            return true;
+        }
+
+        // Audit 4.3.6 RACE-02: Die Zählung oben sieht nur gespeicherte Kommentare; das INSERT folgt erst nach AntiSpam. Parallele
+        // Anfragen lasen alle denselben Stand (16 parallel ergaben bis zu 8 statt 5 Kommentare). Deshalb vor der Prüfung einen
+        // Platz je IP (IPv6 je /64) oder Adresse in `login_attempts` belegen und mitzählen; auch an AntiSpam gescheiterte Versuche
+        // verbrauchen ihn (wie bei den Formularen). Die Adresse steht dort nur als Hash.
+        $identifier = self::RATE_LIMIT_ACTION . ':' . substr(hash('sha256', strtolower(trim($email))), 0, 40);
+        $window = self::FLOOD_WINDOW_MINUTES * 60;
+        $claimed = $ipAddress !== ''
+            ? Security::consumeDbRateLimitEither($ipAddress, $identifier, self::RATE_LIMIT_ACTION, self::MAX_COMMENTS_PER_WINDOW, $window)
+            : Security::consumeDbIdentifierRateLimit($identifier, self::RATE_LIMIT_ACTION, self::MAX_COMMENTS_PER_WINDOW, $window);
+
+        return !$claimed;
     }
 
     /**

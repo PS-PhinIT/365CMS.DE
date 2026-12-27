@@ -77,12 +77,15 @@ final class CommentTestDatabase extends \CMS\Database
         $this->sqlite->exec('CREATE TABLE cms_posts (id INTEGER PRIMARY KEY, title TEXT, slug TEXT, status TEXT, allow_comments INTEGER)');
         $this->sqlite->exec('CREATE TABLE cms_settings (option_name TEXT, option_value TEXT, autoload INTEGER)');
         $this->sqlite->exec('CREATE TABLE cms_spam_blacklist (id INTEGER PRIMARY KEY, type TEXT, value TEXT)');
+        $this->sqlite->exec("CREATE TABLE cms_login_attempts (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT DEFAULT '', ip_address TEXT, action TEXT, attempted_at TEXT)");
         $this->sqlite->exec("INSERT INTO cms_posts VALUES (42, 'Test', 'test', 'published', 1)");
     }
 
     public function prepare(string $sql): \PDOStatement|false
     {
         $sql = preg_replace('/\(NOW\(\) - INTERVAL (\d+) MINUTE\)/', "datetime('now', '-$1 minutes')", $sql) ?? $sql;
+        // Rate-Limit-Einträge (login_attempts, RACE-02): Ortszeit von PHP wie Security::countDbRateLimitByIp().
+        $sql = str_replace('NOW()', "'" . date('Y-m-d H:i:s') . "'", $sql);
 
         return $this->sqlite->prepare($sql);
     }
@@ -96,6 +99,11 @@ final class CommentTestDatabase extends \CMS\Database
         $stmt->execute(array_values($params));
 
         return $stmt;
+    }
+
+    public function lastInsertId(): int
+    {
+        return (int) $this->sqlite->lastInsertId();
     }
 
     public function insert(string $table, array $data): int|bool
@@ -139,8 +147,12 @@ $routerDouble = new class () extends \CMS\Router {
 $public = new \CMS\Routing\PublicRouter($routerDouble);
 
 /** Formular abschicken; liefert den gespeicherten Kommentar oder null. */
-$submit = static function (array $fields) use ($public, $db): ?object {
+$submit = static function (array $fields, bool $keepRateLimits = false) use ($public, $db): ?object {
     $db->sqlite->exec('DELETE FROM cms_comments');
+    if (!$keepRateLimits) {
+        // Jede Einsendung beginnt ohne belegte Kommentar-Plätze (RACE-02), wie die Kommentartabelle.
+        $db->sqlite->exec('DELETE FROM cms_login_attempts');
+    }
     $_SESSION = [];
     $token = FormSpamGuard::timestampToken(CommentService::START_TOKEN_PREFIX . '42', time() - 30);
     $_POST = $fields + ['post_id' => '42', 'csrf_token' => $token, 'comment_started_at' => $token, 'comment_hp' => '', 'url' => '',
@@ -236,6 +248,39 @@ T::run('Bearbeiten im Admin (CommentsModule)', static function () use ($submit, 
         T::same("Zeile 1\n\nZeile <b>3</b>", $row()?->content, $name . ': Umbrüche bleiben erhalten');
     }
     $instance->setValue(null, $purifier);
+});
+
+T::run('RACE-02: Platz je IP (IPv6 je /64) in login_attempts wird vor dem INSERT belegt und mitgezählt', static function () use ($submit, $db): void {
+    $db->sqlite->exec('DELETE FROM cms_login_attempts');
+    $rows = static fn (string $ip): int => (int) $db->get_var("SELECT COUNT(*) FROM cms_login_attempts WHERE action = 'comment' AND ip_address = ?", [$ip]);
+    $asClient = static function (string $ip) use ($submit): ?object {
+        $_SERVER['REMOTE_ADDR'] = $ip;
+        \CMS\Services\TrustedProxyService::reset();
+
+        return $submit(['comment' => 'Text', 'email' => 'race-' . md5($ip) . '@example.test'], true);
+    };
+    try {
+        // Fünf parallele Anfragen derselben IP haben ihren Platz schon belegt, ihr INSERT in comments steht noch aus.
+        $now = date('Y-m-d H:i:s');
+        for ($i = 0; $i < 5; $i++) {
+            $db->execute('INSERT INTO cms_login_attempts (username, ip_address, action, attempted_at) VALUES (?, ?, ?, ?)', ['', '198.51.100.99', CommentService::RATE_LIMIT_ACTION, $now]);
+        }
+        T::same(null, $asClient('198.51.100.99'), 'sechste Anfrage derselben IP: abgelehnt, obwohl comments noch leer ist (früher gespeichert)');
+        T::same(5, $rows('198.51.100.99'), 'abgelehnter Versuch nimmt seinen Platz zurück');
+
+        T::check($asClient('198.51.100.98') !== null, 'andere IP: gespeichert');
+        T::same(1, $rows('198.51.100.98'), 'gespeicherter Kommentar belegt genau einen Platz');
+
+        // IPv6: belegte Plätze aus demselben /64 zählen gemeinsam (AUTH-04).
+        for ($i = 0; $i < 5; $i++) {
+            $db->execute('INSERT INTO cms_login_attempts (username, ip_address, action, attempted_at) VALUES (?, ?, ?, ?)', ['', '2001:db8:5:6::', CommentService::RATE_LIMIT_ACTION, $now]);
+        }
+        T::same(null, $asClient('2001:db8:5:6::abcd'), 'IPv6 aus demselben /64: abgelehnt');
+        T::check($asClient('2001:db8:5:7::abcd') !== null, 'IPv6 aus einem anderen /64: gespeichert');
+    } finally {
+        $_SERVER['REMOTE_ADDR'] = '198.51.100.7';
+        \CMS\Services\TrustedProxyService::reset();
+    }
 });
 
 T::finish();
