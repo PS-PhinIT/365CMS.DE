@@ -278,4 +278,49 @@ T::run('TOTP-Replay-Schutz verweigert Anmeldung bei Datenbankfehler', static fun
     T::same(RuntimeException::class, \CMS\Logger::$errors[0][1]['exception_class'] ?? null, 'Protokoll enthält Ausnahmeklasse statt Code oder Geheimnis');
 });
 
+T::run('Audit 4.3.6 UPD-02: install.php einer bestehenden Installation – Konto-Weiche, manage_settings, Passwort vor Neuinstallation', static function () use ($root, $make, $user): void {
+    require_once $root . 'install/InstallerService.php';
+    $calls = [];
+    $gate = static function () use (&$calls): void {
+        $calls[] = 'gate';
+    };
+    $decide = static fn (bool $admin, bool $capable): bool => \CMS\Install\InstallerService::decideInstalledAccess(false, $gate, static fn (): bool => $admin, static fn (string $cap): bool => $capable && $cap === 'manage_settings');
+    T::same(true, $decide(true, true), 'Admin mit manage_settings: Zugriff');
+    T::same(false, $decide(true, false), 'Admin ohne manage_settings: kein Zugriff (bis 4.3.5 genügte isAdmin())');
+    T::same(false, $decide(false, true), 'kein Admin: kein Zugriff');
+    T::same(['gate', 'gate', 'gate'], $calls, 'Konto-Weiche läuft vor jeder Rechteprüfung');
+    $calls = [];
+    T::same(true, \CMS\Install\InstallerService::decideInstalledAccess(true, $gate, static fn (): bool => false, static fn (): bool => false), 'Konsole: Zugriff ohne Sitzung');
+    T::same([], $calls, 'Konsole: keine Konto-Weiche');
+    // Die Weiche für /install.php: Admin ohne zweiten Faktor wird zur Einrichtung geschickt, wie bei /update.php.
+    $_SESSION = [];
+    $block = $make(['admin'])->decisionForUser($user(1, 'admin'), '/install.php', 'GET', false);
+    T::same(['mfa', '/mfa-setup'], [$block['gate'] ?? '', $block['target'] ?? ''], 'MFA-Zwang greift für /install.php');
+
+    $required = static fn (string $step, array $session, int $uid = 7, int $now = 1000, bool $cli = false): bool => \CMS\Install\InstallerService::reauthRequired($step, $cli, $session, $uid, $now);
+    foreach (['2', '3', '4', '5'] as $step) {
+        T::same(true, $required($step, []), 'Schritt ' . $step . ' (Neuinstallation) ohne Bestätigung: Passwort verlangt');
+    }
+    foreach (['1', 'update', '6'] as $step) {
+        T::same(false, $required($step, []), 'Schritt ' . $step . ': keine Passwortabfrage');
+    }
+    $confirmed = [\CMS\Install\InstallerService::REAUTH_SESSION_KEY => ['user_id' => 7, 'until' => 1000 + 60]];
+    T::same(false, $required('5', $confirmed), 'bestätigt: Schritt 5 ohne erneute Abfrage');
+    T::same(true, $required('5', $confirmed, 8), 'Bestätigung eines anderen Kontos gilt nicht');
+    T::same(true, $required('5', $confirmed, 7, 1000 + 61), 'abgelaufene Bestätigung gilt nicht');
+    T::same(true, $required('5', $confirmed, 0), 'ohne Konto immer Abfrage');
+    T::same(false, $required('5', [], 7, 1000, true), 'Konsole: keine Abfrage');
+    T::same(900, \CMS\Install\InstallerService::REAUTH_TTL_SECONDS, 'Bestätigung gilt 15 Minuten');
+
+    $service = (string) file_get_contents($root . 'install/InstallerService.php');
+    T::check(str_contains($service, "MfaEnforcementService::enforceOnEntryPoint('/install.php')") && str_contains($service, 'self::decideInstalledAccess('), 'canAccessInstalledInstaller() nutzt die Kette wie update.php');
+    T::check(str_contains($service, '->verifyCurrentPassword($userId, $password)'), 'Passwortprüfung mit Fehlversuchsgrenze (Auth::verifyCurrentPassword)');
+    $controller = (string) file_get_contents($root . 'install/InstallerController.php');
+    $guard = strpos($controller, '$this->guardInstalledInstaller($step);');
+    $csrf = strpos($controller, "!\$this->verifyCsrfToken((string) (\$_POST['csrf_token'] ?? ''))");
+    T::check($guard !== false && $csrf !== false && $guard < $csrf, 'handle(): Sperre und Passwortabfrage vor der Verarbeitung');
+    T::check(str_contains($controller, '$this->requireReauthForReinstall($step);') && str_contains($controller, "InstallerService::reauthRequired(\$step, PHP_SAPI === 'cli', \$_SESSION, \$userId, time())"), 'guardInstalledInstaller() fragt das Passwort vor Schritt 2 bis 5 ab');
+    T::check(is_file($root . 'install/views/reauth.php') && str_contains((string) file_get_contents($root . 'install/views/reauth.php'), 'autocomplete="current-password"'), 'Formular install/views/reauth.php');
+});
+
 T::finish();

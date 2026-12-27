@@ -29,7 +29,7 @@ Two practical install paths exist:
 2. **Repository checkout / manual setup**  
    Edit `CMS/config/app.php` directly. Replace every placeholder and every security key.
 
-The installer is the preferred path for a fresh deployment. After a successful install it writes `config/install.lock` and answers further calls with HTTP 403; remove `install.php` from public deployments anyway or block it in the web server.
+The installer is the preferred path for a fresh deployment. After a successful install it writes `config/install.lock` and answers further calls with HTTP 403; remove `install.php` from public deployments anyway or block it in the web server. Only signed-in administrators with the capability `manage_settings` can still open it; since 4.3.6 the MFA requirement and an expired password apply there as on `update.php`, and a reinstall over the web (steps 2 to 5) first asks for the administrator's password (valid for 15 minutes).
 
 The installer has six steps:
 
@@ -55,7 +55,7 @@ Für neue Installationen gibt es zwei praktikable Wege:
 2. **Repository-Checkout / manuelle Einrichtung**  
    `CMS/config/app.php` direkt bearbeiten. Alle Platzhalterwerte und Security-Keys müssen ersetzt werden.
 
-Der bevorzugte Einstieg für frische Deployments ist der Installer. Nach erfolgreicher Installation schreibt er `config/install.lock` und beantwortet weitere Aufrufe mit HTTP 403; `install.php` trotzdem aus öffentlichen Deployments entfernen oder per Webserver sperren.
+Der bevorzugte Einstieg für frische Deployments ist der Installer. Nach erfolgreicher Installation schreibt er `config/install.lock` und beantwortet weitere Aufrufe mit HTTP 403; `install.php` trotzdem aus öffentlichen Deployments entfernen oder per Webserver sperren. Danach öffnen ihn nur angemeldete Administratoren mit dem Recht `manage_settings`; seit 4.3.6 gelten dort wie bei `update.php` der MFA-Zwang und ein abgelaufenes Passwort, und eine Neuinstallation über das Web (Schritte 2 bis 5) fragt vorher das Passwort des Administrators ab (gültig 15 Minuten).
 
 Der Installer hat sechs Schritte:
 
@@ -835,7 +835,7 @@ Weiterführend:
 ## Weitere Hinweise
 
 - **Konfigurationsreihenfolge:** `CMS/index.php` lädt `config/app.php` vor `config.php`. Eigene Konstanten (z. B. `JWT_SECRET`, Debug-Schalter) gehören deshalb in `config/app.php`; nach jedem erneuten Installer-Lauf prüfen, ob sie erhalten geblieben sind (siehe [core/STATUS.md](core/STATUS.md)).
-- **Installer-Sperre:** Existiert bereits eine Konfiguration, schreibt der Installer eine Lock-Datei und beantwortet weitere Aufrufe mit HTTP 403 („blocked“). `install.php` trotzdem nach der Installation entfernen oder per Webserver sperren.
+- **Installer-Sperre:** Existiert bereits eine Konfiguration, schreibt der Installer eine Lock-Datei und beantwortet weitere Aufrufe mit HTTP 403 („blocked“), außer für angemeldete Administratoren mit `manage_settings` (seit 4.3.6 nach MFA-Zwang und Passwort-Ablauf wie `update.php`; Neuinstallation nur nach erneuter Passworteingabe). `install.php` trotzdem nach der Installation entfernen oder per Webserver sperren.
 - **Mindest-PHP:** `CMS_MIN_PHP_VERSION = 8.4.1` (Prüfung im Willkommensschritt).
 - **Cron:** `php CMS/cron.php --task=all` (CLI, seit 4.3.0 auch `php CMS/cli.php cron:run`) oder HTTP-Aufruf mit Token (`?token=…&task=…`); Tasks `all`, `mail-queue`, `hourly`, `daily`, `feeds`, `cms_cron_*`. Crontab: [Cron und Konsole](#cron-and-console--cron-und-konsole), Details: [admin/system-settings/MONITORING.md](admin/system-settings/MONITORING.md#cron).
 - **Nach der Installation:** Mailversand testen ([admin/system-settings/MAIL.md](admin/system-settings/MAIL.md)), erstes Backup anlegen ([admin/system-settings/BACKUP.md](admin/system-settings/BACKUP.md)), Sicherheits-Audit ausführen ([admin/security/SECURITY-AUDIT.md](admin/security/SECURITY-AUDIT.md)).
