@@ -12,12 +12,13 @@ if (!defined('ABSPATH')) {
 }
 
 $logoText       = meridian_setting('header', 'logo_text', defined('SITE_NAME') ? SITE_NAME : '365CMS');
-$footerDesc     = meridian_setting('footer', 'footer_description', meridian_t('theme.footer.description'));
+// Audit 4.3.6 (THEME-10): Unveränderte Vorgaben (theme.json, deutsch) in der Seitensprache; eingegebene Texte bleiben.
+$footerDesc     = meridian_setting_text('footer', 'footer_description', 'theme.footer.tagline');
 $showFooterMenuArea = (bool) meridian_setting('footer', 'show_footer_menu_area', true);
 $showSocial     = (bool) meridian_setting('footer', 'show_social_icons', true);
-$col1Title      = meridian_setting('footer', 'col1_title', meridian_t('theme.footer.col_topics'));
-$col2Title      = meridian_setting('footer', 'col2_title', meridian_t('theme.footer.col_resources'));
-$col3Title      = meridian_setting('footer', 'col3_title', meridian_t('theme.footer.col_about'));
+$col1Title      = meridian_setting_text('footer', 'col1_title', 'theme.footer.col_topics');
+$col2Title      = meridian_setting_text('footer', 'col2_title', 'theme.footer.col_resources');
+$col3Title      = meridian_setting_text('footer', 'col3_title', 'theme.footer.col_about');
 $copyrightText  = meridian_copyright(meridian_setting('footer', 'copyright_text', ''));
 $showBackToTop  = (bool) meridian_setting('layout', 'show_back_to_top', true);
 
@@ -25,7 +26,8 @@ $socialLinks = [
     'twitter'   => meridian_setting('footer', 'social_twitter', ''),
     'instagram' => meridian_setting('footer', 'social_instagram', ''),
     'linkedin'  => meridian_setting('footer', 'social_linkedin', ''),
-    'rss'       => SITE_URL . '/feed',
+    // Audit 4.3.6 (THEME-19): wie die Feed-Links im Kopf nur bei eingeschalteten Feeds, auf /en der englische Feed.
+    'rss'       => function_exists('meridian_feed_url') ? (string) meridian_feed_url() : SITE_URL . '/feed',
 ];
 
 $footerTopicsMenu = function_exists('theme_get_menu') ? theme_get_menu('footer_topics') : [];
@@ -80,7 +82,7 @@ $renderFooterMenuLinks = static function (array $items): void {
 
     <!-- Brand Column -->
     <div class="ft-brand">
-      <a href="<?php echo SITE_URL; ?>/" class="site-logo-ft" aria-label="<?php echo esc_attr(meridian_t('theme.header.home_aria', ['{name}' => (string) $logoText])); ?>">
+      <a href="<?php echo htmlspecialchars(meridian_localized_url('/'), ENT_QUOTES, 'UTF-8'); ?>" class="site-logo-ft" aria-label="<?php echo esc_attr(meridian_t('theme.header.home_aria', ['{name}' => (string) $logoText])); ?>">
         <span class="lw"><?php echo htmlspecialchars($logoText); ?></span>
         <span class="ld"></span>
       </a>
@@ -111,9 +113,11 @@ $renderFooterMenuLinks = static function (array $items): void {
              <svg viewBox="0 0 24 24"><path d="M22.54 6.42a2.78 2.78 0 0 0-1.95-1.96C18.88 4 12 4 12 4s-6.88 0-8.59.46a2.78 2.78 0 0 0-1.95 1.96A29 29 0 0 0 1 12a29 29 0 0 0 .46 5.58A2.78 2.78 0 0 0 3.41 19.54C5.12 20 12 20 12 20s6.88 0 8.59-.46a2.78 2.78 0 0 0 1.95-1.96A29 29 0 0 0 23 12a29 29 0 0 0-.46-5.58z"/><polygon points="9.75 15.02 15.5 12 9.75 8.98 9.75 15.02"/></svg>
         </a>
         <?php endif; // youtube ?>
+        <?php if ($socialLinks['rss'] !== ''): ?>
         <a href="<?php echo htmlspecialchars($socialLinks['rss']); ?>" target="_blank" rel="noopener" aria-label="RSS">
              <svg viewBox="0 0 24 24"><path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1"/></svg>
         </a>
+        <?php endif; ?>
       </div>
       <?php endif; ?>
     </div>
@@ -131,7 +135,7 @@ $renderFooterMenuLinks = static function (array $items): void {
                    echo '<a href="'. htmlspecialchars(meridian_archive_url('category', (string) ($cat['slug'] ?? '')), ENT_QUOTES, 'UTF-8') .'">'. htmlspecialchars($cat['name'] ?? '') .'</a>';
               }
           } else {
-              echo '<a href="'. SITE_URL .'/blog">' . esc_html(meridian_t('theme.footer.all_articles')) . '</a>';
+              echo '<a href="'. htmlspecialchars(meridian_localized_url('/blog'), ENT_QUOTES, 'UTF-8') .'">' . esc_html(meridian_t('theme.footer.all_articles')) . '</a>';
           }
         ?>
       <?php endif; ?>
@@ -143,10 +147,11 @@ $renderFooterMenuLinks = static function (array $items): void {
       <?php if (!empty($footerResourcesMenu)): ?>
         <?php $renderFooterMenuLinks($footerResourcesMenu); ?>
       <?php else: ?>
-        <a href="<?php echo SITE_URL; ?>/blog"><?php echo esc_html(meridian_t('theme.footer.script_library')); ?></a>
-        <a href="<?php echo SITE_URL; ?>/blog"><?php echo esc_html(meridian_t('theme.footer.tutorials')); ?></a>
-        <a href="<?php echo SITE_URL; ?>/search"><?php echo esc_html(meridian_t('theme.footer.search')); ?></a>
-        <a href="<?php echo SITE_URL; ?>/newsletter"><?php echo esc_html(meridian_t('theme.footer.newsletter')); ?></a>
+        <?php // Audit 4.3.6 (THEME-11): interne Ziele in der Seitensprache. ?>
+        <a href="<?php echo htmlspecialchars(meridian_localized_url('/blog'), ENT_QUOTES, 'UTF-8'); ?>"><?php echo esc_html(meridian_t('theme.footer.script_library')); ?></a>
+        <a href="<?php echo htmlspecialchars(meridian_localized_url('/blog'), ENT_QUOTES, 'UTF-8'); ?>"><?php echo esc_html(meridian_t('theme.footer.tutorials')); ?></a>
+        <a href="<?php echo htmlspecialchars(meridian_localized_url('/search'), ENT_QUOTES, 'UTF-8'); ?>"><?php echo esc_html(meridian_t('theme.footer.search')); ?></a>
+        <a href="<?php echo htmlspecialchars(meridian_localized_url('/newsletter'), ENT_QUOTES, 'UTF-8'); ?>"><?php echo esc_html(meridian_t('theme.footer.newsletter')); ?></a>
       <?php endif; ?>
     </div>
 
@@ -157,8 +162,8 @@ $renderFooterMenuLinks = static function (array $items): void {
         <?php $renderFooterMenuLinks($footerAboutMenu); ?>
       <?php else: ?>
         <?php // Nur vorhandene Seiten verlinken (vorher feste Links auf /about, /impressum … auch ohne Seite → 404). ?>
-        <?php foreach (meridian_footer_fallback_links() as $aboutLink): ?>
-        <a href="<?php echo htmlspecialchars(rtrim((string) SITE_URL, '/') . (string) $aboutLink['url'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars((string) $aboutLink['label'], ENT_QUOTES, 'UTF-8'); ?></a>
+        <?php foreach (meridian_footer_fallback_links() as $aboutLink): $aboutHref = meridian_localized_page_url((string) $aboutLink['url'], true); if ($aboutHref === null) { continue; } ?>
+        <a href="<?php echo htmlspecialchars($aboutHref, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars((string) $aboutLink['label'], ENT_QUOTES, 'UTF-8'); ?></a>
         <?php endforeach; ?>
       <?php endif; ?>
     </div>
@@ -173,8 +178,9 @@ $renderFooterMenuLinks = static function (array $items): void {
         <?php $renderFooterMenuLinks($footerLegalMenu); ?>
       <?php else: ?>
         <?php foreach (['/impressum' => meridian_t('theme.footer.imprint'), '/datenschutz' => meridian_t('theme.footer.privacy')] as $legalPath => $legalLabel): ?>
-        <?php if (meridian_default_link_available($legalPath)): ?>
-        <a href="<?php echo SITE_URL . $legalPath; ?>"><?php echo esc_html($legalLabel); ?></a>
+        <?php // Audit 4.3.6 (THEME-11): Sprachfassung der Rechtsseite, sonst die deutsche Seite; ohne veröffentlichte Seite kein Link. ?>
+        <?php if (meridian_default_link_available($legalPath) && ($legalHref = meridian_localized_page_url($legalPath, true)) !== null): ?>
+        <a href="<?php echo htmlspecialchars($legalHref, ENT_QUOTES, 'UTF-8'); ?>"><?php echo esc_html($legalLabel); ?></a>
         <?php endif; ?>
         <?php endforeach; ?>
       <?php endif; ?>

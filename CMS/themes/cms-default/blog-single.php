@@ -30,8 +30,11 @@ $pContentUpdatedAt = trim((string) ($post->content_updated_at ?? ''));
 $pUpdatedDate = $pContentUpdatedAt !== '' ? meridian_format_date($pContentUpdatedAt, false) : '';
 $pAuthor = trim((string) ($post->author_name ?? meridian_t('theme.post.default_author')));
 $pAuthIni = meridian_author_initials($pAuthor);
-$pCat = trim((string) ($post->category_name ?? 'Blog'));
-$pCatSlug = trim((string) ($post->category_slug ?? 'blog'));
+// Audit 4.3.6 (THEME-06): Ohne Kategorie kein Link auf ein festes /kategorie/blog (404); Breadcrumb-Glied und Badge entfallen.
+$pCatSlug = trim((string) ($post->category_slug ?? ''));
+$pCatName = trim((string) ($post->category_name ?? ''));
+$pHasCategory = $pCatSlug !== '' && $pCatName !== '';
+$pCat = $pHasCategory ? $pCatName : meridian_t('theme.nav.blog');
 $pReadMinutes = !empty($post->read_time) ? max(1, (int) $post->read_time) : meridian_reading_time($pContent);
 $pRead = meridian_t('theme.post.reading_time', ['{minutes}' => $pReadMinutes]);
 $pShowRead = (bool) meridian_setting('blog', 'show_reading_time', true);
@@ -114,9 +117,11 @@ $relatedPosts = ($showRelated && function_exists('meridian_get_related_posts'))
 
   <div class="breadcrumb-bar">
     <nav class="breadcrumb-inner" aria-label="Breadcrumb">
-      <a href="<?php echo SITE_URL; ?>/"><?php echo esc_html(meridian_t('theme.nav.home')); ?></a><span class="sep">›</span>
-      <a href="<?php echo SITE_URL; ?>/blog">Blog</a><span class="sep">›</span>
-      <a href="<?php echo htmlspecialchars(meridian_archive_url('category', (string) ($pCatSlug)), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($pCat, ENT_QUOTES, 'UTF-8'); ?></a><span class="sep">›</span>
+      <a href="<?php echo htmlspecialchars(meridian_localized_url('/'), ENT_QUOTES, 'UTF-8'); ?>"><?php echo esc_html(meridian_t('theme.nav.home')); ?></a><span class="sep">›</span>
+      <a href="<?php echo htmlspecialchars(meridian_localized_url('/blog'), ENT_QUOTES, 'UTF-8'); ?>"><?php echo esc_html(meridian_t('theme.nav.blog')); ?></a><span class="sep">›</span>
+      <?php if ($pHasCategory): ?>
+      <a href="<?php echo htmlspecialchars(meridian_archive_url('category', $pCatSlug), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($pCat, ENT_QUOTES, 'UTF-8'); ?></a><span class="sep">›</span>
+      <?php endif; ?>
       <span class="cur"><?php echo $pTitle; ?></span>
     </nav>
   </div>
@@ -125,7 +130,7 @@ $relatedPosts = ($showRelated && function_exists('meridian_get_related_posts'))
     <header class="post-hero">
       <div class="post-hero__intro">
         <div class="post-hero__eyebrow">
-          <?php echo meridian_post_sponsored_badge($post, 'single'); ?><a href="<?php echo htmlspecialchars(meridian_archive_url('category', (string) ($pCatSlug)), ENT_QUOTES, 'UTF-8'); ?>" class="post-hero__category"><?php echo htmlspecialchars($pCat, ENT_QUOTES, 'UTF-8'); ?></a>
+          <?php echo meridian_post_sponsored_badge($post, 'single'); ?><?php if ($pHasCategory): ?><a href="<?php echo htmlspecialchars(meridian_archive_url('category', $pCatSlug), ENT_QUOTES, 'UTF-8'); ?>" class="post-hero__category"><?php echo htmlspecialchars($pCat, ENT_QUOTES, 'UTF-8'); ?></a><?php endif; ?>
           <?php if ($pShowRead): ?>
           <span class="post-hero__sep">•</span>
           <span class="post-hero__reading"><?php echo htmlspecialchars($pRead, ENT_QUOTES, 'UTF-8'); ?></span>

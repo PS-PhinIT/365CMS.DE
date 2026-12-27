@@ -49,7 +49,7 @@ $siteTitle = defined('SITE_NAME') ? SITE_NAME : '365CMS';
 $loginAction = function_exists('meridian_auth_url') ? meridian_auth_url('login') : rtrim((string) $siteUrl, '/') . '/cms-login';
 $forgotPasswordUrl = function_exists('meridian_auth_url') ? meridian_auth_url('forgot-password') : rtrim((string) $siteUrl, '/') . '/cms-password-forgot';
 $registerUrl = function_exists('meridian_auth_url') ? meridian_auth_url('register') : rtrim((string) $siteUrl, '/') . '/cms-register';
-$homeUrl = rtrim((string) $siteUrl, '/') . '/';
+$homeUrl = meridian_localized_url('/');
 $loginRedirect = trim((string)($login_redirect ?? ''));
 $loginValue = trim((string)($_POST['username'] ?? $_POST['email'] ?? ''));
 ?>
@@ -75,7 +75,7 @@ $loginValue = trim((string)($_POST['username'] ?? $_POST['email'] ?? ''));
                     <line x1="30" y1="30" x2="45" y2="45" stroke="currentColor" stroke-width="2"/>
                 </svg>
                 <h1><?php echo htmlspecialchars($siteTitle, ENT_QUOTES, 'UTF-8'); ?></h1>
-                <p>Melde dich mit deinem Konto an</p>
+                <p><?php echo esc_html(meridian_t('theme.auth.login_subtitle')); ?></p>
             </div>
 
             <!-- Flash Messages -->
@@ -99,7 +99,7 @@ $loginValue = trim((string)($_POST['username'] ?? $_POST['email'] ?? ''));
                 <?php endif; ?>
 
                 <div class="form-group">
-                    <label class="form-label" for="username">Benutzername oder E-Mail</label>
+                    <label class="form-label" for="username"><?php echo esc_html(meridian_t('theme.auth.username_or_email')); ?></label>
                     <input class="form-control"
                            type="text"
                            id="username"
@@ -112,8 +112,8 @@ $loginValue = trim((string)($_POST['username'] ?? $_POST['email'] ?? ''));
 
                 <div class="form-group">
                     <label class="form-label" for="password">
-                        Passwort
-                        <a href="<?php echo htmlspecialchars($forgotPasswordUrl, ENT_QUOTES, 'UTF-8'); ?>" class="form-label-link">Vergessen?</a>
+                        <?php echo esc_html(meridian_t('theme.auth.password')); ?>
+                        <a href="<?php echo htmlspecialchars($forgotPasswordUrl, ENT_QUOTES, 'UTF-8'); ?>" class="form-label-link"><?php echo esc_html(meridian_t('theme.auth.forgot_link')); ?></a>
                     </label>
                     <div class="form-control-wrap form-control-wrap--password">
                         <input class="form-control"
@@ -121,9 +121,9 @@ $loginValue = trim((string)($_POST['username'] ?? $_POST['email'] ?? ''));
                                id="password"
                                name="password"
                                autocomplete="current-password"
-                               placeholder="Dein Passwort"
+                               placeholder="<?php echo esc_attr(meridian_t('theme.auth.password_placeholder')); ?>"
                                required>
-                        <button type="button" class="btn-icon form-password-toggle" aria-label="Passwort anzeigen">
+                        <button type="button" class="btn-icon form-password-toggle" aria-label="<?php echo esc_attr(meridian_t('theme.auth.password_show')); ?>" data-label-show="<?php echo esc_attr(meridian_t('theme.auth.password_show')); ?>" data-label-hide="<?php echo esc_attr(meridian_t('theme.auth.password_hide')); ?>">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                 <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>
                             </svg>
@@ -134,20 +134,20 @@ $loginValue = trim((string)($_POST['username'] ?? $_POST['email'] ?? ''));
                 <div class="form-group form-group--checkbox">
                     <label class="checkbox-label">
                         <input type="checkbox" name="remember" value="1">
-                        Angemeldet bleiben
+                        <?php echo esc_html(meridian_t('theme.auth.remember')); ?>
                     </label>
                 </div>
 
-                <button type="submit" class="btn-solid btn-solid--full auth-submit">Anmelden</button>
+                <button type="submit" class="btn-solid btn-solid--full auth-submit"><?php echo esc_html(meridian_t('theme.auth.login_submit')); ?></button>
             </form>
 
             <!-- Footer Links -->
             <div class="auth-footer">
-                <p>Noch kein Konto?
-                    <a href="<?php echo htmlspecialchars($registerUrl, ENT_QUOTES, 'UTF-8'); ?>">Jetzt registrieren</a>
+                <p><?php echo esc_html(meridian_t('theme.auth.no_account')); ?>
+                    <a href="<?php echo htmlspecialchars($registerUrl, ENT_QUOTES, 'UTF-8'); ?>"><?php echo esc_html(meridian_t('theme.auth.register_now')); ?></a>
                 </p>
                 <p style="margin-top:0.5rem;">
-                    <a href="<?php echo htmlspecialchars($homeUrl, ENT_QUOTES, 'UTF-8'); ?>">← Zurück zur Startseite</a>
+                    <a href="<?php echo htmlspecialchars($homeUrl, ENT_QUOTES, 'UTF-8'); ?>"><?php echo esc_html(meridian_t('theme.auth.back_home')); ?></a>
                 </p>
             </div>
 
