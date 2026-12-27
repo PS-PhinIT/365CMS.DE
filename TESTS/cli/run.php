@@ -2342,6 +2342,127 @@ T::run('W4.6: community:recount gegen MariaDB (Trockenlauf, --forum, Sperre, Aud
     T::same([1, 1, $forum], [$meta['changed_topics'] ?? null, $meta['changed_members'] ?? null, $meta['forum'] ?? null], 'Audit nennt Forum und Zahl der Korrekturen', $forumRun);
 });
 
+T::run('Audit 4.3 (AP-433-04): webhooks:deliver parallel zu cron:run gegen MariaDB (zwei Prozesse, jede Zustellung genau einmal)', static function (): void {
+    if (!function_exists('proc_open')) {
+        T::info('übersprungen: proc_open fehlt');
+
+        return;
+    }
+    $site = cliSite('wpar');
+    if ($site === null) {
+        return;
+    }
+    ['root' => $root, 'pdo' => $pdo, 'cli' => $cli, 'command' => $command] = $site;
+
+    // Erster Start allein: Schema-Prüfungen und Standard-Admin einmal anlegen, damit die beiden parallelen Prozesse nur
+    // um die Zustellungen konkurrieren.
+    $warm = $cli('webhooks:deliver', '--json');
+    T::same([0, 0], [$warm['code'], $warm['json']['data']['delivered'] ?? null], 'Vorlauf: nichts fällig, Exit 0', $warm['stdout'] . $warm['stderr']);
+
+    // Empfänger: protokolliert Zustell-ID und Prozess, antwortet nach 100 ms mit 204.
+    file_put_contents($root . 'receiver.php', <<<'PHP'
+<?php
+file_put_contents((string) getenv('WH_LOG'), json_encode(['id' => $_SERVER['HTTP_X_365CMS_DELIVERY'] ?? '', 'pid' => $_SERVER['HTTP_X_TEST_PID'] ?? '']) . "\n", FILE_APPEND | LOCK_EX);
+usleep(100000);
+http_response_code(204);
+PHP);
+    $probe = stream_socket_server('tcp://127.0.0.1:0');
+    $address = (string) stream_socket_get_name($probe, false);
+    fclose($probe);
+    $server = proc_open([PHP_BINARY, '-S', $address, $root . 'receiver.php'], [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'a'], 2 => ['file', '/dev/null', 'a']], $serverPipes, $root,
+        array_merge(getenv(), ['WH_LOG' => $root . 'received.log', 'PHP_CLI_SERVER_WORKERS' => '4']));
+    for ($i = 0; $i < 50 && @fsockopen('127.0.0.1', (int) substr($address, strrpos($address, ':') + 1)) === false; $i++) {
+        usleep(50000);
+    }
+
+    // Hooks der Testinstallation: WebhookService mit Transport zum lokalen Empfänger (die URL-Prüfung im Dienst bleibt aktiv,
+    // umgelenkt wird erst im Transport) und eine Startschranke, damit beide Prozesse gleichzeitig loslegen.
+    @mkdir($root . 'plugins', 0775, true);
+    file_put_contents($root . 'plugins/cli-hooks.php', <<<'PHP'
+<?php
+$address = getenv('WH_RECEIVER');
+if ($address !== false && $address !== '') {
+    $service = new \CMS\Services\Webhooks\WebhookService(
+        null,
+        static fn (string $plain, int $id): string => $plain,
+        static fn (string $value, int $id): string => $value,
+        static function (string $url, array $headers, string $body) use ($address): array {
+            $headers['X-Test-Pid'] = (string) getmypid();
+            $lines = '';
+            foreach ($headers as $name => $value) {
+                $lines .= $name . ': ' . $value . "\r\n";
+            }
+            $context = stream_context_create(['http' => ['method' => 'POST', 'header' => $lines, 'content' => $body, 'timeout' => 10, 'ignore_errors' => true]]);
+            @file_get_contents(str_replace('https://hooks.example.com', 'http://' . $address, $url), false, $context);
+            $status = preg_match('#^HTTP/\S+ (\d{3})#', (string) ($http_response_header[0] ?? ''), $match) === 1 ? (int) $match[1] : 0;
+
+            return ['success' => $status >= 200 && $status < 300, 'status' => $status, 'error' => $status === 0 ? 'keine Antwort' : ''];
+        }
+    );
+    \Closure::bind(static function () use ($service): void {
+        self::$instance = $service;
+    }, null, \CMS\Services\Webhooks\WebhookService::class)();
+    $gate = (string) getenv('WH_GATE');
+    touch($gate . '.' . getmypid());
+    for ($i = 0; $i < 1000 && !is_file($gate); $i++) {
+        usleep(10000);
+    }
+}
+PHP);
+
+    try {
+        $pdo->exec("INSERT INTO cms_webhook_endpoints (name, url, events_json, secret_encrypted, is_active, created_by, created_at, updated_at) VALUES ('Parallel', 'https://hooks.example.com/365cms', '[\"content.published\"]', 'geheim', 1, 1, NOW(), NOW())");
+        $endpoint = (int) $pdo->lastInsertId();
+        $insert = $pdo->prepare("INSERT INTO cms_webhook_deliveries (endpoint_id, delivery_uuid, event, payload_json, status, attempts, next_attempt_at, created_at) VALUES (?, ?, 'content.published', ?, 'pending', 0, '2000-01-01 00:00:00', NOW())");
+        for ($i = 1; $i <= 30; $i++) {
+            $insert->execute([$endpoint, sprintf('00000000-0000-4000-8000-%012d', $i), json_encode(['i' => $i])]);
+        }
+
+        $gate = $root . 'cache/go';
+        $env = array_merge(getenv(), ['WH_RECEIVER' => $address, 'WH_GATE' => $gate]);
+        $children = [];
+        foreach (['deliver' => ['webhooks:deliver', '--max-seconds=60', '--json'], 'cron' => ['cron:run', '--task=mail-queue', '--json']] as $name => $args) {
+            $handle = proc_open($command($args), [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, $env);
+            $children[$name] = [$handle, $pipes];
+        }
+        for ($i = 0; $i < 1000 && count(glob($gate . '.*') ?: []) < 2; $i++) {
+            usleep(10000);
+        }
+        T::same(2, count(glob($gate . '.*') ?: []), 'beide Prozesse warten an der Startschranke');
+        touch($gate);
+        $results = [];
+        foreach ($children as $name => [$handle, $pipes]) {
+            $stdout = (string) stream_get_contents($pipes[1]);
+            $stderr = (string) stream_get_contents($pipes[2]);
+            fclose($pipes[1]);
+            fclose($pipes[2]);
+            $results[$name] = ['code' => proc_close($handle), 'stdout' => $stdout, 'stderr' => $stderr, 'json' => json_decode($stdout, true)];
+        }
+        T::same([0, 0], [$results['deliver']['code'], $results['cron']['code']], 'webhooks:deliver und cron:run: Exit 0', $results['deliver']['stdout'] . $results['deliver']['stderr'] . $results['cron']['stdout'] . $results['cron']['stderr']);
+
+        $received = array_map(static fn (string $line): array => (array) json_decode($line, true), file($root . 'received.log', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: []);
+        $ids = array_count_values(array_map('strval', array_column($received, 'id')));
+        $expected = [];
+        for ($i = 1; $i <= 30; $i++) {
+            $expected[sprintf('00000000-0000-4000-8000-%012d', $i)] = 1;
+        }
+        ksort($ids);
+        T::same([30, $expected], [count($received), $ids], 'jede Zustellung genau einmal beim Empfänger (ohne Übernahme vor dem Senden: 59 Anfragen, 29 doppelt)');
+        $perProcess = array_count_values(array_map('strval', array_column($received, 'pid')));
+        T::same(2, count($perProcess), 'beide Prozesse haben zugestellt (Wettlauf tatsächlich geprüft)', T::export($perProcess));
+        $delivered = (int) ($results['deliver']['json']['data']['delivered'] ?? -1);
+        T::check($delivered > 0 && $delivered < 30 && in_array($delivered, array_values($perProcess), true), 'webhooks:deliver meldet seinen Anteil', $delivered . ' / ' . T::export($perProcess));
+        $rows = $pdo->query("SELECT COUNT(*) AS n, SUM(attempts) AS attempts FROM cms_webhook_deliveries WHERE status = 'delivered'")->fetch(PDO::FETCH_ASSOC);
+        T::same([30, 30], [(int) $rows['n'], (int) $rows['attempts']], 'Datenbank: 30 zugestellt, je ein Versuch');
+        $again = $cli('webhooks:deliver', '--json');
+        T::same([0, 0], [$again['code'], $again['json']['data']['delivered'] ?? null], 'danach nichts mehr fällig', $again['stdout'] . $again['stderr']);
+    } finally {
+        proc_terminate($server);
+        proc_close($server);
+        @unlink($root . 'plugins/cli-hooks.php');
+    }
+});
+
 T::run('Quelltext: SAPI-Sperre, Webserver-Regeln, Plugins, Konfiguration', static function (): void {
     $repo = dirname(__DIR__, 2);
     $cli = (string) file_get_contents($repo . '/CMS/cli.php');
