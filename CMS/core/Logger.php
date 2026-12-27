@@ -359,6 +359,55 @@ class Logger implements LoggerInterface
         $value = preg_replace('/\b(Bearer\s+)[A-Za-z0-9._~+\/-]+=*/i', '${1}' . $mask, $value) ?? $value;
         $value = preg_replace('#\b([a-z][a-z0-9+.-]*://)[^/\s:@]*:[^/\s@]*@#i', '${1}' . $mask . '@', $value) ?? $value;
         $value = preg_replace('/([?&;](?:token|csrf_token|nonce|key|secret|password|passwd|pass|pwd|signature|sig)=)[^&;#\s]+/i', '${1}' . $mask, $value) ?? $value;
+        // Audit 4.3.6 UPD-05: Kopfzeilen, deren ganzer Wert geheim ist (`Cookie:`, `Set-Cookie:`, `X-Webhook-Signature:`,
+        // `X-Hub-Signature-256:`), bis zum Zeilenende; der Wert kann Kommas und Semikolons enthalten.
+        $value = preg_replace(
+            '/\b((?:set-)?cookie|(?:[A-Za-z0-9]+-)+(?:signature|hmac|token|cookie)(?:-\d+)?)(\s*:[ \t]*)(?!\s)[^\r\n"\\\\]+/i',
+            '${1}${2}' . $mask,
+            $value
+        ) ?? $value;
+        // UPD-05: `define('DB_PASS', '…')` aus Konfigurationsdateien; der Name wird wie ein Kontextschlüssel geprüft.
+        $value = preg_replace_callback(
+            '/\b(define\(\s*([\'"])([A-Za-z0-9_]+)\2\s*,\s*)([\'"])((?:(?!\4)[^\\\\]|\\\\.)*)\4/i',
+            static fn (array $m): string => self::isSensitiveKey($m[3]) ? $m[1] . $m[4] . $mask . $m[4] : $m[0],
+            $value
+        ) ?? $value;
+        // UPD-05: bekannte Token-Formate unabhängig vom Namen davor (Stripe, AWS, Slack, GitHub, GitLab) und Webhook-URLs.
+        $value = preg_replace(
+            '/\b(?:(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{8,}|whsec_[A-Za-z0-9+\/=]{8,}|(?:AKIA|ASIA)[A-Z0-9]{16}|xox[abposr]-[A-Za-z0-9-]{8,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,})\b/',
+            $mask,
+            $value
+        ) ?? $value;
+        $value = preg_replace(
+            '#\b((?:hooks\.slack\.com/(?:services|workflows|triggers)|(?:discord|discordapp)\.com/api/webhooks)/)[^\s"\'<>]+#i',
+            '${1}' . $mask,
+            $value
+        ) ?? $value;
+        // UPD-05: kurze Namen wie in SENSITIVE_KEY_PATTERN nur als ganzer Namensteil (`smtp_pass`, `DB_PASS`, `pwd`, `otp`,
+        // `hmac`, `signature`, JSON `"pass":`), damit `bypass=` oder `compass:` lesbar bleiben.
+        $value = preg_replace_callback(
+            '/\b((?:[A-Za-z0-9]+[_-])*(?:pass|pwd|otp|hmac|signature|sig|cookie))(\\\\?["\']?\s*[=:]\s*)(\\\\?"(?:[^"\\\\]|\\\\(?!"))*\\\\?"|\'[^\']*\'|[^\s&;,"\'}]+)/i',
+            static function (array $m) use ($mask): string {
+                $quote = match (true) {
+                    str_starts_with($m[3], '\\"') => '\\"',
+                    str_starts_with($m[3], '"') => '"',
+                    str_starts_with($m[3], "'") => "'",
+                    default => '',
+                };
+
+                return $m[1] . $m[2] . $quote . $mask . $quote;
+            },
+            $value
+        ) ?? $value;
+        // UPD-05: zusammengesetzte Bezeichner mit Leerzeichen als Trenner (`api_key Hunter2`, `client_secret abc`), nur wenn
+        // der Name wie ein Kontextschlüssel als Zugangsdatum gilt (cache_key, setting_key … bleiben).
+        $value = preg_replace_callback(
+            '/\b([A-Za-z0-9]+(?:[_-][A-Za-z0-9]+)*[_-](?:password|passwd|passphrase|secret|token|credential|key|pass|pwd))[ \t]+(?![=:\s])([^\s&;,"\'}]+)/i',
+            static fn (array $m): string => self::isSensitiveKey($m[1]) && $m[2] !== $mask && $m[2] !== '***' && $m[2] !== '[entfernt]'
+                ? $m[1] . ' ' . $mask
+                : $m[0],
+            $value
+        ) ?? $value;
         // Audit 4.2.0 (AP-20, TMP-AP20-5): auch zusammengesetzte Namen (`client_secret=`, `access_token:`, `secret_key=`)
         // und JSON-Schreibweise (`"client_secret":"…"`). Im Wert bleibt `]` erlaubt, damit `[entfernt]` gleich bleibt.
         $value = preg_replace_callback(

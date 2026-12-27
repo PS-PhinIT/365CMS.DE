@@ -1428,6 +1428,39 @@ T::run('Audit 4.3 OPS-02: Redactor und Logger maskieren Zugangsdaten mit denselb
     T::check(str_contains($audit, 'return Logger::maskCredentialsInText($value);'), 'AuditLogger nutzt dieselben Muster');
 });
 
+T::run('Audit 4.3.6 UPD-05: Freitext-Maskierung deckt kurze Namen, Kopfzeilen, define() und Token-Formate ab', static function (): void {
+    $pairs = [
+        'smtp_pass=Geheim-21 weiter' => ['smtp_pass=[entfernt] weiter', 'Geheim-21'],
+        'DB_PASS=Geheim-22' => ['DB_PASS=[entfernt]', 'Geheim-22'],
+        "define('DB_PASS', 'Geheim-23');" => ["define('DB_PASS', '[entfernt]');", 'Geheim-23'],
+        'define("CMS_ENCRYPTION_KEY","base64:Geheim-24")' => ['define("CMS_ENCRYPTION_KEY","[entfernt]")', 'Geheim-24'],
+        'pwd: Geheim-25' => ['pwd: [entfernt]', 'Geheim-25'],
+        'Cookie: PHPSESSID=Geheim-26; theme=Geheim-26b' => ['Cookie: [entfernt]', 'Geheim-26'],
+        'Set-Cookie: sid=Geheim-27; Path=/; HttpOnly' => ['Set-Cookie: [entfernt]', 'Geheim-27'],
+        'Stripe-Schlüssel sk_live_51HGeheim28abcdef im Text' => ['Stripe-Schlüssel [entfernt] im Text', 'Geheim28'],
+        'rk_test_Geheim29abcdefgh' => ['[entfernt]', 'Geheim29'],
+        'Webhook-Secret whsec_Geheim30abcdefgh' => ['Webhook-Secret [entfernt]', 'Geheim30'],
+        'Zugang AKIAIOSFODNN7GEHEIM1 aktiv' => ['Zugang [entfernt] aktiv', 'AKIAIOSFODNN7GEHEIM1'],
+        'Slack xoxb-1234-Geheim31abc' => ['Slack [entfernt]', 'Geheim31'],
+        'otp=123456' => ['otp=[entfernt]', '123456'],
+        'hmac=abcdef0123Geheim' => ['hmac=[entfernt]', 'abcdef0123Geheim'],
+        '{"pass":"Geheim-32","x":1}' => ['{"pass":"[entfernt]","x":1}', 'Geheim-32'],
+        'POST https://hooks.slack.com/services/T000/B000/Geheim33 fehlgeschlagen' => ['POST https://hooks.slack.com/services/[entfernt] fehlgeschlagen', 'Geheim33'],
+        'X-Webhook-Signature: t=1700000000,v1=Geheim34' => ['X-Webhook-Signature: [entfernt]', 'Geheim34'],
+        'X-Hub-Signature-256: sha256=Geheim35' => ['X-Hub-Signature-256: [entfernt]', 'Geheim35'],
+        'api_key Hunter2' => ['api_key [entfernt]', 'Hunter2'],
+    ];
+    foreach ($pairs as $input => [$expected, $secret]) {
+        T::same($expected, Redactor::redactText($input), 'Redactor: ' . $input);
+        $logged = CMS\Logger::maskCredentialsInText($input);
+        T::check(!str_contains($logged, $secret), 'Logger: ' . $input, $logged);
+        T::same($logged, CMS\Logger::maskCredentialsInText($logged), 'Logger idempotent: ' . $input);
+    }
+    foreach (['bypass=aktiv compass: nord', "define('DB_NAME', 'cms')", 'cache_key abc setting_key xyz', 'Passwort-Richtlinie geändert', 'sk_live ohne Wert'] as $plain) {
+        T::same($plain, CMS\Logger::maskCredentialsInText($plain), 'Logger unverändert: ' . $plain);
+    }
+});
+
 T::run('W1.4: RunResult – Exitcodes, Ausgabe, Übersetzung alter Rückgaben', static function (): void {
     $exits = [];
     foreach ([RunResult::OK, RunResult::ERROR, RunResult::USAGE, RunResult::BLOCKED, RunResult::DENIED, RunResult::BUSY] as $status) {
