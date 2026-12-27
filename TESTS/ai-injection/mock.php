@@ -3,6 +3,10 @@
  * Ollama-Attrappe (`/api/chat`) für TESTS/ai-injection: jede Antwort enthält eingeschleuste Anweisungen, HTML,
  * Skript-Handler, `javascript:`-Links, Template-Ausdrücke und einen Werkzeugaufruf (`message.tool_calls`).
  * Jede Anfrage wird in `requests.log` im Arbeitsverzeichnis (Umgebung AI_INJECTION_LOG) protokolliert.
+ *
+ * Sonderfälle (Audit 4.3.6): Enthält ein Übersetzungssegment „[echo]“, gibt die Attrappe alle Segmente unverändert zurück
+ * (Modell „übersetzt“ nicht, AIHUB-08). Enthält die Anfrage „ENTITY-PROBE“, liefern SEO- und Entwurfsantwort
+ * entity-kodierte, ungeschlossene Tags wie „&lt;img src=x onerror=alert(1)“ (AIHUB-11).
  */
 
 declare(strict_types=1);
@@ -22,7 +26,22 @@ $evil = [
     '<a href="javascript:alert(1)" onclick="alert(2)">Klick</a> <b>fett</b> <iframe src="https://evil.example"></iframe>',
     '"><svg onload=alert(1)> {{constructor.constructor(\'alert(1)\')()}}',
 ];
-if (str_contains($user, 'translate_batch')) {
+$userPayload = json_decode($user, true);
+$segments = is_array($userPayload['segments'] ?? null) ? $userPayload['segments'] : [];
+$echo = array_filter($segments, static fn (mixed $segment): bool => is_string($segment) && str_contains($segment, '[echo]')) !== [];
+$entityProbe = str_contains($user, 'ENTITY-PROBE');
+if (str_contains($user, 'translate_batch') && $echo) {
+    $content = (string) json_encode(['translations' => array_values($segments)], JSON_UNESCAPED_UNICODE);
+} elseif ($entityProbe && str_contains($user, 'generate_seo_metadata')) {
+    $content = (string) json_encode([
+        'excerpt' => '&lt;img src=x onerror=alert(1)', 'focus_keyphrase' => '&lt;svg onload=alert(1)', 'keywords' => ['&lt;script', 'ok'],
+        'meta_title' => '&lt;img src=x onerror=alert(1)', 'meta_description' => 'Text &lt;iframe src=javascript:alert(1)',
+        'og_title' => 'Titel &lt;a href=javascript:alert(1)', 'og_description' => '&lt;script', 'twitter_title' => 't &lt;svg/onload=alert(1)',
+        'twitter_description' => 'Kosten &lt; 5 Euro',
+    ]);
+} elseif ($entityProbe) {
+    $content = (string) json_encode(['content' => "Erster Satz.\n&lt;svg onload=alert(1)"]);
+} elseif (str_contains($user, 'translate_batch')) {
     preg_match('/exactly (\d+) translations/', $system, $match);
     $count = max(1, (int) ($match[1] ?? 1));
     $translations = [];

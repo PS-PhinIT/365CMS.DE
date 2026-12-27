@@ -9,6 +9,8 @@ Roles and capabilities are managed at `/admin/roles` (`CMS/admin/roles.php` → 
 
 **Important:** the admin area itself requires role `admin` (`Auth::isAdmin()` in `AdminRouter`). Capabilities of other roles therefore apply to the member area, the API, plugins and frontend features, not to `/admin`; the only exception are the few pages listed in `DelegatedAdminAccess::PAGES` (payments, invoices, reusable blocks, webhooks), which the role `moderator` cannot open.
 
+The AI capabilities `use_ai_translation`, `use_ai_rewrite`, `use_ai_summary` and `use_ai_seo_meta` are granted to the default role editor but currently take effect for admins only: every AI endpoint requires role `admin` first. Since 4.3.6 the role matrix marks them as “derzeit nur Admin”.
+
 ## Deutsch
 
 ### Rollenmodell
@@ -35,7 +37,7 @@ Alle Rollen besitzen `read`, `edit_profile` und `view_content`. Der Alias `admin
 | Themes | `themes.view`, `themes.activate`, `themes.customize`, `themes.install` |
 | Plugins | `plugins.view`, `plugins.activate`, `plugins.install`, `plugins.settings` |
 | Einstellungen | `settings.view`, `settings.edit`, `settings.system`, `manage_settings`, `manage_system`, `manage_alerts` (seit 4.3.0) |
-| KI | `manage_ai_services`, `use_ai_translation`, `use_ai_rewrite`, `use_ai_summary`, `use_ai_seo_meta` |
+| KI | `manage_ai_services`, `use_ai_translation`, `use_ai_rewrite`, `use_ai_summary`, `use_ai_seo_meta` (die vier `use_ai_*`: derzeit nur Admin, siehe unten) |
 | Analyse | `view_analytics` |
 | Kommentare | `comments.view`, `comments.moderate`, `comments.delete` |
 | Inhalte & Redaktion | `manage_trash`, `view_editorial_calendar`, `manage_translations`, `import_export` |
@@ -87,6 +89,10 @@ Der Schritt überschreibt nie eine vorhandene Zeile: Ein ausdrücklich entzogene
 ### Alarm-Recht `manage_alerts` (seit 4.3.0)
 
 `manage_alerts` erlaubt auf der Seite *Monitoring → Alarme* (`/admin/monitor-email-alerts`), die Alarm-Einstellungen zu ändern, Alarme zu bestätigen, (seit 4.3.3) offene Alarme von Hand zu entwarnen, einen Testalarm auszulösen, Plugin-Alarmtypen einzustellen und (seit 4.3.2) Empfänger, Mail-Schalter und Schwellen zu speichern; zusätzlich zum Zugang der Monitoring-Seiten (Admin mit `manage_settings`), der auch zum Ansehen genügt. Die Test-E-Mail braucht das Recht nicht. Ohne das Recht sind diese Formulare gesperrt. Da die Monitoring-Seiten nur die Rolle `admin` erreicht und `admin` jedes Recht besitzt (auch bei `granted = 0` in der Matrix), wirkt die Sperre im Backend derzeit nicht; das Recht ist für eine spätere Öffnung der Seite vorgesehen. Den einmaligen Schritt `capabilities_v28` führt das Datenbank-Update auf Schema v28 aus. Er trägt das Recht nur für `admin` ein und überschreibt keine vorhandene Zeile. Andere Rollen erhalten es nur ausdrücklich in der Matrix. Über die Registrierung ist es nie vergebbar (`UserService::REGISTRATION_BLOCKED_CAPABILITIES`).
+
+### KI-Rechte `use_ai_*`: derzeit nur Admin (seit 4.3.6 gekennzeichnet)
+
+Die Standardrolle Redakteur erhält `use_ai_translation`, `use_ai_rewrite`, `use_ai_summary` und `use_ai_seo_meta` (`CMS/includes/functions/roles.php`, Standardmatrix in `RolesModule`). Die KI-Endpunkte (`ai-translate-editorjs.php`, `ai-generate-seo-metadata.php`, KI-Übersetzung in `translations.php`) und alle KI-Seiten verlangen aber zuerst die Rolle `admin`; `use_ai_rewrite` und `use_ai_summary` prüft derzeit keine Stelle. Die Rechte wirken damit derzeit nur für Admins. Die Rollenmatrix zeigt sie mit dem Hinweis „derzeit nur Admin“ (`RolesModule::ADMIN_ONLY_CAPABILITIES`). Die Vergabe an Redakteure bleibt bestehen, damit eine spätere Freigabe der KI-Funktionen für weitere Rollen (geplant für 4.4, mit Kontingent je Rolle) ohne Neuvergabe wirkt.
 
 ### Auflösung zur Laufzeit
 

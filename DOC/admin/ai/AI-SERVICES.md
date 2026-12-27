@@ -29,16 +29,16 @@ Aktionen werden nur im passenden Bereich akzeptiert; unbekannte Aktionen werden 
 |---|---|
 | Seiten ansehen | `manage_settings`, `manage_system` oder `manage_ai_services` |
 | Einstellungen ändern | `manage_settings` |
-| Editor-Übersetzung | `manage_ai_services`, `manage_settings`, `use_ai_translation` oder Bearbeitungsrecht (`manage_pages` / `edit_all_posts`) |
-| SEO-Metadaten im Editor | `manage_ai_services`, `manage_settings`, `use_ai_seo_meta` oder Bearbeitungsrecht |
+| Editor-Übersetzung | Rolle `admin`, dazu `manage_ai_services`, `manage_settings`, `use_ai_translation` oder Bearbeitungsrecht (`manage_pages` / `edit_all_posts`) |
+| SEO-Metadaten im Editor | Rolle `admin`, dazu `manage_ai_services`, `manage_settings`, `use_ai_seo_meta` oder Bearbeitungsrecht |
 
-Wie der gesamte Adminbereich setzen alle Seiten die Rolle `admin` voraus ([../users-groups/RBAC.md](../users-groups/RBAC.md)).
+Wie der gesamte Adminbereich setzen alle Seiten und KI-Endpunkte die Rolle `admin` voraus ([../users-groups/RBAC.md](../users-groups/RBAC.md)). Die Rechte `use_ai_translation`, `use_ai_rewrite`, `use_ai_summary` und `use_ai_seo_meta` stehen zwar in der Standardrolle Redakteur, wirken aber derzeit nur für Admins; die Rollenmatrix kennzeichnet sie als „derzeit nur Admin“. KI-Funktionen für weitere Rollen (mit Kontingent je Rolle) sind für 4.4 vorgesehen.
 
 ### Provider
 
 Unterstützte Typen: `mock` (lokal, Standard), `openai`, `mistral`, `openrouter` (OpenAI-kompatibel), `azure_openai`, `ollama` (selbst gehostet). Pro Provider: Endpunkt, Modell bzw. Deployment, API-Version, Secret (verschlüsselt), freigegebene Funktionen (Übersetzung, Umschreiben, Zusammenfassung, SEO, Editor.js), erlaubte Sprachen, Profil/Beta, erlaubte interne Hosts (Ollama). Ein Fallback-Provider springt nur bei vorübergehenden Fehlern ein.
 
-**Schutzmechanismen:** Cloud-Endpunkte nur über HTTPS, Ollama nur auf exakt freigegebenen internen Hosts, Datenweitergabe an externe Provider muss ausdrücklich aktiviert sein (`ai_external_provider_data_sharing_enabled`), atomare Quotas (Tabelle `cms_ai_quota_usage`), Retry max. 2, keine Speicherung von Rohprompts oder Volltexten im Log.
+**Schutzmechanismen:** Cloud-Endpunkte nur über HTTPS, Ollama nur auf exakt freigegebenen internen Hosts, Datenweitergabe an externe Provider muss ausdrücklich aktiviert sein (`ai_external_provider_data_sharing_enabled`), atomare Quotas (Tabelle `cms_ai_quota_usage`, seit 4.3.6 auch Provider-Aufrufe je Nutzer und Tag und höchstens 40 Provider-Aufrufe je Anfrage), Retry max. 2, gespeicherter API-Key wird bei neuem Endpoint-Host verworfen, keine Speicherung von Rohprompts oder Volltexten im Log.
 
 ### Einbindung im Editor
 

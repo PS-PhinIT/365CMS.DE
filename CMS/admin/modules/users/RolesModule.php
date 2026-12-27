@@ -53,6 +53,14 @@ class RolesModule
         'community' => ['community.view', 'community.participate', 'community.moderate', 'community.ban', 'community.manage', 'community.view_private_data'],
     ];
 
+    /**
+     * Audit 4.3.6 (AIHUB-10, Entscheidung F8-8): Rechte, die in der Matrix vergeben werden können, derzeit aber nur für
+     * Admins wirken. Die KI-Endpunkte (`ai-translate-editorjs.php`, `ai-generate-seo-metadata.php`, KI-Seiten) verlangen
+     * zuerst die Rolle „admin“; `use_ai_rewrite` und `use_ai_summary` prüft noch keine Stelle. Die Rollenansicht
+     * kennzeichnet sie als „derzeit nur Admin“; die Standardvergabe an Redakteure bleibt für die KI-Freigabe in 4.4.
+     */
+    public const ADMIN_ONLY_CAPABILITIES = ['use_ai_translation', 'use_ai_rewrite', 'use_ai_summary', 'use_ai_seo_meta'];
+
     public function __construct()
     {
         $this->db     = Database::instance();
@@ -85,6 +93,7 @@ class RolesModule
             'customRoles'  => $this->getCustomRoles($roles),
             'customCapabilities' => $this->getCustomCapabilities($capabilities),
             'roleComparison' => $this->buildRoleComparison($roles, $capabilities, $permissions, $query),
+            'adminOnlyCapabilities' => self::ADMIN_ONLY_CAPABILITIES,
         ];
     }
 
@@ -669,7 +678,8 @@ class RolesModule
                 $perms['editor'][$cap] = true;
             }
         }
-        foreach (['use_ai_translation', 'use_ai_rewrite', 'use_ai_summary', 'use_ai_seo_meta'] as $cap) {
+        // Derzeit nur Admin wirksam (ADMIN_ONLY_CAPABILITIES, F8-8); die Vergabe bleibt für die KI-Freigabe in 4.4.
+        foreach (self::ADMIN_ONLY_CAPABILITIES as $cap) {
             $perms['editor'][$cap] = true;
         }
 

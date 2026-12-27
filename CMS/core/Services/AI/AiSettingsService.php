@@ -124,6 +124,9 @@ final class AiSettingsService
 
     private SettingsService $settings;
 
+    /** @var list<string> Provider-IDs, deren Secret beim letzten saveProviders() wegen eines neuen Endpoint-Hosts verworfen wurde. */
+    private array $secretsDroppedOnEndpointChange = [];
+
     public static function getInstance(): self
     {
         return self::$instance ??= new self();
@@ -297,6 +300,13 @@ final class AiSettingsService
      */
     public function saveProviders(array $meta, array $entries, array $secretValues = [], array $clearSecrets = []): bool
     {
+        $this->secretsDroppedOnEndpointChange = [];
+        $previousEntries = [];
+        foreach ((array) ($this->normalizeProviders($this->settings->getGroup(self::GROUP_PROVIDERS))['entries'] ?? []) as $previousEntry) {
+            if (is_array($previousEntry) && (string) ($previousEntry['id'] ?? '') !== '') {
+                $previousEntries[(string) $previousEntry['id']] = $previousEntry;
+            }
+        }
         $sanitizedEntries = [];
         $knownEntryIds = [];
 
@@ -336,6 +346,10 @@ final class AiSettingsService
             return false;
         }
 
+        if (!$this->dropSecretsOfMovedEndpoints($previousEntries, $sanitizedEntries, $secretValues)) {
+            return false;
+        }
+
         foreach ($secretValues as $providerId => $secretValue) {
             $providerId = $this->sanitizeProviderId((string) $providerId);
             $secretValue = trim($secretValue);
@@ -360,6 +374,113 @@ final class AiSettingsService
         }
 
         return true;
+    }
+
+    /**
+     * Provider-IDs, deren gespeichertes Secret der letzte Aufruf von saveProviders() verworfen hat, weil sich der
+     * Endpoint-Host (Schema, Host oder Port) geändert hat und kein neues Secret mitkam.
+     *
+     * @return list<string>
+     */
+    public function getSecretsDroppedOnEndpointChange(): array
+    {
+        return $this->secretsDroppedOnEndpointChange;
+    }
+
+    /**
+     * Audit 4.3.6 (AIHUB-09): Ändert sich der Endpoint-Host eines Providers, darf der gespeicherte API-Key nicht an den
+     * neuen Host gehen (wie das Passwortfeld beim Wechsel des SMTP-Hosts). Ohne neues Secret wird das gespeicherte
+     * verworfen; der Admin muss den Schlüssel neu eingeben. Ein alter Schlüssel unter dem Legacy-Namen des Typs
+     * (z. B. `openai_api_key`) diente bisher allen Providern dieses Typs ohne eigenes Secret als Rückfall: er wird
+     * für die übrigen Provider mit unverändertem Host als eigenes Secret übernommen und danach gelöscht.
+     *
+     * @param array<string, array<string, mixed>> $previousEntries
+     * @param list<array<string, mixed>> $entries
+     * @param array<string, string> $secretValues
+     */
+    private function dropSecretsOfMovedEndpoints(array $previousEntries, array $entries, array $secretValues): bool
+    {
+        $newSecretIds = [];
+        foreach ($secretValues as $providerId => $secretValue) {
+            if (trim((string) $secretValue) !== '') {
+                $newSecretIds[$this->sanitizeProviderId((string) $providerId)] = true;
+            }
+        }
+
+        $moved = [];
+        foreach ($entries as $entry) {
+            $providerId = (string) ($entry['id'] ?? '');
+            $previous = $previousEntries[$providerId] ?? null;
+            if (!is_array($previous) || isset($newSecretIds[$providerId])) {
+                continue;
+            }
+
+            $providerType = (string) ($entry['type'] ?? '');
+            $sameType = (string) ($previous['type'] ?? '') === $providerType;
+            if ($sameType && $this->endpointOrigin((string) ($previous['endpoint'] ?? '')) === $this->endpointOrigin((string) ($entry['endpoint'] ?? ''))) {
+                continue;
+            }
+
+            if ($this->getProviderSecret($providerId, $providerType) !== '') {
+                $moved[$providerId] = $providerType;
+            }
+        }
+
+        if ($moved === []) {
+            return true;
+        }
+
+        foreach (array_unique(array_values($moved)) as $providerType) {
+            $legacyKey = $this->resolveLegacySecretKey($providerType);
+            $legacySecret = $legacyKey !== '' ? $this->settings->getString(self::GROUP_PROVIDERS, $legacyKey) : '';
+            if ($legacySecret === '') {
+                continue;
+            }
+
+            foreach ($entries as $entry) {
+                $otherId = (string) ($entry['id'] ?? '');
+                if ((string) ($entry['type'] ?? '') !== $providerType || isset($moved[$otherId])) {
+                    continue;
+                }
+                $ownKey = $this->buildProviderSecretKey($otherId);
+                if ($this->settings->getString(self::GROUP_PROVIDERS, $ownKey) === ''
+                    && !$this->settings->set(self::GROUP_PROVIDERS, $ownKey, $legacySecret, true, 0)) {
+                    return false;
+                }
+            }
+
+            if (!$this->settings->forget(self::GROUP_PROVIDERS, $legacyKey)) {
+                return false;
+            }
+        }
+
+        foreach (array_keys($moved) as $providerId) {
+            if (!$this->settings->forget(self::GROUP_PROVIDERS, $this->buildProviderSecretKey((string) $providerId))) {
+                return false;
+            }
+            $this->secretsDroppedOnEndpointChange[] = (string) $providerId;
+        }
+
+        return true;
+    }
+
+    /** Schema, Host und Port eines Endpoints in Kleinbuchstaben (Standardport ergänzt); ohne Host der ganze Wert. */
+    private function endpointOrigin(string $endpoint): string
+    {
+        $endpoint = trim($endpoint);
+        $parts = parse_url($endpoint);
+        if (!is_array($parts) || !isset($parts['host']) || $parts['host'] === '') {
+            return strtolower($endpoint);
+        }
+
+        $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+        $port = (int) ($parts['port'] ?? match ($scheme) {
+            'https' => 443,
+            'http' => 80,
+            default => 0,
+        });
+
+        return $scheme . '://' . strtolower(rtrim((string) $parts['host'], '.')) . ':' . $port;
     }
 
     /** @param array<string, mixed> $values */
@@ -567,6 +688,7 @@ final class AiSettingsService
             'retry_count' => max(0, (int) ($stored['retry_count'] ?? $defaults['retry_count'])),
             'daily_requests_per_user' => max(1, (int) ($stored['daily_requests_per_user'] ?? $defaults['daily_requests_per_user'])),
             'daily_chars_per_user' => max(500, (int) ($stored['daily_chars_per_user'] ?? $defaults['daily_chars_per_user'])),
+            'daily_provider_calls_per_user' => max(10, (int) ($stored['daily_provider_calls_per_user'] ?? $defaults['daily_provider_calls_per_user'])),
             'monthly_requests_per_provider' => max(10, (int) ($stored['monthly_requests_per_provider'] ?? $defaults['monthly_requests_per_provider'])),
         ];
     }
@@ -876,6 +998,8 @@ final class AiSettingsService
             'retry_count' => 1,
             'daily_requests_per_user' => 40,
             'daily_chars_per_user' => 120000,
+            // Audit 4.3.6 (AIHUB-08): echte Provider-Aufrufe (Batches, Wiederholungen) je Benutzer und Tag.
+            'daily_provider_calls_per_user' => 1000,
             'monthly_requests_per_provider' => 5000,
         ];
     }

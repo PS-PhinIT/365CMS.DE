@@ -819,6 +819,7 @@ if (empty($summary['translation_ready'])) {
                             <div class="col-12" data-provider-field="endpoint">
                                 <label for="aiProviderEndpoint" class="form-label">Endpoint</label>
                                 <input type="url" class="form-control" name="provider_endpoint" id="aiProviderEndpoint" maxlength="255" value="<?php echo htmlspecialchars((string) ($activeProvider['endpoint'] ?? ''), ENT_QUOTES); ?>" placeholder="https://...">
+                                <div class="form-hint">Wechselt der Host, verwirft das CMS den gespeicherten API-Key; den Schlüssel dann im selben Formular neu eingeben.</div>
                             </div>
                             <div class="col-md-6" data-provider-field="deployment">
                                 <label for="aiProviderDeployment" class="form-label">Deployment</label>
@@ -953,11 +954,16 @@ if (empty($summary['translation_ready'])) {
                                 <label for="fld-daily_requests_per_user" class="form-label">Anfragen pro Nutzer / Tag</label>
                                 <input id="fld-daily_requests_per_user" type="number" class="form-control" name="daily_requests_per_user" min="1" max="5000" value="<?php echo (int) ($quotas['daily_requests_per_user'] ?? 40); ?>">
                             </div>
-                            <div class="col-md-6">
+                            <div class="col-md-4">
                                 <label for="fld-daily_chars_per_user" class="form-label">Zeichen pro Nutzer / Tag</label>
                                 <input id="fld-daily_chars_per_user" type="number" class="form-control" name="daily_chars_per_user" min="500" max="2000000" value="<?php echo (int) ($quotas['daily_chars_per_user'] ?? 120000); ?>">
                             </div>
-                            <div class="col-md-6">
+                            <div class="col-md-4">
+                                <label for="fld-daily_provider_calls_per_user" class="form-label">Provider-Aufrufe pro Nutzer / Tag</label>
+                                <input id="fld-daily_provider_calls_per_user" type="number" class="form-control" name="daily_provider_calls_per_user" min="10" max="1000000" value="<?php echo (int) ($quotas['daily_provider_calls_per_user'] ?? 1000); ?>" aria-describedby="fld-daily_provider_calls_per_user-help">
+                                <div id="fld-daily_provider_calls_per_user-help" class="form-hint">Zählt jeden echten Aufruf (Batches, Wiederholungen). Je Anfrage sind höchstens 40 Aufrufe erlaubt.</div>
+                            </div>
+                            <div class="col-md-4">
                                 <label for="fld-monthly_requests_per_provider" class="form-label">Anfragen pro Provider / Monat</label>
                                 <input id="fld-monthly_requests_per_provider" type="number" class="form-control" name="monthly_requests_per_provider" min="10" max="1000000" value="<?php echo (int) ($quotas['monthly_requests_per_provider'] ?? 5000); ?>">
                             </div>

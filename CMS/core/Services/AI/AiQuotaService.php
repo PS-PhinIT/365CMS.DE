@@ -14,6 +14,9 @@ final class AiQuotaService
     private const USER_DAILY_REQUESTS = 'user_daily_requests';
     private const USER_DAILY_CHARACTERS = 'user_daily_characters';
     private const PROVIDER_MONTHLY_REQUESTS = 'provider_monthly_requests';
+    /** Audit 4.3.6 (AIHUB-08): jeder echte Provider-Aufruf zählt auch gegen das Tageskontingent des auslösenden Benutzers. */
+    private const USER_DAILY_PROVIDER_CALLS = 'user_daily_provider_calls';
+    private const DEFAULT_DAILY_PROVIDER_CALLS_PER_USER = 1000;
     private const LOCK_RETRY_ATTEMPTS = 3;
 
     private Database $db;
@@ -22,8 +25,10 @@ final class AiQuotaService
     public function __construct(?Database $db = null)
     {
         $this->db = $db ?? Database::instance();
+        // Audit 4.3.6 (AIHUB-14): kein Anlegen der Tabelle (DDL) mehr je Instanz (DDL committet implizit und kostete
+        // auf jeder KI-Seite eine Anweisung). Die Tabelle legen Installation, Migration und
+        // SchemaManager::ensureRuntimeSchema() an.
         $this->table = $this->db->getPrefix() . 'ai_quota_usage';
-        $this->ensureTable();
     }
 
     /**
@@ -91,26 +96,66 @@ final class AiQuotaService
     /**
      * Reserves every actual provider call, including a batch, retry or fallback call.
      *
+     * Mit `$userId > 0` zählt der Aufruf zusätzlich gegen das Tageskontingent „Provider-Aufrufe pro Nutzer“
+     * (AIHUB-08); `$count > 1` reserviert geplante Aufrufe vor dem Start in einer Transaktion.
+     *
      * @param array<string, mixed> $quotaConfig
      */
-    public function reserveProviderCall(string $providerId, array $quotaConfig): void
+    public function reserveProviderCall(string $providerId, array $quotaConfig, int $userId = 0, int $count = 1): void
     {
         $providerId = $this->normalizeProviderId($providerId);
         if ($providerId === '') {
             throw new \RuntimeException('AI-Quota kann keinem Provider zugeordnet werden.');
         }
 
-        $month = (new \DateTimeImmutable('now', new \DateTimeZone('UTC')))->format('Y-m');
-        $this->reserveRows([
-            [self::PROVIDER_MONTHLY_REQUESTS, $month, 0, $providerId, 1, 0],
-        ], [
+        $count = max(1, $count);
+        $now = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
+        $reservations = [[self::PROVIDER_MONTHLY_REQUESTS, $now->format('Y-m'), 0, $providerId, $count, 0]];
+        if ($userId > 0) {
+            $reservations[] = [self::USER_DAILY_PROVIDER_CALLS, $now->format('Y-m-d'), $userId, '', $count, 0];
+        }
+
+        $this->reserveRows($reservations, [
             self::PROVIDER_MONTHLY_REQUESTS => max(10, (int) ($quotaConfig['monthly_requests_per_provider'] ?? 5000)),
+            self::USER_DAILY_PROVIDER_CALLS => self::dailyProviderCallLimit($quotaConfig),
         ]);
     }
 
     /**
+     * Gibt vorab reservierte, nicht verbrauchte Provider-Aufrufe wieder frei (nie unter 0).
+     */
+    public function releaseProviderCalls(string $providerId, int $userId, int $count): void
+    {
+        $providerId = $this->normalizeProviderId($providerId);
+        if ($providerId === '' || $count <= 0) {
+            return;
+        }
+
+        $now = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
+        $rows = [[self::PROVIDER_MONTHLY_REQUESTS, $now->format('Y-m'), 0, $providerId]];
+        if ($userId > 0) {
+            $rows[] = [self::USER_DAILY_PROVIDER_CALLS, $now->format('Y-m-d'), $userId, ''];
+        }
+
+        foreach ($rows as [$scope, $period, $rowUserId, $rowProviderId]) {
+            $this->db->execute(
+                "UPDATE {$this->table}
+                 SET request_count = IF(request_count > ?, request_count - ?, 0), updated_at = NOW()
+                 WHERE scope_name = ? AND period_key = ? AND user_id = ? AND provider_id = ?",
+                [$count, $count, $scope, $period, $rowUserId, $rowProviderId]
+            );
+        }
+    }
+
+    /** @param array<string, mixed> $quotaConfig */
+    private static function dailyProviderCallLimit(array $quotaConfig): int
+    {
+        return max(10, (int) ($quotaConfig['daily_provider_calls_per_user'] ?? self::DEFAULT_DAILY_PROVIDER_CALLS_PER_USER));
+    }
+
+    /**
      * @param array<string, mixed> $quotaConfig
-     * @return array{requests_24h:int,request_limit:int,chars_24h:int,char_limit:int,requests_30d:int,provider_request_limit:int}
+     * @return array{requests_24h:int,request_limit:int,chars_24h:int,char_limit:int,provider_calls_24h:int,provider_call_limit:int,requests_30d:int,provider_request_limit:int}
      */
     public function getCurrentUsage(int $userId, string $providerId, array $quotaConfig): array
     {
@@ -123,6 +168,8 @@ final class AiQuotaService
             'request_limit' => max(1, (int) ($quotaConfig['daily_requests_per_user'] ?? 40)),
             'chars_24h' => $this->getCount(self::USER_DAILY_CHARACTERS, $today, max(0, $userId), '', true),
             'char_limit' => max(500, (int) ($quotaConfig['daily_chars_per_user'] ?? 120000)),
+            'provider_calls_24h' => $this->getCount(self::USER_DAILY_PROVIDER_CALLS, $today, max(0, $userId), ''),
+            'provider_call_limit' => self::dailyProviderCallLimit($quotaConfig),
             'requests_30d' => $providerId === '' ? 0 : $this->getCount(self::PROVIDER_MONTHLY_REQUESTS, $month, 0, $providerId),
             'provider_request_limit' => max(10, (int) ($quotaConfig['monthly_requests_per_provider'] ?? 5000)),
         ];
@@ -217,25 +264,6 @@ final class AiQuotaService
         }
     }
 
-    private function ensureTable(): void
-    {
-        $this->db->getPdo()->exec(
-            "CREATE TABLE IF NOT EXISTS {$this->table} (
-                id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-                scope_name VARCHAR(40) NOT NULL,
-                period_key VARCHAR(10) NOT NULL,
-                user_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
-                provider_id VARCHAR(80) NOT NULL DEFAULT '',
-                request_count INT UNSIGNED NOT NULL DEFAULT 0,
-                character_count BIGINT UNSIGNED NOT NULL DEFAULT 0,
-                updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                UNIQUE KEY uk_ai_quota_scope_period (scope_name, period_key, user_id, provider_id),
-                INDEX idx_ai_quota_updated (updated_at)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
-        );
-    }
-
     private function getCount(string $scope, string $period, int $userId, string $providerId, bool $characters = false): int
     {
         $column = $characters ? 'character_count' : 'request_count';
@@ -253,6 +281,7 @@ final class AiQuotaService
             self::USER_DAILY_REQUESTS => 'Das tägliche AI-Request-Kontingent für diesen Benutzer ist ausgeschöpft.',
             self::USER_DAILY_CHARACTERS => 'Das tägliche AI-Zeichenkontingent für diesen Benutzer ist ausgeschöpft.',
             self::PROVIDER_MONTHLY_REQUESTS => 'Das monatliche AI-Request-Kontingent für diesen Provider ist ausgeschöpft.',
+            self::USER_DAILY_PROVIDER_CALLS => 'Das tägliche Kontingent an AI-Provider-Aufrufen für diesen Benutzer ist ausgeschöpft.',
             default => 'Das AI-Kontingent ist ausgeschöpft.',
         };
     }

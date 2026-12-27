@@ -142,24 +142,12 @@ final class AzureOpenAiProvider extends AbstractPromptingAiProvider
     /** @param array<string, mixed> $response */
     private function buildTransportError(array $response, string $providerLabel): string
     {
-        $message = trim((string) ($response['error'] ?? ''));
-        $status = max(0, (int) ($response['status'] ?? 0));
-        $body = trim((string) ($response['body'] ?? ''));
-
-        if ($body !== '') {
-            try {
-                $decoded = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
-                $bodyMessage = trim((string) ($decoded['error']['message'] ?? $decoded['message'] ?? $decoded['error'] ?? ''));
-                if ($bodyMessage !== '') {
-                    $message = $bodyMessage;
-                }
-            } catch (\Throwable) {
-                // Ignore non-JSON bodies.
-            }
-        }
-
-        $message = $message !== '' ? $message : $providerLabel . '-Request ist fehlgeschlagen.';
-
-        return $providerLabel . ': ' . ($status > 0 ? 'HTTP-Status ' . $status . '. ' : '') . $message;
+        // Audit 4.3.6 (AIHUB-15): nur skalare Meldungen übernehmen, Fehlerobjekte nie in Text umwandeln.
+        return $this->buildProviderErrorMessage(
+            $response,
+            $providerLabel,
+            $providerLabel . '-Request ist fehlgeschlagen.',
+            [['error', 'message'], ['message'], ['error']]
+        );
     }
 }

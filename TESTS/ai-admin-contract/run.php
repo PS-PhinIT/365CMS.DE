@@ -25,6 +25,14 @@ $files = [
     'factory' => $cms . 'core/Services/AI/AiProviderFactory.php',
     'ollama' => $cms . 'core/Services/AI/Providers/OllamaAiProvider.php',
     'openAiCompatible' => $cms . 'core/Services/AI/Providers/OpenAiCompatibleProvider.php',
+    'abstractProvider' => $cms . 'core/Services/AI/Providers/AbstractPromptingAiProvider.php',
+    'azure' => $cms . 'core/Services/AI/Providers/AzureOpenAiProvider.php',
+    'rolesModule' => $cms . 'admin/modules/users/RolesModule.php',
+    'rolesView' => $cms . 'admin/views/users/roles.php',
+    'roleDefinitions' => $cms . 'includes/functions/roles.php',
+    'translateEndpoint' => $cms . 'admin/ai-translate-editorjs.php',
+    'seoEndpoint' => $cms . 'admin/ai-generate-seo-metadata.php',
+    'rbacDoc' => $root . 'DOC/admin/users-groups/RBAC.md',
     'translationModule' => $cms . 'admin/modules/system/AiEditorJsTranslationModule.php',
     'seoModule' => $cms . 'admin/modules/system/AiEditorJsSeoMetadataModule.php',
     'service' => $cms . 'core/Services/AI/AiService.php',
@@ -63,7 +71,11 @@ aiAdminContractAssert(str_contains($files['settings'], 'getProviderReadiness'), 
 aiAdminContractAssert(str_contains($files['settings'], "'all' => 'Alle Funktionen'"), 'Das Betriebsprofil „Alle Funktionen“ ist nicht zentral definiert.');
 aiAdminContractAssert(str_contains($files['adminView'], '$providerProfiles'), 'Die AI-Admin-View rendert Betriebsprofile nicht zentral.');
 aiAdminContractAssert(substr_count($files['service'], '$locale') >= 8, 'SEO-/Content-Entwürfe erzwingen keine Provider-Locale-Policy.');
-aiAdminContractAssert(str_contains($files['openAiCompatible'], 'HTTP-Status'), 'Providerfehler bewahren HTTP-Status nicht für Retry/Fallback.');
+// Audit 4.3.6 (AIHUB-15): Die Fehlermeldung baut seither die Basisklasse für alle Provider; der Verhaltenstest unten prüft das Format.
+aiAdminContractAssert(
+    str_contains($files['abstractProvider'], "'HTTP-Status '") && str_contains($files['openAiCompatible'], 'buildProviderErrorMessage'),
+    'Providerfehler bewahren HTTP-Status nicht für Retry/Fallback.'
+);
 aiAdminContractAssert(!str_contains($files['ollama'], "'allowPrivateHosts' => true"), 'Ollama darf den globalen SSRF-Schutz nicht deaktivieren.');
 aiAdminContractAssert(str_contains($files['ollama'], 'allowedPrivateHosts'), 'Ollama benötigt eine explizite Private-Host-Allowlist.');
 aiAdminContractAssert(str_contains($files['translationModule'], "'user_id' => \$userId"), 'Translation übergibt keinen Benutzer an die Quota-Schicht.');
@@ -71,5 +83,73 @@ aiAdminContractAssert(str_contains($files['seoModule'], "'user_id' => \$userId")
 aiAdminContractAssert(str_contains($files['service'], 'sanitizeTranslationResult'), 'Provider-Übersetzungen werden nicht serverseitig erneut sanitisiert.');
 aiAdminContractAssert(str_contains($files['translationModule'], 'resolveChunkSession'), 'Blockweise Übersetzung besitzt keine serverseitige Sitzungsprüfung.');
 aiAdminContractAssert(str_contains($files['quota'], '[self::USER_DAILY_CHARACTERS, $today, $userId, \'\', 0, $characterCount]'), 'Folge-Chunks der blockweisen Übersetzung reservieren keine Zeichen-Quota.');
+
+// Audit 4.3.6 (AIHUB-14): AiQuotaService legt die Tabelle nicht mehr bei jeder Instanz an (DDL je Request); das tun
+// Installation, Migration und SchemaManager::ensureRuntimeSchema(). Laufzeitprüfung mit Anweisungsprotokoll: TESTS/ai-quota.
+aiAdminContractAssert(preg_match('/CREATE\s+TABLE|->exec\(/i', $files['quota']) !== 1, 'AiQuotaService führt bei jeder Instanziierung DDL aus.');
+aiAdminContractAssert(!str_contains($files['quota'], 'ensureTable'), 'AiQuotaService ruft weiterhin ensureTable() auf.');
+
+// Audit 4.3.6 (AIHUB-10, Entscheidung F8-8): use_ai_* sind derzeit nur für Admins wirksam und so gekennzeichnet.
+foreach (['translateEndpoint' => 'use_ai_translation', 'seoEndpoint' => 'use_ai_seo_meta'] as $endpoint => $capability) {
+    $adminCheck = strpos($files[$endpoint], 'isAdmin()');
+    $capabilityCheck = strpos($files[$endpoint], "'" . $capability . "'");
+    aiAdminContractAssert($adminCheck !== false && $capabilityCheck !== false && $adminCheck < $capabilityCheck, $endpoint . ': Die Admin-Prüfung muss vor der Capability-Prüfung stehen.');
+}
+$adminOnly = ['use_ai_translation', 'use_ai_rewrite', 'use_ai_summary', 'use_ai_seo_meta'];
+aiAdminContractAssert(
+    preg_match("/ADMIN_ONLY_CAPABILITIES\s*=\s*\[([^\]]*)\]/", $files['rolesModule'], $adminOnlyMatch) === 1
+        && array_diff($adminOnly, array_map(static fn (string $value): string => trim($value, " '\""), explode(',', $adminOnlyMatch[1]))) === [],
+    'RolesModule kennzeichnet use_ai_* nicht als „derzeit nur Admin“.'
+);
+aiAdminContractAssert(str_contains($files['rolesModule'], "'adminOnlyCapabilities' => self::ADMIN_ONLY_CAPABILITIES"), 'Die Rollenansicht erhält die nur für Admins wirksamen Rechte nicht.');
+aiAdminContractAssert(str_contains($files['rolesView'], 'derzeit nur Admin') && str_contains($files['rolesView'], '$adminOnlyCapabilities[$cap]'), 'Die Rollenmatrix zeigt den Hinweis „derzeit nur Admin“ nicht an.');
+aiAdminContractAssert(preg_match('/derzeit nur Admin.*\n(?:.*\n){0,2}\s*\'use_ai_translation\' => true/u', $files['roleDefinitions']) === 1, 'roles.php kennzeichnet die use_ai_*-Rechte des Redakteurs nicht als „derzeit nur Admin“.');
+aiAdminContractAssert(preg_match('/\| KI \|[^\n]*use_ai_seo_meta[^\n]*derzeit nur Admin/u', $files['rbacDoc']) === 1, 'RBAC.md führt use_ai_* ohne den Hinweis „derzeit nur Admin“.');
+
+// Audit 4.3.6 (AIHUB-15): Fehlerobjekte ohne Meldung erzeugen keine „Array to string conversion“-Warnung und keine Meldung „Array“.
+if (!defined('ABSPATH')) {
+    define('ABSPATH', $cms);
+}
+require_once $cms . 'core/Services/AI/AiProviderInterface.php';
+require_once $cms . 'core/Services/AI/Providers/AbstractPromptingAiProvider.php';
+require_once $cms . 'core/Services/AI/Providers/OpenAiCompatibleProvider.php';
+require_once $cms . 'core/Services/AI/Providers/AzureOpenAiProvider.php';
+require_once $cms . 'core/Services/AI/Providers/OllamaAiProvider.php';
+$providerError = static function (string $class, array $response): array {
+    $provider = (new ReflectionClass($class))->newInstanceWithoutConstructor();
+    (new ReflectionMethod(\CMS\Services\AI\Providers\AbstractPromptingAiProvider::class, '__construct'))->invoke($provider, 'probe', 'Probe', 'model');
+    $method = new ReflectionMethod($class, 'buildTransportError');
+    $warnings = [];
+    set_error_handler(static function (int $errno, string $errstr) use (&$warnings): bool {
+        $warnings[] = $errstr;
+        return true;
+    });
+    try {
+        $message = $method->getNumberOfParameters() > 1 ? $method->invoke($provider, $response, 'Probe') : $method->invoke($provider, $response);
+    } finally {
+        restore_error_handler();
+    }
+
+    return [(string) $message, $warnings];
+};
+foreach ([
+    \CMS\Services\AI\Providers\OpenAiCompatibleProvider::class,
+    \CMS\Services\AI\Providers\AzureOpenAiProvider::class,
+    \CMS\Services\AI\Providers\OllamaAiProvider::class,
+] as $providerClass) {
+    $short = substr($providerClass, strrpos($providerClass, '\\') + 1);
+    foreach (['{"error":{"code":500}}', '{"error":{"message":{"text":"x"}}}', '{"message":["a"],"error":[]}', '["Array"]'] as $body) {
+        [$message, $warnings] = $providerError($providerClass, ['status' => 500, 'body' => $body, 'error' => '']);
+        aiAdminContractAssert($warnings === [], $short . ': Fehlerantwort ' . $body . ' erzeugt PHP-Warnungen: ' . implode('; ', $warnings));
+        aiAdminContractAssert(!str_contains($message, 'Array'), $short . ': Fehlerantwort ' . $body . ' ergibt die Meldung „' . $message . '“.');
+        aiAdminContractAssert(str_contains($message, 'HTTP-Status 500.'), $short . ': HTTP-Status fehlt in „' . $message . '“ (Retry/Fallback erkennt 5xx nicht).');
+    }
+    [$message] = $providerError($providerClass, ['status' => 503, 'body' => '{"error":{"code":"overloaded"}}', 'error' => '']);
+    aiAdminContractAssert(str_contains($message, 'Fehlercode overloaded'), $short . ': skalarer Fehlercode fehlt in „' . $message . '“.');
+    [$message] = $providerError($providerClass, ['status' => 429, 'body' => ($short === 'OllamaAiProvider' ? '{"error":"Rate limit"}' : '{"error":{"message":"Rate limit"}}'), 'error' => '']);
+    aiAdminContractAssert(str_contains($message, 'HTTP-Status 429. Rate limit'), $short . ': skalare Fehlermeldung fehlt in „' . $message . '“.');
+    [$message, $warnings] = $providerError($providerClass, ['status' => 0, 'body' => '', 'error' => ['curl' => 28]]);
+    aiAdminContractAssert($warnings === [] && !str_contains($message, 'Array'), $short . ': Transportfehler als Array ergibt „' . $message . '“.');
+}
 
 echo "AI admin contract tests passed.\n";
