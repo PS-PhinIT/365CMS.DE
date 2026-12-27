@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace CMS\Services\Knowledgebase\Service;
 
+use CMS\Services\CsvExchange;
 use CMS\Services\Knowledgebase\Repository\EntryRepository;
 use CMS\Services\Knowledgebase\Support\ContentSections;
 use CMS\Services\Knowledgebase\Support\LoggerFactory;
@@ -119,6 +120,9 @@ final class StandardPackages
 
     private $logger;
 
+    /** Nur für Tests (per Reflection): anderes CSV-Verzeichnis statt `csv/` neben dem Service. */
+    private ?string $csvDirectoryOverride = null;
+
     public static function instance(): self
     {
         return self::$instance ??= new self();
@@ -211,6 +215,7 @@ final class StandardPackages
             'updated' => (int) ($result['updated'] ?? 0),
             'skipped' => (int) ($result['skipped'] ?? 0),
             'errors' => (int) ($result['errors'] ?? 0),
+            'duplicates' => (int) ($result['duplicates'] ?? 0),
         ]);
 
         $this->repository->saveCsvImportStatus(
@@ -229,7 +234,8 @@ final class StandardPackages
                 (int) ($result['created'] ?? 0),
                 (int) ($result['updated'] ?? 0),
                 (int) ($result['skipped'] ?? 0)
-            ) . ((int) ($result['errors'] ?? 0) > 0 ? ' ' . sprintf((string) __('knowledgebase.admin.import_errors'), (int) ($result['errors'] ?? 0)) : ''),
+            ) . ((int) ($result['errors'] ?? 0) > 0 ? ' ' . sprintf((string) __('knowledgebase.admin.import_errors'), (int) ($result['errors'] ?? 0)) : '')
+            . ((int) ($result['duplicates'] ?? 0) > 0 ? ' ' . sprintf((string) __('knowledgebase.admin.import_duplicates'), (int) ($result['duplicates'] ?? 0)) : ''),
         ];
     }
 
@@ -242,6 +248,7 @@ final class StandardPackages
         $updated = 0;
         $skipped = 0;
         $errors = 0;
+        $duplicates = 0;
 
         foreach ($this->packageDefinitions() as $packageKey => $package) {
             if ($package['entries'] === []) {
@@ -253,6 +260,7 @@ final class StandardPackages
             $updated += (int) ($result['updated'] ?? 0);
             $skipped += (int) ($result['skipped'] ?? 0);
             $errors += (int) ($result['errors'] ?? 0);
+            $duplicates += (int) ($result['duplicates'] ?? 0);
         }
 
         $this->repository->saveCsvImportStatus($created + $updated, $created, $updated, $skipped, 'all');
@@ -260,7 +268,8 @@ final class StandardPackages
         return [
             'success' => ($created + $updated + $skipped) > 0,
             'message' => sprintf((string) __('knowledgebase.admin.packages_imported'), $created, $updated, $skipped)
-                . ($errors > 0 ? ' ' . sprintf((string) __('knowledgebase.admin.import_errors'), $errors) : ''),
+                . ($errors > 0 ? ' ' . sprintf((string) __('knowledgebase.admin.import_errors'), $errors) : '')
+                . ($duplicates > 0 ? ' ' . sprintf((string) __('knowledgebase.admin.import_duplicates'), $duplicates) : ''),
         ];
     }
 
@@ -339,12 +348,12 @@ final class StandardPackages
             return [];
         }
 
-        $handle = fopen($path, 'rb');
-        if ($handle === false) {
+        [$handle, $delimiter] = $this->openCsv($path);
+        if ($handle === null) {
             return [];
         }
 
-        $header = fgetcsv($handle, 0, $this->detectDelimiter($path), '"', '');
+        $header = fgetcsv($handle, 0, $delimiter, '"', '');
         fclose($handle);
         if (!is_array($header)) {
             return [];
@@ -451,9 +460,9 @@ final class StandardPackages
             return [];
         }
 
-        $delimiter = $this->detectDelimiter($path);
-        $handle = fopen($path, 'rb');
-        if ($handle === false) {
+        [$handle, $delimiter] = $this->openCsv($path);
+        if ($handle === null) {
+            $this->logger->warning('CSV-Datei für Standardpaket konnte nicht gelesen werden (Zeichensatz).', ['file_name' => $fileName]);
             return [];
         }
 
@@ -541,7 +550,7 @@ final class StandardPackages
 
     private function csvDirectory(): string
     {
-        $baseDirectory = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'csv';
+        $baseDirectory = $this->csvDirectoryOverride ?? dirname(__DIR__) . DIRECTORY_SEPARATOR . 'csv';
         if (!is_dir($baseDirectory)) {
             return '';
         }
@@ -585,29 +594,36 @@ final class StandardPackages
         return preg_match('/^[A-Za-z0-9._-]+\.csv$/', $fileName) === 1;
     }
 
-    private function detectDelimiter(string $path): string
+    /**
+     * Audit 4.2 AP-20.2-c (4.3.4): Öffnet eine Paket-CSV als UTF-8-Datenstrom. Excel speichert „CSV (Trennzeichen-getrennt)“
+     * als Windows-1252; ohne Umwandlung entstanden verstümmelte Titel und Slugs, leere Inhalte und unerkannte Spalten
+     * („Priorität“). Erkennung wie bei den übrigen CSV-Importen (CsvExchange::toUtf8(), Excel-Zeile `sep=`).
+     *
+     * @return array{0: resource|null, 1: string} Datenstrom (null bei Fehler) und Trennzeichen
+     */
+    private function openCsv(string $path): array
     {
-        $handle = fopen($path, 'rb');
+        $raw = @file_get_contents($path);
+        if (!is_string($raw)) {
+            return [null, ';'];
+        }
+
+        try {
+            $content = CsvExchange::toUtf8($raw);
+        } catch (\InvalidArgumentException) {
+            return [null, ';'];
+        }
+
+        $delimiter = CsvExchange::stripSeparatorLine($content) ?? CsvExchange::detectDelimiter($content);
+        $handle = fopen('php://temp', 'w+b');
         if ($handle === false) {
-            return ';';
+            return [null, ';'];
         }
 
-        $firstLine = fgets($handle);
-        fclose($handle);
+        fwrite($handle, $content);
+        rewind($handle);
 
-        if (!is_string($firstLine) || trim($firstLine) === '') {
-            return ';';
-        }
-
-        $candidates = [
-            ';' => substr_count($firstLine, ';'),
-            ',' => substr_count($firstLine, ','),
-            "\t" => substr_count($firstLine, "\t"),
-        ];
-        arsort($candidates);
-        $delimiter = array_key_first($candidates);
-
-        return is_string($delimiter) ? $delimiter : ';';
+        return [$handle, $delimiter];
     }
 
     /**

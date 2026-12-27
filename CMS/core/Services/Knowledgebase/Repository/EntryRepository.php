@@ -879,11 +879,12 @@ final class EntryRepository
     public function importPresetEntries(array $entries, string $packageKey = ''): array
     {
         if ($entries === []) {
-            return ['created' => 0, 'updated' => 0, 'skipped' => 0, 'errors' => 0];
+            return ['created' => 0, 'updated' => 0, 'skipped' => 0, 'errors' => 0, 'duplicates' => 0];
         }
 
         $normalizedEntries = [];
         $slugs = [];
+        $duplicates = 0;
 
         foreach ($entries as $index => $entry) {
             $slugSource = (string) ($entry['slug'] ?? $entry['title'] ?? $entry['keyword'] ?? ('knowledgebase-entry-' . ($index + 1)));
@@ -892,10 +893,22 @@ final class EntryRepository
                 $slug = 'knowledgebase-entry-' . ($index + 1);
             }
 
+            // Audit 4.2 AP-20.2-c (4.3.4): Doppelte Titel/Slugs in einer Datei nicht speichern. Bisher entstand beim ersten
+            // Lauf ein „-2“-Eintrag, beim zweiten überschrieb die letzte Dublette den ersten Eintrag.
+            if (isset($slugs[$slug])) {
+                ++$duplicates;
+                $this->logger->warning('Knowledgebase-Preset-Import: doppelter Slug in der Datei übersprungen.', [
+                    'package' => $packageKey,
+                    'slug' => $slug,
+                ]);
+                continue;
+            }
+
             $entry['slug'] = $slug;
             $normalizedEntries[] = $entry;
-            $slugs[] = $slug;
+            $slugs[$slug] = true;
         }
+        $slugs = array_keys($slugs);
 
         $existingEntries = $this->getExistingEntriesBySlug($slugs);
         $created = 0;
@@ -939,6 +952,7 @@ final class EntryRepository
             'updated' => $updated,
             'skipped' => $skipped,
             'errors' => $errors,
+            'duplicates' => $duplicates,
         ]);
 
         return [
@@ -946,6 +960,7 @@ final class EntryRepository
             'updated' => $updated,
             'skipped' => $skipped,
             'errors' => $errors,
+            'duplicates' => $duplicates,
         ];
     }
 
