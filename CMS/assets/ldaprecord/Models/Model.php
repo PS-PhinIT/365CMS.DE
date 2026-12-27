@@ -13,9 +13,11 @@ use LdapRecord\LdapRecordException;
 use LdapRecord\Models\Attributes\DistinguishedName;
 use LdapRecord\Models\Attributes\Guid;
 use LdapRecord\Query\Builder as BaseBuilder;
+use LdapRecord\Query\EscapedValue;
 use LdapRecord\Query\Model\Builder;
 use LdapRecord\Support\Arr;
 use RuntimeException;
+use SensitiveParameter;
 use Stringable;
 use UnexpectedValueException;
 
@@ -99,7 +101,7 @@ abstract class Model implements Arrayable, ArrayAccess, JsonSerializable, String
     /**
      * Constructor.
      */
-    public function __construct(array $attributes = [])
+    public function __construct(#[SensitiveParameter] array $attributes = [])
     {
         $this->bootIfNotBooted();
 
@@ -219,7 +221,7 @@ abstract class Model implements Arrayable, ArrayAccess, JsonSerializable, String
     /**
      * Make a new model instance.
      */
-    public static function make(array $attributes = []): static
+    public static function make(#[SensitiveParameter] array $attributes = []): static
     {
         return new static($attributes);
     }
@@ -326,7 +328,7 @@ abstract class Model implements Arrayable, ArrayAccess, JsonSerializable, String
     /**
      * Create a new model instance.
      */
-    public function newInstance(array $attributes = []): static
+    public function newInstance(#[SensitiveParameter] array $attributes = []): static
     {
         return (new static($attributes))->setConnection($this->getConnectionName());
     }
@@ -445,7 +447,7 @@ abstract class Model implements Arrayable, ArrayAccess, JsonSerializable, String
     /**
      * Dynamically set attributes on the object.
      */
-    public function __set(string $key, mixed $value): void
+    public function __set(string $key, #[SensitiveParameter] mixed $value): void
     {
         $this->setAttribute($key, $value);
     }
@@ -472,7 +474,7 @@ abstract class Model implements Arrayable, ArrayAccess, JsonSerializable, String
      * Set the value at the given offset.
      */
     #[\ReturnTypeWillChange]
-    public function offsetSet(mixed $offset, mixed $value): void
+    public function offsetSet(mixed $offset, #[SensitiveParameter] mixed $value): void
     {
         $this->setAttribute($offset, $value);
     }
@@ -562,7 +564,7 @@ abstract class Model implements Arrayable, ArrayAccess, JsonSerializable, String
             return false;
         }
 
-        return $this->newQueryWithoutScopes()->find($this->dn);
+        return $this->newQueryWithoutScopes()->find($this->dn) ?? false;
     }
 
     /**
@@ -618,7 +620,7 @@ abstract class Model implements Arrayable, ArrayAccess, JsonSerializable, String
     {
         $model = $this->morphInto($models, $resolver);
 
-        if ($model instanceof $this) {
+        if ($model === $this) {
             throw new RuntimeException(
                 'The model could not be morphed into any of the given models.'
             );
@@ -935,7 +937,7 @@ abstract class Model implements Arrayable, ArrayAccess, JsonSerializable, String
      *
      * @throws LdapRecordException
      */
-    public function saveQuietly(array $attributes = []): void
+    public function saveQuietly(#[SensitiveParameter] array $attributes = []): void
     {
         static::withoutEvents(function () use ($attributes) {
             $this->save($attributes);
@@ -947,7 +949,7 @@ abstract class Model implements Arrayable, ArrayAccess, JsonSerializable, String
      *
      * @throws LdapRecordException
      */
-    public function save(array $attributes = []): void
+    public function save(#[SensitiveParameter] array $attributes = []): void
     {
         $this->fill($attributes);
 
@@ -1036,7 +1038,7 @@ abstract class Model implements Arrayable, ArrayAccess, JsonSerializable, String
      *
      * @throws LdapRecordException
      */
-    public static function create(array $attributes = []): static
+    public static function create(#[SensitiveParameter] array $attributes = []): static
     {
         $instance = new static($attributes);
 
@@ -1057,9 +1059,17 @@ abstract class Model implements Arrayable, ArrayAccess, JsonSerializable, String
 
         $this->dispatch(['saving', 'updating']);
 
+        $attribute = $this->normalizeAttributeKey($attribute);
+
         $this->newQuery()->add($this->dn, [$attribute => (array) $value]);
 
         $this->addAttributeValue($attribute, $value);
+
+        // The value now exists in the directory, so we must also add it to the
+        // original values. Otherwise, it would be sent again on next save.
+        $this->original[$attribute] = array_unique(
+            array_merge($this->original[$attribute] ?? [], (array) $value)
+        );
 
         $this->dispatch(['updated', 'saved']);
     }
@@ -1070,7 +1080,7 @@ abstract class Model implements Arrayable, ArrayAccess, JsonSerializable, String
      * @throws ModelDoesNotExistException
      * @throws LdapRecordException
      */
-    public function update(array $attributes = []): void
+    public function update(#[SensitiveParameter] array $attributes = []): void
     {
         $this->assertExists();
 
@@ -1089,9 +1099,18 @@ abstract class Model implements Arrayable, ArrayAccess, JsonSerializable, String
 
         $this->dispatch(['saving', 'updating']);
 
-        $this->newQuery()->replace($this->dn, [$attribute => (array) $value]);
+        $attribute = $this->normalizeAttributeKey($attribute);
+        $value = (array) $value;
 
-        $this->addAttributeValue($attribute, $value);
+        $this->newQuery()->replace($this->dn, [$attribute => $value]);
+
+        if ($value) {
+            $this->setRawAttribute($attribute, $value);
+
+            $this->original[$attribute] = $value;
+        } else {
+            unset($this->attributes[$attribute], $this->original[$attribute]);
+        }
 
         $this->dispatch(['updated', 'saved']);
     }
@@ -1212,7 +1231,7 @@ abstract class Model implements Arrayable, ArrayAccess, JsonSerializable, String
             // attribute was completely deleted from the model.
             // We will pull the attribute out and continue on.
             if (empty($value)) {
-                unset($this->attributes[$attribute]);
+                unset($this->attributes[$attribute], $this->original[$attribute]);
             }
             // Otherwise, only specific attribute values have been
             // removed. We will determine which ones have been
@@ -1222,11 +1241,15 @@ abstract class Model implements Arrayable, ArrayAccess, JsonSerializable, String
                     array_diff($this->attributes[$attribute], (array) $value)
                 );
             }
+
+            if (! empty($value) && Arr::exists($this->original, $attribute)) {
+                $this->original[$attribute] = array_values(
+                    array_diff($this->original[$attribute], (array) $value)
+                );
+            }
         }
 
         $this->dispatch(['updated', 'saved']);
-
-        $this->syncOriginal();
     }
 
     /**
@@ -1237,9 +1260,9 @@ abstract class Model implements Arrayable, ArrayAccess, JsonSerializable, String
         $delete = [];
 
         foreach (Arr::wrap($attributes) as $key => $value) {
-            is_int($key)
-                ? $delete[$value] = []
-                : $delete[$key] = Arr::wrap($value);
+            $attribute = $this->normalizeAttributeKey(is_int($key) ? $value : $key);
+
+            $delete[$attribute] = is_int($key) ? [] : Arr::wrap($value);
         }
 
         return $delete;
@@ -1316,7 +1339,7 @@ abstract class Model implements Arrayable, ArrayAccess, JsonSerializable, String
 
         $this->attributes[$modelNameAttribute]
             = $this->original[$modelNameAttribute]
-            = [reset($map[$modelNameAttribute])];
+            = [EscapedValue::unescape(reset($map[$modelNameAttribute]))];
 
         $this->dispatch('renamed');
 

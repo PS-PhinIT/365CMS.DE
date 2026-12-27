@@ -4,6 +4,22 @@ Alle nennenswerten Änderungen an 365CMS stehen in dieser Datei, die neueste Ver
 
 Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzugefügt, Geändert, Veraltet, Entfernt, Behoben und Sicherheit, soweit es dort etwas zu melden gibt. Die Versionsnummern orientieren sich an Semantic Versioning (Major.Minor.Patch), das Datum steht im Format JJJJ-MM-TT. Die Vorversionen 0.5 bis 0.9 stehen in einem gemeinsamen Abschnitt. Die Reihen 1.0 bis 3.5 sind je Minor-Version zusammengefasst, weil dort oft Dutzende bis mehrere hundert Patch-Versionen in kurzer Zeit erschienen. Ab 4.0 steht jede Version einzeln.
 
+## [4.3.4] - 2026-12-27
+
+Aktualisierung der mitgelieferten Bibliotheken unter `CMS/assets/` und `CMS/vendor/`.
+
+### Geändert
+- PHP-Bibliotheken: `symfony/mailer`, `mime`, `serializer`, `property-info`, `property-access`, `string`, `translation`, `yaml` 8.2.2; `symfony/type-info`, `uid`, `event-dispatcher` 8.2.1; `symfony/clock` 8.2.0; `symfony/contracts` 3.8.1; `symfony/polyfill-mbstring` und `polyfill-intl-grapheme` 1.44.1; `symfony/ai-platform` 0.15.0; `nesbot/carbon` 3.17.0; `league/commonmark` 2.11.5 mit `nette/utils` 4.1.7; `masterminds/html5` 2.13.0 (Dompdf); `directorytree/ldaprecord` 4.1.4; `firebase/php-jwt` 7.3.1; `melbahja/seo` 3.1.0; `poliander/cron` 3.4.0; `teamtnt/tntsearch` 5.4.0; `ezyang/htmlpurifier` 4.19.1; `egulias/email-validator` 4.0.5; `doctrine/deprecations` 1.2.0; `oskarstark/enum-helper` 1.9.0; `phpdocumentor/reflection-common` 2.2.1; `phpstan/phpdoc-parser` 2.6.1. Lokale Anpassungen bleiben erhalten.
+- JavaScript/CSS: Tabler 1.8.6, Tabler Icons 3.62.0 (Schrift jetzt in Teildateien je Kategorie), DOMPurify 3.5.2, Editor.js `header` 2.8.9, `paragraph` 2.11.10, `table` 2.4.6.
+- Community: `ContentRenderer::VERSION` 2 wegen des neuen CommonMark-Bündels.
+- Bibliotheksdokumentation und Drittanbieter-Hinweise auf die neuen Stände gebracht.
+
+### Sicherheit
+- `symfony/mime`, `mailer` und `serializer`: unter anderem SMTP-Kommando-Einschleusung über nackte Zeilenumbrüche (CVE-2026-149610), Versand an eine andere Domain (CVE-2026-149607) und mehrere Dienstblockaden.
+- `league/commonmark`: Dienstblockaden durch präpariertes Markdown (u. a. CVE-2026-149507, CVE-2026-147646).
+- `masterminds/html5`: Attribute mit Seitenvorschub-Zeichen konnten beim Parsen gefährlich werden; quadratische Laufzeit.
+- `nesbot/carbon`: quadratische Laufzeit beim Parsen langer Datums- und Dauerangaben.
+
 ## [4.3.3] - 2026-12-27
 
 ### Hinzugefügt

@@ -2,7 +2,7 @@ Lizenzen der in commonmark.php enthaltenen Pakete
 =================================================
 
 ------------------------------------------------------------------------
-league/commonmark 2.10.7 (8eb53e906fd60c67038d22f1f1cab420ed58b8be)
+league/commonmark 2.11.5 (e2a3df68b1ab87afda1929016432f63f9c429809)
 ------------------------------------------------------------------------
 
 BSD 3-Clause License
@@ -157,7 +157,7 @@ you URLs with full text:
 - [GPL version 3](http://www.gnu.org/licenses/gpl-3.0.html)
 
 ------------------------------------------------------------------------
-nette/utils 4.1.6 (6bf24518accf32cf845bca305e0b92078700fd01)
+nette/utils 4.1.7 (08d394957db169a7295fcd455f63af200721610d)
 ------------------------------------------------------------------------
 
 Licenses

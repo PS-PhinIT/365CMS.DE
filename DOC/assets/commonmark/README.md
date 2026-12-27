@@ -1,5 +1,5 @@
 # CommonMark-Bündel (`CMS/assets/commonmark/`)
-> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Status:** Aktuell
+> **Stand:** 2026-12-27 | **Version:** 4.3.4 | **Status:** Aktuell
 
 Markdown-Renderer der Community (`CMS\Services\Community\Support\ContentRenderer`, PR #2b). Entscheidung A1 des Auftraggebers vom
 2026-11-19: league/commonmark mit seinen Abhängigkeiten als **eine gescopte Bündeldatei** statt als Ordnerkopie (2 statt 250 bis 385
@@ -9,11 +9,11 @@ Paketeinträge; keine Kollision mit Kopien derselben Bibliotheken in Plugins).
 
 | Paket | Version | dist-Referenz (`.github/deps/composer.lock`) | Lizenz |
 |---|---|---|---|
-| `league/commonmark` | 2.10.7 | `8eb53e906fd60c67038d22f1f1cab420ed58b8be` | BSD-3-Clause |
+| `league/commonmark` | 2.11.5 | `e2a3df68b1ab87afda1929016432f63f9c429809` | BSD-3-Clause |
 | `league/config` | 1.2.0 | `754b3604fb2984c71f4af4a9cbe7b57f346ec1f3` | BSD-3-Clause |
 | `dflydev/dot-access-data` | 3.0.3 | `a23a2bf4f31d3518f3ecb38660c95715dfead60f` | MIT |
 | `nette/schema` | 1.4.0 | `af9fa8a86bfca9b02b10346220db26e62ef942ec` | BSD-3-Clause (gewählt aus BSD-3-Clause, GPL-2.0-only, GPL-3.0-only) |
-| `nette/utils` | 4.1.6 | `6bf24518accf32cf845bca305e0b92078700fd01` | BSD-3-Clause (gewählt aus BSD-3-Clause, GPL-2.0-only, GPL-3.0-only) |
+| `nette/utils` | 4.1.7 | `08d394957db169a7295fcd455f63af200721610d` | BSD-3-Clause (gewählt aus BSD-3-Clause, GPL-2.0-only, GPL-3.0-only) |
 
 Nicht im Bündel: `psr/event-dispatcher` (liegt unter `CMS/assets/psr/EventDispatcher/`), `symfony/deprecation-contracts`
 (in `symfony/contracts` unter `CMS/assets/symfony-contracts/`), `symfony/polyfill-php80` (in `.github/deps/composer.json` per `replace`
@@ -21,15 +21,15 @@ ausgeblendet; PHP ≥ 8.4).
 
 | Datei | Bytes | SHA-256 (über LF-normalisierte Bytes) |
 |---|---|---|
-| `commonmark.php` | 421526 | `b2006b157eba4a7e56fdccab4d94c2af17cb1e48f93c674d04198bd55b3a88b2` |
-| `LICENSE` | 10849 | `16f9259747ad17a5970745cc98a42df5a4d1e395540f1bfe33ae3686147e4995` |
+| `commonmark.php` | 447672 | `e0b138aa042a2bb7ec80d80df095fc252c3c50c01372ad92fb0e6f7bc31efe52` |
+| `LICENSE` | 10849 | `6c1e3473e38089ddb40a5387965d832033e48121feef5653979a9468702a6919` |
 
 - **Präfix:** alle Namensräume liegen unter `CMS\Vendor\` (z. B. `CMS\Vendor\League\CommonMark\MarkdownConverter`); Importe und voll
   qualifizierte Namen sind umgeschrieben. Ohne Präfix führt jede fremde Kopie von nette/utils im Prozess zum Fatal Error
   („Cannot declare trait Nette\StaticClass“, gemessen im Entwurf render §9).
 - **Umfang:** transitive Hülle ab den Wurzeln des Build-Skripts (`MarkdownConverter`, `Environment`, die fünf Erweiterungen
   `CommonMarkCoreExtension`, `TableExtension`, `StrikethroughExtension`, `AutolinkExtension`, `TaskListExtension`) und jeder Einfuhr
-  `use CMS\Vendor\…;` in `ContentRenderer.php` (`--roots-from`): **240 von 375 Dateien**, 258 Typen, Kommentare entfernt
+  `use CMS\Vendor\…;` in `ContentRenderer.php` (`--roots-from`): **247 von 378 Dateien**, 265 Typen, Kommentare entfernt
   (gzip etwa 72 KB). Die Lizenztexte stehen vollständig in `LICENSE`, der Kopf des Bündels nennt Pakete, Versionen, dist-Referenzen und Urheber.
 - **Form:** ein `declare(strict_types=1);`, ein Wächter `namespace { if (!\defined('ABSPATH')) { return; } }`, danach je Quelldatei ein
   geklammerter Block `namespace CMS\Vendor\… { … }` in topologischer Reihenfolge (Eltern vor Kindern, stabil nach Pfad).
@@ -40,8 +40,10 @@ ausgeblendet; PHP ≥ 8.4).
 
 ## Bauen und prüfen
 
+Das Build-Skript und die Lockdatei unter `.github/deps/` sind seit dem 27.12.2026 nicht mehr im Repository; vor dem Bauen aus der Historie holen (`git show a48e4ba^:.github/deps/build-commonmark-bundle.php`). Die Lockdatei dort nennt noch die alten Stände und muss vorher mit den Versionen aus der Tabelle oben aktualisiert werden.
+
 1. Leeres Verzeichnis, darin genau die Stände der Lockdatei installieren (git-Quellen genügen):
-   `composer require --no-plugins --no-scripts --prefer-source league/commonmark:2.10.7 league/config:1.2.0 dflydev/dot-access-data:3.0.3 nette/schema:1.4.0 nette/utils:4.1.6`
+   `composer require --no-plugins --no-scripts --prefer-source league/commonmark:2.11.5 league/config:1.2.0 dflydev/dot-access-data:3.0.3 nette/schema:1.4.0 nette/utils:4.1.7`
 2. Aus dem Repository-Wurzelverzeichnis bauen:
    ```
    php .github/deps/build-commonmark-bundle.php --vendor=<verzeichnis>/vendor --lock=.github/deps/composer.lock \

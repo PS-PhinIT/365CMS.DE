@@ -536,7 +536,7 @@ final class VendorRegistry
                         throw new \RuntimeException('CommonMark-Bündel rendert nicht wie erwartet.');
                     }
                 },
-                'notes' => 'Markdown-Renderer der Community (ContentRenderer): league/commonmark 2.10.7 mit league/config 1.2.0, dflydev/dot-access-data 3.0.3, nette/schema 1.4.0 und nette/utils 4.1.6 als eine gescopte Datei (Namensraum CMS\\Vendor\\, PHP ab 8.2). Gebaut aus .github/deps/composer.lock, Prüfsummen in DOC/assets/commonmark/README.md.',
+                'notes' => 'Markdown-Renderer der Community (ContentRenderer): league/commonmark 2.11.5 mit league/config 1.2.0, dflydev/dot-access-data 3.0.3, nette/schema 1.4.0 und nette/utils 4.1.7 als eine gescopte Datei (Namensraum CMS\\Vendor\\, PHP ab 8.2). Gebaut aus .github/deps/composer.lock, Prüfsummen in DOC/assets/commonmark/README.md.',
             ],
             [
                 'package' => 'tntsearch',
@@ -747,7 +747,7 @@ final class VendorRegistry
             [
                 'package' => 'tabler-icons',
                 'label' => 'Tabler Icons',
-                'paths' => [$file('tabler-icons', 'tabler-icons.min.css'), $file('tabler-icons', 'fonts', 'tabler-icons.woff2')],
+                'paths' => [$file('tabler-icons', 'tabler-icons.min.css'), $file('tabler-icons', 'fonts', 'tabler-icons.core.woff2')],
                 'symbol' => $assets . 'tabler-icons' . DIRECTORY_SEPARATOR . 'tabler-icons.min.css',
                 'symbol_type' => 'path',
                 'notes' => 'Lokaler Icon-Webfont für den Admin (woff2/woff/ttf).',

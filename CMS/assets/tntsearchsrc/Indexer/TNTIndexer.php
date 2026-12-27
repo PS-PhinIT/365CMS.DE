@@ -126,7 +126,11 @@ class TNTIndexer
     {
         $this->dbh = $dbh;
         if ($this->dbh->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql') {
-            $this->dbh->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, false);
+            // Pdo\Mysql only exists as of PHP 8.4; the PDO constant is deprecated as of 8.5
+            $bufferedQuery = PHP_VERSION_ID >= 80400
+                ? \Pdo\Mysql::ATTR_USE_BUFFERED_QUERY
+                : PDO::MYSQL_ATTR_USE_BUFFERED_QUERY;
+            $this->dbh->setAttribute($bufferedQuery, false);
         }
     }
 
@@ -150,12 +154,12 @@ class TNTIndexer
         $this->engine->insert($document);
     }
 
-    public function update(int $id, array $document)
+    public function update($id, array $document)
     {
         $this->engine->update($id, $document);
     }
 
-    public function delete(int $documentId)
+    public function delete($documentId)
     {
         $this->engine->delete($documentId);
     }
@@ -170,7 +174,7 @@ class TNTIndexer
         $this->engine->decodeHTMLEntities = $value;
     }
 
-    public function saveToIndex(Collection $stems, int $docId)
+    public function saveToIndex(Collection $stems, $docId)
     {
         $this->engine->saveToIndex($stems, $docId);
     }
@@ -185,12 +189,12 @@ class TNTIndexer
         return $this->engine->saveWordlist($stems);
     }
 
-    public function saveDoclist(array $terms, int $docId)
+    public function saveDoclist(array $terms, $docId)
     {
         $this->engine->saveDoclist($terms, $docId);
     }
 
-    public function saveHitList(array $stems, int $docId, array $termsList)
+    public function saveHitList(array $stems, $docId, array $termsList)
     {
         $this->engine->saveHitList($stems, $docId, $termsList);
     }

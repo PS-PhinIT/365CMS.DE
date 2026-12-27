@@ -11,6 +11,7 @@ use LdapRecord\Events\DispatcherInterface;
 use LdapRecord\Query\Builder;
 use LdapRecord\Query\Cache;
 use Psr\SimpleCache\CacheInterface;
+use SensitiveParameter;
 
 class Connection
 {
@@ -60,11 +61,6 @@ class Connection
      * The authentication guard resolver.
      */
     protected Closure $authGuardResolver;
-
-    /**
-     * Whether the connection is retrying the initial connection attempt.
-     */
-    protected bool $retryingInitialConnection = false;
 
     /**
      * Constructor.
@@ -208,7 +204,7 @@ class Connection
      * @throws Auth\BindException
      * @throws LdapRecordException
      */
-    public function connect(?string $username = null, ?string $password = null): void
+    public function connect(?string $username = null, #[SensitiveParameter] ?string $password = null): void
     {
         $attempt = function () use ($username, $password) {
             $this->dispatch(new Events\Connecting($this));
@@ -218,16 +214,16 @@ class Connection
                 : $this->auth()->bind($username, $password);
 
             $this->dispatch(new Events\Connected($this));
-
-            $this->retryingInitialConnection = false;
         };
 
         try {
             $this->runOperationCallback($attempt);
         } catch (LdapRecordException $e) {
-            $this->retryingInitialConnection = true;
+            $this->retryOnNextHost($e, function () use ($attempt) {
+                $this->reinitialize();
 
-            $this->retryOnNextHost($e, $attempt);
+                $attempt();
+            });
         }
     }
 
@@ -294,21 +290,22 @@ class Connection
      */
     public function run(Closure $operation): mixed
     {
-        try {
-            // Before running the operation, we will check if the current
-            // connection is bound and connect if necessary. Otherwise,
-            // some LDAP operations will not be executed properly.
-            if (! $this->isConnected()) {
-                $this->connect();
-            }
+        if (! $this->isConnected()) {
+            $this->connect();
+        }
 
+        try {
             return $this->runOperationCallback($operation);
         } catch (LdapRecordException $e) {
             if ($exception = $this->getExceptionForCauseOfFailure($e)) {
                 throw $exception;
             }
 
-            return $this->tryAgainIfCausedByLostConnection($e, $operation);
+            return $this->tryAgainIfCausedByLostConnection($e, function () use ($operation) {
+                $this->reconnect();
+
+                return $this->runOperationCallback($operation);
+            });
         }
     }
 
@@ -324,6 +321,23 @@ class Connection
         } finally {
             $connection->disconnect();
         }
+    }
+
+    /**
+     * Change a user's password using the RFC 3062 Password Modify extended operation.
+     *
+     * Bind as the user on an isolated connection so their permissions and
+     * password policies apply without changing the primary connection.
+     *
+     * @throws LdapRecordException
+     */
+    public function changePassword(string $dn, #[SensitiveParameter] string $oldPassword, #[SensitiveParameter] string $newPassword): bool|string
+    {
+        return $this->isolate(function (Connection $connection) use ($dn, $oldPassword, $newPassword) {
+            $connection->connect($dn, $oldPassword);
+
+            return $connection->getLdapConnection()->exopPasswd($dn, $oldPassword, $newPassword);
+        });
     }
 
     /**
@@ -412,10 +426,6 @@ class Connection
     protected function retry(Closure $operation): mixed
     {
         try {
-            $this->retryingInitialConnection
-                ? $this->reinitialize()
-                : $this->reconnect();
-
             return $this->runOperationCallback($operation);
         } catch (LdapRecordException $e) {
             return $this->retryOnNextHost($e, $operation);

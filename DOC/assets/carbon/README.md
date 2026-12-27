@@ -2,7 +2,7 @@
 
 > **English summary:** Carbon is the central date and time library of 365CMS. Details in German below.
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Carbon:** 3.15.2 | **Status:** Aktiv
+> **Stand:** 2026-12-27 | **Version:** 4.3.4 | **Carbon:** 3.17.0 | **Status:** Aktiv
 
 ## Kurzbeschreibung
 
@@ -34,4 +34,5 @@
 
 ## Sicherheitsstand
 
+- 27.12.2026 (4.3.4): von 3.15.2 auf 3.17.0 angehoben; behebt quadratische Laufzeit in `Carbon::translateTimeString()` und `CarbonInterval::createFromFormat()`.
 - 10.12.2026 (4.2.16): von 3.14.2 auf 3.15.2 angehoben. 3.15.1 und älter brauchen quadratische Rechenzeit für lange Formatzeichenketten in `isoFormat()`/`translatedFormat()` (CVE-2026-141398, GHSA-2v85-79j8-g549) und für lange Dauerangaben in `CarbonInterval::fromString()` (CVE-2026-140253, GHSA-5m4p-gmwq-gpww). 365CMS übergibt Carbon keine Formatzeichenketten oder Dauerangaben aus Benutzereingaben; das Update schließt die Meldung trotzdem.

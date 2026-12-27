@@ -294,7 +294,7 @@ class MetaTags implements SeoInterface
 	 */
 	public function twitter(string $name, string $value): self
 	{
-		$this->tags[] = ['meta', ['property' => "twitter:{$name}", 'content' => $value]];
+		$this->tags[] = ['meta', ['name' => "twitter:{$name}", 'content' => $value]];
 		return $this;
 	}
 
@@ -399,15 +399,12 @@ class MetaTags implements SeoInterface
 		{
 			$getType = function($tag)
 			{
-				if (isset($tag[1]['property'])) {
+				if (isset($tag[1]['property']) && str_starts_with($tag[1]['property'], 'og:')) {
+					return 2;
+				}
 
-					if (str_starts_with($tag[1]['property'], 'og:')) {
-						return 3;
-					}
-
-					if (str_starts_with($tag[1]['property'], 'twitter:')) {
-						return 4;
-					}
+				if (isset($tag[1]['name']) && str_starts_with($tag[1]['name'], 'twitter:')) {
+					return 3;
 				}
 
 				if ($tag[0] === 'meta') {
@@ -415,10 +412,10 @@ class MetaTags implements SeoInterface
 				}
 
 				if ($tag[0] === 'link') {
-					return 2;
+					return 5;
 				}
 
-				return 5;
+				return 4;
 			};
 
 			return $getType($a) <=> $getType($b);
@@ -427,25 +424,25 @@ class MetaTags implements SeoInterface
 		$out = '';
 		foreach ($tags as $tag)
 		{
-			$out .= PHP_EOL . "<{$tag[0]} ";
+			$out .= PHP_EOL . "<{$tag[0]}";
 
 			foreach ($tag[1] as $a => $v)
 			{
 				// empty values will be skipped.
-				if (!$v) {
+				if ($v === '' || $v === null) {
 					continue;
 				}
 
 				// attrs values are escaped to avoid XSS attacks, but attrs names MUST be trusted!
 				// if you trust your users to set arbitary meta attr names that a STUPID idea, but
 				// anyway I did a small replace to avid common XSS chars that may hack you!
-				$a = str_replace(['"', "'", '<', '>', ' ', "\t", "\n", "\r"], '', $a);
+				$a = str_replace(['"', "'", '<', '>', ' ', "\t", "\n", "\r"], '', strip_tags($a));
 
 				// Set attr=value
-				$out .= $a .'="'. Utils::escape($v) .'" ';
+				$out .= " {$a}" . '="'. Utils::escape($v) .'"';
 			}
 
-			$out .= "/>";
+			$out .= ">";
 		}
 
 		if ($this->schema !== null) {

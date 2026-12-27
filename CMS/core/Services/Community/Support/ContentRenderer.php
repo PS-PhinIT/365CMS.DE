@@ -71,7 +71,7 @@ if (!defined('ABSPATH')) {
 final class ContentRenderer
 {
     /** Stand der Darstellung; Wert für `rendered_version`. */
-    public const VERSION = 1;
+    public const VERSION = 2;
     /** Älteste Version, deren gespeichertes HTML noch ausgeliefert wird (bei Sicherheitskorrekturen mit VERSION anheben). */
     public const MIN_SERVE_VERSION = 1;
     /** Purifier-Profil. */

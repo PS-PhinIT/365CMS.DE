@@ -60,9 +60,18 @@ class MySqlConnector extends Connector implements ConnectorInterface
 
     public function getOptions(array $config)
     {
-        return array_merge(parent::getOptions($config), [
-            PDO::MYSQL_ATTR_USE_BUFFERED_QUERY => false,
-        ]);
+        // Use the union operator, not array_merge(): PDO option keys are
+        // integers and array_merge() would renumber them, discarding the
+        // attributes. Options from $config (via the parent) take precedence.
+        // PDO::MYSQL_ATTR_USE_BUFFERED_QUERY is deprecated as of PHP 8.5 and
+        // its replacement, Pdo\Mysql, only exists as of PHP 8.4.
+        $bufferedQuery = PHP_VERSION_ID >= 80400
+            ? \Pdo\Mysql::ATTR_USE_BUFFERED_QUERY
+            : PDO::MYSQL_ATTR_USE_BUFFERED_QUERY;
+
+        return parent::getOptions($config) + [
+            $bufferedQuery => false,
+        ];
     }
 
     /**

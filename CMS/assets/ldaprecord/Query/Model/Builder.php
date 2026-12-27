@@ -3,7 +3,7 @@
 namespace LdapRecord\Query\Model;
 
 use Closure;
-use DateTime;
+use DateTimeInterface;
 use Exception;
 use LdapRecord\Models\Attributes\Guid;
 use LdapRecord\Models\Collection;
@@ -384,24 +384,26 @@ class Builder
         $this->select($selects);
 
         if (! $this->modelIsCompatibleWithAnr()) {
-            foreach ($values as $value) {
-                $this->prepareAnrEquivalentQuery($value);
+            if (empty($values)) {
+                return $this->model->newCollection();
             }
 
-            return $this->get($selects);
+            return $this->prepareAnrEquivalentQuery($values)->get($selects);
         }
 
-        return $this->findManyBy('anr', $values);
+        return $this->findManyBy('anr', $values, $selects);
     }
 
     /**
      * Creates an ANR equivalent query for LDAP distributions that do not support ANR.
      */
-    protected function prepareAnrEquivalentQuery(string $value): static
+    protected function prepareAnrEquivalentQuery(array|string $values): static
     {
-        return $this->orFilter(function (self $query) use ($value) {
-            foreach ($this->model->getAnrAttributes() as $attribute) {
-                $query->whereEquals($attribute, $value);
+        return $this->orFilter(function (self $query) use ($values) {
+            foreach ((array) $values as $value) {
+                foreach ($this->model->getAnrAttributes() as $attribute) {
+                    $query->whereEquals($attribute, $value);
+                }
             }
         });
     }
@@ -426,12 +428,12 @@ class Builder
     public function findByGuidOrFail(string $guid, array|string $selects = ['*']): Model
     {
         if ($this->model instanceof ActiveDirectory) {
-            $guid = (new Guid($guid))->getEncodedHex();
+            return $this->whereRaw([
+                $this->model->getGuidKey() => (new Guid($guid))->getEncodedHex(),
+            ])->firstOrFail($selects);
         }
 
-        return $this->whereRaw([
-            $this->model->getGuidKey() => $guid,
-        ])->firstOrFail($selects);
+        return $this->findByOrFail($this->model->getGuidKey(), $guid, $selects);
     }
 
     /**
@@ -698,7 +700,7 @@ class Builder
         }
 
         [$value, $operator] = $this->query->prepareValueAndOperator(
-            $value, $operator, func_num_args() === 2
+            $value, $operator, func_num_args() === 2 && ! $this->operatorRequiresValue($operator)
         );
 
         return $this->where($attribute, $operator, $value, 'or');
@@ -827,7 +829,7 @@ class Builder
      */
     protected function prepareWhereValue(string $attribute, mixed $value = null): mixed
     {
-        if (! $value instanceof DateTime) {
+        if (! $value instanceof DateTimeInterface) {
             return $value;
         }
 
