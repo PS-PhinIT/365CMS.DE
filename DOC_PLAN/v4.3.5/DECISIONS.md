@@ -32,6 +32,7 @@ in [SOURCES.md](SOURCES.md).
 | D435-20 | `rel` für Block-URLs | `button` und `linkTool` mit `data.rel` (COULD); Rest über Beitragsregel | angenommen |
 | D435-21 | Ort der Durchsetzung | nach `content_render` im Router, zusätzlich direkt im Feed | angenommen |
 | D435-22 | Sprache der Panel-Texte | fest deutsch wie die übrige Editor-Oberfläche | angenommen |
+| D435-23 | Import ohne Kennzeichnung | entfernt sie nach der Regel aus D435-14 | entschieden |
 
 ## D435-01 · Speicherort des Beitragsflags
 
@@ -241,3 +242,13 @@ in [SOURCES.md](SOURCES.md).
   Editor-Oberfläche gehört zu „Mehrsprachigkeit (Inhaltsplattform C)“ in 4.4. Adminformular (PHP) und Theme
   nutzen dagegen die Sprachdateien.
 - **Beschluss:** angenommen wie vorgeschlagen (27.12.2026), umgesetzt in 4.3.5.
+
+## D435-23 · Import ohne Kennzeichnung
+
+- **Frage:** Darf ein Import mit „Überschreiben“ die Kennzeichnung „Anzeige“ eines vorhandenen Beitrags entfernen, wenn
+  der Datensatz keine enthält?
+- **Optionen:** (a) nie, Entfernen nur im Editor; (b) nach derselben Regel wie im Editor (D435-14): bei veröffentlichten
+  Beiträgen nur mit Veröffentlichungsrecht des importierenden Kontos.
+- **Beschluss:** (b), Entscheidung des Betreibers (27.12.2026), umgesetzt in 4.3.5. Ungültiges Meta-JSON und Datensätze
+  ohne `post_meta_json` lassen die Kennzeichnung stehen; jede Änderung schreibt `post.sponsored_changed` mit
+  `source` = `import`.

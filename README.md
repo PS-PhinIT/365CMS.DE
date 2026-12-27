@@ -219,7 +219,7 @@ To build your own, start with [THEME-DEVELOPMENT.md](DOC/theme/THEME-DEVELOPMENT
 
 Pull requests are welcome. Keep them focused, describe changed behaviour in `DOC/` and in [Changelog.md](Changelog.md), and follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-Before you open a pull request, run `php -l` on changed files and the test runner `run-all.php` (69 suites, most of them without a database).
+Before you open a pull request, run `php -l` on changed files and the test runner `run-all.php` (84 suites, most of them without a database).
 
 ## Reporting security issues
 

@@ -162,7 +162,7 @@ final class ContentRowExchangeProvider implements ExchangeProvider
         if (!empty($values['slug_en']) && $this->slugEnTaken((string) $values['slug_en'], $targetId)) {
             $values['slug_en'] = null;
         }
-        $sponsorship = $this->reconcileSponsorship($values, $targetId);
+        $sponsorship = $this->reconcileSponsorship($values, $targetId, $context);
 
         try {
             if ($targetId > 0) {
@@ -319,15 +319,15 @@ final class ContentRowExchangeProvider implements ExchangeProvider
 
     /**
      * Kennzeichnung „Anzeige“ des Ziels mit dem Import abgleichen (nur Beiträge, nur wenn der Datensatz `post_meta_json`
-     * mitbringt; sonst bleibt die Spalte beim Überschreiben ohnehin unberührt). Eine gespeicherte Kennzeichnung bleibt,
-     * wenn der Import keine enthält: Ein Export kennt kein „nicht gekennzeichnet“, und Entfernen ist bei
-     * veröffentlichten Beiträgen dem Veröffentlichungsrecht im Editor vorbehalten (D435-14). Bei gleichen sichtbaren
-     * Angaben bleiben `set_by`/`set_at` des Bestands.
+     * mitbringt; sonst bleibt die Spalte beim Überschreiben ohnehin unberührt). Bringt der Import gültiges Meta-JSON ohne
+     * Kennzeichnung, entfernt er eine gespeicherte nach derselben Regel wie der Editor (D435-14): bei veröffentlichten
+     * Beiträgen nur mit Veröffentlichungsrecht des importierenden Kontos, sonst bleibt sie. Ungültiges Meta-JSON lässt
+     * sie stehen. Bei gleichen sichtbaren Angaben bleiben `set_by`/`set_at` des Bestands.
      *
      * @param array<string, mixed> $values Spaltenwerte, `post_meta_json` wird ggf. angepasst
      * @return array{old:?array,new:?array}|null alter und neuer Zustand für den Audit-Eintrag; `null` = nichts zu prüfen
      */
-    private function reconcileSponsorship(array &$values, int $targetId): ?array
+    private function reconcileSponsorship(array &$values, int $targetId, ImportContext $context): ?array
     {
         if ($this->type !== 'post' || !array_key_exists('post_meta_json', $values)) {
             return null;
@@ -336,13 +336,21 @@ final class ContentRowExchangeProvider implements ExchangeProvider
         $service = SponsoredContentService::getInstance();
         $importedJson = is_string($values['post_meta_json']) ? $values['post_meta_json'] : null;
         $old = null;
+        $storedRow = null;
         if ($targetId > 0) {
-            $stored = $this->db->get_var("SELECT post_meta_json FROM {$this->table()} WHERE id = ? LIMIT 1", [$targetId]);
-            $old = $service->fromMetaJson(is_string($stored) ? $stored : null);
+            $row = $this->db->get_row("SELECT post_meta_json, status, author_id FROM {$this->table()} WHERE id = ? LIMIT 1", [$targetId]);
+            $storedRow = $row !== null ? (array) $row : null;
+            $old = $service->fromMetaJson(is_string($storedRow['post_meta_json'] ?? null) ? $storedRow['post_meta_json'] : null);
         }
         $new = $service->fromMetaJson($importedJson);
 
-        if ($old !== null && $new === null) {
+        // Ein Datensatz mit gültigem Meta-JSON ohne Kennzeichnung entfernt sie, wenn das importierende Konto das dürfte wie im
+        // Editor (D435-14: bei veröffentlichten Beiträgen nur mit Veröffentlichungsrecht). Ungültiges JSON sagt nichts aus.
+        $removable = $old !== null && $new === null && $importedJson !== null && is_array(json_decode($importedJson, true))
+            && (($storedRow['status'] ?? '') !== 'published'
+                || SponsoredContentHooks::mayRemove(max(0, $context->userId), (int) ($storedRow['author_id'] ?? 0)));
+
+        if ($old !== null && $new === null && !$removable) {
             $new = $old;
             $values['post_meta_json'] = $service->mergeIntoMetaJson($importedJson, $old);
         } elseif ($old !== null && $new !== null && $service->sameDisclosure($old, $new)) {
