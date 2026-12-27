@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | INDEX
-> **Stand:** 2026-12-22 | **Version:** 4.3.2 | **Status:** Stable | **Schema:** v28
+> **Stand:** 2026-12-27 | **Version:** 4.3.2 | **Status:** Stable | **Schema:** v28
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -95,7 +95,7 @@ Die Core-Dokumente beschreiben Bootstrap, Routing, Schema, Services, Hooks, APIs
 | [core/README.md](core/README.md) | Core documentation entry |
 | [core/ARCHITECTURE.md](core/ARCHITECTURE.md) | Bootstrap, routing, services, modules |
 | [core/CORE-CLASSES.md](core/CORE-CLASSES.md) | Central core classes |
-| [core/DATABASE-SCHEMA.md](core/DATABASE-SCHEMA.md) | Base schema and module tables for schema `v27`; the definitions in `SchemaManager.php` are authoritative |
+| [core/DATABASE-SCHEMA.md](core/DATABASE-SCHEMA.md) | Base schema and module tables for schema `v28`; the definitions in `SchemaManager.php` are authoritative |
 | [core/HOOKS-REFERENCE.md](core/HOOKS-REFERENCE.md) | Actions, filters, integration points |
 | [core/API-REFERENCE.md](core/API-REFERENCE.md) | Technical interfaces |
 | [core/SERVICES.md](core/SERVICES.md) | Service layer |

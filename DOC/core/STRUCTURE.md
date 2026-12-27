@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Verzeichnisstruktur
 
-> **Stand:** 2026-12-14 | **Version:** 4.2.24 | **Status:** Stable
+> **Stand:** 2026-12-27 | **Version:** 4.3.2 | **Status:** Stable
 
 ## English (summary)
 
@@ -31,20 +31,21 @@ CMS/core/
 ├── Member/                    # PluginDashboardRegistry, MemberI18n, MemberSanitizer
 ├── Ops/                       # JobLock, Preflight, RunResult, Redactor, OpsContext (Betrieb, seit 4.3.0)
 ├── Routing/                   # ApiRouter, AdminRouter, MemberRouter, PublicRouter, SsoRouter, PaymentRouter, ThemeRouter, ThemeArchiveRepository
-└── Services/                  # 93 Fachservices im Wurzelordner, dazu Unterordner (Auswahl):
+└── Services/                  # 92 Fachservices im Wurzelordner, dazu Unterordner (Auswahl):
     ├── AI/ (+ Providers/)      # KI-Dienste
+    ├── Alerts/                # Alarmdienst (AlertService, Channels/, Sources/), seit 4.3.0
     ├── Backup/                # Offsite-Backups S3: OffsiteBackupService, S3Client, S3Config, SigV4Signer
     ├── Community/             # Kernmodul Community (Forum), seit 4.2.0
     ├── Content/               # ContentStatus, ContentWorkflow (Vier-Augen-Prinzip), ContentExpiryService
     ├── EditorJs/              # Editor.js-Hilfsklassen
-    ├── FeatureHooks/          # Registry + je Funktion eine Hooks-Klasse (u. a. BackupOffsite, Community, ContentExpiry, ContentWorkflow, Incident, ReusableBlock, Timeline, Webhook)
+    ├── FeatureHooks/          # Registry + je Funktion eine Hooks-Klasse (u. a. Alert, BackupOffsite, Community, ContentExpiry, ContentWorkflow, Incident, ReusableBlock, Timeline, Webhook)
     ├── Incident/              # Editor.js-Block „Vorfallsanzeige“ (IncidentBlock), seit 4.2.23
     ├── Landing/               # Landingpage
     ├── Media/                 # Medienbibliothek, AVIF, Verwendungsindex (+ Usage/)
-    ├── Payments/              # Stripe, Mollie, PaymentService
+    ├── Payments/              # Stripe, Mollie, PaymentService, InvoiceService, BillingCycle
     ├── ReusableBlocks/        # EditorJS Block Vorlagen
     ├── SEO/                   # SEO-Ausgabe, Sitemaps, Analytics
-    ├── Security/              # PasswordPolicyService, MfaEnforcementService, CaptchaService (+ Captcha/), UpdateSignatureVerifier, UpdateTrustAnchors
+    ├── Security/              # PasswordPolicyService, MfaEnforcementService, CaptchaService (+ Captcha/), LoginLockoutService, UpdateSignatureVerifier, UpdateTrustAnchors
     ├── SiteTable/             # Tabellen & Hub-Sites
     ├── Timeline/              # Editor.js-Block „Zeitleiste“ (TimelineBlock), seit 4.2.21
     ├── Webhooks/              # WebhookService
@@ -68,7 +69,7 @@ CMS/core/
 | `marketplace/` | Beispiel-/Spiegel-Manifeste: `core/365cms/update.json`, `plugins/index.json`, `themes/index.json` | nein |
 | `views/auth/` | Templates der CMS-eigenen Auth-Seiten (`CmsAuthPageService`) | nein |
 | `config/` | `app.php`, `media-settings.json`, `media-meta.json` | **ja** |
-| `cache/` | Dateicache, Schema-Flag | **ja** |
+| `cache/` | Dateicache, Schema-Flag, Sperrdateien unter `locks/` (seit 4.3.0, verlegbar mit `CMS_LOCK_PATH`) | **ja** |
 | `logs/` | Kanal-Logs, `error.log` | **ja** |
 | `uploads/` | Medien, Mitglieder-Uploads, Schriften | **ja** |
 | `private/` | privater Dateispeicher (`PrivateStorageService`), wenn `CMS_PRIVATE_PATH` nicht gesetzt ist: geschützte Downloads, Formular-Uploads, Community-Anhänge, Import/Export | **ja** |

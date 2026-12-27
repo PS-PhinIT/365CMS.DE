@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Theme: Design-System
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Referenz-Theme:** `cms-default` 1.1.1 („Meridian“)
+> **Stand:** 2026-12-27 | **Version:** 4.3.2 | **Referenz-Theme:** `cms-default` 1.1.1 („Meridian“)
 
 ## English (summary)
 

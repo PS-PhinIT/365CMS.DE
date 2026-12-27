@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: System & Dokumentation
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
+> **Stand:** 2026-12-27 | **Version:** 4.3.2 | **Status:** Stable
 
 ## English (summary)
 
@@ -46,7 +46,7 @@ Kursiv gesetzt ist die Kategorie auf der Kachelseite. Das Admin-Menü selbst (`/
 - Antwortzeit und Speichernutzung,
 - Cron-Status und geplante Aufgaben,
 - Systemprüfung,
-- E-Mail-Alarme,
+- Alarme (Admin-Hinweis, E-Mail, Webhook),
 - die Warnzentrale.
 
 Datenbank- und Asset-Diagnose sowie die Protokolle stehen in [../diagnose/DIAGNOSE.md](../diagnose/DIAGNOSE.md).

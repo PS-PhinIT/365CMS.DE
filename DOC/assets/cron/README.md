@@ -1,6 +1,6 @@
 # Cron Library (poliander/cron 3.3.1)
 
-> **Stand:** 2026-12-13 | **Version:** 4.2.24 | **Status:** Stable
+> **Stand:** 2026-12-27 | **Version:** 4.3.2 | **Status:** Stable
 > **English summary:** poliander/cron parses and evaluates cron expressions for the scheduler (`cron.php`, `CronExpressionAdapter`). Details in German below.
 
 Diese Runtime-Library wird in `CMS/assets/cron/` gebuendelt und ueber `CMS/assets/autoload.php` per PSR-4 (`Poliander\Cron\`) geladen.
@@ -23,6 +23,7 @@ Diese Runtime-Library wird in `CMS/assets/cron/` gebuendelt und ueber `CMS/asset
 - `mail-queue` / `cms_cron_mail_queue`: verarbeitet die zentrale Mail-Queue und feuert den Hook `cms_cron_mail_queue`, damit Plugins wie `cms-feed` kleine Worker-Batches andocken können.
 - `hourly` / `cms_cron_hourly`: prüft die konfigurierte Cron-Expression und feuert bei Fälligkeit `cms_cron_hourly` für Feed-Digests, Monitoring, SEO und Security-Snapshots.
 - `all`: kombiniert Mail-Queue und stündlichen Scheduler; nach einem ausgeführten Hourly-Lauf wird die Mail-Queue erneut geleert, damit frisch erzeugte Benachrichtigungen direkt rausgehen.
+- Seit 4.3.0 startet auch die Konsole den Scheduler (`php CMS/cli.php cron:run`, [CLI.md](../../core/CLI.md)); Cron und Mail-Queue halten dabei die Sperren `cache/locks/cron.lock` und `cache/locks/mail-queue.lock`.
 - Bestehende Web-Crons mit `task=mail-queue` behalten aus Kompatibilitätsgründen die stündliche Bridge bei, sofern `cron.mail_queue_triggers_hourly` nicht explizit deaktiviert wird.
 
 ## Fallback-Verhalten
