@@ -661,6 +661,10 @@ After configuration:
 
 Change the first admin password immediately after install.
 
+Since 4.3.4 step 5 holds the operations lock `schema` (`cache/locks/schema.lock`) from writing `CMS/config/app.php` until the tables and the administrator exist. A request arriving in that window (bot, monitoring) skips table creation and does not create an additional `admin` account. A second installer run at the same time (other tab) stops with "Die Installation läuft bereits". If the lock file cannot be created, the installer continues without the lock as before and writes a warning to the PHP error log.
+
+Without the installer, the first request on an empty database creates the account `admin` with a random password and writes it to `CMS/logs/admin-credentials.txt` (mode 0600 from the start). Since 4.3.4 the file is only written when this account was actually created; if an account named `admin` (or with `ADMIN_EMAIL`) already exists without the role `admin`, the log says "Default admin not created" and no file appears.
+
 **Deutsch**
 
 Nach korrekter Konfiguration:
@@ -673,6 +677,10 @@ Nach korrekter Konfiguration:
 6. Beim Installer wird das erste Admin-Konto im Installer angelegt (Schritt 5 von 6)
 
 Das erste Admin-Passwort nach der Installation sofort ändern.
+
+Seit 4.3.4 hält Schritt 5 die Betriebssperre `schema` (`cache/locks/schema.lock`) vom Schreiben der `CMS/config/app.php` bis Tabellen und Administrator angelegt sind. Ein Request in diesem Zeitfenster (Bot, Monitoring) überspringt die Tabellenanlage und legt kein zusätzliches Konto `admin` an. Ein zweiter gleichzeitiger Installer-Lauf (anderer Tab) bricht mit „Die Installation läuft bereits“ ab. Ist die Sperrdatei nicht anlegbar, installiert der Installer wie bisher ohne Sperre und schreibt eine Warnung ins PHP-Fehlerprotokoll.
+
+Ohne Installer legt der erste Request auf einer leeren Datenbank das Konto `admin` mit Zufallspasswort an und schreibt es nach `CMS/logs/admin-credentials.txt` (von Anfang an Rechte 0600). Seit 4.3.4 entsteht die Datei nur, wenn dieses Konto tatsächlich angelegt wurde; gibt es schon ein Konto `admin` (oder eines mit `ADMIN_EMAIL`) ohne die Rolle `admin`, steht im Protokoll „Default admin not created“, und es entsteht keine Datei.
 
 ---
 

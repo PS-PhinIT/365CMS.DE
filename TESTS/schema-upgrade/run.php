@@ -74,6 +74,31 @@ $step = static function (string $root, string $db, string $mode): array {
 
     return is_array($decoded) ? $decoded : ['errors' => [trim($line)]];
 };
+// 4.3.4: Gleichzeitige erste Requests. Jeder Eintrag von $jobs ist [Wurzel, Sperrverzeichnis oder ''], alle Prozesse starten
+// über eine gemeinsame Startbarriere; Ausgabe je Prozess wie $step.
+$parallel = static function (string $db, string $mode, array $jobs, ?float $delay = null): array {
+    $env = [];
+    foreach (['CMS_TEST_DB_HOST', 'CMS_TEST_DB_USER', 'CMS_TEST_DB_PASS', 'PATH'] as $name) {
+        $env[$name] = (string) getenv($name);
+    }
+    $startAt = sprintf('%.3F', microtime(true) + ($delay ?? 1.5 + 0.1 * count($jobs)));
+    $processes = [];
+    foreach ($jobs as $i => [$root, $lockPath]) {
+        $pipes = [];
+        $process = proc_open([PHP_BINARY, __DIR__ . '/harness.php', $root, $db, $mode, $startAt], [1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, null, $env + ['CMS_TEST_LOCK_PATH' => (string) $lockPath]);
+        $processes[$i] = [$process, $pipes];
+    }
+    $out = [];
+    foreach ($processes as $i => [$process, $pipes]) {
+        $line = (string) stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+        proc_close($process);
+        $decoded = json_decode(trim((string) strrchr("\n" . trim($line), "\n")), true);
+        $out[$i] = is_array($decoded) ? $decoded : ['errors' => [trim($line)]];
+    }
+
+    return $out;
+};
 $createDb = static function (string $name) use ($pdo): void {
     $pdo->exec("DROP DATABASE IF EXISTS `{$name}`");
     $pdo->exec("CREATE DATABASE `{$name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
@@ -751,6 +776,148 @@ try {
         $update = $step($tmp . '/v41', $db, 'update');
         T::same([true, $target], [$update['success'] ?? null, $update['schema'] ?? ''], 'Sperre frei: Datenbank-Update hebt auf ' . $target, json_encode($update, JSON_UNESCAPED_UNICODE));
         T::same([], $step($tmp . '/v41', $db, 'status')['missing'] ?? ['?'], 'Integritätsprüfung danach: nichts fehlt');
+        $pdo->exec("DROP DATABASE IF EXISTS `{$db}`");
+    });
+
+    // Audit 4.3 Rest (4.3.4): createDefaultAdmin() schreibt logs/admin-credentials.txt nur, wenn das eigene INSERT gelungen
+    // ist. Deterministisch: Konto „admin“ besteht schon (Rolle editor), kein Admin vorhanden → INSERT scheitert an UNIQUE(username).
+    T::run('Audit 4.3 Rest: Standard-Admin, Zugangsdatei nur für ein tatsächlich angelegtes Konto', static function () use ($createDb, $step, $parallel, $tmp, $prefix, $pdo): void {
+        $db = $prefix . 'defadmin';
+        $credFile = $tmp . '/v41/logs/admin-credentials.txt';
+        @unlink($credFile);
+        $createDb($db);
+        T::same([], $step($tmp . '/v41', $db, 'install')['install_errors'] ?? ['?'], 'Neuinstallation angelegt');
+        $admins = $pdo->query("SELECT password FROM `{$db}`.cms_users WHERE role = 'admin'")->fetchAll(PDO::FETCH_COLUMN);
+        $password = preg_match('/Password: (\S+)/', (string) @file_get_contents($credFile), $m) === 1 ? $m[1] : '';
+        T::check(count($admins) === 1 && $password !== '' && password_verify($password, (string) $admins[0]), 'erster Request: Standard-Admin angelegt, Passwort der Zugangsdatei passt');
+        T::same('600', is_file($credFile) ? substr(sprintf('%o', fileperms($credFile)), -3) : '', 'Zugangsdatei mit Rechten 0600');
+        T::same([], glob($tmp . '/v41/logs/.admin-credentials-*') ?: [], 'keine Temp-Datei übrig');
+
+        $pdo->exec("DELETE FROM `{$db}`.cms_users");
+        $pdo->exec("INSERT INTO `{$db}`.cms_users (username, email, password, display_name, role, status) VALUES ('admin', 'redaktion@example.test', 'x', 'Redaktion', 'editor', 'active')");
+        @unlink($credFile);
+        $boot = $step($tmp . '/v41', $db, 'boot');
+        T::check(!is_file($credFile), 'Konto „admin“ besteht (Rolle editor): keine admin-credentials.txt mit einem Passwort ohne Konto', json_encode($boot, JSON_UNESCAPED_UNICODE));
+        T::check((bool) array_filter($boot['errors'] ?? [], static fn (string $line): bool => str_contains($line, 'Default admin not created')), 'Log: „Default admin not created …“');
+        T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM `{$db}`.cms_users WHERE role = 'admin'")->fetchColumn(), 'weiter kein Admin, bestehendes Konto unverändert');
+        T::same('editor', (string) $pdo->query("SELECT role FROM `{$db}`.cms_users WHERE username = 'admin'")->fetchColumn(), 'Rolle des bestehenden Kontos bleibt editor');
+
+        // Zwei Knoten (je eigenes Sperrverzeichnis, gemeinsame Datenbank und gemeinsamer Ordner logs/), je drei gleichzeitige
+        // erste Requests gegen eine leere Datenbank: genau ein Admin, eine vorhandene Zugangsdatei passt immer zu ihm.
+        foreach ([1, 2, 3] as $round) {
+            $createDb($db);
+            @unlink($credFile);
+            foreach (glob($tmp . '/v41/cache/db_*.flag') ?: [] as $flag) {
+                @unlink($flag);
+            }
+            $jobs = [];
+            foreach (['a', 'b'] as $node) {
+                @mkdir($tmp . '/locks-' . $node, 0775, true);
+                for ($i = 0; $i < 3; $i++) {
+                    $jobs[] = [$tmp . '/v41', $tmp . '/locks-' . $node];
+                }
+            }
+            $parallel($db, 'boot', $jobs);
+            $hashes = $pdo->query("SELECT password FROM `{$db}`.cms_users WHERE role = 'admin'")->fetchAll(PDO::FETCH_COLUMN);
+            $password = preg_match('/Password: (\S+)/', (string) @file_get_contents($credFile), $m) === 1 ? $m[1] : null;
+            T::same(1, count($hashes), "Runde {$round}: zwei Knoten, sechs gleichzeitige Requests → genau ein Admin");
+            T::check($password === null || (count($hashes) === 1 && password_verify($password, (string) $hashes[0])), "Runde {$round}: vorhandene Zugangsdatei passt zum angelegten Admin");
+        }
+        @unlink($credFile);
+        $pdo->exec("DROP DATABASE IF EXISTS `{$db}`");
+    });
+
+    // Audit 4.2 AP-09 (Rest): gleichzeitige erste Requests nach dem Core-Tausch 4.2.0 (v27) → aktueller Code. Seit 4.3.3 (F7-2)
+    // laufen Tabellenanlage und Migration unter der Sperre schema: genau eine Migration, kein Fehler, Struktur wie Neuinstallation.
+    T::run('AP-09: parallele erste Requests nach dem Tausch', static function () use ($createDb, $step, $parallel, $tmp, $prefix, $pdo, $sources, $target, $structure, $freshStructure): void {
+        if (!isset($sources['4.2.0 (v27)'])) {
+            T::info('übersprungen: Ausgangsstand 4.2.0 steht weder als Paket unter RELEASE/ noch als Git-Tag zur Verfügung');
+
+            return;
+        }
+        $db = $prefix . 'ap09par';
+        foreach ([1, 2] as $round) {
+            $createDb($db);
+            T::same([], $step($sources['4.2.0 (v27)'], $db, 'install')['install_errors'] ?? ['?'], "Runde {$round}: 4.2.0 installiert");
+            $pdo->exec("INSERT INTO `{$db}`.cms_users (username, email, password, display_name, role, status) VALUES ('chef', 'chef@example.test', 'x', 'Chef', 'admin', 'active')");
+            $adminsBefore = (int) $pdo->query("SELECT COUNT(*) FROM `{$db}`.cms_users WHERE role = 'admin'")->fetchColumn();
+            foreach (glob($tmp . '/v41/cache/db_*.flag') ?: [] as $flag) {
+                @unlink($flag);
+            }
+            $results = $parallel($db, 'boot', array_fill(0, 8, [$tmp . '/v41', '']));
+            $errors = [];
+            foreach ($results as $result) {
+                array_push($errors, ...($result['errors'] ?? ['?']));
+            }
+            T::same([], array_values(array_unique($errors)), "Runde {$round}: acht gleichzeitige erste Requests ohne Fehlerzeile");
+            T::same($target, (string) $pdo->query("SELECT option_value FROM `{$db}`.cms_settings WHERE option_name = 'db_schema_version'")->fetchColumn(), "Runde {$round}: Endstand {$target}");
+            T::same(1, (int) $pdo->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = " . $pdo->quote($db) . " AND TABLE_NAME = 'cms_alert_state'")->fetchColumn(), "Runde {$round}: cms_alert_state vorhanden");
+            T::same($adminsBefore, (int) $pdo->query("SELECT COUNT(*) FROM `{$db}`.cms_users WHERE role = 'admin'")->fetchColumn(), "Runde {$round}: Zahl der Admins unverändert");
+            T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM `{$db}`.cms_settings WHERE option_name = 'db_migration_failures'")->fetchColumn(), "Runde {$round}: kein gescheiterter Migrationsschritt");
+            $upgraded = $structure($db);
+            T::same([[], []], [array_values(array_diff($freshStructure, $upgraded)), array_values(array_diff($upgraded, $freshStructure))], "Runde {$round}: Struktur wie Neuinstallation");
+        }
+        $pdo->exec("DROP DATABASE IF EXISTS `{$db}`");
+    });
+
+    // NEW-UM-03 (4.3.4): Der Installer hält in Schritt 5 die Sperre schema, bevor er config/app.php schreibt. Gleichzeitige
+    // erste Requests überspringen dann Tabellenanlage und Standard-Admin; eine zweite Installation meldet „läuft bereits“.
+    T::run('NEW-UM-03: Installer Schritt 5 unter der Sperre schema', static function () use ($createDb, $parallel, $copyTree, $tmp, $prefix, $pdo): void {
+        $root = $tmp . '/inst';
+        $copyTree($tmp . '/v41', $root);
+        $template = (string) file_get_contents($tmp . '/v41/config/app.php');
+        T::check(str_contains($template, 'YOUR_DATABASE_'), 'Ausgangsstand: config/app.php ist die Vorlage');
+        $db = $prefix . 'install';
+        $env = '';
+        foreach (['CMS_TEST_DB_HOST', 'CMS_TEST_DB_USER', 'CMS_TEST_DB_PASS'] as $name) {
+            $env .= $name . '=' . escapeshellarg((string) getenv($name)) . ' ';
+        }
+        $installerCommand = static fn (string $name, string $email): string => $env . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/installer-step5.php') . ' '
+            . escapeshellarg($root) . ' ' . escapeshellarg($db) . ' ' . escapeshellarg($name) . ' ' . escapeshellarg($email) . ' 2>&1';
+        $decode = static fn (string $out): array => json_decode(trim((string) strrchr("\n" . trim($out), "\n")), true) ?: ['errors' => [trim($out)]];
+        $reset = static function () use ($root, $template, $createDb, $db): void {
+            $createDb($db);
+            file_put_contents($root . '/config/app.php', $template);
+            @unlink($root . '/config/install.lock');
+            @unlink($root . '/logs/admin-credentials.txt');
+            foreach (glob($root . '/cache/db_*.flag') ?: [] as $flag) {
+                @unlink($flag);
+            }
+        };
+
+        // Zweiter Installer-Lauf: Ein anderer Prozess hält die Sperre (wie ein erster Lauf in einem anderen Tab).
+        $reset();
+        @mkdir($root . '/cache/locks', 0775, true);
+        $handle = fopen($root . '/cache/locks/schema.lock', 'c+');
+        T::check(is_resource($handle) && flock($handle, LOCK_EX | LOCK_NB), 'Testprozess hält die Sperre schema');
+        try {
+            $busy = $decode((string) shell_exec($installerCommand('owner', 'owner@example.test')));
+        } finally {
+            flock($handle, LOCK_UN);
+            fclose($handle);
+        }
+        T::check(empty($busy['success']) && str_contains(implode(' ', $busy['errors'] ?? []), 'läuft bereits'), 'Sperre belegt: Installer meldet „Installation läuft bereits“', json_encode($busy, JSON_UNESCAPED_UNICODE));
+        T::same($template, (string) file_get_contents($root . '/config/app.php'), 'Sperre belegt: config/app.php nicht geschrieben');
+        T::same(0, (int) $pdo->query('SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = ' . $pdo->quote($db))->fetchColumn(), 'Sperre belegt: keine Tabelle angelegt');
+
+        // Gleichzeitige erste Requests, sobald config/app.php geschrieben ist (Bot, Monitoring): kein zweites Konto.
+        foreach ([1, 2, 3] as $round) {
+            $reset();
+            $pipes = [];
+            $installer = proc_open($installerCommand('owner', 'owner@example.test'), [1 => ['pipe', 'w']], $pipes);
+            $deadline = microtime(true) + 30;
+            while (microtime(true) < $deadline && str_contains((string) @file_get_contents($root . '/config/app.php'), 'YOUR_DATABASE_')) {
+                usleep(200);
+            }
+            $boots = $parallel($db, 'boot', array_fill(0, 3, [$root, '']), 0.0);
+            $result = $decode((string) stream_get_contents($pipes[1]));
+            fclose($pipes[1]);
+            proc_close($installer);
+            T::check(!empty($result['success']), "Runde {$round}: Installation abgeschlossen", json_encode($result, JSON_UNESCAPED_UNICODE));
+            $admins = $pdo->query("SELECT username FROM `{$db}`.cms_users WHERE role = 'admin' ORDER BY id")->fetchAll(PDO::FETCH_COLUMN);
+            T::same(['owner'], $admins, "Runde {$round}: drei gleichzeitige erste Requests → genau ein Admin (der aus dem Installer)", json_encode($boots, JSON_UNESCAPED_UNICODE));
+            T::check(!is_file($root . '/logs/admin-credentials.txt'), "Runde {$round}: keine admin-credentials.txt");
+        }
         $pdo->exec("DROP DATABASE IF EXISTS `{$db}`");
     });
 

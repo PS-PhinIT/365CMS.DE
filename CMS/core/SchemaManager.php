@@ -2450,7 +2450,10 @@ class SchemaManager
                 // Generate a cryptographically secure random password
                 $randomPassword = bin2hex(random_bytes(16)); // 32 chars hex
 
-                $this->db->insert('users', [
+                // Audit 4.3 Rest (4.3.4): Nur der Prozess, dessen INSERT gelingt, schreibt die Zugangsdatei. Die UNIQUE-Schlüssel
+                // auf username/email schließen einen zweiten Prozess aus, auch ohne Sperre schema und über Knoten hinweg.
+                // Database::insert() wirft bei einer Schlüsselverletzung nicht, sondern liefert false.
+                $insertId = $this->db->insert('users', [
                     'username'     => 'admin',
                     'email'        => defined('ADMIN_EMAIL') ? ADMIN_EMAIL : 'admin@localhost',
                     'password'     => password_hash($randomPassword, PASSWORD_BCRYPT),
@@ -2458,12 +2461,17 @@ class SchemaManager
                     'role'         => 'admin',
                     'status'       => 'active',
                 ]);
+                if (!is_int($insertId) || $insertId <= 0) {
+                    error_log('[365CMS] Default admin not created (account exists or insert failed).');
+                    return;
+                }
 
-                // Write to a one-time file for first login
-                $credFile = dirname(__DIR__) . '/logs/admin-credentials.txt';
-                $credentialWritten = @file_put_contents($credFile, "Default Admin Password: {$randomPassword}\nGenerated: " . date('Y-m-d H:i:s') . "\nDELETE THIS FILE AFTER FIRST LOGIN!\n") !== false;
+                // Einmal-Datei für den ersten Login: atomar und von Anfang an nur für den Eigentümer lesbar (0600 vor dem Schreiben).
+                $credentialWritten = $this->writeAdminCredentialFile(
+                    dirname(__DIR__) . '/logs/admin-credentials.txt',
+                    "Default Admin Password: {$randomPassword}\nGenerated: " . date('Y-m-d H:i:s') . "\nDELETE THIS FILE AFTER FIRST LOGIN!\n"
+                );
                 if ($credentialWritten) {
-                    @chmod($credFile, 0600);
                     error_log('[365CMS] Default admin created. Temp credential written to logs/admin-credentials.txt.');
                 } else {
                     error_log('[365CMS] Default admin created, but temp credential file could not be written.');
@@ -2472,6 +2480,33 @@ class SchemaManager
         } catch (\Exception $e) {
             error_log('SchemaManager::createDefaultAdmin() Error: ' . $this->sanitizeDiagnosticText($e->getMessage()));
         }
+    }
+
+    /**
+     * Schreibt die Zugangsdatei des Standard-Admins atomar: Temp-Datei im Zielordner, Rechte 0600 vor dem Schreiben, dann rename().
+     */
+    private function writeAdminCredentialFile(string $credFile, string $content): bool
+    {
+        $dir = dirname($credFile);
+        if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
+            return false;
+        }
+        $tmp = @tempnam($dir, '.admin-credentials-');
+        if ($tmp === false || dirname($tmp) !== $dir) {
+            // tempnam() weicht bei nicht beschreibbarem Ordner in das System-Temp aus: dort nichts ablegen.
+            if (is_string($tmp)) {
+                @unlink($tmp);
+            }
+            return false;
+        }
+        @chmod($tmp, 0600);
+        if (@file_put_contents($tmp, $content) === false || !@rename($tmp, $credFile)) {
+            @unlink($tmp);
+            return false;
+        }
+        @chmod($credFile, 0600);
+
+        return true;
     }
 
     /**

@@ -10,12 +10,18 @@
  *             und `schema_update_required` aus getStatus() (bietet die Updates-Seite das Datenbank-Update an?)
  *   Mit Suffix `_nofn` (z. B. update_nofn) bleibt includes/functions ungeladen, wie bei CMS/update.php (Updater ohne Funktionsdateien).
  *
+ * Parallele Läufe (4.3.4, AP-09 und createDefaultAdmin()): optional `<startAt>` als viertes Argument (Unix-Zeit mit Bruchteil);
+ * der Prozess wartet bis dahin (Startbarriere) und schreibt sein Fehlerprotokoll nach logs/schema-upgrade-<pid>.log, damit
+ * gleichzeitige Prozesse sich das gemeinsame Protokoll nicht gegenseitig löschen. CMS_TEST_LOCK_PATH setzt CMS_LOCK_PATH
+ * (eigenes Sperrverzeichnis = zweiter Knoten mit gemeinsamer Datenbank).
+ *
  * Verbindung über CMS_TEST_DB_HOST, CMS_TEST_DB_USER, CMS_TEST_DB_PASS. Ausgabe: eine JSON-Zeile.
  */
 
 declare(strict_types=1);
 
 [$root, $dbName, $mode] = [rtrim((string) ($argv[1] ?? ''), '/') . '/', (string) ($argv[2] ?? ''), (string) ($argv[3] ?? '')];
+$startAt = (float) ($argv[4] ?? 0);
 $withoutFunctions = str_ends_with($mode, '_nofn');
 $mode = (string) preg_replace('/_nofn$/', '', $mode);
 $host = (string) getenv('CMS_TEST_DB_HOST');
@@ -27,6 +33,9 @@ date_default_timezone_set('Europe/Berlin');
 define('ABSPATH', $root);
 define('CORE_PATH', $root . 'core/');
 define('CMS_INSTALLER_RUNNING', true);
+if ((string) getenv('CMS_TEST_LOCK_PATH') !== '') {
+    define('CMS_LOCK_PATH', (string) getenv('CMS_TEST_LOCK_PATH'));
+}
 foreach ([
     'DB_HOST' => $host, 'DB_NAME' => $dbName, 'DB_USER' => $user, 'DB_PASS' => $pass, 'DB_PREFIX' => 'cms_', 'DB_CHARSET' => 'utf8mb4',
     'SITE_URL' => 'https://cms.example.test', 'SITE_URL_PATH' => '', 'SITE_NAME' => 'Schema-Test', 'ADMIN_EMAIL' => 'admin@example.test',
@@ -41,7 +50,7 @@ require_once $root . 'core/Version.php';
 define('CMS_VERSION', \CMS\Version::CURRENT);
 @mkdir($root . 'cache', 0755, true);
 @mkdir($root . 'logs', 0755, true);
-$errorLog = $root . 'logs/schema-upgrade.log';
+$errorLog = $root . ($startAt > 0 ? 'logs/schema-upgrade-' . getmypid() . '.log' : 'logs/schema-upgrade.log');
 @unlink($errorLog);
 ini_set('error_log', $errorLog);
 require_once $root . 'core/autoload.php';
@@ -67,8 +76,15 @@ if ($mode === 'install') {
     }
     $pdo = null;
 }
-foreach (glob($root . 'cache/db_*.flag') ?: [] as $flag) {
-    @unlink($flag);
+if ($startAt > 0) {
+    // Startbarriere: Flags hat der Aufrufer schon entfernt (sonst löschte ein später Prozess die Flags eines früheren).
+    while (microtime(true) < $startAt) {
+        usleep(500);
+    }
+} else {
+    foreach (glob($root . 'cache/db_*.flag') ?: [] as $flag) {
+        @unlink($flag);
+    }
 }
 if ($mode === 'status') {
     // Nur lesen: Flags setzen, damit der Konstruktor von Database nichts anlegt oder repariert.
@@ -89,7 +105,11 @@ if ($mode === 'status' && method_exists(\CMS\DatabaseUpdateRunner::class, 'missi
     $out['update_required'] = (bool) ((new \CMS\DatabaseUpdateRunner($db))->getStatus()['schema_update_required'] ?? false);
 }
 $out['schema'] = (string) $db->get_var("SELECT option_value FROM cms_settings WHERE option_name = 'db_schema_version'");
+$out['pid'] = getmypid();
 $log = (string) @file_get_contents($errorLog);
+if ($startAt > 0) {
+    @unlink($errorLog);
+}
 // Hinweis beim Anlegen des Standard-Admins ist kein Fehler.
 $out['errors'] = array_values(array_filter(explode("\n", $log), static fn (string $line): bool => trim($line) !== '' && !str_contains($line, 'Default admin created')));
 echo json_encode($out, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n";
