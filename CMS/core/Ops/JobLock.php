@@ -12,7 +12,8 @@ if (!defined('ABSPATH')) {
  *
  * Technik: `flock(LOCK_EX | LOCK_NB)` auf `<Sperrverzeichnis>/<name>.lock`. Das Sperrverzeichnis ist `cache/locks/`
  * oder die Konstante `CMS_LOCK_PATH` (lokaler Speicher, den nur 365CMS nutzt; `flock` ist auf NFS unzuverlässig, und
- * `pruneFree()` entfernt dort alte freie `*.lock`-Dateien jeder Herkunft). Die Datei enthält als
+ * gleichnamige Sperren anderer Software kollidieren). `pruneFree()` löscht dort seit 4.3.3 nur erkennbare
+ * 365CMS-Sperrdateien (Audit 4.3 OPS-13). Die Datei enthält als
  * JSON Name, Quelle, PID, Host, Startzeit und Ablauf; der Inhalt dient nur der Anzeige („läuft seit …“).
  *
  * - Freigabe mit `release()`, beim Zerstören des Objekts oder mit dem Prozessende (das Betriebssystem gibt `flock`
@@ -60,8 +61,23 @@ final class JobLock
     /** Wartezeit vor dem zweiten Versuch: Eine Statusabfrage (`holder()`) hält die Datei kurz geteilt gesperrt. */
     private const RETRY_DELAY_MICROSECONDS = 25000;
 
+    /**
+     * Audit 4.3 OPS-13 (4.3.3): Sperrnamen von 365CMS; leere freie Dateien nur mit diesen Namen löscht pruneFree().
+     * Neue Core-Sperren hier eintragen (die Suite ops prüft das).
+     */
+    private const KNOWN_NAMES = ['cron', 'mail-queue', 'update-install', 'backup', 'retention', 'schema', 'community-recount'];
+    /** Dynamische Namen des mitgelieferten Importers, auch bei deaktiviertem Plugin aufräumen. */
+    private const KNOWN_PREFIXES = ['cms-importer-'];
+    /** Schlüssel, die writeInfo() schreibt (sortiert): Inhalt einer abgebrochenen 365CMS-Sperre. */
+    private const INFO_KEYS = ['host', 'name', 'pid', 'source', 'started_at', 'ttl_seconds'];
+    /** Der JSON-Inhalt bleibt unter 400 Bytes; größere Dateien stammen nicht von JobLock. */
+    private const MAX_INFO_BYTES = 1024;
+
     /** Audit 4.3 OPS-01 (4.3.3): Ausnahme für ein für alle beschreibbares Sperrverzeichnis; nur `true` (bool) zählt. */
     public const ALLOW_WORLD_WRITABLE_CONSTANT = 'CMS_LOCK_ALLOW_WORLD_WRITABLE';
+
+    /** @var array<string, bool> Audit 4.3 OPS-13: von Plugins angemeldete Namen (false) und Präfixe (true). */
+    private static array $registeredNames = [];
 
     /** @var resource|null */
     private $handle;
@@ -248,26 +264,56 @@ final class JobLock
     }
 
     /**
-     * Entfernt freie Sperrdateien, die seit `$unusedSeconds` nicht benutzt wurden (Änderungszeit = letztes acquire bzw.
-     * release), etwa `cms-importer-<log_id>.lock` (Audit 4.3 OPS-13). Gehaltene Sperren bleiben; gelöscht wird nur unter
-     * LOCK_EX und nur, wenn der Pfad noch auf die gesperrte Datei zeigt. Mit `$countOnly` wird nur gezählt (Trockenlauf).
-     * Soll unter der Sperre `retention` laufen (Datenaufbewahrung). Wirft nie. Erfasst jede Datei `<name>.lock` im
-     * Sperrverzeichnis, auch fremde; ein eigenes `CMS_LOCK_PATH` darf deshalb nur 365CMS nutzen (nicht /run/lock,
-     * /var/lock oder /tmp).
+     * Name oder Präfix einer Plugin-Sperre anmelden (Audit 4.3 OPS-13, seit 4.3.3), damit pruneFree() ihre leeren freien
+     * Dateien als 365CMS-Sperrdateien erkennt. Präfixe enden auf „-“, etwa `JobLock::registerName('mein-plugin-', true)`.
+     * Gilt je Prozess (beim Laden des Plugins aufrufen); abgebrochene Sperren mit JSON-Inhalt erkennt pruneFree() auch ohne.
+     *
+     * @throws \InvalidArgumentException ungültiger Name bzw. Präfix
+     */
+    public static function registerName(string $name, bool $prefix = false): void
+    {
+        $valid = $prefix ? str_ends_with($name, '-') && self::isValidName(rtrim($name, '-')) : self::isValidName($name);
+        if (!$valid) {
+            throw new \InvalidArgumentException('Ungültiger Sperrname bzw. -präfix (erlaubt: a-z, 0-9, Bindestrich; Präfix endet auf „-“).');
+        }
+        self::$registeredNames[$name] = $prefix;
+    }
+
+    /**
+     * Entfernt freie Sperrdateien, die seit `$unusedSeconds` nicht benutzt wurden; nur die Anzahl ({@see pruneFreeReport()}).
+     * Wirft nie.
      */
     public static function pruneFree(int $unusedSeconds, bool $countOnly = false): int
     {
+        return self::pruneFreeReport($unusedSeconds, $countOnly)['removed'];
+    }
+
+    /**
+     * Entfernt freie Sperrdateien, die seit `$unusedSeconds` nicht benutzt wurden (Änderungszeit = letztes acquire bzw.
+     * release), etwa `cms-importer-<log_id>.lock` (Audit 4.3 OPS-13). Gehaltene Sperren bleiben; gelöscht wird nur unter
+     * LOCK_EX und nur, wenn der Pfad noch auf die gesperrte Datei zeigt. Mit `$countOnly` wird nur gezählt (Trockenlauf).
+     * Soll unter der Sperre `retention` laufen (Datenaufbewahrung). Wirft nie.
+     *
+     * Seit 4.3.3 nur erkennbare 365CMS-Sperrdateien: leer mit einem Namen von 365CMS (KNOWN_NAMES, `cms-importer-<id>`,
+     * {@see registerName()}) oder mit dem JSON-Inhalt einer abgebrochenen Sperre (genau die Schlüssel von writeInfo(),
+     * passender Name). Andere fällige Dateien bleiben und stehen in `skipped_foreign`/`foreign`. Ein eigenes
+     * `CMS_LOCK_PATH` soll trotzdem nur 365CMS nutzen, weil gleichnamige Sperren anderer Software kollidieren.
+     *
+     * @return array{removed: int, skipped_foreign: int, foreign: list<string>}
+     */
+    public static function pruneFreeReport(int $unusedSeconds, bool $countOnly = false): array
+    {
+        $report = ['removed' => 0, 'skipped_foreign' => 0, 'foreign' => []];
         if ($unusedSeconds <= 0) {
-            return 0;
+            return $report;
         }
         $directory = self::directory();
         $entries = is_dir($directory) ? @scandir($directory) : false;
         if (!is_array($entries)) {
-            return 0;
+            return $report;
         }
         $cutoff = time() - $unusedSeconds;
         $windows = DIRECTORY_SEPARATOR === '\\';
-        $count = 0;
         foreach ($entries as $entry) {
             if (preg_match(self::FILE_PATTERN, $entry) !== 1) {
                 continue;
@@ -288,15 +334,58 @@ final class JobLock
                 $unused = is_array($stat) && (int) $stat['mtime'] < $cutoff;
                 $same = $windows || (is_array($stat) && is_array($current) && self::isRegularFile($current)
                     && self::sameFile($stat, $current) && (int) $stat['nlink'] > 0);
-                if ($unused && $same && ($countOnly || @unlink($path))) {
-                    $count++;
+                if ($unused && $same) {
+                    // Audit 4.3 OPS-13 (4.3.3): Inhalt unter der Sperre lesen; fremde Dateien bleiben.
+                    $content = (string) stream_get_contents($handle, self::MAX_INFO_BYTES + 1);
+                    if (!self::isOwnLockFile(substr($entry, 0, -5), $content)) {
+                        $report['skipped_foreign']++;
+                        $report['foreign'][] = $entry;
+                    } elseif ($countOnly || @unlink($path)) {
+                        $report['removed']++;
+                    }
                 }
                 flock($handle, LOCK_UN);
             }
             fclose($handle);
         }
 
-        return $count;
+        return $report;
+    }
+
+    /** Audit 4.3 OPS-13: Stammt die freie Datei `<name>.lock` mit diesem Inhalt erkennbar von 365CMS? */
+    private static function isOwnLockFile(string $name, string $content): bool
+    {
+        if (strlen($content) > self::MAX_INFO_BYTES) {
+            return false;
+        }
+        if ($content === '') {
+            if (in_array($name, self::KNOWN_NAMES, true) || (self::$registeredNames[$name] ?? null) === false) {
+                return true;
+            }
+            $prefixes = self::KNOWN_PREFIXES;
+            foreach (self::$registeredNames as $registered => $isPrefix) {
+                if ($isPrefix) {
+                    $prefixes[] = $registered;
+                }
+            }
+            foreach ($prefixes as $prefix) {
+                if (strlen($name) > strlen($prefix) && str_starts_with($name, $prefix)) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+        $data = json_decode($content, true);
+        if (!is_array($data)) {
+            return false;
+        }
+        $keys = array_keys($data);
+        sort($keys);
+
+        return $keys === self::INFO_KEYS && ($data['name'] ?? null) === $name
+            && is_string($data['source']) && is_string($data['host'])
+            && is_int($data['pid']) && is_int($data['started_at']) && is_int($data['ttl_seconds']);
     }
 
     public function name(): string

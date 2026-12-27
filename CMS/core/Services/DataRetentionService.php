@@ -186,7 +186,7 @@ final class DataRetentionService
         }
 
         $result['log_files'] = $days['log_files'] > 0 ? $this->pruneLogFiles($days['log_files']) : 0;
-        $result['lock_files'] = $days['lock_files'] > 0 ? JobLock::pruneFree($days['lock_files'] * 86400) : 0;
+        $result['lock_files'] = $days['lock_files'] > 0 ? $this->pruneLockFiles($days['lock_files']) : 0;
 
         foreach (self::$registeredRules as $key => $rule) {
             try {
@@ -290,6 +290,24 @@ final class DataRetentionService
         return $lock;
     }
 
+    /**
+     * Regel `lock_files`: alte freie Sperrdateien von 365CMS entfernen bzw. zählen. Audit 4.3 OPS-13 (4.3.3): Fremde
+     * Dateien im Sperrverzeichnis bleiben; ein echter Lauf nennt sie im Log-Kanal `retention` (nicht als Regelergebnis).
+     */
+    private function pruneLockFiles(int $retentionDays, bool $countOnly = false): int
+    {
+        $report = JobLock::pruneFreeReport($retentionDays * 86400, $countOnly);
+        if (!$countOnly && $report['skipped_foreign'] > 0) {
+            Logger::instance()->withChannel('retention')->warning('Datenaufbewahrung: fremde Dateien im Sperrverzeichnis nicht gelöscht.', [
+                'skipped_foreign' => $report['skipped_foreign'],
+                'files' => array_slice($report['foreign'], 0, 20),
+                'directory' => JobLock::directory(),
+            ]);
+        }
+
+        return $report['removed'];
+    }
+
     /** Core-Regel (feste Frist dieses Dienstes) statt einer registrierten Regel eines Funktionsbereichs. */
     public function isCoreRule(string $key): bool
     {
@@ -344,7 +362,7 @@ final class DataRetentionService
         return match ($key) {
             'not_found_logs' => RedirectService::getInstance()->pruneNotFoundLogs($retentionDays),
             'log_files' => $this->pruneLogFiles($retentionDays),
-            'lock_files' => JobLock::pruneFree($retentionDays * 86400),
+            'lock_files' => $this->pruneLockFiles($retentionDays),
             default => 0,
         };
     }
@@ -489,7 +507,7 @@ final class DataRetentionService
             return $this->pruneLogFiles($retentionDays, true);
         }
         if ($key === 'lock_files') {
-            return JobLock::pruneFree($retentionDays * 86400, true);
+            return $this->pruneLockFiles($retentionDays, true);
         }
 
         $table = $key === 'not_found_logs' ? 'not_found_logs' : $key;

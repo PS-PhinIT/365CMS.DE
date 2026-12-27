@@ -671,6 +671,93 @@ T::run('Audit 4.3 OPS-13: Aufbewahrung entfernt alte, freie Sperrdateien', stati
     }
 });
 
+T::run('Audit 4.3 OPS-13 (4.3.3): Aufbewahrung löscht nur Sperrdateien von 365CMS', static function (): void {
+    $dir = JobLock::directory();
+    $old = time() - 40 * 86400;
+    // Vorher: alte freie Reste früherer Tests entfernen, damit die Summen unten genau stimmen.
+    JobLock::pruneFree(86400);
+    foreach (glob($dir . '/*.lock') ?: [] as $file) {
+        if (filemtime($file) < time() - 86400 && JobLock::holder(basename($file, '.lock')) === null) {
+            @unlink($file);
+        }
+    }
+    $files = ['other-app', 'foreign-job', 'json-other', 'big', 'schema', 'cms-importer-77', 'ops-test-plugin-5', 'ops-test-unreg', 'ops-test-crash'];
+    try {
+        file_put_contents($dir . '/other-app.lock', "4711\n");
+        file_put_contents($dir . '/foreign-job.lock', '');
+        file_put_contents($dir . '/json-other.lock', (string) json_encode(['name' => 'anders', 'source' => '', 'pid' => 1, 'host' => 'h', 'started_at' => 1, 'ttl_seconds' => 1]));
+        file_put_contents($dir . '/big.lock', str_repeat('x', 2000));
+        JobLock::acquire('schema')?->release();
+        JobLock::acquire('cms-importer-77')?->release();
+        JobLock::registerName('ops-test-plugin-', true);
+        JobLock::acquire('ops-test-plugin-5')?->release();
+        JobLock::acquire('ops-test-unreg')?->release();
+        // Abgebrochene Sperre: JSON-Inhalt bleibt liegen (Prozess beendet ohne release()).
+        $crash = OpsChild::start('hold', 'ops-test-crash');
+        T::same('ready', $crash->firstLine, 'Kindprozess hält ops-test-crash');
+        $crash->kill();
+        T::check(str_contains((string) file_get_contents(JobLock::path('ops-test-crash')), '"name":"ops-test-crash"'), 'abgebrochene Sperre: JSON-Inhalt liegt noch');
+        foreach ($files as $name) {
+            touch($dir . '/' . $name . '.lock', $old);
+        }
+
+        $dry = JobLock::pruneFreeReport(30 * 86400, true);
+        $foreign = ['big.lock', 'foreign-job.lock', 'json-other.lock', 'ops-test-unreg.lock', 'other-app.lock'];
+        $sorted = $dry['foreign'];
+        sort($sorted);
+        T::same($foreign, $sorted, 'Trockenlauf: fremde Dateien benannt');
+        T::same(['removed' => 4, 'skipped_foreign' => 5], ['removed' => $dry['removed'], 'skipped_foreign' => $dry['skipped_foreign']], 'Trockenlauf: 4 eigene fällig, 5 fremde übersprungen');
+        T::same(4, JobLock::pruneFree(30 * 86400), 'vier eigene Sperrdateien entfernt');
+        foreach (['schema', 'cms-importer-77', 'ops-test-plugin-5', 'ops-test-crash'] as $name) {
+            T::check(!is_file($dir . '/' . $name . '.lock'), 'entfernt: ' . $name . '.lock');
+        }
+        foreach (['other-app', 'foreign-job', 'json-other', 'big', 'ops-test-unreg'] as $name) {
+            T::check(is_file($dir . '/' . $name . '.lock'), 'fremde Datei bleibt: ' . $name . '.lock');
+        }
+        T::same('4711', trim((string) file_get_contents($dir . '/other-app.lock')), 'Inhalt der fremden Datei unverändert');
+        T::check(in_array('other-app.lock', JobLock::pruneFreeReport(30 * 86400)['foreign'], true), 'echter Lauf meldet die fremde Datei');
+
+        $thrown = false;
+        try {
+            JobLock::registerName('Bad_', true);
+        } catch (InvalidArgumentException) {
+            $thrown = true;
+        }
+        T::check($thrown, 'registerName(): ungültiges Präfix abgelehnt');
+        $thrown = false;
+        try {
+            JobLock::registerName('ohne-strich', true);
+        } catch (InvalidArgumentException) {
+            $thrown = true;
+        }
+        T::check($thrown, 'registerName(): Präfix muss auf „-“ enden');
+
+        // Regel lock_files der Datenaufbewahrung: fremde Datei wird weder gezählt noch gelöscht.
+        $retention = opsBare(CMS\Services\DataRetentionService::class);
+        JobLock::acquire('cms-importer-78')?->release();
+        touch(JobLock::path('cms-importer-78'), $old);
+        touch($dir . '/other-app.lock', $old);
+        T::same(1, (new ReflectionMethod($retention, 'countBuiltInDue'))->invoke($retention, 'lock_files', 30), 'Trockenlauf der Regel zählt nur die eigene Datei');
+        T::same(1, (new ReflectionMethod($retention, 'runBuiltInRule'))->invoke($retention, 'lock_files', 30), 'Regel entfernt nur die eigene Datei');
+        T::check(is_file($dir . '/other-app.lock') && !is_file(JobLock::path('cms-importer-78')), 'fremde Datei bleibt, eigene entfernt');
+
+        // Drift: jeder feste Sperrname im Core ist bekannt.
+        $known = (new ReflectionClassConstant(JobLock::class, 'KNOWN_NAMES'))->getValue();
+        $names = ['cron', 'mail-queue', CMS\Services\Community\Service\CounterRecount::LOCK];
+        $core = dirname(__DIR__, 2) . '/CMS/core';
+        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($core, FilesystemIterator::SKIP_DOTS)) as $file) {
+            if ($file->getExtension() === 'php' && preg_match_all("/JobLock::acquire\\('([a-z0-9-]+)'/", (string) file_get_contents($file->getPathname()), $m) > 0) {
+                array_push($names, ...$m[1]);
+            }
+        }
+        T::same([], array_values(array_diff(array_unique($names), $known)), 'alle Core-Sperrnamen stehen in KNOWN_NAMES', T::export(array_unique($names)));
+    } finally {
+        foreach ([...$files, 'cms-importer-78'] as $name) {
+            @unlink($dir . '/' . $name . '.lock');
+        }
+    }
+});
+
 T::run('W1.3: Preflight – freier Speicher 0,9 / 1,5 / 3 GB', static function (): void {
     $gb = 1073741824;
     $row = static fn (int|false $free): array => Preflight::diskRow(Preflight::diskRequirement(ABSPATH, $free));
