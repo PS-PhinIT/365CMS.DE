@@ -144,7 +144,7 @@ class SystemInfoModule
             'info' => $this->getInfoData(),
             'diagnose' => $this->getDiagnosticsData(),
             'warnings' => $this->getWarningCenterData(),
-            'assets' => $this->getAssetsData(),
+            'assets' => ['assets' => \CMS\AssetInventory::all()],
             'logs' => $this->getLogsData($_GET['log_file'] ?? null),
             'response-time' => [
                 'monitoring' => [
