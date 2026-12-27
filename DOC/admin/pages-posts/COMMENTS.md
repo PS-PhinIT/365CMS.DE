@@ -67,6 +67,12 @@ Comment moderation lives at `/admin/comments` (`CMS/admin/comments.php` → `CMS
 
 Alle Aktionen werden mit Ergebnis (verarbeitet/fehlgeschlagen) im Audit-Log protokolliert (`comments.*`).
 
+### Anzeige unter dem Beitrag (seit 4.3.6)
+
+- Das Theme `cms-default` zeigt freigegebene Kommentare seitenweise, je Seite 50 (`CommentService::COMMENTS_PER_PAGE`), älteste zuerst. Die Überschrift nennt die Gesamtzahl.
+- Die Seite steht im Parameter `cpage` (`/blog/<slug>?cpage=2#comments`; Seite 1 ohne Parameter). Ungültige Werte zeigen Seite 1, Werte hinter dem Ende die letzte Seite. Unter der Liste stehen „Ältere/Neuere Kommentare“ mit `rel="prev"`/`rel="next"` und „Seite X von Y“ (Sprachschlüssel `theme.comments.pagination_*`).
+- Für eigene Themes: `CommentService::getApprovedPageForPost($postId, $seite, $jeSeite)` liefert `comments`, `total`, `page`, `pages`, `per_page`; `getApprovedForPost($postId, $limit, $offset)` und `countApprovedForPost($postId)` stehen einzeln bereit. Ohne Limit lädt `getApprovedForPost()` wie bisher alle Kommentare.
+
 ### Ablauf eines Frontend-Kommentars
 
 1. Das Theme rendert das Formular mit CSRF-Token `comment_<postId>`.
