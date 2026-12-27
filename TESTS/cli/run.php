@@ -1944,6 +1944,69 @@ T::run('W2.3: Befehle gegen MariaDB (Suche, Sitemap, Webhooks, Aufbewahrung, Kon
     T::check(!str_contains($created['stdout'] . $reset['stdout'], $secret) && !str_contains($reset['stdout'], $newSecret), 'Passwort erscheint nicht in der Ausgabe');
 });
 
+T::run('Audit 4.3 TEST-reindex-resume: search:reindex mit --max-seconds abbrechen und fortsetzen gegen MariaDB', static function (): void {
+    $site = cliSite('rx');
+    if ($site === null) {
+        return;
+    }
+    ['root' => $root, 'pdo' => $pdo, 'cli' => $cli] = $site;
+    @mkdir($root . 'plugins', 0775, true);
+    // 175 Beiträge = vier Stapel zu je 50 (50, 50, 50, 25).
+    $insert = $pdo->prepare("INSERT INTO cms_posts (title, slug, content, status, author_id, created_at, updated_at, published_at) VALUES (?, ?, ?, 'published', 1, NOW(), NOW(), NOW())");
+    for ($i = 1; $i <= 175; $i++) {
+        $insert->execute(['Wiederaufnahme ' . $i, 'wiederaufnahme-' . $i, '<p>Suchbarer Inhalt ' . $i . '</p>']);
+    }
+    T::same(0, (int) $pdo->query('SELECT COUNT(*) FROM cms_pages')->fetchColumn(), 'Vorbedingung: keine Seiten');
+    // Dokumente einer Index-Datei: Zeilen, verschiedene IDs, info.total_documents, verschiedene doc_id in doclist.
+    $docs = static function (string $file): array {
+        $index = new PDO('sqlite:' . $file);
+
+        return [
+            (int) $index->query('SELECT COUNT(*) FROM cms_documents')->fetchColumn(),
+            (int) $index->query('SELECT COUNT(DISTINCT id) FROM cms_documents')->fetchColumn(),
+            (int) $index->query("SELECT value FROM info WHERE key = 'total_documents'")->fetchColumn(),
+            (int) $index->query('SELECT COUNT(DISTINCT doc_id) FROM doclist')->fetchColumn(),
+        ];
+    };
+    $files = static fn (): array => array_map('basename', glob($root . 'cache/search/doc-*.index') ?: []);
+
+    // Lauf 1: Testuhr mit 1 s je Abfrage; bei --max-seconds=5 laufen genau vier Schritte
+    // (page/de leer, page/en leer, post/de Stapel 1 und 2).
+    file_put_contents($root . 'plugins/cli-clock.json', '{"tick": 1}');
+    $first = $cli('search:reindex', '--max-seconds=5', '--json');
+    $data = (array) ($first['json']['data'] ?? []);
+    T::same(
+        [0, ['budget_exhausted'], true, false, 'running', 100, 175],
+        [$first['code'], $first['json']['warnings'] ?? null, $data['budget_exhausted'] ?? null, $data['resumed'] ?? null, $data['status'] ?? null, $data['processed'] ?? null, $data['total'] ?? null],
+        'Lauf 1: Budget erschöpft nach vier Schritten, Exit 0',
+        $first['stdout'] . $first['stderr']
+    );
+    $job = $pdo->query('SELECT COUNT(*) AS n, MAX(status) AS status, MAX(lock_token) AS lock_token, MAX(locked_until) AS locked_until, MAX(state_json) AS state_json FROM cms_batch_jobs')->fetch(PDO::FETCH_ASSOC);
+    T::same([1, 'running', null, null], [(int) $job['n'], $job['status'], $job['lock_token'], $job['locked_until']], 'Auftrag läuft weiter, Sperre freigegeben');
+    $state = json_decode((string) $job['state_json'], true) ?: [];
+    $queue = array_slice((array) ($state['queue'] ?? []), 0, 3);
+    T::same([[['page', 'de'], ['page', 'en'], ['post', 'de']], 2, 100], [$queue, $state['pos'] ?? null, $state['cursor'] ?? null], 'Vorbedingung: Reihenfolge der Warteschlange, Stand post/de nach 100', (string) $job['state_json']);
+    T::check(in_array('doc-post-de.building.index', $files(), true) && !in_array('doc-post-de.index', $files(), true), 'Aufbau-Datei mit Zwischenstand, noch kein aktiver Index', implode(', ', $files()));
+    T::same([100, 100, 100, 100], $docs($root . 'cache/search/doc-post-de.building.index'), 'Aufbau-Datei: 100 Dokumente');
+
+    // Lauf 2: echte Uhr; derselbe Auftrag wird fortgesetzt, die Aufbau-Datei bleibt erhalten.
+    unlink($root . 'plugins/cli-clock.json');
+    $second = $cli('search:reindex', '--max-seconds=60', '--json');
+    $data = (array) ($second['json']['data'] ?? []);
+    T::same(
+        [0, [], true, 'done', $first['json']['data']['job_id'] ?? -1, 175, 175],
+        [$second['code'], $second['json']['warnings'] ?? null, $data['resumed'] ?? null, $data['status'] ?? null, $data['job_id'] ?? null, $data['processed'] ?? null, $data['total'] ?? null],
+        'Lauf 2: setzt denselben Auftrag fort und beendet ihn (175, nicht 275)',
+        $second['stdout'] . $second['stderr']
+    );
+    T::same(1, (int) $pdo->query('SELECT COUNT(*) FROM cms_batch_jobs')->fetchColumn(), 'kein zweiter Auftrag');
+    T::same([], array_values(array_filter($files(), static fn (string $file): bool => str_contains($file, '.building.'))), 'keine Aufbau-Dateien übrig');
+    T::same([175, 175, 175, 175], $docs($root . 'cache/search/doc-post-de.index'), 'aktiver Index ohne Doppel');
+    $ids = (new PDO('sqlite:' . $root . 'cache/search/doc-post-de.index'))->query('SELECT id FROM cms_documents ORDER BY id')->fetchAll(PDO::FETCH_COLUMN);
+    T::same(array_map('intval', $pdo->query('SELECT id FROM cms_posts ORDER BY id')->fetchAll(PDO::FETCH_COLUMN)), array_map('intval', $ids), 'Index enthält genau die Beiträge');
+    T::same(2, (int) $pdo->query("SELECT COUNT(*) FROM cms_audit_log WHERE action = 'cli.search:reindex'")->fetchColumn(), 'je Lauf ein Audit-Eintrag');
+});
+
 T::run('W2.4: backup:restore gegen MariaDB (Sperre, Wartungsmodus, Rückfall, Audit)', static function (): void {
     $site = cliSite('w24');
     if ($site === null) {

@@ -8,6 +8,9 @@
  *   php TESTS/cli/harness.php <root> <db> admin-preflight   (Update-Vorprüfung der Admin-Seite als JSON, W2.2)
  *   php TESTS/cli/harness.php <root> <db> demo:ping --json   (Plugin-Befehl aus <root>/plugins/cli-test.php, W2.5)
  *
+ * Steuerdateien in `<root>/plugins/`: `cli-hooks.php` (bei jedem Befehl eingebunden), `cli-test.php` (Plugin-Befehle),
+ * `cli-clock.json` (Testuhr für search:reindex, `{"tick": Sekunden je Abfrage}`).
+ *
  * `install` schreibt zusätzlich `<root>/config/app.php` mit denselben Konstanten, damit `update.php` (Kopie im
  * Testverzeichnis) als eigener Prozess läuft.
  */
@@ -85,5 +88,14 @@ $plugins = static function (array $core) use ($root): mixed {
 
     return \CMS\Hooks::applyFilters(\CMS\Cli\PluginCommands::FILTER, [], $core);
 };
-$app = new \CMS\Cli\Application(\CMS\Cli\Application::coreCommands(), null, null, static fn (): bool => false, static fn (): ?bool => null, null, $plugins);
+$core = \CMS\Cli\Application::coreCommands();
+// Testuhr für search:reindex (Audit 4.3 TEST-reindex-resume): <root>/plugins/cli-clock.json = {"tick": Sekunden je Abfrage}.
+if (is_file($root . 'plugins/cli-clock.json')) {
+    $tick = (float) (json_decode((string) file_get_contents($root . 'plugins/cli-clock.json'), true)['tick'] ?? 1);
+    $now = 0.0;
+    $core['search:reindex'] = new \CMS\Cli\Commands\SearchReindexCommand(null, static function () use (&$now, $tick): float {
+        return $now += $tick;
+    });
+}
+$app = new \CMS\Cli\Application($core, null, null, static fn (): bool => false, static fn (): ?bool => null, null, $plugins);
 exit($app->run(array_merge(['cli.php'], $args)));
