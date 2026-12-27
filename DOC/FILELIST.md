@@ -71,7 +71,7 @@ Das CMS lädt Themes und Plugins nur aus `CMS/themes/` und `CMS/plugins/`.
 | `README.md` | public README |
 | `Changelog.md` | changelog |
 
-`ASSETS/` and `tools/` are not part of this repository. The automated tests are versioned and run in CI; the documentation does not list individual test suites. / `ASSETS/` und `tools/` gehören nicht zu diesem Repository. Die automatisierten Tests sind versioniert und laufen in der CI; die Dokumentation nennt keine einzelnen Test-Suiten.
+`ASSETS/` and `tools/` are not part of this repository. The automated tests are versioned in the repository; the documentation does not list individual test suites. / `ASSETS/` und `tools/` gehören nicht zu diesem Repository. Die automatisierten Tests sind im Repository versioniert; die Dokumentation nennt keine einzelnen Test-Suiten.
 
 Rule: **always know whether you are editing runtime, documentation, or source context.**
 
