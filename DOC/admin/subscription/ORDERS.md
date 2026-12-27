@@ -5,7 +5,7 @@
 
 ## English (summary)
 
-Orders and manual subscription assignment are handled at `/admin/orders` (`CMS/admin/orders.php` → `CMS/admin/modules/subscriptions/OrdersModule.php` → `CMS/admin/views/subscriptions/orders.php`). Orders are stored in `cms_orders`, assignments in `cms_user_subscriptions`.
+Orders come from the public checkout `CMS/orders.php`, which the web server serves directly; since 4.3.6 it runs the regular bootstrap (session, security headers, helpers), the confirmation mail only uses letters, spaces, hyphens and apostrophes of the customer name (max. 60 characters) and goes to the same address at most three times in 24 hours. Orders and manual subscription assignment are handled at `/admin/orders` (`CMS/admin/orders.php` → `CMS/admin/modules/subscriptions/OrdersModule.php` → `CMS/admin/views/subscriptions/orders.php`). Orders are stored in `cms_orders`, assignments in `cms_user_subscriptions`.
 
 - Status filter: `pending`, `paid`, `cancelled`, `refunded`, `failed` (aliases `confirmed`/`completed` → `paid`).
 - Actions: `assign_subscription` (user, plan, cycle `monthly|yearly|lifetime`), `update_status`, `delete`. Since 4.3.3 a manual change to `paid` records `paid_at` once.
@@ -15,14 +15,25 @@ Orders and manual subscription assignment are handled at `/admin/orders` (`CMS/a
 
 ### Herkunft der Bestellungen
 
-Bestellungen entstehen im öffentlichen Checkout `CMS/orders.php` (Aufruf `/orders.php?plan=<id>&billing=monthly|yearly|lifetime`). Der Checkout
+Bestellungen entstehen im öffentlichen Checkout `CMS/orders.php` (Aufruf `/orders.php?plan=<id>&billing=monthly|yearly|lifetime`). Der Webserver liefert die Datei direkt aus, nicht über `index.php`. Seit 4.3.6 startet sie deshalb selbst den Bootstrap im Modus `web` (`CMS\Bootstrap::instance()`): Sitzung, Sicherheits-Header und CSP aus `Security::init()`, Anmeldung, Plugins, Theme und die globalen Hilfsfunktionen. Die `style`-Attribute der Kassenseite überführt wie bei allen Seiten der `InlineStyleRewriter` in nonce-geschützte Klassen. Die Sitzungsbereinigung (Garbage Collection) läuft auf der Kassenseite nicht; sie bleibt `index.php` überlassen, das die eingestellte Sitzungsdauer kennt. Bis 4.3.5 fehlte der Bootstrap (Audit 4.3.6 RACE-01): Das CSRF-Token ließ sich ohne Sitzung nie prüfen, niemand konnte bestellen, und das Standard-Theme brach mit einem Fatal Error ab (`esc_html()` undefiniert). Der Checkout
 
 1. ist nur erreichbar, wenn die Core-Module `subscriptions` und `subscription_ordering` aktiv sind (sonst Weiterleitung auf `/`),
 2. lädt ausschließlich aktive Pakete,
 3. berechnet Netto/Steuer/Brutto aus `tax_rate` und `tax_included`,
 4. verlinkt AGB- und Widerrufsseite aus den Paketeinstellungen,
 5. prüft das CSRF-Token `checkout_process`,
-6. fügt die Bestellung mit Status `pending` zunächst unter einer eindeutigen vorläufigen `order_number` ein und ersetzt sie anschließend anhand der echten Zeilen-ID durch die endgültige Nummer.
+6. begrenzt Bestellungen auf fünf je IP-Adresse und Stunde (`login_attempts`, Aktion `checkout_order`),
+7. fügt die Bestellung mit Status `pending` zunächst unter einer eindeutigen vorläufigen `order_number` ein und ersetzt sie anschließend anhand der echten Zeilen-ID durch die endgültige Nummer,
+8. reiht eine Bestätigung an die eingegebene E-Mail-Adresse und eine Kopie an `ADMIN_EMAIL` in die Mail-Warteschlange ein (`cms_mail()`).
+
+### Bestellbestätigung
+
+Die Empfängeradresse der Bestätigung ist frei eingegeben und nicht bestätigt. Seit 4.3.6 (Audit 4.3.6 ACCESS-07) gilt deshalb:
+
+- **Name in der Anrede:** `cms_checkout_mail_name()` übernimmt aus Vor- und Nachname nur Buchstaben (auch Umlaute und Akzente), Leerzeichen, Bindestrich und Apostroph und kürzt auf 60 Zeichen. Ziffern, Satzzeichen, Adressen und Links fallen weg; ohne Buchstaben lautet die Anrede „Guten Tag,“. Der übrige Mailtext ist fest. In der Bestellung selbst bleibt der Name wie eingegeben.
+- **Grenze je Empfänger:** höchstens drei Bestätigungen je Adresse in 24 Stunden, über alle IP-Adressen und Sitzungen (`cms_checkout_claim_confirmation()`, `login_attempts` mit Aktion `checkout_confirm`, Groß-/Kleinschreibung gleich). Darüber wird die Bestellung trotzdem angenommen; die Erfolgsseite meldet dann, dass die Bestätigung gerade nicht versendet werden konnte, und nennt die Bestellnummer. Die Kopie an `ADMIN_EMAIL` geht immer.
+
+So lässt sich der Checkout nicht mehr nutzen, um im Namen der Website beliebige Texte an fremde Adressen zu schicken.
 
 Checkout-Felder werden mit `cms_checkout_post_string(string $key, int $maxLength = 190)` aus `$_POST` gelesen. Der Helfer akzeptiert nur Zeichenketten; Arrays oder andere Typen werden zu `''`, Steuerzeichen entfernt, Außenraum getrimmt und die Ausgabe auf die jeweilige Feldgrenze gekürzt. Dadurch führen manipulierte Arrays wie `first_name[]=x` zu einer Validierungsablehnung statt zu einem `TypeError`.
 

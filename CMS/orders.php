@@ -86,6 +86,17 @@ if (file_exists(__DIR__ . '/config.php')) {
 // Load autoloader
 require_once CORE_PATH . 'autoload.php';
 
+// Audit 4.3.6 (RACE-01): Der Webserver liefert orders.php direkt aus, nicht über index.php. Ohne Bootstrap gab es keine
+// Sitzung (das CSRF-Token des Formulars ließ sich nie prüfen, niemand konnte bestellen), keine Sicherheits-Header und keine
+// globalen Hilfsfunktionen (esc_html() im Theme → Fatal Error). Bootstrap im Modus „web“ wie index.php: Migrationen,
+// Security::init() mit Sitzung und Headern, Auth, Plugins, Theme, includes/functions.php.
+// Die Sitzungsbereinigung (GC) überlässt diese Datei index.php: nur dort ist die Lebensdauer aus den Einstellungen bekannt,
+// mit dem PHP-Standard (24 Minuten) würde ein Checkout-Aufruf länger ruhende Sitzungen anderer Konten löschen.
+if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE) {
+    ini_set('session.gc_probability', '0');
+}
+\CMS\Bootstrap::instance();
+
 use CMS\Auth;
 use CMS\CacheManager;
 use CMS\Database;
@@ -124,12 +135,56 @@ function cms_checkout_bool_setting(array $settings, string $key, string $default
 }
 
 /**
+ * Audit 4.3.6 (ACCESS-07): Kundenname für die Anrede der Bestätigungsmail. Die Mail geht an eine frei eingegebene,
+ * unbestätigte Adresse; ein Name wie „Ihre Zahlung ist fehlgeschlagen, bitte unter 0123 … anrufen: https://…“ machte sie
+ * zum Werkzeug für Phishing im Namen der Website. Erlaubt sind nur Buchstaben (auch Umlaute und Akzente), Leerzeichen,
+ * Bindestrich und Apostroph, höchstens 60 Zeichen. Ohne Buchstaben bleibt die Anrede ohne Namen.
+ */
+function cms_checkout_mail_name(string $name, int $maxLength = 60): string
+{
+    // Ränder ohne Leerzeichen, Bindestrich und Apostroph (per Regex: trim() arbeitet byteweise und zerlegte Mehrbyte-Zeichen).
+    $edges = static fn (string $value): string => (string) preg_replace("/^[ '’-]+|[ '’-]+$/u", '', $value);
+    $name = (string) preg_replace("/[^\\p{L}\\p{M} '’-]+/u", ' ', $name);
+    $name = $edges((string) preg_replace('/ {2,}/', ' ', $name));
+    if (preg_match('/\\p{L}/u', $name) !== 1) {
+        return '';
+    }
+    if (mb_strlen($name) > $maxLength) {
+        $name = $edges(mb_substr($name, 0, $maxLength));
+    }
+
+    return $name;
+}
+
+/**
+ * Audit 4.3.6 (ACCESS-07): Reserviert eine Bestellbestätigung für die Empfängeradresse, höchstens `$limit` je `$window`
+ * Sekunden (Standard 3 je 24 Stunden) über alle IPs und Sitzungen. Zählt vor dem Versand und prüft danach erneut
+ * (gleichzeitige Bestellungen), wie FormSpamGuard::claimConfirmation(). Groß-/Kleinschreibung der Adresse zählt gleich.
+ */
+function cms_checkout_claim_confirmation(string $email, int $limit = 3, int $window = 86400): bool
+{
+    $identifier = strtolower(trim($email));
+    if ($identifier === '') {
+        return false;
+    }
+    if (!Security::checkDbIdentifierRateLimit($identifier, 'checkout_confirm', $limit, $window)) {
+        return false;
+    }
+    Security::recordDbRateLimitAttempt(Security::getClientIp(), 'checkout_confirm', $identifier);
+
+    return Security::checkDbIdentifierRateLimit($identifier, 'checkout_confirm', $limit + 1, $window);
+}
+
+/**
  * Bestellbestätigung an Kunde und Kopie an ADMIN_EMAIL. Fehler brechen die Bestellung nicht ab.
+ * Audit 4.3.6 (ACCESS-07): Name in der Anrede bereinigt (cms_checkout_mail_name()), höchstens drei Bestätigungen je
+ * Empfängeradresse und Tag (cms_checkout_claim_confirmation()); die Kopie an ADMIN_EMAIL geht immer.
  *
  * @param array<string, float> $totals
  */
 function cms_checkout_send_confirmation(string $email, string $orderNumber, string $planName, string $billing, array $totals, string $paymentMethod, string $customerName): bool
 {
+    $customerName = cms_checkout_mail_name($customerName);
     $siteName = defined('SITE_NAME') ? (string) SITE_NAME : '365CMS';
     $cycleLabels = ['monthly' => 'monatlich', 'yearly' => 'jährlich', 'lifetime' => 'einmalig'];
     $paymentLabels = ['invoice' => 'Rechnung', 'stripe' => 'Kreditkarte (Stripe)', 'paypal' => 'PayPal'];
@@ -160,7 +215,13 @@ function cms_checkout_send_confirmation(string $email, string $orderNumber, stri
                 ? cms_mail($to, $subject, $body, $plainHeaders)
                 : \CMS\Services\MailService::getInstance()->sendPlain($to, $subject, $body);
         };
-        $sent = $sendPlain($email, 'Ihre Bestellung ' . $orderNumber, implode("\n", $lines));
+        if (cms_checkout_claim_confirmation($email)) {
+            $sent = $sendPlain($email, 'Ihre Bestellung ' . $orderNumber, implode("\n", $lines));
+        } else {
+            Logger::instance()->withChannel('orders.checkout')->notice('Bestellbestätigung nicht versendet: Grenze je Empfängeradresse erreicht.', [
+                'order_number' => $orderNumber,
+            ]);
+        }
         if (defined('ADMIN_EMAIL') && filter_var((string) ADMIN_EMAIL, FILTER_VALIDATE_EMAIL)) {
             $sendPlain((string) ADMIN_EMAIL, 'Neue Bestellung ' . $orderNumber, implode("\n", array_merge(['Neue Bestellung über den Checkout:', '', 'Kunde: ' . $email], array_slice($lines, 4, 4))));
         }
@@ -492,6 +553,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     }
+}
+
+// Audit 4.3.6 (RACE-01): style-Attribute der Kassenseite wie bei Seiten über index.php (Bootstrap::run) in
+// nonce-geschützte Klassen überführen; die CSP aus Security::init() blockiert sie sonst (style-src-attr).
+if (class_exists(\CMS\Http\InlineStyleRewriter::class)) {
+    \CMS\Http\InlineStyleRewriter::startBuffer(Security::instance()->getNonce());
 }
 
 // Render Page

@@ -54,6 +54,7 @@ trusted-types cms365 default sanitize-html dompurify; require-trusted-types-for 
 - Session-Bindung an ein HMAC-signiertes Geräte-Cookie (`cms_device`, 2 h, enthält Benutzer-ID, Zeitstempel und Hash der Session-ID) erschwert Session-Diebstahl.
 - Cookie-Domain wird bei Alias-/Hub-Domains bewusst host-only gesetzt (`CMS/index.php`).
 - Seit 3.5.0 startet die Session für anonyme GET-/HEAD-Seiten erst, wenn sie gebraucht wird (Formular-Token, Login, Warenkorb): kein `Set-Cookie`, Antwort bleibt `public` und damit CDN-cachebar. Wird `$_SESSION` im Request beschrieben, startet `index.php` die Session am Ende des Requests und schaltet die Antwort auf `private`. Sofort gestartet wird bei vorhandenem Session- oder `cms_device`-Cookie, allen Nicht-GET-Anfragen, CLI sowie unter `/admin`, `/member`, `/api`, `/install`, Login/Registrierung/Passwort-Reset/MFA, `/order`, `/checkout`. Abschalten: `define('CMS_LAZY_SESSIONS', false);`.
+- Der direkt ausgelieferte Checkout `orders.php` läuft nicht über `index.php`. Seit 4.3.6 startet er den Bootstrap selbst (Sitzung über `Security::init()` mit denselben Cookie-Optionen, Sicherheits-Header, CSP mit Style-Rewriter, Hilfsfunktionen); vorher hatte er keine Sitzung und keine Header ([../admin/subscription/ORDERS.md](../admin/subscription/ORDERS.md)). Die Sitzungsbereinigung (GC) startet er nicht, weil nur `index.php` die eingestellte Sitzungsdauer kennt.
 
 ### 5. Authentifizierung
 
