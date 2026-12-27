@@ -254,7 +254,15 @@ T::run('AP-14 WCAG 1.4.12: Textabstände ohne abgeschnittenen Text und ohne Übe
     $admin = a11yPagesRead('assets/css/admin.css');
     $col = a11yPagesRule($admin, '.page-header .row > .col') ?? '';
     T::check(str_contains($col, 'min-width: min-content;'), 'Admin-Seitenkopf: Titelspalte behält ihre Wortbreite, Aktionsbuttons rutschen darunter (/admin/forms bei 320 px)');
-    T::check(preg_match('/@media \(max-width: 575\.98px\) \{\s*\.page-body \.card \.btn:not\(\.btn-icon\) \{\s*white-space: normal;/', $admin) === 1, 'Admin bei schmalem Fenster: Buttons in Karten brechen um (/admin/seo-sitemap, /admin/roles)');
+    T::check(preg_match('/@media \(max-width: 575\.98px\) \{\s*\.page-body \.card \.btn:not\(\.btn-icon\),\s*\.cms-main \.card \.btn:not\(\.btn-icon\) \{\s*white-space: normal;/', $admin) === 1, 'Admin bei schmalem Fenster: Buttons in Karten brechen um (/admin/seo-sitemap, /admin/roles; 4.3.5 auch Seiten ohne .page-body wie /admin/ai-translation, dort +4 px bei 320 px)');
+
+    // 4.3.5: Menü-Editor, „Theme-Positionen“ bei 1.280 px – „Bearbeiten“ schrumpfte unter seine Textbreite und überdeckte den Positionsnamen.
+    $location = a11yPagesRule($admin, '.menu-theme-location') ?? '';
+    $locationText = a11yPagesRule($admin, '.menu-theme-location__text') ?? '';
+    T::check(str_contains($location, 'flex-wrap: wrap;'), 'Menü-Editor: „Bearbeiten“ rutscht unter den Positionsnamen, wenn die Breite nicht reicht');
+    T::check(str_contains($locationText, 'min-width: 0;') && str_contains($locationText, 'overflow-wrap: break-word;') && str_contains($locationText, 'min-content'), 'Menü-Editor: Positionsname mit dem längsten Wort als Basis, bricht notfalls um');
+    $menuView = a11yPagesRead('admin/views/menus/editor.php');
+    T::check(str_contains($menuView, 'menu-theme-location"') && str_contains($menuView, 'class="menu-theme-location__text"'), 'Menü-Editor: Positionszeilen tragen die Klassen');
 
     $shell = a11yPagesRead('assets/css/admin-shell.css');
     $crumb = a11yPagesRule($shell, '.cms-topbar__crumb.cms-topbar__crumb--current') ?? '';

@@ -9320,8 +9320,22 @@ body.admin-body .admin-section-toolbar__actions {
 /* Schmale Fenster: Beschriftungen von Buttons in Karten brechen um, statt die Seite zu verbreitern („Sitemap-Einstellungen
    speichern“, „Berechtigungen speichern“; Textabstände nach WCAG 1.4.12, Audit 4.2 AP-14). Reine Symbolbuttons bleiben. */
 @media (max-width: 575.98px) {
-    .page-body .card .btn:not(.btn-icon) {
+    .page-body .card .btn:not(.btn-icon),
+    .cms-main .card .btn:not(.btn-icon) {
         white-space: normal;
     }
+}
+
+/* Menü-Editor, Karte „Theme-Positionen“ (schmale Spalte): Reicht die Breite für Positionsname und „Bearbeiten“ nicht, rutscht der
+   Button unter den Namen, statt ihn zu überdecken (Basis ist das längste Wort); passt auch das nicht, bricht es um (Textabstände nach WCAG 1.4.12,
+   4.3.5; bis 4.3.4 ragte der Button bei 1.280 px über den Namen). Gleiches gilt für Seiten ohne .page-body wie /admin/ai-translation. */
+.menu-theme-location {
+    flex-wrap: wrap;
+}
+
+.menu-theme-location__text {
+    flex: 1 1 min-content;
+    min-width: 0;
+    overflow-wrap: break-word;
 }
 
