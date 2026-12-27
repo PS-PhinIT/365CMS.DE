@@ -46,6 +46,24 @@ final class FeedHooks
             Hooks::addAction($hook, $invalidate, 90);
         }
 
+        // 4.3.6 (PERF-18): Sortierschlüssel der Schlagwort-Zuordnungen (`post_tag_rel.sort_at` = COALESCE(published_at, created_at)
+        // des Beitrags) für Tag-Archiv und Tag-Feed nach jedem Speichern nachziehen (Datum, Status, Schlagwörter, Massenaktionen,
+        // Redaktionskalender). Täglich holt der Cron Zuordnungen nach, die Schreiber ohne diesen Hook angelegt oder verändert haben
+        // (Importe, Zusammenführen von Schlagwörtern); bis dahin sortieren Archiv und Feed eines betroffenen Schlagworts über die
+        // Beiträge (richtig, nur langsamer).
+        Hooks::addAction('cms_after_post_save', static function (mixed $id = 0): void {
+            self::guard('Sortierschlüssel der Schlagwörter', static function () use ($id): void {
+                if (is_numeric($id) && (int) $id > 0) {
+                    \CMS\Services\Schema\SchemaV29::refreshTagSortAt(\CMS\Database::instance(), (int) $id);
+                }
+            });
+        }, 5);
+        Hooks::addAction('cms_cron_daily', static function (): void {
+            self::guard('Sortierschlüssel der Schlagwörter (Abgleich)', static function (): void {
+                \CMS\Services\Schema\SchemaV29::fillTagSortAt(\CMS\Database::instance());
+            });
+        }, 45);
+
         // ── Feed-Aggregator ────────────────────────────────────────────────
         Hooks::addAction('register_routes', static function (mixed $router = null): void {
             if (is_object($router) && method_exists($router, 'addRoute')) {

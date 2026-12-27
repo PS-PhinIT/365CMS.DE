@@ -2203,18 +2203,17 @@ function meridian_get_tags(int $limit = 30): array
 
     try {
         $locale = meridian_current_request_locale();
-        if (!isset($overviewCache[$locale])) {
+        // 4.3.6 (PERF-19): nur die angezeigten Einträge laden (Zählung in SQL, LIMIT), nicht die ganze Übersicht.
+        $cacheKey = $locale . '|' . max(0, $limit);
+        if (!isset($overviewCache[$cacheKey])) {
             $repository = new \CMS\Routing\ThemeArchiveRepository();
-            $overviewCache[$locale] = $repository->getPublishedTagOverview(
+            $overviewCache[$cacheKey] = $repository->getPublishedTagOverview(
                 $locale,
-                meridian_post_locale_availability_expression('p')
+                meridian_post_locale_availability_expression('p'),
+                $limit > 0 ? $limit : null
             );
         }
-        $items = $overviewCache[$locale];
-
-        if ($limit > 0) {
-            $items = array_slice($items, 0, $limit);
-        }
+        $items = $overviewCache[$cacheKey];
 
         return array_values(array_map(static function (array $item): array {
             return [
@@ -2245,7 +2244,7 @@ function meridian_get_recent_posts(int $limit = 5, ?int $excludeId = null): arra
             $sql .= ' AND p.id != ?';
             $params[] = $excludeId;
         }
-        $sql .= ' ORDER BY p.published_at DESC LIMIT ?';
+        $sql .= ' ORDER BY p.published_at DESC, p.id DESC LIMIT ?';
         $params[] = $limit;
         $rows = $db->get_results($sql, $params);
         return $rows ? array_map(static fn(object $row): array => (array)$row, $rows) : [];
@@ -2270,7 +2269,7 @@ function meridian_get_related_posts(int $categoryId, int $excludeId, int $limit 
              FROM {$prefix}posts p
              LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
              WHERE " . (function_exists('cms_post_publication_where') ? cms_post_publication_where('p') : "p.status = 'published'") . " AND p.category_id = ? AND p.id != ?
-             ORDER BY p.published_at DESC LIMIT ?",
+             ORDER BY p.published_at DESC, p.id DESC LIMIT ?",
             [$categoryId, $excludeId, $limit]
         );
         return $rows ? array_map(static fn(object $row): array => (array)$row, $rows) : meridian_get_recent_posts($limit, $excludeId);

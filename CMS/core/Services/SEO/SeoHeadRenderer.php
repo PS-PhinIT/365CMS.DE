@@ -312,11 +312,11 @@ final class SeoHeadRenderer
         if ($this->settings->getSetting('technical_pagination_rel', '1') === '0') {
             return '';
         }
-        foreach (['p', 'page'] as $param) {
-            $value = $_GET[$param] ?? null;
-            if (is_string($value) && ctype_digit($value) && (int) $value > 1) {
-                return '?' . $param . '=' . (int) $value;
-            }
+        // 4.3.6 (CORE-01): Listen lesen `page` vor `p`; das Canonical trägt immer den Parameter der Seitenlinks (`?page=N`), auch
+        // wenn die Seite über einen alten Link `?p=N` aufgerufen wurde.
+        $value = $_GET['page'] ?? $_GET['p'] ?? null;
+        if (is_string($value) && ctype_digit($value) && (int) $value > 1) {
+            return '?page=' . (int) $value;
         }
 
         return '';

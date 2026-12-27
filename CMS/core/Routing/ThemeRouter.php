@@ -735,29 +735,62 @@ final class ThemeRouter
         $locale = $this->getResolvedContentLocale();
         $localeFilter = $this->buildPostLocaleAvailabilityExpression('p', $locale);
         $perPage = $this->configuredPostsPerPage(9);
-        $total = (int)$db->get_var("SELECT COUNT(*) FROM {$prefix}posts p WHERE " . \cms_post_publication_where('p') . " AND {$localeFilter}");
-        // Auf die letzte Seite begrenzen: Riesige ?p=-Werte liefen sonst als Float-OFFSET ins SQL (Syntaxfehler, HTTP 500).
-        $page = min(max(1, (int)($_GET['p'] ?? 1)), max(1, (int)ceil($total / $perPage)));
+        // 4.3.6 (CORE-01): wie alle Archive `?page=N` (Paginator des Themes, Canonical), `?p=N` bleibt für alte Links gültig.
+        $page = $this->requestedListPage();
+        $publication = \cms_post_publication_where('p');
+        // Gesamtzahl aus dem Übersichts-Cache (Zählung über idx_status_locale_* ohne Zeilenzugriff, bei 46.500 Beiträgen dennoch
+        // je Aufruf alle Indexeinträge).
+        $total = $this->archiveRepository->listStats('blog', $locale, $localeFilter, static fn (): array => [
+            'total' => (int) $db->get_var("SELECT COUNT(*) FROM {$prefix}posts p WHERE {$publication} AND {$localeFilter}"),
+        ])['total'] ?? 0;
+        $totalPages = max(1, (int) ceil($total / $perPage));
+        // 4.3.6 (CORE-07, PERF-20): Seiten hinter der letzten sind 404 wie in den Archiven. Vorher wurde ?p=99999 auf die letzte Seite
+        // geklemmt (Status 200, Canonical ?p=99999) und löste damit für jede große Zahl die teuerste Abfrage aus.
+        if ($page > $totalPages) {
+            $this->router->render404();
+            return;
+        }
         $offset = ($page - 1) * $perPage;
+        // 4.3.6 (PERF-20, CORE-07): Deferred Join. Erst nur IDs über den Index in Sortierreihenfolge (published_at, bei Gleichstand id,
+        // beides absteigend), ganze Zeilen samt LONGTEXT nur für die Seite. Vorher las OFFSET n alle n + 9 Zeilen komplett
+        // (60.000 Beiträge, OFFSET 45.000: 788 statt 15 ms). Die Gleichstand-Regel verhindert doppelte und fehlende Beiträge über
+        // Seiten hinweg bei gleichem Datum (z. B. nach einem Import).
+        $sortKey = $this->archiveRepository->postSortKey('p');
         $posts = $db->get_results(
             // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- Werte über Platzhalter; Spalten- und Sprachausdruck aus fester Liste bzw. geprüftem Sprachcode, LIMIT als Ganzzahl
             "SELECT p.*, c.name AS category_name, " . $this->categorySlugSelectExpression($locale) . ",
                     COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), NULLIF(u.username, ''), 'Autor') AS author_name
-             FROM {$prefix}posts p
+             FROM (
+                SELECT p.id, {$sortKey} AS sort_at
+                  FROM {$prefix}posts p
+                 WHERE {$publication} AND {$localeFilter}
+                 ORDER BY {$sortKey} DESC, p.id DESC
+                 LIMIT {$perPage} OFFSET {$offset}
+             ) pick
+             JOIN {$prefix}posts p ON p.id = pick.id
              LEFT JOIN {$prefix}users u ON u.id = p.author_id
              LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
-             WHERE " . \cms_post_publication_where('p') . " AND {$localeFilter}
-             ORDER BY p.published_at DESC
-             LIMIT {$perPage} OFFSET {$offset}"
+             ORDER BY pick.sort_at DESC, pick.id DESC"
         ) ?: [];
 
         ThemeManager::instance()->render('blog', [
             'posts' => $posts,
             'total' => $total,
             'currentPage' => $page,
-            'totalPages' => max(1, (int)ceil($total / $perPage)),
+            'totalPages' => $totalPages,
             'perPage' => $perPage,
         ]);
+    }
+
+    /**
+     * 4.3.6 (CORE-01): Seitenzahl einer öffentlichen Liste aus `?page=N` (Paginator des Themes, Canonical) oder `?p=N` (alte Links),
+     * mindestens 1.
+     */
+    private function requestedListPage(): int
+    {
+        $raw = $_GET['page'] ?? $_GET['p'] ?? 1;
+
+        return is_scalar($raw) ? max(1, (int) $raw) : 1;
     }
 
     public function renderCategoryArchive(string $slug): void
@@ -792,7 +825,7 @@ final class ThemeRouter
         }
 
         $query = trim(Request::stringFromGet('q'));
-        $page = max(1, (int) ($_GET['page'] ?? $_GET['p'] ?? 1));
+        $page = $this->requestedListPage();
         $perPage = $this->configuredPostsPerPage(10);
 
         $categoryIds = $this->archiveRepository->getCategoryArchiveIds((int) ($category->id ?? 0));
@@ -802,7 +835,7 @@ final class ThemeRouter
 
         // Audit 4.2 NEW-01 (Lasttest AP-12): Beiträge der Kategorie (Haupt- oder Zusatzkategorie) zuerst über die Indizes idx_category
         // und idx_category_id, statt für jeden veröffentlichten Beitrag „category_id IN … OR EXISTS …“ auszuwerten (50.000 Beiträge:
-        // 0,6 bis 0,8 s je Abfrage). Die Veröffentlichungs- und Sprachbedingung prüft der Optimierer dann über idx_status_locale_*.
+        // 0,6 bis 0,8 s je Abfrage). Die Veröffentlichungs- und Sprachbedingung wird danach an der Beitragszeile geprüft (Primärschlüssel).
         $categoryPlaceholders = implode(',', array_fill(0, count($categoryIds), '?'));
         $categoryPostsSql = "(SELECT id FROM {$prefix}posts WHERE category_id IN ({$categoryPlaceholders})
              UNION SELECT post_id FROM {$prefix}post_category_rel WHERE category_id IN ({$categoryPlaceholders}))";
@@ -816,10 +849,11 @@ final class ThemeRouter
         }
 
         $whereSql = implode(' AND ', $where);
-        // Mit Suchbegriff muss jede Zeile gelesen werden (LIKE auf Titel, Auszug, Inhalt): dann ausdrücklich erst die Beiträge der
-        // Kategorie, sonst liest der Optimierer alle veröffentlichten Beiträge (50.000 Beiträge: 0,8 statt 2,2 s je Abfrage).
-        // Ohne Suchbegriff wählt er selbst (Index idx_status_locale_* ohne Zeilenzugriff, bei kleinen Kategorien die Kategorie zuerst).
-        $joinOrder = $query !== '' ? 'STRAIGHT_JOIN ' : '';
+        // Immer ausdrücklich erst die Beiträge der Kategorie (wie Kategorie-Feed und Admin-Beitragsliste). Mit Suchbegriff muss ohnehin
+        // jede Zeile gelesen werden (LIKE auf Titel, Auszug, Inhalt; 50.000 Beiträge: 0,8 statt 2,2 s je Abfrage). 4.3.6 (PERF-05):
+        // Ohne Suchbegriff wählte MySQL 8.0 bei 25.000 Beiträgen sonst den Einstieg über posts mit idx_expires (8.334 Zeilen, 5 %
+        // gefiltert) statt über die Kategorie; MariaDB war schon vorher richtig.
+        $joinOrder = 'STRAIGHT_JOIN ';
         $total = (int) $db->get_var(
             "SELECT {$joinOrder}COUNT(*)
              FROM {$categoryPostsSql} cat
@@ -836,15 +870,15 @@ final class ThemeRouter
 
         // Sortiert werden nur IDs, ganze Zeilen nur für die Seite; p.id DESC macht die Reihenfolge bei gleichem Datum eindeutig (kein
         // Doppeln über Seiten). Ohne Suchbegriff der Sortierschlüssel COALESCE(published_at, created_at) in zwei getrennten Teilen: mit
-        // Datum ist er published_at und steht im Index idx_status_locale_* (ohne Zeilenzugriff), created_at wird nur für Beiträge ohne
-        // Veröffentlichungsdatum gelesen (50.000 Beiträge, Kategorie mit 9.900: 35 statt 440 ms).
+        // Datum ist er published_at, created_at gilt nur für Beiträge ohne Veröffentlichungsdatum (50.000 Beiträge, Kategorie mit 9.900:
+        // 35 statt 440 ms). Beide Teile beginnen bei den Beiträgen der Kategorie und lesen die Beitragszeile über den Primärschlüssel.
         if ($query === '') {
-            $pickSql = "SELECT p.id, p.published_at AS sort_at
+            $pickSql = "SELECT STRAIGHT_JOIN p.id, p.published_at AS sort_at
                   FROM {$categoryPostsSql} cat
                   JOIN {$prefix}posts p ON p.id = cat.id
                  WHERE {$whereSql} AND p.published_at IS NOT NULL
                 UNION ALL
-                SELECT p.id, p.created_at AS sort_at
+                SELECT STRAIGHT_JOIN p.id, p.created_at AS sort_at
                   FROM {$categoryPostsSql} cat
                   JOIN {$prefix}posts p ON p.id = cat.id
                  WHERE {$whereSql} AND p.published_at IS NULL";
@@ -932,7 +966,7 @@ final class ThemeRouter
         $prefix = $db->getPrefix();
         $locale = $this->getResolvedContentLocale();
         $query = trim(Request::stringFromGet('q'));
-        $page = max(1, (int) ($_GET['page'] ?? $_GET['p'] ?? 1));
+        $page = $this->requestedListPage();
         $perPage = $this->configuredPostsPerPage(10);
 
         $tagRow = $db->get_row(
@@ -944,8 +978,10 @@ final class ThemeRouter
         );
 
         if ($tagRow !== null) {
-            $where = [\cms_post_publication_where('p'), $this->buildPostLocaleAvailabilityExpression('p', $locale), 'ptr.tag_id = ?'];
-            $params = [(int) ($tagRow->id ?? 0)];
+            $tagId = (int) ($tagRow->id ?? 0);
+            $localeFilter = $this->buildPostLocaleAvailabilityExpression('p', $locale);
+            $where = [\cms_post_publication_where('p'), $localeFilter, 'ptr.tag_id = ?'];
+            $params = [$tagId];
 
             if ($query !== '') {
                 $where[] = $this->buildLocalizedPostSearchClause('p', $locale);
@@ -954,13 +990,21 @@ final class ThemeRouter
             }
 
             $whereSql = implode(' AND ', $where);
-            $total = (int) $db->get_var(
-                "SELECT COUNT(DISTINCT p.id)
-                 FROM {$prefix}posts p
-                 INNER JOIN {$prefix}post_tag_rel ptr ON ptr.post_id = p.id
-                 WHERE {$whereSql}",
-                $params
-            );
+            // Zuordnungen des Schlagworts zuerst (eindeutig je Beitrag, kein DISTINCT nötig). `unsorted` zählt Zuordnungen ohne
+            // Sortierschlüssel `sort_at` (Schreiber ohne Pflege, Übernahme ausstehend); dann sortiert die Liste über die Beiträge.
+            $countSql = "SELECT STRAIGHT_JOIN COUNT(*) AS total, COALESCE(SUM(ptr.sort_at IS NULL), 0) AS unsorted
+                 FROM {$prefix}post_tag_rel ptr
+                 JOIN {$prefix}posts p ON p.id = ptr.post_id
+                 WHERE {$whereSql}";
+            $countRow = static function () use ($db, $countSql, $params): array {
+                $row = $db->get_row($countSql, $params);
+
+                return ['total' => (int) ($row->total ?? 0), 'unsorted' => (int) ($row->unsorted ?? 0)];
+            };
+            $stats = $query === ''
+                ? $this->archiveRepository->listStats('tag:' . $tagId, $locale, $localeFilter, $countRow)
+                : $countRow();
+            $total = (int) ($stats['total'] ?? 0);
 
             $totalPages = max(1, (int) ceil($total / $perPage));
             if (($query === '' && $total === 0) || $page > $totalPages) {
@@ -969,17 +1013,32 @@ final class ThemeRouter
             }
             $offset = ($page - 1) * $perPage;
 
+            // 4.3.6 (PERF-18, PERF-20, CORE-07): Deferred Join in der Reihenfolge des Index idx_post_tag_rel_tag_sort
+            // (tag_id, sort_at, post_id): sort_at = COALESCE(published_at, created_at) des Beitrags (Schema v29, gepflegt beim Speichern).
+            // Vorher sortierte die Liste alle Beiträge des Schlagworts per temporärer Tabelle und filesort nach COALESCE(…).
+            // Fehlt sort_at bei einer Zuordnung, sortiert sie nach dem Schlüssel der Beiträge (richtig, nur langsamer).
+            $pickSql = (int) ($stats['unsorted'] ?? 1) === 0
+                ? "SELECT STRAIGHT_JOIN ptr.post_id AS id, ptr.sort_at
+                     FROM {$prefix}post_tag_rel ptr
+                     JOIN {$prefix}posts p ON p.id = ptr.post_id
+                    WHERE {$whereSql}
+                    ORDER BY ptr.sort_at DESC, ptr.post_id DESC
+                    LIMIT {$perPage} OFFSET {$offset}"
+                : "SELECT STRAIGHT_JOIN p.id, COALESCE(p.published_at, p.created_at) AS sort_at
+                     FROM {$prefix}post_tag_rel ptr
+                     JOIN {$prefix}posts p ON p.id = ptr.post_id
+                    WHERE {$whereSql}
+                    ORDER BY COALESCE(p.published_at, p.created_at) DESC, p.id DESC
+                    LIMIT {$perPage} OFFSET {$offset}";
             $posts = $db->get_results(
                 // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- Werte über Platzhalter; Spalten- und Sprachausdruck aus fester Liste bzw. geprüftem Sprachcode, LIMIT als Ganzzahl
-                "SELECT DISTINCT p.*, c.name AS category_name, " . $this->categorySlugSelectExpression($locale) . ",
+                "SELECT p.*, c.name AS category_name, " . $this->categorySlugSelectExpression($locale) . ",
                         COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), NULLIF(u.username, ''), 'Autor') AS author_name
-                 FROM {$prefix}posts p
-                 INNER JOIN {$prefix}post_tag_rel ptr ON ptr.post_id = p.id
+                 FROM ({$pickSql}) pick
+                 JOIN {$prefix}posts p ON p.id = pick.id
                  LEFT JOIN {$prefix}users u ON u.id = p.author_id
                  LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
-                 WHERE {$whereSql}
-                 ORDER BY COALESCE(p.published_at, p.created_at) DESC
-                 LIMIT {$perPage} OFFSET {$offset}",
+                 ORDER BY pick.sort_at DESC, pick.id DESC",
                 $params
             ) ?: [];
 
@@ -1004,9 +1063,17 @@ final class ThemeRouter
             return;
         }
 
+        // 4.3.6 (PERF-02): Unbekannter Slug. Nach der Übernahme der Freitext-Schlagwörter nach post_tag_rel (Schema v29) gibt es keine
+        // Schlagwörter nur in posts.tags mehr: sofort 404. Vorher lud jede zufällige /tag/xyz-Adresse alle veröffentlichten Beiträge
+        // mit Schlagwörtern ohne LIMIT und zerlegte sie in PHP (25.000 Beiträge: 0,4 s je Aufruf). Bis zur Übernahme bleibt die
+        // Suche im Freitext; ein Fehltreffer wird je Slug gemerkt, bis sich Beiträge ändern.
+        if ($this->archiveRepository->legacyTagsMigrated() || $this->archiveRepository->isLegacyTagMiss($normalizedSlug)) {
+            $this->router->render404();
+            return;
+        }
+
         // Legacy-Fallback (Tags nur als Freitext in posts.tags): zuerst nur ID und Tag-Feld laden,
-        // Volltextzeilen anschließend nur für die passenden Beiträge (vorher lud jede unbekannte
-        // /tag/xyz-URL alle getaggten Beiträge samt Inhalt).
+        // Volltextzeilen anschließend nur für die passenden Beiträge.
         $publicationWhere = \cms_post_publication_where('p') . " AND " . $this->buildPostLocaleAvailabilityExpression('p', $locale);
         $tagRows = $db->get_results(
             "SELECT p.id, p.tags FROM {$prefix}posts p
@@ -1029,21 +1096,25 @@ final class ThemeRouter
                 break;
             }
         }
+        unset($tagRows);
 
-        $rows = [];
-        if ($matchingIds !== []) {
-            $placeholders = implode(',', array_fill(0, count($matchingIds), '?'));
-            $rows = $db->get_results(
-                "SELECT p.*, c.name AS category_name,
-                        COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), NULLIF(u.username, ''), 'Autor') AS author_name
-                 FROM {$prefix}posts p
-                 LEFT JOIN {$prefix}users u ON u.id = p.author_id
-                 LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
-                   WHERE p.id IN ({$placeholders}) AND {$publicationWhere}
-                 ORDER BY COALESCE(p.published_at, p.created_at) DESC",
-                $matchingIds
-            ) ?: [];
+        if ($matchingIds === []) {
+            $this->archiveRepository->rememberLegacyTagMiss($normalizedSlug);
+            $this->router->render404();
+            return;
         }
+
+        $placeholders = implode(',', array_fill(0, count($matchingIds), '?'));
+        $rows = $db->get_results(
+            "SELECT p.*, c.name AS category_name,
+                    COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), NULLIF(u.username, ''), 'Autor') AS author_name
+             FROM {$prefix}posts p
+             LEFT JOIN {$prefix}users u ON u.id = p.author_id
+             LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
+               WHERE p.id IN ({$placeholders}) AND {$publicationWhere}
+             ORDER BY COALESCE(p.published_at, p.created_at) DESC, p.id DESC",
+            $matchingIds
+        ) ?: [];
 
         $allMatchingPosts = [];
         $matchingPosts = [];
@@ -1148,12 +1219,17 @@ final class ThemeRouter
         $authorId = (int)($author['id'] ?? 0);
         $localeFilter = $this->buildPostLocaleAvailabilityExpression('p', $locale);
 
-        $total = (int)$db->get_var(
-            "SELECT COUNT(*) FROM {$prefix}posts p WHERE p.author_id = ? AND " . \cms_post_publication_where('p') . " AND {$localeFilter}",
-            [$authorId]
-        );
+        $publication = \cms_post_publication_where('p');
+        // 4.3.6 (PERF-21): Gesamtzahl aus dem Übersichts-Cache; gezählt über idx_posts_author_status_published (Schema v29). Vorher
+        // lief die Zählung bei jedem Aufruf (60.000 Beiträge eines Autors: 680 ms).
+        $total = $this->archiveRepository->listStats('author:' . $authorId, $locale, $localeFilter, static fn (): array => [
+            'total' => (int) $db->get_var(
+                "SELECT COUNT(*) FROM {$prefix}posts p WHERE p.author_id = ? AND {$publication} AND {$localeFilter}",
+                [$authorId]
+            ),
+        ])['total'] ?? 0;
         $totalPages = max(1, (int)ceil($total / $perPage));
-        $page = max(1, (int)($_GET['page'] ?? 1));
+        $page = $this->requestedListPage();
         // Wie Kategorie-/Tag-Archive: überzählige Seiten sind 404. Riesige ?page=-Werte liefen sonst
         // als Float-OFFSET ins SQL (Syntaxfehler, HTTP 500).
         if ($page > $totalPages) {
@@ -1162,14 +1238,23 @@ final class ThemeRouter
         }
         $offset = ($page - 1) * $perPage;
 
+        // 4.3.6 (PERF-21, CORE-07): sortiert wie der Blog nach published_at, bei Gleichstand id (Reihenfolge aus dem Index
+        // idx_posts_author_status_published statt filesort über alle Beiträge des Autors nach COALESCE(…): 60.000 Beiträge 626 statt
+        // 0,5 ms), ganze Zeilen nur für die Seite (Deferred Join).
+        $sortKey = $this->archiveRepository->postSortKey('p');
         $posts = $db->get_results(
             // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- Werte über Platzhalter; Spalten- und Sprachausdruck aus fester Liste bzw. geprüftem Sprachcode, LIMIT als Ganzzahl
             "SELECT p.*, c.name AS category_name, " . $this->categorySlugSelectExpression($locale) . "
-             FROM {$prefix}posts p
+             FROM (
+                SELECT p.id, {$sortKey} AS sort_at
+                  FROM {$prefix}posts p
+                 WHERE p.author_id = ? AND {$publication} AND {$localeFilter}
+                 ORDER BY {$sortKey} DESC, p.id DESC
+                 LIMIT {$perPage} OFFSET {$offset}
+             ) pick
+             JOIN {$prefix}posts p ON p.id = pick.id
              LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
-             WHERE p.author_id = ? AND " . \cms_post_publication_where('p') . " AND {$localeFilter}
-             ORDER BY COALESCE(p.published_at, p.created_at) DESC
-             LIMIT {$perPage} OFFSET {$offset}",
+             ORDER BY pick.sort_at DESC, pick.id DESC",
             [$authorId]
         ) ?: [];
 
@@ -1234,14 +1319,17 @@ final class ThemeRouter
             return null;
         }
 
-        $publishedPosts = (int) $db->get_var(
-            "SELECT COUNT(*)
+        // 4.3.6 (PERF-21): nur „hat mindestens einen veröffentlichten Beitrag?“ – erster Treffer genügt (vorher COUNT über alle
+        // Beiträge des Autors: 60.000 Beiträge 700 ms, jetzt unter 1 ms über idx_posts_author_status_published bzw. idx_author).
+        $hasPublishedPost = $db->get_var(
+            "SELECT 1
              FROM {$prefix}posts
-             WHERE author_id = ? AND " . \cms_post_publication_where() . "",
+             WHERE author_id = ? AND " . \cms_post_publication_where() . "
+             LIMIT 1",
             [$resolvedUserId]
         );
 
-        if ($publishedPosts <= 0) {
+        if ($hasPublishedPost === null) {
             return null;
         }
 

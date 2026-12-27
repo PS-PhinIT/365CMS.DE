@@ -26,6 +26,8 @@ $pdo  = $db->getConnection();
 $prefix = $db->getPrefix();
 // Öffentlich sichtbar: veröffentlicht und nicht für die Zukunft geplant.
 $publishedWhere = function_exists('cms_post_publication_where') ? cms_post_publication_where('p') : "p.status = 'published'";
+// 4.3.6 (CORE-07): wie Blog und Archive nach published_at (bei Beiträgen ohne Datum COALESCE mit created_at), bei Gleichstand nach ID.
+$latestOrder = (new \CMS\Routing\ThemeArchiveRepository())->postSortKey('p') . ' DESC, p.id DESC';
 
 // Hero-Post (neuester veröffentlichter Beitrag mit Bild, falls vorhanden)
 $heroPost = null;
@@ -36,7 +38,7 @@ try {
          LEFT JOIN {$prefix}users u ON p.author_id = u.id
          LEFT JOIN {$prefix}post_categories c ON p.category_id = c.id
          WHERE {$publishedWhere}
-         ORDER BY p.published_at DESC
+         ORDER BY {$latestOrder}
          LIMIT 1"
     );
     $stmt->execute();
@@ -55,7 +57,7 @@ try {
          LEFT JOIN {$prefix}users u ON p.author_id = u.id
          LEFT JOIN {$prefix}post_categories c ON p.category_id = c.id
          WHERE {$publishedWhere} AND p.id != :exclude
-         ORDER BY p.published_at DESC
+         ORDER BY {$latestOrder}
          LIMIT 5"
     );
     $stmt->execute([':exclude' => $excludeId]);
@@ -102,7 +104,7 @@ try {
          LEFT JOIN {$prefix}users u ON p.author_id = u.id
          LEFT JOIN {$prefix}post_categories c ON p.category_id = c.id
          WHERE {$publishedWhere} AND p.id NOT IN ($placeholders)
-         ORDER BY p.published_at DESC
+         ORDER BY {$latestOrder}
          LIMIT 2"
     );
     $stmt->execute($allExclude);

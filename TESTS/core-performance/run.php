@@ -63,13 +63,13 @@ function pages(): array
 {
     return [
         ['Startseite', '/', null, 22, 200],
-        ['Blog', '/blog', null, 21, 200],
-        ['Blog Seite 50', '/blog?page=50', null, 21, 200],
+        ['Blog', '/blog', null, 20, 200],
+        ['Blog Seite 50', '/blog?page=50', null, 20, 200],
         ['Beitrag', '/blog/beitrag-4000', null, 25, 200],
         ['Seite', '/seite-5', null, 22, 200],
         ['Kategorie', '/kategorie/kategorie-3', null, 23, 200],
-        ['Schlagwort', '/tag/schlagwort-5', null, 22, 200],
-        ['Autor', '/author/admin', null, 25, 200],
+        ['Schlagwort', '/tag/schlagwort-5', null, 21, 200],
+        ['Autor', '/author/admin', null, 24, 200],
         ['Suche', '/search?q=Technik', null, 29, 200],
         ['Suche ohne Treffer', '/search?q=xyznichtda', null, 27, 200],
         ['404', '/gibt-es-nicht-12345', null, 22, 404],
@@ -172,6 +172,10 @@ if (($argv[1] ?? '') === '--install') {
     installSite((string) $argv[2], (string) $argv[3]);
     exit(0);
 }
+if (($argv[1] ?? '') === '--save-hook') {
+    runSaveHook((string) $argv[2], (int) $argv[4]);
+    exit(0);
+}
 
 // Ohne Datenbankserver: Sprachkatalog-Cache, Rechte je Rolle, Verschiebe-Ziele, Kategorie-Zahlen (läuft immer).
 require __DIR__ . '/contracts.php';
@@ -222,6 +226,8 @@ $sizes['media'] = max(500, $sizes['media']);
 $seeded = CoreSiteFixture::seed(sitePdo($dbName), 'cms_', $sizes, $siteDir . '/uploads');
 // Medien-Verwendungsindex als aufgebaut markieren und füllen wie nach dem Lauf unter Medien → Werkzeuge (Ordneransicht nutzt ihn).
 seedMediaUsage(sitePdo($dbName), $seeded);
+// Schema v29: Sortierschlüssel der Schlagwort-Zuordnungen wie nach dem Datenbank-Update (die Fixture schreibt die Zuordnungen ohne).
+sitePdo($dbName)->exec('UPDATE cms_post_tag_rel r JOIN cms_posts p ON p.id = r.post_id SET r.sort_at = COALESCE(p.published_at, p.created_at)');
 T::info(sprintf('Testinstallation: %d Beiträge, %d Seiten, %d Benutzer, %d Medien, %d Kommentare in %.1f s', $seeded['posts'], $seeded['pages'], $seeded['users'], $seeded['media'], $seeded['comments'], microtime(true) - $started));
 
 [$server, $base] = startServer($siteDir);
@@ -480,6 +486,9 @@ T::run('Kategorie-Feed und Admin-Beitragsliste nach Kategorie: EXPLAIN liest nur
     }
 });
 
+// 4.3.6 (AP-436-04): Blog, Archive und Schlagwörter (Seitenaufteilung, Sortierung, Abfrageform, Speicher).
+require __DIR__ . '/archives.php';
+
 // Audit 4.2 AP-12.2 (Rest): Der CSV-Export blätterte vor 4.3.5 mit LIMIT 500 OFFSET n durch alle Eingänge. Jeder Stapel las alle
 // vorherigen Zeilen erneut (quadratisch; 150.000 Eingänge auf MySQL 8.0: über 200 s ohne Ausgabe), und Eingänge, die während des
 // Exports hinzukamen oder gelöscht wurden, verschoben die Stapel (doppelte oder fehlende Zeilen). Jetzt über (created_at, id).
@@ -662,6 +671,29 @@ function installSite(string $siteDir, string $dbName): void
 }
 
 /**
+ * Hook `cms_after_post_save` im Prozess der Testinstallation (Konfiguration und Klassen der Installation, eigene Verbindung), wie
+ * nach dem Speichern im Beitragseditor. Für die Pflege von `post_tag_rel.sort_at` (4.3.6, PERF-18).
+ */
+function runSaveHook(string $siteDir, int $postId): void
+{
+    define('ABSPATH', $siteDir . '/');
+    if (version_compare(PHP_VERSION, '8.4.1', '<')) {
+        define('CMS_MIN_PHP_VERSION', PHP_VERSION);
+    }
+    require_once $siteDir . '/config.php';
+    spl_autoload_register(static function (string $class) use ($siteDir): void {
+        if (str_starts_with($class, 'CMS\\')) {
+            $file = $siteDir . '/core/' . str_replace('\\', '/', substr($class, 4)) . '.php';
+            if (is_file($file)) {
+                require_once $file;
+            }
+        }
+    });
+    \CMS\Services\FeatureHooks\FeedHooks::register();
+    \CMS\Hooks::doAction('cms_after_post_save', $postId, [], []);
+}
+
+/**
  * Verwendungsindex der Medien wie nach dem Neuaufbau: je Beitrag und Seite die Verwendung des Beitragsbilds und des Bildes im
  * Inhalt (Pfade aus der Fixture), dazu der Zeitstempel des Aufbaus.
  *
@@ -775,6 +807,11 @@ function startServer(string $siteDir, int $workers = 1, bool $opcache = false): 
     }
     // Lasttest: OPcache wie im Betrieb (sonst übersetzt jeder Aufruf den ganzen Code neu); die Zählläufe brauchen es nicht.
     $command = $opcache ? [PHP_BINARY, '-d', 'opcache.enable_cli=1', '-S', '127.0.0.1:' . $port, '-t', $siteDir, __DIR__ . '/router.php'] : [PHP_BINARY, '-S', '127.0.0.1:' . $port, '-t', $siteDir, __DIR__ . '/router.php'];
+    // 4.3.6 (PERF-19): Speichergrenze des Servers wie im Betrieb (z. B. 128M), Standard: die des Testprozesses.
+    $memoryLimit = (string) getenv('CMS_TEST_PERF_MEMORY_LIMIT');
+    if ($memoryLimit !== '') {
+        array_splice($command, 1, 0, ['-d', 'memory_limit=' . $memoryLimit]);
+    }
     $process = proc_open($command, [0 => ['file', '/dev/null', 'r'], 1 => ['file', $siteDir . '/logs/server.log', 'a'], 2 => ['file', $siteDir . '/logs/server.log', 'a']], $pipes, $siteDir, $env);
     $base = 'http://127.0.0.1:' . $port;
     for ($i = 0; $i < 100; $i++) {
@@ -810,7 +847,7 @@ function request(string $base, string $path, ?string $jar, string $stats, ?strin
     $body = (string) curl_exec($ch);
     $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
     curl_close($ch);
-    $data = ['questions' => 0, 'ddl' => 0, 'log' => []];
+    $data = ['questions' => 0, 'ddl' => 0, 'log' => [], 'memory_peak' => 0];
     if ($perfId !== null) {
         $file = $stats . '/' . $perfId . '.json';
         for ($i = 0; $i < 50 && !is_file($file); $i++) {
@@ -819,7 +856,7 @@ function request(string $base, string $path, ?string $jar, string $stats, ?strin
         $data = json_decode((string) @file_get_contents($file), true) ?: $data;
     }
 
-    return ['status' => $status, 'questions' => (int) $data['questions'], 'ddl' => (int) ($data['ddl'] ?? 0), 'log' => (array) $data['log'], 'body' => $body];
+    return ['status' => $status, 'questions' => (int) $data['questions'], 'ddl' => (int) ($data['ddl'] ?? 0), 'log' => (array) $data['log'], 'body' => $body, 'memory_peak' => (int) ($data['memory_peak'] ?? 0)];
 }
 
 /** Anmeldung über das Formular `/cms-login`; Cookie-Datei oder null. */
