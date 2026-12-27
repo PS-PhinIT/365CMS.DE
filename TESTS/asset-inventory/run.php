@@ -27,11 +27,17 @@ T::run('Inventar: jede Zeile hat vorhandene Datei, Version und GitHub-Link', sta
     }
 });
 
+T::run('Inventar: aus css/, js/ und fonts/ stehen nur eigene Module in der Liste', static function () use ($rows): void {
+    foreach ($rows as $row) {
+        T::check($row['own'] || preg_match('#^(css|js|fonts)/#', $row['path']) !== 1, $row['path']);
+    }
+});
+
 T::run('Inventar: kein Paket und kein Editor.js-Skript fehlt', static function () use ($rows): void {
     $paths = array_column($rows, 'path');
     foreach (glob(ABSPATH . 'assets/*', GLOB_ONLYDIR) ?: [] as $dir) {
         $name = basename($dir);
-        if (in_array($name, ['css', 'js', 'images', 'tntsearchhelper'], true)) {
+        if (in_array($name, ['css', 'js', 'fonts', 'images', 'tntsearchhelper'], true)) {
             continue; // eigene Dateien; tntsearchhelper gehört zur Zeile teamtnt/tntsearch
         }
         T::check(array_filter($paths, static fn(string $path): bool => str_starts_with($path, $name . '/')) !== [], 'assets/' . $name . ' steht im Inventar');
@@ -60,6 +66,38 @@ T::run('Inventar: Versionen wie in DOC/assets/README.md', static function () use
     }
     foreach ($documented as $name => $version) {
         T::same($version, $listed[$name] ?? '', $name . ' ' . $version);
+    }
+});
+
+T::run('Inventar: Lizenz und Website wie in DOC/assets/README.md, jede Zeile hat Kategorie und Zweck', static function () use ($rows): void {
+    $listed = array_column($rows, null, 'name');
+    foreach (file(dirname(ABSPATH) . '/DOC/assets/README.md') ?: [] as $line) {
+        if (preg_match('/^\| [^|]+ \| `([^`]+)`[^|]* \| `CMS\/assets\/[^|]*\| [^|]+ \| [^|]+ \| ([^|]+?) \| \[[^\]]+\]\((https?:[^)]+)\) \|/', $line, $m) === 1) {
+            T::same([$m[2], $m[3]], [$listed[$m[1]]['license'] ?? '', $listed[$m[1]]['website'] ?? ''], $m[1] . ': Lizenz und Website');
+        }
+    }
+    foreach ($rows as $row) {
+        T::check($row['category'] !== '' && $row['purpose'] !== '' && $row['size'] > 0, $row['name'] . ': Kategorie, Zweck und Größe');
+        T::check($row['used_by'] !== '', $row['name'] . ': Verwendet von');
+    }
+});
+
+T::run('Inventar: Upstream-Stand wie in DOC/assets/README.md, PHP-Pakete laden, Anpassungen beschrieben', static function () use ($rows): void {
+    $listed = array_column($rows, null, 'name');
+    foreach (file(dirname(ABSPATH) . '/DOC/assets/README.md') ?: [] as $line) {
+        if (preg_match('/^\| [^|]+ \| `([^`]+)`[^|]* \| `CMS\/assets\/[^|]*\| ([^|]+) \| (\d+(?:\.\d+)+)[^|]* \|/', $line, $m) === 1) {
+            T::same($m[3], $listed[$m[1]]['upstream'] ?? '', $m[1] . ': Upstream-Stand');
+            if (str_contains($m[2], 'angepasst') || str_contains($m[2], 'lokal gebaut')) {
+                T::check(($listed[$m[1]]['change'] ?? '') !== '', $m[1] . ': Anpassung beschrieben');
+            }
+        }
+    }
+    foreach ($rows as $row) {
+        $isPhp = !$row['own'] && (str_ends_with($row['path'], '/') || str_ends_with($row['path'], '.php'))
+            && glob(ABSPATH . 'assets/' . rtrim($row['path'], '/') . '{,/*,/*/*,/*/*/*}/*.php', GLOB_BRACE) !== [] && !in_array($row['name'], ['@tabler/core', '@tabler/icons-webfont', 'photoswipe', 'dompurify', 'suneditor'], true);
+        if ($isPhp) {
+            T::same(true, $row['loadable'], $row['name'] . ' lädt');
+        }
     }
 });
 
