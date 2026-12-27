@@ -9,6 +9,7 @@ use CMS\Cli\Output;
 use CMS\Cli\UsageException;
 use CMS\Ops\JobLock;
 use CMS\Ops\RunResult;
+use CMS\Services\AdminNoticeService;
 use CMS\Services\Community\Service\CounterRecount;
 
 if (!defined('ABSPATH')) {
@@ -18,7 +19,8 @@ if (!defined('ABSPATH')) {
 /**
  * `community:recount` (4.3.0, W4.6): Antworten-, Beitrags- und Reaktionszähler der Community aus den Inhalten neu berechnen
  * (`CounterRecount`), unter der Sperre `community-recount` und neben dem laufenden Betrieb. `--dry-run` zeigt nur die Abweichungen,
- * `--forum` beschränkt den Lauf auf ein Forum (ohne Unterforen) und die Mitglieder mit Inhalten darin.
+ * `--forum` beschränkt den Lauf auf ein Forum (ohne Unterforen) und die Mitglieder mit Inhalten darin. Ein vollständiger schreibender
+ * Lauf beendet den Hinweis „Community-Zähler neu berechnen“ und leert den Cache der Systemhinweise (Audit 4.3 F7-8).
  */
 final class CommunityRecountCommand extends AbstractCommand
 {
@@ -80,6 +82,14 @@ final class CommunityRecountCommand extends AbstractCommand
         }
         if ($report === null) {
             return RunResult::failure(RunResult::BUSY, 'lock_active', JobLock::busyMessage(CounterRecount::LOCK, 'Die Neuberechnung der Community-Zähler'));
+        }
+
+        // Audit 4.3 F7-8: Der Systemhinweis liegt bis zu fünf Minuten im Cache; nach dem vollständigen Lauf sofort verwerfen.
+        if (!$dryRun && $forum === null) {
+            try {
+                AdminNoticeService::getInstance()->clearCache();
+            } catch (\Throwable) {
+            }
         }
 
         $changed = array_sum($report['changed']);

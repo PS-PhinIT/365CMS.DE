@@ -60,11 +60,17 @@ T::run('Rollen-Hooks und Hinweise (Quelltext)', static function () use ($read): 
     $gate = strpos($hooks, 'if (!CommunityModule::isEnabled())');
     T::check($gate !== false && strpos($hooks, "'cms_role_renamed'") < $gate && strpos($hooks, "'cms_role_deleted'") < $gate, 'Listener für Rollen liegen vor dem Modul-Gate (wirken auch bei abgeschaltetem Modul)');
     T::check(strpos($hooks, "registerCheck('Community-Warteschlange'") > $gate, 'Hinweis „Warteschlange älter als 24 Stunden“ nur bei aktivem Modul');
+    // Audit 4.3 F7-8
+    T::check(strpos($hooks, "registerCheck('Community-Zähler'") > $gate, 'Hinweis „Community-Zähler neu berechnen“ nur bei aktivem Modul');
+    T::check(preg_match("/function recountNotice\(\): \?array\s*\{\s*if \(!Auth::instance\(\)->hasCapability\('community\.manage'\)/", $hooks) === 1, 'Hinweis „Community-Zähler neu berechnen“ nur mit community.manage');
     T::check(str_contains((string) file_get_contents(dirname(ABSPATH) . '/DOC/core/HOOKS-REFERENCE.md'), '`cms_role_renamed`') && str_contains((string) file_get_contents(dirname(ABSPATH) . '/DOC/core/HOOKS-REFERENCE.md'), '`cms_role_deleted`'), 'Hooks in HOOKS-REFERENCE.md dokumentiert');
 });
 
 T::run('Ansicht', static function () use ($read): void {
     $view = $read('admin/views/community/index.php');
+    // Audit 4.3 F7-8: Ausblenden des Hinweises über das Aktionsformular, nur mit community.manage.
+    T::check(in_array('dismiss_recount_hint', CommunityAdminModule::MANAGE_ACTIONS, true), 'dismiss_recount_hint verlangt community.manage');
+    T::check(preg_match('/if \(\$can\(\'community\.manage\'\)\): \?>\s*<\?= \$formOpen\(\'dismiss_recount_hint\'\)/', $view) === 1, 'Ansicht: Ausblenden über $formOpen (csrf_token), nur mit community.manage');
     T::check(stripos($view, '<script') === false, 'kein Inline-Skript');
     T::check(preg_match('/\son[a-z]+\s*=\s*"/i', $view) !== 1, 'keine Inline-Ereignisattribute');
     T::check(substr_count($view, 'name="csrf_token"') === substr_count($view, '<form method="post"'), 'jedes POST-Formular (Einstellungen, Aktionen) trägt csrf_token');

@@ -2311,6 +2311,23 @@ T::run('W4.6: community:recount gegen MariaDB (Trockenlauf, --forum, Sperre, Aud
     $counters = static fn (): array => array_map('intval', array_values((array) $pdo->query("SELECT t.reply_count, t.reaction_count, f.topic_count, f.post_count FROM cms_community_topics t JOIN cms_community_forums f ON f.id = t.forum_id WHERE t.id = {$topic}")->fetch(PDO::FETCH_ASSOC)));
     T::same([0, 0, 0, 0], $counters(), 'Voraussetzung: Zähler stehen auf 0 (Inhalte direkt eingefügt)');
 
+    // Audit 4.3 F7-8: Hinweis „Community-Zähler neu berechnen“ in status. Modul an; der erste Start schreibt den Marker
+    // capabilities_v28 (install legt nur die Tabellen an), danach liegt er hinter den Beiträgen wie nach einem Update von 4.2.
+    $pdo->exec("INSERT INTO cms_settings (option_name, option_value, autoload) VALUES ('core_modules.community', '1', 0) ON DUPLICATE KEY UPDATE option_value = '1'");
+    $hint = static function () use ($cli): array {
+        $status = $cli('status', '--json');
+
+        return [$status['json']['data']['community_recount']['hint'] ?? null, in_array(\CMS\Services\Community\Support\RecountHint::TEXT, (array) ($status['json']['warnings'] ?? []), true), (string) ($status['json']['data']['community_recount']['last_run'] ?? '-')];
+    };
+    $cli('status', '--json');
+    T::same(1, $pdo->exec("UPDATE cms_settings SET option_value = '2000-01-01 00:00:00' WHERE option_name = 'capabilities_v28'"), 'Marker beim ersten Start geschrieben');
+    T::same([false, false, ''], $hint(), 'status: kein Hinweis, wenn alle Beiträge jünger als der Marker sind (frische 4.3-Installation)');
+    $pdo->exec("UPDATE cms_settings SET option_value = '2099-01-01 00:00:00' WHERE option_name = 'capabilities_v28'");
+    T::same([true, true, ''], $hint(), 'status: Hinweis in data.community_recount und als Warnung');
+    $pdo->exec("UPDATE cms_settings SET option_value = '0' WHERE option_name = 'core_modules.community'");
+    T::same([false, false, ''], $hint(), 'status: Modul aus, kein Hinweis');
+    $pdo->exec("UPDATE cms_settings SET option_value = '1' WHERE option_name = 'core_modules.community'");
+
     $dry = $cli('community:recount', '--dry-run', '--json');
     T::same([0, true, ['topics' => 1, 'posts' => 1, 'forums' => 1, 'members' => 1]], [$dry['code'], $dry['json']['data']['dry_run'] ?? null, $dry['json']['data']['changed'] ?? null], '--dry-run: Exit 0, meldet Thema, Beitrag, Forum und Mitglied', $dry['stdout'] . $dry['stderr']);
     T::check(in_array('Thema ' . $topic . ': reply_count 0 → 1, reaction_count 0 → 1, last_post_id NULL → ' . $reply . ', last_poster_id NULL → 1', $dry['json']['data']['examples'] ?? [], true), '--dry-run: Beispiel mit altem und neuem Wert', $dry['stdout']);
@@ -2331,10 +2348,16 @@ T::run('W4.6: community:recount gegen MariaDB (Trockenlauf, --forum, Sperre, Aud
     flock($lock, LOCK_UN);
     fclose($lock);
 
+    T::same([true, true, ''], $hint(), 'status: Hinweis bleibt nach Trockenlauf und belegter Sperre');
+
     $run = $cli('community:recount', '--forum=' . $forum, '--json');
     T::same([0, ['topics' => 1, 'posts' => 1, 'forums' => 1, 'members' => 1], [1, 1, 1, 2]], [$run['code'], $run['json']['data']['changed'] ?? null, $counters()], '--forum: Exit 0, Zähler korrigiert', $run['stdout'] . $run['stderr']);
+    T::same([true, true, ''], $hint(), 'status: Hinweis bleibt nach --forum');
     $again = $cli('community:recount');
     T::check($again['code'] === 0 && str_contains($again['stdout'], '1 Themen, 1 Foren und 1 Mitglieder geprüft, alle Zähler stimmten.'), 'zweiter Lauf: nichts zu tun', $again['stdout']);
+    [$hintAfter, $warningAfter, $lastRun] = $hint();
+    T::same([false, false, 1], [$hintAfter, $warningAfter, preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $lastRun)], 'status: vollständiger Lauf beendet den Hinweis, last_run gesetzt', $lastRun);
+    T::same($lastRun, (string) $pdo->query("SELECT option_value FROM cms_settings WHERE option_name = 'community_recount.last_run'")->fetchColumn(), 'Zeitpunkt in settings (community_recount.last_run)');
     $audit = $pdo->query("SELECT metadata FROM cms_audit_log WHERE action = 'cli.community:recount' ORDER BY id")->fetchAll(PDO::FETCH_COLUMN);
     T::same(13, count($audit), 'je Lauf ein Audit-Eintrag (auch Trockenlauf, Benutzungsfehler und belegte Sperre)');
     $forumRun = (string) ($audit[count($audit) - 2] ?? ''); // vorletzter Eintrag: der Lauf mit --forum

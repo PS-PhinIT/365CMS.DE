@@ -30,6 +30,7 @@ use CMS\Services\Community\Support\I18n;
 use CMS\Services\Community\Support\Slugger;
 use CMS\Services\Community\CommunityPrivacy;
 use CMS\Services\Community\Support\Settings;
+use CMS\Services\Community\Support\RecountHint;
 
 final class CommunityAdminModule
 {
@@ -53,7 +54,7 @@ final class CommunityAdminModule
     public const MAX_FORUM_DEPTH = 3;
 
     /** Aktionen, die `community.manage` verlangen (die Einstiegslogik prüft das je POST). */
-    public const MANAGE_ACTIONS = ['save_settings', 'save_rank', 'delete_rank', 'save_category', 'save_forum', 'move', 'reorder', 'delete_category', 'delete_forum', 'save_permissions', 'export_download', 'export_delete'];
+    public const MANAGE_ACTIONS = ['save_settings', 'save_rank', 'delete_rank', 'save_category', 'save_forum', 'move', 'reorder', 'delete_category', 'delete_forum', 'save_permissions', 'export_download', 'export_delete', 'dismiss_recount_hint'];
 
     /** Zeitangaben der Sperre: Auswahl in Tagen (0 = dauerhaft, nur mit `community.ban`, der Dienst prüft das). */
     public const BAN_DAYS = [1, 3, 7, 14, 30, 90, 365, 0];
@@ -157,6 +158,8 @@ final class CommunityAdminModule
                 ['ok' => $settings->bool('require_verified_email'), 'text' => I18n::t('community.admin.checklist.verified'), 'link' => '/admin/community-settings'],
             ],
             'base_path' => '/' . $settings->string('base_path'),
+            // Audit 4.3 F7-8: Hinweis „Community-Zähler neu berechnen“ nach einem Update von einer Version vor 4.3.0.
+            'recount_hint' => RecountHint::pending($db),
         ];
     }
 
@@ -296,8 +299,29 @@ final class CommunityAdminModule
             'export_delete' => CommunityPrivacy::deleteExport(is_string($post['file'] ?? null) ? (string) $post['file'] : '', $userId)
                 ? ['success' => true, 'message' => I18n::t('community.admin.msg.export_deleted')]
                 : ['success' => false, 'error' => I18n::t('community.admin.msg.export_not_found')],
+            'dismiss_recount_hint' => $this->dismissRecountHint($userId),
             default => ['success' => false, 'error' => I18n::t('community.admin.msg.unknown_action')],
         };
+    }
+
+    /**
+     * Audit 4.3 F7-8: Hinweis „Community-Zähler neu berechnen“ ausblenden (Recht `community.manage`, über MANAGE_ACTIONS).
+     *
+     * @return array<string, mixed>
+     */
+    private function dismissRecountHint(int $userId): array
+    {
+        RecountHint::dismiss(Database::instance(), $userId, time());
+        try {
+            \CMS\Services\AdminNoticeService::getInstance()->clearCache();
+        } catch (\Throwable) {
+        }
+        try {
+            \CMS\AuditLogger::instance()->log(\CMS\AuditLogger::CAT_SYSTEM, 'community.recount_hint_dismissed', 'Hinweis „Community-Zähler neu berechnen“ ausgeblendet.', 'community', null, [], 'info');
+        } catch (\Throwable) {
+        }
+
+        return ['success' => true, 'message' => I18n::t('community.admin.msg.recount_hint_dismissed')];
     }
 
     /**

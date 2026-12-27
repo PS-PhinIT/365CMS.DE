@@ -111,6 +111,15 @@ $failure = static function (mixed $result): ?string {
                 </div>
             <?php endforeach; ?>
         </div>
+        <?php if (!empty($cd['recount_hint'])): ?>
+            <div class="alert alert-warning">
+                <h4 class="alert-title"><?= $e(I18n::t('community.admin.overview.recount_title')) ?></h4>
+                <p><?= str_replace('{command}', '<code>php cli.php community:recount</code>', $e(I18n::t('community.admin.overview.recount_text'))) ?></p>
+                <?php if ($can('community.manage')): ?>
+                    <?= $formOpen('dismiss_recount_hint') ?><button type="submit" class="btn btn-sm"><?= $e(I18n::t('community.admin.overview.recount_dismiss')) ?></button></form>
+                <?php endif; ?>
+            </div>
+        <?php endif; ?>
         <?php if (!empty($cd['queue']['oldest_at'])): ?>
             <div class="alert alert-info"><?= $e(I18n::t('community.admin.overview.oldest', ['date' => $date($cd['queue']['oldest_at'])])) ?></div>
         <?php endif; ?>

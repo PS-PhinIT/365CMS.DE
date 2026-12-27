@@ -34,6 +34,7 @@ use CMS\Services\Community\Service\CommunityAccess;
 use CMS\Services\Community\Service\ModerationService;
 use CMS\Services\Community\Service\ReportService;
 use CMS\Services\Community\Support\CommunityModule;
+use CMS\Services\Community\Support\RecountHint;
 use CMS\Services\ContentTypes\ContentTypeRegistry;
 
 if (!defined('ABSPATH')) {
@@ -124,6 +125,8 @@ final class CommunityHooks
 
         // Hinweis im Admin: Warteschlange wartet länger als 24 Stunden.
         AdminNoticeService::registerCheck('Community-Warteschlange', static fn (): ?array => self::queueNotice());
+        // Audit 4.3 F7-8: einmaliger Hinweis nach einem Update von einer Version vor 4.3.0.
+        AdminNoticeService::registerCheck('Community-Zähler', static fn (): ?array => self::recountNotice());
 
         Hooks::addAction('user_role_changed', static function (mixed $userId = 0): void {
             self::guard(static fn () => self::forgetUser((int) $userId));
@@ -165,6 +168,23 @@ final class CommunityHooks
             sprintf('%d Beitrag/Beiträge warten seit mehr als 24 Stunden in der Warteschlange.', (int) $summary['count']),
             '/admin/community-queue',
             'Freigaben öffnen'
+        );
+    }
+
+    /** @return array<string, string>|null */
+    private static function recountNotice(): ?array
+    {
+        if (!Auth::instance()->hasCapability('community.manage') || !RecountHint::pending()) {
+            return null;
+        }
+
+        return AdminNoticeService::makeNotice(
+            RecountHint::NOTICE_ID,
+            'warning',
+            'Community-Zähler neu berechnen',
+            'Beiträge aus der Zeit vor 4.3.0 sind teils doppelt gezählt. „php cli.php community:recount“ korrigiert die Zähler; danach verschwindet der Hinweis. Ausblenden unter Community → Übersicht.',
+            '/admin/community',
+            'Community öffnen'
         );
     }
 
