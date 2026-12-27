@@ -22,7 +22,7 @@ Ohne ID legt der Editor einen neuen Eintrag an. Schlägt das Speichern fehl (z. 
 
 ### Inhaltsbereiche
 
-Allgemeine Infos · Funktionsweise & technische Details · Vorteile & Nutzen · Praxisbeispiel & Einsatz · Hinweise & Best Practices · Lizenz & Verfügbarkeit · Fazit · Weiterführende Links. Leere Bereiche erscheinen öffentlich nicht; Shortcodes wie `[site-table id="1"]` werden aufgelöst. Die Inline-Formatierungsleiste (fett, kursiv, Link, Unterstreichen, Markieren, Durchstreichen, Code) ist in den Bereichen aktiv.
+Allgemeine Infos · Funktionsweise & technische Details · Vorteile & Nutzen · Praxisbeispiel & Einsatz · Hinweise & Best Practices · Lizenz & Verfügbarkeit · Fazit · Weiterführende Links. Leere Bereiche erscheinen öffentlich nicht; Shortcodes wie `[site-table id="1"]` werden aufgelöst. Die Inline-Formatierungsleiste (fett, kursiv, Link, Unterstreichen, Markieren, Durchstreichen, Code) ist in den Bereichen aktiv. „Link“ öffnet seit 4.3.5 das Panel „Link-Eigenschaften“ (Adresse, neuer Tab, Linkbeziehung `rel`; auch per Hover und **Strg+K**, siehe [POSTS.md](POSTS.md#links-im-editor-link-eigenschaften)); anders als das bisherige Editor.js-Werkzeug bleiben dabei `sponsored`, `ugc` und „gleicher Tab“ auch in Tabellen und Listen erhalten.
 
 ### Einstellungen
 

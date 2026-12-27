@@ -2775,33 +2775,6 @@
             return node.nodeType === 1 ? node : node.parentElement;
         }
 
-        function normalizeEditorLinkUrl(value) {
-            var url = String(value || '').trim();
-            var parsed;
-
-            if (url === '') {
-                return '';
-            }
-            if (/[\u0000\r\n<>"']/.test(url)) {
-                return '';
-            }
-            if (/^(?:\/|#)/.test(url)) {
-                return url;
-            }
-
-            if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) {
-                url = 'https://' + url.replace(/^\/\//, '');
-            }
-
-            try {
-                parsed = new URL(url, window.location.origin);
-            } catch (_error) {
-                return '';
-            }
-
-            return /^(https?:|mailto:|tel:)$/i.test(parsed.protocol) ? url : '';
-        }
-
         function escapeEditorSelectionText(value) {
             return String(value || '')
                 .replace(/&/g, '&amp;')
@@ -2860,38 +2833,19 @@
             markEditorMutation(definition ? definition.key : '');
         }
 
-        function applySafeSelectionLinkAttributes(holder) {
-            var selection = window.getSelection ? window.getSelection() : null;
-            var element = getSelectionElement(selection);
-            var link = element && element.closest ? element.closest('a') : null;
-            var href;
-
-            if (!holder || !link || !holder.contains(link)) {
-                return;
-            }
-
-            href = String(link.getAttribute('href') || '');
-            if (/^https?:\/\//i.test(href)) {
-                link.setAttribute('target', '_blank');
-                link.setAttribute('rel', 'noopener noreferrer');
-            }
-        }
-
         function runTextSelectionCommand(definition, editorEntry, holder, command, value) {
-            var normalizedUrl;
-
-            if (!document.execCommand) {
-                return;
-            }
+            var linkProperties = window.CmsEditorLinkProperties;
 
             if (command === 'link') {
-                normalizedUrl = normalizeEditorLinkUrl(window.prompt('Link-Adresse eingeben', 'https://') || '');
-                if (normalizedUrl === '') {
-                    return;
+                // Link-Eigenschaften (editor-link-properties.js) statt window.prompt: Adresse, Ziel und Beziehung (rel);
+                // ein vorhandenes rel bleibt erhalten. Speichern löst das Panel selbst aus (L-05).
+                if (linkProperties && typeof linkProperties.openForSelection === 'function') {
+                    linkProperties.openForSelection(holder);
                 }
-                document.execCommand('createLink', false, normalizedUrl);
-                applySafeSelectionLinkAttributes(holder);
-                notifySelectionEditableChanged(holder, definition);
+                return;
+            }
+
+            if (!document.execCommand) {
                 return;
             }
 

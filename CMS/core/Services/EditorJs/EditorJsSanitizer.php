@@ -9,6 +9,8 @@ declare(strict_types=1);
 
 namespace CMS\Services\EditorJs;
 
+use CMS\Services\Content\LinkRelPolicy;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -227,6 +229,15 @@ final class EditorJsSanitizer
             case 'linkTool':
                 $data['link'] = EditorJsHtmlSanitizer::sanitizeUrl((string) ($data['link'] ?? ''), ['http', 'https', 'mailto', 'tel'], false);
                 $data['meta'] = $this->sanitizeLinkMeta(is_array($data['meta'] ?? null) ? $data['meta'] : []);
+                // Linkbeziehung (L-07): nur nofollow/sponsored/ugc; ohne Angabe bleibt der Block wie bisher.
+                if (array_key_exists('rel', $data)) {
+                    $rel = LinkRelPolicy::blockRel($data['rel']);
+                    if ($rel === '') {
+                        unset($data['rel']);
+                    } else {
+                        $data['rel'] = $rel;
+                    }
+                }
                 break;
 
             case 'button':
@@ -235,6 +246,8 @@ final class EditorJsSanitizer
                 $align = (string) ($data['align'] ?? $data['alignment'] ?? 'left');
                 $color = (string) ($data['color'] ?? $data['variant'] ?? 'primary');
                 $size = (string) ($data['size'] ?? 'medium');
+                // Linkbeziehung (L-07): nur nofollow/sponsored/ugc; ohne Angabe bleibt der Block wie bisher.
+                $rel = LinkRelPolicy::blockRel($data['rel'] ?? '');
                 $data = [
                     'url' => $url,
                     'text' => $text,
@@ -242,6 +255,9 @@ final class EditorJsSanitizer
                     'color' => in_array($color, ['primary', 'secondary', 'info', 'success', 'warning', 'danger', 'light', 'dark'], true) ? $color : 'primary',
                     'size' => in_array($size, ['small', 'medium', 'large'], true) ? $size : 'medium',
                 ];
+                if ($rel !== '') {
+                    $data['rel'] = $rel;
+                }
                 break;
 
             case 'delimiter':

@@ -115,6 +115,11 @@ foreach (['cms-admin/' => 'js/admin-shell', 'cms-editor/' => 'js/post-editor'] a
 
     <?php \CMS\Hooks::doAction('admin_head'); ?>
 </head>
-<body class="layout-fluid admin-body">
+<?php
+// Hosts der eigenen Installation für die Anzeige „intern/extern“ im Link-Panel des Editors (nur Anzeige, keine
+// Sicherheitsentscheidung; verbindlich ist LinkRelPolicy::isExternal() beim Rendern).
+$adminSiteHosts = class_exists(\CMS\Services\Content\LinkRelPolicy::class) ? implode(' ', \CMS\Services\Content\LinkRelPolicy::siteHosts()) : '';
+?>
+<body class="layout-fluid admin-body"<?= $adminSiteHosts !== '' ? ' data-cms-site-hosts="' . htmlspecialchars($adminSiteHosts, ENT_QUOTES, 'UTF-8') . '"' : '' ?>>
     <a class="cms-skip-link" href="#cms-main">Zum Inhalt springen</a>
     <div class="page">

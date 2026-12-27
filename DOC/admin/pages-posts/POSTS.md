@@ -102,6 +102,27 @@ Die Checkliste in der Einstellungsspalte prüft live:
 - Blendet Seitenleiste, Topbar und Einstellungsspalte aus; **Escape** beendet den Modus, sofern nicht gerade ein Dialog oder EditorJS-Menü offen ist.
 - Der Zustand gilt nur für die aktuelle Bearbeitungssitzung (`sessionStorage` je Beitrag), nicht dauerhaft.
 
+### Links im Editor (Link-Eigenschaften)
+
+Seit 4.3.5 bearbeitet ein Panel „Link-Eigenschaften“ Adresse, Ziel und Linkbeziehung (`rel`) eines Links nachträglich. Es ersetzt das frühere Inline-Werkzeug „Hyperlink“ und die Eingabeaufforderung der Auswahl-Leiste und gilt in allen Textblöcken (Absatz, Überschrift, Liste, Tabelle, Zitat, Hinweis, Bild + Text usw.), in Beiträgen, Seiten, der Wissensdatenbank und allen anderen Editor.js-Editoren.
+
+| Weg | Bedienung |
+|---|---|
+| Maus | Zeiger kurz (ca. 0,3 s) über einen Link halten. Das Panel erscheint am Link, ohne den Fokus zu nehmen, und schließt, wenn der Zeiger Link und Panel verlässt, oder mit **Escape**. |
+| Tastatur | Cursor in einen Link setzen: Der Hinweis „Link-Eigenschaften (Strg+K)“ erscheint und wird von Bildschirmlesern angesagt. **Strg+K** (macOS **⌘+K**) öffnet das Panel mit dem Fokus im Feld „Adresse (URL)“. Mit markiertem Text legt Strg+K einen neuen Link an; ohne Link und ohne Markierung bleibt die Taste beim Browser. **Tab** bleibt im Panel, **Enter** in einem Textfeld übernimmt, **Escape** schließt und setzt den Cursor zurück an den Link. Escape blendet auch den Hinweis aus. |
+| Touch | Auf einen Link tippen: Der Knopf „Link-Eigenschaften“ (mindestens 44 × 44 px) erscheint, Tippen darauf öffnet das Panel. Auf schmalen Bildschirmen liegt das Panel am unteren Rand. |
+| Auswahl-Leiste | Text markieren und in der Formatierungsleiste „Link“ wählen. In Bereichen mit Editor.js-Inline-Leiste (z. B. Wissensdatenbank) heißt der Knopf ebenfalls „Link“. |
+
+Felder und Schaltflächen:
+
+- **Adresse (URL):** `https://…`, relative Pfade (`/kontakt`), Sprungmarken (`#abschnitt`), `mailto:` und `tel:`. Eine Eingabe wie `example.org/angebot` wird zu `https://example.org/angebot`. `javascript:`, `data:` und andere Schemata werden abgelehnt; „Übernehmen“ bleibt dann gesperrt. Neben dem Titel zeigt das Panel „Interner Link“, „Externer Link“, „E-Mail-Link“, „Telefon-Link“ oder „Sprungmarke auf dieser Seite“.
+- **Titel (optional):** Tooltip des Links, höchstens 160 Zeichen.
+- **In neuem Tab öffnen:** setzt `target="_blank"` und dazu immer `noopener noreferrer`. Neue Links und externe Links ohne Angabe sind vorausgewählt; ausgeschaltet wird `target="_self"` gespeichert.
+- **Beziehung (rel):** Schnellwahl „Standard (folgen)“, „Nicht folgen“ (`nofollow`), „Bezahlt / Werbung“ (`sponsored`), „Nutzerinhalt“ (`ugc`); die Kontrollkästchen darunter erlauben Kombinationen. Unter „Erweitert“ stehen `noopener`, `noreferrer`, `external`, `author`, `bookmark`, `license`, `tag`. Andere Werte entfernt der Editor beim Speichern. An internen Links weist das Panel darauf hin, dass `nofollow` oder `sponsored` die interne Verlinkung schwächt (erlaubt bleibt es).
+- **Übernehmen**, **Link entfernen** (Text bleibt, nur der Link wird aufgehoben) und **Öffnen** (Adresse in neuem Tab, ohne Zugriff auf das Editorfenster). Jede Änderung lässt sich mit **Strg+Z** rückgängig machen.
+
+Linkbeziehung bei Blöcken mit eigener Adresse: Der Block **Button** hat unter seinen Optionen „Linkbeziehung“ mit `nofollow`, `sponsored` und `ugc`; die **Link-Karte** (Link mit Vorschau) bietet dieselben drei Schalter im Block-Menü. Gespeichert wird `data.rel` nur, wenn etwas gewählt ist; ausgegeben wird der Wert vor `noopener noreferrer`. Die automatische Linkregel gekennzeichneter Beiträge (Anzeige) ergänzt `sponsored` unabhängig davon.
+
 ### Revisionen und Autosave
 
 | Typ | Anzeige | Entsteht |
