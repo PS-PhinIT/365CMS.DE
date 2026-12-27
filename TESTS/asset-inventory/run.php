@@ -128,4 +128,33 @@ T::run('Inventar: nicht lesbare Ordner und verwaiste Symlinks brechen die Größ
     }
 });
 
+T::run('Bibliotheken: keine Entwicklerdateien im Webroot (Audit 4.3.6 DEPS-04)', static function (): void {
+    $assets = ABSPATH . 'assets/';
+    $found = [];
+    $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($assets, FilesystemIterator::SKIP_DOTS));
+    foreach ($iterator as $file) {
+        $path = str_replace('\\', '/', substr($file->getPathname(), strlen($assets)));
+        if (preg_match('#(^|/)bin/[^/]+\.php$#i', $path) === 1 || preg_match('#(^|/)phpunit(\.dist)?\.xml(\.dist)?$#i', $path) === 1) {
+            $found[] = $path;
+        }
+    }
+    T::same([], $found, 'unter CMS/assets keine */bin/*.php und kein phpunit.xml*');
+
+    // Paket-Doku der PDF-Bibliotheken (README, CHANGELOG, RELEASE, UPGRADING, composer.json) wird nicht mit ausgeliefert.
+    $docs = [];
+    foreach (['dompdf', 'dompdf-php-font-lib', 'dompdf-php-svg-lib', 'masterminds-html5', 'sabberworm-php-css-parser'] as $package) {
+        $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($assets . $package, FilesystemIterator::SKIP_DOTS));
+        foreach ($iterator as $file) {
+            if (preg_match('/^(README|CHANGELOG|RELEASE|UPGRADING)(\.md|\.txt)?$|^composer\.(json|lock)$/i', $file->getFilename()) === 1) {
+                $docs[] = $package . '/' . str_replace('\\', '/', substr($file->getPathname(), strlen($assets . $package . '/')));
+            }
+        }
+        $licenses = glob($assets . $package . '/{LICENSE,LICENSE.*,COPYING*}', GLOB_BRACE) ?: [];
+        T::check($licenses !== [], $package . ': Lizenzdatei bleibt erhalten');
+    }
+    sort($docs);
+    T::same([], $docs, 'keine Paket-Doku unter dompdf*, masterminds-html5, sabberworm-php-css-parser');
+    T::check(is_file($assets . 'dompdf/VERSION'), 'dompdf/VERSION bleibt (liest Dompdf zur Laufzeit)');
+});
+
 T::finish();
