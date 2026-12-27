@@ -2237,6 +2237,14 @@ T::run('W3.6: alerts:* gegen MariaDB (eigener Prozess je Aufruf, Audit)', static
     $bad = $cli('alerts:ack', 'Kaputt!', '--json');
     T::same(2, $bad['code'], 'ungültiger Schlüssel: Exit 2');
 
+    // Audit 4.3 ALERT-05: verwaister Plugin-Alarm (offen, schon bestätigt) von Hand entwarnen.
+    $pdo->exec("INSERT INTO cms_alert_state (alert_key, source, severity, title, message, context_json, first_raised_at, last_raised_at, occurrences, acknowledged_at) VALUES ('plugin:weg:sync', 'plugin:weg', 'warning', 'Abgleich', '', '{}', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 1, UTC_TIMESTAMP())");
+    $resolve = $cli('alerts:resolve', '--source=plugin:weg', '--json');
+    T::same([0, 1, ['plugin:weg:sync']], [$resolve['code'], $resolve['json']['data']['count'] ?? null, $resolve['json']['data']['alerts'] ?? null], 'alerts:resolve --source: verwaister Plugin-Alarm entwarnt', $resolve['stdout'] . $resolve['stderr']);
+    T::same(1, (int) $pdo->query("SELECT COUNT(*) FROM cms_alert_state WHERE alert_key = 'plugin:weg:sync' AND resolved_at IS NOT NULL")->fetchColumn(), 'alerts:resolve: Zeile entwarnt');
+    T::same([1, 1], [$audits('cli.alerts:resolve'), $audits('alerts.resolved_manually')], 'Audit cli.alerts:resolve und alerts.resolved_manually');
+    T::same([1, 'not_found'], [($r = $cli('alerts:resolve', 'plugin:weg:sync', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], 'alerts:resolve zweites Mal: Exit 1, not_found');
+
     $check = $cli('alerts:check', '--json');
     T::same(['cron.stale', 'backup.stale', 'mail.queue_stale', 'mail.queue_poisoned', 'disk.low', 'schema.pending'], array_keys($check['json']['data']['checks'] ?? []), 'alerts:check: alle sechs Prüfer', $check['stdout'] . $check['stderr']);
 });

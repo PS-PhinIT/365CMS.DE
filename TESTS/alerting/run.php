@@ -3,7 +3,7 @@
  * Tests der Alarmierung (4.3.0, W3.1 bis W3.6): `CMS\Services\Alerts\AlertService` mit Entprellung, Mail-Budget,
  * Rekursionsschutz, Redaktion, Hooks und `alert_state`; Kanäle (W3.2); Quellen mit Ereignis und Sicherheits-Scan (W3.3);
  * Prüfer und `alerts:check` (W3.4); Seite *Monitoring → Alarme* über `AlertAdmin` (W3.5);
- * `alerts:list`, `alerts:test`, `alerts:ack` (W3.6).
+ * `alerts:list`, `alerts:test`, `alerts:ack` (W3.6); Entwarnen von Hand mit `alerts:resolve` und auf der Seite (Audit 4.3 ALERT-05).
  *
  * Ohne Datenbank laufen die Prüfungen von Schlüssel, Quelle, Schwere und Einstellungen sowie die Quelltextprüfungen;
  * alle Abläufe von `raise()` laufen gegen MariaDB/MySQL (`CMS_TEST_DB_HOST`, `CMS_TEST_DB_USER`, `CMS_TEST_DB_PASS`),
@@ -629,6 +629,7 @@ T::run('Alarm-Seite: Ansicht (gerendert)', static function (): void {
     $html = $render($base);
     T::check(!str_contains($html, '<script>x</script>') && str_contains($html, '&lt;script&gt;x&lt;/script&gt;') && str_contains($html, 'Text &amp; &quot;Zitat&quot;'), 'Titel und Text maskiert');
     T::same(1, substr_count($html, 'value="acknowledge_alert"'), 'Bestätigen nur für den unbestätigten Alarm');
+    T::same(1, substr_count($html, 'value="resolve_alert"'), 'Audit 4.3 ALERT-05: Entwarnen nur für den offenen Alarm');
     T::check(str_contains($html, 'name="alert_key" value="cron.failed:daily"') && str_contains($html, 'value="tok&quot;en"'), 'Schlüssel und CSRF-Token im Formular (maskiert)');
     T::check(str_contains($html, '2 unterdrückt') && str_contains($html, 'entwarnt 2026-12-07 12:00:00') && str_contains($html, 'bestätigt 2026-12-07 12:05:00'), 'Anzahl, Entwarnung, Bestätigung');
     T::check(str_contains($html, 'Schonfrist nach dem Upgrade bis 2026-12-08 09:00 UTC'), 'Schonfrist angezeigt');
@@ -636,7 +637,7 @@ T::run('Alarm-Seite: Ansicht (gerendert)', static function (): void {
     T::check(str_contains($html, 'name="test_email_recipient" value="a@example.org"'), 'Testmail an die erste Adresse');
     T::same(0, substr_count($html, '<fieldset disabled') + substr_count($html, ' disabled>'), 'mit Recht: nichts gesperrt');
     $html = $render(['can_manage' => false] + $base);
-    T::same(0, substr_count($html, 'value="acknowledge_alert"'), 'ohne Recht: kein Bestätigen');
+    T::same([0, 0], [substr_count($html, 'value="acknowledge_alert"'), substr_count($html, 'value="resolve_alert"')], 'ohne Recht: kein Bestätigen, kein Entwarnen');
     T::same(3, substr_count($html, ' disabled>'), 'ohne Recht: Einstellungen, Testalarm und E-Mail-Konfiguration gesperrt (Audit 4.3 ALERT-07)');
     T::check(preg_match('/value="save_monitoring_alerts">\s*<fieldset disabled>/', $html) === 1, 'ohne Recht: Empfänger und Schwellen gesperrt (Audit 4.3 ALERT-07)');
     T::same(2, substr_count($html, 'Ändern erfordert das Recht <code>manage_alerts</code>'), 'Hinweis auf das Recht auch bei Empfänger und Schwellen');
@@ -667,19 +668,20 @@ T::run('Alarm-Seite: Ansicht (gerendert)', static function (): void {
 
 T::run('Alarm-Seite: Einbindung (Quelltext)', static function () use ($source): void {
     $page = $source('CMS/admin/system-monitor-page.php');
-    T::check(str_contains($page, "'email-alerts' => ['save_monitoring_alerts', 'send_monitoring_test_email', 'save_alert_settings', 'acknowledge_alert', 'send_test_alert', 'save_plugin_alert_types'],"), 'Aktionen der Seite');
-    T::check(str_contains($page, "'save_alert_settings' => 'manage_alerts',") && str_contains($page, "'acknowledge_alert' => 'manage_alerts',") && str_contains($page, "'send_test_alert' => 'manage_alerts',") && str_contains($page, "'save_plugin_alert_types' => 'manage_alerts',"), 'Aktionen verlangen manage_alerts');
+    T::check(str_contains($page, "'email-alerts' => ['save_monitoring_alerts', 'send_monitoring_test_email', 'save_alert_settings', 'acknowledge_alert', 'resolve_alert', 'send_test_alert', 'save_plugin_alert_types'],"), 'Aktionen der Seite');
+    T::check(str_contains($page, "'save_alert_settings' => 'manage_alerts',") && str_contains($page, "'acknowledge_alert' => 'manage_alerts',") && str_contains($page, "'resolve_alert' => 'manage_alerts',") && str_contains($page, "'send_test_alert' => 'manage_alerts',") && str_contains($page, "'save_plugin_alert_types' => 'manage_alerts',"), 'Aktionen verlangen manage_alerts');
     T::check(str_contains($page, "'save_monitoring_alerts' => 'manage_alerts',"), 'Audit 4.3 ALERT-07: Empfänger und Schwellen verlangen manage_alerts');
     T::check(!str_contains($page, "'send_monitoring_test_email' => "), 'Test-E-Mail ohne zusätzliches Recht');
     T::check(str_contains($page, "'page_title' => 'Monitoring · Alarme',"), 'Seitentitel');
     T::check(str_contains($page, "&& (\$capability === null || \\CMS\\Auth::instance()->hasCapability(\$capability));"), 'Recht der Aktion wird geprüft');
     $module = $source('CMS/admin/modules/system/SystemInfoModule.php');
     T::check(str_contains($module, "\$recipients = AlertSettings::normalizeRecipients(\$settings['monitor_alert_email']);"), 'Empfänger beim Speichern geprüft');
-    foreach (["'save_alert_settings' => AlertAdmin::create()->saveSettings(\$post),", "'acknowledge_alert' => AlertAdmin::create()->acknowledge(\$post),", "'send_test_alert' => AlertAdmin::create()->sendTest(\$post),", "'save_plugin_alert_types' => AlertAdmin::create()->savePluginTypes(\$post),", "'alerts' => AlertAdmin::create()->overview(),"] as $needle) {
+    foreach (["'save_alert_settings' => AlertAdmin::create()->saveSettings(\$post),", "'acknowledge_alert' => AlertAdmin::create()->acknowledge(\$post),", "'resolve_alert' => AlertAdmin::create()->resolve(\$post),", "'send_test_alert' => AlertAdmin::create()->sendTest(\$post),", "'save_plugin_alert_types' => AlertAdmin::create()->savePluginTypes(\$post),", "'alerts' => AlertAdmin::create()->overview(),"] as $needle) {
         T::check(str_contains($module, $needle), 'Modul: ' . $needle);
     }
     $view = $source('CMS/admin/views/system/email-alerts.php');
-    T::same(6, substr_count($view, 'name="csrf_token"'), 'jedes Formular mit CSRF-Token (sechs Formulare)');
+    T::same(7, substr_count($view, 'name="csrf_token"'), 'jedes Formular mit CSRF-Token (sieben Formulare, seit 4.3.3 mit Entwarnen)');
+    T::check(str_contains($view, 'data-confirm-text="Entwarnen"') && !str_contains($view, 'onsubmit'), 'Audit 4.3 ALERT-05: Entwarnen mit Rückfrage über data-confirm (CSP)');
     T::check(!str_contains($view, 'method="get"'), 'keine Aktion per GET');
     T::check(str_contains($source('CMS/admin/views/system/subnav.php'), "['slug' => 'monitor-email-alerts', 'label' => 'Alarme', 'url' => '/admin/monitor-email-alerts']"), 'Unternavigation „Alarme“');
 });
@@ -2366,7 +2368,7 @@ T::run('Konsole alerts:list, alerts:test, alerts:ack', static function (): void 
     $test = new CMS\Cli\Commands\AlertsTestCommand($service);
     $ack = new CMS\Cli\Commands\AlertsAckCommand($service);
     T::same([false, true, true], [$list->writes(), $test->writes(), $ack->writes()], 'list liest, test und ack schreiben');
-    foreach (['alerts:list', 'alerts:test', 'alerts:ack'] as $name) {
+    foreach (['alerts:list', 'alerts:test', 'alerts:ack', 'alerts:resolve'] as $name) {
         T::check(array_key_exists($name, CMS\Cli\Application::coreCommands()), $name . ' ist ein Core-Befehl');
     }
 
@@ -2411,6 +2413,111 @@ T::run('Konsole alerts:list, alerts:test, alerts:ack', static function (): void 
     foreach ([[new CMS\Cli\Commands\AlertsListCommand($none), ['alerts:list']], [new CMS\Cli\Commands\AlertsTestCommand($none), ['alerts:test']], [new CMS\Cli\Commands\AlertsAckCommand($none), ['alerts:ack', 'disk.low']]] as [$command, $argv]) {
         T::same([3, 'schema_pending'], array_slice($run($command, $argv), 0, 2), $argv[0] . ' vor v28: Exit 3');
     }
+});
+
+T::run('Audit 4.3 ALERT-05: Entwarnen von Hand (alerts:resolve, Monitoring → Alarme)', static function (): void {
+    $db = alertDatabase();
+    $f = new AlertFixture($db);
+    $f->types = new AlertTypes(static fn (): array => [shopAlertType(['severity' => 'error'])]);
+    $f->service = $f->service([$f->notice, $f->webhook, $f->mail]);
+    T::same(AlertOutcome::Delivered, $f->service->raise(new Alert('plugin:shop:sync', 'plugin:shop', 'error', 'Abgleich hängt', '')), 'Plugin-Alarm zugestellt');
+    T::same(AlertOutcome::Delivered, $f->service->raise(new Alert('plugin:shop:sync:eu', 'plugin:shop', 'error', 'Abgleich hängt', '')), 'zweiter Plugin-Alarm zugestellt');
+    $f->raise('cron.failed:daily', 'error');
+    $f->raise('disk.low', 'warning', 'system');
+    // Plugin ohne Alarmtypen (bis 4.3.1 beim Laden deaktiviert): die Zeilen bleiben offen.
+    $f->types = new AlertTypes(static fn (): array => []);
+    $f->service = $f->service([$f->notice, $f->webhook, $f->mail]);
+    $resolvedKeys = [];
+    $hook = static function (string $key) use (&$resolvedKeys): void {
+        $resolvedKeys[] = $key;
+    };
+    Hooks::addAction('cms_alert_resolved', $hook);
+    try {
+        T::same(true, $f->service->resolveManually('plugin:shop:sync', 7, 'admin'), 'verwaister Plugin-Alarm von Hand entwarnt');
+        $row = $f->row('plugin:shop:sync');
+        T::same([$f->now(), $f->now(), '7'], [$row->resolved_at, $row->acknowledged_at, (string) $row->acknowledged_by], 'entwarnt und zugleich bestätigt (Konto 7)');
+        $last = $f->mail->deliveries[count($f->mail->deliveries) - 1];
+        T::same(['resolved:plugin:shop:sync', AlertService::MANUAL_RESOLVE_MESSAGES['admin']], [$last->kind . ':' . $last->alert->key, $last->resolvedMessage], 'Entwarnungsmail mit dem Text „Von Hand entwarnt …“');
+        T::same([], array_values(array_filter($f->webhook->keys(), static fn (string $key): bool => str_starts_with($key, 'resolved:'))), 'Webhook ohne Entwarnung');
+        T::same(['plugin:shop:sync'], $resolvedKeys, 'Hook cms_alert_resolved');
+        T::same(['alerts.resolved_manually', 'Alarm von Hand entwarnt: plugin:shop:sync', ['alert_key' => 'plugin:shop:sync', 'origin' => 'admin'], 'warning'], $f->audit[count($f->audit) - 1], 'Audit alerts.resolved_manually');
+        T::check(!in_array('plugin:shop:sync', array_column($f->service->pendingAlerts(100), 'alert_key'), true), 'nicht mehr unter den offenen Alarmen');
+        T::same([false, false, false, false], [
+            $f->service->resolveManually('plugin:shop:sync', 7, 'admin'),
+            $f->service->resolveManually('gibt.esnicht', 7, 'admin'),
+            $f->service->resolveManually('kaputt!', 7, 'admin'),
+            $f->service->resolveManually('disk.low', 7, 'web'),
+        ], 'schon entwarnt, unbekannt, ungültig, fremde Herkunft: false');
+        T::same(null, $f->row('disk.low')->resolved_at, 'disk.low bleibt offen');
+        $f->raise('cron.stale', 'error');
+        T::same([true, false], [$f->service->resolve('cron.stale'), $f->service->resolve('cron.stale')], 'resolve() liefert true nur beim Entwarnen');
+        T::same(true, $f->service->acknowledge('disk.low', 5), 'disk.low vorher bestätigt');
+        T::same(true, $f->service->resolveManually('disk.low', 7, 'admin'), 'bestätigten offenen Alarm entwarnen');
+        T::same('5', (string) $f->row('disk.low')->acknowledged_by, 'bestehende Bestätigung bleibt');
+        $f->minutes(1);
+        $f->raise('disk.low', 'warning', 'system');
+        T::same([null, null], [$f->row('disk.low')->resolved_at, $f->row('disk.low')->acknowledged_at], 'besteht der Zustand weiter: neue Phase, offen und unbestätigt');
+    } finally {
+        Hooks::removeAction('cms_alert_resolved', $hook);
+    }
+
+    // Seit 4.3.3 zählt resolveSource() nur wirklich entwarnte Alarme.
+    T::same(1, $f->service->resolveSource('plugin:shop', 'Plugin deaktiviert.'), 'resolveSource(): nur der noch offene Alarm zählt');
+
+    $off = new AlertFixture(alertDatabase(), ['alerts.send_resolved' => '0']);
+    $off->raise('update.failed', 'error', 'update');
+    T::same(true, $off->service->resolveManually('update.failed', null, 'cli'), 'ohne Entwarnungsmail: entwarnt');
+    T::same([], array_values(array_filter($off->mail->keys(), static fn (string $key): bool => str_starts_with($key, 'resolved:'))), 'alerts.send_resolved = 0: keine Entwarnungsmail');
+    T::same([null, false], [$off->row('update.failed')->acknowledged_by, $off->row('update.failed')->acknowledged_at === null], 'Konsole: ohne Konto bestätigt');
+
+    // Seite Monitoring → Alarme
+    $canManage = true;
+    $admin = new AlertAdmin($f->service, new AlertSettings($db), static function () use (&$canManage): bool {
+        return $canManage;
+    }, static fn (): ?int => 7, fn (): int => $f->time, static function (): void {
+    });
+    $result = $admin->resolve(['alert_key' => 'cron.failed:daily']);
+    T::check($result['success'] === true && str_starts_with($result['message'] ?? '', 'Alarm entwarnt und bestätigt: cron.failed:daily.'), 'Seite: entwarnt', T::export($result));
+    T::same(['success' => false, 'error' => 'Der Alarm ist nicht mehr offen (schon entwarnt oder unbekannt).'], $admin->resolve(['alert_key' => 'cron.failed:daily']), 'Seite: zweites Mal');
+    T::same(['success' => false, 'error' => 'Unbekannter Alarm.'], $admin->resolve(['alert_key' => ['x']]), 'Seite: Array statt Schlüssel');
+    $f->raise('backup.stale', 'warning', 'backup');
+    $canManage = false;
+    T::same(['success' => false, 'error' => 'Für Alarme fehlt das Recht „manage_alerts“.'], $admin->resolve(['alert_key' => 'backup.stale']), 'Seite: ohne manage_alerts verweigert');
+    T::same(null, $f->row('backup.stale')->resolved_at, 'ohne Recht bleibt der Alarm offen');
+
+    // Konsole alerts:resolve
+    $run = static function (CMS\Cli\Command $command, array $argv): array {
+        $out = fopen('php://memory', 'w+');
+        try {
+            $result = $command->execute(CMS\Cli\Input::parse($argv, static fn (): array => $command->options()), new CMS\Cli\Output(CMS\Cli\Output::QUIET, $out, $out));
+        } catch (CMS\Cli\UsageException $e) {
+            return [2, $e->getMessage(), []];
+        }
+
+        return [$result->exitCode(), $result->code !== '' ? $result->code : $result->message, $result->data];
+    };
+    $cmd = new CMS\Cli\Commands\AlertsResolveCommand(static fn (): AlertService => $f->service);
+    T::same([true, true], [$cmd->writes(), array_key_exists('alerts:resolve', CMS\Cli\Application::coreCommands())], 'alerts:resolve schreibt und ist ein Core-Befehl');
+    $f->types = new AlertTypes(static fn (): array => [shopAlertType(['severity' => 'error'])]);
+    $f->service = $f->service([$f->notice, $f->webhook, $f->mail]);
+    $f->minutes(1);
+    T::same(AlertOutcome::Delivered, $f->service->raise(new Alert('plugin:shop:sync:eu', 'plugin:shop', 'error', 'Abgleich hängt', '')), 'Plugin-Alarm erneut gemeldet');
+    foreach ([['alerts:resolve'], ['alerts:resolve', 'backup.stale', '--source=plugin:shop'], ['alerts:resolve', 'Kaputt'], ['alerts:resolve', '--source=cron']] as $argv) {
+        T::same(2, $run($cmd, $argv)[0], implode(' ', $argv) . ': Exit 2');
+    }
+    T::same('Genau eins angeben: <schlüssel> oder --source=plugin:<slug>.', $run($cmd, ['alerts:resolve'])[1], 'ohne Schlüssel und Quelle: Meldung');
+    T::same([1, 'not_found'], array_slice($run($cmd, ['alerts:resolve', 'gibt.esnicht']), 0, 2), 'unbekannt: Exit 1');
+    [$exit, $message, $data] = $run($cmd, ['alerts:resolve', '--source=plugin:shop']);
+    T::same([0, 1, ['plugin:shop:sync:eu'], 'plugin:shop'], [$exit, $data['count'] ?? null, $data['alerts'] ?? null, $data['source'] ?? null], '--source: offene Alarme der Quelle entwarnt', $message);
+    $row = $f->row('plugin:shop:sync:eu');
+    T::same([null, false, false], [$row->acknowledged_by, $row->acknowledged_at === null, $row->resolved_at === null], 'Konsole: entwarnt und ohne Konto bestätigt');
+    T::same([1, 'not_found'], array_slice($run($cmd, ['alerts:resolve', '--source=plugin:shop']), 0, 2), '--source zweites Mal: Exit 1');
+    [$exit, $message, $data] = $run($cmd, ['alerts:resolve', 'backup.stale']);
+    T::same([0, ['count' => 1, 'alerts' => ['backup.stale']]], [$exit, $data], 'Schlüssel: entwarnt');
+    T::check(str_starts_with($message, 'Alarm entwarnt und bestätigt: backup.stale.'), 'Schlüssel: Meldung', $message);
+    T::same(['resolved' => 2], $cmd->auditMetadata(CMS\Ops\RunResult::ok('', ['count' => 2])), 'Audit-Metadaten: Anzahl');
+    $fresh = new AlertFixture(MariaDbTestDatabase::create('+00:00'));
+    T::same([3, 'schema_pending'], array_slice($run(new CMS\Cli\Commands\AlertsResolveCommand(static fn (): AlertService => $fresh->service), ['alerts:resolve', 'disk.low']), 0, 2), 'vor v28: Exit 3');
 });
 
 // Als letzter Block: setzt PLUGIN_PATH für den Rest des Prozesses und die Singletons von PluginManager und Datenbank.

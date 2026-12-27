@@ -103,6 +103,14 @@ $securityLastSent = is_array($securityAlerts['last_sent'] ?? null) ? $securityAl
 															<button type="submit" class="btn btn-sm btn-outline-secondary">Bestätigen</button>
 														</form>
 													<?php endif; ?>
+													<?php if ($alertCanManage && !$resolved): // Audit 4.3 ALERT-05: Entwarnen von Hand (zugleich bestätigen) ?>
+														<form method="post" class="d-inline" data-confirm-title="Alarm entwarnen" data-confirm-message="Alarm <?php echo $alertEsc($row['alert_key'] ?? ''); ?> von Hand entwarnen und bestätigen? Der Zustand wird dabei nicht geprüft; besteht er weiter, meldet die Quelle ihn erneut." data-confirm-text="Entwarnen" data-confirm-class="btn-warning" data-confirm-status-class="bg-warning">
+															<input type="hidden" name="csrf_token" value="<?php echo $alertEsc($csrfToken ?? ''); ?>">
+															<input type="hidden" name="action" value="resolve_alert">
+															<input type="hidden" name="alert_key" value="<?php echo $alertEsc($row['alert_key'] ?? ''); ?>">
+															<button type="submit" class="btn btn-sm btn-outline-warning">Entwarnen</button>
+														</form>
+													<?php endif; ?>
 												</td>
 											</tr>
 										<?php endforeach; ?>

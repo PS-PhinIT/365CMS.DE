@@ -14,8 +14,8 @@ if (!defined('ABSPATH')) {
 
 /**
  * Logik der Seite *Monitoring → Alarme* (`/admin/monitor-email-alerts`, seit 4.3.0): Übersicht der offenen und
- * unbestätigten Alarme, Alarm-Einstellungen, Plugin-Alarmtypen (W3.7), Bestätigen und Testalarm. Ändern, Bestätigen und Testalarm verlangen
- * `manage_alerts`; das Ansehen regelt die Seite.
+ * unbestätigten Alarme, Alarm-Einstellungen, Plugin-Alarmtypen (W3.7), Bestätigen, Entwarnen (seit 4.3.3) und Testalarm.
+ * Ändern, Bestätigen, Entwarnen und Testalarm verlangen `manage_alerts`; das Ansehen regelt die Seite.
  */
 final class AlertAdmin
 {
@@ -160,6 +160,28 @@ final class AlertAdmin
         }
 
         return ['success' => true, 'message' => 'Alarm bestätigt: ' . $key . '.'];
+    }
+
+    /**
+     * Audit 4.3 ALERT-05: entwarnt einen offenen Alarm von Hand und bestätigt ihn zugleich (Schaltfläche „Entwarnen“).
+     *
+     * @param array<string, mixed> $post
+     * @return array{success: bool, message?: string, error?: string}
+     */
+    public function resolve(array $post): array
+    {
+        if (!($this->canManage)()) {
+            return self::denied();
+        }
+        $key = is_string($post['alert_key'] ?? null) ? $post['alert_key'] : '';
+        if (!AlertService::validKey($key)) {
+            return ['success' => false, 'error' => 'Unbekannter Alarm.'];
+        }
+        if (!$this->alerts->resolveManually($key, ($this->userId)(), 'admin')) {
+            return ['success' => false, 'error' => 'Der Alarm ist nicht mehr offen (schon entwarnt oder unbekannt).'];
+        }
+
+        return ['success' => true, 'message' => 'Alarm entwarnt und bestätigt: ' . $key . '. Besteht der Zustand weiter, meldet die Quelle ihn erneut.'];
     }
 
     /**

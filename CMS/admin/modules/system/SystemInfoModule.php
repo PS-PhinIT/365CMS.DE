@@ -252,6 +252,7 @@ class SystemInfoModule
             'send_monitoring_test_email' => $this->sendMonitoringTestEmail($post),
             'save_alert_settings' => AlertAdmin::create()->saveSettings($post),
             'acknowledge_alert' => AlertAdmin::create()->acknowledge($post),
+            'resolve_alert' => AlertAdmin::create()->resolve($post),
             'send_test_alert' => AlertAdmin::create()->sendTest($post),
             'save_plugin_alert_types' => AlertAdmin::create()->savePluginTypes($post),
             'run_cron_direct' => $this->runCronDirect($post),

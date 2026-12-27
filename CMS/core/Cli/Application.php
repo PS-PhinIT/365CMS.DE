@@ -138,6 +138,7 @@ final class Application
             'alerts:list' => new Commands\AlertsListCommand(),
             'alerts:test' => new Commands\AlertsTestCommand(),
             'alerts:ack' => new Commands\AlertsAckCommand(),
+            'alerts:resolve' => new Commands\AlertsResolveCommand(), // Audit 4.3 ALERT-05
             'alerts:check' => new Commands\AlertsCheckCommand(),
             'community:recount' => new Commands\CommunityRecountCommand(),
         ];

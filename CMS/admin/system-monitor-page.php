@@ -15,7 +15,7 @@ const CMS_ADMIN_SYSTEM_MONITOR_SECTION_ACTIONS = [
     'disk' => [],
     'scheduled-tasks' => [],
     'health-check' => [],
-    'email-alerts' => ['save_monitoring_alerts', 'send_monitoring_test_email', 'save_alert_settings', 'acknowledge_alert', 'send_test_alert', 'save_plugin_alert_types'],
+    'email-alerts' => ['save_monitoring_alerts', 'send_monitoring_test_email', 'save_alert_settings', 'acknowledge_alert', 'resolve_alert', 'send_test_alert', 'save_plugin_alert_types'],
     'cron' => ['run_cron_direct', 'run_cron_loopback'],
 ];
 
@@ -25,6 +25,7 @@ const CMS_ADMIN_SYSTEM_MONITOR_ACTION_CAPABILITIES = [
     'save_monitoring_alerts' => 'manage_alerts',
     'save_alert_settings' => 'manage_alerts',
     'acknowledge_alert' => 'manage_alerts',
+    'resolve_alert' => 'manage_alerts', // Audit 4.3 ALERT-05: Entwarnen von Hand
     'send_test_alert' => 'manage_alerts',
     'save_plugin_alert_types' => 'manage_alerts',
 ];

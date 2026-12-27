@@ -290,7 +290,7 @@ Vorgesehen, in 4.2.0 nicht ausgelöst (P2): Name, Konstante und Signatur stehen 
 | Hook | Typ | Argumente |
 |---|---|---|
 | `cms_alert_raised` | Action | `CMS\Services\Alerts\Alert $alert, AlertOutcome $outcome`; nach jeder Zustellung eines Alarms (auch der stündlichen Zusammenfassung), nicht für unterdrückte Wiederholungen. Titel, Text und Kontext sind bereits redigiert; `$alert->severity` ist die Schwere der offenen Phase. Für Chat-Dienste und eigene Kanäle |
-| `cms_alert_resolved` | Action | `string $key`; nachdem ein offener Alarm entwarnt wurde |
+| `cms_alert_resolved` | Action | `string $key`; nachdem ein offener Alarm entwarnt wurde, seit 4.3.3 auch beim Entwarnen von Hand (*Monitoring → Alarme*, `alerts:resolve`; der Alarm ist dabei noch unbestätigt, die Bestätigung folgt gleich danach) |
 | `cms_alert_types` | Filter | `array $types` (beginnt leer); seit 4.3.0: Alarmtypen der Plugins, je Eintrag `key` (`plugin:<slug>:<typ>`), `label`, optional `description`, `severity`, `thresholds` (bis zu fünf: `label`, `unit`, `default`, `min`, `max`). Einmal je Anfrage gelesen; ungültige Einträge werden verworfen ([PLUGIN-DEVELOPMENT.md](../plugins/PLUGIN-DEVELOPMENT.md)) |
 
 Beide Hooks laufen einzeln abgesichert: ein werfender Callback stoppt die übrigen nicht (Log-Kanal `alerts`). Ein `raise()`, `resolve()` oder `flushSuppressed()` aus diesen Hooks (oder aus einem Kanal) wird verworfen. Die sofortige Webhook-Zustellung eines `critical`-Alarms läuft seit 4.3.2 erst nach dem Alarm und nach `cms_alert_raised`; schaltet sie einen Empfänger ab, löst `cms_webhook_endpoint_disabled` seinen Alarm deshalb aus.
