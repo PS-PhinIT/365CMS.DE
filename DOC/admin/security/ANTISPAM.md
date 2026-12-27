@@ -39,6 +39,10 @@ Captcha ist eine zusätzliche Schicht, nicht Ersatz für Honeypot, Mindestzeit, 
 | `image` | Fünf lokale GD-Zeichen, als PNG-`data:`-URI mit Drehung, Störlinien und Verzerrung. Voraussetzung: `imagecreatetruecolor`, `imagepng` und `imagestring`. | Rechenaufgabe; bei fehlendem GD bereits beim Auswählen. |
 | `math` | Addition/Subtraktion ohne JavaScript, Bild oder GD. Das Verfahren ist immer verfügbar. | – |
 
+**Was das Captcha leistet:** Es bremst gezielte Skripte (Rechenzeit beim Proof-of-Work, Texterkennung beim Bild), hält sie aber nicht auf. Gegen einfache Massen-Bots wirkt es zusammen mit Honeypot und Mindestzeit; gegen gezielten Missbrauch helfen Ratenlimits, Freigaben und Sperrlisten.
+
+**Rechenaufgabe als Alternative begrenzt (seit 4.3.6):** Bei `pow` und `image` nimmt die Prüfung die Rechenaufgabe je IP-Adresse (IPv6 je /64) höchstens dreimal in der Stunde an (`MathChallenge::ALTERNATIVE_LIMIT`, `ALTERNATIVE_WINDOW`, Aktion `captcha_math` in `cms_login_attempts`). Darüber gilt nur noch das eigentliche Verfahren: ein Proof-of-Work bzw. der Bildcode. Menschen ohne JavaScript oder mit Sehbehinderung kommen damit weiter durch, ein Skript kann den Proof-of-Work aber nicht mehr dauerhaft über die Rechenaufgabe umgehen. Das Verfahren `math` selbst hat diese Grenze nicht. Ohne ermittelbare Client-IP (z. B. Konsole) gilt keine Grenze; fällt die Datenbank aus, zählt die Sitzung.
+
 `CaptchaService` kennt nur bekannte, verfügbare und nicht einwilligungspflichtige Anbieter. Ein unbekannter oder nicht verfügbarer Anbieter fällt still auf `math` zurück, **nicht** auf „kein Captcha“. `cms_captcha_providers` kann Anbieter ergänzen oder ersetzen; `math` bleibt immer erhalten. Die Kennung des tatsächlich gewählten Verfahrens steht serverseitig in der Aufgabe, nicht in der Anfrage.
 
 #### Ablage, Ablauf und Kontext

@@ -3,7 +3,8 @@
  * Captcha-Dienst des Core (E7): ein Einstieg für Community, Formulare und Registrierung, nur lokale Verfahren, keine Drittanbieter.
  *
  * - Verfahren: `pow` (Proof-of-Work, empfohlener Standard), `image` (Bild, GD) und `math` (Rechenaufgabe); jedes außer `math` bringt die
- *   Rechenaufgabe als gleichwertige Alternative mit (WCAG 1.1.1). Weitere Verfahren melden sich über den Filter `cms_captcha_providers`
+ *   Rechenaufgabe als barrierefreie Alternative mit (WCAG 1.1.1). Weil ihre Frage im HTML steht, zählt die Alternative je IP höchstens
+ *   dreimal je Stunde (Audit 4.3.6 RACE-05, `MathChallenge::ALTERNATIVE_LIMIT`); darüber gilt nur noch Proof-of-Work bzw. das Bild. Weitere Verfahren melden sich über den Filter `cms_captcha_providers`
  *   (Liste `CaptchaProvider` je Kennung); ein Verfahren, das Einwilligung braucht (`requiresConsent()`), wird nie automatisch gewählt.
  * - Auswahl: `provider($id)` liefert das gewünschte Verfahren, wenn es bekannt und `available()` ist, sonst „math“ (kein stilles
  *   Abschalten des Schutzes, kein Fehler für Besucher).
@@ -57,15 +58,20 @@ final class CaptchaService
     private \Closure $bytes;
     /** @var array<string, CaptchaProvider>|null */
     private ?array $providers;
+    /** @var (\Closure(): bool)|null Schranke der Rechenaufgabe als Alternative (RACE-05); null = Zählung je IP */
+    private ?\Closure $alternativeGate;
 
     /**
      * @param \Closure(): int|null $clock Standard `time()`
      * @param \Closure(int, int): int|null $int Standard `random_int()`
      * @param \Closure(int): string|null $bytes Standard `random_bytes()`
      * @param array<string, CaptchaProvider>|null $providers feste Verfahren (Tests); null = Standardverfahren und Filter
+     * @param (\Closure(): bool)|null $alternativeGate Schranke der Rechenaufgabe als Alternative zu pow/image; Standard
+     *        `MathChallenge::defaultAlternativeGate()` (höchstens drei Lösungen je IP und Stunde)
      */
-    public function __construct(?CaptchaStore $store = null, ?\Closure $clock = null, ?\Closure $int = null, ?\Closure $bytes = null, ?array $providers = null)
+    public function __construct(?CaptchaStore $store = null, ?\Closure $clock = null, ?\Closure $int = null, ?\Closure $bytes = null, ?array $providers = null, ?\Closure $alternativeGate = null)
     {
+        $this->alternativeGate = $alternativeGate;
         $this->store = $store ?? CaptchaStore::session();
         $this->clock = $clock ?? static fn (): int => time();
         $this->int = $int ?? static fn (int $min, int $max): int => random_int($min, $max);
@@ -90,7 +96,7 @@ final class CaptchaService
             return $this->providers;
         }
         $list = [];
-        foreach ([new ProofOfWorkProvider(), new ImageProvider(), new MathProvider()] as $provider) {
+        foreach ([new ProofOfWorkProvider($this->alternativeGate), new ImageProvider($this->alternativeGate), new MathProvider()] as $provider) {
             $list[$provider->id()] = $provider;
         }
         try {
