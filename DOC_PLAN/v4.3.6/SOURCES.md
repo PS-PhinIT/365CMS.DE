@@ -5,7 +5,9 @@
 **Hinweis:** Alles Rechtliche in diesem Ordner ist Information, keine Rechtsberatung. Urteile sind überwiegend aus
 Kanzlei- und Fachberichten zusammengefasst, nicht aus den Volltexten. Die Google- und schema.org-Seiten konnten in
 der Recherchesitzung nicht direkt abgerufen werden (Netzwerkfreigabe fehlte); die Aussagen stützen sich auf
-Suchtreffer mit Auszügen der offiziellen Seiten. Vor einer Übernahme in `DOC/` gegen die Live-Seiten prüfen.
+Suchtreffer mit Auszügen der offiziellen Seiten. Auch bei der Prüfung am 27.12.2026 war `developers.google.com`
+nicht erreichbar; keine Webquelle ist damit erneut bestätigt. Vor einer Übernahme in `DOC/` gegen die Live-Seiten
+prüfen und in `DOC/` nur als Information mit Quelle formulieren.
 
 ## Google Search Central
 
@@ -16,7 +18,7 @@ Suchtreffer mit Auszügen der offiziellen Seiten. Vor einer Übernahme in `DOC/`
 | [Spam-Richtlinien, Link-Spam](https://developers.google.com/search/docs/essentials/spam-policies) | gekaufte Links ohne `nofollow`/`sponsored` verstoßen gegen die Richtlinie |
 | [Link tagging and link spam update](https://developers.google.com/search/blog/2021/07/link-tagging-and-link-spam-update) (07/2021) | Affiliate-Links mit `sponsored` kennzeichnen |
 | [Site reputation abuse](https://developers.google.com/search/blog/2024/11/site-reputation-abuse) (11/2024) | Fremdinhalte offenlegen; korrekt gekennzeichnete Advertorials zulässig (laut Sekundärberichten) |
-| [Google-News-Richtlinien](https://support.google.com/news/publisher-center/answer/6204050) | Sponsoring klar offenlegen; Grundlage für D436-17 |
+| [Google-News-Richtlinien](https://support.google.com/news/publisher-center/answer/6204050) | Sponsoring klar offenlegen; kein Ausschlussgebot für `news.xml`. Grundlage für die vorsichtige Voreinstellung in D436-17 |
 | [Article structured data](https://developers.google.com/search/docs/appearance/structured-data/article) | keine Eigenschaft für gesponserte Inhalte, kein Rich Result |
 | [Publication dates](https://developers.google.com/search/docs/appearance/publication-dates) | sichtbares Datum und `dateModified` müssen übereinstimmen |
 
@@ -25,7 +27,7 @@ Suchtreffer mit Auszügen der offiziellen Seiten. Vor einer Übernahme in `DOC/`
 | Quelle | Aussage |
 |---|---|
 | [schema.org/sponsor](https://schema.org/sponsor) | auf `CreativeWork`; Wert `Organization` oder `Person`; Grundlage für D436-15 |
-| [WHATWG HTML, Link types](https://html.spec.whatwg.org/multipage/links.html) | `nofollow`, `noopener`, `noreferrer` sind HTML-Linktypen; `sponsored` und `ugc` vermutlich Google-Konventionen (nicht verifiziert) |
+| [WHATWG HTML, Link types](https://html.spec.whatwg.org/multipage/links.html) | `nofollow`, `noopener`, `noreferrer`, `external`, `author`, `bookmark`, `license`, `tag` sind HTML-Linktypen; `sponsored` und `ugc` stehen nicht im Standard, sondern gehen auf Google (2019) zurück (Registrierung als Erweiterung nicht verifiziert) |
 | [HTMLPurifier `Attr.AllowedRel`](https://htmlpurifier.org/live/configdoc/plain.html#Attr.AllowedRel) | Standard leer, dann wird jedes `rel` entfernt |
 
 ## Recht Deutschland und EU (Information, keine Rechtsberatung)
@@ -60,40 +62,54 @@ Suchtreffer mit Auszügen der offiziellen Seiten. Vor einer Übernahme in `DOC/`
 
 ### Editor und Sanitizer
 
-- `CMS/assets/js/editor-init.js` (Sanitizer `485-641`, Inline-Konfiguration `664-707`, `notifyToolChanged`
-  `1889-1900`, Tools `5488-5512`, `createCmsEditor` `5760`, `onReady` `5880-5890`)
-- `CMS/assets/js/admin-content-editor.js` (`2778-2803`, `2863-2899`, `2949-3068`)
+Stand 4.3.4 (Commit `a71b8c789`), geprüft am 27.12.2026.
+
+- `CMS/assets/js/editor-init.js` (URL-Prüfung `429-448`, Sanitizer `500-656`, Link-Teil `575-621`, Inline-Konfiguration
+  `679-722`, CMS-Absatz und -Überschrift `2722, 2773`, `notifyToolChanged` `1904-1915`, `ButtonTool.sanitize`
+  `4309-4311`, Tools `5505-5524`, LinkTool `5631-5637`, `createCmsEditor` `5829`, `onReady` `5952-5967`,
+  `destroy` `6003ff.`)
+- `CMS/assets/js/admin-content-editor.js` (`1700-1714`, `2778-2803`, `2863-2899`, `2949-3068`)
 - `CMS/assets/js/admin-knowledgebase.js:87-96`
-- `CMS/assets/editorjs/hyperlink.umd.js:663-672, 730, 883-887`
+- `CMS/assets/editorjs/hyperlink.umd.js:663-672, 730, 883-887`; `editorjs.umd.js` (Editor.js 2.31.7, Core-Tool `link`
+  mit Kürzel `CMD+K` und Regel `rel: "nofollow"`)
+- `CMS/assets/dompurify/purify.min.js` (3.5.2, `rel` in der Attributliste), `CMS/assets/suneditor/` (3.4.3)
+- `CMS/core/AssetInventory.php:83, 116, 165, 170, 316`, `CMS/THIRD-PARTY-NOTICES.md:107`
 - `CMS/core/Services/EditorJs/EditorJsHtmlSanitizer.php:227-266, 429-449`
 - `CMS/core/Services/EditorJs/EditorJsSanitizer.php:93, 225-244`
 - `CMS/core/Services/EditorJs/EditorJsAssetService.php:41`
 - `CMS/core/Services/EditorJsRenderer.php:702, 744, 755-762, 1102-1110, 1649-1652, 1710`
 - `CMS/core/Services/PurifierService.php:190-200, 405-568`
 - `CMS/core/Services/EditorService.php:186-216, 391-419`
-- `CMS/core/Security.php:307-334`, `CMS/assets/js/cms-csp-runtime.js:76-186`
+- `CMS/core/Security.php:114-115, 307-334`, `CMS/assets/js/cms-csp-runtime.js:76-186`
+- `CMS/config.php:30` (`CMS_MIN_PHP_VERSION` 8.4.1)
 
 ### Beiträge, Ausgabe, SEO
 
-- `CMS/admin/views/posts/edit.php:862-880`
-- `CMS/admin/modules/posts/PostsModule.php:839-877, 964-966, 1078-1092, 1150-1156, 3150-3164, 3238-3277`
-- `CMS/admin/posts.php:388-394`
-- `CMS/core/SchemaManager.php:578, 585, 612-641`
-- `CMS/core/Router.php:1045-1069`, `CMS/core/Hooks.php:180-193`
+- `CMS/admin/views/posts/edit.php:189, 851-879`
+- `CMS/admin/modules/posts/PostsModule.php:189, 822-877, 965, 1078-1092, 1150-1156, 1258, 1312, 1350-1403, 1574-1579,
+  2784-2787, 3150-3164, 3238-3277`
+- `CMS/admin/posts.php:388-394`, `CMS/member/profile.php:99`
+- `CMS/core/SchemaManager.php:578, 586, 612-641`
+- `CMS/core/Bootstrap.php:978-1005`, `CMS/core/Services/FeatureHooks/FeedHooks.php:41-46`,
+  `CMS/core/Services/EditorialCalendarService.php:677`
+- `CMS/core/Router.php:914-948, 1045-1069`, `CMS/core/Hooks.php:180-193`
 - `CMS/core/Routing/ThemeRouter.php:1334-1346, 1392-1397`
-- `CMS/core/Services/FeedService.php:262-299`
+- `CMS/core/Services/FeedService.php:24, 238, 261-299`
 - `CMS/core/Services/SEO/SeoSchemaRenderer.php:17-30, 136-145, 172-188`
 - `CMS/core/Services/SEO/SeoHeadRenderer.php:205-235`
-- `CMS/core/Services/SEO/SeoSitemapService.php:480, 806-822`
+- `CMS/core/Services/SEO/SeoSitemapService.php:480, 806-830`
 - `CMS/core/Services/Exchange/ContentRowExchangeProvider.php:36-46, 246-256`
-- `CMS/core/Services/ContentLanguageCopyService.php:84-92`
+- `CMS/core/Services/ContentLanguageCopyService.php:66-92` (im Kern nicht aufgerufen)
 - `CMS/core/Services/FeatureHooks/DownloadHooks.php:84-101` (Muster für Hooks)
 - `CMS/core/AuditLogger.php:66-74`
-- `CMS/themes/cms-default/functions.php:1409-1423, 2140-2180`, `style.css:2037`, `blog-single.php:25-32, 120-135`
-- `CMS/lang/de.yaml:2940-2948`, `CMS/lang/en.yaml:2947`
+- `CMS/themes/cms-default/functions.php:1429-1443, 2163-2212`, `style.css:24, 2037`, `blog-single.php:20-36, 108-109,
+  125-132, 154-161, 207-208`
+- `CMS/lang/de.yaml:2943-2952`, `CMS/lang/en.yaml:2946-2947`
 
 ### Tests
 
 - `TESTS/run-all.php:11` (Suiten per `glob`)
-- `TESTS/editorjs-blocks/run.php`, `TESTS/editorjs-blocks/browser/`
+- `TESTS/editorjs-blocks/run.php` (211 Prüfungen grün am 27.12.2026, PHP 8.5, MariaDB 10.11),
+  `TESTS/editorjs-blocks/browser/`
+- `TESTS/community-render/run.php` (hält die Purifier-Folge `nofollow noreferrer noopener ugc` fest; 535 grün)
 - `TESTS/editorjs-csp/run.php`, `TESTS/editorjs-csp/browser/`
