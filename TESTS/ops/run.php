@@ -537,6 +537,46 @@ T::run('W1.2: Backup, Wiederherstellung und Offsite-Wiederholung unter der Sperr
     T::check(str_contains($source, '$rollbackBackup = $this->buildFullBackup($backupName);'), 'Rückfallsicherung der Wiederherstellung ohne zweite Sperre (sonst blockiert sie sich selbst)');
 });
 
+T::run('Audit 4.3 F7-1: Wiederherstellung nimmt zusätzlich die Sperre schema', static function (): void {
+    $backup = opsBare(\CMS\Services\BackupService::class);
+    $restore = static function () use ($backup): ?Throwable {
+        try {
+            $backup->restoreBackup('full_backup_2026-01-01_00-00-00');
+        } catch (Throwable $e) {
+            return $e;
+        }
+
+        return null;
+    };
+    $child = OpsChild::start('hold', 'schema');
+    try {
+        T::same('ready', $child->firstLine, 'Kindprozess hält schema (Datenbank-Update läuft)');
+        $e = $restore();
+        T::same([\CMS\Services\BackupService::RESTORE_LOCK_ACTIVE, true], [$e?->getCode(), str_contains((string) $e?->getMessage(), 'Ein Datenbank-Update läuft bereits')], 'restoreBackup(): schema belegt → Code 75 vor jeder Änderung', (string) $e?->getMessage());
+        T::same(null, JobLock::holder('backup'), 'Sperre backup wieder frei');
+        T::same($child->pid(), JobLock::holder('schema')['pid'] ?? null, 'schema hält weiter der Kindprozess');
+    } finally {
+        $child->stop();
+    }
+    $e = $restore();
+    T::check(str_contains((string) $e?->getMessage(), 'nicht gefunden'), 'schema frei: Wiederherstellung läuft bis zur Prüfung der Sicherung', (string) $e?->getMessage());
+    T::check(!JobLock::isHeld('schema') && !JobLock::isHeld('backup'), 'beide Sperren nach dem Lauf frei (finally)');
+
+    $child = OpsChild::start('hold', 'backup');
+    try {
+        $e = $restore();
+        T::check(str_contains((string) $e?->getMessage(), 'Ein Backup oder eine Wiederherstellung läuft bereits'), 'backup belegt: Meldung zur Sicherung', (string) $e?->getMessage());
+        T::same(false, JobLock::isHeld('schema'), 'backup belegt: schema wird nicht genommen (Reihenfolge backup → schema)');
+    } finally {
+        $child->stop();
+    }
+
+    $runner = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/DatabaseUpdateRunner.php');
+    T::check(str_contains($runner, "'Eine Wiederherstellung' : 'Ein Datenbank-Update'"), 'DatabaseUpdateRunner nennt eine laufende Wiederherstellung');
+    $command = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Cli/Commands/BackupRestoreCommand.php');
+    T::check(str_contains($command, "'schema' => 'Ein Datenbank-Update'"), 'backup:restore prüft schema vor dem Wartungsmodus');
+});
+
 T::run('W1.2: Datenaufbewahrung unter der Sperre retention', static function (): void {
     $child = OpsChild::start('hold', 'retention');
     try {

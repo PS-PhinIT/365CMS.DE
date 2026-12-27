@@ -131,10 +131,14 @@ final class DatabaseUpdateRunner
             ];
         }
         if ($lock === null) {
+            // Audit 4.3 F7-1 (4.3.3): Die Wiederherstellung hält die Sperre `schema` für ihre ganze Dauer.
+            $holder = JobLock::holder('schema');
+            $what = str_starts_with((string) ($holder['source'] ?? ''), 'backup:restore') ? 'Eine Wiederherstellung' : 'Ein Datenbank-Update';
+
             return [
                 'success' => false,
                 'error_code' => 'lock_active',
-                'message' => JobLock::busyMessage('schema', 'Ein Datenbank-Update'),
+                'message' => JobLock::busyMessage('schema', $what),
                 'before' => $before,
                 'after' => $before,
             ];

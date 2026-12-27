@@ -1975,6 +1975,14 @@ T::run('W2.4: backup:restore gegen MariaDB (Sperre, Wartungsmodus, Rückfall, Au
     T::same(0, $toggles() - $togglesBefore, 'belegte Sperre: Wartungsmodus nicht angefasst (kein Audit system.maintenance.*)');
     flock($lock, LOCK_UN);
     fclose($lock);
+    // Audit 4.3 F7-1 (4.3.3): Ein laufendes Datenbank-Update (Sperre schema) hält die Wiederherstellung ebenso ab.
+    $lock = $hold('schema');
+    $r = $cli('backup:restore', $name, '--yes', '--json');
+    T::same([75, 'lock_active', 'nachher', '0'], [...$code($r), $get('w24_marker'), $get('maintenance_mode')], 'Sperre schema belegt (Datenbank-Update läuft): Exit 75, nichts geändert, Wartung unberührt', $r['stdout'] . $r['stderr']);
+    T::check(str_contains((string) ($r['json']['errors'][0]['message'] ?? ''), 'Datenbank-Update läuft bereits'), 'Meldung nennt das Datenbank-Update', (string) ($r['json']['errors'][0]['message'] ?? ''));
+    T::same(0, $toggles() - $togglesBefore, 'Sperre schema: Wartungsmodus nicht angefasst');
+    flock($lock, LOCK_UN);
+    fclose($lock);
 
     // Sicherung einer neueren Core-Version
     $copy = static function (string $from, string $to) use ($root): string {
@@ -2068,12 +2076,24 @@ declare(strict_types=1);
         'maintenance_active' => \CMS\Services\AdminToolbarService::maintenanceActive(),
         'update_lock' => is_file(ABSPATH . 'cache/.update.lock'),
     ]));
+    // Audit 4.3 F7-1 (4.3.3): Ein Datenbank-Update während der Wiederherstellung wird abgelehnt.
+    $run = (new \CMS\DatabaseUpdateRunner($db))->run();
+    $hook = json_decode((string) file_get_contents(ABSPATH . 'cache/w24-hook.json'), true);
+    $hook['schema_run'] = $run['error_code'] ?? (!empty($run['success']) ? 'ok' : 'failed');
+    $hook['schema_message'] = (string) ($run['message'] ?? '');
+    file_put_contents(ABSPATH . 'cache/w24-hook.json', json_encode($hook));
 });
 PHP);
     $restoredFull = $cli('backup:restore', $fullName, '--yes', '--json');
     $hook = json_decode((string) @file_get_contents($root . 'cache/w24-hook.json'), true) ?: [];
     T::same([0, true, true], [$restoredFull['code'], $restoredFull['json']['data']['restored_database'] ?? null, $restoredFull['json']['data']['restored_files'] ?? null], 'Vollsicherung eingespielt: Datenbank und Dateien', $restoredFull['stdout'] . $restoredFull['stderr']);
+    $schemaRun = [$hook['schema_run'] ?? null, (string) ($hook['schema_message'] ?? '')];
+    unset($hook['schema_run'], $hook['schema_message']);
     T::same(['name' => $fullName, 'with_files' => true, 'maintenance_mode' => '1', 'maintenance_active' => true, 'update_lock' => false], $hook, 'nach dem Import, vor den Dateien: Wartung wieder an (Sicherung hatte sie aus), Update-Sperre schon frei');
+    T::same('lock_active', $schemaRun[0], 'Audit 4.3 F7-1: Datenbank-Update während der Wiederherstellung: lock_active');
+    T::check(str_contains($schemaRun[1], 'Eine Wiederherstellung läuft bereits'), 'Meldung nennt die Wiederherstellung', $schemaRun[1]);
+    $after = $cli('schema:update', '--json');
+    T::same(0, $after['code'], 'nach der Wiederherstellung: schema:update läuft (Sperre frei)', $after['stdout'] . $after['stderr']);
     T::same(['0', false], [$get('maintenance_mode'), is_file($root . 'cache/.update.lock')], 'danach: Wartung wie vorher aus, keine Update-Sperre');
 
     // Während des Imports: Update-Sperre (Dump mit eingeschobener Pause, Prüfsumme nachgerechnet; Lauf im Hintergrund)
