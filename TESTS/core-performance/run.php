@@ -546,6 +546,197 @@ T::run('Lasttest: parallele Aufrufe, p95 je Seite (CMS_TEST_LOAD=1, Audit 4.2 AP
     }
 });
 
+// Audit 4.3.6 (AP-436-14): Beitragsseite mit 3.000 Kommentaren. PERF-07: vorher alle Kommentare in einer Seite (2 MB HTML), jetzt
+// 50 je Seite über ?cpage=N, Liste über idx_comments_post_status_date (Schema v29) ohne Sortierung. PERF-23: Beitragsbild und erstes
+// Inhaltsbild hatten beide fetchpriority="high". PERF-25: editorjs-content.css stand auf jeder Seite. PERF-26: PhotoSwipe-Module
+// ohne Version. PERF-14: Inline-CSP-Laufzeit mit Kommentaren (7,8 KB je Seite).
+T::run('Beitragsseite: Kommentare seitenweise, ein Bild mit Vorrang, Stylesheet und Skripte nach Bedarf (PERF-07, -14, -23, -25, -26)', static function () use ($dbName, $base, $stats): void {
+    $pdo = sitePdo($dbName);
+    $postId = (int) $pdo->query("SELECT id FROM cms_posts WHERE slug = 'beitrag-4000'")->fetchColumn();
+    $have = (int) $pdo->query("SELECT COUNT(*) FROM cms_comments WHERE post_id = {$postId} AND status = 'approved'")->fetchColumn();
+    $rows = [];
+    for ($i = $have; $i < 3000; $i++) {
+        $rows[] = sprintf("(%d, NULL, 'Leser %d', 'leser%d@example.test', '203.0.113.0', 'Kommentar Nummer %d zum Beitrag, mit etwas Text.', 'approved', '%s')", $postId, $i, $i, $i, date('Y-m-d H:i:s', time() - 7 * 86400 + $i * 60));
+    }
+    foreach (array_chunk($rows, 500) as $chunk) {
+        $pdo->exec('INSERT INTO cms_comments (post_id, user_id, author, author_email, author_ip, content, status, post_date) VALUES ' . implode(', ', $chunk));
+    }
+    $total = (int) $pdo->query("SELECT COUNT(*) FROM cms_comments WHERE post_id = {$postId} AND status = 'approved'")->fetchColumn();
+    $pdo->query('ANALYZE TABLE cms_comments')->fetchAll();
+    $pages = (int) ceil($total / 50);
+    $items = static fn (string $html): int => substr_count($html, '<article class="comment-item"');
+
+    request($base, '/blog/beitrag-4000', null, $stats, null);
+    $page = request($base, '/blog/beitrag-4000', null, $stats, 'cm' . md5('first'));
+    T::same(200, $page['status'], 'Beitrag: Status 200');
+    T::same(50, $items($page['body']), 'Beitrag mit ' . $total . ' Kommentaren: 50 auf der ersten Seite');
+    T::check(str_contains($page['body'], '(' . $total . ')'), 'Überschrift nennt alle ' . $total . ' Kommentare');
+    T::check(str_contains($page['body'], 'cpage=2#comments'), 'Verweis auf die nächste Kommentarseite');
+    T::check(strlen($page['body']) < 400_000, sprintf('HTML %d KB (unter 400 KB)', intdiv(strlen($page['body']), 1024)));
+    $last = request($base, '/blog/beitrag-4000?cpage=' . $pages, null, '', null);
+    T::same($total - ($pages - 1) * 50, $items($last['body']), 'letzte Kommentarseite (' . $pages . ') mit dem Rest');
+    T::check(str_contains($last['body'], 'cpage=' . ($pages - 1) . '#comments') && !str_contains($last['body'], 'cpage=' . ($pages + 1)), 'letzte Seite: zurück, kein Weiter');
+    T::same($items($last['body']), $items(request($base, '/blog/beitrag-4000?cpage=999999', null, '', null)['body']), 'Seitenzahl über dem Ende zeigt die letzte Seite');
+
+    // Erste und letzte Seite: über einen Index, ohne Sortierung. Für die erste Seite eines Beitrags mit sehr vielen Kommentaren
+    // wählt MariaDB je nach Statistik auch idx_post_date (Index in Datumsreihenfolge, endet nach 50 Treffern); später
+    // idx_comments_post_status_date (Schema v29).
+    foreach (['/blog/beitrag-4000' => $page, '/blog/beitrag-4000?cpage=' . $pages => request($base, '/blog/beitrag-4000?cpage=' . $pages, null, $stats, 'cm' . md5('last'))] as $label => $logged) {
+        $list = array_values(array_filter($logged['log'], static fn (string $sql): bool => str_contains($sql, 'FROM cms_comments') && str_contains($sql, "status = 'approved'") && str_contains($sql, 'ORDER BY post_date')));
+        if (!T::check(count($list) === 1 && str_contains($list[0], 'LIMIT'), $label . ': Kommentarliste mit LIMIT im Protokoll der Seite (' . count($list) . ')')) {
+            continue;
+        }
+        $plan = explainRows($pdo, $list[0], [$postId]);
+        $detail = (string) json_encode($plan, JSON_UNESCAPED_UNICODE);
+        $ids = array_values(array_filter($plan, static fn (array $r): bool => ($r['table'] ?? '') === 'cms_comments'))[0] ?? [];
+        $rows = array_values(array_filter($plan, static fn (array $r): bool => ($r['table'] ?? '') === 'c'))[0] ?? [];
+        T::check(in_array($ids['key'] ?? '', ['idx_comments_post_status_date', 'idx_post_date'], true) && ($ids['type'] ?? 'ALL') !== 'ALL', $label . ': IDs der Seite über einen Index (' . ($ids['key'] ?? '-') . ')', $detail);
+        T::check(($rows['key'] ?? '') === 'PRIMARY', $label . ': Kommentarzeilen über den Primärschlüssel', $detail);
+        T::check(!str_contains($detail, 'filesort') && !str_contains($detail, 'index_merge'), $label . ': keine Sortierung, kein Index-Merge', $detail);
+    }
+
+    // PERF-23: Beitragsbild als Hero mit Vorrang, das Inhaltsbild lädt lazy.
+    T::same(1, substr_count($page['body'], 'fetchpriority="high"'), 'genau ein Bild mit fetchpriority="high" (Beitragsbild)');
+    $contentImage = preg_match('~<img[^>]+src="[^"]*bild-\d+[^"]*"[^>]*>~', (string) (explode('<div class="post-body post-body--detail"', $page['body'], 2)[1] ?? ''), $m) === 1 ? $m[0] : '';
+    T::check($contentImage !== '' && str_contains($contentImage, 'loading="lazy"') && !str_contains($contentImage, 'fetchpriority'), 'Inhaltsbild lädt lazy ohne fetchpriority', $contentImage);
+
+    // PERF-25: editorjs-content.css nur auf Seiten mit Editor-Inhalt.
+    T::check(str_contains($page['body'], 'editorjs-content.css'), 'Beitrag bindet editorjs-content.css ein');
+    T::check(str_contains(request($base, '/seite-5', null, '', null)['body'], 'editorjs-content.css'), 'Seite bindet editorjs-content.css ein');
+    foreach (['/', '/blog', '/kategorie/kategorie-3', '/tag/schlagwort-5', '/sitemap'] as $path) {
+        T::check(!str_contains(request($base, $path, null, '', null)['body'], 'editorjs-content.css'), $path . ': ohne editorjs-content.css (kein Editor-Inhalt)');
+    }
+
+    // PERF-26: PhotoSwipe-Init mit Version der Bibliothek, die Module übernehmen sie.
+    $init = preg_match('~<script type="module" src="([^"]*photoswipe-init\.js[^"]*)"~', $page['body'], $m) === 1 ? html_entity_decode($m[1]) : '';
+    T::check(preg_match('~[?&]pswp=\d+~', $init) === 1, 'photoswipe-init.js trägt die Version der Bibliothek (pswp)', $init);
+    $initSource = request($base, '/assets/js/photoswipe-init.js', null, '', null)['body'];
+    T::check(str_contains($initSource, "import(libraryUrl('photoswipe-lightbox.esm.min.js'))") && str_contains($initSource, "import(libraryUrl('photoswipe.esm.min.js'))")
+        && str_contains($initSource, "libraryUrl('photoswipe.css')") && str_contains($initSource, "searchParams.get('pswp')"), 'Module und CSS werden mit ?v=<Version> geladen');
+
+    // PERF-14: Inline-CSP-Laufzeit ohne Kommentare und Einrückung.
+    $runtime = preg_match('~<script id="cms-csp-runtime"[^>]*>(.*?)</script>~s', $page['body'], $m) === 1 ? $m[1] : '';
+    T::check($runtime !== '' && strlen($runtime) < 5000 && !str_contains($runtime, '/*') && preg_match('~^\s*//~m', $runtime) !== 1, sprintf('Inline-CSP-Laufzeit %d Byte, ohne Kommentare', strlen($runtime)));
+});
+
+// Audit 4.3.6 (PERF-24, PERF-16): Feed, API und Beitrag laden nur den Katalog der Seitensprache (vorher immer de und en, ausgelöst
+// durch die Löschfrist-Bezeichnungen in cms_init) und kein Carbon (vorher diffForHumans() in time_ago(), rund 70 Dateien).
+T::run('Sprachkatalog nur der benutzten Sprache, kein Carbon (PERF-24, PERF-16)', static function () use ($base, $stats): void {
+    // Die API antwortet ohne Anmeldung mit 401; geprüft wird, was die Anfrage bis dahin lädt.
+    foreach (['/feed' => 200, '/api/v1/pages' => 401, '/blog/beitrag-4000' => 200, '/' => 200] as $path => $status) {
+        request($base, $path, null, $stats, null);
+        $page = request($base, $path, null, $stats, 'l' . md5($path));
+        T::same($status, $page['status'], $path . ': Status ' . $status);
+        T::check(!in_array('en', $page['locales'], true), $path . ': kein englischer Katalog (geladen: ' . (implode(', ', $page['locales']) ?: 'keiner') . ')');
+        T::same(0, $page['carbon'], $path . ': keine Carbon-Datei eingebunden');
+    }
+});
+
+// Audit 4.3.6 (PERF-22, CORE-11): Die Seitensuche las alle Beiträge per LIKE (ohne Treffer: ganze Tabelle, 60.000 Beiträge 2,2 s).
+// Mit Suchindex prüft LIKE nur die Kandidaten des Index; ohne Index Zeitlimit je Anweisung. ß/ss und ae/ä finden einander.
+T::run('Seitensuche: Vorauswahl aus dem Suchindex, Zeitlimit ohne Index, ß/ss und Umschreibungen (PERF-22, CORE-11)', static function () use ($dbName, $base, $stats, $siteDir): void {
+    $pdo = sitePdo($dbName);
+    $posts = (int) $pdo->query('SELECT COUNT(*) FROM cms_posts')->fetchColumn();
+    $columns = array_values(array_diff($pdo->query("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'cms_posts' AND EXTRA NOT LIKE '%GENERATED%' ORDER BY ORDINAL_POSITION")->fetchAll(\PDO::FETCH_COLUMN), ['id']));
+    $clone = static function (string $slug, string $title, string $text, string $publishedAt) use ($pdo, $columns): void {
+        $content = (string) json_encode(['time' => 1733800000000, 'blocks' => [['id' => 'p1', 'type' => 'paragraph', 'data' => ['text' => $text]]], 'version' => '2.31.0'], JSON_UNESCAPED_UNICODE);
+        $overrides = ['slug' => $slug, 'title' => $title, 'content' => $content, 'excerpt' => '', 'status' => 'published', 'published_at' => $publishedAt, 'created_at' => $publishedAt, 'trashed_at' => null, 'planned_at' => null];
+        $select = implode(', ', array_map(static fn (string $c): string => array_key_exists($c, $overrides) ? ':' . $c : '`' . $c . '`', $columns));
+        $stmt = $pdo->prepare('INSERT INTO cms_posts (`' . implode('`, `', $columns) . "`) SELECT {$select} FROM cms_posts WHERE slug = 'beitrag-10'");
+        $stmt->execute(array_intersect_key($overrides, array_flip($columns)));
+    };
+    $old = date('Y-m-d H:i:s', time() - 400 * 86400);
+    $clone('test-strassenbau', 'Planung im Straßenbau', 'Die Baustelle an der Hauptstraße betreut das Team von Frau Müller.', $old);
+    $slugs = static function (string $html): array {
+        preg_match_all('#/blog/([a-z0-9-]+)#', $html, $m);
+
+        return array_values(array_unique($m[1]));
+    };
+
+    // Ohne Suchindex: LIKE über alle Zeilen, mit Zeitlimit; ß/ss und ue/ü.
+    foreach (['STRASSENBAU', 'strassenbau', 'Hauptstrasse', 'Mueller'] as $q) {
+        T::check(in_array('test-strassenbau', $slugs(request($base, '/search?q=' . rawurlencode($q), null, '', null)['body']), true), 'ohne Index: „' . $q . '“ findet „Straßenbau … Hauptstraße … Müller“ (CORE-11)');
+    }
+    $scan = request($base, '/search?q=xyznichtda', null, $stats, 's' . md5('scan'));
+    $hinted = array_filter($scan['log'], static fn (string $sql): bool => str_contains($sql, 'FROM cms_posts') && (str_contains($sql, 'MAX_EXECUTION_TIME(') || str_contains($sql, 'max_statement_time=')));
+    T::check($hinted !== [], 'ohne Index: Beitragssuche mit Zeitlimit je Anweisung (MAX_EXECUTION_TIME bzw. max_statement_time)');
+    $technikBefore = $slugs(request($base, '/search?q=Technik', null, '', null)['body']);
+
+    // Suchindex aufbauen wie `search:reindex` auf der Konsole (eigene Kopie von cli.php: bestimmt die Konfiguration über __DIR__).
+    if (is_link($siteDir . '/cli.php')) {
+        unlink($siteDir . '/cli.php');
+        copy(dirname(__DIR__, 2) . '/CMS/cli.php', $siteDir . '/cli.php');
+    }
+    exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($siteDir . '/cli.php') . ' search:reindex --allow-root 2>&1', $output, $code);
+    if (!T::check($code === 0, 'Suchindex aufgebaut (search:reindex)', implode("\n", array_slice($output, -10)))) {
+        return;
+    }
+
+    request($base, '/search?q=xyznichtda', null, $stats, null);
+    $indexed = request($base, '/search?q=xyznichtda', null, $stats, 's' . md5('index'));
+    T::same(200, $indexed['status'], 'mit Index: Suche ohne Treffer, Status 200');
+    T::check($scan['scan_rows'] - $indexed['scan_rows'] >= 0.8 * $posts, sprintf('mit Index: Beitragstabelle nicht mehr durchsucht (%d statt %d gelesene Zeilen, %d Beiträge)', $indexed['scan_rows'], $scan['scan_rows'], $posts));
+    T::check($indexed['sql_ms'] < 100, sprintf('mit Index: SQL %.1f ms (unter 100 ms; ohne Index %.1f ms)', $indexed['sql_ms'], $scan['sql_ms']));
+    T::check(budgetQuestions($indexed) <= 27, 'mit Index: ' . budgetQuestions($indexed) . ' Abfragen (Budget 27)', patternReport($indexed['log']));
+    T::info(sprintf('Suche ohne Treffer: ohne Index %.1f ms SQL, %d Zeilen; mit Index %.1f ms SQL, %d Zeilen', $scan['sql_ms'], $scan['scan_rows'], $indexed['sql_ms'], $indexed['scan_rows']));
+
+    T::same($technikBefore, $slugs(request($base, '/search?q=Technik', null, '', null)['body']), 'mit Index: „Technik“ liefert dieselben Treffer in derselben Reihenfolge');
+    foreach (['STRASSENBAU', 'Straßenbau', 'hauptstrasse', 'Mueller', 'Müller', 'baustell'] as $q) {
+        T::check(in_array('test-strassenbau', $slugs(request($base, '/search?q=' . rawurlencode($q), null, '', null)['body']), true), 'mit Index: „' . $q . '“ findet den Beitrag');
+    }
+    // Ohne Inhalts-Hook veröffentlicht (z. B. geplant): bis zum stündlichen Abgleich nicht im Index, trotzdem gefunden.
+    $clone('test-frisch', 'Frisch veröffentlicht', 'Ein Zebrastreifenprojekt ohne Indexeintrag.', date('Y-m-d H:i:s', time() - 600));
+    T::check(in_array('test-frisch', $slugs(request($base, '/search?q=Zebrastreifenprojekt', null, '', null)['body']), true), 'mit Index: frisch veröffentlichter Beitrag ohne Indexeintrag gefunden');
+    $pdo->exec("DELETE FROM cms_posts WHERE slug IN ('test-strassenbau', 'test-frisch')");
+});
+
+// Audit 4.3.6 (PERF-04): 1.000 Glossar-Einträge (Begriff und zwei Synonyme) machten einen Beitrag rund 200 ms langsamer (Regex je
+// Eintrag, Begriff und Textsegment) und jede Frontend-Seite zählte die Einträge. Jetzt Begriffsliste je KB-Stand aus dem Cache und
+// Regex nur für Begriffe, die im Inhalt vorkommen.
+T::run('Glossar-Verlinkung mit 1.000 Einträgen: Beitrag höchstens 30 ms langsamer, nicht mehr Abfragen (PERF-04)', static function () use ($dbName, $base, $stats): void {
+    $pdo = sitePdo($dbName);
+    $path = '/blog/beitrag-4000';
+    $median = static function () use ($base, $path): float {
+        request($base, $path, null, '', null);
+        $times = [];
+        for ($i = 0; $i < 7; $i++) {
+            $started = microtime(true);
+            request($base, $path, null, '', null);
+            $times[] = (microtime(true) - $started) * 1000;
+        }
+        sort($times);
+
+        return $times[3];
+    };
+    request($base, $path, null, $stats, null);
+    $before = request($base, $path, null, $stats, 'kb' . md5('before'));
+    $msBefore = $median();
+
+    $rows = [];
+    for ($i = 1; $i <= 1000; $i++) {
+        $rows[] = sprintf("('Fachbegriff %d', 'Fachbegriff%d', 'fachbegriff-%d', 'Kurzbeschreibung %d', 'Synonym%da, Synonym%db', 1)", $i, $i, $i, $i, $i, $i);
+    }
+    $rows[] = "('Hervorhebung', 'Hervorhebung', 'hervorhebung', 'Betonte Textstelle', 'Betonung', 1)";
+    $pdo->exec('INSERT INTO cms_kb_entries (title, keyword, slug, excerpt, synonyms, is_active) VALUES ' . implode(', ', $rows));
+    try {
+        $after = request($base, $path, null, $stats, 'kb' . md5('after'));
+        T::check(str_contains($after['body'], '/kb/hervorhebung'), 'Begriff „Hervorhebung“ im Beitrag verlinkt');
+        $msAfter = $median();
+        T::check($msAfter - $msBefore <= 30, sprintf('Beitrag %.1f ms statt %.1f ms (höchstens 30 ms langsamer)', $msAfter, $msBefore));
+        $warm = request($base, $path, null, $stats, 'kb' . md5('warm'));
+        T::check(budgetQuestions($warm) <= budgetQuestions($before), 'Abfragen ' . budgetQuestions($warm) . ' (ohne Einträge ' . budgetQuestions($before) . ')', patternReport($warm['log']));
+
+        // Änderungen wirken sofort (Stand der Einträge ist Teil des Cache-Schlüssels).
+        $pdo->exec("UPDATE cms_kb_entries SET is_active = 0 WHERE slug = 'hervorhebung'");
+        T::check(!str_contains(request($base, $path, null, '', null)['body'], '/kb/hervorhebung'), 'deaktivierter Eintrag nicht mehr verlinkt');
+        $pdo->exec("UPDATE cms_kb_entries SET is_active = 1, keyword = 'Praxis', slug = 'praxis-begriff' WHERE slug = 'hervorhebung'");
+        $changed = request($base, $path, null, '', null)['body'];
+        T::check(str_contains($changed, '/kb/praxis-begriff'), 'geänderter Begriff sofort verlinkt');
+    } finally {
+        $pdo->exec("DELETE FROM cms_kb_entries WHERE slug LIKE 'fachbegriff-%' OR slug IN ('hervorhebung', 'praxis-begriff')");
+    }
+});
+
 // AP-12.8: Lighthouse mobil gegen dieselbe Installation (nur mit node, Playwright, Lighthouse und chrome-launcher, sonst Hinweis).
 T::run('Frontend mobil (Lighthouse): Leistung und Layoutstabilität im Standard-Theme', static function () use ($siteDir): void {
     $probe = 'node -e ' . escapeshellarg("require.resolve('playwright');require.resolve('chrome-launcher');require.resolve('lighthouse/package.json')") . ' 2>&1';
@@ -819,7 +1010,8 @@ function request(string $base, string $path, ?string $jar, string $stats, ?strin
         $data = json_decode((string) @file_get_contents($file), true) ?: $data;
     }
 
-    return ['status' => $status, 'questions' => (int) $data['questions'], 'ddl' => (int) ($data['ddl'] ?? 0), 'log' => (array) $data['log'], 'body' => $body];
+    return ['status' => $status, 'questions' => (int) $data['questions'], 'ddl' => (int) ($data['ddl'] ?? 0), 'log' => (array) $data['log'], 'body' => $body,
+        'sql_ms' => (float) ($data['sql_ms'] ?? 0), 'scan_rows' => (int) ($data['scan_rows'] ?? 0), 'locales' => (array) ($data['locales'] ?? []), 'carbon' => (int) ($data['carbon'] ?? 0)];
 }
 
 /** Anmeldung über das Formular `/cms-login`; Cookie-Datei oder null. */
