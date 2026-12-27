@@ -258,7 +258,8 @@ T::run('S-04/S-12: Inhaltsaustausch normalisiert _cms und trägt content_updated
     T::same('{"a":1}', (new ReflectionMethod($page, 'metaJson'))->invoke($page, '{"a":1,"_cms":{"sponsored":{"enabled":true}}}', $context), 'Seiten: _cms wird nicht übernommen');
 });
 
-T::run('S-03/S-04: Import mit Überschreiben entfernt die Kennzeichnung nie still und protokolliert Änderungen', static function () use ($db): void {
+T::run('S-03/S-04: Import mit Überschreiben entfernt die Kennzeichnung nur mit Recht und protokolliert Änderungen', static function () use ($db): void {
+    SponsoredContentHooks::setCapabilityResolver(static fn (string $capability): bool => false);
     $db->sqlite->exec('DROP TABLE IF EXISTS cms_posts');
     $db->sqlite->exec("CREATE TABLE cms_posts (id INTEGER PRIMARY KEY, title TEXT, slug TEXT, slug_en TEXT, status TEXT DEFAULT 'draft', author_id INTEGER DEFAULT 1, post_meta_json TEXT, created_at TEXT, updated_at TEXT)");
     $db->sqlite->exec('CREATE TABLE IF NOT EXISTS cms_post_category_rel (post_id INTEGER, category_id INTEGER)');
@@ -311,6 +312,27 @@ T::run('S-03/S-04: Import mit Überschreiben entfernt die Kennzeichnung nie stil
     $provider->import(['id' => 906, 'title' => 'Live', 'slug' => 'live-anzeige', 'status' => 'published'], $context);
     T::same('gesponsert', $stored(40)['_cms']['sponsored']['label'] ?? null, 'Datensatz ohne post_meta_json: Kennzeichnung unverändert');
     T::same(3, count(sponsoredAuditRows($db)), 'Datensatz ohne post_meta_json: kein Eintrag');
+
+    // Entfernen per Import (Entscheidung 27.12.2026): wie im Editor nur mit Veröffentlichungsrecht bei veröffentlichten Beiträgen.
+    $provider->import(['id' => 907, 'title' => 'Live', 'slug' => 'live-anzeige', 'status' => 'published', 'post_meta_json' => '{"subtitle":"ohne"}'], $context);
+    T::same('gesponsert', $stored(40)['_cms']['sponsored']['label'] ?? null, 'ohne Veröffentlichungsrecht: Kennzeichnung bleibt');
+    T::same(3, count(sponsoredAuditRows($db)), 'ohne Veröffentlichungsrecht: kein Eintrag');
+    SponsoredContentHooks::setCapabilityResolver(static fn (string $capability): bool => $capability === 'posts.publish');
+    $provider->import(['id' => 908, 'title' => 'Ohne Meta', 'slug' => 'ohne-meta', 'status' => 'published', 'post_meta_json' => '{kaputt'], $context);
+    T::same('werbung', $stored(41)['_cms']['sponsored']['label'] ?? null, 'mit Recht, aber ungültiges Meta-JSON: Kennzeichnung bleibt');
+    $provider->import(['id' => 909, 'title' => 'Live', 'slug' => 'live-anzeige', 'status' => 'published', 'post_meta_json' => '{"subtitle":"ohne"}'], $context);
+    $meta = $stored(40);
+    T::same([null, 'ohne'], [$meta['_cms']['sponsored'] ?? null, $meta['subtitle'] ?? null], 'mit Veröffentlichungsrecht: Import ohne Kennzeichnung entfernt sie');
+    $rows = sponsoredAuditRows($db);
+    $metaRow = json_decode((string) ($rows[3]['metadata'] ?? ''), true);
+    T::same([4, 40, 'removed', 'import', 12], [count($rows), (int) ($rows[3]['entity_id'] ?? 0), $metaRow['change'] ?? null, $metaRow['source'] ?? null, $metaRow['user_id'] ?? null], 'Entfernen per Import: Audit „removed“, source=import');
+    T::same(null, \CMS\Services\Content\SponsoredContentService::getInstance()->forContent('post', 40), 'Entfernen per Import: Cache geleert, keine Kennzeichnung mehr');
+    SponsoredContentHooks::setCapabilityResolver(static fn (string $capability): bool => false);
+    $db->sqlite->exec("UPDATE cms_posts SET status = 'draft' WHERE id = 42");
+    $provider->import(['id' => 910, 'title' => 'Gleich', 'slug' => 'gleich', 'status' => 'draft', 'post_meta_json' => '{"subtitle":"entwurf"}'], $context);
+    T::same(null, $stored(42)['_cms']['sponsored'] ?? null, 'Entwurf: Import ohne Kennzeichnung entfernt sie wie im Editor auch ohne Veröffentlichungsrecht');
+    T::same(5, count(sponsoredAuditRows($db)), 'Entwurf: Entfernen protokolliert');
+    SponsoredContentHooks::setCapabilityResolver(null);
 
     $db->sqlite->exec('DROP TABLE cms_posts');
     $db->sqlite->exec("CREATE TABLE cms_posts (id INTEGER PRIMARY KEY, title TEXT, status TEXT DEFAULT 'draft', author_id INTEGER DEFAULT 1, post_meta_json TEXT)");
