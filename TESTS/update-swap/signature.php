@@ -6,6 +6,10 @@
  * nur einmal je Prozess definiert werden können), die Zeilen der Update-Vorabprüfung und das Werkzeug
  * RELEASE/tools/sign-update.php. DB-frei, ohne Netzwerk; alle Schlüssel entstehen zur Laufzeit.
  *
+ * Das Werkzeug liegt seit 4.3.4 nicht mehr im Repository, nur in der Git-Historie. Abschnitt 6 läuft, sobald es für einen
+ * Release-Schnitt zurückgeholt ist (mkdir -p RELEASE/tools && git show 47c15ed05^:RELEASE/tools/sign-update.php >
+ * RELEASE/tools/sign-update.php); mit CMS_TEST_REQUIRE_RELEASE_TOOLS=1 ist ein fehlendes Werkzeug ein Fehler.
+ *
  *   php TESTS/update-swap/signature.php [-v]   (läuft auch als Teil von TESTS/update-swap/run.php)
  */
 
@@ -481,6 +485,15 @@ T::run('Update-Vorabprüfung', static function () use ($keyA, $sha, $now): void 
 /* ------------------------------------------------------------------ 6. Werkzeug */
 
 T::run('Werkzeug RELEASE/tools/sign-update.php', static function () use ($work, $package, $sha): void {
+    if (!is_file(US_TOOL)) {
+        if (getenv('CMS_TEST_REQUIRE_RELEASE_TOOLS') === '1') {
+            T::check(false, 'Werkzeug RELEASE/tools/sign-update.php vorhanden (CMS_TEST_REQUIRE_RELEASE_TOOLS=1)');
+        } else {
+            T::info('übersprungen: RELEASE/tools/sign-update.php liegt seit 4.3.4 nur in der Git-Historie (git show 47c15ed05^:RELEASE/tools/sign-update.php)');
+        }
+
+        return;
+    }
     $keys = $work . '/keys';
     mkdir($keys, 0700);
 

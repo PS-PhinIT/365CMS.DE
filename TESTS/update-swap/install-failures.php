@@ -575,6 +575,57 @@ T::run('INFO-4: Abbruch mitten im Core-Tausch – Journal, Sperre ohne Ablauf, u
     T::same($case['before'], ifRead($case['cms']), 'Stand vor dem Update');
 });
 
+T::run('INFO-4: halber Rückfall im Updater (Einstiegsdatei schon aus der Kopie zurück) – update-recover.php --rollback schließt ab', static function () use ($repoCms): void {
+    // Stand nach dem Rückfall in UpdateService::swapDirectoryContentsWithRollback(): rename(Ziel → Staging) für index.php
+    // scheiterte, rename(Kopie → Ziel) gelang und überschrieb die neue Datei; core/ ist zurück, die neue Fassung liegt im
+    // Staging. Das Journal blieb liegen (rollbackFailures). Kein strace nötig: Der Zustand wird direkt hergestellt.
+    $dir = ifTemp();
+    $site = $dir . '/site';
+    $cms = $site . '/CMS';
+    $before = ['index.php' => 'alt-index', 'core/Version.php' => '4.2.0', 'config/app.php' => 'zugangsdaten'];
+    ifTree($cms, $before + ['update-recover.php' => (string) file_get_contents($repoCms . 'update-recover.php'), 'cache/.keep' => '']);
+    $expected = ifRead($cms);
+    $backup = $site . '/365cms_upd_backup_' . bin2hex(random_bytes(8));
+    $stage = $site . '/365cms_upd_stage_' . bin2hex(random_bytes(8));
+    mkdir($backup, 0755);
+    ifTree($stage . '/CMS', ['core/Version.php' => '4.2.1']);
+    file_put_contents($cms . '/cache/.update-swap.json', (string) json_encode([
+        'format' => 1, 'phase' => 'swapping', 'pid' => 0, 'host' => '', 'started_at' => date('c'),
+        'from_version' => '4.2.0', 'to_version' => '4.2.1',
+        'target' => $cms, 'source' => $stage . '/CMS', 'stage' => $stage, 'backup' => $backup, 'lock_file' => '',
+        'plan' => ['backup' => ['core'], 'copied' => ['index.php'], 'movein' => ['core', 'index.php']],
+    ], JSON_UNESCAPED_SLASHES));
+
+    $status = ifPhp($cms . '/update-recover.php', ['--status', '--allow-root']);
+    T::check($status['exit'] === 0 && str_contains($status['out'], 'index.php: alt, Kopie schon zurückgeschoben'), '--status nennt die Einstiegsdatei als bereits zurückgeschoben', $status['out']);
+
+    $run = ifPhp($cms . '/update-recover.php', ['--rollback', '--allow-root']);
+    T::same(0, $run['exit'], '--rollback endet erfolgreich statt „Einstiegsdatei nicht wiederherstellbar“', $run['out']);
+    T::same($expected, ifRead($cms), 'Stand vor dem Update');
+    clearstatcache();
+    T::check(!is_file($cms . '/cache/.update-swap.json'), 'Journal entfernt (Website wieder erreichbar)');
+    T::same([], ifLeftovers($site), 'keine Staging-/Rollback-Verzeichnisse übrig');
+
+    // Gegenprobe: Fehlt die Einstiegsdatei im Ziel ganz, bleibt es ein Fehler, und das Journal bleibt liegen.
+    $dir = ifTemp();
+    $site = $dir . '/site';
+    $cms = $site . '/CMS';
+    ifTree($cms, ['core/Version.php' => '4.2.0', 'update-recover.php' => (string) file_get_contents($repoCms . 'update-recover.php'), 'cache/.keep' => '']);
+    $backup = $site . '/365cms_upd_backup_' . bin2hex(random_bytes(8));
+    $stage = $site . '/365cms_upd_stage_' . bin2hex(random_bytes(8));
+    mkdir($backup, 0755);
+    mkdir($stage . '/CMS', 0755, true);
+    file_put_contents($cms . '/cache/.update-swap.json', (string) json_encode([
+        'format' => 1, 'phase' => 'swapping', 'pid' => 0, 'host' => '', 'started_at' => date('c'),
+        'from_version' => '4.2.0', 'to_version' => '4.2.1',
+        'target' => $cms, 'source' => $stage . '/CMS', 'stage' => $stage, 'backup' => $backup, 'lock_file' => '',
+        'plan' => ['backup' => [], 'copied' => ['index.php'], 'movein' => ['index.php']],
+    ], JSON_UNESCAPED_SLASHES));
+    $missing = ifPhp($cms . '/update-recover.php', ['--rollback', '--allow-root']);
+    T::check($missing['exit'] === 1 && str_contains($missing['out'], 'Einstiegsdatei nicht wiederherstellbar: index.php'), 'Einstiegsdatei weder im Ziel noch in Kopie oder Staging: Fehler', $missing['out']);
+    T::check(is_file($cms . '/cache/.update-swap.json'), 'Journal bleibt in diesem Fall liegen');
+});
+
 T::run('NEW-UM-02: Abbruch beim Plugin-Update – kein Rest in der Plugin-Liste, nächster Lauf stellt wieder her', static function () use ($hasStrace): void {
     if (!$hasStrace) {
         T::info('übersprungen: braucht Linux und strace (z. B. mit dem PHP des Hosts ausführen)');

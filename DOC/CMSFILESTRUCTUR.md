@@ -50,8 +50,8 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 | Area / Bereich | Files / Dateien |
 |---|---:|
 | `CMS/admin/` | 421 |
-| `CMS/assets/` | 3091 (mostly bundled libraries) |
-| `CMS/core/` | 559 |
+| `CMS/assets/` | 2772 (mostly bundled libraries) |
+| `CMS/core/` | 566 |
 | `CMS/themes/` | 37 |
 | `CMS/member/` | 18 |
 | `CMS/plugins/` | 15 |
@@ -458,7 +458,7 @@ ES modules without build step / ES-Module ohne Build-Schritt (since/seit 4.0.0):
 
 Present under `CMS/assets/` (not every inner file listed):
 
-`bacon-qr-code`, `Carbon`, `clock`, `commonmark` (league/commonmark 2.10.7 with league/config, dflydev/dot-access-data, nette/schema and nette/utils as one scoped file `commonmark.php`, namespace `CMS\Vendor\…`, since 4.2.0 / als eine gescopte Datei `commonmark.php`, Namensraum `CMS\Vendor\…`, seit 4.2.0), `cron`, `css`, `dasprid-enum`, `doctrine-lexer`, `dompdf`, `dompdf-php-font-lib`, `dompdf-php-svg-lib`, `dompurify`, `editorjs`, `egulias-email-validator`, `event-dispatcher`, `fonts` (Inter, Source Serif 4, JetBrains Mono; since 4.0.0), `htmlpurifier`, `images`, `js`, `ldaprecord`, `mailer`, `masterminds-html5`, `melbahja-seo`, `mime`, `photoswipe`, `php-jwt`, `polyfill-ctype`, `polyfill-intl-idn`, `polyfill-intl-normalizer`, `polyfill-mbstring`, `psr`, `sabberworm-php-css-parser`, `suneditor`, `symfony-contracts`, `tabler`, `tabler-icons`, `tntsearchhelper`, `tntsearchsrc`, `translation`, `twofactorauth`, `webauthn`, `yaml`, `autoload.php`
+`bacon-qr-code`, `Carbon`, `clock`, `commonmark` (league/commonmark 2.11.5 with league/config, dflydev/dot-access-data, nette/schema and nette/utils as one scoped file `commonmark.php`, namespace `CMS\Vendor\…`, since 4.2.0 / als eine gescopte Datei `commonmark.php`, Namensraum `CMS\Vendor\…`, seit 4.2.0), `cron`, `css`, `dasprid-enum`, `doctrine-lexer`, `dompdf`, `dompdf-php-font-lib`, `dompdf-php-svg-lib`, `dompurify`, `editorjs`, `egulias-email-validator`, `event-dispatcher`, `fonts` (Inter, Source Serif 4, JetBrains Mono; since 4.0.0), `htmlpurifier`, `images`, `js`, `ldaprecord`, `mailer`, `masterminds-html5`, `melbahja-seo`, `mime`, `photoswipe`, `php-jwt`, `polyfill-ctype`, `polyfill-intl-idn`, `polyfill-intl-normalizer`, `polyfill-mbstring`, `psr`, `sabberworm-php-css-parser`, `suneditor`, `symfony-contracts`, `tabler`, `tabler-icons`, `tntsearchhelper`, `tntsearchsrc`, `translation`, `twofactorauth`, `webauthn`, `yaml`, `autoload.php`
 
 These folders were **not** found under `CMS/assets/` (older docs mentioned them): `cookieconsent`, `elfinder`, `filepond`, `msgraph`. Removed in 3.4.02 as unused: `gridjs`, `simplepielibrary`, `simplepiesrc`. Init scripts such as `assets/js/cookieconsent-init.js` still exist.
 

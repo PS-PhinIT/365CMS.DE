@@ -101,4 +101,31 @@ T::run('Inventar: Upstream-Stand wie in DOC/assets/README.md, PHP-Pakete laden, 
     }
 });
 
+T::run('Inventar: nicht lesbare Ordner und verwaiste Symlinks brechen die Größenermittlung nicht ab', static function (): void {
+    $size = new ReflectionMethod(\CMS\AssetInventory::class, 'size');
+    $dir = sys_get_temp_dir() . '/cms-asset-inventory-' . bin2hex(random_bytes(4));
+    mkdir($dir . '/lesbar', 0700, true);
+    mkdir($dir . '/gesperrt', 0700, true);
+    file_put_contents($dir . '/lesbar/a.txt', str_repeat('a', 10));
+    file_put_contents($dir . '/gesperrt/b.txt', str_repeat('b', 5));
+    symlink($dir . '/fehlt.txt', $dir . '/lesbar/verwaist.txt');
+    try {
+        T::same(15, $size->invoke(null, $dir), 'verwaister Symlink zählt nicht, der Rest wird summiert');
+        chmod($dir . '/gesperrt', 0000);
+        if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+            T::info('Ordner ohne Leserecht: als root nicht prüfbar (root liest ihn trotzdem)');
+        } else {
+            T::same(10, $size->invoke(null, $dir), 'Ordner ohne Leserecht wird übersprungen statt eine Ausnahme zu werfen');
+        }
+    } finally {
+        @chmod($dir . '/gesperrt', 0700);
+        @unlink($dir . '/gesperrt/b.txt');
+        @rmdir($dir . '/gesperrt');
+        @unlink($dir . '/lesbar/verwaist.txt');
+        @unlink($dir . '/lesbar/a.txt');
+        @rmdir($dir . '/lesbar');
+        @rmdir($dir);
+    }
+});
+
 T::finish();

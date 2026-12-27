@@ -193,7 +193,11 @@ exit((static function (array $args): int {
         $inBackup = $exists($path($backup, $entry));
         $inSource = $exists($path($source, $entry));
         if (in_array($entry, $plan['copied'], true)) {
-            return $inSource ? 'alt (Kopie ' . ($inBackup ? 'gesichert' : 'fehlt') . ')' : 'neu eingesetzt';
+            if ($inSource) {
+                return 'alt (Kopie ' . ($inBackup ? 'gesichert' : 'fehlt') . ')';
+            }
+
+            return $inBackup || !$inTarget ? 'neu eingesetzt' : 'alt, Kopie schon zurückgeschoben (neue Fassung verworfen)';
         }
         $old = in_array($entry, $plan['backup'], true);
         $new = in_array($entry, $plan['movein'], true);
@@ -251,9 +255,16 @@ exit((static function (array $args): int {
             if (in_array($entry, $plan['copied'], true)) {
                 if ($exists($inSource)) {
                     @unlink($inBackup);   // alte Datei noch im Ziel, Kopie (evtl. unvollständig) unnötig
-                } elseif (!is_file($inBackup) || !@rename($inBackup, $inTarget)) {
+                } elseif (is_file($inBackup)) {
+                    if (!@rename($inBackup, $inTarget)) {
+                        $errors[] = 'Einstiegsdatei nicht wiederherstellbar: ' . $entry;
+                    }
+                } elseif (!is_file($inTarget) || is_link($inTarget)) {
                     $errors[] = 'Einstiegsdatei nicht wiederherstellbar: ' . $entry;
                 }
+                // Weder Staging noch Kopie, Datei im Ziel: Die Kopie wurde schon zurückgeschoben (der Rückfall im Updater
+                // scheiterte nur am Zurückschieben der neuen Datei ins Staging, oder ein früherer Lauf dieses Skripts brach
+                // danach ab). Die Kopie entsteht vor dem rename() der neuen Datei; im Ziel steht damit die alte Fassung.
                 continue;
             }
             $wasOld = in_array($entry, $plan['backup'], true);

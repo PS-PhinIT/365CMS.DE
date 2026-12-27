@@ -53,16 +53,25 @@ release340Assert(str_contains($updateService, 'integrity_hash_missing'), 'Update
 release340Assert(str_contains($updateService, 'installationCompleted'), 'UpdateService schützt Recovery-Backups nach fehlgeschlagenem Swap nicht.');
 // 42X-06 (4.2.9): Signaturprüfung des Core-Pakets vor dem Entpacken, Werkzeug für den Release-Schnitt.
 release340Assert(str_contains($updateService, 'verifyPackageBeforeExtraction') && str_contains($updateService, 'updates.install.signature_rejected'), 'UpdateService prüft die Paketsignatur nicht.');
-release340Assert(is_file($root . 'RELEASE/tools/sign-update.php'), 'Werkzeug RELEASE/tools/sign-update.php fehlt.');
+// Seit 4.3.4 liegen die Release-Werkzeuge (RELEASE/tools/sign-update.php, build-release.php, build-public.php) nicht mehr im
+// Repository, nur noch in der Git-Historie (RELEASE/PUBLIC/README.md). Meldungen im Code dürfen dann nicht auf sie verweisen.
+if (!is_file($root . 'RELEASE/tools/sign-update.php')) {
+    foreach (['core/Ops/Preflight.php', 'core/Services/UpdateService.php', 'admin/modules/system/UpdatesModule.php', 'update-recover.php'] as $messageSource) {
+        release340Assert(!str_contains((string) file_get_contents($cms . $messageSource), 'RELEASE/tools/'), 'CMS/' . $messageSource . ' verweist auf RELEASE/tools/, das nicht mehr im Repository liegt.');
+    }
+}
 
 // Die Paketprüfung gilt dem aktuellen Release (Version::CURRENT), nicht fest 3.4.0: ältere Pakete liegen nicht mehr in RELEASE/.
+// Seit 4.3.4 liegen Update- und Vollpaket nur noch im Marketplace-Upload RELEASE/PUBLIC/core/365cms/, die Prüfsummen in
+// RELEASE/PUBLIC/SHA256SUMS; RELEASE/ selbst hält README-<version>.md.
 $versionSource = file_get_contents($cms . 'core/Version.php');
 release340Assert(is_string($versionSource) && preg_match("/const CURRENT = '(\\d+\\.\\d+\\.\\d+)'/", $versionSource, $versionMatch) === 1, 'Version::CURRENT ist nicht lesbar.');
 $release = $versionMatch[1];
 
 
-$updateZip = $root . 'RELEASE' . DIRECTORY_SEPARATOR . '365CMS-' . $release . '-update.zip';
-$fullZip = $root . 'RELEASE' . DIRECTORY_SEPARATOR . '365CMS-' . $release . '-full.zip';
+$publicCore = $root . 'RELEASE/PUBLIC/core/365cms/';
+$updateZip = $publicCore . '365CMS-' . $release . '-update.zip';
+$fullZip = $publicCore . '365CMS-' . $release . '-full.zip';
 foreach ([$updateZip, $fullZip] as $package) {
     release340Assert(is_file($package), 'Release-Paket fehlt: ' . basename($package));
 }
@@ -79,12 +88,19 @@ if (class_exists(ZipArchive::class)) {
     release340Assert(str_contains($packagedVersion, "const CURRENT = '" . $release . "'"), 'Das Update-Paket trägt nicht Version ' . $release . '.');
 }
 
-// Manifest: CMS/update.json und RELEASE/365CMS-<version>-update.json beschreiben dasselbe Paket.
+// Manifest: CMS/update.json und RELEASE/PUBLIC/core/365cms/update.json beschreiben dasselbe Paket. Der Marketplace-Feed
+// nennt Slug und Typ anders (365cms/cms statt 365cms-core/core) und ergänzt Felder; alle übrigen Werte sind gleich.
 $cmsManifest = json_decode((string) file_get_contents($cms . 'update.json'), true);
-$releaseManifestFile = $root . 'RELEASE' . DIRECTORY_SEPARATOR . '365CMS-' . $release . '-update.json';
+$releaseManifestFile = $publicCore . 'update.json';
 $releaseManifestData = is_file($releaseManifestFile) ? json_decode((string) file_get_contents($releaseManifestFile), true) : null;
-release340Assert(is_array($cmsManifest) && is_array($releaseManifestData), 'Manifest CMS/update.json oder ' . basename($releaseManifestFile) . ' fehlt oder ist kein JSON.');
-release340Assert($cmsManifest === $releaseManifestData, basename($releaseManifestFile) . ' weicht von CMS/update.json ab.');
+release340Assert(is_array($cmsManifest) && is_array($releaseManifestData), 'Manifest CMS/update.json oder RELEASE/PUBLIC/core/365cms/update.json fehlt oder ist kein JSON.');
+foreach (array_diff_key($cmsManifest, ['slug' => true, 'type' => true]) as $manifestKey => $manifestValue) {
+    release340Assert(($releaseManifestData[$manifestKey] ?? null) === $manifestValue, 'RELEASE/PUBLIC/core/365cms/update.json weicht bei ' . $manifestKey . ' von CMS/update.json ab.');
+}
+release340Assert(['365cms', 'cms'] === [$releaseManifestData['slug'] ?? '', $releaseManifestData['type'] ?? ''], 'RELEASE/PUBLIC/core/365cms/update.json ist kein Core-Feed (slug 365cms, type cms).');
+release340Assert((string) file_get_contents($publicCore . 'manifest.json') === (string) file_get_contents($releaseManifestFile), 'RELEASE/PUBLIC/core/365cms/manifest.json weicht von update.json ab.');
+release340Assert(($releaseManifestData['full_package_sha256'] ?? '') === hash_file('sha256', $fullZip), 'full_package_sha256 im Core-Feed passt nicht zum Vollpaket.');
+release340Assert(str_ends_with((string) ($releaseManifestData['full_package_url'] ?? ''), '/365CMS-' . $release . '-full.zip'), 'full_package_url im Core-Feed zeigt nicht auf das Vollpaket ' . $release . '.');
 release340Assert(($cmsManifest['version'] ?? '') === $release, 'CMS/update.json nennt nicht Version ' . $release . '.');
 if (isset($packagedMatch[1])) {
     release340Assert(($cmsManifest['schema_version'] ?? '') === 'v' . $packagedMatch[1], 'CMS/update.json nennt nicht das Schema des Update-Pakets (v' . $packagedMatch[1] . ').');
@@ -133,12 +149,12 @@ if (version_compare($release, '4.3.4', '>=')) {
 }
 
 $updateHash = hash_file('sha256', $updateZip);
-$checksumFile = $root . 'RELEASE' . DIRECTORY_SEPARATOR . '365CMS-' . $release . '-SHA256SUMS.txt';
+$checksumFile = $root . 'RELEASE/PUBLIC/SHA256SUMS';
 $checksums = is_file($checksumFile) ? (string) file_get_contents($checksumFile) : '';
-release340Assert($checksums !== '', 'Die veröffentlichte SHA-256-Datei fehlt oder ist leer.');
-release340Assert(str_contains($checksums, $updateHash . '  365CMS-' . $release . '-update.zip'), 'Die SHA-256-Datei enthält nicht die aktuelle Update-Prüfsumme.');
+release340Assert($checksums !== '', 'Die veröffentlichte SHA-256-Datei RELEASE/PUBLIC/SHA256SUMS fehlt oder ist leer.');
+release340Assert(str_contains($checksums, $updateHash . '  core/365cms/365CMS-' . $release . '-update.zip' . "\n"), 'RELEASE/PUBLIC/SHA256SUMS enthält nicht die aktuelle Update-Prüfsumme.');
 $fullHash = hash_file('sha256', $fullZip);
-release340Assert(is_string($fullHash) && str_contains($checksums, $fullHash . '  365CMS-' . $release . '-full.zip'), 'Die SHA-256-Datei enthält nicht die aktuelle Full-Paket-Prüfsumme.');
+release340Assert(is_string($fullHash) && str_contains($checksums, $fullHash . '  core/365cms/365CMS-' . $release . '-full.zip' . "\n"), 'RELEASE/PUBLIC/SHA256SUMS enthält nicht die aktuelle Full-Paket-Prüfsumme.');
 
 if (class_exists(ZipArchive::class)) {
     foreach ([$updateZip, $fullZip] as $package) {
@@ -182,7 +198,7 @@ if (function_exists('sodium_crypto_sign_verify_detached')) {
     require_once $cms . 'core/Services/Security/UpdateSignatureVerifier.php';
     $codeAnchors = \CMS\Services\Security\UpdateTrustAnchors::merge(\CMS\Services\Security\UpdateTrustAnchors::ANCHORS, []);
     $releaseVerifier = new \CMS\Services\Security\UpdateSignatureVerifier($codeAnchors, 'enforce');
-    $manifestFile = $root . 'RELEASE' . DIRECTORY_SEPARATOR . '365CMS-' . $release . '-update.json';
+    $manifestFile = $releaseManifestFile;
     $releaseManifest = is_file($manifestFile) ? json_decode((string) file_get_contents($manifestFile), true) : null;
     $signatureSources = [
         'update.json' => [$updateZip, 'update', is_array($releaseManifest) ? $releaseManifest : []],
