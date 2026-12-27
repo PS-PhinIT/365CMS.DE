@@ -369,6 +369,15 @@ final class RedirectService
             ];
         }
 
+        // Audit 4.3.6 (CORE-03): keine aktive Regel, deren Ziel über bestehende Regeln zurück zur Quelle führt.
+        if ($isActive === 1 && $this->wouldCreateLoop($source, $target, $siteScope, $id)) {
+            return [
+                'success' => false,
+                'error' => 'Die Weiterleitung würde eine Schleife bilden: Das Ziel leitet über bestehende Regeln zurück auf die Quelle.',
+                'details' => $this->buildRedirectDetails($source, $target, $siteScope, $type, $notes),
+            ];
+        }
+
         $duplicateRedirect = $this->findRedirectBySourcePath($source, $siteScope);
         if ($duplicateRedirect !== null && (int)($duplicateRedirect['id'] ?? 0) !== $id) {
             return [
@@ -533,6 +542,15 @@ final class RedirectService
         }
     }
 
+    /**
+     * Weiterleitung nach einer Slug-Änderung (Beiträge, Seiten, Archive, Permalinkstruktur).
+     *
+     * Audit 4.3.6 (CORE-03): Ein zurückgeänderter Slug (a → b → a) erzeugte bisher die Regeln a → b und b → a, beide aktiv:
+     * Die Regeln greifen vor dem Inhalt, der Beitrag war nicht mehr erreichbar. Jetzt:
+     *  - Regeln mit der neuen Adresse als Quelle werden deaktiviert, weil der Inhalt dort wieder lebt;
+     *  - Regeln, die auf die alte Adresse zeigen, zeigen danach direkt auf die neue (keine Ketten);
+     *  - eine Regel, die trotzdem eine Schleife schlösse, wird nicht angelegt.
+     */
     public function createAutomaticRedirect(string $sourcePath, string $targetUrl, string $notes = 'Automatisch bei Slug-Änderung angelegt'): array
     {
         $source = $this->normalizePath($sourcePath);
@@ -546,7 +564,35 @@ final class RedirectService
             return ['success' => false, 'error' => 'Ungültige Ziel-URL.'];
         }
 
+        $targetPath = $this->internalTargetPath($target);
+        if ($targetPath === $source) {
+            return ['success' => false, 'error' => 'Quelle und Ziel dürfen nicht identisch sein.'];
+        }
+
         try {
+            if ($targetPath !== '') {
+                // Der Inhalt lebt wieder unter dem Ziel: dortige Regeln (globaler Geltungsbereich) abschalten.
+                $this->db->execute(
+                    "UPDATE {$this->prefix}redirect_rules SET is_active = 0 WHERE source_path = ? AND site_scope = '' AND is_active = 1",
+                    [$targetPath]
+                );
+            }
+
+            // Ketten auflösen: Regeln, die auf die alte Adresse zeigen, direkt auf das neue Ziel richten.
+            foreach ($this->db->get_results(
+                "SELECT id, source_path, target_url FROM {$this->prefix}redirect_rules WHERE site_scope = '' AND target_url IN (?, ?)",
+                [$source, $this->absoluteSiteUrl($source)]
+            ) ?: [] as $pointing) {
+                if ($targetPath !== '' && $this->normalizePath((string) $pointing->source_path) === $targetPath) {
+                    continue;
+                }
+                $this->db->update('redirect_rules', ['target_url' => $target], ['id' => (int) $pointing->id]);
+            }
+
+            if ($this->wouldCreateLoop($source, $target, '')) {
+                return ['success' => false, 'error' => 'Die Weiterleitung würde eine Schleife bilden und wurde nicht angelegt.'];
+            }
+
             $existing = $this->db->get_row(
                 "SELECT id FROM {$this->prefix}redirect_rules WHERE source_path = ? AND site_scope = ? LIMIT 1",
                 [$source, '']
@@ -571,6 +617,66 @@ final class RedirectService
         } catch (\Throwable $e) {
             return ['success' => false, 'error' => 'Redirect konnte nicht angelegt werden: ' . $e->getMessage()];
         }
+    }
+
+    /**
+     * Lokaler Pfad eines Ziels (relativ oder auf dem Host der Installation), sonst '' (fremde Domain).
+     */
+    private function internalTargetPath(string $target): string
+    {
+        $target = trim($target);
+        if ($target === '') {
+            return '';
+        }
+
+        if (str_starts_with($target, '/') && !str_starts_with($target, '//')) {
+            return $this->normalizePath($target);
+        }
+
+        $host = $this->normalizeHost((string) (parse_url($target, PHP_URL_HOST) ?? ''));
+        $siteHost = $this->normalizeHost((string) (parse_url((string) (defined('SITE_URL') ? SITE_URL : ''), PHP_URL_HOST) ?? ''));
+        if ($host === '' || $siteHost === '' || ($host !== $siteHost && 'www.' . $host !== $siteHost && $host !== 'www.' . $siteHost)) {
+            return '';
+        }
+
+        return $this->normalizePath((string) (parse_url($target, PHP_URL_PATH) ?? '/'));
+    }
+
+    private function absoluteSiteUrl(string $path): string
+    {
+        return rtrim((string) (defined('SITE_URL') ? SITE_URL : ''), '/') . $path;
+    }
+
+    /**
+     * Audit 4.3.6 (CORE-03): Folgt den aktiven Regeln ab dem Ziel. Führt der Weg (höchstens 20 Schritte) zurück zur Quelle,
+     * entstünde eine Schleife.
+     */
+    private function wouldCreateLoop(string $source, string $target, string $siteScope, int $ignoreId = 0): bool
+    {
+        $current = $this->internalTargetPath($target);
+        $seen = [];
+        for ($hop = 0; $hop < 20 && $current !== ''; $hop++) {
+            if ($current === $source) {
+                return true;
+            }
+            if (isset($seen[$current])) {
+                return false;
+            }
+            $seen[$current] = true;
+
+            $next = $this->db->get_row(
+                "SELECT id, target_url FROM {$this->prefix}redirect_rules
+                 WHERE source_path = ? AND is_active = 1 AND site_scope IN ('', ?) AND id <> ?
+                 ORDER BY (site_scope = ?) DESC LIMIT 1",
+                [$current, $siteScope, $ignoreId, $siteScope]
+            );
+            if (!$next) {
+                return false;
+            }
+            $current = $this->internalTargetPath((string) $next->target_url);
+        }
+
+        return false;
     }
 
     /**

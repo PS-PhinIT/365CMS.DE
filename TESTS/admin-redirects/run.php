@@ -27,6 +27,7 @@ spl_autoload_register(static function (string $class): void {
 });
 
 require_once dirname(__DIR__) . '/lib/TestRunner.php';
+require_once dirname(__DIR__) . '/lib/MariaDbTestDatabase.php';
 
 use CMS\Services\RedirectService;
 
@@ -153,6 +154,55 @@ T::run('Dienst und Eingang (Quelltext): Seite per LIMIT/OFFSET, keine 404-Zeilen
     T::check(str_contains($entry, "'max_range' => 1000000"), 'die Seitennummer ist begrenzt');
     T::check(str_contains($entry, "in_array(\$action, ['delete_redirect', 'toggle_redirect'], true) ? cms_admin_redirect_manager_normalize_page"), 'nur Löschen und Umschalten kehren auf die Seite zurück, alle anderen Aktionen auf Seite 1');
     T::check(str_contains(read('admin/views/seo/redirects.php'), 'name="return_page"'), 'die Zeilenformulare tragen return_page');
+});
+
+T::run('Audit 4.3.6 CORE-03: keine Weiterleitungsschleifen (Slug a → b → a, Formular, Import)', static function (): void {
+    if (!MariaDbTestDatabase::configured()) {
+        T::info(MariaDbTestDatabase::skipNotice());
+
+        return;
+    }
+    if (!defined('SITE_URL')) {
+        define('SITE_URL', 'https://www.example.test');
+    }
+    $db = MariaDbTestDatabase::create();
+    $service = (new ReflectionClass(RedirectService::class))->newInstanceWithoutConstructor();
+    (new ReflectionProperty(RedirectService::class, 'db'))->setValue($service, $db);
+    (new ReflectionProperty(RedirectService::class, 'prefix'))->setValue($service, 'cms_');
+    (new ReflectionMethod(RedirectService::class, 'ensureTables'))->invoke($service);
+    $pdo = $db->getPdo();
+    $active = static fn (): array => array_map(
+        static fn (array $row): string => $row['source_path'] . ' → ' . $row['target_url'],
+        $pdo->query('SELECT source_path, target_url FROM cms_redirect_rules WHERE is_active = 1 ORDER BY source_path')->fetchAll(PDO::FETCH_ASSOC)
+    );
+
+    T::check(($service->createAutomaticRedirect('/blog/a', '/blog/b')['success'] ?? false) === true, 'Slug a → b: Regel angelegt');
+    T::same(['/blog/a → /blog/b'], $active(), 'nach a → b');
+    T::check(($service->createAutomaticRedirect('/blog/b', '/blog/a')['success'] ?? false) === true, 'Slug b → a: Regel angelegt');
+    T::same(['/blog/b → /blog/a'], $active(), 'nach b → a: Regel /blog/a abgeschaltet, keine Schleife');
+    T::check(($service->createAutomaticRedirect('/blog/a', '/blog/c')['success'] ?? false) === true, 'Slug a → c');
+    T::same(['/blog/a → /blog/c', '/blog/b → /blog/c'], $active(), 'Kette aufgelöst: /blog/b zeigt direkt auf /blog/c');
+    T::check(($service->createAutomaticRedirect('/blog/c', SITE_URL . '/blog/a')['success'] ?? false) === true, 'Slug c → a als absolute URL der Installation');
+    T::same(['/blog/b → https://www.example.test/blog/a', '/blog/c → https://www.example.test/blog/a'], $active(), 'absolute Ziele der eigenen Domain zählen als lokaler Pfad');
+    T::same(false, $service->createAutomaticRedirect('/blog/x', '/blog/x/')['success'] ?? null, 'Quelle gleich Ziel (mit Schrägstrich) abgelehnt');
+
+    $form = static fn (string $source, string $target, int $id = 0): array => $service->saveRedirect(['redirect_id' => $id, 'source_path' => $source, 'target_url' => $target, 'redirect_type' => 301, 'is_active' => '1']);
+    T::check(($form('/x', '/y')['success'] ?? false) === true, 'Formular: /x → /y');
+    T::check(($form('/y', '/z')['success'] ?? false) === true, 'Formular: /y → /z');
+    $loop = $form('/z', '/x');
+    T::same(false, $loop['success'] ?? null, 'Formular: /z → /x (Schleife über zwei Regeln) abgelehnt');
+    T::check(str_contains((string) ($loop['error'] ?? ''), 'Schleife'), 'Meldung nennt die Schleife', (string) ($loop['error'] ?? ''));
+    T::same(false, $form('/z', 'https://example.test/x')['success'] ?? null, 'Formular: Schleife auch über die absolute URL ohne www');
+    T::check(($form('/z', 'https://andere.example/x')['success'] ?? false) === true, 'fremde Domain ist keine Schleife');
+    $yId = (int) $pdo->query("SELECT id FROM cms_redirect_rules WHERE source_path = '/y'")->fetchColumn();
+    T::check(($form('/y', '/x', $yId)['success'] ?? false) === false, 'Bearbeiten: /y → /x (mit /x → /y) abgelehnt');
+    T::check(($service->saveRedirect(['redirect_id' => $yId, 'source_path' => '/y', 'target_url' => '/x', 'redirect_type' => 301])['success'] ?? false) === true, 'inaktive Regel darf zurückzeigen');
+
+    $csv = "source_path,target_url,redirect_type,is_active\n/import-a,/import-b,301,1\n/import-b,/import-a,301,1\n";
+    $import = $service->importRedirectsFromCsv($csv);
+    T::same(['created' => 1, 'failed' => 1], ['created' => (int) ($import['summary']['created'] ?? -1), 'failed' => (int) ($import['summary']['failed'] ?? -1)], 'CSV-Import: zweite Regel der Schleife nicht übernommen');
+    T::check(str_contains(implode(' ', (array) ($import['details'] ?? [])), 'Schleife'), 'CSV-Import nennt die Schleife');
+    $db->dispose();
 });
 
 T::finish();
