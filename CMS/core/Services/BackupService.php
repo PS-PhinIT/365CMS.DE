@@ -2799,11 +2799,12 @@ class BackupService
         try {
             $lock = JobLock::acquire('backup', 7200, $source);
         } catch (JobLockException $e) {
-            Logger::instance()->withChannel('backup')->error('Backup lock could not be opened.', ['path' => $e->path()]);
+            Logger::instance()->withChannel('backup')->error('Backup lock could not be opened.', ['path' => $e->path(), 'reason' => $e->reason()]);
 
             return [
                 'success' => false,
-                'error' => 'Die Sperrdatei für Backups konnte nicht angelegt werden (Schreibrechte im Cache-Verzeichnis prüfen).',
+                // Audit 4.3 OPS-01 (4.3.3): Hinweis nennt die Ursache (auch „für alle beschreibbar“).
+                'error' => 'Die Sperrdatei für Backups konnte nicht angelegt werden. ' . $e->advice(),
                 'error_code' => 'lock_unavailable',
             ];
         }

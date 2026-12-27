@@ -27,8 +27,10 @@ if (!defined('ABSPATH')) {
  *   dieselbe Sperre öffnen können, andere Benutzer aber nicht (Leserecht reicht für eine blockierende Lesesperre).
  *   Ältere Dateien mit 0664 zieht der Besitzer beim nächsten acquire() nach.
  * - Symbolische Links, harte Links und Nicht-Dateien anstelle einer Sperrdatei werden abgelehnt (`JobLockException`,
- *   `lock_unavailable`), damit über die Sperre keine fremde Datei überschrieben oder geleert wird. Ein für alle
- *   beschreibbares Sperrverzeichnis meldet {@see directoryProblem()} (Hinweis in `check`, abgelehnt wird es nicht).
+ *   `lock_unavailable`), damit über die Sperre keine fremde Datei überschrieben oder geleert wird.
+ * - Audit 4.3 OPS-01 (4.3.3): Ein für alle beschreibbares Sperrverzeichnis (auch mit Sticky-Bit) lehnt acquire() ab
+ *   (`JobLockException`, Grund `lock_dir_insecure`); gehört es dem Prozess und hat kein Sticky-Bit, entzieht acquire()
+ *   vorher das Schreibrecht für alle (0777 → 0775, 2777 → 2775). Ausnahme: `CMS_LOCK_ALLOW_WORLD_WRITABLE` (true).
  * - Aufräumen: Freie Sperrdateien, die länger als die Frist `lock_files` (Standard 30 Tage) unbenutzt sind, entfernt
  *   die Datenaufbewahrung ({@see pruneFree()}); acquire() erkennt eine dabei entfernte Datei und öffnet neu.
  *
@@ -57,6 +59,9 @@ final class JobLock
     private const MAX_TTL_SECONDS = 604800;
     /** Wartezeit vor dem zweiten Versuch: Eine Statusabfrage (`holder()`) hält die Datei kurz geteilt gesperrt. */
     private const RETRY_DELAY_MICROSECONDS = 25000;
+
+    /** Audit 4.3 OPS-01 (4.3.3): Ausnahme für ein für alle beschreibbares Sperrverzeichnis; nur `true` (bool) zählt. */
+    public const ALLOW_WORLD_WRITABLE_CONSTANT = 'CMS_LOCK_ALLOW_WORLD_WRITABLE';
 
     /** @var resource|null */
     private $handle;
@@ -215,10 +220,17 @@ final class JobLock
         return preg_match(self::NAME_PATTERN, $name) === 1;
     }
 
+    /** Audit 4.3 OPS-01 (4.3.3): `CMS_LOCK_ALLOW_WORLD_WRITABLE` (Shared Hosting ohne gemeinsame Gruppe) gesetzt? */
+    public static function worldWritableAllowed(): bool
+    {
+        return defined(self::ALLOW_WORLD_WRITABLE_CONSTANT) && constant(self::ALLOW_WORLD_WRITABLE_CONSTANT) === true;
+    }
+
     /**
      * Unsicheres Sperrverzeichnis? Audit 4.3 OPS-01: Ist es für alle beschreibbar (o+w, auch mit Sticky-Bit), kann jeder
-     * lokale Benutzer Sperrdateien vorab anlegen oder löschen und so den gegenseitigen Ausschluss aushebeln. In 4.3.2
-     * nur ein Hinweis für `check` (`lock_permissions`), keine Ablehnung. null = unauffällig, nicht vorhanden oder Windows.
+     * lokale Benutzer Sperrdateien vorab anlegen oder löschen und so den gegenseitigen Ausschluss aushebeln. Seit 4.3.3
+     * lehnt acquire() ein solches Verzeichnis ab (`lock_dir_insecure`, {@see worldWritableAllowed()}), `check` sperrt.
+     * null = unauffällig, nicht vorhanden oder Windows.
      */
     public static function directoryProblem(?string $directory = null): ?string
     {
@@ -347,6 +359,7 @@ final class JobLock
             }
             @chmod($directory, 0775);
         }
+        self::assertSecureDirectory($directory);
 
         clearstatcache(true, $path);
         $before = @lstat($path);
@@ -395,6 +408,36 @@ final class JobLock
         }
 
         return $handle;
+    }
+
+    /**
+     * Audit 4.3 OPS-01 (4.3.3): Für alle beschreibbares Sperrverzeichnis ablehnen. Nur das eigene Verzeichnis ohne
+     * Sticky-Bit wird nachgezogen (nur o+w entziehen, setgid bleibt); /tmp, /run/lock und fremde Verzeichnisse nie.
+     * Ohne bekannte Benutzerkennung wird nichts geändert, sondern abgelehnt.
+     *
+     * @throws JobLockException Grund `lock_dir_insecure`
+     */
+    private static function assertSecureDirectory(string $directory): void
+    {
+        if (self::directoryProblem($directory) === null || self::worldWritableAllowed()) {
+            return;
+        }
+        clearstatcache(true, $directory);
+        $stat = @stat($directory);
+        $uid = OpsContext::effectiveUid();
+        if (is_array($stat) && ((int) $stat['mode'] & 01000) === 0 && $uid !== null && (int) $stat['uid'] === $uid) {
+            @chmod($directory, (int) $stat['mode'] & 07775);
+            clearstatcache(true, $directory);
+            if (self::directoryProblem($directory) === null) {
+                return;
+            }
+        }
+
+        throw new JobLockException(
+            'Sperrverzeichnis ist für alle beschreibbar; andere lokale Benutzer könnten Sperrdateien vorab anlegen oder austauschen.',
+            $directory,
+            JobLockException::REASON_DIR_INSECURE
+        );
     }
 
     /** @param array<int|string, int> $stat */

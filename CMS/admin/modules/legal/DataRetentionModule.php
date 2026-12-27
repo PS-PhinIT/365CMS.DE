@@ -94,7 +94,7 @@ final class DataRetentionModule
         }
         if (!empty($result['lock_unavailable'])) {
             // Audit 4.3 CLI-07: Sperrdatei nicht anlegbar ist kein „läuft bereits“; nichts gelöscht, kein Audit-Eintrag.
-            return ['success' => false, 'error' => __('retention.error.lock_unavailable')];
+            return ['success' => false, 'error' => trim(__('retention.error.lock_unavailable') . ' ' . (string) ($result['advice'] ?? ''))];
         }
         if (!empty($result['busy'])) {
             // 4.3.0: Ein anderer Durchlauf hält die Sperre `retention`; nichts gelöscht, kein Audit-Eintrag.
@@ -125,9 +125,9 @@ final class DataRetentionModule
     {
         try {
             $result = $this->service->runIfFree();
-        } catch (JobLockException) {
-            // Audit 4.3 CLI-07: Sperrdatei nicht anlegbar (Details im Log-Kanal retention).
-            return ['success' => false, 'error' => __('retention.error.lock_unavailable')];
+        } catch (JobLockException $e) {
+            // Audit 4.3 CLI-07: Sperrdatei nicht anlegbar (Details im Log-Kanal retention). OPS-01 (4.3.3): mit Ursache.
+            return ['success' => false, 'error' => __('retention.error.lock_unavailable') . ' ' . $e->advice()];
         }
         if ($result === null) {
             // 4.3.0: Sperre `retention` belegt (Cron, Konsole oder zweiter Admin-Aufruf); nichts gelöscht.

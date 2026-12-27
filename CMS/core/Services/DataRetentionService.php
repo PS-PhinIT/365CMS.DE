@@ -214,7 +214,7 @@ final class DataRetentionService
      * Seit 4.3.0 unter der Sperre `retention`; belegt: `error` mit `busy=true`, nicht anlegbar (seit 4.3.2):
      * `error` mit `lock_unavailable=true`; in beiden Fällen nichts gelöscht.
      *
-     * @return array{count:int,error:bool,busy?:bool,lock_unavailable?:bool}|null null = unbekannte Regel
+     * @return array{count:int,error:bool,busy?:bool,lock_unavailable?:bool,advice?:string}|null null = unbekannte Regel
      */
     public function runRule(string $key): ?array
     {
@@ -225,8 +225,9 @@ final class DataRetentionService
 
         try {
             $lock = $this->acquireRetentionLock('rule:' . $key);
-        } catch (JobLockException) {
-            return ['count' => 0, 'error' => true, 'lock_unavailable' => true];
+        } catch (JobLockException $e) {
+            // Audit 4.3 OPS-01 (4.3.3): `advice` nennt die Ursache (auch „für alle beschreibbar“).
+            return ['count' => 0, 'error' => true, 'lock_unavailable' => true, 'advice' => $e->advice()];
         }
         if ($lock === null) {
             return ['count' => 0, 'error' => true, 'busy' => true];
@@ -278,7 +279,7 @@ final class DataRetentionService
         try {
             $lock = JobLock::acquire('retention', 3600, $source);
         } catch (JobLockException $e) {
-            Logger::instance()->withChannel('retention')->error('Retention lock could not be opened.', ['path' => $e->path()]);
+            Logger::instance()->withChannel('retention')->error('Retention lock could not be opened.', ['path' => $e->path(), 'reason' => $e->reason()]);
 
             throw $e;
         }

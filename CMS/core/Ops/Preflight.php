@@ -577,16 +577,20 @@ final class Preflight
 
     /**
      * Sperrverzeichnis (Audit 4.3 OPS-07): anlegbar bzw. beschreibbar (sonst `lock_dir_unusable`, blockiert), Verzeichnis
-     * mit Gruppenschreibrecht und nicht für alle beschreibbar, Sperrdateien gruppenbeschreibbar (0660), in der Gruppe des
-     * Verzeichnisses und beschreibbar (sonst Hinweis `lock_permissions`). Rechte und Gruppe nicht unter Windows.
+     * mit Gruppenschreibrecht, Sperrdateien gruppenbeschreibbar (0660), in der Gruppe des Verzeichnisses und beschreibbar
+     * (sonst Hinweis `lock_permissions`). Rechte und Gruppe nicht unter Windows. Audit 4.3 OPS-01 (4.3.3): Für alle
+     * beschreibbar (auch mit Sticky-Bit) blockiert mit `lock_dir_insecure`, weil acquire() es ablehnt; mit
+     * `CMS_LOCK_ALLOW_WORLD_WRITABLE` bleibt es ein Hinweis `lock_permissions`. `check` ändert nichts auf der Platte.
      *
+     * @param bool|null $allowWorldWritable Ausnahme (Test); null = {@see JobLock::worldWritableAllowed()}
      * @return array<string, string>
      */
-    public static function lockDirectoryRow(?string $directory = null): array
+    public static function lockDirectoryRow(?string $directory = null, ?bool $allowWorldWritable = null): array
     {
         $dir = rtrim($directory ?? JobLock::directory(), '/\\');
         $label = 'Sperrverzeichnis';
-        $required = 'beschreibbar, Verzeichnis 0775, Dateien 0660 (mindestens Gruppe rw)';
+        $required = 'beschreibbar, Verzeichnis 0775, Dateien 0660 (mindestens Gruppe rw), nie für alle beschreibbar';
+        $allow = $allowWorldWritable ?? JobLock::worldWritableAllowed();
         clearstatcache();
         // Audit 4.3 OPS-13: Ein eigenes CMS_LOCK_PATH darf nur 365CMS nutzen, weil pruneFree() dort alte freie *.lock-Dateien löscht.
         $unusable = 'Sperrverzeichnis anlegen bzw. beschreibbar machen (0775, Gruppe des Webservers) oder CMS_LOCK_PATH auf ein lokales Verzeichnis setzen, das nur 365CMS nutzt (nicht /run/lock, /var/lock oder /tmp; die Löschfrist lock_files entfernt dort alte freie *.lock-Dateien); ohne Sperrverzeichnis laufen Cron, Mail-Warteschlange, Sicherung und Datenbank-Update nicht.';
@@ -609,8 +613,14 @@ final class Preflight
             $findings[] = sprintf('Verzeichnis %04o', $dirPerms);
         }
         $open = JobLock::directoryProblem($dir);
+        if ($open !== null && !$allow) {
+            // Audit 4.3 OPS-01 (4.3.3): acquire() lehnt das Verzeichnis ab; check zeigt nur, ändert nichts.
+            return self::row('locks', $label, $open, $required, 'blocked',
+                'Schreibrecht für alle entziehen: chmod o-w <Verzeichnis> (0775, mit setgid 2775, Gruppe des Webservers). Sonst können andere lokale Benutzer Sperrdateien vorab anlegen oder austauschen und Cron, Mail-Warteschlange, Sicherung und Datenbank-Update blockieren; seit 4.3.3 verweigern diese Läufe deshalb die Sperre (lock_unavailable). Gehört das Verzeichnis dem ausführenden Prozess und hat es kein Sticky-Bit, entzieht 365CMS das Recht beim nächsten Lauf selbst. Nur wenn Webserver und Konsole keine gemeinsame Gruppe haben (Shared Hosting): in config/app.php define(\'CMS_LOCK_ALLOW_WORLD_WRITABLE\', true). Verzeichnisse mit Sticky-Bit wie /tmp oder /run/lock nie als CMS_LOCK_PATH verwenden.',
+                'lock_dir_insecure', $dir);
+        }
         if ($open !== null) {
-            $findings[] = $open;
+            $findings[] = $open . ' (erlaubt über CMS_LOCK_ALLOW_WORLD_WRITABLE)';
         }
         [$files, $total] = self::lockFiles($dir);
         $lists = ['ohne Gruppenschreibrecht' => [], 'andere Gruppe' => [], 'nicht beschreibbar' => []];

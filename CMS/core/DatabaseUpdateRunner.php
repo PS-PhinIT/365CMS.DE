@@ -119,12 +119,13 @@ final class DatabaseUpdateRunner
         try {
             $lock = JobLock::acquire('schema', 1800, 'schema:' . PHP_SAPI);
         } catch (JobLockException $e) {
-            error_log('DatabaseUpdateRunner::run lock unavailable: ' . $this->sanitizeDiagnosticText($e->path()));
+            error_log('DatabaseUpdateRunner::run lock unavailable: ' . $this->sanitizeDiagnosticText($e->path()) . ' (' . $e->reason() . ')');
 
             return [
                 'success' => false,
                 'error_code' => 'lock_unavailable',
-                'message' => 'Die Sperrdatei für das Datenbank-Update konnte nicht angelegt werden (Schreibrechte im Cache-Verzeichnis prüfen).',
+                // Audit 4.3 OPS-01 (4.3.3): Hinweis nennt die Ursache (auch „für alle beschreibbar“).
+                'message' => 'Die Sperrdatei für das Datenbank-Update konnte nicht angelegt werden. ' . $e->advice(),
                 'before' => $before,
                 'after' => $before,
             ];

@@ -60,12 +60,18 @@ final class OpsChild
     {
     }
 
-    /** Startet `child.php` und liest die erste Ausgabezeile (wartet höchstens 10 s). */
-    public static function start(string $mode, string $name, string $lockPath = ''): self
+    /**
+     * Startet `child.php` und liest die erste Ausgabezeile (wartet höchstens 10 s). `$flags`: Schalter für child.php
+     * (kommagetrennt, etwa `allow-world-writable`); dann steht `$lockPath` (leer = Standard) immer an vierter Stelle.
+     */
+    public static function start(string $mode, string $name, string $lockPath = '', string $flags = ''): self
     {
         $command = [PHP_BINARY, __DIR__ . '/child.php', ABSPATH, $mode, $name];
-        if ($lockPath !== '') {
+        if ($lockPath !== '' || $flags !== '') {
             $command[] = $lockPath;
+        }
+        if ($flags !== '') {
+            $command[] = $flags;
         }
         $process = proc_open($command, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
         if (!is_resource($process)) {
@@ -91,9 +97,9 @@ final class OpsChild
     }
 
     /** Führt einen Kurzbefehl aus (`probe-legacy`, `acquire`, `cron`) und liefert die Ausgabe. */
-    public static function once(string $mode, string $name, string $lockPath = ''): string
+    public static function once(string $mode, string $name, string $lockPath = '', string $flags = ''): string
     {
-        $child = self::start($mode, $name, $lockPath);
+        $child = self::start($mode, $name, $lockPath, $flags);
         $child->stop();
 
         return $child->firstLine;
@@ -287,21 +293,85 @@ T::run('Audit 4.3 OPS-01: Symlink, harter Link und Nicht-Datei als Sperrdatei we
     T::same('GEHEIM', file_get_contents($victim), '4.2-Symlink: Ziel unverändert');
     unlink($legacy);
 
-    $ww = rtrim(ABSPATH, '/') . '/ww-locks';
-    mkdir($ww);
-    chmod($ww, 0777);
-    T::same('acquired:' . $ww . '/backup.lock', OpsChild::once('acquire', 'backup', $ww), 'für alle beschreibbares Verzeichnis: in 4.3.2 nicht abgelehnt');
-    T::same('für alle beschreibbar (0777)', JobLock::directoryProblem($ww), 'directoryProblem() meldet o+w');
-    chmod($ww, 01777);
-    T::same('für alle beschreibbar (1777)', JobLock::directoryProblem($ww), 'auch mit Sticky-Bit');
-    chmod($ww, 0775);
-    T::same(null, JobLock::directoryProblem($ww), '0775: unauffällig');
-    T::same(null, JobLock::directoryProblem($ww . '/fehlt'), 'fehlendes Verzeichnis: kein Befund');
-
     $lock = JobLock::acquire('backup');
     T::check($lock instanceof JobLock, 'danach normale Sperre im Standardverzeichnis');
     $lock?->release();
     @unlink($victim);
+});
+
+T::run('Audit 4.3 OPS-01 (4.3.3): für alle beschreibbares Sperrverzeichnis wird gesichert oder abgelehnt', static function (): void {
+    $ww = rtrim(ABSPATH, '/') . '/ww-locks';
+    mkdir($ww);
+    $perm = static function () use ($ww): string {
+        clearstatcache();
+
+        return sprintf('%04o', fileperms($ww) & 07777);
+    };
+    T::same(null, JobLock::directoryProblem($ww), '0775: unauffällig');
+    T::same(null, JobLock::directoryProblem($ww . '/fehlt'), 'fehlendes Verzeichnis: kein Befund');
+    chmod($ww, 0777);
+    T::same('für alle beschreibbar (0777)', JobLock::directoryProblem($ww), 'directoryProblem() meldet o+w');
+    T::same('acquired:' . $ww . '/backup.lock', OpsChild::once('acquire', 'backup', $ww), 'eigenes Verzeichnis 0777: Sperre genommen');
+    T::same('0775', $perm(), 'eigenes Verzeichnis: o+w entzogen (0777 → 0775)');
+    chmod($ww, 02777);
+    T::same('acquired:' . $ww . '/backup.lock', OpsChild::once('acquire', 'backup', $ww), 'eigenes Verzeichnis 2777: Sperre genommen');
+    T::same('2775', $perm(), 'setgid bleibt (2777 → 2775)');
+
+    chmod($ww, 01777);
+    T::same('für alle beschreibbar (1777)', JobLock::directoryProblem($ww), 'auch mit Sticky-Bit');
+    T::same('unavailable:' . $ww . ':lock_dir_insecure', OpsChild::once('acquire', 'schema', $ww), 'Sticky-Bit: abgelehnt mit Grund lock_dir_insecure');
+    T::same('1777', $perm(), 'Sticky-Bit: Rechte nie geändert');
+    T::check(!file_exists($ww . '/schema.lock'), 'Sticky-Bit: keine Sperrdatei angelegt');
+
+    // Im Elternprozess mit dem Standardverzeichnis.
+    $default = JobLock::directory();
+    @mkdir($default, 0775, true);
+    chmod($default, 01777);
+    $e = null;
+    try {
+        JobLock::acquire('schema')?->release();
+    } catch (JobLockException $caught) {
+        $e = $caught;
+    } finally {
+        chmod($default, 0775);
+    }
+    T::same([JobLockException::REASON_DIR_INSECURE, $default], [$e?->reason(), $e?->path()], 'acquire(): JobLockException mit Grund lock_dir_insecure und Verzeichnis');
+    T::check(str_contains((string) $e?->advice(), 'chmod o-w') && str_contains((string) $e?->advice(), 'CMS_LOCK_ALLOW_WORLD_WRITABLE'), 'advice(): nennt chmod o-w und die Ausnahme', (string) $e?->advice());
+    T::check(!str_contains((string) $e?->advice(), '777'), 'advice(): schlägt nie 777 vor');
+    T::same([JobLockException::CODE, true], [(new JobLockException('t', '/x'))->reason(), str_contains((new JobLockException('t', '/x'))->advice(), 'Schreibrechte')], 'Standardgrund lock_unavailable, Hinweis „Schreibrechte“');
+
+    if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+        chmod($ww, 0777);
+        chown($ww, 65534);
+        try {
+            T::same('unavailable:' . $ww . ':lock_dir_insecure', OpsChild::once('acquire', 'schema', $ww), 'fremder Besitzer: abgelehnt');
+            T::same('0777', $perm(), 'fremder Besitzer: Rechte nicht geändert');
+        } finally {
+            chown($ww, 0);
+        }
+    } else {
+        T::info('nicht root: fremder Besitzer übersprungen');
+    }
+
+    chmod($ww, 0777);
+    T::same('acquired:' . $ww . '/search-index.lock', OpsChild::once('acquire', 'search-index', $ww, 'allow-world-writable'), 'Ausnahme CMS_LOCK_ALLOW_WORLD_WRITABLE: Sperre genommen');
+    T::same('0777', $perm(), 'Ausnahme: nichts geändert');
+    chmod($ww, 01777);
+    T::same('acquired:' . $ww . '/search-index.lock', OpsChild::once('acquire', 'search-index', $ww, 'allow-world-writable'), 'Ausnahme auch mit Sticky-Bit');
+
+    // Cron-Lauf (Hauptweg für Betreiber): lock_unavailable mit Ursache in der Meldung, ohne 777-Empfehlung.
+    $cron = json_decode(OpsChild::once('cron', 'hourly', $ww), true);
+    T::same([false, 'lock_unavailable'], [$cron['success'] ?? null, $cron['error_code'] ?? null], 'Cron mit Sticky-Verzeichnis: lock_unavailable (Exit 1)');
+    T::check(str_contains((string) ($cron['error'] ?? ''), 'für alle beschreibbar') && str_contains((string) ($cron['error'] ?? ''), 'chmod o-w'), 'Cron-Meldung nennt die Ursache', (string) ($cron['error'] ?? ''));
+    chmod($ww, 0775);
+
+    $root = dirname(__DIR__, 2) . '/CMS/';
+    T::check(str_contains((string) file_get_contents($root . 'core/Cli/Commands/QueueRunCommand.php'), 'catch (JobLockException $e)'), 'queue:run fängt JobLockException');
+    T::check(str_contains((string) file_get_contents($root . 'core/Cli/Commands/CommunityRecountCommand.php'), 'catch (JobLockException $e)'), 'community:recount fängt JobLockException');
+    T::check(str_contains((string) file_get_contents($root . 'plugins/cms-importer/includes/class-importer.php'), 'catch (\\CMS\\Ops\\JobLockException $e)'), 'cms-importer step() fängt JobLockException');
+    foreach (['core/Services/BackupService.php', 'core/DatabaseUpdateRunner.php', 'core/Services/UpdateService.php', 'admin/modules/system/MailSettingsModule.php', 'core/Cli/Commands/BackupCreateCommand.php', 'core/Cli/Commands/RetentionRunCommand.php', 'admin/modules/legal/DataRetentionModule.php'] as $file) {
+        T::check(str_contains((string) file_get_contents($root . $file), '->advice()'), 'Meldung mit Ursache (advice): ' . $file);
+    }
 });
 
 T::run('Anderer Prozess hält die Sperre; Freigabe bei Prozessende (SIGKILL)', static function (): void {
@@ -703,7 +773,15 @@ T::run('Audit 4.3 OPS-07: check prüft Sperrverzeichnis, laufende Sperren, Datei
         T::check(str_contains($narrow['instruction'], '0660') && !str_contains($narrow['instruction'], '0664'), 'Anleitung nennt 0660');
         chmod($d, 0777);
         $open = Preflight::lockDirectoryRow($d);
-        T::check($row($open) === ['warning', 'lock_permissions'] && str_contains($open['current'], 'für alle beschreibbar (0777)'), 'für alle beschreibbar: Hinweis (OPS-01)', T::export($open));
+        T::check($row($open) === ['blocked', 'lock_dir_insecure'] && str_contains($open['current'], 'für alle beschreibbar (0777)'), 'Audit 4.3 OPS-01 (4.3.3): für alle beschreibbar blockiert', T::export($open));
+        T::check(str_contains($open['instruction'], 'CMS_LOCK_ALLOW_WORLD_WRITABLE') && str_contains($open['instruction'], 'o-w') && !str_contains($open['instruction'], 'chmod 777'), 'Anleitung: o-w und Ausnahme', $open['instruction']);
+        T::check(str_contains($open['required'], 'nie für alle beschreibbar'), 'Vorgabe nennt „nie für alle beschreibbar“');
+        clearstatcache();
+        T::same('0777', sprintf('%04o', fileperms($d) & 07777), 'check ändert nichts');
+        $allowed = Preflight::lockDirectoryRow($d, true);
+        T::check($row($allowed) === ['warning', 'lock_permissions'] && str_contains($allowed['current'], 'erlaubt über CMS_LOCK_ALLOW_WORLD_WRITABLE'), 'mit Ausnahme: Hinweis lock_permissions', T::export($allowed));
+        chmod($d, 01777);
+        T::same(['blocked', 'lock_dir_insecure'], $row(Preflight::lockDirectoryRow($d)), 'Sticky-Bit: ebenfalls blockiert');
         chmod($d, 0775);
         chmod($d . '/backup.lock', 0600);
         $file = Preflight::lockDirectoryRow($d);
