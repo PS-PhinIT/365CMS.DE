@@ -2193,6 +2193,69 @@ T::run('W2.3: Befehle gegen MariaDB (Suche, Sitemap, Webhooks, Aufbewahrung, Kon
     T::check(!str_contains($created['stdout'] . $reset['stdout'], $secret) && !str_contains($reset['stdout'], $newSecret), 'Passwort erscheint nicht in der Ausgabe');
 });
 
+T::run('Audit 4.3 TEST-reindex-resume: search:reindex mit --max-seconds abbrechen und fortsetzen gegen MariaDB', static function (): void {
+    $site = cliSite('rx');
+    if ($site === null) {
+        return;
+    }
+    ['root' => $root, 'pdo' => $pdo, 'cli' => $cli] = $site;
+    @mkdir($root . 'plugins', 0775, true);
+    // 175 Beiträge = vier Stapel zu je 50 (50, 50, 50, 25).
+    $insert = $pdo->prepare("INSERT INTO cms_posts (title, slug, content, status, author_id, created_at, updated_at, published_at) VALUES (?, ?, ?, 'published', 1, NOW(), NOW(), NOW())");
+    for ($i = 1; $i <= 175; $i++) {
+        $insert->execute(['Wiederaufnahme ' . $i, 'wiederaufnahme-' . $i, '<p>Suchbarer Inhalt ' . $i . '</p>']);
+    }
+    T::same(0, (int) $pdo->query('SELECT COUNT(*) FROM cms_pages')->fetchColumn(), 'Vorbedingung: keine Seiten');
+    // Dokumente einer Index-Datei: Zeilen, verschiedene IDs, info.total_documents, verschiedene doc_id in doclist.
+    $docs = static function (string $file): array {
+        $index = new PDO('sqlite:' . $file);
+
+        return [
+            (int) $index->query('SELECT COUNT(*) FROM cms_documents')->fetchColumn(),
+            (int) $index->query('SELECT COUNT(DISTINCT id) FROM cms_documents')->fetchColumn(),
+            (int) $index->query("SELECT value FROM info WHERE key = 'total_documents'")->fetchColumn(),
+            (int) $index->query('SELECT COUNT(DISTINCT doc_id) FROM doclist')->fetchColumn(),
+        ];
+    };
+    $files = static fn (): array => array_map('basename', glob($root . 'cache/search/doc-*.index') ?: []);
+
+    // Lauf 1: Testuhr mit 1 s je Abfrage; bei --max-seconds=5 laufen genau vier Schritte
+    // (page/de leer, page/en leer, post/de Stapel 1 und 2).
+    file_put_contents($root . 'plugins/cli-clock.json', '{"tick": 1}');
+    $first = $cli('search:reindex', '--max-seconds=5', '--json');
+    $data = (array) ($first['json']['data'] ?? []);
+    T::same(
+        [0, ['budget_exhausted'], true, false, 'running', 100, 175],
+        [$first['code'], $first['json']['warnings'] ?? null, $data['budget_exhausted'] ?? null, $data['resumed'] ?? null, $data['status'] ?? null, $data['processed'] ?? null, $data['total'] ?? null],
+        'Lauf 1: Budget erschöpft nach vier Schritten, Exit 0',
+        $first['stdout'] . $first['stderr']
+    );
+    $job = $pdo->query('SELECT COUNT(*) AS n, MAX(status) AS status, MAX(lock_token) AS lock_token, MAX(locked_until) AS locked_until, MAX(state_json) AS state_json FROM cms_batch_jobs')->fetch(PDO::FETCH_ASSOC);
+    T::same([1, 'running', null, null], [(int) $job['n'], $job['status'], $job['lock_token'], $job['locked_until']], 'Auftrag läuft weiter, Sperre freigegeben');
+    $state = json_decode((string) $job['state_json'], true) ?: [];
+    $queue = array_slice((array) ($state['queue'] ?? []), 0, 3);
+    T::same([[['page', 'de'], ['page', 'en'], ['post', 'de']], 2, 100], [$queue, $state['pos'] ?? null, $state['cursor'] ?? null], 'Vorbedingung: Reihenfolge der Warteschlange, Stand post/de nach 100', (string) $job['state_json']);
+    T::check(in_array('doc-post-de.building.index', $files(), true) && !in_array('doc-post-de.index', $files(), true), 'Aufbau-Datei mit Zwischenstand, noch kein aktiver Index', implode(', ', $files()));
+    T::same([100, 100, 100, 100], $docs($root . 'cache/search/doc-post-de.building.index'), 'Aufbau-Datei: 100 Dokumente');
+
+    // Lauf 2: echte Uhr; derselbe Auftrag wird fortgesetzt, die Aufbau-Datei bleibt erhalten.
+    unlink($root . 'plugins/cli-clock.json');
+    $second = $cli('search:reindex', '--max-seconds=60', '--json');
+    $data = (array) ($second['json']['data'] ?? []);
+    T::same(
+        [0, [], true, 'done', $first['json']['data']['job_id'] ?? -1, 175, 175],
+        [$second['code'], $second['json']['warnings'] ?? null, $data['resumed'] ?? null, $data['status'] ?? null, $data['job_id'] ?? null, $data['processed'] ?? null, $data['total'] ?? null],
+        'Lauf 2: setzt denselben Auftrag fort und beendet ihn (175, nicht 275)',
+        $second['stdout'] . $second['stderr']
+    );
+    T::same(1, (int) $pdo->query('SELECT COUNT(*) FROM cms_batch_jobs')->fetchColumn(), 'kein zweiter Auftrag');
+    T::same([], array_values(array_filter($files(), static fn (string $file): bool => str_contains($file, '.building.'))), 'keine Aufbau-Dateien übrig');
+    T::same([175, 175, 175, 175], $docs($root . 'cache/search/doc-post-de.index'), 'aktiver Index ohne Doppel');
+    $ids = (new PDO('sqlite:' . $root . 'cache/search/doc-post-de.index'))->query('SELECT id FROM cms_documents ORDER BY id')->fetchAll(PDO::FETCH_COLUMN);
+    T::same(array_map('intval', $pdo->query('SELECT id FROM cms_posts ORDER BY id')->fetchAll(PDO::FETCH_COLUMN)), array_map('intval', $ids), 'Index enthält genau die Beiträge');
+    T::same(2, (int) $pdo->query("SELECT COUNT(*) FROM cms_audit_log WHERE action = 'cli.search:reindex'")->fetchColumn(), 'je Lauf ein Audit-Eintrag');
+});
+
 T::run('W2.4: backup:restore gegen MariaDB (Sperre, Wartungsmodus, Rückfall, Audit)', static function (): void {
     $site = cliSite('w24');
     if ($site === null) {
@@ -2533,6 +2596,23 @@ T::run('W4.6: community:recount gegen MariaDB (Trockenlauf, --forum, Sperre, Aud
     $counters = static fn (): array => array_map('intval', array_values((array) $pdo->query("SELECT t.reply_count, t.reaction_count, f.topic_count, f.post_count FROM cms_community_topics t JOIN cms_community_forums f ON f.id = t.forum_id WHERE t.id = {$topic}")->fetch(PDO::FETCH_ASSOC)));
     T::same([0, 0, 0, 0], $counters(), 'Voraussetzung: Zähler stehen auf 0 (Inhalte direkt eingefügt)');
 
+    // Audit 4.3 F7-8: Hinweis „Community-Zähler neu berechnen“ in status. Modul an; der erste Start schreibt den Marker
+    // capabilities_v28 (install legt nur die Tabellen an), danach liegt er hinter den Beiträgen wie nach einem Update von 4.2.
+    $pdo->exec("INSERT INTO cms_settings (option_name, option_value, autoload) VALUES ('core_modules.community', '1', 0) ON DUPLICATE KEY UPDATE option_value = '1'");
+    $hint = static function () use ($cli): array {
+        $status = $cli('status', '--json');
+
+        return [$status['json']['data']['community_recount']['hint'] ?? null, in_array(\CMS\Services\Community\Support\RecountHint::TEXT, (array) ($status['json']['warnings'] ?? []), true), (string) ($status['json']['data']['community_recount']['last_run'] ?? '-')];
+    };
+    $cli('status', '--json');
+    T::same(1, $pdo->exec("UPDATE cms_settings SET option_value = '2000-01-01 00:00:00' WHERE option_name = 'capabilities_v28'"), 'Marker beim ersten Start geschrieben');
+    T::same([false, false, ''], $hint(), 'status: kein Hinweis, wenn alle Beiträge jünger als der Marker sind (frische 4.3-Installation)');
+    $pdo->exec("UPDATE cms_settings SET option_value = '2099-01-01 00:00:00' WHERE option_name = 'capabilities_v28'");
+    T::same([true, true, ''], $hint(), 'status: Hinweis in data.community_recount und als Warnung');
+    $pdo->exec("UPDATE cms_settings SET option_value = '0' WHERE option_name = 'core_modules.community'");
+    T::same([false, false, ''], $hint(), 'status: Modul aus, kein Hinweis');
+    $pdo->exec("UPDATE cms_settings SET option_value = '1' WHERE option_name = 'core_modules.community'");
+
     $dry = $cli('community:recount', '--dry-run', '--json');
     T::same([0, true, ['topics' => 1, 'posts' => 1, 'forums' => 1, 'members' => 1]], [$dry['code'], $dry['json']['data']['dry_run'] ?? null, $dry['json']['data']['changed'] ?? null], '--dry-run: Exit 0, meldet Thema, Beitrag, Forum und Mitglied', $dry['stdout'] . $dry['stderr']);
     T::check(in_array('Thema ' . $topic . ': reply_count 0 → 1, reaction_count 0 → 1, last_post_id NULL → ' . $reply . ', last_poster_id NULL → 1', $dry['json']['data']['examples'] ?? [], true), '--dry-run: Beispiel mit altem und neuem Wert', $dry['stdout']);
@@ -2553,15 +2633,142 @@ T::run('W4.6: community:recount gegen MariaDB (Trockenlauf, --forum, Sperre, Aud
     flock($lock, LOCK_UN);
     fclose($lock);
 
+    T::same([true, true, ''], $hint(), 'status: Hinweis bleibt nach Trockenlauf und belegter Sperre');
+
     $run = $cli('community:recount', '--forum=' . $forum, '--json');
     T::same([0, ['topics' => 1, 'posts' => 1, 'forums' => 1, 'members' => 1], [1, 1, 1, 2]], [$run['code'], $run['json']['data']['changed'] ?? null, $counters()], '--forum: Exit 0, Zähler korrigiert', $run['stdout'] . $run['stderr']);
+    T::same([true, true, ''], $hint(), 'status: Hinweis bleibt nach --forum');
     $again = $cli('community:recount');
     T::check($again['code'] === 0 && str_contains($again['stdout'], '1 Themen, 1 Foren und 1 Mitglieder geprüft, alle Zähler stimmten.'), 'zweiter Lauf: nichts zu tun', $again['stdout']);
+    [$hintAfter, $warningAfter, $lastRun] = $hint();
+    T::same([false, false, 1], [$hintAfter, $warningAfter, preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $lastRun)], 'status: vollständiger Lauf beendet den Hinweis, last_run gesetzt', $lastRun);
+    T::same($lastRun, (string) $pdo->query("SELECT option_value FROM cms_settings WHERE option_name = 'community_recount.last_run'")->fetchColumn(), 'Zeitpunkt in settings (community_recount.last_run)');
     $audit = $pdo->query("SELECT metadata FROM cms_audit_log WHERE action = 'cli.community:recount' ORDER BY id")->fetchAll(PDO::FETCH_COLUMN);
     T::same(13, count($audit), 'je Lauf ein Audit-Eintrag (auch Trockenlauf, Benutzungsfehler und belegte Sperre)');
     $forumRun = (string) ($audit[count($audit) - 2] ?? ''); // vorletzter Eintrag: der Lauf mit --forum
     $meta = json_decode($forumRun, true);
     T::same([1, 1, $forum], [$meta['changed_topics'] ?? null, $meta['changed_members'] ?? null, $meta['forum'] ?? null], 'Audit nennt Forum und Zahl der Korrekturen', $forumRun);
+});
+
+T::run('Audit 4.3 (AP-433-04): webhooks:deliver parallel zu cron:run gegen MariaDB (zwei Prozesse, jede Zustellung genau einmal)', static function (): void {
+    if (!function_exists('proc_open')) {
+        T::info('übersprungen: proc_open fehlt');
+
+        return;
+    }
+    $site = cliSite('wpar');
+    if ($site === null) {
+        return;
+    }
+    ['root' => $root, 'pdo' => $pdo, 'cli' => $cli, 'command' => $command] = $site;
+
+    // Erster Start allein: Schema-Prüfungen und Standard-Admin einmal anlegen, damit die beiden parallelen Prozesse nur
+    // um die Zustellungen konkurrieren.
+    $warm = $cli('webhooks:deliver', '--json');
+    T::same([0, 0], [$warm['code'], $warm['json']['data']['delivered'] ?? null], 'Vorlauf: nichts fällig, Exit 0', $warm['stdout'] . $warm['stderr']);
+
+    // Empfänger: protokolliert Zustell-ID und Prozess, antwortet nach 100 ms mit 204.
+    file_put_contents($root . 'receiver.php', <<<'PHP'
+<?php
+file_put_contents((string) getenv('WH_LOG'), json_encode(['id' => $_SERVER['HTTP_X_365CMS_DELIVERY'] ?? '', 'pid' => $_SERVER['HTTP_X_TEST_PID'] ?? '']) . "\n", FILE_APPEND | LOCK_EX);
+usleep(100000);
+http_response_code(204);
+PHP);
+    $probe = stream_socket_server('tcp://127.0.0.1:0');
+    $address = (string) stream_socket_get_name($probe, false);
+    fclose($probe);
+    $server = proc_open([PHP_BINARY, '-S', $address, $root . 'receiver.php'], [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'a'], 2 => ['file', '/dev/null', 'a']], $serverPipes, $root,
+        array_merge(getenv(), ['WH_LOG' => $root . 'received.log', 'PHP_CLI_SERVER_WORKERS' => '4']));
+    for ($i = 0; $i < 50 && @fsockopen('127.0.0.1', (int) substr($address, strrpos($address, ':') + 1)) === false; $i++) {
+        usleep(50000);
+    }
+
+    // Hooks der Testinstallation: WebhookService mit Transport zum lokalen Empfänger (die URL-Prüfung im Dienst bleibt aktiv,
+    // umgelenkt wird erst im Transport) und eine Startschranke, damit beide Prozesse gleichzeitig loslegen.
+    @mkdir($root . 'plugins', 0775, true);
+    file_put_contents($root . 'plugins/cli-hooks.php', <<<'PHP'
+<?php
+$address = getenv('WH_RECEIVER');
+if ($address !== false && $address !== '') {
+    $service = new \CMS\Services\Webhooks\WebhookService(
+        null,
+        static fn (string $plain, int $id): string => $plain,
+        static fn (string $value, int $id): string => $value,
+        static function (string $url, array $headers, string $body) use ($address): array {
+            $headers['X-Test-Pid'] = (string) getmypid();
+            $lines = '';
+            foreach ($headers as $name => $value) {
+                $lines .= $name . ': ' . $value . "\r\n";
+            }
+            $context = stream_context_create(['http' => ['method' => 'POST', 'header' => $lines, 'content' => $body, 'timeout' => 10, 'ignore_errors' => true]]);
+            @file_get_contents(str_replace('https://hooks.example.com', 'http://' . $address, $url), false, $context);
+            $status = preg_match('#^HTTP/\S+ (\d{3})#', (string) ($http_response_header[0] ?? ''), $match) === 1 ? (int) $match[1] : 0;
+
+            return ['success' => $status >= 200 && $status < 300, 'status' => $status, 'error' => $status === 0 ? 'keine Antwort' : ''];
+        }
+    );
+    \Closure::bind(static function () use ($service): void {
+        self::$instance = $service;
+    }, null, \CMS\Services\Webhooks\WebhookService::class)();
+    $gate = (string) getenv('WH_GATE');
+    touch($gate . '.' . getmypid());
+    for ($i = 0; $i < 1000 && !is_file($gate); $i++) {
+        usleep(10000);
+    }
+}
+PHP);
+
+    try {
+        $pdo->exec("INSERT INTO cms_webhook_endpoints (name, url, events_json, secret_encrypted, is_active, created_by, created_at, updated_at) VALUES ('Parallel', 'https://hooks.example.com/365cms', '[\"content.published\"]', 'geheim', 1, 1, NOW(), NOW())");
+        $endpoint = (int) $pdo->lastInsertId();
+        $insert = $pdo->prepare("INSERT INTO cms_webhook_deliveries (endpoint_id, delivery_uuid, event, payload_json, status, attempts, next_attempt_at, created_at) VALUES (?, ?, 'content.published', ?, 'pending', 0, '2000-01-01 00:00:00', NOW())");
+        for ($i = 1; $i <= 30; $i++) {
+            $insert->execute([$endpoint, sprintf('00000000-0000-4000-8000-%012d', $i), json_encode(['i' => $i])]);
+        }
+
+        $gate = $root . 'cache/go';
+        $env = array_merge(getenv(), ['WH_RECEIVER' => $address, 'WH_GATE' => $gate]);
+        $children = [];
+        foreach (['deliver' => ['webhooks:deliver', '--max-seconds=60', '--json'], 'cron' => ['cron:run', '--task=mail-queue', '--json']] as $name => $args) {
+            $handle = proc_open($command($args), [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, $env);
+            $children[$name] = [$handle, $pipes];
+        }
+        for ($i = 0; $i < 1000 && count(glob($gate . '.*') ?: []) < 2; $i++) {
+            usleep(10000);
+        }
+        T::same(2, count(glob($gate . '.*') ?: []), 'beide Prozesse warten an der Startschranke');
+        touch($gate);
+        $results = [];
+        foreach ($children as $name => [$handle, $pipes]) {
+            $stdout = (string) stream_get_contents($pipes[1]);
+            $stderr = (string) stream_get_contents($pipes[2]);
+            fclose($pipes[1]);
+            fclose($pipes[2]);
+            $results[$name] = ['code' => proc_close($handle), 'stdout' => $stdout, 'stderr' => $stderr, 'json' => json_decode($stdout, true)];
+        }
+        T::same([0, 0], [$results['deliver']['code'], $results['cron']['code']], 'webhooks:deliver und cron:run: Exit 0', $results['deliver']['stdout'] . $results['deliver']['stderr'] . $results['cron']['stdout'] . $results['cron']['stderr']);
+
+        $received = array_map(static fn (string $line): array => (array) json_decode($line, true), file($root . 'received.log', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: []);
+        $ids = array_count_values(array_map('strval', array_column($received, 'id')));
+        $expected = [];
+        for ($i = 1; $i <= 30; $i++) {
+            $expected[sprintf('00000000-0000-4000-8000-%012d', $i)] = 1;
+        }
+        ksort($ids);
+        T::same([30, $expected], [count($received), $ids], 'jede Zustellung genau einmal beim Empfänger (ohne Übernahme vor dem Senden: 59 Anfragen, 29 doppelt)');
+        $perProcess = array_count_values(array_map('strval', array_column($received, 'pid')));
+        T::same(2, count($perProcess), 'beide Prozesse haben zugestellt (Wettlauf tatsächlich geprüft)', T::export($perProcess));
+        $delivered = (int) ($results['deliver']['json']['data']['delivered'] ?? -1);
+        T::check($delivered > 0 && $delivered < 30 && in_array($delivered, array_values($perProcess), true), 'webhooks:deliver meldet seinen Anteil', $delivered . ' / ' . T::export($perProcess));
+        $rows = $pdo->query("SELECT COUNT(*) AS n, SUM(attempts) AS attempts FROM cms_webhook_deliveries WHERE status = 'delivered'")->fetch(PDO::FETCH_ASSOC);
+        T::same([30, 30], [(int) $rows['n'], (int) $rows['attempts']], 'Datenbank: 30 zugestellt, je ein Versuch');
+        $again = $cli('webhooks:deliver', '--json');
+        T::same([0, 0], [$again['code'], $again['json']['data']['delivered'] ?? null], 'danach nichts mehr fällig', $again['stdout'] . $again['stderr']);
+    } finally {
+        proc_terminate($server);
+        proc_close($server);
+        @unlink($root . 'plugins/cli-hooks.php');
+    }
 });
 
 T::run('Quelltext: SAPI-Sperre, Webserver-Regeln, Plugins, Konfiguration', static function (): void {

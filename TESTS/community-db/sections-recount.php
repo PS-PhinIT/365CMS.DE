@@ -14,6 +14,9 @@
  *  counters-recount-race  Neuberechnung in einem Prozess, gleichzeitig Antworten, Reaktionen, Verschieben und Löschen in anderen:
  *                         mit Drift danach alles stimmig, ohne Drift findet die Neuberechnung keine Abweichung (die Sperren
  *                         trennen sie von jeder Buchung)
+ *  counters-recount-hint  Hinweis „Community-Zähler neu berechnen“ (Audit 4.3 F7-8): Marker capabilities_v28 gegen das Alter der
+ *                         Beiträge, nur ein vollständiger Lauf beendet ihn, Ausblenden, Rückfall über das Audit, Konstante
+ *                         CMS_COMMUNITY_RECOUNT_HINT
  *
  * Geladen von `run.php` (nutzt `cdbSection()`, `cdbRace()`, `cdbProcessProblems()`, `cdbOpenForum()`, `cdbScalar()`); die Hilfen aus
  * `sections-counters.php` (`cdbCtSeed()`, `cdbCtAudit()`, `CDB_COUNTER_COLUMNS`) stehen bereit, weil `counters` vor `recount` lädt.
@@ -28,6 +31,7 @@ require_once dirname(__DIR__) . '/lib/CommunityAudit.php';
 
 use CMS\Ops\JobLock;
 use CMS\Services\Community\Service\CounterRecount;
+use CMS\Services\Community\Support\RecountHint;
 
 /** Alle Zähler- und `last_*`-Spalten als Momentaufnahme (zum Vergleich vor und nach einem Trockenlauf). */
 function cdbRcSnapshot(MariaDbTestDatabase $db): array
@@ -368,6 +372,71 @@ cdbSection('counters-recount-race', 'counters-recount-race: Neuberechnung neben 
     T::same([], cdbProcessProblems($results), 'Runde 2: keine Ausnahme, kein db_error, keine offene Transaktion');
     T::same(array_fill(0, 4, ['topics' => 0, 'posts' => 0, 'forums' => 0, 'members' => 0]), $results[0]['result']['rounds'] ?? null, 'Runde 2: keine Neuberechnung fand eine Abweichung', json_encode($results[0]['result'] ?? $results[0]));
     cdbCtAudit($db, 'Runde 2 (ohne Drift)');
+    $db->dispose();
+});
+
+cdbSection('counters-recount-hint', 'counters-recount-hint: Hinweis „Community-Zähler neu berechnen“ nach Update von < 4.3.0 (Audit 4.3 F7-8)', static function (): void {
+    $db = MariaDbTestDatabase::create();
+    $setting = static fn (string $name): ?string => ($value = cdbScalar($db, 'SELECT option_value FROM cms_settings WHERE option_name = ?', [$name])) === null || $value === false ? null : (string) $value;
+    $marker = static function (string $value) use ($db): void {
+        $db->execute("INSERT INTO cms_settings (option_name, option_value, autoload) VALUES ('capabilities_v28', ?, 0) ON DUPLICATE KEY UPDATE option_value = VALUES(option_value)", [$value]);
+    };
+
+    T::same(false, RecountHint::pending($db), 'ohne Marker capabilities_v28: kein Hinweis');
+    $marker('2026-12-15 08:00:00');
+    T::same(false, RecountHint::pending($db), 'Marker, aber keine Beiträge: kein Hinweis');
+    $world = cdbRcWorld($db, 1);
+    T::same(true, RecountHint::pending($db), 'Beiträge vom 2026-01-01, älter als der Marker: Hinweis');
+    $marker('2025-01-01 00:00:00');
+    T::same(false, RecountHint::pending($db), 'frische 4.3-Installation (Marker vor allen Beiträgen): kein Hinweis');
+    $marker('kaputt');
+    T::same(false, RecountHint::pending($db), 'unlesbarer Marker: kein Hinweis');
+    $marker('2026-12-15 08:00:00');
+
+    $service = new CounterRecount($db, static fn (): int => (int) strtotime('2036-06-01 12:00:00 UTC'));
+    $service->run(null, true);
+    T::same([true, null], [RecountHint::pending($db), $setting(RecountHint::LAST_RUN)], 'Trockenlauf: Hinweis bleibt, kein Zeitpunkt');
+    $service->run($world['a']);
+    T::same([true, null], [RecountHint::pending($db), $setting(RecountHint::LAST_RUN)], '--forum: Hinweis bleibt, kein Zeitpunkt');
+    $held = JobLock::acquire(CounterRecount::LOCK, 60, 'test');
+    T::same([null, true], [$service->run(), RecountHint::pending($db)], 'belegte Sperre: kein Lauf, Hinweis bleibt');
+    $held->release();
+    T::check(is_array($service->run()), 'vollständiger Lauf');
+    T::same([false, '2036-06-01 12:00:00', '2036-06-01 12:00:00'], [RecountHint::pending($db), RecountHint::lastRun($db), $setting(RecountHint::LAST_RUN)], 'vollständiger Lauf beendet den Hinweis und hält die Zeit (UTC, Uhr des Dienstes) fest');
+
+    $db->execute('DELETE FROM cms_settings WHERE option_name = ?', [RecountHint::LAST_RUN]);
+    T::same(true, RecountHint::pending($db), 'ohne Zeitpunkt wieder offen');
+    RecountHint::dismiss($db, 7, 2000000000);
+    $dismissed = json_decode((string) $setting(RecountHint::DISMISSED), true);
+    T::same([false, 7, '2033-05-18 03:33:20'], [RecountHint::pending($db), $dismissed['user_id'] ?? null, $dismissed['at'] ?? null], 'ausgeblendet: kein Hinweis, Konto und Zeit festgehalten');
+    RecountHint::dismiss($db, 8, 2000000060);
+    T::same([1, 8], [(int) cdbScalar($db, 'SELECT COUNT(*) FROM cms_settings WHERE option_name = ?', [RecountHint::DISMISSED]), json_decode((string) $setting(RecountHint::DISMISSED), true)['user_id'] ?? null], 'erneutes Ausblenden überschreibt die eine Zeile');
+    $db->execute('DELETE FROM cms_settings WHERE option_name = ?', [RecountHint::DISMISSED]);
+
+    // Rückfall für Läufe unter 4.3.0 bis 4.3.2: Audit-Einträge der Konsole (Form wie Application::recordAudit).
+    $db->execute('CREATE TABLE cms_audit_log (id BIGINT AUTO_INCREMENT PRIMARY KEY, action VARCHAR(100), metadata LONGTEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)');
+    foreach ([
+        ['{"status":"ok","options":{"dry-run":true,"json":true}}', 'Trockenlauf im Audit'],
+        ['{"status":"ok","options":{"forum":"3"}}', '--forum im Audit'],
+        ['{"status":"busy","options":[]}', 'belegte Sperre im Audit'],
+        ['kein JSON', 'unlesbare Metadaten'],
+    ] as [$metadata, $label]) {
+        $db->execute("INSERT INTO cms_audit_log (action, metadata) VALUES ('cli.community:recount', ?)", [$metadata]);
+        T::same(true, RecountHint::pending($db), $label . ': Hinweis bleibt');
+    }
+    $db->execute("INSERT INTO cms_audit_log (action, metadata) VALUES ('cli.community:recountx', ?)", ['{"status":"ok","options":[]}']);
+    T::same(true, RecountHint::pending($db), 'andere Aktion zählt nicht');
+    $db->execute("INSERT INTO cms_audit_log (action, metadata) VALUES ('cli.community:recount', ?)", ['{"status":"ok","options":{"json":true}}']);
+    T::same(false, RecountHint::pending($db), 'vollständiger Lauf im Audit (4.3.0 bis 4.3.2): kein Hinweis');
+    $db->execute('DELETE FROM cms_audit_log');
+    T::same(true, RecountHint::pending($db), 'Audit gelöscht: wieder offen');
+
+    // Ausweg CMS_COMMUNITY_RECOUNT_HINT = false in eigenen Prozessen (die Konstante lässt sich hier nicht zurücknehmen).
+    [$off, $on] = cdbRace($db, [
+        ['action' => 'community.recount-hint', 'args' => ['off' => true]],
+        ['action' => 'community.recount-hint', 'args' => []],
+    ]);
+    T::same([false, true], [$off['result']['pending'] ?? null, $on['result']['pending'] ?? null], 'CMS_COMMUNITY_RECOUNT_HINT = false schaltet den Hinweis ab, ohne Konstante bleibt er', json_encode([$off, $on]));
     $db->dispose();
 });
 

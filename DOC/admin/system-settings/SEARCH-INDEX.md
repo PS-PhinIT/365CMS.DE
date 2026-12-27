@@ -28,7 +28,8 @@ finished) and evaluates anonymous search terms (top terms, terms without results
   ([CONTENT-TYPE-PROVIDERS.md](../../core/CONTENT-TYPE-PROVIDERS.md)).
 - **Konsole (seit 4.3.0):** `php CMS/cli.php search:reindex [--max-seconds=<s>]` startet denselben Auftrag oder setzt
   einen laufenden fort, auch einen aus dem Admin. Mit `--max-seconds` endet der Lauf nach dem Budget sauber (Warnung
-  `budget_exhausted`, Exit-Code 0), der nächste Aufruf macht weiter. Einzelheiten in
+  `budget_exhausted`, Exit-Code 0), der nächste Aufruf macht weiter. Er setzt denselben Auftrag mit seinen
+  Aufbau-Dateien fort; nur ein neuer Auftrag verwirft Reste abgebrochener Läufe. Einzelheiten in
   [../../core/CLI.md](../../core/CLI.md#suche-sitemap-und-webhooks).
 
 ### Suchbegriff-Statistik

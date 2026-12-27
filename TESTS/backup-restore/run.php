@@ -342,11 +342,27 @@ T::run('Vollbackup mit Dateien (verschlüsselt)', static function () use ($step,
     file_put_contents($root . 'plugins/br-plugin/neu.php', '<?php');
     $connect($databases['src'])->exec("UPDATE cms_users SET display_name = 'geändert'");
 
+    // Audit 4.3 F7-4: Reste eines abgebrochenen Laufs aus 4.3.2 (ohne Punkt, ohne Schutzdateien, 7 Stunden alt).
+    $staleStage = '365cms_restore_stage_' . bin2hex(random_bytes(8));
+    $staleRollback = '365cms_restore_rollback_' . bin2hex(random_bytes(8));
+    mkdir($root . $staleStage . '/uploads/member', 0755, true);
+    file_put_contents($root . $staleStage . '/uploads/member/privat.pdf', 'privat');
+    mkdir($root . $staleRollback . '/uploads', 0755, true);
+    file_put_contents($root . $staleRollback . '/uploads/einzige-kopie.jpg', 'einzige Kopie');
+    touch($root . $staleStage, time() - 7 * 3600);
+    touch($root . $staleRollback, time() - 7 * 3600);
+    T::same(2, $step($databases['src'], 'list')['storage']['restore_leftovers'] ?? null, 'getStorageStatus(): Reste vor der Wiederherstellung gemeldet');
+
     $restore = $step($databases['src'], 'restore', $fullBackup);
     T::check(!empty($restore['result']['success']) && !empty($restore['result']['restored_files']), 'Datenbank und Dateien wiederhergestellt', (string) ($restore['exception'] ?? ''));
     T::same($hashes, $fileHashes(), 'uploads/themes/plugins byte-gleich, später angelegte Datei entfernt');
     $compare($sourceFull, $snapshot($databases['src']), 'Vollbackup');
-    T::same([], array_values(array_filter(scandir($root) ?: [], static fn (string $e): bool => str_starts_with($e, '365cms_restore_'))), 'keine Staging-/Rollback-Verzeichnisse zurückgelassen');
+    T::check(!file_exists($root . $staleStage), 'Audit 4.3 F7-4: altes Staging-Verzeichnis unter der Sperre gelöscht');
+    T::same('einzige Kopie', (string) @file_get_contents($root . $staleRollback . '/uploads/einzige-kopie.jpg'), 'Audit 4.3 F7-4: Rückfall-Verzeichnis mit Inhalt bleibt');
+    T::check(str_contains((string) @file_get_contents($root . $staleRollback . '/.htaccess'), 'Require all denied') && is_file($root . $staleRollback . '/index.html'), 'Audit 4.3 F7-4: Rückfall-Verzeichnis nachträglich gesperrt');
+    T::same([$staleRollback], array_values(array_filter(scandir($root) ?: [], static fn (string $e): bool => preg_match('/^\.?365cms_restore_/', $e) === 1)), 'keine eigenen Staging-/Rollback-Verzeichnisse zurückgelassen (mit und ohne Punkt)');
+    T::same(1, $step($databases['src'], 'list')['storage']['restore_leftovers'] ?? null, 'getStorageStatus(): nur das Rückfall-Verzeichnis bleibt gemeldet');
+    exec('rm -rf ' . escapeshellarg($root . $staleRollback));
 });
 
 T::run('Offsite-Kopie (S3-Ziel als Verzeichnis nachgebildet) und Wiederherstellung daraus', static function () use ($step, $databases, $bucket, $offsiteRoot, $snapshot, $compare, $plainBackup, &$fullBackup, &$sourceFull): void {
@@ -369,7 +385,7 @@ T::run('Offsite-Kopie (S3-Ziel als Verzeichnis nachgebildet) und Wiederherstellu
     $compare($sourceFull, $snapshot($databases['off']), 'Offsite');
 });
 
-T::run('Beschädigte und manipulierte Backups werden abgelehnt (kein Teil-Restore)', static function () use ($step, $databases, $backupRoot, $snapshot, $backupDirectories, $connect, $gunzip, $plainBackup, $encryptedBackup): void {
+T::run('Beschädigte und manipulierte Backups werden abgelehnt (kein Teil-Restore)', static function () use ($step, $databases, $backupRoot, $root, $fileHashes, $snapshot, $backupDirectories, $connect, $gunzip, $plainBackup, $encryptedBackup): void {
     // Ziel weicht vom Backup ab, damit ein Teil-Restore sichtbar würde.
     $connect($databases['dst'])->exec("UPDATE cms_br_data SET note = 'Zielstand'");
     $copy = static function (string $from, string $to) use ($backupRoot): string {
@@ -478,6 +494,27 @@ T::run('Beschädigte und manipulierte Backups werden abgelehnt (kein Teil-Restor
     $manifest['checksums']['files'] = ['algorithm' => 'sha256', 'value' => hash_file('sha256', $outside . 'files.zip')];
     file_put_contents($dir . 'manifest.json', json_encode($manifest));
     $rejected('full_backup_2026-01-01_00-00-13', 'symbolischer Link', 'Datei-Archiv als Symlink nach außen');
+
+    // Audit 4.3 F7-4: Das Entpacken scheitert erst im Staging (Eintrag `uploads/x` ist Datei und Verzeichnis zugleich; die
+    // Vorprüfung lässt das Archiv durch). Kein Live-Verzeichnis wird angefasst, kein Arbeitsverzeichnis bleibt liegen.
+    $dir = $copy($plainBackup, 'full_backup_2026-01-01_00-00-14');
+    unlink($dir . $plainDump);
+    $zip = new ZipArchive();
+    $zip->open($dir . 'files.zip', ZipArchive::CREATE);
+    $zip->addFromString('uploads/ok.txt', 'ok');
+    $zip->addFromString('uploads/x', 'Datei');
+    $zip->addFromString('uploads/x/y.txt', 'unter der Datei');
+    $zip->close();
+    $manifest = $manifestOf($dir);
+    unset($manifest['database'], $manifest['checksums']['database']);
+    $manifest['type'] = 'full';
+    $manifest['files'] = 'files.zip';
+    $manifest['checksums']['files'] = ['algorithm' => 'sha256', 'value' => hash_file('sha256', $dir . 'files.zip')];
+    file_put_contents($dir . 'manifest.json', json_encode($manifest));
+    $hashes = $fileHashes();
+    $rejected('full_backup_2026-01-01_00-00-14', 'entpackt', 'Datei-Archiv, das sich nicht entpacken lässt', true);
+    T::same($hashes, $fileHashes(), 'Entpacken gescheitert: uploads/themes/plugins unverändert');
+    T::same([], array_values(array_filter(scandir($root) ?: [], static fn (string $e): bool => preg_match('/^\.?365cms_restore_/', $e) === 1)), 'Entpacken gescheitert: kein Staging- oder Rückfall-Verzeichnis zurückgelassen');
 
     // Altformat ohne Manifest und Prüfsumme (einzelne SQL-Datei im Backup-Root): gekürzt an einer Anweisungsgrenze und mitten
     // in einer Anweisung. Die Wiederherstellung muss scheitern und den vorherigen Stand zurückspielen.

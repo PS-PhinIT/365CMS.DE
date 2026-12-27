@@ -60,6 +60,8 @@ ErrorDocument 429 /index.php
     RewriteRule ^\.git(?:/|$) - [F,L,NC]
     # private/ = Standard-Speicherort von PrivateStorageService (ohne CMS_PRIVATE_PATH).
     RewriteRule ^(?:config|core|logs|backups|cache|private)(?:/|$) - [F,L,NC]
+    # Arbeitsverzeichnisse der Datei-Wiederherstellung (BackupService, seit 4.3.3 mit Punkt, bis 4.3.2 ohne) nie ausliefern.
+    RewriteRule ^\.?365cms_restore_ - [F,L,NC]
 
     # Gebündelte PHP-Libraries werden ausschließlich serverseitig per Autoloader
     # geladen. vendor/ komplett sowie PHP-Dateien, Paket-Metadaten und versteckte

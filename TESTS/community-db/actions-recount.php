@@ -4,6 +4,8 @@
  *
  *  community.recount  (args: `rounds`, optional `forum`) `CounterRecount::run()` so oft nacheinander; Ergebnis: je Runde `changed`
  *                     (null = Sperre belegt)
+ *  community.recount-hint  (args: optional `off`) `RecountHint::pending()`, mit `off` nach
+ *                     `define('CMS_COMMUNITY_RECOUNT_HINT', false)` (Audit 4.3 F7-8)
  *
  * @package CMSv2\Core\Services\Community
  */
@@ -11,6 +13,7 @@
 declare(strict_types=1);
 
 use CMS\Services\Community\Service\CounterRecount;
+use CMS\Services\Community\Support\RecountHint;
 
 return [
     'community.recount' => static function (array $args) use ($db): array {
@@ -24,5 +27,12 @@ return [
         }
 
         return ['success' => true, 'rounds' => $rounds, 'examples' => $examples];
+    },
+    'community.recount-hint' => static function (array $args) use ($db): array {
+        if (!empty($args['off'])) {
+            define('CMS_COMMUNITY_RECOUNT_HINT', false);
+        }
+
+        return ['success' => true, 'pending' => RecountHint::pending($db)];
     },
 ];

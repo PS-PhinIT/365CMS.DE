@@ -18,6 +18,7 @@ if (!defined('ABSPATH')) {
  * `search:reindex` (4.3.0): Neuaufbau des Suchindex wie *System → Suchindex* (`startRebuild()` und `step()` in einer
  * Schleife). Ein laufender Neuaufbau wird fortgesetzt, nie ein zweiter gestartet. Mit `--max-seconds` endet der Befehl
  * nach dem Budget mit Exit 0 und `budget_exhausted`; der nächste Aufruf (oder die Admin-Seite) macht weiter.
+ * Ein fortgesetzter Lauf übernimmt die Aufbau-Dateien des Auftrags; nur ein neuer Auftrag verwirft Reste abgebrochener Läufe.
  */
 final class SearchReindexCommand extends AbstractCommand
 {
@@ -27,11 +28,20 @@ final class SearchReindexCommand extends AbstractCommand
     /** @var \Closure(int): void */
     private \Closure $sleep;
 
-    public function __construct(?\Closure $sleep = null)
+    /** @var \Closure(): float */
+    private \Closure $clock;
+
+    /**
+     * @param ?\Closure(int): void $sleep Warten auf einen belegten Auftrag (Tests); Standard usleep()
+     * @param ?\Closure(): float $clock Uhr für --max-seconds (Tests); Standard microtime(true)
+     */
+    public function __construct(?\Closure $sleep = null, ?\Closure $clock = null)
     {
         $this->sleep = $sleep ?? static function (int $microseconds): void {
             usleep($microseconds);
         };
+        // Audit 4.3 TEST-reindex-resume: Uhr einspeisbar, damit ein Test das Budget deterministisch erschöpfen kann.
+        $this->clock = $clock ?? static fn (): float => microtime(true);
     }
 
     public function description(): string
@@ -66,7 +76,8 @@ final class SearchReindexCommand extends AbstractCommand
             $budget,
             $output,
             $this->sleep,
-            ['resumed' => (bool) $started['resumed']]
+            ['resumed' => (bool) $started['resumed']],
+            $this->clock
         );
     }
 
