@@ -44,7 +44,7 @@ $backupRoot = $tmp . '/backups/';
 $offsiteRoot = $tmp . '/backups-offsite/';
 $bucket = $tmp . '/bucket';
 $prefix = TestDatabasePrefix::resolve('cmsbr') . getmypid() . '_';
-$databases = ['src' => $prefix . 'src', 'dst' => $prefix . 'dst', 'tz' => $prefix . 'tz', 'enc' => $prefix . 'enc', 'off' => $prefix . 'off'];
+$databases = ['src' => $prefix . 'src', 'dst' => $prefix . 'dst', 'tz' => $prefix . 'tz', 'enc' => $prefix . 'enc', 'off' => $prefix . 'off', 'rot' => $prefix . 'rot'];
 
 $removeTree = static function (string $dir) use (&$removeTree): void {
     foreach (is_dir($dir) && !is_link($dir) ? (scandir($dir) ?: []) : [] as $entry) {
@@ -543,6 +543,71 @@ T::run('Löschen: nur eigene Backups im Backup-Root (lokal keine automatische Au
     T::same($sorted, $timestamps, 'Liste: neueste zuerst');
     T::same(true, $step($databases['src'], 'delete', 'database_backup_2026-01-01_00-00-01')['result'] ?? null, 'eigenes Backup gelöscht');
     T::check(!is_dir($backupRoot . 'database_backup_2026-01-01_00-00-01') && is_dir($backupRoot . $plainBackup), 'nur das gewählte Backup entfernt');
+});
+
+T::run('AP-07 Schlüsselwechsel: Einstellungen, TOTP, Webhook-Geheimnis und Sicherung (Audit 4.2, NEW-07-1/2, 4.3.4)', static function () use ($step, $databases, $tmp, $repo): void {
+    $audit = (string) file_get_contents($repo . '/CMS/admin/modules/security/SecurityAuditModule.php');
+    T::check(str_contains($audit, '$checks[] = $this->buildStoredSecretsKeyCheck();') && str_contains($audit, 'StoredSecretKeyReport::summarize('), 'Sicherheits-Audit enthält die Prüfung „Gespeicherte Geheimnisse und Schlüsselring“');
+    // Eigene Datenbank und eigener Backup-Root; Schema-Flags bleiben zwischen den Schritten erhalten (einmalige Start-Migration).
+    $db = $databases['rot'];
+    $k1 = str_repeat('1', 64);
+    $k2 = str_repeat('2', 64);
+    $rotRoot = $tmp . '/backups-rot/';
+    $run = static function (string $action, string $key, string $previous = '', string $name = '') use ($step, $db, $rotRoot): array {
+        return $step($db, $action, $name, ['backup_root' => $rotRoot, 'env' => ['BR_ENCRYPTION_KEY' => $key, 'BR_PREVIOUS_KEYS' => $previous, 'BR_KEEP_SCHEMA_FLAGS' => '1']]);
+    };
+    $plain = ['settings' => 'smtp-geheim-1', 'mfa' => 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', 'webhooks' => 'webhook-geheim-3'];
+    $ids = static fn (array $inspect): array => (array) ($inspect['key_ids'] ?? []);
+
+    T::check(empty($run('install', $k1)['exception']), 'Installation mit Schlüssel K1');
+    $seed = $run('seed-secrets', $k1);
+    T::check(empty($seed['exception']), 'Geheimnisse angelegt', (string) ($seed['exception'] ?? ''));
+    $kid1 = (string) ($seed['current_key'] ?? '');
+    $before = $run('inspect-secrets', $k1);
+    T::same([['settings' => $kid1, 'mfa' => $kid1, 'webhooks' => $kid1], $plain], [$ids($before), $before['plain'] ?? null], 'K1: alle drei Werte mit K1 verschlüsselt und lesbar', (string) ($before['exception'] ?? ''));
+    T::same('ok', $before['audit']['status'] ?? null, 'Audit-Prüfung K1: ok', (string) ($before['audit']['detail'] ?? ''));
+    T::same(true, $run('encrypt-on', $k1)['enabled'] ?? null, 'Backup-Verschlüsselung an');
+    $backup = $run('backup-db', $k1);
+    $oldBackup = (string) ($backup['result']['name'] ?? '');
+    T::check(!empty($backup['result']['success']), 'verschlüsselte Sicherung mit K1', (string) ($backup['result']['error'] ?? $backup['exception'] ?? ''));
+
+    // Wechsel auf K2, K1 als früherer Schlüssel. Vor der Start-Migration meldet das Audit die alten Werte.
+    $pending = $run('inspect-secrets', $k2, $k1);
+    $kid2 = (string) ($pending['current_key'] ?? '');
+    T::check($kid2 !== '' && $kid2 !== $kid1, 'neuer Schlüssel hat eine andere Schlüssel-ID');
+    T::same(['warning', 3, [$kid1 => 3]], [$pending['audit']['status'] ?? null, $pending['report']['total'] ?? null, $pending['report']['previous'] ?? null], 'Audit vor der Start-Migration: 3 Werte brauchen noch K1 (Warnung)', (string) ($pending['audit']['detail'] ?? ''));
+    T::check(str_contains((string) ($pending['audit']['detail'] ?? ''), $kid1) && str_contains((string) ($pending['audit']['detail'] ?? ''), 'CMS_ENCRYPTION_KEYS_PREVIOUS'), 'Warnung nennt Schlüssel-ID und CMS_ENCRYPTION_KEYS_PREVIOUS');
+    $boot = $run('boot', $k2, $k1);
+    T::same(1, count((array) ($boot['flags'] ?? [])), 'Start-Migration gelaufen (Flag gesetzt)', (string) json_encode($boot));
+    $after = $run('inspect-secrets', $k2, $k1);
+    T::same([['settings' => $kid2, 'mfa' => $kid2, 'webhooks' => $kid2], $plain], [$ids($after), $after['plain'] ?? null], 'nach der Start-Migration: Einstellung, TOTP und Webhook-Geheimnis auf K2, Klartext unverändert');
+    T::same('ok', $after['audit']['status'] ?? null, 'Audit nach der Start-Migration: ok', (string) ($after['audit']['detail'] ?? ''));
+    T::check(str_contains((string) ($after['audit']['detail'] ?? ''), 'kann geleert werden') && str_contains((string) ($after['audit']['detail'] ?? ''), 'Backups'), 'ok-Meldung: PREVIOUS kann geleert werden, alte Backups brauchen K1 weiter');
+    $validate = $run('validate', $k2, $k1, $oldBackup)['result'] ?? [];
+    T::same(0, $validate['summary']['blocked_count'] ?? null, 'K1-Sicherung mit K2 + PREVIOUS=K1 prüfbar');
+
+    // Wiederherstellung der K1-Sicherung: das Flag des Schlüsselrings wird vergessen, der nächste Request migriert erneut.
+    $restore = $run('restore', $k2, $k1, $oldBackup);
+    T::check(!empty($restore['result']['success']), 'Wiederherstellung der Sicherung von vor dem Wechsel', (string) ($restore['exception'] ?? ''));
+    $restored = $run('inspect-secrets', $k2, $k1);
+    T::same([[], ['settings' => $kid1, 'mfa' => $kid1, 'webhooks' => $kid1]], [$restored['flags'] ?? null, $ids($restored)], 'nach der Wiederherstellung: Flag gelöscht, eingespielte Werte noch auf K1');
+    $run('boot', $k2, $k1);
+    $again = $run('inspect-secrets', $k2, $k1);
+    T::same([['settings' => $kid2, 'mfa' => $kid2, 'webhooks' => $kid2], $plain], [$ids($again), $again['plain'] ?? null], 'nächster Request: alles wieder auf K2');
+
+    // PREVIOUS leeren: alle Geheimnisse bleiben lesbar, nur die alte Sicherung braucht K1.
+    $run('boot', $k2);
+    $final = $run('inspect-secrets', $k2);
+    T::same($plain, $final['plain'] ?? null, 'ohne PREVIOUS: SMTP-Passwort, TOTP und Webhook-Geheimnis lesbar');
+    T::same('ok', $final['audit']['status'] ?? null, 'Audit ohne PREVIOUS: ok', (string) ($final['audit']['detail'] ?? ''));
+    T::check(!str_contains((string) ($final['audit']['detail'] ?? ''), 'kann geleert werden'), 'ok-Meldung ohne PREVIOUS-Hinweis');
+    $blocked = $run('validate', $k2, '', $oldBackup)['result'] ?? [];
+    T::check((int) ($blocked['summary']['blocked_count'] ?? 0) > 0 && str_contains((string) json_encode($blocked, JSON_UNESCAPED_UNICODE), $kid1), 'alte Sicherung ohne K1: blockiert, Meldung nennt die Schlüssel-ID', (string) json_encode($blocked['checks'] ?? [], JSON_UNESCAPED_UNICODE));
+
+    // Fehlt ein Schlüssel, den gespeicherte Werte noch brauchen: kritisch (K1-Sicherung eingespielt, PREVIOUS leer).
+    $run('restore', $k2, $k1, $oldBackup);
+    $missing = $run('inspect-secrets', $k2);
+    T::same(['critical', [$kid1 => 3]], [$missing['audit']['status'] ?? null, $missing['report']['missing'] ?? null], 'Audit: Werte mit fehlendem Schlüssel K1 sind kritisch', (string) ($missing['audit']['detail'] ?? ''));
 });
 
 T::finish();

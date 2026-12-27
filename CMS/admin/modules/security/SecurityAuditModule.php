@@ -310,6 +310,7 @@ class SecurityAuditModule
 
         $checks[] = $this->buildBackupCheck();
         $checks[] = $this->buildBackupStorageCheck();
+        $checks[] = $this->buildStoredSecretsKeyCheck();
 
         try {
             $weakAdmins = $this->db->get_var(
@@ -487,6 +488,30 @@ class SecurityAuditModule
             . $legacyHint;
 
         return $this->buildCheck($name, $legacyHint === '' ? 'ok' : 'warning', $detail);
+    }
+
+    /**
+     * 4.3.4 (Audit 4.2 AP-07): Liegen nach einem Schlüsselwechsel noch gespeicherte Geheimnisse (Einstellungen, TOTP,
+     * Webhook-Geheimnisse) auf einem früheren Schlüssel, oder fehlt ein Schlüssel? Erst wenn alles auf dem aktuellen
+     * Schlüssel liegt, kann CMS_ENCRYPTION_KEYS_PREVIOUS geleert werden.
+     *
+     * @return array{name:string, status:string, detail:string}
+     */
+    private function buildStoredSecretsKeyCheck(): array
+    {
+        $name = 'Gespeicherte Geheimnisse und Schlüsselring';
+
+        try {
+            $summary = \CMS\Services\Security\StoredSecretKeyReport::summarize((new \CMS\Services\Security\StoredSecretKeyReport())->collect());
+        } catch (\Throwable $e) {
+            $this->logFailure('security.audit.stored_secrets_check_failed', 'Schlüssel der gespeicherten Geheimnisse konnten für das Sicherheits-Audit nicht ermittelt werden.', [
+                'exception' => $e::class,
+            ]);
+
+            return $this->buildCheck($name, 'warning', 'Schlüssel der gespeicherten Geheimnisse konnten nicht ermittelt werden – Protokoll prüfen.');
+        }
+
+        return $this->buildCheck($name, $summary['status'], $summary['detail']);
     }
 
     /**

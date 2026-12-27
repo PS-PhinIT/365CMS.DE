@@ -73,6 +73,8 @@ final class WebhookService
     private \Closure $uuid;
     /** @var \Closure(string): list<string> Host → IP-Adressen */
     private \Closure $resolver;
+    /** @var \Closure(string): bool braucht der gespeicherte Wert den aktuellen Schlüssel bzw. das aktuelle Format? */
+    private \Closure $needsReencryption;
 
     public function __construct(
         ?Database $db = null,
@@ -81,8 +83,10 @@ final class WebhookService
         ?\Closure $transport = null,
         ?\Closure $clock = null,
         ?\Closure $uuid = null,
-        ?\Closure $resolver = null
+        ?\Closure $resolver = null,
+        ?\Closure $needsReencryption = null
     ) {
+        $this->needsReencryption = $needsReencryption ?? static fn (string $value): bool => \CMS\Services\CryptoService::getInstance()->needsReencryption($value);
         $this->resolver = $resolver ?? static fn (string $host): array => \CMS\Http\Client::resolveHostAddresses($host);
         $this->db = $db ?? Database::instance();
         $this->prefix = $this->db->getPrefix();
@@ -270,6 +274,54 @@ final class WebhookService
         }
 
         return ['success' => true, 'secret' => $this->storeNewSecret($id)];
+    }
+
+    /**
+     * Bringt die Geheimnisse der Webhook-Empfänger nach einem Schlüsselwechsel auf den aktuellen Schlüssel (4.3.4,
+     * NEW-07-1); läuft wie Einstellungen und TOTP einmal je Code- und Schlüsselstand (`Bootstrap::migrateStoredSecrets()`).
+     * Geschrieben wird nur, wenn die Zeile noch den gelesenen Wert hat (ein paralleles Neuerzeugen gewinnt). Nicht
+     * entschlüsselbare Werte (Schlüssel fehlt) werden ohne Wert protokolliert (Kanal `webhooks`) und nicht gezählt.
+     *
+     * @return bool true, wenn keine weiteren Einträge offen sind (auch, wenn die Tabelle fehlt)
+     */
+    public function migrateStoredSecrets(int $limit = 500): bool
+    {
+        try {
+            $rows = $this->db->get_results("SELECT id, secret_encrypted FROM {$this->prefix}webhook_endpoints") ?: [];
+        } catch (\Throwable) {
+            return true;
+        }
+
+        $migrated = 0;
+        foreach ($rows as $row) {
+            $id = (int) ($row->id ?? 0);
+            $stored = (string) ($row->secret_encrypted ?? '');
+            if ($id <= 0 || $stored === '' || !($this->needsReencryption)($stored)) {
+                continue;
+            }
+            if ($migrated >= $limit) {
+                return false;
+            }
+            try {
+                $plain = ($this->decrypt)($stored, $id);
+            } catch (\Throwable $e) {
+                Logger::instance()->withChannel('webhooks')->warning('Webhook-Geheimnis konnte nicht auf den aktuellen Schlüssel gebracht werden (Schlüssel fehlt?).', [
+                    'endpoint_id' => $id,
+                    'exception' => $e->getMessage(),
+                ]);
+                continue;
+            }
+            if ($plain === '') {
+                continue;
+            }
+            $this->db->execute(
+                "UPDATE {$this->prefix}webhook_endpoints SET secret_encrypted = ? WHERE id = ? AND secret_encrypted = ?",
+                [($this->encrypt)($plain, $id), $id, $stored]
+            );
+            $migrated++;
+        }
+
+        return true;
     }
 
     public function deleteEndpoint(int $id): bool

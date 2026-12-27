@@ -33,7 +33,7 @@
 | `insert_id()`, `lastInsertId()`, `affected_rows()` | Ergebnis der letzten Anweisung |
 | `getPrefix()`, `prefix($table)` | Präfix bzw. vollständiger Tabellenname |
 | `tableExists()`, `columnExists()`, `flushSchemaCache()` | Schemaprüfungen. Positive Ergebnisse bleiben für den Request im Speicher; `CREATE`, `ALTER`, `DROP` und `RENAME` über diese Klasse leeren ihn |
-| `runSchemaOnce($key, $sourceFile, $callback, $variant)` | Schemaprüfung eines Dienstes nur einmal je Codestand: Die Flag-Datei unter `cache/` enthält einen Hash der Quelldatei. Wirft der Callback oder liefert er `false`, läuft die Prüfung beim nächsten Request erneut |
+| `runSchemaOnce($key, $sourceFile, $callback, $variant)` | Schemaprüfung eines Dienstes nur einmal je Codestand: Die Flag-Datei unter `cache/` enthält einen Hash der Quelldatei. Wirft der Callback oder liefert er `false`, läuft die Prüfung beim nächsten Request erneut. `forgetSchemaOnce($key)` (seit 4.3.4) löscht die Flags eines Schlüssels, z. B. nach einer Wiederherstellung (`stored_secrets`) |
 | `repairTables()` | Reparatur für das Datenbank-Update: Flag-Dateien löschen, Tabellen anlegen, Migrationen erzwingen; Rückgabe sind die fehlgeschlagenen Schritte |
 | `sessionTimeZoneDeviation()` | Abweichung von `NOW()` gegenüber der Uhrzeit von PHP in Minuten (0 = exakt) |
 | `isConnectionLost($e)` | erkennt eine abgerissene Verbindung (Fehler 2006, 2013, 4031, 1927) |

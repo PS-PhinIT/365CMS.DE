@@ -374,6 +374,76 @@ PHP);
     }
 });
 
+T::run('Schlüsselwechsel: Geheimnisse auf den aktuellen Schlüssel bringen (NEW-07-1, 4.3.4)', static function (): void {
+    $db = whDatabase();
+    // „OLD[id]“ = früherer Schlüssel, „NEW[id]“ = aktueller Schlüssel, „KAPUTT“ = Schlüssel fehlt (Entschlüsselung wirft).
+    $race = new \ArrayObject(['id' => 0]);
+    $service = new W(
+        $db,
+        static fn (string $plain, int $id): string => 'NEW[' . $id . ']' . $plain,
+        static function (string $value, int $id) use ($db, $race): string {
+            if ((int) $race['id'] === $id) {
+                // Zwischen Lesen und Schreiben erzeugt jemand ein neues Geheimnis (Admin „Neu erzeugen“).
+                $db->execute('UPDATE cms_webhook_endpoints SET secret_encrypted = ? WHERE id = ?', ['NEW[' . $id . ']parallel', $id]);
+            }
+            foreach (['OLD', 'NEW'] as $tag) {
+                if (str_starts_with($value, $tag . '[' . $id . ']')) {
+                    return substr($value, strlen($tag . '[' . $id . ']'));
+                }
+            }
+            throw new \RuntimeException('Schlüssel ist nicht konfiguriert');
+        },
+        static fn (): array => ['success' => true, 'status' => 200],
+        null,
+        null,
+        static fn (string $host): array => ['93.184.215.14'],
+        static fn (string $value): bool => !str_starts_with($value, 'NEW[')
+    );
+    $insert = static fn (int $id, string $secret) => $db->execute('INSERT INTO cms_webhook_endpoints (id, name, url, events_json, secret_encrypted) VALUES (?, ?, ?, ?, ?)', [$id, 'E' . $id, 'https://hooks.example.com/' . $id, '[]', $secret]);
+    $insert(1, 'OLD[1]geheim-eins');
+    $insert(2, 'NEW[2]geheim-zwei');
+    $insert(3, 'KAPUTT');
+    $insert(4, '');
+    $insert(5, 'OLD[5]geheim-fuenf');
+    $secrets = static fn (): array => $db->sqlite->query('SELECT id, secret_encrypted FROM cms_webhook_endpoints ORDER BY id')->fetchAll(PDO::FETCH_KEY_PAIR);
+
+    T::same(false, $service->migrateStoredSecrets(1), 'Limit 1 bei zwei offenen Werten: false (weitere offen)');
+    T::same('NEW[1]geheim-eins', $secrets()[1], 'erster Wert mit dem aktuellen Schlüssel neu verschlüsselt');
+    T::same(true, $service->migrateStoredSecrets(), 'zweiter Lauf: true (nichts mehr offen)');
+    T::same([1 => 'NEW[1]geheim-eins', 2 => 'NEW[2]geheim-zwei', 3 => 'KAPUTT', 4 => '', 5 => 'NEW[5]geheim-fuenf'], $secrets(), 'alte Werte umgeschlüsselt; aktuelle, leere und nicht lesbare unverändert');
+    $before = $secrets();
+    T::same([true, $before], [$service->migrateStoredSecrets(), $secrets()], 'dritter Lauf ändert nichts (idempotent)');
+
+    $insert(6, 'OLD[6]alt');
+    $race['id'] = 6;
+    $service->migrateStoredSecrets();
+    T::same('NEW[6]parallel', $secrets()[6], 'paralleles Neuerzeugen wird nicht überschrieben (bedingtes UPDATE)');
+
+    $empty = new class () extends Database {
+        public function __construct()
+        {
+        }
+
+        public function get_results(string $query, array $params = []): array
+        {
+            throw new \RuntimeException('Tabelle fehlt');
+        }
+
+        public function getPrefix(): string
+        {
+            return 'cms_';
+        }
+    };
+    T::same(true, (new W($empty, static fn (string $p, int $i): string => $p, static fn (string $v, int $i): string => $v))->migrateStoredSecrets(), 'fehlende Tabelle: true (der Bootstrap-Lauf bleibt nicht hängen)');
+
+    $bootstrap = whSource('core/Bootstrap.php');
+    T::check(
+        str_contains($bootstrap, '&& Services\\Webhooks\\WebhookService::getInstance()->migrateStoredSecrets()')
+            && str_contains($bootstrap, "Services\\CryptoService::getInstance()->keyRingId() . 'w'"),
+        'Bootstrap::migrateStoredSecrets() bringt auch Webhook-Geheimnisse um (Variante „w“: einmal nachgeholt)'
+    );
+});
+
 T::run('Einbindung (Quelltext)', static function (): void {
     $hooks = whSource('core/Services/FeatureHooks/WebhookHooks.php');
     foreach (["'cms_backup_offsite_uploaded'", "'cms_backup_offsite_failed'", "'cms_content_submitted'", "'cms_content_status_changed'", "'user_registered'", "'cms_cron_mail_queue'", "'cms_cron_hourly'"] as $hook) {
