@@ -138,6 +138,43 @@ T::run('Medienimport: Content-Exchange lehnt unerlaubte Typen, Inhalte und Zielo
     T::same(ImportPreview::ACTION_CONFLICT, $provider->preview($record('bilder/vorhanden.png'), $context)->action, 'vorhandene Datei: Vorschau „Konflikt“ (Strategien unverändert)');
 });
 
+T::run('Audit 4.3.6 FILES-11: Medienimport schreibt nicht durch einen vorhandenen symbolischen Link', static function () use ($faWork, $faPng): void {
+    // Gemessen vor 4.3.6: copy($quelle, $ziel) folgte einem Link mit dem Zielnamen und überschrieb dessen Ziel außerhalb von uploads/.
+    $stage = $faWork . '/stage';
+    $uploads = rtrim((string) UPLOAD_PATH, '/');
+    @mkdir($uploads . '/bilder', 0775, true);
+    file_put_contents($stage . '/files/media/bilder/link.png', $faPng);
+    file_put_contents($stage . '/files/media/bilder/neu.png', $faPng);
+    $outside = $faWork . '/ausserhalb.png';
+    file_put_contents($outside, 'NICHT UEBERSCHREIBEN');
+    @unlink($uploads . '/bilder/link.png');
+    T::check(symlink($outside, $uploads . '/bilder/link.png'), 'Link unter uploads/ angelegt');
+
+    $dbInstance = new ReflectionProperty(\CMS\Database::class, 'instance');
+    $dbBefore = $dbInstance->getValue();
+    $dbInstance->setValue(null, (new ReflectionClass(\CMS\Database::class))->newInstanceWithoutConstructor());
+    try {
+        $provider = new MediaExchangeProvider();
+        $context = new ImportContext(ImportContext::STRATEGY_OVERWRITE, 1, false, [], $stage);
+        $record = static fn (string $path): array => ['path' => $path, 'has_file' => true, 'sha256' => hash('sha256', $faPng)];
+
+        T::same(ImportResult::FAILED, $provider->import($record('bilder/link.png'), $context)->status, 'Ziel ist ein Link: Import abgelehnt');
+        T::same('NICHT UEBERSCHREIBEN', (string) file_get_contents($outside), 'Linkziel außerhalb von uploads/ unverändert');
+        T::check(is_link($uploads . '/bilder/link.png'), 'Link selbst bleibt unverändert');
+
+        T::same(ImportResult::CREATED, $provider->import($record('bilder/neu.png'), $context)->status, 'normaler Import gelingt');
+        clearstatcache();
+        T::check(is_file($uploads . '/bilder/neu.png') && !is_link($uploads . '/bilder/neu.png') && hash_file('sha256', $uploads . '/bilder/neu.png') === hash('sha256', $faPng), 'Datei mit Inhalt der Quelle angelegt');
+        T::same('0644', sprintf('%04o', fileperms($uploads . '/bilder/neu.png') & 0777), 'öffentliche Mediendatei 0644');
+        T::same([], glob($uploads . '/bilder/.cms-import-*') ?: [], 'keine Zwischendateien');
+    } finally {
+        $dbInstance->setValue(null, $dbBefore);
+        @unlink($uploads . '/bilder/link.png');
+        @unlink($uploads . '/bilder/neu.png');
+        @unlink($outside);
+    }
+});
+
 T::run('Hub-Sites: Abruf über die ID ignoriert den Papierkorb', static function () use ($faSlice): void {
     $method = $faSlice('core/Services/SiteTable/SiteTableRepository.php', 'public function getTableById(', 'public function getHubTableBySlug(');
     T::check(preg_match('/WHERE\s+id\s*=\s*\?\s+AND\s+trashed_at\s+IS\s+NULL/i', $method) === 1, 'getTableById() filtert trashed_at IS NULL');
