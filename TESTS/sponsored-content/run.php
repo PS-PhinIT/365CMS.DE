@@ -4,7 +4,8 @@
  *
  * Teil 1 (immer, SQLite im Speicher wie `link-rel`):
  * - S-03/D436-14: Entfernen bei veröffentlichten Beiträgen nur mit Veröffentlichungsrecht, Meldung, Audit nach dem Speichern.
- * - S-04: Mitglieder-Entwürfe und Vorlagenfelder mit `_` können `_cms` nicht setzen; Import normalisiert `_cms`.
+ * - S-04: Mitglieder-Entwürfe und Vorlagenfelder mit `_` können `_cms` nicht setzen; Import normalisiert `_cms`,
+ *   entfernt beim Überschreiben keine Kennzeichnung und protokolliert Änderungen (`source = import`).
  * - S-12: `content_updated_at` im Inhaltsaustausch.
  * - D436-18: sichtbarer Werbehinweis hinter Werbelinks (Einstellung, Standard aus), idempotent, sonst byte-gleich.
  * - Hinweis im Editor (Werbelink ohne Kennzeichnung), Theme-Stellen, Sprachschlüssel, Einstellungen, API-Feld.
@@ -41,6 +42,7 @@ spl_autoload_register(static function (string $class): void {
 
 require_once dirname(__DIR__) . '/lib/TestRunner.php';
 require_once dirname(__DIR__) . '/lib/TestDatabasePrefix.php';
+require_once ABSPATH . 'includes/functions/translation.php';
 require_once ABSPATH . 'includes/functions/sponsored-content.php';
 require_once ABSPATH . 'admin/modules/posts/PostsModule.php';
 require_once ABSPATH . 'admin/modules/seo/SeoSuiteModule.php';
@@ -80,6 +82,10 @@ final class SponsoredTestDatabase extends \CMS\Database
 
     public function execute(string $sql, array $params = []): \PDOStatement
     {
+        // Inhaltsaustausch fragt die Spalten per MySQL-Syntax ab.
+        if (preg_match('/^SHOW COLUMNS FROM (\w+)$/', $sql, $match) === 1) {
+            return $this->sqlite->query("SELECT name AS Field FROM pragma_table_info('{$match[1]}')");
+        }
         $stmt = $this->prepare($sql);
         $stmt->execute(array_values($params));
 
@@ -250,6 +256,65 @@ T::run('S-04/S-12: Inhaltsaustausch normalisiert _cms und trägt content_updated
     T::same('{"a":1}', $metaJson->invoke($provider, '{"a":1}', $context), 'ohne _cms unverändert');
     $page = new ContentRowExchangeProvider('page');
     T::same('{"a":1}', (new ReflectionMethod($page, 'metaJson'))->invoke($page, '{"a":1,"_cms":{"sponsored":{"enabled":true}}}', $context), 'Seiten: _cms wird nicht übernommen');
+});
+
+T::run('S-03/S-04: Import mit Überschreiben entfernt die Kennzeichnung nie still und protokolliert Änderungen', static function () use ($db): void {
+    $db->sqlite->exec('DROP TABLE IF EXISTS cms_posts');
+    $db->sqlite->exec("CREATE TABLE cms_posts (id INTEGER PRIMARY KEY, title TEXT, slug TEXT, slug_en TEXT, status TEXT DEFAULT 'draft', author_id INTEGER DEFAULT 1, post_meta_json TEXT, created_at TEXT, updated_at TEXT)");
+    $db->sqlite->exec('CREATE TABLE IF NOT EXISTS cms_post_category_rel (post_id INTEGER, category_id INTEGER)');
+    $db->sqlite->exec('CREATE TABLE IF NOT EXISTS cms_post_tag_rel (post_id INTEGER, tag_id INTEGER)');
+    $db->sqlite->exec('DELETE FROM cms_audit_log');
+    (new ReflectionProperty(\CMS\Database::class, 'pdo'))->setValue($db, $db->sqlite);
+    $live = sponsoredJson(['label' => 'werbung', 'sponsor_name' => 'Firma', 'set_by' => 3, 'set_at' => '2026-01-01T00:00:00+00:00'], ['subtitle' => 'alt']);
+    $insert = $db->sqlite->prepare('INSERT INTO cms_posts (id, title, slug, status, author_id, post_meta_json) VALUES (?, ?, ?, ?, ?, ?)');
+    $insert->execute([40, 'Live', 'live-anzeige', 'published', 7, $live]);
+    $insert->execute([41, 'Ohne Meta', 'ohne-meta', 'published', 7, $live]);
+    $insert->execute([42, 'Gleich', 'gleich', 'published', 7, $live]);
+    $insert->execute([43, 'Normal', 'normal', 'published', 7, '{"subtitle":"n"}']);
+    $stored = static fn (int $id): ?array => json_decode((string) $db->sqlite->query('SELECT post_meta_json FROM cms_posts WHERE id = ' . $id)->fetchColumn(), true);
+    $provider = new ContentRowExchangeProvider('post');
+    $context = new ImportContext(ImportContext::STRATEGY_OVERWRITE, 12);
+
+    // Älterer Export ohne _cms: Vorlagenfelder aus dem Import, Kennzeichnung des Bestands bleibt samt set_by/set_at.
+    $result = $provider->import(['id' => 900, 'title' => 'Live', 'slug' => 'live-anzeige', 'status' => 'published', 'post_meta_json' => '{"subtitle":"importiert"}'], $context);
+    T::same([\CMS\Services\ContentTypes\ImportResult::UPDATED, 40], [$result->status, $result->newId], 'Überschreiben trifft den vorhandenen Beitrag');
+    $meta = $stored(40);
+    T::same('importiert', $meta['subtitle'] ?? null, 'Vorlagenfelder kommen aus dem Import');
+    T::same(['werbung', 'Firma', 3, '2026-01-01T00:00:00+00:00'], [$meta['_cms']['sponsored']['label'] ?? null, $meta['_cms']['sponsored']['sponsor_name'] ?? null, $meta['_cms']['sponsored']['set_by'] ?? null, $meta['_cms']['sponsored']['set_at'] ?? null], 'Kennzeichnung „Anzeige“ bleibt beim Import ohne _cms erhalten');
+    T::same([], sponsoredAuditRows($db), 'keine Änderung → kein Audit-Eintrag');
+
+    // Ungültiges Meta-JSON im Import: Kennzeichnung bleibt trotzdem.
+    $provider->import(['id' => 901, 'title' => 'Ohne Meta', 'slug' => 'ohne-meta', 'status' => 'published', 'post_meta_json' => '{kaputt'], $context);
+    T::same('werbung', $stored(41)['_cms']['sponsored']['label'] ?? null, 'ungültiges Meta-JSON im Import entfernt die Kennzeichnung nicht');
+
+    // Gleiche sichtbare Angaben: Bestand behält set_by/set_at, kein Eintrag.
+    $provider->import(['id' => 902, 'title' => 'Gleich', 'slug' => 'gleich', 'status' => 'published', 'post_meta_json' => sponsoredJson(['label' => 'werbung', 'sponsor_name' => 'Firma', 'set_by' => 999, 'set_at' => '2025-05-05T05:05:05+00:00'])], $context);
+    T::same([3, '2026-01-01T00:00:00+00:00'], [$stored(42)['_cms']['sponsored']['set_by'] ?? null, $stored(42)['_cms']['sponsored']['set_at'] ?? null], 'unveränderte Kennzeichnung: set_by/set_at des Bestands');
+    T::same([], sponsoredAuditRows($db), 'unveränderte Kennzeichnung: kein Audit-Eintrag');
+
+    // Geänderte Angaben: übernommen, Eintrag „changed“ mit Quelle import.
+    $provider->import(['id' => 903, 'title' => 'Live', 'slug' => 'live-anzeige', 'status' => 'published', 'post_meta_json' => sponsoredJson(['label' => 'gesponsert', 'sponsor_name' => 'Neu AG'])], $context);
+    T::same(['gesponsert', 12], [$stored(40)['_cms']['sponsored']['label'] ?? null, $stored(40)['_cms']['sponsored']['set_by'] ?? null], 'geänderte Kennzeichnung übernommen, set_by = importierendes Konto');
+    $rows = sponsoredAuditRows($db);
+    $metaRow = json_decode((string) ($rows[0]['metadata'] ?? ''), true);
+    T::same([1, 40, 'changed', 'import', 'werbung', 'gesponsert', 12], [count($rows), (int) ($rows[0]['entity_id'] ?? 0), $metaRow['change'] ?? null, $metaRow['source'] ?? null, $metaRow['old']['label'] ?? null, $metaRow['new']['label'] ?? null, $metaRow['user_id'] ?? null], 'Audit post.sponsored_changed: changed, source=import, alt/neu');
+
+    // Neu gekennzeichnet per Import: Eintrag „enabled“.
+    $provider->import(['id' => 904, 'title' => 'Normal', 'slug' => 'normal', 'status' => 'published', 'post_meta_json' => sponsoredJson(['label' => 'anzeige'], ['subtitle' => 'n'])], $context);
+    $rows = sponsoredAuditRows($db);
+    T::same([2, 43, 'enabled', 'import'], [count($rows), (int) ($rows[1]['entity_id'] ?? 0), json_decode((string) ($rows[1]['metadata'] ?? ''), true)['change'] ?? null, json_decode((string) ($rows[1]['metadata'] ?? ''), true)['source'] ?? null], 'Kennzeichnung per Import gesetzt: Audit „enabled“');
+
+    // Neuer Beitrag mit Kennzeichnung: ebenfalls protokolliert; Datensatz ohne post_meta_json lässt die Spalte unberührt.
+    $created = $provider->import(['id' => 905, 'title' => 'Neu', 'slug' => 'neu-anzeige', 'status' => 'draft', 'post_meta_json' => sponsoredJson(['label' => 'werbung'])], $context);
+    $rows = sponsoredAuditRows($db);
+    T::same([\CMS\Services\ContentTypes\ImportResult::CREATED, 3, (int) $created->newId], [$created->status, count($rows), (int) ($rows[2]['entity_id'] ?? 0)], 'neuer gekennzeichneter Beitrag: Audit „enabled“ mit neuer ID');
+    $provider->import(['id' => 906, 'title' => 'Live', 'slug' => 'live-anzeige', 'status' => 'published'], $context);
+    T::same('gesponsert', $stored(40)['_cms']['sponsored']['label'] ?? null, 'Datensatz ohne post_meta_json: Kennzeichnung unverändert');
+    T::same(3, count(sponsoredAuditRows($db)), 'Datensatz ohne post_meta_json: kein Eintrag');
+
+    $db->sqlite->exec('DROP TABLE cms_posts');
+    $db->sqlite->exec("CREATE TABLE cms_posts (id INTEGER PRIMARY KEY, title TEXT, status TEXT DEFAULT 'draft', author_id INTEGER DEFAULT 1, post_meta_json TEXT)");
+    $db->sqlite->exec('DELETE FROM cms_audit_log');
 });
 
 // ───────────────────────────── D436-18: sichtbarer Werbehinweis ─────────────────────────────

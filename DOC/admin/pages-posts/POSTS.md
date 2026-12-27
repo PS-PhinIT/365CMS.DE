@@ -131,7 +131,7 @@ Seit 4.3.5. Im Panel *Veröffentlichung* direkt unter dem Aktualisierungsdatum s
 | Autosave | Läuft über denselben Speicherweg und übernimmt die Gruppe. |
 | Mitglieder-Entwurf | Kann die Kennzeichnung weder setzen noch entfernen; ein bestehender Block bleibt erhalten. |
 | Sammelaktionen | Ändern die Kennzeichnung nicht. |
-| Export/Import (Inhaltsaustausch) | `post_meta_json` samt `_cms.sponsored` und `content_updated_at` werden mitgenommen. Beim Import wird der Block geprüft und bereinigt (unbekannte Schlüssel und ungültige Werte fallen weg); `set_by` ist das importierende Konto. Bei Seiten wird `_cms` nicht übernommen. |
+| Export/Import (Inhaltsaustausch) | `post_meta_json` samt `_cms.sponsored` und `content_updated_at` werden mitgenommen. Beim Import wird der Block geprüft und bereinigt (unbekannte Schlüssel und ungültige Werte fallen weg); `set_by` ist das importierende Konto. Ein Import entfernt eine vorhandene Kennzeichnung nie: Fehlt sie beim Überschreiben im Datensatz (z. B. älterer Export), bleibt die des Beitrags. Jede übernommene Änderung schreibt `post.sponsored_changed` mit `source` = `import`. Bei Seiten wird `_cms` nicht übernommen. |
 | Duplizieren | Eine Duplizieren-Funktion für Beiträge gibt es nicht. |
 | API | `GET /api/v1/admin/posts` liefert je Beitrag `sponsored` (bool) und `sponsored_label` (`anzeige`, `werbung`, `gesponsert` oder `null`). |
 
@@ -158,15 +158,15 @@ Seit 4.3.5 bearbeitet ein Panel „Link-Eigenschaften“ Adresse, Ziel und Linkb
 
 | Weg | Bedienung |
 |---|---|
-| Maus | Zeiger kurz (ca. 0,3 s) über einen Link halten. Das Panel erscheint am Link, ohne den Fokus zu nehmen, und schließt, wenn der Zeiger Link und Panel verlässt, oder mit **Escape**. |
+| Maus | Zeiger kurz (ca. 0,3 s) über einen Link halten. Das Panel erscheint am Link, ohne den Fokus zu nehmen, und schließt, wenn der Zeiger Link und Panel verlässt, oder mit **Escape**; der Cursor bleibt dabei, wo gerade geschrieben wird. |
 | Tastatur | Cursor in einen Link setzen: Der Hinweis „Link-Eigenschaften (Strg+K)“ erscheint und wird von Bildschirmlesern angesagt. **Strg+K** (macOS **⌘+K**) öffnet das Panel mit dem Fokus im Feld „Adresse (URL)“. Mit markiertem Text legt Strg+K einen neuen Link an; ohne Link und ohne Markierung bleibt die Taste beim Browser. **Tab** bleibt im Panel, **Enter** in einem Textfeld übernimmt, **Escape** schließt und setzt den Cursor zurück an den Link. Escape blendet auch den Hinweis aus. |
-| Touch | Auf einen Link tippen: Der Knopf „Link-Eigenschaften“ (mindestens 44 × 44 px) erscheint, Tippen darauf öffnet das Panel. Auf schmalen Bildschirmen liegt das Panel am unteren Rand. |
+| Touch | Auf einen Link tippen: Der Knopf „Link-Eigenschaften“ (mindestens 44 × 44 px) erscheint, Tippen darauf öffnet das Panel. Das Tippen auf den Link selbst öffnet kein Panel, auch nicht verzögert. Auf schmalen Bildschirmen liegt das Panel am unteren Rand. |
 | Auswahl-Leiste | Text markieren und in der Formatierungsleiste „Link“ wählen. In Bereichen mit Editor.js-Inline-Leiste (z. B. Wissensdatenbank) heißt der Knopf ebenfalls „Link“. |
 
 Felder und Schaltflächen:
 
 - **Adresse (URL):** `https://…`, relative Pfade (`/kontakt`), Sprungmarken (`#abschnitt`), `mailto:` und `tel:`. Eine Eingabe wie `example.org/angebot` wird zu `https://example.org/angebot`. `javascript:`, `data:` und andere Schemata werden abgelehnt; „Übernehmen“ bleibt dann gesperrt. Neben dem Titel zeigt das Panel „Interner Link“, „Externer Link“, „E-Mail-Link“, „Telefon-Link“ oder „Sprungmarke auf dieser Seite“.
-- **Titel (optional):** Tooltip des Links, höchstens 160 Zeichen.
+- **Titel (optional):** Tooltip des Links, reiner Text, höchstens 160 Zeichen (der Server kürzt längere Titel auch beim Speichern über die Schnittstelle oder beim Import).
 - **In neuem Tab öffnen:** setzt `target="_blank"` und dazu immer `noopener noreferrer`. Neue Links und externe Links ohne Angabe sind vorausgewählt; ausgeschaltet wird `target="_self"` gespeichert.
 - **Beziehung (rel):** Schnellwahl „Standard (folgen)“, „Nicht folgen“ (`nofollow`), „Bezahlt / Werbung“ (`sponsored`), „Nutzerinhalt“ (`ugc`); die Kontrollkästchen darunter erlauben Kombinationen. Unter „Erweitert“ stehen `noopener`, `noreferrer`, `external`, `author`, `bookmark`, `license`, `tag`. Andere Werte entfernt der Editor beim Speichern. An internen Links weist das Panel darauf hin, dass `nofollow` oder `sponsored` die interne Verlinkung schwächt (erlaubt bleibt es).
 - **Übernehmen**, **Link entfernen** (Text bleibt, nur der Link wird aufgehoben) und **Öffnen** (Adresse in neuem Tab, ohne Zugriff auf das Editorfenster). Jede Änderung lässt sich mit **Strg+Z** rückgängig machen.

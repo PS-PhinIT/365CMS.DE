@@ -229,7 +229,8 @@
             hintLink: null,
             openTimer: null,
             closeTimer: null,
-            pendingLink: null
+            pendingLink: null,
+            pointerType: ''
         };
         var ui = null;
         var hint = null;
@@ -969,10 +970,21 @@
             positionHint(link);
         }
 
+        // Letzte Zeigerart merken: Mobile Browser lösen beim Tippen nachgebildete Mausereignisse aus und behalten
+        // :hover am angetippten Element. Ein Tippen setzt nur den Cursor und zeigt den Knopf (L-04), öffnet aber kein
+        // Panel über den Hover-Weg.
+        function handlePointerType(event) {
+            state.pointerType = String(event.pointerType || '');
+            if (state.pointerType === 'touch') {
+                clearTimer('openTimer');
+                state.pendingLink = null;
+            }
+        }
+
         function handleMouseover(event) {
             var link = findLink(event.target, holder);
 
-            if (!link) {
+            if (!link || state.pointerType === 'touch') {
                 return;
             }
             if (state.open && state.link === link) {
@@ -987,7 +999,7 @@
             state.pendingLink = link;
             state.openTimer = window.setTimeout(function () {
                 state.openTimer = null;
-                if (state.pendingLink === link && link.isConnected && link.matches(':hover')) {
+                if (state.pendingLink === link && state.pointerType !== 'touch' && link.isConnected && link.matches(':hover')) {
                     openPanel(link, 'hover', null);
                 }
             }, HOVER_OPEN_DELAY);
@@ -1044,7 +1056,9 @@
         }
 
         // Escape schließt das Panel überall (auch ein per Hover geöffnetes ohne Fokus, WCAG 1.4.13); im Panel selbst
-        // übernimmt handlePanelKeydown. Fokus und Cursor kehren nur zurück, wenn die Taste im Editor gedrückt wurde.
+        // übernimmt handlePanelKeydown. Fokus und Cursor kehren nur zurück, wenn die Taste im Editor gedrückt wurde und
+        // das Panel per Tastatur oder Knopf geöffnet war: Ein Hover-Panel hat den Cursor nie übernommen, er bleibt,
+        // wo geschrieben wird.
         function handleDocumentKeydown(event) {
             var target = event.target;
 
@@ -1059,7 +1073,7 @@
             event.preventDefault();
             if (target && target.nodeType === 1 && holder.contains(target)) {
                 event.stopPropagation();
-                closePanel(true);
+                closePanel(state.mode === 'focus');
                 return;
             }
             closePanel(false);
@@ -1077,6 +1091,8 @@
             closePanel(false);
         }
 
+        holder.addEventListener('pointerover', handlePointerType, true);
+        holder.addEventListener('pointerdown', handlePointerType, true);
         holder.addEventListener('mouseover', handleMouseover);
         holder.addEventListener('mouseout', handleMouseout);
         // Capture vor den Tastenkürzeln von Editor.js am Redactor (das Core-Tool „link“ belegt ebenfalls Cmd+K).
@@ -1120,6 +1136,8 @@
                 hideHint();
                 clearTimer('openTimer');
                 clearTimer('closeTimer');
+                holder.removeEventListener('pointerover', handlePointerType, true);
+                holder.removeEventListener('pointerdown', handlePointerType, true);
                 holder.removeEventListener('mouseover', handleMouseover);
                 holder.removeEventListener('mouseout', handleMouseout);
                 holder.removeEventListener('keydown', handleKeydown, true);

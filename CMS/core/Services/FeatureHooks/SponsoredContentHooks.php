@@ -18,7 +18,8 @@
  *
  * Nachweis (S-03, D436-13): Jede Änderung (an, aus, Kennzeichnung, Sponsor, Hinweistext) schreibt nach erfolgreichem
  * Speichern (`cms_after_post_save`) einen Audit-Eintrag `post.sponsored_changed` (Kategorie `content`) mit altem und
- * neuem Zustand. Revisionen enthalten die Kennzeichnung nicht (`post_revisions` hat kein `post_meta_json`).
+ * neuem Zustand. Der Inhaltsaustausch schreibt denselben Eintrag über `recordChange()` mit `source = import`.
+ * Revisionen enthalten die Kennzeichnung nicht (`post_revisions` hat kein `post_meta_json`).
  *
  * @package CMSv2\Core\Services\FeatureHooks
  */
@@ -163,8 +164,22 @@ final class SponsoredContentHooks
         }
         self::$pendingAudit = null;
 
-        $old = $pending['old'];
-        $new = $pending['new'];
+        self::recordChange($postId, $pending['old'], $pending['new'], $pending['user_id']);
+    }
+
+    /**
+     * Audit-Eintrag `post.sponsored_changed` für eine gespeicherte Änderung schreiben (Speichern im Editor über
+     * `auditAfterSave()`, Inhaltsaustausch direkt). Ohne sichtbare Änderung (`sameDisclosure`) entsteht kein Eintrag.
+     * `$source` (z. B. `import`) landet in den Metadaten, wenn gesetzt.
+     *
+     * @param array<string,mixed>|null $old
+     * @param array<string,mixed>|null $new
+     */
+    public static function recordChange(int $postId, ?array $old, ?array $new, int $userId, string $source = ''): void
+    {
+        if ($postId <= 0 || SponsoredContentService::getInstance()->sameDisclosure($old, $new)) {
+            return;
+        }
         $change = $old === null ? 'enabled' : ($new === null ? 'removed' : 'changed');
         $description = match ($change) {
             'enabled' => sprintf('Beitrag #%d als Anzeige gekennzeichnet', $postId),
@@ -183,8 +198,8 @@ final class SponsoredContentHooks
                     'change' => $change,
                     'old' => self::auditState($old),
                     'new' => self::auditState($new),
-                    'user_id' => $pending['user_id'],
-                ],
+                    'user_id' => max(0, $userId),
+                ] + ($source !== '' ? ['source' => $source] : []),
                 $change === 'removed' ? 'warning' : 'info'
             );
         } catch (\Throwable $e) {

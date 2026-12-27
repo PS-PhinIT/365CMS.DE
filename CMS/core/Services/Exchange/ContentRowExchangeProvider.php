@@ -11,7 +11,9 @@
  * (Suchindex, Verwendungen, Übersetzungsstatus).
  *
  * 4.3.5: Das öffentliche Aktualisierungsdatum (`content_updated_at`, Update-Badge) und die Kennzeichnung „Anzeige“
- * (`post_meta_json` → `_cms.sponsored`, geprüft) überstehen Export und Import.
+ * (`post_meta_json` → `_cms.sponsored`, geprüft) überstehen Export und Import. Ein Import entfernt eine gespeicherte
+ * Kennzeichnung nie (S-04, D436-14): Fehlt sie im Datensatz (z. B. älterer Export), bleibt die des vorhandenen Beitrags.
+ * Jede übernommene Änderung schreibt `post.sponsored_changed` mit `source = import` (S-03).
  *
  * @package CMSv2\Core\Services
  */
@@ -29,6 +31,7 @@ use CMS\Services\ContentTypes\ExportBatch;
 use CMS\Services\ContentTypes\ImportContext;
 use CMS\Services\ContentTypes\ImportPreview;
 use CMS\Services\ContentTypes\ImportResult;
+use CMS\Services\FeatureHooks\SponsoredContentHooks;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -159,6 +162,7 @@ final class ContentRowExchangeProvider implements ExchangeProvider
         if (!empty($values['slug_en']) && $this->slugEnTaken((string) $values['slug_en'], $targetId)) {
             $values['slug_en'] = null;
         }
+        $sponsorship = $this->reconcileSponsorship($values, $targetId);
 
         try {
             if ($targetId > 0) {
@@ -182,6 +186,13 @@ final class ContentRowExchangeProvider implements ExchangeProvider
         }
 
         $context->map($this->type, $oldId, $newId);
+        if ($sponsorship !== null) {
+            try {
+                SponsoredContentService::getInstance()->forgetCache('post', $newId);
+                SponsoredContentHooks::recordChange($newId, $sponsorship['old'], $sponsorship['new'], max(0, $context->userId), 'import');
+            } catch (\Throwable) {
+            }
+        }
         try {
             Hooks::doAction($this->type === 'page' ? 'cms_after_page_save' : 'cms_after_post_save', $newId, $values, []);
         } catch (\Throwable) {
@@ -304,6 +315,43 @@ final class ContentRowExchangeProvider implements ExchangeProvider
         }
 
         return $service->mergeIntoMetaJson($service->carryReservedNamespace($json, null), $sponsorship);
+    }
+
+    /**
+     * Kennzeichnung „Anzeige“ des Ziels mit dem Import abgleichen (nur Beiträge, nur wenn der Datensatz `post_meta_json`
+     * mitbringt; sonst bleibt die Spalte beim Überschreiben ohnehin unberührt). Eine gespeicherte Kennzeichnung bleibt,
+     * wenn der Import keine enthält: Ein Export kennt kein „nicht gekennzeichnet“, und Entfernen ist bei
+     * veröffentlichten Beiträgen dem Veröffentlichungsrecht im Editor vorbehalten (D436-14). Bei gleichen sichtbaren
+     * Angaben bleiben `set_by`/`set_at` des Bestands.
+     *
+     * @param array<string, mixed> $values Spaltenwerte, `post_meta_json` wird ggf. angepasst
+     * @return array{old:?array,new:?array}|null alter und neuer Zustand für den Audit-Eintrag; `null` = nichts zu prüfen
+     */
+    private function reconcileSponsorship(array &$values, int $targetId): ?array
+    {
+        if ($this->type !== 'post' || !array_key_exists('post_meta_json', $values)) {
+            return null;
+        }
+
+        $service = SponsoredContentService::getInstance();
+        $importedJson = is_string($values['post_meta_json']) ? $values['post_meta_json'] : null;
+        $old = null;
+        if ($targetId > 0) {
+            $stored = $this->db->get_var("SELECT post_meta_json FROM {$this->table()} WHERE id = ? LIMIT 1", [$targetId]);
+            $old = $service->fromMetaJson(is_string($stored) ? $stored : null);
+        }
+        $new = $service->fromMetaJson($importedJson);
+
+        if ($old !== null && $new === null) {
+            $new = $old;
+            $values['post_meta_json'] = $service->mergeIntoMetaJson($importedJson, $old);
+        } elseif ($old !== null && $new !== null && $service->sameDisclosure($old, $new)) {
+            $new['set_by'] = $old['set_by'];
+            $new['set_at'] = $old['set_at'];
+            $values['post_meta_json'] = $service->mergeIntoMetaJson($importedJson, $new);
+        }
+
+        return ['old' => $old, 'new' => $new];
     }
 
     /** @param array<string, mixed> $record */

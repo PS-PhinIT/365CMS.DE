@@ -600,6 +600,29 @@ async function openLinkEditor(browser, base, url, holder, initScript) {
         await page.keyboard.press('Escape');
         check(!(await panel.isVisible()), 'Escape schließt das Panel ohne Zeigerbewegung');
         await page.mouse.move(5, 5);
+        await page.waitForTimeout(450);
+        // Schreiben in einem anderen Block, Zeiger ruht auf einem Link: Escape schließt das Hover-Panel, der Cursor bleibt.
+        const writing = page.locator('#editorjs .ce-block').last().locator('[contenteditable="true"]');
+        await writing.evaluate((node) => {
+            const range = document.createRange();
+            node.focus();
+            range.setStart(node.firstChild, 3);
+            range.collapse(true);
+            window.getSelection().removeAllRanges();
+            window.getSelection().addRange(range);
+        });
+        await partner.hover();
+        await page.waitForTimeout(450);
+        check(await panel.isVisible() && await page.evaluate(() => document.activeElement.isContentEditable), 'Hover-Panel offen, Fokus bleibt im schreibenden Block');
+        await page.keyboard.press('Escape');
+        const caret = await writing.evaluate((node) => {
+            const selection = window.getSelection();
+            return { inBlock: node.contains(selection.anchorNode), offset: selection.anchorOffset, focused: document.activeElement === node, collapsed: selection.isCollapsed };
+        });
+        check(!(await panel.isVisible()) && caret.inBlock && caret.offset === 3 && caret.collapsed && caret.focused, 'Escape schließt das Hover-Panel, der Cursor bleibt im schreibenden Block (springt nicht an den Link)');
+        await writing.evaluate((node) => { node.blur(); window.getSelection().removeAllRanges(); });
+        await page.mouse.move(5, 5);
+        await page.waitForTimeout(450);
         await partner.hover();
         await page.waitForTimeout(450);
         await panel.locator('[data-preset="sponsored"]').click();
@@ -767,6 +790,32 @@ async function openLinkEditor(browser, base, url, holder, initScript) {
         const hintBox = await page.locator('.cms-link-props-hint__button').boundingBox();
         check(!!hintBox && hintBox.width >= 44 && hintBox.height >= 44, 'Tippen auf einen Link zeigt den Knopf „Link-Eigenschaften“ (≥ 44 × 44 px)');
         check(!(await page.locator('.cms-link-props').isVisible()), 'Tippen allein öffnet das Panel nicht (Linktext bleibt bearbeitbar)');
+        await page.waitForTimeout(600);
+        check(!(await page.locator('.cms-link-props').isVisible()) && await page.locator('.cms-link-props-hint__button').isVisible(), 'auch nach der Hover-Verzögerung öffnet ein Tippen kein Panel (nur der Knopf ist sichtbar)');
+        await page.locator('#editorjs a', { hasText: /^intern$/ }).tap();
+        await page.waitForTimeout(600);
+        check(!(await page.locator('.cms-link-props').isVisible()), 'Tippen auf einen zweiten Link öffnet ebenfalls kein Panel');
+        // Mobile Browser: Touch-Zeigerereignisse, danach nachgebildetes mouseover, :hover bleibt am Link (hier über den
+        // ruhenden Mauszeiger nachgestellt). Der Hover-Weg darf dabei kein Panel öffnen.
+        const tapped = page.locator('#editorjs a', { hasText: 'Partnerlink' });
+        await tapped.hover();
+        await tapped.evaluate((node) => {
+            const init = { bubbles: true, cancelable: true, composed: true, pointerType: 'touch', isPrimary: true, pointerId: 7 };
+            node.dispatchEvent(new PointerEvent('pointerover', init));
+            node.dispatchEvent(new PointerEvent('pointerdown', init));
+            node.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, cancelable: true, composed: true }));
+        });
+        await page.waitForTimeout(600);
+        check(!(await page.locator('.cms-link-props').isVisible()), 'nachgebildetes mouseover nach Touch-Eingabe (:hover bleibt) öffnet kein Hover-Panel');
+        await page.mouse.move(2, 2);
+        await tapped.hover();
+        await page.waitForTimeout(600);
+        check(await page.locator('.cms-link-props').isVisible(), 'eine echte Mausbewegung danach öffnet das Hover-Panel wieder (Geräte mit Touch und Maus)');
+        await page.keyboard.press('Escape');
+        await page.mouse.move(2, 2);
+        await page.waitForTimeout(450);
+        await page.locator('#editorjs a', { hasText: 'Partnerlink' }).tap();
+        await page.waitForTimeout(250);
         await page.locator('.cms-link-props-hint__button').tap();
         check(await page.locator('.cms-link-props').isVisible() && await page.evaluate(() => document.activeElement.classList.contains('cms-link-props__url')), 'Tippen auf den Knopf öffnet das Panel, Fokus im URL-Feld');
         check(page.errors.length === 0, 'keine JavaScript-Fehler (Touch)');

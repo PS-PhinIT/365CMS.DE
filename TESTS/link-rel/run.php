@@ -148,6 +148,24 @@ T::run('L-01: sanitizeInline (Speichern und Rendern) – sponsored/ugc bleiben, 
     }
 });
 
+T::run('Q-01: Link-title ist auch serverseitig reiner Text mit höchstens 160 Zeichen', static function (): void {
+    $long = str_repeat('ä', 100) . str_repeat('b', 100000);
+    $out = EditorJsHtmlSanitizer::sanitizeInline('<a href="https://ext.example/x" title="' . $long . '">x</a>');
+    T::check(preg_match('/title="([^"]*)"/u', $out, $m) === 1, 'title bleibt erhalten', $out);
+    T::same(160, mb_strlen(html_entity_decode($m[1] ?? '', ENT_QUOTES | ENT_HTML5, 'UTF-8')), 'title auf 160 Zeichen gekürzt (Multibyte-sicher)');
+    T::same(str_repeat('ä', 100) . str_repeat('b', 60), html_entity_decode($m[1] ?? '', ENT_QUOTES | ENT_HTML5, 'UTF-8'), 'Kürzung schneidet keine Zeichen an');
+    T::same($out, EditorJsHtmlSanitizer::sanitizeInline($out), 'idempotent nach Kürzung');
+
+    $html = EditorJsHtmlSanitizer::sanitizeInline('<a href="https://ext.example/x" title="&lt;b&gt;Fett&lt;/b&gt; Hinweis">x</a>');
+    T::check(str_contains($html, 'title="Fett Hinweis"'), 'HTML im title wird zu reinem Text', $html);
+
+    $short = '<a href="https://ext.example/x" title="Genau so" target="_blank" rel="noopener noreferrer">x</a>';
+    T::same($short, EditorJsHtmlSanitizer::sanitizeInline($short), 'kurzer title bleibt byte-gleich');
+
+    $blank = EditorJsHtmlSanitizer::sanitizeInline('<a href="https://ext.example/x" title="' . str_repeat(' ', 200) . '">x</a>');
+    T::check(!str_contains($blank, 'title='), 'leerer title entfällt', $blank);
+});
+
 T::run('L-01: Speichern (EditorJsSanitizer), Rendern (EditorJsRenderer) und WXR-Normalisierung behalten sponsored', static function (): void {
     $json = (string) json_encode(['blocks' => [
         ['type' => 'paragraph', 'data' => ['text' => 'A <a href="https://ext.example/x" rel="sponsored">x</a> und <a href="https://ext.example/y" rel="ugc nofollow">y</a>']],

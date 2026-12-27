@@ -103,6 +103,9 @@ final class EditorJsHtmlSanitizer
 
     private const ROOT_ID = 'cms-editorjs-sanitize-root';
 
+    /** Link-`title` ist reiner Text mit höchstens 160 Zeichen (Sicherheitsvertrag, gleich wie im Editor-Panel). */
+    private const LINK_TITLE_MAX_LENGTH = 160;
+
     public static function sanitizeInline(string $html): string
     {
         return self::sanitizeFragment($html, self::INLINE_TAGS, false);
@@ -245,7 +248,7 @@ final class EditorJsHtmlSanitizer
             }
 
             $element->setAttribute('href', $href);
-            $title = self::plainText((string) ($originalAttributes['title'] ?? ''));
+            $title = trim(mb_substr(self::plainText((string) ($originalAttributes['title'] ?? '')), 0, self::LINK_TITLE_MAX_LENGTH));
             if ($title !== '') {
                 $element->setAttribute('title', $title);
             }
