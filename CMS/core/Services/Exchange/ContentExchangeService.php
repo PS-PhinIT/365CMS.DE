@@ -600,6 +600,7 @@ final class ContentExchangeService
         }
         $total = 0;
         $entries = [];
+        $seen = [];
         for ($i = 0; $i < $zip->numFiles; $i++) {
             $stat = $zip->statIndex($i);
             if (!is_array($stat)) {
@@ -613,6 +614,11 @@ final class ContentExchangeService
             if ($clean === '' || $clean !== $name || !($clean === 'manifest.json' || str_starts_with($clean, 'data/') || str_starts_with($clean, 'files/'))) {
                 return sprintf((string) __('exchange.error.entry_name'), mb_substr($name, 0, 120));
             }
+            // Audit 4.2 (06.5): Doppelte Namen ablehnen; welcher Eintrag gelesen würde, hinge sonst von der ZIP-Bibliothek ab.
+            if (isset($seen[$clean])) {
+                return sprintf((string) __('exchange.error.entry_name'), mb_substr($name, 0, 120));
+            }
+            $seen[$clean] = true;
             $total += (int) $stat['size'];
             if ($total > self::MAX_EXTRACT_BYTES) {
                 return (string) __('exchange.error.too_large_extracted');
@@ -628,14 +634,21 @@ final class ContentExchangeService
         foreach ($entries as $index => ['path' => $relative, 'size' => $declared]) {
             $target = $root . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relative);
             $parent = dirname($target);
-            if (!is_dir($parent) && !mkdir($parent, 0700, true) && !is_dir($parent)) {
+            if (!is_dir($parent) && !@mkdir($parent, 0700, true) && !is_dir($parent)) {
+                // Eine Datei belegt den Ordnernamen (z. B. „data/a“ und „data/a/b“): Archivfehler, kein fehlendes Staging.
+                for ($ancestor = $parent; strlen($ancestor) > strlen($root); $ancestor = dirname($ancestor)) {
+                    if (file_exists($ancestor) && !is_dir($ancestor)) {
+                        return sprintf((string) __('exchange.error.entry_name'), mb_substr($relative, 0, 120));
+                    }
+                }
+
                 return (string) __('exchange.error.staging_missing');
             }
             $realParent = realpath($parent);
             if ($realParent === false || !str_starts_with($realParent . DIRECTORY_SEPARATOR, $root . DIRECTORY_SEPARATOR)) {
                 return sprintf((string) __('exchange.error.entry_name'), $relative);
             }
-            $in = $zip->getStream($zip->getNameIndex($index));
+            $in = $zip->getStreamIndex($index);
             $out = fopen($target, 'wb');
             if ($in === false || $out === false) {
                 return (string) __('exchange.error.not_zip');

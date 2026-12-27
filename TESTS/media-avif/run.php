@@ -230,6 +230,28 @@ T::run('<picture>-Markup mit und ohne AVIF', static function () use ($make, $put
     T::check(str_contains($html, 'srcset="/uploads/2026/a%20b.avif"'), 'URL-kodierte Namen bleiben kodiert');
 });
 
+T::run('TMP-AP06-4: leere WebP-Fassung ist weder Quelle noch Vergleichsgröße', static function () use ($make, $put, $uploads, $root): void {
+    // Ältere Versionen hinterließen für Bilder über 16383 px eine WebP-Datei mit 0 Byte.
+    $put($uploads . '2026/leer.png', 1000, time() - 60);
+    $put($uploads . '2026/leer.webp', 0);
+    $service = $make();
+    T::same([], $service->pictureSources('https://cms.example.test/uploads/2026/leer.png'), 'pictureSources: keine Quelle für eine leere WebP-Datei');
+    $img = '<img src="https://cms.example.test/uploads/2026/leer.png" alt="">';
+    T::same($img, $service->pictureHtml('https://cms.example.test/uploads/2026/leer.png', $img), 'pictureHtml: <img> bleibt ohne <picture>');
+    $put($uploads . '2026/leer.webp', 400);
+    T::same([['type' => 'image/webp', 'srcset' => 'https://cms.example.test/uploads/2026/leer.webp']], $service->pictureSources('https://cms.example.test/uploads/2026/leer.png'), 'Gegenprobe: nicht leere WebP-Datei wird Quelle');
+
+    // AVIF-Vergleich: leere WebP-Datei zählt nicht, Vergleich mit dem Original.
+    $src = $uploads . '2026/vergleich.png';
+    $put($src, 5000, time() - 100);
+    $put($uploads . '2026/vergleich.webp', 0, time() - 50);
+    $state = new ArrayObject(['option' => '{"avif":true}', 'calls' => 0, 'bytes' => 2000]);
+    T::same(Avif::STATUS_CREATED, $make(['state' => $state])->generateOne($src, 50, 6), 'AVIF kleiner als das Original → erzeugt (bisher verworfen: Vergleich mit 0 Byte)');
+
+    $theme = (string) file_get_contents($root . 'themes/cms-default/functions.php');
+    T::check(str_contains($theme, 'if ($webpSize <= 0 || ($sourceSize > 0 && $webpSize >= $sourceSize)) {'), 'Theme: leere WebP-Datei wird nicht ausgeliefert');
+});
+
 T::run('Löschen entfernt Derivate', static function () use ($make, $put, $uploads): void {
     $base = $uploads . '2026/del';
     $now = time();

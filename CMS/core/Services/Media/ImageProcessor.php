@@ -17,6 +17,14 @@ if (!defined('ABSPATH')) {
  */
 final class ImageProcessor
 {
+    /** libwebp schreibt höchstens 16383 px je Kante; `imagewebp()` meldet darüber trotzdem Erfolg und hinterlässt 0 Byte (TMP-AP06-4). */
+    public const WEBP_MAX_DIMENSION = 16383;
+
+    public static function fitsWebp(int $width, int $height): bool
+    {
+        return $width > 0 && $height > 0 && $width <= self::WEBP_MAX_DIMENSION && $height <= self::WEBP_MAX_DIMENSION;
+    }
+
     public function convertToWebP(string $filePath, int $quality = 85): bool|WP_Error
     {
         if (!file_exists($filePath)) {
@@ -30,6 +38,18 @@ final class ImageProcessor
         $imageInfo = $this->getImageSize($filePath);
         if ($imageInfo === false) {
             return new WP_Error('invalid_image', 'Ungültige Bilddatei');
+        }
+
+        // NEW-AP06-PIXEL-WEBP: Pixelgrenze auch für vorhandene Dateien vor dem Dekodieren prüfen (Derivat-Job, Cron).
+        $width = (int) ($imageInfo[0] ?? 0);
+        $height = (int) ($imageInfo[1] ?? 0);
+        if (!ImagePixelLimit::allows($width, $height)) {
+            $this->discardEmptyWebp($filePath);
+            return new WP_Error('image_too_large', 'Das Bild hat zu viele Pixel (Grenze: ' . number_format(ImagePixelLimit::maxPixels(), 0, ',', '.') . ').');
+        }
+        if (!self::fitsWebp($width, $height)) {
+            $this->discardEmptyWebp($filePath);
+            return new WP_Error('webp_dimensions_exceeded', 'WebP erlaubt höchstens ' . number_format(self::WEBP_MAX_DIMENSION, 0, ',', '.') . ' Pixel Kantenlänge.');
         }
 
         $mimeType = $imageInfo['mime'] ?? '';
@@ -62,10 +82,29 @@ final class ImageProcessor
         unset($source);
 
         if (!$success) {
+            if (is_file($targetPath) && (int) filesize($targetPath) === 0) {
+                @unlink($targetPath);
+            }
+
             return new WP_Error('webp_conversion_failed', 'WebP-Konvertierung fehlgeschlagen');
         }
 
         return true;
+    }
+
+    /**
+     * Entfernt eine leere WebP-Begleitdatei älterer Versionen (TMP-AP06-4), wenn keine neue erzeugt werden kann.
+     */
+    private function discardEmptyWebp(string $filePath): void
+    {
+        $targetPath = preg_replace('/\.[^.]+$/', '.webp', $filePath);
+        if (!is_string($targetPath) || $targetPath === '' || $targetPath === $filePath) {
+            return;
+        }
+        clearstatcache(true, $targetPath);
+        if (is_file($targetPath) && (int) filesize($targetPath) === 0) {
+            @unlink($targetPath);
+        }
     }
 
     /**
@@ -248,7 +287,10 @@ final class ImageProcessor
 
     private function writeWebp(mixed $source, string $targetPath, int $quality): bool
     {
-        return $this->runGdOperation(static fn() => imagewebp($source, $targetPath, $quality)) === true;
+        $written = $this->runGdOperation(static fn() => imagewebp($source, $targetPath, $quality)) === true;
+        clearstatcache(true, $targetPath);
+
+        return $written && is_file($targetPath) && (int) filesize($targetPath) > 0;
     }
 
     private function writeImageResource(mixed $image, string $targetPath, string $mimeType, int $quality): bool
@@ -257,7 +299,7 @@ final class ImageProcessor
             'image/jpeg' => $this->runGdOperation(static fn() => imagejpeg($image, $targetPath, max(60, min($quality, 100)))) === true,
             'image/png' => $this->runGdOperation(static fn() => imagepng($image, $targetPath, max(0, min(9, (int) round((100 - max(1, min($quality, 100))) / 10))))) === true,
             'image/gif' => $this->runGdOperation(static fn() => imagegif($image, $targetPath)) === true,
-            'image/webp' => $this->runGdOperation(static fn() => imagewebp($image, $targetPath, max(1, min($quality, 100)))) === true,
+            'image/webp' => self::fitsWebp(imagesx($image), imagesy($image)) && $this->writeWebp($image, $targetPath, max(1, min($quality, 100))),
             'image/bmp', 'image/x-bmp' => function_exists('imagebmp')
                 ? $this->runGdOperation(static fn() => imagebmp($image, $targetPath)) === true
                 : false,

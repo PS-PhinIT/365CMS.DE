@@ -634,6 +634,85 @@ T::run('ImageService: autoOrient() für alle Werte, Transparenz beim Speichern',
     T::same(127, $alpha($loadPng($png), 5, 5), 'rotate(): Transparenz bleibt (saveImage mit imagesavealpha)');
 });
 
+T::run('TMP-AP06-4: keine leere WebP-Fassung ab 16384 px Kantenlänge', static function () use ($instance, $media, $call, $settings, $file, $encode, $uploads, $logger): void {
+    // GD/libwebp schreibt WebP nur bis 16383 px je Kante; darüber meldet imagewebp() Erfolg und hinterlässt 0 Byte.
+    $png = static fn (int $width, int $height): string => $encode(static function () use ($width, $height): void {
+        $image = imagecreatetruecolor($width, $height);
+        imagefill($image, 0, 0, imagecolorallocate($image, 200, 30, 30));
+        imagepng($image);
+    });
+    $logger->warnings = [];
+
+    $wide = $file('2026/12/breit.png', $png(20000, 2));
+    $wideBytes = sha1((string) file_get_contents($wide));
+    $call($media, 'processManagedImageUpload', [$wide, 'breit.png', $settings(['auto_webp' => true]), true]);
+    clearstatcache();
+    T::check(!is_file($uploads . '2026/12/breit.webp'), 'Upload 20000×2: keine WebP-Begleitdatei (bisher 0 Byte)');
+    T::same($wideBytes, sha1((string) file_get_contents($wide)), 'Upload 20000×2: Original unverändert');
+    T::check(count($logger->warnings) === 1 && str_contains($logger->warnings[0], 'webp_dimensions_exceeded'), 'Upload 20000×2: eine Warnung mit webp_dimensions_exceeded');
+    $logger->warnings = [];
+
+    $processor = new ImageProcessor();
+    $edge = $file('2026/12/grenze.png', $png(16383, 2));
+    T::same(true, $processor->convertToWebP($edge), 'convertToWebP 16383×2: erzeugt');
+    clearstatcache();
+    T::check((int) @filesize($uploads . '2026/12/grenze.webp') > 0, 'convertToWebP 16383×2: WebP nicht leer');
+    $tall = $file('2026/12/hoch.png', $png(2, 16384));
+    $result = $processor->convertToWebP($tall);
+    T::check($result instanceof \CMS\WP_Error && $result->get_error_code() === 'webp_dimensions_exceeded', 'convertToWebP 2×16384: Fehler webp_dimensions_exceeded');
+    T::check(!is_file($uploads . '2026/12/hoch.webp'), 'convertToWebP 2×16384: keine Datei');
+    T::check(method_exists(ImageProcessor::class, 'fitsWebp') && ImageProcessor::fitsWebp(16383, 16383) && !ImageProcessor::fitsWebp(16384, 1) && !ImageProcessor::fitsWebp(0, 10), 'fitsWebp(): Grenze 16383 px je Kante');
+
+    // Leere Begleitdatei aus älteren Versionen (neuer als das Original): Upload-Weg ersetzt sie, Derivat-Job entfernt sie.
+    $old = $file('2026/12/alt.png', $png(20, 20));
+    touch($old, time() - 60);
+    $oldWebp = $file('2026/12/alt.webp', '');
+    $call($media, 'processManagedImageUpload', [$old, 'alt.png', $settings(['auto_webp' => true]), true]);
+    clearstatcache();
+    T::check(is_file($oldWebp) && filesize($oldWebp) > 0, 'leere Alt-Begleitdatei wird beim nächsten Lauf ersetzt');
+    $file('2026/12/hoch.webp', '');
+    T::check($processor->convertToWebP($tall) instanceof \CMS\WP_Error, 'Derivat-Job 2×16384: Fehler');
+    clearstatcache();
+    T::check(!is_file($uploads . '2026/12/hoch.webp'), 'Derivat-Job 2×16384: leere Alt-Begleitdatei entfernt');
+
+    // ImageService::convertToWebP() (Performance-Massenkonvertierung).
+    $service = $instance(ImageService::class, ['gdAvailable' => true, 'webpSupport' => function_exists('imagewebp'), 'avifSupport' => false, 'defaultQuality' => 82]);
+    T::same(null, $service->convertToWebP($wide, 82), 'ImageService::convertToWebP 20000×2: null');
+    clearstatcache();
+    T::check(!is_file($uploads . '2026/12/breit.webp'), 'ImageService::convertToWebP 20000×2: keine Datei');
+    T::check(is_string($service->convertToWebP($edge, 82)), 'ImageService::convertToWebP 16383×2: Pfad zur WebP-Datei');
+    $saveTarget = $uploads . '2026/12/gespeichert.webp';
+    T::same(false, @$call($service, 'saveImage', [imagecreatetruecolor(20000, 2), $saveTarget, 82]), 'ImageService::saveImage 20000×2 als WebP: Fehler');
+    clearstatcache();
+    T::check(!is_file($saveTarget), 'ImageService::saveImage 20000×2: keine leere Datei');
+    T::same([], $logger->warnings, 'keine weiteren Warnungen');
+});
+
+T::run('NEW-AP06-REPLACE-WEBP: Bildersatz einer WebP-Datei mit über 16383 px bleibt ohne Datenverlust', static function () use ($media, $call, $file, $encode, $uploads): void {
+    $source = $file('ersatz/riesig-tmp', $encode(static function (): void {
+        $image = imagecreatetruecolor(20000, 2);
+        imagefill($image, 0, 0, imagecolorallocate($image, 10, 200, 10));
+        imagepng($image);
+    }));
+    $target = $file('ersatz/foto.webp', $encode(static fn () => imagewebp(imagecreatetruecolor(10, 10), null, 80)));
+    $oldBytes = (string) file_get_contents($target);
+
+    // Ablauf wie replaceManagedFile(): Sicherung, Schreiben, bei Fehler Sicherung zurück.
+    $backup = $target . '.replace.test';
+    rename($target, $backup);
+    $stored = $call($media, 'writeReplacementImage', [['tmp_name' => $source], 'png', $target, 'webp', 85]);
+    T::same(false, $stored, 'writeReplacementImage PNG 20000×2 → WebP: Fehler statt Erfolg (bisher true, 0 Byte)');
+    clearstatcache();
+    T::check(!is_file($target), 'keine leere Zieldatei zurückgelassen');
+    $call($media, 'restoreManagedReplacementBackup', [$backup, $target]);
+    T::same(sha1($oldBytes), sha1((string) @file_get_contents($target)), 'altes Bild bleibt erhalten');
+
+    $small = $file('ersatz/klein-tmp', $encode(static fn () => imagepng(imagecreatetruecolor(30, 20))));
+    T::same(true, $call($media, 'writeReplacementImage', [['tmp_name' => $small], 'png', $target, 'webp', 85]), 'normaler Bildersatz PNG → WebP gespeichert');
+    clearstatcache();
+    T::check((int) filesize($target) > 0 && imagesx(imagecreatefromwebp($target)) === 30, 'Ersatz ist ein gültiges WebP 30×20');
+});
+
 T::run('42X-11: Dateiname eines Uploads belegt nie die WebP-Begleitdatei eines anderen Originals (und umgekehrt)', static function () use ($instance, $call, $uploads): void {
     // Früher: „urlaub.jpg“ neben einem hochgeladenen Original „urlaub.webp“ erhielt seinen Namen unverändert; die
     // WebP-Begleitdatei (`urlaub.webp`) überschrieb dann das fremde Original oder löschte es (Größenvergleich).

@@ -57,7 +57,7 @@ Inventory of the classes directly under `CMS/core/` and the implemented Communit
 | `PageManager` | `core/PageManager.php` | Seiten-CRUD, Slug, Suche, Revisionen, Sprachverfügbarkeit |
 | `TableOfContents` | `core/TableOfContents.php` | Inhaltsverzeichnis aus Überschriften (Option `toc_settings`) |
 | `ThemeManager` | `core/ThemeManager.php` | aktives Theme, Template-Rendering, Header/Footer, Menüs, Theme-Wechsel/-Löschen/-Health-Check, Custom Styles, Favicon |
-| `PluginManager` | `core/PluginManager.php` | Plugins laden, aktivieren, deaktivieren, löschen, per ZIP installieren; Abhängigkeitsprüfung |
+| `PluginManager` | `core/PluginManager.php` | Plugins laden, aktivieren, deaktivieren, löschen; Abhängigkeitsprüfung. Die frühere ZIP-Installation `installPlugin(array)` lehnt seit 4.3.4 jeden Aufruf ab (Installation über den Marketplace) |
 | `SubscriptionManager` | `core/SubscriptionManager.php` | Pakete, Abos, Limits, Plugin-Freigaben, Verlängerungshinweise |
 | `Member\PluginDashboardRegistry` | `core/Member/` | Registrierung von Plugin-Widgets und -Bereichen im Mitglieder-Dashboard |
 

@@ -249,10 +249,11 @@ final class MediaDeliveryService
             $this->deny(416, $range->get_error_message());
         }
 
-        $rangeStart = $range['start'] ?? 0;
-        $rangeEnd = $range['end'] ?? max(0, $filesize - 1);
-        $contentLength = $rangeEnd >= $rangeStart ? ($rangeEnd - $rangeStart + 1) : 0;
-        $isPartial = $filesize > 0 && ($rangeStart > 0 || $rangeEnd < ($filesize - 1));
+        $window = self::responseWindow($filesize, $range);
+        $rangeStart = $window['start'];
+        $rangeEnd = $window['end'];
+        $contentLength = $window['length'];
+        $isPartial = $window['partial'];
 
         if (!headers_sent()) {
             if ($isPartial) {
@@ -296,8 +297,29 @@ final class MediaDeliveryService
             }
         }
 
-        $this->streamFile($absolutePath, $rangeStart, $rangeEnd);
+        if ($contentLength > 0) {
+            $this->streamFile($absolutePath, $rangeStart, $rangeEnd);
+        }
         exit;
+    }
+
+    /**
+     * Antwortfenster für Datei und Range: leere Dateien haben Länge 0 und nie `Content-Range` (TMP-AP06-5).
+     *
+     * @param array{start?:int,end?:int} $range
+     * @return array{start:int,end:int,length:int,partial:bool}
+     */
+    public static function responseWindow(int $filesize, array $range): array
+    {
+        if ($filesize <= 0) {
+            return ['start' => 0, 'end' => -1, 'length' => 0, 'partial' => false];
+        }
+
+        $start = max(0, (int) ($range['start'] ?? 0));
+        $end = min((int) ($range['end'] ?? ($filesize - 1)), $filesize - 1);
+        $length = $end >= $start ? $end - $start + 1 : 0;
+
+        return ['start' => $start, 'end' => $end, 'length' => $length, 'partial' => $start > 0 || $end < $filesize - 1];
     }
 
     private function buildDirectUploadUrl(string $relativePath): string
