@@ -1,4 +1,4 @@
-# 365CMS 4.3.5: Entscheidungen
+# 365CMS 4.3.6: Entscheidungen
 
 > **Stand:** 2026-12-27 | **Status:** alle Entscheidungen offen (Vorschläge)
 
@@ -8,29 +8,29 @@ in [SOURCES.md](SOURCES.md).
 
 | ID | Thema | Vorschlag (Kurzform) | Status |
 |---|---|---|---|
-| D435-01 | Speicherort des Beitragsflags | `posts.post_meta_json` → `_cms.sponsored`, keine Schemaänderung | offen |
-| D435-02 | Speicherort von `rel` pro Link | `rel`/`target` am `<a>` im Inline-HTML, kein `data-*` | offen |
-| D435-03 | Erlaubte `rel`-Werte | eine Liste `LinkRelPolicy::ALLOWED_REL` mit `sponsored` und `ugc` | offen |
-| D435-04 | „Follow“ im Panel | Zustand ohne SEO-Token, Beschriftung „Standard (folgen)“ | offen |
-| D435-05 | Vorrang Link gegen Beitrag | Beitragsflag ergänzt `sponsored` an allen externen Links; keine Ausnahmen | offen |
-| D435-06 | `sponsored` plus `nofollow` | Einstellung `seo_sponsored_add_nofollow`, Standard an | offen |
-| D435-07 | Badge-Text | Standard „Anzeige“; Auswahl „Werbung“, „Gesponsert“ je Beitrag | offen |
-| D435-08 | Badge-Position und Stil | an allen Update-Badge-Stellen plus Einzelansicht vor dem Titel; eigener deutlicher Stil | offen |
-| D435-09 | `_blank`-Zwang für eigene absolute URLs | in 4.3.5 unverändert; Panel setzt `target` ausdrücklich | offen |
-| D435-10 | Technik des Panels | eigenes Modul an `createCmsEditor`, nicht das Plugin `hyperlink` | offen |
-| D435-11 | Tastenkürzel | Strg+K / Cmd+K, nur bei Cursor im Link oder bei Auswahl | offen |
-| D435-12 | Umfang des Flags | nur Beiträge; Dienst typoffen | offen |
-| D435-13 | Revisionen | kein Snapshot; Nachweis über Audit-Log | offen |
-| D435-14 | Recht zum Entfernen | bei veröffentlichten Beiträgen nur mit Veröffentlichungsrecht | offen |
-| D435-15 | JSON-LD | `sponsor` ergänzen, Typ beibehalten | offen |
-| D435-16 | RSS | Titelpräfix mit Label und `<category>` | offen |
-| D435-17 | News-Sitemap | gesponserte Beiträge ausschließen, Einstellung, Standard an | offen |
-| D435-18 | Sichtbarer Werbehinweis am Link | Einstellung, Standard aus; nur außerhalb gekennzeichneter Beiträge | offen |
-| D435-19 | Plugin `hyperlink.umd.js` | entfernen | offen |
-| D435-20 | `rel` für Block-URLs | `button` und `linkTool` mit `data.rel` (COULD); Rest über Beitragsregel | offen |
-| D435-21 | Ort der Durchsetzung | nach `content_render` im Router, zusätzlich direkt im Feed | offen |
+| D436-01 | Speicherort des Beitragsflags | `posts.post_meta_json` → `_cms.sponsored`, keine Schemaänderung | offen |
+| D436-02 | Speicherort von `rel` pro Link | `rel`/`target` am `<a>` im Inline-HTML, kein `data-*` | offen |
+| D436-03 | Erlaubte `rel`-Werte | eine Liste `LinkRelPolicy::ALLOWED_REL` mit `sponsored` und `ugc` | offen |
+| D436-04 | „Follow“ im Panel | Zustand ohne SEO-Token, Beschriftung „Standard (folgen)“ | offen |
+| D436-05 | Vorrang Link gegen Beitrag | Beitragsflag ergänzt `sponsored` an allen externen Links; keine Ausnahmen | offen |
+| D436-06 | `sponsored` plus `nofollow` | Einstellung `seo_sponsored_add_nofollow`, Standard an | offen |
+| D436-07 | Badge-Text | Standard „Anzeige“; Auswahl „Werbung“, „Gesponsert“ je Beitrag | offen |
+| D436-08 | Badge-Position und Stil | an allen Update-Badge-Stellen plus Einzelansicht vor dem Titel; eigener deutlicher Stil | offen |
+| D436-09 | `_blank`-Zwang für eigene absolute URLs | in 4.3.6 unverändert; Panel setzt `target` ausdrücklich | offen |
+| D436-10 | Technik des Panels | eigenes Modul an `createCmsEditor`, nicht das Plugin `hyperlink` | offen |
+| D436-11 | Tastenkürzel | Strg+K / Cmd+K, nur bei Cursor im Link oder bei Auswahl | offen |
+| D436-12 | Umfang des Flags | nur Beiträge; Dienst typoffen | offen |
+| D436-13 | Revisionen | kein Snapshot; Nachweis über Audit-Log | offen |
+| D436-14 | Recht zum Entfernen | bei veröffentlichten Beiträgen nur mit Veröffentlichungsrecht | offen |
+| D436-15 | JSON-LD | `sponsor` ergänzen, Typ beibehalten | offen |
+| D436-16 | RSS | Titelpräfix mit Label und `<category>` | offen |
+| D436-17 | News-Sitemap | gesponserte Beiträge ausschließen, Einstellung, Standard an | offen |
+| D436-18 | Sichtbarer Werbehinweis am Link | Einstellung, Standard aus; nur außerhalb gekennzeichneter Beiträge | offen |
+| D436-19 | Plugin `hyperlink.umd.js` | entfernen | offen |
+| D436-20 | `rel` für Block-URLs | `button` und `linkTool` mit `data.rel` (COULD); Rest über Beitragsregel | offen |
+| D436-21 | Ort der Durchsetzung | nach `content_render` im Router, zusätzlich direkt im Feed | offen |
 
-## D435-01 · Speicherort des Beitragsflags
+## D436-01 · Speicherort des Beitragsflags
 
 - **Frage:** Wo liegt „gesponsert“ samt Label und Sponsor, ohne Schema v29?
 - **Optionen:**
@@ -46,7 +46,7 @@ in [SOURCES.md](SOURCES.md).
   keine `_`-Felder mehr deklarieren.
 - **Beschluss:** –
 
-## D435-02 · Speicherort von `rel` pro Link
+## D436-02 · Speicherort von `rel` pro Link
 
 - **Optionen:** (a) `rel` und `target` am `<a>` im Inline-HTML; (b) zusätzliche Markierung `data-cms-rel`;
   (c) eigene Linktabelle.
@@ -55,7 +55,7 @@ in [SOURCES.md](SOURCES.md).
   überlebt heute keine der drei Ketten und müsste überall freigeschaltet werden.
 - **Beschluss:** –
 
-## D435-03 · Erlaubte `rel`-Werte
+## D436-03 · Erlaubte `rel`-Werte
 
 - **Vorschlag:** `nofollow sponsored ugc noopener noreferrer external author bookmark license tag` als
   `LinkRelPolicy::ALLOWED_REL`; JS-Konstante gleichlautend; Test vergleicht beide. Der Purifier nutzt dieselbe
@@ -64,14 +64,14 @@ in [SOURCES.md](SOURCES.md).
   jede neue Oberfläche wirkungslos.
 - **Beschluss:** –
 
-## D435-04 · „Follow“ im Panel
+## D436-04 · „Follow“ im Panel
 
 - **Optionen:** (a) Wert `follow`/`dofollow` schreiben; (b) „folgen“ = kein SEO-Token.
 - **Vorschlag:** (b). `follow` ist kein gültiger Linktyp; HTMLPurifier entfernt ihn, Google kennt ihn nicht. Das Panel
   beschriftet den Zustand „Standard (folgen)“ / „Default (follow)“.
 - **Beschluss:** –
 
-## D435-05 · Vorrang Link gegen Beitrag
+## D436-05 · Vorrang Link gegen Beitrag
 
 - **Optionen:** (a) Beitragsflag gewinnt, ergänzt `sponsored` an allen externen Links; (b) pro Link „ausnehmen“
   (z. B. redaktionelle Quellen) über eine Markierung; (c) nur Links ohne eigenes `rel` ändern.
@@ -80,14 +80,14 @@ in [SOURCES.md](SOURCES.md).
   schafft eine Umgehung. Interne Links bleiben immer unverändert.
 - **Beschluss:** –
 
-## D435-06 · `sponsored` plus `nofollow`
+## D436-06 · `sponsored` plus `nofollow`
 
 - **Optionen:** (a) nur `sponsored`; (b) fest `sponsored nofollow`; (c) Einstellung.
 - **Vorschlag:** (c), Standard an. Google akzeptiert beides. Für andere Suchmaschinen ist die Auswertung von
   `sponsored` nicht belegt; `nofollow` wird überall verstanden.
 - **Beschluss:** –
 
-## D435-07 · Badge-Text
+## D436-07 · Badge-Text
 
 - **Optionen:** (a) fest „Sponsored“; (b) fest „Anzeige“; (c) Auswahl je Beitrag mit Standard „Anzeige“;
   (d) globale Einstellung.
@@ -97,7 +97,7 @@ in [SOURCES.md](SOURCES.md).
   (Advertisement, Advertising, Sponsored). Intern heißt die Funktion weiter „sponsored“.
 - **Beschluss:** –
 
-## D435-08 · Badge-Position und Stil
+## D436-08 · Badge-Position und Stil
 
 - **Vorschlag:** an allen sieben Stellen des Update-Badges, dazu in der Einzelansicht in der Eyebrow vor dem
   Titel und als Hinweiskasten am Inhaltsanfang. Eigener Stil mit Kontrast ab 4,5:1, mindestens 0,7 rem, Text. Teaser
@@ -107,15 +107,15 @@ in [SOURCES.md](SOURCES.md).
   29 U 2633/24: schon der Teaser muss als Werbung erkennbar sein.
 - **Beschluss:** –
 
-## D435-09 · `_blank`-Zwang für eigene absolute URLs
+## D436-09 · `_blank`-Zwang für eigene absolute URLs
 
 - **Optionen:** (a) unverändert; (b) `_blank` nur noch für externe Hosts.
-- **Vorschlag:** (a) in 4.3.5. (b) ändert die Ausgabe bestehender Inhalte und gehört nicht in ein Patch-Release.
+- **Vorschlag:** (a) in 4.3.6. (b) ändert die Ausgabe bestehender Inhalte und gehört nicht in ein Patch-Release.
   Weil der Zwang nur bei fehlendem `target` greift (`EditorJsHtmlSanitizer.php:254-256`), setzt das Panel `target`
   immer ausdrücklich; `_self` bleibt dann erhalten. Für 4.4 vormerken.
 - **Beschluss:** –
 
-## D435-10 · Technik des Panels
+## D436-10 · Technik des Panels
 
 - **Optionen:** (a) `hyperlink.umd.js` reparieren und die Inline-Toolbar einschalten; (b) eigenes Modul an
   `createCmsEditor`; (c) nur die Auswahl-Leiste in `admin-content-editor.js` erweitern.
@@ -124,7 +124,7 @@ in [SOURCES.md](SOURCES.md).
   und Seiten (`posts.php:500`, `pages.php:383`).
 - **Beschluss:** –
 
-## D435-11 · Tastenkürzel
+## D436-11 · Tastenkürzel
 
 - **Optionen:** (a) Alt+K; (b) Strg+K / Cmd+K; (c) CMD+L wie das alte Plugin.
 - **Vorschlag:** (b). Gängig für Links in Textprogrammen und im Editor.js-Core-Tool `link`. Alt+K erzeugt auf macOS
@@ -132,7 +132,7 @@ in [SOURCES.md](SOURCES.md).
   Ereignis unberührt (Browser-Suchleiste). In der KB im Browser prüfen, ob Core-Tool und Panel kollidieren (L-06).
 - **Beschluss:** –
 
-## D435-12 · Umfang des Flags
+## D436-12 · Umfang des Flags
 
 - **Optionen:** (a) nur Beiträge; (b) Beiträge und Seiten; (c) alle Inhaltstypen über `ContentTypeRegistry`.
 - **Vorschlag:** (a), wie angefragt. Der Dienst nimmt einen Typ entgegen, damit Seiten (`page_meta_json`) später
@@ -140,7 +140,7 @@ in [SOURCES.md](SOURCES.md).
   (`ContentTypeRegistry.php:35-39`); Plugins nutzen die Helfer freiwillig.
 - **Beschluss:** –
 
-## D435-13 · Revisionen
+## D436-13 · Revisionen
 
 - **Optionen:** (a) Spalte `post_meta_json` in `post_revisions` (Schemaänderung); (b) kein Snapshot, Audit-Log.
 - **Vorschlag:** (b). `post_revisions` hat die Spalte nicht (`SchemaManager.php:612-641`). Das Audit-Log
@@ -148,7 +148,7 @@ in [SOURCES.md](SOURCES.md).
   4.4 (Custom Fields).
 - **Beschluss:** –
 
-## D435-14 · Recht zum Entfernen
+## D436-14 · Recht zum Entfernen
 
 - **Vorschlag:** Setzen mit Bearbeitungsrecht. Entfernen bei veröffentlichten Beiträgen nur mit
   Veröffentlichungsrecht (`ContentWorkflow::canPublishWith`, `ContentWorkflow.php:117`), sonst bleibt der alte
@@ -156,7 +156,7 @@ in [SOURCES.md](SOURCES.md).
 - **Begründung:** Eine Kennzeichnung darf nicht still verschwinden.
 - **Beschluss:** –
 
-## D435-15 · JSON-LD
+## D436-15 · JSON-LD
 
 - **Optionen:** (a) nur `sponsor` ergänzen; (b) Typ `AdvertiserContentArticle`; (c) nichts.
 - **Vorschlag:** (a). `sponsor` ist auf `CreativeWork` definiert. Google wertet keine Sponsoring-Eigenschaft aus;
@@ -164,14 +164,14 @@ in [SOURCES.md](SOURCES.md).
   (`141`) ändern. Kein selbst erfundenes `isSponsored`.
 - **Beschluss:** –
 
-## D435-16 · RSS
+## D436-16 · RSS
 
 - **Optionen:** (a) Titelpräfix „Anzeige: “; (b) nur `<category>`; (c) beides; (d) nichts.
 - **Vorschlag:** (c). Feedreader zeigen kein Badge; der Titel ist das, was Leser sehen. `<category>` hilft beim
   Filtern.
 - **Beschluss:** –
 
-## D435-17 · News-Sitemap
+## D436-17 · News-Sitemap
 
 - **Vorschlag:** gesponserte Beiträge standardmäßig aus `news.xml` ausschließen, Einstellung
   `seo_sitemap_news_exclude_sponsored`. Die Hauptsitemap bleibt unverändert.
@@ -179,7 +179,7 @@ in [SOURCES.md](SOURCES.md).
   News-Index.
 - **Beschluss:** –
 
-## D435-18 · Sichtbarer Werbehinweis am Link
+## D436-18 · Sichtbarer Werbehinweis am Link
 
 - **Optionen:** (a) nichts; (b) Einstellung: Server hängt „(Werbung)“ hinter Links mit `sponsored`; (c) Text im JSON.
 - **Vorschlag:** (b), Standard aus, nur in nicht gekennzeichneten Beiträgen. Gerichte halten Symbole oder Sternchen
@@ -187,21 +187,21 @@ in [SOURCES.md](SOURCES.md).
   einheitlich und abschaltbar bleibt. Standard aus, weil das die Ausgabe bestehender Inhalte nicht ändert.
 - **Beschluss:** –
 
-## D435-19 · Plugin `hyperlink.umd.js`
+## D436-19 · Plugin `hyperlink.umd.js`
 
 - **Optionen:** (a) behalten; (b) entfernen.
 - **Vorschlag:** (b). Registriert, aber ohne Wirkung (`editor-init.js:5492, 5500-5509`), unter 2.31 defekt. Das Tool
   speichert nur `<a>`; vorhandene Inhalte sind nicht betroffen.
 - **Beschluss:** –
 
-## D435-20 · `rel` für Block-URLs
+## D436-20 · `rel` für Block-URLs
 
 - **Optionen:** (a) nur Beitragsregel; (b) `data.rel` für `button` und `linkTool`; (c) für alle URL-Blöcke.
 - **Vorschlag:** (b) als COULD. Button und Link-Karte sind die typischen Affiliate-Ziele. Fehlt `data.rel`, bleibt
   die Ausgabe gleich. Alle anderen Blöcke deckt die Beitragsregel ab.
 - **Beschluss:** –
 
-## D435-21 · Ort der Durchsetzung
+## D436-21 · Ort der Durchsetzung
 
 - **Optionen:** (a) Filter an `content_render` mit Priorität; (b) Aufruf im Router nach `content_render`;
   (c) im `EditorJsRenderer`.

@@ -1,6 +1,6 @@
-# 365CMS 4.3.5: Arbeitspakete
+# 365CMS 4.3.6: Arbeitspakete
 
-> **Stand:** 2026-12-27 | **Ziel:** 4.3.5 / Schema v28 | **Status:** Planung
+> **Stand:** 2026-12-27 | **Ziel:** 4.3.6 / Schema v28 | **Status:** Planung
 
 Aufwand: **S** bis 1 Tag, **M** 1 bis 3 Tage, **L** mehr als 3 Tage. Priorität: `MUST` gehört zum Release,
 `SHOULD` ist geplant, `COULD` fällt bei Zeitmangel weg. Datenformate und Vorrangregeln stehen in
@@ -119,7 +119,7 @@ Aufwand: **S** bis 1 Tag, **M** 1 bis 3 Tage, **L** mehr als 3 Tage. Priorität:
 - **Dateien:** `CMS/assets/js/editor-link-properties.js`, `CMS/assets/css/admin.css`.
 - **Oberfläche:**
   - Cursor in einem Link: Hinweis „Link-Eigenschaften (Strg+K)“ mit `aria-live="polite"`, ohne Fokuswechsel.
-  - Strg+K / Cmd+K: Panel öffnet, Fokus auf URL. Ohne Link und ohne Auswahl keine Wirkung (D435-11).
+  - Strg+K / Cmd+K: Panel öffnet, Fokus auf URL. Ohne Link und ohne Auswahl keine Wirkung (D436-11).
   - Tab-Reihenfolge innerhalb des Panels; Tab vom letzten Element zurück zum ersten.
   - Escape: schließt, stellt den gesicherten `Range` wieder her, Fokus zurück an den Link.
   - Touch: Tippen auf einen Link öffnet das Panel; Ziel ab 44 × 44 px.
@@ -163,13 +163,13 @@ Aufwand: **S** bis 1 Tag, **M** 1 bis 3 Tage, **L** mehr als 3 Tage. Priorität:
 - **Datenformat:** `data.rel`: String, nur Tokens aus `nofollow sponsored ugc`, leer erlaubt. Fehlt das Feld, gilt
   das bisherige Verhalten.
 - **Oberfläche:** Block-Einstellung (Tune) „Linkbeziehung“ mit denselben drei Kontrollkästchen.
-- **Akzeptanz:** Altes JSON ohne `rel` rendert byte-gleich wie in 4.3.4.
+- **Akzeptanz:** Altes JSON ohne `rel` rendert byte-gleich wie in 4.3.5.
 - **Tests:** `TESTS/editorjs-blocks/run.php` (neue Fälle neben `203, 351, 356`).
 - **Aufwand:** M.
 
 ## L-08 – Inline-Tool `hyperlink` entfernen
 
-- **Ziel:** Kein totes, fehlerhaftes Tool im Bundle (D435-19).
+- **Ziel:** Kein totes, fehlerhaftes Tool im Bundle (D436-19).
 - **Dateien:** `CMS/assets/js/editor-init.js:37, 107-111, 243, 5500-5509`,
   `CMS/core/Services/EditorJs/EditorJsAssetService.php:41`, `CMS/assets/editorjs/hyperlink.umd.js`,
   `DOC/assets/editorjs/README.md`, Lizenz- und Asset-Listen (`TESTS/security/licenses.php` prüfen).
@@ -313,7 +313,7 @@ Aufwand: **S** bis 1 Tag, **M** 1 bis 3 Tage, **L** mehr als 3 Tage. Priorität:
 - **Verhalten:**
   1. Checkliste: Enthält der Beitrag einen Link mit `sponsored`, aber kein Flag, erscheint der Hinweis
      „Dieser Beitrag enthält Werbelinks. Beitrag als Anzeige kennzeichnen?“ Kein Blocker.
-  2. Optional (D435-18): Einstellung `seo_sponsored_link_marker`. Ist sie an, rendert der Server hinter jedem
+  2. Optional (D436-18): Einstellung `seo_sponsored_link_marker`. Ist sie an, rendert der Server hinter jedem
      Link mit `sponsored` in einem **nicht** gekennzeichneten Beitrag `<span class="cms-ad-marker">(Werbung)</span>`.
 - **Aufwand:** M.
 
@@ -372,11 +372,11 @@ Aufwand: **S** bis 1 Tag, **M** 1 bis 3 Tage, **L** mehr als 3 Tage. Priorität:
 
 ## Q-05 – Doku, Changelog, Status
 
-- **Dateien:** `Changelog.md` (Abschnitt 4.3.5), `DOC/admin/pages-posts/POSTS.md`, `DOC/admin/seo/SEO.md`
+- **Dateien:** `Changelog.md` (Abschnitt 4.3.6), `DOC/admin/pages-posts/POSTS.md`, `DOC/admin/seo/SEO.md`
   (neue Einstellungen), `DOC/core/HOOKS-REFERENCE.md` (Filter `cms_post_sponsorship`, `cms_sponsored_badge_html`,
   `cms_link_rel_policy`), `DOC/core/SERVICES.md`, `DOC/core/SECURITY.md`, `DOC/assets/editorjs/README.md`,
   `DOC/theme/THEME-DEVELOPMENT.md`, `DOC_PLAN/STATUS.md`.
-- **Hinweis im Changelog:** `rel="sponsored"`/`ugc` werden ab 4.3.5 nicht mehr entfernt; vorher gespeicherte
+- **Hinweis im Changelog:** `rel="sponsored"`/`ugc` werden ab 4.3.6 nicht mehr entfernt; vorher gespeicherte
   Inhalte enthalten sie nicht, weil sie beim Speichern entfernt wurden.
 - **Aufwand:** S.
 

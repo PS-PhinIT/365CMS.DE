@@ -1,10 +1,10 @@
-# 365CMS 4.3.5: Link-Eigenschaften im Editor und Kennzeichnung „Anzeige“
+# 365CMS 4.3.6: Link-Eigenschaften im Editor und Kennzeichnung „Anzeige“
 
-> **Stand:** 2026-12-27 | **Ausgangsbasis:** 4.3.3 / Schema v28 (4.3.4 in Arbeit) | **Zielversion:** 4.3.5 / Schema v28 | **Status:** Planung, Entscheidungen offen
+> **Stand:** 2026-12-27 | **Ausgangsbasis:** 4.3.4 / Schema v28 (4.3.5 in Arbeit) | **Zielversion:** 4.3.6 / Schema v28 | **Status:** Planung, Entscheidungen offen
 
-Dieser Ordner plant zwei zusammenhängende Funktionen für 4.3.5. Beide hängen an derselben Stelle: den
+Dieser Ordner plant zwei zusammenhängende Funktionen für 4.3.6. Beide hängen an derselben Stelle: den
 `rel`-Werten von Links in Editor.js-Inhalten. Die Spezifikation beschreibt den Soll-Stand. Maßgeblich für das
-Verhalten bleiben Code und `DOC/`. 4.3.5 ist ein eigener PR nach 4.3.4.
+Verhalten bleiben Code und `DOC/`. 4.3.6 ist ein eigener PR nach 4.3.5.
 
 ## Ziel
 
@@ -42,7 +42,7 @@ Details mit Fundstellen stehen in [DESIGN.md](DESIGN.md).
   `textContent` und `setAttribute`. Kein `innerHTML` mit Fremdwerten, keine Inline-Styles im Markup, Position
   per CSSOM (`CMS/core/Security.php:317-325`, `CMS/assets/js/cms-csp-runtime.js:76-92`).
 - **Keine Schemaänderung.** Schema bleibt v28. Das Beitragsflag liegt in `posts.post_meta_json` unter dem
-  reservierten Schlüssel `_cms.sponsored` (D435-01). Eine Spalte wäre v29 und ist für einen 4.3.x-Patch nicht
+  reservierten Schlüssel `_cms.sponsored` (D436-01). Eine Spalte wäre v29 und ist für einen 4.3.x-Patch nicht
   vorgesehen.
 - **Gespeicherte Inhalte bleiben kompatibel.** Das Editor.js-JSON bekommt kein neues Format. `rel` und `target`
   stehen wie bisher im `<a>` des Inline-HTML. Die Beitragsregel wirkt nur beim Ausgeben und schreibt das JSON nie
@@ -63,7 +63,7 @@ Details mit Fundstellen stehen in [DESIGN.md](DESIGN.md).
 |---|---|
 | [CATALOG.md](CATALOG.md) | Arbeitspakete L-01 … L-09, S-01 … S-12, Q-01 … Q-05 mit Dateien, Akzeptanz, Tests, Aufwand |
 | [DESIGN.md](DESIGN.md) | Datenfluss Editor → JSON → Sanitizer → Renderer → Theme/Feed; Flag-Speicherung; Vorrangtabelle |
-| [DECISIONS.md](DECISIONS.md) | Entscheidungen D435-01 … D435-21 mit Optionen und Vorschlag |
+| [DECISIONS.md](DECISIONS.md) | Entscheidungen D436-01 … D436-21 mit Optionen und Vorschlag |
 | [SECURITY.md](SECURITY.md) | XSS, Attribut-Einschleusung, URL-Schemata, CSP/Trusted Types, Rechte |
 | [SOURCES.md](SOURCES.md) | Google, schema.org, Recht DE/EU, WCAG, lokale Evidenz |
 
@@ -78,22 +78,22 @@ Details mit Fundstellen stehen in [DESIGN.md](DESIGN.md).
 | W5 Optional | L-07, L-09, S-11, S-12 | Block-`rel`, SunEditor, API-Feld, Exchange-Lücke |
 | W6 Abnahme | Q-02 … Q-05 | Browserläufe, Doku, Changelog |
 
-## Abgrenzung (nicht in 4.3.5)
+## Abgrenzung (nicht in 4.3.6)
 
 - **Seiten und Plugin-Inhaltstypen.** Der Dienst für das Flag ist typoffen gebaut, die Oberfläche gibt es in
-  4.3.5 nur für Beiträge (D435-12). Seiten folgen später.
+  4.3.6 nur für Beiträge (D436-12). Seiten folgen später.
 - **Revisionen des Flags.** `post_revisions` hat keine Spalte für `post_meta_json`
-  (`CMS/core/SchemaManager.php:612-641`). Nachweis über das Audit-Log statt Revision (D435-13). Eine Revisionsspalte
+  (`CMS/core/SchemaManager.php:612-641`). Nachweis über das Audit-Log statt Revision (D436-13). Eine Revisionsspalte
   ist ein Kandidat für 4.4 (Custom Fields).
 - **Ausnahmen pro Link im gesponserten Beitrag.** Kein `data-cms-link-exempt`; das Beitragsflag gewinnt für alle
-  externen Links (D435-05).
+  externen Links (D436-05).
 - **Änderung des `_blank`-Zwangs** für absolute Links auf die eigene Domain
   (`EditorJsHtmlSanitizer.php:254-256`, `editor-init.js:582-584`). Das ändert die Ausgabe bestehender Inhalte
-  und bleibt für 4.4 vorgemerkt (D435-09). Das Panel setzt `target` immer ausdrücklich, damit `_self` erhalten
+  und bleibt für 4.4 vorgemerkt (D436-09). Das Panel setzt `target` immer ausdrücklich, damit `_self` erhalten
   bleibt.
 - **Interne Linksuche** (Beitrag auswählen statt URL tippen). Eigener Ausbau.
 - **Badge in Suchergebnissen und Hub-Sites.** `SearchDocument` trägt keine Meta-Daten
-  (`CMS/core/Services/ContentTypes/SearchDocument.php:23-31`). In 4.3.5 nur geprüft und dokumentiert; Ausbau
+  (`CMS/core/Services/ContentTypes/SearchDocument.php:23-31`). In 4.3.6 nur geprüft und dokumentiert; Ausbau
   danach (siehe DESIGN.md, Abschnitt 6).
 - **Externes Theme `cms-phinit`.** Es braucht einen eigenen Badge-Patch im Theme-Repository, wie bei 42X-01. Der
   Kern liefert dafür den Helfer `cms_post_sponsorship()` und zwei Filter.

@@ -1,4 +1,4 @@
-# 365CMS 4.3.5: Design und Datenfluss
+# 365CMS 4.3.6: Design und Datenfluss
 
 > **Stand:** 2026-12-27 | **Basis:** 4.3.3 / Schema v28 | **Gilt für:** Pakete L-xx und S-xx in [CATALOG.md](CATALOG.md)
 
@@ -71,7 +71,7 @@ Client-Sanitizer (L-01)          Server-Sanitizer beim Speichern (L-01)
 | `target` | `_blank`, `_self` | das Panel setzt es immer ausdrücklich; fehlt es, gilt der bisherige `_blank`-Zwang für http(s) |
 | `rel` | Tokens aus `ALLOWED_REL` | klein, ohne Duplikate, feste Reihenfolge (siehe unten) |
 
-`ALLOWED_REL` (eine Quelle, D435-03):
+`ALLOWED_REL` (eine Quelle, D436-03):
 
 ```text
 nofollow sponsored ugc noopener noreferrer external author bookmark license tag
@@ -113,7 +113,7 @@ der Reihenfolge der Liste. Damit ist die Ausgabe idempotent und erzeugt keine Di
 |---|---|---|
 | Maus | `mouseover` auf `a[href]` in `[contenteditable="true"]` im Holder | öffnet nach etwa 300 ms; schließt nach etwa 200 ms, wenn Zeiger weder auf Link noch auf Panel liegt |
 | Tastatur | Cursor (eingeklappt) in einem `<a>` | kleiner Hinweis „Link-Eigenschaften (Strg+K)“ mit `aria-live="polite"`, ohne Fokus zu nehmen |
-| Kürzel | Strg+K (macOS: Cmd+K) bei Cursor in einem Link oder bei markiertem Text | öffnet das Panel und fokussiert das URL-Feld; ohne Link und ohne Auswahl passiert nichts (D435-11) |
+| Kürzel | Strg+K (macOS: Cmd+K) bei Cursor in einem Link oder bei markiertem Text | öffnet das Panel und fokussiert das URL-Feld; ohne Link und ohne Auswahl passiert nichts (D436-11) |
 | Auswahl-Leiste | Knopf „Link“ in `admin-content-editor.js:2962-2965` | öffnet das Panel für die Auswahl statt `window.prompt` |
 | Touch | Tippen auf einen Link im Editor | öffnet das Panel unter dem Link |
 
@@ -133,7 +133,7 @@ der Reihenfolge der Liste. Damit ist die Ausgabe idempotent und erzeugt keine Di
 
 ## 5. Beitragsflag „Gesponsert / Anzeige“
 
-### Speicherung (D435-01)
+### Speicherung (D436-01)
 
 Reservierter Schlüssel in `posts.post_meta_json`:
 
@@ -158,7 +158,7 @@ Reservierter Schlüssel in `posts.post_meta_json`:
 |---|---|---|
 | `v` | int | `1` |
 | `enabled` | bool | |
-| `label` | string | `anzeige`, `werbung`, `gesponsert` (D435-07) |
+| `label` | string | `anzeige`, `werbung`, `gesponsert` (D436-07) |
 | `sponsor_name` | string | höchstens 150 Zeichen, reiner Text |
 | `sponsor_url` | string | nur `http`/`https`, höchstens 500 Zeichen, sonst leer |
 | `disclosure` | string | höchstens 300 Zeichen, reiner Text; leer = Standardtext |
@@ -200,7 +200,7 @@ unberührt; der Namensraum ist für künftige Kernfelder reserviert.
 - Feldnamen bewusst nicht `post_meta[...]`, damit die Vorlagenlogik sie nicht verarbeitet.
 - Beitragsliste: kleines Kennzeichen in der Titelspalte und Filter „Nur Anzeigen“.
 
-### Rechte (D435-14)
+### Rechte (D436-14)
 
 | Aktion | Recht |
 |---|---|
@@ -211,7 +211,7 @@ unberührt; der Namensraum ist für künftige Kernfelder reserviert.
 ### Nachweis
 
 - Jede Änderung (an, aus, Kennzeichnung, Sponsor) schreibt einen Eintrag über `CMS\AuditLogger::log`
-  (`CMS/core/AuditLogger.php:66`) mit Beitrags-ID, altem und neuem Zustand. Keine Revision (D435-13).
+  (`CMS/core/AuditLogger.php:66`) mit Beitrags-ID, altem und neuem Zustand. Keine Revision (D436-13).
 - Die Wiederherstellung einer Revision lässt das Flag unverändert, weil `post_revisions` kein
   `post_meta_json` hat (`CMS/core/Services/PostRevisionService.php:200, 963`). Das steht in der Admin-Doku.
 
@@ -278,10 +278,10 @@ Admin-Texte (Feldgruppe, Panel) unter `admin.posts.sponsored.*` und `admin.edito
 |---|---|---|---|
 | extern | aus | (leer) | `noopener noreferrer` bei `_blank`, sonst leer (wie heute) |
 | extern | aus | `nofollow` | `nofollow noopener noreferrer` |
-| extern | aus | `sponsored` | `sponsored noopener noreferrer` (+ optional sichtbarer Werbehinweis, S-10, D435-18) |
-| extern | an | (leer) | `nofollow sponsored noopener noreferrer` (D435-06: `nofollow` per Einstellung, Standard an) |
+| extern | aus | `sponsored` | `sponsored noopener noreferrer` (+ optional sichtbarer Werbehinweis, S-10, D436-18) |
+| extern | an | (leer) | `nofollow sponsored noopener noreferrer` (D436-06: `nofollow` per Einstellung, Standard an) |
 | extern | an | `ugc` | `nofollow sponsored ugc noopener noreferrer` |
-| extern | an | „Standard (folgen)“ | wie „leer“: Flag gewinnt, `sponsored` wird ergänzt (D435-05) |
+| extern | an | „Standard (folgen)“ | wie „leer“: Flag gewinnt, `sponsored` wird ergänzt (D436-05) |
 | intern (eigener Host, relativ, `#`) | an | (leer) | unverändert, Flag wirkt nie auf interne Links |
 | intern | beliebig | `nofollow` | bleibt; das Panel hat beim Setzen gewarnt |
 | `mailto:`, `tel:` | an | beliebig | unverändert |
@@ -293,17 +293,17 @@ dasselbe wie einmal. Das gespeicherte JSON wird nie umgeschrieben.
 
 | Bereich | Stelle | Änderung |
 |---|---|---|
-| JSON-LD | `CMS/core/Services/SEO/SeoSchemaRenderer.php:175-185` (`buildArticleThing`), Daten über `content_source` (`SeoHeadRenderer.php:231`) | bei Sponsorname `sponsor: {@type: Organization, name, url}`; Typ bleibt (D435-15) |
+| JSON-LD | `CMS/core/Services/SEO/SeoSchemaRenderer.php:175-185` (`buildArticleThing`), Daten über `content_source` (`SeoHeadRenderer.php:231`) | bei Sponsorname `sponsor: {@type: Organization, name, url}`; Typ bleibt (D436-15) |
 | Meta robots | `SeoHeadRenderer.php:217-218` | unverändert, kein automatisches `noindex` |
 | `og:title` | | unverändert |
-| RSS | `FeedService.php:262-288` | Titelpräfix „Anzeige: “ (Sprache des Feeds) und `<category>` mit dem Label (D435-16) |
-| News-Sitemap | `CMS/core/Services/SEO/SeoSitemapService.php:809-822` | gesponserte Beiträge ausschließen, Einstellung `seo_sitemap_news_exclude_sponsored` in `CMS/admin/modules/seo/SeoSuiteModule.php` (neben `seo_sitemap_news_enabled`, Zeile 95), Standard an (D435-17) |
+| RSS | `FeedService.php:262-288` | Titelpräfix „Anzeige: “ (Sprache des Feeds) und `<category>` mit dem Label (D436-16) |
+| News-Sitemap | `CMS/core/Services/SEO/SeoSitemapService.php:809-822` | gesponserte Beiträge ausschließen, Einstellung `seo_sitemap_news_exclude_sponsored` in `CMS/admin/modules/seo/SeoSuiteModule.php` (neben `seo_sitemap_news_enabled`, Zeile 95), Standard an (D436-17) |
 | Hauptsitemap | `SeoSitemapService.php:748, 776` | unverändert |
 | SEO-Analyse | `CMS/core/Services/SeoAnalysisService.php:326-345` | Hosterkennung auf `LinkRelPolicy::isExternal` umstellen (L-02) |
 
 ### Weitere Kanäle
 
-| Kanal | Stand | 4.3.5 |
+| Kanal | Stand | 4.3.6 |
 |---|---|---|
 | Newsletter | `CMS/core/Services/Newsletter/` liest keine Beiträge | keine Änderung; künftige Beitragsausgabe muss `cms_post_sponsorship()` nutzen |
 | API | `CMS/core/Routing/ApiRouter.php:351, 457` liefert weder `post_meta_json` noch gerenderten Inhalt | optional Feld `sponsored` (bool) und `sponsored_label` (S-11) |
