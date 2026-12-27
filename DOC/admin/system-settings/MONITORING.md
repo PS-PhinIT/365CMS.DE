@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Monitoring, Cron & Alarme
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.2 | **Status:** Stable
+> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Status:** Stable
 > **Routen:** `/admin/monitor-response-time`, `/admin/monitor-cron-status`, `/admin/monitor-disk-usage`, `/admin/monitor-scheduled-tasks`, `/admin/monitor-health-check`, `/admin/monitor-email-alerts`, `/admin/monitor-warnings` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_system_info`
 
 ## English (summary)
@@ -18,7 +18,7 @@ The monitoring pages are tiles in the category *Monitore*: on the **Website-Zust
 | `/admin/monitor-disk-usage` | Belegung von Uploads, Cache, Logs, Backups, Datenbank; Schwellwert `monitor_disk_threshold_percent` (85 %) | – |
 | `/admin/monitor-scheduled-tasks` | Registrierte `cms_cron_*`-Hooks und Zeitpläne | – |
 | `/admin/monitor-health-check` | Gesamtprüfung (Datenbankverbindung, Schreibrechte für `cache`, `uploads` und `logs`, Antwortzeit, Speicherbelegung), optional Abfrage eines externen Health-Endpunkts. Antwortzeit und Health-Endpunkt nutzen dieselben Cache-Werte (10 min) wie die Warnzentrale | „Jetzt prüfen“ (`?measure=now`) |
-| `/admin/monitor-email-alerts` | *Monitoring → Alarme* (bis 4.2 „E-Mail-Benachrichtigungen“): offene Alarme, Alarm-Einstellungen, Testalarm, Empfänger und Schwellen ([Seite](#seite-monitoring--alarme)) | `send_monitoring_test_email`; mit `manage_alerts` zusätzlich `save_monitoring_alerts` (seit 4.3.2), `save_alert_settings`, `acknowledge_alert`, `send_test_alert`, `save_plugin_alert_types` |
+| `/admin/monitor-email-alerts` | *Monitoring → Alarme* (bis 4.2 „E-Mail-Benachrichtigungen“): offene Alarme, Alarm-Einstellungen, Testalarm, Empfänger und Schwellen ([Seite](#seite-monitoring--alarme)) | `send_monitoring_test_email`; mit `manage_alerts` zusätzlich `save_monitoring_alerts` (seit 4.3.2), `save_alert_settings`, `acknowledge_alert`, `resolve_alert` (Entwarnen, seit 4.3.3), `send_test_alert`, `save_plugin_alert_types` |
 | `/admin/monitor-warnings` | **Warnzentrale**: gesammelte Warnungen aus allen Bereichen. Update-Warnungen lesen seit 4.1.0 nur die zwischengespeicherten Update-Prüfungen (kein Remote-Abruf), der Medien-Scan gilt 30 min | `ignore_warning_center_warning`, `snooze_warning_center_warning` (1/3/7/14/30 Tage), `restore_warning_center_warning` |
 
 ### Empfänger, Schwellen und Sicherheitsalarme
@@ -72,6 +72,7 @@ Kanäle in fester Reihenfolge; scheitert einer, laufen die anderen weiter:
 | `monitor_alert_email` | leer | Empfänger der Alarm-Mails, bis zu fünf Adressen (Komma, Semikolon oder Leerzeichen) |
 | `alerts.backup_max_age_hours` | 26 | `backup.stale`: höchstes Alter der letzten Sicherung in Stunden (1 bis 720) |
 | `alerts.mail_queue_max_age_minutes` | 30 | `mail.queue_stale`: so lange darf eine fällige Mail warten (5 bis 1 440) |
+| `alerts.lock_overdue_percent` | 200 | seit 4.3.3, `ops.lock_overdue:<name>`: Grenze in Prozent der vorgesehenen Laufzeit einer Sperre (100 bis 1 000, `0` = Prüfung aus; Feld *Sperre überfällig ab*) |
 
 #### Quellen
 
@@ -102,7 +103,8 @@ Prüfer sehen nach einem Zustand statt auf ein Ereignis zu warten (`Alerts\Sourc
 | `mail.queue_stale` | error | fällige Mails (`pending`) warten länger als `alerts.mail_queue_max_age_minutes`; Text mit Anzahl und Alter der ältesten | keine fällige Mail mehr über der Grenze |
 | `mail.queue_poisoned` | warning | Mails der letzten 7 Tage endgültig aufgegeben, weil ihr Versand den Worker mehrfach abgebrochen hat (`error_category = stale_lock`) | keine solche Mail mehr im Fenster |
 | `disk.low` | warning / critical | weniger als 2 GB bzw. 1 GB frei auf dem CMS-Volume oder dem Volume der Sicherungen (das knappere zählt; Grenzen wie die Vorprüfung des Updates) | wieder mindestens 2 GB frei |
-| `schema.pending` | warning | Datenbank-Update steht seit mehr als 1 h aus (gespeicherter Schema-Stand hinter dem Code); der Beginn steht in `alerts.schema_pending_since` | Schema aktuell oder gelungenes Datenbank-Update |
+| `schema.pending` | warning | Datenbank-Update steht seit mehr als 1 h aus; der Beginn steht in `alerts.schema_pending_since`. Seit 4.3.3 gleiche Bewertung wie `php cli.php status`, `schema:status` und die Vorprüfung: gespeicherter Schema-Stand oder Installationsversion (`installed_cms_version`) hinter dem Code oder Schema unvollständig. Damit meldet der Prüfer auch ein Core-Update ohne Schemaänderung, nach dem das Datenbank-Update unter *System → Updates* nicht ausgeführt wurde. Eine Datenbank, die neuer ist als der Core (Downgrade), meldet er nach 1 h mit dem Titel „Datenbank neuer als der Code“ | Schema und Installationsversion aktuell, also ein gelungenes Datenbank-Update (`php cli.php schema:update`, *System → Updates* oder `update.php`) |
+| `ops.lock_overdue:<name>` | warning | seit 4.3.3 (Prüfer `locks`): ein Lauf hält die Sperre `<name>` (z. B. `backup`, `schema`, `retention`) länger als `alerts.lock_overdue_percent` Prozent ihrer vorgesehenen Laufzeit (Standard das Doppelte). Titel „Sperre „<name>“ überfällig“, Text mit Quelle (z. B. `cron`, `cli`, `backup:restore`, `bootstrap:fpm-fcgi`), PID, Host und Startzeit; Hinweis auf `php CMS/cli.php check`. Gebrochen wird die Sperre nie. Sperren aus 4.2 ohne Laufzeit zählen nicht; Namen über 60 Zeichen werden im Schlüssel mit Prüfsumme gekürzt. Hängt der stündliche Cron selbst, meldet das nur ein `alerts:check` von außen (und `cron.stale`) | Sperre frei, neuer Lauf nicht überfällig oder Prüfung ausgeschaltet (`0`) |
 
 **Schonfrist nach dem Upgrade:** In den ersten 24 Stunden nach dem Datenbank-Update auf v28 (Zeitpunkt des Schritts `capabilities_v28`) gehen `cron.stale`, `backup.stale`, `mail.queue_*` und `schema.pending` nur an den Admin-Hinweis, auch Zusammenfassungen und Entwarnungen. So mailt ein frisch aktualisiertes System nicht wegen Zuständen, die schon vor dem Upgrade bestanden. `disk.low` und die Quellen mit Ereignis sind ausgenommen.
 
@@ -110,15 +112,16 @@ Prüfer sehen nach einem Zustand statt auf ein Ereignis zu warten (`Alerts\Sourc
 
 Die Seite `/admin/monitor-email-alerts` (bisher *E-Mail-Benachrichtigungen*, Route unverändert) zeigt oben die **offenen Alarme**: alle nicht entwarnten und dazu entwarnte `error`/`critical`, die noch niemand bestätigt hat (genau die, für die der Admin-Hinweis steht). Je Alarm: Schwere, Titel, Schlüssel, Quelle, Text, erste und letzte Auslösung (UTC), Anzahl und unterdrückte Wiederholungen, Entwarnung und Bestätigung. In der Schonfrist nach dem Upgrade nennt die Seite deren Ende.
 
-- **Bestätigen** (`acknowledge_alert`, POST mit CSRF-Token): beendet den Admin-Hinweis für den Alarm; Audit `alerts.acknowledged` mit dem Konto.
+- **Bestätigen** (`acknowledge_alert`, POST mit CSRF-Token): beendet den Admin-Hinweis für den Alarm; Audit `alerts.acknowledged` mit dem Konto. Die Zeile bleibt dabei offen.
+- **Entwarnen** (`resolve_alert`, seit 4.3.3, POST mit CSRF-Token und Rückfrage, nur bei offenen Alarmen): entwarnt den Alarm von Hand und bestätigt ihn zugleich (eine bestehende Bestätigung bleibt). Der Zustand wird dabei nicht geprüft: Besteht er weiter, meldet ihn die Quelle beim nächsten Lauf als neuen Alarm, ab `error` sofort mit Mail. War zu dem Alarm in dieser Phase schon eine Mail mit `error` oder `critical` zugestellt, geht wie bei der automatischen Entwarnung eine Entwarnungsmail mit dem Text „Von Hand entwarnt …“ hinaus (abschaltbar mit der Entwarnungsmail in den Alarm-Einstellungen, `alerts.send_resolved`); der Webhook meldet keine Entwarnung. Audit `alerts.resolved_manually` (`warning`) mit Schlüssel und Herkunft. Auf der Konsole: `php cli.php alerts:resolve <schlüssel>` bzw. `--source=plugin:<slug>` ([CLI.md](../../core/CLI.md)).
 - **Alarm-Einstellungen** (`save_alert_settings`): Mindestschwere für Mail und Webhook, Cooldown je Schwere, Mail-Budget, Entwarnungsmail sowie die Grenzen von `backup.stale` und `mail.queue_stale` (Tabelle oben). Werte außerhalb der Grenzen werden auf die Grenze gesetzt; Audit `alerts.settings_saved`.
 - **Testalarm** (`send_test_alert`): löst `system.test` in der gewählten Schwere aus und entwarnt ihn sofort. Er läuft über alle Kanäle wie ein echter Alarm (Mindestschwere, Mail-Budget) und beginnt immer eine neue Phase, damit ein zweiter Test nicht im Cooldown hängen bleibt. Bei `error` und `critical` folgt eine Entwarnungsmail, der Admin-Hinweis bleibt bis zur Bestätigung. Die Meldung nennt die Kanäle, über die er zugestellt wurde.
-- **Plugin-Alarmtypen** (`save_plugin_alert_types`): je aktivem Plugin, das über `cms_alert_types` Typen anmeldet, eine Tabelle mit Ein/Aus, Schwere (Standard des Plugins markiert) und den Schwellen mit ihren Grenzen. Ausgeschaltete Typen nimmt die Alarmierung nicht an; die Schwere ersetzt die des Plugins. Werte unter `alerts.plugin.<slug>.<typ>.*`; Audit `alerts.plugin_types_saved`. Ohne angemeldete Typen steht dort nur ein Hinweis. Beim Deaktivieren oder Löschen eines Plugins werden seine offenen Alarme entwarnt, seit 4.3.2 auch, wenn das CMS ein Plugin beim Laden selbst deaktiviert (Startdatei fehlt, Ladefehler). Alarme, die bis 4.3.1 bei einer solchen Deaktivierung offen blieben, beendet „Bestätigen“ bzw. `php cli.php alerts:ack <schlüssel>`; die Zeile bleibt dabei offen.
+- **Plugin-Alarmtypen** (`save_plugin_alert_types`): je aktivem Plugin, das über `cms_alert_types` Typen anmeldet, eine Tabelle mit Ein/Aus, Schwere (Standard des Plugins markiert) und den Schwellen mit ihren Grenzen. Ausgeschaltete Typen nimmt die Alarmierung nicht an; die Schwere ersetzt die des Plugins. Werte unter `alerts.plugin.<slug>.<typ>.*`; Audit `alerts.plugin_types_saved`. Ohne angemeldete Typen steht dort nur ein Hinweis. Beim Deaktivieren oder Löschen eines Plugins werden seine offenen Alarme entwarnt, seit 4.3.2 auch, wenn das CMS ein Plugin beim Laden selbst deaktiviert (Startdatei fehlt, Ladefehler). Alarme, die bis 4.3.1 bei einer solchen Deaktivierung offen blieben, schließt seit 4.3.3 „Entwarnen“ bzw. `php cli.php alerts:resolve --source=plugin:<slug>` (anzeigen mit `php cli.php alerts:list --open --source=plugin:<slug>`).
 - Darunter wie bisher Empfänger, Mail-Schalter, Monitoring-Schwellen und Security-Alarmierung (`save_monitoring_alerts`) sowie die Test-E-Mail (`send_monitoring_test_email`).
 
 Vor dem Datenbank-Update auf v28 zeigt die Seite statt der Alarme einen Hinweis.
 
-Bestätigen und Ändern (seit 4.3.2 auch Empfänger, Mail-Schalter und Schwellen) erfordern das Recht `manage_alerts`, die Test-E-Mail nicht ([RBAC.md](../users-groups/RBAC.md#alarm-recht-manage_alerts-seit-430)). Weil die Monitoring-Seiten nur der Rolle `admin` offenstehen und `admin` jedes Recht hat, sperrt das Recht derzeit kein Konto. Hooks für Plugins: `cms_alert_types`, `cms_alert_raised` und `cms_alert_resolved` ([HOOKS-REFERENCE.md](../../core/HOOKS-REFERENCE.md#alarme-seit-430)).
+Bestätigen, Entwarnen (seit 4.3.3) und Ändern (seit 4.3.2 auch Empfänger, Mail-Schalter und Schwellen) erfordern das Recht `manage_alerts`, die Test-E-Mail nicht ([RBAC.md](../users-groups/RBAC.md#alarm-recht-manage_alerts-seit-430)). Weil die Monitoring-Seiten nur der Rolle `admin` offenstehen und `admin` jedes Recht hat, sperrt das Recht derzeit kein Konto. Hooks für Plugins: `cms_alert_types`, `cms_alert_raised` und `cms_alert_resolved` ([HOOKS-REFERENCE.md](../../core/HOOKS-REFERENCE.md#alarme-seit-430)).
 
 ### Cron
 
@@ -164,6 +167,7 @@ Administratoren mit `manage_system` sehen am Avatar im Fußbereich der Seitenlei
 | `core_update` | Core-Update verfügbar | `/admin/updates` |
 | `plugin_updates` | Plugin-Updates verfügbar (Abfrage zusätzlich 1 Stunde gecacht) | `/admin/updates` |
 | `alerts` | unbestätigte Alarme (seit 4.3.0), siehe [Seite Monitoring → Alarme](#seite-monitoring--alarme) | `/admin/monitor-email-alerts` |
+| `community-recount` | seit 4.3.3, nur mit eingeschaltetem Community-Modul und `community.manage`: Beiträge aus einer Version vor 4.3.0 und noch kein vollständiger `community:recount`, Hinweis nicht ausgeblendet und `CMS_COMMUNITY_RECOUNT_HINT` nicht `false` ([../community/README.md](../community/README.md)). Der Cache gilt für alle Konten: Wer die Liste zuerst aufbaut, bestimmt sie für 5 Minuten | `/admin/community` |
 
 ### Verwandte Dokumente
 

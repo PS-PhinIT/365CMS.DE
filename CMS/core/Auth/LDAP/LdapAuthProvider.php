@@ -8,7 +8,11 @@
  * Konfiguration über Konstanten in config/app.php:
  *   LDAP_HOST, LDAP_PORT, LDAP_BASE_DN, LDAP_USERNAME, LDAP_PASSWORD,
  *   LDAP_USE_SSL (ldaps), LDAP_USE_TLS (StartTLS), LDAP_FILTER, LDAP_DEFAULT_ROLE, optional LDAP_TIMEOUT (Sekunden),
- *   optional LDAP_LOCKOUT_THRESHOLD (0 = aus, höchstens 10) und LDAP_LOCKOUT_WINDOW (60 bis 7200 Sekunden)
+ *   optional LDAP_LOCKOUT_THRESHOLD (0 = aus, höchstens 10) und LDAP_LOCKOUT_WINDOW (60 bis 7200 Sekunden),
+ *   optional LDAP_UID_ATTRIBUTE (seit 4.3.3: Attribut der stabilen Verzeichniskennung; auto = objectGUID, sonst entryUUID;
+ *   'none' = aus)
+ *
+ * Seit 4.3.3 sucht findDn() für `user:unlock --ldap` den DN eines Anmeldenamens.
  *
  * @package CMSv2\Core\Auth\LDAP
  */
@@ -52,6 +56,19 @@ final class LdapAuthProvider
     /** Audit 4.3 REST-04: RDN ohne Verzeichniseintrag für den Ausgleichs-Bind bei unbekanntem Namen (Ergebnis wird nie ausgewertet). */
     public const TIMING_DUMMY_RDN = 'cn=365cms-timing-dummy';
 
+    /**
+     * Audit 4.3 REST-03b: stabile Verzeichniskennung eines lokalen Kontos in `user_meta` (`<attribut>:<wert>`, etwa
+     * `entryuuid:…` oder `objectguid:…`). Sie bleibt bei Umbenennen und Verschieben des Eintrags gleich, ein neu angelegter
+     * Eintrag unter demselben DN erhält eine neue.
+     */
+    public const GUID_META_KEY = 'ldap_guid';
+
+    /** Audit 4.3 REST-03b: Kennungsattribute bei `LDAP_UID_ATTRIBUTE` auto (Active Directory, sonst OpenLDAP und andere). */
+    public const UID_ATTRIBUTE_AUTO = ['objectguid', 'entryuuid'];
+
+    /** @var list<string>|null Audit 4.3 REST-03b: ausgewertetes `LDAP_UID_ATTRIBUTE` (je Anfrage einmal, Warnung nur einmal) */
+    private static ?array $uidAttributes = null;
+
     private ?Connection $connection = null;
 
     /** Grund des letzten Fehlschlags von authenticate(), leer nach Erfolg. */
@@ -76,6 +93,91 @@ final class LdapAuthProvider
     public static function lockoutWindow(): int
     {
         return defined('LDAP_LOCKOUT_WINDOW') ? max(60, min(7200, (int) LDAP_LOCKOUT_WINDOW)) : self::DEFAULT_LOCKOUT_WINDOW;
+    }
+
+    /**
+     * Audit 4.3 REST-03b: Attribute der stabilen Verzeichniskennung in Prüfreihenfolge (kleingeschrieben), leer = Zuordnung
+     * über die Kennung aus. `LDAP_UID_ATTRIBUTE` nicht gesetzt, leer oder `auto`: objectGUID, sonst entryUUID; `none`, `off`
+     * oder false: aus (Verhalten von 4.3.2, nur DN und E-Mail-Adresse); sonst ein Attributname nach RFC 4512 (etwa
+     * `nsUniqueId`). Ein ungültiger Name gilt als auto (Warnung im Kanal ldap).
+     *
+     * @return list<string>
+     */
+    public static function uidAttributes(): array
+    {
+        if (self::$uidAttributes !== null) {
+            return self::$uidAttributes;
+        }
+        $configured = defined('LDAP_UID_ATTRIBUTE') ? LDAP_UID_ATTRIBUTE : 'auto';
+        if ($configured === false) {
+            return self::$uidAttributes = [];
+        }
+        $value = strtolower(trim(is_scalar($configured) ? (string) $configured : ''));
+        if ($value === '' || $value === 'auto') {
+            return self::$uidAttributes = self::UID_ATTRIBUTE_AUTO;
+        }
+        if ($value === 'none' || $value === 'off') {
+            return self::$uidAttributes = [];
+        }
+        if (preg_match('/^[a-z][a-z0-9-]{0,63}$/', $value) === 1) {
+            return self::$uidAttributes = [$value];
+        }
+        \CMS\Logger::instance()->withChannel('ldap')->warning('LDAP_UID_ATTRIBUTE invalid, using auto.');
+
+        return self::$uidAttributes = self::UID_ATTRIBUTE_AUTO;
+    }
+
+    /**
+     * Audit 4.3 REST-03b: stabile Kennung eines Verzeichniseintrags als `<attribut>:<wert>` (erstes nicht leeres Attribut aus
+     * {@see uidAttributes()}), leer ohne Kennung. Das Attribut im Präfix hält objectGUID und entryUUID auseinander.
+     */
+    public static function directoryId(array $entry): string
+    {
+        foreach (self::uidAttributes() as $attribute) {
+            $value = $entry[$attribute] ?? null;
+            if (is_array($value)) {
+                $value = $value[0] ?? null;
+            }
+            if (!is_string($value) || $value === '') {
+                continue;
+            }
+            $normalized = self::normalizeDirectoryId($attribute, $value);
+            if ($normalized !== '') {
+                return $attribute . ':' . $normalized;
+            }
+        }
+
+        return '';
+    }
+
+    /**
+     * Audit 4.3 REST-03b: Kennungswert vergleichbar machen. objectGUID (binär, 16 Byte) in der Schreibweise des Active
+     * Directory, Text kleingeschrieben, andere Binärwerte als `hex:…`; leer bei unbrauchbarem oder überlangem Wert.
+     */
+    public static function normalizeDirectoryId(string $attribute, string $raw): string
+    {
+        try {
+            if ($attribute === 'objectguid') {
+                if (strlen($raw) === 16) {
+                    $value = strtolower((string) new \LdapRecord\Models\Attributes\Guid($raw));
+                } elseif (\LdapRecord\Models\Attributes\Guid::isValid(trim($raw))) {
+                    $value = strtolower(trim($raw));
+                } else {
+                    return '';
+                }
+            } else {
+                $text = trim($raw);
+                if ($text !== '' && mb_check_encoding($text, 'UTF-8') && preg_match('/[\x00-\x1F\x7F]/', $text) !== 1) {
+                    $value = strtolower($text);
+                } else {
+                    $value = $raw !== '' ? 'hex:' . bin2hex($raw) : '';
+                }
+            }
+        } catch (\Throwable) {
+            return '';
+        }
+
+        return strlen($value) <= 255 ? $value : '';
     }
 
     /**
@@ -160,6 +262,31 @@ final class LdapAuthProvider
         }
     }
 
+    /**
+     * Audit 4.3 REST-05 (4.3.3): DN zu einem Anmeldenamen über Dienstkonto und Suchfilter wie bei der Anmeldung (für
+     * `user:unlock --ldap`). Der DN ist derselbe Text, mit dem authenticate() die Sperre je Verzeichniskonto bildet.
+     *
+     * @return string|null DN, '' ohne Eintrag, null wenn LDAP nicht eingerichtet oder das Verzeichnis nicht erreichbar ist
+     *                     (auch ohne PHP-Erweiterung ldap)
+     */
+    public function findDn(string $username): ?string
+    {
+        if (!$this->isConfigured() || trim($username) === '') {
+            return null;
+        }
+        try {
+            $conn = $this->getConnection();
+            $conn->connect();
+            $user = $this->findLdapUser($conn, $username);
+        } catch (\Throwable $e) {
+            \CMS\Logger::instance()->withChannel('ldap')->warning('LDAP lookup for unlock failed.', ['exception' => $e]);
+
+            return null;
+        }
+
+        return is_array($user) && is_string($user['dn'] ?? null) ? $user['dn'] : '';
+    }
+
     /** Grund des letzten Fehlschlags von authenticate(): eine der Konstanten FAILURE_*, leer nach Erfolg. */
     public function lastFailure(): string
     {
@@ -222,8 +349,11 @@ final class LdapAuthProvider
             ];
         }
 
-        // Bestehenden Benutzer suchen (via E-Mail oder LDAP-Meta)
-        $existing = $this->findExistingUser($email, (string)($ldapUser['dn'] ?? ''));
+        // Bestehenden Benutzer suchen. Audit 4.3 REST-03b: zuerst über die stabile Verzeichniskennung, dann über den DN, dann
+        // über die E-Mail-Adresse.
+        $dn = (string)($ldapUser['dn'] ?? '');
+        $guid = self::directoryId($ldapUser);
+        $existing = $this->findExistingUser($email, $dn, $guid);
         $existingUserId = $existing['id'] ?? null;
 
         // Über die E-Mail-Adresse nur unprivilegierte Konten ohne andere Verzeichniszuordnung übernehmen
@@ -259,8 +389,20 @@ final class LdapAuthProvider
                 "UPDATE {$prefix}users SET display_name = ?, updated_at = NOW() WHERE id = ?",
                 [$name, $existingUserId]
             );
-            $this->setUserMeta($existingUserId, 'ldap_dn', (string)($ldapUser['dn'] ?? ''));
+            if ($existing['via'] === 'guid' && strcasecmp($existing['ldap_dn'], $dn) !== 0) {
+                // Audit 4.3 REST-03b: Eintrag verschoben oder umbenannt; das Konto folgt ihm.
+                \CMS\Logger::instance()->withChannel('ldap')->info('LDAP DN changed for linked account.', [
+                    'user_id' => $existingUserId,
+                    'old_dn' => $existing['ldap_dn'],
+                    'new_dn' => $dn,
+                ]);
+            }
+            $this->setUserMeta($existingUserId, 'ldap_dn', $dn);
             $this->setUserMeta($existingUserId, 'ldap_synced', '1');
+            if ($guid !== '' && $existing['ldap_guid'] !== $guid) {
+                $this->setUserMeta($existingUserId, self::GUID_META_KEY, $guid);
+            }
+            $this->releaseDnFromOtherObjects($existingUserId, $dn, $guid);
 
             return [
                 'success' => true,
@@ -333,8 +475,12 @@ final class LdapAuthProvider
             ];
         }
 
-        $this->setUserMeta($userId, 'ldap_dn', $ldapUser['dn'] ?? '');
+        $this->setUserMeta($userId, 'ldap_dn', $dn);
         $this->setUserMeta($userId, 'ldap_synced', '1');
+        if ($guid !== '') {
+            $this->setUserMeta($userId, self::GUID_META_KEY, $guid);
+        }
+        $this->releaseDnFromOtherObjects($userId, $dn, $guid);
 
         return [
             'success' => true,
@@ -543,7 +689,8 @@ final class LdapAuthProvider
         $results = $conn->query()
             ->rawFilter($filter)
             ->in(LDAP_BASE_DN)
-            ->select(['cn', 'displayname', 'mail', 'samaccountname', 'uid', 'dn'])
+            // Audit 4.3 REST-03b: Kennungsattribute ausdrücklich anfordern (entryUUID ist operational und käme sonst nicht mit).
+            ->select(array_merge(['cn', 'displayname', 'mail', 'samaccountname', 'uid', 'dn'], self::uidAttributes()))
             ->limit(1)
             ->get();
 
@@ -566,7 +713,8 @@ final class LdapAuthProvider
         $results = $conn->query()
             ->rawFilter($filter)
             ->in(LDAP_BASE_DN)
-            ->select(['cn', 'displayname', 'mail', 'samaccountname', 'uid', 'dn'])
+            // Audit 4.3 REST-03b: Kennungsattribute ausdrücklich anfordern (entryUUID ist operational und käme sonst nicht mit).
+            ->select(array_merge(['cn', 'displayname', 'mail', 'samaccountname', 'uid', 'dn'], self::uidAttributes()))
             ->limit($limit)
             ->get();
 
@@ -696,27 +844,60 @@ final class LdapAuthProvider
     }
 
     /**
-     * @return array{id: int, via: string, role: string, ldap_dn: string, status: string}|null
+     * Lokales Konto zum Verzeichniseintrag. Audit 4.3 REST-03b: Reihenfolge Kennung (`ldap_guid`), DN, E-Mail-Adresse. Über
+     * den DN nur, wenn das Konto noch keine Kennung desselben Attributs trägt (Altbestand, Eintrag ohne Kennung, anderes
+     * Kennungsattribut); trägt es eine andere, gehört der DN jetzt einem anderen Verzeichnisobjekt (gelöscht und neu
+     * angelegt) und das Konto wird nicht übernommen. Ein nur über die Kennung verknüpftes Konto gilt bei der E-Mail-Adresse
+     * als verknüpft und wird darüber nie übernommen.
+     *
+     * @return array{id: int, via: string, role: string, ldap_dn: string, ldap_guid: string, status: string}|null
      */
-    private function findExistingUser(string $email, string $dn): ?array
+    private function findExistingUser(string $email, string $dn, string $guid = ''): ?array
     {
         $db = Database::instance();
         $prefix = $db->getPrefix();
+        $log = \CMS\Logger::instance()->withChannel('ldap');
+
+        if ($guid !== '') {
+            $row = $db->get_row(
+                "SELECT g.user_id, COALESCE(d.meta_value, '') AS ldap_dn FROM {$prefix}user_meta g
+                 LEFT JOIN {$prefix}user_meta d ON d.user_id = g.user_id AND d.meta_key = 'ldap_dn'
+                 WHERE g.meta_key = ? AND g.meta_value = ? ORDER BY g.user_id LIMIT 1",
+                [self::GUID_META_KEY, $guid]
+            );
+            if ($row !== null && isset($row->user_id)) {
+                return ['id' => (int)$row->user_id, 'via' => 'guid', 'role' => '', 'ldap_dn' => (string)$row->ldap_dn, 'ldap_guid' => $guid, 'status' => ''];
+            }
+        }
 
         if ($dn !== '') {
-            $stmt = $db->prepare(
-                "SELECT user_id FROM {$prefix}user_meta WHERE meta_key = 'ldap_dn' AND meta_value = ? LIMIT 1"
+            $row = $db->get_row(
+                "SELECT m.user_id, COALESCE(g.meta_value, '') AS ldap_guid FROM {$prefix}user_meta m
+                 LEFT JOIN {$prefix}user_meta g ON g.user_id = m.user_id AND g.meta_key = ?
+                 WHERE m.meta_key = 'ldap_dn' AND m.meta_value = ? ORDER BY m.user_id LIMIT 1",
+                [self::GUID_META_KEY, $dn]
             );
-            $stmt->execute([$dn]);
-            $metaRow = $stmt->fetch();
-            if ($metaRow && isset($metaRow->user_id)) {
-                return ['id' => (int)$metaRow->user_id, 'via' => 'dn', 'role' => '', 'ldap_dn' => $dn, 'status' => ''];
+            if ($row !== null && isset($row->user_id)) {
+                $stored = (string)$row->ldap_guid;
+                $match = ['id' => (int)$row->user_id, 'via' => 'dn', 'role' => '', 'ldap_dn' => $dn, 'ldap_guid' => $stored, 'status' => ''];
+                if ($guid === '' || $stored === '') {
+                    if ($guid === '' && $stored !== '' && self::uidAttributes() !== []) {
+                        $log->info('LDAP entry carries no directory ID; account matched by DN.', ['user_id' => $match['id'], 'ldap_dn' => $dn]);
+                    }
+                    return $match;
+                }
+                if (strstr($stored, ':', true) !== strstr($guid, ':', true)) {
+                    $log->info('LDAP directory ID attribute changed; account re-linked by DN.', ['user_id' => $match['id'], 'ldap_dn' => $dn]);
+                    return $match;
+                }
+                $log->warning('LDAP DN is linked to a local account of a different directory object; not adopted.', ['user_id' => $match['id'], 'ldap_dn' => $dn]);
             }
         }
 
         $stmt = $db->prepare(
-            "SELECT u.id, u.role, u.status, m.meta_value AS ldap_dn FROM {$prefix}users u
+            "SELECT u.id, u.role, u.status, COALESCE(NULLIF(m.meta_value, ''), g.meta_value, '') AS ldap_dn FROM {$prefix}users u
              LEFT JOIN {$prefix}user_meta m ON m.user_id = u.id AND m.meta_key = 'ldap_dn'
+             LEFT JOIN {$prefix}user_meta g ON g.user_id = u.id AND g.meta_key = 'ldap_guid'
              WHERE u.email = ? LIMIT 1"
         );
         $stmt->execute([$email]);
@@ -730,8 +911,41 @@ final class LdapAuthProvider
             'via' => 'email',
             'role' => (string)($userRow->role ?? ''),
             'ldap_dn' => (string)($userRow->ldap_dn ?? ''),
+            'ldap_guid' => '',
             'status' => (string)($userRow->status ?? ''),
         ];
+    }
+
+    /**
+     * Audit 4.3 REST-03b: Den DN von anderen Konten lösen, die mit einem anderen Verzeichnisobjekt verknüpft sind (DN
+     * wiederverwendet). Danach gehört jeder DN genau einem Konto; auch ohne Kennung (Eintrag ohne Attribut,
+     * `LDAP_UID_ATTRIBUTE` none) führt der DN nicht mehr auf das alte Konto. Dieses behält `ldap_guid` und bleibt damit
+     * verknüpft (keine Übernahme über die E-Mail-Adresse).
+     */
+    private function releaseDnFromOtherObjects(int $userId, string $dn, string $guid): void
+    {
+        if ($guid === '' || $dn === '') {
+            return;
+        }
+        $db = Database::instance();
+        $prefix = $db->getPrefix();
+        // Zwei Anweisungen: MySQL erlaubt im DELETE keine Unterabfrage auf dieselbe Tabelle (Fehler 1093).
+        $ids = array_map('intval', $db->get_col(
+            "SELECT m.user_id FROM {$prefix}user_meta m
+             JOIN {$prefix}user_meta g ON g.user_id = m.user_id AND g.meta_key = ? AND g.meta_value <> '' AND g.meta_value <> ?
+             WHERE m.meta_key = 'ldap_dn' AND m.meta_value = ? AND m.user_id <> ?",
+            [self::GUID_META_KEY, $guid, $dn, $userId]
+        ));
+        if ($ids === []) {
+            return;
+        }
+        $db->execute(
+            "DELETE FROM {$prefix}user_meta WHERE meta_key = 'ldap_dn' AND user_id IN (" . implode(',', array_fill(0, count($ids), '?')) . ')',
+            $ids
+        );
+        foreach ($ids as $id) {
+            \CMS\Logger::instance()->withChannel('ldap')->info('LDAP DN released from account of a previous directory object.', ['user_id' => $id, 'ldap_dn' => $dn]);
+        }
     }
 
     private function buildDirectorySyncFilter(): string

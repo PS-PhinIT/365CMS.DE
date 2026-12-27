@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Zahlungen
 
-> **Stand:** 2026-12-22 | **Version:** 4.3.2 | **Status:** Stable
+> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Status:** Stable
 > **Route:** `/admin/payments` | **Capability:** `payments.manage` | **CSRF-Aktion:** `admin_payments`
 
 ## English (summary)
@@ -51,7 +51,7 @@ Gastbestellungen (ohne Konto) werden bezahlt, aber keinem Konto zugewiesen. Auto
 
 Erstattungen werden im Dashboard des Anbieters ausgelöst. Seit 4.1.7 verarbeitet das CMS die Rückmeldung: Eine vollständige Erstattung oder Rückbuchung (Stripe `charge.refunded`, `charge.dispute.created`; Mollie `amountRefunded`/`amountChargedBack`) setzt die Bestellung auf `refunded`, erzeugt die Stornorechnung und beendet das zugehörige Abo, auch beim Anbieter. Teilerstattungen ändern den Status nicht. Bei Stripe die beiden Ereignisse im Webhook ergänzen.
 
-**Erstattung einer früheren Periode (seit 4.3.0):** Das Abo endet nur, wenn die erstattete Bestellung die aktuelle Periode bezahlt hat. Gibt es zu Konto und Paket eine neuere bezahlte Bestellung (Verlängerung), wird nur die erstattete Bestellung `refunded` (mit Stornorechnung und `cms_payment_refunded`); das Abo läuft weiter, und das Ereignis trägt den Hinweis „Erstattung einer früheren Periode“. Ältere bezahlte Bestellungen sowie neuere offene, erstattete oder fremde zählen nicht. Nach erfolgreicher Verarbeitung kommt `cms_subscription_ended` zuerst, danach `cms_payment_refunded($orderId, $provider, $event)`.
+**Erstattung einer früheren Periode (seit 4.3.0):** Das Abo endet nur, wenn die erstattete Bestellung die aktuelle Periode bezahlt hat. Gibt es zu Konto und Paket eine später bezahlte Bestellung (Zeit `paid_at`, ohne sie `created_at`; bei gleicher Zeit die größere ID; seit 4.3.3, vorher entschied die ID), etwa eine Verlängerung oder eine zweite, später bezahlte Bestellung desselben Pakets, wird nur die erstattete Bestellung `refunded` (mit Stornorechnung und `cms_payment_refunded`); das Abo läuft weiter, und das Ereignis trägt den Hinweis „Erstattung einer früheren Periode“. Früher bezahlte Bestellungen sowie offene, erstattete oder fremde zählen nicht. Nach erfolgreicher Verarbeitung kommt `cms_subscription_ended` zuerst, danach `cms_payment_refunded($orderId, $provider, $event)`.
 
 Kündigungen gehen seit 4.1.7 vom CMS an den Anbieter (Stripe: Abo löschen bzw. `cancel_at_period_end`, Mollie: Abo des Kunden löschen):
 - **Tarifwechsel:** Beim Zuweisen eines neuen Pakets wird das wiederkehrende Abo des alten Pakets beim Anbieter beendet (keine Doppelabbuchung).
@@ -63,7 +63,7 @@ Bleibt die Verlängerung eines Abos mit wiederkehrender Zahlung beim Anbieter au
 Verlängerungen und Anbieter-Abos (seit 4.1.9):
 - **Mollie-Abo:** Es entsteht erst nach dem Abschluss der Datenbank-Transaktion der Erstzahlung. Bricht die Verarbeitung ab und der Anbieter wiederholt das Ereignis, entsteht dadurch kein zweites Abo.
 - **Fehlgeschlagene Verlängerung:** `cms_payment_failed` nennt die letzte Bestellung des Abos (`order_id` im Webhook-Ereignis `order.failed`) statt 0.
-- **Folgebestellung:** Vorlage ist die letzte bezahlte Bestellung beim selben Anbieter, sonst die letzte bezahlte oder erstattete Bestellung des Pakets. Gibt es keine, bleibt die Verlängerung verbucht, es entsteht aber keine Folgebestellung und keine Rechnung; das steht im Log (Kanal `payments`), und der Hook `cms_subscription_renewal_unbilled` wird ausgelöst.
+- **Folgebestellung:** Vorlage ist die zuletzt bezahlte Bestellung beim selben Anbieter (nach `paid_at`, ohne sie `created_at`; bei gleicher Zeit die größere ID; seit 4.3.3), sonst die zuletzt bezahlte oder erstattete Bestellung des Pakets. Gibt es keine, bleibt die Verlängerung verbucht, es entsteht aber keine Folgebestellung und keine Rechnung; das steht im Log (Kanal `payments`), und der Hook `cms_subscription_renewal_unbilled` wird ausgelöst.
 
 ### Zeitzonen
 

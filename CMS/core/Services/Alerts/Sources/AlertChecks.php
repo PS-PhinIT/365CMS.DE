@@ -40,6 +40,8 @@ final class AlertChecks
             MailQueueCheck::create($db, $settings),
             DiskSpaceCheck::create(),
             SchemaPendingCheck::create($db),
+            // Audit 4.3 OPS-07 (4.3.3): überfällige Sperren (ops.lock_overdue:<name>).
+            LockOverdueCheck::create($settings),
         ];
     }
 

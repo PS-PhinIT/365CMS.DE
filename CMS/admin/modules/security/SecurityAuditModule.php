@@ -462,6 +462,11 @@ class SecurityAuditModule
         $legacyHint = $storage['legacy_webroot_backups'] > 0
             ? ' ' . $storage['legacy_webroot_backups'] . ' Alt-Backup(s) liegen noch im bisherigen Verzeichnis backups/ des CMS – verschieben oder löschen.'
             : '';
+        // Audit 4.3 F7-4: Arbeitsverzeichnisse abgebrochener Datei-Wiederherstellungen im CMS-Verzeichnis.
+        $restoreLeftovers = (int) ($storage['restore_leftovers'] ?? 0);
+        if ($restoreLeftovers > 0) {
+            $legacyHint .= ' ' . $restoreLeftovers . ' Restore-Arbeitsverzeichnis(se) einer abgebrochenen Wiederherstellung liegen im CMS-Verzeichnis – prüfen und löschen (siehe System → Backup & Restore).';
+        }
 
         if ($storage['encryption_enabled'] && $storage['weak_key']) {
             return $this->buildCheck($name, 'warning', 'Backup-Verschlüsselung ist aktiv, aber ohne sicheren Schlüssel (Platzhalter in config/app.php) – CMS_ENCRYPTION_KEY setzen.' . $legacyHint);

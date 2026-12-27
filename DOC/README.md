@@ -27,8 +27,8 @@ It is built for people who run a company site, a technical blog or a member port
 ### Content and editor
 
 - Pages and posts in a customised [Editor.js](https://editorjs.io/) editor with more than 30 block types: columns, accordion, code tabs, Mermaid diagrams, tables, galleries, forms, downloads, reusable blocks and more. SunEditor remains available as a legacy option.
-- **Timeline** block (Zeitleiste): up to 25 entries with text, image or video, six layouts. See [TIMELINE.md](DOC/admin/pages-posts/TIMELINE.md).
-- **Incident** block (Vorfallsanzeige): outages, vulnerabilities with CVE and CVSS, maintenance and updates of a provider, up to 50 incidents per block. Visitors filter by severity, type and status. See [INCIDENTS.md](DOC/admin/pages-posts/INCIDENTS.md).
+- **Timeline** block (Zeitleiste): up to 25 entries with text, image or video, six layouts. See [TIMELINE.md](admin/pages-posts/TIMELINE.md).
+- **Incident** block (Vorfallsanzeige): outages, vulnerabilities with CVE and CVSS, maintenance and updates of a provider, up to 50 incidents per block. Visitors filter by severity, type and status. See [INCIDENTS.md](admin/pages-posts/INCIDENTS.md).
 - Revisions with block diff and restore, a publish checklist (featured image, category, meta description of 120 to 160 characters), four-eyes review with expiring preview links, editorial calendar, scheduled publishing, expiry and review reminders.
 - Media library with WebP and AVIF variants delivered as `<picture>`, usage index, author and licence fields, removal of EXIF and GPS data on upload.
 - Trash for content, media and portal data; ZIP export and import of content between installations.
@@ -91,13 +91,13 @@ It is built for people who run a company site, a technical blog or a member port
 |:---|:---|
 | PHP | PHP `8.4.1+`, enforced at startup. Extensions: `pdo_mysql`, `mbstring`, `json`, `openssl`; for some features `curl`, `gd`, `zip`, `fileinfo`, `intl`; `sodium` recommended |
 | Database | MySQL or MariaDB via PDO, `utf8mb4`. Recommended: MySQL 8.0+ or MariaDB 10.6+ (the installer does not check the version) |
-| Web server | Apache 2.4 with `mod_rewrite`, or Nginx with `try_files` and the rules from [INSTALLATION.md](DOC/INSTALLATION.md) |
+| Web server | Apache 2.4 with `mod_rewrite`, or Nginx with `try_files` and the rules from [INSTALLATION.md](INSTALLATION.md) |
 | File system | Write access to `config/`, `uploads/`, `cache/`, `logs/`, `backups/`, `private/` |
 | Cron | At least hourly |
 
 ## Quick start
 
-**1. Get the code.** Clone the repository or download a full package (`365CMS-<version>-full.zip`) from [Releases](https://github.com/PS-PhinIT/365CMS.DE/releases) or [`RELEASE/`](RELEASE/).
+**1. Get the code.** Clone the repository or download a full package (`365CMS-<version>-full.zip`) from [Releases](https://github.com/PS-PhinIT/365CMS.DE/releases) or [`RELEASE/`](../RELEASE/).
 
 ```bash
 git clone https://github.com/PS-PhinIT/365CMS.DE.git
@@ -116,13 +116,13 @@ git clone https://github.com/PS-PhinIT/365CMS.DE.git
 ```
 
 > [!IMPORTANT]
-> Nginx ignores `.htaccess`. Block `config/`, `private/`, `logs/`, `backups/` and `cli.php` yourself; the rules are in [INSTALLATION.md](DOC/INSTALLATION.md).
+> Nginx ignores `.htaccess`. Block `config/`, `private/`, `logs/`, `backups/` and `cli.php` yourself; the rules are in [INSTALLATION.md](INSTALLATION.md).
 
 ## Updating
 
 **From the admin.** *Admin > Updates* (`/admin/updates`) reads the update manifest `update.json` from 365cms.de, with GitHub as fallback. The updater downloads only from allowlisted hosts, checks the SHA-256 checksum from the manifest and installs only newer versions. `config/`, `uploads/`, `private/`, `backups/`, `logs/` and `cache/` stay untouched. Afterwards run the database update on the same page.
 
-**By hand.** Each release in [`RELEASE/`](RELEASE/) consists of:
+**By hand.** Each release in [`RELEASE/`](../RELEASE/) consists of:
 
 | File | Content |
 |:---|:---|
@@ -133,7 +133,7 @@ git clone https://github.com/PS-PhinIT/365CMS.DE.git
 
 ```bash
 # in the folder with the downloaded packages
-sha256sum -c --ignore-missing 365CMS-4.3.2-SHA256SUMS.txt
+sha256sum -c --ignore-missing 365CMS-4.3.3-SHA256SUMS.txt
 
 # after copying the new code, in the installation's CMS/ folder, as the web server user
 php cli.php schema:status            # show the database status
@@ -141,19 +141,19 @@ php cli.php schema:update --backup   # back up the database, then run pending mi
 php cli.php check                    # preflight: PHP, database, disk, locks, backups
 ```
 
-Packages are not signed at the moment. The updater can verify Ed25519 signatures, but no trust anchor ships, so it checks host, checksum and version. Create a backup before every update. Details: [UPDATES.md](DOC/admin/system-settings/UPDATES.md) and [UPDATE-DEPLOYMENT-WORKFLOW.md](DOC/workflow/UPDATE-DEPLOYMENT-WORKFLOW.md).
+Packages are not signed at the moment. The updater can verify Ed25519 signatures, but no trust anchor ships, so it checks host, checksum and version. Create a backup before every update. Details: [UPDATES.md](admin/system-settings/UPDATES.md) and [UPDATE-DEPLOYMENT-WORKFLOW.md](workflow/UPDATE-DEPLOYMENT-WORKFLOW.md).
 
 ## Documentation
 
 | Topic | Where |
 |:---|:---|
-| Overview and index | [DOC/README.md](DOC/README.md) · [DOC/INDEX.md](DOC/INDEX.md) |
-| Installation and server setup | [DOC/INSTALLATION.md](DOC/INSTALLATION.md) |
-| Architecture and services | [ARCHITECTURE.md](DOC/core/ARCHITECTURE.md) · [SERVICES.md](DOC/core/SERVICES.md) |
-| Database schema and hooks | [DATABASE-SCHEMA.md](DOC/core/DATABASE-SCHEMA.md) · [HOOKS-REFERENCE.md](DOC/core/HOOKS-REFERENCE.md) |
-| Security model | [SECURITY.md](DOC/core/SECURITY.md) |
-| Admin guide | [GUIDE.md](DOC/admin/GUIDE.md) · [ADMIN-MENU.md](DOC/admin/ADMIN-MENU.md) |
-| Plugin and theme development | [PLUGIN-DEVELOPMENT.md](DOC/plugins/PLUGIN-DEVELOPMENT.md) · [THEME-DEVELOPMENT.md](DOC/theme/THEME-DEVELOPMENT.md) |
+| Overview and index | [DOC/README.md](README.md) · [DOC/INDEX.md](INDEX.md) |
+| Installation and server setup | [DOC/INSTALLATION.md](INSTALLATION.md) |
+| Architecture and services | [ARCHITECTURE.md](core/ARCHITECTURE.md) · [SERVICES.md](core/SERVICES.md) |
+| Database schema and hooks | [DATABASE-SCHEMA.md](core/DATABASE-SCHEMA.md) · [HOOKS-REFERENCE.md](core/HOOKS-REFERENCE.md) |
+| Security model | [SECURITY.md](core/SECURITY.md) |
+| Admin guide | [GUIDE.md](admin/GUIDE.md) · [ADMIN-MENU.md](admin/ADMIN-MENU.md) |
+| Plugin and theme development | [PLUGIN-DEVELOPMENT.md](plugins/PLUGIN-DEVELOPMENT.md) · [THEME-DEVELOPMENT.md](theme/THEME-DEVELOPMENT.md) |
 
 Most documents contain an English and a German part.
 
@@ -185,27 +185,27 @@ The core ships with one theme and one plugin:
 - `cms-default` (Meridian CMS Default), the default theme
 - `cms-importer`, imports WordPress XML exports
 
-To build your own, start with [THEME-DEVELOPMENT.md](DOC/theme/THEME-DEVELOPMENT.md) and [PLUGIN-DEVELOPMENT.md](DOC/plugins/PLUGIN-DEVELOPMENT.md).
+To build your own, start with [THEME-DEVELOPMENT.md](theme/THEME-DEVELOPMENT.md) and [PLUGIN-DEVELOPMENT.md](plugins/PLUGIN-DEVELOPMENT.md).
 
 ## Contributing and tests
 
-Pull requests are welcome. Keep them focused, describe changed behaviour in `DOC/` and in [Changelog.md](Changelog.md), and follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+Pull requests are welcome. Keep them focused, describe changed behaviour in `DOC/` and in [Changelog.md](../Changelog.md), and follow the [Code of Conduct](../CODE_OF_CONDUCT.md).
 
-Before you open a pull request, run `php -l` on changed files and the test runner `run-all.php` (69 suites, most of them without a database). The [security workflow](.github/workflows/security.yml) runs Semgrep, Trivy, a PHP lint and all tests against MariaDB 10.11 and MySQL 8.0.
+Before you open a pull request, run `php -l` on changed files and the test runner `run-all.php` (69 suites, most of them without a database). The [security workflow](../.github/workflows/security.yml) runs Semgrep, Trivy, a PHP lint and all tests against MariaDB 10.11 and MySQL 8.0.
 
 ## Reporting security issues
 
-Please do not open public issues for vulnerabilities. Send a private report to **security@365cms.de** with affected version, steps to reproduce and impact. Details and a fallback contact are in [SECURITY.md](.github/SECURITY.md). Security fixes are provided for the latest stable release.
+Please do not open public issues for vulnerabilities. Send a private report to **security@365cms.de** with affected version, steps to reproduce and impact. Details and a fallback contact are in [SECURITY.md](../.github/SECURITY.md). Security fixes are provided for the latest stable release.
 
 ## License
 
-365CMS is licensed under the GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`), see [LICENSE](LICENSE). You may use, change and redistribute it, also commercially, as long as you pass on the source under the same licence. If you run a modified version as a website, you must offer its source code to its users (AGPL section 13).
+365CMS is licensed under the GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`), see [LICENSE](../LICENSE). You may use, change and redistribute it, also commercially, as long as you pass on the source under the same licence. If you run a modified version as a website, you must offer its source code to its users (AGPL section 13).
 
-Bundled components keep their own licences (MIT, BSD, ISC, Apache-2.0, LGPL, SIL OFL); `poliander/cron` is GPL-3.0-or-later, which is why the project as a whole uses the AGPL. List and licence texts: [THIRD-PARTY-NOTICES.md](CMS/THIRD-PARTY-NOTICES.md) and `CMS/licenses/`. Versions up to 4.2.0 were published under different terms.
+Bundled components keep their own licences (MIT, BSD, ISC, Apache-2.0, LGPL, SIL OFL); `poliander/cron` is GPL-3.0-or-later, which is why the project as a whole uses the AGPL. List and licence texts: [THIRD-PARTY-NOTICES.md](../CMS/THIRD-PARTY-NOTICES.md) and `CMS/licenses/`. Versions up to 4.2.0 were published under different terms.
 
 ## Changelog
 
-All changes are listed in [Changelog.md](Changelog.md) (German). Release notes per package are in `RELEASE/README-<version>.md`, for example [README-4.3.2.md](RELEASE/README-4.3.2.md).
+Current version: `4.3.3` (`CMS/core/Version.php`: `RELEASE_DATE = '2026-12-27'`), PHP 8.4.1+, database schema `v28`. All changes are listed in [Changelog.md](../Changelog.md) (German). Release notes per package are in `RELEASE/README-<version>.md`, for example [README-4.3.3.md](../RELEASE/README-4.3.3.md).
 
 ---
 
@@ -233,12 +233,12 @@ All changes are listed in [Changelog.md](Changelog.md) (German). Release notes p
 */5 * * * * php /pfad/zu/CMS/cron.php --task=all --quiet
 ```
 
-**Update:** Über *Admin > Updates* oder von Hand mit den Paketen aus [`RELEASE/`](RELEASE/). Vorher die SHA-256-Prüfsumme mit der Datei `SHA256SUMS.txt` vergleichen; nach dem Tausch der Dateien `php cli.php schema:update --backup` ausführen. Die Pakete sind derzeit nicht signiert. Vor jedem Update ein Backup anlegen.
+**Update:** Über *Admin > Updates* oder von Hand mit den Paketen aus [`RELEASE/`](../RELEASE/). Vorher die SHA-256-Prüfsumme mit der Datei `SHA256SUMS.txt` vergleichen; nach dem Tausch der Dateien `php cli.php schema:update --backup` ausführen. Die Pakete sind derzeit nicht signiert. Vor jedem Update ein Backup anlegen.
 
-**Dokumentation:** [DOC/README.md](DOC/README.md), Installation in [DOC/INSTALLATION.md](DOC/INSTALLATION.md). Die meisten Dokumente haben einen englischen und einen deutschen Teil.
+**Dokumentation:** [DOC/README.md](README.md), Installation in [DOC/INSTALLATION.md](INSTALLATION.md). Die meisten Dokumente haben einen englischen und einen deutschen Teil.
 
-**Sicherheitslücken** bitte nicht öffentlich melden, sondern vertraulich an **security@365cms.de** (Details in [SECURITY.md](.github/SECURITY.md)).
+**Sicherheitslücken** bitte nicht öffentlich melden, sondern vertraulich an **security@365cms.de** (Details in [SECURITY.md](../.github/SECURITY.md)).
 
-**Lizenz:** GNU Affero General Public License v3.0 oder später (`AGPL-3.0-or-later`), Volltext in [LICENSE](LICENSE). Wer eine geänderte Fassung als Website betreibt, muss den Nutzern deren Quellcode anbieten. Fremdkomponenten behalten ihre eigene Lizenz, siehe [THIRD-PARTY-NOTICES.md](CMS/THIRD-PARTY-NOTICES.md).
+**Lizenz:** GNU Affero General Public License v3.0 oder später (`AGPL-3.0-or-later`), Volltext in [LICENSE](../LICENSE). Wer eine geänderte Fassung als Website betreibt, muss den Nutzern deren Quellcode anbieten. Fremdkomponenten behalten ihre eigene Lizenz, siehe [THIRD-PARTY-NOTICES.md](../CMS/THIRD-PARTY-NOTICES.md).
 
-**Changelog:** [Changelog.md](Changelog.md)
+**Changelog:** [Changelog.md](../Changelog.md)

@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Architektur
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.2 | **Schema:** v28 | **PHP:** ≥ 8.4.1
+> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Schema:** v28 | **PHP:** ≥ 8.4.1
 
 ## English (summary)
 
@@ -47,7 +47,7 @@ Admin-Module / Member-Controller / Theme-Templates ─► Services ─► Databa
 | `CMS/cron.php` | geplante Aufgaben (CLI oder Web-Cron mit Token) |
 | `CMS/cli.php` | Konsole, nur Kommandozeile; im Web 404 ([CLI.md](CLI.md)) |
 | `CMS/orders.php` | öffentlicher Checkout der Aboverwaltung |
-| `CMS/update.php` | Datenbank-Updater: Web nur für Administratoren mit `manage_settings` + CSRF, CLI `php update.php [--status\|--dry-run]`, seit 4.3.0 Alias von `cli.php schema:status` bzw. `schema:update` (Ausgabe wie 4.2, Audit `cli.schema:update`) |
+| `CMS/update.php` | Datenbank-Updater: Web nur für Administratoren mit `manage_settings` + CSRF, CLI `php update.php [--status\|--dry-run] [--allow-root]`, seit 4.3.0 Alias von `cli.php schema:status` bzw. `schema:update` (Ausgabe wie 4.2, Audit `cli.schema:update`); seit 4.3.3 mit root-Sperre vor dem Öffnen der Datenbank und Vorprüfung `schema` |
 
 ### Laufzeitmodi (`Bootstrap::detectMode()`)
 

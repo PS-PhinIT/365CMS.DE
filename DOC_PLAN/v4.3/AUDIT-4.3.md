@@ -2,7 +2,7 @@
 
 > **Stand:** 2026-12-15 | **Prüfstand:** 4.3.0 / Schema v28 / `main` = `d9afc7d68`
 > **Vorgänger:** Audit-Katalog 4.2.0 (`git show 7070b4eaf^:DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md`)
-> **Umsetzung:** Arbeitspakete in Abschnitt 5; die sechs Befunde der Schwere „mittel“ sind umgesetzt (AP-431-01 … 06) und mit 4.3.1 ausgeliefert (20.12.2026, PR #216). Die Befunde „niedrig“ und die Hinweise sind mit 4.3.2 umgesetzt (AP-432-01 … 04, 22.12.2026, PR #220); Teile, die eine Produktentscheidung oder ein Schema brauchen, stehen für 4.4 in Abschnitt 5
+> **Umsetzung:** Arbeitspakete in Abschnitt 5; die sechs Befunde der Schwere „mittel“ sind umgesetzt (AP-431-01 … 06) und mit 4.3.1 ausgeliefert (20.12.2026, PR #216). Die Befunde „niedrig“ und die Hinweise sind mit 4.3.2 umgesetzt (AP-432-01 … 04, 22.12.2026, PR #220); die dabei für 4.4 vorgemerkten Teile, die offenen Fragen aus Abschnitt 7 und die fehlenden Testfälle sind mit 4.3.3 umgesetzt (AP-433-01 … 04, 27.12.2026)
 
 ## English (summary)
 
@@ -11,7 +11,7 @@ Read-only audit of 365CMS 4.3.0 in five areas: alerting (ALERT), console command
 (QUER). 47 findings, of which 2 are duplicates: no critical or high finding, 6 medium, 23 low, 18 notes. Every medium
 finding was re-checked against the code; all six hold. They are scheduled for 4.3.1 (work packages AP-431-01 …
 AP-431-06), each with a regression test; all six packages are implemented (status 2026-12-15). Low findings and notes
-are grouped into 4.3.2 packages.
+are grouped into 4.3.2 packages. 4.3.3 (2026-12-27) implements the parts that 4.3.2 had deferred to 4.4, answers the open questions of section 7 and adds the missing tests (AP-433-01 … AP-433-04), still without a schema change.
 
 ## Deutsch
 
@@ -280,31 +280,58 @@ Vor der Umsetzung wurde jeder Befund am Stand `184d8ca6b` erneut geprüft; alle 
 |---|---|---|---|---|
 | AP-432-01 | ALERT-02 … ALERT-08 | Titel und Text nach der Redaktion kürzen; sofortige Webhook-Zustellung nach dem Alarm (`AlertService::afterDispatch()`, intern); Empfängerliste der Security-Alarmierung; Entwarnung bei automatischer Plugin-Deaktivierung; Reserve für `critical` (ein Viertel des Budgets, innerhalb der Grenze); `manage_alerts` für „E-Mail und Schwellen“; Obergrenze 1 000 Zeilen für neue `plugin:*`-Schlüssel | Suite `alerting` | umgesetzt |
 | AP-432-02 | CLI-02 … CLI-07, CLI-09, CLI-10, CLI-12 | Symlink-Teile einer Sicherung unvollständig; `--user` sucht ID und Benutzernamen (`ambiguous_user`); `user:unlock --ip=<adresse>`, Feld `per_address_attempts_kept`; `user:mfa-reset` mit `--revoke-passkeys`, `--end-sessions`; `status` mit Versionsstand und Downgrade; `lock_unavailable` bei der Aufbewahrung; Restore prüft die Sperre vor der Wartung, Rollback-Snapshot ohne Offsite (`rollback_for`); `diagnose --output` außerhalb des CMS, 0600, Inode-Prüfung; `lock_active` bei `backup:create --offsite` | Suiten `cli`, `ops`, `backup-restore`, `s3-backup` | umgesetzt |
-| AP-432-03 | CLI-08/OPS-09, CLI-11/OPS-12, OPS-01 … OPS-08, OPS-10, OPS-11, OPS-13 | root-Erkennung ohne posix über `/proc`, sonst `root_unknown`; Passworteingabe im Terminal ohne Echo, nach Strg+C ohne stummes Terminal (`input_aborted`), ohne abschaltbares Echo kein Passwort (`echo_unavailable`, Exit 2); JobLock lehnt Symlinks, harte Links und Nicht-Dateien ab, 0660; gemeinsame Maskierung (`Logger::maskCredentialsInText()`); `Output::clean()`, Versionsprüfung in `update:check`; Profilprüfung bei Plugin-Befehlen; `cli.php` unter falscher SAPI Exit 1; Ergebnis des OPcache-Resets; `check` mit Sperrverzeichnis (blockiert bei `lock_dir_unusable`), Rechten, NFS, Besitzern; Log-Kanal `preflight`; `update.php` prüft die Update-Sperre; `busy` bei laufendem Update; Löschfrist `lock_files` | Suiten `cli`, `ops`, `security` | umgesetzt; OPS-10 teilweise |
-| AP-432-04 | REST-03 … REST-09, QUER-05 | eindeutiger lokaler Benutzername bei LDAP, abgefangene Kontoanlage; Ausgleichs-Bind für unbekannte Namen; Sperre je Verzeichniskonto (`LDAP_LOCKOUT_THRESHOLD`, `LDAP_LOCKOUT_WINDOW`), gesperrte Versuche zählen im IP-Limit; Importer prüft die Zuordnung auch ohne „Duplikate überspringen“ (cms-importer 3.2.1); Leistungszeitraum kalendarisch; `fec0::/10` privat; DOCTYPE strukturell; elFinder-Connector entfernt | Suiten `ldap-login` (OpenLDAP-Teil in CI), `security`, `importer-steps`, `invoices`, `cli` | umgesetzt; REST-03 und REST-06 teilweise |
+| AP-432-03 | CLI-08/OPS-09, CLI-11/OPS-12, OPS-01 … OPS-08, OPS-10, OPS-11, OPS-13 | root-Erkennung ohne posix über `/proc`, sonst `root_unknown`; Passworteingabe im Terminal ohne Echo, nach Strg+C ohne stummes Terminal (`input_aborted`), ohne abschaltbares Echo kein Passwort (`echo_unavailable`, Exit 2); JobLock lehnt Symlinks, harte Links und Nicht-Dateien ab, 0660; gemeinsame Maskierung (`Logger::maskCredentialsInText()`); `Output::clean()`, Versionsprüfung in `update:check`; Profilprüfung bei Plugin-Befehlen; `cli.php` unter falscher SAPI Exit 1; Ergebnis des OPcache-Resets; `check` mit Sperrverzeichnis (blockiert bei `lock_dir_unusable`), Rechten, NFS, Besitzern; Log-Kanal `preflight`; `update.php` prüft die Update-Sperre; `busy` bei laufendem Update; Löschfrist `lock_files` | Suiten `cli`, `ops`, `security` | umgesetzt; OPS-10 teilweise (Rest in AP-433-02) |
+| AP-432-04 | REST-03 … REST-09, QUER-05 | eindeutiger lokaler Benutzername bei LDAP, abgefangene Kontoanlage; Ausgleichs-Bind für unbekannte Namen; Sperre je Verzeichniskonto (`LDAP_LOCKOUT_THRESHOLD`, `LDAP_LOCKOUT_WINDOW`), gesperrte Versuche zählen im IP-Limit; Importer prüft die Zuordnung auch ohne „Duplikate überspringen“ (cms-importer 3.2.1); Leistungszeitraum kalendarisch; `fec0::/10` privat; DOCTYPE strukturell; elFinder-Connector entfernt | Suiten `ldap-login` (OpenLDAP-Teil in CI), `security`, `importer-steps`, `invoices`, `cli` | umgesetzt; REST-03 und REST-06 teilweise (Rest in AP-433-03) |
 
 Entscheidungen in 4.3.2:
 
 - ALERT-06: Die Reserve liegt innerhalb von `alerts.max_mails_per_hour`. „Budget vor dem Claim“ abgelehnt, weil sonst Admin-Hinweis und Webhook ausfielen. Verworfene Mails werden nicht nachgeholt.
 - CLI-04: nur die Wert-Option `--ip=<adresse>`, kein Schalter, der alle Adressen freigäbe.
-- CLI-05: Passkeys werden nur auf Wunsch entfernt, standardmäßig gemeldet.
+- CLI-05: Passkeys werden nur auf Wunsch entfernt, standardmäßig gemeldet (in 4.3.3 geändert: standardmäßig entfernt).
 - CLI-08: Unter Linux ohne posix liest die Konsole die Benutzerkennung aus `/proc/self/status`; `root_unknown` nur, wenn auch das nicht geht.
-- OPS-01: Ein für alle beschreibbares Sperrverzeichnis meldet `check` als Hinweis `lock_permissions`; abgelehnt wird es nicht.
-- OPS-07: kein Alarm `ops.lock_overdue`; `check` meldet überfällige Sperren als Hinweis `lock_overdue`.
-- REST-05: Die Sperre je Verzeichniskonto ist standardmäßig an (3 Fehlversuche, 30 Minuten). Sie ersetzt „bewusst keine harte Sperre“. Restkanäle: Schreibweisen teilen sich bei bekannten Einträgen einen Zähler; Dritte können die CMS-Anmeldung eines Kontos mit 3 Anfragen je 30 Minuten blockiert halten; `user:unlock` erreicht nur Verzeichniskonten mit lokalem Konto.
+- OPS-01: Ein für alle beschreibbares Sperrverzeichnis meldet `check` als Hinweis `lock_permissions`; abgelehnt wird es nicht (in 4.3.3 geändert: abgelehnt, `lock_dir_insecure`).
+- OPS-07: kein Alarm `ops.lock_overdue`; `check` meldet überfällige Sperren als Hinweis `lock_overdue` (in 4.3.3 ergänzt: Alarm `ops.lock_overdue:<name>`).
+- REST-05: Die Sperre je Verzeichniskonto ist standardmäßig an (3 Fehlversuche, 30 Minuten). Sie ersetzt „bewusst keine harte Sperre“. Restkanäle: Schreibweisen teilen sich bei bekannten Einträgen einen Zähler; Dritte können die CMS-Anmeldung eines Kontos mit 3 Anfragen je 30 Minuten blockiert halten; `user:unlock` erreicht nur Verzeichniskonten mit lokalem Konto (in 4.3.3 behoben: `user:unlock --ldap`).
 
-Für 4.4 vorgemerkt:
+Für 4.4 vorgemerkt, mit 4.3.3 umgesetzt:
 
-- ALERT-05: `alerts:resolve` bzw. „Entwarnen“ für Alarme, die vor 4.3.2 verwaist sind.
-- CLI-05: Passkeys bei `user:mfa-reset` standardmäßig entfernen (`--keep-passkeys`).
-- CLI-06: Prüfer `schema.pending` meldet auch einen offenen Versionsstand.
-- OPS-01: harte Ablehnung eines für alle beschreibbaren Sperrverzeichnisses, mit Ankündigung.
-- OPS-07: Alarm `ops.lock_overdue:<name>`, sobald Erfahrungswerte für Schwellen vorliegen.
-- OPS-10: root-Sperre und Vorprüfung `schema` in `update.php`, mit Ankündigung.
-- OPS-13: Sperrdateien nur löschen, wenn sie von 365CMS stammen.
-- REST-03 (b): Zuordnung über objectGUID/entryUUID statt DN.
-- REST-05: `user:unlock --ldap=<name|DN>` für gesperrte erste Anmeldungen.
-- REST-06 (B): Inhalt und Zuordnung des Imports atomar speichern.
+- ~~ALERT-05: `alerts:resolve` bzw. „Entwarnen“ für Alarme, die vor 4.3.2 verwaist sind~~ (AP-433-01);
+- ~~CLI-05: Passkeys bei `user:mfa-reset` standardmäßig entfernen (`--keep-passkeys`)~~ (AP-433-01);
+- ~~CLI-06: Prüfer `schema.pending` meldet auch einen offenen Versionsstand~~ (AP-433-01);
+- ~~OPS-01: harte Ablehnung eines für alle beschreibbaren Sperrverzeichnisses, mit Ankündigung~~ (AP-433-02);
+- ~~OPS-07: Alarm `ops.lock_overdue:<name>`~~ (AP-433-02);
+- ~~OPS-10: root-Sperre und Vorprüfung `schema` in `update.php`, mit Ankündigung~~ (AP-433-02);
+- ~~OPS-13: Sperrdateien nur löschen, wenn sie von 365CMS stammen~~ (AP-433-02);
+- ~~REST-03 (b): Zuordnung über objectGUID/entryUUID statt DN~~ (AP-433-03);
+- ~~REST-05: `user:unlock --ldap=<name|DN>` für gesperrte erste Anmeldungen~~ (AP-433-03);
+- ~~REST-06 (B): Inhalt und Zuordnung des Imports atomar speichern~~ (AP-433-03).
+
+#### 4.3.3 (restliche Punkte, offene Fragen, fehlende Tests)
+
+Vor der Umsetzung wurde jeder Punkt am Stand `0e497c80a` (4.3.2) erneut geprüft; alle bestehen. Je Punkt gab es einen Entwurf und eine Gegenprüfung, nach der Umsetzung je Paket eine Prüfung mit Gegenproben (Test scheitert ohne die Änderung). Kein Schema-Update (v28).
+
+| Paket | Punkte | Inhalt | Test | Stand |
+|---|---|---|---|---|
+| AP-433-01 | ALERT-05, CLI-05, CLI-06, F7-3 | `alerts:resolve` und „Entwarnen“ (entwarnt und bestätigt, Audit `alerts.resolved_manually`, `resolve()` liefert `bool`); `user:mfa-reset` entfernt Passkeys standardmäßig, `--keep-passkeys`; `schema.pending` über `DatabaseUpdateRunner::updateState()` (Versionsstand, unvollständiges Schema, Downgrade); `Cli\OutputCapture` fängt Ausgaben neben `Output` ab (`data.captured_output`, `CMS_CLI_STRAY_OUTPUT`) | Suiten `alerting`, `cli` | umgesetzt |
+| AP-433-02 | OPS-01, OPS-07, OPS-10, OPS-13, F7-1, F7-2 | für alle beschreibbares Sperrverzeichnis abgelehnt (`lock_dir_insecure`, `CMS_LOCK_ALLOW_WORLD_WRITABLE`), an allen Aufrufstellen von `JobLock::acquire()` abgefangen; Alarm `ops.lock_overdue:<name>` (`alerts.lock_overdue_percent`); `update.php` mit root-Sperre vor dem Öffnen der Datenbank und Vorprüfung `schema`; Löschfrist `lock_files` nur für erkennbare Sperrdateien (`JobLock::registerName()`); Wiederherstellung nimmt die Sperre `schema`; Start-Migration und Reparatur in *System → Diagnose (Datenbank)* unter `schema` (`CMS_SCHEMA_BOOTSTRAP_LOCK`) | Suiten `ops`, `cli`, `alerting`, `schema-upgrade`, `backup-restore` | umgesetzt |
+| AP-433-03 | REST-03 (b), REST-05, REST-06 (B), F7-7 | Zuordnung über `objectGUID`/`entryUUID` (`user_meta.ldap_guid`, `LDAP_UID_ATTRIBUTE`), wiederverwendeter DN wird vom alten Konto gelöst; `user:unlock --ldap=<name|DN>`; eine Transaktion je Importeintrag (cms-importer 3.2.2); Erstattung und Folgebestellung nach `paid_at`, `paid_at` bei manuellem „bezahlt“ | Suiten `ldap-login` (OpenLDAP-Teil), `cli`, `importer-steps`, `payments` | umgesetzt |
+| AP-433-04 | F7-4, F7-8, Testfälle | Arbeitsverzeichnisse der Datei-Wiederherstellung versteckt, 0700, `.htaccess`/`index.html` ab dem Anlegen, Apache- und nginx-Regel, Aufräumen ohne Löschen von Live-Daten, Meldung im Admin und im Sicherheits-Audit; Hinweis „Community-Zähler neu berechnen“ nach Update von < 4.3.0 (`CMS_COMMUNITY_RECOUNT_HINT`); Tests `search:reindex`-Wiederaufnahme und `webhooks:deliver` ∥ `cron:run` gegen MariaDB | Suiten `backup-restore`, `security`, `community-db`, `community-admin`, `cli` | umgesetzt |
+
+Entscheidungen in 4.3.3:
+
+- Jede Verhaltensänderung hat eine Upgrade-Notiz in `RELEASE/README-4.3.3.md`; einen Notausgang (Option oder Konstante) haben alle außer `schema.pending` (die Warnung endet mit dem Datenbank-Update), der Vorprüfung `schema` in `update.php` (wie bei `cli.php schema:update`) und der engeren Löschfrist `lock_files`.
+- REST-03 (b): Der Sperrschlüssel je Verzeichniskonto bleibt DN-basiert (Rückfall auf den Namen), damit `user:unlock --ldap` ihn ohne Kennung findet. Teil 6 des Entwurfs (Schlüssel über die Kennung) entfällt.
+- ALERT-05: Die Entwarnungsmail folgt der bestehenden Regel (`alerts.send_resolved`), keine neue Option.
+- F7-3: Grenzen dokumentiert (Plugin schließt den Puffer selbst, `fwrite(STDOUT)`, `exit`).
+- F7-2: Ist die Sperrdatei nicht anlegbar, migriert der Start ohne Sperre wie bis 4.3.2 (Verfügbarkeit vor Ausschluss).
+
+Restpunkte nach 4.3.3 (bewusst offen oder Sache des Betriebs):
+
+- REPAIR/OPTIMIZE TABLE im *Performance*-Modul (`SystemService`) laufen weiter ohne Sperre `schema`.
+- Der Abgleich über die E-Mail-Adresse bleibt für Konten ohne LDAP-Verknüpfung; Betreiber sollten Benutzern das Ändern des eigenen Attributs `mail` per ACL verwehren.
+- Importer auf MyISAM-Tabellen: keine Rücknahme; ein Eintrag ohne Zuordnung zählt als Fehler.
+- Neu gefunden, außerhalb des Audits: Starten zwei Prozesse gleichzeitig gegen eine frische Datenbank, legt `SchemaManager::createDefaultAdmin()` zweimal einen Admin an und überschreibt `admin-credentials.txt`.
+- Neu gefunden, außerhalb des Audits: Die Systemhinweise der Admin-Seitenleiste (`AdminNoticeService`) liegen 5 Minuten unter einem gemeinsamen Cache-Schlüssel für alle Konten. Prüfungen mit Rechteabfrage (Community-Warteschlange, Community-Zähler) gelten daher für das Konto, das die Liste zuerst aufbaut: Ein Konto ohne das Recht kann den Hinweis sehen, eines mit Recht ihn bis zu 5 Minuten nicht.
 
 #### Fehlende Testfälle
 
@@ -320,9 +347,9 @@ Diese Testfälle fehlen bisher; sie gehören in die jeweiligen Pakete.
   - ~~`user:mfa-reset` mit Passkey~~ (AP-432-02);
   - ~~`status` bei ausstehender Version~~ (AP-432-02).
 - **Nebenläufigkeit und Wiederaufnahme:**
-  - `community:recount` parallel zu Antworten;
-  - `webhooks:deliver` parallel zu `cron:run`;
-  - Wiederaufnahme von `search:reindex` auf MariaDB.
+  - ~~`community:recount` parallel zu Antworten~~ (schon seit 4.3.0 durch den Abschnitt `counters-recount-race` der Suite `community-db` abgedeckt, in AP-433-04 bestätigt);
+  - ~~`webhooks:deliver` parallel zu `cron:run`~~ (AP-433-04);
+  - ~~Wiederaufnahme von `search:reindex` auf MariaDB~~ (AP-433-04).
 - ~~**Redactor:** Muster aus OPS-02~~ (AP-432-03).
 
 ### 6. Geprüft ohne Befund (Auszug)
@@ -364,17 +391,19 @@ Diese Testfälle fehlen bisher; sie gehören in die jeweiligen Pakete.
 
 ### 7. Offene Fragen
 
+Bis auf die Sperrrichtlinie im Verzeichnis sind die Fragen mit 4.3.3 beantwortet. Code, Tests und Changelog nennen sie in der Reihenfolge dieses Abschnitts F7-1 … F7-8 (F7-5 ist die Frage zu REST-01, F7-6 die zur Sperrrichtlinie).
+
 - **Nebenläufigkeit:**
-  - `backup:restore` (Sperre `backup`) und `schema:update` (Sperre `schema`) schließen sich nicht aus. Soll ein Schema-Update während eines Imports ausgeschlossen werden?
-  - `MigrationManager::run()` aus dem Bootstrap und die Tabellenreparatur in *System → Info* laufen ohne die Sperre `schema`.
+  - ~~`backup:restore` (Sperre `backup`) und `schema:update` (Sperre `schema`) schließen sich nicht aus. Soll ein Schema-Update während eines Imports ausgeschlossen werden?~~ Ja: Die Wiederherstellung nimmt seit 4.3.3 auch die Sperre `schema` (F7-1, AP-433-02).
+  - ~~`MigrationManager::run()` aus dem Bootstrap und die Tabellenreparatur in *System → Info* laufen ohne die Sperre `schema`.~~ Seit 4.3.3 unter `schema` (F7-2, AP-433-02); REPAIR/OPTIMIZE im *Performance*-Modul bleibt Restpunkt.
 - **Konsole:**
-  - Geben Plugins im Modus `cli` etwas auf STDOUT aus? Dann wäre `--json` nicht mehr genau ein Objekt; `ob_start()` um Boot und Ausführung würde das absichern.
+  - ~~Geben Plugins im Modus `cli` etwas auf STDOUT aus? Dann wäre `--json` nicht mehr genau ein Objekt.~~ Seit 4.3.3 fängt `Cli\OutputCapture` solche Ausgaben ab (F7-3, AP-433-01).
 - **Sicherung:**
-  - `restoreFilesArchive()` entpackt nach `ABSPATH/365cms_restore_stage_<zufall>` im Webroot. Sperrt der Webserver diesen Ordner?
+  - ~~`restoreFilesArchive()` entpackt nach `ABSPATH/365cms_restore_stage_<zufall>` im Webroot. Sperrt der Webserver diesen Ordner?~~ Nein, bis 4.3.2 nicht. Seit 4.3.3 versteckt, 0700, `.htaccess`/`index.html` ab dem Anlegen, Apache- und nginx-Regel, Reste werden aufgeräumt bzw. gemeldet (F7-4, AP-433-04).
 - **Benutzer und LDAP:**
-  - REST-01 über das Verzeichnis: Dürfen Benutzer ihr `mail`-Attribut selbst ändern? Dann bliebe auch mit AP-431-01 eine Übernahme bestätigter Konten möglich; dagegen hilft nur eine Zuordnung über `objectGUID`/`entryUUID` (REST-03 b).
-  - Welche Sperrrichtlinie im Verzeichnis erwarten die Betreiber (REST-05)?
+  - ~~REST-01 über das Verzeichnis: Dürfen Benutzer ihr `mail`-Attribut selbst ändern?~~ Mit der Zuordnung über `objectGUID`/`entryUUID` (REST-03 b, AP-433-03) übernimmt ein Verzeichniseintrag kein Konto mehr, das schon mit einem anderen Eintrag verknüpft ist. Für noch nicht verknüpfte Konten bleibt der Abgleich über die Adresse; Empfehlung an die Betreiber: Schreibrecht auf `mail` nur für Administratoren.
+  - Welche Sperrrichtlinie im Verzeichnis erwarten die Betreiber (REST-05)? Bleibt Frage an den Betrieb; die CMS-Schwelle (`LDAP_LOCKOUT_THRESHOLD`) soll unter der Sperrschwelle des Verzeichnisses liegen.
 - **Zahlungen:**
-  - Erstattung: Eine Bestellung gilt nach der ID als „neuer“, nicht nach `paid_at`. Können zwei offene Bestellungen desselben Pakets in umgekehrter Reihenfolge bezahlt werden?
+  - ~~Erstattung: Eine Bestellung gilt nach der ID als „neuer“, nicht nach `paid_at`.~~ Ja, das war möglich; seit 4.3.3 zählt die Zahlungszeit (F7-7, AP-433-03).
 - **Community:**
-  - Wird nach dem Update auf `community:recount` hingewiesen? Die bis 4.2 doppelt gezählten Beiträge bleiben sonst stehen.
+  - ~~Wird nach dem Update auf `community:recount` hingewiesen?~~ Seit 4.3.3 in `status`, als Systemhinweis und in der Community-Übersicht nach einem Update von < 4.3.0 (F7-8, AP-433-04).

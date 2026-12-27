@@ -1,6 +1,6 @@
 # 365CMS Planungsstand
 
-> **Stand:** 2026-12-22 | **Aktueller Release:** 4.3.2 | **Aktuelles Schema:** v28
+> **Stand:** 2026-12-27 | **Aktueller Release:** 4.3.3 | **Aktuelles Schema:** v28
 
 Dieses Dokument ist die zentrale Statusquelle für alle Pläne und Spezifikationen unter `DOC_PLAN/`.
 Historische Entwurfs-, PR- und Zielversionsangaben in den Unterlagen beschreiben ihren damaligen Stand;
@@ -15,7 +15,7 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 | Integrierte Plugins | ✅ 4.0.0-Parität hergestellt | Abweichungen nur als neue Anforderung behandeln |
 | v4.1 Bereiche 1–5 | ✅ in 4.1.0 ausgeliefert | v26 bleibt historische Schema-Basis |
 | v4.1 Bereich 6: CLI/Alerting | ✅ in 4.3.0 ausgeliefert (14.12.2026, PR #213): Konsole, Sperren, Vorprüfung, Alarme, Schema v28 | Fehlerbehebungen ab 4.3.1 |
-| Audit 4.3.x | ✅ 47 Befunde ([v4.3/AUDIT-4.3.md](v4.3/AUDIT-4.3.md)); die sechs „mittel“ in 4.3.1 (20.12.2026, PR #216), „niedrig“ und Hinweise in 4.3.2 (22.12.2026, PR #220) ausgeliefert | vorgemerkte Teile für 4.4 (Abschnitt 5 des Katalogs) |
+| Audit 4.3.x | ✅ 47 Befunde ([v4.3/AUDIT-4.3.md](v4.3/AUDIT-4.3.md)); die sechs „mittel“ in 4.3.1 (20.12.2026, PR #216), „niedrig“ und Hinweise in 4.3.2 (22.12.2026, PR #220), die für 4.4 vorgemerkten Teile, offenen Fragen und fehlenden Tests in 4.3.3 (27.12.2026) | Restpunkte des Betriebs (Abschnitt 5 und 7 des Katalogs) |
 | Übernommene 4.2-Reste | ✅ in 4.3.0 ausgeliefert: WXR-Import in Schritten, Zahlungen, Webhook-Ziel, PDF-Umbruch, LDAP-Anmeldung, `community:recount` | Reste mit Fremdsystem, Mensch oder Betreiberschlüssel nach [v4.3/CARRYOVER-4.2X.md](v4.3/CARRYOVER-4.2X.md) |
 | Audit 4.2.0 (AP-01 bis AP-20) | ✅ alle Prüfpunkte geprüft, Befunde behoben und mit 4.2.21 ausgeliefert (13.12.2026); Gate vor 4.3.0 geschlossen | Reste mit Fremdsystem, Mensch oder Betreiberentscheidung nach [v4.3/CARRYOVER-4.2X.md](v4.3/CARRYOVER-4.2X.md) |
 | Community P1 | ✅ in 4.2.0 ausgeliefert, Schema v27; Abnahme 42X-01 bis 42X-15 abgeschlossen | Screenreader-Stichprobe (42X-04), Theme-Patch im externen Theme (42X-01) |
@@ -47,14 +47,16 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
   offen bleibt nur der Ed25519-Schlüssel des Betreibers für 42X-06 (4.2.21 bis 4.2.24 bewusst unsigniert, Entscheidung 13.12.2026;
   4.3.0 ebenfalls unsigniert, Entscheidung 14.12.2026).
 
-### Release 4.3.1 und 4.3.2
+### Release 4.3.1 bis 4.3.3
 
 - [x] Audit 4.3.x: Katalog mit 47 Befunden, davon 6 „mittel“, 0 hoch, 0 kritisch ([v4.3/AUDIT-4.3.md](v4.3/AUDIT-4.3.md), 15.12.2026).
 - [x] **4.3.1 ausgeliefert** (20.12.2026, unsigniert, PR #216): AP-431-01 … 06 mit Regressionstests, Schema unverändert v28.
   Der Marketplace-Upload `RELEASE/PUBLIC/` steht auf 4.3.1; hochladen muss ihn der Betreiber.
 - [x] **4.3.2 ausgeliefert** (22.12.2026, unsigniert, PR #220): AP-432-01 … 04 (Befunde „niedrig“ und Hinweise) mit Regressionstests und den fehlenden Testfällen aus dem Katalog, Schema unverändert v28.
   Der Marketplace-Upload `RELEASE/PUBLIC/` steht auf 4.3.2 (cms-importer 3.2.1); hochladen muss ihn der Betreiber.
-- [ ] 4.4: vorgemerkte Teile aus dem Audit 4.3 ([v4.3/AUDIT-4.3.md](v4.3/AUDIT-4.3.md), Abschnitt 5).
+- [x] **4.3.3 ausgeliefert** (27.12.2026, unsigniert): AP-433-01 … 04 mit den für 4.4 vorgemerkten Teilen aus dem Audit 4.3, den offenen Fragen aus Abschnitt 7 und den fehlenden Testfällen, je mit Regressionstest; Schema unverändert v28.
+  Der Marketplace-Upload `RELEASE/PUBLIC/` steht auf 4.3.3 (cms-importer 3.2.2 im Core-Paket); hochladen muss ihn der Betreiber.
+- [ ] Restpunkte nach 4.3.3 ([v4.3/AUDIT-4.3.md](v4.3/AUDIT-4.3.md), Abschnitt 5): REPAIR/OPTIMIZE ohne Sperre `schema`, `createDefaultAdmin()` bei gleichzeitigem Erststart, Sperrrichtlinie im Verzeichnis (Betrieb).
 
 ### Inhaltsplattform
 

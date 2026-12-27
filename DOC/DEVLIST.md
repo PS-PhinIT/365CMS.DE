@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | DEVLIST
-> **Stand:** 2026-12-22 | **Version:** 4.3.2 | **Status:** Stable | **Update:** 2026-11-23
+> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Status:** Stable | **Update:** 2026-11-23
 
 ## Table of contents | Inhaltsverzeichnis
 

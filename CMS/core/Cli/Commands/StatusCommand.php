@@ -14,6 +14,8 @@ use CMS\Ops\RunResult;
 use CMS\Services\AdminToolbarService;
 use CMS\Services\Backup\OffsiteBackupService;
 use CMS\Services\BackupService;
+use CMS\Services\Community\Support\CommunityModule;
+use CMS\Services\Community\Support\RecountHint;
 use CMS\Services\MailQueueService;
 use CMS\Services\SettingsService;
 use CMS\Version;
@@ -35,7 +37,7 @@ final class StatusCommand extends AbstractCommand
 
     public function description(): string
     {
-        return 'Zustand: Version, Schema, Wartung, Update-Sperre, Cron, Warteschlange, Sicherung, Speicher';
+        return 'Zustand: Version, Schema, Wartung, Update-Sperre, Cron, Warteschlange, Sicherung, Speicher, Community-Zähler';
     }
 
     public function options(): array
@@ -60,6 +62,7 @@ final class StatusCommand extends AbstractCommand
         $data['cron'] = $this->section(fn (): array => $this->cron());
         $data['queue'] = $this->section(fn (): array => $this->queue());
         $data['backup'] = $this->section(fn (): array => $this->backup());
+        $data['community_recount'] = $this->section(fn (): array => $this->communityRecount());
         $data['disk_free_bytes'] = $this->disk();
         $data['opcache_reset_pending'] = OpcacheResetRequest::pending();
         // Audit 4.3 OPS-06: Ergebnis des letzten Resets im Webserver. Warnung nur bei „abgelehnt“ (OPcache aktiv, Reset
@@ -174,6 +177,18 @@ final class StatusCommand extends AbstractCommand
             'latest_at' => $latest !== null ? date('Y-m-d H:i:s', $latest['timestamp']) : '',
             'offsite' => $offsite,
         ];
+    }
+
+    /** Audit 4.3 F7-8: Hinweis „Community-Zähler neu berechnen“ (nur mit eingeschaltetem Modul). */
+    private function communityRecount(): array
+    {
+        $db = Database::instance();
+        $hint = CommunityModule::isEnabled() && RecountHint::pending($db);
+        if ($hint) {
+            $this->warnings[] = RecountHint::TEXT;
+        }
+
+        return ['hint' => $hint, 'last_run' => RecountHint::lastRun($db) ?? ''];
     }
 
     private function disk(): ?int

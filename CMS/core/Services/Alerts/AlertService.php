@@ -65,6 +65,11 @@ final class AlertService
     public const ADMIN_NOTICE_CHANNEL = 'admin_notice';
     /** Schlüssel des Testalarms (*Monitoring → Alarme*, `alerts:test`). */
     public const TEST_KEY = 'system.test';
+    /** Audit 4.3 ALERT-05: Text der Entwarnungsmail beim Entwarnen von Hand (Herkunft → Text). */
+    public const MANUAL_RESOLVE_MESSAGES = [
+        'admin' => 'Von Hand entwarnt auf Monitoring → Alarme. Der Zustand wurde dabei nicht geprüft; besteht er weiter, meldet die Quelle ihn erneut.',
+        'cli' => 'Von Hand entwarnt über die Konsole (alerts:resolve). Der Zustand wurde dabei nicht geprüft; besteht er weiter, meldet die Quelle ihn erneut.',
+    ];
 
     /**
      * Schlüssel der Prüfer, die in den ersten 24 h nach dem Upgrade auf v28 nur als Admin-Hinweis zugestellt werden
@@ -152,25 +157,34 @@ final class AlertService
 
     /**
      * Entwarnt alle offenen Alarme einer Plugin-Quelle (`plugin:<slug>`), etwa wenn das Plugin deaktiviert oder gelöscht
-     * wird; Anzahl der offenen Alarme, die entwarnt wurden (höchstens 500 je Aufruf).
+     * wird; Anzahl der offenen Alarme, die entwarnt wurden (höchstens 500 je Aufruf). Seit 4.3.3 zählen nur Aufrufe, die
+     * wirklich entwarnt haben (Audit 4.3 ALERT-05).
      */
     public function resolveSource(string $source, string $message = ''): int
     {
+        $count = 0;
+        foreach ($this->openKeysOfSource($source) as $key) {
+            $count += $this->resolve($key, $message) ? 1 : 0;
+        }
+
+        return $count;
+    }
+
+    /** @return list<string> offene Schlüssel einer Plugin-Quelle, höchstens 500 */
+    private function openKeysOfSource(string $source): array
+    {
         if (preg_match(self::PLUGIN_SOURCE_PATTERN, $source) !== 1) {
-            return 0;
+            return [];
         }
         try {
             $keys = $this->db->get_col("SELECT alert_key FROM {$this->table} WHERE source = ? AND resolved_at IS NULL ORDER BY alert_key ASC LIMIT 500", [$source]);
         } catch (\Throwable $e) {
             $this->log('error', 'Entwarnung der Quelle fehlgeschlagen ({exception}).', ['exception' => $e::class]);
 
-            return 0;
-        }
-        foreach ($keys as $key) {
-            $this->resolve((string) $key, $message);
+            return [];
         }
 
-        return count($keys);
+        return array_values(array_map('strval', $keys));
     }
 
     /**
@@ -278,23 +292,28 @@ final class AlertService
         }
     }
 
-    /** Entwarnung. Zustellung „behoben“ nur nach einer Zustellung in dieser Phase, ab `error` und mit `alerts.send_resolved`. */
-    public function resolve(string $key, string $message = ''): void
+    /**
+     * Entwarnung. Zustellung „behoben“ nur nach einer Zustellung in dieser Phase, ab `error` und mit `alerts.send_resolved`.
+     * Liefert seit 4.3.3 true, wenn dieser Aufruf entwarnt hat (Audit 4.3 ALERT-05; bisher ohne Rückgabewert).
+     */
+    public function resolve(string $key, string $message = ''): bool
     {
         if (self::$depth > 0 || !self::validKey($key)) {
-            return;
+            return false;
         }
+        $resolved = false;
         self::$depth++;
         try {
             $row = $this->row($key);
             if ($row === null || $row->resolved_at !== null) {
-                return;
+                return false;
             }
             $now = $this->now();
             $statement = $this->db->execute("UPDATE {$this->table} SET resolved_at = ? WHERE alert_key = ? AND resolved_at IS NULL", [$now, $key]);
             if ($statement->rowCount() !== 1) {
-                return;
+                return false;
             }
+            $resolved = true;
 
             $alert = self::alertFromRow($row);
             $sentInPhase = $row->last_sent_at !== null && (string) $row->last_sent_at >= (string) $row->first_raised_at;
@@ -309,6 +328,56 @@ final class AlertService
         } finally {
             self::leave();
         }
+
+        return $resolved;
+    }
+
+    /**
+     * Audit 4.3 ALERT-05: entwarnt einen offenen Alarm von Hand (Seite „Entwarnen“, `alerts:resolve`) und bestätigt ihn
+     * zugleich; true, wenn dieser Aufruf entwarnt hat. Entwarnungsmail wie bei {@see resolve()} mit dem Text aus
+     * {@see MANUAL_RESOLVE_MESSAGES}. Der Hook `cms_alert_resolved` läuft dabei noch vor der Bestätigung. Eine bestehende
+     * Bestätigung bleibt; der Zustand selbst wird nicht geprüft.
+     *
+     * @param 'admin'|'cli' $origin
+     */
+    public function resolveManually(string $key, ?int $userId, string $origin): bool
+    {
+        $message = self::MANUAL_RESOLVE_MESSAGES[$origin] ?? null;
+        if ($message === null || !$this->resolve($key, $message)) {
+            return false;
+        }
+        try {
+            // Nur die eben entwarnte Phase bestätigen: eine inzwischen neu begonnene Phase hat resolved_at = NULL.
+            $this->db->execute(
+                "UPDATE {$this->table} SET acknowledged_at = ?, acknowledged_by = ?
+                 WHERE alert_key = ? AND acknowledged_at IS NULL AND resolved_at IS NOT NULL",
+                [$this->now(), $userId !== null && $userId > 0 ? $userId : null, $key]
+            );
+        } catch (\Throwable $e) {
+            $this->log('error', 'Bestätigung beim Entwarnen fehlgeschlagen ({exception}).', ['exception' => $e::class, 'key' => self::safeKey($key)]);
+        }
+        $this->audit('alerts.resolved_manually', 'Alarm von Hand entwarnt: ' . $key, ['alert_key' => $key, 'origin' => $origin], 'warning');
+
+        return true;
+    }
+
+    /**
+     * Audit 4.3 ALERT-05: entwarnt alle offenen Alarme einer Plugin-Quelle von Hand (höchstens 500 je Aufruf), etwa
+     * Alarme, die bis 4.3.1 beim Deaktivieren eines Plugins durch das CMS offen blieben.
+     *
+     * @param 'admin'|'cli' $origin
+     * @return list<string> entwarnte Schlüssel
+     */
+    public function resolveSourceManually(string $source, ?int $userId, string $origin): array
+    {
+        $resolved = [];
+        foreach ($this->openKeysOfSource($source) as $key) {
+            if ($this->resolveManually($key, $userId, $origin)) {
+                $resolved[] = $key;
+            }
+        }
+
+        return $resolved;
     }
 
     /**
@@ -401,6 +470,29 @@ final class AlertService
         }
 
         return array_map(self::rowToArray(...), $rows);
+    }
+
+    /**
+     * Schlüssel offener Alarme mit dem Präfix `<basis>:` (Audit 4.3 OPS-07), etwa `ops.lock_overdue:`; nach Schlüssel
+     * sortiert, höchstens 500. Ungültiges Präfix oder Fehler: `[]`.
+     *
+     * @return list<string>
+     */
+    public function openKeys(string $prefix, int $limit = 500): array
+    {
+        if (preg_match('/^[a-z][a-z0-9_]*\.[a-z0-9_]+:\z/', $prefix) !== 1) {
+            return [];
+        }
+        try {
+            $keys = $this->db->get_col(
+                "SELECT alert_key FROM {$this->table} WHERE resolved_at IS NULL AND alert_key LIKE ? ESCAPE '!' ORDER BY alert_key ASC LIMIT " . max(1, min(500, $limit)),
+                [str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $prefix) . '%']
+            );
+        } catch (\Throwable) {
+            return [];
+        }
+
+        return array_values(array_map('strval', $keys));
     }
 
     /**

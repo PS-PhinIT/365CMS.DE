@@ -149,6 +149,8 @@ class BackupsModule
             'key_id' => preg_match('/^[a-f0-9]{8}$/', (string) $status['key_id']) === 1 ? (string) $status['key_id'] : '',
             'unencrypted_backups' => max(0, (int) $status['unencrypted_backups']),
             'legacy_webroot_backups' => max(0, (int) $status['legacy_webroot_backups']),
+            // Audit 4.3 F7-4: Reste abgebrochener Datei-Wiederherstellungen im CMS-Verzeichnis.
+            'restore_leftovers' => max(0, (int) ($status['restore_leftovers'] ?? 0)),
         ];
     }
 

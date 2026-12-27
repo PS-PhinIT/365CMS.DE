@@ -3,7 +3,7 @@
  * Tests der Alarmierung (4.3.0, W3.1 bis W3.6): `CMS\Services\Alerts\AlertService` mit Entprellung, Mail-Budget,
  * Rekursionsschutz, Redaktion, Hooks und `alert_state`; Kanäle (W3.2); Quellen mit Ereignis und Sicherheits-Scan (W3.3);
  * Prüfer und `alerts:check` (W3.4); Seite *Monitoring → Alarme* über `AlertAdmin` (W3.5);
- * `alerts:list`, `alerts:test`, `alerts:ack` (W3.6).
+ * `alerts:list`, `alerts:test`, `alerts:ack` (W3.6); Entwarnen von Hand mit `alerts:resolve` und auf der Seite (Audit 4.3 ALERT-05).
  *
  * Ohne Datenbank laufen die Prüfungen von Schlüssel, Quelle, Schwere und Einstellungen sowie die Quelltextprüfungen;
  * alle Abläufe von `raise()` laufen gegen MariaDB/MySQL (`CMS_TEST_DB_HOST`, `CMS_TEST_DB_USER`, `CMS_TEST_DB_PASS`),
@@ -53,6 +53,7 @@ use CMS\Services\Alerts\Sources\BackupStaleCheck;
 use CMS\Services\Alerts\Sources\CronStaleCheck;
 use CMS\Services\Alerts\Sources\DiskSpaceCheck;
 use CMS\Services\Alerts\Sources\EventSources;
+use CMS\Services\Alerts\Sources\LockOverdueCheck;
 use CMS\Services\Alerts\Sources\MailQueueCheck;
 use CMS\Services\Alerts\Sources\SchemaPendingCheck;
 use CMS\Services\DataRetentionService;
@@ -527,6 +528,16 @@ T::run('Prüfer: Einstellungen, Zeitplan-Intervall, Befehl alerts:check', static
     T::same([720, 5], [$settings->backupMaxAgeHours(), $settings->mailQueueMaxAgeMinutes()], 'Grenzen: höchstens 720 h, mindestens 5 min');
     T::same([7200, 3600], [CronStaleCheck::MIN_THRESHOLD_SECONDS, CronStaleCheck::DEFAULT_INTERVAL_SECONDS], 'Grenze mindestens 2 h, Intervall ohne Zeitplan 1 h');
     T::same(['cron.stale', 'backup.stale', 'mail.queue_stale', 'mail.queue_poisoned', 'schema.pending'], AlertService::QUIET_KEYS, 'Schonfrist für die Prüfer außer disk.low');
+    // Audit 4.3 OPS-07 (4.3.3): Schwelle ops.lock_overdue in Prozent, 0 = aus, sonst 100 bis 1000.
+    T::same([200, 0, 100, 1000, 200, 150], array_map(static fn (string $v): int => (new AlertSettings(null, ['alerts.lock_overdue_percent' => $v]))->lockOverduePercent(), ['', '0', '50', '99999', 'abc', ' 150 ']), 'alerts.lock_overdue_percent: Standard 200, 0 = aus, Grenzen 100 bis 1000');
+    T::same(200, (new AlertSettings(null, []))->lockOverduePercent(), 'ohne Einstellung: 200 %');
+    T::same('ops.lock_overdue:backup', LockOverdueCheck::key('backup'), 'Schlüssel ops.lock_overdue:<name>');
+    $long = str_repeat('a', 54) . '-xyz-1';
+    $longKey = LockOverdueCheck::key(str_repeat('a', 57) . '-xyzab');
+    T::check(AlertService::validKey($longKey) && strlen(substr($longKey, strlen('ops.lock_overdue:'))) === 60, 'Name mit 63 Zeichen: gültiger Schlüssel, Suffix 60 Zeichen', $longKey);
+    T::same($longKey, LockOverdueCheck::key(str_repeat('a', 57) . '-xyzab'), 'gekürzter Schlüssel ist stabil');
+    T::check(LockOverdueCheck::key(str_repeat('b', 51) . '-1234567890a') !== LockOverdueCheck::key(str_repeat('b', 51) . '-1234567890b'), 'gleicher Anfang, anderer Name: anderer Schlüssel');
+    T::same('ops.lock_overdue:' . $long, LockOverdueCheck::key($long), 'bis 60 Zeichen ungekürzt');
 
     if (!class_exists(\Poliander\Cron\CronExpression::class)) {
         require_once ABSPATH . 'assets/cron/CronExpression.php';
@@ -562,7 +573,7 @@ T::run('Prüfer: Einbindung (Quelltext)', static function () use ($source): void
     T::check($cronCheck !== false && $cronCheck < strpos($hooks, 'AdminNoticeChannel::CHECK_NAME,'), 'Admin-Aufrufe prüfen cron.stale vor dem Hinweis „Alarme“');
     T::check(str_contains($hooks, 'CronStaleCheck::create()->run($alerts);'), 'mit dem echten Prüfer');
     $defaults = $source('CMS/core/Services/Alerts/Sources/AlertChecks.php');
-    foreach (['CronStaleCheck::create()', 'BackupStaleCheck::create($settings)', 'MailQueueCheck::create($db, $settings)', 'DiskSpaceCheck::create()', 'SchemaPendingCheck::create($db)'] as $check) {
+    foreach (['CronStaleCheck::create()', 'BackupStaleCheck::create($settings)', 'MailQueueCheck::create($db, $settings)', 'DiskSpaceCheck::create()', 'SchemaPendingCheck::create($db)', 'LockOverdueCheck::create($settings)'] as $check) {
         T::check(str_contains($defaults, $check), 'Standard-Prüfer: ' . $check);
     }
 });
@@ -575,6 +586,7 @@ T::run('Alarm-Seite: Einstellungen aus dem Formular', static function (): void {
         'alerts.cooldown_minutes.error' => '60',
         'alerts.cooldown_minutes.info' => '1440',
         'alerts.cooldown_minutes.warning' => '240',
+        'alerts.lock_overdue_percent' => '200',
         'alerts.mail_min_severity' => 'warning',
         'alerts.mail_queue_max_age_minutes' => '30',
         'alerts.max_mails_per_hour' => '20',
@@ -592,7 +604,8 @@ T::run('Alarm-Seite: Einstellungen aus dem Formular', static function (): void {
         $values['alerts.cooldown_minutes.warning'], $values['alerts.cooldown_minutes.info'], $values['alerts.max_mails_per_hour'], $values['alerts.backup_max_age_hours'],
         $values['alerts.mail_queue_max_age_minutes'], $values['alerts.send_resolved'],
     ], 'Grenzen, unbekannte Schwere → warning, kein Array, keine fremden Optionen');
-    T::same(10, count($values), 'nur die zehn Optionen der Seite');
+    T::same(11, count($values), 'nur die elf Optionen der Seite');
+    T::same(['0', '100', '1000', '200'], array_map(static fn (string $v): string => AlertSettings::sanitize(['alerts_lock_overdue_percent' => $v])['alerts.lock_overdue_percent'], ['0', '50', '5000', 'x']), 'Audit 4.3 OPS-07: Sperre überfällig ab 0 (aus) oder 100 bis 1000 %');
     $settings = new AlertSettings(null, ['alerts.mail_min_severity' => 'critical', 'alerts.cooldown_minutes.error' => '90', 'alerts.send_resolved' => '0']);
     T::same(['critical', '90', '0'], [$settings->formValues()['alerts.mail_min_severity'], $settings->formValues()['alerts.cooldown_minutes.error'], $settings->formValues()['alerts.send_resolved']], 'Formular zeigt die wirksamen Werte');
     T::same(false, $settings->save(['alerts.max_mails_per_hour' => '5']), 'ohne Datenbank: nicht gespeichert');
@@ -629,6 +642,7 @@ T::run('Alarm-Seite: Ansicht (gerendert)', static function (): void {
     $html = $render($base);
     T::check(!str_contains($html, '<script>x</script>') && str_contains($html, '&lt;script&gt;x&lt;/script&gt;') && str_contains($html, 'Text &amp; &quot;Zitat&quot;'), 'Titel und Text maskiert');
     T::same(1, substr_count($html, 'value="acknowledge_alert"'), 'Bestätigen nur für den unbestätigten Alarm');
+    T::same(1, substr_count($html, 'value="resolve_alert"'), 'Audit 4.3 ALERT-05: Entwarnen nur für den offenen Alarm');
     T::check(str_contains($html, 'name="alert_key" value="cron.failed:daily"') && str_contains($html, 'value="tok&quot;en"'), 'Schlüssel und CSRF-Token im Formular (maskiert)');
     T::check(str_contains($html, '2 unterdrückt') && str_contains($html, 'entwarnt 2026-12-07 12:00:00') && str_contains($html, 'bestätigt 2026-12-07 12:05:00'), 'Anzahl, Entwarnung, Bestätigung');
     T::check(str_contains($html, 'Schonfrist nach dem Upgrade bis 2026-12-08 09:00 UTC'), 'Schonfrist angezeigt');
@@ -636,7 +650,7 @@ T::run('Alarm-Seite: Ansicht (gerendert)', static function (): void {
     T::check(str_contains($html, 'name="test_email_recipient" value="a@example.org"'), 'Testmail an die erste Adresse');
     T::same(0, substr_count($html, '<fieldset disabled') + substr_count($html, ' disabled>'), 'mit Recht: nichts gesperrt');
     $html = $render(['can_manage' => false] + $base);
-    T::same(0, substr_count($html, 'value="acknowledge_alert"'), 'ohne Recht: kein Bestätigen');
+    T::same([0, 0], [substr_count($html, 'value="acknowledge_alert"'), substr_count($html, 'value="resolve_alert"')], 'ohne Recht: kein Bestätigen, kein Entwarnen');
     T::same(3, substr_count($html, ' disabled>'), 'ohne Recht: Einstellungen, Testalarm und E-Mail-Konfiguration gesperrt (Audit 4.3 ALERT-07)');
     T::check(preg_match('/value="save_monitoring_alerts">\s*<fieldset disabled>/', $html) === 1, 'ohne Recht: Empfänger und Schwellen gesperrt (Audit 4.3 ALERT-07)');
     T::same(2, substr_count($html, 'Ändern erfordert das Recht <code>manage_alerts</code>'), 'Hinweis auf das Recht auch bei Empfänger und Schwellen');
@@ -667,19 +681,20 @@ T::run('Alarm-Seite: Ansicht (gerendert)', static function (): void {
 
 T::run('Alarm-Seite: Einbindung (Quelltext)', static function () use ($source): void {
     $page = $source('CMS/admin/system-monitor-page.php');
-    T::check(str_contains($page, "'email-alerts' => ['save_monitoring_alerts', 'send_monitoring_test_email', 'save_alert_settings', 'acknowledge_alert', 'send_test_alert', 'save_plugin_alert_types'],"), 'Aktionen der Seite');
-    T::check(str_contains($page, "'save_alert_settings' => 'manage_alerts',") && str_contains($page, "'acknowledge_alert' => 'manage_alerts',") && str_contains($page, "'send_test_alert' => 'manage_alerts',") && str_contains($page, "'save_plugin_alert_types' => 'manage_alerts',"), 'Aktionen verlangen manage_alerts');
+    T::check(str_contains($page, "'email-alerts' => ['save_monitoring_alerts', 'send_monitoring_test_email', 'save_alert_settings', 'acknowledge_alert', 'resolve_alert', 'send_test_alert', 'save_plugin_alert_types'],"), 'Aktionen der Seite');
+    T::check(str_contains($page, "'save_alert_settings' => 'manage_alerts',") && str_contains($page, "'acknowledge_alert' => 'manage_alerts',") && str_contains($page, "'resolve_alert' => 'manage_alerts',") && str_contains($page, "'send_test_alert' => 'manage_alerts',") && str_contains($page, "'save_plugin_alert_types' => 'manage_alerts',"), 'Aktionen verlangen manage_alerts');
     T::check(str_contains($page, "'save_monitoring_alerts' => 'manage_alerts',"), 'Audit 4.3 ALERT-07: Empfänger und Schwellen verlangen manage_alerts');
     T::check(!str_contains($page, "'send_monitoring_test_email' => "), 'Test-E-Mail ohne zusätzliches Recht');
     T::check(str_contains($page, "'page_title' => 'Monitoring · Alarme',"), 'Seitentitel');
     T::check(str_contains($page, "&& (\$capability === null || \\CMS\\Auth::instance()->hasCapability(\$capability));"), 'Recht der Aktion wird geprüft');
     $module = $source('CMS/admin/modules/system/SystemInfoModule.php');
     T::check(str_contains($module, "\$recipients = AlertSettings::normalizeRecipients(\$settings['monitor_alert_email']);"), 'Empfänger beim Speichern geprüft');
-    foreach (["'save_alert_settings' => AlertAdmin::create()->saveSettings(\$post),", "'acknowledge_alert' => AlertAdmin::create()->acknowledge(\$post),", "'send_test_alert' => AlertAdmin::create()->sendTest(\$post),", "'save_plugin_alert_types' => AlertAdmin::create()->savePluginTypes(\$post),", "'alerts' => AlertAdmin::create()->overview(),"] as $needle) {
+    foreach (["'save_alert_settings' => AlertAdmin::create()->saveSettings(\$post),", "'acknowledge_alert' => AlertAdmin::create()->acknowledge(\$post),", "'resolve_alert' => AlertAdmin::create()->resolve(\$post),", "'send_test_alert' => AlertAdmin::create()->sendTest(\$post),", "'save_plugin_alert_types' => AlertAdmin::create()->savePluginTypes(\$post),", "'alerts' => AlertAdmin::create()->overview(),"] as $needle) {
         T::check(str_contains($module, $needle), 'Modul: ' . $needle);
     }
     $view = $source('CMS/admin/views/system/email-alerts.php');
-    T::same(6, substr_count($view, 'name="csrf_token"'), 'jedes Formular mit CSRF-Token (sechs Formulare)');
+    T::same(7, substr_count($view, 'name="csrf_token"'), 'jedes Formular mit CSRF-Token (sieben Formulare, seit 4.3.3 mit Entwarnen)');
+    T::check(str_contains($view, 'data-confirm-text="Entwarnen"') && !str_contains($view, 'onsubmit'), 'Audit 4.3 ALERT-05: Entwarnen mit Rückfrage über data-confirm (CSP)');
     T::check(!str_contains($view, 'method="get"'), 'keine Aktion per GET');
     T::check(str_contains($source('CMS/admin/views/system/subnav.php'), "['slug' => 'monitor-email-alerts', 'label' => 'Alarme', 'url' => '/admin/monitor-email-alerts']"), 'Unternavigation „Alarme“');
 });
@@ -1906,12 +1921,85 @@ T::run('Prüfer disk.low: Grenzen, knapperes Volume, Eskalation', static functio
     T::check($f->row('disk.low')->resolved_at !== null, 'genug frei: entwarnt');
 });
 
+T::run('Audit 4.3 OPS-07: Prüfer ops.lock_overdue: Grenze, Faktor, Entwarnung, Abschalten', static function (): void {
+    $db = alertDatabase();
+    $f = new AlertFixture($db);
+    $holders = [];
+    $pct = 200;
+    $check = new LockOverdueCheck(static function () use (&$holders): ?array {
+        return $holders;
+    }, static function () use (&$pct): int {
+        return $pct;
+    }, fn (): int => $f->time);
+    $holder = static fn (string $name, int $ttl, int $startedAt): array => ['name' => $name, 'source' => 'cron:cli', 'pid' => 4711, 'host' => 'web1', 'started_at' => $startedAt, 'ttl_seconds' => $ttl, 'overdue' => true, 'legacy' => false];
+    T::same('locks', $check->name(), 'Kurzname locks');
+
+    $holders = null;
+    T::same(['ops.lock_overdue' => 'skipped'], $check->run($f->service), 'Sperrverzeichnis nicht lesbar: übersprungen');
+    $holders = [];
+    T::same(['ops.lock_overdue' => 'resolved'], $check->run($f->service), 'keine Sperre gehalten');
+    $holders = [$holder('backup', 7200, $f->time - 14400)];
+    T::same(['ops.lock_overdue' => 'resolved'], $check->run($f->service), 'genau 200 %: noch nicht überfällig');
+    T::same(null, $f->row('ops.lock_overdue:backup'), 'kein Alarm');
+    $holders = [$holder('backup', 7200, $f->time - 14401), $holder('cron', 3600, 0)];
+    T::same(['ops.lock_overdue:backup' => 'raised'], $check->run($f->service), 'über 200 %: Alarm; Sperre ohne Startzeit (4.2) zählt nicht');
+    $row = $f->row('ops.lock_overdue:backup');
+    $context = json_decode((string) $row->context_json, true);
+    T::same(['system', 'warning', 'Sperre „backup“ überfällig'], [$row->source, $row->severity, $row->title], 'warning, Quelle system, Titel');
+    T::same(['backup', 4711, 'web1', 240, 120, 240], [$context['lock'] ?? null, $context['pid'] ?? null, $context['host'] ?? null, $context['held_minutes'] ?? null, $context['ttl_minutes'] ?? null, $context['threshold_minutes'] ?? null], 'Kontext: Name, PID, Host, Minuten');
+    T::check(str_contains($row->message, 'Sperren werden nie nach Zeit gebrochen') && str_contains($row->message, 'php CMS/cli.php check'), 'Text: nie gebrochen, Hinweis auf check', $row->message);
+    T::same(['raised:ops.lock_overdue:backup'], $f->mail->keys(), 'Mail versandt');
+
+    $pct = 100;
+    $holders = [$holder('backup', 7200, $f->time - 14401), $holder('mail-queue', 900, $f->time - 901)];
+    T::same(['ops.lock_overdue:backup' => 'raised', 'ops.lock_overdue:mail-queue' => 'raised'], $check->run($f->service), 'Faktor 100 %: mail-queue nach 901 s überfällig');
+
+    $f->raise('ops.lockxoverdue:x', 'warning', 'system');
+    $f->raise('cron.failed:x');
+    $holders = [$holder('backup', 7200, $f->time - 10)];
+    T::same(['ops.lock_overdue:backup' => 'resolved', 'ops.lock_overdue:mail-queue' => 'resolved', 'ops.lock_overdue' => 'resolved'], $check->run($f->service), 'neuer Lauf bzw. frei: beide entwarnt');
+    T::check($f->row('ops.lock_overdue:backup')->resolved_at !== null && $f->row('ops.lock_overdue:mail-queue')->resolved_at !== null, 'entwarnt in alert_state');
+    T::check($f->row('ops.lockxoverdue:x')->resolved_at === null && $f->row('cron.failed:x')->resolved_at === null, 'fremde Schlüssel bleiben offen (LIKE mit Escape)');
+
+    $holders = [$holder('backup', 7200, $f->time - 20000)];
+    $check->run($f->service);
+    $pct = 0;
+    T::same(['ops.lock_overdue:backup' => 'resolved', 'ops.lock_overdue' => 'skipped'], $check->run($f->service), 'abgeschaltet (0): offene Alarme entwarnt');
+    T::check($f->row('ops.lock_overdue:backup')->resolved_at !== null, 'Alarm entwarnt');
+
+    $pct = 200;
+    $check->run($f->service);
+    T::same(['ops.lock_overdue:backup'], $f->service->openKeys('ops.lock_overdue:'), 'openKeys(): nur passende offene Schlüssel');
+    T::same([], $f->service->openKeys('kaputt%'), 'openKeys(): ungültiges Präfix');
+});
+
+/**
+ * Ergebnis von DatabaseUpdateRunner::getStatus() für die Prüfer-Tests (Audit 4.3 CLI-06).
+ *
+ * @param list<string> $missing
+ * @return array<string, mixed>
+ */
+function schemaStatus(string $schema, string $version, bool $schemaRequired, bool $versionRequired, bool $downgrade = false, array $missing = []): array
+{
+    return [
+        'installed_version' => $version,
+        'target_version' => CMS\Version::CURRENT,
+        'installed_schema_version' => $schema,
+        'target_schema_version' => CMS\SchemaManager::SCHEMA_VERSION,
+        'schema_update_required' => $schemaRequired,
+        'version_update_required' => $versionRequired,
+        'downgrade_detected' => $downgrade,
+        'schema_missing' => $missing,
+    ];
+}
+
 T::run('Prüfer schema.pending: eine Stunde Wartezeit, Entwarnung', static function (): void {
     $db = alertDatabase();
     $f = new AlertFixture($db);
-    $pending = 'v27';
-    $check = new SchemaPendingCheck($db, static function () use (&$pending): ?string {
-        return $pending;
+    $current = schemaStatus(CMS\SchemaManager::SCHEMA_VERSION, CMS\Version::CURRENT, false, false);
+    $status = schemaStatus('v27', '4.2.9', true, true);
+    $check = new SchemaPendingCheck($db, static function () use (&$status): array {
+        return $status;
     }, fn (): int => $f->time);
     $since = static fn (): ?string => ($v = $db->get_var("SELECT option_value FROM cms_settings WHERE option_name = 'alerts.schema_pending_since'")) === null ? null : (string) $v;
     T::same(['schema.pending' => 'waiting'], $check->run($f->service), 'erster Lauf: merkt sich den Zeitpunkt');
@@ -1921,18 +2009,28 @@ T::run('Prüfer schema.pending: eine Stunde Wartezeit, Entwarnung', static funct
     $f->minutes(1);
     T::same(['schema.pending' => 'raised'], $check->run($f->service), 'nach 60 min: Alarm');
     $row = $f->row('schema.pending');
-    T::same(['schema', 'warning', ['installed_schema' => 'v27', 'target_schema' => CMS\SchemaManager::SCHEMA_VERSION, 'pending_minutes' => 60]], [$row->source, $row->severity, json_decode($row->context_json, true)], 'schema.pending warning mit Ständen');
-    $pending = null;
+    T::same(['schema', 'warning', 'Datenbank-Update ausstehend', [
+        'state' => 'pending',
+        'installed_schema' => 'v27',
+        'target_schema' => CMS\SchemaManager::SCHEMA_VERSION,
+        'installed_version' => '4.2.9',
+        'target_version' => CMS\Version::CURRENT,
+        'missing_count' => 0,
+        'pending_minutes' => 60,
+    ]], [$row->source, $row->severity, $row->title, json_decode($row->context_json, true)], 'schema.pending warning mit Ständen');
+    T::check(str_contains((string) $row->message, 'Das Datenbank-Update auf ' . CMS\SchemaManager::SCHEMA_VERSION . ' steht seit 60 Minuten aus (installiert: v27)'), 'Schema hinter dem Code: bisheriger Text', (string) $row->message);
+    $status = $current;
     T::same(['schema.pending' => 'resolved'], $check->run($f->service), 'Schema aktuell: entwarnt');
     T::same(null, $since(), 'Zeitpunkt gelöscht');
-    $pending = 'kaputt; DROP';
+    $status = schemaStatus('kaputt; DROP', '<b>', true, true);
     $check->run($f->service);
     $db->execute("UPDATE cms_settings SET option_value = ? WHERE option_name = 'alerts.schema_pending_since'", [(string) ($f->time + 999)]);
     $check->run($f->service);
     T::same((string) $f->time, $since(), 'Zeitpunkt in der Zukunft: neu gesetzt');
     $f->minutes(61);
     $check->run($f->service);
-    T::same('unbekannt', json_decode($f->row('schema.pending')->context_json, true)['installed_schema'], 'ungültiger Stand: unbekannt');
+    $context = json_decode($f->row('schema.pending')->context_json, true);
+    T::same(['unbekannt', 'unbekannt'], [$context['installed_schema'], $context['installed_version']], 'ungültiger Stand: unbekannt');
     (new EventSources(static fn (): AlertService => $f->service))->schemaUpdated('v27', 'v28');
     T::check($f->row('schema.pending')->resolved_at !== null, 'gelungenes Datenbank-Update entwarnt sofort');
 
@@ -1942,6 +2040,70 @@ T::run('Prüfer schema.pending: eine Stunde Wartezeit, Entwarnung', static funct
     T::same('v27', $runner->pendingSchemaVersion(), 'v27 gespeichert: ausstehend');
     $db->execute("UPDATE cms_settings SET option_value = ? WHERE option_name = 'db_schema_version'", [CMS\SchemaManager::SCHEMA_VERSION]);
     T::same(null, $runner->pendingSchemaVersion(), 'Ziel erreicht: nichts');
+});
+
+T::run('Audit 4.3 CLI-06: Prüfer schema.pending meldet offenen Versionsstand, unvollständiges Schema und Downgrade', static function (): void {
+    $runner = CMS\DatabaseUpdateRunner::class;
+    T::same(
+        [$runner::STATE_CURRENT, $runner::STATE_PENDING, $runner::STATE_PENDING, $runner::STATE_DOWNGRADE],
+        [
+            $runner::updateState(schemaStatus('v28', '4.3.3', false, false)),
+            $runner::updateState(schemaStatus('v28', '4.3.1', false, true)),
+            $runner::updateState(schemaStatus('v28', '4.3.3', true, false, false, ['table:foo'])),
+            $runner::updateState(schemaStatus('v29', '9.9.9', true, false, true)),
+        ],
+        'updateState(): aktuell, Version offen, Schema offen, Downgrade geht vor'
+    );
+
+    $db = alertDatabase();
+    $f = new AlertFixture($db);
+    $target = CMS\SchemaManager::SCHEMA_VERSION;
+    $status = schemaStatus($target, '4.3.1', false, true);
+    $check = new SchemaPendingCheck($db, static function () use (&$status): array {
+        return $status;
+    }, fn (): int => $f->time);
+    $since = static fn (): ?string => ($v = $db->get_var("SELECT option_value FROM cms_settings WHERE option_name = 'alerts.schema_pending_since'")) === null ? null : (string) $v;
+
+    T::same(['schema.pending' => 'waiting'], $check->run($f->service), 'nur Installationsversion offen: Wartezeit beginnt');
+    $f->minutes(60);
+    T::same(['schema.pending' => 'raised'], $check->run($f->service), 'nur Installationsversion offen: nach 60 min Alarm');
+    $row = $f->row('schema.pending');
+    $context = json_decode($row->context_json, true);
+    T::same(['warning', 'Datenbank-Update ausstehend', 'pending', '4.3.1', CMS\Version::CURRENT, $target], [$row->severity, $row->title, $context['state'] ?? null, $context['installed_version'] ?? null, $context['target_version'] ?? null, $context['installed_schema'] ?? null], 'Versionsstand: warning mit Versionen im Kontext');
+    T::check(str_contains((string) $row->message, 'Version ' . CMS\Version::CURRENT) && str_contains((string) $row->message, 'schema:update') && str_contains((string) $row->message, 'installiert: 4.3.1'), 'Versionsstand: Text nennt Zielversion und schema:update', (string) $row->message);
+
+    $status = schemaStatus($target, CMS\Version::CURRENT, false, false);
+    T::same(['schema.pending' => 'resolved'], $check->run($f->service), 'Schema und Version aktuell: entwarnt');
+    T::check($f->row('schema.pending')->resolved_at !== null && $since() === null, 'entwarnt, Zeitpunkt gelöscht');
+
+    $f->minutes(1);
+    $status = schemaStatus($target, '9.9.9', false, false, true);
+    T::same(['schema.pending' => 'waiting'], $check->run($f->service), 'Downgrade: Wartezeit beginnt (bisher entwarnt)');
+    $f->minutes(60);
+    T::same(['schema.pending' => 'raised'], $check->run($f->service), 'Downgrade: nach 60 min Alarm');
+    $row = $f->row('schema.pending');
+    T::same(['Datenbank neuer als der Code', 'downgrade', '9.9.9'], [$row->title, json_decode($row->context_json, true)['state'] ?? null, json_decode($row->context_json, true)['installed_version'] ?? null], 'Downgrade: eigener Titel und Zustand');
+    T::check(str_contains((string) $row->message, 'neuer als dieser Core (Version ' . CMS\Version::CURRENT), 'Downgrade: Text nennt den Core', (string) $row->message);
+
+    $status = schemaStatus($target, CMS\Version::CURRENT, false, false);
+    $check->run($f->service);
+    $f->minutes(1);
+    $status = schemaStatus($target, CMS\Version::CURRENT, true, false, false, ['table:foo', 'column:bar.baz (Kommentar/Kollation)', '<script>', 'table:b']);
+    $check->run($f->service);
+    $f->minutes(60);
+    T::same(['schema.pending' => 'raised'], $check->run($f->service), 'unvollständiges Schema: nach 60 min Alarm');
+    $row = $f->row('schema.pending');
+    T::same(4, json_decode($row->context_json, true)['missing_count'] ?? null, 'unvollständiges Schema: Anzahl fehlender Elemente');
+    T::check(str_contains((string) $row->message, 'unvollständig') && str_contains((string) $row->message, 'table:foo, column:bar.baz (Kommentar/Kollation), unbekannt)') && !str_contains((string) $row->message, 'table:b'), 'unvollständiges Schema: höchstens drei Elemente im Text, fremde Zeichen ersetzt', (string) $row->message);
+
+    // Echte Bewertung über create(): gleiches Schema, Installationsversion daneben (bisher „aktuell“ entwarnt).
+    $real = alertDatabase();
+    $g = new AlertFixture($real);
+    $real->execute("INSERT INTO cms_settings (option_name, option_value, autoload) VALUES ('db_schema_version', ?, 1), ('installed_cms_schema_version', ?, 1), ('installed_cms_version', '9.9.9', 1)", [$target, $target]);
+    T::same(['schema.pending' => 'waiting'], SchemaPendingCheck::create($real)->run($g->service), 'Core-Downgrade bei gleichem Schema: nicht entwarnt');
+    $real->execute("UPDATE cms_settings SET option_value = '4.3.1' WHERE option_name = 'installed_cms_version'");
+    $real->execute("DELETE FROM cms_settings WHERE option_name = 'alerts.schema_pending_since'");
+    T::same(['schema.pending' => 'waiting'], SchemaPendingCheck::create($real)->run($g->service), 'Installationsversion hinter dem Code bei gleichem Schema: nicht entwarnt');
 });
 
 T::run('Prüfer: Läufer und Schonfrist nach dem Upgrade', static function (): void {
@@ -2271,7 +2433,7 @@ T::run('Konsole alerts:list, alerts:test, alerts:ack', static function (): void 
     $test = new CMS\Cli\Commands\AlertsTestCommand($service);
     $ack = new CMS\Cli\Commands\AlertsAckCommand($service);
     T::same([false, true, true], [$list->writes(), $test->writes(), $ack->writes()], 'list liest, test und ack schreiben');
-    foreach (['alerts:list', 'alerts:test', 'alerts:ack'] as $name) {
+    foreach (['alerts:list', 'alerts:test', 'alerts:ack', 'alerts:resolve'] as $name) {
         T::check(array_key_exists($name, CMS\Cli\Application::coreCommands()), $name . ' ist ein Core-Befehl');
     }
 
@@ -2316,6 +2478,111 @@ T::run('Konsole alerts:list, alerts:test, alerts:ack', static function (): void 
     foreach ([[new CMS\Cli\Commands\AlertsListCommand($none), ['alerts:list']], [new CMS\Cli\Commands\AlertsTestCommand($none), ['alerts:test']], [new CMS\Cli\Commands\AlertsAckCommand($none), ['alerts:ack', 'disk.low']]] as [$command, $argv]) {
         T::same([3, 'schema_pending'], array_slice($run($command, $argv), 0, 2), $argv[0] . ' vor v28: Exit 3');
     }
+});
+
+T::run('Audit 4.3 ALERT-05: Entwarnen von Hand (alerts:resolve, Monitoring → Alarme)', static function (): void {
+    $db = alertDatabase();
+    $f = new AlertFixture($db);
+    $f->types = new AlertTypes(static fn (): array => [shopAlertType(['severity' => 'error'])]);
+    $f->service = $f->service([$f->notice, $f->webhook, $f->mail]);
+    T::same(AlertOutcome::Delivered, $f->service->raise(new Alert('plugin:shop:sync', 'plugin:shop', 'error', 'Abgleich hängt', '')), 'Plugin-Alarm zugestellt');
+    T::same(AlertOutcome::Delivered, $f->service->raise(new Alert('plugin:shop:sync:eu', 'plugin:shop', 'error', 'Abgleich hängt', '')), 'zweiter Plugin-Alarm zugestellt');
+    $f->raise('cron.failed:daily', 'error');
+    $f->raise('disk.low', 'warning', 'system');
+    // Plugin ohne Alarmtypen (bis 4.3.1 beim Laden deaktiviert): die Zeilen bleiben offen.
+    $f->types = new AlertTypes(static fn (): array => []);
+    $f->service = $f->service([$f->notice, $f->webhook, $f->mail]);
+    $resolvedKeys = [];
+    $hook = static function (string $key) use (&$resolvedKeys): void {
+        $resolvedKeys[] = $key;
+    };
+    Hooks::addAction('cms_alert_resolved', $hook);
+    try {
+        T::same(true, $f->service->resolveManually('plugin:shop:sync', 7, 'admin'), 'verwaister Plugin-Alarm von Hand entwarnt');
+        $row = $f->row('plugin:shop:sync');
+        T::same([$f->now(), $f->now(), '7'], [$row->resolved_at, $row->acknowledged_at, (string) $row->acknowledged_by], 'entwarnt und zugleich bestätigt (Konto 7)');
+        $last = $f->mail->deliveries[count($f->mail->deliveries) - 1];
+        T::same(['resolved:plugin:shop:sync', AlertService::MANUAL_RESOLVE_MESSAGES['admin']], [$last->kind . ':' . $last->alert->key, $last->resolvedMessage], 'Entwarnungsmail mit dem Text „Von Hand entwarnt …“');
+        T::same([], array_values(array_filter($f->webhook->keys(), static fn (string $key): bool => str_starts_with($key, 'resolved:'))), 'Webhook ohne Entwarnung');
+        T::same(['plugin:shop:sync'], $resolvedKeys, 'Hook cms_alert_resolved');
+        T::same(['alerts.resolved_manually', 'Alarm von Hand entwarnt: plugin:shop:sync', ['alert_key' => 'plugin:shop:sync', 'origin' => 'admin'], 'warning'], $f->audit[count($f->audit) - 1], 'Audit alerts.resolved_manually');
+        T::check(!in_array('plugin:shop:sync', array_column($f->service->pendingAlerts(100), 'alert_key'), true), 'nicht mehr unter den offenen Alarmen');
+        T::same([false, false, false, false], [
+            $f->service->resolveManually('plugin:shop:sync', 7, 'admin'),
+            $f->service->resolveManually('gibt.esnicht', 7, 'admin'),
+            $f->service->resolveManually('kaputt!', 7, 'admin'),
+            $f->service->resolveManually('disk.low', 7, 'web'),
+        ], 'schon entwarnt, unbekannt, ungültig, fremde Herkunft: false');
+        T::same(null, $f->row('disk.low')->resolved_at, 'disk.low bleibt offen');
+        $f->raise('cron.stale', 'error');
+        T::same([true, false], [$f->service->resolve('cron.stale'), $f->service->resolve('cron.stale')], 'resolve() liefert true nur beim Entwarnen');
+        T::same(true, $f->service->acknowledge('disk.low', 5), 'disk.low vorher bestätigt');
+        T::same(true, $f->service->resolveManually('disk.low', 7, 'admin'), 'bestätigten offenen Alarm entwarnen');
+        T::same('5', (string) $f->row('disk.low')->acknowledged_by, 'bestehende Bestätigung bleibt');
+        $f->minutes(1);
+        $f->raise('disk.low', 'warning', 'system');
+        T::same([null, null], [$f->row('disk.low')->resolved_at, $f->row('disk.low')->acknowledged_at], 'besteht der Zustand weiter: neue Phase, offen und unbestätigt');
+    } finally {
+        Hooks::removeAction('cms_alert_resolved', $hook);
+    }
+
+    // Seit 4.3.3 zählt resolveSource() nur wirklich entwarnte Alarme.
+    T::same(1, $f->service->resolveSource('plugin:shop', 'Plugin deaktiviert.'), 'resolveSource(): nur der noch offene Alarm zählt');
+
+    $off = new AlertFixture(alertDatabase(), ['alerts.send_resolved' => '0']);
+    $off->raise('update.failed', 'error', 'update');
+    T::same(true, $off->service->resolveManually('update.failed', null, 'cli'), 'ohne Entwarnungsmail: entwarnt');
+    T::same([], array_values(array_filter($off->mail->keys(), static fn (string $key): bool => str_starts_with($key, 'resolved:'))), 'alerts.send_resolved = 0: keine Entwarnungsmail');
+    T::same([null, false], [$off->row('update.failed')->acknowledged_by, $off->row('update.failed')->acknowledged_at === null], 'Konsole: ohne Konto bestätigt');
+
+    // Seite Monitoring → Alarme
+    $canManage = true;
+    $admin = new AlertAdmin($f->service, new AlertSettings($db), static function () use (&$canManage): bool {
+        return $canManage;
+    }, static fn (): ?int => 7, fn (): int => $f->time, static function (): void {
+    });
+    $result = $admin->resolve(['alert_key' => 'cron.failed:daily']);
+    T::check($result['success'] === true && str_starts_with($result['message'] ?? '', 'Alarm entwarnt und bestätigt: cron.failed:daily.'), 'Seite: entwarnt', T::export($result));
+    T::same(['success' => false, 'error' => 'Der Alarm ist nicht mehr offen (schon entwarnt oder unbekannt).'], $admin->resolve(['alert_key' => 'cron.failed:daily']), 'Seite: zweites Mal');
+    T::same(['success' => false, 'error' => 'Unbekannter Alarm.'], $admin->resolve(['alert_key' => ['x']]), 'Seite: Array statt Schlüssel');
+    $f->raise('backup.stale', 'warning', 'backup');
+    $canManage = false;
+    T::same(['success' => false, 'error' => 'Für Alarme fehlt das Recht „manage_alerts“.'], $admin->resolve(['alert_key' => 'backup.stale']), 'Seite: ohne manage_alerts verweigert');
+    T::same(null, $f->row('backup.stale')->resolved_at, 'ohne Recht bleibt der Alarm offen');
+
+    // Konsole alerts:resolve
+    $run = static function (CMS\Cli\Command $command, array $argv): array {
+        $out = fopen('php://memory', 'w+');
+        try {
+            $result = $command->execute(CMS\Cli\Input::parse($argv, static fn (): array => $command->options()), new CMS\Cli\Output(CMS\Cli\Output::QUIET, $out, $out));
+        } catch (CMS\Cli\UsageException $e) {
+            return [2, $e->getMessage(), []];
+        }
+
+        return [$result->exitCode(), $result->code !== '' ? $result->code : $result->message, $result->data];
+    };
+    $cmd = new CMS\Cli\Commands\AlertsResolveCommand(static fn (): AlertService => $f->service);
+    T::same([true, true], [$cmd->writes(), array_key_exists('alerts:resolve', CMS\Cli\Application::coreCommands())], 'alerts:resolve schreibt und ist ein Core-Befehl');
+    $f->types = new AlertTypes(static fn (): array => [shopAlertType(['severity' => 'error'])]);
+    $f->service = $f->service([$f->notice, $f->webhook, $f->mail]);
+    $f->minutes(1);
+    T::same(AlertOutcome::Delivered, $f->service->raise(new Alert('plugin:shop:sync:eu', 'plugin:shop', 'error', 'Abgleich hängt', '')), 'Plugin-Alarm erneut gemeldet');
+    foreach ([['alerts:resolve'], ['alerts:resolve', 'backup.stale', '--source=plugin:shop'], ['alerts:resolve', 'Kaputt'], ['alerts:resolve', '--source=cron']] as $argv) {
+        T::same(2, $run($cmd, $argv)[0], implode(' ', $argv) . ': Exit 2');
+    }
+    T::same('Genau eins angeben: <schlüssel> oder --source=plugin:<slug>.', $run($cmd, ['alerts:resolve'])[1], 'ohne Schlüssel und Quelle: Meldung');
+    T::same([1, 'not_found'], array_slice($run($cmd, ['alerts:resolve', 'gibt.esnicht']), 0, 2), 'unbekannt: Exit 1');
+    [$exit, $message, $data] = $run($cmd, ['alerts:resolve', '--source=plugin:shop']);
+    T::same([0, 1, ['plugin:shop:sync:eu'], 'plugin:shop'], [$exit, $data['count'] ?? null, $data['alerts'] ?? null, $data['source'] ?? null], '--source: offene Alarme der Quelle entwarnt', $message);
+    $row = $f->row('plugin:shop:sync:eu');
+    T::same([null, false, false], [$row->acknowledged_by, $row->acknowledged_at === null, $row->resolved_at === null], 'Konsole: entwarnt und ohne Konto bestätigt');
+    T::same([1, 'not_found'], array_slice($run($cmd, ['alerts:resolve', '--source=plugin:shop']), 0, 2), '--source zweites Mal: Exit 1');
+    [$exit, $message, $data] = $run($cmd, ['alerts:resolve', 'backup.stale']);
+    T::same([0, ['count' => 1, 'alerts' => ['backup.stale']]], [$exit, $data], 'Schlüssel: entwarnt');
+    T::check(str_starts_with($message, 'Alarm entwarnt und bestätigt: backup.stale.'), 'Schlüssel: Meldung', $message);
+    T::same(['resolved' => 2], $cmd->auditMetadata(CMS\Ops\RunResult::ok('', ['count' => 2])), 'Audit-Metadaten: Anzahl');
+    $fresh = new AlertFixture(MariaDbTestDatabase::create('+00:00'));
+    T::same([3, 'schema_pending'], array_slice($run(new CMS\Cli\Commands\AlertsResolveCommand(static fn (): AlertService => $fresh->service), ['alerts:resolve', 'disk.low']), 0, 2), 'vor v28: Exit 3');
 });
 
 // Als letzter Block: setzt PLUGIN_PATH für den Rest des Prozesses und die Singletons von PluginManager und Datenbank.

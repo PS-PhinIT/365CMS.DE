@@ -26,6 +26,11 @@ final class DatabaseUpdateRunner
     private const INSTALLED_SCHEMA_OPTION = 'installed_cms_schema_version';
     private const DATABASE_SCHEMA_OPTION = 'db_schema_version';
 
+    /** Audit 4.3 CLI-06: Bewertung von {@see getStatus()} durch {@see updateState()}. */
+    public const STATE_CURRENT = 'current';
+    public const STATE_PENDING = 'pending';
+    public const STATE_DOWNGRADE = 'downgrade';
+
     public function __construct(private readonly Database $db)
     {
     }
@@ -80,9 +85,29 @@ final class DatabaseUpdateRunner
     }
 
     /**
+     * Audit 4.3 CLI-06 (4.3.3): Bewertung eines Ergebnisses von {@see getStatus()} wie bei `status`, `schema:status`
+     * und der Vorprüfung. Ein Downgrade geht vor; ausstehend ist ein Schema- oder Versionsstand hinter dem Code oder
+     * ein unvollständiges Schema. Ohne Datenbankzugriff.
+     *
+     * @param array<string, mixed> $status
+     * @return self::STATE_*
+     */
+    public static function updateState(array $status): string
+    {
+        if (!empty($status['downgrade_detected'])) {
+            return self::STATE_DOWNGRADE;
+        }
+
+        return !empty($status['schema_update_required']) || !empty($status['version_update_required'])
+            ? self::STATE_PENDING
+            : self::STATE_CURRENT;
+    }
+
+    /**
      * Installierter Schema-Stand, wenn er hinter `SchemaManager::SCHEMA_VERSION` liegt, sonst null (4.3.0, W3.4).
-     * Liest nur die Versions-Einstellungen, ohne die Integritätsprüfung von {@see getStatus()}; für den stündlichen
-     * Prüfer `schema.pending`. Ohne gespeicherten Stand (Neuinstallation ohne Eintrag) ebenfalls null.
+     * Liest nur die Versions-Einstellungen, ohne die Integritätsprüfung von {@see getStatus()}. Seit 4.3.3 nicht mehr
+     * vom Prüfer `schema.pending` genutzt (der liest getStatus(), Audit 4.3 CLI-06). Ohne gespeicherten Stand
+     * (Neuinstallation ohne Eintrag) ebenfalls null.
      */
     public function pendingSchemaVersion(): ?string
     {
@@ -119,21 +144,26 @@ final class DatabaseUpdateRunner
         try {
             $lock = JobLock::acquire('schema', 1800, 'schema:' . PHP_SAPI);
         } catch (JobLockException $e) {
-            error_log('DatabaseUpdateRunner::run lock unavailable: ' . $this->sanitizeDiagnosticText($e->path()));
+            error_log('DatabaseUpdateRunner::run lock unavailable: ' . $this->sanitizeDiagnosticText($e->path()) . ' (' . $e->reason() . ')');
 
             return [
                 'success' => false,
                 'error_code' => 'lock_unavailable',
-                'message' => 'Die Sperrdatei für das Datenbank-Update konnte nicht angelegt werden (Schreibrechte im Cache-Verzeichnis prüfen).',
+                // Audit 4.3 OPS-01 (4.3.3): Hinweis nennt die Ursache (auch „für alle beschreibbar“).
+                'message' => 'Die Sperrdatei für das Datenbank-Update konnte nicht angelegt werden. ' . $e->advice(),
                 'before' => $before,
                 'after' => $before,
             ];
         }
         if ($lock === null) {
+            // Audit 4.3 F7-1 (4.3.3): Die Wiederherstellung hält die Sperre `schema` für ihre ganze Dauer.
+            $holder = JobLock::holder('schema');
+            $what = str_starts_with((string) ($holder['source'] ?? ''), 'backup:restore') ? 'Eine Wiederherstellung' : 'Ein Datenbank-Update';
+
             return [
                 'success' => false,
                 'error_code' => 'lock_active',
-                'message' => JobLock::busyMessage('schema', 'Ein Datenbank-Update'),
+                'message' => JobLock::busyMessage('schema', $what),
                 'before' => $before,
                 'after' => $before,
             ];

@@ -723,6 +723,37 @@ try {
         T::same([], array_values(array_diff($freshStructure, $structure($db))), 'Reparatur: Struktur wie Neuinstallation');
     });
 
+    // Audit 4.3 F7-2 (4.3.3): Hält ein anderer Prozess die Sperre schema (Datenbank-Update, Wiederherstellung), lässt der
+    // erste Request nach dem Core-Tausch die Migration aus; das Datenbank-Update danach holt sie nach.
+    T::run('Audit 4.3 F7-2: erster Request bei belegter Sperre schema migriert nicht', static function () use ($createDb, $step, $tmp, $prefix, $pdo, $sources, $target): void {
+        if (!isset($sources['4.2.0 (v27)'])) {
+            T::info('übersprungen: Ausgangsstand 4.2.0 steht weder als Paket unter RELEASE/ noch als Git-Tag zur Verfügung');
+
+            return;
+        }
+        $db = $prefix . 'f72';
+        $createDb($db);
+        T::same([], $step($sources['4.2.0 (v27)'], $db, 'install')['install_errors'] ?? ['?'], '4.2.0: Ausgangsstand installiert');
+        $lockDir = $tmp . '/v41/cache/locks';
+        @mkdir($lockDir, 0775, true);
+        $handle = fopen($lockDir . '/schema.lock', 'c+');
+        T::check(is_resource($handle) && flock($handle, LOCK_EX | LOCK_NB), 'Testprozess hält die Sperre schema');
+        try {
+            $boot = $step($tmp . '/v41', $db, 'boot');
+            T::same(['v27', []], [$boot['schema'] ?? '', $boot['errors'] ?? ['?']], 'Sperre belegt: Marke bleibt v27, kein Fehler', json_encode($boot, JSON_UNESCAPED_UNICODE));
+            T::same([], glob($tmp . '/v41/cache/db_*.flag') ?: [], 'keine Flag-Datei geschrieben (der nächste Request prüft erneut)');
+            $update = $step($tmp . '/v41', $db, 'update');
+            T::same([false, 'lock_active'], [$update['success'] ?? null, $update['error_code'] ?? ''], 'Datenbank-Update bei belegter Sperre: lock_active');
+        } finally {
+            flock($handle, LOCK_UN);
+            fclose($handle);
+        }
+        $update = $step($tmp . '/v41', $db, 'update');
+        T::same([true, $target], [$update['success'] ?? null, $update['schema'] ?? ''], 'Sperre frei: Datenbank-Update hebt auf ' . $target, json_encode($update, JSON_UNESCAPED_UNICODE));
+        T::same([], $step($tmp . '/v41', $db, 'status')['missing'] ?? ['?'], 'Integritätsprüfung danach: nichts fehlt');
+        $pdo->exec("DROP DATABASE IF EXISTS `{$db}`");
+    });
+
     // Kollation: die Community-Tabellen tragen utf8mb4_unicode_ci unabhängig vom Standard der Datenbank (utf8mb4_general_ci hier).
     T::run('Kollation der Community-Tabellen unabhängig vom Standard der Datenbank', static function () use ($pdo, $prefix, $repo): void {
         if (!defined('ABSPATH')) {

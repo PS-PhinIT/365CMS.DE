@@ -5,6 +5,10 @@
  * Verantwortlich für:
  * - Hinzufügen fehlender Spalten / Indizes zu bestehenden Tabellen (ALTER TABLE)
  * - Öffentliche repairTables()-Methode (Diagnose → Tabellen-Reparatur)
+ * - Audit 4.3 F7-2 (4.3.3): Migration und Reparatur nur unter der Betriebssperre `schema` ({@see runUnderSchemaLock()}),
+ *   dieselbe wie Datenbank-Update und Wiederherstellung. Belegt: Die automatische Migration beim Start überspringt,
+ *   die Reparatur meldet „läuft bereits“. `CMS_SCHEMA_BOOTSTRAP_LOCK` = false (config/app.php) schaltet die Sperre nur
+ *   für die automatische Migration ab (Verhalten bis 4.3.2).
  *
  * Ausgelagert aus Database.php, um die God-Klasse aufzuteilen.
  *
@@ -15,6 +19,8 @@ declare(strict_types=1);
 
 namespace CMS;
 
+use CMS\Ops\JobLock;
+use CMS\Ops\JobLockException;
 use PDOException;
 
 if (!defined('ABSPATH')) {
@@ -37,6 +43,12 @@ class MigrationManager
     /** Option mit den Fehlern des letzten Migrationslaufs (JSON), siehe failures(). */
     public const FAILURES_OPTION = 'db_migration_failures';
 
+    /** Audit 4.3 F7-2: Betriebssperre für Schemaänderungen (wie DatabaseUpdateRunner) und ihr Ablauf. */
+    public const LOCK_NAME = 'schema';
+    public const LOCK_TTL_SECONDS = 1800;
+    /** Konstante, die mit false die Sperre der automatischen Migration abschaltet (Verhalten bis 4.3.2). */
+    public const BOOTSTRAP_LOCK_CONSTANT = 'CMS_SCHEMA_BOOTSTRAP_LOCK';
+
     public function __construct(Database $db)
     {
         $this->db     = $db;
@@ -51,6 +63,57 @@ class MigrationManager
      * @return list<string> unerwartete Fehler der erzwungenen Migrationen (leer = alle Schritte ohne Fehler)
      */
     public function repairTables(): array
+    {
+        // Audit 4.3 F7-2 (4.3.3): unter der Sperre schema; hält sie dieser Prozess schon (Datenbank-Update, Diagnose),
+        // läuft die Reparatur direkt. Belegt: Meldung statt paralleler Reparatur.
+        $this->failures = [];
+        $ran = self::runUnderSchemaLock(fn () => $this->repairTablesLocked(), 'repair:' . PHP_SAPI, false);
+        if (!$ran) {
+            return [JobLock::busyMessage(self::LOCK_NAME, 'Ein Datenbank-Update')];
+        }
+
+        return $this->failures;
+    }
+
+    /**
+     * Führt `$work` unter der Sperre `schema` aus (Audit 4.3 F7-2). true = gelaufen, false = Sperre belegt (nichts
+     * getan, kein Log). Hält dieser Prozess die Sperre schon ({@see JobLock::isHeldHere()}), läuft `$work` direkt. Ist die
+     * Sperrdatei nicht anlegbar, läuft `$work` ohne Sperre wie bis 4.3.2 (Verfügbarkeit vor Ausschluss) und schreibt eine
+     * Zeile ins PHP-Fehlerprotokoll. `$automatic` (Start-Migration): `CMS_SCHEMA_BOOTSTRAP_LOCK` = false lässt die Sperre
+     * weg; Reparatur und Diagnose sperren immer.
+     *
+     * @param callable(): mixed $work
+     */
+    public static function runUnderSchemaLock(callable $work, string $source, bool $automatic = true): bool
+    {
+        if (JobLock::isHeldHere(self::LOCK_NAME)
+            || ($automatic && defined(self::BOOTSTRAP_LOCK_CONSTANT) && constant(self::BOOTSTRAP_LOCK_CONSTANT) === false)) {
+            $work();
+
+            return true;
+        }
+        try {
+            $lock = JobLock::acquire(self::LOCK_NAME, self::LOCK_TTL_SECONDS, $source);
+        } catch (JobLockException $e) {
+            error_log('MigrationManager: Sperre schema nicht anlegbar (' . $e->reason() . '), Migration ohne Sperre: ' . $e->path());
+            $work();
+
+            return true;
+        }
+        if ($lock === null) {
+            return false;
+        }
+        try {
+            $work();
+        } finally {
+            $lock->release();
+        }
+
+        return true;
+    }
+
+    /** Reparatur unter der Sperre schema: Flag löschen, Tabellen anlegen, Migrationen erzwingen. */
+    private function repairTablesLocked(): void
     {
         $schemaManager = new SchemaManager($this->db);
 
@@ -69,8 +132,6 @@ class MigrationManager
         // bei bereits gespeicherter Zielversion aus – sonst ergänzt sie Spalten, die nur hier angelegt werden
         // (z. B. login_attempts.action, mail_queue.locked_at), nie wieder.
         $this->run(true);
-
-        return $this->failures;
     }
 
     /**
@@ -96,18 +157,46 @@ class MigrationManager
     public function run(bool $force = false): void
     {
         $this->failures = [];
+        if (!$this->isPending($force)) {
+            return;
+        }
+        // Audit 4.3 F7-2 (4.3.3): nur unter der Sperre schema; belegt (Datenbank-Update, Wiederherstellung, anderer
+        // Request) überspringt die Start-Migration, eine erzwungene meldet es über failures(). Unter der Sperre erneut
+        // prüfen: Der vorige Halter kann gerade fertig geworden sein.
+        $ran = self::runUnderSchemaLock(function () use ($force): void {
+            if ($this->isPending($force, false)) {
+                $this->migrate();
+            }
+        }, ($force ? 'repair:' : 'bootstrap:') . PHP_SAPI, !$force);
+        if (!$ran && $force) {
+            $this->failures = [JobLock::busyMessage(self::LOCK_NAME, 'Ein Datenbank-Update')];
+        }
+    }
+
+    /** Steht eine Migration an? Ein SELECT, ohne Sperre. */
+    private function isPending(bool $force, bool $log = true): bool
+    {
         $currentVersion = $this->getCurrentVersion();
         if ($currentVersion !== '' && preg_match('/^v\d+$/i', $currentVersion) !== 1) {
-            error_log('MigrationManager: Unbekannte Schema-Version wird nicht automatisch überschrieben: ' . $currentVersion);
-            return;
+            if ($log) {
+                error_log('MigrationManager: Unbekannte Schema-Version wird nicht automatisch überschrieben: ' . $currentVersion);
+            }
+
+            return false;
         }
         // Höhere bekannte Schema-Marker dürfen bei älterem Code niemals überschrieben werden; gleicher Stand nur bei
         // ausdrücklicher Reparatur ($force).
         $comparison = $this->compareSchemaVersions($currentVersion, self::SCHEMA_VERSION);
         if ($comparison > 0 || ($comparison === 0 && !$force)) {
-            return;
+            return false;
         }
 
+        return true;
+    }
+
+    /** Die Migrationsschritte selbst (unter der Sperre schema). */
+    private function migrate(): void
+    {
         $p   = $this->prefix;
         $pdo = $this->db->getPdo();
         $charset = defined('DB_CHARSET') ? (string) DB_CHARSET : 'utf8mb4';

@@ -9,6 +9,7 @@ use CMS\Auth\Passkey\WebAuthnAdapter;
 use CMS\Cli\AbstractCommand;
 use CMS\Cli\Input;
 use CMS\Cli\Output;
+use CMS\Cli\UsageException;
 use CMS\Logger;
 use CMS\Ops\RunResult;
 use CMS\Services\MailService;
@@ -23,9 +24,11 @@ if (!defined('ABSPATH')) {
  * Backup-Codes (`TotpAdapter::disable()`, Audit `mfa_disabled`) und die MFA-Fehlversuche, und informiert das Konto
  * per Mail. Zerstörend: verlangt eine Bestätigung, der Eintrag `cli.user:mfa-reset` hat den Schweregrad `warning`.
  *
- * Seit 4.3.2 (Audit 4.3 CLI-05): Passkeys melden ohne TOTP allein an. Der Befehl nennt verbleibende Passkeys
- * (`data.passkeys`, Warnung); `--revoke-passkeys` entfernt alle (Audit `passkeys_revoked`), `--end-sessions` beendet
- * alle Sitzungen und API-Tokens (`Auth::revokeAllSessions()`, Initiator `cli`). Beides wirkt auch ohne TOTP.
+ * Seit 4.3.2 (Audit 4.3 CLI-05): Passkeys melden ohne TOTP allein an; `--end-sessions` beendet alle Sitzungen und
+ * API-Tokens (`Auth::revokeAllSessions()`, Initiator `cli`). Seit 4.3.3 entfernt der Befehl standardmäßig alle
+ * Passkeys des Kontos (Audit `passkeys_revoked`, `data.passkeys_revoked`), auch ohne TOTP; `--keep-passkeys` behält
+ * sie (Warnung, `data.passkeys`). `--revoke-passkeys` bleibt als wirkungsloser Kompatibilitätsschalter erlaubt;
+ * zusammen mit `--keep-passkeys`: Exit 2 `invalid_option`.
  */
 final class UserMfaResetCommand extends AbstractCommand
 {
@@ -37,7 +40,8 @@ final class UserMfaResetCommand extends AbstractCommand
     public function options(): array
     {
         return UserLookup::OPTION + [
-            'revoke-passkeys' => ['description' => 'auch alle Passkeys des Kontos entfernen'],
+            'keep-passkeys' => ['description' => 'Passkeys des Kontos behalten (Standard seit 4.3.3: alle entfernen)'],
+            'revoke-passkeys' => ['description' => 'veraltet, ohne Wirkung: Passkeys werden seit 4.3.3 standardmäßig entfernt'],
             'end-sessions' => ['description' => 'alle Sitzungen und API-Tokens des Kontos beenden'],
         ];
     }
@@ -59,6 +63,11 @@ final class UserMfaResetCommand extends AbstractCommand
 
     public function execute(Input $input, Output $output): RunResult
     {
+        // Audit 4.3 CLI-05: Widersprüchliche Schalter vor jeder Änderung abweisen.
+        $keep = $input->flag('keep-passkeys');
+        if ($keep && $input->flag('revoke-passkeys')) {
+            throw new UsageException('invalid_option', 'Die Optionen --keep-passkeys und --revoke-passkeys schließen sich aus.');
+        }
         $user = UserLookup::fromInput($input);
         if ($user === null) {
             return RunResult::failure(RunResult::ERROR, 'user_not_found', 'Kein Konto zu --user gefunden.');
@@ -73,15 +82,16 @@ final class UserMfaResetCommand extends AbstractCommand
             LoginLockoutService::clear($userId, '', '', ['mfa']);
             $totpReset = true;
         }
-        // Audit 4.3 CLI-05: Ohne TOTP meldet jeder Passkey allein an (auch ohne User Verification); entfernen nur auf Wunsch.
+        // Audit 4.3 CLI-05 (seit 4.3.3): Ohne TOTP meldet jeder Passkey allein an (auch ohne User Verification);
+        // deshalb standardmäßig alle entfernen, `--keep-passkeys` behält sie.
         $passkeys = WebAuthnAdapter::instance();
-        $revoked = $input->flag('revoke-passkeys') ? $passkeys->deleteAllForUser($userId) : 0;
+        $revoked = $keep ? 0 : $passkeys->deleteAllForUser($userId);
         $remaining = count($passkeys->getCredentialIdsForUser($userId));
         $endSessions = $input->flag('end-sessions');
         $sessionsEnded = $endSessions && Auth::instance()->revokeAllSessions($userId, 'cli');
         $data += ['two_factor_reset' => $totpReset, 'passkeys_revoked' => $revoked, 'passkeys' => $remaining, 'sessions_ended' => $sessionsEnded];
         $warnings = $remaining > 0
-            ? ['Das Konto hat weiterhin ' . $remaining . ' Passkey(s); sie melden ohne weiteren Faktor an. Mit --revoke-passkeys entfernen.']
+            ? ['Das Konto hat weiterhin ' . $remaining . ' Passkey(s)' . ($keep ? ' (--keep-passkeys)' : '') . '; sie melden ohne weiteren Faktor an.']
             : [];
 
         if (!$totpReset && $revoked === 0 && !$endSessions) {

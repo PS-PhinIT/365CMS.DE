@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Mail & Azure OAuth2
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.2 | **Status:** Stable
+> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Status:** Stable
 > **Route:** `/admin/mail-settings` (Tabs `transport`, `azure`, `graph`, `logs`, `queue`) | **Capability:** lesen `manage_settings` oder `manage_system`, schreiben `manage_settings` | **CSRF-Aktion:** `admin_mail_settings`
 
 ## English (summary)

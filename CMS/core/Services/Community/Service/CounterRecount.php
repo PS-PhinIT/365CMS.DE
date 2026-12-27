@@ -20,6 +20,9 @@
  * `$dryRun`: dieselben Abfragen ohne Sperren und ohne Schreiben; der Bericht nennt die Abweichungen. Nur der schreibende Lauf nimmt die
  * Betriebssperre `community-recount` (`JobLock`); ist sie belegt, liefert `run()` null.
  *
+ * Ein vollständiger schreibender Lauf (ohne `$dryRun` und ohne `$forumId`) hält seinen Zeitpunkt fest (`RecountHint::LAST_RUN`);
+ * damit endet der Hinweis „Community-Zähler neu berechnen“ (Audit 4.3 F7-8). Scheitert das Festhalten, bleibt der Lauf gültig.
+ *
  * @package CMSv2\Core\Services\Community
  */
 
@@ -34,6 +37,7 @@ use CMS\Services\Community\Repository\PostRepository;
 use CMS\Services\Community\Repository\RecountRepository;
 use CMS\Services\Community\Repository\TopicRepository;
 use CMS\Services\Community\Repository\UserStatsRepository;
+use CMS\Services\Community\Support\RecountHint;
 use CMS\Services\Community\Support\Transaction;
 
 if (!defined('ABSPATH')) {
@@ -72,6 +76,7 @@ final class CounterRecount
      * @return array{dry_run: bool, forum: int|null, checked: array{topics: int, posts: int, forums: int, members: int},
      *     changed: array{topics: int, posts: int, forums: int, members: int}, examples: list<string>}|null null = Sperre belegt
      * @throws \InvalidArgumentException unbekanntes Forum
+     * @throws \CMS\Ops\JobLockException Sperrdatei nicht anlegbar (seit 4.3.3 auch bei für alle beschreibbarem Sperrverzeichnis)
      */
     public function run(?int $forumId = null, bool $dryRun = false): ?array
     {
@@ -88,6 +93,10 @@ final class CounterRecount
         }
         try {
             $report = $this->recount($forumId, $forumIds, !$dryRun);
+            // Audit 4.3 F7-8: nur ein vollständiger schreibender Lauf beendet den Hinweis.
+            if (!$dryRun && $forumId === null) {
+                $this->remember();
+            }
         } finally {
             $lock?->release();
         }
@@ -99,6 +108,16 @@ final class CounterRecount
         }
 
         return $report;
+    }
+
+    /** Audit 4.3 F7-8: Zeitpunkt des vollständigen Laufs festhalten; ein Fehler dabei lässt den Lauf gelten. */
+    private function remember(): void
+    {
+        try {
+            RecountHint::recordRun($this->db, ($this->clock)());
+        } catch (\Throwable $e) {
+            Logger::instance()->withChannel('community')->warning('community:recount: Zeitpunkt des Laufs nicht gespeichert.', ['exception_class' => $e::class]);
+        }
     }
 
     /**

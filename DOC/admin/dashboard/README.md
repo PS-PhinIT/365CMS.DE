@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Dashboard
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.2 | **Status:** Stable
+> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Status:** Stable
 
 ## English (summary)
 

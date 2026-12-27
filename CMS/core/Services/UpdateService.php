@@ -2004,8 +2004,10 @@ class UpdateService
         } catch (JobLockException $e) {
             Logger::instance()->withChannel('updates.service')->error('Update install lock could not be opened.', [
                 'path' => $e->path(),
+                'reason' => $e->reason(),
             ]);
-            throw new \RuntimeException('Update-Sperrdatei konnte nicht geöffnet werden.', 0, $e);
+            // Audit 4.3 OPS-01 (4.3.3): Hinweis nennt die Ursache.
+            throw new \RuntimeException('Update-Sperrdatei konnte nicht geöffnet werden. ' . $e->advice(), 0, $e);
         }
 
         if ($lock === null) {

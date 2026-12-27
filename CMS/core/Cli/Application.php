@@ -33,6 +33,12 @@ final class Application
     /** `help plugins`: Befehle aus Plugins (lädt das CMS). */
     public const PLUGINS_TOPIC = 'plugins';
 
+    /**
+     * Audit 4.3 F7-3: Wert der Konstante `CMS_CLI_STRAY_OUTPUT`, mit dem Ausgaben neben {@see Output} im Text- und
+     * Quiet-Modus wie bis 4.3.2 auf STDOUT gehen; jeder andere Wert (Standard `capture`) fängt sie ab. `--json` fängt immer ab.
+     */
+    public const STRAY_OUTPUT_PASSTHROUGH = 'passthrough';
+
     /** Befehlsnamen: `bereich:aktion` oder ein einzelnes Wort (`status`, `check`). */
     public const NAME_PATTERN = '/^[a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)?\z/';
 
@@ -50,6 +56,8 @@ final class Application
     private array $pluginNotices = [];
     /** @var list<string> Namen der angenommenen Plugin-Befehle */
     private array $pluginNames = [];
+    /** Audit 4.3 F7-3: Puffer für Ausgaben neben Output während eines Laufs. */
+    private ?OutputCapture $capture = null;
 
     /**
      * @param array<string, Command> $commands
@@ -60,6 +68,7 @@ final class Application
      * @param ?\Closure(string): RunResult $preflight Vorprüfung je Profil
      * @param ?\Closure(array<string, Command>): mixed $plugins nach dem Laden des CMS: Rückgabe des Filters
      *        `cms_cli_commands` (4.3.0, W2.5); null = keine Plugin-Befehle
+     * @param bool $passthroughOutput Audit 4.3 F7-3: Ausgaben neben Output im Text- und Quiet-Modus nicht abfangen
      */
     public function __construct(
         array $commands,
@@ -68,7 +77,8 @@ final class Application
         ?\Closure $isRoot = null,
         ?\Closure $confirm = null,
         ?\Closure $preflight = null,
-        private readonly ?\Closure $plugins = null
+        private readonly ?\Closure $plugins = null,
+        private readonly bool $passthroughOutput = false
     ) {
         foreach ($commands as $name => $command) {
             $name = (string) $name;
@@ -95,7 +105,13 @@ final class Application
                 define('CMS_CLI_NO_PLUGINS', true);
             }
             \CMS\Bootstrap::instance();
-        }, plugins: static fn (array $core): mixed => \CMS\Hooks::applyFilters(PluginCommands::FILTER, [], $core));
+        }, plugins: static fn (array $core): mixed => \CMS\Hooks::applyFilters(PluginCommands::FILTER, [], $core), passthroughOutput: self::strayOutputPassthrough());
+    }
+
+    /** Audit 4.3 F7-3: `define('CMS_CLI_STRAY_OUTPUT', 'passthrough');` in config/app.php stellt das Verhalten bis 4.3.2 her. */
+    public static function strayOutputPassthrough(): bool
+    {
+        return defined('CMS_CLI_STRAY_OUTPUT') && constant('CMS_CLI_STRAY_OUTPUT') === self::STRAY_OUTPUT_PASSTHROUGH;
     }
 
     /**
@@ -138,6 +154,7 @@ final class Application
             'alerts:list' => new Commands\AlertsListCommand(),
             'alerts:test' => new Commands\AlertsTestCommand(),
             'alerts:ack' => new Commands\AlertsAckCommand(),
+            'alerts:resolve' => new Commands\AlertsResolveCommand(), // Audit 4.3 ALERT-05
             'alerts:check' => new Commands\AlertsCheckCommand(),
             'community:recount' => new Commands\CommunityRecountCommand(),
         ];
@@ -162,6 +179,28 @@ final class Application
         $script = 'php ' . (string) ($argv[0] ?? 'cli.php');
         $out = new Output(Output::modeFromArguments($args), $stdout ?? STDOUT, $stderr ?? STDERR);
 
+        // Audit 4.3 F7-3: Ausgaben neben Output (echo, angezeigte PHP-Warnungen aus Plugins) abfangen, damit STDOUT nur
+        // das Ergebnis trägt (mit --json genau ein Objekt). finish() hängt den Auszug an das Ergebnis; Wege ohne finish()
+        // (Hilfe und --version als Text) melden ihn hier als Hinweis auf STDERR.
+        $word = self::firstWord($args);
+        $this->capture = $this->passthroughOutput && !$out->isJson()
+            ? null
+            : new OutputCapture(fn (array $report) => $this->reportCaptured($out, $word, $report));
+        $this->capture?->start();
+        try {
+            return $this->dispatch($args, $script, $out, $started);
+        } finally {
+            $report = $this->capture?->stop();
+            $this->capture = null;
+            if ($report !== null) {
+                $this->reportCaptured($out, $word, $report);
+            }
+        }
+    }
+
+    /** @param list<string> $args */
+    private function dispatch(array $args, string $script, Output $out, int $started): int
+    {
         // Plugin-Befehle kennt die Konsole erst nach dem Laden des CMS (Plugins melden sie über cms_cli_commands an).
         // Geladen wird nur, wenn ein unbekannter Befehl oder `help plugins` es verlangt; Core-Befehle zerlegt und
         // prüft die Konsole weiter ohne CMS.
@@ -244,6 +283,7 @@ final class Application
         try {
             $result = $this->execute($name, $command, $input, $out);
             $result = $result->withDuration(self::elapsedMs($started));
+            $this->capture?->ensure();
             if ($command->writes() || $command->destructive()) {
                 $this->writeAudit($name, $command, $input, $result);
             }
@@ -268,6 +308,7 @@ final class Application
             return RunResult::failure(RunResult::ERROR, 'bootstrap_failed', 'Das CMS konnte nicht geladen werden (' . $e::class . '): ' . $e->getMessage());
         }
         $this->booted = true;
+        $this->capture?->ensure();
 
         return null;
     }
@@ -318,6 +359,7 @@ final class Application
             } catch (\Throwable) {
             }
         }
+        $this->capture?->ensure();
     }
 
     /** Liste der Plugin-Befehle (`help plugins`). */
@@ -356,10 +398,22 @@ final class Application
      */
     private function rootGuard(bool $allowRoot, string $script): ?RunResult
     {
+        return self::rootCheck($allowRoot, $script, $this->isRoot);
+    }
+
+    /**
+     * root-Sperre (Audit 4.3 CLI-08) auch für Einstiege außerhalb der Konsole (Audit 4.3 OPS-10, seit 4.3.3:
+     * `php update.php`). null = erlaubt. `$isRoot` = null nutzt {@see processIsRoot()}; mit `$allowRoot` entfällt die
+     * Erkennung.
+     *
+     * @param ?\Closure(): ?bool $isRoot
+     */
+    public static function rootCheck(bool $allowRoot, string $script, ?\Closure $isRoot = null): ?RunResult
+    {
         if ($allowRoot) {
             return null;
         }
-        $root = ($this->isRoot)();
+        $root = ($isRoot ?? self::processIsRoot(...))();
         if ($root === false) {
             return null;
         }
@@ -445,9 +499,13 @@ final class Application
             }
 
             $result = $command->execute($input, $out);
+            $this->capture?->ensure();
         } catch (UsageException $e) {
+            $this->capture?->ensure();
+
             return self::usage($e);
         } catch (\Throwable $e) {
+            $this->capture?->ensure();
             $result = RunResult::failure(
                 RunResult::ERROR,
                 'exception',
@@ -672,9 +730,69 @@ final class Application
         if ($result->durationMs === 0) {
             $result = $result->withDuration(self::elapsedMs($started));
         }
+        // Audit 4.3 F7-3: Abgefangenes als Warnung (JSON: dazu data.captured_output), nie zurück auf STDOUT.
+        $report = $this->capture?->stop();
+        if ($report !== null) {
+            $result = $out->isJson()
+                ? $result->withExtra(['captured_output' => self::capturedExcerpt($report, OutputCapture::MAX_BYTES)], [self::capturedWarning($report) . ' Auszug in data.captured_output.'])
+                : $result->withExtra([], [self::capturedWarning($report) . ' Auszug: ' . self::capturedExcerpt($report, 500)]);
+            $this->logCaptured($command, $report);
+        }
         $out->result($command, $result, self::cmsVersion(), self::schemaVersion());
 
         return $result->exitCode();
+    }
+
+    /**
+     * Audit 4.3 F7-3: Bericht ohne Ergebnis (Hilfe, --version als Text, exit im abgefangenen Abschnitt) als Hinweis.
+     *
+     * @param array{bytes: int, excerpt: string, truncated: bool, closed: int} $report
+     */
+    private function reportCaptured(Output $out, string $command, array $report): void
+    {
+        $out->notice(Redactor::redactText(self::capturedWarning($report) . ' Auszug: ' . self::capturedExcerpt($report, 500)));
+        $this->logCaptured($command, $report);
+    }
+
+    /** @param array{bytes: int, excerpt: string, truncated: bool, closed: int} $report */
+    private function logCaptured(string $command, array $report): void
+    {
+        try {
+            Logger::instance()->withChannel('cli')->warning('Unerwartete Ausgabe abgefangen.', [
+                'command' => $command,
+                'bytes' => $report['bytes'],
+                'buffer_closed' => $report['closed'],
+                'excerpt' => self::capturedExcerpt($report, 500),
+            ]);
+        } catch (\Throwable) {
+            error_log('365CMS cli: unerwartete Ausgabe abgefangen (' . $report['bytes'] . ' Bytes).');
+        }
+    }
+
+    /**
+     * Auszug: höchstens $max Bytes (ohne zerschnittene UTF-8-Zeichen), Steuerzeichen ersetzt, redigiert.
+     *
+     * @param array{bytes: int, excerpt: string, truncated: bool, closed: int} $report
+     */
+    private static function capturedExcerpt(array $report, int $max): string
+    {
+        $text = $report['excerpt'];
+        $cut = strlen($text) > $max;
+        if ($cut) {
+            $text = function_exists('mb_strcut') ? mb_strcut($text, 0, $max, 'UTF-8') : substr($text, 0, $max);
+        }
+        $text = trim(Redactor::redactText(Output::clean($text)));
+
+        return $text . ($cut || $report['bytes'] > $max ? ' …' : '');
+    }
+
+    /** @param array{bytes: int, excerpt: string, truncated: bool, closed: int} $report */
+    private static function capturedWarning(array $report): string
+    {
+        return 'Unerwartete Ausgabe abgefangen (' . $report['bytes'] . ' Bytes, z. B. echo oder PHP-Warnung aus einem Plugin); '
+            . ($report['closed'] > 0
+                ? 'ein Plugin hat dabei den Ausgabepuffer geschlossen, Ausgaben bis zur nächsten Prüfstelle können auf STDOUT stehen.'
+                : 'sie steht nicht auf STDOUT.');
     }
 
     private static function usage(UsageException $e): RunResult

@@ -283,9 +283,10 @@ final class OffsiteBackupService
         try {
             $lock = JobLock::acquire('backup', 7200, 'offsite-retry');
         } catch (JobLockException $e) {
-            Logger::instance()->withChannel('backup')->error('Offsite retry: backup lock could not be opened.', ['path' => $e->path()]);
+            Logger::instance()->withChannel('backup')->error('Offsite retry: backup lock could not be opened.', ['path' => $e->path(), 'reason' => $e->reason()]);
 
-            return ['retried' => 0, 'uploaded' => 0, 'skipped' => 'lock_unavailable'];
+            // Audit 4.3 OPS-01 (4.3.3): `advice` nennt die Ursache für die Konsole.
+            return ['retried' => 0, 'uploaded' => 0, 'skipped' => 'lock_unavailable', 'advice' => $e->advice()];
         }
         if ($lock === null) {
             return ['retried' => 0, 'uploaded' => 0, 'skipped' => 'lock_active'];

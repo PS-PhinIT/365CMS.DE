@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Gruppen
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.2 | **Status:** Stable
+> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Status:** Stable
 > **Route:** `/admin/groups` | **Capability:** `manage_users` | **CSRF-Aktion:** `admin_groups`
 
 ## English (summary)

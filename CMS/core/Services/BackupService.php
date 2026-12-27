@@ -46,12 +46,24 @@ class BackupService
     /** Punkt-Präfix: collectBackupCandidates() listet Arbeitsverzeichnisse nicht als Backups. */
     private const DECRYPT_WORKSPACE_PREFIX = '.decrypt-';
     private const DECRYPT_WORKSPACE_MAX_AGE_SECONDS = 21600;
+    /**
+     * Audit 4.3 F7-4 (AP-433-04): Arbeitsverzeichnisse der Datei-Wiederherstellung im CMS-Verzeichnis (rename() verlangt
+     * dasselbe Dateisystem wie uploads/, themes/, plugins/). Punkt-Präfix: auch das dokumentierte nginx-Beispiel (`/\.`)
+     * sperrt die Arbeitsverzeichnisse; dazu 0700, `.htaccess` und `index.html` ab dem Anlegen.
+     */
+    private const RESTORE_STAGE_PREFIX = '.365cms_restore_stage_';
+    private const RESTORE_ROLLBACK_PREFIX = '.365cms_restore_rollback_';
+    /** Erkennt auch Reste aus 4.3.2 und älter (ohne Punkt); fremde Namen wie `365cms_restore_notes` nie. */
+    private const RESTORE_WORKDIR_PATTERN = '/^\.?365cms_restore_(stage|rollback)_[a-f0-9]{16}$/';
+    /** Über der Sperrdauer `backup` (7200 s): ein laufender Restore verliert sein Staging nie. */
+    private const RESTORE_WORKDIR_MAX_AGE_SECONDS = 21600;
     private const MANIFEST_MAX_BYTES = 262144;
     private const DEFAULT_BACKUP_LIST_LIMIT = 25;
 
     /**
      * Codes der `RuntimeException` aus `restoreBackup()` (4.3.0, W2.4). 0 = abgebrochen, bevor sich am Bestand etwas
-     * geändert hat (unbekannt, unvollständig, Prüfsumme, Entschlüsselung, kein Rollback-Snapshot).
+     * geändert hat (unbekannt, unvollständig, Prüfsumme, Entschlüsselung, kein Rollback-Snapshot). 75/76 auch, wenn die
+     * Sperre `schema` belegt bzw. nicht anlegbar ist (Audit 4.3 F7-1, seit 4.3.3: Datenbank-Update läuft).
      */
     public const RESTORE_LOCK_ACTIVE = 75;
     public const RESTORE_LOCK_UNAVAILABLE = 76;
@@ -1072,10 +1084,40 @@ class BackupService
         }
 
         try {
-            return $this->restoreBackupLocked($backupName);
+            // Audit 4.3 F7-1 (4.3.3): Sperre `schema` für die ganze Wiederherstellung (Prüfung, Snapshot, Import, Rückfall),
+            // damit kein Datenbank-Update gleichzeitig läuft. Reihenfolge immer backup → schema, beide ohne Warten.
+            $schemaLock = $this->acquireRestoreSchemaLock();
+            try {
+                // Audit 4.3 F7-4: Reste abgebrochener Datei-Wiederherstellungen unter der Sperre aufräumen (auch freier Speicher).
+                $this->cleanupStaleRestoreDirectories((string) ABSPATH);
+
+                return $this->restoreBackupLocked($backupName);
+            } finally {
+                $schemaLock->release();
+            }
         } finally {
             $lock->release();
         }
+    }
+
+    /**
+     * Sperre `schema` für die Wiederherstellung (Audit 4.3 F7-1). Belegt: Code RESTORE_LOCK_ACTIVE (75), nicht
+     * anlegbar: RESTORE_LOCK_UNAVAILABLE (76); in beiden Fällen ist nichts geändert.
+     */
+    private function acquireRestoreSchemaLock(): JobLock
+    {
+        try {
+            $lock = JobLock::acquire('schema', 7200, 'backup:restore');
+        } catch (JobLockException $e) {
+            Logger::instance()->withChannel('backup')->error('Schema lock could not be opened for restore.', ['path' => $e->path(), 'reason' => $e->reason()]);
+
+            throw new \RuntimeException('Die Sperrdatei für das Datenbank-Update konnte nicht angelegt werden; nichts wiederhergestellt. ' . $e->advice(), self::RESTORE_LOCK_UNAVAILABLE, $e);
+        }
+        if ($lock === null) {
+            throw new \RuntimeException(JobLock::busyMessage('schema', 'Ein Datenbank-Update') . ' Die Wiederherstellung wurde nicht gestartet; nach dessen Ende erneut versuchen.', self::RESTORE_LOCK_ACTIVE);
+        }
+
+        return $lock;
     }
 
     /** Wartungsmodus laut Tabelle `settings` (ohne Zwischenspeicher: der Import ersetzt die Tabelle). */
@@ -1107,6 +1149,8 @@ class BackupService
     /**
      * Legt `cache/.update.lock` (Ablaufzeit 60 Minuten, wie beim Core-Update) für die Dauer des Datenbank-Imports an. Eine
      * schon aktive Sperre bleibt unangetastet; entfernt wird nur die eigene. Nicht anlegbar: ohne Sperre weiter (wie vor 4.3.1).
+     * Seit 4.3.3 schließt die Sperre `schema` (ganze Wiederherstellung) das Datenbank-Update aus (Audit 4.3 F7-1); diese
+     * Datei hält während des Imports nur Website, Cron und neu startende Prozesse fern.
      *
      * @return \Closure(): void gibt die Sperre frei
      */
@@ -1568,18 +1612,34 @@ class BackupService
             throw new \RuntimeException($freeSpaceError);
         }
 
-        $stagingRoot = $this->createManagedTemporaryDirectory(ABSPATH, '365cms_restore_stage_');
-        $rollbackRoot = $this->createManagedTemporaryDirectory(ABSPATH, '365cms_restore_rollback_');
-
+        // Audit 4.3 F7-4: Arbeitsverzeichnisse gesperrt anlegen; entpackt wird in den Unterordner `archive`, damit die
+        // Schutzdateien nicht im Wurzelverzeichnis des Archivs liegen. Scheitert etwas vor dem Verschieben, bleibt nichts liegen.
+        $stagingRoot = '';
+        $rollbackRoot = '';
+        $extractRoot = '';
         try {
-            if (!$zip->extractTo($stagingRoot)) {
+            $stagingRoot = $this->createProtectedRestoreDirectory(ABSPATH, self::RESTORE_STAGE_PREFIX);
+            $rollbackRoot = $this->createProtectedRestoreDirectory(ABSPATH, self::RESTORE_ROLLBACK_PREFIX);
+            $extractRoot = $stagingRoot . DIRECTORY_SEPARATOR . 'archive';
+            if (!@mkdir($extractRoot, 0700) && !is_dir($extractRoot)) {
+                throw new \RuntimeException('Temporäres Restore-Verzeichnis konnte nicht erstellt werden.');
+            }
+            if (!$zip->extractTo($extractRoot)) {
                 throw new \RuntimeException('Backup-Archiv konnte nicht in das Staging-Verzeichnis entpackt werden.');
             }
+        } catch (\Throwable $e) {
+            if ($stagingRoot !== '') {
+                $this->removeDirectory($stagingRoot);
+            }
+            if ($rollbackRoot !== '') {
+                $this->removeDirectory($rollbackRoot);
+            }
+            throw $e;
         } finally {
             $zip->close();
         }
 
-        $sourceRoot = $this->resolveSafeRestoreArchiveRoot($stagingRoot, $this->resolveRestoreArchiveRoot($stagingRoot));
+        $sourceRoot = $this->resolveSafeRestoreArchiveRoot($extractRoot, $this->resolveRestoreArchiveRoot($extractRoot));
         if ($sourceRoot === '') {
             $this->removeDirectory($stagingRoot);
             $this->removeDirectory($rollbackRoot);
@@ -1648,8 +1708,19 @@ class BackupService
             }
 
             $this->removeDirectory($stagingRoot);
-            $this->removeDirectory($rollbackRoot);
-            throw $e;
+            // Audit 4.3 F7-4: Liegt nach dem Zurückverschieben noch ein Live-Verzeichnis im Rückfall-Verzeichnis, ist es dessen
+            // einzige Kopie: nicht löschen (es bleibt gesperrt), sondern melden.
+            $stranded = array_values(array_filter($backedUpTargets, static fn (string $entry): bool => file_exists($rollbackRoot . DIRECTORY_SEPARATOR . $entry)));
+            if ($stranded === []) {
+                $this->removeDirectory($rollbackRoot);
+                throw $e;
+            }
+            Logger::instance()->withChannel('backup')->error('Rückfall-Verzeichnis nach gescheitertem Zurückverschieben behalten.', [
+                'directory' => basename($rollbackRoot),
+                'entries' => $stranded,
+            ]);
+            throw new \RuntimeException($e->getMessage() . ' Rückfall-Verzeichnis ' . basename($rollbackRoot) . ' enthält noch Live-Daten ('
+                . implode(', ', $stranded) . '); nicht gelöscht, bitte zurückverschieben.', (int) $e->getCode(), $e);
         }
 
         $this->removeDirectory($stagingRoot);
@@ -2186,14 +2257,126 @@ class BackupService
         return true;
     }
 
-    private function createManagedTemporaryDirectory(string $parentDir, string $prefix): string
+    /**
+     * Audit 4.3 F7-4: Arbeitsverzeichnis der Datei-Wiederherstellung, 0700 und ab dem Anlegen mit `.htaccess` (jeder Zugriff
+     * verweigert) und leerer `index.html`. Lässt sich der Schutz nicht schreiben, wird es wieder entfernt.
+     */
+    private function createProtectedRestoreDirectory(string $parentDir, string $prefix): string
     {
         $path = $this->buildManagedTemporaryPath($parentDir, $prefix);
-        if (!mkdir($path, 0755, true) && !is_dir($path)) {
+        if (!@mkdir($path, 0700) && !is_dir($path)) {
             throw new \RuntimeException('Temporäres Restore-Verzeichnis konnte nicht erstellt werden.');
+        }
+        @chmod($path, 0700);
+        if (!$this->writeRestoreDirectoryProtection($path)) {
+            $this->removeDirectory($path);
+            throw new \RuntimeException('Restore-Verzeichnis konnte nicht gegen Webzugriff geschützt werden (Schreibrechte im CMS-Verzeichnis prüfen).');
         }
 
         return $path;
+    }
+
+    private function writeRestoreDirectoryProtection(string $path): bool
+    {
+        $htaccess = $path . DIRECTORY_SEPARATOR . '.htaccess';
+        $index = $path . DIRECTORY_SEPARATOR . 'index.html';
+        $ok = (is_file($htaccess) && (string) @file_get_contents($htaccess) === self::BACKUP_HTACCESS_CONTENT)
+            || @file_put_contents($htaccess, self::BACKUP_HTACCESS_CONTENT, LOCK_EX) !== false;
+
+        return (is_file($index) || @file_put_contents($index, '', LOCK_EX) !== false) && $ok;
+    }
+
+    /**
+     * Audit 4.3 F7-4: Reste abgebrochener Datei-Wiederherstellungen (Zeitlimit, beendeter Prozess) im CMS-Verzeichnis.
+     * Staging-Verzeichnisse ab 6 Stunden werden gelöscht (Inhalt stammt aus dem Archiv). Rückfall-Verzeichnisse mit
+     * uploads/, themes/ oder plugins/ nie: sie können die einzige Kopie enthalten; sie werden gesperrt und gemeldet. Leere
+     * Rückfall-Verzeichnisse ab 6 Stunden werden gelöscht. Symbolische Links und fremde Namen bleiben unberührt. Nur unter
+     * der Sperre `backup` aufrufen; Fehler werden protokolliert, nie geworfen.
+     *
+     * @return array{removed: list<string>, rollback: list<string>}
+     */
+    private function cleanupStaleRestoreDirectories(string $parentDir): array
+    {
+        $result = ['removed' => [], 'rollback' => []];
+        $parentDir = rtrim($parentDir, '/\\');
+        // Fehler je Eintrag abfangen: Ein Verzeichnis, das dieser Benutzer nicht lesen oder löschen kann (etwa von einer
+        // Wiederherstellung unter einem anderen Betriebssystem-Benutzer), beendet nicht das Aufräumen der übrigen.
+        foreach ($this->listDirectoryEntries($parentDir) as $entry) {
+            try {
+                $kind = $this->restoreWorkdirKind($parentDir, $entry);
+                if ($kind === null) {
+                    continue;
+                }
+                $path = $parentDir . DIRECTORY_SEPARATOR . $entry;
+                $old = $this->isStaleRestoreWorkdir($path);
+                if ($kind === 'stage' || !$this->restoreWorkdirHoldsLiveData($path)) {
+                    if ($old) {
+                        $this->removeDirectory($path);
+                        $result['removed'][] = $entry;
+                    }
+                    continue;
+                }
+                $this->writeRestoreDirectoryProtection($path);
+                @chmod($path, 0700);
+                Logger::instance()->withChannel('backup')->warning(
+                    'Rückfall-Verzeichnis einer abgebrochenen Datei-Wiederherstellung gefunden; Inhalt prüfen und danach löschen.',
+                    ['directory' => $entry]
+                );
+                $result['rollback'][] = $entry;
+            } catch (\Throwable $e) {
+                try {
+                    Logger::instance()->withChannel('backup')->warning('Aufräumen eines Restore-Arbeitsverzeichnisses fehlgeschlagen.', ['directory' => $entry, 'exception_class' => $e::class]);
+                } catch (\Throwable) {
+                }
+            }
+        }
+
+        return $result;
+    }
+
+    /** Audit 4.3 F7-4: Reste für Admin-Ansicht und Sicherheits-Audit (alte Staging- und Rückfall-Verzeichnisse mit Inhalt). */
+    private function countRestoreLeftovers(string $parentDir): int
+    {
+        $count = 0;
+        $parentDir = rtrim($parentDir, '/\\');
+        foreach ($this->listDirectoryEntries($parentDir) as $entry) {
+            $kind = $this->restoreWorkdirKind($parentDir, $entry);
+            $path = $parentDir . DIRECTORY_SEPARATOR . $entry;
+            if (($kind === 'stage' && $this->isStaleRestoreWorkdir($path)) || ($kind === 'rollback' && $this->restoreWorkdirHoldsLiveData($path))) {
+                $count++;
+            }
+        }
+
+        return $count;
+    }
+
+    /** `stage`, `rollback` oder null (fremder Name, kein Verzeichnis, symbolischer Link). */
+    private function restoreWorkdirKind(string $parentDir, string $entry): ?string
+    {
+        if (preg_match(self::RESTORE_WORKDIR_PATTERN, $entry, $match) !== 1) {
+            return null;
+        }
+        $path = $parentDir . DIRECTORY_SEPARATOR . $entry;
+
+        return is_dir($path) && !is_link($path) ? $match[1] : null;
+    }
+
+    private function isStaleRestoreWorkdir(string $path): bool
+    {
+        $modifiedAt = (int) (@filemtime($path) ?: 0);
+
+        return $modifiedAt <= 0 || (time() - $modifiedAt) >= self::RESTORE_WORKDIR_MAX_AGE_SECONDS;
+    }
+
+    private function restoreWorkdirHoldsLiveData(string $path): bool
+    {
+        // Ein Rückfall-Verzeichnis, das dieser Benutzer nicht lesen kann, gilt nie als leer: Es kann die einzige Kopie
+        // der Live-Daten enthalten (Wiederherstellung unter einem anderen Benutzer abgebrochen).
+        if (!is_readable($path) || @scandir($path) === false) {
+            return true;
+        }
+
+        return array_intersect($this->listDirectoryEntries($path), self::FILE_BACKUP_DIRECTORIES) !== [];
     }
 
     private function buildManagedTemporaryPath(string $parentDir, string $prefix): string
@@ -2787,6 +2970,9 @@ class BackupService
         }
 
         try {
+            // Audit 4.3 F7-4: Reste abgebrochener Datei-Wiederherstellungen bei jedem Lauf unter der Sperre aufräumen.
+            $this->cleanupStaleRestoreDirectories((string) ABSPATH);
+
             return $work();
         } finally {
             $lock->release();
@@ -2799,11 +2985,12 @@ class BackupService
         try {
             $lock = JobLock::acquire('backup', 7200, $source);
         } catch (JobLockException $e) {
-            Logger::instance()->withChannel('backup')->error('Backup lock could not be opened.', ['path' => $e->path()]);
+            Logger::instance()->withChannel('backup')->error('Backup lock could not be opened.', ['path' => $e->path(), 'reason' => $e->reason()]);
 
             return [
                 'success' => false,
-                'error' => 'Die Sperrdatei für Backups konnte nicht angelegt werden (Schreibrechte im Cache-Verzeichnis prüfen).',
+                // Audit 4.3 OPS-01 (4.3.3): Hinweis nennt die Ursache (auch „für alle beschreibbar“).
+                'error' => 'Die Sperrdatei für Backups konnte nicht angelegt werden. ' . $e->advice(),
                 'error_code' => 'lock_unavailable',
             ];
         }
@@ -2869,7 +3056,7 @@ class BackupService
     /**
      * Speicherort und Verschlüsselungsstatus für Admin-Ansicht und Sicherheits-Audit.
      *
-     * @return array{path:string, custom_path:bool, inside_webroot:bool, writable:bool, encryption_enabled:bool, encryption_available:bool, dedicated_key:bool, weak_key:bool, key_id:string, unencrypted_backups:int, legacy_webroot_backups:int}
+     * @return array{path:string, custom_path:bool, inside_webroot:bool, writable:bool, encryption_enabled:bool, encryption_available:bool, dedicated_key:bool, weak_key:bool, key_id:string, unencrypted_backups:int, legacy_webroot_backups:int, restore_leftovers:int}
      */
     public function getStorageStatus(): array
     {
@@ -2888,6 +3075,8 @@ class BackupService
             'key_id' => $crypto->currentKeyId(),
             'unencrypted_backups' => $this->countUnencryptedBackups(),
             'legacy_webroot_backups' => $this->countLegacyWebrootBackups(),
+            // Audit 4.3 F7-4: Arbeitsverzeichnisse abgebrochener Datei-Wiederherstellungen im CMS-Verzeichnis.
+            'restore_leftovers' => $this->countRestoreLeftovers((string) ABSPATH),
         ];
     }
 

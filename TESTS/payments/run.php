@@ -741,6 +741,78 @@ T::run('W4.2: Erstattung beendet das Abo nur für die aktuelle Periode (AP-08 IN
     Hooks::removeAction('cms_payment_refunded', $hook);
 });
 
+T::run('Audit 4.3 F7-7: Erstattung und Vorlage nach Zahlungszeit (paid_at), nicht nach ID', static function (): void {
+    $refund = static fn (string $id, string $intent): string => pyStripeBody($id, 'charge.refunded', ['refunded' => true, 'amount_refunded' => 1199, 'payment_intent' => $intent, 'currency' => 'eur']);
+    $deletes = static fn (array $f): int => count(array_filter($f['calls']->getArrayCopy(), static fn (array $c): bool => $c['method'] === 'DELETE'));
+    $subStatus = static fn (array $f): string => (string) $f['db']->get_var('SELECT status FROM cms_user_subscriptions WHERE user_id = 7 AND plan_id = 3');
+    // Zwei offene Bestellungen desselben Pakets, in umgekehrter Reihenfolge bezahlt: A (kleinere ID) zuletzt, B (größere ID) zuerst.
+    $setup = static function (): array {
+        $f = pyFixture();
+        $a = pyOrder($f['db'], ['order_number' => 'BST-F1', 'provider' => 'stripe', 'status' => 'paid', 'payment_ref' => 'pi_f1', 'paid_at' => '2025-11-20 10:00:00']);
+        $b = pyOrder($f['db'], ['order_number' => 'BST-F2', 'provider' => 'stripe', 'status' => 'paid', 'payment_ref' => 'pi_f2', 'paid_at' => '2025-11-16 10:00:00']);
+        $f['db']->insert('user_subscriptions', ['user_id' => 7, 'plan_id' => 3, 'status' => 'active', 'end_date' => '2099-01-01 00:00:00', 'provider' => 'stripe', 'provider_subscription_id' => 'sub_f7aa']);
+        $f['responses']['DELETE https://api.stripe.com/v1/subscriptions/sub_f7aa'] = ['status' => 200, 'body' => '{"id":"sub_f7aa","status":"canceled"}'];
+
+        return [$f, $a, $b];
+    };
+
+    // 2) Früher bezahlte Bestellung (größere ID) erstattet: A deckt die aktuelle Periode, das Abo läuft weiter.
+    [$f, $a, $b] = $setup();
+    $body = $refund('evt_f7_b', 'pi_f2');
+    $f['service']->handleWebhook('stripe', pyStripeHeaders($body), $body);
+    T::same(['refunded', 'active'], [pyOrderRow($f['db'], $b)['status'], $subStatus($f)], 'früher bezahlte Bestellung mit größerer ID erstattet: Abo läuft weiter');
+    T::same(['processed', 'Erstattung einer früheren Periode: Das Abo läuft weiter, weil eine neuere Zahlung die aktuelle Periode deckt.'], array_values((array) $f['db']->get_row("SELECT status, error FROM cms_payment_events WHERE provider_event_id = 'evt_f7_b'")), 'Ereignis mit Hinweis „frühere Periode“');
+    T::same(0, $deletes($f), 'Anbieter-Abo bleibt');
+
+    // 3) Zuletzt bezahlte Bestellung (kleinere ID) erstattet: Abo endet.
+    [$f, $a] = $setup();
+    $body = $refund('evt_f7_a', 'pi_f1');
+    $f['service']->handleWebhook('stripe', pyStripeHeaders($body), $body);
+    T::same(['refunded', 'cancelled'], [pyOrderRow($f['db'], $a)['status'], $subStatus($f)], 'zuletzt bezahlte Bestellung mit kleinerer ID erstattet: Abo endet');
+    T::same(1, $deletes($f), 'Anbieter-Abo gelöscht');
+    T::same('', (string) $f['db']->get_var("SELECT COALESCE(error, '') FROM cms_payment_events WHERE provider_event_id = 'evt_f7_a'"), 'Ereignis ohne Hinweis');
+
+    // 4) Gleiche Zahlungszeit: die größere ID gilt als neuer. Ohne paid_at zählt created_at.
+    $g = pyFixture();
+    $t1 = pyOrder($g['db'], ['order_number' => 'BST-G1', 'provider' => 'stripe', 'status' => 'paid', 'payment_ref' => 'pi_g1', 'paid_at' => '2025-11-20 10:00:00']);
+    pyOrder($g['db'], ['order_number' => 'BST-G2', 'provider' => 'stripe', 'status' => 'paid', 'payment_ref' => 'pi_g2', 'paid_at' => '2025-11-20 10:00:00']);
+    $g['db']->insert('user_subscriptions', ['user_id' => 7, 'plan_id' => 3, 'status' => 'active', 'end_date' => '2099-01-01 00:00:00']);
+    $body = $refund('evt_f7_tie', 'pi_g1');
+    $g['service']->handleWebhook('stripe', pyStripeHeaders($body), $body);
+    T::same(['refunded', 'active'], [pyOrderRow($g['db'], $t1)['status'], $subStatus($g)], 'gleiche Zahlungszeit, kleinere ID erstattet: Abo läuft weiter');
+    $h = pyFixture();
+    $paid = pyOrder($h['db'], ['order_number' => 'BST-H1', 'provider' => 'stripe', 'status' => 'paid', 'payment_ref' => 'pi_h1', 'paid_at' => '2025-11-20 10:00:00', 'created_at' => '2025-11-20 09:00:00']);
+    pyOrder($h['db'], ['order_number' => 'BST-H0', 'provider' => 'stripe', 'status' => 'paid', 'payment_ref' => 'pi_h0', 'paid_at' => null, 'created_at' => '2025-11-25 00:00:00']);
+    $h['db']->insert('user_subscriptions', ['user_id' => 7, 'plan_id' => 3, 'status' => 'active', 'end_date' => '2099-01-01 00:00:00']);
+    $body = $refund('evt_f7_created', 'pi_h1');
+    $h['service']->handleWebhook('stripe', pyStripeHeaders($body), $body);
+    T::same(['refunded', 'active'], [pyOrderRow($h['db'], $paid)['status'], $subStatus($h)], 'Bestellung ohne paid_at, aber später angelegt (created_at), gilt als neuer: Abo läuft weiter');
+    $k = pyFixture();
+    pyOrder($k['db'], ['order_number' => 'BST-K0', 'provider' => 'stripe', 'status' => 'paid', 'payment_ref' => 'pi_k0', 'paid_at' => null, 'created_at' => '2025-11-10 00:00:00']);
+    $latest = pyOrder($k['db'], ['order_number' => 'BST-K1', 'provider' => 'stripe', 'status' => 'paid', 'payment_ref' => 'pi_k1', 'paid_at' => '2025-11-20 10:00:00']);
+    $k['db']->insert('user_subscriptions', ['user_id' => 7, 'plan_id' => 3, 'status' => 'active', 'end_date' => '2099-01-01 00:00:00']);
+    $body = $refund('evt_f7_k', 'pi_k1');
+    $k['service']->handleWebhook('stripe', pyStripeHeaders($body), $body);
+    T::same(['refunded', 'cancelled'], [pyOrderRow($k['db'], $latest)['status'], $subStatus($k)], 'ältere Bestellung ohne paid_at (created_at früher) zählt nicht: Abo endet');
+
+    // 5) Vorlage der Folgebestellung: die zuletzt bezahlte Bestellung (A, monatlich 11,99), nicht die mit größerer ID (B, jährlich 119,90).
+    $t = pyFixture();
+    pyOrder($t['db'], ['order_number' => 'BST-T1', 'provider' => 'stripe', 'status' => 'paid', 'payment_ref' => 'pi_t1', 'paid_at' => '2025-11-20 10:00:00']);
+    pyOrder($t['db'], ['order_number' => 'BST-T2', 'provider' => 'stripe', 'status' => 'paid', 'payment_ref' => 'pi_t2', 'paid_at' => '2025-11-16 10:00:00',
+        'amount' => 100.76, 'tax_amount' => 19.14, 'total_amount' => 119.90, 'billing_cycle' => 'yearly']);
+    $t['db']->insert('user_subscriptions', ['user_id' => 7, 'plan_id' => 3, 'status' => 'active', 'billing_cycle' => 'monthly', 'end_date' => '2099-01-01 00:00:00', 'provider' => 'stripe', 'provider_subscription_id' => 'sub_f7tt']);
+    $t['clock']['now'] = PY_NOW + 86400 * 30;
+    $cycle = pyStripeBody('evt_f7_r', 'invoice.paid', ['id' => 'in_f7', 'billing_reason' => 'subscription_cycle', 'subscription' => 'sub_f7tt', 'amount_paid' => 1199, 'currency' => 'eur']);
+    $t['service']->handleWebhook('stripe', pyStripeHeaders($cycle, PY_NOW + 86400 * 30), $cycle);
+    $copy = (array) $t['db']->get_row("SELECT * FROM cms_orders WHERE notes = 'Automatische Verlängerung'");
+    T::same(['BST-T1', '11.99', 'monthly'], [preg_replace('/-V[0-9a-f]{6}$/', '', (string) ($copy['order_number'] ?? '')), number_format((float) ($copy['total_amount'] ?? 0), 2, '.', ''), $copy['billing_cycle'] ?? null], 'Folgebestellung nach der zuletzt bezahlten Bestellung');
+    $event = (array) $t['db']->get_row("SELECT status, error FROM cms_payment_events WHERE provider_event_id = 'evt_f7_r'");
+    T::same(['processed', ''], [$event['status'] ?? null, (string) ($event['error'] ?? '')], 'Verlängerung ohne Hinweis „abweichender Betrag“');
+
+    // 6) Manuell auf „bezahlt“ gesetzt hält die Zahlungszeit einmal fest.
+    T::check(str_contains(pySource('admin/modules/subscriptions/OrdersModule.php'), "paid_at = CASE WHEN ? = 'paid' AND paid_at IS NULL THEN ? ELSE paid_at END"), 'OrdersModule: manuell bezahlt setzt paid_at einmal');
+});
+
 T::run('W4.2: livemode und getrennte Webhook-Geheimnisse (AP-08 INFO-1)', static function (): void {
     $live = ['test_mode' => '0', 'stripe_secret_live' => 'sk_live_abcdefghijklmnop', 'stripe_webhook_secret_live' => PY_WHSEC, 'mollie_key_live' => 'live_abcdefghijklmnopqrstuvwxyz'];
     foreach ([

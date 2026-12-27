@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | FILELIST
-> **Stand:** 2026-12-27 | **Version:** 4.3.2 | **Status:** Stable | **Schema:** v28
+> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Status:** Stable | **Schema:** v28
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -27,13 +27,13 @@
 
 This file is the **readable structure map**. It answers: where does something live, what does the running CMS load, and which paths matter when you change code.
 
-Product version in code: `4.3.2` (`CMS/core/Version.php`). PHP: 8.4.1+. Schema: `v28`.
+Product version in code: `4.3.3` (`CMS/core/Version.php`). PHP: 8.4.1+. Schema: `v28`.
 
 **Deutsch**
 
 Diese Datei ist die **lesbare Strukturkarte**. Sie beantwortet: wo liegt etwas, was lädt das laufende CMS, und welche Pfade zählen bei Änderungen.
 
-Produktversion im Code: `4.3.2` (`CMS/core/Version.php`). PHP: 8.4.1+. Schema: `v28`.
+Produktversion im Code: `4.3.3` (`CMS/core/Version.php`). PHP: 8.4.1+. Schema: `v28`.
 
 ### 1.1 Workspace context | Workspace-Kontext
 
@@ -203,7 +203,7 @@ Root classes, Auth, Routing, and the service list are inventoried in [CMSFILESTR
 | Member | `AccountPrivacyExport` (Kern-Datei der Admin-Auskunft), `MemberService`, `MessageService`, `UserDataEraser` (Aufräumen beim endgültigen Löschen eines Kontos), `UserDataExporter` (Kern-Tabellen für Selbst- und Admin-Auskunft) |
 | Ops | `BackupService`, `UpdateService`, `StatusService`, `SystemService` |
 | Operations core (4.3.0) | `core/Ops/`: `JobLock` (shared locks of cron, mail queue, backup, schema and other jobs), `Preflight` (checks for admin, console and cron), `RunResult`, `OpsContext`, `Redactor`, `OpcacheResetRequest` (4.3.2: OPcache reset marker and result) |
-| Console (4.3.0) | `core/Cli/`: `Application`, `Input`, `Output`, `PluginCommands` (filter `cms_cli_commands`), `Commands/` (one class per command) ([core/CLI.md](core/CLI.md)) |
+| Console (4.3.0) | `core/Cli/`: `Application`, `Input`, `Output`, `OutputCapture` (4.3.3, stray output), `PluginCommands` (filter `cms_cli_commands`), `Commands/` (one class per command) ([core/CLI.md](core/CLI.md)) |
 | Alerts (4.3.0) | `Services/Alerts/`: `AlertService`, `AlertSettings`, `AlertSchema`, `AlertTypes`, `AlertAdmin`, `Channels/` (admin notice, webhook `alert.raised`, mail), `Sources/` (event sources and hourly checks) ([admin/system-settings/MONITORING.md](admin/system-settings/MONITORING.md#alarmierung-seit-430)) |
 
 ---

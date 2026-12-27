@@ -103,6 +103,14 @@ $securityLastSent = is_array($securityAlerts['last_sent'] ?? null) ? $securityAl
 															<button type="submit" class="btn btn-sm btn-outline-secondary">Bestätigen</button>
 														</form>
 													<?php endif; ?>
+													<?php if ($alertCanManage && !$resolved): // Audit 4.3 ALERT-05: Entwarnen von Hand (zugleich bestätigen) ?>
+														<form method="post" class="d-inline" data-confirm-title="Alarm entwarnen" data-confirm-message="Alarm <?php echo $alertEsc($row['alert_key'] ?? ''); ?> von Hand entwarnen und bestätigen? Der Zustand wird dabei nicht geprüft; besteht er weiter, meldet die Quelle ihn erneut." data-confirm-text="Entwarnen" data-confirm-class="btn-warning" data-confirm-status-class="bg-warning">
+															<input type="hidden" name="csrf_token" value="<?php echo $alertEsc($csrfToken ?? ''); ?>">
+															<input type="hidden" name="action" value="resolve_alert">
+															<input type="hidden" name="alert_key" value="<?php echo $alertEsc($row['alert_key'] ?? ''); ?>">
+															<button type="submit" class="btn btn-sm btn-outline-warning">Entwarnen</button>
+														</form>
+													<?php endif; ?>
 												</td>
 											</tr>
 										<?php endforeach; ?>
@@ -159,6 +167,10 @@ $securityLastSent = is_array($securityAlerts['last_sent'] ?? null) ? $securityAl
 									<div class="col-md-4 mb-3">
 										<label for="fld-alerts_mail_queue_max_age_minutes" class="form-label">Mail wartet höchstens (Min.)</label>
 										<input id="fld-alerts_mail_queue_max_age_minutes" class="form-control" type="number" min="5" max="1440" name="alerts_mail_queue_max_age_minutes" value="<?php echo $alertEsc($alertSettings['alerts.mail_queue_max_age_minutes'] ?? ''); ?>">
+									</div>
+									<div class="col-md-4 mb-3">
+										<label for="fld-alerts_lock_overdue_percent" class="form-label">Sperre überfällig ab (% der vorgesehenen Laufzeit, 0 = aus)</label>
+										<input id="fld-alerts_lock_overdue_percent" class="form-control" type="number" min="0" max="1000" name="alerts_lock_overdue_percent" value="<?php echo $alertEsc($alertSettings['alerts.lock_overdue_percent'] ?? ''); ?>">
 									</div>
 								</div>
 								<label class="form-check form-switch mb-4">

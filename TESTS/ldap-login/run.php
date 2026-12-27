@@ -15,7 +15,7 @@
  *   CMS_TEST_LDAP_HOST=127.0.0.1 CMS_TEST_LDAP_PORT=3389 php TESTS/ldap-login/run.php [-v]
  *
  * Ohne Datenbank überspringt sich die Suite (Hinweis, Exit 0). Ohne PHP-Erweiterung `ldap` läuft nur die Kontoanlage direkt
- * über `LdapAuthProvider` (Audit 4.3 REST-03, ohne Verzeichnisserver). Ohne `CMS_TEST_LDAP_HOST` laufen nur die Teile ohne
+ * über `LdapAuthProvider` (Audit 4.3 REST-03 und REST-03b, ohne Verzeichnisserver). Ohne `CMS_TEST_LDAP_HOST` laufen nur die Teile ohne
  * Verzeichnisserver. Weitere Variablen (Standard für `osixia/openldap` mit LDAP_DOMAIN=example.test):
  * `CMS_TEST_LDAP_BASE_DN` (dc=example,dc=test), `CMS_TEST_LDAP_ADMIN_DN` (cn=admin,dc=example,dc=test),
  * `CMS_TEST_LDAP_ADMIN_PASS` (ldapadmin).
@@ -39,6 +39,9 @@ const LDAP_TEST_PASSWORDS = [
     'gina' => 'Gina-Verzeichnis-7',
     'hans' => 'Hans-Verzeichnis-8',
     'lang' => 'Lang-Verzeichnis-9',
+    'ines' => 'Ines-Verzeichnis-11',
+    'jule' => 'Jule-Verzeichnis-12',
+    'lena' => 'Lena-Verzeichnis-10',
 ];
 
 if (($argv[1] ?? '') === '--install') {
@@ -144,6 +147,90 @@ T::run('Audit 4.3 REST-03: Kontoanlage mit vergebenem Namen, zu langer Adresse, 
     $pdo->exec('DELETE FROM cms_user_meta WHERE user_id NOT IN (SELECT id FROM cms_users)');
 });
 
+T::run('Audit 4.3 REST-03b: Zuordnung über objectGUID/entryUUID (ohne Verzeichnisserver)', static function () use ($siteDir, $pdo): void {
+    $u1 = '6F2C1A40-1111-4C9B-9E1A-0000000000A1';
+    $u2 = '6f2c1a40-2222-4c9b-9e1a-0000000000a2';
+    // Konto aus früheren Versionen: DN ohne Kennung.
+    $pdo->exec("INSERT INTO cms_users (username, email, display_name, password, role, status, created_at, updated_at) VALUES ('altbestand', 'altbestand@example.test', 'Altbestand', 'x', 'member', 'active', NOW(), NOW())");
+    $legacyId = (int) $pdo->lastInsertId();
+    $pdo->prepare("INSERT INTO cms_user_meta (user_id, meta_key, meta_value) VALUES (?, 'ldap_dn', 'uid=altbestand,ou=people,dc=example,dc=test')")->execute([$legacyId]);
+    // Konto nur mit Kennung (kein ldap_dn) und bestätigter Adresse: gilt als verknüpft, keine Übernahme über die Adresse.
+    $pdo->exec("INSERT INTO cms_users (username, email, display_name, password, role, status, created_at, updated_at) VALUES ('nurkennung', 'nurkennung@example.test', 'Nur Kennung', 'y', 'member', 'active', NOW(), NOW())");
+    $guidOnlyId = (int) $pdo->lastInsertId();
+    $pdo->prepare("INSERT INTO cms_user_meta (user_id, meta_key, meta_value) VALUES (?, 'ldap_guid', 'entryuuid:u4'), (?, 'email_verified_at', '2026-12-01 10:00:00')")->execute([$guidOnlyId, $guidOnlyId]);
+
+    $helper = <<<'PHP'
+        $provider = \CMS\Auth\LDAP\LdapAuthProvider::instance();
+        $entry = static function (string $uid, string $mail, string $ou, ?string $uuid = null, string $cn = ''): array {
+            $e = ['dn' => 'uid=' . $uid . ',ou=' . $ou . ',dc=example,dc=test', 'uid' => ['count' => 1, 0 => $uid], 'mail' => ['count' => 1, 0 => $mail], 'cn' => ['count' => 1, 0 => $cn !== '' ? $cn : ucfirst($uid) . ' Beispiel']];
+            if ($uuid !== null) {
+                $e['entryuuid'] = ['count' => 1, 0 => $uuid];
+            }
+            return $e;
+        };
+        $sync = static fn (array $e): array => $provider->syncLocalUserDetailed($e);
+        PHP;
+    $data = providerChild($siteDir, $helper . str_replace(['U1', 'U2'], [var_export($u1, true), var_export($u2, true)], <<<'PHP'
+        $out = ['attributes' => \CMS\Auth\LDAP\LdapAuthProvider::uidAttributes()];
+        $out['create'] = $sync($entry('ida', 'ida@example.test', 'people', U1));
+        $out['moved'] = $sync($entry('ida', 'ida@example.test', 'vertrieb', U1));
+        $out['dn_after_move'] = \CMS\Database::instance()->get_var("SELECT meta_value FROM cms_user_meta WHERE meta_key = 'ldap_dn' AND user_id = ?", [(int) ($out['moved']['user_id'] ?? 0)]);
+        $out['moved_new_mail'] = $sync($entry('ida', 'ida.neu@example.test', 'vertrieb2', U1));
+        $out['dn_reused'] = $sync($entry('ida', 'nachfolge@example.test', 'vertrieb2', U2, 'Nachfolge Beispiel'));
+        $out['dn_without_id'] = $sync($entry('ida', 'nachfolge@example.test', 'vertrieb2'));
+        $out['legacy'] = $sync($entry('altbestand', 'altbestand@example.test', 'people', 'u3'));
+        $out['guid_only_mail'] = $sync($entry('nurkennung', 'nurkennung@example.test', 'people', 'u5'));
+        $out['objectguid'] = \CMS\Auth\LDAP\LdapAuthProvider::directoryId(['objectguid' => ['count' => 1, 0 => hex2bin('d0b40d279d24a7469cc5eb695d9af9ac')], 'entryuuid' => ['count' => 1, 0 => U1]]);
+        $out['no_id'] = \CMS\Auth\LDAP\LdapAuthProvider::directoryId(['dn' => 'x']);
+        echo json_encode($out);
+        PHP));
+    T::check(is_array($data), 'Kindprozess liefert ein Ergebnis', T::export($data));
+    if (!is_array($data)) {
+        return;
+    }
+    $meta = static fn (int $userId, string $key): mixed => $pdo->query("SELECT meta_value FROM cms_user_meta WHERE meta_key = " . $pdo->quote($key) . " AND user_id = " . $userId)->fetchColumn();
+    $idaId = (int) ($data['create']['user_id'] ?? 0);
+    T::same(['objectguid', 'entryuuid'], $data['attributes'] ?? null, 'Standard (auto): objectGUID, sonst entryUUID');
+    T::same(['created', 'entryuuid:' . strtolower($u1)], [$data['create']['action'] ?? null, $meta($idaId, 'ldap_guid')], 'erste Anmeldung: Konto angelegt, Kennung kleingeschrieben gespeichert');
+    $idaHash = (string) $pdo->query("SELECT password FROM cms_users WHERE id = " . $idaId)->fetchColumn();
+    T::same(['updated', $idaId, 'uid=ida,ou=vertrieb,dc=example,dc=test'], [$data['moved']['action'] ?? null, (int) ($data['moved']['user_id'] ?? 0), $data['dn_after_move'] ?? null], 'Eintrag verschoben (neuer DN, gleiche Kennung): dasselbe Konto, DN nachgeführt');
+    T::same(['updated', $idaId], [$data['moved_new_mail']['action'] ?? null, (int) ($data['moved_new_mail']['user_id'] ?? 0)], 'verschoben und neue Adresse: dasselbe Konto, kein zweites');
+    T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM cms_users WHERE email = 'ida.neu@example.test'")->fetchColumn(), 'kein Konto mit der neuen Adresse');
+
+    $nextId = (int) ($data['dn_reused']['user_id'] ?? 0);
+    T::check(($data['dn_reused']['action'] ?? null) === 'created' && $nextId > 0 && $nextId !== $idaId, 'DN von einem neuen Verzeichnisobjekt wiederverwendet: neues Konto statt Übernahme', T::export($data['dn_reused'] ?? null));
+    T::same(['Ida Beispiel', $idaHash, 'entryuuid:' . strtolower($u1), false], [(string) $pdo->query("SELECT display_name FROM cms_users WHERE id = " . $idaId)->fetchColumn(), (string) $pdo->query("SELECT password FROM cms_users WHERE id = " . $idaId)->fetchColumn(), $meta($idaId, 'ldap_guid'), $meta($idaId, 'ldap_dn')], 'altes Konto: Name, Passwort und Kennung unverändert, DN freigegeben');
+    T::same([$nextId], array_map('intval', $pdo->query("SELECT user_id FROM cms_user_meta WHERE meta_key = 'ldap_dn' AND meta_value = 'uid=ida,ou=vertrieb2,dc=example,dc=test'")->fetchAll(\PDO::FETCH_COLUMN)), 'der DN gehört nur noch dem neuen Konto');
+    T::same(['updated', $nextId], [$data['dn_without_id']['action'] ?? null, (int) ($data['dn_without_id']['user_id'] ?? 0)], 'Eintrag ohne Kennung unter diesem DN: neues Konto, nicht das alte');
+
+    T::same(['updated', $legacyId, 'entryuuid:u3'], [$data['legacy']['action'] ?? null, (int) ($data['legacy']['user_id'] ?? 0), $meta($legacyId, 'ldap_guid')], 'Altbestand ohne Kennung: über den DN zugeordnet, Kennung nachgetragen');
+    T::same(['skipped', 'entryuuid:u4', false], [$data['guid_only_mail']['action'] ?? null, $meta($guidOnlyId, 'ldap_guid'), $meta($guidOnlyId, 'ldap_dn')], 'Konto nur mit Kennung: über die Adresse nicht übernommen, unverändert');
+    T::same('y', (string) $pdo->query("SELECT password FROM cms_users WHERE id = " . $guidOnlyId)->fetchColumn(), 'Passwort des Kontos nur mit Kennung unverändert');
+    T::same(['objectguid:270db4d0-249d-46a7-9cc5-eb695d9af9ac', ''], [$data['objectguid'] ?? null, $data['no_id'] ?? null], 'objectGUID (binär) vor entryUUID, in der Schreibweise des AD; ohne Attribut leer');
+
+    // Zuordnung über die Kennung aus: Verhalten von 4.3.2, keine Kennung wird gespeichert.
+    $none = providerChild($siteDir, $helper . <<<'PHP'
+        $out = ['attributes' => \CMS\Auth\LDAP\LdapAuthProvider::uidAttributes()];
+        $out['reused_dn'] = $sync($entry('ida', 'nachfolge@example.test', 'vertrieb2', 'u2'));
+        $out['create'] = $sync($entry('otto', 'otto@example.test', 'people', 'u6'));
+        $out['moved'] = $sync($entry('otto', 'otto@example.test', 'vertrieb', 'u6'));
+        echo json_encode($out);
+        PHP, "define('LDAP_UID_ATTRIBUTE', 'none');");
+    T::check(is_array($none), 'Kindprozess mit LDAP_UID_ATTRIBUTE none', T::export($none));
+    if (is_array($none)) {
+        T::same([], $none['attributes'] ?? null, 'none: keine Kennungsattribute');
+        T::same(['updated', $nextId], [$none['reused_dn']['action'] ?? null, (int) ($none['reused_dn']['user_id'] ?? 0)], 'none: wiederverwendeter DN führt auf das neue Konto, nicht auf das alte');
+        T::same(['created', 'skipped'], [$none['create']['action'] ?? null, $none['moved']['action'] ?? null], 'none: verschobener Eintrag wie in 4.3.2 nicht zugeordnet');
+        T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM cms_user_meta WHERE meta_key = 'ldap_guid' AND user_id = " . (int) ($none['create']['user_id'] ?? 0))->fetchColumn(), 'none: keine Kennung gespeichert');
+    }
+    foreach (["'nsUniqueId'" => ['nsuniqueid'], "'x y'" => ['objectguid', 'entryuuid'], 'false' => []] as $value => $expected) {
+        T::same($expected, providerChild($siteDir, 'echo json_encode(\CMS\Auth\LDAP\LdapAuthProvider::uidAttributes());', "define('LDAP_UID_ATTRIBUTE', {$value});"), 'LDAP_UID_ATTRIBUTE ' . $value);
+    }
+
+    $pdo->exec("DELETE FROM cms_users WHERE email IN ('ida@example.test', 'ida.neu@example.test', 'nachfolge@example.test', 'otto@example.test') OR id IN (" . $legacyId . ', ' . $guidOnlyId . ')');
+    $pdo->exec('DELETE FROM cms_user_meta WHERE user_id NOT IN (SELECT id FROM cms_users)');
+});
+
 T::run('Audit 4.3 REST-05: Sperre je Verzeichniskonto in der Datenbank (Wächter und Auswertung, ohne Verzeichnisserver)', static function () use ($siteDir, $pdo): void {
     $pdo->exec('DELETE FROM cms_login_attempts');
     $data = providerChild($siteDir, <<<'PHP'
@@ -215,6 +302,7 @@ T::run('Audit 4.3 REST-05: gesperrte Versuche zählen im IP-Limit „login“, n
         final class CountingLdap extends \LdapRecord\Ldap
         {
             public array $binds = [];
+            public array $attributes = [];
             private array $entries = [];
             private const PASSWORDS = ['cn=svc,dc=lab,dc=example' => 'lab-ldap-passwort', 'uid=alice,ou=people,dc=lab,dc=example' => 'richtig'];
             public function connect(string|array $hosts = [], int $port = 389, ?string $protocol = null): bool { $this->connection = true; $this->host = '127.0.0.1'; return true; }
@@ -228,6 +316,7 @@ T::run('Audit 4.3 REST-05: gesperrte Versuche zählen im IP-Limit „login“, n
             }
             public function search(string $dn, string $filter, array $attributes, bool $onlyAttributes = false, int $size = 0, int $time = 0, int $deref = 0, ?array $controls = null): mixed
             {
+                $this->attributes[] = $attributes;
                 $this->entries = str_contains($filter, '=alice)')
                     ? ['count' => 1, 0 => ['dn' => 'uid=alice,ou=people,dc=lab,dc=example', 'uid' => ['count' => 1, 0 => 'alice'], 'count' => 1]]
                     : ['count' => 0];
@@ -262,6 +351,10 @@ T::run('Audit 4.3 REST-05: gesperrte Versuche zählen im IP-Limit „login“, n
         }
         $out['rows_after_locked'] = $rows();
         $out['audit'] = $db->get_col("SELECT action FROM {$db->getPrefix()}audit_log WHERE action IN ('ldap_login_failed', 'login_blocked') ORDER BY id");
+        $out['search_attributes'] = $fake->attributes[0] ?? [];
+        // Audit 4.3 REST-05 (4.3.3): user:unlock --ldap ohne lokales Konto: DN über das Verzeichnis, Sperre und Kontoverzögerung weg.
+        $out['clear'] = \CMS\Services\Security\LoginLockoutService::clearLdap('alice');
+        $out['rows_after_clear'] = $rows();
         echo json_encode($out, JSON_UNESCAPED_UNICODE);
         PHP, <<<'PHP'
         define('LDAP_HOST', '127.0.0.1');
@@ -289,6 +382,11 @@ T::run('Audit 4.3 REST-05: gesperrte Versuche zählen im IP-Limit „login“, n
     T::same([[], []], array_slice(array_column($data['locked'], 'binds'), 2, 2), 'IP-Limit: keine weitere Anfrage an das Verzeichnis');
     T::same([5, 3, 3], $data['rows_after_locked'] ?? null, 'gesperrte Versuche bleiben im IP-Limit stehen, verlängern weder die Kette je Verzeichniskonto noch die Kontoverzögerung');
     T::same(['ldap_login_failed', 'ldap_login_failed', 'ldap_login_failed', 'ldap_login_failed', 'ldap_login_failed', 'login_blocked', 'login_blocked'], $data['audit'] ?? null, 'Audit: fünf Zeilen ldap_login_failed, danach nur noch login_blocked');
+    // Audit 4.3 REST-03b: Die Suche fordert die Kennungsattribute ausdrücklich an (entryUUID ist operational).
+    $searched = array_map('strtolower', (array) ($data['search_attributes'] ?? []));
+    T::check(in_array('entryuuid', $searched, true) && in_array('objectguid', $searched, true), 'Suche fordert objectGUID und entryUUID an', T::export($searched));
+    T::same(['removed' => 6, 'directory' => 'found', 'local_user_id' => null], $data['clear'] ?? null, 'clearLdap(alice) ohne lokales Konto: DN über das Verzeichnis gefunden, drei Fehlversuche der Kette und drei der Kontoverzögerung entfernt');
+    T::same([5, 0, 0], $data['rows_after_clear'] ?? null, 'nach clearLdap: Kette und Kontoverzögerung leer, IP-Limit bleibt');
     $pdo->exec('DELETE FROM cms_login_attempts');
 });
 
@@ -633,6 +731,91 @@ T::run('Audit 4.3 REST-05: harte Grenze je Verzeichniskonto, unabhängig von IP 
     $resetLimits();
 });
 
+T::run('Audit 4.3 REST-05 (4.3.3): gesperrte erste Anmeldung mit user:unlock --ldap aufheben (OpenLDAP)', static function () use ($ldap, $pdo, $resetLimits, $siteDir, $ldapHost, $ldapPort, $baseDn, $adminDn, $adminPass): void {
+    $resetLimits();
+    foreach (['falsch-1', 'falsch-2', 'falsch-3'] as $password) {
+        ldapPost($ldap, jar(), 'lena@example.test', $password);
+    }
+    // Andere IP nachbilden: nur die Sperre je Verzeichniskonto bleibt.
+    $pdo->exec("DELETE FROM cms_login_attempts WHERE action <> 'ldap_account'");
+    $jar = jar();
+    $locked = ldapPost($ldap, $jar, 'lena', LDAP_TEST_PASSWORDS['lena']);
+    T::check(str_contains(http($ldap, $locked['location'], $jar)['body'], 'vorübergehend gesperrt'), 'vierter Versuch mit richtigem Passwort: gesperrt');
+    T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM cms_users WHERE email = 'lena@example.test'")->fetchColumn(), 'kein lokales Konto zu lena');
+
+    $prelude = sprintf(
+        "define('LDAP_HOST', %s);\ndefine('LDAP_PORT', %d);\ndefine('LDAP_BASE_DN', %s);\ndefine('LDAP_USERNAME', %s);\ndefine('LDAP_PASSWORD', %s);\ndefine('LDAP_USE_SSL', false);\ndefine('LDAP_USE_TLS', false);",
+        var_export($ldapHost, true), $ldapPort, var_export($baseDn, true), var_export($adminDn, true), var_export($adminPass, true)
+    );
+    // Über den Konsolenbefehl selbst (Application wie cli.php), nicht nur über clearLdap(): JSON-Felder und Audit mit
+    // ldap_directory=found prüfen.
+    $cleared = providerChild(
+        $siteDir,
+        "exit(\\CMS\\Cli\\Application::create()->run(['cli.php', 'user:unlock', '--ldap=lena', '--json', '--allow-root']));",
+        "define('CMS_CLI_RUNNING', true);\n" . $prelude
+    );
+    T::same(
+        [0, 'ok', 3, 'found', null],
+        [$cleared['exit_code'] ?? null, $cleared['status'] ?? null, $cleared['data']['removed_attempts'] ?? null, $cleared['data']['ldap_directory'] ?? null, $cleared['data']['local_user_id'] ?? null],
+        'user:unlock --ldap=lena: DN über das Verzeichnis gefunden, drei Fehlversuche entfernt',
+        is_array($cleared) ? json_encode($cleared, JSON_UNESCAPED_UNICODE) : (string) $cleared
+    );
+    $unlockAudit = json_decode((string) $pdo->query("SELECT metadata FROM cms_audit_log WHERE action = 'cli.user:unlock' ORDER BY id DESC LIMIT 1")->fetchColumn(), true);
+    T::same(['found', 'lena'], [$unlockAudit['ldap_directory'] ?? null, $unlockAudit['options']['ldap'] ?? null], 'Audit cli.user:unlock: Verzeichnissuche found, Option --ldap', T::export($unlockAudit));
+    T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM cms_login_attempts WHERE action = 'ldap_account'")->fetchColumn(), 'keine Sperre je Verzeichniskonto mehr');
+    $ok = ldapPost($ldap, jar(), 'lena', LDAP_TEST_PASSWORDS['lena']);
+    T::same('/member', parse_url($ok['location'], PHP_URL_PATH), 'danach: angemeldet');
+    $pdo->exec("DELETE FROM cms_users WHERE email = 'lena@example.test'");
+    $pdo->exec('DELETE FROM cms_user_meta WHERE user_id NOT IN (SELECT id FROM cms_users)');
+    $resetLimits();
+});
+
+T::run('Audit 4.3 REST-03b: verschobener DN und wiederverwendeter DN (OpenLDAP)', static function () use ($ldap, $pdo, $resetLimits, $ldapHost, $ldapPort, $baseDn, $adminDn, $adminPass): void {
+    $resetLimits();
+    $conn = ldapAdmin($ldapHost, $ldapPort, $adminDn, $adminPass);
+    if (is_string($conn)) {
+        T::check(false, 'Admin-Verbindung zum Verzeichnis: ' . $conn);
+        return;
+    }
+    $people = 'ou=people,' . $baseDn;
+    $meta = static fn (int $userId, string $key): mixed => $pdo->query("SELECT meta_value FROM cms_user_meta WHERE meta_key = " . $pdo->quote($key) . " AND user_id = " . $userId)->fetchColumn();
+    $entryUuid = static function (string $dn) use ($conn): string {
+        $read = @ldap_read($conn, $dn, '(objectClass=*)', ['entryuuid']);
+        $entries = $read !== false ? ldap_get_entries($conn, $read) : [];
+        return strtolower((string) ($entries[0]['entryuuid'][0] ?? ''));
+    };
+
+    // ines: Eintrag wird verschoben (neuer DN, gleiche entryUUID).
+    T::same('/member', parse_url(ldapPost($ldap, jar(), 'ines', LDAP_TEST_PASSWORDS['ines'])['location'], PHP_URL_PATH), 'ines: erste Anmeldung');
+    $inesId = (int) $pdo->query("SELECT id FROM cms_users WHERE email = 'ines@example.test'")->fetchColumn();
+    $uuid = $entryUuid('uid=ines,' . $people);
+    T::check($uuid !== '', 'entryUUID von ines lesbar');
+    T::same('entryuuid:' . $uuid, $meta($inesId, 'ldap_guid'), 'Kennung am Konto gespeichert');
+    T::check(@ldap_rename($conn, 'uid=ines,' . $people, 'uid=ines', 'ou=moved,' . $baseDn, true), 'ines nach ou=moved verschoben: ' . ldap_error($conn));
+    $jar = jar();
+    $moved = ldapPost($ldap, $jar, 'ines', LDAP_TEST_PASSWORDS['ines']);
+    T::same('/member', parse_url($moved['location'], PHP_URL_PATH), 'nach dem Verschieben: angemeldet (bis 4.3.2 „nicht zugeordnet“)');
+    T::same(1, (int) $pdo->query("SELECT COUNT(*) FROM cms_users WHERE email = 'ines@example.test'")->fetchColumn(), 'kein zweites Konto');
+    T::same('uid=ines,ou=moved,' . strtolower($baseDn), strtolower((string) $meta($inesId, 'ldap_dn')), 'DN am Konto nachgeführt');
+
+    // jule: Eintrag gelöscht und unter demselben DN von einer anderen Person neu angelegt.
+    T::same('/member', parse_url(ldapPost($ldap, jar(), 'jule', LDAP_TEST_PASSWORDS['jule'])['location'], PHP_URL_PATH), 'jule: erste Anmeldung');
+    $juleId = (int) $pdo->query("SELECT id FROM cms_users WHERE email = 'jule@example.test'")->fetchColumn();
+    $juleGuid = $meta($juleId, 'ldap_guid');
+    $juleDn = 'uid=jule,' . $people;
+    @ldap_delete($conn, $juleDn);
+    T::check(@ldap_add($conn, $juleDn, ['objectClass' => ['inetOrgPerson'], 'uid' => 'jule', 'cn' => 'Jule Nachfolge', 'sn' => 'Nachfolge', 'mail' => 'jule.nachfolge@example.test', 'userPassword' => LDAP_TEST_PASSWORDS['jule']]), 'DN neu angelegt: ' . ldap_error($conn));
+    T::check($entryUuid($juleDn) !== '' && 'entryuuid:' . $entryUuid($juleDn) !== $juleGuid, 'neue entryUUID unter demselben DN');
+    $next = ldapPost($ldap, jar(), 'jule', LDAP_TEST_PASSWORDS['jule']);
+    T::same('/member', parse_url($next['location'], PHP_URL_PATH), 'neues Verzeichnisobjekt: angemeldet');
+    $new = $pdo->query("SELECT id, username FROM cms_users WHERE email = 'jule.nachfolge@example.test'")->fetch(\PDO::FETCH_ASSOC);
+    T::check(is_array($new) && preg_match('/^jule-[0-9a-f]{4}$/', (string) $new['username']) === 1, 'eigenes neues Konto jule-xxxx statt Übernahme', T::export($new));
+    T::same(['Jule Beispiel', $juleGuid, false], [(string) $pdo->query("SELECT display_name FROM cms_users WHERE id = " . $juleId)->fetchColumn(), $meta($juleId, 'ldap_guid'), $meta($juleId, 'ldap_dn')], 'altes Konto: Name und Kennung unverändert, DN freigegeben');
+    T::same(strtolower($juleDn), strtolower((string) $meta((int) ($new['id'] ?? 0), 'ldap_dn')), 'DN gehört dem neuen Konto');
+    ldap_unbind($conn);
+    $resetLimits();
+});
+
 T::run('Admin: Einstellung „Im öffentlichen Login anzeigen“ speichern', static function () use ($ldap, $pdo, $resetLimits): void {
     $resetLimits();
     $jar = jar();
@@ -660,8 +843,8 @@ T::finish();
 
 // ── Hilfsfunktionen ─────────────────────────────────────────────────────────────────────────────────────────────
 
-/** Verzeichnis füllen: ou=people und die Personen aus LDAP_TEST_PASSWORDS (vorher entfernt, damit wiederholte Läufe gleich starten). */
-function seedDirectory(string $host, int $port, string $baseDn, string $adminDn, string $adminPass): bool|string
+/** Verbindung als Verzeichnis-Admin (wartet bis 30 s auf den Server); Text bei Fehler. */
+function ldapAdmin(string $host, int $port, string $adminDn, string $adminPass): \LDAP\Connection|string
 {
     $conn = ldap_connect('ldap://' . $host . ':' . $port);
     if ($conn === false) {
@@ -678,6 +861,17 @@ function seedDirectory(string $host, int $port, string $baseDn, string $adminDn,
     }
     if (!$bound) {
         return 'Admin-Bind fehlgeschlagen: ' . ldap_error($conn);
+    }
+
+    return $conn;
+}
+
+/** Verzeichnis füllen: ou=people und die Personen aus LDAP_TEST_PASSWORDS (vorher entfernt, damit wiederholte Läufe gleich starten). */
+function seedDirectory(string $host, int $port, string $baseDn, string $adminDn, string $adminPass): bool|string
+{
+    $conn = ldapAdmin($host, $port, $adminDn, $adminPass);
+    if (is_string($conn)) {
+        return $conn;
     }
     $people = 'ou=people,' . $baseDn;
     if (@ldap_read($conn, $people, '(objectClass=*)') === false) {
@@ -696,7 +890,19 @@ function seedDirectory(string $host, int $port, string $baseDn, string $adminDn,
         'hans' => ['Hans Beispiel', 'hans@example.test'],
         // Audit 4.3 REST-03: Adresse länger als die Spalte email (100 Zeichen).
         'lang' => ['Lang Beispiel', str_repeat('l', 95) . '@example.test'],
+        // Audit 4.3 REST-03b: ines wird verschoben (ou=moved), jule gelöscht und unter demselben DN neu angelegt.
+        'ines' => ['Ines Beispiel', 'ines@example.test'],
+        'jule' => ['Jule Beispiel', 'jule@example.test'],
+        // Audit 4.3 REST-05 (4.3.3): gesperrte erste Anmeldung, aufgehoben mit user:unlock --ldap.
+        'lena' => ['Lena Beispiel', 'lena@example.test'],
     ];
+    $moved = 'ou=moved,' . $baseDn;
+    @ldap_delete($conn, 'uid=ines,' . $moved);
+    if (@ldap_read($conn, $moved, '(objectClass=*)') === false) {
+        if (!@ldap_add($conn, $moved, ['objectClass' => ['organizationalUnit'], 'ou' => 'moved'])) {
+            return 'ou=moved: ' . ldap_error($conn);
+        }
+    }
     foreach ($persons as $uid => [$cn, $mail]) {
         $dn = 'uid=' . $uid . ',' . $people;
         @ldap_delete($conn, $dn);

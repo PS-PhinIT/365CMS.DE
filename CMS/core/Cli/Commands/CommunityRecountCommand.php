@@ -8,7 +8,9 @@ use CMS\Cli\Input;
 use CMS\Cli\Output;
 use CMS\Cli\UsageException;
 use CMS\Ops\JobLock;
+use CMS\Ops\JobLockException;
 use CMS\Ops\RunResult;
+use CMS\Services\AdminNoticeService;
 use CMS\Services\Community\Service\CounterRecount;
 
 if (!defined('ABSPATH')) {
@@ -18,7 +20,8 @@ if (!defined('ABSPATH')) {
 /**
  * `community:recount` (4.3.0, W4.6): Antworten-, Beitrags- und Reaktionszähler der Community aus den Inhalten neu berechnen
  * (`CounterRecount`), unter der Sperre `community-recount` und neben dem laufenden Betrieb. `--dry-run` zeigt nur die Abweichungen,
- * `--forum` beschränkt den Lauf auf ein Forum (ohne Unterforen) und die Mitglieder mit Inhalten darin.
+ * `--forum` beschränkt den Lauf auf ein Forum (ohne Unterforen) und die Mitglieder mit Inhalten darin. Ein vollständiger schreibender
+ * Lauf beendet den Hinweis „Community-Zähler neu berechnen“ und leert den Cache der Systemhinweise (Audit 4.3 F7-8).
  */
 final class CommunityRecountCommand extends AbstractCommand
 {
@@ -77,9 +80,20 @@ final class CommunityRecountCommand extends AbstractCommand
             $report = $service->run($forum === null ? null : (int) $forum, $dryRun);
         } catch (\InvalidArgumentException $e) {
             throw new UsageException('invalid_value', 'Forum ' . (int) $forum . ' gibt es nicht (--forum).');
+        } catch (JobLockException $e) {
+            // Audit 4.3 OPS-01 (4.3.3): Sperrdatei nicht anlegbar ist Exit 1 lock_unavailable mit Ursache, nicht `exception`.
+            return RunResult::failure(RunResult::ERROR, JobLockException::CODE, 'Die Sperrdatei für die Neuberechnung konnte nicht angelegt werden. ' . $e->advice());
         }
         if ($report === null) {
             return RunResult::failure(RunResult::BUSY, 'lock_active', JobLock::busyMessage(CounterRecount::LOCK, 'Die Neuberechnung der Community-Zähler'));
+        }
+
+        // Audit 4.3 F7-8: Der Systemhinweis liegt bis zu fünf Minuten im Cache; nach dem vollständigen Lauf sofort verwerfen.
+        if (!$dryRun && $forum === null) {
+            try {
+                AdminNoticeService::getInstance()->clearCache();
+            } catch (\Throwable) {
+            }
         }
 
         $changed = array_sum($report['changed']);

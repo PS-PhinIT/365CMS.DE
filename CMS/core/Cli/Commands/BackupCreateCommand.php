@@ -119,8 +119,9 @@ final class BackupCreateCommand extends AbstractCommand
         }
         try {
             $lock = JobLock::acquire('backup', 7200, 'cli:offsite');
-        } catch (JobLockException) {
-            return ['success' => false, 'error_code' => 'lock_unavailable', 'error' => 'Die Sperrdatei für Sicherungen konnte nicht angelegt werden.'];
+        } catch (JobLockException $e) {
+            // Audit 4.3 OPS-01 (4.3.3): Hinweis nennt die Ursache.
+            return ['success' => false, 'error_code' => 'lock_unavailable', 'error' => 'Die Sperrdatei für Sicherungen konnte nicht angelegt werden. ' . $e->advice()];
         }
         if ($lock === null) {
             return ['success' => false, 'error_code' => 'lock_active', 'error' => JobLock::busyMessage('backup', 'Eine andere Sicherung')];

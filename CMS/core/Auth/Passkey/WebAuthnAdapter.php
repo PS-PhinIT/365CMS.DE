@@ -400,7 +400,7 @@ final class WebAuthnAdapter
     }
 
     /**
-     * Alle Passkeys eines Kontos entfernen (Notfallzugang `user:mfa-reset --revoke-passkeys`, Audit 4.3 CLI-05).
+     * Alle Passkeys eines Kontos entfernen (Notfallzugang `user:mfa-reset`, seit 4.3.3 standardmäßig; Audit 4.3 CLI-05).
      *
      * @return int Anzahl entfernter Passkeys
      */

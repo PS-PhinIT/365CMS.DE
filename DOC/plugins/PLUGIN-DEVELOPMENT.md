@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Plugin-Entwicklung
 
-> **Stand:** 2026-12-22 | **Version:** 4.3.2 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
+> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
 > **Kurzbeschreibung:** Complete development reference for 365CMS plugins, covering lifecycle, hooks, admin and member integration, persistence, security, assets, routing, testing, and release quality.
 
 # 365CMS Plugin Development
@@ -550,6 +550,7 @@ final class SyncCommand extends \CMS\Cli\AbstractCommand
 - Namen haben die Form `<namensraum>:<aktion>` (Kleinbuchstaben, Ziffern, Bindestrich, höchstens 64 Zeichen) im eigenen Namensraum des Plugins. Core-Namensräume (`alerts`, `backup`, `cache`, `check`, `cli`, `community`, `core`, `cron`, `diagnose`, `help`, `maintenance`, `queue`, `retention`, `schema`, `search`, `sitemap`, `status`, `system`, `update`, `user`, `webhooks`) sind reserviert. Solche Einträge, ungültige Namen und Werte ohne `CMS\Cli\Command` verwirft die Konsole mit einem Hinweis auf STDERR und im Log-Kanal `cli`. Seit 4.3.2 gilt das auch für Befehle, deren `preflightProfile()` ein unbekanntes Profil liefert (erlaubt: `null`, `status`, `general`, `update`, `schema`, `backup`) oder eine Ausnahme wirft.
 - Die Konsole fragt den Filter nur ab, wenn das erste Wort ein Plugin-Befehl sein kann (und bei `help plugins`); Core-Befehle laufen ohne ihn. `--no-plugins` schaltet Plugin-Befehle ab (Exit 4, `plugins_disabled`).
 - Es gilt der Rahmen des Core: Pflichtargumente und -optionen, Bestätigung bei `destructive()`, Vorprüfung, genau ein Audit-Eintrag `cli.shop:sync`, Exitcodes und Redaktion. Passwörter nie als Argument annehmen, sondern über eine Option nach dem Muster `--password-stdin` mit `\CMS\Cli\SecretInput::read()`. Einzelheiten: [CLI.md](../core/CLI.md#erweiterung-durch-plugins).
+- Ausgaben nur über `$output->line()`/`progress()` und das `RunResult`. Seit 4.3.3 fängt die Konsole `echo`, `print`, `var_dump()` und angezeigte PHP-Warnungen ab, beim Laden des Plugins wie im Befehl: Sie erscheinen als Warnung „Unerwartete Ausgabe abgefangen …“ (mit `--json` zusätzlich in `data.captured_output`) und im Log-Kanal `cli`, nie auf STDOUT. Betreiber können das für Text- und Quiet-Modus mit `define('CMS_CLI_STRAY_OUTPUT', 'passthrough');` abschalten. Nicht abgefangen werden `fwrite(STDOUT)` und `php://stdout`; Code, der alle Ausgabepuffer schließt (`while (ob_get_level() > 0) ob_end_clean();`), schließt auch den der Konsole.
 
 #### Alarme aus Plugins (seit 4.3.0)
 
@@ -584,6 +585,7 @@ if ($alerts->available()) {
 - *Monitoring → Alarme* zeigt die Typen je Plugin mit Ein/Aus, Schwere und Schwellen; die Werte liegen unter `alerts.plugin.<slug>.<typ>.*`. Die dort eingestellte Schwere ersetzt die an `raise()` übergebene. `threshold()` liefert den eingestellten Wert in den Grenzen des Typs, sonst den Standard; `null` für unbekannte Typen oder Schwellen.
 - Ein Schlüssel darf hinter dem Typ einen Zusatz tragen (`plugin:my-shop:sync:eu`); die Einstellungen gelten für den Typ. Schwellen sind ganze Zahlen von 0 bis 10 000 000 mit `min` ≤ `default` ≤ `max`. Ungültige Einträge werden verworfen und im Log-Kanal `alerts` vermerkt; angenommen werden höchstens 100 Typen.
 - `raise()` lehnt Core-Schlüssel unter einer Plugin-Quelle, unbekannte oder abgeschaltete Typen und Typen unter der Quelle eines anderen Plugins ab (`AlertOutcome::Rejected`), seit 4.3.2 auch neue Schlüssel, solange `alert_state` 1 000 Zeilen hält (Grund `state_full`); Zusätze hinter dem Typ deshalb begrenzt halten. Wird das Plugin deaktiviert oder gelöscht, werden seine offenen Alarme entwarnt, seit 4.3.2 auch, wenn das CMS es beim Laden selbst deaktiviert (Startdatei fehlt, Ladefehler); seine Einstellungen bleiben für eine spätere Aktivierung.
+- Seit 4.3.3 können Admins offene Alarme von Hand entwarnen (*Monitoring → Alarme* → „Entwarnen“, `php cli.php alerts:resolve`). Besteht der Zustand weiter, beginnt der nächste `raise()` eine neue Phase. `resolve()` liefert seit 4.3.3 `true`, wenn der Aufruf entwarnt hat (bisher ohne Rückgabewert); Code, der den Wert nicht nutzt, läuft unverändert.
 
 #### Content Security Policy
 
@@ -751,6 +753,14 @@ Details: [../admin/subscription/SUBSCRIPTION-SYSTEM.md](../admin/subscription/SU
 - `dsgvo_export_data($userId, $email)`: eigene personenbezogene Daten zur Auskunft beitragen.
 - `dsgvo_delete_data($userId, $email)`: vor der endgültigen Kontolöschung eigene Daten löschen.
 - `cms_cron_hourly`, `cms_cron_daily`, `cms_cron_<name>`: geplante Aufgaben (`cron.php --task=<name>`).
+
+### Betriebssperren
+
+Lange Aufgaben, die nicht doppelt laufen dürfen, nutzen `\CMS\Ops\JobLock::acquire($name, $ttlSekunden, $quelle)`: `null` heißt „läuft bereits“ (`JobLock::busyMessage($name, $was)` für die Meldung), eine `\CMS\Ops\JobLockException` heißt, dass die Sperrdatei nicht anlegbar ist. Seit 4.3.3 gehört dazu auch ein für alle beschreibbares Sperrverzeichnis (`reason()` = `lock_dir_insecure`); `advice()` liefert die Abhilfe für die Meldung. Die Ausnahme fangen und mit `advice()` melden, nie zu „läuft bereits“ umdeuten. Freigabe mit `release()` in `finally`.
+
+- Eigene Namen mit dem Plugin-Präfix bilden (`a-z`, `0-9`, Bindestrich), etwa `mein-plugin-sync` oder `mein-plugin-<id>`.
+- Seit 4.3.3 löscht die Regel `lock_files` der Datenaufbewahrung nur Sperrdateien, die sie als 365CMS-Sperren erkennt. Damit leere, lange unbenutzte Dateien eines Plugins mit aufgeräumt werden, den Namen beim Laden anmelden: `JobLock::registerName('mein-plugin-sync')` bzw. für Namen mit Präfix `JobLock::registerName('mein-plugin-', true)`. Nicht angemeldete Dateien bleiben liegen und erscheinen im Protokoll `retention` als fremd.
+- Eine Sperre, die deutlich länger als `$ttlSekunden` gehalten wird, meldet seit 4.3.3 der Alarm `ops.lock_overdue:<name>`; die Laufzeit deshalb realistisch angeben.
 
 ### Mitglieder-Dashboard
 

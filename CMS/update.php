@@ -5,8 +5,10 @@ declare(strict_types=1);
  * 365CMS Datenbank-Updater
  *
  * Web: Nur für angemeldete Administratoren mit manage_settings und CSRF-Schutz.
- * CLI: php update.php [--status|--dry-run] (seit 4.3.0 Alias von `cli.php schema:status` bzw. `schema:update`). Prüft
- * seit 4.3.2 die Update-Sperre, aber weder die Vorprüfung `schema` noch root (dafür `cli.php schema:update` nutzen).
+ * CLI: php update.php [--status|--dry-run] [--allow-root] (seit 4.3.0 Alias von `cli.php schema:status` bzw.
+ * `schema:update`). Prüft wie diese die Update-Sperre (seit 4.3.2, Exit 75), seit 4.3.3 die root-Sperre (Exit 4,
+ * `root_denied`/`root_unknown`) und beim Lauf die Vorprüfung `schema` (Exit 3, 75 bei laufendem Update). JSON auf STDOUT
+ * wie in 4.2, Hinweise der Vorprüfung auf STDERR.
  *
  * @package 365CMS
  */
@@ -60,26 +62,56 @@ use CMS\Database;
 use CMS\DatabaseUpdateRunner;
 use CMS\Security;
 
-$runner = new DatabaseUpdateRunner(Database::instance());
-
 if (PHP_SAPI === 'cli') {
     $arguments = array_values(array_slice($_SERVER['argv'] ?? [], 1));
     $statusOnly = in_array('--status', $arguments, true) || in_array('--dry-run', $arguments, true);
+    // Audit 4.3 OPS-10 (4.3.3): root-Sperre wie cli.php, vor dem Öffnen der Datenbank. Muss davor bleiben: Das Öffnen
+    // kann das Schema anheben, Logs anlegen und seit 4.3.3 (F7-2) cache/locks/schema.lock und Flag-Dateien schreiben,
+    // die als root danach root gehörten. Gilt wie bei `schema:status` auch für --status/--dry-run. Exit 4.
+    $denied = \CMS\Cli\Application::rootCheck(in_array('--allow-root', $arguments, true), 'php ' . (string) ($_SERVER['argv'][0] ?? 'update.php'));
+    if ($denied !== null) {
+        fwrite(STDOUT, (string) json_encode([
+            'success' => false,
+            'error_code' => $denied->code,
+            'message' => $denied->message,
+            'before' => new stdClass(),
+            'after' => new stdClass(),
+        ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . PHP_EOL);
+        exit($denied->exitCode());
+    }
+}
 
+$runner = new DatabaseUpdateRunner(Database::instance());
+
+if (PHP_SAPI === 'cli') {
     // 4.3.0: Alias von `cli.php schema:status` bzw. `schema:update`: Quelle `cli` in allen Audit-Einträgen und beim Lauf
-    // derselbe Eintrag `cli.schema:update` (Metadatum `entry=update.php`). Ausgabe und Exitcodes bleiben wie in 4.2.
+    // derselbe Eintrag `cli.schema:update` (Metadatum `entry=update.php`). Ausgabe wie in 4.2; Exitcodes seit 4.3.3
+    // zusätzlich 3 (Vorprüfung blockiert) und 4 (root).
     $started = hrtime(true);
     $previousContext = \CMS\Ops\OpsContext::activate(\CMS\Ops\OpsContext::forProcess('cli', $statusOnly ? 'schema:status' : 'schema:update'));
     try {
-        $result = $statusOnly
-            ? ['success' => true, 'message' => 'Update-Status ermittelt.', 'before' => $runner->getStatus(), 'after' => $runner->getStatus()]
-            : $runner->run();
-        if (!$statusOnly) {
+        // Audit 4.3 OPS-10 (4.3.3): Vorprüfung `schema` wie `cli.php schema:update`, nur beim Lauf (--status liest nur).
+        $check = $statusOnly ? null : \CMS\Ops\RunResult::fromPreflight(\CMS\Ops\Preflight::run('schema'));
+        foreach ($check?->warnings ?? [] as $warning) {
+            // Hinweise auf STDERR: Das JSON auf STDOUT bleibt wie in 4.2.
+            fwrite(STDERR, '365CMS: Hinweis: ' . \CMS\Cli\Output::clean($warning) . PHP_EOL);
+        }
+        if ($check !== null && !$check->succeeded()) {
+            $result = ['success' => false, 'error_code' => $check->code, 'message' => $check->message, 'before' => new stdClass(), 'after' => new stdClass()];
+            $audited = $check;
+        } elseif ($statusOnly) {
+            $result = ['success' => true, 'message' => 'Update-Status ermittelt.', 'before' => $runner->getStatus(), 'after' => $runner->getStatus()];
+            $audited = null;
+        } else {
+            $result = $runner->run();
+            $audited = \CMS\Cli\Commands\SchemaUpdateCommand::toRunResult($result);
+        }
+        if ($audited !== null) {
             \CMS\Cli\Application::recordAudit(
                 'schema:update',
                 new \CMS\Cli\Commands\SchemaUpdateCommand(),
                 \CMS\Cli\Input::parse(['schema:update'], static fn (): array => []),
-                \CMS\Cli\Commands\SchemaUpdateCommand::toRunResult($result)->withDuration((int) round((hrtime(true) - $started) / 1_000_000)),
+                $audited->withDuration((int) round((hrtime(true) - $started) / 1_000_000)),
                 null,
                 ['entry' => 'update.php']
             );
@@ -90,7 +122,8 @@ if (PHP_SAPI === 'cli') {
 
     fwrite(STDOUT, (string) json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . PHP_EOL);
     // 4.3.0: Exit 75 (EX_TEMPFAIL), wenn ein anderes Datenbank-Update die Sperre `schema` hält – wie `cron.php`.
-    exit(!empty($result['success']) ? 0 : (($result['error_code'] ?? '') === 'lock_active' ? 75 : 1));
+    // 4.3.3: Vorprüfung blockiert → Exit 3, laufendes Core-Update → 75 (wie `cli.php schema:update`).
+    exit($check !== null && !$check->succeeded() ? $check->exitCode() : (!empty($result['success']) ? 0 : (($result['error_code'] ?? '') === 'lock_active' ? 75 : 1)));
 }
 
 $security = Security::instance();

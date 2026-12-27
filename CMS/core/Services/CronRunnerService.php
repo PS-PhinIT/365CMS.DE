@@ -44,6 +44,8 @@ final class CronRunnerService
 
     /** Release-Prüfung 4.1.0 (PERF, batch:2): Ende des aktuellen Zeitbudgets (microtime), null = unbegrenzt. */
     private static ?float $deadline = null;
+    /** Hinweis der letzten JobLockException (Audit 4.3 OPS-01) für die Meldung `lock_unavailable`. */
+    private string $lastLockAdvice = '';
 
     /**
      * @return list<string>
@@ -394,6 +396,7 @@ final class CronRunnerService
     private function lockUnavailableResponse(string $task, string $mode, string $source, array $result): array
     {
         $lockError = function_exists('__') ? (string) __('cron.runner.lock_unavailable') : '';
+        $advice = $this->lastLockAdvice !== '' ? ' ' . $this->lastLockAdvice : '';
 
         return [
             'success' => false,
@@ -402,9 +405,9 @@ final class CronRunnerService
             'source' => $source,
             'result' => $result,
             'error_code' => 'lock_unavailable',
-            'error' => $lockError !== '' && $lockError !== 'cron.runner.lock_unavailable'
+            'error' => ($lockError !== '' && $lockError !== 'cron.runner.lock_unavailable'
                 ? $lockError
-                : 'Cron-Sperrdatei konnte nicht angelegt werden. Details wurden intern protokolliert.',
+                : 'Cron-Sperrdatei konnte nicht angelegt werden. Details wurden intern protokolliert.') . $advice,
         ];
     }
 
@@ -494,13 +497,17 @@ final class CronRunnerService
      */
     private function acquireLock(string $lockName, string $source): JobLock|false|null
     {
+        $this->lastLockAdvice = '';
         try {
             return JobLock::acquire($lockName, self::LOCK_TTL_SECONDS[$lockName] ?? 3600, $source);
         } catch (JobLockException $e) {
             \CMS\Logger::instance()->withChannel('cron')->error('Cron lock file could not be opened.', [
                 'lock' => $lockName,
                 'path' => $e->path(),
+                'reason' => $e->reason(),
             ]);
+            // Audit 4.3 OPS-01 (4.3.3): Meldung mit Ursache (etwa „für alle beschreibbar“), nicht nur „Schreibrechte“.
+            $this->lastLockAdvice = $e->advice();
 
             return false;
         }
