@@ -167,4 +167,24 @@ T::run('Fremd-HTML im Editor wird inert geparst (Audit 4.2 AP-15, CodeQL js/xss)
     }
 });
 
+T::run('Link-Eigenschaften (4.3.5): Panel ohne HTML-Strings, eval und style-Attribute', static function () use ($repository): void {
+    // Verhalten unter erzwungener CSP und Trusted Types: TESTS/editorjs-csp/browser/run.js (checkLinkPanel).
+    $source = (string) file_get_contents($repository . '/CMS/assets/js/editor-link-properties.js');
+    $code = (string) preg_replace(['#/\*.*?\*/#s', '#^\s*//.*$#m'], '', $source);
+    T::check($code !== '' && str_contains($code, 'document.createElement('), 'Panel baut sein DOM mit createElement');
+    foreach (['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'document.write', 'eval(', 'new Function', 'setTimeout(\'', 'createContextualFragment', 'DOMParser'] as $sink) {
+        T::check(!str_contains($code, $sink), 'kein ' . $sink);
+    }
+    T::check(preg_match('/setAttribute\(\s*[\'"](style|on[a-z]+)[\'"]/i', $code) === 0, 'keine style- oder Ereignis-Attribute per setAttribute');
+    T::check(preg_match('/\.style\.(?!left\b|top\b)[a-zA-Z]+\s*=/', $code) === 0, 'CSSOM nur für die Position (left/top)');
+    T::check(str_contains($code, "window.open(target, '_blank', 'noopener,noreferrer')"), '„Öffnen“ ohne Zugriff auf window.opener');
+
+    $assets = (string) file_get_contents($repository . '/CMS/core/Services/EditorJs/EditorJsAssetService.php');
+    T::check(!str_contains($assets, 'hyperlink.umd.js'), 'Plugin „hyperlink“ wird nicht mehr geladen (L-08)');
+    T::check(!is_file($repository . '/CMS/assets/editorjs/hyperlink.umd.js'), 'hyperlink.umd.js nicht mehr im Paket');
+    $panel = strpos($assets, "'js/editor-link-properties.js'");
+    $init = strpos($assets, "'js/editor-init.js'");
+    T::check($panel !== false && $init !== false && $panel < $init, 'editor-link-properties.js wird vor editor-init.js geladen');
+});
+
 T::finish();

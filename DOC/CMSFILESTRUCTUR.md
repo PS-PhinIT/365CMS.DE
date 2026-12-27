@@ -62,7 +62,7 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 | `CMS/views/` | 31 |
 | `CMS/licenses/` | 17 |
 | `CMS/assets/css/` | 38 stylesheets |
-| `CMS/assets/js/` | 64 scripts + 29 ES modules (`admin-shell/`, `captcha/`, `community/`, `editor-blocks/`, `member/`, `post-editor/`) |
+| `CMS/assets/js/` | 65 scripts + 30 ES modules (`admin-shell/`, `captcha/`, `community/`, `editor-blocks/`, `member/`, `post-editor/`) |
 
 ---
 
@@ -434,6 +434,7 @@ Subfolders / Unterordner: `admin/` (customizer: `customizer.php`, `customizer/co
 - `cookieconsent-init.js`
 - `downloads.js`
 - `editor-init.js`
+- `editor-link-properties.js`
 - `feeds.js`
 - `forms-public.js`
 - `incidents.js`
@@ -452,7 +453,7 @@ ES modules without build step / ES-Module ohne Build-Schritt (since/seit 4.0.0):
 - `community/`: `community.js` (reactions, subscription, report, moderation, solution, preview of the forum / Reaktionen, Abo, Melden, Moderation, Lösung, Vorschau), `editor.js` (visual editor with SunEditor in the write form, incl. images of own attachments / visueller Editor im Schreibformular, mit Bildern eigener Anhänge), `md-bridge.js` (HTML → Markdown bridge / Brücke HTML → Markdown), `compose.js` (attachments by file selection, drag & drop and paste, live preview, local and server drafts in the write form / Anhänge per Dateiauswahl, Ziehen und Einfügen, Live-Vorschau, lokale und Server-Entwürfe im Schreibformular)
 - `editor-blocks/`: `block-preview.js` (server preview of core blocks / Server-Vorschau der Core-Blöcke), `download-block.js`, `form-block.js`, `incident-block.js` (Block „Vorfallsanzeige“, loads / lädt `css/incidents-editor.css`), `reusable-block.js` (Block „Vorlagen“), `timeline-block.js` (Block „Zeitleiste“, loads / lädt `css/timeline-editor.css`). Frontend files of both blocks / Frontend-Dateien beider Blöcke: `css/timeline.css` + `js/timeline.js`, `css/incidents.css` + `js/incidents.js`, loaded only on pages that render the block / nur auf Seiten geladen, die den Block ausgeben
 - `member/`: `media.js`, `passkey.js`, `uploads.js` (loaded on demand by `member-dashboard.js` / bei Bedarf von `member-dashboard.js` geladen)
-- `post-editor/`: `autosave.js`, `checklist.js`, `dialog.js`, `editor.js`, `focus-mode.js`, `revisions.js`
+- `post-editor/`: `autosave.js`, `checklist.js`, `dialog.js`, `editor.js`, `focus-mode.js`, `revisions.js`, `sponsored.js`
 
 ### Bundled library folders | Gebündelte Bibliotheksordner
 

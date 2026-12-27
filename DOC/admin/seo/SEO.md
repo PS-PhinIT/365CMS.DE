@@ -9,6 +9,8 @@ All SEO screens share one controller, `CMS/admin/seo-page.php`, which maps each 
 
 Since 3.5.6 everything search-engine related lives in **SEO → Suchmaschinen** (`/admin/seo-search-engines`): IndexNow key, key generator and key file, opt-in automatic IndexNow submission (queue, flush after the response, hourly cron incl. scheduled posts, 5-minute resubmit debounce), manual submissions, Google Search Console property, Google Indexing API token and webmaster verification meta tags for Google, Bing, Yandex, Seznam, Naver and Baidu.
 
+Since 4.3.5 posts can be marked as "Anzeige" (paid content, see [POSTS.md](../pages-posts/POSTS.md#kennzeichnung-anzeige)). SEO output for such posts: `rel="sponsored"` (+ `nofollow`, setting `seo_sponsored_add_nofollow`, default on) on external links, JSON-LD `sponsor`, RSS title prefix and `<category>`, exclusion from `news.xml` (`seo_sitemap_news_exclude_sponsored`, default on). Optionally a visible "(Werbung)" marker after `rel="sponsored"` links in unmarked content (`seo_sponsored_link_marker`, default off).
+
 Since 3.4.08 template variables in stored meta fields (`%title%`, `%%sitename%%`, …) are resolved by `SeoAnalysisService::resolveTemplateVariables()`.
 
 ## Deutsch
@@ -72,6 +74,7 @@ Standard-OG-Typ (`default_og_type`), Standard-Twitter-Card (`default_twitter_car
 - **Inhaltstyp je Seite/Beitrag:** wählbar im Editor: Beiträge `Article` (Standard), `BlogPosting`, `NewsArticle`; Seiten `WebPage` (Standard), `Article`, `Organization`. Gespeicherte Altwerte (`FAQPage`, `HowTo`, `Person`, `Event` …) fallen seit 3.4.04 auf den Standard des Inhaltstyps zurück (`SeoSchemaRenderer::effectiveTypeFor()`).
 
 - **Person / Author** (`person_enabled`, Standard an): Autorenangabe (`author` vom Typ `Person`) in Beiträgen; aus = ohne Autorenangabe.
+- **Sponsor** (seit 4.3.5, ohne Schalter): Ist ein Beitrag als Anzeige gekennzeichnet und ein Auftraggeber eingetragen, erhält das Artikel-Objekt `sponsor` vom Typ `Organization` mit `name` und, falls gepflegt, `url`. Der gewählte Inhaltstyp bleibt.
 
 FAQ-, HowTo-, Review- und Event-Markup wird bewusst nicht angeboten. Die gleichnamigen Schalter wurden gespeichert, hatten aber keine Wirkung; sie sind seit 4.1.0 entfernt. Die Übersicht „Unterstützte Typen“ nennt nur noch die ausgegebenen Typen.
 
@@ -80,7 +83,7 @@ FAQ-, HowTo-, Review- und Event-Markup wird bewusst nicht angeboten. Die gleichn
 - `/sitemap.xml` (`SeoSitemapService`, Bibliothek `melbahja/seo`) indexiert `pages.xml` und `posts.xml` für veröffentlichte deutsche Inhalte sowie `en-pages.xml` und `en-posts.xml` nur für veröffentlichte Inhalte mit tatsächlich gepflegtem englischem Titel und Text. Englische URLs verwenden die englischen Slugs (mit Fallback auf den deutschen Slug) und die englische Permalink-Struktur. Die englische Startseite `/en/` ist in `en-pages.xml` enthalten. Zusätzlich werden von Plugins gemeldete Seiten (siehe [../../plugins/PLUGIN-DEVELOPMENT.md](../../plugins/PLUGIN-DEVELOPMENT.md)) über den Filter `cms_sitemap_entries` aufgenommen (Pfad oder absolute URL der eigenen Domain, optional `lastmod`, `changefreq`, `priority`; max. 10 000, fremde Hosts werden verworfen), sie landen in `plugins.xml`. Das Community-Modul meldet darüber Foren und Themen, die Gäste lesen dürfen (keine internen Foren). Optional gibt es eine Bild- und eine Google-News-Sitemap. Die Dateien werden beim ersten Abruf als Bundle im Webroot gespeichert (sonst dynamisch erzeugt) und von `ThemeRouter::serveSitemap()` ausgeliefert. Seit 4.0.0 gilt das auch für `en-pages.xml` und `en-posts.xml`: vorher antworteten beide mit 404, solange keine gespeicherte Datei existierte, und wurden beim Speichern von Inhalten nicht verworfen. Ändert sich die Site-URL unter *Einstellungen → Allgemein*, verwirft das CMS das gespeicherte Bundle (absolute URLs).
 - Die Tabelle der Bundle-Dateien zeigt je Datei: *vorhanden* (Datei mit Datum und Größe), *bei Abruf* (noch nicht gespeichert, entsteht beim ersten Abruf von `/sitemap.xml`), *keine Einträge* (Teil ohne Inhalte, wird nicht gespeichert), *deaktiviert* (Bild-/News-Sitemap aus), *dynamisch* (`robots.txt` ohne statische Datei) und *fehlt* (nur nach einem Fehler beim Erzeugen). Vor 4.0.0 erschienen nicht gespeicherte, aber abrufbare Dateien als „fehlt“; das SEO-Dashboard zeigte für Sitemap und `robots.txt` entsprechend Fehlerzustände.
 - `robots.txt` liefert `ThemeRouter::serveRobotsTxt()` dynamisch aus: der Inhalt aus *Einstellungen → Allgemein → robots.txt* oder die Standardregeln. Fehlt in eigenen Regeln eine `Sitemap:`-Zeile, hängt das CMS seit 4.0.0 `Sitemap: <SITE_URL>/sitemap.xml` an.
-- Einstellungen: Priorität und Änderungsfrequenz für Seiten/Beiträge, Bild-Sitemap (`image_enabled`), Google-News-Sitemap (`news_enabled`, `news_publication_name`, `news_language`). In der Bild-Sitemap werden Bildadressen mit Leerzeichen oder Umlauten (z. B. ein manuell eingetragenes OG-Bild `/uploads/bild ä.jpg`) seit 4.3.4 prozentkodiert ausgegeben.
+- Einstellungen: Priorität und Änderungsfrequenz für Seiten/Beiträge, Bild-Sitemap (`image_enabled`), Google-News-Sitemap (`news_enabled`, `news_publication_name`, `news_language`, seit 4.3.5 `news_exclude_sponsored`: als Anzeige gekennzeichnete Beiträge nicht in `news.xml`, Standard an). In der Bild-Sitemap werden Bildadressen mit Leerzeichen oder Umlauten (z. B. ein manuell eingetragenes OG-Bild `/uploads/bild ä.jpg`) seit 4.3.4 prozentkodiert ausgegeben.
 - `regenerate_sitemap_bundle` speichert das Sitemap-Bundle neu, auf der Konsole seit 4.3.0 `php CMS/cli.php sitemap:regenerate` ([../../core/CLI.md](../../core/CLI.md#suche-sitemap-und-webhooks)). `save_robots` (*robots.txt schreiben*) legt eine statische `robots.txt` im Webroot an; der Webserver liefert sie vor der dynamischen Route aus. Seit 4.0.0 aktualisiert das CMS eine unveränderte, selbst geschriebene Datei, wenn sich die `robots.txt`-Einstellung oder die Site-URL ändert. Eine manuell angepasste Datei bleibt erhalten; beim Speichern erscheint dann ein Hinweis.
 - Die Karte *Sitemap bei Suchmaschinen einreichen* zeigt die URL der Index-Datei und wo sie in Google Search Console, Bing Webmaster Tools und den übrigen Webmaster-Tools eingetragen wird.
 - Den anonymen Sitemap-Ping haben Bing (2022) und Google (2023) abgeschaltet. Die früheren Schalter `seo_sitemap_ping_google`/`seo_sitemap_ping_bing` werden beim Speichern auf `0` gesetzt und nicht mehr angezeigt; sofortige Benachrichtigungen übernimmt IndexNow (siehe *Suchmaschinen*).
@@ -119,8 +122,26 @@ Seit 3.5.6 sind alle suchmaschinenbezogenen Einstellungen hier gebündelt (vorhe
 - **Hreflang** (`hreflang_enabled`): DE/EN-Gruppen.
 - **Automatische Weiterleitung bei Slug-Änderung** (`auto_redirect_slug`, Standard an): 301-Regel vom alten auf den neuen Pfad, für Beiträge nur, wenn der Beitrag öffentlich war, und nie beim Autosave.
 - **Broken-Link-Scan** (`SeoBrokenLinkService`) mit Ignorierliste.
+- **`nofollow` für Werbelinks** (`sponsored_add_nofollow`, seit 4.3.5, Standard an) und **sichtbarer Hinweis „(Werbung)“** (`sponsored_link_marker`, seit 4.3.5, Standard aus), siehe [Kennzeichnung „Anzeige“ und Werbelinks](#kennzeichnung-anzeige-und-werbelinks).
 
 Alle Schalter wirken seit 4.1.0; bis dahin wurden „Archive/Tags noindex“, „Pagination-SEO“ und „Weiterleitung bei Slug-Änderung“ gespeichert, aber nicht ausgewertet. Die Schalter „Breadcrumbs aktiv“ (doppelt zu *Strukturierte Daten → BreadcrumbList*) und „Bild-Alt-Texte verpflichtend“ (keine Prüfung vorhanden) sind entfernt. IndexNow und Webmaster-Verifizierung: siehe *Suchmaschinen*.
+
+### Kennzeichnung „Anzeige“ und Werbelinks
+
+Seit 4.3.5. Beiträge lassen sich im Editor als Anzeige kennzeichnen ([POSTS.md](../pages-posts/POSTS.md#kennzeichnung-anzeige)). Die SEO-Suite steuert, was das für Suchmaschinen, Feeds und Links bedeutet:
+
+| Einstellung | Seite | Standard | Wirkung |
+|---|---|---|---|
+| `seo_sponsored_add_nofollow` | *Technisches SEO* | an | Externe Links gekennzeichneter Beiträge erhalten beim Ausgeben immer `sponsored`, mit dieser Einstellung zusätzlich `nofollow`. Interne Links, `mailto:`, `tel:` und Anker bleiben unverändert. |
+| `seo_sponsored_link_marker` | *Technisches SEO* | aus | Hinter Links mit `rel="sponsored"` in Inhalten, die **nicht** als Anzeige gekennzeichnet sind, erscheint der Text „(Werbung)“ bzw. „(Advertising)“ (`<span class="cms-ad-marker">`). Entsteht beim Ausgeben, das gespeicherte JSON bleibt unverändert; Abschalten wirkt sofort. Gekennzeichnete Beiträge tragen ihren Hinweis bereits am Inhaltsanfang. |
+| `seo_sitemap_news_exclude_sponsored` | *Sitemap* | an | Gekennzeichnete Beiträge erscheinen nicht in `news.xml`. Die Hauptsitemap enthält sie weiter. |
+
+Ohne Schalter:
+
+- **JSON-LD:** `sponsor` (siehe *Strukturierte Daten*).
+- **RSS (`/feed`):** Titel mit Präfix „Anzeige: “ (bzw. gewähltes Label, Sprache des Feeds) und ein zusätzliches `<category>` mit dem Label. Feedreader zeigen kein Badge, deshalb steht die Kennzeichnung im Titel.
+
+Information, keine Rechtsberatung.
 
 ### SEO-Felder im Editor
 

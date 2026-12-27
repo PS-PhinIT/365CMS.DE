@@ -351,7 +351,7 @@ final class ApiRouter
         $rows = $db->get_results(
                 // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- Werte über Platzhalter; LIMIT/OFFSET als Ganzzahl, Sortierung aus fester Liste
                 "SELECT p.id, p.title, p.title_en, p.slug, p.slug_en, p.status, p.views, p.featured_image,
-                    p.published_at, p.updated_at, p.created_at,
+                    p.published_at, p.updated_at, p.created_at, p.post_meta_json,
                     COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), NULLIF(u.username, ''), 'Autor') AS author_name,
                     u.role AS author_role,
                     c.name AS category_name,
@@ -389,7 +389,14 @@ final class ApiRouter
             $params
         ) ?: [];
 
-        $rows = array_map(static function (object $row): object {
+        $sponsoredService = \CMS\Services\Content\SponsoredContentService::getInstance();
+        $rows = array_map(static function (object $row) use ($sponsoredService): object {
+            // Kennzeichnung „Anzeige“ (4.3.5, S-11): additiv `sponsored` (bool) und `sponsored_label`
+            // (`anzeige`|`werbung`|`gesponsert` oder null); das Meta-JSON selbst bleibt intern.
+            $sponsorship = $sponsoredService->fromRow($row, 'post');
+            unset($row->post_meta_json);
+            $row->sponsored = $sponsorship !== null;
+            $row->sponsored_label = $sponsorship !== null ? (string) $sponsorship['label'] : null;
             $row->is_member_submission = !empty($row->is_member_submission);
             $row->submission_hint = $row->is_member_submission ? 'Member-Einreichung' : '';
             $row->is_scheduled = \cms_post_is_scheduled($row);

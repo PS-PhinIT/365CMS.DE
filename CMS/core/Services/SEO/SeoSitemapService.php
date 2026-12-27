@@ -810,7 +810,7 @@ final class SeoSitemapService
     private function getNewsSitemapEntries(): array
     {
         $rows = $this->db->get_results(
-            "SELECT p.slug, p.title, p.updated_at, p.published_at, p.created_at
+            "SELECT p.slug, p.title, p.updated_at, p.published_at, p.created_at, p.post_meta_json
              FROM {$this->prefix}posts p
              LEFT JOIN {$this->prefix}seo_meta sm ON sm.content_type = 'post' AND sm.content_id = p.id
                WHERE " . \cms_post_publication_where('p') . " AND COALESCE(sm.robots_index, 1) = 1
@@ -821,11 +821,19 @@ final class SeoSitemapService
             [date('Y-m-d H:i:s', time() - 2 * 86400)]
         ) ?: [];
 
+        // Als Anzeige gekennzeichnete Beiträge sind keine Nachrichten (4.3.5, S-09, D436-17): Standard ausschließen.
+        // Gefiltert wird in PHP (kein JSON-SQL); die Hauptsitemap bleibt unverändert.
+        $excludeSponsored = $this->metaService->getSetting('sitemap_news_exclude_sponsored', '1') !== '0';
+        $sponsoredService = \CMS\Services\Content\SponsoredContentService::getInstance();
+
         $entries = [];
         foreach ($rows as $row) {
             $slug = trim((string) ($row->slug ?? ''));
             $title = trim((string) ($row->title ?? ''));
             if ($slug === '' || $title === '') {
+                continue;
+            }
+            if ($excludeSponsored && $sponsoredService->fromRow($row, 'post') !== null) {
                 continue;
             }
 

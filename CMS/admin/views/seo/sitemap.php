@@ -175,6 +175,13 @@ $newsSitemapEnabled = !empty($settings['seo_sitemap_news_enabled']);
                                 </label>
                             </div>
                             <div class="col-12">
+                                <label class="form-check">
+                                    <input class="form-check-input" type="checkbox" name="news_exclude_sponsored" value="1" <?= !empty($settings['seo_sitemap_news_exclude_sponsored']) ? 'checked' : '' ?>>
+                                    <span class="form-check-label">Als Anzeige gekennzeichnete Beiträge nicht in `news.xml` aufnehmen</span>
+                                </label>
+                                <div class="form-hint">Empfohlen: Werbebeiträge sind keine Nachrichten. Die Hauptsitemap enthält sie weiterhin.</div>
+                            </div>
+                            <div class="col-12">
                                 <button class="btn btn-primary" type="submit">Sitemap-Einstellungen speichern</button>
                             </div>
                         </form>

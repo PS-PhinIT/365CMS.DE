@@ -39,6 +39,7 @@ final class Registry
         ContentExchangeHooks::class,
         MediaFeatureHooks::class,
         ContentWorkflowHooks::class,
+        SponsoredContentHooks::class,
         ReusableBlockHooks::class,
         ContentExpiryHooks::class,
         BackupOffsiteHooks::class,

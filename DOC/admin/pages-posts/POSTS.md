@@ -19,6 +19,7 @@ Blog posts are managed at `/admin/posts` (`CMS/admin/posts.php` → `CMS/admin/m
 - Focus mode: Ctrl+Shift+F (macOS ⌘+Shift+F) or the header button hides sidebar, topbar and settings column; Escape exits. The state is kept in `sessionStorage` per post.
 - Revisions (`cms_post_revisions`, schema v24, `PostRevisionService`): created on manual save, by autosave at most every 10 minutes, on restore and as a baseline; the last 30 per post are kept. "Vergleichen" diffs a revision against its predecessor (title/meta word by word, EditorJS block by block); "Diese Version wiederherstellen" creates a new revision and never deletes history.
 - JSON endpoint `/admin/post-editor-api` (autosave, revision list, compare, restore; CSRF action `admin_post_editor`).
+- "Anzeige" disclosure (since 4.3.5): panel *Veröffentlichung*, group "Gesponserter Beitrag (Anzeige)" with label (Anzeige/Werbung/Gesponsert), sponsor name and URL, own disclosure text. Stored in `post_meta_json` under `_cms.sponsored`. Removing it from a published post requires `posts.publish`; every change is written to the audit log (`post.sponsored_changed`). The list has the filter `?sponsored=1`. Output: badge in all post lists and above the title, notice at the start of the content, `rel="sponsored"` (+ `nofollow`) on external links, JSON-LD `sponsor`, RSS title prefix and `<category>`, excluded from `news.xml` by default.
 
 ## Deutsch
 
@@ -32,7 +33,7 @@ Blog posts are managed at `/admin/posts` (`CMS/admin/posts.php` → `CMS/admin/m
 | Fachlogik | `CMS/admin/modules/posts/PostsModule.php`, `PostsCategoryViewModelBuilder.php` |
 | Checkliste & Revisionen | `CMS/core/Services/PostPublishChecklistService.php`, `CMS/core/Services/PostRevisionService.php` |
 | Editor-API (JSON) | `CMS/admin/post-editor-api.php` |
-| Editor-Oberfläche | `CMS/assets/js/post-editor/` (`editor.js`, `checklist.js`, `dialog.js`, `focus-mode.js`, `autosave.js`, `revisions.js`), `CMS/assets/css/admin-post-editor.css` |
+| Editor-Oberfläche | `CMS/assets/js/post-editor/` (`editor.js`, `checklist.js`, `dialog.js`, `focus-mode.js`, `autosave.js`, `revisions.js`, `sponsored.js`), `CMS/assets/css/admin-post-editor.css` |
 | Frontend | `CMS/core/Routing/PublicRouter.php`, `ThemeArchiveRepository.php`, `PermalinkService.php` |
 
 ### Berechtigungen
@@ -50,6 +51,7 @@ Der Zugriff setzt zusätzlich `isAdmin()` voraus (Admin-Bereich).
 - **Statuskacheln:** Gesamt, veröffentlicht, **geplant**, **zur Prüfung** ([REVIEW.md](REVIEW.md)), Entwürfe, privat.
 - **Filter:** `?status=` (`published`, `scheduled`, `pending`, `draft`, `private`, `trash`), `?category=<id>`, `?q=` (Titel/Slug). `trash` zeigt den Papierkorb ([TRASH.md](TRASH.md)).
 - „Geplant“ = Status `published` **und** `published_at` liegt in der Zukunft.
+- **Filter „Anzeige“** (`?sponsored=1`, seit 4.3.5): nur als Anzeige gekennzeichnete Beiträge. Gekennzeichnete Beiträge tragen in der Liste ein orangefarbenes Badge neben der ID.
 - **Sammelaktionen:** `publish`, `draft`, `set_category`, `clear_category`, `set_author_display_name`, `clear_author_display_name`, `delete` bzw. `trash` (in den Papierkorb), in der Papierkorb-Ansicht `restore` und `delete_permanently`.
 - `publish` veröffentlicht nur Beiträge, die die [Veröffentlichungs-Checkliste](#veröffentlichungs-checkliste) erfüllen; bereits veröffentlichte oder geplante Beiträge bleiben unverändert erlaubt. Übersprungene Beiträge werden in der Meldung mit Titel genannt.
 
@@ -64,6 +66,7 @@ Zusätzlich zu den Feldern der Seiten (Titel/Slug/Inhalt DE+EN, Status, Beitrags
 | Tags | Kommagetrennt, Zuordnung über `cms_post_tag_rel` |
 | Veröffentlichungsdatum (`published_at`) | Zukunftsdatum = geplanter Beitrag |
 | „Inhalt aktualisiert am“ (`content_updated_at`) | Sichtbares Aktualisierungsdatum |
+| „Gesponserter Beitrag (Anzeige)“ | Kennzeichnung bezahlter oder mit Gegenleistung verbundener Beiträge, siehe [Kennzeichnung „Anzeige“](#kennzeichnung-anzeige) |
 | Autor-Anzeigename / -URL | Überschreibt den angezeigten Autor (z. B. Gastautor); URL nur `http`/`https` |
 | Beitrags-Template (`post_template`) | Aus `post_templates` der `theme.json` des aktiven Themes, Fallback `default` („Standard“) |
 | Template-Metafelder (`post_meta_json`) | Felder, die das gewählte Template in `meta_fields` definiert |
@@ -96,11 +99,79 @@ Die Checkliste in der Einstellungsspalte prüft live:
 - **Serverseitig** prüft `PostPublishChecklistService` dieselben Regeln (`PostsModule::save()`), wenn ein Beitrag veröffentlicht oder geplant wird, bei der Sammelaktion `publish` und beim Wiederherstellen einer Revision eines geplanten Beitrags. Abgelehnte Speicherungen melden z. B. „Veröffentlichen nicht möglich, die Veröffentlichungs-Checkliste ist unvollständig.“ mit den fehlenden Punkten als Liste.
 - Ausgenommen sind Entwürfe, private Beiträge und Änderungen an bereits live veröffentlichten Beiträgen (kein nachträgliches Sperren bestehender Inhalte).
 
+### Kennzeichnung „Anzeige“
+
+Seit 4.3.5. Im Panel *Veröffentlichung* direkt unter dem Aktualisierungsdatum steht die Gruppe **„Gesponserter Beitrag (Anzeige)“**:
+
+| Feld | Hinweis |
+|---|---|
+| Als Anzeige kennzeichnen | Schaltet die Kennzeichnung ein; erst dann erscheinen die weiteren Felder. |
+| Kennzeichnung | **Anzeige** (Standard), **Werbung** oder **Gesponsert**. Bei „Gesponsert“ erscheint der Hinweis, dass der Begriff auf deutschsprachigen Seiten nach verbreiteter Auffassung oft nicht als deutlich genug gilt. Englisch: *Advertisement*, *Advertising*, *Sponsored*. |
+| Auftraggeber (Sponsor) | Optional, höchstens 150 Zeichen, reiner Text. Erscheint im Hinweis am Beitragsanfang und als `sponsor` in den strukturierten Daten. |
+| Website des Auftraggebers | Optional, nur `http://`/`https://`, höchstens 500 Zeichen. Eine ungültige Adresse lehnt das Speichern mit einer Meldung ab. Der Link im Hinweis erhält `rel="sponsored noopener nofollow"`. |
+| Eigener Hinweistext | Optional, höchstens 300 Zeichen, reiner Text. Leer = Standardtext „Dieser Beitrag entstand in Zusammenarbeit mit …“. |
+
+**Redaktioneller Hinweis.** Kennzeichnen Sie Beiträge, für die es Geld, Produkte oder eine andere Gegenleistung gab. Die Kennzeichnung muss für Leser auf den ersten Blick erkennbar sein; das Theme zeigt sie deshalb über dem Titel, am Inhaltsanfang und in allen Beitragslisten. Information, keine Rechtsberatung.
+
+**Hinweis in der Checkliste.** Enthält der Inhalt (DE oder EN) einen Link mit `rel="sponsored"` (Inline-Link oder Linkbeziehung eines Buttons bzw. einer Link-Karte), der Beitrag ist aber nicht gekennzeichnet, zeigt die Checkliste den Hinweis „Dieser Beitrag enthält Werbelinks. Beitrag als Anzeige kennzeichnen?“ mit einem Sprung zur Gruppe. Der Hinweis blockiert nichts.
+
+**Speicherung.** Die Angaben liegen in `post_meta_json` unter dem reservierten Schlüssel `_cms.sponsored` (`v`, `enabled`, `label`, `sponsor_name`, `sponsor_url`, `disclosure`, `set_by`, `set_at`); keine Schemaänderung. `set_by` und `set_at` setzt der Server, sobald sich sichtbare Angaben ändern. Vorlagenfelder dürfen nicht mit `_` beginnen und können den Block deshalb nicht überschreiben.
+
+**Rechte und Protokoll.**
+
+- Setzen und Ändern darf, wer den Beitrag bearbeiten darf.
+- Bei veröffentlichten (auch geplanten) Beiträgen darf die Kennzeichnung nur entfernen, wer `posts.publish` hat. Ohne das Recht bleibt sie bestehen, und die Speichermeldung sagt das.
+- Jede Änderung schreibt nach dem Speichern einen Audit-Eintrag `post.sponsored_changed` (Kategorie *content*, alte und neue Angaben; Entfernen mit Schwere *warning*).
+
+**Nebenwege.**
+
+| Weg | Verhalten |
+|---|---|
+| Revisionen | Die Kennzeichnung gehört nicht zur Revision. Wiederherstellen lässt sie unverändert. |
+| Autosave | Läuft über denselben Speicherweg und übernimmt die Gruppe. |
+| Mitglieder-Entwurf | Kann die Kennzeichnung weder setzen noch entfernen; ein bestehender Block bleibt erhalten. |
+| Sammelaktionen | Ändern die Kennzeichnung nicht. |
+| Export/Import (Inhaltsaustausch) | `post_meta_json` samt `_cms.sponsored` und `content_updated_at` werden mitgenommen. Beim Import wird der Block geprüft und bereinigt (unbekannte Schlüssel und ungültige Werte fallen weg); `set_by` ist das importierende Konto. Ein Import entfernt eine vorhandene Kennzeichnung nie: Fehlt sie beim Überschreiben im Datensatz (z. B. älterer Export), bleibt die des Beitrags. Jede übernommene Änderung schreibt `post.sponsored_changed` mit `source` = `import`. Bei Seiten wird `_cms` nicht übernommen. |
+| Duplizieren | Eine Duplizieren-Funktion für Beiträge gibt es nicht. |
+| API | `GET /api/v1/admin/posts` liefert je Beitrag `sponsored` (bool) und `sponsored_label` (`anzeige`, `werbung`, `gesponsert` oder `null`). |
+
+**Ausgabe.**
+
+- **Theme cms-default:** Badge „Anzeige“ (bzw. gewähltes Label) an allen Stellen des Update-Badges (Blogliste, Kachelansicht, Startseite) und über dem Titel der Einzelansicht, kompakt in Seitenleiste, verwandten Beiträgen und auf der 404-Seite; Teaser sind farbig abgesetzt; Hinweiskasten am Inhaltsanfang. Gestaltung siehe [COMPONENTS.md](../../theme/COMPONENTS.md#kennzeichnung-anzeige).
+- **Links:** externe Links eines gekennzeichneten Beitrags erhalten beim Ausgeben `rel="sponsored"` und, Einstellung *SEO → Technisch*, `nofollow` (Standard an). Das gespeicherte JSON bleibt unverändert.
+- **Strukturierte Daten:** `sponsor` (Organization mit Name und Website), sobald ein Auftraggeber eingetragen ist.
+- **RSS:** Titel mit Präfix „Anzeige: “ und zusätzliches `<category>` mit dem Label.
+- **`news.xml`:** gekennzeichnete Beiträge sind standardmäßig ausgeschlossen (*SEO → Sitemap*); die Hauptsitemap enthält sie weiter.
+- **Werbehinweis an Links** (Einstellung *SEO → Technisch*, Standard aus): hinter Links mit `rel="sponsored"` in **nicht** gekennzeichneten Inhalten erscheint „(Werbung)“.
+
+Einstellungen: [SEO.md](../seo/SEO.md#kennzeichnung-anzeige-und-werbelinks).
+
 ### Fokusmodus
 
 - Umschalten mit **Strg+Umschalt+F** (macOS: **⌘+Umschalt+F**) oder dem Fokus-Button in der Kopfleiste (`aria-pressed`).
 - Blendet Seitenleiste, Topbar und Einstellungsspalte aus; **Escape** beendet den Modus, sofern nicht gerade ein Dialog oder EditorJS-Menü offen ist.
 - Der Zustand gilt nur für die aktuelle Bearbeitungssitzung (`sessionStorage` je Beitrag), nicht dauerhaft.
+
+### Links im Editor (Link-Eigenschaften)
+
+Seit 4.3.5 bearbeitet ein Panel „Link-Eigenschaften“ Adresse, Ziel und Linkbeziehung (`rel`) eines Links nachträglich. Es ersetzt das frühere Inline-Werkzeug „Hyperlink“ und die Eingabeaufforderung der Auswahl-Leiste und gilt in allen Textblöcken (Absatz, Überschrift, Liste, Tabelle, Zitat, Hinweis, Bild + Text usw.), in Beiträgen, Seiten, der Wissensdatenbank und allen anderen Editor.js-Editoren.
+
+| Weg | Bedienung |
+|---|---|
+| Maus | Zeiger kurz (ca. 0,3 s) über einen Link halten. Das Panel erscheint am Link, ohne den Fokus zu nehmen, und schließt, wenn der Zeiger Link und Panel verlässt, oder mit **Escape**; der Cursor bleibt dabei, wo gerade geschrieben wird. |
+| Tastatur | Cursor in einen Link setzen: Der Hinweis „Link-Eigenschaften (Strg+K)“ erscheint und wird von Bildschirmlesern angesagt. **Strg+K** (macOS **⌘+K**) öffnet das Panel mit dem Fokus im Feld „Adresse (URL)“. Mit markiertem Text legt Strg+K einen neuen Link an; ohne Link und ohne Markierung bleibt die Taste beim Browser. **Tab** bleibt im Panel, **Enter** in einem Textfeld übernimmt, **Escape** schließt und setzt den Cursor zurück an den Link. Escape blendet auch den Hinweis aus. |
+| Touch | Auf einen Link tippen: Der Knopf „Link-Eigenschaften“ (mindestens 44 × 44 px) erscheint, Tippen darauf öffnet das Panel. Das Tippen auf den Link selbst öffnet kein Panel, auch nicht verzögert. Auf schmalen Bildschirmen liegt das Panel am unteren Rand. |
+| Auswahl-Leiste | Text markieren und in der Formatierungsleiste „Link“ wählen. In Bereichen mit Editor.js-Inline-Leiste (z. B. Wissensdatenbank) heißt der Knopf ebenfalls „Link“. |
+
+Felder und Schaltflächen:
+
+- **Adresse (URL):** `https://…`, relative Pfade (`/kontakt`), Sprungmarken (`#abschnitt`), `mailto:` und `tel:`. Eine Eingabe wie `example.org/angebot` wird zu `https://example.org/angebot`. `javascript:`, `data:` und andere Schemata werden abgelehnt; „Übernehmen“ bleibt dann gesperrt. Neben dem Titel zeigt das Panel „Interner Link“, „Externer Link“, „E-Mail-Link“, „Telefon-Link“ oder „Sprungmarke auf dieser Seite“.
+- **Titel (optional):** Tooltip des Links, reiner Text, höchstens 160 Zeichen (der Server kürzt längere Titel auch beim Speichern über die Schnittstelle oder beim Import).
+- **In neuem Tab öffnen:** setzt `target="_blank"` und dazu immer `noopener noreferrer`. Neue Links und externe Links ohne Angabe sind vorausgewählt; ausgeschaltet wird `target="_self"` gespeichert.
+- **Beziehung (rel):** Schnellwahl „Standard (folgen)“, „Nicht folgen“ (`nofollow`), „Bezahlt / Werbung“ (`sponsored`), „Nutzerinhalt“ (`ugc`); die Kontrollkästchen darunter erlauben Kombinationen. Unter „Erweitert“ stehen `noopener`, `noreferrer`, `external`, `author`, `bookmark`, `license`, `tag`. Andere Werte entfernt der Editor beim Speichern. An internen Links weist das Panel darauf hin, dass `nofollow` oder `sponsored` die interne Verlinkung schwächt (erlaubt bleibt es).
+- **Übernehmen**, **Link entfernen** (Text bleibt, nur der Link wird aufgehoben) und **Öffnen** (Adresse in neuem Tab, ohne Zugriff auf das Editorfenster). Jede Änderung lässt sich mit **Strg+Z** rückgängig machen.
+
+Linkbeziehung bei Blöcken mit eigener Adresse: Der Block **Button** hat unter seinen Optionen „Linkbeziehung“ mit `nofollow`, `sponsored` und `ugc`; die **Link-Karte** (Link mit Vorschau) bietet dieselben drei Schalter im Block-Menü. Gespeichert wird `data.rel` nur, wenn etwas gewählt ist; ausgegeben wird der Wert vor `noopener noreferrer`. Die automatische Linkregel gekennzeichneter Beiträge (Anzeige) ergänzt `sponsored` unabhängig davon.
 
 ### Revisionen und Autosave
 
@@ -158,7 +229,7 @@ Die Beitrags-URL folgt der Struktur aus *Einstellungen → Inhalte* (`setting_po
 
 ### Datenmodell
 
-`cms_posts` (inkl. `title_en`, `slug_en`, `content_en`, `excerpt_en`, `featured_image`, `meta_title`, `meta_description`, `author_display_name`, `author_display_url`, `post_template`, `post_meta_json`, `published_at`, `content_updated_at`), `cms_post_categories`, `cms_post_tags`, `cms_post_tag_rel`, `cms_post_category_rel`, `cms_post_revisions` (seit Schema v24 mit `revision_type`, `fingerprint` und den Spalten für Beitragsbild, Meta-Felder, Kategorie, Tags und Autor-Anzeige, siehe [DATABASE-SCHEMA.md](../../core/DATABASE-SCHEMA.md#schema-v24)). Fehlende Spalten ergänzt das Modul in älteren Installationen per `ALTER TABLE`; die Prüfung läuft einmal je Codestand (`runSchemaOnce`), nicht bei jeder Anfrage.
+`cms_posts` (inkl. `title_en`, `slug_en`, `content_en`, `excerpt_en`, `featured_image`, `meta_title`, `meta_description`, `author_display_name`, `author_display_url`, `post_template`, `post_meta_json`, `published_at`, `content_updated_at`; Kennzeichnung „Anzeige“ in `post_meta_json` unter `_cms.sponsored`), `cms_post_categories`, `cms_post_tags`, `cms_post_tag_rel`, `cms_post_category_rel`, `cms_post_revisions` (seit Schema v24 mit `revision_type`, `fingerprint` und den Spalten für Beitragsbild, Meta-Felder, Kategorie, Tags und Autor-Anzeige, siehe [DATABASE-SCHEMA.md](../../core/DATABASE-SCHEMA.md#schema-v24)). Fehlende Spalten ergänzt das Modul in älteren Installationen per `ALTER TABLE`; die Prüfung läuft einmal je Codestand (`runSchemaOnce`), nicht bei jeder Anfrage.
 
 ### Gültigkeit: Ablauf und Wiedervorlage
 

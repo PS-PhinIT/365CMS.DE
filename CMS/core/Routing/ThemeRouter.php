@@ -1362,7 +1362,9 @@ final class ThemeRouter
         }
 
         if (!empty($post->content)) {
-            $post->content = $this->router->prepareRenderableContent((string)$post->content, 'post', (int)($post->id ?? 0));
+            $post->content = $this->router->prepareRenderableContent((string)$post->content, 'post', (int)($post->id ?? 0), [
+                'link_context' => Services\Content\LinkContext::fromRow('post', $postRow),
+            ]);
         }
 
         if (isset($_GET['pdf']) && $_GET['pdf'] === '1') {
@@ -1419,7 +1421,9 @@ final class ThemeRouter
                 Services\ContentLocalizationService::getInstance()->localizePost((array) $postRow, $locale)
             );
             if (!empty($post->content)) {
-                $post->content = $this->router->prepareRenderableContent((string) $post->content, 'post', (int) ($post->id ?? 0));
+                $post->content = $this->router->prepareRenderableContent((string) $post->content, 'post', (int) ($post->id ?? 0), [
+                    'link_context' => Services\Content\LinkContext::fromRow('post', $postRow),
+                ]);
             }
             ThemeManager::instance()->render('blog-single', ['post' => $post, 'contentLocale' => $locale, 'isPreview' => true]);
             return;

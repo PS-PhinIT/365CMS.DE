@@ -7,6 +7,7 @@
  *   - EditorJsAssetService::render() mit den Einstellungen von Beitrags-/Seiteneditor, Plugin-Editor
  *     (365NET-eventsandspeaker), Mitgliederprofil und Block-Vorlagen; danach Blöcke über die Schnellleiste einfügen,
  *   - die Editor-Hüllen der Ansichten posts/edit.php und pages/edit.php mit admin-content-editor.js,
+ *   - das Link-Eigenschaften-Panel (Hover, Strg+K, rel ändern, neuer Link, entfernen) ohne CSP-/Trusted-Types-Verstoß,
  *   - die öffentliche Ausgabe von EditorJsRenderer (alle Block-Varianten mit Stil-Optionen) im Theme cms-default.
  *
  * Aufruf aus dem Repository-Wurzelverzeichnis:
@@ -106,7 +107,7 @@ function editorViewPage(type, nonce) {
         themeTypography: {},
         editors: [{ key: 'de', holderId: 'editorjs', inputId: ids.input, lazy: false, plainTextareaId: ids.plain, plainWrapperId: ids.wrap }]
     };
-    const scripts = editorJsFiles().concat(['js/editor-blocks/block-preview.js', 'js/editor-blocks/download-block.js', 'js/editor-blocks/form-block.js', 'js/editor-init.js', 'js/admin-content-editor.js']);
+    const scripts = editorJsFiles().concat(['js/editor-blocks/block-preview.js', 'js/editor-blocks/download-block.js', 'js/editor-blocks/form-block.js', 'js/editor-link-properties.js', 'js/editor-init.js', 'js/admin-content-editor.js']);
     const css = ADMIN_CSS.map((file) => '/assets/' + file).concat(['/assets/css/admin-post-editor.css']);
     const body = '<div class="page-body"><div class="container-xl">'
         + '<form id="' + ids.form + '" method="post" action="#">'
@@ -216,12 +217,86 @@ async function checkNoViolations(page, label) {
     }
 }
 
+/**
+ * Link-Eigenschaften (4.3.5, Q-03) unter erzwungener CSP und Trusted Types: Link per DOM in den ersten Absatz setzen
+ * (ohne HTML-Strings), Panel per Hover und per Strg+K öffnen, rel ändern, neuen Link anlegen, Link entfernen.
+ * Jeder neue CSP-Verstoß (auch trusted-types / require-trusted-types-for) zählt als Fehler.
+ */
+async function checkLinkPanel(page, label) {
+    const before = (await violations(page)).length;
+    const ready = await page.evaluate(() => {
+        const editable = document.querySelector('.editorjs-holder .cms-editorjs-paragraph[contenteditable="true"], .editorjs-holder .ce-paragraph[contenteditable="true"]');
+        if (!editable || !window.CmsEditorLinkProperties) {
+            return false;
+        }
+        const link = document.createElement('a');
+        link.href = 'https://partner.example/csp';
+        link.textContent = 'CSP-Link';
+        link.setAttribute('data-csp-probe', '1');
+        editable.insertBefore(document.createTextNode(' '), editable.firstChild);
+        editable.insertBefore(link, editable.firstChild);
+        const plain = document.createElement('span');
+        plain.textContent = 'Neuer Linktext ';
+        plain.setAttribute('data-csp-plain', '1');
+        editable.appendChild(plain);
+        return true;
+    });
+    check(ready, label + ': Modul geladen, Testlink gesetzt');
+    if (!ready) {
+        return;
+    }
+    const panel = page.locator('.cms-link-props');
+    const probe = page.locator('a[data-csp-probe]');
+    await probe.scrollIntoViewIfNeeded();
+    await page.mouse.move(5, 5);
+    await probe.hover();
+    await page.waitForTimeout(450);
+    check(await panel.isVisible(), label + ': Hover öffnet das Link-Panel');
+    await page.mouse.move(5, 5);
+    await page.waitForTimeout(400);
+    await probe.click();
+    await page.keyboard.press('Control+k');
+    check(await panel.isVisible() && await page.evaluate(() => document.activeElement.classList.contains('cms-link-props__url')), label + ': Strg+K öffnet das Panel, Fokus im URL-Feld');
+    await panel.locator('[data-preset="sponsored"]').click();
+    await panel.locator('.cms-link-props__blank').check();
+    await panel.locator('.cms-link-props__apply').click();
+    check(await probe.getAttribute('rel') === 'sponsored noopener noreferrer' && await probe.getAttribute('target') === '_blank', label + ': rel und target gesetzt (' + await probe.getAttribute('rel') + ')');
+    await page.evaluate(() => {
+        const node = document.querySelector('[data-csp-plain]');
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        node.closest('[contenteditable="true"]').focus();
+        window.getSelection().removeAllRanges();
+        window.getSelection().addRange(range);
+    });
+    await page.keyboard.press('Control+k');
+    await panel.locator('.cms-link-props__url').fill('example.org/csp');
+    await panel.locator('[data-preset="ugc"]').click();
+    await panel.locator('.cms-link-props__url').press('Enter');
+    const created = await page.evaluate(() => {
+        const link = Array.from(document.querySelectorAll('.editorjs-holder a')).find((a) => a.getAttribute('href') === 'https://example.org/csp');
+        return link ? link.getAttribute('rel') + '|' + link.getAttribute('target') : '';
+    });
+    // Externe Adressen öffnen neue Links standardmäßig in neuem Tab (noopener noreferrer kommen dazu).
+    check(created === 'ugc noopener noreferrer|_blank', label + ': neuer externer Link mit rel="ugc" angelegt (' + created + ')');
+    await probe.click();
+    await page.keyboard.press('Control+k');
+    await panel.locator('.cms-link-props__remove').click();
+    check(await probe.count() === 0, label + ': Link entfernt');
+    await page.waitForTimeout(300);
+    const added = (await violations(page)).slice(before);
+    check(added.length === 0, label + ': Link-Panel ohne CSP-/Trusted-Types-Verstöße (' + added.length + ')' + (added.length ? ' – ' + describe(added) : ''));
+    check(await page.evaluate(() => document.querySelectorAll('.cms-link-props [style], .cms-link-props-hint [style]').length) === 0, label + ': Panel und Hinweis ohne style-Attribute');
+}
+
 (async () => {
     const server = createServer();
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     const base = 'http://127.0.0.1:' + server.address().port;
     const browser = await chromium.launch();
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+    // Testlinks des Link-Panels nie ins Netz auflösen.
+    await context.route(/^https:\/\/(partner\.example|example\.org)\//, (route) => route.fulfill({ status: 204, body: '' }));
     await context.route('https://www.youtube-nocookie.com/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Embed</title>' }));
     await context.addInitScript(() => {
         window.__cspViolations = [];
@@ -297,6 +372,10 @@ async function checkNoViolations(page, label) {
             check(embeds.length >= 8 && embeds.every((embed) => embed.fullWidth && Math.abs(embed.ratio - 1) < 0.01), name + ': Embeds im Editor in voller Breite wie mit style="width:100%" (' + embeds.length + ')');
             await checkNoViolations(page, name);
             await shot(page, 'editor-' + name);
+            if (name === 'member') {
+                // Generischer Einstieg (EditorJsAssetService) lädt das Link-Panel ebenso.
+                await checkLinkPanel(page, name);
+            }
         }
 
         // 2) Editor-Hüllen der Beitrags- und Seitenansicht
@@ -312,6 +391,7 @@ async function checkNoViolations(page, label) {
             await page.waitForTimeout(500);
             await checkNoViolations(page, type + '-Ansicht');
             await shot(page, 'editor-view-' + type);
+            await checkLinkPanel(page, type + '-Ansicht');
         }
 
         // 3) Öffentliche Ausgabe
