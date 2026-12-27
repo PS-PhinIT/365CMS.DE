@@ -2378,11 +2378,25 @@ class SchemaManager
     public function createTables(): void
     {
         $flagFile = $this->getFlagFile();
-        if (file_exists($flagFile)) {
-            $this->ensureRuntimeSchemaOnce();
-            return;
+        if (file_exists($flagFile) && file_exists($this->getRuntimeFlagFile())) {
+            return;   // nichts ausstehend: ohne Sperre
         }
+        // Audit 4.3 F7-2 (4.3.3): Tabellenanlage, Migration und Laufzeitprüfung nur unter der Sperre schema; belegt
+        // (Datenbank-Update, Wiederherstellung, anderer Request) überspringt dieser Request. Unter der Sperre neu prüfen.
+        MigrationManager::runUnderSchemaLock(function () use ($flagFile): void {
+            clearstatcache(true, $flagFile);
+            clearstatcache(true, $this->getRuntimeFlagFile());
+            if (file_exists($flagFile)) {
+                $this->ensureRuntimeSchemaOnce();
+                return;
+            }
+            $this->createTablesLocked($flagFile);
+        }, 'bootstrap:' . PHP_SAPI);
+    }
 
+    /** Tabellen anlegen, Migrationen, Laufzeitprüfung, Standard-Admin, Flag-Datei (unter der Sperre schema). */
+    private function createTablesLocked(string $flagFile): void
+    {
         $p = $this->prefix;
         $c = $this->charset;
         $queries = array_values(self::getSchemaQueries($p, $c));

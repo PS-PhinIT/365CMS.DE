@@ -32,6 +32,8 @@ if (!defined('ABSPATH')) {
  * - Audit 4.3 OPS-01 (4.3.3): Ein für alle beschreibbares Sperrverzeichnis (auch mit Sticky-Bit) lehnt acquire() ab
  *   (`JobLockException`, Grund `lock_dir_insecure`); gehört es dem Prozess und hat kein Sticky-Bit, entzieht acquire()
  *   vorher das Schreibrecht für alle (0777 → 0775, 2777 → 2775). Ausnahme: `CMS_LOCK_ALLOW_WORLD_WRITABLE` (true).
+ * - Audit 4.3 F7-2 (4.3.3): Den Namen `schema` nutzen das Datenbank-Update, die Wiederherstellung, die automatische
+ *   Migration beim Start (`MigrationManager`, `SchemaManager`) und die Diagnose-Aktionen; {@see isHeldHere()}.
  * - Aufräumen: Freie Sperrdateien, die länger als die Frist `lock_files` (Standard 30 Tage) unbenutzt sind, entfernt
  *   die Datenaufbewahrung ({@see pruneFree()}); acquire() erkennt eine dabei entfernte Datei und öffnet neu.
  *
@@ -78,6 +80,9 @@ final class JobLock
 
     /** @var array<string, bool> Audit 4.3 OPS-13: von Plugins angemeldete Namen (false) und Präfixe (true). */
     private static array $registeredNames = [];
+
+    /** @var array<string, true> Audit 4.3 F7-2: Sperren, die dieser Prozess gerade hält ({@see isHeldHere()}). */
+    private static array $heldHere = [];
 
     /** @var resource|null */
     private $handle;
@@ -160,6 +165,7 @@ final class JobLock
         }
 
         $lock = new self($name, $handle, $legacyHandle);
+        self::$heldHere[$name] = true;
         $lock->writeInfo($ttlSeconds, $source);
 
         return $lock;
@@ -201,6 +207,16 @@ final class JobLock
     public static function isHeld(string $name): bool
     {
         return self::holder($name) !== null;
+    }
+
+    /**
+     * Hält dieser Prozess die Sperre gerade? Ohne Dateizugriff (Audit 4.3 F7-2). Damit läuft Code, der `schema` schon
+     * hält (Datenbank-Update, Diagnose), durch die Migration, statt sich selbst auszusperren. `DatabaseUpdateRunner::run()`
+     * nutzt das bewusst nicht: Eine Wiederherstellung, die `schema` hält, muss ein Update im selben Prozess ablehnen.
+     */
+    public static function isHeldHere(string $name): bool
+    {
+        return isset(self::$heldHere[$name]);
     }
 
     /**
@@ -447,6 +463,7 @@ final class JobLock
             @ftruncate($this->handle, 0);
             flock($this->handle, LOCK_UN);
             fclose($this->handle);
+            unset(self::$heldHere[$this->name]);
         }
         $this->handle = null;
     }

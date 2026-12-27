@@ -577,6 +577,158 @@ T::run('Audit 4.3 F7-1: Wiederherstellung nimmt zusätzlich die Sperre schema', 
     T::check(str_contains($command, "'schema' => 'Ein Datenbank-Update'"), 'backup:restore prüft schema vor dem Wartungsmodus');
 });
 
+T::run('Audit 4.3 F7-2: automatische Migration und Diagnose-Reparatur nur unter der Sperre schema', static function (): void {
+    if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
+        T::info('pdo_sqlite fehlt: Prüfung übersprungen');
+
+        return;
+    }
+    // SQLite-Ersatz wie TESTS/security/migration-failures.php: settings echt, alle anderen Anweisungen nur aufgezeichnet.
+    $pdo = new class ('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]) extends PDO {
+        /** @var list<string> */
+        public array $executed = [];
+
+        private static function sqlite(string $sql): string
+        {
+            return (string) preg_replace('/ON DUPLICATE KEY UPDATE .*$/s', 'ON CONFLICT(option_name) DO UPDATE SET option_value = excluded.option_value', $sql);
+        }
+
+        public function exec(string $statement): int|false
+        {
+            if (str_contains($statement, 'cms_settings') && preg_match('/^\s*(INSERT|UPDATE|DELETE|SELECT|CREATE TABLE cms_settings \()/i', $statement) === 1) {
+                return parent::exec(self::sqlite($statement));
+            }
+            $this->executed[] = $statement;
+
+            return 0;
+        }
+
+        public function prepare(string $query, array $options = []): PDOStatement|false
+        {
+            return parent::prepare(self::sqlite($query), $options);
+        }
+    };
+    $pdo->exec('CREATE TABLE cms_settings (option_name TEXT PRIMARY KEY, option_value TEXT, autoload INTEGER)');
+    $pdo->exec("INSERT INTO cms_settings (option_name, option_value, autoload) VALUES ('db_schema_version', 'v28', 0)");
+    $db = new class ($pdo) extends \CMS\Database {
+        public function __construct(private PDO $sqlite)
+        {
+        }
+
+        public function getPdo(): PDO
+        {
+            return $this->sqlite;
+        }
+
+        public function getPrefix(): string
+        {
+            return 'cms_';
+        }
+
+        public function tableExists(string $table): bool
+        {
+            return $table === 'cms_settings';
+        }
+
+        public function get_col(string $query, array $params = []): array
+        {
+            return ['cms_settings'];
+        }
+
+        public function get_results(string $query, array $params = []): array
+        {
+            return [];
+        }
+
+        public function get_var(string $query, array $params = []): mixed
+        {
+            $stmt = $this->sqlite->prepare($query);
+            $stmt->execute(array_values($params));
+
+            return $stmt->fetchColumn();
+        }
+    };
+    $marker = static fn (): string => (string) $pdo->query("SELECT option_value FROM cms_settings WHERE option_name = 'db_schema_version'")->fetchColumn();
+    $setMarker = static fn (string $v) => $pdo->exec("UPDATE cms_settings SET option_value = '{$v}' WHERE option_name = 'db_schema_version'");
+    $schema = new \CMS\SchemaManager($db);
+    $flags = [$schema->getFlagFile(), $schema->getRuntimeFlagFile()];
+    $lockFile = JobLock::path('schema');
+    $previousLog = ini_set('error_log', '/dev/null');
+    try {
+        // (1) Nichts ausstehend: kein Zugriff auf die Sperrdatei, keine DDL.
+        JobLock::acquire('schema')?->release();
+        touch($lockFile, time() - 1000);
+        clearstatcache();
+        $mtime = filemtime($lockFile);
+        (new \CMS\MigrationManager($db))->run();
+        foreach ($flags as $flag) {
+            @mkdir(dirname($flag), 0775, true);
+            file_put_contents($flag, 'x');
+        }
+        $schema->createTables();
+        clearstatcache();
+        T::same([[], $mtime], [$pdo->executed, filemtime($lockFile)], 'aktuell: run() und createTables() ohne Sperre und ohne DDL');
+        foreach ($flags as $flag) {
+            @unlink($flag);
+        }
+
+        // (2) Ein anderer Prozess hält schema (Datenbank-Update, Wiederherstellung): nichts migrieren.
+        $setMarker('v27');
+        $child = OpsChild::start('hold', 'schema');
+        try {
+            T::same('ready', $child->firstLine, 'Kindprozess hält schema');
+            (new \CMS\MigrationManager($db))->run();
+            T::same([[], 'v27'], [$pdo->executed, $marker()], 'Start-Migration bei belegter Sperre: übersprungen, Marke bleibt v27');
+            try {
+                $schema->createTables();
+            } catch (Throwable) {
+            }
+            T::same([[], false], [$pdo->executed, is_file($flags[0])], 'createTables() bei belegter Sperre: keine DDL, keine Flag-Datei');
+            $forced = new \CMS\MigrationManager($db);
+            $forced->run(true);
+            T::check(str_contains(implode(' ', $forced->failures()), 'läuft bereits'), 'erzwungener Lauf meldet „läuft bereits“', T::export($forced->failures()));
+            T::check(str_contains(implode(' ', (new \CMS\MigrationManager($db))->repairTables()), 'läuft bereits'), 'repairTables() meldet „läuft bereits“');
+            T::same([], $pdo->executed, 'keine Anweisung ausgeführt');
+            T::same('skipped', OpsChild::once('migrate', 'auto'), 'dritter Prozess (Start-Migration): übersprungen');
+            T::same('ran', OpsChild::once('migrate', 'auto', '', 'no-bootstrap-lock'), 'CMS_SCHEMA_BOOTSTRAP_LOCK = false: Start-Migration ohne Sperre (wie 4.3.2)');
+            T::same('skipped', OpsChild::once('migrate', 'repair', '', 'no-bootstrap-lock'), 'CMS_SCHEMA_BOOTSTRAP_LOCK gilt nicht für Reparatur und Diagnose');
+        } finally {
+            $child->stop();
+        }
+
+        // (3) Sperre frei: migriert.
+        (new \CMS\MigrationManager($db))->run();
+        T::check(count($pdo->executed) > 100 && $marker() === \CMS\MigrationManager::SCHEMA_VERSION, 'Sperre frei: migriert (Marke v28)', (string) count($pdo->executed));
+        T::same(null, JobLock::holder('schema'), 'Sperre danach frei');
+
+        // (4) Wer schema schon hält (Datenbank-Update), migriert ohne sich auszusperren.
+        $setMarker('v27');
+        $lock = JobLock::acquire('schema');
+        T::check(JobLock::isHeldHere('schema'), 'isHeldHere(): gehaltene Sperre');
+        (new \CMS\MigrationManager($db))->run();
+        T::same(\CMS\MigrationManager::SCHEMA_VERSION, $marker(), 'gehaltene Sperre: run() migriert');
+        $lock?->release();
+        T::same(false, JobLock::isHeldHere('schema'), 'isHeldHere() nach release()');
+        $again = JobLock::acquire('schema');
+        unset($again);
+        T::same(false, JobLock::isHeldHere('schema'), 'isHeldHere() nach dem Destruktor');
+    } finally {
+        ini_set('error_log', (string) $previousLog);
+        foreach ($flags as $flag) {
+            @unlink($flag);
+        }
+    }
+
+    // (5) Diagnose-Aktionen: Sperre vor jeder Änderung, Freigabe in finally.
+    $module = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/admin/modules/system/SystemInfoModule.php');
+    $create = substr($module, (int) strpos($module, 'public function createMissingTables()'), 2500);
+    $repair = substr($module, (int) strpos($module, 'public function repairTables()'), 3500);
+    T::check(strpos($create, "acquireSchemaLock('admin:create-tables')") < strpos($create, '$schema->clearFlag();') && str_contains($create, "} finally {\n            \$lock->release();"), 'Diagnose „Fehlende Tabellen erstellen“: Sperre vor clearFlag(), Freigabe in finally');
+    T::check(strpos($repair, "acquireSchemaLock('admin:repair-tables')") < strpos($repair, 'CHECK TABLE') && str_contains($repair, "} finally {\n            \$lock->release();"), 'Diagnose „Tabellen reparieren“: Sperre vor CHECK TABLE, Freigabe in finally');
+    T::check(str_contains($module, 'JobLock::busyMessage(MigrationManager::LOCK_NAME'), 'Diagnose meldet die belegte Sperre');
+    T::check(str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/MigrationManager.php'), 'CMS_SCHEMA_BOOTSTRAP_LOCK'), 'Ausnahme CMS_SCHEMA_BOOTSTRAP_LOCK');
+});
+
 T::run('W1.2: Datenaufbewahrung unter der Sperre retention', static function (): void {
     $child = OpsChild::start('hold', 'retention');
     try {

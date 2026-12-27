@@ -379,7 +379,8 @@ class Bootstrap
         Debug::checkpoint('bootstrap.database_ready');
 
         // H-10: Inkrementelle DB-Migrationen ausführen (idempotent, version-basiert –
-        // nur 1 DB-Query pro Request wenn bereits aktuell)
+        // nur 1 DB-Query pro Request wenn bereits aktuell). Audit 4.3 F7-2: seit 4.3.3 nur unter der Sperre `schema`;
+        // belegt → dieser Request überspringt die Migration.
         (new MigrationManager($this->db))->run();
         $this->migrateStoredSecrets();
         Debug::checkpoint('bootstrap.migrations_checked');
