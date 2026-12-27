@@ -26,7 +26,7 @@ $posts        = $posts        ?? [];
 $total        = $total        ?? 0;
 $currentPage  = $currentPage  ?? 1;
 $totalPages   = $totalPages   ?? 1;
-$archiveTitle = htmlspecialchars($archiveTitle ?? 'Archiv', ENT_QUOTES, 'UTF-8');
+$archiveTitle = htmlspecialchars($archiveTitle ?? meridian_t('theme.archive.default_title'), ENT_QUOTES, 'UTF-8');
 $archiveType  = $archiveType  ?? 'archive';
 
 $showSidebar   = meridian_show_sidebar();
@@ -39,7 +39,7 @@ $tagCloud      = meridian_get_tags(20); // [name, slug, count] – Links über d
 <div class="archive-header" style="background:var(--surface-tint);border-bottom:1px solid var(--rule);padding:2.5rem 0 2rem;">
     <div class="container" style="max-width:var(--max);margin:0 auto;padding:0 1.5rem;">
         <nav class="breadcrumb" aria-label="Breadcrumb" style="font-size:.8rem;color:var(--ink-muted);margin-bottom:.75rem;">
-            <a href="<?php echo SITE_URL; ?>/" style="color:var(--ink-muted);text-decoration:none;">Startseite</a>
+            <a href="<?php echo SITE_URL; ?>/" style="color:var(--ink-muted);text-decoration:none;"><?php echo esc_html(meridian_t('theme.nav.home')); ?></a>
             <span style="margin:0 .4rem;">›</span>
             <a href="<?php echo SITE_URL; ?>/blog" style="color:var(--ink-muted);text-decoration:none;">Blog</a>
             <span style="margin:0 .4rem;">›</span>

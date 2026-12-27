@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace CMS\Services;
 
+use CMS\Services\Content\LinkRelPolicy;
 use CMS\Services\EditorJs\EditorJsBlockRegistry;
 use CMS\Services\EditorJs\EditorJsContentNormalizer;
 use CMS\Services\EditorJs\EditorJsHtmlSanitizer;
@@ -757,7 +758,9 @@ final class EditorJsRenderer
         $description = $this->sanitizeInline((string)($meta['description'] ?? ''));
         $image = $this->normalizeRenderableAssetUrl((string)($meta['image']['url'] ?? ''), true);
 
-        $html = '<div class="editorjs-block editorjs-link"><a href="' . htmlspecialchars($link, ENT_QUOTES, 'UTF-8') . '" target="_blank" rel="noopener noreferrer">';
+        // Linkbeziehung des Blocks (data.rel, L-07) vor noopener noreferrer; ohne Angabe wie bisher.
+        $rel = LinkRelPolicy::normalizeRel(LinkRelPolicy::blockRel($data['rel'] ?? ''), true);
+        $html = '<div class="editorjs-block editorjs-link"><a href="' . htmlspecialchars($link, ENT_QUOTES, 'UTF-8') . '" target="_blank" rel="' . htmlspecialchars($rel, ENT_QUOTES, 'UTF-8') . '">';
         if ($image !== '') {
             // Release-Prüfung 4.1.0 (PERF, cwv:6/cwv:7): Vorschaubild nie eager/fetchpriority=high (zählt nicht zum Eager-Budget), Maße für lokale Uploads.
             $html .= '<div class="editorjs-link__image"><img src="' . htmlspecialchars($image, ENT_QUOTES, 'UTF-8') . '" alt=""' . $this->getImageDimensionAttributes($image) . $this->getLazyLoadingAttribute(false) . '></div>';
@@ -1104,7 +1107,13 @@ final class EditorJsRenderer
         }
 
         $isExternal = (bool) preg_match('#^https?://#i', $url);
-        $relAttr = $isExternal ? ' target="_blank" rel="noopener noreferrer"' : '';
+        // Linkbeziehung des Blocks (data.rel, L-07); ohne Angabe wie bisher.
+        $blockRel = LinkRelPolicy::blockRel($data['rel'] ?? '');
+        if ($isExternal) {
+            $relAttr = ' target="_blank" rel="' . htmlspecialchars(LinkRelPolicy::normalizeRel($blockRel, true), ENT_QUOTES, 'UTF-8') . '"';
+        } else {
+            $relAttr = $blockRel !== '' ? ' rel="' . htmlspecialchars($blockRel, ENT_QUOTES, 'UTF-8') . '"' : '';
+        }
 
         $classes = [
             'editorjs-block',

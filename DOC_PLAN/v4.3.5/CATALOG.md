@@ -1,6 +1,6 @@
-# 365CMS 4.3.6: Arbeitspakete
+# 365CMS 4.3.5: Arbeitspakete
 
-> **Stand:** 2026-12-27 | **Ziel:** 4.3.6 / Schema v28 | **Basis:** 4.3.4 | **Status:** Planung, Fundstellen geprüft
+> **Stand:** 2026-12-27 | **Ziel:** 4.3.5 / Schema v28 | **Basis:** 4.3.4 | **Status:** ✅ mit 4.3.5 ausgeliefert (27.12.2026); Fundstellen gegen 4.3.4 geprüft
 
 Aufwand: **S** bis 1 Tag, **M** 1 bis 3 Tage, **L** mehr als 3 Tage. Priorität: `MUST` gehört zum Release,
 `SHOULD` ist geplant, `COULD` fällt bei Zeitmangel weg. Datenformate und Vorrangregeln stehen in
@@ -56,7 +56,7 @@ Aufwand: **S** bis 1 Tag, **M** 1 bis 3 Tage, **L** mehr als 3 Tage. Priorität:
 - **Akzeptanz:**
   - `<a href="https://ext.example" rel="sponsored nofollow">` ergibt
     `rel="sponsored nofollow noopener noreferrer"` in Client, Speichern und Rendern.
-  - Gespeicherte Links ohne `sponsored`/`ugc` rendern byte-gleich wie in 4.3.5 (bestehende Suiten
+  - Gespeicherte Links ohne `sponsored`/`ugc` rendern byte-gleich wie in 4.3.4 (bestehende Suiten
     `editorjs-blocks`, `community-render`, `comments` unverändert grün).
   - `rel="follow foo"` ergibt leeres `rel` (bzw. nur `noopener noreferrer` bei `_blank`).
   - Zweimal sanitisieren ergibt dasselbe wie einmal.
@@ -100,7 +100,7 @@ Aufwand: **S** bis 1 Tag, **M** 1 bis 3 Tage, **L** mehr als 3 Tage. Priorität:
     `js/editor-init.js` in `getEditorJsUrls()` (nicht in `EDITOR_JS_FILES`, die nur `editorjs/` enthält).
   - `CMS/admin/partials/header.php`: Attribut `data-cms-site-hosts` am `<body>` (Anzeige intern/extern).
   - `CMS/assets/css/admin.css` (bei `6325ff.`): `.cms-link-props`, mobil im Block ab `7027`.
-  - Texte fest deutsch im Modul, wie `EDITOR_I18N_DE` (D436-22).
+  - Texte fest deutsch im Modul, wie `EDITOR_I18N_DE` (D435-22).
 - **Datenformat:** schreibt nur `href`, `title`, `target`, `rel` am `<a>` (siehe DESIGN.md, Abschnitt 3).
   `target` wird immer ausdrücklich gesetzt.
 - **Oberfläche:**
@@ -127,7 +127,7 @@ Aufwand: **S** bis 1 Tag, **M** 1 bis 3 Tage, **L** mehr als 3 Tage. Priorität:
 - **Dateien:** `CMS/assets/js/editor-link-properties.js`, `CMS/assets/css/admin.css`.
 - **Oberfläche:**
   - Cursor in einem Link: Hinweis „Link-Eigenschaften (Strg+K)“ mit `aria-live="polite"`, ohne Fokuswechsel.
-  - Strg+K / Cmd+K: Panel öffnet, Fokus auf URL. Ohne Link und ohne Auswahl keine Wirkung (D436-11).
+  - Strg+K / Cmd+K: Panel öffnet, Fokus auf URL. Ohne Link und ohne Auswahl keine Wirkung (D435-11).
   - Tab-Reihenfolge innerhalb des Panels; Tab vom letzten Element zurück zum ersten.
   - Escape: schließt, stellt den gesicherten `Range` wieder her, Fokus zurück an den Link.
   - Touch: Tippen auf einen Link setzt den Cursor und zeigt den Knopf „Link-Eigenschaften“; Tippen darauf öffnet
@@ -160,7 +160,7 @@ Aufwand: **S** bis 1 Tag, **M** 1 bis 3 Tage, **L** mehr als 3 Tage. Priorität:
   prüfen, ob die Core-Regel `sanitize: {a: {href, target: "_blank", rel: "nofollow"}}`
   (`CMS/assets/editorjs/editorjs.umd.js`, Editor.js 2.31.7, minifiziert) beim `save()` `rel` und `target`
   überschreibt. Wenn ja, das Core-Tool in `KB_INLINE_TOOL_ORDER` (`96`) durch den Panel-Einstieg ersetzen. Das
-  Core-Tool belegt dasselbe Kürzel `CMD+K` (D436-11): In der KB darf nur einer der beiden reagieren.
+  Core-Tool belegt dasselbe Kürzel `CMD+K` (D435-11): In der KB darf nur einer der beiden reagieren.
 - **Akzeptanz:** `rel="sponsored"` übersteht Speichern im KB-Editor.
 - **Tests:** Q-02 mit KB-Kontext.
 - **Aufwand:** S.
@@ -174,14 +174,14 @@ Aufwand: **S** bis 1 Tag, **M** 1 bis 3 Tage, **L** mehr als 3 Tage. Priorität:
 - **Datenformat:** `data.rel`: String, nur Tokens aus `nofollow sponsored ugc`, leer erlaubt. Fehlt das Feld, gilt
   das bisherige Verhalten.
 - **Oberfläche:** Block-Einstellung (Tune) „Linkbeziehung“ mit denselben drei Kontrollkästchen.
-- **Akzeptanz:** Altes JSON ohne `rel` rendert byte-gleich wie in 4.3.5.
+- **Akzeptanz:** Altes JSON ohne `rel` rendert byte-gleich wie in 4.3.4.
 - **Tests:** `TESTS/editorjs-blocks/run.php` (neue Fälle neben den `rel`-Prüfungen in `203, 351, 356`; diese
   bleiben unverändert).
 - **Aufwand:** M.
 
 ## L-08 – Inline-Tool `hyperlink` entfernen
 
-- **Ziel:** Kein totes, fehlerhaftes Tool im Bundle (D436-19).
+- **Ziel:** Kein totes, fehlerhaftes Tool im Bundle (D435-19).
 - **Dateien:** `CMS/assets/js/editor-init.js:37, 107-111, 243, 5515-5524`,
   `CMS/core/Services/EditorJs/EditorJsAssetService.php:41`, `CMS/assets/editorjs/hyperlink.umd.js`,
   `CMS/core/AssetInventory.php:83, 116, 165, 316` (Seite *Diagnose → Assets*, in 4.3.4 als „genutzt“ ergänzt),
@@ -197,7 +197,7 @@ Aufwand: **S** bis 1 Tag, **M** 1 bis 3 Tage, **L** mehr als 3 Tage. Priorität:
 - **Befund:** SunEditor 3.4.3 lädt nur im Mitgliederprofil, wenn der Editor-Typ „SunEditor“ gewählt ist
   (`CMS/member/profile.php:99`, `CMS/core/AssetInventory.php:170`, `CMS/core/Services/EditorService.php:186`).
   Beiträge nutzen ihn nicht. Profiltext ist Nutzerinhalt; Werbe-Beziehungen gehören dort nicht hin.
-- **Folge:** kein Paket in 4.3.6.
+- **Folge:** kein Paket in 4.3.5.
 
 ---
 
@@ -304,7 +304,7 @@ Aufwand: **S** bis 1 Tag, **M** 1 bis 3 Tage, **L** mehr als 3 Tage. Priorität:
   neben `2037`).
 - **Akzeptanz:** Badge ist Text, Kontrast ab 4,5:1 gegen die tatsächlichen Hintergründe (das Theme hat keinen
   dunklen Modus), mindestens 0,7 rem. Teaser eines gesponserten Beitrags sind sichtbar abgesetzt (Rahmen oder
-  Hintergrund). Ohne Flag ist die Ausgabe aller Vorlagen byte-gleich wie in 4.3.5.
+  Hintergrund). Ohne Flag ist die Ausgabe aller Vorlagen byte-gleich wie in 4.3.4.
 - **Tests:** Q-04 (Render aller sieben Stellen), `TESTS/theme-contract`.
 - **Doku:** `DOC/theme/COMPONENTS.md`.
 - **Aufwand:** M.
@@ -337,7 +337,7 @@ Aufwand: **S** bis 1 Tag, **M** 1 bis 3 Tage, **L** mehr als 3 Tage. Priorität:
 - **Verhalten:**
   1. Checkliste: Enthält der Beitrag einen Link mit `sponsored`, aber kein Flag, erscheint der Hinweis
      „Dieser Beitrag enthält Werbelinks. Beitrag als Anzeige kennzeichnen?“ Kein Blocker.
-  2. Optional (D436-18): Einstellung `seo_sponsored_link_marker`. Ist sie an, rendert der Server hinter jedem
+  2. Optional (D435-18): Einstellung `seo_sponsored_link_marker`. Ist sie an, rendert der Server hinter jedem
      Link mit `sponsored` in einem **nicht** gekennzeichneten Beitrag `<span class="cms-ad-marker">(Werbung)</span>`.
 - **Aufwand:** M.
 
@@ -376,7 +376,7 @@ Aufwand: **S** bis 1 Tag, **M** 1 bis 3 Tage, **L** mehr als 3 Tage. Priorität:
   Link anlegen über Auswahl-Leiste; `rel` bleibt nach Speichern und Neuladen in `paragraph`, `list`, `table`,
   `quote`, `header`, `mediaText`; Prüfung der offiziellen Tools `EditorjsList` und `Table` 2.4.6 ohne eigene
   `sanitize` (`editor-init.js:223, 227`); Undo-Schritt; KB mit Core-Tool `link`.
-- **Hinweis:** Die Browserläufe laufen lokal (Playwright); in 4.3.5 entfallen die CI-Dateien, ein CI-Lauf ist
+- **Hinweis:** Die Browserläufe laufen lokal (Playwright); seit 4.3.4 fehlen die CI-Dateien, ein CI-Lauf ist
   deshalb nicht Teil der Abnahme.
 - **Aufwand:** M.
 
@@ -400,11 +400,11 @@ Aufwand: **S** bis 1 Tag, **M** 1 bis 3 Tage, **L** mehr als 3 Tage. Priorität:
 
 ## Q-05 – Doku, Changelog, Status
 
-- **Dateien:** `Changelog.md` (Abschnitt 4.3.6), `DOC/admin/pages-posts/POSTS.md`, `DOC/admin/seo/SEO.md`
+- **Dateien:** `Changelog.md` (Abschnitt 4.3.5), `DOC/admin/pages-posts/POSTS.md`, `DOC/admin/seo/SEO.md`
   (neue Einstellungen), `DOC/core/HOOKS-REFERENCE.md` (Filter `cms_post_sponsorship`, `cms_sponsored_badge_html`,
   `cms_link_rel_policy`), `DOC/core/SERVICES.md`, `DOC/core/SECURITY.md`, `DOC/assets/editorjs/README.md`,
   `DOC/theme/THEME-DEVELOPMENT.md`, `DOC_PLAN/STATUS.md`.
-- **Hinweis im Changelog:** `rel="sponsored"`/`ugc` werden ab 4.3.6 nicht mehr entfernt; vorher gespeicherte
+- **Hinweis im Changelog:** `rel="sponsored"`/`ugc` werden ab 4.3.5 nicht mehr entfernt; vorher gespeicherte
   Inhalte enthalten sie nicht, weil sie beim Speichern entfernt wurden, und müssen bei Bedarf neu gesetzt werden.
 - **Regel für `DOC/`:** keine Pfade unter `TESTS/` in der Doku; Testverweise bleiben in `DOC_PLAN/` und im
   Changelog. Kopfzeilen (Stand/Version) der Doku ändert erst das Release.

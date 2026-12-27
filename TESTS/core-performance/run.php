@@ -405,6 +405,81 @@ T::run('Kategoriearchiv: EXPLAIN liest nur die Beiträge der Kategorie (Audit 4.
     }
 });
 
+// 4.3.5 (offener Punkt aus AP-434-06): Kategorie-Feed (/feed?category=…) und der Kategoriefilter der Admin-Beitragsliste
+// (/api/v1/admin/posts?category=…) prüften wie früher das Kategoriearchiv „category_id … OR EXISTS …“ für jeden Beitrag. Jetzt
+// dieselbe Form wie im Archiv: erst die Beiträge der Kategorie (UNION über idx_category und idx_category_id), dann die Zeilen.
+T::run('Kategorie-Feed und Admin-Beitragsliste nach Kategorie: EXPLAIN liest nur die Beiträge der Kategorie (4.3.5)', static function () use ($dbName, $base, $stats, $scale, &$jars): void {
+    $pdo = sitePdo($dbName);
+    $pdo->query('ANALYZE TABLE cms_posts, cms_post_category_rel')->fetchAll();
+    $categoryId = (int) $pdo->query("SELECT id FROM cms_post_categories WHERE slug = 'kategorie-3'")->fetchColumn();
+    $ids = [$categoryId];
+    for ($level = $ids; $level !== [];) {
+        $level = array_map('intval', $pdo->query('SELECT id FROM cms_post_categories WHERE parent_id IN (' . implode(',', $level) . ')')->fetchAll(\PDO::FETCH_COLUMN));
+        $ids = array_merge($ids, $level);
+    }
+    $plans = static function (array $logged, array $values, string $label) use ($pdo, $scale): void {
+        foreach ($logged as $sql) {
+            $placeholders = substr_count($sql, '?');
+            $params = array_slice(array_merge($values, array_fill(0, max(0, $placeholders - count($values)), 25)), 0, $placeholders);
+            $plan = explainRows($pdo, $sql, $params);
+            $detail = (string) json_encode($plan, JSON_UNESCAPED_UNICODE);
+            $kind = preg_match('/^\s*SELECT\s+COUNT\(\*\)/', $sql) === 1 ? 'Zählung' : 'Liste';
+            T::check(array_filter($plan, static fn (array $r): bool => str_contains(strtoupper((string) ($r['select_type'] ?? '')), 'DEPENDENT')) === [], $label . ' ' . $kind . ': keine abhängige Unterabfrage je Beitrag', $detail);
+            T::check(array_filter($plan, static fn (array $r): bool => in_array($r['table'] ?? '', ['p', 'cms_posts', 'cms_post_category_rel'], true) && ($r['type'] ?? '') === 'ALL') === [], $label . ' ' . $kind . ': Beiträge und Zuordnungen ohne Vollscan', $detail);
+            $byTable = static fn (string $table): array => array_values(array_filter($plan, static fn (array $r): bool => ($r['table'] ?? '') === $table));
+            T::check(in_array('idx_category', array_column($byTable('cms_posts'), 'key'), true), $label . ' ' . $kind . ': Beiträge der Kategorie über idx_category', $detail);
+            T::check(array_intersect(array_column($byTable('cms_post_category_rel'), 'key'), ['idx_category_id', 'unique_post_category']) !== [], $label . ' ' . $kind . ': Zusatzkategorien über einen Index der Zuordnungstabelle', $detail);
+            $p = array_values(array_filter($plan, static fn (array $r): bool => ($r['table'] ?? '') === 'p'));
+            // Wie beim Kategoriearchiv verbindlich ab Faktor 5; bei kleiner Datenmenge darf der Optimierer anders beginnen.
+            $rowsOk = $p !== [] && array_reduce($p, static fn (bool $ok, array $r): bool => $ok && in_array($r['type'], ['eq_ref', 'const'], true), true);
+            if ($scale >= 5) {
+                T::check($rowsOk, $label . ' ' . $kind . ': Beitragszeilen nur über den Primärschlüssel (Kategorie zuerst)', $detail);
+            } elseif (!$rowsOk) {
+                T::info($label . ' ' . $kind . ': Beitragszeilen über ' . implode(', ', array_map(static fn (array $r): string => $r['type'] . ' ' . ($r['key'] ?? '-'), $p)) . ' (Faktor ' . $scale . ', erst ab Faktor 5 geprüft)');
+            }
+        }
+    };
+
+    // Feed: dieselben Beiträge wie die frühere Abfrage (Sortierschlüssel in derselben Folge; gleiche Zeitpunkte dürfen tauschen).
+    $in = implode(',', $ids);
+    $reference = $pdo->query("SELECT p.slug, COALESCE(p.published_at, p.created_at) AS sort_at FROM cms_posts p WHERE p.status = 'published' AND (p.published_at IS NULL OR p.published_at <= NOW()) AND p.has_locale_de = 1
+        AND (p.category_id IN ({$in}) OR EXISTS (SELECT 1 FROM cms_post_category_rel pcr WHERE pcr.post_id = p.id AND pcr.category_id IN ({$in})))
+        ORDER BY sort_at DESC, p.id DESC LIMIT 25")->fetchAll(\PDO::FETCH_KEY_PAIR);
+    $feed = request($base, '/feed?category=kategorie-3', null, $stats, 'feedcat' . bin2hex(random_bytes(3)));
+    T::same(200, $feed['status'], 'Kategorie-Feed: Status 200');
+    preg_match_all('#<link>[^<]*/blog/(beitrag-\d+)</link>#', $feed['body'], $m);
+    $shown = array_values(array_unique($m[1]));
+    $shownKeys = array_map(static fn (string $slug): string => (string) $pdo->query("SELECT COALESCE(published_at, created_at) FROM cms_posts WHERE slug = " . $pdo->quote($slug))->fetchColumn(), $shown);
+    T::check(count($reference) > 0 && $shownKeys === array_values($reference) && array_diff($shown, array_keys($reference)) === [], 'Kategorie-Feed: dieselben ' . count($reference) . ' Beiträge in derselben Reihenfolge wie die bisherige Abfrage', 'erwartet ' . implode(',', array_keys($reference)) . "\nangezeigt " . implode(',', $shown));
+    $feedSql = array_values(array_filter($feed['log'], static fn (string $sql): bool => str_contains($sql, 'post_category_rel') && preg_match('/^\s*SELECT\s+(STRAIGHT_JOIN\s+)?p\.\*/', $sql) === 1));
+    if (T::check(count($feedSql) === 1, 'Kategorie-Feed: Abfrage im Protokoll (' . count($feedSql) . ')')) {
+        T::check(!str_contains($feedSql[0], 'EXISTS'), 'Kategorie-Feed: ohne EXISTS', $feedSql[0]);
+        $plans($feedSql, array_merge($ids, $ids), 'Kategorie-Feed');
+    }
+
+    // Admin-Beitragsliste (JSON) mit Kategoriefilter: Anzahl und Reihenfolge wie die frühere Abfrage.
+    $expectedTotal = (int) $pdo->query("SELECT COUNT(*) FROM cms_posts p WHERE p.status != 'trash'
+        AND (p.category_id = {$categoryId} OR EXISTS (SELECT 1 FROM cms_post_category_rel pcr WHERE pcr.post_id = p.id AND pcr.category_id = {$categoryId}))")->fetchColumn();
+    // Seite 2: ohne gleiche Zeitpunkte (geplante Beiträge mit created_at = Zeitpunkt der Befüllung stehen auf Seite 1).
+    $expectedIds = $pdo->query("SELECT p.id FROM cms_posts p WHERE p.status != 'trash'
+        AND (p.category_id = {$categoryId} OR EXISTS (SELECT 1 FROM cms_post_category_rel pcr WHERE pcr.post_id = p.id AND pcr.category_id = {$categoryId}))
+        ORDER BY p.created_at DESC LIMIT 20 OFFSET 20")->fetchAll(\PDO::FETCH_COLUMN);
+    $expectedIds = array_map('intval', $expectedIds);
+    $api = request($base, '/api/v1/admin/posts?category=' . $categoryId . '&page=2&limit=20', $jars['admin'] ?? null, $stats, 'apicat' . bin2hex(random_bytes(3)));
+    $json = json_decode($api['body'], true);
+    T::same(200, $api['status'], 'Admin-Beitragsliste nach Kategorie: Status 200');
+    T::same($expectedTotal, (int) ($json['total'] ?? -1), 'Admin-Beitragsliste nach Kategorie: gleiche Gesamtzahl wie die bisherige Abfrage');
+    $rows = is_array($json['data'] ?? null) ? $json['data'] : [];
+    T::same($expectedIds, array_map('intval', array_column($rows, 'id')), 'Admin-Beitragsliste nach Kategorie, Seite 2: dieselben Beiträge in derselben Reihenfolge');
+    $inCategory = $rows === [] ? 0 : (int) $pdo->query('SELECT COUNT(*) FROM cms_posts p WHERE p.id IN (' . implode(',', array_map('intval', array_column($rows, 'id'))) . ")
+        AND (p.category_id = {$categoryId} OR EXISTS (SELECT 1 FROM cms_post_category_rel pcr WHERE pcr.post_id = p.id AND pcr.category_id = {$categoryId}))")->fetchColumn();
+    T::same(count($rows), $inCategory, 'Admin-Beitragsliste nach Kategorie: nur Beiträge der Kategorie (Haupt- oder Zusatzkategorie)');
+    $apiSql = array_values(array_filter($api['log'], static fn (string $sql): bool => str_contains($sql, 'post_category_rel') && preg_match('/^\s*SELECT\s+(COUNT\(\*\)|p\.id, p\.title)/', $sql) === 1));
+    if (T::check(count($apiSql) === 2, 'Admin-Beitragsliste nach Kategorie: Zählung und Liste im Protokoll (' . count($apiSql) . ')')) {
+        $plans($apiSql, [$categoryId, $categoryId], 'Admin-Beitragsliste');
+    }
+});
+
 // Audit 4.2 AP-12.2 (Rest): Der CSV-Export blätterte vor 4.3.5 mit LIMIT 500 OFFSET n durch alle Eingänge. Jeder Stapel las alle
 // vorherigen Zeilen erneut (quadratisch; 150.000 Eingänge auf MySQL 8.0: über 200 s ohne Ausgabe), und Eingänge, die während des
 // Exports hinzukamen oder gelöscht wurden, verschoben die Stapel (doppelte oder fehlende Zeilen). Jetzt über (created_at, id).
@@ -619,7 +694,11 @@ function seedMediaUsage(\PDO $pdo, array $sizes): void
 function explainRows(\PDO $pdo, string $sql, array $params): array
 {
     $statement = $pdo->prepare('EXPLAIN ' . $sql);
-    $statement->execute($params);
+    // Ganzzahlen als INT binden (LIMIT ? im Kategorie-Feed; als String gebunden wäre LIMIT '25' ein Syntaxfehler).
+    foreach (array_values($params) as $index => $value) {
+        $statement->bindValue($index + 1, $value, is_int($value) ? \PDO::PARAM_INT : \PDO::PARAM_STR);
+    }
+    $statement->execute();
 
     return $statement->fetchAll(\PDO::FETCH_ASSOC);
 }

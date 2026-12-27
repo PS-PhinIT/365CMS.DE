@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: API-Referenz
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Status:** Stable
+> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Stable
 
 ## English (summary)
 
@@ -12,7 +12,7 @@ The JSON API is registered by `CMS\Routing\ApiRouter` (`CMS/core/Routing/ApiRout
 
 | Methode | Route | Zugriff | Antwort |
 |---|---|---|---|
-| GET | `/api/v1/status` | öffentlich | `{"status":"ok"}`; das Feld `version` (z. B. `"4.3.3"`) nur für angemeldete Administratoren |
+| GET | `/api/v1/status` | öffentlich | `{"status":"ok"}`; das Feld `version` (z. B. `"4.3.5"`) nur für angemeldete Administratoren |
 | GET | `/api/v1/pages?q=<suche>` | angemeldet | `{"data":[…]}`: Seitensuche (`PageManager::search()`, leere Suche → leere Liste) |
 | GET | `/api/v1/pages/:slug` | angemeldet | `{"data":{…}}` oder `404 {"error":"Page not found"}` |
 | POST | `/api/v1/analytics/web-vitals` | gleiche Herkunft | `204` |
@@ -43,7 +43,7 @@ The JSON API is registered by `CMS\Routing\ApiRouter` (`CMS/core/Routing/ApiRout
 | `/api/v1/admin/users` | `page`, `limit`, `search`, `role` (Rolle, `all` oder `banned`), `status` (`active`, `inactive`, `banned`, auch `unverified`), `sort` (`username`, `email`, `display_name`, `role`, `status`, `created_at`), `order` |
 | `/api/v1/admin/mail/logs` | `page`, `limit` (10–200), `search`, `status` |
 
-Beiträge enthalten zusätzlich `effective_status` (`scheduled`, wenn `published_at` in der Zukunft liegt).
+Beiträge enthalten zusätzlich `effective_status` (`scheduled`, wenn `published_at` in der Zukunft liegt) und seit 4.3.5 `sponsored` (bool, als Anzeige gekennzeichnet) und `sponsored_label` (`anzeige`, `werbung`, `gesponsert` oder `null`), siehe [POSTS.md](../admin/pages-posts/POSTS.md#kennzeichnung-anzeige). `post_meta_json` selbst gibt die API nicht aus.
 
 ### Beispiele
 

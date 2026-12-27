@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Theme: Komponenten & Helfer
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Referenz-Theme:** `cms-default` 1.1.1
+> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Referenz-Theme:** `cms-default` 1.1.1
 
 ## English (summary)
 
@@ -37,16 +37,40 @@ Building blocks of the reference theme `CMS/themes/cms-default/`: page templates
 
 | Gruppe | Funktionen (Auszug) |
 |---|---|
-| Einstellungen | `meridian_setting($bereich, $schluessel, $standard)`: Customizer-Wert lesen |
-| Inhalte | `meridian_get_posts()`, `meridian_get_recent_posts()`, `meridian_get_related_posts()`, `meridian_get_categories()`, `meridian_get_tags()`, `meridian_post_tags()`, `meridian_excerpt()`, `meridian_reading_time()`, `meridian_post_update_badge()`, `meridian_format_date()` |
+| Einstellungen | `meridian_setting($bereich, $schluessel, $standard)`: Customizer-Wert lesen; `meridian_setting_text($bereich, $schluessel, $sprachschluessel)`: Customizer-Text, die unveränderte deutsche Vorgabe in der Seitensprache |
+| Inhalte | `meridian_get_posts()`, `meridian_get_recent_posts()`, `meridian_get_related_posts()`, `meridian_get_categories()`, `meridian_get_tags()`, `meridian_post_tags()`, `meridian_excerpt()`, `meridian_reading_time()`, `meridian_post_update_badge()`, `meridian_post_sponsored_badge()`, `meridian_post_sponsored_class()`, `meridian_format_date()` |
 | Bilder | `meridian_get_picture_sources()` (WebP), `meridian_image_loading_attributes()` (lazy/eager), `meridian_image_dimension_attributes()`, `meridian_safe_public_media_url()` |
 | Navigation | `meridian_nav_menu()`, `theme_get_menu()` |
 | Konto | `meridian_is_logged_in()`, `meridian_auth_url()`, `meridian_account_path()`, `meridian_get_flash()` |
 | Sicherheit/URLs | `meridian_safe_public_url()` |
 | Ausgabe | `meridian_output_fonts()`, `meridian_output_custom_styles()`, `meridian_copyright()`, `meridian_author_initials()`, `meridian_cat_gradient()` |
-| Sprache | `meridian_current_request_locale()` (`/en/…` → `en`), `meridian_t($schluessel, $platzhalter)`: Theme-Text aus `CMS/lang/<sprache>.yaml` (Schlüssel `theme.*`), `meridian_format_date($datum, $kurz, ?$sprache)`, `meridian_number($zahl, ?$sprache)` |
+| Sprache | `meridian_current_request_locale()` (`/en/…` → `en`), `meridian_t($schluessel, $platzhalter, ?$sprache)`: Theme-Text aus `CMS/lang/<sprache>.yaml` (Schlüssel `theme.*`), `meridian_format_date($datum, $kurz, ?$sprache)`, `meridian_number($zahl, ?$sprache)` |
 
-**Sprachformate (seit 4.3.4):** Datum, relative Zeit, Zahlen und die festen Bedientexte der Listen-, Archiv- und Suchseiten folgen der Sprache der Seite. Auf `/en/…` zeigt das Theme „Mar 10, 2026“, „2 minutes ago“ und „1,234“, auf deutschen Seiten wie bisher „10. März 2026“ und „vor 2 Minuten“, Zahlen jetzt mit Tausenderpunkt („1.234“; bis 4.3.3 stand dort „1,234“). Die Texte (Paginierung, Suche, leere Listen, Newsletter-Kasten, Zähler) liegen als Schlüssel `theme.list.*`, `theme.pagination.*`, `theme.search.*`, `theme.archive.*`, `theme.category.*`, `theme.tag.*`, `theme.author.*`, `theme.widget.*` und `theme.newsletter.*` in `CMS/lang/de.yaml` und `CMS/lang/en.yaml`. Die globale Funktion `time_ago($zeit, ?$sprache)` hat einen optionalen zweiten Parameter; ohne ihn bleibt die Ausgabe deutsch, das Theme übergibt `meridian_current_request_locale()`. Ein Child-Theme, das `meridian_format_date()` selbst definiert, behält seine Ausgabe. Die unveränderte Customizer-Vorgabe „© {year} … Alle Rechte vorbehalten.“ erscheint auf englischen Seiten als „All rights reserved.“; ein eigener Text bleibt unverändert.
+**Sprachformate (seit 4.3.4):** Datum, relative Zeit, Zahlen und die festen Bedientexte der Listen-, Archiv- und Suchseiten folgen der Sprache der Seite. Auf `/en/…` zeigt das Theme „Mar 10, 2026“, „2 minutes ago“ und „1,234“, auf deutschen Seiten wie bisher „10. März 2026“ und „vor 2 Minuten“, Zahlen jetzt mit Tausenderpunkt („1.234“; bis 4.3.3 stand dort „1,234“). Wer das alte Format braucht, definiert `meridian_number()` in einem Child-Theme oder Plugin, bevor das Theme lädt (die Funktion ist mit `function_exists` geschützt). Die Texte (Paginierung, Suche, leere Listen, Newsletter-Kasten, Zähler) liegen als Schlüssel `theme.list.*`, `theme.pagination.*`, `theme.search.*`, `theme.archive.*`, `theme.category.*`, `theme.tag.*`, `theme.author.*`, `theme.widget.*` und `theme.newsletter.*` in `CMS/lang/de.yaml` und `CMS/lang/en.yaml`. Die globale Funktion `time_ago($zeit, ?$sprache)` hat einen optionalen zweiten Parameter; ohne ihn bleibt die Ausgabe deutsch, das Theme übergibt `meridian_current_request_locale()`. Ein Child-Theme, das `meridian_format_date()` selbst definiert, behält seine Ausgabe. Die unveränderte Customizer-Vorgabe „© {year} … Alle Rechte vorbehalten.“ erscheint auf englischen Seiten als „All rights reserved.“; ein eigener Text bleibt unverändert.
+
+Seit 4.3.5 gilt das auch für die Brotkrumen („Startseite“/„Home“), die Links „Lesen →“, die Seitenzahl im Seitentitel („– Seite 2“/„– Page 2“), die Kennzeichnungen „Übersicht“, „Kategorie“ und „Tag-Archiv“, die Seitenleiste (`partials/sidebar.php`), die Hinweise der Landing Page und die Schwerpunkt-Kästen in `index.php` (Schlüssel zusätzlich `theme.feature.*` und `theme.landing.*`).
+
+**Was nicht übersetzt wird:** Texte, die jemand eingibt, bleiben so, wie sie eingegeben wurden, in jeder Sprache: Customizer-Texte (Newsletter-Kasten, Copyright, Landing Page), Widget-Inhalte, Menüeinträge sowie Texte aus Plugins. Nur solange im Customizer noch die deutsche Vorgabe steht, zeigt das Theme auf englischen Seiten den englischen Text des Sprachschlüssels (`meridian_setting_text()`, z. B. Titel, Text und Button des Newsletter-Kastens in `partials/newsletter.php`). Plugins bringen ihre Texte selbst mit; ob sie der Seitensprache folgen, entscheidet das Plugin.
+
+### Kennzeichnung „Anzeige“
+
+Seit 4.3.5 ([POSTS.md](../admin/pages-posts/POSTS.md#kennzeichnung-anzeige)). Kernhelfer für jedes Theme (`CMS/includes/functions/sponsored-content.php`):
+
+- `cms_post_sponsorship($post)`: Kennzeichnung als Array (`label`, `sponsor_name`, `sponsor_url`, `disclosure`, …) oder `null`. `$post` ist die Beitragszeile mit `post_meta_json`.
+- `cms_post_sponsored_badge($post, $kontext = 'list', ?$sprache = null)`: escaptes HTML, leer ohne Kennzeichnung. Kontext `notice` liefert den Hinweiskasten (`<p class="cms-sponsored-notice">` mit Label, Text und Link auf den Auftraggeber mit `rel="sponsored noopener nofollow"`), jeder andere Kontext ein `<span class="cms-sponsored-badge cms-sponsored-badge--<kontext>">` mit dem Label in der Sprache der Seite.
+
+`cms-default` nutzt dafür:
+
+| Helfer | Ausgabe |
+|---|---|
+| `meridian_post_sponsored_badge($post, $kontext = 'list')` | Badge mit zusätzlicher Klasse `meridian-sponsored-badge` (bzw. `meridian-sponsored-notice` für `notice`), Sprache aus `meridian_current_request_locale()` |
+| `meridian_post_sponsored_class($post)` | `' meridian-sponsored-teaser'` für Karten und Listenzeilen gekennzeichneter Beiträge, sonst `''` |
+
+Stellen: vor jedem Update-Badge (`partials/blog-list-cards.php`, `partials/blog-grid-cards.php`, `partials/home-landing.php`, viermal in `home.php`), in der Einzelansicht vor der Kategorie über dem Titel (`single`) und als Hinweiskasten vor dem Inhalt (`notice`), kompakt (`compact`) in Seitenleiste, verwandten Beiträgen, der Liste neuer Beiträge der Startseite und auf der 404-Seite. Die Aufrufe stehen in bestehenden Zeilen, damit die Ausgabe nicht gekennzeichneter Beiträge byte-gleich bleibt.
+
+Gestaltung (`style.css`): Badge weiß auf `#9a3412` (Kontrast 7,3:1), mindestens 0,72 rem, fett, in Großbuchstaben, Text statt Farbe allein; Teaser mit Rahmenlinie links in derselben Farbe und hellem Hintergrund `#fff7ed`; Hinweiskasten `#7c2d12` auf `#fff7ed`. Der optionale Werbehinweis an Links (`.cms-ad-marker`, *SEO → Technisch*) erscheint in gedämpfter Textfarbe. Eigene Themes gestalten `.cms-sponsored-badge`, `.cms-sponsored-notice` und `.cms-ad-marker` selbst; ohne eigene Regeln stehen die Texte ungestaltet, bleiben aber lesbar.
+
+Das Update-Badge (`meridian_post_update_badge()`) übersetzt seinen Text seit 4.3.5 über `theme.post.update_badge` (Englisch ebenfalls „UPDATE“).
 
 Die Theme-Klasse `MeridianCMSDefaultTheme` registriert: Preconnect/Fonts/Styles/Meta/Custom-Styles/Custom-Header-Code im `head` (Prioritäten 1–99), Skripte und Theme-Cookie-Banner in `before_footer`, Menüpositionen über `register_menu_locations` und Standardmenüs in `cms_init`.
 

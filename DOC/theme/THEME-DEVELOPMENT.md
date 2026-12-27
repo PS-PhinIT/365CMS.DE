@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Theme-Entwicklung (Referenz)
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Referenz-Theme:** `cms-default` 1.1.1 | **Status:** Stable
+> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Referenz-Theme:** `cms-default` 1.1.1 | **Status:** Stable
 
 ## English (summary)
 
@@ -91,6 +91,7 @@ Health-Check beim Aktivieren (`ThemeManager::healthCheckTheme()`): `style.css` v
 - **Links:** Beitrags-URLs mit `PermalinkService::buildPostUrl()`, Archive mit `cms_get_archive_url()`, lokalisierte Pfade mit `ContentLocalizationService::buildLocalizedPath()`.
 - **Aktueller Inhalt im Header (ab 3.4.20):** `ThemeManager::render()` setzt vor `header.php` `$GLOBALS['post']` bzw. `$GLOBALS['page']` (bei `404`/`error` werden beide entfernt). Darauf bauen die Core-SEO-Ausgabe (`SEOService::renderCurrentHeadTags()`: Beschreibung, Robots, Canonical, hreflang, Open Graph, Twitter, JSON-LD) und `SEOService::getCurrentSeoPayload()` auf. Themes müssen die Variablen nicht mehr selbst setzen.
 - **SEO im Theme:** Entweder `SEOService::renderCurrentHeadTags()` im `head`-Hook ausgeben (so `cms-default`) oder die Werte aus `getCurrentSeoPayload()` selbst rendern. Der Dokumenttitel steht in `payload['title']` (Meta-Titel inkl. Titel-Template).
+- **Kennzeichnung „Anzeige“ (ab 4.3.5):** Als Anzeige gekennzeichnete Beiträge muss ein Theme in Listen und über dem Titel erkennbar machen. Dafür gibt es die Kernhelfer `cms_post_sponsorship()` und `cms_post_sponsored_badge()` ([COMPONENTS.md](COMPONENTS.md#kennzeichnung-anzeige)). `rel="sponsored"` an Links, JSON-LD, RSS und Sitemap erledigt der Core. Eigene Beitragsabfragen brauchen dafür die Spalte `post_meta_json`.
 - Es gibt **keine** Klassen `\CMS\CMS`, `PageService`, `PostService`, `ContentHelper` und keine Methode `ThemeManager::registerMenuLocation()`.
 
 ### 4. Hooks im Theme

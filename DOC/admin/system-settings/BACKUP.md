@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Backup & Restore
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Status:** Stable
+> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Stable
 > **Route:** `/admin/backups` (Alt-Route `/admin/backup` leitet um) | **Capability:** `manage_settings` oder `manage_system` | **CSRF-Aktion:** `admin_backups`
 
 ## English (summary)
@@ -87,7 +87,7 @@ Die Übersicht zeigt bis zu 25 Backups und die letzten 15 Backup-Vorgänge (Hist
 2. Wartungsfenster einplanen; die Datenbank wird überschrieben.
 3. `restore`: vor dem Rollback-Snapshot und vor jeder Änderung prüft das CMS:
    - SHA-256 von Dump und Archiv gegen das Manifest; bei Abweichung wird abgebrochen.
-   - das Datei-Archiv vollständig: keine absoluten Pfade, kein `..`, keine Symlinks, nur `uploads/`, `themes/`, `plugins/` (und übersprungenes `assets/`); max. 250.000 Einträge, 4 GiB je Datei, 32 GiB entpackt.
+   - das Datei-Archiv vollständig: keine absoluten Pfade, kein `..`, keine Symlinks, keine doppelten Einträge und keine Datei und keinen Ordner gleichen Namens (seit 4.3.5), nur `uploads/`, `themes/`, `plugins/` (und übersprungenes `assets/`); max. 250.000 Einträge, 4 GiB je Datei, 32 GiB entpackt.
    - freien Speicherplatz: mindestens das 1,1-Fache der entpackten Größe.
    - Dump und Archiv müssen echte Dateien im Sicherungsverzeichnis sein; ein symbolischer Link (auch auf eine verschlüsselte Datei) macht die Sicherung unvollständig (seit 4.3.2), `validate` blockiert, `restore` bricht vor dem Snapshot ab. Abhilfe: die Datei zurück in das Verzeichnis der Sicherung kopieren.
 4. Danach anmelden, Inhalte stichprobenartig prüfen, Cache leeren (`/admin/performance-cache`).

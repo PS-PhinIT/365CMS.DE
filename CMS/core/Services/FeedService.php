@@ -13,6 +13,9 @@ declare(strict_types=1);
 namespace CMS\Services;
 
 use CMS\Http\Client as HttpClient;
+use CMS\Services\Content\LinkContext;
+use CMS\Services\Content\SponsoredContentService;
+use CMS\Services\Content\SponsoredLinkPolicy;
 use CMS\Logger;
 
 if (!defined('ABSPATH')) {
@@ -211,18 +214,20 @@ final class FeedService
 
         $where = \cms_post_publication_where('p') . " AND {$localeFilter}";
         $params = [];
+        $postsFrom = "{$prefix}posts p";
+        $joinOrder = '';
         if ($categoryIds !== []) {
+            // 4.3.5 (wie das Kategoriearchiv, Audit 4.2 NEW-01): erst die Beiträge der Kategorie über idx_category und
+            // idx_category_id (UNION), statt für jeden veröffentlichten Beitrag „category_id IN … OR EXISTS …“ zu prüfen.
             $categoryPlaceholders = implode(',', array_fill(0, count($categoryIds), '?'));
             // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- nur Platzhalter (?), Werte gebunden
-            $where .= " AND (
-                p.category_id IN ({$categoryPlaceholders})
-                OR EXISTS (
-                    SELECT 1 FROM {$prefix}post_category_rel pcr
-                    WHERE pcr.post_id = p.id
-                      AND pcr.category_id IN ({$categoryPlaceholders})
-                )
-            )";
+            $postsFrom = "(SELECT id FROM {$prefix}posts WHERE category_id IN ({$categoryPlaceholders})
+                 UNION SELECT post_id FROM {$prefix}post_category_rel WHERE category_id IN ({$categoryPlaceholders})) cat
+                 JOIN {$prefix}posts p ON p.id = cat.id";
             array_push($params, ...$categoryIds, ...$categoryIds);
+            // Die Sortierung nach COALESCE(published_at, created_at) braucht ohnehin jede Zeile: ausdrücklich erst die Kategorie,
+            // sonst liest der Optimierer ab rund 25.000 Beiträgen alle veröffentlichten Beiträge über idx_status_published.
+            $joinOrder = 'STRAIGHT_JOIN ';
         }
         if ($tagId > 0) {
             $where .= " AND EXISTS (
@@ -235,8 +240,8 @@ final class FeedService
 
         $posts = $db->get_results(
             // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- nur Platzhalter (?), Werte gebunden
-            "SELECT p.*, COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), NULLIF(u.username, ''), 'Autor') AS author_name, c.name AS category_name
-             FROM {$prefix}posts p
+            "SELECT {$joinOrder}p.*, COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), NULLIF(u.username, ''), 'Autor') AS author_name, c.name AS category_name
+             FROM {$postsFrom}
              LEFT JOIN {$prefix}users u ON u.id = p.author_id
              LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
              WHERE {$where}
@@ -268,6 +273,13 @@ final class FeedService
             $description = $this->buildPublicFeedDescription($excerpt, $content);
             $categoryName = trim((string) ($postData['category_name'] ?? ''));
             $author = trim((string) ($postData['author_name'] ?? ''));
+            // Kennzeichnung „Anzeige“ (4.3.5, S-09, D435-16): Feedreader zeigen kein Badge, deshalb Label als Titelpräfix
+            // (Sprache des Feeds) und als eigene <category>.
+            $sponsorship = SponsoredContentService::getInstance()->fromRow($postRow, 'post');
+            $sponsoredLabel = $sponsorship !== null ? SponsoredContentService::getInstance()->label($sponsorship, $locale) : '';
+            if ($sponsoredLabel !== '') {
+                $title = $sponsoredLabel . ': ' . $title;
+            }
 
             $xml .= "  <item>\n";
             $xml .= '    <title>' . $this->escapeXml($title) . "</title>\n";
@@ -285,12 +297,17 @@ final class FeedService
             if ($categoryName !== '') {
                 $xml .= '    <category>' . $this->escapeXml($categoryName) . "</category>\n";
             }
+            if ($sponsoredLabel !== '' && $sponsoredLabel !== $categoryName) {
+                $xml .= '    <category>' . $this->escapeXml($sponsoredLabel) . "</category>\n";
+            }
             if ($description !== '') {
                 $xml .= '    <description>' . $this->wrapCdata($description) . "</description>\n";
             }
             if ($contentMode === 'full' && $content !== '') {
                 $html = EditorJsRenderer::getInstance()->render($content);
                 $html = PurifierService::getInstance()->purify($html, 'default');
+                // Linkregel für gekennzeichnete Beiträge (S-06): der Feed umgeht `content_render` und den Router.
+                $html = SponsoredLinkPolicy::apply($html, LinkContext::fromRow('post', $postRow));
                 $html = preg_replace_callback(
                     '/\b(src|href)=(["\'])\/(?!\/)/i',
                     static fn (array $matches): string => $matches[1] . '=' . $matches[2] . rtrim((string) SITE_URL, '/') . '/',

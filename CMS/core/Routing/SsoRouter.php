@@ -76,7 +76,7 @@ final class SsoRouter
     public function callback(): void
     {
         $this->sendNoStoreHeaders();
-        if ((string) ($_GET['hop'] ?? '') !== '1') {
+        if (($_GET['hop'] ?? '') !== '1') {
             $this->renderHop();
             return;
         }

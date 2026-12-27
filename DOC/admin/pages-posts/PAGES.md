@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Seiten
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Status:** Stable
+> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Stable
 > **Route:** `/admin/pages` | **Capability:** `manage_pages` | **CSRF-Aktion:** `admin_pages`
 
 ## English (summary)
@@ -106,6 +106,7 @@ Bei `ThemeManager::render('page', …)` löst `PageTemplateService` die gespeich
 - **Status `pending`:** Wer `pages.publish` nicht besitzt (oder bei aktivem Vier-Augen-Prinzip keine eigene Seite freigeben darf), speichert „Veröffentlichen“, „Planen“ oder „Privat“ als Einreichung; der Bereich *Freigabe* im Editor bietet Freigeben/Zurückgeben, Verlauf und Vorschau-Link ([REVIEW.md](REVIEW.md)). Eingereichte Seiten sind nie öffentlich; Frontend und Sitemap fragen weiter `status = 'published'` ab.
 - **Gültigkeit:** Panel *Veröffentlichung* → Gruppe „Gültigkeit“ mit **Ablaufdatum** (`expires_at`, stündlicher Cron stuft auf Entwurf zurück oder markiert nur; Frontend 404 oder 410 Gone) und **Wiedervorlage** (`review_due_at`, täglicher Hinweis an den Autor, „Als geprüft markieren“). Einstellungen unter *Einstellungen → Beiträge & Sites*; Ablauf und Hooks (`cms_content_expired`, `cms_content_review_due`) siehe [POSTS.md](POSTS.md#gültigkeit-ablauf-und-wiedervorlage) und [EDITORIAL-CALENDAR.md](EDITORIAL-CALENDAR.md).
 - **Statuswechsel:** Jeder Statuswechsel beim Speichern, Freigeben oder per Sammelaktion löst `cms_content_status_changed` (`$type, $id, $from, $to, $userId`) aus; daraus entstehen die Webhook-Ereignisse `content.published` und `content.submitted` ([../system-settings/WEBHOOKS.md](../system-settings/WEBHOOKS.md)).
+- **Links bearbeiten:** Adresse, neuer Tab und Linkbeziehung (`nofollow`, `sponsored`, `ugc` u. a.) über das Panel „Link-Eigenschaften“: Zeiger über den Link halten, **Strg+K** (macOS **⌘+K**) mit dem Cursor im Link oder „Link“ in der Auswahl-Leiste; Button und Link-Karte haben eine eigene „Linkbeziehung“ (seit 4.3.5, Bedienung in [POSTS.md](POSTS.md#links-im-editor-link-eigenschaften)).
 - **Block „Vorlagen“:** Seiten können wiederverwendbare Bausteine einbinden ([BLOCK-TEMPLATES.md](BLOCK-TEMPLATES.md)).
 - **Block „Zeitleiste“:** Chronologie mit bis zu 25 Einträgen (Jahr/Monat, Text, Bild oder Video) und Hover-Effekten ([TIMELINE.md](TIMELINE.md)).
 - **Block „Vorfallsanzeige“:** Zeitstrahl für Störungen, Ausfälle, Sicherheitslücken, Wartungen und Updates eines Anbieters (Cloud, On-Premises, hybrid) mit Zeitraum, Schweregrad, Status, betroffenen Diensten, Ursache laut Hersteller und Behörde, CVE/CVSS, Links und Verlauf; Filter im Frontend ([INCIDENTS.md](INCIDENTS.md)).

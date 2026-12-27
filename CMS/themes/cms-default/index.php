@@ -45,8 +45,8 @@ if (function_exists('meridian_get_posts')) {
             $hLink    = isset($heroPost['slug']) ? htmlspecialchars(meridian_post_url($heroPost), ENT_QUOTES, 'UTF-8') : '#';
             $hExcerpt = htmlspecialchars($heroPost['excerpt'] ?? '');
             $hDate    = meridian_format_date((string) ($heroPost['published_at'] ?? $heroPost['created_at'] ?? ''));
-            $hCat     = $heroPost['category_name'] ?? 'Allgemein';
-            $hAuthor  = $heroPost['author_name'] ?? 'Redaktion';
+            $hCat     = $heroPost['category_name'] ?? meridian_t('theme.list.default_category');
+            $hAuthor  = $heroPost['author_name'] ?? meridian_t('theme.post.default_author');
             ?>
             <div class="hero-post">
                 <div class="hero-image">
@@ -110,14 +110,14 @@ if (function_exists('meridian_get_posts')) {
         <div class="section-label"><h3><?php echo esc_html(meridian_t('theme.list.focus')); ?></h3></div>
         <div class="feature-row">
             <div class="feature-box">
-                <h3>Microsoft 365 Anleitungen</h3>
-                <p>Schritt-für-Schritt Tutorials für Teams, SharePoint und alle Microsoft 365 Dienste. Von der Grundkonfiguration bis zu erweiterten Admin-Aufgaben mit PowerShell.</p>
-                <a href="<?php echo htmlspecialchars(meridian_archive_url('category', 'm365'), ENT_QUOTES, 'UTF-8'); ?>" class="feature-link">Alle Anleitungen →</a>
+                <h3><?php echo esc_html(meridian_t('theme.feature.m365_title')); ?></h3>
+                <p><?php echo esc_html(meridian_t('theme.feature.m365_text')); ?></p>
+                <a href="<?php echo htmlspecialchars(meridian_archive_url('category', 'm365'), ENT_QUOTES, 'UTF-8'); ?>" class="feature-link"><?php echo esc_html(meridian_t('theme.feature.m365_link')); ?></a>
             </div>
             <div class="feature-box">
-                <h3>Script-Bibliothek &amp; GitHub</h3>
-                <p>Über 25 PowerShell-basierte Repositorys für Microsoft-Umgebungen. Exchange, Entra ID, Azure, Intune – code-signed und produktionsreif.</p>
-                <a href="https://github.com/phinit" target="_blank" rel="noopener" class="feature-link">Zum Repository →</a>
+                <h3><?php echo esc_html(meridian_t('theme.feature.scripts_title')); ?></h3>
+                <p><?php echo esc_html(meridian_t('theme.feature.scripts_text')); ?></p>
+                <a href="https://github.com/phinit" target="_blank" rel="noopener" class="feature-link"><?php echo esc_html(meridian_t('theme.feature.scripts_link')); ?></a>
             </div>
         </div>
 
@@ -130,7 +130,7 @@ if (function_exists('meridian_get_posts')) {
                 $cLink  = isset($post['slug']) ? htmlspecialchars(meridian_post_url($post), ENT_QUOTES, 'UTF-8') : '#';
                 $cExcerpt = htmlspecialchars($post['excerpt'] ?? '');
                 $cDate  = meridian_format_date((string) ($post['published_at'] ?? $post['created_at'] ?? ''));
-                $cCat   = $post['category_name'] ?? 'Tipp';
+                $cCat   = $post['category_name'] ?? meridian_t('theme.post.related_fallback_category');
             ?>
             <div class="card">
                 <div class="card-thumb" style="background:linear-gradient(135deg,#1a2a3a,#1a1a18);">
@@ -142,7 +142,7 @@ if (function_exists('meridian_get_posts')) {
                     <p><?php echo $cExcerpt; ?></p>
                     <div class="card-footer">
                         <time><?php echo $cDate; ?></time>
-                        <a href="<?php echo $cLink; ?>" class="read-link">Lesen →</a>
+                        <a href="<?php echo $cLink; ?>" class="read-link"><?php echo esc_html(meridian_t('theme.list.read')); ?></a>
                     </div>
                 </div>
             </div>

@@ -80,7 +80,6 @@ final class AssetInventory
         '@editorjs/inline-code' => '1.5.2',
         '@editorjs/underline' => '1.2.1',
         '@sotaproject/strikethrough' => '1.0.1',
-        'editorjs-hyperlink' => '1.0.6',
         'editorjs-text-color-plugin' => '2.0.4',
         '@iizotikov/editor-js-tg-spoiler' => '1.0.6',
         '@coolbytes/editorjs-anchor' => '1.0.8',
@@ -113,7 +112,6 @@ final class AssetInventory
         '@editorjs/attaches' => 'Ohne new Function (CSP)',
         '@editorjs/raw' => 'Lokal geänderter Upstream-Build',
         '@editorjs/underline' => 'Lokal geänderter Upstream-Build',
-        'editorjs-hyperlink' => 'Lokal gebaut, keinem Upstream-Build exakt zuzuordnen; ohne eval',
     ];
 
     /** PHP-Paket => Klasse oder Interface, das sich laden lassen muss */
@@ -162,7 +160,6 @@ final class AssetInventory
     /** Paket bzw. eigenes Modul => Funktion, die es braucht */
     private const USED_BY = [
         '@editorjs/link' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
-        'editorjs-hyperlink' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
         '@tabler/core' => 'Admin- und Mitgliederbereich',
         '@tabler/icons-webfont' => 'Adminbereich',
         'photoswipe' => 'Frontend, wenn die Lightbox im Theme aktiviert ist',
@@ -246,6 +243,7 @@ final class AssetInventory
         'Abstand' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
         'Trennlinie' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
         'Markieren' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        'Link-Eigenschaften' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
         'Block kopieren/einfügen' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
         'Download' => 'Editor.js-Editor und Download-Verwaltung',
         'Formular' => 'Editor.js-Editor und Formular-Baukasten',
@@ -313,7 +311,6 @@ final class AssetInventory
         ['@editorjs/inline-code', 'editorjs/inline-code.umd.js', '1.5.2', 'https://github.com/editor-js/inline-code', 'Editor.js-Tool', 'MIT', 'https://www.npmjs.com/package/@editorjs/inline-code', 'Inline: Code'],
         ['@editorjs/underline', 'editorjs/underline.umd.js', '1.2.1 (lokal angepasst)', 'https://github.com/editor-js/underline', 'Editor.js-Tool', 'MIT', 'https://www.npmjs.com/package/@editorjs/underline', 'Inline: Unterstreichen'],
         ['@sotaproject/strikethrough', 'editorjs/strikethrough.umd.js', '1.0.1', 'https://github.com/sotaproject/strikethrough', 'Editor.js-Tool', 'MIT', 'https://www.npmjs.com/package/@sotaproject/strikethrough', 'Inline: Durchstreichen'],
-        ['editorjs-hyperlink', 'editorjs/hyperlink.umd.js', '≈ 1.0.6 (lokal gebaut)', 'https://github.com/trinhtam/editorjs-hyperlink', 'Editor.js-Tool', 'MIT', 'https://www.npmjs.com/package/editorjs-hyperlink', 'Inline: Link mit Ziel und rel'],
         ['editorjs-text-color-plugin', 'editorjs/text-color.umd.js', '2.0.4', 'https://github.com/flaming-cl/editorjs-text-color-plugin', 'Editor.js-Tool', 'MIT', 'https://www.npmjs.com/package/editorjs-text-color-plugin', 'Inline: Textfarbe'],
         ['@iizotikov/editor-js-tg-spoiler', 'editorjs/spoiler.umd.js', '1.0.6', 'https://github.com/izotikov/editor-js-tg-spoiler', 'Editor.js-Tool', 'MIT', 'https://www.npmjs.com/package/@iizotikov/editor-js-tg-spoiler', 'Inline: Spoiler'],
         ['@coolbytes/editorjs-anchor', 'editorjs/anchor.umd.js', '1.0.8', 'https://github.com/CoolBytesIN/editorjs-anchor', 'Editor.js-Tune', 'MIT', 'https://www.npmjs.com/package/@coolbytes/editorjs-anchor', 'Tune: Sprungmarke'],
@@ -345,6 +342,7 @@ final class AssetInventory
         ['Abstand', 'editor-init.js', 'Senkrechter Abstand'],
         ['Trennlinie', 'editor-init.js', 'Trenner zwischen Abschnitten'],
         ['Markieren', 'editor-init.js', 'Inline: Textmarker'],
+        ['Link-Eigenschaften', 'editor-link-properties.js', 'Inline: Adresse, Ziel und Linkbeziehung (rel) von Links'],
         ['Block kopieren/einfügen', 'editor-init.js', 'Tune: Blöcke kopieren und einfügen'],
         ['Download', 'editor-blocks/download-block.js', 'Download aus der Download-Verwaltung'],
         ['Formular', 'editor-blocks/form-block.js', 'Formular aus dem Formular-Baukasten'],

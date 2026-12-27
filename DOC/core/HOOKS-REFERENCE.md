@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Hook-Referenz
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Status:** Stable
+> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Stable
 
 ## English (summary)
 
@@ -104,6 +104,9 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | `search_register_indices` | Action | `SearchService $service` | eigene TNTSearch-Indizes |
 | `cms_sitemap_entries` | Filter | `[]` | zusätzliche Sitemap-URLs (Plugin-Seiten) |
 | `landing_page_plugins` | Filter | `[]` | Landingpage-Bausteine (`name`, `description`, `version`, `targets`) |
+| `cms_post_sponsorship` | Filter | `?array $sponsorship, array\|object $row` | seit 4.3.5: Kennzeichnung „Anzeige“ eines Beitrags beim Lesen (`null` = nicht gekennzeichnet). Die Rückgabe wird normalisiert; Badge, Linkregel, JSON-LD, RSS und `news.xml` folgen ihr ([POSTS.md](../admin/pages-posts/POSTS.md#kennzeichnung-anzeige)) |
+| `cms_sponsored_badge_html` | Filter | `string $html, array $sponsorship, array\|object $post, string $context, string $locale` | seit 4.3.5: HTML des Badges bzw. Hinweiskastens (`$context` = `list`, `card`, `single`, `compact`, `notice` …) aus `cms_post_sponsored_badge()` |
+| `cms_link_rel_policy` | Filter | `list<string> $add, string $href, string $rel, LinkContext $context, bool $external` | seit 4.3.5: zusätzliche `rel`-Tokens je Link beim Ausgeben von Beiträgen, Seiten und Feed-Volltext. Nur Werte der `rel`-Allowlist werden übernommen, vorhandene lassen sich nicht entfernen |
 
 ### Plugins, Admin, Benutzer, Abos
 

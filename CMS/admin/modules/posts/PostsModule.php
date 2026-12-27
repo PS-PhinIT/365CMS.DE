@@ -22,8 +22,10 @@ use CMS\Logger;
 use CMS\Slug;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\ContentWorkflow;
+use CMS\Services\Content\SponsoredContentService;
 use CMS\Services\ContentLocalizationService;
 use CMS\Services\ContentMediaPlacementService;
+use CMS\Services\FeatureHooks\SponsoredContentHooks;
 use CMS\Services\PermalinkService;
 use CMS\Services\PostPublishChecklistService;
 use CMS\Services\PostRevisionService;
@@ -589,6 +591,9 @@ class PostsModule
         $statusFilter   = $this->normalizeListStatus((string)($_GET['status'] ?? ''));
         $categoryFilter = $this->normalizeExistingCategoryId((int)($_GET['category'] ?? 0));
         $search         = $this->sanitizeSearchTerm((string)($_GET['q'] ?? ''));
+        // Filter „Nur Anzeigen“ (4.3.5, S-02): Vorauswahl per LIKE auf die kanonische Schreibweise von `_cms.sponsored`
+        // (kein JSON-SQL, MySQL/MariaDB-neutral), danach Prüfung in PHP.
+        $sponsoredFilter = is_scalar($_GET['sponsored'] ?? null) && (string) $_GET['sponsored'] === '1';
 
         $where  = [];
         $params = [];
@@ -619,6 +624,10 @@ class PostsModule
             $params[] = $categoryFilter;
             $params[] = $categoryFilter;
         }
+        if ($sponsoredFilter) {
+            $where[] = 'p.post_meta_json LIKE ?';
+            $params[] = '%' . \cms_escape_like('"sponsored":{"v":1,"enabled":true') . '%';
+        }
         if ($search !== '') {
             $searchColumns = ['p.title', 'p.title_en', 'p.slug', 'p.slug_en'];
             if ($isTrashView && $slugParking) {
@@ -639,7 +648,7 @@ class PostsModule
 
         $posts = $this->db->get_results(
                 "SELECT p.id, p.title, p.title_en, {$slugSelect}, p.status, p.category_id, p.published_at, p.created_at, p.updated_at,
-                    p.previous_status, p.trashed_at,
+                    p.previous_status, p.trashed_at, p.post_meta_json,
                     u.display_name AS author,
                     c.name AS category_name,
                     tu.display_name AS trashed_by_name
@@ -659,13 +668,26 @@ class PostsModule
 
         $categories = $this->categoryViewModelBuilder->buildOrderedCategoryOptions(array_map(fn($c) => (array) $c, $categories));
 
+        $sponsoredService = SponsoredContentService::getInstance();
+        $postRows = [];
+        foreach ($posts as $postRow) {
+            $postRow = (array) $postRow;
+            $postRow['is_sponsored'] = $sponsoredService->fromMetaJson(is_string($postRow['post_meta_json'] ?? null) ? $postRow['post_meta_json'] : null) !== null;
+            unset($postRow['post_meta_json']);
+            if ($sponsoredFilter && !$postRow['is_sponsored']) {
+                continue;
+            }
+            $postRows[] = $postRow;
+        }
+
         return [
-            'posts'      => array_map(fn($p) => (array)$p, $posts),
+            'posts'      => $postRows,
             'categories' => $categories,
             'counts'     => compact('total', 'published', 'scheduled', 'pending', 'drafts', 'private', 'trash'),
             'filter'     => $statusFilter,
             'catFilter'  => $categoryFilter,
             'search'     => $search,
+            'sponsoredFilter' => $sponsoredFilter,
             'trash'      => [
                 'is_view' => $isTrashView,
                 'retention_days' => TrashService::getInstance()->retentionDays(),
@@ -821,6 +843,18 @@ class PostsModule
      */
     public function saveMemberDraft(array $post, int $userId): array
     {
+        // Mitglieder setzen oder entfernen die Kennzeichnung „Anzeige“ nie (4.3.5, S-04): ohne `sponsored_present`
+        // übernimmt der Speicherfilter den gespeicherten Zustand.
+        foreach ([
+            SponsoredContentService::FIELD_PRESENT,
+            SponsoredContentService::FIELD_ENABLED,
+            SponsoredContentService::FIELD_LABEL,
+            SponsoredContentService::FIELD_SPONSOR_NAME,
+            SponsoredContentService::FIELD_SPONSOR_URL,
+            SponsoredContentService::FIELD_DISCLOSURE,
+        ] as $sponsoredField) {
+            unset($post[$sponsoredField]);
+        }
         $id = (int) ($post['id'] ?? 0);
         if ($id <= 0) {
             return $this->save($post, $userId);
@@ -849,6 +883,9 @@ class PostsModule
         // lässt in post_meta nur skalare Werte zu.
         $existingMeta = json_decode((string) ($existing->post_meta_json ?? ''), true);
         $existingMeta = is_array($existingMeta) ? $existingMeta : [];
+        // Reservierter Kernblock (`_cms`, z. B. Kennzeichnung „Anzeige“) ist kein Vorlagenfeld; er bleibt über den
+        // Speicherfilter aus der gespeicherten Zeile erhalten.
+        unset($existingMeta[SponsoredContentService::META_NAMESPACE]);
         foreach ($existingMeta as $metaKey => $metaValue) {
             if (is_array($metaValue)) {
                 $existingMeta[$metaKey] = implode("\n", array_map(
@@ -1049,6 +1086,13 @@ class PostsModule
             if ($expiryInput['error'] !== null) {
                 return ['success' => false, 'error' => (string) $expiryInput['error']];
             }
+        }
+
+        // Kennzeichnung „Anzeige“ (4.3.5, S-02): eine ungültige Sponsor-URL lehnt das Speichern ab, statt sie still zu
+        // verwerfen; übernommen wird die Gruppe über FeatureHooks\SponsoredContentHooks.
+        $sponsoredInput = SponsoredContentService::getInstance()->normalizeInput($post);
+        if ($sponsoredInput['error'] !== null) {
+            return ['success' => false, 'error' => (string) $sponsoredInput['error']];
         }
 
         if ($publishIntent === 'schedule' && !$this->isFutureDateTime($publishedAtInput['value'])) {
@@ -1262,7 +1306,7 @@ class PostsModule
                 if (!$isAutosave) {
                     $this->clearContentCacheIfEnabled('post_update', $id);
                 }
-                return ['success' => true, 'id' => $id, 'status' => (string) $savePayload['status'], 'workflow_action' => $workflowAction, 'message' => $this->appendRevisionWarning($this->appendWorkflowNotice($this->buildSaveMessage('Beitrag aktualisiert.', $publishIntent, $resolvedPublishedAt), $submittedForReview, $workflowAction), $revision), 'revision' => $revision];
+                return ['success' => true, 'id' => $id, 'status' => (string) $savePayload['status'], 'workflow_action' => $workflowAction, 'message' => $this->appendSponsoredNotice($this->appendRevisionWarning($this->appendWorkflowNotice($this->buildSaveMessage('Beitrag aktualisiert.', $publishIntent, $resolvedPublishedAt), $submittedForReview, $workflowAction), $revision), $id), 'revision' => $revision];
             } else {
                 $resolvedPublishedAt = $this->resolveTargetPublishedAt((string) $savePayload['status'], $savePayload['published_at'], null, $publishIntent, null);
                 $checklistError = $this->checkPublishChecklist(
@@ -1313,7 +1357,7 @@ class PostsModule
                 $revision = $this->recordPostRevision($newId, $revisionType, $userId);
                 $workflowAction = $workflow->recordTransition(ContentWorkflow::TYPE_POST, $newId, '', (string) $savePayload['status'], $userId, $workflowComment);
                 $this->clearContentCacheIfEnabled('post_create', $newId);
-                return ['success' => true, 'id' => $newId, 'status' => (string) $savePayload['status'], 'workflow_action' => $workflowAction, 'message' => $this->appendRevisionWarning($this->appendWorkflowNotice($this->buildSaveMessage('Beitrag erstellt.', $publishIntent, $resolvedPublishedAt), $submittedForReview, $workflowAction), $revision), 'revision' => $revision];
+                return ['success' => true, 'id' => $newId, 'status' => (string) $savePayload['status'], 'workflow_action' => $workflowAction, 'message' => $this->appendSponsoredNotice($this->appendRevisionWarning($this->appendWorkflowNotice($this->buildSaveMessage('Beitrag erstellt.', $publishIntent, $resolvedPublishedAt), $submittedForReview, $workflowAction), $revision), $newId), 'revision' => $revision];
             }
         } catch (\Throwable $e) {
             return $this->failResult(
@@ -2888,6 +2932,14 @@ class PostsModule
      *
      * @param array{reason?:string} $revision
      */
+    /** Meldung der Kennzeichnung „Anzeige“ (z. B. Entfernen ohne Veröffentlichungsrecht abgelehnt, S-03). */
+    private function appendSponsoredNotice(string $message, int $id): string
+    {
+        $notice = SponsoredContentHooks::consumeNotice($id);
+
+        return $notice !== null ? trim($message . ' ' . $notice) : $message;
+    }
+
     private function appendRevisionWarning(string $message, array $revision): string
     {
         if (($revision['reason'] ?? '') !== 'failed') {
@@ -3153,6 +3205,17 @@ class PostsModule
         return $definitions;
     }
 
+    /**
+     * Feld-ID eines Vorlagenfelds. Ein führender Unterstrich ist dem Kern vorbehalten (`_cms` in `post_meta_json`,
+     * 4.3.5 D435-01); solche Felder werden ignoriert.
+     */
+    private function sanitizeTemplateFieldKey(string $value): string
+    {
+        $key = $this->sanitizeTemplateIdentifier($value);
+
+        return str_starts_with($key, '_') ? '' : $key;
+    }
+
     private function sanitizeTemplateIdentifier(string $value): string
     {
         $value = strtolower(trim($value));
@@ -3174,7 +3237,7 @@ class PostsModule
                 continue;
             }
 
-            $fieldKey = $this->sanitizeTemplateIdentifier((string) $key);
+            $fieldKey = $this->sanitizeTemplateFieldKey((string) $key);
             if ($fieldKey === '') {
                 continue;
             }
@@ -3249,7 +3312,7 @@ class PostsModule
                 continue;
             }
 
-            $fieldKey = $this->sanitizeTemplateIdentifier((string) $key);
+            $fieldKey = $this->sanitizeTemplateFieldKey((string) $key);
             if ($fieldKey === '') {
                 continue;
             }

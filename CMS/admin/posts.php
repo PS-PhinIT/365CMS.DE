@@ -346,6 +346,34 @@ function cms_admin_posts_reflection_matches_contract(\ReflectionClass $reflectio
     return true;
 }
 
+/**
+ * `post_meta_json` für Entwurfsvorschau und erneutes Anzeigen nach abgelehntem Speichern: Vorlagenfelder aus dem
+ * Formular, reservierter Block `_cms` aus dem Bestand und die Kennzeichnung „Anzeige“ aus dem Formular (S-04).
+ *
+ * @param array<string,mixed> $post
+ * @param array<string,mixed> $existingPost
+ */
+function cms_admin_posts_draft_meta_json(array $post, array $existingPost): string
+{
+    $existingJson = is_string($existingPost['post_meta_json'] ?? null) ? $existingPost['post_meta_json'] : null;
+    $json = is_array($post['post_meta'] ?? null)
+        ? (string) json_encode((array) $post['post_meta'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+        : (string) ($existingJson ?? '');
+
+    try {
+        $service = \CMS\Services\Content\SponsoredContentService::getInstance();
+        $json = $service->carryReservedNamespace($json, $existingJson) ?? '';
+        $input = $service->normalizeInput($post);
+        if ($input['present']) {
+            $json = $service->mergeIntoMetaJson($json, $input['value']) ?? '';
+        }
+    } catch (\Throwable) {
+        // Vorschau ohne Kennzeichnung ist besser als keine Vorschau.
+    }
+
+    return $json;
+}
+
 function cms_admin_posts_build_inline_edit_data(object $module, array $post): array
 {
     $post = cms_admin_posts_sanitize_inline_post($post);
@@ -387,9 +415,7 @@ function cms_admin_posts_build_inline_edit_data(object $module, array $post): ar
         'author_display_name' => (string) ($post['author_display_name'] ?? ($existingPost['author_display_name'] ?? '')),
         'author_display_url' => (string) ($post['author_display_url'] ?? ($existingPost['author_display_url'] ?? '')),
         'post_template' => (string) ($post['post_template'] ?? ($existingPost['post_template'] ?? 'default')),
-        'post_meta_json' => is_array($post['post_meta'] ?? null)
-            ? (string) json_encode((array) $post['post_meta'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
-            : (string) ($existingPost['post_meta_json'] ?? ''),
+        'post_meta_json' => cms_admin_posts_draft_meta_json($post, $existingPost),
         'published_at' => $publishedAt,
         'content_updated_at' => $contentUpdatedAt,
         'treat_update_as_new' => !empty($post['treat_update_as_new']),
@@ -405,6 +431,18 @@ function cms_admin_posts_build_inline_edit_data(object $module, array $post): ar
         $draftPost['slug_en'] = (string) ($existingPost['slug_en'] ?? $draftPost['slug_en'] ?? '');
         $draftPost['content_en'] = $existingPost['content_en'] ?? ($draftPost['content_en'] ?? '');
         $draftPost['excerpt_en'] = (string) ($existingPost['excerpt_en'] ?? $draftPost['excerpt_en'] ?? '');
+    }
+
+    // Kennzeichnung „Anzeige“ (S-02): Eingaben nach einem abgelehnten Speichervorgang unverändert zeigen (auch eine
+    // ungültige Sponsor-URL, damit sie korrigiert werden kann).
+    if (cms_admin_posts_scalar_string($post[\CMS\Services\Content\SponsoredContentService::FIELD_PRESENT] ?? '') === '1') {
+        $draftPost['sponsored_form'] = [
+            'enabled' => in_array(cms_admin_posts_scalar_string($post[\CMS\Services\Content\SponsoredContentService::FIELD_ENABLED] ?? ''), ['1', 'on', 'true'], true),
+            'label' => cms_admin_posts_scalar_string($post[\CMS\Services\Content\SponsoredContentService::FIELD_LABEL] ?? ''),
+            'sponsor_name' => cms_admin_posts_scalar_string($post[\CMS\Services\Content\SponsoredContentService::FIELD_SPONSOR_NAME] ?? ''),
+            'sponsor_url' => cms_admin_posts_scalar_string($post[\CMS\Services\Content\SponsoredContentService::FIELD_SPONSOR_URL] ?? ''),
+            'disclosure' => cms_admin_posts_scalar_string($post[\CMS\Services\Content\SponsoredContentService::FIELD_DISCLOSURE] ?? ''),
+        ];
     }
 
     // Redaktionskalender: eingegebenes „Geplantes Datum“ nach einem abgelehnten Speichervorgang erhalten.

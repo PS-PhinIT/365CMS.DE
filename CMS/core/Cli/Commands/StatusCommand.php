@@ -18,6 +18,7 @@ use CMS\Services\Community\Support\CommunityModule;
 use CMS\Services\Community\Support\RecountHint;
 use CMS\Services\MailQueueService;
 use CMS\Services\SettingsService;
+use CMS\Services\UpdateService;
 use CMS\Version;
 
 if (!defined('ABSPATH')) {
@@ -37,7 +38,7 @@ final class StatusCommand extends AbstractCommand
 
     public function description(): string
     {
-        return 'Zustand: Version, Schema, Wartung, Update-Sperre, Cron, Warteschlange, Sicherung, Speicher, Community-Zähler';
+        return 'Zustand: Version, Schema, Wartung, Update-Sperre, Update-Reste, Cron, Warteschlange, Sicherung, Speicher, Community-Zähler';
     }
 
     public function options(): array
@@ -59,6 +60,7 @@ final class StatusCommand extends AbstractCommand
         if ($data['update_lock']) {
             $this->errors[] = 'Ein Core-Update läuft.';
         }
+        $data['update_leftovers'] = $this->section(fn (): array => $this->updateLeftovers());
         $data['cron'] = $this->section(fn (): array => $this->cron());
         $data['queue'] = $this->section(fn (): array => $this->queue());
         $data['backup'] = $this->section(fn (): array => $this->backup());
@@ -119,6 +121,29 @@ final class StatusCommand extends AbstractCommand
             'update_required' => !$downgrade && (!empty($status['schema_update_required']) || !empty($status['version_update_required'])),
             'downgrade' => $downgrade,
         ];
+    }
+
+    /**
+     * 4.3.5 (Audit 4.2 AP-09.3 INFO-4): Arbeitsverzeichnisse abgebrochener Updates (`365cms_upd_*`), älter als 6 Stunden und
+     * ohne Tauschjournal. Ein offenes Tauschjournal meldet die Konsole schon vor jedem Befehl (Exit 75, `update_interrupted`).
+     *
+     * @return list<array{name: string, kind: string, age_hours: int, has_files: bool}>
+     */
+    private function updateLeftovers(): array
+    {
+        $found = array_map(static fn (array $item): array => [
+            'name' => basename(dirname($item['path'])) . '/' . basename($item['path']),
+            'kind' => $item['kind'],
+            'age_hours' => intdiv($item['age'], 3600),
+            'has_files' => $item['has_files'],
+        ], UpdateService::findUpdateWorkdirs());
+        if ($found !== []) {
+            $names = array_column($found, 'name');
+            $this->warnings[] = count($found) . ' Arbeitsverzeichnis(se) abgebrochener Updates: ' . implode(', ', array_slice($names, 0, 5))
+                . (count($names) > 5 ? ' …' : '') . '. Das nächste Update räumt Staging-Reste auf; Rollback-Verzeichnisse mit Inhalt prüfen und danach löschen.';
+        }
+
+        return $found;
     }
 
     private function cron(): array

@@ -6,6 +6,10 @@
  * verfügbare Core- bzw. Plugin-Updates. Das Gesamtergebnis wird 5 Minuten gecacht, die teure
  * Plugin-Update-Prüfung (Remote-Abfragen) zusätzlich 1 Stunde.
  *
+ * Der Cache ist für alle Konten gleich. Hinweise, die nur Konten mit einer bestimmten Berechtigung sehen dürfen, tragen
+ * diese Berechtigung (`registerCheck(..., $capability)` bzw. `makeNotice(..., $capability)`); `getNotices()` filtert sie
+ * erst bei der Ausgabe für das anfragende Konto (4.3.5, Audit 4.3). Prüfungen selbst fragen keine Berechtigungen ab.
+ *
  * @package 365CMS
  */
 
@@ -24,7 +28,8 @@ if (!defined('ABSPATH')) {
 
 final class AdminNoticeService
 {
-    public const CACHE_KEY = 'admin_system_notices_v1';
+    /** v2 (4.3.5): Einträge können eine Berechtigung tragen, gefiltert wird bei der Ausgabe. */
+    public const CACHE_KEY = 'admin_system_notices_v2';
     public const CACHE_TTL = 300;
     /** Cache der Plugin-Update-Prüfung (auch vom Update-Badge im Admin-Menü gelesen). */
     public const PLUGIN_UPDATES_CACHE_KEY = 'admin_system_notices_plugin_updates_v1';
@@ -40,6 +45,8 @@ final class AdminNoticeService
 
     /** @var array<string, callable(): ?array> zusätzliche Prüfungen der Funktionsbereiche */
     private static array $registeredChecks = [];
+    /** @var array<string, string> Berechtigung, die ein Konto für die Hinweise einer Prüfung braucht (Name → Capability) */
+    private static array $checkCapabilities = [];
 
     private function __construct()
     {
@@ -47,22 +54,30 @@ final class AdminNoticeService
 
     /**
      * Registriert eine zusätzliche Prüfung für die Systemhinweise im Sidebar-Footer.
-     * Die Prüfung liefert `null` oder ein Array aus `AdminNoticeService::makeNotice()`.
+     * Die Prüfung liefert `null` oder ein Array aus `AdminNoticeService::makeNotice()`. Sie läuft für alle Konten gemeinsam
+     * (Ergebnis 5 Minuten im Cache) und darf deshalb nicht selbst nach Berechtigungen des angemeldeten Kontos entscheiden.
+     * Mit `$capability` sehen ihren Hinweis nur Konten mit dieser Berechtigung (seit 4.3.5).
      *
      * @param callable(): ?array $check
      */
-    public static function registerCheck(string $name, callable $check): void
+    public static function registerCheck(string $name, callable $check, string $capability = ''): void
     {
         self::$registeredChecks[$name] = $check;
+        if ($capability !== '') {
+            self::$checkCapabilities[$name] = $capability;
+        } else {
+            unset(self::$checkCapabilities[$name]);
+        }
     }
 
     /**
      * @param 'info'|'warning'|'danger' $severity
-     * @return array{id:string,severity:string,title:string,text:string,url:string,link_label:string}
+     * @param string $capability Berechtigung, ohne die das Konto den Hinweis nicht sieht ('' = alle, die Hinweise sehen)
+     * @return array{id:string,severity:string,title:string,text:string,url:string,link_label:string,capability?:string}
      */
-    public static function makeNotice(string $id, string $severity, string $title, string $text, string $url, string $linkLabel): array
+    public static function makeNotice(string $id, string $severity, string $title, string $text, string $url, string $linkLabel, string $capability = ''): array
     {
-        return [
+        $notice = [
             'id' => $id,
             'severity' => in_array($severity, ['info', 'warning', 'danger'], true) ? $severity : 'info',
             'title' => $title,
@@ -70,12 +85,58 @@ final class AdminNoticeService
             'url' => $url,
             'link_label' => $linkLabel,
         ];
+        if ($capability !== '') {
+            $notice['capability'] = $capability;
+        }
+
+        return $notice;
     }
 
     /**
+     * Hinweise für ein Konto: Einträge mit Berechtigung nur, wenn `$can` sie bejaht; das Feld `capability` entfällt.
+     *
+     * @param array{notices:list<array<string, mixed>>,generated_at:int} $payload
+     * @param callable(string): bool $can
      * @return array{notices:list<array{id:string,severity:string,title:string,text:string,url:string,link_label:string}>,generated_at:int}
      */
-    public function getNotices(bool $forceRefresh = false): array
+    public static function forViewer(array $payload, callable $can): array
+    {
+        $visible = [];
+        foreach ($payload['notices'] as $notice) {
+            if (!is_array($notice)) {
+                continue;
+            }
+            $capability = is_string($notice['capability'] ?? null) ? $notice['capability'] : '';
+            if ($capability !== '' && !$can($capability)) {
+                continue;
+            }
+            unset($notice['capability']);
+            $visible[] = $notice;
+        }
+        $payload['notices'] = $visible;
+
+        return $payload;
+    }
+
+    /**
+     * Hinweise für das angemeldete Konto (`$can` = null: `Auth::hasCapability()`), aus dem gemeinsamen Cache.
+     *
+     * @param (callable(string): bool)|null $can
+     * @return array{notices:list<array{id:string,severity:string,title:string,text:string,url:string,link_label:string}>,generated_at:int}
+     */
+    public function getNotices(bool $forceRefresh = false, ?callable $can = null): array
+    {
+        $can ??= static fn (string $capability): bool => \CMS\Auth::instance()->hasCapability($capability);
+
+        return self::forViewer($this->collectNotices($forceRefresh), $can);
+    }
+
+    /**
+     * Alle Hinweise unabhängig vom Konto (Cache-Inhalt), Einträge mit Berechtigung im Feld `capability`.
+     *
+     * @return array{notices:list<array<string, mixed>>,generated_at:int}
+     */
+    private function collectNotices(bool $forceRefresh): array
     {
         $cache = CacheManager::instance();
         if (!$forceRefresh) {
@@ -105,6 +166,9 @@ final class AdminNoticeService
                 $notice = null;
             }
             if ($notice !== null) {
+                if (isset(self::$checkCapabilities[$checkName])) {
+                    $notice['capability'] = self::$checkCapabilities[$checkName];
+                }
                 $notices[] = $notice;
             }
         }

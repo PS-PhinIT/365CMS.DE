@@ -14,7 +14,8 @@ verwendet werden.
 4. [Release 4.2: Community](v4.2/README.md) – ausgeliefertes Community-Modul, P2/P3- und Abnahmerest
 5. [Release 4.2.x](v4.2/README.md) – Patches und P1-Abnahmereste
 6. [Release 4.3](v4.3/README.md) – CLI und Alerting
-7. [Release 4.4](v4.4/README.md) – Custom Fields/Typen, N Sprachen, Live Preview und Managed API
+7. [Release 4.3.5](v4.3.5/README.md) – Link-Eigenschaften im Editor und Kennzeichnung „Anzeige“ (ausgeliefert 27.12.2026)
+8. [Release 4.4](v4.4/README.md) – Custom Fields/Typen, N Sprachen, Live Preview und Managed API
 
 ## Operative Workflows
 

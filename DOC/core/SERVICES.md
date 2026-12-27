@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Service-Schicht
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Schema:** v28 | **Status:** Stable
+> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Schema:** v28 | **Status:** Stable
 
 ## English (summary)
 
@@ -164,7 +164,7 @@ Container-Aliase: `db`, `logger`, `cache`, `purifier`, `mail`, `settings`, `mail
 | `AdminUiPreferenceService` | Admin-Oberflächen-Präferenzen je Benutzer in `user_meta` (`admin_ui_prefs`): eingeklappte Seitenleiste, Gruppenzustände, gewählte Site |
 | `AdminSiteContextService` | Site-Kontext der Administration (Sites aus Option `admin_sites`, gepflegt unter *Einstellungen › MultiSites*; ohne Einträge nur die Haupt-Site aus `SITE_URL`): Akzentfarben, `<html data-site>`, Site-Wechsel. Auflösung: Benutzer-Präferenz > Request-Host > erste Site |
 | `PluginSiteAssignmentService` | Plugin-Zuweisung je Site (Option `admin_plugin_site_assignments`, ohne Eintrag = alle Sites), Zuordnung Menü → Plugin; Grundlage für den Hinweis-Banner (`partials/sidebar.php`), wenn eine Plugin-Seite in einer nicht zugewiesenen Site aufgerufen wird |
-| `AdminNoticeService` | Systemhinweise für den Sidebar-Footer: letzter Cron-Lauf fehlgeschlagen, letztes Backup älter als 24 h oder keines vorhanden, Core-/Plugin-Updates; Cache 5 Minuten (Plugin-Update-Abfrage zusätzlich 1 Stunde). Weitere Prüfungen über `registerCheck()`, Einträge über `makeNotice()` |
+| `AdminNoticeService` | Systemhinweise für den Sidebar-Footer: letzter Cron-Lauf fehlgeschlagen, letztes Backup älter als 24 h oder keines vorhanden, Core-/Plugin-Updates; Cache 5 Minuten (Plugin-Update-Abfrage zusätzlich 1 Stunde). Weitere Prüfungen über `registerCheck($name, $prüfung, $capability = '')`, Einträge über `makeNotice(..., $capability = '')`. Der Cache gilt für alle Konten; seit 4.3.5 trägt ein Hinweis mit Berechtigung diese im Cache, und `getNotices()` zeigt ihn nur Konten mit dieser Berechtigung (`forViewer()`). Prüfungen fragen deshalb keine Berechtigungen des angemeldeten Kontos ab |
 | `AdminToolbarService` | Aktionen der Admin-Toolbar: Cache leeren (alles, Seiten, Assets, OPcache) und Wartungsmodus schalten, mit Audit-Log ([TOOLBAR.md](../admin/system-settings/TOOLBAR.md)) |
 | `PostPublishChecklistService` | Veröffentlichungs-Checkliste (Beitragsbild, Meta-Beschreibung 120–160 Zeichen, Kategorie), serverseitige Prüfung beim Veröffentlichen/Planen |
 | `PostRevisionService` | Beitragsrevisionen (Tabelle `post_revisions`, max. 30 je Beitrag, Autosave-Revision höchstens alle 10 Minuten), Vergleich blockweise, Wiederherstellen als neue Revision |

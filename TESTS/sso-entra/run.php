@@ -757,6 +757,30 @@ T::run('Sitzung: frische SSO-Anmeldung, Zwischenseite', static function (): void
     T::same(['hop' => '1'], SsoRouter::hopParameters(['code' => 'x"><script>alert(1)</script>', 'state' => ['array'], 'error' => 'Bad Error']), 'Zwischenseite: Werte mit fremden Zeichen fallen weg');
 });
 
+T::run('4.3.5 (Audit 4.2 NEW-AP20-MASK-2): Rücksprung mit ?error[]=x oder ?hop[]=1 ohne PHP-Warnung', static function () use ($root): void {
+    if (!T::check(method_exists(EntraSsoService::class, 'callbackErrorCode'), 'EntraSsoService::callbackErrorCode() vorhanden')) {
+        return;
+    }
+    $warnings = [];
+    set_error_handler(static function (int $severity, string $message) use (&$warnings): bool {
+        $warnings[] = $message;
+
+        return true;
+    });
+    try {
+        $codes = array_map([EntraSsoService::class, 'callbackErrorCode'], [['x'], ['access_denied'], 'access_denied', 'consent_required', 'Bad Error', '', 42, null, str_repeat('a', 61)]);
+    } finally {
+        restore_error_handler();
+    }
+    T::same(['error', 'error', 'access_denied', 'consent_required', 'error', 'error', 'error', 'error', 'error'], $codes, 'nur Strings aus Kleinbuchstaben und _ (höchstens 60) bleiben, alles andere wird „error“');
+    T::same([], $warnings, 'keine Warnung „Array to string conversion“');
+
+    $service = (string) file_get_contents($root . 'core/Auth/SSO/EntraSsoService.php');
+    T::check(str_contains($service, '$error = self::callbackErrorCode($query[\'error\']);') && !str_contains($service, "(string) \$query['error']") && !str_contains($service, "(string) (\$query['code']"), 'handleCallback() wandelt error und code nicht mehr blind in Strings um');
+    $router = (string) file_get_contents($root . 'core/Routing/SsoRouter.php');
+    T::check(!str_contains($router, "(string) (\$_GET['hop']"), 'Callback-Route: ?hop[]=1 ohne Umwandlung eines Arrays in einen String');
+});
+
 T::run('Audit 4.1.0: SSO-Sitzung nach lokaler Code-Abfrage, Trennen, API-Tokens', static function () use ($root): void {
     $read = static fn (string $file): string => str_replace("\r\n", "\n", (string) file_get_contents($root . $file));
 
@@ -798,7 +822,7 @@ T::run('Einbindung (statisch)', static function () use ($root): void {
     T::check(substr_count($router, "'/cms-login/sso/entra/callback'") >= 2, 'Callback vom Wartungsmodus ausgenommen und nicht gecacht');
 
     $sso = $read('core/Routing/SsoRouter.php');
-    T::check(str_contains($sso, "(string) (\$_GET['hop'] ?? '') !== '1'") && str_contains($sso, 'http-equiv="refresh"'), 'Callback: Zwischenseite wegen SameSite=Strict');
+    T::check(str_contains($sso, "if ((\$_GET['hop'] ?? '') !== '1') {") && str_contains($sso, 'http-equiv="refresh"'), 'Callback: Zwischenseite wegen SameSite=Strict');
     T::check(str_contains($sso, "'https://' . EntraIdProvider::HOST . '/'"), 'Weiterleitung nur zum Anmeldehost');
     T::check(str_contains($sso, 'safeRedirectTarget(') && str_contains($sso, 'successfulLoginTarget('), 'Rücksprungziel mit der Login-Prüfung (nur lokal)');
     T::check(!preg_match('/<script|\son[a-z]+=/i', $sso), 'Zwischenseite ohne Skript/Handler');

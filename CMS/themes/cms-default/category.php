@@ -32,7 +32,7 @@ $overviewItems = is_array($overviewItems ?? null) ? $overviewItems : [];
 // Kategorie-Daten normalisieren
 $cat         = is_array($category ?? null) || is_object($category ?? null) ? (array) $category : [];
 $catLegacy   = is_string($_GET['category'] ?? null) ? trim($_GET['category']) : '';
-$catName     = htmlspecialchars((string) ($cat['name'] ?? ($catLegacy !== '' ? $catLegacy : 'Kategorie')), ENT_QUOTES, 'UTF-8');
+$catName     = htmlspecialchars((string) ($cat['name'] ?? ($catLegacy !== '' ? $catLegacy : meridian_t('theme.post.category'))), ENT_QUOTES, 'UTF-8');
 $catSlug     = (string) ($cat['slug'] ?? $catLegacy);
 $catDesc     = htmlspecialchars((string) ($cat['description'] ?? ''), ENT_QUOTES, 'UTF-8');
 
@@ -54,14 +54,14 @@ $tagCloud      = meridian_get_tags(20); // [name, slug, count] – Links über d
 <div class="archive-header" style="background:var(--surface-tint);border-bottom:1px solid var(--rule);padding:2.5rem 0 2rem;">
     <div class="container" style="max-width:var(--max);margin:0 auto;padding:0 1.5rem;">
         <nav class="breadcrumb" aria-label="Breadcrumb" style="font-size:.8rem;color:var(--ink-muted);margin-bottom:.75rem;">
-            <a href="<?php echo SITE_URL; ?>/" style="color:var(--ink-muted);text-decoration:none;">Startseite</a>
+            <a href="<?php echo SITE_URL; ?>/" style="color:var(--ink-muted);text-decoration:none;"><?php echo esc_html(meridian_t('theme.nav.home')); ?></a>
             <span style="margin:0 .4rem;">›</span>
             <a href="<?php echo SITE_URL; ?>/blog" style="color:var(--ink-muted);text-decoration:none;">Blog</a>
             <span style="margin:0 .4rem;">›</span>
             <span style="color:var(--ink);"><?php echo $catName; ?></span>
         </nav>
         <div style="display:flex;align-items:center;gap:.75rem;margin-bottom:.5rem;">
-            <span style="font-size:.72rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--accent-text, var(--accent));"><?php echo $isOverview ? 'Übersicht' : 'Kategorie'; ?></span>
+            <span style="font-size:.72rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--accent-text, var(--accent));"><?php echo esc_html(meridian_t($isOverview ? 'theme.archive.overview_label' : 'theme.post.category')); ?></span>
         </div>
         <h1 style="font-family:var(--font-serif);font-size:clamp(1.6rem,4vw,2.4rem);font-weight:700;margin:0 0 .5rem;color:var(--ink);"><?php echo $catName; ?></h1>
         <?php if ($catDesc): ?>

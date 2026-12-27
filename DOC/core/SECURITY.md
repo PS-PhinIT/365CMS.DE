@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Sicherheitsmodell
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Status:** Stable
+> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Stable
 
 ## English (summary)
 
@@ -126,6 +126,7 @@ Rollen- und Rechtemodell: [../admin/users-groups/RBAC.md](../admin/users-groups/
 
 - Datenbank nur über PDO mit nativen Prepared Statements (`ATTR_EMULATE_PREPARES = false`).
 - Rich-Text über `PurifierService` (HTMLPurifier), Editor.js über `EditorJsSanitizer`/`EditorJsHtmlSanitizer`, Frontend zusätzlich DOMPurify.
+- Links im Editor (seit 4.3.5): `rel` nur aus der Allowlist `LinkRelPolicy::ALLOWED_REL`, im Client-Sanitizer von Editor.js wie im Server-Sanitizer; `target` nur `_blank`/`_self`, `_blank` immer mit `noopener noreferrer`. Das Panel „Link-Eigenschaften“ (`js/editor-link-properties.js`) baut sein DOM ohne HTML-Strings und läuft unter der Produktiv-CSP mit Trusted Types ([../assets/editorjs/README.md](../assets/editorjs/README.md#link-eigenschaften-seit-435)).
 - Ausgabe-Escaping über `htmlspecialchars` bzw. Helfer in `includes/functions/escaping.php`.
 - Uploads: Endungs-Allowlist, gefährliche Endungen gesperrt (seit 3.4.12 auch als innere Doppelendung, z. B. `datei.php.jpg`), MIME- und Bildinhaltsprüfung, Dateinamen-Bereinigung, `.htaccess` im Upload-Ordner ([../admin/media/MEDIA.md](../admin/media/MEDIA.md)). Bei `strip_exif` entfernt `ImageMetadataStripper` EXIF/GPS, XMP, IPTC, Kommentare und Anhänge aus JPEG/PNG/WebP. Erhaltene Originale werden dabei **ohne Neukodierung** umgeschrieben; komprimierte Pixel, ICC-Profil und (als einziges notwendiges EXIF-Tag) Ausrichtung bleiben. Neu kodierte GD-Bilder korrigieren alle acht JPEG-EXIF-Orientierungen vor dem Speichern und setzen `imagesavealpha(true)`. `ImageOrientation::read()` liest per `exif_read_data` bewusst nur JPEG; fehlendes `ext-exif` gilt als Orientierung 1.
 - Geheimnisse in der Datenbank (`CryptoService`): Einstellungs-Secrets (SMTP, Azure, Graph, KI-Provider, Cron-Token) über `SettingsService`, die TOTP-Secrets (`mfa_secret`, `mfa_pending_secret`) und die Geheimnisse der Webhook-Empfänger (`webhook_endpoints.secret_encrypted`) werden authentifiziert verschlüsselt. XChaCha20-Poly1305 (libsodium), ohne sodium AES-256-GCM. Format `enc:v2:<alg>:<Schlüssel-ID>:<Daten>`; der Kontext (Einstellung bzw. Benutzer und Feld) ist mitauthentifiziert, ein Wert lässt sich also nicht in ein anderes Feld kopieren.
@@ -138,6 +139,7 @@ Rollen- und Rechtemodell: [../admin/users-groups/RBAC.md](../admin/users-groups/
   - **Wiederherstellung:** Spielt eine Wiederherstellung (Admin oder `backup:restore`) eine Sicherung von vor einem Schlüsselwechsel ein, bringt der nächste Request die eingespielten Geheimnisse seit 4.3.4 erneut auf den aktuellen Schlüssel (vorher blieben TOTP- und Webhook-Geheimnisse auf dem alten Schlüssel und waren nach dem Leeren von PREVIOUS nicht mehr lesbar).
   - **Ohne `CMS_ENCRYPTION_KEY`** (Schlüssel aus `AUTH_KEY`/`SECURE_AUTH_KEY` abgeleitet): Wer `AUTH_KEY` oder `SECURE_AUTH_KEY` ändert, wechselt damit den Schlüssel. Den bisherigen abgeleiteten Schlüssel als Eintrag `<alter AUTH_KEY>|<alter SECURE_AUTH_KEY>` in `CMS_ENCRYPTION_KEYS_PREVIOUS` setzen, dann wie oben. Besser vorher einen eigenen `CMS_ENCRYPTION_KEY` setzen: der abgeleitete Schlüssel bleibt dann zum Lesen im Schlüsselring, bis die Prüfung OK meldet.
   - Wird ein Schlüssel entfernt, der noch gebraucht wird, sind die betroffenen Secrets nicht mehr lesbar und müssen neu eingegeben, MFA neu eingerichtet bzw. Webhook-Geheimnisse neu erzeugt werden.
+  - **Grenze (Plugins):** Start-Migration und Audit-Prüfung kennen nur die drei Speicher des Cores (Einstellungen über `SettingsService`, TOTP-Secrets, Webhook-Geheimnisse). Werte, die ein Plugin selbst mit `CryptoService` verschlüsselt und in eigenen Tabellen oder Optionen ablegt, werden weder gezählt noch umgeschlüsselt. Sie bleiben lesbar, solange ihr Schlüssel im Schlüsselring steht; ein OK der Prüfung heißt also nicht, dass auch Plugin-Werte auf dem aktuellen Schlüssel liegen. Vor dem Leeren von `CMS_ENCRYPTION_KEYS_PREVIOUS` prüfen, ob Plugins eigene verschlüsselte Werte führen, und diese über das Plugin neu speichern.
   - **Altwerte:** AES-256-CBC-Werte (`enc:` ohne `v2`, aus Versionen vor 4.0.0) und Klartext-TOTP-Secrets werden automatisch übernommen und neu verschlüsselt.
 - Backups können verschlüsselt werden (libsodium secretstream, gleicher Schlüsselring) und außerhalb des Webroots liegen (`CMS_BACKUP_PATH`), siehe [../admin/system-settings/BACKUP.md](../admin/system-settings/BACKUP.md).
 - ZIP-Verarbeitung (Updates, Marketplace, Backups): Grenzen für Einträge/Größe, Pfadprüfung, SHA-256-Pflicht; Core-Pakete zusätzlich mit Signaturprüfung (§8a).

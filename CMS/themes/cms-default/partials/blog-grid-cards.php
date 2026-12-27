@@ -63,7 +63,7 @@ $svgs = [
         $grad     = $gradients[$i % count($gradients)];
         $svg      = $svgs[$i % count($svgs)];
     ?>
-    <div class="card">
+    <div class="card<?php echo meridian_post_sponsored_class($item); ?>">
         <?php if ($gImage['url'] !== ''): ?>
         <a href="<?php echo htmlspecialchars(meridian_post_url($item), ENT_QUOTES, 'UTF-8'); ?>" class="card-thumb" style="background:<?php echo $grad; ?>;">
             <picture>
@@ -99,8 +99,8 @@ $svgs = [
             <?php endif; ?>
             <div class="card-footer">
                 <?php if ($gDate): ?><time><?php echo $gDate; ?></time><?php endif; ?>
-                <?php echo meridian_post_update_badge($item); ?>
-                <a href="<?php echo htmlspecialchars(meridian_post_url($item), ENT_QUOTES, 'UTF-8'); ?>" class="read-link">Lesen →</a>
+                <?php echo meridian_post_sponsored_badge($item), meridian_post_update_badge($item); ?>
+                <a href="<?php echo htmlspecialchars(meridian_post_url($item), ENT_QUOTES, 'UTF-8'); ?>" class="read-link"><?php echo esc_html(meridian_t('theme.list.read')); ?></a>
             </div>
         </div>
     </div>
