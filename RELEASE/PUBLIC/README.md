@@ -86,7 +86,7 @@ Ablauf seit 4.3.4:
 ```bash
 php RELEASE/tools/build-release.php                  # RELEASE/365CMS-<version>-update.zip, -full.zip, -update.json, -SHA256SUMS.txt; Prüfsumme in CMS/update.json
 php RELEASE/tools/build-public.php --keep-catalog    # übernimmt die Core-Pakete nach RELEASE/PUBLIC/core/365cms/, Feeds und SHA256SUMS
-php RELEASE/tools/build-release.php --check=<version>   # prüft die Pakete in RELEASE/PUBLIC/core/365cms/ gegen HEAD (oder --ref=<commit>)
+php RELEASE/tools/build-release.php --check=<version>   # prüft die Pakete gegen HEAD (oder --ref=<commit>): die lokalen Zwischendateien, sonst RELEASE/PUBLIC/core/365cms/
 ```
 
 Committet werden nur `RELEASE/PUBLIC/`, `RELEASE/README-<version>.md` und `CMS/update.json`. Die Zwischendateien `RELEASE/365CMS-<version>-*` bleiben lokal (`.gitignore`); ohne sie prüft `--check` die Pakete in `RELEASE/PUBLIC/core/365cms/` und liest das Manifest aus dem Vollpaket. Die Pakete früherer Versionen stehen nur in der Git-Historie.

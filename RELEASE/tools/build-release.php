@@ -250,6 +250,14 @@ function releaseCheck(string $root, string $ref, string $version, string $out): 
         }
         $manifestJson = (string) $full->getFromName('365CMS-' . $version . '/365CMS-' . $version . '-update.json');
         $full->close();
+        // Das Manifest stammt hier aus dem geprüften Paket selbst: Version und Prüfsumme des Update-Pakets müssen stimmen.
+        $manifest = json_decode($manifestJson, true);
+        if (!is_array($manifest) || ($manifest['version'] ?? null) !== $version) {
+            throw new RuntimeException('Manifest im Vollpaket nennt nicht die Version ' . $version . '.');
+        }
+        if (($manifest['checksum_sha256'] ?? null) !== hash_file('sha256', $base . '-update.zip')) {
+            throw new RuntimeException('Manifest im Vollpaket: checksum_sha256 passt nicht zu ' . basename($base) . '-update.zip.');
+        }
     }
     $entries = releaseEntries($files, $version, $manifestJson, (string) @file_get_contents($out . '/README-' . $version . '.md'));
     $problems = [];
