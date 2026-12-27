@@ -47,6 +47,7 @@ erscheinen am Feld und in der Zusammenfassung oberhalb des Formulars.
 ### Eingänge
 
 Liste mit Formularfilter, Status (neu, gelesen, erledigt), Suche, Sammelaktionen, Papierkorb und CSV-Export (Zellen mit Formelschutz über `CsvExchange::sanitizeCell()`, seit 4.2.20 auch bei führenden Leerzeichen und Vollbreiten-Zeichen).
+Der CSV-Export enthält alle Eingänge des Filters außerhalb des Papierkorbs in der Reihenfolge der Liste (neueste zuerst) und liest sie seit 4.3.4 in Stapeln zu 500, weitergeblättert über Eingangsdatum und ID statt über einen Versatz: Die Laufzeit wächst linear mit der Zahl der Eingänge (150.000 Eingänge auf MySQL 8.0: rund 4 s statt Abbruch nach über 200 s), und Eingänge, die während des Exports eintreffen oder gelöscht werden, verschieben die Stapel nicht mehr (keine doppelten oder fehlenden Zeilen). Die Liste liest Formulartitel ohne Verknüpfung der Tabellen, damit auch MySQL 8.0 bei wenigen Formularen die Reihenfolge aus dem Index nimmt.
 Detailansicht mit allen Angaben, Anhängen und Einwilligung. Endgültiges Löschen entfernt auch die Dateien.
 
 ### Datenschutz
