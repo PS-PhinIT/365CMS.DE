@@ -1510,28 +1510,41 @@ final class MemberController
             $this->redirect('/member/messages');
         }
 
-        $recipientInput = trim((string)($_POST['recipient'] ?? ''));
-        $recipientId = ctype_digit($recipientInput) ? (int)$recipientInput : $this->memberService->resolveMessageRecipientId($recipientInput);
+        $userId = $this->getUserId();
         $subject = MemberSanitizer::text($_POST['subject'] ?? '', 255);
         $body = trim((string)($_POST['body'] ?? ''));
         $parentId = (int)($_POST['parent_id'] ?? 0);
 
-        if ($this->messageService->isSendRateLimited($this->getUserId())) {
+        if ($this->messageService->isSendRateLimited($userId)) {
             $this->flash('danger', MemberI18n::t('member.messages.rate_limited'));
             $this->redirect('/member/messages');
         }
 
-        $result = $recipientId > 0
-            ? $this->messageService->send($this->getUserId(), $recipientId, $subject, $body, $parentId > 0 ? $parentId : null)
-            : false;
-
-        if ($result !== false) {
-            $this->flash('success', MemberI18n::t('member.messages.sent'));
-        } else {
-            $this->flash('danger', MemberI18n::t('member.messages.send_failed'));
+        // Antwort: Empfänger ist der Gesprächspartner des Threads; ein mitgesendetes Feld `recipient` zählt nicht.
+        if ($parentId > 0) {
+            $partnerId = $this->messageService->getThreadPartner($parentId, $userId) ?? 0;
+            $result = $partnerId > 0 && $body !== ''
+                ? $this->messageService->send($userId, $partnerId, $subject, $body, $parentId)
+                : false;
+            $this->flash($result !== false ? 'success' : 'danger', MemberI18n::t($result !== false ? 'member.messages.sent' : 'member.messages.send_failed'));
+            $this->redirect('/member/messages?thread=' . $parentId);
         }
 
-        $this->redirect($parentId > 0 ? '/member/messages?thread=' . $parentId : '/member/messages');
+        if ($body === '') {
+            $this->flash('danger', MemberI18n::t('member.messages.send_failed'));
+            $this->redirect('/member/messages');
+        }
+
+        // Audit 4.3.6 (ACCESS-03, F8-9): Neuer Empfänger nur per Benutzername; Konten mit privatem Profil nur nach
+        // vorherigem Kontakt. Unbekannte, inaktive und nicht erreichbare Empfänger bekommen dieselbe Rückmeldung wie ein
+        // erfolgreicher Versand, die Nachricht wird verworfen – kein Orakel für E-Mail-Adressen oder Konten.
+        $recipientId = $this->memberService->resolveMessageRecipientId(trim((string)($_POST['recipient'] ?? '')), $userId);
+        if ($recipientId > 0) {
+            $this->messageService->send($userId, $recipientId, $subject, $body);
+        }
+
+        $this->flash('success', MemberI18n::t('member.messages.sent_if_exists'));
+        $this->redirect('/member/messages');
     }
 
     public function handleMediaRequest(): void

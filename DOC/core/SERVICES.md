@@ -42,7 +42,7 @@ Container-Aliase: `db`, `logger`, `cache`, `purifier`, `mail`, `settings`, `mail
 | `PermalinkService` | Beitrags-URLs aus der Permalink-Struktur (`/blog/%postname%` …) |
 | `PageTemplateService` | Seitenvorlagen aus dem Theme-Manifest (`theme.json` → `page_templates`), Prüfung der Zusatzfelder |
 | `CommentService` | Kommentare anlegen (pending), moderieren, durch Moderation bearbeiten (`updateByModerator()`), Flood-Limit, Admin-Benachrichtigung |
-| `SiteTableService` + `SiteTable\…` | Tabellen und Hub-Sites rendern, Shortcodes, Export |
+| `SiteTableService` + `SiteTable\…` | Tabellen und Hub-Sites rendern, Shortcodes, Export (nur öffentlich eingebundene Tabellen, `SiteTableExportGuard`); Zuordnung Domain → Hub-Site als Autoload-Option (`SiteTableRepository`) |
 | `LandingPageService` + `Landing\…` | Landingpage-Daten, Plugin-Overrides |
 | `ThemeCustomizer` | Theme-Optionen speichern/lesen, CSS generieren, Import/Export |
 | `TranslationService` | UI-Übersetzungen (`CMS/lang/*.yaml`, Symfony Translation); geparste Kataloge im CacheManager, neu gelesen bei geänderter Sprachdatei |
@@ -86,8 +86,8 @@ Container-Aliase: `db`, `logger`, `cache`, `purifier`, `mail`, `settings`, `mail
 | `UserDataEraser` | Räumt beim endgültigen Löschen eines Kontos die Tabellen ohne Fremdschlüssel auf (Sitzungsregister, Passkeys, SSO-Verknüpfungen, Passwort-Verlauf, Abos samt Nutzung, Gruppen, KI-Nutzung); Bestellungen, Rechnungen, Protokolle und Inhalte bleiben |
 | `UserDataExporter` | Liefert für die Selbstauskunft (`MemberService::exportUserData()`) und die Admin-Auskunft (`AccountPrivacyExport`) die Kern-Tabellen ohne eigenen Hook: Kommentare, Favoriten, Benachrichtigungen, Nachrichten, Bestellungen, Abos samt Nutzung, Feed-Abos, Gruppen, SSO-Verknüpfungen, Passkeys, Sitzungen und KI-Nutzung. Nur benannte Spalten (keine Sitzungsinhalte, Passkey-Schlüssel oder Anbieter-Kennungen), je Abschnitt höchstens 5 000 Zeilen; Gast-Kommentare und -Bestellungen nur über die bestätigte Adresse |
 | `MemberContentService` | Inhalte eines Mitglieds: `getContentStats()`, `getRecentComments()`, `getFavoritePosts()`, `isFavorite()`, `toggleFavorite()`, `removeFavorite()` |
-| `MemberService` | Profil, Privatsphäre, Datenexport, Löschantrag, Sicherheitsempfehlungen; Request-Cache für `getUserMeta()` (`flushUserMetaCache()`), `getRecentActivity()`, `getMemberOrders()`, `resolveMessageRecipientId()`, `setUserMeta()` |
-| `MessageService` | Nachrichten zwischen Mitgliedern; legt beim Senden eine Benachrichtigung `message` für den Empfänger an |
+| `MemberService` | Profil, Privatsphäre, Datenexport, Löschantrag, Sicherheitsempfehlungen; Request-Cache für `getUserMeta()` (`flushUserMetaCache()`), `getRecentActivity()`, `getMemberOrders()`, `resolveMessageRecipientId()` (nur Benutzername), `canReceiveMessageFrom()` (private Profile nur nach Kontakt), `setUserMeta()` |
+| `MessageService` | Nachrichten zwischen Mitgliedern; legt beim Senden eine Benachrichtigung `message` für den Empfänger an; `getThread()` markiert empfangene Nachrichten als gelesen (`markThreadRead()`), `getThreadPartner()`, `hasPriorContact()` |
 | `NotificationService` | In-App-Benachrichtigungen der Mitglieder: `create()`, `markRead()`, `markAllRead()`, `countUnread()`, `getRecent()`; seit 4.2.0 Typen `community.*`, gebündelte Hinweise über `group_key`/`event_count` (`notifyGrouped()` ohne Hook, danach `announceCreated()`), `markGroupRead()`, `countUnreadByType()`; wertet `notification_preferences` aus, Action `cms_member_notification_created` |
 | `JwtService` | JWT erzeugen/prüfen für die optionale Bearer-Anmeldung der API (`/api/v1/auth/token`, nur mit `JWT_SECRET`, siehe [API-REFERENCE.md](API-REFERENCE.md)) |
 | `EmailVerificationService` | Bestätigung neuer Konten per Link (`/cms-verify-email`, Option `member_email_verification`, Status `unverified`), danach Zuordnung von Gastbestellungen |

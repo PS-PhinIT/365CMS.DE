@@ -3251,7 +3251,7 @@ default:
   "member.messages.no_subject": "Ohne Betreff"
   "member.messages.rate_limited": "Du hast in kurzer Zeit sehr viele Nachrichten gesendet. Bitte warte einige Minuten."
   "member.messages.recipient": "Empfänger"
-  "member.messages.recipient_hint": "Benutzername, Anzeigename oder Konto-ID"
+  "member.messages.recipient_hint": "Benutzername"
   "member.messages.reply": "Antwort"
   "member.messages.reply_subject": "Re: Nachricht"
   "member.messages.select_thread": "Wähle eine Unterhaltung aus oder schreibe eine neue Nachricht."
@@ -4099,3 +4099,5 @@ default:
   "captcha.error.failed": "Die Sicherheitsprüfung wurde nicht bestanden. Bitte löse die neue Aufgabe und sende noch einmal ab."
   "captcha.error.expired": "Die Sicherheitsprüfung ist abgelaufen. Bitte löse die neue Aufgabe und sende noch einmal ab."
   "captcha.error.unavailable": "Die Sicherheitsprüfung ist gerade nicht verfügbar. Bitte lade die Seite neu."
+  # Audit 4.3.6 (ACCESS-03): einheitliche Rückmeldung beim Versand an neue Empfänger
+  "member.messages.sent_if_exists": "Nachricht wurde gesendet, sofern es das Konto gibt und es Nachrichten von dir annimmt."

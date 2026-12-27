@@ -36,6 +36,7 @@ use CMS\Member\PluginDashboardRegistry;
 use CMS\MemberArea\MemberController;
 use CMS\Services\MemberContentService;
 use CMS\Services\MemberService;
+use CMS\Services\MessageService;
 use CMS\Services\NotificationService;
 
 T::$verbose = in_array('-v', $argv ?? [], true);
@@ -65,6 +66,10 @@ function memberTestDatabase(): Database
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE (user_id, post_id))');
             $this->sqlite->exec("CREATE TABLE cms_comments (id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER, user_id INTEGER, content TEXT,
                 status TEXT, post_date TEXT)");
+            $this->sqlite->exec("CREATE TABLE cms_users (id INTEGER PRIMARY KEY, username TEXT, email TEXT, display_name TEXT, status TEXT DEFAULT 'active')");
+            $this->sqlite->exec('CREATE TABLE cms_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, sender_id INTEGER, recipient_id INTEGER, subject TEXT, body TEXT,
+                parent_id INTEGER DEFAULT NULL, is_read INTEGER NOT NULL DEFAULT 0, read_at TEXT DEFAULT NULL, deleted_by_sender INTEGER NOT NULL DEFAULT 0,
+                deleted_by_recipient INTEGER NOT NULL DEFAULT 0, created_at TEXT DEFAULT CURRENT_TIMESTAMP)');
         }
 
         public function execute(string $sql, array $params = []): \PDOStatement
@@ -106,7 +111,7 @@ function memberTestDatabase(): Database
     };
 
     (new ReflectionProperty(Database::class, 'instance'))->setValue(null, $db);
-    foreach ([MemberService::class, NotificationService::class, MemberContentService::class] as $class) {
+    foreach ([MemberService::class, NotificationService::class, MemberContentService::class, MessageService::class] as $class) {
         $service = (new ReflectionClass($class))->newInstanceWithoutConstructor();
         (new ReflectionProperty($class, 'db'))->setValue($service, $db);
         (new ReflectionProperty($class, 'prefix'))->setValue($service, 'cms_');
@@ -374,6 +379,188 @@ T::run('Oberfläche: Landmarks, Meldungen, CSP (UI-01, UI-08, UI-16, UI-12)', st
     $css = memberSource('assets/css/member-dashboard.css');
     T::check(str_contains($css, 'prefers-reduced-motion') && str_contains($css, ':focus-visible') && !str_contains($css, 'filepond'), 'CSS: Fokus, reduzierte Bewegung, tote Regel entfernt');
     T::check(preg_match('/rgb\(99 102 241/', $css) !== 1 && !str_contains($css, 'max-width: 1024px'), 'CSS: keine festen Indigo-Werte, Bootstrap-Breakpoints');
+});
+
+/** Konten und Nachrichten für die Nachrichten-Tests (Audit 4.3.6, ACCESS-03/04). */
+function memberMessageFixture(Database $db): void
+{
+    $db->execute("INSERT INTO cms_users (id, username, email, display_name, status) VALUES
+        (1, 'mem1', 'mem1@example.test', 'Mitglied Eins', 'active'),
+        (2, 'mem2', 'mem2@example.test', 'Anzeige Zwei', 'active'),
+        (3, 'mem3', 'mem3@example.test', 'Mitglied Drei', 'active'),
+        (4, 'geheimname', 'versteckt@example.test', 'Verdeckte Person', 'active'),
+        (5, 'gesperrt', 'gesperrt@example.test', 'Gesperrt', 'inactive')");
+    MemberService::getInstance()->updatePrivacySettings(4, ['profile_visibility' => 'private', 'show_email' => false]);
+    MemberService::getInstance()->flushUserMetaCache();
+}
+
+T::run('Audit 4.3.6 ACCESS-04: Thread öffnen markiert die eigenen Nachrichten als gelesen', static function (): void {
+    $db = memberTestDatabase();
+    memberMessageFixture($db);
+    $db->execute("INSERT INTO cms_messages (id, sender_id, recipient_id, subject, body, parent_id) VALUES
+        (1, 2, 1, 'Hallo', 'Erste', NULL), (2, 1, 2, 'Hallo', 'Antwort', 1), (3, 2, 1, 'Hallo', 'Nochmal', 1), (4, 3, 1, 'Anderes', 'Fremder Thread', NULL)");
+    $service = MessageService::getInstance();
+    T::same(3, $service->getUnreadCount(1), 'vorher: drei ungelesen für mem1');
+    T::same([], $service->getThread(1, 3), 'Unbeteiligter sieht den Thread nicht');
+    T::same(3, $service->getUnreadCount(1), 'Aufruf durch Unbeteiligten markiert nichts');
+    T::same(3, count($service->getThread(1, 1, false)), 'ohne Markieren: Verlauf geladen');
+    T::same(3, $service->getUnreadCount(1), 'markRead=false lässt den Zähler stehen');
+    T::same(3, count($service->getThread(1, 1)), 'Thread geöffnet');
+    T::same(1, $service->getUnreadCount(1), 'nach dem Öffnen: nur der andere Thread ungelesen');
+    $rows = $db->get_results('SELECT id, is_read, read_at FROM cms_messages ORDER BY id');
+    T::same([1, 0, 1, 0], array_map(static fn (object $r): int => (int) $r->is_read, $rows), 'nur an mem1 gerichtete Nachrichten dieses Threads gelesen');
+    T::check($rows[0]->read_at !== null && $rows[1]->read_at === null, 'read_at gesetzt');
+    T::same(0, $service->markThreadRead(1, 1), 'erneutes Öffnen ändert nichts');
+    T::check(!method_exists($service, 'getMessage'), 'ungenutztes getMessage() entfernt');
+});
+
+T::run('Audit 4.3.6 ACCESS-03: Empfänger nur per Benutzername, private Profile erst nach Kontakt (F8-9)', static function (): void {
+    $db = memberTestDatabase();
+    memberMessageFixture($db);
+    $members = MemberService::getInstance();
+    T::same(2, $members->resolveMessageRecipientId('mem2', 1), 'Benutzername wird aufgelöst');
+    T::same(0, $members->resolveMessageRecipientId('mem2@example.test', 1), 'E-Mail-Adresse wird nicht aufgelöst');
+    T::same(0, $members->resolveMessageRecipientId('Anzeige Zwei', 1), 'Anzeigename wird nicht aufgelöst');
+    T::same(0, $members->resolveMessageRecipientId('2', 1), 'Konto-ID wird nicht aufgelöst');
+    T::same(0, $members->resolveMessageRecipientId('versteckt@example.test', 1), 'E-Mail eines privaten Kontos: 0 wie unbekannt');
+    T::same(0, $members->resolveMessageRecipientId('gibtsnicht@example.test', 1), 'unbekannte Adresse: 0');
+    T::same(0, $members->resolveMessageRecipientId('geheimname', 1), 'privates Profil ohne vorherigen Kontakt: 0');
+    T::same(0, $members->resolveMessageRecipientId('gesperrt', 1), 'inaktives Konto: 0');
+    T::same(0, $members->resolveMessageRecipientId('mem1', 1), 'an sich selbst: 0');
+
+    $db->execute("INSERT INTO cms_messages (sender_id, recipient_id, subject, body) VALUES (4, 1, 'Hallo', 'Ich schreibe zuerst')");
+    T::check(MessageService::getInstance()->hasPriorContact(1, 4), 'vorheriger Kontakt erkannt');
+    T::same(4, $members->resolveMessageRecipientId('geheimname', 1), 'privates Profil nach Kontakt erreichbar');
+    T::same(0, $members->resolveMessageRecipientId('geheimname', 3), 'für andere ohne Kontakt weiterhin nicht');
+    T::same(0, $members->resolveMessageRecipientId('geheimname'), 'ohne Absender nie');
+    T::same(4, MessageService::getInstance()->getThreadPartner(1, 1), 'Antwort: Gesprächspartner aus dem Thread');
+    T::same(null, MessageService::getInstance()->getThreadPartner(1, 3), 'Unbeteiligter hat keinen Gesprächspartner');
+
+    $controller = memberSource('member/includes/class-member-controller.php');
+    T::check(!str_contains($controller, 'ctype_digit($recipientInput)'), 'Controller nimmt keine rohe Konto-ID mehr an');
+    T::check(str_contains($controller, "resolveMessageRecipientId(trim((string)(\$_POST['recipient'] ?? '')), \$userId)") && str_contains($controller, "getThreadPartner(\$parentId, \$userId)"),
+        'neue Nachricht per Benutzername mit Absender, Antwort an den Gesprächspartner');
+    T::check(!str_contains(memberSource('member/messages.php'), 'name="recipient" value='), 'Antwortformular sendet keinen Empfänger mit');
+});
+
+// ───────────────── Teil 2: Wegwerf-Installation (Audit 4.3.6, ACCESS-03/04/05) ─────────────────
+
+require_once dirname(__DIR__) . '/lib/ThrowawaySite.php';
+if (!ThrowawaySite::available()) {
+    T::info(ThrowawaySite::skipNotice());
+    T::finish();
+}
+
+$site = ThrowawaySite::create('ma', 'Admin-Mitglied-2026!x');
+$pw = 'Mitglied-Passwort-2026!x';
+$ids = [];
+foreach ([['mem1', 'Mitglied Eins'], ['mem2', 'Mitglied Zwei'], ['mem3', 'Mitglied Drei'], ['geheimname', 'Verdeckte Person']] as [$name, $display]) {
+    $ids[$name] = $site->addUser($name, ($name === 'geheimname' ? 'versteckt' : $name) . '@example.test', $pw, 'member', $display);
+}
+$site->pdo->prepare("INSERT INTO cms_user_meta (user_id, meta_key, meta_value) VALUES (?, 'privacy_settings', ?)")
+    ->execute([$ids['geheimname'], json_encode(['profile_visibility' => 'private', 'show_email' => false, 'show_activity' => false, 'public_profile_fields' => []])]);
+
+/** Sendet als angemeldetes Konto eine Nachricht über das Formular; liefert Status, Ziel und die Meldung der Folgeseite. */
+function memberSend(ThrowawaySite $site, string $jar, array $fields): array
+{
+    $page = $site->request('/member/messages', $jar);
+    preg_match('/name="action" value="message_send">\s*<input type="hidden" name="csrf_token" value="([^"]+)"/', $page['body'], $m);
+    $post = $site->request('/member/messages', $jar, ['action' => 'message_send', 'csrf_token' => $m[1] ?? ''] + $fields);
+    preg_match('/^Location:\s*(\S+)/mi', $post['headers'], $loc);
+    $next = $site->request((string) ($loc[1] ?? '/member/messages'), $jar);
+    preg_match('/<div class="alert alert-(\w+)[^"]*member-flash"[^>]*>(.*?)<button/s', $next['body'], $flash);
+
+    return ['status' => $post['status'], 'location' => (string) ($loc[1] ?? ''), 'flash' => trim(strip_tags((string) ($flash[2] ?? ''))), 'type' => (string) ($flash[1] ?? ''), 'page' => $next['body']];
+}
+
+function memberCount(ThrowawaySite $site, string $where, array $params = []): int
+{
+    $stmt = $site->pdo->prepare('SELECT COUNT(*) FROM cms_messages WHERE ' . $where);
+    $stmt->execute($params);
+
+    return (int) $stmt->fetchColumn();
+}
+
+T::run('E2E ACCESS-03: E-Mail, Konto-ID und private Profile ergeben dieselbe Rückmeldung, ohne Zustellung', static function () use ($site, $pw, $ids): void {
+    $jar = $site->login('mem1', $pw);
+    T::check($jar !== null, 'Anmeldung als mem1');
+    if ($jar === null) {
+        return;
+    }
+    $probes = [
+        'E-Mail eines privaten Kontos' => 'versteckt@example.test',
+        'unbekannte E-Mail' => 'gibtsnicht@example.test',
+        'Konto-ID' => (string) $ids['mem2'],
+        'Benutzername eines privaten Kontos ohne Kontakt' => 'geheimname',
+        'unbekannter Benutzername' => 'niemand',
+    ];
+    $flashes = [];
+    foreach ($probes as $label => $recipient) {
+        $r = memberSend($site, $jar, ['recipient' => $recipient, 'subject' => 'Probe', 'body' => 'x']);
+        T::same([303, '/member/messages'], [$r['status'], $r['location']], $label . ': Weiterleitung wie bei Erfolg');
+        $flashes[$label] = $r['type'] . ':' . $r['flash'];
+        T::check(!str_contains($r['page'], 'Verdeckte Person') && !str_contains($r['page'], 'geheimname'), $label . ': kein Anzeige- oder Benutzername des privaten Kontos in der Liste');
+    }
+    T::same(1, count(array_unique($flashes)), 'alle Proben: dieselbe Meldung', json_encode($flashes, JSON_UNESCAPED_UNICODE));
+    T::check(str_starts_with((string) reset($flashes), 'success:') && str_contains((string) reset($flashes), 'sofern'), 'Meldung „gesendet, sofern …“', (string) reset($flashes));
+    T::same(0, memberCount($site, 'sender_id = ?', [$ids['mem1']]), 'keine der Proben wurde zugestellt');
+
+    $ok = memberSend($site, $jar, ['recipient' => 'mem2', 'subject' => 'Hallo', 'body' => 'Echte Nachricht']);
+    T::same($flashes['unbekannte E-Mail'], $ok['type'] . ':' . $ok['flash'], 'erfolgreicher Versand: dieselbe Meldung');
+    T::same(1, memberCount($site, 'sender_id = ? AND recipient_id = ?', [$ids['mem1'], $ids['mem2']]), 'Benutzername: zugestellt');
+
+    // Vorheriger Kontakt: das private Konto schreibt zuerst, danach ist es für mem1 erreichbar.
+    $secret = $site->login('geheimname', $pw);
+    T::check($secret !== null, 'Anmeldung als privates Konto');
+    memberSend($site, (string) $secret, ['recipient' => 'mem1', 'subject' => 'Kontakt', 'body' => 'Hallo mem1']);
+    T::same(1, memberCount($site, 'sender_id = ? AND recipient_id = ?', [$ids['geheimname'], $ids['mem1']]), 'privates Konto schreibt mem1');
+    memberSend($site, $jar, ['recipient' => 'geheimname', 'subject' => 'Antwort', 'body' => 'Neue Nachricht nach Kontakt']);
+    T::same(1, memberCount($site, 'sender_id = ? AND recipient_id = ?', [$ids['mem1'], $ids['geheimname']]), 'nach vorherigem Kontakt zugestellt');
+
+    // Antwort im Thread: ein untergeschobener Empfänger zählt nicht.
+    $threadId = (int) $site->pdo->query('SELECT id FROM cms_messages WHERE sender_id = ' . $ids['geheimname'] . ' ORDER BY id LIMIT 1')->fetchColumn();
+    $reply = memberSend($site, $jar, ['parent_id' => (string) $threadId, 'recipient' => (string) $ids['mem3'], 'subject' => 'Re', 'body' => 'Antwort im Thread']);
+    T::same('/member/messages?thread=' . $threadId, $reply['location'], 'Antwort leitet in den Thread');
+    T::same(0, memberCount($site, 'recipient_id = ?', [$ids['mem3']]), 'kein Versand an den untergeschobenen Empfänger');
+    T::same(1, memberCount($site, 'sender_id = ? AND recipient_id = ? AND parent_id = ?', [$ids['mem1'], $ids['geheimname'], $threadId]), 'Antwort an den Gesprächspartner');
+});
+
+T::run('E2E ACCESS-04: Thread öffnen setzt gelesen, Zähler sinkt', static function () use ($site, $pw, $ids): void {
+    $jar = $site->login('mem2', $pw);
+    T::check($jar !== null, 'Anmeldung als mem2');
+    $id = (int) $site->pdo->query('SELECT id FROM cms_messages WHERE recipient_id = ' . $ids['mem2'] . ' ORDER BY id LIMIT 1')->fetchColumn();
+    T::check($id > 0, 'Nachricht an mem2 vorhanden');
+    T::same(1, memberCount($site, 'recipient_id = ? AND is_read = 0', [$ids['mem2']]), 'vorher ungelesen');
+    $page = $site->request('/member/messages?thread=' . $id, (string) $jar);
+    T::check($page['status'] === 200 && str_contains($page['body'], 'Echte Nachricht'), 'Thread angezeigt', (string) $page['status']);
+    T::same(0, memberCount($site, 'recipient_id = ? AND is_read = 0', [$ids['mem2']]), 'nachher gelesen (Zähler „ungelesene Nachrichten“ 0)');
+    T::same(1, memberCount($site, 'id = ? AND read_at IS NOT NULL', [$id]), 'read_at gesetzt');
+    T::same(2, memberCount($site, 'recipient_id = ? AND is_read = 0', [$ids['geheimname']]), 'Nachrichten an ein anderes Konto bleiben ungelesen, bis es den Thread öffnet');
+});
+
+T::run('E2E ACCESS-05: /api/v1/pages/<slug> ohne interne Spalten für Mitglieder', static function () use ($site, $pw): void {
+    $site->pdo->prepare("INSERT INTO cms_pages (title, slug, content, status, author_id, page_meta_json, review_due_at, published_at, created_at, updated_at)
+        VALUES ('Öffentlich', 'oeffentlich', '<p>Inhalt</p>', 'published', 1, '{\"geheim\":1}', NOW() + INTERVAL 30 DAY, NOW() - INTERVAL 1 HOUR, NOW(), NOW())")->execute();
+    $jar = $site->login('mem3', $pw);
+    T::check($jar !== null, 'Anmeldung als Mitglied');
+    $r = $site->request('/api/v1/pages/oeffentlich', (string) $jar);
+    T::same(200, $r['status'], 'HTTP 200');
+    $data = (array) (json_decode($r['body'], true)['data'] ?? []);
+    T::same('Öffentlich', $data['title'] ?? null, 'Titel geliefert');
+    $internal = ['page_meta_json', 'author_id', 'category_id', 'planned_at', 'expires_at', 'review_due_at', 'expiry_notified_at', 'review_notified_at', 'previous_status', 'trash_slug', 'trash_slug_en', 'trashed_at', 'trashed_by', 'page_template'];
+    T::same([], array_values(array_intersect($internal, array_keys($data))), 'keine internen Spalten', implode(',', array_keys($data)));
+    $keys = array_keys($data);
+    sort($keys);
+    $expected = \CMS\Api::PUBLIC_PAGE_COLUMNS;
+    sort($expected);
+    T::same($expected, $keys, 'genau die öffentlichen Spalten');
+    $searchKeys = array_keys(json_decode($site->request('/api/v1/pages?q=Inhalt', (string) $jar)['body'], true)['data'][0] ?? []);
+    sort($searchKeys);
+    T::same($searchKeys, $keys, 'Einzelabruf und Suche liefern dieselben Spalten');
+
+    $admin = $site->login('admin', 'Admin-Mitglied-2026!x');
+    $full = (array) (json_decode($site->request('/api/v1/pages/oeffentlich', (string) $admin)['body'], true)['data'] ?? []);
+    T::check(array_key_exists('author_id', $full) && array_key_exists('page_meta_json', $full), 'Redaktion (manage_pages) erhält die vollständige Zeile');
 });
 
 T::finish();

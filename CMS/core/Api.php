@@ -22,6 +22,16 @@ class Api
     private const GENERIC_SERVER_ERROR_MESSAGE = 'Internal server error';
     private const MAX_SEARCH_QUERY_LENGTH = 120;
     private const MAX_SLUG_LENGTH = 200;
+
+    /**
+     * Audit 4.3.6 (ACCESS-05): Spalten einer Seite, die `/api/v1/pages/<slug>` ohne `manage_pages` ausliefert – dieselben
+     * wie die Suche (`PageManager::search()`). Interne Spalten (`page_meta_json`, `author_id`, Fristen, Papierkorb- und
+     * Prüfdaten) bleiben der Redaktion vorbehalten.
+     */
+    public const PUBLIC_PAGE_COLUMNS = [
+        'id', 'slug', 'slug_en', 'title', 'title_en', 'excerpt', 'content', 'content_en', 'featured_image',
+        'meta_title', 'meta_description', 'status', 'created_at', 'updated_at', 'published_at',
+    ];
     
     public static function instance(): self
     {
@@ -111,7 +121,7 @@ class Api
                 $page = null;
             }
             if ($page) {
-                $this->sendResponse($page);
+                $this->sendResponse(Auth::instance()->hasCapability('manage_pages') ? $page : self::publicPageView($page));
             } else {
                 $this->sendError('Page not found', 404);
             }
@@ -123,6 +133,17 @@ class Api
         }
     }
     
+    /**
+     * Seite auf die öffentlichen Spalten beschränken (ACCESS-05).
+     *
+     * @param array<string, mixed> $page
+     * @return array<string, mixed>
+     */
+    public static function publicPageView(array $page): array
+    {
+        return array_intersect_key($page, array_flip(self::PUBLIC_PAGE_COLUMNS));
+    }
+
     /** @param array<string, mixed> $page */
     private function isPagePubliclyVisible(array $page): bool
     {
