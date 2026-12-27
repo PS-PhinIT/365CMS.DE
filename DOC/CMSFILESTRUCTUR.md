@@ -49,7 +49,7 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 
 | Area / Bereich | Files / Dateien |
 |---|---:|
-| `CMS/admin/` | 421 |
+| `CMS/admin/` | 422 |
 | `CMS/assets/` | 2772 (mostly bundled libraries) |
 | `CMS/core/` | 566 |
 | `CMS/themes/` | 37 |
@@ -173,6 +173,7 @@ Subdirectories:
 | `core/Auth/` | `AuthManager.php`, `LDAP/LdapAuthProvider.php`, `MFA/BackupCodesManager.php`, `MFA/TotpAdapter.php`, `Passkey/WebAuthnAdapter.php`; `SSO/` (Entra ID): `DatabaseIdentityStore.php`, `EntraIdProvider.php`, `EntraSettings.php`, `EntraSsoService.php`, `IdentityLinker.php`, `IdentityStoreInterface.php`, `OidcFlowState.php`, `OidcProviderInterface.php` |
 | `core/Cli/` | `AbstractCommand.php`, `Application.php`, `Command.php`, `Input.php`, `Output.php`, `OutputCapture.php` (4.3.3: stray output / Ausgaben neben Output abfangen), `PluginCommands.php` (plugin commands / Plugin-Befehle, `cms_cli_commands`), `SecretInput.php` (password from STDIN / Passwort von STDIN), `UsageException.php` (4.3.0: console framework for `cli.php` / Rahmen der Konsole); `Commands/`: `AlertsAckCommand.php`, `AlertsCheckCommand.php`, `AlertsListCommand.php`, `AlertsResolveCommand.php` (4.3.3), `AlertsTestCommand.php`, `BackupCreateCommand.php`, `BackupListCommand.php`, `BackupOffsiteRetryCommand.php`, `BackupRestoreCommand.php`, `BackupVerifyCommand.php`, `CacheClearCommand.php`, `CheckCommand.php`, `CronRunCommand.php`, `CronStatusCommand.php`, `DiagnoseCommand.php`, `MaintenanceCommand.php`, `OpcacheResetCommand.php`, `QueueReleaseStaleCommand.php`, `QueueRunCommand.php`, `QueueStatusCommand.php`, `RetentionRunCommand.php`, `SchemaStatusCommand.php`, `SchemaUpdateCommand.php`, `SearchReindexCommand.php`, `SitemapRegenerateCommand.php`, `StatusCommand.php`, `UpdateCheckCommand.php`, `UpdatePreflightCommand.php`, `UserCreateCommand.php`, `UserLookup.php`, `UserMfaResetCommand.php`, `UserResetPasswordCommand.php`, `UserUnlockCommand.php`, `WebhooksDeliverCommand.php`; 4.3.0: `CommunityRecountCommand.php` |
 | `core/Contracts/` | interfaces (cache, DB, logger, …) |
+| `core/Db/` | `SchemaTrackingPdo.php` (4.3.6: PDO connection of `CMS\Database` that reports DDL to the existence cache / PDO-Verbindung, die DDL an den Existenz-Cache meldet) |
 | `core/Http/` | `Client.php` (HTTP client with SSRF protection / HTTP-Client mit SSRF-Schutz), `InlineStyleRewriter.php`, `ListPagination.php` (4.3.6: page number and page size of admin lists / Seitenzahl und Seitengröße der Admin-Listen), `Request.php`, `SessionLock.php` |
 | `core/Member/` | `PluginDashboardRegistry.php`, `MemberI18n.php`, `MemberSanitizer.php` (member-area texts and input sanitising / Texte und Eingabebereinigung des Mitgliederbereichs) |
 | `core/Ops/` | `JobLock.php`, `JobLockException.php`, `OpcacheResetRequest.php` (4.3.2), `OpsContext.php`, `Preflight.php`, `PreflightReport.php`, `Redactor.php`, `RunResult.php` (4.3.0: job locks, pre-flight checks, run results, redaction / Betriebssperren, Vorprüfung, Laufergebnis, Redigieren) |

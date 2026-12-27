@@ -38,14 +38,19 @@ class Database implements DatabaseInterface
 
     /**
      * Audit 4.3.6 (PERF-08): Existenzprüfungen über Requests hinweg in einer Datei unter cache/ (je Datenbank, Präfix und
-     * Schemastand). Treffer gelten eine Stunde, Fehlanzeigen fünf Minuten; CREATE/ALTER/DROP/RENAME über diese Klasse,
-     * flushSchemaCache() und eine Schemareparatur (SchemaManager::clearFlag()) löschen die Datei. Nur im Web-Request
-     * (nicht auf der Konsole), damit Cron, Konsole und Tests den Stand der Datenbank immer direkt lesen.
+     * Schemastand). Treffer gelten eine Stunde, Fehlanzeigen fünf Minuten. DROP/RENAME/ALTER/CREATE über diese Klasse
+     * verwerfen die Einträge der Tabelle und alle Fehlanzeigen, flushSchemaCache() und eine Schemareparatur
+     * (SchemaManager::clearFlag()) die Datei. Nur im Web-Request (nicht auf der Konsole), damit Cron, Konsole und Tests den
+     * Stand der Datenbank immer direkt lesen.
+     *
+     * Viele Stellen legen Tabellen und Spalten über getPdo()->exec() an, das noteWrite() nicht sieht; die Verbindung
+     * (Db\SchemaTrackingPdo) meldet solche DDL deshalb selbst (forgetSchemaAfterDdl()). Fehlanzeigen aus dem laufenden
+     * Request gelten erst ab dem nächsten (eine im Request gemerkte Fehlanzeige verhinderte im ersten Entwurf in
+     * SchemaManager::ensurePostLocaleColumns() die Indizes idx_status_locale_*).
      *
      * @var array<string, array{0: bool, 1: int}>|null
      */
     private ?array $persistentSchemaCache = null;
-    private int $schemaCallbackDepth = 0;
     private const SCHEMA_CACHE_HIT_TTL = 3600;
     private const SCHEMA_CACHE_MISS_TTL = 300;
 
@@ -130,7 +135,10 @@ class Database implements DatabaseInterface
                 self::mysqlAttribute('ATTR_INIT_COMMAND') => "SET NAMES " . DB_CHARSET
             ];
             
-            $this->pdo = new PDO($dsn, DB_USER, DB_PASS, $options);
+            // Audit 4.3.6 (PERF-08): meldet DDL auch über getPdo()->exec() an den Existenz-Cache.
+            $pdo = new Db\SchemaTrackingPdo($dsn, DB_USER, DB_PASS, $options);
+            $pdo->onSchemaChange(fn (string $sql) => $this->forgetSchemaAfterDdl($sql));
+            $this->pdo = $pdo;
             $this->managedConnection = true;
             $this->lastActivity = microtime(true);
 
@@ -370,10 +378,7 @@ class Database implements DatabaseInterface
         $head = strtoupper(substr(ltrim($sql), 0, 7));
         // Release-Prüfung 4.1.0 (PERF, db:3): Schemaänderungen verwerfen den Request-Cache der Existenzprüfungen.
         if (preg_match('/^(?:CREATE|ALTER|DROP|RENAME)\b/', $head) === 1) {
-            if ($this->schemaExistsCache !== []) {
-                $this->schemaExistsCache = [];
-            }
-            $this->forgetPersistentSchemaCache(self::ddlTables($sql));
+            $this->forgetSchemaAfterDdl($sql);
             return;
         }
         if (!str_starts_with($head, 'INSERT') && !str_starts_with($head, 'UPDATE')
@@ -782,6 +787,16 @@ class Database implements DatabaseInterface
             . substr(hash('sha256', $host . '|' . $database . '|' . $version), 0, 16) . '.flag';
     }
 
+    /**
+     * Audit 4.3.6 (PERF-08): Schemaänderung über diese Klasse oder direkt über die Verbindung (Db\SchemaTrackingPdo):
+     * Request-Cache leeren, im requestübergreifenden Cache die Einträge der Tabelle und alle Fehlanzeigen verwerfen.
+     */
+    private function forgetSchemaAfterDdl(string $sql): void
+    {
+        $this->schemaExistsCache = [];
+        $this->forgetPersistentSchemaCache(self::ddlTables($sql));
+    }
+
     private function persistentSchemaLookup(string $key): ?bool
     {
         if ($this->persistentSchemaCache === null) {
@@ -805,11 +820,14 @@ class Database implements DatabaseInterface
     private function persistentSchemaRemember(string $key, bool $exists): void
     {
         $file = $this->persistentSchemaCacheFile();
-        if ($file === '' || (!$exists && $this->schemaCallbackDepth > 0)) {
+        if ($file === '') {
             return;
         }
-        $this->persistentSchemaCache ??= [];
-        $this->persistentSchemaCache[$key] = [$exists, time()];
+        if ($exists) {
+            // Fehlanzeigen nur in die Datei, nicht in den Stand dieses Requests (er könnte die Tabelle gleich anlegen).
+            $this->persistentSchemaCache ??= [];
+            $this->persistentSchemaCache[$key] = [true, time()];
+        }
         $dir = dirname($file);
         if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
             return;
@@ -823,18 +841,18 @@ class Database implements DatabaseInterface
 
     /**
      * Verwirft den requestübergreifenden Existenz-Cache: ohne Angaben ganz, sonst die Einträge der genannten Tabellen und alle
-     * Fehlanzeigen; mit $onlyMisses nur die Fehlanzeigen.
+     * Fehlanzeigen.
      *
      * @param list<string> $tables
      */
-    private function forgetPersistentSchemaCache(array $tables = [], bool $onlyMisses = false): void
+    private function forgetPersistentSchemaCache(array $tables = []): void
     {
         $this->persistentSchemaCache = null;
         $file = $this->persistentSchemaCacheFile();
         if ($file === '' || !is_file($file)) {
             return;
         }
-        if ($tables === [] && !$onlyMisses) {
+        if ($tables === []) {
             @unlink($file);
             return;
         }
@@ -853,6 +871,9 @@ class Database implements DatabaseInterface
                 continue;
             }
             $kept[$key] = $entry;
+        }
+        if (count($kept) === count($current)) {
+            return;
         }
         if ($kept === []) {
             @unlink($file);
@@ -927,17 +948,7 @@ class Database implements DatabaseInterface
             return;
         }
 
-        // Audit 4.3.6 (PERF-08): Schema-Callbacks legen Tabellen und Spalten teils über getPdo()->exec() an (ohne noteWrite()).
-        // Fehlanzeigen aus dem Callback werden deshalb nicht gemerkt und danach alle gemerkten Fehlanzeigen verworfen; Treffer
-        // bleiben gültig (die Callbacks legen an, sie löschen nicht).
-        $this->schemaCallbackDepth++;
-        try {
-            $result = $callback();
-        } finally {
-            $this->schemaCallbackDepth--;
-            $this->forgetPersistentSchemaCache([], true);
-        }
-        if ($result === false) {
+        if ($callback() === false) {
             return;
         }
 

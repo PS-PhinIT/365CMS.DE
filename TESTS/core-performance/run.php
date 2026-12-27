@@ -270,6 +270,39 @@ T::run('Abfragen je Seite: Budget, kein N+1, keine Schema-Arbeit (zweiter Aufruf
     T::info('Summe aller Seiten: ' . $total . ' Abfragen');
 });
 
+// Audit 4.3.6 (PERF-08): Der requestübergreifende Existenz-Cache darf keine Fehlanzeige über Schemaarbeit mit getPdo()->exec()
+// (ohne Database::noteWrite()) hinweg behalten. Erster Entwurf: Bei der Installation legte SchemaManager::ensurePostLocaleColumns()
+// die Spalten has_locale_* an, sah sie danach als fehlend und ließ die Indizes idx_status_locale_* weg (Kategoriearchiv ab
+// Faktor 5 ohne Index, Option posts_locale_columns = 0).
+T::run('Existenz-Cache: Einträge stimmen mit der Datenbank, Schemaarbeit der Installation vollständig (Audit 4.3.6 PERF-08)', static function () use ($dbName, $siteDir): void {
+    $files = glob($siteDir . '/cache/db_runtime_exists_*.flag') ?: [];
+    T::same(1, count($files), 'eine Cache-Datei der Existenzprüfungen unter cache/');
+    $entries = $files !== [] ? json_decode((string) file_get_contents($files[0]), true) : null;
+    T::check(is_array($entries) && $entries !== [], 'Cache-Datei enthält Einträge');
+    $pdo = sitePdo($dbName);
+    $wrong = [];
+    foreach (is_array($entries) ? $entries : [] as $key => $entry) {
+        if (preg_match('/^t:([A-Za-z0-9_]+)$/', (string) $key, $m) === 1) {
+            $stmt = $pdo->prepare('SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?');
+            $stmt->execute([$m[1]]);
+        } elseif (preg_match('/^c:([A-Za-z0-9_]+)\.([A-Za-z0-9_]+)$/', (string) $key, $m) === 1) {
+            $stmt = $pdo->prepare('SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?');
+            $stmt->execute([$m[1], $m[2]]);
+        } else {
+            $wrong[] = $key . ' (Schlüssel)';
+            continue;
+        }
+        if (((int) $stmt->fetchColumn() > 0) !== (bool) ($entry[0] ?? null)) {
+            $wrong[] = $key . ' => ' . json_encode($entry);
+        }
+    }
+    T::same([], $wrong, 'jeder Eintrag (' . count(is_array($entries) ? $entries : []) . ') entspricht der Datenbank');
+    $indexes = array_unique(array_column($pdo->query("SHOW INDEX FROM cms_posts WHERE Key_name LIKE 'idx_status_locale%'")->fetchAll(\PDO::FETCH_ASSOC), 'Key_name'));
+    sort($indexes);
+    T::same(['idx_status_locale_de', 'idx_status_locale_en'], array_values($indexes), 'Installation legt idx_status_locale_de und _en an');
+    T::same('1', (string) $pdo->query("SELECT option_value FROM cms_settings WHERE option_name = 'posts_locale_columns'")->fetchColumn(), 'Option posts_locale_columns = 1');
+});
+
 T::run('Folgeseiten einer Liste: nicht mehr Abfragen als die erste Seite', static function () use ($base, $stats, &$jars): void {
     foreach (pagedLists() as [$label, $first, $next, $account]) {
         $jar = $account !== null ? ($jars[$account] ?? null) : null;
