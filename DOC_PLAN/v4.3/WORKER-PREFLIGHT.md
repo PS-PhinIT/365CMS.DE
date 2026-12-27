@@ -20,10 +20,10 @@ try {
 |---|---|
 | Technik | `flock(LOCK_EX \| LOCK_NB)` auf `cache/locks/<name>.lock`; der Inhalt (JSON) nennt Quelle, PID, Host, Startzeit, Ablauf |
 | Freigabe | `release()` oder Prozessende (Betriebssystem gibt `flock` frei); keine verwaisten Sperren nach Absturz |
-| Ablauf | `ttlSeconds` dient nur der Anzeige („läuft seit …“) und dem Hinweis `lock_overdue` in `check` (Zeile `lock_running`, seit 4.3.2; ein Alarm `ops.lock_overdue:<name>` ist für 4.4 vorgemerkt); eine Sperre wird nie per Zeit gebrochen, solange `flock` gehalten wird |
+| Ablauf | `ttlSeconds` dient nur der Anzeige („läuft seit …“) und dem Hinweis `lock_overdue` in `check` (Zeile `lock_running`, seit 4.3.2; seit 4.3.3 zusätzlich der Alarm `ops.lock_overdue:<name>`, Grenze `alerts.lock_overdue_percent`); eine Sperre wird nie per Zeit gebrochen, solange `flock` gehalten wird |
 | Netzwerk-Dateisysteme | `flock` ist auf NFS unzuverlässig; `check` meldet `lock_on_network_fs`, wenn das wirksame Sperrverzeichnis (`CMS_LOCK_PATH` oder `cache/locks`) auf NFS oder SMB liegt (`/proc/mounts`), und empfiehlt `CMS_LOCK_PATH` auf lokalem Speicher; dieses Verzeichnis darf nur 365CMS nutzen |
 | Belegte Sperre | Konsole Exit 75, Cron Status `lock_active` (wie heute), Admin Meldung „läuft bereits seit …“ |
-| Rechte | Verzeichnis `cache/locks/` 0775, Dateien 0660 (seit 4.3.2, vorher 0664), damit Konsole (OS-Benutzer) und PHP-FPM über die Gruppe dieselbe Sperre öffnen können; `check` prüft Gruppenschreibrecht und Gruppe (`lock_permissions`, auch für ein für alle beschreibbares Verzeichnis); fehlt das wirksame Sperrverzeichnis und lässt sich nicht anlegen, oder ist es nicht beschreibbar, blockiert `check` (Zeile `locks`, Code `lock_dir_unusable`, Exit 3). Symlinks, harte Links und Nicht-Dateien werden als Sperrdatei abgelehnt |
+| Rechte | Verzeichnis `cache/locks/` 0775, Dateien 0660 (seit 4.3.2, vorher 0664), damit Konsole (OS-Benutzer) und PHP-FPM über die Gruppe dieselbe Sperre öffnen können; `check` prüft Gruppenschreibrecht und Gruppe (`lock_permissions`); ein für alle beschreibbares Verzeichnis blockiert seit 4.3.3 (`lock_dir_insecure`, Notausgang `CMS_LOCK_ALLOW_WORLD_WRITABLE`), und jede Aufgabe mit Sperre lehnt es ab; fehlt das wirksame Sperrverzeichnis und lässt sich nicht anlegen, oder ist es nicht beschreibbar, blockiert `check` (Zeile `locks`, Code `lock_dir_unusable`, Exit 3). Symlinks, harte Links und Nicht-Dateien werden als Sperrdatei abgelehnt |
 
 ### Sperrnamen
 
@@ -31,7 +31,7 @@ try {
 |---|---|---|---|
 | `cron` | `CronRunnerService` (alle Tasks außer Mail) | `cache/.cron-run.lock` | Pfad wandert, Verhalten gleich |
 | `mail-queue` | Cron, `queue:run`, Admin „Jetzt verarbeiten“ | `cache/.cron-mail.lock`, Admin ohne Sperre | Admin nimmt die Sperre (Fehler 4.2.0) |
-| `schema` | `DatabaseUpdateRunner`, `update.php`, `schema:update` | keine | neu |
+| `schema` | `DatabaseUpdateRunner`, `update.php` (seit 4.3.3 auch auf der Konsole mit Vorprüfung), `schema:update`; seit 4.3.3 auch Wiederherstellung, Start-Migration und Reparatur in *System → Info* | keine | neu |
 | `backup` | `BackupService` (Erstellen, Wiederherstellen), Offsite-Wiederholung | keine | neu; Wiederherstellung schließt Erstellen aus |
 | `update-install` | `UpdateService::downloadAndInstallUpdate` | `cache/.update-install.lock` | Pfad wandert |
 | `search-index` | `search:reindex`, Admin-Neuaufbau | Batch-Job mit `locked_until` | Batch-Job bleibt; Sperre nur für den Konsolen-Durchlauf |
