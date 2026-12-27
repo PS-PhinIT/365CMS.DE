@@ -1176,7 +1176,7 @@ if (!function_exists('meridian_get_picture_sources')) {
 
             $sourceSize = (int) (filesize($sourcePath) ?: 0);
             $webpSize = (int) (filesize($webpPath) ?: 0);
-            if ($sourceSize > 0 && $webpSize > 0 && $webpSize >= $sourceSize) {
+            if ($webpSize <= 0 || ($sourceSize > 0 && $webpSize >= $sourceSize)) {
                 return $result;
             }
 

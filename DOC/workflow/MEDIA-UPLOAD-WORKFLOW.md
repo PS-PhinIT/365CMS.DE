@@ -57,12 +57,12 @@ Fehler liefern `{"error":"…","new_token":"…"}` und werden über den Logger p
 
 ### Nachverarbeitung
 
-Metadaten entfernen (`strip_exif`; auch bei erhaltenen Originalen ohne Neukodierung, siehe [MEDIA.md](../admin/media/MEDIA.md), Abschnitt „Metadaten, Ausrichtung und Transparenz“). `ImageProcessor` wendet alle acht EXIF-Ausrichtungen an, erhält PNG-Transparenz und skaliert auf `max_width`/`max_height` (Standard 2560 px), JPEG-Qualität (85), WebP-Variante (`auto_webp`), optional AVIF-Fassung (`auto_avif`, `AvifDerivativeService`; entsteht nach der Antwort, wo der Server das erlaubt) und Vorschaubilder (`generate_thumbnails`: 150×150, 300×300, 1024×1024, 1200×400). Bestehende Dateien lassen sich nachträglich über den Verarbeitungsjob der Medienseite bearbeiten (Modi `all`, `webp`, `thumbnails`; 5 Dateien je Schritt, max. 1000 Kandidaten).
+Metadaten entfernen (`strip_exif`; auch bei erhaltenen Originalen ohne Neukodierung, siehe [MEDIA.md](../admin/media/MEDIA.md), Abschnitt „Metadaten, Ausrichtung und Transparenz“). `ImageProcessor` wendet alle acht EXIF-Ausrichtungen an, erhält PNG-Transparenz und skaliert auf `max_width`/`max_height` (Standard 2560 px), JPEG-Qualität (85), WebP-Variante (`auto_webp`; WebP erlaubt höchstens 16.383 px je Kante, größere Bilder erhalten keine WebP-Fassung und der Upload protokolliert `webp_dimensions_exceeded`), optional AVIF-Fassung (`auto_avif`, `AvifDerivativeService`; entsteht nach der Antwort, wo der Server das erlaubt) und Vorschaubilder (`generate_thumbnails`: 150×150, 300×300, 1024×1024, 1200×400). Bestehende Dateien lassen sich nachträglich über den Verarbeitungsjob der Medienseite bearbeiten (Modi `all`, `webp`, `thumbnails`; 5 Dateien je Schritt, max. 1000 Kandidaten).
 
 ### Auslieferung
 
 - Öffentliche Dateien: direkt unter `/uploads/…`; `protect_uploads_dir` schreibt eine `.htaccess` (kein Directory-Listing, `nosniff`, Download-Disposition für Nicht-Bilder). Unter nginx gleichwertige Regeln selbst setzen.
-- Geschützte/Mitgliederdateien: `GET /media-file?path=<relativ>&disposition=inline|attachment` prüft Pfad, Lesbarkeit und bei `member/user-<id>/…` Eigentümer oder Admin.
+- Geschützte/Mitgliederdateien: `GET /media-file?path=<relativ>&disposition=inline|attachment` prüft Pfad, Lesbarkeit und bei `member/user-<id>/…` Eigentümer oder Admin. Leere Dateien werden mit `Content-Length: 0` ausgeliefert.
 
 ### Medien im Inhalt verwenden
 
