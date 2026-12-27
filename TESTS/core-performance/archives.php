@@ -316,7 +316,9 @@ T::run('Autorenarchiv: Existenz per LIMIT 1, Liste aus dem Index, Reihenfolge (P
             $plan = explainRows($archivePdo, $list, [1]);
             $detail = (string) json_encode($plan, JSON_UNESCAPED_UNICODE);
             $inner = array_values(array_filter($plan, static fn (array $r): bool => ($r['table'] ?? '') === 'p' && !in_array($r['type'] ?? '', ['eq_ref', 'const'], true)));
-            T::check(count($inner) === 1 && ($inner[0]['key'] ?? '') === 'idx_posts_author_status_published', $path . ': IDs über idx_posts_author_status_published', $detail);
+            // Ein Autor mit fast allen Beiträgen: Der Optimizer darf auch den Index (status, published_at) nehmen; beide liefern die
+            // Datumsreihenfolge. Bei verteilten Autoren muss es der Autorenindex sein (Prüfung unten).
+            T::check(count($inner) === 1 && in_array((string) ($inner[0]['key'] ?? ''), ['idx_posts_author_status_published', 'idx_status_published'], true), $path . ': IDs über einen Index in Datumsreihenfolge (Autor, Status, Datum oder Status, Datum)', $detail);
             T::check(array_filter($plan, static fn (array $r): bool => str_contains((string) ($r['Extra'] ?? ''), 'filesort') && ($r['table'] ?? '') === 'p') === [], $path . ': ohne filesort über alle Beiträge des Autors', $detail);
             $ms = archiveMillis($archivePdo, $list, [1]);
             if ($scale >= 5 && $pageNo <= 2) {
@@ -331,7 +333,16 @@ T::run('Autorenarchiv: Existenz per LIMIT 1, Liste aus dem Index, Reihenfolge (P
         $archivePdo->exec('UPDATE cms_posts SET author_id = 1 + (id % 40)');
         archiveCachesClear($siteDir);
     }
+    $archivePdo->query('ANALYZE TABLE cms_posts')->fetchAll();
     $page = request($base, '/author/admin', null, $stats, 'aex' . bin2hex(random_bytes(3)));
+    $expected = archiveReference($archivePdo, 'p.author_id = 1');
+    $slice = array_slice($expected, 0, $listPerPage);
+    T::same($slice, archiveShown($page['body'], $slice), '/author/admin (40 Autoren): Beiträge in der Reihenfolge Datum, dann id absteigend');
+    $list = archiveLogged($page, static fn (string $sql): bool => str_contains($sql, 'p.author_id = ?') && str_contains($sql, 'OFFSET'));
+    $plan = $list !== '' ? explainRows($archivePdo, $list, [1]) : [];
+    $inner = array_values(array_filter($plan, static fn (array $r): bool => ($r['table'] ?? '') === 'p' && !in_array($r['type'] ?? '', ['eq_ref', 'const'], true)));
+    T::check(count($inner) === 1 && ($inner[0]['key'] ?? '') === 'idx_posts_author_status_published', '/author/admin (40 Autoren): IDs über idx_posts_author_status_published', (string) json_encode($plan, JSON_UNESCAPED_UNICODE));
+    T::check($plan !== [] && array_filter($plan, static fn (array $r): bool => str_contains((string) ($r['Extra'] ?? ''), 'filesort') && ($r['table'] ?? '') === 'p') === [], '/author/admin (40 Autoren): ohne filesort', (string) json_encode($plan, JSON_UNESCAPED_UNICODE));
     $exists = archiveLogged($page, static fn (string $sql): bool => preg_match('/SELECT 1\s+FROM cms_posts\s+WHERE author_id = \?/', $sql) === 1);
     if ($exists !== '') {
         T::check(preg_match('/LIMIT 1\s*$/', $exists) === 1, 'Existenzprüfung des Autors mit LIMIT 1', $exists);
