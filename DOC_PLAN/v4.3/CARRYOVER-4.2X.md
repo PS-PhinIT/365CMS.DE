@@ -1,6 +1,6 @@
 # 365CMS 4.3: Übernahme offener 4.2.x-Punkte
 
-> **Stand:** 2026-12-14 (W5.1: Abgleich vor 4.3.0; 4.2.21 freigegeben) | **Quellen:** [Audit 4.2.0](../audit/AUDIT-KATALOG-4.2.0.md) (Berichte unter `../audit/audit_2026-11-23/`), [v4.2.X-Katalog](../v4.2/CATALOG.md) | **Regel:** [D43-10](DECISIONS.md#d43-10--abnahme-der-offenen-42x-punkte)
+> **Stand:** 2026-12-14 (W5.1: Abgleich vor 4.3.0; 4.2.21 freigegeben) | **Quellen:** Audit 4.2.0, archiviert (mit 7070b4eaf entfernt): `git show 7070b4eaf^:DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md` (Berichte: `git show 7070b4eaf^:DOC_PLAN/audit/audit_2026-11-23/FOLGEAUDIT-AP-<nn>-2026-11-23.md`), [v4.2.X-Katalog](../v4.2/CATALOG.md) | **Regel:** [D43-10](DECISIONS.md#d43-10--abnahme-der-offenen-42x-punkte)
 
 Offene Punkte bleiben in der 4.2.x-Linie und werden nicht als 4.3-Funktion umbenannt. Diese Liste legt fest, welche
 davon **vor 4.3.0 geschlossen** sein müssen (Gate), welche 4.3 selbst **mit erledigt** (die neue Funktion deckt den
