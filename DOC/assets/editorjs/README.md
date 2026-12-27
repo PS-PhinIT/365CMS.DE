@@ -105,12 +105,14 @@ Damit entsteht ein WordPress-ähnliches Blockgefühl, während Sanitizer, Render
 
 - Das Inhaltsverzeichnis entsteht aus `header`-Blöcken und ihren Ankern im Frontend-Kontext; Themes müssen finale Sanitizer-Stufen so verdrahten, dass Heading-IDs erhalten bleiben oder danach stabil neu gesetzt werden. Einen eigenen ToC-Editorblock gibt es nicht.
 - Externe Embed-Provider werden aus Sicherheitsgründen als sichere Link-Embeds (statt unsandboxed iFrame-HTML) ausgegeben.
+- Enter in der Bildunterschrift eines Embed-Blocks: Editor.js 2.31.7 (unverändert in 2.32.0-rc.7, Embed 2.8.0) teilt dort den Block. Bei frisch eingefügten Embeds endet das mit dem Fehler „Failed to execute 'appendChild' on 'Node'“, sonst wandert der Rest der Bildunterschrift in einen neuen Absatz und markierter Text geht verloren. Seit 4.3.4 fängt `createCmsEditor()` die Taste in der Capture-Phase am Holder ab und legt wie am Blockende einen leeren Absatz hinter dem Embed an; die Bildunterschrift bleibt unverändert, Shift+Enter und IME-Eingaben bleiben beim Editor. Beim nächsten Core-Update (2.32.0 final) prüfen, ob der Kernfehler behoben ist und der Workaround entfallen kann.
 - Fallback-Textareas in Page/Post-Edit-Views sind hidden/disabled und werden nur eingeblendet, wenn die EditorJS-Initialisierung oder Readiness wirklich fehlschlägt.
 
 ## Sicherheits- und Betriebsvertrag
 
 - Gebündelte Core-Version: `Editor.js 2.31.7` (Upstream-Stand 2026-10-04: `v2.31.7`).
 - 2.31.7 löst `onChange` jetzt auch bei Änderungen nativer `<select>`-Felder aus. Die Eigenschaften-Selects der lokalen Tools (`image`, `imageGallery`, `mediaText`, Spacer) synchronisierten bisher nur über den eigenen `change`-Listener am Holder (`createCmsEditor()`); beide Wege laufen in denselben entprellten `syncEditorChange()` und erzeugen keinen doppelten Save. Der Holder-Listener bleibt für Checkboxen und Eingabefelder nötig.
+- Fremd-HTML aus der Zwischenablage und aus Altbeständen (`htmlToBlocks()`, `stripTags()` in `editor-init.js`) wird seit 4.3.4 in einem eigenen HTML-Dokument ohne Browsing-Kontext geparst (`document.implementation.createHTMLDocument()`): Bilder laden dort nicht, Handler wie `<img onerror>` laufen nicht, auch wenn Trusted Types oder CSP fehlen. Vorher geschah das in einem losgelösten `<div>` der Seite; abgefangen hat es nur die Trusted-Types-Standardrichtlinie (DOMPurify).
 - Gespeicherte Editor.js-JSON-Payloads werden serverseitig über `CMS\Services\EditorJs\EditorJsSanitizer` bereinigt; Client-Sanitizer der Tools sind nur Ergänzung.
 - Inline-HTML und Raw-Blöcke laufen über `CMS\Services\EditorJs\EditorJsHtmlSanitizer`: keine Event-Attribute, keine `javascript:`-Links, kontrollierte Link-/Asset-Schemata und strikt erlaubte Tags.
 - Der Frontend-Renderer sanitizt Raw-Blöcke erneut vor der Ausgabe, damit ältere oder importierte Inhalte nicht ungefiltert gerendert werden.

@@ -61,7 +61,7 @@ $tagCloud = meridian_get_tags(20); // [name, slug, count] – Links über den Sl
 
             <!-- Paginierung -->
             <?php if ($totalPages > 1): ?>
-            <nav class="pagination" aria-label="Seitennavigation">
+            <nav class="pagination" aria-label="<?php echo esc_html(meridian_t('theme.pagination.label')); ?>">
                 <?php
                 $baseUrl = SITE_URL . '/blog';
                 $qParts  = [];
@@ -77,7 +77,7 @@ $tagCloud = meridian_get_tags(20); // [name, slug, count] – Links über den Sl
                 if ($currentPage > 1): ?>
                 <a class="pagination-item pagination-item--prev"
                    href="<?php echo $baseUrl . $qBase . 'page=' . ($currentPage - 1); ?>"
-                   aria-label="Vorherige Seite">
+                   aria-label="<?php echo esc_html(meridian_t('theme.pagination.prev')); ?>">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                         <polyline points="15 18 9 12 15 6"/>
                     </svg>
@@ -113,7 +113,7 @@ $tagCloud = meridian_get_tags(20); // [name, slug, count] – Links über den Sl
                 if ($currentPage < $totalPages): ?>
                 <a class="pagination-item pagination-item--next"
                    href="<?php echo $baseUrl . $qBase . 'page=' . ($currentPage + 1); ?>"
-                   aria-label="Nächste Seite">
+                   aria-label="<?php echo esc_html(meridian_t('theme.pagination.next')); ?>">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                         <polyline points="9 18 15 12 9 6"/>
                     </svg>
@@ -126,12 +126,12 @@ $tagCloud = meridian_get_tags(20); // [name, slug, count] – Links über den Sl
             <!-- Empty State -->
             <div class="empty-state" style="text-align:center;padding:4rem 2rem;">
                 <p style="font-size:3rem;margin:0">📭</p>
-                <h2 style="margin:.75rem 0 .5rem;">Keine Artikel gefunden</h2>
+                <h2 style="margin:.75rem 0 .5rem;"><?php echo esc_html(meridian_t('theme.list.none_found')); ?></h2>
                 <?php if ($activeCategory || $activeTag): ?>
-                <p style="color:var(--ink-60)">Für diese Auswahl wurden keine Beiträge gefunden.</p>
-                <a href="<?php echo SITE_URL; ?>/blog" class="btn-solid" style="display:inline-block;margin-top:1rem;">Alle Artikel anzeigen</a>
+                <p style="color:var(--ink-60)"><?php echo esc_html(meridian_t('theme.list.none_for_filter')); ?></p>
+                <a href="<?php echo SITE_URL; ?>/blog" class="btn-solid" style="display:inline-block;margin-top:1rem;"><?php echo esc_html(meridian_t('theme.list.all_articles')); ?></a>
                 <?php else: ?>
-                <p style="color:var(--ink-60)">Die ersten Artikel erscheinen hier, sobald sie veröffentlicht werden.</p>
+                <p style="color:var(--ink-60)"><?php echo esc_html(meridian_t('theme.list.first_soon')); ?></p>
                 <?php endif; ?>
             </div>
             <?php endif; ?>
@@ -144,13 +144,13 @@ $tagCloud = meridian_get_tags(20); // [name, slug, count] – Links über den Sl
 
         <!-- Suche in Sidebar -->
         <div>
-            <div class="widget-title">Suche</div>
+            <div class="widget-title"><?php echo esc_html(meridian_t('theme.search.widget_title')); ?></div>
                 <form action="<?php echo SITE_URL; ?>/search" method="GET" role="search">
                     <div style="display:flex;gap:.5rem;">
                         <input type="search" name="q" class="form-control form-control--sm"
-                               placeholder="Artikel suchen …" autocomplete="off"
+                               placeholder="<?php echo esc_html(meridian_t('theme.search.articles_placeholder')); ?>" autocomplete="off"
                                value="<?php echo htmlspecialchars(\CMS\Http\Request::stringFromGet('q')); ?>">
-                        <button type="submit" class="btn-solid" aria-label="Suchen">
+                        <button type="submit" class="btn-solid" aria-label="<?php echo esc_html(meridian_t('theme.header.search_submit')); ?>">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                 <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
                             </svg>
@@ -162,7 +162,7 @@ $tagCloud = meridian_get_tags(20); // [name, slug, count] – Links über den Sl
         <!-- Aktuelle Beiträge -->
         <?php if (!empty($recentSidebar)): ?>
         <div>
-            <div class="widget-title">Aktuelle Beiträge</div>
+            <div class="widget-title"><?php echo esc_html(meridian_t('theme.widget.recent_posts')); ?></div>
             <?php $rNum = 1; foreach ($recentSidebar as $recent): $rArr = (array)$recent; ?>
             <div class="recent-item">
                 <div class="recent-num"><?php echo str_pad((string)$rNum++, 2, '0', STR_PAD_LEFT); ?></div>
@@ -171,7 +171,7 @@ $tagCloud = meridian_get_tags(20); // [name, slug, count] – Links über den Sl
                     <div class="rcat"><?php echo htmlspecialchars($rArr['category_name']); ?></div>
                     <?php endif; ?>
                     <a href="<?php echo htmlspecialchars(meridian_post_url($rArr), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($rArr['title']); ?></a>
-                    <time><?php echo time_ago($rArr['published_at'] ?? $rArr['created_at'] ?? ''); ?></time>
+                    <time><?php echo time_ago($rArr['published_at'] ?? $rArr['created_at'] ?? '', meridian_current_request_locale()); ?></time>
                 </div>
             </div>
             <?php endforeach; ?>
@@ -181,7 +181,7 @@ $tagCloud = meridian_get_tags(20); // [name, slug, count] – Links über den Sl
         <!-- Kategorien -->
         <?php if (!empty($sidebarCats)): ?>
         <div>
-            <div class="widget-title">Kategorien</div>
+            <div class="widget-title"><?php echo esc_html(meridian_t('theme.nav.categories')); ?></div>
             <?php foreach ($sidebarCats as $cat): ?>
             <div class="cat-row<?php echo ($activeCategory === ($cat['slug'] ?? '')) ? ' cat-row--active' : ''; ?>">
                 <a href="<?php echo htmlspecialchars(meridian_archive_url('category', (string) ($cat['slug'] ?? '')), ENT_QUOTES, 'UTF-8'); ?>">
@@ -198,7 +198,7 @@ $tagCloud = meridian_get_tags(20); // [name, slug, count] – Links über den Sl
         <!-- Tag Cloud -->
         <?php if (!empty($tagCloud)): ?>
         <div>
-            <div class="widget-title">Tags</div>
+            <div class="widget-title"><?php echo esc_html(meridian_t('theme.widget.tags')); ?></div>
             <div class="tag-cloud">
                 <?php foreach ($tagCloud as $tag): $tagLink = meridian_tag_link_data($tag); if ($tagLink['name'] === '') { continue; } ?>
                 <a href="<?php echo htmlspecialchars(meridian_archive_url('tag', $tagLink['slug']), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($tagLink['name'], ENT_QUOTES, 'UTF-8'); ?></a>

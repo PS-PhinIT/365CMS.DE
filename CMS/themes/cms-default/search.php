@@ -51,11 +51,11 @@ $searchResultUrl = static function (array $item) use ($searchLocale): string {
 };
 
 $searchTypeOptions = [
-    ''           => 'Alle Inhalte',
-    'posts'      => 'Beiträge',
-    'pages'      => 'Seiten',
-    'categories' => 'Kategorien',
-    'tags'       => 'Tags',
+    ''           => meridian_t('theme.search.type_all'),
+    'posts'      => meridian_t('theme.search.type_posts'),
+    'pages'      => meridian_t('theme.search.type_pages'),
+    'categories' => meridian_t('theme.search.type_categories'),
+    'tags'       => meridian_t('theme.search.type_tags'),
 ];
 if ($searchType !== '' && !isset($searchTypeOptions[$searchType])) {
     // Plugin-Scope (z. B. `messagecenter`) beim erneuten Suchen beibehalten.
@@ -70,8 +70,8 @@ if ($searchType !== '' && !isset($searchTypeOptions[$searchType])) {
     $searchTypeOptions[$searchType] = $searchTypeLabel;
 }
 $searchSortOptions = [
-    'relevance' => 'Relevanz',
-    'date'      => 'Neueste zuerst',
+    'relevance' => meridian_t('theme.search.sort_relevance'),
+    'date'      => meridian_t('theme.search.sort_date'),
 ];
 ?>
 
@@ -79,41 +79,41 @@ $searchSortOptions = [
     <div class="container search-header-inner">
         <h1 class="search-heading">
             <?php if ($query): ?>
-                Suchergebnisse für: <em><?php echo $query; ?></em>
+                <?php echo esc_html(meridian_t('theme.search.results_for')); ?> <em><?php echo $query; ?></em>
             <?php else: ?>
-                Suche
+                <?php echo esc_html(meridian_t('theme.search.heading')); ?>
             <?php endif; ?>
         </h1>
         <p class="search-sub">
             <?php if ($total > 0): ?>
-                <?php echo number_format($total); ?> Treffer gefunden
+                <?php echo esc_html(meridian_t($total === 1 ? 'theme.search.found_one' : 'theme.search.found', ['{count}' => meridian_number($total)])); ?>
                 <?php if ($totalPages > 1): ?>
-                    &ensp;·&ensp; Seite <?php echo $currentPage; ?> von <?php echo $totalPages; ?>
+                    &ensp;·&ensp; <?php echo esc_html(meridian_t('theme.search.page_of', ['{page}' => $currentPage, '{pages}' => $totalPages])); ?>
                 <?php endif; ?>
             <?php elseif (!empty($search_notice)): ?>
                 <?php echo htmlspecialchars((string) $search_notice, ENT_QUOTES, 'UTF-8'); ?>
             <?php elseif ($query): ?>
-                Keine Ergebnisse für „<?php echo $query; ?>“
+                <?php echo str_replace('{query}', $query, esc_html(meridian_t('theme.search.no_results'))); ?>
             <?php endif; ?>
         </p>
-        <!-- Suche verfeinern -->
+        <!-- Suche verfeinern (Texte in der Seitensprache, Audit 4.2 AP-14.5) -->
         <form class="search-form" action="<?php echo SITE_URL; ?>/search" method="GET" role="search">
             <input type="search" name="q" class="form-control"
                    value="<?php echo $query; ?>"
-                   placeholder="Erneut suchen …"
-                   aria-label="Suche verfeinern"
+                   placeholder="<?php echo esc_html(meridian_t('theme.search.again_placeholder')); ?>"
+                   aria-label="<?php echo esc_html(meridian_t('theme.search.refine')); ?>"
                    autocomplete="off">
-            <select name="type" class="form-control search-select" aria-label="Inhaltstyp" data-search-autosubmit>
+            <select name="type" class="form-control search-select" aria-label="<?php echo esc_html(meridian_t('theme.search.content_type')); ?>" data-search-autosubmit>
                 <?php foreach ($searchTypeOptions as $optionValue => $optionLabel): ?>
                 <option value="<?php echo htmlspecialchars((string) $optionValue, ENT_QUOTES, 'UTF-8'); ?>"<?php echo $searchType === (string) $optionValue ? ' selected' : ''; ?>><?php echo htmlspecialchars($optionLabel, ENT_QUOTES, 'UTF-8'); ?></option>
                 <?php endforeach; ?>
             </select>
-            <select name="sort" class="form-control search-select" aria-label="Sortierung" data-search-autosubmit>
+            <select name="sort" class="form-control search-select" aria-label="<?php echo esc_html(meridian_t('theme.search.sort_label')); ?>" data-search-autosubmit>
                 <?php foreach ($searchSortOptions as $optionValue => $optionLabel): ?>
                 <option value="<?php echo htmlspecialchars($optionValue, ENT_QUOTES, 'UTF-8'); ?>"<?php echo $searchSort === $optionValue ? ' selected' : ''; ?>><?php echo htmlspecialchars($optionLabel, ENT_QUOTES, 'UTF-8'); ?></option>
                 <?php endforeach; ?>
             </select>
-            <button type="submit" class="btn-solid">Suchen</button>
+            <button type="submit" class="btn-solid"><?php echo esc_html(meridian_t('theme.header.search_submit')); ?></button>
         </form>
     </div>
 </div>
@@ -171,13 +171,13 @@ $searchSortOptions = [
 
     <!-- Paginierung -->
     <?php if ($totalPages > 1): ?>
-    <nav class="pagination" aria-label="Seitennavigation">
+    <nav class="pagination" aria-label="<?php echo esc_html(meridian_t('theme.pagination.label')); ?>">
         <?php
         $qBase = '?' . http_build_query(array_filter(['q' => html_entity_decode($query, ENT_QUOTES, 'UTF-8'), 'type' => $searchType, 'sort' => $searchSort !== 'relevance' ? $searchSort : ''], static fn(string $value): bool => $value !== ''), '', '&amp;') . '&amp;';
         if ($currentPage > 1): ?>
         <a class="pagination-item pagination-item--prev"
            href="<?php echo SITE_URL . '/search' . $qBase . 'page=' . ($currentPage - 1); ?>"
-           aria-label="Vorherige Seite">
+           aria-label="<?php echo esc_html(meridian_t('theme.pagination.prev')); ?>">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                 <polyline points="15 18 9 12 15 6"/>
             </svg>
@@ -191,7 +191,7 @@ $searchSortOptions = [
         if ($currentPage < $totalPages): ?>
         <a class="pagination-item pagination-item--next"
            href="<?php echo SITE_URL . '/search' . $qBase . 'page=' . ($currentPage + 1); ?>"
-           aria-label="Nächste Seite">
+           aria-label="<?php echo esc_html(meridian_t('theme.pagination.next')); ?>">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                 <polyline points="9 18 15 12 9 6"/>
             </svg>
@@ -204,14 +204,14 @@ $searchSortOptions = [
     <!-- Keine Ergebnisse -->
     <div class="empty-state" style="text-align:center;padding:4rem 2rem;max-width:600px;margin:0 auto;">
         <p style="font-size:3rem;margin:0">🔍</p>
-        <h2 style="margin:.75rem 0 .5rem;">Nichts gefunden</h2>
-        <p style="color:var(--ink-60)">Für „<?php echo $query; ?>" wurden keine Inhalte gefunden.<br>Versuche andere Suchbegriffe oder durchstöbere den Blog.</p>
-        <a href="<?php echo SITE_URL; ?>/blog" class="btn-solid" style="display:inline-block;margin-top:1.25rem;">Blog durchsuchen</a>
+        <h2 style="margin:.75rem 0 .5rem;"><?php echo esc_html(meridian_t('theme.search.nothing_title')); ?></h2>
+        <p style="color:var(--ink-60)"><?php echo str_replace('{query}', $query, esc_html(meridian_t('theme.search.nothing_text'))); ?><br><?php echo esc_html(meridian_t('theme.search.nothing_hint')); ?></p>
+        <a href="<?php echo SITE_URL; ?>/blog" class="btn-solid" style="display:inline-block;margin-top:1.25rem;"><?php echo esc_html(meridian_t('theme.404.browse_blog')); ?></a>
     </div>
     <?php else: ?>
     <!-- Suchfeld ohne Query -->
     <div style="max-width:600px;margin:3rem auto;text-align:center;">
-        <p style="color:var(--ink-60);margin-bottom:1.5rem;">Gib einen Suchbegriff ein, um Artikel zu finden.</p>
+        <p style="color:var(--ink-60);margin-bottom:1.5rem;"><?php echo esc_html(meridian_t('theme.search.enter_term')); ?></p>
     </div>
     <?php endif; ?>
 

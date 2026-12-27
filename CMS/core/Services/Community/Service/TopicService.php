@@ -40,6 +40,7 @@ namespace CMS\Services\Community\Service;
 use CMS\Database;
 use CMS\Logger;
 use CMS\Services\Community\Repository\ForumRepository;
+use CMS\Services\Community\Repository\ModerationLogRepository;
 use CMS\Services\Community\Repository\PostRepository;
 use CMS\Services\Community\Repository\ReadStateRepository;
 use CMS\Services\Community\Repository\TopicRepository;
@@ -91,6 +92,7 @@ final class TopicService
     private PostRepository $posts;
     private ReadStateRepository $readStates;
     private UserStatsRepository $stats;
+    private ModerationLogRepository $log;
     private CounterBook $book;
     private WriteGate $gate;
     private ?AttachmentService $attachmentService = null;
@@ -125,6 +127,7 @@ final class TopicService
         $this->posts = new PostRepository($this->db);
         $this->readStates = new ReadStateRepository($this->db);
         $this->stats = new UserStatsRepository($this->db);
+        $this->log = new ModerationLogRepository($this->db);
         $this->book = new CounterBook($this->db);
         $this->gate = new WriteGate($guard);
     }
@@ -399,9 +402,14 @@ final class TopicService
      * (`repeatedDelete()`), damit ein Doppelklick auf „Thema löschen“ nach dem Erfolg keine Fehlermeldung zeigt; jede andere
      * Ablehnung (Sperre, Modul aus, kein Konto, fremdes Thema) bleibt eine Ablehnung.
      *
+     * Löscht die Moderation ein fremdes Thema (auch über die Sammelaktion), schreibt die Löschung in derselben Transaktion einen
+     * Eintrag `topic.delete` ins Moderationsprotokoll (`$reason` normalisiert wie `PostService::normalizeReason()`, Detail `from`);
+     * scheitert das Schreiben, bleibt das Thema unverändert (`db_error`). Eigene Themen des Starters bleiben ohne Protokoll (seit
+     * 4.3.4, Audit 4.2 AP-11.11; vorher fehlte der Eintrag und der Grund ging verloren).
+     *
      * @return array<string, mixed> bei Erfolg `topic_id`, `forum_id`, `previous_status`, `mode`
      */
-    public function delete(int $userId, int $topicId): array
+    public function delete(int $userId, int $topicId, ?string $reason = null): array
     {
         if ($topicId < 1) {
             return self::failure('invalid_input');
@@ -422,6 +430,7 @@ final class TopicService
             return self::failure('invalid_input');
         }
         $now = gmdate('Y-m-d H:i:s', $nowTs);
+        $reason = PostService::normalizeReason($reason);
 
         try {
             $result = null;
@@ -440,7 +449,7 @@ final class TopicService
                 // Mitgliedersperre trifft dann vorhandene Zeilen (keine Lückensperre).
                 $plan = $this->book->plan($topicId, $topic['user_id'] === null ? null : (int) $topic['user_id']);
                 $this->book->prepare($plan, $now);
-                $result = Transaction::run($this->db, fn (): ?array => $this->deleteLocked($userId, $topicId, $forumId, $moderates, $nowTs, $now, $plan));
+                $result = Transaction::run($this->db, fn (): ?array => $this->deleteLocked($userId, $topicId, $forumId, $moderates, $nowTs, $now, $plan, $reason));
             }
         } catch (\PDOException | \RuntimeException $e) {
             return $this->databaseError('topic.delete', $e, ['topic_id' => $topicId]);
@@ -487,7 +496,7 @@ final class TopicService
      * @param list<int> $plan Plan der Statistikzeilen (`CounterBook::plan()`); gesperrt werden Plan und Autorenkreis unter der Themensperre
      * @return array<string, mixed>|null null: das Thema hat das Forum gewechselt, der Aufrufer beginnt von vorn
      */
-    private function deleteLocked(int $userId, int $topicId, int $forumId, bool $moderates, int $nowTs, string $now, array $plan): ?array
+    private function deleteLocked(int $userId, int $topicId, int $forumId, bool $moderates, int $nowTs, string $now, array $plan, ?string $reason = null): ?array
     {
         // Sperrreihenfolge: Forum → Thema → veröffentlichte Beiträge (Autorenkreis) → Statistik der Mitglieder (aufsteigend), alles vor
         // der ersten nicht sperrenden Leseanweisung.
@@ -527,6 +536,19 @@ final class TopicService
         $this->topics->update($topicId, ['status' => 'deleted', 'previous_status' => $previous, 'trashed_at' => $now, 'trashed_by' => $userId, 'updated_at' => $now]);
         if ($previous === 'published') {
             $this->book->topicUnpublished($forum, ['status' => 'deleted'] + $topic, $plan, $now);
+        }
+        if ($moderates && ($topic['user_id'] === null || (int) $topic['user_id'] !== $userId)) {
+            // Löschen durch die Moderation steht im Protokoll (seit 4.3.4, Audit 4.2 AP-11.11), in derselben Transaktion wie die Wirkung.
+            $this->log->add([
+                'actor_id' => $userId,
+                'action' => 'topic.delete',
+                'target_type' => 'topic',
+                'target_id' => $topicId,
+                'forum_id' => $forumId,
+                'reason' => $reason,
+                'details' => ['from' => $previous],
+                'created_at' => $now,
+            ]);
         }
 
         return $done;

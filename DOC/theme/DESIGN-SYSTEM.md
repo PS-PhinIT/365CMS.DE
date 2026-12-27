@@ -49,6 +49,7 @@ Grundtypografie: 15 px, Zeilenhöhe 1,6, Sticky-Footer-Layout (`body` als Flex-S
 - Eigene Styles: `CMS/assets/css/admin*.css` (u. a. `admin-plugins.css` für ein einheitliches Plugin-Design), `member-dashboard.css`, `editorjs-content.css` (Inhaltsdarstellung), `hub-sites.css`, `cms-cookie-consent.css`, `cms-mfa.css`.
 - Mitglieder-Dashboard-Farben (Primär, Akzent, Hintergrund, Karten, Text, Rahmen) werden im Admin unter *Mitglieder-Dashboard → Design* gesetzt.
 - Login-Seiten der CMS-Loginseite haben ein eigenes, konfigurierbares Farbschema ([../admin/themes-design/CMS-LOGINPAGE.md](../admin/themes-design/CMS-LOGINPAGE.md)).
+- Das Theme-Stylesheet wird über den Hook `head` auch im Mitgliederbereich geladen. Seit 4.3.4 setzt `member-dashboard.css` die Regeln für Beitragskarten dort zurück (`body.member-shell`): Absätze in Karten werden nicht mehr auf drei Zeilen gekürzt, Karten schneiden keinen Inhalt ab (`overflow: visible`), der Kartenfuß ist keine Flexzeile mehr (`text-end` wirkt wieder). Karten mit langen Hinweisen werden dadurch höher. Ein Theme, das im Mitgliederbereich bewusst kürzen will, braucht eine eigene Klasse mit höherer Spezifität.
 
 ### Gestaltungsregeln
 
@@ -56,6 +57,7 @@ Grundtypografie: 15 px, Zeilenhöhe 1,6, Sticky-Footer-Layout (`body` als Flex-S
 2. Kontraste mindestens WCAG AA (Text 4,5:1 auf `--ground`/`--surface`), Fokusrahmen und Formularränder mindestens 3:1 (WCAG 1.4.11); `cms-default` erfüllt das seit 4.2.14. Den Seitenfuß gestaltet `cms-default` nur über `.site-footer`, nicht über das Element `footer`, damit Fußzeilen in Inhalten (z. B. Community-Beiträge) ihre eigenen Farben behalten.
 3. Keine Inline-`style`-Attribute (CSP ohne `'unsafe-inline'`); der Core schreibt sie nur in vollständigen HTML-Seiten in Nonce-Klassen um, nicht in AJAX-Antworten oder per JavaScript gesetzt ([THEME-DEVELOPMENT.md §5](THEME-DEVELOPMENT.md#5-sicherheit--csp)).
 4. Responsiv: Breakpoint des mobilen Menüs bei 720 px.
+5. Textabstände (WCAG 1.4.12): Zeilenhöhe 1,5, Buchstabenabstand 0,12 em, Wortabstand 0,16 em und Absatzabstand 2 em dürfen keinen Text abschneiden oder überdecken. Admin und Mitgliederbereich kürzen deshalb seit 4.3.4 keine Beschriftungen mehr mit „…“, wo der volle Text sonst fehlt: Einträge der Mitglieder-Navigation, Name der aktuellen Seite in der Admin-Topbar und die Begrüßungszeile des Dashboards brechen um; im Seitenkopf des Admins rutschen Aktionsbuttons unter den Titel, statt ihn zu überdecken; Buttons in Karten brechen bei schmalen Fenstern (unter 576 px) um. Bewusst einzeilig bleiben Abzeichen (`.badge`), Datentabellen in ihrem Bildlauf, die übergeordneten Stufen der Topbar (Links mit vollem Ziel) und die Teaser der Startseite (Volltext im verlinkten Beitrag).
 
 ### Verwandte Dokumente
 

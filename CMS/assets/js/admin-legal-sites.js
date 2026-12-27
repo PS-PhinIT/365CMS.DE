@@ -116,6 +116,8 @@
                 var isActive = button.getAttribute('data-legal-profile-tab') === tabKey;
                 button.classList.toggle('active', isActive);
                 button.setAttribute('aria-selected', isActive ? 'true' : 'false');
+                // Roving tabindex (WAI-ARIA Tabs): nur der aktive Reiter liegt in der Tab-Reihenfolge.
+                button.setAttribute('tabindex', isActive ? '0' : '-1');
             });
 
             tabSections.forEach(function (section) {
@@ -129,9 +131,34 @@
             });
         }
 
-        tabButtons.forEach(function (button) {
+        tabButtons.forEach(function (button, index) {
             button.addEventListener('click', function () {
                 activateTab(button.getAttribute('data-legal-profile-tab') || 'profile');
+            });
+            // Tastatur wie bei Bootstrap-Reitern: Pfeil links/rechts wechselt, Pos1/Ende springen an den Rand (automatische Aktivierung).
+            button.addEventListener('keydown', function (event) {
+                var target = -1;
+
+                switch (event.key) {
+                    case 'ArrowRight':
+                        target = (index + 1) % tabButtons.length;
+                        break;
+                    case 'ArrowLeft':
+                        target = (index - 1 + tabButtons.length) % tabButtons.length;
+                        break;
+                    case 'Home':
+                        target = 0;
+                        break;
+                    case 'End':
+                        target = tabButtons.length - 1;
+                        break;
+                    default:
+                        return;
+                }
+
+                event.preventDefault();
+                activateTab(tabButtons[target].getAttribute('data-legal-profile-tab') || 'profile');
+                tabButtons[target].focus();
             });
         });
 

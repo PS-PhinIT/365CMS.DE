@@ -60,7 +60,7 @@ Standardwerte werden nie ungefragt in die Datenbank geschrieben; gespeichert wer
 - **Freigaben:** Beiträge neuer Mitglieder (`new_member_approval_posts`), von Wortfilter-Regeln „prüfen“ oder von Spam-Signalen landen in der Warteschlange. Ablehnen verlangt einen Grund, wenn `moderation_reason_required` gilt. Das einheitliche Tor ist `WriteGate`: Wortfilter/Zählung vor `CommunityAccess`, `screen()` danach.
 - **Meldungen:** ab `report_hide_threshold` offenen Meldungen wird ein Beitrag automatisch ausgeblendet. Erledigen schreibt ins Protokoll.
 - **Sperren:** `write` (nur lesen, nicht schreiben) oder `full` (kein Zugang), befristet oder unbefristet. Wer nur `community.moderate` besitzt (einschließlich Systemrolle `moderator`), ist auf `moderator_ban_max_days` begrenzt; dauerhaft und länger verlangt `community.ban`.
-- **Protokoll:** jede Moderationsaktion mit Zeit, Konto und Grund; Löschfrist siehe unten.
+- **Protokoll:** jede Moderationsaktion mit Zeit, Konto und Grund; Löschfrist siehe unten. Dazu gehört seit 4.3.4 auch das Löschen fremder Themen und Beiträge durch die Moderation, einzeln wie über die Sammelaktion unter `/admin/community-topics` (`topic.delete`/`post.delete` mit Grund und vorherigem Status); eigene Löschungen von Autoren und Themenstartern stehen nicht im Protokoll. Scheitert der Protokolleintrag, unterbleibt die Löschung.
 - **Systemrolle:** `moderator` arbeitet im Frontend und im Mitgliederbereich, nicht unter `/admin`. Sie ist gegen automatische Registrierung und als SSO-Standardrolle gesperrt, wird bei der automatischen SSO-E-Mail-Verknüpfung wie `admin`/`editor`/`author` ausgeschlossen und bleibt über eine ausdrückliche Entra-Mapping-Regel erreichbar.
 
 ### Spam und Captcha

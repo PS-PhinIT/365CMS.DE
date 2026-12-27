@@ -19,11 +19,11 @@ if (!defined('ABSPATH')) {
 $ovItems = is_array($overviewItems ?? null) ? $overviewItems : [];
 $ovIsTag = ($overviewType ?? 'tag') === 'tag';
 $ovParam = $ovIsTag ? 'tag' : 'category';
-$ovNoun  = $ovIsTag ? 'Tags' : 'Kategorien';
+$ovNoun  = $ovIsTag ? meridian_t('theme.widget.tags') : meridian_t('theme.nav.categories');
 $ovQuery = is_string($query ?? null) ? trim($query) : '';
 ?>
 <?php if (!empty($ovItems)): ?>
-<div class="section-label"><h2>Alle <?php echo $ovNoun; ?></h2></div>
+<div class="section-label"><h2><?php echo str_replace('{items}', esc_html($ovNoun), esc_html(meridian_t('theme.archive.overview_all'))); ?></h2></div>
 
 <div class="card-grid">
     <?php foreach ($ovItems as $ovItem):
@@ -47,8 +47,8 @@ $ovQuery = is_string($query ?? null) ? trim($query) : '';
             <p><?php echo htmlspecialchars($ovDesc, ENT_QUOTES, 'UTF-8'); ?></p>
             <?php endif; ?>
             <div class="card-footer" style="margin-top:auto;">
-                <span class="cat-count"><?php echo number_format($ovCount); ?> Artikel</span>
-                <a href="<?php echo $ovHref; ?>" class="read-link">Anzeigen →</a>
+                <span class="cat-count"><?php echo esc_html(meridian_t($ovCount === 1 ? 'theme.archive.articles_one' : 'theme.archive.articles', ['{count}' => meridian_number($ovCount)])); ?></span>
+                <a href="<?php echo $ovHref; ?>" class="read-link"><?php echo esc_html(meridian_t('theme.archive.show')); ?></a>
             </div>
         </div>
     </div>
@@ -58,14 +58,14 @@ $ovQuery = is_string($query ?? null) ? trim($query) : '';
 <?php else: ?>
 <div class="empty-state" style="text-align:center;padding:4rem 2rem;">
     <p style="font-size:3rem;margin:0;"><?php echo $ovIsTag ? '🏷️' : '📭'; ?></p>
-    <h2 style="margin:.75rem 0 .5rem;">Keine <?php echo $ovNoun; ?> gefunden</h2>
+    <h2 style="margin:.75rem 0 .5rem;"><?php echo str_replace('{items}', esc_html($ovNoun), esc_html(meridian_t('theme.archive.overview_none'))); ?></h2>
     <p style="color:var(--ink-muted);">
         <?php if ($ovQuery !== ''): ?>
-        Für „<?php echo htmlspecialchars($ovQuery, ENT_QUOTES, 'UTF-8'); ?>“ wurden keine passenden <?php echo $ovNoun; ?> gefunden.
+        <?php echo strtr(esc_html(meridian_t('theme.archive.overview_no_match')), ['{query}' => htmlspecialchars($ovQuery, ENT_QUOTES, 'UTF-8'), '{items}' => esc_html($ovNoun)]); ?>
         <?php else: ?>
-        Es wurden noch keine <?php echo $ovNoun; ?> mit veröffentlichten Artikeln angelegt.
+        <?php echo str_replace('{items}', esc_html($ovNoun), esc_html(meridian_t('theme.archive.overview_empty'))); ?>
         <?php endif; ?>
     </p>
-    <a href="<?php echo SITE_URL; ?>/blog" class="btn-solid" style="display:inline-block;margin-top:1rem;">Alle Artikel anzeigen</a>
+    <a href="<?php echo SITE_URL; ?>/blog" class="btn-solid" style="display:inline-block;margin-top:1rem;"><?php echo esc_html(meridian_t('theme.list.all_articles')); ?></a>
 </div>
 <?php endif; ?>

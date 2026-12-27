@@ -1476,6 +1476,55 @@ T::run('Massenaktion: Grenzen, je Element eigene Transaktion und Hooks, ein Fehl
     T::same('reason_required', mdOutcome($w->mod->bulk($mod, 'topic.hide', [$t3])), 'Pflichtgrund einmal vorab');
 });
 
+T::run('Massenaktion Löschen: Protokoll mit Moderator, Grund und vorherigem Status; eigene Löschung ohne Eintrag; Protokollfehler ohne Wirkung (Audit 4.2 AP-11.11)', static function (): void {
+    $w = new MdWorld();
+    $mod = $w->db->user(['role' => 'moderator']);
+    $s = $w->db->user();
+    $a = $w->db->user();
+    $f1 = $w->db->forum();
+    [$t, $p] = mdSeed($w, $f1, $s, [[$a, 'published'], [$a, 'published'], [$a, 'pending'], [$a, 'published']]);
+    [$t2] = mdSeed($w, $f1, $s, [], ['at' => 600]);
+    [$t3] = mdSeed($w, $f1, $s, [], ['at' => 700]);
+    [$t4] = mdSeed($w, $f1, $s, [], ['at' => 800]);
+    $w->recount();
+    $rowsOf = static fn (array $rows): array => array_map(static fn (array $r): array => [
+        $r['action'], $r['target_type'], (int) $r['target_id'], $r['actor_id'] === null ? null : (int) $r['actor_id'], (int) $r['forum_id'], $r['reason'], json_decode((string) $r['details_json'], true),
+    ], $rows);
+
+    $deleted = $w->mod->bulk($mod, 'post.delete', [$p[1], $p[3]], ['reason' => '  Aufräumen  ']);
+    T::same(2, $deleted['done'] ?? null, 'zwei Beiträge gelöscht');
+    T::same([
+        ['post.delete', 'post', $p[1], $mod, $f1, 'Aufräumen', ['from' => 'published', 'solution_cleared' => false]],
+        ['post.delete', 'post', $p[3], $mod, $f1, 'Aufräumen', ['from' => 'pending', 'solution_cleared' => false]],
+    ], $rowsOf($w->logRows()), 'je Beitrag ein Eintrag post.delete mit Moderator, Forum, normalisiertem Grund und vorherigem Status');
+    $count = count($w->logRows());
+    $again = $w->mod->bulk($mod, 'post.delete', [$p[1]], ['reason' => 'Nochmal']);
+    T::same([[['id' => $p[1], 'success' => true, 'changed' => false]], $count], [$again['items'] ?? null, count($w->logRows())], 'wiederholtes Löschen: kein weiterer Eintrag');
+
+    $own = $w->mod->bulk($a, 'post.delete', [$p[2]], ['reason' => 'Eigener']);
+    T::same([1, 'author', $count], [$own['done'] ?? null, $w->post($p[2])['status_reason'], count($w->logRows())], 'eigene Löschung des Autors: kein Eintrag');
+    $ownTopic = $w->mod->bulk($s, 'topic.delete', [$t4]);
+    T::same([1, 'deleted', $count], [$ownTopic['done'] ?? null, $w->topic($t4)['status'], count($w->logRows())], 'eigenes Thema des Starters: kein Eintrag');
+
+    $topics = $w->mod->bulk($mod, 'topic.delete', [$t2], ['reason' => 'Doppelt']);
+    $rows = $w->logRows();
+    T::same([1, ['topic.delete', 'topic', $t2, $mod, $f1, 'Doppelt', ['from' => 'published']]], [$topics['done'] ?? null, $rowsOf([end($rows)])[0]], 'topic.delete mit Grund und vorherigem Status');
+    $plain = $w->mod->bulk($mod, 'topic.delete', [$t3]);
+    $rows = $w->logRows();
+    T::same([1, ['topic.delete', 'topic', $t3, $mod, $f1, null, ['from' => 'published']]], [$plain['done'] ?? null, $rowsOf([end($rows)])[0]], 'ohne Grund: Eintrag mit reason NULL');
+    mdAudit($w, 'Sammellöschung mit Protokoll');
+
+    $snapshot = $w->snapshot();
+    $w->hooks = [];
+    $w->db->failOn = ['/^INSERT INTO cms_community_moderation_log/'];
+    $failed = $w->mod->bulk($mod, 'post.delete', [$p[4]], ['reason' => 'Aufräumen']);
+    $failedTopic = $w->mod->bulk($mod, 'topic.delete', [$t]);
+    $w->db->failOn = [];
+    T::same([[['id' => $p[4], 'success' => false, 'error' => 'db_error']], [['id' => $t, 'success' => false, 'error' => 'db_error']], [], false],
+        [$failed['items'] ?? null, $failedTopic['items'] ?? null, $w->hooks, $w->db->getPdo()->inTransaction()], 'Protokoll scheitert: db_error, kein Hook, keine offene Transaktion');
+    T::same($snapshot, $w->snapshot(), 'Beitrag und Thema unverändert (die Rücknahme nimmt alles mit)');
+});
+
 // ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 // Protokoll (M7)
 // ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

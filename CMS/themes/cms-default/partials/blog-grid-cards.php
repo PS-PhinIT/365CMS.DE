@@ -37,7 +37,7 @@ $svgs = [
     '<path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/>',
 ];
 ?>
-<div class="section-label"><h2>Weitere Artikel</h2></div>
+<div class="section-label"><h2><?php echo esc_html(meridian_t('theme.list.more_articles')); ?></h2></div>
 
 <div class="card-grid">
     <?php foreach ($gridPosts as $i => $item): ?>
@@ -50,7 +50,7 @@ $svgs = [
             !empty($item->excerpt) ? $item->excerpt : meridian_excerpt($item->content ?? '', 160)
         );
         $gDate    = !empty($item->published_at ?? $item->created_at ?? '')
-                    ? time_ago($item->published_at ?? $item->created_at)
+                    ? time_ago($item->published_at ?? $item->created_at, meridian_current_request_locale())
                     : '';
         $gImageReference = (string) ($item->featured_image ?? '');
         // Release-Prüfung 4.1.0 (PERF, cwv:8): Breiten-srcset aus vorhandenen Bildgrößen, sonst wie bisher.

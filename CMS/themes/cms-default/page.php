@@ -19,7 +19,7 @@ $pageTitle = htmlspecialchars($pageTitleRaw, ENT_QUOTES, 'UTF-8');
 $pageContent = (string) ($page['content'] ?? '');
 $pageUpdated = (string) ($page['content_updated_at'] ?? '');
 $pageUpdatedLabel = $pageUpdated !== '' ? meridian_format_date($pageUpdated, false) : '';
-$pageUpdatedAgo = $pageUpdated !== '' ? time_ago($pageUpdated) : '';
+$pageUpdatedAgo = $pageUpdated !== '' ? time_ago($pageUpdated, meridian_current_request_locale()) : '';
 $pageExcerptRaw = trim((string) ($page['meta_description'] ?? ''));
 $pageExcerpt = $pageExcerptRaw !== '' ? htmlspecialchars($pageExcerptRaw, ENT_QUOTES, 'UTF-8') : '';
 $pageSlug = trim((string) ($page['slug'] ?? ''));
