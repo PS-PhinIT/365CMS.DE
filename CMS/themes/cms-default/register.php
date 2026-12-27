@@ -129,7 +129,14 @@ $passwordPolicyHint = 'Mindestens 12 Zeichen sowie Groß-/Kleinbuchstabe, Zahl u
                         Ich akzeptiere die
                         <a href="<?php echo SITE_URL; ?>/agb" target="_blank">Nutzungsbedingungen</a>
                         und die
-                        <a href="<?php echo SITE_URL; ?>/datenschutz" target="_blank">Datenschutzerklärung</a>.
+                        <?php
+                        // Audit 4.3.6 (REFS-18): zugeordnete, veröffentlichte Datenschutzerklärung statt festem /datenschutz (oft 404).
+                        $registerPrivacyUrl = class_exists(\CMS\Services\Legal\LegalPageLinks::class)
+                            ? \CMS\Services\Legal\LegalPageLinks::privacyUrl()
+                            : '';
+                        $registerPrivacyHref = str_starts_with($registerPrivacyUrl, '/') ? SITE_URL . $registerPrivacyUrl : $registerPrivacyUrl;
+                        ?>
+                        <?php if ($registerPrivacyHref !== ''): ?><a href="<?php echo htmlspecialchars($registerPrivacyHref, ENT_QUOTES, 'UTF-8'); ?>" target="_blank">Datenschutzerklärung</a><?php else: ?>Datenschutzerklärung<?php endif; ?>.
                         <span style="color:#ef4444;">*</span>
                     </label>
                 </div>

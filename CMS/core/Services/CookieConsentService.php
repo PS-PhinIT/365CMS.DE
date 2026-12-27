@@ -71,7 +71,8 @@ final class CookieConsentService
             'acceptText' => $this->getSetting('cookie_accept_text', 'Akzeptieren'),
             'rejectText' => $this->getSetting('cookie_reject_text', 'Ablehnen'),
             'essentialText' => $this->getSetting('cookie_essential_text', 'Nur Essenzielle'),
-            'policyUrl' => $this->sanitizeUrl($this->getSetting('cookie_policy_url', '/datenschutz')),
+            // Audit 4.3.6 (REFS-18): nur eine veröffentlichte Seite (bzw. externe Adresse); sonst kein Link statt 404.
+            'policyUrl' => $this->resolvePolicyUrl(),
             // Audit 4.2.0 (AP-17.6): Impressum im Banner, weil der Banner die Links im Seitenfuß verdeckt.
             'imprintUrl' => Legal\LegalPageLinks::published()['imprint']['path'] ?? '',
             'preferencesUrl' => SITE_URL . '/cookie-einstellungen',
@@ -306,7 +307,7 @@ final class CookieConsentService
 
         return [
             'enabled' => $this->isEnabled(),
-            'policy_url' => $this->sanitizeUrl($this->getSetting('cookie_policy_url', '/datenschutz')),
+            'policy_url' => $this->resolvePolicyUrl(),
             'preferences_url' => SITE_URL . '/cookie-einstellungen',
             'updated_at' => $this->getSetting('cookie_scan_last_run', ''),
             'categories' => array_values($categories),
@@ -323,7 +324,7 @@ final class CookieConsentService
         $enabledLabel = !empty($overview['enabled']) ? 'Aktiv verwaltbar' : 'Der Consent-Banner ist derzeit deaktiviert';
         $categories = (array)($overview['categories'] ?? []);
         $serviceCount = (int)($overview['service_count'] ?? 0);
-        $policyUrl = (string)($overview['policy_url'] ?? '/datenschutz');
+        $policyUrl = (string)($overview['policy_url'] ?? '');
         $acceptText = trim($this->getSetting('cookie_accept_text', 'Akzeptieren'));
         $rejectText = trim($this->getSetting('cookie_reject_text', 'Ablehnen'));
         $matomo = (array)($overview['matomo'] ?? []);
@@ -351,7 +352,9 @@ final class CookieConsentService
         $html .= '</div>';
         $html .= '<p data-cms-consent-status-detail>Die aktuelle Auswahl wird in deinem Browser gespeichert. Änderungen wirken sofort und können jederzeit erneut geöffnet werden.</p>';
         $html .= '<div class="cms-consent-meta-list">';
-        $html .= '<div><span>Datenschutzerklärung</span><a href="' . $this->escapeAttr($policyUrl) . '">Jetzt öffnen</a></div>';
+        if ($policyUrl !== '') {
+            $html .= '<div><span>Datenschutzerklärung</span><a href="' . $this->escapeAttr($policyUrl) . '">Jetzt öffnen</a></div>';
+        }
         $html .= '<div><span>Essenzielle Dienste</span><strong>Immer aktiv</strong></div>';
         $html .= '<div><span>Optionale Kategorien</span><strong>' . max(0, count($categories) - 1) . '</strong></div>';
         $html .= '</div>';
@@ -612,6 +615,20 @@ final class CookieConsentService
     private function sanitizeHexColor(string $hex): string
     {
         return preg_match('/^#[a-f0-9]{6}$/i', $hex) === 1 ? $hex : '#3b82f6';
+    }
+
+    /**
+     * Audit 4.3.6 (REFS-18): Datenschutz-Link des Banners über Legal\LegalPageLinks::privacyUrl(); die Einstellung
+     * `cookie_policy_url` gilt nur, wenn sie extern ist oder auf eine veröffentlichte Seite zeigt. '' = kein Link.
+     */
+    private function resolvePolicyUrl(): string
+    {
+        $configured = trim($this->getSetting('cookie_policy_url', ''));
+        if ($configured !== '' && $this->sanitizeUrl($configured) !== $configured) {
+            $configured = '';
+        }
+
+        return Legal\LegalPageLinks::privacyUrl($configured);
     }
 
     private function sanitizeUrl(string $url): string
