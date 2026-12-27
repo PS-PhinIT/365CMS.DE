@@ -415,7 +415,7 @@ location ~ ^/(?:admin|member)(?:/|$) {
 }
 ```
 
-Do not serve `config/`, `logs/`, `cache/`, `backups/`, `private/` or `core/` as static files, nor the working directories of a file restore (`.365cms_restore_*`, up to 4.3.2 without the dot). Nginx ignores `.htaccess`, so the private paths must be mirrored explicitly:
+Do not serve `config/`, `logs/`, `cache/`, `backups/`, `private/` or `core/` as static files, nor the working directories of a file restore (`.365cms_restore_*`, up to 4.3.2 without the dot) or of a running update (`365cms_upd_stage_*`, `365cms_upd_backup_*` in `plugins/`, `themes/` and next to the CMS directory), nor the version manifest `update.json` of a Git checkout. Nginx ignores `.htaccess`, so the private paths must be mirrored explicitly:
 
 ```nginx
 # Private runtime paths, bundled libraries and installer internals
@@ -424,6 +424,8 @@ location ~ ^/(?:config|core|logs|backups|cache|private|vendor)(?:/|$) { return 4
 location ~* ^/(?:config\.php|cli\.php|update-recover\.php|composer\.(?:json|lock)|package(?:-lock)?\.json|phpunit\.xml(?:\.dist)?|README(?:\.md)?|Changelog(?:_old)?\.md)$ { return 403; }
 location ~ ^/install/.+\.php$ { return 403; }
 location ~ ^/\.?365cms_restore_ { return 403; }
+location ~ /365cms_upd_(?:stage|backup)_ { return 403; }
+location = /update.json { return 403; }
 location ~ /\.(?!well-known/) { return 403; }
 location ~ (?:\.(?:bak|old|orig|save|swp|swo|tmp|dist)|~)$ { return 403; }
 
@@ -452,7 +454,7 @@ location ~ ^/uploads/ {
 }
 ```
 
-Nginx evaluates regex locations in order: keep these rules above your `location ~ \.php$` FastCGI handler and the `cache/optimized-assets` rule before the generic private-path rule. A regular expression containing `{` or `}` must be quoted, otherwise `nginx -t` rejects the configuration. Static files get no security headers from 365CMS (only PHP responses do), so the upload location sets `nosniff` and a Content Security Policy without scripts itself, as `.htaccess` does on Apache.
+Nginx evaluates regex locations in order: keep these rules above your `location ~ \.php$` FastCGI handler and the `cache/optimized-assets` rule before the generic private-path rule. A regular expression containing `{` or `}` must be quoted, otherwise `nginx -t` rejects the configuration. Static files get no security headers from 365CMS (only PHP responses do), so the upload location sets `nosniff` and a Content Security Policy without scripts itself. On Apache, `.htaccess` sets the same policy for static files under `uploads/` since 4.3.6 (up to 4.3.5 they only got the general fallback policy with `script-src 'self'`).
 
 Compression and browser caching: on Apache, `.htaccess` enables Brotli/Deflate and sets `Cache-Control`/`Expires`. Nginx ignores both, and stock Nginx compresses only `text/html` and sends no `Cache-Control` for static files. Without the following rules `style.css` is sent as about 97 KB instead of about 17 KB, and every page view revalidates each asset. Put the compression directives in the `server` (or `http`) block and use the two cache locations in place of the `assets|themes|plugins` location above; the uploads cache location goes before the general `^/uploads/` location:
 
@@ -555,7 +557,7 @@ location ~ ^/(?:admin|member)(?:/|$) {
 }
 ```
 
-`config/`, `logs/`, `cache/`, `backups/`, `private/` und `core/` nicht als statische Dateien ausliefern, ebenso wenig die Arbeitsverzeichnisse einer Datei-Wiederherstellung (`.365cms_restore_*`, bis 4.3.2 ohne Punkt). Nginx wertet keine `.htaccess` aus, deshalb müssen die privaten Pfade ausdrücklich nachgebildet werden:
+`config/`, `logs/`, `cache/`, `backups/`, `private/` und `core/` nicht als statische Dateien ausliefern, ebenso wenig die Arbeitsverzeichnisse einer Datei-Wiederherstellung (`.365cms_restore_*`, bis 4.3.2 ohne Punkt) und eines laufenden Updates (`365cms_upd_stage_*`, `365cms_upd_backup_*` in `plugins/`, `themes/` und neben dem CMS-Verzeichnis) sowie das Versionsmanifest `update.json` eines Git-Checkouts. Nginx wertet keine `.htaccess` aus, deshalb müssen die privaten Pfade ausdrücklich nachgebildet werden:
 
 ```nginx
 # Private Runtime-Pfade, gebündelte Libraries und Installer-Interna
@@ -564,6 +566,8 @@ location ~ ^/(?:config|core|logs|backups|cache|private|vendor)(?:/|$) { return 4
 location ~* ^/(?:config\.php|cli\.php|update-recover\.php|composer\.(?:json|lock)|package(?:-lock)?\.json|phpunit\.xml(?:\.dist)?|README(?:\.md)?|Changelog(?:_old)?\.md)$ { return 403; }
 location ~ ^/install/.+\.php$ { return 403; }
 location ~ ^/\.?365cms_restore_ { return 403; }
+location ~ /365cms_upd_(?:stage|backup)_ { return 403; }
+location = /update.json { return 403; }
 location ~ /\.(?!well-known/) { return 403; }
 location ~ (?:\.(?:bak|old|orig|save|swp|swo|tmp|dist)|~)$ { return 403; }
 
@@ -592,7 +596,7 @@ location ~ ^/uploads/ {
 }
 ```
 
-Nginx prüft Regex-Locations in Reihenfolge: Diese Regeln über dem `location ~ \.php$`-FastCGI-Handler platzieren und die `cache/optimized-assets`-Regel vor der allgemeinen Sperrregel. Reguläre Ausdrücke mit `{` oder `}` müssen in Anführungszeichen stehen, sonst lehnt `nginx -t` die Konfiguration ab. Statische Dateien erhalten keine Sicherheits-Header vom CMS (nur PHP-Antworten), deshalb setzt die Upload-Location `nosniff` und eine Content Security Policy ohne Skripte selbst, wie die `.htaccess` unter Apache.
+Nginx prüft Regex-Locations in Reihenfolge: Diese Regeln über dem `location ~ \.php$`-FastCGI-Handler platzieren und die `cache/optimized-assets`-Regel vor der allgemeinen Sperrregel. Reguläre Ausdrücke mit `{` oder `}` müssen in Anführungszeichen stehen, sonst lehnt `nginx -t` die Konfiguration ab. Statische Dateien erhalten keine Sicherheits-Header vom CMS (nur PHP-Antworten), deshalb setzt die Upload-Location `nosniff` und eine Content Security Policy ohne Skripte selbst. Unter Apache setzt die `.htaccess` seit 4.3.6 dieselbe Policy für statische Dateien unter `uploads/` (bis 4.3.5 galt dort nur die allgemeine Fallback-Policy mit `script-src 'self'`).
 
 Komprimierung und Browser-Cache: Unter Apache aktiviert die `.htaccess` Brotli/Deflate und setzt `Cache-Control`/`Expires`. Nginx wertet beides nicht aus, und ein Standard-Nginx komprimiert nur `text/html` und sendet für statische Dateien kein `Cache-Control`. Ohne die folgenden Regeln geht `style.css` mit rund 97 KB statt rund 17 KB über die Leitung, und jeder Seitenaufruf prüft jedes Asset erneut. Die Komprimierung gehört in den `server`- (oder `http`-)Block, die beiden Cache-Locations ersetzen die `assets|themes|plugins`-Location oben; die Upload-Cache-Location steht vor der allgemeinen `^/uploads/`-Location:
 
