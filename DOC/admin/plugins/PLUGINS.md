@@ -25,6 +25,15 @@ Je Plugin: Name, Beschreibung, Version, Autor, Status (aktiv/inaktiv), Abhängig
 | `deactivate` | Entfernt das Plugin aus `active_plugins`, führt den Deaktivierungs-Callback aus |
 | `delete` | Löscht das Plugin-Verzeichnis: nur für inaktive Plugins; `cms-importer` ist geschützt |
 
+### Bereitstellen
+
+Ein Plugin ist ein Ordner `CMS/plugins/<slug>/` mit der Startdatei `<slug>.php`. Er kommt auf zwei Wegen ins CMS:
+
+- **Dateisystem:** Ordner per SFTP/FTP oder Deployment nach `CMS/plugins/<slug>/` kopieren; das Plugin erscheint danach inaktiv in der Liste.
+- **Marketplace:** Der *Plugin-Marktplatz* (`/admin/plugin-marketplace`) lädt das Paket von einem erlaubten Host, prüft die SHA-256-Prüfsumme und entpackt es mit Grenzen und Pfadprüfung ([MARKETPLACE.md](MARKETPLACE.md)).
+
+Seit 4.3.4 gibt es keinen ZIP-Upload mehr: Der Weg hatte kein Formular mehr, und `PluginManager::installPlugin(array)` lehnt jeden Aufruf mit einer Fehlermeldung ab (Log-Kanal `plugins`). Der Hook `plugin_installed` wird deshalb nicht mehr ausgelöst.
+
 ### Laden zur Laufzeit
 
 `PluginManager::loadPlugins()` bindet für jedes aktive Plugin `CMS/plugins/<slug>/<slug>.php` ein, löst je Plugin `plugin_loaded` und am Ende `plugins_loaded` aus. Fehlende Dateien werden protokolliert, ohne die Seite zu blockieren. Historische Slugs werden über Aliase umgeschrieben (z. B. `cms-companies` → `cms-365netcompanies`, `cms-events` → `cms-365neteventsandspeaker`).

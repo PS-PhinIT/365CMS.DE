@@ -227,8 +227,10 @@ If you configure by hand, replace **every** placeholder.
 | Constant | Purpose |
 |---|---|
 | `CMS_DEBUG` | debug mode (production: `false`) |
+| `CMS_DEBUG_LOG_ALL_QUERIES` | optional, not set by default (= off): only together with `CMS_DEBUG = true`, writes **every** database query with its SQL text, parameters and duration to the debug log (`logs/debug-YYYY-MM-DD.log`); without it, debug mode logs only queries of 75 ms or more. Produces large log files quickly, and the parameters contain personal data (e-mail addresses, names, IP addresses, form contents); only parameters with names such as `password` or `token` are masked. Use briefly for troubleshooting, never in production, and delete the log afterwards |
 | `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASS` | database |
 | `DB_CHARSET` | default `utf8mb4` |
+| `DB_COLLATE` | optional, not set by default: collation of the temporary database that the backup check with test restore (*System → Backup & Restore*, button "Dry-Run"; `php cli.php backup:verify`) creates for importing the dump (`CREATE DATABASE … CHARACTER SET <DB_CHARSET> COLLATE <DB_COLLATE>`); unset or empty → the server's default collation for `DB_CHARSET`. Set it (e.g. `utf8mb4_unicode_ci`) if the server default does not match the collation of your tables. It does not change existing tables, new installs or the backup files |
 | `DB_PREFIX` | default `cms_` |
 | `AUTH_KEY`, `SECURE_AUTH_KEY`, `NONCE_KEY` | security keys |
 | `SITE_NAME` | site name |
@@ -279,8 +281,10 @@ Bei manueller Einrichtung **alle** Platzhalter ersetzen.
 | Konstante | Zweck |
 |---|---|
 | `CMS_DEBUG` | Debug-Modus (Produktion: `false`) |
+| `CMS_DEBUG_LOG_ALL_QUERIES` | optional, standardmäßig nicht gesetzt (= aus): nur zusammen mit `CMS_DEBUG = true` schreibt das CMS **jede** Datenbankabfrage mit SQL-Text, Parametern und Laufzeit ins Debug-Log (`logs/debug-JJJJ-MM-TT.log`); ohne den Schalter protokolliert der Debug-Modus nur Abfragen ab 75 ms. Erzeugt schnell große Logdateien, und die Parameter enthalten personenbezogene Daten (E-Mail-Adressen, Namen, IP-Adressen, Formularinhalte); maskiert werden nur Parameter mit Namen wie `password` oder `token`. Nur kurz zur Fehlersuche einschalten, nie in Produktion, das Log danach löschen |
 | `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASS` | Datenbank |
 | `DB_CHARSET` | Standard `utf8mb4` |
+| `DB_COLLATE` | optional, standardmäßig nicht gesetzt: Kollation der temporären Datenbank, die die Backup-Prüfung mit Probe-Wiederherstellung (*System → Backup & Restore*, Schaltfläche „Dry-Run“; `php cli.php backup:verify`) für das Einspielen des Dumps anlegt (`CREATE DATABASE … CHARACTER SET <DB_CHARSET> COLLATE <DB_COLLATE>`); nicht gesetzt oder leer → Standard-Kollation des Servers für `DB_CHARSET`. Setzen (z. B. `utf8mb4_unicode_ci`), wenn der Server-Standard nicht zur Kollation Ihrer Tabellen passt. Ändert weder bestehende Tabellen noch Neuinstallationen oder die Sicherungsdateien |
 | `DB_PREFIX` | Standard `cms_` |
 | `AUTH_KEY`, `SECURE_AUTH_KEY`, `NONCE_KEY` | Sicherheits-Keys |
 | `SITE_NAME` | Site-Name |

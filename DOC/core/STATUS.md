@@ -43,7 +43,7 @@ Runtime snapshot verified against 4.2.0 on 2026-11-23; 4.2.21 to 4.2.23 (2026-12
 | KI-Dienste | produktiv (nur Admin, keine Auto-Veröffentlichung) | [../ai/AI-SERVICES.md](../ai/AI-SERVICES.md) |
 | Backups, Updates, Monitoring, Cron | produktiv, mit S3-Offsite-Kopien | [../admin/system-settings/](../admin/system-settings/README.md) |
 | Ausgehende Webhooks | produktiv | [../admin/system-settings/WEBHOOKS.md](../admin/system-settings/WEBHOOKS.md) |
-| Zentrale CLI (`CMS/cli.php`), Echtzeit-Alerting (`alert.raised`) | **geplant für 4.3.0**, Planung vollständig, Entscheidungen D43-01 … D43-10 zur Freigabe offen | [../../DOC_PLAN/v4.3/README.md](../../DOC_PLAN/v4.3/README.md) |
+| Zentrale CLI (`CMS/cli.php`), Echtzeit-Alarme (`alert.raised`) | produktiv seit 4.3.0 | [CLI.md](CLI.md), [../admin/system-settings/MONITORING.md](../admin/system-settings/MONITORING.md) |
 | Community-Modul (Forum, Moderation, Anhänge, Benachrichtigungen) | produktiv; Kernmodul `community`, Schema `v27`, standardmäßig deaktiviert | [../member/COMMUNITY.md](../member/COMMUNITY.md), [../admin/community/README.md](../admin/community/README.md) |
 | JSON-API | lesend + Admin-Listen, Session oder optional Bearer-Token (`JWT_SECRET`) | [API-REFERENCE.md](API-REFERENCE.md) |
 
@@ -52,7 +52,6 @@ Runtime snapshot verified against 4.2.0 on 2026-11-23; 4.2.21 to 4.2.23 (2026-12
 | Punkt | Stand | Weiterführend |
 |---|---|---|
 | Signierte Update-Pakete (OFFEN-27) | Signaturprüfung seit 4.2.9 im Code ([SECURITY.md](SECURITY.md) §8a); noch kein Vertrauensanker hinterlegt, die Pakete sind unsigniert, geprüft wird die SHA-256-Prüfsumme | [SECURITY.md](SECURITY.md) §8a |
-| Zentrale CLI und Echtzeit-Alerting | Release 4.3.0 | [../../DOC_PLAN/v4.3/README.md](../../DOC_PLAN/v4.3/README.md) |
 | E-Rechnung (ZUGFeRD/XRechnung) | nicht enthalten | [../admin/subscription/INVOICES.md](../admin/subscription/INVOICES.md) |
 
 Behobene Befunde früherer Prüfungen stehen im [Changelog](../../Changelog.md). Der aktuelle Stand 4.3.5/v28 wird durch diese Statusseite, das Schema und die Tests verifiziert.
