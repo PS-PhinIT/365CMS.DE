@@ -13,7 +13,8 @@ declare(strict_types=1);
 use CMS\Database;
 
 $cmsRoot = dirname(__DIR__, 2) . '/CMS/';
-$contractRoot = sys_get_temp_dir() . '/cms-core-performance-contracts-' . getmypid() . '/';
+// Audit 4.2 NEW-03: PID und Zufall (im Container hat jeder Lauf PID 1; parallele Läufe teilten sich sonst Cache und Sperren).
+$contractRoot = sys_get_temp_dir() . '/cms-core-performance-contracts-' . getmypid() . '-' . bin2hex(random_bytes(3)) . '/';
 @mkdir($contractRoot . 'cache', 0775, true);
 define('ABSPATH', $contractRoot);
 register_shutdown_function(static function () use ($contractRoot): void {
