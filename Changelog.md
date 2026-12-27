@@ -23,6 +23,7 @@ Restpunkte aus dem Audit von 4.2.0, Aktualisierung und Bereinigung der mitgelief
 - Löschfristen: `retention:run` kennt alle Regeln der Seite Löschfristen.
 - Theme `cms-default`: Datum, Zahlen und Bedientexte folgen der Sprache der Seite.
 - KI: keine Robots-Vorschläge mehr; übersetzter Titel und Kurzfassung sind reiner Text.
+- *Diagnose → Assets* zeigt nur noch eine Tabelle: mitgelieferte Bibliotheken und eigene Editor.js-Module mit Version und GitHub-Link.
 
 ### Entfernt
 - Ungenutzte Pakete: `symfony/ai-platform` und die nur dafür mitgelieferten `symfony/serializer`, `property-info`, `property-access`, `type-info`, `uid`, `string`, `polyfill-uuid`, `polyfill-intl-grapheme`, `oskarstark/enum-helper`, die drei `phpdocumentor`-Pakete, `phpstan/phpdoc-parser`, `webmozart/assert` und `doctrine/deprecations`. Plugins, die diese Klassen nutzen, müssen sie selbst mitbringen.
