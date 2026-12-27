@@ -45,6 +45,24 @@ Quellen mit Fehler werden frühestens nach 30 Minuten erneut versucht. Filterlis
 verwerfen passende Artikel schon beim Abruf. Alte Artikel (außer hervorgehobenen) und Protokolleinträge werden nach
 den eingestellten Fristen entfernt.
 
+**Unterstützte Formate:** RSS 2.0, RSS 1.0 (RDF; seit 4.3.4 auch mit Einträgen neben `<channel>`) und Atom.
+Toleriert werden seit 4.3.4 außerdem häufige Abweichungen realer Feeds:
+
+- Leerraum oder Leerzeilen vor `<?xml` (auch nach einem BOM),
+- benannte HTML-Entitäten wie `&nbsp;` oder `&ndash;` (zweiter Leseversuch mit Zeichenreferenzen; nie bei Dokumenten
+  mit DTD, externe Entitäten werden weiterhin nicht aufgelöst),
+- relative Artikel-Links (`posts/1`, `/a`, `//host/a`): aufgelöst gegen `xml:base` bzw. die Feed-Adresse,
+- Titel mit Entitäten (Atom `type="html"`, doppelt maskiertes `&amp;amp;`): gespeichert wird Klartext.
+
+Ein Feed mit Umlauten ohne Zeichensatzangabe in der XML-Deklaration bleibt ungültig („ungültiges XML“).
+
+**Internationale Adressen:** Quellen- und Artikel-Adressen mit Umlauten oder internationaler Domain werden vor der
+Prüfung in ASCII umgewandelt (`https://bücher.example/größe` → `https://xn--bcher-kva.example/gr%C3%B6%C3%9Fe`). Die
+SSRF-Prüfung läuft unverändert auf dem umgewandelten Host. Einträge ohne `guid` und ohne Link erhalten einen Schlüssel
+aus Titel und Datum (ohne Datum: Titel und Text) statt aus dem Abrufzeitpunkt; sie erscheinen beim nächsten Abruf
+nicht erneut. Bis 4.3.3 verloren Artikel mit Umlaut-Link ihren Link und wurden ohne Datum bei jedem Abruf neu
+angelegt. **OPML:** Die Attribute `xmlUrl`/`htmlUrl` werden auch klein geschrieben (`xmlurl`, `htmlurl`) erkannt.
+
 **E-Mails:** Digests und Mitglieder-Abos werden stündlich geprüft und über die Mail-Queue versendet. Mitglieder
 verwalten ihr Abo im Mitgliederbereich unter *Feed-Abo* (`/member/plugin/feeds`): Quellen öffentlicher Bereiche,
 täglich um 9 und/oder 15 Uhr oder wöchentlich an einem Wochentag, Sprache der E-Mails. Empfänger ist die Adresse
@@ -88,7 +106,9 @@ eingeführt.
 overview, sources, articles, sections, email digests, member subscriptions, fetch log, catalog & OPML and settings.
 Public pages `/feeds`, `/feed/<section>`, `/feeds/<section>` and `/feeds/embed` (same-site iframe only), each also
 under `/en/…`, are available once the aggregator is switched on. Fetching runs via cron with SSRF checks, per-source
-intervals and a lock against parallel runs. Members manage their email subscription at `/member/plugin/feeds`.
+intervals and a lock against parallel runs. Supported formats: RSS 2.0, RSS 1.0 (RDF) and Atom; leading whitespace,
+named HTML entities and relative links (resolved against `xml:base` or the feed URL) are tolerated since 4.3.4.
+Addresses with umlauts or internationalized domains are converted to ASCII before validation and SSRF checks. Members manage their email subscription at `/member/plugin/feeds`.
 Plugin data is migrated automatically and idempotently on update. Templates can be overridden in
 `themes/<slug>/feeds/<name>.php`.
 

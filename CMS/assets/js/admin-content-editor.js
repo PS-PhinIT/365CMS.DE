@@ -4264,18 +4264,6 @@
             return true;
         }
 
-        function setCheckboxFieldValue(id, value) {
-            var field = getElement(id);
-
-            if (!field || typeof value !== 'boolean') {
-                return false;
-            }
-
-            field.checked = value;
-            emitChangeEvents(field);
-            return true;
-        }
-
         function seoMetadataHasExistingValues(aiSeoMetadata) {
             return getSeoMetadataTextFields(aiSeoMetadata).some(function (entry) {
                 return getFieldValue(entry[1]) !== '';
@@ -4312,12 +4300,7 @@
                 appliedFieldCount += 1;
             }
 
-            if (setCheckboxFieldValue(aiSeoMetadata.robotsIndexId, metadata.robots_index)) {
-                appliedFieldCount += 1;
-            }
-            if (setCheckboxFieldValue(aiSeoMetadata.robotsFollowId, metadata.robots_follow)) {
-                appliedFieldCount += 1;
-            }
+            // Audit 4.2 AP-19 (4.3.4): Robots-Direktiven (index/follow) ändert die KI nie; sie bleiben, wie die Redaktion sie gesetzt hat.
 
             return appliedFieldCount;
         }

@@ -482,7 +482,8 @@ final class ModerationService
      * Eine Operation auf bis zu MAX_BULK Ziele, je Ziel eine eigene Transaktion, eigene Rechteprüfung, eigenes Protokoll und Hooks nach
      * dessen Commit; ein Fehler bricht nicht ab. Die Uhr wird einmal für alle gelesen. `$params`: `reason` (string), `until` (int,
      * `topic.lock`/`topic.pin`), `target_forum_id` (int, `topic.move`), `stub` (bool). Löschen läuft über `PostService::delete()` bzw.
-     * `TopicService::delete()` mit derselben Verbindung, denselben Closures und eingefrorener Uhr.
+     * `TopicService::delete()` mit derselben Verbindung, denselben Closures und eingefrorener Uhr; der Grund geht an deren Protokolleintrag
+     * `post.delete`/`topic.delete` (seit 4.3.4).
      *
      * @param list<int> $ids
      * @param array<string, mixed> $params
@@ -528,8 +529,8 @@ final class ModerationService
                 'topic.lock', 'topic.pin' => $this->flagAt($operation, $actorId, $id, $until, $reasonText, $nowTs),
                 'topic.unlock', 'topic.unpin' => $this->flagAt($operation, $actorId, $id, null, $reasonText, $nowTs),
                 'topic.move' => $this->moveTopicAt($actorId, $id, (int) $target, $stub, $reasonText, $nowTs),
-                'post.delete' => self::deleted($deletePosts?->delete($actorId, $id, $reasonText ?? '') ?? []),
-                'topic.delete' => self::deleted($deleteTopics?->delete($actorId, $id, $reasonText ?? '') ?? []),
+                'post.delete' => self::deleted($deletePosts?->delete($actorId, $id, $reasonText) ?? []),
+                'topic.delete' => self::deleted($deleteTopics?->delete($actorId, $id, $reasonText) ?? []),
             };
             $item = ['id' => $id, 'success' => !empty($result['success'])];
             if (!empty($result['success'])) {

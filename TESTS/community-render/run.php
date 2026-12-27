@@ -770,6 +770,7 @@ T::run('E Purifier-Profil community: Elemente, Schemata, Klassen, fremde Bilder,
  */
 const CR_FINGERPRINTS = [
     1 => '13774f9d02b4d9c24b028ac8cd4d5b74a3558e6aefd097ef9ac7e7527d03895d',
+    2 => '75862ca881ac42305cef9233fba8d384a0bcb621870da446c7009ce7c3c7bb3a',
 ];
 
 /**

@@ -58,7 +58,9 @@ interface PaymentGatewayInterface
      * Prüft einen Webhook (Signatur bzw. Abruf beim Anbieter) und übersetzt ihn.
      *
      * @param array<string, string> $headers Kopfzeilen, Schlüssel in Kleinbuchstaben
-     * @return array{valid: bool, events?: list<array<string, mixed>>, error?: string}
+     * `retry` (seit 4.3.4): Anbieter nicht erreichbar oder gestört, die Antwort lautet 503 statt 400.
+     *
+     * @return array{valid: bool, events?: list<array<string, mixed>>, error?: string, retry?: bool}
      */
     public function parseWebhook(array $headers, string $rawBody): array;
 

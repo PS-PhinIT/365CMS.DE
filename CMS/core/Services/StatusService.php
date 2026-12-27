@@ -8,6 +8,8 @@ if (!defined('ABSPATH')) {
 }
 
 use CMS\Database;
+use CMS\MigrationManager;
+use CMS\Ops\JobLock;
 use CMS\WP_Error;
 
 /**
@@ -378,8 +380,34 @@ class StatusService {
     
     /**
      * Datenbank reparieren
+     *
+     * NEW-UM-01 (4.3.4): unter der Sperre `schema`; belegt → WP_Error `lock_active`.
      */
     public function repairDatabase(): array|WP_Error {
+        return $this->runUnderSchemaLock('service:status-repair', fn (): array|WP_Error => $this->repairDatabaseLocked());
+    }
+
+    /**
+     * NEW-UM-01 (4.3.4): REPAIR/OPTIMIZE TABLE nur unter der Sperre `schema` (wie Datenbank-Update und Wiederherstellung).
+     *
+     * @param callable(): (array|WP_Error) $work
+     */
+    private function runUnderSchemaLock(string $source, callable $work): array|WP_Error {
+        if (JobLock::isHeldHere(MigrationManager::LOCK_NAME)) {
+            return $work();
+        }
+        $lock = MigrationManager::acquireSchemaLockForAction($source);
+        if (!$lock instanceof JobLock) {
+            return new WP_Error((string) $lock['error_code'], (string) $lock['error'], ['status' => 409]);
+        }
+        try {
+            return $work();
+        } finally {
+            $lock->release();
+        }
+    }
+
+    private function repairDatabaseLocked(): array|WP_Error {
         $repaired = [];
         $errors = [];
         
@@ -420,8 +448,14 @@ class StatusService {
     
     /**
      * Datenbank-Overhead bereinigen
+     *
+     * NEW-UM-01 (4.3.4): unter der Sperre `schema`; belegt → WP_Error `lock_active`.
      */
     public function cleanupOverhead(): array|WP_Error {
+        return $this->runUnderSchemaLock('service:status-optimize', fn (): array|WP_Error => $this->cleanupOverheadLocked());
+    }
+
+    private function cleanupOverheadLocked(): array|WP_Error {
         try {
             $optimized = [];
             $freed_space = 0;

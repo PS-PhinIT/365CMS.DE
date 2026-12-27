@@ -203,7 +203,7 @@ $numRecent        = count($recentSidebar);
 
 <!-- ── Artikel-Liste ──────────────────────────────────────────────────────── -->
 <?php if (!empty($articleList)): ?>
-<div class="section-label"><h2>Aktuelle Artikel</h2></div>
+<div class="section-label"><h2><?php echo esc_html(meridian_t('theme.list.current_articles')); ?></h2></div>
 <div class="article-list">
     <?php foreach ($articleList as $post): ?>
     <?php
@@ -258,7 +258,7 @@ $numRecent        = count($recentSidebar);
 
 <!-- ── Card-Grid ────────────────────────────────────────────────────────── -->
 <?php if (!empty($cardPosts)): ?>
-<div class="section-label"><h2>Weitere Artikel</h2></div>
+<div class="section-label"><h2><?php echo esc_html(meridian_t('theme.list.more_articles')); ?></h2></div>
 <div class="card-grid">
     <?php foreach ($cardPosts as $post): ?>
     <?php
@@ -311,7 +311,7 @@ $numRecent        = count($recentSidebar);
 
 <!-- ── Feature-Row ───────────────────────────────────────────────────────── -->
 <?php if (!empty($featurePosts)): ?>
-<div class="section-label"><h2>Schwerpunkte</h2></div>
+<div class="section-label"><h2><?php echo esc_html(meridian_t('theme.list.focus')); ?></h2></div>
 <div class="feature-row">
     <?php foreach ($featurePosts as $post): ?>
     <div class="feature-box">
@@ -333,8 +333,8 @@ $numRecent        = count($recentSidebar);
 <?php if (!$heroPost && empty($articleList)): ?>
 <div class="empty-state">
     <p style="font-size:3rem;margin:0">📰</p>
-    <p><strong>Noch keine Artikel veröffentlicht</strong></p>
-    <p>Die ersten Artikel erscheinen hier, sobald sie veröffentlicht werden.</p>
+    <p><strong><?php echo esc_html(meridian_t('theme.list.none_published')); ?></strong></p>
+    <p><?php echo esc_html(meridian_t('theme.list.first_soon')); ?></p>
 </div>
 <?php endif; ?>
 
@@ -347,18 +347,18 @@ $numRecent        = count($recentSidebar);
     <!-- Newsletter Widget -->
     <div class="newsletter-widget">
         <div class="widget-title">Newsletter</div>
-        <h3>Kein Artikel verpassen</h3>
-        <p>Die besten Artikel direkt in dein Postfach – kostenlos.</p>
+        <h3><?php echo esc_html(meridian_t('theme.newsletter.title')); ?></h3>
+        <p><?php echo esc_html(meridian_t('theme.newsletter.text')); ?></p>
         <form action="<?php echo htmlspecialchars(meridian_auth_url('register'), ENT_QUOTES, 'UTF-8'); ?>" method="GET">
-            <input type="email" name="email" placeholder="deine@email.de" required autocomplete="email" aria-label="E-Mail-Adresse für Newsletter">
-            <button type="submit">Jetzt abonnieren →</button>
+            <input type="email" name="email" placeholder="<?php echo esc_html(meridian_t('theme.newsletter.email_placeholder')); ?>" required autocomplete="email" aria-label="<?php echo esc_html(meridian_t('theme.newsletter.email_label')); ?>">
+            <button type="submit"><?php echo esc_html(meridian_t('theme.newsletter.submit')); ?></button>
         </form>
     </div>
 
     <!-- Kategorien -->
     <?php if (!empty($sidebarCats)): ?>
     <div>
-        <div class="widget-title">Kategorien</div>
+        <div class="widget-title"><?php echo esc_html(meridian_t('theme.nav.categories')); ?></div>
         <?php foreach ($sidebarCats as $cat): ?>
         <div class="cat-row">
             <a href="<?php echo htmlspecialchars(meridian_archive_url('category', (string) ($cat['slug'] ?? '')), ENT_QUOTES, 'UTF-8'); ?>">
@@ -375,7 +375,7 @@ $numRecent        = count($recentSidebar);
     <!-- Zuletzt erschienen -->
     <?php if (!empty($recentSidebar)): ?>
     <div>
-        <div class="widget-title">Zuletzt erschienen</div>
+        <div class="widget-title"><?php echo esc_html(meridian_t('theme.widget.latest')); ?></div>
         <?php foreach ($recentSidebar as $i => $recent):
             $rArr = is_object($recent) ? (array)$recent : (array)$recent;
         ?>
@@ -398,7 +398,7 @@ $numRecent        = count($recentSidebar);
     <!-- Tag Cloud -->
     <?php if (!empty($tagCloud)): ?>
     <div>
-        <div class="widget-title">Tags</div>
+        <div class="widget-title"><?php echo esc_html(meridian_t('theme.widget.tags')); ?></div>
         <div class="tag-cloud">
             <?php foreach ($tagCloud as $tag): ?>
             <a href="<?php echo htmlspecialchars(meridian_archive_url('tag', (string) ($tag['slug'] !== '' ? $tag['slug'] : $tag['name'])), ENT_QUOTES, 'UTF-8'); ?>">

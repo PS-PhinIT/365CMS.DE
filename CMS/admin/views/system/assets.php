@@ -9,41 +9,25 @@ if (!defined('CMS_ADMIN_SYSTEM_VIEW')) {
     exit;
 }
 
-$directories = is_array($data['directories'] ?? null) ? $data['directories'] : [];
-$permissions = is_array($data['permissions'] ?? null) ? $data['permissions'] : [];
-$vendorRegistry = $data['vendor_registry'] ?? [];
-$registrySummary = is_array($vendorRegistry['summary'] ?? null) ? $vendorRegistry['summary'] : [];
-$autoloadDiagnostics = is_array($vendorRegistry['autoload'] ?? null) ? $vendorRegistry['autoload'] : [];
-$managedPackages = is_array($vendorRegistry['packages'] ?? null) ? $vendorRegistry['packages'] : [];
-$bundledLibraries = is_array($vendorRegistry['bundles'] ?? null) ? $vendorRegistry['bundles'] : [];
-$platformDiagnostics = is_array($vendorRegistry['platform'] ?? null) ? $vendorRegistry['platform'] : [];
-$moduleAssets = is_array($vendorRegistry['module_assets'] ?? null) ? $vendorRegistry['module_assets'] : [];
-$assetDirectory = is_array($directories['assets'] ?? null) ? $directories['assets'] : [];
-$assetPermissions = array_values(array_filter($permissions, static function ($permission): bool {
-    if (!is_array($permission)) {
-        return false;
-    }
-
-    $path = (string) ($permission['path'] ?? '');
-    $fullPath = str_replace('\\', '/', (string) ($permission['full_path'] ?? ''));
-
-    return str_starts_with($path, 'assets') || str_contains($fullPath, '/assets/');
-}));
+$assets = is_array($data['assets'] ?? null) ? $data['assets'] : [];
+$escape = static fn(mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+$formatSize = static fn(int $bytes): string => $bytes >= 1048576
+    ? number_format($bytes / 1048576, 1, ',', '.') . ' MB'
+    : number_format(max(1, $bytes / 1024), 0, ',', '.') . ' KB';
+$categories = array_values(array_unique(array_column($assets, 'category')));
+sort($categories, SORT_NATURAL | SORT_FLAG_CASE);
+$ownCount = count(array_filter($assets, static fn(array $asset): bool => !empty($asset['own'])));
+$outdatedCount = count(array_filter($assets, static fn(array $asset): bool => !empty($asset['outdated'])));
+$brokenCount = count(array_filter($assets, static fn(array $asset): bool => ($asset['loadable'] ?? null) === false));
+$checked = date('d.m.Y', strtotime(\CMS\AssetInventory::UPSTREAM_CHECKED));
+$modifiedCount = count(array_filter($assets, static fn(array $asset): bool => !empty($asset['modified'])));
 ?>
 
 <div class="page-header d-print-none">
     <div class="container-xl">
-        <div class="row g-2 align-items-center">
-            <div class="col">
-                <div class="page-pretitle">Diagnose</div>
-                <h2 class="page-title">Assets</h2>
-                <div class="text-secondary mt-1">Autoloader, Runtime-Bundles, Plattformprüfung und Asset-Pfade getrennt von der Datenbankdiagnose.</div>
-            </div>
-            <div class="col-auto d-flex gap-2 flex-wrap">
-                <a href="<?php echo htmlspecialchars('/admin/diagnose', ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">Datenbank öffnen</a>
-                <a href="<?php echo htmlspecialchars('/admin/logs', ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">Logs &amp; Audit</a>
-            </div>
-        </div>
+        <div class="page-pretitle">Diagnose</div>
+        <h2 class="page-title">Assets</h2>
+        <div class="text-secondary mt-1">Mitgelieferte Bibliotheken und eigene Editor.js-Module mit ihrem Stand in 365CMS.</div>
     </div>
 </div>
 
@@ -53,297 +37,132 @@ $assetPermissions = array_values(array_filter($permissions, static function ($pe
 
         <?php require __DIR__ . '/subnav.php'; ?>
 
-        <?php if (!empty($vendorRegistry['error'])): ?>
-            <?php
-            $alertData = [
-                'type' => 'warning',
-                'message' => (string) $vendorRegistry['error'],
-            ];
-            $alertDismissible = false;
-            $alertMarginClass = 'mb-4';
-            require __DIR__ . '/../partials/flash-alert.php';
-            ?>
-        <?php endif; ?>
-
-        <div class="row row-deck row-cards mb-4">
-            <div class="col-sm-6 col-lg-3"><div class="card"><div class="card-body"><div class="subheader">Assets-Verzeichnis</div><div class="h1 mb-0"><?php echo htmlspecialchars((string) ($assetDirectory['formatted'] ?? '0 B')); ?></div><div class="text-secondary small mt-1"><code>/assets</code> gesamt</div></div></div></div>
-            <div class="col-sm-6 col-lg-3"><div class="card"><div class="card-body"><div class="subheader">Assets-Autoloader</div><div class="h1 mb-0 <?php echo !empty($autoloadDiagnostics['loaded']) ? 'text-success' : 'text-danger'; ?>"><?php echo !empty($autoloadDiagnostics['loaded']) ? 'Aktiv' : 'Inaktiv'; ?></div><div class="text-secondary small mt-1 text-break"><?php echo htmlspecialchars((string) ($autoloadDiagnostics['active_path'] ?? 'Kein aktiver Pfad')); ?></div></div></div></div>
-            <div class="col-sm-6 col-lg-3"><div class="card"><div class="card-body"><div class="subheader">Registry-Pakete</div><div class="h1 mb-0"><?php echo htmlspecialchars((string) ($registrySummary['managed_loaded'] ?? 0)); ?><span class="fs-5 text-secondary"> / <?php echo htmlspecialchars((string) ($registrySummary['managed_total'] ?? 0)); ?></span></div><div class="text-secondary small mt-1">produktiv geladene Pakete</div></div></div></div>
-            <div class="col-sm-6 col-lg-3"><div class="card"><div class="card-body"><div class="subheader">Runtime-Bundles</div><div class="h1 mb-0"><?php echo htmlspecialchars((string) ($registrySummary['bundle_ready'] ?? 0)); ?><span class="fs-5 text-secondary"> / <?php echo htmlspecialchars((string) ($registrySummary['bundle_total'] ?? 0)); ?></span></div><div class="text-secondary small mt-1"><?php echo htmlspecialchars((string) ($registrySummary['platform_warning_count'] ?? 0)); ?> Plattform-Hinweise</div></div></div></div>
-        </div>
-
-        <div class="row row-cards mb-4">
-            <div class="col-12 col-xl-4">
-                <div class="card h-100">
-                    <div class="card-header"><h3 class="card-title">Pfad &amp; Berechtigungen</h3></div>
-                    <div class="card-body">
-                        <dl class="row mb-4">
-                            <dt class="col-sm-4 text-secondary">Assets-Größe</dt>
-                            <dd class="col-sm-8"><?php echo htmlspecialchars((string) ($assetDirectory['formatted'] ?? '0 B')); ?></dd>
-                            <dt class="col-sm-4 text-secondary">Pfad</dt>
-                            <dd class="col-sm-8"><code><?php echo htmlspecialchars((string) ($assetDirectory['path'] ?? 'assets')); ?></code></dd>
-                            <dt class="col-sm-4 text-secondary">Autoloader</dt>
-                            <dd class="col-sm-8"><?php echo !empty($autoloadDiagnostics['loaded']) ? 'Aktiv' : 'Inaktiv'; ?></dd>
-                        </dl>
-
-                        <div class="table-responsive">
-                            <table class="table table-sm table-vcenter mb-0">
-                                <thead>
-                                    <tr>
-                                        <th>Pfad</th>
-                                        <th>Lesbar</th>
-                                        <th>Schreibbar</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <?php if ($assetPermissions === []): ?>
-                                        <tr><td colspan="3" class="text-center text-secondary py-3">Keine spezifischen Asset-Berechtigungen gefunden.</td></tr>
-                                    <?php else: ?>
-                                        <?php foreach ($assetPermissions as $permission): ?>
-                                            <tr>
-                                                <td><?php echo htmlspecialchars((string) ($permission['path'] ?? $permission['full_path'] ?? '')); ?></td>
-                                                <td><span class="badge bg-<?php echo !empty($permission['readable']) ? 'success' : 'danger'; ?>-lt"><?php echo !empty($permission['readable']) ? 'Ja' : 'Nein'; ?></span></td>
-                                                <td><span class="badge bg-<?php echo !empty($permission['writable']) ? 'success' : 'danger'; ?>-lt"><?php echo !empty($permission['writable']) ? 'Ja' : 'Nein'; ?></span></td>
-                                            </tr>
-                                        <?php endforeach; ?>
+        <div class="card">
+            <div class="card-body border-bottom">
+                <div class="row g-2 align-items-center">
+                    <div class="col-12 col-md-5">
+                        <input type="search" class="form-control" id="assetSearch" aria-label="Assets durchsuchen" placeholder="Name, Zweck, Verwendung, Pfad oder Lizenz suchen…">
+                    </div>
+                    <div class="col-12 col-md-3">
+                        <select class="form-select" id="assetCategory" aria-label="Kategorie filtern">
+                            <option value="">Alle Kategorien</option>
+                            <?php foreach ($categories as $category): ?>
+                                <option value="<?php echo $escape($category); ?>"><?php echo $escape($category); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="col-12 col-md-4 text-md-end">
+                        <span class="badge bg-primary-lt"><?php echo $ownCount; ?> eigene 365CMS-Module</span>
+                        <span class="badge bg-secondary-lt"><?php echo count($assets) - $ownCount; ?> Fremdpakete</span>
+                        <span class="badge bg-yellow-lt"><?php echo $modifiedCount; ?> lokal angepasst</span>
+                        <span class="badge <?php echo $outdatedCount > 0 ? 'bg-orange-lt' : 'bg-green-lt'; ?>"><?php echo $outdatedCount; ?> veraltet</span>
+                        <?php if ($brokenCount > 0): ?>
+                            <span class="badge bg-red-lt"><?php echo $brokenCount; ?> laden nicht</span>
+                        <?php endif; ?>
+                    </div>
+                </div>
+                <div class="text-secondary small mt-2" id="assetCounter" aria-live="polite"><?php echo count($assets); ?> von <?php echo count($assets); ?> Einträgen</div>
+                <div class="text-secondary small">Upstream-Stände bei npm und Packagist abgefragt am <?php echo $escape($checked); ?>, keine Live-Abfrage.</div>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-vcenter card-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">Asset</th>
+                            <th scope="col">Kategorie</th>
+                            <th scope="col">Version in 365CMS</th>
+                            <th scope="col">Upstream aktuell</th>
+                            <th scope="col">Lizenz</th>
+                            <th scope="col">Pfad unter <code>assets/</code></th>
+                            <th scope="col" class="text-end">Größe</th>
+                            <th scope="col">PHP-Ladeprüfung</th>
+                            <th scope="col">Links</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($assets as $asset): ?>
+                            <tr data-asset-category="<?php echo $escape($asset['category']); ?>" data-asset-search="<?php echo $escape(mb_strtolower(implode(' ', [$asset['name'], $asset['purpose'], $asset['change'], $asset['used_by'], $asset['path'], $asset['license']]))); ?>">
+                                <td>
+                                    <div class="fw-semibold">
+                                        <?php echo $escape($asset['name']); ?>
+                                        <?php if (!empty($asset['own'])): ?>
+                                            <span class="badge bg-primary text-primary-fg ms-1">Eigenes Modul</span>
+                                        <?php endif; ?>
+                                        <?php if (!empty($asset['modified'])): ?>
+                                            <span class="badge bg-yellow text-yellow-fg ms-1">Angepasst</span>
+                                        <?php endif; ?>
+                                    </div>
+                                    <div class="text-secondary small"><?php echo $escape($asset['purpose']); ?></div>
+                                    <div class="small">Verwendet von: <?php echo $escape($asset['used_by']); ?></div>
+                                    <?php if (!empty($asset['change'])): ?>
+                                        <div class="small">Angepasst: <?php echo $escape($asset['change']); ?></div>
                                     <?php endif; ?>
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="col-12 col-xl-8">
-                <div class="card h-100">
-                    <div class="card-header"><h3 class="card-title">Registrierte Produktivpakete</h3></div>
-                    <div class="table-responsive">
-                        <table class="table table-vcenter card-table table-striped">
-                            <thead>
-                                <tr>
-                                    <th>Paket</th>
-                                    <th>Pfad</th>
-                                    <th>Verfügbar</th>
-                                    <th>Geladen</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <?php if ($managedPackages === []): ?>
-                                    <tr><td colspan="4" class="text-center text-secondary py-4">Keine Registry-Pakete vorhanden.</td></tr>
-                                <?php else: ?>
-                                    <?php foreach ($managedPackages as $package): ?>
-                                        <tr>
-                                            <td>
-                                                <div class="fw-semibold"><?php echo htmlspecialchars((string) ($package['label'] ?? $package['package'] ?? '')); ?></div>
-                                                <?php if (!empty($package['source_url'])): ?>
-                                                    <div class="small mt-1"><a href="<?php echo htmlspecialchars((string) $package['source_url'], ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener noreferrer"><?php echo htmlspecialchars((string) ($package['source_label'] ?? 'Quelle')); ?></a></div>
-                                                <?php endif; ?>
-                                                <?php if (!empty($package['runtime_error'])): ?>
-                                                    <div class="text-warning small mt-1"><?php echo htmlspecialchars((string) $package['runtime_error']); ?></div>
-                                                <?php endif; ?>
-                                            </td>
-                                            <td><code class="text-break"><?php echo htmlspecialchars((string) ($package['path'] ?? '')); ?></code></td>
-                                            <td><span class="badge bg-<?php echo !empty($package['available']) ? 'success' : 'danger'; ?>-lt"><?php echo !empty($package['available']) ? 'Ja' : 'Nein'; ?></span></td>
-                                            <td><span class="badge bg-<?php echo !empty($package['loaded']) ? 'success' : 'secondary'; ?>-lt"><?php echo !empty($package['loaded']) ? 'Ja' : 'Nein'; ?></span></td>
-                                        </tr>
-                                    <?php endforeach; ?>
-                                <?php endif; ?>
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <div class="row row-cards mb-4">
-            <div class="col-12 col-xl-6">
-                <div class="card h-100">
-                    <div class="card-header"><h3 class="card-title">Asset-Libraries</h3></div>
-                    <div class="card-body border-bottom pb-2">
-                        <input type="search" class="form-control" id="assetLibrarySearch" aria-label="Library suchen" placeholder="Library suchen...">
-                        <div class="text-secondary small mt-2" id="assetLibraryCounter"><?php echo count($bundledLibraries); ?> von <?php echo count($bundledLibraries); ?> Libraries</div>
-                    </div>
-                    <div class="table-responsive">
-                        <table class="table table-vcenter card-table table-striped">
-                            <thead>
-                                <tr>
-                                    <th>Library</th>
-                                    <th>Pfad / Bestand</th>
-                                    <th>Runtime</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <?php if ($bundledLibraries === []): ?>
-                                    <tr><td colspan="3" class="text-center text-secondary py-4">Keine Asset-Libraries erkannt.</td></tr>
-                                <?php else: ?>
-                                    <?php foreach ($bundledLibraries as $library): ?>
-                                        <tr data-library-name="<?php echo htmlspecialchars(strtolower((string) ($library['label'] ?? $library['package'] ?? '')), ENT_QUOTES, 'UTF-8'); ?>">
-                                            <td>
-                                                <div class="fw-semibold"><?php echo htmlspecialchars((string) ($library['label'] ?? $library['package'] ?? '')); ?></div>
-                                                <div class="text-secondary small"><?php echo htmlspecialchars((string) ($library['notes'] ?? '')); ?></div>
-                                                <?php if (!empty($library['source_url'])): ?>
-                                                    <div class="small mt-1"><a href="<?php echo htmlspecialchars((string) $library['source_url'], ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener noreferrer"><?php echo htmlspecialchars((string) ($library['source_label'] ?? 'Quelle')); ?></a></div>
-                                                <?php endif; ?>
-                                                <?php if (!empty($library['runtime_error'])): ?>
-                                                    <div class="text-warning small mt-1"><?php echo htmlspecialchars((string) $library['runtime_error']); ?></div>
-                                                <?php endif; ?>
-                                            </td>
-                                            <td>
-                                                <?php $libraryPaths = is_array($library['paths'] ?? null) ? $library['paths'] : []; ?>
-                                                <?php if ($libraryPaths === []): ?>
-                                                    <span class="text-secondary">—</span>
-                                                <?php else: ?>
-                                                    <div class="d-flex flex-column gap-1">
-                                                        <?php foreach ($libraryPaths as $libraryPath): ?>
-                                                            <code class="text-break"><?php echo htmlspecialchars((string) $libraryPath); ?></code>
-                                                        <?php endforeach; ?>
-                                                    </div>
-                                                <?php endif; ?>
-                                            </td>
-                                            <td><span class="badge bg-<?php echo htmlspecialchars((string) ($library['runtime_class'] ?? (!empty($library['runtime_ready']) ? 'success' : 'secondary'))); ?>-lt"><?php echo htmlspecialchars((string) ($library['runtime_label'] ?? (!empty($library['runtime_ready']) ? 'auflösbar' : 'nicht aufgelöst'))); ?></span></td>
-                                        </tr>
-                                    <?php endforeach; ?>
-                                <?php endif; ?>
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-
-            <div class="col-12 col-xl-6">
-                <div class="card h-100">
-                    <div class="card-header"><h3 class="card-title">Bundle-Plattformprüfung</h3></div>
-                    <div class="table-responsive">
-                        <table class="table table-vcenter card-table table-striped">
-                            <thead>
-                                <tr>
-                                    <th>Paket</th>
-                                    <th>Manifest</th>
-                                    <th>Runtime</th>
-                                    <th>Status</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <?php if ($platformDiagnostics === []): ?>
-                                    <tr><td colspan="4" class="text-center text-secondary py-4">Keine Manifestdaten vorhanden.</td></tr>
-                                <?php else: ?>
-                                    <?php foreach ($platformDiagnostics as $entry): ?>
-                                        <?php
-                                        $cmsCompatible = $entry['cms_compatible'] ?? null;
-                                        $runtimeCompatible = $entry['runtime_compatible'] ?? null;
-                                        $statusClass = ($cmsCompatible === false || $runtimeCompatible === false) ? 'warning' : 'success';
-                                        $statusLabel = ($cmsCompatible === false || $runtimeCompatible === false) ? 'Prüfen' : 'OK';
-                                        if (empty($entry['exists'])) {
-                                            $statusClass = 'secondary';
-                                            $statusLabel = 'Fehlt';
-                                        }
-                                        ?>
-                                        <tr>
-                                            <td><code><?php echo htmlspecialchars((string) ($entry['package'] ?? '')); ?></code></td>
-                                            <td>
-                                                <code><?php echo htmlspecialchars((string) ($entry['manifest'] ?? '')); ?></code>
-                                                <div class="text-secondary small mt-1">PHP <?php echo htmlspecialchars((string) ($entry['required_php'] ?? '—')); ?> · CMS-Minimum <?php echo htmlspecialchars((string) ($entry['cms_required_php'] ?? '—')); ?></div>
-                                                <?php if (!empty($entry['source_url'])): ?>
-                                                    <div class="small mt-1"><a href="<?php echo htmlspecialchars((string) $entry['source_url'], ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener noreferrer"><?php echo htmlspecialchars((string) ($entry['source_label'] ?? 'Quelle')); ?></a></div>
-                                                <?php endif; ?>
-                                            </td>
-                                            <td><?php echo htmlspecialchars((string) ($entry['runtime_php'] ?? '—')); ?></td>
-                                            <td><span class="badge bg-<?php echo $statusClass; ?>-lt"><?php echo htmlspecialchars($statusLabel); ?></span></td>
-                                        </tr>
-                                    <?php endforeach; ?>
-                                <?php endif; ?>
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <div class="row row-cards mb-4">
-            <div class="col-12">
-                <div class="card">
-                    <div class="card-header"><h3 class="card-title">Modulgebundene Assets</h3></div>
-                    <div class="table-responsive">
-                        <table class="table table-vcenter card-table table-striped">
-                            <thead>
-                                <tr>
-                                    <th>Asset</th>
-                                    <th>Modul</th>
-                                    <th>Pfad / Bestand</th>
-                                    <th>Status</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <?php if ($moduleAssets === []): ?>
-                                    <tr><td colspan="4" class="text-center text-secondary py-4">Keine modulgebundenen Assets registriert.</td></tr>
-                                <?php else: ?>
-                                    <?php foreach ($moduleAssets as $asset): ?>
-                                        <tr>
-                                            <td>
-                                                <div class="fw-semibold"><?php echo htmlspecialchars((string) ($asset['asset'] ?? '')); ?></div>
-                                                <div class="text-secondary small"><?php echo htmlspecialchars((string) ($asset['notes'] ?? '')); ?></div>
-                                                <?php if (!empty($asset['source_url'])): ?>
-                                                    <div class="small mt-1"><a href="<?php echo htmlspecialchars((string) $asset['source_url'], ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener noreferrer"><?php echo htmlspecialchars((string) ($asset['source_label'] ?? 'Quelle')); ?></a></div>
-                                                <?php endif; ?>
-                                            </td>
-                                            <td>
-                                                <div class="fw-semibold"><?php echo htmlspecialchars((string) ($asset['module_label'] ?? $asset['module_slug'] ?? '')); ?></div>
-                                                <code><?php echo htmlspecialchars((string) ($asset['module_slug'] ?? '')); ?></code>
-                                            </td>
-                                            <td>
-                                                <?php $assetPaths = is_array($asset['paths'] ?? null) ? $asset['paths'] : []; ?>
-                                                <?php if ($assetPaths === []): ?>
-                                                    <span class="text-secondary">—</span>
-                                                <?php else: ?>
-                                                    <div class="d-flex flex-column gap-1">
-                                                        <?php foreach ($assetPaths as $assetPath): ?>
-                                                            <code class="text-break"><?php echo htmlspecialchars((string) $assetPath); ?></code>
-                                                        <?php endforeach; ?>
-                                                    </div>
-                                                <?php endif; ?>
-                                            </td>
-                                            <td>
-                                                <div class="d-flex flex-wrap gap-2">
-                                                    <span class="badge bg-<?php echo !empty($asset['available']) ? 'success' : 'danger'; ?>-lt"><?php echo !empty($asset['available']) ? 'Datei vorhanden' : 'Datei fehlt'; ?></span>
-                                                    <span class="badge bg-<?php echo htmlspecialchars((string) ($asset['activation_class'] ?? 'secondary')); ?>-lt"><?php echo htmlspecialchars((string) ($asset['activation_label'] ?? 'Unbekannt')); ?></span>
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    <?php endforeach; ?>
-                                <?php endif; ?>
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
+                                </td>
+                                <td><span class="badge bg-secondary-lt"><?php echo $escape($asset['category']); ?></span></td>
+                                <td>
+                                    <?php echo $escape(preg_replace('/ \(lokal[^)]*\)$/', '', (string) $asset['version'])); ?>
+                                </td>
+                                <td class="text-nowrap">
+                                    <?php echo $escape($asset['upstream'] !== '' ? $asset['upstream'] : '—'); ?>
+                                    <?php if (!empty($asset['outdated'])): ?>
+                                        <span class="badge bg-orange-lt ms-1">Update</span>
+                                    <?php endif; ?>
+                                </td>
+                                <td><?php echo $escape($asset['license']); ?></td>
+                                <td><code class="text-break"><?php echo $escape($asset['path']); ?></code></td>
+                                <td class="text-end text-nowrap">
+                                    <?php if (!empty($asset['available'])): ?>
+                                        <?php echo $escape($formatSize((int) $asset['size'])); ?>
+                                    <?php else: ?>
+                                        <span class="badge bg-danger-lt">Datei fehlt</span>
+                                    <?php endif; ?>
+                                </td>
+                                <td>
+                                    <?php if ($asset['loadable'] === null): ?>
+                                        <span class="text-secondary">—</span>
+                                    <?php elseif ($asset['loadable']): ?>
+                                        <span class="badge bg-green-lt">Lädt</span>
+                                    <?php else: ?>
+                                        <span class="badge bg-red-lt">Lädt nicht</span>
+                                    <?php endif; ?>
+                                </td>
+                                <td>
+                                    <a href="<?php echo $escape($asset['url']); ?>" target="_blank" rel="noopener noreferrer">GitHub</a>
+                                    <?php if (!empty($asset['website'])): ?>
+                                        <br><a href="<?php echo $escape($asset['website']); ?>" target="_blank" rel="noopener noreferrer">Website</a>
+                                    <?php endif; ?>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
             </div>
         </div>
     </div>
 </div>
 <script <?= \CMS\Security::instance()->nonceAttr() ?>>
 (function () {
-    const input = document.getElementById('assetLibrarySearch');
-    const counter = document.getElementById('assetLibraryCounter');
-    if (!input || !counter) {
+    const search = document.getElementById('assetSearch');
+    const category = document.getElementById('assetCategory');
+    const counter = document.getElementById('assetCounter');
+    if (!search || !category || !counter) {
         return;
     }
-    const rows = Array.from(document.querySelectorAll('tr[data-library-name]'));
-    const total = rows.length;
+    const rows = Array.from(document.querySelectorAll('tr[data-asset-search]'));
 
     function applyFilter() {
-        const term = (input.value || '').trim().toLowerCase();
+        const term = search.value.trim().toLowerCase();
         let visible = 0;
         rows.forEach((row) => {
-            const name = row.dataset.libraryName || '';
-            const matches = term === '' || name.includes(term);
-            row.style.display = matches ? '' : 'none';
-            if (matches) {
-                visible++;
-            }
+            const matches = (term === '' || row.dataset.assetSearch.includes(term))
+                && (category.value === '' || row.dataset.assetCategory === category.value);
+            row.classList.toggle('d-none', !matches);
+            visible += matches ? 1 : 0;
         });
-        counter.textContent = visible + ' von ' + total + ' Libraries';
+        counter.textContent = visible + ' von ' + rows.length + ' Einträgen';
     }
 
-    input.addEventListener('keyup', applyFilter);
-    input.addEventListener('input', applyFilter);
+    search.addEventListener('input', applyFilter);
+    category.addEventListener('change', applyFilter);
 })();
 </script>

@@ -1,6 +1,6 @@
 # 365CMS Planungsstand
 
-> **Stand:** 2026-12-27 | **Aktueller Release:** 4.3.3 | **Aktuelles Schema:** v28
+> **Stand:** 2026-12-27 | **Aktueller Release:** 4.3.4 | **Aktuelles Schema:** v28
 
 Dieses Dokument ist die zentrale Statusquelle für alle Pläne und Spezifikationen unter `DOC_PLAN/`.
 Historische Entwurfs-, PR- und Zielversionsangaben in den Unterlagen beschreiben ihren damaligen Stand;
@@ -25,6 +25,7 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 | Mehrsprachigkeit (Inhaltsplattform C) | 🔴 für 4.4.0 eingeplant | Architektur erst nach B |
 | Live Editor Preview | 🔴 für 4.4.0 eingeplant | CSP-sichere Split-View im Editor |
 | Managed Public API | 🔴 für 4.4.0 eingeplant | Client Credentials/API-Keys, Scopes und OpenAPI |
+| Link-Eigenschaften im Editor, Kennzeichnung „Anzeige“ | 🔴 für 4.3.6 geplant ([v4.3.6/README.md](v4.3.6/README.md), Schema bleibt v28) | Entscheidungen D436-01 … D436-21 freigeben, eigener PR nach 4.3.5 |
 
 ## Noch offene Punkte
 

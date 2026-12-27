@@ -420,11 +420,13 @@ final class SeoSitemapService
 
     private function absolutizeImageUrl(string $image): string
     {
+        // Audit 4.2 AP-20.3-a (4.3.4, Nebenbefund): <image:loc> muss eine gültige URL sein; Leerzeichen und Umlaute in
+        // manuell eingetragenen Bildpfaden („/uploads/bild ä.jpg“) werden prozentkodiert, IDN-Hosts in Punycode.
         if (preg_match('#^https?://#i', $image) === 1) {
-            return $image;
+            return HttpClient::asciiUrl($image);
         }
 
-        return $this->buildPathUrl($image);
+        return HttpClient::asciiUrl($this->buildPathUrl($image));
     }
 
     private function renderSitemapFile(string $fileName): string

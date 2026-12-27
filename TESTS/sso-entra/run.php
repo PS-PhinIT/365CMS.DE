@@ -28,6 +28,7 @@ if (!class_exists('CMS\\Hooks')) {
     eval('namespace CMS; final class Hooks {
         public static function applyFilters(string $tag, $value, ...$args): mixed { return $value; }
         public static function doAction(string $tag, ...$args): void {}
+        public static function doActionIsolated(string $tag, ?callable $onError, ...$args): void {}
     }');
 }
 spl_autoload_register(static function (string $class) use ($root): void {
@@ -258,6 +259,37 @@ T::run('Autorisierungs-URL und Token-Endpunkt', static function () use ($makePro
     T::same('invalid_grant', $failed['error'] ?? null, 'Fehlercode von Entra');
     T::check(!str_contains((string) ($failed['description'] ?? ''), 'Trace ID') && !str_contains((string) ($failed['description'] ?? ''), '<'), 'Beschreibung gekürzt, ohne Trace-ID und Markup', (string) ($failed['description'] ?? ''));
     T::check(!str_contains((string) json_encode($failed), 'top-secret-value'), 'Secret nie im Ergebnis');
+});
+
+T::run('AP-20.5: Fehlertext von Entra wird vor dem Filtern maskiert, Fehlerobjekte ohne Warnung', static function () use ($makeProvider, $settings): void {
+    // NEW-AP20-MASK-1: Eine fremde oder umgelenkte Gegenstelle spiegelt das Secret zurück. Vorher entfernte der Zeichenfilter
+    // das „=“ (`client_secretLAB-SECRET-42`), und die Maske des Audit-Logs griff nicht mehr.
+    [$mirror] = $makeProvider($settings, null, [], ['status' => 401, 'body' => [
+        'error' => 'invalid_client',
+        'error_description' => "AADSTS7000215: Invalid client secret. client_secret=LAB-SECRET-42 eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NSJ9.c2lnbmF0dXJl\r\nTrace ID: 1",
+    ]]);
+    $failed = $mirror->exchangeCode('abc', 'v', 'r');
+    $description = (string) ($failed['description'] ?? '');
+    T::same('invalid_client', $failed['error'] ?? null, 'Fehlercode bleibt');
+    T::check(!str_contains($description, 'LAB-SECRET-42') && !str_contains($description, 'eyJhbGciOiJIUzI1NiJ9'), 'zurückgespiegeltes Secret und Token nicht in der Beschreibung', $description);
+    T::check(str_contains($description, 'AADSTS7000215') && str_contains($description, '[entfernt]') && !str_contains($description, 'Trace ID'), 'AADSTS-Code lesbar, Geheimnis als [entfernt], nur die erste Zeile', $description);
+    T::check(mb_strlen($description) <= 200, 'höchstens 200 Zeichen');
+
+    // NEW-AP20-MASK-2 / AP-20 INFO-6: Fehlerobjekt statt Zeichenkette.
+    $warnings = [];
+    set_error_handler(static function (int $no, string $message) use (&$warnings): bool {
+        $warnings[] = $message;
+
+        return true;
+    });
+    try {
+        [$objectError] = $makeProvider($settings, null, [], ['status' => 400, 'body' => ['error' => ['code' => 'x'], 'error_description' => ['nested' => 'y']]]);
+        $result = $objectError->exchangeCode('abc', 'v', 'r');
+    } finally {
+        restore_error_handler();
+    }
+    T::same(['ok' => false, 'error' => 'token_error', 'description' => ''], $result, 'Fehlerobjekt ergibt token_error');
+    T::same([], $warnings, 'keine PHP-Warnung („Array to string conversion“)');
 });
 
 T::run('Verbindung prüfen', static function () use ($makeProvider, $settings): void {

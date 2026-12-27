@@ -1,7 +1,7 @@
 <?php
 /**
  * Abhängigkeitsüberwachung (ohne Datenbank, ohne Netzwerk): Die Bibliotheken liegen als Kopie unter CMS/assets/
- * bzw. CMS/vendor/dompdf/. Dependabot und Trivy sehen sie nur über die Spiegel-Manifeste in .github/deps/.
+ * Dependabot und Trivy sehen sie nur über die Spiegel-Manifeste in .github/deps/.
  * Diese Prüfungen halten Manifest, Lockdatei, Bundle und DOC/assets/README.md zusammen und sichern die
  * CI-Konfiguration ab. Wird von TESTS/security/run.php eingebunden.
  */
@@ -24,7 +24,7 @@ $depsNormalize = static fn (string $version): string => ltrim($version, 'v');
 $depsDocVersions = static function () use ($depsRead): array {
     $versions = [];
     foreach (preg_split('/\R/', $depsRead('DOC/assets/README.md')) ?: [] as $line) {
-        if (preg_match('/^\| [^|]+ \| `([^` ]+)[^`]*` \| `CMS\/(?:assets|vendor)\/[^|]*\| (\d+(?:\.\d+)+)[^|]*\|/', $line, $m) === 1) {
+        if (preg_match('/^\| [^|]+ \| `([^` ]+)[^`]*` \| `CMS\/assets\/[^|]*\| (\d+(?:\.\d+)+)[^|]*\|/', $line, $m) === 1) {
             $versions[$m[1]] = $m[2];
         }
     }
@@ -70,10 +70,12 @@ T::run('Abhängigkeiten: Composer-Manifest, Lockdatei und Bundles stimmen übere
     ksort($expected);
     T::same($expected, $locked, 'composer.lock enthält genau die gepinnten Pakete (keine nicht gebündelten Abhängigkeiten)');
 
-    // Einziges Paketinventar mit Versionen in der Runtime: Dompdf-Vendor-Bundle.
-    foreach ($depsJson('CMS/vendor/dompdf/composer/installed.json')['packages'] ?? [] as $package) {
-        $name = (string) $package['name'];
-        T::same($depsNormalize((string) $package['version']), (string) ($pins[$name] ?? ''), 'Dompdf-Bundle ' . $name . ' entspricht dem Manifest');
+    // Dompdf-Bundle: die Version steht in der VERSION-Datei bzw. im composer.json des Pakets.
+    T::same($depsNormalize(trim($depsRead('CMS/assets/dompdf/VERSION'))), (string) ($pins['dompdf/dompdf'] ?? ''), 'Dompdf-Bundle dompdf/dompdf entspricht dem Manifest');
+    foreach (['dompdf-php-font-lib', 'dompdf-php-svg-lib', 'masterminds-html5', 'sabberworm-php-css-parser'] as $dir) {
+        $manifest = $depsJson('CMS/assets/' . $dir . '/composer.json');
+        $name = (string) ($manifest['name'] ?? '');
+        T::same($depsNormalize((string) ($manifest['version'] ?? '')), (string) ($pins[$name] ?? ''), 'Dompdf-Bundle ' . $name . ' entspricht dem Manifest');
     }
 
     preg_match("/const VERSION = '([^']+)'/", $depsRead('CMS/assets/htmlpurifier/HTMLPurifier.php'), $purifier);

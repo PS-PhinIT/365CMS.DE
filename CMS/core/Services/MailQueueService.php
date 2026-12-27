@@ -11,6 +11,7 @@ namespace CMS\Services;
 
 use CMS\Database;
 use CMS\Logger;
+use CMS\Ops\Redactor;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -968,12 +969,13 @@ class MailQueueService
 
     private function truncateError(string $error): string
     {
-        $error = trim($error);
+        // Audit 4.2.0 (AP-20.5, INFO-3): dieselbe Maske wie für alle gespeicherten Fremdtexte.
+        $error = Redactor::foreignText($error, 4000);
         if ($error === '') {
             return 'Unbekannter Mail-Queue-Fehler';
         }
 
-        return mb_substr($error, 0, 4000);
+        return $error;
     }
 
     private function sanitizeSubject(string $subject): string

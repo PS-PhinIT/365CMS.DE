@@ -18,7 +18,7 @@ if (empty($listPosts)) {
     return;
 }
 ?>
-<div class="section-label"><h2>Aktuelle Artikel</h2></div>
+<div class="section-label"><h2><?php echo esc_html(meridian_t('theme.list.current_articles')); ?></h2></div>
 
 <div class="article-list">
     <?php foreach ($listPosts as $item): ?>
@@ -31,7 +31,7 @@ if (empty($listPosts)) {
             !empty($item->excerpt) ? $item->excerpt : meridian_excerpt($item->content ?? '', 120)
         );
         $iDate    = !empty($item->published_at ?? $item->created_at ?? '')
-                    ? time_ago($item->published_at ?? $item->created_at)
+                    ? time_ago($item->published_at ?? $item->created_at, meridian_current_request_locale())
                     : '';
         $iImageReference = (string) ($item->featured_image ?? '');
         // Release-Prüfung 4.1.0 (PERF, cwv:8): Breiten-srcset aus vorhandenen Bildgrößen, sonst wie bisher.

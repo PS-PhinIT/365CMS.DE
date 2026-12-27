@@ -3,7 +3,7 @@
  * PDF Service – Dompdf-basierte PDF-Generierung
  *
  * Erstellt PDF-Dokumente aus HTML-Content. Nutzt den bundled
- * Dompdf-Vendor unter CMS/vendor/dompdf/ und ist damit
+ * Dompdf-Vendor unter CMS/assets/dompdf/ und ist damit
  * unabhängig vom ASSETS/-Verzeichnis (Shared-Hosting-kompatibel).
  *
  * @package CMSv2\Core\Services
@@ -290,7 +290,7 @@ final class PdfService
     // ── Private ────────────────────────────────────────────────────────────
 
     /**
-     * Dompdf-Autoloader laden.
+     * Dompdf über den Assets-Autoloader laden.
      */
     private function loadDompdf(): void
     {

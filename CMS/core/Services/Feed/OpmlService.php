@@ -60,7 +60,8 @@ final class OpmlService
                 continue;
             }
             $title = trim($node->getAttribute('title') !== '' ? $node->getAttribute('title') : $node->getAttribute('text'));
-            $feedUrl = trim($node->getAttribute('xmlUrl'));
+            // Audit 4.2 AP-20.3-e (4.3.4): Manche Reader exportieren die Attribute klein geschrieben (`xmlurl`, `htmlurl`).
+            $feedUrl = trim($node->getAttribute('xmlUrl') ?: $node->getAttribute('xmlurl'));
             if ($feedUrl === '') {
                 self::walk($node, $title !== '' ? $title : $group, $entries);
                 continue;
@@ -68,7 +69,7 @@ final class OpmlService
             $entries[] = [
                 'name' => mb_substr($title !== '' ? $title : $feedUrl, 0, 255),
                 'feed_url' => $feedUrl,
-                'site_url' => trim($node->getAttribute('htmlUrl')),
+                'site_url' => trim($node->getAttribute('htmlUrl') ?: $node->getAttribute('htmlurl')),
                 'description' => mb_substr(trim($node->getAttribute('description')), 0, 1000),
                 'group' => mb_substr($group, 0, 150),
             ];

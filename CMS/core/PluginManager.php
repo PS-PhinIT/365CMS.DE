@@ -652,199 +652,19 @@ class PluginManager
     }
 
     /**
-     * Install plugin from uploaded ZIP file
+     * Früher: Plugin aus einem hochgeladenen ZIP installieren.
+     *
+     * Audit 4.2 (06.5, 4.3.4): Der Weg hatte keinen Aufrufer mehr (kein Upload-Formular; der Marketplace installiert über
+     * den UpdateService mit SHA-256 und Prüfung nach dem Entpacken) und prüfte gefälschte Größenangaben im Archiv nicht.
+     * Die Methode bleibt nur, damit fremder Code keinen Fatal Error auslöst, und lehnt jeden Aufruf ab.
+     *
+     * @deprecated 4.3.4 Plugins über den Marketplace oder per Dateiablage in `CMS/plugins/<slug>/` installieren.
      */
     public function installPlugin(array $file): bool|string
     {
-        if (!isset($file['tmp_name']) || !is_uploaded_file($file['tmp_name'])) {
-            return 'Ungültige Datei.';
-        }
+        Logger::instance()->withChannel('plugins')->warning('PluginManager::installPlugin() (ZIP-Upload) wurde entfernt und lehnt den Aufruf ab.');
 
-        $fileType = mime_content_type($file['tmp_name']);
-        if (!in_array($fileType, ['application/zip', 'application/x-zip-compressed'])) {
-            return 'Datei muss eine ZIP-Datei sein.';
-        }
-
-        if ($file['size'] > 50 * 1024 * 1024) {
-            return 'Datei ist zu groß (max. 50MB).';
-        }
-
-        $zip = new \ZipArchive();
-        if ($zip->open($file['tmp_name']) !== true) {
-            return 'ZIP-Datei konnte nicht geöffnet werden.';
-        }
-
-        $realPluginPath = realpath(PLUGIN_PATH);
-        if ($realPluginPath === false) {
-            $zip->close();
-            return 'Plugin-Verzeichnis nicht gefunden.';
-        }
-
-        $validation = $this->validateUploadedPluginArchive($zip);
-        if (!$validation['success']) {
-            $zip->close();
-            return $validation['error'];
-        }
-
-        $pluginSlug = $validation['slug'];
-        if ($this->isProtectedPlugin($pluginSlug)) {
-            $zip->close();
-            return 'Dieses Kern-Plugin kann nicht per Upload überschrieben werden.';
-        }
-
-        $targetDir = rtrim($realPluginPath, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . $pluginSlug;
-        if (file_exists($targetDir)) {
-            $zip->close();
-            return 'Plugin ist bereits installiert. Bitte zuerst deinstallieren oder den Update-Workflow verwenden.';
-        }
-
-        $stagingRoot = rtrim($realPluginPath, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . '.plugin-install-' . bin2hex(random_bytes(8));
-        if (!mkdir($stagingRoot, 0750, true) && !is_dir($stagingRoot)) {
-            $zip->close();
-            return 'Temporäres Plugin-Verzeichnis konnte nicht erstellt werden.';
-        }
-
-        try {
-            if (!$zip->extractTo($stagingRoot)) {
-                $this->removeInstallDirectory($stagingRoot);
-                return 'Plugin konnte nicht entpackt werden.';
-            }
-        } finally {
-            $zip->close();
-        }
-
-        $stagedPluginDir = $stagingRoot . DIRECTORY_SEPARATOR . $pluginSlug;
-        $realStagedPluginDir = realpath($stagedPluginDir);
-        $normalizedStagingRoot = rtrim((string) realpath($stagingRoot), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
-
-        if ($realStagedPluginDir === false || !str_starts_with($realStagedPluginDir . DIRECTORY_SEPARATOR, $normalizedStagingRoot)) {
-            $this->removeInstallDirectory($stagingRoot);
-            return 'Plugin-Archiv enthält keine sichere Plugin-Struktur.';
-        }
-
-        $bootstrapFile = $realStagedPluginDir . DIRECTORY_SEPARATOR . $pluginSlug . '.php';
-        if (!is_file($bootstrapFile)) {
-            $this->removeInstallDirectory($stagingRoot);
-            return 'Plugin-Archiv enthält keine passende Hauptdatei.';
-        }
-
-        $scanResult = $this->securityScanPluginDirectory($pluginSlug, $realStagedPluginDir);
-        if ($scanResult !== true) {
-            $this->removeInstallDirectory($stagingRoot);
-            return $scanResult;
-        }
-
-        if (!rename($realStagedPluginDir, $targetDir)) {
-            $this->removeInstallDirectory($stagingRoot);
-            return 'Plugin konnte nicht in das Zielverzeichnis verschoben werden.';
-        }
-
-        $this->removeInstallDirectory($stagingRoot);
-        Hooks::doAction('plugin_installed');
-
-        return true;
-    }
-
-    /** @return array{success: bool, slug: string, error: string} */
-    private function validateUploadedPluginArchive(\ZipArchive $zip): array
-    {
-        $topLevelSlug = '';
-        $hasBootstrap = false;
-        $totalUncompressedSize = 0;
-
-        if ($zip->numFiles <= 0 || $zip->numFiles > 2000) {
-            return ['success' => false, 'slug' => '', 'error' => 'ZIP-Archiv enthält keine gültige Plugin-Struktur.'];
-        }
-
-        for ($i = 0; $i < $zip->numFiles; $i++) {
-            $entryName = $zip->getNameIndex($i);
-            if (!is_string($entryName) || $entryName === '') {
-                return ['success' => false, 'slug' => '', 'error' => 'ZIP-Archiv enthält ungültige Einträge.'];
-            }
-
-            $normalized = str_replace('\\', '/', $entryName);
-            $normalized = ltrim($normalized, '/');
-            $parts = array_values(array_filter(explode('/', $normalized), static fn(string $part): bool => $part !== ''));
-
-            if ($parts === []
-                || $normalized !== $entryName
-                || str_contains($normalized, '../')
-                || in_array('..', $parts, true)
-                || preg_match('~^[A-Za-z]:/~', $normalized) === 1
-                || preg_match('/[\x00-\x1F\x7F]/', $normalized) === 1
-            ) {
-                return ['success' => false, 'slug' => '', 'error' => 'ZIP-Archiv enthält unsichere Pfade.'];
-            }
-
-            $slug = strtolower((string) ($parts[0] ?? ''));
-            if (!$this->isValidPluginSlug($slug)) {
-                return ['success' => false, 'slug' => '', 'error' => 'ZIP-Archiv enthält keinen gültigen Plugin-Ordner.'];
-            }
-
-            if ($topLevelSlug === '') {
-                $topLevelSlug = $slug;
-            } elseif ($topLevelSlug !== $slug) {
-                return ['success' => false, 'slug' => '', 'error' => 'ZIP-Archiv darf nur ein Plugin-Verzeichnis enthalten.'];
-            }
-
-            $stat = $zip->statIndex($i);
-            if (is_array($stat)) {
-                $size = max(0, (int) ($stat['size'] ?? 0));
-                if ($size > 100 * 1024 * 1024) {
-                    return ['success' => false, 'slug' => '', 'error' => 'ZIP-Archiv enthält zu große Einzeldateien.'];
-                }
-                $totalUncompressedSize += $size;
-                if ($totalUncompressedSize > 200 * 1024 * 1024) {
-                    return ['success' => false, 'slug' => '', 'error' => 'ZIP-Archiv ist entpackt zu groß.'];
-                }
-            }
-
-            $opsys = 0;
-            $attributes = 0;
-            if ($zip->getExternalAttributesIndex($i, $opsys, $attributes) && $opsys === \ZipArchive::OPSYS_UNIX) {
-                $mode = ($attributes >> 16) & 0xF000;
-                if ($mode === 0xA000) {
-                    return ['success' => false, 'slug' => '', 'error' => 'ZIP-Archiv enthält symbolische Links.'];
-                }
-            }
-
-            if (count($parts) === 2 && strtolower($parts[1]) === $slug . '.php') {
-                $hasBootstrap = true;
-            }
-        }
-
-        if ($topLevelSlug === '' || !$hasBootstrap) {
-            return ['success' => false, 'slug' => '', 'error' => 'ZIP-Archiv enthält keine passende Plugin-Hauptdatei.'];
-        }
-
-        return ['success' => true, 'slug' => $topLevelSlug, 'error' => ''];
-    }
-
-    private function removeInstallDirectory(string $dir): void
-    {
-        if (!file_exists($dir)) {
-            return;
-        }
-
-        if (is_link($dir) || is_file($dir)) {
-            @unlink($dir);
-            return;
-        }
-
-        $entries = scandir($dir);
-        if (!is_array($entries)) {
-            return;
-        }
-
-        foreach ($entries as $entry) {
-            if ($entry === '.' || $entry === '..') {
-                continue;
-            }
-
-            $this->removeInstallDirectory($dir . DIRECTORY_SEPARATOR . $entry);
-        }
-
-        @rmdir($dir);
+        return 'Die Installation per ZIP-Upload wird nicht mehr unterstützt. Bitte den Plugin-Marketplace verwenden oder das Plugin nach CMS/plugins/<slug>/ kopieren.';
     }
 
     /**
@@ -878,7 +698,11 @@ class PluginManager
 
     private function isValidPluginSlug(string $plugin): bool
     {
-        return preg_match('/^[a-z0-9][a-z0-9_-]*$/', strtolower(trim($plugin))) === 1;
+        $plugin = strtolower(trim($plugin));
+
+        // NEW-UM-02 (4.3.4): Arbeitsverzeichnisse des Updaters (365cms_upd_stage_*/365cms_upd_backup_*) sind nie Plugins.
+        // Bis 4.3.3 erschien ein nach Abbruch liegen gebliebenes Rollback-Verzeichnis als zweites, aktivierbares Plugin.
+        return preg_match('/^[a-z0-9][a-z0-9_-]*$/', $plugin) === 1 && !str_starts_with($plugin, '365cms_upd_');
     }
 
     private function resolvePluginDirectory(string $plugin): string

@@ -341,20 +341,24 @@ class Builder
     {
         $this->paginated = true;
 
-        $start = microtime(true);
+        try {
+            $start = microtime(true);
 
-        $query = $this->getQuery();
+            $query = $this->getQuery();
 
-        // Here we will create the pagination callback. This allows us
-        // to only execute an LDAP request if caching is disabled
-        // or if no cache of the given query exists yet.
-        $callback = fn () => $this->runPaginate($query, $pageSize, $isCritical);
+            // Here we will create the pagination callback. This allows us
+            // to only execute an LDAP request if caching is disabled
+            // or if no cache of the given query exists yet.
+            $callback = fn () => $this->runPaginate($query, $pageSize, $isCritical);
 
-        $pages = $this->getCachedResponse($query, $callback);
+            $pages = $this->getCachedResponse($query, $callback);
 
-        $this->logQuery($this, self::TYPE_PAGINATE, $this->getElapsedTime($start));
+            $this->logQuery($this, self::TYPE_PAGINATE, $this->getElapsedTime($start));
 
-        return $this->process($pages);
+            return $this->process($pages);
+        } finally {
+            $this->paginated = false;
+        }
     }
 
     /**
@@ -584,15 +588,16 @@ class Builder
             fn (LdapInterface $ldap) => $ldap->getHost()
         );
 
-        $key = $host
-            .$this->type
-            .$this->getDn()
-            .$query
-            .implode($this->getSelects())
-            .$this->limit
-            .$this->paginated;
-
-        return md5($key);
+        return md5(serialize([
+            $host,
+            $this->type,
+            (string) ($this->dn ?? $this->baseDn),
+            $query,
+            $this->getSelects(),
+            $this->limit,
+            $this->paginated,
+            $this->controls,
+        ]));
     }
 
     /**
@@ -644,13 +649,19 @@ class Builder
      */
     public function findManyBy(string $attribute, array $values = [], array|string $selects = ['*']): array
     {
-        $query = $this->select($selects);
+        $this->select($selects);
 
-        foreach ($values as $value) {
-            $query->orWhere([$attribute => $value]);
+        if (empty($values)) {
+            return $this->process([]);
         }
 
-        return $query->get();
+        $this->orFilter(function (self $query) use ($attribute, $values) {
+            foreach ($values as $value) {
+                $query->whereEquals($attribute, $value);
+            }
+        });
+
+        return $this->get();
     }
 
     /**
@@ -827,7 +838,10 @@ class Builder
 
         $value = $this->prepareWhereValue($attribute, $value, $raw);
 
-        $attribute = $this->escape($attribute)->forDnAndFilter()->get();
+        // Semicolons separate an attribute from its options, such as
+        // "usercertificate;binary" or "cn;lang-en". They must not
+        // be escaped, otherwise the filter would be invalid.
+        $attribute = $this->escape($attribute)->ignore(';')->forDnAndFilter()->get();
 
         $filter = Factory::make($operator, $attribute, $value);
 

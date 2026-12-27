@@ -11,6 +11,7 @@ namespace CMS\Services;
 
 use CMS\Http\Client as HttpClient;
 use CMS\Logger;
+use CMS\Ops\Redactor;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -364,27 +365,31 @@ class AzureMailTokenProvider
      */
     private function extractRemoteError(array $decoded): string
     {
-        $message = $decoded['error_description']
-            ?? $decoded['error']['message']
-            ?? $decoded['error']
-            ?? 'Unbekannter Azure-Fehler';
+        // Audit 4.2.0 (AP-20.5), seit 4.3.4: nur Zeichenketten übernehmen. Ein Fehlerobjekt ohne `message`
+        // (`{"error":{"code":"…"}}`) ergab vorher „Array“ und eine PHP-Warnung.
+        $error = $decoded['error'] ?? null;
+        foreach ([
+            $decoded['error_description'] ?? null,
+            is_array($error) ? ($error['message'] ?? null) : null,
+            is_array($error) ? ($error['code'] ?? null) : null,
+            $error,
+        ] as $candidate) {
+            if (is_string($candidate) && trim($candidate) !== '') {
+                return $this->sanitizeRemoteMessage($candidate);
+            }
+        }
 
-        return $this->sanitizeRemoteMessage((string)$message);
+        return 'Unbekannter Azure-Fehler';
     }
 
+    /**
+     * Audit 4.2.0 (AP-20.5, INFO-3): Fehlertexte von Azure gelangen über die Ausnahme ins Mail-Protokoll; dieselbe
+     * Maske wie für alle gespeicherten Fremdtexte ({@see Redactor::foreignText()}).
+     */
     private function sanitizeRemoteMessage(string $value): string
     {
-        $value = trim($value);
-        $value = preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $value) ?? '';
-        $value = preg_replace('/\s+/u', ' ', $value) ?? '';
-        if ($value === '') {
-            return 'Unbekannter Azure-Fehler';
-        }
+        $value = Redactor::foreignText($value, self::MAX_REMOTE_ERROR_LENGTH);
 
-        if (function_exists('mb_substr')) {
-            return mb_substr($value, 0, self::MAX_REMOTE_ERROR_LENGTH);
-        }
-
-        return substr($value, 0, self::MAX_REMOTE_ERROR_LENGTH);
+        return $value !== '' ? $value : 'Unbekannter Azure-Fehler';
     }
 }

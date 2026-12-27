@@ -2,7 +2,7 @@
 
 > **English summary:** Symfony Translation handles internationalization (`lang/de.yaml`, `lang/en.yaml`). Details in German below.
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Bibliothek:** Symfony Translation 8.1.5 | **Status:** Aktiv
+> **Stand:** 2026-12-27 | **Version:** 4.3.4 | **Bibliothek:** Symfony Translation 8.2.2 | **Status:** Aktiv
 
 ## Kurzbeschreibung
 
@@ -11,7 +11,7 @@
 ## Quellordner
 
 - `CMS/assets/translation/`
-- `CMS/assets/yaml/` (`symfony/yaml` 8.1.11 zum Parsen von `CMS/lang/*.yaml`)
+- `CMS/assets/yaml/` (`symfony/yaml` 8.2.2 zum Parsen von `CMS/lang/*.yaml`)
 
 ## Verwendung in 365CMS
 
@@ -21,8 +21,8 @@
 
 ## Abhängigkeiten
 
-- `symfony-contracts` (Translation-Contracts 3.6.1, Symfony 8.1 verlangt `^3.6.1`), `symfony/polyfill-mbstring` (nur ohne ext-mbstring)
-- PHP `>= 8.4.1` (Symfony 8.1)
+- `symfony-contracts` (Translation-Contracts 3.8.1), `symfony/polyfill-mbstring` (nur ohne ext-mbstring)
+- PHP `>= 8.4.1` (Symfony 8.2)
 - Nicht übernommen: `Command/`, `DataCollector/`, `DependencyInjection/`, `Extractor/`, `DataCollectorTranslator` (Framework-/Tooling-Integration)
 
 ## Website / GitHub

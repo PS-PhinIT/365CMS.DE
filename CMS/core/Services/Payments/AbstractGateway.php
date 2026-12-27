@@ -2,8 +2,8 @@
 /**
  * Gemeinsame Teile der Gateways (4.1.0, Bereich 5a): austauschbarer HTTP-Transport (Tests), JSON-Aufrufe, Fehlertexte.
  *
- * Transport: `fn(string $method, string $url, string $body, list<string> $headers): array{status: int, body: string, error?: string}`.
- * Standard ist `CMS\Http\Client` (SSRF-Schutz, Zeitlimits, Größenlimit 1 MB).
+ * Transport: `fn(string $method, string $url, string $body, list<string> $headers, ?int $timeout = null): array{status: int, body: string, error?: string}`.
+ * Standard ist `CMS\Http\Client` (SSRF-Schutz, Zeitlimits 20 s bzw. `$timeout`, Größenlimit 1 MB).
  *
  * @package CMSv2\Core\Services\Payments
  */
@@ -20,8 +20,13 @@ abstract class AbstractGateway implements PaymentGatewayInterface
 {
     protected const MAX_RESPONSE_BYTES = 1048576;
     protected const USER_AGENT = '365CMS-Payments/1.0';
+    /** Standard-Zeitlimits des Transports (Gesamt, Verbindungsaufbau) in Sekunden. */
+    public const TIMEOUT = 20;
+    public const CONNECT_TIMEOUT = 10;
+    /** Audit 4.2.0 (AP-20.5): Abruf beim Anbieter während eines Webhooks (Verbindungsaufbau die Hälfte). */
+    public const WEBHOOK_LOOKUP_TIMEOUT = 8;
 
-    /** @var \Closure(string, string, string, list<string>): array{status: int, body: string, error?: string} */
+    /** @var \Closure(string, string, string, list<string>, ?int=): array{status: int, body: string, error?: string} */
     protected \Closure $transport;
 
     public function __construct(protected readonly PaymentSettings $settings, ?\Closure $transport = null)
@@ -30,13 +35,23 @@ abstract class AbstractGateway implements PaymentGatewayInterface
     }
 
     /**
+     * Audit 4.2.0 (AP-20.5): Holt der Webhook die Wahrheit per Abruf beim Anbieter (Mollie)? Dann begrenzt
+     * {@see PaymentService::handleWebhook()} die Zahl gleichzeitiger Aufrufe.
+     */
+    public function webhookFetchesFromProvider(): bool
+    {
+        return false;
+    }
+
+    /**
      * @param list<string> $headers
+     * @param int|null $timeout Gesamt-Zeitlimit in Sekunden (null = Standard 20 s), seit 4.3.4
      * @return array{status: int, data: array<string, mixed>, error: string}
      */
-    protected function call(string $method, string $url, string $body, array $headers): array
+    protected function call(string $method, string $url, string $body, array $headers, ?int $timeout = null): array
     {
         try {
-            $response = ($this->transport)($method, $url, $body, $headers);
+            $response = ($this->transport)($method, $url, $body, $headers, $timeout);
         } catch (\Throwable $e) {
             return ['status' => 0, 'data' => [], 'error' => 'Anbieter nicht erreichbar.'];
         }
@@ -95,12 +110,13 @@ abstract class AbstractGateway implements PaymentGatewayInterface
 
     private static function defaultTransport(): \Closure
     {
-        return static function (string $method, string $url, string $body, array $headers): array {
+        return static function (string $method, string $url, string $body, array $headers, ?int $timeout = null): array {
             $client = \CMS\Http\Client::getInstance();
+            $timeout = $timeout !== null ? max(1, min(self::TIMEOUT, $timeout)) : self::TIMEOUT;
             $options = [
                 'headers' => $headers,
-                'timeout' => 20,
-                'connectTimeout' => 10,
+                'timeout' => $timeout,
+                'connectTimeout' => max(1, min(self::CONNECT_TIMEOUT, intdiv($timeout, 2))),
                 'maxBytes' => self::MAX_RESPONSE_BYTES,
                 'userAgent' => self::USER_AGENT,
             ];

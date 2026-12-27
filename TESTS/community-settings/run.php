@@ -1141,7 +1141,8 @@ T::run('Modul community: Modul-Eintrag, Gate, Registry, CommunityHooks', static 
         'Quelltext: Modul-Gate steht vor den Listenern für user_role_changed und user_email_verified (die Rollen-Listener cms_role_* laufen bewusst immer, PR #3)'
     );
     T::check(str_contains($hooksSource, 'class_exists(CommunityAccess::class)') && str_contains($hooksSource, 'CommunityAccess::instance()->forgetUser($userId)'), 'Quelltext: forgetUser() nur bei vorhandener Klasse');
-    T::same(13, substr_count($hooksSource, 'Hooks::addAction('), 'Quelltext: dreizehn Listener (vier hinter dem Modul-Gate: Routen, Mitgliederbereich, user_role_changed, user_email_verified; davor immer: cms_role_renamed, cms_role_deleted, dsgvo_export_data, dsgvo_delete_data, cms_user_deleted, cms_init_admin, cms_cron_daily zweimal, Papierkorb-Provider (cms_register_content_type_providers))');
+    T::same(14, substr_count($hooksSource, 'Hooks::addAction('), 'Quelltext: vierzehn Listener (vier hinter dem Modul-Gate: Routen, Mitgliederbereich, user_role_changed, user_email_verified; davor immer: cms_role_renamed, cms_role_deleted, dsgvo_export_data, dsgvo_delete_data, cms_user_deleted, cms_init_admin, cms_cron_daily zweimal, cms_retention_register_rules (seit 4.3.4), Papierkorb-Provider (cms_register_content_type_providers))');
+    T::check(Hooks::hasAction(\CMS\Services\DataRetentionService::REGISTER_ACTION), 'Löschfristen auch über cms_retention_register_rules angemeldet (Konsole retention:run, 4.3.4)');
     T::check(!preg_match('/Database|get_var|get_row|get_results|execute\(/', $hooksSource), 'keine Datenbankzugriffe zur Registrierungszeit');
 
     if (!$real) {

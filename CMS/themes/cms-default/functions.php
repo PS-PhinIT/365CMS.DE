@@ -1176,7 +1176,7 @@ if (!function_exists('meridian_get_picture_sources')) {
 
             $sourceSize = (int) (filesize($sourcePath) ?: 0);
             $webpSize = (int) (filesize($webpPath) ?: 0);
-            if ($sourceSize > 0 && $webpSize > 0 && $webpSize >= $sourceSize) {
+            if ($webpSize <= 0 || ($sourceSize > 0 && $webpSize >= $sourceSize)) {
                 return $result;
             }
 
@@ -1386,10 +1386,11 @@ if (!function_exists('meridian_author_initials')) {
 }
 
 /**
- * Datum auf Deutsch formatieren (kurz)
+ * Datum in der Sprache der Seite (kurz): Deutsch „10. März 2026“, Englisch „Mar 10, 2026“. `$locale` null = Request-Sprache
+ * (`meridian_current_request_locale()`, /en/… → en); bis 4.3.3 stand auf englischen Seiten das deutsche Datum (Audit 4.2 AP-14.5).
  */
 if (!function_exists('meridian_format_date')) {
-    function meridian_format_date(string $dateStr, bool $short = true): string
+    function meridian_format_date(string $dateStr, bool $short = true, ?string $locale = null): string
     {
         if (empty($dateStr)) {
             return '';
@@ -1398,11 +1399,30 @@ if (!function_exists('meridian_format_date')) {
         if (!$ts) {
             return htmlspecialchars($dateStr, ENT_QUOTES, 'UTF-8');
         }
-        $months = ['Jan.','Feb.','März','Apr.','Mai','Juni','Juli','Aug.','Sep.','Okt.','Nov.','Dez.'];
+        $locale ??= meridian_current_request_locale();
         $day    = (int)date('j', $ts);
-        $month  = $months[(int)date('n', $ts) - 1];
         $year   = (int)date('Y', $ts);
+        if (str_starts_with(strtolower($locale), 'en')) {
+            $months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+            return $months[(int)date('n', $ts) - 1] . ' ' . $day . ', ' . $year;
+        }
+        $months = ['Jan.','Feb.','März','Apr.','Mai','Juni','Juli','Aug.','Sep.','Okt.','Nov.','Dez.'];
+        $month  = $months[(int)date('n', $ts) - 1];
         return $day . '. ' . $month . ' ' . $year;
+    }
+}
+
+/**
+ * Ganze Zahl mit Tausendertrennzeichen der Seitensprache: Deutsch „1.234“, Englisch „1,234“ (seit 4.3.4; vorher ergab
+ * `number_format()` ohne Trennzeichen auch auf deutschen Seiten „1,234“, Audit 4.2 AP-14.5). `$locale` null = Request-Sprache.
+ */
+if (!function_exists('meridian_number')) {
+    function meridian_number(int|float $number, ?string $locale = null): string
+    {
+        $locale ??= meridian_current_request_locale();
+        $english = str_starts_with(strtolower($locale), 'en');
+
+        return number_format((float) $number, 0, $english ? '.' : ',', $english ? ',' : '.');
     }
 }
 
@@ -2430,6 +2450,11 @@ if (!function_exists('meridian_copyright')) {
     {
         if ($template === '') {
             $template = meridian_setting('footer', 'copyright_text', meridian_t('theme.footer.copyright'));
+        }
+        // Unveränderte deutsche Vorgabe aus theme.json oder Customizer: auf englischen Seiten englisch (Audit 4.2 AP-14.5).
+        if (in_array($template, ['© {year} {site_title}. Alle Rechte vorbehalten.', '© {year} 365CMS. Alle Rechte vorbehalten.'], true)
+            && str_starts_with(strtolower(meridian_current_request_locale()), 'en')) {
+            $template = str_replace('Alle Rechte vorbehalten.', 'All rights reserved.', $template);
         }
         $siteName = defined('SITE_NAME') ? SITE_NAME : '365CMS';
         $text = str_replace(['{year}', '{site_title}'], [date('Y'), $siteName], $template);

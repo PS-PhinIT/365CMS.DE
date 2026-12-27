@@ -42,6 +42,11 @@ class ThemeManager
         return preg_replace('/[^a-zA-Z0-9_-]/', '', basename(trim($value))) ?? '';
     }
 
+    private function isUpdateWorkdirName(string $name): bool
+    {
+        return str_starts_with(strtolower($name), '365cms_upd_');
+    }
+
     private function getThemeRootPath(): string
     {
         return rtrim((string) THEME_PATH, '/\\');
@@ -75,7 +80,8 @@ class ThemeManager
     private function resolveManagedThemeDirectory(string $folder, bool $requireStyleSheet = true): ?string
     {
         $slug = $this->sanitizeThemeSlug($folder);
-        if ($slug === '') {
+        // NEW-UM-02 (4.3.4): Arbeitsverzeichnisse des Updaters sind nie Themes (sonst als zweites Theme wählbar).
+        if ($slug === '' || $this->isUpdateWorkdirName($slug)) {
             return null;
         }
 
@@ -594,7 +600,7 @@ class ThemeManager
         // Verify theme folder exists; if not, use first folder that has a style.css
         if (!is_dir(THEME_PATH . $slug)) {
             foreach (scandir(THEME_PATH) ?: [] as $dir) {
-                if ($dir === '.' || $dir === '..') {
+                if ($dir === '.' || $dir === '..' || $this->isUpdateWorkdirName($dir)) {
                     continue;
                 }
                 if (file_exists(THEME_PATH . $dir . '/style.css')) {

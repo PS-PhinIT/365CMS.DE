@@ -1,6 +1,6 @@
-# Cron Library (poliander/cron 3.3.1)
+# Cron Library (poliander/cron 3.4.0)
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Status:** Stable
+> **Stand:** 2026-12-27 | **Version:** 4.3.4 | **Status:** Stable
 > **English summary:** poliander/cron parses and evaluates cron expressions for the scheduler (`cron.php`, `CronExpressionAdapter`). Details in German below.
 
 Diese Runtime-Library wird in `CMS/assets/cron/` gebuendelt und ueber `CMS/assets/autoload.php` per PSR-4 (`Poliander\Cron\`) geladen.
@@ -35,5 +35,5 @@ Wenn die externe Klasse nicht verfuegbar ist oder eine Expression ungueltig ist,
 - Upstream: [poliander/cron](https://github.com/poliander/cron)
 - Website: https://packagist.org/packages/poliander/cron
 - GitHub: https://github.com/poliander/cron
-- Version: `3.3.1`
-- Ursprungsablage im Repo: `ASSETS/cron-3.3.1`
+- Version: `3.4.0`
+- Herkunft: Packagist `poliander/cron` 3.4.0 (`src/Cron/`)

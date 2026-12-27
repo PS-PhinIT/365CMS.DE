@@ -1066,8 +1066,10 @@ class Bootstrap
     }
     
     /**
-     * Verschlüsselte Einstellungen und TOTP-Secrets einmal je Code- und Schlüsselstand auf das
-     * aktuelle Format bzw. den aktuellen Schlüssel bringen (Altwerte vor 4.0.0, Schlüsselrotation).
+     * Verschlüsselte Einstellungen, TOTP-Secrets und (seit 4.3.4) Webhook-Geheimnisse einmal je Code- und Schlüsselstand
+     * auf das aktuelle Format bzw. den aktuellen Schlüssel bringen (Altwerte vor 4.0.0, Schlüsselrotation). Die Variante
+     * endet auf `w`, damit Installationen mit bereits gesetztem Flag den Lauf für die Webhooks einmal nachholen. Nach einer
+     * Wiederherstellung löscht `BackupService` das Flag (`Database::forgetSchemaOnce()`), damit der Lauf erneut startet.
      */
     private function migrateStoredSecrets(): void
     {
@@ -1076,8 +1078,9 @@ class Bootstrap
                 'stored_secrets',
                 CORE_PATH . 'Services/CryptoService.php',
                 static fn (): bool => Services\SettingsService::getInstance()->migrateEncryptedValues()
-                    && Auth\MFA\TotpAdapter::instance()->migrateStoredSecrets(),
-                Services\CryptoService::getInstance()->keyRingId()
+                    && Auth\MFA\TotpAdapter::instance()->migrateStoredSecrets()
+                    && Services\Webhooks\WebhookService::getInstance()->migrateStoredSecrets(),
+                Services\CryptoService::getInstance()->keyRingId() . 'w'
             );
         } catch (\Throwable $e) {
             Logger::instance()->warning('Gespeicherte Geheimnisse konnten nicht migriert werden.', [

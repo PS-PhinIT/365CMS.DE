@@ -68,7 +68,10 @@ Audit (Kategorie Sicherheit): `sso_login_success`, `sso_login_failed`, `sso_logi
 `sso_role_changed`, `sso_groups_overage`, `sso_settings_saved`, `sso_connection_test`, `login_local_disabled` (mit `method`: `password`, `passkey` oder `ldap`), `session_local_login_ended`.
 
 Hooks: `cms_sso_login` (`$userId, 'entra', $claims` ohne Token), `cms_sso_user_provisioned`, `user_role_changed`
-(`$userId, $from, $to, 'sso'`), siehe [../../core/HOOKS-REFERENCE.md](../../core/HOOKS-REFERENCE.md).
+(`$userId, $from, $to, 'sso'`), siehe [../../core/HOOKS-REFERENCE.md](../../core/HOOKS-REFERENCE.md). Seit 4.3.4 läuft jeder
+Verbraucher dieser drei Hooks einzeln abgesichert: Wirft ein Plugin, steht der Fehler im Protokoll (`sso` bzw. für
+`user_role_changed` `user.service`), die übrigen Verbraucher laufen, und die Anmeldung wird normal abgeschlossen (bzw. geht
+in die Code-Abfrage) statt mit der allgemeinen Fehlerseite zu enden.
 
 ### 6. Fehlersuche
 

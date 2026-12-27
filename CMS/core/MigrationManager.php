@@ -9,6 +9,8 @@
  *   dieselbe wie Datenbank-Update und Wiederherstellung. Belegt: Die automatische Migration beim Start überspringt,
  *   die Reparatur meldet „läuft bereits“. `CMS_SCHEMA_BOOTSTRAP_LOCK` = false (config/app.php) schaltet die Sperre nur
  *   für die automatische Migration ab (Verhalten bis 4.3.2).
+ * - 4.3.4 (Audit 4.3 Rest, NEW-UM-01): {@see acquireSchemaLockForAction()} für Admin-Aktionen und Dienste, die Tabellen
+ *   ändern oder neu aufbauen (OPTIMIZE/REPAIR TABLE in Diagnose, Performance, SystemService und StatusService).
  *
  * Ausgelagert aus Database.php, um die God-Klasse aufzuteilen.
  *
@@ -110,6 +112,43 @@ class MigrationManager
         }
 
         return true;
+    }
+
+    /**
+     * Sperre `schema` für eine Admin-Aktion oder einen Dienst (4.3.4, aus SystemInfoModule::acquireSchemaLock() verlegt).
+     * Nicht blockierend: belegt → `lock_active` mit „läuft bereits seit …“ (ohne Log), nicht anlegbar → `lock_unavailable`
+     * mit Hinweis; `$onUnavailable` erhält dann die Ausnahme für das eigene Protokoll (sonst eine Zeile ins PHP-Fehlerprotokoll).
+     * Der Aufrufer gibt die Sperre in `finally` frei. Hält dieser Prozess `schema` schon ({@see JobLock::isHeldHere()}),
+     * meldet acquire() sie als belegt: Aufrufer unter einer gehaltenen Sperre fragen vorher isHeldHere().
+     *
+     * @param string $source   Quelle für die Anzeige („läuft bereits“), z. B. `admin:performance-optimize`
+     * @param string $activity Was die Sperre üblicherweise hält, für die Meldung (z. B. „Ein Datenbank-Update“)
+     * @param (callable(JobLockException): void)|null $onUnavailable
+     * @return JobLock|array{success: false, error: string, error_code: string}
+     */
+    public static function acquireSchemaLockForAction(string $source, string $activity = 'Ein Datenbank-Update oder eine Tabellenwartung', ?callable $onUnavailable = null): JobLock|array
+    {
+        try {
+            $lock = JobLock::acquire(self::LOCK_NAME, self::LOCK_TTL_SECONDS, $source);
+        } catch (JobLockException $e) {
+            if ($onUnavailable !== null) {
+                $onUnavailable($e);
+            } else {
+                error_log('MigrationManager: Sperre schema nicht anlegbar (' . $e->reason() . ') für ' . $source . ': ' . $e->path());
+            }
+
+            return [
+                'success' => false,
+                'error' => 'Die Sperrdatei für Schemaänderungen konnte nicht angelegt werden. ' . $e->advice(),
+                'error_code' => JobLockException::CODE,
+            ];
+        }
+
+        return $lock ?? [
+            'success' => false,
+            'error' => JobLock::busyMessage(self::LOCK_NAME, $activity),
+            'error_code' => 'lock_active',
+        ];
     }
 
     /** Reparatur unter der Sperre schema: Flag löschen, Tabellen anlegen, Migrationen erzwingen. */

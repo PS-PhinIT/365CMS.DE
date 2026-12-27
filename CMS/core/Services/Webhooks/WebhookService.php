@@ -11,6 +11,12 @@
  * - Wiederholungen: 5 Versuche (nach 1, 5, 30, 120, 720 Minuten); 2xx = zugestellt; 410 = Empfänger sofort
  *   deaktivieren; 20 Fehlschläge in Folge = Empfänger deaktivieren.
  * - Zustellung über `Http\Client` (SSRF-Schutz), Timeout 10 s, Antwort höchstens 64 KB und nur der Status zählt.
+ * - Audit 4.2.0 (AP-20.5), seit 4.3.4: Ein Lauf ({@see deliverDue()}) hält sein Zeitbudget ein. Gesunde Empfänger
+ *   kommen zuerst, ein nicht antwortender Empfänger bekommt höchstens einen Versuch je Lauf, und das Zeitlimit einer
+ *   Zustellung ist höchstens das Restbudget (mindestens 1 s).
+ * - Audit 4.2.0 (AP-08, 08.7), seit 4.3.4: Zustellungen, die {@see MAX_PENDING_DAYS} Tage nach dem Ereignis noch offen
+ *   sind, werden aufgegeben statt verspätet gesendet und mit der Löschfrist entfernt. Beim Wiedereinschalten eines
+ *   Empfängers gehen keine Zustellungen aus der inaktiven Zeit mehr hinaus.
  *
  * Datenbank, Verschlüsselung, Transport, Uhr und UUID-Erzeugung sind für Tests ersetzbar.
  *
@@ -56,6 +62,9 @@ final class WebhookService
      * während des Sendens ab, ist sie nach dieser Frist wieder fällig; sonst setzt das Ergebnis den nächsten Termin.
      */
     public const CLAIM_SECONDS = 300;
+    /** Audit 4.2.0 (AP-08, 08.7): offene Zustellungen, die älter sind, werden aufgegeben (wie die Löschfrist, 30 Tage). */
+    public const MAX_PENDING_DAYS = 30;
+    public const STALE_PENDING_REASON = 'Nicht innerhalb von 30 Tagen zugestellt – aufgegeben.';
 
     private static ?self $instance = null;
 
@@ -65,14 +74,22 @@ final class WebhookService
     private \Closure $encrypt;
     /** @var \Closure(string, int): string verschlüsselt, Empfänger-ID → Klartext */
     private \Closure $decrypt;
-    /** @var \Closure(string, array<string, string>, string): array{success: bool, status: int, error?: string} URL, Header, Body */
+    /**
+     * URL, Header, Body und (seit 4.3.4) Zeitlimit in Sekunden; ältere Closures mit drei Parametern laufen weiter.
+     *
+     * @var \Closure(string, array<string, string>, string, int=): array{success: bool, status: int, error?: string}
+     */
     private \Closure $transport;
+    /** Audit 4.2.0 (AP-20.5): Endete die letzte Zustellung ohne Antwort des Empfängers (Status 0, keine URL-Ablehnung)? */
+    private bool $lastTransportFailure = false;
     /** @var \Closure(): int */
     private \Closure $clock;
     /** @var \Closure(): string */
     private \Closure $uuid;
     /** @var \Closure(string): list<string> Host → IP-Adressen */
     private \Closure $resolver;
+    /** @var \Closure(string): bool braucht der gespeicherte Wert den aktuellen Schlüssel bzw. das aktuelle Format? */
+    private \Closure $needsReencryption;
 
     public function __construct(
         ?Database $db = null,
@@ -81,8 +98,10 @@ final class WebhookService
         ?\Closure $transport = null,
         ?\Closure $clock = null,
         ?\Closure $uuid = null,
-        ?\Closure $resolver = null
+        ?\Closure $resolver = null,
+        ?\Closure $needsReencryption = null
     ) {
+        $this->needsReencryption = $needsReencryption ?? static fn (string $value): bool => \CMS\Services\CryptoService::getInstance()->needsReencryption($value);
         $this->resolver = $resolver ?? static fn (string $host): array => \CMS\Http\Client::resolveHostAddresses($host);
         $this->db = $db ?? Database::instance();
         $this->prefix = $this->db->getPrefix();
@@ -244,6 +263,11 @@ final class WebhookService
         if ($name === '' || $urlError !== null || $events === []) {
             return ['success' => false, 'error' => $urlError ?? 'Name und mindestens ein Ereignis sind Pflicht.'];
         }
+        // Audit 4.2.0 (AP-08, 08.7): Zustellungen aus der inaktiven Zeit (etwa ein Wettlauf zwischen dispatch() und dem
+        // Abschalten) beim Wiedereinschalten aufgeben, statt sie nachträglich zu senden (Ziel von FUN-410-23).
+        if ($active && !$current['is_active']) {
+            $this->abandonPending($id, 'Vor dem Wiedereinschalten angelegt.');
+        }
         // Aktivieren setzt Grund und Fehlerzähler zurück.
         $reset = $active ? ', disabled_reason = NULL, consecutive_failures = 0' : '';
         $this->db->execute(
@@ -270,6 +294,54 @@ final class WebhookService
         }
 
         return ['success' => true, 'secret' => $this->storeNewSecret($id)];
+    }
+
+    /**
+     * Bringt die Geheimnisse der Webhook-Empfänger nach einem Schlüsselwechsel auf den aktuellen Schlüssel (4.3.4,
+     * NEW-07-1); läuft wie Einstellungen und TOTP einmal je Code- und Schlüsselstand (`Bootstrap::migrateStoredSecrets()`).
+     * Geschrieben wird nur, wenn die Zeile noch den gelesenen Wert hat (ein paralleles Neuerzeugen gewinnt). Nicht
+     * entschlüsselbare Werte (Schlüssel fehlt) werden ohne Wert protokolliert (Kanal `webhooks`) und nicht gezählt.
+     *
+     * @return bool true, wenn keine weiteren Einträge offen sind (auch, wenn die Tabelle fehlt)
+     */
+    public function migrateStoredSecrets(int $limit = 500): bool
+    {
+        try {
+            $rows = $this->db->get_results("SELECT id, secret_encrypted FROM {$this->prefix}webhook_endpoints") ?: [];
+        } catch (\Throwable) {
+            return true;
+        }
+
+        $migrated = 0;
+        foreach ($rows as $row) {
+            $id = (int) ($row->id ?? 0);
+            $stored = (string) ($row->secret_encrypted ?? '');
+            if ($id <= 0 || $stored === '' || !($this->needsReencryption)($stored)) {
+                continue;
+            }
+            if ($migrated >= $limit) {
+                return false;
+            }
+            try {
+                $plain = ($this->decrypt)($stored, $id);
+            } catch (\Throwable $e) {
+                Logger::instance()->withChannel('webhooks')->warning('Webhook-Geheimnis konnte nicht auf den aktuellen Schlüssel gebracht werden (Schlüssel fehlt?).', [
+                    'endpoint_id' => $id,
+                    'exception' => $e->getMessage(),
+                ]);
+                continue;
+            }
+            if ($plain === '') {
+                continue;
+            }
+            $this->db->execute(
+                "UPDATE {$this->prefix}webhook_endpoints SET secret_encrypted = ? WHERE id = ? AND secret_encrypted = ?",
+                [($this->encrypt)($plain, $id), $id, $stored]
+            );
+            $migrated++;
+        }
+
+        return true;
     }
 
     public function deleteEndpoint(int $id): bool
@@ -365,11 +437,14 @@ final class WebhookService
     public function deliverDue(int $limit = 50, ?float $timeBudgetSeconds = null): array
     {
         $result = ['delivered' => 0, 'failed' => 0, 'dead' => 0];
+        // Audit 4.2.0 (AP-08, 08.7): zu alte offene Zustellungen nie mehr senden.
+        $this->expireStale();
+        // Audit 4.2.0 (AP-20.5): Empfänger ohne Fehlschläge zuerst, damit gestörte Empfänger gesunde nicht verdrängen.
         $rows = $this->db->get_results(
             "SELECT d.id, d.endpoint_id FROM {$this->prefix}webhook_deliveries d
              JOIN {$this->prefix}webhook_endpoints e ON e.id = d.endpoint_id AND e.is_active = 1
              WHERE d.status = 'pending' AND d.next_attempt_at <= ?
-             ORDER BY d.next_attempt_at ASC, d.id ASC LIMIT " . max(1, min(500, $limit)),
+             ORDER BY CASE WHEN e.consecutive_failures > 0 THEN 1 ELSE 0 END, d.next_attempt_at ASC, d.id ASC LIMIT " . max(1, min(500, $limit)),
             [$this->now()]
         ) ?: [];
         // Release-Prüfung 4.1.0 (PERF, batch:4): Zeitbudget je Lauf (Rest bleibt fällig für den nächsten Cron) und
@@ -378,14 +453,23 @@ final class WebhookService
         $startedAt = microtime(true);
         $disabledEndpoints = [];
         foreach ($rows as $row) {
-            if (microtime(true) - $startedAt >= $budget) {
+            $remaining = $budget - (microtime(true) - $startedAt);
+            if ($remaining <= 0) {
                 break;
             }
             $endpointId = (int) ($row->endpoint_id ?? 0);
             if (isset($disabledEndpoints[$endpointId])) {
                 continue;
             }
-            $outcome = $this->deliver((int) $row->id);
+            // Audit 4.2.0 (AP-20.5): Zeitlimit höchstens das Restbudget (mindestens 1 s), damit der Lauf nicht bis zu
+            // TIMEOUT Sekunden überzieht.
+            $this->lastTransportFailure = false;
+            $outcome = $this->deliver((int) $row->id, (int) max(1, min(self::TIMEOUT, floor($remaining))));
+            if ($this->lastTransportFailure) {
+                // Empfänger antwortet nicht: in diesem Lauf nicht noch einmal warten. Seine übrigen Zustellungen bleiben
+                // fällig (kein Versuch gezählt) und kommen im nächsten Lauf.
+                $disabledEndpoints[$endpointId] = true;
+            }
             if ($outcome === 'skipped') {
                 continue;
             }
@@ -416,9 +500,13 @@ final class WebhookService
     /**
      * Eine Zustellung senden; Ergebnis: delivered | failed (erneuter Versuch geplant) | dead (aufgegeben) | skipped (nicht
      * fällig oder von einem anderen Lauf übernommen).
+     *
+     * @param int $timeout Zeitlimit des Transports in Sekunden (1 … TIMEOUT), seit 4.3.4
      */
-    public function deliver(int $deliveryId): string
+    public function deliver(int $deliveryId, int $timeout = self::TIMEOUT): string
     {
+        $this->lastTransportFailure = false;
+        $timeout = max(1, min(self::TIMEOUT, $timeout));
         // AP-12 INFO-9: übernehmen, bevor gesendet wird. Vorher lasen „Test senden“ im Adminbereich und ein gleichzeitiger
         // Cron-Lauf dieselbe ausstehende Zustellung und sendeten sie beide (praktisch nachgestellt in TESTS/webhooks).
         $now = $this->now();
@@ -455,9 +543,10 @@ final class WebhookService
         ];
         $urlError = self::validateUrl((string) $endpoint->url);
         $response = $urlError === null
-            ? ($this->transport)((string) $endpoint->url, $headers, $body)
+            ? ($this->transport)((string) $endpoint->url, $headers, $body, $timeout)
             : ['success' => false, 'status' => 0, 'error' => $urlError];
         $status = (int) ($response['status'] ?? 0);
+        $this->lastTransportFailure = $urlError === null && $status === 0;
 
         if ($status >= 200 && $status < 300) {
             $this->db->execute(
@@ -544,21 +633,47 @@ final class WebhookService
         ], $rows);
     }
 
-    /** Löschfrist: Zustellungen älter als $days Tage entfernen. */
+    /**
+     * Löschfrist: zugestellte und aufgegebene Zustellungen älter als $days Tage entfernen. Seit 4.3.4 (Audit 4.2.0,
+     * AP-08 08.7) werden vorher offene Zustellungen, die älter als {@see MAX_PENDING_DAYS} Tage sind, aufgegeben.
+     */
     public function purgeDeliveries(int $days): int
     {
+        $this->expireStale();
+
         return $this->db->execute(
             "DELETE FROM {$this->prefix}webhook_deliveries WHERE created_at < ? AND status IN ('delivered', 'dead')",
-            [date('Y-m-d H:i:s', ($this->clock)() - max(1, $days) * 86400)]
+            [$this->cutoff($days)]
         )->rowCount();
     }
 
+    /** Trockenlauf zu {@see purgeDeliveries()}: zählt auch offene Zustellungen, die dabei aufgegeben würden. */
     public function countPurgeable(int $days): int
     {
         return (int) $this->db->get_var(
-            "SELECT COUNT(*) FROM {$this->prefix}webhook_deliveries WHERE created_at < ? AND status IN ('delivered', 'dead')",
-            [date('Y-m-d H:i:s', ($this->clock)() - max(1, $days) * 86400)]
+            "SELECT COUNT(*) FROM {$this->prefix}webhook_deliveries
+             WHERE created_at < ? AND (status IN ('delivered', 'dead') OR (status = 'pending' AND created_at < ?))",
+            [$this->cutoff($days), $this->cutoff(self::MAX_PENDING_DAYS)]
         );
+    }
+
+    /**
+     * Audit 4.2.0 (AP-08, 08.7): Offene Zustellungen, die älter als {@see MAX_PENDING_DAYS} Tage sind (Cron-Ausfall,
+     * Wettlauf beim Abschalten, Altbestand, auch ohne Termin), aufgeben. Sie gingen sonst verspätet hinaus oder
+     * blieben ohne Termin für immer liegen, weil die Löschfrist nur abgeschlossene Zustellungen entfernt.
+     */
+    private function expireStale(): int
+    {
+        return $this->db->execute(
+            "UPDATE {$this->prefix}webhook_deliveries SET status = 'dead', last_error = COALESCE(last_error, ?), next_attempt_at = NULL
+             WHERE status = 'pending' AND created_at < ?",
+            [self::STALE_PENDING_REASON, $this->cutoff(self::MAX_PENDING_DAYS)]
+        )->rowCount();
+    }
+
+    private function cutoff(int $days): string
+    {
+        return date('Y-m-d H:i:s', ($this->clock)() - max(1, $days) * 86400);
     }
 
     // ── Intern ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -655,25 +770,28 @@ final class WebhookService
         ];
     }
 
+    /** Audit 4.2.0 (AP-20.5, INFO-3): Fehlertext des Transports mit der gemeinsamen Maske für Fremdtexte. */
     private static function cleanError(string $error): string
     {
-        return mb_substr(trim((string) preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $error)), 0, 300);
+        return \CMS\Ops\Redactor::foreignText($error, 300);
     }
 
     /**
      * @param array<string, string> $headers
+     * @param int $timeout Zeitlimit in Sekunden (1 … TIMEOUT), Verbindungsaufbau höchstens 5 s
      * @return array{success: bool, status: int, error?: string}
      */
-    private static function httpTransport(string $url, array $headers, string $body): array
+    private static function httpTransport(string $url, array $headers, string $body, int $timeout = self::TIMEOUT): array
     {
+        $timeout = max(1, min(self::TIMEOUT, $timeout));
         $lines = [];
         foreach ($headers as $name => $value) {
             $lines[] = $name . ': ' . $value;
         }
         $result = \CMS\Http\Client::getInstance()->post($url, $body, [
             'headers' => $lines,
-            'timeout' => self::TIMEOUT,
-            'connectTimeout' => 5,
+            'timeout' => $timeout,
+            'connectTimeout' => min(5, $timeout),
             'maxBytes' => self::RESPONSE_LIMIT,
             'userAgent' => self::USER_AGENT,
         ]);

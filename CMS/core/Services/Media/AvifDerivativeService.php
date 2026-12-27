@@ -216,7 +216,7 @@ final class AvifDerivativeService
         }
 
         $reference = self::derivativePath($sourcePath, 'webp');
-        $referencePath = $extension !== 'webp' && $reference !== '' && is_file($reference) ? $reference : $sourcePath;
+        $referencePath = $extension !== 'webp' && $reference !== '' && is_file($reference) && (int) (filesize($reference) ?: 0) > 0 ? $reference : $sourcePath;
         $referenceBytes = (int) (filesize($referencePath) ?: 0);
 
         $temporary = $target . '.tmp-' . bin2hex(random_bytes(4));
@@ -387,7 +387,7 @@ final class AvifDerivativeService
             }
             $derivative = self::derivativePath($path, $format);
             // FUN-410-14: eine ältere Fassung als das Original (Datei ersetzt) zeigte sonst das alte Bild.
-            if ($derivative !== '' && is_file($derivative) && (int) (filemtime($derivative) ?: 0) >= $sourceTime) {
+            if ($derivative !== '' && is_file($derivative) && (int) (filesize($derivative) ?: 0) > 0 && (int) (filemtime($derivative) ?: 0) >= $sourceTime) {
                 $sources[] = ['type' => $type, 'srcset' => (string) self::derivativePath($publicUrl, $format)];
             }
         }

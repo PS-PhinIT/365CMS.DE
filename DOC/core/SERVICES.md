@@ -46,7 +46,7 @@ Container-Aliase: `db`, `logger`, `cache`, `purifier`, `mail`, `settings`, `mail
 | `LandingPageService` + `Landing\…` | Landingpage-Daten, Plugin-Overrides |
 | `ThemeCustomizer` | Theme-Optionen speichern/lesen, CSS generieren, Import/Export |
 | `TranslationService` | UI-Übersetzungen (`CMS/lang/*.yaml`, Symfony Translation); geparste Kataloge im CacheManager, neu gelesen bei geänderter Sprachdatei |
-| `PdfService` | PDF-Erzeugung mit Dompdf (`CMS/vendor/dompdf/`); `acquireRenderSlot()`/`releaseRenderSlot()` begrenzen gleichzeitige Erzeugungen auf `RENDER_SLOTS` (2, Sperrdateien `cache/pdf-render-*.lock`) |
+| `PdfService` | PDF-Erzeugung mit Dompdf (`CMS/assets/dompdf/`); `acquireRenderSlot()`/`releaseRenderSlot()` begrenzen gleichzeitige Erzeugungen auf `RENDER_SLOTS` (2, Sperrdateien `cache/pdf-render-*.lock`) |
 | `FeedService` | öffentlicher RSS-2.0-Feed `/feed` mit Kategorie-, Tag- und Sprachvarianten (`serveRssFeed()`, Einstellungen `feeds.*`, ETag/304, Cache-Invalidierung über `FeatureHooks\FeedHooks`, [FEEDS.md](../admin/system-settings/FEEDS.md)) sowie natives RSS/Atom-Parsing für Plugins/Widgets |
 
 ### Suche & SEO
@@ -115,7 +115,7 @@ Container-Aliase: `db`, `logger`, `cache`, `purifier`, `mail`, `settings`, `mail
 | `CookieConsentService` | Consent-Banner, Zustimmungsabfrage |
 | `CoreModuleService` | Feature-Module an/aus ([../admin/system-settings/MODULES.md](../admin/system-settings/MODULES.md)). Bekannte Slugs verwenden ihren Standard oder gespeicherten Zustand; unbekannte Slugs bleiben aus Kompatibilitätsgründen aktiv. `community` wird deshalb ausschließlich über `CommunityModule::isEnabled()` abgefragt: der Wrapper prüft den bekannten Slug und liefert bei jeder Ausnahme `false` (fail-closed) |
 | `SettingsService` | gruppierte, optional verschlüsselte Einstellungen (Secrets über `CryptoService`) |
-| `CryptoService` | authentifizierte Verschlüsselung gespeicherter Geheimnisse (Einstellungen, TOTP) und Backups, Schlüsselring mit `CMS_ENCRYPTION_KEY`/`CMS_ENCRYPTION_KEYS_PREVIOUS` ([SECURITY.md](SECURITY.md)) |
+| `CryptoService` | authentifizierte Verschlüsselung gespeicherter Geheimnisse (Einstellungen, TOTP, Webhook-Geheimnisse) und Backups; seit 4.3.4 `keyIdOf()` (Schlüssel-ID eines Werts) und `previousKeyCount()`; Schlüsselring mit `CMS_ENCRYPTION_KEY`/`CMS_ENCRYPTION_KEYS_PREVIOUS` ([SECURITY.md](SECURITY.md)) |
 | `Auth\SSO\EntraSsoService` (+ `EntraIdProvider`, `EntraSettings`, `IdentityLinker`, `OidcFlowState`) | Anmeldung mit Microsoft Entra ID (Namespace `CMS\Auth\SSO`; Details in [CORE-CLASSES.md](CORE-CLASSES.md) und [../admin/security/SSO-ENTRA.md](../admin/security/SSO-ENTRA.md)) |
 | `LoginThrottleSettings` | einstellbare Login-Grenzwerte (Gruppe `security`: `max_login_attempts`, `login_timeout`), sonst die Konstanten aus `config/app.php`; genutzt von `Auth::login()` und der Passwort-Zurücksetzung ([LOGIN-THRESHOLDS.md](../admin/security/LOGIN-THRESHOLDS.md)) |
 | `TrustedProxyService` | vertrauenswürdige Proxys/CDNs, echte Client-IP (über `Security::getClientIp()`) und Länder-Header |
@@ -124,8 +124,8 @@ Container-Aliase: `db`, `logger`, `cache`, `purifier`, `mail`, `settings`, `mail
 
 | Service | Aufgabe |
 |---|---|
-| `SystemService` | Systeminfo, Tabellenprüfung, Logs, Wartung |
-| `StatusService` | Health-Checks (DB, Dateisystem, PHP, Sicherheit, Performance) |
+| `SystemService` | Systeminfo, Tabellenprüfung, Logs, Wartung; `optimizeTables()`/`repairTables()` seit 4.3.4 unter der Sperre `schema` (belegt oder nicht anlegbar → `RuntimeException`; hält der Aufrufer sie schon, kein zweiter Versuch) |
+| `StatusService` | Health-Checks (DB, Dateisystem, PHP, Sicherheit, Performance); `repairDatabase()`/`cleanupOverhead()` seit 4.3.4 unter der Sperre `schema` (belegt → `WP_Error` `lock_active`) |
 | `DashboardService` | Kennzahlen für das Admin-Dashboard |
 | `AnalyticsService`, `TrackingService`, `CoreWebVitalsService` | Seitenaufrufe, Besucher, Web Vitals |
 | `FeatureUsageService` | Nutzung von Admin-Funktionen |
@@ -135,19 +135,20 @@ Container-Aliase: `db`, `logger`, `cache`, `purifier`, `mail`, `settings`, `mail
 | `Payments\BillingCycle` | Seit 4.3.0: Monats- und Jahresschritte am Monatsletzten (`shift()`, `addMonths()`; 31.01. + 1 Monat = 28./29.02.) für Periodenende, Leistungszeitraum und `next_billing_date` ([PAYMENTS.md](../admin/subscription/PAYMENTS.md#zeitzonen)) |
 | `Payments\InvoiceService` | Rechnungen: lückenloser Nummernkreis, Snapshot, PDF im privaten Speicher, Storno, Pflichtangaben § 14 UStG, Sperrvermerk statt Löschung ([INVOICES.md](../admin/subscription/INVOICES.md)) |
 | `Payments\PaymentService` | Zahlungen: Stripe/Mollie-Checkout, signierte Webhooks als einzige Quelle, Idempotenz über `payment_events`, Abo-Aktivierung und -Verlängerung; seit 4.3.0 meldet eine Zahlung für eine stornierte Bestellung den Alarm `payment.after_cancel:<bestellung>` (`raiseAfterCancel()`, nach dem Commit) statt sie zu ignorieren, seit 4.3.1 beendet sie dabei ein zugehöriges Anbieter-Abo und eine Verlängerung für ein unbekanntes oder gekündigtes Abo meldet `payment.unexpected_renewal:<abo>` (`raiseUnexpectedRenewal()`); die Erstattung einer früheren Periode beendet das Abo nicht, und Stripe-Ereignisse müssen `livemode` passend zum Modus tragen ([PAYMENTS.md](../admin/subscription/PAYMENTS.md)) |
-| `Webhooks\WebhookService` | Ausgehende Webhooks: Empfänger mit verschlüsseltem Geheimnis, Warteschlange `webhook_deliveries`, signierte Zustellung im Cron, Wiederholungen, Deaktivieren bei 410/20 Fehlschlägen; seit 4.3.0 löst `checkTarget($url)` ein neues oder geändertes Ziel beim Speichern auf und lehnt private oder nicht auflösbare Hosts ab ([WEBHOOKS.md](../admin/system-settings/WEBHOOKS.md)) |
+| `Webhooks\WebhookService` | Ausgehende Webhooks: Empfänger mit verschlüsseltem Geheimnis, Warteschlange `webhook_deliveries`, signierte Zustellung im Cron, Wiederholungen, Deaktivieren bei 410/20 Fehlschlägen; seit 4.3.0 löst `checkTarget($url)` ein neues oder geändertes Ziel beim Speichern auf und lehnt private oder nicht auflösbare Hosts ab; seit 4.3.4 bringt `migrateStoredSecrets()` die Geheimnisse nach einem Schlüsselwechsel auf den aktuellen Schlüssel (Start-Migration) ([WEBHOOKS.md](../admin/system-settings/WEBHOOKS.md)) |
 | `Backup\OffsiteBackupService` (+ `S3Client`, `S3Config`, `SigV4Signer`) | Offsite-Kopien auf S3-kompatible Ziele: nur verschlüsselte Backups, Multipart, Status `backup_offsite_uploads`, Nachholen per Cron, Aufbewahrung, Verbindungstest; SigV4 ohne SDK |
 | `UpdateService` | Update-Prüfung und -Installation, Systemvoraussetzungen; Core-Pakete seit 4.2.9 mit Signaturprüfung vor dem Entpacken, sobald ein Vertrauensanker hinterlegt ist (bisher keiner, es gilt die SHA-256-Prüfung) |
 | `Security\UpdateSignatureVerifier`, `Security\UpdateTrustAnchors` | seit 4.2.9: Ed25519-Signaturen der Core-Update-Pakete (kanonische Nachricht aus Paket, Typ, Version, SHA-256), Vertrauensanker im Code plus `CMS_UPDATE_TRUST_ANCHORS`, Modus `CMS_UPDATE_SIGNATURE_MODE` ([SECURITY.md](SECURITY.md) §8a) |
+| `Security\StoredSecretKeyReport` | seit 4.3.4: zählt die verschlüsselten Werte (Einstellungen, TOTP-Secrets, Webhook-Geheimnisse) je Schlüssel-ID (`collect()`, nur lesend) und bewertet sie für das Sicherheits-Audit (`summarize()`: früherer Schlüssel noch nötig, Schlüssel fehlt, alles aktuell); siehe [SECURITY.md](SECURITY.md) |
 | `CronRunnerService`, `CronExpressionAdapter` | Cron-Tasks und -Ausdrücke; seit 4.3.0 unter den Sperren `cron` und `mail-queue` aus `Ops\JobLock`, gemeinsam mit dem Admin-Knopf und `cli.php cron:run` |
-| Betriebsbausteine (seit 4.3.0, `CMS\Ops`, kein Service) | `JobLock` (Sperren für Cron, Mail-Warteschlange, Sicherung, Datenbank-Update, Aufbewahrung), `Preflight` (Vorprüfung mit den Profilen `status`, `general`, `update`, `schema`, `backup`), `RunResult` (Ergebnis mit Status und Exitcode), `OpsContext` (Quelle eines Laufs: Admin, Konsole, Cron), `Redactor` (Geheimnisse aus Texten und Kontext entfernen). Beschreibung in [CORE-CLASSES.md](CORE-CLASSES.md#betrieb-seit-430); die Konsole `CMS\Cli\…` nutzt sie für jeden Befehl ([CLI.md](CLI.md)) |
+| Betriebsbausteine (seit 4.3.0, `CMS\Ops`, kein Service) | `JobLock` (Sperren für Cron, Mail-Warteschlange, Sicherung, Datenbank-Update, Aufbewahrung), `Preflight` (Vorprüfung mit den Profilen `status`, `general`, `update`, `schema`, `backup`), `RunResult` (Ergebnis mit Status und Exitcode), `OpsContext` (Quelle eines Laufs: Admin, Konsole, Cron), `Redactor` (Geheimnisse aus Texten und Kontext entfernen; seit 4.3.4 `foreignText()` als gemeinsame Maske für gespeicherte Fehlertexte von Gegenstellen). Beschreibung in [CORE-CLASSES.md](CORE-CLASSES.md#betrieb-seit-430); die Konsole `CMS\Cli\…` nutzt sie für jeden Befehl ([CLI.md](CLI.md)) |
 | `OpcacheWarmupService` | OPcache-Vorwärmen |
 | `AssetOptimizerService` | Asset-Versionierung/Minifizierung |
 | `PerformanceSafetyNetService` | Snapshots/Rollback für Wartungsaktionen |
 | `DataRetentionService` | tägliches Löschen alter Telemetrie- und Protokolldaten (Filter `cms_data_retention_days`); weitere Regeln über `registerRule()` (siehe unten) |
 | `EnvironmentInfoService` | Umgebungsinfo für *System › Info*: PHP-Erweiterungen mit der Funktion, die sie brauchen, OPcache und Datenbank |
 | `OptionStore` | Request-Cache für die Tabelle `settings` (Autoload-Werte in einer Abfrage) |
-| `CsvExchange` | CSV-Export/-Import im Admin (BOM, Trennzeichen-Erkennung, Schutz vor Formel-Injection) |
+| `CsvExchange` | CSV-Export/-Import im Admin (BOM, Trennzeichen-Erkennung inkl. Excel-Zeile `sep=`, Zeichensatz über `toUtf8()`: UTF-8, UTF-16 mit BOM, Windows-1252; Schutz vor Formel-Injection) |
 | `MarketplaceEndpoints` | zentrale Marketplace- und Core-Update-URLs mit Fallback auf die offiziellen Werte |
 
 ### Admin-Oberfläche
@@ -178,7 +179,7 @@ Container-Aliase: `db`, `logger`, `cache`, `purifier`, `mail`, `settings`, `mail
 | `IntegratedPluginService`, `PluginMigration\PluginMigrator` | in den Core übernommene Plugins (`cms-feed`, `cms-downloads`, `cms-newsletter`, `cms-knowledgebase`, `cms-contact`): aktive Exemplare werden deaktiviert (nicht gelöscht) und nicht mehr geladen. Ihre Daten übernimmt je Plugin ein idempotenter Migrator in Blöcken (bei Admin-Aufrufen mit 5 s Zeitbudget und im täglichen Cron mit 60 s). Alte Plugin-Adminseiten leiten per 301 auf die Core-Seiten um; der Sidebar-Footer zeigt 30 Tage lang den Hinweis „jetzt Teil des Cores“. `isIntegrated()` prüft dafür je Plugin, ob die Migrator-Klasse vorhanden ist; seit 4.0.0 liegen alle fünf Migratoren unter `PluginMigration\` |
 | `EditorJs\EditorJsBlockRegistry` | zusätzliche Editor.js-Blöcke aus Core-Funktionen (z. B. Download, Formular): ein Eintrag registriert das Tool-Skript (vor `editor-init.js`, Anmeldung über `window.CMS_EDITORJS_BLOCKS`), den Sanitizer beim Speichern und den Renderer. `render($type, $data, $tunes, $context)` übergibt den Kontext `['mode' => 'frontend']` bzw. `['mode' => 'preview']`; die Server-Vorschau im Editor läuft über `window.CMSBlockPreview` und `POST /admin/post-editor-api action=block_preview` ([../admin/ADMIN-API-AJAX.md](../admin/ADMIN-API-AJAX.md)) |
 | `ContentTypes\ContentTypeRegistry` | Inhaltstyp-Provider für Papierkorb (`TrashProvider`), Export/Import (`ExchangeProvider`) und Suchindex (`SearchDocumentProvider`); Anmeldung über die Action `cms_register_content_type_providers`. Diese Funktionen enthalten keine Sonderfälle je Typ ([CONTENT-TYPE-PROVIDERS.md](CONTENT-TYPE-PROVIDERS.md)) |
-| `Retention\RetentionRule` | Aufbewahrungsregel eines Funktionsbereichs (Frist, Trockenlauf-Zählung, Löschen oder Anonymisieren), registriert über `DataRetentionService::registerRule()`. Der tägliche Cron ruft `prune()` auf; die Seite *Löschfristen* (`/admin/data-retention`) zeigt Frist, Trockenlauf und letzten Lauf |
+| `Retention\RetentionRule` | Aufbewahrungsregel eines Funktionsbereichs (Frist, Trockenlauf-Zählung, Löschen oder Anonymisieren), registriert über `DataRetentionService::registerRule()` (seit 4.3.4 am besten an der Action `cms_retention_register_rules` = `DataRetentionService::REGISTER_ACTION`, die einmal je Prozess vor dem ersten Lesen der Regeln läuft; so sehen Admin-Seite, Cron und `retention:run` dieselben Regeln). Der tägliche Cron ruft `prune()` auf; die Seite *Löschfristen* (`/admin/data-retention`) zeigt Frist, Trockenlauf und letzten Lauf |
 | `Security\PasswordPolicyService` | Konfigurierbare Passwort-Richtlinie: Mindestlänge, Unicode-Zeichenklassen, Passwort-Historie (`password_history`), optionales Höchstalter (`users.password_changed_at`). `Auth::evaluatePasswordPolicy()`/`validatePasswordPolicy()` delegieren hierher; nach jedem gespeicherten Passwort `recordChange()` (Hook `cms_password_changed`); Filter `cms_password_policy` darf nur verschärfen. Einstellungen unter *Einstellungen → Login & Sperren* (Gruppe `password_policy`) |
 | `Security\MfaEnforcementService` | Rollenbasierter MFA-Zwang: Rollen aus Gruppe `mfa_policy`, anerkannte Faktoren (TOTP, Passkey mit `user_verified = 1`, SSO-MFA der Sitzung), `decide()` für die Konto-Weiche in `Router::dispatch()` (Passwort-Ablauf vor MFA), `canRemoveFactor()` gegen das Entfernen des letzten Faktors, `wouldLockOut()` beim Speichern; Filter `cms_mfa_enforcement_required` |
 
@@ -205,7 +206,7 @@ Container-Aliase: `db`, `logger`, `cache`, `purifier`, `mail`, `settings`, `mail
 - Singleton mit `getInstance()`, keine globalen Variablen.
 - Datenbank nur über `CMS\Database` mit Platzhaltern.
 - Fehler per `Logger::instance()->withChannel('plugin.<slug>')` protokollieren, Ergebnis-Arrays `['success' => bool, 'error' => '…']` zurückgeben.
-- Ausgehende HTTP-Aufrufe über `CMS\Http\Client`.
+- Ausgehende HTTP-Aufrufe über `CMS\Http\Client`. Adressen mit Umlauten oder internationaler Domain vorher mit `Client::asciiUrl()` umwandeln (IDN-Host in Punycode, übrige Nicht-ASCII-Bytes prozentkodiert, seit 4.3.4); geprüft wird die URL dadurch nicht.
 
 ### Verwandte Dokumente
 

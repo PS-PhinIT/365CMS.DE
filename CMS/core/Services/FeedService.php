@@ -978,17 +978,31 @@ final class FeedService
 
     private function parseFeedXml(string $xml, string $url): ?array
     {
-        $dom = new \DOMDocument();
-        $previousErrors = libxml_use_internal_errors(true);
-        $loaded = $dom->loadXML($xml, LIBXML_NONET | LIBXML_NOCDATA | LIBXML_NOWARNING | LIBXML_NOERROR);
-        libxml_clear_errors();
-        libxml_use_internal_errors($previousErrors);
+        // Audit 4.2 AP-20.3-d (4.3.4): Leerraum vor `<?xml` (oft von Plugins ausgegeben) macht das Dokument ungültig.
+        // Nur nach einem UTF-8-BOM bzw. am Anfang entfernen; UTF-16-Dokumente beginnen nicht mit Leerraum-Bytes.
+        if (str_starts_with($xml, "\xEF\xBB\xBF")) {
+            $xml = substr($xml, 3);
+        }
+        $xml = ltrim($xml, " \t\r\n");
 
-        if (!$loaded || !$dom->documentElement instanceof \DOMElement) {
+        $dom = $this->loadFeedDocument($xml);
+        // Benannte HTML-Entitäten (`&nbsp;`, `&ndash;`) sind in XML ohne DTD nicht definiert. Nur wenn der erste Versuch
+        // scheitert und das Dokument keine DTD mitbringt: als numerische Zeichenreferenzen ein zweites Mal lesen.
+        if ($dom === null && stripos($xml, '<!DOCTYPE') === false && stripos($xml, '<!ENTITY') === false) {
+            $converted = $this->convertHtmlEntities($xml);
+            if ($converted !== $xml) {
+                $dom = $this->loadFeedDocument($converted);
+            }
+        }
+
+        if ($dom === null || !$dom->documentElement instanceof \DOMElement) {
             $this->setLastError('invalid_xml');
             $this->logger->warning('Feed-XML konnte nicht geparst werden.', ['url' => $url]);
             return null;
         }
+
+        // Basis für relative Links (xml:base, sonst die Feed-URL). Ohne gesetzte URL nähme libxml das Arbeitsverzeichnis.
+        $dom->documentURI = preg_match('#^https?://#i', $url) === 1 ? $url : 'about:blank';
 
         $xpath = new \DOMXPath($dom);
         $root = $dom->documentElement;
@@ -1011,13 +1025,55 @@ final class FeedService
         return null;
     }
 
+    private function loadFeedDocument(string $xml): ?\DOMDocument
+    {
+        $dom = new \DOMDocument();
+        $previousErrors = libxml_use_internal_errors(true);
+        $loaded = $dom->loadXML($xml, LIBXML_NONET | LIBXML_NOCDATA | LIBXML_NOWARNING | LIBXML_NOERROR);
+        libxml_clear_errors();
+        libxml_use_internal_errors($previousErrors);
+
+        return $loaded && $dom->documentElement instanceof \DOMElement ? $dom : null;
+    }
+
+    /**
+     * Ersetzt benannte HTML-Entitäten außer den fünf XML-Entitäten durch numerische Zeichenreferenzen.
+     * Unbekannte Namen bleiben stehen (das Dokument bleibt dann ungültig).
+     */
+    private function convertHtmlEntities(string $xml): string
+    {
+        return (string)(preg_replace_callback('/&([A-Za-z][A-Za-z0-9]{1,31});/', static function (array $match): string {
+            if (in_array($match[1], ['amp', 'lt', 'gt', 'quot', 'apos'], true)) {
+                return $match[0];
+            }
+
+            $decoded = html_entity_decode($match[0], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            if ($decoded === $match[0] || $decoded === '') {
+                return $match[0];
+            }
+
+            $references = '';
+            foreach (mb_str_split($decoded, 1, 'UTF-8') as $character) {
+                $references .= '&#' . mb_ord($character, 'UTF-8') . ';';
+            }
+
+            return $references;
+        }, $xml) ?? $xml);
+    }
+
     private function parseRssFeed(\DOMXPath $xpath, \DOMElement $root): array
     {
         $channel = $this->queryFirstNode($xpath, $root, ['./*[local-name()="channel"][1]']);
         $context = $channel ?? $root;
         $items = [];
 
-        foreach ($xpath->query('./*[local-name()="item"]', $context) ?: [] as $node) {
+        $nodes = $xpath->query('./*[local-name()="item"]', $context);
+        // Audit 4.2 AP-20.3-b (4.3.4): In RSS 1.0 (RDF) stehen die Einträge neben <channel> direkt unter <rdf:RDF>.
+        if (($nodes === false || $nodes->length === 0) && $channel !== null) {
+            $nodes = $xpath->query('./*[local-name()="item"]', $root);
+        }
+
+        foreach ($nodes ?: [] as $node) {
             if ($node instanceof \DOMElement) {
                 $items[] = $this->parseRssItem($xpath, $node);
             }
@@ -1026,7 +1082,7 @@ final class FeedService
         return [
             'title' => $this->sanitizePlainText($this->queryFirstScalar($xpath, $context, ['./*[local-name()="title"][1]']), self::MAX_TITLE_LENGTH),
             'description' => $this->sanitizeHtml($this->queryFirstScalar($xpath, $context, ['./*[local-name()="description"][1]', './*[local-name()="subtitle"][1]']), self::MAX_DESCRIPTION_LENGTH),
-            'link' => $this->normalizePublicUrl((string)$this->queryFirstScalar($xpath, $context, ['./*[local-name()="link"][1]'])) ?? '',
+            'link' => $this->resolveFeedLink((string)$this->queryFirstScalar($xpath, $context, ['./*[local-name()="link"][1]']), $context) ?? '',
             'image' => $this->normalizePublicUrl((string)$this->queryFirstScalar($xpath, $context, ['./*[local-name()="image"]/*[local-name()="url"][1]'])),
             'language' => $this->normalizeLanguage((string)$this->queryFirstScalar($xpath, $context, ['./*[local-name()="language"][1]', './*[local-name()="lang"][1]'])),
             'items' => $items,
@@ -1046,7 +1102,7 @@ final class FeedService
         return [
             'title' => $this->sanitizePlainText($this->queryFirstScalar($xpath, $root, ['./*[local-name()="title"][1]']), self::MAX_TITLE_LENGTH),
             'description' => $this->sanitizeHtml($this->queryFirstScalar($xpath, $root, ['./*[local-name()="subtitle"][1]']), self::MAX_DESCRIPTION_LENGTH),
-            'link' => $this->normalizePublicUrl((string)$this->queryFirstScalar($xpath, $root, ['./*[local-name()="link"][@rel="alternate"]/@href', './*[local-name()="link"][1]/@href'])) ?? '',
+            'link' => $this->resolveFeedLink((string)$this->queryFirstScalar($xpath, $root, ['./*[local-name()="link"][@rel="alternate"]/@href', './*[local-name()="link"][1]/@href']), $root) ?? '',
             'image' => $this->normalizePublicUrl((string)$this->queryFirstScalar($xpath, $root, ['./*[local-name()="logo"][1]', './*[local-name()="icon"][1]'])),
             'language' => $this->normalizeLanguage((string)($root->getAttribute('xml:lang') ?: $root->getAttribute('lang'))),
             'items' => $items,
@@ -1058,7 +1114,7 @@ final class FeedService
         $categories = $this->extractCategories($xpath, $item, './*[local-name()="category"]');
         $content = $this->queryFirstScalar($xpath, $item, ['./*[local-name()="encoded"][1]', './*[local-name()="content"][1]', './*[local-name()="description"][1]']);
         $date = $this->normalizeDate($this->queryFirstScalar($xpath, $item, ['./*[local-name()="pubDate"][1]', './*[local-name()="date"][1]', './*[local-name()="published"][1]']));
-        $link = $this->normalizePublicUrl((string)$this->queryFirstScalar($xpath, $item, ['./*[local-name()="link"][1]']));
+        $link = $this->resolveFeedLink((string)$this->queryFirstScalar($xpath, $item, ['./*[local-name()="link"][1]']), $item);
 
         return [
             'title' => $this->sanitizePlainText($this->queryFirstScalar($xpath, $item, ['./*[local-name()="title"][1]']), self::MAX_TITLE_LENGTH),
@@ -1079,7 +1135,7 @@ final class FeedService
         $categories = $this->extractAtomCategories($xpath, $item);
         $content = $this->queryFirstScalar($xpath, $item, ['./*[local-name()="content"][1]', './*[local-name()="summary"][1]']);
         $date = $this->normalizeDate($this->queryFirstScalar($xpath, $item, ['./*[local-name()="updated"][1]', './*[local-name()="published"][1]']));
-        $link = $this->normalizePublicUrl((string)$this->queryFirstScalar($xpath, $item, ['./*[local-name()="link"][@rel="alternate"]/@href', './*[local-name()="link"][1]/@href']));
+        $link = $this->resolveFeedLink((string)$this->queryFirstScalar($xpath, $item, ['./*[local-name()="link"][@rel="alternate"]/@href', './*[local-name()="link"][1]/@href']), $item);
 
         return [
             'title' => $this->sanitizePlainText($this->queryFirstScalar($xpath, $item, ['./*[local-name()="title"][1]']), self::MAX_TITLE_LENGTH),
@@ -1264,7 +1320,9 @@ final class FeedService
 
     private function normalizeFeedUrl(string $url): string
     {
-        $url = trim($url);
+        // Audit 4.2 AP-20.3-c (4.3.4): Umlaute und IDN-Hosts vor FILTER_VALIDATE_URL in ASCII umwandeln. Die SSRF-Prüfung
+        // unten läuft unverändert auf dem ASCII-Host.
+        $url = HttpClient::asciiUrl(trim($url));
         if ($url === '' || !filter_var($url, FILTER_VALIDATE_URL)) {
             return '';
         }
@@ -1307,7 +1365,10 @@ final class FeedService
 
     private function sanitizePlainText(string $value, int $maxLength): string
     {
-        $value = trim(strip_tags($value));
+        // Audit 4.2 AP-20.3-d (4.3.4): Titel vom Typ html (Atom) oder doppelt maskierte RSS-Titel enthalten Entitäten wie
+        // `&amp;`. Die Ausgabe maskiert selbst; gespeichert wird Klartext. Danach erneut strip_tags gegen dekodiertes Markup.
+        $value = strip_tags(html_entity_decode(strip_tags($value), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        $value = trim($value);
         $value = preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $value) ?? '';
         $value = preg_replace('/\s+/u', ' ', $value) ?? '';
         return $this->truncate($value, $maxLength);
@@ -1321,7 +1382,7 @@ final class FeedService
 
     private function normalizePublicUrl(string $url): ?string
     {
-        $normalized = trim($url);
+        $normalized = HttpClient::asciiUrl(trim($url));
         if ($normalized === '' || !filter_var($normalized, FILTER_VALIDATE_URL)) {
             return null;
         }
@@ -1337,6 +1398,57 @@ final class FeedService
         }
 
         return $this->buildUrl($parts, $this->normalizeHost((string)($parts['host'] ?? '')));
+    }
+
+    /**
+     * Audit 4.2 AP-20.3-d (4.3.4): Link aus einem Feed; relative Adressen (`posts/1`, `/a`, `//host/a`) werden gegen
+     * xml:base des Elements bzw. seiner Vorfahren oder gegen die Feed-URL aufgelöst. Ohne DNS-Abfrage.
+     */
+    private function resolveFeedLink(string $link, \DOMNode $context): ?string
+    {
+        $link = trim($link);
+        if ($link === '' || str_starts_with($link, '#')) {
+            return null;
+        }
+
+        if (preg_match('#^[a-z][a-z0-9+.\-]*:#i', $link) === 1) {
+            return $this->normalizePublicUrl($link);
+        }
+
+        $base = (string)($context->baseURI ?? '');
+        if (preg_match('#^https?://#i', $base) !== 1) {
+            return null;
+        }
+
+        $baseParts = parse_url(HttpClient::asciiUrl($base));
+        if (!is_array($baseParts) || !isset($baseParts['scheme'], $baseParts['host'])) {
+            return null;
+        }
+
+        $origin = strtolower((string)$baseParts['scheme']) . '://' . $baseParts['host'] . (isset($baseParts['port']) ? ':' . $baseParts['port'] : '');
+        if (str_starts_with($link, '//')) {
+            return $this->normalizePublicUrl(strtolower((string)$baseParts['scheme']) . ':' . $link);
+        }
+
+        $basePath = (string)($baseParts['path'] ?? '/');
+        if (str_starts_with($link, '?')) {
+            return $this->normalizePublicUrl($origin . ($basePath !== '' ? $basePath : '/') . $link);
+        }
+
+        $path = str_starts_with($link, '/') ? $link : (preg_replace('~/[^/]*$~', '/', $basePath !== '' ? $basePath : '/') ?? '/') . $link;
+        $fragmentPos = strpos($path, '#');
+        if ($fragmentPos !== false) {
+            $path = substr($path, 0, $fragmentPos);
+        }
+
+        $normalizedPath = $this->normalizeRelativePath($path);
+        // normalizeRelativePath() entfernt einen abschließenden Schrägstrich; „kategorie/“ bleibt hier „kategorie/“.
+        $pathOnly = explode('?', $path, 2)[0];
+        if (str_ends_with($pathOnly, '/') && $normalizedPath !== '/' && !str_ends_with(explode('?', $normalizedPath, 2)[0], '/')) {
+            $normalizedPath = preg_replace('/^([^?]*)/', '$1/', $normalizedPath, 1) ?? $normalizedPath;
+        }
+
+        return $this->normalizePublicUrl($origin . $normalizedPath);
     }
 
     private function normalizeLanguage(string $value): ?string
@@ -1515,7 +1627,7 @@ final class FeedService
 
     private function resolveRedirectUrl(string $currentUrl, string $location): string
     {
-        $location = trim($location);
+        $location = HttpClient::asciiUrl(trim($location));
         if ($location === '') {
             return '';
         }

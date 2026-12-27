@@ -98,6 +98,7 @@ Regel: **immer klären, ob gerade Runtime, Doku oder Quellkontext bearbeitet wir
 | `install.php` / `install/` | installer |
 | `cron.php` | cron entry |
 | `cli.php` | console (4.3.0), CLI only; `.htaccess` and the nginx example block it ([core/CLI.md](core/CLI.md)) |
+| `update-recover.php` | recovery after a core update aborted in the middle of the file swap (4.3.4), CLI only, without core/config/database; `.htaccess` and the nginx example block it ([admin/system-settings/UPDATES.md](admin/system-settings/UPDATES.md#abbruch-und-wiederherstellung)) |
 | `update.php` / `update.json` | updates |
 | `orders.php` | orders entry |
 | `core/` | bootstrap, security, routing, services |
@@ -108,7 +109,6 @@ Regel: **immer klären, ob gerade Runtime, Doku oder Quellkontext bearbeitet wir
 | `assets/` | CSS, JS, bundled libraries |
 | `includes/` | helpers |
 | `lang/` | `de.yaml`, `en.yaml` |
-| `vendor/` | extra vendor (`dompdf`) |
 | `views/` | extra views |
 | `uploads/`, `logs/`, `backups/` | storage / ops; `cache/` and `private/` are created at runtime when needed |
 | `licenses/`, `LICENSE`, `THIRD-PARTY-NOTICES.md` | licences |
@@ -193,7 +193,7 @@ Root classes, Auth, Routing, and the service list are inventoried in [CMSFILESTR
 | Content functions | `Forms/` (`FormService`, `FormSubmissionService`, `FormUploadService` …), `Downloads/`, `Knowledgebase/` (Repository, Linker, CSV-Pakete, Provider), `Newsletter/` (Repository, Mailer, Dispatcher, Frontend, DSGVO), `Trash/` + `TrashListActions`, `Exchange/` (`ContentExchangeService` + providers), `Search/` (`SearchIndexService`, `SearchTermStatsService`), `ContentChangesService`, `TranslationStatusService`, `Media/ThumbnailRegenerationService`, `Media/MediaLicenseService`, `Legal/AccessibilityStatementService` |
 | System | `AdminToolbarService` (cache, maintenance), `LoginThrottleSettings`, `EnvironmentInfoService`, `DataRetentionService` + `Retention/` |
 | Extension points | `FeatureHooks\Registry`, `BatchJobService`, `PrivateStorageService`, `IntegratedPluginService`, `PluginMigration\PluginMigrator`, `Retention\RetentionRule`, `EditorJs\EditorJsBlockRegistry`, `ContentTypes\ContentTypeRegistry` ([core/CONTENT-TYPE-PROVIDERS.md](core/CONTENT-TYPE-PROVIDERS.md)) |
-| Identity & security | `Security/PasswordPolicyService`, `Security/MfaEnforcementService`, `Security/UpdateSignatureVerifier` + `Security/UpdateTrustAnchors` (signed core updates, 4.2.9), `Auth/SSO/` (Entra ID), `Routing/SsoRouter` |
+| Identity & security | `Security/PasswordPolicyService`, `Security/MfaEnforcementService`, `Security/UpdateSignatureVerifier` + `Security/UpdateTrustAnchors` (signed core updates, 4.2.9), `Security/StoredSecretKeyReport` (key IDs of stored secrets for the security audit, 4.3.4), `Auth/SSO/` (Entra ID), `Routing/SsoRouter` |
 | Media | `Media/AvifDerivativeService`, `Media/AvifRegenerationService`, `Media/ImageOrientation`, `Media/ImagePixelLimit`, `Media/ImageMetadataStripper`, `Media/MediaUsageIndex`, `Media/MediaReferenceExtractor`, `Media/Usage/` |
 | Editorial | `Content/ContentStatus`, `Content/ContentWorkflow`, `Content/ContentExpiryService`, `ReusableBlocks/ReusableBlockService`, `Legal/LegalTextContent` (legal texts in Editor.js, 4.2.17) |
 | Editor.js core blocks | `EditorJs/EditorJsBlockRegistry` with `Timeline/TimelineBlock` (4.2.21), `Incident/IncidentBlock` (4.2.23), download, form and template blocks; tool scripts in `assets/js/editor-blocks/` |
@@ -312,7 +312,7 @@ Geladen durch `PluginManager` aus `CMS/plugins/<slug>/`. Derzeit installiert: nu
 | `CMS/uploads/` | public uploads; `.gitkeep` and `.htaccess` in git |
 | `CMS/cache/` | runtime-created cache, when enabled |
 | `CMS/install/` | 10 installer files (six steps, including "Admin layout") |
-| `CMS/vendor/` | `dompdf` only in this tree: **no TCPDF** |
+| `CMS/assets/dompdf/` | Dompdf: **no TCPDF** |
 | `CMS/views/` | extra views: `auth/`, `community/`, `downloads/`, `feeds/`, `knowledgebase/`, `member/`, `newsletter/`, `partials/` |
 | `CMS/private/` | private storage (`CMS_PRIVATE_PATH`), created at runtime |
 | `CMS/licenses/` | licence texts of bundled components |

@@ -1,7 +1,7 @@
 # melbahja-seo
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Status:** Stable
-> **English summary:** melbahja/seo 3.0.3 (five files adapted locally) builds JSON-LD schema, sitemaps and the Google Indexing API requests. Details in German below.
+> **Stand:** 2026-12-27 | **Version:** 4.3.4 | **Status:** Stable
+> **English summary:** melbahja/seo 3.1.0 (five files adapted locally) builds JSON-LD schema, sitemaps and the Google Indexing API requests. Details in German below.
 
 ## Kurzbeschreibung
 
@@ -21,7 +21,7 @@
 
 ## Stand
 
-- Version `3.0.3` mit fünf lokal angepassten Dateien (`src/Utils/Utils.php`, `src/Utils/HttpClient.php` ohne `curl_close()`, `src/Sitemap/LinksBuilder.php`, `src/Sitemap/IndexBuilder.php`, `src/Interfaces/SitemapBuilderInterface.php`); Abgleich und Upstream siehe [../README.md](../README.md)
+- Version `3.1.0` mit fünf lokal angepassten Dateien (`src/Utils/Utils.php`, `src/Utils/HttpClient.php` ohne `curl_close()`, `src/Sitemap/LinksBuilder.php`, `src/Sitemap/IndexBuilder.php`, `src/Interfaces/SitemapBuilderInterface.php`); Abgleich und Upstream siehe [../README.md](../README.md)
 
 ## Website / GitHub
 

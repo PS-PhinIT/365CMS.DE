@@ -82,7 +82,7 @@ CMS/core/
 | `CMS\` | `CMS/core/` | `core/autoload.php` |
 | `CMS\Services\…`, `CMS\Routing\…`, `CMS\Auth\…` | Unterordner von `core/` | `core/autoload.php` |
 | Vendor-Namespaces (`Symfony\…`, `HTMLPurifier`, `LdapRecord\…`, `Carbon\…`, `TeamTNT\TNTSearch\…`, `Melbahja\Seo\…` …) | `CMS/assets/<paket>/` | `assets/autoload.php` (über `VendorRegistry`) |
-| `Dompdf\` | `CMS/vendor/dompdf/` | `vendor/dompdf/autoload.php` (bei Bedarf) |
+| `Dompdf\` | `CMS/assets/dompdf/` | `assets/autoload.php` (über `VendorRegistry`) |
 
 Die Admin-Module (`CMS/admin/modules/…`) sind globale Klassen ohne Namespace und werden von ihren Einstiegsdateien per `require` geladen.
 

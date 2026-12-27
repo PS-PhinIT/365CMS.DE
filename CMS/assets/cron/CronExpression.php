@@ -10,7 +10,7 @@ use \Exception;
 /**
  * Cron expression parser and validator
  *
- * Source: poliander/cron (v3.3.1)
+ * Source: poliander/cron (v3.4.0)
  */
 class CronExpression
 {
@@ -127,7 +127,7 @@ class CronExpression
     public function isMatching($when = null): bool
     {
         if (false === ($when instanceof DateTimeInterface)) {
-            $when = (new DateTime())->setTimestamp($when === null ? time() : $when);
+            $when = new DateTime()->setTimestamp($when === null ? time() : $when);
         }
 
         if ($this->timeZone !== null) {
@@ -167,7 +167,7 @@ class CronExpression
     {
         if ($start instanceof DateTimeInterface) {
             $next = $start;
-        } elseif ((int) $start > 0) {
+        } elseif ((int)$start > 0) {
             $next = new DateTime('@' . $start);
         } else {
             $next = new DateTime('@' . time());
@@ -230,13 +230,7 @@ class CronExpression
      */
     private function match(array $segments): bool
     {
-        foreach ($this->registers as $i => $item) {
-            if (isset($item[(int) $segments[$i]]) === false) {
-                return false;
-            }
-        }
-
-        return true;
+        return array_all($this->registers, fn($item, $i) => isset($item[(int)$segments[$i]]));
     }
 
     /**
@@ -307,8 +301,8 @@ class CronExpression
         if (sizeof($segments) > 1) {
             $this->validateStepping($segments, $index);
 
-            $element = (string) $segments[0];
-            $step = (int) $segments[1];
+            $element = (string)$segments[0];
+            $step = (int)$segments[1];
         }
 
         if (is_numeric($element)) {
@@ -412,7 +406,7 @@ class CronExpression
             throw new Exception('invalid stepping notation');
         }
 
-        if ((int) $segments[1] < 1 || (int) $segments[1] > self::VALUE_BOUNDARIES[$index]['max']) {
+        if ((int)$segments[1] < 1 || (int)$segments[1] > self::VALUE_BOUNDARIES[$index]['max']) {
             throw new Exception('stepping out of allowed range');
         }
     }

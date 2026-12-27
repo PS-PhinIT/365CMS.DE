@@ -153,7 +153,6 @@ In production the contents of `CMS/` are typically the web root.
 | `CMS/cache/` | runtime cache |
 | `CMS/uploads/` | public uploads |
 | `CMS/marketplace/` | Marketplace host only (e.g. 365cms.de): feeds and packages written by the marketplace plugin; **kept untouched by core updates** |
-| `CMS/vendor/` | additional vendor code (currently `vendor/dompdf/`) |
 
 **Deutsch**
 
@@ -180,7 +179,6 @@ In produktiven Installationen ist in der Regel der Inhalt von `CMS/` das Webroot
 | `CMS/cache/` | Laufzeit-Cache |
 | `CMS/uploads/` | öffentliche Uploads |
 | `CMS/marketplace/` | nur auf Marketplace-Hosts (z. B. 365cms.de): vom Marketplace-Plugin geschriebene Feeds und Pakete; **bleibt bei Core-Updates unangetastet** |
-| `CMS/vendor/` | zusätzlicher Vendor-Code (aktuell `vendor/dompdf/`) |
 
 ---
 
@@ -257,6 +255,7 @@ If you configure by hand, replace **every** placeholder.
 | `CMS_LOCK_PATH` | optional, since 4.3.0: directory for the lock files of cron, mail queue and maintenance jobs; empty → `CMS/cache/locks/`. Must be local storage shared by web server and console (`flock` is unreliable on NFS) and used by 365CMS alone, e.g. `/var/lib/365cms/locks`, never `/run/lock`, `/var/lock` or `/tmp`: lock files of other software with the same name would collide, and the retention rule `lock_files` (since 4.3.2) removes free 365CMS lock files there that have been unused for 30 days (since 4.3.3 only recognisable 365CMS lock files; other files stay and are reported); created with mode 0775, lock files 0660 (since 4.3.2; older 0664 files are tightened by their owner on next use). Never world-writable: since 4.3.3 lock jobs refuse a world-writable directory (`lock_dir_insecure`, `php CMS/cli.php check` reports it as blocked); a directory owned by the PHP user without sticky bit is tightened to 0775 (2775) on first use. Symbolic links, hard links and non-files in place of a lock file are refused. `php CMS/cli.php check` warns if the directory lies on NFS/SMB or if permissions or group do not match |
 | `CMS_LOCK_ALLOW_WORLD_WRITABLE` | optional, since 4.3.3: `true` allows a world-writable lock directory again (behaviour up to 4.3.2, `check` then only warns). Only as a stopgap until the permissions are fixed with `chmod o-w` |
 | `CMS_SCHEMA_BOOTSTRAP_LOCK` | optional, since 4.3.3: `false` lets the automatic migration on the first request after an update run without the `schema` lock (behaviour up to 4.3.2). Default: it runs under the lock and is skipped while a database update or a restore holds it. Repair and diagnose actions always take the lock |
+| `CMS_PAYMENT_WEBHOOK_SLOTS` | optional, since 4.3.4: how many Mollie webhooks are processed at the same time (integer 0 to 32, default `4`, `0` = no limit). Further calls get `503` with `Retry-After: 60` and are retried by Mollie; uses lock files in the lock directory, see [admin/subscription/PAYMENTS.md](admin/subscription/PAYMENTS.md) |
 | `CMS_MAX_IMAGE_PIXELS` | optional, since 4.2.6: maximum pixel count (width × height) for raster images before decoding; default `50000000` (50 megapixels), minimum `1000000`. Larger uploads are rejected (`image_too_large`) |
 | `CMS_MEMBER_UPLOAD_QUOTA_MB` | optional, since 4.2.6: storage quota per member for uploads below `member/user-<id>/` in MB; default `200`, `0` = no limit. Administrators are not limited. Uploads beyond the quota are rejected (`upload.member_quota_exceeded`) |
 | `CMS_PRIVATE_PATH` | since 4.0.0: private storage for protected downloads, form uploads and import/export files (`PrivateStorageService`); absolute path, empty or relative → `CMS/private/`. Recommended: outside the web root. Every folder gets `.htaccess` (`Require all denied`) and an empty `index.html` |
@@ -308,6 +307,7 @@ Bei manueller Einrichtung **alle** Platzhalter ersetzen.
 | `CMS_LOCK_PATH` | optional, seit 4.3.0: Verzeichnis für die Sperrdateien von Cron, Mail-Warteschlange und Wartungsaufgaben; leer → `CMS/cache/locks/`. Muss lokaler Speicher sein, den Webserver und Konsole gemeinsam nutzen (`flock` ist auf NFS unzuverlässig), und darf nur von 365CMS genutzt werden, etwa `/var/lib/365cms/locks`, nie `/run/lock`, `/var/lock` oder `/tmp`: Gleichnamige Sperren anderer Software kollidieren, und die Löschfrist `lock_files` (seit 4.3.2) entfernt dort freie Sperrdateien von 365CMS, die 30 Tage unbenutzt sind (seit 4.3.3 nur erkennbare Sperrdateien von 365CMS; andere Dateien bleiben liegen und werden gemeldet); angelegt mit Rechten 0775, Sperrdateien 0660 (seit 4.3.2; ältere 0664-Dateien zieht ihr Besitzer bei der nächsten Nutzung nach). Nie für alle beschreibbar: Seit 4.3.3 lehnen Aufgaben mit Sperre ein für alle beschreibbares Verzeichnis ab (`lock_dir_insecure`, `php CMS/cli.php check` meldet es als blockiert); gehört es dem PHP-Benutzer und hat kein Sticky-Bit, wird es bei der ersten Nutzung auf 0775 (2775) gesetzt. Symbolische Links, harte Links und Nicht-Dateien an der Stelle einer Sperrdatei werden abgelehnt. `php CMS/cli.php check` warnt, wenn das Verzeichnis auf NFS/SMB liegt oder Rechte bzw. Gruppe nicht passen |
 | `CMS_LOCK_ALLOW_WORLD_WRITABLE` | optional, seit 4.3.3: `true` erlaubt wieder ein für alle beschreibbares Sperrverzeichnis (Verhalten bis 4.3.2, `check` warnt dann nur). Nur als Übergang, bis die Rechte mit `chmod o-w` korrigiert sind |
 | `CMS_SCHEMA_BOOTSTRAP_LOCK` | optional, seit 4.3.3: `false` lässt die automatische Migration beim ersten Request nach einem Update ohne die Sperre `schema` laufen (Verhalten bis 4.3.2). Standard: Sie läuft unter der Sperre und wird übersprungen, solange ein Datenbank-Update oder eine Wiederherstellung sie hält. Reparatur und Diagnose-Aktionen sperren immer |
+| `CMS_PAYMENT_WEBHOOK_SLOTS` | optional, seit 4.3.4: wie viele Mollie-Webhooks gleichzeitig verarbeitet werden (ganze Zahl 0 bis 32, Standard `4`, `0` = ohne Begrenzung). Weitere Aufrufe bekommen `503` mit `Retry-After: 60` und werden von Mollie wiederholt; nutzt Sperrdateien im Sperrverzeichnis, siehe [admin/subscription/PAYMENTS.md](admin/subscription/PAYMENTS.md) |
 | `CMS_MAX_IMAGE_PIXELS` | optional, seit 4.2.6: höchste Pixelzahl (Breite × Höhe) für Rasterbilder vor dem Dekodieren; Standard `50000000` (50 Megapixel), Minimum `1000000`. Größere Uploads werden abgelehnt (`image_too_large`) |
 | `CMS_MEMBER_UPLOAD_QUOTA_MB` | optional, seit 4.2.6: Speicherkontingent je Mitglied für Uploads unter `member/user-<id>/` in MB; Standard `200`, `0` = kein Limit. Administratoren sind nicht begrenzt. Uploads über dem Kontingent werden abgelehnt (`upload.member_quota_exceeded`) |
 | `CMS_PRIVATE_PATH` | seit 4.0.0: privater Speicher für geschützte Downloads, Formular-Uploads und Import-/Exportdateien (`PrivateStorageService`); absoluter Pfad, leer oder relativ → `CMS/private/`. Empfohlen: außerhalb des Webroots. Jeder Ordner erhält `.htaccess` (`Require all denied`) und eine leere `index.html` |
@@ -421,7 +421,7 @@ Do not serve `config/`, `logs/`, `cache/`, `backups/`, `private/` or `core/` as 
 # Private runtime paths, bundled libraries and installer internals
 location ~ "^/cache/optimized-assets/[a-f0-9]{24}\.min\.(?:css|js)$" { try_files $uri =404; }
 location ~ ^/(?:config|core|logs|backups|cache|private|vendor)(?:/|$) { return 403; }
-location ~* ^/(?:config\.php|cli\.php|composer\.(?:json|lock)|package(?:-lock)?\.json|phpunit\.xml(?:\.dist)?|README(?:\.md)?|Changelog(?:_old)?\.md)$ { return 403; }
+location ~* ^/(?:config\.php|cli\.php|update-recover\.php|composer\.(?:json|lock)|package(?:-lock)?\.json|phpunit\.xml(?:\.dist)?|README(?:\.md)?|Changelog(?:_old)?\.md)$ { return 403; }
 location ~ ^/install/.+\.php$ { return 403; }
 location ~ ^/\.?365cms_restore_ { return 403; }
 location ~ /\.(?!well-known/) { return 403; }
@@ -561,7 +561,7 @@ location ~ ^/(?:admin|member)(?:/|$) {
 # Private Runtime-Pfade, gebündelte Libraries und Installer-Interna
 location ~ "^/cache/optimized-assets/[a-f0-9]{24}\.min\.(?:css|js)$" { try_files $uri =404; }
 location ~ ^/(?:config|core|logs|backups|cache|private|vendor)(?:/|$) { return 403; }
-location ~* ^/(?:config\.php|cli\.php|composer\.(?:json|lock)|package(?:-lock)?\.json|phpunit\.xml(?:\.dist)?|README(?:\.md)?|Changelog(?:_old)?\.md)$ { return 403; }
+location ~* ^/(?:config\.php|cli\.php|update-recover\.php|composer\.(?:json|lock)|package(?:-lock)?\.json|phpunit\.xml(?:\.dist)?|README(?:\.md)?|Changelog(?:_old)?\.md)$ { return 403; }
 location ~ ^/install/.+\.php$ { return 403; }
 location ~ ^/\.?365cms_restore_ { return 403; }
 location ~ /\.(?!well-known/) { return 403; }
@@ -661,6 +661,10 @@ After configuration:
 
 Change the first admin password immediately after install.
 
+Since 4.3.4 step 5 holds the operations lock `schema` (`cache/locks/schema.lock`) from writing `CMS/config/app.php` until the tables and the administrator exist. A request arriving in that window (bot, monitoring) skips table creation and does not create an additional `admin` account. A second installer run at the same time (other tab) stops with "Die Installation läuft bereits". If the lock file cannot be created, the installer continues without the lock as before and writes a warning to the PHP error log.
+
+Without the installer, the first request on an empty database creates the account `admin` with a random password and writes it to `CMS/logs/admin-credentials.txt` (mode 0600 from the start). Since 4.3.4 the file is only written when this account was actually created; if an account named `admin` (or with `ADMIN_EMAIL`) already exists without the role `admin`, the log says "Default admin not created" and no file appears.
+
 **Deutsch**
 
 Nach korrekter Konfiguration:
@@ -673,6 +677,10 @@ Nach korrekter Konfiguration:
 6. Beim Installer wird das erste Admin-Konto im Installer angelegt (Schritt 5 von 6)
 
 Das erste Admin-Passwort nach der Installation sofort ändern.
+
+Seit 4.3.4 hält Schritt 5 die Betriebssperre `schema` (`cache/locks/schema.lock`) vom Schreiben der `CMS/config/app.php` bis Tabellen und Administrator angelegt sind. Ein Request in diesem Zeitfenster (Bot, Monitoring) überspringt die Tabellenanlage und legt kein zusätzliches Konto `admin` an. Ein zweiter gleichzeitiger Installer-Lauf (anderer Tab) bricht mit „Die Installation läuft bereits“ ab. Ist die Sperrdatei nicht anlegbar, installiert der Installer wie bisher ohne Sperre und schreibt eine Warnung ins PHP-Fehlerprotokoll.
+
+Ohne Installer legt der erste Request auf einer leeren Datenbank das Konto `admin` mit Zufallspasswort an und schreibt es nach `CMS/logs/admin-credentials.txt` (von Anfang an Rechte 0600). Seit 4.3.4 entsteht die Datei nur, wenn dieses Konto tatsächlich angelegt wurde; gibt es schon ein Konto `admin` (oder eines mit `ADMIN_EMAIL`) ohne die Rolle `admin`, steht im Protokoll „Default admin not created“, und es entsteht keine Datei.
 
 ---
 
@@ -689,7 +697,7 @@ Scheduled work runs through `CMS/cron.php`; run it as the web server user so tha
 */5 * * * * php /var/www/365cms/CMS/cron.php --task=all --quiet
 ```
 
-Since 4.3.0 `php CMS/cli.php cron:run` does the same run; existing lines with `cron.php` keep working. Runs share locks with the admin, so a second run ends with exit code 75 instead of running twice. The console `CMS/cli.php` (help: `php CMS/cli.php help`) also offers status checks for monitoring agents (`status --exit-on=warning`, `check --exit-on=error`), the database update (`schema:update --backup`), backups and emergency access. It refuses to run as root unless `--allow-root` is given; start it with `sudo -u www-data`. The root check needs the PHP extension `posix` (recommended); without it the console refuses to run unless `--allow-root` is given (since 4.3.2). Use the CLI binary (`php`, e.g. `/usr/bin/php8.4`), not `php-cgi`: since 4.3.2 `cli.php` reports a wrong binary on STDERR with exit code 1. `cron.php` under `php-cgi` does not show this message, so check the crontab binary. `php CMS/update.php` checks, like `schema:update`, the update lock, since 4.3.3 also the root check (exit 4, `--allow-root`) and the `schema` preflight (exit 3); run it as `sudo -u www-data` as well. Web servers must not serve `cli.php`: `.htaccess` blocks it, and the nginx example above contains the same rule. Details: [core/CLI.md](core/CLI.md).
+Since 4.3.0 `php CMS/cli.php cron:run` does the same run; existing lines with `cron.php` keep working. Runs share locks with the admin, so a second run ends with exit code 75 instead of running twice. The console `CMS/cli.php` (help: `php CMS/cli.php help`) also offers status checks for monitoring agents (`status --exit-on=warning`, `check --exit-on=error`), the database update (`schema:update --backup`), backups and emergency access. It refuses to run as root unless `--allow-root` is given; start it with `sudo -u www-data`. The root check needs the PHP extension `posix` (recommended); without it the console refuses to run unless `--allow-root` is given (since 4.3.2). Use the CLI binary (`php`, e.g. `/usr/bin/php8.4`), not `php-cgi`: since 4.3.2 `cli.php` reports a wrong binary on STDERR with exit code 1. `cron.php` under `php-cgi` does not show this message, so check the crontab binary. `php CMS/update.php` checks, like `schema:update`, the update lock, since 4.3.3 also the root check (exit 4, `--allow-root`) and the `schema` preflight (exit 3); run it as `sudo -u www-data` as well. Web servers must not serve `cli.php`: `.htaccess` blocks it, and the nginx example above contains the same rule. The same applies to `update-recover.php` (since 4.3.4): if a core update dies in the middle of the file swap, the site answers 503 "Update unterbrochen" and the console exits with 75 until `sudo -u www-data php CMS/update-recover.php --rollback` (or `--forward`) resolves it ([admin/system-settings/UPDATES.md](admin/system-settings/UPDATES.md#abbruch-und-wiederherstellung)). Details: [core/CLI.md](core/CLI.md).
 
 **Deutsch**
 
@@ -702,7 +710,7 @@ Geplante Aufgaben laufen über `CMS/cron.php`; als Benutzer des Webservers start
 */5 * * * * php /var/www/365cms/CMS/cron.php --task=all --quiet
 ```
 
-Seit 4.3.0 führt `php CMS/cli.php cron:run` denselben Lauf aus; bestehende Zeilen mit `cron.php` laufen unverändert. Läufe teilen sich die Sperren mit dem Admin: Ein zweiter gleichzeitiger Lauf endet mit Exitcode 75, statt doppelt zu arbeiten. Die Konsole `CMS/cli.php` (Hilfe: `php CMS/cli.php help`) bietet außerdem Statusprüfungen für Monitoring-Agenten (`status --exit-on=warning`, `check --exit-on=error`), das Datenbank-Update (`schema:update --backup`), Sicherungen und Notfallzugänge. Als root startet sie nur mit `--allow-root`; deshalb mit `sudo -u www-data` aufrufen. Die root-Sperre braucht die PHP-Erweiterung `posix` (empfohlen); ohne sie startet die Konsole seit 4.3.2 nur mit `--allow-root`. Das CLI-Binary verwenden (`php`, z. B. `/usr/bin/php8.4`), nicht `php-cgi`: `cli.php` meldet ein falsches Binary seit 4.3.2 auf STDERR mit Exitcode 1. `cron.php` unter `php-cgi` zeigt diese Meldung nicht, deshalb das Binary in der Crontab prüfen. `php CMS/update.php` prüft wie `schema:update` die Update-Sperre, seit 4.3.3 auch die root-Sperre (Exit 4, `--allow-root`) und die Vorprüfung `schema` (Exit 3); ebenfalls mit `sudo -u www-data` starten. Webserver dürfen `cli.php` nicht ausliefern: `.htaccess` sperrt sie, das nginx-Beispiel oben enthält dieselbe Regel. Details: [core/CLI.md](core/CLI.md).
+Seit 4.3.0 führt `php CMS/cli.php cron:run` denselben Lauf aus; bestehende Zeilen mit `cron.php` laufen unverändert. Läufe teilen sich die Sperren mit dem Admin: Ein zweiter gleichzeitiger Lauf endet mit Exitcode 75, statt doppelt zu arbeiten. Die Konsole `CMS/cli.php` (Hilfe: `php CMS/cli.php help`) bietet außerdem Statusprüfungen für Monitoring-Agenten (`status --exit-on=warning`, `check --exit-on=error`), das Datenbank-Update (`schema:update --backup`), Sicherungen und Notfallzugänge. Als root startet sie nur mit `--allow-root`; deshalb mit `sudo -u www-data` aufrufen. Die root-Sperre braucht die PHP-Erweiterung `posix` (empfohlen); ohne sie startet die Konsole seit 4.3.2 nur mit `--allow-root`. Das CLI-Binary verwenden (`php`, z. B. `/usr/bin/php8.4`), nicht `php-cgi`: `cli.php` meldet ein falsches Binary seit 4.3.2 auf STDERR mit Exitcode 1. `cron.php` unter `php-cgi` zeigt diese Meldung nicht, deshalb das Binary in der Crontab prüfen. `php CMS/update.php` prüft wie `schema:update` die Update-Sperre, seit 4.3.3 auch die root-Sperre (Exit 4, `--allow-root`) und die Vorprüfung `schema` (Exit 3); ebenfalls mit `sudo -u www-data` starten. Webserver dürfen `cli.php` nicht ausliefern: `.htaccess` sperrt sie, das nginx-Beispiel oben enthält dieselbe Regel. Dasselbe gilt seit 4.3.4 für `update-recover.php`: Bricht ein Core-Update mitten im Tausch der Dateien ab, antwortet die Website mit 503 „Update unterbrochen“ und die Konsole mit Exit-Code 75, bis `sudo -u www-data php CMS/update-recover.php --rollback` (oder `--forward`) den Stand auflöst ([admin/system-settings/UPDATES.md](admin/system-settings/UPDATES.md#abbruch-und-wiederherstellung)). Details: [core/CLI.md](core/CLI.md).
 
 ---
 

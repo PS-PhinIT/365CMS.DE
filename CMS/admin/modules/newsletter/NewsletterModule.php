@@ -13,6 +13,7 @@ if (!defined('ABSPATH')) {
 
 use CMS\CacheManager;
 use CMS\Logger;
+use CMS\Services\CsvExchange;
 use CMS\Services\Newsletter\NewsletterDispatcher;
 use CMS\Services\Newsletter\NewsletterMailer;
 use CMS\Services\Newsletter\NewsletterPrivacy;
@@ -24,6 +25,8 @@ final class NewsletterModule
     public const SECTIONS = ['dashboard', 'subscribers', 'subscriber', 'campaigns', 'campaign', 'templates', 'template', 'settings'];
     public const SETTINGS_TABS = ['general', 'content', 'delivery'];
     public const PER_PAGE = 50;
+    /** Höchstzahl der Datenzeilen eines Empfänger-Imports (ohne Kopfzeile). */
+    public const IMPORT_MAX_ROWS = 20000;
 
     /** Felder je Einstellungs-Tab (gespeichert werden nur diese). */
     private const TAB_KEYS = [
@@ -404,22 +407,38 @@ final class NewsletterModule
             }
             $raw = (string) file_get_contents((string) $file['tmp_name']);
         }
-        $raw = trim((string) preg_replace('/^\xEF\xBB\xBF/', '', $raw));
+        // Audit 4.2 AP-20.2-b (4.3.4): Zeichensatz wie bei den übrigen CSV-Importen (UTF-8/UTF-16 mit BOM, sonst Windows-1252).
+        // Ohne Umwandlung lieferte NewsletterRepository::text() für Windows-1252-Namen still einen leeren Wert.
+        try {
+            $raw = CsvExchange::toUtf8($raw);
+        } catch (\InvalidArgumentException) {
+            return ['success' => false, 'error' => (string) __('newsletter.error.import_unreadable')] + $redirect;
+        }
+        CsvExchange::stripSeparatorLine($raw);
+        $raw = trim($raw);
         if ($raw === '') {
             return ['success' => false, 'error' => (string) __('newsletter.error.import_empty')] + $redirect;
         }
         if (empty($post['consent_confirmed'])) {
             return ['success' => false, 'error' => (string) __('newsletter.error.import_consent')] + $redirect;
         }
+        // Nur CR/LF trennen Zeilen: \R ohne /u trennte auch am Byte 0x85 (NEL), das in UTF-8 in Å, ą, х u. a. vorkommt.
+        $lines = array_values(array_filter(
+            preg_split('/\r\n|\r|\n/', $raw) ?: [],
+            static fn (string $line): bool => trim($line) !== ''
+        ));
+        $firstLine = $lines[0] ?? '';
+        $firstCell = str_getcsv($firstLine, substr_count($firstLine, ';') >= substr_count($firstLine, ',') ? ';' : ',', '"', '')[0] ?? '';
+        $dataRows = count($lines) - (in_array(strtolower(trim((string) $firstCell)), ['email', 'e-mail', 'mail'], true) ? 1 : 0);
+        if ($dataRows > self::IMPORT_MAX_ROWS) {
+            // Abweisen statt still abschneiden (bisher fielen Zeilen über der Grenze ohne Hinweis weg).
+            return ['success' => false, 'error' => sprintf((string) __('newsletter.error.import_too_many_rows'), self::IMPORT_MAX_ROWS)] + $redirect;
+        }
         $mode = ($post['import_status'] ?? '') === 'pending' ? 'pending' : 'active';
         $segmentDefault = NewsletterSettings::slug((string) ($post['segment'] ?? '')) ?: NewsletterSettings::get('default_segment');
         $segments = NewsletterSettings::segments();
         $created = $skipped = $invalid = 0;
-        $lines = preg_split('/\R/', $raw) ?: [];
-        foreach (array_slice($lines, 0, 20000) as $line) {
-            if (trim($line) === '') {
-                continue;
-            }
+        foreach ($lines as $line) {
             $delimiter = substr_count($line, ';') >= substr_count($line, ',') ? ';' : ',';
             $cols = array_map('trim', str_getcsv($line, $delimiter, '"', ''));
             $email = NewsletterRepository::normalizeEmail($cols[0] ?? '');

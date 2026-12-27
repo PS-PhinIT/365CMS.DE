@@ -43,7 +43,7 @@ if (!function_exists('cms_vendor_psr4_map')) {
             'Psr\\Clock\\'           => ['psr/Clock'],
             'Psr\\SimpleCache\\'     => ['psr/SimpleCache'],
 
-            // ─── Symfony Contracts (symfony/contracts 3.6.1, vollständig) ─
+            // ─── Symfony Contracts (symfony/contracts 3.8.1, vollständig) ─
             'Symfony\\Contracts\\' => ['symfony-contracts'],
 
             // ─── Symfony Polyfills (greifen nur ohne passende PHP-Extension) ─
@@ -51,38 +51,25 @@ if (!function_exists('cms_vendor_psr4_map')) {
             'Symfony\\Polyfill\\Ctype\\'            => ['polyfill-ctype'],
             'Symfony\\Polyfill\\Intl\\Idn\\'        => ['polyfill-intl-idn'],
             'Symfony\\Polyfill\\Intl\\Normalizer\\' => ['polyfill-intl-normalizer'],
-            'Symfony\\Polyfill\\Intl\\Grapheme\\'   => ['polyfill-intl-grapheme'],
-            'Symfony\\Polyfill\\Uuid\\'             => ['polyfill-uuid'],
 
-            // ─── Symfony Komponenten (8.0.x) ──────────────────────────────
+            // ─── Symfony Komponenten (8.2.x) ──────────────────────────────
             'Symfony\\Component\\Mailer\\'          => ['mailer'],
             'Symfony\\Component\\Mime\\'            => ['mime'],
             'Symfony\\Component\\Translation\\'     => ['translation'],
             'Symfony\\Component\\Yaml\\'            => ['yaml'],
             'Symfony\\Component\\Clock\\'           => ['clock'],
             'Symfony\\Component\\EventDispatcher\\' => ['event-dispatcher'],
-            'Symfony\\Component\\Serializer\\'      => ['serializer'],
-            'Symfony\\Component\\PropertyInfo\\'    => ['property-info'],
-            'Symfony\\Component\\PropertyAccess\\'  => ['property-access'],
-            'Symfony\\Component\\TypeInfo\\'        => ['type-info'],
-            'Symfony\\Component\\Uid\\'             => ['uid'],
-            'Symfony\\Component\\String\\'          => ['string'],
-            'Symfony\\AI\\Platform\\'               => ['ai-platform/src'],
 
             // ─── Mail-Validierung (Pflicht für Symfony Mime Address/SMTP) ─
             'Egulias\\EmailValidator\\' => ['egulias-email-validator'],
             'Doctrine\\Common\\Lexer\\' => ['doctrine-lexer'],
-            'Doctrine\\Deprecations\\'  => ['doctrine-deprecations'],
 
-            // ─── AI-Platform-Abhängigkeiten ───────────────────────────────
-            'OskarStark\\Enum\\'      => ['oskarstark-enum-helper'],
-            'phpDocumentor\\Reflection\\' => [
-                'phpdocumentor-reflection-docblock',
-                'phpdocumentor-type-resolver',
-                'phpdocumentor-reflection-common',
-            ],
-            'PHPStan\\PhpDocParser\\' => ['phpstan-phpdoc-parser'],
-            'Webmozart\\Assert\\'     => ['webmozart-assert'],
+            // ─── PDF (Dompdf und Abhängigkeiten) ──────────────────────────
+            'Dompdf\\'         => ['dompdf/src', 'dompdf/lib'],
+            'FontLib\\'        => ['dompdf-php-font-lib/src/FontLib'],
+            'Svg\\'            => ['dompdf-php-svg-lib/src/Svg'],
+            'Masterminds\\'    => ['masterminds-html5/src'],
+            'Sabberworm\\CSS\\' => ['sabberworm-php-css-parser/src'],
 
             // ─── Fach-Libraries ───────────────────────────────────────────
             'Melbahja\\Seo\\'     => ['melbahja-seo/src'],
@@ -158,11 +145,8 @@ foreach ([
     'polyfill-mbstring/bootstrap.php',
     'polyfill-intl-normalizer/bootstrap.php',
     'polyfill-intl-idn/bootstrap.php',
-    'polyfill-intl-grapheme/bootstrap.php',
-    'polyfill-uuid/bootstrap.php',
     'symfony-contracts/Deprecation/function.php',
     'clock/Resources/now.php',
-    'string/Resources/functions.php',
     'tntsearchhelper/helpers.php',
 ] as $_cmsVendorFile) {
     $_cmsVendorFile = CMS_VENDOR_PATH . str_replace('/', DIRECTORY_SEPARATOR, $_cmsVendorFile);

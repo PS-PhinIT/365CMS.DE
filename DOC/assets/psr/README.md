@@ -1,6 +1,6 @@
 # PSR-Interfaces
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.3 | **Status:** Stable
+> **Stand:** 2026-12-27 | **Version:** 4.3.4 | **Status:** Stable
 > **English summary:** `CMS/assets/psr/` contains the official PHP-FIG interface packages so the bundled libraries work without Composer. Details in German below.
 
 ## Kurzbeschreibung
@@ -17,7 +17,7 @@
 ## Verwendung in 365CMS
 
 - Eingebunden in: `CMS/assets/autoload.php`
-- Wird benötigt von: `mailer/`, `event-dispatcher/`, `symfony-contracts/` (Service), `type-info/`, `clock/`, `Carbon/`, `ai-platform/`, Teile von `ldaprecord/`
+- Wird benötigt von: `mailer/`, `event-dispatcher/`, `symfony-contracts/` (Service), `clock/`, `Carbon/`, Teile von `ldaprecord/`
 
 ## Website / GitHub
 

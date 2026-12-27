@@ -362,56 +362,72 @@ final class InstallerController
                 $siteConfig = $_SESSION['site_config'];
                 $prefix = $dbConfig['db_prefix'] ?? 'cms_';
 
-                $configResult = $this->service->createConfigFile([
-                    'created_at' => date('Y-m-d H:i:s'),
-                    'debug_mode' => $siteConfig['debug_mode'],
-                    'db_host' => $dbConfig['db_host'],
-                    'db_name' => $dbConfig['db_name'],
-                    'db_user' => $dbConfig['db_user'],
-                    'db_pass' => $dbConfig['db_pass'],
-                    'db_prefix' => $prefix,
-                    'auth_key' => $this->service->generateSecurityKey(),
-                    'secure_auth_key' => $this->service->generateSecurityKey(),
-                    'nonce_key' => $this->service->generateSecurityKey(),
-                    'site_name' => $siteConfig['site_name'],
-                    'site_url' => $siteConfig['site_url'],
-                    'admin_email' => $siteConfig['admin_email'],
-                ]);
+                // NEW-UM-03 (4.3.4): Sperre schema vor config/app.php nehmen. Sobald die Konfiguration steht, bootet jeder
+                // gleichzeitige Request den Core; unter belegter Sperre überspringt er Tabellenanlage, Migration und den
+                // Standard-Admin (Audit 4.3 F7-2), statt neben dem Installer ein Konto „admin“ anzulegen.
+                $schemaLock = $this->acquireInstallSchemaLock();
+                if ($schemaLock === false) {
+                    $this->errors[] = 'Die Installation läuft bereits (anderer Tab oder Prozess). Bitte warten und die Seite danach neu laden.';
+                    $this->render('admin', [
+                        'errors' => $this->errors,
+                        'defaultEmail' => (string) ($_SESSION['site_config']['admin_email'] ?? ''),
+                    ]);
+                }
+                try {
+                    $configResult = $this->service->createConfigFile([
+                        'created_at' => date('Y-m-d H:i:s'),
+                        'debug_mode' => $siteConfig['debug_mode'],
+                        'db_host' => $dbConfig['db_host'],
+                        'db_name' => $dbConfig['db_name'],
+                        'db_user' => $dbConfig['db_user'],
+                        'db_pass' => $dbConfig['db_pass'],
+                        'db_prefix' => $prefix,
+                        'auth_key' => $this->service->generateSecurityKey(),
+                        'secure_auth_key' => $this->service->generateSecurityKey(),
+                        'nonce_key' => $this->service->generateSecurityKey(),
+                        'site_name' => $siteConfig['site_name'],
+                        'site_url' => $siteConfig['site_url'],
+                        'admin_email' => $siteConfig['admin_email'],
+                    ]);
 
-                if ($configResult !== true) {
-                    $this->errors[] = (string) $configResult;
-                } else {
-                    try {
-                        $dsn = "mysql:host={$dbConfig['db_host']};dbname={$dbConfig['db_name']};charset=utf8mb4";
-                        $pdo = new PDO($dsn, $dbConfig['db_user'], $dbConfig['db_pass'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
-                        $_SESSION['db_cleaned'] = $this->service->cleanDatabase($pdo, $prefix);
-                        $this->service->createDatabaseTables($pdo, $prefix);
-                        $adminResult = $this->service->createAdminUser($pdo, $adminUsername, $adminEmail, $adminPassword, $prefix);
-                        $this->service->createDefaultSettings(
-                            $pdo,
-                            $siteConfig['site_name'],
-                            $siteConfig['admin_email'],
-                            $prefix,
-                            is_array($siteConfig['core_modules'] ?? null) ? $siteConfig['core_modules'] : [],
-                            (string) $siteConfig['admin_menu_profile']
-                        );
-                        $this->service->initializeLandingPageData($pdo, $prefix);
+                    if ($configResult !== true) {
+                        $this->errors[] = (string) $configResult;
+                    } else {
+                        try {
+                            $dsn = "mysql:host={$dbConfig['db_host']};dbname={$dbConfig['db_name']};charset=utf8mb4";
+                            $pdo = new PDO($dsn, $dbConfig['db_user'], $dbConfig['db_pass'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+                            $_SESSION['db_cleaned'] = $this->service->cleanDatabase($pdo, $prefix);
+                            $this->service->createDatabaseTables($pdo, $prefix);
+                            $adminResult = $this->service->createAdminUser($pdo, $adminUsername, $adminEmail, $adminPassword, $prefix);
+                            $this->service->createDefaultSettings(
+                                $pdo,
+                                $siteConfig['site_name'],
+                                $siteConfig['admin_email'],
+                                $prefix,
+                                is_array($siteConfig['core_modules'] ?? null) ? $siteConfig['core_modules'] : [],
+                                (string) $siteConfig['admin_menu_profile']
+                            );
+                            $this->service->initializeLandingPageData($pdo, $prefix);
 
-                        if ($adminResult === true) {
-                            $this->service->clearSchemaManagerFlagFile();
-                            $this->service->writeInstallerLockFile(['site_url' => $siteConfig['site_url']]);
-                            $_SESSION['install_success'] = [
-                                'username' => $adminUsername,
-                                'site_url' => $siteConfig['site_url'],
-                            ];
-                            unset($_SESSION['is_reinstall']);
-                            $this->redirect('?step=6');
+                            if ($adminResult === true) {
+                                $this->service->clearSchemaManagerFlagFile();
+                                $schemaLock?->release();
+                                $this->service->writeInstallerLockFile(['site_url' => $siteConfig['site_url']]);
+                                $_SESSION['install_success'] = [
+                                    'username' => $adminUsername,
+                                    'site_url' => $siteConfig['site_url'],
+                                ];
+                                unset($_SESSION['is_reinstall']);
+                                $this->redirect('?step=6');
+                            }
+
+                            $this->errors[] = (string) $adminResult;
+                        } catch (PDOException $e) {
+                            $this->errors[] = 'Datenbankfehler: ' . $e->getMessage();
                         }
-
-                        $this->errors[] = (string) $adminResult;
-                    } catch (PDOException $e) {
-                        $this->errors[] = 'Datenbankfehler: ' . $e->getMessage();
                     }
+                } finally {
+                    $schemaLock?->release();
                 }
             }
         }
@@ -499,6 +515,36 @@ final class InstallerController
         }
 
         return array_values(array_unique($domains));
+    }
+
+    /**
+     * NEW-UM-03 (4.3.4): Betriebssperre `schema` für Schritt 5 (Konfiguration, Tabellen, Admin). JobLock = gehalten,
+     * false = belegt (zweite Installation läuft), null = Sperrdatei nicht anlegbar (Installation ohne Sperre wie bis 4.3.3,
+     * Warnung im PHP-Fehlerprotokoll). Sperrverzeichnis `cache/locks/`: Der Installer lädt config/app.php nicht, eine dort
+     * bei einer Neuinstallation über eine bestehende Installation gesetzte `CMS_LOCK_PATH` gilt hier also nicht.
+     */
+    private function acquireInstallSchemaLock(): \CMS\Ops\JobLock|false|null
+    {
+        foreach (['JobLockException', 'OpsContext', 'JobLock'] as $class) {
+            if (!class_exists('CMS\\Ops\\' . $class, false)) {
+                $file = ABSPATH . 'core/Ops/' . $class . '.php';
+                if (!is_file($file)) {
+                    error_log('[365CMS Installer] Sperre schema nicht verfügbar (' . $class . '.php fehlt), Installation ohne Sperre.');
+
+                    return null;
+                }
+                require_once $file;
+            }
+        }
+        try {
+            $lock = \CMS\Ops\JobLock::acquire('schema', 1800, 'installer');
+        } catch (\Throwable $e) {
+            error_log('[365CMS Installer] Sperre schema nicht anlegbar (' . $e->getMessage() . '), Installation ohne Sperre.');
+
+            return null;
+        }
+
+        return $lock ?? false;
     }
 
     private function render(string $view, array $data): never

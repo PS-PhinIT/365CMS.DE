@@ -327,10 +327,10 @@ Entscheidungen in 4.3.3:
 
 Restpunkte nach 4.3.3 (bewusst offen oder Sache des Betriebs):
 
-- REPAIR/OPTIMIZE TABLE im *Performance*-Modul (`SystemService`) laufen weiter ohne Sperre `schema`.
+- ~~REPAIR/OPTIMIZE TABLE im *Performance*-Modul (`SystemService`) laufen weiter ohne Sperre `schema`.~~ Erledigt mit 4.3.4 (AP-434-05): Performance-Modul (Sperre vor Vorschau und Snapshot), *Diagnose → Datenbank optimieren* (NEW-UM-01), `SystemService` und `StatusService` unter `schema`; gemeinsamer Helfer `MigrationManager::acquireSchemaLockForAction()`.
 - Der Abgleich über die E-Mail-Adresse bleibt für Konten ohne LDAP-Verknüpfung; Betreiber sollten Benutzern das Ändern des eigenen Attributs `mail` per ACL verwehren.
 - Importer auf MyISAM-Tabellen: keine Rücknahme; ein Eintrag ohne Zuordnung zählt als Fehler.
-- Neu gefunden, außerhalb des Audits: Starten zwei Prozesse gleichzeitig gegen eine frische Datenbank, legt `SchemaManager::createDefaultAdmin()` zweimal einen Admin an und überschreibt `admin-credentials.txt`.
+- ~~Neu gefunden, außerhalb des Audits: Starten zwei Prozesse gleichzeitig gegen eine frische Datenbank, legt `SchemaManager::createDefaultAdmin()` zweimal einen Admin an und überschreibt `admin-credentials.txt`.~~ Richtiggestellt und erledigt mit 4.3.4 (AP-434-05): Zwei Boots legen wegen UNIQUE(`username`) nie zwei Admins an, aber der unterlegene Prozess schrieb trotzdem eine `admin-credentials.txt` mit einem Passwort ohne Konto; jetzt schreibt nur der Prozess mit gelungenem `INSERT` (atomar, 0600). Zwei Admins entstanden nur über den Installer (Schritt 5 schrieb `config/app.php` vor Tabellen und Admin, ein gleichzeitiger Request legte `admin` an, NEW-UM-03); Schritt 5 hält jetzt die Sperre `schema`.
 - Neu gefunden, außerhalb des Audits: Die Systemhinweise der Admin-Seitenleiste (`AdminNoticeService`) liegen 5 Minuten unter einem gemeinsamen Cache-Schlüssel für alle Konten. Prüfungen mit Rechteabfrage (Community-Warteschlange, Community-Zähler) gelten daher für das Konto, das die Liste zuerst aufbaut: Ein Konto ohne das Recht kann den Hinweis sehen, eines mit Recht ihn bis zu 5 Minuten nicht.
 
 #### Fehlende Testfälle
@@ -395,7 +395,7 @@ Bis auf die Sperrrichtlinie im Verzeichnis sind die Fragen mit 4.3.3 beantwortet
 
 - **Nebenläufigkeit:**
   - ~~`backup:restore` (Sperre `backup`) und `schema:update` (Sperre `schema`) schließen sich nicht aus. Soll ein Schema-Update während eines Imports ausgeschlossen werden?~~ Ja: Die Wiederherstellung nimmt seit 4.3.3 auch die Sperre `schema` (F7-1, AP-433-02).
-  - ~~`MigrationManager::run()` aus dem Bootstrap und die Tabellenreparatur in *System → Info* laufen ohne die Sperre `schema`.~~ Seit 4.3.3 unter `schema` (F7-2, AP-433-02); REPAIR/OPTIMIZE im *Performance*-Modul bleibt Restpunkt.
+  - ~~`MigrationManager::run()` aus dem Bootstrap und die Tabellenreparatur in *System → Info* laufen ohne die Sperre `schema`.~~ Seit 4.3.3 unter `schema` (F7-2, AP-433-02); REPAIR/OPTIMIZE im *Performance*-Modul seit 4.3.4 ebenfalls.
 - **Konsole:**
   - ~~Geben Plugins im Modus `cli` etwas auf STDOUT aus? Dann wäre `--json` nicht mehr genau ein Objekt.~~ Seit 4.3.3 fängt `Cli\OutputCapture` solche Ausgaben ab (F7-3, AP-433-01).
 - **Sicherung:**

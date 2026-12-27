@@ -27,13 +27,13 @@
 
 This file is the **CMS runtime inventory** for `CMS/`, with file counts per area.
 
-Out of scope for a full file listing: deep vendor trees (`CMS/vendor/dompdf/`, large library trees under `CMS/assets/` such as `htmlpurifier`, `tabler`, `editorjs`). Those directories exist and are loaded at runtime; listing every vendor file is not useful for GitHub readers.
+Out of scope for a full file listing: deep vendor trees (large library trees under `CMS/assets/` such as `dompdf`, `htmlpurifier`, `tabler`, `editorjs`). Those directories exist and are loaded at runtime; listing every vendor file is not useful for GitHub readers.
 
 **Deutsch**
 
 Diese Datei ist das **CMS-Runtime-Inventar** für `CMS/`, mit Dateizahlen je Bereich.
 
-Nicht vollständig ausgerollt: tiefe Vendor-Bäume (`CMS/vendor/dompdf/`, große Bibliotheksbäume unter `CMS/assets/` wie `htmlpurifier`, `tabler`, `editorjs`). Diese Verzeichnisse existieren und werden zur Laufzeit geladen; jede Vendor-Datei aufzulisten ist für GitHub-Leser nicht sinnvoll.
+Nicht vollständig ausgerollt: tiefe Vendor-Bäume (große Bibliotheksbäume unter `CMS/assets/` wie `dompdf`, `htmlpurifier`, `tabler`, `editorjs`). Diese Verzeichnisse existieren und werden zur Laufzeit geladen; jede Vendor-Datei aufzulisten ist für GitHub-Leser nicht sinnvoll.
 
 ---
 
@@ -50,7 +50,7 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 | Area / Bereich | Files / Dateien |
 |---|---:|
 | `CMS/admin/` | 421 |
-| `CMS/assets/` | 3136 (mostly bundled libraries) |
+| `CMS/assets/` | 3091 (mostly bundled libraries) |
 | `CMS/core/` | 559 |
 | `CMS/themes/` | 37 |
 | `CMS/member/` | 18 |
@@ -60,9 +60,8 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 | `CMS/config/` | 3 |
 | `CMS/lang/` | 2 |
 | `CMS/views/` | 31 |
-| `CMS/vendor/` | 326 (`dompdf`) |
 | `CMS/licenses/` | 17 |
-| `CMS/assets/css/` | 40 stylesheets |
+| `CMS/assets/css/` | 38 stylesheets |
 | `CMS/assets/js/` | 64 scripts + 29 ES modules (`admin-shell/`, `captcha/`, `community/`, `editor-blocks/`, `member/`, `post-editor/`) |
 
 ---
@@ -84,7 +83,6 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 | `CMS/member/` | member dashboard and related pages | Mitgliederbereich |
 | `CMS/plugins/` | installed plugins | installierte Plugins |
 | `CMS/themes/` | installed themes | installierte Themes |
-| `CMS/vendor/` | extra vendor code (`dompdf`) | zusätzlicher Vendor-Code (`dompdf`) |
 | `CMS/logs/` | log directory (`LOG_PATH`) | Log-Verzeichnis (`LOG_PATH`) |
 | `CMS/cache/` | runtime-created cache directory | zur Laufzeit angelegtes Cache-Verzeichnis |
 | `CMS/backups/` | local backups | lokale Backups |
@@ -101,6 +99,7 @@ Verified files in `CMS/`:
 
 - `.htaccess`
 - `cli.php` (4.3.0: console, CLI only / Konsole, nur Kommandozeile)
+- `update-recover.php` (4.3.4: recovery after an aborted core swap, CLI only / Wiederherstellung nach abgebrochenem Core-Tausch, nur Kommandozeile)
 - `config.php`
 - `cron.php`
 - `index.php`
@@ -113,7 +112,7 @@ Verified files in `CMS/`:
 
 Not versioned / nicht versioniert: `robots.txt`, written at runtime when saved under SEO → Sitemap & robots.txt / wird zur Laufzeit erzeugt, wenn sie unter SEO → Sitemap & robots.txt gespeichert wird.
 
-Versioned directories at this level: `admin`, `assets`, `backups`, `config`, `core`, `includes`, `install`, `lang`, `licenses`, `logs`, `member`, `plugins`, `themes`, `uploads`, `vendor`, `views`. `cache/` and `private/` are created at runtime; `marketplace/` exists only on marketplace hosts.
+Versioned directories at this level: `admin`, `assets`, `backups`, `config`, `core`, `includes`, `install`, `lang`, `licenses`, `logs`, `member`, `plugins`, `themes`, `uploads`, `views`. `cache/` and `private/` are created at runtime; `marketplace/` exists only on marketplace hosts.
 
 ---
 
@@ -187,7 +186,7 @@ Service subfolders: `AdminMenu/`, `AI/`, `Alerts/`, `Backup/`, `Community/`, `Co
 Identität, Medien, Redaktion, Betrieb / Identity, media, editorial, operations:
 
 - `Services/Community/` (community module / Community-Modul, 4.2.0): `Support/` (settings, capabilities, URLs, rendering, cursor, transaction and read-scope helpers; 4.3.3: recount hint / Hinweis zur Neuberechnung), `Repository/` (categories, forums, topics, posts, read states, members, bans, reports, subscriptions, reactions, attachments, drafts, trash and search; 4.3.0: `RecountRepository` for `community:recount`), `Service/` (access, writing, moderation, sanctions, notifications, reactions, ranks, uploads, drafts, profiles, search and media extraction; 4.3.0: `CounterRecount` recomputes counters / Zähler neu berechnen), and `Http/` (`PublicController`, `ComposeController`, `AttachmentController`, `ApiController`). Root integration files include `CommunityContentProvider`, `CommunityLegal`, `CommunityMemberSection`, `CommunityPrivacy` and `CommunityRetention`. Betrieb und Architektur: [admin/community/README.md](admin/community/README.md), [member/COMMUNITY.md](member/COMMUNITY.md).
-- `Services/Security/`, `PasswordPolicyService.php` (password policy, history, maximum age / Passwort-Richtlinie, Historie, Höchstalter), `LoginLockoutService.php` (lift one account's login lockout, 4.3.0 / Anmeldesperre eines Kontos aufheben), `MfaEnforcementService.php` (role-based MFA enforcement / rollenbasierter MFA-Zwang; gate: `Router::enforceAccountGates()`), `UpdateSignatureVerifier.php`, `UpdateTrustAnchors.php` (signed core update packages, trust anchors / signierte Core-Update-Pakete, Vertrauensanker, 4.2.9)
+- `Services/Security/`, `PasswordPolicyService.php` (password policy, history, maximum age / Passwort-Richtlinie, Historie, Höchstalter), `LoginLockoutService.php` (lift one account's login lockout, 4.3.0 / Anmeldesperre eines Kontos aufheben), `MfaEnforcementService.php` (role-based MFA enforcement / rollenbasierter MFA-Zwang; gate: `Router::enforceAccountGates()`), `UpdateSignatureVerifier.php`, `UpdateTrustAnchors.php` (signed core update packages, trust anchors / signierte Core-Update-Pakete, Vertrauensanker, 4.2.9), `StoredSecretKeyReport.php` (key IDs of stored secrets for the security audit / Schlüssel-IDs gespeicherter Geheimnisse für das Sicherheits-Audit, 4.3.4)
 - `Services/Media/` additions, `AvifDerivativeService.php`, `AvifRegenerationService.php` (AVIF), `ImageOrientation.php` (EXIF orientation for GD output / EXIF-Ausrichtung für GD-Ausgaben), `ImagePixelLimit.php` (pixel limit before decoding / Pixelgrenze vor dem Dekodieren), `ImageMetadataStripper.php` (`strip_exif` without re-encoding / ohne Neukodierung), `MediaUsageIndex.php`, `MediaUsageRebuildService.php`, `MediaUsageStoreInterface.php`, `DatabaseMediaUsageStore.php`, `MediaPathNormalizer.php`, `MediaReferenceExtractor.php` (interface), `MediaReferenceTitles.php` (optional interface: titles of many items in one query / Titel vieler Inhalte in einer Abfrage) and `Usage/` (`ContentTableReferenceExtractor`, `DownloadReferenceExtractor`, `FormReferenceExtractor`, `HubSiteReferenceExtractor`, `ThemeReferenceExtractor`)
 - `Services/Content/`, `ContentStatus.php` (status values incl. `pending`), `ContentWorkflow.php` (four-eyes review, preview links / Vier-Augen-Prinzip, Vorschau-Links), `ContentExpiryService.php` (expiry and review reminders / Ablauf und Wiedervorlage)
 - `Services/ReusableBlocks/`, `ReusableBlock.php`, `ReusableBlockService.php`, `ReusableBlockMediaExtractor.php` (EditorJS block templates / EditorJS Block Vorlagen)
@@ -357,7 +356,6 @@ Subfolders / Unterordner: `admin/` (customizer: `customizer.php`, `customizer/co
 - `admin-post-editor.css`
 - `admin-shell.css`
 - `admin-sidebar-editor.css`
-- `admin-sidebar.css`
 - `admin-site-tables.css`
 - `admin-tabler.css`
 - `admin.css`
@@ -374,7 +372,6 @@ Subfolders / Unterordner: `admin/` (customizer: `customizer.php`, `customizer/co
 - `incidents.css`
 - `knowledgebase-public.css`
 - `knowledgebase-tooltip.css`
-- `main.css`
 - `member-dashboard.css`
 - `member-newsletter.css`
 - `newsletter-public.css`
@@ -461,7 +458,7 @@ ES modules without build step / ES-Module ohne Build-Schritt (since/seit 4.0.0):
 
 Present under `CMS/assets/` (not every inner file listed):
 
-`ai-platform`, `bacon-qr-code`, `Carbon`, `clock`, `commonmark` (league/commonmark 2.10.7 with league/config, dflydev/dot-access-data, nette/schema and nette/utils as one scoped file `commonmark.php`, namespace `CMS\Vendor\…`, since 4.2.0 / als eine gescopte Datei `commonmark.php`, Namensraum `CMS\Vendor\…`, seit 4.2.0), `cron`, `css`, `dasprid-enum`, `doctrine-deprecations`, `doctrine-lexer`, `dompurify`, `editorjs`, `egulias-email-validator`, `event-dispatcher`, `fonts` (Inter, Source Serif 4, JetBrains Mono; since 4.0.0), `htmlpurifier`, `images`, `js`, `ldaprecord`, `mailer`, `melbahja-seo`, `mime`, `oskarstark-enum-helper`, `photoswipe`, `php-jwt`, `phpdocumentor-reflection-common`, `phpdocumentor-reflection-docblock`, `phpdocumentor-type-resolver`, `phpstan-phpdoc-parser`, `polyfill-ctype`, `polyfill-intl-grapheme`, `polyfill-intl-idn`, `polyfill-intl-normalizer`, `polyfill-mbstring`, `polyfill-uuid`, `property-access`, `property-info`, `psr`, `serializer`, `string`, `suneditor`, `symfony-contracts`, `tabler`, `tabler-icons`, `tntsearchhelper`, `tntsearchsrc`, `translation`, `twofactorauth`, `type-info`, `uid`, `webauthn`, `webmozart-assert`, `yaml`, `autoload.php`
+`bacon-qr-code`, `Carbon`, `clock`, `commonmark` (league/commonmark 2.10.7 with league/config, dflydev/dot-access-data, nette/schema and nette/utils as one scoped file `commonmark.php`, namespace `CMS\Vendor\…`, since 4.2.0 / als eine gescopte Datei `commonmark.php`, Namensraum `CMS\Vendor\…`, seit 4.2.0), `cron`, `css`, `dasprid-enum`, `doctrine-lexer`, `dompdf`, `dompdf-php-font-lib`, `dompdf-php-svg-lib`, `dompurify`, `editorjs`, `egulias-email-validator`, `event-dispatcher`, `fonts` (Inter, Source Serif 4, JetBrains Mono; since 4.0.0), `htmlpurifier`, `images`, `js`, `ldaprecord`, `mailer`, `masterminds-html5`, `melbahja-seo`, `mime`, `photoswipe`, `php-jwt`, `polyfill-ctype`, `polyfill-intl-idn`, `polyfill-intl-normalizer`, `polyfill-mbstring`, `psr`, `sabberworm-php-css-parser`, `suneditor`, `symfony-contracts`, `tabler`, `tabler-icons`, `tntsearchhelper`, `tntsearchsrc`, `translation`, `twofactorauth`, `webauthn`, `yaml`, `autoload.php`
 
 These folders were **not** found under `CMS/assets/` (older docs mentioned them): `cookieconsent`, `elfinder`, `filepond`, `msgraph`. Removed in 3.4.02 as unused: `gridjs`, `simplepielibrary`, `simplepiesrc`. Init scripts such as `assets/js/cookieconsent-init.js` still exist.
 
@@ -498,7 +495,7 @@ Admin-Seiten der Core-Funktionen / Admin pages of the core features: `forms.php`
 
 | Path | Notes |
 |---|---|
-| `CMS/vendor/` | `vendor/dompdf/` (no TCPDF tree in this repository) |
+| `CMS/assets/` | `assets/dompdf/` (no TCPDF tree in this repository) |
 | `CMS/licenses/` | licence texts of bundled components not covered by `THIRD-PARTY-NOTICES.md` |
 | `CMS/private/` | private storage (`CMS_PRIVATE_PATH`), created at runtime, not versioned |
 | `CMS/logs/` | `.htaccess`, `.gitignore`, rotating log files |
@@ -510,7 +507,7 @@ Admin-Seiten der Core-Funktionen / Admin pages of the core features: `forms.php`
 
 | Pfad | Hinweise |
 |---|---|
-| `CMS/vendor/` | `vendor/dompdf/` (kein TCPDF-Baum in diesem Repository) |
+| `CMS/assets/` | `assets/dompdf/` (kein TCPDF-Baum in diesem Repository) |
 | `CMS/licenses/` | Lizenztexte gebündelter Komponenten, ergänzend zu `THIRD-PARTY-NOTICES.md` |
 | `CMS/private/` | privater Speicher (`CMS_PRIVATE_PATH`), zur Laufzeit angelegt, nicht versioniert |
 | `CMS/logs/` | `.htaccess`, `.gitignore`, rotierende Logdateien |

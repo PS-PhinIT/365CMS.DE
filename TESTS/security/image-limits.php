@@ -52,6 +52,10 @@ T::run('AP-06 / 06.2: Pixelgrenze entscheidet nach dem Dateikopf, ohne zu dekodi
         T::check($thumbs instanceof WP_Error && $thumbs->get_error_code() === 'image_too_large', 'Vorschaubilder: Bombe wird vor dem Dekodieren abgelehnt');
         $resized = $processor->resizeToFit($copy, 800, 800);
         T::check($resized instanceof WP_Error && $resized->get_error_code() === 'image_too_large', 'Verkleinern: Bombe wird vor dem Dekodieren abgelehnt');
+        // NEW-AP06-PIXEL-WEBP (4.3.4): convertToWebP() hatte einen eigenen Lader ohne Pixelgrenze (Derivat-Job, Cron).
+        $webp = $processor->convertToWebP($copy);
+        T::check($webp instanceof WP_Error && $webp->get_error_code() === 'image_too_large', 'WebP-Erzeugung: Bombe wird vor dem Dekodieren abgelehnt');
+        T::check(!is_file($dir . 'kopie.webp'), 'WebP-Erzeugung: keine Begleitdatei für die Bombe');
 
         $okCopy = $dir . 'ok.png';
         copy($normal, $okCopy);
@@ -72,5 +76,10 @@ T::run('AP-06 / 06.2: Upload-Prüfung und Lader nennen die Pixelgrenze', static 
     T::check($upload !== false && $guard !== false && $guard > $upload, 'Upload-Validierung prüft die Pixelzahl');
     T::check(str_contains($media, 'if (!Media\ImagePixelLimit::allowsFile($path)) {'), 'MediaService::loadGdImage prüft vor dem Dekodieren');
     T::check(str_contains((string) file_get_contents(ABSPATH . 'core/Services/ImageService.php'), 'Media\ImagePixelLimit::allowsFile($path)'), 'ImageService::loadImage prüft vor dem Dekodieren');
-    T::check(str_contains((string) file_get_contents(ABSPATH . 'core/Services/Media/ImageProcessor.php'), 'ImagePixelLimit::allowsFile($filePath)'), 'ImageProcessor::createImageResource prüft vor dem Dekodieren');
+    $processorSource = (string) file_get_contents(ABSPATH . 'core/Services/Media/ImageProcessor.php');
+    T::check(str_contains($processorSource, 'ImagePixelLimit::allowsFile($filePath)'), 'ImageProcessor::createImageResource prüft vor dem Dekodieren');
+    $webpStart = strpos($processorSource, 'public function convertToWebP(');
+    $webpGuard = strpos($processorSource, 'ImagePixelLimit::allows(', (int) $webpStart);
+    $webpDecode = strpos($processorSource, '$this->createImageFromPng($filePath)', (int) $webpStart);
+    T::check($webpStart !== false && $webpGuard !== false && $webpDecode !== false && $webpGuard < $webpDecode, 'ImageProcessor::convertToWebP prüft die Pixelgrenze vor dem Dekodieren');
 });

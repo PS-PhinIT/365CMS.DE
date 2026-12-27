@@ -46,7 +46,7 @@ Audience: developers, integrators, auditors, operators. Companion docs: [INDEX.m
 - Required extensions (`EnvironmentInfoService`): `pdo_mysql`, `mbstring`, `json`, `openssl`, `ctype`, `fileinfo`, `session`, `dom`.
 - Recommended: `gd` or `imagick`, `curl`, `zip`, `intl`, `pdo_sqlite`, `zlib`, `sodium`, OPcache; optional: `exif`, `iconv`, `apcu`, `redis`/`memcached`, `ldap` (see [INSTALLATION.md](INSTALLATION.md#requirements--systemvoraussetzungen)).
 - Bundled runtime libraries under `CMS/assets/` include Editor.js, SunEditor, PhotoSwipe, HTMLPurifier, JWT, WebAuthn, mailer, mime, translation, Tabler, TNTSearch, TwoFactorAuth, Carbon, cron, ldaprecord, melbahja-seo, CommonMark (Community).
-- Extra vendor tree: `CMS/vendor/dompdf/`. **TCPDF is not in this repository.**
+- Dompdf lives in `CMS/assets/dompdf/`. **TCPDF is not in this repository.**
 - Optional integrations: SMTP / OAuth2 mail, Microsoft Graph mail tokens, LDAP, Passkeys / WebAuthn, cron.
 
 **Deutsch**
@@ -57,7 +57,7 @@ Audience: developers, integrators, auditors, operators. Companion docs: [INDEX.m
 - Pflicht-Erweiterungen (`EnvironmentInfoService`): `pdo_mysql`, `mbstring`, `json`, `openssl`, `ctype`, `fileinfo`, `session`, `dom`.
 - Empfohlen: `gd` oder `imagick`, `curl`, `zip`, `intl`, `pdo_sqlite`, `zlib`, `sodium`, OPcache; optional: `exif`, `iconv`, `apcu`, `redis`/`memcached`, `ldap` (siehe [INSTALLATION.md](INSTALLATION.md#requirements--systemvoraussetzungen)).
 - Gebündelte Runtime-Bibliotheken unter `CMS/assets/` umfassen Editor.js, SunEditor, PhotoSwipe, HTMLPurifier, JWT, WebAuthn, Mailer, Mime, Translation, Tabler, TNTSearch, TwoFactorAuth, Carbon, Cron, LdapRecord, melbahja-seo, CommonMark (Community).
-- Zusätzlicher Vendor-Baum: `CMS/vendor/dompdf/`. **TCPDF liegt in diesem Repository nicht vor.**
+- Dompdf liegt unter `CMS/assets/dompdf/`. **TCPDF liegt in diesem Repository nicht vor.**
 - Optionale Integrationen: SMTP / OAuth2-Mail, Microsoft-Graph-Mail-Tokens, LDAP, Passkeys / WebAuthn, Cron.
 
 ---
