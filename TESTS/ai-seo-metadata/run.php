@@ -56,8 +56,9 @@ final class SeoMetadataTestProvider implements AiProviderInterface
             'schema_type' => 'Article',
             'sitemap_priority' => '0.7',
             'sitemap_changefreq' => 'monthly',
-            'robots_index' => true,
-            'robots_follow' => true,
+            // Audit 4.2 AP-19 (4.3.4): eine eingeschleuste Anweisung im Haupttext darf die Seite nicht auf noindex/nofollow setzen.
+            'robots_index' => false,
+            'robots_follow' => false,
             'title' => 'DARF NICHT ÜBERNOMMEN WERDEN',
             'slug' => 'darf-nicht-uebernommen-werden',
             'canonical_url' => 'https://example.invalid/forbidden',
@@ -98,7 +99,7 @@ $result = $pipeline->generate(
 $expectedFields = [
     'excerpt', 'focus_keyphrase', 'keywords', 'meta_title', 'meta_description', 'og_title', 'og_description',
     'twitter_title', 'twitter_description', 'twitter_card', 'schema_type', 'sitemap_priority',
-    'sitemap_changefreq', 'robots_index', 'robots_follow',
+    'sitemap_changefreq',
 ];
 foreach ($expectedFields as $field) {
     aiSeoMetadataAssert(array_key_exists($field, $result), 'SEO-Feld fehlt: ' . $field);
@@ -108,7 +109,8 @@ foreach ($expectedFields as $field) {
 aiSeoMetadataAssert($result['meta_description'] === 'Cloud-Migration strukturiert planen und Risiken minimieren.', 'HTML wurde nicht aus der Meta-Beschreibung entfernt.');
 aiSeoMetadataAssert($result['keywords'] === 'Cloud-Migration, Azure Strategie, IT Modernisierung', 'Keywords wurden nicht normalisiert.');
 aiSeoMetadataAssert($result['schema_type'] === 'Article', 'Schema-Typ wurde nicht übernommen.');
-aiSeoMetadataAssert($result['robots_index'] === true && $result['robots_follow'] === true, 'Robots-Direktiven wurden nicht übernommen.');
+aiSeoMetadataAssert(!array_key_exists('robots_index', $result) && !array_key_exists('robots_follow', $result), 'Robots-Direktiven aus der AI-Antwort wurden übernommen (setzt nur die Redaktion).');
+aiSeoMetadataAssert(!str_contains((string) ($provider->messages[0]['content'] ?? ''), 'robots_'), 'Der SEO-JSON-Vertrag fragt Robots-Direktiven ab.');
 aiSeoMetadataAssert(str_contains((string) ($provider->messages[0]['content'] ?? ''), '"focus_keyphrase":"string"'), 'Der unveränderliche SEO-JSON-Vertrag fehlt im System-Prompt.');
 aiSeoMetadataAssert(str_contains((string) ($provider->messages[1]['content'] ?? ''), 'INPUT_JSON:'), 'Der unveränderliche SEO-Input-Payload fehlt bei einer benutzerdefinierten Vorlage.');
 
@@ -122,6 +124,7 @@ $mockResult = $pipeline->generate(
     'de',
     new MockAiProvider()
 );
+aiSeoMetadataAssert(!array_key_exists('robots_index', $mockResult) && !array_key_exists('robots_follow', $mockResult), 'Mock-Fallback schlägt Robots-Direktiven vor.');
 foreach ($expectedFields as $field) {
     aiSeoMetadataAssert(array_key_exists($field, $mockResult), 'Mock-Fallback enthält nicht alle SEO-Felder: ' . $field);
     aiSeoMetadataAssert($mockResult[$field] !== '', 'Mock-Fallback hat ein leeres SEO-Feld: ' . $field);
