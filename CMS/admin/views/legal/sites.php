@@ -200,26 +200,26 @@ $legalReviewDate = static function (string $value): string {
                         </div>
                     <?php endif; ?>
 
-                    <ul class="nav nav-tabs card-header-tabs legal-sites-profile-tabs mb-3" role="tablist">
+                    <ul class="nav nav-tabs card-header-tabs legal-sites-profile-tabs mb-3" role="tablist" aria-label="Bereiche des Rechtsprofils">
                         <li class="nav-item" role="presentation">
-                            <button class="nav-link active" type="button" data-legal-profile-tab="profile">Unternehmensprofil</button>
+                            <button class="nav-link active" type="button" role="tab" id="legal-profile-tab-profile" aria-controls="legal-profile-panel-profile legal-profile-panel-profile-2" aria-selected="true" tabindex="0" data-legal-profile-tab="profile">Unternehmensprofil</button>
                         </li>
                         <li class="nav-item" role="presentation">
-                            <button class="nav-link" type="button" data-legal-profile-tab="contact">Adresse &amp; Kontakt</button>
+                            <button class="nav-link" type="button" role="tab" id="legal-profile-tab-contact" aria-controls="legal-profile-panel-contact" aria-selected="false" tabindex="-1" data-legal-profile-tab="contact">Adresse &amp; Kontakt</button>
                         </li>
                         <li class="nav-item" role="presentation">
-                            <button class="nav-link" type="button" data-legal-profile-tab="register">Register &amp; Pflichtangaben</button>
+                            <button class="nav-link" type="button" role="tab" id="legal-profile-tab-register" aria-controls="legal-profile-panel-register" aria-selected="false" tabindex="-1" data-legal-profile-tab="register">Register &amp; Pflichtangaben</button>
                         </li>
                         <li class="nav-item" role="presentation">
-                            <button class="nav-link" type="button" data-legal-profile-tab="privacy">Datenschutz-Setup</button>
+                            <button class="nav-link" type="button" role="tab" id="legal-profile-tab-privacy" aria-controls="legal-profile-panel-privacy" aria-selected="false" tabindex="-1" data-legal-profile-tab="privacy">Datenschutz-Setup</button>
                         </li>
                         <li class="nav-item" role="presentation">
-                            <button class="nav-link" type="button" data-legal-profile-tab="features">Website-Funktionen</button>
+                            <button class="nav-link" type="button" role="tab" id="legal-profile-tab-features" aria-controls="legal-profile-panel-features legal-profile-panel-features-2 legal-profile-panel-features-3" aria-selected="false" tabindex="-1" data-legal-profile-tab="features">Website-Funktionen</button>
                         </li>
                     </ul>
 
                     <div class="row g-3 mb-4 legal-sites-profile-sections">
-                        <div class="col-12" data-legal-profile-section="profile">
+                        <div class="col-12" data-legal-profile-section="profile" id="legal-profile-panel-profile" role="tabpanel" aria-labelledby="legal-profile-tab-profile">
                             <div class="border rounded p-3 bg-light-subtle">
                                 <div class="row g-3 align-items-end">
                                     <div class="col-md-4">
@@ -256,7 +256,7 @@ $legalReviewDate = static function (string $value): string {
                             </div>
                         </div>
 
-                        <div class="col-12 col-lg-6" data-legal-profile-section="profile">
+                        <div class="col-12 col-lg-6" data-legal-profile-section="profile" id="legal-profile-panel-profile-2" role="tabpanel" aria-labelledby="legal-profile-tab-profile">
                             <div class="border rounded p-3 h-100 bg-light-subtle">
                                 <div class="subheader mb-2">Unternehmen</div>
                                 <div class="row g-3">
@@ -284,7 +284,7 @@ $legalReviewDate = static function (string $value): string {
                             </div>
                         </div>
 
-                        <div class="col-12 col-lg-6" data-legal-profile-section="contact">
+                        <div class="col-12 col-lg-6" data-legal-profile-section="contact" id="legal-profile-panel-contact" role="tabpanel" aria-labelledby="legal-profile-tab-contact">
                             <div class="border rounded p-3 h-100 bg-light-subtle">
                                 <div class="subheader mb-2">Adresse & Kontakt</div>
                                 <div class="row g-3">
@@ -320,7 +320,7 @@ $legalReviewDate = static function (string $value): string {
                             </div>
                         </div>
 
-                        <div class="col-12 col-lg-6" data-legal-profile-section="register">
+                        <div class="col-12 col-lg-6" data-legal-profile-section="register" id="legal-profile-panel-register" role="tabpanel" aria-labelledby="legal-profile-tab-register">
                             <div class="border rounded p-3 h-100 bg-light-subtle">
                                 <div class="subheader mb-2">Register & Pflichtangaben</div>
                                 <div class="row g-3">
@@ -340,7 +340,7 @@ $legalReviewDate = static function (string $value): string {
                             </div>
                         </div>
 
-                        <div class="col-12 col-lg-6" data-legal-profile-section="privacy">
+                        <div class="col-12 col-lg-6" data-legal-profile-section="privacy" id="legal-profile-panel-privacy" role="tabpanel" aria-labelledby="legal-profile-tab-privacy">
                             <div class="border rounded p-3 h-100 bg-light-subtle">
                                 <div class="subheader mb-2">Datenschutz-Setup</div>
                                 <div class="row g-3">
@@ -399,7 +399,7 @@ $legalReviewDate = static function (string $value): string {
                             </div>
                         </div>
 
-                        <div class="col-12" data-legal-profile-section="features">
+                        <div class="col-12" data-legal-profile-section="features" id="legal-profile-panel-features" role="tabpanel" aria-labelledby="legal-profile-tab-features">
                             <div class="border rounded p-3 bg-light-subtle">
                                 <div class="subheader mb-2">Funktionsbezogene Datenschutz- &amp; Impressum-Angaben</div>
                                 <div class="text-secondary small mb-3">Sobald du unter „Aktive Website-Funktionen“ etwas aktivierst, erscheinen hier passende Datenschutz- und Impressum-Bausteine sowie Zusatzangaben.</div>
@@ -558,7 +558,7 @@ $legalReviewDate = static function (string $value): string {
                             </div>
                         </div>
 
-                        <div class="col-12 col-lg-6" data-legal-profile-section="features">
+                        <div class="col-12 col-lg-6" data-legal-profile-section="features" id="legal-profile-panel-features-2" role="tabpanel" aria-labelledby="legal-profile-tab-features">
                             <div class="border rounded p-3 h-100 bg-light-subtle">
                                 <div class="subheader mb-2">AGB & Widerruf</div>
                                 <div class="row g-3">
@@ -596,7 +596,7 @@ $legalReviewDate = static function (string $value): string {
                             </div>
                         </div>
 
-                        <div class="col-12" data-legal-profile-section="features">
+                        <div class="col-12" data-legal-profile-section="features" id="legal-profile-panel-features-3" role="tabpanel" aria-labelledby="legal-profile-tab-features">
                             <div class="border rounded p-3 bg-light-subtle">
                                 <div class="subheader mb-2">Aktive Website-Funktionen</div>
                                 <?php if ($featureMismatches !== []): ?>

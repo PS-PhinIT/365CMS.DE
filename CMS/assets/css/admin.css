@@ -5582,6 +5582,16 @@ summary.cms-summary-plain {
     position: relative;
 }
 
+/* Grid-Spuren dürfen schmaler werden als ihr längstes Wort, lange Wörter brechen im Editor um statt seitlich zu
+   scrollen (WCAG 1.4.10, 320 px; Audit 4.2 AP-14 INFO-6, Rechtstexte-Ansicht). */
+.editorjs-holder .cms-editorjs-tool > * {
+    min-width: 0;
+}
+
+.editorjs-holder .cms-editorjs-editable {
+    overflow-wrap: anywhere;
+}
+
 .editorjs-holder .cms-editorjs-tool--image {
     gap: 0.75rem;
 }
@@ -8444,6 +8454,12 @@ button.content-shortcode-chip {
 .admin-legal-sites-global-save .legal-review-confirmation,
 .admin-legal-sites-global-save .alert {
     pointer-events: auto;
+}
+
+/* Langer Beschriftungstext bricht bei schmalen Fenstern um (Tabler: nowrap; 320 px, Audit 4.2 AP-14 INFO-6). */
+.admin-legal-sites-global-save .btn {
+    white-space: normal;
+    text-align: start;
 }
 
 /* Rechtstexte mit EditorJS (AP-17.5, Nachtrag 13.12.2026) */

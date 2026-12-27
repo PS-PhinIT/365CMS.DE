@@ -199,3 +199,27 @@ T::run('AP-14 Nachtrag: Scrollbereiche per Tastatur, Zielgröße, Speicherleiste
     T::check(str_contains(a11yPagesRead('assets/css/admin-editorial-calendar.css'), "overflow-x: auto;\n\t/* Bezugsrahmen") && str_contains(a11yPagesRead('assets/css/admin-editorial-calendar.css'), "\tposition: relative;\n}"), 'Kalender: versteckte Tagestexte bleiben im Scrollbereich (776 px Seitenbreite)');
     T::check(str_contains(a11yPagesRead('themes/cms-default/admin/customizer/partials/styles.php'), '.customizer-content { flex: 1; min-width: 0; }'), 'Customizer: Inhalt schrumpft auf schmalen Schirmen');
 });
+
+T::run('AP-14 INFO-6: Rechtstexte-Ansicht mit Reitern nach WAI-ARIA und ohne Überbreite bei 320 px (Audit 4.2)', static function (): void {
+    $view = a11yPagesRead('admin/views/legal/sites.php');
+    preg_match_all('/<button\b[^>]*data-legal-profile-tab="(\w+)"[^>]*>/', $view, $tabs, PREG_SET_ORDER);
+    T::same(['profile', 'contact', 'register', 'privacy', 'features'], array_column($tabs, 1), 'fünf Reiter im Rechtsprofil');
+    foreach ($tabs as [$tag, $key]) {
+        T::check(str_contains($tag, 'role="tab"') && str_contains($tag, 'id="legal-profile-tab-' . $key . '"') && preg_match('/aria-controls="legal-profile-panel-' . $key . '\b/', $tag) === 1 && str_contains($tag, 'aria-selected="'), 'Reiter „' . $key . '“: role=tab, id, aria-controls und aria-selected (aria-allowed-attr)');
+        preg_match('/aria-controls="([^"]+)"/', $tag, $controls);
+        foreach (explode(' ', $controls[1] ?? '') as $panelId) {
+            T::check(preg_match('/<div [^>]*data-legal-profile-section="' . $key . '" id="' . preg_quote($panelId, '/') . '" role="tabpanel" aria-labelledby="legal-profile-tab-' . $key . '"/', $view) === 1, 'Bereich ' . $panelId . ' ist ein tabpanel mit Bezug auf seinen Reiter');
+        }
+    }
+    T::same(substr_count($view, 'data-legal-profile-section="'), substr_count($view, 'role="tabpanel"'), 'jeder Bereich ist ein tabpanel');
+
+    $script = a11yPagesRead('assets/js/admin-legal-sites.js');
+    T::check(str_contains($script, "button.setAttribute('tabindex', isActive ? '0' : '-1');"), 'nur der aktive Reiter liegt in der Tab-Reihenfolge');
+    foreach (["case 'ArrowRight':", "case 'ArrowLeft':", "case 'Home':", "case 'End':"] as $needle) {
+        T::check(str_contains($script, $needle), 'Tastatur: ' . $needle);
+    }
+
+    $admin = a11yPagesRead('assets/css/admin.css');
+    T::check(preg_match('/\.admin-legal-sites-global-save \.btn \{\s*white-space: normal;/', $admin) === 1, 'globaler Speichern-Button bricht um (scrollWidth 320 statt 352)');
+    T::check(preg_match('/\.editorjs-holder \.cms-editorjs-tool > \* \{\s*min-width: 0;/', $admin) === 1 && preg_match('/\.editorjs-holder \.cms-editorjs-editable \{\s*overflow-wrap: anywhere;/', $admin) === 1, 'Editor.js-Grid: lange Wörter brechen um (Überschrift „Erklärung zur Barrierefreiheit“ bei 320 px)');
+});
