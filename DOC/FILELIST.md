@@ -63,7 +63,7 @@ Das CMS lädt Themes und Plugins nur aus `CMS/themes/` und `CMS/plugins/`.
 |---|---|
 | `CMS/` | productive application runtime |
 | `DOC/` | documentation |
-| `RELEASE/` | `README-<version>.md` of the current release and `PUBLIC/`, the marketplace upload (core, public plugins and themes) with `SHA256SUMS`; since 4.3.4 the core packages are only in `PUBLIC/core/365cms/` (`365CMS-<version>-update.zip`, `-full.zip`, `update.json`), unsigned since 4.2.21. The release tools `tools/build-release.php`, `tools/build-public.php` and `tools/sign-update.php` are no longer in the repository since 4.3.4, only in the Git history (`git show 47c15ed05^:RELEASE/tools/<tool>.php`) |
+| `RELEASE/` | `README-<version>.md` of the current release and `PUBLIC/`, the marketplace upload (core, public plugins and themes) with `SHA256SUMS`; since 4.3.4 the core packages are only in `PUBLIC/core/365cms/` (`365CMS-<version>-update.zip`, `-full.zip`, `update.json`), unsigned since 4.2.21. `tools/build-release.php` builds the core packages reproducibly from a commit (4.3.0; its output `365CMS-<version>-*` under `RELEASE/` is not committed), `tools/build-public.php` copies them into `PUBLIC/`, `tools/sign-update.php` signs and verifies packages (4.2.9) once signing is used again |
 | `DOC_PLAN/` | internal planning and audit reports (not part of the public documentation) |
 | `LICENSE` | licence (AGPL-3.0-or-later) |
 | `SCREENSHOTS/` | screenshots |

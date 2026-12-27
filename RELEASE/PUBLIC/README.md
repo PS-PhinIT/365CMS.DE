@@ -79,9 +79,19 @@ Alle Plugins und Themes sind mit 365CMS 4.2.24 geprüft (`tested_up_to`, mit 4.3
 
 ## Neu bauen
 
-Die Werkzeuge unter `RELEASE/tools/` sind seit 4.3.4 nicht mehr im Repository; sie liegen in der Git-Historie (`git show 47c15ed^:RELEASE/tools/build-release.php`).
+Die Werkzeuge liegen unter `RELEASE/tools/` (mit 47c15ed05 zwischenzeitlich entfernt, wiederhergestellt): `build-release.php` baut die Core-Pakete, `build-public.php` diesen Ordner, `sign-update.php` signiert und prüft Core-Pakete ([DOC/core/SECURITY.md](../../DOC/core/SECURITY.md) §8a).
 
-Die Plugin- und Theme-Pakete stammen unverändert aus dem Seed-Katalog des Plugins cms-marketplace (Repository 365CMS.DE-PhinIT_PLUGINS, `cms-marketplace/seed/`). Die SHA-256 stimmt deshalb mit dem Seed-Import des Marketplace überein. Das Core-Paket kommt aus `RELEASE/365CMS-<version>-*`.
+Ablauf seit 4.3.4:
+
+```bash
+php RELEASE/tools/build-release.php                  # RELEASE/365CMS-<version>-update.zip, -full.zip, -update.json, -SHA256SUMS.txt; Prüfsumme in CMS/update.json
+php RELEASE/tools/build-public.php --keep-catalog    # übernimmt die Core-Pakete nach RELEASE/PUBLIC/core/365cms/, Feeds und SHA256SUMS
+php RELEASE/tools/build-release.php --check=<version>   # prüft die Pakete in RELEASE/PUBLIC/core/365cms/ gegen HEAD (oder --ref=<commit>)
+```
+
+Committet werden nur `RELEASE/PUBLIC/`, `RELEASE/README-<version>.md` und `CMS/update.json`. Die Zwischendateien `RELEASE/365CMS-<version>-*` bleiben lokal (`.gitignore`); ohne sie prüft `--check` die Pakete in `RELEASE/PUBLIC/core/365cms/` und liest das Manifest aus dem Vollpaket. Die Pakete früherer Versionen stehen nur in der Git-Historie.
+
+Die Plugin- und Theme-Pakete stammen unverändert aus dem Seed-Katalog des Plugins cms-marketplace (Repository 365CMS.DE-PhinIT_PLUGINS, `cms-marketplace/seed/`). Die SHA-256 stimmt deshalb mit dem Seed-Import des Marketplace überein. Das Core-Paket kommt aus den Zwischendateien `RELEASE/365CMS-<version>-*` von `build-release.php`.
 
 ```bash
 php RELEASE/tools/build-public.php --seed=../365CMS.DE-PhinIT_PLUGINS/cms-marketplace/seed
@@ -102,8 +112,8 @@ Das Werkzeug löscht vorher `index.json`, `SHA256SUMS`, `plugins/`, `themes/` un
 Reihenfolge bei einer neuen Version:
 
 1. Plugins und Themes in ihren Repositories freigeben, im cms-marketplace den Seed neu bauen (`php tools/build-seed-catalog.php`).
-2. Core-Release in `RELEASE/` bauen (`365CMS-<version>-update.zip`, `-full.zip`, `-update.json`, `-SHA256SUMS.txt`).
-3. `build-public.php` ausführen und das Ergebnis committen. Ändert sich nur der Core: `php RELEASE/tools/build-public.php --keep-catalog`; dann ändern sich bei Plugins und Themes nur `generated_at` in den Feeds.
+2. Core-Release mit `php RELEASE/tools/build-release.php` in `RELEASE/` bauen (`365CMS-<version>-update.zip`, `-full.zip`, `-update.json`, `-SHA256SUMS.txt`; nicht committet), bei signierten Releases danach mit `sign-update.php` signieren.
+3. `build-public.php` ausführen und `RELEASE/PUBLIC/`, `RELEASE/README-<version>.md` und `CMS/update.json` committen. Ändert sich nur der Core: `php RELEASE/tools/build-public.php --keep-catalog`; dann ändern sich bei Plugins und Themes nur `generated_at` in den Feeds.
 
 ## Hochladen
 

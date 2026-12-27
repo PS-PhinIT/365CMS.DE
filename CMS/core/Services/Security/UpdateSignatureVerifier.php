@@ -9,9 +9,8 @@
  * Updaters (kein Downgrade).
  *
  * Die Signaturen stehen im Update-Manifest (`signatures`: Liste aus `key_id`, `signature`), zusätzlich veröffentlicht
- * das Release-Werkzeug `sign-update.php` sie als `<paket>.zip.sig` neben dem Paket. Das Werkzeug liegt seit 4.3.4 nur
- * noch in der Git-Historie (`git show 47c15ed05^:RELEASE/tools/sign-update.php`), Ablauf in DOC/core/SECURITY.md §8a.
- * Die Vertrauensanker liegen getrennt davon im Code (UpdateTrustAnchors).
+ * das Werkzeug `RELEASE/tools/sign-update.php` sie als `<paket>.zip.sig` neben dem Paket (Ablauf in DOC/core/SECURITY.md
+ * §8a). Die Vertrauensanker liegen getrennt davon im Code (UpdateTrustAnchors).
  *
  * Modus (`CMS_UPDATE_SIGNATURE_MODE` in `config/app.php`):
  *   enforce       nur gültig signierte Pakete; Standard, sobald mindestens ein Anker eingetragen ist

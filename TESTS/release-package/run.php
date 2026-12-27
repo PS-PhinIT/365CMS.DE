@@ -53,12 +53,10 @@ release340Assert(str_contains($updateService, 'integrity_hash_missing'), 'Update
 release340Assert(str_contains($updateService, 'installationCompleted'), 'UpdateService schützt Recovery-Backups nach fehlgeschlagenem Swap nicht.');
 // 42X-06 (4.2.9): Signaturprüfung des Core-Pakets vor dem Entpacken, Werkzeug für den Release-Schnitt.
 release340Assert(str_contains($updateService, 'verifyPackageBeforeExtraction') && str_contains($updateService, 'updates.install.signature_rejected'), 'UpdateService prüft die Paketsignatur nicht.');
-// Seit 4.3.4 liegen die Release-Werkzeuge (RELEASE/tools/sign-update.php, build-release.php, build-public.php) nicht mehr im
-// Repository, nur noch in der Git-Historie (RELEASE/PUBLIC/README.md). Meldungen im Code dürfen dann nicht auf sie verweisen.
-if (!is_file($root . 'RELEASE/tools/sign-update.php')) {
-    foreach (['core/Ops/Preflight.php', 'core/Services/UpdateService.php', 'admin/modules/system/UpdatesModule.php', 'update-recover.php'] as $messageSource) {
-        release340Assert(!str_contains((string) file_get_contents($cms . $messageSource), 'RELEASE/tools/'), 'CMS/' . $messageSource . ' verweist auf RELEASE/tools/, das nicht mehr im Repository liegt.');
-    }
+// Release-Werkzeuge: build-release.php baut die Pakete unter RELEASE/, build-public.php übernimmt sie nach RELEASE/PUBLIC/,
+// sign-update.php signiert sie (mit 47c15ed05 zwischenzeitlich entfernt, wiederhergestellt).
+foreach (['build-release.php', 'build-public.php', 'sign-update.php'] as $releaseTool) {
+    release340Assert(is_file($root . 'RELEASE/tools/' . $releaseTool), 'Werkzeug RELEASE/tools/' . $releaseTool . ' fehlt.');
 }
 
 // Die Paketprüfung gilt dem aktuellen Release (Version::CURRENT), nicht fest 3.4.0: ältere Pakete liegen nicht mehr in RELEASE/.
