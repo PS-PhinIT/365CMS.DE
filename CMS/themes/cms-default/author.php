@@ -48,7 +48,7 @@ $tagCloud      = meridian_get_tags(20); // [name, slug, count] – Links über d
             <span style="margin:0 .4rem;">›</span>
             <a href="<?php echo SITE_URL; ?>/blog" style="color:var(--ink-muted);text-decoration:none;">Blog</a>
             <span style="margin:0 .4rem;">›</span>
-            <span style="color:var(--ink);">Autor</span>
+            <span style="color:var(--ink);"><?php echo esc_html(meridian_t('theme.author.label')); ?></span>
         </nav>
         <div style="display:flex;align-items:center;gap:1.25rem;flex-wrap:wrap;">
             <!-- Avatar -->
@@ -63,7 +63,7 @@ $tagCloud      = meridian_get_tags(20); // [name, slug, count] – Links über d
             <?php endif; ?>
             <!-- Info -->
             <div>
-                <p style="font-size:.72rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--accent-text, var(--accent));margin:0 0 .25rem;">Autor</p>
+                <p style="font-size:.72rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--accent-text, var(--accent));margin:0 0 .25rem;"><?php echo esc_html(meridian_t('theme.author.label')); ?></p>
                 <h1 style="font-family:var(--font-serif);font-size:clamp(1.4rem,3.5vw,2rem);font-weight:700;margin:0 0 .3rem;color:var(--ink);"><?php echo $authorName; ?></h1>
                 <?php if ($authorBio !== ''): ?>
                 <div class="author-bio editorjs-content" style="font-size:.9rem;color:var(--ink-muted);margin:.25rem 0 0;">
@@ -71,7 +71,7 @@ $tagCloud      = meridian_get_tags(20); // [name, slug, count] – Links über d
                 </div>
                 <?php endif; ?>
                 <p style="font-size:.8rem;color:var(--ink-ghost);margin:.35rem 0 0;">
-                    <?php echo number_format($total); ?> veröffentlichte Artikel
+                    <?php echo esc_html(meridian_t($total === 1 ? 'theme.author.published_one' : 'theme.author.published', ['{count}' => meridian_number($total)])); ?>
                 </p>
             </div>
         </div>
@@ -96,13 +96,13 @@ $tagCloud      = meridian_get_tags(20); // [name, slug, count] – Links über d
 
             <!-- Paginierung -->
             <?php if ($totalPages > 1): ?>
-            <nav class="pagination" aria-label="Seitennavigation">
+            <nav class="pagination" aria-label="<?php echo esc_html(meridian_t('theme.pagination.label')); ?>">
                 <?php
                 $baseUrl = SITE_URL . '/author/' . urlencode($authorSlug);
                 if ($currentPage > 1): ?>
                 <a class="pagination-item pagination-item--prev"
                    href="<?php echo $baseUrl . '?page=' . ($currentPage - 1); ?>"
-                   aria-label="Vorherige Seite">
+                   aria-label="<?php echo esc_html(meridian_t('theme.pagination.prev')); ?>">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
                 </a>
                 <?php endif;
@@ -114,7 +114,7 @@ $tagCloud      = meridian_get_tags(20); // [name, slug, count] – Links über d
                 if ($currentPage < $totalPages): ?>
                 <a class="pagination-item pagination-item--next"
                    href="<?php echo $baseUrl . '?page=' . ($currentPage + 1); ?>"
-                   aria-label="Nächste Seite">
+                   aria-label="<?php echo esc_html(meridian_t('theme.pagination.next')); ?>">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
                 </a>
                 <?php endif; ?>
@@ -124,9 +124,9 @@ $tagCloud      = meridian_get_tags(20); // [name, slug, count] – Links über d
             <?php else: ?>
             <div class="empty-state" style="text-align:center;padding:4rem 2rem;">
                 <p style="font-size:3rem;margin:0;">✍️</p>
-                <h2 style="margin:.75rem 0 .5rem;">Noch keine Artikel</h2>
-                <p style="color:var(--ink-muted);"><strong><?php echo $authorName; ?></strong> hat noch keine Beiträge veröffentlicht.</p>
-                <a href="<?php echo SITE_URL; ?>/blog" class="btn-solid" style="display:inline-block;margin-top:1rem;">Alle Artikel anzeigen</a>
+                <h2 style="margin:.75rem 0 .5rem;"><?php echo esc_html(meridian_t('theme.author.none_title')); ?></h2>
+                <p style="color:var(--ink-muted);"><?php echo str_replace('{name}', '<strong>' . $authorName . '</strong>', esc_html(meridian_t('theme.author.none_text'))); ?></p>
+                <a href="<?php echo SITE_URL; ?>/blog" class="btn-solid" style="display:inline-block;margin-top:1rem;"><?php echo esc_html(meridian_t('theme.list.all_articles')); ?></a>
             </div>
             <?php endif; ?>
         </div>

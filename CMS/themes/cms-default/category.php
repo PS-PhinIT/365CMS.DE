@@ -69,9 +69,9 @@ $tagCloud      = meridian_get_tags(20); // [name, slug, count] – Links über d
         <?php endif; ?>
         <p style="font-size:.82rem;color:var(--ink-ghost);">
             <?php if ($isOverview): ?>
-            <?php echo number_format($total); ?> <?php echo $total === 1 ? 'Kategorie' : 'Kategorien'; ?> mit veröffentlichten Artikeln
+            <?php echo esc_html(meridian_t($total === 1 ? 'theme.category.overview_one' : 'theme.category.overview', ['{count}' => meridian_number($total)])); ?>
             <?php else: ?>
-            <?php echo number_format($total); ?> <?php echo $total === 1 ? 'Artikel' : 'Artikel'; ?> gefunden
+            <?php echo esc_html(meridian_t($total === 1 ? 'theme.category.found_one' : 'theme.category.found', ['{count}' => meridian_number($total)])); ?>
             <?php endif; ?>
         </p>
     </div>
@@ -100,11 +100,11 @@ $tagCloud      = meridian_get_tags(20); // [name, slug, count] – Links über d
 
             <!-- Paginierung -->
             <?php if ($totalPages > 1): ?>
-            <nav class="pagination" aria-label="Seitennavigation">
+            <nav class="pagination" aria-label="<?php echo esc_html(meridian_t('theme.pagination.label')); ?>">
                 <?php if ($currentPage > 1): ?>
                 <a class="pagination-item pagination-item--prev"
                    href="<?php echo htmlspecialchars($baseUrl . $qSep . 'page=' . ($currentPage - 1), ENT_QUOTES, 'UTF-8'); ?>"
-                   aria-label="Vorherige Seite">
+                   aria-label="<?php echo esc_html(meridian_t('theme.pagination.prev')); ?>">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
                 </a>
                 <?php endif;
@@ -126,7 +126,7 @@ $tagCloud      = meridian_get_tags(20); // [name, slug, count] – Links über d
                 if ($currentPage < $totalPages): ?>
                 <a class="pagination-item pagination-item--next"
                    href="<?php echo htmlspecialchars($baseUrl . $qSep . 'page=' . ($currentPage + 1), ENT_QUOTES, 'UTF-8'); ?>"
-                   aria-label="Nächste Seite">
+                   aria-label="<?php echo esc_html(meridian_t('theme.pagination.next')); ?>">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
                 </a>
                 <?php endif; ?>
@@ -136,9 +136,9 @@ $tagCloud      = meridian_get_tags(20); // [name, slug, count] – Links über d
             <?php else: ?>
             <div class="empty-state" style="text-align:center;padding:4rem 2rem;">
                 <p style="font-size:3rem;margin:0;">📭</p>
-                <h2 style="margin:.75rem 0 .5rem;">Keine Artikel in dieser Kategorie</h2>
-                <p style="color:var(--ink-muted);">In der Kategorie <strong><?php echo $catName; ?></strong> wurden noch keine Beiträge veröffentlicht.</p>
-                <a href="<?php echo SITE_URL; ?>/blog" class="btn-solid" style="display:inline-block;margin-top:1rem;">Alle Artikel anzeigen</a>
+                <h2 style="margin:.75rem 0 .5rem;"><?php echo esc_html(meridian_t('theme.category.none_title')); ?></h2>
+                <p style="color:var(--ink-muted);"><?php echo str_replace('{name}', '<strong>' . $catName . '</strong>', esc_html(meridian_t('theme.category.none_text'))); ?></p>
+                <a href="<?php echo SITE_URL; ?>/blog" class="btn-solid" style="display:inline-block;margin-top:1rem;"><?php echo esc_html(meridian_t('theme.list.all_articles')); ?></a>
             </div>
             <?php endif; ?>
         </div>

@@ -25,7 +25,7 @@ $pExcerptRaw = trim((string) ($post->excerpt ?? ''));
 $pExcerpt = $pExcerptRaw !== '' ? htmlspecialchars($pExcerptRaw, ENT_QUOTES, 'UTF-8') : '';
 $pPublishedAt = (string) ($post->published_at ?? $post->created_at ?? '');
 $pDate = $pPublishedAt !== '' ? meridian_format_date($pPublishedAt, false) : '';
-$pDateAgo = $pPublishedAt !== '' ? time_ago($pPublishedAt) : '';
+$pDateAgo = $pPublishedAt !== '' ? time_ago($pPublishedAt, meridian_current_request_locale()) : '';
 $pContentUpdatedAt = trim((string) ($post->content_updated_at ?? ''));
 $pUpdatedDate = $pContentUpdatedAt !== '' ? meridian_format_date($pContentUpdatedAt, false) : '';
 $pAuthor = trim((string) ($post->author_name ?? meridian_t('theme.post.default_author')));
@@ -160,7 +160,7 @@ $relatedPosts = ($showRelated && function_exists('meridian_get_related_posts'))
             <span><strong><?php echo esc_html(meridian_t('theme.post.updated')); ?></strong> <?php echo htmlspecialchars($pUpdatedDate, ENT_QUOTES, 'UTF-8'); ?></span>
             <?php endif; ?>
             <?php if ($showViews && $pViews > 0): ?>
-            <span><?php echo esc_html(meridian_t('theme.post.views', ['{count}' => number_format($pViews, 0, ',', '.')])); ?></span>
+            <span><?php echo esc_html(meridian_t('theme.post.views', ['{count}' => meridian_number($pViews)])); ?></span>
             <?php endif; ?>
           </div>
         </div>

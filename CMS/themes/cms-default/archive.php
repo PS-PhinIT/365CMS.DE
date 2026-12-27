@@ -47,7 +47,7 @@ $tagCloud      = meridian_get_tags(20); // [name, slug, count] – Links über d
         </nav>
         <h1 style="font-family:var(--font-serif);font-size:clamp(1.6rem,4vw,2.4rem);font-weight:700;margin:0 0 .5rem;color:var(--ink);"><?php echo $archiveTitle; ?></h1>
         <p style="font-size:.82rem;color:var(--ink-ghost);">
-            <?php echo number_format($total); ?> Artikel
+            <?php echo esc_html(meridian_t($total === 1 ? 'theme.archive.articles_one' : 'theme.archive.articles', ['{count}' => meridian_number($total)])); ?>
         </p>
     </div>
 </div>
@@ -70,14 +70,14 @@ $tagCloud      = meridian_get_tags(20); // [name, slug, count] – Links über d
 
             <!-- Paginierung -->
             <?php if ($totalPages > 1): ?>
-            <nav class="pagination" aria-label="Seitennavigation">
+            <nav class="pagination" aria-label="<?php echo esc_html(meridian_t('theme.pagination.label')); ?>">
                 <?php
                 $baseUrl = SITE_URL . '/blog';
                 $qBase   = '?page=';
                 if ($currentPage > 1): ?>
                 <a class="pagination-item pagination-item--prev"
                    href="<?php echo $baseUrl . $qBase . ($currentPage - 1); ?>"
-                   aria-label="Vorherige Seite">
+                   aria-label="<?php echo esc_html(meridian_t('theme.pagination.prev')); ?>">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
                 </a>
                 <?php endif;
@@ -89,7 +89,7 @@ $tagCloud      = meridian_get_tags(20); // [name, slug, count] – Links über d
                 if ($currentPage < $totalPages): ?>
                 <a class="pagination-item pagination-item--next"
                    href="<?php echo $baseUrl . $qBase . ($currentPage + 1); ?>"
-                   aria-label="Nächste Seite">
+                   aria-label="<?php echo esc_html(meridian_t('theme.pagination.next')); ?>">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
                 </a>
                 <?php endif; ?>
@@ -99,9 +99,9 @@ $tagCloud      = meridian_get_tags(20); // [name, slug, count] – Links über d
             <?php else: ?>
             <div class="empty-state" style="text-align:center;padding:4rem 2rem;">
                 <p style="font-size:3rem;margin:0;">📂</p>
-                <h2 style="margin:.75rem 0 .5rem;">Keine Artikel gefunden</h2>
-                <p style="color:var(--ink-muted);">Im Archiv <strong><?php echo $archiveTitle; ?></strong> wurden keine Beiträge gefunden.</p>
-                <a href="<?php echo SITE_URL; ?>/blog" class="btn-solid" style="display:inline-block;margin-top:1rem;">Alle Artikel anzeigen</a>
+                <h2 style="margin:.75rem 0 .5rem;"><?php echo esc_html(meridian_t('theme.list.none_found')); ?></h2>
+                <p style="color:var(--ink-muted);"><?php echo str_replace('{archive}', '<strong>' . $archiveTitle . '</strong>', esc_html(meridian_t('theme.archive.none_in'))); ?></p>
+                <a href="<?php echo SITE_URL; ?>/blog" class="btn-solid" style="display:inline-block;margin-top:1rem;"><?php echo esc_html(meridian_t('theme.list.all_articles')); ?></a>
             </div>
             <?php endif; ?>
         </div>

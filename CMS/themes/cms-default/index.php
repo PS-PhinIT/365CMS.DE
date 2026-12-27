@@ -74,7 +74,7 @@ if (function_exists('meridian_get_posts')) {
         <?php endif; ?>
 
         <!-- Aktuelle Artikel -->
-        <div class="section-label"><h3>Aktuelle Artikel</h3></div>
+        <div class="section-label"><h3><?php echo esc_html(meridian_t('theme.list.current_articles')); ?></h3></div>
 
         <div class="article-list">
             <?php if (!empty($latestPosts)): ?>
@@ -101,13 +101,13 @@ if (function_exists('meridian_get_posts')) {
                 <?php endforeach; ?>
             <?php else: ?>
                 <div class="empty-state" style="padding:2rem 0; text-align:center;">
-                    <p style="color:var(--ink-muted);">Keine weiteren Artikel gefunden.</p>
+                    <p style="color:var(--ink-muted);"><?php echo esc_html(meridian_t('theme.list.no_more')); ?></p>
                 </div>
             <?php endif; ?>
         </div>
 
         <!-- Feature Boxes (Static/Widget Area) -->
-        <div class="section-label"><h3>Schwerpunkte</h3></div>
+        <div class="section-label"><h3><?php echo esc_html(meridian_t('theme.list.focus')); ?></h3></div>
         <div class="feature-row">
             <div class="feature-box">
                 <h3>Microsoft 365 Anleitungen</h3>
@@ -123,7 +123,7 @@ if (function_exists('meridian_get_posts')) {
 
         <!-- Card Grid (More Articles) -->
         <?php if (!empty($featurePosts)): ?>
-        <div class="section-label"><h3>Weitere Artikel</h3></div>
+        <div class="section-label"><h3><?php echo esc_html(meridian_t('theme.list.more_articles')); ?></h3></div>
         <div class="card-grid">
             <?php foreach ($featurePosts as $post): 
                 $cTitle = htmlspecialchars($post['title'] ?? '');
@@ -158,17 +158,17 @@ if (function_exists('meridian_get_posts')) {
         <!-- Newsletter Widget -->
         <div class="newsletter-widget">
             <div class="widget-title">Newsletter</div>
-            <h3>Kein Artikel verpassen</h3>
-            <p>Praxiswissen direkt ins Postfach – kein Spam, jederzeit abbestellbar.</p>
+            <h3><?php echo esc_html(meridian_t('theme.newsletter.title')); ?></h3>
+            <p><?php echo esc_html(meridian_t('theme.newsletter.text_practice')); ?></p>
             <form action="<?php echo htmlspecialchars(meridian_auth_url('register'), ENT_QUOTES, 'UTF-8'); ?>" method="GET">
-                <input type="email" name="email" placeholder="deine@email.de" required autocomplete="email" aria-label="E-Mail-Adresse für Newsletter">
-                <button type="submit">Jetzt abonnieren →</button>
+                <input type="email" name="email" placeholder="<?php echo esc_html(meridian_t('theme.newsletter.email_placeholder')); ?>" required autocomplete="email" aria-label="<?php echo esc_html(meridian_t('theme.newsletter.email_label')); ?>">
+                <button type="submit"><?php echo esc_html(meridian_t('theme.newsletter.submit')); ?></button>
             </form>
         </div>
 
         <!-- Categories Widget -->
         <div>
-            <div class="widget-title">Kategorien</div>
+            <div class="widget-title"><?php echo esc_html(meridian_t('theme.nav.categories')); ?></div>
             <?php 
             $cats = function_exists('meridian_get_categories') ? meridian_get_categories(8) : [];
             foreach ($cats as $cat): 
@@ -184,7 +184,7 @@ if (function_exists('meridian_get_posts')) {
 
         <!-- Recent/Sticky Widget -->
         <div>
-            <div class="widget-title">Zuletzt erschienen</div>
+            <div class="widget-title"><?php echo esc_html(meridian_t('theme.widget.latest')); ?></div>
             <?php 
             // Reuse latest posts or fetch new small list
             $recentWidgetParams = ['limit' => 4];
@@ -204,7 +204,7 @@ if (function_exists('meridian_get_posts')) {
 
         <!-- Tags Widget -->
         <div>
-            <div class="widget-title">Tags</div>
+            <div class="widget-title"><?php echo esc_html(meridian_t('theme.widget.tags')); ?></div>
             <div class="tag-cloud">
                <?php 
                $tags = function_exists('meridian_get_tags') ? meridian_get_tags(15) : [];
