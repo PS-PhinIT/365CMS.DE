@@ -29,6 +29,7 @@ $cmsFunctionFiles = [
     __DIR__ . '/functions/wordpress-compat.php',
     __DIR__ . '/functions/mail.php',
     __DIR__ . '/functions/plugin-public-i18n.php',
+    __DIR__ . '/functions/sponsored-content.php',
 ];
 
 foreach ($cmsFunctionFiles as $cmsFunctionFile) {

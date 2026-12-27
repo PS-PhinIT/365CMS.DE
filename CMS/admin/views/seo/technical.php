@@ -131,6 +131,13 @@ $brokenLinkNotes = is_array($brokenLinkReport['notes'] ?? null) ? $brokenLinkRep
                                 <span class="form-check-label">Broken-Link-Prüfung aktiv</span>
                             </label>
                         </div>
+                        <div class="col-12">
+                            <label class="form-check">
+                                <input class="form-check-input" type="checkbox" name="sponsored_add_nofollow" value="1" <?= !empty($settings['seo_sponsored_add_nofollow']) ? 'checked' : '' ?>>
+                                <span class="form-check-label">Als Anzeige gekennzeichnete Beiträge: externe Links zusätzlich mit <code>nofollow</code></span>
+                            </label>
+                            <div class="form-hint">Externe Links gekennzeichneter Beiträge erhalten beim Ausgeben immer <code>rel="sponsored"</code>. <code>nofollow</code> ergänzt den älteren, von mehr Suchmaschinen ausgewerteten Wert.</div>
+                        </div>
 
                         <?php $legacyHeaderCode = (string)($settings['seo_custom_header_code'] ?? ''); ?>
                         <?php if (trim($legacyHeaderCode) !== ''): ?>

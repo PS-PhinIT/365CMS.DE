@@ -193,7 +193,7 @@ class PurifierService
         $config->set('HTML.Nofollow', in_array($profile, self::UGC_PROFILES, true));
         $config->set('HTML.TargetBlank', true);
         // Vom Autor gesetzte Link-Beziehungen (z. B. rel="sponsored" oder "nofollow") bleiben erhalten.
-        $config->set('Attr.AllowedRel', ['nofollow', 'sponsored', 'ugc', 'noopener', 'noreferrer', 'external', 'author', 'bookmark', 'license', 'tag']);
+        $config->set('Attr.AllowedRel', Content\LinkRelPolicy::ALLOWED_REL);
 
         // Absolute Links auf die eigene Domain sind intern (kein neuer Tab, kein nofollow).
         $siteHost = $this->resolveSiteHost();

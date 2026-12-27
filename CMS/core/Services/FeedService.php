@@ -13,6 +13,8 @@ declare(strict_types=1);
 namespace CMS\Services;
 
 use CMS\Http\Client as HttpClient;
+use CMS\Services\Content\LinkContext;
+use CMS\Services\Content\SponsoredLinkPolicy;
 use CMS\Logger;
 
 if (!defined('ABSPATH')) {
@@ -291,6 +293,8 @@ final class FeedService
             if ($contentMode === 'full' && $content !== '') {
                 $html = EditorJsRenderer::getInstance()->render($content);
                 $html = PurifierService::getInstance()->purify($html, 'default');
+                // Linkregel für gekennzeichnete Beiträge (S-06): der Feed umgeht `content_render` und den Router.
+                $html = SponsoredLinkPolicy::apply($html, LinkContext::fromRow('post', $postRow));
                 $html = preg_replace_callback(
                     '/\b(src|href)=(["\'])\/(?!\/)/i',
                     static fn (array $matches): string => $matches[1] . '=' . $matches[2] . rtrim((string) SITE_URL, '/') . '/',

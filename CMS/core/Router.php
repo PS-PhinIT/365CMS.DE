@@ -1065,7 +1065,30 @@ class Router
 
         $prepared = (string) Hooks::applyFilters('content_render', $prepared, $type, $id);
 
+        // Linkregel (4.3.5, S-06/D436-21) nach allen Plugin-Filtern: gekennzeichnete Inhalte („Anzeige“) bekommen an
+        // externen Links `sponsored` (+ `nofollow`). Option `link_context`: LinkContext oder die bereits geladene Zeile;
+        // ohne Option lädt der Dienst die Kennzeichnung per ID. Ohne Link im HTML entfällt jede Abfrage.
+        if (stripos($prepared, '<a') !== false) {
+            $prepared = Services\Content\SponsoredLinkPolicy::apply($prepared, $this->resolveLinkContext($type, $id, $options));
+        }
+
         return $prepared;
+    }
+
+    /**
+     * @param array<string,mixed> $options
+     */
+    private function resolveLinkContext(string $type, int $id, array $options): Services\Content\LinkContext
+    {
+        $given = $options['link_context'] ?? null;
+        if ($given instanceof Services\Content\LinkContext) {
+            return $given;
+        }
+        if (is_array($given) || is_object($given)) {
+            return Services\Content\LinkContext::fromRow($type, $given);
+        }
+
+        return Services\Content\LinkContext::forContent($type, $id);
     }
 
     private function injectTocIntoContent(string $content, string $tocHtml, string $position): string

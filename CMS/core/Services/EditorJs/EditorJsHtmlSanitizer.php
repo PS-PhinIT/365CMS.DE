@@ -9,6 +9,8 @@ declare(strict_types=1);
 
 namespace CMS\Services\EditorJs;
 
+use CMS\Services\Content\LinkRelPolicy;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -426,26 +428,10 @@ final class EditorJsHtmlSanitizer
         return implode('; ', $declarations);
     }
 
+    /** `rel` über die gemeinsame Allowlist (`LinkRelPolicy::ALLOWED_REL`, enthält `sponsored` und `ugc`). */
     private static function sanitizeRelAttribute(string $rel, bool $forceBlankSafety): string
     {
-        $allowed = ['noopener', 'noreferrer', 'nofollow', 'external', 'author', 'bookmark', 'license', 'tag'];
-        $tokens = [];
-
-        foreach (preg_split('/\s+/', strtolower(trim($rel))) ?: [] as $token) {
-            if ($token !== '' && in_array($token, $allowed, true) && !in_array($token, $tokens, true)) {
-                $tokens[] = $token;
-            }
-        }
-
-        if ($forceBlankSafety) {
-            foreach (['noopener', 'noreferrer'] as $requiredToken) {
-                if (!in_array($requiredToken, $tokens, true)) {
-                    $tokens[] = $requiredToken;
-                }
-            }
-        }
-
-        return implode(' ', $tokens);
+        return LinkRelPolicy::normalizeRel($rel, $forceBlankSafety);
     }
 
     private static function unwrapElement(\DOMElement $element): void

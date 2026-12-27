@@ -40,6 +40,8 @@
     var TOOL_NAMES = BLOCK_TOOL_NAMES.concat(INLINE_TOOL_NAMES, TUNE_TOOL_NAMES);
     var VERSION = 'cms-editorjs-org-assets-2026-06-05-paste-sanitize-warning-colors';
     var CMS_BLOCK_CLIPBOARD_PREFIX = 'CMS_EDITORJS_BLOCKS_V1:';
+    // Erlaubte Link-Beziehungen: gleiche Liste wie LinkRelPolicy::ALLOWED_REL (PHP); ein Test vergleicht beide.
+    var CMS_ALLOWED_REL = ['nofollow', 'sponsored', 'ugc', 'noopener', 'noreferrer', 'external', 'author', 'bookmark', 'license', 'tag'];
     // Deutsche Oberfläche für Editor.js-Core, Plugins und Block-Tunes (i18n.messages).
     var EDITOR_I18N_DE = {
         ui: {
@@ -602,7 +604,7 @@
                 }
 
                 rel.split(/\s+/).forEach(function (token) {
-                    if (['noopener', 'noreferrer', 'nofollow', 'external', 'author', 'bookmark', 'license', 'tag'].indexOf(token) !== -1 && relTokens.indexOf(token) === -1) {
+                    if (CMS_ALLOWED_REL.indexOf(token) !== -1 && relTokens.indexOf(token) === -1) {
                         relTokens.push(token);
                     }
                 });
@@ -4627,6 +4629,13 @@
     }
 
     window.CmsCodeTool = CodeTool;
+    // Für das Link-Panel (editor-link-properties.js) und Plugins: dieselbe rel-Liste und URL-Prüfung wie der
+    // Client-Sanitizer. Verbindlich bleibt der Server (LinkRelPolicy, EditorJsHtmlSanitizer).
+    window.CmsEditorLinkRel = Object.freeze({
+        allowed: Object.freeze(CMS_ALLOWED_REL.slice()),
+        seoTokens: Object.freeze(['nofollow', 'sponsored', 'ugc']),
+        sanitizeUrl: sanitizeEditableUrl
+    });
 
     class SpacerTool {
         constructor(options) {

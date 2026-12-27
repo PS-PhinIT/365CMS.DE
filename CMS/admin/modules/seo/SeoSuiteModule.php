@@ -61,6 +61,8 @@ final class SeoSuiteModule
 		'seo_technical_noindex_tags' => '0',
 		'seo_technical_pagination_rel' => '1',
 		'seo_technical_broken_link_scan' => '1',
+		// Linkregel für als Anzeige gekennzeichnete Beiträge (4.3.5, D436-06): externe Links zusätzlich nofollow.
+		'seo_sponsored_add_nofollow' => '1',
 		'seo_custom_header_code' => '',
 	];
 
@@ -392,6 +394,7 @@ final class SeoSuiteModule
 			'seo_technical_noindex_tags' => !empty($post['noindex_tags']) ? '1' : '0',
 			'seo_technical_pagination_rel' => !empty($post['pagination_rel']) ? '1' : '0',
 			'seo_technical_broken_link_scan' => !empty($post['broken_link_scan']) ? '1' : '0',
+			'seo_sponsored_add_nofollow' => !empty($post['sponsored_add_nofollow']) ? '1' : '0',
 		]);
 
 		// Altlast: frei eingegebener Head-Code wird nur noch angezeigt und kann hier entfernt werden.
