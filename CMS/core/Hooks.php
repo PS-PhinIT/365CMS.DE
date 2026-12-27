@@ -20,6 +20,14 @@ class Hooks
     private static array $actions = [];
     private static array $filters = [];
 
+    /**
+     * Tags, deren Prioritäten seit der letzten Sortierung unverändert sind (je Registry). Sortiert wird nur, wenn eine
+     * neue Priorität hinzukommt – nicht bei jedem Aufruf von doAction()/applyFilters().
+     *
+     * @var array{action: array<string, true>, filter: array<string, true>}
+     */
+    private static array $sorted = ['action' => [], 'filter' => []];
+
     /** @var array<string, int> Anzahl der doAction()-Aufrufe je Tag im aktuellen Request */
     private static array $firedActions = [];
 
@@ -37,11 +45,19 @@ class Hooks
      */
     public static function addAction(string $tag, callable $callback, int $priority = 10): void
     {
+        if (!isset(self::$actions[$tag][$priority])) {
+            unset(self::$sorted['action'][$tag]);
+        }
         self::$actions[$tag][$priority][] = $callback;
     }
     
     /**
      * Do action hook
+     *
+     * Registrierung während eines Laufs: Ein Callback, das während desselben Hooks weitere Callbacks registriert, sieht
+     * diese im selben Lauf ausgeführt, wenn ihre Priorität höher (Zahl größer) ist als die gerade laufende. Callbacks mit
+     * gleicher oder niedrigerer Priorität laufen erst beim nächsten Auslösen. Entfernte Callbacks einer späteren
+     * Priorität laufen im selben Lauf nicht mehr.
      */
     public static function doAction(string $tag, ...$args): void
     {
@@ -50,18 +66,51 @@ class Hooks
         }
         self::$firedActions[$tag] = (self::$firedActions[$tag] ?? 0) + 1;
 
-        if (!isset(self::$actions[$tag])) {
-            return;
-        }
-        
-        // Sort by priority
-        ksort(self::$actions[$tag]);
-        
-        foreach (self::$actions[$tag] as $callbacks) {
-            foreach ($callbacks as $callback) {
+        $current = null;
+        while (($priority = self::nextPriority('action', $tag, $current)) !== null) {
+            // foreach über eine Kopie der Gruppe: während des Laufs ergänzte Callbacks gleicher Priorität warten auf den nächsten Aufruf.
+            foreach (self::$actions[$tag][$priority] as $callback) {
                 call_user_func_array($callback, $args);
             }
+            $current = $priority;
         }
+    }
+
+    /**
+     * Nächste Priorität eines Tags oberhalb von `$after` (null = kleinste). Sortiert nur, wenn sich die Prioritäten seit der
+     * letzten Sortierung geändert haben; während eines Laufs neu hinzugekommene höhere Prioritäten werden so noch erreicht.
+     *
+     * @param 'action'|'filter' $type
+     */
+    private static function nextPriority(string $type, string $tag, ?int $after): ?int
+    {
+        if ($type === 'action') {
+            if (!isset(self::$actions[$tag])) {
+                return null;
+            }
+            if (!isset(self::$sorted['action'][$tag])) {
+                ksort(self::$actions[$tag]);
+                self::$sorted['action'][$tag] = true;
+            }
+            $priorities = self::$actions[$tag];
+        } else {
+            if (!isset(self::$filters[$tag])) {
+                return null;
+            }
+            if (!isset(self::$sorted['filter'][$tag])) {
+                ksort(self::$filters[$tag]);
+                self::$sorted['filter'][$tag] = true;
+            }
+            $priorities = self::$filters[$tag];
+        }
+
+        foreach ($priorities as $priority => $_callbacks) {
+            if ($after === null || $priority > $after) {
+                return (int) $priority;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -78,19 +127,23 @@ class Hooks
         }
         self::$firedActions[$tag] = (self::$firedActions[$tag] ?? 0) + 1;
 
-        foreach (self::getCallbacks($tag, 'action') as $callback) {
-            try {
-                call_user_func_array($callback, $args);
-            } catch (\Throwable $e) {
-                if ($onError === null) {
-                    continue;
-                }
+        $current = null;
+        while (($priority = self::nextPriority('action', $tag, $current)) !== null) {
+            foreach (self::$actions[$tag][$priority] as $callback) {
                 try {
-                    $onError($e, $callback);
-                } catch (\Throwable) {
-                    // Die Fehlerbehandlung selbst darf die übrigen Callbacks nicht verhindern.
+                    call_user_func_array($callback, $args);
+                } catch (\Throwable $e) {
+                    if ($onError === null) {
+                        continue;
+                    }
+                    try {
+                        $onError($e, $callback);
+                    } catch (\Throwable) {
+                        // Die Fehlerbehandlung selbst darf die übrigen Callbacks nicht verhindern.
+                    }
                 }
             }
+            $current = $priority;
         }
     }
 
@@ -169,25 +222,26 @@ class Hooks
      */
     public static function addFilter(string $tag, callable $callback, int $priority = 10): void
     {
+        if (!isset(self::$filters[$tag][$priority])) {
+            unset(self::$sorted['filter'][$tag]);
+        }
         self::$filters[$tag][$priority][] = $callback;
     }
     
     /**
      * Apply filters
+     *
+     * Während eines Laufs registrierte Filter verhalten sich wie bei doAction(): höhere Prioritäten laufen noch im selben
+     * Lauf, gleiche und niedrigere erst beim nächsten Aufruf.
      */
     public static function applyFilters(string $tag, $value, ...$args): mixed
     {
-        if (!isset(self::$filters[$tag])) {
-            return $value;
-        }
-        
-        // Sort by priority
-        ksort(self::$filters[$tag]);
-        
-        foreach (self::$filters[$tag] as $callbacks) {
-            foreach ($callbacks as $callback) {
+        $current = null;
+        while (($priority = self::nextPriority('filter', $tag, $current)) !== null) {
+            foreach (self::$filters[$tag][$priority] as $callback) {
                 $value = call_user_func_array($callback, array_merge([$value], $args));
             }
+            $current = $priority;
         }
         
         return $value;

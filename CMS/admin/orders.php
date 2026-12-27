@@ -75,12 +75,6 @@ function cms_admin_orders_normalize_billing_cycle(mixed $billingCycle): string
     return in_array($billingCycle, CMS_ADMIN_ORDERS_ALLOWED_BILLING_CYCLES, true) ? $billingCycle : 'monthly';
 }
 
-function cms_admin_orders_redirect(): never
-{
-    header('Location: /admin/orders');
-    exit;
-}
-
 function cms_admin_orders_redirect_to(string $path): never
 {
     header('Location: ' . $path, true, 303);

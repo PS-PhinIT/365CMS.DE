@@ -98,11 +98,6 @@ function cms_admin_theme_explorer_normalize_content(mixed $content): string
     return str_replace("\0", '', $content);
 }
 
-function cms_admin_theme_explorer_current_file(): string
-{
-    return cms_admin_theme_explorer_normalize_file($_GET['file'] ?? '');
-}
-
 /** @return array{file:string,warning:string} */
 function cms_admin_theme_explorer_current_file_context(): array
 {

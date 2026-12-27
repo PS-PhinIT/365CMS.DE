@@ -29,8 +29,7 @@ Container-Aliase: `db`, `logger`, `cache`, `purifier`, `mail`, `settings`, `mail
 | `EditorJs\…` | `ContentNormalizer`, `Sanitizer`, `HtmlSanitizer`, `MediaService`, `UploadService`, `RemoteMediaService`, `ImageLibraryService`, `AssetService`, `RequestGuard`, `EmbedConsent` (Einbettungen als Zwei-Klick-Platzhalter, Freigabeliste, `frame-src`-Hosts) |
 | `EditorService` | Auswahl/Integration SunEditor bzw. Editor.js |
 | `PurifierService` | HTMLPurifier-Konfiguration für Rich-Text; Profile `default`, `hub`, `table`, `strict`, `minimal` und `community` (`community` seit 4.2.0: Ausgabe des Community-Renderers, Links `nofollow ugc`, Schemata http, https und mailto, keine externen Bilder, nur festgelegte Klassen für Code-Sprachen, Tabellenausrichtung, Aufgaben, Zitate und Spoiler). `strict`, `minimal` und `community` gelten als nutzergenerierte Inhalte (`nofollow ugc`, auch für `//host`) |
-| `ContentLocalizationService` | Sprachkontext (`/en/…`), lokalisierte Pfade und Payloads |
-| `ContentLanguageCopyService` | DE→EN-Kopie von Inhalten |
+| `ContentLocalizationService` | Sprachkontext (`/en/…`), lokalisierte Pfade und Payloads. Die Kopie DE→EN („Nach Englisch kopieren“) ist kein eigener Dienst: Sie läuft über `copyGermanToEnglish()` in `PostsModule` und `PagesModule` |
 | `ContentMediaPlacementService` | Platzierung von Medien in Inhalten |
 | `ContentChangesService` | Übersicht *Letzte Änderungen* über Beiträge und Seiten aus Revisionen und Anlage ([CHANGES.md](../admin/pages-posts/CHANGES.md)) |
 | `Content\ContentStatus`, `Content\ContentWorkflow` | Statuswerte (`draft`, `pending`, `published`, `private`, `trash`) und Freigabe-Ablauf: `canPublish()` (inkl. „zweite Person“), `resolveSaveStatus()`, Einreichen/Freigeben/Zurückgeben mit Verlauf (`content_workflow_events`) und Benachrichtigung, `pendingItems()`, Vorschau-Links (`content_preview_links`), Rechte-Migration ([REVIEW.md](../admin/pages-posts/REVIEW.md)) |
@@ -45,7 +44,7 @@ Container-Aliase: `db`, `logger`, `cache`, `purifier`, `mail`, `settings`, `mail
 | `SiteTableService` + `SiteTable\…` | Tabellen und Hub-Sites rendern, Shortcodes, Export |
 | `LandingPageService` + `Landing\…` | Landingpage-Daten, Plugin-Overrides |
 | `ThemeCustomizer` | Theme-Optionen speichern/lesen, CSS generieren, Import/Export |
-| `TranslationService` | UI-Übersetzungen (`CMS/lang/*.yaml`, Symfony Translation); geparste Kataloge im CacheManager, neu gelesen bei geänderter Sprachdatei |
+| `TranslationService` | UI-Übersetzungen (`CMS/lang/*.yaml`, Symfony Translation); geparste Kataloge im CacheManager, neu gelesen bei geänderter Sprachdatei. Plugins haben keine eigenen Kataloge: Der Dienst lädt nur `CMS/lang/<Sprache>.yaml`. Deshalb stehen die Schlüssel der externen Plugins (`cms_events.*`, `cms_experts.*`, `cms_companies.*`, `cms_speakers.*`) als Plugin-Bestand im Core-Katalog, obwohl der Core sie selbst nicht nutzt; sie bleiben, bis es Plugin-Kataloge gibt |
 | `PdfService` | PDF-Erzeugung mit Dompdf (`CMS/assets/dompdf/`); `acquireRenderSlot()`/`releaseRenderSlot()` begrenzen gleichzeitige Erzeugungen auf `RENDER_SLOTS` (2, Sperrdateien `cache/pdf-render-*.lock`) |
 | `FeedService` | öffentlicher RSS-2.0-Feed `/feed` mit Kategorie-, Tag- und Sprachvarianten (`serveRssFeed()`, Einstellungen `feeds.*`, ETag/304, Cache-Invalidierung über `FeatureHooks\FeedHooks`, [FEEDS.md](../admin/system-settings/FEEDS.md)) sowie natives RSS/Atom-Parsing für Plugins/Widgets |
 

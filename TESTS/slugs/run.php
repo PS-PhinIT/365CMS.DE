@@ -108,11 +108,14 @@ T::run('Einbindung', static function () use ($root): void {
     $pages = (string) file_get_contents($root . 'admin/modules/pages/PagesModule.php');
     T::check(preg_match('/function normalizeSlug\(string \$slug\): string\s*\{\s*return Slug::fromText\(\$slug\);/', $pages) === 1, 'PagesModule::normalizeSlug nutzt Slug::fromText');
 
-    $copy = (string) file_get_contents($root . 'core/Services/ContentLanguageCopyService.php');
-    T::check(str_contains($copy, 'use CMS\\Slug;'), 'ContentLanguageCopyService importiert CMS\\Slug');
-    T::check(preg_match('/function normalizeSlug\(string \$slug\): string\s*\{\s*return Slug::fromText\(\$slug\);/', $copy) === 1, 'ContentLanguageCopyService::normalizeSlug nutzt Slug::fromText');
+    // 4.3.6 (REFS-12): Die Sprachkopie DE→EN läuft nur über die Module; der nie genutzte ContentLanguageCopyService ist entfernt.
+    T::check(!is_file($root . 'core/Services/ContentLanguageCopyService.php'), 'ContentLanguageCopyService ist entfernt (eine Implementierung der Sprachkopie)');
+    foreach (['PostsModule' => $posts, 'PagesModule' => $pages] as $module => $source) {
+        T::check(str_contains($source, 'public function copyGermanToEnglish(') && str_contains($source, "'content_en' => \$this->prepareEditorContentForLanguageCopy("),
+            $module . ' kopiert DE→EN über die eigene Kopierroutine');
+    }
 
-    T::check(!str_contains($posts . $pageManager . $pages . $copy, "preg_replace('/[^a-z0-9\\-]/', '-'"), 'keine eigene Ersetzung ohne Umschrift mehr');
+    T::check(!str_contains($posts . $pageManager . $pages, "preg_replace('/[^a-z0-9\\-]/', '-'"), 'keine eigene Ersetzung ohne Umschrift mehr');
 });
 
 T::finish();

@@ -112,7 +112,7 @@ Aufwand: **S** bis 1 Tag, **M** 1 bis 3 Tage, **L** mehr als 3 Tage. Priorität:
 - **Serverseitig:** keine neue Prüfung; L-01 sanitisiert.
 - **Akzeptanz:**
   - Panel erscheint in Beiträgen, Seiten, KB, Hub-Sites, Rechtstexten und im Inline-Boot
-    (`CMS/admin/partials/editorjs-inline-boot.php:342`).
+    (`CMS/admin/partials/editorjs-inline-boot.php:342`). Nachtrag 4.3.6: Das Partial wurde nie eingebunden und ist als toter Code entfernt (REFS-11); der Akzeptanzpunkt „Inline-Boot“ ist gegenstandslos.
   - Änderung löst Speichern aus (`notifyToolChanged`, `editor-init.js:1904-1915`) und übersteht Neuladen.
   - Keine Konsole-Fehler, keine CSP- oder TT-Meldung.
   - Strg+Z über das Undo-Plugin (`undo`, `editor-init.js:39`) macht die Änderung rückgängig oder ist dokumentiert

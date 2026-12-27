@@ -117,6 +117,7 @@ festhalten.
 - `createCmsEditor` ist der gemeinsame Einstieg. Aufrufer heute: `admin-content-editor.js` (Beiträge, Seiten),
   `admin-hub-site-edit.js`, `admin-legal-sites.js`, `CMS/admin/legal-sites.php`,
   `CMS/admin/partials/editorjs-inline-boot.php:342` (auch KB) und das Inline-Skript von `EditorJsAssetService`.
+  Nachtrag 4.3.6: `editorjs-inline-boot.php` wurde nie eingebunden und ist entfernt (REFS-11).
   Plugins, die `createCmsEditor` nutzen, bekommen das Panel ohne Zutun.
 - Laden über `getEditorJsUrls()` in `CMS/core/Services/EditorJs/EditorJsAssetService.php:522-544`, direkt vor
   `js/editor-init.js` (`541`).

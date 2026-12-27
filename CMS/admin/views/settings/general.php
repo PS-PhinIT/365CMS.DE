@@ -300,12 +300,13 @@ $settingsHeading = $currentTab === 'content' ? 'Beiträge & Sites – Einstellun
                                     </select>
                                 </div>
                                 <div class="mb-3">
-                                    <label for="fld-timezone" class="form-label">Zeitzone</label>
-                                    <select id="fld-timezone" name="timezone" class="form-select">
+                                    <label for="fld-timezone" class="form-label">Zeitzone für Redaktionskalender und Community</label>
+                                    <select id="fld-timezone" name="timezone" class="form-select" aria-describedby="fld-timezone-hint">
                                         <?php foreach ($timezones as $tz): ?>
                                             <option value="<?php echo $tz; ?>" <?php echo $s['timezone'] === $tz ? 'selected' : ''; ?>><?php echo htmlspecialchars($tz); ?></option>
                                         <?php endforeach; ?>
                                     </select>
+                                    <div id="fld-timezone-hint" class="form-hint">Gilt nur für die Anzeige im Redaktionskalender und in der Community. Alle übrigen Zeitangaben (Veröffentlichungsplanung, Editor, Theme, Feeds, Datenbanksitzung) rechnen weiter in der Serverzeitzone aus <code>config/app.php</code> (Standard Europe/Berlin).</div>
                                 </div>
                                 <div class="row g-3">
                                     <div class="col-sm-6">
