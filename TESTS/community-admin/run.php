@@ -62,8 +62,57 @@ T::run('Rollen-Hooks und Hinweise (Quelltext)', static function () use ($read): 
     T::check(strpos($hooks, "registerCheck('Community-Warteschlange'") > $gate, 'Hinweis „Warteschlange älter als 24 Stunden“ nur bei aktivem Modul');
     // Audit 4.3 F7-8
     T::check(strpos($hooks, "registerCheck('Community-Zähler'") > $gate, 'Hinweis „Community-Zähler neu berechnen“ nur bei aktivem Modul');
-    T::check(preg_match("/function recountNotice\(\): \?array\s*\{\s*if \(!Auth::instance\(\)->hasCapability\('community\.manage'\)/", $hooks) === 1, 'Hinweis „Community-Zähler neu berechnen“ nur mit community.manage');
+    // 4.3.5 (Audit 4.3, AdminNoticeService): Die Berechtigung hängt an der Registrierung und wird bei der Ausgabe je Konto
+    // geprüft; eine Prüfung im Callback landete im gemeinsamen Cache und galt dann für alle Konten.
+    T::check(str_contains($hooks, "registerCheck('Community-Zähler', static fn (): ?array => self::recountNotice(), 'community.manage');"), 'Hinweis „Community-Zähler neu berechnen“ nur mit community.manage');
+    T::check(str_contains($hooks, "registerCheck('Community-Warteschlange', static fn (): ?array => self::queueNotice(), 'community.moderate');"), 'Hinweis „Warteschlange“ nur mit community.moderate');
+    T::check(preg_match('/function (?:queueNotice|recountNotice)\(\): \?array\s*\{[^}]*hasCapability/', $hooks) !== 1, 'Hinweis-Callbacks fragen keine Berechtigung des angemeldeten Kontos ab (gemeinsamer Cache)');
     T::check(str_contains((string) file_get_contents(dirname(ABSPATH) . '/DOC/core/HOOKS-REFERENCE.md'), '`cms_role_renamed`') && str_contains((string) file_get_contents(dirname(ABSPATH) . '/DOC/core/HOOKS-REFERENCE.md'), '`cms_role_deleted`'), 'Hooks in HOOKS-REFERENCE.md dokumentiert');
+});
+
+T::run('4.3.5 (Audit 4.3): Systemhinweise mit Berechtigung aus dem gemeinsamen Cache je Konto gefiltert', static function () use ($read): void {
+    $service = \CMS\Services\AdminNoticeService::getInstance();
+    $checks = new ReflectionProperty(\CMS\Services\AdminNoticeService::class, 'registeredChecks');
+    $capabilities = new ReflectionProperty(\CMS\Services\AdminNoticeService::class, 'checkCapabilities');
+    $savedChecks = $checks->getValue();
+    $savedCapabilities = $capabilities->getValue();
+    // Zwei Administratoren: einer mit Community-Rechten, einer nur mit manage_system (Systemhinweise sehen beide).
+    $accounts = [
+        'admin-community' => ['manage_system', 'community.moderate', 'community.manage'],
+        'admin-system' => ['manage_system'],
+    ];
+    $as = static fn (string $account): Closure => static fn (string $capability): bool => in_array($capability, $accounts[$account], true);
+    $ids = static fn (array $payload): array => array_values(array_intersect(array_column($payload['notices'], 'id'), ['t-queue', 't-recount', 't-all']));
+    $calls = 0;
+    try {
+        $checks->setValue(null, []);
+        $capabilities->setValue(null, []);
+        \CMS\Services\AdminNoticeService::registerCheck('Test-Warteschlange', static function () use (&$calls): array {
+            $calls++;
+
+            return \CMS\Services\AdminNoticeService::makeNotice('t-queue', 'warning', 'Warteschlange', '3 Beiträge', '/admin/community-queue', 'Öffnen');
+        }, 'community.moderate');
+        \CMS\Services\AdminNoticeService::registerCheck('Test-Zähler', static fn (): array => \CMS\Services\AdminNoticeService::makeNotice('t-recount', 'warning', 'Zähler', 'neu berechnen', '/admin/community', 'Öffnen'), 'community.manage');
+        \CMS\Services\AdminNoticeService::registerCheck('Test-Alle', static fn (): array => \CMS\Services\AdminNoticeService::makeNotice('t-all', 'info', 'Für alle', 'x', '/admin', 'Öffnen'));
+
+        $service->clearCache();
+        T::same(['t-queue', 't-recount', 't-all'], $ids($service->getNotices(false, $as('admin-community'))), 'Konto mit Community-Rechten baut den Cache: sieht alle drei Hinweise');
+        $system = $service->getNotices(false, $as('admin-system'));
+        T::same(['t-all'], $ids($system), 'zweites Konto ohne Community-Rechte: aus demselben Cache nur der Hinweis ohne Berechtigung');
+        T::same(1, $calls, 'zweiter Abruf kam aus dem Cache (Prüfung lief einmal)');
+        T::check(!in_array('capability', array_merge(...array_map('array_keys', $system['notices'])), true), 'Ausgabe ohne Feld capability');
+
+        $service->clearCache();
+        T::same(['t-all'], $ids($service->getNotices(false, $as('admin-system'))), 'umgekehrt: Konto ohne Community-Rechte baut den Cache');
+        T::same(['t-queue', 't-recount', 't-all'], $ids($service->getNotices(false, $as('admin-community'))), 'Konto mit Community-Rechten sieht danach trotzdem alle Hinweise (vorher fehlten sie bis zum Ablauf des Caches)');
+        T::same(2, $calls, 'wieder aus dem Cache');
+        T::same(['t-queue'], $ids(\CMS\Services\AdminNoticeService::forViewer(['notices' => [\CMS\Services\AdminNoticeService::makeNotice('t-queue', 'info', 'a', 'b', '/', 'c', 'community.moderate')], 'generated_at' => 0], static fn (string $capability): bool => $capability === 'community.moderate')), 'makeNotice() mit Berechtigung: forViewer() zeigt ihn dem berechtigten Konto');
+    } finally {
+        $service->clearCache();
+        $checks->setValue(null, $savedChecks);
+        $capabilities->setValue(null, $savedCapabilities);
+    }
+    T::check(str_contains($read('admin/admin-ui.php'), 'AdminNoticeService::getInstance()->getNotices();'), 'Admin-Endpunkt nutzt die Filterung für das angemeldete Konto (Auth::hasCapability)');
 });
 
 T::run('Ansicht', static function () use ($read): void {
