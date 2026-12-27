@@ -133,6 +133,9 @@ final class SeoHeadRenderer
         if ($sitePath !== '' && ($uri === $sitePath || str_starts_with($uri, $sitePath . '/'))) {
             $uri = substr($uri, strlen($sitePath)) ?: '/';
         }
+        // Audit 4.3.6 CORE-12: Canonical nicht aus dem rohen Anfragepfad (abschließender oder doppelter Schrägstrich,
+        // Archiv-Basis oder Slug der anderen Sprache), sondern aus Permalink bzw. normalisiertem Pfad.
+        $uri = $this->resolveSelfCanonicalPath($uri);
         $canonicalUrl = SITE_URL . ($uri === '/' ? '/' : $uri) . $this->buildPaginationQuery();
         $this->selfCanonicalUrl = $canonicalUrl;
 
@@ -301,6 +304,69 @@ final class SeoHeadRenderer
         }
 
         return false;
+    }
+
+    /**
+     * Audit 4.3.6 CORE-12: Pfad des selbstreferenzierenden Canonicals (ohne SITE_URL-Pfad, mit Sprachpräfix).
+     *
+     * - Beiträge: Permalink in der Sprache der Anfrage (Slug der Sprache, aktuelle Permalink-Struktur).
+     * - Kategorie- und Schlagwortarchive: konfigurierte Archiv-Basis der Sprache und Slug des Begriffs in dieser Sprache
+     *   (aus den Template-Daten, `$GLOBALS['cms_current_archive']`, ohne weitere Abfrage).
+     * - Sonst der Anfragepfad ohne doppelte und abschließende Schrägstriche.
+     */
+    private function resolveSelfCanonicalPath(string $uri): string
+    {
+        $path = self::normalizeCanonicalPath($uri);
+        $locale = $this->resolveRequestLocale($path);
+
+        $postData = $GLOBALS['post'] ?? null;
+        if (is_array($postData) || is_object($postData)) {
+            $slug = trim((string) ($this->readField($postData, 'slug_base') ?? $this->readField($postData, 'slug') ?? ''), '/');
+            if ($slug === '' || $this->isHubPayload($postData)) {
+                return $path;
+            }
+            try {
+                $source = is_object($postData) ? get_object_vars($postData) : $postData;
+                $source['slug'] = $slug;
+                $postPath = \CMS\Services\PermalinkService::getInstance()->buildPostPath($source, $locale);
+
+                return self::normalizeCanonicalPath($postPath);
+            } catch (\Throwable) {
+                return $path;
+            }
+        }
+
+        $pageData = $GLOBALS['page'] ?? null;
+        $archive = $GLOBALS['cms_current_archive'] ?? null;
+        if ($pageData === null && is_array($archive) && in_array($archive['type'] ?? '', ['category', 'tag'], true)
+            && function_exists('cms_get_archive_path')) {
+            try {
+                return self::normalizeCanonicalPath((string) \cms_get_archive_path((string) $archive['type'], (string) ($archive['slug'] ?? ''), $locale));
+            } catch (\Throwable) {
+                return $path;
+            }
+        }
+
+        return $path;
+    }
+
+    /** Doppelte Schrägstriche zusammenfassen, abschließenden entfernen (außer „/“). */
+    public static function normalizeCanonicalPath(string $path): string
+    {
+        $path = '/' . ltrim((string) preg_replace('#/{2,}#', '/', trim($path)), '/');
+
+        return $path === '/' ? '/' : rtrim($path, '/');
+    }
+
+    private function resolveRequestLocale(string $path): string
+    {
+        try {
+            $locale = (string) (\CMS\Services\ContentLocalizationService::getInstance()->resolveRequestContext($path)['locale'] ?? 'de');
+        } catch (\Throwable) {
+            $locale = 'de';
+        }
+
+        return $locale !== '' ? $locale : 'de';
     }
 
     /**
