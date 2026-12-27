@@ -752,6 +752,14 @@ Details: [../admin/subscription/SUBSCRIPTION-SYSTEM.md](../admin/subscription/SU
 - `dsgvo_delete_data($userId, $email)`: vor der endgültigen Kontolöschung eigene Daten löschen.
 - `cms_cron_hourly`, `cms_cron_daily`, `cms_cron_<name>`: geplante Aufgaben (`cron.php --task=<name>`).
 
+### Betriebssperren
+
+Lange Aufgaben, die nicht doppelt laufen dürfen, nutzen `\CMS\Ops\JobLock::acquire($name, $ttlSekunden, $quelle)`: `null` heißt „läuft bereits“ (`JobLock::busyMessage($name, $was)` für die Meldung), eine `\CMS\Ops\JobLockException` heißt, dass die Sperrdatei nicht anlegbar ist. Seit 4.3.3 gehört dazu auch ein für alle beschreibbares Sperrverzeichnis (`reason()` = `lock_dir_insecure`); `advice()` liefert die Abhilfe für die Meldung. Die Ausnahme fangen und mit `advice()` melden, nie zu „läuft bereits“ umdeuten. Freigabe mit `release()` in `finally`.
+
+- Eigene Namen mit dem Plugin-Präfix bilden (`a-z`, `0-9`, Bindestrich), etwa `mein-plugin-sync` oder `mein-plugin-<id>`.
+- Seit 4.3.3 löscht die Regel `lock_files` der Datenaufbewahrung nur Sperrdateien, die sie als 365CMS-Sperren erkennt. Damit leere, lange unbenutzte Dateien eines Plugins mit aufgeräumt werden, den Namen beim Laden anmelden: `JobLock::registerName('mein-plugin-sync')` bzw. für Namen mit Präfix `JobLock::registerName('mein-plugin-', true)`. Nicht angemeldete Dateien bleiben liegen und erscheinen im Protokoll `retention` als fremd.
+- Eine Sperre, die deutlich länger als `$ttlSekunden` gehalten wird, meldet seit 4.3.3 der Alarm `ops.lock_overdue:<name>`; die Laufzeit deshalb realistisch angeben.
+
 ### Mitglieder-Dashboard
 
 Strukturierte Bereiche und Kacheln über `member_dashboard_init` und `PluginDashboardRegistry::register()`, vollständiges Beispiel in [../member/MEMBER-DASHBOARD.md](../member/MEMBER-DASHBOARD.md).

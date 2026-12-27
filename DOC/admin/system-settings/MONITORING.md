@@ -72,6 +72,7 @@ Kanäle in fester Reihenfolge; scheitert einer, laufen die anderen weiter:
 | `monitor_alert_email` | leer | Empfänger der Alarm-Mails, bis zu fünf Adressen (Komma, Semikolon oder Leerzeichen) |
 | `alerts.backup_max_age_hours` | 26 | `backup.stale`: höchstes Alter der letzten Sicherung in Stunden (1 bis 720) |
 | `alerts.mail_queue_max_age_minutes` | 30 | `mail.queue_stale`: so lange darf eine fällige Mail warten (5 bis 1 440) |
+| `alerts.lock_overdue_percent` | 200 | seit 4.3.3, `ops.lock_overdue:<name>`: Grenze in Prozent der vorgesehenen Laufzeit einer Sperre (100 bis 1 000, `0` = Prüfung aus; Feld *Sperre überfällig ab*) |
 
 #### Quellen
 
@@ -103,6 +104,7 @@ Prüfer sehen nach einem Zustand statt auf ein Ereignis zu warten (`Alerts\Sourc
 | `mail.queue_poisoned` | warning | Mails der letzten 7 Tage endgültig aufgegeben, weil ihr Versand den Worker mehrfach abgebrochen hat (`error_category = stale_lock`) | keine solche Mail mehr im Fenster |
 | `disk.low` | warning / critical | weniger als 2 GB bzw. 1 GB frei auf dem CMS-Volume oder dem Volume der Sicherungen (das knappere zählt; Grenzen wie die Vorprüfung des Updates) | wieder mindestens 2 GB frei |
 | `schema.pending` | warning | Datenbank-Update steht seit mehr als 1 h aus (gespeicherter Schema-Stand hinter dem Code); der Beginn steht in `alerts.schema_pending_since` | Schema aktuell oder gelungenes Datenbank-Update |
+| `ops.lock_overdue:<name>` | warning | seit 4.3.3 (Prüfer `locks`): ein Lauf hält die Sperre `<name>` (z. B. `backup`, `schema`, `retention`) länger als `alerts.lock_overdue_percent` Prozent ihrer vorgesehenen Laufzeit (Standard das Doppelte). Titel „Sperre „<name>“ überfällig“, Text mit Quelle (z. B. `cron`, `cli`, `backup:restore`, `bootstrap:fpm-fcgi`), PID, Host und Startzeit; Hinweis auf `php CMS/cli.php check`. Gebrochen wird die Sperre nie. Sperren aus 4.2 ohne Laufzeit zählen nicht; Namen über 60 Zeichen werden im Schlüssel mit Prüfsumme gekürzt. Hängt der stündliche Cron selbst, meldet das nur ein `alerts:check` von außen (und `cron.stale`) | Sperre frei, neuer Lauf nicht überfällig oder Prüfung ausgeschaltet (`0`) |
 
 **Schonfrist nach dem Upgrade:** In den ersten 24 Stunden nach dem Datenbank-Update auf v28 (Zeitpunkt des Schritts `capabilities_v28`) gehen `cron.stale`, `backup.stale`, `mail.queue_*` und `schema.pending` nur an den Admin-Hinweis, auch Zusammenfassungen und Entwarnungen. So mailt ein frisch aktualisiertes System nicht wegen Zuständen, die schon vor dem Upgrade bestanden. `disk.low` und die Quellen mit Ereignis sind ausgenommen.
 
