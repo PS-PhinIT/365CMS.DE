@@ -27,13 +27,13 @@
 
 This file is the **CMS runtime inventory** for `CMS/`, with file counts per area.
 
-Out of scope for a full file listing: deep vendor trees (`CMS/vendor/dompdf/`, large library trees under `CMS/assets/` such as `htmlpurifier`, `tabler`, `editorjs`). Those directories exist and are loaded at runtime; listing every vendor file is not useful for GitHub readers.
+Out of scope for a full file listing: deep vendor trees (large library trees under `CMS/assets/` such as `dompdf`, `htmlpurifier`, `tabler`, `editorjs`). Those directories exist and are loaded at runtime; listing every vendor file is not useful for GitHub readers.
 
 **Deutsch**
 
 Diese Datei ist das **CMS-Runtime-Inventar** für `CMS/`, mit Dateizahlen je Bereich.
 
-Nicht vollständig ausgerollt: tiefe Vendor-Bäume (`CMS/vendor/dompdf/`, große Bibliotheksbäume unter `CMS/assets/` wie `htmlpurifier`, `tabler`, `editorjs`). Diese Verzeichnisse existieren und werden zur Laufzeit geladen; jede Vendor-Datei aufzulisten ist für GitHub-Leser nicht sinnvoll.
+Nicht vollständig ausgerollt: tiefe Vendor-Bäume (große Bibliotheksbäume unter `CMS/assets/` wie `dompdf`, `htmlpurifier`, `tabler`, `editorjs`). Diese Verzeichnisse existieren und werden zur Laufzeit geladen; jede Vendor-Datei aufzulisten ist für GitHub-Leser nicht sinnvoll.
 
 ---
 
@@ -60,7 +60,6 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 | `CMS/config/` | 3 |
 | `CMS/lang/` | 2 |
 | `CMS/views/` | 31 |
-| `CMS/vendor/` | 326 (`dompdf`) |
 | `CMS/licenses/` | 17 |
 | `CMS/assets/css/` | 38 stylesheets |
 | `CMS/assets/js/` | 64 scripts + 29 ES modules (`admin-shell/`, `captcha/`, `community/`, `editor-blocks/`, `member/`, `post-editor/`) |
@@ -84,7 +83,6 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 | `CMS/member/` | member dashboard and related pages | Mitgliederbereich |
 | `CMS/plugins/` | installed plugins | installierte Plugins |
 | `CMS/themes/` | installed themes | installierte Themes |
-| `CMS/vendor/` | extra vendor code (`dompdf`) | zusätzlicher Vendor-Code (`dompdf`) |
 | `CMS/logs/` | log directory (`LOG_PATH`) | Log-Verzeichnis (`LOG_PATH`) |
 | `CMS/cache/` | runtime-created cache directory | zur Laufzeit angelegtes Cache-Verzeichnis |
 | `CMS/backups/` | local backups | lokale Backups |
@@ -114,7 +112,7 @@ Verified files in `CMS/`:
 
 Not versioned / nicht versioniert: `robots.txt`, written at runtime when saved under SEO → Sitemap & robots.txt / wird zur Laufzeit erzeugt, wenn sie unter SEO → Sitemap & robots.txt gespeichert wird.
 
-Versioned directories at this level: `admin`, `assets`, `backups`, `config`, `core`, `includes`, `install`, `lang`, `licenses`, `logs`, `member`, `plugins`, `themes`, `uploads`, `vendor`, `views`. `cache/` and `private/` are created at runtime; `marketplace/` exists only on marketplace hosts.
+Versioned directories at this level: `admin`, `assets`, `backups`, `config`, `core`, `includes`, `install`, `lang`, `licenses`, `logs`, `member`, `plugins`, `themes`, `uploads`, `views`. `cache/` and `private/` are created at runtime; `marketplace/` exists only on marketplace hosts.
 
 ---
 
@@ -460,7 +458,7 @@ ES modules without build step / ES-Module ohne Build-Schritt (since/seit 4.0.0):
 
 Present under `CMS/assets/` (not every inner file listed):
 
-`ai-platform`, `bacon-qr-code`, `Carbon`, `clock`, `commonmark` (league/commonmark 2.10.7 with league/config, dflydev/dot-access-data, nette/schema and nette/utils as one scoped file `commonmark.php`, namespace `CMS\Vendor\…`, since 4.2.0 / als eine gescopte Datei `commonmark.php`, Namensraum `CMS\Vendor\…`, seit 4.2.0), `cron`, `css`, `dasprid-enum`, `doctrine-deprecations`, `doctrine-lexer`, `dompurify`, `editorjs`, `egulias-email-validator`, `event-dispatcher`, `fonts` (Inter, Source Serif 4, JetBrains Mono; since 4.0.0), `htmlpurifier`, `images`, `js`, `ldaprecord`, `mailer`, `melbahja-seo`, `mime`, `oskarstark-enum-helper`, `photoswipe`, `php-jwt`, `phpdocumentor-reflection-common`, `phpdocumentor-reflection-docblock`, `phpdocumentor-type-resolver`, `phpstan-phpdoc-parser`, `polyfill-ctype`, `polyfill-intl-grapheme`, `polyfill-intl-idn`, `polyfill-intl-normalizer`, `polyfill-mbstring`, `polyfill-uuid`, `property-access`, `property-info`, `psr`, `serializer`, `string`, `suneditor`, `symfony-contracts`, `tabler`, `tabler-icons`, `tntsearchhelper`, `tntsearchsrc`, `translation`, `twofactorauth`, `type-info`, `uid`, `webauthn`, `webmozart-assert`, `yaml`, `autoload.php`
+`bacon-qr-code`, `Carbon`, `clock`, `commonmark` (league/commonmark 2.10.7 with league/config, dflydev/dot-access-data, nette/schema and nette/utils as one scoped file `commonmark.php`, namespace `CMS\Vendor\…`, since 4.2.0 / als eine gescopte Datei `commonmark.php`, Namensraum `CMS\Vendor\…`, seit 4.2.0), `cron`, `css`, `dasprid-enum`, `doctrine-lexer`, `dompdf`, `dompdf-php-font-lib`, `dompdf-php-svg-lib`, `dompurify`, `editorjs`, `egulias-email-validator`, `event-dispatcher`, `fonts` (Inter, Source Serif 4, JetBrains Mono; since 4.0.0), `htmlpurifier`, `images`, `js`, `ldaprecord`, `mailer`, `masterminds-html5`, `melbahja-seo`, `mime`, `photoswipe`, `php-jwt`, `polyfill-ctype`, `polyfill-intl-idn`, `polyfill-intl-normalizer`, `polyfill-mbstring`, `psr`, `sabberworm-php-css-parser`, `suneditor`, `symfony-contracts`, `tabler`, `tabler-icons`, `tntsearchhelper`, `tntsearchsrc`, `translation`, `twofactorauth`, `webauthn`, `yaml`, `autoload.php`
 
 These folders were **not** found under `CMS/assets/` (older docs mentioned them): `cookieconsent`, `elfinder`, `filepond`, `msgraph`. Removed in 3.4.02 as unused: `gridjs`, `simplepielibrary`, `simplepiesrc`. Init scripts such as `assets/js/cookieconsent-init.js` still exist.
 
@@ -497,7 +495,7 @@ Admin-Seiten der Core-Funktionen / Admin pages of the core features: `forms.php`
 
 | Path | Notes |
 |---|---|
-| `CMS/vendor/` | `vendor/dompdf/` (no TCPDF tree in this repository) |
+| `CMS/assets/` | `assets/dompdf/` (no TCPDF tree in this repository) |
 | `CMS/licenses/` | licence texts of bundled components not covered by `THIRD-PARTY-NOTICES.md` |
 | `CMS/private/` | private storage (`CMS_PRIVATE_PATH`), created at runtime, not versioned |
 | `CMS/logs/` | `.htaccess`, `.gitignore`, rotating log files |
@@ -509,7 +507,7 @@ Admin-Seiten der Core-Funktionen / Admin pages of the core features: `forms.php`
 
 | Pfad | Hinweise |
 |---|---|
-| `CMS/vendor/` | `vendor/dompdf/` (kein TCPDF-Baum in diesem Repository) |
+| `CMS/assets/` | `assets/dompdf/` (kein TCPDF-Baum in diesem Repository) |
 | `CMS/licenses/` | Lizenztexte gebündelter Komponenten, ergänzend zu `THIRD-PARTY-NOTICES.md` |
 | `CMS/private/` | privater Speicher (`CMS_PRIVATE_PATH`), zur Laufzeit angelegt, nicht versioniert |
 | `CMS/logs/` | `.htaccess`, `.gitignore`, rotierende Logdateien |

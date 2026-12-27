@@ -335,13 +335,13 @@ T::run('Öffentliche PDF-Ansicht: höchstens zwei Erzeugungen gleichzeitig (AP-1
 });
 
 T::run('Öffentliche PDF-Ansicht: Längengrenze und Zwischenspeicher für erzeugte PDFs (AP-12, TMP-AP12-14)', static function () use ($cmsRoot, $contractRoot): void {
-    // Dompdf wie im CMS (vendor/dompdf unter ABSPATH); ohne Dompdf nur Hinweis.
-    if (!is_dir($contractRoot . 'vendor')) {
-        @symlink(rtrim($cmsRoot, '/') . '/vendor', $contractRoot . 'vendor');
+    // Dompdf wie im CMS (assets/dompdf unter ABSPATH); ohne Dompdf nur Hinweis.
+    if (!is_dir($contractRoot . 'assets')) {
+        @symlink(rtrim($cmsRoot, '/') . '/assets', $contractRoot . 'assets');
     }
     $pdf = \CMS\Services\PdfService::getInstance();
     if (!$pdf->isAvailable()) {
-        T::info('übersprungen: Dompdf nicht gefunden (CMS/vendor/dompdf)');
+        T::info('übersprungen: Dompdf nicht gefunden (CMS/assets/dompdf)');
 
         return;
     }

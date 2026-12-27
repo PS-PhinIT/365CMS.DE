@@ -35,14 +35,11 @@
 | Security | `dompurify` + `js/cms-csp-runtime.js` | `3.5.2` | Trusted-Types-`default`-Policy, Style-Nonce für dynamische `<style>` | Admin / Member / Frontend |
 | i18n | `translation` | `8.2.2` | Übersetzungen | System |
 | i18n | `yaml` | `8.2.2` | Parser für `CMS/lang/*.yaml` | System |
-| AI | `symfony/ai-platform` | `0.15.0` (nur Basis, ohne `Bridge/`) | AI-Plattform-Grundvertrag / Core-Adapter-Basis | System / AI Services |
-| AI (transitiv) | `serializer`, `property-info`, `property-access`, `type-info`, `uid`, `string`, `event-dispatcher` | `serializer` 8.2.2, `property-info` 8.2.2, `type-info`/`uid` 8.2.1, `string` 8.2.2, `event-dispatcher` 8.2.1, `property-access` 8.2.2 | Abhängigkeiten der AI Platform | Transitiv |
-| AI (transitiv) | `oskarstark-enum-helper`, `phpdocumentor-*`, `phpstan-phpdoc-parser`, `webmozart-assert`, `doctrine-deprecations` | `enum-helper` 1.9.0, `reflection-common` 2.2.1, `reflection-docblock` 6.0.3, `type-resolver` 2.1.1, `phpdoc-parser` 2.6.1, `webmozart/assert` 2.6.0, `doctrine/deprecations` 1.2.0 | Abhängigkeiten der AI Platform | Transitiv |
 | Util | `Carbon` | `3.17.0` (`src/Carbon` + `lazy/Carbon`) | Datum / Zeit | System |
-| Util | `clock` + `psr/Clock` | `8.2.0` / `1.0.0` | Clock-Abstraktion für Carbon / AI | Transitiv |
+| Util | `clock` + `psr/Clock` | `8.2.0` / `1.0.0` | Clock-Abstraktion für Carbon | Transitiv |
 | Util | `psr` | `Log` 3.0.2, `EventDispatcher` 1.0.0, `Container` 2.0.2, `Clock` 1.0.0, `SimpleCache` 3.0.0 | PSR-Interfaces | Transitiv |
 | Util | `symfony-contracts` | `3.8.1` | Service-/Translation-/EventDispatcher-/HttpClient-/Deprecation-Contracts | Transitiv |
-| Util | `polyfill-*` | `mbstring`/`intl-grapheme` `1.44.1`, `intl-idn`/`intl-normalizer`/`uuid` `1.43.0`, `ctype` `1.37.0` | mbstring, ctype, intl-idn, intl-normalizer, intl-grapheme, uuid (nur ohne Extension aktiv) | Transitiv |
+| Util | `polyfill-*` | `mbstring` `1.44.1`, `intl-idn`/`intl-normalizer` `1.43.0`, `ctype` `1.37.0` | mbstring, ctype, intl-idn, intl-normalizer (nur ohne Extension aktiv) | Transitiv |
 | PDF | `dompdf` | `3.1.6` (mit `php-css-parser` 9.5.0, `html5` 2.13.0) | PDF-Erzeugung | System |
 | Intern | `css/js/images` | intern | 365CMS-eigene Runtime-Dateien | Admin / Frontend / Member |
 
@@ -50,7 +47,7 @@
 
 ## Upstream-Quellen (Website & GitHub) <!-- UPDATED: 2026-11-13 -->
 
-Vollständige Liste aller **Fremd-Assets** unter `CMS/assets/` und `CMS/vendor/` mit offizieller Website und GitHub-Repository. Interne 365CMS-Dateien (`css/`, `js/`, `images/`, `autoload.php`) sind nicht enthalten.
+Vollständige Liste aller **Fremd-Assets** unter `CMS/assets/` mit offizieller Website und GitHub-Repository. Interne 365CMS-Dateien (`css/`, `js/`, `images/`, `autoload.php`) sind nicht enthalten.
 
 **Lizenzen:** 365CMS steht unter `AGPL-3.0-or-later` (seit 4.2.16, wegen `poliander/cron` unter GPL-3.0-or-later). Lizenztexte und Hinweise aller Komponenten: [`CMS/THIRD-PARTY-NOTICES.md`](../../CMS/THIRD-PARTY-NOTICES.md), fehlende Texte unter `CMS/licenses/`. Neue Komponenten brauchen eine Lizenz, die mit AGPL-3.0 vereinbar ist; eine automatische Prüfung (Suite `security`) gleicht das mit der Spalte *Lizenz* der Tabellen unten ab.
 
@@ -62,10 +59,9 @@ Hinweise zum Abgleich:
 
 - `firebase/php-jwt` wird inzwischen unter **`googleapis/php-jwt`** gepflegt; der Paketname auf Packagist bleibt `firebase/php-jwt`.
 - `nesbot/carbon` liegt inzwischen unter **`CarbonPHP/carbon`**, die Doku unter `carbonphp.github.io/carbon`. Am 10.12.2026 wegen zweier Advisories (quadratische Laufzeit in `isoFormat()` und `CarbonInterval::fromString()`, betroffen bis 3.15.1) auf 3.15.2 angehoben; die neue Abhängigkeit `symfony/polyfill-time` wird nicht gebündelt und steht deshalb in `.github/deps/composer.json` unter `replace`.
-- `symfony/ai-platform` ist ein Read-only-Split des Monorepos [symfony/ai](https://github.com/symfony/ai); Issues und PRs gehen dorthin.
 - Die Symfony-Contracts werden aus dem Sammel-Repo `symfony/contracts` übernommen (Unterordner `Deprecation`, `EventDispatcher`, `HttpClient`, `Service`, `Translation`).
 - `psr/simple-cache` wird nur von `ldaprecord` benötigt und fehlte bisher in den Listen.
-- `symfony/polyfill-ctype` und `symfony/property-access` haben keinen eigenen Split-Tag für jeden Monorepo-Stand: maßgeblich ist der letzte Tag, in dem sich die Komponente geändert hat (`1.37.0` bzw. `8.1.4`), auch wenn die Dateien aus `polyfill-1.43.0.zip` bzw. `symfony-8.1.8.zip` stammen.
+- `symfony/polyfill-ctype` hat keinen eigenen Split-Tag für jeden Monorepo-Stand: maßgeblich ist der letzte Tag, in dem sich die Komponente geändert hat (`1.37.0`), auch wenn die Dateien aus `polyfill-1.43.0.zip` stammen.
 - `melbahja/seo` ist Stand `3.1.0` mit fünf lokal angepassten Dateien (`src/Utils/Utils.php`, `src/Utils/HttpClient.php` (ohne `curl_close()`, seit PHP 8.5 veraltet), `src/Sitemap/LinksBuilder.php`, `src/Sitemap/IndexBuilder.php`, `src/Interfaces/SitemapBuilderInterface.php`); `lbuchs/webauthn` 2.2.0 ist in `WebAuthn.php` lokal angepasst (`_checkOrigin()` nur exakte RP-ID oder Subdomain, ohne `curl_close()`; Release-Prüfung 4.1.0, SEC-410-17/FUN-410-40); `poliander/cron` 3.4.0 weicht nur in der Herkunftsangabe im Dateikopf von `CronExpression.php` ab.
 - `@tabler/core` 1.8.6 enthält in `tabler.min.js` Bootstrap `5.3.8` und `@popperjs/core` `2.11.8`; beide werden in `.github/deps/package.json` mitgeführt.
 - `league/commonmark` und seine vier Abhängigkeiten liegen nicht als Ordnerkopie vor, sondern als **eine gescopte Datei** `CMS/assets/commonmark/commonmark.php` (Namensraum `CMS\Vendor\…`, nur die transitiv benötigten 247 von 378 Dateien, Kommentare entfernt). Die Zeilen oben nennen deshalb dieselbe Datei; Bau, Prüfsummen und Lizenzen stehen in [commonmark/README.md](commonmark/README.md). `symfony/polyfill-php80` ist per `replace` ausgeblendet (PHP ≥ 8.4), `symfony/deprecation-contracts` deckt `symfony/contracts` ab, `psr/event-dispatcher` liegt schon unter `CMS/assets/psr/`.
@@ -100,21 +96,7 @@ Hinweise zum Abgleich:
 | Cron | `poliander/cron` | `CMS/assets/cron/` | 3.4.0 | 3.4.0 | GPL-3.0-or-later | [packagist.org/packages/poliander/cron](https://packagist.org/packages/poliander/cron) | [poliander/cron](https://github.com/poliander/cron) |
 | i18n | `symfony/translation` | `CMS/assets/translation/` | 8.2.2 | 8.2.2 | MIT | [symfony.com/components/Translation](https://symfony.com/components/Translation) | [symfony/translation](https://github.com/symfony/translation) |
 | i18n | `symfony/yaml` | `CMS/assets/yaml/` | 8.2.2 | 8.2.2 | MIT | [symfony.com/components/Yaml](https://symfony.com/components/Yaml) | [symfony/yaml](https://github.com/symfony/yaml) |
-| AI | `symfony/ai-platform` | `CMS/assets/ai-platform/` | 0.15.0 | 0.15.0 | MIT | [ai.symfony.com](https://ai.symfony.com/) | [symfony/ai-platform](https://github.com/symfony/ai-platform) |
-| AI (transitiv) | `symfony/serializer` | `CMS/assets/serializer/` | 8.2.2 | 8.2.2 | MIT | [symfony.com/components/Serializer](https://symfony.com/components/Serializer) | [symfony/serializer](https://github.com/symfony/serializer) |
-| AI (transitiv) | `symfony/property-info` | `CMS/assets/property-info/` | 8.2.2 | 8.2.2 | MIT | [symfony.com/components/PropertyInfo](https://symfony.com/components/PropertyInfo) | [symfony/property-info](https://github.com/symfony/property-info) |
-| AI (transitiv) | `symfony/property-access` | `CMS/assets/property-access/` | 8.2.2 | 8.2.2 | MIT | [symfony.com/components/PropertyAccess](https://symfony.com/components/PropertyAccess) | [symfony/property-access](https://github.com/symfony/property-access) |
-| AI (transitiv) | `symfony/type-info` | `CMS/assets/type-info/` | 8.2.1 | 8.2.1 | MIT | [symfony.com/components/TypeInfo](https://symfony.com/components/TypeInfo) | [symfony/type-info](https://github.com/symfony/type-info) |
-| AI (transitiv) | `symfony/uid` | `CMS/assets/uid/` | 8.2.1 | 8.2.1 | MIT | [symfony.com/components/Uid](https://symfony.com/components/Uid) | [symfony/uid](https://github.com/symfony/uid) |
-| AI (transitiv) | `symfony/string` | `CMS/assets/string/` | 8.2.2 | 8.2.2 | MIT | [symfony.com/components/String](https://symfony.com/components/String) | [symfony/string](https://github.com/symfony/string) |
-| AI (transitiv) | `symfony/event-dispatcher` | `CMS/assets/event-dispatcher/` | 8.2.1 | 8.2.1 | MIT | [symfony.com/components/EventDispatcher](https://symfony.com/components/EventDispatcher) | [symfony/event-dispatcher](https://github.com/symfony/event-dispatcher) |
-| AI (transitiv) | `oskarstark/enum-helper` | `CMS/assets/oskarstark-enum-helper/` | 1.9.0 | 1.9.0 | MIT | [packagist.org/packages/oskarstark/enum-helper](https://packagist.org/packages/oskarstark/enum-helper) | [OskarStark/enum-helper](https://github.com/OskarStark/enum-helper) |
-| AI (transitiv) | `phpdocumentor/reflection-common` | `CMS/assets/phpdocumentor-reflection-common/` | 2.2.1 | 2.2.1 | MIT | [phpdoc.org](https://www.phpdoc.org/) | [phpDocumentor/ReflectionCommon](https://github.com/phpDocumentor/ReflectionCommon) |
-| AI (transitiv) | `phpdocumentor/reflection-docblock` | `CMS/assets/phpdocumentor-reflection-docblock/` | 6.0.3 | 6.0.3 | MIT | [phpdoc.org](https://www.phpdoc.org/) | [phpDocumentor/ReflectionDocBlock](https://github.com/phpDocumentor/ReflectionDocBlock) |
-| AI (transitiv) | `phpdocumentor/type-resolver` | `CMS/assets/phpdocumentor-type-resolver/` | 2.1.1 | 2.1.1 | MIT | [phpdoc.org](https://www.phpdoc.org/) | [phpDocumentor/TypeResolver](https://github.com/phpDocumentor/TypeResolver) |
-| AI (transitiv) | `phpstan/phpdoc-parser` | `CMS/assets/phpstan-phpdoc-parser/` | 2.6.1 | 2.6.1 | MIT | [phpstan.org](https://phpstan.org/) | [phpstan/phpdoc-parser](https://github.com/phpstan/phpdoc-parser) |
-| AI (transitiv) | `webmozart/assert` | `CMS/assets/webmozart-assert/` | 2.6.0 | 2.6.0 | MIT | [packagist.org/packages/webmozart/assert](https://packagist.org/packages/webmozart/assert) | [webmozarts/assert](https://github.com/webmozarts/assert) |
-| AI (transitiv) | `doctrine/deprecations` | `CMS/assets/doctrine-deprecations/` | 1.2.0 | 1.2.0 | MIT | [doctrine-project.org](https://www.doctrine-project.org/) | [doctrine/deprecations](https://github.com/doctrine/deprecations) |
+| Mail | `symfony/event-dispatcher` | `CMS/assets/event-dispatcher/` | 8.2.1 | 8.2.1 | MIT | [symfony.com/components/EventDispatcher](https://symfony.com/components/EventDispatcher) | [symfony/event-dispatcher](https://github.com/symfony/event-dispatcher) |
 | Util | `nesbot/carbon` | `CMS/assets/Carbon/` | 3.17.0 | 3.17.0 | MIT | [carbonphp.github.io/carbon](https://carbonphp.github.io/carbon/) | [CarbonPHP/carbon](https://github.com/CarbonPHP/carbon) |
 | Util | `symfony/clock` | `CMS/assets/clock/` | 8.2.0 | 8.2.0 | MIT | [symfony.com/components/Clock](https://symfony.com/components/Clock) | [symfony/clock](https://github.com/symfony/clock) |
 | Util | `symfony/contracts (service, translation, event-dispatcher, http-client, deprecation)` | `CMS/assets/symfony-contracts/` | 3.8.1 | 3.8.1 | MIT | [symfony.com](https://symfony.com/) | [symfony/contracts](https://github.com/symfony/contracts) |
@@ -122,8 +104,6 @@ Hinweise zum Abgleich:
 | Util | `symfony/polyfill-ctype` | `CMS/assets/polyfill-ctype/` | 1.37.0 | 1.37.0 | MIT | [symfony.com/components/Polyfill Ctype](https://symfony.com/components/Polyfill%20Ctype) | [symfony/polyfill-ctype](https://github.com/symfony/polyfill-ctype) |
 | Util | `symfony/polyfill-intl-idn` | `CMS/assets/polyfill-intl-idn/` | 1.43.0 | 1.43.0 | MIT | [symfony.com/components/Polyfill Intl Idn](https://symfony.com/components/Polyfill%20Intl%20Idn) | [symfony/polyfill-intl-idn](https://github.com/symfony/polyfill-intl-idn) |
 | Util | `symfony/polyfill-intl-normalizer` | `CMS/assets/polyfill-intl-normalizer/` | 1.43.0 | 1.43.0 | MIT | [symfony.com/components/Polyfill Intl Normalizer](https://symfony.com/components/Polyfill%20Intl%20Normalizer) | [symfony/polyfill-intl-normalizer](https://github.com/symfony/polyfill-intl-normalizer) |
-| Util | `symfony/polyfill-intl-grapheme` | `CMS/assets/polyfill-intl-grapheme/` | 1.44.1 | 1.44.1 | MIT | [symfony.com/components/Polyfill Intl Grapheme](https://symfony.com/components/Polyfill%20Intl%20Grapheme) | [symfony/polyfill-intl-grapheme](https://github.com/symfony/polyfill-intl-grapheme) |
-| Util | `symfony/polyfill-uuid` | `CMS/assets/polyfill-uuid/` | 1.43.0 | 1.43.0 | MIT | [symfony.com/components/Polyfill UUID](https://symfony.com/components/Polyfill%20UUID) | [symfony/polyfill-uuid](https://github.com/symfony/polyfill-uuid) |
 | PSR | `psr/log` | `CMS/assets/psr/Log/` | 3.0.2 | 3.0.2 | MIT | [php-fig.org/psr/psr-3](https://www.php-fig.org/psr/psr-3/) | [php-fig/log](https://github.com/php-fig/log) |
 | PSR | `psr/container` | `CMS/assets/psr/Container/` | 2.0.2 | 2.0.2 | MIT | [php-fig.org/psr/psr-11](https://www.php-fig.org/psr/psr-11/) | [php-fig/container](https://github.com/php-fig/container) |
 | PSR | `psr/event-dispatcher` | `CMS/assets/psr/EventDispatcher/` | 1.0.0 | 1.0.0 | MIT | [php-fig.org/psr/psr-14](https://www.php-fig.org/psr/psr-14/) | [php-fig/event-dispatcher](https://github.com/php-fig/event-dispatcher) |
@@ -163,21 +143,21 @@ Hinweise zum Abgleich:
 | Editor.js-Plugin | `editorjs-undo` | `CMS/assets/editorjs/undo.umd.js` | 2.0.28 | 2.0.28 | MIT | [npmjs.com/package/editorjs-undo](https://www.npmjs.com/package/editorjs-undo) | [kommitters/editorjs-undo](https://github.com/kommitters/editorjs-undo) |
 | Editor.js-Plugin | `editorjs-drag-drop` | `CMS/assets/editorjs/drag-drop.umd.js` | 1.1.16 | 1.1.16 | MIT | [npmjs.com/package/editorjs-drag-drop](https://www.npmjs.com/package/editorjs-drag-drop) | [kommitters/editorjs-drag-drop](https://github.com/kommitters/editorjs-drag-drop) |
 
-### Dompdf-Vendor-Bundle unter `CMS/vendor/dompdf/`
+### PDF: Dompdf und Abhängigkeiten
 
 | Kategorie | Paket | Runtime-Pfad | Runtime-Stand | Upstream aktuell | Lizenz | Website | GitHub |
 |---|---|---|---|---|---|---|---|
-| PDF (Vendor) | `dompdf/dompdf` | `CMS/vendor/dompdf/dompdf/dompdf/` | 3.1.6 | 3.1.6 | LGPL-2.1 | [dompdf.github.io](https://dompdf.github.io/) | [dompdf/dompdf](https://github.com/dompdf/dompdf) |
-| PDF (Vendor) | `dompdf/php-font-lib` | `CMS/vendor/dompdf/dompdf/php-font-lib/` | 1.0.2 | 1.0.2 | LGPL-2.1-or-later | [packagist.org/packages/dompdf/php-font-lib](https://packagist.org/packages/dompdf/php-font-lib) | [dompdf/php-font-lib](https://github.com/dompdf/php-font-lib) |
-| PDF (Vendor) | `dompdf/php-svg-lib` | `CMS/vendor/dompdf/dompdf/php-svg-lib/` | 1.0.2 | 1.0.2 | LGPL-3.0-or-later | [packagist.org/packages/dompdf/php-svg-lib](https://packagist.org/packages/dompdf/php-svg-lib) | [dompdf/php-svg-lib](https://github.com/dompdf/php-svg-lib) |
-| PDF (Vendor) | `masterminds/html5` | `CMS/vendor/dompdf/masterminds/html5/` | 2.13.0 | 2.13.0 | MIT | [masterminds.github.io/html5-php](https://masterminds.github.io/html5-php/) | [Masterminds/html5-php](https://github.com/Masterminds/html5-php) |
-| PDF (Vendor) | `sabberworm/php-css-parser` | `CMS/vendor/dompdf/sabberworm/php-css-parser/` | 9.5.0 | 9.5.0 | MIT | [packagist.org/packages/sabberworm/php-css-parser](https://packagist.org/packages/sabberworm/php-css-parser) | [MyIntervals/PHP-CSS-Parser](https://github.com/MyIntervals/PHP-CSS-Parser) |
+| PDF | `dompdf/dompdf` | `CMS/assets/dompdf/` | 3.1.6 | 3.1.6 | LGPL-2.1 | [dompdf.github.io](https://dompdf.github.io/) | [dompdf/dompdf](https://github.com/dompdf/dompdf) |
+| PDF | `dompdf/php-font-lib` | `CMS/assets/dompdf-php-font-lib/` | 1.0.2 | 1.0.2 | LGPL-2.1-or-later | [packagist.org/packages/dompdf/php-font-lib](https://packagist.org/packages/dompdf/php-font-lib) | [dompdf/php-font-lib](https://github.com/dompdf/php-font-lib) |
+| PDF | `dompdf/php-svg-lib` | `CMS/assets/dompdf-php-svg-lib/` | 1.0.2 | 1.0.2 | LGPL-3.0-or-later | [packagist.org/packages/dompdf/php-svg-lib](https://packagist.org/packages/dompdf/php-svg-lib) | [dompdf/php-svg-lib](https://github.com/dompdf/php-svg-lib) |
+| PDF | `masterminds/html5` | `CMS/assets/masterminds-html5/` | 2.13.0 | 2.13.0 | MIT | [masterminds.github.io/html5-php](https://masterminds.github.io/html5-php/) | [Masterminds/html5-php](https://github.com/Masterminds/html5-php) |
+| PDF | `sabberworm/php-css-parser` | `CMS/assets/sabberworm-php-css-parser/` | 9.5.0 | 9.5.0 | MIT | [packagist.org/packages/sabberworm/php-css-parser](https://packagist.org/packages/sabberworm/php-css-parser) | [MyIntervals/PHP-CSS-Parser](https://github.com/MyIntervals/PHP-CSS-Parser) |
 
 ---
 
 ## Versionsüberwachung (Dependabot / Trivy)
 
-Die Bundles unter `CMS/assets/` und `CMS/vendor/dompdf/` sind Kopien ohne Lockfile; weder Dependabot noch Trivy können dort Versionen erkennen. Die Spiegel-Manifeste unter `.github/deps/`, `.github/dependabot.yml` und `.github/workflows/security.yml` wurden am 27.12.2026 (Commit `a48e4ba`) aus dem Repository entfernt. **Seitdem gibt es keine automatische Überwachung.** Die Test-Suite `security` erwartet diese Dateien noch und schlägt deshalb fehl.
+Die Bundles unter `CMS/assets/` sind Kopien ohne Lockfile; weder Dependabot noch Trivy können dort Versionen erkennen. Die Spiegel-Manifeste unter `.github/deps/`, `.github/dependabot.yml` und `.github/workflows/security.yml` wurden am 27.12.2026 (Commit `a48e4ba`) aus dem Repository entfernt. **Seitdem gibt es keine automatische Überwachung.** Die Test-Suite `security` erwartet diese Dateien noch und schlägt deshalb fehl.
 
 Der letzte Stand der Manifeste und das Build-Skript für das CommonMark-Bündel liegen in der Git-Historie, zum Beispiel:
 
@@ -198,7 +178,7 @@ Grenzen: Die lokal gebauten Editor.js-Plugins `link` und `hyperlink` sind keinem
 
 ## Runtime-Details <!-- UPDATED: 2026-11-13 -->
 
-Die produktive Detaildoku richtet sich nach den **Laufzeitpfaden in `CMS/assets/`** und dem dokumentierten Vendor-Sonderfall `CMS/vendor/dompdf/`.
+Die produktive Detaildoku richtet sich nach den **Laufzeitpfaden in `CMS/assets/`**.
 
 Wichtig im aktuellen Stand:
 
@@ -208,7 +188,6 @@ Wichtig im aktuellen Stand:
 - `tabler`, `tabler-icons` und `PhotoSwipe` werden nur mit ihren tatsächlich geladenen Dateien übernommen (keine RTL-/Map-/SVG-Font-/Varianten-Dateien)
 - `tntsearch` liegt produktiv bewusst aufgeteilt in `tntsearchsrc/` und `tntsearchhelper/`
 - `images/` enthält produktive Dashboard-, Logo- und Branding-Bestände
-- `ai-platform/` enthält die produktiv registrierte Symfony-AI-Platform-Basis inklusive aller Pflichtabhängigkeiten; Provider-Bridges und `symfony/http-client` bleiben separat zu bewerten
 - Bibliotheken werden ohne `Test*/`, `Command/`, `DataCollector/`, `DependencyInjection/`, Extractor- und Framework-Integrationsordner übernommen
 
 ---
@@ -234,9 +213,9 @@ cms_asset_url('images/LOGO_365CMS-75px.png')
 ## Pfad, Autoload und Sonderfälle <!-- UPDATED: 2026-09-26 -->
 
 - **Runtime-Pfad:** `CMS/assets/`
-- **Zentraler Autoloader:** `CMS/assets/autoload.php`: PSR-4-Map (`cms_vendor_psr4_map()`), Composer-`files`-Bootstraps (Polyfills, `trigger_deprecation()`, `Clock\now()`, `String\u()`) und Classmap für den `Normalizer`-Stub
+- **Zentraler Autoloader:** `CMS/assets/autoload.php`: PSR-4-Map (`cms_vendor_psr4_map()`), Composer-`files`-Bootstraps (Polyfills, `trigger_deprecation()`, `Clock\now()`) und Classmap für den `Normalizer`-Stub
 - **Neue Library aufnehmen:** Paket ohne Tests/Tooling nach `CMS/assets/<name>/` kopieren, Präfix in `cms_vendor_psr4_map()` eintragen, ggf. `files` ergänzen und in `CMS/core/VendorRegistry.php` (Bundle + ggf. Funktions-Probe) registrieren
-- **Vendor-Sonderfall:** `CMS/vendor/dompdf/` wird separat über `CMS/vendor/dompdf/autoload.php` geladen
+- **PDF:** Dompdf und seine vier Abhängigkeiten liegen seit 4.3.4 als eigene Ordner unter `CMS/assets/` und laden über denselben Autoloader; `CMS/vendor/` gibt es nicht mehr
 - **Gescopte Bündel:** Eine Bibliothek mit vielen kleinen Dateien und Abhängigkeiten, die Plugins ebenfalls mitbringen könnten (heute nur `league/commonmark`), liegt als eine Datei unter `CMS/assets/<name>/<name>.php` mit allen Namensräumen unter `CMS\Vendor\` (keine Kollision mit fremden Kopien, die sonst einen Fatal Error auslösen). Der Assets-Autoloader lädt die Datei beim ersten Zugriff auf ein Präfix (`static $bundles` in `autoload.php`). Die Datei ist generiert und wird nie von Hand geändert: Build-Skript in `.github/deps/`, Eingabe ist die Lockdatei, `--verify` prüft byte-gleiche Reproduzierbarkeit, `.gitattributes` hält die Zeilenenden fest (`-text`), ein automatischer Test vergleicht Kopf, Prüfsumme und Lizenz mit Lockdatei und `DOC/assets/<name>/README.md`.
 - **SunEditor-Sonderfall:** Die Runtime wird aus `dist/` plus `src/langs/de.js` übernommen; das Archiv `CMS_ASSETS/suneditor-3.4.3.zip` enthält dafür den Inhalt des npm-Pakets `suneditor@3.4.3` (GitHub-Quellarchive enthalten kein `dist/`). Seit 3.x müssen Toolbar-Plugins beim `SUNEDITOR.create()` explizit übergeben werden (`plugins`), Inhalte laufen über `value`/`$.html.get()`/`$.html.set()` und Änderungen über `events.onChange`
 - **Editor.js-Sonderfall:** Der Runtime-Vertrag folgt `CMS/core/Services/EditorJs/EditorJsAssetService.php`, nicht dem kompletten Plugin-Baum; `delimiter.umd.js` entspricht dem npm-Build `@coolbytes/editorjs-delimiter@1.0.4` (`dist/bundle.js` ohne `sourceMappingURL`-Kommentar)
@@ -246,12 +225,12 @@ Zusätzliche Hinweise:
 
 - `cookieconsent`, `filepond`, `elfinder`, `simplepie` und `gridjs` sind keine Runtime-Bundles mehr und wurden in `3.4.02` aus `CMS/assets/` entfernt; ihre historischen READMEs unter `DOC/assets/` (inkl. `msgraph`) wurden in `3.4.19` gelöscht
 - die produktiv eingebundenen Symfony-8.1-Bundles deklarieren `PHP >= 8.4.1`; der Code führt diese Untergrenze seit `3.4.18` als `CMS\Version::MIN_PHP` und wertet sie zusammen mit `CMS_MIN_PHP_VERSION` aus (`Version::minimumPhp()`)
-- `.htaccess` sperrt `vendor/` komplett sowie PHP-/Metadaten-/versteckte Dateien unter `assets/`
+- `.htaccess` sperrt PHP-/Metadaten-/versteckte Dateien unter `assets/`
 - **CSP-Vertrag:** Inline-`<script>`/`<style>` nur mit `Security::instance()->nonceAttr()`; keine Inline-Event-Handler (`onclick` …), stattdessen `data-cms-*`-Attribute aus `js/cms-inline-actions.js`; `style="`-Attribute bleiben per CSP blockiert (`style-src-attr`); `CMS\Http\InlineStyleRewriter` (`core/Http/InlineStyleRewriter.php`, gestartet in `Bootstrap::run()`) überführt sie in vollständigen HTML-Antworten serverseitig in Klassen plus einen `<style nonce>`-Block vor `</head>`. Unsichere Werte (`{ } < > @ \`, Kommentare) bleiben blockiert; Fragmente, Downloads, Antworten mit `Content-Length`, gestreamte oder > 4 MB große Ausgaben bleiben unverändert; per JavaScript eingefügte Style-Attribute werden nicht umgeschrieben (dort CSSOM `el.style.*` nutzen).
 - `js/tabler-bootstrap-bridge.js` stellt `window.bootstrap` für Tabler ab 1.4 (`window.tabler`, in 1.6 weiterhin `window.tabler.bootstrap`) bereit
 - seit `3.3.42` sind Tabler Icons produktiv lokal unter `CMS/assets/tabler-icons/` eingebunden; der Admin-Header lädt keine externen jsDelivr-/Tabler-Icon-Webfonts mehr
 - `DOC/FILELIST.md` bleibt die lesbare Strukturreferenz für die aktuelle Runtime-Oberfläche
-- seit `4.3.4` liefert 365CMS keine Upstream-Dateien mehr mit, die zur Laufzeit niemand lädt: Upstream-`README.md`/`CHANGELOG.md` in `ai-platform`, `mailer`, `mime`, `translation` und `melbahja-seo`, die nur als Herkunftsangabe dienenden `composer.json` in `bacon-qr-code`, `dasprid-enum`, `doctrine-lexer`, `melbahja-seo`, `polyfill-ctype`, `polyfill-intl-idn`, `polyfill-intl-normalizer`, `polyfill-mbstring`, `psr/{Log,Clock,SimpleCache,EventDispatcher}` und `symfony-contracts` (samt Unterpaketen), das Entwickler-Skript `translation/Resources/bin/`, die Upstream-Testdatei unter `ai-platform/src/Result/Stream/Delta/Tests/`, die alternativen HTMLPurifier-Einstiegspunkte (`HTMLPurifier.{kses,func,includes,safe-includes,path,composer}.php`, geladen wird nur `HTMLPurifier.auto.php`) und die Vorlage `HTMLPurifier/DefinitionCache/Decorator/Template.php.in`. Die `LICENSE`-Dateien bleiben erhalten; die genauen Stände stehen in `.github/deps/composer.lock`. Beim nächsten Bundle-Update diese Dateien nicht wieder einspielen. Die `composer.json` der Pakete, die `Bootstrap` und `VendorRegistry` zur Versionsanzeige lesen, bleiben dagegen Pflicht.
+- seit `4.3.4` liefert 365CMS keine Upstream-Dateien mehr mit, die zur Laufzeit niemand lädt: Upstream-`README.md`/`CHANGELOG.md` in `mailer`, `mime`, `translation` und `melbahja-seo`, die nur als Herkunftsangabe dienenden `composer.json` in `bacon-qr-code`, `dasprid-enum`, `doctrine-lexer`, `melbahja-seo`, `polyfill-ctype`, `polyfill-intl-idn`, `polyfill-intl-normalizer`, `polyfill-mbstring`, `psr/{Log,Clock,SimpleCache,EventDispatcher}` und `symfony-contracts` (samt Unterpaketen), das Entwickler-Skript `translation/Resources/bin/`, die alternativen HTMLPurifier-Einstiegspunkte (`HTMLPurifier.{kses,func,includes,safe-includes,path,composer}.php`, geladen wird nur `HTMLPurifier.auto.php`) und die Vorlage `HTMLPurifier/DefinitionCache/Decorator/Template.php.in`. Die `LICENSE`-Dateien bleiben erhalten; die genauen Stände stehen in `.github/deps/composer.lock`. Beim nächsten Bundle-Update diese Dateien nicht wieder einspielen. Die `composer.json` der Pakete, die `Bootstrap` und `VendorRegistry` zur Versionsanzeige lesen, bleiben dagegen Pflicht.
 
 ---
 
@@ -260,13 +239,11 @@ Zusätzliche Hinweise:
 Neu dokumentierte, aber noch nicht produktiv integrierte Pakete:
 
 - `symfony/cache` als `CMS_ASSETS/cache-8.1.8.zip`
-- `phpstan/phpstan` als `CMS_ASSETS/phpstan-2.2.16.zip` (Entwicklungswerkzeug für statische Analyse, kein Runtime-Paket; die AI-Platform nutzt nur `phpstan/phpdoc-parser`)
+- `phpstan/phpstan` als `CMS_ASSETS/phpstan-2.2.16.zip` (Entwicklungswerkzeug für statische Analyse, kein Runtime-Paket)
 
 Diese Kandidaten sind im aktuellen Core **nicht aktiv verdrahtet**. Die Code- und Laufzeitprüfung zeigte hierfür keine produktiven Referenzen in `CMS/**`; deshalb wurden sie beim Refresh nach `3.4.00` bewusst nicht in die aktive Runtime übernommen.
 
 Tabler Icons waren früher ebenfalls Beobachtungskandidat, sind seit `3.3.42` aber gezielt als lokales Runtime-Bundle nach `CMS/assets/tabler-icons/` übernommen und ersetzen dort den früheren CDN-Request.
-
-Wichtig dazu: `symfony/ai-platform` gehört **nicht mehr** in diese Liste, weil die Basis jetzt bewusst produktiv unter `CMS/assets/ai-platform/` gespiegelt, über `CMS/assets/autoload.php` auflösbar gemacht und in `Diagnose -> Assets` registriert wurde.
 
 Hinweis zum jüngsten Bereinigungsschritt:
 
@@ -286,7 +263,9 @@ Die kanonische AI-Konzeption liegt in [../ai/AI-SERVICES.md](../ai/AI-SERVICES.m
 
 ## Prüfstand 2026-12-27 (Asset-Update 4.3.4)
 
-- Geändert: die Pakete mit neuem Stand in den Tabellen oben, darunter die Hauptversionen `phpdocumentor/reflection-docblock` 6, `type-resolver` 2 und `webmozart/assert` 2; neue Upstream-Dateien wurden ohne Framework-Integration (`*Bundle.php`, `Resources/config/`, `CacheWarmer/`) übernommen.
+- Geändert: die Pakete mit neuem Stand in den Tabellen oben; neue Upstream-Dateien wurden ohne Framework-Integration (`*Bundle.php`, `Resources/config/`, `CacheWarmer/`) übernommen.
+- Nutzungsprüfung: entfernt wurden 16 Pakete, die weder der Core noch ein genutztes Paket lädt: `ai-platform`, `serializer`, `property-info`, `property-access`, `type-info`, `uid`, `string`, `polyfill-uuid`, `polyfill-intl-grapheme`, `oskarstark-enum-helper`, `phpdocumentor-reflection-common`, `phpdocumentor-reflection-docblock`, `phpdocumentor-type-resolver`, `phpstan-phpdoc-parser`, `webmozart-assert`, `doctrine-deprecations`.
+- Dompdf und seine vier Abhängigkeiten sind von `CMS/vendor/dompdf/` nach `CMS/assets/` umgezogen.
 - Tabler Icons liegen seit 3.62.0 als Teilschriften je Kategorie vor (`fonts/tabler-icons.<kategorie>.woff2`, `unicode-range`); die früheren Gesamtdateien `tabler-icons.{ttf,woff,woff2}` sind entfallen. Keine der bisher verwendeten Icon- oder Tabler-Klassen ist weggefallen.
 - Unverändert aktuell: `photoswipe`, `suneditor`, `dompdf` (ohne `masterminds/html5`), `lbuchs/webauthn`, `twofactorauth`, `bacon-qr-code`, PSR-Pakete.
 - Schriften unter `CMS/assets/fonts/` wurden nicht geprüft.
@@ -315,7 +294,7 @@ Abgleich mit `CMS/assets/`, `CMS/assets/autoload.php` und `CMS/core/VendorRegist
 | `commonmark` (Bündel) | 2.10.7 (4.2.0) | `Community\Support\ContentRenderer` (Markdown der Community) über `assets/autoload.php` (Präfixe `CMS\Vendor\…`); Probe in `VendorRegistry` |
 | `Carbon` | 3.15.2 | `time_ago()` in `includes/functions/redirects-auth.php` |
 | `suneditor` | 3.4.3 | `EditorService` (Member-Profil), nur bei `setting_editor_type = suneditor` |
-| `dompdf` | 3.1.6 | `CMS/vendor/dompdf/`, `PdfService` (z. B. PDF-Export im Router) |
+| `dompdf` | 3.1.6 | `CMS/assets/dompdf/`, `PdfService` (z. B. PDF-Export im Router) |
 | `images/` | 6 PNG + `plugin-not-found.svg` | Logos, Dashboard-Icons, Member-Platzhalter |
 
 Nicht (mehr) im Repository: `cookieconsent`, `filepond`, `elfinder`, `gridjs`, `simplepie`, `msgraph` unter `CMS/assets/` sowie der Staging-Ordner `ASSETS/` im Repository-Root. Upstream-Updates werden seit 2026-10-04 als ZIP-Archive unter `CMS_ASSETS/` im Repository-Root abgelegt (nicht deployt). Die Unterordner-READMEs dieser Pakete wurden in `3.4.19` aus `DOC/assets/` entfernt.

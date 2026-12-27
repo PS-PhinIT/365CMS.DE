@@ -6,16 +6,20 @@ Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzu
 
 ## [4.3.4] - 2026-12-27
 
-Aktualisierung der mitgelieferten Bibliotheken unter `CMS/assets/` und `CMS/vendor/`.
+Aktualisierung und Bereinigung der mitgelieferten Bibliotheken; alle liegen jetzt unter `CMS/assets/`.
 
 ### Geändert
-- PHP-Bibliotheken: `symfony/mailer`, `mime`, `serializer`, `property-info`, `property-access`, `string`, `translation`, `yaml` 8.2.2; `symfony/type-info`, `uid`, `event-dispatcher` 8.2.1; `symfony/clock` 8.2.0; `symfony/contracts` 3.8.1; `symfony/polyfill-mbstring` und `polyfill-intl-grapheme` 1.44.1; `symfony/ai-platform` 0.15.0; `nesbot/carbon` 3.17.0; `league/commonmark` 2.11.5 mit `nette/utils` 4.1.7; `masterminds/html5` 2.13.0 (Dompdf); `directorytree/ldaprecord` 4.1.4; `firebase/php-jwt` 7.3.1; `melbahja/seo` 3.1.0; `poliander/cron` 3.4.0; `teamtnt/tntsearch` 5.4.0; `ezyang/htmlpurifier` 4.19.1; `egulias/email-validator` 4.0.5; `doctrine/deprecations` 1.2.0; `oskarstark/enum-helper` 1.9.0; `phpdocumentor/reflection-common` 2.2.1; `phpstan/phpdoc-parser` 2.6.1; dazu die neuen Hauptversionen `phpdocumentor/reflection-docblock` 6.0.3, `phpdocumentor/type-resolver` 2.1.1 und `webmozart/assert` 2.6.0 (Plugins, die die entfernten Klassen `phpDocumentor\Reflection\Types\ClassString`, `Collection`, `InterfaceString`, `ArrayKey` oder `Scalar` direkt verwenden, müssen auf `PseudoTypes\…` umstellen). Lokale Anpassungen bleiben erhalten.
+- PHP-Bibliotheken: `symfony/mailer`, `mime`, `translation`, `yaml` 8.2.2; `symfony/event-dispatcher` 8.2.1; `symfony/clock` 8.2.0; `symfony/contracts` 3.8.1; `symfony/polyfill-mbstring` 1.44.1; `nesbot/carbon` 3.17.0; `league/commonmark` 2.11.5 mit `nette/utils` 4.1.7; `masterminds/html5` 2.13.0 (Dompdf); `directorytree/ldaprecord` 4.1.4; `firebase/php-jwt` 7.3.1; `melbahja/seo` 3.1.0; `poliander/cron` 3.4.0; `teamtnt/tntsearch` 5.4.0; `ezyang/htmlpurifier` 4.19.1; `egulias/email-validator` 4.0.5. Lokale Anpassungen bleiben erhalten.
 - JavaScript/CSS: Tabler 1.8.6, Tabler Icons 3.62.0 (Schrift jetzt in Teildateien je Kategorie), DOMPurify 3.5.2, Editor.js `header` 2.8.9, `paragraph` 2.11.10, `table` 2.4.6.
 - Community: `ContentRenderer::VERSION` 2 wegen des neuen CommonMark-Bündels.
 - Bibliotheksdokumentation und Drittanbieter-Hinweise auf die neuen Stände gebracht.
 
+### Entfernt
+- Ungenutzte Pakete: `symfony/ai-platform` und die nur dafür mitgelieferten `symfony/serializer`, `property-info`, `property-access`, `type-info`, `uid`, `string`, `polyfill-uuid`, `polyfill-intl-grapheme`, `oskarstark/enum-helper`, die drei `phpdocumentor`-Pakete, `phpstan/phpdoc-parser`, `webmozart/assert` und `doctrine/deprecations`. Plugins, die diese Klassen nutzen, müssen sie selbst mitbringen.
+- Verzeichnis `CMS/vendor/`: Dompdf und seine vier Abhängigkeiten liegen unter `CMS/assets/` und laden über den zentralen Autoloader; `vendor/dompdf/autoload.php` gibt es nicht mehr.
+
 ### Sicherheit
-- `symfony/mime`, `mailer` und `serializer`: unter anderem SMTP-Kommando-Einschleusung über nackte Zeilenumbrüche (CVE-2026-149610), Versand an eine andere Domain (CVE-2026-149607) und mehrere Dienstblockaden.
+- `symfony/mime` und `mailer`: unter anderem SMTP-Kommando-Einschleusung über nackte Zeilenumbrüche (CVE-2026-149610), Versand an eine andere Domain (CVE-2026-149607) und mehrere Dienstblockaden.
 - `league/commonmark`: Dienstblockaden durch präpariertes Markdown (u. a. CVE-2026-149507, CVE-2026-147646).
 - `masterminds/html5`: Attribute mit Seitenvorschub-Zeichen konnten beim Parsen gefährlich werden; quadratische Laufzeit.
 - `nesbot/carbon`: quadratische Laufzeit beim Parsen langer Datums- und Dauerangaben.

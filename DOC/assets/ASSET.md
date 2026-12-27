@@ -12,7 +12,7 @@
 ---
 
 ## Aktive Runtime-Bundles <!-- UPDATED: 2026-10-04 -->
-Führende Quelle für **aktive Laufzeitpfade** ist `CMS/assets/` sowie der dokumentierte Sonderfall `CMS/vendor/dompdf/`. Das Root-Verzeichnis `CMS_ASSETS/` (Upstream-Archive als ZIP, früher `ASSETS/`) ist **Staging-/Quellmaterial**, nicht die produktive Wahrheit.
+Führende Quelle für **aktive Laufzeitpfade** ist `CMS/assets/`. Das Root-Verzeichnis `CMS_ASSETS/` (Upstream-Archive als ZIP, früher `ASSETS/`) ist **Staging-/Quellmaterial**, nicht die produktive Wahrheit.
 
 | Library | Runtime-Stand | Zweck | Produktiver Pfad | Quelle (Staging) | Hinweis | Website | GitHub |
 |---|---|---|---|---|---|---|---|
@@ -26,10 +26,9 @@ Führende Quelle für **aktive Laufzeitpfade** ist `CMS/assets/` sowie der dokum
 | `mime` | `8.2.2` | MIME / Anhänge | `CMS/assets/mime/` | Packagist `symfony/mime` 8.2.2 | Symfony-Komponente | [symfony.com/components/Mime](https://symfony.com/components/Mime) | [symfony/mime](https://github.com/symfony/mime) |
 | `translation` | `8.2.2` | i18n | `CMS/assets/translation/` | Packagist `symfony/translation` 8.2.2 | Symfony-Komponente, ohne Command/DataCollector/DI/Extractor | [symfony.com/components/Translation](https://symfony.com/components/Translation) | [symfony/translation](https://github.com/symfony/translation) |
 | `yaml` | `8.2.2` | YAML-Parser (Sprachkataloge) | `CMS/assets/yaml/` | Packagist `symfony/yaml` 8.2.2 | ohne `Command/` | [symfony.com/components/Yaml](https://symfony.com/components/Yaml) | [symfony/yaml](https://github.com/symfony/yaml) |
-| `clock` | `8.2.0` | Clock für Carbon / AI | `CMS/assets/clock/` | Packagist `symfony/clock` 8.2.0 | inkl. `Resources/now.php` (files-Autoload) | [symfony.com/components/Clock](https://symfony.com/components/Clock) | [symfony/clock](https://github.com/symfony/clock) |
+| `clock` | `8.2.0` | Clock für Carbon | `CMS/assets/clock/` | Packagist `symfony/clock` 8.2.0 | inkl. `Resources/now.php` (files-Autoload) | [symfony.com/components/Clock](https://symfony.com/components/Clock) | [symfony/clock](https://github.com/symfony/clock) |
 | `egulias-email-validator` | `4.0.5` | E-Mail-Validierung | `CMS/assets/egulias-email-validator/` | Packagist `egulias/email-validator` | Pflicht für `Mime\Address`/SMTP; benötigt `doctrine-lexer` 3.0.3 | [packagist.org/packages/egulias/email-validator](https://packagist.org/packages/egulias/email-validator) | [egulias/EmailValidator](https://github.com/egulias/EmailValidator) |
-| AI-Platform-Kette | `0.15.0` (ai-platform) / Symfony `8.2.x` | Serializer, PropertyInfo/-Access, TypeInfo, Uid, String, EventDispatcher, enum-helper, phpDocumentor, phpdoc-parser, webmozart/assert, doctrine/deprecations | jeweils `CMS/assets/<paket>/` | `CMS_ASSETS/ai-0.15.0.zip` (`src/platform/`, ohne `src/Bridge/`, `src/Test/`, `dev/`), `serializer` 8.1.12 (Packagist), `property-info-8.1.8`, `type-info-8.1.8`, `uid-8.1.8`, `string-8.1.7`, `event-dispatcher-8.1.5`, PropertyAccess (Komponentenstand `8.1.4`, letzter Split-Tag vor 8.1.8) aus `symfony-8.1.8.zip` | ohne Tests/Command/DataCollector/DI | [ai.symfony.com](https://ai.symfony.com/) | [symfony/ai-platform](https://github.com/symfony/ai-platform) |
-| `polyfill-*` | `1.44.1` (mbstring, intl-grapheme), `1.43.0` (intl-idn, intl-normalizer, uuid), `1.37.0` (ctype) | mbstring, ctype, intl-idn/-normalizer/-grapheme, uuid | `CMS/assets/polyfill-*/` | Packagist `symfony/polyfill-*` | `bootstrap.php` über `files`-Liste im Autoloader | [symfony.com/components/Polyfill Mbstring](https://symfony.com/components/Polyfill%20Mbstring) | [symfony/polyfill](https://github.com/symfony/polyfill) |
+| `polyfill-*` | `1.44.1` (mbstring), `1.43.0` (intl-idn, intl-normalizer), `1.37.0` (ctype) | mbstring, ctype, intl-idn/-normalizer | `CMS/assets/polyfill-*/` | Packagist `symfony/polyfill-*` | `bootstrap.php` über `files`-Liste im Autoloader | [symfony.com/components/Polyfill Mbstring](https://symfony.com/components/Polyfill%20Mbstring) | [symfony/polyfill](https://github.com/symfony/polyfill) |
 | `symfony-contracts` | `3.8.1` | Service-/Translation-/EventDispatcher-/HttpClient-/Deprecation-Contracts | `CMS/assets/symfony-contracts/` | Packagist `symfony/contracts` 3.8.1 | ersetzt den früheren Minimal-Shim; `Cache/` nicht übernommen (kein psr/cache) | [symfony.com](https://symfony.com/) | [symfony/contracts](https://github.com/symfony/contracts) |
 | `tntsearch` | `5.4.0` | Volltextsuche | `CMS/assets/tntsearchsrc/`, `CMS/assets/tntsearchhelper/` | Packagist `teamtnt/tntsearch` 5.4.0 | `src/` und `helper/helpers.php` getrennt gespiegelt | [packagist.org/packages/teamtnt/tntsearch](https://packagist.org/packages/teamtnt/tntsearch) | [teamtnt/tntsearch](https://github.com/teamtnt/tntsearch) |
 | `commonmark` (Bündel) | `2.11.5` (mit `league/config` 1.2.0, `dflydev/dot-access-data` 3.0.3, `nette/schema` 1.4.0, `nette/utils` 4.1.7) | Markdown-Renderer der Community | `CMS/assets/commonmark/commonmark.php`, `CMS/assets/commonmark/LICENSE` | Composer-Install aus `.github/deps/composer.lock` (nicht im Repository) | **eine gescopte, generierte Datei** (Namensraum `CMS\Vendor\…`, 240 von 375 Dateien, Kommentare entfernt); nie von Hand ändern, Bau mit `.github/deps/build-commonmark-bundle.php`, Ablauf und Prüfsummen in [`commonmark/README.md`](commonmark/README.md) | [commonmark.thephpleague.com](https://commonmark.thephpleague.com/) | [thephpleague/commonmark](https://github.com/thephpleague/commonmark) |
@@ -39,7 +38,7 @@ Führende Quelle für **aktive Laufzeitpfade** ist `CMS/assets/` sowie der dokum
 | `htmlpurifier` | `4.19.1` (Tag `v4.19.1`) | XSS-Schutz | `CMS/assets/htmlpurifier/` | Packagist `ezyang/htmlpurifier` (`library/`) | produktive Sanitizer-Basis | [htmlpurifier.org](https://htmlpurifier.org/) | [ezyang/htmlpurifier](https://github.com/ezyang/htmlpurifier) |
 | `melbahja-seo` | `3.1.0` (Tag `v3.1.0`, Commit `2e2f35c`; 5 Dateien unter `src/Sitemap/`, `src/Utils/` (inkl. `HttpClient.php` ohne `curl_close()`), `src/Interfaces/` lokal angepasst) | SEO-Helfer | `CMS/assets/melbahja-seo/` | Packagist `melbahja/seo` | mittelfristig in Core-Services zerlegbar | [packagist.org/packages/melbahja/seo](https://packagist.org/packages/melbahja/seo) | [melbahja/seo](https://github.com/melbahja/seo) |
 | `psr` | Log 3.0.2, EventDispatcher 1.0.0, Container 2.0.2, Clock 1.0.0, SimpleCache 3.0.0 | PSR-Interfaces | `CMS/assets/psr/` | Packagist `psr/*` | vollständige Originalpakete statt Minimal-Shim | [php-fig.org/psr](https://www.php-fig.org/psr/) | [php-fig](https://github.com/php-fig) |
-| `dompdf` | `3.1.6` | PDF-Erzeugung | `CMS/vendor/dompdf/` | `CMS_ASSETS/dompdf-3.1.6.zip` (`dompdf/vendor/`), dazu `PHP-CSS-Parser-9.5.0.zip` und `html5-php-2.13.0.zip` | **kein** `CMS/assets`-Bundle, sondern Vendor-Sonderfall; `sabberworm/php-css-parser` 9.5.0 und `masterminds/html5` 2.13.0 ersetzen die im Dompdf-Archiv enthaltenen 8.9.0/2.10.0, `composer/`-Autoload (inkl. `autoload_files.php`) dafür neu erzeugt | [dompdf.github.io](https://dompdf.github.io/) | [dompdf/dompdf](https://github.com/dompdf/dompdf) |
+| `dompdf` | `3.1.6` | PDF-Erzeugung | `CMS/assets/dompdf*/`, `CMS/assets/masterminds-html5/`, `CMS/assets/sabberworm-php-css-parser/` | `CMS_ASSETS/dompdf-3.1.6.zip` (`dompdf/vendor/`), dazu `PHP-CSS-Parser-9.5.0.zip` und `html5-php-2.13.0.zip` | je Paket ein Ordner, geladen über `assets/autoload.php`; `sabberworm/php-css-parser` 9.5.0 und `masterminds/html5` 2.13.0 ersetzen die im Dompdf-Archiv enthaltenen 8.9.0/2.10.0 | [dompdf.github.io](https://dompdf.github.io/) | [dompdf/dompdf](https://github.com/dompdf/dompdf) |
 | `fonts` | Inter `5.3.0`, JetBrains Mono `5.3.0`, Source Serif 4 `5.3.1` (Fontsource-Variable-Pakete) | Admin-Schriften: UI, Code, Beitragstitel im Editor | `CMS/assets/fonts/<schrift>/` | npm `@fontsource-variable/inter`, `@fontsource-variable/jetbrains-mono`, `@fontsource-variable/source-serif-4` (`files/*-latin-wght-normal.woff2`, `*-latin-ext-wght-normal.woff2`) | nur die variablen WOFF2-Dateien (latin, latin-ext) plus `LICENSE` (SIL OFL 1.1); eingebunden per `@font-face` in `admin-tabler.css`, keine externen Font-Requests | [fontsource.org](https://fontsource.org/) | [fontsource/font-files](https://github.com/fontsource/font-files) |
 | `css/js/images` | intern | 365CMS-eigene Runtime-Assets | `CMS/assets/css/`, `CMS/assets/js/`, `CMS/assets/images/` | `ASSETS/css/`, `ASSETS/js/`, `ASSETS/images/` | kein Third-Party-Bundle; Bildinventar siehe [`DOC/assets/images/README.md`](images/README.md) | – | – |
 
@@ -49,7 +48,7 @@ Zusätzlich produktiv relevant:
 - `CMS/core/VendorRegistry.php` als Diagnose-/Ladevertrag für gebündelte Libraries
 - `CMS/core/Services/PdfService.php` als dokumentierter Dompdf-Einstieg
 
-Die Website-/GitHub-Spalten nennen das Hauptprojekt. Die vollständige Upstream-Liste je Paket (inklusive aller Editor.js-Plugins, AI-Platform-Abhängigkeiten, PSR-Pakete und Dompdf-Unterpakete, Stand 2026-10-04) steht in [README.md → Upstream-Quellen](README.md#upstream-quellen-website--github).
+Die Website-/GitHub-Spalten nennen das Hauptprojekt. Die vollständige Upstream-Liste je Paket (inklusive aller Editor.js-Plugins, PSR-Pakete und Dompdf-Pakete, Stand 2026-10-04) steht in [README.md → Upstream-Quellen](README.md#upstream-quellen-website--github).
 
 ---
 
@@ -63,7 +62,7 @@ Wichtige Regeln im aktuellen Stand:
 2. **Frontend-Bundles nur als Build-Artefakte übernehmen.** Das gilt insbesondere für `tabler`, `PhotoSwipe`, `editor.js` und `suneditor`.
 3. **`editorjs` bleibt kuratiert.** Der Core `editorjs.umd.js` wird bytegleich aus dem offiziellen Build übernommen (aktuell 2.31.7); die lokal angepassten Plugin-Bundles (z. B. `hyperlink.umd.js`, `delimiter.umd.js`) sind davon unabhängig. Die Runtime orientiert sich an `CMS/core/Services/EditorJs/EditorJsAssetService.php`, nicht am gesamten Plugin-Baum; Zusatzartefakte wie `delimiter.umd.js` müssen bei neuen Plugin-Ständen gezielt gebaut oder aktualisiert werden.
 4. **`suneditor` ist ein Sonderfall.** Für die Runtime werden `suneditor.min.js`, `suneditor.min.css` und `src/langs/de.js` (das ungenutzte `suneditor-contents.min.css` ist seit 3.4.19 nicht mehr Teil der Runtime) aus dem gebauten Paketstand übernommen; fehlt `dist/` nach einem frischen Upstream-Download, kommen die Artefakte aus dem npm-Paket gleicher Version oder SunEditor wird lokal gebaut. Einziger CMS-Aufrufer ist `EditorService::render()` (Member-Profil, nur bei `setting_editor_type = suneditor`); er nutzt die 3.x-API: Plugins explizit übergeben, `value`, `events.onChange`, `$.html.get()`/`$.html.set()`.
-5. **`dompdf` bleibt außerhalb von `CMS/assets/`.** Der produktive Pfad ist `CMS/vendor/dompdf/`, geladen über `CMS/vendor/dompdf/autoload.php`.
+5. **`dompdf` liegt seit 4.3.4 unter `CMS/assets/`** und lädt wie alle anderen Pakete über `CMS/assets/autoload.php`.
 6. **Sicherheits- und Standard-Bibliotheken nicht umstrukturieren, solange der Autoload-Vertrag stabil bleiben muss.** Das betrifft u. a. `htmlpurifier`, `php-jwt`, `webauthn`, `twofactorauth`, `ldaprecord`, `mailer`, `mime` und `translation`.
 
 ---
@@ -98,7 +97,7 @@ Es gibt **keine zentrale Repo-weite Bundling-Pipeline**. Asset-Updates sind weit
 Empfohlener Ablauf pro Update:
 
 1. Quellstand in `CMS_ASSETS/` (ZIP-Archive) bzw. im Upstream-Paket prüfen
-2. Nur den tatsächlich produktiven Runtime-Scope nach `CMS/assets/` bzw. `CMS/vendor/` übernehmen
+2. Nur den tatsächlich produktiven Runtime-Scope nach `CMS/assets/` übernehmen
 3. `CMS/assets/autoload.php` sowie Core-Verträge (`VendorRegistry`, `PdfService`, Editor-Services) gegen Pfadänderungen prüfen
 4. Falls ein Upstream nur Source-Dateien enthält, den Build lokal erzeugen und **erst dann** die Artefakte übernehmen
 5. Doku synchron halten:
@@ -129,10 +128,10 @@ dort und in [`DOC/FILELIST.md`](../FILELIST.md) gemeinsam zu ergänzen.
 
 ## Neue Kandidaten außerhalb der Runtime <!-- UPDATED: 2026-10-04 -->
 
-Folgende Pakete liegen als Archiv unter `CMS_ASSETS/`, sind aber **nicht** produktiv in `CMS/assets/` bzw. `CMS/vendor/` integriert:
+Folgende Pakete liegen als Archiv unter `CMS_ASSETS/`, sind aber **nicht** produktiv in `CMS/assets/` integriert:
 
 - `symfony/cache` (`CMS_ASSETS/cache-8.1.8.zip`)
-- `phpstan/phpstan` (`CMS_ASSETS/phpstan-2.2.16.zip`): Entwicklungswerkzeug, nie Teil der Runtime; produktiv bleibt nur `phpstan/phpdoc-parser` als AI-Platform-Abhängigkeit
+- `phpstan/phpstan` (`CMS_ASSETS/phpstan-2.2.16.zip`): Entwicklungswerkzeug, nie Teil der Runtime
 
 Hinweis seit `3.3.42`: Tabler Icons wurden aus dem Beobachtungskandidaten-Status in die produktive Runtime übernommen. Die lokale Kopie unter `CMS/assets/tabler-icons/` ersetzt externe jsDelivr-/Tabler-Icon-Webfont-Requests im Admin-Header.
 
@@ -142,11 +141,6 @@ Für diese Kandidaten gilt:
 - zunächst Service-/Adapter-Schnittstellen im Core definieren
 - transitive Abhängigkeiten vollständig bewerten
 - Betriebsrisiken, Provider-Abhängigkeiten und Secrets-/Rate-Limits vor Integration dokumentieren
-
-Ausnahme im aktuellen Stand:
-
-- `symfony/ai-platform` zählt nicht mehr als reiner Außenkandidat, weil die Basis jetzt produktiv unter `CMS/assets/ai-platform/` liegt, vom zentralen Assets-Autoloader aufgelöst wird und in `Diagnose -> Assets` als Produktivpaket erscheint.
-- Das ändert **nicht** den Architekturgrundsatz: weitere Provider-Bridges und Zusatzabhängigkeiten dürfen weiterhin nur kontrolliert über Core-Adapter und Feature-Gates in die Runtime wachsen.
 
 Zusätzlich wichtig im aktuellen Stand:
 
@@ -160,8 +154,7 @@ Die produktiven Verträge werden in den jeweiligen Service- und Asset-Dokumenten
 
 ## Audit-Notiz zur Runtime-Integration <!-- UPDATED: 2026-10-04 -->
 
-- Die produktive PHP-Dependency-Ladung erfolgt überwiegend über `CMS/assets/autoload.php`.
-- Die dokumentierte Ausnahme bleibt `CMS/vendor/dompdf/autoload.php`.
+- Die produktive PHP-Dependency-Ladung erfolgt über `CMS/assets/autoload.php`.
 - Die produktiv eingebundenen Symfony-8.2-Bundles (`mailer`, `mime`, `translation`, `yaml`, `clock` u. a.) deklarieren `PHP >= 8.4.1`; diese Mindestplattform ist Teil des offiziellen Runtime-Vertrags. Seit `3.4.18` liefert der Code sie als `CMS\Version::MIN_PHP` mit; `Version::minimumPhp()` nimmt das Maximum aus diesem Wert und `CMS_MIN_PHP_VERSION` aus `config.php`, damit ältere Installationen (deren `config.php` Core-Updates nicht ersetzen) nicht an der Plattformprüfung scheitern.
 - Besonders update-sensibel bleiben Editor- und UI-Bundles mit Build-Artefakten (`editorjs`, `suneditor`, `tabler`, `photoswipe`).
 - Die exakten Stände aller Fremd-Bundles stehen in [`README.md`](README.md). Die maschinenlesbaren Manifeste (`.github/deps/`) und der Trivy-Job wurden am 27.12.2026 entfernt.

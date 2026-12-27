@@ -21,4 +21,4 @@ Weiterführend:
 
 - Admin-Überblick: [../ai/AI-SERVICES.md](../ai/AI-SERVICES.md)
 - Vollständige Anwender- und Technikreferenz: [../../ai/AI-SERVICES.md](../../ai/AI-SERVICES.md)
-- Assets und Symfony-AI-Platform: [../../ai/AI-ASSETS.md](../../ai/AI-ASSETS.md)
+- AI-Assets: [../../ai/AI-ASSETS.md](../../ai/AI-ASSETS.md)
