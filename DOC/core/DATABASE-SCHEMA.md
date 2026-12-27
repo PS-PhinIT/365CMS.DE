@@ -342,7 +342,7 @@ Diese Tabellen stehen nicht in `getSchemaQueries()`. Der jeweilige Dienst legt s
 | `menus`, `menu_items` | `MenuEditorModule` | Navigationsmenüs |
 | `error_reports` | `ErrorReportService` | Fehlerberichte aus dem Admin |
 | `feature_usage` | `FeatureUsageService` | Nutzung von Admin-Funktionen |
-| `import_log`, `import_meta`, `import_items` | Plugin `cms-importer` (`import_items` auch `SettingsModule`) | WordPress-Import; `import_log` seit Plugin 3.2.0 (365CMS 4.3.0) mit `position`, `items` und `state_json` (Stand eines schrittweisen Imports, ergänzt beim ersten Import) |
+| `import_log`, `import_meta`, `import_items` | Plugin `cms-importer` (`import_items` auch `SettingsModule`) | WordPress-Import; `import_log` seit Plugin 3.2.0 (365CMS 4.3.0) mit `position`, `items` und `state_json` (Stand eines schrittweisen Imports). Seit 365CMS 4.3.6 legt das Plugin die Tabellen bei der Aktivierung an und ergänzt Spalten nur, wenn der gespeicherte Schemastand (Option `cms_importer_db_version`) abweicht, nicht mehr in jeder Anfrage |
 
 Einige Dienste legen außerdem Tabellen des Basisschemas vorsorglich selbst an, falls sie fehlen (z. B. `TrackingService`, `ThemeCustomizer`, `SubscriptionManager`, `InvoiceService`). Maßgeblich für Neuinstallation und Update ist immer `getSchemaQueries()`.
 
