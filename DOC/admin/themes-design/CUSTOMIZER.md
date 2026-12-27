@@ -28,7 +28,7 @@ Konfiguration: `CMS/themes/cms-default/admin/customizer/config.php`, Hilfsfunkti
 | `header`: Header & Logo | Logo-Typ (Bild/Text), Logo-Bild, -Höhe, -Text, Tagline, Titel neben Logo, Such-, Anmelde- und Registrieren-Button, Farbstreifen |
 | `navigation` | Leiste unter dem Header, Hamburger-Menü, Schriftgröße, Großbuchstaben, Buchstabenabstand |
 | `layout`: Layout & Design | Maximale Seitenbreite, Sticky Header, Inhaltslayout, Textspaltenbreite, Eckradius, Kartenabstand, „Nach oben“-Button |
-| `colors`: Farben | Akzent/Hover, Textfarben (primär, weich, gedämpft), Hintergrund, Surface, Trennlinien, Header, Links, Kategorie-Leiste u. a. |
+| `colors`: Farben | Akzent/Hover, Textfarben (primär, weich, gedämpft), Hintergrund, Surface, Trennlinien, kräftige Linien (`rule_heavy_color`, seit 4.3.6), Rahmen der Eingabefelder (`input_border_color`, seit 4.3.6; zu helle Werte werden auf 3:1 abgedunkelt), Header, Links, Kategorie-Leiste u. a. Der Seitenhintergrund (`ground_color`) bestimmt seit 4.3.6 auch die Farbe der Browserleiste (`theme-color`). |
 | `typography` | Schriften und Größen (lokale Schriften aus der [Schriftverwaltung](FONTS.md)) |
 | `footer` | Oberer Footer-Menübereich an/aus (`show_footer_menu_area`), Spalten, Texte, Farben, Legal-Leiste |
 | `newsletter`: Newsletter-Widget | Titel, Beschreibung und Button-Text des Newsletter-Widgets in der Seitenleiste (seit 4.2.13) |
