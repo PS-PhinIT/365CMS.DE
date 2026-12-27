@@ -35,8 +35,11 @@ files/media/<pfad>       Mediendateien (ohne Vorschaubilder; sie werden beim Imp
 ### Importieren
 
 1. ZIP hochladen (Grenze 256 MB, entpackt höchstens 2 GB und 50 000 Einträge). Geprüft werden Dateinamen (kein
-   Verlassen des Zielordners), Manifest, Schema-Version (Archive aus neueren Versionen werden abgelehnt) und
-   Prüfsummen.
+   Verlassen des Zielordners: keine `..`-Segmente, absoluten Pfade, Backslashes oder Doppelpunkte, nur `manifest.json`,
+   `data/` und `files/`; doppelte Namen und Datei/Ordner-Kollisionen werden abgelehnt), Manifest, Schema-Version
+   (Archive aus neueren Versionen werden abgelehnt) und Prüfsummen; jede Datei muss im Manifest stehen. Entpackt wird je
+   Eintrag mit begrenzter Kopie: Eine gefälschte Größenangabe im Archiv führt zur Ablehnung, symbolische Links werden nur
+   als gewöhnliche Datei angelegt. Abgelehnte Archive hinterlassen kein Staging-Verzeichnis.
 2. Vorschau: je Typ neu, vorhanden und ungültig, dazu Beispiele für Konflikte.
 3. Optionen:
    - **Bei vorhandenen Einträgen:** überspringen, überschreiben oder zusätzlich anlegen (neue Adresse `-2` bzw.

@@ -113,7 +113,7 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | `cms_admin_menu_preferred_parents` | Filter | `$parents` (Menü-Slug ⇒ [Profil ⇒ Gruppen-ID]); **ohne Wirkung** seit „Aktive Plugins“ (nur Kompatibilität), ergänzt `cms_admin_menu_set_preferred_parent()` ([ADMIN-MENU.md](../admin/ADMIN-MENU.md#4-plugin-menüs-im-abschnitt-aktive-plugins)) |
 | `admin_head` / `admin_body_end` | Action | keine (Admin-Layout) |
 | `plugin_activated`, `plugin_deactivated`, `plugin_before_delete`, `plugin_deleted` | Action | `$slug`; seit 4.3.0 entwarnen `plugin_deactivated` und `plugin_deleted` die offenen Alarme der Quelle `plugin:<slug>`. Die automatische Deaktivierung beim Laden (Startdatei fehlt, Ladefehler) feuert `plugin_deactivated` nicht; die Alarme entwarnt der Core dort selbst (seit 4.3.2) |
-| `plugin_installed` | Action | – |
+| `plugin_installed` | Action | – (wird seit 4.3.4 nicht mehr ausgelöst: der einzige Auslöser war der ungenutzte ZIP-Upload `PluginManager::installPlugin(array)`; der Marketplace löst ihn nie aus) |
 | `user_registered` | Action | `$userId` |
 | `user_email_verified` | Action | `$userId` (Adresse per Link aus `/cms-verify-email` bestätigt; seit 4.0.0) |
 | `user_email_change_requested` | Action | `$userId, $newEmail, $initiator` (`'member'`/`'admin'`; Bestätigungslink an die neue Adresse verschickt, nicht wenn die Adresse einem anderen Konto gehört; seit 4.0.0) |
