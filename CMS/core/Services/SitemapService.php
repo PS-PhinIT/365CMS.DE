@@ -10,7 +10,9 @@ declare(strict_types=1);
 namespace CMS\Services;
 
 use CMS\VendorRegistry;
-use Melbahja\Seo\Sitemap;
+use Melbahja\Seo\Sitemap\IndexBuilder;
+use Melbahja\Seo\Sitemap\LinksBuilder;
+use Melbahja\Seo\Sitemap\NewsBuilder;
 use Melbahja\Seo\Sitemap\OutputMode;
 
 if (!defined('ABSPATH')) {
@@ -21,47 +23,122 @@ VendorRegistry::instance()->loadPackage('melbahja-seo');
 
 final class SitemapService
 {
+    /**
+     * Audit 4.3.6 PERF-01: Höchstzahl URLs je Teil-Sitemap. `LinksBuilder` bricht danach mit „The maximum urls has been
+     * exhausted“ ab; bisher scheiterte damit ab 25.001 Beiträgen (oder Bildern) das ganze Bundle. Größere Listen werden
+     * jetzt in `posts-1.xml`, `posts-2.xml` … geteilt, alle im Index.
+     */
+    public const MAX_URLS_PER_FILE = 25000;
+
+    /** Teil-Sitemaps, die geteilt werden dürfen (Basisname ohne `.xml`), in der Reihenfolge des Index. */
+    public const SPLITTABLE_SECTIONS = ['pages', 'posts', 'en-pages', 'en-posts', 'plugins', 'images'];
+
     private string $baseUrl;
     private string $saveDir;
+    private int $maxUrlsPerFile;
 
-    /** @var array<int, array<string, mixed>> */
-    private array $pages = [];
+    /** @var iterable<array<string, mixed>> */
+    private iterable $pages = [];
 
-    /** @var array<int, array<string, mixed>> */
-    private array $posts = [];
+    /** @var iterable<array<string, mixed>> */
+    private iterable $posts = [];
 
-    /** @var array<int, array<string, mixed>> */
-    private array $englishPages = [];
+    /** @var iterable<array<string, mixed>> */
+    private iterable $englishPages = [];
 
-    /** @var array<int, array<string, mixed>> */
-    private array $englishPosts = [];
+    /** @var iterable<array<string, mixed>> */
+    private iterable $englishPosts = [];
 
-    /** @var array<int, array<string, mixed>> */
-    private array $images = [];
+    /** @var iterable<array<string, mixed>> */
+    private iterable $images = [];
 
-    /** @var array<int, array<string, mixed>> */
-    private array $news = [];
+    /** @var iterable<array<string, mixed>> */
+    private iterable $news = [];
 
-    /** @var array<int, array<string, mixed>> */
-    private array $plugins = [];
+    /** @var iterable<array<string, mixed>> */
+    private iterable $plugins = [];
+
+    /** @var list<string> Dateien des letzten generate() (Teil-Sitemaps in Index-Reihenfolge, zuletzt sitemap.xml). */
+    private array $writtenFiles = [];
 
     private string $newsPublicationName = '365CMS';
     private string $newsLanguage = 'de';
     private OutputMode $outputMode;
 
-    public function __construct(string $baseUrl, string $saveDir)
+    public function __construct(string $baseUrl, string $saveDir, int $maxUrlsPerFile = self::MAX_URLS_PER_FILE)
     {
         $this->baseUrl = rtrim($baseUrl, '/');
         $this->saveDir = rtrim($saveDir, DIRECTORY_SEPARATOR);
+        // Das Sitemap-Protokoll erlaubt höchstens 50.000 URLs je Datei.
+        $this->maxUrlsPerFile = max(1, min(50000, $maxUrlsPerFile));
         $this->outputMode = $this->resolveOutputMode();
+    }
+
+    /**
+     * Ist $fileName eine Datei des Sitemap-Bundles (`sitemap.xml`, `news.xml`, `posts.xml`, `posts-2.xml` …)?
+     */
+    public static function isBundleFileName(string $fileName): bool
+    {
+        if ($fileName === 'sitemap.xml' || $fileName === 'news.xml') {
+            return true;
+        }
+
+        $sections = implode('|', array_map(static fn(string $section): string => preg_quote($section, '/'), self::SPLITTABLE_SECTIONS));
+
+        return preg_match('/^(?:' . $sections . ')(?:-[1-9][0-9]{0,4})?\.xml$/', $fileName) === 1;
+    }
+
+    /**
+     * Dateien des Sitemap-Bundles in $dir (ohne Pfad), Index zuerst, Teil-Sitemaps in natürlicher Reihenfolge.
+     *
+     * @return list<string>
+     */
+    public static function listBundleFiles(string $dir): array
+    {
+        $dir = rtrim($dir, '/\\');
+        $files = [];
+        foreach (glob($dir . DIRECTORY_SEPARATOR . '*.xml') ?: [] as $path) {
+            $name = basename($path);
+            if (is_file($path) && self::isBundleFileName($name)) {
+                $files[] = $name;
+            }
+        }
+
+        $order = array_flip(array_merge(['sitemap'], self::SPLITTABLE_SECTIONS, ['news']));
+        usort($files, static function (string $left, string $right) use ($order): int {
+            $parse = static function (string $name) use ($order): array {
+                $base = substr($name, 0, -4);
+                $part = 0;
+                if (!isset($order[$base]) && preg_match('/^(.+)-([0-9]+)$/', $base, $m) === 1) {
+                    $base = $m[1];
+                    $part = (int) $m[2];
+                }
+
+                return [$order[$base] ?? PHP_INT_MAX, $part];
+            };
+
+            return $parse($left) <=> $parse($right);
+        });
+
+        return $files;
+    }
+
+    /**
+     * Dateien, die der letzte Aufruf von generate() geschrieben hat (ohne Pfad, sitemap.xml zuletzt).
+     *
+     * @return list<string>
+     */
+    public function getWrittenFiles(): array
+    {
+        return $this->writtenFiles;
     }
 
     /**
      * Registriert statische Seiten für `pages.xml`.
      *
-     * @param array<int, string|array<string, mixed>> $urls
+     * @param iterable<string|array<string, mixed>> $urls
      */
-    public function generatePages(array $urls): void
+    public function generatePages(iterable $urls): void
     {
         $this->pages = $this->normalizeItems(
             $urls,
@@ -72,9 +149,9 @@ final class SitemapService
     /**
      * Registriert Beiträge für `posts.xml`.
      *
-     * @param array<int, array<string, mixed>> $posts
+     * @param iterable<array<string, mixed>> $posts
      */
-    public function generatePosts(array $posts): void
+    public function generatePosts(iterable $posts): void
     {
         $this->posts = $this->normalizeItems(
             $posts,
@@ -85,9 +162,9 @@ final class SitemapService
     /**
      * Registriert englische Seiten für `en-pages.xml`.
      *
-     * @param array<int, string|array<string, mixed>> $urls
+     * @param iterable<string|array<string, mixed>> $urls
      */
-    public function generateEnglishPages(array $urls): void
+    public function generateEnglishPages(iterable $urls): void
     {
         $this->englishPages = $this->normalizeItems(
             $urls,
@@ -98,9 +175,9 @@ final class SitemapService
     /**
      * Registriert englische Beiträge für `en-posts.xml`.
      *
-     * @param array<int, array<string, mixed>> $posts
+     * @param iterable<array<string, mixed>> $posts
      */
-    public function generateEnglishPosts(array $posts): void
+    public function generateEnglishPosts(iterable $posts): void
     {
         $this->englishPosts = $this->normalizeItems(
             $posts,
@@ -111,9 +188,9 @@ final class SitemapService
     /**
      * Registriert Bild-URLs für `images.xml`.
      *
-     * @param array<int, array<string, mixed>> $items
+     * @param iterable<array<string, mixed>> $items
      */
-    public function generateImages(array $items): void
+    public function generateImages(iterable $items): void
     {
         $this->images = $this->normalizeItems(
             $items,
@@ -124,9 +201,9 @@ final class SitemapService
     /**
      * Registriert News-Artikel für `news.xml`.
      *
-     * @param array<int, array<string, mixed>> $articles
+     * @param iterable<array<string, mixed>> $articles
      */
-    public function generateNews(array $articles, string $pubName = '365CMS', string $lang = 'de'): void
+    public function generateNews(iterable $articles, string $pubName = '365CMS', string $lang = 'de'): void
     {
         $this->newsPublicationName = trim($pubName) !== '' ? trim($pubName) : '365CMS';
         $this->newsLanguage = trim($lang) !== '' ? trim($lang) : 'de';
@@ -139,9 +216,9 @@ final class SitemapService
     /**
      * Registriert öffentliche Plugin-Seiten für `plugins.xml`.
      *
-     * @param array<int, string|array<string, mixed>> $urls
+     * @param iterable<string|array<string, mixed>> $urls
      */
-    public function generatePlugins(array $urls): void
+    public function generatePlugins(iterable $urls): void
     {
         $this->plugins = $this->normalizeItems(
             $urls,
@@ -152,124 +229,180 @@ final class SitemapService
     /**
      * Schreibt die registrierten Sitemap-Dateien und erzeugt automatisch `sitemap.xml`.
      *
+     * Audit 4.3.6 PERF-01: Die Einträge werden als Strom gelesen (Generatoren der Aufrufer laden blockweise) und direkt in die
+     * Teil-Sitemaps geschrieben. Je Abschnitt höchstens `maxUrlsPerFile` URLs je Datei; reicht eine Datei, heißt sie wie bisher
+     * (`posts.xml`), sonst `posts-1.xml`, `posts-2.xml` … Der Index nennt genau die geschriebenen Dateien und ist nie leer.
+     *
      * @throws \RuntimeException
      */
     public function generate(): void
     {
         $this->ensureSaveDirectory();
         $this->deleteExistingTargets();
+        $this->writtenFiles = [];
 
-        $pages = $this->pages;
-        $posts = $this->posts;
-        $englishPages = $this->englishPages;
-        $englishPosts = $this->englishPosts;
-        $images = $this->images;
-        $news = $this->news;
-        $plugins = $this->plugins;
-        $publicationName = $this->newsPublicationName;
-        $language = $this->newsLanguage;
+        $sections = [
+            'pages' => [$this->pages, false],
+            'posts' => [$this->posts, false],
+            'en-pages' => [$this->englishPages, false],
+            'en-posts' => [$this->englishPosts, false],
+            'plugins' => [$this->plugins, false],
+            'images' => [$this->images, true],
+        ];
 
-        if ($pages === [] && $posts === [] && $englishPages === [] && $englishPosts === [] && $images === [] && $news === [] && $plugins === []) {
-            $pages = [$this->normalizePageItem('/')];
+        $written = [];
+        try {
+            foreach ($sections as $section => [$items, $withImages]) {
+                array_push($written, ...$this->writeSection($section, $items, $withImages));
+            }
+
+            $newsFile = $this->writeNews();
+            if ($newsFile !== null) {
+                $written[] = $newsFile;
+            }
+
+            if ($written === []) {
+                // Ohne Inhalte wenigstens die Startseite, damit der Index nie leer ist.
+                $written = $this->writeSection('pages', [$this->normalizePageItem('/')], false);
+            }
+
+            $index = new IndexBuilder(
+                baseUrl: $this->baseUrl,
+                filePath: $this->saveDir . DIRECTORY_SEPARATOR . 'sitemap.xml',
+                maxUrls: 50000,
+                options: ['indent' => ' ', 'date_format' => 'c'],
+                mode: $this->outputMode,
+            );
+            foreach ($written as $file) {
+                $index->addSitemap($file);
+            }
+            if ($index->render() !== true) {
+                throw new \RuntimeException('Sitemap-Index konnte nicht geschrieben werden.');
+            }
+        } catch (\Throwable $e) {
+            // Halbe Bundles nicht liegen lassen: deleteExistingTargets() hat das Ziel vorher geleert, alles hier ist neu.
+            foreach (self::listBundleFiles($this->saveDir) as $file) {
+                @unlink($this->saveDir . DIRECTORY_SEPARATOR . $file);
+            }
+            throw $e instanceof \RuntimeException ? $e : new \RuntimeException($e->getMessage(), 0, $e);
         }
 
-        $sitemap = new Sitemap(
-            baseUrl: $this->baseUrl,
-            saveDir: $this->saveDir,
-            indexName: 'sitemap.xml',
-            mode: $this->outputMode,
-        );
-
-        if ($pages !== []) {
-            $sitemap->links('pages.xml', function ($map) use ($pages): void {
-                foreach ($pages as $page) {
-                    $map->loc($page['url']);
-                    $this->applyCommonMapOptions($map, $page);
-                }
-            });
-        }
-
-        if ($posts !== []) {
-            $sitemap->links('posts.xml', function ($map) use ($posts): void {
-                foreach ($posts as $post) {
-                    $map->loc($post['url']);
-                    $this->applyCommonMapOptions($map, $post);
-                }
-            });
-        }
-
-        if ($englishPages !== []) {
-            $sitemap->links('en-pages.xml', function ($map) use ($englishPages): void {
-                foreach ($englishPages as $page) {
-                    $map->loc($page['url']);
-                    $this->applyCommonMapOptions($map, $page);
-                }
-            });
-        }
-
-        if ($englishPosts !== []) {
-            $sitemap->links('en-posts.xml', function ($map) use ($englishPosts): void {
-                foreach ($englishPosts as $post) {
-                    $map->loc($post['url']);
-                    $this->applyCommonMapOptions($map, $post);
-                }
-            });
-        }
-
-        if ($plugins !== []) {
-            $sitemap->links('plugins.xml', function ($map) use ($plugins): void {
-                foreach ($plugins as $entry) {
-                    $map->loc($entry['url']);
-                    $this->applyCommonMapOptions($map, $entry);
-                }
-            });
-        }
-
-        if ($images !== []) {
-            $sitemap->links(['name' => 'images.xml', 'images' => true], function ($map) use ($images): void {
-                foreach ($images as $item) {
-                    $map->loc($item['url']);
-                    $this->applyCommonMapOptions($map, $item);
-                    $imageOptions = array_filter([
-                        'title' => $item['title'] ?? null,
-                        'caption' => $item['caption'] ?? null,
-                        'license' => $item['license'] ?? null,
-                        'geo_location' => $item['geo_location'] ?? null,
-                    ], static fn(mixed $value): bool => is_string($value) && trim($value) !== '');
-                    $map->image((string) $item['image'], $imageOptions);
-                }
-            });
-        }
-
-        if ($news !== []) {
-            $sitemap->news('news.xml', function ($map) use ($news, $publicationName, $language): void {
-                if (method_exists($map, 'setPublication')) {
-                    $map->setPublication($publicationName, $language);
-                }
-
-                foreach ($news as $article) {
-                    $map->loc($article['url']);
-                    $this->applyCommonMapOptions($map, $article);
-                    $map->news([
-                        'name' => $publicationName,
-                        'language' => $language,
-                        'publication_date' => (string) $article['publication_date'],
-                        'title' => (string) $article['title'],
-                    ]);
-                }
-            });
-        }
-
-        $rendered = $sitemap->render();
-        if ($rendered !== true) {
-            throw new \RuntimeException('Sitemap-Index konnte nicht geschrieben werden.');
-        }
-
-        foreach ($this->expectedFiles($pages, $posts, $englishPages, $englishPosts, $images, $news, $plugins) as $file) {
+        $written[] = 'sitemap.xml';
+        foreach ($written as $file) {
             if (!is_file($this->saveDir . DIRECTORY_SEPARATOR . $file)) {
                 throw new \RuntimeException('Erwartete Sitemap-Datei fehlt: ' . $file);
             }
         }
+
+        $this->writtenFiles = $written;
+    }
+
+    /**
+     * Schreibt einen Abschnitt in Teile zu höchstens `maxUrlsPerFile` URLs.
+     *
+     * @param iterable<array<string, mixed>> $items
+     * @return list<string> geschriebene Dateinamen
+     */
+    private function writeSection(string $section, iterable $items, bool $withImages): array
+    {
+        $parts = [];
+        $builder = null;
+        $count = 0;
+
+        foreach ($items as $item) {
+            if ($builder === null || $count >= $this->maxUrlsPerFile) {
+                if ($builder !== null) {
+                    $this->renderPart($builder, $section, count($parts));
+                }
+                $parts[] = $section . '-' . (count($parts) + 1) . '.xml';
+                $builder = $this->createLinksBuilder(end($parts), $withImages);
+                $count = 0;
+            }
+
+            $builder->loc((string) $item['url']);
+            $this->applyCommonMapOptions($builder, $item);
+            if ($withImages) {
+                $imageOptions = array_filter([
+                    'title' => $item['title'] ?? null,
+                    'caption' => $item['caption'] ?? null,
+                    'license' => $item['license'] ?? null,
+                    'geo_location' => $item['geo_location'] ?? null,
+                ], static fn(mixed $value): bool => is_string($value) && trim($value) !== '');
+                $builder->image((string) $item['image'], $imageOptions);
+            }
+            $count++;
+        }
+
+        if ($builder === null) {
+            return [];
+        }
+        $this->renderPart($builder, $section, count($parts));
+
+        if (count($parts) === 1) {
+            // Ein Teil: bisheriger Name (posts.xml), Suchmaschinen kennen ihn.
+            $single = $section . '.xml';
+            if (!@rename($this->saveDir . DIRECTORY_SEPARATOR . $parts[0], $this->saveDir . DIRECTORY_SEPARATOR . $single)) {
+                throw new \RuntimeException('Sitemap-Datei konnte nicht umbenannt werden: ' . $single);
+            }
+
+            return [$single];
+        }
+
+        return $parts;
+    }
+
+    private function createLinksBuilder(string $fileName, bool $withImages): LinksBuilder
+    {
+        return new LinksBuilder(
+            baseUrl: $this->baseUrl,
+            filePath: $this->saveDir . DIRECTORY_SEPARATOR . $fileName,
+            maxUrls: $this->maxUrlsPerFile,
+            mode: $this->outputMode,
+            options: ['images' => $withImages, 'indent' => ' ', 'date_format' => 'c'],
+        );
+    }
+
+    private function renderPart(LinksBuilder $builder, string $section, int $partNumber): void
+    {
+        if ($builder->render() !== true) {
+            throw new \RuntimeException('Teil-Sitemap konnte nicht geschrieben werden: ' . $section . '-' . $partNumber . '.xml');
+        }
+    }
+
+    /** News-Sitemap (Google News: höchstens 1.000 Artikel der letzten zwei Tage, daher eine Datei). */
+    private function writeNews(): ?string
+    {
+        $builder = null;
+        foreach ($this->news as $article) {
+            if ($builder === null) {
+                $builder = new NewsBuilder(
+                    baseUrl: $this->baseUrl,
+                    filePath: $this->saveDir . DIRECTORY_SEPARATOR . 'news.xml',
+                    maxUrls: $this->maxUrlsPerFile,
+                    mode: $this->outputMode,
+                    options: ['indent' => ' ', 'date_format' => 'c'],
+                );
+                $builder->setPublication($this->newsPublicationName, $this->newsLanguage);
+            }
+
+            $builder->loc((string) $article['url']);
+            $this->applyCommonMapOptions($builder, $article);
+            $builder->news([
+                'name' => $this->newsPublicationName,
+                'language' => $this->newsLanguage,
+                'publication_date' => (string) $article['publication_date'],
+                'title' => (string) $article['title'],
+            ]);
+        }
+
+        if ($builder === null) {
+            return null;
+        }
+        if ($builder->render() !== true) {
+            throw new \RuntimeException('Teil-Sitemap konnte nicht geschrieben werden: news.xml');
+        }
+
+        return 'news.xml';
     }
 
     /**
@@ -386,51 +519,12 @@ final class SitemapService
 
     private function deleteExistingTargets(): void
     {
-        foreach (['sitemap.xml', 'pages.xml', 'posts.xml', 'en-pages.xml', 'en-posts.xml', 'plugins.xml', 'images.xml', 'news.xml'] as $file) {
+        foreach (self::listBundleFiles($this->saveDir) as $file) {
             $path = $this->saveDir . DIRECTORY_SEPARATOR . $file;
             if (is_file($path) && !unlink($path)) {
                 throw new \RuntimeException('Vorhandene Sitemap-Datei konnte nicht ersetzt werden: ' . $path);
             }
         }
-    }
-
-    /**
-     * @param array<int, array<string, mixed>> $pages
-     * @param array<int, array<string, mixed>> $posts
-     * @param array<int, array<string, mixed>> $englishPages
-     * @param array<int, array<string, mixed>> $englishPosts
-     * @param array<int, array<string, mixed>> $images
-     * @param array<int, array<string, mixed>> $news
-     * @param array<int, array<string, mixed>> $plugins
-     * @return array<int, string>
-     */
-    private function expectedFiles(array $pages, array $posts, array $englishPages, array $englishPosts, array $images, array $news, array $plugins = []): array
-    {
-        $files = ['sitemap.xml'];
-
-        if ($pages !== []) {
-            $files[] = 'pages.xml';
-        }
-        if ($posts !== []) {
-            $files[] = 'posts.xml';
-        }
-        if ($englishPages !== []) {
-            $files[] = 'en-pages.xml';
-        }
-        if ($englishPosts !== []) {
-            $files[] = 'en-posts.xml';
-        }
-        if ($plugins !== []) {
-            $files[] = 'plugins.xml';
-        }
-        if ($images !== []) {
-            $files[] = 'images.xml';
-        }
-        if ($news !== []) {
-            $files[] = 'news.xml';
-        }
-
-        return $files;
     }
 
     private function normalizeUrl(string $url): string
@@ -513,24 +607,25 @@ final class SitemapService
     }
 
     /**
+     * Normalisiert lazy (Audit 4.3.6 PERF-01): Generatoren der Aufrufer werden erst beim Schreiben gelesen, ungültige
+     * Einträge übersprungen.
+     *
      * @template TInput
-     * @param array<int, TInput> $items
+     * @param iterable<TInput> $items
      * @param callable(TInput): array<string, mixed> $normalizer
-     * @return array<int, array<string, mixed>>
+     * @return \Generator<int, array<string, mixed>>
      */
-    private function normalizeItems(array $items, callable $normalizer): array
+    private function normalizeItems(iterable $items, callable $normalizer): \Generator
     {
-        $normalized = [];
-
         foreach ($items as $item) {
             try {
-                $normalized[] = $normalizer($item);
+                $normalized = $normalizer($item);
             } catch (\Throwable) {
                 continue;
             }
-        }
 
-        return $normalized;
+            yield $normalized;
+        }
     }
 
     private function resolveOutputMode(): OutputMode

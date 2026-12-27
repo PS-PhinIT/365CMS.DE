@@ -53,7 +53,8 @@ final class SitemapRegenerateCommand extends AbstractCommand
     public static function writtenFiles(string $webRoot): array
     {
         $files = [];
-        foreach (SeoSitemapService::SITEMAP_FILES as $file) {
+        // Audit 4.3.6 PERF-01: einschließlich nummerierter Teile (posts-1.xml, posts-2.xml …).
+        foreach (SeoSitemapService::bundleFiles($webRoot) as $file) {
             $path = rtrim($webRoot, '/\\') . DIRECTORY_SEPARATOR . $file;
             if (is_file($path)) {
                 $files[] = ['file' => $file, 'size_bytes' => (int) filesize($path)];
