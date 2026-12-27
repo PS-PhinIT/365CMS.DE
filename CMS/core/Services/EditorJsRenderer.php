@@ -629,6 +629,13 @@ final class EditorJsRenderer
         if ($imageUrl === '') {
             return '';
         }
+        // Audit 4.3.6 (PRIV-05, F8-11): Uploads eines endgültig gelöschten Kontos sind entfernt; Platzhalter statt kaputtem Bild.
+        if (\CMS\Services\UserDataEraser::isRemovedMemberUpload($imageUrl)) {
+            $removed = function_exists('__') ? (string) __('editorjs.image.removed') : '';
+            return '<figure class="editorjs-block editorjs-image editorjs-image--removed"><p>'
+                . htmlspecialchars($removed !== '' && $removed !== 'editorjs.image.removed' ? $removed : 'Bild entfernt', ENT_QUOTES, 'UTF-8')
+                . '</p></figure>';
+        }
 
         $caption = $this->sanitizeInline((string)($data['caption'] ?? ''));
         $sourceUrl = EditorJsHtmlSanitizer::sanitizeUrl(

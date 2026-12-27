@@ -367,11 +367,17 @@ class UserService {
     /**
      * Benutzer löschen
      * 
+     * Audit 4.3.6 (PRIV-02): Das endgültige Löschen löst vor dem Entfernen des Kontos `dsgvo_delete_data` aus (Formulare,
+     * Newsletter, Feeds, Community, Rechnungs-Sperrvermerk, Datenschutz-Exportdateien), wie ein ausgeführter Löschantrag.
+     * Die Adresse geht nur mit, wenn sie bestätigt ist (EmailVerificationService::matchableEmail). Der Löschantrag selbst
+     * hat den Hook schon ausgelöst und übergibt `$fireErasureHooks = false`.
+     *
      * @param int $user_id User-ID
      * @param bool $hard_delete Permanent löschen oder nur deaktivieren
+     * @param bool $fireErasureHooks Beim endgültigen Löschen `dsgvo_delete_data` auslösen (Standard)
      * @return bool|WP_Error Success oder Fehler
      */
-    public function deleteUser(int $user_id, bool $hard_delete = false): bool|WP_Error {
+    public function deleteUser(int $user_id, bool $hard_delete = false, bool $fireErasureHooks = true): bool|WP_Error {
         $user = $this->getUserById($user_id);
         if (!$user) {
             return new WP_Error('user_not_found', 'Benutzer nicht gefunden', ['status' => 404]);
@@ -383,6 +389,16 @@ class UserService {
         }
         
         if ($hard_delete) {
+            if ($fireErasureHooks) {
+                $matchEmail = '';
+                try {
+                    $matchEmail = EmailVerificationService::getInstance()->matchableEmail($user_id);
+                } catch (\Throwable) {
+                    // Ohne bestätigte Adresse ordnen die Bereiche nur über die Konto-ID zu.
+                }
+                \CMS\Hooks::doAction('dsgvo_delete_data', $user_id, $matchEmail);
+            }
+
             // Permanent löschen
             $result = $this->db->delete('users', ['id' => $user_id]);
             if (!$result) {
@@ -401,10 +417,29 @@ class UserService {
             // Meta-Daten, Favoriten und Benachrichtigungen werden durch CASCADE gelöscht; alles Übrige mit Personenbezug
             // und ohne Fremdschlüssel (Passkeys, SSO-Verknüpfungen, Passwort-Verlauf, Abos, Sitzungsregister …) hier.
             try {
-                UserDataEraser::erase($this->db->getPdo(), $this->prefix, $user_id);
+                UserDataEraser::erase($this->db->getPdo(), $this->prefix, $user_id, [(string) ($user->email ?? ''), (string) ($user->username ?? '')]);
                 UserDataEraser::anonymizeComments($this->db->getPdo(), $this->prefix, $user_id);
             } catch (\Throwable) {
                 // Die Konto-Löschung selbst ist erfolgt; Reste bereinigt der nächste Aufruf bzw. die Datenaufbewahrung.
+            }
+            // Audit 4.3.6 (PRIV-05, F8-11): Upload-Ordner des Mitglieds samt Medienzeilen; zuerst über die Mediathek
+            // (Bildfassungen, Metadaten), den Rest räumt der Eraser selbst.
+            try {
+                $uploads = UserDataEraser::eraseMemberUploads(
+                    $this->db->getPdo(),
+                    $this->prefix,
+                    $user_id,
+                    defined('UPLOAD_PATH') ? (string) UPLOAD_PATH : '',
+                    static fn (string $relative): bool => MediaService::getInstance()->deleteItem($relative) === true
+                );
+                if ($uploads['folders'] > 0 || $uploads['media'] > 0) {
+                    $this->logAction('user_uploads_deleted', $user_id, $uploads);
+                }
+            } catch (\Throwable $e) {
+                \CMS\Logger::instance()->withChannel('privacy')->warning('Uploads des gelöschten Kontos konnten nicht vollständig entfernt werden.', [
+                    'user_id' => $user_id,
+                    'exception' => $e::class,
+                ]);
             }
             $this->logAction('user_deleted', $user_id, ['hard_delete' => true]);
             // 4.1.0: z. B. Rechnungen erhalten einen Sperrvermerk statt gelöscht zu werden (Aufbewahrungspflicht).
