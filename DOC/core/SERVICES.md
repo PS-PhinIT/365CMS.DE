@@ -46,7 +46,7 @@ Container-Aliase: `db`, `logger`, `cache`, `purifier`, `mail`, `settings`, `mail
 | `LandingPageService` + `Landing\…` | Landingpage-Daten, Plugin-Overrides |
 | `ThemeCustomizer` | Theme-Optionen speichern/lesen, CSS generieren, Import/Export |
 | `TranslationService` | UI-Übersetzungen (`CMS/lang/*.yaml`, Symfony Translation); geparste Kataloge im CacheManager, neu gelesen bei geänderter Sprachdatei |
-| `PdfService` | PDF-Erzeugung mit Dompdf (`CMS/assets/dompdf/`); `acquireRenderSlot()`/`releaseRenderSlot()` begrenzen gleichzeitige Erzeugungen auf `RENDER_SLOTS` (2, Sperrdateien `cache/pdf-render-*.lock`) |
+| `PdfService` | PDF-Erzeugung mit Dompdf (`CMS/assets/dompdf/`); `acquireRenderSlot()`/`releaseRenderSlot()` begrenzen gleichzeitige Erzeugungen auf `RENDER_SLOTS` (2, Sperrdateien `cache/pdf-render-*.lock`). Ohne Remote-Zugriff; lokale Bilder nur aus `uploads/` und `assets/`. Seit 4.3.6 ist der Dompdf-chroot auf genau diese beiden Verzeichnisse begrenzt (vorher die ganze Installation), und jedes andere `<img>` wird vor dem Rendern entfernt (erhalten bleiben eingebettete Rasterbilder `data:image/png|jpeg|gif|webp`). Bilder aus dem privaten Speicher (`private/…`) landen so nicht mehr in öffentlichen PDFs. |
 | `FeedService` | öffentlicher RSS-2.0-Feed `/feed` mit Kategorie-, Tag- und Sprachvarianten (`serveRssFeed()`, Einstellungen `feeds.*`, ETag/304, Cache-Invalidierung über `FeatureHooks\FeedHooks`, [FEEDS.md](../admin/system-settings/FEEDS.md)) sowie natives RSS/Atom-Parsing für Plugins/Widgets |
 
 ### Suche & SEO

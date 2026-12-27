@@ -306,7 +306,9 @@ final class PdfService
         $options->setIsRemoteEnabled(false);
         $options->setIsPhpEnabled(false);
         $options->setIsJavascriptEnabled(false);
-        $options->setChroot(ABSPATH);
+        // chroot nur auf die Verzeichnisse, aus denen localizeSameOriginImages() Bilder zulässt (nicht die ganze
+        // Installation): Dateien im privaten Speicher (Standard ABSPATH/private/) bleiben für Dompdf unerreichbar.
+        $options->setChroot(self::allowedImageDirectories());
 
         // Font-Cache im per .htaccess gesperrten cache/-Verzeichnis (data/ ist öffentlich erreichbar)
         $fontCache = ABSPATH . 'cache/dompdf';
@@ -322,38 +324,79 @@ final class PdfService
     }
 
     /**
+     * Verzeichnisse, aus denen PDFs lokale Bilder lesen dürfen (`uploads/`, `assets/`), als reale Pfade.
+     * Zugleich der Dompdf-chroot. Fehlen beide, bleibt ein nicht existierender Pfad, damit Dompdf nichts liest.
+     *
+     * @return string[]
+     */
+    private static function allowedImageDirectories(): array
+    {
+        $dirs = [];
+        foreach (['uploads', 'assets'] as $dir) {
+            $real = realpath(ABSPATH . $dir);
+            if ($real !== false && is_dir($real)) {
+                $dirs[] = $real;
+            }
+        }
+
+        return $dirs !== [] ? $dirs : [rtrim(ABSPATH, '\\/') . DIRECTORY_SEPARATOR . 'uploads'];
+    }
+
+    /**
      * Dompdf läuft mit isRemoteEnabled=false (kein SSRF). Bilder der eigenen
      * Installation (SITE_URL/…, /uploads/…, /assets/…) werden deshalb auf lokale
-     * Dateipfade innerhalb von uploads/ bzw. assets/ umgeschrieben; alles andere
-     * bleibt unangetastet und erscheint wie bisher als Platzhalter.
+     * Dateipfade innerhalb von uploads/ bzw. assets/ umgeschrieben. Seit 4.3.6 wird
+     * jedes andere `<img>` entfernt (vorher blieb es unverändert, und Dompdf löste
+     * z. B. `private/…` innerhalb des chroot auf). Erhalten bleiben nur eingebettete
+     * Rasterbilder (`data:image/png|jpeg|gif|webp`).
      */
     private function localizeSameOriginImages(string $html): string
     {
-        $root = realpath(ABSPATH);
-        if ($root === false) {
-            return $html;
-        }
-
         $siteHost = strtolower((string) parse_url(defined('SITE_URL') ? (string) SITE_URL : '', PHP_URL_HOST));
         $allowedDirs = [];
-        foreach (['uploads', 'assets'] as $dir) {
-            $real = realpath($root . DIRECTORY_SEPARATOR . $dir);
-            if ($real !== false) {
-                $allowedDirs[] = $real . DIRECTORY_SEPARATOR;
+        foreach (self::allowedImageDirectories() as $dir) {
+            if (is_dir($dir)) {
+                $allowedDirs[] = $dir . DIRECTORY_SEPARATOR;
             }
         }
 
         $html = preg_replace('/\ssrcset\s*=\s*(["\']).*?\1/is', '', $html) ?? $html;
 
         return preg_replace_callback(
-            '/(<img\b[^>]*?\ssrc\s*=\s*)(["\'])(.*?)\2/is',
+            '/<img\b(?:[^>"\']|"[^"]*"|\'[^\']*\')*>/is',
             function (array $match) use ($siteHost, $allowedDirs): string {
-                $src = html_entity_decode($match[3], ENT_QUOTES | ENT_HTML5, 'UTF-8');
-                $localPath = $this->resolveLocalImagePath($src, $siteHost, $allowedDirs);
+                $tag = $match[0];
+                if (preg_match('/\ssrc\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'>]+))/is', $tag, $src, PREG_OFFSET_CAPTURE) !== 1) {
+                    return '';
+                }
 
-                return $localPath === null
-                    ? $match[0]
-                    : $match[1] . $match[2] . htmlspecialchars($localPath, ENT_QUOTES, 'UTF-8') . $match[2];
+                $value = '';
+                $offset = 0;
+                $length = 0;
+                foreach ([1, 2, 3] as $group) {
+                    if (isset($src[$group]) && $src[$group][1] >= 0) {
+                        [$value, $offset] = $src[$group];
+                        $length = strlen($value);
+                        break;
+                    }
+                }
+
+                $decoded = trim(html_entity_decode($value, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+                if (preg_match('#^data:image/(?:png|jpe?g|gif|webp);base64,[a-z0-9+/=\s]+$#i', $decoded) === 1) {
+                    return $tag;
+                }
+
+                $localPath = $this->resolveLocalImagePath($decoded, $siteHost, $allowedDirs);
+                if ($localPath === null) {
+                    return '';
+                }
+
+                $replacement = htmlspecialchars($localPath, ENT_QUOTES, 'UTF-8');
+                if (isset($src[3]) && $src[3][1] === $offset && $src[3][1] >= 0) {
+                    $replacement = '"' . $replacement . '"';
+                }
+
+                return substr($tag, 0, $offset) . $replacement . substr($tag, $offset + $length);
             },
             $html
         ) ?? $html;
