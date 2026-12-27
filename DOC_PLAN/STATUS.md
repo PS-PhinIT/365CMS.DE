@@ -26,7 +26,7 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 | Live Editor Preview | 🔴 für 4.4.0 eingeplant | CSP-sichere Split-View im Editor |
 | Managed Public API | 🔴 für 4.4.0 eingeplant | Client Credentials/API-Keys, Scopes und OpenAPI |
 | Link-Eigenschaften im Editor, Kennzeichnung „Anzeige“ | ✅ in 4.3.5 ausgeliefert (27.12.2026, [v4.3.5/README.md](v4.3.5/README.md), Schema bleibt v28); Entscheidungen D435-01 … D435-22 angenommen | Kennzeichnung für Seiten (Dienst vorbereitet), Bildschirmleser-Stichprobe des Link-Panels |
-| Audit 4.3.x (4.3.6) | 🔴 geplant nach 4.3.5 | Umfang festlegen; Unterlagen unter `DOC_PLAN/v4.3.6/` |
+| Audit 4.3.x (4.3.6) | 🟡 Audit abgeschlossen, Umsetzung läuft (Katalog [v4.3.6/AUDIT-4.3.6.md](v4.3.6/AUDIT-4.3.6.md), 27.12.2026: 179 Befunde, 0 kritisch, 4 hoch, 26 mittel, 75 niedrig, 74 Hinweise; alle werden in 4.3.6 umgesetzt) | Arbeitspakete AP-436-01 … AP-436-23 umsetzen; Entscheidungen F8-1, F8-3 … F8-13; Advisory-Gegencheck F8-2 |
 
 ## Noch offene Punkte
 
@@ -74,7 +74,14 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 
 ### Audit 4.3.x (4.3.6)
 
-- [ ] Audit über die Linie 4.3.x, geplant nach 4.3.5; Unterlagen folgen unter `DOC_PLAN/v4.3.6/`.
+- [x] Audit über die Linie 4.3.x am Stand 4.3.5 ([v4.3.6/AUDIT-4.3.6.md](v4.3.6/AUDIT-4.3.6.md), 27.12.2026): zwölf Bereiche und sechs Nachprüfungen, 208 Meldungen, 9 widerlegt, 20 Duplikate, 179 bestätigte Befunde (0 kritisch, 4 hoch, 26 mittel, 75 niedrig, 74 Hinweise).
+- [ ] Entscheidungen des Betreibers zu F8-1 (Schema v29) und F8-3 … F8-13; bis dahin gilt der Vorschlag im Katalog.
+- [ ] AP-436-23 (Schema, Basis) umsetzen und zuerst zusammenführen.
+- [ ] Pakete „hoch“ umsetzen: AP-436-01 … AP-436-04 (AUTH-01, RACE-01, PERF-01, PERF-19).
+- [ ] Pakete „mittel“ umsetzen: AP-436-05 … AP-436-16.
+- [ ] Pakete „niedrig“ und Hinweise umsetzen: AP-436-17 … AP-436-22.
+- [ ] Gesamtlauf aller Suiten, Suite `core-performance` auf MariaDB 10.11 und MySQL 8.0.
+- [ ] Advisory-Gegencheck gegen die GitHub-Datenbank (F8-2), danach Changelog, Upgrade-Notiz und Auslieferung 4.3.6.
 
 ### Inhaltsplattform
 
