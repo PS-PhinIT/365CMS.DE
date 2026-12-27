@@ -161,6 +161,8 @@ final class AssetInventory
 
     /** Paket bzw. eigenes Modul => Funktion, die es braucht */
     private const USED_BY = [
+        '@editorjs/link' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        'editorjs-hyperlink' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
         '@tabler/core' => 'Admin- und Mitgliederbereich',
         '@tabler/icons-webfont' => 'Adminbereich',
         'photoswipe' => 'Frontend, wenn die Lightbox im Theme aktiviert ist',
