@@ -373,9 +373,11 @@ class OrdersModule
                 return OrdersActionResult::failure('Dieser Statuswechsel ist für die Bestellung nicht zulässig.');
             }
 
+            // Audit 4.3 F7-7: Manuell auf „bezahlt“ gesetzt (etwa Überweisung) hält einmal die Zahlungszeit fest (Ortszeit wie
+            // PaymentService::markPaid()); Erstattung und Vorlage der Folgebestellung ordnen danach.
             $statement = $this->db->execute(
-                "UPDATE {$this->prefix}orders SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND LOWER(TRIM(status)) = ? LIMIT 1",
-                [$status, $id, $currentStatusRaw]
+                "UPDATE {$this->prefix}orders SET status = ?, paid_at = CASE WHEN ? = 'paid' AND paid_at IS NULL THEN ? ELSE paid_at END, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND LOWER(TRIM(status)) = ? LIMIT 1",
+                [$status, $status, date('Y-m-d H:i:s'), $id, $currentStatusRaw]
             );
 
             if ($statement->rowCount() < 1) {
