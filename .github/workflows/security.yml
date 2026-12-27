@@ -162,9 +162,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Ausgangsstände für die Upgrade-Prüfung (4.0.0 → v27, 3.5 → 4.x, 4.2.0 → v28 auch über die Konsole in release-4.3.0);
-      # ohne die Tags überspringen die Suiten diese Fälle.
+      # ohne die Tags überspringen die Suiten diese Fälle. Audit 4.2 AP-10: Die Pakete 4.0.0 und 4.1.8 (Schritt v26 → v27) liegen
+      # nur noch in der Git-Historie; der Commit davor wird einzeln geholt (ohne Historie, Dateiinhalte bei Bedarf, rund 15 MB),
+      # TESTS/schema-upgrade prüft das Paket gegen die dort hinterlegte Prüfsumme und meldet in der CI einen fehlenden Ausgangsstand.
       - name: Release-Tags für Upgrade-Prüfung
-        run: git fetch --no-tags --depth=1 origin 'refs/tags/V4.0.0:refs/tags/V4.0.0' 'refs/tags/V3.5.00:refs/tags/V3.5.00' 'refs/tags/V4.2.0:refs/tags/V4.2.0'
+        run: |
+          git fetch --no-tags --depth=1 origin 'refs/tags/V4.0.0:refs/tags/V4.0.0' 'refs/tags/V3.5.00:refs/tags/V3.5.00' 'refs/tags/V4.2.0:refs/tags/V4.2.0'
+          git fetch --no-tags --depth=1 --filter=blob:none origin 13e759784c31f152770732561177b7f88c21ad89
 
       - name: Setup PHP
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
