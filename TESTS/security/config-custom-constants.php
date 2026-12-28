@@ -91,6 +91,12 @@ T::run('Audit 4.3.6 UPD-03: Zusammenführen eigener Konstanten (ConfigCustomCons
     T::check(!str_contains($merged['content'], "'localhost'"), 'Werte der Vorlage gewinnen (DB_HOST aus der neuen Datei)');
     T::check(str_contains($merged['content'], \CMS\ConfigCustomConstants::BLOCK_START) && str_contains($merged['content'], "defined('CMS_UPDATE_SIGNATURE_MODE') || define('CMS_UPDATE_SIGNATURE_MODE', 'enforce');"), 'markierter Block „Eigene Konstanten“');
     T::same([], \CMS\ConfigCustomConstants::missing("<?php\ndefine('DB_HOST', 'localhost');\n" . upd03CustomLines(), $merged['content']), 'Gegenprobe: keine Konstante fehlt');
+    // Verifier 4.3.6 (UPD-03): Gegenprobe und merge() werten `const` der neuen Datei gleich – sonst meldete missing() eine
+    // Konstante als verloren, die merge() zu Recht nicht übernimmt, und das Neuschreiben bräche grundlos ab.
+    $constTemplate = "<?php\nconst DB_HOST = 'db';\n";
+    T::same('', \CMS\ConfigCustomConstants::merge("<?php\ndefine('DB_HOST', 'localhost');\n", $constTemplate)['error'], 'merge(): Konstante der Vorlage per const gilt als vorhanden');
+    T::same([], \CMS\ConfigCustomConstants::missing("<?php\ndefine('DB_HOST', 'localhost');\n", $constTemplate), 'Gegenprobe: Konstante der neuen Datei per const gilt als vorhanden');
+    T::same(['LDAP_TIMEOUT'], \CMS\ConfigCustomConstants::missing("<?php\ndefine('DB_HOST', 'localhost');\ndefine('LDAP_TIMEOUT', 5);\n", $constTemplate), 'Gegenprobe: fehlende Konstante weiter gemeldet');
     // Wiederholtes Schreiben: der Block wird nicht verdoppelt.
     $again = \CMS\ConfigCustomConstants::merge($merged['content'], "<?php\ndefine('DB_HOST', 'db');\n");
     T::same(1, substr_count($again['content'], \CMS\ConfigCustomConstants::BLOCK_START), 'zweites Neuschreiben: ein Block');
