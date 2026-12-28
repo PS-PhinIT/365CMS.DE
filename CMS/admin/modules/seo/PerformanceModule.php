@@ -2039,10 +2039,17 @@ final class PerformanceModule
     private function shouldExcludeMediaPath(string $path): bool
     {
         $normalizedPath = str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $path);
-        $uploadRoot = rtrim(str_replace(['/', '\\'], DIRECTORY_SEPARATOR, ABSPATH . 'uploads'), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
-        if (str_starts_with($normalizedPath, $uploadRoot)
-            && str_contains(DIRECTORY_SEPARATOR . substr($normalizedPath, strlen($uploadRoot)), DIRECTORY_SEPARATOR . '.')) {
-            return true;
+        // Versteckte Ordner und Dateien unter dem Upload-Verzeichnis: der gescannte Ordner ABSPATH/uploads und, falls
+        // abweichend konfiguriert, UPLOAD_PATH.
+        $uploadRoots = [ABSPATH . 'uploads'];
+        if (defined('UPLOAD_PATH') && is_string(UPLOAD_PATH) && UPLOAD_PATH !== '') {
+            $uploadRoots[] = UPLOAD_PATH;
+        }
+        foreach (array_unique(array_map(static fn (string $root): string => rtrim(str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $root), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR, $uploadRoots)) as $uploadRoot) {
+            if (str_starts_with($normalizedPath, $uploadRoot)
+                && str_contains(DIRECTORY_SEPARATOR . substr($normalizedPath, strlen($uploadRoot)), DIRECTORY_SEPARATOR . '.')) {
+                return true;
+            }
         }
 
         foreach (self::MEDIA_EXCLUDED_PATH_PARTS as $excludedPart) {
