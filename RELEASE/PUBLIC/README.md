@@ -50,12 +50,12 @@ Der Core folgt keinen Weiterleitungen und lädt nur über https von 365cms.de, w
 
 | Slug | Version |
 |---|---|
-| cms-365neteventsandspeaker | 4.2.2 |
-| cms-365netexpertsandcompanie | 2.2.2 |
-| cms-beratung | 3.2.2 |
-| cms-booking | 4.2.3 |
-| cms-projects | 4.1.2 |
-| cms-promos | 4.2.2 |
+| cms-365neteventsandspeaker | 4.2.3 |
+| cms-365netexpertsandcompanie | 2.2.3 |
+| cms-beratung | 3.2.3 |
+| cms-booking | 4.2.4 |
+| cms-projects | 4.1.3 |
+| cms-promos | 4.2.3 |
 
 ### Themes
 
@@ -75,7 +75,7 @@ Der Core folgt keinen Weiterleitungen und lädt nur über https von 365cms.de, w
 | rundschau | 2.1.1 |
 | technexus | 2.1.1 |
 
-Die Plugins sind mit 365CMS 4.3.6 geprüft, die Themes mit 4.2.24 (`tested_up_to`, mit 4.3.0 bis 4.3.9 nicht erneut geprüft und deshalb unverändert). Alle setzen 365CMS 4.0.0 sowie PHP 8.4.1 voraus.
+Die Plugins sind mit 365CMS 4.3.8 geprüft, die Themes mit 4.2.24 (`tested_up_to`, mit 4.3.0 bis 4.3.9 nicht erneut geprüft und deshalb unverändert). Alle setzen 365CMS 4.0.0 sowie PHP 8.4.1 voraus.
 
 ## Neu bauen
 
