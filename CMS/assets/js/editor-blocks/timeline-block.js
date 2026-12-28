@@ -55,6 +55,33 @@
         return max ? text.slice(0, max) : text;
     }
 
+    var inertDocument = null;
+
+    /** Container in einem Dokument ohne Browsing-Kontext: Bilder laden nicht, on*-Handler laufen nicht (AJS-01). */
+    function inertContainer() {
+        if (!inertDocument && document.implementation && typeof document.implementation.createHTMLDocument === 'function') {
+            inertDocument = document.implementation.createHTMLDocument('');
+        }
+        return (inertDocument || document).createElement('div');
+    }
+
+    /**
+     * HTML-Feld bereinigen, bevor es per innerHTML in ein contenteditable kommt: dieselbe Inline-Bereinigung wie Absätze
+     * (window.CmsEditorSanitize aus editor-init.js). Ohne editor-init.js bleibt nur der Text (Audit 4.3.6, AJS-01).
+     */
+    function cleanHtml(value) {
+        var html = str(value);
+        if (html === '') {
+            return '';
+        }
+        if (window.CmsEditorSanitize && typeof window.CmsEditorSanitize.html === 'function') {
+            return window.CmsEditorSanitize.html(html, false);
+        }
+        var probe = inertContainer();
+        probe.innerHTML = html;
+        return String(probe.textContent || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
     function pick(value, options, fallback) {
         return options.some(function (option) { return option[0] === value; }) ? value : fallback;
     }
@@ -76,7 +103,7 @@
             month: month >= 1 && month <= 12 ? month : 0,
             label: str(item.label, 60),
             title: str(item.title, 180),
-            text: str(item.text),
+            text: cleanHtml(item.text),
             media: { type: url ? (type || 'image') : type, url: url, alt: str(media.alt, 250), caption: str(media.caption, 250) },
             link: str(item.link, 2000).trim(),
             highlight: flag(item.highlight),
@@ -106,14 +133,14 @@
     }
 
     function isEmptyHtml(html) {
-        var probe = document.createElement('div');
+        var probe = inertContainer();
         probe.innerHTML = String(html || '');
         return probe.textContent.replace(/ /g, ' ').trim() === '';
     }
 
     /** Frontend-Stylesheet und -Skript einmalig im Editor laden (Vorschau). */
     function ensurePreviewAssets() {
-        var base = SCRIPT_SRC ? SCRIPT_SRC.replace(/js\/editor-blocks\/timeline-block\.js.*$/, '') : '/assets/';
+        var base = SCRIPT_SRC ? SCRIPT_SRC.replace(/js\/editor-blocks\/timeline-block(?:\.min)?\.js.*$/, '') : '/assets/';
         if (!document.querySelector('link[data-cms-timeline-styles]')) {
             var link = document.createElement('link');
             link.rel = 'stylesheet';
@@ -138,7 +165,7 @@
         if (document.querySelector('link[data-cms-timeline-editor-styles]')) {
             return;
         }
-        var base = SCRIPT_SRC ? SCRIPT_SRC.replace(/js\/editor-blocks\/timeline-block\.js.*$/, '') : '/assets/';
+        var base = SCRIPT_SRC ? SCRIPT_SRC.replace(/js\/editor-blocks\/timeline-block(?:\.min)?\.js.*$/, '') : '/assets/';
         var link = document.createElement('link');
         link.rel = 'stylesheet';
         link.href = base + 'css/timeline-editor.css';
@@ -973,5 +1000,5 @@
 
     window.CmsTimelineBlock = CmsTimelineBlock;
     window.CMS_EDITORJS_BLOCKS = Array.isArray(window.CMS_EDITORJS_BLOCKS) ? window.CMS_EDITORJS_BLOCKS : [];
-    window.CMS_EDITORJS_BLOCKS.push({ name: 'timeline', toolClass: CmsTimelineBlock, definition: {}, media: true });
+    window.CMS_EDITORJS_BLOCKS.push({ name: 'timeline', toolClass: CmsTimelineBlock, definition: {}, media: true, normalize: normalize });
 }());

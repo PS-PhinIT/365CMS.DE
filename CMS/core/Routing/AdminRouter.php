@@ -168,6 +168,8 @@ final class AdminRouter
         $isAjax = !empty($_SERVER['HTTP_X_REQUESTED_WITH'])
             && strtolower((string) $_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest';
 
+        // Plugin-Seiten zeigen beliebige Tabler-Icons: vollständige Icon-Klassen statt der Teilmenge (PERF-15).
+        \CMS\Services\AdminIconSubset::requireFull();
         $this->ensureAdminMenuCompatibility();
         $this->loadPluginWorkspaceHelpers();
 

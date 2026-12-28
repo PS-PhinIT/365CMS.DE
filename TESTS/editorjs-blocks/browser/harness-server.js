@@ -64,7 +64,8 @@ function initialContent(value) {
 
 function kbPage(content) {
     const scripts = editorJsFiles().map((file) => 'editorjs/' + file).concat(['js/editor-link-properties.js', 'js/editor-init.js', 'js/admin-knowledgebase.js']);
-    const css = ['tabler/css/tabler.min.css', 'css/admin-tabler.css', 'css/admin.css'];
+    // Editor-Oberfläche seit 4.3.6 in editor-ui.css (EditorJsAssetService, AJS-02).
+    const css = ['tabler/css/tabler.min.css', 'css/admin-tabler.css', 'css/admin.css', 'css/editor-ui.css'];
     // Wie editorjs-inline-boot.php: createCmsEditor() nach dem Laden, Speichern in ein verstecktes Feld.
     const boot = 'document.addEventListener("DOMContentLoaded",function(){var input=document.getElementById("kbContent");'
         + 'var data={};try{data=JSON.parse(input.value||"{}");}catch(e){}'
@@ -98,7 +99,7 @@ function editorPage(type, withBlocks, content) {
         themeTypography: {},
         editors: [{ key: 'de', holderId: 'editorjs', inputId: ids.input, lazy: false, plainTextareaId: ids.plain, plainWrapperId: ids.wrap }]
     };
-    const css = ['tabler/css/tabler.min.css', 'css/admin-tabler.css', 'css/admin.css', 'css/admin-post-editor.css'];
+    const css = ['tabler/css/tabler.min.css', 'css/admin-tabler.css', 'css/admin.css', 'css/editor-ui.css', 'css/admin-post-editor.css'];
 
     return '<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Editor-Test (' + type + ')</title>'
         + css.map((file) => '<link rel="stylesheet" href="/assets/' + file + '">').join('')

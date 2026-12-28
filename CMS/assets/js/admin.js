@@ -667,6 +667,24 @@ function initTaxonomySlideovers() {
         }
     }
 
+    /**
+     * Fehlermeldung und Details zeilenweise als Text (textContent und <br>, wie cmsAlert), nie als HTML: Details können
+     * Eingaben wie Name oder Slug enthalten (Audit 4.3.6, AJS-12).
+     */
+    function setErrorLines(target, lines) {
+        while (target.firstChild) {
+            target.removeChild(target.firstChild);
+        }
+        lines.map(function (line) {
+            return line === null || line === undefined ? '' : String(line);
+        }).filter(Boolean).forEach(function (line, index) {
+            if (index > 0) {
+                target.appendChild(document.createElement('br'));
+            }
+            target.appendChild(document.createTextNode(line));
+        });
+    }
+
     function clearInlineErrors(form) {
         form.querySelectorAll('.is-invalid').forEach(function (el) {
             el.classList.remove('is-invalid');
@@ -741,7 +759,7 @@ function initTaxonomySlideovers() {
             var formError = form.querySelector('[data-taxonomy-form-error]');
             if (formError instanceof HTMLElement) {
                 var details = Array.isArray(initialState.formError.details) ? initialState.formError.details : [];
-                formError.innerHTML = [String(initialState.formError.message || '')].concat(details).filter(Boolean).join('<br>');
+                setErrorLines(formError, [initialState.formError.message].concat(details));
                 formError.classList.remove('d-none');
             }
         }
@@ -820,7 +838,7 @@ function initTaxonomySlideovers() {
                         var formError = form.querySelector('[data-taxonomy-form-error]');
                         if (formError instanceof HTMLElement) {
                             var details = Array.isArray(nextState.formError.details) ? nextState.formError.details : [];
-                            formError.innerHTML = [String(nextState.formError.message || '')].concat(details).filter(Boolean).join('<br>');
+                            setErrorLines(formError, [nextState.formError.message].concat(details));
                             formError.classList.remove('d-none');
                         }
 

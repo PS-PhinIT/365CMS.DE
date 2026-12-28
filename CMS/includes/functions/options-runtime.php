@@ -724,8 +724,15 @@ function cms_captcha_asset_tags(): string {
 
 /**
  * Liefert eine Asset-URL optional mit zentraler Versionierung.
+ *
+ * Eigene Admin-Stylesheets und -Skripte (AdminAssetMinifier::PATTERNS) kommen als `.min`-Fassung, solange diese zur
+ * Quelle passt; mit CMS_DEBUG oder nach einer Änderung an der Quelle wird die Quelle ausgeliefert (Audit 4.3.6, PERF-15).
  */
 function cms_asset_url(string $relativePath, bool $withVersion = true, string|int|null $fallbackVersion = ''): string {
+    if (class_exists(\CMS\Services\AdminAssetMinifier::class)) {
+        $relativePath = \CMS\Services\AdminAssetMinifier::resolve($relativePath, cms_assets_path());
+    }
+
     $url = cms_assets_url($relativePath);
 
     if (!$withVersion) {

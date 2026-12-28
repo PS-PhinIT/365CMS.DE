@@ -6,7 +6,7 @@
  * - Bei der Kennzeichnung „Gesponsert“ erscheint ein Hinweis, dass der Begriff auf deutschsprachigen Seiten oft nicht
  *   genügt.
  * - Redaktionshilfe: Enthält der Editor einen Link mit `rel="sponsored"` (Inline-Link, Linkbeziehung eines Buttons oder
- *   einer Link-Karte), der Beitrag ist aber nicht gekennzeichnet,
+ *   einer Link-Karte, `<a rel="sponsored">` im HTML eines HTML- oder Code-Blocks), der Beitrag ist aber nicht gekennzeichnet,
  *   zeigt die Checkliste den Hinweis „Beitrag als Anzeige kennzeichnen?“ (kein Pflichtpunkt). Dieselbe Prüfung macht
  *   der Server beim Laden (PostPublishChecklistService::containsSponsoredLinks()).
  *
@@ -15,6 +15,14 @@
 
 // Inline-Links, Button (Kontrollkästchen „Linkbeziehung“) und Link-Karte (`data-cms-block-rel`, editor-init.js).
 const SPONSORED_LINK_SELECTOR = 'a[rel~="sponsored" i], input[data-block-rel="sponsored"]:checked, [data-cms-block-rel~="sponsored"]';
+// HTML als Text (HTML-Block „raw“, Code-Block): dieselbe Regel wie PostPublishChecklistService::valueHasSponsoredLink()
+// für Stringwerte. Das raw-Tool zeigt HTML in einer <textarea>, dort entsteht kein <a>-Element (Audit 4.3.6, AJS-03).
+const SPONSORED_HTML_PATTERN = /<a\b[^>]*\brel\s*=\s*(["'])[^"']*?(?<![\w-])sponsored(?![\w-])[^"']*\1/i;
+
+export function htmlHasSponsoredLink(value) {
+    const html = String(value || '');
+    return html.toLowerCase().includes('sponsored') && SPONSORED_HTML_PATTERN.test(html);
+}
 
 export function initSponsored(form, { announce = null } = {}) {
     const group = form.querySelector('[data-sponsored-group]');
@@ -31,7 +39,8 @@ export function initSponsored(form, { announce = null } = {}) {
     const holders = Array.from(document.querySelectorAll('.editorjs-holder'));
 
     function editorHasSponsoredLinks() {
-        return holders.some((holder) => holder.querySelector(SPONSORED_LINK_SELECTOR) !== null);
+        return holders.some((holder) => holder.querySelector(SPONSORED_LINK_SELECTOR) !== null
+            || Array.from(holder.querySelectorAll('textarea')).some((field) => htmlHasSponsoredLink(field.value)));
     }
 
     function updateDetails() {
@@ -96,8 +105,11 @@ export function initSponsored(form, { announce = null } = {}) {
             attributeFilter: ['rel', 'data-cms-block-rel'],
         }));
     }
-    // Kontrollkästchen ändern nur die Eigenschaft `checked`, kein Attribut.
-    holders.forEach((holder) => holder.addEventListener('change', scheduleLinkHint));
+    // Kontrollkästchen ändern nur die Eigenschaft `checked`, kein Attribut; Eingaben in Textfeldern (HTML-Block) nur `value`.
+    holders.forEach((holder) => {
+        holder.addEventListener('change', scheduleLinkHint);
+        holder.addEventListener('input', scheduleLinkHint);
+    });
 
     updateDetails();
     updateWarning();

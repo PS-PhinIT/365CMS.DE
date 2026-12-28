@@ -127,8 +127,10 @@ T::run('AP-14 Nachtrag: Admin-Hilfstexte, Editor und Autorenavatare erreichen 4,
         T::check(preg_match('/' . preg_quote($selector, '/') . ' \{[^}]*color: var\(--cms-a11y-muted, #596373\);/s', $admin) === 1, $selector . ' in --cms-a11y-muted');
     }
     T::check(preg_match('/\.content-listing-id-badge \{[^}]*color: #4b5563;/s', $admin) === 1 && a11yContrast('#4b5563', '#e5e7eb') >= 4.5, 'ID-Abzeichen #4b5563 auf #e5e7eb (vorher #6b7280, 3,9:1)');
-    T::check(preg_match('/\.cms-editorjs-tool--gallery\) > \.cms-editorjs-floating-options \{[^}]*opacity: 1;/s', $admin) === 1, 'Editor: Optionen von Bild und Galerie im Ruhezustand deckend (0.2 = 1,4:1)');
-    T::check(str_contains($admin, '.editorjs-holder .link-tool .link-tool__anchor {') && str_contains($admin, '.editorjs-holder .ce-stub__title,'), 'Editor: Link-Vorschau und Platzhalter in --cms-a11y-muted');
+    // Editor-Oberfläche seit 4.3.6 in editor-ui.css (lädt mit jedem Editor, auch im Mitgliederbereich; AJS-02).
+    $editorUi = a11yPagesRead('assets/css/editor-ui.css');
+    T::check(preg_match('/\.cms-editorjs-tool--gallery\) > \.cms-editorjs-floating-options \{[^}]*opacity: 1;/s', $editorUi) === 1, 'Editor: Optionen von Bild und Galerie im Ruhezustand deckend (0.2 = 1,4:1)');
+    T::check(str_contains($editorUi, '.editorjs-holder .link-tool .link-tool__anchor {') && str_contains($editorUi, '.editorjs-holder .ce-stub__title,'), 'Editor: Link-Vorschau und Platzhalter in --cms-a11y-muted');
     T::check(str_contains(a11yPagesRead('assets/css/admin-tabler.css'), 'color: var(--cms-a11y-muted, #596373); /* #7b8ca4'), '.card-eyebrow in --cms-a11y-muted (3,2:1)');
     T::check(str_contains(a11yPagesRead('assets/css/admin-editorial-calendar.css'), ".cms-ecal__day.is-outside .cms-ecal__day-num {\n\tcolor: var(--cms-a11y-muted, #596373);"), 'Kalender: Tage außerhalb des Monats in --cms-a11y-muted');
 
@@ -221,7 +223,8 @@ T::run('AP-14 INFO-6: Rechtstexte-Ansicht mit Reitern nach WAI-ARIA und ohne Üb
 
     $admin = a11yPagesRead('assets/css/admin.css');
     T::check(preg_match('/\.admin-legal-sites-global-save \.btn \{\s*white-space: normal;/', $admin) === 1, 'globaler Speichern-Button bricht um (scrollWidth 320 statt 352)');
-    T::check(preg_match('/\.editorjs-holder \.cms-editorjs-tool > \* \{\s*min-width: 0;/', $admin) === 1 && preg_match('/\.editorjs-holder \.cms-editorjs-editable \{\s*overflow-wrap: anywhere;/', $admin) === 1, 'Editor.js-Grid: lange Wörter brechen um (Überschrift „Erklärung zur Barrierefreiheit“ bei 320 px)');
+    $editorUi = a11yPagesRead('assets/css/editor-ui.css'); // seit 4.3.6 (AJS-02)
+    T::check(preg_match('/\.editorjs-holder \.cms-editorjs-tool > \* \{\s*min-width: 0;/', $editorUi) === 1 && preg_match('/\.editorjs-holder \.cms-editorjs-editable \{\s*overflow-wrap: anywhere;/', $editorUi) === 1, 'Editor.js-Grid: lange Wörter brechen um (Überschrift „Erklärung zur Barrierefreiheit“ bei 320 px)');
 });
 
 /** Regelblock eines Selektors (erster Treffer) aus einem Stylesheet, ohne Kommentare. */

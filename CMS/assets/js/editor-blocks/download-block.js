@@ -178,8 +178,9 @@
         if (document.querySelector('link[data-cms-dl-styles]')) {
             return;
         }
-        var script = document.querySelector('script[src*="editor-blocks/download-block.js"]');
-        var href = script ? script.src.replace(/js\/editor-blocks\/download-block\.js.*$/, 'css/downloads.css') : '/assets/css/downloads.css';
+        // Auch als minifizierte Fassung (download-block.min.js, Audit 4.3.6 PERF-15).
+        var script = document.querySelector('script[src*="editor-blocks/download-block.js"], script[src*="editor-blocks/download-block.min.js"]');
+        var href = script ? script.src.replace(/js\/editor-blocks\/download-block(?:\.min)?\.js.*$/, 'css/downloads.css') : '/assets/css/downloads.css';
         var link = document.createElement('link');
         link.rel = 'stylesheet';
         link.href = href;

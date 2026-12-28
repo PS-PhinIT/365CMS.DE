@@ -7,7 +7,8 @@ declare(strict_types=1);
  * Erwartet vor dem include:
  *   $pageTitle   – string  Seitentitel (z. B. "Dashboard")
  *   $pageAssets  – array   Optionale zusätzliche Assets: 'css', 'js' (klassisch, defer) und
- *                           'modules' (ES-Module, werden im Footer als type="module" geladen)
+ *                           'modules' (ES-Module, werden im Footer als type="module" geladen);
+ *                           'icons_full' => true lädt alle Tabler-Icon-Klassen (Seiten mit Symbolauswahl)
  *
  * Setzt auf <html> den Site-Kontext (data-site) und den gespeicherten Zustand der
  * Seitenleiste (data-sidebar). Die ES-Module der Admin-Shell werden über eine
@@ -83,8 +84,11 @@ foreach (['cms-admin/' => 'js/admin-shell', 'cms-editor/' => 'js/post-editor'] a
 
     <!-- Tabler Core CSS -->
     <link rel="stylesheet" href="<?= htmlspecialchars(cms_asset_url('tabler/css/tabler.min.css'), ENT_QUOTES) ?>">
-    <!-- Local Tabler Icons webfont (CDN/runtime external assets are forbidden) -->
-    <link rel="stylesheet" href="<?= htmlspecialchars(cms_asset_url('tabler-icons/tabler-icons.min.css'), ENT_QUOTES) ?>">
+    <!-- Local Tabler Icons webfont (CDN/runtime external assets are forbidden). Teilmenge der im Code genutzten Symbole;
+         die vollständige Datei auf Seiten mit Symbolauswahl, auf Plugin-Seiten und als Rückfall (AdminIconSubset, PERF-15). -->
+    <?= class_exists(\CMS\Services\AdminIconSubset::class)
+        ? \CMS\Services\AdminIconSubset::headTags(!empty($pageAssets['icons_full']), cms_assets_path())
+        : '<link rel="stylesheet" href="' . htmlspecialchars(cms_asset_url('tabler-icons/tabler-icons.min.css'), ENT_QUOTES) . '">' ?>
 
     <!-- 365CMS Tabler Bridge / Legacy-Mappings -->
     <link rel="stylesheet" href="<?= htmlspecialchars(cms_asset_url('css/admin-tabler.css'), ENT_QUOTES) ?>">
@@ -117,9 +121,10 @@ foreach (['cms-admin/' => 'js/admin-shell', 'cms-editor/' => 'js/post-editor'] a
 </head>
 <?php
 // Hosts der eigenen Installation für die Anzeige „intern/extern“ im Link-Panel des Editors (nur Anzeige, keine
-// Sicherheitsentscheidung; verbindlich ist LinkRelPolicy::isExternal() beim Rendern).
+// Sicherheitsentscheidung; verbindlich ist LinkRelPolicy::isExternal() beim Rendern). `data-cms-debug` nur bei CMS_DEBUG: Erst dann
+// schreiben die Editor-Skripte Status-Meldungen (info/log) in die Konsole (Audit 4.3.6, AJS-10).
 $adminSiteHosts = class_exists(\CMS\Services\Content\LinkRelPolicy::class) ? implode(' ', \CMS\Services\Content\LinkRelPolicy::siteHosts()) : '';
 ?>
-<body class="layout-fluid admin-body"<?= $adminSiteHosts !== '' ? ' data-cms-site-hosts="' . htmlspecialchars($adminSiteHosts, ENT_QUOTES, 'UTF-8') . '"' : '' ?>>
+<body class="layout-fluid admin-body"<?= $adminSiteHosts !== '' ? ' data-cms-site-hosts="' . htmlspecialchars($adminSiteHosts, ENT_QUOTES, 'UTF-8') . '"' : '' ?><?= defined('CMS_DEBUG') && CMS_DEBUG ? ' data-cms-debug="1"' : '' ?>>
     <a class="cms-skip-link" href="#cms-main">Zum Inhalt springen</a>
     <div class="page">

@@ -64,15 +64,18 @@
         };
     }
 
-    // Nur Rückfall, falls editor-init.js (window.CmsEditorLinkRel) fehlt; gleiche Regeln wie sanitizeEditableUrl().
+    // Nur Rückfall, falls editor-init.js (window.CmsEditorLinkRel) fehlt; gleiche Regeln wie sanitizeEditableUrl()
+    // in editor-init.js, einschließlich Entfernen von Tabulatoren („/<Tab>/host“ löst der Browser als „//host“ auf).
     function fallbackSanitizeUrl(value) {
-        var url = String(value || '').trim();
+        var url = String(value || '').replace(/\t/g, '').trim();
         var parser;
 
         if (url === '' || /[\u0000\r\n<>"']/.test(url)) {
             return '';
         }
-        if (/^(?:\/|\.\/|\.\.\/|#)/.test(url)) {
+        // „/\host“ und „\\host“ öffnen Browser wie „//host“ (protokollrelativ); so wird die Adresse auch gespeichert.
+        url = url.replace(/^[\/\\]{2,}/, '//');
+        if (/^(?:\/|\.\/|\.\.\/|#|\?)/.test(url)) {
             return url;
         }
         try {
@@ -97,18 +100,51 @@
         return node;
     }
 
-    /** „example.com/seite“ ohne Schema wird wie im früheren Link-Dialog zu „https://example.com/seite“. */
+    /**
+     * Ergänzt Eingaben ohne Schema wie im früheren Link-Dialog (Audit 4.3.6, AJS-08):
+     *   - „example.com/seite“ und „example.com:8080/x“ bzw. „localhost:3000“ (Host mit Port) → https://…,
+     *   - eine reine E-Mail-Adresse „name@example.com“ → mailto:name@example.com.
+     * Alles andere bleibt unverändert; ob es gültig ist, entscheidet isAcceptableUrl().
+     */
     function completeUrl(value) {
         var url = String(value || '').trim();
 
-        if (url === '' || /^[a-z][a-z0-9+.-]*:/i.test(url) || /^(?:\/|\.\/|\.\.\/|#)/.test(url)) {
+        if (url === '') {
             return url;
         }
-        if (/^[^\s\/?#:@]+\.[a-z]{2,}(?:[\/?#:]|$)/i.test(url)) {
+        // Vor der Schema-Prüfung: „example.com:8080“ sähe sonst wie ein Schema „example.com:“ aus.
+        if (/^(?:localhost|\d{1,3}(?:\.\d{1,3}){3}|[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}):\d{1,5}(?:[\/?#]|$)/i.test(url)) {
+            return 'https://' + url;
+        }
+        if (/^[^\s@\/?#:<>"']+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$/i.test(url)) {
+            return 'mailto:' + url;
+        }
+        if (/^[a-z][a-z0-9+.-]*:/i.test(url) || /^(?:\/|\\|\.\/|\.\.\/|#|\?)/.test(url)) {
+            return url;
+        }
+        if (/^[^\s\/?#:@]+\.[a-z]{2,}(?:[\/?#]|$)/i.test(url)) {
             return 'https://' + url;
         }
 
         return url;
+    }
+
+    /**
+     * Gültig im Panel: ohne Leerraum, mit Schema (http, https, mailto, tel – Prüfung über sanitizeUrl) oder als relative
+     * Adresse mit führendem „/“, „./“, „../“, „#“ oder „?“. Ein bloßes Wort („seite“) oder Text mit Leerzeichen („foo bar“)
+     * wäre sonst ein relativer Link auf /seite bzw. /foo%20bar (AJS-08).
+     */
+    function isAcceptableUrl(value, sanitizeUrl) {
+        var url = String(value || '');
+
+        if (url === '' || /\s/.test(url)) {
+            return false;
+        }
+        if (!/^(?:[a-z][a-z0-9+.-]*:|\/|\\|\.\/|\.\.\/|#|\?)/i.test(url)) {
+            return false;
+        }
+
+        return sanitizeUrl(url) !== '';
     }
 
     function relTokens(value) {
@@ -150,7 +186,8 @@
      * Protokollrelative Adressen gelten wie dort als extern, wenn der Host fremd ist.
      */
     function linkScope(href) {
-        var value = String(href || '').trim();
+        // Wie LinkRelPolicy::isExternal() und die Browser: Tab/CR/LF entfernen, „\“ wie „/“ behandeln (AJS-09).
+        var value = String(href || '').replace(/[\t\r\n]/g, '').trim().replace(/\\/g, '/');
         var parsed;
 
         if (value === '') {
@@ -572,8 +609,8 @@
 
         function refresh() {
             var value = completeUrl(ui.url.value);
-            var valid = value !== '' && sanitizeUrl(value) !== '';
-            var scope = linkScope(valid ? value : '');
+            var valid = isAcceptableUrl(value, sanitizeUrl);
+            var scope = linkScope(valid ? sanitizeUrl(value) : '');
             var blankTarget = ui.blank.checked;
             var selected = SEO_TOKENS.filter(function (token) { return ui.seo[token].input.checked; });
             var messages = [];
@@ -802,8 +839,15 @@
             return created;
         }
 
+        /** Adresse aus dem Feld, ergänzt und bereinigt; leer, wenn sie im Panel nicht gültig ist (AJS-08). */
+        function acceptedHref() {
+            var candidate = completeUrl(ui.url.value);
+
+            return isAcceptableUrl(candidate, sanitizeUrl) ? sanitizeUrl(candidate) : '';
+        }
+
         function applyChanges() {
-            var href = sanitizeUrl(completeUrl(ui.url.value));
+            var href = acceptedHref();
             var title = String(ui.title.value || '').trim();
             var blankTarget = ui.blank.checked;
             var rel = composeRel(selectedTokens(), blankTarget);
@@ -863,7 +907,7 @@
         }
 
         function openInNewTab() {
-            var href = sanitizeUrl(completeUrl(ui.url.value));
+            var href = acceptedHref();
             var target;
 
             if (href === '') {
@@ -1277,7 +1321,15 @@
         openForSelection: openForSelection,
         openForRange: openForRange,
         openForLink: openForLink,
-        linkScope: linkScope
+        linkScope: linkScope,
+        completeUrl: completeUrl,
+        // Bereinigung, die das Panel beim Übernehmen anwendet (geteilte Regel aus editor-init.js, sonst der Rückfall).
+        sanitizeUrl: function (value) {
+            return linkRelConfig().sanitizeUrl(value);
+        },
+        isAcceptableUrl: function (value) {
+            return isAcceptableUrl(completeUrl(value), linkRelConfig().sanitizeUrl);
+        }
     });
     window.bindCmsLinkProperties = bindCmsLinkProperties;
 })();

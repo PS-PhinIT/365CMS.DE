@@ -271,7 +271,21 @@
         details: 'accordion'
     };
 
+    /**
+     * Debug-Schalter: `data-cms-debug` am <body> (bzw. <html>) setzen Admin- und Mitgliederbereich nur bei CMS_DEBUG.
+     * Ohne ihn schreibt der Editor keine Status-Meldungen (info/log) in die Konsole; Warnungen und Fehler bleiben (AJS-10).
+     */
+    function isDebugEnabled() {
+        var body = document.body;
+        var root = document.documentElement;
+
+        return !!((body && body.hasAttribute('data-cms-debug')) || (root && root.hasAttribute('data-cms-debug')));
+    }
+
     function logInfo(message, payload) {
+        if (!isDebugEnabled()) {
+            return;
+        }
         if (typeof console !== 'undefined' && typeof console.info === 'function') {
             console.info('[EditorJS][CMS] ' + message, payload || null);
         }
@@ -431,14 +445,18 @@
     }
 
     function sanitizeEditableUrl(value) {
-        var url = String(value || '').trim();
+        var url = String(value || '').replace(/\t/g, '').trim();
         var parser;
 
         if (url === '' || /[\u0000\r\n<>"']/.test(url)) {
             return '';
         }
 
-        if (/^(?:\/|\.\/|\.\.\/|#)/.test(url)) {
+        // „/\host“ und „\\host“ öffnen Browser wie „//host“ (protokollrelativ, fremder Host); gespeichert wird die
+        // Adresse so, wie der Browser sie auflöst und LinkRelPolicy::isExternal() sie wertet (Audit 4.3.6, AJS-09).
+        url = url.replace(/^[\/\\]{2,}/, '//');
+
+        if (/^(?:\/|\.\/|\.\.\/|#|\?)/.test(url)) {
             return url;
         }
 
@@ -1129,7 +1147,70 @@
             return appendNormalizedTunes(block, normalizedBlock);
         }
 
-        return appendNormalizedTunes(block, { type: type, data: data });
+        var registryData = normalizeRegistryBlockData(type, data);
+        if (registryData === null) {
+            // normalize() des Blocks ist gescheitert: Inhalt als reinen Text in einem Absatz behalten, statt den Block
+            // leer zu laden und beim nächsten Speichern still zu verlieren.
+            return appendNormalizedTunes(block, { type: 'paragraph', data: { text: registryFallbackText(data) } });
+        }
+
+        return appendNormalizedTunes(block, { type: type, data: registryData });
+    }
+
+    /**
+     * Zusätzliche Core-Blöcke (EditorJsBlockRegistry) können eine eigene Normalisierung anmelden
+     * (`window.CMS_EDITORJS_BLOCKS.push({ name, toolClass, normalize })` oder `definition.normalize`). Sie läuft für
+     * geladene und eingefügte Daten (Block-Zwischenablage), bevor das Tool sie sieht (Audit 4.3.6, AJS-01).
+     */
+    function normalizeRegistryBlockData(type, data) {
+        var block = null;
+        var normalize;
+
+        EXTRA_BLOCKS.forEach(function (candidate) {
+            if (!block && candidate.name === type) {
+                block = candidate;
+            }
+        });
+        if (!block) {
+            return data;
+        }
+        normalize = typeof block.normalize === 'function'
+            ? block.normalize
+            : (block.definition && typeof block.definition.normalize === 'function' ? block.definition.normalize : null);
+        if (!normalize) {
+            return data;
+        }
+        try {
+            var result = normalize(data);
+            return result && typeof result === 'object' ? result : {};
+        } catch (error) {
+            logWarn('Block „' + type + '“: Normalisierung fehlgeschlagen, Inhalt wird als Text-Absatz übernommen.', error);
+            return null;
+        }
+    }
+
+    /** Textinhalte (Zeichenketten und Zahlen) eines Blocks als bereinigter Absatztext, eine Zeile je Feld. */
+    function registryFallbackText(data) {
+        var lines = [];
+        var visit = function (value, depth) {
+            if (depth > 8 || lines.length >= 500) {
+                return;
+            }
+            if (typeof value === 'string' || typeof value === 'number') {
+                var text = stripTags(String(value));
+                if (text !== '') {
+                    lines.push(escapeHtml(text).replace(/\n/g, '<br>'));
+                }
+            } else if (Array.isArray(value)) {
+                value.forEach(function (entry) { visit(entry, depth + 1); });
+            } else if (value && typeof value === 'object') {
+                Object.keys(value).forEach(function (key) { visit(value[key], depth + 1); });
+            }
+        };
+
+        visit(data, 0);
+
+        return lines.join('<br>');
     }
 
     function appendNormalizedTunes(sourceBlock, normalizedBlock) {
@@ -2541,6 +2622,32 @@
         });
     }
 
+    /**
+     * Tasten auf Bedienelementen eigener Block-Tools (Knöpfe, Felder, Auswahllisten) nicht an Editor.js weitergeben:
+     * Enter auf „Aus Mediathek wählen“ löst sonst keinen Klick aus, sondern legt einen neuen Absatz an (Audit 4.3.6, AJS-05).
+     * Enter in einem Eingabefeld sendet das Formular nicht ab. Tastenkürzel mit Strg/Cmd (Rückgängig) bleiben beim Editor.
+     */
+    function bindToolKeyboardIsolation(wrapper) {
+        if (!wrapper || typeof wrapper.addEventListener !== 'function') {
+            return;
+        }
+        wrapper.addEventListener('keydown', function (event) {
+            var target = event.target;
+            var tagName = target && target.tagName ? String(target.tagName).toUpperCase() : '';
+
+            if (['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA'].indexOf(tagName) === -1) {
+                return;
+            }
+            if ((event.ctrlKey || event.metaKey) && String(event.key).toLowerCase() !== 'a') {
+                return;
+            }
+            if (event.key === 'Enter' && tagName === 'INPUT' && ['checkbox', 'radio', 'file', 'button', 'submit'].indexOf(String(target.type || '').toLowerCase()) === -1) {
+                event.preventDefault();
+            }
+            event.stopPropagation();
+        });
+    }
+
     function createImageLibraryPicker(config, options) {
         var settings = options && typeof options === 'object' ? options : {};
         var multiple = settings.multiple !== false;
@@ -2557,15 +2664,63 @@
         var footer = createElement('div', 'cms-editorjs-media-picker__footer');
         var applyButton = createElement('button', 'btn btn-sm btn-primary', multiple ? 'Auswahl übernehmen' : 'Bild übernehmen');
         var items = [];
+        // Auslöser (z. B. „Aus Mediathek wählen“) für die Fokus-Rückgabe beim Schließen (Audit 4.3.6, AJS-04).
+        var trigger = settings.trigger instanceof HTMLElement
+            ? settings.trigger
+            : (document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null);
+        var closed = false;
 
         function closePicker() {
+            if (closed) {
+                return;
+            }
+            closed = true;
             overlay.remove();
-            document.removeEventListener('keydown', handleKeydown);
+            document.removeEventListener('keydown', handleKeydown, true);
+            if (trigger && trigger.isConnected && typeof trigger.focus === 'function') {
+                trigger.focus({ preventScroll: true });
+            }
         }
 
+        function focusableElements() {
+            return Array.prototype.slice.call(dialog.querySelectorAll('button, input, select, textarea, a[href], [tabindex]:not([tabindex="-1"])'))
+                .filter(function (element) {
+                    return !element.disabled && !element.hidden && element.getClientRects().length > 0;
+                });
+        }
+
+        // Capture-Phase am Dokument: Escape und Tab erreichen weder Editor.js noch andere Dialoge (aria-modal).
         function handleKeydown(event) {
+            var focusable;
+            var first;
+            var last;
+            var active = document.activeElement;
+
             if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
                 closePicker();
+                return;
+            }
+            if (event.key !== 'Tab') {
+                return;
+            }
+            focusable = focusableElements();
+            if (focusable.length === 0) {
+                event.preventDefault();
+                return;
+            }
+            first = focusable[0];
+            last = focusable[focusable.length - 1];
+            if (!dialog.contains(active)) {
+                event.preventDefault();
+                (event.shiftKey ? last : first).focus();
+            } else if (event.shiftKey && active === first) {
+                event.preventDefault();
+                last.focus();
+            } else if (!event.shiftKey && active === last) {
+                event.preventDefault();
+                first.focus();
             }
         }
 
@@ -2684,7 +2839,9 @@
         dialog.appendChild(footer);
         overlay.appendChild(dialog);
         document.body.appendChild(overlay);
-        document.addEventListener('keydown', handleKeydown);
+        document.addEventListener('keydown', handleKeydown, true);
+        dialog.tabIndex = -1;
+        closeButton.focus({ preventScroll: true });
 
         closeButton.addEventListener('click', closePicker);
         overlay.addEventListener('click', function (event) {
@@ -2696,13 +2853,21 @@
         applyButton.addEventListener('click', applySelection);
 
         fetchImageLibraryItems(config).then(function (loadedItems) {
+            if (closed) {
+                return;
+            }
             items = loadedItems;
             renderItems();
             search.focus({ preventScroll: true });
         }).catch(function (error) {
+            if (closed) {
+                return;
+            }
             status.textContent = error && error.message ? error.message : 'Mediathek konnte nicht geladen werden.';
             clearElement(grid);
             grid.appendChild(createElement('div', 'cms-editorjs-media-picker__empty', status.textContent));
+            // Fokus bleibt im Dialog („Schließen“), nicht hinter dem Overlay.
+            closeButton.focus({ preventScroll: true });
         });
     }
 
@@ -3199,6 +3364,8 @@
             var updatePreview = this.updatePreview.bind(this, wrapper, preview, previewImage, url, caption, alignment, size, borderStyle, imageFit, maxHeight, withBackground.input, rounded.input, shadow.input);
             var self = this;
 
+            bindToolKeyboardIsolation(wrapper);
+
             optionsPanel.dataset.cmsEditorUi = 'true';
             optionsPanel.dataset.mutationFree = 'true';
             upload.accept = 'image/*';
@@ -3600,6 +3767,8 @@
             var status = createElement('div', 'form-hint');
             var list = createElement('div', 'cms-editorjs-gallery__grid');
             var self = this;
+
+            bindToolKeyboardIsolation(wrapper);
 
             wrapper.classList.add('cms-editorjs-gallery');
             wrapper.classList.toggle('is-empty', this.images.length === 0);
@@ -4071,6 +4240,8 @@
             var alt = createInput('text', 'form-control form-control-sm', this.data.alt || '', 'Alt-Text');
             var status = createElement('div', 'form-hint');
             var updatePreview = this.updatePreview.bind(this, wrapper, preview, headingPreview, image, url, alt, position, width, imageFit, verticalAlignment, border, heading, spacingTop, spacingBottom);
+
+            bindToolKeyboardIsolation(wrapper);
 
             wrapper.classList.add('is-empty');
             controls.dataset.cmsEditorUi = 'true';
@@ -4821,6 +4992,14 @@
         seoTokens: Object.freeze(['nofollow', 'sponsored', 'ugc']),
         sanitizeUrl: sanitizeEditableUrl,
         sanitizeRule: getLinkSanitizeRule
+    });
+    // Für Block-Skripte (Zeitleiste, Vorfallsanzeige, Plugins): dieselbe Inline-Bereinigung wie für Absätze, geparst in einem
+    // inerten <template> (Audit 4.3.6, AJS-01). Verbindlich bleibt der Server-Sanitizer beim Speichern.
+    window.CmsEditorSanitize = Object.freeze({
+        html: function (html, allowBlocks) {
+            return sanitizeEditableHtml(html, !!allowBlocks);
+        },
+        url: sanitizeEditableUrl
     });
 
     class SpacerTool {
@@ -5872,6 +6051,12 @@
         EXTRA_BLOCKS.forEach(function (block) {
             var definition = block.definition && typeof block.definition === 'object' ? block.definition : {};
             var toolClass = block.toolClass;
+
+            // normalize ist eine Angabe für normalizeBlock(), keine Einstellung für Editor.js.
+            if (Object.prototype.hasOwnProperty.call(definition, 'normalize')) {
+                definition = Object.assign({}, definition);
+                delete definition.normalize;
+            }
 
             // Blöcke mit `media: true` (z. B. „Zeitleiste“) erhalten Upload und Mediathek dieses Editors
             // (gleicher Endpunkt, gleiches CSRF-Token und gleicher Upload-Kontext wie „Bild + Text“).

@@ -17,7 +17,7 @@
     var MAX_UPDATES = 20;
     var MAX_LINKS = 6;
     var SCRIPT_SRC = document.currentScript && document.currentScript.src ? document.currentScript.src : '';
-    var SCRIPT_PATTERN = /js\/editor-blocks\/incident-block\.js.*$/;
+    var SCRIPT_PATTERN = /js\/editor-blocks\/incident-block(?:\.min)?\.js.*$/;
     var LAYOUTS = [['timeline', 'Zeitstrahl (vertikal)'], ['compact', 'Kompakt (Liste)'], ['cards', 'Kacheln (Raster)']];
     var ORDERS = [['desc', 'Neueste zuerst'], ['asc', 'Älteste zuerst'], ['manual', 'Reihenfolge im Editor']];
     var TIMEZONES = [['Europe/Berlin', 'Deutschland (MEZ/MESZ)'], ['UTC', 'UTC']];
@@ -76,6 +76,33 @@
     function str(value, max) {
         var text = typeof value === 'string' ? value : (typeof value === 'number' ? String(value) : '');
         return max ? text.slice(0, max) : text;
+    }
+
+    var inertDocument = null;
+
+    /** Container in einem Dokument ohne Browsing-Kontext: Bilder laden nicht, on*-Handler laufen nicht (AJS-01). */
+    function inertContainer() {
+        if (!inertDocument && document.implementation && typeof document.implementation.createHTMLDocument === 'function') {
+            inertDocument = document.implementation.createHTMLDocument('');
+        }
+        return (inertDocument || document).createElement('div');
+    }
+
+    /**
+     * HTML-Feld bereinigen, bevor es per innerHTML in ein contenteditable kommt: dieselbe Inline-Bereinigung wie Absätze
+     * (window.CmsEditorSanitize aus editor-init.js). Ohne editor-init.js bleibt nur der Text (Audit 4.3.6, AJS-01).
+     */
+    function cleanHtml(value) {
+        var html = str(value);
+        if (html === '') {
+            return '';
+        }
+        if (window.CmsEditorSanitize && typeof window.CmsEditorSanitize.html === 'function') {
+            return window.CmsEditorSanitize.html(html, false);
+        }
+        var probe = inertContainer();
+        probe.innerHTML = html;
+        return String(probe.textContent || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     }
 
     function pick(value, options, fallback) {
@@ -138,11 +165,11 @@
             services: splitList(item.services, /[,;\n]+/, 20),
             regions: str(item.regions, 180),
             reference: str(item.reference, 120),
-            impact: str(item.impact),
-            causeVendor: str(item.causeVendor),
+            impact: cleanHtml(item.impact),
+            causeVendor: cleanHtml(item.causeVendor),
             authority: str(item.authority, 120),
-            causeAuthority: str(item.causeAuthority),
-            workaround: str(item.workaround),
+            causeAuthority: cleanHtml(item.causeAuthority),
+            workaround: cleanHtml(item.workaround),
             cves: splitList(item.cves, /[\s,;]+/, 20, function (entry) { return entry.toUpperCase(); }),
             cvss: str(item.cvss, 4),
             cvssVector: str(item.cvssVector, 200),
@@ -154,7 +181,7 @@
             }),
             updates: (Array.isArray(item.updates) ? item.updates : []).slice(0, MAX_UPDATES).map(function (update) {
                 update = update && typeof update === 'object' ? update : {};
-                return { time: normalizeDateTime(update.time), status: pick(update.status, [['', '']].concat(STATUSES), ''), text: str(update.text) };
+                return { time: normalizeDateTime(update.time), status: pick(update.status, [['', '']].concat(STATUSES), ''), text: cleanHtml(update.text) };
             })
         };
     }
@@ -182,7 +209,7 @@
     }
 
     function isEmptyHtml(html) {
-        var probe = document.createElement('div');
+        var probe = inertContainer();
         probe.innerHTML = String(html || '');
         return probe.textContent.replace(/ /g, ' ').trim() === '';
     }
@@ -1124,5 +1151,5 @@
 
     window.CmsIncidentBlock = CmsIncidentBlock;
     window.CMS_EDITORJS_BLOCKS = Array.isArray(window.CMS_EDITORJS_BLOCKS) ? window.CMS_EDITORJS_BLOCKS : [];
-    window.CMS_EDITORJS_BLOCKS.push({ name: 'incidents', toolClass: CmsIncidentBlock, definition: {} });
+    window.CMS_EDITORJS_BLOCKS.push({ name: 'incidents', toolClass: CmsIncidentBlock, definition: {}, normalize: normalize });
 }());

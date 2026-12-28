@@ -35,8 +35,24 @@
                 }
             });
             body.append('csrf_token', config.token);
+            // Abgelaufene Sitzung, Fehlerseite oder Proxy liefern HTML: das ist ein Fehler, kein JSON (Audit 4.3.6, AJS-07).
             return fetch(config.endpoint, { method: 'POST', body: body, credentials: 'same-origin', headers: { Accept: 'application/json' } })
-                .then(function (response) { return response.json(); });
+                .then(function (response) {
+                    var type = String(response.headers.get('Content-Type') || '').toLowerCase();
+                    if (type.indexOf('json') === -1) {
+                        throw new Error('HTTP ' + response.status);
+                    }
+                    return response.json().then(function (payload) {
+                        if (!response.ok && !(payload && payload.error)) {
+                            throw new Error('HTTP ' + response.status);
+                        }
+                        return payload;
+                    });
+                });
+        }
+
+        function failureMessage(payload) {
+            return payload && payload.error ? String(payload.error) : labels.error;
         }
 
         function formData(form) {
@@ -84,6 +100,7 @@
                 result(job.id).then(function (payload) {
                     exportButton.disabled = false;
                     if (!payload || !payload.success || !payload.download_url) {
+                        toast('danger', failureMessage(payload));
                         return;
                     }
                     exportResult.hidden = false;
@@ -98,6 +115,9 @@
                     exportResult.appendChild(text);
                     exportResult.appendChild(link);
                     toast('success', labels.exportDone);
+                }).catch(function () {
+                    exportButton.disabled = false;
+                    toast('danger', labels.error);
                 });
             };
             exportForm.addEventListener('submit', function (event) {
@@ -137,6 +157,10 @@
             var importDone = function (job) {
                 result(job.id).then(function (payload) {
                     if (!payload || !payload.success) {
+                        if (importButton) {
+                            importButton.disabled = false;
+                        }
+                        toast('danger', failureMessage(payload));
                         return;
                     }
                     importResult.hidden = false;
@@ -160,6 +184,11 @@
                         importButton.hidden = true;
                     }
                     toast('success', labels.importDone);
+                }).catch(function () {
+                    if (importButton) {
+                        importButton.disabled = false;
+                    }
+                    toast('danger', labels.error);
                 });
             };
             importForm.addEventListener('submit', function (event) {
