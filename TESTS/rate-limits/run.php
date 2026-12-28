@@ -231,18 +231,26 @@ T::run('RACE-02: Reservierung in checkDbRateLimit(), Bestätigung durch record, 
 });
 
 T::run('RACE-02: 30 parallele Anfragen ergeben genau das Limit (Registrierung, Suche, Passkey-Login, consume, Kennung)', static function () use ($db, $pdo): void {
-    // checkDbRateLimit() (ohne Sperre, heißer Pfad): nie mehr als das Limit; an der Grenze dürfen gleichzeitige, gleich wieder
-    // zurückgenommene Reservierungen weitere Anfragen mit ablehnen (eher zu streng). Jede erlaubte Anfrage hat genau einen
-    // Eintrag, keine Reservierung bleibt liegen.
+    // checkDbRateLimit() zählt unter einer Sperre der Datenbank (GET_LOCK): genau das Limit. Ausnahme ist der heiße Pfad
+    // (Security::RATE_LIMIT_UNLOCKED_ACTIONS: API, Suche, Anmeldung): nie mehr als das Limit; eine Ablehnung prüft dort einmal
+    // unter der Sperre nach, damit gleichzeitige, gleich wieder zurückgenommene Reservierungen nicht alle Anfragen einer IP
+    // ablehnen (ohne die Nachprüfung kamen hier 0 bis 3 von 30 durch). Jede erlaubte Anfrage hat
+    // genau einen Eintrag, keine Reservierung bleibt liegen. „Nur Prüfung“ hält die Reservierung bis zum Ende der Anfrage
+    // (300 ms Arbeit, damit sich alle 30 überschneiden).
     foreach ([
-        'Registrierung (5 je 900 s)' => ['action' => 'check-record', 'args' => ['action' => 'register', 'max' => 5, 'window' => 900, 'sleep' => 30]],
-        'Passkey-Login, alle schlagen fehl (5 je 900 s)' => ['action' => 'check-record', 'args' => ['action' => 'passkey_login', 'max' => 5, 'window' => 900, 'sleep' => 30]],
-        'Suche (5 je 60 s)' => ['action' => 'check-record', 'args' => ['action' => 'site_search', 'max' => 5, 'window' => 60, 'sleep' => 10]],
-        'Passkey-Login, alle erfolgreich (nur Prüfung, 5 je 900 s)' => ['action' => 'check-only', 'args' => ['action' => 'passkey_ok', 'max' => 5, 'window' => 900, 'sleep' => 30]],
-    ] as $label => $job) {
+        'Registrierung (5 je 900 s)' => [true, ['action' => 'check-record', 'args' => ['action' => 'register', 'max' => 5, 'window' => 900, 'sleep' => 30]]],
+        'Passkey-Login, alle schlagen fehl (5 je 900 s)' => [true, ['action' => 'check-record', 'args' => ['action' => 'passkey_login', 'max' => 5, 'window' => 900, 'sleep' => 30]]],
+        'Passwort vergessen (5 je 900 s)' => [true, ['action' => 'check-record', 'args' => ['action' => 'forgot_password_request', 'max' => 5, 'window' => 900, 'sleep' => 30]]],
+        'Suche (5 je 60 s, ohne Sperre)' => [false, ['action' => 'check-record', 'args' => ['action' => 'site_search', 'max' => 5, 'window' => 60, 'sleep' => 10]]],
+        'Passkey-Login, alle erfolgreich (nur Prüfung, 5 je 900 s)' => [true, ['action' => 'check-only', 'args' => ['action' => 'passkey_login', 'max' => 5, 'window' => 900, 'sleep' => 300]]],
+    ] as $label => [$exact, $job]) {
         $pdo->exec('DELETE FROM cms_login_attempts');
         $allowed = count(array_filter(rlParallel($db, rlJobs(30, $job))));
-        T::check($allowed <= 5, $label . ': höchstens 5 von 30 erlaubt (früher alle 30)', (string) $allowed);
+        if ($exact) {
+            T::same(5, $allowed, $label . ': genau 5 von 30 erlaubt (früher alle 30)');
+        } else {
+            T::check($allowed >= 3 && $allowed <= 5, $label . ': mindestens 3, höchstens 5 von 30 erlaubt (früher alle 30)', (string) $allowed);
+        }
         T::info($label . ': ' . $allowed . ' von 30 erlaubt');
         T::same($job['action'] === 'check-only' ? 0 : $allowed, rlRows($pdo, (string) $job['args']['action']), $label . ': je erlaubter Anfrage genau ein Eintrag, keine verwaisten Reservierungen');
     }
@@ -253,7 +261,8 @@ T::run('RACE-02: 30 parallele Anfragen ergeben genau das Limit (Registrierung, S
         $jobs[] = ['action' => 'check-record', 'ip' => '2001:db8:77:1::' . dechex($i + 1), 'args' => ['action' => 'register', 'max' => 5, 'window' => 900, 'sleep' => 20]];
     }
     $allowed = count(array_filter(rlParallel($db, $jobs)));
-    T::check($allowed <= 5, 'IPv6: 30 Adressen aus einem /64 parallel, höchstens 5 erlaubt', (string) $allowed);
+    T::same(5, $allowed, 'IPv6: 30 Adressen aus einem /64 parallel, genau 5 erlaubt');
+    T::same(['api', 'site_search', 'login'], defined(Security::class . '::RATE_LIMIT_UNLOCKED_ACTIONS') ? Security::RATE_LIMIT_UNLOCKED_ACTIONS : null, 'ohne Sperre nur API, Suche und Anmeldung');
 
     // Die consume…-Methoden und die Kennung zählen unter einer Sperre der Datenbank: genau das Limit.
     $pdo->exec('DELETE FROM cms_login_attempts');

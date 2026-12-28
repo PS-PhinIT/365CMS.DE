@@ -667,6 +667,13 @@ class Security
     /** RACE-02: höchste Wartezeit (Sekunden) auf die Sperre einer Ratenbegrenzung, bevor ohne Sperre gezählt wird. */
     public const RATE_LIMIT_LOCK_WAIT = 2;
 
+    /**
+     * RACE-02: Aktionen, die checkDbRateLimit() ohne Sperre der Datenbank prüft (heißer Pfad: jede API-Anfrage, jede Suche,
+     * jede Anmeldung). Alle anderen Aktionen (Registrierung, Passkey-Login, Passwort-Reset, Zahlungs-Webhook, Formulare …)
+     * legen „eintragen, nachzählen“ unter `GET_LOCK` und ergeben so auch bei gleichzeitigen Anfragen genau das Limit.
+     */
+    public const RATE_LIMIT_UNLOCKED_ACTIONS = ['api', 'site_search', 'login'];
+
     /** @var array<string, int> Schlüssel => ID der eigenen, noch nicht bestätigten Reservierung (RACE-02) */
     private static array $rateLimitPending = [];
     /** @var array<string, bool> Schlüssel, für die diese Anfrage schon einen gezählten Eintrag hat */
@@ -712,10 +719,13 @@ class Security
      * wie bisher („prüfen, dann bei Bedarf zählen“), nur ohne Lücke zwischen Prüfen und Zählen. Hat die Anfrage für IP und
      * Aktion schon einen gezählten Eintrag (Muster „erst zählen, dann prüfen“ mit `$maxAttempts + 1`), zählt die Prüfung nur.
      *
-     * Ohne Sperre der Datenbank (anders als die consume…-Methoden): Mehr als `$maxAttempts` gleichzeitige Anfragen kommen nie
-     * durch. Treffen viele genau an der Grenze zusammen, können die gerade eingetragenen und gleich wieder zurückgenommenen
-     * Reservierungen abgelehnter Anfragen eine weitere Anfrage mit ablehnen (eher zu streng als zu großzügig). Dafür kostet die
-     * Prüfung wie bisher zwei Abfragen (Eintrag, Zählung; die Bestätigung schreibt nur, wenn sich IP oder Kennung ändern).
+     * Eintragen und Nachzählen laufen unter einer Sperre der Datenbank (`GET_LOCK` je IP und Aktion, eine Abfrage mehr): auch
+     * gleichzeitige Anfragen ergeben genau das Limit. Ausnahme sind die Aktionen in RATE_LIMIT_UNLOCKED_ACTIONS (API, Suche,
+     * Anmeldung), die wie bisher zwei Abfragen kosten (Eintrag, Zählung; die Bestätigung schreibt nur, wenn sich IP oder Kennung
+     * ändern). Auch dort kommen nie mehr als `$maxAttempts` gleichzeitige Anfragen durch; treffen viele genau an der Grenze
+     * zusammen, können die gerade eingetragenen und gleich wieder zurückgenommenen Reservierungen abgelehnter Anfragen eine
+     * weitere Anfrage mit ablehnen. Deshalb prüft dort eine Ablehnung einmal unter der Sperre nach (nur abgelehnte Anfragen
+     * kosten die zusätzlichen Abfragen); danach ist das Ergebnis höchstens noch knapp zu streng, nie zu großzügig.
      *
      * @param  string $ip          Client-IP (aus getClientIp())
      * @param  string $action      Aktion-Bezeichner, z. B. 'login'
@@ -740,21 +750,32 @@ class Security
             } elseif (isset(self::$rateLimitHeld[$pendingKey]) || !self::reservable($key, $normalizedAction)) {
                 $allowed = self::countDbRateLimitByIp($key, $normalizedAction, $timeWindow) < $maxAttempts;
             } else {
-                // Ohne Sperre der Datenbank (heißer Pfad: Anmeldung, API, Suche; keine zusätzliche Abfrage gegenüber früher).
-                try {
-                    $id = self::insertRateLimitRow($key, $normalizedAction, '');
-                } catch (\Throwable) {
-                    // Ohne Schreibrecht/Tabelle wie bisher nur zählen.
-                    $id = null;
-                }
-                if ($id === null) {
-                    $allowed = self::countDbRateLimitByIp($key, $normalizedAction, $timeWindow) < $maxAttempts;
-                } elseif (self::countDbRateLimitByIp($key, $normalizedAction, $timeWindow) <= $maxAttempts) {
-                    self::rememberPending($pendingKey, $id, $key, '');
-                    $allowed = true;
-                } else {
+                $reserve = static function () use ($key, $normalizedAction, $timeWindow, $maxAttempts, $pendingKey): bool {
+                    try {
+                        $id = self::insertRateLimitRow($key, $normalizedAction, '');
+                    } catch (\Throwable) {
+                        // Ohne Schreibrecht/Tabelle wie bisher nur zählen.
+                        $id = null;
+                    }
+                    if ($id === null) {
+                        return self::countDbRateLimitByIp($key, $normalizedAction, $timeWindow) < $maxAttempts;
+                    }
+                    if (self::countDbRateLimitByIp($key, $normalizedAction, $timeWindow) <= $maxAttempts) {
+                        self::rememberPending($pendingKey, $id, $key, '');
+
+                        return true;
+                    }
                     self::deleteRateLimitRows([$id]);
-                    $allowed = false;
+
+                    return false;
+                };
+                if (in_array($normalizedAction, self::RATE_LIMIT_UNLOCKED_ACTIONS, true)) {
+                    // Heißer Pfad (API, Suche, Anmeldung) ohne Sperre: keine zusätzliche Abfrage gegenüber früher. Nur eine
+                    // Ablehnung prüft noch einmal unter der Sperre, weil gleichzeitige, gleich wieder zurückgenommene
+                    // Reservierungen sonst an der Grenze alle Anfragen einer IP ablehnen könnten.
+                    $allowed = $reserve() || self::withRateLimitLocks([$pendingKey], $reserve);
+                } else {
+                    $allowed = self::withRateLimitLocks([$pendingKey], $reserve);
                 }
             }
 
@@ -1122,7 +1143,7 @@ class Security
      * Anfragen sähen aber ihre noch nicht entschiedenen Einträge gegenseitig und lehnten unter Last mehr ab als nötig. Mehrere
      * Sperren immer in sortierter Reihenfolge (keine Verklemmung). Ohne Sperrfunktion (andere Datenbank, Galera) läuft `$fn` ohne
      * Sperre. Genutzt von den consume…-Methoden und checkDbIdentifierRateLimit() (seltene Aktionen: Kommentare, Newsletter,
-     * Captcha, E-Mail-Änderung), nicht vom heißen Pfad checkDbRateLimit().
+     * Captcha, E-Mail-Änderung) und von checkDbRateLimit() außer für RATE_LIMIT_UNLOCKED_ACTIONS.
      *
      * @param list<string> $keys
      * @template T
