@@ -74,7 +74,8 @@ Die vier Befunde „hoch“:
 - Entscheidungen: Schema v29 nur hinzufügend (F8-1); für F8-3 … F8-13 gilt der Vorschlag des Katalogs.
 - Nachprüfung der zusammengeführten Pakete mit Korrekturen in einer Folgerunde (Commits `073e443ab` … `1fb8009ad`): Tests zu AUTH-01, Ziele nach der Anmeldung (REFS-19), 304 für `/blog` (PERF-06), Archivprüfung (FILES-07), `/en`-Links und Suche (CORE-04, THEME-11), Uploads-CSP neben Report-Only (FILES-09), Konstantenprüfung beim Neuschreiben von `config/app.php` (UPD-03), Mail-Queue-Lauf als root (UPD-04), Prüfreihenfolge und TablePress beim Tabellenexport (ACCESS-02), CSP-Laufzeit mit mehrzeiligen Zeichenketten (PERF-14), Wiederherstellung und Schema-Cache (PERF-08), Detail der AntiSpam-Zeile (REFS-13), Sprung zu einem Kommentar (PERF-07).
 - Gesamtlauf aller Suiten auf MariaDB 10.11 und MySQL 8.0 vor dem Bau der Pakete; Changelog-Abschnitt [4.3.6] mit Upgrade-Hinweisen; Release-Notiz `RELEASE/README-4.3.6.md`.
-- Offen beim Betreiber: Gegencheck gegen die GitHub-Advisory-Datenbank (F8-2), Upload von `RELEASE/PUBLIC/` auf den Marketplace.
+- Gegencheck gegen die GitHub-Advisory-Datenbank (F8-2): erledigt am 28.12.2026 über den Datenbestand `github/advisory-database`, dazu Packagist und npm; kein gebündeltes Paket betroffen ([ADVISORIES-4.3.6.md](ADVISORIES-4.3.6.md)).
+- Offen beim Betreiber: Upload von `RELEASE/PUBLIC/` auf den Marketplace.
 
 ## Offene Probleme aus der Umsetzung
 

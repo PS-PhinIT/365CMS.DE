@@ -26,7 +26,7 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 | Live Editor Preview | 🔴 für 4.4.0 eingeplant | CSP-sichere Split-View im Editor |
 | Managed Public API | 🔴 für 4.4.0 eingeplant | Client Credentials/API-Keys, Scopes und OpenAPI |
 | Link-Eigenschaften im Editor, Kennzeichnung „Anzeige“ | ✅ in 4.3.5 ausgeliefert (27.12.2026, [v4.3.5/README.md](v4.3.5/README.md), Schema bleibt v28); Entscheidungen D435-01 … D435-22 angenommen | Kennzeichnung für Seiten (Dienst vorbereitet), Bildschirmleser-Stichprobe des Link-Panels |
-| Audit 4.3.x (4.3.6) | ✅ in 4.3.6 ausgeliefert (28.12.2026, [v4.3.6/README.md](v4.3.6/README.md), Schema v29): alle 179 Befunde aus dem Katalog [v4.3.6/AUDIT-4.3.6.md](v4.3.6/AUDIT-4.3.6.md) in AP-436-01 … AP-436-23 umgesetzt; Entscheidungen F8-1, F8-3 … F8-13 wie vorgeschlagen | Advisory-Gegencheck F8-2 (Betreiber); für 4.4 vorgemerkt: Sperre von `cron.php` als root, globale Zeitzone, KI für Redakteure |
+| Audit 4.3.x (4.3.6) | ✅ in 4.3.6 ausgeliefert (28.12.2026, [v4.3.6/README.md](v4.3.6/README.md), Schema v29): alle 179 Befunde aus dem Katalog [v4.3.6/AUDIT-4.3.6.md](v4.3.6/AUDIT-4.3.6.md) in AP-436-01 … AP-436-23 umgesetzt; Entscheidungen F8-1, F8-3 … F8-13 wie vorgeschlagen | für 4.4 vorgemerkt: Sperre von `cron.php` als root, globale Zeitzone, KI für Redakteure |
 
 ## Noch offene Punkte
 
@@ -87,7 +87,7 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 
 - [x] **4.3.6 ausgeliefert** (28.12.2026, unsigniert): alle 179 Befunde aus dem Audit der Linie 4.3.x ([v4.3.6/README.md](v4.3.6/README.md)), Theme `cms-default` 1.2.0, Schema v29 (Tabellen `spam_blacklist` und `monitoring_trends`, Spalte `post_tag_rel.sort_at`, Indizes, einmalige Datenübernahmen).
   Der Marketplace-Upload `RELEASE/PUBLIC/` steht auf 4.3.6; hochladen muss ihn der Betreiber.
-- [ ] Advisory-Gegencheck gegen die GitHub-Advisory-Datenbank (F8-2) durch den Betreiber.
+- [x] Advisory-Gegencheck gegen die GitHub-Advisory-Datenbank (F8-2): erledigt am 28.12.2026, kein gebündeltes Paket betroffen ([v4.3.6/ADVISORIES-4.3.6.md](v4.3.6/ADVISORIES-4.3.6.md)).
 - [ ] Offen über 4.3.6 hinaus: siehe [v4.3.6/README.md](v4.3.6/README.md#offene-probleme-aus-der-umsetzung) und Changelog 4.3.6, „Bekannte offene Punkte“; für 4.4 vorgemerkt: harte Sperre von `cron.php` als root (F8-5), globale Zeitzone (F8-4), KI-Funktionen für Redakteure (F8-8).
 
 ### Inhaltsplattform

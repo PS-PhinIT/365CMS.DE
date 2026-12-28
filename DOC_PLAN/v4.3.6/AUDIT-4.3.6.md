@@ -1556,7 +1556,7 @@ Basis-Paket für alle Schemaänderungen (Indizes `comments(post_id, status, post
 
 **Entscheidung des Betreibers (27.12.2026):** Schema v29 (nur hinzufügend) wird eingeführt, und für alle übrigen Fragen gilt der vorgeschlagene Standard. Alle bestätigten Befunde werden in 4.3.6 umgesetzt.
 
-**Stand 4.3.6 (28.12.2026):** F8-1 und F8-3 … F8-13 sind wie vorgeschlagen umgesetzt. Offen bleibt F8-2: Der Gegencheck gegen die GitHub-Advisory-Datenbank war aus der Arbeitsumgebung nicht möglich und liegt beim Betreiber.
+**Stand 4.3.6 (28.12.2026):** F8-1 und F8-3 … F8-13 sind wie vorgeschlagen umgesetzt. F8-2 ist erledigt: Der Gegencheck gegen die GitHub-Advisory-Datenbank lief über deren Datenbestand (`github/advisory-database`, geprüfte Advisories), kein gebündeltes Paket ist betroffen; Tabelle in [ADVISORIES-4.3.6.md](ADVISORIES-4.3.6.md).
 
 Zu jeder Frage steht ein Vorschlag. Die Pakete setzen diesen Vorschlag um, solange der Betreiber nichts anderes entscheidet.
 
