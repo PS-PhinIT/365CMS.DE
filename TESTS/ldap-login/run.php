@@ -522,7 +522,7 @@ T::run('Erfolgreiche Anmeldung legt das lokale Konto an und startet die Sitzung'
 
     // Zweite Anmeldung: dasselbe Konto (über den DN), kein zweites.
     $again = ldapPost($ldap, jar(), 'alice@example.test', LDAP_TEST_PASSWORDS['alice']);
-    T::same('/member', parse_url($again['location'], PHP_URL_PATH), 'Anmeldung mit der E-Mail-Adresse funktioniert ebenfalls');
+    T::same('/member/dashboard', parse_url($again['location'], PHP_URL_PATH), 'Anmeldung mit der E-Mail-Adresse funktioniert ebenfalls');
     T::same(1, (int) $pdo->query("SELECT COUNT(*) FROM cms_users WHERE email = 'alice@example.test'")->fetchColumn(), 'kein zweites Konto');
     T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM cms_login_attempts")->fetchColumn(), 'erfolgreiche Anmeldungen hinterlassen keinen Sperreintrag');
 });
@@ -556,7 +556,7 @@ T::run('Falsches Passwort, unbekannter Name, leeres Passwort, Filter-Sonderzeich
     T::check(http($ldap, '/member/dashboard', $jar)['status'] !== 200, 'keine Sitzung nach den abgewiesenen Versuchen');
 
     $ok = ldapPost($ldap, jar(), 'alice', LDAP_TEST_PASSWORDS['alice']);
-    T::same('/member', parse_url($ok['location'], PHP_URL_PATH), 'danach richtige Zugangsdaten: angemeldet');
+    T::same('/member/dashboard', parse_url($ok['location'], PHP_URL_PATH), 'danach richtige Zugangsdaten: angemeldet');
     T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM cms_login_attempts WHERE action = 'login_account' AND username = 'uid:" . $aliceId . "'")->fetchColumn(), 'erfolgreiche Anmeldung löscht die Fehlversuche des Kontos (wie beim Passwort-Login)');
 });
 
@@ -599,7 +599,7 @@ T::run('Deaktiviertes Konto, Admin-Adresse im Verzeichnis, Zwei-Faktor-Prüfung'
     $resetLimits();
     // bob: einmal anmelden (Konto entsteht), dann lokal deaktivieren.
     $first = ldapPost($ldap, jar(), 'bob', LDAP_TEST_PASSWORDS['bob']);
-    T::same('/member', parse_url($first['location'], PHP_URL_PATH), 'bob: erste Anmeldung');
+    T::same('/member/dashboard', parse_url($first['location'], PHP_URL_PATH), 'bob: erste Anmeldung');
     $pdo->exec("UPDATE cms_users SET status = 'inactive' WHERE username = 'bob'");
     $jar = jar();
     $inactive = ldapPost($ldap, $jar, 'bob', LDAP_TEST_PASSWORDS['bob']);
@@ -625,6 +625,16 @@ T::run('Deaktiviertes Konto, Admin-Adresse im Verzeichnis, Zwei-Faktor-Prüfung'
     $mfa = ldapPost($ldap, $jar, 'dave', LDAP_TEST_PASSWORDS['dave']);
     T::same('/mfa-challenge', parse_url($mfa['location'], PHP_URL_PATH), 'aktive Zwei-Faktor-Prüfung: Weiterleitung zur Abfrage');
     T::check(http($ldap, '/member/dashboard', $jar)['status'] !== 200, 'vor dem zweiten Faktor keine Sitzung');
+
+    // Audit 4.3.6 AUTH-01: Passkey mit User Verification als einziger Faktor (kein TOTP) → ebenfalls zur Abfrage.
+    $pdo->prepare("DELETE FROM cms_user_meta WHERE user_id = ? AND meta_key = 'mfa_enabled'")->execute([$daveId]);
+    $pdo->prepare("INSERT INTO cms_passkey_credentials (user_id, credential_id, public_key, sign_count, name, user_verified) VALUES (?, ?, ?, 0, 'Test', 1)")
+        ->execute([$daveId, base64_encode(random_bytes(32)), "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE\n-----END PUBLIC KEY-----\n"]);
+    $jar = jar();
+    $passkeyOnly = ldapPost($ldap, $jar, 'dave', LDAP_TEST_PASSWORDS['dave']);
+    T::same('/mfa-challenge', parse_url($passkeyOnly['location'], PHP_URL_PATH), 'nur Passkey mit UV: Weiterleitung zur Abfrage (Audit 4.3.6 AUTH-01)');
+    T::check(http($ldap, '/member/dashboard', $jar)['status'] !== 200, 'nur Passkey: vor dem zweiten Faktor keine Sitzung');
+    $pdo->prepare('DELETE FROM cms_passkey_credentials WHERE user_id = ?')->execute([$daveId]);
     T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM cms_login_attempts")->fetchColumn(), 'keiner dieser Fälle zählt als Fehlversuch');
 });
 
@@ -647,10 +657,10 @@ T::run('Audit 4.3 REST-01: Erstanmeldung übernimmt nur bestätigte lokale Konte
     $ginaId = (int) $pdo->lastInsertId();
     $pdo->prepare("INSERT INTO cms_user_meta (user_id, meta_key, meta_value) VALUES (?, 'email_verified_at', '2026-12-01 10:00:00')")->execute([$ginaId]);
     $localJar = jar();
-    T::same('/member', parse_url(localPost($ldap, $localJar, 'gina-lokal', 'Lokal-Passwort-2026!')['location'], PHP_URL_PATH), 'gina: lokale Anmeldung vor der Zuordnung');
+    T::same('/member/dashboard', parse_url(localPost($ldap, $localJar, 'gina-lokal', 'Lokal-Passwort-2026!')['location'], PHP_URL_PATH), 'gina: lokale Anmeldung vor der Zuordnung');
     T::same(200, http($ldap, '/member/dashboard', $localJar)['status'], 'lokale Sitzung aktiv');
     $gina = ldapPost($ldap, jar(), 'gina', LDAP_TEST_PASSWORDS['gina']);
-    T::same('/member', parse_url($gina['location'], PHP_URL_PATH), 'bestätigtes Konto: LDAP-Anmeldung übernimmt es');
+    T::same('/member/dashboard', parse_url($gina['location'], PHP_URL_PATH), 'bestätigtes Konto: LDAP-Anmeldung übernimmt es');
     T::same(1, (int) $pdo->query("SELECT COUNT(*) FROM cms_user_meta WHERE meta_key = 'ldap_dn' AND user_id = " . $ginaId)->fetchColumn(), 'ldap_dn am bestätigten Konto');
     T::check((string) $pdo->query("SELECT password FROM cms_users WHERE id = " . $ginaId)->fetchColumn() !== $hash, 'lokales Passwort ersetzt');
     T::check(http($ldap, '/member/dashboard', $localJar)['status'] !== 200, 'bestehende lokale Sitzung beendet');
@@ -665,7 +675,7 @@ T::run('Audit 4.3 REST-03: Anmeldung mit lokal vergebenem Namen und mit zu lange
     $pdo->prepare("INSERT INTO cms_users (username, email, display_name, password, role, status, created_at, updated_at) VALUES ('hans', 'hans.privat@example.org', 'Hans lokal', ?, 'member', 'active', NOW(), NOW())")->execute([$hash]);
     $localId = (int) $pdo->lastInsertId();
     $first = ldapPost($ldap, jar(), 'hans', LDAP_TEST_PASSWORDS['hans']);
-    T::same('/member', parse_url($first['location'], PHP_URL_PATH), 'lokal vergebener Name: Anmeldung statt HTTP 500 (HTTP ' . $first['status'] . ')');
+    T::same('/member/dashboard', parse_url($first['location'], PHP_URL_PATH), 'lokal vergebener Name: Anmeldung statt HTTP 500 (HTTP ' . $first['status'] . ')');
     $user = $pdo->query("SELECT id, username FROM cms_users WHERE email = 'hans@example.test'")->fetch(\PDO::FETCH_ASSOC);
     T::check(is_array($user) && preg_match('/^hans-[0-9a-f]{4}$/', (string) $user['username']) === 1, 'neues Konto mit freiem Namen hans-xxxx', T::export($user));
     T::same(['hans', 'hans.privat@example.org', 'Hans lokal', $hash], array_values($pdo->query("SELECT username, email, display_name, password FROM cms_users WHERE id = " . $localId)->fetch(\PDO::FETCH_ASSOC)), 'lokales Konto hans unverändert');
@@ -673,7 +683,7 @@ T::run('Audit 4.3 REST-03: Anmeldung mit lokal vergebenem Namen und mit zu lange
     $dn = $pdo->query("SELECT meta_value FROM cms_user_meta WHERE meta_key = 'ldap_dn' AND user_id = " . (int) ($user['id'] ?? 0))->fetchColumn();
     T::same('uid=hans,ou=people,dc=example,dc=test', strtolower((string) $dn), 'DN am neuen Konto');
     $again = ldapPost($ldap, jar(), 'hans', LDAP_TEST_PASSWORDS['hans']);
-    T::same('/member', parse_url($again['location'], PHP_URL_PATH), 'zweite Anmeldung');
+    T::same('/member/dashboard', parse_url($again['location'], PHP_URL_PATH), 'zweite Anmeldung');
     T::same(1, (int) $pdo->query("SELECT COUNT(*) FROM cms_users WHERE email = 'hans@example.test'")->fetchColumn(), 'kein zweites Konto');
 
     $jar = jar();
@@ -716,7 +726,7 @@ T::run('Audit 4.3 REST-05: harte Grenze je Verzeichniskonto, unabhängig von IP 
     T::check(str_contains(http($ldap, $chain['location'], $jar)['body'], 'vorübergehend gesperrt'), 'Kette mit Abständen unter 30 Minuten: weiter gesperrt');
     $pdo->exec("UPDATE cms_login_attempts SET attempted_at = attempted_at - INTERVAL 31 MINUTE WHERE action = 'ldap_account'");
     $free = ldapPost($ldap, jar(), 'erin', LDAP_TEST_PASSWORDS['erin']);
-    T::same('/member', parse_url($free['location'], PHP_URL_PATH), '31 Minuten nach dem letzten Fehlversuch: angemeldet');
+    T::same('/member/dashboard', parse_url($free['location'], PHP_URL_PATH), '31 Minuten nach dem letzten Fehlversuch: angemeldet');
     T::same(0, $ldapRows(), 'gelungener Bind löscht die Kette');
 
     // Unbekannter Name: dieselbe Sperre und dieselbe Meldung (keine Kontenaufzählung über die Sperre). Die gesperrten Versuche
@@ -764,7 +774,7 @@ T::run('Audit 4.3 REST-05 (4.3.3): gesperrte erste Anmeldung mit user:unlock --l
     T::same(['found', 'lena'], [$unlockAudit['ldap_directory'] ?? null, $unlockAudit['options']['ldap'] ?? null], 'Audit cli.user:unlock: Verzeichnissuche found, Option --ldap', T::export($unlockAudit));
     T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM cms_login_attempts WHERE action = 'ldap_account'")->fetchColumn(), 'keine Sperre je Verzeichniskonto mehr');
     $ok = ldapPost($ldap, jar(), 'lena', LDAP_TEST_PASSWORDS['lena']);
-    T::same('/member', parse_url($ok['location'], PHP_URL_PATH), 'danach: angemeldet');
+    T::same('/member/dashboard', parse_url($ok['location'], PHP_URL_PATH), 'danach: angemeldet');
     $pdo->exec("DELETE FROM cms_users WHERE email = 'lena@example.test'");
     $pdo->exec('DELETE FROM cms_user_meta WHERE user_id NOT IN (SELECT id FROM cms_users)');
     $resetLimits();
@@ -786,7 +796,7 @@ T::run('Audit 4.3 REST-03b: verschobener DN und wiederverwendeter DN (OpenLDAP)'
     };
 
     // ines: Eintrag wird verschoben (neuer DN, gleiche entryUUID).
-    T::same('/member', parse_url(ldapPost($ldap, jar(), 'ines', LDAP_TEST_PASSWORDS['ines'])['location'], PHP_URL_PATH), 'ines: erste Anmeldung');
+    T::same('/member/dashboard', parse_url(ldapPost($ldap, jar(), 'ines', LDAP_TEST_PASSWORDS['ines'])['location'], PHP_URL_PATH), 'ines: erste Anmeldung');
     $inesId = (int) $pdo->query("SELECT id FROM cms_users WHERE email = 'ines@example.test'")->fetchColumn();
     $uuid = $entryUuid('uid=ines,' . $people);
     T::check($uuid !== '', 'entryUUID von ines lesbar');
@@ -794,12 +804,12 @@ T::run('Audit 4.3 REST-03b: verschobener DN und wiederverwendeter DN (OpenLDAP)'
     T::check(@ldap_rename($conn, 'uid=ines,' . $people, 'uid=ines', 'ou=moved,' . $baseDn, true), 'ines nach ou=moved verschoben: ' . ldap_error($conn));
     $jar = jar();
     $moved = ldapPost($ldap, $jar, 'ines', LDAP_TEST_PASSWORDS['ines']);
-    T::same('/member', parse_url($moved['location'], PHP_URL_PATH), 'nach dem Verschieben: angemeldet (bis 4.3.2 „nicht zugeordnet“)');
+    T::same('/member/dashboard', parse_url($moved['location'], PHP_URL_PATH), 'nach dem Verschieben: angemeldet (bis 4.3.2 „nicht zugeordnet“)');
     T::same(1, (int) $pdo->query("SELECT COUNT(*) FROM cms_users WHERE email = 'ines@example.test'")->fetchColumn(), 'kein zweites Konto');
     T::same('uid=ines,ou=moved,' . strtolower($baseDn), strtolower((string) $meta($inesId, 'ldap_dn')), 'DN am Konto nachgeführt');
 
     // jule: Eintrag gelöscht und unter demselben DN von einer anderen Person neu angelegt.
-    T::same('/member', parse_url(ldapPost($ldap, jar(), 'jule', LDAP_TEST_PASSWORDS['jule'])['location'], PHP_URL_PATH), 'jule: erste Anmeldung');
+    T::same('/member/dashboard', parse_url(ldapPost($ldap, jar(), 'jule', LDAP_TEST_PASSWORDS['jule'])['location'], PHP_URL_PATH), 'jule: erste Anmeldung');
     $juleId = (int) $pdo->query("SELECT id FROM cms_users WHERE email = 'jule@example.test'")->fetchColumn();
     $juleGuid = $meta($juleId, 'ldap_guid');
     $juleDn = 'uid=jule,' . $people;
@@ -807,7 +817,7 @@ T::run('Audit 4.3 REST-03b: verschobener DN und wiederverwendeter DN (OpenLDAP)'
     T::check(@ldap_add($conn, $juleDn, ['objectClass' => ['inetOrgPerson'], 'uid' => 'jule', 'cn' => 'Jule Nachfolge', 'sn' => 'Nachfolge', 'mail' => 'jule.nachfolge@example.test', 'userPassword' => LDAP_TEST_PASSWORDS['jule']]), 'DN neu angelegt: ' . ldap_error($conn));
     T::check($entryUuid($juleDn) !== '' && 'entryuuid:' . $entryUuid($juleDn) !== $juleGuid, 'neue entryUUID unter demselben DN');
     $next = ldapPost($ldap, jar(), 'jule', LDAP_TEST_PASSWORDS['jule']);
-    T::same('/member', parse_url($next['location'], PHP_URL_PATH), 'neues Verzeichnisobjekt: angemeldet');
+    T::same('/member/dashboard', parse_url($next['location'], PHP_URL_PATH), 'neues Verzeichnisobjekt: angemeldet');
     $new = $pdo->query("SELECT id, username FROM cms_users WHERE email = 'jule.nachfolge@example.test'")->fetch(\PDO::FETCH_ASSOC);
     T::check(is_array($new) && preg_match('/^jule-[0-9a-f]{4}$/', (string) $new['username']) === 1, 'eigenes neues Konto jule-xxxx statt Übernahme', T::export($new));
     T::same(['Jule Beispiel', $juleGuid, false], [(string) $pdo->query("SELECT display_name FROM cms_users WHERE id = " . $juleId)->fetchColumn(), $meta($juleId, 'ldap_guid'), $meta($juleId, 'ldap_dn')], 'altes Konto: Name und Kennung unverändert, DN freigegeben');

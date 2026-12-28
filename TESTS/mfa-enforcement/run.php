@@ -6,6 +6,8 @@
  * Geprüft werden die Matrix Rolle × Faktor × Pfad, der Selbstaussperr-Schutz, das Entfernen des letzten Faktors,
  * die SSO-Sitzungsregel und – statisch – die Einbindung in Router, PublicRouter, Mitgliederbereich, Passkeys und Admin.
  *
+ * Mit Datenbank (`CMS_TEST_DB_HOST`, `CMS_TEST_DB_USER`, `CMS_TEST_DB_PASS`) zusätzlich der HTTP-Teil aus `http.php` (Audit 4.3.6).
+ *
  * Aufruf: php TESTS/mfa-enforcement/run.php [-v]
  */
 
@@ -277,5 +279,8 @@ T::run('TOTP-Replay-Schutz verweigert Anmeldung bei Datenbankfehler', static fun
     );
     T::same(RuntimeException::class, \CMS\Logger::$errors[0][1]['exception_class'] ?? null, 'Protokoll enthält Ausnahmeklasse statt Code oder Geheimnis');
 });
+
+// Audit 4.3.6 (AP-436-01): Anmeldung, Passkey-Abfrage und Weiterleitungen gegen eine echte Testinstallation (mit Datenbank).
+require __DIR__ . '/http.php';
 
 T::finish();

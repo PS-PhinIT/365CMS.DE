@@ -83,6 +83,16 @@ final class MemberRouter
      */
     private function resolveMemberHomePath(): string
     {
+        return self::memberHomePath();
+    }
+
+    /**
+     * Startseite des Mitgliederbereichs laut Einstellungen (`/member/dashboard` oder `/member/profile`). Audit 4.3.6 REFS-19:
+     * Auch Anmeldung und angemeldete Aufrufe von Login, Registrierung und Passwort-Reset leiten direkt hierher statt über
+     * `/member` (zwei Sprünge).
+     */
+    public static function memberHomePath(): string
+    {
         try {
             $controllerFile = ABSPATH . 'member/includes/class-member-controller.php';
             if (!class_exists(\CMS\MemberArea\MemberController::class, false) && is_file($controllerFile)) {

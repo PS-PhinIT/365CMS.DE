@@ -1768,8 +1768,10 @@ final class MemberController
             $this->redirect('/member/security');
         }
 
-        $challenge = (string)($_SESSION['member_passkey_challenge'] ?? '');
+        // Audit 4.3.6 AUTH-05: Registrierungs-Challenge wie beim Login höchstens fünf Minuten gültig.
+        $challenge = self::passkeyRegistrationChallenge($_SESSION, time());
         if ($challenge === '') {
+            unset($_SESSION['member_passkey_challenge'], $_SESSION['member_passkey_challenge_at']);
             $this->flash('danger', MemberI18n::t('member.security.passkey_challenge_expired'));
             $this->redirect('/member/security');
         }
@@ -1780,7 +1782,7 @@ final class MemberController
         $credentialName = MemberSanitizer::text($_POST['credential_name'] ?? $defaultName, 100, $defaultName);
 
         $result = WebAuthnAdapter::instance()->processRegistration($userId, $clientData, $attestation, $challenge, $credentialName);
-        unset($_SESSION['member_passkey_challenge']);
+        unset($_SESSION['member_passkey_challenge'], $_SESSION['member_passkey_challenge_at']);
 
         if ($result === true) {
             $this->flash('success', MemberI18n::t('member.security.passkey_registered'));
@@ -1789,6 +1791,26 @@ final class MemberController
         }
 
         $this->redirect('/member/security');
+    }
+
+    /** Audit 4.3.6 AUTH-05: Gültigkeit der Passkey-Registrierungs-Challenge in Sekunden (wie die Login-Challenge). */
+    public const PASSKEY_REGISTRATION_CHALLENGE_TTL = 300;
+
+    /**
+     * Audit 4.3.6 AUTH-05: gespeicherte Registrierungs-Challenge, solange sie höchstens fünf Minuten alt ist; sonst ''.
+     * Ohne Zeitstempel (Sitzung von vor dem Update) gilt sie als abgelaufen.
+     *
+     * @param array<string,mixed> $session
+     */
+    public static function passkeyRegistrationChallenge(array $session, int $now): string
+    {
+        $challenge = is_string($session['member_passkey_challenge'] ?? null) ? $session['member_passkey_challenge'] : '';
+        $issuedAt = is_int($session['member_passkey_challenge_at'] ?? null) ? $session['member_passkey_challenge_at'] : 0;
+        if ($challenge === '' || $issuedAt <= 0 || $issuedAt > $now || $now - $issuedAt > self::PASSKEY_REGISTRATION_CHALLENGE_TTL) {
+            return '';
+        }
+
+        return $challenge;
     }
 
     /**
@@ -1863,6 +1885,7 @@ final class MemberController
             $this->getDisplayName()
         );
         $_SESSION['member_passkey_challenge'] = (string)($options['challenge'] ?? '');
+        $_SESSION['member_passkey_challenge_at'] = time();
 
         return [
             'available' => true,

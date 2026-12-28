@@ -33,6 +33,9 @@ class Auth
     private const DEFAULT_SESSION_LIFETIME_MEMBER = 2_592_000;
     /** user_meta-Schlüssel der Token-Version: erhöhen beendet alle Sitzungen und API-Tokens. */
     public const TOKEN_VERSION_META_KEY = 'auth_token_version';
+    /** Audit 4.3.6 AUTH-01: Challenge (hex) der Passkey-Abfrage auf `/mfa-challenge` und ihr Ausstellungszeitpunkt. */
+    public const SESSION_MFA_PASSKEY_CHALLENGE = 'mfa_passkey_challenge';
+    public const SESSION_MFA_PASSKEY_CHALLENGE_AT = 'mfa_passkey_challenge_at';
     /** login_attempts.action für Fehlversuche je Konto (Folgeaudit OFFEN-25); öffentlich seit 4.3.0 für `LoginLockoutService`. */
     public const ACCOUNT_FAILURE_ACTION = 'login_account';
     /**
@@ -123,6 +126,9 @@ class Auth
             return;
         }
 
+        // Audit 4.3.6 AUTH-02: `cms_device` ist ein Hilfscookie für verzögerte Sitzungen (siehe `index.php`, Lazy Sessions) und
+        // keine Sitzungsbindung. Fehlt es oder passt es nicht (TTL 2 h, Admin-Sitzung 8 h), wird es neu ausgestellt; die Sitzung
+        // läuft weiter. Gegen gestohlene Sitzungen wirken Passwort-Fingerprint, Laufzeit je Rolle und „Alle Sitzungen beenden“.
         if (!$this->hasValidDeviceCookie($userId)) {
             $this->bindCurrentSessionToDeviceCookie($userId);
         }
@@ -756,13 +762,10 @@ class Auth
             unset($_SESSION['password_change_required']);
         }
 
-        // H-02: MFA-Check – wenn TOTP aktiv, Pending-Session setzen statt direkt einloggen
-        if ($this->isMfaEnabled((int)$user->id)) {
-            $_SESSION['mfa_pending_user_id'] = (int)$user->id;
-            $_SESSION['mfa_pending_remember'] = $remember ? '1' : '0';
-            $_SESSION['mfa_pending_since'] = time();
-            $_SESSION['mfa_failed_attempts'] = 0;
-            unset($_SESSION[\CMS\Auth\SSO\EntraSsoService::SESSION_SSO_PENDING]);
+        // H-02: Zweiter Faktor – mit TOTP oder Passkey (UV) Pending-Session setzen statt direkt einloggen.
+        // Audit 4.3.6 AUTH-01: Vorher zählte nur TOTP; Konten mit Passkey als einzigem Faktor meldeten sich per Passwort an.
+        if ($this->requiresSecondFactor((int)$user->id)) {
+            $this->beginPendingSecondFactor((int)$user->id, $remember);
             return 'MFA_REQUIRED';
         }
 
@@ -1688,11 +1691,45 @@ class Auth
     // Einzige Implementierung ist TotpAdapter (verschlüsselte Secrets, Audit-Log, Backup-Codes).
 
     /**
-     * Prüft ob MFA für den Nutzer aktiv ist (user_meta mfa_enabled).
+     * Prüft, ob TOTP für den Nutzer aktiv ist (user_meta mfa_enabled). Ob eine Anmeldung einen zweiten Schritt braucht,
+     * entscheidet {@see requiresSecondFactor()} (TOTP oder Passkey).
      */
     public function isMfaEnabled(int $userId): bool
     {
         return TotpAdapter::instance()->isEnabled($userId);
+    }
+
+    /**
+     * Audit 4.3.6 AUTH-01: Braucht eine Anmeldung per Passwort, LDAP, Entra ohne MFA-Nachweis oder Passkey ohne User
+     * Verification einen zweiten Schritt? Ja, sobald das Konto einen anerkannten dauerhaften Faktor hat: aktives TOTP oder
+     * einen Passkey mit User Verification (`user_verified = 1`, wie beim MFA-Zwang). Den Passkey fragt `/mfa-challenge` dann
+     * als WebAuthn-Assertion ab (nur Passkeys dieses Kontos, User Verification Pflicht).
+     */
+    public function requiresSecondFactor(int $userId): bool
+    {
+        if ($userId <= 0) {
+            return false;
+        }
+
+        return $this->isMfaEnabled($userId)
+            || \CMS\Auth\Passkey\WebAuthnAdapter::instance()->countUserVerifiedCredentials($userId) > 0;
+    }
+
+    /**
+     * Startet die ausstehende Zwei-Faktor-Prüfung (`/mfa-challenge`) nach bestandenem erstem Faktor. Ein älteres SSO-Merkmal
+     * und eine alte Passkey-Challenge der Abfrage verfallen; der Entra-Weg setzt sein Merkmal danach selbst.
+     */
+    public function beginPendingSecondFactor(int $userId, bool $remember): void
+    {
+        $_SESSION['mfa_pending_user_id'] = $userId;
+        $_SESSION['mfa_pending_remember'] = $remember ? '1' : '0';
+        $_SESSION['mfa_pending_since'] = time();
+        $_SESSION['mfa_failed_attempts'] = 0;
+        unset(
+            $_SESSION[\CMS\Auth\SSO\EntraSsoService::SESSION_SSO_PENDING],
+            $_SESSION[self::SESSION_MFA_PASSKEY_CHALLENGE],
+            $_SESSION[self::SESSION_MFA_PASSKEY_CHALLENGE_AT]
+        );
     }
 
     /**
@@ -1879,6 +1916,7 @@ class Auth
         $_SESSION['session_start_time'] = time();
         $this->touchSessionRegistry((int) $user->id, $this->getConfiguredSessionLifetime((string) ($user->role ?? 'member')), time(), true);
         unset($_SESSION['mfa_pending_user_id'], $_SESSION['mfa_pending_remember'], $_SESSION['mfa_pending_since'], $_SESSION['mfa_failed_attempts']);
+        unset($_SESSION[self::SESSION_MFA_PASSKEY_CHALLENGE], $_SESSION[self::SESSION_MFA_PASSKEY_CHALLENGE_AT]);
         // 4.1.0 (1c): SSO-Merkmale gelten nur für die Anmeldung, die sie gesetzt hat (EntraSsoService setzt sie danach neu).
         unset($_SESSION['auth_sso_mfa_user_id'], $_SESSION['auth_sso_user_id'], $_SESSION['auth_sso_at'], $_SESSION['auth_sso_mfa_pending_user_id']);
 
