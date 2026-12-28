@@ -434,6 +434,29 @@ class Router
         return true;
     }
 
+    /**
+     * Audit 4.3.6 (RACE-01): Wartungsweiche für Einstiegsdateien, die der Webserver direkt ausliefert (z. B. `orders.php`)
+     * und die deshalb nie durch dispatch() laufen. Gleiche Regel und Ausnahmen wie dispatch(): Ist der Wartungsmodus an
+     * und der Pfad nicht ausgenommen, gibt es für Nicht-Admins die Wartungsseite (503, Retry-After, Cache-Control: no-store)
+     * und true; der Aufrufer beendet dann den Request. `$path` ist der Routing-Pfad ohne Sprachpräfix (z. B. `/order`).
+     */
+    public static function maintenanceResponseFor(string $path): bool
+    {
+        $router = self::instance();
+        $routingUri = '/' . trim($path, '/');
+        if (!$router->shouldServeMaintenancePage($routingUri)) {
+            return false;
+        }
+
+        // Wie Bootstrap::run() vor dispatch(): style-Attribute der Theme-Fehlerseite in nonce-geschützte Klassen (CSP).
+        if (class_exists(Http\InlineStyleRewriter::class)) {
+            Http\InlineStyleRewriter::startBuffer(Security::instance()->getNonce());
+        }
+        $router->renderMaintenancePage($routingUri);
+
+        return true;
+    }
+
     private function renderMaintenancePage(string $routingUri): void
     {
         $message = (string) Services\OptionStore::getInstance()->get('maintenance_message', '');

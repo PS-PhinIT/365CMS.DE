@@ -1,7 +1,7 @@
 # 365CMS Projektdokumentation | Admin: Rechnungen
 
 > **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** veröffentlicht
-> **Route:** `/admin/invoices` | **Capability:** `invoices.view` | **CSRF-Aktion:** `admin_invoices`
+> **Route:** `/admin/invoices` | **Capability:** `invoices.view` (Seite, lesend), `invoices.manage` (Erstellen, Storno, Mail), `manage_settings` (Einstellungen) | **CSRF-Aktion:** `admin_invoices`
 
 ## English (summary)
 
@@ -64,7 +64,11 @@ Vor der Vergabe prüft `InvoiceService::missingMandatoryFields()`; fehlt etwas, 
 | Wer | Was |
 |---|---|
 | Mitglied | `/member/subscription/invoices` (auch `/member/invoices`): eigene Rechnungen; Download `GET /member/invoices/{id}` nur für den Eigentümer (`user_id` der Bestellung), nicht bei Sperrvermerk. Fremde oder unbekannte IDs → 404. |
-| Admin mit `invoices.view` | `/admin/invoices`: alle Rechnungen inkl. gesperrter, Download `?download=<id>`, Rechnung erstellen, Storno, Mail erneut senden, Einstellungen |
+| Admin oder delegierte Rolle mit `invoices.view` | `/admin/invoices` lesend: alle Rechnungen inkl. gesperrter, Download `?download=<id>`, DSGVO-Exporte |
+| zusätzlich `invoices.manage` | Rechnung für eine Bestellung erstellen, Storno-Rechnung erstellen, Mail erneut senden |
+| zusätzlich `manage_settings` | Einstellungen (Nummernkreis, Steuermodus, Absender, Automatik) |
+
+Seit 4.3.6 (Audit 4.3.6 ACCESS-06, Entscheidung F8-10) prüft die Seite das Recht je Aktion: Ohne `invoices.manage` bzw. `manage_settings` blendet sie die Formulare aus und weist ein trotzdem gesendetes POST mit „Keine Berechtigung …“ ab. Bis 4.3.5 erlaubte `invoices.view` alle vier Schreibaktionen. Die Rolle `admin` hat alle drei Rechte; anderen Rollen wird `invoices.manage` nicht automatisch erteilt. Wer einer Rolle bisher `invoices.view` für die Buchhaltung gegeben hat, ergänzt unter *Benutzer → Rollen & Rechte* (Gruppe *payments*) `invoices.manage`.
 
 Jedes POST-Formular trägt das CSRF-Token `admin_invoices`; keine Inline-Skripte (CSP). Erstellen, Storno und Einstellungen landen im Audit-Protokoll (`invoices.*`).
 

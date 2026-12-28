@@ -34,6 +34,7 @@ spl_autoload_register(static function (string $class): void {
 
 require_once dirname(__DIR__) . '/lib/TestRunner.php';
 require_once dirname(__DIR__) . '/lib/MariaDbTestDatabase.php';
+require_once dirname(__DIR__) . '/lib/LiveSite.php';
 
 use CMS\Database;
 use CMS\Hooks;
@@ -1084,6 +1085,88 @@ T::run('Dompdf (echtes PDF, falls verfügbar)', static function (): void {
     } catch (\Throwable $e) {
         T::info('Dompdf-Rendering im Test nicht möglich: ' . $e->getMessage());
     }
+});
+
+T::run('Rechte je Aktion über HTTP: invoices.view nur lesend, invoices.manage, manage_settings (Audit 4.3.6 ACCESS-06)', static function (): void {
+    if (!LiveSite::configured()) {
+        T::info(LiveSite::skipNotice());
+
+        return;
+    }
+    $site = LiveSite::start('invoices');
+    $setting = static fn (): string => (string) $site->pdo()->query("SELECT option_value FROM cms_settings WHERE option_name = 'invoices.number_format'")->fetchColumn();
+    $settingsPost = static fn (string $token, string $format): array => [
+        'csrf_token' => $token, 'action' => 'settings', 'number_format' => $format, 'cancellation_format' => 'ST-{YYYY}-{NNNNN}',
+        'tax_mode' => 'standard', 'start_number' => '1', 'auto_create' => '1',
+    ];
+    // Flash-Meldung nach dem POST (Weiterleitung 303 auf /admin/invoices).
+    $post = static function (string $jar, array $fields) use ($site): string {
+        $result = $site->request('/admin/invoices', $jar, $fields);
+        if ($result['status'] !== 303) {
+            return 'HTTP ' . $result['status'];
+        }
+        $page = $site->request('/admin/invoices', $jar);
+
+        return preg_match('/<div class="alert[^"]*"[^>]*role="alert"[^>]*>(.*?)<\/div>/s', $page['body'], $m) === 1 || preg_match('/class="alert alert-(?:danger|success)[^"]*"[^>]*>(.*?)<\/div>/s', $page['body'], $m) === 1
+            ? trim((string) preg_replace('/\s+/', ' ', strip_tags($m[1])))
+            : '';
+    };
+
+    // Administrator: alles erlaubt.
+    $admin = $site->login(LiveSite::ADMIN_USER, LiveSite::ADMIN_PASSWORD);
+    T::check($admin !== null, 'Administrator angemeldet');
+    $page = $site->request('/admin/invoices', $admin);
+    T::same(200, $page['status'], 'Admin: Seite');
+    foreach (['settings', 'create'] as $action) {
+        T::check(str_contains($page['body'], 'name="action" value="' . $action . '"'), 'Admin: Formular ' . $action);
+    }
+    $message = $post($admin, $settingsPost(LiveSite::csrfToken($page['body'], 'admin-redesign-shell'), 'RE-{YYYY}-{NNNNN}'));
+    T::check(str_contains($message, 'gespeichert'), 'Admin: Einstellungen gespeichert', $message);
+    T::same('RE-{YYYY}-{NNNNN}', $setting(), 'Admin: Nummernkreis gesetzt');
+
+    // Delegierte Rolle (Redakteur) mit invoices.view. Tokens der Seite holen, solange die Schreibrechte noch bestehen
+    // (wie eine geöffnete Seite vor dem Entzug); danach ohne Schreibrechte absenden.
+    $site->createUser('buchhaltung', 'Buchhaltung-Passwort-2026!', 'editor');
+    $site->grant('editor', 'invoices.view');
+    $site->grant('editor', 'invoices.manage');
+    $site->grant('editor', 'manage_settings');
+    $jar = $site->login('buchhaltung', 'Buchhaltung-Passwort-2026!');
+    T::check($jar !== null, 'Redakteur angemeldet');
+    $tokens = [];
+    for ($i = 0; $i < 6; $i++) {
+        $tokens[] = LiveSite::csrfToken($site->request('/admin/invoices', $jar)['body'], 'admin-redesign-shell');
+    }
+    T::check(!in_array('', $tokens, true), 'Tokens der Seite (Schreibrechte noch erteilt)');
+    $site->grant('editor', 'invoices.manage', false);
+    $site->grant('editor', 'manage_settings', false);
+
+    $view = $site->request('/admin/invoices', $jar);
+    T::same(200, $view['status'], 'invoices.view: Seite öffnet (delegiert)');
+    foreach (['settings', 'create', 'cancel', 'resend'] as $action) {
+        T::check(!str_contains($view['body'], 'name="action" value="' . $action . '"'), 'invoices.view: kein Formular ' . $action);
+    }
+    T::check(str_contains($view['body'], 'invoices.manage') && str_contains($view['body'], 'manage_settings'), 'invoices.view: Hinweis auf die fehlenden Rechte');
+
+    $message = $post($jar, $settingsPost(array_shift($tokens), 'HACK-{YYYY}-{NNNNN}'));
+    T::check(str_contains($message, 'Keine Berechtigung') && str_contains($message, 'manage_settings'), 'invoices.view: Einstellungen abgewiesen', $message);
+    T::same('RE-{YYYY}-{NNNNN}', $setting(), 'invoices.view: Nummernkreis unverändert');
+    foreach (['create' => ['order_id' => '1'], 'cancel' => ['invoice_id' => '1', 'reason' => 'x'], 'resend' => ['invoice_id' => '1']] as $action => $fields) {
+        $message = $post($jar, ['csrf_token' => array_shift($tokens), 'action' => $action] + $fields);
+        T::check(str_contains($message, 'Keine Berechtigung') && str_contains($message, 'invoices.manage'), 'invoices.view: ' . $action . ' abgewiesen', $message);
+    }
+
+    // invoices.manage ohne manage_settings: Schreibaktionen ja, Einstellungen nein.
+    $site->grant('editor', 'invoices.manage');
+    $manage = $site->request('/admin/invoices', $jar);
+    T::check(str_contains($manage['body'], 'name="action" value="create"') && !str_contains($manage['body'], 'name="action" value="settings"'), 'invoices.manage: Erstellen sichtbar, Einstellungen nicht');
+    $message = $post($jar, ['csrf_token' => array_shift($tokens), 'action' => 'resend', 'invoice_id' => '999']);
+    T::check($message !== '' && !str_contains($message, 'Keine Berechtigung'), 'invoices.manage: erneut senden erreicht den Dienst', $message);
+    $message = $post($jar, $settingsPost(array_shift($tokens), 'HACK-{YYYY}-{NNNNN}'));
+    T::check(str_contains($message, 'Keine Berechtigung'), 'invoices.manage ohne manage_settings: Einstellungen abgewiesen', $message);
+    T::same('RE-{YYYY}-{NNNNN}', $setting(), 'Nummernkreis weiter unverändert');
+    $log = $site->logs();
+    T::check(preg_match('/PHP (Fatal error|Warning|Deprecated)|Uncaught/', $log) !== 1, 'Server-Protokoll ohne PHP-Fehler', substr($log, -1200));
+    $site->stop();
 });
 
 T::run('Einbindung (Quelltext)', static function (): void {

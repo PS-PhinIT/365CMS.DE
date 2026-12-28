@@ -4,7 +4,7 @@
 
 ## English (summary)
 
-This folder documents the admin area **Subscriptions** (*Aboverwaltung*): packages, orders/assignments, payments (Stripe, Mollie), invoices and global subscription settings. Packages, orders and settings require `manage_settings`, payments `payments.manage` and invoices `invoices.view`; all pages also need the corresponding core modules (see [SUBSCRIPTION-SYSTEM.md](SUBSCRIPTION-SYSTEM.md)).
+This folder documents the admin area **Subscriptions** (*Aboverwaltung*): packages, orders/assignments, payments (Stripe, Mollie), invoices and global subscription settings. Packages, orders and settings require `manage_settings`, payments `payments.manage` and invoices `invoices.view` (read-only since 4.3.6; creating, cancelling and re-sending need `invoices.manage`, the invoice settings `manage_settings`); all pages also need the corresponding core modules (see [SUBSCRIPTION-SYSTEM.md](SUBSCRIPTION-SYSTEM.md)).
 
 ## Deutsch
 
@@ -13,7 +13,7 @@ This folder documents the admin area **Subscriptions** (*Aboverwaltung*): packag
 | Pakete & Abo-Einstellungen | `/admin/packages` | `subscription_admin_packages` | [PACKAGES.md](PACKAGES.md) |
 | Bestellungen & Zuweisung | `/admin/orders` | `subscription_admin_orders` | [ORDERS.md](ORDERS.md) |
 | Zahlungen (Stripe, Mollie) | `/admin/payments` | `subscription_admin_orders`, Recht `payments.manage` | [PAYMENTS.md](PAYMENTS.md) |
-| Rechnungen | `/admin/invoices` | `subscription_admin_orders`, Recht `invoices.view` | [INVOICES.md](INVOICES.md) |
+| Rechnungen | `/admin/invoices` | `subscription_admin_orders`, Recht `invoices.view` (lesend), Schreibaktionen `invoices.manage`, Einstellungen `manage_settings` | [INVOICES.md](INVOICES.md) |
 | Einstellungen | `/admin/subscription-settings` | `subscription_admin_settings` | [SUBSCRIPTION-SYSTEM.md](SUBSCRIPTION-SYSTEM.md) |
 
 Die Gruppe erscheint nur, wenn das Core-Modul `subscriptions` aktiv ist (`/admin/modules`).

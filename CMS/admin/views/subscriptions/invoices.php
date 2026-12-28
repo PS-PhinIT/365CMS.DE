@@ -25,6 +25,9 @@ $invSources = (array) ($invData['seller']['sources'] ?? []);
 $invSellerMissing = (array) ($invData['seller_missing'] ?? []);
 $invNext = (array) ($invData['next_numbers'] ?? []);
 $invQuery = (string) ($invData['query'] ?? '');
+// Audit 4.3.6 (ACCESS-06): Schreibformulare nur mit `invoices.manage` bzw. `manage_settings` (der post_handler prüft selbst).
+$invCanManage = !empty($invData['can_manage']);
+$invCanSettings = !empty($invData['can_settings']);
 $invE = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
 $invMoney = static fn (float $amount, string $currency): string => InvoiceService::formatMoney($amount, $currency);
 $invSenderFields = [
@@ -107,14 +110,16 @@ $invSenderFields = [
                                             <td class="text-end">
                                                 <div class="d-flex flex-wrap gap-1 justify-content-end">
                                                     <a class="btn btn-sm btn-outline-primary" href="/admin/invoices?download=<?= $invId ?>">PDF</a>
+                                                    <?php if ($invCanManage): ?>
                                                     <form method="post" action="/admin/invoices">
                                                         <input type="hidden" name="csrf_token" value="<?= $invE($csrfToken) ?>">
                                                         <input type="hidden" name="action" value="resend">
                                                         <input type="hidden" name="invoice_id" value="<?= $invId ?>">
                                                         <button type="submit" class="btn btn-sm btn-outline-secondary">Mail</button>
                                                     </form>
+                                                    <?php endif; ?>
                                                 </div>
-                                                <?php if (!$invIsCancellation && empty($invItem['is_cancelled'])): ?>
+                                                <?php if ($invCanManage && !$invIsCancellation && empty($invItem['is_cancelled'])): ?>
                                                     <details class="mt-1 text-start">
                                                         <summary class="small text-danger">Stornieren …</summary>
                                                         <form method="post" action="/admin/invoices" class="mt-2">
@@ -140,6 +145,13 @@ $invSenderFields = [
             </div>
 
             <div class="col-xl-4">
+                <?php if (!$invCanManage || !$invCanSettings): ?>
+                    <div class="alert alert-info mb-4" role="status">
+                        <?php if (!$invCanManage): ?>Rechnungen erstellen, stornieren und erneut senden erfordert das Recht <code>invoices.manage</code>.<?php endif; ?>
+                        <?php if (!$invCanSettings): ?>Die Rechnungseinstellungen erfordern das Recht <code>manage_settings</code>.<?php endif; ?>
+                    </div>
+                <?php endif; ?>
+                <?php if ($invCanManage): ?>
                 <form method="post" action="/admin/invoices" class="card mb-4">
                     <input type="hidden" name="csrf_token" value="<?= $invE($csrfToken) ?>">
                     <input type="hidden" name="action" value="create">
@@ -177,7 +189,9 @@ $invSenderFields = [
                         <div class="card-footer"><button type="submit" class="btn btn-primary">Rechnung erstellen</button></div>
                     <?php endif; ?>
                 </form>
+                <?php endif; ?>
 
+                <?php if ($invCanSettings): ?>
                 <form method="post" action="/admin/invoices" class="card">
                     <input type="hidden" name="csrf_token" value="<?= $invE($csrfToken) ?>">
                     <input type="hidden" name="action" value="settings">
@@ -234,6 +248,7 @@ $invSenderFields = [
                     </div>
                     <div class="card-footer"><button type="submit" class="btn btn-primary">Speichern</button></div>
                 </form>
+                <?php endif; ?>
 
                 <div class="card mt-4">
                     <div class="card-header"><h3 class="card-title">DSGVO-Auskünfte (Rechnungen)</h3></div>
