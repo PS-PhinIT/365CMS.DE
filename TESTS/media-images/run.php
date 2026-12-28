@@ -804,7 +804,7 @@ T::run('Audit 4.3.6 FILES-01: media:repair-paths verschiebt bestehende Fehlablag
     $put('editorjs/user-8/2026/01/03/doppelt.jpg', 'b');
     $put('bilder/2026/01/02/fremd.jpg', 'c');
     $referenced = ['editorjs/user-8/alt.jpg', 'articles/mein-beitrag/bild.jpg', 'editorjs/user-8/doppelt.jpg', 'editorjs/user-8/fehlt.png',
-        'bilder/fremd.jpg', 'editorjs/user-8/2026/01/02/alt.jpg', 'editorjs/user-7/' . date('Y/m/d') . '/foto.jpg'];
+        'bilder/fremd.jpg', 'editorjs/user-8/2026/01/02/anderes.jpg', 'editorjs/user-7/' . date('Y/m/d') . '/foto.jpg'];
     $service = new \CMS\Services\Media\UploadPathRepairService($ejsMedia, static fn (): array => $referenced);
 
     $dry = $service->run(true);
@@ -834,6 +834,50 @@ T::run('Audit 4.3.6 FILES-01: media:repair-paths verschiebt bestehende Fehlablag
 
     T::check(\CMS\Services\Media\UploadPathRepairService::isCandidate('editorjs/user-1/a.jpg') && !\CMS\Services\Media\UploadPathRepairService::isCandidate('editorjs/2026/01/02/a.jpg')
         && !\CMS\Services\Media\UploadPathRepairService::isCandidate('member/user-1/a.jpg') && !\CMS\Services\Media\UploadPathRepairService::isCandidate('a.jpg'), 'isCandidate(): nur Editor.js-Zielordner ohne Datumsordner');
+});
+
+T::run('Audit 4.3.6 FILES-01: media:repair-paths verschiebt keine Datei im Datumsordner, die selbst verwendet wird', static function () use ($ejsRoot, $ejsMedia): void {
+    $put = static function (string $relative, string $content) use ($ejsRoot): void {
+        @mkdir(dirname($ejsRoot . '/' . $relative), 0777, true);
+        file_put_contents($ejsRoot . '/' . $relative, $content);
+    };
+    // Gemessen mit dem ersten Stand der Reparatur: Ein alter Verweis editorjs/user-9/image.png (Datei längst gelöscht) und
+    // ein korrekter Upload ab 4.3.6 unter editorjs/user-9/2026/12/28/image.png, der im Inhalt mit Datumspfad steht. Die
+    // Reparatur verschob die neue Datei an den alten Pfad, der richtige Verweis lieferte danach 404.
+    $put('editorjs/user-9/2026/12/28/image.png', 'NEU');
+    // Nur eine erzeugte Fassung ist verwiesen (WebP aus der Bildauswahl): sie würde beim Verschieben mitwandern.
+    $put('editorjs/user-9/2026/12/28/clipboard-image.png', 'PNG');
+    $put('editorjs/user-9/2026/12/28/clipboard-image.webp', 'WEBP');
+    // Ein Mitglied setzt in seinem Inhalt einen Verweis auf den Ordner eines anderen Kontos; die Datei dort ist verwendet.
+    $put('editorjs/user-10/2026/11/02/x.jpg', 'FREMD');
+    $referenced = ['editorjs/user-9/image.png', 'editorjs/user-9/2026/12/28/image.png',
+        'editorjs/user-9/clipboard-image.png', 'editorjs/user-9/2026/12/28/clipboard-image.webp',
+        'editorjs/user-10/x.jpg', 'editorjs/user-10/2026/11/02/x.jpg'];
+    $service = new \CMS\Services\Media\UploadPathRepairService($ejsMedia, static fn (): array => $referenced);
+
+    $expected = [
+        ['path' => 'editorjs/user-9/image.png', 'from' => 'editorjs/user-9/2026/12/28/image.png', 'referenced' => ['editorjs/user-9/2026/12/28/image.png']],
+        ['path' => 'editorjs/user-9/clipboard-image.png', 'from' => 'editorjs/user-9/2026/12/28/clipboard-image.png', 'referenced' => ['editorjs/user-9/2026/12/28/clipboard-image.webp']],
+        ['path' => 'editorjs/user-10/x.jpg', 'from' => 'editorjs/user-10/2026/11/02/x.jpg', 'referenced' => ['editorjs/user-10/2026/11/02/x.jpg']],
+    ];
+    $sort = static function (array $list): array {
+        usort($list, static fn (array $a, array $b): int => strcmp($a['path'], $b['path']));
+
+        return $list;
+    };
+    $dry = $service->run(true);
+    T::same([[], $sort($expected)], [$dry['repaired'], $sort($dry['referenced'] ?? [])], 'Trockenlauf: nichts zu verschieben, drei Fälle als verwendet gemeldet');
+
+    foreach ([1, 2] as $round) {
+        $report = $service->run(false);
+        clearstatcache();
+        T::same('NEU', (string) @file_get_contents($ejsRoot . '/editorjs/user-9/2026/12/28/image.png'), 'Lauf ' . $round . ': verwendete Datei bleibt im Datumsordner');
+        T::check(!file_exists($ejsRoot . '/editorjs/user-9/image.png'), 'Lauf ' . $round . ': am alten Pfad entsteht keine Datei');
+        T::check(is_file($ejsRoot . '/editorjs/user-9/2026/12/28/clipboard-image.webp') && is_file($ejsRoot . '/editorjs/user-9/2026/12/28/clipboard-image.png'), 'Lauf ' . $round . ': verwendete WebP-Fassung und ihr Original bleiben');
+        T::same('FREMD', (string) @file_get_contents($ejsRoot . '/editorjs/user-10/2026/11/02/x.jpg'), 'Lauf ' . $round . ': Datei des anderen Kontos bleibt');
+        T::same([3, [], [], [], 0], [$report['checked'], $report['repaired'], $report['ambiguous'], $report['failed'], $report['not_found']], 'Lauf ' . $round . ': nichts verschoben, nichts fehlgeschlagen');
+        T::same($sort($expected), $sort($report['referenced'] ?? []), 'Lauf ' . $round . ': Bericht nennt Pfad, Datei im Datumsordner und deren Verwendung');
+    }
 });
 
 T::run('Audit 4.3.6 FILES-05: Kontingent 1 MB gilt für Editor.js-Uploads eines Mitglieds', static function () use ($tmp, $ejsRoot, $ejsUpload, $encode): void {

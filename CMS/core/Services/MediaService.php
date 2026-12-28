@@ -1848,12 +1848,18 @@ class MediaService {
      * WebP/AVIF). Gibt es zum verwiesenen, fehlenden Pfad genau eine solche Datei, wird sie an den verwiesenen Pfad
      * verschoben (die gespeicherten Inhalte bleiben unverändert gültig) und wie ein neuer Upload nachbearbeitet.
      *
-     * Status: `exists` (Pfad vorhanden), `not_found`, `ambiguous` (mehrere Datumsordner), `would_repair` (Trockenlauf),
-     * `repaired`, `failed`.
+     * Wird die Datei im Datumsordner oder eine ihrer erzeugten Fassungen selbst irgendwo verwendet (`$referencedSet`,
+     * z. B. ein Upload ab 4.3.6 mit gleichem Namen wie eine früher gelöschte Datei, ein über die Bildauswahl eingefügter
+     * Datumspfad oder ein von einem Mitglied gesetzter Verweis auf den Ordner eines anderen Kontos), bleibt sie liegen:
+     * Das Verschieben würde diese Verwendung zerstören. Status dann `referenced`.
      *
-     * @return array{status:string, path:string, from?:string, candidates?:list<string>, message?:string}
+     * Status: `exists` (Pfad vorhanden), `not_found`, `ambiguous` (mehrere Datumsordner), `referenced` (Kandidat selbst
+     * verwendet), `would_repair` (Trockenlauf), `repaired`, `failed`.
+     *
+     * @param array<string, mixed> $referencedSet alle verwiesenen Pfade relativ zu uploads/ als Schlüssel (media_usage)
+     * @return array{status:string, path:string, from?:string, candidates?:list<string>, referenced?:list<string>, message?:string}
      */
-    public function repairMisplacedDatedUpload(string $referencedPath, bool $dryRun = false): array
+    public function repairMisplacedDatedUpload(string $referencedPath, array $referencedSet, bool $dryRun = false): array
     {
         $path = $this->normalizeManagedRelativePath($referencedPath);
         if ($path === '' || $this->containsHiddenManagedSegment($path)) {
@@ -1883,6 +1889,17 @@ class MediaService {
             return ['status' => 'ambiguous', 'path' => $path, 'candidates' => $candidates];
         }
         $from = $candidates[0];
+        $inUse = [];
+        $fromDirectory = dirname($from);
+        [$fromBase] = \CMS\Services\Trash\MediaTrashProvider::splitFilename(basename($from));
+        foreach (array_merge([basename($from)], array_map(static fn (string $suffix): string => $fromBase . $suffix, \CMS\Services\Trash\MediaTrashProvider::companionSuffixes(basename($from)))) as $movedName) {
+            if (isset($referencedSet[$fromDirectory . '/' . $movedName])) {
+                $inUse[] = $fromDirectory . '/' . $movedName;
+            }
+        }
+        if ($inUse !== []) {
+            return ['status' => 'referenced', 'path' => $path, 'from' => $from, 'referenced' => $inUse];
+        }
         if ($dryRun) {
             return ['status' => 'would_repair', 'path' => $path, 'from' => $from];
         }

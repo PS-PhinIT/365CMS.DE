@@ -7,7 +7,8 @@
  * steht seitdem eine URL, die 404 liefert. Grundlage der Reparatur ist der Medien-Verwendungsindex (`media_usage`): Für
  * jeden verwiesenen Pfad unter den Editor.js-Zielordnern, den es nicht gibt, sucht `MediaService::repairMisplacedDatedUpload()`
  * genau eine Datei gleichen Namens in einem Datumsordner darunter und verschiebt sie an den verwiesenen Pfad. Inhalte
- * werden nicht geändert. Aufruf über `php cli.php media:repair-paths [--dry-run]`.
+ * werden nicht geändert. Ist die Datei im Datumsordner (oder eine ihrer Fassungen) selbst im Index verwiesen, bleibt sie
+ * liegen und wird unter `referenced` gemeldet. Aufruf über `php cli.php media:repair-paths [--dry-run]`.
  *
  * @package CMSv2\Core\Services\Media
  */
@@ -49,19 +50,26 @@ final class UploadPathRepairService
     }
 
     /**
-     * @return array{checked:int, repaired:list<array{path:string,from:string}>, ambiguous:list<array{path:string,candidates:list<string>}>, failed:list<array{path:string,from:string,message:string}>, not_found:int, dry_run:bool}
+     * @return array{checked:int, repaired:list<array{path:string,from:string}>, ambiguous:list<array{path:string,candidates:list<string>}>, referenced:list<array{path:string,from:string,referenced:list<string>}>, failed:list<array{path:string,from:string,message:string}>, not_found:int, dry_run:bool}
      */
     public function run(bool $dryRun = false): array
     {
-        $report = ['checked' => 0, 'repaired' => [], 'ambiguous' => [], 'failed' => [], 'not_found' => 0, 'dry_run' => $dryRun];
-        $seen = [];
+        $report = ['checked' => 0, 'repaired' => [], 'ambiguous' => [], 'referenced' => [], 'failed' => [], 'not_found' => 0, 'dry_run' => $dryRun];
+        // Erst alle verwiesenen Pfade einlesen: Ein Kandidat im Datumsordner, der selbst verwendet wird, darf nicht
+        // verschoben werden (sonst 404 an der anderen Stelle).
+        $referenced = [];
         foreach (($this->referencedPaths)() as $path) {
             $path = trim(str_replace('\\', '/', (string) $path), '/');
-            if ($path === '' || isset($seen[$path]) || !self::isCandidate($path)) {
+            if ($path !== '') {
+                $referenced[$path] = true;
+            }
+        }
+        foreach (array_keys($referenced) as $path) {
+            $path = (string) $path;
+            if (!self::isCandidate($path)) {
                 continue;
             }
-            $seen[$path] = true;
-            $result = $this->media->repairMisplacedDatedUpload($path, $dryRun);
+            $result = $this->media->repairMisplacedDatedUpload($path, $referenced, $dryRun);
             if ($result['status'] === 'exists') {
                 continue;
             }
@@ -69,6 +77,7 @@ final class UploadPathRepairService
             match ($result['status']) {
                 'repaired', 'would_repair' => $report['repaired'][] = ['path' => $result['path'], 'from' => (string) ($result['from'] ?? '')],
                 'ambiguous' => $report['ambiguous'][] = ['path' => $result['path'], 'candidates' => $result['candidates'] ?? []],
+                'referenced' => $report['referenced'][] = ['path' => $result['path'], 'from' => (string) ($result['from'] ?? ''), 'referenced' => $result['referenced'] ?? []],
                 'failed' => $report['failed'][] = ['path' => $result['path'], 'from' => (string) ($result['from'] ?? ''), 'message' => (string) ($result['message'] ?? '')],
                 default => $report['not_found']++,
             };
