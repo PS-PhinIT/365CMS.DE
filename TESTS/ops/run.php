@@ -1482,6 +1482,58 @@ T::run('Audit 4.3.6 UPD-05: Freitext-Maskierung deckt kurze Namen, Kopfzeilen, d
     }
 });
 
+T::run('Audit 4.3.6 UPD-05 (Nachprüfung): Freitext-Namen nach isSensitiveKey(), PHP-Array-Ausgaben, verschachtelte Namen', static function (): void {
+    $pairs = [
+        'hmac_key=Geheim-50' => 'hmac_key=[entfernt]',
+        'otp_code=Geheim-51' => 'otp_code=[entfernt]',
+        'mfa_code=Geheim-52 ok' => 'mfa_code=[entfernt] ok',
+        'jwt=eyGeheim-53' => 'jwt=[entfernt]',
+        '{"jwt":"Geheim-54","otp_code":"Geheim-55"}' => '{"jwt":"[entfernt]","otp_code":"[entfernt]"}',
+        'nonce=Geheim-56 csrf=Geheim-57' => 'nonce=[entfernt] csrf=[entfernt]',
+        'session_id=Geheim-58 sessionid=Geheim-59' => 'session_id=[entfernt] sessionid=[entfernt]',
+        'encryption_key=Geheim-60 license_key=Geheim-61' => 'encryption_key=[entfernt] license_key=[entfernt]',
+        'credit_card=Geheim-62' => 'credit_card=[entfernt]',
+        "'db_pass' => 'Geheim-63'," => "'db_pass' => '[entfernt]',",
+        "[db_pass] => Geheim-64\n[db_host] => localhost" => "[db_pass] => [entfernt]\n[db_host] => localhost",
+        '["smtp_password"]=> "Geheim-65"' => '["smtp_password"]=> "[entfernt]"',
+        'Fehler: password=Geheim-66' => 'Fehler: password=[entfernt]',
+        'status=fehler:smtp_pass=Geheim-67' => 'status=fehler:smtp_pass=[entfernt]',
+        'x_sig=Geheim-68 accesskey=Geheim-69' => 'x_sig=[entfernt] accesskey=[entfernt]',
+        'cache_key db_password Geheim-70' => 'cache_key db_password [entfernt]',
+    ];
+    foreach ($pairs as $input => $expected) {
+        T::same($expected, Redactor::redactText($input), 'Redactor: ' . $input);
+        $logged = CMS\Logger::maskCredentialsInText($input);
+        T::check(!preg_match('/Geheim-\d+/', $logged), 'Logger: ' . $input, $logged);
+        T::same($logged, CMS\Logger::maskCredentialsInText($logged), 'Logger idempotent: ' . $input);
+    }
+    foreach (['token_count=5 tokenizer=x', 'cookie_banner: an', 'CMS\\Auth\\Session::start() fehlgeschlagen', 'Authorization: Bearer ***', 'https://example.org/a?b=1', '[db_host] => localhost'] as $plain) {
+        T::same($plain, CMS\Logger::maskCredentialsInText($plain), 'Logger unverändert: ' . $plain);
+    }
+});
+
+T::run('Audit 4.3.6 UPD-05 (Nachprüfung): Freitext-Maskierung in linearer Zeit und ohne Durchlass bei PCRE-Fehlern', static function (): void {
+    $secrets = ' smtp_pass=Geheim-80 X-Hub-Signature: Geheim-81 db_password Geheim-82 {"otp_code":"Geheim-83"}';
+    foreach (['a-', 'a_', 'A-b_', 'a=', 'a: ', 'x://a:', '[a] => ', '"a":', 'sk_live_'] as $unit) {
+        $input = str_repeat($unit, (int) ceil(40000 / strlen($unit))) . $secrets;
+        $start = hrtime(true);
+        $logged = CMS\Logger::maskCredentialsInText($input);
+        $ms = (hrtime(true) - $start) / 1e6;
+        T::check($ms < 50, sprintf('40 KB %s… + Geheimnisse: %.1f ms (< 50 ms)', $unit, $ms));
+        T::check(!preg_match('/Geheim-\d+/', $logged), sprintf('40 KB %s…: Geheimnisse maskiert', $unit), substr($logged, -160));
+    }
+    $limit = (string) ini_get('pcre.backtrack_limit');
+    ini_set('pcre.backtrack_limit', '1');
+    try {
+        $failed = CMS\Logger::maskCredentialsInText('Fehler smtp_pass=Geheim-84');
+        $redacted = Redactor::redactText('Fehler smtp_pass=Geheim-85');
+    } finally {
+        ini_set('pcre.backtrack_limit', $limit);
+    }
+    T::same('***', $failed, 'PCRE-Fehler: ganzer Text wird ersetzt statt unmaskiert weitergegeben');
+    T::check(!str_contains($redacted, 'Geheim-85'), 'PCRE-Fehler: Redactor gibt das Geheimnis nicht weiter', $redacted);
+});
+
 T::run('W1.4: RunResult – Exitcodes, Ausgabe, Übersetzung alter Rückgaben', static function (): void {
     $exits = [];
     foreach ([RunResult::OK, RunResult::ERROR, RunResult::USAGE, RunResult::BLOCKED, RunResult::DENIED, RunResult::BUSY] as $status) {

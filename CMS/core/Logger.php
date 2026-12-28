@@ -34,7 +34,13 @@ class Logger implements LoggerInterface
      * Eindeutige Wörter wirken als Teilstring, mehrdeutige (auth, session, pass, pwd, mfa, otp, jwt, …) nur als ganzer Namensteil.
      * Jeder Schlüssel auf `_key` gilt als Zugangsdatum, außer bekannte Bezeichner-Felder (cache_key, setting_key, form_key, …).
      */
-    public const SENSITIVE_KEY_PATTERN = '/password|passwd|passphrase|secret|token|nonce|csrf|credential|cookie|credit_card|authorization|apikey|privatekey|(?:^|_)(?:pass|pwd|mfa|otp|hmac|jwt|bearer|signature)(?:_|$)|(?:^|_)(?!(?:cache|setting|form|template|meta|count|font|feature|status|source|scope|usage|assignment|option|field|config|lang|translation|route|sort|group|section|item|state|type|name|id)_key$)[a-z0-9]+_key$|(?:^|_)(?:session_id|sessionid)$|^(?:key|auth|session)$/';
+    public const SENSITIVE_KEY_PATTERN = '/' . self::SENSITIVE_KEY_WORDS . '|(?:^|_)(?:pass|pwd|mfa|otp|hmac|jwt|bearer|signature|sig)(?:_|$)|(?:^|_)(?!(?:cache|setting|form|template|meta|count|font|feature|status|source|scope|usage|assignment|option|field|config|lang|translation|route|sort|group|section|item|state|type|name|id)_key$)[a-z0-9]+_key$|(?:^|_)(?:session_id|sessionid)$|^(?:key|auth|session)$/';
+
+    /**
+     * Eindeutige Wörter, die in Schlüsseln als Teilstring gelten. In Freitext zählen sie nur am Namensende
+     * (`access_token=` ja, `token_count=` oder `tokenizer=` nein), siehe isSensitiveTextName().
+     */
+    private const SENSITIVE_KEY_WORDS = 'password|passwd|passphrase|secret|token|nonce|csrf|credential|cookie|credit_card|authorization|apikey|privatekey|accesskey';
 
     // ── PSR-3 Log-Level-Konstanten (aufsteigend nach Gewicht) ──────────────
 
@@ -308,10 +314,35 @@ class Logger implements LoggerInterface
      */
     public static function isSensitiveKey(int|string $key): bool
     {
+        return preg_match(self::SENSITIVE_KEY_PATTERN, self::normalizeKey($key)) === 1;
+    }
+
+    /**
+     * Audit 4.3.6 UPD-05: Name vor einem Wert in Freitext. Es gilt dieselbe Regel wie für Kontextschlüssel
+     * ({@see SENSITIVE_KEY_PATTERN}); die Teilstring-Wörter (token, secret, cookie …) zählen nur am Namensende, damit
+     * `token_count=5`, `tokenizer=x` oder `cookie_banner: an` lesbar bleiben. `otp_code`, `hmac_key`, `session_id` zählen.
+     */
+    private static function isSensitiveTextName(string $name): bool
+    {
+        $normalized = self::normalizeKey($name);
+        if (preg_match(self::SENSITIVE_KEY_PATTERN, $normalized) !== 1) {
+            return false;
+        }
+        if (preg_match('/(?:' . self::SENSITIVE_KEY_WORDS . ')$/', $normalized) === 1) {
+            return true;
+        }
+        $withoutWords = trim(preg_replace('/(?:' . self::SENSITIVE_KEY_WORDS . ')/', '_', $normalized) ?? '', '_');
+
+        return preg_match(self::SENSITIVE_KEY_PATTERN, $withoutWords) === 1;
+    }
+
+    /** snake_case-Form eines Schlüssels: camelCase getrennt, alles außer a-z0-9 wird `_`. */
+    private static function normalizeKey(int|string $key): string
+    {
         $normalized = strtolower(preg_replace('/([a-z0-9])([A-Z])/', '$1_$2', (string) $key) ?? (string) $key);
         $normalized = preg_replace('/[^a-z0-9]+/', '_', $normalized) ?? $normalized;
 
-        return preg_match(self::SENSITIVE_KEY_PATTERN, trim($normalized, '_')) === 1;
+        return trim($normalized, '_');
     }
 
     private function sanitizeChannel(string $channel): string
@@ -347,85 +378,112 @@ class Logger implements LoggerInterface
      * Bearer-Token, Zugangsdaten in URLs auch ohne Benutzer (`redis://:pw@host`), kurze Namen in Query und DSN
      * (`?sig=`, `;password=`) sowie zusammengesetzte Namen (`db_password=`, `client_secret=`, `access_token:`) auch in
      * JSON (`"client_secret":"…"`, escaped `\"…\"`) und mit Werten in Anführungszeichen samt Leerzeichen. Nicht erfasst:
-     * Digest-Kopfzeilen (nur das erste Wort) und `pass=` außerhalb einer Query (mehrdeutig, etwa bypass).
+     * Digest-Kopfzeilen (nur das erste Wort).
+     *
+     * Audit 4.3.6 UPD-05: Ob ein Name vor `=`, `:`, `=>` oder `] =>` ein Zugangsdatum ist, entscheidet dieselbe Regel wie
+     * für Kontextschlüssel ({@see isSensitiveKey()}), also auch `smtp_pass`, `hmac_key`, `otp_code`, `jwt`, `nonce`,
+     * `session_id` und PHP-Array-Ausgaben (`'db_pass' => '…'`, `[db_pass] => …`). Alle Muster laufen in linearer Zeit
+     * (Namen beginnen nur am Wortanfang, Wiederholungen ohne Rücksprung). Scheitert ein Muster trotzdem (PCRE-Limit),
+     * wird der ganze Text ersetzt statt ihn unmaskiert weiterzugeben.
      */
     public static function maskCredentialsInText(string $value, string $mask = '***'): string
     {
-        $value = preg_replace_callback(
-            '/\b((?:proxy[_-]?)?authorization\\\\?["\']?\s*[=:]\s*\\\\?["\']?)(?:(basic|bearer|negotiate|ntlm|token|apikey)\s+)?[^\s"\'\\\\,;]+/i',
-            static fn (array $m): string => $m[1] . (($m[2] ?? '') !== '' ? $m[2] . ' ' : '') . $mask,
-            $value
-        ) ?? $value;
-        $value = preg_replace('/\b(Bearer\s+)[A-Za-z0-9._~+\/-]+=*/i', '${1}' . $mask, $value) ?? $value;
-        $value = preg_replace('#\b([a-z][a-z0-9+.-]*://)[^/\s:@]*:[^/\s@]*@#i', '${1}' . $mask . '@', $value) ?? $value;
-        $value = preg_replace('/([?&;](?:token|csrf_token|nonce|key|secret|password|passwd|pass|pwd|signature|sig)=)[^&;#\s]+/i', '${1}' . $mask, $value) ?? $value;
-        // Audit 4.3.6 UPD-05: Kopfzeilen, deren ganzer Wert geheim ist (`Cookie:`, `Set-Cookie:`, `X-Webhook-Signature:`,
-        // `X-Hub-Signature-256:`), bis zum Zeilenende; der Wert kann Kommas und Semikolons enthalten.
-        $value = preg_replace(
-            '/\b((?:set-)?cookie|(?:[A-Za-z0-9]+-)+(?:signature|hmac|token|cookie)(?:-\d+)?)(\s*:[ \t]*)(?!\s)[^\r\n"\\\\]+/i',
-            '${1}${2}' . $mask,
-            $value
-        ) ?? $value;
-        // UPD-05: `define('DB_PASS', '…')` aus Konfigurationsdateien; der Name wird wie ein Kontextschlüssel geprüft.
-        $value = preg_replace_callback(
-            '/\b(define\(\s*([\'"])([A-Za-z0-9_]+)\2\s*,\s*)([\'"])((?:(?!\4)[^\\\\]|\\\\.)*)\4/i',
-            static fn (array $m): string => self::isSensitiveKey($m[3]) ? $m[1] . $m[4] . $mask . $m[4] : $m[0],
-            $value
-        ) ?? $value;
-        // UPD-05: bekannte Token-Formate unabhängig vom Namen davor (Stripe, AWS, Slack, GitHub, GitLab) und Webhook-URLs.
-        $value = preg_replace(
-            '/\b(?:(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{8,}|whsec_[A-Za-z0-9+\/=]{8,}|(?:AKIA|ASIA)[A-Z0-9]{16}|xox[abposr]-[A-Za-z0-9-]{8,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,})\b/',
-            $mask,
-            $value
-        ) ?? $value;
-        $value = preg_replace(
-            '#\b((?:hooks\.slack\.com/(?:services|workflows|triggers)|(?:discord|discordapp)\.com/api/webhooks)/)[^\s"\'<>]+#i',
-            '${1}' . $mask,
-            $value
-        ) ?? $value;
-        // UPD-05: kurze Namen wie in SENSITIVE_KEY_PATTERN nur als ganzer Namensteil (`smtp_pass`, `DB_PASS`, `pwd`, `otp`,
-        // `hmac`, `signature`, JSON `"pass":`), damit `bypass=` oder `compass:` lesbar bleiben.
-        $value = preg_replace_callback(
-            '/\b((?:[A-Za-z0-9]+[_-])*(?:pass|pwd|otp|hmac|signature|sig|cookie))(\\\\?["\']?\s*[=:]\s*)(\\\\?"(?:[^"\\\\]|\\\\(?!"))*\\\\?"|\'[^\']*\'|[^\s&;,"\'}]+)/i',
-            static function (array $m) use ($mask): string {
-                $quote = match (true) {
-                    str_starts_with($m[3], '\\"') => '\\"',
-                    str_starts_with($m[3], '"') => '"',
-                    str_starts_with($m[3], "'") => "'",
-                    default => '',
-                };
+        $steps = [
+            [
+                '/\b((?:proxy[_-]?)?authorization\\\\?["\']?\s*[=:]\s*\\\\?["\']?)(?:(basic|bearer|negotiate|ntlm|token|apikey)\s+)?[^\s"\'\\\\,;]++/i',
+                static fn (array $m): string => $m[1] . (($m[2] ?? '') !== '' ? $m[2] . ' ' : '') . $mask,
+            ],
+            ['/\b(Bearer\s+)[A-Za-z0-9._~+\/-]++=*/i', '${1}' . $mask],
+            ['#(?<![a-z0-9+.-])([a-z][a-z0-9+.-]*+://)[^/\s:@]*+:[^/\s@]*+@#i', '${1}' . $mask . '@'],
+            ['/([?&;](?:token|csrf_token|nonce|key|secret|password|passwd|pass|pwd|signature|sig)=)[^&;#\s]++/i', '${1}' . $mask],
+            // UPD-05: Kopfzeilen, deren ganzer Wert geheim ist (`Cookie:`, `Set-Cookie:`, `X-Webhook-Signature:`,
+            // `X-Hub-Signature-256:`), bis zum Zeilenende; der Wert kann Kommas und Semikolons enthalten.
+            [
+                '/(?<![A-Za-z0-9-])((?:set-)?cookie|(?:[A-Za-z0-9]+-){1,8}(?:signature|hmac|token|cookie)(?:-\d+)?)(\s*+:[ \t]*+)(?!\s)[^\r\n"\\\\]++/i',
+                '${1}${2}' . $mask,
+            ],
+            // UPD-05: `define('DB_PASS', '…')` aus Konfigurationsdateien; der Name wird wie ein Kontextschlüssel geprüft.
+            [
+                '/\b(define\(\s*+([\'"])([A-Za-z0-9_]++)\2\s*+,\s*+)(?|(\')((?:[^\'\\\\]++|\\\\.)*+)\'|(")((?:[^"\\\\]++|\\\\.)*+)")/i',
+                static fn (array $m): string => self::isSensitiveKey($m[3]) ? $m[1] . $m[4] . $mask . $m[4] : $m[0],
+            ],
+            // UPD-05: bekannte Token-Formate unabhängig vom Namen davor (Stripe, AWS, Slack, GitHub, GitLab) und Webhook-URLs.
+            [
+                '/\b(?:(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{8,}+|whsec_[A-Za-z0-9+\/=]{8,}+|(?:AKIA|ASIA)[A-Z0-9]{16}|xox[abposr]-[A-Za-z0-9-]{8,}+|gh[pousr]_[A-Za-z0-9]{20,}+|github_pat_[A-Za-z0-9_]{20,}+|glpat-[A-Za-z0-9_-]{16,}+)\b/',
+                $mask,
+            ],
+            ['#\b((?:hooks\.slack\.com/(?:services|workflows|triggers)|(?:discord|discordapp)\.com/api/webhooks)/)[^\s"\'<>]++#i', '${1}' . $mask],
+        ];
+        foreach ($steps as [$pattern, $replacement]) {
+            $next = is_string($replacement)
+                ? preg_replace($pattern, $replacement, $value)
+                : preg_replace_callback($pattern, $replacement, $value);
+            if ($next === null) {
+                return $mask;
+            }
+            $value = $next;
+        }
 
-                return $m[1] . $m[2] . $quote . $mask . $quote;
-            },
-            $value
-        ) ?? $value;
+        // UPD-05: Name vor `=`, `:`, `=>`, `] =>` (auch JSON, escaped JSON, PHP-Array-Ausgaben). Entschieden wird mit
+        // isSensitiveTextName(); `bypass=`, `compass:`, `cache_key=`, `token_count=` bleiben lesbar. `Authorization` behandelt das Muster oben.
+        $value = self::maskNamedValues(
+            $value,
+            '/(?<![A-Za-z0-9_-])([_-]*+[A-Za-z0-9]++(?:[_-]++[A-Za-z0-9]++)*+)\\\\?["\']?\]?\s*+(?:=>|=|:(?![:\/]))\s*+/i',
+            '/\\\\?"(?:[^"\\\\]++|\\\\(?!"))*+\\\\?"|\'[^\']*+\'|[^\s&;,"\'}]++/A',
+            static fn (string $name): bool => self::isSensitiveTextName($name) && preg_match('/authorization$/i', $name) !== 1,
+            [],
+            $mask
+        );
+        if ($value === null) {
+            return $mask;
+        }
         // UPD-05: zusammengesetzte snake_case-Bezeichner mit Leerzeichen als Trenner (`api_key Hunter2`, `client_secret abc`),
         // nur wenn der Name wie ein Kontextschlüssel als Zugangsdatum gilt (cache_key, setting_key … bleiben). Namen mit
         // Bindestrich sind meist Fließtext („Microsoft-Graph-Token Fehler“) und bleiben unverändert.
-        $value = preg_replace_callback(
-            '/\b([A-Za-z0-9]+(?:_[A-Za-z0-9]+)*_(?:password|passwd|passphrase|secret|token|credential|key|pass|pwd))[ \t]+(?![=:\s])([^\s&;,"\'}]+)/i',
-            static fn (array $m): string => self::isSensitiveKey($m[1]) && $m[2] !== $mask && $m[2] !== '***' && $m[2] !== '[entfernt]'
-                ? $m[1] . ' ' . $mask
-                : $m[0],
-            $value
-        ) ?? $value;
-        // Audit 4.2.0 (AP-20, TMP-AP20-5): auch zusammengesetzte Namen (`client_secret=`, `access_token:`, `secret_key=`)
-        // und JSON-Schreibweise (`"client_secret":"…"`). Im Wert bleibt `]` erlaubt, damit `[entfernt]` gleich bleibt.
-        $value = preg_replace_callback(
-            '/\b([A-Za-z0-9_-]*(?:password|passwd|passphrase|secret|token|credential|api[_-]?key|(?:secret|private|access)[_-]?key))(\\\\?["\']?\s*[=:]\s*)(\\\\?"(?:[^"\\\\]|\\\\(?!"))*\\\\?"|\'[^\']*\'|[^\s&;,"\'}]+)/i',
-            static function (array $m) use ($mask): string {
-                $quote = match (true) {
-                    str_starts_with($m[3], '\\"') => '\\"',
-                    str_starts_with($m[3], '"') => '"',
-                    str_starts_with($m[3], "'") => "'",
-                    default => '',
-                };
+        $value = self::maskNamedValues(
+            $value,
+            '/(?<![A-Za-z0-9_])([A-Za-z0-9]++(?:_[A-Za-z0-9]++)++)(?<=_password|_passwd|_passphrase|_secret|_token|_credential|_key|_pass|_pwd)[ \t]++(?![=:\s])/i',
+            '/[^\s&;,"\'}]++/A',
+            self::isSensitiveTextName(...),
+            [$mask, '***', '[entfernt]'],
+            $mask
+        );
 
-                return $m[1] . $m[2] . $quote . $mask . $quote;
-            },
-            $value
-        ) ?? $value;
+        return $value ?? $mask;
+    }
 
-        return $value;
+    /**
+     * Ersetzt Werte hinter Namen. `$namePattern` findet Name (Gruppe 1) samt Trenner; nur bei einem geheimen Namen wird der
+     * Wert ab dort mit `$valuePattern` (verankert) gelesen. Nach einem harmlosen Namen geht die Suche direkt hinter dem
+     * Trenner weiter, damit `Fehler: password=…` erkannt wird; jeder Teil des Textes wird so nur einmal gelesen.
+     * Liefert null, wenn PCRE scheitert.
+     *
+     * @param callable(string): bool $isSecretName
+     * @param list<string>           $keep         Werte, die unverändert bleiben (bereits ersetzt)
+     */
+    private static function maskNamedValues(string $value, string $namePattern, string $valuePattern, callable $isSecretName, array $keep, string $mask): ?string
+    {
+        $result = '';
+        $copied = 0;
+        $offset = 0;
+        while (($hit = preg_match($namePattern, $value, $match, PREG_OFFSET_CAPTURE, $offset)) === 1) {
+            $offset = $match[0][1] + strlen($match[0][0]);
+            if (!$isSecretName($match[1][0]) || preg_match($valuePattern, $value, $found, 0, $offset) !== 1 || in_array($found[0], $keep, true)) {
+                continue;
+            }
+            $quote = match (true) {
+                str_starts_with($found[0], '\\"') => '\\"',
+                str_starts_with($found[0], '"') => '"',
+                str_starts_with($found[0], "'") => "'",
+                default => '',
+            };
+            $result .= substr($value, $copied, $offset - $copied) . $quote . $mask . $quote;
+            $copied = $offset = $offset + strlen($found[0]);
+        }
+        if ($hit === false || preg_last_error() !== PREG_NO_ERROR) {
+            return null;
+        }
+
+        return $result . substr($value, $copied);
     }
 }
