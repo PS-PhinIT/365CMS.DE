@@ -304,21 +304,34 @@ T::run('Wiederherstellung nach Datenänderung', static function () use ($step, $
 // Wiederherstellung (auch `cli.php backup:restore` auf der Konsole) muss diesen Stand verwerfen, sonst halten Web-Requests eine
 // später hinzugefügte und mit dem Dump verschwundene Spalte bis zu einer Stunde für vorhanden (ensureColumnExists() legt sie nicht
 // neu an, Abfragen scheitern mit „Unknown column“).
-T::run('Wiederherstellung verwirft den Existenz-Cache der Web-Requests (Audit 4.3.6 PERF-08)', static function () use ($step, $databases, $plainBackup): void {
+// Eigener Dump ohne `cms_br-extra`: Für Tabellennamen mit Bindestrich erkennt der DDL-Hook (SchemaTrackingPdo) keine Tabelle und
+// verwirft den ganzen Cache; mit nur bindestrichfreien Namen kürzt er gezielt die Tabellen des Dumps. Die Einträge unten
+// verschwinden dann nur durch flushSchemaCache() in restoreDatabaseDump() (der Test schlägt ohne diesen Aufruf fehl).
+T::run('Wiederherstellung verwirft den Existenz-Cache der Web-Requests (Audit 4.3.6 PERF-08)', static function () use ($step, $databases, $plainBackup, $connect): void {
     $keep = ['env' => ['BR_KEEP_SCHEMA_FLAGS' => '1']];
     $file = (string) ($step($databases['src'], 'schema-cache-file', '', $keep)['file'] ?? '');
     T::check(str_contains($file, '/cache/db_runtime_exists_'), 'Pfad des Existenz-Caches auch auf der Konsole bekannt (' . $file . ')');
     if ($file === '') {
         return;
     }
+    $connect($databases['src'])->exec('DROP TABLE IF EXISTS `cms_br-extra`');
+    $backup = $step($databases['src'], 'backup-db');
+    $dedicated = (string) ($backup['result']['name'] ?? '');
+    T::check(!empty($backup['result']['success']) && $dedicated !== '', 'eigenes Backup ohne Tabelle mit Bindestrich erstellt', (string) ($backup['result']['error'] ?? $backup['exception'] ?? ''));
+
     file_put_contents($file, (string) json_encode(['t:cms_br_plugin_later' => [true, time()], 'c:cms_br_data.br_later_col' => [true, time()]]));
-    $result = $step($databases['src'], 'restore', $plainBackup, $keep);
+    $result = $step($databases['src'], 'restore', $dedicated, $keep);
     T::check(!empty($result['result']['success']), 'restoreBackup() erfolgreich', (string) ($result['exception'] ?? ''));
     clearstatcache();
     $entries = is_file($file) ? (array) json_decode((string) file_get_contents($file), true) : [];
     T::check(!isset($entries['t:cms_br_plugin_later']), 'Treffer für eine Tabelle außerhalb des Dumps verworfen', (string) json_encode($entries));
     T::check(!isset($entries['c:cms_br_data.br_later_col']), 'Treffer für eine Spalte außerhalb des Dumps verworfen', (string) json_encode($entries));
     @unlink($file);
+
+    // Ausgangsstand für die folgenden Tests (mit `cms_br-extra`) wiederherstellen, eigenes Backup entfernen.
+    $back = $step($databases['src'], 'restore', $plainBackup);
+    T::check(!empty($back['result']['success']), 'Ausgangsstand wiederhergestellt', (string) ($back['exception'] ?? ''));
+    T::same(true, $step($databases['src'], 'delete', $dedicated)['result'] ?? null, 'eigenes Backup gelöscht');
 });
 
 T::run('Verschlüsseltes Backup', static function () use ($step, $databases, $backupRoot, $snapshot, $compare, $backupDirectories, &$encryptedBackup, &$sourceEncrypted): void {
