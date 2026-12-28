@@ -24,6 +24,10 @@ final class ThemeArchiveRepository
     public const OVERVIEW_CACHE_KEYS = [
         'category' => 'theme_archive_overview_category',
         'tag' => 'theme_archive_overview_tag',
+        // Integration 4.3.6 (PERF-19 mit THEME-25): gekürzte Varianten (Seitenleiste, Startseite: erste n Schlagwörter) unter eigenem
+        // Schlüssel. Die volle Übersicht laden auch Schlagwort- und Kategorieseiten (hreflang der anderen Sprache); läge sie im selben
+        // Eintrag, läse jede Seite mit Schlagwortwolke die ganze Liste aller Schlagwörter mit.
+        'tag_limited' => 'theme_archive_overview_tag_limited',
         // Audit 4.2.0 (AP-12.1): Beitragszahl je Kategorie für die Kategorie-Leiste des Standard-Themes (Kopf, Seitenleiste, Fuß).
         'category_counts' => 'theme_archive_category_counts',
         // 4.3.6 (AP-436-04): Generation der Listenkennzahlen (listStats()). Die Kennzahlen selbst liegen je Liste unter eigenem
@@ -103,8 +107,10 @@ final class ThemeArchiveRepository
         $cacheKey = self::OVERVIEW_CACHE_KEYS[$kind];
         $entryKey = $locale . '|' . md5($localeAvailabilityExpression);
         if ($variant !== '') {
-            // 4.3.6 (PERF-19): eigener Eintrag je Variante (z. B. nur die ersten 20 Schlagwörter der Seitenleiste).
+            // 4.3.6 (PERF-19): eigener Eintrag je Variante (z. B. nur die ersten 20 Schlagwörter der Seitenleiste), unter eigenem
+            // Cache-Schlüssel, sofern es einen gibt (OVERVIEW_CACHE_KEYS['tag_limited']).
             $entryKey .= '|' . $variant;
+            $cacheKey = self::OVERVIEW_CACHE_KEYS[$kind . '_limited'] ?? $cacheKey;
         }
         $now = time();
         $cache = null;

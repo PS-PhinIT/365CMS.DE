@@ -27,7 +27,7 @@ $pageImageHtml = meridian_hero_picture((string) ($page['featured_image'] ?? ''),
 $pageId = (int) ($page['id'] ?? 0);
 // Audit 4.3.6 (PERF-23): Mit Seitenbild als Hero (fetchpriority="high") laden die Inhaltsbilder lazy, statt mit dem Hero
 // um die Bandbreite zu konkurrieren (wie blog-single.php). Ohne Seitenbild gilt perf_lazy_loading_eager_images.
-if ($pageImage['url'] !== '' && class_exists('\CMS\Services\EditorJsRenderer')) {
+if ($pageImageHtml !== '' && class_exists('\CMS\Services\EditorJsRenderer')) {
     $pageContent = \CMS\Services\EditorJsRenderer::withoutEagerImages($pageContent);
 }
 ?>

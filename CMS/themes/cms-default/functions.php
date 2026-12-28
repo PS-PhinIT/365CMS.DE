@@ -1750,8 +1750,10 @@ if (!function_exists('meridian_excerpt')) {
                 if ($blocks !== []) {
                     $json = (string) json_encode(['blocks' => $blocks] + array_intersect_key($decoded, ['time' => true, 'version' => true]), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
                     try {
+                        // Nur Text für die Karte: zählt nicht als Editor-Inhalt der Seite (kein editorjs-content.css, PERF-25).
+                        $render = static fn (): string => (string) \CMS\Services\EditorService::getInstance()->renderContent($json);
                         $html = class_exists('\\CMS\\Services\\EditorService')
-                            ? \CMS\Services\EditorService::getInstance()->renderContent($json)
+                            ? (method_exists('\\CMS\\Services\\EditorJsRenderer', 'withoutContentMark') ? \CMS\Services\EditorJsRenderer::withoutContentMark($render) : $render())
                             : '';
                     } catch (\Throwable) {
                         $html = '';
@@ -2853,7 +2855,9 @@ function meridian_archive_head(?array $prepare = null): array
     if ($type === 'author' && $description !== '' && class_exists('\\CMS\\Services\\EditorService')) {
         // Die Bio kann Editor.js-JSON sein (author.php rendert sie ebenso).
         try {
-            $description = (string) \CMS\Services\EditorService::getInstance()->renderContent($description);
+            // Nur Text für die Meta-Beschreibung: zählt nicht als Editor-Inhalt der Seite (PERF-25).
+            $render = static fn (): string => (string) \CMS\Services\EditorService::getInstance()->renderContent($description);
+            $description = method_exists('\\CMS\\Services\\EditorJsRenderer', 'withoutContentMark') ? \CMS\Services\EditorJsRenderer::withoutContentMark($render) : $render();
         } catch (\Throwable) {
         }
     }

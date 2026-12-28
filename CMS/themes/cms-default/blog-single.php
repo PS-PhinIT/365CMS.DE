@@ -49,7 +49,7 @@ $pFeaturedImageHtml = meridian_hero_picture((string) ($post->featured_image ?? '
 $pViews = max(0, (int) ($post->views ?? 0));
 // Audit 4.3.6 (PERF-23): Mit Beitragsbild als Hero (fetchpriority="high") laden die Inhaltsbilder lazy, statt mit dem Hero
 // um die Bandbreite zu konkurrieren. Ohne Beitragsbild bleibt das erste Inhaltsbild eager (perf_lazy_loading_eager_images).
-if ($pFeaturedImage['url'] !== '' && class_exists('\CMS\Services\EditorJsRenderer')) {
+if ($pFeaturedImageHtml !== '' && class_exists('\CMS\Services\EditorJsRenderer')) {
   $pContent = \CMS\Services\EditorJsRenderer::withoutEagerImages($pContent);
 }
 

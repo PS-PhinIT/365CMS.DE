@@ -66,6 +66,25 @@ final class EditorJsRenderer
     }
 
     /**
+     * Führt `$callback` aus, ohne dass dabei gerenderter Inhalt als Editor-Inhalt der Seite zählt. Für Aufrufer, die nur Text aus
+     * dem gerenderten HTML ziehen (Auszüge auf Karten, Meta-Beschreibungen): Sonst bänden Startseite, Blogliste und Archive
+     * `editorjs-content.css` am Seitenende ein, obwohl kein Editor-Markup ausgegeben wird (PERF-25).
+     *
+     * @template T
+     * @param callable(): T $callback
+     * @return T
+     */
+    public static function withoutContentMark(callable $callback): mixed
+    {
+        $before = self::$contentRendered;
+        try {
+            return $callback();
+        } finally {
+            self::$contentRendered = $before;
+        }
+    }
+
+    /**
      * Audit 4.3.6 (PERF-23): Gibt das Theme über dem Inhalt schon ein Bild mit hoher Priorität aus (Hero bzw. Beitragsbild),
      * konkurrierten die „eager“ geladenen ersten Inhaltsbilder mit ihm um die Bandbreite (mobil LCP 7,9 statt 4,3 s). Das Theme
      * reicht den gerenderten Inhalt dann hierdurch: Die Inhaltsbilder laden lazy und ohne `fetchpriority`. Betrifft nur die

@@ -59,6 +59,8 @@ function meridian_post_sponsored_badge(array|object $post, string $context = 'li
 function meridian_post_sponsored_class(array|object $post): string { return ''; }
 // Seit cms-default 1.2.0 (AP-436-13, THEME-15) kommt das Titelbild aus meridian_hero_picture(); Suite core-performance prüft es.
 function meridian_hero_picture(?string $reference, string $sizes, int $fallbackWidth = 1600, int $fallbackHeight = 900, array $options = []): string { return ''; }
+// Seit 4.3.6 (AP-436-12, CORE-04/THEME-11) verlinken die Brotkrumen über meridian_localized_url() (/en-Präfix).
+function meridian_localized_url(string $path = '/', ?string $locale = null): string { return SITE_URL . $path; }
 /** @return list<object> */
 function meridian_get_related_posts(int $categoryId, int $excludeId, int $limit = 3): array { return []; }
 
@@ -181,7 +183,8 @@ $render = static function (): string {
     return $html;
 };
 
-$textarea = static fn (string $html): ?string => preg_match('~<textarea name="comment"[^>]*>(.*?)</textarea>~s', $html, $m) === 1 ? $m[1] : null;
+// Seit 4.3.6 (THEME-05) trägt das Feld eine id für das Label vor name; die Reihenfolge der Attribute ist egal.
+$textarea = static fn (string $html): ?string => preg_match('~<textarea\b[^>]*\bname="comment"[^>]*>(.*?)</textarea>~s', $html, $m) === 1 ? $m[1] : null;
 $commentText = static fn (string $html): ?string => preg_match('~<div class="comment-text">(.*?)</div>~s', $html, $m) === 1 ? $m[1] : null;
 
 T::run('Mehrzeiliger Kommentar: speichern, freigeben, in cms-default anzeigen', static function () use ($submit, $render, $commentText, $db): void {

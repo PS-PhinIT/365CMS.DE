@@ -48,6 +48,22 @@ T::run('THEME-01: meridian_excerpt() liefert reinen Text ohne Editor.js-JSON und
     T::check(str_contains($excerpt, 'Überschrift') && str_contains($excerpt, 'Erster Absatz mit Fett & Ampersand.') && str_contains($excerpt, 'Punkt A'), 'Texte der Textblöcke stehen im Auszug', $excerpt);
     T::check(!str_contains($excerpt, 'Bildunterschrift') && !str_contains($excerpt, '<'), 'Bildblöcke und Markup nicht im Auszug', $excerpt);
 
+    // Integration 4.3.6 (PERF-25 mit THEME-01): Der Auszug einer Karte zählt nicht als Editor-Inhalt der Seite. Sonst banden
+    // Startseite, Blogliste und Archive mit Beiträgen ohne Kurzfassung editorjs-content.css am Seitenende ein.
+    if (class_exists(\CMS\Services\EditorJsRenderer::class) && class_exists(\CMS\Services\EditorService::class)) {
+        $flag = new ReflectionProperty(\CMS\Services\EditorJsRenderer::class, 'contentRendered');
+        $previous = $flag->getValue();
+        $flag->setValue(null, false);
+        try {
+            T::check(meridian_excerpt($json, 300) !== '' && !\CMS\Services\EditorJsRenderer::hasRenderedContent(), 'Auszug aus Editor.js-JSON markiert keinen Editor-Inhalt der Seite (kein editorjs-content.css auf Kartenlisten)');
+            $flag->setValue(null, true);
+            meridian_excerpt($json, 300);
+            T::check(\CMS\Services\EditorJsRenderer::hasRenderedContent(), 'schon gerenderter Inhalt bleibt markiert');
+        } finally {
+            $flag->setValue(null, $previous);
+        }
+    }
+
     $long = meridian_excerpt(str_repeat('Wort ', 100), 23);
     T::same('Wort Wort Wort Wort…', $long, 'gekürzt an einer Wortgrenze mit „…“');
     T::same('', meridian_excerpt(''), 'leerer Inhalt ergibt leeren Auszug');

@@ -19,7 +19,7 @@ declare(strict_types=1);
 /** Caches der Übersichten und Listenzahlen (ThemeArchiveRepository::OVERVIEW_CACHE_KEYS) und der RSS-Feeds leeren. */
 function archiveCachesClear(string $siteDir): void
 {
-    foreach (['theme_archive_overview_category', 'theme_archive_overview_tag', 'theme_archive_category_counts', 'theme_archive_list_counts', 'theme_archive_legacy_tag_misses'] as $key) {
+    foreach (['theme_archive_overview_category', 'theme_archive_overview_tag', 'theme_archive_overview_tag_limited', 'theme_archive_category_counts', 'theme_archive_list_counts', 'theme_archive_legacy_tag_misses'] as $key) {
         @unlink($siteDir . '/cache/' . hash('sha512', $key) . '.cache');
     }
     foreach (glob($siteDir . '/cache/feed/rss-*.xml') ?: [] as $file) {
