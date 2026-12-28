@@ -698,7 +698,18 @@ class SecurityAuditModule
             'Blacklist',
         ]));
 
-        $rulesDetail = 'Kommentare und Formulare nutzen die zentrale AntiSpam-Auswertung (aktiv: ' . implode(', ', $activeRules) . ').';
+        // Formulare mit Stufe niedrig erreichen die zentrale Auswertung nicht (FormSpamGuard::check() endet nach dem Honeypot).
+        $lowForms = (int) ($formsRuntime['low'] ?? 0);
+        $formCount = (int) ($formsRuntime['count'] ?? 0);
+        $rulesList = ' (aktiv: ' . implode(', ', $activeRules) . ')';
+        if ($lowForms > 0 && $lowForms >= $formCount) {
+            $rulesDetail = 'Kommentare nutzen die zentrale AntiSpam-Auswertung' . $rulesList . ', Formulare mit Stufe niedrig nicht.';
+        } elseif ($lowForms > 0) {
+            // Kurz gehalten: bei schwachen Formularen steht dieser Satz hinter der Warnung und das Detail wird gekürzt.
+            $rulesDetail = 'Kommentare und Formulare ab Stufe standard nutzen die zentrale AntiSpam-Auswertung' . $rulesList . '.';
+        } else {
+            $rulesDetail = 'Kommentare und Formulare nutzen die zentrale AntiSpam-Auswertung' . $rulesList . '.';
+        }
         if ($formsRuntime['weak'] !== [] || $formsRuntime['unknown']) {
             // Der Grund der Warnung zuerst: das Detail wird auf MAX_CHECK_DETAIL_LENGTH gekürzt.
             return $this->buildCheck($name, 'warning', ltrim($formsDetail) . ' ' . $rulesDetail);
@@ -720,7 +731,7 @@ class SecurityAuditModule
      * @param list<array<string,mixed>>|null $activeForms aktive Formulare (null: mit `$readActiveForms` bzw. aus dem Formularmodul lesen)
      * @param (\Closure(): list<array<string,mixed>>)|null $readActiveForms Leser der aktiven Formulare (null: readActiveFormsForAudit()
      *        mit FormService und der Einstellung `contact_form_key`); eine Ausnahme ergibt „unbekannt“
-     * @return array{ok:bool,active:bool,unknown:bool,weak:list<string>,detail:string}
+     * @return array{ok:bool,active:bool,unknown:bool,weak:list<string>,detail:string,count?:int,low?:int}
      */
     private function inspectFormsAntispamRuntime(string $abspath, ?array $activeForms = null, ?\Closure $readActiveForms = null): array
     {
@@ -758,15 +769,22 @@ class SecurityAuditModule
 
         $weak = [];
         $high = 0;
+        $low = 0;
+        $rateLimited = 0;
         foreach ($activeForms as $form) {
             $settings = is_array($form['settings'] ?? null) ? $form['settings'] : [];
             $level = (string) ($settings['antispam_level'] ?? 'standard');
             $title = trim((string) ($form['title'] ?? $form['form_key'] ?? ''));
             $title = $title !== '' ? $title : '#' . (int) ($form['id'] ?? 0);
+            // FormSpamGuard::check(): Stufe niedrig endet nach dem Honeypot (keine Mindestzeit, kein Rate-Limit, keine
+            // zentrale AntiSpam-Auswertung); das Rate-Limit greift nur ab Stufe standard und mit einem Wert über 0.
             if ($level === 'low') {
                 $weak[] = $title . ' (Stufe niedrig: nur Honeypot)';
+                $low++;
             } elseif ((int) ($settings['rate_limit'] ?? 5) <= 0) {
                 $weak[] = $title . ' (ohne Rate-Limit)';
+            } else {
+                $rateLimited++;
             }
             if ($level === 'high') {
                 $high++;
@@ -774,16 +792,25 @@ class SecurityAuditModule
         }
 
         $count = count($activeForms);
+        $minimum = 'Mindestzeit ' . \CMS\Services\Forms\FormSpamGuard::MIN_SECONDS . ' s';
+        $captcha = $high > 0 ? '; Captcha bei ' . $high . ' mit Stufe hoch' : '';
         // Nur der eigene Schutz der Formulare: ob die zentralen AntiSpam-Regeln greifen, sagt evaluateAntispamCheck().
-        $detail = $count . ($count === 1 ? ' aktives Formular' : ' aktive Formulare')
-            . ' mit eigenem Schutz (Honeypot, Mindestzeit ' . \CMS\Services\Forms\FormSpamGuard::MIN_SECONDS . ' s, Rate-Limit' . ($high > 0 ? '; Captcha bei ' . $high . ' mit Stufe hoch' : '') . ').';
+        // Schutz je Formularzahl statt pauschal, sobald nicht jedes Formular Mindestzeit und Rate-Limit hat.
+        $detail = $count . ($count === 1 ? ' aktives Formular' : ' aktive Formulare') . ' mit eigenem Schutz';
+        if ($weak === []) {
+            $detail .= ' (Honeypot, ' . $minimum . ', Rate-Limit' . $captcha . ').';
+        } elseif ($count === 1) {
+            $detail .= ': ' . ($low > 0 ? 'nur Honeypot' : 'Honeypot, ' . $minimum . ', ohne Rate-Limit' . $captcha) . '.';
+        } else {
+            $detail .= ': Honeypot bei allen, ' . $minimum . ' bei ' . ($count - $low) . ', Rate-Limit bei ' . $rateLimited . $captcha . '.';
+        }
         if ($weak !== []) {
             $shown = array_slice($weak, 0, 3);
             $detail .= ' Schwach geschützt: ' . implode(', ', $shown) . (count($weak) > 3 ? ' und ' . (count($weak) - 3) . ' weitere' : '')
-                . '. Schutzstufe unter Formulare → Einstellungen des Formulars anheben.';
+                . '. Schutzstufe unter Formulare → Einstellungen anheben.';
         }
 
-        return $result(true, true, $detail, $weak);
+        return $result(true, true, $detail, $weak) + ['count' => $count, 'low' => $low];
     }
 
     /**

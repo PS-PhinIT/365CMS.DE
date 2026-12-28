@@ -67,6 +67,19 @@ T::run('REFS-13: Sicherheits-Audit prüft die integrierten Formulare statt eines
     T::check(str_contains($falseOk['detail'], '2 aktive Formulare mit eigenem Schutz (Honeypot, Mindestzeit 3 s, Rate-Limit; Captcha bei 1 mit Stufe hoch)'), 'AntiSpam aus: Detail nennt den eigenen Formularschutz', $falseOk['detail']);
     T::check(str_contains($ok['detail'], 'Kommentare und Formulare nutzen die zentrale AntiSpam-Auswertung'), 'AntiSpam an: zentrale Auswertung auch für die Formulare genannt', $ok['detail']);
 
+    // Nachprüfung: Formulare mit Stufe niedrig prüft FormSpamGuard nur per Honeypot (keine Mindestzeit, kein Rate-Limit, keine
+    // zentrale AntiSpam-Auswertung). Der Detailtext darf das nicht allen Formularen pauschal zuschreiben.
+    $weakDetail = $weakCheck['detail'];
+    T::check(!str_contains($weakDetail, 'mit eigenem Schutz (Honeypot, Mindestzeit'), 'Stufe niedrig dabei: kein pauschales „mit eigenem Schutz (Honeypot, Mindestzeit …, Rate-Limit)“ für alle Formulare', $weakDetail);
+    T::check(str_starts_with($weakDetail, '3 aktive Formulare mit eigenem Schutz: Honeypot bei allen, Mindestzeit 3 s bei 2, Rate-Limit bei 1. Schwach geschützt:'), 'Detail nennt den Schutz je Formularzahl', $weakDetail);
+    T::check(!str_contains($weakDetail, 'Kommentare und Formulare nutzen die zentrale'), 'Stufe niedrig dabei: keine zentrale Auswertung für alle Formulare behauptet', $weakDetail);
+    $mixed = $evaluate(true, $inspect(ABSPATH, [$form('Kontakt', 'low'), $form('Rückruf')]), $enabled, true)['detail'];
+    T::check(str_starts_with($mixed, '2 aktive Formulare mit eigenem Schutz: Honeypot bei allen, Mindestzeit 3 s bei 1, Rate-Limit bei 1.') && str_contains($mixed, 'Kommentare und Formulare ab Stufe standard nutzen die zentrale AntiSpam-Auswertung'), 'zentrale Auswertung nur für Formulare ab Stufe standard genannt', $mixed);
+    $allLow = $evaluate(true, $inspect(ABSPATH, [$form('Kontakt', 'low'), $form('Umfrage', 'low')]), $enabled, true)['detail'];
+    T::check(str_starts_with($allLow, '2 aktive Formulare mit eigenem Schutz: Honeypot bei allen, Mindestzeit 3 s bei 0, Rate-Limit bei 0.') && str_contains($allLow, 'Kommentare nutzen die zentrale AntiSpam-Auswertung') && !str_contains($allLow, 'Kommentare und Formulare'), 'nur Formulare mit Stufe niedrig: zentrale Auswertung nur für Kommentare', $allLow);
+    T::same('1 aktives Formular mit eigenem Schutz: nur Honeypot. Schwach geschützt: Kontakt (Stufe niedrig: nur Honeypot). Schutzstufe unter Formulare → Einstellungen anheben.', $inspect(ABSPATH, [$form('Kontakt', 'low')])['detail'], 'ein Formular mit Stufe niedrig: nur Honeypot');
+    T::same('1 aktives Formular mit eigenem Schutz: Honeypot, Mindestzeit 3 s, ohne Rate-Limit. Schwach geschützt: Newsletter (ohne Rate-Limit). Schutzstufe unter Formulare → Einstellungen anheben.', $inspect(ABSPATH, [$form('Newsletter', 'standard', 0)])['detail'], 'ein Formular ohne Rate-Limit: Honeypot und Mindestzeit, ohne Rate-Limit');
+
     // Lesepfad der aktiven Formulare (FormService::list() und findByKey(), ohne Schreibzugriff).
     $store = static fn (array $rows, bool $available = true): object => new class ($rows, $available) {
         /** @var list<array<string,mixed>> */
