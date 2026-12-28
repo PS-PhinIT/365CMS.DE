@@ -50,30 +50,30 @@ Der Core folgt keinen Weiterleitungen und lädt nur über https von 365cms.de, w
 
 | Slug | Version |
 |---|---|
-| cms-365neteventsandspeaker | 4.2.6 |
-| cms-365netexpertsandcompanie | 2.2.5 |
-| cms-beratung | 3.2.5 |
-| cms-booking | 4.2.6 |
-| cms-projects | 4.1.5 |
-| cms-promos | 4.2.5 |
+| cms-365neteventsandspeaker | 4.2.7 |
+| cms-365netexpertsandcompanie | 2.2.6 |
+| cms-beratung | 3.2.6 |
+| cms-booking | 4.2.7 |
+| cms-projects | 4.1.6 |
+| cms-promos | 4.2.6 |
 
 ### Themes
 
 | Slug | Version |
 |---|---|
-| academy365 | 4.4.0 |
-| buildbase | 4.4.0 |
-| business | 4.4.1 |
-| cms-newspaper | 2.4.0 |
-| feder | 2.4.0 |
-| kompass | 2.4.0 |
-| kontor | 2.4.0 |
-| logilink | 2.5.0 |
-| medcarepro | 2.5.0 |
-| personalflow | 2.5.0 |
-| ptc | 4.4.1 |
-| rundschau | 2.4.0 |
-| technexus | 2.4.0 |
+| academy365 | 4.4.1 |
+| buildbase | 4.4.1 |
+| business | 4.4.2 |
+| cms-newspaper | 2.4.1 |
+| feder | 2.4.1 |
+| kompass | 2.4.1 |
+| kontor | 2.4.1 |
+| logilink | 2.5.1 |
+| medcarepro | 2.5.1 |
+| personalflow | 2.5.1 |
+| ptc | 4.4.2 |
+| rundschau | 2.4.1 |
+| technexus | 2.4.1 |
 
 Plugins und Themes sind mit 365CMS 4.3.8 geprüft (`tested_up_to`). Alle setzen 365CMS 4.0.0 sowie PHP 8.4.1 voraus.
 

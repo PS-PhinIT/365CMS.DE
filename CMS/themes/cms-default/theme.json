@@ -2,7 +2,7 @@
   "name": "Meridian CMS Default",
   "slug": "cms-default",
   "version": "1.2.0",
-  "author": "PHINIT.DE / Andreas Hepp",
+  "author": "PHINIT.DE",
   "description": "Das offizielle CMS-Default Theme – editorial, klar, charakterstark. Warm Off-White + Near-Black + Deep Amber. Ideal für Blogs, Magazine und Wissensportale.",
   "tags": ["editorial", "magazine", "blog", "responsive", "cms", "default"],
   "supports": ["custom-logo", "sticky-header", "custom-css", "categories"],
