@@ -12,8 +12,6 @@ $opcache = $cache['opcache'] ?? [];
 $warmup = $opcache['warmup'] ?? [];
 $dbCache = $cache['db_cache'] ?? [];
 $preview = $cache['purge_preview'] ?? [];
-$capacityWarnings = is_array($capacity['warnings'] ?? null) ? $capacity['warnings'] : [];
-$capacityJobs = is_array($capacity['active_jobs'] ?? null) ? $capacity['active_jobs'] : [];
 $formatBytes = static function (int $bytes): string {
     if ($bytes >= 1073741824) return number_format($bytes / 1073741824, 2, ',', '.') . ' GB';
     if ($bytes >= 1048576) return number_format($bytes / 1048576, 2, ',', '.') . ' MB';
@@ -27,25 +25,7 @@ $formatAge = static function (?int $seconds): string {
     if ($seconds >= 60) return number_format($seconds / 60, 1, ',', '.') . ' Minuten';
     return $seconds . ' Sek.';
 };
-$buildConfirmMessage = static function (string $baseMessage) use ($capacity): string {
-    $suffix = trim((string) ($capacity['confirm_suffix'] ?? ''));
-
-    return $suffix !== '' ? $baseMessage . $suffix : $baseMessage;
-};
-$capacityStatus = (string) ($capacity['status'] ?? 'success');
-$capacityStatusBadge = match ($capacityStatus) {
-    'danger' => 'danger',
-    'warning' => 'warning',
-    default => 'success',
-};
-$diskFreeLabel = !empty($capacity['disk_total_bytes']) ? $formatBytes((int) ($capacity['disk_free_bytes'] ?? 0)) : '–';
-$diskUsedLabel = ($capacity['disk_used_percent'] ?? null) !== null
-    ? number_format((float) $capacity['disk_used_percent'], 1, ',', '.') . ' %'
-    : '–';
-$recommendedReserveLabel = $formatBytes((int) ($capacity['recommended_free_bytes'] ?? 0));
-$loadLabel = ($capacity['load_1m'] ?? null) !== null
-    ? number_format((float) $capacity['load_1m'], 2, ',', '.')
-    : 'nicht verfügbar';
+$buildConfirmMessage = static fn (string $baseMessage): string => $baseMessage . (string) ($capacity['confirm_suffix'] ?? '');
 $hasRollback = !empty($safety['available']) && empty($safety['is_expired']) && empty($safety['rolled_back_at']);
 ?>
 <div class="page-header d-print-none admin-redesign-header">
@@ -73,44 +53,7 @@ $hasRollback = !empty($safety['available']) && empty($safety['is_expired']) && e
             <div class="col-md-3"><div class="card"><div class="card-body"><div class="subheader">DB-Cache</div><div class="h1 mb-0"><?php echo (int) ($dbCache['active_entries'] ?? 0); ?></div><div class="text-secondary"><?php echo (int) ($dbCache['expired_entries'] ?? 0); ?> abgelaufen</div></div></div></div>
         </div>
 
-        <div class="card mb-4">
-            <div class="card-header d-flex justify-content-between align-items-center">
-                <h3 class="card-title mb-0">Kapazitäts-Pre-Check vor Cache-Jobs</h3>
-                <span class="badge bg-<?php echo $capacityStatusBadge; ?>-lt"><?php echo htmlspecialchars((string) ($capacity['status_label'] ?? 'Bereit')); ?></span>
-            </div>
-            <div class="card-body">
-                <div class="row row-cards mb-3">
-                    <div class="col-md-3"><div class="card card-sm"><div class="card-body"><div class="subheader">Freier Speicher</div><div class="h3 mb-0"><?php echo htmlspecialchars($diskFreeLabel); ?></div></div></div></div>
-                    <div class="col-md-3"><div class="card card-sm"><div class="card-body"><div class="subheader">Disk-Auslastung</div><div class="h3 mb-0"><?php echo htmlspecialchars($diskUsedLabel); ?></div></div></div></div>
-                    <div class="col-md-3"><div class="card card-sm"><div class="card-body"><div class="subheader">Empfohlener Puffer</div><div class="h3 mb-0"><?php echo htmlspecialchars($recommendedReserveLabel); ?></div></div></div></div>
-                    <div class="col-md-3"><div class="card card-sm"><div class="card-body"><div class="subheader">Last (1m)</div><div class="h3 mb-0"><?php echo htmlspecialchars($loadLabel); ?></div></div></div></div>
-                </div>
-
-                <?php if ($capacityWarnings !== []): ?>
-                    <div class="d-flex flex-column gap-2">
-                        <?php foreach ($capacityWarnings as $warning): ?>
-                            <div class="alert alert-<?php echo htmlspecialchars((string) (($warning['level'] ?? 'warning') === 'danger' ? 'danger' : 'warning')); ?> mb-0">
-                                <strong><?php echo htmlspecialchars((string) ($warning['title'] ?? 'Warnung')); ?>:</strong>
-                                <?php echo htmlspecialchars((string) ($warning['detail'] ?? '')); ?>
-                            </div>
-                        <?php endforeach; ?>
-                    </div>
-                <?php else: ?>
-                    <div class="alert alert-success mb-0">Keine unmittelbaren Kapazitätswarnungen erkannt. Der Cache-Job kann mit aktueller Sicht sauber anlaufen – die Rakete hat genug Treibstoff.</div>
-                <?php endif; ?>
-
-                <?php if ($capacityJobs !== []): ?>
-                    <div class="mt-3">
-                        <div class="small text-secondary mb-2">Erkannte parallele Hintergrundjobs</div>
-                        <ul class="mb-0 text-secondary small">
-                            <?php foreach ($capacityJobs as $job): ?>
-                                <li><?php echo htmlspecialchars((string) ($job['detail'] ?? ($job['label'] ?? 'Job'))); ?></li>
-                            <?php endforeach; ?>
-                        </ul>
-                    </div>
-                <?php endif; ?>
-            </div>
-        </div>
+        <?php $capacityTitle = 'Kapazität vor Cache-Aktionen'; require __DIR__ . '/capacity.php'; ?>
 
         <div class="row row-cards mb-4">
             <div class="col-lg-4">
@@ -144,7 +87,7 @@ $hasRollback = !empty($safety['available']) && empty($safety['is_expired']) && e
         <div class="row row-cards mb-4">
             <div class="col-lg-6">
                 <div class="card h-100">
-                    <div class="card-header"><h3 class="card-title">Dry-Run / Auswirkungs-Vorschau</h3></div>
+                    <div class="card-header"><h3 class="card-title">Vorschau</h3></div>
                     <div class="card-body">
                         <div class="list-group list-group-flush">
                             <div class="list-group-item px-0 d-flex justify-content-between"><span>Datei-Cache-Dateien</span><strong><?php echo (int) ($preview['file_count'] ?? 0); ?></strong></div>

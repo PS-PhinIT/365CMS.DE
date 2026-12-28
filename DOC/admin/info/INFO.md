@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Diagnose-Übersicht (Info)
 
-> **Stand:** 2026-12-28 | **Version:** 4.3.8 | **Status:** Stable
+> **Stand:** 2026-12-28 | **Version:** 4.3.9 | **Status:** Stable
 > **Route:** `/admin/info` (Alt-Routen `/admin/system`, `/admin/system-info` leiten um) | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_system_info`
 
 ## English (summary)

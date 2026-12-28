@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Abo-Pakete
 
-> **Stand:** 2026-12-28 | **Version:** 4.3.8 | **Status:** Stable
+> **Stand:** 2026-12-28 | **Version:** 4.3.9 | **Status:** Stable
 > **Route:** `/admin/packages` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_packages`
 
 ## English (summary)

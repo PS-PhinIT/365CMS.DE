@@ -1,6 +1,6 @@
 # 365CMS: Admin: Löschfristen
 
-> **Stand:** 2026-12-28 | **Version:** 4.3.8 | **Status:** Stable
+> **Stand:** 2026-12-28 | **Version:** 4.3.9 | **Status:** Stable
 
 ## English (summary)
 
@@ -21,7 +21,7 @@ where the data lives; comment IP retention is configured on this page.
 | Tages-Logdateien (auch das PHP-Fehlerlog, das der Tageslauf als `error-JJJJ-MM-TT.log` ablegt) | `log_files` | 30 Tage | Löschen | Filter |
 | Freie Sperrdateien (`cache/locks/*.lock` bzw. `CMS_LOCK_PATH`, etwa `cms-importer-<id>.lock`; seit 4.3.2). Seit 4.3.3 nur Sperrdateien von 365CMS: leer mit bekanntem Namen aus Core oder angemeldetem Plugin, oder mit gültiger Sperrinfo einer abgebrochenen Sperre (dann unabhängig vom Namen). Andere Dateien bleiben liegen; die Regel meldet sie im Protokoll `retention` als Warnung („fremde Dateien im Sperrverzeichnis nicht gelöscht“). Ein eigenes `CMS_LOCK_PATH` trotzdem nur für 365CMS nutzen, nie `/run/lock`, `/var/lock` oder `/tmp` | `lock_files` | 30 Tage unbenutzt | Löschen (gehaltene Sperren bleiben) | Filter |
 | Aktivitäts-/Audit-Protokoll | `activity_log`, `audit_log` | nie | Löschen | Sicherheit → Sicherheits-Audit |
-| Sicherheitsprotokoll (Abweisungen von Firewall, Antispam, Formularen und Community mit IP und Browserkennung) | `security_log` | 7 Tage | Löschen, auch bei ausgeschalteter Firewall | Filter |
+| Sicherheitsprotokoll (Abweisungen von Firewall, Antispam, Formularen und Community mit IP und Browserkennung) | `security_log` | 7 Tage; Zählzeilen des Rate-Limits 2 Stunden (seit 4.3.9, durch die Firewall) | Löschen, auch bei ausgeschalteter Firewall | Filter |
 | Abgelaufene Sitzungen (Sitzungsregister mit IP und Browserkennung; seit 4.3.6) | `sessions` | 1 Tag nach Ablauf der Sitzung; Altzeilen ohne Ablaufzeit 1 Jahr plus Frist nach der letzten Aktivität | Löschen | Filter (mindestens 1 Tag) |
 | Abgelaufene Passwort-Links (mit E-Mail-Adresse; seit 4.3.6) | `password_resets` | 1 Tag nach Ablauf des Links | Löschen | Filter (mindestens 1 Tag) |
 | Anmeldeversuche und Ratenlimits (Kennung, IP; seit 4.3.6) | `login_attempts` | 2 Tage nach dem Versuch, länger als jede Sperre (längstes Fenster: 1 Tag) | Löschen | Filter (mindestens 2 Tage) |

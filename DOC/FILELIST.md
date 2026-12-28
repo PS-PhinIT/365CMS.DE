@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | FILELIST
-> **Stand:** 2026-12-28 | **Version:** 4.3.8 | **Status:** Stable | **Schema:** v29
+> **Stand:** 2026-12-28 | **Version:** 4.3.9 | **Status:** Stable | **Schema:** v29
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -27,13 +27,13 @@
 
 This file is the **readable structure map**. It answers: where does something live, what does the running CMS load, and which paths matter when you change code.
 
-Product version in code: `4.3.8` (`CMS/core/Version.php`). PHP: 8.4.1+. Schema: `v29`.
+Product version in code: `4.3.9` (`CMS/core/Version.php`). PHP: 8.4.1+. Schema: `v29`.
 
 **Deutsch**
 
 Diese Datei ist die **lesbare Strukturkarte**. Sie beantwortet: wo liegt etwas, was lädt das laufende CMS, und welche Pfade zählen bei Änderungen.
 
-Produktversion im Code: `4.3.8` (`CMS/core/Version.php`). PHP: 8.4.1+. Schema: `v29`.
+Produktversion im Code: `4.3.9` (`CMS/core/Version.php`). PHP: 8.4.1+. Schema: `v29`.
 
 ### 1.1 Workspace context | Workspace-Kontext
 
@@ -187,7 +187,7 @@ Root classes, Auth, Routing, and the service list are inventoried in [CMSFILESTR
 | Mail | `MailService`, `MailQueueService`, `MailLogService`, `AzureMailTokenProvider`, `GraphApiService` |
 | SEO | `SEOService`, `SeoAnalysisService`, `RedirectService`, `SitemapService` |
 | Media | `MediaService`, `MediaDeliveryService`, `FileUploadService`, `ImageService` |
-| Editor | `EditorJsService`, `EditorJsRenderer`, `EditorService`, `PostPublishChecklistService`, `PostRevisionService` |
+| Editor | `EditorJsService`, `EditorJsRenderer`, `EditorService`, `PostPublishChecklistService`, `PostRevisionService`, `RevisionMaintenanceService` (4.3.9) |
 | Admin UI | `AdminNavigationService`, `AdminListIcons`, `AdminUiPreferenceService`, `AdminSiteContextService`, `PluginSiteAssignmentService`, `AdminNoticeService` |
 | Admin menu | `Services/AdminMenu/`: `CoreCatalog`, `ProfileLayouts`, `MenuRegistry`, `MenuBuilder`, `LayoutValidator`, `LayoutRepository`, `BadgeProvider`, `AdminMenuService` ([admin/ADMIN-MENU.md](admin/ADMIN-MENU.md)) |
 | Content functions | `Forms/` (`FormService`, `FormSubmissionService`, `FormUploadService` …), `Downloads/`, `Knowledgebase/` (Repository, Linker, CSV-Pakete, Provider), `Newsletter/` (Repository, Mailer, Dispatcher, Frontend, DSGVO), `Trash/` + `TrashListActions`, `Exchange/` (`ContentExchangeService` + providers), `Search/` (`SearchIndexService`, `SearchTermStatsService`), `ContentChangesService`, `TranslationStatusService`, `Media/ThumbnailRegenerationService`, `Media/MediaLicenseService`, `Legal/AccessibilityStatementService` |

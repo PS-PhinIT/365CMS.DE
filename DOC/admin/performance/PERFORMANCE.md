@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Performance
 
-> **Stand:** 2026-12-28 | **Version:** 4.3.8 | **Status:** Stable
+> **Stand:** 2026-12-28 | **Version:** 4.3.9 | **Status:** Stable
 > **Routen:** `/admin/performance`, `-cache`, `-media`, `-database`, `-settings`, `-sessions` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_performance` | **Core-Modul:** `performance`
 
 ## English (summary)
@@ -13,10 +13,10 @@ All performance screens are rendered by `CMS/admin/performance-page.php` with th
 
 | Route | Bereich | Aktionen |
 |---|---|---|
-| `/admin/performance` | Übersicht: Cache-Status, OPcache, Datenbankgröße, Speicherplatz, Serverlast, Medien, Sessions, letzte Wartungsereignisse | – |
+| `/admin/performance` | Übersicht: Cache-Status, OPcache, Datenbank, Medien, Sessions, letzte Wartungsereignisse | – |
 | `/admin/performance-cache` | Cache-Verwaltung | `clear_all_cache`, `clear_file_cache`, `rollback_cache_cleanup`, `clear_opcache`, `warmup_opcache`, `save_cache_settings` |
 | `/admin/performance-media` | Medien-Optimierung | `convert_media_to_webp`, `rollback_webp_conversion`, `save_media_settings` |
-| `/admin/performance-database` | Datenbank-Wartung | `optimize_database`, `repair_tables`, `rollback_database_maintenance` |
+| `/admin/performance-database` | Datenbank-Wartung | `prune_revisions`, `optimize_database`, `repair_tables`, `rollback_database_maintenance` |
 | `/admin/performance-sessions` | Session-Verwaltung | `clear_expired_sessions`, `save_session_settings` |
 | `/admin/performance-settings` | Alle Einstellungen gesammelt | `save_settings` |
 
@@ -70,8 +70,10 @@ Vor dem Kodieren wendet `ImageOrientation` alle acht EXIF-Werte auf JPEG-Pixel a
 
 ### Datenbank-Wartung
 
-- `optimize_database` → `OPTIMIZE TABLE` für alle CMS-Tabellen (Präfix), `repair_tables` → `REPAIR TABLE` für unterstützte Engines. Seit 4.3.6 gilt das Präfix exakt: `_` im Präfix ist kein Platzhalter mehr, Tabellen einer zweiten Installation (`cms2_…`) oder einer anderen Anwendung in derselben Datenbank erscheinen weder in den Kennzahlen und der Wartungsvorschau noch in OPTIMIZE und REPAIR.
-- Vorher wird ein Snapshot angelegt; `rollback_database_maintenance` stellt ihn innerhalb von **60 Minuten** wieder her.
+- **Revisionen:** Die Seite zählt die Revisionen von Beiträgen und Seiten und ihren Anteil an der Datenbank (bis 4.3.8 nur die der Seiten). `prune_revisions` behält je Inhalt die neuesten 20, 10 oder 5, löscht die älteren und baut beide Tabellen neu auf, damit der Platz frei wird. Beim Speichern gilt weiter die Grenze von 30 Revisionen.
+- **Optimieren nur bei Bedarf:** Seit 4.3.9 baut `optimize_database` nur Tabellen neu auf, bei denen mindestens 8 MB und 10 % der Größe frei sind (MyISAM und Archive: jeder freie Platz). InnoDB hält in größeren Tabellen 4 bis 7 MB als Reserve; dieser Wert kommt nach jeder Optimierung wieder. Gibt es nichts zu tun, entsteht kein Backup. Alle Tabellen auf einmal optimiert weiterhin *Diagnose → Datenbank*.
+- `optimize_database` → `OPTIMIZE TABLE` für die vorgeschlagenen CMS-Tabellen (Präfix), `repair_tables` → `REPAIR TABLE` für unterstützte Engines. Seit 4.3.6 gilt das Präfix exakt: `_` im Präfix ist kein Platzhalter mehr, Tabellen einer zweiten Installation (`cms2_…`) oder einer anderen Anwendung in derselben Datenbank erscheinen weder in den Kennzahlen und der Wartungsvorschau noch in OPTIMIZE und REPAIR.
+- Vorher wird ein Snapshot angelegt; `rollback_database_maintenance` stellt ihn innerhalb von **60 Minuten** wieder her. Das ersetzt die ganze Datenbank: Alles, was seit dem Snapshot gespeichert wurde, geht verloren. Das Backup bleibt danach unter *Backups*, bis es dort gelöscht wird.
 - Bei laufenden Queue-Sperren (z. B. Mail-Queue, max. 15 Minuten alt) warnt die Seite vor Wartungsaktionen.
 - Seit 4.3.4 laufen `optimize_database` und `repair_tables` unter der Betriebssperre `schema`, dieselbe wie Datenbank-Update, Wiederherstellung und die Diagnose-Aktionen. Die Sperre wird vor Vorschau und Snapshot genommen: Läuft ein Datenbank-Update oder eine Wiederherstellung, meldet die Aktion „… läuft bereits seit …“, legt kein Snapshot-Backup an und ändert nichts; später erneut ausführen. Ist die Sperrdatei nicht anlegbar, bricht sie mit Ursache und Abhilfe ab (`lock_unavailable`).
 
@@ -81,7 +83,7 @@ Vor dem Kodieren wendet `ImageOrientation` alle acht EXIF-Werte auf JPEG-Pixel a
 
 ### Kapazitätswarnungen
 
-Die Übersicht warnt bei weniger als 1 GB freiem Speicher (kritisch < 512 MB) und bei einer Serverlast über 4 (kritisch > 8).
+Cache, Medien und Datenbank warnen bei weniger als 1 GB freiem Speicher (kritisch < 512 MB) oder weniger als dem empfohlenen Puffer, ab 90 % Belegung (kritisch ab 95 %), wenn zugleich weniger als 20 GB frei sind, und bei laufenden Hintergrundjobs. Die Serverlast steht nur zur Information da und wird seit 4.3.9 nicht bewertet: Speicher und Last gelten für den ganzen Server, und auf gemeinsam genutzten Servern ist eine hohe Last normal. Den eigenen Speicherplatz zeigt das Kundencenter des Hosters.
 
 ### Verwandte Dokumente
 

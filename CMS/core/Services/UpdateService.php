@@ -2075,6 +2075,11 @@ class UpdateService
             if ($stmt) {
                 $stmt->execute([$key]);
             }
+            // Abgelaufene Einträge anderer Schlüssel, etwa entfernter Plugins, räumt sonst nichts weg (4.3.9).
+            $stmt = $this->db->prepare("DELETE FROM {$this->db->getPrefix()}cache WHERE expires_at IS NOT NULL AND expires_at <= NOW()");
+            if ($stmt) {
+                $stmt->execute();
+            }
             
             // Insert new cache
             return $this->db->insert('cache', [
