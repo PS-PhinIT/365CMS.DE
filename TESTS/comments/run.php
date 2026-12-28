@@ -285,4 +285,54 @@ T::run('Kommentare seitenweise unter dem Beitrag (PERF-07)', static function () 
     $db->sqlite->exec('DELETE FROM cms_comments');
 });
 
+// Audit 4.3.6 (PERF-03, PERF-13): Die Moderationsliste las fest die neuesten 200 Kommentare (ältere waren unerreichbar) und
+// renderte je Aktion ein Formular und ein Inline-SVG. Jetzt seitenweise (Standard 50) mit Gesamtzahl, Zählung mit denselben
+// Bedingungen wie die Liste.
+T::run('Moderationsliste seitenweise: Gesamtzahl, Seite 2, letzte Seite, Filter (Audit 4.3.6 PERF-03)', static function () use ($db): void {
+    $db->sqlite->exec('DELETE FROM cms_comments');
+    // Spalten, die die Moderationsliste für den Beitragslink liest.
+    $db->sqlite->exec('ALTER TABLE cms_posts ADD COLUMN published_at TEXT');
+    $db->sqlite->exec('ALTER TABLE cms_posts ADD COLUMN created_at TEXT');
+    $db->sqlite->exec("INSERT INTO cms_posts (id, title, slug, status, allow_comments) VALUES (43, 'Zweiter Beitrag', 'zweiter', 'published', 1)");
+    for ($i = 1; $i <= 260; $i++) {
+        $status = $i % 52 === 0 ? 'spam' : ($i % 3 === 0 ? 'pending' : 'approved');
+        // Je zwei Kommentare mit gleichem Zeitpunkt: die ID entscheidet (stabile Seiten).
+        $date = date('Y-m-d H:i:s', strtotime('2026-12-01 00:00:00') + intdiv($i, 2) * 60);
+        $db->execute('INSERT INTO cms_comments (id, post_id, user_id, author, author_email, content, status, post_date) VALUES (?, ?, NULL, ?, ?, ?, ?, ?)',
+            [$i, $i % 2 === 0 ? 42 : 43, 'Gast ' . $i, 'gast' . $i . '@example.test', $i % 10 === 0 ? 'Stichwort Kommentar ' . $i : 'Kommentar ' . $i, $status, $date]);
+    }
+    $visible = 260 - 5;
+    $ids = static fn (array $data): array => array_map(static fn (array $c): int => (int) $c['id'], $data['comments']);
+    $module = new CommentsModule();
+    $_GET = [];
+    $first = $module->getListData('all', []);
+    T::same(['page' => 1, 'pages' => 6, 'per_page' => 50, 'total' => $visible], array_intersect_key($first['pagination'] ?? [], array_flip(['page', 'pages', 'per_page', 'total'])), 'Seite 1: 50 je Seite, 255 ohne Spam');
+    T::same(50, count($first['comments']), 'Seite 1: 50 Kommentare');
+    T::same(array_slice(array_values(array_filter(range(260, 1, -1), static fn (int $i): bool => $i % 52 !== 0)), 0, 50), $ids($first), 'Seite 1: neueste zuerst, bei gleichem Zeitpunkt höhere ID zuerst');
+    $_GET = ['page' => '2'];
+    $second = $module->getListData('all', []);
+    T::check(array_intersect($ids($first), $ids($second)) === [] && count($second['comments']) === 50, 'Seite 2: 50 andere Kommentare');
+    $_GET = ['page' => '6'];
+    $last = $module->getListData('all', []);
+    T::check(in_array(1, $ids($last), true) && count($last['comments']) === 5, 'letzte Seite: die 5 ältesten, darunter #1');
+    $_GET = ['page' => '1e20'];
+    T::same(6, $module->getListData('all', [])['pagination']['page'] ?? null, '?page=1e20: letzte Seite statt Float-Offset');
+    $_GET = ['per_page' => '200', 'page' => '2'];
+    $wide = $module->getListData('all', []);
+    T::same([200, 55], [$wide['pagination']['per_page'] ?? 0, count($wide['comments'])], 'per_page=200: Seite 2 mit dem Rest');
+    $_GET = ['per_page' => '7'];
+    T::same(50, $module->getListData('all', [])['pagination']['per_page'] ?? 0, 'unbekannte Seitengröße: Standard 50');
+    $_GET = [];
+    $pending = $module->getListData('pending', []);
+    $pendingTotal = (int) $db->get_var("SELECT COUNT(*) FROM cms_comments WHERE status = 'pending'");
+    T::same($pendingTotal, $pending['pagination']['total'] ?? null, 'Reiter „Ausstehend“: Gesamtzahl aus dem Zähler');
+    $search = $module->getListData('all', ['query' => 'Stichwort']);
+    T::same(25, $search['pagination']['total'] ?? null, 'Suche: Gesamtzahl mit denselben Bedingungen wie die Liste (25, ohne Spam)');
+    T::same(25, CommentService::getInstance()->countComments('all', ['query' => 'Stichwort']), 'countComments(): Suche');
+    $db->sqlite->exec('DELETE FROM cms_posts WHERE id = 43');
+    $orphaned = (int) $db->get_var("SELECT COUNT(*) FROM cms_comments WHERE status <> 'spam' AND post_id = 43");
+    T::same($orphaned, CommentService::getInstance()->countComments('all', ['link_scope' => 'orphaned']), 'countComments(): verwaiste Kommentare über den Beitrags-Join');
+    T::same($orphaned, $module->getListData('all', ['link_scope' => 'orphaned'])['pagination']['total'] ?? null, 'Liste „verwaist“: Gesamtzahl');
+});
+
 T::finish();

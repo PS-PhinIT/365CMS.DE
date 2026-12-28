@@ -305,6 +305,15 @@ $renderInlineToggleList = static function (array $items, string $emptyLabel, int
                     </tbody>
                 </table>
             </div>
+            <?php
+            // Audit 4.3.6 (CORE-13): sichtbare Seitenleiste; die Seitenzahl ist im Modul auf die letzte Seite begrenzt.
+            $listPagination = ['page' => (int) $curPage, 'pages' => (int) $pages, 'per_page' => (int) ($data['perPage'] ?? 25), 'total' => (int) $total];
+            $listPaginationUrl = $usersAdminPath;
+            $listPaginationQuery = ['role' => (string) ($filter['role'] ?? ''), 'status' => (string) ($filter['status'] ?? ''), 'q' => (string) ($filter['search'] ?? '')];
+            $listPaginationSizes = [];
+            $listPaginationLabel = 'Benutzern';
+            require __DIR__ . '/../partials/list-pagination.php';
+            ?>
         </div>
 
     </div>

@@ -1188,13 +1188,25 @@ PHP;
         return null;
     }
 
+    /**
+     * Löscht die Schema-Flag-Datei und alle Laufzeit-Flags (cache/db_runtime_*.flag) wie SchemaManager::clearFlag().
+     *
+     * Audit 4.3.6 (PERF-08): cleanDatabase() löscht die Tabellen über eine eigene PDO-Verbindung. Ohne die Laufzeit-Flags
+     * läse eine Neuinstallation in dieselbe Datenbank und mit demselben Präfix die Existenzprüfungen (db_runtime_exists_*)
+     * und Schema-Läufe (runSchemaOnce()) der alten Installation.
+     */
     public function clearSchemaManagerFlagFile(): void
     {
         require_once $this->rootDir . '/core/SchemaManager.php';
 
-        $flagFile = ABSPATH . 'cache/db_schema_' . \CMS\SchemaManager::SCHEMA_VERSION . '.flag';
-        if (is_file($flagFile)) {
-            unlink($flagFile);
+        $flagFiles = array_merge(
+            [ABSPATH . 'cache/db_schema_' . \CMS\SchemaManager::SCHEMA_VERSION . '.flag'],
+            glob(ABSPATH . 'cache/db_runtime_*.flag') ?: []
+        );
+        foreach ($flagFiles as $flagFile) {
+            if (is_file($flagFile)) {
+                @unlink($flagFile);
+            }
         }
     }
 

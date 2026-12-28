@@ -29,7 +29,7 @@ Eine Hub-Site ist eine kuratierte Übersichtsseite (z. B. „Microsoft 365“, �
 
 | URL | Inhalt |
 |---|---|
-| `/admin/hub-sites` | Liste mit Name, Slug, Anzahl Karten, Änderungsdatum |
+| `/admin/hub-sites` | Liste mit Name, Slug, Anzahl Karten, Änderungsdatum; seit 4.3.6 seitenweise (50 je Seite, `?per_page=100` oder `200`, `?page=<n>`, Suche `?q=` bleibt beim Blättern erhalten), sortiert nach Änderungsdatum und ID. Bis 4.3.5 höchstens die 200 zuletzt geänderten Hub-Sites |
 | `/admin/hub-sites?action=edit[&id=…]` | Hub-Site anlegen/bearbeiten |
 | `/admin/hub-sites?action=templates` | Template-Profile verwalten |
 | `/admin/hub-sites?action=template-edit&key=…` | Template-Profil bearbeiten |

@@ -501,19 +501,13 @@ final class CoreWebVitalsService
     private function getSettings(): array
     {
         $settings = self::DEFAULT_SETTINGS;
-        $keys = array_keys($settings);
-        $placeholders = implode(',', array_fill(0, count($keys), '?'));
 
         try {
-            $rows = $this->db->get_results(
-                "SELECT option_name, option_value FROM {$this->prefix}settings WHERE option_name IN ({$placeholders})",
-                $keys
-            ) ?: [];
-
-            foreach ($rows as $row) {
-                $name = (string)($row->option_name ?? '');
-                if ($name !== '' && array_key_exists($name, $settings)) {
-                    $settings[$name] = (string)($row->option_value ?? '');
+            // Audit 4.3.6 (PERF-08): über den Options-Cache des Requests (autoload-Werte liegen schon vor, der Rest kommt
+            // mit einer Abfrage); vorher je Aufruf eine eigene Abfrage, zweimal je Seitenaufruf.
+            foreach (OptionStore::getInstance()->getMany(array_keys($settings)) as $name => $value) {
+                if ($value !== null && array_key_exists($name, $settings)) {
+                    $settings[$name] = (string) $value;
                 }
             }
         } catch (\Throwable $e) {

@@ -202,12 +202,25 @@ class DashboardService {
 
         try {
             $orderTable = $this->prefix . 'orders';
-            $amountExpression = $this->buildOrderAmountExpression();
-            $total = (int)$this->db->get_var("SELECT COUNT(*) FROM {$orderTable}") ?: 0;
-            $pending = (int)$this->db->get_var("SELECT COUNT(*) FROM {$orderTable} WHERE LOWER(TRIM(status)) = 'pending'") ?: 0;
-            $monthRevenue = (float)$this->db->get_var(
-                "SELECT COALESCE(SUM({$amountExpression}), 0) FROM {$orderTable} WHERE LOWER(TRIM(status)) IN ('paid', 'confirmed', 'completed') AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)"
+            // Audit 4.3.6 (PERF-08): Status einmal je Codestand normalisieren (Altbestände mit Leerzeichen oder Großschreibung;
+            // Bestellstrecke, Zahlungsdienst und Bestellverwaltung schreiben ihn klein), danach status = / IN (…) über idx_status statt LOWER(TRIM(status)) je Zeile.
+            // Beträge aus total_amount/amount: beide Spalten gehören zum Kernschema (SchemaManager), keine Prüfung über
+            // information_schema. Drei Zählungen in einer Abfrage.
+            $this->db->runSchemaOnce('orders_status_normalized', __FILE__, function () use ($orderTable): bool {
+                $this->db->execute("UPDATE {$orderTable} SET status = LOWER(TRIM(status)) WHERE BINARY status <> BINARY LOWER(TRIM(status))");
+
+                return true;
+            });
+            $row = $this->db->get_row(
+                "SELECT
+                    (SELECT COUNT(*) FROM {$orderTable}) AS total,
+                    (SELECT COUNT(*) FROM {$orderTable} WHERE status = 'pending') AS pending,
+                    (SELECT COALESCE(SUM(" . self::ORDER_AMOUNT_EXPRESSION . "), 0) FROM {$orderTable}
+                        WHERE status IN ('paid', 'confirmed', 'completed') AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)) AS month_revenue"
             );
+            $total = (int) ($row->total ?? 0);
+            $pending = (int) ($row->pending ?? 0);
+            $monthRevenue = (float) ($row->month_revenue ?? 0);
 
             return [
                 'total' => $total,
@@ -232,25 +245,26 @@ class DashboardService {
      * Benutzer-Statistiken
      */
     public function getUserStats(): array {
-        $total = (int)$this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}users");
-        $active = (int)$this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}users WHERE status = 'active'");
-        $inactive = (int)$this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}users WHERE status = 'inactive'");
-        
-        // Benutzer, die heute eingeloggt waren. Bereich statt DATE(spalte) = CURDATE(): gleiche Menge, aber über den Index
-        // (idx_users_last_login, idx_users_created; AP-12.2), DATE() auf der Spalte las jede Zeile.
-        $active_today = (int)$this->db->get_var(
-            "SELECT COUNT(*) FROM {$this->prefix}users WHERE last_login >= CURDATE() AND last_login < CURDATE() + INTERVAL 1 DAY"
+        // Audit 4.3.6 (PERF-08): eine Anweisung mit Teilabfragen statt sieben einzelner COUNTs. Jede Teilabfrage nutzt weiter ihren
+        // Index (idx_status, idx_users_last_login, idx_users_created; AP-12.2): ein SUM(CASE …) über alle Zeilen läse die Tabelle ganz.
+        // Benutzer, die heute eingeloggt waren: Bereich statt DATE(spalte) = CURDATE() (gleiche Menge, aber über den Index).
+        $counts = $this->db->get_row(
+            "SELECT
+                (SELECT COUNT(*) FROM {$this->prefix}users) AS total,
+                (SELECT COUNT(*) FROM {$this->prefix}users WHERE status = 'active') AS active,
+                (SELECT COUNT(*) FROM {$this->prefix}users WHERE status = 'inactive') AS inactive,
+                (SELECT COUNT(*) FROM {$this->prefix}users WHERE last_login >= CURDATE() AND last_login < CURDATE() + INTERVAL 1 DAY) AS active_today,
+                (SELECT COUNT(*) FROM {$this->prefix}users WHERE created_at >= CURDATE() AND created_at < CURDATE() + INTERVAL 1 DAY) AS new_today,
+                (SELECT COUNT(*) FROM {$this->prefix}users WHERE created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)) AS new_this_week,
+                (SELECT COUNT(*) FROM {$this->prefix}users WHERE created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)) AS new_this_month"
         );
-        
-        $new_today = (int)$this->db->get_var(
-            "SELECT COUNT(*) FROM {$this->prefix}users WHERE created_at >= CURDATE() AND created_at < CURDATE() + INTERVAL 1 DAY"
-        );
-        $new_this_week = (int)$this->db->get_var(
-            "SELECT COUNT(*) FROM {$this->prefix}users WHERE created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)"
-        );
-        $new_this_month = (int)$this->db->get_var(
-            "SELECT COUNT(*) FROM {$this->prefix}users WHERE created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)"
-        );
+        $total = (int) ($counts->total ?? 0);
+        $active = (int) ($counts->active ?? 0);
+        $inactive = (int) ($counts->inactive ?? 0);
+        $active_today = (int) ($counts->active_today ?? 0);
+        $new_today = (int) ($counts->new_today ?? 0);
+        $new_this_week = (int) ($counts->new_this_week ?? 0);
+        $new_this_month = (int) ($counts->new_this_month ?? 0);
         
         // Rollen-Verteilung
         $roles = $this->db->get_results(
@@ -279,11 +293,18 @@ class DashboardService {
      * Seiten-Statistiken
      */
     public function getPageStats(): array {
-        // Dynamic table via prefix
-        $total = (int)$this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}pages") ?: 0;
-        $published = (int)$this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}pages WHERE status = 'published'") ?: 0;
-        $drafts = (int)$this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}pages WHERE status = 'draft'") ?: 0;
-        $private = (int)$this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}pages WHERE status = 'private'") ?: 0;
+        // Audit 4.3.6 (PERF-08): eine Zählung mit SUM(CASE …) über den Status-Index statt vier COUNTs.
+        $row = $this->db->get_row(
+            "SELECT COUNT(*) AS total,
+                COALESCE(SUM(CASE WHEN status = 'published' THEN 1 ELSE 0 END), 0) AS published,
+                COALESCE(SUM(CASE WHEN status = 'draft' THEN 1 ELSE 0 END), 0) AS drafts,
+                COALESCE(SUM(CASE WHEN status = 'private' THEN 1 ELSE 0 END), 0) AS private
+             FROM {$this->prefix}pages"
+        );
+        $total = (int) ($row->total ?? 0);
+        $published = (int) ($row->published ?? 0);
+        $drafts = (int) ($row->drafts ?? 0);
+        $private = (int) ($row->private ?? 0);
 
         // Seiten haben derzeit keinen Scheduling-Workflow.
         $scheduled = 0;
@@ -302,17 +323,21 @@ class DashboardService {
      */
     public function getPostStats(): array {
         $currentDateTime = date('Y-m-d H:i:s');
-        $total = (int)$this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}posts") ?: 0;
-        $published = (int)$this->db->get_var(
-            "SELECT COUNT(*) FROM {$this->prefix}posts WHERE status = 'published' AND (published_at IS NULL OR published_at <= ?)",
-            [$currentDateTime]
-        ) ?: 0;
-        $drafts = (int)$this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}posts WHERE status = 'draft'") ?: 0;
-        $private = (int)$this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}posts WHERE status = 'private'") ?: 0;
-        $scheduled = (int)$this->db->get_var(
-            "SELECT COUNT(*) FROM {$this->prefix}posts WHERE status = 'published' AND published_at IS NOT NULL AND published_at > ?",
-            [$currentDateTime]
-        ) ?: 0;
+        // Audit 4.3.6 (PERF-08): eine Zählung über idx_status_published (Status, Veröffentlichung) statt fünf COUNTs.
+        $row = $this->db->get_row(
+            "SELECT COUNT(*) AS total,
+                COALESCE(SUM(CASE WHEN status = 'published' AND (published_at IS NULL OR published_at <= ?) THEN 1 ELSE 0 END), 0) AS published,
+                COALESCE(SUM(CASE WHEN status = 'draft' THEN 1 ELSE 0 END), 0) AS drafts,
+                COALESCE(SUM(CASE WHEN status = 'private' THEN 1 ELSE 0 END), 0) AS private,
+                COALESCE(SUM(CASE WHEN status = 'published' AND published_at IS NOT NULL AND published_at > ? THEN 1 ELSE 0 END), 0) AS scheduled
+             FROM {$this->prefix}posts",
+            [$currentDateTime, $currentDateTime]
+        );
+        $total = (int) ($row->total ?? 0);
+        $published = (int) ($row->published ?? 0);
+        $drafts = (int) ($row->drafts ?? 0);
+        $private = (int) ($row->private ?? 0);
+        $scheduled = (int) ($row->scheduled ?? 0);
 
         return [
             'total' => $total,
@@ -328,6 +353,9 @@ class DashboardService {
      * Löschungen können den Eintrag über invalidateMediaStatsCache() sofort verwerfen.
      */
     public const MEDIA_STATS_CACHE_KEY = 'dashboard_media_stats';
+
+    /** Bestellbetrag: total_amount, ersatzweise amount (beide Spalten im Kernschema, SchemaManager). */
+    private const ORDER_AMOUNT_EXPRESSION = 'COALESCE(NULLIF(total_amount, 0), amount, 0)';
     private const MEDIA_STATS_CACHE_TTL = 900;
 
     /**
@@ -426,23 +454,19 @@ class DashboardService {
     public function getSessionStats(): array {
         try {
             $sessionsTable = $this->prefix . 'sessions';
-            $active_sessions = (int)$this->db->get_var(
-                "SELECT COUNT(*) FROM {$sessionsTable} WHERE last_activity >= DATE_SUB(NOW(), INTERVAL 30 MINUTE)"
-            ) ?: 0;
-            
-            $total_sessions_today = (int)$this->db->get_var(
-                "SELECT COUNT(*) FROM {$sessionsTable} WHERE last_activity >= CURDATE() AND last_activity < CURDATE() + INTERVAL 1 DAY"
-            ) ?: 0;
-
-            $avg_session_duration = 0;
-            if ($this->hasColumn($sessionsTable, 'created_at')) {
-                $avg_session_duration = $this->db->get_var(
-                    "SELECT AVG(TIMESTAMPDIFF(SECOND, created_at, last_activity)) 
-                     FROM {$sessionsTable} 
-                     WHERE created_at >= CURDATE() AND created_at < CURDATE() + INTERVAL 1 DAY
-                     AND last_activity > created_at"
-                ) ?: 0;
-            }
+            // Audit 4.3.6 (PERF-08): Zähler und Durchschnitt in einer Anweisung; sessions.created_at gehört zum Kernschema
+            // (SchemaManager legt die Spalte an), deshalb keine Spaltenprüfung über information_schema je Aufruf.
+            $sessionCounts = $this->db->get_row(
+                "SELECT
+                    (SELECT COUNT(*) FROM {$sessionsTable} WHERE last_activity >= DATE_SUB(NOW(), INTERVAL 30 MINUTE)) AS active_now,
+                    (SELECT COUNT(*) FROM {$sessionsTable} WHERE last_activity >= CURDATE() AND last_activity < CURDATE() + INTERVAL 1 DAY) AS today,
+                    (SELECT COUNT(*) FROM {$sessionsTable}) AS total,
+                    (SELECT AVG(TIMESTAMPDIFF(SECOND, created_at, last_activity)) FROM {$sessionsTable}
+                        WHERE created_at >= CURDATE() AND created_at < CURDATE() + INTERVAL 1 DAY AND last_activity > created_at) AS avg_duration"
+            );
+            $active_sessions = (int) ($sessionCounts->active_now ?? 0);
+            $total_sessions_today = (int) ($sessionCounts->today ?? 0);
+            $avg_session_duration = (float) ($sessionCounts->avg_duration ?? 0);
             
             // Browser-Statistik
             $browsers = $this->db->get_results(
@@ -456,7 +480,7 @@ class DashboardService {
                     END as browser,
                     COUNT(*) as count
                  FROM {$sessionsTable} 
-                 WHERE DATE(last_activity) = CURDATE()
+                 WHERE last_activity >= CURDATE() AND last_activity < CURDATE() + INTERVAL 1 DAY
                  GROUP BY browser"
             ) ?: [];
             
@@ -465,7 +489,7 @@ class DashboardService {
                 $browser_stats[$browser->browser] = (int)$browser->count;
             }
             
-            $total_sessions = (int)$this->db->get_var("SELECT COUNT(*) FROM {$sessionsTable}") ?: 0;
+            $total_sessions = (int) ($sessionCounts->total ?? 0);
             
             return [
                 'active' => $active_sessions,
@@ -813,34 +837,6 @@ class DashboardService {
         }
         
         return $size;
-    }
-
-    private function hasColumn(string $table, string $column): bool
-    {
-        try {
-            if (preg_match('/^[A-Za-z0-9_]+$/', $table) !== 1 || preg_match('/^[A-Za-z0-9_]+$/', $column) !== 1) {
-                return false;
-            }
-
-            return $this->db->columnExists($table, $column);
-        } catch (\Throwable) {
-            return false;
-        }
-    }
-
-    private function buildOrderAmountExpression(string $alias = ''): string
-    {
-        $table = $this->prefix . 'orders';
-        $qualifier = $alias !== '' ? $alias . '.' : '';
-        $hasTotalAmount = $this->hasColumn($table, 'total_amount');
-        $hasAmount = $this->hasColumn($table, 'amount');
-
-        return match (true) {
-            $hasTotalAmount && $hasAmount => "COALESCE(NULLIF({$qualifier}total_amount, 0), {$qualifier}amount, 0)",
-            $hasTotalAmount => "COALESCE({$qualifier}total_amount, 0)",
-            $hasAmount => "COALESCE({$qualifier}amount, 0)",
-            default => '0',
-        };
     }
 
     private function normalizeRecentOrderRow(object $row): object

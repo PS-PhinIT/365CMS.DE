@@ -40,10 +40,11 @@ class UsersModule
         $roleFilter   = \CMS\Http\Request::stringFromGet('role');
         $statusFilter = \CMS\Http\Request::stringFromGet('status');
         $search       = trim(\CMS\Http\Request::stringFromGet('q'));
-        $page         = max(1, (int)($_GET['page'] ?? 1));
+        // Audit 4.3.6 (CORE-13): Seitenzahl begrenzen, bevor der Offset entsteht. Vorher lief `?page=99999999999999999999`
+        // als PHP_INT_MAX in ($page - 1) * 25 über (Gleitkommazahl, Warnung beim int-Cast unter PHP 8.5).
+        $page         = \CMS\Http\ListPagination::page($_GET['page'] ?? 1);
         $perPage      = 25;
-
-        $result = $this->userService->getUsers([
+        $query = [
             'role'    => $roleFilter,
             'status'  => $statusFilter,
             'search'  => $search,
@@ -51,7 +52,15 @@ class UsersModule
             'offset'  => ($page - 1) * $perPage,
             'orderby' => 'created_at',
             'order'   => 'DESC',
-        ]);
+        ];
+
+        $result = $this->userService->getUsers($query);
+        $paging = \CMS\Http\ListPagination::resolve((int) $result['total'], $page, $perPage);
+        if ($paging['page'] !== $page) {
+            // Seite hinter der letzten: die letzte Seite zeigen (wie die anderen Admin-Listen).
+            $page = $paging['page'];
+            $result = $this->userService->getUsers(['offset' => $paging['offset']] + $query);
+        }
         $users = is_array($result['users'] ?? null) ? $result['users'] : [];
         $users = $this->attachUserSupportContexts($users);
 
@@ -66,7 +75,7 @@ class UsersModule
             'filter'         => ['role' => $roleFilter, 'status' => $statusFilter, 'search' => $search],
             'page'           => $page,
             'perPage'        => $perPage,
-            'pages'          => (int)ceil($result['total'] / $perPage),
+            'pages'          => $paging['pages'],
         ];
     }
 

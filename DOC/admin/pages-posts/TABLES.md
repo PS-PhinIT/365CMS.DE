@@ -26,7 +26,7 @@ Reusable data tables are managed at `/admin/site-tables` (`CMS/admin/site-tables
 
 | URL / `action` | Wirkung |
 |---|---|
-| `/admin/site-tables` | Liste mit Suche |
+| `/admin/site-tables` | Liste mit Suche; seit 4.3.6 seitenweise (50 je Seite, `?per_page=100` oder `200`, `?page=<n>`, Suche `?q=` bleibt beim Blättern erhalten), sortiert nach Änderungsdatum und ID. Bis 4.3.5 höchstens die 200 zuletzt geänderten Tabellen |
 | `/admin/site-tables?action=edit[&id=…]` | Tabelle anlegen/bearbeiten (visueller Spalten-/Zeilen-Editor; Zeilen per Ziehen oder per Tastatur mit dem Griff ⇅ und Pfeil hoch/runter sortierbar) |
 | `/admin/site-tables?action=settings` | Globale Darstellungseinstellungen |
 | `save` | Tabelle speichern (Slug wird eindeutig aus dem Namen erzeugt) |

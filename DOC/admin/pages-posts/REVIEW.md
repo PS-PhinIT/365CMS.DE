@@ -34,7 +34,7 @@ Admins haben in 365CMS alle Rechte. Solange nur Admins den Admin-Bereich nutzen,
 - Filter **„Zur Prüfung“** und Zähler in den Listen *Beiträge* und *Seiten* (`?status=pending`).
 - Sammelaktion **„Veröffentlichen“**: veröffentlicht, was das Konto freigeben darf; eigene Entwürfe werden stattdessen eingereicht, eingereichte Inhalte ohne Recht bleiben unverändert. Die Meldung nennt beide Zahlen.
 - Dashboard-Karte **„Ausstehende Prüfungen“**: Titel, Typ, Autor, Einreichungszeitpunkt: nur Inhalte, die das angemeldete Konto freigeben dürfte.
-- Badges an *Beiträge* (`content_pending_posts`) und *Seiten* (`content_pending_pages`) nach derselben Regel.
+- Badges an *Beiträge* (`content_pending_posts`) und *Seiten* (`content_pending_pages`) nach derselben Regel. Seit 4.3.6 ohne Obergrenze (vorher höchstens 200 je Typ); Karte und Badges lesen die wartenden Inhalte einmal je Request, ab 200 wartenden Inhalten eines Typs zählt die Datenbank.
 - Redaktionskalender: eingereichte Inhalte mit „Geplantem Datum“ bleiben sichtbar und verschiebbar.
 
 ### Benachrichtigungen

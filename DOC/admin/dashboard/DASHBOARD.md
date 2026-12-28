@@ -46,6 +46,8 @@ Hinweise (Alerts) entstehen aus Systemzustand und Statistik, z. B. ausstehende K
 
 `getAllStats()`, `getUserStats()`, `getPageStats()`, `getPostStats()` (inkl. geplanter Beiträge), `getMediaStats()`, `getSessionStats()`, `getSecurityStats()`, `getPerformanceStats()`, `getOrderStats()`, `getRecentOrders()`, `getActivityFeed()`, `getAttentionItems()`, `getSystemInfo()`.
 
+Seit 4.3.6 zählt jede Quelle in einer Abfrage (Benutzer, Seiten, Beiträge, Sitzungen, Bestellungen; vorher 3 bis 8 je Quelle), ohne Spaltenprüfung über `information_schema` (Sitzungs- und Bestellspalten gehören zum Kernschema). Bestellungen zählen über `status = …`/`status IN (…)` statt `LOWER(TRIM(status))`; ältere Statuswerte mit Großbuchstaben oder Leerzeichen normalisiert `DashboardService` einmal je Codestand. Die Karte „Ausstehende Prüfungen“ und die Badges der Seitenleiste lesen die wartenden Inhalte einmal je Request (`ContentWorkflow`); die Badge-Zahl hat keine Obergrenze mehr (vorher höchstens 200 je Typ). Die Übersicht braucht rund 34 statt 59 Abfragen.
+
 ### Plugin-Bereiche
 
 Plugins erscheinen nicht direkt auf dem Dashboard, sondern in der Seitenleiste im Abschnitt *Aktive Plugins* ([../ADMIN-MENU.md](../ADMIN-MENU.md#4-plugin-menüs-im-abschnitt-aktive-plugins), [../plugins/PLUGINS.md](../plugins/PLUGINS.md)). Kennzahlen für Mitglieder liefern Plugins über das Mitglieder-Dashboard ([../themes-design/DASHBOARD-WIDGETS.md](../themes-design/DASHBOARD-WIDGETS.md)).

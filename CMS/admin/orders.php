@@ -186,7 +186,12 @@ $sectionPageConfig = [
 
         return [
             'section' => $statusFilter,
-            'data' => $module->getData($statusFilter)->toArray(),
+            // Audit 4.3.6 (PERF-03, PERF-13): seitenweise wie Beiträge, Seiten und Kommentare (?page=, ?per_page=).
+            'data' => $module->getData(
+                $statusFilter,
+                \CMS\Http\ListPagination::page($_GET['page'] ?? 1),
+                \CMS\Http\ListPagination::perPage($_GET['per_page'] ?? null)
+            )->toArray(),
         ];
     },
     'redirect_path_resolver' => static function (OrdersModule $module, string $section): string {

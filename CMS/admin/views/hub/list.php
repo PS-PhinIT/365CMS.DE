@@ -46,6 +46,7 @@ $buildHubPublicPath = static fn (string $slug): string => '/' . ltrim($slug, '/'
         require __DIR__ . '/../partials/flash-alert.php';
         ?>
 
+        <?php echo \CMS\Services\AdminListIcons::sprite(['dots']); ?>
         <div class="card content-listing-card">
             <div class="card-header content-listing-toolbar">
                 <ul class="nav nav-tabs card-header-tabs">
@@ -90,7 +91,7 @@ $buildHubPublicPath = static fn (string $slug): string => '/' . ltrim($slug, '/'
                     <?php else: ?>
                         <?php foreach ($sites as $site): ?>
                             <?php $publicPath = !empty($site['hub_slug']) ? $buildHubPublicPath((string)$site['hub_slug']) : ''; ?>
-                            <tr class="content-listing-table__row">
+                            <tr class="content-listing-table__row" data-site-table-id="<?php echo (int)$site['id']; ?>">
                                 <td class="text-secondary"><?php echo (int)$site['id']; ?></td>
                                 <td>
                                     <a href="<?php echo htmlspecialchars($buildHubEditUrl((int)$site['id'])); ?>" class="text-reset fw-medium">
@@ -118,7 +119,7 @@ $buildHubPublicPath = static fn (string $slug): string => '/' . ltrim($slug, '/'
                                 <td class="table-actions content-listing-table__actions-cell">
                                     <div class="dropdown">
                                         <button type="button" class="btn btn-ghost-secondary btn-icon btn-sm" data-bs-toggle="dropdown" aria-label="Aktionen öffnen">
-                                            <svg xmlns="http://www.w3.org/2000/svg" class="icon" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/><circle cx="12" cy="5" r="1"/></svg>
+                                            <?php echo \CMS\Services\AdminListIcons::icon('dots'); ?>
                                         </button>
                                         <div class="dropdown-menu dropdown-menu-end">
                                             <a class="dropdown-item" href="<?php echo htmlspecialchars($buildHubEditUrl((int)$site['id'])); ?>">Bearbeiten</a>
@@ -141,6 +142,15 @@ $buildHubPublicPath = static fn (string $slug): string => '/' . ltrim($slug, '/'
                     </tbody>
                 </table>
             </div>
+            <?php
+            // Audit 4.3.6 (PERF-03): serverseitig blättern statt fest der 200 zuletzt geänderten Einträge.
+            $listPagination = is_array($data['pagination'] ?? null) ? $data['pagination'] : \CMS\Http\ListPagination::resolve((int) $total, 1, \CMS\Http\ListPagination::PAGE_SIZES[0]);
+            $listPaginationUrl = $hubBaseUrl;
+            $listPaginationQuery = ['q' => $search];
+            $listPaginationSizes = \CMS\Http\ListPagination::PAGE_SIZES;
+            $listPaginationLabel = 'Hub-Sites';
+            require __DIR__ . '/../partials/list-pagination.php';
+            ?>
         </div>
     </div>
 </div>

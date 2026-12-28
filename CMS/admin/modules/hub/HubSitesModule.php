@@ -82,6 +82,9 @@ class HubSitesModule
         $this->templateProfileManager = new HubTemplateProfileManager($this->db, $this->prefix);
     }
 
+    /**
+     * Audit 4.3.6 (PERF-03): seitenweise (`?page=`, `?per_page=`) statt fest der 200 zuletzt geänderten Hub-Sites.
+     */
     public function getListData(): array
     {
         $search = $this->sanitizeSearchTerm((string)($_GET['q'] ?? ''));
@@ -95,14 +98,22 @@ class HubSitesModule
             $params[] = '%' . \cms_escape_like($search) . '%';
         }
 
+        $scope = "COALESCE(JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.content_mode')), 'table') = 'hub' AND trashed_at IS NULL{$where}";
+        $total = (int) ($this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}site_tables WHERE {$scope}", $params) ?? 0);
+        $paging = \CMS\Http\ListPagination::resolve(
+            $total,
+            \CMS\Http\ListPagination::page($_GET['page'] ?? 1),
+            \CMS\Http\ListPagination::perPage($_GET['per_page'] ?? null)
+        );
+
         $rows = $this->db->get_results(
             "SELECT id, table_name, description, {$selectSlug} rows_json, settings_json,
                     JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.hub_slug')) AS hub_slug,
                     created_at, updated_at
              FROM {$this->prefix}site_tables
-             WHERE COALESCE(JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.content_mode')), 'table') = 'hub' AND trashed_at IS NULL{$where}
-             ORDER BY updated_at DESC
-             LIMIT 200",
+             WHERE {$scope}
+             ORDER BY updated_at DESC, id DESC
+             LIMIT " . $paging['per_page'] . ' OFFSET ' . $paging['offset'],
             $params
         ) ?: [];
 
@@ -122,7 +133,8 @@ class HubSitesModule
 
         return [
             'sites' => $sites,
-            'total' => count($sites),
+            'total' => $total,
+            'pagination' => $paging,
             'search' => $search,
             'templateOptions' => $this->templateProfileManager->getChoices(),
         ];

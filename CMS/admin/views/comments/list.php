@@ -29,16 +29,9 @@ $canBulkActions = $canModerate || $canDelete;
 $showActionColumn = $canModerate || $canDelete || $canEdit;
 $commentsBaseUrl = '/admin/comments';
 
-$renderCommentIcon = static function (string $icon): string {
-    return match ($icon) {
-        'alert' => '<path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 9v4"/><path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0z"/><path d="M12 16h.01"/>',
-        'check' => '<path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M5 12l5 5l10 -10"/>',
-        'ban' => '<path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/><path d="M5.7 5.7l12.6 12.6"/>',
-        'edit' => '<path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M7 7h-1a2 2 0 0 0 -2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2 -2v-1"/><path d="M20.385 6.585a2.1 2.1 0 0 0 -2.97 -2.97l-8.415 8.385v3h3l8.385 -8.415z"/><path d="M16 5l3 3"/>',
-        'trash' => '<path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M4 7l16 0"/><path d="M10 11l0 6"/><path d="M14 11l0 6"/><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12"/><path d="M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3"/>',
-        default => '<path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M3 20l1.3 -3.9c-2.324 -3.437 -1.426 -7.872 2.1 -10.374c3.526 -2.501 8.59 -2.296 11.845 .48c3.255 2.777 3.695 7.266 1.029 10.501c-2.666 3.235 -7.615 4.215 -11.574 2.293l-4.7 1"/>',
-    };
-};
+// Audit 4.3.6 (PERF-13): Symbole einmal als Sprite, die Zeilen verweisen per <use> darauf (vorher je Aktion ein Inline-SVG).
+$renderCommentIcon = static fn (string $icon, string $class = 'icon'): string => \CMS\Services\AdminListIcons::icon($icon === 'edit' ? 'pencil' : $icon, $class);
+$pagination = is_array($data['pagination'] ?? null) ? $data['pagination'] : ['page' => 1, 'pages' => 1, 'per_page' => count($comments), 'total' => count($comments)];
 
 $actionClass = static function (string $variant): string {
     return match ($variant) {
@@ -56,7 +49,7 @@ $actionClass = static function (string $variant): string {
                 <div class="page-pretitle">Seiten &amp; Beiträge</div>
                 <h2 class="page-title mb-1">Kommentare</h2>
                 <div class="content-listing-header__meta">
-                    <span><?php echo (int) ($counts['total'] ?? 0); ?> gesamt</span>
+                    <span><?php echo (int) ($counts['all'] ?? 0); ?> gesamt</span>
                     <span><?php echo (int) ($counts['pending'] ?? 0); ?> offen</span>
                     <span><?php echo (int) ($counts['approved'] ?? 0); ?> freigegeben</span>
                     <span><?php echo (int) ($counts['spam'] ?? 0); ?> Spam</span>
@@ -68,6 +61,16 @@ $actionClass = static function (string $variant): string {
 
 <div class="page-body">
     <div class="container-xl">
+        <?php echo \CMS\Services\AdminListIcons::sprite(['pencil', 'check', 'alert', 'ban', 'trash', 'message', 'dots']); ?>
+        <?php if ($showActionColumn): ?>
+        <?php /* Audit 4.3.6 (PERF-03): ein Formular für alle Zeilenaktionen; Aktion, ID und Zielstatus kommen aus data-Attributen. */ ?>
+        <form method="post" id="commentRowActionForm" class="d-none">
+            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken); ?>">
+            <input type="hidden" name="action" value="">
+            <input type="hidden" name="id" value="">
+            <input type="hidden" name="new_status" value="">
+        </form>
+        <?php endif; ?>
 
         <?php
         $alertData = $alert ?? [];
@@ -115,7 +118,7 @@ $actionClass = static function (string $variant): string {
                             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken); ?>">
                             <input type="hidden" name="action" value="empty_trash">
                             <button type="submit" class="btn btn-outline-danger btn-sm">
-                                <svg xmlns="http://www.w3.org/2000/svg" class="icon me-1" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><?php echo $renderCommentIcon('trash'); ?></svg>
+                                <?php echo $renderCommentIcon('trash', 'icon me-1'); ?>
                                 Papierkorb leeren
                             </button>
                         </form>
@@ -236,122 +239,60 @@ $actionClass = static function (string $variant): string {
                         ?>
                     <?php else: ?>
                         <?php foreach ($comments as $c): ?>
-                            <?php
-                            $cId        = (int)($c['id'] ?? 0);
-                            $cAuthor    = (string)($c['author'] ?? '');
-                            $cEmail     = (string)($c['author_email'] ?? '');
-                            $cStatus    = (string)($c['status'] ?? '');
-                            $cPostTitle = (string)($c['post_title'] ?? '');
-                            $cPostUrl   = (string)($c['post_url'] ?? '');
-                            ?>
-                            <tr class="content-listing-table__row">
-                                <?php if ($canBulkActions): ?>
-                                    <td>
-                                        <input class="form-check-input row-check" type="checkbox" name="ids[]" value="<?php echo $cId; ?>" form="bulkForm" aria-label="Kommentar #<?php echo $cId; ?> auswählen">
-                                    </td>
-                                <?php endif; ?>
-                                <td>
-                                    <div class="d-flex align-items-center">
-                                        <span class="avatar avatar-sm me-2"><?php echo htmlspecialchars((string)($c['author_initials'] ?? 'KO')); ?></span>
-                                        <div>
-                                            <div class="font-weight-medium"><?php echo htmlspecialchars($cAuthor); ?></div>
-                                            <div class="text-secondary small"><?php echo htmlspecialchars($cEmail); ?></div>
-                                            <div class="text-secondary small"><?php echo htmlspecialchars((string) ($c['author_scope_label'] ?? '')); ?></div>
-                                        </div>
-                                    </div>
-                                </td>
-                                <td>
-                                    <?php if ($showFullCommentContent): ?>
-                                        <div class="small text-wrap" style="max-width: 420px; white-space: pre-wrap; overflow-wrap: anywhere;">
-                                            <?php echo nl2br(htmlspecialchars((string)($c['content'] ?? ''), ENT_QUOTES, 'UTF-8')); ?>
-                                        </div>
-                                    <?php else: ?>
-                                        <div class="text-truncate" style="max-width:300px;"><?php echo htmlspecialchars((string)($c['excerpt'] ?? '')); ?></div>
-                                    <?php endif; ?>
-                                    <?php if (!empty($c['is_edited'])): ?>
-                                        <div class="text-secondary small fst-italic mt-1">Bearbeitet vom Administrator<?php echo (string) ($c['formatted_edited_at'] ?? '') !== '' ? ' · ' . htmlspecialchars((string) $c['formatted_edited_at']) : ''; ?></div>
-                                    <?php endif; ?>
-                                </td>
-                                <td>
-                                    <?php if ($cPostTitle && !empty($c['has_post_link'])): ?>
-                                        <a href="<?php echo htmlspecialchars($cPostUrl); ?>" class="text-reset" target="_blank" rel="noopener noreferrer">
-                                            <?php echo htmlspecialchars($cPostTitle); ?>
-                                        </a>
-                                        <?php if (empty($c['has_linked_post'])): ?>
-                                            <div class="text-warning small">Beitragsdatensatz fehlt</div>
-                                        <?php endif; ?>
-                                    <?php elseif ($cPostTitle): ?>
-                                        <span class="text-reset"><?php echo htmlspecialchars($cPostTitle); ?></span>
-                                        <?php if (empty($c['has_linked_post'])): ?>
-                                            <div class="text-warning small">Beitragsdatensatz fehlt</div>
-                                        <?php endif; ?>
-                                    <?php else: ?>
-                                        <span class="text-secondary">–</span>
-                                        <?php if (empty($c['has_linked_post'])): ?>
-                                            <div class="text-warning small">verwaist</div>
-                                        <?php endif; ?>
-                                    <?php endif; ?>
-                                </td>
-                                <td>
-                                    <span class="badge <?php echo htmlspecialchars((string)($c['status_badge'] ?? 'bg-secondary-lt')); ?>">
-                                        <?php echo htmlspecialchars((string)($c['status_label'] ?? $cStatus)); ?>
-                                    </span>
-                                </td>
-                                <td class="text-secondary"><?php echo htmlspecialchars((string)($c['formatted_date'] ?? '–')); ?></td>
-                                <?php if ($showActionColumn): ?>
-                                    <td class="table-actions content-listing-table__actions-cell">
-                                        <div class="dropdown">
-                                            <button type="button" class="btn btn-ghost-secondary btn-icon btn-sm comment-row-menu-trigger" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Aktionen öffnen">
-                                                <svg xmlns="http://www.w3.org/2000/svg" class="icon" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/><circle cx="12" cy="5" r="1"/></svg>
-                                            </button>
-                                            <div class="dropdown-menu dropdown-menu-end">
-                                                <?php foreach ((array) ($c['actions'] ?? []) as $action): ?>
-                                                    <?php
-                                                    $actionType = (string) ($action['type'] ?? 'status');
-                                                    $buttonClass = $actionClass((string) ($action['variant'] ?? 'default'));
-                                                    $iconName = (string) ($action['icon'] ?? 'check');
-                                                    $actionCommentId = (int) ($action['comment_id'] ?? $cId);
-                                                    $actionStatus = (string) ($action['status'] ?? '');
-                                                    $isDeleteAction = $actionType === 'delete';
-                                                    ?>
-                                                    <?php if ($actionType === 'edit'): ?>
-                                                        <button type="button"
-                                                                class="<?php echo htmlspecialchars($buttonClass); ?> w-100 text-start js-comment-edit-trigger"
-                                                                data-bs-toggle="modal"
-                                                                data-bs-target="#commentEditModal"
-                                                                data-comment-id="<?php echo $actionCommentId; ?>"
-                                                                data-comment-author="<?php echo htmlspecialchars($cAuthor, ENT_QUOTES, 'UTF-8'); ?>"
-                                                                data-comment-content="<?php echo htmlspecialchars((string)($c['content'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
-                                                            <svg xmlns="http://www.w3.org/2000/svg" class="icon dropdown-item-icon" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><?php echo $renderCommentIcon($iconName); ?></svg>
-                                                            <?php echo htmlspecialchars((string) ($action['label'] ?? 'Bearbeiten')); ?>
-                                                        </button>
-                                                    <?php else: ?>
-                                                    <form method="post"
-                                                          class="m-0"
-                                                          <?php if ($isDeleteAction): ?>data-confirm-title="Kommentar löschen" data-confirm-message="Kommentar wirklich löschen? Dies kann nicht rückgängig gemacht werden." data-confirm-text="Löschen" data-confirm-class="btn-danger" data-confirm-status-class="bg-danger"<?php endif; ?>>
-                                                        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken); ?>">
-                                                        <input type="hidden" name="action" value="<?php echo $isDeleteAction ? 'delete' : 'status'; ?>">
-                                                        <input type="hidden" name="id" value="<?php echo $actionCommentId; ?>">
-                                                        <?php if (!$isDeleteAction): ?>
-                                                            <input type="hidden" name="new_status" value="<?php echo htmlspecialchars($actionStatus); ?>">
-                                                        <?php endif; ?>
-                                                        <button type="submit" class="<?php echo htmlspecialchars($buttonClass); ?> w-100 text-start">
-                                                            <svg xmlns="http://www.w3.org/2000/svg" class="icon dropdown-item-icon<?php echo str_contains($buttonClass, 'text-') ? ' ' . trim(str_replace('dropdown-item', '', $buttonClass)) : ''; ?>" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><?php echo $renderCommentIcon($iconName); ?></svg>
-                                                            <?php echo htmlspecialchars((string) ($action['label'] ?? 'Aktion')); ?>
-                                                        </button>
-                                                    </form>
-                                                    <?php endif; ?>
-                                                <?php endforeach; ?>
-                                            </div>
-                                        </div>
-                                    </td>
-                                <?php endif; ?>
-                            </tr>
+<?php
+$cId = (int)($c['id'] ?? 0);
+$cAuthor = (string)($c['author'] ?? '');
+$cEmail = (string)($c['author_email'] ?? '');
+$cStatus = (string)($c['status'] ?? '');
+$cPostTitle = (string)($c['post_title'] ?? '');
+$cPostUrl = (string)($c['post_url'] ?? '');
+?>
+<tr class="content-listing-table__row">
+<?php if ($canBulkActions): ?><td><input class="form-check-input row-check" type="checkbox" name="ids[]" value="<?php echo $cId; ?>" form="bulkForm" aria-label="Kommentar #<?php echo $cId; ?> auswählen"></td><?php endif; ?>
+<td><div class="d-flex align-items-center"><span class="avatar avatar-sm me-2"><?php echo htmlspecialchars((string)($c['author_initials'] ?? 'KO')); ?></span><div><div class="font-weight-medium"><?php echo htmlspecialchars($cAuthor); ?></div><div class="text-secondary small"><?php echo htmlspecialchars($cEmail); ?></div><div class="text-secondary small"><?php echo htmlspecialchars((string) ($c['author_scope_label'] ?? '')); ?></div></div></div></td>
+<td><?php if ($showFullCommentContent): ?><div class="small text-wrap" style="max-width: 420px; white-space: pre-wrap; overflow-wrap: anywhere;"><?php echo nl2br(htmlspecialchars((string)($c['content'] ?? ''), ENT_QUOTES, 'UTF-8')); ?></div><?php else: ?><div class="text-truncate" style="max-width:300px;"><?php echo htmlspecialchars((string)($c['excerpt'] ?? '')); ?></div><?php endif; ?>
+<?php if (!empty($c['is_edited'])): ?><div class="text-secondary small fst-italic mt-1">Bearbeitet vom Administrator<?php echo (string) ($c['formatted_edited_at'] ?? '') !== '' ? ' · ' . htmlspecialchars((string) $c['formatted_edited_at']) : ''; ?></div><?php endif; ?></td>
+<td><?php if ($cPostTitle && !empty($c['has_post_link'])): ?><a href="<?php echo htmlspecialchars($cPostUrl); ?>" class="text-reset" target="_blank" rel="noopener noreferrer"><?php echo htmlspecialchars($cPostTitle); ?></a><?php elseif ($cPostTitle): ?><span class="text-reset"><?php echo htmlspecialchars($cPostTitle); ?></span><?php else: ?><span class="text-secondary">–</span><?php endif; ?>
+<?php if (empty($c['has_linked_post'])): ?><div class="text-warning small"><?php echo $cPostTitle ? 'Beitragsdatensatz fehlt' : 'verwaist'; ?></div><?php endif; ?></td>
+<td><span class="badge <?php echo htmlspecialchars((string)($c['status_badge'] ?? 'bg-secondary-lt')); ?>"><?php echo htmlspecialchars((string)($c['status_label'] ?? $cStatus)); ?></span></td>
+<td class="text-secondary"><?php echo htmlspecialchars((string)($c['formatted_date'] ?? '–')); ?></td>
+<?php if ($showActionColumn): ?>
+<td class="table-actions content-listing-table__actions-cell"><div class="dropdown"><button type="button" class="btn btn-ghost-secondary btn-icon btn-sm comment-row-menu-trigger" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Aktionen öffnen"><?php echo $renderCommentIcon('dots'); ?></button><div class="dropdown-menu dropdown-menu-end">
+<?php foreach ((array) ($c['actions'] ?? []) as $action): ?>
+<?php
+$actionType = (string) ($action['type'] ?? 'status');
+$buttonClass = $actionClass((string) ($action['variant'] ?? 'default'));
+$iconClass = 'icon dropdown-item-icon' . (str_contains($buttonClass, 'text-') ? ' ' . trim(str_replace('dropdown-item', '', $buttonClass)) : '');
+$actionCommentId = (int) ($action['comment_id'] ?? $cId);
+?>
+<?php if ($actionType === 'edit'): ?>
+<button type="button" class="<?php echo htmlspecialchars($buttonClass); ?> w-100 text-start js-comment-edit-trigger" data-bs-toggle="modal" data-bs-target="#commentEditModal" data-comment-id="<?php echo $actionCommentId; ?>" data-comment-author="<?php echo htmlspecialchars($cAuthor, ENT_QUOTES, 'UTF-8'); ?>" data-comment-content="<?php echo htmlspecialchars((string)($c['content'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>"><?php echo $renderCommentIcon((string) ($action['icon'] ?? 'edit'), $iconClass); ?><?php echo htmlspecialchars((string) ($action['label'] ?? 'Bearbeiten')); ?></button>
+<?php else: ?>
+<button type="button" class="<?php echo htmlspecialchars($buttonClass); ?> w-100 text-start js-comment-row-action" data-comment-action="<?php echo $actionType === 'delete' ? 'delete' : 'status'; ?>" data-comment-id="<?php echo $actionCommentId; ?>"<?php if ($actionType !== 'delete'): ?> data-comment-status="<?php echo htmlspecialchars((string) ($action['status'] ?? '')); ?>"<?php endif; ?>><?php echo $renderCommentIcon((string) ($action['icon'] ?? 'check'), $iconClass); ?><?php echo htmlspecialchars((string) ($action['label'] ?? 'Aktion')); ?></button>
+<?php endif; ?>
+<?php endforeach; ?>
+</div></div></td>
+<?php endif; ?>
+</tr>
                         <?php endforeach; ?>
                     <?php endif; ?>
                     </tbody>
                 </table>
             </div>
+            <?php
+            $listPagination = $pagination;
+            $listPaginationUrl = $commentsBaseUrl;
+            $listPaginationQuery = [
+                'status' => $status === 'all' ? '' : $status,
+                'q' => (string) ($filters['query'] ?? ''),
+                'author_scope' => ($filters['author_scope'] ?? 'all') === 'all' ? '' : (string) $filters['author_scope'],
+                'link_scope' => ($filters['link_scope'] ?? 'all') === 'all' ? '' : (string) $filters['link_scope'],
+                'content_view' => $contentView === 'excerpt' ? '' : $contentView,
+            ];
+            $listPaginationSizes = \CMS\Http\ListPagination::PAGE_SIZES;
+            $listPaginationLabel = 'Kommentaren';
+            require __DIR__ . '/../partials/list-pagination.php';
+            ?>
         </div>
 
     </div>

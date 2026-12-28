@@ -16,6 +16,7 @@ if (!defined('ABSPATH')) {
 use CMS\AuditLogger;
 use CMS\Auth;
 use CMS\Database;
+use CMS\Http\ListPagination;
 use CMS\Logger;
 use CMS\Services\CommentService;
 use CMS\Services\PermalinkService;
@@ -141,13 +142,22 @@ class CommentsModule
         $counts = $this->service->getCounts();
         $status = $this->normalizeStatusFilter($status);
         $normalizedFilters = $this->normalizeFilters($filters);
+        // Audit 4.3.6 (PERF-03, PERF-13): seitenweise (Standard 50) statt fest der neuesten 200 Kommentare. Ohne Suche und
+        // Schnellfilter steht die Gesamtzahl schon in den Zählern der Reiter.
+        $perPage = ListPagination::perPage($_GET['per_page'] ?? null);
+        $page = ListPagination::page($_GET['page'] ?? 1);
+        $total = $normalizedFilters['query'] === '' && $normalizedFilters['author_scope'] === 'all' && $normalizedFilters['link_scope'] === 'all'
+            ? (int) ($counts[$status] ?? 0)
+            : $this->service->countComments($status, $normalizedFilters);
+        $pagination = ListPagination::resolve($total, $page, $perPage);
         $comments = array_map(
             fn(mixed $comment): array => $this->normalizeComment($comment),
-            $this->service->getComments($status, 200, 0, $normalizedFilters)
+            $this->service->getComments($status, $pagination['per_page'], $pagination['offset'], $normalizedFilters)
         );
 
         return [
             'comments' => $comments,
+            'pagination' => $pagination,
             'counts'   => $counts,
             'status'   => $status,
             'tabs' => $this->buildTabs($counts, $normalizedFilters),

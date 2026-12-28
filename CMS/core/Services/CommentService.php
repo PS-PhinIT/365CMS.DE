@@ -298,7 +298,49 @@ class CommentService
     {
         $limit = max(1, min(self::MAX_LIST_LIMIT, $limit));
         $offset = max(0, $offset);
+        [$whereSql, $params] = $this->buildListConditions($status, $filters);
+        $params[] = $limit;
+        $params[] = $offset;
 
+        // Audit 4.3.6 (PERF-03): c.id als Gleichstand-Regel, damit Seiten mit gleichem Datum stabil bleiben.
+        return $this->db->get_results(
+            "SELECT c.id, c.post_id, c.author, c.author_email, c.content, c.status, c.post_date,
+                c.user_id, c.edited_at, c.edited_by,
+                p.id AS linked_post_id,
+                p.title AS post_title, p.slug AS post_slug,
+                p.published_at AS post_published_at, p.created_at AS post_created_at
+             FROM {$this->prefix}comments c
+             LEFT JOIN {$this->prefix}posts p ON p.id = c.post_id
+             {$whereSql}
+             ORDER BY c.post_date DESC, c.id DESC
+             LIMIT ? OFFSET ?",
+            $params
+        ) ?: [];
+    }
+
+    /**
+     * Anzahl der Kommentare mit denselben Bedingungen wie getComments() (Seitenleiste der Moderationsliste, Audit 4.3.6 PERF-03).
+     *
+     * @param array<string, mixed> $filters
+     */
+    public function countComments(string $status = 'all', array $filters = []): int
+    {
+        [$whereSql, $params] = $this->buildListConditions($status, $filters);
+        $normalizedFilters = $this->normalizeListFilters($filters);
+        // Der Beitrag wird nur für Suche und Beitragsbezug gebraucht.
+        $join = $normalizedFilters['query'] !== '' || $normalizedFilters['link_scope'] !== 'all'
+            ? "LEFT JOIN {$this->prefix}posts p ON p.id = c.post_id"
+            : '';
+
+        return (int) ($this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}comments c {$join} {$whereSql}", $params) ?? 0);
+    }
+
+    /**
+     * @param array<string, mixed> $filters
+     * @return array{0: string, 1: list<mixed>}
+     */
+    private function buildListConditions(string $status, array $filters): array
+    {
         $status = in_array($status, ['all', 'pending', 'approved', 'spam', 'trash'], true) ? $status : 'all';
         $normalizedFilters = $this->normalizeListFilters($filters);
         $where = [];
@@ -334,24 +376,7 @@ class CommentService
             $where[] = 'p.id IS NULL';
         }
 
-        $params[] = $limit;
-        $params[] = $offset;
-
-        $whereSql = $where !== [] ? 'WHERE ' . implode(' AND ', $where) : '';
-
-        return $this->db->get_results(
-            "SELECT c.id, c.post_id, c.author, c.author_email, c.content, c.status, c.post_date,
-                c.user_id, c.edited_at, c.edited_by,
-                p.id AS linked_post_id,
-                p.title AS post_title, p.slug AS post_slug,
-                p.published_at AS post_published_at, p.created_at AS post_created_at
-             FROM {$this->prefix}comments c
-             LEFT JOIN {$this->prefix}posts p ON p.id = c.post_id
-             {$whereSql}
-             ORDER BY c.post_date DESC
-             LIMIT ? OFFSET ?",
-            $params
-        ) ?: [];
+        return [$where !== [] ? 'WHERE ' . implode(' AND ', $where) : '', $params];
     }
 
     /**
