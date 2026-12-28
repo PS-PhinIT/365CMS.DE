@@ -407,7 +407,7 @@ T::run('Offsite-Kopie (S3-Ziel als Verzeichnis nachgebildet) und Wiederherstellu
     $compare($sourceFull, $snapshot($databases['off']), 'Offsite');
 });
 
-T::run('Beschädigte und manipulierte Backups werden abgelehnt (kein Teil-Restore)', static function () use ($step, $databases, $backupRoot, $root, $fileHashes, $snapshot, $backupDirectories, $connect, $gunzip, $plainBackup, $encryptedBackup): void {
+T::run('Beschädigte und manipulierte Backups werden abgelehnt (kein Teil-Restore)', static function () use ($step, $databases, $backupRoot, $root, $fileHashes, $snapshot, $backupDirectories, $connect, $gunzip, $plainBackup, $encryptedBackup, $tmp): void {
     // Ziel weicht vom Backup ab, damit ein Teil-Restore sichtbar würde.
     $connect($databases['dst'])->exec("UPDATE cms_br_data SET note = 'Zielstand'");
     $copy = static function (string $from, string $to) use ($backupRoot): string {
@@ -592,6 +592,38 @@ T::run('Beschädigte und manipulierte Backups werden abgelehnt (kein Teil-Restor
     $rejected('full_backup_2026-01-01_00-00-14', 'entpackt', 'Datei-Archiv, das sich nicht entpacken lässt', true);
     T::same($hashes, $fileHashes(), 'Entpacken gescheitert: uploads/themes/plugins unverändert');
     T::same([], array_values(array_filter(scandir($root) ?: [], static fn (string $e): bool => preg_match('/^\.?365cms_restore_/', $e) === 1)), 'Entpacken gescheitert: kein Staging- oder Rückfall-Verzeichnis zurückgelassen');
+
+    // 4.3.6 (FILES-07, Verifier 06.6): Ein gespeicherter Eintrag mit falscher CRC32 übersteht extractTo() (libzip meldet keinen
+    // Fehler); erst die Nachprüfung der entpackten Einträge in restoreFilesArchive() bricht ab. Ohne den Aufruf von
+    // assertExtractedRestoreEntries() nach extractTo() würde der manipulierte Inhalt eingespielt.
+    $dir = $copy($plainBackup, 'full_backup_2026-01-01_00-00-16');
+    unlink($dir . $plainDump);
+    $zip = new ZipArchive();
+    $zip->open($dir . 'files.zip', ZipArchive::CREATE);
+    $zip->addFromString('uploads/ok.txt', 'ok');
+    $zip->addFromString('uploads/crc-pruefung.txt', 'Original-Inhalt A');
+    $zip->setCompressionName('uploads/crc-pruefung.txt', ZipArchive::CM_STORE);
+    $zip->close();
+    $archive = (string) file_get_contents($dir . 'files.zip');
+    T::same(1, substr_count($archive, 'Original-Inhalt A'), 'CRC-Fall: Eintrag unkomprimiert im Archiv');
+    file_put_contents($dir . 'files.zip', str_replace('Original-Inhalt A', 'Original-Inhalt X', $archive));
+    $probe = new ZipArchive();
+    $probe->open($dir . 'files.zip');
+    $probeDir = $tmp . '/crc-probe';
+    T::same(true, $probe->extractTo($probeDir), 'CRC-Fall: extractTo() meldet trotz falscher CRC32 Erfolg (Voraussetzung des Falls)');
+    $probe->close();
+    exec('rm -rf ' . escapeshellarg($probeDir));
+    $manifest = $manifestOf($dir);
+    unset($manifest['database'], $manifest['checksums']['database']);
+    $manifest['type'] = 'full';
+    $manifest['files'] = 'files.zip';
+    $manifest['checksums']['files'] = ['algorithm' => 'sha256', 'value' => hash_file('sha256', $dir . 'files.zip')];
+    file_put_contents($dir . 'manifest.json', json_encode($manifest));
+    $hashes = $fileHashes();
+    $rejected('full_backup_2026-01-01_00-00-16', 'CRC32', 'FILES-07: Datei-Archiv mit falscher CRC32 eines Eintrags (erst nach dem Entpacken erkennbar)', true);
+    T::same($hashes, $fileHashes(), 'CRC-Abweichung: uploads/themes/plugins unverändert');
+    T::check(!is_file($root . 'uploads/crc-pruefung.txt'), 'CRC-Abweichung: manipulierte Datei nicht eingespielt');
+    T::same([], array_values(array_filter(scandir($root) ?: [], static fn (string $e): bool => preg_match('/^\.?365cms_restore_/', $e) === 1)), 'CRC-Abweichung: kein Staging- oder Rückfall-Verzeichnis zurückgelassen');
 
     // Altformat ohne Manifest und Prüfsumme (einzelne SQL-Datei im Backup-Root): gekürzt an einer Anweisungsgrenze und mitten
     // in einer Anweisung. Die Wiederherstellung muss scheitern und den vorherigen Stand zurückspielen.
