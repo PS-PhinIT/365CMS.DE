@@ -27,6 +27,19 @@ final class NewsletterModule
     public const PER_PAGE = 50;
     /** Höchstzahl der Datenzeilen eines Empfänger-Imports (ohne Kopfzeile). */
     public const IMPORT_MAX_ROWS = 20000;
+    /** Spalten des Exports (Kopfzeile, Reihenfolge der Zellen in exportSubscribers()). */
+    public const EXPORT_COLUMNS = ['email', 'first_name', 'last_name', 'status', 'segment', 'language', 'source', 'subscribed_at', 'consent_at', 'confirmed_at', 'unsubscribed_at', 'user_id'];
+    /** Import mit Kopfzeile (CSV-01): Feld => erlaubte Spaltennamen (klein, Leer-/Bindestriche als _). */
+    public const IMPORT_HEADER_ALIASES = [
+        'email' => ['email', 'e_mail', 'mail', 'e_mail_adresse', 'email_address'],
+        'first_name' => ['first_name', 'firstname', 'vorname'],
+        'last_name' => ['last_name', 'lastname', 'nachname'],
+        'status' => ['status'],
+        'segment' => ['segment', 'segment_slug', 'thema', 'topic'],
+        'language' => ['language', 'locale', 'lang', 'sprache'],
+    ];
+    /** Import ohne Kopfzeile: E-Mail;Vorname;Nachname;Thema. */
+    public const IMPORT_POSITIONAL_COLUMNS = [0 => 'email', 1 => 'first_name', 2 => 'last_name', 3 => 'segment'];
 
     /** Felder je Einstellungs-Tab (gespeichert werden nur diese). */
     private const TAB_KEYS = [
@@ -280,16 +293,13 @@ final class NewsletterModule
         header('Cache-Control: no-store');
         $out = fopen('php://output', 'wb');
         fwrite($out, "\xEF\xBB\xBF");
-        fputcsv($out, ['email', 'first_name', 'last_name', 'status', 'segment', 'language', 'source', 'subscribed_at', 'consent_at', 'confirmed_at', 'unsubscribed_at', 'user_id'], ';', '"', '');
+        fputcsv($out, self::EXPORT_COLUMNS, ';', '"', '');
         // Seitenweise lesen: listSubscribers() liefert höchstens 5.000 Zeilen je Aufruf.
         $offset = 0;
         do {
             $rows = $this->repo->listSubscribers($filters, $offset, 5000);
             foreach ($rows as $row) {
-                $cells = [$row['email'], $row['first_name'], $row['last_name'], $row['status'], $row['segment_slug'], $row['locale'] ?? 'de', $row['source'], $row['created_at'], $row['consent_at'] ?? '', $row['confirmed_at'] ?? '', $row['unsubscribed_at'] ?? '', (int) ($row['user_id'] ?? 0) > 0 ? (string) (int) $row['user_id'] : ''];
-                // Formel-Injection in Tabellenprogrammen verhindern (zentral, auch mit führenden Leerzeichen und Vollbreiten-Zeichen).
-                $cells = array_map(static fn (mixed $v): string => \CMS\Services\CsvExchange::sanitizeCell($v), $cells);
-                fputcsv($out, $cells, ';', '"', '');
+                fputcsv($out, self::exportCells($row), ';', '"', '');
             }
             $offset += 5000;
             flush();
@@ -357,7 +367,7 @@ final class NewsletterModule
         }
         $sent = false;
         if (!empty($post['send_confirmation']) && ($row = $this->repo->subscriber((int) $result['id'])) !== null && $row['status'] === 'pending') {
-            $sent = NewsletterMailer::sendConfirmation($row);
+            $sent = NewsletterMailer::sendConfirmation($row, true);
         }
 
         return [
@@ -386,13 +396,19 @@ final class NewsletterModule
     private function resendConfirmation(int $id): array
     {
         $row = $this->repo->subscriber($id);
-        $ok = $row !== null && $row['status'] === 'pending' && NewsletterMailer::sendConfirmation($row);
+        $ok = $row !== null && $row['status'] === 'pending' && NewsletterMailer::sendConfirmation($row, true);
 
         return $this->simple($ok, 'newsletter.admin.confirmation_sent', 'newsletter.error.confirmation_failed', ['section' => 'subscriber', 'id' => $id]);
     }
 
     /**
      * Import aus CSV-Text oder -Datei: Spalten email;first_name;last_name;segment (Kopfzeile optional).
+     *
+     * Audit 4.3.6 CSV-01: Mit Kopfzeile werden die Spalten über ihre Namen zugeordnet (IMPORT_HEADER_ALIASES, wie der Export sie
+     * schreibt: email, first_name, last_name, status, segment, language …). Ein Export lässt sich so verlustfrei wieder einlesen;
+     * früher las der Import die vierte Spalte immer als Thema, beim Export ist das der Status. Abgemeldete und unzustellbare
+     * Adressen behalten ihren Status (keine Mail, keine Reaktivierung); „pending“ aus der Datei bleibt unbestätigt. Ohne Kopfzeile
+     * gilt die bisherige Reihenfolge.
      *
      * @param array<string, mixed> $post
      */
@@ -428,8 +444,12 @@ final class NewsletterModule
             static fn (string $line): bool => trim($line) !== ''
         ));
         $firstLine = $lines[0] ?? '';
-        $firstCell = str_getcsv($firstLine, substr_count($firstLine, ';') >= substr_count($firstLine, ',') ? ';' : ',', '"', '')[0] ?? '';
-        $dataRows = count($lines) - (in_array(strtolower(trim((string) $firstCell)), ['email', 'e-mail', 'mail'], true) ? 1 : 0);
+        $columns = self::importColumns(str_getcsv($firstLine, substr_count($firstLine, ';') >= substr_count($firstLine, ',') ? ';' : ',', '"', ''));
+        if ($columns !== null) {
+            array_shift($lines);
+        }
+        $columns ??= self::IMPORT_POSITIONAL_COLUMNS;
+        $dataRows = count($lines);
         if ($dataRows > self::IMPORT_MAX_ROWS) {
             // Abweisen statt still abschneiden (bisher fielen Zeilen über der Grenze ohne Hinweis weg).
             return ['success' => false, 'error' => sprintf((string) __('newsletter.error.import_too_many_rows'), self::IMPORT_MAX_ROWS)] + $redirect;
@@ -440,12 +460,14 @@ final class NewsletterModule
         $created = $skipped = $invalid = 0;
         foreach ($lines as $line) {
             $delimiter = substr_count($line, ';') >= substr_count($line, ',') ? ';' : ',';
-            $cols = array_map('trim', str_getcsv($line, $delimiter, '"', ''));
-            $email = NewsletterRepository::normalizeEmail($cols[0] ?? '');
+            $cells = array_map('trim', str_getcsv($line, $delimiter, '"', ''));
+            $cols = [];
+            foreach ($columns as $index => $field) {
+                $cols[$field] = (string) ($cells[$index] ?? '');
+            }
+            $email = NewsletterRepository::normalizeEmail($cols['email'] ?? '');
             if ($email === '') {
-                if (!in_array(strtolower($cols[0] ?? ''), ['email', 'e-mail', 'mail'], true)) {
-                    $invalid++;
-                }
+                $invalid++;
                 continue;
             }
             if ($this->repo->subscriberByEmail($email) !== null) {
@@ -453,25 +475,75 @@ final class NewsletterModule
                 continue;
             }
             // Nur definierte Themen übernehmen (wie bei der öffentlichen Anmeldung), sonst das gewählte Standardthema.
-            $segment = NewsletterSettings::slug($cols[3] ?? '');
+            $segment = NewsletterSettings::slug($cols['segment'] ?? '');
+            $status = self::importStatus(strtolower($cols['status'] ?? ''), $mode);
             $result = $this->repo->saveSubscriber([
                 'email' => $email,
-                'first_name' => $cols[1] ?? '',
-                'last_name' => $cols[2] ?? '',
+                'first_name' => $cols['first_name'] ?? '',
+                'last_name' => $cols['last_name'] ?? '',
                 'segment_slug' => $segment !== '' && isset($segments[$segment]) ? $segment : $segmentDefault,
-                'status' => $mode,
+                'locale' => strtolower($cols['language'] ?? '') === 'en' ? 'en' : 'de',
+                'status' => $status,
                 'source' => 'import',
                 'consent_text' => (string) __('newsletter.admin.import_consent_note'),
             ]);
             if (!empty($result['success'])) {
                 $created++;
-                if ($mode === 'pending' && ($row = $this->repo->subscriber((int) $result['id'])) !== null) {
-                    NewsletterMailer::sendConfirmation($row);
+                if ($status === 'pending' && ($row = $this->repo->subscriber((int) $result['id'])) !== null) {
+                    NewsletterMailer::sendConfirmation($row, true);
                 }
             }
         }
 
         return ['success' => true, 'message' => sprintf((string) __('newsletter.admin.import_done'), $created, $skipped, $invalid)] + $redirect;
+    }
+
+    /**
+     * Zellen einer Exportzeile in der Reihenfolge von EXPORT_COLUMNS, gegen Formel-Injection in Tabellenprogrammen geschützt
+     * (zentral, auch mit führenden Leerzeichen und Vollbreiten-Zeichen; der Import entfernt den vorangestellten Tab beim Trimmen).
+     *
+     * @param array<string, mixed> $row
+     * @return list<string>
+     */
+    public static function exportCells(array $row): array
+    {
+        $cells = [$row['email'], $row['first_name'], $row['last_name'], $row['status'], $row['segment_slug'], $row['locale'] ?? 'de', $row['source'], $row['created_at'], $row['consent_at'] ?? '', $row['confirmed_at'] ?? '', $row['unsubscribed_at'] ?? '', (int) ($row['user_id'] ?? 0) > 0 ? (string) (int) $row['user_id'] : ''];
+
+        return array_map(static fn (mixed $v): string => CsvExchange::sanitizeCell($v), $cells);
+    }
+
+    /**
+     * Spalten einer Kopfzeile (Index => Feld) oder `null`, wenn die erste Zeile keine Kopfzeile ist (keine Zelle mit einer bekannten
+     * Bezeichnung der E-Mail-Spalte). Unbekannte Spalten werden ignoriert, die Reihenfolge ist beliebig.
+     *
+     * @param array<int, string|null> $cells
+     * @return array<int, string>|null
+     */
+    public static function importColumns(array $cells): ?array
+    {
+        $normalize = static fn (string $label): string => trim((string) preg_replace('/[\s\-]+/u', '_', mb_strtolower(trim($label, " \t\n\r\0\x0B\"'\u{FEFF}"))), '_');
+        $columns = [];
+        foreach ($cells as $index => $label) {
+            $label = $normalize((string) $label);
+            foreach (self::IMPORT_HEADER_ALIASES as $field => $aliases) {
+                if (in_array($label, $aliases, true) && !in_array($field, $columns, true)) {
+                    $columns[$index] = $field;
+                    break;
+                }
+            }
+        }
+
+        // Kopfzeile nur mit einer E-Mail-Spalte (sonst ist die erste Zeile eine Datenzeile).
+        return in_array('email', $columns, true) ? $columns : null;
+    }
+
+    /**
+     * Status eines importierten Eintrags: „unsubscribed“ und „bounced“ aus der Datei bleiben (keine Reaktivierung, keine Mail),
+     * „pending“ bleibt unbestätigt; sonst gilt die Auswahl im Formular.
+     */
+    public static function importStatus(string $fromFile, string $mode): string
+    {
+        return in_array($fromFile, ['unsubscribed', 'bounced', 'pending'], true) ? $fromFile : $mode;
     }
 
     /** @param array<string, mixed> $post */

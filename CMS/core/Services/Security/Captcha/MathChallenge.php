@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace CMS\Services\Security\Captcha;
 
+use CMS\Security;
 use CMS\Services\Security\CaptchaService;
 
 if (!defined('ABSPATH')) {
@@ -22,6 +23,51 @@ if (!defined('ABSPATH')) {
 final class MathChallenge
 {
     public const OPERATORS = ['plus', 'minus', 'times'];
+
+    /**
+     * Audit 4.3.6 RACE-05 (Entscheidung F8-7): Die Rechenaufgabe steht als Klartext im HTML; ein Skript löst sie ohne Rechenaufwand.
+     * Als Alternative zu Proof-of-Work und Bild (barrierefrei, WCAG 1.1.1) zählt sie deshalb je IP (IPv6 je /64) höchstens
+     * ALTERNATIVE_LIMIT-mal je ALTERNATIVE_WINDOW; darüber gilt nur noch das eigentliche Verfahren. Das Verfahren „math“ selbst
+     * (vom Betreiber gewählt oder Rückfall) ist nicht begrenzt. Das Captcha bremst gezielte Skripte, verhindert sie aber nicht.
+     */
+    public const ALTERNATIVE_ACTION = 'captcha_math';
+    public const ALTERNATIVE_LIMIT = 3;
+    public const ALTERNATIVE_WINDOW = 3600;
+
+    /**
+     * Standard-Schranke der Alternative: zählt eine richtig gelöste Rechenaufgabe atomar je IP (`Security::consumeDbRateLimit()`);
+     * true = angenommen. Ohne zuordenbare IP (Konsole, Nulladresse) ohne Zählung angenommen.
+     *
+     * @return \Closure(): bool
+     */
+    public static function defaultAlternativeGate(): \Closure
+    {
+        return static function (): bool {
+            $ip = Security::getClientIp();
+            if (filter_var($ip, FILTER_VALIDATE_IP) === false || in_array(inet_pton($ip), [inet_pton('0.0.0.0'), inet_pton('::')], true)) {
+                return true;
+            }
+
+            return Security::consumeDbRateLimit($ip, self::ALTERNATIVE_ACTION, self::ALTERNATIVE_LIMIT, self::ALTERNATIVE_WINDOW);
+        };
+    }
+
+    /**
+     * Prüft die Rechenaufgabe als Alternative eines anderen Verfahrens: richtig gelöst und innerhalb der Grenze je IP.
+     *
+     * @param (\Closure(): bool)|null $gate Standard defaultAlternativeGate()
+     */
+    public static function checkAlternative(mixed $given, int $expected, ?\Closure $gate = null): bool
+    {
+        if (!self::check($given, $expected)) {
+            return false;
+        }
+        try {
+            return (bool) ($gate ?? self::defaultAlternativeGate())();
+        } catch (\Throwable) {
+            return false;
+        }
+    }
 
     /**
      * @param \Closure(int, int): int $int

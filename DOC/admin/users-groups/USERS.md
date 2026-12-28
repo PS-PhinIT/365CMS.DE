@@ -67,6 +67,7 @@ Umgesetzt in `CMS/core/Services/EmailChangeService.php`.
 - Nach der Bestätigung per Link werden Gastbestellungen mit der neuen Adresse dem Konto zugeordnet.
 - Gehört die Adresse bereits einem anderen Konto, meldet der Adminbereich einen Fehler. Ändert sich nur die Groß-/Kleinschreibung, wird die Adresse sofort übernommen.
 - Höchstens 5 Änderungsanfragen je Konto und Stunde (gemeinsam mit dem Mitgliederbereich). Scheitert die Anfrage, speichert das Formular auch keine anderen Änderungen.
+- Seit 4.3.6 höchstens 3 Mails je Zieladresse und Stunde über alle Konten (`EmailChangeService::ADDRESS_LIMIT`). Darüber wird die Änderung ohne neue Mail gespeichert (Audit `user.email_change_requested` mit `address_limited`); ein zuvor versendeter Link an dieselbe ausstehende Adresse bleibt gültig. *Neue Adresse ohne Bestätigung übernehmen* ist davon nicht betroffen.
 - Audit-Einträge `user.email_change_requested`, `user.email_changed`, `user.email_change_cancelled`; Hooks siehe [../../core/HOOKS-REFERENCE.md](../../core/HOOKS-REFERENCE.md).
 
 ### Sitzungen & API-Tokens

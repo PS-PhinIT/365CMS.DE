@@ -887,6 +887,13 @@ final class CmsAuthPageService
         }
     }
 
+    /**
+     * Grenze je Konto (Reset anfordern) bzw. je Token (Reset ausführen). Audit 4.3.6 RACE-02: über
+     * Security::checkDbIdentifierRateLimit(), das unter einer Datenbanksperre einen Eintrag reserviert, den das folgende
+     * recordDbRateLimitAttempt() bestätigt. Vorher zählte hier ein SELECT ohne Reservierung, und parallele Anfragen von
+     * verschiedenen IP-Adressen für dasselbe Konto lasen alle denselben Stand (im Test 17 statt 5 Reset-Mails).
+     * Leere Kennung: gesperrt. Ohne nutzbare Datenbank: Grenze in der Sitzung.
+     */
     private function checkPasswordResetIdentifierRateLimit(string $identifier, string $action, int $maxAttempts, int $timeWindow): bool
     {
         $identifier = trim($identifier);
@@ -894,22 +901,11 @@ final class CmsAuthPageService
             return false;
         }
 
-        try {
-            $since = date('Y-m-d H:i:s', time() - $timeWindow);
-            $row = $this->db->get_row(
-                "SELECT COUNT(*) AS attempt_count FROM {$this->prefix}login_attempts WHERE username = ? AND action = ? AND attempted_at >= ?",
-                [Security::normalizeRateLimitIdentifier($identifier), Security::normalizeRateLimitAction($action), $since]
-            );
-
-            return (int) ($row->attempt_count ?? 0) < $maxAttempts;
-        } catch (\Throwable $e) {
-            $this->logger->warning('Passwort-Reset Identifier-Rate-Limit konnte nicht geprüft werden.', [
-                'action' => $action,
-                'exception' => $e->getMessage(),
-            ]);
+        return Security::checkDbIdentifierRateLimit($identifier, $action, $maxAttempts, $timeWindow, function () use ($identifier, $action, $maxAttempts, $timeWindow): bool {
+            $this->logger->warning('Passwort-Reset Identifier-Rate-Limit konnte nicht geprüft werden.', ['action' => $action]);
 
             return Security::checkRateLimit('forgot_identifier_' . $action . '_' . hash('sha256', $identifier), $maxAttempts, $timeWindow);
-        }
+        });
     }
 
     /** @param array{success:bool,message:string} $result */

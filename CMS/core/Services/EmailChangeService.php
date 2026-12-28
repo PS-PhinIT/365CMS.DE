@@ -41,8 +41,15 @@ final class EmailChangeService
 
     private const REQUEST_LIMIT = 5;
     private const REQUEST_WINDOW = 3600;
-    private const ADDRESS_NOTICE_LIMIT = 3;
-    private const ADDRESS_NOTICE_WINDOW = 3600;
+    /**
+     * Audit 4.3.6 RACE-04: Mails an eine Zieladresse (Bestätigungslink oder Hinweis „Adresse schon vergeben“) je Stunde, über alle
+     * Konten und IPs. Ohne diese Grenze ließ sich jede fremde Adresse über frisch registrierte Konten mit Bestätigungsmails fluten
+     * (5 je Konto und Stunde). Gezählt wird atomar vor dem Versand (`Security::consumeDbIdentifierRateLimit()`).
+     */
+    public const ADDRESS_LIMIT = 3;
+    public const ADDRESS_WINDOW = 3600;
+    /** Aktion in `login_attempts` für ADDRESS_LIMIT (Kennung `addr:` + Hash der Adresse). */
+    public const ADDRESS_ACTION = 'email_change_addr';
     private const CONFIRM_IP_LIMIT = 10;
     private const CONFIRM_IP_WINDOW = 900;
 
@@ -135,6 +142,32 @@ final class EmailChangeService
         $addressInUse = $this->isAddressUsedByOtherAccount($newEmail, $userId);
         if ($addressInUse && $revealConflict) {
             return ['success' => false, 'message' => 'Diese E-Mail-Adresse wird bereits von einem anderen Konto verwendet.', 'pending' => false];
+        }
+
+        // RACE-04: höchstens ADDRESS_LIMIT Mails je Zieladresse und Stunde. Darüber wird der Antrag gespeichert, aber keine Mail
+        // versendet; dieselbe Meldung für vergebene und freie Adressen (keine Auskunft über fremde Konten). War die Adresse schon die
+        // ausstehende, bleibt der zuletzt versendete Link gültig.
+        if (!self::claimAddressMail($newEmail)) {
+            $samePending = strcasecmp((string) ($this->getMeta($userId, self::META_PENDING) ?? ''), $newEmail) === 0
+                && (int) ($this->getMeta($userId, self::META_EXPIRES) ?? 0) >= time();
+            if (!$samePending) {
+                $this->setMeta($userId, self::META_PENDING, $newEmail);
+                $this->setMeta($userId, self::META_TOKEN, self::tokenHash(bin2hex(random_bytes(32)), $newEmail));
+                $this->setMeta($userId, self::META_EXPIRES, (string) (time() + self::TOKEN_TTL_SECONDS));
+            }
+            $this->audit('user.email_change_requested', 'Änderung der E-Mail-Adresse angefordert; Mail wegen der Grenze je Adresse nicht versendet.', $userId, [
+                'initiator' => $initiator,
+                'link_sent' => false,
+                'address_limited' => true,
+                'previous_link_valid' => $samePending,
+            ], 'warning');
+
+            return [
+                'success' => true,
+                'message' => 'An ' . $newEmail . ' wurde in der letzten Stunde bereits ein Bestätigungslink versendet. Bitte nutze den zuletzt erhaltenen Link'
+                    . ' oder fordere die Änderung später erneut an. Bis zur Bestätigung bleibt ' . $currentEmail . ' aktiv.',
+                'pending' => true,
+            ];
         }
 
         $token = bin2hex(random_bytes(32));
@@ -433,17 +466,22 @@ final class EmailChangeService
     }
 
     /**
+     * Belegt einen der ADDRESS_LIMIT Plätze der Zieladresse (atomar: erst eintragen, dann nachzählen); false, wenn alle belegt sind.
+     */
+    public static function claimAddressMail(string $email): bool
+    {
+        $identifier = 'addr:' . substr(hash('sha256', strtolower(trim($email))), 0, 40);
+
+        return Security::consumeDbIdentifierRateLimit($identifier, self::ADDRESS_ACTION, self::ADDRESS_LIMIT, self::ADDRESS_WINDOW);
+    }
+
+    /**
      * Hinweis an den Inhaber einer Adresse, die ein anderes Konto übernehmen wollte; höchstens
-     * ADDRESS_NOTICE_LIMIT Mails je Adresse und Stunde.
+     * ADDRESS_LIMIT Mails je Adresse und Stunde (gemeinsam mit den Bestätigungslinks).
      */
     private function sendAddressInUseNotice(string $email): bool
     {
-        $identifier = 'addr:' . strtolower($email);
-        if (!Security::checkDbIdentifierRateLimit($identifier, 'email_change_notice', self::ADDRESS_NOTICE_LIMIT, self::ADDRESS_NOTICE_WINDOW)) {
-            return true;
-        }
-        Security::recordDbRateLimitAttempt(Security::getClientIp(), 'email_change_notice', $identifier);
-
+        // Grenze je Adresse: bereits in request() über claimAddressMail() belegt (RACE-04).
         $siteName = $this->siteName();
         $loginUrl = '';
         try {

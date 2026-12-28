@@ -658,10 +658,74 @@ class Security
     }
 
     /**
+     * Audit 4.3.6 AUTH-04: Präfixlänge, auf die IPv6-Adressen für Rate-Limits gebündelt werden. Hoster und Anschlüsse
+     * vergeben in der Regel ein ganzes /64; je Adresse gezählt, ließ sich jedes IP-Limit durch Adresswechsel umgehen.
+     * IPv4 zählt weiter je Adresse. Wie `Services\Community\Support\IpHash::rateSubject()` (gemeinsame Hilfsfunktion).
+     */
+    public const RATE_LIMIT_IPV6_PREFIX = 64;
+
+    /** RACE-02: höchste Wartezeit (Sekunden) auf die Sperre einer Ratenbegrenzung, bevor ohne Sperre gezählt wird. */
+    public const RATE_LIMIT_LOCK_WAIT = 2;
+
+    /**
+     * RACE-02: Aktionen, die checkDbRateLimit() ohne Sperre der Datenbank prüft (heißer Pfad: jede API-Anfrage, jede Suche,
+     * jede Anmeldung). Alle anderen Aktionen (Registrierung, Passkey-Login, Passwort-Reset, Zahlungs-Webhook, Formulare …)
+     * legen „eintragen, nachzählen“ unter `GET_LOCK` und ergeben so auch bei gleichzeitigen Anfragen genau das Limit.
+     */
+    public const RATE_LIMIT_UNLOCKED_ACTIONS = ['api', 'site_search', 'login'];
+
+    /** @var array<string, int> Schlüssel => ID der eigenen, noch nicht bestätigten Reservierung (RACE-02) */
+    private static array $rateLimitPending = [];
+    /** @var array<string, bool> Schlüssel, für die diese Anfrage schon einen gezählten Eintrag hat */
+    private static array $rateLimitHeld = [];
+    /** @var array<string, list<int>> „IP|Aktion|Kennung“ => IDs der eigenen Einträge (für releaseDbRateLimitAttempt()) */
+    private static array $rateLimitOwn = [];
+    /** @var array<int, string> ID einer Reservierung => „IP|Kennung“, mit denen sie geschrieben wurde (Bestätigung ohne UPDATE) */
+    private static array $rateLimitPendingRows = [];
+    /** @var list<string> von withRateLimitLocks() gehaltene, noch nicht freigegebene Sperren */
+    private static array $rateLimitLocks = [];
+    private static bool $rateLimitShutdownRegistered = false;
+
+    /**
+     * Schlüssel einer Client-IP in `login_attempts.ip_address` (AUTH-04): IPv6 als Netzadresse des /64 (`2001:db8:1:2::`),
+     * IPv4 in IPv6 (`::ffff:198.51.100.7`) als IPv4, IPv4 und alles andere unverändert. Die Netzadresse ist selbst eine gültige
+     * IP (Spalte VARCHAR(45), Maskierung in Berichten wie bisher).
+     */
+    public static function rateLimitIp(string $ip): string
+    {
+        $ip = trim($ip);
+        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false) {
+            return $ip;
+        }
+        $subject = Services\Community\Support\IpHash::rateSubject($ip);
+        if ($subject === null) {
+            return $ip;
+        }
+
+        return str_ends_with($subject, '/' . self::RATE_LIMIT_IPV6_PREFIX) ? substr($subject, 0, -strlen('/' . self::RATE_LIMIT_IPV6_PREFIX)) : $subject;
+    }
+
+    /**
      * H-05: Rate-Limiting auf Datenbankbasis (IP + Action)
      *
-     * Zählt Login-Versuche aus der DB-Tabelle `login_attempts` – erkennt so auch
-     * verteilte Brute-Force-Angriffe über mehrere Sessions/Browser/IPs-Ranges.
+     * Zählt Versuche aus der DB-Tabelle `login_attempts` – erkennt so auch verteilte Brute-Force-Angriffe über mehrere
+     * Sessions/Browser. IPv6-Adressen zählen je /64 (AUTH-04, `rateLimitIp()`).
+     *
+     * Audit 4.3.6 RACE-02: atomar. Statt nur zu lesen, reserviert die Prüfung zuerst einen eigenen Eintrag und zählt ihn mit
+     * (erlaubt, solange höchstens `$maxAttempts` Einträge im Fenster liegen). Parallele Anfragen sehen sich so gegenseitig,
+     * statt alle denselben Stand unter dem Limit zu lesen. Ein abgelehnter Versuch nimmt seine Reservierung sofort zurück.
+     * Ein späteres recordDbRateLimitAttempt() derselben Anfrage (gleiche IP, gleiche Aktion) bestätigt die Reservierung, statt
+     * eine zweite Zeile zu schreiben; ohne Bestätigung verfällt sie am Ende der Anfrage. Für die Aufrufer bleibt die Wirkung
+     * wie bisher („prüfen, dann bei Bedarf zählen“), nur ohne Lücke zwischen Prüfen und Zählen. Hat die Anfrage für IP und
+     * Aktion schon einen gezählten Eintrag (Muster „erst zählen, dann prüfen“ mit `$maxAttempts + 1`), zählt die Prüfung nur.
+     *
+     * Eintragen und Nachzählen laufen unter einer Sperre der Datenbank (`GET_LOCK` je IP und Aktion, eine Abfrage mehr): auch
+     * gleichzeitige Anfragen ergeben genau das Limit. Ausnahme sind die Aktionen in RATE_LIMIT_UNLOCKED_ACTIONS (API, Suche,
+     * Anmeldung), die wie bisher zwei Abfragen kosten (Eintrag, Zählung; die Bestätigung schreibt nur, wenn sich IP oder Kennung
+     * ändern). Auch dort kommen nie mehr als `$maxAttempts` gleichzeitige Anfragen durch; treffen viele genau an der Grenze
+     * zusammen, können die gerade eingetragenen und gleich wieder zurückgenommenen Reservierungen abgelehnter Anfragen eine
+     * weitere Anfrage mit ablehnen. Deshalb prüft dort eine Ablehnung einmal unter der Sperre nach (nur abgelehnte Anfragen
+     * kosten die zusätzlichen Abfragen); danach ist das Ergebnis höchstens noch knapp zu streng, nie zu großzügig.
      *
      * @param  string $ip          Client-IP (aus getClientIp())
      * @param  string $action      Aktion-Bezeichner, z. B. 'login'
@@ -675,37 +739,165 @@ class Security
         int $maxAttempts = 5,
         int $timeWindow = 300
     ): bool {
+        $key = self::rateLimitIp($ip);
+        $normalizedAction = self::normalizeRateLimitAction($action);
+        $pendingKey = self::rateLimitKey('ip', $normalizedAction, $key);
+
         try {
-            $db = Database::instance();
-            $prefix = $db->getPrefix();
-            $since  = date('Y-m-d H:i:s', time() - $timeWindow);
-            // H-05: Datenbankbasiertes Zählen – IP + Action-Feld berücksichtigen
-            // (schützt auch gegen verteilte Brute-Force über mehrere Sessions)
-            $stmt = $db->prepare(
-                "SELECT COUNT(*) AS attempt_count
-                   FROM {$prefix}login_attempts
-                  WHERE ip_address = ?
-                    AND action = ?
-                    AND attempted_at >= ?"
-            );
-            $stmt->execute([$ip, self::normalizeRateLimitAction($action), $since]);
-            $row = $stmt->fetch(\PDO::FETCH_OBJ);
+            if (isset(self::$rateLimitPending[$pendingKey])) {
+                // Eigene, noch unbestätigte Reservierung zählt mit: erlaubt bis einschließlich $maxAttempts.
+                $allowed = self::countDbRateLimitByIp($key, $normalizedAction, $timeWindow) <= $maxAttempts;
+            } elseif (isset(self::$rateLimitHeld[$pendingKey]) || !self::reservable($key, $normalizedAction)) {
+                $allowed = self::countDbRateLimitByIp($key, $normalizedAction, $timeWindow) < $maxAttempts;
+            } else {
+                $reserve = static function () use ($key, $normalizedAction, $timeWindow, $maxAttempts, $pendingKey): bool {
+                    try {
+                        $id = self::insertRateLimitRow($key, $normalizedAction, '');
+                    } catch (\Throwable) {
+                        // Ohne Schreibrecht/Tabelle wie bisher nur zählen.
+                        $id = null;
+                    }
+                    if ($id === null) {
+                        return self::countDbRateLimitByIp($key, $normalizedAction, $timeWindow) < $maxAttempts;
+                    }
+                    if (self::countDbRateLimitByIp($key, $normalizedAction, $timeWindow) <= $maxAttempts) {
+                        self::rememberPending($pendingKey, $id, $key, '');
 
-            $count = (int) ($row->attempt_count ?? 0);
+                        return true;
+                    }
+                    self::deleteRateLimitRows([$id]);
 
-            // Gelegentlich alte Einträge bereinigen (1:20 Chance pro Request)
-            if (random_int(1, 20) === 1) {
-                $cutoff = date('Y-m-d H:i:s', time() - max($timeWindow * 4, 86400));
-                $del = $db->prepare("DELETE FROM {$prefix}login_attempts WHERE attempted_at < ?");
-                $del->execute([$cutoff]);
+                    return false;
+                };
+                if (in_array($normalizedAction, self::RATE_LIMIT_UNLOCKED_ACTIONS, true)) {
+                    // Heißer Pfad (API, Suche, Anmeldung) ohne Sperre: keine zusätzliche Abfrage gegenüber früher. Nur eine
+                    // Ablehnung prüft noch einmal unter der Sperre, weil gleichzeitige, gleich wieder zurückgenommene
+                    // Reservierungen sonst an der Grenze alle Anfragen einer IP ablehnen könnten.
+                    $allowed = $reserve() || self::withRateLimitLocks([$pendingKey], $reserve);
+                } else {
+                    $allowed = self::withRateLimitLocks([$pendingKey], $reserve);
+                }
             }
 
-            return $count < $maxAttempts;
+            self::maybePruneRateLimitRows($timeWindow);
 
+            return $allowed;
         } catch (\Throwable $e) {
             error_log('Security::checkDbRateLimit() Fehler (Fallback auf Session): ' . self::sanitizeDiagnosticText($e->getMessage()));
             // Fallback auf Session-basiertes Rate-Limiting wenn DB nicht verfügbar
-            return self::checkRateLimit('db_rl_' . $action . '_' . $ip, $maxAttempts, $timeWindow);
+            return self::checkRateLimit('db_rl_' . $action . '_' . $key, $maxAttempts, $timeWindow);
+        }
+    }
+
+    /**
+     * RACE-02: Prüft und zählt in einem Schritt („erst eintragen, dann nachzählen“). Erlaubt, solange mit dem eigenen Eintrag
+     * höchstens `$maxAttempts` Einträge je IP (IPv6 je /64) und Aktion im Fenster liegen; ein abgelehnter Versuch nimmt seinen
+     * Eintrag zurück und verlängert die Sperre damit nicht. Der Eintrag bleibt bei Erfolg stehen (gezählter Versuch).
+     */
+    public static function consumeDbRateLimit(string $ip, string $action, int $maxAttempts, int $timeWindow, string $username = ''): bool
+    {
+        $key = self::rateLimitIp($ip);
+        $normalizedAction = self::normalizeRateLimitAction($action);
+
+        try {
+            if (!self::reservable($key, $normalizedAction)) {
+                return self::countDbRateLimitByIp($key, $normalizedAction, $timeWindow) < $maxAttempts;
+            }
+
+            return self::withRateLimitLocks([self::rateLimitKey('ip', $normalizedAction, $key)], static function () use ($key, $normalizedAction, $username, $timeWindow, $maxAttempts): bool {
+                $id = self::insertRateLimitRow($key, $normalizedAction, $username);
+                if ($id === null) {
+                    throw new \RuntimeException('Eintrag in login_attempts nicht möglich.');
+                }
+                if (self::countDbRateLimitByIp($key, $normalizedAction, $timeWindow) > $maxAttempts) {
+                    self::deleteRateLimitRows([$id]);
+
+                    return false;
+                }
+                self::rememberOwn($key, $normalizedAction, $username, $id);
+
+                return true;
+            });
+        } catch (\Throwable $e) {
+            error_log('Security::consumeDbRateLimit() Fehler (Fallback auf Session): ' . self::sanitizeDiagnosticText($e->getMessage()));
+
+            return self::checkRateLimit('db_rl_' . $action . '_' . $key, $maxAttempts, $timeWindow);
+        }
+    }
+
+    /**
+     * RACE-02/RACE-04: wie consumeDbRateLimit(), aber je Kennung (Konto, Zieladresse), unabhängig von der IP. Die Zeile trägt die
+     * Client-IP dieser Anfrage. Bei Datenbankfehlern erlaubt (wie countDbIdentifierAttempts()); leere Kennung: erlaubt.
+     */
+    public static function consumeDbIdentifierRateLimit(string $identifier, string $action, int $maxAttempts, int $timeWindow): bool
+    {
+        $identifier = self::normalizeRateLimitIdentifier($identifier);
+        $normalizedAction = self::normalizeRateLimitAction($action);
+        if ($identifier === '' || $normalizedAction === '') {
+            return true;
+        }
+
+        try {
+            $ip = self::rateLimitIp(self::getClientIp());
+
+            return self::withRateLimitLocks([self::rateLimitKey('id', $normalizedAction, $identifier)], static function () use ($ip, $identifier, $normalizedAction, $timeWindow, $maxAttempts): bool {
+                $id = self::insertRateLimitRow(filter_var($ip, FILTER_VALIDATE_IP) ? $ip : '0.0.0.0', $normalizedAction, $identifier);
+                if ($id === null) {
+                    return self::countDbIdentifierAttempts($identifier, $normalizedAction, $timeWindow) < $maxAttempts;
+                }
+                if (self::countDbIdentifierAttempts($identifier, $normalizedAction, $timeWindow) > $maxAttempts) {
+                    self::deleteRateLimitRows([$id]);
+
+                    return false;
+                }
+
+                return true;
+            });
+        } catch (\Throwable $e) {
+            error_log('Security::consumeDbIdentifierRateLimit() Fehler: ' . self::sanitizeDiagnosticText($e->getMessage()));
+
+            return true;
+        }
+    }
+
+    /**
+     * RACE-02 (Kommentare): ein gemeinsames Kontingent je IP (IPv6 je /64) oder Kennung (z. B. E-Mail-Adresse): gezählt werden alle
+     * Einträge der Aktion, die zur IP oder zur Kennung passen. Atomar wie consumeDbRateLimit(). Ergänzt eine eigene Zählung des
+     * Aufrufers; bei Datenbankfehlern deshalb erlaubt (wie countDbIdentifierAttempts()).
+     */
+    public static function consumeDbRateLimitEither(string $ip, string $identifier, string $action, int $maxAttempts, int $timeWindow): bool
+    {
+        $key = self::rateLimitIp($ip);
+        $identifier = self::normalizeRateLimitIdentifier($identifier);
+        $normalizedAction = self::normalizeRateLimitAction($action);
+        if ($identifier === '') {
+            return self::consumeDbRateLimit($ip, $action, $maxAttempts, $timeWindow);
+        }
+
+        try {
+            $locks = [self::rateLimitKey('ip', $normalizedAction, $key), self::rateLimitKey('id', $normalizedAction, $identifier)];
+
+            return self::withRateLimitLocks($locks, static function () use ($key, $identifier, $normalizedAction, $timeWindow, $maxAttempts): bool {
+                $id = self::insertRateLimitRow(self::reservable($key, $normalizedAction) ? $key : '0.0.0.0', $normalizedAction, $identifier);
+                if ($id === null) {
+                    throw new \RuntimeException('Eintrag in login_attempts nicht möglich.');
+                }
+                $count = self::countRateLimitRows(
+                    'action = ? AND attempted_at >= ? AND (ip_address = ? OR username = ?)',
+                    [$normalizedAction, date('Y-m-d H:i:s', time() - $timeWindow), $key, $identifier]
+                );
+                if ($count > $maxAttempts) {
+                    self::deleteRateLimitRows([$id]);
+
+                    return false;
+                }
+
+                return true;
+            });
+        } catch (\Throwable $e) {
+            error_log('Security::consumeDbRateLimitEither() Fehler: ' . self::sanitizeDiagnosticText($e->getMessage()));
+
+            return true;
         }
     }
 
@@ -721,10 +913,8 @@ class Security
         }
 
         try {
-            $db = Database::instance();
-
-            return (int) $db->get_var(
-                "SELECT COUNT(*) FROM {$db->getPrefix()}login_attempts WHERE username = ? AND action = ? AND attempted_at >= ?",
+            return self::countRateLimitRows(
+                'username = ? AND action = ? AND attempted_at >= ?',
                 [$identifier, self::normalizeRateLimitAction($action), date('Y-m-d H:i:s', time() - $timeWindow)]
             );
         } catch (\Throwable $e) {
@@ -736,10 +926,63 @@ class Security
 
     /**
      * Rate-Limit je Kennung (siehe countDbIdentifierAttempts()); true = erlaubt.
+     *
+     * RACE-02: atomar wie checkDbRateLimit(): reserviert einen Eintrag (Kennung, Client-IP), den ein folgendes
+     * recordDbRateLimitAttempt() derselben Anfrage mit derselben Aktion und Kennung bestätigt; sonst verfällt er am Ende der Anfrage.
+     *
+     * Ohne nutzbare Datenbank (Eintragen und Zählen scheitern) ist der Versuch erlaubt, wie countDbIdentifierAttempts(). Wer dann
+     * strenger sein will (Passwort-Reset, erneuter Versand der Bestätigungsmail), übergibt `$onDbError` (z. B. eine Grenze in der
+     * Sitzung über checkRateLimit()); dessen Ergebnis gilt dann.
+     *
+     * @param (\Closure(): bool)|null $onDbError
      */
-    public static function checkDbIdentifierRateLimit(string $identifier, string $action, int $maxAttempts, int $timeWindow): bool
+    public static function checkDbIdentifierRateLimit(string $identifier, string $action, int $maxAttempts, int $timeWindow, ?\Closure $onDbError = null): bool
     {
-        return self::countDbIdentifierAttempts($identifier, $action, $timeWindow) < $maxAttempts;
+        $identifier = self::normalizeRateLimitIdentifier($identifier);
+        $normalizedAction = self::normalizeRateLimitAction($action);
+        $pendingKey = self::rateLimitKey('id', $normalizedAction, $identifier);
+        if ($identifier === '' || $normalizedAction === '') {
+            return self::countDbIdentifierAttempts($identifier, $action, $timeWindow) < $maxAttempts;
+        }
+        if (isset(self::$rateLimitPending[$pendingKey])) {
+            return self::countDbIdentifierAttempts($identifier, $normalizedAction, $timeWindow) <= $maxAttempts;
+        }
+        if (isset(self::$rateLimitHeld[$pendingKey])) {
+            return self::countDbIdentifierAttempts($identifier, $normalizedAction, $timeWindow) < $maxAttempts;
+        }
+
+        return self::withRateLimitLocks([$pendingKey], static function () use ($identifier, $normalizedAction, $timeWindow, $maxAttempts, $pendingKey, $onDbError): bool {
+            $ip = self::rateLimitIp(self::getClientIp());
+            $rowIp = filter_var($ip, FILTER_VALIDATE_IP) ? $ip : '0.0.0.0';
+            try {
+                $id = self::insertRateLimitRow($rowIp, $normalizedAction, $identifier);
+            } catch (\Throwable) {
+                $id = null;
+            }
+            if ($id === null) {
+                if ($onDbError === null) {
+                    return self::countDbIdentifierAttempts($identifier, $normalizedAction, $timeWindow) < $maxAttempts;
+                }
+                try {
+                    return self::countRateLimitRows(
+                        'username = ? AND action = ? AND attempted_at >= ?',
+                        [$identifier, $normalizedAction, date('Y-m-d H:i:s', time() - $timeWindow)]
+                    ) < $maxAttempts;
+                } catch (\Throwable $e) {
+                    error_log('Security::checkDbIdentifierRateLimit() Fehler (Ersatzgrenze des Aufrufers): ' . self::sanitizeDiagnosticText($e->getMessage()));
+
+                    return (bool) $onDbError();
+                }
+            }
+            if (self::countDbIdentifierAttempts($identifier, $normalizedAction, $timeWindow) <= $maxAttempts) {
+                self::rememberPending($pendingKey, $id, $rowIp, $identifier);
+
+                return true;
+            }
+            self::deleteRateLimitRows([$id]);
+
+            return false;
+        });
     }
 
     /**
@@ -773,6 +1016,10 @@ class Security
         return substr(hash('sha256', $identifier), 0, self::RATE_LIMIT_IDENTIFIER_MAX_LENGTH);
     }
 
+    /**
+     * Zählt einen Versuch. Hat diese Anfrage für IP und Aktion (bzw. Aktion und Kennung) eine offene Reservierung aus
+     * checkDbRateLimit()/checkDbIdentifierRateLimit(), wird diese bestätigt (RACE-02) statt eine zweite Zeile zu schreiben.
+     */
     public static function recordDbRateLimitAttempt(string $ip, string $action, string $username = ''): void
     {
         if (!filter_var($ip, FILTER_VALIDATE_IP)) {
@@ -784,12 +1031,42 @@ class Security
             return;
         }
         $username = self::normalizeRateLimitIdentifier($username);
+        $key = self::rateLimitIp($ip);
+        $ipKey = self::rateLimitKey('ip', $action, $key);
+        $idKey = $username !== '' ? self::rateLimitKey('id', $action, $username) : null;
 
         try {
-            $db = Database::instance();
-            $prefix = $db->getPrefix();
-            $stmt = $db->prepare("INSERT INTO {$prefix}login_attempts (username, ip_address, action, attempted_at) VALUES (?, ?, ?, NOW())");
-            $stmt->execute([$username, $ip, $action]);
+            $pending = array_values(array_unique(array_filter([
+                self::$rateLimitPending[$ipKey] ?? null,
+                $idKey !== null ? (self::$rateLimitPending[$idKey] ?? null) : null,
+            ], static fn (?int $id): bool => $id !== null)));
+            unset(self::$rateLimitPending[$ipKey]);
+            if ($idKey !== null) {
+                unset(self::$rateLimitPending[$idKey]);
+            }
+
+            $id = null;
+            if ($pending !== []) {
+                $id = array_shift($pending);
+                if ((self::$rateLimitPendingRows[$id] ?? '') !== $key . '|' . $username) {
+                    $db = Database::instance();
+                    $db->execute("UPDATE {$db->getPrefix()}login_attempts SET ip_address = ?, username = ? WHERE id = ?", [$key, $username, $id]);
+                }
+                foreach ([$id, ...$pending] as $done) {
+                    unset(self::$rateLimitPendingRows[$done]);
+                }
+                self::deleteRateLimitRows($pending);
+            } else {
+                $id = self::insertRateLimitRow($key, $action, $username);
+            }
+
+            self::$rateLimitHeld[$ipKey] = true;
+            if ($idKey !== null) {
+                self::$rateLimitHeld[$idKey] = true;
+            }
+            if ($id !== null) {
+                self::rememberOwn($key, $action, $username, $id);
+            }
         } catch (\Throwable $e) {
             error_log('Security::recordDbRateLimitAttempt() Fehler: ' . self::sanitizeDiagnosticText($e->getMessage()));
         }
@@ -824,18 +1101,204 @@ class Security
     /**
      * Nimmt den jüngsten eigenen Eintrag wieder zurück. Für Limits, die den Versuch vor der teuren Prüfung
      * zählen (damit parallele Anfragen einander sehen) und ihn bei Erfolg nicht als Fehlversuch behalten.
+     * RACE-02: gelöscht wird die Zeile, die diese Anfrage selbst geschrieben hat (nicht die einer parallelen Anfrage mit
+     * derselben IP); nur ohne eigene Zeile wie bisher die jüngste passende.
      */
     public static function releaseDbRateLimitAttempt(string $ip, string $action, string $username = ''): void
     {
+        $key = self::rateLimitIp($ip);
+        $action = self::normalizeRateLimitAction($action);
+        $username = self::normalizeRateLimitIdentifier($username);
+        $ownKey = $key . '|' . $action . '|' . $username;
+
         try {
             $db = Database::instance();
-            $db->execute(
-                "DELETE FROM {$db->getPrefix()}login_attempts WHERE ip_address = ? AND action = ? AND username = ? ORDER BY id DESC LIMIT 1",
-                [$ip, self::normalizeRateLimitAction($action), self::normalizeRateLimitIdentifier($username)]
-            );
+            $own = self::$rateLimitOwn[$ownKey] ?? [];
+            if ($own !== []) {
+                $id = array_pop($own);
+                self::$rateLimitOwn[$ownKey] = $own;
+                $db->execute("DELETE FROM {$db->getPrefix()}login_attempts WHERE id = ?", [$id]);
+            } else {
+                $db->execute(
+                    "DELETE FROM {$db->getPrefix()}login_attempts WHERE ip_address = ? AND action = ? AND username = ? ORDER BY id DESC LIMIT 1",
+                    [$key, $action, $username]
+                );
+            }
+            if ($own === []) {
+                unset(self::$rateLimitHeld[self::rateLimitKey('ip', $action, $key)]);
+                if ($username !== '') {
+                    unset(self::$rateLimitHeld[self::rateLimitKey('id', $action, $username)]);
+                }
+            }
         } catch (\Throwable $e) {
             error_log('Security::releaseDbRateLimitAttempt() Fehler: ' . self::sanitizeDiagnosticText($e->getMessage()));
         }
+    }
+
+    /**
+     * Gibt die offenen Reservierungen dieser Anfrage frei (Prüfungen ohne anschließendes recordDbRateLimitAttempt()).
+     * Läuft automatisch am Ende der Anfrage; lange laufende Prozesse (Worker, Tests) rufen es nach jedem Auftrag auf.
+     */
+    public static function releasePendingRateLimitReservations(): void
+    {
+        $ids = array_values(self::$rateLimitPending);
+        self::$rateLimitPending = [];
+        self::$rateLimitPendingRows = [];
+        self::$rateLimitHeld = [];
+        self::$rateLimitOwn = [];
+        if ($ids !== []) {
+            try {
+                self::deleteRateLimitRows($ids);
+            } catch (\Throwable $e) {
+                error_log('Security::releasePendingRateLimitReservations() Fehler: ' . self::sanitizeDiagnosticText($e->getMessage()));
+            }
+        }
+    }
+
+    /**
+     * Führt „eintragen, nachzählen“ unter benannten Sperren der Datenbank aus (`GET_LOCK`, je Schlüssel, höchstens
+     * RATE_LIMIT_LOCK_WAIT Sekunden Wartezeit). Ohne Sperre wäre das Ergebnis weiter sicher (nie über dem Limit), parallele
+     * Anfragen sähen aber ihre noch nicht entschiedenen Einträge gegenseitig und lehnten unter Last mehr ab als nötig. Mehrere
+     * Sperren immer in sortierter Reihenfolge (keine Verklemmung). Ohne Sperrfunktion (andere Datenbank, Galera) läuft `$fn` ohne
+     * Sperre. Genutzt von den consume…-Methoden und checkDbIdentifierRateLimit() (seltene Aktionen: Kommentare, Newsletter,
+     * Captcha, E-Mail-Änderung) und von checkDbRateLimit() außer für RATE_LIMIT_UNLOCKED_ACTIONS.
+     *
+     * @param list<string> $keys
+     * @template T
+     * @param \Closure(): T $fn
+     * @return T
+     */
+    private static function withRateLimitLocks(array $keys, \Closure $fn): mixed
+    {
+        $db = Database::instance();
+        $names = array_values(array_unique(array_map(
+            static fn (string $key): string => 'cms_rl:' . substr(hash('sha256', $db->getPrefix() . '|' . $key), 0, 40),
+            $keys
+        )));
+        sort($names);
+        $held = [];
+        foreach ($names as $name) {
+            try {
+                if ((int) $db->get_var('SELECT GET_LOCK(?, ' . self::RATE_LIMIT_LOCK_WAIT . ')', [$name]) === 1) {
+                    $held[] = $name;
+                }
+            } catch (\Throwable) {
+                break;
+            }
+        }
+        self::$rateLimitLocks = $held;
+        try {
+            return $fn();
+        } finally {
+            // Normalfall: countRateLimitRows() hat die Sperren schon in der Zählabfrage freigegeben (keine eigene Abfrage).
+            foreach (array_reverse(self::$rateLimitLocks) as $name) {
+                try {
+                    $db->get_var('SELECT RELEASE_LOCK(?)', [$name]);
+                } catch (\Throwable) {
+                }
+            }
+            self::$rateLimitLocks = [];
+        }
+    }
+
+    /**
+     * Zählt Einträge in `login_attempts` (`$where` mit Platzhaltern). Hält die Anfrage gerade Sperren aus withRateLimitLocks(),
+     * gibt dieselbe Abfrage sie frei (`RELEASE_LOCK` als Zusatzspalte): Die Sperre umfasst damit genau „eintragen, nachzählen“
+     * und kostet nur die eine Abfrage `GET_LOCK` mehr.
+     *
+     * @param list<scalar> $params
+     */
+    private static function countRateLimitRows(string $where, array $params): int
+    {
+        $db = Database::instance();
+        $sql = "{$db->getPrefix()}login_attempts WHERE {$where}";
+        $locks = self::$rateLimitLocks;
+        if ($locks === []) {
+            return (int) $db->get_var('SELECT COUNT(*) FROM ' . $sql, $params);
+        }
+
+        $columns = '';
+        foreach (array_keys($locks) as $i) {
+            $columns .= ', RELEASE_LOCK(?) AS released_' . $i;
+        }
+        $row = (array) ($db->get_row('SELECT COUNT(*) AS attempt_count' . $columns . ' FROM ' . $sql, [...$locks, ...$params]) ?? []);
+        self::$rateLimitLocks = array_values(array_filter(
+            $locks,
+            static fn (int $i): bool => (int) ($row['released_' . $i] ?? 0) !== 1,
+            ARRAY_FILTER_USE_KEY
+        ));
+
+        return (int) ($row['attempt_count'] ?? 0);
+    }
+
+    private static function rateLimitKey(string $scope, string $action, string $subject): string
+    {
+        return $scope . '|' . $action . '|' . $subject;
+    }
+
+    private static function reservable(string $key, string $action): bool
+    {
+        return $action !== '' && filter_var($key, FILTER_VALIDATE_IP) !== false;
+    }
+
+    private static function countDbRateLimitByIp(string $key, string $action, int $timeWindow): int
+    {
+        return self::countRateLimitRows('ip_address = ? AND action = ? AND attempted_at >= ?', [$key, $action, date('Y-m-d H:i:s', time() - $timeWindow)]);
+    }
+
+    /** Schreibt eine Zeile und liefert ihre ID (null, wenn die Datenbank keine liefert). */
+    private static function insertRateLimitRow(string $key, string $action, string $username): ?int
+    {
+        $db = Database::instance();
+        $stmt = $db->prepare("INSERT INTO {$db->getPrefix()}login_attempts (username, ip_address, action, attempted_at) VALUES (?, ?, ?, NOW())");
+        if (!$stmt instanceof \PDOStatement) {
+            return null;
+        }
+        $stmt->execute([self::normalizeRateLimitIdentifier($username), $key, $action]);
+        $id = (int) $db->lastInsertId();
+
+        return $id > 0 ? $id : null;
+    }
+
+    /** @param list<int> $ids */
+    private static function deleteRateLimitRows(array $ids): void
+    {
+        $ids = array_values(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0));
+        if ($ids === []) {
+            return;
+        }
+        $db = Database::instance();
+        $db->execute(
+            "DELETE FROM {$db->getPrefix()}login_attempts WHERE id IN (" . implode(',', array_fill(0, count($ids), '?')) . ')',
+            $ids
+        );
+    }
+
+    private static function rememberPending(string $pendingKey, int $id, string $ip, string $username): void
+    {
+        self::$rateLimitPending[$pendingKey] = $id;
+        self::$rateLimitPendingRows[$id] = $ip . '|' . $username;
+        if (!self::$rateLimitShutdownRegistered) {
+            self::$rateLimitShutdownRegistered = true;
+            register_shutdown_function([self::class, 'releasePendingRateLimitReservations']);
+        }
+    }
+
+    private static function rememberOwn(string $key, string $action, string $username, int $id): void
+    {
+        self::$rateLimitOwn[$key . '|' . $action . '|' . self::normalizeRateLimitIdentifier($username)][] = $id;
+    }
+
+    /** Gelegentlich alte Einträge bereinigen (1:20 Chance pro Prüfung). */
+    private static function maybePruneRateLimitRows(int $timeWindow): void
+    {
+        if (random_int(1, 20) !== 1) {
+            return;
+        }
+        $db = Database::instance();
+        $cutoff = date('Y-m-d H:i:s', time() - max($timeWindow * 4, 86400));
+        $del = $db->prepare("DELETE FROM {$db->getPrefix()}login_attempts WHERE attempted_at < ?");
+        $del->execute([$cutoff]);
     }
 
     private static function buildRateLimitSessionKey(string $identifier): string

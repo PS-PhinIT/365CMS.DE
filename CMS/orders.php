@@ -523,7 +523,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // Price calculation
             $totals = cms_checkout_calculate_totals($planBasePrice, $taxRate, $taxIncluded);
             $customerName = trim($contactData['first_name'] . ' ' . $contactData['last_name']);
-            
+
+            // Audit 4.3.6 RACE-02: vor dem INSERT zählen (bestätigt die Reservierung aus checkDbRateLimit()), nicht erst danach –
+            // auch ein Versuch, dessen INSERT scheitert, verbraucht Kontingent.
+            Security::recordDbRateLimitAttempt($clientIp, 'checkout_order');
+
             // Insert Order
             try {
                 $orderId = $db->insert('orders', [
@@ -564,7 +568,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 $success = (bool) $orderId;
-                Security::recordDbRateLimitAttempt($clientIp, 'checkout_order');
                 if (!$success) {
                     // Früher ohne Meldung: das Formular erschien erneut, als wäre nichts geschehen.
                     $error = 'Die Bestellung konnte gerade nicht abgeschlossen werden. Bitte versuchen Sie es erneut.';

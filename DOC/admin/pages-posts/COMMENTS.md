@@ -80,7 +80,7 @@ Alle Aktionen werden mit Ergebnis (verarbeitet/fehlgeschlagen) im Audit-Log prot
 
 1. Das Theme rendert das Formular mit CSRF-Token `comment_<postId>`.
 2. `POST /comments/post` prüft Token, Länge (max. 5000 Zeichen) und Pflichtfelder. Im Kommentartext bleiben Zeilenumbrüche als `\n` erhalten (ein Umbruch zählt als ein Zeichen), übrige Steuerzeichen und HTML-Tags werden entfernt; Name und E-Mail sind einzeilig.
-3. `CommentService::createPendingComment()` normalisiert Name, E-Mail und IP, prüft, ob der Beitrag kommentierbar ist (Status `published` und `allow_comments = 1`) und wendet ein **Flood-Limit** pro E-Mail/IP/Benutzer an.
+3. `CommentService::createPendingComment()` normalisiert Name, E-Mail und IP, prüft, ob der Beitrag kommentierbar ist (Status `published` und `allow_comments = 1`) und wendet ein **Flood-Limit** pro E-Mail/IP/Benutzer an (höchstens 5 Kommentare in 15 Minuten, `CommentService::MAX_COMMENTS_PER_WINDOW`/`FLOOD_WINDOW_MINUTES`). Seit 4.3.6 belegt jeder Kommentar vor dem Speichern einen Platz in `cms_login_attempts` (Aktion `comment`, je IP, IPv6 je /64, oder je E-Mail-Adresse) und zählt ihn mit; so kommen auch gleichzeitig gesendete Kommentare nicht über die Grenze (vorher bis zu 8 statt 5).
 4. Angemeldete Mitglieder können „anonym“ kommentieren; angezeigt wird dann „Anonym“.
 5. Der Kommentar wird mit Status `pending` gespeichert, Administratoren erhalten eine Benachrichtigungs-E-Mail mit Link zu `/admin/comments`.
 6. Bei Fehlern werden die Formulardaten in der Session gehalten und der Besucher zurück auf `#comments` geleitet.

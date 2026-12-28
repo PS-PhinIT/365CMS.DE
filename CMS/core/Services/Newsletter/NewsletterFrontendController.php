@@ -20,7 +20,6 @@ declare(strict_types=1);
 
 namespace CMS\Services\Newsletter;
 
-use CMS\CacheManager;
 use CMS\Security;
 use CMS\ThemeManager;
 
@@ -32,8 +31,10 @@ final class NewsletterFrontendController
 {
     private const CSRF_ACTION = 'newsletter_subscribe';
     private const NOTICES = ['check-inbox', 'subscribed', 'confirmed', 'unsubscribed', 'invalid', 'consent', 'rate-limit', 'error', 'expired'];
-    private const RATE_WINDOW = 3600;
-    private const RATE_MAX = 6;
+    public const RATE_WINDOW = 3600;
+    public const RATE_MAX = 6;
+    /** Aktion in `login_attempts` für die Grenze je IP. */
+    public const RATE_ACTION = 'newsletter_subscribe';
 
     /** @param object $router */
     public static function registerRoutes(object $router): void
@@ -294,26 +295,19 @@ final class NewsletterFrontendController
         return $path === '' ? '' : (string) strtok($path, '?#');
     }
 
-    private static function rateLimited(): bool
+    /**
+     * Anmeldungen je IP (IPv6 je /64): höchstens RATE_MAX je RATE_WINDOW. Audit 4.3.6 CORE-16/RACE-03: atomar über
+     * `Security::consumeDbRateLimit()` (erst eintragen, dann nachzählen) statt „Cache lesen, filtern, schreiben“, das parallele
+     * Anfragen am Limit vorbei ließ.
+     */
+    public static function rateLimited(): bool
     {
-        try {
-            $ip = Security::getClientIp();
-            if ($ip === '') {
-                return false;
-            }
-            $cache = CacheManager::instance();
-            $key = 'newsletter_rl_' . hash('sha256', $ip);
-            $now = time();
-            $hits = array_values(array_filter((array) $cache->get($key, []), static fn (mixed $ts): bool => is_int($ts) && $ts > $now - self::RATE_WINDOW));
-            if (count($hits) >= self::RATE_MAX) {
-                return true;
-            }
-            $hits[] = $now;
-            $cache->set($key, $hits, self::RATE_WINDOW);
-        } catch (\Throwable) {
+        $ip = Security::getClientIp();
+        if ($ip === '') {
+            return false;
         }
 
-        return false;
+        return !Security::consumeDbRateLimit($ip, self::RATE_ACTION, self::RATE_MAX, self::RATE_WINDOW);
     }
 
     private static function received(int $campaignId, int $subscriberId): bool
