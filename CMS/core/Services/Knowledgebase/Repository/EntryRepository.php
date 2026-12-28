@@ -29,6 +29,19 @@ final class EntryRepository
     /** @var array<int, array<string, mixed>>|null */
     private ?array $activeEntriesForLinkingCache = null;
 
+    /** @var array{count:int, version:string}|null Stand der aktiven Einträge in dieser Anfrage (PERF-04) */
+    private ?array $linkingVersionCache = null;
+
+    /** Formatstand der zwischengespeicherten Begriffsliste (bei Änderungen am Aufbau erhöhen). */
+    private const LINKING_CACHE_FORMAT = 1;
+
+    /**
+     * Gültigkeit des zwischengespeicherten KB-Stands in Sekunden (Filter `cms_kb_linking_version_ttl`, 0 = je Anfrage neu
+     * zählen). Schreibwege des Repositorys verwerfen ihn sofort; die Frist begrenzt nur, wie lange Änderungen ohne
+     * Repository (direkt in der Datenbank, Plugins) unbemerkt bleiben.
+     */
+    private const LINKING_VERSION_TTL = 60;
+
     /** @var array<string, int>|null */
     private ?array $dashboardStatsCache = null;
 
@@ -137,6 +150,115 @@ final class EntryRepository
             return $this->activeEntriesForLinkingCache;
         }
 
+        // Audit 4.3.6 (PERF-04): Begriffsliste je KB-Stand aus dem Cache statt bei jedem Aufruf aus der Datenbank. Der Stand
+        // (Anzahl, Summe der IDs, letzte Änderung der aktiven Einträge) kommt aus einer Abfrage, die die frühere Zählung je
+        // Frontend-Anfrage ersetzt. Ohne aktive Einträge entfällt die Listenabfrage ganz.
+        $version = $this->getLinkingVersion();
+        if ($version['count'] === 0) {
+            return $this->activeEntriesForLinkingCache = [];
+        }
+
+        $cacheKey = 'kb_linking_entries_' . hash('sha256', self::LINKING_CACHE_FORMAT . '|' . $version['version'] . '|' . (defined('SITE_URL') ? (string) SITE_URL : '') . '|' . $this->entriesTable());
+        $cache = null;
+        try {
+            $cache = \CMS\CacheManager::instance();
+            $cached = $cache->get($cacheKey);
+            if (is_array($cached) && array_is_list($cached)) {
+                return $this->activeEntriesForLinkingCache = $cached;
+            }
+        } catch (\Throwable) {
+            $cache = null;
+        }
+
+        $entries = $this->loadActiveEntriesForLinking();
+        if ($cache !== null) {
+            try {
+                $cache->set($cacheKey, $entries, 86400);
+            } catch (\Throwable) {
+            }
+        }
+
+        return $this->activeEntriesForLinkingCache = $entries;
+    }
+
+    /**
+     * Stand der aktiven Einträge: Anzahl und Kennung aus Anzahl, ID-Summe, letzter Änderung und einer Prüfsumme der
+     * verlinkungsrelevanten Felder. Jede Änderung, Aktivierung, Deaktivierung, jedes Anlegen, Löschen und Verschieben in den
+     * Papierkorb ändert sie.
+     *
+     * Audit 4.3.6 (PERF-04): Die Aggregatabfrage liest alle aktiven Einträge (bei 10.000 Einträgen rund 20 ms). Ihr Ergebnis
+     * liegt daher bis LINKING_VERSION_TTL Sekunden im CacheManager; die Schreibwege dieses Repositorys (Speichern, Import,
+     * Papierkorb, Wiederherstellen, Löschen, Zurücksetzen) verwerfen es sofort (resetCaches()).
+     *
+     * @return array{count:int, version:string}
+     */
+    public function getLinkingVersion(): array
+    {
+        if ($this->linkingVersionCache !== null) {
+            return $this->linkingVersionCache;
+        }
+
+        $ttl = (int) \CMS\Hooks::applyFilters('cms_kb_linking_version_ttl', self::LINKING_VERSION_TTL);
+        $cache = null;
+        if ($ttl > 0) {
+            try {
+                $cache = \CMS\CacheManager::instance();
+                $cached = $cache->get($this->linkingVersionCacheKey());
+                if (is_array($cached) && is_int($cached['count'] ?? null) && is_string($cached['version'] ?? null)) {
+                    return $this->linkingVersionCache = ['count' => $cached['count'], 'version' => $cached['version']];
+                }
+            } catch (\Throwable) {
+                $cache = null;
+            }
+        }
+
+        // Prüfsumme über die Felder der Verlinkung: auch zwei Änderungen in derselben Sekunde (updated_at) ergeben einen neuen Stand.
+        $stmt = Database::instance()->prepare("SELECT COUNT(*) AS entry_count, COALESCE(SUM(id), 0) AS id_sum, MAX(updated_at) AS last_change,
+                COALESCE(SUM(CRC32(CONCAT_WS('|', id, title, keyword, slug, COALESCE(synonyms, ''), COALESCE(excerpt, ''), COALESCE(tooltip_text, ''),
+                    is_case_sensitive, is_whole_word, max_links_per_page, priority))), 0) AS checksum
+            FROM " . $this->entriesTable() . ' WHERE is_active = 1 AND trashed_at IS NULL');
+        $stmt->execute();
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        $row = is_array($row) ? $row : [];
+
+        $version = [
+            'count' => (int) ($row['entry_count'] ?? 0),
+            'version' => (int) ($row['entry_count'] ?? 0) . ':' . (string) ($row['id_sum'] ?? '0') . ':' . (string) ($row['last_change'] ?? '')
+                . ':' . (string) ($row['checksum'] ?? '0'),
+        ];
+        if ($cache !== null) {
+            try {
+                $cache->set($this->linkingVersionCacheKey(), $version, $ttl);
+            } catch (\Throwable) {
+            }
+        }
+
+        return $this->linkingVersionCache = $version;
+    }
+
+    /**
+     * Verwirft den zwischengespeicherten KB-Stand (für Schreibwege außerhalb des Repositorys, z. B. Plugins mit eigenem SQL).
+     */
+    public function invalidateLinkingVersion(): void
+    {
+        $this->activeEntriesForLinkingCache = null;
+        $this->linkingVersionCache = null;
+        try {
+            \CMS\CacheManager::instance()->delete($this->linkingVersionCacheKey());
+        } catch (\Throwable) {
+        }
+    }
+
+    private function linkingVersionCacheKey(): string
+    {
+        return 'kb_linking_version_' . hash('sha256', (defined('SITE_URL') ? (string) SITE_URL : '') . '|' . $this->entriesTable());
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function loadActiveEntriesForLinking(): array
+    {
         $entries = $this->getEntriesByColumns(
             'id, title, keyword, slug, excerpt, tooltip_text, synonyms, is_case_sensitive, is_whole_word, max_links_per_page',
             ['status' => 'active']
@@ -155,23 +277,21 @@ final class EntryRepository
             $terms = array_values(array_unique(array_filter(array_map(static fn($value): string => trim((string) $value), $terms))));
             usort($terms, static fn(string $left, string $right): int => mb_strlen($right, 'UTF-8') <=> mb_strlen($left, 'UTF-8'));
             $entry['terms'] = $terms;
+            // Für die Vorauswahl des Linkers (PERF-04): Begriffe in einfacher Unicode-Faltung wie PCRE /iu.
+            $entry['folded_terms'] = array_values(array_unique(array_map(
+                static fn(string $term): string => mb_convert_case($term, MB_CASE_FOLD_SIMPLE, 'UTF-8'),
+                $terms
+            )));
             $entry['url'] = SITE_URL . '/kb/' . rawurlencode((string) ($entry['slug'] ?? ''));
         }
         unset($entry);
 
-        $this->activeEntriesForLinkingCache = $entries;
-
-        return $entries;
+        return array_values($entries);
     }
 
     public function countActiveEntries(): int
     {
-        $db = Database::instance();
-        $stmt = $db->prepare('SELECT COUNT(*) FROM ' . $this->entriesTable() . ' WHERE is_active = 1 AND trashed_at IS NULL');
-        $stmt->execute();
-        $count = $stmt->fetchColumn();
-
-        return (int) $count;
+        return $this->getLinkingVersion()['count'];
     }
 
     /**
@@ -1828,7 +1948,8 @@ final class EntryRepository
     private function resetCaches(): void
     {
         $this->settingsCache = null;
-        $this->activeEntriesForLinkingCache = null;
         $this->dashboardStatsCache = null;
+        // Nach jedem Schreibvorgang: KB-Stand neu bestimmen (PERF-04), auch in anderen Anfragen.
+        $this->invalidateLinkingVersion();
     }
 }

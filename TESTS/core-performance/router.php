@@ -9,6 +9,11 @@
  *  - `ddl`: Schema-Arbeit laut Server (`Com_create_table`, `Com_alter_table`, `Com_drop_table`, `Com_show_fields`, `Com_show_keys`);
  *  - `log`: alle über `prepare()`/`query()` gesendeten SQL-Texte (für Muster, N+1 und DDL);
  *  - `status`: HTTP-Status;
+ *  - `sql_ms`: Laufzeit aller Anweisungen in Millisekunden (Ausführung über `PDOStatement::execute()` und `query()`);
+ *  - `scan_rows`: gelesene Zeilen aus Tabellen- und Indexbereichsscans laut Server (`Handler_read_rnd_next` + `Handler_read_next`,
+ *    Audit 4.3.6 PERF-22);
+ *  - `locales`: in der Anfrage geladene Sprachkataloge (`TranslationService`, PERF-24);
+ *  - `carbon`: eingebundene Dateien der Bibliothek Carbon (PERF-16);
  *  - `memory_peak`: Speicherspitze der Anfrage in Byte (4.3.6, PERF-19).
  *
  * `CMS_PERF_PHP_XML=1`: XML-Dateien im Wurzelverzeichnis (Sitemap-Bundle) nicht statisch, sondern über `index.php` ausliefern.
@@ -60,6 +65,26 @@ spl_autoload_register(static function (string $class) use ($site): void {
     }
 });
 
+/** Misst die Ausführungszeit vorbereiteter Anweisungen (über PDO::ATTR_STATEMENT_CLASS). */
+class PerfTimedStatement extends \PDOStatement
+{
+    public static float $seconds = 0.0;
+
+    protected function __construct()
+    {
+    }
+
+    public function execute(?array $params = null): bool
+    {
+        $started = microtime(true);
+        try {
+            return parent::execute($params);
+        } finally {
+            self::$seconds += microtime(true) - $started;
+        }
+    }
+}
+
 final class PerfCountingDatabase extends \CMS\Database
 {
     /** @var list<string> */
@@ -68,6 +93,7 @@ final class PerfCountingDatabase extends \CMS\Database
     public function __construct()
     {
         (new \ReflectionMethod(\CMS\Database::class, 'connect'))->invoke($this);
+        $this->getPdo()->setAttribute(\PDO::ATTR_STATEMENT_CLASS, [PerfTimedStatement::class]);
         try {
             (new \CMS\SchemaManager($this))->createTables();
         } catch (\Exception) {
@@ -84,8 +110,12 @@ final class PerfCountingDatabase extends \CMS\Database
     public function query(string $sql): \PDOStatement
     {
         self::$log[] = $sql;
-
-        return parent::query($sql);
+        $started = microtime(true);
+        try {
+            return parent::query($sql);
+        } finally {
+            PerfTimedStatement::$seconds += microtime(true) - $started;
+        }
     }
 }
 
@@ -99,9 +129,19 @@ if ($perfId !== '') {
             session_write_close();
         }
         $status = [];
-        foreach ($database->getPdo()->query("SHOW SESSION STATUS WHERE Variable_name IN ('Questions', 'Com_create_table', 'Com_alter_table', 'Com_show_fields', 'Com_show_keys', 'Com_drop_table')")->fetchAll(\PDO::FETCH_NUM) as [$name, $value]) {
+        $sqlMs = PerfTimedStatement::$seconds * 1000;
+        foreach ($database->getPdo()->query("SHOW SESSION STATUS WHERE Variable_name IN ('Questions', 'Com_create_table', 'Com_alter_table', 'Com_show_fields', 'Com_show_keys', 'Com_drop_table', 'Handler_read_rnd_next', 'Handler_read_next')")->fetchAll(\PDO::FETCH_NUM) as [$name, $value]) {
             $status[strtolower((string) $name)] = (int) $value;
         }
+        // Geladene Sprachkataloge ohne den Dienst anzulegen (Eigenschaft fallbackCatalog, alte und neue Fassung).
+        $locales = [];
+        if (class_exists(\CMS\Services\TranslationService::class, false)) {
+            $translation = (new \ReflectionProperty(\CMS\Services\TranslationService::class, 'instance'))->getValue();
+            if ($translation !== null) {
+                $locales = array_keys((array) (new \ReflectionProperty($translation, 'fallbackCatalog'))->getValue($translation));
+            }
+        }
+        $carbon = count(array_filter(get_included_files(), static fn (string $file): bool => str_contains($file, '/Carbon/')));
         file_put_contents($stats . '/' . $perfId . '.json', json_encode([
             // Ohne die Zählabfrage selbst.
             'questions' => max(0, ($status['questions'] ?? 0) - 1),
@@ -111,6 +151,10 @@ if ($perfId !== '') {
             'log' => PerfCountingDatabase::$log,
             'status' => http_response_code(),
             'memory_peak' => memory_get_peak_usage(),
+            'sql_ms' => round($sqlMs, 2),
+            'scan_rows' => ($status['handler_read_rnd_next'] ?? 0) + ($status['handler_read_next'] ?? 0),
+            'locales' => $locales,
+            'carbon' => $carbon,
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
     };
     // Nach allen Shutdown-Funktionen des CMS zählen (verschachtelt registriert läuft zuletzt).

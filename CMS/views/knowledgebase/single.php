@@ -15,7 +15,10 @@ $t = static function (string $key, string $fallback) use ($uiText): string {
 $kbUrl = $kbUrl ?? (SITE_URL . '/kb');
 $singleUrl = $singleUrl ?? (SITE_URL . '/kb/' . rawurlencode((string) ($entry['slug'] ?? '')));
 $structuredDataJson = isset($structuredDataJson) ? (string) $structuredDataJson : '';
-$contentSections = \CMS\Services\Knowledgebase\Service\SectionContent::instance()->renderEntrySections($entry, (string) ($publicLang ?? 'de'));
+// Vom Controller vor dem Kopf gerendert (PERF-25); eigene Aufrufer der Vorlage rendern hier.
+$contentSections = isset($contentSections) && is_array($contentSections)
+    ? $contentSections
+    : \CMS\Services\Knowledgebase\Service\SectionContent::instance()->renderEntrySections($entry, (string) ($publicLang ?? 'de'));
 $showSidebar = $showKeywordBadges || !empty($entry['tooltip_text']);
 $designSettings = is_array($settings ?? null) ? $settings : [];
 $singleDesignClasses = [

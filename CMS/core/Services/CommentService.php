@@ -30,6 +30,8 @@ class CommentService
     private const MAX_EMAIL_LENGTH = 150;
     private const MAX_CONTENT_LENGTH = 5000;
     private const MAX_LIST_LIMIT = 200;
+    /** Kommentare je Seite unter einem Beitrag (`?cpage=N`), Audit 4.3.6 PERF-07. */
+    public const COMMENTS_PER_PAGE = 50;
     private const MAX_FILTER_SEARCH_LENGTH = 80;
     /** Unsichtbare Lockfelder des Kommentarformulars (ausgefüllt = Bot). */
     public const HONEYPOT_FIELDS = ['comment_hp', 'url'];
@@ -74,24 +76,82 @@ class CommentService
     }
 
     /**
-     * Freigegebene Kommentare für einen Beitrag.
+     * Freigegebene Kommentare für einen Beitrag, älteste zuerst.
+     *
+     * Ohne `$limit` alle (Verhalten bis 4.3.5, für Themes ohne Seitenaufteilung). Seit 4.3.6 (Audit 4.3.6 PERF-07) mit
+     * `$limit`/`$offset` seitenweise; `getApprovedPageForPost()` liefert dazu Gesamtzahl und Seitenangaben. Sortiert wird nach
+     * Datum und ID, passend zum Index `idx_comments_post_status_date (post_id, status, post_date)` (Schema v29): kein
+     * Filesort, auch bei vielen Kommentaren.
      *
      * @return array<object>
      */
-    public function getApprovedForPost(int $postId): array
+    public function getApprovedForPost(int $postId, ?int $limit = null, int $offset = 0): array
     {
         if ($postId <= 0) {
             return [];
         }
 
-        return $this->db->get_results(
-            "SELECT id, user_id, author, content, post_date, edited_at,
-                    CASE WHEN user_id IS NOT NULL AND author = 'Anonym' THEN 1 ELSE 0 END AS is_anonymous
-             FROM {$this->prefix}comments
-             WHERE post_id = ? AND status = 'approved'
-             ORDER BY post_date ASC",
+        if ($limit === null) {
+            return $this->db->get_results(
+                "SELECT id, user_id, author, content, post_date, edited_at,
+                        CASE WHEN user_id IS NOT NULL AND author = 'Anonym' THEN 1 ELSE 0 END AS is_anonymous
+                 FROM {$this->prefix}comments
+                 WHERE post_id = ? AND status = 'approved'
+                 ORDER BY post_date ASC, id ASC",
+                [$postId]
+            ) ?: [];
+        }
+
+        // Erst die IDs der Seite allein aus dem Index (post_id, status, post_date, id), dann die Zeilen über den Primärschlüssel.
+        // Direkt mit allen Spalten wählte MySQL 8.0 für hintere Seiten einen Index-Merge mit Sortierung.
+        $rows = $this->db->get_results(
+            "SELECT c.id, c.user_id, c.author, c.content, c.post_date, c.edited_at,
+                    CASE WHEN c.user_id IS NOT NULL AND c.author = 'Anonym' THEN 1 ELSE 0 END AS is_anonymous
+             FROM {$this->prefix}comments c
+             JOIN (SELECT id FROM {$this->prefix}comments
+                   WHERE post_id = ? AND status = 'approved'
+                   ORDER BY post_date ASC, id ASC
+                   LIMIT " . max(1, min(self::MAX_LIST_LIMIT, $limit)) . ' OFFSET ' . max(0, $offset) . ') page ON page.id = c.id',
             [$postId]
         ) ?: [];
+        usort($rows, static fn (object $a, object $b): int => [(string) $a->post_date, (int) $a->id] <=> [(string) $b->post_date, (int) $b->id]);
+
+        return $rows;
+    }
+
+    /** Anzahl freigegebener Kommentare eines Beitrags (eigene Zählung, damit die Liste seitenweise laden kann). */
+    public function countApprovedForPost(int $postId): int
+    {
+        if ($postId <= 0) {
+            return 0;
+        }
+
+        return (int) ($this->db->get_var(
+            "SELECT COUNT(*) FROM {$this->prefix}comments WHERE post_id = ? AND status = 'approved'",
+            [$postId]
+        ) ?? 0);
+    }
+
+    /**
+     * Eine Seite freigegebener Kommentare (Audit 4.3.6 PERF-07): vorher lud die Beitragsseite alle Kommentare auf einmal
+     * (3.000 Kommentare = 2 MB HTML). `$page` wird auf 1 … letzte Seite begrenzt; ohne Kommentare entfällt die Listenabfrage.
+     *
+     * @return array{comments: array<object>, total: int, page: int, pages: int, per_page: int}
+     */
+    public function getApprovedPageForPost(int $postId, int $page = 1, int $perPage = self::COMMENTS_PER_PAGE): array
+    {
+        $perPage = max(1, min(self::MAX_LIST_LIMIT, $perPage));
+        $total = $this->countApprovedForPost($postId);
+        $pages = max(1, (int) ceil($total / $perPage));
+        $page = max(1, min($pages, $page));
+
+        return [
+            'comments' => $total > 0 ? $this->getApprovedForPost($postId, $perPage, ($page - 1) * $perPage) : [],
+            'total' => $total,
+            'page' => $page,
+            'pages' => $pages,
+            'per_page' => $perPage,
+        ];
     }
 
     /**

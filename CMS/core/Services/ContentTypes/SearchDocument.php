@@ -19,6 +19,8 @@ final class SearchDocument
      * @param string $content   reiner Text (ohne HTML/Editor.js-JSON)
      * @param string $url       absoluter oder wurzelrelativer Link auf die öffentliche Seite
      * @param string $updatedAt Zeitpunkt `Y-m-d H:i:s` der letzten inhaltlichen Änderung
+     * @param string $fullExcerpt ungekürzter Auszug als reiner Text, falls `$excerpt` für die Anzeige gekürzt ist (seit 4.3.6):
+     *                            der Suchindex nimmt ihn statt `$excerpt` auf, damit Wörter hinten im Auszug gefunden werden
      */
     public function __construct(
         public readonly string $type,
@@ -29,6 +31,7 @@ final class SearchDocument
         public readonly string $url,
         public readonly string $excerpt = '',
         public readonly string $updatedAt = '',
+        public readonly string $fullExcerpt = '',
     ) {
     }
 }

@@ -15,6 +15,11 @@
 
     // Als ES-Modul geladen: document.currentScript ist hier immer null.
     const photoswipeBase = new URL('../photoswipe/', import.meta.url).href;
+    // Audit 4.3.6 (PERF-26): Version der Bibliothek aus der eigenen URL (`?v=…&pswp=…`, Bootstrap) an Module und CSS hängen.
+    // Die Dateien werden ein Jahr „immutable“ gecacht; ohne Version blieben nach einem Update die alten Module im Browser.
+    const ownUrl = new URL(import.meta.url);
+    const libraryVersion = ownUrl.searchParams.get('pswp') || ownUrl.searchParams.get('v') || '';
+    const libraryUrl = file => photoswipeBase + file + (libraryVersion !== '' ? '?v=' + encodeURIComponent(libraryVersion) : '');
 
     // Release-Prüfung 4.1.0 (PERF, cwv:2): Erst Container und Bilder suchen, dann laden. Seiten ohne passende
     // Bilder laden keines der beiden Module (zusammen rund 68 KB). Verlinkte Bilder (z. B. Link-Vorschauen)
@@ -29,13 +34,13 @@
     if (!document.querySelector('link[rel="stylesheet"][href*="photoswipe.css"]')) {
         const stylesheet = document.createElement('link');
         stylesheet.rel = 'stylesheet';
-        stylesheet.href = photoswipeBase + 'photoswipe.css';
+        stylesheet.href = libraryUrl('photoswipe.css');
         document.head.appendChild(stylesheet);
     }
 
     // Release-Prüfung 4.1.0 (PERF, cwv:2): Nur die kleine Lightbox sofort laden, den PhotoSwipe-Kern (54 KB) erst beim ersten Klick.
-    const { default: PhotoSwipeLightbox } = await import(photoswipeBase + 'photoswipe-lightbox.esm.min.js');
-    const loadPhotoSwipeCore = () => import(photoswipeBase + 'photoswipe.esm.min.js');
+    const { default: PhotoSwipeLightbox } = await import(libraryUrl('photoswipe-lightbox.esm.min.js'));
+    const loadPhotoSwipeCore = () => import(libraryUrl('photoswipe.esm.min.js'));
 
     galleries.forEach(container => {
         const images = Array.from(container.querySelectorAll('img')).filter(isLightboxImage);

@@ -126,7 +126,8 @@ $siConfig = [
                     <?php
                     $siRowState = $siRow['missing'] !== []
                         ? ['warning', 'search_index.state_missing']
-                        : ((int) $siRow['documents'] !== (int) $siRow['expected'] ? ['info', 'search_index.state_diverging'] : ['success', 'search_index.state_current']);
+                        : (!empty($siRow['outdated']) ? ['warning', 'search_index.state_outdated']
+                        : ((int) $siRow['documents'] !== (int) $siRow['expected'] ? ['info', 'search_index.state_diverging'] : ['success', 'search_index.state_current']));
                     ?>
                     <tr class="table-light">
                         <td><strong><?= $siE(strtoupper((string) $siRow['locale'])) ?></strong></td>
@@ -140,7 +141,8 @@ $siConfig = [
                         <?php
                         $siTypeState = !$siType['exists']
                             ? ['warning', 'search_index.state_missing']
-                            : ((int) $siType['documents'] !== (int) $siType['expected'] ? ['info', 'search_index.state_diverging'] : ['success', 'search_index.state_current']);
+                            : (!empty($siType['outdated']) ? ['warning', 'search_index.state_outdated']
+                            : ((int) $siType['documents'] !== (int) $siType['expected'] ? ['info', 'search_index.state_diverging'] : ['success', 'search_index.state_current']));
                         ?>
                         <tr>
                             <td class="ps-4 text-secondary"><?= $siE($siType['label']) ?></td>

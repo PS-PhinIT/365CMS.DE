@@ -55,6 +55,7 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | `before_footer` / `after_footer` | Action | – | um `footer.php` (`before_footer` einmal je Request) |
 | `body_end` | Action | – | vor `</body>` (einmal je Request; Theme `footer.php` bzw. `ThemeManager`, Mitgliederbereich, Admin, Feed-Einbettung): Skripte wie Consent-Banner, Web Vitals, PhotoSwipe |
 | `content_render` | Filter | `$html, $type, $id` | gerenderter Seiten-/Beitragsinhalt (`Router::prepareRenderableContent()`) |
+| `cms_editorjs_content_styles` | Filter | `bool $load` | seit 4.3.6: `editorjs-content.css` im `<head>` auch ohne gerenderten Editor.js-Inhalt ausgeben (`true`). Standard: nur wenn die Anfrage Editor.js-Inhalt rendert; danach gerenderter Inhalt bekommt Datei und kritische Regeln über `body_end` |
 | `register_menu_locations` | Filter | `$locations` | Menüpositionen ergänzen |
 | `site_favicon_default` | Filter | `$relativePath` | Standard-Favicon |
 | `local_font_slugs` | Filter | `$slugs` | lokal ausgelieferte Schriften |
@@ -103,6 +104,8 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 |---|---|---|---|
 | `search_results` | Filter | `$results, $query, $limit[, $context]` | Plugin-Treffer für `/search` (`$context` = `type`, `locale`, `source`); optionales Feld `date` für die Sortierung |
 | `search_register_indices` | Action | `SearchService $service` | eigene TNTSearch-Indizes |
+| `cms_search_scan_time_limit_ms` | Filter | `int $ms` | seit 4.3.6: Zeitlimit einer Abfrage der Seitensuche, wenn sie ohne Suchindex die Tabelle durchsucht (Standard 1500, `0` = ohne Limit) |
+| `cms_search_scan_concurrency` | Filter | `int $slots` | seit 4.3.6: höchstens so viele Tabellendurchläufe der Seitensuche gleichzeitig (Standard 2, `0` = unbegrenzt); weitere Anfragen warten bis zu 2 s auf einen Platz und bekommen danach für diese Quelle keine Treffer (Warnung im Log-Kanal `search`) |
 | `cms_sitemap_entries` | Filter | `[]` | zusätzliche Sitemap-URLs (Plugin-Seiten) |
 | `landing_page_plugins` | Filter | `[]` | Landingpage-Bausteine (`name`, `description`, `version`, `targets`) |
 | `cms_post_sponsorship` | Filter | `?array $sponsorship, array\|object $row` | seit 4.3.5: Kennzeichnung „Anzeige“ eines Beitrags beim Lesen (`null` = nicht gekennzeichnet). Die Rückgabe wird normalisiert; Badge, Linkregel, JSON-LD, RSS und `news.xml` folgen ihr ([POSTS.md](../admin/pages-posts/POSTS.md#kennzeichnung-anzeige)) |
@@ -143,7 +146,7 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | `performance_cache_purged` | Action | `'all', $report` |
 | `performance_cdn_purge_requested` | Action | `$payload` (CDN-Purge durch Plugin) |
 | `cms_data_retention_days` | Filter | `$days`: Tage je Bereich (`page_views`, `core_web_vitals`, `not_found_logs`, `log_files`, `lock_files` (seit 4.3.2), `activity_log`, `audit_log`, `security_log`, `alert_state`); 0 = nicht löschen, sonst mindestens 7 Tage (Protokolle 90), höchstens 3650 (`DataRetentionService::getRetentionDays()`) |
-| `cms_retention_register_rules` | Action | – | Seit 4.3.4 (`DataRetentionService::REGISTER_ACTION`): einmal je Prozess vor dem ersten Lesen oder Ausführen der Löschfristen (Übersicht, Trockenlauf, täglicher Lauf, `retention:run` auf der Konsole). Verbraucher melden hier ihre Regeln mit `DataRetentionService::registerRule()` an; gleiche Schlüssel ersetzen sich. Jeder Verbraucher läuft einzeln abgesichert, Fehler im Log-Kanal `retention`. Der Core meldet so Community, Kommentar-IPs, Mail und Feature-Telemetrie an (zusätzlich weiter an `cms_init_admin` und `cms_cron_daily`) |
+| `cms_retention_register_rules` | Action | – | Seit 4.3.4 (`DataRetentionService::REGISTER_ACTION`): einmal je Prozess vor dem ersten Lesen oder Ausführen der Löschfristen (Übersicht, Trockenlauf, täglicher Lauf, `retention:run` auf der Konsole). Verbraucher melden hier ihre Regeln mit `DataRetentionService::registerRule()` an; gleiche Schlüssel ersetzen sich. Jeder Verbraucher läuft einzeln abgesichert, Fehler im Log-Kanal `retention`. Der Core meldet so Community, Kommentar-IPs, Mail und Feature-Telemetrie an (zusätzlich weiter an `cms_init_admin` und `cms_cron_daily`); seit 4.3.6 auch Newsletter, Downloads und Papierkorb, die ihre Regeln vorher bei jedem Seitenaufruf an `cms_init` anmeldeten |
 | `cms_mail_retention_days` | Filter | `array{mail_queue:int, mail_log:int} $days` | Löschfristen der Mail-Warteschlange (Standard 30 Tage) und des Mail-Protokolls (Standard 90 Tage) für `MailRetention`; 0 = nicht löschen, sonst 7 bis 3650 Tage |
 | `cms_feature_usage_retention_days` | Filter | `int $days` | Löschfrist der Nutzungsstatistik (`FeatureUsageService`, Standard 180 Tage); 0 = nie, sonst 7 bis 3650 Tage |
 | `theme_customizer_save` | Action | `$themeSlug, $tab, $sections, $context` |
@@ -193,6 +196,7 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | `cms_knowledgebase_entry_saved` | Action | `int $id` | Knowledgebase-Eintrag angelegt, gespeichert oder aus dem Papierkorb geholt |
 | `cms_knowledgebase_entry_trashed` | Action | `int $id` | Knowledgebase-Eintrag in den Papierkorb gelegt |
 | `cms_knowledgebase_entry_deleted` | Action | `int $id` | Knowledgebase-Eintrag endgültig gelöscht |
+| `cms_kb_linking_version_ttl` | Filter | `int $seconds` | seit 4.3.6: Sekunden, die der Stand der Knowledgebase-Einträge für die Auto-Verlinkung im Cache liegt (Standard 60, `0` = bei jeder Anfrage neu bestimmen). Schreibwege des Repositorys verwerfen ihn sofort |
 | `cms_newsletter_subscribed` | Action | `int $subscriberId` | Newsletter-Abonnent aktiv (bestätigt, angelegt oder reaktiviert) |
 | `cms_newsletter_unsubscribed` | Action | `int $subscriberId` | Abonnent abgemeldet |
 | `cms_newsletter_subscriber_deleted` | Action | `int $subscriberId` | Abonnent endgültig gelöscht |

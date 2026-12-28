@@ -107,7 +107,7 @@ final class SearchIndexService
     /**
      * Status je Sprache mit Aufschlüsselung nach Inhaltstyp.
      *
-     * @return list<array{locale:string, documents:int, expected:int, size:int, built_at:string, missing:list<string>, types:list<array<string, mixed>>}>
+     * @return list<array{locale:string, documents:int, expected:int, size:int, built_at:string, missing:list<string>, outdated:bool, types:list<array<string, mixed>>}>
      */
     public function status(): array
     {
@@ -121,6 +121,7 @@ final class SearchIndexService
                 'size' => 0,
                 'built_at' => '',
                 'missing' => [],
+                'outdated' => false,
                 'types' => [],
             ];
             foreach ($providers as $type => $provider) {
@@ -135,6 +136,9 @@ final class SearchIndexService
                 if (!$stats['exists']) {
                     $row['missing'][] = $provider->label();
                 }
+                // Index älteren Aufbaus (vor 4.3.6): Die Seitensuche nutzt ihn erst nach einem Neuaufbau für die Vorauswahl.
+                $outdated = $stats['exists'] && (bool) ($stats['outdated'] ?? false);
+                $row['outdated'] = $row['outdated'] || $outdated;
                 $row['types'][] = [
                     'type' => $type,
                     'label' => $provider->label(),
@@ -143,6 +147,7 @@ final class SearchIndexService
                     'expected' => $expected,
                     'size' => $stats['size'],
                     'built_at' => $stats['built_at'],
+                    'outdated' => $outdated,
                 ];
             }
             $status[] = $row;

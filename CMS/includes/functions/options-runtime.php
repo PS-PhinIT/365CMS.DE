@@ -773,7 +773,19 @@ function cms_csp_runtime_tags(bool $deferSanitizer = false): string {
         // Nur für Seiten, deren Scripts HTML erst per defer/nach dem Laden zuweisen.
         $runtimeFile = rtrim(defined('ASSETS_PATH') ? (string) ASSETS_PATH : ABSPATH . 'assets/', '/\\') . '/js/cms-csp-runtime.js';
         $runtime = is_readable($runtimeFile) ? (string) file_get_contents($runtimeFile) : '';
-        // „</script“ (etwa im Doc-Kommentar) würde das Inline-Script vorzeitig beenden.
+        // Audit 4.3.6 (PERF-14): Die Laufzeit steht in jeder HTML-Antwort. Ohne den Doc-Kommentar am Dateianfang, ohne
+        // ganze Kommentarzeilen, Einrückung und Leerzeilen sind es rund 4,5 statt 7,8 KB. Zeilenumbrüche bleiben (keine
+        // Änderung der Semantik durch automatische Semikolons); Kommentare hinter Code und in Zeichenketten bleiben unberührt.
+        $runtime = (string) preg_replace('~\\A\\s*/\\*.*?\\*/~s', '', $runtime);
+        $lines = [];
+        foreach (preg_split('/\\R/', $runtime) ?: [] as $line) {
+            $line = trim($line);
+            if ($line !== '' && !str_starts_with($line, '//')) {
+                $lines[] = $line;
+            }
+        }
+        $runtime = implode("\n", $lines);
+        // „</script“ würde das Inline-Script vorzeitig beenden.
         $runtime = str_ireplace('</script', '<\\/script', $runtime);
         if ($runtime !== '') {
             return '<script src="' . $purifyUrl . '"' . $nonceAttr . ' defer></script>' . "\n"

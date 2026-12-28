@@ -394,6 +394,11 @@ class EditorService
             return '';
         }
 
+        // Audit 4.3.6 (PERF-25): Seite enthält Editor-Inhalt → editorjs-content.css wird eingebunden (auch für HTML-Altinhalte).
+        if (class_exists(EditorJsRenderer::class)) {
+            EditorJsRenderer::markContentRendered();
+        }
+
         // Prüfe ob der Inhalt ein Editor.js JSON-Objekt ist.
         // Fehlerhafte Einzelblöcke werden im Renderer isoliert, damit der Artikel
         // nicht komplett leer bleibt.

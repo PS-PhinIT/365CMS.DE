@@ -41,7 +41,8 @@ final class TrashHooks
             $registry->register(new HubSiteTrashProvider());
         }, 5);
 
-        Hooks::addAction('cms_init', [self::class, 'registerRetentionRule'], 20);
+        // Audit 4.3.6 (PERF-24): erst beim Lesen der Regeln (Übersetzungen nicht bei jeder Anfrage laden).
+        Hooks::addAction(DataRetentionService::REGISTER_ACTION, [self::class, 'registerRetentionRule'], 20);
     }
 
     public static function registerRetentionRule(): void

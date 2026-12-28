@@ -240,4 +240,49 @@ T::run('Bearbeiten im Admin (CommentsModule)', static function () use ($submit, 
     $instance->setValue(null, $purifier);
 });
 
+// Audit 4.3.6 (PERF-07): Die Beitragsseite lud alle freigegebenen Kommentare auf einmal (3.000 Kommentare = 2 MB HTML). Jetzt 50 je
+// Seite über ?cpage=N, die Gesamtzahl wird getrennt gezählt; Seitenzahlen außerhalb werden auf die erste bzw. letzte Seite begrenzt.
+T::run('Kommentare seitenweise unter dem Beitrag (PERF-07)', static function () use ($render, $db): void {
+    $db->sqlite->exec('DELETE FROM cms_comments');
+    $insert = $db->sqlite->prepare("INSERT INTO cms_comments (id, post_id, author, content, status, post_date) VALUES (?, 42, ?, ?, ?, ?)");
+    for ($i = 1; $i <= 120; $i++) {
+        $insert->execute([$i, 'Leser ' . $i, 'Kommentar ' . $i, 'approved', date('Y-m-d H:i:s', 1767225600 + $i * 60)]);
+    }
+    $insert->execute([121, 'Wartend', 'nicht freigegeben', 'pending', date('Y-m-d H:i:s', 1767225600)]);
+    $ids = static function (string $html): array {
+        preg_match_all('~<article class="comment-item" id="comment-(\d+)"~', $html, $m);
+
+        return array_map('intval', $m[1]);
+    };
+
+    $_GET = [];
+    $html = $render();
+    T::same(range(1, 50), $ids($html), 'erste Seite: die 50 ältesten Kommentare');
+    T::check(str_contains($html, '(120)'), 'Überschrift nennt alle 120 freigegebenen Kommentare');
+    T::check(str_contains($html, SITE_URL . '/blog/test?cpage=2#comments') && !str_contains($html, 'rel="prev"'), 'Verweis auf Seite 2, keiner zurück');
+
+    $_GET = ['cpage' => '2'];
+    $html = $render();
+    T::same(range(51, 100), $ids($html), 'Seite 2: Kommentare 51 bis 100');
+    T::check(str_contains($html, SITE_URL . '/blog/test#comments') && str_contains($html, 'cpage=3#comments'), 'Seite 2: zurück zur ersten Seite (ohne cpage) und weiter zu Seite 3');
+
+    $_GET = ['cpage' => '3'];
+    T::same(range(101, 120), $ids($render()), 'Seite 3: der Rest');
+    $_GET = ['cpage' => '99'];
+    T::same(range(101, 120), $ids($render()), 'Seitenzahl über dem Ende: letzte Seite');
+    foreach (['0', '-4', 'abc', ['x']] as $value) {
+        $_GET = ['cpage' => $value];
+        T::same(range(1, 50), $ids($render()), 'ungültige Seitenzahl ' . json_encode($value) . ': erste Seite');
+    }
+    $_GET = [];
+
+    $service = CommentService::getInstance();
+    T::same(120, count($service->getApprovedForPost(42)), 'getApprovedForPost() ohne Grenze liefert weiter alle (Themes ohne Seitenaufteilung)');
+    T::same(120, $service->countApprovedForPost(42), 'countApprovedForPost() zählt nur freigegebene');
+    $page = $service->getApprovedPageForPost(42, 3, 50);
+    T::same([3, 3, 120, 50], [$page['page'], $page['pages'], $page['total'], $page['per_page']], 'getApprovedPageForPost(): Seite, Seiten, Gesamtzahl, je Seite');
+    T::same([], $service->getApprovedPageForPost(7)['comments'], 'Beitrag ohne Kommentare: leere Liste');
+    $db->sqlite->exec('DELETE FROM cms_comments');
+});
+
 T::finish();

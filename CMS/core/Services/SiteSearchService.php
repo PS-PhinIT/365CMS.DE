@@ -9,8 +9,11 @@
  *
  * Ablauf je Inhaltstyp: Die Datenbank liefert per LIKE eine Vorauswahl (jedes Wort in einer der
  * Spalten, neueste zuerst), anschließend prüft PHP den reinen Text und berechnet die Relevanz.
- * Gibt die Quelle einen Suchindex an (`index` = Typ und Sprache, siehe `SearchService`), ergänzt der
- * Index die Vorauswahl um ältere Treffer und um Treffer in der Grundform („Häuser“ findet „Haus“);
+ * Gibt die Quelle einen Suchindex an (`index` = Typ und Sprache, siehe `SearchService`), prüft LIKE seit
+ * 4.3.6 (Audit 4.3.6 PERF-22) nur noch die Zeilen, die laut Index passen können, und die Zeilen der letzten
+ * zwei Stunden (geplante Veröffentlichungen gleicht der Index stündlich ab). Ohne Index liest LIKE wie bisher
+ * alle Zeilen, dann mit Zeitlimit je Anweisung und höchstens zwei solchen Suchen gleichzeitig.
+ * Zusätzlich ergänzt der Index die Vorauswahl um Treffer in der Grundform („Häuser“ findet „Haus“);
  * auch diese Zeilen durchlaufen die Bedingungen der Quelle und den Textabgleich.
  *
  * @package CMSv2\Core\Services
@@ -49,6 +52,21 @@ final class SiteSearchService
     /** Zusätzliche Kandidaten je Inhaltstyp aus dem Suchindex. */
     private const INDEX_CANDIDATE_LIMIT = 200;
 
+    /** Höchstzahl an Index-Kandidaten für die IN-Liste der LIKE-Vorauswahl; darüber gilt der LIKE-Rückfall (PERF-22). */
+    private const INDEX_PRESELECT_LIMIT = 5000;
+
+    /** Zeilen der letzten Sekunden (Datumsspalte der Quelle) prüft LIKE immer direkt: geplante Beiträge, Index-Abgleich stündlich. */
+    private const FRESH_WINDOW_SECONDS = 7200;
+
+    /** LIKE-Rückfall ohne Index: Zeitlimit je Anweisung (Millisekunden, Filter `cms_search_scan_time_limit_ms`). */
+    public const SCAN_TIME_LIMIT_MS = 1500;
+
+    /** LIKE-Rückfall ohne Index: höchstens so viele gleichzeitig (Filter `cms_search_scan_concurrency`). */
+    public const SCAN_CONCURRENCY = 2;
+
+    /** Wartezeit auf einen freien Platz für den LIKE-Rückfall (Mikrosekunden). */
+    private const SCAN_SLOT_WAIT_US = 2_000_000;
+
     /** Grundformen kürzer als diese Länge gelten nicht als Treffer (zu unspezifisch). */
     private const MIN_STEM_LENGTH = 3;
 
@@ -75,7 +93,8 @@ final class SiteSearchService
         'language', 'lang', 'mime', 'extension', 'size', 'target', 'rel', 'class', 'tunes',
     ];
 
-    private const FOLD_MAP = [
+    /** Ersetzungen von fold() nach der Kleinschreibung; SearchService faltet Indexbegriffe für die Vorauswahl damit. */
+    public const FOLD_MAP = [
         'ä' => 'a', 'ö' => 'o', 'ü' => 'u', 'ß' => 'ss', 'à' => 'a', 'á' => 'a', 'â' => 'a',
         'ã' => 'a', 'å' => 'a', 'æ' => 'ae', 'ç' => 'c', 'è' => 'e', 'é' => 'e', 'ê' => 'e',
         'ë' => 'e', 'ì' => 'i', 'í' => 'i', 'î' => 'i', 'ï' => 'i', 'ñ' => 'n', 'ò' => 'o',
@@ -107,12 +126,17 @@ final class SiteSearchService
     /**
      * Zerlegt die Eingabe in Suchbegriffe.
      *
-     * `terms` sind gefaltet (klein, ohne Akzente, Bindestriche als Leerzeichen) und werden im reinen
-     * Text geprüft; Phrasen in Anführungszeichen bleiben zusammen. `words` sind die einzelnen Wörter
-     * in Kleinschreibung für die LIKE-Vorauswahl (Groß-/Kleinschreibung und Akzente regelt die
-     * Kollation der Datenbank).
+     * `terms` sind gefaltet (klein, ohne Akzente, ß als ss, Bindestriche als Leerzeichen) und werden im
+     * reinen Text geprüft; Phrasen in Anführungszeichen bleiben zusammen. `words` sind die einzelnen Wörter
+     * in Kleinschreibung für die LIKE-Vorauswahl. Groß-/Kleinschreibung und Akzente (ä = a) gleicht dort die
+     * Kollation aus (utf8mb4_unicode_ci), ß = ss und Umschreibungen wie ae = ä aber nicht: LIKE vergleicht
+     * zeichenweise. Dafür prüft die Vorauswahl je Wort zusätzlich die Varianten aus likeVariants() und der
+     * Textabgleich die aus termVariants() (Audit 4.3.6 CORE-11), in beide Richtungen: „Mueller“ findet „Müller“ und
+     * „Müller“ findet „Mueller“.
      *
-     * @return array{query:string, terms:list<string>, words:list<string>}
+     * `variants` nennt je Begriff weitere gefaltete Schreibweisen aus der Eingabe (Umlaut als ae/oe/ue: „müller“ → „mueller“).
+     *
+     * @return array{query:string, terms:list<string>, words:list<string>, variants:array<string, list<string>>}
      */
     public static function parseQuery(string $query): array
     {
@@ -134,6 +158,7 @@ final class SiteSearchService
 
         $terms = [];
         $words = [];
+        $variants = [];
         foreach ($chunks as $chunk) {
             $term = trim(self::fold($chunk), self::TRIM_CHARACTERS);
             if (mb_strlen($term) < 2 || isset($terms[$term])) {
@@ -141,6 +166,14 @@ final class SiteSearchService
             }
 
             $terms[$term] = true;
+            // „Müller“ findet auch „Mueller“: Umlaut als Umschreibung, gefaltet wie der Text (CORE-11).
+            $lowerChunk = mb_strtolower($chunk, 'UTF-8');
+            if (preg_match('/[äöü]/u', $lowerChunk) === 1) {
+                $expanded = trim(self::fold(str_replace(['ä', 'ö', 'ü'], ['ae', 'oe', 'ue'], $lowerChunk)), self::TRIM_CHARACTERS);
+                if ($expanded !== $term) {
+                    $variants[$term] = [$expanded];
+                }
+            }
             foreach (preg_split('/[\s\p{Pd}_]+/u', mb_strtolower($chunk, 'UTF-8'), -1, PREG_SPLIT_NO_EMPTY) ?: [] as $word) {
                 $word = trim($word, self::TRIM_CHARACTERS);
                 if (mb_strlen($word) >= 2) {
@@ -158,6 +191,7 @@ final class SiteSearchService
             'query' => $query,
             'terms' => array_map('strval', array_keys($terms)),
             'words' => array_map('strval', array_slice(array_keys($words), 0, self::MAX_TERMS * 2)),
+            'variants' => $variants,
         ];
     }
 
@@ -175,6 +209,53 @@ final class SiteSearchService
         $text = (string) preg_replace('/[\s\p{Z}\p{Pd}_]+/u', ' ', $text);
 
         return trim($text);
+    }
+
+    /**
+     * Schreibweisen eines Worts für die LIKE-Vorauswahl (Audit 4.3.6 CORE-11): das Wort selbst, ß ↔ ss, die
+     * Umschreibungen ae/oe/ue als Umlaut und Umlaute als ae/oe/ue. „Strasse“ findet so „Straße“, „STRASSE“ ebenso,
+     * „Mueller“ findet „Müller“ und „Müller“ findet „Mueller“.
+     *
+     * @return list<string>
+     */
+    public static function likeVariants(string $word): array
+    {
+        $word = mb_strtolower($word, 'UTF-8');
+        $variants = [$word, str_replace('ß', 'ss', $word), str_replace('ss', 'ß', $word)];
+        if (preg_match('/[aou]e/u', $word) === 1) {
+            $variants[] = str_replace(['ae', 'oe', 'ue'], ['ä', 'ö', 'ü'], $word);
+        }
+        if (preg_match('/[äöü]/u', $word) === 1) {
+            foreach ($variants as $variant) {
+                $variants[] = str_replace(['ä', 'ö', 'ü'], ['ae', 'oe', 'ue'], $variant);
+            }
+        }
+
+        return array_values(array_unique($variants));
+    }
+
+    /**
+     * Gefaltete Schreibweisen eines Suchbegriffs für den Textabgleich: der Begriff, falls er ae/oe/ue enthält dieselbe
+     * Folge mit gefaltetem Umlaut („mueller“ → „muller“, wie „Müller“ gefaltet), dazu `$extra` aus parseQuery()['variants']
+     * („müller“ → „mueller“). ß ist bereits als ss gefaltet.
+     *
+     * @param list<string> $extra
+     * @return list<string>
+     */
+    public static function termVariants(string $term, array $extra = []): array
+    {
+        $variants = [$term];
+        if (preg_match('/[aou]e/u', $term) === 1) {
+            $variants[] = str_replace(['ae', 'oe', 'ue'], ['a', 'o', 'u'], $term);
+        }
+        foreach ($extra as $variant) {
+            $variant = (string) $variant;
+            if ($variant !== '') {
+                $variants[] = $variant;
+            }
+        }
+
+        return array_values(array_unique($variants));
     }
 
     // ──────────────────────────────────────────────────────────
@@ -320,7 +401,7 @@ final class SiteSearchService
      * `_search_date`. Optional `index` = `['type' => …, 'locale' => …]`: Treffer des Suchindex werden
      * zusätzlich geprüft; Treffer nur über die Grundform zählen halb.
      *
-     * @param array{query:string, terms:list<string>, words:list<string>} $parsed
+     * @param array{query:string, terms:list<string>, words:list<string>, variants?:array<string, list<string>>} $parsed
      * @param array{table:string, alias:string, where:string, params?:list<mixed>, title:list<string>, excerpt:list<string>, content:list<string>, date:list<string>, index?:array{type:string, locale:string}} $source
      * @return list<array<string, mixed>>
      */
@@ -338,16 +419,19 @@ final class SiteSearchService
         ], static fn(string $expression): bool => $expression !== ''));
 
         $conditions = [];
-        $params = $source['params'] ?? [];
+        $likeParams = [];
         foreach ($parsed['words'] as $word) {
-            $like = '%' . self::escapeLike($word) . '%';
             $alternatives = [];
-            foreach ($searchable as $expression) {
-                $alternatives[] = "{$expression} LIKE ? ESCAPE '!'";
-                $params[] = $like;
+            foreach (self::likeVariants($word) as $variant) {
+                $like = '%' . self::escapeLike($variant) . '%';
+                foreach ($searchable as $expression) {
+                    $alternatives[] = "{$expression} LIKE ? ESCAPE '!'";
+                    $likeParams[] = $like;
+                }
             }
             $conditions[] = '(' . implode(' OR ', $alternatives) . ')';
         }
+        $sourceParams = array_values($source['params'] ?? []);
 
         $dateExpression = $source['date'] !== []
             ? 'COALESCE(' . implode(', ', array_map(static fn(string $column): string => "{$alias}.{$column}", $source['date'])) . ')'
@@ -369,18 +453,21 @@ final class SiteSearchService
             $selectList = "{$alias}.*";
         }
 
-        $sql = "SELECT {$selectList} FROM {$source['table']} {$alias}"
-            . " WHERE ({$source['where']}) AND " . implode(' AND ', $conditions)
-            . " ORDER BY {$dateExpression} DESC LIMIT " . self::CANDIDATE_LIMIT;
-
-        try {
-            $stmt = $this->db->prepare($sql);
-            $rows = $stmt !== false && $stmt->execute($params) ? ($stmt->fetchAll(\PDO::FETCH_ASSOC) ?: []) : [];
-        } catch (\Throwable $e) {
-            Logger::instance()->withChannel('search')->warning('Seitensuche: Abfrage fehlgeschlagen.', [
-                'table' => $source['table'],
-                'exception' => $e,
-            ]);
+        $likeSql = implode(' AND ', $conditions);
+        // Audit 4.3.6 (PERF-22): Mit Suchindex prüft LIKE nur die Kandidaten des Index (und die frischen Zeilen), sonst alle
+        // Zeilen – dann mit Zeitlimit und begrenzter Gleichzeitigkeit (scanRows()).
+        $candidateIds = $source['content'] !== [] ? $this->indexPreselection($parsed, $source) : null;
+        if ($candidateIds !== null) {
+            $rows = $this->preselectedRows($source, $selectList, $dateExpression, $likeSql, $sourceParams, $likeParams, $candidateIds);
+        } else {
+            $sql = "SELECT {$selectList} FROM {$source['table']} {$alias}"
+                . " WHERE ({$source['where']}) AND " . $likeSql
+                . " ORDER BY {$dateExpression} DESC LIMIT " . self::CANDIDATE_LIMIT;
+            $rows = $source['content'] !== []
+                ? $this->scanRows($sql, array_merge($sourceParams, $likeParams), $source)
+                : $this->fetchRows($sql, array_merge($sourceParams, $likeParams), $source);
+        }
+        if ($rows === null) {
             return [];
         }
 
@@ -397,7 +484,10 @@ final class SiteSearchService
             $body = self::fold(self::plainText(self::firstValue($row, $source['content'])));
             $terms = $parsed['terms'];
             $weight = 1.0;
-            if (!self::matchesAll($title . ' ' . $excerpt . ' ' . $body, $terms)) {
+            $variantTerms = self::matchingVariants($title . ' ' . $excerpt . ' ' . $body, $terms, $parsed['variants'] ?? []);
+            if ($variantTerms !== null) {
+                $terms = $variantTerms;
+            } else {
                 $stemmed = isset($indexIds[(int) ($row['id'] ?? 0)])
                     ? self::matchingTerms($title . ' ' . $excerpt . ' ' . $body, $terms, $indexLocale)
                     : null;
@@ -426,9 +516,233 @@ final class SiteSearchService
     }
 
     /**
+     * Wie matchesAll(), je Begriff aber auch mit den Schreibweisen aus termVariants().
+     *
+     * @param list<string> $terms
+     * @param array<string, list<string>> $variants weitere Schreibweisen je Begriff (parseQuery()['variants'])
+     * @return list<string>|null die gefundenen Schreibweisen; null = nicht alle Begriffe enthalten
+     */
+    private static function matchingVariants(string $foldedText, array $terms, array $variants = []): ?array
+    {
+        if ($terms === []) {
+            return null;
+        }
+
+        $matched = [];
+        foreach ($terms as $term) {
+            $found = null;
+            foreach (self::termVariants($term, $variants[$term] ?? []) as $variant) {
+                if (self::containsTerm($foldedText, $variant)) {
+                    $found = $variant;
+                    break;
+                }
+            }
+            if ($found === null) {
+                return null;
+            }
+            $matched[] = $found;
+        }
+
+        return $matched;
+    }
+
+    /**
+     * IDs, auf die der Suchindex die LIKE-Vorauswahl beschränkt (Audit 4.3.6 PERF-22), oder null für den LIKE-Rückfall
+     * (keine Indexangabe, Index fehlt oder ist nicht lesbar, zu viele Kandidaten).
+     *
+     * @param array{query:string, terms:list<string>, words:list<string>, variants?:array<string, list<string>>} $parsed
+     * @param array<string, mixed> $source
+     * @return list<int>|null
+     */
+    private function indexPreselection(array $parsed, array $source): ?array
+    {
+        $index = $source['index'] ?? null;
+        if (!is_array($index) || !SearchService::isValidDocumentIndexKey((string) ($index['type'] ?? ''), (string) ($index['locale'] ?? ''))) {
+            return null;
+        }
+
+        try {
+            $search = SearchService::getInstance();
+            if (!$search->isAvailable() || !$search->hasDocumentIndex((string) $index['type'], (string) $index['locale'])) {
+                return null;
+            }
+
+            $words = [];
+            foreach ($parsed['words'] as $word) {
+                // Für den Index zählt die gefaltete Schreibweise (ß → ss); likeVariants() deckt den Rest ab.
+                $words[] = str_replace('ß', 'ss', $word);
+            }
+
+            return $search->documentCandidateIds((string) $index['type'], (string) $index['locale'], $words, self::INDEX_PRESELECT_LIMIT);
+        } catch (\Throwable $e) {
+            Logger::instance()->withChannel('search')->warning('Seitensuche: Suchindex für die Vorauswahl nicht nutzbar.', [
+                'table' => $source['table'] ?? '',
+                'exception' => $e,
+            ]);
+
+            return null;
+        }
+    }
+
+    /**
+     * LIKE nur auf die Index-Kandidaten und auf Zeilen der letzten FRESH_WINDOW_SECONDS (erste Datumsspalte der Quelle):
+     * eine Anweisung (UNION ALL), jede Hälfte über ihren Index (Primärschlüssel bzw. Datumsspalte).
+     *
+     * @param array<string, mixed> $source
+     * @param list<mixed> $sourceParams
+     * @param list<string> $likeParams
+     * @param list<int> $candidateIds
+     * @return list<array<string, mixed>>|null
+     */
+    private function preselectedRows(array $source, string $selectList, string $dateExpression, string $likeSql, array $sourceParams, array $likeParams, array $candidateIds): ?array
+    {
+        $alias = $source['alias'];
+        $from = "SELECT {$selectList}, {$dateExpression} AS _search_order FROM {$source['table']} {$alias} WHERE ({$source['where']}) AND ";
+        $parts = [];
+        $params = [];
+        if ($candidateIds !== []) {
+            $parts[] = '(' . $from . "{$alias}.id IN (" . implode(', ', array_map('intval', $candidateIds)) . ") AND {$likeSql})";
+            $params = array_merge($params, $sourceParams, $likeParams);
+        }
+        $freshColumn = (string) ($source['date'][0] ?? '');
+        if ($freshColumn !== '' && preg_match('/^[A-Za-z0-9_]+$/', $freshColumn) === 1) {
+            $parts[] = '(' . $from . "{$alias}.{$freshColumn} >= ? AND {$likeSql})";
+            $params = array_merge($params, $sourceParams, [date('Y-m-d H:i:s', time() - self::FRESH_WINDOW_SECONDS)], $likeParams);
+        }
+        if ($parts === []) {
+            return [];
+        }
+
+        $rows = $this->fetchRows(implode(' UNION ALL ', $parts) . ' ORDER BY _search_order DESC LIMIT ' . self::CANDIDATE_LIMIT, $params, $source);
+        if ($rows === null) {
+            return null;
+        }
+
+        $unique = [];
+        foreach ($rows as $row) {
+            unset($row['_search_order']);
+            $unique[(int) ($row['id'] ?? 0)] ??= $row;
+        }
+
+        return array_values($unique);
+    }
+
+    /**
+     * LIKE-Rückfall ohne Suchindex: liest alle Zeilen der Quelle. Höchstens SCAN_CONCURRENCY solcher Suchen gleichzeitig
+     * (Sperrdateien unter cache/), jede mit Zeitlimit; ist kein Platz frei oder läuft das Limit ab, gibt es keine Treffer
+     * dieses Typs und einen Hinweis im Protokoll (Abhilfe: Suchindex aufbauen, `search:reindex`).
+     *
+     * @param list<mixed> $params
+     * @param array<string, mixed> $source
+     * @return list<array<string, mixed>>|null
+     */
+    private function scanRows(string $sql, array $params, array $source): ?array
+    {
+        $slot = self::acquireScanSlot();
+        if ($slot === false) {
+            Logger::instance()->withChannel('search')->warning('Seitensuche: zu viele gleichzeitige Suchen ohne Suchindex, Anfrage ohne Treffer beantwortet. Suchindex aufbauen (search:reindex).', [
+                'table' => $source['table'],
+            ]);
+
+            return null;
+        }
+
+        try {
+            return $this->fetchRows($this->withTimeLimit($sql), $params, $source, true);
+        } finally {
+            if (is_resource($slot)) {
+                flock($slot, LOCK_UN);
+                fclose($slot);
+            }
+        }
+    }
+
+    /**
+     * @param list<mixed> $params
+     * @param array<string, mixed> $source
+     * @return list<array<string, mixed>>|null null bei Fehler oder Zeitlimit
+     */
+    private function fetchRows(string $sql, array $params, array $source, bool $scan = false): ?array
+    {
+        try {
+            $stmt = $this->db->prepare($sql);
+
+            return $stmt !== false && $stmt->execute($params) ? ($stmt->fetchAll(\PDO::FETCH_ASSOC) ?: []) : [];
+        } catch (\Throwable $e) {
+            $code = $e instanceof \PDOException ? (int) ($e->errorInfo[1] ?? 0) : 0;
+            // MySQL 3024 (MAX_EXECUTION_TIME), MariaDB 1969 (max_statement_time).
+            $timeout = $scan && in_array($code, [3024, 1969], true);
+            Logger::instance()->withChannel('search')->warning($timeout
+                ? 'Seitensuche: Zeitlimit der Suche ohne Suchindex erreicht, Anfrage ohne Treffer beantwortet. Suchindex aufbauen (search:reindex).'
+                : 'Seitensuche: Abfrage fehlgeschlagen.', [
+                'table' => $source['table'],
+                'exception' => $e,
+            ]);
+
+            return null;
+        }
+    }
+
+    /** Zeitlimit je Anweisung: MySQL per Optimizer-Hinweis, MariaDB per SET STATEMENT (andere Treiber unverändert). */
+    private function withTimeLimit(string $sql): string
+    {
+        $limit = (int) \CMS\Hooks::applyFilters('cms_search_scan_time_limit_ms', self::SCAN_TIME_LIMIT_MS);
+        if ($limit <= 0 || !str_starts_with($sql, 'SELECT ')) {
+            return $sql;
+        }
+
+        try {
+            $pdo = $this->db->getPdo();
+            if ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) !== 'mysql') {
+                return $sql;
+            }
+            $version = (string) $pdo->getAttribute(\PDO::ATTR_SERVER_VERSION);
+        } catch (\Throwable) {
+            return $sql;
+        }
+
+        if (stripos($version, 'mariadb') !== false) {
+            return 'SET STATEMENT max_statement_time=' . sprintf('%.3F', $limit / 1000) . ' FOR ' . $sql;
+        }
+
+        return 'SELECT /*+ MAX_EXECUTION_TIME(' . $limit . ') */ ' . substr($sql, 7);
+    }
+
+    /**
+     * Freier Platz für eine Suche ohne Index (flock auf `cache/search-scan-<n>.lock`), wartet bis SCAN_SLOT_WAIT_US.
+     *
+     * @return resource|true|false true = keine Begrenzung möglich (kein Cache-Verzeichnis), false = kein Platz frei
+     */
+    private static function acquireScanSlot(): mixed
+    {
+        $slots = (int) \CMS\Hooks::applyFilters('cms_search_scan_concurrency', self::SCAN_CONCURRENCY);
+        $dir = defined('ABSPATH') ? rtrim((string) ABSPATH, '/\\') . '/cache' : '';
+        if ($slots <= 0 || $dir === '' || !is_dir($dir) || !is_writable($dir)) {
+            return true;
+        }
+
+        $deadline = microtime(true) + self::SCAN_SLOT_WAIT_US / 1_000_000;
+        do {
+            for ($i = 0; $i < $slots; $i++) {
+                $handle = @fopen($dir . '/search-scan-' . $i . '.lock', 'c');
+                if ($handle === false) {
+                    return true;
+                }
+                if (flock($handle, LOCK_EX | LOCK_NB)) {
+                    return $handle;
+                }
+                fclose($handle);
+            }
+            usleep(50_000);
+        } while (microtime(true) < $deadline);
+
+        return false;
+    }
+
+    /**
      * IDs aus dem Suchindex der Quelle (leer ohne `index` oder ohne aktiven Index).
      *
-     * @param array{query:string, terms:list<string>, words:list<string>} $parsed
+     * @param array{query:string, terms:list<string>, words:list<string>, variants?:array<string, list<string>>} $parsed
      * @param array<string, mixed> $source
      * @return array<int, true>
      */

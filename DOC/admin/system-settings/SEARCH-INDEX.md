@@ -32,6 +32,28 @@ finished) and evaluates anonymous search terms (top terms, terms without results
   Aufbau-Dateien fort; nur ein neuer Auftrag verwirft Reste abgebrochener Läufe. Einzelheiten in
   [../../core/CLI.md](../../core/CLI.md#suche-sitemap-und-webhooks).
 
+### Seitensuche und Index
+
+Seit 4.3.6 grenzt der Index die Seitensuche `/search` für Seiten und Beiträge ein: Die Datenbank liest nur die Zeilen,
+deren Wörter im Index jeden Suchbegriff enthalten, dazu Inhalte, die in den letzten zwei Stunden veröffentlicht wurden
+(geplante Beiträge kommen erst mit dem stündlichen Abgleich in den Index). Welche Treffer erscheinen und in welcher
+Reihenfolge, bestimmt weiter der sichtbare Text; solange der Index aktuell ist, ändert er die Ergebnisse nicht, nur den
+Aufwand. Dafür vergleicht die Vorauswahl gefaltet (klein, ohne Akzente, `ß` als `ss`) und nimmt Titel, ganzen Auszug und Inhalt
+auf. Speichern im Admin aktualisiert den Index sofort; Änderungen ohne Hook (z. B. direkt in der Datenbank) findet die
+Suche erst nach dem stündlichen Abgleich oder einem Neuaufbau.
+
+- Ohne Index (noch nie aufgebaut, Datei fehlt) oder wenn ein Begriff mehr als 5.000 Dokumente trifft, durchsucht die Suche
+  die Tabellen wie bisher. Dann gilt ein Zeitlimit je Abfrage (Standard 1.500 ms, Filter
+  `cms_search_scan_time_limit_ms`; MySQL `MAX_EXECUTION_TIME`, MariaDB `max_statement_time`) und höchstens zwei solche
+  Durchläufe gleichzeitig (Filter `cms_search_scan_concurrency`, Sperrdateien `cache/search-scan-<n>.lock`; eine weitere
+  Anfrage wartet bis zu 2 s). Läuft das Limit ab oder wird kein Platz frei, fehlen die Treffer dieser Quelle; das
+  Protokoll nennt dann `search:reindex`.
+- Groß-/Kleinschreibung, Akzente (`cafe` = `Café`, `senor` = `Señor`), Umlaute und ihre Umschreibung in beide Richtungen
+  (`Müller` = `Mueller`) und `ß`/`ss` (`Straßenbau` = `STRASSENBAU`) gelten als gleich, mit und ohne Index.
+- Nach einem Upgrade auf 4.3.6 einmal *Neu aufbauen* bzw. `php CMS/cli.php search:reindex` ausführen. Indizes aus älteren
+  Versionen enthalten lange Auszüge nur gekürzt; der Reiter *Status* zeigt sie als „Neuaufbau nötig“, und die Seitensuche
+  liest bis zum Neuaufbau die Tabellen wie ohne Index (Info `cms_format` in der Indexdatei, aktuell `2`).
+
 ### Suchbegriff-Statistik
 
 Gespeichert werden nur normalisierter Begriff, Sprache, Trefferzahl und Zeitpunkt, keine IP, keine Benutzer-ID,

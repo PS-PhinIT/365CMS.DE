@@ -16,6 +16,7 @@
 ## Verwendung in 365CMS
 
 - zentrale Nutzung in `CMS/core/Services/TranslationService.php`: Kataloge werden per Symfony Yaml geparst und je Domain über den `ArrayLoader` registriert (der `YamlFileLoader` würde `default:` zu `default.Key` abflachen). Der geparste Katalog liegt im CacheManager (Schlüssel `lang_catalog_<Sprache>_<Prüfsumme>` aus Pfad, Änderungszeit und Größe der Sprachdatei, 24 Stunden); eine geänderte Sprachdatei wird beim nächsten Aufruf neu gelesen, „Cache leeren“ leert auch die Kataloge
+- seit 4.3.6 lädt `TranslationService` nur die Sprachen, die eine Anfrage tatsächlich nutzt (eine deutsche Seite liest `en.yaml` nicht mehr), und legt den geparsten Katalog zusätzlich als PHP-Datei unter `cache/lang/` ab (`<sprache>-<Prüfsumme>.php`, Rechte 0644, damit Webserver, Cron und Konsole unter verschiedenen Benutzern dieselbe Datei lesen). OPcache hält sie im Speicher, sodass die meisten Anfragen weder YAML parsen noch den Cache deserialisieren. Der Dateiname enthält eine HMAC aus Pfad, Änderungszeit und Größe der Sprachdatei mit dem Schlüssel der Installation; eine geänderte Sprachdatei ergibt einen neuen Namen, alte Fassungen werden entfernt, fremde Dateien im Ordner werden nie eingebunden. Ist `cache/lang/` nicht beschreibbar oder die Datei für den aktuellen Benutzer nicht lesbar, gilt ohne Warnung der bisherige Weg über den CacheManager
 - unbekannte Keys laufen über `MessageCatalogue::has()` direkt in den Fallback-Katalog
 - zusätzlich Basis der Carbon-Lokalisierung
 

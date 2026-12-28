@@ -39,6 +39,12 @@ final class SearchService
     private const DOCUMENT_BUSY_TIMEOUT = 5;
     private const DOCUMENT_TERM_LIMIT = 500;
 
+    /**
+     * Aufbau der Dokumentindizes (Info `cms_format`). 2 = seit 4.3.6: Auszug ungekürzt im Index (Audit 4.3.6 PERF-22).
+     * Die Vorauswahl der Seitensuche nutzt nur Indizes dieses Stands; ältere zeigt die Verwaltung als „Neuaufbau nötig“.
+     */
+    public const DOCUMENT_INDEX_FORMAT = 2;
+
     /** Stemmer je Sprachcode (erste zwei Buchstaben); unbekannte Sprachen ohne Stemming. */
     private const LOCALE_STEMMERS = [
         'de' => 'German',
@@ -749,7 +755,7 @@ final class SearchService
             $pdo = $tnt->engine->index;
             $pdo->exec('CREATE TABLE IF NOT EXISTS cms_documents (id INTEGER PRIMARY KEY, title TEXT NOT NULL, url TEXT NOT NULL, excerpt TEXT NOT NULL, updated_at TEXT NOT NULL)');
             $pdo->exec('CREATE TABLE IF NOT EXISTS cms_dirty (id INTEGER PRIMARY KEY)');
-            self::writeInfo($pdo, ['cms_type' => $type, 'cms_locale' => $locale, 'cms_built_at' => '']);
+            self::writeInfo($pdo, ['cms_type' => $type, 'cms_locale' => $locale, 'cms_built_at' => '', 'cms_format' => (string) self::DOCUMENT_INDEX_FORMAT]);
 
             return true;
         } catch (\Throwable $e) {
@@ -795,10 +801,12 @@ final class SearchService
                 }
 
                 $engine->delete($document->id);
+                // Audit 4.3.6 (PERF-22): In den Index kommt der ungekürzte Auszug; die gekürzte Fassung ist nur für die Anzeige
+                // (cms_documents). Sonst fände die Vorauswahl Wörter nicht, die nur hinten in einem langen Auszug stehen.
                 $engine->insert([
                     'id' => $document->id,
                     'title' => $document->title,
-                    'excerpt' => $document->excerpt,
+                    'excerpt' => $document->fullExcerpt !== '' ? $document->fullExcerpt : $document->excerpt,
                     'content' => $document->content,
                 ]);
                 $store->execute([
@@ -986,11 +994,11 @@ final class SearchService
     }
 
     /**
-     * @return array{exists:bool, documents:int, size:int, built_at:string}
+     * @return array{exists:bool, documents:int, size:int, built_at:string, outdated:bool}
      */
     public function documentIndexStats(string $type, string $locale): array
     {
-        $stats = ['exists' => false, 'documents' => 0, 'size' => 0, 'built_at' => ''];
+        $stats = ['exists' => false, 'documents' => 0, 'size' => 0, 'built_at' => '', 'outdated' => false];
         if (!$this->hasDocumentIndex($type, $locale)) {
             return $stats;
         }
@@ -1003,6 +1011,7 @@ final class SearchService
             $pdo = $this->openDocumentPdo($path);
             $stats['documents'] = (int) $pdo->query('SELECT COUNT(*) FROM cms_documents')->fetchColumn();
             $stats['built_at'] = (string) self::readInfo($pdo, 'cms_built_at');
+            $stats['outdated'] = !self::hasCurrentFormat($pdo);
         } catch (\Throwable $e) {
             $this->logger->warning('Suchindex: Kennzahlen konnten nicht gelesen werden.', [
                 'type' => $type,
@@ -1089,6 +1098,184 @@ final class SearchService
         arsort($scores);
 
         return array_slice($scores, 0, max(1, $limit), true);
+    }
+
+    /**
+     * Audit 4.3.6 (PERF-22): Vorauswahl der Seitensuche aus dem Dokumentindex statt LIKE über alle Zeilen.
+     *
+     * Liefert die IDs aller Dokumente, die für jedes Wort einen Indexbegriff enthalten, der zum Wort passt: Der gefaltete
+     * Begriff enthält das gefaltete Wort (klein, ohne Akzente, ß als ss, wie SiteSearchService::fold(); dazu ae/oe/ue ↔ Umlaut),
+     * ist dessen Grundform, oder das Wort setzt einen Begriff über dessen Ende hinaus fort (Begriffe sind Grundformen:
+     * „bedingung“ trifft „beding“ aus „Bedingungen“). Begriffe mit Akzenten faltet die SQLite-Funktion `cms_fold_match`, denn
+     * LIKE in SQLite unterscheidet „é“ und „e“. Die Menge ist damit eine Obermenge der Treffer des Textabgleichs; die
+     * Seitensuche prüft jede Zeile danach wie bisher per LIKE und Textabgleich.
+     *
+     * @param list<string> $words Wörter der Suche (klein geschrieben)
+     * @return list<int>|null null = kein Index, Index älteren Aufbaus (DOCUMENT_INDEX_FORMAT), Fehler oder mehr als `$limit`
+     *                        Dokumente (dann LIKE-Rückfall)
+     */
+    public function documentCandidateIds(string $type, string $locale, array $words, int $limit = 5000): ?array
+    {
+        $tnt = $this->openDocumentIndex($type, $locale, false, false);
+        if ($tnt === null) {
+            return null;
+        }
+
+        $stemmer = self::stemmerForLocale($locale);
+        $candidates = null;
+        try {
+            $pdo = $this->openDocumentPdo($this->storagePath . self::documentIndexFile($type, $locale));
+            if (!self::hasCurrentFormat($pdo) || !$pdo instanceof \Pdo\Sqlite) {
+                return null;
+            }
+
+            /** @var \Closure(string): bool $matcher */
+            $matcher = static fn (string $term): bool => false;
+            $pdo->createFunction('cms_fold_match', static function (mixed $term) use (&$matcher): int {
+                return $matcher((string) $term) ? 1 : 0;
+            }, 1, \Pdo\Sqlite::DETERMINISTIC);
+
+            foreach ($words as $word) {
+                foreach ($tnt->breakIntoTokens((string) $word) as $token) {
+                    $token = (string) $token;
+                    if ($token === '') {
+                        continue;
+                    }
+
+                    [$sql, $params, $matcher] = self::candidateTermQuery($token, $stemmer);
+                    $stmt = $pdo->prepare('SELECT DISTINCT d.doc_id FROM doclist d WHERE d.term_id IN (SELECT w.id FROM wordlist w WHERE ' . $sql . ')');
+                    $stmt->execute($params);
+                    $ids = [];
+                    foreach ($stmt->fetchAll(\PDO::FETCH_COLUMN) ?: [] as $id) {
+                        $ids[(int) $id] = true;
+                    }
+                    $stmt = null;
+
+                    $candidates = $candidates === null ? $ids : array_intersect_key($candidates, $ids);
+                    if ($candidates === []) {
+                        return [];
+                    }
+                    if (count($candidates) > $limit) {
+                        // Zu häufig für eine IN-Liste: weitere Wörter können noch einschränken.
+                        continue;
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            $this->logger->warning('Suchindex: Vorauswahl der Seitensuche fehlgeschlagen.', [
+                'type' => $type,
+                'locale' => $locale,
+                'exception' => $e,
+            ]);
+
+            return null;
+        }
+
+        if ($candidates === null || count($candidates) > $limit) {
+            return null;
+        }
+
+        return array_keys($candidates);
+    }
+
+    /**
+     * Bedingung über `wordlist.term` für ein Suchwort (siehe documentCandidateIds()) und die Prüfung für Begriffe mit Akzenten
+     * (`cms_fold_match`): dieselben Muster auf den gefalteten Begriff.
+     *
+     * @param class-string $stemmer
+     * @return array{0: string, 1: list<string>, 2: \Closure(string): bool}
+     */
+    private static function candidateTermQuery(string $token, string $stemmer): array
+    {
+        $escape = static fn (string $value): string => str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $value);
+        $lower = mb_strtolower($token, 'UTF-8');
+        $folded = strtr($lower, SiteSearchService::FOLD_MAP);
+        $forms = [$lower, $folded];
+        // Umschreibungen (ae, oe, ue) wie gefaltete Umlaute: Der deutsche Stemmer speichert „Häuser“ als „haus“.
+        $forms[] = str_replace(['ae', 'oe', 'ue'], ['a', 'o', 'u'], $folded);
+        // Umgekehrt: „Müller“ findet auch „Mueller“ (CORE-11).
+        if (preg_match('/[äöü]/u', $lower) === 1) {
+            $forms[] = strtr(str_replace(['ä', 'ö', 'ü'], ['ae', 'oe', 'ue'], $lower), SiteSearchService::FOLD_MAP);
+        }
+        $forms = array_values(array_unique($forms));
+
+        $contains = [];
+        $suffixes = [];
+        $exact = [];
+        foreach ($forms as $form) {
+            $contains[$form] = true;
+            // Wort reicht über das Ende der gespeicherten Grundform hinaus (bis 6 Zeichen Endung, Grundform ab 3 Zeichen).
+            $length = mb_strlen($form);
+            for ($cut = max(3, $length - 6); $cut < $length; $cut++) {
+                $suffixes[mb_substr($form, 0, $cut)] = true;
+            }
+            try {
+                $stem = (string) $stemmer::stem($form);
+            } catch (\Throwable) {
+                $stem = '';
+            }
+            if ($stem !== '' && $stem !== $form) {
+                $exact[$stem] = true;
+            }
+        }
+
+        $params = [];
+        foreach (array_keys($contains) as $form) {
+            $params[] = '%' . $escape((string) $form) . '%';
+        }
+        foreach (array_keys($suffixes) as $suffix) {
+            $params[] = '%' . $escape((string) $suffix);
+        }
+        $conditions = array_fill(0, count($params), "w.term LIKE ? ESCAPE '!'");
+        if ($exact !== []) {
+            $conditions[] = 'w.term IN (' . implode(', ', array_fill(0, count($exact), '?')) . ')';
+            array_push($params, ...array_map('strval', array_keys($exact)));
+        }
+        // Begriffe mit Zeichen, die fold() ersetzt (é, ç, ñ, ä …): gefaltet prüfen. GLOB filtert in SQLite vor, die Funktion
+        // läuft nur für diese Begriffe.
+        $conditions[] = '(w.term GLOB ? AND cms_fold_match(w.term))';
+        $params[] = self::foldableGlob();
+
+        $foldedContains = array_values(array_unique(array_map(static fn ($form): string => strtr((string) $form, SiteSearchService::FOLD_MAP), array_keys($contains))));
+        $foldedSuffixes = array_values(array_unique(array_map(static fn ($suffix): string => strtr((string) $suffix, SiteSearchService::FOLD_MAP), array_keys($suffixes))));
+        $foldedExact = [];
+        foreach (array_keys($exact) as $stem) {
+            $foldedExact[strtr((string) $stem, SiteSearchService::FOLD_MAP)] = true;
+        }
+        $matcher = static function (string $term) use ($foldedContains, $foldedSuffixes, $foldedExact): bool {
+            $term = strtr(mb_strtolower($term, 'UTF-8'), SiteSearchService::FOLD_MAP);
+            if (isset($foldedExact[$term])) {
+                return true;
+            }
+            foreach ($foldedContains as $form) {
+                if ($form !== '' && str_contains($term, $form)) {
+                    return true;
+                }
+            }
+            foreach ($foldedSuffixes as $suffix) {
+                if ($suffix !== '' && str_ends_with($term, $suffix)) {
+                    return true;
+                }
+            }
+
+            return false;
+        };
+
+        return ['(' . implode(' OR ', $conditions) . ')', $params, $matcher];
+    }
+
+    /** GLOB-Muster für Begriffe mit mindestens einem Zeichen aus SiteSearchService::FOLD_MAP. */
+    private static function foldableGlob(): string
+    {
+        static $glob = null;
+
+        return $glob ??= '*[' . implode('', array_keys(SiteSearchService::FOLD_MAP)) . ']*';
+    }
+
+    /** Index im Aufbau DOCUMENT_INDEX_FORMAT (oder neuer)? */
+    private static function hasCurrentFormat(\PDO $pdo): bool
+    {
+        return (int) (self::readInfo($pdo, 'cms_format') ?? '0') >= self::DOCUMENT_INDEX_FORMAT;
     }
 
     /**
@@ -1201,6 +1388,11 @@ final class SearchService
             $options[\Pdo\Sqlite::ATTR_OPEN_FLAGS] = \Pdo\Sqlite::OPEN_READWRITE;
         } elseif (defined('PDO::SQLITE_ATTR_OPEN_FLAGS')) {
             $options[\PDO::SQLITE_ATTR_OPEN_FLAGS] = \PDO::SQLITE_OPEN_READWRITE;
+        }
+
+        // PHP 8.4+: PDO::connect() liefert Pdo\Sqlite (createFunction() für die Vorauswahl der Seitensuche).
+        if (method_exists(\PDO::class, 'connect')) {
+            return \PDO::connect('sqlite:' . $path, null, null, $options);
         }
 
         return new \PDO('sqlite:' . $path, null, null, $options);

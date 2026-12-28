@@ -47,6 +47,11 @@ $pTags = $post->tags ?? [];
 // THEME-15: Titelbild mit Breiten-srcset aus erzeugten Größen, Alternativtext aus der Mediathek statt Beitragstitel.
 $pFeaturedImageHtml = meridian_hero_picture((string) ($post->featured_image ?? ''), '(max-width: 1180px) 100vw, 1140px', 1600, 900);
 $pViews = max(0, (int) ($post->views ?? 0));
+// Audit 4.3.6 (PERF-23): Mit Beitragsbild als Hero (fetchpriority="high") laden die Inhaltsbilder lazy, statt mit dem Hero
+// um die Bandbreite zu konkurrieren. Ohne Beitragsbild bleibt das erste Inhaltsbild eager (perf_lazy_loading_eager_images).
+if ($pFeaturedImage['url'] !== '' && class_exists('\CMS\Services\EditorJsRenderer')) {
+  $pContent = \CMS\Services\EditorJsRenderer::withoutEagerImages($pContent);
+}
 
 if (is_string($pTags)) {
   $pTags = meridian_post_tags($pTags);
@@ -120,10 +125,21 @@ if (is_array($commentFormState['values'] ?? null)) {
   $commentFormValues['comment_anonymous'] = !empty($commentFormState['values']['comment_anonymous']);
 }
 
-$approvedComments = ($showComments && class_exists('\CMS\Services\CommentService'))
-  ? \CMS\Services\CommentService::getInstance()->getApprovedForPost((int) ($post->id ?? 0))
-  : [];
-$approvedCommentCount = count($approvedComments);
+// Audit 4.3.6 (PERF-07): Kommentare seitenweise (?cpage=N, CommentService::COMMENTS_PER_PAGE je Seite), Gesamtzahl separat.
+$commentPageRequest = isset($_GET['cpage']) && is_scalar($_GET['cpage']) ? max(1, (int) $_GET['cpage']) : 1;
+$commentPageData = ($showComments && class_exists('\CMS\Services\CommentService'))
+  ? \CMS\Services\CommentService::getInstance()->getApprovedPageForPost((int) ($post->id ?? 0), $commentPageRequest)
+  : ['comments' => [], 'total' => 0, 'page' => 1, 'pages' => 1, 'per_page' => 50];
+$approvedComments = $commentPageData['comments'];
+$approvedCommentCount = (int) $commentPageData['total'];
+$commentPageUrl = static function (int $page) use ($pLink): string {
+  $url = (string) preg_replace('/#.*$/', '', $pLink);
+  if ($page > 1) {
+    $url .= (str_contains($url, '?') ? '&' : '?') . 'cpage=' . $page;
+  }
+
+  return $url . '#comments';
+};
 $shouldRenderCommentsSection = $showComments && ($postAllowsComments || $approvedCommentCount > 0);
 
 // Verwandte Posts: korrekte Signatur (categoryId, excludeId, limit)
@@ -344,6 +360,17 @@ $relatedPosts = ($showRelated && function_exists('meridian_get_related_posts'))
           </article>
         <?php endforeach; ?>
       </div>
+      <?php if ($commentPageData['pages'] > 1): ?>
+      <nav class="pagination comment-pagination" aria-label="<?php echo esc_attr(meridian_t('theme.comments.pagination_aria')); ?>">
+        <?php if ($commentPageData['page'] > 1): ?>
+        <a class="pagination-item pagination-item--prev" rel="prev" href="<?php echo htmlspecialchars($commentPageUrl($commentPageData['page'] - 1), ENT_QUOTES, 'UTF-8'); ?>"><?php echo esc_html(meridian_t('theme.comments.previous')); ?></a>
+        <?php endif; ?>
+        <span class="pagination-gap"><?php echo esc_html(meridian_t('theme.comments.page_info', ['{page}' => $commentPageData['page'], '{pages}' => $commentPageData['pages']])); ?></span>
+        <?php if ($commentPageData['page'] < $commentPageData['pages']): ?>
+        <a class="pagination-item pagination-item--next" rel="next" href="<?php echo htmlspecialchars($commentPageUrl($commentPageData['page'] + 1), ENT_QUOTES, 'UTF-8'); ?>"><?php echo esc_html(meridian_t('theme.comments.more')); ?></a>
+        <?php endif; ?>
+      </nav>
+      <?php endif; ?>
       <?php elseif ($postAllowsComments): ?>
       <p class="comments-empty"><?php echo esc_html(meridian_t('theme.comments.empty')); ?></p>
       <?php elseif (!$postAllowsComments): ?>

@@ -8,6 +8,7 @@
  *   $currentPage  – int
  *   $totalPages   – int
  *   $author       – array|stdObject|null (id, username, display_name, bio, avatar_url)
+ *   $authorBioHtml – string (Profiltext als HTML, vor dem Kopf gerendert)
  *
  * @package CMSv2\Themes\CmsDefault
  */
@@ -30,9 +31,10 @@ $a            = (array)($author ?? []);
 // THEME-16: nie der Login-Name; den Anzeigenamen liefert der Core (ohne Anzeigenamen „Redaktion“).
 $authorName   = htmlspecialchars(trim((string) ($a['display_name'] ?? '')) ?: meridian_t('theme.post.default_author'), ENT_QUOTES, 'UTF-8');
 $authorBioRaw = (string)($a['bio'] ?? $a['description'] ?? '');
-$authorBio    = $authorBioRaw !== ''
-    ? \CMS\Services\EditorService::getInstance()->renderContent($authorBioRaw)
-    : '';
+// Der Router rendert den Profiltext vor dem Kopf ($authorBioHtml, PERF-25); ältere Aufrufer ohne diese Variable rendern hier.
+$authorBio    = isset($authorBioHtml) && is_string($authorBioHtml)
+    ? $authorBioHtml
+    : ($authorBioRaw !== '' ? \CMS\Services\EditorService::getInstance()->renderContent($authorBioRaw) : '');
 $authorAvatar = $a['avatar_url'] ?? '';
 $authorSlug   = $a['slug'] ?? $a['username'] ?? '';
 $authorInitials = meridian_author_initials($authorName);
