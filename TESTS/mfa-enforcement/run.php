@@ -7,6 +7,7 @@
  * die SSO-Sitzungsregel und – statisch – die Einbindung in Router, PublicRouter, Mitgliederbereich, Passkeys und Admin.
  *
  * Aufruf: php TESTS/mfa-enforcement/run.php [-v]
+ * Mit Datenbank (CMS_TEST_DB_HOST/CMS_TEST_DB_USER) läuft zusätzlich installer-http.php: install.php über HTTP (UPD-02).
  */
 
 declare(strict_types=1);
@@ -321,6 +322,12 @@ T::run('Audit 4.3.6 UPD-02: install.php einer bestehenden Installation – Konto
     T::check($guard !== false && $csrf !== false && $guard < $csrf, 'handle(): Sperre und Passwortabfrage vor der Verarbeitung');
     T::check(str_contains($controller, '$this->requireReauthForReinstall($step);') && str_contains($controller, "InstallerService::reauthRequired(\$step, PHP_SAPI === 'cli', \$_SESSION, \$userId, time())"), 'guardInstalledInstaller() fragt das Passwort vor Schritt 2 bis 5 ab');
     T::check(is_file($root . 'install/views/reauth.php') && str_contains((string) file_get_contents($root . 'install/views/reauth.php'), 'autocomplete="current-password"'), 'Formular install/views/reauth.php');
+});
+
+// Audit 4.3.6 UPD-02: dasselbe Verhalten über HTTP an einer Testinstallation (eigener Prozess, braucht Datenbank und curl).
+T::run('Audit 4.3.6 UPD-02: install.php über HTTP (TESTS/mfa-enforcement/installer-http.php)', static function (): void {
+    passthru(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/installer-http.php') . (T::$verbose ? ' -v' : ''), $code);
+    T::same(0, $code, 'installer-http.php ohne Fehler');
 });
 
 T::finish();
