@@ -123,6 +123,8 @@ final class ThemeRouter
         $this->router->addRoute('GET', '/sitemap.xml', [$this, 'serveSitemap']);
         foreach (['pages', 'posts', 'en-pages', 'en-posts', 'plugins', 'images', 'news'] as $sitemapPart) {
             $this->router->addRoute('GET', '/' . $sitemapPart . '.xml', fn() => $this->serveSitemapFile($sitemapPart . '.xml'));
+            // Audit 4.3.6 PERF-01: Teil-Sitemaps ab 25.000 URLs (posts-1.xml, posts-2.xml …).
+            $this->router->addRoute('GET', '/' . $sitemapPart . '-:part.xml', fn(string $part) => $this->serveSitemapFile($sitemapPart . '-' . $part . '.xml'));
         }
         $this->router->addRoute('GET', '/robots.txt', [$this, 'serveRobotsTxt']);
         $this->router->addRoute('GET', '/security.txt', [$this, 'serveSecurityTxt']);
@@ -1453,12 +1455,60 @@ final class ThemeRouter
 
     public function serveSitemapFile(string $fileName): void
     {
-        if (!headers_sent()) {
-            header('Content-Type: application/xml; charset=utf-8');
-            header('Cache-Control: public, max-age=3600');
-            header('X-Robots-Tag: noindex', true);
+        // Audit 4.3.6 PERF-01: Router::matchRoute() maskiert keine Literale, der Punkt in '/posts-:part.xml' (wie in
+        // '/sitemap.xml') passt auf jedes Zeichen. Nur der echte Dateiname wird beantwortet, sonst lieferte etwa /posts-1axml
+        // den Inhalt von posts-1.xml unter einer zweiten Adresse.
+        $requestPath = rtrim((string) strtok((string) ($_SERVER['REQUEST_URI'] ?? ''), '?'), '/');
+        if (!str_ends_with($requestPath, '/' . $fileName)) {
+            $this->router->render404();
+            return;
         }
-        echo Services\SEOService::getInstance()->getSitemapFile($fileName);
+
+        $response = Services\SEOService::getInstance()->getSitemapResponse($fileName);
+        $status = (int) $response['status'];
+        if ($status === 404) {
+            $this->router->render404();
+            return;
+        }
+
+        if (!headers_sent()) {
+            // Audit 4.3.6 PERF-12: alle Cache-Header aus einem Profil (vorher max-age=3600 neben Expires/Surrogate-Control
+            // 300 s aus dem allgemeinen Public-Profil und Pragma: no-cache), dazu Validatoren aus der gespeicherten Datei.
+            header_remove('Pragma');
+            header('Content-Type: application/xml; charset=utf-8');
+            header('X-Robots-Tag: noindex', true);
+
+            if ($status !== 200) {
+                http_response_code($status);
+                \CMS\CacheManager::instance()->sendResponseHeaders('public_no_cache', 0);
+                header_remove('Pragma');
+                header('Retry-After: ' . max(1, (int) $response['retry_after']));
+                exit;
+            }
+
+            \CMS\CacheManager::instance()->sendResponseHeaders('public', Services\SEO\SeoSitemapService::SITEMAP_TTL);
+            $path = $response['path'];
+            $mtime = is_string($path) ? (int) @filemtime($path) : 0;
+            $etag = '"' . ($mtime > 0 ? 'sm-' . dechex($mtime) . '-' . dechex(strlen($response['body'])) : 'sm-' . md5($response['body'])) . '"';
+            header('ETag: ' . $etag);
+            if ($mtime > 0) {
+                header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $mtime) . ' GMT');
+            }
+
+            $ifNoneMatch = trim((string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''));
+            $ifModifiedSince = trim((string) ($_SERVER['HTTP_IF_MODIFIED_SINCE'] ?? ''));
+            $matchesEtag = $ifNoneMatch !== '' && ($ifNoneMatch === '*' || in_array($etag, array_map(
+                static fn(string $tag): string => (string) preg_replace('/^W\//', '', trim($tag)),
+                explode(',', $ifNoneMatch)
+            ), true));
+            $notModifiedSince = $ifNoneMatch === '' && $mtime > 0 && $ifModifiedSince !== ''
+                && ($since = strtotime($ifModifiedSince)) !== false && $since >= $mtime;
+            if ($matchesEtag || $notModifiedSince) {
+                http_response_code(304);
+                exit;
+            }
+        }
+        echo $response['body'];
         exit;
     }
 

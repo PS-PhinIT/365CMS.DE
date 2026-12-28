@@ -203,6 +203,17 @@ class SEOService
         return $this->sitemapService->getSitemapFile($fileName);
     }
 
+    /**
+     * Antwort für eine Datei des Sitemap-Bundles mit Status (200, 404, 503), Inhalt, Pfad der gespeicherten Datei
+     * (für ETag/Last-Modified) und Retry-After (Audit 4.3.6 PERF-01/PERF-12).
+     *
+     * @return array{status: int, body: string, path: ?string, retry_after: int}
+     */
+    public function getSitemapResponse(string $fileName): array
+    {
+        return $this->sitemapService->getSitemapResponse($fileName);
+    }
+
     public function invalidateSavedSitemaps(): void
     {
         $this->sitemapService->invalidateSavedSitemaps();

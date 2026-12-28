@@ -47,7 +47,9 @@ class SeoDashboardModule
         }
 
         // Sitemap-Status
-        $sitemapPath = defined('ABSPATH') ? ABSPATH . 'sitemap.xml' : '';
+        // Audit 4.3.6 PERF-01: bei nicht beschreibbarem Web-Root liegt das Bundle unter cache/sitemap-bundle.
+        $sitemapDir = defined('ABSPATH') ? \CMS\Services\SEO\SeoSitemapService::savedBundleDirectory() : null;
+        $sitemapPath = $sitemapDir !== null ? $sitemapDir . DIRECTORY_SEPARATOR . 'sitemap.xml' : '';
         $sitemapExists = $sitemapPath && file_exists($sitemapPath);
         $sitemapDate   = $sitemapExists ? date('d.m.Y H:i', filemtime($sitemapPath)) : null;
 
