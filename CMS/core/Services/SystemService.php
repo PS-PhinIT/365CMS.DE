@@ -599,9 +599,11 @@ class SystemService {
      *
      * 4.3.4 (Audit 4.3 Rest): unter der Sperre `schema` (OPTIMIZE baut InnoDB-Tabellen neu auf); belegt oder nicht
      * anlegbar → RuntimeException mit Meldung. Admin-Aktionen nehmen die Sperre vorher selbst ({@see JobLock::isHeldHere()}).
+     *
+     * @param list<string>|null $only nur diese Tabellen (mit Präfix, seit 4.3.9); null = alle CMS-Tabellen
      */
-    public function optimizeTables(): array {
-        return $this->runUnderSchemaLock('service:optimize-tables', fn (): array => $this->optimizeTablesLocked());
+    public function optimizeTables(?array $only = null): array {
+        return $this->runUnderSchemaLock('service:optimize-tables', fn (): array => $this->optimizeTablesLocked($only));
     }
 
     /**
@@ -622,13 +624,16 @@ class SystemService {
         }
     }
 
-    private function optimizeTablesLocked(): array {
+    private function optimizeTablesLocked(?array $only): array {
         $prefix = $this->db->getPrefix();
         $supportedEngines = ['INNODB', 'MYISAM', 'ARCHIVE'];
         $results = [];
 
         foreach ($this->getCmsTableMaintenanceTargets() as $target) {
             $tableName = (string)($target['table_name'] ?? '');
+            if ($only !== null && !in_array($tableName, $only, true)) {
+                continue;
+            }
             $engine = strtoupper((string)($target['engine'] ?? ''));
             $key = str_starts_with($tableName, $prefix) ? substr($tableName, strlen($prefix)) : $tableName;
 

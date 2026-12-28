@@ -4,6 +4,29 @@ Alle nennenswerten Änderungen an 365CMS stehen in dieser Datei, die neueste Ver
 
 Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzugefügt, Geändert, Veraltet, Entfernt, Behoben und Sicherheit, soweit es dort etwas zu melden gibt. Die Versionsnummern orientieren sich an Semantic Versioning (Major.Minor.Patch), das Datum steht im Format JJJJ-MM-TT. Die Vorversionen 0.5 bis 0.9 stehen in einem gemeinsamen Abschnitt. Die Reihen 1.0 bis 3.5 sind je Minor-Version zusammengefasst, weil dort oft Dutzende bis mehrere hundert Patch-Versionen in kurzer Zeit erschienen. Ab 4.0 steht jede Version einzeln.
 
+## [4.3.9] - 2026-12-28
+
+### Hinzugefügt
+- *Performance → Datenbank-Wartung*: „Alte Revisionen bereinigen“ behält je Beitrag und Seite die neuesten 20, 10 oder 5 Revisionen, zeigt vorher die Zahl der betroffenen Einträge und gibt den Platz frei. Vorher entsteht ein Datenbank-Backup.
+- Die Seite zeigt Größe und Anteil der Revisionen und verlinkt bei großen Tabellen die passende Stelle zum Aufräumen.
+- Neue Testsuite `performance-database`.
+
+### Geändert
+- Die Serverlast wird auf allen Performance-Seiten nur noch angezeigt und nicht mehr bewertet. Auf gemeinsam genutzten Servern ist sie dauerhaft hoch. Speicherwerte sind als Werte des Servers gekennzeichnet; eine hohe prozentuale Belegung warnt nur noch, wenn weniger als 20 GB frei sind.
+- „Tabellen optimieren“ baut nur noch Tabellen neu auf, bei denen es sich lohnt (mindestens 8 MB und 10 % frei). Gibt es nichts zu tun, entsteht kein Backup.
+- „Tabellen reparieren“ erscheint nur, wenn es Tabellen gibt, für die das gilt. Die doppelten Tabellenlisten sind zusammengelegt.
+- Der Dialog zum Zurückspielen nennt die Folge: Alles, was seit dem Backup gespeichert wurde, geht verloren.
+- Die Firewall löscht Zählzeilen des Rate-Limits (eine je Seitenaufruf, mit IP-Adresse und Browserkennung) nach 2 Stunden statt nach 7 Tagen. Sperren und Regeltreffer bleiben 7 Tage.
+
+### Behoben
+- „Revisionen“ zählte nur Seiten; die Revisionen der Beiträge fehlten, auch in der Übersicht.
+- Einzelne abgelaufene Sitzungen und normale InnoDB-Reserven senkten den Wert „DB-Health“.
+- Abgelaufene Einträge der Tabelle `cache` blieben dauerhaft liegen.
+
+**Upgrade-Hinweise**
+- Keine Schemaänderung (v29).
+- Mit eingeschalteter Firewall schrumpft das Sicherheitsprotokoll nach dem Update innerhalb einiger Stunden. Danach schlägt *Performance → Datenbank-Wartung* die Tabelle zum Optimieren vor; erst das gibt den Platz frei.
+
 ## [4.3.8] - 2026-12-28
 
 ### Hinzugefügt

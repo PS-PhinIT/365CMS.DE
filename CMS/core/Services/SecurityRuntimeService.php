@@ -333,6 +333,11 @@ final class SecurityRuntimeService
         $this->db->execute(
             "DELETE FROM {$this->prefix}security_log WHERE created_at < DATE_SUB(NOW(), INTERVAL 7 DAY) LIMIT 5000"
         );
+        // 4.3.9: Zählzeilen des Rate-Limits (jeder Seitenaufruf, ohne Regel) braucht nur enforceRateLimit(), höchstens eine
+        // Stunde zurück. Bis 4.3.8 blieben sie samt IP und Browserkennung 7 Tage und machten den Großteil der Tabelle aus.
+        $this->db->execute(
+            "DELETE FROM {$this->prefix}security_log WHERE action = 'allowed' AND rule_matched = '' AND created_at < DATE_SUB(NOW(), INTERVAL 2 HOUR) LIMIT 5000"
+        );
     }
 
     /** @param array<string,mixed> $extra */
