@@ -332,7 +332,13 @@ T::run('THEME-16: Core zeigt nie den Login-Namen als Autor (Audit 4.3.6, Nachpr�
         T::check(!str_contains($read($file), 'NULLIF(u.username'), "{$file}: kein Rückfall auf u.username im Autorennamen");
     }
     $router = $read('core/Routing/ThemeRouter.php');
-    T::same(7, substr_count($router, '\cms_post_author_name_sql('), 'ThemeRouter: Blog, Kategorie, Schlagwort (2), Einzelbeitrag (2) und Vorschau über cms_post_author_name_sql()');
+    // Jede Spalte author_name des Routers (Blog, Kategorie, Schlagwort, Einzelbeitrag, Vorschau) und des Feeds über den Helfer.
+    foreach (['core/Routing/ThemeRouter.php' => 6, 'core/Services/FeedService.php' => 1] as $file => $atLeast) {
+        $lines = array_values(array_filter(explode("\n", $read($file)), static fn (string $line): bool => str_contains($line, 'AS author_name')));
+        $other = array_values(array_filter($lines, static fn (string $line): bool => !str_contains($line, '\cms_post_author_name_sql(')));
+        T::check(count($lines) >= $atLeast, "{$file}: Spalten author_name gefunden (" . count($lines) . ')');
+        T::same([], array_map('trim', $other), "{$file}: jede Spalte author_name über cms_post_author_name_sql()");
+    }
     T::check(!str_contains($router, "\$user->username ?? 'Autor'"), 'ThemeRouter: Autorenseite ohne Login-Namen');
     T::check(!str_contains($read('core/Services/MemberService.php'), "\$user->username ?? 'Autor'"), 'MemberService::getPublicAuthorProfile(): ohne Login-Namen');
     T::check(!preg_match("/\\\$a\\['username'\\]\\s*\\?\\?\\s*meridian_t/", $read('themes/cms-default/author.php')), 'author.php: Überschrift ohne Login-Namen');

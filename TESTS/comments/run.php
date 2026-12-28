@@ -57,6 +57,8 @@ function meridian_show_author(): bool { return false; }
 // Seit 4.3.5 gibt blog-single.php die Kennzeichnung „Anzeige“ aus; hier nicht gekennzeichnet (Suite sponsored-content prüft sie).
 function meridian_post_sponsored_badge(array|object $post, string $context = 'list'): string { return ''; }
 function meridian_post_sponsored_class(array|object $post): string { return ''; }
+// Seit cms-default 1.2.0 (AP-436-13, THEME-15) kommt das Titelbild aus meridian_hero_picture(); Suite core-performance prüft es.
+function meridian_hero_picture(?string $reference, string $sizes, int $fallbackWidth = 1600, int $fallbackHeight = 900, array $options = []): string { return ''; }
 /** @return list<object> */
 function meridian_get_related_posts(int $categoryId, int $excludeId, int $limit = 3): array { return []; }
 
