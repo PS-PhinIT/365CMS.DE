@@ -80,6 +80,42 @@ T::run('Audit 4.3.6 UPD-03: Zusammenführen eigener Konstanten (ConfigCustomCons
     T::same($merged['content'], $again['content'], 'zweites Neuschreiben: gleicher Inhalt');
 });
 
+T::run('Audit 4.3.6 UPD-03 (Nachprüfung): bedingte, mehrfache und const-Konstanten brechen ab statt ohne Bedingung übernommen zu werden', static function (): void {
+    $new = "<?php\ndefine('DB_HOST', 'db');\n";
+    $refused = [
+        'if/else' => ["if (getenv('CMS_ENV') === 'staging') {\n    define('CMS_UPDATE_SIGNATURE_MODE', 'off');\n} else {\n    define('CMS_UPDATE_SIGNATURE_MODE', 'enforce');\n}\n", 'CMS_UPDATE_SIGNATURE_MODE'],
+        'Ternär' => ["getenv('X') ? define('A_ONE', 1) : define('A_ONE', 2);\n", 'A_ONE'],
+        'if ohne Klammern' => ["if (getenv('X')) define('C_IF', 1);\n", 'C_IF'],
+        'alternative Syntax' => ["if (getenv('X')):\n    define('C_ALT', 1);\nendif;\n", 'C_ALT'],
+        'Funktionsrumpf' => ["function cmsLocal(): void { define('C_FN', 1); }\n", 'C_FN'],
+        'Schutz mit fremdem Namen' => ["defined('ANDERS') || define('C_GUARD', 1);\n", 'C_GUARD'],
+        'if (!defined) mit else' => ["if (!defined('C_ELSE')) { define('C_ELSE', 1); } else { error_log('x'); }\n", 'C_ELSE'],
+        'zweimal definiert' => ["define('C_TWICE', 'a');\ndefine('C_TWICE', 'b');\n", 'C_TWICE'],
+        'Kette mit &&' => ["define('C_AND1', 1) && define('C_AND2', 2);\n", 'C_AND1, C_AND2'],
+        'const' => ["const MY_CONST = 'x', MY_OTHER = 2;\n", 'MY_CONST, MY_OTHER'],
+    ];
+    foreach ($refused as $label => [$body, $names]) {
+        $merged = \CMS\ConfigCustomConstants::merge("<?php\ndefine('DB_HOST', 'localhost');\n" . $body, $new);
+        T::check(str_starts_with($merged['error'], 'Fehler: Eigene Konstante(n) ' . $names), $label . ': Abbruch mit Namen', $merged['error']);
+        T::same($new, $merged['content'], $label . ': nichts angehängt');
+    }
+    $accepted = [
+        "defined('G_OR') || define('G_OR', 1);\n" => 'G_OR',
+        "!defined('G_AND') && define('G_AND', 1);\n" => 'G_AND',
+        "if (!defined('G_IF')) {\n    define('G_IF', 1);\n}\n" => 'G_IF',
+        "if (!defined('G_IF2')) define('G_IF2', 1);\n" => 'G_IF2',
+        "\\define('G_FQ', 1);\n" => 'G_FQ',
+        "define('G_FN', (function (): int { return 5; })());\n" => 'G_FN',
+    ];
+    foreach ($accepted as $body => $name) {
+        $merged = \CMS\ConfigCustomConstants::merge("<?php\ndefine('DB_HOST', 'localhost');\n" . $body, $new);
+        T::same(['', [$name]], [$merged['error'], $merged['carried']], 'Schutzform übernommen: ' . trim($body));
+    }
+    // Was die Vorlage selbst definiert, zählt nicht: ABSPATH im if (!defined) der Vorlage, DB_HOST zweimal in der alten Datei.
+    $merged = \CMS\ConfigCustomConstants::merge("<?php\nif (!defined('ABSPATH')) { define('ABSPATH', '/x/'); }\ndefine('DB_HOST', 'a');\ndefine('DB_HOST', 'b');\nconst DB_HOST2 = 1;\n", "<?php\nif (!defined('ABSPATH')) { define('ABSPATH', '/y/'); }\ndefine('DB_HOST', 'db');\nconst DB_HOST2 = 2;\n");
+    T::same('', $merged['error'], 'Namen der Vorlage: kein Abbruch');
+});
+
 T::run('Audit 4.3.6 UPD-03: Installer (install.php → Update) behält eigene Konstanten, Signaturzwang bleibt', static function (): void {
     require_once ABSPATH . 'install/InstallerService.php';
     $dir = sys_get_temp_dir() . '/cms-upd03-inst-' . getmypid() . '-' . bin2hex(random_bytes(3));
@@ -119,6 +155,17 @@ T::run('Audit 4.3.6 UPD-03: Installer (install.php → Update) behält eigene Ko
         $result = $service->updateConfigFile((array) $service->parseExistingConfig(), ['site_name' => 'Noch neuer']);
         T::check(is_string($result) && str_contains($result, 'CMS_FROM_VAR'), 'Konstante mit Variable: Abbruch mit Meldung', T::export($result));
         T::same('Neu', upd03Load($dir)['SITE_NAME'] ?? null, 'Datei nach dem Abbruch unverändert');
+
+        // Nachprüfung: bedingt definierter Signaturmodus. Übernommen würde nur die erste Fassung ohne Bedingung ('off');
+        // Produktion verlöre still den Signaturzwang. Abbruch, config/app.php bleibt byteweise gleich.
+        $conditional = str_replace("define('CMS_UPDATE_SIGNATURE_MODE', 'enforce');\n", '', $content)
+            . "if (getenv('CMS_ENV') === 'staging') {\n    define('CMS_UPDATE_SIGNATURE_MODE', 'off');\n} else {\n    define('CMS_UPDATE_SIGNATURE_MODE', 'enforce');\n}\n";
+        file_put_contents($dir . '/config/app.php', $conditional);
+        T::same('enforce', upd03Load($dir)['mode'] ?? null, 'bedingt: vorher Signaturzwang aktiv (CMS_ENV nicht staging)');
+        $result = $service->updateConfigFile((array) $service->parseExistingConfig(), ['site_name' => 'Noch neuer']);
+        T::check(is_string($result) && str_contains($result, 'CMS_UPDATE_SIGNATURE_MODE') && str_contains($result, 'Bedingung'), 'bedingter Signaturmodus: Abbruch mit Meldung', T::export($result));
+        T::same($conditional, (string) file_get_contents($dir . '/config/app.php'), 'bedingter Signaturmodus: config/app.php unverändert');
+        T::same('enforce', upd03Load($dir)['mode'] ?? null, 'bedingter Signaturmodus: Signaturzwang bleibt aktiv');
     } finally {
         upd03Cleanup($dir);
     }
