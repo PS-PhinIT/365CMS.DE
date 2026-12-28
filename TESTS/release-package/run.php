@@ -126,7 +126,9 @@ if (version_compare($release, '4.3.0', '>=')) {
             release340Assert($zip->open($package) === true, 'Release-Paket kann nicht geöffnet werden: ' . basename($package));
             $packagedCli = $zip->getFromName($prefix . 'cli.php');
             $packagedHtaccess = (string) $zip->getFromName($prefix . '.htaccess');
+            $packagedRobots = $zip->locateName($prefix . 'robots.txt');
             $zip->close();
+            release340Assert($packagedRobots === false, basename($package) . ' enthält robots.txt und würde die Datei der Installation überschreiben.');
             release340Assert(is_string($packagedCli) && str_contains($packagedCli, 'CMS\\Cli\\'), basename($package) . ' enthält die Konsole cli.php nicht.');
             release340Assert(preg_match($cliDenyPattern, $packagedHtaccess) === 1, basename($package) . ': .htaccess sperrt cli.php nicht.');
         }

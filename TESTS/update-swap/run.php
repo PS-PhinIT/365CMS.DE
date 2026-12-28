@@ -350,6 +350,7 @@ T::run('Audit 4.3.6 UPD-01: Manifest der Root-Einträge entspricht dem Update-Pa
     $manifest = json_decode((string) file_get_contents(ABSPATH . UpdateService::CORE_ROOT_MANIFEST), true);
     T::check(is_array($manifest) && ($manifest['format'] ?? null) === 1, 'core/core-root-entries.json lesbar (format 1)');
     $runtime = ['backups', 'cache', 'config', 'config.php', 'logs', 'marketplace', 'private', 'uploads', 'update.json'];
+    $runtime[] = 'robots.txt'; // seit 4.3.8 in keinem Paket (RELEASE_SITE_FILES in build-release.php)
     $tracked = [];
     // Versionierte Einträge laut Git; ohne Git (Container) die Einträge des Arbeitsverzeichnisses CMS/.
     exec('git -C ' . escapeshellarg(ABSPATH) . ' ls-files . 2>/dev/null', $files, $code);

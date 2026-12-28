@@ -464,6 +464,10 @@ T::run('AP-436-22 / REFS-01: jeder im Code ausgelöste Hook steht in der Hook-Re
         }
         if ($first === null) {
             T::info('keine Versions-Tags mit HubSiteTrashProvider: Einführung von hub_deleted nicht gegen die Historie geprüft');
+        } elseif ('V' . $first === $tags[0]) {
+            // Kein älterer Tag ohne den Hook vorhanden: Die Historie belegt nur, dass er spätestens hier existierte.
+            T::check(version_compare($since, $first, '<='), 'hub_deleted: „seit“ liegt nicht nach dem ältesten Versions-Tag V' . $first, $since);
+            T::info('ältester Versions-Tag V' . $first . ' enthält hub_deleted schon: Einführung nicht genauer gegen die Historie geprüft');
         } else {
             T::same($first, $since, 'hub_deleted: „seit“ ist der erste Versions-Tag, der den Hook auslöst');
         }
