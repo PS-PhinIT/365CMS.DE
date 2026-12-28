@@ -103,6 +103,8 @@ T::run('Audit 4.3.6 AIHUB-01: „Nur Tabellen löschen“ entfernt nur importier
     T::check(count($imported) === 2 && min($imported) > $hubId, 'importierte Tabellen nach Hub-Site angelegt (' . implode(',', $imported) . ')');
     $settings = json_decode((string) $db->get_var('SELECT settings_json FROM cms_site_tables WHERE id = ?', [$imported[0]]), true);
     T::same(['plugin' => 'cms-importer', 'table_slug' => (string) $db->get_var('SELECT table_slug FROM cms_site_tables WHERE id = ?', [$imported[0]])], array_intersect_key((array) ($settings['import_source'] ?? []), ['plugin' => 1, 'table_slug' => 1]), 'Herkunftsmarke import_source mit Slug der Zeile');
+    // ACCESS-02: Seit 4.3.6 sind beide Exporte für neue Tabellen aus; der Import schaltet sie nicht ein.
+    T::same([false, false], [$settings['allow_export_csv'] ?? null, $settings['allow_export_json'] ?? null], 'importierte Tabelle: CSV- und JSON-Export aus (allow_export_csv/json false)');
     $content = (string) $db->get_var("SELECT content FROM cms_posts WHERE slug = 'mit-tabelle'");
     T::check(preg_match('/\[site-table id=(?:&quot;|\\\\?")' . $imported[0] . '(?:&quot;|\\\\?")\]/', $content) === 1, 'Beitrag verweist per Shortcode auf die importierte Tabelle ' . $imported[0]);
 
