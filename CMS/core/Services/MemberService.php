@@ -522,7 +522,8 @@ class MemberService
         $meta = $this->getUserMeta($userId);
         $displayName = trim((string)($user->display_name ?? ''));
         if ($displayName === '') {
-            $displayName = trim((string)($user->username ?? 'Autor'));
+            // Audit 4.3.6 (THEME-16): nie der Login-Name; ohne Anzeigenamen „Redaktion“ bzw. „Editorial team“.
+            $displayName = \cms_default_author_label();
         }
 
         $allowedFields = $privacy['public_profile_fields'] ?? [];
@@ -576,7 +577,7 @@ class MemberService
             'id' => $userId,
             'slug' => 'user-' . $userId,
             'username' => (string)($user->username ?? ''),
-            'display_name' => $displayName !== '' ? $displayName : 'Autor',
+            'display_name' => $displayName,
             'bio' => $bio,
             'avatar_url' => $avatarUrl,
             'details' => $details,

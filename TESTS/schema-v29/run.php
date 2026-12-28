@@ -88,8 +88,13 @@ T::run('Indizes und Spalte sort_at', static function () use ($queries): void {
         'posts' => ['idx_posts_author_status_published' => ['author_id', 'status', 'published_at']],
         'comments' => ['idx_comments_post_status_date' => ['post_id', 'status', 'post_date']],
         'post_tag_rel' => ['idx_post_tag_rel_tag_sort' => ['tag_id', 'sort_at', 'post_id']],
+        // AP-436-13 (THEME-15): Alternativtext der Titelbilder nach Dateipfad; ohne Index ein Vollscan der Mediathek je Bild.
+        'media' => ['idx_media_filepath' => ['filepath']],
     ];
-    T::same($expected, SchemaV29::DEFERRED_INDEXES, 'SchemaV29::DEFERRED_INDEXES nennt die drei Indizes');
+    T::same($expected, SchemaV29::DEFERRED_INDEXES, 'SchemaV29::DEFERRED_INDEXES nennt die vier Indizes');
+    T::same(['media' => ['idx_media_filepath' => ['filepath' => 191]]], SchemaManager::INDEX_PREFIX_LENGTHS, 'INDEX_PREFIX_LENGTHS: media.filepath mit 191 Zeichen (VARCHAR(500) ganz wären 2.000 Byte)');
+    T::same('filepath(191)', SchemaManager::indexColumnsSql('media', 'idx_media_filepath', ['filepath']), 'ADD INDEX der Laufzeitprüfung und des Datenbank-Updates mit Präfixlänge');
+    T::same('tag_id, sort_at, post_id', SchemaManager::indexColumnsSql('post_tag_rel', 'idx_post_tag_rel_tag_sort', ['tag_id', 'sort_at', 'post_id']), 'ohne Eintrag: ganze Spalten');
     // PERF-21 (AP-436-04): Autorenarchiv je Sprache auf den generierten Spalten has_locale_* (erst zur Laufzeit angelegt, daher nicht
     // im CREATE und nicht in REQUIRED_INDEXES).
     T::same(['posts' => [
@@ -103,7 +108,7 @@ T::run('Indizes und Spalte sort_at', static function () use ($queries): void {
         $parsed = v27ParseCreate((string) $queries[$table]);
         foreach ($indexes as $name => $columns) {
             T::same($columns, SchemaManager::REQUIRED_INDEXES[$table][$name] ?? null, "REQUIRED_INDEXES: {$table}.{$name}");
-            T::same(['unique' => false, 'columns' => $columns], $parsed['indexes'][$name] ?? null, "CREATE {$table}: {$name} (Neuinstallation)");
+            T::same(['unique' => false, 'columns' => explode(', ', SchemaManager::indexColumnsSql($table, $name, $columns))], $parsed['indexes'][$name] ?? null, "CREATE {$table}: {$name} (Neuinstallation)");
         }
     }
     $rel = v27ParseCreate((string) $queries['post_tag_rel']);
@@ -324,6 +329,7 @@ try {
                 T::same($columns, $indexColumns($fresh, $table, $name), "Index {$table}.{$name}");
             }
         }
+        T::same('191', (string) $pdo->query("SELECT SUB_PART FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = " . $pdo->quote($fresh) . " AND TABLE_NAME = 'cms_media' AND INDEX_NAME = 'idx_media_filepath'")->fetchColumn(), 'media.idx_media_filepath mit Präfix 191');
         T::same(['uniq_type_value'], $pdo->query("SELECT DISTINCT INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = " . $pdo->quote($fresh) . " AND TABLE_NAME = 'cms_spam_blacklist' AND NON_UNIQUE = 0 AND INDEX_NAME <> 'PRIMARY'")->fetchAll(PDO::FETCH_COLUMN), 'spam_blacklist: eindeutiger Schlüssel uniq_type_value');
     });
 

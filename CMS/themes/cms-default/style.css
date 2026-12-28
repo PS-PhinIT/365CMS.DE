@@ -1,7 +1,7 @@
 /*
 Theme Name: Meridian CMS Default
 Description: Das offizielle CMS-Default Theme – editorial, klar, charakterstark. Warm Off-White + Near-Black + Deep Amber. Ideal für Blogs, Magazine und Wissensportale.
-Version: 1.1.1
+Version: 1.2.0
 Author: PHINIT.DE / Andreas Hepp
 Author URI: https://phinit.de
 Tags: editorial, magazine, blog, responsive, cms, default
@@ -1854,7 +1854,7 @@ img { display: block; max-width: 100%; }
   font-family: var(--font-serif);
   font-size: 1rem; font-weight: 700;
   line-height: 1.35; color: var(--ink);
-  margin-bottom: .3rem; letter-spacing: -.01em;
+  margin-top: 0; margin-bottom: .3rem; letter-spacing: -.01em;
 }
 .art-title a:hover { color: var(--accent-text, var(--accent)); }
 .art-excerpt { font-size: .78rem; color: var(--ink-muted); line-height: 1.6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1951,6 +1951,24 @@ img { display: block; max-width: 100%; }
   font-size: .8rem; font-weight: 600; cursor: pointer; transition: opacity .15s;
 }
 .newsletter-widget button:hover { opacity: .88; }
+/* 1.2.0 (THEME-20): Widget verlinkt die Anmeldeseite des Newsletter-Moduls statt eines Formulars. */
+.newsletter-widget__button {
+  display: block; width: 100%; background: var(--accent); border-radius: var(--r);
+  padding: .5rem; color: #fff; font-family: var(--font-sans); text-align: center; text-decoration: none;
+  font-size: .8rem; font-weight: 600; transition: opacity .15s;
+}
+.newsletter-widget__button:hover, .newsletter-widget__button:focus-visible { opacity: .88; color: #fff; }
+/* 1.2.0 (THEME-02): Übersichtsseiten /sitemap und /authors */
+.html-sitemap__section { margin-bottom: 2rem; }
+.html-sitemap__section h2 { font-family: var(--font-serif); font-size: 1.15rem; margin: 0 0 .75rem; }
+.html-sitemap__list { list-style: none; margin: 0; padding: 0; columns: 2 18rem; column-gap: 2rem; }
+.html-sitemap__list li { break-inside: avoid; padding: .2rem 0; font-size: .9rem; }
+.html-sitemap__list .html-sitemap__meta { color: var(--ink-muted); font-size: .78rem; margin-left: .35rem; }
+.authors-index { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: var(--card-gap, 1.25rem); }
+.authors-index__item { display: flex; gap: .85rem; align-items: flex-start; padding: 1rem; background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r); }
+.authors-index__item h2 { font-family: var(--font-serif); font-size: 1rem; margin: 0 0 .2rem; }
+.authors-index__item p { margin: .35rem 0 0; font-size: .82rem; color: var(--ink-soft); line-height: 1.55; }
+.authors-index__count { font-size: .75rem; color: var(--ink-muted); }
 .recent-item { display: flex; gap: .75rem; padding: .65rem 0; border-bottom: 1px solid var(--rule); }
 .recent-item:last-child { border-bottom: none; padding-bottom: 0; }
 .recent-num { font-family: var(--font-serif); font-size: 1.5rem; font-weight: 700; color: var(--rule-heavy); line-height: 1; min-width: 28px; text-align: right; flex-shrink: 0; padding-top: .15rem; }

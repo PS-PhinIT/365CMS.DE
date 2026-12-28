@@ -458,9 +458,17 @@ T::run('REQUIRED_INDEXES: jede Tabelle im CREATE, in der Laufzeitprüfung und im
         T::check(isset($queries[$table]), "REQUIRED_INDEXES: {$table} hat eine Definition in getSchemaQueries()");
         $indexes = v27Indexes((string) ($queries[$table] ?? ''));
         foreach ($required as $name => $columns) {
-            T::same($columns, $indexes[$name]['columns'] ?? null, "REQUIRED_INDEXES: {$table}.{$name} steht mit denselben Spalten im CREATE");
+            // Präfixlängen (z. B. filepath(191)) stehen in INDEX_PREFIX_LENGTHS und im CREATE, nicht in REQUIRED_INDEXES.
+            T::same(explode(', ', SchemaManager::indexColumnsSql($table, $name, $columns)), $indexes[$name]['columns'] ?? null, "REQUIRED_INDEXES: {$table}.{$name} steht mit denselben Spalten im CREATE");
             T::same(false, $indexes[$name]['unique'] ?? null, "REQUIRED_INDEXES: {$table}.{$name} ist ein gewöhnlicher Index (ensureRequiredIndexes() legt ADD INDEX an)");
             T::same([], array_values(array_filter($columns, static fn (string $column): bool => preg_match('/^[a-z_][a-z0-9_]*$/', $column) !== 1)), "REQUIRED_INDEXES: {$table}.{$name} nur ganze Spalten in Kleinschreibung (Vergleich mit information_schema ohne Präfixlänge)");
+        }
+    }
+    foreach (SchemaManager::INDEX_PREFIX_LENGTHS as $table => $prefixed) {
+        foreach ($prefixed as $name => $lengths) {
+            T::check(isset(SchemaManager::REQUIRED_INDEXES[$table][$name]), "INDEX_PREFIX_LENGTHS: {$table}.{$name} steht in REQUIRED_INDEXES");
+            T::same([], array_values(array_diff(array_keys($lengths), SchemaManager::REQUIRED_INDEXES[$table][$name] ?? [])), "INDEX_PREFIX_LENGTHS: {$table}.{$name} nennt nur Spalten des Index");
+            T::same([], array_values(array_filter($lengths, static fn (int $length): bool => $length < 1 || $length > 191)), "INDEX_PREFIX_LENGTHS: {$table}.{$name} höchstens 191 Zeichen (767 Byte utf8mb4)");
         }
     }
     $redundant = (new ReflectionClassConstant(SchemaManager::class, 'REDUNDANT_INDEXES'))->getValue();

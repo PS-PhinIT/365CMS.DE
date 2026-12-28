@@ -62,19 +62,25 @@ const N_PLUS_ONE_MAX = 4;
 function pages(): array
 {
     return [
-        ['Startseite', '/', null, 22, 200],
-        ['Blog', '/blog', null, 20, 200],
-        ['Blog Seite 50', '/blog?page=50', null, 20, 200],
-        ['Beitrag', '/blog/beitrag-4000', null, 25, 200],
-        ['Seite', '/seite-5', null, 22, 200],
-        ['Kategorie', '/kategorie/kategorie-3', null, 23, 200],
-        ['Schlagwort', '/tag/schlagwort-5', null, 21, 200],
-        ['Autor', '/author/admin', null, 24, 200],
-        ['Suche', '/search?q=Technik', null, 29, 200],
-        ['Suche ohne Treffer', '/search?q=xyznichtda', null, 27, 200],
-        ['404', '/gibt-es-nicht-12345', null, 22, 404],
+        // AP-436-13 (PERF-10, gemessen 27.12.2026): das Theme prüft optionale Seiten (Impressum, Datenschutz, Über uns) mit einer
+        // zwischengespeicherten Abfrage statt getPageBySlug() je Slug: 3 Abfragen weniger je Gastseite. Der Beitrag liest dafür das
+        // öffentliche Autorenprofil (THEME-21, 2 Abfragen): 25 → 24. /sitemap mit eigener Vorlage: 24 → 18.
+        // AP-436-04 (PERF-19/20/21) spart auf Blog, Schlagwort und Autor je eine weitere Abfrage; beide Einsparungen addieren sich.
+        ['Startseite', '/', null, 19, 200],
+        ['Blog', '/blog', null, 17, 200],
+        ['Blog Seite 50', '/blog?page=50', null, 17, 200],
+        ['Beitrag', '/blog/beitrag-4000', null, 24, 200],
+        ['Seite', '/seite-5', null, 19, 200],
+        ['Kategorie', '/kategorie/kategorie-3', null, 20, 200],
+        ['Schlagwort', '/tag/schlagwort-5', null, 18, 200],
+        ['Autor', '/author/admin', null, 21, 200],
+        ['Suche', '/search?q=Technik', null, 26, 200],
+        ['Suche ohne Treffer', '/search?q=xyznichtda', null, 24, 200],
+        ['404', '/gibt-es-nicht-12345', null, 19, 404],
         ['RSS-Feed', '/feed', null, 10, 200],
-        ['HTML-Sitemap', '/sitemap', null, 24, 200],
+        ['HTML-Sitemap', '/sitemap', null, 18, 200],
+        // AP-436-13 (THEME-02): eigene Vorlage statt index.php mit Startseiten-Listen.
+        ['Autorenübersicht', '/authors', null, 16, 200],
         ['Mitglied: Übersicht', '/member/dashboard', 'member', 47, 200],
         ['Mitglied: Profil', '/member/profile', 'member', 24, 200],
         ['Mitglied: Benachrichtigungen', '/member/notifications', 'member', 25, 200],
@@ -237,6 +243,8 @@ seedMediaUsage(sitePdo($dbName), $seeded);
 // post_tag_rel.sort_at) holt bei mehr als 5 000 Zeilen erst das ausdrückliche Update nach (bei kleineren Tabellen schon der erste Aufruf).
 passthru(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' --db-update-v29 ' . escapeshellarg($siteDir), $v29Code);
 T::same(0, $v29Code, 'Schema v29: Indizes und Datenübernahmen wie im Datenbank-Update erledigt');
+// AP-436-13: Ausgangslage für die Theme-Prüfungen (vor dem ersten Aufruf, damit kein Zwischenspeicher ältere Werte hält).
+prepareThemeChecks(sitePdo($dbName), $siteDir);
 T::info(sprintf('Testinstallation: %d Beiträge, %d Seiten, %d Benutzer, %d Medien, %d Kommentare in %.1f s', $seeded['posts'], $seeded['pages'], $seeded['users'], $seeded['media'], $seeded['comments'], microtime(true) - $started));
 
 [$server, $base] = startServer($siteDir);
@@ -278,6 +286,95 @@ T::run('Abfragen je Seite: Budget, kein N+1, keine Schema-Arbeit (zweiter Aufruf
         T::info(sprintf('%-30s %3d Abfragen (Budget %d)', $label, $questions, $budget));
     }
     T::info('Summe aller Seiten: ' . $total . ' Abfragen');
+});
+
+// AP-436-13 (Audit 4.3.6): Ausgabe des Standard-Themes am echten Seitenaufruf. Die Ausgangslage legt prepareThemeChecks() an.
+T::run('Theme cms-default: Rahmen, Auszüge, Autor, Logo, Titelbild, Newsletter, Seitenabfragen (Audit 4.3.6, AP-436-13)', static function () use ($base, $stats, $dbName): void {
+    $pages = [];
+    foreach (themeCheckPaths() as $path) {
+        request($base, $path, null, $stats, null);
+        $pages[$path] = request($base, $path, null, $stats, 't' . md5($path));
+    }
+
+    // THEME-02: /sitemap und /authors haben eigene Vorlagen; index.php band header.php und footer.php ein zweites Mal ein.
+    foreach (['/', '/blog', '/sitemap', '/authors', '/blog/beitrag-4000'] as $path) {
+        $body = $pages[$path]['body'];
+        T::same(200, $pages[$path]['status'], $path . ': Status 200');
+        T::same(1, substr_count($body, '<footer class="site-footer"'), $path . ': genau ein Seitenfuß');
+        T::same(1, substr_count($body, '<header class="site-header'), $path . ': genau ein Seitenkopf');
+        preg_match_all('/\sid="([^"]+)"/', $body, $ids);
+        $duplicates = array_keys(array_filter(array_count_values($ids[1]), static fn (int $n): bool => $n > 1));
+        T::check($duplicates === [], $path . ': keine doppelten id-Attribute', implode(', ', $duplicates));
+    }
+    foreach (['/sitemap', '/authors'] as $path) {
+        T::same(1, preg_match_all('/<h1[\s>]/', $pages[$path]['body']), $path . ': genau eine h1');
+    }
+    T::check(preg_match('#<title>Seitenübersicht\b#u', $pages['/sitemap']['body']) === 1, '/sitemap: Titel nennt die Seitenübersicht');
+    T::check(preg_match('#<title>Autorinnen und Autoren\b#u', $pages['/authors']['body']) === 1, '/authors: Titel nennt die Autorenübersicht');
+    T::check(str_contains($pages['/sitemap']['body'], '/blog/beitrag-5000') && str_contains($pages['/sitemap']['body'], '/seite-5"'), '/sitemap listet Beiträge und Seiten');
+    T::check(str_contains($pages['/authors']['body'], '/author/user-2"') && str_contains($pages['/authors']['body'], 'Mitglied 2<'), '/authors listet Autorinnen und Autoren mit Profil-Link');
+
+    // THEME-16: Login-Namen erscheinen nicht als Autor (user30 hat keinen Anzeigenamen und schrieb Beitrag 5000, das Titelthema
+    // der Startseite). Startseite und /authors fragt das Theme selbst ab; Blog, Einzelbeitrag, Autorenseite und Feed liefert der
+    // Core (ThemeRouter, MemberService, FeedService), der bis 4.3.5 auf den Login-Namen zurückfiel.
+    foreach (['/', '/authors', '/blog', '/blog/beitrag-5000', '/author/user-30', '/feed'] as $path) {
+        T::same(200, $pages[$path]['status'], $path . ': Status 200');
+        T::check(!str_contains($pages[$path]['body'], 'user30'), $path . ': Login-Name „user30“ erscheint nicht als Autor');
+    }
+    T::check(preg_match('#<div class="meta-author">\s*<div class="avatar-xs">RE</div>\s*Redaktion#', $pages['/']['body']) === 1, 'Startseite: ohne Anzeigenamen „Redaktion“');
+    $authorPage = $pages['/author/user-30']['body'];
+    T::check(preg_match('#<h1[^>]*>\s*Redaktion\s*</h1>#', $authorPage) === 1 && preg_match('#<title>Redaktion\b#u', $authorPage) === 1, '/author/user-30: Überschrift und Titel „Redaktion“');
+    T::check(preg_match('#<div class="name">Redaktion</div>#', $pages['/blog/beitrag-5000']['body']) === 1, '/blog/beitrag-5000: Autor „Redaktion“ in der Autorenzeile');
+    T::check(str_contains($pages['/feed']['body'], '<author>Redaktion</author>'), '/feed: Autor „Redaktion“');
+
+    // THEME-01: Auszüge sind Text: kein Editor.js-JSON (Beitrag 5000 ohne Auszug), Sonderzeichen einmal escapt (Beitrag 4989).
+    foreach (['/', '/blog'] as $path) {
+        $body = $pages[$path]['body'];
+        T::check(!str_contains($body, '{&quot;time') && !str_contains($body, '&quot;blocks&quot;') && !str_contains($body, '{"time"'), $path . ': kein Editor.js-JSON im Auszug');
+        T::check(!str_contains($body, '&amp;amp;') && !str_contains($body, '&amp;quot;') && !str_contains($body, '&amp;lt;'), $path . ': nichts doppelt escapt');
+    }
+    T::check(str_contains($pages['/blog']['body'], 'Tom &amp; Jerry sagen &quot;Hallo&quot;'), '/blog: Auszug mit &, Anführungszeichen einmal escapt');
+    // Beiträge der Startseiten-Liste (4988) und des Kartenrasters (4984) ohne eigenen Auszug: der Auszug kommt aus dem Editor.js-Inhalt
+    // (home.php: `$post->excerpt ?: meridian_excerpt($post->content)`). Bis 1.1.1 stand dort das JSON ({&quot;time…).
+    $home = $pages['/']['body'];
+    $listExcerpt = preg_match('#/blog/beitrag-4988".*?<div class="art-excerpt">(.*?)</div>#s', $home, $m) === 1 ? trim($m[1]) : '';
+    $cardExcerpt = preg_match('#/blog/beitrag-4984".*?<p>(.*?)</p>#s', $home, $m) === 1 ? trim($m[1]) : '';
+    foreach (['Artikelliste (4988)' => [$listExcerpt, 'Beitrag 4988'], 'Kartenraster (4984)' => [$cardExcerpt, 'Beitrag 4984']] as $label => [$excerpt, $heading]) {
+        T::check(str_starts_with($excerpt, $heading . ' Dieser Absatz beschreibt'), 'Startseite, ' . $label . ': Auszug ohne eigenen Auszug ist Text aus dem Inhalt', $excerpt);
+        T::check(!str_contains($excerpt, '{') && !str_contains($excerpt, '&quot;') && !str_contains($excerpt, '<'), 'Startseite, ' . $label . ': kein Editor.js-JSON, kein Markup', $excerpt);
+    }
+
+    // THEME-07: leerer Logo-Text (im Customizer gespeichert) zeigt den Seitennamen statt eines leeren Logos.
+    T::check(str_contains($pages['/']['body'], '<span class="logo-word">Leistungstest</span>'), 'Logo zeigt bei leerem Logo-Text den Seitennamen');
+    T::check(preg_match('/class="site-logo" aria-label="[^"]*Leistungstest/', $pages['/']['body']) === 1, 'Logo-Link nennt den Seitennamen');
+
+    // THEME-15: Titelbild mit srcset aus erzeugten Größen, Alternativtext aus der Mediathek, hohe Ladepriorität.
+    $single = $pages['/blog/beitrag-4000']['body'];
+    $hero = preg_match('#<picture[^>]*>.*?</picture>#s', $single, $m) === 1 ? $m[0] : '';
+    T::check(str_contains($hero, 'srcset="') && str_contains($hero, '-small.jpg 400w'), 'Beitrag: Titelbild mit srcset', $hero);
+    T::check(str_contains($hero, 'alt="Alternativtext 8000"'), 'Beitrag: Alternativtext aus der Mediathek', $hero);
+    T::check(str_contains($hero, 'fetchpriority="high"') && !str_contains($hero, 'loading="lazy"'), 'Beitrag: Titelbild ohne lazy, mit fetchpriority="high"', $hero);
+    // Der Alternativtext wird je Bildpfad gelesen (meridian_media_alt_text, gemerkt bis zur nächsten Änderung der Seite). Ohne Index
+    // auf media.filepath las jede dieser Abfragen nach einer Änderung die ganze Mediathek (EXPLAIN: type ALL).
+    $altSql = 'SELECT alt_text FROM cms_media WHERE filepath = ? LIMIT 1';
+    T::check(str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/CMS/themes/cms-default/functions.php'), '"SELECT alt_text FROM {$db->getPrefix()}media WHERE filepath = ? LIMIT 1"'), 'meridian_media_alt_text() nutzt die geprüfte Anweisung');
+    $plan = explainRows(sitePdo($dbName), $altSql, [CoreSiteFixture::mediaPath(8000)]);
+    $mediaRow = array_values(array_filter($plan, static fn (array $r): bool => ($r['table'] ?? '') === 'cms_media'))[0] ?? [];
+    T::check(($mediaRow['type'] ?? 'ALL') !== 'ALL' && ($mediaRow['key'] ?? null) === 'idx_media_filepath', 'Alternativtext nach Pfad: über idx_media_filepath, kein Vollscan (' . ($mediaRow['type'] ?? '?') . ', ' . ($mediaRow['key'] ?? 'kein Index') . ')', (string) json_encode($plan));
+
+    // THEME-21: kein erfundener Biografietext im Autorenkasten.
+    T::check(!str_contains($single, 'Konzipiert, verdichtet und veröffentlicht'), 'Beitrag: keine erfundene Autorenbiografie');
+
+    // THEME-20: das Newsletter-Widget führt auf die Anmeldeseite, nicht in die Registrierung.
+    T::check(preg_match('#class="newsletter-widget__button" href="[^"]*/newsletter"#', $pages['/']['body']) === 1, 'Startseite: Newsletter-Widget verlinkt /newsletter');
+    T::check(preg_match('#<form[^>]*action="[^"]*/register#', $pages['/']['body']) !== 1, 'Startseite: kein Newsletter-Formular an die Registrierung');
+
+    // PERF-10: optionale Seiten (Impressum, Datenschutz, Über uns) ohne getPageBySlug() je Slug (SELECT * mit Inhalt).
+    foreach ($pages as $path => $page) {
+        $full = array_values(array_filter($page['log'], static fn (string $sql): bool => preg_match('/^\s*SELECT \* FROM cms_pages WHERE \(?slug/i', $sql) === 1));
+        $allowed = in_array($path, ['/seite-5', '/gibt-es-nicht-12345'], true) ? 1 : 0; // die Seite selbst bzw. die Slug-Suche des Routers
+        T::check(count($full) <= $allowed, $path . ': höchstens ' . $allowed . ' Seitenabfrage nach Slug mit allen Spalten (' . count($full) . ')', implode("\n", $full));
+    }
 });
 
 T::run('Folgeseiten einer Liste: nicht mehr Abfragen als die erste Seite', static function () use ($base, $stats, &$jars): void {
@@ -607,6 +704,41 @@ T::run('Frontend mobil (Lighthouse): Leistung und Layoutstabilität im Standard-
 T::finish();
 
 // ── Hilfsfunktionen ─────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Gastseiten der Theme-Prüfungen (AP-436-13). */
+function themeCheckPaths(): array
+{
+    return ['/', '/blog', '/blog/beitrag-4000', '/blog/beitrag-5000', '/author/user-30', '/feed', '/seite-5', '/kategorie/kategorie-3', '/tag/schlagwort-5', '/search?q=Technik', '/gibt-es-nicht-12345', '/sitemap', '/authors'];
+}
+
+/**
+ * Ausgangslage für die Theme-Prüfungen (AP-436-13): Beiträge 5000 (Titelthema), 4988 (Artikelliste) und 4984 (Kartenraster der
+ * Startseite) ohne Auszug (Editor.js-Inhalt), Beitrag 4989 mit Sonderzeichen im Auszug, Beitrag 5000 vom Autor ohne Anzeigenamen
+ * (user30), leerer Logo-Text im Customizer, Titelbild von Beitrag 4000 in 1600 × 900 mit erzeugten Größen (`-small`, `-medium`)
+ * wie nach dem Upload. Reihenfolge der Startseite bei Faktor 1: 5000, dann 4989 … 4985 (Liste), 4984 … 4982 (Karten); 4990 bis
+ * 4999 sind Entwurf, geplant oder im Papierkorb (CoreSiteFixture).
+ */
+function prepareThemeChecks(\PDO $pdo, string $siteDir): void
+{
+    $pdo->exec("UPDATE cms_posts SET excerpt = '' WHERE id IN (5000, 4988, 4984)");
+    $pdo->prepare('UPDATE cms_posts SET excerpt = ? WHERE id = 4989')->execute(['Tom & Jerry sagen "Hallo" <b>laut</b>']);
+    $pdo->exec("UPDATE cms_users SET display_name = '' WHERE id = 30");
+    $pdo->exec('UPDATE cms_posts SET author_id = 30 WHERE id = 5000');
+    $pdo->prepare('INSERT INTO cms_theme_customizations (theme_slug, setting_category, setting_key, setting_value) VALUES (?, ?, ?, ?)')
+        ->execute(['cms-default', 'header', 'logo_text', '']);
+
+    $original = $siteDir . '/uploads/' . CoreSiteFixture::mediaPath(8000);
+    if (!function_exists('imagecreatetruecolor')) {
+        return;
+    }
+    foreach (['' => 1600, '-small' => 400, '-medium' => 800] as $suffix => $width) {
+        $image = imagecreatetruecolor($width, (int) round($width * 9 / 16));
+        imagefill($image, 0, 0, imagecolorallocate($image, 40, 90, 140));
+        imagejpeg($image, $suffix === '' ? $original : preg_replace('/\.jpg$/', $suffix . '.jpg', $original), 70);
+        imagedestroy($image);
+    }
+    touch($original, time() - 60);
+}
 
 function adminPdo(): \PDO
 {

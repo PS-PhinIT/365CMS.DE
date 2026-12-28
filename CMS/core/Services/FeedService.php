@@ -265,8 +265,8 @@ final class FeedService
         $params[] = $itemsPerFeed;
 
         $posts = $db->get_results(
-            // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- nur Platzhalter (?), Werte gebunden
-            "SELECT p.*, COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), NULLIF(u.username, ''), 'Autor') AS author_name, c.name AS category_name
+            // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- nur Platzhalter (?), Werte gebunden; Autor-Rückfall als Literal aus dem Sprachkatalog
+            "SELECT p.*, " . \cms_post_author_name_sql($locale) . " AS author_name, c.name AS category_name
              FROM ({$pickSql}) pick
              JOIN {$prefix}posts p ON p.id = pick.id
              LEFT JOIN {$prefix}users u ON u.id = p.author_id

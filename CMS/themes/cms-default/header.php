@@ -20,7 +20,8 @@ if ($logoUrl === '' && function_exists('get_option')) {
         $logoUrl = '';
     }
 }
-$logoText      = meridian_setting('header', 'logo_text', defined('SITE_NAME') ? SITE_NAME : '365CMS');
+// THEME-07: theme.json liefert für logo_text '' als Vorgabe; ohne trim() ?: blieben Logo und Accessible Name leer.
+$logoText      = trim((string) meridian_setting('header', 'logo_text', '')) ?: (defined('SITE_NAME') ? (string) SITE_NAME : '365CMS');
 $logoType      = meridian_setting('header', 'logo_type', 'text');
 $logoTagline   = meridian_setting('header', 'logo_tagline', '');
 $logoHeight    = max(20, (int)meridian_setting('header', 'logo_height', 40));

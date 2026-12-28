@@ -378,8 +378,15 @@ T::run('Konfiguration: Manifeste und .gitignore sind in sich stimmig', static fu
         'MERIDIAN_THEME_VERSION trägt die Theme-Version'
     );
     T::check(isset($theme['changelog'][$version]), 'Theme-Changelog beschreibt die aktuelle Version');
-    // Die Kontaktseite braucht das Formular des Core (ab 4.0.0).
-    T::check(version_compare((string) $theme['min_cms_version'], '4.0.0', '>='), 'Theme setzt mindestens 365CMS 4.0.0 voraus');
+    // THEME-26 (4.3.6): auch der Dateikopf von functions.php trägt die Theme-Version (stand bis 1.1.1 auf 1.1.0).
+    T::check(
+        preg_match('/^ \* @version\s+' . preg_quote($version, '/') . '\s*$/m', referenceTestSource('CMS/themes/cms-default/functions.php')) === 1,
+        '@version im Kopf von functions.php trägt die Theme-Version'
+    );
+    // Die Kontaktseite braucht das Formular des Core (ab 4.0.0); seit 1.2.0 nutzt das Theme Newsletter-Anmeldeseite,
+    // Übersichtsvorlagen und Sprachschlüssel aus 4.3.6 (THEME-26).
+    T::check(version_compare((string) $theme['min_cms_version'], '4.3.6', '>='), 'Theme setzt mindestens 365CMS 4.3.6 voraus');
+    T::check(version_compare($version, '1.2.0', '>='), 'Theme-Version mindestens 1.2.0 (Änderungen aus 4.3.4 bis 4.3.6)');
 
     // Regeln für /tests träfen ohne Groß-/Kleinschreibung auch TESTS/ (Windows, macOS).
     $ignoreLines = array_map('trim', explode("\n", referenceTestSource('.gitignore')));

@@ -349,11 +349,18 @@ T::run('Einbindung (statisch)', static function () use ($root): void {
     foreach (glob($root . 'themes/cms-default/{*,partials/*}.php', GLOB_BRACE) ?: [] as $template) {
         $content = (string) file_get_contents($template);
         $avifSources += substr_count($content, 'type="image/avif"');
+        // Seit cms-default 1.2.0 (AP-436-13, THEME-15) geben Beitrag, Seite und Startseiten-Hero ihr Titelbild über
+        // meridian_hero_picture() aus; deren <source>-Tags (AVIF vor WebP) prüft der Block unten.
+        $avifSources += preg_match_all('/=\s*meridian_hero_picture\(/', $content);
         if (preg_match_all('/type="image\/avif">\s*<\?php endif; \?>\s*<\?php if \(\$\w+\[\'webp_url\'\]/', $content) !== substr_count($content, 'type="image/avif"')) {
             T::check(false, basename($template) . ': AVIF-Quelle steht vor der WebP-Quelle');
         }
     }
     T::same(8, $avifSources, 'Theme: AVIF-Quelle in allen <picture>-Vorlagen');
+    $sourceTags = preg_match('/function meridian_picture_source_tags\(.*?\n    \}\n/s', $themeFunctions, $m) === 1 ? $m[0] : '';
+    T::check(str_contains($sourceTags, "foreach (['avif' => 'image/avif', 'webp' => 'image/webp'] as"), 'Theme: meridian_picture_source_tags() gibt AVIF vor WebP aus');
+    $heroPicture = preg_match('/function meridian_hero_picture\(.*?\n    \}\n/s', $themeFunctions, $m) === 1 ? $m[0] : '';
+    T::check(str_contains($heroPicture, 'meridian_picture_source_tags($image, $sizes)'), 'Theme: meridian_hero_picture() nutzt meridian_picture_source_tags()');
 
     foreach (['de', 'en'] as $lang) {
         $yaml = $read("lang/{$lang}.yaml");

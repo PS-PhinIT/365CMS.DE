@@ -90,6 +90,22 @@ foreach ($roots as $root) {
                     && preg_match('/^\s*(?:<\?php\s+)?get_(?:header|footer)\(\)\s*;/m', $code) === 1) {
                     $fail("$slug/$relative: Template ruft get_header()/get_footer() selbst auf (doppelter Seitenrahmen).");
                 }
+                // THEME-02 (4.3.6): auch require/include von header.php/footer.php (cms-default/index.php band beide per require_once
+                // ein; /sitemap und /authors fielen auf index.php zurück und hatten zwei Kopf- und Fußbereiche).
+                if (!str_contains($relative, '/') && !in_array($relative, ['functions.php', 'header.php', 'footer.php', 'error.php'], true)
+                    && preg_match('/\b(?:require|include)(?:_once)?\s*\(?\s*(?:__DIR__\s*\.\s*)?[\'"][^\'"]*\b(?:header|footer)\.php[\'"]/i', $code, $frame) === 1) {
+                    $fail("$slug/$relative: Template bindet header.php/footer.php selbst ein (doppelter Seitenrahmen): " . $frame[0]);
+                }
+                // REFS-26 (4.3.6): Verweise auf Core-Assets müssen auf vorhandene Dateien zeigen (cms-default lud
+                // assets/css/local-fonts.css, die keine Komponente erzeugt).
+                if (preg_match_all('#(?:ASSETS_PATH\s*\.\s*|cms_asset_url\(\s*)[\'"]([^\'"]+)[\'"]|[\'"][^\'"]*?/assets/([A-Za-z0-9_./-]+\.(?:css|js|woff2?|png|svg|jpe?g|webp|json))#', $code, $assetRefs, PREG_SET_ORDER) > 0) {
+                    foreach ($assetRefs as $assetRef) {
+                        $assetPath = ltrim((string) (($assetRef[1] ?? '') !== '' ? $assetRef[1] : ($assetRef[2] ?? '')), '/');
+                        if ($assetPath !== '' && !is_file(ABSPATH . 'assets/' . $assetPath)) {
+                            $fail("$slug/$relative: verweist auf CMS/assets/$assetPath, die Datei gibt es nicht.");
+                        }
+                    }
+                }
                 if (preg_match_all('/<(style|script)\b(?![^>]*\bsrc\s*=)/i', $code, $tags, PREG_OFFSET_CAPTURE) > 0) {
                     foreach ($tags[0] as [$tag, $offset]) {
                         $lineStart = strrpos(substr($code, 0, $offset), "\n");
@@ -128,8 +144,23 @@ foreach ($roots as $root) {
             }
         }
 
-        // Versionen synchron
+        // THEME-02 (4.3.6): Jede in theme.json unter `templates` genannte Datei existiert; Vorlagen, die der Router ohne
+        // eigene Daten rendert (`sitemap`, `authors`), stehen dort, sofern das Theme eine Vorlagenliste führt.
         $themeJson = json_decode($read($dir . '/theme.json'), true);
+        if (is_array($themeJson['templates'] ?? null)) {
+            foreach ($themeJson['templates'] as $templateName => $templateFile) {
+                if (!is_file($dir . '/' . $templateFile)) {
+                    $fail("$slug: theme.json nennt Vorlage $templateName ($templateFile), die Datei fehlt.");
+                }
+            }
+            foreach (['sitemap', 'authors'] as $routeTemplate) {
+                if (!isset($themeJson['templates'][$routeTemplate]) || !is_file($dir . '/' . $routeTemplate . '.php')) {
+                    $fail("$slug: Vorlage $routeTemplate.php fehlt (Router rendert /$routeTemplate; Rückfall index.php).");
+                }
+            }
+        }
+
+        // Versionen synchron
         $version = is_array($themeJson) ? (string) ($themeJson['version'] ?? '') : '';
         if ($version === '') {
             $fail("$slug: theme.json ohne Version.");

@@ -75,7 +75,7 @@ if (empty($sbTags)) {
                 <?php echo meridian_post_sponsored_badge($rp, 'compact'); ?><a href="<?php echo htmlspecialchars($rLink); ?>"
                    style="font-size:.88rem;font-weight:600;line-height:1.35;color:var(--ink-soft);text-decoration:none;display:block;"><?php echo htmlspecialchars($rp['title'] ?? ''); ?></a>
                 <?php if ($rDate): ?>
-                <time style="font-size:.73rem;color:var(--ink-ghost);"><?php echo $rDate; ?></time>
+                <time<?php echo meridian_time_datetime_attribute((string) ($rp['published_at'] ?? $rp['created_at'] ?? '')); ?> style="font-size:.73rem;color:var(--ink-ghost);"><?php echo $rDate; ?></time>
                 <?php endif; ?>
             </div>
         </div>

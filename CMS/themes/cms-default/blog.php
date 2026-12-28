@@ -135,7 +135,7 @@ $tagCloud = meridian_get_tags(20); // [name, slug, count] – Links über den Sl
 
     <!-- Sidebar -->
     <?php if ($showSidebar): ?>
-    <aside class="sidebar" aria-label="Sidebar">
+    <aside class="sidebar" aria-label="<?php echo esc_attr(meridian_t('theme.aria.sidebar')); ?>">
 
         <!-- Suche in Sidebar -->
         <div>
@@ -166,7 +166,7 @@ $tagCloud = meridian_get_tags(20); // [name, slug, count] – Links über den Sl
                     <div class="rcat"><?php echo htmlspecialchars($rArr['category_name']); ?></div>
                     <?php endif; ?>
                     <a href="<?php echo htmlspecialchars(meridian_post_url($rArr), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($rArr['title']); ?></a>
-                    <time><?php echo time_ago($rArr['published_at'] ?? $rArr['created_at'] ?? '', meridian_current_request_locale()); ?></time>
+                    <time<?php echo meridian_time_datetime_attribute((string) ($rArr['published_at'] ?? $rArr['created_at'] ?? '')); ?>><?php echo time_ago($rArr['published_at'] ?? $rArr['created_at'] ?? '', meridian_current_request_locale()); ?></time>
                 </div>
             </div>
             <?php endforeach; ?>
