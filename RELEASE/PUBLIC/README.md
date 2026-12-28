@@ -2,7 +2,7 @@
 
 Inhalt für `https://365cms.de/marketplace/`. Der Ordner wird 1:1 in das Marketplace-Verzeichnis der Website hochgeladen (`CMS/marketplace/` der Installation, die das Plugin cms-marketplace betreibt). Danach finden alle 365CMS-Installationen die neuen Versionen über ihre Standard-Endpunkte.
 
-Stand: 365CMS 4.3.7, 6 Plugins, 13 Themes, erzeugt am 28.12.2026 (Plugins und Themes unverändert aus dem Stand vom 13.12.2026, `--keep-catalog`).
+Stand: 365CMS 4.3.7, 6 Plugins, 13 Themes, erzeugt am 28.12.2026 (Plugins neu aus dem Repository 365CMS.DE-PLUGINS, Themes unverändert aus dem Stand vom 13.12.2026).
 
 ## Aufbau
 
@@ -50,12 +50,12 @@ Der Core folgt keinen Weiterleitungen und lädt nur über https von 365cms.de, w
 
 | Slug | Version |
 |---|---|
-| cms-365neteventsandspeaker | 4.1.2 |
-| cms-365netexpertsandcompanie | 2.1.2 |
-| cms-beratung | 3.1.2 |
-| cms-booking | 4.1.2 |
-| cms-projects | 4.0.3 |
-| cms-promos | 4.1.2 |
+| cms-365neteventsandspeaker | 4.2.2 |
+| cms-365netexpertsandcompanie | 2.2.2 |
+| cms-beratung | 3.2.2 |
+| cms-booking | 4.2.3 |
+| cms-projects | 4.1.2 |
+| cms-promos | 4.2.2 |
 
 ### Themes
 
@@ -75,7 +75,7 @@ Der Core folgt keinen Weiterleitungen und lädt nur über https von 365cms.de, w
 | rundschau | 2.1.1 |
 | technexus | 2.1.1 |
 
-Alle Plugins und Themes sind mit 365CMS 4.2.24 geprüft (`tested_up_to`, mit 4.3.0 bis 4.3.7 nicht erneut geprüft und deshalb unverändert) und setzen 365CMS 4.0.0 sowie PHP 8.4.1 voraus.
+Die Plugins sind mit 365CMS 4.3.6 geprüft, die Themes mit 4.2.24 (`tested_up_to`, mit 4.3.0 bis 4.3.7 nicht erneut geprüft und deshalb unverändert). Alle setzen 365CMS 4.0.0 sowie PHP 8.4.1 voraus.
 
 ## Neu bauen
 
@@ -91,7 +91,9 @@ php RELEASE/tools/build-release.php --check=<version>   # prüft die Pakete gege
 
 Committet werden nur `RELEASE/PUBLIC/`, `RELEASE/README-<version>.md` und `CMS/update.json`. Die Zwischendateien `RELEASE/365CMS-<version>-*` bleiben lokal (`.gitignore`); ohne sie prüft `--check` die Pakete in `RELEASE/PUBLIC/core/365cms/` und liest das Manifest aus dem Vollpaket. Die Pakete früherer Versionen stehen nur in der Git-Historie.
 
-Die Plugin- und Theme-Pakete stammen unverändert aus dem Seed-Katalog des Plugins cms-marketplace (Repository 365CMS.DE-PhinIT_PLUGINS, `cms-marketplace/seed/`). Die SHA-256 stimmt deshalb mit dem Seed-Import des Marketplace überein. Das Core-Paket kommt aus den Zwischendateien `RELEASE/365CMS-<version>-*` von `build-release.php`.
+**Stand 28.12.2026:** Die sechs Plugin-Pakete kommen direkt aus dem Repository 365CMS.DE-PLUGINS und stehen noch nicht im Seed-Katalog. Vor dem nächsten Seed-Import den Seed dort neu bauen, sonst schreibt der Sync die Plugins mit den alten Versionen zurück.
+
+Sonst stammen die Plugin- und Theme-Pakete unverändert aus dem Seed-Katalog des Plugins cms-marketplace (Repository 365CMS.DE-PhinIT_PLUGINS, `cms-marketplace/seed/`). Die SHA-256 stimmt deshalb mit dem Seed-Import des Marketplace überein. Das Core-Paket kommt aus den Zwischendateien `RELEASE/365CMS-<version>-*` von `build-release.php`.
 
 ```bash
 php RELEASE/tools/build-public.php --seed=../365CMS.DE-PhinIT_PLUGINS/cms-marketplace/seed
