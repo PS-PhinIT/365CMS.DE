@@ -202,7 +202,20 @@ T::run('Doku: Verweise auf Ordner im Repository-Wurzelverzeichnis (Audit 4.3.6 D
     // nennt, muss das sagen (früher, nicht mehr, privat …); sonst sucht der Leser vergeblich danach.
     $external = array_values(array_filter(['CMS_ASSETS', 'ASSETS', '.github/deps'], static fn (string $dir): bool => !is_dir($root . '/' . $dir)));
     T::check($external !== [], 'mindestens ein externer Ordner ist zu prüfen', implode(', ', $external));
-    $marker = '/früher|nicht mehr|privat|nicht Teil|gehören nicht|nicht im Repository|keine automatische|formerly|no longer|private|not part of|not the repository|not automatic/iu';
+    // Nur Formulierungen, die den Ordner selbst als außerhalb des Repositorys beschreiben. „nicht im Repository-Ordner
+    // `ASSETS/`“, „not the repository `ASSETS/` folder“ oder „keine automatische Runtime“ beschreiben ihn als vorhanden.
+    $marker = '/früher|nicht mehr|privat(?:e|es|en)? (?:Repository|Asset-Repository|`CMS_ASSETS)|nicht Teil|gehören nicht'
+        . '|nicht (?:mehr )?im Repository(?!-)|aus dem Repository entfernt|formerly|no longer|private (?:asset )?repository'
+        . '|not part of|removed from the repository/iu';
+    foreach ([
+        'nicht im Repository-Ordner `ASSETS/`',
+        'not the repository `ASSETS/` folder',
+        'der Top-Level-Ordner `ASSETS/` sind keine automatische Runtime',
+        'the top-level `ASSETS/` folder are not automatic runtime',
+        'private Notizen liegen in `ASSETS/`',
+    ] as $phrase) {
+        T::check(preg_match($marker, $phrase) !== 1, 'Markierung greift nicht bei „' . $phrase . '“');
+    }
     $unmarked = [];
     foreach ($documents as $document) {
         foreach (preg_split('/\R/', docRefRead($document)) ?: [] as $number => $line) {
