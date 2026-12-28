@@ -12,7 +12,7 @@ if (!defined('ABSPATH')) {
 /**
  * Besucherschlüssel statt Sitzungskennung (PRIV-01, Schema v29, 4.3.6).
  *
- * `page_views.session_id` und `core_web_vitals.session_id` enthielten bis 4.3.5 die rohe PHP-Sitzungskennung (den Wert des
+ * `page_views.session_id`, `core_web_vitals.session_id` und `feature_usage.session_id` enthielten bis 4.3.5 die rohe PHP-Sitzungskennung (den Wert des
  * Cookies PHPSESSID). Wer die Tabellen lesen konnte (Datenbankabzug, Sicherung, SQL-Lesezugriff), konnte damit laufende
  * Sitzungen angemeldeter Benutzer übernehmen. Gespeichert wird seitdem ein nicht umkehrbarer Schlüssel:
  *
@@ -24,7 +24,7 @@ if (!defined('ABSPATH')) {
  * Sitzungskennungen nicht zulässt (erlaubt sind `a-z A-Z 0-9 , -`): Ein gehashter Wert ist so von einem rohen unterscheidbar, und
  * die Datenübernahme von Schema v29 (Services\Schema\SchemaV29::hashVisitorKeys()) hasht nichts doppelt.
  *
- * Schreiber (TrackingService, CoreWebVitalsService; AP-436-10) nutzen {@see forCurrentSession()} bzw. {@see fromSessionId()}.
+ * Schreiber (TrackingService, CoreWebVitalsService, FeatureUsageService; AP-436-10) nutzen {@see forCurrentSession()} bzw. {@see fromSessionId()}.
  */
 final class VisitorKey
 {
