@@ -235,6 +235,7 @@ If you configure by hand, replace **every** placeholder.
 | `AUTH_KEY`, `SECURE_AUTH_KEY`, `NONCE_KEY` | security keys |
 | `SITE_NAME` | site name |
 | `SITE_URL` | full base URL **without trailing slash and without a subdirectory** (comment in `app.php`) |
+| `SITE_URL_PATH` | base path of the installation for routing, default `/`. The router removes this prefix from the request path, and the sign-in hop of the Entra login puts it in front of the relative callback path. Installer and configuration rebuild always write `/`; since `SITE_URL` must not contain a subdirectory, leave it at `/` |
 | `ADMIN_EMAIL` | admin address |
 | `CMS_VERSION` | set from `\CMS\Version::CURRENT` |
 | `CORE_PATH`, `THEME_PATH`, `PLUGIN_PATH`, `UPLOAD_PATH`, `ASSETS_PATH` | paths |
@@ -289,6 +290,7 @@ Bei manueller Einrichtung **alle** Platzhalter ersetzen.
 | `AUTH_KEY`, `SECURE_AUTH_KEY`, `NONCE_KEY` | Sicherheits-Keys |
 | `SITE_NAME` | Site-Name |
 | `SITE_URL` | vollständige Basis-URL **ohne Trailing Slash und ohne Unterverzeichnis** (Kommentar in `app.php`) |
+| `SITE_URL_PATH` | Basispfad der Installation für das Routing, Standard `/`. Der Router entfernt dieses Präfix aus dem Anfragepfad, die Zwischenseite der Entra-Anmeldung setzt es vor den relativen Callback-Pfad. Installer und Neuaufbau der Konfiguration schreiben immer `/`; da `SITE_URL` kein Unterverzeichnis enthalten darf, bei `/` belassen |
 | `ADMIN_EMAIL` | Admin-Adresse |
 | `CMS_VERSION` | aus `\CMS\Version::CURRENT` |
 | `CORE_PATH`, `THEME_PATH`, `PLUGIN_PATH`, `UPLOAD_PATH`, `ASSETS_PATH` | Pfade |

@@ -89,13 +89,14 @@ function docVerweiseAnchors(string $absolute): array
 
 /**
  * Prüft die relativen Links (und Anker auf Markdown-Dokumente) eines Dokuments; liefert die defekten Linkziele.
+ * `$file` ist relativ zur Wurzel oder absolut; Links mit führendem `/` gelten relativ zu `$root` (Standard: Repository).
  *
  * @return array{0:int, 1:list<string>}
  */
-function docVerweiseBrokenLinks(string $relative): array
+function docVerweiseBrokenLinks(string $file, ?string $root = null): array
 {
-    $root = docVerweiseRoot();
-    $absoluteFile = $root . '/' . $relative;
+    $root ??= docVerweiseRoot();
+    $absoluteFile = str_starts_with($file, '/') ? $file : $root . '/' . $file;
     // Codeblöcke und Code-Spans enthalten keine Links.
     $text = (string) preg_replace('/```.*?```|`[^`\n]*`/s', '', (string) file_get_contents($absoluteFile));
     preg_match_all('/\]\(([^)\s]+)(?:\s+"[^"]*")?\)/', $text, $links);
@@ -170,6 +171,20 @@ function docVerweiseConstant(string $class, string $constant, string $currentFil
     return null;
 }
 
+/** git und die Historie des Repositorys sind verfügbar (im Docker-Image der Tests fehlt git). */
+function docVerweiseGitAvailable(): bool
+{
+    static $git = null;
+    if ($git === null) {
+        $output = [];
+        $code = 1;
+        @exec('git -C ' . escapeshellarg(docVerweiseRoot()) . ' rev-parse --git-dir 2>/dev/null', $output, $code);
+        $git = $code === 0;
+    }
+
+    return $git;
+}
+
 /**
  * Archivierte Verweise `git show <commit>:<pfad>` in einem Text: Liste der Verweise, die es im genannten Commit nicht gibt.
  * Ohne git (z. B. im Docker-Image) bleibt die Liste leer; der Aufrufer meldet das als Hinweis.
@@ -179,13 +194,7 @@ function docVerweiseConstant(string $class, string $constant, string $currentFil
 function docVerweiseArchivedMissing(string $text): array
 {
     preg_match_all('/`git show ([0-9a-f]{7,40}\^?):([A-Za-z0-9_.\/<>-]+)`/', $text, $matches, PREG_SET_ORDER);
-    static $git = null;
-    if ($git === null) {
-        $output = [];
-        $code = 1;
-        @exec('git -C ' . escapeshellarg(docVerweiseRoot()) . ' rev-parse --git-dir 2>/dev/null', $output, $code);
-        $git = $code === 0;
-    }
+    $git = docVerweiseGitAvailable();
     $missing = [];
     foreach ($matches as [$full, $revision, $path]) {
         if (!$git || str_contains($path, '<')) {
@@ -200,6 +209,164 @@ function docVerweiseArchivedMissing(string $text): array
     }
 
     return [count($matches), $missing, $git];
+}
+
+/**
+ * Konstanten, die ein PHP-Quelltext mit einem echten `define('NAME', …)` festlegt. Text in Zeichenketten und Heredocs
+ * (z. B. die Vorlagen für config/app.php) zählt nicht.
+ *
+ * @return list<string>
+ */
+function docVerweiseDefinedConstants(string $source): array
+{
+    $tokens = array_values(array_filter(
+        token_get_all($source),
+        static fn (mixed $token): bool => !is_array($token) || !in_array($token[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)
+    ));
+    $constants = [];
+    foreach ($tokens as $index => $token) {
+        if (is_array($token) && $token[0] === T_STRING && strtolower($token[1]) === 'define' && ($tokens[$index + 1] ?? null) === '('
+            && is_array($tokens[$index + 2] ?? null) && $tokens[$index + 2][0] === T_CONSTANT_ENCAPSED_STRING
+            && preg_match('/^([\'"])([A-Z][A-Z0-9_]+)\1$/', $tokens[$index + 2][1], $name) === 1) {
+            $constants[] = $name[2];
+        }
+    }
+
+    return array_values(array_unique($constants));
+}
+
+/** Pfad ohne `.` und `..` (Segmente mit `/` getrennt). */
+function docVerweiseNormalizePath(string $path): string
+{
+    $resolved = [];
+    foreach (explode('/', str_replace('\\', '/', $path)) as $segment) {
+        if ($segment === '..') {
+            array_pop($resolved);
+        } elseif ($segment !== '' && $segment !== '.') {
+            $resolved[] = $segment;
+        }
+    }
+
+    return implode('/', $resolved);
+}
+
+/**
+ * Code einer Admin-Route: Einstiegsdatei `CMS/admin/<slug>.php` (bzw. `<slug>/index.php`, `/admin` → `index.php`) und
+ * die Dateien, die sie einbindet: gemeinsame Rahmen (`*-page.php`, `*-shell.php`), Module (`modules/**`, auch über den
+ * Klassennamen `…Module`) und Ansichten (`views/**`). Allgemeine Layout-Teile (Kopf, Seitenleiste, Fuß) zählen nicht,
+ * sie nennen die Werte aller Seiten. Leere Liste, wenn es keine Einstiegsdatei gibt (z. B. Alt-Route des Routers).
+ *
+ * @return list<string> Pfade relativ zur Wurzel
+ */
+function docVerweiseAdminRouteFiles(string $route): array
+{
+    $root = docVerweiseRoot();
+    static $modules = null;
+    if ($modules === null) {
+        $modules = [];
+        foreach (docVerweiseFiles('CMS/admin/modules', ['php']) as $file) {
+            $modules[basename($file, '.php')] = $file;
+        }
+    }
+    $slug = trim(substr((string) preg_replace('/[?#].*$/', '', $route), strlen('/admin')), '/');
+    $queue = [];
+    foreach ($slug === '' ? ['CMS/admin/index.php'] : ['CMS/admin/' . $slug . '.php', 'CMS/admin/' . $slug . '/index.php'] as $candidate) {
+        if (is_file($root . '/' . $candidate)) {
+            $queue[] = $candidate;
+            break;
+        }
+    }
+    $allowed = '#^CMS/admin/(?:(?:partials/)?[a-z0-9-]+-(?:page|shell)\.php|modules/.+|views/.+|logs/.+)$#';
+    $seen = [];
+    while ($queue !== []) {
+        $file = array_shift($queue);
+        if (isset($seen[$file])) {
+            continue;
+        }
+        $seen[$file] = true;
+        $source = docVerweiseRead($file);
+        $directory = dirname($file);
+        preg_match_all("/'(\/?[A-Za-z0-9_.\/-]+\.php)'/", $source, $paths);
+        foreach ($paths[1] as $path) {
+            foreach ([$directory, dirname($directory), 'CMS/admin'] as $base) {
+                $candidate = docVerweiseNormalizePath($base . '/' . $path);
+                if (preg_match($allowed, $candidate) === 1 && is_file($root . '/' . $candidate)) {
+                    $queue[] = $candidate;
+                    break;
+                }
+            }
+        }
+        preg_match_all('/\b([A-Z][A-Za-z0-9]*Module)\b/', $source, $classes);
+        foreach ($classes[1] as $class) {
+            if (isset($modules[$class])) {
+                $queue[] = $modules[$class];
+            }
+        }
+    }
+
+    return array_keys($seen);
+}
+
+/**
+ * Prüft eine Kopfzeile `> **Route:** … | **Capability:** … | **CSRF-Aktion:** …` gegen den Code: jede Route gibt es
+ * (Einstiegsdatei oder im Code genannt, z. B. als Alt-Route), und jede Capability und CSRF-Aktion steht im Code der
+ * genannten Routen (Einstieg und Rahmen, siehe docVerweiseAdminRouteFiles()), nicht nur irgendwo unter CMS/.
+ *
+ * @return array{0:int, 1:list<string>} Anzahl geprüfter Werte, Abweichungen
+ */
+function docVerweiseHeaderMismatches(string $line, string $allCode): array
+{
+    $routes = [];
+    $values = [];
+    foreach (explode('|', $line) as $cell) {
+        if (preg_match('/\*\*([^*]+)\*\*\s*(.*)$/u', trim($cell, " >\t"), $match) !== 1) {
+            continue;
+        }
+        preg_match_all('/`([^`]+)`/', $match[2], $found);
+        foreach ($found[1] as $value) {
+            if (str_starts_with($match[1], 'Rout')) {
+                if (!str_starts_with($value, '/admin')) {
+                    continue;
+                }
+                // `/admin/logs/{a,b}` steht für mehrere Routen.
+                if (preg_match('/^(.*)\{([^}]+)\}$/', $value, $braces) === 1) {
+                    foreach (explode(',', $braces[2]) as $part) {
+                        $routes[] = $braces[1] . $part;
+                    }
+                } else {
+                    $routes[] = $value;
+                }
+            } elseif (str_starts_with($match[1], 'Capabilit') || str_starts_with($match[1], 'CSRF')) {
+                $values[] = [rtrim($match[1], ': '), $value];
+            }
+        }
+    }
+
+    $checked = 0;
+    $mismatches = [];
+    $routeCode = '';
+    foreach ($routes as $route) {
+        $checked++;
+        $files = docVerweiseAdminRouteFiles($route);
+        $slug = substr($route, strlen('/admin/'));
+        if ($files === [] && !str_contains($allCode, "'" . $route . "'") && !str_contains($allCode, "'/" . $slug . "'") && !str_contains($allCode, "'" . $slug . "'")) {
+            $mismatches[] = 'Route ' . $route;
+        }
+        foreach ($files as $file) {
+            $routeCode .= docVerweiseRead($file) . "\n";
+        }
+    }
+    if ($values !== [] && $routeCode === '') {
+        $mismatches[] = 'keine Einstiegsdatei für ' . implode(', ', $routes);
+    }
+    foreach ($values as [$label, $value]) {
+        $checked++;
+        if ($routeCode !== '' && !str_contains($routeCode, "'" . $value . "'")) {
+            $mismatches[] = $label . ' ' . $value;
+        }
+    }
+
+    return [$checked, $mismatches];
 }
 
 T::run('AP-436-22 / REFS-01: jeder im Code ausgelöste Hook steht in der Hook-Referenz', static function (): void {
@@ -272,6 +439,37 @@ T::run('AP-436-22 / REFS-01: jeder im Code ausgelöste Hook steht in der Hook-Re
     $provider = docVerweiseRead('CMS/core/Services/Trash/HubSiteTrashProvider.php');
     T::check(str_contains($provider, 'Hooks::doAction(self::DELETED_HOOK, $id);'), 'HubSiteTrashProvider löst hub_deleted mit der ID aus');
     T::check(preg_match('/^\| `hub_deleted` \| Action \| `int \$id`/m', $reference) === 1, 'Zeile hub_deleted: Action mit int $id');
+
+    // „seit“ nennt die erste Version, die den Hook auslöst: V4.0.0 (Papierkorb, HubSiteTrashProvider), nicht erst 4.1.x.
+    // Die Entfernung der Medienverwendungen (MediaFeatureHooks) kam erst mit 4.1.3 dazu.
+    T::check(preg_match('/^\| `hub_deleted` \| Action \| `int \$id`; seit (\d+\.\d+\.\d+):.*seit 4\.1\.3 .*`MediaFeatureHooks`/m', $reference, $since) === 1, 'Zeile hub_deleted nennt Einführung und seit 4.1.3 die Medienverwendungen');
+    $since = $since[1] ?? '';
+    T::same('4.0.0', $since, 'Zeile hub_deleted: seit 4.0.0');
+    [$english] = explode("\n## Deutsch", $reference, 2);
+    T::check(str_contains($english, 'The action `hub_deleted` (since ' . $since . ', `int $id`'), 'englische Zusammenfassung nennt dieselbe Version für hub_deleted');
+    if (docVerweiseGitAvailable()) {
+        // Gegen die Historie: erster Versions-Tag, dessen HubSiteTrashProvider hub_deleted auslöst.
+        $tags = [];
+        exec('git -C ' . escapeshellarg(docVerweiseRoot()) . ' tag --list "V*" 2>/dev/null', $tags);
+        $tags = array_values(array_filter($tags, static fn (string $tag): bool => preg_match('/^V\d+\.\d+\.\d+$/', $tag) === 1));
+        usort($tags, static fn (string $a, string $b): int => version_compare(substr($a, 1), substr($b, 1)));
+        $first = null;
+        foreach ($tags as $tag) {
+            $source = [];
+            exec('git -C ' . escapeshellarg(docVerweiseRoot()) . ' show ' . escapeshellarg($tag . ':CMS/core/Services/Trash/HubSiteTrashProvider.php') . ' 2>/dev/null', $source);
+            if (str_contains(implode("\n", $source), "DELETED_HOOK = 'hub_deleted'")) {
+                $first = substr($tag, 1);
+                break;
+            }
+        }
+        if ($first === null) {
+            T::info('keine Versions-Tags mit HubSiteTrashProvider: Einführung von hub_deleted nicht gegen die Historie geprüft');
+        } else {
+            T::same($first, $since, 'hub_deleted: „seit“ ist der erste Versions-Tag, der den Hook auslöst');
+        }
+    } else {
+        T::info('git nicht verfügbar: Einführung von hub_deleted nicht gegen die Versions-Tags geprüft');
+    }
 });
 
 T::run('AP-436-22 / REFS-02: englische Zusammenfassung der Hook-Referenz nennt die Hooks aus 4.3.x', static function (): void {
@@ -388,42 +586,24 @@ T::run('AP-436-22 / REFS-07: Kopfzeilen der Admin-Dokumente (Route, Capability, 
             if (!str_starts_with($line, '> **Rout')) {
                 continue;
             }
-            foreach (explode('|', $line) as $cell) {
-                if (preg_match('/\*\*([^*]+)\*\*\s*(.*)$/u', trim($cell, " >\t"), $match) !== 1) {
-                    continue;
-                }
-                preg_match_all('/`([^`]+)`/', $match[2], $values);
-                foreach ($values[1] as $value) {
-                    if (str_starts_with($match[1], 'Rout')) {
-                        if (!str_starts_with($value, '/admin')) {
-                            continue;
-                        }
-                        // `/admin/logs/{a,b}` steht für mehrere Routen.
-                        $routes = [$value];
-                        if (preg_match('/^(.*)\{([^}]+)\}$/', $value, $braces) === 1) {
-                            $routes = array_map(static fn (string $part): string => $braces[1] . $part, explode(',', $braces[2]));
-                        }
-                        foreach ($routes as $route) {
-                            $checked++;
-                            $slug = substr($route, strlen('/admin/'));
-                            $found = $route === '/admin' || is_file(docVerweiseRoot() . '/CMS/admin/' . $slug . '.php')
-                                || str_contains($code, "'" . $route . "'") || str_contains($code, "'/" . $slug . "'") || str_contains($code, "'" . $slug . "'");
-                            if (!$found) {
-                                $mismatches[] = $doc . ': Route ' . $route;
-                            }
-                        }
-                    } elseif (str_starts_with($match[1], 'Capabilit') || str_starts_with($match[1], 'CSRF')) {
-                        $checked++;
-                        if (!str_contains($code, "'" . $value . "'")) {
-                            $mismatches[] = $doc . ': ' . $match[1] . ' ' . $value;
-                        }
-                    }
-                }
+            [$count, $found] = docVerweiseHeaderMismatches($line, $code);
+            $checked += $count;
+            foreach ($found as $mismatch) {
+                $mismatches[] = $doc . ': ' . $mismatch;
             }
         }
     }
     T::check($checked > 150, 'Kopfzeilenwerte geprüft', (string) $checked);
-    T::same([], $mismatches, 'jede Route, Capability und CSRF-Aktion der Kopfzeilen kommt im Code vor');
+    T::same([], $mismatches, 'jede Route der Kopfzeilen gibt es, jede Capability und CSRF-Aktion steht im Code ihrer Routen');
+
+    // Gegenprobe: eine CSRF-Aktion oder Capability, die es im Code gibt, aber nicht auf der genannten Seite, fällt auf.
+    T::check(str_contains(docVerweiseRead('CMS/admin/settings.php'), "'admin_settings'"), 'admin_settings ist die CSRF-Aktion der Einstellungsseite');
+    $header = '> **Route:** `/admin/modules` | **Capability:** `manage_settings` | **CSRF-Aktion:** `%s`';
+    T::same([3, []], docVerweiseHeaderMismatches(sprintf($header, 'admin_modules'), $code), 'Gegenprobe: /admin/modules mit admin_modules passt');
+    T::same([3, ['CSRF-Aktion admin_settings']], docVerweiseHeaderMismatches(sprintf($header, 'admin_settings'), $code), 'Gegenprobe: /admin/modules mit der fremden Aktion admin_settings wird gemeldet');
+    T::same([2, ['Capability payments.manage']], docVerweiseHeaderMismatches('> **Route:** `/admin/modules` | **Capability:** `payments.manage`', $code), 'Gegenprobe: fremde Capability payments.manage wird gemeldet');
+    T::same([3, ['CSRF-Aktion admin_settings']], docVerweiseHeaderMismatches('> **Routen:** `/admin/logs/{operational,channels}` | **CSRF-Aktion:** `admin_settings`', $code), 'Gegenprobe: Routen in geschweiften Klammern werden einzeln aufgelöst');
+    T::same([1, ['Route /admin/gibt-es-nicht']], docVerweiseHeaderMismatches('> **Route:** `/admin/gibt-es-nicht`', $code), 'Gegenprobe: unbekannte Route wird gemeldet');
 
     $entry = docVerweiseRead('CMS/admin/site-tables.php');
     T::check(str_contains($entry, "verifyToken(\$postToken, 'admin_tables')") && str_contains($entry, "generateToken('admin_tables')"), 'site-tables.php prüft und erzeugt das Token admin_tables');
@@ -471,12 +651,15 @@ T::run('AP-436-22 / REFS-17: Konfigurationskonstanten aus dem Code sind dokument
             $read[$constant] = $file;
         }
         if ($file !== 'CMS/config/app.php') {
-            preg_match_all("/define\\(\\s*'([A-Z][A-Z0-9_]+)'/", $source, $matches);
-            foreach ($matches[1] as $constant) {
+            foreach (docVerweiseDefinedConstants($source) as $constant) {
                 $defined[$constant] = true;
             }
         }
     }
+    // Vorlagen für config/app.php (Heredoc in SettingsModule, Zeichenketten im InstallerService) definieren nichts.
+    T::same([], docVerweiseDefinedConstants(docVerweiseRead('CMS/admin/modules/settings/SettingsModule.php')), 'Vorlage in SettingsModule zählt nicht als Definition im Code');
+    T::same([], docVerweiseDefinedConstants(docVerweiseRead('CMS/install/InstallerService.php')), 'Vorlage im InstallerService zählt nicht als Definition im Code');
+    T::same(['CMS_MODE'], docVerweiseDefinedConstants("<?php\ndefine('CMS_MODE', 'web');\n\$t = <<<PHP\ndefine('SITE_URL_PATH', '/');\nPHP;\n\$u = 'define(\\'DB_HOST\\', 1);';\n"), 'Gegenprobe: nur echte define()-Aufrufe zählen');
     // Keine Konfiguration: Laufzeit-Schalter der Einstiegsdateien, Wächter der Admin-Views (über 'guard_constant' gesetzt),
     // Konstanten fremder Plugins und PHP-Erweiterungen.
     $notConfiguration = ['CMS_AJAX_REQUEST', 'CMS_ADMIN_AI_VIEW', 'CMS_ADMIN_MEMBER_VIEW', 'CMS_ADMIN_PERFORMANCE_VIEW',
@@ -491,14 +674,16 @@ T::run('AP-436-22 / REFS-17: Konfigurationskonstanten aus dem Code sind dokument
             || preg_match('/^(?:CMS|DB|LOG|SEO|SMTP|LDAP|JWT|SITE|AUTH|SECURE|NONCE)_/', $constant) !== 1) {
             continue;
         }
-        if (preg_match('/\\b' . $constant . '\\b/', $documentation) !== 1) {
+        // Eine Familie kann als `PRÄFIX_*` dokumentiert sein (z. B. `SMTP_*`).
+        $family = substr($constant, 0, (int) strpos($constant, '_') + 1) . '*';
+        if (preg_match('/\\b' . $constant . '\\b/', $documentation) !== 1 && !str_contains($documentation, '`' . $family . '`')) {
             $missing[] = $constant . ' (' . $file . ')';
         }
     }
     T::same([], $missing, 'jede Konfigurationskonstante, die der Code abfragt, ist unter DOC/ beschrieben');
 
     $installation = docVerweiseRead('DOC/INSTALLATION.md');
-    foreach (['CMS_DEBUG_LOG_ALL_QUERIES', 'DB_COLLATE'] as $constant) {
+    foreach (['CMS_DEBUG_LOG_ALL_QUERIES', 'DB_COLLATE', 'SITE_URL_PATH'] as $constant) {
         T::same(2, preg_match_all('/^\| `' . $constant . '` \|/m', $installation), 'INSTALLATION.md: Zeile ' . $constant . ' in der englischen und der deutschen Konstantentabelle');
     }
     T::check(str_contains($installation, 'personal data') && str_contains($installation, 'personenbezogene Daten'), 'Warnung vor personenbezogenen Daten im Query-Log (EN und DE)');
@@ -517,14 +702,22 @@ T::run('AP-436-22 / REFS-16: relative Links und Anker in DOC/ und DOC_PLAN/ füh
     T::check($checked > 1500, 'relative Links gefunden', (string) $checked);
     T::same([], $broken, 'kein relativer Link und kein Anker ins Leere');
 
-    // Die Prüfung erkennt fehlende Ziele und Anker (Gegenprobe mit einem erfundenen Dokument).
-    $probe = 'DOC_PLAN/.link-probe-' . getmypid() . '.md';
-    file_put_contents(docVerweiseRoot() . '/' . $probe, "# Probe\n\n## Teil A\n\n[ok](#teil-a) [fehlt](#teil-b) [weg](v4.2/ROADMAP.md) [Code](`x`)\n");
+    // Die Prüfung erkennt fehlende Ziele und Anker (Gegenprobe mit einem erfundenen Dokument). Die Probe liegt in einem
+    // eigenen Temp-Verzeichnis, nie im Checkout: der darf schreibgeschützt sein, und ein abgebrochener Lauf hinterlässt
+    // dort keine Datei mit absichtlich defekten Links.
+    $probeRoot = sys_get_temp_dir() . '/doc-verweise-probe-' . getmypid() . '-' . bin2hex(random_bytes(4));
     try {
-        T::same(['#teil-b (Anker fehlt)', 'v4.2/ROADMAP.md'], docVerweiseBrokenLinks($probe)[1], 'Gegenprobe: fehlender Anker und fehlende Datei werden gemeldet');
+        T::check(@mkdir($probeRoot . '/v4.2', 0700, true), 'Temp-Verzeichnis für die Gegenprobe angelegt');
+        file_put_contents($probeRoot . '/v4.2/README.md', "# Vorhanden\n");
+        file_put_contents($probeRoot . '/probe.md', "# Probe\n\n## Teil A\n\n[ok](#teil-a) [fehlt](#teil-b) [da](v4.2/README.md#vorhanden) [weg](v4.2/ROADMAP.md) [Wurzel](/v4.2/README.md) [Code](`x`)\n");
+        T::same([5, ['#teil-b (Anker fehlt)', 'v4.2/ROADMAP.md']], docVerweiseBrokenLinks($probeRoot . '/probe.md', $probeRoot), 'Gegenprobe: fehlender Anker und fehlende Datei werden gemeldet');
     } finally {
-        @unlink(docVerweiseRoot() . '/' . $probe);
+        @unlink($probeRoot . '/probe.md');
+        @unlink($probeRoot . '/v4.2/README.md');
+        @rmdir($probeRoot . '/v4.2');
+        @rmdir($probeRoot);
     }
+    T::check(!is_dir($probeRoot) && glob(docVerweiseRoot() . '/DOC_PLAN/.link-probe-*') === [], 'Gegenprobe hinterlässt keine Dateien');
 
     // GAP-REFS#7: Die Beispiel-Registry liegt unter RELEASE/PUBLIC/plugins/index.json, nicht unter CMS/marketplace/.
     $marketplace = docVerweiseRead('DOC/admin/plugins/MARKETPLACE.md');
@@ -558,6 +751,7 @@ T::run('AP-436-22 / REFS-22: Doku-Pfade in Code-Kommentaren und Suiten existiere
         docVerweiseFiles('TESTS', ['php', 'js', 'mjs', 'json', 'md'])
     );
     $checked = 0;
+    $archived = 0;
     $missing = [];
     foreach ($files as $file) {
         $source = docVerweiseRead($file);
@@ -568,6 +762,7 @@ T::run('AP-436-22 / REFS-22: Doku-Pfade in Code-Kommentaren und Suiten existiere
             $checked++;
             if ($match[1] !== '') {
                 // Archivierter Stand: muss im genannten Commit vorhanden sein (nur prüfbar, wenn git verfügbar ist).
+                $archived++;
                 [, $archivedMissing] = docVerweiseArchivedMissing($match[0] . '`');
                 foreach ($archivedMissing as $reference) {
                     $missing[] = $file . ': ' . $reference;
@@ -581,4 +776,7 @@ T::run('AP-436-22 / REFS-22: Doku-Pfade in Code-Kommentaren und Suiten existiere
     }
     T::check($checked > 80, 'Doku-Pfade gefunden', (string) $checked);
     T::same([], array_values(array_unique($missing)), 'jeder genannte Pfad DOC/… bzw. DOC_PLAN/… existiert');
+    if ($archived > 0 && !docVerweiseGitAvailable()) {
+        T::info('git nicht verfügbar: ' . $archived . ' archivierte Pfade (git show …) in Code-Kommentaren und Suiten nicht gegen die Historie geprüft');
+    }
 });
