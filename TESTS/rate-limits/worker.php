@@ -11,7 +11,9 @@
  * Aktionen: `check-record` (Prüfen, Arbeit, Zählen wie Registrierung, Suche, fehlgeschlagener Passkey-Login), `check-only`
  * (Prüfen ohne Zählen, erfolgreicher Passkey-Login: Reservierung verfällt am Ende), `consume`, `identifier`
  * (Kennung prüfen, Arbeit, zählen), `comment` (CommentService), `newsletter-rate`, `newsletter-claim`, `email-change`
- * (EmailChangeService::request mit Mail-Protokoll), `captcha-gate` (Standard-Schranke der Rechenaufgabe).
+ * (EmailChangeService::request mit Mail-Protokoll), `captcha-gate` (Standard-Schranke der Rechenaufgabe), `newsletter-subscribe`
+ * (Anmeldung mit Bestätigungsmail über eine MailService-Attrappe), `forgot-request` / `reset-token` (CmsAuthPageService, Grenze je
+ * Konto bzw. je Token), `verify-resend` (EmailVerificationService::resend()). Mails landen zeilenweise im Protokoll `mailLog`.
  */
 
 declare(strict_types=1);
@@ -108,7 +110,36 @@ $result = match ((string) $job['action']) {
         return \CMS\Services\CommentService::getInstance()->createPendingComment($post, 'Leser', (string) $args['email'], 'Ein ganz normaler Kommentar.', $ip) !== false;
     })(),
     'newsletter-rate' => \CMS\Services\Newsletter\NewsletterFrontendController::rateLimited(),
-    'newsletter-claim' => \CMS\Services\Newsletter\NewsletterRepository::instance()->claimConfirmationSend((int) $args['id']) !== false,
+    // Jeder Prozess mit eigenem Zeitpunkt (Versatz in Sekunden): Sonst schrieben alle in derselben Sekunde denselben Wert, und
+    // MySQL/MariaDB meldeten für die späteren UPDATEs 0 geänderte Zeilen, auch ohne die 10-Minuten-Bedingung.
+    'newsletter-claim' => \CMS\Services\Newsletter\NewsletterRepository::instance()->claimConfirmationSend((int) $args['id'], false, time() + (int) ($args['offset'] ?? 0)) !== false,
+    'newsletter-subscribe' => (static function () use ($args): bool {
+        // Ablauf wie NewsletterFrontendController::handleSubscribe() (Double-Opt-In), Versand über eine MailService-Attrappe.
+        $mailer = new class ((string) $args['mailLog']) extends \CMS\Services\MailService {
+            public function __construct(private string $log)
+            {
+            }
+
+            public function sendDetailed(string $to, string $subject, string $htmlBody, array $headers = []): array
+            {
+                preg_match('~/newsletter/confirm/([a-f0-9]+)~', $htmlBody, $m);
+                file_put_contents($this->log, $to . ' ' . ($m[1] ?? '-') . "\n", FILE_APPEND | LOCK_EX);
+
+                return ['success' => true];
+            }
+        };
+        (new ReflectionProperty(\CMS\Services\MailService::class, 'instance'))->setValue(null, $mailer);
+        $repo = \CMS\Services\Newsletter\NewsletterRepository::instance();
+        $result = $repo->subscribe(['email' => (string) $args['email'], 'consent_text' => 'Ja'], true);
+        if (empty($result['send_confirmation']) || ($subscriber = $repo->subscriber((int) $result['id'])) === null) {
+            return false;
+        }
+
+        return \CMS\Services\Newsletter\NewsletterMailer::sendConfirmation($subscriber);
+    })(),
+    'forgot-request' => \CMS\Services\CmsAuthPageService::getInstance()->requestPasswordReset((string) $args['email'])['success'],
+    'reset-token' => \CMS\Services\CmsAuthPageService::getInstance()->resetPassword((string) $args['token'], 'Aa1!aaaaaaaaaaaa', 'Bb2!bbbbbbbbbbbb')['message'],
+    'verify-resend' => \CMS\Services\EmailVerificationService::getInstance()->resend((int) $args['user']),
     'email-change' => \CMS\Services\EmailChangeService::getInstance()->request((int) $args['user'], (string) $args['email']),
     'captcha-gate' => (\CMS\Services\Security\Captcha\MathChallenge::defaultAlternativeGate())(),
     default => throw new RuntimeException('unbekannte Aktion ' . $job['action']),

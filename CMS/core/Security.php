@@ -929,8 +929,14 @@ class Security
      *
      * RACE-02: atomar wie checkDbRateLimit(): reserviert einen Eintrag (Kennung, Client-IP), den ein folgendes
      * recordDbRateLimitAttempt() derselben Anfrage mit derselben Aktion und Kennung bestätigt; sonst verfällt er am Ende der Anfrage.
+     *
+     * Ohne nutzbare Datenbank (Eintragen und Zählen scheitern) ist der Versuch erlaubt, wie countDbIdentifierAttempts(). Wer dann
+     * strenger sein will (Passwort-Reset, erneuter Versand der Bestätigungsmail), übergibt `$onDbError` (z. B. eine Grenze in der
+     * Sitzung über checkRateLimit()); dessen Ergebnis gilt dann.
+     *
+     * @param (\Closure(): bool)|null $onDbError
      */
-    public static function checkDbIdentifierRateLimit(string $identifier, string $action, int $maxAttempts, int $timeWindow): bool
+    public static function checkDbIdentifierRateLimit(string $identifier, string $action, int $maxAttempts, int $timeWindow, ?\Closure $onDbError = null): bool
     {
         $identifier = self::normalizeRateLimitIdentifier($identifier);
         $normalizedAction = self::normalizeRateLimitAction($action);
@@ -945,7 +951,7 @@ class Security
             return self::countDbIdentifierAttempts($identifier, $normalizedAction, $timeWindow) < $maxAttempts;
         }
 
-        return self::withRateLimitLocks([$pendingKey], static function () use ($identifier, $normalizedAction, $timeWindow, $maxAttempts, $pendingKey): bool {
+        return self::withRateLimitLocks([$pendingKey], static function () use ($identifier, $normalizedAction, $timeWindow, $maxAttempts, $pendingKey, $onDbError): bool {
             $ip = self::rateLimitIp(self::getClientIp());
             $rowIp = filter_var($ip, FILTER_VALIDATE_IP) ? $ip : '0.0.0.0';
             try {
@@ -954,7 +960,19 @@ class Security
                 $id = null;
             }
             if ($id === null) {
-                return self::countDbIdentifierAttempts($identifier, $normalizedAction, $timeWindow) < $maxAttempts;
+                if ($onDbError === null) {
+                    return self::countDbIdentifierAttempts($identifier, $normalizedAction, $timeWindow) < $maxAttempts;
+                }
+                try {
+                    return self::countRateLimitRows(
+                        'username = ? AND action = ? AND attempted_at >= ?',
+                        [$identifier, $normalizedAction, date('Y-m-d H:i:s', time() - $timeWindow)]
+                    ) < $maxAttempts;
+                } catch (\Throwable $e) {
+                    error_log('Security::checkDbIdentifierRateLimit() Fehler (Ersatzgrenze des Aufrufers): ' . self::sanitizeDiagnosticText($e->getMessage()));
+
+                    return (bool) $onDbError();
+                }
             }
             if (self::countDbIdentifierAttempts($identifier, $normalizedAction, $timeWindow) <= $maxAttempts) {
                 self::rememberPending($pendingKey, $id, $rowIp, $identifier);

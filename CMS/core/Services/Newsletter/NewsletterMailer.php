@@ -136,6 +136,12 @@ final class NewsletterMailer
         if ($previous === false) {
             return false;
         }
+        // Token, Adresse und Sprache nach der Beanspruchung frisch lesen: Der übergebene Stand kann veraltet sein (eine
+        // erneute Anmeldung dazwischen rotiert das Token), die Mail soll den Link tragen, der jetzt gilt.
+        $current = $repo->subscriber($id);
+        if ($current !== null) {
+            $subscriber = $current + $subscriber;
+        }
 
         $locale = NewsletterI18n::locale((string) ($subscriber['locale'] ?? 'de'));
         $url = NewsletterI18n::url('/newsletter/confirm/' . rawurlencode((string) $subscriber['optin_token']), $locale);

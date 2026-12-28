@@ -10,7 +10,10 @@
  *    Arbeit, Zählen (Registrierung, Suche, Passkey-Login), Kennung (Kontogrenze der E-Mail-Änderung), echte Kommentare
  *    (`CommentService::createPendingComment()`).
  *  - RACE-03 / CORE-16: Newsletter-Anmeldung je IP (`NewsletterFrontendController::rateLimited()`) und Bestätigungsmail je Empfänger
- *    (`NewsletterRepository::claimConfirmationSend()`) parallel.
+ *    (`NewsletterRepository::claimConfirmationSend()`) parallel; erneute Anmeldung nach Abmeldung über `NewsletterMailer` mit
+ *    Versand-Attrappe (eine Mail mit gültigem Token, auch 30-fach parallel; Rücknahme bei Versandfehler).
+ *  - RACE-02: Passwort-Reset je Konto und je Token (`CmsAuthPageService`), erneuter Versand der Bestätigungsmail
+ *    (`EmailVerificationService::resend()`), je 30 IP-Adressen parallel.
  *  - RACE-04: echte `EmailChangeService::request()` von drei Konten an dieselbe fremde Adresse: höchstens drei Mails je Stunde.
  *  - RACE-05: Standard-Schranke der Rechenaufgabe (`MathChallenge::defaultAlternativeGate()`): drei Lösungen je IP und Stunde.
  *
@@ -84,7 +87,7 @@ foreach (SchemaManager::getSchemaQueries('cms_', 'utf8mb4') as $sql) {
 /** Zeilen in login_attempts je Aktion (optional je ip_address). */
 function rlRows(PDO $pdo, string $action, ?string $ip = null): int
 {
-    $sql = 'SELECT COUNT(*) FROM cms_login_attempts WHERE action = ' . $pdo->quote($action) . ($ip !== null ? ' AND ip_address = ' . $pdo->quote($ip) : '');
+    $sql = 'SELECT COUNT(*) FROM cms_login_attempts WHERE action = ' . $pdo->quote(Security::normalizeRateLimitAction($action)) . ($ip !== null ? ' AND ip_address = ' . $pdo->quote($ip) : '');
 
     return (int) $pdo->query($sql)->fetchColumn();
 }
@@ -117,29 +120,44 @@ function rlParallel(MariaDbTestDatabase $db, array $jobs): array
     }
     touch($dir . '/start');
     $results = [];
-    foreach ($procs as $i => $proc) {
-        $out = (string) stream_get_contents($pipes[$i][1]);
-        $err = (string) stream_get_contents($pipes[$i][2]);
-        fclose($pipes[$i][1]);
-        fclose($pipes[$i][2]);
-        proc_close($proc);
-        $lines = array_values(array_filter(explode("\n", trim($out)), static fn (string $l): bool => $l !== ''));
-        $decoded = json_decode((string) end($lines), true);
-        if (!is_array($decoded) || !array_key_exists('result', $decoded)) {
-            throw new RuntimeException('Worker ' . $i . ' ohne Ergebnis: ' . trim($out . ' ' . $err));
+    $failure = null;
+    try {
+        // Alle Prozesse einsammeln, auch wenn einer kein Ergebnis liefert; danach melden.
+        foreach ($procs as $i => $proc) {
+            $out = (string) stream_get_contents($pipes[$i][1]);
+            $err = (string) stream_get_contents($pipes[$i][2]);
+            fclose($pipes[$i][1]);
+            fclose($pipes[$i][2]);
+            proc_close($proc);
+            $lines = array_values(array_filter(explode("\n", trim($out)), static fn (string $l): bool => $l !== ''));
+            $decoded = json_decode((string) end($lines), true);
+            if (!is_array($decoded) || !array_key_exists('result', $decoded)) {
+                $failure ??= 'Worker ' . $i . ' ohne Ergebnis: ' . trim($out . ' ' . $err);
+                continue;
+            }
+            $results[] = $decoded['result'];
         }
-        $results[] = $decoded['result'];
+    } finally {
+        // Auftragsdateien und die Protokollordner der Worker (LOG_PATH = <Ordner>/log-<pid>/) entfernen, auch bei Fehlern.
+        rlRemoveDir($dir);
     }
-    // Auftragsdateien und die Protokollordner der Worker (LOG_PATH = <Ordner>/log-<pid>/) entfernen.
-    foreach (glob($dir . '/log-*/*') ?: [] as $file) {
-        @unlink($file);
+    if ($failure !== null) {
+        throw new RuntimeException($failure);
     }
-    foreach (glob($dir . '/*') ?: [] as $file) {
-        is_dir($file) ? @rmdir($file) : @unlink($file);
-    }
-    @rmdir($dir);
 
     return $results;
+}
+
+/** Löscht das Arbeitsverzeichnis von rlParallel() samt Unterordnern. */
+function rlRemoveDir(string $dir): void
+{
+    foreach (glob($dir . '/{,.}*', GLOB_BRACE) ?: [] as $file) {
+        if (in_array(basename($file), ['.', '..'], true)) {
+            continue;
+        }
+        is_dir($file) && !is_link($file) ? rlRemoveDir($file) : @unlink($file);
+    }
+    @rmdir($dir);
 }
 
 /** @return list<array<string, mixed>> $n gleiche Aufträge */
@@ -306,10 +324,168 @@ T::run('RACE-03 / CORE-16: Newsletter-Anmeldung je IP und Bestätigungsmail je E
 
     $pdo->exec("INSERT INTO cms_newsletter_subscribers (email, status, segment_slug, locale, source, optin_token, optin_sent_at) VALUES ('nl-victim@example.org', 'pending', 'general', 'de', 'public', '" . str_repeat('a', 48) . "', '" . date('Y-m-d H:i:s', time() - 660) . "')");
     $id = (int) $pdo->lastInsertId();
-    $results = rlParallel($db, rlJobs(30, ['action' => 'newsletter-claim', 'args' => ['id' => $id]]));
+    // Jeder Prozess mit eigenem Zeitpunkt (0 … 29 s später): Gleiche Zeitstempel ergäben 0 geänderte Zeilen und verdeckten eine
+    // fehlende 10-Minuten-Bedingung.
+    $claims = static fn (int $n): array => array_map(static fn (int $i): array => ['action' => 'newsletter-claim', 'args' => ['id' => $id, 'offset' => $i]], range(0, $n - 1));
+    $results = rlParallel($db, $claims(30));
     T::same(1, count(array_filter($results)), '30 parallele Anmeldungen derselben unbestätigten Adresse (letzte Mail vor 11 Minuten): genau eine Bestätigungsmail');
-    $results = rlParallel($db, rlJobs(10, ['action' => 'newsletter-claim', 'args' => ['id' => $id]]));
+    $results = rlParallel($db, $claims(10));
     T::same(0, count(array_filter($results)), 'danach 10 Minuten keine weitere');
+});
+
+T::run('RACE-03: erneute Anmeldung nach Abmeldung innerhalb von 10 Minuten (NewsletterMailer mit Versand-Attrappe)', static function () use ($db, $pdo): void {
+    $mails = new ArrayObject();
+    $mailer = new class ($mails) extends \CMS\Services\MailService {
+        public bool $fail = false;
+
+        public function __construct(private ArrayObject $mails)
+        {
+        }
+
+        public function sendDetailed(string $to, string $subject, string $htmlBody, array $headers = []): array
+        {
+            if ($this->fail) {
+                return ['success' => false, 'error' => 'Testfehler'];
+            }
+            preg_match('~/newsletter/confirm/([a-f0-9]+)~', $htmlBody, $m);
+            $this->mails[] = [$to, $m[1] ?? ''];
+
+            return ['success' => true];
+        }
+    };
+    $instance = new ReflectionProperty(\CMS\Services\MailService::class, 'instance');
+    $instance->setValue(null, $mailer);
+    $repo = \CMS\Services\Newsletter\NewsletterRepository::instance();
+    $email = 'nl-resub@example.org';
+    $dbRow = static fn (): array => (array) $pdo->query('SELECT status, optin_token, optin_sent_at FROM cms_newsletter_subscribers WHERE email = ' . $pdo->quote($email))->fetch(PDO::FETCH_ASSOC);
+    $subscribe = static function () use ($repo, $email): array {
+        $result = $repo->subscribe(['email' => $email, 'consent_text' => 'Ja'], true);
+
+        return [$result, $repo->subscriber((int) ($result['id'] ?? 0)) ?? []];
+    };
+
+    [$result, $subscriber] = $subscribe();
+    T::check(\CMS\Services\Newsletter\NewsletterMailer::sendConfirmation($subscriber), 'Anmeldung: Bestätigungsmail versendet');
+    T::same(false, \CMS\Services\Newsletter\NewsletterMailer::sendConfirmation($subscriber), 'zweiter Versand ohne Admin-Recht in den 10 Minuten: keine Mail');
+    T::same(1, count($mails), 'eine Mail');
+
+    $repo->unsubscribeById((int) $result['id']);
+    $stale = $subscriber;
+    [$result, $subscriber] = $subscribe();
+    T::check(!empty($result['send_confirmation']), 'erneute Anmeldung nach der Abmeldung (letzte Mail wenige Sekunden alt): Bestätigungsmail vorgesehen');
+    T::same(null, $dbRow()['optin_sent_at'], 'erneute Anmeldung: Sperre der alten Mail aufgehoben');
+    T::check(\CMS\Services\Newsletter\NewsletterMailer::sendConfirmation($subscriber), 'erneute Anmeldung: Mail versendet (früher: keine Mail, alter Link ungültig)');
+    T::same(2, count($mails), 'zweite Mail');
+    T::same($dbRow()['optin_token'], $mails[1][1], 'die zweite Mail trägt das gültige Token');
+    T::check($mails[0][1] !== $mails[1][1], 'neues Token gegenüber der ersten Mail');
+
+    // Veralteter Stand beim Aufrufer: Die Mail trägt trotzdem das Token aus der Datenbank.
+    $repo->unsubscribeById((int) $result['id']);
+    $subscribe();
+    T::check(\CMS\Services\Newsletter\NewsletterMailer::sendConfirmation($stale), 'Versand mit veraltetem Abonnenten-Array');
+    T::same($dbRow()['optin_token'], $mails[2][1] ?? null, 'veraltetes Array: Mail trägt das aktuelle Token');
+
+    // Versandfehler (direkt und ohne Warteschlange): Beanspruchung zurückgenommen, die nächste Anmeldung darf senden.
+    $queueInstance = new ReflectionProperty(\CMS\Services\MailQueueService::class, 'instance');
+    $queueInstance->setValue(null, new class () extends \CMS\Services\MailQueueService {
+        public function __construct()
+        {
+        }
+
+        public function shouldQueue(array $headers = []): bool
+        {
+            return false;
+        }
+    });
+    $repo->unsubscribeById((int) $result['id']);
+    [, $subscriber] = $subscribe();
+    $mailer->fail = true;
+    T::same(false, \CMS\Services\Newsletter\NewsletterMailer::sendConfirmation($subscriber), 'Versandfehler: false');
+    T::same(null, $dbRow()['optin_sent_at'], 'Versandfehler: optin_sent_at wieder auf dem vorigen Wert (leer)');
+    $queueInstance->setValue(null, null);
+    $mailer->fail = false;
+    T::check(\CMS\Services\Newsletter\NewsletterMailer::sendConfirmation($subscriber), 'nach dem Fehler: nächster Versuch sendet');
+    T::same(4, count($mails), 'insgesamt vier Mails');
+    $instance->setValue(null, null);
+
+    // 30 parallele Anmeldungen einer abgemeldeten Adresse, deren letzte Mail Sekunden alt ist: genau eine Mail mit dem gültigen Token.
+    $repo->unsubscribeById((int) $result['id']);
+    T::check($dbRow()['optin_sent_at'] !== null && $dbRow()['status'] === 'unsubscribed', 'abgemeldet, letzte Mail eben erst');
+    $log = sys_get_temp_dir() . '/cms-rate-limits-nl-' . getmypid() . '.log';
+    @unlink($log);
+    $results = rlParallel($db, rlJobs(30, ['action' => 'newsletter-subscribe', 'args' => ['email' => $email, 'mailLog' => $log]]));
+    $lines = array_values(array_filter(explode("\n", (string) @file_get_contents($log))));
+    @unlink($log);
+    T::same([1, 1], [count(array_filter($results)), count($lines)], '30 parallele erneute Anmeldungen: genau eine Mail');
+    T::same($email . ' ' . $dbRow()['optin_token'], $lines[0] ?? null, 'die Mail trägt das Token aus der Datenbank');
+    T::same('pending', $dbRow()['status'], 'Eintrag unbestätigt');
+});
+
+T::run('RACE-02: Passwort-Reset je Konto und je Token, erneuter Versand der Bestätigungsmail je Konto (30 IP-Adressen parallel)', static function () use ($db, $pdo): void {
+    $pdo->exec('DELETE FROM cms_login_attempts');
+    $pdo->exec("INSERT INTO cms_users (username, email, password, display_name, role, status) VALUES ('rr1', 'reset-victim@example.org', 'x', 'rr1', 'member', 'active')");
+    $log = sys_get_temp_dir() . '/cms-rate-limits-reset-' . getmypid() . '.log';
+    @unlink($log);
+    $ips = static fn (array $job): array => array_map(static fn (int $i): array => $job + ['ip' => '198.51.100.' . (100 + $i)], range(0, 29));
+    rlParallel($db, $ips(['action' => 'forgot-request', 'args' => ['email' => 'reset-victim@example.org', 'mailLog' => $log]]));
+    $mails = array_count_values(array_filter(explode("\n", (string) @file_get_contents($log))));
+    @unlink($log);
+    T::same(5, $mails['reset-victim@example.org'] ?? 0, 'Reset anfordern, 30 IPs, ein Konto: genau 5 Mails (vorher bis zu 17)');
+    T::same(5, rlRows($pdo, 'forgot_password_request_account'), 'Grenze je Konto: genau 5 Einträge, keine verwaisten Reservierungen');
+
+    $results = rlParallel($db, $ips(['action' => 'reset-token', 'args' => ['token' => str_repeat('c', 64)]]));
+    $passed = count(array_filter($results, static fn (mixed $m): bool => !str_contains((string) $m, 'Zu viele')));
+    T::same(5, $passed, 'Reset ausführen, 30 IPs, ein Token: genau 5 Versuche geprüft (vorher mehr)');
+    T::same(5, rlRows($pdo, 'forgot_password_reset_token'), 'Grenze je Token: genau 5 Einträge');
+
+    $pdo->exec("INSERT INTO cms_users (username, email, password, display_name, role, status) VALUES ('rr2', 'verify-victim@example.org', 'x', 'rr2', 'member', 'unverified')");
+    $user = (int) $pdo->lastInsertId();
+    rlParallel($db, $ips(['action' => 'verify-resend', 'args' => ['user' => $user, 'mailLog' => $log]]));
+    $mails = array_count_values(array_filter(explode("\n", (string) @file_get_contents($log))));
+    @unlink($log);
+    T::same(3, $mails['verify-victim@example.org'] ?? 0, 'Bestätigungsmail erneut senden, 30 IPs, ein Konto: genau 3 Mails');
+    T::same(3, rlRows($pdo, 'email_verify_resend'), 'Grenze je Konto: genau 3 Einträge');
+});
+
+T::run('RACE-02: Grenze je Konto/Token reserviert vor dem Zählen; ohne Datenbank Grenze in der Sitzung (CmsAuthPageService, EmailVerificationService)', static function () use ($pdo): void {
+    $pdo->exec('DELETE FROM cms_login_attempts');
+    $_SESSION = [];
+    $auth = \CMS\Services\CmsAuthPageService::getInstance();
+    $check = new ReflectionMethod($auth, 'checkPasswordResetIdentifierRateLimit');
+    T::check($check->invoke($auth, 'acc@example.org', 'forgot_password_request_account', 5, 900), 'erster Versuch erlaubt');
+    T::same(1, rlRows($pdo, 'forgot_password_request_account'), 'die Prüfung reserviert sofort einen Eintrag (vorher nur SELECT COUNT, parallele Anfragen sahen einander nicht)');
+    Security::releasePendingRateLimitReservations();
+    T::same(0, rlRows($pdo, 'forgot_password_request_account'), 'ohne Zählung verfällt die Reservierung am Ende der Anfrage');
+    T::same(false, $check->invoke($auth, '  ', 'forgot_password_request_account', 5, 900), 'leere Kennung: gesperrt');
+
+    $pdo->exec('RENAME TABLE cms_login_attempts TO cms_login_attempts_off');
+    try {
+        $results = [];
+        for ($i = 0; $i < 6; $i++) {
+            $results[] = $check->invoke($auth, 'acc2@example.org', 'forgot_password_reset_token', 5, 900);
+        }
+        T::same([true, true, true, true, true, false], $results, 'Datenbank nicht nutzbar: Grenze in der Sitzung (5 erlaubt, der sechste gesperrt)');
+        T::same(true, Security::checkDbIdentifierRateLimit('acc3@example.org', 'x_action', 1, 900) && Security::checkDbIdentifierRateLimit('acc3@example.org', 'x_action', 1, 900), 'ohne Ersatzgrenze des Aufrufers bleibt es beim Erlauben (wie countDbIdentifierAttempts())');
+    } finally {
+        $pdo->exec('RENAME TABLE cms_login_attempts_off TO cms_login_attempts');
+        Security::releasePendingRateLimitReservations();
+        $_SESSION = [];
+    }
+
+    $verify = (string) file_get_contents(ABSPATH . 'core/Services/EmailVerificationService.php');
+    T::check(str_contains($verify, "Security::checkDbIdentifierRateLimit(\$identifier, 'email_verify_resend', self::RESEND_LIMIT, self::RESEND_WINDOW, \$sessionLimit)") && !str_contains($verify, 'function checkIdentifierRateLimit('), 'EmailVerificationService::resend(): atomare Grenze je Konto mit Sitzungs-Ersatz (Wirkung parallel: nächster Abschnitt)');
+});
+
+T::run('Testhygiene: rlParallel() räumt sein Arbeitsverzeichnis auch bei einem fehlerhaften Worker auf', static function () use ($db): void {
+    $before = glob(sys_get_temp_dir() . '/cms-rate-limits-' . getmypid() . '-*') ?: [];
+    $error = null;
+    try {
+        rlParallel($db, [['action' => 'gibt-es-nicht', 'args' => []], ['action' => 'consume', 'args' => ['action' => 'hygiene', 'max' => 5, 'window' => 60]]]);
+    } catch (RuntimeException $e) {
+        $error = $e->getMessage();
+    }
+    T::check($error !== null && str_contains($error, 'ohne Ergebnis'), 'fehlerhafter Worker wird gemeldet');
+    T::same($before, glob(sys_get_temp_dir() . '/cms-rate-limits-' . getmypid() . '-*') ?: [], 'kein Arbeitsverzeichnis bleibt liegen');
 });
 
 T::run('RACE-04: E-Mail-Änderung von drei Konten an dieselbe fremde Adresse, je 7 Anfragen parallel', static function () use ($db, $pdo): void {
