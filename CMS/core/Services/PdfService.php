@@ -349,6 +349,12 @@ final class PdfService
      * jedes andere `<img>` entfernt (vorher blieb es unverändert, und Dompdf löste
      * z. B. `private/…` innerhalb des chroot auf). Erhalten bleiben nur eingebettete
      * Rasterbilder (`data:image/png|jpeg|gif|webp`).
+     *
+     * Die Attribute jedes `<img>` werden wie vom HTML5-Tokenizer der Reihe nach gelesen
+     * (Werte werden verbraucht, nie nach `src=` durchsucht) und das Tag daraus neu
+     * geschrieben: jedes Attribut einmal, Werte in `"` escaped, `srcset` entfällt. So
+     * kann Text in `alt` oder `title` (z. B. `alt="a src=/uploads/x.png width=900"`)
+     * weder als `src` gelten noch beim Ersetzen zu eigenen Attributen werden.
      */
     private function localizeSameOriginImages(string $html): string
     {
@@ -360,46 +366,109 @@ final class PdfService
             }
         }
 
-        $html = preg_replace('/\ssrcset\s*=\s*(["\']).*?\1/is', '', $html) ?? $html;
+        $out = '';
+        $pos = 0;
+        while (preg_match('/<img(?=[\t\n\f\r \/>])/i', $html, $match, PREG_OFFSET_CAPTURE, $pos) === 1) {
+            $start = (int) $match[0][1];
+            $out .= substr($html, $pos, $start - $pos);
+            $parsed = self::parseTagAttributes($html, $start + 4);
+            if ($parsed === null) {
+                // Tag ohne `>` bis zum Ende: der Parser verwirft es, hier ebenso.
+                return $out;
+            }
+            [$attributes, $pos] = $parsed;
+            $out .= $this->localizeImageTag($attributes, $siteHost, $allowedDirs);
+        }
 
-        return preg_replace_callback(
-            '/<img\b(?:[^>"\']|"[^"]*"|\'[^\']*\')*>/is',
-            function (array $match) use ($siteHost, $allowedDirs): string {
-                $tag = $match[0];
-                if (preg_match('/\ssrc\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'>]+))/is', $tag, $src, PREG_OFFSET_CAPTURE) !== 1) {
-                    return '';
+        return $out . substr($html, $pos);
+    }
+
+    /**
+     * @param list<array{0:string,1:?string}> $attributes Name (klein) und Rohwert (null ohne Wert)
+     * @param string[] $allowedDirs
+     */
+    private function localizeImageTag(array $attributes, string $siteHost, array $allowedDirs): string
+    {
+        $clean = [];
+        foreach ($attributes as [$name, $value]) {
+            // Doppelte Attribute: das erste gilt (wie im Parser). Unübliche Namen entfallen.
+            if (isset($clean[$name]) || $name === 'srcset' || preg_match('/^[a-z_:][a-z0-9_:.-]*$/', $name) !== 1) {
+                continue;
+            }
+            $clean[$name] = $value === null ? null : html_entity_decode($value, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        }
+
+        $src = trim((string) ($clean['src'] ?? ''));
+        if ($src === '') {
+            return '';
+        }
+        if (preg_match('#^data:image/(?:png|jpe?g|gif|webp);base64,[a-z0-9+/=\s]+$#i', $src) !== 1) {
+            $localPath = $this->resolveLocalImagePath($src, $siteHost, $allowedDirs);
+            if ($localPath === null) {
+                return '';
+            }
+            $clean['src'] = $localPath;
+        }
+
+        $tag = '<img';
+        foreach ($clean as $name => $value) {
+            $tag .= ' ' . $name . ($value === null ? '' : '="' . htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '"');
+        }
+
+        return $tag . ' />';
+    }
+
+    /**
+     * Attribute eines Start-Tags ab `$i` (hinter dem Tag-Namen) wie im HTML5-Tokenizer: Name bis Leerraum, `/`, `>`
+     * oder `=`; Wert in `"`, `'` oder ohne Anführungszeichen bis Leerraum oder `>`.
+     *
+     * @return array{0:list<array{0:string,1:?string}>,1:int}|null Attribute und Position hinter `>`; null ohne `>`
+     */
+    private static function parseTagAttributes(string $html, int $i): ?array
+    {
+        $whitespace = " \t\n\f\r";
+        $length = strlen($html);
+        $attributes = [];
+        while (true) {
+            $i += strspn($html, $whitespace . '/', $i);
+            if ($i >= $length) {
+                return null;
+            }
+            if ($html[$i] === '>') {
+                return [$attributes, $i + 1];
+            }
+
+            // Das erste Zeichen gehört immer zum Namen (auch `=`, `"`, `'`).
+            $nameLength = 1 + strcspn($html, $whitespace . '/>=', $i + 1);
+            $name = strtolower(substr($html, $i, $nameLength));
+            $i += $nameLength;
+            $i += strspn($html, $whitespace, $i);
+            if ($i >= $length) {
+                return null;
+            }
+            if ($html[$i] !== '=') {
+                $attributes[] = [$name, null];
+                continue;
+            }
+            $i++;
+            $i += strspn($html, $whitespace, $i);
+            if ($i >= $length) {
+                return null;
+            }
+            $quote = $html[$i];
+            if ($quote === '"' || $quote === "'") {
+                $close = strpos($html, $quote, $i + 1);
+                if ($close === false) {
+                    return null;
                 }
-
-                $value = '';
-                $offset = 0;
-                $length = 0;
-                foreach ([1, 2, 3] as $group) {
-                    if (isset($src[$group]) && $src[$group][1] >= 0) {
-                        [$value, $offset] = $src[$group];
-                        $length = strlen($value);
-                        break;
-                    }
-                }
-
-                $decoded = trim(html_entity_decode($value, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
-                if (preg_match('#^data:image/(?:png|jpe?g|gif|webp);base64,[a-z0-9+/=\s]+$#i', $decoded) === 1) {
-                    return $tag;
-                }
-
-                $localPath = $this->resolveLocalImagePath($decoded, $siteHost, $allowedDirs);
-                if ($localPath === null) {
-                    return '';
-                }
-
-                $replacement = htmlspecialchars($localPath, ENT_QUOTES, 'UTF-8');
-                if (isset($src[3]) && $src[3][1] === $offset && $src[3][1] >= 0) {
-                    $replacement = '"' . $replacement . '"';
-                }
-
-                return substr($tag, 0, $offset) . $replacement . substr($tag, $offset + $length);
-            },
-            $html
-        ) ?? $html;
+                $attributes[] = [$name, substr($html, $i + 1, $close - $i - 1)];
+                $i = $close + 1;
+            } else {
+                $valueLength = strcspn($html, $whitespace . '>', $i);
+                $attributes[] = [$name, substr($html, $i, $valueLength)];
+                $i += $valueLength;
+            }
+        }
     }
 
     /**

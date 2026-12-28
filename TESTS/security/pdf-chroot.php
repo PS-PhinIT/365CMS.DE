@@ -50,6 +50,46 @@ T::run('Audit 4.3.6 DEPS-02: PDF bettet keine Bilder aus private/ ein, Bilder au
         }
         T::check($images($render('<img src="/uploads/' . $token . '.png" alt="a">')) >= 1, 'Bild aus /uploads/ wird weiter eingebettet');
 
+        // Nachprüfung: `src=` in einem anderen Attributwert ist kein src, und das Ersetzen bricht nicht aus `alt` aus.
+        $localize = new ReflectionMethod(\CMS\Services\PdfService::class, 'localizeSameOriginImages');
+        $attributesOf = static function (string $html): array {
+            $document = \Dom\HTMLDocument::createFromString('<!DOCTYPE html><html><body>' . $html . '</body></html>', LIBXML_NOERROR);
+            $result = [];
+            foreach ($document->querySelectorAll('img') as $img) {
+                $attributes = [];
+                foreach ($img->attributes as $attribute) {
+                    $attributes[$attribute->name] = $attribute->value;
+                }
+                ksort($attributes);
+                $result[] = $attributes;
+            }
+
+            return $result;
+        };
+        $upload = '/uploads/' . $token . '.png';
+        $localUpload = (string) realpath($uploadFile);
+        $alt = 'a src=' . $upload . ' width=900 style=border:9px';
+        T::same(
+            [['alt' => $alt, 'src' => $localUpload]],
+            $attributesOf($localize->invoke($pdf, '<img alt="' . $alt . '" src="' . $upload . '">')),
+            'alt mit „src=…“: genau alt und src, alt unverändert, src lokalisiert'
+        );
+        T::same(
+            [['alt' => $alt, 'src' => $localUpload]],
+            $attributesOf($localize->invoke($pdf, (string) (new ReflectionMethod(\CMS\Services\PdfService::class, 'sanitizeHtml'))->invoke($pdf, '<img alt="' . $alt . '" src="' . $upload . '">'))),
+            'dasselbe nach dem Purifier (Speicherpfad von generateFromHtml)'
+        );
+        T::same(
+            [],
+            $attributesOf($localize->invoke($pdf, '<img alt="x src=' . $upload . '" src="/private/' . $token . '/secret.png">')),
+            'src aus dem alt-Text macht ein privates Bild nicht zulässig'
+        );
+        T::same(
+            [['alt' => "q'r", 'src' => $localUpload, 'title' => 't>u']],
+            $attributesOf($localize->invoke($pdf, "<IMG title='t>u' SRC=" . $upload . ' src="/private/x.png" srcset="/private/y.png 2x" alt="q\'r"/>')),
+            'Großschreibung, Werte ohne Anführungszeichen, doppeltes src (das erste gilt), srcset entfällt'
+        );
+
         // chroot direkt, ohne die Lokalisierung: Dompdf darf den Dateipfad im privaten Speicher nicht öffnen.
         $create = new ReflectionMethod(\CMS\Services\PdfService::class, 'createInstance');
         $dompdf = $create->invoke($pdf);
