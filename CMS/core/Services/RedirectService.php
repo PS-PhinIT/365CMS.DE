@@ -509,12 +509,23 @@ final class RedirectService
 
     public function toggleRedirect(int $id): array
     {
-        $row = $this->db->get_row("SELECT is_active FROM {$this->prefix}redirect_rules WHERE id = ? LIMIT 1", [$id]);
+        $row = $this->db->get_row("SELECT is_active, source_path, target_url, site_scope FROM {$this->prefix}redirect_rules WHERE id = ? LIMIT 1", [$id]);
         if (!$row) {
             return ['success' => false, 'error' => 'Weiterleitung nicht gefunden.'];
         }
 
         $newStatus = (int)$row->is_active === 1 ? 0 : 1;
+        // Audit 4.3.6 (CORE-03): Eine pausierte Regel (etwa die nach a → b → a abgeschaltete) darf beim Aktivieren keine
+        // Schleife schließen; dieselbe Prüfung wie beim Speichern und Importieren.
+        if ($newStatus === 1 && $this->wouldCreateLoop(
+            $this->normalizePath((string) ($row->source_path ?? '')),
+            (string) ($row->target_url ?? ''),
+            (string) ($row->site_scope ?? ''),
+            $id
+        )) {
+            return ['success' => false, 'error' => 'Die Weiterleitung würde eine Schleife bilden und bleibt pausiert. Zuerst die Regel pausieren oder löschen, die zurück auf diese Quelle zeigt.'];
+        }
+
         $this->db->update('redirect_rules', ['is_active' => $newStatus], ['id' => $id]);
 
         return ['success' => true, 'message' => $newStatus === 1 ? 'Weiterleitung aktiviert.' : 'Weiterleitung deaktiviert.'];
@@ -549,7 +560,8 @@ final class RedirectService
      * Die Regeln greifen vor dem Inhalt, der Beitrag war nicht mehr erreichbar. Jetzt:
      *  - Regeln mit der neuen Adresse als Quelle werden deaktiviert, weil der Inhalt dort wieder lebt;
      *  - Regeln, die auf die alte Adresse zeigen, zeigen danach direkt auf die neue (keine Ketten);
-     *  - eine Regel, die trotzdem eine Schleife schlösse, wird nicht angelegt.
+     *  - eine Regel, die trotzdem eine Schleife schlösse, wird nicht angelegt; die Schritte davor laufen in einer Transaktion
+     *    und werden dann (wie bei jedem Schreibfehler) zurückgenommen.
      */
     public function createAutomaticRedirect(string $sourcePath, string $targetUrl, string $notes = 'Automatisch bei Slug-Änderung angelegt'): array
     {
@@ -569,6 +581,16 @@ final class RedirectService
             return ['success' => false, 'error' => 'Quelle und Ziel dürfen nicht identisch sein.'];
         }
 
+        // Abschalten, Ketten auflösen und Anlegen gelten nur gemeinsam: Wird die Regel abgelehnt oder scheitert ein Schreibzugriff,
+        // nimmt die Transaktion die vorherigen Änderungen zurück (der Rückgabewert „nicht angelegt“ stimmt dann für alles).
+        $pdo = $this->db->getPdo();
+        $ownsTransaction = !$pdo->inTransaction() && $pdo->beginTransaction();
+        $rollBack = static function () use ($pdo, $ownsTransaction): void {
+            if ($ownsTransaction && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+        };
+
         try {
             if ($targetPath !== '') {
                 // Der Inhalt lebt wieder unter dem Ziel: dortige Regeln (globaler Geltungsbereich) abschalten.
@@ -586,10 +608,14 @@ final class RedirectService
                 if ($targetPath !== '' && $this->normalizePath((string) $pointing->source_path) === $targetPath) {
                     continue;
                 }
-                $this->db->update('redirect_rules', ['target_url' => $target], ['id' => (int) $pointing->id]);
+                if (!$this->db->update('redirect_rules', ['target_url' => $target], ['id' => (int) $pointing->id])) {
+                    throw new \RuntimeException($this->db->last_error !== '' ? $this->db->last_error : 'Kette nicht aufgelöst.');
+                }
             }
 
             if ($this->wouldCreateLoop($source, $target, '')) {
+                $rollBack();
+
                 return ['success' => false, 'error' => 'Die Weiterleitung würde eine Schleife bilden und wurde nicht angelegt.'];
             }
 
@@ -607,14 +633,22 @@ final class RedirectService
                 'notes'         => $notes,
             ];
 
-            if ($existing) {
-                $this->db->update('redirect_rules', $payload, ['id' => (int)$existing->id]);
-                return ['success' => true, 'message' => 'Automatische Weiterleitung aktualisiert.'];
+            // insert()/update() melden Schreibfehler mit false (keine Exception): sonst meldete der Dienst „angelegt“ ohne Regel.
+            $written = $existing
+                ? $this->db->update('redirect_rules', $payload, ['id' => (int)$existing->id])
+                : $this->db->insert('redirect_rules', $payload) !== false;
+            if (!$written) {
+                throw new \RuntimeException($this->db->last_error !== '' ? $this->db->last_error : 'Schreibfehler.');
             }
 
-            $this->db->insert('redirect_rules', $payload);
-            return ['success' => true, 'message' => 'Automatische Weiterleitung angelegt.'];
+            if ($ownsTransaction) {
+                $pdo->commit();
+            }
+
+            return ['success' => true, 'message' => $existing ? 'Automatische Weiterleitung aktualisiert.' : 'Automatische Weiterleitung angelegt.'];
         } catch (\Throwable $e) {
+            $rollBack();
+
             return ['success' => false, 'error' => 'Redirect konnte nicht angelegt werden: ' . $e->getMessage()];
         }
     }

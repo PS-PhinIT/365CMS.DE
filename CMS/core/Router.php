@@ -299,10 +299,6 @@ class Router
         // `/cms-community-unsubscribe/`: Abmeldelink der Community-Mails, geschützt über das HMAC-Token; One-Click (RFC 8058) ohne Sitzung.
         $csrfBypassPrefixes = ['/contact/', '/newsletter/', '/cms-community-unsubscribe/', '/payments/webhook/'];
         $csrfBypassExact = ['/login', '/register', '/forgot-password', '/cms-login', '/cms-register', '/cms-password-forgot', '/cms-verify-email', '/cms-confirm-email-change', '/logout', '/contact', '/kontakt', '/comments/post', '/mfa-challenge', '/mfa-setup', '/mfa-disable'];
-            $isThemeFavoriteToggle = $method === 'POST'
-                && (string) ($_POST['phinit_toggle_favorite'] ?? '') === '1'
-                && in_array((string) ($_POST['favorite_content_type'] ?? ''), ['post', 'page'], true)
-                && (int) ($_POST['favorite_content_id'] ?? 0) > 0;
         $isProtectedMethod = in_array($method, ['POST', 'PUT', 'DELETE', 'PATCH'], true);
 
         if ($isProtectedMethod
@@ -314,34 +310,23 @@ class Router
             && !array_reduce($csrfBypassPrefixes, fn(bool $carry, string $prefix): bool => $carry || str_starts_with($routingUri, $prefix), false)
         ) {
             $csrfToken = trim((string) ($_POST['csrf_token'] ?? ''));
-            $hasValidThemeFavoriteToken = false;
+            $hasValidPersistentFormToken = false;
 
             // Generischer Weg: Theme/Plugin nennt Token-Aktion und Token für dieses Formular.
             $persistentFormToken = Hooks::applyFilters(self::PUBLIC_FORM_TOKEN_FILTER, null, $routingUri, $method);
             if (is_array($persistentFormToken)) {
                 $persistentAction = trim((string) ($persistentFormToken['action'] ?? ''));
                 $persistentToken = trim((string) ($persistentFormToken['token'] ?? ''));
-                $hasValidThemeFavoriteToken = $persistentAction !== ''
+                $hasValidPersistentFormToken = $persistentAction !== ''
                     && $persistentToken !== ''
                     && Security::instance()->verifyPersistentToken($persistentToken, $persistentAction);
             }
 
-            // Legacy: PHINIT-Theme bis 1.7.34 (eine Token-Aktion pro Beitrag/Seite).
-            if (!$hasValidThemeFavoriteToken && $isThemeFavoriteToggle) {
-                $favoriteType = (string) ($_POST['favorite_content_type'] ?? '');
-                $favoriteId = (int) ($_POST['favorite_content_id'] ?? 0);
-                $favoriteAction = 'phinit_favorite_' . $favoriteType . '_' . $favoriteId;
-                $hasValidThemeFavoriteToken = Security::instance()->verifyPersistentToken(
-                    (string) ($_POST['favorite_csrf_token'] ?? ''),
-                    $favoriteAction
-                );
-            }
-
-            if (!$hasValidThemeFavoriteToken && $csrfToken === '') {
+            if (!$hasValidPersistentFormToken && $csrfToken === '') {
                 $this->respondWithPublicPostNotFound($routingUri);
             }
 
-            if (!$hasValidThemeFavoriteToken && !Security::instance()->verifyToken($csrfToken, 'form_guard')) {
+            if (!$hasValidPersistentFormToken && !Security::instance()->verifyToken($csrfToken, 'form_guard')) {
                 http_response_code(403);
                 Logger::instance()->withChannel('router')->warning('CSRF validation failed.', [
                     'method' => $method,
@@ -744,18 +729,43 @@ class Router
         } catch (\Throwable) {
         }
 
-        $requestUri = (string) ($_SERVER['REQUEST_URI'] ?? '/');
-        if ($requestUri === '' || $requestUri[0] !== '/' || preg_match('/[\r\n]/', $requestUri) === 1) {
-            $requestUri = '/';
-        }
-
         if (headers_sent()) {
             return false;
         }
 
         http_response_code(301);
-        header('Location: ' . $siteUrl . $requestUri, true, 301);
+        header('Location: ' . $siteUrl . self::requestTargetRelativeToSite((string) ($_SERVER['REQUEST_URI'] ?? '/'), $siteUrl, (string) SITE_URL_PATH), true, 301);
         exit;
+    }
+
+    /**
+     * Pfad und Abfrage der Anfrage für eine Weiterleitung auf `SITE_URL . <Ergebnis>` (www-Alias, Hub-Domain).
+     *
+     * Audit 4.3.6 (AIHUB-12): Liegt die Installation in einem Unterordner, enthalten REQUEST_URI und SITE_URL denselben
+     * Basispfad; angehängt ergab das `https://haupt/cms/cms/admin`. Entfernt wird wie in resolveRequestUri() nur das Präfix
+     * (SITE_URL_PATH bzw. der Pfad aus SITE_URL), die Abfrage bleibt. Ungültige Angaben (kein führender Schrägstrich,
+     * `//host`, Zeilenumbrüche) ergeben `/`.
+     *
+     * @internal öffentlich nur für Tests
+     */
+    public static function requestTargetRelativeToSite(string $requestUri, string $siteUrl, string $siteUrlPath): string
+    {
+        if ($requestUri === '' || $requestUri[0] !== '/' || str_starts_with($requestUri, '//') || preg_match('/[\r\n]/', $requestUri) === 1) {
+            return '/';
+        }
+
+        $queryPos = strpos($requestUri, '?');
+        $path = $queryPos === false ? $requestUri : substr($requestUri, 0, $queryPos);
+        $query = $queryPos === false ? '' : substr($requestUri, $queryPos);
+
+        foreach ([rtrim($siteUrlPath, '/'), rtrim((string) (parse_url($siteUrl, PHP_URL_PATH) ?? ''), '/')] as $basePath) {
+            if ($basePath !== '' && ($path === $basePath || str_starts_with($path, $basePath . '/'))) {
+                $path = substr($path, strlen($basePath));
+                break;
+            }
+        }
+
+        return ($path === '' ? '/' : $path) . $query;
     }
 
     /**
@@ -766,7 +776,7 @@ class Router
         '/cms-password-forgot', '/cms-verify-email', '/cms-confirm-email-change', '/mfa-challenge', '/mfa-setup', '/mfa-disable'];
 
     /** @var list<string> Präfixe wie HUB_ACCOUNT_PATHS (der Pfad selbst und alles darunter). */
-    private const HUB_ACCOUNT_PREFIXES = ['/admin', '/member', '/cms-login'];
+    private const HUB_ACCOUNT_PREFIXES = ['/admin', '/member', '/dashboard', '/cms-login'];
 
     public static function isHubAccountPath(string $routingUri): bool
     {
@@ -810,11 +820,6 @@ class Router
             return false;
         }
 
-        $requestUri = (string) ($_SERVER['REQUEST_URI'] ?? '/');
-        if ($requestUri === '' || $requestUri[0] !== '/' || str_starts_with($requestUri, '//') || preg_match('/[\r\n]/', $requestUri) === 1) {
-            $requestUri = '/';
-        }
-
         if (headers_sent()) {
             return false;
         }
@@ -822,7 +827,7 @@ class Router
         $status = in_array($this->requestMethod, ['GET', 'HEAD'], true) ? 301 : 308;
         CacheManager::instance()->sendResponseHeaders('private');
         http_response_code($status);
-        header('Location: ' . $siteUrl . $requestUri, true, $status);
+        header('Location: ' . $siteUrl . self::requestTargetRelativeToSite((string) ($_SERVER['REQUEST_URI'] ?? '/'), $siteUrl, (string) SITE_URL_PATH), true, $status);
         exit;
     }
 
@@ -1121,7 +1126,8 @@ class Router
      * ändert sich mit der seitenweiten Inhaltsversion (jedes Speichern von Beiträgen, Seiten, Menüs, Einstellungen) und mit
      * jedem geplanten Beitrag, der live geht. Letzteres liefert der jüngste erreichte Veröffentlichungszeitpunkt (eine
      * Abfrage über `idx_status_published`, 60 Sekunden zwischengespeichert, also im Rahmen des öffentlichen max-age).
-     * Pfad und Abfrage (Seite, Filter) gehören zum Schlüssel.
+     * Pfad und Abfrage (Seite, Filter, Suchbegriff; nach Namen sortiert) gehören zum Schlüssel. Aufrufer werten die bedingte
+     * Anfrage erst aus, wenn feststeht, dass die Antwort 200 wäre (Archiv und Seite existieren, keine Weiterleitung).
      *
      * @return bool false = 304 gesendet, nichts weiter ausgeben
      */
@@ -1137,7 +1143,9 @@ class Router
         // Wie bei Beiträgen: spätestens alle 12 Stunden neue Validatoren (signierte Formular-Token im Seitenrahmen).
         $periodStart = intdiv(time(), self::LISTING_VALIDATOR_ROTATION) * self::LISTING_VALIDATOR_ROTATION;
         $locale = $this->getRequestLocale();
-        $key = 'list:' . $type . ':' . $this->requestUri . ':' . $locale
+        $query = $_GET;
+        ksort($query);
+        $key = 'list:' . $type . ':' . $this->requestUri . '?' . http_build_query($query) . ':' . $locale
             . '|' . (defined('CMS_VERSION') ? (string) CMS_VERSION : '')
             . '|' . $siteVersion . '|r' . $periodStart;
 

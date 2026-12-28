@@ -37,7 +37,7 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | `cms_before_route` | Action | – | `Bootstrap::run()` |
 | `register_routes` | Action | `Router $router` | vor dem Dispatch: eigene Routen mit `$router->addRoute()` |
 | `cms_after_route` | Action | – | nach dem Dispatch |
-| `cms_public_form_persistent_token` (`Router::PUBLIC_FORM_TOKEN_FILTER`) | Filter | `$current (null), $routingUri, $method` | globaler CSRF-Guard für öffentliche POSTs: Rückgabe `['action' => …, 'token' => …]` meldet ein Formular mit sessiongebundenem Persistent-Token an (ab 3.4.15, z. B. PHINIT-Favoriten) |
+| `cms_public_form_persistent_token` (`Router::PUBLIC_FORM_TOKEN_FILTER`) | Filter | `$current (null), $routingUri, $method` | globaler CSRF-Guard für öffentliche POSTs: Rückgabe `['action' => …, 'token' => …]` meldet ein Formular mit sessiongebundenem Persistent-Token an (ab 3.4.15, z. B. Favoriten eines Themes; seit 4.3.6 der einzige Weg, der feste Sonderweg `phinit_toggle_favorite` ist entfernt) |
 | `cms_csrf_exempt_public_routes` (`Router::CSRF_EXEMPT_ROUTES_FILTER`) | Filter | `$routes` (Liste von `['path' => string, 'verify' => callable(string $uri, string $method): bool]`) | seit 4.3.6: öffentliche Plugin-Route ohne `form_guard`-Token; gilt nur für den exakten Pfad und nur, wenn der Prüfer des Plugins genau `true` liefert (Ausnahmen im Prüfer zählen als nicht bestanden). Ersetzt den früheren Sonderweg für das M365-Lizenz-Plugin |
 | `cms_content_request_context` | Filter | `$context, $uri` | Sprachkontext der Anfrage |
 | `cms_content_supported_locales` | Filter | `$locales` | unterstützte Inhaltssprachen (Standard `de`, `en`) |

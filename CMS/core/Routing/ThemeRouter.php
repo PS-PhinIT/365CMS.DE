@@ -707,10 +707,6 @@ final class ThemeRouter
 
     public function renderBlogIndex(): void
     {
-        if (!$this->router->sendConditionalListingHeaders('blog')) {
-            return;
-        }
-
         $requestedCategory = trim(Request::stringFromGet('category'));
         if ($requestedCategory !== '') {
             $resolvedCategorySlug = $this->resolveRequestedCategorySlug($requestedCategory);
@@ -734,6 +730,12 @@ final class ThemeRouter
 
             // Filter-URL /blog?tag=… ist Duplicate Content des Archivs: dauerhaft auf die kanonische Archiv-URL.
             $this->redirectToArchive('tag', $resolvedTagSlug);
+            return;
+        }
+
+        // Audit 4.3.6 (PERF-06): Bedingte Anfragen erst auswerten, wenn feststeht, dass die Antwort 200 wäre (RFC 9110, 13.2.1):
+        // sonst erhielten /blog?category=<unbekannt> oder „If-None-Match: *“ ein 304 statt 404 bzw. der Weiterleitung.
+        if (!$this->router->sendConditionalListingHeaders('blog')) {
             return;
         }
 
@@ -769,10 +771,6 @@ final class ThemeRouter
 
     public function renderCategoryArchive(string $slug): void
     {
-        if (!$this->router->sendConditionalListingHeaders('category')) {
-            return;
-        }
-
         $slug = trim(rawurldecode($slug));
         if ($slug === '') {
             $this->router->render404();
@@ -841,6 +839,11 @@ final class ThemeRouter
         $totalPages = max(1, (int) ceil($total / $perPage));
         if (($query === '' && $total === 0) || $page > $totalPages) {
             $this->router->render404();
+            return;
+        }
+        // Audit 4.3.6 (PERF-06): erst jetzt steht fest, dass Kategorie und Seite existieren (sonst 304 statt 404 bei
+        // „If-None-Match: *“ oder einem If-Modified-Since in der Zukunft); die Liste selbst wird bei 304 nicht geladen.
+        if (!$this->router->sendConditionalListingHeaders('category')) {
             return;
         }
         $offset = ($page - 1) * $perPage;
@@ -933,10 +936,6 @@ final class ThemeRouter
 
     public function renderTagArchive(string $slug): void
     {
-        if (!$this->router->sendConditionalListingHeaders('tag')) {
-            return;
-        }
-
         $normalizedSlug = $this->archiveRepository->normalizeArchiveSlug(rawurldecode($slug));
         if ($normalizedSlug === '') {
             $this->router->render404();
@@ -980,6 +979,10 @@ final class ThemeRouter
             $totalPages = max(1, (int) ceil($total / $perPage));
             if (($query === '' && $total === 0) || $page > $totalPages) {
                 $this->router->render404();
+                return;
+            }
+            // Audit 4.3.6 (PERF-06): bedingte Anfrage erst, wenn Schlagwort und Seite existieren (wie bei Kategorien).
+            if (!$this->router->sendConditionalListingHeaders('tag')) {
                 return;
             }
             $offset = ($page - 1) * $perPage;
@@ -1081,6 +1084,9 @@ final class ThemeRouter
         $totalPages = max(1, (int) ceil($total / $perPage));
         if ($page > $totalPages) {
             $this->router->render404();
+            return;
+        }
+        if (!$this->router->sendConditionalListingHeaders('tag')) {
             return;
         }
         $offset = ($page - 1) * $perPage;

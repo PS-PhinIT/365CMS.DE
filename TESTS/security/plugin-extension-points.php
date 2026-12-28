@@ -190,7 +190,7 @@ T::run('REFS-24: Core prüft nur Klassen und Funktionen, die CMS oder ein Marktp
             $code .= (string) preg_replace('~/\*.*?\*/|(?<![:\'"])//[^\n]*~s', '', $source);
         }
     }
-    foreach (['CMS_M365LIC_', 'CMS_M365Azure_', 'CMS_M365Landing_', 'CMS_M365MATRICES_', 'phinit_head_meta_data', 'phinit_customizer', 'phinit_format_date', 'phinit_reading_time'] as $identifier) {
+    foreach (['CMS_M365LIC_', 'CMS_M365Azure_', 'CMS_M365Landing_', 'CMS_M365MATRICES_', 'phinit_head_meta_data', 'phinit_customizer', 'phinit_format_date', 'phinit_reading_time', 'phinit_toggle_favorite', 'phinit_favorite_'] as $identifier) {
         T::check(!str_contains($code, $identifier), 'Sonderweg entfernt: ' . $identifier);
     }
 });

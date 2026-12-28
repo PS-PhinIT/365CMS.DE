@@ -131,6 +131,22 @@ T::run('Audit 4.3.6 CORE-08: Eindeutigkeit des Slugs prüft auch den EN-Slug and
     $db->dispose();
 });
 
+T::run('Audit 4.3.6 AIHUB-12: Weiterleitungsziel auf die Hauptdomain ohne doppelten Basispfad (Installation im Unterordner)', static function (): void {
+    $target = static fn (string $uri, string $siteUrl, string $sitePath = '/'): string => CMS\Router::requestTargetRelativeToSite($uri, $siteUrl, $sitePath);
+    T::same('/admin', $target('/cms/admin', 'https://haupt.example/cms', '/cms'), 'SITE_URL_PATH /cms: /cms/admin → /admin (Location https://haupt.example/cms/admin)');
+    T::same('/admin', $target('/cms/admin', 'https://haupt.example/cms'), 'Basispfad nur in SITE_URL: ebenfalls entfernt');
+    T::same('/cms-login?redirect=%2Fmember', $target('/cms/cms-login?redirect=%2Fmember', 'https://haupt.example/cms', '/cms'), 'Abfrage bleibt erhalten');
+    T::same('/', $target('/cms', 'https://haupt.example/cms', '/cms'), 'nur der Basispfad: /');
+    T::same('/cmsfoo/admin', $target('/cmsfoo/admin', 'https://haupt.example/cms', '/cms'), 'nur das Präfix als ganzes Segment');
+    T::same('/admin/cms/x', $target('/admin/cms/x', 'https://haupt.example/cms', '/cms'), 'Hub-Domain im Wurzelverzeichnis: Pfad unverändert');
+    T::same('/admin?x=1', $target('/admin?x=1', 'https://haupt.example', '/'), 'Installation im Wurzelverzeichnis: unverändert');
+    T::same('/', $target('//boese.example/x', 'https://haupt.example', '/'), '//host ergibt /');
+    T::same('/', $target("/admin\r\nX: y", 'https://haupt.example', '/'), 'Zeilenumbruch ergibt /');
+    $router = (string) file_get_contents(ABSPATH . 'core/Router.php');
+    T::same(2, substr_count($router, "header('Location: ' . \$siteUrl . self::requestTargetRelativeToSite("), 'Hub-Domain und www-Alias bilden das Ziel gleich (Quelltext)');
+    T::check(!str_contains($router, "\$siteUrl . \$requestUri"), 'kein Anhängen der rohen REQUEST_URI an SITE_URL mehr (Quelltext)');
+});
+
 require __DIR__ . '/http.php';
 
 T::finish();

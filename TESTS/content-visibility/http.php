@@ -7,9 +7,10 @@
  *    bei der Standard-Permalinkstruktur /blog/%postname%;
  *  - CORE-03: Slug a → b → a über RedirectService::createAutomaticRedirect(): /blog/a liefert 200, keine Schleife;
  *  - CORE-05: 404, 429 der Suche und der Login-Redirect privater Inhalte mit „no-store“ statt öffentlichem max-age;
- *  - CORE-08: /en/<slug> bevorzugt den EN-Slug einer Seite vor dem DE-Slug einer anderen;
+ *  - CORE-08: /en/<slug> und /en/blog/<slug> bevorzugen den EN-Slug vor dem DE-Slug eines anderen Inhalts;
  *  - CORE-10: Datenbankfehler bei der Seitenabfrage ergibt 503 mit Retry-After statt 404;
- *  - PERF-06: Beitrag, Startseite und /blog mit ETag/Last-Modified und 304; 100 Aufrufe ohne UPDATE je Aufruf;
+ *  - PERF-06: Beitrag, Startseite, /blog, Kategorie- und Schlagwortarchiv mit ETag/Last-Modified und 304, unbekannte Archive
+ *    auch bei „If-None-Match: *“ 404; 100 Aufrufe ohne UPDATE je Aufruf;
  *  - PERF-11: öffentliche Antworten ohne „Pragma: no-cache“, Admin weiter mit;
  *  - AIHUB-12: Login, Admin und Mitgliederbereich unter einer Hub-Domain per 301 auf die Hauptdomain.
  *
@@ -118,8 +119,8 @@ T::run('CORE-05/PERF-11: Cache-Header öffentlicher Antworten, Fehler und Weiter
     T::check(cvHeader($last, 'retry-after') !== '', '429 mit Retry-After');
 });
 
-T::run('PERF-06: ETag/Last-Modified und 304 für Beitrag, Startseite und /blog', static function () use ($cvBase, $cvPdo): void {
-    foreach (['/blog/beitrag-etag', '/', '/blog'] as $path) {
+T::run('PERF-06: ETag/Last-Modified und 304 für Beitrag, Startseite, /blog, Kategorie- und Schlagwortarchiv', static function () use ($cvBase, $cvPdo): void {
+    foreach (['/blog/beitrag-etag', '/', '/blog', '/category/etag-kategorie', '/tag/etag-schlagwort'] as $path) {
         $first = cvRequest($cvBase, $path);
         T::same(200, $first['status'], $path . ': 200');
         $etag = cvHeader($first, 'etag');
@@ -133,6 +134,21 @@ T::run('PERF-06: ETag/Last-Modified und 304 für Beitrag, Startseite und /blog',
         T::same('', $again['body'], $path . ': 304 ohne Inhalt');
         T::same(304, cvRequest($cvBase, $path, null, ['If-Modified-Since: ' . $lastModified])['status'], $path . ': If-Modified-Since ergibt 304');
     }
+
+    // Bedingte Anfragen erst, wenn die Antwort 200 wäre: unbekannte Archive und Seiten bleiben 404, Filter-URLs leiten weiter.
+    foreach (['/category/gibtsnicht', '/tag/gibtsnicht', '/category/etag-kategorie?page=99', '/tag/etag-schlagwort?page=99', '/blog?category=gibtsnicht'] as $path) {
+        foreach (['If-None-Match: *', 'If-Modified-Since: ' . gmdate('D, d M Y H:i:s', time() + 86400) . ' GMT'] as $condition) {
+            $missing = cvRequest($cvBase, $path, null, [$condition]);
+            T::same(404, $missing['status'], $path . ' mit „' . strtok($condition, ':') . '“: 404 statt 304');
+            T::same('', cvHeader($missing, 'etag'), $path . ': 404 ohne ETag');
+        }
+    }
+    $filter = cvRequest($cvBase, '/blog?category=etag-kategorie', null, ['If-None-Match: *']);
+    T::same(301, $filter['status'], '/blog?category=<vorhanden> mit „If-None-Match: *“: 301 auf das Archiv statt 304');
+    $archive = cvRequest($cvBase, '/category/etag-kategorie');
+    T::same(304, cvRequest($cvBase, '/category/etag-kategorie', null, ['If-None-Match: *'])['status'], 'vorhandenes Archiv mit „If-None-Match: *“: 304');
+    T::check(cvHeader($archive, 'etag') !== '' && cvHeader($archive, 'etag') !== cvHeader(cvRequest($cvBase, '/category/etag-kategorie?q=Firewall'), 'etag'), 'Abfrage gehört zum Schlüssel: /category/… und /category/…?q=… mit verschiedenen ETags');
+    T::check(cvHeader(cvRequest($cvBase, '/blog'), 'etag') !== cvHeader(cvRequest($cvBase, '/blog?p=2'), 'etag'), '/blog und /blog?p=2 mit verschiedenen ETags');
 
     $first = cvRequest($cvBase, '/blog/beitrag-etag');
     $cvPdo->exec("UPDATE cms_posts SET content = '{\"blocks\":[{\"type\":\"paragraph\",\"data\":{\"text\":\"Neu\"}}]}', updated_at = DATE_ADD(NOW(), INTERVAL 5 SECOND) WHERE slug = 'beitrag-etag'");
@@ -190,6 +206,19 @@ T::run('CORE-08: EN-Slug einer Seite hat Vorrang vor dem DE-Slug einer anderen',
     T::same(200, $first['status'], '/en/about-en: 200 (EN-Fassung der Seite mit DE-Slug about)');
 });
 
+T::run('CORE-08: EN-Slug eines Beitrags hat Vorrang vor dem DE-Slug eines anderen (unabhängig von der ID-Reihenfolge)', static function () use ($cvBase): void {
+    $en = cvRequest($cvBase, '/en/blog/news');
+    T::same(200, $en['status'], '/en/blog/news: 200 (Beitrag B mit slug_en = news), keine Weiterleitung auf Beitrag A');
+    T::check(str_contains($en['body'], 'Post B English') && !str_contains($en['body'], 'Beitrag A Deutsch'), '/en/blog/news zeigt Beitrag B');
+    $second = cvRequest($cvBase, '/en/blog/zweiter');
+    T::same(301, $second['status'], '/en/blog/zweiter: 301 auf den EN-Slug');
+    T::same('/en/blog/news', cvHeader($second, 'location'), '/en/blog/zweiter → /en/blog/news');
+    $fallback = cvRequest($cvBase, '/blog/news');
+    T::same(301, $fallback['status'], '/blog/news (A auf Deutsch nicht verfügbar): 301 auf die EN-Fassung');
+    T::same('/en/blog/news', cvHeader($fallback, 'location'), 'DE→EN-Rückfall wählt den Beitrag mit slug_en = news (B), nicht A');
+    T::same(200, cvRequest($cvBase, '/en/blog/news-a-en')['status'], '/en/blog/news-a-en: 200 (Beitrag A)');
+});
+
 T::run('CORE-03: Slug a → b → a ohne Weiterleitungsschleife', static function () use ($cvBase, $cvPdo, $cvSiteDir): void {
     T::same(0, cvHelper($cvSiteDir, ['redirect', '/blog/beitrag-2', '/blog/beitrag-2-neu']), 'Regel a → b angelegt');
     $cvPdo->exec("UPDATE cms_posts SET slug = 'beitrag-2-neu' WHERE slug = 'beitrag-2'");
@@ -207,7 +236,7 @@ T::run('CORE-03: Slug a → b → a ohne Weiterleitungsschleife', static functio
 
 T::run('AIHUB-12: Login, Admin und Mitgliederbereich unter einer Hub-Domain auf der Hauptdomain', static function () use ($cvBase): void {
     $hub = ['Host: hub.example.test'];
-    foreach (['/admin' => '/admin', '/admin/posts' => '/admin/posts', '/cms-login?redirect=%2Fmember' => '/cms-login?redirect=%2Fmember', '/member' => '/member', '/member/profile' => '/member/profile', '/en/cms-login' => '/en/cms-login'] as $path => $target) {
+    foreach (['/admin' => '/admin', '/admin/posts' => '/admin/posts', '/cms-login?redirect=%2Fmember' => '/cms-login?redirect=%2Fmember', '/member' => '/member', '/member/profile' => '/member/profile', '/dashboard' => '/dashboard', '/en/cms-login' => '/en/cms-login'] as $path => $target) {
         $response = cvRequest($cvBase, $path, null, $hub);
         T::same(301, $response['status'], 'Hub-Domain ' . $path . ': 301');
         T::same('http://127.0.0.1' . $target, cvHeader($response, 'location'), 'Hub-Domain ' . $path . ': auf die Hauptdomain');
@@ -298,6 +327,19 @@ function cvSeed(\PDO $pdo): void
     foreach ([['Beitrag ETag', 'beitrag-etag', 'published'], ['Beitrag Zähler', 'beitrag-zaehler', 'published'], ['Beitrag Zwei', 'beitrag-2', 'published'], ['Privater Beitrag', 'privat-post', 'private']] as [$title, $slug, $status]) {
         $post->execute([$title, $slug, $content('Firewall Regeln ' . $title), 'Auszug ' . $title, $status, $yesterday, $old, $old]);
     }
+
+    // PERF-06: Kategorie- und Schlagwortarchiv mit dem Beitrag „beitrag-etag“.
+    $pdo->exec("INSERT INTO cms_post_categories (id, name, slug) VALUES (70, 'ETag Kategorie', 'etag-kategorie')");
+    $pdo->exec("INSERT INTO cms_post_tags (id, name, slug) VALUES (70, 'ETag Schlagwort', 'etag-schlagwort')");
+    $pdo->exec("UPDATE cms_posts SET category_id = 70 WHERE slug = 'beitrag-etag'");
+    $pdo->exec("INSERT INTO cms_post_tag_rel (post_id, tag_id) SELECT id, 70 FROM cms_posts WHERE slug = 'beitrag-etag'");
+
+    // CORE-08 (Beiträge): A hat den DE-Slug „news“ (nur EN-Slug, kein EN-Inhalt: auf Deutsch nicht verfügbar) und die kleinere ID,
+    // B den EN-Slug „news“. Ohne Rangfolge träfe /en/blog/news bzw. der DE→EN-Rückfall von /blog/news den Beitrag A.
+    $enPost = $pdo->prepare('INSERT INTO cms_posts (title, title_en, slug, slug_en, content, content_en, excerpt, status, author_id, published_at, created_at, updated_at, views)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 0)');
+    $enPost->execute(['News A', null, 'news', 'news-a-en', $content('Beitrag A Deutsch'), null, 'Auszug A', 'published', $yesterday, $old, $old]);
+    $enPost->execute(['Zweiter Beitrag B', 'News B Englisch', 'zweiter', 'news', $content('Beitrag B Deutsch'), $content('Post B English'), 'Auszug B', 'published', $yesterday, $old, $old]);
 
     $settings = json_encode(['content_mode' => 'hub', 'hub_slug' => 'mein-hub', 'hub_domains' => ['hub.example.test']]);
     $pdo->prepare("INSERT INTO cms_site_tables (table_name, table_slug, description, columns_json, rows_json, settings_json) VALUES ('Mein Hub', 'mein-hub', '', '[]', '[]', ?)")->execute([$settings]);

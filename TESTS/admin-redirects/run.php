@@ -186,6 +186,27 @@ T::run('Audit 4.3.6 CORE-03: keine Weiterleitungsschleifen (Slug a → b → a, 
     T::same(['/blog/b → https://www.example.test/blog/a', '/blog/c → https://www.example.test/blog/a'], $active(), 'absolute Ziele der eigenen Domain zählen als lokaler Pfad');
     T::same(false, $service->createAutomaticRedirect('/blog/x', '/blog/x/')['success'] ?? null, 'Quelle gleich Ziel (mit Schrägstrich) abgelehnt');
 
+    // Aktivieren einer pausierten Regel: a → b → a pausiert /blog/p → /blog/q; Aktivieren schlösse die Schleife wieder.
+    $service->createAutomaticRedirect('/blog/p', '/blog/q');
+    $service->createAutomaticRedirect('/blog/q', '/blog/p');
+    $pausedId = (int) $pdo->query("SELECT id FROM cms_redirect_rules WHERE source_path = '/blog/p'")->fetchColumn();
+    T::same(0, (int) $pdo->query("SELECT is_active FROM cms_redirect_rules WHERE id = {$pausedId}")->fetchColumn(), 'nach p → q → p: Regel /blog/p pausiert');
+    $toggle = $service->toggleRedirect($pausedId);
+    T::same(false, $toggle['success'] ?? null, 'Aktivieren der pausierten Regel /blog/p → /blog/q abgelehnt (Schleife)');
+    T::check(str_contains((string) ($toggle['error'] ?? ''), 'Schleife'), 'Meldung beim Aktivieren nennt die Schleife', (string) ($toggle['error'] ?? ''));
+    T::same(0, (int) $pdo->query("SELECT is_active FROM cms_redirect_rules WHERE id = {$pausedId}")->fetchColumn(), 'Regel /blog/p bleibt pausiert');
+    $backId = (int) $pdo->query("SELECT id FROM cms_redirect_rules WHERE source_path = '/blog/q'")->fetchColumn();
+    T::same(true, $service->toggleRedirect($backId)['success'] ?? null, 'Pausieren der Gegenregel /blog/q bleibt möglich');
+    T::same(true, $service->toggleRedirect($pausedId)['success'] ?? null, 'danach lässt sich /blog/p wieder aktivieren (keine Schleife mehr)');
+    T::same(1, (int) $pdo->query("SELECT is_active FROM cms_redirect_rules WHERE id = {$pausedId}")->fetchColumn(), 'Regel /blog/p aktiv');
+
+    // Abschalten, Ketten auflösen und Anlegen gelten nur gemeinsam: scheitert das Anlegen, bleibt alles wie vorher.
+    $service->createAutomaticRedirect('/blog/m', '/blog/n');
+    $before = $pdo->query('SELECT id, source_path, target_url, is_active FROM cms_redirect_rules ORDER BY id')->fetchAll(PDO::FETCH_ASSOC);
+    $failed = $service->createAutomaticRedirect('/blog/' . str_repeat('l', 300), '/blog/m');
+    T::same(false, $failed['success'] ?? null, 'Schreibfehler (Quelle zu lang für source_path) wird als Fehler gemeldet, nicht als „angelegt“');
+    T::same($before, $pdo->query('SELECT id, source_path, target_url, is_active FROM cms_redirect_rules ORDER BY id')->fetchAll(PDO::FETCH_ASSOC), 'nach dem Fehler: keine Regel abgeschaltet und keine Kette umgebogen');
+
     $form = static fn (string $source, string $target, int $id = 0): array => $service->saveRedirect(['redirect_id' => $id, 'source_path' => $source, 'target_url' => $target, 'redirect_type' => 301, 'is_active' => '1']);
     T::check(($form('/x', '/y')['success'] ?? false) === true, 'Formular: /x → /y');
     T::check(($form('/y', '/z')['success'] ?? false) === true, 'Formular: /y → /z');
