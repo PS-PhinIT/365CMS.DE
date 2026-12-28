@@ -135,7 +135,8 @@ final class PublicRouter
         $safeRedirectTarget = $this->buildAllowedRedirectTarget($safeRedirectParts);
 
         if (Auth::instance()->isLoggedIn()) {
-            $this->redirectToSafeTarget($safeRedirectParts);
+            // Audit 4.3.6 REFS-19: wie nach der Anmeldung (Admins ins Dashboard, Mitglieder direkt auf die Startseite).
+            $this->redirectToSafeTarget($this->resolveAllowedRedirectParts($this->resolveSuccessfulLoginRedirect($safeRedirectTarget)));
             return;
         }
 
@@ -311,6 +312,35 @@ final class PublicRouter
         $error = $_SESSION['error'] ?? null;
         unset($_SESSION['error']);
 
+        // Audit 4.3.6 AUTH-01: Konten mit Passkey (User Verification) bestätigen hier per Passkey, nicht nur per TOTP-Code.
+        $authManager = \CMS\Auth\AuthManager::instance();
+        $methods = ['totp' => true, 'passkey' => false, 'backup' => false];
+        $passkeyOptionsJson = '';
+        try {
+            $methods = $authManager->pendingSecondFactorMethods();
+            if ($methods['passkey']) {
+                $options = $authManager->getPendingPasskeyOptions();
+                if ($options !== null) {
+                    $passkeyOptionsJson = (string) (json_encode(
+                        $options['options'],
+                        JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
+                    ) ?: '');
+                }
+            }
+        } catch (\Throwable $e) {
+            Logger::instance()->withChannel('public-router')->warning('MFA challenge methods could not be prepared.', [
+                'exception' => $e,
+            ]);
+        }
+        $showCode = !empty($methods['totp']) || !empty($methods['backup']) || $passkeyOptionsJson === '';
+        $codeOnlyBackup = empty($methods['totp']) && !empty($methods['backup']);
+
+        $lead = $passkeyOptionsJson !== ''
+            ? (!empty($methods['totp'])
+                ? 'Bestätige die Anmeldung mit deinem Passkey oder mit dem 6-stelligen Code aus deiner Authenticator-App.'
+                : 'Bestätige die Anmeldung mit deinem Passkey (PIN, Fingerabdruck oder Gesichtserkennung).')
+            : 'Gib den 6-stelligen Code aus deiner Authenticator-App ein.';
+
         echo '<!DOCTYPE html><html lang="' . $documentLang . '"><head>'
             . '<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             . '<title>Zwei-Faktor-Authentifizierung – ' . htmlspecialchars(SITE_NAME) . '</title>'
@@ -318,25 +348,131 @@ final class PublicRouter
             . '</head><body class="cms-mfa-body">'
             . '<div class="cms-mfa-card">'
             . '<h2 class="cms-mfa-title">🔐 Zwei-Faktor-Authentifizierung</h2>'
-            . '<p class="cms-mfa-lead">Gib den 6-stelligen Code aus deiner Authenticator-App ein.</p>';
+            . '<p class="cms-mfa-lead">' . htmlspecialchars($lead, ENT_QUOTES, 'UTF-8') . '</p>';
 
         if ($error) {
             echo '<div class="cms-mfa-alert cms-mfa-alert--error" role="alert">❌ '
                 . htmlspecialchars((string)$error) . '</div>';
         }
 
-        echo '<form method="POST" action="' . htmlspecialchars($mfaChallengePath, ENT_QUOTES, 'UTF-8') . '" autocomplete="off">'
-            . '<input type="hidden" name="csrf_token" value="' . htmlspecialchars($csrfToken) . '">'
-            . '<div class="cms-mfa-field">'
-            . '<label class="cms-mfa-label" for="cms-mfa-code">Authenticator-Code</label>'
-            . '<input type="text" id="cms-mfa-code" name="totp_code" inputmode="numeric" pattern="\d{6}" maxlength="6" required autofocus autocomplete="one-time-code" '
-            . 'class="cms-mfa-input" placeholder="000000">'
-            . '</div>'
-            . '<button type="submit" class="cms-mfa-submit">✅ Bestätigen</button>'
-            . '</form>'
-            . '<p class="cms-mfa-back"><a href="' . htmlspecialchars($loginPath, ENT_QUOTES, 'UTF-8') . '">← Zurück zum Login</a></p>'
+        if ($passkeyOptionsJson !== '') {
+            echo '<form id="cms-mfa-passkey-form" method="POST" action="' . htmlspecialchars($mfaChallengePath, ENT_QUOTES, 'UTF-8') . '"'
+                . ' data-options="' . htmlspecialchars($passkeyOptionsJson, ENT_QUOTES, 'UTF-8') . '">'
+                . '<input type="hidden" name="csrf_token" value="' . htmlspecialchars($csrfToken) . '">'
+                . '<input type="hidden" name="mfa_method" value="passkey">'
+                . '<input type="hidden" name="client_data_json" value="">'
+                . '<input type="hidden" name="authenticator_data" value="">'
+                . '<input type="hidden" name="signature" value="">'
+                . '<input type="hidden" name="credential_id" value="">'
+                . '<div class="cms-mfa-field">'
+                . '<button type="button" id="cms-mfa-passkey-button" class="cms-mfa-submit" aria-describedby="cms-mfa-passkey-message">🔑 Mit Passkey bestätigen</button>'
+                . '<div id="cms-mfa-passkey-message" class="cms-mfa-hint" role="alert"></div>'
+                . '</div>'
+                . '</form>'
+                . '<script ' . $security->nonceAttr() . '>' . self::MFA_PASSKEY_SCRIPT . '</script>';
+        } elseif (!empty($methods['passkey'])) {
+            echo '<div class="cms-mfa-alert cms-mfa-alert--info" role="status">'
+                . 'Die Anmeldung mit Passkey ist auf dieser Website gerade nicht verfügbar. Nutze einen Backup-Code oder wende dich an die Verwaltung der Website.'
+                . '</div>';
+        }
+
+        if ($showCode) {
+            $label = $codeOnlyBackup ? 'Backup-Code' : 'Authenticator-Code';
+            echo '<form method="POST" action="' . htmlspecialchars($mfaChallengePath, ENT_QUOTES, 'UTF-8') . '" autocomplete="off">'
+                . '<input type="hidden" name="csrf_token" value="' . htmlspecialchars($csrfToken) . '">'
+                . '<div class="cms-mfa-field">'
+                . '<label class="cms-mfa-label" for="cms-mfa-code">' . $label . '</label>'
+                . ($codeOnlyBackup
+                    ? '<input type="text" id="cms-mfa-code" name="totp_code" maxlength="12" required autocomplete="one-time-code" class="cms-mfa-input">'
+                    : '<input type="text" id="cms-mfa-code" name="totp_code" inputmode="numeric" pattern="\d{6}" maxlength="6" required'
+                        . ($passkeyOptionsJson === '' ? ' autofocus' : '') . ' autocomplete="one-time-code" class="cms-mfa-input" placeholder="000000">')
+                . '</div>'
+                . '<button type="submit" class="cms-mfa-submit">✅ Bestätigen</button>'
+                . '</form>';
+        }
+
+        echo '<p class="cms-mfa-back"><a href="' . htmlspecialchars($loginPath, ENT_QUOTES, 'UTF-8') . '">← Zurück zum Login</a></p>'
             . '</div></body></html>';
     }
+
+    /**
+     * Audit 4.3.6 AUTH-01: Passkey-Abfrage auf `/mfa-challenge` (navigator.credentials.get mit den Optionen aus `data-options`).
+     * Wie auf der Loginseite: Inline-Skript mit Nonce, nur `value`/`textContent`-Zuweisungen (Trusted Types).
+     */
+    private const MFA_PASSKEY_SCRIPT = <<<'JS'
+(function () {
+    var form = document.getElementById('cms-mfa-passkey-form');
+    var button = document.getElementById('cms-mfa-passkey-button');
+    var message = document.getElementById('cms-mfa-passkey-message');
+    if (!form || !button) {
+        return;
+    }
+    if (!window.PublicKeyCredential || !navigator.credentials) {
+        if (message) {
+            message.textContent = 'Dieser Browser unterstützt keine Passkeys.';
+        }
+        button.disabled = true;
+        return;
+    }
+    var toBase64Url = function (buffer) {
+        var bytes = new Uint8Array(buffer);
+        var binary = '';
+        bytes.forEach(function (byte) { binary += String.fromCharCode(byte); });
+        return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+    };
+    var fromBase64Url = function (value) {
+        var normalized = value.replace(/-/g, '+').replace(/_/g, '/');
+        var binary = atob(normalized + '==='.slice((normalized.length + 3) % 4));
+        var bytes = new Uint8Array(binary.length);
+        for (var i = 0; i < binary.length; i += 1) {
+            bytes[i] = binary.charCodeAt(i);
+        }
+        return bytes.buffer;
+    };
+    var busy = false;
+    button.addEventListener('click', function () {
+        if (busy) {
+            return;
+        }
+        busy = true;
+        button.disabled = true;
+        if (message) {
+            message.textContent = '';
+        }
+        var parsed = JSON.parse(form.getAttribute('data-options') || '{}');
+        var publicKey = Object.assign({}, parsed.publicKey && typeof parsed.publicKey === 'object' ? parsed.publicKey : parsed);
+        if (typeof publicKey.challenge === 'string') {
+            publicKey.challenge = fromBase64Url(publicKey.challenge);
+        }
+        if (Array.isArray(publicKey.allowCredentials)) {
+            publicKey.allowCredentials = publicKey.allowCredentials.map(function (credential) {
+                var clone = Object.assign({}, credential);
+                if (typeof clone.id === 'string') {
+                    clone.id = fromBase64Url(clone.id);
+                }
+                return clone;
+            });
+        }
+        navigator.credentials.get({ publicKey: publicKey }).then(function (credential) {
+            if (!credential || !credential.response) {
+                throw new Error('no credential');
+            }
+            form.querySelector('[name="client_data_json"]').value = toBase64Url(credential.response.clientDataJSON);
+            form.querySelector('[name="authenticator_data"]').value = toBase64Url(credential.response.authenticatorData);
+            form.querySelector('[name="signature"]').value = toBase64Url(credential.response.signature);
+            form.querySelector('[name="credential_id"]').value = credential.id || '';
+            form.submit();
+        }).catch(function () {
+            busy = false;
+            button.disabled = false;
+            if (message) {
+                message.textContent = 'Die Bestätigung mit dem Passkey ist fehlgeschlagen. Bitte erneut versuchen.';
+            }
+            button.focus();
+        });
+    });
+}());
+JS;
 
     public function handleMfaChallenge(): void
     {
@@ -354,8 +490,19 @@ final class PublicRouter
             return;
         }
 
-        $code = $this->requestString($_POST['totp_code'] ?? '', 12);
-        $mfaResult = \CMS\Auth\AuthManager::instance()->verifyMfa($code);
+        $authManager = \CMS\Auth\AuthManager::instance();
+        if ($this->requestString($_POST['mfa_method'] ?? '', 20) === 'passkey') {
+            // Audit 4.3.6 AUTH-01: Passkey als zweiter Schritt.
+            $mfaResult = $authManager->verifyMfaPasskey(
+                $this->base64UrlDecode($this->requestString($_POST['client_data_json'] ?? '', 8192)),
+                $this->base64UrlDecode($this->requestString($_POST['authenticator_data'] ?? '', 8192)),
+                $this->base64UrlDecode($this->requestString($_POST['signature'] ?? '', 8192)),
+                $this->requestString($_POST['credential_id'] ?? '', 2048)
+            );
+        } else {
+            $code = $this->requestString($_POST['totp_code'] ?? '', 12);
+            $mfaResult = $authManager->verifyMfa($code);
+        }
         if ($mfaResult !== true) {
             $_SESSION['error'] = is_string($mfaResult) && $mfaResult !== ''
                 ? $mfaResult
@@ -393,7 +540,14 @@ final class PublicRouter
 
         $auth = Auth::instance();
         $security = Security::instance();
-        $setup = $auth->setupMfaSecret($userId);
+        try {
+            $setup = $auth->setupMfaSecret($userId);
+        } catch (Services\WeakEncryptionKeyException) {
+            // Audit 4.3.6 (PRIV-06): ohne sicheren Schlüssel kein neues TOTP-Geheimnis; Meldung statt Fehlerseite.
+            unset($_SESSION['mfa_setup_secret']);
+            $this->renderMfaSetupUnavailable();
+            return;
+        }
         // Bestätigt wird nur das hier angezeigte Secret (nicht ein in einer anderen Sitzung erzeugtes).
         $_SESSION['mfa_setup_secret'] = (string)$setup['secret'];
         $csrfToken = $security->generateToken('mfa_setup');
@@ -498,7 +652,15 @@ final class PublicRouter
         }
 
         $sessionSecret = (string)($_SESSION['mfa_setup_secret'] ?? '');
-        if ($sessionSecret === '' || !Auth::instance()->confirmMfaSetup($userId, $code, $sessionSecret)) {
+        try {
+            $confirmed = $sessionSecret !== '' && Auth::instance()->confirmMfaSetup($userId, $code, $sessionSecret);
+        } catch (Services\WeakEncryptionKeyException) {
+            unset($_SESSION['mfa_setup_secret']);
+            $_SESSION['error'] = Services\WeakEncryptionKeyException::MFA_USER_MESSAGE;
+            $this->router->redirect($this->getLocalizedPublicPath('/mfa-setup'));
+            return;
+        }
+        if (!$confirmed) {
             $_SESSION['error'] = 'Ungültiger Code. Bitte erneut scannen und Code eingeben.';
             $this->router->redirect($this->getLocalizedPublicPath('/mfa-setup'));
             return;
@@ -508,6 +670,24 @@ final class PublicRouter
         $codes = \CMS\Auth\MFA\BackupCodesManager::instance()->generate($userId);
         $this->setMemberAlert('success', '2FA wurde erfolgreich aktiviert.', ['backup_codes' => $codes]);
         $this->router->redirect('/member/security');
+    }
+
+    /** Audit 4.3.6 (PRIV-06): /mfa-setup ohne sicheren Schlüssel – Hinweis statt QR-Code und Formular. */
+    private function renderMfaSetupUnavailable(): void
+    {
+        $documentLang = htmlspecialchars($this->getCurrentDocumentLang(), ENT_QUOTES, 'UTF-8');
+        unset($_SESSION['error'], $_SESSION['success']);
+        echo '<!DOCTYPE html><html lang="' . $documentLang . '"><head>'
+            . '<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            . '<title>2FA einrichten – ' . htmlspecialchars(SITE_NAME) . '</title>'
+            . $this->renderMfaHeadAssets()
+            . '</head><body class="cms-mfa-body">'
+            . '<div class="cms-mfa-card cms-mfa-card--wide">'
+            . '<h2 class="cms-mfa-title">🔐 Zwei-Faktor-Authentifizierung einrichten</h2>'
+            . '<div class="cms-mfa-alert cms-mfa-alert--error" role="alert">❌ '
+            . htmlspecialchars(Services\WeakEncryptionKeyException::MFA_USER_MESSAGE) . '</div>'
+            . '<p class="cms-mfa-back"><a href="/member/security">← Zurück zur Sicherheitsseite</a></p>'
+            . '</div></body></html>';
     }
 
     /**
@@ -562,7 +742,7 @@ final class PublicRouter
     public function renderRegister(): void
     {
         if (Auth::instance()->isLoggedIn()) {
-            $this->router->redirect('/member');
+            $this->router->redirect($this->memberEntryTarget('/member'));
             return;
         }
 
@@ -572,7 +752,7 @@ final class PublicRouter
     public function renderForgotPassword(): void
     {
         if (Auth::instance()->isLoggedIn()) {
-            $this->router->redirect('/member');
+            $this->router->redirect($this->memberEntryTarget('/member'));
             return;
         }
 
@@ -582,7 +762,7 @@ final class PublicRouter
     public function handleForgotPassword(): void
     {
         if (Auth::instance()->isLoggedIn()) {
-            $this->router->redirect('/member', 303);
+            $this->router->redirect($this->memberEntryTarget('/member'), 303);
             return;
         }
 
@@ -1135,7 +1315,8 @@ final class PublicRouter
             return $this->normalizeAllowedRedirectTarget($redirectTarget);
         }
 
-        return Auth::instance()->isAdmin() ? '/admin' : '/member';
+        // Audit 4.3.6 REFS-19: direkt auf die Startseite des Mitgliederbereichs (ein Sprung statt /member → /member/dashboard).
+        return Auth::instance()->isAdmin() ? '/admin' : $this->memberEntryTarget('/member');
     }
 
     private function resolvePendingLoginRedirect(string $redirectTarget, string $loginInput): string
@@ -1149,7 +1330,16 @@ final class PublicRouter
             return '/admin';
         }
 
-        return '/member';
+        return $this->memberEntryTarget('/member');
+    }
+
+    /**
+     * Audit 4.3.6 REFS-19: `/member` leitet nur weiter (MemberRouter::renderMember). Als Ziel einer Weiterleitung steht
+     * deshalb gleich die Startseite des Mitgliederbereichs (`/member/dashboard` oder `/member/profile`); andere Ziele bleiben.
+     */
+    private function memberEntryTarget(string $target): string
+    {
+        return $target === '/member' ? MemberRouter::memberHomePath() : $target;
     }
 
     private function findUserForLoginInput(string $loginInput): ?object
@@ -1240,7 +1430,7 @@ final class PublicRouter
 
     private function redirectToSafeTarget(array $targetParts): void
     {
-        $this->router->redirect($this->buildAllowedRedirectTarget($targetParts));
+        $this->router->redirect($this->memberEntryTarget($this->buildAllowedRedirectTarget($targetParts)));
     }
 
     private function resolveAllowedRedirectParts(mixed $candidate): array

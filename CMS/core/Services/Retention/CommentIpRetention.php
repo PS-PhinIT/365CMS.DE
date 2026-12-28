@@ -104,12 +104,6 @@ final class CommentIpRetention
 
     private static function translate(string $key, string $fallback): string
     {
-        if (!function_exists('__')) {
-            return $fallback;
-        }
-
-        $translated = (string) __($key);
-
-        return $translated === $key ? $fallback : $translated;
+        return RetentionRule::text($key, $fallback);
     }
 }

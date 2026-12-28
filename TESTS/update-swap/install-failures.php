@@ -15,6 +15,7 @@
  *    Ablauf, `update-recover.php --rollback/--forward` ohne Core, Sperre update-install, präpariertes Journal.
  *  - 4.3.4 NEW-UM-02: Abbruch beim Plugin-Update: kein `365cms_upd_*` in der Plugin-/Theme-Liste, der nächste Lauf
  *    schiebt das Plugin zurück und räumt auf. Die strace-Fälle laufen nur unter Linux mit strace (sonst Hinweis).
+ *  - Audit 4.3.6 FILES-08: Staging- und Rollback-Verzeichnisse tragen schon während des Updates eine Sperre (.htaccess).
  *
  *   php TESTS/update-swap/install-failures.php [-v]   (läuft auch als Teil von TESTS/update-swap/run.php)
  */
@@ -379,6 +380,89 @@ T::run('TMP-AP09-3: gescheiterter Tausch (plugins/ schreibgeschützt) räumt das
     T::same([], ifLeftovers($dir . '/site'), 'kein leeres Rollback-Verzeichnis zurückgelassen');
 });
 
+T::run('Audit 4.3.6 FILES-08: Core-Rollback mit .htaccess im Plan ist während des Tauschs gesperrt (alter Stand in root/)', static function (): void {
+    if (!function_exists('posix_mkfifo') || !function_exists('proc_open') || PHP_OS_FAMILY === 'Windows') {
+        T::info('übersprungen: posix_mkfifo/proc_open fehlen');
+
+        return;
+    }
+    // Echter Fall: CMS/.htaccess existiert und das Paket bringt eine eigene mit, `.htaccess` steht also unter `copied`. Bis
+    // 4.3.6 entfiel damit die Sperre des Rollback-Verzeichnisses, und install.php, update.php, admin/ der alten Fassung
+    // lagen ungesperrt neben dem CMS-Verzeichnis. Beobachtet wird mitten im Tausch: root/index.php im Container ist eine
+    // FIFO; die Kopie der großen index.php blockiert dort, bis der Test liest (nach .htaccess, admin/, core/).
+    $dir = ifTemp();
+    $cms = $dir . '/site/CMS';
+    $oldHtaccess = "RewriteEngine On\n# eigene Regel des Betreibers\n";
+    ifTree($cms, [
+        '.htaccess' => $oldHtaccess,
+        'index.php' => str_repeat('alt-index ', 200000),
+        'install.php' => 'alt-install',
+        'admin/a.php' => 'alt-admin',
+        'core/Version.php' => '4.3.5',
+        'config/app.php' => 'zugangsdaten',
+    ]);
+    ifTree($dir . '/source', [
+        '.htaccess' => "RewriteEngine On\n# Fassung des Pakets\n",
+        'index.php' => 'neu-index',
+        'install.php' => 'neu-install',
+        'admin/a.php' => 'neu-admin',
+        'core/Version.php' => '4.3.6',
+    ]);
+    $container = $dir . '/site/365cms_upd_backup_0123456789abcdef';
+    mkdir($container . '/root', 0755, true);
+    posix_mkfifo($container . '/root/index.php', 0600);
+    $job = ['mode' => 'swap', 'root' => $cms, 'logs' => $dir . '/logs', 'source' => $dir . '/source', 'backup' => $container];
+    $process = proc_open([PHP_BINARY, __FILE__, '--worker', base64_encode((string) json_encode($job))], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    // Lesen und Schreiben: öffnet unter Linux ohne zu warten, auch wenn der Worker die FIFO nie öffnet.
+    $fifo = fopen($container . '/root/index.php', 'r+');
+    stream_set_blocking($fifo, false);
+    $observed = null;
+    $deadline = microtime(true) + 30;
+    while (microtime(true) < $deadline) {
+        $read = [$fifo];
+        $write = $except = null;
+        if (stream_select($read, $write, $except, 0, 200000) > 0) {
+            clearstatcache();
+            $observed = [
+                'container' => array_values(array_diff(scandir($container) ?: [], ['.', '..'])),
+                'guard' => (string) @file_get_contents($container . '/.htaccess'),
+                'old_htaccess' => (string) @file_get_contents($container . '/root/.htaccess'),
+                'old_admin' => (string) @file_get_contents($container . '/root/admin/a.php'),
+                'target_htaccess' => (string) @file_get_contents($cms . '/.htaccess'),
+            ];
+            break;
+        }
+        if (!proc_get_status($process)['running']) {
+            break;
+        }
+    }
+    // Worker weiterlaufen lassen: FIFO leeren, bis er fertig ist.
+    while (proc_get_status($process)['running'] && microtime(true) < $deadline + 30) {
+        $read = [$fifo];
+        $write = $except = null;
+        if (stream_select($read, $write, $except, 0, 100000) > 0) {
+            fread($fifo, 1 << 16);
+        }
+    }
+    fclose($fifo);
+    $output = (string) stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    proc_close($process);
+    $out = json_decode($output, true);
+
+    T::check($observed !== null, 'Tausch erreicht die Kopie von index.php in root/ des Rollback-Containers', substr($output, 0, 300));
+    $observed ??= ['container' => [], 'guard' => '', 'old_htaccess' => '', 'old_admin' => '', 'target_htaccess' => ''];
+    T::same("Require all denied\n", $observed['guard'], 'während des Tauschs: Sperre im Rollback-Container, obwohl .htaccess im Plan steht');
+    T::same(['.htaccess', 'root'], $observed['container'], 'während des Tauschs: Container enthält nur Sperre und root/');
+    T::same($oldHtaccess, $observed['old_htaccess'], 'während des Tauschs: alte .htaccess unverändert in root/');
+    T::same('alt-admin', $observed['old_admin'], 'während des Tauschs: altes admin/ in root/');
+    T::same("RewriteEngine On\n# Fassung des Pakets\n", $observed['target_htaccess'], 'während des Tauschs: neue .htaccess im CMS-Verzeichnis');
+    T::same('', (string) ($out['error'] ?? 'kein JSON'), 'Tausch danach erfolgreich');
+    T::same([], ifLeftovers($dir . '/site'), 'Rollback-Container nach dem Tausch entfernt');
+    T::same(['neu-index', 'neu-install'], [(string) @file_get_contents($cms . '/index.php'), (string) @file_get_contents($cms . '/install.php')], 'neue Fassung installiert');
+});
+
 T::run('TMP-AP09-3: schreibgeschützte Einstiegsdatei meldet keine unvollständige Wiederherstellung', static function () use ($installed, $package, $isRoot): void {
     if (!$isRoot || trim((string) shell_exec('command -v chattr 2>/dev/null')) === '') {
         T::info('übersprungen: braucht root und chattr');
@@ -501,6 +585,10 @@ T::run('INFO-4: Abbruch mitten im Core-Tausch – Journal, Sperre ohne Ablauf, u
             T::same(137, $case['exit'], $label . 'Worker per SIGKILL beendet');
             T::check(is_file($cms . '/cache/.update-swap.json'), $label . 'Tauschjournal cache/.update-swap.json liegt vor');
             T::check(count(ifLeftovers($case['dir'] . '/site')) >= 1, $label . 'Rollback-/Staging-Verzeichnis liegt (noch) neben der Installation');
+            // Audit 4.3.6 FILES-08: Arbeitsverzeichnisse sind schon während des Tauschs gesperrt (ohne .htaccess im Plan).
+            foreach (ifLeftovers($case['dir'] . '/site') as $leftover) {
+                T::same("Require all denied\n", (string) @file_get_contents($case['dir'] . '/site/' . $leftover . '/.htaccess'), $label . 'FILES-08: ' . preg_replace('/[0-9a-f]{16}$/', '*', $leftover) . ' gesperrt');
+            }
 
             // Wartungssperre abgelaufen (wie nach 5 Minuten): die Einstiegsdatei sperrt trotzdem, ohne den Core zu laden.
             file_put_contents($cms . '/cache/.update.lock', (string) (time() - 10));
@@ -554,6 +642,8 @@ T::run('INFO-4: Abbruch mitten im Core-Tausch – Journal, Sperre ohne Ablauf, u
     $mutations = [
         'Rollback-Verzeichnis außerhalb (../)' => ['backup' => $case['cms'] . '/../../outside'],
         'Rollback-Verzeichnis mit fremdem Präfix' => ['backup' => $case['dir'] . '/site/fremd_0123456789abcdef'],
+        'root/ eines Containers mit fremdem Präfix' => ['backup' => $case['dir'] . '/site/fremd_0123456789abcdef/root'],
+        'root/ eines Containers außerhalb' => ['backup' => $outside . '/root'],
         'Staging außerhalb' => ['stage' => $outside, 'source' => $outside],
         'Ziel ist nicht dieses CMS-Verzeichnis' => ['target' => $outside],
         'Planeintrag mit ..' => ['plan' => ['backup' => ['../outside'], 'copied' => [], 'movein' => []]],
@@ -579,32 +669,38 @@ T::run('INFO-4: halber Rückfall im Updater (Einstiegsdatei schon aus der Kopie 
     // Stand nach dem Rückfall in UpdateService::swapDirectoryContentsWithRollback(): rename(Ziel → Staging) für index.php
     // scheiterte, rename(Kopie → Ziel) gelang und überschrieb die neue Datei; core/ ist zurück, die neue Fassung liegt im
     // Staging. Das Journal blieb liegen (rollbackFailures). Kein strace nötig: Der Zustand wird direkt hergestellt.
-    $dir = ifTemp();
-    $site = $dir . '/site';
-    $cms = $site . '/CMS';
-    $before = ['index.php' => 'alt-index', 'core/Version.php' => '4.2.0', 'config/app.php' => 'zugangsdaten'];
-    ifTree($cms, $before + ['update-recover.php' => (string) file_get_contents($repoCms . 'update-recover.php'), 'cache/.keep' => '']);
-    $expected = ifRead($cms);
-    $backup = $site . '/365cms_upd_backup_' . bin2hex(random_bytes(8));
-    $stage = $site . '/365cms_upd_stage_' . bin2hex(random_bytes(8));
-    mkdir($backup, 0755);
-    ifTree($stage . '/CMS', ['core/Version.php' => '4.2.1']);
-    file_put_contents($cms . '/cache/.update-swap.json', (string) json_encode([
-        'format' => 1, 'phase' => 'swapping', 'pid' => 0, 'host' => '', 'started_at' => date('c'),
-        'from_version' => '4.2.0', 'to_version' => '4.2.1',
-        'target' => $cms, 'source' => $stage . '/CMS', 'stage' => $stage, 'backup' => $backup, 'lock_file' => '',
-        'plan' => ['backup' => ['core'], 'copied' => ['index.php'], 'movein' => ['core', 'index.php']],
-    ], JSON_UNESCAPED_SLASHES));
+    // Journal bis 4.3.5: `backup` = Container; seit 4.3.6 (FILES-08): `backup` = <Container>/root, der Container trägt die Sperre.
+    foreach (['bis 4.3.5' => '', 'seit 4.3.6' => '/root'] as $layout => $rootDir) {
+        $dir = ifTemp();
+        $site = $dir . '/site';
+        $cms = $site . '/CMS';
+        $before = ['index.php' => 'alt-index', 'core/Version.php' => '4.2.0', 'config/app.php' => 'zugangsdaten'];
+        ifTree($cms, $before + ['update-recover.php' => (string) file_get_contents($repoCms . 'update-recover.php'), 'cache/.keep' => '']);
+        $expected = ifRead($cms);
+        $container = $site . '/365cms_upd_backup_' . bin2hex(random_bytes(8));
+        $stage = $site . '/365cms_upd_stage_' . bin2hex(random_bytes(8));
+        mkdir($container . $rootDir, 0755, true);
+        if ($rootDir !== '') {
+            file_put_contents($container . '/.htaccess', "Require all denied\n");
+        }
+        ifTree($stage . '/CMS', ['core/Version.php' => '4.2.1']);
+        file_put_contents($cms . '/cache/.update-swap.json', (string) json_encode([
+            'format' => 1, 'phase' => 'swapping', 'pid' => 0, 'host' => '', 'started_at' => date('c'),
+            'from_version' => '4.2.0', 'to_version' => '4.2.1',
+            'target' => $cms, 'source' => $stage . '/CMS', 'stage' => $stage, 'backup' => $container . $rootDir, 'lock_file' => '',
+            'plan' => ['backup' => ['core'], 'copied' => ['index.php'], 'movein' => ['core', 'index.php']],
+        ], JSON_UNESCAPED_SLASHES));
 
-    $status = ifPhp($cms . '/update-recover.php', ['--status', '--allow-root']);
-    T::check($status['exit'] === 0 && str_contains($status['out'], 'index.php: alt, Kopie schon zurückgeschoben'), '--status nennt die Einstiegsdatei als bereits zurückgeschoben', $status['out']);
+        $status = ifPhp($cms . '/update-recover.php', ['--status', '--allow-root']);
+        T::check($status['exit'] === 0 && str_contains($status['out'], 'index.php: alt, Kopie schon zurückgeschoben'), $layout . ': --status nennt die Einstiegsdatei als bereits zurückgeschoben', $status['out']);
 
-    $run = ifPhp($cms . '/update-recover.php', ['--rollback', '--allow-root']);
-    T::same(0, $run['exit'], '--rollback endet erfolgreich statt „Einstiegsdatei nicht wiederherstellbar“', $run['out']);
-    T::same($expected, ifRead($cms), 'Stand vor dem Update');
-    clearstatcache();
-    T::check(!is_file($cms . '/cache/.update-swap.json'), 'Journal entfernt (Website wieder erreichbar)');
-    T::same([], ifLeftovers($site), 'keine Staging-/Rollback-Verzeichnisse übrig');
+        $run = ifPhp($cms . '/update-recover.php', ['--rollback', '--allow-root']);
+        T::same(0, $run['exit'], $layout . ': --rollback endet erfolgreich statt „Einstiegsdatei nicht wiederherstellbar“', $run['out']);
+        T::same($expected, ifRead($cms), $layout . ': Stand vor dem Update');
+        clearstatcache();
+        T::check(!is_file($cms . '/cache/.update-swap.json'), $layout . ': Journal entfernt (Website wieder erreichbar)');
+        T::same([], ifLeftovers($site), $layout . ': keine Staging-/Rollback-Verzeichnisse übrig (Container samt Sperre entfernt)');
+    }
 
     // Gegenprobe: Fehlt die Einstiegsdatei im Ziel ganz, bleibt es ein Fehler, und das Journal bleibt liegen.
     $dir = ifTemp();
@@ -656,6 +752,11 @@ T::run('NEW-UM-02: Abbruch beim Plugin-Update – kein Rest in der Plugin-Liste,
     T::same(137, $exit, 'Worker per SIGKILL beendet');
     T::check(!is_dir($cms . '/plugins/demo-plugin'), 'plugins/demo-plugin fehlt nach dem Abbruch (Ausgangslage)');
     T::check(count(ifLeftovers($cms . '/plugins')) >= 1, 'Rest des Updaters liegt in plugins/');
+    // Audit 4.3.6 FILES-08: Staging (neues Plugin) und Rollback (altes Plugin) waren schon beim Abbruch per .htaccess gesperrt.
+    foreach (ifLeftovers($cms . '/plugins') as $leftover) {
+        T::same("Require all denied\n", (string) @file_get_contents($cms . '/plugins/' . $leftover . '/.htaccess'), 'FILES-08: ' . preg_replace('/[0-9a-f]{16}$/', '*', $leftover) . ' während des Updates gesperrt');
+    }
+    T::same(2, count(ifLeftovers($cms . '/plugins')), 'Staging und Rollback liegen beim Abbruch in plugins/');
 
     // Dazu ein Rest im Layout bis 4.3.3 (Container = altes Plugin-Verzeichnis mit Kopfzeile „Plugin Name:“ direkt darin):
     // So sah jeder abgebrochene Plugin-Tausch bis 4.3.3 aus; er erschien als eigenes, aktivierbares Plugin.

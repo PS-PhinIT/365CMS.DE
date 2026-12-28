@@ -69,7 +69,10 @@ Fallback und öffentliche Inhalte werden ohne Browser-Session geprüft.
 
 1. Custom Fields/Translations auf Downloads und KB erweitern.
 2. Migration weiterer Bereiche nur nach Bedarfsliste.
-3. v4.4.0-Paket, Changelog, Doku, Performance- und Sicherheitsabnahme.
+3. Zeitzone der Website global anwenden (V44-05, aus Audit 4.3.6 CORE-09/F8-4):
+   `date_default_timezone_set()` und `Database::syncSessionTimeZone()` im
+   Bootstrap, Migration und Upgrade-Hinweis.
+4. v4.4.0-Paket, Changelog, Doku, Performance- und Sicherheitsabnahme.
 
 ## Empfohlene Releasegrenze
 

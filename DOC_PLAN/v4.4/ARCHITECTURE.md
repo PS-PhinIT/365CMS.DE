@@ -9,7 +9,7 @@
 | Inhaltstypen | `ContentTypeRegistry`, `TrashProvider`, `ExchangeProvider`, `SearchDocumentProvider` | neuer `FieldProvider`/`TranslationProvider`, bestehende Provider erweitern statt Sonderfälle |
 | Revisionen | `PostRevisionService`, `page_revisions` | sprachliche/Custom-Field-Snapshots versionieren |
 | Editor | `EditorJsRenderer`, `ContentNormalizer`, `HtmlSanitizer`, Block Registry | Live-Preview mit identischem Render-Pipeline-Vertrag |
-| Übersetzung | `EditorJsTranslationPipeline`, `ContentLanguageCopyService`, `TranslationStatusService` | Locale-/Translations-Repository statt feste DE/EN-Felder |
+| Übersetzung | `EditorJsTranslationPipeline`, `PostsModule`/`PagesModule::copyGermanToEnglish()` (der ungenutzte `ContentLanguageCopyService` entfiel in 4.3.6, REFS-12), `TranslationStatusService` | Locale-/Translations-Repository statt feste DE/EN-Felder |
 | API | `ApiRouter`, `JwtService`, Bearer-Authentifizierung, RBAC | Integrationsidentität, Scopes, Client Credentials, OpenAPI |
 | CLI/Alerting | für 4.3 geplant | Migration/Preflight/Key-Rotation/Health aus CLI aufrufbar |
 

@@ -88,8 +88,12 @@ final class WebhookHooks
         $service = WebhookService::getInstance();
         DataRetentionService::registerRule(new RetentionRule(
             self::RETENTION_RULE,
-            'Webhook-Zustellprotokoll',
-            'Zugestellte, aufgegebene und nach 30 Tagen noch offene Webhook-Zustellungen nach 30 Tagen löschen.',
+            // Audit 4.3.6 (REFS-09): Sprachschlüssel statt fester deutscher Texte.
+            RetentionRule::text('retention.rule.' . self::RETENTION_RULE, 'Webhook-Zustellprotokoll'),
+            RetentionRule::text(
+                'retention.rule.' . self::RETENTION_RULE . '_desc',
+                'Zugestellte, aufgegebene und nach 30 Tagen noch offene Webhook-Zustellungen nach 30 Tagen löschen.'
+            ),
             static fn (): int => self::RETENTION_DAYS,
             static fn (): int => $service->countPurgeable(self::RETENTION_DAYS),
             static fn (): int => $service->purgeDeliveries(self::RETENTION_DAYS),

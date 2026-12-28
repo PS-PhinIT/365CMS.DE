@@ -232,9 +232,10 @@ final class LinkRelPolicy
                 return $html;
             }
             // Fragment-Parser mit <body> als Kontext: verirrte </div>, </body> o. Ä. verlassen den Container nicht.
-            $body->innerHTML = $html;
+            $source = self::parseableHtml($html);
+            $body->innerHTML = $source;
 
-            $changed = false;
+            $changed = $source !== $html;
             foreach ($body->getElementsByTagName('a') as $anchor) {
                 if ($anchor->namespaceURI !== self::HTML_NAMESPACE || !$anchor->hasAttribute('href')) {
                     continue;
@@ -286,9 +287,10 @@ final class LinkRelPolicy
             if ($body === null) {
                 return $html;
             }
-            $body->innerHTML = $html;
+            $source = self::parseableHtml($html);
+            $body->innerHTML = $source;
 
-            $changed = false;
+            $changed = $source !== $html;
             foreach (iterator_to_array($body->getElementsByTagName('a'), false) as $anchor) {
                 if ($anchor->namespaceURI !== self::HTML_NAMESPACE || !$anchor->hasAttribute('href')) {
                     continue;
@@ -313,6 +315,19 @@ final class LinkRelPolicy
         } catch (\Throwable) {
             return $html;
         }
+    }
+
+    /**
+     * Zu tief verschachteltes HTML (geschätzt über `HtmlNestingGuard::MAX_DEPTH`) würde den HTML5-Parser Sekunden
+     * kosten (Audit 4.3.6, XSS-01). Es wird vorher wohlgeformt neu geschrieben (Elemente unterhalb von Ebene 256
+     * entfallen, ihr Text bleibt; Kommentare und Rohtext-Elemente wie `<script>` entfallen) und immer in dieser Form
+     * zurückgegeben: So bleibt kein Link ohne die Regel stehen, auch keiner unterhalb der Grenze (er wird zu Text).
+     */
+    private static function parseableHtml(string $html): string
+    {
+        return HtmlNestingGuard::exceeds($html)
+            ? HtmlNestingGuard::rebuild($html, intdiv(HtmlNestingGuard::MAX_DEPTH, 2))
+            : $html;
     }
 
     private static function normalizeHost(string $host): string

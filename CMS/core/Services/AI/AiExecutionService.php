@@ -33,6 +33,8 @@ final class AiExecutionService
         $features = is_array($configuration['features'] ?? null) ? $configuration['features'] : [];
         $quotas = is_array($configuration['quotas'] ?? null) ? $configuration['quotas'] : [];
         $primaryConfig = $this->resolveProviderConfig($providers, (string) ($providers['active_provider_id'] ?? ''));
+        // Audit 4.3.6 (AIHUB-08): ein Aufrufbudget für die ganze Anfrage, geteilt von Wiederholungen und Fallback.
+        $callBudget = new AiCallBudget();
 
         try {
             return $this->executeWithProvider(
@@ -46,6 +48,7 @@ final class AiExecutionService
                 'global',
                 $targetLocale,
                 true,
+                $callBudget,
                 $countUserRequest
             );
         } catch (\Throwable $primaryError) {
@@ -71,7 +74,8 @@ final class AiExecutionService
                     $operation,
                     'fallback',
                     $targetLocale,
-                    false
+                    false,
+                    $callBudget
                 );
             } catch (\Throwable $fallbackError) {
                 throw new \RuntimeException('Primärer und Fallback-AI-Provider konnten die Anfrage nicht verarbeiten.', 0, $fallbackError);
@@ -141,6 +145,7 @@ final class AiExecutionService
         string $resolvedVia,
         string $targetLocale,
         bool $countUserQuota,
+        AiCallBudget $callBudget,
         bool $countUserRequest = true
     ): array {
         $this->policyService->assertFeatureAllowed($features, $providerConfig, $feature);
@@ -149,7 +154,7 @@ final class AiExecutionService
         if ($countUserQuota) {
             $this->quotaService->reserveUserOperation($userId, $characterCount, $quotas, $countUserRequest);
         }
-        $provider = new QuotaAwareAiProvider($provider, $this->quotaService, $quotas);
+        $provider = new QuotaAwareAiProvider($provider, $this->quotaService, $quotas, $userId, $callBudget);
 
         $attempts = 0;
         $retryCount = min(2, max(0, (int) ($quotas['retry_count'] ?? 0)));

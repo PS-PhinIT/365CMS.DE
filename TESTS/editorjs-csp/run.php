@@ -152,8 +152,9 @@ T::run('Editor-Ansichten für Beiträge und Seiten ohne style-Attribute', static
 T::run('Embed-Vorlagen im Editor ohne style-Attribut', static function () use ($repository): void {
     $source = (string) file_get_contents($repository . '/CMS/assets/js/editor-init.js');
     T::check(str_contains($source, "if (toolName === 'embed') {\n            patchEmbedServiceTemplates(toolClass);"), 'editor-init.js bereinigt die Vorlagen von @editorjs/embed');
-    $css = (string) file_get_contents($repository . '/CMS/assets/css/admin.css');
-    T::check(str_contains($css, '.cms-embed-frame--full-width {') && str_contains($css, '.cms-embed-frame--centered {'), 'Ersatzklassen in admin.css');
+    // Seit 4.3.6 (AJS-02) im Editor-Stylesheet, das jeder Editor lädt (auch im Mitgliederbereich ohne admin.css).
+    $css = (string) file_get_contents($repository . '/CMS/assets/css/editor-ui.css');
+    T::check(str_contains($css, '.cms-embed-frame--full-width {') && str_contains($css, '.cms-embed-frame--centered {'), 'Ersatzklassen in editor-ui.css');
 });
 
 T::run('Fremd-HTML im Editor wird inert geparst (Audit 4.2 AP-15, CodeQL js/xss)', static function () use ($repository): void {

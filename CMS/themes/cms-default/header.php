@@ -20,7 +20,8 @@ if ($logoUrl === '' && function_exists('get_option')) {
         $logoUrl = '';
     }
 }
-$logoText      = meridian_setting('header', 'logo_text', defined('SITE_NAME') ? SITE_NAME : '365CMS');
+// THEME-07: theme.json liefert für logo_text '' als Vorgabe; ohne trim() ?: blieben Logo und Accessible Name leer.
+$logoText      = trim((string) meridian_setting('header', 'logo_text', '')) ?: (defined('SITE_NAME') ? (string) SITE_NAME : '365CMS');
 $logoType      = meridian_setting('header', 'logo_type', 'text');
 $logoTagline   = meridian_setting('header', 'logo_tagline', '');
 $logoHeight    = max(20, (int)meridian_setting('header', 'logo_height', 40));
@@ -93,6 +94,19 @@ $mobileLogoLoadingAttributes = function_exists('meridian_image_loading_attribute
             'error_code' => $error_code ?? null,
         ]);
     }
+    // Audit 4.3.6 (THEME-25): Beschreibung, hreflang, og:locale und rel prev/next der Archive für den Hook `head` vorbereiten.
+    if (function_exists('meridian_archive_head')) {
+        meridian_archive_head([
+            'title' => $siteTitle,
+            'category' => $category ?? null,
+            'tag' => $tag ?? null,
+            'author' => $author ?? null,
+            'currentPage' => $currentPage ?? null,
+            'totalPages' => $totalPages ?? null,
+            'isOverview' => $isOverview ?? false,
+            'error_code' => $error_code ?? null,
+        ]);
+    }
     ?>
     <title><?php echo htmlspecialchars(\CMS\Hooks::applyFilters('page_title', $siteTitle), ENT_QUOTES, 'UTF-8'); ?></title>
     <?php
@@ -120,7 +134,7 @@ $mobileLogoLoadingAttributes = function_exists('meridian_image_loading_attribute
 
     <!-- Logo + optionaler Titel daneben -->
     <div class="site-logo-group">
-      <a href="<?php echo SITE_URL; ?>/" class="site-logo" aria-label="<?php echo esc_attr(meridian_t('theme.header.home_aria', ['{name}' => (string) $logoText])); ?>">
+      <a href="<?php echo htmlspecialchars(meridian_localized_url('/'), ENT_QUOTES, 'UTF-8'); ?>" class="site-logo" aria-label="<?php echo esc_attr(meridian_t('theme.header.home_aria', ['{name}' => (string) $logoText])); ?>">
         <?php if ($logoType === 'image' && $logoImageUrl): ?>
             <img src="<?php echo htmlspecialchars($logoImageUrl, ENT_QUOTES, 'UTF-8'); ?>" alt="<?php echo htmlspecialchars($logoText); ?>" <?php echo $logoDimensionAttributes; ?> <?php echo $logoLoadingAttributes; ?> style="max-height:<?php echo $logoHeight; ?>px;display:block;width:auto;">
         <?php else: ?>
@@ -140,20 +154,19 @@ $mobileLogoLoadingAttributes = function_exists('meridian_image_loading_attribute
     <nav class="primary-nav" aria-label="<?php echo esc_attr(meridian_t('theme.nav.primary')); ?>">
         <?php
         $navItems = [
-            ['label' => meridian_t('theme.nav.home'), 'href' => SITE_URL . '/'],
-            ['label' => 'Blog',        'href' => SITE_URL . '/blog'],
+            ['label' => meridian_t('theme.nav.home'), 'href' => meridian_localized_url('/')],
+            ['label' => meridian_t('theme.nav.blog'), 'href' => meridian_localized_url('/blog')],
         ];
         $mobileNavItems = [];
-        if (class_exists('\CMS\ThemeManager')) {
-            $primaryMenu = \CMS\ThemeManager::instance()->getMenu('primary');
-            if (!empty($primaryMenu)) {
-                $navItems = $primaryMenu;
-            }
+        // Audit 4.3.6 (THEME-11): theme_get_menu() gibt Standardeinträge in der Seitensprache aus (gespeicherte Menüs unverändert).
+        $primaryMenu = theme_get_menu('primary');
+        if (!empty($primaryMenu)) {
+            $navItems = $primaryMenu;
+        }
 
-          $mobileMenu = \CMS\ThemeManager::instance()->getMenu('mobile');
-          if (!empty($mobileMenu)) {
-            $mobileNavItems = $mobileMenu;
-          }
+        $mobileMenu = theme_get_menu('mobile');
+        if (!empty($mobileMenu)) {
+          $mobileNavItems = $mobileMenu;
         }
 
         if (empty($mobileNavItems)) {
@@ -204,7 +217,7 @@ $mobileLogoLoadingAttributes = function_exists('meridian_image_loading_attribute
           <a href="<?php echo htmlspecialchars(rtrim((string) SITE_URL, '/') . $accountPath, ENT_QUOTES, 'UTF-8'); ?>" class="btn-ghost"><?php echo esc_html(meridian_t('theme.header.account')); ?></a>
           <form method="POST" action="<?php echo htmlspecialchars($logoutAction, ENT_QUOTES, 'UTF-8'); ?>" class="logout-form">
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($logoutToken, ENT_QUOTES, 'UTF-8'); ?>">
-            <button type="submit" class="btn-ghost btn-ghost--button">Logout</button>
+            <button type="submit" class="btn-ghost btn-ghost--button"><?php echo esc_html(meridian_t('theme.header.logout')); ?></button>
           </form>
       <?php else: ?>
           <?php if ($showLoginBtn): ?>
@@ -225,7 +238,7 @@ $mobileLogoLoadingAttributes = function_exists('meridian_image_loading_attribute
   </div>
   <?php if ($showSearch): ?>
   <div class="header-search" id="headerSearch" aria-hidden="true">
-    <form class="header-search-form" action="<?php echo htmlspecialchars(rtrim((string) SITE_URL, '/') . '/search', ENT_QUOTES, 'UTF-8'); ?>" method="GET" role="search">
+    <form class="header-search-form" action="<?php echo htmlspecialchars(meridian_localized_url('/search'), ENT_QUOTES, 'UTF-8'); ?>" method="GET" role="search">
       <label for="headerSearchInput" class="sr-only"><?php echo esc_html(meridian_t('theme.header.search_label')); ?></label>
       <input type="search" id="headerSearchInput" name="q" class="form-control header-search-input" placeholder="<?php echo esc_attr(meridian_t('theme.header.search_placeholder')); ?>" maxlength="200" autocomplete="off">
       <button type="submit" class="btn-submit"><?php echo esc_html(meridian_t('theme.header.search_submit')); ?></button>
@@ -244,7 +257,8 @@ $mobileLogoLoadingAttributes = function_exists('meridian_image_loading_attribute
     
     <?php if ($headerBarMode === 'categories'): ?>
         <span class="cat-label" aria-hidden="true"><?php echo esc_html(meridian_t('theme.nav.categories')); ?></span>
-        <a href="<?php echo SITE_URL; ?>/blog" class="<?php echo $currentPath === '/blog' ? 'active' : ''; ?>"<?php echo $currentPath === '/blog' ? ' aria-current="page"' : ''; ?>><?php echo esc_html(meridian_t('theme.nav.all')); ?></a>
+        <?php $allHref = meridian_localized_url('/blog'); $allActive = rtrim($currentPath, '/') === rtrim((string) (parse_url($allHref, PHP_URL_PATH) ?: ''), '/'); ?>
+        <a href="<?php echo htmlspecialchars($allHref, ENT_QUOTES, 'UTF-8'); ?>" class="<?php echo $allActive ? 'active' : ''; ?>"<?php echo $allActive ? ' aria-current="page"' : ''; ?>><?php echo esc_html(meridian_t('theme.nav.all')); ?></a>
         <?php
         $cats = function_exists('meridian_get_categories') ? meridian_get_categories(8) : [];
         if (!empty($cats)):
@@ -261,7 +275,7 @@ $mobileLogoLoadingAttributes = function_exists('meridian_image_loading_attribute
         <?php
         $secMenu = [];
         try {
-            $secMenu = \CMS\ThemeManager::instance()->getMenu('secondary') ?? [];
+            $secMenu = theme_get_menu('secondary');
         } catch (\Throwable $e) {}
         if (!empty($secMenu)):
             foreach ($secMenu as $item):
@@ -284,7 +298,7 @@ $mobileLogoLoadingAttributes = function_exists('meridian_image_loading_attribute
 <!-- Mobile Nav Panel (Slide-in von rechts) -->
 <nav id="mobileNavPanel" class="mobile-nav-panel" aria-hidden="true" inert aria-label="<?php echo esc_attr(meridian_t('theme.nav.mobile')); ?>">
   <div class="mobile-nav-header">
-    <a href="<?php echo SITE_URL; ?>/" class="site-logo" aria-label="<?php echo esc_attr(meridian_t('theme.header.home_aria', ['{name}' => (string) $logoText])); ?>" style="text-decoration:none;">
+    <a href="<?php echo htmlspecialchars(meridian_localized_url('/'), ENT_QUOTES, 'UTF-8'); ?>" class="site-logo" aria-label="<?php echo esc_attr(meridian_t('theme.header.home_aria', ['{name}' => (string) $logoText])); ?>" style="text-decoration:none;">
       <?php if ($logoType === 'image' && $logoImageUrl): ?>
         <img src="<?php echo htmlspecialchars($logoImageUrl, ENT_QUOTES, 'UTF-8'); ?>" alt="<?php echo htmlspecialchars($logoText); ?>" <?php echo $logoDimensionAttributes; ?> <?php echo $mobileLogoLoadingAttributes; ?> style="max-height:32px;width:auto;">
       <?php else: ?>
@@ -300,6 +314,12 @@ $mobileLogoLoadingAttributes = function_exists('meridian_image_loading_attribute
   <div class="mobile-nav-body">
     <?php foreach ($mobileNavItems as $item):
         $mHref    = is_array($item) ? ($item['href'] ?? $item['url'] ?? '#') : '#';
+        // Audit 4.3.6 (REFS-20): Anmelden/Registrieren gibt der Header unten selbst aus; Menüeinträge mit demselben Ziel nicht doppelt
+        // bzw. nach der Anmeldung nicht mehr anzeigen.
+        $mAuthTarget = function_exists('meridian_auth_menu_target') ? meridian_auth_menu_target((string) $mHref) : null;
+        if ($mAuthTarget !== null && ($isLoggedIn || ($mAuthTarget === 'login' ? $showLoginBtn : $showRegBtn))) {
+            continue;
+        }
         $mLabel   = is_array($item) ? ($item['label'] ?? $item['title'] ?? '') : $item;
         $mActive  = rtrim($currentPath, '/') === rtrim(parse_url($mHref, PHP_URL_PATH) ?? '/', '/');
         $mChildren = is_array($item) ? ($item['children'] ?? []) : [];
@@ -341,7 +361,7 @@ $mobileLogoLoadingAttributes = function_exists('meridian_image_loading_attribute
 
   <?php if ($showSearch): ?>
   <div class="mobile-nav-search">
-    <form action="<?php echo SITE_URL; ?>/search" method="GET" role="search" style="display:flex;gap:.5rem;">
+    <form action="<?php echo htmlspecialchars(meridian_localized_url('/search'), ENT_QUOTES, 'UTF-8'); ?>" method="GET" role="search" style="display:flex;gap:.5rem;">
       <input type="search" name="q" placeholder="<?php echo esc_attr(meridian_t('theme.header.search_placeholder')); ?>" class="form-control form-control--sm" aria-label="<?php echo esc_attr(meridian_t('theme.header.search_aria')); ?>" style="flex:1;">
       <button type="submit" class="btn-submit" aria-label="<?php echo esc_attr(meridian_t('theme.header.search_send')); ?>" style="padding:.35rem .85rem;font-size:.82rem;"><span aria-hidden="true">→</span></button>
     </form>

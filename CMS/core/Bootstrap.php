@@ -802,14 +802,18 @@ class Bootstrap
                 echo '<link rel="stylesheet" href="' . $href . '">' . "\n";
             }, 12);
 
-            Hooks::addAction('head', static function (): void {
-                static $editorJsContentStylesRendered = false;
+            // Audit 4.3.6 (PERF-25): editorjs-content.css (47 KB, render-blockierend) nur, wenn die Seite Editor-Inhalt enthält
+            // (EditorJsRenderer::hasRenderedContent(), gesetzt von Renderer und EditorService). Core-Seiten rendern ihren Inhalt vor
+            // dem <head> (Beitrag, Seite, Knowledgebase-Eintrag, Autorenprofil). Inhalt, der erst danach gerendert wird (z. B. in
+            // einer Vorlage), bekommt Stylesheet und kritische Regeln am Seitenende. Themes und Plugins mit eigenem Editor-Markup
+            // erzwingen beides über den Filter `cms_editorjs_content_styles` (true).
+            $editorJsContentStylesState = ['head' => false, 'printed' => false];
+            $editorJsContentStylesNeeded = static function (): bool {
+                $needed = class_exists(Services\EditorJsRenderer::class) && Services\EditorJsRenderer::hasRenderedContent();
 
-                if ($editorJsContentStylesRendered) {
-                    return;
-                }
-
-                $editorJsContentStylesRendered = true;
+                return (bool) Hooks::applyFilters('cms_editorjs_content_styles', $needed);
+            };
+            $printEditorJsContentStyles = static function (): void {
                 $href = htmlspecialchars(cms_asset_url('css/editorjs-content.css'), ENT_QUOTES, 'UTF-8');
                 // Release-Prüfung 4.1.0 (PERF, cwv:1): nur noch die Regeln, die editorjs-content.css nicht selbst
                 // (mit gleichem Selektor und danach im Kaskadenverlauf) festlegt. Die übrigen rund 8 KB doppelten die
@@ -817,6 +821,28 @@ class Bootstrap
                 $criticalCss = '.editorjs-block:last-child:not(.editorjs-media-text){margin-block-end:0!important}.editorjs-block.editorjs-media-text{--cms-editorjs-media-text-align-items:flex-start;--cms-editorjs-media-text-spacing-top:10px;--cms-editorjs-media-text-spacing-bottom:10px;--cms-editorjs-space-before:var(--cms-editorjs-media-text-spacing-top);--cms-editorjs-space-after:var(--cms-editorjs-media-text-spacing-bottom);display:flex;flex-wrap:wrap;align-items:var(--cms-editorjs-media-text-align-items,flex-start)!important;margin-block-start:var(--cms-editorjs-media-text-spacing-top)!important;margin-block-end:var(--cms-editorjs-media-text-spacing-bottom)!important}';
                 echo '<style id="cms-editorjs-critical-css" ' . \CMS\Security::instance()->nonceAttr() . '>' . $criticalCss . '</style>' . "\n";
                 echo '<link rel="stylesheet" href="' . $href . '">' . "\n";
+            };
+            Hooks::addAction('body_end', static function () use (&$editorJsContentStylesState, $editorJsContentStylesNeeded, $printEditorJsContentStyles): void {
+                if ($editorJsContentStylesState['printed'] || !$editorJsContentStylesState['head'] || !$editorJsContentStylesNeeded()) {
+                    return;
+                }
+
+                $editorJsContentStylesState['printed'] = true;
+                $printEditorJsContentStyles();
+            }, 5);
+
+            Hooks::addAction('head', static function () use (&$editorJsContentStylesState, $editorJsContentStylesNeeded, $printEditorJsContentStyles): void {
+                if ($editorJsContentStylesState['head']) {
+                    return;
+                }
+
+                $editorJsContentStylesState['head'] = true;
+                if (!$editorJsContentStylesNeeded()) {
+                    return;
+                }
+
+                $editorJsContentStylesState['printed'] = true;
+                $printEditorJsContentStyles();
             }, 95);
 
             // Custom Fonts (DSGVO-konform lokal gespeicherte Schriften)
@@ -917,7 +943,16 @@ class Bootstrap
                 // Release-Prüfung 4.1.0 (PERF, cache:7/cwv:3): versioniert wie hub-sites.css (?v=), sonst behalten
                 // wiederkehrende Besucher das alte Init-Modul ein Jahr lang. Die Bibliothek wird per import.meta.url
                 // aufgelöst, die Query stört dabei nicht.
-                echo '<script type="module" src="' . htmlspecialchars(cms_asset_url('js/photoswipe-init.js'), ENT_QUOTES, 'UTF-8') . '"></script>' . "\n";
+                // Audit 4.3.6 (PERF-26): Die Bibliothek (ESM-Module, CSS) bekommt ihre eigene Version (`pswp`, Änderungszeit der
+                // Bibliotheksdateien); photoswipe-init.js hängt sie an ihre Importe. Vorher blieben die Module nach einem Update
+                // bis zu ein Jahr im Browser-Cache (.htaccess: immutable) und mischten sich mit der neuen Init-Datei.
+                $libraryVersion = 0;
+                foreach (['photoswipe/photoswipe-lightbox.esm.min.js', 'photoswipe/photoswipe.esm.min.js', 'photoswipe/photoswipe.css'] as $libraryFile) {
+                    $libraryVersion = max($libraryVersion, (int) cms_asset_version($libraryFile, '0'));
+                }
+                $initUrl = cms_asset_url('js/photoswipe-init.js');
+                $initUrl .= (str_contains($initUrl, '?') ? '&' : '?') . 'pswp=' . rawurlencode((string) ($libraryVersion > 0 ? $libraryVersion : CMS_VERSION));
+                echo '<script type="module" src="' . htmlspecialchars($initUrl, ENT_QUOTES, 'UTF-8') . '"></script>' . "\n";
             }, 10);
         }
 

@@ -527,8 +527,9 @@ final class AiService
     private function sanitizeTranslatedPlainText(string $value, int $maxLength, bool $keepLineBreaks): string
     {
         $value = html_entity_decode(strip_tags($value), ENT_QUOTES | ENT_HTML5, 'UTF-8');
-        // Erst durch das Dekodieren entstandene Tags (auch ungeschlossene) erneut entfernen; ein `<` vor Leerraum bleibt Text.
-        $value = strip_tags(preg_replace('/<\/?[a-z!][^>]*>/i', '', $value) ?? '');
+        // Erst durch das Dekodieren entstandene Tags erneut entfernen; bei ungeschlossenen nur das `<` vor Buchstabe, `/`, `!`
+        // oder `?` (Audit 4.3.6, AIHUB-11): `< 5` und `<2 s` bleiben Text, strip_tags schnitte bei `<2` den Rest ab.
+        $value = self::removeTagOpeners(preg_replace('/<\/?[a-z!][^>]*>/i', '', $value) ?? '');
         $value = str_replace(["\r\n", "\r"], "\n", $value);
         $value = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]+/u', ' ', $value) ?? '';
         $value = $keepLineBreaks
@@ -641,5 +642,14 @@ final class AiService
         $providerId = preg_replace('/-+/', '-', $providerId) ?? '';
 
         return trim($providerId, '-');
+    }
+
+    /**
+     * Audit 4.3.6 (AIHUB-11): entfernt das `<` jedes Tag-Anfangs (Buchstabe, `/`, `!` oder `?` dahinter), der nach dem
+     * Entfernen geschlossener Tags übrig ist. Anders als strip_tags bleibt der übrige Text erhalten (`Ladezeit <2 s`).
+     */
+    private static function removeTagOpeners(string $value): string
+    {
+        return preg_replace('/<(?=[a-z!\/?])/i', '', $value) ?? '';
     }
 }

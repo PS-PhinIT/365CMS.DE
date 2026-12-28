@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Löschanträge (Art. 17 DSGVO)
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Stable
+> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** Stable
 > **Route:** `/admin/data-requests` (Bereich „Löschung“; `/admin/deletion-requests` leitet um) | **Capability:** `manage_settings` | **Core-Modul:** `legal`
 
 ## English (summary)
@@ -30,13 +30,20 @@ Erasure requests (`type = deletion` in `cms_privacy_requests`) are handled by `C
 | Benutzerkonto | gelöscht |
 | `cms_user_meta` (inkl. MFA-Daten), Nachrichten, Favoriten, Benachrichtigungen | per `ON DELETE CASCADE` mitgelöscht |
 | Sitzungsregister, Passkeys, SSO-Verknüpfungen, Passwort-Verlauf, Abos samt Nutzung, Gruppenzuordnung, KI-Nutzung | ohne Fremdschlüssel, werden beim endgültigen Löschen ausdrücklich gelöscht |
+| Kontobezogene Theme-Anpassungen, offene Passwort-Links und Anmeldeversuche des Kontos (über Adresse, Benutzername und kontobezogene Sperrschlüssel, seit 4.3.6) | gelöscht |
+| Seitenaufrufe, Core Web Vitals und Funktionsnutzung (seit 4.3.6) | die Zeile bleibt für die Statistik, der Kontobezug (`user_id`) wird entfernt |
+| Uploads unter `uploads/member/user-<id>/` und Editor-Bilder unter `uploads/editorjs/user-<id>/` (seit 4.3.6) | Ordner samt Dateien und Medienzeilen gelöscht, unumkehrbar. Beiträge, die solche Bilder einbinden, zeigen an ihrer Stelle „Bild entfernt“ |
+| Datenschutz-Exportdateien der Person (Konto, Rechnungen, Formulare, Newsletter, Community; seit 4.3.6) | gelöscht, auch vor Ablauf der 30 Tage |
 | Beiträge/Seiten des Benutzers | bleiben bestehen (Autor-Zuordnung prüfen, ggf. Anzeigename ändern) |
 | Kommentare | Text bleibt, weil Antworten anderer sich darauf beziehen; Name, E-Mail, IP und Kontobezug werden entfernt, der Kommentar erscheint unter „Gelöschtes Konto“. Gast-Kommentare mit der geprüften Adresse ebenso. Soll auch der Text weg, den Kommentar unter `/admin/comments` löschen |
 | Bestellungen (`cms_orders`) | bleiben wegen handels-/steuerrechtlicher Aufbewahrungspflichten bestehen |
 | Bestätigte Alarme (seit 4.3.0) | der Alarm bleibt, der Bezug zum bestätigenden Konto wird entfernt |
 | Logs (Audit, 404, Mail) | werden nach ihren eigenen Aufbewahrungsregeln bereinigt |
+| Protokolle als Nachweis (Sicherheitsprotokoll, Audit-Protokoll, Freigabe-Verlauf des Redaktions-Workflows) | bleiben bis zu ihrer Frist unter *Recht → Löschfristen*; sie belegen Sicherheitsereignisse und Entscheidungen und werden nicht je Person gelöscht |
 
-Vor der Ausführung prüfen, ob weitere Daten (Kommentartexte mit Personenbezug, Plugin-Daten, Uploads unter `uploads/member/user-<id>/` und Editor-Bilder unter `uploads/editorjs/user-<id>/`) manuell entfernt werden müssen.
+Vor der Ausführung prüfen, ob weitere Daten (Kommentartexte mit Personenbezug, Plugin-Daten, Uploads außerhalb der Mitgliedsordner) manuell entfernt werden müssen.
+
+Seit 4.3.6 löst auch das endgültige Löschen eines Kontos unter *Benutzer* den Hook `dsgvo_delete_data` aus (siehe [../users-groups/USERS.md](../users-groups/USERS.md#löschen)). Der Löschantrag löst ihn einmal mit der geprüften Adresse des Antrags aus und löscht das Konto danach ohne zweiten Aufruf.
 
 ### Verwandte Dokumente
 

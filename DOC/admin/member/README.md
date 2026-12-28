@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Mitglieder-Dashboard
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Stable
+> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** Stable
 > **Route:** `/admin/member-dashboard` (+ Unterseiten) | **Capabilities:** `manage_settings` bzw. `manage_users` | **CSRF-Aktion:** `admin_member_dashboard`
 
 ## English (summary)
@@ -59,7 +59,7 @@ Plugins registrieren Dashboard-Kacheln über `CMS\Member\PluginDashboardRegistry
 
 ### Profil-Felder
 
-- Standardfelder: Vorname, Nachname, Benutzername, Geburtsdatum, E-Mail, Website, Social-Links, Biografie (Block-Editor), Telefon, Firma, Position, Standort, Profilbild.
+- Standardfelder: Vorname, Nachname, Benutzername, Geburtsdatum, E-Mail, Website, Social-Links, Biografie (Block-Editor; Stylesheet `editor-ui.css` kommt mit dem Editor, seit 4.3.6 auch hier mit Schnellleiste und Link-Panel), Telefon, Firma, Position, Standort, Profilbild.
 - `username` und `email` sind immer aktiv und Pflicht.
 - Weitere Pflichtfelder (`member_required_profile_fields`) und **eigene Felder** (`member_custom_profile_fields`: Schlüssel, Label, Typ, Beschreibung, Pflicht, aktiv).
 - „Onboarding erneut auslösen“ fordert Mitglieder mit unvollständigem Profil zum Ergänzen auf.

@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Architektur
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Schema:** v28 | **PHP:** ≥ 8.4.1
+> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Schema:** v29 | **PHP:** ≥ 8.4.1
 
 ## English (summary)
 
@@ -63,7 +63,7 @@ Der Modus steht als `CMS_MODE` zur Verfügung; zusätzlich wird `cms_init_<modus
 ### Bootstrap im Detail (`Bootstrap::initializeCore()`)
 
 1. **Konstanten** sicherstellen (`ensureConstants()`), Plattformprüfung der gebündelten Bibliotheken (`validateBundledPhpPlatform()` liest Mindest-PHP-Versionen aus den Vendor-Manifests).
-2. **Datenbank** (`Database::instance()`), danach `MigrationManager::run()`: führt auf `SCHEMA_VERSION = v28` (4.3.0) und verwendet die dazugehörige Flag-Datei. Seit 4.0.0 folgt `migrateStoredSecrets()`: verschlüsselte Einstellungen, TOTP-Secrets und seit 4.3.4 Webhook-Geheimnisse werden einmal je Code- und Schlüsselstand auf das aktuelle Format und den aktuellen Schlüssel gebracht (`Database::runSchemaOnce()` mit der Schlüsselring-ID als Variante, seit 4.3.4 mit Endung `w`; Flag `cache/db_runtime_stored_secrets_<prefix><crc>_<keyRingId>w.flag`, das Flag des vorherigen Schlüsselstands wird entfernt). Eine Wiederherstellung löscht das Flag (`Database::forgetSchemaOnce()`), damit der nächste Request die eingespielten Geheimnisse erneut prüft.
+2. **Datenbank** (`Database::instance()`), danach `MigrationManager::run()`: führt auf `SCHEMA_VERSION = v29` (4.3.6) und verwendet die dazugehörige Flag-Datei. Seit 4.0.0 folgt `migrateStoredSecrets()`: verschlüsselte Einstellungen, TOTP-Secrets und seit 4.3.4 Webhook-Geheimnisse werden einmal je Code- und Schlüsselstand auf das aktuelle Format und den aktuellen Schlüssel gebracht (`Database::runSchemaOnce()` mit der Schlüsselring-ID als Variante, seit 4.3.4 mit Endung `w`; Flag `cache/db_runtime_stored_secrets_<prefix><crc>_<keyRingId>w.flag`, das Flag des vorherigen Schlüsselstands wird entfernt). Eine Wiederherstellung löscht das Flag (`Database::forgetSchemaOnce()`), damit der nächste Request die eingespielten Geheimnisse erneut prüft.
 3. **Security** (`Security::init()`): CSP-Nonce, Sicherheitsheader, Session-Start.
 4. **Auth** (`Auth::instance()`): Session-Benutzer laden, Rollen-Lebensdauer prüfen.
 5. **Firewall** (`SecurityRuntimeService::handleRequest()`), nicht im CLI.
@@ -93,13 +93,13 @@ Plugins ergänzen Routen im Hook `register_routes` (`$router->addRoute('GET', '/
 **Dispatch-Ablauf (`Router::dispatch()`):**
 
 1. Sprachkontext auflösen (`ContentLocalizationService::resolveRequestContext()`): `/en/…` → `locale = en`, `base_uri` ohne Präfix.
-2. Cache-Header setzen (öffentlich/privat, siehe [../admin/performance/PERFORMANCE.md](../admin/performance/PERFORMANCE.md)).
-3. Hub-Alias-Domains umleiten.
+2. Cache-Header setzen (öffentlich/privat, siehe [../admin/performance/PERFORMANCE.md](../admin/performance/PERFORMANCE.md)). Endet eine zunächst öffentliche Antwort mit einem Status ab 400 oder einer vorübergehenden Weiterleitung, stellt ein Header-Rückruf sie auf `private, no-store` um (seit 4.3.6).
+3. Hub-Domains: Login, Registrierung, Passwort, MFA, `/admin…`, `/member…` und `/dashboard…` per 301 (andere Methoden 308) auf dieselbe Adresse unter `SITE_URL` (seit 4.3.6), danach Hub-Alias-Domains umleiten.
 4. Weiterleitungsregeln prüfen (`RedirectService::findRedirect()`).
 5. Unter `/api` optionale Bearer-Anmeldung (`Auth::authenticateBearerToken()`), danach die Konto-Weiche `enforceAccountGates()` (abgelaufenes Passwort, MFA-Zwang je Rolle; seit 4.1.0).
-6. **Globaler CSRF-Schutz** für `POST/PUT/PATCH/DELETE` außerhalb von `/api`, `/admin`, `/member`: Token `csrf_token` der Aktion `form_guard` erforderlich (Ausnahmen: Login/Registrierung/Passwort, Logout, Kontakt, Kommentare, MFA, Theme-Favoriten mit eigenem Token). Fehlender Token → 404, ungültiger → 403. Ohne Token laufen außerdem `/contact/`, `/newsletter/`, `/cms-community-unsubscribe/` und `/payments/webhook/` (eigene Prüfung bzw. Signatur des Zahlungsanbieters).
+6. **Globaler CSRF-Schutz** für `POST/PUT/PATCH/DELETE` außerhalb von `/api`, `/admin`, `/member`: Token `csrf_token` der Aktion `form_guard` erforderlich (Ausnahmen: Login/Registrierung/Passwort, Logout, Kontakt, Kommentare, MFA sowie Formulare mit dauerhaftem Token, die ein Theme oder Plugin über den Filter `cms_public_form_persistent_token` anmeldet, etwa Favoriten; der Router prüft deren Token mit `verifyPersistentToken()`). Fehlender Token → 404, ungültiger → 403. Ohne Token laufen außerdem `/contact/`, `/newsletter/`, `/cms-community-unsubscribe/` und `/payments/webhook/` (eigene Prüfung bzw. Signatur des Zahlungsanbieters). Plugins nennen eigene Routen ohne Core-Token über den Filter `cms_csrf_exempt_public_routes`, jeweils mit einem Prüfer, der die Anfrage selbst bestätigt (seit 4.3.6, siehe [HOOKS-REFERENCE.md](HOOKS-REFERENCE.md)).
 7. Exakter Routentreffer → Muster-Treffer (`/pfad/:param`).
-8. Landing-Alias, dann **dynamische Auflösung**: zuerst Hub-Site per Slug, dann Seite per Slug (DE/EN), beide werden über das Theme-Template `page` gerendert. Beiträge laufen über die vom `ThemeRouter` registrierte Permalink-Route (`PermalinkService`).
+8. Landing-Alias, dann **dynamische Auflösung**: zuerst Hub-Site per Slug, dann Seite per Slug (DE/EN), beide werden über das Theme-Template `page` gerendert. Seiten folgen dabei `Routing\ContentVisibility` wie Beiträge: private Seiten nur für Angemeldete (Anonyme erhalten 302 auf den Login), Entwürfe als Vorschau mit `noindex` nur für Autor und Berechtigte, sonst 404. Unter `/en/` hat ein passender EN-Slug Vorrang vor dem DE-Slug einer anderen Seite. Wirft die Abfrage einen Datenbankfehler, antwortet der Router mit 503 und `Retry-After` statt 404 (seit 4.3.6). Beiträge laufen über die vom `ThemeRouter` registrierte Permalink-Route (`PermalinkService`).
 9. Sonst `render404()` (404-Protokoll, Theme-Template `404.php`).
 
 `HEAD` wird wie `GET` behandelt. `Router::redirect()` erlaubt nur interne bzw. zulässige Ziele.

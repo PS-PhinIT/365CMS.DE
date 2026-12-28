@@ -39,9 +39,64 @@ final class EditorJsRenderer
      */
     private static array $imageDimensionCache = [];
 
+    /**
+     * Audit 4.3.6 (PERF-25): Wurde in dieser Anfrage Inhalt gerendert? Steuert, ob `editorjs-content.css` im `<head>` (oder,
+     * wenn der Inhalt erst danach entsteht, am Seitenende) eingebunden wird. Seiten nur mit Karten (Startseite, Blogliste,
+     * Archive) laden die 47 KB nicht mehr render-blockierend.
+     */
+    private static bool $contentRendered = false;
+
+    /** Attribute, die der Renderer an die ersten `perf_lazy_loading_eager_images` Inhaltsbilder hängt (PERF-23). */
+    public const EAGER_IMAGE_ATTRIBUTES = ' loading="eager" fetchpriority="high" decoding="async"';
+
     public static function getInstance(): self
     {
         return self::$instance ??= new self();
+    }
+
+    /** Merkt, dass Editor.js- bzw. Editor-Inhalt gerendert wurde (auch von `EditorService` für HTML-Altinhalte). */
+    public static function markContentRendered(): void
+    {
+        self::$contentRendered = true;
+    }
+
+    public static function hasRenderedContent(): bool
+    {
+        return self::$contentRendered;
+    }
+
+    /**
+     * Führt `$callback` aus, ohne dass dabei gerenderter Inhalt als Editor-Inhalt der Seite zählt. Für Aufrufer, die nur Text aus
+     * dem gerenderten HTML ziehen (Auszüge auf Karten, Meta-Beschreibungen): Sonst bänden Startseite, Blogliste und Archive
+     * `editorjs-content.css` am Seitenende ein, obwohl kein Editor-Markup ausgegeben wird (PERF-25).
+     *
+     * @template T
+     * @param callable(): T $callback
+     * @return T
+     */
+    public static function withoutContentMark(callable $callback): mixed
+    {
+        $before = self::$contentRendered;
+        try {
+            return $callback();
+        } finally {
+            self::$contentRendered = $before;
+        }
+    }
+
+    /**
+     * Audit 4.3.6 (PERF-23): Gibt das Theme über dem Inhalt schon ein Bild mit hoher Priorität aus (Hero bzw. Beitragsbild),
+     * konkurrierten die „eager“ geladenen ersten Inhaltsbilder mit ihm um die Bandbreite (mobil LCP 7,9 statt 4,3 s). Das Theme
+     * reicht den gerenderten Inhalt dann hierdurch: Die Inhaltsbilder laden lazy und ohne `fetchpriority`. Betrifft nur die
+     * Attribute, die der Renderer selbst setzt (`EAGER_IMAGE_ATTRIBUTES`).
+     */
+    public static function withoutEagerImages(string $html): string
+    {
+        if ($html === '' || !str_contains($html, 'fetchpriority="high"')) {
+            return $html;
+        }
+
+        return str_replace(ltrim(self::EAGER_IMAGE_ATTRIBUTES), 'loading="lazy" decoding="async"', $html);
     }
 
     private function __construct()
@@ -62,6 +117,7 @@ final class EditorJsRenderer
         }
 
         $this->renderDepth++;
+        self::$contentRendered = true;
 
         $data = is_string($data) ? EditorJsContentNormalizer::normalize($data) : EditorJsContentNormalizer::normalize($data);
 
@@ -628,6 +684,13 @@ final class EditorJsRenderer
 
         if ($imageUrl === '') {
             return '';
+        }
+        // Audit 4.3.6 (PRIV-05, F8-11): Uploads eines endgültig gelöschten Kontos sind entfernt; Platzhalter statt kaputtem Bild.
+        if (\CMS\Services\UserDataEraser::isRemovedMemberUpload($imageUrl)) {
+            $removed = function_exists('__') ? (string) __('editorjs.image.removed') : '';
+            return '<figure class="editorjs-block editorjs-image editorjs-image--removed"><p>'
+                . htmlspecialchars($removed !== '' && $removed !== 'editorjs.image.removed' ? $removed : 'Bild entfernt', ENT_QUOTES, 'UTF-8')
+                . '</p></figure>';
         }
 
         $caption = $this->sanitizeInline((string)($data['caption'] ?? ''));
@@ -1601,7 +1664,7 @@ final class EditorJsRenderer
 
         $this->renderedImageCount++;
         if ($this->renderedImageCount <= $this->getEagerImageCount()) {
-            return ' loading="eager" fetchpriority="high" decoding="async"';
+            return self::EAGER_IMAGE_ATTRIBUTES;
         }
 
         return ' loading="lazy" decoding="async"';

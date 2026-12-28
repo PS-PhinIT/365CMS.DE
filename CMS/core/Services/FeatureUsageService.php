@@ -215,10 +215,8 @@ final class FeatureUsageService
             return false;
         }
 
-        $sessionId = session_id();
-        if ($sessionId === '') {
-            $sessionId = $this->buildFallbackSessionId();
-        }
+        // Audit 4.3.6 (PRIV-01, gleiche Ursache): Besucherschlüssel statt roher Sitzungskennung.
+        $sessionId = VisitorKey::forCurrentSession() ?? $this->buildFallbackSessionId();
 
         $throttleKey = $featureArea . '|' . $featureKey . '|' . $routePath;
         if ($this->isThrottled($throttleKey)) {

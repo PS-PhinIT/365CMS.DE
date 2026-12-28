@@ -20,6 +20,7 @@ $roleCounts   = $data['roleCounts'] ?? [];
 $customRoles  = $data['customRoles'] ?? [];
 $customCapabilities = $data['customCapabilities'] ?? [];
 $roleComparison = is_array($data['roleComparison'] ?? null) ? $data['roleComparison'] : [];
+$adminOnlyCapabilities = array_fill_keys(array_map('strval', (array) ($data['adminOnlyCapabilities'] ?? [])), true);
 
 $groupLabels = [
     'pages'    => 'Seiten',
@@ -35,6 +36,7 @@ $groupLabels = [
     'downloads'=> 'Downloads',
     'system'   => 'System & Werkzeuge',
     'community'=> 'Community',
+    'ai'       => 'KI',
 ];
 
 $capLabels = [
@@ -349,6 +351,9 @@ $renderCapabilityDiffList = static function (array $groupedCapabilities) use ($g
                                         <td>
                                             <span class="text-muted me-1"><?php echo htmlspecialchars($groupLabels[$group] ?? $formatLabel($group)); ?> →</span>
                                             <?php echo htmlspecialchars($capLabels[$shortCap] ?? $formatLabel($shortCap)); ?>
+                                            <?php if (isset($adminOnlyCapabilities[$cap])): ?>
+                                                <span class="badge bg-yellow-lt text-yellow ms-1" title="Die KI-Funktionen verlangen derzeit die Rolle Admin; das Recht wirkt für andere Rollen noch nicht.">derzeit nur Admin</span>
+                                            <?php endif; ?>
                                             <div class="small text-muted"><?php echo htmlspecialchars($cap); ?></div>
                                         </td>
                                         <?php foreach ($roles as $role): ?>

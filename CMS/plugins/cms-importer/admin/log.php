@@ -97,6 +97,9 @@ $esc_nonce_cleanup = htmlspecialchars($nonce_cleanup ?? '');
                     <td>
                         <?php if (!empty($log->finished_at)): ?>
                             <?php echo htmlspecialchars(substr($log->finished_at, 0, 16)); ?>
+                        <?php elseif (!empty($log->aborted)): ?>
+                            <?php /* Audit 4.3.6 AIHUB-06: nach einer Bereinigung beendet; Fortsetzen ist nicht mehr möglich. */ ?>
+                            <span class="cms-importer-muted" title="Nach einer Bereinigung im Importer beendet; bitte den Import neu starten.">Abgebrochen bei <?php echo (int) ($log->position ?? 0); ?> von <?php echo (int) ($log->items ?? 0); ?> (Bereinigung), bitte neu starten</span>
                         <?php elseif ((int) ($log->items ?? 0) > 0): ?>
                             <?php /* Schrittweiser Import (4.3.0): Stand und Fortsetzen; derselbe Schritt-Endpunkt wie die Import-Seite. */ ?>
                             <span class="cms-importer-muted">Bei <?php echo (int) ($log->position ?? 0); ?> von <?php echo (int) $log->items; ?></span>

@@ -48,8 +48,9 @@ beliebige SQL-Definitionen zulässt.
 ## V44-02 – Normalisiertes N-Sprachen-Modell
 
 **Priorität:** MUST · **Lokale Basis:** `title_en`/`content_en`,
-`ContentLanguageCopyService`, `TranslationStatusService`,
-`EditorJsTranslationPipeline`.
+`PostsModule::copyGermanToEnglish()` und `PagesModule::copyGermanToEnglish()`
+(DE→EN-Kopie; der nie geladene `ContentLanguageCopyService` wurde in 4.3.6
+entfernt, REFS-12), `TranslationStatusService`, `EditorJsTranslationPipeline`.
 
 ### Zielmodell
 
@@ -165,6 +166,43 @@ Capability-Prüfung, Rate-Limits.
 - kein Secret erscheint im Audit, Fehlertext, Export, Query-String oder Trace;
 - bestehende Browser-Session → JWT-Nutzung funktioniert unverändert;
 - OpenAPI beschreibt Auth, Scopes, Fehler, Pagination und Rate-Limit-Header.
+
+## V44-05 – Zeitzone der Website global anwenden
+
+**Priorität:** SHOULD · **Quelle:** Audit 4.3.6, CORE-09 (Entscheidung F8-4) ·
+**Lokale Basis:** Option `timezone` (Einstellungen → Lokalisierung, seit 4.3.6
+als „Zeitzone für Redaktionskalender und Community“ beschriftet),
+`date_default_timezone_set()` in `CMS/config/app.php`,
+`Database::syncSessionTimeZone()`, `EditorialCalendarService`,
+`Community\Support\I18n`.
+
+Bis 4.3.6 wirkt die Option nur im Redaktionskalender und in den Datumsangaben der
+Community; PHP und Datenbanksitzung rechnen in der Serverzeitzone aus
+`config/app.php`. Eine abweichende Wahl zeigt im Kalender daher andere Uhrzeiten
+als im Editor.
+
+### Lieferumfang
+
+1. Option im Bootstrap vor dem ersten `date()` anwenden:
+   `date_default_timezone_set()` mit der gespeicherten, gegen
+   `DateTimeZone::listIdentifiers()` geprüften Zone, danach
+   `Database::syncSessionTimeZone()` für die Datenbanksitzung.
+2. Migration: gespeicherte Zeitpunkte (Veröffentlichungsplanung, Ablauf,
+   Cron-Termine) bleiben als Zeitpunkte gleich; geprüft wird, welche Spalten
+   Ortszeit und welche UTC enthalten.
+3. Upgrade-Hinweis: Mit einer anderen Zone als der Serverzeitzone verschiebt sich
+   die Anzeige geplanter Zeiten.
+4. Feldbeschriftung und Hilfetext wieder auf „Zeitzone“ zurückführen;
+   Kalender und Community lesen die globale Zone statt der Option selbst.
+
+### Erfolgskriterien
+
+- Editor, Kalender, Theme-Datumsausgaben, Feeds und Datenbanksitzung zeigen
+  dieselbe Uhrzeit für denselben Termin;
+- ein geplanter Beitrag erscheint nach dem Upgrade zum selben Zeitpunkt wie
+  vorher;
+- ungültige gespeicherte Zonen fallen auf die Serverzeitzone zurück und werden
+  protokolliert.
 
 ## 4.4-Nichtziele
 

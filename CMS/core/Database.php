@@ -37,6 +37,30 @@ class Database implements DatabaseInterface
     private array $schemaExistsCache = [];
 
     /**
+     * Audit 4.3.6 (PERF-08): Existenzprüfungen über Requests hinweg in einer Datei unter cache/ (je Datenbank, Präfix und
+     * Schemastand). Treffer gelten eine Stunde, Fehlanzeigen fünf Minuten. DROP/RENAME/ALTER/CREATE über diese Klasse
+     * verwerfen die Einträge der Tabelle und alle Fehlanzeigen, flushSchemaCache() und eine Schemareparatur
+     * (SchemaManager::clearFlag()) die Datei. Gelesen und geschrieben wird der Cache nur im Web-Request, damit Cron, Konsole und
+     * Tests den Stand der Datenbank immer direkt lesen. Verworfen wird er überall: DDL und flushSchemaCache() auf der Konsole
+     * (z. B. `backup:restore`, `schema:update`) bereinigen dieselbe Datei wie im Web-Request.
+     *
+     * Jede Bereinigung schreibt den Zeitpunkt nach `_flushed`. Ein Request, dessen information_schema-Abfrage vor diesem
+     * Zeitpunkt begann, schreibt sein Ergebnis nicht mehr zurück (es könnte vor der Schemaänderung gelesen sein).
+     *
+     * Viele Stellen legen Tabellen und Spalten über getPdo()->exec() an, das noteWrite() nicht sieht; die Verbindung
+     * (Db\SchemaTrackingPdo) meldet solche DDL deshalb selbst (forgetSchemaAfterDdl()). Fehlanzeigen aus dem laufenden
+     * Request gelten erst ab dem nächsten (eine im Request gemerkte Fehlanzeige verhinderte im ersten Entwurf in
+     * SchemaManager::ensurePostLocaleColumns() die Indizes idx_status_locale_*).
+     *
+     * @var array<string, array{0: bool, 1: int}>|null
+     */
+    private ?array $persistentSchemaCache = null;
+    /** Gab es die Cache-Datei, als dieser Request sie gelesen hat? (Fehlt sie später, hat jemand sie gelöscht.) */
+    private bool $persistentSchemaFileLoaded = false;
+    private const SCHEMA_CACHE_HIT_TTL = 3600;
+    private const SCHEMA_CACHE_MISS_TTL = 300;
+
+    /**
      * Audit 4.2.0 (AP-10.8): Fehlercodes einer abgerissenen Verbindung (2006 „server has gone away“, 2013 „Lost connection“,
      * 4031 MySQL 8 nach `wait_timeout`, 1927 MariaDB nach `KILL`).
      */
@@ -114,10 +138,14 @@ class Database implements DatabaseInterface
                 // sodass MariaDB diese korrekt akzeptiert (keine String-Quotierung wie bei Emulation).
                 PDO::ATTR_EMULATE_PREPARES   => false,
                 // Seit PHP 8.5 ist PDO::MYSQL_ATTR_INIT_COMMAND veraltet; Pdo\Mysql gibt es ab PHP 8.4.
-                self::mysqlAttribute('ATTR_INIT_COMMAND') => "SET NAMES " . DB_CHARSET
+                // 4.3.6 (INJECT-04): zusammen mit dem Zeichensatz NO_BACKSLASH_ESCAPES aus dem sql_mode der Sitzung nehmen.
+                self::mysqlAttribute('ATTR_INIT_COMMAND') => self::sessionInitCommand((string) DB_CHARSET),
             ];
             
-            $this->pdo = new PDO($dsn, DB_USER, DB_PASS, $options);
+            // Audit 4.3.6 (PERF-08): meldet DDL auch über getPdo()->exec() an den Existenz-Cache.
+            $pdo = new Db\SchemaTrackingPdo($dsn, DB_USER, DB_PASS, $options);
+            $pdo->onSchemaChange(fn (string $sql) => $this->forgetSchemaAfterDdl($sql));
+            $this->pdo = $pdo;
             $this->managedConnection = true;
             $this->lastActivity = microtime(true);
 
@@ -345,6 +373,8 @@ class Database implements DatabaseInterface
             $statement = $this->pdo->query($sql);
         }
         $this->logQueryTelemetry($sql, null, $startedAt);
+        // 4.3.6 (CORE-06): auch query() bestimmt affected_rows().
+        $this->lastStatement = $statement instanceof \PDOStatement ? $statement : null;
 
         return $statement;
     }
@@ -356,8 +386,8 @@ class Database implements DatabaseInterface
     {
         $head = strtoupper(substr(ltrim($sql), 0, 7));
         // Release-Prüfung 4.1.0 (PERF, db:3): Schemaänderungen verwerfen den Request-Cache der Existenzprüfungen.
-        if ($this->schemaExistsCache !== [] && preg_match('/^(?:CREATE|ALTER|DROP|RENAME)\b/', $head) === 1) {
-            $this->schemaExistsCache = [];
+        if (preg_match('/^(?:CREATE|ALTER|DROP|RENAME)\b/', $head) === 1) {
+            $this->forgetSchemaAfterDdl($sql);
             return;
         }
         if (!str_starts_with($head, 'INSERT') && !str_starts_with($head, 'UPDATE')
@@ -423,6 +453,8 @@ class Database implements DatabaseInterface
 
     /**
      * Execute query with parameters (prepared statement)
+     *
+     * 4.3.6 (CORE-06): Die Anweisung gilt danach für affected_rows() (wie insert(), update() und delete()).
      */
     public function execute(string $sql, array $params = []): \PDOStatement
     {
@@ -430,8 +462,23 @@ class Database implements DatabaseInterface
         $stmt = $this->prepare($sql);
         $this->bindParams($stmt, $params);
         $stmt->execute();
+        $this->lastStatement = $stmt;
         $this->logQueryTelemetry($sql, $params, $startedAt);
         return $stmt;
+    }
+
+    /**
+     * 4.3.6 (CORE-06): Lesehelfer (get_row(), get_var(), get_results(), get_col()) laufen über execute(), ändern
+     * affected_rows() aber nicht: ein SELECT dazwischen überschreibt die Zahl der zuletzt geänderten Zeilen nicht.
+     */
+    private function executeRead(string $sql, array $params): \PDOStatement
+    {
+        $previous = $this->lastStatement;
+        try {
+            return $this->execute($sql, $params);
+        } finally {
+            $this->lastStatement = $previous;
+        }
     }
 
     /**
@@ -558,6 +605,8 @@ class Database implements DatabaseInterface
         $sql  = "DELETE FROM `{$table}` WHERE " . implode(' AND ', $whereClauses);
         $stmt = $this->prepare($sql);
         $this->bindParams($stmt, $values);
+        // 4.3.6 (CORE-06): bis 4.3.5 lieferte affected_rows() nach delete() den Wert des letzten insert()/update().
+        $this->lastStatement = $stmt;
         $result = $stmt->execute();
         if ($result) {
             $this->logQueryTelemetry($sql, $values, $startedAt);
@@ -570,7 +619,7 @@ class Database implements DatabaseInterface
      */
     public function get_row(string $query, array $params = []): ?object
     {
-        $stmt = $this->execute($query, $params);
+        $stmt = $this->executeRead($query, $params);
         $result = $stmt->fetch(PDO::FETCH_OBJ);
         return $result ?: null;
     }
@@ -580,7 +629,7 @@ class Database implements DatabaseInterface
      */
     public function get_var(string $query, array $params = []): mixed
     {
-        $stmt = $this->execute($query, $params);
+        $stmt = $this->executeRead($query, $params);
         $result = $stmt->fetchColumn();
         return $result !== false ? $result : null;
     }
@@ -590,7 +639,7 @@ class Database implements DatabaseInterface
      */
     public function get_results(string $query, array $params = []): array
     {
-        $stmt = $this->execute($query, $params);
+        $stmt = $this->executeRead($query, $params);
         return $stmt->fetchAll(PDO::FETCH_OBJ);
     }
 
@@ -599,12 +648,16 @@ class Database implements DatabaseInterface
      */
     public function get_col(string $query, array $params = []): array
     {
-        $stmt = $this->execute($query, $params);
+        $stmt = $this->executeRead($query, $params);
         return $stmt->fetchAll(PDO::FETCH_COLUMN);
     }
 
     /**
-     * Get affected rows from last operation
+     * Zeilenzahl der letzten über execute(), query(), insert(), update() oder delete() (auch die statische Kurzform exec())
+     * ausgeführten Anweisung. Läuft ein SELECT über execute() oder query() (`$db->execute('SELECT …')->fetch()`), gilt danach
+     * dessen rowCount(). Die Lesehelfer get_row(), get_var(), get_results(), get_col(), fetchAll() und fetchOne() ändern den
+     * Wert nicht; Statements aus prepare(), die der Aufrufer selbst ausführt, zählen nicht (dort `rowCount()` des Statements
+     * verwenden).
      */
     public function affected_rows(): int
     {
@@ -687,7 +740,16 @@ class Database implements DatabaseInterface
         if (isset($this->schemaExistsCache[$cacheKey])) {
             return true;
         }
+        // Audit 4.3.6 (PERF-08): Stand aus früheren Requests.
+        $known = $this->persistentSchemaLookup($cacheKey);
+        if ($known !== null) {
+            if ($known) {
+                $this->schemaExistsCache[$cacheKey] = true;
+            }
+            return $known;
+        }
 
+        $queriedAt = microtime(true);
         $exists = (int)($this->get_var(
             'SELECT COUNT(*)
              FROM information_schema.TABLES
@@ -698,6 +760,7 @@ class Database implements DatabaseInterface
         if ($exists) {
             $this->schemaExistsCache[$cacheKey] = true;
         }
+        $this->persistentSchemaRemember($cacheKey, $exists, $queriedAt);
 
         return $exists;
     }
@@ -716,7 +779,15 @@ class Database implements DatabaseInterface
         if (isset($this->schemaExistsCache[$cacheKey])) {
             return true;
         }
+        $known = $this->persistentSchemaLookup($cacheKey);
+        if ($known !== null) {
+            if ($known) {
+                $this->schemaExistsCache[$cacheKey] = true;
+            }
+            return $known;
+        }
 
+        $queriedAt = microtime(true);
         $exists = (int)($this->get_var(
             'SELECT COUNT(*)
              FROM information_schema.COLUMNS
@@ -728,17 +799,207 @@ class Database implements DatabaseInterface
         if ($exists) {
             $this->schemaExistsCache[$cacheKey] = true;
         }
+        $this->persistentSchemaRemember($cacheKey, $exists, $queriedAt);
 
         return $exists;
     }
 
     /**
+     * Audit 4.3.6 (PERF-08): Datei des requestübergreifenden Existenz-Caches ('' ohne ABSPATH). Der Pfad hängt nicht von der
+     * Laufzeitumgebung ab: Die Konsole bereinigt dieselbe Datei, die Web-Requests lesen.
+     * Der Name beginnt mit db_runtime_, damit SchemaManager::clearFlag() ihn bei einer Reparatur mit entfernt.
+     */
+    private function persistentSchemaCacheFile(): string
+    {
+        if (!defined('ABSPATH')) {
+            return '';
+        }
+        $database = defined('DB_NAME') ? (string) DB_NAME : '';
+        $host = defined('DB_HOST') ? (string) DB_HOST : '';
+        $version = class_exists(SchemaManager::class) ? SchemaManager::SCHEMA_VERSION : '';
+
+        return ABSPATH . 'cache/db_runtime_exists_' . preg_replace('/[^a-z0-9_]/i', '', $this->prefix)
+            . substr(hash('sha256', $host . '|' . $database . '|' . $version), 0, 16) . '.flag';
+    }
+
+    /**
+     * Audit 4.3.6 (PERF-08): Nachschlagen und Merken nur im Web-Request. Konsole und Cron lesen den Stand immer direkt aus der
+     * Datenbank (bereinigen die Datei aber, siehe forgetPersistentSchemaCache()).
+     */
+    protected function persistentSchemaCacheEnabled(): bool
+    {
+        return PHP_SAPI !== 'cli' && PHP_SAPI !== 'phpdbg';
+    }
+
+    /**
+     * Audit 4.3.6 (PERF-08): Schemaänderung über diese Klasse oder direkt über die Verbindung (Db\SchemaTrackingPdo):
+     * Request-Cache leeren, im requestübergreifenden Cache die Einträge der Tabelle und alle Fehlanzeigen verwerfen.
+     */
+    private function forgetSchemaAfterDdl(string $sql): void
+    {
+        $this->schemaExistsCache = [];
+        $this->forgetPersistentSchemaCache(self::ddlTables($sql));
+    }
+
+    private function persistentSchemaLookup(string $key): ?bool
+    {
+        if (!$this->persistentSchemaCacheEnabled()) {
+            return null;
+        }
+        if ($this->persistentSchemaCache === null) {
+            $this->persistentSchemaCache = [];
+            $this->persistentSchemaFileLoaded = false;
+            $file = $this->persistentSchemaCacheFile();
+            if ($file !== '' && is_file($file)) {
+                $this->persistentSchemaFileLoaded = true;
+                $decoded = json_decode((string) @file_get_contents($file), true);
+                $this->persistentSchemaCache = is_array($decoded) ? $decoded : [];
+            }
+        }
+        $entry = $this->persistentSchemaCache[$key] ?? null;
+        if (!is_array($entry) || count($entry) !== 2) {
+            return null;
+        }
+        $exists = (bool) $entry[0];
+        $ttl = $exists ? self::SCHEMA_CACHE_HIT_TTL : self::SCHEMA_CACHE_MISS_TTL;
+
+        return ((int) $entry[1]) + $ttl >= time() ? $exists : null;
+    }
+
+    /**
+     * @param float $queriedAt Beginn der information_schema-Abfrage (microtime(true))
+     */
+    private function persistentSchemaRemember(string $key, bool $exists, float $queriedAt): void
+    {
+        if (!$this->persistentSchemaCacheEnabled()) {
+            return;
+        }
+        $file = $this->persistentSchemaCacheFile();
+        if ($file === '') {
+            return;
+        }
+        if ($exists) {
+            // Fehlanzeigen nur in die Datei, nicht in den Stand dieses Requests (er könnte die Tabelle gleich anlegen).
+            $this->persistentSchemaCache ??= [];
+            $this->persistentSchemaCache[$key] = [true, time()];
+        }
+        $dir = dirname($file);
+        if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
+            return;
+        }
+        clearstatcache(true, $file);
+        $present = is_file($file);
+        if (!$present && $this->persistentSchemaFileLoaded) {
+            // Seit dem Lesen gelöscht (Reparatur, Neuinstallation, Wiederherstellung): dieses Ergebnis nicht zurückschreiben.
+            return;
+        }
+        // Einträge anderer Requests übernehmen, die seit dem Lesen dazugekommen sind.
+        $current = $present ? json_decode((string) @file_get_contents($file), true) : [];
+        $merged = (is_array($current) ? $current : []);
+        // Seit Beginn der Abfrage bereinigt (DDL oder flushSchemaCache() in einem anderen Prozess): Ergebnis womöglich veraltet.
+        if ((float) ($merged['_flushed'] ?? 0) >= $queriedAt) {
+            return;
+        }
+        $merged[$key] = [$exists, time()];
+        if (@file_put_contents($file, (string) json_encode($merged), LOCK_EX) !== false) {
+            $this->persistentSchemaFileLoaded = true;
+        }
+    }
+
+    /**
+     * Verwirft den requestübergreifenden Existenz-Cache: ohne Angaben ganz, sonst die Einträge der genannten Tabellen und alle
+     * Fehlanzeigen. Läuft auch auf der Konsole (DDL aus Cron, `backup:restore`, `schema:update`), damit Web-Requests danach den
+     * neuen Stand sehen. Hält den Zeitpunkt in `_flushed` fest (siehe persistentSchemaRemember()).
+     *
+     * @param list<string> $tables
+     */
+    private function forgetPersistentSchemaCache(array $tables = []): void
+    {
+        $this->persistentSchemaCache = null;
+        $file = $this->persistentSchemaCacheFile();
+        if ($file === '') {
+            return;
+        }
+        clearstatcache(true, $file);
+        $marker = ['_flushed' => microtime(true)];
+        if (!is_file($file)) {
+            // Ohne Datei nichts zu verwerfen. Den Zeitpunkt trotzdem festhalten, damit ein laufender Request keine vor dieser
+            // Änderung gelesene Fehlanzeige anlegt; neu anlegen nur, wenn die Datei danach dem Web-Benutzer gehört.
+            if ($this->mayCreatePersistentSchemaFile(dirname($file))) {
+                @file_put_contents($file, (string) json_encode($marker), LOCK_EX);
+            }
+            return;
+        }
+        $current = $tables === [] ? [] : json_decode((string) @file_get_contents($file), true);
+        $kept = [];
+        foreach (is_array($current) ? $current : [] as $key => $entry) {
+            if (!is_array($entry) || empty($entry[0])) {
+                continue;
+            }
+            $name = (string) preg_replace('/^[tc]:([^.]*).*$/', '$1', (string) $key);
+            if (in_array(strtolower($name), $tables, true)) {
+                continue;
+            }
+            $kept[$key] = $entry;
+        }
+        // Bestehende Datei überschreiben (Eigentümer bleibt erhalten, auch wenn die Konsole unter einem anderen Benutzer läuft).
+        if (@file_put_contents($file, (string) json_encode($marker + $kept), LOCK_EX) === false) {
+            @unlink($file);
+        }
+    }
+
+    /**
+     * Neue Cache-Datei nur im Web-Request oder auf der Konsole unter dem Eigentümer von cache/ anlegen (sonst gehörte sie z. B.
+     * root, und der Webserver könnte sie nicht mehr fortschreiben).
+     */
+    private function mayCreatePersistentSchemaFile(string $dir): bool
+    {
+        if (!is_dir($dir)) {
+            return false;
+        }
+        if ($this->persistentSchemaCacheEnabled()) {
+            return true;
+        }
+        if (!function_exists('posix_geteuid')) {
+            return false;
+        }
+        $owner = @fileowner($dir);
+
+        return $owner !== false && $owner === posix_geteuid();
+    }
+
+    /**
+     * Tabellen einer DDL-Anweisung (CREATE/ALTER/DROP/RENAME TABLE …); leer, wenn nicht eindeutig (dann wird alles verworfen).
+     *
+     * @return list<string>
+     */
+    private static function ddlTables(string $sql): array
+    {
+        $tables = [];
+        if (preg_match('/^\s*(?:CREATE\s+(?:TEMPORARY\s+)?TABLE(?:\s+IF\s+NOT\s+EXISTS)?|ALTER\s+TABLE|DROP\s+(?:TEMPORARY\s+)?TABLE(?:\s+IF\s+EXISTS)?|RENAME\s+TABLE)\s+(.+)$/is', $sql, $m) !== 1) {
+            return [];
+        }
+        $list = preg_split('/[\s(]/', trim($m[1]), 2)[0] ?? '';
+        if (preg_match('/^RENAME/i', ltrim($sql)) === 1 || preg_match('/^DROP/i', ltrim($sql)) === 1) {
+            preg_match_all('/`?([A-Za-z0-9_]+)`?\s*(?:,|\bTO\b|$)/i', $m[1], $all);
+            $tables = $all[1] ?? [];
+        } else {
+            $tables = [trim($list, '`')];
+        }
+        $tables = array_values(array_filter(array_map('strtolower', $tables), static fn (string $t): bool => preg_match('/^[a-z0-9_]+$/', $t) === 1));
+
+        return $tables;
+    }
+
+    /**
      * Release-Prüfung 4.1.0 (PERF, db:3): verwirft den Request-Cache der Existenzprüfungen, z. B. nach
-     * Schemaänderungen über getPdo()->exec(), die noteWrite() nicht sieht.
+     * Schemaänderungen über eine eigene PDO-Verbindung, die weder noteWrite() noch Db\SchemaTrackingPdo sieht.
+     * Audit 4.3.6 (PERF-08): verwirft auch den requestübergreifenden Cache in cache/ – im Web-Request wie auf der Konsole.
      */
     public function flushSchemaCache(): void
     {
         $this->schemaExistsCache = [];
+        $this->forgetPersistentSchemaCache();
     }
 
     /**
@@ -849,7 +1110,7 @@ class Database implements DatabaseInterface
     public static function fetchAll(string $query, array $params = []): array
     {
         $db = self::instance();
-        $stmt = $db->execute($query, $params);
+        $stmt = $db->executeRead($query, $params);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
@@ -859,7 +1120,7 @@ class Database implements DatabaseInterface
     public static function fetchOne(string $query, array $params = []): ?array
     {
         $db = self::instance();
-        $stmt = $db->execute($query, $params);
+        $stmt = $db->executeRead($query, $params);
         $result = $stmt->fetch(PDO::FETCH_ASSOC);
         return $result ?: null;
     }
@@ -875,6 +1136,69 @@ class Database implements DatabaseInterface
         }
         $stmt = $db->execute($query, $params);
         return $stmt->rowCount() >= 0;
+    }
+
+    /**
+     * 4.3.6 (INJECT-04): Init-Befehl jeder Verbindung. Setzt den Zeichensatz und nimmt `NO_BACKSLASH_ESCAPES` aus dem sql_mode
+     * der Sitzung: `cms_escape_like()`, `PDO::quote()` und die Dumps der Sicherung maskieren mit Backslash. Steht der Modus
+     * in der Serverkonfiguration, wirkten Suchbegriffe mit `%` oder `_` unter MySQL sonst als Platzhalter. Strikte Modi
+     * bleiben unverändert.
+     */
+    public static function sessionInitCommand(string $charset): string
+    {
+        $charset = preg_replace('/[^A-Za-z0-9_]/', '', $charset) ?: 'utf8mb4';
+
+        return 'SET NAMES ' . $charset . ", @@SESSION.sql_mode = TRIM(BOTH ',' FROM REPLACE(CONCAT(',', @@SESSION.sql_mode, ','), ',NO_BACKSLASH_ESCAPES,', ','))";
+    }
+
+    /**
+     * 4.3.6 (INJECT-04): Maskiert `%`, `_` und das Escape-Zeichen für `LIKE ? ESCAPE '!'`. Das Ausrufezeichen wirkt unabhängig
+     * vom sql_mode (auch unter NO_BACKSLASH_ESCAPES) gleich.
+     */
+    public static function escapeLike(string $value): string
+    {
+        return str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $value);
+    }
+
+    /**
+     * 4.3.6 (INJECT-02): LIKE-Muster für alle Tabellen mit dem Präfix, für `LIKE ? ESCAPE '!'`. Ohne Maskierung ist `_` im
+     * Präfix ein Platzhalter: `cms_%` traf auch `cms2_posts` oder `cmsold_users` einer anderen Installation.
+     */
+    public static function prefixLikePattern(string $prefix): string
+    {
+        return self::escapeLike($prefix) . '%';
+    }
+
+    /**
+     * 4.3.6 (INJECT-01/02): Gehört die Tabelle zur Installation mit diesem Präfix? Groß-/Kleinschreibung zählt nicht
+     * (lower_case_table_names = 1 speichert `CMS_users` als `cms_users`). Ohne Präfix gehört jede Tabelle dazu.
+     */
+    public static function hasTablePrefix(string $table, string $prefix): bool
+    {
+        return $table !== '' && ($prefix === '' || strncasecmp($table, $prefix, strlen($prefix)) === 0);
+    }
+
+    /**
+     * 4.3.6 (INJECT-01/02/03): Tabellen dieser Installation (Präfix DB_PREFIX), sortiert. Ohne `$baseTablesOnly` auch Views.
+     *
+     * @return list<string>
+     */
+    public function prefixedTableNames(bool $baseTablesOnly = true): array
+    {
+        $names = $this->get_col(
+            "SELECT TABLE_NAME AS table_name
+             FROM information_schema.TABLES
+             WHERE TABLE_SCHEMA = DATABASE()
+               AND TABLE_NAME LIKE ? ESCAPE '!'" . ($baseTablesOnly ? "
+               AND TABLE_TYPE = 'BASE TABLE'" : '') . '
+             ORDER BY TABLE_NAME ASC',
+            [self::prefixLikePattern($this->prefix)]
+        );
+
+        return array_values(array_filter(
+            array_map('strval', $names),
+            fn (string $name): bool => self::hasTablePrefix($name, $this->prefix)
+        ));
     }
 
     /**

@@ -237,6 +237,15 @@ final class NewsletterRepository
      */
     public function subscribe(array $input, bool $doubleOptIn): array
     {
+        return $this->subscribeAttempt($input, $doubleOptIn, 0);
+    }
+
+    /**
+     * @param array<string, mixed> $input
+     * @return array{success: bool, id?: int, send_confirmation?: bool, error?: string}
+     */
+    private function subscribeAttempt(array $input, bool $doubleOptIn, int $attempt): array
+    {
         $email = self::normalizeEmail($input['email']);
         if ($email === '') {
             return ['success' => false, 'error' => 'invalid'];
@@ -279,9 +288,27 @@ final class NewsletterRepository
 
         if ($existing !== null) {
             // Früher abgemeldet/unzustellbar oder unbestätigt: neue Einwilligung, neues Token.
+            // Audit 4.3.6 RACE-03: Der Übergang gelingt nur, solange der Eintrag noch den gelesenen Status hat. So rotiert bei
+            // parallelen Anmeldungen genau eine Anfrage das Token; die übrigen behandeln den Eintrag danach als unbestätigt
+            // (keine weitere Rotation, die Mail trägt das gültige Token). `optin_sent_at` wird geleert: Die neue Anmeldung
+            // bekommt ihre Bestätigungsmail auch dann, wenn die letzte Mail (an das alte, jetzt ungültige Token) keine
+            // 10 Minuten zurückliegt. Die 10-Minuten-Sperre gilt ab dieser Mail wieder.
             $values['optin_token'] = self::newToken();
+            if ($status === 'pending') {
+                $values['optin_sent_at'] = null;
+            }
             $sets = implode(', ', array_map(static fn (string $c): string => "{$c} = ?", array_keys($values)));
-            $this->db->execute("UPDATE {$this->p}newsletter_subscribers SET {$sets} WHERE id = ?", [...array_values($values), (int) $existing['id']]);
+            $changed = $this->db->execute(
+                "UPDATE {$this->p}newsletter_subscribers SET {$sets} WHERE id = ? AND status = ?",
+                [...array_values($values), (int) $existing['id'], (string) $existing['status']]
+            )->rowCount();
+            if ($changed === 0) {
+                // Eine parallele Anfrage hat den Status inzwischen geändert: mit dem neuen Stand neu entscheiden (meist
+                // „unbestätigt“, also Mail nur, wenn noch keine beansprucht ist).
+                return $attempt < 3
+                    ? $this->subscribeAttempt($input, $doubleOptIn, $attempt + 1)
+                    : ['success' => true, 'id' => (int) $existing['id'], 'send_confirmation' => false];
+            }
             $id = (int) $existing['id'];
         } else {
             $values['optin_token'] = self::newToken();
@@ -302,6 +329,42 @@ final class NewsletterRepository
     public function markConfirmationSent(int $id): void
     {
         $this->db->execute("UPDATE {$this->p}newsletter_subscribers SET optin_sent_at = NOW() WHERE id = ?", [$id]);
+    }
+
+    /**
+     * Audit 4.3.6 RACE-03: beansprucht den Versand einer Bestätigungsmail atomar, bevor sie verschickt wird. Gelingt nur für einen
+     * unbestätigten Eintrag, dessen letzte Bestätigungsmail mindestens CONFIRMATION_RESEND_LOCK Sekunden zurückliegt (oder der noch
+     * keine bekam); `$force` (Admin) übergeht die Sperre. Parallele Anmeldungen derselben Adresse lasen früher alle denselben
+     * Zeitstempel und verschickten je eine Mail. Liefert den vorigen Wert von `optin_sent_at` (für releaseConfirmationSend())
+     * oder `false`, wenn ein anderer Versand die Sperre hält.
+     */
+    public function claimConfirmationSend(int $id, bool $force = false, ?int $now = null): string|null|false
+    {
+        $now ??= time();
+        $previous = $this->db->get_var("SELECT optin_sent_at FROM {$this->p}newsletter_subscribers WHERE id = ? AND status = 'pending'", [$id]);
+        if ($previous === null && !$this->hasPendingSubscriber($id)) {
+            return false;
+        }
+        $stamp = date('Y-m-d H:i:s', $now);
+        $sql = "UPDATE {$this->p}newsletter_subscribers SET optin_sent_at = ? WHERE id = ? AND status = 'pending'";
+        $params = [$stamp, $id];
+        if (!$force) {
+            $sql .= ' AND (optin_sent_at IS NULL OR optin_sent_at <= ?)';
+            $params[] = date('Y-m-d H:i:s', $now - self::CONFIRMATION_RESEND_LOCK);
+        }
+
+        return $this->db->execute($sql, $params)->rowCount() === 1 ? ($previous === null ? null : (string) $previous) : false;
+    }
+
+    /** Gibt eine Beanspruchung zurück, deren Mail nicht versendet werden konnte (voriger Wert von `optin_sent_at`). */
+    public function releaseConfirmationSend(int $id, ?string $previous): void
+    {
+        $this->db->execute("UPDATE {$this->p}newsletter_subscribers SET optin_sent_at = ? WHERE id = ?", [$previous, $id]);
+    }
+
+    private function hasPendingSubscriber(int $id): bool
+    {
+        return (int) $this->db->get_var("SELECT COUNT(*) FROM {$this->p}newsletter_subscribers WHERE id = ? AND status = 'pending'", [$id]) > 0;
     }
 
     /**

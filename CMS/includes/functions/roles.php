@@ -175,6 +175,9 @@ function cms_get_default_role_definitions(): array {
                 'community.ban' => true,
                 'community.manage' => true,
                 'community.view_private_data' => true,
+                // Audit 4.3.6 (ACCESS-06, F8-10): Rechnungen anlegen, stornieren, erneut senden. „admin“ hat es ohnehin implizit;
+                // anderen Rollen wird es nicht automatisch erteilt (`invoices.view` bleibt lesend).
+                'invoices.manage' => true,
             ],
         ],
         'editor' => [
@@ -201,6 +204,8 @@ function cms_get_default_role_definitions(): array {
                 'media.upload' => true,
                 'media.delete' => true,
                 'media.settings' => true,
+                // Audit 4.3.6 (AIHUB-10, Entscheidung F8-8): derzeit nur Admin. Die KI-Endpunkte verlangen zuerst die Rolle
+                // „admin“; diese Rechte wirken für Redakteure erst mit der KI-Freigabe für weitere Rollen (geplant für 4.4).
                 'use_ai_translation' => true,
                 'use_ai_rewrite' => true,
                 'use_ai_summary' => true,

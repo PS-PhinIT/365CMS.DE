@@ -67,7 +67,7 @@ $imageStatusId = $inputId . '_status';
         </div>
 
     <?php elseif ($fieldType === 'number'): ?>
-        <input type="number" id="<?php echo $safeInputId; ?>" name="<?php echo $safeInputName; ?>" value="<?php echo htmlspecialchars($fieldValue, ENT_QUOTES); ?>" class="form-control" step="1" inputmode="numeric">
+        <input type="number" id="<?php echo $safeInputId; ?>" name="<?php echo $safeInputName; ?>" value="<?php echo htmlspecialchars($fieldValue, ENT_QUOTES); ?>" class="form-control" step="1" inputmode="numeric"<?php echo isset($field['min']) ? ' min="' . (int) $field['min'] . '"' : ''; ?><?php echo isset($field['max']) ? ' max="' . (int) $field['max'] . '"' : ''; ?>>
 
     <?php else: ?>
         <input type="<?php echo htmlspecialchars($fieldType, ENT_QUOTES); ?>" id="<?php echo $safeInputId; ?>" name="<?php echo $safeInputName; ?>" value="<?php echo htmlspecialchars($fieldValue, ENT_QUOTES); ?>" class="form-control">

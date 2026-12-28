@@ -184,8 +184,11 @@ final class EmailVerificationService
             return false;
         }
 
+        // Audit 4.3.6 RACE-02: atomar (Reservierung unter Datenbanksperre, bestätigt durch recordDbRateLimitAttempt()), sonst
+        // kamen parallele Anmeldungen alle unter der Grenze an. Ohne nutzbare Datenbank: Grenze in der Sitzung.
         $identifier = 'uid:' . $userId;
-        if (!$this->checkIdentifierRateLimit($identifier, 'email_verify_resend', self::RESEND_LIMIT, self::RESEND_WINDOW)) {
+        $sessionLimit = static fn (): bool => Security::checkRateLimit('email_verify_resend_' . hash('sha256', $identifier), self::RESEND_LIMIT, self::RESEND_WINDOW);
+        if (!Security::checkDbIdentifierRateLimit($identifier, 'email_verify_resend', self::RESEND_LIMIT, self::RESEND_WINDOW, $sessionLimit)) {
             return false;
         }
         Security::recordDbRateLimitAttempt(Security::getClientIp(), 'email_verify_resend', $identifier);
@@ -475,24 +478,6 @@ final class EmailVerificationService
             "SELECT id, username, email, display_name FROM {$this->prefix}users WHERE id = ? AND status = ? LIMIT 1",
             [$userId, self::STATUS_UNVERIFIED]
         );
-    }
-
-    private function checkIdentifierRateLimit(string $identifier, string $action, int $maxAttempts, int $timeWindow): bool
-    {
-        try {
-            $count = (int) $this->db->get_var(
-                "SELECT COUNT(*) FROM {$this->prefix}login_attempts WHERE username = ? AND action = ? AND attempted_at >= ?",
-                [
-                    Security::normalizeRateLimitIdentifier($identifier),
-                    Security::normalizeRateLimitAction($action),
-                    date('Y-m-d H:i:s', time() - $timeWindow),
-                ]
-            );
-
-            return $count < $maxAttempts;
-        } catch (\Throwable) {
-            return Security::checkRateLimit($action . '_' . hash('sha256', $identifier), $maxAttempts, $timeWindow);
-        }
     }
 
     private function getMeta(int $userId, string $key): ?string

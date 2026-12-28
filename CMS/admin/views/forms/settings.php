@@ -78,7 +78,7 @@ $fmMailTemplates = [
         <div class="card-header"><h3 class="card-title"><?= $fmT('forms.settings.section_privacy') ?></h3></div>
         <div class="card-body">
             <div class="row g-3">
-                <div class="col-md-6"><?= $fmInput('privacy_url', 'forms.settings.privacy_url', 'text', 500, 'forms.settings.privacy_url_hint', '/datenschutz') ?></div>
+                <div class="col-md-6"><?= $fmInput('privacy_url', 'forms.settings.privacy_url', 'text', 500, 'forms.settings.privacy_url_hint_legal') ?></div>
                 <div class="col-12"></div>
                 <?php foreach ($fmLocales as $fmLocale => $fmLocaleLabel): ?>
                     <div class="col-md-6">

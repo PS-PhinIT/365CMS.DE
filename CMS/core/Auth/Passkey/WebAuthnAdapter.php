@@ -31,6 +31,10 @@ final class WebAuthnAdapter
     /** Spalten von `passkey_credentials` nach synchronizeCredentialsSchema(). */
     private const CREDENTIAL_COLUMNS = ['id', 'user_id', 'credential_id', 'public_key', 'sign_count', 'aaguid', 'attestation_fmt', 'name', 'created_at', 'last_used_at', 'user_verified'];
 
+    /** Audit 4.3.6 AUTH-03: feste Meldungen statt Ausnahmetexten der Bibliothek oder der Datenbank. */
+    public const REGISTRATION_INVALID_MESSAGE = 'Der Passkey konnte nicht geprüft werden. Bitte erneut versuchen.';
+    public const REGISTRATION_STORE_FAILED_MESSAGE = 'Der Passkey konnte nicht gespeichert werden. Bitte erneut versuchen.';
+
     private ?bool $credentialsTableAvailable = null;
     /** @var array<string, bool>|null */
     private ?array $credentialsTableColumns = null;
@@ -156,23 +160,53 @@ final class WebAuthnAdapter
                 false,  // requireUserVerification
                 true    // requireUserPresent
             );
+        } catch (\Throwable $e) {
+            // WebAuthnException und Folgefehler (z. B. ungültige Challenge): Details ins Protokoll, feste Meldung an den Nutzer.
+            $this->logRegistrationFailure($userId, 'invalid', $e);
 
+            return self::REGISTRATION_INVALID_MESSAGE;
+        }
+
+        // Audit 4.3.6 AUTH-03: Erfolg erst nach gespeicherter Zeile melden. `Database::insert()` liefert bei Fehlern false statt
+        // einer Ausnahme; vorher hieß es „Passkey gespeichert“, ohne dass das Konto einen Faktor hatte.
+        try {
             $this->storeCredential($userId, $data, $credentialName);
+        } catch (\Throwable $e) {
+            $this->logRegistrationFailure($userId, 'store', $e);
 
+            return self::REGISTRATION_STORE_FAILED_MESSAGE;
+        }
+
+        AuditLogger::instance()->log(
+            AuditLogger::CAT_SECURITY,
+            'passkey_registered',
+            'Passkey registriert: ' . ($credentialName ?: 'Unbenannt'),
+            'user',
+            $userId
+        );
+
+        return true;
+    }
+
+    /** Details nur ins Protokoll (Kanal `passkey`) und ins Audit-Log, nicht an den Nutzer. */
+    private function logRegistrationFailure(int $userId, string $stage, \Throwable $e): void
+    {
+        \CMS\Logger::instance()->withChannel('passkey')->warning('Passkey registration failed.', [
+            'user_id' => $userId,
+            'stage' => $stage,
+            'exception' => $e,
+        ]);
+        try {
             AuditLogger::instance()->log(
                 AuditLogger::CAT_SECURITY,
-                'passkey_registered',
-                'Passkey registriert: ' . ($credentialName ?: 'Unbenannt'),
+                'passkey_registration_failed',
+                $stage === 'store' ? 'Passkey konnte nicht gespeichert werden.' : 'Passkey-Registrierung abgelehnt.',
                 'user',
-                $userId
+                $userId,
+                ['stage' => $stage, 'error' => $e::class],
+                'warning'
             );
-
-            return true;
-
-        } catch (WebAuthnException $e) {
-            return 'WebAuthn-Fehler: ' . $e->getMessage();
-        } catch (\Throwable $e) {
-            return 'Passkey konnte nicht gespeichert werden: ' . $e->getMessage();
+        } catch (\Throwable) {
         }
     }
 
@@ -184,7 +218,7 @@ final class WebAuthnAdapter
      * @param array<string> $credentialIds Base64-kodierte Credential-IDs (leer = alle)
      * @return array{options: \stdClass, challenge: string}
      */
-    public function getAuthenticationOptions(array $credentialIds = []): array
+    public function getAuthenticationOptions(array $credentialIds = [], bool $requireUserVerification = false): array
     {
         $wa = $this->getWebAuthn();
 
@@ -193,7 +227,8 @@ final class WebAuthnAdapter
             $credentialIds
         );
 
-        $options = $wa->getGetArgs($bufferIds, 60);
+        // Audit 4.3.6 AUTH-01: Als zweiter Schritt (`/mfa-challenge`) verlangt die Abfrage User Verification (PIN/Biometrie).
+        $options = $wa->getGetArgs($bufferIds, 60, true, true, true, true, true, $requireUserVerification ? 'required' : 'preferred');
         $challenge = bin2hex($wa->getChallenge()->getBinaryString());
 
         return [
@@ -213,7 +248,8 @@ final class WebAuthnAdapter
         string $signature,
         string $credentialPublicKey,
         string $challenge,
-        int $prevSignCount
+        int $prevSignCount,
+        bool $requireUserVerification = false
     ): bool|string {
         if (!self::isExpectedOrigin($clientDataJSON, (string) SITE_URL)) {
             return 'WebAuthn-Fehler: Die Origin passt nicht zu dieser Website.';
@@ -230,7 +266,7 @@ final class WebAuthnAdapter
                 $credentialPublicKey,
                 $challengeBuffer,
                 $prevSignCount,
-                false,  // requireUserVerification
+                $requireUserVerification,
                 true    // requireUserPresent
             );
 
@@ -301,7 +337,9 @@ final class WebAuthnAdapter
         if (isset($this->credentialsTableColumns['user_verified'])) {
             $row['user_verified'] = !empty($data->userVerified) ? 1 : 0;
         }
-        $db->insert('passkey_credentials', $row);
+        if ($db->insert('passkey_credentials', $row) === false) {
+            throw new \RuntimeException('Passkey konnte nicht gespeichert werden.');
+        }
     }
 
     /**
@@ -341,6 +379,27 @@ final class WebAuthnAdapter
             "SELECT credential_id FROM {$db->getPrefix()}passkey_credentials WHERE user_id = ?"
         );
         $stmt->execute([$userId]);
+        return array_column($stmt->fetchAll(\PDO::FETCH_ASSOC), 'credential_id');
+    }
+
+    /**
+     * Audit 4.3.6 AUTH-01: Credential-IDs (Base64) der Passkeys mit User Verification eines Kontos – die Passkeys, die als
+     * zweiter Faktor gelten und auf `/mfa-challenge` abgefragt werden.
+     *
+     * @return array<string>
+     */
+    public function getUserVerifiedCredentialIdsForUser(int $userId): array
+    {
+        if ($userId <= 0 || !$this->ensureCredentialsTable() || !isset($this->credentialsTableColumns['user_verified'])) {
+            return [];
+        }
+
+        $db = Database::instance();
+        $stmt = $db->prepare(
+            "SELECT credential_id FROM {$db->getPrefix()}passkey_credentials WHERE user_id = ? AND user_verified = 1"
+        );
+        $stmt->execute([$userId]);
+
         return array_column($stmt->fetchAll(\PDO::FETCH_ASSOC), 'credential_id');
     }
 
@@ -492,16 +551,16 @@ final class WebAuthnAdapter
         $table = $db->getPrefix() . 'passkey_credentials';
 
         try {
-            $stmt = $db->getPdo()->query("SHOW TABLES LIKE " . $db->getPdo()->quote($table));
-            if ($stmt !== false && $stmt->fetchColumn() !== false) {
+            // 4.3.6 (INJECT-02): exakter Vergleich statt `SHOW TABLES LIKE` (`_` wäre dort ein Platzhalter: `cms_passkey_credentials`
+            // traf auch `cmsxpasskey_credentials` einer anderen Installation, und die eigene Tabelle wurde nie angelegt).
+            if ($db->tableExists($table)) {
                 $this->credentialsTableAvailable = $this->synchronizeCredentialsSchema($table);
                 return $this->credentialsTableAvailable;
             }
 
             $this->createTable();
 
-            $stmt = $db->getPdo()->query("SHOW TABLES LIKE " . $db->getPdo()->quote($table));
-            $tableExists = $stmt !== false && $stmt->fetchColumn() !== false;
+            $tableExists = $db->tableExists($table);
             $this->credentialsTableAvailable = $tableExists && $this->synchronizeCredentialsSchema($table);
 
             if (!$this->credentialsTableAvailable) {

@@ -475,6 +475,11 @@ T::run('Audit 4.3 REST-06 (B): Inhalt, Metadaten und Zuordnung je Eintrag in ein
     T::same([0, 1], [$count($db, 'SELECT COUNT(*) FROM cms_comments'), $r['errors'] ?? null], 'zweiter Lauf: Zuordnung des Kommentars scheitert, Kommentar zurückgenommen, 1 Fehler');
     $finish(...$start('kommentar.xml', $xml, $withDuplicates));
     T::same([1, 1], [$count($db, 'SELECT COUNT(*) FROM cms_comments'), $count($db, "SELECT COUNT(*) FROM cms_import_items WHERE target_type = 'comment'")], 'dritter Lauf: Kommentar genau einmal, mit Zuordnung');
+    // Zieladresse des Kommentars: ?comment=<id> lässt die Beitragsseite die Kommentarseite wählen, auf der er steht (ab Position 51
+    // nicht mehr Seite 1); nur „#comment-<id>“ landete oben auf Seite 1.
+    $commentId = (int) $db->get_var('SELECT id FROM cms_comments LIMIT 1');
+    $commentTarget = (string) $db->get_var("SELECT target_url FROM cms_import_items WHERE target_type = 'comment'");
+    T::check($commentId > 0 && str_ends_with($commentTarget, '?comment=' . $commentId . '#comment-' . $commentId) && substr_count($commentTarget, '?') === 1, 'Kommentar-Ziel: Beitragsadresse mit ?comment=<id>#comment-<id>', $commentTarget);
 });
 
 T::run('Oberfläche: importer.js sendet weiter, wartet bei busy, wiederholt Fehler (Browser)', static function (): void {
@@ -650,6 +655,9 @@ T::run('Tabelle von vor 4.3.0: Spalten werden ergänzt', static function () use 
     CMS_Importer_DB::create_tables();
     T::check(true, 'zweiter Aufruf ohne Fehler');
 });
+
+// Audit 4.3.6 (AP-436-16): Bereinigung, Dateierkennung, Schemastand, Schritt-Import unter der Sperre.
+require __DIR__ . '/audit436.php';
 
 T::run('Abnahme: ' . ((int) (getenv('CMS_TEST_IMPORT_ITEMS') ?: 5600)) . ' Einträge in Schritten, zweiter Lauf überspringt alles', static function () use ($dbReady): void {
     if (!$dbReady) {

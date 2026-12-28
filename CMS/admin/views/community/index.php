@@ -194,9 +194,9 @@ $failure = static function (mixed $result): ?string {
                 <?= $formOpen('resolve_report', ['id' => $firstId, 'up_to' => $lastId]) ?>
                     <label class="visually-hidden" for="rr-status"><?= $e(I18n::t('community.admin.reports.result')) ?></label>
                     <select class="form-select w-auto" id="rr-status" name="status">
-                        <option value="valid"><?= $e(I18n::t('community.admin.reports.status_valid')) ?></option>
-                        <option value="resolved"><?= $e(I18n::t('community.report.status.resolved')) ?></option>
-                        <option value="invalid"><?= $e(I18n::t('community.admin.reports.status_invalid')) ?></option>
+                        <?php foreach (\CMS\Services\Community\Service\ReportService::RESOLUTIONS as $resolution): ?>
+                            <option value="<?= $e($resolution) ?>"><?= $e(I18n::t('community.report.status.' . $resolution)) ?></option>
+                        <?php endforeach; ?>
                     </select>
                     <label class="visually-hidden" for="rr-note"><?= $e(I18n::t('community.admin.reports.note')) ?></label>
                     <input class="form-control w-auto" id="rr-note" type="text" name="reason" maxlength="500" placeholder="<?= $e(I18n::t('community.admin.reports.note_optional')) ?>">

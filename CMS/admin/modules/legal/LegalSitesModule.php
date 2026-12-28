@@ -1720,7 +1720,15 @@ class LegalSitesModule
 
         switch ($type) {
             case 'privacy':
-                $this->saveSetting('cookie_policy_url', $this->buildRelativePageUrl($pageId, '/datenschutz'));
+                $privacyPath = $this->buildRelativePageUrl($pageId, '/datenschutz');
+                $this->saveSetting('cookie_policy_url', $privacyPath);
+                // Audit 4.3.6 (REFS-18): auch der Einwilligungs-Link von Kontaktformular und Newsletter (vorher fest /datenschutz).
+                try {
+                    \CMS\Services\SettingsService::getInstance()->set(\CMS\Services\Forms\FormSettings::GROUP, 'privacy_url', $privacyPath);
+                    \CMS\Services\Forms\FormSettings::flush();
+                } catch (\Throwable) {
+                    // Formular-Einstellungen fehlen (Altinstallation); der Link folgt dann der Zuordnung privacy_page_id.
+                }
                 break;
 
             case 'terms':

@@ -2,8 +2,8 @@
  * Meridian CMS Default – Theme JavaScript
  *
  * Vanilla ES2020+, kein jQuery, kein externes Framework.
- * Enthält: Mobile Navigation, Sticky Header, Suche, Dropdown,
- *          Passwort-Toggle, Copy-Link, Scroll-To-Top, Cookie-Banner.
+ * Enthält: Suche (Sofortfilter), Mobile Navigation, Untermenüs, Header-Suche,
+ *          Passwort-Toggle, Scroll-To-Top, Sprunglink und Anker.
  */
 
 'use strict';
@@ -93,87 +93,63 @@
     if (mobileNavClose)  mobileNavClose.addEventListener('click', closeMobileNav);
     if (mobileNavOverlay) mobileNavOverlay.addEventListener('click', closeMobileNav);
 
-    // ESC schließt mobile Nav
+    // ── Desktop-Untermenüs (.nav-group im Header) ──────────────────────────
+    // Ohne Skript öffnet CSS das Untermenü bei Zeiger (:hover) und Tastaturfokus (:focus-within). Das Skript ergänzt den Zustand
+    // für Screenreader (aria-haspopup, aria-expanded) und schließt das Untermenü mit Escape (Audit 4.3.6, THEME-23).
+
+    const navGroups = $$('.nav-group');
+
+    function setNavGroup(group, open) {
+        const link = group.querySelector(':scope > a');
+        if (link) link.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+
+    navGroups.forEach((group) => {
+        const link = group.querySelector(':scope > a');
+        const dropdown = group.querySelector(':scope > .nav-dropdown');
+        if (!link || !dropdown) return;
+
+        link.setAttribute('aria-haspopup', 'true');
+        link.setAttribute('aria-expanded', 'false');
+
+        group.addEventListener('mouseenter', () => {
+            group.classList.remove('is-dismissed');
+            setNavGroup(group, true);
+        });
+        group.addEventListener('mouseleave', () => {
+            if (!group.contains(document.activeElement) || group.classList.contains('is-dismissed')) setNavGroup(group, false);
+        });
+        group.addEventListener('focusin', () => {
+            if (!group.classList.contains('is-dismissed')) setNavGroup(group, true);
+        });
+        group.addEventListener('focusout', (event) => {
+            if (group.contains(event.relatedTarget)) return;
+            group.classList.remove('is-dismissed');
+            if (!group.matches(':hover')) setNavGroup(group, false);
+        });
+        group.addEventListener('keydown', (event) => {
+            if (event.key !== 'Escape' || group.classList.contains('is-dismissed')) return;
+            group.classList.add('is-dismissed');
+            setNavGroup(group, false);
+            link.focus();
+            // Escape gehört dem Untermenü: Suche und Mobilmenü bleiben unberührt.
+            event.stopPropagation();
+        });
+    });
+
+    // ── Escape: schließt nur, was offen ist ───────────────────────────────
+    // Ohne diese Prüfung holte Escape den Fokus aus jedem Formularfeld in den Suchknopf (Audit 4.3.6, THEME-04).
+
     document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') {
+        if (e.key !== 'Escape') return;
+        if (mobileNavPanel && mobileNavPanel.classList.contains('is-open')) {
             closeMobileNav();
+            return;
+        }
+        if (headerSearch && headerSearch.classList.contains('is-open')) {
             closeSearch();
         }
     });
-
-    // ── Desktop Dropdown-Navigation ────────────────────────────────────────
-
-    $$('.nav-item.has-dropdown').forEach((item) => {
-        const link    = $('[aria-haspopup]', item);
-        const dropdown = $('.nav-dropdown', item);
-        if (!link || !dropdown) return;
-
-        let closeTimer;
-
-        function openDropdown() {
-            clearTimeout(closeTimer);
-            link.setAttribute('aria-expanded', 'true');
-            dropdown.classList.add('is-open');
-        }
-
-        function scheduleClose() {
-            closeTimer = setTimeout(() => {
-                link.setAttribute('aria-expanded', 'false');
-                dropdown.classList.remove('is-open');
-            }, 150);
-        }
-
-        item.addEventListener('mouseenter', openDropdown);
-        item.addEventListener('mouseleave', scheduleClose);
-        dropdown.addEventListener('mouseenter', () => clearTimeout(closeTimer));
-
-        // Keyboard-Zugänglichkeit
-        link.addEventListener('click', (e) => {
-            const isOpen = link.getAttribute('aria-expanded') === 'true';
-            if (isOpen) {
-                link.setAttribute('aria-expanded', 'false');
-                dropdown.classList.remove('is-open');
-            } else {
-                openDropdown();
-            }
-            // Nur unterdrücken wenn es kein echter Link-Klick ist
-            if (link.tagName === 'BUTTON') {
-                e.preventDefault();
-            }
-        });
-
-        // Focus-trap: Schließen wenn Fokus raus
-        item.addEventListener('focusout', (e) => {
-            if (!item.contains(e.relatedTarget)) {
-                scheduleClose();
-            }
-        });
-    });
-
-    // Alle Dropdowns schließen bei Klick außerhalb
-    document.addEventListener('click', (e) => {
-        if (!e.target.closest('.nav-item.has-dropdown')) {
-            $$('.nav-dropdown.is-open').forEach((d) => d.classList.remove('is-open'));
-            $$('[aria-haspopup][aria-expanded="true"]').forEach((l) => l.setAttribute('aria-expanded', 'false'));
-        }
-    });
-
-    // ── Sticky Header + Scroll-Shadow ──────────────────────────────────────
-
-    const siteHeader = $('#site-header');
-
-    if (siteHeader) {
-        function onScroll() {
-            if (window.scrollY > 8) {
-                siteHeader.classList.add('site-header--scrolled');
-            } else {
-                siteHeader.classList.remove('site-header--scrolled');
-            }
-        }
-
-        window.addEventListener('scroll', onScroll, { passive: true });
-        onScroll();
-    }
 
     // ── Suche (Header Search Bar) ──────────────────────────────────────────
 
@@ -191,12 +167,14 @@
     }
 
     function closeSearch(restoreFocus = true) {
-        if (!headerSearch) return;
+        if (!headerSearch || !headerSearch.classList.contains('is-open')) return;
+        // Den Fokus nur zurückholen, wenn er in der Suche war; Escape im Kommentarfeld bei noch offener Suche lässt ihn im Feld.
+        const focusInside = headerSearch.contains(document.activeElement);
         headerSearch.setAttribute('aria-hidden', 'true');
         headerSearch.classList.remove('is-open');
         if (searchToggle) {
             searchToggle.setAttribute('aria-expanded', 'false');
-            if (restoreFocus) searchToggle.focus();
+            if (restoreFocus && focusInside) searchToggle.focus();
         }
     }
 
@@ -225,27 +203,9 @@
             if (!input) return;
             const isText = input.type === 'text';
             input.type = isText ? 'password' : 'text';
-            btn.setAttribute('aria-label', isText ? 'Passwort anzeigen' : 'Passwort ausblenden');
-        });
-    });
-
-    // ── Copy-Link Buttons (Share) ──────────────────────────────────────────
-
-    $$('.share-btn--copy').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-            const url = btn.dataset.copy || window.location.href;
-            try {
-                await navigator.clipboard.writeText(url);
-                const original = btn.innerHTML;
-                btn.innerHTML = '✓';
-                btn.style.color = 'var(--accent, #c0862a)';
-                setTimeout(() => {
-                    btn.innerHTML = original;
-                    btn.style.color = '';
-                }, 2000);
-            } catch {
-                // Fallback: nichts tun
-            }
+            // Audit 4.3.6 (THEME-27): Beschriftungen in der Seitensprache aus data-label-show/-hide der Vorlage.
+            const label = isText ? btn.dataset.labelShow : btn.dataset.labelHide;
+            if (label) btn.setAttribute('aria-label', label);
         });
     });
 
@@ -263,98 +223,49 @@
         }, { passive: true });
 
         scrollTopBtn.addEventListener('click', () => {
-            const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-            window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
+            window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
         });
     }
 
-    // ── Cookie-Banner ──────────────────────────────────────────────────────
+    // ── Sprunglink und Anker ───────────────────────────────────────────────
+    // Scrollt unter den fixierten Header, verschiebt den Fokus auf das Ziel (sonst führt der nächste Tab zurück in den Header,
+    // WCAG 2.4.1) und setzt den Hash. Weiches Scrollen nur ohne reduzierte Bewegung: CSS scroll-behavior wirkt nicht auf ein
+    // im Skript gesetztes behavior (Audit 4.3.6, THEME-03).
 
-    const cookieBanner  = $('#cookieBanner');
-    const cookieAccept  = $('#cookieAccept');
-    const cookieDecline = $('#cookieDecline');
+    const siteHeader = $('.site-header');
 
-    function setCookie(name, value, days) {
-        const d = new Date();
-        d.setTime(d.getTime() + days * 24 * 60 * 60 * 1000);
-        const secure = window.location.protocol === 'https:' ? ';Secure' : '';
-        document.cookie = `${encodeURIComponent(name)}=${encodeURIComponent(value)};expires=${d.toUTCString()};path=/;SameSite=Lax${secure}`;
+    function prefersReducedMotion() {
+        return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     }
 
-    function getCookie(name) {
-        const match = document.cookie.match(new RegExp('(^| )' + name + '=([^;]+)'));
-        return match ? match[2] : null;
+    function headerOffset() {
+        if (!siteHeader) return 16;
+        const position = window.getComputedStyle(siteHeader).position;
+        return position === 'fixed' || position === 'sticky' ? siteHeader.offsetHeight + 16 : 16;
     }
-
-    if (cookieBanner) {
-        if (!getCookie('meridian_cookie_consent')) {
-            setTimeout(() => cookieBanner.classList.add('is-visible'), 1500);
-        }
-
-        if (cookieAccept) {
-            cookieAccept.addEventListener('click', () => {
-                setCookie('meridian_cookie_consent', 'accepted', 365);
-                cookieBanner.classList.remove('is-visible');
-            });
-        }
-
-        if (cookieDecline) {
-            cookieDecline.addEventListener('click', () => {
-                setCookie('meridian_cookie_consent', 'declined', 30);
-                cookieBanner.classList.remove('is-visible');
-            });
-        }
-    }
-
-    // ── Lazy-Load Bilder (IntersectionObserver) ────────────────────────────
-
-    if ('IntersectionObserver' in window) {
-        const lazyImgs = $$('img[loading="lazy"]');
-        const imgObserver = new IntersectionObserver((entries, observer) => {
-            entries.forEach((entry) => {
-                if (entry.isIntersecting) {
-                    const img = entry.target;
-                    if (img.dataset.src) {
-                        img.src = img.dataset.src;
-                        delete img.dataset.src;
-                    }
-                    img.classList.add('loaded');
-                    observer.unobserve(img);
-                }
-            });
-        }, { rootMargin: '200px 0px' });
-
-        lazyImgs.forEach((img) => imgObserver.observe(img));
-    }
-
-    // ── Smooth Anchor-Scroll ───────────────────────────────────────────────
 
     $$('a[href^="#"]').forEach((anchor) => {
         anchor.addEventListener('click', (e) => {
-            const targetId = anchor.getAttribute('href').slice(1);
+            let targetId = anchor.getAttribute('href').slice(1);
             if (!targetId) return;
+            try {
+                targetId = decodeURIComponent(targetId);
+            } catch {
+                return;
+            }
             const target = document.getElementById(targetId);
             if (!target) return;
             e.preventDefault();
-            const offset = siteHeader ? siteHeader.offsetHeight + 16 : 80;
-            const top = target.getBoundingClientRect().top + window.scrollY - offset;
-            window.scrollTo({ top, behavior: 'smooth' });
+            const top = target.getBoundingClientRect().top + window.scrollY - headerOffset();
+            window.scrollTo({ top: Math.max(0, top), behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+            if (!target.hasAttribute('tabindex') && !target.matches('a[href], button, input, select, textarea, summary')) {
+                target.setAttribute('tabindex', '-1');
+            }
+            target.focus({ preventScroll: true });
+            if (window.history && typeof window.history.replaceState === 'function') {
+                window.history.replaceState(window.history.state, '', '#' + encodeURIComponent(targetId));
+            }
         });
     });
-
-    // ── Reading Progress (optional) ────────────────────────────────────────
-
-    const progressBar = $('#readingProgress');
-
-    if (progressBar) {
-        const postBody = $('.post-body');
-        window.addEventListener('scroll', () => {
-            if (!postBody) return;
-            const { top, height } = postBody.getBoundingClientRect();
-            const start    = top + window.scrollY;
-            const progress = Math.min(1, Math.max(0, (window.scrollY - start + window.innerHeight) / height));
-            progressBar.style.width = `${(progress * 100).toFixed(1)}%`;
-        }, { passive: true });
-    }
 
 })();

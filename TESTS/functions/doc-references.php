@@ -112,15 +112,37 @@ T::run('Doku: Datei-Inventare nennen die vorhandenen Module, Services, Styleshee
         T::check(str_contains($services, '`' . $class), 'SERVICES.md nennt den Service ' . $class);
     }
 
+    // Minifizierte Fassungen (*.min.css/*.min.js, Audit 4.3.6 PERF-15) sind erzeugte Begleiter einer Quelle: Das Inventar
+    // nennt die Quelle und die Regel, nicht jede .min-Datei; zu jeder .min-Datei muss die Quelle vorhanden und genannt sein.
+    $isMin = static fn (string $name): bool => preg_match('/\.min\.(?:css|js)$/', $name) === 1;
+    $sourceOf = static fn (string $name): string => (string) preg_replace('/\.min\.(css|js)$/', '.$1', $name);
+    $minified = [];
     $styles = docRefEntries('CMS/assets/css', false, '.css');
     $scripts = docRefEntries('CMS/assets/js', false, '.js');
+    foreach (['CMS/assets/css' => $styles, 'CMS/assets/js' => $scripts] as $dir => $names) {
+        foreach (array_filter($names, $isMin) as $name) {
+            $minified[] = $dir . '/' . $name;
+        }
+    }
+    $styles = array_values(array_filter($styles, static fn (string $name): bool => !$isMin($name)));
+    $scripts = array_values(array_filter($scripts, static fn (string $name): bool => !$isMin($name)));
     foreach (array_merge($styles, $scripts) as $asset) {
         T::check(str_contains($inventory, '- `' . $asset . '`'), 'CMSFILESTRUCTUR.md nennt ' . $asset);
     }
     $modules = 0;
     foreach (docRefEntries('CMS/assets/js', true) as $folder) {
         T::check(str_contains($inventory, '- `' . $folder . '/`:'), 'CMSFILESTRUCTUR.md nennt den ES-Modul-Ordner ' . $folder);
-        $modules += count(docRefEntries('CMS/assets/js/' . $folder, false, '.js'));
+        $folderScripts = docRefEntries('CMS/assets/js/' . $folder, false, '.js');
+        foreach (array_filter($folderScripts, $isMin) as $name) {
+            $minified[] = 'CMS/assets/js/' . $folder . '/' . $name;
+        }
+        $modules += count(array_filter($folderScripts, static fn (string $name): bool => !$isMin($name)));
+    }
+    foreach ($minified as $file) {
+        T::check(is_file(dirname(__DIR__, 2) . '/' . $sourceOf($file)), $file . ': Quelle ' . basename($sourceOf($file)) . ' vorhanden');
+    }
+    if ($minified !== []) {
+        T::check(str_contains($inventory, '`*.min.css`') && str_contains($inventory, '`*.min.js`'), 'CMSFILESTRUCTUR.md beschreibt die minifizierten Fassungen (*.min.css, *.min.js)');
     }
     T::check(
         str_contains($inventory, '| ' . count($styles) . ' stylesheets |')
@@ -185,4 +207,54 @@ T::run('Doku: relative Markdown-Links der Übersichtsdokumente', static function
         }
     }
     T::check($checked > 50, 'Links wurden gefunden', (string) $checked);
+});
+
+T::run('Doku: Verweise auf Ordner im Repository-Wurzelverzeichnis (Audit 4.3.6 DEPS-03, REFS-23)', static function (): void {
+    $root = dirname(__DIR__, 2);
+    $documents = ['README.md'];
+    $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root . '/DOC', FilesystemIterator::SKIP_DOTS));
+    foreach ($iterator as $file) {
+        if ($file->isFile() && str_ends_with($file->getFilename(), '.md')) {
+            $documents[] = substr($file->getPathname(), strlen($root) + 1);
+        }
+    }
+    sort($documents);
+
+    // Ordner, die die Doku als Quell-/Staging-Ort nennt, die aber nicht (mehr) im Repository liegen. Eine Zeile, die sie
+    // nennt, muss das sagen (früher, nicht mehr, privat …); sonst sucht der Leser vergeblich danach.
+    $external = array_values(array_filter(['CMS_ASSETS', 'ASSETS', '.github/deps'], static fn (string $dir): bool => !is_dir($root . '/' . $dir)));
+    T::check($external !== [], 'mindestens ein externer Ordner ist zu prüfen', implode(', ', $external));
+    // Nur Formulierungen, die den Ordner selbst als außerhalb des Repositorys beschreiben. „nicht im Repository-Ordner
+    // `ASSETS/`“, „not the repository `ASSETS/` folder“ oder „keine automatische Runtime“ beschreiben ihn als vorhanden.
+    $marker = '/früher|nicht mehr|privat(?:e|es|en)? (?:Repository|Asset-Repository|`CMS_ASSETS)|nicht Teil|gehören nicht'
+        . '|nicht (?:mehr )?im Repository(?!-)|aus dem Repository entfernt|formerly|no longer|private (?:asset )?repository'
+        . '|not part of|removed from the repository/iu';
+    foreach ([
+        'nicht im Repository-Ordner `ASSETS/`',
+        'not the repository `ASSETS/` folder',
+        'der Top-Level-Ordner `ASSETS/` sind keine automatische Runtime',
+        'the top-level `ASSETS/` folder are not automatic runtime',
+        'private Notizen liegen in `ASSETS/`',
+    ] as $phrase) {
+        T::check(preg_match($marker, $phrase) !== 1, 'Markierung greift nicht bei „' . $phrase . '“');
+    }
+    $unmarked = [];
+    foreach ($documents as $document) {
+        foreach (preg_split('/\R/', docRefRead($document)) ?: [] as $number => $line) {
+            foreach ($external as $dir) {
+                if (preg_match('#`/?' . preg_quote($dir, '#') . '(?:/[^`]*)?`#', $line) === 1 && preg_match($marker, $line) !== 1) {
+                    $unmarked[] = $document . ':' . ($number + 1) . ' (' . $dir . ')';
+                }
+            }
+        }
+    }
+    T::same([], $unmarked, 'jede Nennung von ' . implode(', ', $external) . ' sagt, dass der Ordner nicht (mehr) im Repository liegt');
+
+    $assets = docRefRead('DOC/assets/README.md');
+    T::check(!str_contains($assets, 'stehen in `.github/deps'), 'DOC/assets/README.md: Stände stehen nicht mehr „in `.github/deps/…`“');
+    T::check(preg_match('/(?<!früher )Build-Skript in `\.github\/deps\/`/u', $assets) !== 1, 'DOC/assets/README.md: kein „Build-Skript in `.github/deps/`“ als vorhanden');
+
+    // Der lokal gebaute Link-Build ist keinem Upstream-Build zuzuordnen; nachprüfbar ist nur seine dokumentierte Prüfsumme.
+    $hash = hash_file('sha256', ABSPATH . 'assets/editorjs/link.umd.js');
+    T::check(str_contains(docRefRead('DOC/assets/editorjs/README.md'), 'SHA-256 `' . $hash . '`'), 'DOC/assets/editorjs/README.md nennt die SHA-256 von link.umd.js', (string) $hash);
 });

@@ -1,7 +1,7 @@
 # 365CMS Projektdokumentation | Admin: Rechnungen
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** veröffentlicht
-> **Route:** `/admin/invoices` | **Capability:** `invoices.view` | **CSRF-Aktion:** `admin_invoices`
+> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** veröffentlicht
+> **Route:** `/admin/invoices` | **Capability:** `invoices.view` (Seite, lesend), `invoices.manage` (Erstellen, Storno, Mail), `manage_settings` (Einstellungen) | **CSRF-Aktion:** `admin_invoices`
 
 ## English (summary)
 
@@ -55,7 +55,7 @@ Vor der Vergabe prüft `InvoiceService::missingMandatoryFields()`; fehlt etwas, 
 ### Unveränderlich, Ablage, Download
 
 - Beim Erstellen werden alle Angaben als **Snapshot** (`snapshot_json`, Version 1) und als PDF festgeschrieben; spätere Änderungen an Bestellung, Paket oder Absender wirken nicht zurück.
-- PDF: `PdfService::generateFromHtml()` (Dompdf, ohne Remote-Zugriff und ohne Skripte), Schrift DejaVu Sans. Seit 4.3.0 brechen überlange Wörter (Firmenname, Paketname, Bestellnummer, Fußnote) in Tabellenzellen und Absätzen um (`overflow-wrap: anywhere`), statt über den Seitenrand zu laufen; Beträge bleiben ganz. Monatliche und jährliche Leistungszeiträume enden am Monatsletzten, nicht im Folgemonat (31.01. bis 27.02., siehe [PAYMENTS.md](PAYMENTS.md#zeitzonen)). Ablage `PrivateStorageService` → `invoices/{yyyy}/<Nummer>-<zufällig>.pdf` (gesperrt per `.htaccess`, empfohlen außerhalb des Webroots über `CMS_PRIVATE_PATH`). Dateien werden exklusiv angelegt, nie überschrieben.
+- PDF: `PdfService::generateFromHtml()` (Dompdf, ohne Remote-Zugriff und ohne Skripte, seit 4.3.6 mit chroot nur auf `uploads/` und `assets/`), Schrift DejaVu Sans. Seit 4.3.0 brechen überlange Wörter (Firmenname, Paketname, Bestellnummer, Fußnote) in Tabellenzellen und Absätzen um (`overflow-wrap: anywhere`), statt über den Seitenrand zu laufen; Beträge bleiben ganz. Monatliche und jährliche Leistungszeiträume enden am Monatsletzten, nicht im Folgemonat (31.01. bis 27.02., siehe [PAYMENTS.md](PAYMENTS.md#zeitzonen)). Ablage `PrivateStorageService` → `invoices/{yyyy}/<Nummer>-<zufällig>.pdf` (gesperrt per `.htaccess`, empfohlen außerhalb des Webroots über `CMS_PRIVATE_PATH`). Dateien werden exklusiv angelegt, nie überschrieben.
 - **SHA-256** in `pdf_sha256`; jeder Download vergleicht die Datei, verändert → kein Download, Fehler im Protokoll `invoices`.
 - **Korrektur nur per Storno-Rechnung:** *Stornieren …* in der Liste (Grund erscheint auf dem PDF). Die Storno-Rechnung hat eine eigene Nummer, verweist auf Nummer und Datum der Rechnung (`cancels_invoice_id`, Text im PDF), trägt die negativen Beträge und gehört demselben Konto. Je Rechnung genau ein Storno, keine Storno-Rechnung einer Storno-Rechnung. Danach kann für die Bestellung eine neue Rechnung erstellt werden.
 
@@ -64,7 +64,11 @@ Vor der Vergabe prüft `InvoiceService::missingMandatoryFields()`; fehlt etwas, 
 | Wer | Was |
 |---|---|
 | Mitglied | `/member/subscription/invoices` (auch `/member/invoices`): eigene Rechnungen; Download `GET /member/invoices/{id}` nur für den Eigentümer (`user_id` der Bestellung), nicht bei Sperrvermerk. Fremde oder unbekannte IDs → 404. |
-| Admin mit `invoices.view` | `/admin/invoices`: alle Rechnungen inkl. gesperrter, Download `?download=<id>`, Rechnung erstellen, Storno, Mail erneut senden, Einstellungen |
+| Admin oder delegierte Rolle mit `invoices.view` | `/admin/invoices` lesend: alle Rechnungen inkl. gesperrter, Download `?download=<id>`, DSGVO-Exporte |
+| zusätzlich `invoices.manage` | Rechnung für eine Bestellung erstellen, Storno-Rechnung erstellen, Mail erneut senden |
+| zusätzlich `manage_settings` | Einstellungen (Nummernkreis, Steuermodus, Absender, Automatik) |
+
+Seit 4.3.6 (Audit 4.3.6 ACCESS-06, Entscheidung F8-10) prüft die Seite das Recht je Aktion: Ohne `invoices.manage` bzw. `manage_settings` blendet sie die Formulare aus und weist ein trotzdem gesendetes POST mit „Keine Berechtigung …“ ab. Bis 4.3.5 erlaubte `invoices.view` alle vier Schreibaktionen. Die Rolle `admin` hat alle drei Rechte; anderen Rollen wird `invoices.manage` nicht automatisch erteilt. Wer einer Rolle bisher `invoices.view` für die Buchhaltung gegeben hat, ergänzt unter *Benutzer → Rollen & Rechte* (Gruppe *payments*) `invoices.manage`.
 
 Jedes POST-Formular trägt das CSRF-Token `admin_invoices`; keine Inline-Skripte (CSP). Erstellen, Storno und Einstellungen landen im Audit-Protokoll (`invoices.*`).
 

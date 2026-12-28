@@ -198,8 +198,28 @@ final class AntispamService
         }
     }
 
+    /**
+     * Gibt es `spam_blacklist`? Database::tableExists() fragt information_schema ohne Protokolleintrag und merkt sich einen Treffer
+     * für den Rest des Requests; eine fehlende Tabelle wird je Einsendung neu geprüft, damit das Datenbank-Update ohne Neustart wirkt.
+     */
+    private function blacklistTableExists(): bool
+    {
+        try {
+            return $this->db->tableExists($this->prefix . 'spam_blacklist');
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
     private function matchesSpamBlacklist(string $email, string $ipAddress, string $authorName, string $content): bool
     {
+        // RACE-06 (4.3.6): Seit Schema v29 gehört `spam_blacklist` zum Kernschema. Fehlt sie trotzdem (Datenbank-Update
+        // ausstehend), wird nicht abgefragt: Database protokolliert jede fehlgeschlagene Abfrage, auch abgefangene, und jede
+        // anonyme Kommentar- oder Formulareinsendung schrieb so eine Zeile ins Fehlerprotokoll.
+        if (!$this->blacklistTableExists()) {
+            return false;
+        }
+
         try {
             $rows = $this->db->get_results(
                 "SELECT type, value FROM {$this->prefix}spam_blacklist ORDER BY id DESC LIMIT 1000"

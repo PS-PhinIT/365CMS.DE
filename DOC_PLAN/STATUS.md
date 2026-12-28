@@ -1,6 +1,6 @@
 # 365CMS Planungsstand
 
-> **Stand:** 2026-12-27 | **Aktueller Release:** 4.3.5 | **Aktuelles Schema:** v28
+> **Stand:** 2026-12-28 | **Aktueller Release:** 4.3.6 | **Aktuelles Schema:** v29
 
 Dieses Dokument ist die zentrale Statusquelle für alle Pläne und Spezifikationen unter `DOC_PLAN/`.
 Historische Entwurfs-, PR- und Zielversionsangaben in den Unterlagen beschreiben ihren damaligen Stand;
@@ -8,7 +8,7 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 
 ## Gesamtstatus
 
-| Bereich | Status am 20.12.2026 | Nächster Umfang |
+| Bereich | Status am 28.12.2026 | Nächster Umfang |
 |---|---|---|
 | Operative Workflows | ✅ auf 4.3.0 abgeglichen | Nur bei Produktänderungen fortschreiben |
 | Admin-Menü/Profile | ✅ ausgeliefert | Regressionsprüfung bei neuen Admin-Seiten |
@@ -26,7 +26,7 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 | Live Editor Preview | 🔴 für 4.4.0 eingeplant | CSP-sichere Split-View im Editor |
 | Managed Public API | 🔴 für 4.4.0 eingeplant | Client Credentials/API-Keys, Scopes und OpenAPI |
 | Link-Eigenschaften im Editor, Kennzeichnung „Anzeige“ | ✅ in 4.3.5 ausgeliefert (27.12.2026, [v4.3.5/README.md](v4.3.5/README.md), Schema bleibt v28); Entscheidungen D435-01 … D435-22 angenommen | Kennzeichnung für Seiten (Dienst vorbereitet), Bildschirmleser-Stichprobe des Link-Panels |
-| Audit 4.3.x (4.3.6) | 🔴 geplant nach 4.3.5 | Umfang festlegen; Unterlagen unter `DOC_PLAN/v4.3.6/` |
+| Audit 4.3.x (4.3.6) | ✅ in 4.3.6 ausgeliefert (28.12.2026, [v4.3.6/README.md](v4.3.6/README.md), Schema v29): alle 179 Befunde aus dem Katalog [v4.3.6/AUDIT-4.3.6.md](v4.3.6/AUDIT-4.3.6.md) in AP-436-01 … AP-436-23 umgesetzt; Entscheidungen F8-1, F8-3 … F8-13 wie vorgeschlagen | für 4.4 vorgemerkt: Sperre von `cron.php` als root, globale Zeitzone, KI für Redakteure |
 
 ## Noch offene Punkte
 
@@ -74,7 +74,21 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 
 ### Audit 4.3.x (4.3.6)
 
-- [ ] Audit über die Linie 4.3.x, geplant nach 4.3.5; Unterlagen folgen unter `DOC_PLAN/v4.3.6/`.
+- [x] Audit über die Linie 4.3.x am Stand 4.3.5 ([v4.3.6/AUDIT-4.3.6.md](v4.3.6/AUDIT-4.3.6.md), 27.12.2026): zwölf Bereiche und sechs Nachprüfungen, 208 Meldungen, 9 widerlegt, 20 Duplikate, 179 bestätigte Befunde (0 kritisch, 4 hoch, 26 mittel, 75 niedrig, 74 Hinweise).
+- [x] Entscheidungen des Betreibers: Schema v29 nur hinzufügend (F8-1); F8-3 … F8-13 wie im Katalog vorgeschlagen.
+- [x] AP-436-23 (Schema, Basis) umgesetzt und zuerst zusammengeführt.
+- [x] Pakete „hoch“ umgesetzt: AP-436-01 … AP-436-04 (AUTH-01, RACE-01, PERF-01, PERF-19).
+- [x] Pakete „mittel“ umgesetzt: AP-436-05 … AP-436-16.
+- [x] Pakete „niedrig“ und Hinweise umgesetzt: AP-436-17 … AP-436-22.
+- [x] Nachprüfung und Korrekturen der zusammengeführten Pakete (`073e443ab` … `1fb8009ad`).
+- [x] Gesamtlauf aller Suiten auf MariaDB 10.11 und MySQL 8.0.
+
+### Release 4.3.6
+
+- [x] **4.3.6 ausgeliefert** (28.12.2026, unsigniert): alle 179 Befunde aus dem Audit der Linie 4.3.x ([v4.3.6/README.md](v4.3.6/README.md)), Theme `cms-default` 1.2.0, Schema v29 (Tabellen `spam_blacklist` und `monitoring_trends`, Spalte `post_tag_rel.sort_at`, Indizes, einmalige Datenübernahmen).
+  Der Marketplace-Upload `RELEASE/PUBLIC/` steht auf 4.3.6; hochladen muss ihn der Betreiber.
+- [x] Advisory-Gegencheck gegen die GitHub-Advisory-Datenbank (F8-2): erledigt am 28.12.2026, kein gebündeltes Paket betroffen ([v4.3.6/ADVISORIES-4.3.6.md](v4.3.6/ADVISORIES-4.3.6.md)).
+- [ ] Offen über 4.3.6 hinaus: siehe [v4.3.6/README.md](v4.3.6/README.md#offene-probleme-aus-der-umsetzung) und Changelog 4.3.6, „Bekannte offene Punkte“; für 4.4 vorgemerkt: harte Sperre von `cron.php` als root (F8-5), globale Zeitzone (F8-4), KI-Funktionen für Redakteure (F8-8).
 
 ### Inhaltsplattform
 
@@ -116,9 +130,10 @@ Diese Punkte sind für 4.4 in [v4.4/README.md](v4.4/README.md) zusammengeführt.
 ## Detailquellen
 
 - [v4.1 Übersicht](v4.1/README.md) und [v4.1 Fortschritt](v4.1/PROGRESS.md)
-- [Community-Roadmap](v4.2/ROADMAP.md) und [Community-Übersicht](v4.2/README.md)
+- Community-Roadmap (archiviert: `git show 7070b4eaf^:DOC_PLAN/v4.2/ROADMAP.md`) und [Community-Übersicht](v4.2/README.md)
 - [Roadmap Inhaltsplattform](ROADMAP-CONTENT-PLATFORM.md)
 - [Release 4.3](v4.3/README.md)
 - [Release 4.3.5: Link-Eigenschaften und Kennzeichnung „Anzeige“](v4.3.5/README.md)
+- [Release 4.3.6: Audit über die Linie 4.3.x](v4.3.6/README.md) und [Katalog](v4.3.6/AUDIT-4.3.6.md)
 - [Release 4.4](v4.4/README.md)
 - [Admin-Menü-Profile](ADMIN-MENU-PROFILE.md)

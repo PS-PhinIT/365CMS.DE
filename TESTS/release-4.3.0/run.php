@@ -221,7 +221,7 @@ T::run('user:create --password-stdin, Anmeldung im Web', static function () use 
     [$processes[], $base] = relServer($site);
     $jar = relJar();
     $login = relLogin($base, $jar, 'redaktion', REL_EDITOR_PASSWORD);
-    T::same('/member', parse_url($login['location'], PHP_URL_PATH), 'Anmeldung mit dem Konsolen-Konto: Weiterleitung in den Mitgliederbereich (' . $login['location'] . ')');
+    T::same('/member/dashboard', parse_url($login['location'], PHP_URL_PATH), 'Anmeldung mit dem Konsolen-Konto: Weiterleitung direkt auf die Startseite des Mitgliederbereichs (Audit 4.3.6 REFS-19) (' . $login['location'] . ')');
     T::same(200, relHttp($base, '/member/dashboard', $jar)['status'], 'Sitzung des Konsolen-Kontos gültig (/member/dashboard)');
     $admin = relLogin($base, relJar(), 'admin', REL_ADMIN_PASSWORD);
     T::same('/admin', parse_url($admin['location'], PHP_URL_PATH), 'Admin aus 4.2.0 meldet sich weiter an');

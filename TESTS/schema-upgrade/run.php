@@ -12,6 +12,9 @@
  * (Kopie des Codes: ensureFeatureSchema() legt ihn an, auch auf einer im selben Lauf nachgetragenen Spalte). Nach Neuinstallation
  * und jedem Update ist jeder Index aus REQUIRED_INDEXES vorhanden.
  *
+ * v29 (4.3.6): zusätzlich Update und Rückfall von 4.3.5 (v28, Paket unter RELEASE/PUBLIC); die Datenübernahmen von v29 prüft
+ * TESTS/schema-v29 im Einzelnen.
+ *
  * Optional: läuft nur mit CMS_TEST_DB_HOST und CMS_TEST_DB_USER (Recht CREATE/DROP DATABASE), sonst Hinweis. Datenbanken heißen
  * `cmsup<pid>_…` bzw. mit CMS_TEST_DB_PREFIX `<präfix><pid>_…`; aufgeräumt werden am Ende nur die mit diesem Anfang.
  *   CMS_TEST_DB_HOST=localhost CMS_TEST_DB_USER=root php TESTS/schema-upgrade/run.php [-v]
@@ -247,11 +250,27 @@ try {
             $sources['4.2.0 (v27)'] = $tmp . '/v420tag/CMS';
         }
     }
+    // 4.3.6 (Schema v29, AP-436-23): Update vom zuletzt ausgelieferten v28-Stand 4.3.5. Das Paket liegt unter RELEASE/PUBLIC (sonst
+    // aus dem Commit, in dem main 4.3.5 trug), geprüft gegen seine Prüfsumme.
+    $package435 = $repo . '/RELEASE/PUBLIC/core/365cms/365CMS-4.3.5-full.zip';
+    $package435Sha = '1bbc662976299b3ffb68344b96fa96794366960246d6d83c7ce786f754ab10b6';
+    if (!is_file($package435) || !hash_equals($package435Sha, (string) hash_file('sha256', $package435))) {
+        @mkdir($tmp, 0755, true);
+        $package435 = $tmp . '/365CMS-4.3.5-full.zip';
+        shell_exec('git -C ' . escapeshellarg($repo) . ' show c67fe11c2:RELEASE/PUBLIC/core/365cms/365CMS-4.3.5-full.zip > ' . escapeshellarg($package435) . ' 2>/dev/null');
+    }
+    if (is_file($package435) && hash_equals($package435Sha, (string) hash_file('sha256', $package435)) && $zip->open($package435) === true) {
+        $zip->extractTo($tmp . '/v435');
+        $zip->close();
+        if (is_dir($tmp . '/v435/365CMS-4.3.5/CMS')) {
+            $sources['4.3.5 (v28)'] = $tmp . '/v435/365CMS-4.3.5/CMS';
+        }
+    }
     T::run('Ausgangsstände für die Upgrade-Prüfung', static function () use ($sources): void {
         // Audit 4.2 AP-10: In der CI (GitHub Actions setzt CI=true) muss der Workflow Tags und den Paket-Commit holen; fehlt dort ein
         // Ausgangsstand, ist das ein Fehler statt eines stillen Hinweises (sonst liefe z. B. der Schritt 4.1.8 → 4.2.0 nie).
         $ci = getenv('CI') === 'true';
-        foreach (['4.0.0 (v25)', '4.1.8 (v26)', '4.2.0 (v27)'] as $label) {
+        foreach (['4.0.0 (v25)', '4.1.8 (v26)', '4.2.0 (v27)', '4.3.5 (v28)'] as $label) {
             if ($ci) {
                 T::check(isset($sources[$label]), 'CI: Ausgangsstand ' . $label . ' vorhanden (Paket, Git-Historie, fester Paket-Commit oder Tag)');
             } elseif (!isset($sources[$label])) {
@@ -379,7 +398,7 @@ try {
     // 42X-08 Rückfall: Nach dem Update wird der alte Code zurückgespielt (Code-Rollback ohne Datenbank-Rücksicherung). Der alte Code darf
     // die höhere Marke nicht überschreiben und die Struktur nicht verändern; sein Datenbank-Update verweigert einen Schema-Downgrade
     // (v26) bzw. einen Core-Downgrade (v27 mit älterer Core-Version) oder läuft ohne Änderung (gleiche Version). Danach findet der aktuelle Code nichts Fehlendes.
-    foreach (['4.1.8 (v26)', '4.2.0 (v27)'] as $label) {
+    foreach (['4.1.8 (v26)', '4.2.0 (v27)', '4.3.5 (v28)'] as $label) {
         if (!isset($sources[$label])) {
             continue;
         }
@@ -400,7 +419,8 @@ try {
             T::same($upgraded, $structure($db), 'alter Code verändert die Struktur nicht');
             $oldUpdate = $step($sources[$label], $db, 'update');
             $oldVersion = (string) strstr($label, ' ', true);
-            if (str_contains($label, '(v26)')) {
+            // Ältere Schema-Marke als das Ziel (v26, seit v29 auch v27 und v28): Schema-Downgrade.
+            if (preg_match('/\(v(\d+)\)/', $label, $labelSchema) === 1 && (int) $labelSchema[1] < (int) substr($target, 1)) {
                 T::check(empty($oldUpdate['success']) && str_contains((string) ($oldUpdate['message'] ?? ''), 'Downgrade'), 'altes Datenbank-Update verweigert den Schema-Downgrade', (string) ($oldUpdate['message'] ?? ''));
             } elseif (version_compare(\CMS\Version::CURRENT, $oldVersion, '>')) {
                 // Gleiche Schema-Marke, aber die Datenbank trägt die neuere Core-Version (seit 4.2.21): der alte Code erkennt den

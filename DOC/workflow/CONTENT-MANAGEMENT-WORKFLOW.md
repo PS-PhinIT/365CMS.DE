@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | Workflow: Content Management
-> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Stable | **Statusquelle:** [STATUS.md](../../DOC_PLAN/STATUS.md)
+> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** Stable | **Statusquelle:** [STATUS.md](../../DOC_PLAN/STATUS.md)
 > **Quellen:** `CMS/admin/pages.php`, `CMS/admin/posts.php`, `CMS/admin/modules/pages/PagesModule.php`, `CMS/admin/modules/posts/PostsModule.php`, `CMS/admin/views/pages/`, `CMS/admin/views/posts/`, `CMS/core/PageManager.php`, `CMS/core/Services/EditorJsService.php`, `CMS/core/Services/PostPublishChecklistService.php`, `CMS/core/Services/PostRevisionService.php`, `CMS/includes/functions/options-runtime.php`
 
 ## English (summary)
@@ -50,6 +50,7 @@ Pro Anfrage höchstens 200 IDs; unbekannte IDs werden übersprungen. Mit `edit_o
 - Beitrags-Permalinks nach *Einstellungen → Inhalte* (`blog` = `/blog/%postname%` (Standard), `slug`, `year`, `dated`, `custom`).
 - Kategorie-/Tag-Archive: Standard `/kategorie/<slug>` und `/tag/<slug>`, englisch `/en/category/<slug>`.
 - Englische Inhalte unter `/en/…`, sofern `slug_en`/`content_en` gepflegt sind.
+- Listen (Blog, Archive, Startseite, Feed) zeigen die neuesten Beiträge zuerst; bei gleichem Veröffentlichungszeitpunkt entscheidet die ID, ein Beitrag ohne Veröffentlichungsdatum zählt mit seinem Erstellungszeitpunkt. Geblättert wird mit `?page=N`; eine Seitennummer hinter der letzten Seite liefert 404.
 - Sichtbar ist ein Beitrag nur, wenn `status = 'published'` und `published_at` leer oder ≤ jetzt ist. Private Inhalte (`private`) erscheinen nicht öffentlich.
 
 ### Löschen und Wiederherstellen

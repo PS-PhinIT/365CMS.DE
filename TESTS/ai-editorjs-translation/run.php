@@ -4,6 +4,9 @@ declare(strict_types=1);
 define('ABSPATH', dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'CMS' . DIRECTORY_SEPARATOR);
 
 require ABSPATH . 'core/Services/AI/AiProviderInterface.php';
+if (is_file(ABSPATH . 'core/Services/AI/AiCallBudget.php')) {
+    require ABSPATH . 'core/Services/AI/AiCallBudget.php';
+}
 require ABSPATH . 'core/Services/AI/Providers/AbstractPromptingAiProvider.php';
 require ABSPATH . 'core/Services/AI/EditorJsTranslationPipeline.php';
 
@@ -166,6 +169,95 @@ try {
     $oversizedSegmentRejected = true;
 }
 aiEditorJsTranslationAssert($oversizedSegmentRejected, 'Ein übergroßes einzelnes Übersetzungssegment wurde nicht abgelehnt.');
+
+// Audit 4.3.6 (AIHUB-08): Ein Modell, das den Quelltext zurückgibt, löste vorher je Segment einen Einzel-Retry aus
+// (300 Absätze: 25 Batches + 300 Einzelaufrufe). Jetzt: Stapel bis 40 Segmente, ein Wiederholungsaufruf je Batch,
+// höchstens 3 × geplante Batches und höchstens 40 Aufrufe je Übersetzung.
+final class EditorJsTranslationEchoTestProvider implements AiProviderInterface
+{
+    /** @var list<list<string>> */
+    public array $batches = [];
+    /** Anzahl der ersten Aufrufe, die mit einer unvollständigen Antwort scheitern (Halbierungspfad). */
+    public int $failFirst = 0;
+
+    public function getSlug(): string { return 'echo'; }
+    public function getLabel(): string { return 'Echo'; }
+    public function isMock(): bool { return true; }
+    public function getDefaultModel(): string { return 'echo'; }
+    public function complete(array $messages, array $options = []): string { return ''; }
+
+    public function translateBatch(array $segments, array $context = []): array
+    {
+        $this->batches[] = $segments;
+        if ($this->failFirst > 0) {
+            --$this->failFirst;
+            throw new RuntimeException('AI-Provider-Antwort verletzt den Übersetzungs-Batch-Vertrag (erwartet: ' . count($segments) . ', erhalten: 0).');
+        }
+
+        return array_values($segments);
+    }
+}
+
+$echoBlocks = [];
+for ($index = 0; $index < 300; $index++) {
+    $echoBlocks[] = ['type' => 'paragraph', 'data' => ['text' => 'Absatz Nummer ' . $index . ' mit deutschem Text']];
+}
+$echoProvider = new EditorJsTranslationEchoTestProvider();
+$echoResult = EditorJsTranslationPipeline::getInstance()->translate(
+    ['editor_data' => ['blocks' => $echoBlocks]],
+    $echoProvider,
+    ['supported_block_types' => ['paragraph']]
+);
+$echoPlanned = (int) ($echoResult['stats']['planned_batches'] ?? 0);
+$echoCalls = count($echoProvider->batches);
+aiEditorJsTranslationAssert($echoPlanned > 0 && $echoPlanned <= 10, '300 kurze Absätze müssen zu wenigen Stapeln gebündelt werden (geplant: ' . $echoPlanned . ').');
+aiEditorJsTranslationAssert($echoCalls <= min(40, 3 * $echoPlanned), '300 Absätze mit Echo-Antwort lösten ' . $echoCalls . ' Provider-Aufrufe aus (Grenze ' . min(40, 3 * $echoPlanned) . ').');
+aiEditorJsTranslationAssert($echoCalls === 2 * $echoPlanned, 'Unübersetzte Segmente müssen je Batch genau einmal gemeinsam wiederholt werden (Aufrufe: ' . $echoCalls . ').');
+$retryBatches = array_slice($echoProvider->batches, 1, 1);
+aiEditorJsTranslationAssert(count($retryBatches[0] ?? []) > 1, 'Die Wiederholung unübersetzter Segmente muss als ein Aufruf je Batch erfolgen, nicht je Segment.');
+aiEditorJsTranslationAssert(($echoResult['stats']['translation_batches'] ?? 0) === $echoCalls, 'Die Statistik muss jeden Provider-Aufruf zählen.');
+aiEditorJsTranslationAssert(($echoResult['editor_data']['blocks'][299]['data']['text'] ?? '') === 'Absatz Nummer 299 mit deutschem Text', 'Unverändert zurückgegebene Segmente müssen erhalten bleiben.');
+
+// Plan über 40 Aufrufe: Abbruch vor dem ersten Provider-Aufruf.
+$tinyRows = [];
+for ($row = 0; $row < 500; $row++) {
+    $tinyRows[] = ['a' . $row, 'b' . $row, 'c' . $row, 'd' . $row];
+}
+$tinyProvider = new EditorJsTranslationEchoTestProvider();
+$tooManyCallsRejected = false;
+try {
+    EditorJsTranslationPipeline::getInstance()->translate(
+        ['editor_data' => ['blocks' => [['type' => 'table', 'data' => ['content' => $tinyRows]]]]],
+        $tinyProvider,
+        ['supported_block_types' => ['table']]
+    );
+} catch (InvalidArgumentException $e) {
+    $tooManyCallsRejected = str_contains($e->getMessage(), 'Provider-Aufrufe');
+}
+aiEditorJsTranslationAssert($tooManyCallsRejected && $tinyProvider->batches === [], 'Eine Übersetzung mit mehr als 40 geplanten Aufrufen muss vor dem ersten Provider-Aufruf abgelehnt werden (Aufrufe: ' . count($tinyProvider->batches) . ').');
+
+// Halbieren nach unvollständiger Antwort bleibt innerhalb der Grenze und lässt den späteren Batches ihre Aufrufe.
+$splitProvider = new EditorJsTranslationEchoTestProvider();
+$splitProvider->failFirst = 100;
+$splitBlocks = [];
+for ($index = 0; $index < 80; $index++) {
+    $splitBlocks[] = ['type' => 'paragraph', 'data' => ['text' => 'Kurz ' . $index]];
+}
+$splitFailed = false;
+try {
+    EditorJsTranslationPipeline::getInstance()->translate(['editor_data' => ['blocks' => $splitBlocks]], $splitProvider, ['supported_block_types' => ['paragraph']]);
+} catch (RuntimeException) {
+    $splitFailed = true;
+}
+aiEditorJsTranslationAssert($splitFailed && count($splitProvider->batches) <= 6, 'Dauerhaft unvollständige Antworten dürfen höchstens 3 × geplante Batches auslösen (Aufrufe: ' . count($splitProvider->batches) . ').');
+
+$recoverProvider = new EditorJsTranslationEchoTestProvider();
+$recoverProvider->failFirst = 1;
+$recoverResult = EditorJsTranslationPipeline::getInstance()->translate(['editor_data' => ['blocks' => $splitBlocks]], $recoverProvider, ['supported_block_types' => ['paragraph']]);
+aiEditorJsTranslationAssert(
+    count($recoverProvider->batches) === 4 && ($recoverResult['editor_data']['blocks'][79]['data']['text'] ?? '') === 'Kurz 79',
+    'Nach einer unvollständigen Antwort muss der Batch halbiert und der zweite Batch trotzdem übersetzt werden (Aufrufe: ' . count($recoverProvider->batches) . ').'
+);
 
 $executionServiceSource = (string) file_get_contents(ABSPATH . 'core/Services/AI/AiExecutionService.php');
 aiEditorJsTranslationAssert(str_contains($executionServiceSource, 'übersetzungs-batch-vertrag'), 'Ungültige Übersetzungsbatches lösen keinen zentralen Retry-/Fallback-Pfad aus.');

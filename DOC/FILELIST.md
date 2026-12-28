@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | FILELIST
-> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Stable | **Schema:** v28
+> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** Stable | **Schema:** v29
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -27,13 +27,13 @@
 
 This file is the **readable structure map**. It answers: where does something live, what does the running CMS load, and which paths matter when you change code.
 
-Product version in code: `4.3.5` (`CMS/core/Version.php`). PHP: 8.4.1+. Schema: `v28`.
+Product version in code: `4.3.6` (`CMS/core/Version.php`). PHP: 8.4.1+. Schema: `v29`.
 
 **Deutsch**
 
 Diese Datei ist die **lesbare Strukturkarte**. Sie beantwortet: wo liegt etwas, was lädt das laufende CMS, und welche Pfade zählen bei Änderungen.
 
-Produktversion im Code: `4.3.5` (`CMS/core/Version.php`). PHP: 8.4.1+. Schema: `v28`.
+Produktversion im Code: `4.3.6` (`CMS/core/Version.php`). PHP: 8.4.1+. Schema: `v29`.
 
 ### 1.1 Workspace context | Workspace-Kontext
 
@@ -188,22 +188,23 @@ Root classes, Auth, Routing, and the service list are inventoried in [CMSFILESTR
 | SEO | `SEOService`, `SeoAnalysisService`, `RedirectService`, `SitemapService` |
 | Media | `MediaService`, `MediaDeliveryService`, `FileUploadService`, `ImageService` |
 | Editor | `EditorJsService`, `EditorJsRenderer`, `EditorService`, `PostPublishChecklistService`, `PostRevisionService` |
-| Admin UI | `AdminNavigationService`, `AdminUiPreferenceService`, `AdminSiteContextService`, `PluginSiteAssignmentService`, `AdminNoticeService` |
+| Admin UI | `AdminNavigationService`, `AdminListIcons`, `AdminUiPreferenceService`, `AdminSiteContextService`, `PluginSiteAssignmentService`, `AdminNoticeService` |
 | Admin menu | `Services/AdminMenu/`: `CoreCatalog`, `ProfileLayouts`, `MenuRegistry`, `MenuBuilder`, `LayoutValidator`, `LayoutRepository`, `BadgeProvider`, `AdminMenuService` ([admin/ADMIN-MENU.md](admin/ADMIN-MENU.md)) |
 | Content functions | `Forms/` (`FormService`, `FormSubmissionService`, `FormUploadService` …), `Downloads/`, `Knowledgebase/` (Repository, Linker, CSV-Pakete, Provider), `Newsletter/` (Repository, Mailer, Dispatcher, Frontend, DSGVO), `Trash/` + `TrashListActions`, `Exchange/` (`ContentExchangeService` + providers), `Search/` (`SearchIndexService`, `SearchTermStatsService`), `ContentChangesService`, `TranslationStatusService`, `Media/ThumbnailRegenerationService`, `Media/MediaLicenseService`, `Legal/AccessibilityStatementService` |
 | System | `AdminToolbarService` (cache, maintenance), `LoginThrottleSettings`, `EnvironmentInfoService`, `DataRetentionService` + `Retention/` |
 | Extension points | `FeatureHooks\Registry`, `BatchJobService`, `PrivateStorageService`, `IntegratedPluginService`, `PluginMigration\PluginMigrator`, `Retention\RetentionRule`, `EditorJs\EditorJsBlockRegistry`, `ContentTypes\ContentTypeRegistry` ([core/CONTENT-TYPE-PROVIDERS.md](core/CONTENT-TYPE-PROVIDERS.md)) |
 | Identity & security | `Security/PasswordPolicyService`, `Security/MfaEnforcementService`, `Security/UpdateSignatureVerifier` + `Security/UpdateTrustAnchors` (signed core updates, 4.2.9), `Security/StoredSecretKeyReport` (key IDs of stored secrets for the security audit, 4.3.4), `Auth/SSO/` (Entra ID), `Routing/SsoRouter` |
-| Media | `Media/AvifDerivativeService`, `Media/AvifRegenerationService`, `Media/ImageOrientation`, `Media/ImagePixelLimit`, `Media/ImageMetadataStripper`, `Media/MediaUsageIndex`, `Media/MediaReferenceExtractor`, `Media/Usage/` |
+| Media | `Media/AvifDerivativeService`, `Media/AvifRegenerationService`, `Media/ImageOrientation`, `Media/ImagePixelLimit`, `Media/ImageMetadataStripper`, `Media/UploadPathRepairService` (4.3.6), `Media/MediaUsageIndex`, `Media/MediaReferenceExtractor`, `Media/Usage/` |
 | Editorial | `Content/ContentStatus`, `Content/ContentWorkflow`, `Content/ContentExpiryService`, `ReusableBlocks/ReusableBlockService`, `Legal/LegalTextContent` (legal texts in Editor.js, 4.2.17) |
 | Editor.js core blocks | `EditorJs/EditorJsBlockRegistry` with `Timeline/TimelineBlock` (4.2.21), `Incident/IncidentBlock` (4.2.23), download, form and template blocks; tool scripts in `assets/js/editor-blocks/` |
 | Operations | `Backup/OffsiteBackupService` (+ `S3Client`, `SigV4Signer`), `Webhooks/WebhookService`, `Payments/PaymentService` (Stripe, Mollie), `Routing/PaymentRouter` |
 | Landing | `LandingPageService` + `Services/Landing/` |
 | AI | `Services/AI/` (admin area only) |
-| Member | `AccountPrivacyExport` (Kern-Datei der Admin-Auskunft), `MemberService`, `MessageService`, `UserDataEraser` (Aufräumen beim endgültigen Löschen eines Kontos), `UserDataExporter` (Kern-Tabellen für Selbst- und Admin-Auskunft) |
+| Member | `AccountPrivacyExport` (Kern-Datei der Admin-Auskunft), `MemberService`, `MessageService`, `PrivacyExportFiles` (Datenschutz-Exportdateien: Löschen je Person, Tageslauf; 4.3.6), `UserDataEraser` (Aufräumen beim endgültigen Löschen eines Kontos, seit 4.3.6 samt Upload-Ordnern), `UserDataExporter` (Kern-Tabellen für Selbst- und Admin-Auskunft) |
 | Ops | `BackupService`, `UpdateService`, `StatusService`, `SystemService` |
 | Operations core (4.3.0) | `core/Ops/`: `JobLock` (shared locks of cron, mail queue, backup, schema and other jobs), `Preflight` (checks for admin, console and cron), `RunResult`, `OpsContext`, `Redactor`, `OpcacheResetRequest` (4.3.2: OPcache reset marker and result) |
 | Console (4.3.0) | `core/Cli/`: `Application`, `Input`, `Output`, `OutputCapture` (4.3.3, stray output), `PluginCommands` (filter `cms_cli_commands`), `Commands/` (one class per command) ([core/CLI.md](core/CLI.md)) |
+| Schema (4.3.6) | `Services/Schema/SchemaV29` (indexes and one-time data steps of schema v29), `Services/VisitorKey` (visitor key instead of the session ID in statistics) ([core/DATABASE-SCHEMA.md](core/DATABASE-SCHEMA.md#schema-v29-436)) |
 | Alerts (4.3.0) | `Services/Alerts/`: `AlertService`, `AlertSettings`, `AlertSchema`, `AlertTypes`, `AlertAdmin`, `Channels/` (admin notice, webhook `alert.raised`, mail), `Sources/` (event sources and hourly checks) ([admin/system-settings/MONITORING.md](admin/system-settings/MONITORING.md#alarmierung-seit-430)) |
 
 ---
@@ -242,7 +243,7 @@ Besondere Dateien: `cms-loginpage.php`, `cms-logs.php`, AI-Admin-Skripte (`ai-se
 
 **English**
 
-Runtime assets are under `CMS/assets/`, not the repository `ASSETS/` folder.
+Runtime assets are under `CMS/assets/`, not in the former `ASSETS/` folder (no longer in the repository).
 
 - `assets/css/`. Admin, content, media, member, public and Community stylesheets; use the directory inventory in [CMSFILESTRUCTUR.md](CMSFILESTRUCTUR.md) rather than a copied total.
 - `assets/js/`. Top-level scripts plus local ES modules in `admin-shell/`, `captcha/`, `community/`, `editor-blocks/`, `member/` and `post-editor/` (no build step)
@@ -253,7 +254,7 @@ Runtime assets are under `CMS/assets/`, not the repository `ASSETS/` folder.
 
 **Deutsch**
 
-Runtime-Assets liegen unter `CMS/assets/`, nicht im Repository-Ordner `ASSETS/`.
+Runtime-Assets liegen unter `CMS/assets/`, nicht im früheren Ordner `ASSETS/` (nicht mehr im Repository).
 
 - `assets/css/`. Stylesheets für Admin, Inhalte, Medien, Mitglieder, Öffentlichkeit und Community; statt kopierter Zahlen gilt das Inventar in [CMSFILESTRUCTUR.md](CMSFILESTRUCTUR.md).
 - `assets/js/`. Skripte auf oberster Ebene plus lokale ES-Module in `admin-shell/`, `captcha/`, `community/`, `editor-blocks/`, `member/` und `post-editor/` (ohne Build-Schritt)
@@ -311,7 +312,7 @@ Geladen durch `PluginManager` aus `CMS/plugins/<slug>/`. Derzeit installiert: nu
 | `CMS/logs/` | `LOG_PATH`: not `var/logs/` (that directory does not exist here) |
 | `CMS/uploads/` | public uploads; `.gitkeep` and `.htaccess` in git |
 | `CMS/cache/` | runtime-created cache, when enabled |
-| `CMS/install/` | 10 installer files (six steps, including "Admin layout") |
+| `CMS/install/` | 11 installer files (six steps, including "Admin layout"; since 4.3.6 also `views/reauth.php`, password prompt before a web reinstall) |
 | `CMS/assets/dompdf/` | Dompdf: **no TCPDF** |
 | `CMS/views/` | extra views: `auth/`, `community/`, `downloads/`, `feeds/`, `knowledgebase/`, `member/`, `newsletter/`, `partials/` |
 | `CMS/private/` | private storage (`CMS_PRIVATE_PATH`), created at runtime |
@@ -382,7 +383,7 @@ Read 365CMS along the runtime:
 
 `config/` sets rules → `core/` is the foundation → `admin/` is the backend → `member/` is the member area → `assets/` is UI and libraries → `plugins/` and `themes/` are the real extension runtime → `DOC/` explains it.
 
-**The path that is actually loaded under `CMS/` wins.** Sibling source repos and the top-level `ASSETS/` folder are not automatic runtime.
+**The path that is actually loaded under `CMS/` wins.** Sibling source repos and the former `ASSETS/` folder (no longer in the repository) are not runtime.
 
 **Deutsch**
 
@@ -390,4 +391,4 @@ Read 365CMS along the runtime:
 
 `config/` setzt Regeln → `core/` ist das Fundament → `admin/` das Backend → `member/` der Benutzerbereich → `assets/` UI und Bibliotheken → `plugins/` und `themes/` die echte Erweiterungs-Runtime → `DOC/` erklärt das Ganze.
 
-**Entscheidend ist der tatsächlich geladene Runtime-Pfad unter `CMS/`.** Nachbar-Quellrepos und der Top-Level-Ordner `ASSETS/` sind keine automatische Runtime.
+**Entscheidend ist der tatsächlich geladene Runtime-Pfad unter `CMS/`.** Nachbar-Quellrepos und der frühere Ordner `ASSETS/` (nicht mehr im Repository) sind keine Runtime.

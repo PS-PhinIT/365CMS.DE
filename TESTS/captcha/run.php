@@ -332,6 +332,72 @@ T::run('Bild-Captcha: PNG, Zeichen ohne Verwechslungsgefahr, Eingabe ohne Beacht
     T::check(count(array_unique($codes)) > 1, 'verschiedene Aufgaben haben verschiedene Codes');
 });
 
+T::run('RACE-05: Rechenaufgabe als Alternative zu pow und image höchstens drei Lösungen je IP und Stunde, darüber nur das Verfahren', static function (): void {
+    T::same([3, 3600, 'captcha_math'], [MathChallenge::ALTERNATIVE_LIMIT, MathChallenge::ALTERNATIVE_WINDOW, MathChallenge::ALTERNATIVE_ACTION], 'Grenze laut F8-7: 3 je Stunde, Aktion captcha_math');
+
+    // Schranke wie die Zählung je IP (Speicher statt login_attempts): zählt nur richtig gelöste Aufgaben, ohne Rücknahme.
+    $calls = 0;
+    $gate = static function () use (&$calls): bool {
+        return ++$calls <= MathChallenge::ALTERNATIVE_LIMIT;
+    };
+    $store = CaptchaStore::memory();
+    $service = new CaptchaService($store, static fn (): int => NOW, null, null, null, $gate);
+
+    // Wie ein Skript: Frage per regulärem Ausdruck aus dem Label lesen, Proof-of-Work leer lassen.
+    $results = [];
+    for ($i = 1; $i <= 5; $i++) {
+        $html = $service->render('register', 'pow');
+        $results[] = $service->verify(['cms_captcha_id' => taskId($html), 'cms_captcha_answer' => (string) mathAnswer($html), 'cms_captcha_pow' => ''], 'register')->ok;
+    }
+    T::same([true, true, true, false, false], $results, 'pow: drei Rechenaufgaben bestehen, die vierte und fünfte nicht (früher: alle)');
+    T::same(5, $calls, 'jede richtige Lösung fragt die Schranke');
+
+    $html = $service->render('register', 'pow');
+    T::same(true, $service->verify(['cms_captcha_id' => taskId($html), 'cms_captcha_pow' => (string) powSolution($html)], 'register')->ok, 'über der Grenze besteht Proof-of-Work weiter');
+    T::same(5, $calls, 'eine gelöste Proof-of-Work-Aufgabe zählt nicht als Rechenaufgabe');
+    $html = $service->render('register', 'pow');
+    T::same(false, $service->verify(['cms_captcha_id' => taskId($html), 'cms_captcha_answer' => (string) (mathAnswer($html) + 1)], 'register')->ok, 'falsche Rechenaufgabe: abgelehnt');
+    T::same(5, $calls, 'eine falsche Antwort fragt die Schranke nicht (verbraucht kein Kontingent)');
+
+    if (function_exists('imagepng')) {
+        $html = $service->render('ctx', 'image');
+        T::same(false, $service->verify(['cms_captcha_id' => taskId($html), 'cms_captcha_answer' => (string) mathAnswer($html)], 'ctx')->ok, 'image: über der Grenze ersetzt die Rechenaufgabe das Bild nicht mehr');
+        $html = $service->render('ctx', 'image');
+        $record = (new \ReflectionProperty($store, 'memory'))->getValue($store)[taskId($html)];
+        T::same(true, $service->verify(['cms_captcha_id' => taskId($html), 'cms_captcha_text' => (string) $record['private']['code']], 'ctx')->ok, 'image: der Code aus dem Bild besteht weiter');
+    }
+
+    $html = $service->render('ctx', 'math');
+    $before = $calls;
+    T::same(true, $service->verify(['cms_captcha_id' => taskId($html), 'cms_captcha_answer' => (string) mathAnswer($html)], 'ctx')->ok, 'Verfahren „math“ selbst ist nicht begrenzt (sonst gäbe es keinen Weg mehr)');
+    T::same($before, $calls, 'math fragt die Schranke nicht');
+
+    // Direkt an den Verfahren: Schranke im Konstruktor, eine werfende Schranke lehnt ab.
+    $private = ['salt' => 'abc', 'challenge' => hash('sha256', 'abc7'), 'max' => 10, 'answer' => 12];
+    T::same([true, false, false], [
+        (new ProofOfWorkProvider(static fn (): bool => true))->verify(['cms_captcha_answer' => '12'], $private),
+        (new ProofOfWorkProvider(static fn (): bool => false))->verify(['cms_captcha_answer' => '12'], $private),
+        (new ProofOfWorkProvider(static function (): bool {
+            throw new \RuntimeException('Zählung kaputt');
+        }))->verify(['cms_captcha_answer' => '12'], $private),
+    ], 'ProofOfWorkProvider: Schranke offen / zu / werfend');
+    T::same(true, (new ProofOfWorkProvider(static fn (): bool => false))->verify(['cms_captcha_pow' => '7'], $private), 'ProofOfWorkProvider: gelöste Zahl besteht auch bei geschlossener Schranke');
+    T::same([true, false], [
+        (new ImageProvider(static fn (): bool => true))->verify(['cms_captcha_answer' => '12'], ['code' => 'ABCDE', 'answer' => 12]),
+        (new ImageProvider(static fn (): bool => false))->verify(['cms_captcha_answer' => '12'], ['code' => 'ABCDE', 'answer' => 12]),
+    ], 'ImageProvider: Schranke offen / zu');
+
+    // Standard-Schranke ohne zuordenbare IP (Konsole: 0.0.0.0) nimmt an, ohne zu zählen.
+    $remote = $_SERVER['REMOTE_ADDR'] ?? null;
+    unset($_SERVER['REMOTE_ADDR']);
+    T::same(true, (MathChallenge::defaultAlternativeGate())(), 'Standard-Schranke ohne Client-IP: angenommen');
+    if ($remote !== null) {
+        $_SERVER['REMOTE_ADDR'] = $remote;
+    }
+    $source = (string) file_get_contents(ABSPATH . 'core/Services/Security/Captcha/MathChallenge.php');
+    T::check(str_contains($source, 'Security::consumeDbRateLimit($ip, self::ALTERNATIVE_ACTION, self::ALTERNATIVE_LIMIT, self::ALTERNATIVE_WINDOW)'), 'Standard-Schranke zählt atomar je IP über Security::consumeDbRateLimit() (Wirkung gegen MariaDB: Suite rate-limits)');
+});
+
 T::run('Lebenszyklus: einmalige Verwendung, Ablauf, Kontext, fehlende und fremde Kennung, Obergrenze, keine Sitzung', static function (): void {
     $w = new CapWorld();
     $html = $w->service->render('community.compose', 'math');

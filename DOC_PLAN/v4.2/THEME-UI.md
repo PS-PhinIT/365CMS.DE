@@ -96,7 +96,7 @@ Gefunden am 14.11.2026 im Repository `PS-PhinIT/365CMS.DE-PhinIT_THEME`:
 | Lesezeit / Formularseiten | Theme blendet Lesezeit auf Formularseiten aus | Community-Seiten zeigen nie eine Lesezeit (eigene Vorlagen, kein `page-header-block`) |
 | Tests | `template-regressions.php` (`member-forum-redirect`, `member-forum-fallback`) | um das Core-Modul erweitern |
 
-Die Theme-Anpassung ist ein eigenes Arbeitspaket (WP-C7 in [ROADMAP.md](ROADMAP.md)) und erscheint als PR im Theme-Repository.
+Die Theme-Anpassung ist ein eigenes Arbeitspaket (WP-C7 in der archivierten ROADMAP.md, `git show 7070b4eaf^:DOC_PLAN/v4.2/ROADMAP.md`) und erscheint als PR im Theme-Repository.
 
 ### 8. Leistungsbudget
 

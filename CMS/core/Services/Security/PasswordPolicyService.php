@@ -6,7 +6,7 @@
  * letzten N Passwörter (keine Wiederverwendung). Die Standardwerte entsprechen dem bisherigen Verhalten
  * (12 Zeichen, vier Zeichenklassen), Ablauf ist standardmäßig aus (NIST SP 800-63B).
  *
- * Spezifikation: DOC/workflow/specs/v4.1/01-IDENTITY.md §1a
+ * Spezifikation: DOC_PLAN/v4.1/01-IDENTITY.md §1a
  *
  * @package CMSv2\Core\Services\Security
  */

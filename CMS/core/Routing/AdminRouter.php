@@ -168,6 +168,8 @@ final class AdminRouter
         $isAjax = !empty($_SERVER['HTTP_X_REQUESTED_WITH'])
             && strtolower((string) $_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest';
 
+        // Plugin-Seiten zeigen beliebige Tabler-Icons: vollständige Icon-Klassen statt der Teilmenge (PERF-15).
+        \CMS\Services\AdminIconSubset::requireFull();
         $this->ensureAdminMenuCompatibility();
         $this->loadPluginWorkspaceHelpers();
 
@@ -303,6 +305,14 @@ final class AdminRouter
     }
 
     /**
+     * Filter für Plugin-Adminseiten, deren Menü-Hook (`cms_admin_menu`) in der Phase der Seitenleiste nicht zuverlässig
+     * befüllt ist. Callback: fn(?array $fallback, string $plugin, string $page): ?array – Rückgabe
+     * `['title' => 'Seitentitel', 'callback' => callable]` oder null. Ersetzt die festen Zuordnungen für die M365-Plugins
+     * (Audit 4.3.6, REFS-24); jedes Plugin meldet seine Seiten selbst.
+     */
+    public const PLUGIN_ADMIN_FALLBACK_FILTER = 'cms_plugin_admin_page_fallback';
+
+    /**
      * Plugin-spezifische Notfall-Zuordnung für Adminseiten, deren Menü-Hook in
      * älteren Installationen nicht zuverlässig in der Sidebar-Phase befüllt ist.
      *
@@ -312,43 +322,15 @@ final class AdminRouter
     {
         // Die Knowledgebase ist seit 4.0.0 im Core (/admin/knowledgebase); alte Plugin-Adressen leitet
         // IntegratedPluginService um.
-        $m365Fallbacks = [
-            'm365azure' => [
-                'class' => \CMS_M365Azure_Admin_Pages::class,
-                'method' => 'render_dispatch',
-                'title' => 'M365 Azure',
-                'pages' => ['m365azure', 'm365azure-dashboard', 'dashboard'],
-            ],
-            'm365landing' => [
-                'class' => \CMS_M365Landing_Admin_Pages::class,
-                'method' => 'render_dispatch',
-                'title' => 'M365 Landing',
-                'pages' => ['m365landing', 'm365landing-dashboard', 'dashboard'],
-            ],
-            'm365matrices-dashboard' => [
-                'class' => \CMS_M365MATRICES_Admin_Pages::class,
-                'method' => 'render_dashboard',
-                'title' => 'M365 Matrixen',
-                'pages' => ['m365matrices-dashboard', 'm365matrices', 'dashboard'],
-            ],
-            'm365matrices' => [
-                'class' => \CMS_M365MATRICES_Admin_Pages::class,
-                'method' => 'render_dashboard',
-                'title' => 'M365 Matrixen',
-                'pages' => ['m365matrices-dashboard', 'm365matrices', 'dashboard'],
-            ],
-        ];
-
-        if (isset($m365Fallbacks[$plugin]) && in_array($page, (array) $m365Fallbacks[$plugin]['pages'], true)) {
-            $callback = [$m365Fallbacks[$plugin]['class'], $m365Fallbacks[$plugin]['method']];
-            if (is_callable($callback)) {
-                return [
-                    'title' => (string) $m365Fallbacks[$plugin]['title'],
-                    'callback' => $callback,
-                ];
-            }
+        $registered = Hooks::applyFilters(self::PLUGIN_ADMIN_FALLBACK_FILTER, null, $plugin, $page);
+        if (is_array($registered) && is_callable($registered['callback'] ?? null)) {
+            return [
+                'title' => trim((string) ($registered['title'] ?? '')) !== '' ? (string) $registered['title'] : 'Plugin Page',
+                'callback' => $registered['callback'],
+            ];
         }
 
+        // Buchungs-Plugin (cms-booking, Marktplatz) bis zur Umstellung auf den Filter.
         if ($plugin !== 'booking' || !class_exists('CMS_Booking_Admin_Pages')) {
             return null;
         }
@@ -640,6 +622,7 @@ final class AdminRouter
             return;
         }
 
-        $this->router->redirect('/member');
+        // Audit 4.3.6 REFS-19: direkt auf die Startseite des Mitgliederbereichs, nicht über /member (ein Sprung statt zwei).
+        $this->router->redirect(MemberRouter::memberHomePath());
     }
 }

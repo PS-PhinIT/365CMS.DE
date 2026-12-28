@@ -554,39 +554,23 @@ class PostsModule
         $visibilityWhere = [];
         $visibilityParams = [];
         $this->addOwnershipFilter($visibilityWhere, $visibilityParams);
-        $total = (int) $this->db->get_var(
-            "SELECT COUNT(*) FROM {$this->prefix}posts p WHERE " . implode(' AND ', array_merge($visibilityWhere, ["p.status <> 'trash'"])),
-            $visibilityParams
+        // Audit 4.3.6 (PERF-03): die sieben Zähler der Kopfzeile in einer Abfrage (vorher je Status ein COUNT).
+        $countRow = $this->db->get_row(
+            "SELECT
+                COALESCE(SUM(CASE WHEN p.status <> 'trash' THEN 1 ELSE 0 END), 0) AS total,
+                COALESCE(SUM(CASE WHEN p.status = 'trash' THEN 1 ELSE 0 END), 0) AS trash,
+                COALESCE(SUM(CASE WHEN " . cms_post_publication_where('p') . " THEN 1 ELSE 0 END), 0) AS published,
+                COALESCE(SUM(CASE WHEN p.status = 'published' AND p.published_at IS NOT NULL AND p.published_at > ? THEN 1 ELSE 0 END), 0) AS scheduled,
+                COALESCE(SUM(CASE WHEN p.status = 'draft' THEN 1 ELSE 0 END), 0) AS drafts,
+                COALESCE(SUM(CASE WHEN p.status = 'pending' THEN 1 ELSE 0 END), 0) AS pending,
+                COALESCE(SUM(CASE WHEN p.status = 'private' THEN 1 ELSE 0 END), 0) AS private
+             FROM {$this->prefix}posts p" . ($visibilityWhere !== [] ? ' WHERE ' . implode(' AND ', $visibilityWhere) : ''),
+            array_merge([$currentDateTime], $visibilityParams)
         );
-        $trash = (int) $this->db->get_var(
-            "SELECT COUNT(*) FROM {$this->prefix}posts p WHERE " . implode(' AND ', array_merge($visibilityWhere, ["p.status = 'trash'"])),
-            $visibilityParams
-        );
-        $publishedWhere = array_merge($visibilityWhere, [cms_post_publication_where('p')]);
-        $published = (int) $this->db->get_var(
-            "SELECT COUNT(*) FROM {$this->prefix}posts p WHERE " . implode(' AND ', $publishedWhere),
-            $visibilityParams
-        );
-        $scheduledWhere = array_merge($visibilityWhere, ["p.status = 'published'", 'p.published_at IS NOT NULL', 'p.published_at > ?']);
-        $scheduled = (int) $this->db->get_var(
-            "SELECT COUNT(*) FROM {$this->prefix}posts p WHERE " . implode(' AND ', $scheduledWhere),
-            array_merge($visibilityParams, [$currentDateTime])
-        );
-        $draftsWhere = array_merge($visibilityWhere, ["p.status = 'draft'"]);
-        $drafts = (int) $this->db->get_var(
-            "SELECT COUNT(*) FROM {$this->prefix}posts p WHERE " . implode(' AND ', $draftsWhere),
-            $visibilityParams
-        );
-        $pendingWhere = array_merge($visibilityWhere, ["p.status = 'pending'"]);
-        $pending = (int) $this->db->get_var(
-            "SELECT COUNT(*) FROM {$this->prefix}posts p WHERE " . implode(' AND ', $pendingWhere),
-            $visibilityParams
-        );
-        $privateWhere = array_merge($visibilityWhere, ["p.status = 'private'"]);
-        $private = (int) $this->db->get_var(
-            "SELECT COUNT(*) FROM {$this->prefix}posts p WHERE " . implode(' AND ', $privateWhere),
-            $visibilityParams
-        );
+        $counts = [];
+        foreach (['total', 'published', 'scheduled', 'pending', 'drafts', 'private', 'trash'] as $countKey) {
+            $counts[$countKey] = (int) ($countRow->{$countKey} ?? 0);
+        }
 
         $statusFilter   = $this->normalizeListStatus((string)($_GET['status'] ?? ''));
         $categoryFilter = $this->normalizeExistingCategoryId((int)($_GET['category'] ?? 0));
@@ -616,13 +600,16 @@ class PostsModule
                 $params[] = $statusFilter;
             }
         }
+        // Audit 4.3.6 (PERF-09): Kategoriefilter wie Admin-API und Kategoriearchiv: erst die Beiträge der Kategorie über
+        // idx_category und idx_category_id (UNION), dann die Zeilen. Vorher „category_id = ? OR EXISTS (…)“ je Beitrag, was bei
+        // kleinen oder leeren Kategorien den ganzen Index durchlief. Die Platzhalter stehen vor denen der WHERE-Bedingungen.
+        $postsFrom = "{$this->prefix}posts p";
+        $fromParams = [];
         if ($categoryFilter > 0) {
-            $where[]  = "(p.category_id = ? OR EXISTS (
-                SELECT 1 FROM {$this->prefix}post_category_rel pcr
-                WHERE pcr.post_id = p.id AND pcr.category_id = ?
-            ))";
-            $params[] = $categoryFilter;
-            $params[] = $categoryFilter;
+            $postsFrom = "(SELECT id FROM {$this->prefix}posts WHERE category_id = ?
+                 UNION SELECT post_id FROM {$this->prefix}post_category_rel WHERE category_id = ?) cat
+                 JOIN {$this->prefix}posts p ON p.id = cat.id";
+            $fromParams = [$categoryFilter, $categoryFilter];
         }
         if ($sponsoredFilter) {
             $where[] = 'p.post_meta_json LIKE ?';
@@ -646,20 +633,32 @@ class PostsModule
             ? "COALESCE(NULLIF(p.trash_slug, ''), p.slug) AS slug, COALESCE(NULLIF(p.trash_slug_en, ''), p.slug_en) AS slug_en"
             : 'p.slug, p.slug_en';
 
+        // Audit 4.3.6 (PERF-03): seitenweise statt fest der neuesten 200 Einträge. Ohne Kategorie, Suche und Anzeigenfilter
+        // steht die Gesamtzahl schon in den Zählern; sonst eine Zählung mit denselben Bedingungen.
+        $perPage = \CMS\Http\ListPagination::perPage($_GET['per_page'] ?? null);
+        $requestedPage = \CMS\Http\ListPagination::page($_GET['page'] ?? 1);
+        $countKeyByStatus = ['' => 'total', 'published' => 'published', 'scheduled' => 'scheduled', 'draft' => 'drafts', 'pending' => 'pending', 'private' => 'private', 'trash' => 'trash'];
+        if ($categoryFilter === 0 && $search === '' && !$sponsoredFilter && isset($countKeyByStatus[$statusFilter])) {
+            $filteredTotal = $counts[$countKeyByStatus[$statusFilter]];
+        } else {
+            $filteredTotal = (int) $this->db->get_var("SELECT COUNT(*) FROM {$postsFrom} {$whereClause}", array_merge($fromParams, $params));
+        }
+        $paging = \CMS\Http\ListPagination::resolve($filteredTotal, $requestedPage, $perPage);
+
         $posts = $this->db->get_results(
                 "SELECT p.id, p.title, p.title_en, {$slugSelect}, p.status, p.category_id, p.published_at, p.created_at, p.updated_at,
                     p.previous_status, p.trashed_at, p.post_meta_json,
                     u.display_name AS author,
                     c.name AS category_name,
                     tu.display_name AS trashed_by_name
-             FROM {$this->prefix}posts p
+             FROM {$postsFrom}
              LEFT JOIN {$this->prefix}users u ON p.author_id = u.id
              LEFT JOIN {$this->prefix}post_categories c ON p.category_id = c.id
              LEFT JOIN {$this->prefix}users tu ON p.trashed_by = tu.id
              {$whereClause}
-             ORDER BY " . ($isTrashView ? 'p.trashed_at DESC, p.id DESC' : 'p.created_at DESC') . "
-             LIMIT 200",
-            $params
+             ORDER BY " . ($isTrashView ? 'p.trashed_at DESC, p.id DESC' : 'p.created_at DESC, p.id DESC') . "
+             LIMIT " . $paging['per_page'] . ' OFFSET ' . $paging['offset'],
+            array_merge($fromParams, $params)
         ) ?: [];
 
         $categories = $this->db->get_results(
@@ -683,7 +682,8 @@ class PostsModule
         return [
             'posts'      => $postRows,
             'categories' => $categories,
-            'counts'     => compact('total', 'published', 'scheduled', 'pending', 'drafts', 'private', 'trash'),
+            'counts'     => $counts,
+            'pagination' => $paging,
             'filter'     => $statusFilter,
             'catFilter'  => $categoryFilter,
             'search'     => $search,
@@ -3767,10 +3767,14 @@ class PostsModule
         return date('Y-m-d H:i:s');
     }
 
+    /**
+     * Audit 4.3.6 (CORE-08): Ein DE-Slug darf auch nicht der EN-Slug eines anderen Datensatzes sein (wie isLocalizedSlugTaken()
+     * umgekehrt), sonst trifft /en/<slug> zwei Inhalte.
+     */
     private function isSlugTaken(string $slug, int $ignoreId = 0): bool
     {
-        $params = [$slug];
-        $sql = "SELECT COUNT(*) FROM {$this->prefix}posts WHERE slug = ?";
+        $params = [$slug, $slug];
+        $sql = "SELECT COUNT(*) FROM {$this->prefix}posts WHERE (slug = ? OR slug_en = ?)";
 
         if ($ignoreId > 0) {
             $sql .= " AND id != ?";

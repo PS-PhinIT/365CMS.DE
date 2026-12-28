@@ -35,17 +35,22 @@ class SchemaManager
      *
      * v26 (Release 4.1.0): Tabellen FEATURE_TABLES_V26 und die Spalten der Bereiche 1–5. Neuinstallationen legen sie
      * über getSchemaQueries() an, Updates über MigrationManager (Schritt v26) und zusätzlich die Laufzeitprüfung
-     * ensureFeatureSchema() (DOC/workflow/specs/v4.1/SCHEMA-v26.md §1).
+     * ensureFeatureSchema() (DOC_PLAN/v4.1/SCHEMA-v26.md §1).
      *
      * v27 (Release 4.2.0, Entwicklungsstand): die 28 Tabellen FEATURE_TABLES_V27 des Community-Moduls und der
      * einmalige Update-Schritt `capabilities_v27` (Rechte `community.*`, Rolle `moderator`); gleicher Aufbau wie v26
-     * (DOC/workflow/specs/community/DATA-MODEL.md, HANDOFF-PR2-PR5.md).
+     * (DOC_PLAN/v4.2/DATA-MODEL.md; HANDOFF-PR2-PR5.md archiviert: `git show 7070b4eaf^:DOC_PLAN/v4.2/HANDOFF-PR2-PR5.md`).
      *
      * v28 (Release 4.3.0): Tabelle FEATURE_TABLES_V28 (`alert_state`, Zustand der Alarme) und der einmalige Update-Schritt
      * `capabilities_v28` (Recht `manage_alerts`, Übernahme von `security_alerts.last_sent`; Services\Alerts\AlertSchema);
      * keine bestehende Tabelle ändert Spalten oder Indizes (DOC_PLAN/v4.3/DATA-MODEL.md).
+     *
+     * v29 (Release 4.3.6, AP-436-23, nur hinzufügend): Tabellen FEATURE_TABLES_V29 (`spam_blacklist`, `monitoring_trends`, bisher
+     * nur zur Laufzeit angelegt), Spalte `post_tag_rel.sort_at`, die Indizes aus Services\Schema\SchemaV29::DEFERRED_INDEXES und die
+     * Datenübernahmen aus Services\Schema\SchemaV29 (`published_at`, Legacy-Schlagwörter, gehashte Sitzungskennungen). Indexaufbau
+     * und Übernahmen auf großen Tabellen laufen nur im Datenbank-Update, nicht im Web-Request (DOC_PLAN/v4.3.6/AUDIT-4.3.6.md F8-1).
      */
-    public const SCHEMA_VERSION = 'v28';
+    public const SCHEMA_VERSION = 'v29';
 
     /**
      * Tabellen der Core-Funktionen seit v25 (Formulare, Downloads, Feed-Aggregator) in Abhängigkeitsreihenfolge.
@@ -71,7 +76,7 @@ class SchemaManager
 
     /**
      * v26 (Release 4.1.0): Tabellen für Passwort-Historie, SSO-Bindungen, Offsite-Backups und ausgehende Webhooks
-     * (DOC/workflow/specs/v4.1/SCHEMA-v26.md). Neuinstallation, Update und Laufzeitprüfung nutzen dieselbe Liste.
+     * (DOC_PLAN/v4.1/SCHEMA-v26.md). Neuinstallation, Update und Laufzeitprüfung nutzen dieselbe Liste.
      *
      * @var list<string>
      */
@@ -111,8 +116,19 @@ class SchemaManager
     public const FEATURE_TABLES_V28 = ['alert_state'];
 
     /**
+     * v29 (Release 4.3.6): Tabellen, die bis 4.3.5 nur zur Laufzeit entstanden (`spam_blacklist` beim ersten Öffnen von
+     * Sicherheit → Antispam, `monitoring_trends` beim ersten Cron-Snapshot). Auf frischen Installationen fehlten sie, und jede
+     * Kommentar- und Formulareinsendung bzw. jeder Aufruf der Monitor-Seiten schrieb einen Datenbankfehler ins Protokoll
+     * (RACE-06, REFS-25). Neuinstallation, Update und Laufzeitprüfung nutzen dieselbe Liste und dieselben Definitionen.
+     *
+     * @var list<string>
+     */
+    public const FEATURE_TABLES_V29 = ['spam_blacklist', 'monitoring_trends'];
+
+    /**
      * Spalten, die das Zielschema mindestens braucht (zusätzlich zu den Tabellen aus FEATURE_TABLES, FEATURE_TABLES_V26,
-     * FEATURE_TABLES_V27 und FEATURE_TABLES_V28). v28 verlangt alle Spalten von `alert_state`. v27 ergänzt `notifications.group_key` und `notifications.event_count` sowie die nach PR #1
+     * FEATURE_TABLES_V27, FEATURE_TABLES_V28 und FEATURE_TABLES_V29). v29 verlangt alle Spalten von `spam_blacklist` und
+     * `monitoring_trends` sowie `post_tag_rel.sort_at`. v28 verlangt alle Spalten von `alert_state`. v27 ergänzt `notifications.group_key` und `notifications.event_count` sowie die nach PR #1
      * hinzugekommene Spalte `community_badges.description_en` (Entwicklungsinstallationen aus PR #1 erhalten sie über
      * ensureFeatureSchema()).
      * Grundlage der Integritätsprüfung im Datenbank-Update (DatabaseUpdateRunner, DB-410-04).
@@ -137,6 +153,9 @@ class SchemaManager
         'roles' => ['member_dashboard_access', 'sort_order'],
         'ai_quota_usage' => ['scope_name', 'period_key', 'user_id', 'provider_id', 'request_count', 'character_count'],
         'alert_state' => ['alert_key', 'source', 'severity', 'title', 'message', 'context_json', 'first_raised_at', 'last_raised_at', 'last_sent_at', 'last_channels', 'occurrences', 'suppressed_count', 'acknowledged_at', 'acknowledged_by', 'resolved_at'],
+        'post_tag_rel' => ['sort_at'],
+        'spam_blacklist' => ['id', 'type', 'value', 'created_at'],
+        'monitoring_trends' => ['id', 'captured_hour', 'captured_at', 'response_time_ms', 'response_status_code', 'response_has_error', 'disk_used_percent', 'disk_free_bytes', 'disk_total_bytes', 'cron_last_run_at', 'cron_lag_minutes', 'created_at', 'updated_at'],
     ];
 
     /**
@@ -162,11 +181,17 @@ class SchemaManager
      * (entsteht beim Update per ALTER), die nach PR #1 ergänzten Indizes an `community_topics` (HANDOFF §2 Nr. 9) und seit 4.2.12
      * (AP-12.2) die Indizes für Startseite „Beliebt“ (`posts.status, views`) und die Admin-Listen und -Zähler (`posts.created_at`,
      * `users.status`, `users.created_at`, `users.last_login`, `form_submissions.created_at`); ohne sie lasen diese Abfragen die ganze
-     * Tabelle und sortierten sie (EXPLAIN auf MariaDB 10.11 und MySQL 8.0).
+     * Tabelle und sortierten sie (EXPLAIN auf MariaDB 10.11 und MySQL 8.0). v29 (4.3.6) ergänzt das Autorenarchiv
+     * (`posts.author_id, status, published_at`), die Kommentarliste eines Beitrags (`comments.post_id, status, post_date`) und
+     * Tag-Archiv/-Feed (`post_tag_rel.tag_id, sort_at, post_id`) sowie den Alternativtext eines Bildes nach Dateipfad
+     * (`media.filepath`, Theme-Titelbilder, THEME-15). Diese vier liegen auf potenziell großen Tabellen und stehen deshalb
+     * zusätzlich in Services\Schema\SchemaV29::DEFERRED_INDEXES: Im Web-Request entstehen sie nur bei kleinen Tabellen, sonst im
+     * Datenbank-Update (bis dahin meldet die Integritätsprüfung sie als fehlend).
      * `ensureFeatureSchema()` behandelt jede Tabelle dieser Liste (nach seinen Spaltennachträgen; eine fehlende Tabelle wird
      * übersprungen): Es legt fehlende Indizes an und ersetzt einen gleichnamigen Index mit anderen Spalten. Ein nachträglicher Index
-     * braucht deshalb nur diesen Eintrag und die Zeile im CREATE von getSchemaQueries() (gewöhnlicher Index, ganze Spalten in
-     * Kleinschreibung; TESTS/schema-v27 prüft beides).
+     * braucht deshalb nur diesen Eintrag und die Zeile im CREATE von getSchemaQueries() (gewöhnlicher Index, Spaltennamen in
+     * Kleinschreibung; TESTS/schema-v27 prüft beides). Eine Präfixlänge (lange VARCHAR-Spalten, höchstens 767 Byte je Indexspalte)
+     * steht nicht hier, sondern in INDEX_PREFIX_LENGTHS: information_schema nennt den Spaltennamen ohne Länge.
      *
      * @var array<string, array<string, list<string>>>
      */
@@ -179,6 +204,16 @@ class SchemaManager
         'posts' => [
             'idx_posts_status_views' => ['status', 'views'],
             'idx_posts_created' => ['created_at'],
+            'idx_posts_author_status_published' => ['author_id', 'status', 'published_at'],
+        ],
+        'comments' => [
+            'idx_comments_post_status_date' => ['post_id', 'status', 'post_date'],
+        ],
+        'post_tag_rel' => [
+            'idx_post_tag_rel_tag_sort' => ['tag_id', 'sort_at', 'post_id'],
+        ],
+        'media' => [
+            'idx_media_filepath' => ['filepath'],
         ],
         'users' => [
             'idx_users_status' => ['status'],
@@ -193,6 +228,28 @@ class SchemaManager
             'idx_source' => ['source', 'last_raised_at'],
         ],
     ];
+
+    /**
+     * Präfixlängen (Zeichen) einzelner Spalten der Indizes aus REQUIRED_INDEXES, wie im CREATE: `media.filepath` ist VARCHAR(500),
+     * ganz indiziert 2.000 Byte (utf8mb4), über der Grenze von 767 Byte ohne DYNAMIC-Zeilenformat. Für den Vergleich mit
+     * information_schema zählt nur der Spaltenname (REQUIRED_INDEXES).
+     *
+     * @var array<string, array<string, array<string, int>>>
+     */
+    public const INDEX_PREFIX_LENGTHS = [
+        'media' => ['idx_media_filepath' => ['filepath' => 191]],
+    ];
+
+    /** Spaltenliste für `ADD INDEX name (…)` mit den Präfixlängen aus INDEX_PREFIX_LENGTHS, z. B. `filepath(191)`. */
+    public static function indexColumnsSql(string $table, string $indexName, array $columns): string
+    {
+        $prefixes = self::INDEX_PREFIX_LENGTHS[$table][$indexName] ?? [];
+
+        return implode(', ', array_map(
+            static fn (string $column): string => isset($prefixes[$column]) ? $column . '(' . (int) $prefixes[$column] . ')' : $column,
+            $columns
+        ));
+    }
 
     private Database $db;
     private string $prefix;
@@ -606,7 +663,8 @@ class SchemaManager
                 INDEX idx_expires (status, expires_at),
                 INDEX idx_review_due (review_due_at),
                 INDEX idx_posts_status_views (status, views),
-                INDEX idx_posts_created (created_at)
+                INDEX idx_posts_created (created_at),
+                INDEX idx_posts_author_status_published (author_id, status, published_at)
             ) ENGINE=InnoDB DEFAULT CHARSET={$c}",
 
             'post_revisions' => "CREATE TABLE IF NOT EXISTS {$p}post_revisions (
@@ -713,7 +771,8 @@ class SchemaManager
                 uploaded_by INT UNSIGNED,
                 uploaded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 INDEX idx_type (filetype),
-                INDEX idx_uploader (uploaded_by)
+                INDEX idx_uploader (uploaded_by),
+                INDEX idx_media_filepath (filepath(191))
             ) ENGINE=InnoDB DEFAULT CHARSET={$c}",
 
             'page_views' => "CREATE TABLE IF NOT EXISTS {$p}page_views (
@@ -774,7 +833,8 @@ class SchemaManager
                 INDEX idx_post_id (post_id),
                 INDEX idx_status (status),
                 INDEX idx_post_date (post_date),
-                INDEX idx_user_id (user_id)
+                INDEX idx_user_id (user_id),
+                INDEX idx_comments_post_status_date (post_id, status, post_date)
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Kommentare'",
 
             'messages' => "CREATE TABLE IF NOT EXISTS {$p}messages (
@@ -971,8 +1031,10 @@ class SchemaManager
                 id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
                 post_id BIGINT UNSIGNED NOT NULL,
                 tag_id INT UNSIGNED NOT NULL,
+                sort_at TIMESTAMP NULL DEFAULT NULL,
                 UNIQUE KEY unique_post_tag (post_id, tag_id),
                 INDEX idx_tag_id (tag_id),
+                INDEX idx_post_tag_rel_tag_sort (tag_id, sort_at, post_id),
                 FOREIGN KEY (post_id) REFERENCES {$p}posts(id) ON DELETE CASCADE,
                 FOREIGN KEY (tag_id) REFERENCES {$p}post_tags(id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Post-Tag-Zuordnung'",
@@ -1789,7 +1851,7 @@ class SchemaManager
                 KEY idx_invoices_order (order_id)
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Rechnungen und Storno-Rechnungen (unveränderlich, 10 Jahre)'",
 
-            // ── v27 (Release 4.2.0): Community-Modul (DOC/workflow/specs/community/DATA-MODEL.md, HANDOFF-PR2-PR5.md) ──────────────
+            // ── v27 (Release 4.2.0): Community-Modul (DOC_PLAN/v4.2/DATA-MODEL.md; HANDOFF-PR2-PR5.md archiviert: `git show 7070b4eaf^:DOC_PLAN/v4.2/HANDOFF-PR2-PR5.md`) ──────────────
             // Konventionen: InnoDB, feste Kollation, DATETIME in UTC (Dienste setzen die Zeit; CURRENT_TIMESTAMP ist nur das
             // Sicherheitsnetz), keine Fremdschlüssel (Konsistenz über die Dienste), Strukturwerte als LONGTEXT *_json, keine
             // NOT-NULL-Spalte ohne Default (Strict Mode; Textspalten ohne Default sind NULL-fähig, weil MySQL < 8.0.13 keinen
@@ -2289,6 +2351,36 @@ class SchemaManager
                 INDEX idx_open (resolved_at, severity, last_raised_at),
                 INDEX idx_source (source, last_raised_at)
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Alarme: Zustand je Schlüssel'",
+
+            // ── v29 (Release 4.3.6): bisher nur zur Laufzeit angelegte Tabellen (RACE-06, REFS-25) ─────────────────────────────
+            // Gleiche Spalten und Indizes wie bis 4.3.5 in AntispamModule bzw. MonitoringTrendService (beide nutzen jetzt diese
+            // Definition), damit bestehende Tabellen unverändert passen.
+            'spam_blacklist' => "CREATE TABLE IF NOT EXISTS {$p}spam_blacklist (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                type VARCHAR(20) NOT NULL DEFAULT 'word',
+                value VARCHAR(255) NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_type (type),
+                UNIQUE KEY uniq_type_value (type, value)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Antispam: Sperrliste (Wort, E-Mail, IP)'",
+
+            'monitoring_trends' => "CREATE TABLE IF NOT EXISTS {$p}monitoring_trends (
+                id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                captured_hour DATETIME NOT NULL,
+                captured_at DATETIME NOT NULL,
+                response_time_ms INT UNSIGNED DEFAULT NULL,
+                response_status_code SMALLINT UNSIGNED DEFAULT NULL,
+                response_has_error TINYINT(1) NOT NULL DEFAULT 0,
+                disk_used_percent DECIMAL(5,2) DEFAULT NULL,
+                disk_free_bytes BIGINT UNSIGNED DEFAULT NULL,
+                disk_total_bytes BIGINT UNSIGNED DEFAULT NULL,
+                cron_last_run_at DATETIME DEFAULT NULL,
+                cron_lag_minutes INT UNSIGNED DEFAULT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                UNIQUE KEY uniq_captured_hour (captured_hour),
+                INDEX idx_captured_at (captured_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Monitoring: stündliche Trend-Snapshots'",
         ];
     }
 
@@ -2823,6 +2915,19 @@ class SchemaManager
                     error_log('SchemaManager::ensurePostLocaleColumns() index failed: ' . $this->sanitizeDiagnosticText($e->getMessage()));
                 }
             }
+            // v29 (4.3.6, PERF-21): Autorenarchiv je Sprache (Services\Schema\SchemaV29::LOCALE_INDEXES). Im Web-Request nur bis
+            // REQUEST_ROW_LIMIT Beiträge; größere holt das Datenbank-Update nach (die Integritätsprüfung meldet sie bis dahin).
+            foreach (\CMS\Services\Schema\SchemaV29::LOCALE_INDEXES['posts'] as $name => $columns) {
+                if (($existing[$name]['columns'] ?? null) === $columns || !\CMS\Services\Schema\SchemaV29::fitsInRequest($this->db, 'posts')) {
+                    continue;
+                }
+                $replace = isset($existing[$name]) ? "DROP INDEX {$name}, " : '';
+                try {
+                    $this->db->getPdo()->exec("ALTER TABLE {$table} {$replace}ADD INDEX {$name} (" . implode(', ', $columns) . ')');
+                } catch (\Throwable $e) {
+                    error_log('SchemaManager::ensurePostLocaleColumns() index failed: ' . $this->sanitizeDiagnosticText($e->getMessage()));
+                }
+            }
         }
 
         try {
@@ -3138,7 +3243,7 @@ class SchemaManager
     private function ensureFeatureSchema(): void
     {
         $queries = self::getSchemaQueries($this->prefix, $this->charset);
-        foreach (array_merge(self::FEATURE_TABLES, self::FEATURE_TABLES_V26, self::FEATURE_TABLES_V27, self::FEATURE_TABLES_V28) as $table) {
+        foreach (array_merge(self::FEATURE_TABLES, self::FEATURE_TABLES_V26, self::FEATURE_TABLES_V27, self::FEATURE_TABLES_V28, self::FEATURE_TABLES_V29) as $table) {
             if (!isset($queries[$table])) {
                 continue;
             }
@@ -3213,6 +3318,14 @@ class SchemaManager
             error_log(sprintf('SchemaManager::ensureFeatureSchema(capabilities_v28) failed: %s', $this->sanitizeDiagnosticText($e->getMessage())));
         }
 
+        // v29 (4.3.6): Sortierspalte der Schlagwort-Zuordnungen (Tag-Archiv und Tag-Feed, PERF-18). Angehängt wie im CREATE;
+        // auf MySQL 8 und MariaDB ab 10.3 ohne Tabellenumbau. Befüllt wird sie über SchemaV29 (Marke schema_v29_tag_sort_at).
+        $this->ensureColumnExists(
+            $this->prefix . 'post_tag_rel',
+            'sort_at',
+            "ALTER TABLE {$this->prefix}post_tag_rel ADD COLUMN sort_at TIMESTAMP NULL DEFAULT NULL"
+        );
+
         // v26: Zahlungsanbieter (PaymentService, Bereich 5a).
         $paymentColumns = [
             'orders' => ['provider' => 'VARCHAR(20) DEFAULT NULL', 'provider_checkout_id' => 'VARCHAR(255) DEFAULT NULL', 'paid_at' => 'DATETIME DEFAULT NULL'],
@@ -3282,6 +3395,18 @@ class SchemaManager
         // braucht hier keinen eigenen Aufruf (HANDOFF §2 Nr. 5).
         foreach (array_keys(self::REQUIRED_INDEXES) as $tableName) {
             $this->ensureRequiredIndexes($tableName);
+        }
+
+        // v29 (4.3.6): einmalige Datenübernahmen (published_at, Legacy-Schlagwörter, sort_at, Besucherschlüssel). Hier wie bei der
+        // automatischen Migration nur für kleine Tabellen (Neuinstallation setzt so alle Marken); große holt das Datenbank-Update nach.
+        try {
+            foreach (\CMS\Services\Schema\SchemaV29::migrate($this->db, false) as $marker => $outcome) {
+                if (str_starts_with($outcome, 'failed')) {
+                    error_log(sprintf('SchemaManager::ensureFeatureSchema(%s) failed: %s', $marker, $this->sanitizeDiagnosticText(substr($outcome, 8))));
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log(sprintf('SchemaManager::ensureFeatureSchema(schema_v29) failed: %s', $this->sanitizeDiagnosticText($e->getMessage())));
         }
     }
 
@@ -3481,10 +3606,15 @@ class SchemaManager
             if (($existing[$name]['columns'] ?? null) === $columns) {
                 continue;
             }
+            // v29: Indizes auf großen Tabellen nicht im Web-Request aufbauen (SchemaV29::DEFERRED_INDEXES); das Datenbank-Update holt
+            // sie nach, bis dahin meldet die Integritätsprüfung sie als fehlend.
+            if (!\CMS\Services\Schema\SchemaV29::mayBuildIndexInRequest($this->db, $tableName, $name)) {
+                continue;
+            }
 
             $replace = isset($existing[$name]) ? "DROP INDEX {$name}, " : '';
             try {
-                $this->db->getPdo()->exec("ALTER TABLE {$table} {$replace}ADD INDEX {$name} (" . implode(', ', $columns) . ')');
+                $this->db->getPdo()->exec("ALTER TABLE {$table} {$replace}ADD INDEX {$name} (" . self::indexColumnsSql($tableName, $name, $columns) . ')');
             } catch (\Throwable $e) {
                 error_log(sprintf('SchemaManager::ensureFeatureSchema(%s.%s) failed: %s', $tableName, $name, $this->sanitizeDiagnosticText($e->getMessage())));
             }

@@ -33,9 +33,21 @@
         }
     }
 
+    /** Debug-Schalter `data-cms-debug` (nur bei CMS_DEBUG gesetzt, Audit 4.3.6 AJS-10). */
+    function isDebugEnabled() {
+        var body = document.body;
+        var root = document.documentElement;
+
+        return !!((body && body.hasAttribute('data-cms-debug')) || (root && root.hasAttribute('data-cms-debug')));
+    }
+
     function logEditor(level, message, payload) {
         var method = level === 'warn' ? 'warn' : (level === 'error' ? 'error' : 'log');
 
+        // Status-Meldungen (log/info) nur mit Debug-Schalter; Warnungen und Fehler immer.
+        if (method === 'log' && !isDebugEnabled()) {
+            return;
+        }
         if (typeof console === 'undefined' || typeof console[method] !== 'function') {
             return;
         }
@@ -204,6 +216,79 @@
             clearUnsaved();
         });
 
+        // Dialog „Änderungen verwerfen?“ (Audit 4.3.6, AJS-06): Fokus beim Öffnen auf „Abbrechen“, Tab/Shift+Tab bleiben im
+        // Dialog, Escape schließt, beim Schließen geht der Fokus an den Auslöser zurück.
+        var modalTrigger = null;
+
+        function modalFocusable() {
+            return Array.prototype.slice.call(modal.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'))
+                .filter(function (element) {
+                    return !element.disabled && element.getClientRects().length > 0;
+                });
+        }
+
+        function isModalOpen() {
+            return modal.classList.contains('is-open');
+        }
+
+        function closeModal(returnFocus) {
+            if (!isModalOpen()) {
+                return;
+            }
+            modal.classList.remove('is-open');
+            document.removeEventListener('keydown', handleModalKeydown, true);
+            if (returnFocus !== false && modalTrigger && modalTrigger.isConnected && typeof modalTrigger.focus === 'function') {
+                modalTrigger.focus();
+            }
+            modalTrigger = null;
+        }
+
+        function openModal(trigger) {
+            modalTrigger = trigger instanceof HTMLElement ? trigger : (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+            modal.classList.add('is-open');
+            document.addEventListener('keydown', handleModalKeydown, true);
+            if (modalCancel) {
+                modalCancel.focus();
+            }
+        }
+
+        function handleModalKeydown(event) {
+            var focusable;
+            var first;
+            var last;
+            var active = document.activeElement;
+
+            if (!isModalOpen()) {
+                return;
+            }
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                closeModal(true);
+                return;
+            }
+            if (event.key !== 'Tab') {
+                return;
+            }
+            focusable = modalFocusable();
+            if (focusable.length === 0) {
+                event.preventDefault();
+                return;
+            }
+            first = focusable[0];
+            last = focusable[focusable.length - 1];
+            if (!modal.contains(active)) {
+                event.preventDefault();
+                (event.shiftKey ? last : first).focus();
+            } else if (event.shiftKey && active === first) {
+                event.preventDefault();
+                last.focus();
+            } else if (!event.shiftKey && active === last) {
+                event.preventDefault();
+                first.focus();
+            }
+        }
+
         if (backLink) {
             backLink.addEventListener('click', function (event) {
                 if (!hasUnsavedChanges) {
@@ -211,11 +296,12 @@
                 }
 
                 event.preventDefault();
-                modal.classList.add('is-open');
+                openModal(backLink);
 
                 if (modalDiscard) {
                     modalDiscard.onclick = function () {
                         skipGuard = true;
+                        closeModal(false);
                         window.location.href = backLink.href;
                     };
                 }
@@ -224,13 +310,13 @@
 
         if (modalCancel) {
             modalCancel.addEventListener('click', function () {
-                modal.classList.remove('is-open');
+                closeModal(true);
             });
         }
 
         modal.addEventListener('click', function (event) {
             if (event.target === modal) {
-                modal.classList.remove('is-open');
+                closeModal(true);
             }
         });
 
@@ -510,6 +596,10 @@
         function logEditor(level, message, payload) {
             var method = level === 'warn' ? 'warn' : (level === 'error' ? 'error' : 'log');
 
+            // Status-Meldungen nur mit Debug-Schalter (AJS-10); Warnungen und Fehler immer.
+            if (method === 'log' && !isDebugEnabled()) {
+                return;
+            }
             if (typeof console === 'undefined' || typeof console[method] !== 'function') {
                 return;
             }
@@ -613,7 +703,7 @@
                 }
             }
 
-            if (typeof console !== 'undefined' && typeof console.info === 'function') {
+            if (isDebugEnabled() && typeof console !== 'undefined' && typeof console.info === 'function') {
                 console.info('[EditorJS][Debug] ' + key + ' ' + timestampKey + ' @ ' + timestamp, payload);
             }
         }

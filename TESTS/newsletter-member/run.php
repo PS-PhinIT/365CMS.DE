@@ -577,7 +577,8 @@ T::run('Einstellungen und Admin (NL-13, NL-14)', static function (): void {
     T::same('1', NewsletterSettings::DEFAULTS['member_widget_enabled'] ?? null, 'member_widget_enabled standardmäßig an');
     $module = (string) file_get_contents(ABSPATH . 'admin/modules/newsletter/NewsletterModule.php');
     T::check(str_contains($module, "'show_name_fields', 'member_widget_enabled']"), 'Schalter im Tab Allgemein gespeichert');
-    T::check(str_contains($module, "'unsubscribed_at', 'user_id'], ';', '\"', '');"), 'CSV-Export mit Spalte user_id');
+    // Seit 4.3.6 (CSV-01) steht der Kopf als Konstante EXPORT_COLUMNS, die auch die Zuordnung beim Import nutzt.
+    T::check(str_contains($module, "'unsubscribed_at', 'user_id'];") && str_contains($module, "fputcsv(\$out, self::EXPORT_COLUMNS, ';', '\"', '');"), 'CSV-Export mit Spalte user_id');
     $view = (string) file_get_contents(ABSPATH . 'admin/views/newsletter/subscriber.php');
     T::check(str_contains($view, "'/admin/users?action=edit&id=' . (int) \$nlAccount['id']"), 'Detailansicht verlinkt das Benutzerkonto');
     $settings = (string) file_get_contents(ABSPATH . 'admin/views/newsletter/settings.php');
@@ -614,4 +615,39 @@ T::run('Sprachdateien: newsletter.member.* in de und en vollständig', static fu
 });
 
 NewsletterConsentLog::useWriter(null);
+T::run('RACE-03: Bestätigungsmail je Empfänger atomar beansprucht (eine je 10 Minuten), Rücknahme bei Versandfehler', static function (): void {
+    $db = nlmDatabase();
+    $repo = NewsletterRepository::instance();
+    $now = 1_800_000_000;
+    $db->execute("INSERT INTO cms_newsletter_subscribers (email, status, optin_token) VALUES ('race@example.org', 'pending', 't1'), ('aktiv@example.org', 'active', 't2')");
+    $id = (int) $db->get_var("SELECT id FROM cms_newsletter_subscribers WHERE email = 'race@example.org'");
+    $active = (int) $db->get_var("SELECT id FROM cms_newsletter_subscribers WHERE email = 'aktiv@example.org'");
+    $sentAt = static fn (): ?string => $db->get_var('SELECT optin_sent_at FROM cms_newsletter_subscribers WHERE id = ?', [$id]);
+
+    T::same(null, $repo->claimConfirmationSend($id, false, $now), 'erste Beanspruchung gelingt (voriger Wert: keiner)');
+    T::same(date('Y-m-d H:i:s', $now), $sentAt(), 'optin_sent_at steht schon vor dem Versand');
+    T::same(false, $repo->claimConfirmationSend($id, false, $now), 'zweite Anmeldung im selben Augenblick: keine zweite Mail');
+    T::same(false, $repo->claimConfirmationSend($id, false, $now + NewsletterRepository::CONFIRMATION_RESEND_LOCK - 1), 'vor Ablauf der 10 Minuten: keine Mail');
+    $later = $now + NewsletterRepository::CONFIRMATION_RESEND_LOCK;
+    T::same(date('Y-m-d H:i:s', $now), $repo->claimConfirmationSend($id, false, $later), 'nach 10 Minuten: erneut, liefert den vorigen Zeitpunkt');
+    $repo->releaseConfirmationSend($id, date('Y-m-d H:i:s', $now));
+    T::same(date('Y-m-d H:i:s', $now), $sentAt(), 'Versandfehler: voriger Zeitpunkt wiederhergestellt (die nächste Anmeldung darf senden)');
+    T::check($repo->claimConfirmationSend($id, true, $now + 1) !== false, 'Admin („erneut senden“, Import): übergeht die Sperre');
+    T::same(false, $repo->claimConfirmationSend($active, true, $now), 'bestätigter Eintrag: keine Bestätigungsmail, auch nicht für den Admin');
+    T::same(false, $repo->claimConfirmationSend(999, false, $now), 'unbekannter Eintrag: keine Mail');
+
+    $mailer = (string) file_get_contents(ABSPATH . 'core/Services/Newsletter/NewsletterMailer.php');
+    $start = (int) strpos($mailer, 'public static function sendConfirmation(');
+    $body = substr($mailer, $start, (int) strpos($mailer, 'public static function unsubscribeUrl') - $start);
+    $claim = strpos($body, '->claimConfirmationSend($id, $force)');
+    $deliver = strpos($body, 'self::deliver(');
+    T::check($claim !== false && $deliver !== false && $claim < $deliver && str_contains($body, "if (\$previous === false) {\n            return false;"), 'sendConfirmation(): erst beanspruchen, ohne Beanspruchung keine Mail, dann senden');
+    T::check(str_contains($body, '->releaseConfirmationSend($id, $previous)') && !str_contains($body, 'markConfirmationSent('), 'sendConfirmation(): Rücknahme bei Fehler, kein nachträgliches Setzen mehr');
+    $admin = (string) file_get_contents(ABSPATH . 'admin/modules/newsletter/NewsletterModule.php');
+    T::same(3, substr_count($admin, 'NewsletterMailer::sendConfirmation($row, true)'), 'Admin (Anlegen, erneut senden, Import) übergeht die Sperre ausdrücklich');
+    $controller = (string) file_get_contents(ABSPATH . 'core/Services/Newsletter/NewsletterFrontendController.php');
+    T::check(str_contains($controller, 'NewsletterMailer::sendConfirmation($subscriber);') && !str_contains($controller, 'CacheManager'), 'öffentliche Anmeldung mit Sperre; IP-Grenze nicht mehr über den Cache (CORE-16)');
+    T::check(str_contains($controller, '!Security::consumeDbRateLimit($ip, self::RATE_ACTION, self::RATE_MAX, self::RATE_WINDOW)'), 'IP-Grenze atomar über Security::consumeDbRateLimit() (Wirkung parallel: Suite rate-limits)');
+});
+
 T::finish();

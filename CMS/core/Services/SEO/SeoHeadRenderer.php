@@ -133,7 +133,12 @@ final class SeoHeadRenderer
         if ($sitePath !== '' && ($uri === $sitePath || str_starts_with($uri, $sitePath . '/'))) {
             $uri = substr($uri, strlen($sitePath)) ?: '/';
         }
-        $canonicalUrl = SITE_URL . ($uri === '/' ? '/' : $uri) . $this->buildPaginationQuery();
+        // Audit 4.3.6 CORE-12: Canonical nicht aus dem rohen Anfragepfad (abschließender oder doppelter Schrägstrich,
+        // Archiv-Basis oder Slug der anderen Sprache), sondern aus Permalink bzw. normalisiertem Pfad.
+        // Einzelne Beiträge sind nicht paginiert: ?page=N bzw. ?p=N ergäbe sonst je Zahl eine eigene Variante mit eigenem
+        // Canonical. Seiten behalten den Parameter (sie können paginierte Listenblöcke enthalten).
+        [$uri, $paginated] = $this->resolveSelfCanonicalPath($uri);
+        $canonicalUrl = SITE_URL . ($uri === '/' ? '/' : $uri) . ($paginated ? $this->buildPaginationQuery() : '');
         $this->selfCanonicalUrl = $canonicalUrl;
 
         if ($this->requestMeta !== []) {
@@ -304,6 +309,73 @@ final class SeoHeadRenderer
     }
 
     /**
+     * Audit 4.3.6 CORE-12: Pfad des selbstreferenzierenden Canonicals (ohne SITE_URL-Pfad, mit Sprachpräfix).
+     *
+     * - Beiträge: Permalink in der Sprache der Anfrage (Slug der Sprache, aktuelle Permalink-Struktur).
+     * - Kategorie- und Schlagwortarchive: konfigurierte Archiv-Basis der Sprache und Slug des Begriffs in dieser Sprache
+     *   (aus den Template-Daten, `$GLOBALS['cms_current_archive']`, ohne weitere Abfrage).
+     * - Sonst der Anfragepfad ohne doppelte und abschließende Schrägstriche.
+     *
+     * Zweiter Wert: darf der Canonical den Seitenparameter (`?page=N`/`?p=N`) tragen? Für einen Beitrag nein.
+     *
+     * @return array{0: string, 1: bool}
+     */
+    private function resolveSelfCanonicalPath(string $uri): array
+    {
+        $path = self::normalizeCanonicalPath($uri);
+        $locale = $this->resolveRequestLocale($path);
+
+        $postData = $GLOBALS['post'] ?? null;
+        if (is_array($postData) || is_object($postData)) {
+            $slug = trim((string) ($this->readField($postData, 'slug_base') ?? $this->readField($postData, 'slug') ?? ''), '/');
+            if ($slug === '' || $this->isHubPayload($postData)) {
+                return [$path, true];
+            }
+            try {
+                $source = is_object($postData) ? get_object_vars($postData) : $postData;
+                $source['slug'] = $slug;
+                $postPath = \CMS\Services\PermalinkService::getInstance()->buildPostPath($source, $locale);
+
+                return [self::normalizeCanonicalPath($postPath), false];
+            } catch (\Throwable) {
+                return [$path, false];
+            }
+        }
+
+        $pageData = $GLOBALS['page'] ?? null;
+        $archive = $GLOBALS['cms_current_archive'] ?? null;
+        if ($pageData === null && is_array($archive) && in_array($archive['type'] ?? '', ['category', 'tag'], true)
+            && function_exists('cms_get_archive_path')) {
+            try {
+                return [self::normalizeCanonicalPath((string) \cms_get_archive_path((string) $archive['type'], (string) ($archive['slug'] ?? ''), $locale)), true];
+            } catch (\Throwable) {
+                return [$path, true];
+            }
+        }
+
+        return [$path, true];
+    }
+
+    /** Doppelte Schrägstriche zusammenfassen, abschließenden entfernen (außer „/“). */
+    public static function normalizeCanonicalPath(string $path): string
+    {
+        $path = '/' . ltrim((string) preg_replace('#/{2,}#', '/', trim($path)), '/');
+
+        return $path === '/' ? '/' : rtrim($path, '/');
+    }
+
+    private function resolveRequestLocale(string $path): string
+    {
+        try {
+            $locale = (string) (\CMS\Services\ContentLocalizationService::getInstance()->resolveRequestContext($path)['locale'] ?? 'de');
+        } catch (\Throwable) {
+            $locale = 'de';
+        }
+
+        return $locale !== '' ? $locale : 'de';
+    }
+
+    /**
      * Folgeseiten paginierter Listen kanonisieren auf sich selbst, nicht auf Seite 1.
      */
     private function buildPaginationQuery(): string
@@ -312,11 +384,11 @@ final class SeoHeadRenderer
         if ($this->settings->getSetting('technical_pagination_rel', '1') === '0') {
             return '';
         }
-        foreach (['p', 'page'] as $param) {
-            $value = $_GET[$param] ?? null;
-            if (is_string($value) && ctype_digit($value) && (int) $value > 1) {
-                return '?' . $param . '=' . (int) $value;
-            }
+        // 4.3.6 (CORE-01): Listen lesen `page` vor `p`; das Canonical trägt immer den Parameter der Seitenlinks (`?page=N`), auch
+        // wenn die Seite über einen alten Link `?p=N` aufgerufen wurde.
+        $value = $_GET['page'] ?? $_GET['p'] ?? null;
+        if (is_string($value) && ctype_digit($value) && (int) $value > 1) {
+            return '?page=' . (int) $value;
         }
 
         return '';

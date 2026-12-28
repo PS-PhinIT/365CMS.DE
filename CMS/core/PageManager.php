@@ -262,8 +262,10 @@ class PageManager
     {
         $normalizedLocale = strtolower(trim($locale));
         if ($normalizedLocale === 'en') {
-            $stmt = $this->db->prepare("SELECT * FROM {$this->prefix}pages WHERE (slug_{$normalizedLocale} = ? OR slug = ?) LIMIT 1");
-            $stmt->execute([$slug, $slug]);
+            // Audit 4.3.6 (CORE-08): Trifft der Slug den EN-Slug einer Seite und den DE-Slug einer anderen, gewinnt der EN-Slug
+            // (danach die ältere Seite). Ohne ORDER BY entschied die Zeilenreihenfolge des Index-Merge.
+            $stmt = $this->db->prepare("SELECT * FROM {$this->prefix}pages WHERE (slug_{$normalizedLocale} = ? OR slug = ?) ORDER BY (slug_{$normalizedLocale} = ?) DESC, id ASC LIMIT 1");
+            $stmt->execute([$slug, $slug, $slug]);
         } else {
             $stmt = $this->db->prepare("SELECT * FROM {$this->prefix}pages WHERE slug = ? LIMIT 1");
             $stmt->execute([$slug]);

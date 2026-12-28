@@ -1,13 +1,13 @@
 # 365CMS Projektdokumentation | Mitgliederbereich
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
+> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
 > **Kurzbeschreibung:** Vollständige Referenz des privaten Member-Bereichs mit Seiten, Routing, Einstellungen, Erweiterungspunkten, Sicherheit und Fallbacks. Die Angaben entsprechen dem Code-Stand von Version 4.3.2.
 
 # 365CMS Member Area
 
 ## English: user guide
 
-The member area is the private, authenticated workspace for profile data, security, notifications, messages, media, favourites, privacy, subscriptions, and plugin features. Open `/member/dashboard` after signing in; `/member` is an alias that redirects to the dashboard. If the dashboard is disabled, the runtime redirects the member to `/member/profile`.
+The member area is the private, authenticated workspace for profile data, security, notifications, messages, media, favourites, privacy, subscriptions, and plugin features. Open `/member/dashboard` after signing in; `/member` is an alias that redirects to the dashboard. If the dashboard is disabled, the runtime redirects the member to `/member/profile`. Since 4.3.6 sign-in, registration and password-reset pages send signed-in members straight to that start page (one redirect, no hop via `/member`).
 
 ### Runtime pages
 
@@ -45,7 +45,7 @@ See [MEMBER-ROUTES.md](MEMBER-ROUTES.md), [MEMBER-DASHBOARD.md](MEMBER-DASHBOARD
 
 ## Deutsch: Anwenderblock
 
-Der Member-Bereich ist der private, authentifizierte Arbeitsbereich für Profil, Sicherheit, Benachrichtigungen, Nachrichten, Medien, Favoriten, Datenschutz, Abonnements und Plugin-Funktionen. Nach der Anmeldung öffnet `/member/dashboard` das Dashboard; `/member` ist ein Alias und leitet dorthin weiter. Ist das Dashboard deaktiviert, leitet die Runtime auf `/member/profile` um.
+Der Member-Bereich ist der private, authentifizierte Arbeitsbereich für Profil, Sicherheit, Benachrichtigungen, Nachrichten, Medien, Favoriten, Datenschutz, Abonnements und Plugin-Funktionen. Nach der Anmeldung öffnet `/member/dashboard` das Dashboard; `/member` ist ein Alias und leitet dorthin weiter. Ist das Dashboard deaktiviert, leitet die Runtime auf `/member/profile` um. Seit 4.3.6 leiten Anmeldung, Registrierung und Passwort-Reset angemeldete Mitglieder direkt auf diese Startseite (eine Weiterleitung, kein Umweg über `/member`).
 
 ### Runtime-Seiten
 
@@ -55,7 +55,7 @@ Der Member-Bereich ist der private, authentifizierte Arbeitsbereich für Profil,
 | Profil | `/member/profile` | Kontodaten und konfigurierte eigene Felder bearbeiten |
 | Sicherheit | `/member/security` | Passwort, TOTP/MFA, Backup-Codes, Passkeys und Sitzungen verwalten |
 | Benachrichtigungen | `/member/notifications` | Benachrichtigungen und Einstellungen |
-| Nachrichten | `/member/messages` | Posteingang, Gesendet, Threads und neue Nachrichten |
+| Nachrichten | `/member/messages` | Posteingang, Gesendet, Threads und neue Nachrichten; das Öffnen eines Threads markiert die empfangenen Nachrichten als gelesen (Zähler „ungelesene Nachrichten“) |
 | Medien | `/member/media` | Eigene Dateien und Ordner durchsuchen, hochladen, umbenennen, verschieben und löschen, sofern erlaubt |
 | Favoriten | `/member/favorites` | Gespeicherte Inhalte prüfen |
 | Datenschutz | `/member/privacy` | Datenschutzoptionen und Datenanfragen |
@@ -94,7 +94,7 @@ Alle Formulare senden `POST` an die eigene Seite mit Feld `action` und `csrf_tok
 | | `sessions_revoke_all` | „Überall sonst abmelden“: alle anderen Sitzungen beenden und API-Tokens ungültig machen (aktuelles Passwort) |
 | | `sso_link` / `sso_unlink` | Microsoft-Konto (Entra ID) verknüpfen bzw. trennen, jeweils mit aktuellem Passwort; Trennen ist gesperrt, solange die lokale Anmeldung des Kontos eingeschränkt ist |
 | `/member/notifications` | `notifications_save` | E-Mail-Benachrichtigungen (Sicherheit, Updates, Marketing), Browser-/Desktop-/Mobil-Hinweise, Häufigkeit, neue Funktionen/Aktionen |
-| `/member/messages` | `message_send` | Nachricht an Benutzer-ID, Benutzername, E-Mail-Adresse oder Anzeigenamen senden (in dieser Reihenfolge; ein Anzeigename nur, wenn ihn genau ein aktives Konto trägt), Antwort über `parent_id` (Thread); Versand ist pro Konto mengenbegrenzt |
+| `/member/messages` | `message_send` | Neue Nachricht an den **Benutzernamen** eines aktiven Kontos (seit 4.3.6 keine Auflösung mehr über E-Mail-Adresse, Anzeigename oder Konto-ID). Konten mit Profil-Sichtbarkeit „privat“ nehmen neue Nachrichten nur nach vorherigem Kontakt an. Die Rückmeldung ist immer „gesendet, sofern es das Konto gibt und es Nachrichten von dir annimmt“; nicht zustellbare Nachrichten werden verworfen. Antwort über `parent_id` (Thread): Empfänger ist der Gesprächspartner des Threads. Versand ist pro Konto mengenbegrenzt |
 | | `message_delete` | eigene Nachricht löschen (`message_id`) |
 | `/member/media` | `media_folder_create`, `media_folder_delete`, `media_delete`, `media_rename`, `media_move` | eigene Dateien unter `uploads/member/user-<id>/` verwalten; Löschen nur bei `member_delete_own` |
 | | Upload | per JavaScript an `POST /api/upload` (nur wenn `member_uploads_enabled`), Größe/Typen laut Medien-Einstellungen (`member_max_upload_size`, `member_allowed_types`); seit 4.2.6 zusätzlich ein Speicherkontingent je Mitglied (Standard 200 MB, Konstante `CMS_MEMBER_UPLOAD_QUOTA_MB` in `config/app.php`, `0` hebt die Grenze auf) |

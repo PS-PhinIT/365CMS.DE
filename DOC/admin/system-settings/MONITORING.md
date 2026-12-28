@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Monitoring, Cron & Alarme
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Stable
+> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** Stable
 > **Routen:** `/admin/monitor-response-time`, `/admin/monitor-cron-status`, `/admin/monitor-disk-usage`, `/admin/monitor-scheduled-tasks`, `/admin/monitor-health-check`, `/admin/monitor-email-alerts`, `/admin/monitor-warnings` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_system_info`
 
 ## English (summary)
@@ -81,6 +81,7 @@ Quellen mit Ereignis melden über Hooks an den `AlertService` (`Alerts\Sources\E
 | Schlüssel | Schwere | Auslöser | Entwarnung |
 |---|---|---|---|
 | `cron.failed:<task>` | error | Cron-Lauf der Task endet mit Fehler (`cms_cron_run_finished`) | nächster erfolgreicher Lauf derselben Task |
+| `cron.as_root` | warning | seit 4.3.6: Cron-Lauf als root (`cms_cron_ran_as_root`); Text nennt die Crontab des Webserver-Benutzers und die Sperre ab 4.4 (Ausnahme `CMS_CRON_ALLOW_ROOT`) | nächster Lauf als anderer Benutzer (`cms_cron_ran_as_user`) |
 | `cron.callback_failed:<hook>` | warning | ein Listener eines Cron-Hooks wirft (`cms_cron_callback_failed`); Hook-Name klein, nur `a-z0-9_.-` | nächster Lauf des Hooks ohne Fehler (`cms_cron_hook_finished`) |
 | `backup.failed:<typ>` | error | volle oder Datenbank-Sicherung gescheitert (`cms_backup_failed`, Fehlercode im Kontext); eine belegte Sperre zählt nicht | nächste Sicherung desselben Typs (`cms_backup_created`, nicht der Rollback-Snapshot einer Wiederherstellung) |
 | `offsite.failed` | error | Offsite-Kopie gescheitert (`cms_backup_offsite_failed`); der Fehlertext des Ziels bleibt im Log | nächster erfolgreicher Upload |
@@ -148,7 +149,7 @@ Seit 4.3.0 führt `php CMS/cli.php cron:run` denselben Lauf aus (gleiche Optione
 |---|---|---|
 | `mail-queue` | `cms_cron_mail_queue` | fällige Mails versenden; stößt standardmäßig auch fällige Hourly-/Daily-Läufe an (`cron.mail_queue_triggers_hourly/daily`) |
 | `hourly` | `cms_cron_hourly` (Zeitplan `0 * * * *`) | Broken-Link-Scan, SEO-Trend-Snapshot, Monitoring-Trend-Snapshot, Sicherheitsalarm-Scan, Alarm-Prüfer und Alarm-Zusammenfassung, IndexNow-Übermittlung, Sitemap-Prüfung für live gegangene geplante Beiträge; dazu die Listener der Funktionsbereiche (u. a. Feed-Abruf, Newsletter, Suchindex, Webhook-Zustellung, Ablauf von Inhalten, Medien, Community-Benachrichtigungen) |
-| `daily` | `cms_cron_daily` (Zeitplan `15 2 * * *`) | Sitemap-Bundle neu erzeugen, Löschfristen (`DataRetentionService`), Offsite-Nachholung der Backups und weitere Tagesaufgaben der Funktionsbereiche |
+| `daily` | `cms_cron_daily` (Zeitplan `15 2 * * *`) | Sitemap-Bundle neu erzeugen, Löschfristen (`DataRetentionService`), Offsite-Nachholung der Backups, seit 4.3.6 veröffentlichten Beiträgen ohne `published_at` (z. B. aus einem Inhaltsaustausch mit leerem Datum) `created_at` als Veröffentlichungsdatum geben und fehlende Sortierschlüssel `post_tag_rel.sort_at` nachtragen, und weitere Tagesaufgaben der Funktionsbereiche |
 | `feeds` | `cms_cron_feeds` | Feed-Aktualisierung durch Plugins (der Core-Feed-Abruf hängt an `cms_cron_mail_queue`/`cms_cron_hourly`) |
 | `cms_cron_<name>` | beliebig | eigene Plugin-Hooks |
 

@@ -10,7 +10,6 @@ declare(strict_types=1);
 namespace CMS\Routing;
 
 use CMS\Api;
-use CMS\Services\CmsAuthPageService;
 use CMS\Database;
 use CMS\Http\Request;
 use CMS\PageManager;
@@ -123,6 +122,8 @@ final class ThemeRouter
         $this->router->addRoute('GET', '/sitemap.xml', [$this, 'serveSitemap']);
         foreach (['pages', 'posts', 'en-pages', 'en-posts', 'plugins', 'images', 'news'] as $sitemapPart) {
             $this->router->addRoute('GET', '/' . $sitemapPart . '.xml', fn() => $this->serveSitemapFile($sitemapPart . '.xml'));
+            // Audit 4.3.6 PERF-01: Teil-Sitemaps ab 25.000 URLs (posts-1.xml, posts-2.xml …).
+            $this->router->addRoute('GET', '/' . $sitemapPart . '-:part.xml', fn(string $part) => $this->serveSitemapFile($sitemapPart . '-' . $part . '.xml'));
         }
         $this->router->addRoute('GET', '/robots.txt', [$this, 'serveRobotsTxt']);
         $this->router->addRoute('GET', '/security.txt', [$this, 'serveSecurityTxt']);
@@ -168,6 +169,10 @@ final class ThemeRouter
 
     public function renderHome(): void
     {
+        // Audit 4.3.6 (PERF-06): ETag/Last-Modified, 304 bei unverändertem Stand (Router::sendConditionalListingHeaders()).
+        if (!$this->router->sendConditionalListingHeaders('home')) {
+            return;
+        }
         ThemeManager::instance()->render('home');
     }
 
@@ -219,10 +224,10 @@ final class ThemeRouter
                 $results = array_merge($results, $this->searchPostsForQuery($siteSearch, $parsed, $contentLocale));
             }
             if ($type === '' || $type === 'categories') {
-                $results = array_merge($results, $this->searchTaxonomyForQuery($siteSearch, $parsed, 'post_categories', 'category', 'Kategorie'));
+                $results = array_merge($results, $this->searchTaxonomyForQuery($siteSearch, $parsed, 'post_categories', 'category', $contentLocale));
             }
             if ($type === '' || $type === 'tags') {
-                $results = array_merge($results, $this->searchTaxonomyForQuery($siteSearch, $parsed, 'post_tags', 'tag', 'Tag'));
+                $results = array_merge($results, $this->searchTaxonomyForQuery($siteSearch, $parsed, 'post_tags', 'tag', $contentLocale));
             }
         }
 
@@ -370,7 +375,7 @@ final class ThemeRouter
             $results = array_merge($results, $this->collectPluginSearchResults($query, $type, $contentLocale));
         }
 
-        $results = $siteSearch->hydrate($siteSearch->rank($results, $parsed['terms'], $sort));
+        $results = $this->localizeSearchResults($siteSearch->hydrate($siteSearch->rank($results, $parsed['terms'], $sort)), $contentLocale);
 
         if ($parsed['terms'] !== []) {
             // Anonyme Suchbegriff-Statistik (Suchindex-Verwaltung) und Erweiterungen.
@@ -420,7 +425,7 @@ final class ThemeRouter
 
         foreach ($rows as &$row) {
             $row['_type'] = 'page';
-            $row['_type_label'] = 'Seite';
+            $row['_type_label'] = $this->searchTypeLabel('page', $locale);
         }
         unset($row);
 
@@ -448,7 +453,7 @@ final class ThemeRouter
 
         foreach ($rows as &$row) {
             $row['_type'] = 'post';
-            $row['_type_label'] = 'Beitrag';
+            $row['_type_label'] = $this->searchTypeLabel('post', $locale);
         }
         unset($row);
 
@@ -456,13 +461,83 @@ final class ThemeRouter
     }
 
     /**
-     * Kategorien bzw. Tags: alle Begriffe müssen in Name oder Beschreibung vorkommen.
+     * Bezeichnung eines Core-Treffertyps in der Sprache der Suche (Sprachschlüssel `search.type.*`).
+     */
+    private function searchTypeLabel(string $type, string $locale): string
+    {
+        $fallback = [
+            'post' => ['de' => 'Beitrag', 'en' => 'Post', 'key' => 'search.type.post'],
+            'page' => ['de' => 'Seite', 'en' => 'Page', 'key' => 'search.type.page'],
+            'category' => ['de' => 'Kategorie', 'en' => 'Category', 'key' => 'search.type.category'],
+            'tag' => ['de' => 'Tag', 'en' => 'Tag', 'key' => 'search.type.tag'],
+        ][$type] ?? null;
+        if ($fallback === null) {
+            return $type;
+        }
+
+        try {
+            $label = trim(Services\TranslationService::getInstance()->translate($fallback['key'], 'default', [], $locale));
+        } catch (\Throwable) {
+            $label = '';
+        }
+
+        return $label !== '' && $label !== $fallback['key'] ? $label : ($locale === 'en' ? $fallback['en'] : $fallback['de']);
+    }
+
+    /**
+     * Audit 4.3.6 (CORE-04, Nachprüfung): Beiträge und Seiten wurden unter /en über title_en/excerpt_en/content_en gefunden,
+     * die vollständigen Zeilen aus hydrate() trugen aber die deutschen Felder `title`, `excerpt` und `content`. Unter einer
+     * anderen Sprache als Deutsch jetzt wie auf der Beitrags-/Seitenansicht lokalisiert (ContentLocalizationService); ohne
+     * Übersetzung eines Auszugs bzw. einer Meta-Beschreibung bleibt das Feld bei Inhalten mit englischer Fassung leer, damit
+     * die Vorlage auf den englischen Inhalt ausweicht statt den deutschen Auszug zu zeigen. `slug` bleibt unverändert
+     * (Vorlagen bauen den Link selbst aus slug/slug_en).
+     *
+     * @param list<array<string, mixed>> $results
+     * @return list<array<string, mixed>>
+     */
+    private function localizeSearchResults(array $results, string $locale): array
+    {
+        if ($locale === '' || $locale === 'de') {
+            return $results;
+        }
+
+        $localization = Services\ContentLocalizationService::getInstance();
+        foreach ($results as &$row) {
+            $type = (string) ($row['_type'] ?? '');
+            if ($type !== 'post' && $type !== 'page') {
+                continue;
+            }
+
+            $slug = $row['slug'] ?? null;
+            $translated = trim((string) ($row['title_' . $locale] ?? '')) !== '' || trim((string) ($row['content_' . $locale] ?? '')) !== '';
+            $row = $type === 'post' ? $localization->localizePost($row, $locale) : $localization->localizePage($row, $locale);
+            if ($slug !== null) {
+                $row['slug'] = $slug;
+            }
+            if ($translated) {
+                foreach (['excerpt', 'meta_description'] as $field) {
+                    if (trim((string) ($row[$field . '_' . $locale] ?? '')) === '') {
+                        $row[$field] = '';
+                    }
+                }
+            }
+        }
+        unset($row);
+
+        return $results;
+    }
+
+    /**
+     * Kategorien bzw. Tags: alle Begriffe müssen in Name oder Beschreibung vorkommen. Unter einer anderen Sprache als Deutsch
+     * führt der Treffer zum Archiv mit Sprachpräfix und übersetztem Slug (`/en/category/<slug_en>`, wie die Kategorielinks
+     * des Themes).
      *
      * @param array{query:string, terms:list<string>, words:list<string>} $parsed
      * @return list<array<string, mixed>>
      */
-    private function searchTaxonomyForQuery(Services\SiteSearchService $siteSearch, array $parsed, string $table, string $type, string $label): array
+    private function searchTaxonomyForQuery(Services\SiteSearchService $siteSearch, array $parsed, string $table, string $type, string $locale = 'de'): array
     {
+        $label = $this->searchTypeLabel($type, $locale);
         $prefix = Database::instance()->getPrefix();
         $rows = $siteSearch->searchTable($parsed, [
             'table' => "{$prefix}{$table}",
@@ -477,7 +552,13 @@ final class ThemeRouter
         foreach ($rows as &$row) {
             $row['_type'] = $type;
             $row['_type_label'] = $label;
-            $row['slug'] = $type . '/' . rawurlencode((string) ($row['slug'] ?? ''));
+            $slug = (string) ($row['slug'] ?? '');
+            if ($locale !== '' && $locale !== 'de') {
+                $localizedSlug = trim((string) ($row['slug_' . $locale] ?? ''));
+                $row['slug'] = $locale . '/' . $type . '/' . rawurlencode($localizedSlug !== '' ? $localizedSlug : $slug);
+            } else {
+                $row['slug'] = $type . '/' . rawurlencode($slug);
+            }
             $row['title'] = $row['name'] ?? $label;
             $row['meta_description'] = $row['description'] ?? '';
             $row['_search_date'] = '';
@@ -735,29 +816,75 @@ final class ThemeRouter
         $locale = $this->getResolvedContentLocale();
         $localeFilter = $this->buildPostLocaleAvailabilityExpression('p', $locale);
         $perPage = $this->configuredPostsPerPage(9);
-        $total = (int)$db->get_var("SELECT COUNT(*) FROM {$prefix}posts p WHERE " . \cms_post_publication_where('p') . " AND {$localeFilter}");
-        // Auf die letzte Seite begrenzen: Riesige ?p=-Werte liefen sonst als Float-OFFSET ins SQL (Syntaxfehler, HTTP 500).
-        $page = min(max(1, (int)($_GET['p'] ?? 1)), max(1, (int)ceil($total / $perPage)));
+        // 4.3.6 (CORE-01): wie alle Archive `?page=N` (Paginator des Themes, Canonical), `?p=N` bleibt für alte Links gültig.
+        $page = $this->requestedListPage();
+        $publication = \cms_post_publication_where('p');
+        // Gesamtzahl aus dem Übersichts-Cache (Zählung über idx_status_locale_* ohne Zeilenzugriff, bei 46.500 Beiträgen dennoch
+        // je Aufruf alle Indexeinträge).
+        $total = $this->archiveRepository->listStats('blog', $locale, $localeFilter, static fn (): array => [
+            'total' => (int) $db->get_var("SELECT COUNT(*) FROM {$prefix}posts p WHERE {$publication} AND {$localeFilter}"),
+        ])['total'] ?? 0;
+        $totalPages = max(1, (int) ceil($total / $perPage));
+        // 4.3.6 (CORE-07, PERF-20): Seiten hinter der letzten sind 404 wie in den Archiven. Vorher wurde ?p=99999 auf die letzte Seite
+        // geklemmt (Status 200, Canonical ?p=99999) und löste damit für jede große Zahl die teuerste Abfrage aus.
+        if ($page > $totalPages) {
+            $this->router->render404();
+            return;
+        }
+        // Audit 4.3.6 (PERF-06): Bedingte Anfragen erst auswerten, wenn feststeht, dass die Antwort 200 wäre (RFC 9110, 13.1.2):
+        // sonst erhielten /blog?category=<unbekannt>, /blog?page=<hinter der letzten> oder „If-None-Match: *“ ein 304 statt 404
+        // bzw. der Weiterleitung. Die Gesamtzahl kommt aus dem Übersichts-Cache, die Seitenabfrage folgt erst danach.
+        if (!$this->router->sendConditionalListingHeaders('blog')) {
+            return;
+        }
         $offset = ($page - 1) * $perPage;
+        // 4.3.6 (PERF-20, CORE-07): Deferred Join. Erst nur IDs über den Index in Sortierreihenfolge (published_at, bei Gleichstand id,
+        // beides absteigend), ganze Zeilen samt LONGTEXT nur für die Seite. Vorher las OFFSET n alle n + 9 Zeilen komplett
+        // (60.000 Beiträge, OFFSET 45.000: 788 statt 15 ms). Die Gleichstand-Regel verhindert doppelte und fehlende Beiträge über
+        // Seiten hinweg bei gleichem Datum (z. B. nach einem Import).
+        // MySQL 8.0 wählte ohne Hinweis idx_status_published und las für jede übersprungene Zeile den Datensatz, um has_locale_* zu
+        // prüfen (25.000 Beiträge, letzte Seite: 77 statt 17 ms); der Optimizer-Hinweis nennt den Index (status, has_locale_*,
+        // published_at), aus dem die IDs ohne Zeilenzugriff kommen. MariaDB wählt ihn selbst und überliest den Hinweis; fehlt der Index,
+        // gibt MySQL nur eine Warnung aus.
+        $indexHint = in_array($locale, ['de', 'en'], true) && str_contains($localeFilter, 'has_locale_' . $locale)
+            ? '/*+ INDEX(p idx_status_locale_' . $locale . ') */ '
+            : '';
+        $sortKey = $this->archiveRepository->postSortKey('p');
         $posts = $db->get_results(
             // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- Werte über Platzhalter; Spalten- und Sprachausdruck aus fester Liste bzw. geprüftem Sprachcode, LIMIT als Ganzzahl
             "SELECT p.*, c.name AS category_name, " . $this->categorySlugSelectExpression($locale) . ",
-                    COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), NULLIF(u.username, ''), 'Autor') AS author_name
-             FROM {$prefix}posts p
+                    " . \cms_post_author_name_sql($locale) . " AS author_name
+             FROM (
+                SELECT {$indexHint}p.id, {$sortKey} AS sort_at
+                  FROM {$prefix}posts p
+                 WHERE {$publication} AND {$localeFilter}
+                 ORDER BY {$sortKey} DESC, p.id DESC
+                 LIMIT {$perPage} OFFSET {$offset}
+             ) pick
+             JOIN {$prefix}posts p ON p.id = pick.id
              LEFT JOIN {$prefix}users u ON u.id = p.author_id
              LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
-             WHERE " . \cms_post_publication_where('p') . " AND {$localeFilter}
-             ORDER BY p.published_at DESC
-             LIMIT {$perPage} OFFSET {$offset}"
+             ORDER BY pick.sort_at DESC, pick.id DESC"
         ) ?: [];
 
         ThemeManager::instance()->render('blog', [
             'posts' => $posts,
             'total' => $total,
             'currentPage' => $page,
-            'totalPages' => max(1, (int)ceil($total / $perPage)),
+            'totalPages' => $totalPages,
             'perPage' => $perPage,
         ]);
+    }
+
+    /**
+     * 4.3.6 (CORE-01): Seitenzahl einer öffentlichen Liste aus `?page=N` (Paginator des Themes, Canonical) oder `?p=N` (alte Links),
+     * mindestens 1.
+     */
+    private function requestedListPage(): int
+    {
+        $raw = $_GET['page'] ?? $_GET['p'] ?? 1;
+
+        return is_scalar($raw) ? max(1, (int) $raw) : 1;
     }
 
     public function renderCategoryArchive(string $slug): void
@@ -792,7 +919,7 @@ final class ThemeRouter
         }
 
         $query = trim(Request::stringFromGet('q'));
-        $page = max(1, (int) ($_GET['page'] ?? $_GET['p'] ?? 1));
+        $page = $this->requestedListPage();
         $perPage = $this->configuredPostsPerPage(10);
 
         $categoryIds = $this->archiveRepository->getCategoryArchiveIds((int) ($category->id ?? 0));
@@ -802,7 +929,7 @@ final class ThemeRouter
 
         // Audit 4.2 NEW-01 (Lasttest AP-12): Beiträge der Kategorie (Haupt- oder Zusatzkategorie) zuerst über die Indizes idx_category
         // und idx_category_id, statt für jeden veröffentlichten Beitrag „category_id IN … OR EXISTS …“ auszuwerten (50.000 Beiträge:
-        // 0,6 bis 0,8 s je Abfrage). Die Veröffentlichungs- und Sprachbedingung prüft der Optimierer dann über idx_status_locale_*.
+        // 0,6 bis 0,8 s je Abfrage). Die Veröffentlichungs- und Sprachbedingung wird danach an der Beitragszeile geprüft (Primärschlüssel).
         $categoryPlaceholders = implode(',', array_fill(0, count($categoryIds), '?'));
         $categoryPostsSql = "(SELECT id FROM {$prefix}posts WHERE category_id IN ({$categoryPlaceholders})
              UNION SELECT post_id FROM {$prefix}post_category_rel WHERE category_id IN ({$categoryPlaceholders}))";
@@ -816,10 +943,11 @@ final class ThemeRouter
         }
 
         $whereSql = implode(' AND ', $where);
-        // Mit Suchbegriff muss jede Zeile gelesen werden (LIKE auf Titel, Auszug, Inhalt): dann ausdrücklich erst die Beiträge der
-        // Kategorie, sonst liest der Optimierer alle veröffentlichten Beiträge (50.000 Beiträge: 0,8 statt 2,2 s je Abfrage).
-        // Ohne Suchbegriff wählt er selbst (Index idx_status_locale_* ohne Zeilenzugriff, bei kleinen Kategorien die Kategorie zuerst).
-        $joinOrder = $query !== '' ? 'STRAIGHT_JOIN ' : '';
+        // Immer ausdrücklich erst die Beiträge der Kategorie (wie Kategorie-Feed und Admin-Beitragsliste). Mit Suchbegriff muss ohnehin
+        // jede Zeile gelesen werden (LIKE auf Titel, Auszug, Inhalt; 50.000 Beiträge: 0,8 statt 2,2 s je Abfrage). 4.3.6 (PERF-05):
+        // Ohne Suchbegriff wählte MySQL 8.0 bei 25.000 Beiträgen sonst den Einstieg über posts mit idx_expires (8.334 Zeilen, 5 %
+        // gefiltert) statt über die Kategorie; MariaDB war schon vorher richtig.
+        $joinOrder = 'STRAIGHT_JOIN ';
         $total = (int) $db->get_var(
             "SELECT {$joinOrder}COUNT(*)
              FROM {$categoryPostsSql} cat
@@ -832,19 +960,24 @@ final class ThemeRouter
             $this->router->render404();
             return;
         }
+        // Audit 4.3.6 (PERF-06): erst jetzt steht fest, dass Kategorie und Seite existieren (sonst 304 statt 404 bei
+        // „If-None-Match: *“ oder einem If-Modified-Since in der Zukunft); die Liste selbst wird bei 304 nicht geladen.
+        if (!$this->router->sendConditionalListingHeaders('category')) {
+            return;
+        }
         $offset = ($page - 1) * $perPage;
 
         // Sortiert werden nur IDs, ganze Zeilen nur für die Seite; p.id DESC macht die Reihenfolge bei gleichem Datum eindeutig (kein
         // Doppeln über Seiten). Ohne Suchbegriff der Sortierschlüssel COALESCE(published_at, created_at) in zwei getrennten Teilen: mit
-        // Datum ist er published_at und steht im Index idx_status_locale_* (ohne Zeilenzugriff), created_at wird nur für Beiträge ohne
-        // Veröffentlichungsdatum gelesen (50.000 Beiträge, Kategorie mit 9.900: 35 statt 440 ms).
+        // Datum ist er published_at, created_at gilt nur für Beiträge ohne Veröffentlichungsdatum (50.000 Beiträge, Kategorie mit 9.900:
+        // 35 statt 440 ms). Beide Teile beginnen bei den Beiträgen der Kategorie und lesen die Beitragszeile über den Primärschlüssel.
         if ($query === '') {
-            $pickSql = "SELECT p.id, p.published_at AS sort_at
+            $pickSql = "SELECT STRAIGHT_JOIN p.id, p.published_at AS sort_at
                   FROM {$categoryPostsSql} cat
                   JOIN {$prefix}posts p ON p.id = cat.id
                  WHERE {$whereSql} AND p.published_at IS NOT NULL
                 UNION ALL
-                SELECT p.id, p.created_at AS sort_at
+                SELECT STRAIGHT_JOIN p.id, p.created_at AS sort_at
                   FROM {$categoryPostsSql} cat
                   JOIN {$prefix}posts p ON p.id = cat.id
                  WHERE {$whereSql} AND p.published_at IS NULL";
@@ -859,7 +992,7 @@ final class ThemeRouter
         $posts = $db->get_results(
             // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- Werte über Platzhalter; Spalten- und Sprachausdruck aus fester Liste bzw. geprüftem Sprachcode, LIMIT als Ganzzahl
             "SELECT p.*, c.name AS category_name, " . $this->categorySlugSelectExpression($locale) . ",
-                    COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), NULLIF(u.username, ''), 'Autor') AS author_name
+                    " . \cms_post_author_name_sql($locale) . " AS author_name
              FROM (
                 SELECT part.id, part.sort_at
                   FROM ({$pickSql}) part
@@ -923,7 +1056,9 @@ final class ThemeRouter
     public function renderTagArchive(string $slug): void
     {
         $normalizedSlug = $this->archiveRepository->normalizeArchiveSlug(rawurldecode($slug));
-        if ($normalizedSlug === '') {
+        // 4.3.6 (PERF-02): Schlagwort-Slugs haben höchstens 100 Zeichen (post_tags.slug), aus dem Freitext posts.tags höchstens 200.
+        // Längere Adressen sind ohne Datenbankzugriff 404 (vorher landete jeder Slug bis zur Länge der Adresse im Fehltreffer-Merker).
+        if ($normalizedSlug === '' || strlen($normalizedSlug) > ThemeArchiveRepository::LEGACY_TAG_SLUG_MAX_LENGTH) {
             $this->router->render404();
             return;
         }
@@ -932,11 +1067,12 @@ final class ThemeRouter
         $prefix = $db->getPrefix();
         $locale = $this->getResolvedContentLocale();
         $query = trim(Request::stringFromGet('q'));
-        $page = max(1, (int) ($_GET['page'] ?? $_GET['p'] ?? 1));
+        $page = $this->requestedListPage();
         $perPage = $this->configuredPostsPerPage(10);
 
-        $tagRow = $db->get_row(
-            "SELECT id, name, slug, slug_en
+        // Länger als die Spalte post_tags.slug: kein Schlagwort-Eintrag möglich (nur noch der Freitext bis zur Übernahme).
+        $tagRow = strlen($normalizedSlug) > ThemeArchiveRepository::TAG_SLUG_MAX_LENGTH ? null : $db->get_row(
+            "SELECT id, name, slug, slug_en, description
              FROM {$prefix}post_tags
              WHERE slug = ? OR (slug_en IS NOT NULL AND slug_en != '' AND slug_en = ?)
              LIMIT 1",
@@ -944,8 +1080,10 @@ final class ThemeRouter
         );
 
         if ($tagRow !== null) {
-            $where = [\cms_post_publication_where('p'), $this->buildPostLocaleAvailabilityExpression('p', $locale), 'ptr.tag_id = ?'];
-            $params = [(int) ($tagRow->id ?? 0)];
+            $tagId = (int) ($tagRow->id ?? 0);
+            $localeFilter = $this->buildPostLocaleAvailabilityExpression('p', $locale);
+            $where = [\cms_post_publication_where('p'), $localeFilter, 'ptr.tag_id = ?'];
+            $params = [$tagId];
 
             if ($query !== '') {
                 $where[] = $this->buildLocalizedPostSearchClause('p', $locale);
@@ -954,32 +1092,59 @@ final class ThemeRouter
             }
 
             $whereSql = implode(' AND ', $where);
-            $total = (int) $db->get_var(
-                "SELECT COUNT(DISTINCT p.id)
-                 FROM {$prefix}posts p
-                 INNER JOIN {$prefix}post_tag_rel ptr ON ptr.post_id = p.id
-                 WHERE {$whereSql}",
-                $params
-            );
+            // Zuordnungen des Schlagworts zuerst (eindeutig je Beitrag, kein DISTINCT nötig). `unsorted` zählt Zuordnungen ohne
+            // Sortierschlüssel `sort_at` (Schreiber ohne Pflege, Übernahme ausstehend); dann sortiert die Liste über die Beiträge.
+            $countSql = "SELECT STRAIGHT_JOIN COUNT(*) AS total, COALESCE(SUM(ptr.sort_at IS NULL), 0) AS unsorted
+                 FROM {$prefix}post_tag_rel ptr
+                 JOIN {$prefix}posts p ON p.id = ptr.post_id
+                 WHERE {$whereSql}";
+            $countRow = static function () use ($db, $countSql, $params): array {
+                $row = $db->get_row($countSql, $params);
+
+                return ['total' => (int) ($row->total ?? 0), 'unsorted' => (int) ($row->unsorted ?? 0)];
+            };
+            $stats = $query === ''
+                ? $this->archiveRepository->listStats('tag:' . $tagId, $locale, $localeFilter, $countRow)
+                : $countRow();
+            $total = (int) ($stats['total'] ?? 0);
 
             $totalPages = max(1, (int) ceil($total / $perPage));
             if (($query === '' && $total === 0) || $page > $totalPages) {
                 $this->router->render404();
                 return;
             }
+            // Audit 4.3.6 (PERF-06): bedingte Anfrage erst, wenn Schlagwort und Seite existieren (wie bei Kategorien).
+            if (!$this->router->sendConditionalListingHeaders('tag')) {
+                return;
+            }
             $offset = ($page - 1) * $perPage;
 
+            // 4.3.6 (PERF-18, PERF-20, CORE-07): Deferred Join in der Reihenfolge des Index idx_post_tag_rel_tag_sort
+            // (tag_id, sort_at, post_id): sort_at = COALESCE(published_at, created_at) des Beitrags (Schema v29, gepflegt beim Speichern).
+            // Vorher sortierte die Liste alle Beiträge des Schlagworts per temporärer Tabelle und filesort nach COALESCE(…).
+            // Fehlt sort_at bei einer Zuordnung, sortiert sie nach dem Schlüssel der Beiträge (richtig, nur langsamer).
+            $pickSql = (int) ($stats['unsorted'] ?? 1) === 0
+                ? "SELECT STRAIGHT_JOIN ptr.post_id AS id, ptr.sort_at
+                     FROM {$prefix}post_tag_rel ptr
+                     JOIN {$prefix}posts p ON p.id = ptr.post_id
+                    WHERE {$whereSql}
+                    ORDER BY ptr.sort_at DESC, ptr.post_id DESC
+                    LIMIT {$perPage} OFFSET {$offset}"
+                : "SELECT STRAIGHT_JOIN p.id, COALESCE(p.published_at, p.created_at) AS sort_at
+                     FROM {$prefix}post_tag_rel ptr
+                     JOIN {$prefix}posts p ON p.id = ptr.post_id
+                    WHERE {$whereSql}
+                    ORDER BY COALESCE(p.published_at, p.created_at) DESC, p.id DESC
+                    LIMIT {$perPage} OFFSET {$offset}";
             $posts = $db->get_results(
                 // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- Werte über Platzhalter; Spalten- und Sprachausdruck aus fester Liste bzw. geprüftem Sprachcode, LIMIT als Ganzzahl
-                "SELECT DISTINCT p.*, c.name AS category_name, " . $this->categorySlugSelectExpression($locale) . ",
-                        COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), NULLIF(u.username, ''), 'Autor') AS author_name
-                 FROM {$prefix}posts p
-                 INNER JOIN {$prefix}post_tag_rel ptr ON ptr.post_id = p.id
+                "SELECT p.*, c.name AS category_name, " . $this->categorySlugSelectExpression($locale) . ",
+                        " . \cms_post_author_name_sql($locale) . " AS author_name
+                 FROM ({$pickSql}) pick
+                 JOIN {$prefix}posts p ON p.id = pick.id
                  LEFT JOIN {$prefix}users u ON u.id = p.author_id
                  LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
-                 WHERE {$whereSql}
-                 ORDER BY COALESCE(p.published_at, p.created_at) DESC
-                 LIMIT {$perPage} OFFSET {$offset}",
+                 ORDER BY pick.sort_at DESC, pick.id DESC",
                 $params
             ) ?: [];
 
@@ -993,6 +1158,8 @@ final class ThemeRouter
                     'slug' => $tagLocalizedSlug,
                     'slug_de' => $tagSlugDe,
                     'slug_en' => $tagSlugEn,
+                    // 4.3.6 (THEME-25): Beschreibung aus der Schlagwort-Verwaltung (Vorlage und Meta-Beschreibung), ohne zusätzliche Abfrage.
+                    'description' => trim((string) ($tagRow->description ?? '')),
                 ],
                 'posts' => $posts,
                 'query' => $query,
@@ -1004,9 +1171,17 @@ final class ThemeRouter
             return;
         }
 
+        // 4.3.6 (PERF-02): Unbekannter Slug. Nach der Übernahme der Freitext-Schlagwörter nach post_tag_rel (Schema v29) gibt es keine
+        // Schlagwörter nur in posts.tags mehr: sofort 404. Vorher lud jede zufällige /tag/xyz-Adresse alle veröffentlichten Beiträge
+        // mit Schlagwörtern ohne LIMIT und zerlegte sie in PHP (25.000 Beiträge: 0,4 s je Aufruf). Bis zur Übernahme bleibt die
+        // Suche im Freitext; ein Fehltreffer wird je Slug gemerkt, bis sich Beiträge ändern.
+        if ($this->archiveRepository->legacyTagsMigrated() || $this->archiveRepository->isLegacyTagMiss($normalizedSlug)) {
+            $this->router->render404();
+            return;
+        }
+
         // Legacy-Fallback (Tags nur als Freitext in posts.tags): zuerst nur ID und Tag-Feld laden,
-        // Volltextzeilen anschließend nur für die passenden Beiträge (vorher lud jede unbekannte
-        // /tag/xyz-URL alle getaggten Beiträge samt Inhalt).
+        // Volltextzeilen anschließend nur für die passenden Beiträge.
         $publicationWhere = \cms_post_publication_where('p') . " AND " . $this->buildPostLocaleAvailabilityExpression('p', $locale);
         $tagRows = $db->get_results(
             "SELECT p.id, p.tags FROM {$prefix}posts p
@@ -1029,21 +1204,25 @@ final class ThemeRouter
                 break;
             }
         }
+        unset($tagRows);
 
-        $rows = [];
-        if ($matchingIds !== []) {
-            $placeholders = implode(',', array_fill(0, count($matchingIds), '?'));
-            $rows = $db->get_results(
-                "SELECT p.*, c.name AS category_name,
-                        COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), NULLIF(u.username, ''), 'Autor') AS author_name
-                 FROM {$prefix}posts p
-                 LEFT JOIN {$prefix}users u ON u.id = p.author_id
-                 LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
-                   WHERE p.id IN ({$placeholders}) AND {$publicationWhere}
-                 ORDER BY COALESCE(p.published_at, p.created_at) DESC",
-                $matchingIds
-            ) ?: [];
+        if ($matchingIds === []) {
+            $this->archiveRepository->rememberLegacyTagMiss($normalizedSlug);
+            $this->router->render404();
+            return;
         }
+
+        $placeholders = implode(',', array_fill(0, count($matchingIds), '?'));
+        $rows = $db->get_results(
+            "SELECT p.*, c.name AS category_name,
+                    " . \cms_post_author_name_sql($locale) . " AS author_name
+             FROM {$prefix}posts p
+             LEFT JOIN {$prefix}users u ON u.id = p.author_id
+             LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
+               WHERE p.id IN ({$placeholders}) AND {$publicationWhere}
+             ORDER BY COALESCE(p.published_at, p.created_at) DESC, p.id DESC",
+            $matchingIds
+        ) ?: [];
 
         $allMatchingPosts = [];
         $matchingPosts = [];
@@ -1066,6 +1245,9 @@ final class ThemeRouter
         $totalPages = max(1, (int) ceil($total / $perPage));
         if ($page > $totalPages) {
             $this->router->render404();
+            return;
+        }
+        if (!$this->router->sendConditionalListingHeaders('tag')) {
             return;
         }
         $offset = ($page - 1) * $perPage;
@@ -1148,12 +1330,24 @@ final class ThemeRouter
         $authorId = (int)($author['id'] ?? 0);
         $localeFilter = $this->buildPostLocaleAvailabilityExpression('p', $locale);
 
-        $total = (int)$db->get_var(
-            "SELECT COUNT(*) FROM {$prefix}posts p WHERE p.author_id = ? AND " . \cms_post_publication_where('p') . " AND {$localeFilter}",
-            [$authorId]
-        );
+        $publication = \cms_post_publication_where('p');
+        // 4.3.6 (PERF-21): Index je Sprache (author_id, status, has_locale_*, published_at; Schema v29, SchemaV29::LOCALE_INDEXES):
+        // Zählung und IDs der Liste ganz aus dem Index. Über (author_id, status, published_at) las die Datenbank für jede gezählte
+        // und jede übersprungene Zeile den Datensatz, um has_locale_* zu prüfen (54.000 Beiträge eines Autors, letzte Seite:
+        // MariaDB 814 ms). MySQL 8.0 bekommt den Index als Optimizer-Hinweis (wie der Blog), MariaDB wählt ihn selbst und überliest
+        // den Hinweis; fehlt der Index (Datenbank-Update ausstehend), gibt MySQL nur eine Warnung aus.
+        $indexHint = in_array($locale, ['de', 'en'], true) && str_contains($localeFilter, 'has_locale_' . $locale)
+            ? '/*+ INDEX(p idx_posts_author_locale_' . $locale . ') */ '
+            : '';
+        // Gesamtzahl aus dem Übersichts-Cache (vorher lief die Zählung bei jedem Aufruf: 60.000 Beiträge eines Autors 680 ms).
+        $total = $this->archiveRepository->listStats('author:' . $authorId, $locale, $localeFilter, static fn (): array => [
+            'total' => (int) $db->get_var(
+                "SELECT {$indexHint}COUNT(*) FROM {$prefix}posts p WHERE p.author_id = ? AND {$publication} AND {$localeFilter}",
+                [$authorId]
+            ),
+        ])['total'] ?? 0;
         $totalPages = max(1, (int)ceil($total / $perPage));
-        $page = max(1, (int)($_GET['page'] ?? 1));
+        $page = $this->requestedListPage();
         // Wie Kategorie-/Tag-Archive: überzählige Seiten sind 404. Riesige ?page=-Werte liefen sonst
         // als Float-OFFSET ins SQL (Syntaxfehler, HTTP 500).
         if ($page > $totalPages) {
@@ -1162,19 +1356,34 @@ final class ThemeRouter
         }
         $offset = ($page - 1) * $perPage;
 
+        // 4.3.6 (PERF-21, CORE-07): sortiert wie der Blog nach published_at, bei Gleichstand id (Reihenfolge aus dem Index
+        // idx_posts_author_locale_* statt filesort über alle Beiträge des Autors nach COALESCE(…): 60.000 Beiträge 626 statt
+        // 0,5 ms), ganze Zeilen nur für die Seite (Deferred Join).
+        $sortKey = $this->archiveRepository->postSortKey('p');
         $posts = $db->get_results(
             // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- Werte über Platzhalter; Spalten- und Sprachausdruck aus fester Liste bzw. geprüftem Sprachcode, LIMIT als Ganzzahl
             "SELECT p.*, c.name AS category_name, " . $this->categorySlugSelectExpression($locale) . "
-             FROM {$prefix}posts p
+             FROM (
+                SELECT {$indexHint}p.id, {$sortKey} AS sort_at
+                  FROM {$prefix}posts p
+                 WHERE p.author_id = ? AND {$publication} AND {$localeFilter}
+                 ORDER BY {$sortKey} DESC, p.id DESC
+                 LIMIT {$perPage} OFFSET {$offset}
+             ) pick
+             JOIN {$prefix}posts p ON p.id = pick.id
              LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
-             WHERE p.author_id = ? AND " . \cms_post_publication_where('p') . " AND {$localeFilter}
-             ORDER BY COALESCE(p.published_at, p.created_at) DESC
-             LIMIT {$perPage} OFFSET {$offset}",
+             ORDER BY pick.sort_at DESC, pick.id DESC",
             [$authorId]
         ) ?: [];
 
+        // Audit 4.3.6 (PERF-25): Profiltext vor dem <head> rendern; enthält er Editor-Inhalt, steht editorjs-content.css samt
+        // kritischer Regeln im Kopf statt am Seitenende. Die Vorlage bekommt das HTML als $authorBioHtml.
+        $authorBioRaw = (string) ($author['bio'] ?? $author['description'] ?? '');
+        $authorBioHtml = $authorBioRaw !== '' ? Services\EditorService::getInstance()->renderContent($authorBioRaw) : '';
+
         ThemeManager::instance()->render('author', [
             'author' => $author,
+            'authorBioHtml' => $authorBioHtml,
             'posts' => $posts,
             'total' => $total,
             'currentPage' => $page,
@@ -1234,27 +1443,30 @@ final class ThemeRouter
             return null;
         }
 
-        $publishedPosts = (int) $db->get_var(
-            "SELECT COUNT(*)
+        // 4.3.6 (PERF-21): nur „hat mindestens einen veröffentlichten Beitrag?“ – erster Treffer genügt (vorher COUNT über alle
+        // Beiträge des Autors: 60.000 Beiträge 700 ms, jetzt unter 1 ms über idx_posts_author_status_published bzw. idx_author).
+        $hasPublishedPost = $db->get_var(
+            "SELECT 1
              FROM {$prefix}posts
-             WHERE author_id = ? AND " . \cms_post_publication_where() . "",
+             WHERE author_id = ? AND " . \cms_post_publication_where() . "
+             LIMIT 1",
             [$resolvedUserId]
         );
 
-        if ($publishedPosts <= 0) {
+        if ($hasPublishedPost === null) {
             return null;
         }
 
         $displayName = trim((string) ($user->display_name ?? ''));
         if ($displayName === '') {
-            $displayName = trim((string) ($user->username ?? 'Autor'));
+            $displayName = \cms_default_author_label($this->getResolvedContentLocale());
         }
 
         return [
             'id' => $resolvedUserId,
             'slug' => 'user-' . $resolvedUserId,
             'username' => (string) ($user->username ?? ''),
-            'display_name' => $displayName !== '' ? $displayName : 'Autor',
+            'display_name' => $displayName,
             'bio' => '',
             'avatar_url' => '',
             'details' => [],
@@ -1279,24 +1491,28 @@ final class ThemeRouter
         $slugField = $locale === 'en' ? '(p.slug_en = ? OR p.slug = ?)' : 'p.slug = ?';
         $slugParams = $locale === 'en' ? [$slug, $slug] : [$slug];
         $postRow = $db->get_row(
-            "SELECT p.*, COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), NULLIF(u.username, ''), 'Autor') AS author_name, c.name AS category_name, " . $this->categorySlugSelectExpression($locale) . "
+            "SELECT p.*, " . \cms_post_author_name_sql($locale) . " AS author_name, c.name AS category_name, " . $this->categorySlugSelectExpression($locale) . "
              FROM {$prefix}posts p
              LEFT JOIN {$prefix}users u ON u.id = p.author_id
              LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
-             WHERE {$slugField} AND {$localeAvailability}",
-            $slugParams
+             WHERE {$slugField} AND {$localeAvailability}" . ($locale === 'en' ? '
+             ORDER BY (p.slug_en = ?) DESC, p.id ASC
+             LIMIT 1' : ''),
+            $locale === 'en' ? [...$slugParams, $slug] : $slugParams
         );
 
         if (!$postRow) {
             if ($locale === 'de') {
                 $englishAvailability = $this->buildPostLocaleAvailabilityExpression('p', 'en');
                 $englishRow = $db->get_row(
-                    "SELECT p.*, COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), NULLIF(u.username, ''), 'Autor') AS author_name, c.name AS category_name, " . $this->categorySlugSelectExpression('en') . "
+                    "SELECT p.*, " . \cms_post_author_name_sql('en') . " AS author_name, c.name AS category_name, " . $this->categorySlugSelectExpression('en') . "
                      FROM {$prefix}posts p
                      LEFT JOIN {$prefix}users u ON u.id = p.author_id
                      LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
-                     WHERE (p.slug_en = ? OR p.slug = ?) AND {$englishAvailability}",
-                    [$slug, $slug]
+                     WHERE (p.slug_en = ? OR p.slug = ?) AND {$englishAvailability}
+                     ORDER BY (p.slug_en = ?) DESC, p.id ASC
+                     LIMIT 1",
+                    [$slug, $slug, $slug]
                 );
 
                 if ($englishRow && ((string) ($englishRow->status ?? '') === 'private' || \cms_post_is_publicly_visible($englishRow))) {
@@ -1353,12 +1569,23 @@ final class ThemeRouter
             return;
         }
 
+        // Audit 4.3.6 (PERF-06): ETag/Last-Modified wie bei Seiten; ein bedingter Aufruf mit unverändertem Stand erhält 304.
+        // Nur für öffentliche Beiträge (private und Vorschau sind nie öffentlich zwischengespeichert). Die Validatoren
+        // wechseln alle 12 Stunden, damit das signierte Token des Kommentarformulars (24 Stunden gültig) nicht veraltet.
+        // Rückmeldung des Kommentarformulars (Sitzung, einmalig): diese Antwort ist persönlich, ohne Validatoren und privat.
+        if (session_status() === PHP_SESSION_ACTIVE && !empty($_SESSION['comment_form_state'][(int) ($postRow->id ?? 0)])) {
+            \CMS\CacheManager::instance()->sendResponseHeaders('private');
+        } elseif (\cms_post_is_publicly_visible($postRow)
+            && !$this->router->sendConditionalPublicPageHeaders('post', (array) $postRow, $locale, intdiv(Services\Forms\FormSpamGuard::MAX_AGE, 2))) {
+            return;
+        }
+
         $postData = $this->attachLegacyCompatibleTagsToPost($postData);
 
         $post = (object)$postData;
         if (\cms_post_is_publicly_visible($postRow) && $this->shouldCountPostView()) {
-            // `updated_at = updated_at` verhindert, dass ON UPDATE CURRENT_TIMESTAMP jeden Aufruf als Änderung stempelt.
-            $db->execute("UPDATE {$prefix}posts SET views = views + 1, updated_at = updated_at WHERE id = ?", [(int)$post->id]);
+            // Audit 4.3.6 (PERF-06): gepuffert statt UPDATE je Aufruf, gesammelt geschrieben (Services\PostViewCounter).
+            Services\PostViewCounter::record((int) $post->id);
         }
 
         if (!empty($post->content)) {
@@ -1405,7 +1632,7 @@ final class ThemeRouter
             $db = Database::instance();
             $prefix = $db->getPrefix();
             $postRow = $db->get_row(
-                "SELECT p.*, COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), NULLIF(u.username, ''), 'Autor') AS author_name, c.name AS category_name, " . $this->categorySlugSelectExpression($locale) . "
+                "SELECT p.*, " . \cms_post_author_name_sql($locale) . " AS author_name, c.name AS category_name, " . $this->categorySlugSelectExpression($locale) . "
                  FROM {$prefix}posts p
                  LEFT JOIN {$prefix}users u ON u.id = p.author_id
                  LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
@@ -1453,12 +1680,60 @@ final class ThemeRouter
 
     public function serveSitemapFile(string $fileName): void
     {
-        if (!headers_sent()) {
-            header('Content-Type: application/xml; charset=utf-8');
-            header('Cache-Control: public, max-age=3600');
-            header('X-Robots-Tag: noindex', true);
+        // Audit 4.3.6 PERF-01: Router::matchRoute() maskiert keine Literale, der Punkt in '/posts-:part.xml' (wie in
+        // '/sitemap.xml') passt auf jedes Zeichen. Nur der echte Dateiname wird beantwortet, sonst lieferte etwa /posts-1axml
+        // den Inhalt von posts-1.xml unter einer zweiten Adresse.
+        $requestPath = rtrim((string) strtok((string) ($_SERVER['REQUEST_URI'] ?? ''), '?'), '/');
+        if (!str_ends_with($requestPath, '/' . $fileName)) {
+            $this->router->render404();
+            return;
         }
-        echo Services\SEOService::getInstance()->getSitemapFile($fileName);
+
+        $response = Services\SEOService::getInstance()->getSitemapResponse($fileName);
+        $status = (int) $response['status'];
+        if ($status === 404) {
+            $this->router->render404();
+            return;
+        }
+
+        if (!headers_sent()) {
+            // Audit 4.3.6 PERF-12: alle Cache-Header aus einem Profil (vorher max-age=3600 neben Expires/Surrogate-Control
+            // 300 s aus dem allgemeinen Public-Profil und Pragma: no-cache), dazu Validatoren aus der gespeicherten Datei.
+            header_remove('Pragma');
+            header('Content-Type: application/xml; charset=utf-8');
+            header('X-Robots-Tag: noindex', true);
+
+            if ($status !== 200) {
+                http_response_code($status);
+                \CMS\CacheManager::instance()->sendResponseHeaders('public_no_cache', 0);
+                header_remove('Pragma');
+                header('Retry-After: ' . max(1, (int) $response['retry_after']));
+                exit;
+            }
+
+            \CMS\CacheManager::instance()->sendResponseHeaders('public', Services\SEO\SeoSitemapService::SITEMAP_TTL);
+            $path = $response['path'];
+            $mtime = is_string($path) ? (int) @filemtime($path) : 0;
+            $etag = '"' . ($mtime > 0 ? 'sm-' . dechex($mtime) . '-' . dechex(strlen($response['body'])) : 'sm-' . md5($response['body'])) . '"';
+            header('ETag: ' . $etag);
+            if ($mtime > 0) {
+                header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $mtime) . ' GMT');
+            }
+
+            $ifNoneMatch = trim((string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''));
+            $ifModifiedSince = trim((string) ($_SERVER['HTTP_IF_MODIFIED_SINCE'] ?? ''));
+            $matchesEtag = $ifNoneMatch !== '' && ($ifNoneMatch === '*' || in_array($etag, array_map(
+                static fn(string $tag): string => (string) preg_replace('/^W\//', '', trim($tag)),
+                explode(',', $ifNoneMatch)
+            ), true));
+            $notModifiedSince = $ifNoneMatch === '' && $mtime > 0 && $ifModifiedSince !== ''
+                && ($since = strtotime($ifModifiedSince)) !== false && $since >= $mtime;
+            if ($matchesEtag || $notModifiedSince) {
+                http_response_code(304);
+                exit;
+            }
+        }
+        echo $response['body'];
         exit;
     }
 
@@ -1836,42 +2111,22 @@ final class ThemeRouter
 
     private function buildLocalizedLoginRedirectPath(): string
     {
-        $requestUri = (string) ($_SERVER['REQUEST_URI'] ?? '/');
-        $loginPath = CmsAuthPageService::getInstance()->getPublicPath('login', $this->router->getRequestLocale());
-
-        return $loginPath . '?redirect=' . urlencode($requestUri);
+        return ContentVisibility::loginRedirectPath($this->router->getRequestLocale());
     }
 
-    /** @param array<string,mixed>|object $content */
+    /**
+     * Audit 4.3.6 (CORE-02): dieselbe Prüfung wie die Seitenroute des Routers, siehe {@see ContentVisibility}.
+     *
+     * @param array<string,mixed>|object $content
+     */
     private function canCurrentViewerAccessUnpublishedContent(array|object $content, string $capability): bool
     {
-        $auth = \CMS\Auth::instance();
-        $viewer = $auth->currentUser();
-        $viewerId = (int) ($viewer->id ?? 0);
-        $authorId = is_array($content)
-            ? (int) ($content['author_id'] ?? 0)
-            : (int) ($content->author_id ?? 0);
-
-        if ($viewerId <= 0) {
-            return false;
-        }
-
-        if (\CMS\Auth::isAdmin() || $auth->hasCapability($capability)) {
-            return true;
-        }
-
-        return $authorId > 0 && $authorId === $viewerId;
+        return ContentVisibility::canViewUnpublished($content, $capability);
     }
 
     private function sendDraftPreviewHeaders(): void
     {
-        if (headers_sent()) {
-            return;
-        }
-
-        header('X-Robots-Tag: noindex, nofollow', true);
-        header('Cache-Control: private, no-store, no-cache, must-revalidate', true);
-        header('Pragma: no-cache', true);
+        ContentVisibility::sendPreviewHeaders();
     }
 
 

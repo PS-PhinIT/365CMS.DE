@@ -1,12 +1,12 @@
 # 365CMS Projektdokumentation | Community: Funktionskatalog
-> **Stand:** 2026-11-23 | **Dokumentklasse:** Anforderungsmatrix und Plugin-Vergleich | **4.2.0-Status:** [ROADMAP.md](ROADMAP.md), nicht die letzte Spalte dieser Tabelle
+> **Stand:** 2026-11-23 | **Dokumentklasse:** Anforderungsmatrix und Plugin-Vergleich | **4.2.0-Status:** ROADMAP.md (archiviert: `git show 7070b4eaf^:DOC_PLAN/v4.2/ROADMAP.md`), nicht die letzte Spalte dieser Tabelle
 
 ## English (summary)
 
 Feature catalogue of the Community module. Every feature has an ID (`COM-<area>-<nn>`), a priority taken from the
 product brief (1 core, 2 moderation & security, 3 community & interaction, 4 comfort & technology, 5 nice-to-have),
 acceptance criteria, the core building block it reuses (or "new"), the implementation phase (P1–P3, see
-[ROADMAP.md](ROADMAP.md)) and the current state in the `cms-forum` plugin. Features already provided by the core
+ROADMAP.md (archiviert: `git show 7070b4eaf^:DOC_PLAN/v4.2/ROADMAP.md`)) and the current state in the `cms-forum` plugin. Features already provided by the core
 (registration, login, password reset, e-mail verification, GDPR export/deletion request, cookie consent) are
 integrated, not rebuilt.
 
@@ -17,7 +17,7 @@ integrated, not rebuilt.
 | Spalte | Bedeutung |
 |---|---|
 | **ID** | `COM-<Bereich>-<Nr>`; Bereiche: `CORE` Kernfunktionen, `MOD` Moderation & Sicherheit, `INT` Community & Interaktion, `UX` Komfort & Technik, `PLUS` Nice-to-have, `ADM` Administration |
-| **Phase** | P1 = Grundlage/Parität (erste Auslieferung), P2 = Community-Ausbau, P3 = Erweiterungen: siehe [ROADMAP.md](ROADMAP.md) |
+| **Phase** | P1 = Grundlage/Parität (erste Auslieferung), P2 = Community-Ausbau, P3 = Erweiterungen: siehe ROADMAP.md (archiviert: `git show 7070b4eaf^:DOC_PLAN/v4.2/ROADMAP.md`) |
 | **Baustein** | Vorhandener Core-Dienst, der genutzt wird, oder **neu** |
 | **cms-forum** | ✅ vorhanden · 🟡 teilweise · ⬜ fehlt · ⚠️ Einstellung vorhanden, aber ohne Wirkung im Code |
 
@@ -119,6 +119,6 @@ Jede Funktion gilt erst als fertig, wenn alle Akzeptanzkriterien erfüllt und im
 | COM-ADM-01 | **Admin-Bereich „Community“** | Übersicht (Kennzahlen, offene Meldungen, Warteschlange), Struktur (Kategorien & Foren), Themen, Moderation (Warteschlange, Meldungen, Verwarnungen, Sperren, Protokoll), Ränge & Abzeichen, Rechte, Einstellungen. Einträge im Admin-Menü-Katalog beider Profile, Badges für Meldungen und Warteschlange. | `AdminMenu\CoreCatalog`, `BadgeProvider` | P1 | ✅ (Plugin-Admin) |
 | COM-ADM-02 | **Einstellungen** | Allgemein, Beiträge & Editor, Rechte-Standards, Spam & Grenzen, Anhänge, Benachrichtigungen, SEO, Darstellung. **Jede Einstellung hat eine Wirkung und einen Test** (Lehre aus ⚠️-Einträgen des Plugins). | `SettingsService` | P1 | 🟡 |
 | COM-ADM-03 | **Modul an/aus** | Über `CoreModuleService`; aus = öffentliche Routen 404, Admin-Seiten ausgeblendet, Daten bleiben. | `CoreModuleService` | P1 | – |
-| COM-ADM-04 | ~~**Datenübernahme aus cms-forum**~~ **entfällt (E6)** | Migrator mit Vorschau, idempotent, Plugin wird danach deaktiviert; Details [MIGRATION-CMS-FORUM.md](MIGRATION-CMS-FORUM.md). | `IntegratedPluginService`, `PluginMigrator` | P1 | – |
+| COM-ADM-04 | ~~**Datenübernahme aus cms-forum**~~ **entfällt (E6)** | Migrator mit Vorschau, idempotent, Plugin wird danach deaktiviert; Details MIGRATION-CMS-FORUM.md (archiviert: `git show 7070b4eaf^:DOC_PLAN/v4.2/MIGRATION-CMS-FORUM.md`). | `IntegratedPluginService`, `PluginMigrator` | P1 | – |
 | COM-ADM-05 | **Statistik** | Beiträge/Themen/aktive Mitglieder pro Tag (30/90/365), Top-Foren, Antwortzeit bis erste Antwort, Anteil gelöster Fragen; ohne personenbezogene Rohdaten. | neu | P2 | 🟡 |
 | COM-ADM-06 | **Papierkorb, Export/Import** | Themen im Core-Papierkorb (`TrashProvider`); Export/Import der Struktur (Kategorien, Foren, Rechte, Einstellungen) über `ExchangeProvider`; Beiträge nur im DSGVO-Export. | `ContentTypeRegistry` | P1 / P2 | ⬜ |

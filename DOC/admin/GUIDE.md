@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Bedienleitfaden
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Stable
+> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** Stable
 
 ## English (summary)
 
@@ -11,8 +11,8 @@ Operator guide for day-to-day work in the 365CMS administration: sign-in, naviga
 ### 1. Anmelden
 
 1. `https://<domain>/cms-login` aufrufen (oder direkt `/admin`: nicht angemeldete Besucher werden zur Anmeldung geleitet und danach zurückgeführt).
-2. Benutzername/E-Mail und Passwort eingeben; je nach Konto folgt die Abfrage des Authenticator-Codes (`/mfa-challenge`) oder die Anmeldung per Passkey.
-3. Nur Konten mit der Rolle **Administrator** gelangen in den Adminbereich; alle anderen landen im Mitgliederbereich `/member`.
+2. Benutzername/E-Mail und Passwort eingeben; je nach Konto folgt unter `/mfa-challenge` die Bestätigung per Authenticator-Code, Backup-Code oder Passkey (mit PIN/Biometrie). Alternativ meldet die Schaltfläche „Mit Passkey anmelden“ direkt per Passkey an.
+3. Nur Konten mit der Rolle **Administrator** gelangen in den Adminbereich; alle anderen landen im Mitgliederbereich (`/member/dashboard` bzw. `/member/profile`, wenn das Dashboard abgeschaltet ist), auch wenn sie `/admin` aufrufen.
 
 Abmelden über das Benutzermenü im Fußbereich der Seitenleiste (Klick auf den Avatar; `/logout` mit CSRF-Token).
 

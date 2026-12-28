@@ -60,6 +60,14 @@ final class NewsletterMemberService
     /** @var \Closure(): int */
     private \Closure $clock;
     private ?object $rateStore;
+    /**
+     * Audit 4.3.6 (PERF-08): Abonnement und bestätigte Adresse je Konto für statusFor(); das Mitglieder-Dashboard fragt den
+     * Status für Kennzahl und Widget ab (vorher zweimal Abonnement und viermal Bestätigungsstatus je Aufruf). Jede Aktion
+     * verwirft den Stand (result()).
+     *
+     * @var array<string, array{subscriber: array<string, mixed>|null, verified: bool}>
+     */
+    private array $statusMemo = [];
 
     public static function instance(): self
     {
@@ -98,8 +106,18 @@ final class NewsletterMemberService
      */
     public function statusFor(object $user): array
     {
-        $subscriber = $this->findSubscriber($user);
-        $verified = $this->hasVerifiedEmail($user);
+        $memoKey = (int) ($user->id ?? 0) . '|' . (string) ($user->email ?? '');
+        if (!isset($this->statusMemo[$memoKey])) {
+            // Dieselbe Regel wie findSubscriber()/hasVerifiedEmail(), die bestätigte Adresse aber nur einmal gelesen.
+            $subscriber = $this->repo->subscriberByUser((int) ($user->id ?? 0));
+            $verifiedEmail = ($this->verifiedEmail)($user);
+            if ($subscriber === null && $verifiedEmail !== '') {
+                $subscriber = $this->repo->subscriberByEmail($verifiedEmail);
+            }
+            $this->statusMemo[$memoKey] = ['subscriber' => $subscriber, 'verified' => $verifiedEmail !== ''];
+        }
+        $subscriber = $this->statusMemo[$memoKey]['subscriber'];
+        $verified = $this->statusMemo[$memoKey]['verified'];
         $status = (string) ($subscriber['status'] ?? '');
         if (!in_array($status, NewsletterRepository::SUBSCRIBER_STATUSES, true)) {
             $status = $verified ? 'none' : 'unverified';
@@ -443,6 +461,7 @@ final class NewsletterMemberService
      */
     private function result(bool $success, string $type, string $code, int|string ...$args): array
     {
+        $this->statusMemo = [];
         return ['success' => $success, 'type' => $type, 'code' => $code, 'message' => NewsletterI18n::t('newsletter.member.' . $code, $this->uiLocale(), ...$args)];
     }
 }

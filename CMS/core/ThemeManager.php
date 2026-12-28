@@ -488,7 +488,7 @@ class ThemeManager
     private function publishCurrentContent(string $template, array $data): void
     {
         if (in_array($template, ['404', 'error'], true) || preg_match('/^[45]\d\d$/', $template) === 1) {
-            unset($GLOBALS['post'], $GLOBALS['page']);
+            unset($GLOBALS['post'], $GLOBALS['page'], $GLOBALS['cms_current_archive']);
             return;
         }
 
@@ -496,6 +496,15 @@ class ThemeManager
             if (isset($data[$key]) && (is_array($data[$key]) || is_object($data[$key]))) {
                 $GLOBALS[$key] = $data[$key];
             }
+        }
+
+        // Audit 4.3.6 CORE-12: Kategorie- bzw. Schlagwortarchiv (Slug in der Sprache der Anfrage, '' = Übersicht) für den
+        // Canonical, damit fremdsprachige Archiv-Basen und Slugs auf die kanonische Adresse zeigen.
+        if (in_array($template, ['category', 'tag'], true) && is_array($data[$template] ?? null)) {
+            $GLOBALS['cms_current_archive'] = [
+                'type' => $template,
+                'slug' => trim((string) ($data[$template]['slug'] ?? ''), '/'),
+            ];
         }
     }
 

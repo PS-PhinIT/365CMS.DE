@@ -42,6 +42,15 @@ final class CronRunnerService
      */
     public const WEB_TIME_LIMIT_SECONDS = 300;
 
+    /**
+     * Audit 4.3.6 UPD-04: Zeitpunkt des letzten Laufs als root (Gruppe `cron`; leer = letzter Lauf als anderer Benutzer).
+     * 4.3.6 warnt nur (Log, `status`, `check`, Alarm `cron.as_root`); ab 4.4 verweigert der Cron den Lauf als root,
+     * außer mit der Konstante `CMS_CRON_ALLOW_ROOT`.
+     */
+    public const ROOT_RUN_SETTING = 'last_root_run_at';
+    public const HOOK_RAN_AS_ROOT = 'cms_cron_ran_as_root';
+    public const HOOK_RAN_AS_USER = 'cms_cron_ran_as_user';
+
     /** Release-Prüfung 4.1.0 (PERF, batch:2): Ende des aktuellen Zeitbudgets (microtime), null = unbegrenzt. */
     private static ?float $deadline = null;
     /** Hinweis der letzten JobLockException (Audit 4.3 OPS-01) für die Meldung `lock_unavailable`. */
@@ -174,6 +183,7 @@ final class CronRunnerService
 
         try {
             Bootstrap::instance();
+            self::recordRunUser(OpsContext::effectiveUid(), OpsContext::detectOsUser(), $task, $source);
 
             $queue = MailQueueService::getInstance();
             $settings = SettingsService::getInstance();
@@ -318,6 +328,8 @@ final class CronRunnerService
 
         try {
             Bootstrap::instance();
+            // Verifier 4.3.6 (UPD-04): Auch dieser Lauf legt Dateien an (Queue, Logs, Cache); ein Lauf als root wird wie in run() festgehalten.
+            self::recordRunUser(OpsContext::effectiveUid(), OpsContext::detectOsUser(), $task, $source);
             $result['mail_queue'] = MailQueueService::getInstance()->handleCronHook([
                 'limit' => $limit,
                 'force' => $force,
@@ -444,6 +456,44 @@ final class CronRunnerService
         }
         // 4.3.0 (W1.5): Anknüpfung für die Alarme `cron.failed:<task>` und deren Entwarnung.
         $this->notify('cms_cron_run_finished', $task, $success);
+    }
+
+    /**
+     * Audit 4.3.6 UPD-04: Lauf als root festhalten. Als root gehören neu angelegte Dateien (Cache, Sperren, Sicherungen,
+     * Logs) root und sind für PHP im Webserver danach nicht mehr schreibbar. 4.3.6 warnt (Log-Kanal `cron`, Einstellung
+     * `cron.last_root_run_at`, Alarm `cron.as_root`); ein späterer Lauf als anderer Benutzer setzt die Warnung zurück.
+     * Unbekannte Kennung (null, ohne posix und /proc) ändert nichts.
+     */
+    public static function recordRunUser(?int $uid, string $user, string $task = 'all', string $source = 'cron-runner'): void
+    {
+        if ($uid === null) {
+            return;
+        }
+        try {
+            $settings = SettingsService::getInstance();
+            if ($uid === 0) {
+                \CMS\Logger::instance()->withChannel('cron')->warning('Cron läuft als root. Neue Dateien gehören dann root und sind für PHP im Webserver nicht mehr schreibbar. Den Cron in der Crontab des Webserver-Benutzers eintragen (crontab -u <Webserver-Benutzer> -e). Ab 4.4 verweigert der Cron den Lauf als root (Ausnahme: Konstante CMS_CRON_ALLOW_ROOT).', [
+                    'task' => $task,
+                    'source' => $source,
+                ]);
+                $settings->set('cron', self::ROOT_RUN_SETTING, (string) time());
+                Hooks::doAction(self::HOOK_RAN_AS_ROOT, $task, $source);
+
+                return;
+            }
+            if ($settings->getString('cron', self::ROOT_RUN_SETTING, '') !== '') {
+                $settings->set('cron', self::ROOT_RUN_SETTING, '');
+                Hooks::doAction(self::HOOK_RAN_AS_USER, $user);
+            }
+        } catch (\Throwable) {
+            // Die Warnung darf den Cron-Lauf nie beeinträchtigen.
+        }
+    }
+
+    /** Audit 4.3.6 UPD-04: Unix-Zeit des letzten Cron-Laufs als root, 0 = keiner bzw. seither als anderer Benutzer. */
+    public static function lastRootRunAt(): int
+    {
+        return (int) SettingsService::getInstance()->getString('cron', self::ROOT_RUN_SETTING, '0');
     }
 
     /** Löst eine Anknüpfung aus; ein werfender Listener bricht den Cron-Lauf nicht ab. */

@@ -39,6 +39,9 @@ final class AuthManager
     private const PASSKEY_IP_WINDOW = 900;
     private const PASSKEY_FAILED_MESSAGE = 'Die Anmeldung mit dem Passkey ist fehlgeschlagen. Bitte erneut versuchen.';
 
+    /** Audit 4.3.6 AUTH-01: Gültigkeit der Passkey-Challenge auf `/mfa-challenge` (Sekunden, wie beim Passkey-Login). */
+    private const PASSKEY_CHALLENGE_TTL = 300;
+
     /** Gültigkeit einer ausstehenden Zwei-Faktor-Prüfung nach dem Passwort-Login (Sekunden). */
     private const MFA_PENDING_TTL = 600;
     /** Fehlversuche je Passwort-Login, danach muss das Passwort erneut eingegeben werden. */
@@ -202,12 +205,9 @@ final class AuthManager
             // 4.1.0: Bestandspasskey mit UV nachträglich als vollwertigen Faktor markieren (MFA-Zwang).
             $adapter->markUserVerified((int) $credential['id']);
         }
-        if (($authenticatorFlags & 0x04) === 0 && $this->sessionAuth->isMfaEnabled($userId)) {
-            $_SESSION['mfa_pending_user_id'] = $userId;
-            $_SESSION['mfa_pending_remember'] = '0';
-            $_SESSION['mfa_pending_since'] = time();
-            $_SESSION['mfa_failed_attempts'] = 0;
-            unset($_SESSION[EntraSsoService::SESSION_SSO_PENDING]);
+        // Audit 4.3.6 AUTH-01: zweiter Schritt auch, wenn das Konto statt TOTP einen Passkey mit User Verification hat.
+        if (($authenticatorFlags & 0x04) === 0 && $this->sessionAuth->requiresSecondFactor($userId)) {
+            $this->sessionAuth->beginPendingSecondFactor($userId, false);
             return 'MFA_REQUIRED';
         }
 
@@ -304,13 +304,9 @@ final class AuthManager
         // Das Passwort liegt im Verzeichnis: Höchstalter der lokalen Richtlinie gilt hier nicht (wie bei SSO).
         unset($_SESSION['password_change_required']);
 
-        // MFA-Check
-        if ($this->sessionAuth->isMfaEnabled($userId)) {
-            $_SESSION['mfa_pending_user_id'] = $userId;
-            $_SESSION['mfa_pending_remember'] = $remember ? '1' : '0';
-            $_SESSION['mfa_pending_since'] = time();
-            $_SESSION['mfa_failed_attempts'] = 0;
-            unset($_SESSION[EntraSsoService::SESSION_SSO_PENDING]);
+        // MFA-Check (Audit 4.3.6 AUTH-01: TOTP oder Passkey mit User Verification)
+        if ($this->sessionAuth->requiresSecondFactor($userId)) {
+            $this->sessionAuth->beginPendingSecondFactor($userId, $remember);
             return 'MFA_REQUIRED';
         }
 
@@ -534,6 +530,162 @@ final class AuthManager
     private function clearMfaPending(): void
     {
         unset($_SESSION['mfa_pending_user_id'], $_SESSION['mfa_pending_remember'], $_SESSION['mfa_pending_since'], $_SESSION['mfa_failed_attempts'], $_SESSION[EntraSsoService::SESSION_SSO_PENDING]);
+        unset($_SESSION[Auth::SESSION_MFA_PASSKEY_CHALLENGE], $_SESSION[Auth::SESSION_MFA_PASSKEY_CHALLENGE_AT]);
+    }
+
+    /**
+     * Audit 4.3.6 AUTH-01: Welche zweiten Faktoren kann die ausstehende Anmeldung auf `/mfa-challenge` nutzen?
+     * `totp` (Authenticator-App), `passkey` (Passkey mit User Verification) und `backup` (verbleibende Backup-Codes).
+     *
+     * @return array{user_id:int, totp:bool, passkey:bool, backup:bool}
+     */
+    public function pendingSecondFactorMethods(): array
+    {
+        $userId = (int) ($_SESSION['mfa_pending_user_id'] ?? 0);
+        if ($userId <= 0) {
+            return ['user_id' => 0, 'totp' => false, 'passkey' => false, 'backup' => false];
+        }
+
+        return [
+            'user_id' => $userId,
+            'totp' => $this->totp()->isEnabled($userId),
+            'passkey' => $this->passkey()->countUserVerifiedCredentials($userId) > 0,
+            'backup' => $this->backupCodes()->hasBackupCodes($userId),
+        ];
+    }
+
+    /**
+     * Audit 4.3.6 AUTH-01: WebAuthn-Optionen für den Passkey als zweiten Schritt. Erlaubt sind nur die Passkeys des ausstehenden
+     * Kontos mit User Verification; die Abfrage verlangt User Verification. Die Challenge liegt fünf Minuten in der Sitzung.
+     *
+     * @return array{options: \stdClass, challenge: string}|null null ohne ausstehende Anmeldung oder ohne solchen Passkey
+     */
+    public function getPendingPasskeyOptions(): ?array
+    {
+        $userId = (int) ($_SESSION['mfa_pending_user_id'] ?? 0);
+        if ($userId <= 0 || !$this->isPasskeyAvailable()) {
+            return null;
+        }
+        $credentialIds = $this->passkey()->getUserVerifiedCredentialIdsForUser($userId);
+        if ($credentialIds === []) {
+            return null;
+        }
+
+        $options = $this->passkey()->getAuthenticationOptions($credentialIds, true);
+        $_SESSION[Auth::SESSION_MFA_PASSKEY_CHALLENGE] = (string) $options['challenge'];
+        $_SESSION[Auth::SESSION_MFA_PASSKEY_CHALLENGE_AT] = time();
+
+        return $options;
+    }
+
+    /**
+     * Audit 4.3.6 AUTH-01: Passkey-Assertion als zweiter Schritt nach Passwort, LDAP, Entra ohne MFA-Nachweis oder Passkey ohne
+     * User Verification. Gleiche Grenzen wie die Code-Abfrage (`mfa_verify` je IP und je Konto, fünf Fehlversuche je
+     * Anmeldung). Gültig ist nur ein Passkey des ausstehenden Kontos mit `user_verified = 1` und gesetztem UV-Bit.
+     *
+     * @return bool|string true bei Erfolg, Fehlertext sonst
+     */
+    public function verifyMfaPasskey(string $clientDataJSON, string $authenticatorData, string $signature, string $credentialId): bool|string
+    {
+        $userId = (int) ($_SESSION['mfa_pending_user_id'] ?? 0);
+        if ($userId === 0) {
+            return 'Keine MFA-Verifizierung ausstehend.';
+        }
+
+        $pendingSince = (int) ($_SESSION['mfa_pending_since'] ?? 0);
+        if ($pendingSince <= 0 || $pendingSince < time() - self::MFA_PENDING_TTL) {
+            $this->clearMfaPending();
+            return 'Die Zwei-Faktor-Prüfung ist abgelaufen. Bitte erneut anmelden.';
+        }
+
+        // Einmalig und höchstens fünf Minuten gültig, wie beim Passkey-Login.
+        $challenge = (string) ($_SESSION[Auth::SESSION_MFA_PASSKEY_CHALLENGE] ?? '');
+        $challengeAt = (int) ($_SESSION[Auth::SESSION_MFA_PASSKEY_CHALLENGE_AT] ?? 0);
+        unset($_SESSION[Auth::SESSION_MFA_PASSKEY_CHALLENGE], $_SESSION[Auth::SESSION_MFA_PASSKEY_CHALLENGE_AT]);
+        if ($challenge === '' || $challengeAt < time() - self::PASSKEY_CHALLENGE_TTL) {
+            return 'Die Passkey-Abfrage ist abgelaufen. Bitte erneut versuchen.';
+        }
+
+        $clientIp = Security::getClientIp();
+        if (!Security::checkDbRateLimit($clientIp, 'mfa_verify', self::MFA_MAX_ATTEMPTS_PER_IP, self::MFA_IP_WINDOW)) {
+            return 'Zu viele Versuche. Bitte in einigen Minuten erneut versuchen.';
+        }
+        $accountKey = 'user:' . $userId;
+        if ($this->isMfaAccountThrottled($accountKey)) {
+            return $this->rejectThrottledMfa($userId);
+        }
+        Security::recordDbRateLimitAttempt($clientIp, 'mfa_verify', $accountKey);
+        if (!Security::checkDbRateLimit($clientIp, 'mfa_verify', self::MFA_MAX_ATTEMPTS_PER_IP + 1, self::MFA_IP_WINDOW)) {
+            Security::releaseDbRateLimitAttempt($clientIp, 'mfa_verify', $accountKey);
+            return 'Zu viele Versuche. Bitte in einigen Minuten erneut versuchen.';
+        }
+        if ($this->isMfaAccountThrottled($accountKey, 1)) {
+            Security::releaseDbRateLimitAttempt($clientIp, 'mfa_verify', $accountKey);
+            return $this->rejectThrottledMfa($userId);
+        }
+
+        $adapter = $this->passkey();
+        $credential = $adapter->findCredentialById($credentialId);
+        $reason = '';
+        if ($credential === null || (int) ($credential['user_id'] ?? 0) !== $userId) {
+            // Passkey eines anderen Kontos (oder unbekannt): zählt als Fehlversuch dieses Kontos.
+            $reason = 'credential';
+        } elseif ((int) ($credential['user_verified'] ?? 0) !== 1) {
+            $reason = 'not_user_verified';
+        } else {
+            $result = $adapter->processAuthentication(
+                $clientDataJSON,
+                $authenticatorData,
+                $signature,
+                (string) $credential['public_key'],
+                $challenge,
+                (int) $credential['sign_count'],
+                true
+            );
+            if ($result === true) {
+                Security::releaseDbRateLimitAttempt($clientIp, 'mfa_verify', $accountKey);
+                $newCounter = $adapter->getLastSignatureCounter();
+                if ($newCounter !== null) {
+                    $adapter->updateSignCount((int) $credential['id'], $newCounter);
+                }
+                if (!$this->completePendingLogin($userId)) {
+                    $this->clearMfaPending();
+                    return 'Anmeldung konnte nicht abgeschlossen werden.';
+                }
+                AuditLogger::instance()->log(
+                    AuditLogger::CAT_SECURITY,
+                    'mfa_passkey_success',
+                    'Zweiter Faktor per Passkey bestätigt.',
+                    'user',
+                    $userId
+                );
+
+                return true;
+            }
+            $reason = (string) $result;
+        }
+
+        AuditLogger::instance()->log(
+            AuditLogger::CAT_SECURITY,
+            'mfa_verification_failed',
+            'MFA-Verifizierung per Passkey fehlgeschlagen.',
+            'user',
+            $userId,
+            ['method' => 'passkey', 'reason' => mb_substr($reason, 0, 200)],
+            'warning'
+        );
+
+        if ($this->isMfaAccountThrottled($accountKey)) {
+            return $this->rejectThrottledMfa($userId);
+        }
+        $failedAttempts = (int) ($_SESSION['mfa_failed_attempts'] ?? 0) + 1;
+        $_SESSION['mfa_failed_attempts'] = $failedAttempts;
+        if ($failedAttempts >= self::MFA_MAX_ATTEMPTS_PER_LOGIN) {
+            $this->clearMfaPending();
+            return 'Zu viele Fehlversuche. Bitte erneut anmelden.';
+        }
+
+        return self::PASSKEY_FAILED_MESSAGE;
     }
 
     /**

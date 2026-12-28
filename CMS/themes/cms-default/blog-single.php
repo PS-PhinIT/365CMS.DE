@@ -12,8 +12,13 @@ if (!defined('ABSPATH')) {
 }
 
 if (empty($post)) {
-    header('Location: ' . SITE_URL . '/blog');
-    exit;
+    // THEME-28: Fehlende Beiträge beantwortet der Router (ThemeRouter: 404 bzw. 410) vor dem Rendern. Hier ist header.php
+    // schon ausgegeben; ein header('Location: …') wirkte nicht mehr und exit brach die Seite ohne Fuß ab.
+    if (!headers_sent()) {
+        http_response_code(404);
+    }
+    echo '<div class="page-wrap page-wrap--full"><div class="content-main"><h1>' . esc_html(meridian_t('theme.404.title')) . '</h1><p>' . esc_html(meridian_t('theme.404.text')) . '</p></div></div>';
+    return;
 }
 
 // Prepare variables
@@ -30,23 +35,23 @@ $pContentUpdatedAt = trim((string) ($post->content_updated_at ?? ''));
 $pUpdatedDate = $pContentUpdatedAt !== '' ? meridian_format_date($pContentUpdatedAt, false) : '';
 $pAuthor = trim((string) ($post->author_name ?? meridian_t('theme.post.default_author')));
 $pAuthIni = meridian_author_initials($pAuthor);
-$pCat = trim((string) ($post->category_name ?? 'Blog'));
-$pCatSlug = trim((string) ($post->category_slug ?? 'blog'));
+// Audit 4.3.6 (THEME-06): Ohne Kategorie kein Link auf ein festes /kategorie/blog (404); Breadcrumb-Glied und Badge entfallen.
+$pCatSlug = trim((string) ($post->category_slug ?? ''));
+$pCatName = trim((string) ($post->category_name ?? ''));
+$pHasCategory = $pCatSlug !== '' && $pCatName !== '';
+$pCat = $pHasCategory ? $pCatName : meridian_t('theme.nav.blog');
 $pReadMinutes = !empty($post->read_time) ? max(1, (int) $post->read_time) : meridian_reading_time($pContent);
 $pRead = meridian_t('theme.post.reading_time', ['{minutes}' => $pReadMinutes]);
 $pShowRead = (bool) meridian_setting('blog', 'show_reading_time', true);
 $pTags = $post->tags ?? [];
-$pFeaturedImageReference = (string) ($post->featured_image ?? '');
-$pFeaturedImage = function_exists('meridian_get_picture_sources')
-  ? meridian_get_picture_sources($pFeaturedImageReference, null, 1600, 900)
-  : ['url' => '', 'avif_url' => '', 'webp_url' => '', 'width' => 1600, 'height' => 900];
-$pFeaturedImageDimensions = function_exists('meridian_image_dimension_attributes')
-  ? meridian_image_dimension_attributes($pFeaturedImageReference, 1600, 900)
-  : 'width="1600" height="900"';
-$pFeaturedLoading = function_exists('meridian_image_loading_attributes')
-  ? meridian_image_loading_attributes(true)
-  : 'loading="eager" decoding="async"';
+// THEME-15: Titelbild mit Breiten-srcset aus erzeugten Größen, Alternativtext aus der Mediathek statt Beitragstitel.
+$pFeaturedImageHtml = meridian_hero_picture((string) ($post->featured_image ?? ''), '(max-width: 1180px) 100vw, 1140px', 1600, 900);
 $pViews = max(0, (int) ($post->views ?? 0));
+// Audit 4.3.6 (PERF-23): Mit Beitragsbild als Hero (fetchpriority="high") laden die Inhaltsbilder lazy, statt mit dem Hero
+// um die Bandbreite zu konkurrieren. Ohne Beitragsbild bleibt das erste Inhaltsbild eager (perf_lazy_loading_eager_images).
+if ($pFeaturedImageHtml !== '' && class_exists('\CMS\Services\EditorJsRenderer')) {
+  $pContent = \CMS\Services\EditorJsRenderer::withoutEagerImages($pContent);
+}
 
 if (is_string($pTags)) {
   $pTags = meridian_post_tags($pTags);
@@ -60,6 +65,28 @@ $showRelated  = (bool) meridian_setting('blog', 'show_related_posts', true);
 $showComments = (bool) meridian_setting('blog', 'show_comments', true);
 $showViews    = (bool) meridian_setting('blog', 'show_views', false);
 $showAuthor   = meridian_show_author();
+
+// THEME-21: Autorentext aus dem öffentlichen Profil (wie author.php), nicht der erfundene Sammeltext bis 1.1.1. Die
+// Profil-Sichtbarkeit gilt: Gäste sehen nur öffentliche Profile, die Bio nur, wenn sie im Profil freigegeben ist. Trägt der
+// Beitrag einen eigenen Autorennamen (author_display_name), gehört das Profil nicht zu diesem Namen: dann keine Bio.
+$pAuthorBioHtml = '';
+$pAuthorProfileUrl = '';
+$pAuthorId = (int) ($post->author_id ?? 0);
+if ($showAuthor && $pAuthorId > 0 && trim((string) ($post->author_display_name ?? '')) === '' && class_exists('\CMS\Services\MemberService')) {
+  try {
+    $pAuthorProfile = \CMS\Services\MemberService::getInstance()->getPublicAuthorProfile('user-' . $pAuthorId, meridian_is_logged_in());
+  } catch (\Throwable) {
+    $pAuthorProfile = null;
+  }
+  if (is_array($pAuthorProfile)) {
+    $pAuthorBioRaw = trim((string) ($pAuthorProfile['bio'] ?? ''));
+    $pAuthorBioHtml = $pAuthorBioRaw !== '' ? \CMS\Services\EditorService::getInstance()->renderContent($pAuthorBioRaw) : '';
+    $pAuthorProfilePath = (string) ($pAuthorProfile['profile_url'] ?? '');
+    if ($pAuthorProfilePath !== '' && str_starts_with($pAuthorProfilePath, '/')) {
+      $pAuthorProfileUrl = rtrim((string) SITE_URL, '/') . (meridian_current_request_locale() === 'en' ? '/en' : '') . $pAuthorProfilePath;
+    }
+  }
+}
 $postAllowsComments = (int) ($post->allow_comments ?? 1) === 1
   && (!class_exists('\CMS\Services\CommentService') || \CMS\Services\CommentService::getInstance()->areCommentsEnabledGlobally());
 $currentUser = class_exists('\CMS\Auth') ? \CMS\Auth::getCurrentUser() : null;
@@ -98,10 +125,25 @@ if (is_array($commentFormState['values'] ?? null)) {
   $commentFormValues['comment_anonymous'] = !empty($commentFormState['values']['comment_anonymous']);
 }
 
-$approvedComments = ($showComments && class_exists('\CMS\Services\CommentService'))
-  ? \CMS\Services\CommentService::getInstance()->getApprovedForPost((int) ($post->id ?? 0))
-  : [];
-$approvedCommentCount = count($approvedComments);
+// Audit 4.3.6 (PERF-07): Kommentare seitenweise (?cpage=N, CommentService::COMMENTS_PER_PAGE je Seite), Gesamtzahl separat.
+$commentPageRequest = isset($_GET['cpage']) && is_scalar($_GET['cpage']) ? max(1, (int) $_GET['cpage']) : 1;
+// ?comment=<id> (ohne ?cpage): die Seite, auf der der Kommentar steht, damit #comment-<id> auch hinter Seite 1 trifft.
+if ($showComments && !isset($_GET['cpage']) && isset($_GET['comment']) && is_scalar($_GET['comment']) && (int) $_GET['comment'] > 0 && class_exists('\CMS\Services\CommentService')) {
+  $commentPageRequest = max(1, \CMS\Services\CommentService::getInstance()->pageForComment((int) ($post->id ?? 0), (int) $_GET['comment']));
+}
+$commentPageData = ($showComments && class_exists('\CMS\Services\CommentService'))
+  ? \CMS\Services\CommentService::getInstance()->getApprovedPageForPost((int) ($post->id ?? 0), $commentPageRequest)
+  : ['comments' => [], 'total' => 0, 'page' => 1, 'pages' => 1, 'per_page' => 50];
+$approvedComments = $commentPageData['comments'];
+$approvedCommentCount = (int) $commentPageData['total'];
+$commentPageUrl = static function (int $page) use ($pLink): string {
+  $url = (string) preg_replace('/#.*$/', '', $pLink);
+  if ($page > 1) {
+    $url .= (str_contains($url, '?') ? '&' : '?') . 'cpage=' . $page;
+  }
+
+  return $url . '#comments';
+};
 $shouldRenderCommentsSection = $showComments && ($postAllowsComments || $approvedCommentCount > 0);
 
 // Verwandte Posts: korrekte Signatur (categoryId, excludeId, limit)
@@ -113,10 +155,12 @@ $relatedPosts = ($showRelated && function_exists('meridian_get_related_posts'))
 <article class="post-detail">
 
   <div class="breadcrumb-bar">
-    <nav class="breadcrumb-inner" aria-label="Breadcrumb">
-      <a href="<?php echo SITE_URL; ?>/"><?php echo esc_html(meridian_t('theme.nav.home')); ?></a><span class="sep">›</span>
-      <a href="<?php echo SITE_URL; ?>/blog">Blog</a><span class="sep">›</span>
-      <a href="<?php echo htmlspecialchars(meridian_archive_url('category', (string) ($pCatSlug)), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($pCat, ENT_QUOTES, 'UTF-8'); ?></a><span class="sep">›</span>
+    <nav class="breadcrumb-inner" aria-label="<?php echo esc_attr(meridian_t('theme.aria.breadcrumb')); ?>">
+      <a href="<?php echo htmlspecialchars(meridian_localized_url('/'), ENT_QUOTES, 'UTF-8'); ?>"><?php echo esc_html(meridian_t('theme.nav.home')); ?></a><span class="sep">›</span>
+      <a href="<?php echo htmlspecialchars(meridian_localized_url('/blog'), ENT_QUOTES, 'UTF-8'); ?>"><?php echo esc_html(meridian_t('theme.nav.blog')); ?></a><span class="sep">›</span>
+      <?php if ($pHasCategory): ?>
+      <a href="<?php echo htmlspecialchars(meridian_archive_url('category', $pCatSlug), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($pCat, ENT_QUOTES, 'UTF-8'); ?></a><span class="sep">›</span>
+      <?php endif; ?>
       <span class="cur"><?php echo $pTitle; ?></span>
     </nav>
   </div>
@@ -125,7 +169,7 @@ $relatedPosts = ($showRelated && function_exists('meridian_get_related_posts'))
     <header class="post-hero">
       <div class="post-hero__intro">
         <div class="post-hero__eyebrow">
-          <?php echo meridian_post_sponsored_badge($post, 'single'); ?><a href="<?php echo htmlspecialchars(meridian_archive_url('category', (string) ($pCatSlug)), ENT_QUOTES, 'UTF-8'); ?>" class="post-hero__category"><?php echo htmlspecialchars($pCat, ENT_QUOTES, 'UTF-8'); ?></a>
+          <?php echo meridian_post_sponsored_badge($post, 'single'); ?><?php if ($pHasCategory): ?><a href="<?php echo htmlspecialchars(meridian_archive_url('category', $pCatSlug), ENT_QUOTES, 'UTF-8'); ?>" class="post-hero__category"><?php echo htmlspecialchars($pCat, ENT_QUOTES, 'UTF-8'); ?></a><?php endif; ?>
           <?php if ($pShowRead): ?>
           <span class="post-hero__sep">•</span>
           <span class="post-hero__reading"><?php echo htmlspecialchars($pRead, ENT_QUOTES, 'UTF-8'); ?></span>
@@ -186,20 +230,9 @@ $relatedPosts = ($showRelated && function_exists('meridian_get_related_posts'))
       </aside>
     </header>
 
-    <?php if ($pFeaturedImage['url'] !== ''): ?>
+    <?php if ($pFeaturedImageHtml !== ''): ?>
     <figure class="post-featured-figure">
-      <picture>
-        <?php if (($pFeaturedImage['avif_url'] ?? '') !== ''): ?>
-        <source srcset="<?php echo htmlspecialchars($pFeaturedImage['avif_url'], ENT_QUOTES, 'UTF-8'); ?>" type="image/avif">
-        <?php endif; ?>
-        <?php if ($pFeaturedImage['webp_url'] !== ''): ?>
-        <source srcset="<?php echo htmlspecialchars($pFeaturedImage['webp_url'], ENT_QUOTES, 'UTF-8'); ?>" type="image/webp">
-        <?php endif; ?>
-        <img src="<?php echo htmlspecialchars($pFeaturedImage['url'], ENT_QUOTES, 'UTF-8'); ?>"
-             alt="<?php echo $pTitle; ?>"
-             <?php echo $pFeaturedLoading; ?>
-             <?php echo $pFeaturedImageDimensions; ?>>
-      </picture>
+      <?php echo $pFeaturedImageHtml; ?>
     </figure>
     <?php endif; ?>
 
@@ -226,8 +259,12 @@ $relatedPosts = ($showRelated && function_exists('meridian_get_related_posts'))
         <div class="author-box-info">
           <div class="label"><?php echo esc_html(meridian_t('theme.post.about_author')); ?></div>
           <h2><?php echo htmlspecialchars($pAuthor, ENT_QUOTES, 'UTF-8'); ?></h2>
-          <div class="arole"><?php echo esc_html(meridian_t('theme.post.author_focus', ['{category}' => $pCat])); ?></div>
-          <p><?php echo esc_html(meridian_t('theme.post.author_bio')); ?></p>
+          <?php if ($pAuthorBioHtml !== ''): ?>
+          <div class="author-box-bio"><?php echo $pAuthorBioHtml; // EditorService::renderContent() sanitisiert ?></div>
+          <?php endif; ?>
+          <?php if ($pAuthorProfileUrl !== ''): ?>
+          <p class="author-box-link"><a href="<?php echo htmlspecialchars($pAuthorProfileUrl, ENT_QUOTES, 'UTF-8'); ?>"><?php echo esc_html(meridian_t('theme.post.author_profile')); ?></a></p>
+          <?php endif; ?>
         </div>
       </div>
     </div>
@@ -327,6 +364,17 @@ $relatedPosts = ($showRelated && function_exists('meridian_get_related_posts'))
           </article>
         <?php endforeach; ?>
       </div>
+      <?php if ($commentPageData['pages'] > 1): ?>
+      <nav class="pagination comment-pagination" aria-label="<?php echo esc_attr(meridian_t('theme.comments.pagination_aria')); ?>">
+        <?php if ($commentPageData['page'] > 1): ?>
+        <a class="pagination-item pagination-item--prev" rel="prev" href="<?php echo htmlspecialchars($commentPageUrl($commentPageData['page'] - 1), ENT_QUOTES, 'UTF-8'); ?>"><?php echo esc_html(meridian_t('theme.comments.previous')); ?></a>
+        <?php endif; ?>
+        <span class="pagination-gap"><?php echo esc_html(meridian_t('theme.comments.page_info', ['{page}' => $commentPageData['page'], '{pages}' => $commentPageData['pages']])); ?></span>
+        <?php if ($commentPageData['page'] < $commentPageData['pages']): ?>
+        <a class="pagination-item pagination-item--next" rel="next" href="<?php echo htmlspecialchars($commentPageUrl($commentPageData['page'] + 1), ENT_QUOTES, 'UTF-8'); ?>"><?php echo esc_html(meridian_t('theme.comments.more')); ?></a>
+        <?php endif; ?>
+      </nav>
+      <?php endif; ?>
       <?php elseif ($postAllowsComments): ?>
       <p class="comments-empty"><?php echo esc_html(meridian_t('theme.comments.empty')); ?></p>
       <?php elseif (!$postAllowsComments): ?>
@@ -357,6 +405,8 @@ $relatedPosts = ($showRelated && function_exists('meridian_get_related_posts'))
               $commentCsrf = \CMS\Security::instance()->generateToken('comment_' . ($post->id ?? 0));
           }
         ?>
+        <?php // Audit 4.3.6 (THEME-05): Beschriftungen per for/id mit den Feldern verknüpft; die ID enthält die Beitrags-ID. ?>
+        <?php $commentFieldSuffix = (int) ($post->id ?? 0); ?>
         <form method="post" action="<?php echo SITE_URL; ?>/comments/post">
            <input type="hidden" name="post_id" value="<?php echo (int) ($post->id ?? 0); ?>">
            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($commentCsrf, ENT_QUOTES, 'UTF-8'); ?>">
@@ -364,9 +414,9 @@ $relatedPosts = ($showRelated && function_exists('meridian_get_related_posts'))
            <div class="visually-hidden" aria-hidden="true"><label>Website <input type="text" name="url" value="" tabindex="-1" autocomplete="off"></label></div>
            <input type="hidden" name="comment_started_at" value="<?php echo htmlspecialchars($commentStartedAt, ENT_QUOTES, 'UTF-8'); ?>">
            <div class="form-2col">
-              <div class="form-field"><label><?php echo esc_html(meridian_t('theme.comments.name')); ?> <span class="form-required">*</span></label><input type="text" name="author" placeholder="<?php echo esc_attr(meridian_t('theme.comments.name_placeholder')); ?>" required maxlength="100" autocomplete="name" value="<?php echo htmlspecialchars($commentFormValues['author'], ENT_QUOTES, 'UTF-8'); ?>"<?php echo $isLoggedInCommentAuthor ? ' readonly' : ''; ?>></div>
-              <div class="form-field"><label><?php echo esc_html(meridian_t('theme.comments.email')); ?> <span class="form-required">*</span></label><input type="email" name="email" placeholder="<?php echo esc_attr(meridian_t('theme.comments.email_placeholder')); ?>" required maxlength="200" autocomplete="email" value="<?php echo htmlspecialchars($commentFormValues['email'], ENT_QUOTES, 'UTF-8'); ?>"<?php echo $isLoggedInCommentAuthor ? ' readonly' : ''; ?>></div>
-              <div class="form-field form-full"><label><?php echo esc_html(meridian_t('theme.comments.comment')); ?> <span class="form-required">*</span></label><textarea name="comment" placeholder="<?php echo esc_attr(meridian_t('theme.comments.comment_placeholder')); ?>" required maxlength="5000"><?php echo htmlspecialchars($commentFormValues['comment'], ENT_QUOTES, 'UTF-8'); ?></textarea></div>
+              <div class="form-field"><label for="comment-author-<?php echo $commentFieldSuffix; ?>"><?php echo esc_html(meridian_t('theme.comments.name')); ?> <span class="form-required" aria-hidden="true">*</span></label><input type="text" id="comment-author-<?php echo $commentFieldSuffix; ?>" name="author" placeholder="<?php echo esc_attr(meridian_t('theme.comments.name_placeholder')); ?>" required maxlength="100" autocomplete="name" value="<?php echo htmlspecialchars($commentFormValues['author'], ENT_QUOTES, 'UTF-8'); ?>"<?php echo $isLoggedInCommentAuthor ? ' readonly' : ''; ?>></div>
+              <div class="form-field"><label for="comment-email-<?php echo $commentFieldSuffix; ?>"><?php echo esc_html(meridian_t('theme.comments.email')); ?> <span class="form-required" aria-hidden="true">*</span></label><input type="email" id="comment-email-<?php echo $commentFieldSuffix; ?>" name="email" placeholder="<?php echo esc_attr(meridian_t('theme.comments.email_placeholder')); ?>" required maxlength="200" autocomplete="email" value="<?php echo htmlspecialchars($commentFormValues['email'], ENT_QUOTES, 'UTF-8'); ?>"<?php echo $isLoggedInCommentAuthor ? ' readonly' : ''; ?>></div>
+              <div class="form-field form-full"><label for="comment-text-<?php echo $commentFieldSuffix; ?>"><?php echo esc_html(meridian_t('theme.comments.comment')); ?> <span class="form-required" aria-hidden="true">*</span></label><textarea id="comment-text-<?php echo $commentFieldSuffix; ?>" name="comment" placeholder="<?php echo esc_attr(meridian_t('theme.comments.comment_placeholder')); ?>" required maxlength="5000"><?php echo htmlspecialchars($commentFormValues['comment'], ENT_QUOTES, 'UTF-8'); ?></textarea></div>
            </div>
            <?php if ($isLoggedInCommentAuthor): ?>
            <label class="checkbox-label" style="margin-bottom: .9rem;">

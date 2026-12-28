@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: EditorJS Block Vorlagen
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** veröffentlicht
+> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** veröffentlicht
 > **Route:** `/admin/reusable-blocks` | **Capability:** `blocks.reusable` | **CSRF-Aktion:** `admin_reusable_blocks` | **Editor.js-Block:** „Vorlagen“ (`reusableBlock`)
 
 ## English (summary)

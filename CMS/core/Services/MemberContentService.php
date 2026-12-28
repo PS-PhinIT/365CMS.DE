@@ -49,6 +49,24 @@ final class MemberContentService
             return ['favorites' => 0, 'comments' => 0, 'posts' => 0];
         }
 
+        // Audit 4.3.6 (PERF-08): drei Zählungen in einer Anweisung (Mitglieder-Dashboard); einzeln nur, wenn sie scheitert.
+        try {
+            $row = $this->db->get_row(
+                "SELECT
+                    (SELECT COUNT(*) FROM {$this->prefix}favorites f
+                        INNER JOIN {$this->prefix}posts p ON p.id = f.post_id
+                        WHERE f.user_id = ? AND p.status = 'published' AND (p.published_at IS NULL OR p.published_at <= ?) AND p.trashed_at IS NULL) AS favorites,
+                    (SELECT COUNT(*) FROM {$this->prefix}comments WHERE user_id = ? AND status IN ('approved', 'pending')) AS comments,
+                    (SELECT COUNT(*) FROM {$this->prefix}posts WHERE author_id = ? AND status = 'published' AND trashed_at IS NULL) AS posts",
+                [$userId, self::now(), $userId, $userId]
+            );
+            if (is_object($row)) {
+                return ['favorites' => (int) ($row->favorites ?? 0), 'comments' => (int) ($row->comments ?? 0), 'posts' => (int) ($row->posts ?? 0)];
+            }
+        } catch (\Throwable) {
+            // einzeln weiter unten
+        }
+
         return [
             'favorites' => $this->count(
                 "SELECT COUNT(*) FROM {$this->prefix}favorites f

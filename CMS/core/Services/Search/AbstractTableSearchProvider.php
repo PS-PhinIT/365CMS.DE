@@ -266,11 +266,16 @@ abstract class AbstractTableSearchProvider implements SearchDocumentProvider, Re
         $title = trim(strip_tags($this->firstValue($row, $this->localizedColumns('title', $locale))));
         $content = SiteSearchService::plainText($this->firstValue($row, $this->localizedColumns('content', $locale)), $locale);
         $excerpt = SiteSearchService::plainText($this->firstValue($row, $this->localizedColumns('excerpt', $locale)), $locale);
-        if ($excerpt === '') {
+        $manualExcerpt = $excerpt !== '';
+        if (!$manualExcerpt) {
             $excerpt = $content;
         }
         $excerpt = trim((string) preg_replace('/\s+/u', ' ', $excerpt));
+        // Audit 4.3.6 (PERF-22): Ein eigener Auszug wird nur für die Anzeige gekürzt; der Index bekommt ihn ganz (fullExcerpt).
+        // Der Inhalt steht ohnehin vollständig im Index.
+        $fullExcerpt = '';
         if (mb_strlen($excerpt) > self::EXCERPT_LENGTH) {
+            $fullExcerpt = $manualExcerpt ? $excerpt : '';
             $excerpt = rtrim(mb_substr($excerpt, 0, self::EXCERPT_LENGTH - 1)) . '…';
         }
 
@@ -291,7 +296,8 @@ abstract class AbstractTableSearchProvider implements SearchDocumentProvider, Re
             $content,
             $this->buildUrl($row, $locale),
             $excerpt,
-            $updatedAt
+            $updatedAt,
+            $fullExcerpt
         );
     }
 

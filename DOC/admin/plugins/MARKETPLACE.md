@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Plugin-Marketplace
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Stable
+> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** Stable
 > **Route:** `/admin/plugin-marketplace` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_plugin_mp`
 
 ## English (summary)
@@ -37,7 +37,7 @@ Ein Katalogeintrag mit `"integrated_in_core": "4.0.0"` (Mindest-Core-Version) gi
 
 ### Eigene Registry betreiben
 
-Eine Registry ist eine JSON-Datei mit dem Schlüssel `plugins` (Liste). Beispiel (vgl. `CMS/marketplace/plugins/index.json`):
+Eine Registry ist eine JSON-Datei mit dem Schlüssel `plugins` (Liste). Beispiel (vgl. die veröffentlichte Registry `RELEASE/PUBLIC/plugins/index.json` im Repository):
 
 ```json
 {

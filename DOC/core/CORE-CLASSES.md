@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Klassenübersicht
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Schema:** v28 | **Status:** Stable
+> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Schema:** v29 | **Status:** Stable
 
 ## English (summary)
 
@@ -14,19 +14,19 @@ Inventory of the classes directly under `CMS/core/` and the implemented Communit
 |---|---|---|---|
 | `Bootstrap` | `core/Bootstrap.php` | Start, Modus, Plattformprüfung, Initialisierung, Run | `instance()`, `run()`, `db()`, `auth()`, `security()`, `container()` |
 | `Container` | `core/Container.php` | kleiner DI-Container | `bind()`, `singleton()`, `bindInstance()`, `make()`, `get()`, `has()`, `registered()`, `forget()`, `flush()` |
-| `Router` | `core/Router.php` | URI-Auflösung, Routenregister, Dispatch, Redirect, 404, Inhaltsaufbereitung | `addRoute()`, `dispatch()`, `redirect()`, `render404()`, `renderError()`, `getRequestLocale()`, `prepareRenderableContent()`, `streamContentAsPdf()`, ruft `dispatch()` die private Konto-Weiche `enforceAccountGates()` (abgelaufenes Passwort, MFA-Zwang) vor dem CSRF-Block auf und nimmt `/payments/webhook/` vom CSRF-Schutz aus |
+| `Router` | `core/Router.php` | URI-Auflösung, Routenregister, Dispatch, Redirect, 404, Inhaltsaufbereitung | `addRoute()`, `dispatch()`, `redirect()`, `render404()`, `renderError()`, `getRequestLocale()`, `prepareRenderableContent()`, `streamContentAsPdf()`, statisch `maintenanceResponseFor($pfad)` (seit 4.3.6: Wartungsweiche für direkt ausgelieferte Einstiegsdateien wie `orders.php`, gleiche Regel und Ausnahmen wie `dispatch()`, `true` = Wartungsseite mit 503 ausgegeben), ruft `dispatch()` die private Konto-Weiche `enforceAccountGates()` (abgelaufenes Passwort, MFA-Zwang) vor dem CSRF-Block auf und nimmt `/payments/webhook/` vom CSRF-Schutz aus; seit 4.3.6 zusätzlich `sendConditionalPublicPageHeaders()`/`sendConditionalListingHeaders()` (ETag, 304), `isDatabaseFailure()` (Datenbankfehler → 503 statt 404), Filter `cms_csrf_exempt_public_routes` und die 301-Weiterleitung von Login, Admin und Mitgliederbereich unter Hub-Domains |
 | `Hooks` | `core/Hooks.php` | Actions/Filter | siehe [HOOKS-REFERENCE.md](HOOKS-REFERENCE.md) |
 | `Database` | `core/Database.php` | PDO-Wrapper | siehe [DATABASE-SCHEMA.md](DATABASE-SCHEMA.md) |
-| `SchemaManager` | `core/SchemaManager.php` | Basisschema `v28` (119 Tabellendefinitionen; 28 Community-Tabellen mit 284 Spalten und 65 Nicht-Primär-Indizes seit `v27`, `alert_state` seit `v28`), `FEATURE_TABLES_V26`, `FEATURE_TABLES_V27`, `FEATURE_TABLES_V28`, Integritätskonstanten und `ensureFeatureSchema()` | `getSchemaQueries()`, `createTables()`, `getFlagFile()`, `clearFlag()` |
+| `SchemaManager` | `core/SchemaManager.php` | Basisschema `v29` (121 Tabellendefinitionen; 28 Community-Tabellen mit 284 Spalten und 65 Nicht-Primär-Indizes seit `v27`, `alert_state` seit `v28`, `spam_blacklist` und `monitoring_trends` seit `v29`), `FEATURE_TABLES_V26`, `FEATURE_TABLES_V27`, `FEATURE_TABLES_V28`, `FEATURE_TABLES_V29`, Integritätskonstanten und `ensureFeatureSchema()` | `getSchemaQueries()`, `createTables()`, `getFlagFile()`, `clearFlag()` |
 | `MigrationManager` | `core/MigrationManager.php` | Migrationen je Schemaversion; seit 4.3.3 nur unter der Sperre `schema` (belegt: Start-Migration überspringt, Reparatur meldet „läuft bereits“; `CMS_SCHEMA_BOOTSTRAP_LOCK` = false schaltet die Sperre für die Start-Migration ab) | `run()`, `repairTables()`, `runUnderSchemaLock()`, seit 4.3.4 `acquireSchemaLockForAction()` (Sperre für Admin-Aktionen und Dienste: `JobLock` oder Fehler-Array `lock_active`/`lock_unavailable`) |
 | `DatabaseUpdateRunner` | `core/DatabaseUpdateRunner.php` | manuelles DB-Update | `getStatus()`, `run()` |
-| `CacheManager` | `core/CacheManager.php` | Datei-/APCu-Cache (PSR-16-ähnlich), HTTP-Cache-Header | `get()`, `set()`, `delete()`, `clear()`, `clearAll()`, `getStatus()`, `sendResponseHeaders()`, `sendConditionalHeaders()` |
+| `CacheManager` | `core/CacheManager.php` | Datei-/APCu-Cache (PSR-16-ähnlich, beide Ebenen liefern die JSON-Form: Objekte als Arrays; TTL ≤ 0 löscht), HTTP-Cache-Header | `get()`, `set()`, `delete()`, `clear()`, `clearAll()`, `getStatus()`, `sendResponseHeaders()`, `sendConditionalHeaders()` |
 | `Logger` | `core/Logger.php` | PSR-3-ähnliches Logging in Kanal-Dateien | `withChannel()`, `debug()` … `emergency()`, `log()` |
 | `AuditLogger` | `core/AuditLogger.php` | Audit-Log in `cms_audit_log` | `log()`, `loginSuccess()`, `loginFailed()`, `pluginAction()`, `themeSwitch()`, `userRoleChange()`, `backupAction()`, `getRecent()` |
 | `Debug` | `core/Debug.php` | Checkpoints und Query-Telemetrie bei `CMS_DEBUG` | `checkpoint()`, `query()` |
 | `Json` | `core/Json.php` | sichere JSON-Hilfen | `decodeArray()` u. a. |
 | `Slug` | `core/Slug.php` | gemeinsame URL-Slug-Erzeugung für Beiträge, Kategorien, Tags, Seiten und Community: `ä/ö/ü/ß` → `ae/oe/ue/ss`; `ł, ø, æ, œ, þ, đ, ð, ı` werden explizit transliteriert; zusammengesetzte oder zerlegte Akzente werden normalisiert bzw. über die lokale Akzenttabelle entfernt. Anschließend bleiben nur `[a-z0-9-]`, Bindestriche werden zusammengefasst/getrimmt und optional auf eine ASCII-Länge gekürzt. Nicht transliterierbare Schriften können einen leeren Slug ergeben. | `fromText()`, `transliterate()` |
-| `Version` | `core/Version.php` | `CURRENT = '4.3.5'`, `RELEASE_DATE = '2026-12-27'`, `STATUS = 'stable'` | `current()`, `releaseDate()` |
+| `Version` | `core/Version.php` | `CURRENT = '4.3.6'`, `RELEASE_DATE = '2026-12-28'`, `STATUS = 'stable'` | `current()`, `releaseDate()` |
 | `VendorRegistry` | `core/VendorRegistry.php` | Inventar und Laden gebündelter Bibliotheken | `loadAssetsAutoloader()`, `loadPackage()`, `getDiagnostics()` |
 | `WP_Error` | `core/WP_Error.php` | WordPress-kompatibles Fehlerobjekt | `get_error_code()`, `get_error_message()`, `get_error_data()`, `add()` |
 | `Api` | `core/Api.php` | generische JSON-API (Rate-Limit, `pages`, `users`) | `handleRequest()` |
@@ -36,7 +36,7 @@ Inventory of the classes directly under `CMS/core/` and the implemented Communit
 | Klasse | Datei | Aufgabe |
 |---|---|---|
 | `Security` | `core/Security.php` | Header, CSP-Nonce, Session-Start, CSRF-Tokens, Rate-Limits, Passwort-Hash, Client-IP (`getClientIp()`), Sanitizing |
-| `Auth` | `core/Auth.php` | Login (inkl. Verzögerung je Konto), Registrierung, Session-Benutzer, Rollen/Capabilities, Passwortrichtlinie, MFA (TOTP über `TotpAdapter`), Geräte-Cookie, Logout, „Überall abmelden“ (`revokeAllSessions()`) |
+| `Auth` | `core/Auth.php` | Login (inkl. Verzögerung je Konto), Registrierung, Session-Benutzer, Rollen/Capabilities, Passwortrichtlinie, MFA (TOTP über `TotpAdapter`, Passkey mit User Verification als zweiter Schritt, `requiresSecondFactor()`), Geräte-Cookie, Logout, „Überall abmelden“ (`revokeAllSessions()`) |
 | `Auth\AuthManager` | `core/Auth/AuthManager.php` | Fassade für Passwort-, Passkey-, LDAP-, MFA-Anmeldung; `getAvailableProviders()` |
 | `Auth\Passkey\WebAuthnAdapter` | `core/Auth/Passkey/` | WebAuthn-Registrierung und -Anmeldung |
 | `Auth\LDAP\LdapAuthProvider` | `core/Auth/LDAP/` | LDAP/AD-Anmeldung, Verzeichnis-Sync; seit 4.3.3 Zuordnung über die Verzeichniskennung (`directoryId()`, `uidAttributes()`, `user_meta` `ldap_guid`) und `findDn()` für `user:unlock --ldap` |
@@ -86,7 +86,8 @@ Inventory of the classes directly under `CMS/core/` and the implemented Communit
 | `SsoRouter` | `/cms-login/sso/entra/start`, `/cms-login/sso/entra/callback` (Zwischenseite wegen `SameSite=Strict`) |
 | `PaymentRouter` | `POST /payments/webhook/{stripe\|mollie}` (ohne Sitzung und CSRF, Signatur bzw. Abruf), `GET /payments/return/{Bestellnummer}?sig=…` (signierter Rücksprung) |
 | `ThemeRouter` | `/`, `/blog`, Beitrags-Permalinks, Archive, `/search`, `/sitemap`, `/sitemap.xml`, `/robots.txt`, `/feed`, `/contact`, Autoren, `/security.txt`, IndexNow-Key, Tabellen-Export |
-| `ThemeArchiveRepository` | Datenabfragen für Kategorie-/Tag-/Autoren-Archive |
+| `ThemeArchiveRepository` | Datenabfragen für Kategorie-/Tag-/Autoren-Archive; Übersichten und Gesamtzahlen der Listen im Cache (ungültig bei jedem Schreibzugriff auf Beiträge, nach 10 Minuten oder zur nächsten geplanten Veröffentlichung); `postSortKey()` liefert den Sortierschlüssel der öffentlichen Listen |
+| `ContentVisibility` | eine Entscheidung für Beiträge und Seiten (öffentlich, privat für Angemeldete, Login-Weiterleitung, Vorschau für Autor und Berechtigte, sonst 404), dazu die Vorschau-Header; genutzt von `ThemeRouter` und der Seitenauflösung im `Router` |
 
 ### HTTP & Verträge
 

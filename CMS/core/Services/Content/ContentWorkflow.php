@@ -68,6 +68,16 @@ final class ContentWorkflow
     private \Closure $clock;
     /** @var \Closure(list<object>, string, string, string): void Empfänger (id, email, display_name), Betreff, Text, Link */
     private \Closure $notifier;
+    /**
+     * Audit 4.3.6 (PERF-08): wartende Inhalte je Typ für diesen Request (Dashboard-Widget und Admin-Badges lesen dieselben
+     * Zeilen). Schritte dieses Dienstes verwerfen den Stand; in langen Prozessen gilt er höchstens PENDING_MEMO_SECONDS.
+     *
+     * @var array<string, array{rows: list<array<string, mixed>>, complete: bool, at: int}>
+     */
+    private array $pendingMemo = [];
+    private const PENDING_MEMO_SECONDS = 10;
+    /** Höchstzahl gelesener Zeilen je Typ für die Liste wartender Inhalte. */
+    private const PENDING_ROW_LIMIT = 200;
 
     public function __construct(
         ?Database $db = null,
@@ -552,41 +562,11 @@ final class ContentWorkflow
     public function pendingItems(int $limit = 10, int $reviewerId = 0, ?callable $can = null, string $onlyType = ''): array
     {
         $items = [];
-        foreach (self::TABLES as $type => $table) {
+        foreach (array_keys(self::TABLES) as $type) {
             if ($onlyType !== '' && $onlyType !== $type) {
                 continue;
             }
-            try {
-                $rows = $this->db->get_results(
-                    "SELECT c.id, c.title, c.author_id, c.updated_at,
-                            COALESCE(NULLIF(u.display_name, ''), u.username, '') AS author_name
-                     FROM {$this->prefix}{$table} c
-                     LEFT JOIN {$this->prefix}users u ON u.id = c.author_id
-                     WHERE c.status = ?
-                     ORDER BY c.updated_at ASC
-                     LIMIT 200",
-                    [ContentStatus::PENDING]
-                ) ?: [];
-            } catch (\Throwable $e) {
-                $this->logWarning('Wartende Inhalte konnten nicht gelesen werden.', $e);
-                continue;
-            }
-            // Release-Prüfung 4.1.0 (PERF, db:3): letzte Einreichungen aller wartenden Inhalte in einer Abfrage
-            // statt einer Abfrage je Inhalt (Admin-Badges laufen bei jedem Admin-Aufruf).
-            $submissions = $this->lastSubmissions($type, array_map(static fn (object $row): int => (int) ($row->id ?? 0), $rows));
-            foreach ($rows as $row) {
-                $id = (int) ($row->id ?? 0);
-                $submission = $submissions[$id] ?? ['user_id' => 0, 'created_at' => ''];
-                $item = [
-                    'type' => $type,
-                    'id' => $id,
-                    'title' => (string) ($row->title ?? ''),
-                    'author_id' => (int) ($row->author_id ?? 0),
-                    'author_name' => (string) ($row->author_name ?? ''),
-                    'submitted_at' => $submission['created_at'] !== '' ? $submission['created_at'] : (string) ($row->updated_at ?? ''),
-                    'submitted_by' => $submission['user_id'],
-                    'edit_url' => self::editUrl($type, $id),
-                ];
+            foreach ($this->pendingRows($type)['rows'] as $item) {
                 if ($reviewerId > 0 && !$this->canPublish($type, $reviewerId, $item['author_id'], $can, $item['submitted_by'])) {
                     continue;
                 }
@@ -601,11 +581,127 @@ final class ContentWorkflow
     /**
      * Anzahl wartender Inhalte, die $reviewerId freigeben dürfte (0 = alle).
      *
+     * Audit 4.3.6 (PERF-08): ohne Obergrenze (vorher höchstens 500 über pendingItems()); solange je Typ weniger als
+     * PENDING_ROW_LIMIT Einträge warten, zählt die Methode die schon gelesenen Zeilen, sonst per COUNT in der Datenbank.
+     *
      * @param callable(string): bool|null $can
      */
     public function pendingCount(int $reviewerId = 0, ?callable $can = null, string $onlyType = ''): int
     {
-        return count($this->pendingItems(500, $reviewerId, $can, $onlyType));
+        if ($reviewerId > 0 && $can === null) {
+            $auth = Auth::instance();
+            $can = static fn (string $capability): bool => $auth->hasCapability($capability);
+        }
+        $total = 0;
+        foreach (self::TABLES as $type => $table) {
+            if ($onlyType !== '' && $onlyType !== $type) {
+                continue;
+            }
+            if ($reviewerId > 0 && !self::canPublishWith($type, $reviewerId, 0, $can, false)) {
+                continue;
+            }
+            $pending = $this->pendingRows($type);
+            if ($pending['complete']) {
+                foreach ($pending['rows'] as $item) {
+                    if ($reviewerId <= 0 || $this->canPublish($type, $reviewerId, $item['author_id'], $can, $item['submitted_by'])) {
+                        $total++;
+                    }
+                }
+                continue;
+            }
+            $total += $this->countPendingInDatabase($type, $table, $reviewerId > 0 && $this->isSecondPersonRequired() ? $reviewerId : 0);
+        }
+
+        return $total;
+    }
+
+    /**
+     * Wartende Zeilen eines Typs, älteste Änderung zuerst (höchstens PENDING_ROW_LIMIT), mit letzter Einreichung.
+     *
+     * @return array{rows: list<array{type: string, id: int, title: string, author_id: int, author_name: string, submitted_at: string, submitted_by: int, edit_url: string}>, complete: bool, at: int}
+     */
+    private function pendingRows(string $type): array
+    {
+        $now = time();
+        $memo = $this->pendingMemo[$type] ?? null;
+        if ($memo !== null && $now - $memo['at'] <= self::PENDING_MEMO_SECONDS) {
+            return $memo;
+        }
+        $table = self::TABLES[$type];
+        try {
+            $rows = $this->db->get_results(
+                "SELECT c.id, c.title, c.author_id, c.updated_at,
+                        COALESCE(NULLIF(u.display_name, ''), u.username, '') AS author_name
+                 FROM {$this->prefix}{$table} c
+                 LEFT JOIN {$this->prefix}users u ON u.id = c.author_id
+                 WHERE c.status = ?
+                 ORDER BY c.updated_at ASC
+                 LIMIT " . self::PENDING_ROW_LIMIT,
+                [ContentStatus::PENDING]
+            ) ?: [];
+        } catch (\Throwable $e) {
+            $this->logWarning('Wartende Inhalte konnten nicht gelesen werden.', $e);
+
+            return ['rows' => [], 'complete' => true, 'at' => $now];
+        }
+        // Release-Prüfung 4.1.0 (PERF, db:3): letzte Einreichungen aller wartenden Inhalte in einer Abfrage
+        // statt einer Abfrage je Inhalt (Admin-Badges laufen bei jedem Admin-Aufruf).
+        $submissions = $this->lastSubmissions($type, array_map(static fn (object $row): int => (int) ($row->id ?? 0), $rows));
+        $items = [];
+        foreach ($rows as $row) {
+            $id = (int) ($row->id ?? 0);
+            $submission = $submissions[$id] ?? ['user_id' => 0, 'created_at' => ''];
+            $items[] = [
+                'type' => $type,
+                'id' => $id,
+                'title' => (string) ($row->title ?? ''),
+                'author_id' => (int) ($row->author_id ?? 0),
+                'author_name' => (string) ($row->author_name ?? ''),
+                'submitted_at' => $submission['created_at'] !== '' ? $submission['created_at'] : (string) ($row->updated_at ?? ''),
+                'submitted_by' => $submission['user_id'],
+                'edit_url' => self::editUrl($type, $id),
+            ];
+        }
+
+        return $this->pendingMemo[$type] = ['rows' => $items, 'complete' => count($rows) < self::PENDING_ROW_LIMIT, 'at' => $now];
+    }
+
+    /**
+     * Wartende Inhalte eines Typs in der Datenbank zählen; mit $excludeReviewerId (Einstellung „zweite Person“) ohne eigene
+     * und ohne zuletzt selbst eingereichte Inhalte (dieselbe Regel wie canPublishWith()).
+     */
+    private function countPendingInDatabase(string $type, string $table, int $excludeReviewerId): int
+    {
+        try {
+            if ($excludeReviewerId <= 0) {
+                return (int) ($this->db->get_var(
+                    "SELECT COUNT(*) FROM {$this->prefix}{$table} WHERE status = ?",
+                    [ContentStatus::PENDING]
+                ) ?? 0);
+            }
+
+            // Konto-ID als Ganzzahl in der Anweisung: als Platzhalter-Text verglichen manche Treiber sie nicht numerisch.
+            $reviewer = (int) $excludeReviewerId;
+
+            return (int) ($this->db->get_var(
+                "SELECT COUNT(*) FROM {$this->prefix}{$table} c
+                 WHERE c.status = ? AND COALESCE(c.author_id, 0) <> {$reviewer}
+                   AND COALESCE((SELECT e.user_id FROM {$this->prefix}content_workflow_events e
+                                 WHERE e.content_type = ? AND e.action = ? AND e.content_id = c.id
+                                 ORDER BY e.created_at DESC, e.id DESC LIMIT 1), 0) <> {$reviewer}",
+                [ContentStatus::PENDING, $type, self::ACTION_SUBMITTED]
+            ) ?? 0);
+        } catch (\Throwable $e) {
+            $this->logWarning('Wartende Inhalte konnten nicht gezählt werden.', $e);
+
+            return 0;
+        }
+    }
+
+    /** Verwirft die gemerkten wartenden Inhalte (nach Statuswechseln außerhalb dieses Dienstes). */
+    public function forgetPending(): void
+    {
+        $this->pendingMemo = [];
     }
 
     // ── Vorschau-Links ──────────────────────────────────────────────────────────────────────────────────────────
@@ -874,6 +970,7 @@ final class ContentWorkflow
 
     private function addEvent(string $type, int $id, string $action, string $from, string $to, int $userId, string $comment): void
     {
+        $this->pendingMemo = [];
         try {
             $this->db->execute(
                 "INSERT INTO {$this->prefix}content_workflow_events

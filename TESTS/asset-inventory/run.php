@@ -13,6 +13,7 @@ define('ABSPATH', dirname(__DIR__, 2) . '/CMS/');
 require dirname(__DIR__) . '/lib/TestRunner.php';
 require ABSPATH . 'core/Version.php';
 require ABSPATH . 'core/AssetInventory.php';
+require ABSPATH . 'core/Services/AdminAssetMinifier.php';
 
 $rows = \CMS\AssetInventory::all();
 
@@ -24,6 +25,19 @@ T::run('Inventar: jede Zeile hat vorhandene Datei, Version und GitHub-Link', sta
         if ($row['own']) {
             T::same('https://github.com/PS-PhinIT/365CMS.DE', $row['url'], $row['name'] . ' verweist auf das 365CMS-Repository');
         }
+    }
+});
+
+T::run('Inventar: eigene Editor-Module nennen die ausgelieferte .min-Fassung (Audit 4.3.6, PERF-15)', static function () use ($rows): void {
+    foreach ($rows as $row) {
+        if (!$row['own']) {
+            T::same(0, $row['minified'], $row['name'] . ': Fremdpaket ohne eigene .min-Angabe');
+            continue;
+        }
+        $minFile = ABSPATH . 'assets/' . \CMS\Services\AdminAssetMinifier::minPath($row['path']);
+        T::check(is_file($minFile), $row['name'] . ': ' . \CMS\Services\AdminAssetMinifier::minPath($row['path']) . ' vorhanden');
+        T::same(is_file($minFile) ? (int) filesize($minFile) : -1, $row['minified'], $row['name'] . ': Größe der .min-Fassung');
+        T::check($row['minified'] > 0 && $row['minified'] < $row['size'], $row['name'] . ': .min kleiner als die Quelle');
     }
 });
 
@@ -126,6 +140,35 @@ T::run('Inventar: nicht lesbare Ordner und verwaiste Symlinks brechen die Größ
         @rmdir($dir . '/lesbar');
         @rmdir($dir);
     }
+});
+
+T::run('Bibliotheken: keine Entwicklerdateien im Webroot (Audit 4.3.6 DEPS-04)', static function (): void {
+    $assets = ABSPATH . 'assets/';
+    $found = [];
+    $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($assets, FilesystemIterator::SKIP_DOTS));
+    foreach ($iterator as $file) {
+        $path = str_replace('\\', '/', substr($file->getPathname(), strlen($assets)));
+        if (preg_match('#(^|/)bin/[^/]+\.php$#i', $path) === 1 || preg_match('#(^|/)phpunit(\.dist)?\.xml(\.dist)?$#i', $path) === 1) {
+            $found[] = $path;
+        }
+    }
+    T::same([], $found, 'unter CMS/assets keine */bin/*.php und kein phpunit.xml*');
+
+    // Paket-Doku der PDF-Bibliotheken (README, CHANGELOG, RELEASE, UPGRADING, composer.json) wird nicht mit ausgeliefert.
+    $docs = [];
+    foreach (['dompdf', 'dompdf-php-font-lib', 'dompdf-php-svg-lib', 'masterminds-html5', 'sabberworm-php-css-parser'] as $package) {
+        $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($assets . $package, FilesystemIterator::SKIP_DOTS));
+        foreach ($iterator as $file) {
+            if (preg_match('/^(README|CHANGELOG|RELEASE|UPGRADING)(\.md|\.txt)?$|^composer\.(json|lock)$/i', $file->getFilename()) === 1) {
+                $docs[] = $package . '/' . str_replace('\\', '/', substr($file->getPathname(), strlen($assets . $package . '/')));
+            }
+        }
+        $licenses = glob($assets . $package . '/{LICENSE,LICENSE.*,COPYING*}', GLOB_BRACE) ?: [];
+        T::check($licenses !== [], $package . ': Lizenzdatei bleibt erhalten');
+    }
+    sort($docs);
+    T::same([], $docs, 'keine Paket-Doku unter dompdf*, masterminds-html5, sabberworm-php-css-parser');
+    T::check(is_file($assets . 'dompdf/VERSION'), 'dompdf/VERSION bleibt (liest Dompdf zur Laufzeit)');
 });
 
 T::finish();

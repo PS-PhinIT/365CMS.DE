@@ -231,6 +231,11 @@ class SecurityAuditModule
             );
         }
 
+        $elfinderCheck = $this->buildLegacyElfinderCheck([$uploadsDir, defined('UPLOAD_PATH') && is_string(UPLOAD_PATH) ? UPLOAD_PATH : '']);
+        if ($elfinderCheck !== null) {
+            $checks[] = $elfinderCheck;
+        }
+
         $checks[] = $this->buildCheck(
             'Passwort-Policy',
             method_exists('\CMS\Auth', 'validatePasswordPolicy') ? 'ok' : 'critical',
@@ -388,6 +393,42 @@ class SecurityAuditModule
     /**
      * @return array{name:string, status:string, detail:string}
      */
+    /**
+     * Audit 4.3.6 FILES-10: Der elFinder-Connector ist seit 4.3.2 entfernt, seine Vorschaubilder liefert der Core nicht
+     * mehr aus. Ein verbliebener Ordner `.elfinder` im Upload-Verzeichnis (ABSPATH/uploads oder ein abweichendes
+     * UPLOAD_PATH) ist Altbestand und kann gelöscht werden.
+     *
+     * @param list<string> $uploadDirs
+     * @return array<string, string>|null
+     */
+    private function buildLegacyElfinderCheck(array $uploadDirs): ?array
+    {
+        $seen = [];
+        foreach ($uploadDirs as $uploadDir) {
+            if ($uploadDir === '') {
+                continue;
+            }
+            $directory = rtrim(str_replace('\\', '/', $uploadDir), '/') . '/.elfinder';
+            if (isset($seen[$directory])) {
+                continue;
+            }
+            $seen[$directory] = true;
+            if (!is_dir($directory)) {
+                continue;
+            }
+            $abspath = defined('ABSPATH') ? rtrim(str_replace('\\', '/', ABSPATH), '/') . '/' : '';
+            $shown = $abspath !== '' && str_starts_with($directory, $abspath) ? substr($directory, strlen($abspath)) : $directory;
+
+            return $this->buildCheck(
+                'Altbestand uploads/.elfinder',
+                'warning',
+                'Der Ordner ' . $shown . ' stammt vom entfernten Dateimanager elFinder (vor 4.3.2) und wird nicht mehr verwendet. Ordner samt Inhalt löschen.'
+            );
+        }
+
+        return null;
+    }
+
     private function buildBackupCheck(): array
     {
         try {
@@ -575,28 +616,21 @@ class SecurityAuditModule
 
     /**
      * Ohne `antispam_enabled = 1` lässt AntispamService::evaluate() jede Einsendung durch;
-     * aufgeführt werden nur die tatsächlich aktiven Einzelprüfungen.
+     * aufgeführt werden nur die tatsächlich aktiven Einzelprüfungen. Geprüft werden die Kommentare und die integrierten
+     * Formulare des Core (Formularmodul mit `FormSpamGuard`, seit 4.0 auch das Kontaktformular).
      *
      * @return array{name:string, status:string, detail:string}
      */
     private function buildAntispamCheck(string $abspath): array
     {
-        $name = 'AntiSpam Runtime aktiv';
-        $contactRuntime = $this->inspectContactAntispamRuntime();
         $commentWired = class_exists('\CMS\Services\AntispamService')
             && $this->fileContains($abspath . 'core/Services/CommentService.php', 'AntispamService::getInstance()->evaluate')
             && $this->fileContains($abspath . 'themes/cms-default/blog-single.php', 'comment_hp')
             && $this->fileContains($abspath . 'themes/cms-default/blog-single.php', 'comment_started_at');
-        $contactDetail = $contactRuntime['detail'] !== '' ? ' ' . $contactRuntime['detail'] : '';
+        $formsRuntime = $this->inspectFormsAntispamRuntime($abspath);
 
-        if (!$commentWired || !$contactRuntime['ok']) {
-            return $this->buildCheck(
-                $name,
-                'critical',
-                ($commentWired
-                    ? 'Kommentar-Runtime nutzt die zentrale AntiSpam-Auswertung.'
-                    : 'Kommentar-Runtime ist nicht vollständig mit der zentralen AntiSpam-Auswertung verbunden.') . $contactDetail
-            );
+        if (!$commentWired || !$formsRuntime['ok']) {
+            return $this->evaluateAntispamCheck($commentWired, $formsRuntime, [], false);
         }
 
         try {
@@ -609,23 +643,48 @@ class SecurityAuditModule
                 'exception' => $e::class,
             ]);
 
-            return $this->buildCheck($name, 'warning', 'AntiSpam-Einstellungen konnten nicht gelesen werden – Einstellungen unter Sicherheit → Anti-Spam prüfen.');
+            return $this->buildCheck('AntiSpam Runtime aktiv', 'warning', 'AntiSpam-Einstellungen konnten nicht gelesen werden – Einstellungen unter Sicherheit → Anti-Spam prüfen.');
+        }
+
+        return $this->evaluateAntispamCheck(true, $formsRuntime, $settings, $commentsEnabled);
+    }
+
+    /**
+     * Bewertung der Zeile „AntiSpam Runtime aktiv“ aus Verdrahtung, Formularzustand und AntiSpam-Einstellungen.
+     *
+     * @param array{ok:bool,active:bool,unknown:bool,weak:list<string>,detail:string} $formsRuntime
+     * @param array<string,mixed> $settings
+     * @return array{name:string, status:string, detail:string}
+     */
+    private function evaluateAntispamCheck(bool $commentWired, array $formsRuntime, array $settings, bool $commentsEnabled): array
+    {
+        $name = 'AntiSpam Runtime aktiv';
+        $formsDetail = $formsRuntime['detail'] !== '' ? ' ' . $formsRuntime['detail'] : '';
+
+        if (!$commentWired || !$formsRuntime['ok']) {
+            return $this->buildCheck(
+                $name,
+                'critical',
+                ($commentWired
+                    ? 'Kommentar-Runtime nutzt die zentrale AntiSpam-Auswertung.'
+                    : 'Kommentar-Runtime ist nicht vollständig mit der zentralen AntiSpam-Auswertung verbunden.') . $formsDetail
+            );
         }
 
         if (($settings['antispam_enabled'] ?? '0') !== '1') {
             $targets = array_values(array_filter([
                 $commentsEnabled ? 'Kommentare' : '',
-                $contactRuntime['active'] ? 'Kontaktformulare' : '',
+                $formsRuntime['active'] ? 'Formulare' : '',
             ]));
 
             if ($targets === []) {
-                return $this->buildCheck($name, 'ok', 'AntiSpam ist deaktiviert; Kommentare sind global abgeschaltet und kein Kontaktformular-Plugin ist aktiv.');
+                return $this->buildCheck($name, 'ok', 'AntiSpam ist deaktiviert; Kommentare sind global abgeschaltet und kein Formular ist aktiv.');
             }
 
             return $this->buildCheck(
                 $name,
                 'warning',
-                'AntiSpam ist deaktiviert: ' . implode(' und ', $targets) . ' werden ohne Honeypot-, Mindestzeit-, User-Agent-, Link- und Blacklist-Prüfung angenommen. Unter Sicherheit → Anti-Spam aktivieren.'
+                'AntiSpam ist deaktiviert: ' . implode(' und ', $targets) . ' werden ohne die zentralen Regeln (Mindestzeit, User-Agent-, Link- und Blacklist-Prüfung) angenommen. Unter Sicherheit → Anti-Spam aktivieren.' . $formsDetail
             );
         }
 
@@ -639,11 +698,24 @@ class SecurityAuditModule
             'Blacklist',
         ]));
 
-        return $this->buildCheck(
-            $name,
-            'ok',
-            'Kommentar-Runtime nutzt die zentrale AntiSpam-Auswertung (aktiv: ' . implode(', ', $activeRules) . ').' . $contactDetail
-        );
+        // Formulare mit Stufe niedrig erreichen die zentrale Auswertung nicht (FormSpamGuard::check() endet nach dem Honeypot).
+        $lowForms = (int) ($formsRuntime['low'] ?? 0);
+        $formCount = (int) ($formsRuntime['count'] ?? 0);
+        $rulesList = ' (aktiv: ' . implode(', ', $activeRules) . ')';
+        if ($lowForms > 0 && $lowForms >= $formCount) {
+            $rulesDetail = 'Kommentare nutzen die zentrale AntiSpam-Auswertung' . $rulesList . ', Formulare mit Stufe niedrig nicht.';
+        } elseif ($lowForms > 0) {
+            // Kurz gehalten: bei schwachen Formularen steht dieser Satz hinter der Warnung und das Detail wird gekürzt.
+            $rulesDetail = 'Kommentare und Formulare ab Stufe standard nutzen die zentrale AntiSpam-Auswertung' . $rulesList . '.';
+        } else {
+            $rulesDetail = 'Kommentare und Formulare nutzen die zentrale AntiSpam-Auswertung' . $rulesList . '.';
+        }
+        if ($formsRuntime['weak'] !== [] || $formsRuntime['unknown']) {
+            // Der Grund der Warnung zuerst: das Detail wird auf MAX_CHECK_DETAIL_LENGTH gekürzt.
+            return $this->buildCheck($name, 'warning', ltrim($formsDetail) . ' ' . $rulesDetail);
+        }
+
+        return $this->buildCheck($name, 'ok', $rulesDetail . $formsDetail);
     }
 
     private function fileContains(string $path, string $needle): bool
@@ -652,59 +724,132 @@ class SecurityAuditModule
     }
 
     /**
-     * @return array{ok:bool,active:bool,detail:string}
+     * Spam-Schutz der integrierten Formulare (Formularmodul, auch das Kontaktformular): Verdrahtung
+     * `FormFrontendController` → `FormSpamGuard::check()` → `AntispamService::evaluate()` und die Schutzstufe der aktiven
+     * Formulare. Als schwach gilt ein aktives Formular mit Stufe „niedrig“ (nur Honeypot) oder ohne Rate-Limit.
+     *
+     * @param list<array<string,mixed>>|null $activeForms aktive Formulare (null: mit `$readActiveForms` bzw. aus dem Formularmodul lesen)
+     * @param (\Closure(): list<array<string,mixed>>)|null $readActiveForms Leser der aktiven Formulare (null: readActiveFormsForAudit()
+     *        mit FormService und der Einstellung `contact_form_key`); eine Ausnahme ergibt „unbekannt“
+     * @return array{ok:bool,active:bool,unknown:bool,weak:list<string>,detail:string,count?:int,low?:int}
      */
-    private function inspectContactAntispamRuntime(): array
+    private function inspectFormsAntispamRuntime(string $abspath, ?array $activeForms = null, ?\Closure $readActiveForms = null): array
     {
-        if (!class_exists('CMS_Contact_Frontend', false) || !defined('CMS_CONTACT_PLUGIN_DIR')) {
-            return [
-                'ok' => true,
-                'active' => false,
-                'detail' => 'Kein aktives Kontaktformular-Plugin erkannt; zusätzlicher Formular-Check nicht erforderlich.',
-            ];
+        $result = static fn (bool $ok, bool $active, string $detail, array $weak = [], bool $unknown = false): array => [
+            'ok' => $ok, 'active' => $active, 'unknown' => $unknown, 'weak' => $weak, 'detail' => $detail,
+        ];
+
+        $wired = $this->fileContains($abspath . 'core/Services/Forms/FormFrontendController.php', 'FormSpamGuard::check(')
+            && $this->fileContains($abspath . 'core/Services/Forms/FormSpamGuard.php', 'AntispamService::getInstance()->evaluate')
+            && $this->fileContains($abspath . 'core/Services/Forms/FormRenderer.php', 'FormSpamGuard::HONEYPOT_FIELD');
+        if (!$wired) {
+            return $result(false, true, 'Die integrierten Formulare sind nicht vollständig an den Formularschutz (FormSpamGuard) und die zentrale AntiSpam-Auswertung angebunden.');
         }
 
-        try {
-            $reflection = new \ReflectionClass('CMS_Contact_Frontend');
-            $frontendFile = $reflection->getFileName();
-            $templateFiles = glob(rtrim((string) CMS_CONTACT_PLUGIN_DIR, '/\\') . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'template-*.php') ?: [];
-        } catch (\Throwable $e) {
-            $this->logFailure('security.audit.contact_antispam_inspect_failed', 'Kontaktformular-Runtime konnte für das Sicherheits-Audit nicht geprüft werden.', [
-                'exception' => $e::class,
-            ]);
+        if ($activeForms === null) {
+            try {
+                $activeForms = $readActiveForms !== null
+                    ? $readActiveForms()
+                    : $this->readActiveFormsForAudit(
+                        \CMS\Services\Forms\FormService::getInstance(),
+                        \CMS\Services\Forms\FormSettings::string('contact_form_key', \CMS\Services\Forms\FormService::CONTACT_FORM_KEY)
+                    );
+            } catch (\Throwable $e) {
+                $this->logFailure('security.audit.forms_antispam_inspect_failed', 'Formulare konnten für das Sicherheits-Audit nicht gelesen werden.', [
+                    'exception' => $e::class,
+                ]);
 
-            return [
-                'ok' => false,
-                'active' => true,
-                'detail' => 'Aktives Kontaktformular-Plugin konnte nicht zuverlässig auf zentrale AntiSpam-Verdrahtung geprüft werden.',
-            ];
-        }
-
-        $frontendUsesCentralService = is_string($frontendFile)
-            && $frontendFile !== ''
-            && $this->fileContains($frontendFile, 'AntispamService::getInstance()->evaluate');
-
-        $templatesContainTimestamp = $templateFiles !== [];
-        foreach ($templateFiles as $templateFile) {
-            if (!$this->fileContains($templateFile, 'contact_started_at')) {
-                $templatesContainTimestamp = false;
-                break;
+                return $result(true, true, 'Aktive Formulare konnten nicht gelesen werden; Schutzstufen unter Formulare prüfen.', [], true);
             }
         }
 
-        if ($frontendUsesCentralService && $templatesContainTimestamp) {
-            return [
-                'ok' => true,
-                'active' => true,
-                'detail' => 'Aktive Kontaktformulare nutzen ebenfalls die zentrale AntiSpam-Auswertung inklusive Formular-Timestamp für `antispam_min_time`.',
-            ];
+        if ($activeForms === []) {
+            return $result(true, false, 'Kein aktives Formular.');
         }
 
-        return [
-            'ok' => false,
-            'active' => true,
-            'detail' => 'Aktive Kontaktformulare sind nicht vollständig an die zentrale AntiSpam-Auswertung oder den Formular-Timestamp angebunden.',
+        $weak = [];
+        $high = 0;
+        $low = 0;
+        $rateLimited = 0;
+        foreach ($activeForms as $form) {
+            $settings = is_array($form['settings'] ?? null) ? $form['settings'] : [];
+            $level = (string) ($settings['antispam_level'] ?? 'standard');
+            $title = trim((string) ($form['title'] ?? $form['form_key'] ?? ''));
+            $title = $title !== '' ? $title : '#' . (int) ($form['id'] ?? 0);
+            // FormSpamGuard::check(): Stufe niedrig endet nach dem Honeypot (keine Mindestzeit, kein Rate-Limit, keine
+            // zentrale AntiSpam-Auswertung); das Rate-Limit greift nur ab Stufe standard und mit einem Wert über 0.
+            if ($level === 'low') {
+                $weak[] = $title . ' (Stufe niedrig: nur Honeypot)';
+                $low++;
+            } elseif ((int) ($settings['rate_limit'] ?? 5) <= 0) {
+                $weak[] = $title . ' (ohne Rate-Limit)';
+            } else {
+                $rateLimited++;
+            }
+            if ($level === 'high') {
+                $high++;
+            }
+        }
+
+        $count = count($activeForms);
+        $minimum = 'Mindestzeit ' . \CMS\Services\Forms\FormSpamGuard::MIN_SECONDS . ' s';
+        $captcha = $high > 0 ? '; Captcha bei ' . $high . ' mit Stufe hoch' : '';
+        // Nur der eigene Schutz der Formulare: ob die zentralen AntiSpam-Regeln greifen, sagt evaluateAntispamCheck().
+        // Schutz je Formularzahl statt pauschal, sobald nicht jedes Formular Mindestzeit und Rate-Limit hat.
+        $detail = $count . ($count === 1 ? ' aktives Formular' : ' aktive Formulare') . ' mit eigenem Schutz';
+        if ($weak === []) {
+            $detail .= ' (Honeypot, ' . $minimum . ', Rate-Limit' . $captcha . ').';
+        } elseif ($count === 1) {
+            $detail .= ': ' . ($low > 0 ? 'nur Honeypot' : 'Honeypot, ' . $minimum . ', ohne Rate-Limit' . $captcha) . '.';
+        } else {
+            $detail .= ': Honeypot bei allen, ' . $minimum . ' bei ' . ($count - $low) . ', Rate-Limit bei ' . $rateLimited . $captcha . '.';
+        }
+        if ($weak !== []) {
+            $shown = array_slice($weak, 0, 3);
+            $detail .= ' Schwach geschützt: ' . implode(', ', $shown) . (count($weak) > 3 ? ' und ' . (count($weak) - 3) . ' weitere' : '')
+                . '. Schutzstufe unter Formulare → Einstellungen anheben.';
+        }
+
+        return $result(true, true, $detail, $weak) + ['count' => $count, 'low' => $low];
+    }
+
+    /**
+     * Aktive Formulare für die Audit-Zeile, nur lesend. Das eingebaute Kontaktformular legt FormService::ensureContactForm()
+     * erst beim ersten Aufruf von `/kontakt` bzw. `/contact` oder der Formularverwaltung an; die Adressen sind aber immer
+     * geroutet und nehmen Einsendungen an. Fehlt die Zeile `kontakt` und ist kein aktives Formular mit dem Schlüssel aus
+     * `contact_form_key` vorhanden, zählt das eingebaute Kontaktformular mit seinen Standardeinstellungen (Stufe standard,
+     * Rate-Limit 5) deshalb als aktiv – ohne es anzulegen.
+     *
+     * @param object $forms FormService oder ein Ersatz mit isAvailable(), list() und findByKey()
+     * @return list<array<string,mixed>>
+     */
+    private function readActiveFormsForAudit(object $forms, string $contactKey): array
+    {
+        if (!$forms->isAvailable()) {
+            return [];
+        }
+
+        $activeForms = array_values($forms->list(['status' => \CMS\Services\Forms\FormService::STATUS_ACTIVE], 0, 500));
+        foreach ($activeForms as $form) {
+            if ((string) ($form['form_key'] ?? '') === $contactKey) {
+                return $activeForms;
+            }
+        }
+        if ($forms->findByKey(\CMS\Services\Forms\FormService::CONTACT_FORM_KEY) !== null) {
+            return $activeForms;
+        }
+
+        $definition = \CMS\Services\Forms\FormService::defaultContactDefinition();
+        $activeForms[] = [
+            'id' => 0,
+            'form_key' => \CMS\Services\Forms\FormService::CONTACT_FORM_KEY,
+            'title' => $definition['title'],
+            'status' => \CMS\Services\Forms\FormService::STATUS_ACTIVE,
+            'is_builtin' => 1,
+            'settings' => \CMS\Services\Forms\FormService::normalizeSettings($definition['settings']),
         ];
+
+        return $activeForms;
     }
 
     /** @param array<int,string> $needles */

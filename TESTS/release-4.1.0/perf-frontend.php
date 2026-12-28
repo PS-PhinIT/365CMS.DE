@@ -57,7 +57,7 @@ T::run('PERF cwv:2: PhotoSwipe lädt nur bei passenden Bildern und den Kern erst
     T::check($query !== false && $firstImport !== false && $query < $firstImport, 'Container werden vor dem ersten Import gesucht');
     T::check(str_contains($js, 'if (galleries.length === 0) return;'), 'ohne Bilder kein Modul-Import');
     T::check(!str_contains($js, 'Promise.all(['), 'Kern wird nicht mehr zusammen mit der Lightbox geladen');
-    T::check(str_contains($js, "const loadPhotoSwipeCore = () => import(photoswipeBase + 'photoswipe.esm.min.js');") && str_contains($js, 'pswpModule: loadPhotoSwipeCore,'), 'Kern als Lazy-Import (pswpModule-Funktion)');
+    T::check(str_contains($js, "const loadPhotoSwipeCore = () => import(libraryUrl('photoswipe.esm.min.js'));") && str_contains($js, 'pswpModule: loadPhotoSwipeCore,'), 'Kern als Lazy-Import (pswpModule-Funktion)');
     T::check(str_contains($js, "!img.closest('a') || img.closest('a[data-pswp-src]') !== null"), 'verlinkte Bilder bleiben Links');
     T::check(str_contains($src('themes/cms-default/blog-single.php'), '<div class="post-body post-body--detail" data-photoswipe>'), 'Beitragsinhalt ist als Lightbox-Container markiert');
     $lightbox = $src('assets/photoswipe/photoswipe-lightbox.esm.min.js');

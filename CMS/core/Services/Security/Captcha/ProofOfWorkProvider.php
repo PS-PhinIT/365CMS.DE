@@ -31,6 +31,15 @@ final class ProofOfWorkProvider implements CaptchaProvider
     /** Größte geheime Zahl: im Mittel 30.000 Hashes für den Browser. */
     public const MAX_NUMBER = 60000;
 
+    /** @var (\Closure(): bool)|null Schranke der Rechenaufgabe als Alternative; null = MathChallenge::defaultAlternativeGate() */
+    private ?\Closure $alternativeGate;
+
+    /** @param (\Closure(): bool)|null $alternativeGate true = Lösung der Rechenaufgabe angenommen (Tests, eigene Zählung) */
+    public function __construct(?\Closure $alternativeGate = null)
+    {
+        $this->alternativeGate = $alternativeGate;
+    }
+
     public function id(): string
     {
         return self::ID;
@@ -86,7 +95,8 @@ final class ProofOfWorkProvider implements CaptchaProvider
             }
         }
 
-        return MathChallenge::check($request[CaptchaService::FIELD_ANSWER] ?? null, (int) ($private['answer'] ?? PHP_INT_MIN));
+        // RACE-05: die Rechenaufgabe als Alternative nur innerhalb der Grenze je IP (MathChallenge::ALTERNATIVE_LIMIT).
+        return MathChallenge::checkAlternative($request[CaptchaService::FIELD_ANSWER] ?? null, (int) ($private['answer'] ?? PHP_INT_MIN), $this->alternativeGate);
     }
 
     public function requiresConsent(): bool

@@ -370,11 +370,23 @@ function cms_get_archive_url(string $type, string $slug = '', ?string $locale = 
 
 if (!function_exists('cms_escape_like')) {
 /**
- * Maskiert LIKE-Platzhalter (`%`, `_`) und den Standard-Escape `\` für Suchbegriffe aus Benutzereingaben.
+ * Maskiert LIKE-Platzhalter (`%`, `_`) und das Escape-Zeichen für Suchbegriffe aus Benutzereingaben.
  * Ohne Maskierung findet die Suche nach `%` alle Datensätze, und Muster wie `%_%_%_` erzeugen teure Scans.
+ *
+ * Standard ist der Backslash (`LIKE ?` ohne ESCAPE-Klausel). 4.3.6 (INJECT-04): Unter dem sql_mode NO_BACKSLASH_ESCAPES wirkt
+ * der Backslash in MySQL nicht als Escape; die Verbindungen des CMS nehmen den Modus deshalb aus der Sitzung
+ * (`Database::sessionInitCommand()`). Für Abfragen, die unabhängig vom sql_mode gleich wirken sollen (eigene Verbindungen,
+ * Plugins), `cms_escape_like($wert, '!')` zusammen mit `LIKE ? ESCAPE '!'` verwenden.
+ *
+ * @param string $escape Escape-Zeichen der Abfrage: `\` (Standard, ohne ESCAPE-Klausel) oder ein anderes einzelnes Zeichen
+ *                       aus der ESCAPE-Klausel (z. B. `!`). Ungültige Angaben fallen auf `\` zurück.
  */
-function cms_escape_like(string $value): string {
-    return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $value);
+function cms_escape_like(string $value, string $escape = '\\'): string {
+    if (strlen($escape) !== 1 || $escape === '%' || $escape === '_' || $escape === "'") {
+        $escape = '\\';
+    }
+
+    return str_replace([$escape, '%', '_'], [$escape . $escape, $escape . '%', $escape . '_'], $value);
 }
 }
 
@@ -712,8 +724,15 @@ function cms_captcha_asset_tags(): string {
 
 /**
  * Liefert eine Asset-URL optional mit zentraler Versionierung.
+ *
+ * Eigene Admin-Stylesheets und -Skripte (AdminAssetMinifier::PATTERNS) kommen als `.min`-Fassung, solange diese zur
+ * Quelle passt; mit CMS_DEBUG oder nach einer Änderung an der Quelle wird die Quelle ausgeliefert (Audit 4.3.6, PERF-15).
  */
 function cms_asset_url(string $relativePath, bool $withVersion = true, string|int|null $fallbackVersion = ''): string {
+    if (class_exists(\CMS\Services\AdminAssetMinifier::class)) {
+        $relativePath = \CMS\Services\AdminAssetMinifier::resolve($relativePath, cms_assets_path());
+    }
+
     $url = cms_assets_url($relativePath);
 
     if (!$withVersion) {
@@ -761,7 +780,36 @@ function cms_csp_runtime_tags(bool $deferSanitizer = false): string {
         // Nur für Seiten, deren Scripts HTML erst per defer/nach dem Laden zuweisen.
         $runtimeFile = rtrim(defined('ASSETS_PATH') ? (string) ASSETS_PATH : ABSPATH . 'assets/', '/\\') . '/js/cms-csp-runtime.js';
         $runtime = is_readable($runtimeFile) ? (string) file_get_contents($runtimeFile) : '';
-        // „</script“ (etwa im Doc-Kommentar) würde das Inline-Script vorzeitig beenden.
+        // Audit 4.3.6 (PERF-14): Die Laufzeit steht in jeder HTML-Antwort. Ohne den Doc-Kommentar am Dateianfang, ohne
+        // ganze Kommentarzeilen, Einrückung und Leerzeilen sind es rund 4,5 statt 7,8 KB. Zeilenumbrüche bleiben (keine
+        // Änderung der Semantik durch automatische Semikolons); Kommentare hinter Code und in Zeichenketten bleiben unberührt.
+        $runtime = (string) preg_replace('~\\A\\s*/\\*.*?\\*/~s', '', $runtime);
+        $runtimeLines = preg_split('/\\R/', $runtime) ?: [];
+        // Das Kürzen arbeitet zeilenweise und kennt keine Zeichenketten über mehrere Zeilen: Steht in einer Codezeile
+        // (keine Kommentarzeile) ein Backtick (Template-Literal) oder endet sie mit „\“ (Zeilenfortsetzung in einer
+        // Zeichenkette), bleibt die Laufzeit ungekürzt, statt Einrückung oder „//“-Zeilen im Literal zu verlieren.
+        $multiLineLiteral = false;
+        foreach ($runtimeLines as $line) {
+            $code = trim($line);
+            if ($code === '' || str_starts_with($code, '//') || str_starts_with($code, '*') || str_starts_with($code, '/*')) {
+                continue;
+            }
+            if (str_contains($code, '`') || str_ends_with($code, '\\')) {
+                $multiLineLiteral = true;
+                break;
+            }
+        }
+        if (!$multiLineLiteral) {
+            $lines = [];
+            foreach ($runtimeLines as $line) {
+                $line = trim($line);
+                if ($line !== '' && !str_starts_with($line, '//')) {
+                    $lines[] = $line;
+                }
+            }
+            $runtime = implode("\n", $lines);
+        }
+        // „</script“ würde das Inline-Script vorzeitig beenden.
         $runtime = str_ireplace('</script', '<\\/script', $runtime);
         if ($runtime !== '') {
             return '<script src="' . $purifyUrl . '"' . $nonceAttr . ' defer></script>' . "\n"

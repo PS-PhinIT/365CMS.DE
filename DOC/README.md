@@ -105,7 +105,7 @@ git clone https://github.com/PS-PhinIT/365CMS.DE.git
 
 **2. Point the web root to `CMS/`**, or upload the contents of `CMS/` to your web root.
 
-**3. Run the installer** at `https://example.com/install.php`. It has six steps: system check, database, site and core modules, admin sidebar profile, administrator account, finish. The installer writes `config/app.php` with generated keys, creates database schema `v28` (119 tables) and locks itself with `config/install.lock`.
+**3. Run the installer** at `https://example.com/install.php`. It has six steps: system check, database, site and core modules, admin sidebar profile, administrator account, finish. The installer writes `config/app.php` with generated keys, creates database schema `v29` (121 tables) and locks itself with `config/install.lock`.
 
 **4. Log in** at `/cms-login`, open `/admin`, set up mail delivery and backups, then run the security audit at `/admin/security-audit`.
 
@@ -116,7 +116,7 @@ git clone https://github.com/PS-PhinIT/365CMS.DE.git
 ```
 
 > [!IMPORTANT]
-> Nginx ignores `.htaccess`. Block `config/`, `private/`, `logs/`, `backups/`, `cli.php` and `update-recover.php` yourself; the rules are in [INSTALLATION.md](INSTALLATION.md).
+> Nginx ignores `.htaccess`. Block `config/`, `private/`, `logs/`, `backups/`, `cli.php`, `update-recover.php`, `update.json`, the updater work folders `365cms_upd_*` and `.htaccess.bak-*` backups yourself; the rules are in [INSTALLATION.md](INSTALLATION.md).
 
 ## Updating
 
@@ -192,7 +192,7 @@ To build your own, start with [THEME-DEVELOPMENT.md](theme/THEME-DEVELOPMENT.md)
 
 Pull requests are welcome. Keep them focused, describe changed behaviour in `DOC/` and in [Changelog.md](../Changelog.md), and follow the [Code of Conduct](../CODE_OF_CONDUCT.md).
 
-Before you open a pull request, run `php -l` on changed files and the test runner `run-all.php` (84 suites, most of them without a database).
+Before you open a pull request, run `php -l` on changed files and the test runner `run-all.php` (93 suites, most of them without a database).
 
 ## Reporting security issues
 
@@ -206,7 +206,7 @@ Bundled components keep their own licences (MIT, BSD, ISC, Apache-2.0, LGPL, SIL
 
 ## Changelog
 
-Current version: `4.3.5` (`CMS/core/Version.php`: `RELEASE_DATE = '2026-12-27'`), PHP 8.4.1+, database schema `v28`. All changes are listed in [Changelog.md](../Changelog.md) (German). Release notes are in `RELEASE/README-<version>.md` (only the current release is kept there), for example [README-4.3.5.md](../RELEASE/README-4.3.5.md).
+Current version: `4.3.6` (`CMS/core/Version.php`: `RELEASE_DATE = '2026-12-28'`), PHP 8.4.1+, database schema `v29`. All changes are listed in [Changelog.md](../Changelog.md) (German). Release notes are in `RELEASE/README-<version>.md` (only the current release is kept there), for example [README-4.3.6.md](../RELEASE/README-4.3.6.md).
 
 ---
 

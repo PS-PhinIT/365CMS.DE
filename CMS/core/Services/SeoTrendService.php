@@ -318,15 +318,8 @@ final class SeoTrendService
         }
 
         try {
-            $table = $this->prefix . 'seo_dashboard_trends';
-            $quotedTable = $this->db->getPdo()->quote($table);
-            if (!is_string($quotedTable)) {
-                $this->trendTableExists = false;
-                return false;
-            }
-
-            $result = $this->db->getPdo()->query('SHOW TABLES LIKE ' . $quotedTable);
-            $this->trendTableExists = $result !== false && $result->fetchColumn() !== false;
+            // 4.3.6 (INJECT-02): exakter Vergleich statt `SHOW TABLES LIKE` (`_` wäre dort ein Platzhalter).
+            $this->trendTableExists = $this->db->tableExists($this->prefix . 'seo_dashboard_trends');
         } catch (\Throwable) {
             $this->trendTableExists = false;
         }

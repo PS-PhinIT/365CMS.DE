@@ -603,10 +603,14 @@ final class FormRenderer
         if ($url === '') {
             $url = FormSettings::privacyUrl();
         }
-        $href = str_starts_with($url, '/') && defined('SITE_URL') ? rtrim((string) SITE_URL, '/') . self::localizedPath($url, $locale) : $url;
-        $link = '<a href="' . self::esc($href) . '" target="_blank" rel="noopener">' . self::esc(FormI18n::t('forms.consent.privacy_link', $locale)) . '</a>';
-
         $escaped = self::esc($text);
+        $linkText = self::esc(FormI18n::t('forms.consent.privacy_link', $locale));
+        // Audit 4.3.6 (REFS-18): ohne veröffentlichte Datenschutzerklärung kein Link (vorher fest /datenschutz, oft 404).
+        if ($url === '') {
+            return str_replace('{privacy}', $linkText, $escaped);
+        }
+        $href = str_starts_with($url, '/') && defined('SITE_URL') ? rtrim((string) SITE_URL, '/') . self::localizedPath($url, $locale) : $url;
+        $link = '<a href="' . self::esc($href) . '" target="_blank" rel="noopener">' . $linkText . '</a>';
 
         return str_contains($escaped, '{privacy}') ? str_replace('{privacy}', $link, $escaped) : $escaped . ' (' . $link . ')';
     }

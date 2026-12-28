@@ -1,7 +1,7 @@
 {
   "name": "Meridian CMS Default",
   "slug": "cms-default",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "author": "PHINIT.DE / Andreas Hepp",
   "description": "Das offizielle CMS-Default Theme – editorial, klar, charakterstark. Warm Off-White + Near-Black + Deep Amber. Ideal für Blogs, Magazine und Wissensportale.",
   "tags": ["editorial", "magazine", "blog", "responsive", "cms", "default"],
@@ -32,6 +32,8 @@
     "register":        "register.php",
     "forgot-password": "forgot-password.php",
     "contact":         "contact.php",
+    "sitemap":         "sitemap.php",
+    "authors":         "authors.php",
     "404":             "404.php",
     "error":           "error.php"
   },
@@ -284,6 +286,18 @@
           "type": "color",
           "default": "#e2e0d8",
           "description": "Linien zwischen Elementen, Rahmen"
+        },
+        "rule_heavy_color": {
+          "label": "Kräftige Linien",
+          "type": "color",
+          "default": "#c8c6bc",
+          "description": "Rahmen von Schaltflächen, Schlagwörtern und Seitenzahlen"
+        },
+        "input_border_color": {
+          "label": "Rahmen der Eingabefelder",
+          "type": "color",
+          "default": "#8a887f",
+          "description": "Rahmen von Such-, Kommentar- und Formularfeldern; wird bei zu wenig Kontrast (unter 3:1 gegen Fläche, Seitenhintergrund oder getönte Fläche) automatisch abgedunkelt"
         },
         "header_bg_color": {
           "label": "Header-Hintergrundfarbe",

@@ -177,8 +177,9 @@ T::run('Versionsstand', static function () use ($migrationSource, $root): void {
 T::run('Die 28 Tabellen', static function () use ($queries, $migrationSource, $schemaSource): void {
     T::same(V27_TABLES, SchemaManager::FEATURE_TABLES_V27, 'FEATURE_TABLES_V27 enthält genau die 28 Tabellen (Reihenfolge von DATA-MODEL.md, dazu community_notify_queue am Ende)');
     T::same(28, count(SchemaManager::FEATURE_TABLES_V27), 'Anzahl 28');
-    // Seit 4.3.0 (v28) folgt die Tabelle alert_state (FEATURE_TABLES_V28, Suite schema-v28) auf die 28 Community-Tabellen.
-    $after = count(SchemaManager::FEATURE_TABLES_V28);
+    // Seit 4.3.0 (v28) folgt die Tabelle alert_state (FEATURE_TABLES_V28, Suite schema-v28) auf die 28 Community-Tabellen, seit
+    // 4.3.6 (v29) spam_blacklist und monitoring_trends (FEATURE_TABLES_V29, Suite schema-v29).
+    $after = count(SchemaManager::FEATURE_TABLES_V28) + (defined(SchemaManager::class . '::FEATURE_TABLES_V29') ? count(SchemaManager::FEATURE_TABLES_V29) : 0);
     T::same(118 + $after, count($queries), 'Gesamtstand: 118 Tabellendefinitionen bis v27 (90 bis v26 + 28), dazu die Tabellen ab v28');
     T::same(count($queries), count(array_unique(array_keys($queries))), 'jede Tabelle genau einmal definiert');
     T::same(array_values(SchemaManager::FEATURE_TABLES_V27), array_slice(array_keys($queries), -28 - $after, 28), 'Definitionen stehen hinter den v26-Tabellen, vor denen ab v28, in derselben Reihenfolge');
@@ -194,8 +195,9 @@ T::run('Die 28 Tabellen', static function () use ($queries, $migrationSource, $s
         T::check(!preg_match('/legacy_|bbcode/i', $sql), "{$table}: keine legacy_*-Spalten und kein BBCode (E6: keine Datenübernahme aus cms-forum)");
         T::check(str_contains($sql, "COMMENT='Community: "), "{$table}: Tabellenkommentar");
     }
-    T::check(str_contains($migrationSource, 'array_merge(SchemaManager::FEATURE_TABLES, SchemaManager::FEATURE_TABLES_V26, SchemaManager::FEATURE_TABLES_V27, SchemaManager::FEATURE_TABLES_V28)'), 'Update legt die v27-Tabellen über dieselben Definitionen an');
-    T::check(str_contains($schemaSource, 'array_merge(self::FEATURE_TABLES, self::FEATURE_TABLES_V26, self::FEATURE_TABLES_V27, self::FEATURE_TABLES_V28)'), 'Laufzeitprüfung legt die v27-Tabellen über dieselben Definitionen an');
+    // Spätere Versionen hängen ihre Liste an (v29: `, SchemaManager::FEATURE_TABLES_V29`).
+    T::check(preg_match('/array_merge\(SchemaManager::FEATURE_TABLES, SchemaManager::FEATURE_TABLES_V26, SchemaManager::FEATURE_TABLES_V27, SchemaManager::FEATURE_TABLES_V28(?:, SchemaManager::FEATURE_TABLES_V\d+)*\)/', $migrationSource) === 1, 'Update legt die v27-Tabellen über dieselben Definitionen an');
+    T::check(preg_match('/array_merge\(self::FEATURE_TABLES, self::FEATURE_TABLES_V26, self::FEATURE_TABLES_V27, self::FEATURE_TABLES_V28(?:, self::FEATURE_TABLES_V\d+)*\)/', $schemaSource) === 1, 'Laufzeitprüfung legt die v27-Tabellen über dieselben Definitionen an');
     T::check(str_contains($schemaSource, 'FEATURE_TABLES_V27 = ['), 'Liste ist eine Konstante des SchemaManagers');
     // Das Update von v26 legt die Community-Tabellen vollständig über CREATE an: kein ALTER im MigrationManager. Die Laufzeitprüfung
     // hat genau die ALTER-Schritte für die Nachträge nach PR #1 (Entwicklungsinstallationen, Abschnitt „Nachträge nach PR #1“).
@@ -456,9 +458,17 @@ T::run('REQUIRED_INDEXES: jede Tabelle im CREATE, in der Laufzeitprüfung und im
         T::check(isset($queries[$table]), "REQUIRED_INDEXES: {$table} hat eine Definition in getSchemaQueries()");
         $indexes = v27Indexes((string) ($queries[$table] ?? ''));
         foreach ($required as $name => $columns) {
-            T::same($columns, $indexes[$name]['columns'] ?? null, "REQUIRED_INDEXES: {$table}.{$name} steht mit denselben Spalten im CREATE");
+            // Präfixlängen (z. B. filepath(191)) stehen in INDEX_PREFIX_LENGTHS und im CREATE, nicht in REQUIRED_INDEXES.
+            T::same(explode(', ', SchemaManager::indexColumnsSql($table, $name, $columns)), $indexes[$name]['columns'] ?? null, "REQUIRED_INDEXES: {$table}.{$name} steht mit denselben Spalten im CREATE");
             T::same(false, $indexes[$name]['unique'] ?? null, "REQUIRED_INDEXES: {$table}.{$name} ist ein gewöhnlicher Index (ensureRequiredIndexes() legt ADD INDEX an)");
             T::same([], array_values(array_filter($columns, static fn (string $column): bool => preg_match('/^[a-z_][a-z0-9_]*$/', $column) !== 1)), "REQUIRED_INDEXES: {$table}.{$name} nur ganze Spalten in Kleinschreibung (Vergleich mit information_schema ohne Präfixlänge)");
+        }
+    }
+    foreach (SchemaManager::INDEX_PREFIX_LENGTHS as $table => $prefixed) {
+        foreach ($prefixed as $name => $lengths) {
+            T::check(isset(SchemaManager::REQUIRED_INDEXES[$table][$name]), "INDEX_PREFIX_LENGTHS: {$table}.{$name} steht in REQUIRED_INDEXES");
+            T::same([], array_values(array_diff(array_keys($lengths), SchemaManager::REQUIRED_INDEXES[$table][$name] ?? [])), "INDEX_PREFIX_LENGTHS: {$table}.{$name} nennt nur Spalten des Index");
+            T::same([], array_values(array_filter($lengths, static fn (int $length): bool => $length < 1 || $length > 191)), "INDEX_PREFIX_LENGTHS: {$table}.{$name} höchstens 191 Zeichen (767 Byte utf8mb4)");
         }
     }
     $redundant = (new ReflectionClassConstant(SchemaManager::class, 'REDUNDANT_INDEXES'))->getValue();
@@ -733,7 +743,7 @@ T::run('Einbindung (Quelltext)', static function () use ($src, $migrationSource,
     T::check(strpos($migrationSource, 'CommunityCapabilities::migrate') < strpos($migrationSource, '$this->saveVersion(self::SCHEMA_VERSION);'), 'MigrationManager: capabilities_v27 vor dem Schreiben der Marke');
     T::check(str_contains($migrationSource, "error_log('MigrationManager: capabilities_v27: '"), 'MigrationManager protokolliert Fehler des Schritts');
     $runner = $src('core/DatabaseUpdateRunner.php');
-    T::check(str_contains($runner, 'SchemaManager::FEATURE_TABLES, SchemaManager::FEATURE_TABLES_V26, SchemaManager::FEATURE_TABLES_V27, SchemaManager::FEATURE_TABLES_V28, array_keys(SchemaManager::REQUIRED_COLUMNS)'), 'Datenbank-Update prüft die Community-Tabellen');
+    T::check(preg_match('/SchemaManager::FEATURE_TABLES, SchemaManager::FEATURE_TABLES_V26, SchemaManager::FEATURE_TABLES_V27, SchemaManager::FEATURE_TABLES_V28(?:, SchemaManager::FEATURE_TABLES_V\d+)*, array_keys\(SchemaManager::REQUIRED_COLUMNS\)/', $runner) === 1, 'Datenbank-Update prüft die Community-Tabellen');
     T::check(str_contains($src('includes/functions/roles.php'), "in_array(\$role, ['admin', 'editor', 'author', 'member', 'moderator'], true)"), 'remove_role() schützt die Systemrolle moderator');
 });
 

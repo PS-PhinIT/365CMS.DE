@@ -184,8 +184,12 @@ function get_current_user_id(): int {
  * Relative Zeitangabe („vor 5 Minuten“ / „5 minutes ago“).
  *
  * `$locale` (seit 4.3.4, Audit 4.2 AP-14.5): Sprache der Ausgabe, z. B. die Request-Sprache im Theme
- * (`meridian_current_request_locale()`); `null` bleibt Deutsch wie bis 4.3.3. Mit Carbon formatiert Carbon in dieser
- * Sprache, sonst gibt es feste Texte für Deutsch und Englisch (jede Sprache außer `en…` ergibt Deutsch).
+ * (`meridian_current_request_locale()`); `null` bleibt Deutsch wie bis 4.3.3. Feste Texte für Deutsch und Englisch
+ * (jede Sprache außer `en…` ergibt Deutsch).
+ *
+ * Seit 4.3.6 (Audit 4.3.6 PERF-16) ohne Carbon: `diffForHumans()` band auf jeder Beitrags- und Blogseite rund 70 Dateien
+ * (etwa 1,6 MB Quellcode) ein. Die Stufen Sekunden bis Jahre formatiert die Funktion selbst; Plugins, die Carbon brauchen,
+ * laden es weiterhin selbst.
  */
 function time_ago(string|int $datetime, ?string $locale = null): string {
     if (is_string($datetime)) {
@@ -203,13 +207,6 @@ function time_ago(string|int $datetime, ?string $locale = null): string {
         $locale = 'de';
     }
     $english = str_starts_with($locale, 'en');
-
-    if (class_exists('Carbon\\Carbon')) {
-        try {
-            return \Carbon\Carbon::createFromTimestamp($timestamp)->locale($english ? 'en' : 'de')->diffForHumans();
-        } catch (\Throwable) {
-        }
-    }
 
     $diff = time() - $timestamp;
     $unit = static function (int $count, string $de, string $dePlural, string $en) use ($english): string {

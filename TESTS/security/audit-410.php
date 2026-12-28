@@ -1,7 +1,7 @@
 <?php
 /**
  * Regressionstests zur Release-Prüfung 4.1.0 (PR #1, Sicherheit): Befunde SEC-410-xx aus
- * `DOC/audit/RELEASE-AUDIT-4.1.0-2026-11-15.md`. Ohne Datenbank (reine Funktionen und Quelltext-Verträge).
+ * `git show 7070b4eaf^:DOC_PLAN/audit/audits/RELEASEAUDIT-2026-11-15_4.1.0.md`. Ohne Datenbank (reine Funktionen und Quelltext-Verträge).
  * Wird von TESTS/security/run.php eingebunden.
  */
 

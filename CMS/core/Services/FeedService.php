@@ -214,39 +214,64 @@ final class FeedService
 
         $where = \cms_post_publication_where('p') . " AND {$localeFilter}";
         $params = [];
-        $postsFrom = "{$prefix}posts p";
-        $joinOrder = '';
+        $archives = new \CMS\Routing\ThemeArchiveRepository();
+        // 4.3.6 (PERF-21, CORE-07): wie Blog und Archive nach published_at (Schema v29 füllt es für alle veröffentlichten Beiträge;
+        // sonst COALESCE(published_at, created_at)), bei Gleichstand nach id. Ganze Zeilen nur für die Einträge des Feeds.
+        $sortKey = $archives->postSortKey('p');
         if ($categoryIds !== []) {
             // 4.3.5 (wie das Kategoriearchiv, Audit 4.2 NEW-01): erst die Beiträge der Kategorie über idx_category und
-            // idx_category_id (UNION), statt für jeden veröffentlichten Beitrag „category_id IN … OR EXISTS …“ zu prüfen.
+            // idx_category_id (UNION), statt für jeden veröffentlichten Beitrag „category_id IN … OR EXISTS …“ zu prüfen. Die
+            // Sortierung braucht ohnehin jede Zeile der Kategorie: ausdrücklich erst die Kategorie (STRAIGHT_JOIN), sonst liest der
+            // Optimierer ab rund 25.000 Beiträgen alle veröffentlichten Beiträge über idx_status_published.
             $categoryPlaceholders = implode(',', array_fill(0, count($categoryIds), '?'));
             // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- nur Platzhalter (?), Werte gebunden
-            $postsFrom = "(SELECT id FROM {$prefix}posts WHERE category_id IN ({$categoryPlaceholders})
+            $pickSql = "SELECT STRAIGHT_JOIN p.id, {$sortKey} AS sort_at
+                 FROM (SELECT id FROM {$prefix}posts WHERE category_id IN ({$categoryPlaceholders})
                  UNION SELECT post_id FROM {$prefix}post_category_rel WHERE category_id IN ({$categoryPlaceholders})) cat
-                 JOIN {$prefix}posts p ON p.id = cat.id";
+                 JOIN {$prefix}posts p ON p.id = cat.id
+                 WHERE {$where}
+                 ORDER BY {$sortKey} DESC, p.id DESC
+                 LIMIT ?";
             array_push($params, ...$categoryIds, ...$categoryIds);
-            // Die Sortierung nach COALESCE(published_at, created_at) braucht ohnehin jede Zeile: ausdrücklich erst die Kategorie,
-            // sonst liest der Optimierer ab rund 25.000 Beiträgen alle veröffentlichten Beiträge über idx_status_published.
-            $joinOrder = 'STRAIGHT_JOIN ';
-        }
-        if ($tagId > 0) {
-            $where .= " AND EXISTS (
-                SELECT 1 FROM {$prefix}post_tag_rel ptr
-                WHERE ptr.post_id = p.id AND ptr.tag_id = ?
-            )";
+        } elseif ($tagId > 0) {
+            // 4.3.6 (PERF-18): Zuordnungen des Schlagworts in der Reihenfolge des Index idx_post_tag_rel_tag_sort (tag_id, sort_at,
+            // post_id) statt EXISTS je Beitrag und filesort über alle Beiträge des Schlagworts. Fehlt sort_at bei einer Zuordnung
+            // (Pflege ausstehend), sortiert der Feed nach dem Schlüssel der Beiträge.
+            $unsorted = $db->get_var(
+                "SELECT 1 FROM {$prefix}post_tag_rel WHERE tag_id = ? AND sort_at IS NULL LIMIT 1",
+                [$tagId]
+            ) !== null;
+            $pickSql = $unsorted
+                ? "SELECT STRAIGHT_JOIN p.id, COALESCE(p.published_at, p.created_at) AS sort_at
+                     FROM {$prefix}post_tag_rel ptr
+                     JOIN {$prefix}posts p ON p.id = ptr.post_id
+                    WHERE ptr.tag_id = ? AND {$where}
+                    ORDER BY COALESCE(p.published_at, p.created_at) DESC, p.id DESC
+                    LIMIT ?"
+                : "SELECT STRAIGHT_JOIN ptr.post_id AS id, ptr.sort_at
+                     FROM {$prefix}post_tag_rel ptr
+                     JOIN {$prefix}posts p ON p.id = ptr.post_id
+                    WHERE ptr.tag_id = ? AND {$where}
+                    ORDER BY ptr.sort_at DESC, ptr.post_id DESC
+                    LIMIT ?";
             $params[] = $tagId;
+        } else {
+            $pickSql = "SELECT p.id, {$sortKey} AS sort_at
+                 FROM {$prefix}posts p
+                 WHERE {$where}
+                 ORDER BY {$sortKey} DESC, p.id DESC
+                 LIMIT ?";
         }
         $params[] = $itemsPerFeed;
 
         $posts = $db->get_results(
-            // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- nur Platzhalter (?), Werte gebunden
-            "SELECT {$joinOrder}p.*, COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), NULLIF(u.username, ''), 'Autor') AS author_name, c.name AS category_name
-             FROM {$postsFrom}
+            // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- nur Platzhalter (?), Werte gebunden; Autor-Rückfall als Literal aus dem Sprachkatalog
+            "SELECT p.*, " . \cms_post_author_name_sql($locale) . " AS author_name, c.name AS category_name
+             FROM ({$pickSql}) pick
+             JOIN {$prefix}posts p ON p.id = pick.id
              LEFT JOIN {$prefix}users u ON u.id = p.author_id
              LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
-             WHERE {$where}
-             ORDER BY COALESCE(p.published_at, p.created_at) DESC
-             LIMIT ?",
+             ORDER BY pick.sort_at DESC, pick.id DESC",
             $params
         ) ?: [];
 

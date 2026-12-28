@@ -9,7 +9,9 @@ declare(strict_types=1);
 
 namespace CMS\Services;
 
+use CMS\Auth;
 use CMS\Database;
+use CMS\Services\SiteTable\SiteTableExportGuard;
 use CMS\Services\SiteTable\SiteTableHubRenderer;
 use CMS\Services\SiteTable\SiteTableRepository;
 use CMS\Services\SiteTable\SiteTableTableRenderer;
@@ -34,6 +36,8 @@ final class SiteTableService
 
     private SiteTableTableRenderer $tableRenderer;
 
+    private SiteTableExportGuard $exportGuard;
+
     public static function getInstance(): self
     {
         return self::$instance ??= new self();
@@ -46,6 +50,7 @@ final class SiteTableService
         $this->templateRegistry = new SiteTableTemplateRegistry($this->repository);
         $this->hubRenderer = new SiteTableHubRenderer($this->templateRegistry);
         $this->tableRenderer = new SiteTableTableRenderer($this->templateRegistry);
+        $this->exportGuard = new SiteTableExportGuard($db, $db->getPrefix());
     }
 
     public function replaceShortcodes(string $content): string
@@ -137,9 +142,8 @@ final class SiteTableService
      */
     public function isHubDomain(string $domain): bool
     {
-        $table = $this->repository->getHubTableByDomain($domain);
-
-        return $table !== null && $this->isHubTable($table);
+        // AIHUB-13: über die gespeicherte Zuordnung Domain → ID, ohne Abfrage der Hub-Zeilen.
+        return $this->repository->getHubTableIdByDomain($domain) !== null;
     }
 
     public function getHubPageByDomain(string $domain, string $locale = 'de'): ?array
@@ -173,6 +177,13 @@ final class SiteTableService
         return $this->repository->getHubTableBySlug($slug) !== null;
     }
 
+    /**
+     * Liefert eine Tabelle als CSV oder JSON aus (beendet die Anfrage) oder gibt false zurück (Aufrufer sendet 404).
+     *
+     * Mit `$respectFrontendPermissions` (öffentliche Route) gelten die Export-Schalter der Tabelle und – ACCESS-02 –
+     * die Sichtbarkeit: anonym nur, wenn die Tabelle in einem öffentlich sichtbaren Inhalt eingebunden ist
+     * ({@see SiteTableExportGuard}); wer Seitentabellen verwalten darf, lädt jede Tabelle herunter (nicht zwischengespeichert).
+     */
     public function streamExportById(int $tableId, string $format, bool $respectFrontendPermissions = true): bool
     {
         $table = $this->repository->getTableById($tableId);
@@ -180,7 +191,34 @@ final class SiteTableService
             return false;
         }
 
-        return $this->tableRenderer->streamExport($table, $format, $respectFrontendPermissions, [$this, 'sanitizeSlug']);
+        // ACCESS-02: Format und Export-Schalter vor der Einbindungsprüfung – deren LIKE-Suche über Beiträge, Seiten,
+        // Wissensdatenbank und Tabellen läuft sonst für jede anonyme Anfrage, auch wenn der Export ohnehin aus ist.
+        if ($respectFrontendPermissions && !$this->tableRenderer->isExportEnabled($table, $format)) {
+            return false;
+        }
+
+        if ($respectFrontendPermissions && !$this->isHubTable($table) && !$this->exportGuard->isPubliclyEmbedded($tableId)) {
+            if (!$this->viewerCanManageTables()) {
+                return false;
+            }
+            if (!headers_sent()) {
+                header('Cache-Control: private, no-store');
+            }
+        }
+
+        // ACCESS-01: sanitizeSlug ist privat; als Array-Callable auf diese Methode ist sie im Renderer nicht aufrufbar
+        // (TypeError, HTTP 500). Die First-Class-Callable-Syntax bindet den Gültigkeitsbereich dieser Klasse.
+        return $this->tableRenderer->streamExport($table, $format, $respectFrontendPermissions, $this->sanitizeSlug(...));
+    }
+
+    /** Wie der Admin-Bereich „Seitentabellen“: Administrator mit `manage_settings`. */
+    private function viewerCanManageTables(): bool
+    {
+        try {
+            return Auth::isAdmin() && Auth::instance()->hasCapability('manage_settings');
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     public function resolveContentLastModified(string $content, string $fallback = ''): string

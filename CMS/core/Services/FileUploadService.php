@@ -129,7 +129,8 @@ final class FileUploadService
             $quotaLimit = Media\MemberUploadQuota::limitBytes();
             if ($quotaLimit > 0) {
                 $quotaLock = Media\MemberUploadQuota::lock($userId);
-                $quotaUsed = $mediaService->managedDirectoryBytes($memberRoot);
+                // Audit 4.3.6 FILES-05: Das Kontingent umfasst auch die Editor.js-Bilder des Mitglieds (editorjs/user-<id>).
+                $quotaUsed = $mediaService->memberUploadBytes($userId);
                 if (!Media\MemberUploadQuota::allows($quotaUsed, (int) ($uploadFile['size'] ?? 0), $quotaLimit)) {
                     Media\MemberUploadQuota::release($quotaLock);
 

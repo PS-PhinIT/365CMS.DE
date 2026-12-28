@@ -33,32 +33,29 @@ final class MonitoringTrendService
         $this->prefix = $this->db->getPrefix();
     }
 
+    /**
+     * Legt `monitoring_trends` an, falls sie fehlt. Seit Schema v29 (4.3.6, REFS-25) gehört die Tabelle zum Kernschema
+     * (SchemaManager::FEATURE_TABLES_V29) und entsteht bei Neuinstallation und Update; hier nur noch als Rückfall für den
+     * Cron-Snapshot, mit derselben Definition.
+     */
     public function ensureTables(): void
     {
         try {
-            $this->db->getPdo()->exec(
-                "CREATE TABLE IF NOT EXISTS {$this->prefix}monitoring_trends (
-                    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-                    captured_hour DATETIME NOT NULL,
-                    captured_at DATETIME NOT NULL,
-                    response_time_ms INT UNSIGNED DEFAULT NULL,
-                    response_status_code SMALLINT UNSIGNED DEFAULT NULL,
-                    response_has_error TINYINT(1) NOT NULL DEFAULT 0,
-                    disk_used_percent DECIMAL(5,2) DEFAULT NULL,
-                    disk_free_bytes BIGINT UNSIGNED DEFAULT NULL,
-                    disk_total_bytes BIGINT UNSIGNED DEFAULT NULL,
-                    cron_last_run_at DATETIME DEFAULT NULL,
-                    cron_lag_minutes INT UNSIGNED DEFAULT NULL,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-                    UNIQUE KEY uniq_captured_hour (captured_hour),
-                    INDEX idx_captured_at (captured_at)
-                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
-            );
+            $charset = defined('DB_CHARSET') ? (string) DB_CHARSET : 'utf8mb4';
+            $this->db->getPdo()->exec(\CMS\SchemaManager::getSchemaQueries($this->prefix, $charset)['monitoring_trends']);
             $this->trendTableExists = true;
         } catch (\Throwable) {
             // Komfortfunktion: darf die Runtime nicht blockieren.
         }
+    }
+
+    /**
+     * Gibt es die Tabelle `monitoring_trends`? Ein Ergebnis je Request. Leser (Systeminfo, Monitor-Seiten) fragen vorher hier,
+     * statt eine fehlende Tabelle per Ausnahme abzufangen: `Database` protokolliert jede fehlgeschlagene Abfrage (REFS-25).
+     */
+    public function hasTrendTable(): bool
+    {
+        return $this->trendTableExists();
     }
 
     /** @return array<string, mixed> */
@@ -401,15 +398,8 @@ final class MonitoringTrendService
         }
 
         try {
-            $table = $this->prefix . 'monitoring_trends';
-            $quotedTable = $this->db->getPdo()->quote($table);
-            if (!is_string($quotedTable)) {
-                $this->trendTableExists = false;
-                return false;
-            }
-
-            $result = $this->db->getPdo()->query('SHOW TABLES LIKE ' . $quotedTable);
-            $this->trendTableExists = $result !== false && $result->fetchColumn() !== false;
+            // information_schema statt SHOW TABLES LIKE: „_“ im Präfix wäre dort ein Platzhalter.
+            $this->trendTableExists = $this->db->tableExists($this->prefix . 'monitoring_trends');
         } catch (\Throwable) {
             $this->trendTableExists = false;
         }

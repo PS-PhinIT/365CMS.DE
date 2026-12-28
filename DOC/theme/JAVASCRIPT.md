@@ -1,10 +1,10 @@
 # 365CMS Projektdokumentation | Theme: JavaScript
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Referenz-Theme:** `cms-default` 1.1.1
+> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Referenz-Theme:** `cms-default` 1.2.0
 
 ## English (summary)
 
-Theme JavaScript must be external, deferred and compatible with the strict CSP (nonce-based `script-src`, Trusted Types, no inline handlers, no `eval`). `cms-default` ships one file, `js/theme.js` (vanilla JS, no dependencies), loaded in `before_footer` with a version query (`?v=1.1.1`) or through `AssetOptimizerService` when minification is enabled. Core scripts for consent, analytics, web vitals, PhotoSwipe and site tables are injected by the core via `head`/`body_end`.
+Theme JavaScript must be external, deferred and compatible with the strict CSP (nonce-based `script-src`, Trusted Types, no inline handlers, no `eval`). `cms-default` ships one file, `js/theme.js` (vanilla JS, no dependencies), loaded in `before_footer` with a version query (`?v=1.2.0`) or through `AssetOptimizerService` when minification is enabled. Core scripts for consent, analytics, web vitals, PhotoSwipe and site tables are injected by the core via `head`/`body_end`.
 
 ## Deutsch
 
@@ -27,18 +27,15 @@ Theme JavaScript must be external, deferred and compatible with the strict CSP (
 | Bereich | Verhalten | Auslöser im Markup |
 |---|---|---|
 | Suche | Typ- und Sortierauswahl schicken das Formular sofort ab | `data-search-autosubmit` |
-| Mobile Navigation | Öffnen/Schließen, ESC, Fokus | `#navToggle`, mobiles Menü |
-| Dropdown-Navigation | Hover/Klick, Tastatur, Schließen bei Klick außerhalb | Menüeinträge mit Untermenü |
-| Sticky Header | Schatten beim Scrollen | Header-Element |
-| Header-Suche | Suchleiste ein-/ausblenden | Such-Button |
-| Passwort-Anzeige | Sichtbarkeit umschalten (Theme-Loginseiten) | Passwort-Toggle |
-| Teilen | Link in die Zwischenablage kopieren | Copy-Link-Buttons |
-| Nach oben | Button nach Scrollen einblenden | Scroll-To-Top |
-| Cookie-Banner (Theme) | nur wenn kein zentraler Consent aktiv ist; Cookie `meridian_cookie_consent` | `#cookieBanner`, `#cookieAccept`, `#cookieDecline` |
-| Lazy Loading | `IntersectionObserver` für `img[loading="lazy"]`; vorhandenes `data-src` wird übernommen, Klasse `loaded` gesetzt | `img[loading="lazy"]` |
-| Anker-Scroll | weiches Scrollen zu `#ziel` | interne Anker |
-| Hinweise | automatisches Ausblenden | `data-autohide` |
-| Lesefortschritt | Fortschrittsbalken in Beiträgen (optional) | Beitragsseite |
+| Mobile Navigation | Öffnen/Schließen, Escape, Fokus; der Rest der Seite ist bei offenem Menü `inert` | `#navToggle`, `#mobileNavPanel` |
+| Untermenüs | setzt `aria-haspopup="true"` und `aria-expanded` am Link des Menüpunkts (offen bei Zeiger oder Tastaturfokus); Escape schließt das Untermenü und setzt den Fokus auf den Menüpunkt. Ohne Skript öffnet CSS das Untermenü bei `:hover` und `:focus-within` | `.nav-group` mit `.nav-dropdown` im Header |
+| Escape | schließt nur, was offen ist (Mobilmenü bzw. Header-Suche); den Fokus setzt es nur dann auf den Menü- bzw. Suchknopf, wenn er im geschlossenen Menü bzw. in der Suche war. In Formularfeldern bleibt der Fokus, wo er ist, auch wenn die Header-Suche noch offen war (sie schließt dann) (seit 4.3.6) | – |
+| Header-Suche | Suchleiste ein-/ausblenden | `#searchToggle`, `#headerSearch` |
+| Passwort-Anzeige | Sichtbarkeit umschalten (Theme-Loginseiten) | `.form-password-toggle` |
+| Nach oben | Button nach Scrollen einblenden; weiches Scrollen nur ohne `prefers-reduced-motion: reduce` | `#scrollTop` |
+| Sprunglink und Anker | scrollt unter den Header, setzt den Fokus auf das Ziel (ohne Fokusreihenfolge: `tabindex="-1"`) und den Hash per `history.replaceState`; weiches Scrollen nur ohne `prefers-reduced-motion: reduce` (seit 4.3.6, WCAG 2.4.1) | `.skip-link`, interne Anker `a[href^="#"]` |
+
+Seit 4.3.6 enthält `theme.js` keinen Code mehr für Markup, das das Theme nicht ausgibt (Dropdowns `.nav-item.has-dropdown`, `#site-header`, Teilen-Knopf `.share-btn--copy`, eigener Cookie-Banner `#cookieBanner`, `data-src`-Nachladen, Lesefortschritt `#readingProgress`). Den Cookie-Hinweis des Themes (`#cms-cookie-bar`) steuert sein eigenes Inline-Skript in `functions.php`, den zentralen Consent der Core.
 
 ### Skripte des Cores im Frontend
 

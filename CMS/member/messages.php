@@ -121,7 +121,6 @@ include __DIR__ . '/partials/header.php';
                             <input type="hidden" name="action" value="message_send">
                             <input type="hidden" name="csrf_token" value="<?= $e($messagesToken) ?>">
                             <input type="hidden" name="parent_id" value="<?= $selectedThreadId /* nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- Ganzzahl */ ?>">
-                            <input type="hidden" name="recipient" value="<?= $replyRecipient /* nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- Ganzzahl */ ?>">
                             <div class="mb-3">
                                 <label class="form-label" for="reply_subject"><?= $e($t('member.messages.subject')) ?></label>
                                 <input type="text" class="form-control" id="reply_subject" name="subject" maxlength="255" value="<?= $e(($thread[0]->subject ?? '') !== '' ? $thread[0]->subject : $t('member.messages.reply_subject')) /* nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- über $e() maskiert */ ?>">

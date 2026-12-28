@@ -24,6 +24,7 @@ final class OrdersDashboardData
         private array $users,
         private array $renewalInsights,
         private array $history,
+        private array $pagination = [],
     ) {
     }
 
@@ -38,6 +39,7 @@ final class OrdersDashboardData
             'users' => $this->users,
             'renewal_insights' => $this->renewalInsights,
             'history' => $this->history,
+            'pagination' => $this->pagination,
         ];
     }
 }
@@ -84,7 +86,6 @@ class OrdersModule
         'refunded' => [],
     ];
     private const array ALLOWED_BILLING_CYCLES = ['monthly', 'yearly', 'lifetime'];
-    private const int MAX_ORDERS = 200;
     private const int MAX_ASSIGNMENTS = 150;
     private const int MAX_USERS = 500;
     private const int MAX_EXPORT_ROWS = 5000;
@@ -225,27 +226,37 @@ class OrdersModule
         return null;
     }
 
-    public function getData(string $statusFilter = ''): OrdersDashboardData
+    /**
+     * Audit 4.3.6 (PERF-03, PERF-13): Bestellungen seitenweise (`$page`, `$perPage` aus CMS\Http\ListPagination) statt fest
+     * der neuesten 200; ältere Bestellungen waren vorher nicht erreichbar.
+     */
+    public function getData(string $statusFilter = '', int $page = 1, int $perPage = 0): OrdersDashboardData
     {
+        $perPage = $perPage > 0 ? $perPage : \CMS\Http\ListPagination::PAGE_SIZES[0];
         if (!$this->canAccess()) {
-            return new OrdersDashboardData([], $this->defaultStats(), '', [], [], [], $this->defaultRenewalInsights(), $this->defaultHistoryState());
+            return new OrdersDashboardData([], $this->defaultStats(), '', [], [], [], $this->defaultRenewalInsights(), $this->defaultHistoryState(), \CMS\Http\ListPagination::resolve(0, 1, $perPage));
         }
 
         $table = $this->prefix . 'orders';
         $planColumn = $this->getOrderPlanColumn($table);
         $statusFilter = $this->normalizeStatus($statusFilter);
-        $orders = $this->mapOrderRows($this->fetchOrders($table, $planColumn, $statusFilter));
+        $stats = $this->buildStats($table);
+        // Ohne Filter ist die Gesamtzahl schon gezählt (Kennzahl „Gesamt“), mit Filter eine Zählung mit demselben WHERE wie die Liste.
+        $filteredTotal = $statusFilter === '' ? (int) $stats['total'] : $this->countOrders($table, $statusFilter);
+        $paging = \CMS\Http\ListPagination::resolve($filteredTotal, $page, $perPage);
+        $orders = $this->mapOrderRows($this->fetchOrders($table, $planColumn, $statusFilter, $paging['per_page'], $paging['offset']));
         $assignments = $this->mapRows($this->fetchAssignments());
 
         return new OrdersDashboardData(
             $orders,
-            $this->buildStats($table),
+            $stats,
             $statusFilter,
             $assignments,
             $this->mapRows($this->fetchPlans()),
             $this->mapRows($this->fetchUsers()),
             $this->buildRenewalInsights(),
             $this->buildHistoryState($orders, $assignments),
+            $paging,
         );
     }
 
@@ -454,16 +465,9 @@ class OrdersModule
     /**
      * @return list<object>
      */
-    private function fetchOrders(string $table, ?string $planColumn, string $statusFilter): array
+    private function fetchOrders(string $table, ?string $planColumn, string $statusFilter, int $limit, int $offset): array
     {
-        $where = '';
-        $params = [];
-
-        if ($statusFilter !== '') {
-            $filterStatuses = $this->getDatabaseStatusesForFilter($statusFilter);
-            $where = ' WHERE o.status IN (' . implode(', ', array_fill(0, count($filterStatuses), '?')) . ')';
-            $params = $filterStatuses;
-        }
+        [$where, $params] = $this->orderStatusWhere($statusFilter);
 
         $planSelect = $planColumn !== null
             ? "o.{$planColumn} AS linked_plan_id, o.{$planColumn} AS plan_id, o.{$planColumn} AS package_id,"
@@ -478,10 +482,32 @@ class OrdersModule
              LEFT JOIN {$this->prefix}users u ON o.user_id = u.id
              {$planJoin}
              {$where}
-             ORDER BY o.created_at DESC
-             LIMIT " . self::MAX_ORDERS,
+             ORDER BY o.created_at DESC, o.id DESC
+             LIMIT " . max(1, $limit) . ' OFFSET ' . max(0, $offset),
             $params
         ) ?: [];
+    }
+
+    private function countOrders(string $table, string $statusFilter): int
+    {
+        [$where, $params] = $this->orderStatusWhere($statusFilter);
+
+        return (int) ($this->db->get_var("SELECT COUNT(*) FROM {$table} o{$where}", $params) ?? 0);
+    }
+
+    /**
+     * WHERE-Teil und Parameter der Bestellliste für einen Statusfilter (leer = alle).
+     *
+     * @return array{0: string, 1: list<string>}
+     */
+    private function orderStatusWhere(string $statusFilter): array
+    {
+        if ($statusFilter === '') {
+            return ['', []];
+        }
+        $filterStatuses = $this->getDatabaseStatusesForFilter($statusFilter);
+
+        return [' WHERE o.status IN (' . implode(', ', array_fill(0, count($filterStatuses), '?')) . ')', $filterStatuses];
     }
 
     /**

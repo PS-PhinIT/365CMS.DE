@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Diagnose & Protokolle
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Stable
+> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** Stable
 > **Routen:** `/admin/diagnose`, `/admin/monitor-assets`, `/admin/cms-logs`, `/admin/logs`, `/admin/logs/{operational,security-audit,php-errors,channels}` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_system_info`
 
 ## English (summary)
@@ -22,7 +22,7 @@ Diagnostic screens are rendered by `CMS/admin/system-monitor-page.php` (sections
 | Aktion | Wirkung |
 |---|---|
 | `clear_cache` | Datei-/APCu-Cache leeren |
-| `optimize_db` | `OPTIMIZE TABLE` für CMS-Tabellen; seit 4.3.4 unter der Sperre `schema` wie `create_tables` (während eines Datenbank-Updates oder einer Wiederherstellung „… läuft bereits seit …“) |
+| `optimize_db` | `OPTIMIZE TABLE` für CMS-Tabellen; seit 4.3.4 unter der Sperre `schema` wie `create_tables` (während eines Datenbank-Updates oder einer Wiederherstellung „… läuft bereits seit …“). Seit 4.3.6 nur Tabellen mit exakt dem eigenen Präfix (vorher wirkte `_` im Präfix als Platzhalter) |
 | `create_tables` | fehlende Tabellen aus `SchemaManager` anlegen; seit 4.3.3 unter der Sperre `schema` (läuft ein Datenbank-Update, eine Wiederherstellung oder eine andere Reparatur, meldet die Aktion „… läuft bereits seit …“ und ändert nichts; ist die Sperrdatei nicht anlegbar, auch bei einem für alle beschreibbaren Sperrverzeichnis, bricht sie mit Ursache und Abhilfe ab, `lock_unavailable`, statt wie die automatische Migration ohne Sperre zu laufen) |
 | `repair_tables` | jede Tabelle mit `CHECK TABLE` prüfen und nur auffällige reparieren (ausdrückliche Tabellenprüfung; kann bei großen Tabellen dauern); seit 4.3.3 unter der Sperre `schema` wie `create_tables` |
 | `export_diagnostic_report` | Diagnosebericht (System, Datenbank, letzte Logs) als Datei herunterladen: zum Weitergeben an den Support. Geheimnisse (Token, Passwörter, Schlüssel, `Authorization`, Cron-Token in URLs) sind redigiert; seit 4.2.18 sind E-Mail-Adressen auf die Domain (`***@example.org`) und IP-Adressen wie bei Seitenaufrufen gekürzt (IPv4 letztes Oktett, IPv6 48 Bit). Absolute Serverpfade und Hostname bleiben enthalten |
@@ -30,7 +30,7 @@ Diagnostic screens are rendered by `CMS/admin/system-monitor-page.php` (sections
 
 ### Diagnose: Assets (`/admin/monitor-assets`)
 
-Eine Tabelle aller mitgelieferten Bibliotheken unter `CMS/assets/` und der eigenen Editor.js-Module: Name mit Zweck, Kategorie, Version in 365CMS, Lizenz, Pfad, Größe sowie GitHub- und Website-Link. Schriften sowie CSS und JS des CMS stehen nicht darin. Eigene Module stehen oben, tragen das Badge „Eigenes Modul“ (angepasste Pakete „Angepasst“) und verweisen auf das 365CMS-Repository. Dazu je Paket, welche Funktion es verwendet, der neueste Upstream-Stand (gepflegter Wert mit Prüfdatum, keine Live-Abfrage), bei angepassten Paketen die Art der Anpassung und bei PHP-Bibliotheken, ob sie sich auf diesem Server laden lassen. Suche und Kategoriefilter grenzen die Liste ein; fehlt die Datei, steht „Datei fehlt“ statt der Größe. Quelle ist `CMS\AssetInventory`; Details zu den Bibliotheken: [../../assets/README.md](../../assets/README.md).
+Eine Tabelle aller mitgelieferten Bibliotheken unter `CMS/assets/` und der eigenen Editor.js-Module: Name mit Zweck, Kategorie, Version in 365CMS, Lizenz, Pfad, Größe sowie GitHub- und Website-Link. Schriften sowie CSS und JS des CMS stehen nicht darin. Eigene Module stehen oben, tragen das Badge „Eigenes Modul“ (angepasste Pakete „Angepasst“) und verweisen auf das 365CMS-Repository. Dazu je Paket, welche Funktion es verwendet, der neueste Upstream-Stand (gepflegter Wert mit Prüfdatum, keine Live-Abfrage), bei angepassten Paketen die Art der Anpassung und bei PHP-Bibliotheken, ob sie sich auf diesem Server laden lassen. Suche und Kategoriefilter grenzen die Liste ein; fehlt die Datei, steht „Datei fehlt“ statt der Größe. Quelle ist `CMS\AssetInventory`; Details zu den Bibliotheken: [../../assets/README.md](../../assets/README.md). Seit 4.3.6 nennt die Spalte „Größe“ bei eigenen Modulen zusätzlich die Größe der ausgelieferten minifizierten Fassung (`.min`), sofern sie zur Quelle passt.
 
 ### Fehlerreports
 
@@ -53,6 +53,7 @@ Viele Admin-Fehlermeldungen bieten „Fehler melden“ an. Der Bericht wird übe
 | Komponente | Ziel | Hinweise |
 |---|---|---|
 | `CMS\Logger` | `CMS/logs/<kanal>-JJJJ-MM-TT.log` | Kanäle über `Logger::instance()->withChannel('admin.posts')`; Mindest-Level `WARNING`, mit `CMS_DEBUG` `DEBUG` oder per Konstante `LOG_LEVEL` (Groß-/Kleinschreibung egal; ein unbekannter Wert gilt als nicht gesetzt); ab `CRITICAL` zusätzlich ins Audit-Log |
+| Editor-Skripte (Browser) | Browser-Konsole | Status-Meldungen von `editor-init.js` und `admin-content-editor.js` (`info`/`log`, z. B. `[EditorJS] [EJS-CHAIN-…]`) erscheinen seit 4.3.6 nur mit `CMS_DEBUG`: Admin- und Mitgliederbereich setzen dann `data-cms-debug="1"` am `<body>`. Warnungen und Fehler erscheinen immer |
 | `CMS\AuditLogger` | `cms_audit_log` | Kategorien `auth`, `content`, `theme`, `plugin`, `user`, `setting`, `media`, `system`, `security` |
 | Sicherheitsereignisse | `cms_security_log` | Firewall, Anti-Spam, Formulare, Community; volle IP-Adresse, seit 4.2.17 nach 7 Tagen gelöscht (Regel `security_log`) |
 | Vorprüfung | `CMS/logs/preflight-JJJJ-MM-TT.log` | seit 4.3.2: Wirft eine Einzelprüfung von `Ops\Preflight` (Update-Seite, `cli.php check` und andere Befehle), steht hier Profil, Prüfung, Klasse, Meldung und Fundstelle der Ausnahme; die Zeile der Vorprüfung meldet nur „Prüfung fehlgeschlagen“ |

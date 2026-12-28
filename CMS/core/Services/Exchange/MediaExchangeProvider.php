@@ -167,7 +167,7 @@ final class MediaExchangeProvider implements ExchangeProvider
         if ($realRoot === false || $realDirectory === false || !str_starts_with($realDirectory . DIRECTORY_SEPARATOR, rtrim($realRoot, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR)) {
             return new ImportResult(ImportResult::FAILED, null, (string) __('exchange.error.media_type'));
         }
-        if (!copy($source, $absolute)) {
+        if (!$this->writeImportedFile($source, $absolute)) {
             return new ImportResult(ImportResult::FAILED, null, (string) __('exchange.error.save'));
         }
 
@@ -178,6 +178,40 @@ final class MediaExchangeProvider implements ExchangeProvider
     }
 
     // ── Intern ──────────────────────────────────────────────────────────────
+
+    /**
+     * Audit 4.3.6 FILES-11: copy() folgte einem vorhandenen symbolischen Link mit dem Zielnamen und schrieb in dessen Ziel
+     * außerhalb von uploads/. Jetzt: Ziel als Link oder Ordner ablehnen, in eine versteckte Zwischendatei im Zielordner
+     * kopieren und per rename() an den Platz setzen (rename ersetzt einen Eintrag, folgt aber keinem Link).
+     *
+     * tempnam() weicht still in das System-Temp-Verzeichnis aus, wenn der Zielordner nicht beschreibbar ist. rename()
+     * über Dateisystemgrenzen kopiert dann und folgt dabei einem inzwischen angelegten Link. Die Zwischendatei muss
+     * deshalb im (aufgelösten) Zielordner liegen, sonst wird abgebrochen.
+     */
+    private function writeImportedFile(string $source, string $absolute): bool
+    {
+        if (is_link($absolute) || is_dir($absolute)) {
+            return false;
+        }
+
+        $directory = realpath(dirname($absolute));
+        $temporary = $directory === false ? false : @tempnam($directory, '.cms-import-');
+        if ($temporary === false) {
+            return false;
+        }
+        if (dirname($temporary) !== $directory) {
+            @unlink($temporary);
+
+            return false;
+        }
+        if (!@copy($source, $temporary) || !@chmod($temporary, 0644) || is_link($absolute) || !@rename($temporary, $absolute)) {
+            @unlink($temporary);
+
+            return false;
+        }
+
+        return true;
+    }
 
     /** @return list<array<string, mixed>> */
     private function inventory(): array

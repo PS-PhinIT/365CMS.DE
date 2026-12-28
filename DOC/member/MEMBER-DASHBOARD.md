@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Mitglieder-Dashboard
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
+> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
 > **Kurzbeschreibung:** Referenz für Dashboard-Runtime, Bereiche, Widgets, Reihenfolge, Plugin-Integration, Benachrichtigungen, Favoriten und Sprachtexte des Core-Mitgliederbereichs (Code-Stand 4.3.2).
 
 # 365CMS Member Dashboard
@@ -63,7 +63,7 @@ Ist das Dashboard abgeschaltet, führen `/member` und `/member/dashboard` mit ei
 |---|---|
 | `CMS\Services\NotificationService` | `create(int $userId, string $type, string $title, string $message = '', string $url = ''): int`, `markRead(int $userId, int $id): bool`, `markAllRead(int $userId): int`, `countUnread(int $userId): int`, `getRecent(int $userId, int $limit = 20, bool $unreadOnly = false): array`, `isTypeEnabledForUser(int $userId, string $type): bool` |
 | `CMS\Services\MemberContentService` | `getContentStats(int $userId): array{favorites,comments,posts}`, `getRecentComments(int $userId, int $limit = 5): array`, `getFavoritePosts(int $userId, int $limit = 20): array`, `isFavorite()`, `toggleFavorite(int $userId, int $postId): bool`, `removeFavorite(int $userId, int $postId): bool` |
-| `CMS\Services\MemberService` (neu/öffentlich) | `getRecentActivity()`, `getMemberOrders()`, `resolveMessageRecipientId()`, `setUserMeta()`, `flushUserMetaCache()`, `normalizeNotificationPreferences()`; `getUserMeta()` mit Request-Cache |
+| `CMS\Services\MemberService` (neu/öffentlich) | `getRecentActivity()`, `getMemberOrders()`, `resolveMessageRecipientId()` (nur Benutzername, seit 4.3.6), `canReceiveMessageFrom()`, `setUserMeta()`, `flushUserMetaCache()`, `normalizeNotificationPreferences()`; `getUserMeta()` mit Request-Cache |
 | `CMS\Member\MemberSanitizer` | gemeinsame Prüfungen für Farbe, Link, Asset, Text, Datum, Telefon, Anker, Benachrichtigungs-URL |
 | `CMS\Member\MemberI18n` | `t($key, $params)`, `locale()`, `formatDate()`, `relative()` |
 

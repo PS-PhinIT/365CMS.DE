@@ -49,8 +49,16 @@ final class EditorJsAssetService
         'drag-drop.umd.js',
     ];
 
-    /** @var string[] */
-    private const EDITOR_CSS_FILES = [];
+    /**
+     * Stylesheets des Editors, relativ zu ASSETS_PATH. editor-ui.css enthält Rahmen, Schnellleiste, Block-Tools,
+     * Mediathek-Auswahl und Link-Panel; sie wird überall geladen, wo ein Editor steht – auch im Mitgliederbereich, der
+     * admin.css nicht lädt (Audit 4.3.6, AJS-02).
+     *
+     * @var string[]
+     */
+    private const EDITOR_CSS_FILES = [
+        'css/editor-ui.css',
+    ];
 
     public function render(string $name, string $content = '', array $settings = []): string
     {
@@ -552,9 +560,9 @@ final class EditorJsAssetService
         $urls = [];
 
         foreach (self::EDITOR_CSS_FILES as $file) {
-            $assetPath = defined('ASSETS_PATH') ? ASSETS_PATH . 'editorjs/' . $file : null;
+            $assetPath = defined('ASSETS_PATH') ? ASSETS_PATH . $file : null;
             if ($assetPath !== null && file_exists($assetPath)) {
-                $urls[] = $this->buildAssetUrl('editorjs/' . $file);
+                $urls[] = $this->buildAssetUrl($file);
             }
         }
 

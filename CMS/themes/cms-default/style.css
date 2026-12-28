@@ -1,7 +1,7 @@
 /*
 Theme Name: Meridian CMS Default
 Description: Das offizielle CMS-Default Theme – editorial, klar, charakterstark. Warm Off-White + Near-Black + Deep Amber. Ideal für Blogs, Magazine und Wissensportale.
-Version: 1.1.1
+Version: 1.2.0
 Author: PHINIT.DE / Andreas Hepp
 Author URI: https://phinit.de
 Tags: editorial, magazine, blog, responsive, cms, default
@@ -27,6 +27,7 @@ Based on: Meridian prototype
   --surface-tint: #f2f1ec;
   --rule:         #e2e0d8;
   --rule-heavy:   #c8c6bc;
+  --input-border: #8a887f;      /* Rahmen der Eingabefelder: 3,5:1 auf Weiß, 3,3:1 auf --ground (WCAG 1.4.11) */
   --accent:       #c0862a;      /* deep amber – distinctive, not AI-purple */
   --accent-text:  #8f5f15;      /* Akzent als Textfarbe, WCAG AA auf hellen Flächen */
   --accent-light: #fdf3e3;
@@ -35,6 +36,8 @@ Based on: Meridian prototype
   --code-border:  #2e2e2a;
   --tag-bg:       #edece6;
   --tag-color:    #5a5a52;
+
+  color-scheme:   light;        /* Formularelemente und Bildlaufleisten hell, auch bei dunklem System (kein Dunkelmodus) */
 
   --font-serif:   'Libre Baskerville', Georgia, serif;
   --font-sans:    'DM Sans', system-ui, sans-serif;
@@ -1357,7 +1360,7 @@ img { display: block; max-width: 100%; }
 .form-field { display: flex; flex-direction: column; gap: .28rem; }
 .form-field label { font-size: .72rem; font-weight: 600; color: var(--ink-muted); }
 .form-field input, .form-field textarea {
-  background: var(--surface); border: 1px solid var(--rule-heavy);
+  background: var(--surface); border: 1px solid var(--input-border);
   border-radius: var(--r); padding: .45rem .7rem;
   font-family: var(--font-sans); font-size: .82rem; color: var(--ink);
   outline: none; transition: border-color .13s;
@@ -1854,7 +1857,7 @@ img { display: block; max-width: 100%; }
   font-family: var(--font-serif);
   font-size: 1rem; font-weight: 700;
   line-height: 1.35; color: var(--ink);
-  margin-bottom: .3rem; letter-spacing: -.01em;
+  margin-top: 0; margin-bottom: .3rem; letter-spacing: -.01em;
 }
 .art-title a:hover { color: var(--accent-text, var(--accent)); }
 .art-excerpt { font-size: .78rem; color: var(--ink-muted); line-height: 1.6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1951,6 +1954,24 @@ img { display: block; max-width: 100%; }
   font-size: .8rem; font-weight: 600; cursor: pointer; transition: opacity .15s;
 }
 .newsletter-widget button:hover { opacity: .88; }
+/* 1.2.0 (THEME-20): Widget verlinkt die Anmeldeseite des Newsletter-Moduls statt eines Formulars. */
+.newsletter-widget__button {
+  display: block; width: 100%; background: var(--accent); border-radius: var(--r);
+  padding: .5rem; color: #fff; font-family: var(--font-sans); text-align: center; text-decoration: none;
+  font-size: .8rem; font-weight: 600; transition: opacity .15s;
+}
+.newsletter-widget__button:hover, .newsletter-widget__button:focus-visible { opacity: .88; color: #fff; }
+/* 1.2.0 (THEME-02): Übersichtsseiten /sitemap und /authors */
+.html-sitemap__section { margin-bottom: 2rem; }
+.html-sitemap__section h2 { font-family: var(--font-serif); font-size: 1.15rem; margin: 0 0 .75rem; }
+.html-sitemap__list { list-style: none; margin: 0; padding: 0; columns: 2 18rem; column-gap: 2rem; }
+.html-sitemap__list li { break-inside: avoid; padding: .2rem 0; font-size: .9rem; }
+.html-sitemap__list .html-sitemap__meta { color: var(--ink-muted); font-size: .78rem; margin-left: .35rem; }
+.authors-index { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: var(--card-gap, 1.25rem); }
+.authors-index__item { display: flex; gap: .85rem; align-items: flex-start; padding: 1rem; background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r); }
+.authors-index__item h2 { font-family: var(--font-serif); font-size: 1rem; margin: 0 0 .2rem; }
+.authors-index__item p { margin: .35rem 0 0; font-size: .82rem; color: var(--ink-soft); line-height: 1.55; }
+.authors-index__count { font-size: .75rem; color: var(--ink-muted); }
 .recent-item { display: flex; gap: .75rem; padding: .65rem 0; border-bottom: 1px solid var(--rule); }
 .recent-item:last-child { border-bottom: none; padding-bottom: 0; }
 .recent-num { font-family: var(--font-serif); font-size: 1.5rem; font-weight: 700; color: var(--rule-heavy); line-height: 1; min-width: 28px; text-align: right; flex-shrink: 0; padding-top: .15rem; }
@@ -2034,7 +2055,7 @@ img { display: block; max-width: 100%; }
 .badge-y { background: #fef9c3; color: #a16207; }
 .badge-g { background: #dcfce7; color: #16a34a; }
 .badge-b { background: #dbeafe; color: #1d4ed8; }
-.meridian-update-badge { display: inline-flex; align-items: center; padding: .05rem .3rem; border-radius: 999px; background: rgba(100,116,139,.10); color: var(--ink-ghost); font-family: var(--font-sans); font-size: .56rem; font-weight: 600; letter-spacing: .05em; line-height: 1.4; white-space: nowrap; }
+.meridian-update-badge { display: inline-flex; align-items: center; padding: .05rem .3rem; border-radius: 999px; background: rgba(100,116,139,.10); color: var(--ink-soft); font-family: var(--font-sans); font-size: .7rem; font-weight: 600; letter-spacing: .05em; line-height: 1.4; white-space: nowrap; }
 /* Kennzeichnung „Anzeige“ (4.3.5, S-07, D435-08): bewusst nicht dezent wie das Update-Badge. Weißer Text auf
    #9a3412 (Kontrast 7,3:1, unabhängig vom Untergrund), mindestens 0,7 rem, fett, Text statt Symbol. */
 .meridian-sponsored-badge { display: inline-flex; align-items: center; margin-right: .35rem; padding: .1rem .45rem; border-radius: 999px; background: #9a3412; color: #fff; font-family: var(--font-sans); font-size: .72rem; font-weight: 700; letter-spacing: .04em; line-height: 1.4; text-transform: uppercase; white-space: nowrap; vertical-align: middle; }
@@ -2104,7 +2125,7 @@ img { display: block; max-width: 100%; }
 .form-2col { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; margin-bottom: .75rem; }
 .form-field { display: flex; flex-direction: column; gap: .28rem; }
 .form-field label { font-size: .72rem; font-weight: 600; color: var(--ink-muted); }
-.form-field input, .form-field textarea { background: var(--surface); border: 1px solid var(--rule-heavy); border-radius: var(--r); padding: .45rem .7rem; font-family: var(--font-sans); font-size: .82rem; color: var(--ink); outline: none; transition: border-color .13s; }
+.form-field input, .form-field textarea { background: var(--surface); border: 1px solid var(--input-border); border-radius: var(--r); padding: .45rem .7rem; font-family: var(--font-sans); font-size: .82rem; color: var(--ink); outline: none; transition: border-color .13s; }
 .form-field input:focus, .form-field textarea:focus { border-color: var(--ink); }
 .form-field textarea { resize: vertical; min-height: 90px; }
 .form-full { grid-column: 1 / -1; }
@@ -2212,7 +2233,7 @@ img { display: block; max-width: 100%; }
 .form-group { margin-bottom: 1rem; }
 .form-label { display: flex; align-items: center; justify-content: space-between; font-size: .78rem; font-weight: 600; color: var(--ink-soft); margin-bottom: .35rem; }
 .form-label-link { font-size: .75rem; font-weight: 500; color: var(--accent-text, var(--accent)); }
-.form-control { width: 100%; background: var(--surface); border: 1px solid var(--rule-heavy); border-radius: var(--r); padding: .5rem .75rem; font-family: var(--font-sans); font-size: .88rem; color: var(--ink); outline: none; transition: border-color .13s; }
+.form-control { width: 100%; background: var(--surface); border: 1px solid var(--input-border); border-radius: var(--r); padding: .5rem .75rem; font-family: var(--font-sans); font-size: .88rem; color: var(--ink); outline: none; transition: border-color .13s; }
 .form-control:focus { border-color: var(--ink); }
 .form-control--sm { padding: .35rem .65rem; font-size: .82rem; }
 .form-text { font-size: .72rem; color: var(--ink-ghost); margin-top: .3rem; display: block; }
@@ -2250,9 +2271,6 @@ img { display: block; max-width: 100%; }
 .logout-form { display: flex; }
 .btn-ghost--button { -webkit-appearance: none; appearance: none; line-height: inherit; }
 .mobile-nav-link--button { -webkit-appearance: none; appearance: none; width: 100%; text-align: left; font-family: inherit; line-height: inherit; background: transparent; border: 0; border-left: 2px solid transparent; cursor: pointer; }
-
-/* === READING PROGRESS === */
-#readingProgress { position: fixed; top: 0; left: 0; height: 2px; width: 0; background: var(--accent); z-index: 1000; transition: width .1s; }
 
 /* === EMPTY STATE === */
 .empty-state { text-align: center; padding: 4rem 1.5rem; color: var(--ink-muted); }
@@ -2681,3 +2699,49 @@ textarea:focus-visible,
 }
 .card-body h3 a:hover { color: var(--accent-text, var(--accent)); }
 .newsletter-widget p { color: rgba(255,255,255,.75); }
+
+/* ── Barrierefreiheit und Darstellung (Audit 4.3.6, AP-436-11) ───────────── */
+/* Lange Wörter und Adressen brechen überall um, nicht nur in Titeln: Schlagwörter, Kategorien, Autorennamen und Kommentare von
+   Besuchern (Name, Text mit Adresse) verbreiterten sonst bei 320 px Sidebar und Beitrag. `anywhere` senkt auch die
+   Mindestbreite, damit schrumpfen Grid- und Flex-Spalten unter die Breite des längsten Worts (THEME-13). */
+body { overflow-wrap: anywhere; }
+/* Die Brotkrumen brechen in Zeilen um, statt alle Glieder zu stauchen: sonst würden auch kurze Glieder wie „Startseite“ und
+   „Blog“ bei schmalen Bildschirmen mitten im Wort getrennt. */
+.breadcrumb-inner { flex-wrap: wrap; row-gap: .15rem; }
+.content-main,
+.sidebar,
+.comment-body,
+.author-box-info,
+.breadcrumb-inner .cur { min-width: 0; }
+
+/* Untermenü nach Escape geschlossen, bis Fokus oder Zeiger es wieder öffnen (THEME-23, theme.js). */
+.nav-group.is-dismissed .nav-dropdown { display: none; }
+.nav-group.is-dismissed > a svg { transform: none; }
+
+/* Druckansicht: nur Titel und Inhalt, schwarz auf weiß, Ziele externer Links hinter dem Linktext (THEME-24). */
+@media print {
+  .skip-link,
+  .site-header,
+  .category-bar,
+  .mobile-nav-panel,
+  .mobile-nav-overlay,
+  .sidebar,
+  .share-btn,
+  .newsletter-widget,
+  .related-section,
+  .comment-form-wrap,
+  .site-footer,
+  #cms-cookie-bar,
+  #cms-cookie-consent-root,
+  .scroll-top { display: none !important; }
+  html, body { background: #fff !important; color: #000 !important; }
+  .site-main { padding-top: 0 !important; margin-top: 0 !important; }
+  .page-wrap { display: block !important; }
+  .content-main,
+  .post-body,
+  .post-body--detail { max-width: 100% !important; width: 100% !important; }
+  a { color: #000 !important; text-decoration: underline; }
+  a[href^="http"]::after { content: " (" attr(href) ")"; font-size: .85em; word-break: break-all; }
+  pre, blockquote, img, figure, table { break-inside: avoid; }
+  h1, h2, h3 { break-after: avoid; }
+}

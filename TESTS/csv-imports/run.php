@@ -263,6 +263,83 @@ T::run('Newsletter-Empfänger: Zeichensätze, Zeilentrennung, Obergrenze, Wieder
     T::check(!empty($run($exact)['success']), 'Kopfzeile zählt nicht zur Obergrenze (Gegenprobe mit kleiner Datei)');
 });
 
+T::run('Newsletter-Empfänger: Export unverändert wieder importierbar, Zuordnung über die Kopfzeile (CSV-01)', static function () use ($pdo): void {
+    require_once ABSPATH . 'admin/modules/newsletter/NewsletterModule.php';
+    $module = new NewsletterModule();
+    $import = new ReflectionMethod($module, 'importSubscribers');
+    $run = static fn (string $csv, string $mode = 'active'): array => $import->invoke($module, ['csv' => $csv, 'consent_confirmed' => '1', 'import_status' => $mode, 'segment' => 'general']);
+    $rows = static fn (): array => $pdo->query("SELECT email, first_name, status, segment_slug, locale FROM cms_newsletter_subscribers WHERE email LIKE '%@csv01.test' ORDER BY email")->fetchAll(PDO::FETCH_ASSOC);
+
+    // Versand abfangen (Bestätigungsmail für unbestätigte Zeilen), statt sendmail aufzurufen.
+    $mails = new ArrayObject();
+    $mailer = new class ($mails) extends \CMS\Services\MailService {
+        public function __construct(private ArrayObject $mails)
+        {
+        }
+
+        public function sendDetailed(string $to, string $subject, string $htmlBody, array $headers = []): array
+        {
+            $this->mails[] = $to;
+
+            return ['success' => true];
+        }
+    };
+    $mailInstance = new ReflectionProperty(\CMS\Services\MailService::class, 'instance');
+    $previousMailer = $mailInstance->getValue();
+    $mailInstance->setValue(null, $mailer);
+    $pdo->exec("INSERT INTO cms_newsletter_settings (setting_key, setting_value) VALUES ('segments', 'general|Allgemein\nnews|Neuigkeiten\nangebote|Angebote') ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)");
+    \CMS\Services\Newsletter\NewsletterSettings::reset();
+    $repo = \CMS\Services\Newsletter\NewsletterRepository::instance();
+    foreach ([
+        ['a@csv01.test', 'Anna', 'active', 'news', 'de'],
+        ['b@csv01.test', 'Ben', 'active', 'angebote', 'en'],
+        ['c@csv01.test', 'Cem', 'unsubscribed', 'angebote', 'de'],
+        ['d@csv01.test', 'Dora', 'bounced', 'news', 'de'],
+        ['e@csv01.test', '=Eva', 'pending', 'news', 'en'],
+    ] as [$email, $first, $status, $segment, $locale]) {
+        T::check(!empty($repo->saveSubscriber(['email' => $email, 'first_name' => $first, 'last_name' => 'Muster', 'status' => $status, 'segment_slug' => $segment, 'locale' => $locale, 'source' => 'admin'])['success']), 'Testabonnent ' . $email);
+    }
+    $before = $rows();
+
+    // Export wie exportSubscribers() (UTF-8 mit BOM, Kopf EXPORT_COLUMNS, Zellen exportCells()), alle Status.
+    $out = fopen('php://memory', 'w+b');
+    fwrite($out, "\xEF\xBB\xBF");
+    fputcsv($out, NewsletterModule::EXPORT_COLUMNS, ';', '"', '');
+    foreach ($repo->listSubscribers(['search' => 'csv01.test'], 0, 5000) as $row) {
+        fputcsv($out, NewsletterModule::exportCells($row), ';', '"', '');
+    }
+    rewind($out);
+    $export = (string) stream_get_contents($out);
+    fclose($out);
+    T::check(str_contains($export, "email;first_name;last_name;status;segment;language;") && str_contains($export, "\t=Eva"), 'Export: Kopfzeile mit Status in Spalte 4, Formel-Schutz aktiv');
+
+    // In eine leere Installation einlesen (Formular: „aktiv“).
+    $pdo->exec("DELETE FROM cms_newsletter_subscribers WHERE email LIKE '%@csv01.test'");
+    $result = $run($export);
+    T::same(sprintf((string) __('newsletter.admin.import_done'), 5, 0, 0), $result['message'] ?? null, '5 neu, 0 übersprungen, Kopfzeile nicht als ungültig gezählt');
+    T::same($before, $rows(), 'jeder Abonnent behält Thema, Sprache, Vorname und Status (abgemeldet und unzustellbar werden nicht reaktiviert)');
+    T::same(['e@csv01.test'], $mails->getArrayCopy(), 'Bestätigungsmail nur an die unbestätigte Adresse, keine an abgemeldete oder unzustellbare');
+
+    // Formular „unbestätigt“: aktive Zeilen der Datei werden unbestätigt, abgemeldete bleiben abgemeldet.
+    $pdo->exec("DELETE FROM cms_newsletter_subscribers WHERE email LIKE '%@csv01.test'");
+    $run($export, 'pending');
+    T::same(['a@csv01.test' => 'pending', 'b@csv01.test' => 'pending', 'c@csv01.test' => 'unsubscribed', 'd@csv01.test' => 'bounced', 'e@csv01.test' => 'pending'], array_column($rows(), 'status', 'email'), 'Formular „unbestätigt“: aktive Zeilen werden unbestätigt, Abmeldungen bleiben');
+
+    // Andere Reihenfolge und deutsche Spaltennamen; ohne Kopfzeile die bisherige Reihenfolge E-Mail;Vorname;Nachname;Thema.
+    $pdo->exec("DELETE FROM cms_newsletter_subscribers WHERE email LIKE '%@csv01.test'");
+    $run("Vorname;Thema;E-Mail;Sprache\nFrank;angebote;f@csv01.test;en\n");
+    $run("g@csv01.test;Gina;Muster;news\n");
+    T::same([
+        ['email' => 'f@csv01.test', 'first_name' => 'Frank', 'status' => 'active', 'segment_slug' => 'angebote', 'locale' => 'en'],
+        ['email' => 'g@csv01.test', 'first_name' => 'Gina', 'status' => 'active', 'segment_slug' => 'news', 'locale' => 'de'],
+    ], $rows(), 'Kopfzeile in anderer Reihenfolge und ohne Kopfzeile');
+    T::same(['email', 'first_name', 'last_name', 'status', 'segment', 'language'], array_values(NewsletterModule::importColumns(NewsletterModule::EXPORT_COLUMNS)), 'jede Exportspalte mit Bedeutung für den Import wird erkannt');
+    T::same(null, NewsletterModule::importColumns(['x@example.org', 'Max']), 'Datenzeile ist keine Kopfzeile');
+    T::same(null, NewsletterModule::importColumns(['Max', 'Muster', 'news']), 'Zeile ohne E-Mail-Spalte ist keine Kopfzeile');
+    $pdo->exec("DELETE FROM cms_newsletter_subscribers WHERE email LIKE '%@csv01.test'");
+    $mailInstance->setValue(null, $previousMailer);
+});
+
 T::run('Wissensdatenbank-Pakete: Windows-1252, Dubletten, Wiederholung (AP-20.2-c)', static function () use ($pdo, $siteDir): void {
     $dir = $siteDir . '/kb-csv';
     file_put_contents($dir . '/Latin_Glossar.csv', csviLatin1(

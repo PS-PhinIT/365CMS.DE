@@ -132,7 +132,8 @@ final class CoreWebVitalsService
         $viewportHeight = $this->sanitizeDimension($payload['viewport_height'] ?? null);
         $userAgent = mb_substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 500);
         $userId = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
-        $sessionId = session_id() !== '' ? session_id() : null;
+        // Audit 4.3.6 PRIV-01: Besucherschlüssel statt roher Sitzungskennung (sonst Sitzungsübernahme aus einem DB-Abzug).
+        $sessionId = VisitorKey::forCurrentSession();
 
         try {
             return $this->db->insert('core_web_vitals', [
@@ -500,19 +501,13 @@ final class CoreWebVitalsService
     private function getSettings(): array
     {
         $settings = self::DEFAULT_SETTINGS;
-        $keys = array_keys($settings);
-        $placeholders = implode(',', array_fill(0, count($keys), '?'));
 
         try {
-            $rows = $this->db->get_results(
-                "SELECT option_name, option_value FROM {$this->prefix}settings WHERE option_name IN ({$placeholders})",
-                $keys
-            ) ?: [];
-
-            foreach ($rows as $row) {
-                $name = (string)($row->option_name ?? '');
-                if ($name !== '' && array_key_exists($name, $settings)) {
-                    $settings[$name] = (string)($row->option_value ?? '');
+            // Audit 4.3.6 (PERF-08): über den Options-Cache des Requests (autoload-Werte liegen schon vor, der Rest kommt
+            // mit einer Abfrage); vorher je Aufruf eine eigene Abfrage, zweimal je Seitenaufruf.
+            foreach (OptionStore::getInstance()->getMany(array_keys($settings)) as $name => $value) {
+                if ($value !== null && array_key_exists($name, $settings)) {
+                    $settings[$name] = (string) $value;
                 }
             }
         } catch (\Throwable $e) {

@@ -363,32 +363,42 @@ class MemberService
     }
 
     /**
-     * Empfänger einer Mitgliedernachricht: Benutzername oder E-Mail eines aktiven Kontos; ein Anzeigename
-     * nur, wenn er genau einem aktiven Konto gehört.
+     * Empfänger einer Mitgliedernachricht (Audit 4.3.6, ACCESS-03, Entscheidung F8-9): nur der Benutzername eines
+     * aktiven Kontos, das Nachrichten von `$senderId` annimmt. E-Mail-Adresse, Anzeigename und Konto-ID werden nicht mehr
+     * aufgelöst; sonst ließ sich prüfen, ob eine Adresse registriert ist, und welchem Konto sie gehört.
+     *
+     * @return int Konto-ID oder 0 (unbekannt, inaktiv oder nimmt keine Nachricht an – für den Aufrufer nicht zu unterscheiden)
      */
-    public function resolveMessageRecipientId(string $input): int
+    public function resolveMessageRecipientId(string $input, int $senderId = 0): int
     {
         $input = trim($input);
         if ($input === '') {
             return 0;
         }
 
-        foreach (['username', 'email'] as $column) {
-            $id = (int) ($this->db->get_var(
-                "SELECT id FROM {$this->prefix}users WHERE status = 'active' AND {$column} = ? LIMIT 1",
-                [$input]
-            ) ?? 0);
-            if ($id > 0) {
-                return $id;
-            }
+        $id = (int) ($this->db->get_var(
+            "SELECT id FROM {$this->prefix}users WHERE status = 'active' AND username = ? LIMIT 1",
+            [$input]
+        ) ?? 0);
+
+        return $id > 0 && $this->canReceiveMessageFrom($id, $senderId) ? $id : 0;
+    }
+
+    /**
+     * Darf `$senderId` dem Konto `$recipientId` eine neue Nachricht schreiben? Konten mit Profil-Sichtbarkeit `private`
+     * nehmen neue Nachrichten nur nach vorherigem Kontakt an (bestehender Austausch in eine der Richtungen, F8-9).
+     */
+    public function canReceiveMessageFrom(int $recipientId, int $senderId): bool
+    {
+        if ($recipientId <= 0 || $recipientId === $senderId) {
+            return false;
         }
 
-        $rows = $this->db->get_results(
-            "SELECT id FROM {$this->prefix}users WHERE status = 'active' AND display_name = ? LIMIT 2",
-            [$input]
-        ) ?: [];
+        if ((string) ($this->getPrivacySettings($recipientId)['profile_visibility'] ?? 'members') !== 'private') {
+            return true;
+        }
 
-        return count($rows) === 1 ? (int) ($rows[0]->id ?? 0) : 0;
+        return $senderId > 0 && MessageService::getInstance()->hasPriorContact($senderId, $recipientId);
     }
 
     // ── Datenschutz ───────────────────────────────────────────────────────────
@@ -512,7 +522,8 @@ class MemberService
         $meta = $this->getUserMeta($userId);
         $displayName = trim((string)($user->display_name ?? ''));
         if ($displayName === '') {
-            $displayName = trim((string)($user->username ?? 'Autor'));
+            // Audit 4.3.6 (THEME-16): nie der Login-Name; ohne Anzeigenamen „Redaktion“ bzw. „Editorial team“.
+            $displayName = \cms_default_author_label();
         }
 
         $allowedFields = $privacy['public_profile_fields'] ?? [];
@@ -566,7 +577,7 @@ class MemberService
             'id' => $userId,
             'slug' => 'user-' . $userId,
             'username' => (string)($user->username ?? ''),
-            'display_name' => $displayName !== '' ? $displayName : 'Autor',
+            'display_name' => $displayName,
             'bio' => $bio,
             'avatar_url' => $avatarUrl,
             'details' => $details,

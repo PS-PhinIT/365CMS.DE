@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Dateistruktur
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Stable
+> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** Stable
 
 ## English (summary)
 
@@ -23,7 +23,7 @@ CMS/admin/
 │   └── system/  tables/  themes/  toc/  trash/  users/
 ├── partials/                  # header.php, sidebar.php, topbar.php, footer.php,
 │                              # sidebar-nav.php, section-page-shell.php, redirect-alias-shell.php,
-│                              # post-action-shell.php, editorjs-inline-boot.php,
+│                              # post-action-shell.php,
 │                              # plugin-workspace.php (Plugin-Layout-Vertrag, siehe ../plugins/PLUGIN-DEVELOPMENT.md)
 ├── settings-tabs/             # Erweiterungs-Tabs von /admin/settings: admin-menu.php, feeds.php, security.php, sso.php (Entra ID)
 └── views/                     # Darstellung je Bereich (+ views/partials/ für gemeinsame Bausteine)

@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Inhaltstyp-Provider
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Stable
+> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** Stable
 
 ## English (summary)
 
@@ -77,7 +77,7 @@ Hooks::addAction(ContentTypeRegistry::REGISTER_ACTION, static function (ContentT
 | `documents($locale, $cursor, $limit)` | `SearchDocument`-Liste aufsteigend nach ID, nur IDs größer als `$cursor` (fortsetzbarer Neuaufbau) |
 | `document($id, $locale)` | aktueller Stand für inkrementelle Aktualisierung; `null` = nicht (mehr) indexieren |
 
-Geliefert werden nur öffentlich sichtbare Inhalte: veröffentlicht, nicht im Papierkorb, Sprache vorhanden. `SearchDocument::$content` ist reiner Text ohne HTML oder Editor.js-JSON. Hub-Sites melden keinen Such-Provider an.
+Geliefert werden nur öffentlich sichtbare Inhalte: veröffentlicht, nicht im Papierkorb, Sprache vorhanden. `SearchDocument::$content` ist reiner Text ohne HTML oder Editor.js-JSON. Kürzt ein Provider `$excerpt` für die Anzeige, übergibt er den ganzen Auszug als `$fullExcerpt` (seit 4.3.6); der Index nimmt dann diesen auf, damit die Suche auch Wörter hinten im Auszug findet. Hub-Sites melden keinen Such-Provider an.
 
 ### Provider im Core
 

@@ -319,7 +319,7 @@ Vor der Umsetzung wurde jeder Punkt am Stand `0e497c80a` (4.3.2) erneut geprüft
 
 Entscheidungen in 4.3.3:
 
-- Jede Verhaltensänderung hat eine Upgrade-Notiz in `RELEASE/README-4.3.3.md`; einen Notausgang (Option oder Konstante) haben alle außer `schema.pending` (die Warnung endet mit dem Datenbank-Update), der Vorprüfung `schema` in `update.php` (wie bei `cli.php schema:update`) und der engeren Löschfrist `lock_files`.
+- Jede Verhaltensänderung hat eine Upgrade-Notiz in `RELEASE/README-4.3.3.md` (seit 47c15ed05 nicht mehr unter `RELEASE/`: `git show 47c15ed05^:RELEASE/README-4.3.3.md`); einen Notausgang (Option oder Konstante) haben alle außer `schema.pending` (die Warnung endet mit dem Datenbank-Update), der Vorprüfung `schema` in `update.php` (wie bei `cli.php schema:update`) und der engeren Löschfrist `lock_files`.
 - REST-03 (b): Der Sperrschlüssel je Verzeichniskonto bleibt DN-basiert (Rückfall auf den Namen), damit `user:unlock --ldap` ihn ohne Kennung findet. Teil 6 des Entwurfs (Schlüssel über die Kennung) entfällt.
 - ALERT-05: Die Entwarnungsmail folgt der bestehenden Regel (`alerts.send_resolved`), keine neue Option.
 - F7-3: Grenzen dokumentiert (Plugin schließt den Puffer selbst, `fwrite(STDOUT)`, `exit`).

@@ -19,7 +19,12 @@ $tileIcon = static function (array $icon) use ($esc): string {
     return match ($icon['type'] ?? '') {
         'image' => '<img class="cms-tile__icon-img" src="' . $esc($icon['src'] ?? '') . '" alt="" width="24" height="24" loading="lazy" decoding="async">',
         'text' => '<span class="cms-tile__icon-text">' . $esc($icon['text'] ?? '') . '</span>',
-        default => '<i class="ti ti-' . $esc($icon['name'] ?? \CMS\Services\AdminNavigationService::DEFAULT_PLUGIN_ICON) . '"></i>',
+        // Symbol außerhalb der Icon-Teilmenge (z. B. von einem Plugin oder im Menü-Editor gewählt): vollständige
+        // Icon-Klassen einmal vor dem Symbol laden (Audit 4.3.6, PERF-15).
+        default => (class_exists(\CMS\Services\AdminIconSubset::class)
+                ? \CMS\Services\AdminIconSubset::fullLinkTag([(string) ($icon['name'] ?? \CMS\Services\AdminNavigationService::DEFAULT_PLUGIN_ICON)], cms_assets_path())
+                : '')
+            . '<i class="ti ti-' . $esc($icon['name'] ?? \CMS\Services\AdminNavigationService::DEFAULT_PLUGIN_ICON) . '"></i>',
     };
 };
 $tileBadge = static function (?array $badge) use ($esc): string {

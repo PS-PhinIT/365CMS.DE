@@ -23,18 +23,14 @@ class AntispamModule
         $this->db->runSchemaOnce('antispam_blacklist', __FILE__, fn (): bool => $this->ensureTable());
     }
 
+    /**
+     * Seit Schema v29 (4.3.6, RACE-06) entsteht `spam_blacklist` bei Neuinstallation und Update (SchemaManager::FEATURE_TABLES_V29).
+     * Hier nur noch als Rückfall (Datenbank-Update ausstehend), mit derselben Definition; einmal je Codestand.
+     */
     private function ensureTable(): bool
     {
-        $this->db->getPdo()->exec(
-            "CREATE TABLE IF NOT EXISTS {$this->prefix}spam_blacklist (
-                id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-                type        VARCHAR(20) NOT NULL DEFAULT 'word',
-                value       VARCHAR(255) NOT NULL,
-                created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                INDEX idx_type (type),
-                UNIQUE KEY uniq_type_value (type, value)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
-        );
+        $charset = defined('DB_CHARSET') ? (string) DB_CHARSET : 'utf8mb4';
+        $this->db->getPdo()->exec(\CMS\SchemaManager::getSchemaQueries($this->prefix, $charset)['spam_blacklist']);
 
         try {
             $this->db->getPdo()->exec(

@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Beiträge, Kategorien und Tags
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Stable
+> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** Stable
 > **Routen:** `/admin/posts`, `/admin/post-categories`, `/admin/post-tags`, `/admin/post-editor-api` (JSON) | **CSRF-Aktionen:** `admin_posts`, `admin_post_editor` (Editor-API)
 
 ## English (summary)
@@ -50,6 +50,9 @@ Der Zugriff setzt zusätzlich `isAdmin()` voraus (Admin-Bereich).
 
 - **Statuskacheln:** Gesamt, veröffentlicht, **geplant**, **zur Prüfung** ([REVIEW.md](REVIEW.md)), Entwürfe, privat.
 - **Filter:** `?status=` (`published`, `scheduled`, `pending`, `draft`, `private`, `trash`), `?category=<id>`, `?q=` (Titel/Slug). `trash` zeigt den Papierkorb ([TRASH.md](TRASH.md)).
+- **Seiten (seit 4.3.6):** Die Liste blättert auf dem Server: 50 Beiträge je Seite (`?per_page=100` oder `200` wählbar), Seitenleiste mit Gesamtzahl unter der Tabelle, `?page=<n>`. Sortiert wird nach Erstellungsdatum, bei gleichem Zeitpunkt nach ID (Papierkorb: Löschzeitpunkt). Seitenzahlen außerhalb des Bereichs zeigen die erste bzw. letzte Seite. Bis 4.3.5 las die Liste fest die neuesten 200 Beiträge und blätterte nur im Browser; ältere Beiträge waren dort nicht erreichbar. Die Sortierung per Spaltenkopf ordnet nur die angezeigte Seite. Ein Wechsel von Status-, Kategorie- oder Anzeigenfilter und die Suche behalten die gewählte Seitengröße und beginnen auf Seite 1.
+- Der Kategoriefilter liest erst die Beiträge der Kategorie (Haupt- oder Zusatzkategorie, `UNION` über `idx_category` und die Zuordnungstabelle) und dann deren Zeilen, wie die JSON-Liste `/api/v1/admin/posts`; vorher prüfte er „`category_id = ?` oder `EXISTS …`“ für jeden Beitrag.
+- Die Statuskacheln zählen in einer Abfrage (vorher sieben). Die Zeilenaktionen (Bearbeiten, Papierkorb, Wiederherstellen, endgültig löschen) teilen sich ein Formular; die Symbole kommen aus einem SVG-Sprite der Seite.
 - „Geplant“ = Status `published` **und** `published_at` liegt in der Zukunft.
 - **Filter „Anzeige“** (`?sponsored=1`, seit 4.3.5): nur als Anzeige gekennzeichnete Beiträge. Gekennzeichnete Beiträge tragen in der Liste ein orangefarbenes Badge neben der ID.
 - **Sammelaktionen:** `publish`, `draft`, `set_category`, `clear_category`, `set_author_display_name`, `clear_author_display_name`, `delete` bzw. `trash` (in den Papierkorb), in der Papierkorb-Ansicht `restore` und `delete_permanently`.
@@ -57,7 +60,8 @@ Der Zugriff setzt zusätzlich `isAdmin()` voraus (Admin-Bereich).
 
 ### Beitragseditor
 
-Zusätzlich zu den Feldern der Seiten (Titel/Slug/Inhalt DE+EN, Status, Beitragsbild, Meta-Titel, Meta-Beschreibung, erweiterte SEO-Felder) bietet der Beitragseditor:
+Zusätzlich zu den Feldern der Seiten (Titel/Slug/Inhalt DE+EN, Status, Beitragsbild, Meta-Titel, Meta-Beschreibung, erweiterte SEO-Felder) bietet der Beitragseditor die folgenden Felder. Wie bei Seiten darf ein DE-Slug seit 4.3.6 nicht mit dem EN-Slug eines anderen Beitrags übereinstimmen (und umgekehrt; Meldung „Dieser Slug ist bereits vergeben.“); unter `/en/…` gewinnt der Beitrag mit passendem EN-Slug. Der Aufrufzähler (`views`) wird gepuffert und höchstens einmal je Minute gesammelt geschrieben; die Zahl in der Liste kann daher kurz nachlaufen, `updated_at` ändert sich dadurch nicht.
+
 
 | Feld | Hinweis |
 |---|---|
@@ -113,7 +117,7 @@ Seit 4.3.5. Im Panel *Veröffentlichung* direkt unter dem Aktualisierungsdatum s
 
 **Redaktioneller Hinweis.** Kennzeichnen Sie Beiträge, für die es Geld, Produkte oder eine andere Gegenleistung gab. Die Kennzeichnung muss für Leser auf den ersten Blick erkennbar sein; das Theme zeigt sie deshalb über dem Titel, am Inhaltsanfang und in allen Beitragslisten. Information, keine Rechtsberatung.
 
-**Hinweis in der Checkliste.** Enthält der Inhalt (DE oder EN) einen Link mit `rel="sponsored"` (Inline-Link oder Linkbeziehung eines Buttons bzw. einer Link-Karte), der Beitrag ist aber nicht gekennzeichnet, zeigt die Checkliste den Hinweis „Dieser Beitrag enthält Werbelinks. Beitrag als Anzeige kennzeichnen?“ mit einem Sprung zur Gruppe. Der Hinweis blockiert nichts.
+**Hinweis in der Checkliste.** Enthält der Inhalt (DE oder EN) einen Link mit `rel="sponsored"` (Inline-Link, Linkbeziehung eines Buttons bzw. einer Link-Karte oder `<a rel="sponsored">` im HTML eines HTML-Blocks), der Beitrag ist aber nicht gekennzeichnet, zeigt die Checkliste den Hinweis „Dieser Beitrag enthält Werbelinks. Beitrag als Anzeige kennzeichnen?“ mit einem Sprung zur Gruppe. Der Hinweis blockiert nichts. Seit 4.3.6 bleibt er auch nach dem Laden des Editors stehen, wenn der Link nur im HTML-Block steht, und folgt Eingaben dort sofort.
 
 **Speicherung.** Die Angaben liegen in `post_meta_json` unter dem reservierten Schlüssel `_cms.sponsored` (`v`, `enabled`, `label`, `sponsor_name`, `sponsor_url`, `disclosure`, `set_by`, `set_at`); keine Schemaänderung. `set_by` und `set_at` setzt der Server, sobald sich sichtbare Angaben ändern. Vorlagenfelder dürfen nicht mit `_` beginnen und können den Block deshalb nicht überschreiben.
 
@@ -165,7 +169,7 @@ Seit 4.3.5 bearbeitet ein Panel „Link-Eigenschaften“ Adresse, Ziel und Linkb
 
 Felder und Schaltflächen:
 
-- **Adresse (URL):** `https://…`, relative Pfade (`/kontakt`), Sprungmarken (`#abschnitt`), `mailto:` und `tel:`. Eine Eingabe wie `example.org/angebot` wird zu `https://example.org/angebot`. `javascript:`, `data:` und andere Schemata werden abgelehnt; „Übernehmen“ bleibt dann gesperrt. Neben dem Titel zeigt das Panel „Interner Link“, „Externer Link“, „E-Mail-Link“, „Telefon-Link“ oder „Sprungmarke auf dieser Seite“.
+- **Adresse (URL):** `https://…`, relative Pfade (`/kontakt`, `./datei`, `../ordner`), Abfragen (`?seite=2`), Sprungmarken (`#abschnitt`), `mailto:` und `tel:`. Eine Eingabe wie `example.org/angebot` wird zu `https://example.org/angebot`, `example.com:8080/x` und `localhost:3000` ebenso zu `https://…` (seit 4.3.6; vorher galt `example.com:` als Schema), eine reine E-Mail-Adresse wie `team@example.org` zu `mailto:team@example.org`. Abgelehnt werden `javascript:`, `data:` und andere Schemata, Adressen mit Leerzeichen und Wörter ohne Punkt oder Schrägstrich (`seite`); „Übernehmen“ bleibt dann gesperrt und das Feld ist als ungültig markiert. Neben dem Titel zeigt das Panel „Interner Link“, „Externer Link“, „E-Mail-Link“, „Telefon-Link“ oder „Sprungmarke auf dieser Seite“. Adressen, die der Browser wie `//host` auf einen fremden Host auflöst (`/\host`, `\\host`, mit Tabulator oder Zeilenumbruch dazwischen), gelten als extern und werden als `//host` gespeichert, so wie die Website sie beim Ausgeben bewertet.
 - **Titel (optional):** Tooltip des Links, reiner Text, höchstens 160 Zeichen (der Server kürzt längere Titel auch beim Speichern über die Schnittstelle oder beim Import).
 - **In neuem Tab öffnen:** setzt `target="_blank"` und dazu immer `noopener noreferrer`. Neue Links und externe Links ohne Angabe sind vorausgewählt; ausgeschaltet wird `target="_self"` gespeichert.
 - **Beziehung (rel):** Schnellwahl „Standard (folgen)“, „Nicht folgen“ (`nofollow`), „Bezahlt / Werbung“ (`sponsored`), „Nutzerinhalt“ (`ugc`); die Kontrollkästchen darunter erlauben Kombinationen. Unter „Erweitert“ stehen `noopener`, `noreferrer`, `external`, `author`, `bookmark`, `license`, `tag`. Andere Werte entfernt der Editor beim Speichern. An internen Links weist das Panel darauf hin, dass `nofollow` oder `sponsored` die interne Verlinkung schwächt (erlaubt bleibt es).

@@ -1229,7 +1229,7 @@ class CMS_Importer_XML_Parser
                 'style_theme' => !empty($options['alternating_row_colors']) ? 'stripe' : 'default',
                 'caption' => trim((string) (!empty($options['print_name']) ? ($parsed['title'] ?? '') : '')),
                 'aria_label' => (string) ($parsed['title'] ?? ''),
-                'allow_export_csv' => true,
+                'allow_export_csv' => false, // ACCESS-02: wie neue Tabellen seit 4.3.6 (Export aus)
                 'allow_export_json' => false,
                 'enable_search' => !empty($options['datatables_filter']),
                 'enable_sorting' => !empty($options['datatables_sort']),

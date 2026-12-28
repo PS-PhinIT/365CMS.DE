@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Plugin-Entwicklung
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
+> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
 > **Kurzbeschreibung:** Complete development reference for 365CMS plugins, covering lifecycle, hooks, admin and member integration, persistence, security, assets, routing, testing, and release quality.
 
 # 365CMS Plugin Development
@@ -95,7 +95,7 @@ Use `add_menu_page()` for a top-level menu and `add_submenu_page()` for child pa
 
 - `/admin/plugins/:plugin/:page` for registered plugin pages;
 - `/admin/plugins/:plugin` for the plugin's main page (top-level callback, otherwise its first submenu); `?page=<subpage>` selects a registered subpage;
-- the plugin callback or a compatibility fallback;
+- the plugin callback or a compatibility fallback (since 4.3.6 a plugin can provide a page without a menu entry through the filter `cms_plugin_admin_page_fallback`, arguments `null, $plugin, $page`, return `['title' => …, 'callback' => callable]`; the former built-in fallbacks for the M365 plugins are gone);
 - normal and AJAX output paths;
 - the central shell when the callback does not provide a complete layout.
 
@@ -203,7 +203,7 @@ final class SyncCommand extends \CMS\Cli\AbstractCommand
 });
 ```
 
-- Names are `<namespace>:<action>` (lower case, digits, hyphen, at most 64 characters) in the plugin's own namespace. Core namespaces (`alerts`, `backup`, `cache`, `check`, `cli`, `community`, `core`, `cron`, `diagnose`, `help`, `maintenance`, `queue`, `retention`, `schema`, `search`, `sitemap`, `status`, `system`, `update`, `user`, `webhooks`) are reserved; such entries, invalid names and values that do not implement `CMS\Cli\Command` are dropped with a notice on STDERR and in the log channel `cli`. Since 4.3.2 the same applies to commands whose `preflightProfile()` returns an unknown profile (allowed: `null`, `status`, `general`, `update`, `schema`, `backup`) or throws.
+- Names are `<namespace>:<action>` (lower case, digits, hyphen, at most 64 characters) in the plugin's own namespace. Core namespaces (`alerts`, `backup`, `cache`, `check`, `cli`, `community`, `core`, `cron`, `diagnose`, `help`, `maintenance`, `media` (seit 4.3.6), `queue`, `retention`, `schema`, `search`, `sitemap`, `status`, `system`, `update`, `user`, `webhooks`) are reserved; such entries, invalid names and values that do not implement `CMS\Cli\Command` are dropped with a notice on STDERR and in the log channel `cli`. Since 4.3.2 the same applies to commands whose `preflightProfile()` returns an unknown profile (allowed: `null`, `status`, `general`, `update`, `schema`, `backup`) or throws.
 - The console only asks the filter when the first word could be a plugin command (and for `help plugins`); core commands run without it. `--no-plugins` turns plugin commands off (exit 4, `plugins_disabled`).
 - The core frame applies: required arguments and options, confirmation for `destructive()`, preflight, exactly one audit entry `cli.shop:sync`, exit codes and redaction. Never take passwords as arguments; use `\CMS\Cli\SecretInput::read()` with `--password-stdin` style options. Details: [CLI.md](../core/CLI.md#erweiterung-durch-plugins).
 
@@ -413,7 +413,7 @@ Für ein Hauptmenü wird `add_menu_page()`, für Unterseiten `add_submenu_page()
 
 - `/admin/plugins/:plugin/:page` für registrierte Pluginseiten;
 - `/admin/plugins/:plugin` für die Hauptseite des Plugins (Hauptmenü-Callback, sonst die erste Unterseite); `?page=<unterseite>` wählt eine registrierte Unterseite;
-- Plugin-Callback oder Kompatibilitätsfallback;
+- Plugin-Callback oder Kompatibilitätsfallback (seit 4.3.6 liefert ein Plugin eine Seite ohne Menüeintrag über den Filter `cms_plugin_admin_page_fallback`, Argumente `null, $plugin, $page`, Rückgabe `['title' => …, 'callback' => callable]`; die früher fest eingebauten Fallbacks der M365-Plugins entfallen);
 - normale und AJAX-Ausgabewege;
 - zentrale Shell, wenn der Callback kein vollständiges Layout liefert.
 
@@ -736,6 +736,23 @@ Sie erleichtern die Portierung, ersetzen aber nicht die Core-APIs (`CMS\Hooks`, 
 ```
 
 Ausgabe über `ThemeManager::instance()->render('page', ['page' => [...]])` oder ein eigenes Template; öffentliche POST-Formulare brauchen das Token `form_guard` (globale Router-Prüfung). Für `/en/…` die Helfer aus `plugin-public-i18n.php` nutzen.
+
+Seit 4.3.6 kennt der Core keine Sonderwege mehr für einzelne Plugins (früher M365-Lizenzvergleich, M365-Adminseiten, PHINIT-Theme). Plugins melden ihre Ausnahmen über zwei Filter an:
+
+- **POST ohne `form_guard`-Token** (etwa für ein Formular, das in einer zwischengespeicherten Seite eingebettet ist und seine Anfrage selbst signiert): Filter `cms_csrf_exempt_public_routes` (`Router::CSRF_EXEMPT_ROUTES_FILTER`). Jeder Eintrag nennt einen exakten Pfad und einen Prüfer; nur wenn der Prüfer genau `true` liefert, entfällt die Core-Prüfung. Unterpfade, `/`, Einträge ohne Prüfer und Prüfer mit Ausnahme zählen nicht.
+
+```php
+\CMS\Hooks::addFilter('cms_csrf_exempt_public_routes', static function (array $routes): array {
+    $routes[] = [
+        'path' => '/lizenzvergleich',
+        'verify' => static fn (string $uri, string $method): bool => MeinPlugin\Signatur::pruefe($_POST),
+    ];
+
+    return $routes;
+});
+```
+
+- **Adminseite ohne eigenen Menüeintrag**: Filter `cms_plugin_admin_page_fallback` (`AdminRouter::PLUGIN_ADMIN_FALLBACK_FILTER`, Argumente `null, $plugin, $page`) liefert `['title' => …, 'callback' => callable]`. Der reguläre Weg bleibt `add_menu_page()`/`add_submenu_page()` in `cms_admin_menu`.
 
 ### Abo-Freigaben
 

@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Dashboard
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Stable
+> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** Stable
 > **Route:** `/admin` | **Zugang:** Rolle `admin` | **CSRF-Aktion:** `admin_dashboard`
 
 ## English (summary)
@@ -45,6 +45,8 @@ Hinweise (Alerts) entstehen aus Systemzustand und Statistik, z. B. ausstehende K
 ### Datenquellen (`DashboardService`)
 
 `getAllStats()`, `getUserStats()`, `getPageStats()`, `getPostStats()` (inkl. geplanter Beiträge), `getMediaStats()`, `getSessionStats()`, `getSecurityStats()`, `getPerformanceStats()`, `getOrderStats()`, `getRecentOrders()`, `getActivityFeed()`, `getAttentionItems()`, `getSystemInfo()`.
+
+Seit 4.3.6 zählt jede Quelle in einer Abfrage (Benutzer, Seiten, Beiträge, Sitzungen, Bestellungen; vorher 3 bis 8 je Quelle), ohne Spaltenprüfung über `information_schema` (Sitzungs- und Bestellspalten gehören zum Kernschema). Bestellungen zählen über `status = …`/`status IN (…)` statt `LOWER(TRIM(status))`; ältere Statuswerte mit Großbuchstaben oder Leerzeichen normalisiert `DashboardService` einmal je Codestand. Die Karte „Ausstehende Prüfungen“ und die Badges der Seitenleiste lesen die wartenden Inhalte einmal je Request (`ContentWorkflow`); die Badge-Zahl hat keine Obergrenze mehr (vorher höchstens 200 je Typ). Die Übersicht braucht rund 34 statt 59 Abfragen.
 
 ### Plugin-Bereiche
 

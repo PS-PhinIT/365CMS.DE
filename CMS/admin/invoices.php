@@ -11,7 +11,9 @@ if (!defined('ABSPATH')) {
  *
  * Liste und Download (`?download=<id>`), Rechnung für eine bezahlte Bestellung manuell erstellen (z. B. Rechnungskauf),
  * Storno-Rechnung erstellen, Mail erneut senden, Einstellungen (Nummernkreis, Absender, Steuermodus).
- * POST-Aktionen (Feld `action`): create, cancel, resend, settings. Capability `invoices.view`.
+ * POST-Aktionen (Feld `action`): create, cancel, resend, settings.
+ * Rechte (Audit 4.3.6, ACCESS-06, Entscheidung F8-10): Seite, Liste und Download mit `invoices.view` (lesend);
+ * create, cancel und resend zusätzlich `invoices.manage`; settings zusätzlich `manage_settings`.
  */
 
 use CMS\AuditLogger;
@@ -24,6 +26,27 @@ function cms_admin_invoices_can_access(): bool
     // Release-Prüfung 4.1.0 (FUN-410-59): wie Bestellungen/Pakete nur bei aktivem Kernmodul (Menü blendet die Seite sonst aus).
     return Auth::instance()->hasCapability('invoices.view') && \CMS\Services\AdminMenu\DelegatedAdminAccess::canAccess('invoices', 'invoices.view')
         && \CMS\Services\CoreModuleService::getInstance()->isAdminPageEnabled('invoices');
+}
+
+/**
+ * Audit 4.3.6 (ACCESS-06, F8-10): Recht je POST-Aktion. `invoices.view` öffnet die Seite (auch delegiert, ohne Admin-Rolle)
+ * und erlaubt nur Lesen und Download; bisher führte der post_handler mit diesem Recht auch Anlegen, Storno, erneuten
+ * Versand und das Speichern der Einstellungen (Nummernkreis, Absender) aus.
+ */
+function cms_admin_invoices_action_capability(string $action): ?string
+{
+    return match ($action) {
+        'create', 'cancel', 'resend' => 'invoices.manage',
+        'settings' => 'manage_settings',
+        default => null,
+    };
+}
+
+function cms_admin_invoices_may(string $action): bool
+{
+    $capability = cms_admin_invoices_action_capability($action);
+
+    return $capability !== null && Auth::instance()->hasCapability($capability);
 }
 
 if (!cms_admin_invoices_can_access()) {
@@ -103,6 +126,8 @@ $sectionPageConfig = [
             'next_numbers' => $service->nextNumbers(),
             'query' => $query,
             'privacy_exports' => \CMS\Services\Payments\InvoicePrivacy::listExports(),
+            'can_manage' => cms_admin_invoices_may('create'),
+            'can_settings' => cms_admin_invoices_may('settings'),
         ];
     },
     'access_checker' => static fn (): bool => cms_admin_invoices_can_access(),
@@ -110,6 +135,10 @@ $sectionPageConfig = [
     'redirect_path_resolver' => static fn (): string => '/admin/invoices',
     'post_handler' => static function (InvoiceService $service, string $section, array $post): array {
         $action = is_string($post['action'] ?? null) ? (string) $post['action'] : '';
+        $capability = cms_admin_invoices_action_capability($action);
+        if ($capability !== null && !Auth::instance()->hasCapability($capability)) {
+            return ['success' => false, 'error' => 'Keine Berechtigung: Diese Aktion erfordert das Recht „' . $capability . '“.'];
+        }
         $text = static fn (string $key): string => is_string($post[$key] ?? null) ? trim((string) $post[$key]) : '';
         $actorId = (int) (Auth::instance()->currentUser()->id ?? 0);
         $withNumber = static fn (array $result, string $message): array => !empty($result['success'])

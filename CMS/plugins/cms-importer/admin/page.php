@@ -44,7 +44,7 @@ $selectedAuthorDisplayName = htmlspecialchars($selected_author_display_name ?? '
             <div>
                 <div class="ci-card__eyebrow ci-card__eyebrow--danger">Vorbereitung</div>
                 <h2 class="ci-card__title ci-card__title--danger">Importer-Bereinigung gezielt ausf&uuml;hren</h2>
-                <p class="ci-muted">Du kannst jetzt gezielt nur <strong>Beitr&auml;ge</strong>, nur <strong>Seiten</strong>, nur <strong>SEO-Daten</strong> oder nur <strong>Tabellen</strong> bereinigen. Die L&ouml;schaktionen arbeiten absichtlich global auf dem jeweiligen Bereich.</p>
+                <p class="ci-muted">Du kannst jetzt gezielt nur <strong>Beitr&auml;ge</strong>, nur <strong>Seiten</strong>, nur <strong>SEO-Daten</strong> oder nur <strong>importierte Tabellen</strong> bereinigen. Beitr&auml;ge, Seiten und SEO-Daten l&ouml;scht der Importer absichtlich global; bei Tabellen nur die importierten, Hub-Sites bleiben erhalten. W&auml;hrend ein Importschritt l&auml;uft, ist die Bereinigung gesperrt. Offene Imports (unterbrochen oder zwischen zwei Schritten) beendet die Bereinigung; sie m&uuml;ssen danach neu gestartet werden.</p>
             </div>
             <div class="ci-inline-actions ci-inline-actions--wrap">
                 <button type="button"
@@ -71,9 +71,13 @@ $selectedAuthorDisplayName = htmlspecialchars($selected_author_display_name ?? '
                 <button type="button"
                         class="ci-btn ci-btn--danger js-cleanup-trigger"
                         data-cleanup-action="cleanup_tables"
-                        data-cleanup-title="Alle Tabellen l&ouml;schen"
-                        data-cleanup-body="Es werden alle Tabellen im CMS gel&ouml;scht. Zus&auml;tzlich entfernt der Importer zugeh&ouml;rige Tabellen-Mappings. Diese Aktion ist destruktiv und kann nicht r&uuml;ckg&auml;ngig gemacht werden.">
-                    🗂️ Nur Tabellen l&ouml;schen
+                        data-cleanup-title="Importierte Tabellen l&ouml;schen"
+                        data-cleanup-body="<?php echo htmlspecialchars(sprintf(
+                            'Es werden %d importierte Tabellen (aus dem WordPress-Import) samt ihren Import-Mappings gelöscht. Hub-Sites und im CMS angelegte Tabellen (%d) bleiben erhalten; der ID-Zähler der Tabellen wird nicht zurückgesetzt. Diese Aktion ist destruktiv und kann nicht rückgängig gemacht werden.',
+                            (int) ($cleanup_stats['tables_imported'] ?? 0),
+                            max(0, (int) ($cleanup_stats['tables'] ?? 0) - (int) ($cleanup_stats['tables_imported'] ?? 0))
+                        ), ENT_QUOTES); ?>">
+                    🗂️ Nur importierte Tabellen l&ouml;schen
                 </button>
                 <button type="button"
                         class="ci-btn ci-btn--ghost-danger js-cleanup-trigger"
@@ -95,8 +99,8 @@ $selectedAuthorDisplayName = htmlspecialchars($selected_author_display_name ?? '
                 <span class="ci-cleanup-stat__label">Seiten gesamt</span>
             </div>
             <div class="ci-cleanup-stat">
-                <span class="ci-cleanup-stat__value"><?php echo (int) ($cleanup_stats['tables'] ?? 0); ?></span>
-                <span class="ci-cleanup-stat__label">Tabellen gesamt</span>
+                <span class="ci-cleanup-stat__value"><?php echo (int) ($cleanup_stats['tables_imported'] ?? 0); ?></span>
+                <span class="ci-cleanup-stat__label">Tabellen importiert (von <?php echo (int) ($cleanup_stats['tables'] ?? 0); ?> inkl. Hub-Sites)</span>
             </div>
             <div class="ci-cleanup-stat">
                 <span class="ci-cleanup-stat__value"><?php echo (int) ($cleanup_stats['seo_total'] ?? 0); ?></span>
@@ -627,7 +631,7 @@ $selectedAuthorDisplayName = htmlspecialchars($selected_author_display_name ?? '
                 <input type="checkbox" name="reset_cleanup_sequences" id="js-cleanup-reset-sequences" value="1">
                 <span>Import-Log-/Mapping-IDs optional mit zur&uuml;cksetzen, wenn die jeweilige Import-Tabelle nach der Bereinigung leer ist</span>
             </label>
-            <p class="ci-options__hint" style="margin:0.5rem 0 0;">Bei Verlaufsbereinigungen betrifft das die Import-Logs, Mappings und Meta-Eintr&auml;ge. Bei Bereichsbereinigungen werden leere Mapping-Tabellen wieder auf die erste ID gesetzt.</p>
+            <p class="ci-options__hint" style="margin:0.5rem 0 0;">Bei Verlaufsbereinigungen betrifft das die Import-Logs, Mappings und Meta-Eintr&auml;ge. Bei Bereichsbereinigungen werden leere Mapping-Tabellen wieder auf die erste ID gesetzt. Die ID-Z&auml;hler von Beitr&auml;gen, Seiten und Tabellen bleiben immer erhalten.</p>
         </div>
         <div class="ci-modal__footer">
             <button type="button" class="ci-btn ci-btn--ghost" data-close-cleanup-modal>Abbrechen</button>

@@ -243,7 +243,7 @@ class CMS_Importer_Admin
                 'url' => $logUrl,
                 'meta' => ($started !== false ? date('d.m.Y, H:i', $started) . ' · ' : '')
                     . (int) ($log->imported ?? 0) . ' von ' . (int) ($log->total ?? 0) . ' importiert',
-                'badge' => $errors > 0 ? $errors . ' Fehler' : (empty($log->finished_at) ? 'läuft/abgebrochen' : 'OK'),
+                'badge' => $errors > 0 ? $errors . ' Fehler' : (!empty($log->aborted) ? 'abgebrochen' : (empty($log->finished_at) ? 'läuft/abgebrochen' : 'OK')),
                 'tone' => $errors > 0 ? 'danger' : (empty($log->finished_at) ? 'warning' : 'success'),
             ];
         }
@@ -505,6 +505,11 @@ class CMS_Importer_Admin
     /**
      * Nächster Schritt des Imports `$logId` (AJAX und Formular ohne JavaScript).
      *
+     * Seit Audit 4.3.6 AIHUB-07 prüft und liest der Schritt die Importdatei erst, wenn er die Sperre des Imports hält und
+     * der Import noch offen ist: Ein zweiter Schritt (Doppelklick, zweiter Tab) antwortet sofort mit `busy`, ohne die bis
+     * zu 50 MB große Datei zu lesen. Die gelesenen Einträge liegen ab dem ersten Schritt als JSON im Zwischenspeicher
+     * (`uploads/import/.step-cache/`, je Import und Dateistand); die folgenden Schritte lesen nur noch diese Datei.
+     *
      * @return array{0: string, 1: string, 2: array|null}
      */
     private function continue_import(int $logId): array
@@ -513,37 +518,179 @@ class CMS_Importer_Admin
             return ['Kein Import angegeben.', 'error', null];
         }
         if (class_exists('CMS_Importer_DB')) {
-            CMS_Importer_DB::create_tables();
+            CMS_Importer_DB::ensure_schema();
         }
-        $service = new CMS_Importer_Service();
+        $service = $this->new_import_service();
         $info = $service->step_info($logId);
         if ($info === null) {
             return ['Import ' . $logId . ' gibt es nicht oder er wurde nicht schrittweise gestartet.', 'error', null];
         }
-        if (!$info['finished']) {
+
+        $loader = function () use ($info, $logId): array {
+            $this->step_load_count++;
             // Die Datei muss weiter im Import-Ordner liegen und gültig sein (der Pfad stammt aus dem Import-Log).
             $file = $this->validate_step_file($info['file']);
             if ($file === null) {
-                return ['Die Importdatei von Import ' . $logId . ' ist nicht mehr vorhanden.', 'error', null];
+                return ['error' => 'Die Importdatei von Import ' . $logId . ' ist nicht mehr vorhanden.'];
             }
             $validation = $this->validate_import_payload_file($file);
             if ($validation !== null) {
-                return [$validation, 'error', null];
+                return ['error' => $validation];
             }
-            $parsed = (new CMS_Importer_XML_Parser())->parse($file);
-            if (!empty($parsed['errors'])) {
-                return ['Import-Dateifehler: ' . implode('; ', $parsed['errors']), 'error', null];
-            }
-        } else {
-            $parsed = [];
-        }
 
-        $result = $service->step($parsed, $logId);
+            return $this->load_step_items($file, $logId);
+        };
+
+        $result = $service->step($loader, $logId);
         if (!empty($result['error'])) {
+            if (!empty($result['aborted'])) {
+                $this->clear_step_cache($logId);
+            }
             return [(string) $result['error'], 'error', $result];
+        }
+        if (!empty($result['done'])) {
+            $this->clear_step_cache($logId);
         }
 
         return $this->import_step_response($result);
+    }
+
+    /** Zahl der vollständigen Lesevorgänge (Parser) von Importdateien in dieser Anfrage; zur Diagnose (Audit 4.3.6 AIHUB-07). */
+    private int $step_parse_count = 0;
+
+    /** Zahl der Lesevorgänge eines Folgeschritts (Prüfung der Datei, Zwischenspeicher oder Parser); zur Diagnose (AIHUB-07). */
+    private int $step_load_count = 0;
+
+    /** Uhr für die Import-Dienste dieser Admin-Instanz (Tests, wie CMS_Importer_Service::set_clock()); null = echte Uhr. */
+    private ?\Closure $import_clock = null;
+
+    private function new_import_service(): CMS_Importer_Service
+    {
+        $service = new CMS_Importer_Service();
+        if ($this->import_clock !== null) {
+            $service->set_clock($this->import_clock);
+        }
+
+        return $service;
+    }
+
+    /**
+     * Einträge eines schrittweisen Imports: aus dem Zwischenspeicher, sonst geparst und dort abgelegt.
+     *
+     * @return array<string, mixed> Ergebnis von CMS_Importer_XML_Parser::parse()
+     */
+    private function load_step_items(string $file, int $logId): array
+    {
+        $cacheFile = $this->step_cache_file($file, $logId);
+        if ($cacheFile !== null && is_file($cacheFile)) {
+            $raw = @file_get_contents($cacheFile);
+            $cached = is_string($raw) ? json_decode($raw, true) : null;
+            if (is_array($cached) && isset($cached['posts'], $cached['pages']) && empty($cached['errors'])) {
+                return $cached;
+            }
+            @unlink($cacheFile);
+        }
+
+        $this->step_parse_count++;
+        $parsed = (new CMS_Importer_XML_Parser())->parse($file);
+        if (empty($parsed['errors'])) {
+            $this->write_step_cache($file, $logId, $parsed);
+        }
+
+        return $parsed;
+    }
+
+    /** Verzeichnis des Zwischenspeichers (im gesperrten Import-Ordner); '' ohne UPLOAD_PATH. */
+    private function step_cache_dir(): string
+    {
+        $dir = $this->get_import_dir();
+
+        return $dir === '' ? '' : $dir . '.step-cache/';
+    }
+
+    /**
+     * Datei des Zwischenspeichers für Import `$logId` und den aktuellen Stand der Importdatei (Pfad, Größe, Änderungszeit,
+     * Parser): Ändert sich die Datei, passt der Name nicht mehr, und der Schritt liest sie neu (und erkennt dann eine andere
+     * Anzahl von Einträgen).
+     */
+    private function step_cache_file(string $file, int $logId): ?string
+    {
+        $dir = $this->step_cache_dir();
+        $real = realpath($file);
+        if ($dir === '' || $logId <= 0 || $real === false) {
+            return null;
+        }
+        clearstatcache(true, $real);
+        $parserFile = __DIR__ . '/class-xml-parser.php';
+        $key = sha1(implode('|', [
+            $real,
+            (string) @filesize($real),
+            (string) @filemtime($real),
+            defined('CMS_IMPORTER_VERSION') ? (string) CMS_IMPORTER_VERSION : '',
+            (string) @filemtime($parserFile),
+        ]));
+
+        return $dir . 'import-' . $logId . '-' . $key . '.json';
+    }
+
+    /** @param array<string, mixed> $parsed */
+    private function write_step_cache(string $file, int $logId, array $parsed): void
+    {
+        $cacheFile = $this->step_cache_file($file, $logId);
+        if ($cacheFile === null) {
+            return;
+        }
+        $json = json_encode($parsed, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION);
+        if (!is_string($json)) {
+            return; // nicht als JSON darstellbar (etwa ungültiges UTF-8): jeder Schritt liest die Datei wie bis 365CMS 4.3.5
+        }
+
+        $dir = dirname($cacheFile) . '/';
+        if (!is_dir($dir) && !@mkdir($dir, 0750, true) && !is_dir($dir)) {
+            return;
+        }
+        $this->ensure_import_directory_protection($dir);
+        $this->clear_step_cache($logId);
+        $this->prune_step_cache(7 * 86400);
+
+        $tmp = $cacheFile . '.' . bin2hex(random_bytes(4)) . '.tmp';
+        if (@file_put_contents($tmp, $json, LOCK_EX) === false) {
+            @unlink($tmp);
+            return;
+        }
+        @chmod($tmp, 0640);
+        if (!@rename($tmp, $cacheFile)) {
+            @unlink($tmp);
+        }
+    }
+
+    /** Entfernt den Zwischenspeicher eines Imports bzw. (null) aller Imports. */
+    private function clear_step_cache(?int $logId = null): int
+    {
+        $dir = $this->step_cache_dir();
+        if ($dir === '' || !is_dir($dir)) {
+            return 0;
+        }
+        $removed = 0;
+        foreach (glob($dir . ($logId !== null ? 'import-' . $logId . '-*' : 'import-*')) ?: [] as $path) {
+            if (is_file($path) && @unlink($path)) {
+                $removed++;
+            }
+        }
+
+        return $removed;
+    }
+
+    /** Zwischenspeicher abgebrochener Imports nach `$maxAge` Sekunden entfernen (beim Fortsetzen wird neu gelesen). */
+    private function prune_step_cache(int $maxAge): void
+    {
+        $dir = $this->step_cache_dir();
+        foreach (glob($dir . 'import-*') ?: [] as $path) {
+            $mtime = @filemtime($path);
+            if ($mtime !== false && $mtime < time() - $maxAge) {
+                @unlink($path);
+            }
+        }
     }
 
     /** Pfad aus dem Import-Log nur, wenn er in einer der Import-Quellen liegt. */
@@ -629,7 +776,7 @@ class CMS_Importer_Admin
         }
 
         $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
-        if (!in_array($ext, self::ALLOWED_EXTENSIONS, true) || !in_array($detected, self::ALLOWED_MIMES, true)) {
+        if (!in_array($ext, self::ALLOWED_EXTENSIONS, true) || !$this->is_allowed_import_mime($file['tmp_name'], $ext, $detected)) {
             echo json_encode(['success' => false, 'error' => 'Ungültiger Dateityp. Nur WordPress-WXR (.xml) oder Rank-Math-JSON (.json) sind erlaubt.']);
             exit;
         }
@@ -775,7 +922,7 @@ class CMS_Importer_Admin
         }
 
         $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
-        if (!in_array($ext, self::ALLOWED_EXTENSIONS, true) || !in_array($detected, self::ALLOWED_MIMES, true)) {
+        if (!in_array($ext, self::ALLOWED_EXTENSIONS, true) || !$this->is_allowed_import_mime($file['tmp_name'], $ext, $detected)) {
             return ['Ungültiger Dateityp. Nur WordPress-WXR (.xml) oder Rank-Math-JSON (.json) sind erlaubt. (Erkannt: ' . $detected . ')', 'error', null];
         }
 
@@ -820,16 +967,101 @@ class CMS_Importer_Admin
         }
 
         $resetSequences = !empty($_POST['reset_cleanup_sequences']);
+        if (!in_array($action, ['cleanup_posts', 'cleanup_pages', 'cleanup_seo', 'cleanup_tables', 'cleanup_content', 'cleanup_history'], true)) {
+            return ['Unbekannte Admin-Aktion.', 'error', null];
+        }
 
-        return match ($action) {
-            'cleanup_posts' => $this->cleanup_posts_entries($resetSequences),
-            'cleanup_pages' => $this->cleanup_pages_entries($resetSequences),
-            'cleanup_seo' => $this->cleanup_seo_entries($resetSequences),
-            'cleanup_tables' => $this->cleanup_tables_entries($resetSequences),
-            'cleanup_content' => $this->cleanup_content_entries($resetSequences),
-            'cleanup_history' => $this->cleanup_import_history($resetSequences),
-            default => ['Unbekannte Admin-Aktion.', 'error', null],
-        };
+        // Audit 4.3.6 AIHUB-06: nicht neben einem laufenden Importschritt; während der Bereinigung warten neue Schritte.
+        $locks = $this->acquire_cleanup_lock();
+        if (is_string($locks)) {
+            return [$locks, 'error', null];
+        }
+
+        try {
+            $response = match ($action) {
+                'cleanup_posts' => $this->cleanup_posts_entries($resetSequences),
+                'cleanup_pages' => $this->cleanup_pages_entries($resetSequences),
+                'cleanup_seo' => $this->cleanup_seo_entries($resetSequences),
+                'cleanup_tables' => $this->cleanup_tables_entries($resetSequences),
+                'cleanup_content' => $this->cleanup_content_entries($resetSequences),
+                'cleanup_history' => $this->cleanup_import_history($resetSequences),
+            };
+
+            // Audit 4.3.6 AIHUB-06: Offene Imports (zwischen zwei Schritten, pausiert oder unterbrochen) würden mit ihrem
+            // gespeicherten Stand weiterlaufen, etwa mit Verweisen auf gelöschte Tabellen. Nach einer Bereinigung, die etwas
+            // gelöscht hat, werden sie noch unter der Sperre beendet und müssen neu gestartet werden.
+            if (($response[1] ?? '') === 'success') {
+                $aborted = $this->new_import_service()->abort_open_imports();
+                foreach ($aborted as $logId) {
+                    $this->clear_step_cache($logId);
+                }
+                if ($aborted !== []) {
+                    $response[0] = rtrim((string) $response[0]) . (count($aborted) === 1
+                        ? ' Offener Import ' . $aborted[0] . ' beendet; er muss neu gestartet werden.'
+                        : ' Offene Imports ' . implode(', ', $aborted) . ' beendet; sie müssen neu gestartet werden.');
+                }
+            }
+
+            return $response;
+        } finally {
+            foreach ($locks as $lock) {
+                $lock->release();
+            }
+        }
+    }
+
+    /**
+     * Sperre der Bereinigung (CMS_Importer_Service::CLEANUP_LOCK). Läuft gerade ein Schritt eines offenen Imports (seine
+     * Sperre `cms-importer-<id>` ist gehalten), wird die Bereinigung abgelehnt. Die Reihenfolge schließt Überschneidungen
+     * aus: Die Bereinigung nimmt zuerst ihre Sperre und prüft dann die Imports; ein Schritt nimmt zuerst seine Sperre und
+     * prüft dann die der Bereinigung.
+     *
+     * @return list<\CMS\Ops\JobLock>|string gehaltene Sperren oder die Meldung für die Ablehnung
+     */
+    private function acquire_cleanup_lock(): array|string
+    {
+        if (!class_exists('CMS\\Ops\\JobLock')) {
+            return [];
+        }
+
+        try {
+            $lock = \CMS\Ops\JobLock::acquire(CMS_Importer_Service::CLEANUP_LOCK, 600, 'cms-importer');
+        } catch (\CMS\Ops\JobLockException $e) {
+            return trim('Sperrdatei für die Bereinigung nicht anlegbar. ' . (method_exists($e, 'advice') ? $e->advice() : ''));
+        }
+        if ($lock === null) {
+            return 'Eine andere Bereinigung im Importer läuft bereits. Bitte warten und die Seite neu laden.';
+        }
+
+        foreach ($this->open_import_ids() as $logId) {
+            if (\CMS\Ops\JobLock::isHeld('cms-importer-' . $logId)) {
+                $lock->release();
+
+                return 'Import ' . $logId . ' läuft gerade (ein Importschritt wird ausgeführt). Die Bereinigung wurde nicht gestartet; '
+                    . 'bitte warten, bis der Import fertig oder unterbrochen ist.';
+            }
+        }
+
+        return [$lock];
+    }
+
+    /** @return list<int> IDs offener Imports (ohne Abschluss), neueste zuerst */
+    private function open_import_ids(): array
+    {
+        if (!class_exists('CMS\\Database')) {
+            return [];
+        }
+        try {
+            $db = CMS\Database::instance();
+            $table = $db->getPrefix() . 'import_log';
+            if (!$db->tableExists($table)) {
+                return [];
+            }
+
+            return array_map('intval', $db->get_col("SELECT id FROM {$table} WHERE finished_at IS NULL ORDER BY id DESC LIMIT 1000") ?: []);
+        } catch (\Throwable) {
+            return [];
+        }
     }
 
     /**
@@ -845,10 +1077,11 @@ class CMS_Importer_Admin
         }
 
         if (class_exists('CMS_Importer_DB')) {
-            CMS_Importer_DB::create_tables();
+            CMS_Importer_DB::ensure_schema();
         }
 
         $parser = new CMS_Importer_XML_Parser();
+        $this->step_parse_count++;
         $parsed = $parser->parse($file_path);
 
         if (!empty($parsed['errors'])) {
@@ -883,7 +1116,7 @@ class CMS_Importer_Admin
         $user    = class_exists('CMS\Auth') ? CMS\Auth::getCurrentUser() : null;
         $user_id = $user ? (int) ($user->id ?? 0) : 0;
 
-        $service = new CMS_Importer_Service();
+        $service = $this->new_import_service();
         if ($mode === 'preview') {
             $result = $service->preview($parsed, $display_name, $options);
         } else {
@@ -891,6 +1124,10 @@ class CMS_Importer_Admin
             // ersten Schritt; die Oberfläche sendet mit `cms_importer_import_step` weiter, bis `done` gesetzt ist.
             $started = $service->start($parsed, $file_path, $display_name, $user_id, $options);
             $result = !empty($started['error']) ? $started : $service->step($parsed, (int) $started['log_id']);
+            // Audit 4.3.6 AIHUB-07: Die folgenden Schritte lesen die Einträge aus dem Zwischenspeicher statt der Datei.
+            if (empty($result['error']) && empty($result['done']) && !empty($started['log_id'])) {
+                $this->write_step_cache($file_path, (int) $started['log_id'], $parsed);
+            }
         }
 
         if (!empty($result['error'])) {
@@ -1182,7 +1419,7 @@ class CMS_Importer_Admin
             unset($finfo);
         }
 
-        if (!is_string($detectedMime) || !in_array($detectedMime, self::ALLOWED_MIMES, true)) {
+        if (!$this->is_allowed_import_mime($filePath, $extension, $detectedMime)) {
             return 'Ungültiger Dateityp. Erkannt wurde: ' . htmlspecialchars((string) $detectedMime);
         }
 
@@ -1214,6 +1451,66 @@ class CMS_Importer_Admin
         }
 
         return null;
+    }
+
+    /**
+     * Erkannter MIME-Typ zulässig? Neben ALLOWED_MIMES gilt für .xml auch `image/svg+xml`, wenn das Wurzelelement ein
+     * WordPress-Export ist (Audit 4.3.6 AIHUB-04): libmagic hält eine WXR-Datei mit Inline-SVG im ersten Beitrag für eine
+     * SVG-Grafik. Eine echte SVG-Datei mit Endung .xml (Wurzel `<svg>`) bleibt abgewiesen.
+     */
+    private function is_allowed_import_mime(string $filePath, string $extension, mixed $detectedMime): bool
+    {
+        if (!is_string($detectedMime)) {
+            return false;
+        }
+        if (in_array($detectedMime, self::ALLOWED_MIMES, true)) {
+            return true;
+        }
+
+        return $extension === 'xml' && $detectedMime === 'image/svg+xml' && $this->xml_root_is_wxr($filePath);
+    }
+
+    /**
+     * Wurzelelement `<rss>` mit WordPress-Export-Namensraum (`http://wordpress.org/export/…`)? XMLReader liest nur bis zum
+     * ersten Element, ohne DTD, Entitäten oder Netzwerkzugriff.
+     */
+    private function xml_root_is_wxr(string $filePath): bool
+    {
+        if (!class_exists(\XMLReader::class) || !is_file($filePath)) {
+            return false;
+        }
+
+        $reader = new \XMLReader();
+        $previous = libxml_use_internal_errors(true);
+        try {
+            if (!$reader->open($filePath, null, LIBXML_NONET)) {
+                return false;
+            }
+            while ($reader->read()) {
+                if ($reader->nodeType === \XMLReader::DOC_TYPE) {
+                    return false;
+                }
+                if ($reader->nodeType !== \XMLReader::ELEMENT) {
+                    continue;
+                }
+                if ($reader->localName !== 'rss' || $reader->namespaceURI !== '') {
+                    return false;
+                }
+                while ($reader->moveToNextAttribute()) {
+                    if ($reader->prefix === 'xmlns' && str_starts_with($reader->value, 'http://wordpress.org/export/')) {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
+            return false;
+        } finally {
+            $reader->close();
+            libxml_clear_errors();
+            libxml_use_internal_errors($previous);
+        }
     }
 
     /**
@@ -1371,10 +1668,16 @@ class CMS_Importer_Admin
         $db = CMS\Database::instance();
         $p  = $db->getPrefix();
         try {
-            return $db->get_results(
+            $logs = $db->get_results(
                 "SELECT * FROM {$p}import_log ORDER BY started_at DESC LIMIT ?",
                 [$limit]
             ) ?? [];
+            // Audit 4.3.6 AIHUB-06: nach einer Bereinigung beendete Imports (kein „Fortsetzen“ mehr).
+            foreach ($logs as $log) {
+                $log->aborted = class_exists('CMS_Importer_Service') && CMS_Importer_Service::is_aborted_log($log);
+            }
+
+            return $logs;
         } catch (\Exception $e) {
             return [];
         }

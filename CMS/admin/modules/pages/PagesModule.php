@@ -280,13 +280,21 @@ class PagesModule
      */
     public function getListData(): array
     {
-        // KPI-Counts
-        $total     = (int)$this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}pages WHERE status <> 'trash'");
-        $trash     = (int)$this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}pages WHERE status = 'trash'");
-        $published = (int)$this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}pages WHERE status = 'published'");
-        $drafts    = (int)$this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}pages WHERE status = 'draft'");
-        $pending   = (int)$this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}pages WHERE status = 'pending'");
-        $private   = (int)$this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}pages WHERE status = 'private'");
+        // KPI-Counts. Audit 4.3.6 (PERF-03): in einer Abfrage statt je Status ein COUNT.
+        $countRow = $this->db->get_row(
+            "SELECT
+                COALESCE(SUM(CASE WHEN status <> 'trash' THEN 1 ELSE 0 END), 0) AS total,
+                COALESCE(SUM(CASE WHEN status = 'trash' THEN 1 ELSE 0 END), 0) AS trash,
+                COALESCE(SUM(CASE WHEN status = 'published' THEN 1 ELSE 0 END), 0) AS published,
+                COALESCE(SUM(CASE WHEN status = 'draft' THEN 1 ELSE 0 END), 0) AS drafts,
+                COALESCE(SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END), 0) AS pending,
+                COALESCE(SUM(CASE WHEN status = 'private' THEN 1 ELSE 0 END), 0) AS private
+             FROM {$this->prefix}pages"
+        );
+        $counts = [];
+        foreach (['total', 'published', 'pending', 'drafts', 'private', 'trash'] as $countKey) {
+            $counts[$countKey] = (int) ($countRow->{$countKey} ?? 0);
+        }
 
         // Filter
         $statusFilter = $this->normalizeListStatus((string)($_GET['status'] ?? ''));
@@ -325,8 +333,21 @@ class PagesModule
             ? "COALESCE(NULLIF(p.trash_slug, ''), p.slug) AS slug, COALESCE(NULLIF(p.trash_slug_en, ''), p.slug_en) AS slug_en"
             : 'p.slug, p.slug_en';
 
+        // Audit 4.3.6 (PERF-03): seitenweise statt fest der neuesten 200 Einträge.
+        $perPage = \CMS\Http\ListPagination::perPage($_GET['per_page'] ?? null);
+        $requestedPage = \CMS\Http\ListPagination::page($_GET['page'] ?? 1);
+        $countKeyByStatus = ['' => 'total', 'published' => 'published', 'draft' => 'drafts', 'pending' => 'pending', 'private' => 'private', 'trash' => 'trash'];
+        if ($categoryFilter === 0 && $search === '' && isset($countKeyByStatus[$statusFilter])) {
+            $filteredTotal = $counts[$countKeyByStatus[$statusFilter]];
+        } else {
+            $filteredTotal = (int) $this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}pages p {$whereClause}", $params);
+        }
+        $paging = \CMS\Http\ListPagination::resolve($filteredTotal, $requestedPage, $perPage);
+
+        // content_en nur als Merkmal „hat englische Fassung“ (vorher ganze Spalte je Zeile gelesen).
         $pages = $this->db->get_results(
-                "SELECT p.id, p.title, p.title_en, {$slugSelect}, p.content_en, p.status, p.category_id, p.created_at, p.updated_at,
+                "SELECT p.id, p.title, p.title_en, {$slugSelect}, (CASE WHEN TRIM(COALESCE(p.content_en, '')) <> '' THEN 1 ELSE 0 END) AS has_content_en,
+                    p.status, p.category_id, p.created_at, p.updated_at,
                     p.previous_status, p.trashed_at,
                     u.display_name AS author,
                     c.name AS category_name,
@@ -336,8 +357,8 @@ class PagesModule
              LEFT JOIN {$this->prefix}post_categories c ON c.id = p.category_id
              LEFT JOIN {$this->prefix}users tu ON p.trashed_by = tu.id
              {$whereClause}
-             ORDER BY " . ($isTrashView ? 'p.trashed_at DESC, p.id DESC' : 'p.created_at DESC') . "
-             LIMIT 200",
+             ORDER BY " . ($isTrashView ? 'p.trashed_at DESC, p.id DESC' : 'p.created_at DESC, p.id DESC') . "
+             LIMIT " . $paging['per_page'] . ' OFFSET ' . $paging['offset'],
             $params
         ) ?: [];
 
@@ -351,11 +372,11 @@ class PagesModule
                     && trim((string) ($page->slug ?? '')) === ''
                     && (
                         trim((string) ($page->title_en ?? '')) !== ''
-                        || trim((string) ($page->content_en ?? '')) !== ''
+                        || !empty($page->has_content_en)
                         || trim((string) ($page->slug_en ?? '')) !== ''
                     );
                 $page->has_english_variant = trim((string) ($page->title_en ?? '')) !== ''
-                    || trim((string) ($page->content_en ?? '')) !== ''
+                    || !empty($page->has_content_en)
                     || trim((string) ($page->slug_en ?? '')) !== '';
                 $page->display_title = trim((string) ($page->title ?? '')) !== ''
                     ? (string) ($page->title ?? '')
@@ -367,7 +388,8 @@ class PagesModule
                 return $page;
             }, $pages),
             'categories' => $this->buildOrderedCategoryOptions(array_map(fn($category) => (array) $category, $categories)),
-            'counts'    => compact('total', 'published', 'pending', 'drafts', 'private', 'trash'),
+            'counts'    => $counts,
+            'pagination' => $paging,
             'filter'    => $statusFilter,
             'catFilter' => $categoryFilter,
             'search'    => $search,
@@ -1551,10 +1573,14 @@ class PagesModule
         return Slug::fromText($slug);
     }
 
+    /**
+     * Audit 4.3.6 (CORE-08): Ein DE-Slug darf auch nicht der EN-Slug eines anderen Datensatzes sein (wie isLocalizedSlugTaken()
+     * umgekehrt), sonst trifft /en/<slug> zwei Inhalte.
+     */
     private function isSlugTaken(string $slug, int $ignoreId = 0): bool
     {
-        $params = [$slug];
-        $sql = "SELECT COUNT(*) FROM {$this->prefix}pages WHERE slug = ?";
+        $params = [$slug, $slug];
+        $sql = "SELECT COUNT(*) FROM {$this->prefix}pages WHERE (slug = ? OR slug_en = ?)";
 
         if ($ignoreId > 0) {
             $sql .= " AND id != ?";

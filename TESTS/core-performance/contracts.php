@@ -114,6 +114,8 @@ $withDatabase = static function (Database $db, \Closure $body): void {
 
 T::run('Sprachkatalog aus dem CacheManager statt YAML je Anfrage (AP-12.3)', static function () use ($cmsRoot, $contractRoot): void {
     $service = (new \ReflectionClass(\CMS\Services\TranslationService::class))->newInstanceWithoutConstructor();
+    // Seit 4.3.6 (PERF-24) liegt davor die PHP-Katalogdatei (eigener Test unten); hier der Weg ohne sie (cache/lang nicht nutzbar).
+    (new \ReflectionProperty($service, 'phpCatalogDir'))->setValue($service, '');
     $load = new \ReflectionMethod($service, 'loadCatalogFile');
     $parse = new \ReflectionMethod($service, 'parseCatalogFile');
     $key = new \ReflectionMethod($service, 'catalogCacheKey');
@@ -161,7 +163,220 @@ T::run('Sprachkatalog aus dem CacheManager statt YAML je Anfrage (AP-12.3)', sta
     T::check(str_contains((string) @file_get_contents($contractRoot . 'error.log'), 'HMAC-Fehlschlag'), 'CacheManager meldet die Manipulation im Fehlerlog');
 
     $source = (string) file_get_contents($cmsRoot . 'core/Services/TranslationService.php');
-    T::check(str_contains($source, '$this->fallbackCatalog[$locale] = $this->loadCatalogFile($file);'), 'initTranslator() lädt über den Cache');
+    T::check(str_contains($source, '$this->fallbackCatalog[$locale] = $this->loadCatalogFile($file);'), 'ensureLocale() lädt über den Cache');
+});
+
+T::run('Sprachkatalog als PHP-Datei, nur die benutzte Sprache (PERF-24)', static function () use ($cmsRoot, $contractRoot): void {
+    $class = new \ReflectionClass(\CMS\Services\TranslationService::class);
+    T::check($class->hasMethod('getLoadedLocales') && $class->hasProperty('phpCatalogDir'), 'TranslationService lädt Kataloge je Sprache und kennt PHP-Katalogdateien');
+    if (!$class->hasProperty('phpCatalogDir')) {
+        return;
+    }
+
+    $service = $class->newInstanceWithoutConstructor();
+    $load = new \ReflectionMethod($service, 'loadCatalogFile');
+    $phpFile = new \ReflectionMethod($service, 'phpCatalogFile');
+    $parse = new \ReflectionMethod($service, 'parseCatalogFile');
+    $catalogDir = $contractRoot . 'cache/lang/';
+
+    $source = $cmsRoot . 'lang/de.yaml';
+    $target = (string) $phpFile->invoke($service, $source);
+    T::check(str_starts_with($target, $catalogDir) && preg_match('/\/de-[0-9a-f]{32}\.php$/', $target) === 1, 'Ziel cache/lang/de-<Schlüssel>.php');
+    $parsed = $parse->invoke($service, $source);
+    T::same($parsed, $load->invoke($service, $source), 'de: Katalog unverändert');
+    T::check(is_file($target), 'de: PHP-Katalogdatei geschrieben');
+    $data = (static fn (string $path): mixed => include $path)($target);
+    T::same($parsed, $data['catalog'] ?? null, 'de: PHP-Datei enthält den geparsten Katalog');
+    $started = microtime(true);
+    T::same($parsed, $load->invoke($service, $source), 'de: zweiter Aufruf aus der PHP-Datei');
+    T::info(sprintf('de: aus der PHP-Datei %.2f ms', (microtime(true) - $started) * 1000));
+
+    // Eigene Sprachdatei: PHP-Datei wird gelesen, Update der YAML erzeugt eine neue Datei und entfernt die alte.
+    $lang = $contractRoot . 'lang-php/';
+    @mkdir($lang, 0775, true);
+    $file = $lang . 'xy.yaml';
+    file_put_contents($file, "\"gruss\": \"Hallo\"\n");
+    touch($file, time() - 60);
+    clearstatcache();
+    T::same('Hallo', $load->invoke($service, $file)['default']['gruss'] ?? null, 'eigene Sprachdatei geladen');
+    $first = (string) $phpFile->invoke($service, $file);
+    T::check(is_file($first), 'PHP-Katalogdatei angelegt');
+    file_put_contents($first, "<?php\nreturn " . var_export(['format' => '1', 'source' => $file, 'catalog' => ['default' => ['gruss' => 'aus der PHP-Datei']]], true) . ";\n");
+    clearstatcache();
+    if (function_exists('opcache_invalidate')) {
+        opcache_invalidate($first, true);
+    }
+    T::same('aus der PHP-Datei', $load->invoke($service, $file)['default']['gruss'] ?? null, 'zweiter Aufruf liest die PHP-Datei, nicht YAML oder CacheManager');
+
+    file_put_contents($file, "\"gruss\": \"Hallo Welt\"\n");
+    clearstatcache();
+    T::same('Hallo Welt', $load->invoke($service, $file)['default']['gruss'] ?? null, 'geänderte Sprachdatei (Update) wird neu gelesen');
+    $second = (string) $phpFile->invoke($service, $file);
+    T::check($second !== $first && is_file($second) && !is_file($first), 'neue PHP-Datei, vorige Fassung entfernt');
+
+    // Fremde Dateien unter cache/lang werden nie eingebunden: Der Name hängt vom Geheimschlüssel der Installation ab.
+    $GLOBALS['cms_contract_foreign_catalog_included'] = false;
+    $foreign = $catalogDir . 'xy-' . str_repeat('a', 32) . '.php';
+    file_put_contents($foreign, "<?php\n\$GLOBALS['cms_contract_foreign_catalog_included'] = true;\nreturn ['format' => '1', 'source' => " . var_export($file, true) . ", 'catalog' => ['default' => ['gruss' => '<script>x</script>']]];\n");
+    T::same('Hallo Welt', $load->invoke($service, $file)['default']['gruss'] ?? null, 'fremde Datei mit erratenem Namen bleibt unbeachtet');
+    T::same(false, $GLOBALS['cms_contract_foreign_catalog_included'], 'fremde Datei nicht eingebunden');
+    // Inhalt für eine andere Quelle oder in anderem Format: verworfen, neu aus YAML.
+    file_put_contents($second, "<?php\nreturn ['format' => '1', 'source' => '/anders.yaml', 'catalog' => ['default' => ['gruss' => 'falsch']]];\n");
+    clearstatcache();
+    if (function_exists('opcache_invalidate')) {
+        opcache_invalidate($second, true);
+    }
+    T::same('Hallo Welt', $load->invoke($service, $file)['default']['gruss'] ?? null, 'PHP-Datei einer anderen Quelle wird verworfen');
+
+    $translation = (string) file_get_contents($cmsRoot . 'core/Services/TranslationService.php');
+    $constructor = substr($translation, (int) strpos($translation, 'private function __construct()'), 600);
+    T::check(!str_contains($constructor, 'initTranslator') && !str_contains($constructor, 'loadCatalogFile'), 'Konstruktor lädt keinen Katalog');
+    T::check(str_contains($translation, 'private function ensureLocale(string $locale): bool'), 'Kataloge werden je Sprache bei Bedarf geladen');
+});
+
+// Audit 4.3.6 (PERF-24, Nachprüfung): Katalogdatei für alle lesbar (vorher 0640). Legt sie ein anderer Benutzer an (Cron, Konsole)
+// und kann der Webserver sie nicht lesen, lädt der Katalog ohne Warnung auf dem bisherigen Weg (vorher E_WARNING je Anfrage).
+T::run('Sprachkatalog als PHP-Datei: lesbar für andere Benutzer, unlesbare Datei ohne Warnung (PERF-24)', static function () use ($contractRoot): void {
+    $class = new \ReflectionClass(\CMS\Services\TranslationService::class);
+    $service = $class->newInstanceWithoutConstructor();
+    $load = new \ReflectionMethod($service, 'loadCatalogFile');
+    $phpFile = new \ReflectionMethod($service, 'phpCatalogFile');
+    $dir = $contractRoot . 'lang-mode/';
+    @mkdir($dir, 0777, true);
+    chmod($dir, 0777);
+    $file = $dir . 'xz.yaml';
+    file_put_contents($file, "\"gruss\": \"Servus\"\n");
+    chmod($file, 0644);
+    touch($file, time() - 60);
+    clearstatcache();
+    T::same('Servus', $load->invoke($service, $file)['default']['gruss'] ?? null, 'Katalog geladen');
+    $target = (string) $phpFile->invoke($service, $file);
+    clearstatcache();
+    T::same('0644', is_file($target) ? sprintf('%04o', fileperms($target) & 0777) : '-', 'PHP-Katalogdatei mit Modus 0644 (lesbar für Webserver, Cron und Konsole)');
+
+    // Unlesbare Datei: als anderer Benutzer prüfen (root liest alles). Ohne pcntl/posix nur als Nicht-root mit chmod 000.
+    chmod($target, 0600);
+    $probe = static function () use ($load, $service, $file): array {
+        $warnings = [];
+        set_error_handler(static function (int $severity, string $message) use (&$warnings): bool {
+            // Mit @ unterdrückte Meldungen (z. B. beim Schreibversuch) zählen nicht: Sie erscheinen nirgends.
+            if ((error_reporting() & $severity) !== 0) {
+                $warnings[] = $message;
+            }
+
+            return true;
+        });
+        try {
+            $catalog = $load->invoke($service, $file);
+        } finally {
+            restore_error_handler();
+        }
+
+        return ['gruss' => $catalog['default']['gruss'] ?? null, 'warnings' => $warnings];
+    };
+    $result = null;
+    if (function_exists('posix_geteuid') && posix_geteuid() === 0 && function_exists('pcntl_fork')) {
+        [$parentEnd, $childEnd] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+        $pid = pcntl_fork();
+        if ($pid === 0) {
+            fclose($parentEnd);
+            posix_setgid(65534);
+            posix_setuid(65534);
+            fwrite($childEnd, (string) json_encode($probe()));
+            fclose($childEnd);
+            // Ohne Shutdown-Funktionen des Elternprozesses (Aufräumen) beenden.
+            posix_kill(posix_getpid(), SIGKILL);
+        }
+        fclose($childEnd);
+        $result = json_decode((string) stream_get_contents($parentEnd), true);
+        fclose($parentEnd);
+        pcntl_waitpid($pid, $status);
+    } elseif (!function_exists('posix_geteuid') || posix_geteuid() !== 0) {
+        chmod($target, 0000);
+        $result = $probe();
+    }
+    if (!is_array($result)) {
+        T::info('unlesbare Katalogdatei nicht prüfbar (root ohne pcntl/posix)');
+
+        return;
+    }
+    T::same('Servus', $result['gruss'] ?? null, 'unlesbare PHP-Katalogdatei: Katalog trotzdem geladen (Rückfall)');
+    T::same([], $result['warnings'] ?? null, 'unlesbare PHP-Katalogdatei: keine Warnung');
+    @chmod($target, 0644);
+});
+
+// Audit 4.3.6 (PERF-22, CORE-11, Nachprüfung): Die Vorauswahl aus dem Suchindex muss alles enthalten, was der Textabgleich findet.
+// Vorher fehlten Treffer mit Akzenten („cafe“ ↔ „Café“, „senor“ ↔ „Señor“), „Müller“ fand „Mueller“ nicht, und Wörter hinten in
+// einem langen eigenen Auszug fehlten im Index (nur 300 Zeichen).
+T::run('Suchindex: Vorauswahl findet Akzente, Umschreibungen und den ganzen Auszug (PERF-22, CORE-11)', static function () use ($cmsRoot, $contractRoot): void {
+    spl_autoload_register(static function (string $class) use ($cmsRoot): void {
+        if (str_starts_with($class, 'TeamTNT\\TNTSearch\\')) {
+            $file = $cmsRoot . 'assets/tntsearchsrc/' . str_replace('\\', '/', substr($class, 18)) . '.php';
+            if (is_file($file)) {
+                require_once $file;
+            }
+        }
+    });
+    if (!extension_loaded('pdo_sqlite') || !class_exists(\TeamTNT\TNTSearch\TNTSearch::class)) {
+        T::info('übersprungen: pdo_sqlite oder TNTSearch fehlt');
+
+        return;
+    }
+    $storage = $contractRoot . 'cache/search/';
+    @mkdir($storage, 0775, true);
+    $search = (new \ReflectionClass(\CMS\Services\SearchService::class))->newInstanceWithoutConstructor();
+    \Closure::bind(function () use ($storage): void {
+        $this->storagePath = $storage;
+        $this->logger = \CMS\Logger::instance()->withChannel('search');
+        $this->available = true;
+    }, $search, \CMS\Services\SearchService::class)();
+
+    $texts = [
+        1 => ['Besuch im Café am Markt', ''],
+        2 => ['Die Cafe-Bar', ''],
+        3 => ['Die Façade wurde renoviert', ''],
+        4 => ['Crème brûlée als Nachtisch', ''],
+        5 => ['Señor Núñez', ''],
+        6 => ['Frau Müller', ''],
+        7 => ['Herr Mueller', ''],
+        8 => ['Langer Auszug', str_repeat('Füllwort ', 60) . 'Zitronenfalter am Ende'],
+        9 => ['Planung im Straßenbau', ''],
+    ];
+    T::check($search->createDocumentIndex('post', 'de'), 'Aufbau-Datei angelegt');
+    $documents = [];
+    foreach ($texts as $id => [$title, $excerpt]) {
+        $short = mb_strlen($excerpt) > 300 ? rtrim(mb_substr($excerpt, 0, 299)) . '…' : $excerpt;
+        $documents[] = new \CMS\Services\ContentTypes\SearchDocument('post', $id, 'de', $title, 'Inhalt ' . $id, '/blog/x-' . $id, $short, '', $short !== $excerpt ? $excerpt : '');
+    }
+    T::same(count($texts), $search->writeDocuments('post', 'de', $documents, true), 'Dokumente geschrieben');
+    T::check($search->activateDocumentIndex('post', 'de'), 'Index aktiviert');
+
+    $expect = [
+        'cafe' => [1, 2], 'café' => [1, 2], 'facade' => [3], 'façade' => [3], 'creme' => [4], 'brulee' => [4], 'senor' => [5], 'nunez' => [5],
+        'mueller' => [6, 7], 'müller' => [6, 7], 'muller' => [6], 'zitronenfalter' => [8], 'strassenbau' => [9], 'straßenbau' => [9],
+    ];
+    foreach ($expect as $query => $ids) {
+        $parsed = \CMS\Services\SiteSearchService::parseQuery($query);
+        $words = array_map(static fn (string $w): string => str_replace('ß', 'ss', $w), $parsed['words']);
+        $candidates = $search->documentCandidateIds('post', 'de', $words);
+        $missing = array_values(array_diff($ids, $candidates ?? []));
+        T::check($candidates !== null && $missing === [], 'Vorauswahl „' . $query . '“ enthält ' . implode(', ', $ids), 'fehlt: ' . implode(', ', $missing) . ' | Kandidaten: ' . implode(', ', $candidates ?? ['null']));
+    }
+
+    // Textabgleich in beide Richtungen: „Müller“ findet „Mueller“ (vorher nur umgekehrt).
+    $matching = new \ReflectionMethod(\CMS\Services\SiteSearchService::class, 'matchingVariants');
+    $parsed = \CMS\Services\SiteSearchService::parseQuery('Müller');
+    T::check($matching->invoke(null, \CMS\Services\SiteSearchService::fold('Herr Mueller'), $parsed['terms'], $parsed['variants'] ?? []) !== null, 'Textabgleich: „Müller“ findet „Mueller“');
+    T::check(in_array('mueller', \CMS\Services\SiteSearchService::likeVariants('müller'), true), 'LIKE-Vorauswahl: „müller“ auch als „mueller“');
+    $parsed = \CMS\Services\SiteSearchService::parseQuery('Mueller');
+    T::check($matching->invoke(null, \CMS\Services\SiteSearchService::fold('Frau Müller'), $parsed['terms'], $parsed['variants'] ?? []) !== null, 'Textabgleich: „Mueller“ findet „Müller“');
+
+    // Index älteren Aufbaus (vor 4.3.6, gekürzter Auszug): keine Vorauswahl, die Suche liest wie ohne Index (LIKE).
+    $pdo = new \PDO('sqlite:' . $storage . \CMS\Services\SearchService::documentIndexFile('post', 'de'));
+    $pdo->exec("DELETE FROM info WHERE key = 'cms_format'");
+    $pdo = null;
+    T::same(null, $search->documentCandidateIds('post', 'de', ['cafe']), 'Index ohne cms_format: keine Vorauswahl (LIKE-Rückfall)');
+    T::same(true, $search->documentIndexStats('post', 'de')['outdated'] ?? null, 'Verwaltung meldet „Neuaufbau nötig“');
 });
 
 T::run('Rechte je Rolle: einmal je Anfrage gelesen, ohne DDL (AP-12.1/12.3)', static function () use ($withDatabase): void {
@@ -392,4 +607,51 @@ T::run('Öffentliche PDF-Ansicht: Längengrenze und Zwischenspeicher für erzeug
     $pdf->storePublicPdf(str_repeat('a', 64), '%PDF-1.4 test');
     T::check(!is_file($cacheDir . $key . '.pdf'), 'abgelaufener Eintrag beim nächsten Ablegen gelöscht');
     T::same(null, $pdf->cachedPublicPdf('../' . str_repeat('a', 61)), 'Schlüssel nur aus 64 Hex-Zeichen (kein Pfad)');
+});
+
+T::run('Audit 4.3.6 CORE-15: CacheManager liefert auf APCu-Ebene und Datei-Ebene dieselben Werte', static function () use ($contractRoot): void {
+    // APCu-Attrappe im globalen Namensraum (im Container fehlt die Erweiterung; der Singleton nutzt APCu im CLI ohnehin nicht).
+    if (!function_exists('apcu_store')) {
+        eval('function apcu_store($key, $value = null, $ttl = 0) { $GLOBALS["cmsTestApcu"][$key] = [$value, $ttl > 0 ? time() + $ttl : 0]; return true; }
+              function apcu_fetch($key, &$success = null) { $e = $GLOBALS["cmsTestApcu"][$key] ?? null; $success = $e !== null && ($e[1] === 0 || $e[1] >= time()); return $success ? $e[0] : false; }
+              function apcu_delete($key) { unset($GLOBALS["cmsTestApcu"][$key]); return true; }');
+    }
+    $GLOBALS['cmsTestApcu'] = [];
+    $dir = $contractRoot . 'cache-core15/';
+    @mkdir($dir, 0775, true);
+    $make = static function (bool $apcu) use ($dir): \CMS\CacheManager {
+        $cache = (new \ReflectionClass(\CMS\CacheManager::class))->newInstanceWithoutConstructor();
+        (new \ReflectionProperty(\CMS\CacheManager::class, 'cacheDir'))->setValue($cache, $dir);
+        (new \ReflectionProperty(\CMS\CacheManager::class, 'useApcu'))->setValue($cache, $apcu);
+
+        return $cache;
+    };
+    $withApcu = $make(true);
+    $fileOnly = $make(false);
+
+    $values = [
+        'Objekt' => (object) ['a' => 1, 'b' => ['c' => 'd']],
+        'Kommazahl 1.0' => 1.0,
+        'verschachtelte Kommazahl' => ['preis' => 2.0, 'menge' => 3],
+        'Text' => 'abc',
+    ];
+    foreach ($values as $label => $value) {
+        T::check($withApcu->set('core15_' . md5($label), $value, 600), $label . ': gespeichert');
+        $l1 = $withApcu->get('core15_' . md5($label));
+        $l2 = $fileOnly->get('core15_' . md5($label));
+        T::check($l1 === $l2, $label . ': APCu und Datei liefern denselben Wert und Typ', T::export($l1) . ' / ' . T::export($l2));
+    }
+    T::same(['a' => 1, 'b' => ['c' => 'd']], $withApcu->get('core15_' . md5('Objekt')), 'Objekt kommt auf beiden Ebenen als Array zurück');
+    T::check(is_float($fileOnly->get('core15_' . md5('Kommazahl 1.0'))), '1.0 bleibt in der Datei eine Kommazahl');
+
+    $withApcu->set('core15_ttl', 'alt', 600);
+    T::check($withApcu->set('core15_ttl', 'neu', 0), 'TTL 0: set() meldet Erfolg');
+    T::same(null, $withApcu->get('core15_ttl'), 'TTL 0 löscht den Eintrag (APCu), statt ihn unbegrenzt zu halten');
+    T::same(null, $fileOnly->get('core15_ttl'), 'TTL 0 löscht den Eintrag (Datei)');
+
+    $withApcu->set('core15_json', 'alt', 600);
+    T::check(!$withApcu->set('core15_json', NAN, 600), 'nicht als JSON darstellbar: set() meldet Fehler');
+    T::same(null, $withApcu->get('core15_json'), 'nach dem Fehler: weder neuer noch alter Wert in APCu');
+    T::same(null, $fileOnly->get('core15_json'), 'nach dem Fehler: kein veralteter Wert in der Datei');
+    unset($GLOBALS['cmsTestApcu']);
 });

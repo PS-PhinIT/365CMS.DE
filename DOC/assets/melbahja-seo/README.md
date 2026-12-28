@@ -1,6 +1,6 @@
 # melbahja-seo
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Stable
+> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** Stable
 > **English summary:** melbahja/seo 3.1.0 (five files adapted locally) builds JSON-LD schema, sitemaps and the Google Indexing API requests. Details in German below.
 
 ## Kurzbeschreibung
@@ -15,7 +15,7 @@
 ## Verwendung in 365CMS
 
 - `CMS/core/Services/SEO/SeoSchemaRenderer.php`: Schema-Ausgabe (`Melbahja\Seo\Schema`)
-- `CMS/core/Services/SitemapService.php`: Sitemaps (`Melbahja\Seo\Sitemap`)
+- `CMS/core/Services/SitemapService.php`: Sitemaps; seit 4.3.6 direkt über `IndexBuilder`, `LinksBuilder` und `NewsBuilder` (je Teil-Sitemap ein `LinksBuilder` mit höchstens 25 000 URLs), nicht mehr über `Melbahja\Seo\Sitemap`
 - `CMS/core/Services/IndexingService.php`: Google Indexing API (`GoogleIndexer`)
 - Admin: SEO-Suite (`CMS/admin/modules/seo/SeoSuiteModule.php`, View `admin/views/seo/schema.php`)
 

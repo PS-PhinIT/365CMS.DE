@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Seiten
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Stable
+> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** Stable
 > **Route:** `/admin/pages` | **Capability:** `manage_pages` | **CSRF-Aktion:** `admin_pages`
 
 ## English (summary)
@@ -37,7 +37,8 @@ Die Seitenverwaltung pflegt statische Inhalte wie „Über uns“, Leistungsseit
 
 ### Listenansicht (`/admin/pages`)
 
-- **Filter:** `?status=published|pending|draft|private|trash`, `?category=<id>`, Suche über `?q=`. Unbekannte Werte werden verworfen. Die Liste zeigt höchstens 200 Seiten; `trash` zeigt den Papierkorb ([TRASH.md](TRASH.md)).
+- **Filter:** `?status=published|pending|draft|private|trash`, `?category=<id>`, Suche über `?q=`. Unbekannte Werte werden verworfen. `trash` zeigt den Papierkorb ([TRASH.md](TRASH.md)).
+- **Seiten der Liste (seit 4.3.6):** 50 Seiten je Listenseite (`?per_page=100` oder `200`), Seitenleiste mit Gesamtzahl, `?page=<n>`; sortiert nach Erstellungsdatum und ID. Bis 4.3.5 zeigte die Liste höchstens die neuesten 200 Seiten. Filter und Suche behalten die gewählte Seitengröße. Die Statuskacheln zählen in einer Abfrage, die Zeilenaktionen teilen sich ein Formular.
 - **Sammelaktionen:** Auswahl per Checkbox, dann `bulk_action`:
   - `publish` / `draft`: Status setzen
   - `set_category` / `clear_category`: Kategorie zuweisen bzw. entfernen
@@ -49,7 +50,7 @@ Die Seitenverwaltung pflegt statische Inhalte wie „Über uns“, Leistungsseit
 
 | Feld | Hinweis |
 |---|---|
-| Titel / Slug (DE, EN) | Slug wird bei leerem Feld aus dem Titel erzeugt; EN-Slug ist optional (`NULL`, wenn leer). |
+| Titel / Slug (DE, EN) | Slug wird bei leerem Feld aus dem Titel erzeugt; EN-Slug ist optional (`NULL`, wenn leer). Seit 4.3.6 darf ein DE-Slug nicht mit dem EN-Slug einer anderen Seite übereinstimmen (und umgekehrt); das Speichern meldet dann „Dieser Slug ist bereits vergeben.“ |
 | Inhalt (DE, EN) | Editor.js-JSON. Der lokale Editor.js-Runtime wird über `EditorJsService::getPageAssets()` geladen; schlägt die Initialisierung fehl, greift ein clientseitiger Fallback. |
 | Status | `draft`, `published`, `private`. Standardwert aus *Einstellungen → Inhalte* (`setting_page_default_status`). |
 | Titel ausblenden (`hide_title`) | Unterdrückt die H1 im Theme. |
@@ -97,7 +98,13 @@ Alle Formulare tragen das CSRF-Token der Aktion `admin_pages`. Bei Validierungsf
 
 ### Frontend
 
-Veröffentlichte Seiten werden über `PublicRouter` unter `/<slug>` bzw. `/en/<slug_en>` ausgeliefert. `PageManager::search()` liefert für leere Suchbegriffe seit 3.4.06 keine Treffer mehr. `PageManager::deletePage()` (Plugin-API) verschiebt seit 4.1.0 in den Papierkorb, mit denselben Hooks wie die Admin-Aktion; bis dahin löschte die Methode direkt ohne Papierkorb und Aufräumen. Shortcodes wie `[site-table id="…"]` und `[hub-site id="…"]` im Inhalt werden von `SiteTableService` ersetzt.
+Veröffentlichte Seiten werden über `PublicRouter` unter `/<slug>` bzw. `/en/<slug_en>` ausgeliefert. Seit 4.3.6 gelten für Seiten bei jeder Permalink-Struktur (auch der Standard-Struktur `/blog/%postname%`) dieselben Regeln wie für Beiträge (`Routing\ContentVisibility`):
+
+- **Privat:** angemeldete Benutzer sehen die Seite; Anonyme erhalten 302 auf den Login mit Rücksprung (`/cms-login?redirect=…`, nicht cachebar). Bis 4.3.5 lieferten private Seiten außerhalb von `/%postname%` auch für Angemeldete 404.
+- **Entwurf, geplant, eingereicht:** Vorschau für Autor, Administratoren und Rolle mit `manage_pages`, mit `X-Robots-Tag: noindex, nofollow` und `Cache-Control: private, no-store`; alle anderen erhalten 404.
+- **Papierkorb:** immer 404.
+- **EN-Slug:** Unter `/en/<slug>` gewinnt die Seite, deren EN-Slug passt, vor einer Seite mit gleichlautendem DE-Slug, unabhängig von der Reihenfolge in der Datenbank.
+- **Datenbankfehler:** Scheitert die Abfrage der Seite an der Datenbank, antwortet der Router mit 503 und `Retry-After` statt 404, damit Suchmaschinen die Adresse nicht als entfernt werten. `PageManager::search()` liefert für leere Suchbegriffe seit 3.4.06 keine Treffer mehr. `PageManager::deletePage()` (Plugin-API) verschiebt seit 4.1.0 in den Papierkorb, mit denselben Hooks wie die Admin-Aktion; bis dahin löschte die Methode direkt ohne Papierkorb und Aufräumen. Shortcodes wie `[site-table id="…"]` und `[hub-site id="…"]` im Inhalt werden von `SiteTableService` ersetzt.
 
 Bei `ThemeManager::render('page', …)` löst `PageTemplateService` die gespeicherte ID auf und stellt validierte Zusatzfelder unter `page['meta']` bereit. Unbekannte/fehlende Vorlagen, etwa nach einem Theme-Wechsel, fallen mit Protokollierung auf das Standardlayout zurück. Explizite Plugin-Template-Overrides bleiben bestehen. Schema und Revisions-Snapshots enthalten die Felder `page_template` und `page_meta_json`; Bestandsinstallationen erhalten idempotente Kompatibilitätsmigrationen.
 

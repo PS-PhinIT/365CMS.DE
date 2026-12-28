@@ -20,6 +20,8 @@ if (!defined('ABSPATH')) {
 
 // Standardwerte für den Fall, dass Router Variablen nicht liefert
 $posts       = $posts       ?? [];
+// Audit 4.3.6 (CORE-04): Titel, Auszug und Slug in der Sprache der Seite (unter /en aus title_en, excerpt_en, slug_en).
+$posts = meridian_localize_post_rows(is_array($posts) ? array_values($posts) : []);
 $total       = $total       ?? 0;
 $currentPage = $currentPage ?? 1;
 $totalPages  = $totalPages  ?? 1;
@@ -57,7 +59,8 @@ $tagCloud = meridian_get_tags(20); // [name, slug, count] – Links über den Sl
             <?php if ($totalPages > 1): ?>
             <nav class="pagination" aria-label="<?php echo esc_html(meridian_t('theme.pagination.label')); ?>">
                 <?php
-                $baseUrl = SITE_URL . '/blog';
+                // 4.3.6 (CORE-01): Seitenlinks ?page=N (liest der Router seit 4.3.6 wie in allen Archiven), unter /en mit Sprachpräfix.
+                $baseUrl = rtrim((string) SITE_URL, '/') . \CMS\Services\ContentLocalizationService::getInstance()->buildLocalizedPath('/blog', meridian_current_request_locale());
                 $qParts  = [];
                 if ($activeCategory) {
                     $qParts[] = 'category=' . urlencode($activeCategory);
@@ -123,7 +126,7 @@ $tagCloud = meridian_get_tags(20); // [name, slug, count] – Links über den Sl
                 <h2 style="margin:.75rem 0 .5rem;"><?php echo esc_html(meridian_t('theme.list.none_found')); ?></h2>
                 <?php if ($activeCategory || $activeTag): ?>
                 <p style="color:var(--ink-60)"><?php echo esc_html(meridian_t('theme.list.none_for_filter')); ?></p>
-                <a href="<?php echo SITE_URL; ?>/blog" class="btn-solid" style="display:inline-block;margin-top:1rem;"><?php echo esc_html(meridian_t('theme.list.all_articles')); ?></a>
+                <a href="<?php echo htmlspecialchars(meridian_localized_url('/blog'), ENT_QUOTES, 'UTF-8'); ?>" class="btn-solid" style="display:inline-block;margin-top:1rem;"><?php echo esc_html(meridian_t('theme.list.all_articles')); ?></a>
                 <?php else: ?>
                 <p style="color:var(--ink-60)"><?php echo esc_html(meridian_t('theme.list.first_soon')); ?></p>
                 <?php endif; ?>
@@ -134,15 +137,16 @@ $tagCloud = meridian_get_tags(20); // [name, slug, count] – Links über den Sl
 
     <!-- Sidebar -->
     <?php if ($showSidebar): ?>
-    <aside class="sidebar" aria-label="Sidebar">
+    <aside class="sidebar" aria-label="<?php echo esc_attr(meridian_t('theme.aria.sidebar')); ?>">
 
         <!-- Suche in Sidebar -->
         <div>
             <div class="widget-title"><?php echo esc_html(meridian_t('theme.search.widget_title')); ?></div>
-                <form action="<?php echo SITE_URL; ?>/search" method="GET" role="search">
+                <form action="<?php echo htmlspecialchars(meridian_localized_url('/search'), ENT_QUOTES, 'UTF-8'); ?>" method="GET" role="search">
                     <div style="display:flex;gap:.5rem;">
                         <input type="search" name="q" class="form-control form-control--sm"
-                               placeholder="<?php echo esc_html(meridian_t('theme.search.articles_placeholder')); ?>" autocomplete="off"
+                               aria-label="<?php echo esc_attr(meridian_t('theme.search.articles_placeholder')); ?>"
+                               placeholder="<?php echo esc_attr(meridian_t('theme.search.articles_placeholder')); ?>" autocomplete="off"
                                value="<?php echo htmlspecialchars(\CMS\Http\Request::stringFromGet('q')); ?>">
                         <button type="submit" class="btn-solid" aria-label="<?php echo esc_html(meridian_t('theme.header.search_submit')); ?>">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -165,7 +169,7 @@ $tagCloud = meridian_get_tags(20); // [name, slug, count] – Links über den Sl
                     <div class="rcat"><?php echo htmlspecialchars($rArr['category_name']); ?></div>
                     <?php endif; ?>
                     <a href="<?php echo htmlspecialchars(meridian_post_url($rArr), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($rArr['title']); ?></a>
-                    <time><?php echo time_ago($rArr['published_at'] ?? $rArr['created_at'] ?? '', meridian_current_request_locale()); ?></time>
+                    <time<?php echo meridian_time_datetime_attribute((string) ($rArr['published_at'] ?? $rArr['created_at'] ?? '')); ?>><?php echo time_ago($rArr['published_at'] ?? $rArr['created_at'] ?? '', meridian_current_request_locale()); ?></time>
                 </div>
             </div>
             <?php endforeach; ?>

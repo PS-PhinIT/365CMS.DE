@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Panel-Integration
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Stable
+> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** Stable
 
 ## English (summary)
 
@@ -40,7 +40,7 @@ The plugin API (`cms_admin_menu`, `add_menu_page()`, `add_submenu_page()`) is un
 | `view_file` | Pfad zur View unter `CMS/admin/views/…` (muss existieren) |
 | `page_title`, `active_page` | Titel und aktiver Sidebar-Eintrag (Wert `page` der Katalogzeile in `CMS\Services\AdminMenu\CoreCatalog`, z. B. `posts`, `settings`) |
 | `section` | logischer Bereich (für Handler und Redirects) |
-| `page_assets` | `['css' => [...], 'js' => [...], 'modules' => [...]]`: nur externe Dateien (CSP); `modules` werden seit 4.0.0 im Footer als `<script type="module">` geladen |
+| `page_assets` | `['css' => [...], 'js' => [...], 'modules' => [...]]`: nur externe Dateien (CSP); `modules` werden seit 4.0.0 im Footer als `<script type="module">` geladen; `'icons_full' => true` (seit 4.3.6) lädt statt der Icon-Teilmenge alle Tabler-Icon-Klassen, für Seiten, die Symbole aus Daten oder einer Symbolauswahl zeigen (Plugin-Seiten unter `/admin/plugins/…` bekommen sie immer) |
 | `csrf_action` / `csrf_actions` | Token-Aktion(en); `csrf_persistent_validation` für mehrfach nutzbare Tokens |
 | `module_file`, `module_factory` | Modulklasse unter `CMS/admin/modules/<bereich>/` |
 | `access_checker`, `access_denied_route` | Berechtigungsprüfung |

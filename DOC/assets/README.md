@@ -1,5 +1,5 @@
 # 365CMS Asset-Dokumentation
-> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Aktuell | **Update:** 2026-11-23
+> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** Aktuell | **Update:** 2026-11-23
 
 ## Inhaltsverzeichnis
 - <a>Tabellarische Übersicht</a>
@@ -16,7 +16,7 @@
 | Kategorie | Library | Runtime-Stand | Zweck | Eingebunden in |
 |---|---|---|---|---|
 | UI | `tabler` | `1.8.6` (nur `tabler.min.css` / `tabler.min.js`) | Admin-UI-Framework | Admin / Member |
-| UI | `tabler-icons` | `3.62.0` (nur `tabler-icons.min.css` + 51 woff2-Teilschriften unter `fonts/`) | Icon-Webfont | Admin |
+| UI | `tabler-icons` | `3.62.0` (nur `tabler-icons.min.css` + 51 woff2-Teilschriften unter `fonts/`; daneben seit 4.3.6 die erzeugte Teilmenge `tabler-icons.admin.css` mit den im Code genannten Symbolen, `CMS\Services\AdminIconSubset`) | Icon-Webfont | Admin |
 | UI | `photoswipe` | `5.4.4` | Lightbox | Frontend |
 | Editor | `editorjs` | `2.31.7` (Core) | Block-Editor | Admin / Frontend |
 | Editor | `suneditor` | `3.4.3` | Legacy-WYSIWYG (nur bei `setting_editor_type = suneditor`) | Member-Profil |
@@ -165,7 +165,7 @@ Die Bundles unter `CMS/assets/` sind Kopien ohne Lockfile. Die Spiegel-Manifeste
 3. Spalte *Runtime-Stand* in diesem Dokument, in `ASSET.md` und in `CMS/THIRD-PARTY-NOTICES.md` nachziehen, dann die automatischen Tests ausführen.
 4. Nur CommonMark-Bündel: Bündel und `LICENSE` neu bauen, Prüfsummen in `DOC/assets/commonmark/README.md` eintragen und `ContentRenderer::VERSION` erhöhen (Hinweise dort; das Build-Skript liegt nicht mehr im Repository).
 
-Grenzen: Das lokal gebaute Editor.js-Plugin `link` ist keinem Upstream-Build exakt zuordenbar und mit dem nächstliegenden Stand eingetragen (Abgleich 08.12.2026). Das Plugin `editorjs-hyperlink` (`hyperlink.umd.js`) ist seit 4.3.5 entfernt; Links bearbeitet das Core-Modul `js/editor-link-properties.js`. `anchor.umd.js` ist der unveränderte npm-Build von `@coolbytes/editorjs-anchor` 1.0.8; bis 4.2.15 stand hier fälschlich das gleichnamige Paket `editorjs-anchor`.
+Grenzen: Das lokal gebaute Editor.js-Plugin `link` ist keinem Upstream-Build exakt zuordenbar und mit dem nächstliegenden Stand eingetragen (Abgleich 08.12.2026); Quelle und Build-Weg liegen nicht im Repository, die SHA-256 der ausgelieferten Datei steht in [`editorjs/README.md`](editorjs/README.md#verfügbare-tools) und wird automatisch geprüft. Das Plugin `editorjs-hyperlink` (`hyperlink.umd.js`) ist seit 4.3.5 entfernt; Links bearbeitet das Core-Modul `js/editor-link-properties.js`. `anchor.umd.js` ist der unveränderte npm-Build von `@coolbytes/editorjs-anchor` 1.0.8; bis 4.2.15 stand hier fälschlich das gleichnamige Paket `editorjs-anchor`.
 
 ---
 
@@ -175,7 +175,7 @@ Die produktive Detaildoku richtet sich nach den **Laufzeitpfaden in `CMS/assets/
 
 Wichtig im aktuellen Stand:
 
-- `CMS_ASSETS/` (früher `ASSETS/`) ist Quell- und Staging-Bereich, **nicht** der direkte Webroot-Assetpfad
+- `CMS_ASSETS/` (früher `ASSETS/`) ist Quell- und Staging-Bereich, **nicht** der direkte Webroot-Assetpfad; seit Commit `f67289011` liegt er in einem privaten Repository der Maintainer, nicht in diesem Repository. Nachprüfbare Herkunft sind die Registry-Angaben (npm/Packagist mit Version) in den Tabellen oben
 - `editorjs` und `suneditor` sind keine simplen Ordnerkopien, sondern kuratierte bzw. gebaute Runtime-Sets
 - `editorjs` benötigt für das produktive `delimiter.umd.js` bei neuen Plugin-Ständen einen gezielten Build-/Refresh-Pfad
 - `tabler`, `tabler-icons` und `PhotoSwipe` werden nur mit ihren tatsächlich geladenen Dateien übernommen (keine RTL-/Map-/SVG-Font-/Varianten-Dateien)
@@ -210,8 +210,8 @@ cms_asset_url('images/LOGO_365CMS-75px.png')
 - **Neue Library aufnehmen:** Paket ohne Tests/Tooling nach `CMS/assets/<name>/` kopieren, Präfix in `cms_vendor_psr4_map()` eintragen, ggf. `files` ergänzen und in `CMS/core/VendorRegistry.php` (Bundle + ggf. Funktions-Probe) registrieren
 - **Versionsstand ändern:** auch in `CMS/core/AssetInventory.php` nachziehen (Anzeige unter *Diagnose → Assets*; ein Test vergleicht beide)
 - **PDF:** Dompdf und seine vier Abhängigkeiten liegen seit 4.3.4 als eigene Ordner unter `CMS/assets/` und laden über denselben Autoloader; `CMS/vendor/` gibt es nicht mehr
-- **Gescopte Bündel:** Eine Bibliothek mit vielen kleinen Dateien und Abhängigkeiten, die Plugins ebenfalls mitbringen könnten (heute nur `league/commonmark`), liegt als eine Datei unter `CMS/assets/<name>/<name>.php` mit allen Namensräumen unter `CMS\Vendor\` (keine Kollision mit fremden Kopien, die sonst einen Fatal Error auslösen). Der Assets-Autoloader lädt die Datei beim ersten Zugriff auf ein Präfix (`static $bundles` in `autoload.php`). Die Datei ist generiert und wird nie von Hand geändert: Build-Skript in `.github/deps/`, Eingabe ist die Lockdatei, `--verify` prüft byte-gleiche Reproduzierbarkeit, `.gitattributes` hält die Zeilenenden fest (`-text`), ein automatischer Test vergleicht Kopf, Prüfsumme und Lizenz mit Lockdatei und `DOC/assets/<name>/README.md`.
-- **SunEditor-Sonderfall:** Die Runtime wird aus `dist/` plus `src/langs/de.js` übernommen; das Archiv `CMS_ASSETS/suneditor-3.4.3.zip` enthält dafür den Inhalt des npm-Pakets `suneditor@3.4.3` (GitHub-Quellarchive enthalten kein `dist/`). Seit 3.x müssen Toolbar-Plugins beim `SUNEDITOR.create()` explizit übergeben werden (`plugins`), Inhalte laufen über `value`/`$.html.get()`/`$.html.set()` und Änderungen über `events.onChange`
+- **Gescopte Bündel:** Eine Bibliothek mit vielen kleinen Dateien und Abhängigkeiten, die Plugins ebenfalls mitbringen könnten (heute nur `league/commonmark`), liegt als eine Datei unter `CMS/assets/<name>/<name>.php` mit allen Namensräumen unter `CMS\Vendor\` (keine Kollision mit fremden Kopien, die sonst einen Fatal Error auslösen). Der Assets-Autoloader lädt die Datei beim ersten Zugriff auf ein Präfix (`static $bundles` in `autoload.php`). Die Datei ist generiert und wird nie von Hand geändert. Build-Skript und Lockdatei lagen früher unter `.github/deps/` und sind seit 27.12.2026 nicht mehr im Repository (siehe [Versionsüberwachung](#versionsüberwachung)); die Stände stehen jetzt in der Spalte *Runtime-Stand* und in `DOC/assets/<name>/README.md`. `.gitattributes` hält die Zeilenenden fest (`-text`), ein automatischer Test vergleicht Kopf, Prüfsumme und Lizenz mit `DOC/assets/<name>/README.md`. Der Kopfkommentar von `commonmark.php` nennt noch die früheren Pfade unter `.github/deps/`; er wird beim nächsten Bundle-Bau angepasst (die Datei ist prüfsummengeschützt).
+- **SunEditor-Sonderfall:** Die Runtime wird aus `dist/` plus `src/langs/de.js` übernommen; Quelle ist das npm-Paket `suneditor@3.4.3` (das Archiv `suneditor-3.4.3.zip` im privaten `CMS_ASSETS/` enthält denselben Inhalt) (GitHub-Quellarchive enthalten kein `dist/`). Seit 3.x müssen Toolbar-Plugins beim `SUNEDITOR.create()` explizit übergeben werden (`plugins`), Inhalte laufen über `value`/`$.html.get()`/`$.html.set()` und Änderungen über `events.onChange`
 - **Editor.js-Sonderfall:** Der Runtime-Vertrag folgt `CMS/core/Services/EditorJs/EditorJsAssetService.php`, nicht dem kompletten Plugin-Baum; `delimiter.umd.js` entspricht dem npm-Build `@coolbytes/editorjs-delimiter@1.0.4` (`dist/bundle.js` ohne `sourceMappingURL`-Kommentar)
 - **JS/CSS-Ladung:** erfolgt weiterhin manuell über Admin-Partials, Theme-Templates und Service-spezifische Loader; es gibt keine zentrale Bundling-Pipeline
 
@@ -224,7 +224,7 @@ Zusätzliche Hinweise:
 - `js/tabler-bootstrap-bridge.js` stellt `window.bootstrap` für Tabler ab 1.4 (`window.tabler`, in 1.6 weiterhin `window.tabler.bootstrap`) bereit
 - seit `3.3.42` sind Tabler Icons produktiv lokal unter `CMS/assets/tabler-icons/` eingebunden; der Admin-Header lädt keine externen jsDelivr-/Tabler-Icon-Webfonts mehr
 - `DOC/FILELIST.md` bleibt die lesbare Strukturreferenz für die aktuelle Runtime-Oberfläche
-- seit `4.3.4` liefert 365CMS keine Upstream-Dateien mehr mit, die zur Laufzeit niemand lädt: Upstream-`README.md`/`CHANGELOG.md` in `mailer`, `mime`, `translation` und `melbahja-seo`, die nur als Herkunftsangabe dienenden `composer.json` in `bacon-qr-code`, `dasprid-enum`, `doctrine-lexer`, `melbahja-seo`, `polyfill-ctype`, `polyfill-intl-idn`, `polyfill-intl-normalizer`, `polyfill-mbstring`, `psr/{Log,Clock,SimpleCache,EventDispatcher}` und `symfony-contracts` (samt Unterpaketen), das Entwickler-Skript `translation/Resources/bin/`, die alternativen HTMLPurifier-Einstiegspunkte (`HTMLPurifier.{kses,func,includes,safe-includes,path,composer}.php`, geladen wird nur `HTMLPurifier.auto.php`) und die Vorlage `HTMLPurifier/DefinitionCache/Decorator/Template.php.in`. Die `LICENSE`-Dateien bleiben erhalten; die genauen Stände stehen in `.github/deps/composer.lock`. Beim nächsten Bundle-Update diese Dateien nicht wieder einspielen. Die `composer.json` der Pakete, die `Bootstrap` und `VendorRegistry` zur Versionsanzeige lesen, bleiben dagegen Pflicht.
+- seit `4.3.4` liefert 365CMS keine Upstream-Dateien mehr mit, die zur Laufzeit niemand lädt: Upstream-`README.md`/`CHANGELOG.md` in `mailer`, `mime`, `translation` und `melbahja-seo`, die nur als Herkunftsangabe dienenden `composer.json` in `bacon-qr-code`, `dasprid-enum`, `doctrine-lexer`, `melbahja-seo`, `polyfill-ctype`, `polyfill-intl-idn`, `polyfill-intl-normalizer`, `polyfill-mbstring`, `psr/{Log,Clock,SimpleCache,EventDispatcher}` und `symfony-contracts` (samt Unterpaketen), das Entwickler-Skript `translation/Resources/bin/`, die alternativen HTMLPurifier-Einstiegspunkte (`HTMLPurifier.{kses,func,includes,safe-includes,path,composer}.php`, geladen wird nur `HTMLPurifier.auto.php`) und die Vorlage `HTMLPurifier/DefinitionCache/Decorator/Template.php.in`. Seit `4.3.6` ebenso: `masterminds-html5/bin/entities.php` (Generator-Skript ohne Zugriffssperre, lud bei direktem Aufruf eine W3C-Datei), `dompdf/phpunit.xml` sowie `README`, `CHANGELOG`, `RELEASE`, `UPGRADING` und `composer.json` unter `dompdf`, `dompdf-php-font-lib`, `dompdf-php-svg-lib`, `masterminds-html5` und `sabberworm-php-css-parser`. Die `LICENSE`-Dateien (dazu `AUTHORS.md`, `CREDITS` und `dompdf/VERSION`, die Dompdf liest) bleiben erhalten; die genauen Stände standen früher in `.github/deps/composer.lock` und stehen jetzt in der Spalte *Runtime-Stand*. Beim nächsten Bundle-Update diese Dateien nicht wieder einspielen. Die `composer.json` der Pakete, die `Bootstrap` und `VendorRegistry` zur Versionsanzeige lesen, bleiben dagegen Pflicht.
 
 ---
 
@@ -232,8 +232,8 @@ Zusätzliche Hinweise:
 
 Neu dokumentierte, aber noch nicht produktiv integrierte Pakete:
 
-- `symfony/cache` als `CMS_ASSETS/cache-8.1.8.zip`
-- `phpstan/phpstan` als `CMS_ASSETS/phpstan-2.2.16.zip` (Entwicklungswerkzeug für statische Analyse, kein Runtime-Paket)
+- `symfony/cache` 8.1.8 (Packagist; Archiv `cache-8.1.8.zip` im privaten `CMS_ASSETS/`)
+- `phpstan/phpstan` 2.2.16 (Packagist; Archiv `phpstan-2.2.16.zip` im privaten `CMS_ASSETS/`; Entwicklungswerkzeug für statische Analyse, kein Runtime-Paket)
 
 Diese Kandidaten sind im aktuellen Core **nicht aktiv verdrahtet**. Die Code- und Laufzeitprüfung zeigte hierfür keine produktiven Referenzen in `CMS/**`; deshalb wurden sie beim Refresh nach `3.4.00` bewusst nicht in die aktive Runtime übernommen.
 
@@ -275,7 +275,7 @@ Abgleich mit `CMS/assets/`, `CMS/assets/autoload.php` und `CMS/core/VendorRegist
 | `tabler` | 1.6.1 (`tabler.min.css`/`tabler.min.js` ohne `sourceMappingURL`-Kommentar) | Admin-/Member-Partials, `js/tabler-bootstrap-bridge.js` |
 | `photoswipe` | 5.4.4 (ESM-Build) | `Bootstrap.php` (Customizer `performance.enable_photoswipe`), `js/photoswipe-init.js` |
 | `tabler-icons` | 3.48.0 | Admin-Header (lokal) |
-| `htmlpurifier` | 4.19.0 | eigener Autoloader in `assets/autoload.php`; `PurifierService` (Cache `cache/htmlpurifier`) |
+| `htmlpurifier` | 4.19.0 | eigener Autoloader in `assets/autoload.php`; `PurifierService` (Cache nur `cache/htmlpurifier`, seit 4.3.6 kein Rückfall auf das Temp-Verzeichnis) |
 | `cron` (poliander/cron) | 3.3.1 | `CronExpressionAdapter` |
 | `twofactorauth` + `bacon-qr-code` | 3.0.3 / 3.1.1 | `Auth/MFA/TotpAdapter.php` |
 | `webauthn` | 2.2.0 | `Auth/Passkey/WebAuthnAdapter.php` |
@@ -286,9 +286,9 @@ Abgleich mit `CMS/assets/`, `CMS/assets/autoload.php` und `CMS/core/VendorRegist
 | `translation` / `yaml` | 8.1.5 / 8.1.11 | `TranslationService` (Kataloge `CMS/lang/*.yaml`) |
 | `tntsearch` | 5.3.0 | `SearchService` (Index `cache/search/`); die Seitensuche `/search` nutzt seit 3.4.06 `SiteSearchService` |
 | `commonmark` (Bündel) | 2.10.7 (4.2.0) | `Community\Support\ContentRenderer` (Markdown der Community) über `assets/autoload.php` (Präfixe `CMS\Vendor\…`); Probe in `VendorRegistry` |
-| `Carbon` | 3.15.2 | `time_ago()` in `includes/functions/redirects-auth.php` |
+| `Carbon` | 3.15.2 | Datums- und Zeitrechnung in Core und Plugins; `time_ago()` nutzt seit 4.3.6 eigene Texte ohne Carbon |
 | `suneditor` | 3.4.3 | `EditorService` (Member-Profil), nur bei `setting_editor_type = suneditor` |
 | `dompdf` | 3.1.6 | `CMS/assets/dompdf/`, `PdfService` (z. B. PDF-Export im Router) |
 | `images/` | 6 PNG + `plugin-not-found.svg` | Logos, Dashboard-Icons, Member-Platzhalter |
 
-Nicht (mehr) im Repository: `cookieconsent`, `filepond`, `elfinder`, `gridjs`, `simplepie`, `msgraph` unter `CMS/assets/` sowie der Staging-Ordner `ASSETS/` im Repository-Root. Upstream-Updates werden seit 2026-10-04 als ZIP-Archive unter `CMS_ASSETS/` im Repository-Root abgelegt (nicht deployt). Die Unterordner-READMEs dieser Pakete wurden in `3.4.19` aus `DOC/assets/` entfernt.
+Nicht (mehr) im Repository: `cookieconsent`, `filepond`, `elfinder`, `gridjs`, `simplepie`, `msgraph` unter `CMS/assets/` sowie der Staging-Ordner `ASSETS/` im Repository-Root. Upstream-Updates wurden ab 2026-10-04 als ZIP-Archive unter `CMS_ASSETS/` im Repository-Root abgelegt (nicht deployt); seit Commit `f67289011` liegt `CMS_ASSETS/` in einem privaten Repository. Die Unterordner-READMEs dieser Pakete wurden in `3.4.19` aus `DOC/assets/` entfernt.

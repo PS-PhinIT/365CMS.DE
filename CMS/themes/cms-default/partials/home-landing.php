@@ -84,14 +84,16 @@ $renderLandingHtml = static function (string $html): string {
     return (string)strip_tags($html, $allowedTags);
 };
 
-$heroGradStart  = $safe($lpColors['hero_gradient_start'] ?? '#1a2744');
-$heroGradEnd    = $safe($lpColors['hero_gradient_end']   ?? '#0c1526');
-$heroBorderCol  = $safe($lpColors['hero_border']          ?? '#3b82f6');
-$heroTextColor  = $safe($lpColors['hero_text']            ?? '#ffffff');
-$featuresBgCol  = $safe($lpColors['features_bg']          ?? '#f8fafc');
-$featCardBg     = $safe($lpColors['feature_card_bg']      ?? '#ffffff');
-$featCardHover  = $safe($lpColors['feature_card_hover']   ?? '#3b82f6');
-$btnPrimary     = $safe($lpColors['primary_button']       ?? '#3b82f6');
+// THEME-17: Farben gehen in <style> und style=""; htmlspecialchars() verhindert dort kein `;}`. Nur Hex-Farben bzw.
+// CSS-Längen, sonst die Vorgabe.
+$heroGradStart  = meridian_css_color((string) ($lpColors['hero_gradient_start'] ?? ''), '#1a2744');
+$heroGradEnd    = meridian_css_color((string) ($lpColors['hero_gradient_end'] ?? ''), '#0c1526');
+$heroBorderCol  = meridian_css_color((string) ($lpColors['hero_border'] ?? ''), '#3b82f6');
+$heroTextColor  = meridian_css_color((string) ($lpColors['hero_text'] ?? ''), '#ffffff');
+$featuresBgCol  = meridian_css_color((string) ($lpColors['features_bg'] ?? ''), '#f8fafc');
+$featCardBg     = meridian_css_color((string) ($lpColors['feature_card_bg'] ?? ''), '#ffffff');
+$featCardHover  = meridian_css_color((string) ($lpColors['feature_card_hover'] ?? ''), '#3b82f6');
+$btnPrimary     = meridian_css_color((string) ($lpColors['primary_button'] ?? ''), '#3b82f6');
 $lpLogoUrl      = $resolveLandingAssetUrl((string)$lpLogo);
 $lpBgImageUrl   = $resolveLandingAssetUrl((string)($lpHeader['bg_image'] ?? ''));
 $lpLogoUrlEscaped = function_exists('esc_url') ? esc_url($lpLogoUrl) : $safe($lpLogoUrl);
@@ -103,13 +105,13 @@ $lpHasBgImage = $lpBgImageUrlEscaped !== '';
 $dCardBr     = max(0, min(48, (int)($lpDesign['card_border_radius']   ?? 12)));
 $dBtnBr      = max(0, min(50, (int)($lpDesign['button_border_radius'] ?? 8)));
 $dIconLayout = $lpDesign['card_icon_layout']  ?? 'top';   // 'top' | 'left'
-$dBorderCol  = $safe($lpDesign['card_border_color']  ?? '#e2e8f0');
-$dBorderW    = $safe($lpDesign['card_border_width']  ?? '1px');
+$dBorderCol  = meridian_css_color((string) ($lpDesign['card_border_color'] ?? ''), '#e2e8f0');
+$dBorderW    = meridian_css_length((string) ($lpDesign['card_border_width'] ?? '1px'), '1px');
 $dShadow     = $lpDesign['card_shadow']       ?? 'sm';   // none|sm|md|lg
 $dColumns    = $lpDesign['feature_columns']   ?? 'auto'; // auto|2|3|4
-$dContentBg  = $safe($lpDesign['content_section_bg'] ?? '#ffffff');
-$dFooterBg   = $safe($lpDesign['footer_bg'] ?? '#0f172a');
-$dFooterText = $safe($lpDesign['footer_text_color'] ?? '#cbd5e1');
+$dContentBg  = meridian_css_color((string) ($lpDesign['content_section_bg'] ?? ''), '#ffffff');
+$dFooterBg   = meridian_css_color((string) ($lpDesign['footer_bg'] ?? ''), '#0f172a');
+$dFooterText = meridian_css_color((string) ($lpDesign['footer_text_color'] ?? ''), '#cbd5e1');
 
 $shadowMap = [
     'none' => 'none',
@@ -420,18 +422,27 @@ main.site-main       { padding: 0 !important; margin: 0 !important; }
     $lpPosts = [];
     $prefix = \CMS\Database::instance()->getPrefix();
     $pdo = \CMS\Database::instance()->getConnection();
+    // 4.3.6 (CORE-07): wie Blog und Startseite nach published_at (bei Beiträgen ohne Datum COALESCE mit created_at), bei Gleichstand nach ID.
+    $lpOrder = (new \CMS\Routing\ThemeArchiveRepository())->postSortKey('p') . ' DESC, p.id DESC';
+    // Audit 4.3.6 (CORE-04): unter /en nur Beiträge mit englischer Fassung, Titel, Auszug und Slug lokalisiert (wie home.php).
+    // Deutsche Seiten behalten die bisherige Abfrage.
+    $lpLocale = meridian_current_request_locale();
+    $lpPostsWhere = cms_post_publication_where('p');
+    if ($lpLocale !== 'de') {
+        $lpPostsWhere .= ' AND ' . meridian_post_locale_availability_expression('p', $lpLocale);
+    }
     try {
         $stmtLp = $pdo->prepare(
-            "SELECT p.*, COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), NULLIF(u.username, ''), :fallback_author) AS author_name, c.name AS category_name, c.slug AS category_slug
+            "SELECT p.*, COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), :fallback_author) AS author_name, c.name AS category_name, c.slug AS category_slug
              FROM {$prefix}posts p
              LEFT JOIN {$prefix}users u ON p.author_id = u.id
              LEFT JOIN {$prefix}post_categories c ON p.category_id = c.id
-             WHERE " . cms_post_publication_where('p') . "
-             ORDER BY p.published_at DESC
+             WHERE " . $lpPostsWhere . "
+             ORDER BY {$lpOrder}
              LIMIT " . $lpPostsCount
         );
-        $stmtLp->execute([':fallback_author' => meridian_t('theme.author.label')]);
-        $lpPosts = $stmtLp->fetchAll(\PDO::FETCH_OBJ);
+        $stmtLp->execute([':fallback_author' => meridian_t('theme.post.default_author')]); // THEME-16: nie der Login-Name
+        $lpPosts = meridian_localize_post_rows($stmtLp->fetchAll(\PDO::FETCH_OBJ), $lpLocale);
     } catch (\Throwable $e) { $lpPosts = []; }
     ?>
     <?php if (!empty($lpPosts)): ?>
@@ -469,9 +480,9 @@ main.site-main       { padding: 0 !important; margin: 0 !important; }
                 </div>
                 <div class="card-body">
                     <h3><a href="<?php echo htmlspecialchars(meridian_post_url($post), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($post->title); ?></a></h3>
-                    <p><?php echo meridian_excerpt((string)($post->excerpt ?: $post->content), 100); ?></p>
+                    <p><?php echo htmlspecialchars(meridian_excerpt((string)($post->excerpt ?: $post->content), 100), ENT_QUOTES, 'UTF-8'); ?></p>
                     <div class="card-footer">
-                        <time><?php echo meridian_format_date($post->published_at ?? $post->created_at, true); ?></time>
+                        <time<?php echo meridian_time_datetime_attribute((string) ($post->published_at ?? $post->created_at ?? '')); ?>><?php echo meridian_format_date($post->published_at ?? $post->created_at, true); ?></time>
                         <?php echo meridian_post_sponsored_badge($post), meridian_post_update_badge($post); ?>
                         <a href="<?php echo htmlspecialchars(meridian_post_url($post), ENT_QUOTES, 'UTF-8'); ?>" class="read-link"><?php echo esc_html(meridian_t('theme.list.read')); ?></a>
                     </div>

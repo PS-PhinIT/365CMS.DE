@@ -96,7 +96,11 @@ T::run('FUN-410-10: Zurückziehen benachrichtigt die Prüfenden', static functio
 
 T::run('FUN-410-33: Importer-Zurücksetzen räumt abhängige Daten auf', static function () use ($src): void {
     $cleanup = $src('plugins/cms-importer/includes/trait-admin-cleanup.php');
-    T::check(str_contains($cleanup, "foreach (['media_usage', 'reusable_block_usage', 'content_workflow_events', 'content_preview_links'] as \$dependent) {"), 'Verwendungsnachweis, Block-Vorlagen, Freigabeverlauf und Vorschau-Links für post/page');
-    T::check(str_contains($cleanup, "foreach (['post_category_rel', 'post_revisions', 'page_revisions', 'comments'] as \$dependent) {"), 'Kategorien, Revisionen und Kommentare');
+    // Seit Audit 4.3.6 (AIHUB-05) in der gemeinsamen Methode cleanup_content_dependents(), die auch „Nur Beiträge“ und
+    // „Nur Seiten“ nutzen (Laufzeitprüfung in der Suite importer-steps).
+    T::check(str_contains($cleanup, "foreach (['media_usage', 'reusable_block_usage', 'content_workflow_events', 'content_preview_links', 'translation_sync', 'downloads_usage'] as \$dependent) {"), 'Verwendungsnachweis, Block-Vorlagen, Freigabeverlauf und Vorschau-Links für post/page');
+    T::check(str_contains($cleanup, "\$whole = array_merge(\$whole, ['post_category_rel', 'post_tag_rel', 'post_revisions', 'comments']);")
+        && str_contains($cleanup, "\$whole[] = 'page_revisions';")
+        && str_contains($cleanup, "\$this->cleanup_content_dependents(\$db, \$p, ['post', 'page']);"), 'Kategorien, Revisionen und Kommentare');
     T::check(str_contains($cleanup, "\\CMS\\CacheManager::instance()->clear();") && str_contains($cleanup, "doAction('cms_importer_content_reset')"), 'Cache, Sitemaps und Hook');
 });

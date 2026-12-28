@@ -1,6 +1,6 @@
 # PSR-Interfaces
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Stable
+> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** Stable
 > **English summary:** `CMS/assets/psr/` contains the official PHP-FIG interface packages so the bundled libraries work without Composer. Details in German below.
 
 ## Kurzbeschreibung

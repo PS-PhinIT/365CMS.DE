@@ -105,7 +105,9 @@ final class OllamaAiProvider extends AbstractPromptingAiProvider
             throw new \RuntimeException('Ollama lieferte keine gültige JSON-Antwort zurück.');
         }
 
-        $content = trim((string) (($decoded['message']['content'] ?? $decoded['response'] ?? '')));
+        // Audit 4.3.6 (AIHUB-15): nur Text übernehmen; ein Array/Objekt ergäbe sonst „Array to string conversion“ und „Array“.
+        $content = $decoded['message']['content'] ?? $decoded['response'] ?? '';
+        $content = is_string($content) ? trim($content) : '';
         if ($content === '') {
             throw new \RuntimeException('Ollama lieferte keine verwertbare Antwort zurück.');
         }
@@ -116,24 +118,12 @@ final class OllamaAiProvider extends AbstractPromptingAiProvider
     /** @param array<string, mixed> $response */
     private function buildTransportError(array $response, string $providerLabel): string
     {
-        $message = trim((string) ($response['error'] ?? ''));
-        $status = max(0, (int) ($response['status'] ?? 0));
-        $body = trim((string) ($response['body'] ?? ''));
-
-        if ($body !== '') {
-            try {
-                $decoded = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
-                $bodyMessage = trim((string) ($decoded['error'] ?? $decoded['message'] ?? ''));
-                if ($bodyMessage !== '') {
-                    $message = $bodyMessage;
-                }
-            } catch (\Throwable) {
-                // Ignore non-JSON bodies.
-            }
-        }
-
-        $message = $message !== '' ? $message : $providerLabel . '-Request ist fehlgeschlagen.';
-
-        return $providerLabel . ': ' . ($status > 0 ? 'HTTP-Status ' . $status . '. ' : '') . $message;
+        // Audit 4.3.6 (AIHUB-15): nur skalare Meldungen übernehmen, Fehlerobjekte nie in Text umwandeln.
+        return $this->buildProviderErrorMessage(
+            $response,
+            $providerLabel,
+            $providerLabel . '-Request ist fehlgeschlagen.',
+            [['error'], ['message'], ['error', 'message']]
+        );
     }
 }

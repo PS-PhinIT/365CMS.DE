@@ -3079,4 +3079,132 @@ T::run('cli.php im Web: 404 ohne Inhalt', static function () use ($cliRoot): voi
     T::check(!str_contains($log, 'KONFIGURATION GELADEN'), 'ohne REQUEST_METHOD: Konfiguration nicht geladen');
 });
 
+T::run('Audit 4.3.6 UPD-04: Cron als root warnt (Log, status, check, Alarm) und zeigt den Befehl für den Webserver-Benutzer', static function (): void {
+    T::same('sudo -u www-data php /srv/cron.php --quiet', CMS\Services\MailQueueService::cronCommandForWebserverUser('php /srv/cron.php --quiet', 'www-data'), 'Befehl mit sudo -u <Webserver-Benutzer>');
+    T::same('php /srv/cron.php --quiet', CMS\Services\MailQueueService::cronCommandForWebserverUser('php /srv/cron.php --quiet', 'root'), 'als root ermittelt: kein Vorschlag „sudo -u root“');
+    T::same('php /srv/cron.php --quiet', CMS\Services\MailQueueService::cronCommandForWebserverUser('php /srv/cron.php --quiet', 'unknown'), 'unbekannter Benutzer: Befehl unverändert');
+    T::same('', CMS\Services\MailQueueService::webserverUser('evil; rm -rf /'), 'ungültiger Benutzername wird nicht angezeigt');
+    T::same(['ok', ''], [CMS\Ops\Preflight::cronUserRow(0)['status'], CMS\Ops\Preflight::cronUserRow(0)['code']], 'Vorprüfung: kein Lauf als root = ok');
+    T::same(['warning', 'cron_as_root'], [CMS\Ops\Preflight::cronUserRow(time())['status'], CMS\Ops\Preflight::cronUserRow(time())['code']], 'Vorprüfung: Lauf als root = Hinweis cron_as_root');
+
+    $site = cliSite('upd04');
+    if ($site === null) {
+        return;
+    }
+    ['root' => $root, 'cli' => $cli] = $site;
+    // Simulierter Lauf als root bzw. www-data über die Hook-Datei des Testplugins (der Container läuft ohnehin als root).
+    $as = static function (?int $uid) use ($root): void {
+        @mkdir($root . 'plugins', 0775, true);
+        if ($uid === null) {
+            @unlink($root . 'plugins/cli-hooks.php');
+
+            return;
+        }
+        file_put_contents($root . 'plugins/cli-hooks.php', "<?php\n\\CMS\\Services\\CronRunnerService::recordRunUser(" . $uid . ", " . var_export($uid === 0 ? 'root' : 'www-data', true) . ", 'all', 'cron.php');\n");
+    };
+    $status = $cli('status', '--json');
+    T::same('', $status['json']['data']['cron']['last_root_run_at'] ?? null, 'status vorher: kein Lauf als root', $status['stdout'] . $status['stderr']);
+
+    $as(0);
+    $status = $cli('status', '--json');
+    $as(null);
+    T::check(($status['json']['data']['cron']['last_root_run_at'] ?? '') !== '', 'status: last_root_run_at gesetzt', $status['stdout'] . $status['stderr']);
+    T::check((bool) array_filter($status['json']['warnings'] ?? [], static fn (string $w): bool => str_contains($w, 'Der Cron ist als root gelaufen') && str_contains($w, 'CMS_CRON_ALLOW_ROOT')), 'status: Warnung mit Ankündigung der Sperre', T::export($status['json']['warnings'] ?? null));
+    $check = $cli('check', '--json');
+    T::check(str_starts_with((string) ($check['json']['data']['checks']['cron_user'] ?? ''), 'warning'), 'check: cron_user warning', $check['stdout'] . $check['stderr']);
+    $alert = $site['pdo']->query("SELECT severity, resolved_at IS NULL AS open FROM cms_alert_state WHERE alert_key = 'cron.as_root'")->fetch(PDO::FETCH_ASSOC) ?: [];
+    T::same(['warning', 1], [$alert['severity'] ?? null, (int) ($alert['open'] ?? 0)], 'Alarm cron.as_root offen');
+    T::check(str_contains((string) @file_get_contents($root . 'logs/cron.log') . implode('', array_map('file_get_contents', glob($root . 'logs/*.log') ?: [])), 'Cron läuft als root'), 'Log-Kanal cron: Warnung');
+
+    $as(33);
+    $status = $cli('status', '--json');
+    $as(null);
+    T::same('', $status['json']['data']['cron']['last_root_run_at'] ?? null, 'Lauf als www-data setzt die Warnung zurück');
+    T::check(str_starts_with((string) ($cli('check', '--json')['json']['data']['checks']['cron_user'] ?? ''), 'ok'), 'check: cron_user wieder ok');
+    T::same(0, (int) $site['pdo']->query("SELECT COUNT(*) FROM cms_alert_state WHERE alert_key = 'cron.as_root' AND resolved_at IS NULL")->fetchColumn(), 'Alarm entwarnt');
+
+    // Echter Lauf (cron:run) prüft die Kennung selbst.
+    $runner = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Services/CronRunnerService.php');
+    T::check(str_contains($runner, 'self::recordRunUser(OpsContext::effectiveUid(), OpsContext::detectOsUser(), $task, $source);'), 'CronRunnerService::run() meldet die effektive Kennung');
+    // Verifier 4.3.6 (07.8): Bei belegter Lauf-Sperre verarbeitet ein Mail-Queue-Lauf die Queue trotzdem (runMailQueueOnly()).
+    // Auch dieser Lauf legt Dateien an und muss als root festgehalten werden; bis zur Nachprüfung kehrte er vor recordRunUser() zurück.
+    if (CMS\Ops\OpsContext::effectiveUid() === 0) {
+        $lock = $site['hold']('cron');
+        try {
+            $mailOnly = $cli('cron:run', '--task=mail-queue', '--json');
+        } finally {
+            fclose($lock);
+        }
+        T::check(str_contains($mailOnly['stdout'] . $mailOnly['stderr'], 'nur die Mail-Queue'), 'belegte Lauf-Sperre: cron:run --task=mail-queue verarbeitet nur die Mail-Queue', $mailOnly['stdout'] . $mailOnly['stderr']);
+        T::check(($cli('status', '--json')['json']['data']['cron']['last_root_run_at'] ?? '') !== '', 'Mail-Queue-Lauf bei belegter Sperre als root setzt last_root_run_at');
+        $as(33);
+        $cli('status', '--json');
+        $as(null);
+        T::same('', $cli('status', '--json')['json']['data']['cron']['last_root_run_at'] ?? null, 'danach als www-data zurückgesetzt (für den folgenden Lauf)');
+    } else {
+        T::info('Prozess läuft nicht als root: Mail-Queue-Lauf bei belegter Sperre als root übersprungen');
+    }
+    if (CMS\Ops\OpsContext::effectiveUid() === 0) {
+        $run = $cli('cron:run', '--task=feeds', '--json');
+        T::check(($cli('status', '--json')['json']['data']['cron']['last_root_run_at'] ?? '') !== '', 'cron:run als root setzt last_root_run_at', $run['stdout'] . $run['stderr']);
+    } else {
+        T::info('Prozess läuft nicht als root: echter Lauf als root übersprungen');
+    }
+});
+
+T::run('Audit 4.3.6 FILES-01: media:repair-paths (Art, Trockenlauf, Meldung)', static function (): void {
+    $command = Application::coreCommands()['media:repair-paths'] ?? null;
+    T::check($command instanceof CMS\Cli\Commands\MediaRepairPathsCommand, 'media:repair-paths ist ein Core-Befehl');
+    T::check($command->writes() && !$command->destructive() && $command->preflightProfile() === null && $command->description() !== '', 'schreibend, nicht zerstörend, ohne Vorprüfung, mit Beschreibung');
+    T::same(['dry-run'], array_keys($command->options()), 'Option --dry-run');
+    T::check(!CMS\Cli\PluginCommands::couldBePlugin('media:sync'), 'Namensraum media ist reserviert');
+
+    $dir = sys_get_temp_dir() . '/cms-436-repair-cli-' . bin2hex(random_bytes(4));
+    mkdir($dir . '/editorjs/user-5/2026/03/04', 0775, true);
+    file_put_contents($dir . '/editorjs/user-5/2026/03/04/bild.jpg', 'x');
+    file_put_contents($dir . '/editorjs/user-5/2026/03/04/genutzt.jpg', 'y');
+    $logger = new class implements CMS\Contracts\LoggerInterface {
+        public function emergency(string $message, array $context = []): void {}
+        public function alert(string $message, array $context = []): void {}
+        public function critical(string $message, array $context = []): void {}
+        public function error(string $message, array $context = []): void {}
+        public function warning(string $message, array $context = []): void {}
+        public function notice(string $message, array $context = []): void {}
+        public function info(string $message, array $context = []): void {}
+        public function debug(string $message, array $context = []): void {}
+        public function log(string $level, string $message, array $context = []): void {}
+    };
+    $media = (new ReflectionClass(CMS\Services\MediaService::class))->newInstanceWithoutConstructor();
+    \Closure::bind(function () use ($dir, $logger): void {
+        $this->uploadPath = $dir;
+        $this->repository = new CMS\Services\Media\MediaRepository($dir, 'https://example.test/uploads', $dir . '/meta.json', [], $logger);
+    }, $media, CMS\Services\MediaService::class)();
+    $paths = ['editorjs/user-5/bild.jpg', 'editorjs/user-5/fehlt.jpg', 'editorjs/user-5/genutzt.jpg', 'editorjs/user-5/2026/03/04/genutzt.jpg'];
+    $run = static function (array $args, array $paths) use ($media): RunResult {
+        $command = new CMS\Cli\Commands\MediaRepairPathsCommand(static fn (): CMS\Services\Media\UploadPathRepairService => new CMS\Services\Media\UploadPathRepairService($media, static fn (): array => $paths));
+
+        return $command->execute(
+            Input::parse(array_merge(['media:repair-paths'], $args), static fn (string $name): ?array => $name === 'media:repair-paths' ? $command->options() : null),
+            new Output(Output::QUIET, fopen('php://memory', 'w'), fopen('php://memory', 'w'))
+        );
+    };
+    try {
+        $dry = $run(['--dry-run'], $paths);
+        T::same(['ok', 0], [$dry->status, $dry->exitCode()], 'Trockenlauf: Exit 0');
+        T::same('Trockenlauf: 1 Datei(en) würden verschoben, 0 mehrdeutig, 1 im Datumsordner selbst verwendet, 1 ohne Datei; nichts geändert.', $dry->message, 'Meldung des Trockenlaufs');
+        T::same([['path' => 'editorjs/user-5/genutzt.jpg', 'from' => 'editorjs/user-5/2026/03/04/genutzt.jpg', 'referenced' => ['editorjs/user-5/2026/03/04/genutzt.jpg']]], $dry->data['referenced'], 'selbst verwendete Datei im Datumsordner gemeldet');
+        T::same([['path' => 'editorjs/user-5/bild.jpg', 'from' => 'editorjs/user-5/2026/03/04/bild.jpg']], $dry->data['repaired'], 'Treffer mit Herkunft');
+        T::check(is_file($dir . '/editorjs/user-5/2026/03/04/bild.jpg') && !is_file($dir . '/editorjs/user-5/bild.jpg'), 'Trockenlauf ändert nichts');
+        T::same(['repaired' => 1, 'ambiguous' => 0, 'referenced' => 1, 'dry_run' => true], $command->auditMetadata($dry), 'Audit-Metadaten');
+        T::same('Keine fehlenden Editor.js-Pfade im Verwendungsindex.', $run([], [])->message, 'nichts zu tun');
+    } finally {
+        foreach (['/editorjs/user-5/2026/03/04/bild.jpg', '/editorjs/user-5/2026/03/04/genutzt.jpg', '/meta.json', '/meta.json.lock'] as $file) {
+            @unlink($dir . $file);
+        }
+        foreach (['/editorjs/user-5/2026/03/04', '/editorjs/user-5/2026/03', '/editorjs/user-5/2026', '/editorjs/user-5', '/editorjs', ''] as $sub) {
+            @rmdir($dir . $sub);
+        }
+    }
+});
+
 T::finish();

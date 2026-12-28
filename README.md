@@ -7,7 +7,7 @@
 **Self-hosted PHP CMS for websites, blogs and member portals.**<br>
 No framework, no build step, no Composer run on the server.
 
-[![Version](https://img.shields.io/badge/version-4.3.5-2563eb?style=flat-square)](https://github.com/PS-PhinIT/365CMS.DE/releases)
+[![Version](https://img.shields.io/badge/version-4.3.6-2563eb?style=flat-square)](https://github.com/PS-PhinIT/365CMS.DE/releases)
 [![PHP](https://img.shields.io/badge/PHP-8.4.1%2B-777BB4?style=flat-square&logo=php&logoColor=white)](https://www.php.net/)
 [![Database](https://img.shields.io/badge/MySQL%20%7C%20MariaDB-utf8mb4-4479A1?style=flat-square&logo=mysql&logoColor=white)](#requirements)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--or--later-orange?style=flat-square)](LICENSE)
@@ -47,7 +47,7 @@ No framework, no build step, no Composer run on the server.
 
 It is built for people who run a company site, a technical blog or a member portal and do not want to assemble the basics from a dozen plugins. Forms, newsletter, knowledge base, downloads, feed aggregator and a community forum ship in the core. Security measures such as a strict Content Security Policy, passkeys and per-role MFA are part of the core as well.
 
-Current version: **4.3.5**, released `2026-12-27`. Release 4.3.5 adds link properties in the editor (URL, title, target and link relation `nofollow`, `sponsored` or `ugc`) and an “Anzeige” (advertisement) label for sponsored posts, and closes the gaps found in the review of 4.3.4, without a schema change; see [README-4.3.5.md](RELEASE/README-4.3.5.md). Release 4.3.4 fixed the remaining points of the audit of 4.2.0 and updated and trimmed the bundled libraries, without a schema change. Release 4.3.3 implemented the remaining points of the audit of 4.3.0 that were planned for 4.4 (manual all-clear of alerts, LDAP accounts matched by directory ID, console output of plugins, locks and restore, importer transactions, payments), without a schema change; Release 4.3.2 fixed the low findings and notes of the audit of 4.3.0 (alerts, console and backups, locks, LDAP sign-in, importer), without a schema change. Release 4.3.1 fixed the medium findings of the audit of 4.3.0 (LDAP sign-in, Editor.js uploads by members, scheduled posts, restoring backups, alerts, payments after cancellation), without a schema change. Release 4.3.0 added the command-line console (`cli.php`), shared locks for background jobs and alerts by admin notice, mail and webhook.
+Current version: **4.3.6**, released `2026-12-28`. Release 4.3.6 implements all 179 findings of the audit of the 4.3.x line (security, abuse protection, performance of archives, search, sitemaps and admin lists, privacy, backups and core updates, the default theme `cms-default` 1.2.0) with database schema `v29`; see [README-4.3.6.md](RELEASE/README-4.3.6.md). Release 4.3.5 added link properties in the editor (URL, title, target and link relation `nofollow`, `sponsored` or `ugc`) and an “Anzeige” (advertisement) label for sponsored posts, and closed the gaps found in the review of 4.3.4, without a schema change. Release 4.3.4 fixed the remaining points of the audit of 4.2.0 and updated and trimmed the bundled libraries, without a schema change. Release 4.3.3 implemented the remaining points of the audit of 4.3.0 that were planned for 4.4 (manual all-clear of alerts, LDAP accounts matched by directory ID, console output of plugins, locks and restore, importer transactions, payments), without a schema change; Release 4.3.2 fixed the low findings and notes of the audit of 4.3.0 (alerts, console and backups, locks, LDAP sign-in, importer), without a schema change. Release 4.3.1 fixed the medium findings of the audit of 4.3.0 (LDAP sign-in, Editor.js uploads by members, scheduled posts, restoring backups, alerts, payments after cancellation), without a schema change. Release 4.3.0 added the command-line console (`cli.php`), shared locks for background jobs and alerts by admin notice, mail and webhook.
 
 ## Features
 
@@ -132,7 +132,7 @@ git clone https://github.com/PS-PhinIT/365CMS.DE.git
 
 **2. Point the web root to `CMS/`**, or upload the contents of `CMS/` to your web root.
 
-**3. Run the installer** at `https://example.com/install.php`. It has six steps: system check, database, site and core modules, admin sidebar profile, administrator account, finish. The installer writes `config/app.php` with generated keys, creates database schema `v28` (119 tables) and locks itself with `config/install.lock`.
+**3. Run the installer** at `https://example.com/install.php`. It has six steps: system check, database, site and core modules, admin sidebar profile, administrator account, finish. The installer writes `config/app.php` with generated keys, creates database schema `v29` (121 tables) and locks itself with `config/install.lock`.
 
 **4. Log in** at `/cms-login`, open `/admin`, set up mail delivery and backups, then run the security audit at `/admin/security-audit`.
 
@@ -143,7 +143,7 @@ git clone https://github.com/PS-PhinIT/365CMS.DE.git
 ```
 
 > [!IMPORTANT]
-> Nginx ignores `.htaccess`. Block `config/`, `private/`, `logs/`, `backups/`, `cli.php` and `update-recover.php` yourself; the rules are in [INSTALLATION.md](DOC/INSTALLATION.md).
+> Nginx ignores `.htaccess`. Block `config/`, `private/`, `logs/`, `backups/`, `cli.php`, `update-recover.php`, `update.json`, the updater work folders `365cms_upd_*` and `.htaccess.bak-*` backups yourself; the rules are in [INSTALLATION.md](DOC/INSTALLATION.md).
 
 ## Updating
 
@@ -219,7 +219,7 @@ To build your own, start with [THEME-DEVELOPMENT.md](DOC/theme/THEME-DEVELOPMENT
 
 Pull requests are welcome. Keep them focused, describe changed behaviour in `DOC/` and in [Changelog.md](Changelog.md), and follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-Before you open a pull request, run `php -l` on changed files and the test runner `run-all.php` (84 suites, most of them without a database).
+Before you open a pull request, run `php -l` on changed files and the test runner `run-all.php` (93 suites, most of them without a database).
 
 ## Reporting security issues
 
@@ -233,7 +233,7 @@ Bundled components keep their own licences (MIT, BSD, ISC, Apache-2.0, LGPL, SIL
 
 ## Changelog
 
-All changes are listed in [Changelog.md](Changelog.md) (German). Release notes per package are in `RELEASE/README-<version>.md`, for example [README-4.3.5.md](RELEASE/README-4.3.5.md).
+All changes are listed in [Changelog.md](Changelog.md) (German). Release notes per package are in `RELEASE/README-<version>.md`, for example [README-4.3.6.md](RELEASE/README-4.3.6.md).
 
 ---
 
@@ -241,7 +241,7 @@ All changes are listed in [Changelog.md](Changelog.md) (German). Release notes p
 
 ## Deutsch
 
-**365CMS** ist ein selbst gehostetes CMS in PHP ohne Framework und ohne Build-Schritt, für Firmenwebsites, Fachblogs und Mitgliederportale. Formulare, Newsletter, Knowledgebase, Downloads, Feed-Aggregator und ein Community-Forum gehören zum Core. Aktuell ist Version **4.3.5** vom 27.12.2026 mit Link-Eigenschaften im Editor, der Kennzeichnung „Anzeige“ für Beiträge und den Restpunkten aus der Nachprüfung von 4.3.4 ([README-4.3.5.md](RELEASE/README-4.3.5.md)); 4.3.4 brachte die Restpunkte aus dem Audit von 4.2.0 und aktualisierte, bereinigte Bibliotheken; 4.3.3 brachte die restlichen, bisher für 4.4 vorgemerkten Punkte aus dem Audit von 4.3.0; 4.3.2 behob die Befunde „niedrig“, 4.3.1 behob die Befunde „mittel“; 4.3.0 brachte die Konsole `cli.php`, gemeinsame Sperren für Hintergrundaufgaben und Alarme per Admin-Hinweis, Mail und Webhook.
+**365CMS** ist ein selbst gehostetes CMS in PHP ohne Framework und ohne Build-Schritt, für Firmenwebsites, Fachblogs und Mitgliederportale. Formulare, Newsletter, Knowledgebase, Downloads, Feed-Aggregator und ein Community-Forum gehören zum Core. Aktuell ist Version **4.3.6** vom 28.12.2026 mit allen 179 Befunden aus dem Audit der Linie 4.3.x (Sicherheit, Missbrauchsschutz, Leistung von Archiven, Suche, Sitemaps und Admin-Listen, Datenschutz, Sicherungen und Core-Update, Standard-Theme `cms-default` 1.2.0) und Datenbankschema `v29` ([README-4.3.6.md](RELEASE/README-4.3.6.md)); 4.3.5 brachte Link-Eigenschaften im Editor, die Kennzeichnung „Anzeige“ für Beiträge und die Restpunkte aus der Nachprüfung von 4.3.4; 4.3.4 brachte die Restpunkte aus dem Audit von 4.2.0 und aktualisierte, bereinigte Bibliotheken; 4.3.3 brachte die restlichen, bisher für 4.4 vorgemerkten Punkte aus dem Audit von 4.3.0; 4.3.2 behob die Befunde „niedrig“, 4.3.1 behob die Befunde „mittel“; 4.3.0 brachte die Konsole `cli.php`, gemeinsame Sperren für Hintergrundaufgaben und Alarme per Admin-Hinweis, Mail und Webhook.
 
 **Auf einen Blick**
 

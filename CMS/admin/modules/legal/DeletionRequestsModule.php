@@ -203,7 +203,8 @@ class DeletionRequestsModule
         // Benutzerkonto vollständig löschen wenn vorhanden
         if ($request->user_id) {
             try {
-                $deleteResult = \CMS\Services\UserService::getInstance()->deleteUser((int)$request->user_id, true);
+                // `dsgvo_delete_data` lief oben schon (mit der geprüften Adresse des Antrags); nicht ein zweites Mal auslösen.
+                $deleteResult = \CMS\Services\UserService::getInstance()->deleteUser((int)$request->user_id, true, false);
                 if ($deleteResult instanceof \CMS\WP_Error) {
                     if (class_exists('\CMS\Logger')) {
                         \CMS\Logger::instance()->log('error', 'DSGVO-Löschung per UserService fehlgeschlagen für User ' . $request->user_id . ': ' . $deleteResult->get_error_message());

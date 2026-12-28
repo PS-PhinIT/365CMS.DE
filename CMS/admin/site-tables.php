@@ -275,7 +275,12 @@ if ($viewAction === 'settings') {
     require __DIR__ . '/views/tables/edit.php';
     require __DIR__ . '/partials/footer.php';
 } else {
-    $data       = $module->getListData(cms_admin_site_tables_normalize_search($_GET['q'] ?? ''));
+    // Audit 4.3.6 (PERF-03): seitenweise (?page=, ?per_page=).
+    $data       = $module->getListData(
+        cms_admin_site_tables_normalize_search($_GET['q'] ?? ''),
+        \CMS\Http\ListPagination::page($_GET['page'] ?? 1),
+        \CMS\Http\ListPagination::perPage($_GET['per_page'] ?? null)
+    );
     $pageTitle  = 'Tabellen';
     $activePage = 'site-tables';
     $pageAssets = cms_admin_site_tables_page_assets($viewAction);

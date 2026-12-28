@@ -23,6 +23,7 @@ use CMS\Services\CoreModuleService;
 use CMS\Services\MediaService;
 use CMS\Services\MemberContentService;
 use CMS\Services\MemberService;
+use CMS\Services\WeakEncryptionKeyException;
 use CMS\Services\MessageService;
 use CMS\Services\Security\MfaEnforcementService;
 use CMS\Services\NotificationService;
@@ -1510,28 +1511,41 @@ final class MemberController
             $this->redirect('/member/messages');
         }
 
-        $recipientInput = trim((string)($_POST['recipient'] ?? ''));
-        $recipientId = ctype_digit($recipientInput) ? (int)$recipientInput : $this->memberService->resolveMessageRecipientId($recipientInput);
+        $userId = $this->getUserId();
         $subject = MemberSanitizer::text($_POST['subject'] ?? '', 255);
         $body = trim((string)($_POST['body'] ?? ''));
         $parentId = (int)($_POST['parent_id'] ?? 0);
 
-        if ($this->messageService->isSendRateLimited($this->getUserId())) {
+        if ($this->messageService->isSendRateLimited($userId)) {
             $this->flash('danger', MemberI18n::t('member.messages.rate_limited'));
             $this->redirect('/member/messages');
         }
 
-        $result = $recipientId > 0
-            ? $this->messageService->send($this->getUserId(), $recipientId, $subject, $body, $parentId > 0 ? $parentId : null)
-            : false;
-
-        if ($result !== false) {
-            $this->flash('success', MemberI18n::t('member.messages.sent'));
-        } else {
-            $this->flash('danger', MemberI18n::t('member.messages.send_failed'));
+        // Antwort: Empfänger ist der Gesprächspartner des Threads; ein mitgesendetes Feld `recipient` zählt nicht.
+        if ($parentId > 0) {
+            $partnerId = $this->messageService->getThreadPartner($parentId, $userId) ?? 0;
+            $result = $partnerId > 0 && $body !== ''
+                ? $this->messageService->send($userId, $partnerId, $subject, $body, $parentId)
+                : false;
+            $this->flash($result !== false ? 'success' : 'danger', MemberI18n::t($result !== false ? 'member.messages.sent' : 'member.messages.send_failed'));
+            $this->redirect('/member/messages?thread=' . $parentId);
         }
 
-        $this->redirect($parentId > 0 ? '/member/messages?thread=' . $parentId : '/member/messages');
+        if ($body === '') {
+            $this->flash('danger', MemberI18n::t('member.messages.send_failed'));
+            $this->redirect('/member/messages');
+        }
+
+        // Audit 4.3.6 (ACCESS-03, F8-9): Neuer Empfänger nur per Benutzername; Konten mit privatem Profil nur nach
+        // vorherigem Kontakt. Unbekannte, inaktive und nicht erreichbare Empfänger bekommen dieselbe Rückmeldung wie ein
+        // erfolgreicher Versand, die Nachricht wird verworfen – kein Orakel für E-Mail-Adressen oder Konten.
+        $recipientId = $this->memberService->resolveMessageRecipientId(trim((string)($_POST['recipient'] ?? '')), $userId);
+        if ($recipientId > 0) {
+            $this->messageService->send($userId, $recipientId, $subject, $body);
+        }
+
+        $this->flash('success', MemberI18n::t('member.messages.sent_if_exists'));
+        $this->redirect('/member/messages');
     }
 
     public function handleMediaRequest(): void
@@ -1715,7 +1729,14 @@ final class MemberController
         }
 
         if ($action === 'totp_start') {
-            $setup = TotpAdapter::instance()->startSetup($userId, $this->getDisplayName());
+            try {
+                $setup = TotpAdapter::instance()->startSetup($userId, $this->getDisplayName());
+            } catch (WeakEncryptionKeyException) {
+                // Audit 4.3.6 (PRIV-06): ohne sicheren Schlüssel kein neues TOTP-Geheimnis; Meldung statt Fehlerseite.
+                unset($_SESSION['member_totp_setup']);
+                $this->flash('danger', MemberI18n::t('member.security.totp_unavailable'));
+                $this->redirect('/member/security');
+            }
             $_SESSION['member_totp_setup'] = $setup;
             $this->flash('info', MemberI18n::t('member.security.totp_prepared'), $setup);
             $this->redirect('/member/security');
@@ -1725,7 +1746,13 @@ final class MemberController
             $code = trim((string)($_POST['totp_code'] ?? ''));
             // Nur das in dieser Sitzung per Passwort gestartete Setup darf bestätigt werden.
             $sessionSecret = (string)($_SESSION['member_totp_setup']['secret'] ?? '');
-            $confirmed = $sessionSecret !== '' && TotpAdapter::instance()->confirmSetup($userId, $code, $sessionSecret);
+            try {
+                $confirmed = $sessionSecret !== '' && TotpAdapter::instance()->confirmSetup($userId, $code, $sessionSecret);
+            } catch (WeakEncryptionKeyException) {
+                unset($_SESSION['member_totp_setup']);
+                $this->flash('danger', MemberI18n::t('member.security.totp_unavailable'));
+                $this->redirect('/member/security');
+            }
             if ($confirmed) {
                 unset($_SESSION['member_totp_setup']);
                 $codes = BackupCodesManager::instance()->generate($userId);
@@ -1768,8 +1795,10 @@ final class MemberController
             $this->redirect('/member/security');
         }
 
-        $challenge = (string)($_SESSION['member_passkey_challenge'] ?? '');
+        // Audit 4.3.6 AUTH-05: Registrierungs-Challenge wie beim Login höchstens fünf Minuten gültig.
+        $challenge = self::passkeyRegistrationChallenge($_SESSION, time());
         if ($challenge === '') {
+            unset($_SESSION['member_passkey_challenge'], $_SESSION['member_passkey_challenge_at']);
             $this->flash('danger', MemberI18n::t('member.security.passkey_challenge_expired'));
             $this->redirect('/member/security');
         }
@@ -1780,7 +1809,7 @@ final class MemberController
         $credentialName = MemberSanitizer::text($_POST['credential_name'] ?? $defaultName, 100, $defaultName);
 
         $result = WebAuthnAdapter::instance()->processRegistration($userId, $clientData, $attestation, $challenge, $credentialName);
-        unset($_SESSION['member_passkey_challenge']);
+        unset($_SESSION['member_passkey_challenge'], $_SESSION['member_passkey_challenge_at']);
 
         if ($result === true) {
             $this->flash('success', MemberI18n::t('member.security.passkey_registered'));
@@ -1789,6 +1818,26 @@ final class MemberController
         }
 
         $this->redirect('/member/security');
+    }
+
+    /** Audit 4.3.6 AUTH-05: Gültigkeit der Passkey-Registrierungs-Challenge in Sekunden (wie die Login-Challenge). */
+    public const PASSKEY_REGISTRATION_CHALLENGE_TTL = 300;
+
+    /**
+     * Audit 4.3.6 AUTH-05: gespeicherte Registrierungs-Challenge, solange sie höchstens fünf Minuten alt ist; sonst ''.
+     * Ohne Zeitstempel (Sitzung von vor dem Update) gilt sie als abgelaufen.
+     *
+     * @param array<string,mixed> $session
+     */
+    public static function passkeyRegistrationChallenge(array $session, int $now): string
+    {
+        $challenge = is_string($session['member_passkey_challenge'] ?? null) ? $session['member_passkey_challenge'] : '';
+        $issuedAt = is_int($session['member_passkey_challenge_at'] ?? null) ? $session['member_passkey_challenge_at'] : 0;
+        if ($challenge === '' || $issuedAt <= 0 || $issuedAt > $now || $now - $issuedAt > self::PASSKEY_REGISTRATION_CHALLENGE_TTL) {
+            return '';
+        }
+
+        return $challenge;
     }
 
     /**
@@ -1863,6 +1912,7 @@ final class MemberController
             $this->getDisplayName()
         );
         $_SESSION['member_passkey_challenge'] = (string)($options['challenge'] ?? '');
+        $_SESSION['member_passkey_challenge_at'] = time();
 
         return [
             'available' => true,

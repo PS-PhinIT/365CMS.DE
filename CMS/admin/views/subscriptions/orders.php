@@ -13,6 +13,7 @@ $ordersBaseUrl = '/admin/orders';
 $orders       = $data['orders'] ?? [];
 $stats        = $data['stats'] ?? [];
 $statusFilter = $data['filter'] ?? '';
+$ordersPagination = is_array($data['pagination'] ?? null) ? $data['pagination'] : \CMS\Http\ListPagination::resolve(count($orders), 1, \CMS\Http\ListPagination::PAGE_SIZES[0]);
 $ordersExportUrl = $ordersBaseUrl . '?export=orders' . ($statusFilter !== '' ? '&status=' . rawurlencode((string) $statusFilter) : '');
 $usageExportUrl = $ordersBaseUrl . '?export=usage';
 $assignments  = $data['assignments'] ?? [];
@@ -128,7 +129,14 @@ $renderOrderDeleteForm = static function (string $csrfToken, int $orderId, strin
     </form>
     <?php
 };
-$orderAssignPayload = static fn (array $order): string => htmlspecialchars((string) json_encode($order, JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8');
+// Audit 4.3.6 (PERF-13): nur die Felder, die admin-subscriptions.js für „Paket zuweisen“ liest (vorher die ganze Bestellung samt
+// Kontaktdaten je Zeile im HTML).
+$orderAssignPayload = static fn (array $order): string => htmlspecialchars((string) json_encode([
+    'user_id' => (int) ($order['user_id'] ?? 0),
+    'plan_id' => (int) ($order['plan_id'] ?? 0),
+    'package_id' => (int) ($order['package_id'] ?? 0),
+    'linked_plan_id' => (int) ($order['linked_plan_id'] ?? 0),
+], JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8');
 $renderOrderActionsMenu = static function (
     string $csrfToken,
     array $order,
@@ -139,7 +147,7 @@ $renderOrderActionsMenu = static function (
     $orderId = (int) ($order['id'] ?? 0);
     ?>
     <div class="dropdown">
-        <a href="#" class="btn-action" role="button" data-bs-toggle="dropdown" aria-label="Aktionen öffnen"><svg xmlns="http://www.w3.org/2000/svg" class="icon" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/><path d="M12 19m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/><path d="M12 5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/></svg></a>
+        <a href="#" class="btn-action" role="button" data-bs-toggle="dropdown" aria-label="Aktionen öffnen"><?= \CMS\Services\AdminListIcons::icon('dots') ?></a>
         <div class="dropdown-menu dropdown-menu-end">
             <?php foreach ($availableTransitions as $statusTransition): ?>
                 <?php $renderOrderStatusAction($csrfToken, $orderId, $statusTransition, (string) $statusLabels[$statusTransition]['label']); ?>
@@ -426,6 +434,8 @@ $assignCycleOptions = array_map(
         </div>
 
         <div class="card mb-4">
+            <?php // Audit 4.3.6 (PERF-13): Zeilensymbol aus dem Sprite statt je Zeile als Inline-SVG. ?>
+            <?= \CMS\Services\AdminListIcons::sprite(['dots']) ?>
             <div class="table-responsive">
                 <table class="table table-vcenter card-table">
                     <thead>
@@ -449,7 +459,7 @@ $assignCycleOptions = array_map(
                                 $availableTransitions = $statusOptions($order);
                                 $deleteFormId = 'delOrder-' . (int) ($order['id'] ?? 0);
                                 ?>
-                                <tr>
+                                <tr data-order-id="<?= (int) ($order['id'] ?? 0) ?>">
                                     <td>
                                         <?php if (!empty($order['plan_name'])): ?>
                                             <div><?= htmlspecialchars((string) $order['plan_name'], ENT_QUOTES, 'UTF-8') ?></div>
@@ -480,6 +490,15 @@ $assignCycleOptions = array_map(
                     </tbody>
                 </table>
             </div>
+            <?php
+            // Audit 4.3.6 (PERF-03, PERF-13): serverseitig blättern statt fest der neuesten 200 Bestellungen.
+            $listPagination = $ordersPagination;
+            $listPaginationUrl = $ordersBaseUrl;
+            $listPaginationQuery = ['status' => (string) $statusFilter];
+            $listPaginationSizes = \CMS\Http\ListPagination::PAGE_SIZES;
+            $listPaginationLabel = 'Bestellungen';
+            require __DIR__ . '/../partials/list-pagination.php';
+            ?>
         </div>
 
         <div class="card">

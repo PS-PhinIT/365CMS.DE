@@ -2,14 +2,15 @@
 /**
  * Meridian CMS Default – Index / Home Template
  *
+ * Rückfallvorlage: ThemeManager::render() bindet header.php davor und footer.php danach ein (THEME-02, seit 1.2.0; bis 1.1.1
+ * band die Vorlage beide selbst ein, die Seite hatte dadurch zwei Kopf- und Fußbereiche).
+ *
  * @package CMSv2\Themes\CmsDefault
  */
 
 if (!defined('ABSPATH')) {
     exit;
 }
-
-require_once __DIR__ . '/header.php';
 
 // Data fetching
 $heroPost     = [];
@@ -37,6 +38,7 @@ if (function_exists('meridian_get_posts')) {
 
 <div class="page-wrap">
     <div class="content-main">
+        <h1 class="sr-only"><?php echo htmlspecialchars(defined('SITE_NAME') ? (string) SITE_NAME : '365CMS', ENT_QUOTES, 'UTF-8'); ?></h1>
 
         <!-- Featured Post -->
         <?php if ($heroPost): ?>
@@ -62,12 +64,12 @@ if (function_exists('meridian_get_posts')) {
                     <div class="post-meta">
                         <?php if (meridian_show_author()): ?>
                         <div class="meta-author">
-                            <div class="avatar-xs"><?php echo htmlspecialchars(mb_substr((string) $hAuthor, 0, 2), ENT_QUOTES, 'UTF-8'); ?></div>
+                            <div class="avatar-xs"><?php echo htmlspecialchars(meridian_author_initials((string) $hAuthor), ENT_QUOTES, 'UTF-8'); ?></div>
                             <?php echo htmlspecialchars($hAuthor); ?>
                         </div>
                         <span class="meta-sep">·</span>
                         <?php endif; ?>
-                        <time class="meta-date"><?php echo $hDate; ?></time>
+                        <time class="meta-date"<?php echo meridian_time_datetime_attribute((string) ($heroPost['published_at'] ?? $heroPost['created_at'] ?? '')); ?>><?php echo $hDate; ?></time>
                     </div>
                 </div>
             </div>
@@ -91,10 +93,10 @@ if (function_exists('meridian_get_posts')) {
                     </div>
                     <div class="art-body">
                         <div class="art-cat"><?php echo htmlspecialchars($pCat); ?></div>
-                        <div class="art-title"><a href="<?php echo $pLink; ?>"><?php echo $pTitle; ?></a></div>
+                        <h3 class="art-title"><a href="<?php echo $pLink; ?>"><?php echo $pTitle; ?></a></h3>
                         <div class="art-excerpt"><?php echo $pExcerpt; ?></div>
                         <div class="art-meta">
-                            <time><?php echo $pDate; ?></time>
+                            <time<?php echo meridian_time_datetime_attribute((string) ($post['published_at'] ?? $post['created_at'] ?? '')); ?>><?php echo $pDate; ?></time>
                         </div>
                     </div>
                 </div>
@@ -141,7 +143,7 @@ if (function_exists('meridian_get_posts')) {
                     <h4><a href="<?php echo $cLink; ?>"><?php echo $cTitle; ?></a></h4>
                     <p><?php echo $cExcerpt; ?></p>
                     <div class="card-footer">
-                        <time><?php echo $cDate; ?></time>
+                        <time<?php echo meridian_time_datetime_attribute((string) ($post['published_at'] ?? $post['created_at'] ?? '')); ?>><?php echo $cDate; ?></time>
                         <a href="<?php echo $cLink; ?>" class="read-link"><?php echo esc_html(meridian_t('theme.list.read')); ?></a>
                     </div>
                 </div>
@@ -153,18 +155,10 @@ if (function_exists('meridian_get_posts')) {
     </div>
 
     <!-- Sidebar -->
-    <aside class="sidebar">
+    <aside class="sidebar" aria-label="<?php echo esc_attr(meridian_t('theme.aria.sidebar')); ?>">
 
-        <!-- Newsletter Widget -->
-        <div class="newsletter-widget">
-            <div class="widget-title">Newsletter</div>
-            <h3><?php echo esc_html(meridian_t('theme.newsletter.title')); ?></h3>
-            <p><?php echo esc_html(meridian_t('theme.newsletter.text_practice')); ?></p>
-            <form action="<?php echo htmlspecialchars(meridian_auth_url('register'), ENT_QUOTES, 'UTF-8'); ?>" method="GET">
-                <input type="email" name="email" placeholder="<?php echo esc_html(meridian_t('theme.newsletter.email_placeholder')); ?>" required autocomplete="email" aria-label="<?php echo esc_html(meridian_t('theme.newsletter.email_label')); ?>">
-                <button type="submit"><?php echo esc_html(meridian_t('theme.newsletter.submit')); ?></button>
-            </form>
-        </div>
+        <!-- Newsletter Widget (THEME-20) -->
+        <?php require __DIR__ . '/partials/newsletter.php'; ?>
 
         <!-- Categories Widget -->
         <div>
@@ -196,7 +190,7 @@ if (function_exists('meridian_get_posts')) {
                 <div class="recent-body">
                     <div class="rcat"><?php echo htmlspecialchars($rp['category_name'] ?? 'Blog'); ?></div>
                     <a href="<?php echo htmlspecialchars(meridian_post_url($rp), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars((string) ($rp['title'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></a>
-                    <time><?php echo meridian_format_date((string) ($rp['published_at'] ?? $rp['created_at'] ?? '')); ?></time>
+                    <time<?php echo meridian_time_datetime_attribute((string) ($rp['published_at'] ?? $rp['created_at'] ?? '')); ?>><?php echo meridian_format_date((string) ($rp['published_at'] ?? $rp['created_at'] ?? '')); ?></time>
                 </div>
             </div>
             <?php endforeach; ?>
@@ -216,5 +210,3 @@ if (function_exists('meridian_get_posts')) {
 
     </aside>
 </div>
-
-<?php require_once __DIR__ . '/footer.php'; ?>

@@ -46,15 +46,18 @@ final class EditorJsMediaService
             // Audit 4.3 QUER-02: Für Nicht-Admins nur Bilder nach den Regeln der Mitglieder-Uploads, in ihren eigenen
             // Ordner und ohne frei wählbares Ziel (content_type/content_slug); Datei-Uploads und Bildbibliothek nur Admins.
             EditorJsMediaPolicy::assertAllowed($action, $access, \CMS\Services\MediaService::getInstance()->getSettings());
+            // Audit 4.3.6 INJECT-05: Abrufe fremder URLs (Link-Vorschau, Bild per URL) je Konto begrenzen.
+            $this->requestGuard->enforceRemoteFetchLimit($action, $access);
             if (!$access['admin']) {
                 $memberTarget = EditorJsMediaPolicy::memberTargetPath($access['user_id']);
                 $remoteUrl = ['url' => (string) ($payload['url'] ?? $_POST['url'] ?? $_GET['url'] ?? '')];
+                // Audit 4.3.6 FILES-05: Editor.js-Bilder zählen auf das Upload-Kontingent des Mitglieds.
                 switch ($action) {
                     case 'upload_image':
-                        $this->json($this->uploadService->uploadFile('image', true, $memberTarget, [], $_FILES, true));
+                        $this->json($this->uploadService->uploadFile('image', true, $memberTarget, [], $_FILES, true, $access['user_id']));
                         return;
                     case 'fetch_image':
-                        $this->json($this->remoteMediaService->fetchImageByUrl($payload, $remoteUrl, $memberTarget, true));
+                        $this->json($this->remoteMediaService->fetchImageByUrl($payload, $remoteUrl, $memberTarget, true, $access['user_id']));
                         return;
                 }
             }

@@ -4,7 +4,8 @@
  *
  * Verantwortlich für:
  * - Senden, Lesen, Löschen von Benutzer-Nachrichten
- * - Thread-basierte Konversationen (parent_id)
+ * - Thread-basierte Konversationen (parent_id); das Öffnen eines Threads markiert ihn als gelesen
+ * - Vorheriger Kontakt (Voraussetzung, um Konten mit privatem Profil anzuschreiben)
  * - Ungelesen-Zähler für Dashboard-Badge
  *
  * @package CMSv2\Core\Services
@@ -86,40 +87,17 @@ class MessageService
     }
 
     /**
-     * Einzelne Nachricht lesen.
-     *
-     * @param int $messageId
-     * @param int $userId  Aktueller User (Zugriffsprüfung)
-     * @return object|null
-     */
-    public function getMessage(int $messageId, int $userId): ?object
-    {
-        $sql = "SELECT m.*,
-                       s.username AS sender_name, s.display_name AS sender_display_name,
-                       r.username AS recipient_name, r.display_name AS recipient_display_name
-                FROM {$this->prefix}messages m
-                JOIN {$this->prefix}users s ON s.id = m.sender_id
-                JOIN {$this->prefix}users r ON r.id = m.recipient_id
-                WHERE m.id = ? AND (m.sender_id = ? OR m.recipient_id = ?)";
-
-        $msg = $this->db->get_row($sql, [$messageId, $userId, $userId]);
-
-        if ($msg && (int) $msg->recipient_id === $userId && !$msg->is_read) {
-            $this->markAsRead($messageId);
-            $msg->is_read = 1;
-        }
-
-        return $msg ?: null;
-    }
-
-    /**
      * Thread (alle Nachrichten einer Konversation).
      *
-     * @param int $rootId  ID der Ursprungsnachricht (parent_id = NULL) oder parent_id
-     * @param int $userId  Zugriffsprüfung
+     * Audit 4.3.6 (ACCESS-04): Beim Öffnen werden die an `$userId` gerichteten Nachrichten des Threads als gelesen
+     * markiert; sonst zählte „ungelesene Nachrichten“ im Dashboard auch gelesene Nachrichten dauerhaft weiter.
+     *
+     * @param int  $rootId    ID der Ursprungsnachricht (parent_id = NULL) oder parent_id
+     * @param int  $userId    Zugriffsprüfung
+     * @param bool $markRead  An `$userId` gerichtete Nachrichten als gelesen markieren
      * @return array<object>
      */
-    public function getThread(int $rootId, int $userId): array
+    public function getThread(int $rootId, int $userId, bool $markRead = true): array
     {
         $sql = "SELECT m.*,
                        s.username AS sender_name, s.display_name AS sender_display_name
@@ -130,7 +108,76 @@ class MessageService
                     OR (m.recipient_id = ? AND m.deleted_by_recipient = 0))
                 ORDER BY m.created_at ASC";
 
-        return $this->db->get_results($sql, [$rootId, $rootId, $userId, $userId]) ?: [];
+        $thread = $this->db->get_results($sql, [$rootId, $rootId, $userId, $userId]) ?: [];
+        if ($markRead && $thread !== []) {
+            $this->markThreadRead($rootId, $userId);
+        }
+
+        return $thread;
+    }
+
+    /**
+     * Markiert alle an `$userId` gerichteten, ungelesenen Nachrichten eines Threads als gelesen.
+     *
+     * @return int Anzahl der geänderten Nachrichten
+     */
+    public function markThreadRead(int $rootId, int $userId): int
+    {
+        if ($rootId <= 0 || $userId <= 0) {
+            return 0;
+        }
+
+        return $this->db->execute(
+            "UPDATE {$this->prefix}messages SET is_read = 1, read_at = NOW()
+             WHERE (id = ? OR parent_id = ?) AND recipient_id = ? AND is_read = 0 AND deleted_by_recipient = 0",
+            [$rootId, $rootId, $userId]
+        )->rowCount();
+    }
+
+    /**
+     * Gesprächspartner von `$userId` im Thread `$threadId` (für Antworten) oder null, wenn `$userId` nicht beteiligt ist.
+     */
+    public function getThreadPartner(int $threadId, int $userId): ?int
+    {
+        if ($threadId <= 0 || $userId <= 0) {
+            return null;
+        }
+
+        $root = $this->db->get_row(
+            "SELECT sender_id, recipient_id FROM {$this->prefix}messages WHERE id = ? LIMIT 1",
+            [$threadId]
+        );
+        if (!$root) {
+            return null;
+        }
+
+        $sender = (int) $root->sender_id;
+        $recipient = (int) $root->recipient_id;
+        if ($sender === $userId) {
+            return $recipient > 0 ? $recipient : null;
+        }
+        if ($recipient === $userId) {
+            return $sender > 0 ? $sender : null;
+        }
+
+        return null;
+    }
+
+    /**
+     * true, wenn zwischen den beiden Konten schon eine Nachricht (in eine der Richtungen) gewechselt wurde.
+     */
+    public function hasPriorContact(int $userA, int $userB): bool
+    {
+        if ($userA <= 0 || $userB <= 0) {
+            return false;
+        }
+
+        return $this->db->get_var(
+            "SELECT 1 FROM {$this->prefix}messages
+             WHERE (sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?)
+             LIMIT 1",
+            [$userA, $userB, $userB, $userA]
+        ) !== null;
     }
 
     // ── Nachrichten senden ────────────────────────────────────────────────────
@@ -386,6 +433,15 @@ class MessageService
                 LIMIT ?";
 
         $like = '%' . \cms_escape_like($query) . '%';
-        return $this->db->get_results($sql, [$excludeUserId, $like, $like, $limit]) ?: [];
+        $rows = $this->db->get_results($sql, [$excludeUserId, $like, $like, max(1, $limit) * 3]) ?: [];
+
+        // ACCESS-03 (F8-9): Konten mit privatem Profil erscheinen nur nach vorherigem Kontakt.
+        $members = MemberService::getInstance();
+        $allowed = array_values(array_filter(
+            $rows,
+            static fn (object $row): bool => $members->canReceiveMessageFrom((int) $row->id, $excludeUserId)
+        ));
+
+        return array_slice($allowed, 0, max(1, $limit));
     }
 }

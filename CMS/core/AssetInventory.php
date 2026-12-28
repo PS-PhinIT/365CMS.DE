@@ -354,7 +354,7 @@ final class AssetInventory
     /**
      * @return list<array{name: string, path: string, version: string, url: string, category: string, license: string,
      *     website: string, purpose: string, own: bool, modified: bool, change: string, upstream: string, outdated: bool,
-     *     loadable: ?bool, used_by: string, size: int, available: bool}>
+     *     loadable: ?bool, used_by: string, size: int, minified: int, available: bool}>
      */
     public static function all(): array
     {
@@ -379,7 +379,7 @@ final class AssetInventory
     /**
      * @return array{name: string, path: string, version: string, url: string, category: string, license: string,
      *     website: string, purpose: string, own: bool, modified: bool, change: string, upstream: string, outdated: bool,
-     *     loadable: ?bool, used_by: string, size: int, available: bool}
+     *     loadable: ?bool, used_by: string, size: int, minified: int, available: bool}
      */
     private static function row(string $name, string $path, string $version, string $url, string $category, string $license, string $website, string $purpose, bool $own): array
     {
@@ -404,6 +404,8 @@ final class AssetInventory
             'outdated' => $upstream !== '' && version_compare($number[0] ?? '0', $upstream, '<'),
             'loadable' => isset(self::PROBES[$name]) ? self::loadable(self::PROBES[$name]) : null,
             'size' => self::size($file),
+            // Eigene Module: Größe der ausgelieferten .min-Fassung (Audit 4.3.6, PERF-15), 0 ohne passende .min-Datei.
+            'minified' => $own ? self::minifiedSize($path) : 0,
             'available' => file_exists($file),
         ];
     }
@@ -415,6 +417,17 @@ final class AssetInventory
         } catch (\Throwable) {
             return false;
         }
+    }
+
+    private static function minifiedSize(string $path): int
+    {
+        if (!class_exists(\CMS\Services\AdminAssetMinifier::class) || !\CMS\Services\AdminAssetMinifier::covers($path)) {
+            return 0;
+        }
+        $source = ABSPATH . 'assets/' . $path;
+        $minified = ABSPATH . 'assets/' . \CMS\Services\AdminAssetMinifier::minPath($path);
+
+        return is_file($minified) && is_file($source) && \CMS\Services\AdminAssetMinifier::isFresh($source, $minified) ? (int) filesize($minified) : 0;
     }
 
     private static function size(string $path): int

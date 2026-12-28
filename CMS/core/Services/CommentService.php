@@ -30,6 +30,8 @@ class CommentService
     private const MAX_EMAIL_LENGTH = 150;
     private const MAX_CONTENT_LENGTH = 5000;
     private const MAX_LIST_LIMIT = 200;
+    /** Kommentare je Seite unter einem Beitrag (`?cpage=N`), Audit 4.3.6 PERF-07. */
+    public const COMMENTS_PER_PAGE = 50;
     private const MAX_FILTER_SEARCH_LENGTH = 80;
     /** Unsichtbare Lockfelder des Kommentarformulars (ausgefüllt = Bot). */
     public const HONEYPOT_FIELDS = ['comment_hp', 'url'];
@@ -37,6 +39,8 @@ class CommentService
     public const START_TOKEN_PREFIX = 'comment-post|';
     private const FLOOD_WINDOW_MINUTES = 15;
     private const MAX_COMMENTS_PER_WINDOW = 5;
+    /** Aktion der Platzreservierung in `login_attempts` (RACE-02). */
+    public const RATE_LIMIT_ACTION = 'comment';
     private const IP_RETENTION_BATCH_SIZE = 500;
     private const IP_RETENTION_MAX_BATCHES = 40;
 
@@ -74,24 +78,111 @@ class CommentService
     }
 
     /**
-     * Freigegebene Kommentare für einen Beitrag.
+     * Freigegebene Kommentare für einen Beitrag, älteste zuerst.
+     *
+     * Ohne `$limit` alle (Verhalten bis 4.3.5, für Themes ohne Seitenaufteilung). Seit 4.3.6 (Audit 4.3.6 PERF-07) mit
+     * `$limit`/`$offset` seitenweise; `getApprovedPageForPost()` liefert dazu Gesamtzahl und Seitenangaben. Sortiert wird nach
+     * Datum und ID, passend zum Index `idx_comments_post_status_date (post_id, status, post_date)` (Schema v29): kein
+     * Filesort, auch bei vielen Kommentaren.
      *
      * @return array<object>
      */
-    public function getApprovedForPost(int $postId): array
+    public function getApprovedForPost(int $postId, ?int $limit = null, int $offset = 0): array
     {
         if ($postId <= 0) {
             return [];
         }
 
-        return $this->db->get_results(
-            "SELECT id, user_id, author, content, post_date, edited_at,
-                    CASE WHEN user_id IS NOT NULL AND author = 'Anonym' THEN 1 ELSE 0 END AS is_anonymous
-             FROM {$this->prefix}comments
-             WHERE post_id = ? AND status = 'approved'
-             ORDER BY post_date ASC",
+        if ($limit === null) {
+            return $this->db->get_results(
+                "SELECT id, user_id, author, content, post_date, edited_at,
+                        CASE WHEN user_id IS NOT NULL AND author = 'Anonym' THEN 1 ELSE 0 END AS is_anonymous
+                 FROM {$this->prefix}comments
+                 WHERE post_id = ? AND status = 'approved'
+                 ORDER BY post_date ASC, id ASC",
+                [$postId]
+            ) ?: [];
+        }
+
+        // Erst die IDs der Seite allein aus dem Index (post_id, status, post_date, id), dann die Zeilen über den Primärschlüssel.
+        // Direkt mit allen Spalten wählte MySQL 8.0 für hintere Seiten einen Index-Merge mit Sortierung.
+        $rows = $this->db->get_results(
+            "SELECT c.id, c.user_id, c.author, c.content, c.post_date, c.edited_at,
+                    CASE WHEN c.user_id IS NOT NULL AND c.author = 'Anonym' THEN 1 ELSE 0 END AS is_anonymous
+             FROM {$this->prefix}comments c
+             JOIN (SELECT id FROM {$this->prefix}comments
+                   WHERE post_id = ? AND status = 'approved'
+                   ORDER BY post_date ASC, id ASC
+                   LIMIT " . max(1, min(self::MAX_LIST_LIMIT, $limit)) . ' OFFSET ' . max(0, $offset) . ') page ON page.id = c.id',
             [$postId]
         ) ?: [];
+        usort($rows, static fn (object $a, object $b): int => [(string) $a->post_date, (int) $a->id] <=> [(string) $b->post_date, (int) $b->id]);
+
+        return $rows;
+    }
+
+    /** Anzahl freigegebener Kommentare eines Beitrags (eigene Zählung, damit die Liste seitenweise laden kann). */
+    public function countApprovedForPost(int $postId): int
+    {
+        if ($postId <= 0) {
+            return 0;
+        }
+
+        return (int) ($this->db->get_var(
+            "SELECT COUNT(*) FROM {$this->prefix}comments WHERE post_id = ? AND status = 'approved'",
+            [$postId]
+        ) ?? 0);
+    }
+
+    /**
+     * Eine Seite freigegebener Kommentare (Audit 4.3.6 PERF-07): vorher lud die Beitragsseite alle Kommentare auf einmal
+     * (3.000 Kommentare = 2 MB HTML). `$page` wird auf 1 … letzte Seite begrenzt; ohne Kommentare entfällt die Listenabfrage.
+     *
+     * @return array{comments: array<object>, total: int, page: int, pages: int, per_page: int}
+     */
+    public function getApprovedPageForPost(int $postId, int $page = 1, int $perPage = self::COMMENTS_PER_PAGE): array
+    {
+        $perPage = max(1, min(self::MAX_LIST_LIMIT, $perPage));
+        $total = $this->countApprovedForPost($postId);
+        $pages = max(1, (int) ceil($total / $perPage));
+        $page = max(1, min($pages, $page));
+
+        return [
+            'comments' => $total > 0 ? $this->getApprovedForPost($postId, $perPage, ($page - 1) * $perPage) : [],
+            'total' => $total,
+            'page' => $page,
+            'pages' => $pages,
+            'per_page' => $perPage,
+        ];
+    }
+
+    /**
+     * Kommentarseite (`?cpage=N`), auf der ein freigegebener Kommentar steht – gleiche Reihenfolge und Bedingungen wie
+     * {@see getApprovedPageForPost()} (älteste zuerst, bei gleicher Zeit nach ID). 0, wenn der Kommentar nicht freigegeben ist
+     * oder nicht zu diesem Beitrag gehört. Die Beitragsseite wertet `?comment=<id>` damit aus (Verweise auf einen Kommentar
+     * hinter Seite 1, z. B. aus dem Import-Bericht).
+     */
+    public function pageForComment(int $postId, int $commentId, int $perPage = self::COMMENTS_PER_PAGE): int
+    {
+        if ($postId <= 0 || $commentId <= 0) {
+            return 0;
+        }
+
+        $postDate = $this->db->get_var(
+            "SELECT post_date FROM {$this->prefix}comments WHERE id = ? AND post_id = ? AND status = 'approved'",
+            [$commentId, $postId]
+        );
+        if ($postDate === null || $postDate === false) {
+            return 0;
+        }
+
+        $before = (int) ($this->db->get_var(
+            "SELECT COUNT(*) FROM {$this->prefix}comments
+             WHERE post_id = ? AND status = 'approved' AND (post_date < ? OR (post_date = ? AND id < ?))",
+            [$postId, $postDate, $postDate, $commentId]
+        ) ?? 0);
+
+        return intdiv($before, max(1, min(self::MAX_LIST_LIMIT, $perPage))) + 1;
     }
 
     /**
@@ -238,7 +329,49 @@ class CommentService
     {
         $limit = max(1, min(self::MAX_LIST_LIMIT, $limit));
         $offset = max(0, $offset);
+        [$whereSql, $params] = $this->buildListConditions($status, $filters);
+        $params[] = $limit;
+        $params[] = $offset;
 
+        // Audit 4.3.6 (PERF-03): c.id als Gleichstand-Regel, damit Seiten mit gleichem Datum stabil bleiben.
+        return $this->db->get_results(
+            "SELECT c.id, c.post_id, c.author, c.author_email, c.content, c.status, c.post_date,
+                c.user_id, c.edited_at, c.edited_by,
+                p.id AS linked_post_id,
+                p.title AS post_title, p.slug AS post_slug,
+                p.published_at AS post_published_at, p.created_at AS post_created_at
+             FROM {$this->prefix}comments c
+             LEFT JOIN {$this->prefix}posts p ON p.id = c.post_id
+             {$whereSql}
+             ORDER BY c.post_date DESC, c.id DESC
+             LIMIT ? OFFSET ?",
+            $params
+        ) ?: [];
+    }
+
+    /**
+     * Anzahl der Kommentare mit denselben Bedingungen wie getComments() (Seitenleiste der Moderationsliste, Audit 4.3.6 PERF-03).
+     *
+     * @param array<string, mixed> $filters
+     */
+    public function countComments(string $status = 'all', array $filters = []): int
+    {
+        [$whereSql, $params] = $this->buildListConditions($status, $filters);
+        $normalizedFilters = $this->normalizeListFilters($filters);
+        // Der Beitrag wird nur für Suche und Beitragsbezug gebraucht.
+        $join = $normalizedFilters['query'] !== '' || $normalizedFilters['link_scope'] !== 'all'
+            ? "LEFT JOIN {$this->prefix}posts p ON p.id = c.post_id"
+            : '';
+
+        return (int) ($this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}comments c {$join} {$whereSql}", $params) ?? 0);
+    }
+
+    /**
+     * @param array<string, mixed> $filters
+     * @return array{0: string, 1: list<mixed>}
+     */
+    private function buildListConditions(string $status, array $filters): array
+    {
         $status = in_array($status, ['all', 'pending', 'approved', 'spam', 'trash'], true) ? $status : 'all';
         $normalizedFilters = $this->normalizeListFilters($filters);
         $where = [];
@@ -274,24 +407,7 @@ class CommentService
             $where[] = 'p.id IS NULL';
         }
 
-        $params[] = $limit;
-        $params[] = $offset;
-
-        $whereSql = $where !== [] ? 'WHERE ' . implode(' AND ', $where) : '';
-
-        return $this->db->get_results(
-            "SELECT c.id, c.post_id, c.author, c.author_email, c.content, c.status, c.post_date,
-                c.user_id, c.edited_at, c.edited_by,
-                p.id AS linked_post_id,
-                p.title AS post_title, p.slug AS post_slug,
-                p.published_at AS post_published_at, p.created_at AS post_created_at
-             FROM {$this->prefix}comments c
-             LEFT JOIN {$this->prefix}posts p ON p.id = c.post_id
-             {$whereSql}
-             ORDER BY c.post_date DESC
-             LIMIT ? OFFSET ?",
-            $params
-        ) ?: [];
+        return [$where !== [] ? 'WHERE ' . implode(' AND ', $where) : '', $params];
     }
 
     /**
@@ -703,7 +819,21 @@ class CommentService
             $params
         ) ?? 0);
 
-        return $count >= self::MAX_COMMENTS_PER_WINDOW;
+        if ($count >= self::MAX_COMMENTS_PER_WINDOW) {
+            return true;
+        }
+
+        // Audit 4.3.6 RACE-02: Die Zählung oben sieht nur gespeicherte Kommentare; das INSERT folgt erst nach AntiSpam. Parallele
+        // Anfragen lasen alle denselben Stand (16 parallel ergaben bis zu 8 statt 5 Kommentare). Deshalb vor der Prüfung einen
+        // Platz je IP (IPv6 je /64) oder Adresse in `login_attempts` belegen und mitzählen; auch an AntiSpam gescheiterte Versuche
+        // verbrauchen ihn (wie bei den Formularen). Die Adresse steht dort nur als Hash.
+        $identifier = self::RATE_LIMIT_ACTION . ':' . substr(hash('sha256', strtolower(trim($email))), 0, 40);
+        $window = self::FLOOD_WINDOW_MINUTES * 60;
+        $claimed = $ipAddress !== ''
+            ? Security::consumeDbRateLimitEither($ipAddress, $identifier, self::RATE_LIMIT_ACTION, self::MAX_COMMENTS_PER_WINDOW, $window)
+            : Security::consumeDbIdentifierRateLimit($identifier, self::RATE_LIMIT_ACTION, self::MAX_COMMENTS_PER_WINDOW, $window);
+
+        return !$claimed;
     }
 
     /**

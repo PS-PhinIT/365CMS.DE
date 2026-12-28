@@ -59,6 +59,67 @@ final class LegalPageLinks
         return $links;
     }
 
+    /**
+     * Pfad der zugeordneten, veröffentlichten Datenschutzerklärung (`privacy_page_id`) oder '' (Audit 4.3.6, REFS-18).
+     */
+    public static function privacyPath(): string
+    {
+        return self::published()['privacy']['path'] ?? '';
+    }
+
+    /**
+     * Ziel des Datenschutz-Links von Kontaktformular, Newsletter, Cookie-Banner und Registrierung (Audit 4.3.6, REFS-18).
+     *
+     * Vorher stand dort fest `/datenschutz`; auf einer frischen Installation ohne diese Seite führte der Link ins Leere (404).
+     * `$configured` ist die frei eingetragene Adresse (Einstellungen → Formulare, Cookie-Manager):
+     *  - eine externe `http(s)`-Adresse bleibt unverändert;
+     *  - ein interner Pfad gilt, wenn er auf die zugeordnete Datenschutzerklärung oder eine andere veröffentlichte Seite zeigt;
+     *  - sonst (leer, Seite fehlt, Entwurf, Papierkorb) die zugeordnete, veröffentlichte Datenschutzerklärung, ohne sie ''.
+     * '' heißt: kein Link (die Aufrufer zeigen den Text ohne Verweis).
+     */
+    public static function privacyUrl(string $configured = ''): string
+    {
+        $configured = trim($configured);
+        if ($configured !== '' && preg_match('#^https?://[^\s/]+#i', $configured) === 1) {
+            return $configured;
+        }
+
+        $assigned = self::privacyPath();
+        if ($configured !== '' && str_starts_with($configured, '/') && !str_starts_with($configured, '//')) {
+            if ($assigned !== '' && rtrim($configured, '/') === $assigned) {
+                return $assigned;
+            }
+            if (self::isPublishedPagePath($configured)) {
+                return $configured;
+            }
+        }
+
+        return $assigned;
+    }
+
+    /** Zeigt der interne Pfad (`/slug`, `/en/slug`) auf eine veröffentlichte, nicht gelöschte Seite? */
+    private static function isPublishedPagePath(string $path): bool
+    {
+        $path = (string) parse_url($path, PHP_URL_PATH);
+        $slug = trim($path, '/');
+        $locale = 'de';
+        if (str_starts_with($slug, 'en/')) {
+            $slug = substr($slug, 3);
+            $locale = 'en';
+        }
+        if ($slug === '' || preg_match('#^[A-Za-z0-9._/-]{1,200}$#', $slug) !== 1) {
+            return false;
+        }
+
+        try {
+            $page = PageManager::instance()->getPageBySlug($slug, $locale);
+        } catch (\Throwable) {
+            return false;
+        }
+
+        return $page !== null && (string) ($page['status'] ?? '') === 'published' && empty($page['trashed_at']);
+    }
+
     /** Linkleiste als HTML (leer ohne veröffentlichte Pflichtseite). */
     public static function navHtml(string $class = 'legal-links'): string
     {

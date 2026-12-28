@@ -54,7 +54,7 @@ Details und Liefernachweise: [v4.1/PROGRESS.md](v4.1/PROGRESS.md)
 - ✅ Community-Kernmodul, Moderation, Suche, Profile, Benachrichtigungen und Schema v27
 - 🟡 Community P2/P3 und externe Abnahmepunkte
 
-Details und Restumfang: [v4.2/ROADMAP.md](v4.2/ROADMAP.md)
+Details und Restumfang: Community-Roadmap, archiviert (mit 7070b4eaf entfernt): `git show 7070b4eaf^:DOC_PLAN/v4.2/ROADMAP.md`; Übersicht: [v4.2/README.md](v4.2/README.md)
 
 ### 4.3.0
 

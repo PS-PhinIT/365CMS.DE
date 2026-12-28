@@ -265,54 +265,50 @@ class PluginDashboardRegistry
      */
     private function loadAdminVisibility(): void
     {
-        if ($this->adminVisibility !== null) {
-            return;
-        }
-        $this->adminVisibility = [];
-        try {
-            $db   = \CMS\Database::instance();
-            $stmt = $db->prepare(
-                "SELECT option_name, option_value FROM {$db->getPrefix()}settings
-                  WHERE option_name LIKE 'member_dashboard_plugin_%'"
-            );
-            if ($stmt) {
-                $stmt->execute();
-                foreach ($stmt->fetchAll(\PDO::FETCH_OBJ) as $row) {
-                    $pluginSlug = substr($row->option_name, strlen('member_dashboard_plugin_'));
-                    $this->adminVisibility[$pluginSlug] = ($row->option_value === '1');
-                }
-            }
-        } catch (\Throwable $e) {
-            // Bei DB-Fehler alle Bereiche anzeigen (Fallback = sichtbar)
-        }
+        $this->loadDashboardOptions();
     }
 
     private function loadWidgetMetaOverrides(): void
     {
-        if ($this->widgetMetaOverrides !== null) {
+        $this->loadDashboardOptions();
+    }
+
+    /**
+     * Audit 4.3.6 (PERF-08): Sichtbarkeit (member_dashboard_plugin_*) und Widget-Texte (member_dashboard_widget_meta_*) in
+     * einer Abfrage statt zwei; das Mitglieder-Dashboard braucht beide.
+     */
+    private function loadDashboardOptions(): void
+    {
+        if ($this->adminVisibility !== null && $this->widgetMetaOverrides !== null) {
             return;
         }
-
-        $this->widgetMetaOverrides = [];
-
+        $visibility = [];
+        $overrides = [];
         try {
-            $db = \CMS\Database::instance();
+            $db   = \CMS\Database::instance();
             $stmt = $db->prepare(
                 "SELECT option_name, option_value FROM {$db->getPrefix()}settings
-                 WHERE option_name LIKE 'member_dashboard_widget_meta_%'"
+                  WHERE option_name LIKE 'member_dashboard_plugin_%' OR option_name LIKE 'member_dashboard_widget_meta_%'"
             );
-
             if ($stmt) {
                 $stmt->execute();
                 foreach ($stmt->fetchAll(\PDO::FETCH_OBJ) as $row) {
-                    $pluginSlug = substr((string) $row->option_name, strlen('member_dashboard_widget_meta_'));
-                    $decoded = \CMS\Json::decodeArray((string) ($row->option_value ?? ''), []);
-                    $this->widgetMetaOverrides[$pluginSlug] = is_array($decoded) ? $decoded : [];
+                    $name = (string) $row->option_name;
+                    if (str_starts_with($name, 'member_dashboard_widget_meta_')) {
+                        $decoded = \CMS\Json::decodeArray((string) ($row->option_value ?? ''), []);
+                        $overrides[substr($name, strlen('member_dashboard_widget_meta_'))] = is_array($decoded) ? $decoded : [];
+                    } elseif (str_starts_with($name, 'member_dashboard_plugin_')) {
+                        // Bei DB-Fehler bleiben alle Bereiche sichtbar (Fallback = sichtbar).
+                        $visibility[substr($name, strlen('member_dashboard_plugin_'))] = ($row->option_value === '1');
+                    }
                 }
             }
         } catch (\Throwable $e) {
-            $this->widgetMetaOverrides = [];
+            $visibility = [];
+            $overrides = [];
         }
+        $this->adminVisibility ??= $visibility;
+        $this->widgetMetaOverrides ??= $overrides;
     }
 
     /**

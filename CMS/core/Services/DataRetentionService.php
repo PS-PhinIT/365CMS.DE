@@ -45,6 +45,42 @@ final class DataRetentionService
         'alert_state' => 90,
         // Audit 4.3 OPS-13: freie Sperrdateien unter cache/locks/ (z. B. cms-importer-<log_id>), unbenutzt seit der Frist.
         'lock_files' => 30,
+        // Audit 4.3.6 (PRIV-04): abgelaufene Einträge mit IP, Browserkennung oder E-Mail-Adresse. Die Frist zählt hier ab dem
+        // Ablauf (Sitzung, Passwort-Link, Bestätigungs-Link) bzw. ab dem Versuch (Anmeldeversuche), siehe EXPIRY_RULES.
+        'sessions' => 1,
+        'password_resets' => 1,
+        'login_attempts' => 2,
+        'email_tokens' => 1,
+    ];
+
+    /**
+     * Audit 4.3.6 (PRIV-04): Regeln für abgelaufene Daten. Vorher blieben Sitzungsregister (IP, User-Agent), unbenutzte
+     * Passwort-Links (E-Mail) und Anmeldeversuche (Kennung, IP) unbegrenzt bzw. nur zufällig bereinigt.
+     *  - `sessions`: Sitzungsregister, `expires_at` älter als die Frist; ohne Ablaufzeit (Altzeilen) `last_activity` älter als
+     *    die längste Sitzungsdauer (365 Tage) plus Frist.
+     *  - `password_resets`: Passwort-Links, `expires_at` älter als die Frist.
+     *  - `login_attempts`: Anmeldeversuche und Ratenlimits, `attempted_at` älter als die Frist. Das längste Sperrfenster ist ein
+     *    Tag (Reservierung bei der Registrierung), deshalb mindestens 2 Tage.
+     *  - `email_tokens`: offene E-Mail-Änderungen (`pending_email*`) und Bestätigungs-Links (`email_verification_token`/`_expires`)
+     *    in `user_meta`, deren Ablaufzeit älter als die Frist ist. Der Bestätigungsstatus selbst bleibt.
+     */
+    private const EXPIRY_RULES = ['sessions', 'password_resets', 'login_attempts', 'email_tokens'];
+
+    /** Mindestfristen abweichend von 7 Tagen (Audit 4.3.6, PRIV-04). */
+    private const MIN_RETENTION_DAYS_BY_KEY = [
+        'sessions' => 1,
+        'password_resets' => 1,
+        'login_attempts' => 2,
+        'email_tokens' => 1,
+    ];
+
+    /** Längste einstellbare Sitzungsdauer in Tagen (Mitglieder, Auth::getConfiguredSessionLifetimes()). */
+    private const MAX_SESSION_LIFETIME_DAYS = 365;
+
+    /** user_meta-Schlüssel mit Ablaufzeit (Unix-Zeit) => Schlüssel, die mit ihr gelöscht werden. */
+    private const EMAIL_TOKEN_META = [
+        'pending_email_expires' => ['pending_email', 'pending_email_token', 'pending_email_expires'],
+        'email_verification_expires' => ['email_verification_token', 'email_verification_expires'],
     ];
 
     /** Fristen, die zusätzlich über Optionen im Admin gesetzt werden können. */
@@ -131,7 +167,7 @@ final class DataRetentionService
         foreach ($defaults as $key => $default) {
             $value = isset($configured[$key]) && is_numeric($configured[$key]) ? (int) $configured[$key] : $default;
             // 0 = deaktiviert; sonst mindestens 7 Tage (Protokolle: 90), damit Fehlkonfigurationen keine frischen Daten löschen.
-            $minimum = isset(self::OPTION_KEYS[$key]) ? self::MIN_LOG_RETENTION_DAYS : 7;
+            $minimum = isset(self::OPTION_KEYS[$key]) ? self::MIN_LOG_RETENTION_DAYS : (self::MIN_RETENTION_DAYS_BY_KEY[$key] ?? 7);
             $days[$key] = $value <= 0 ? 0 : max($minimum, min(3650, $value));
         }
 
@@ -199,6 +235,20 @@ final class DataRetentionService
 
         $result['log_files'] = $days['log_files'] > 0 ? $this->pruneLogFiles($days['log_files']) : 0;
         $result['lock_files'] = $days['lock_files'] > 0 ? $this->pruneLockFiles($days['lock_files']) : 0;
+
+        foreach (self::EXPIRY_RULES as $key) {
+            if ($days[$key] <= 0) {
+                $result[$key] = 0;
+                continue;
+            }
+            try {
+                $result[$key] = $this->pruneExpired($key, $days[$key]);
+            } catch (\Throwable $e) {
+                $this->logFailure($key, $e);
+                $result[$key] = 0;
+                $errors[$key] = true;
+            }
+        }
 
         foreach (self::$registeredRules as $key => $rule) {
             try {
@@ -371,6 +421,10 @@ final class DataRetentionService
             return $this->pruneTable($key, self::TABLE_DATE_COLUMNS[$key], $retentionDays);
         }
 
+        if (in_array($key, self::EXPIRY_RULES, true)) {
+            return $this->pruneExpired($key, $retentionDays);
+        }
+
         return match ($key) {
             'not_found_logs' => RedirectService::getInstance()->pruneNotFoundLogs($retentionDays),
             'log_files' => $this->pruneLogFiles($retentionDays),
@@ -438,28 +492,38 @@ final class DataRetentionService
     {
         $this->requestRuleRegistration();
         $days = $this->getRetentionDays();
-        $translate = static fn (string $text): string => function_exists('__') ? (string) __($text) : $text;
         $securityAuditUrl = '/admin/security-audit';
         $rules = [];
+        // Audit 4.3.6 (REFS-09): Bezeichnungen über Sprachschlüssel `retention.rule.<regel>` (vorher deutsche Texte als
+        // Schlüssel, die kein Katalog kannte – die englische Oberfläche zeigte sie auf Deutsch). Rückfall: deutscher Text.
+        $filterHint = RetentionRule::text('retention.rule.filter_hint', 'Frist per Filter cms_data_retention_days anpassbar.');
 
         $builtIn = [
-            'page_views' => ['Seitenaufrufe (Statistik)', ''],
-            'core_web_vitals' => ['Core Web Vitals', ''],
-            'not_found_logs' => ['404-Monitor', ''],
-            'log_files' => ['Tages-Logdateien', ''],
-            'lock_files' => ['Freie Sperrdateien', ''],
-            'activity_log' => ['Aktivitätsprotokoll', $securityAuditUrl],
-            'audit_log' => ['Audit-Protokoll', $securityAuditUrl],
-            'security_log' => ['Sicherheitsprotokoll (Firewall, Spam-Abweisungen)', ''],
-            'alert_state' => ['Entwarnte Alarme', ''],
+            'page_views' => ['Seitenaufrufe (Statistik)', '', ''],
+            'core_web_vitals' => ['Core Web Vitals', '', ''],
+            'not_found_logs' => ['404-Monitor', '', ''],
+            'log_files' => ['Tages-Logdateien', '', ''],
+            'lock_files' => ['Freie Sperrdateien', '', ''],
+            'activity_log' => ['Aktivitätsprotokoll', '', $securityAuditUrl],
+            'audit_log' => ['Audit-Protokoll', '', $securityAuditUrl],
+            'security_log' => ['Sicherheitsprotokoll (Firewall, Spam-Abweisungen)', '', ''],
+            'alert_state' => ['Entwarnte Alarme', '', ''],
+            'sessions' => ['Abgelaufene Sitzungen', 'Sitzungsregister mit IP-Adresse und Browserkennung; Frist ab Ablauf der Sitzung.', ''],
+            'password_resets' => ['Abgelaufene Passwort-Links', 'Nicht benutzte Links zum Zurücksetzen des Passworts samt E-Mail-Adresse; Frist ab Ablauf des Links.', ''],
+            'login_attempts' => ['Anmeldeversuche und Sperren', 'Fehlversuche und Ratenlimits mit Kennung und IP-Adresse; Frist ab dem Versuch (mindestens 2 Tage, länger als jede Sperre).', ''],
+            'email_tokens' => ['Abgelaufene E-Mail-Bestätigungen', 'Offene E-Mail-Änderungen und Bestätigungs-Links im Benutzerkonto; Frist ab Ablauf des Links.', ''],
         ];
 
-        foreach ($builtIn as $key => [$label, $settingsUrl]) {
+        foreach ($builtIn as $key => [$label, $description, $settingsUrl]) {
             $ruleDays = (int) ($days[$key] ?? 0);
+            $description = $description !== '' ? RetentionRule::text('retention.rule.' . $key . '_desc', $description) : '';
+            if (!isset(self::OPTION_KEYS[$key])) {
+                $description = trim($description . ' ' . $filterHint);
+            }
             $rules[$key] = new RetentionRule(
                 $key,
-                $translate($label),
-                isset(self::OPTION_KEYS[$key]) ? '' : $translate('Frist per Filter cms_data_retention_days anpassbar.'),
+                RetentionRule::text('retention.rule.' . $key, $label),
+                $description,
                 static fn (): int => $ruleDays,
                 fn (): int => $this->countBuiltInDue($key, $ruleDays),
                 static fn (): int => 0,
@@ -537,6 +601,13 @@ final class DataRetentionService
         }
         if ($key === 'lock_files') {
             return $this->pruneLockFiles($retentionDays, true);
+        }
+        if (in_array($key, self::EXPIRY_RULES, true)) {
+            try {
+                return $this->pruneExpired($key, $retentionDays, true);
+            } catch (\Throwable) {
+                return 0;
+            }
         }
 
         $table = $key === 'not_found_logs' ? 'not_found_logs' : $key;
@@ -646,6 +717,71 @@ final class DataRetentionService
         }
 
         return 0;
+    }
+
+    /**
+     * Audit 4.3.6 (PRIV-04): abgelaufene Sitzungen, Passwort-Links, Anmeldeversuche und E-Mail-Bestätigungen löschen bzw. zählen
+     * (`$countOnly`). Fehler (Tabelle fehlt) gehen an den Aufrufer.
+     */
+    private function pruneExpired(string $key, int $retentionDays, bool $countOnly = false): int
+    {
+        if ($key === 'email_tokens') {
+            return $this->pruneEmailTokens($retentionDays, $countOnly);
+        }
+
+        [$table, $where, $params] = match ($key) {
+            'sessions' => [
+                'sessions',
+                '(expires_at IS NOT NULL AND expires_at < (NOW() - INTERVAL ? DAY)) OR (expires_at IS NULL AND last_activity < (NOW() - INTERVAL ? DAY))',
+                [$retentionDays, $retentionDays + self::MAX_SESSION_LIFETIME_DAYS],
+            ],
+            'password_resets' => ['password_resets', 'expires_at < (NOW() - INTERVAL ? DAY)', [$retentionDays]],
+            'login_attempts' => ['login_attempts', 'attempted_at < (NOW() - INTERVAL ? DAY)', [$retentionDays]],
+            default => throw new \InvalidArgumentException('Unbekannte Ablaufregel: ' . $key),
+        };
+
+        if ($countOnly) {
+            return (int) $this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}{$table} WHERE {$where}", $params);
+        }
+
+        return $this->deleteInBatches($table, $where, $params);
+    }
+
+    /**
+     * Offene E-Mail-Änderungen und Bestätigungs-Links, deren Ablaufzeit (Unix-Zeit in `user_meta`) älter als die Frist ist; je
+     * Konto zählt ein Eintrag. Gelöscht wird in Blöcken je Konto (MySQL erlaubt im DELETE keine Unterabfrage auf dieselbe Tabelle).
+     */
+    private function pruneEmailTokens(int $retentionDays, bool $countOnly): int
+    {
+        $cutoff = time() - $retentionDays * 86400;
+        $total = 0;
+        foreach (self::EMAIL_TOKEN_META as $expiresKey => $metaKeys) {
+            $condition = "meta_key = ? AND meta_value <> '' AND CAST(meta_value AS UNSIGNED) < ?";
+            if ($countOnly) {
+                $total += (int) $this->db->get_var("SELECT COUNT(DISTINCT user_id) FROM {$this->prefix}user_meta WHERE {$condition}", [$expiresKey, $cutoff]);
+                continue;
+            }
+            for ($batch = 0; $batch < self::MAX_BATCHES_PER_RUN; $batch++) {
+                $userIds = array_values(array_unique(array_map('intval', $this->db->get_col(
+                    "SELECT user_id FROM {$this->prefix}user_meta WHERE {$condition} LIMIT 500",
+                    [$expiresKey, $cutoff]
+                ))));
+                if ($userIds === []) {
+                    break;
+                }
+                $this->db->execute(
+                    "DELETE FROM {$this->prefix}user_meta WHERE user_id IN (" . implode(',', $userIds) . ')
+                     AND meta_key IN (' . implode(', ', array_fill(0, count($metaKeys), '?')) . ')',
+                    $metaKeys
+                );
+                $total += count($userIds);
+                if (count($userIds) < 500) {
+                    break;
+                }
+            }
+        }
+
+        return $total;
     }
 
     /**

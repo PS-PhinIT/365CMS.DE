@@ -15,7 +15,10 @@ $t = static function (string $key, string $fallback) use ($uiText): string {
 $kbUrl = $kbUrl ?? (SITE_URL . '/kb');
 $singleUrl = $singleUrl ?? (SITE_URL . '/kb/' . rawurlencode((string) ($entry['slug'] ?? '')));
 $structuredDataJson = isset($structuredDataJson) ? (string) $structuredDataJson : '';
-$contentSections = \CMS\Services\Knowledgebase\Service\SectionContent::instance()->renderEntrySections($entry, (string) ($publicLang ?? 'de'));
+// Vom Controller vor dem Kopf gerendert (PERF-25); eigene Aufrufer der Vorlage rendern hier.
+$contentSections = isset($contentSections) && is_array($contentSections)
+    ? $contentSections
+    : \CMS\Services\Knowledgebase\Service\SectionContent::instance()->renderEntrySections($entry, (string) ($publicLang ?? 'de'));
 $showSidebar = $showKeywordBadges || !empty($entry['tooltip_text']);
 $designSettings = is_array($settings ?? null) ? $settings : [];
 $singleDesignClasses = [
@@ -39,13 +42,6 @@ $formatRelatedPostDate = static function (?string $dateValue, string $locale = '
         return '';
     }
 
-    if (function_exists('phinit_format_date')) {
-        try {
-            return (string) phinit_format_date($rawValue, 'numeric', $locale);
-        } catch (\Throwable) {
-        }
-    }
-
     $timestamp = strtotime($rawValue);
     if ($timestamp === false) {
         return '';
@@ -61,13 +57,6 @@ $estimateRelatedReadTime = static function (array $post): int {
 
     if ($contentSource === '') {
         return 0;
-    }
-
-    if (function_exists('phinit_reading_time')) {
-        try {
-            return max(1, (int) phinit_reading_time($contentSource));
-        } catch (\Throwable) {
-        }
     }
 
     $wordCount = str_word_count(strip_tags($contentSource));

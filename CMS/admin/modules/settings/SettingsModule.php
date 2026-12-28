@@ -948,6 +948,22 @@ defined('SMTP_FROM_NAME')  || define('SMTP_FROM_NAME',  SITE_NAME);
 {$preservedConstants}
 PHP;
 
+        // Audit 4.3.6 UPD-03: Konstanten der bisherigen Datei, die die Ersatzvorlage nicht kennt (z. B.
+        // CMS_UPDATE_TRUST_ANCHORS, CMS_UPDATE_SIGNATURE_MODE, CMS_LOCK_PATH), im Block „Eigene Konstanten“ übernehmen.
+        if (is_file($configPath)) {
+            $oldContent = (string) @file_get_contents($configPath);
+            $merged = \CMS\ConfigCustomConstants::merge($oldContent, $content);
+            if ($merged['error'] !== '') {
+                return $merged['error'];
+            }
+            // Gegenprobe: Jede Konstante der bisherigen Datei muss in der neuen definiert sein, sonst nicht schreiben.
+            $lost = \CMS\ConfigCustomConstants::missing($oldContent, $merged['content']);
+            if ($lost !== []) {
+                return \CMS\ConfigCustomConstants::lostMessage($lost);
+            }
+            $content = $merged['content'];
+        }
+
         $validationResult = $this->validateGeneratedPhpFile($content, 'config/app.php');
         if ($validationResult !== true) {
             return $validationResult;
@@ -1846,15 +1862,8 @@ PHP;
         }
 
         try {
-            $tableName = $this->prefix . $table;
-            $quotedTable = $this->db->getPdo()->quote($tableName);
-            if (!is_string($quotedTable)) {
-                $this->tableExistsCache[$table] = false;
-                return false;
-            }
-
-            $result = $this->db->getPdo()->query('SHOW TABLES LIKE ' . $quotedTable);
-            $exists = $result !== false && $result->fetchColumn() !== false;
+            // 4.3.6 (INJECT-02): exakter Vergleich statt `SHOW TABLES LIKE` (`_` wäre dort ein Platzhalter).
+            $exists = $this->db->tableExists($this->prefix . $table);
             $this->tableExistsCache[$table] = $exists;
 
             return $exists;

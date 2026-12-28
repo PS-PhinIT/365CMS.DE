@@ -1,6 +1,6 @@
 # 365CMS: Admin: Import/Export von Inhalten
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Stable
+> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** Stable
 
 ## English (summary)
 
@@ -49,9 +49,16 @@ files/media/<pfad>       Mediendateien (ohne Vorschaubilder; sie werden beim Imp
 4. *Import starten*: Reihenfolge Kategorien → Schlagwörter → Medien → Formulare → Seiten/Beiträge → Hub-Sites; je
    Schritt 25 Datensätze. Danach zeigt die Seite das Ergebnis je Typ und alle Meldungen.
 
+Scheitert der Abruf des Ergebnisses (abgelaufene Sitzung, Fehlerseite statt JSON, Meldung des Servers wie „Auftrag
+abgelaufen“), zeigt die Seite seit 4.3.6 eine Fehlermeldung (die des Servers, sonst eine allgemeine) und gibt *Export
+starten* bzw. *Import starten* wieder frei; vorher blieb die Seite ohne Rückmeldung stehen.
+
 Konfliktschlüssel: Slug (Kategorien, Schlagwörter, Seiten, Beiträge), Adresse (`table_slug`, Hub-Sites), Pfad
 (Medien). Kategorien- und Medienverweise werden auf die neuen IDs bzw. Adressen umgeschrieben, Editor.js-Inhalte beim
-Import erneut bereinigt. Domains von Hub-Sites werden nicht übernommen und im Ergebnis genannt.
+Import erneut bereinigt. Domains von Hub-Sites werden nicht übernommen und im Ergebnis genannt. Beim Überschreiben
+behält eine bestehende Hub-Site ihre eigenen Domains (bis 4.3.5 wurden sie geleert, die Produktivdomain lieferte die
+Hub-Site danach nicht mehr). Enthält ein Paket für eine Hub-Site oder Tabelle ungültiges JSON in `columns_json`,
+`rows_json` oder `settings_json`, scheitert dieser Datensatz mit Meldung; die vorhandene Zeile bleibt unverändert.
 
 ### Sicherheit
 

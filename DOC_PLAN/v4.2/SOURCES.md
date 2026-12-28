@@ -4,7 +4,7 @@
 
 | Quelle | Verwendung |
 |---|---|
-| [v4.2/ROADMAP.md](../v4.2/ROADMAP.md) | offene P1-Abnahme und P2/P3-Grenze |
+| ROADMAP.md, archiviert: `git show 7070b4eaf^:DOC_PLAN/v4.2/ROADMAP.md` | offene P1-Abnahme und P2/P3-Grenze |
 | [v4.2/TEST-PLAN.md](../v4.2/TEST-PLAN.md) | Community-Testverträge |
 | [v4.2/SECURITY-PRIVACY.md](../v4.2/SECURITY-PRIVACY.md) | Rechte-, Datenschutz- und Spamgrenzen |
 | [STATUS.md](../STATUS.md) | verbindlicher offener Gesamtstand |

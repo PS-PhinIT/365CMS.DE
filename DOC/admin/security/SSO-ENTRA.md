@@ -1,6 +1,6 @@
 # 365CMS: Admin: Anmeldung mit Microsoft Entra ID (SSO)
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Stable | **Community-Systemrolle:** `moderator` wird vom Auto-Link/Standardrollenpfad ausgeschlossen | **Spezifikation:** [01-IDENTITY.md §1c](../../../DOC_PLAN/v4.1/01-IDENTITY.md)
+> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** Stable | **Community-Systemrolle:** `moderator` wird vom Auto-Link/Standardrollenpfad ausgeschlossen | **Spezifikation:** [01-IDENTITY.md §1c](../../../DOC_PLAN/v4.1/01-IDENTITY.md)
 
 ## English (summary)
 
@@ -58,7 +58,7 @@ abgelaufenes Secret.
 - Start `GET /cms-login/sso/entra/start` legt `state`, `nonce` und PKCE-Verifier (je 32 Byte) für 10 Minuten in die Sitzung; jeder `state` ist einmalig.
 - Das Sitzungs-Cookie ist `SameSite=Strict` und fehlt beim Rücksprung von Microsoft. Der Callback antwortet deshalb zuerst mit einer kurzen Zwischenseite, die sich per `<meta http-equiv="refresh">` selbst mit `hop=1` aufruft; erst dieser Aufruf von der eigenen Seite trägt die Sitzung und löst den Code ein.
 - Ungültiger oder wiederverwendeter `state` → 400 und Audit `sso_state_invalid`; mehr als 20 Fehlschläge je IP in 15 Minuten (auch Abbrüche bei Microsoft) → 429 (`sso_callback`). Ein Callback ohne eigenen Start in der Sitzung wird mit 400 abgelehnt, ohne zu zählen, eine fremde Seite kann so das Limit einer geteilten IP nicht ausschöpfen.
-- Ohne MFA-Nachweis im Token und mit lokaler Authenticator-App folgt die gewohnte Code-Abfrage. Fehlt bei MFA-Zwang ein Faktor, landet die Sitzung auf `/mfa-setup`; dort (und beim Hinzufügen von TOTP oder Passkey im Mitgliederbereich) ersetzt eine höchstens 10 Minuten alte Microsoft-Anmeldung die Passwortabfrage.
+- Ohne MFA-Nachweis im Token und mit lokalem zweitem Faktor (Authenticator-App oder Passkey mit Gerätesperre) folgt die gewohnte Abfrage unter `/mfa-challenge` (Code oder Passkey). Fehlt bei MFA-Zwang ein Faktor, landet die Sitzung auf `/mfa-setup`; dort (und beim Hinzufügen von TOTP oder Passkey im Mitgliederbereich) ersetzt eine höchstens 10 Minuten alte Microsoft-Anmeldung die Passwortabfrage.
 - Gespeichert werden keine Tokens, nur Tenant-ID, Objekt-ID, Adresse zum Zeitpunkt der Verknüpfung und Zeitpunkte.
 
 ### 5. Audit-Ereignisse und Hooks

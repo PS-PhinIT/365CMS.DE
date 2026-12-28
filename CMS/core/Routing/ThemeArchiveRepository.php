@@ -24,9 +24,52 @@ final class ThemeArchiveRepository
     public const OVERVIEW_CACHE_KEYS = [
         'category' => 'theme_archive_overview_category',
         'tag' => 'theme_archive_overview_tag',
+        // Integration 4.3.6 (PERF-19 mit THEME-25): gekürzte Varianten (Seitenleiste, Startseite: erste n Schlagwörter) unter eigenem
+        // Schlüssel. Die volle Übersicht laden auch Schlagwort- und Kategorieseiten (hreflang der anderen Sprache); läge sie im selben
+        // Eintrag, läse jede Seite mit Schlagwortwolke die ganze Liste aller Schlagwörter mit.
+        'tag_limited' => 'theme_archive_overview_tag_limited',
         // Audit 4.2.0 (AP-12.1): Beitragszahl je Kategorie für die Kategorie-Leiste des Standard-Themes (Kopf, Seitenleiste, Fuß).
         'category_counts' => 'theme_archive_category_counts',
+        // 4.3.6 (AP-436-04): Generation der Listenkennzahlen (listStats()). Die Kennzahlen selbst liegen je Liste unter eigenem
+        // Schlüssel (LIST_STATS_KEY_PREFIX); wer diesen kleinen Eintrag löscht, verwirft sie alle.
+        'list_counts' => 'theme_archive_list_counts',
+        // 4.3.6 (PERF-02): Schlagwort-Slugs ohne Treffer im Altbestand `posts.tags`, solange dessen Übernahme aussteht.
+        'legacy_tag_misses' => 'theme_archive_legacy_tag_misses',
     ];
+
+    /** 4.3.6 (CORE-07): Ergebnis von hasUndatedPublishedPosts() je Prozess (Anfrage). */
+    private static ?bool $undated = null;
+
+    /** 4.3.6 (PERF-02): Höchstzahl gemerkter Fehltreffer (zufällige /tag/…-Adressen sollen den Eintrag nicht beliebig wachsen lassen). */
+    private const LEGACY_TAG_MISS_LIMIT = 500;
+
+    /**
+     * 4.3.6 (PERF-02): Höchstlänge eines Schlagwort-Slugs (Spalte `post_tags.slug`, Slug::fromText($name, 100)). Längere Slugs aus
+     * der Adresse sind ohne Datenbankzugriff 404.
+     */
+    public const TAG_SLUG_MAX_LENGTH = 100;
+
+    /**
+     * 4.3.6 (PERF-02): Höchstlänge eines Slugs, den der Freitext `posts.tags` liefern kann (Name höchstens 100 Zeichen,
+     * normalizeArchiveSlug() macht aus ä, ö, ü, ß je zwei Zeichen). Gilt bis zur Übernahme nach `post_tag_rel`.
+     */
+    public const LEGACY_TAG_SLUG_MAX_LENGTH = 200;
+
+    /**
+     * 4.3.6 (AP-436-04): Präfix der Listenkennzahlen, ein Eintrag je Liste, Sprache und Sichtbarkeitsausdruck (vorher alle in einem
+     * Eintrag: wuchs mit jedem besuchten Schlagwort und Autor, wurde bei jedem Aufruf ganz gelesen und je neuer Liste ganz neu
+     * geschrieben).
+     */
+    public const LIST_STATS_KEY_PREFIX = 'theme_archive_list_counts:';
+
+    /** 4.3.6 (AP-436-04): Lebensdauer der Generation der Listenkennzahlen (fehlt sie, entsteht eine neue). */
+    private const LIST_STATS_GENERATION_TTL = 86400;
+
+    /**
+     * 4.3.6 (PERF-19): Höchstzahl der Schlagwörter mit derselben Zahl wie das n-te, die computeTagOverview() für die Grenze der
+     * Auswahl lädt (Sortierfolge der Datenbank nach Name). Bis zu dieser Zahl folgt die Auswahl der natürlichen Sortierung nach Titel.
+     */
+    private const TAG_TIE_ROWS = 200;
 
     /** Release-Prüfung 4.1.0 (PERF, db:8): Höchstalter eines Eintrags in Sekunden (Schreibzugriffe über rohes PDO). */
     public const OVERVIEW_CACHE_TTL = 600;
@@ -37,6 +80,7 @@ final class ThemeArchiveRepository
      */
     public static function invalidateOverviewCache(): void
     {
+        self::$undated = null;
         if (!defined('ABSPATH')) {
             return;
         }
@@ -58,10 +102,16 @@ final class ThemeArchiveRepository
      * @param \Closure(): array<int,array<string,mixed>> $compute Übersicht ohne `url`
      * @return array<int,array<string,mixed>>
      */
-    private function cachedOverview(string $kind, string $locale, string $localeAvailabilityExpression, \Closure $compute): array
+    private function cachedOverview(string $kind, string $locale, string $localeAvailabilityExpression, \Closure $compute, string $variant = ''): array
     {
         $cacheKey = self::OVERVIEW_CACHE_KEYS[$kind];
         $entryKey = $locale . '|' . md5($localeAvailabilityExpression);
+        if ($variant !== '') {
+            // 4.3.6 (PERF-19): eigener Eintrag je Variante (z. B. nur die ersten 20 Schlagwörter der Seitenleiste), unter eigenem
+            // Cache-Schlüssel, sofern es einen gibt (OVERVIEW_CACHE_KEYS['tag_limited']).
+            $entryKey .= '|' . $variant;
+            $cacheKey = self::OVERVIEW_CACHE_KEYS[$kind . '_limited'] ?? $cacheKey;
+        }
         $now = time();
         $cache = null;
         $stored = [];
@@ -78,7 +128,17 @@ final class ThemeArchiveRepository
         if (is_array($entry) && (int) ($entry['until'] ?? 0) > $now && is_array($entry['items'] ?? null)) {
             $items = $entry['items'];
         } else {
-            $items = $compute();
+            try {
+                $items = $compute();
+            } catch (\Throwable $e) {
+                // 4.3.6 (PERF-19): Scheitert der Neuaufbau, den abgelaufenen Stand weiter ausliefern statt die Seite scheitern zu
+                // lassen (und den Neuaufbau bei jedem folgenden Aufruf zu wiederholen). Ohne alten Stand bleibt der Fehler.
+                if (!is_array($entry) || !is_array($entry['items'] ?? null)) {
+                    throw $e;
+                }
+                $items = $entry['items'];
+                $cache = null;
+            }
             if ($cache !== null) {
                 $until = $now + self::OVERVIEW_CACHE_TTL;
                 $nextPublication = $this->nextScheduledPublication();
@@ -108,6 +168,195 @@ final class ThemeArchiveRepository
         }
 
         return array_values($items);
+    }
+
+    /**
+     * 4.3.6 (AP-436-04): Kennzahlen einer Beitragsliste (Gesamtzahl, Zahl ohne Sortierschlüssel usw.), ein Cache-Eintrag je Liste
+     * (`theme_archive_list_counts:` + md5 aus Liste, Sprache und Ausdruck). Gültig, solange die Generation stimmt (verworfen bei jeder
+     * Änderung an Beiträgen und Schlagwörtern über invalidateOverviewCache(), Database::noteWrite()), höchstens OVERVIEW_CACHE_TTL
+     * Sekunden und nie über die nächste geplante Veröffentlichung hinaus. Listen mit Suchbegriff nicht über diese Methode.
+     *
+     * Vorher lagen alle Listen in einem Eintrag: Ein Crawler über viele Schlagwort- oder Autorenseiten ließ ihn linear wachsen,
+     * jeder Aufruf von Startseite, Blog und Feed (hasUndatedPublishedPosts()) las ihn ganz, jede neue Liste schrieb ihn ganz neu
+     * (10.000 Listen: 1,4 MB, 9 ms Lesen, 33 MB Speicher), und parallele Aufrufe überschrieben sich gegenseitig ihre Einträge.
+     *
+     * @param string $scope Liste, z. B. `blog` oder `author:5`
+     * @param \Closure(): array<string,int> $compute
+     * @return array<string,int>
+     */
+    public function listStats(string $scope, string $locale, string $localeAvailabilityExpression, \Closure $compute): array
+    {
+        $now = time();
+        try {
+            $cache = \CMS\CacheManager::instance();
+        } catch (\Throwable) {
+            return array_map('intval', $compute());
+        }
+
+        // Generation vor der Zählung lesen: Verwirft ein Schreiber sie währenddessen, landet ein veralteter Stand unter der alten.
+        $generation = self::listStatsGeneration($cache);
+        $key = self::LIST_STATS_KEY_PREFIX . md5($scope . '|' . $locale . '|' . $localeAvailabilityExpression);
+        try {
+            $entry = $cache->get($key);
+        } catch (\Throwable) {
+            $entry = null;
+        }
+        $stored = is_array($entry) && is_array($entry['stats'] ?? null) ? array_map('intval', $entry['stats']) : null;
+        if ($stored !== null && $generation !== null && ($entry['generation'] ?? null) === $generation && (int) ($entry['until'] ?? 0) > $now) {
+            return $stored;
+        }
+
+        try {
+            $stats = array_map('intval', $compute());
+        } catch (\Throwable $e) {
+            // Wie cachedOverview(): scheitert die Zählung, den letzten Stand ausliefern statt die Seite scheitern zu lassen.
+            if ($stored === null) {
+                throw $e;
+            }
+
+            return $stored;
+        }
+
+        if ($generation !== null) {
+            $until = $now + self::OVERVIEW_CACHE_TTL;
+            $nextPublication = $this->nextScheduledPublication();
+            if ($nextPublication !== null) {
+                $until = min($until, $nextPublication);
+            }
+            if ($until > $now) {
+                try {
+                    $cache->set($key, ['generation' => $generation, 'until' => $until, 'stats' => $stats], $until - $now);
+                } catch (\Throwable) {
+                }
+            }
+        }
+
+        return $stats;
+    }
+
+    /**
+     * 4.3.6 (AP-436-04): Generation der Listenkennzahlen (kleiner Eintrag OVERVIEW_CACHE_KEYS['list_counts']). invalidateOverviewCache()
+     * löscht ihn; der nächste Leser legt eine neue, zufällige Generation an, und alle Einträge der alten gelten nicht mehr (ohne
+     * Liste der Schlüssel und ohne Lesen-Ändern-Schreiben). null: Cache nicht beschreibbar, dann wird nichts gespeichert.
+     */
+    private static function listStatsGeneration(\CMS\CacheManager $cache): ?string
+    {
+        $key = self::OVERVIEW_CACHE_KEYS['list_counts'];
+        try {
+            $generation = $cache->get($key);
+            if (is_string($generation) && $generation !== '') {
+                return $generation;
+            }
+            $generation = bin2hex(random_bytes(8));
+
+            return $cache->set($key, $generation, self::LIST_STATS_GENERATION_TTL) ? $generation : null;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * 4.3.6 (CORE-07, PERF-21): Gibt es veröffentlichte Beiträge ohne `published_at`? Schema v29 füllt das Feld für alle
+     * veröffentlichten Beiträge aus `created_at` (Marke schema_v29_published_at); danach sortieren die Listen direkt nach
+     * `published_at` über die Indizes. Solange es solche Beiträge gibt (Übernahme ausstehend, Schreiber ohne Datum), bleibt der
+     * Sortierschlüssel COALESCE(published_at, created_at): richtig, nur langsamer.
+     */
+    public function hasUndatedPublishedPosts(): bool
+    {
+        if (self::$undated === null) {
+            try {
+                self::$undated = ($this->listStats('undated', '', '', static function (): array {
+                    $db = Database::instance();
+
+                    return ['undated' => $db->get_var(
+                        "SELECT 1 FROM {$db->getPrefix()}posts WHERE status = 'published' AND published_at IS NULL LIMIT 1"
+                    ) !== null ? 1 : 0];
+                })['undated'] ?? 1) > 0;
+            } catch (\Throwable) {
+                self::$undated = true;
+            }
+        }
+
+        return self::$undated;
+    }
+
+    /**
+     * 4.3.6 (CORE-07): Sortierschlüssel öffentlicher Beitragslisten (absteigend, Gleichstand nach `id` absteigend). Ohne Beiträge
+     * ohne Datum direkt `published_at` (Index nutzbar, z. B. idx_status_locale_*, idx_posts_author_status_published).
+     */
+    public function postSortKey(string $alias = 'p'): string
+    {
+        $column = rtrim($alias, '.') . '.';
+
+        return $this->hasUndatedPublishedPosts()
+            ? "COALESCE({$column}published_at, {$column}created_at)"
+            : "{$column}published_at";
+    }
+
+    /** Nur für Tests: gemerkte Kennzahlen dieses Prozesses verwerfen. */
+    public static function resetRequestState(): void
+    {
+        self::$undated = null;
+    }
+
+    /**
+     * 4.3.6 (PERF-02): Ist die Übernahme der Freitext-Schlagwörter `posts.tags` nach `post_tag_rel` gelaufen (Schema v29, Marke
+     * schema_v29_legacy_tags)? Dann gibt es keine Schlagwörter mehr nur im Freitext, und ein unbekannter Slug ist ohne Suche 404.
+     */
+    public function legacyTagsMigrated(): bool
+    {
+        try {
+            return \CMS\Services\Schema\SchemaV29::isDone(Database::instance(), \CMS\Services\Schema\SchemaV29::MARKER_LEGACY_TAGS);
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /** 4.3.6 (PERF-02): Lieferte die Suche im Freitext `posts.tags` für diesen Slug zuletzt nichts (und gilt das noch)? */
+    public function isLegacyTagMiss(string $slug): bool
+    {
+        try {
+            $misses = \CMS\CacheManager::instance()->get(self::OVERVIEW_CACHE_KEYS['legacy_tag_misses'], []);
+        } catch (\Throwable) {
+            return false;
+        }
+
+        return is_array($misses) && (int) ($misses[$slug] ?? 0) > time();
+    }
+
+    /**
+     * 4.3.6 (PERF-02): Fehltreffer der Freitextsuche merken, bis sich Beiträge oder Schlagwörter ändern (invalidateOverviewCache()),
+     * höchstens OVERVIEW_CACHE_TTL Sekunden und nie über die nächste geplante Veröffentlichung hinaus.
+     */
+    public function rememberLegacyTagMiss(string $slug): void
+    {
+        // Längere Slugs kann der Freitext nicht liefern; ThemeRouter beantwortet sie vorher mit 404 (Eintrag bleibt klein).
+        if ($slug === '' || strlen($slug) > self::LEGACY_TAG_SLUG_MAX_LENGTH) {
+            return;
+        }
+        try {
+            $cache = \CMS\CacheManager::instance();
+            $key = self::OVERVIEW_CACHE_KEYS['legacy_tag_misses'];
+            $misses = $cache->get($key, []);
+            $misses = is_array($misses) ? $misses : [];
+            $now = time();
+            $until = $now + self::OVERVIEW_CACHE_TTL;
+            $nextPublication = $this->nextScheduledPublication();
+            if ($nextPublication !== null) {
+                $until = min($until, $nextPublication);
+            }
+            if ($until <= $now) {
+                return;
+            }
+            $misses = array_filter($misses, static fn (mixed $value): bool => (int) $value > $now);
+            unset($misses[$slug]);
+            $misses[$slug] = $until;
+            if (count($misses) > self::LEGACY_TAG_MISS_LIMIT) {
+                $misses = array_slice($misses, -self::LEGACY_TAG_MISS_LIMIT, null, true);
+            }
+            $cache->set($key, $misses, max(1, max(array_map('intval', $misses)) - $now));
+        } catch (\Throwable) {
+        }
     }
 
     /**
@@ -240,6 +489,9 @@ final class ThemeArchiveRepository
     }
 
     /**
+     * 4.3.6 (PERF-19): Zahlen per SQL (GROUP BY über computeCategoryPostCounts()) statt aller Zuordnungszeilen als PHP-Objekte
+     * (50.000 Beiträge: rund 60.000 Zeilen je Neuaufbau).
+     *
      * @return array<int,array<string,mixed>> Übersicht ohne `url`
      */
     private function computeCategoryOverview(string $locale, string $localeAvailabilityExpression): array
@@ -252,51 +504,15 @@ final class ThemeArchiveRepository
              ORDER BY name ASC"
         ) ?: [];
 
-        $postIdsByCategory = [];
-        foreach ($categories as $category) {
-            $categoryId = (int) ($category->id ?? 0);
-            if ($categoryId > 0) {
-                $postIdsByCategory[$categoryId] = [];
-            }
-        }
-
-        $primaryRows = $db->get_results(
-            "SELECT p.id AS post_id, p.category_id AS category_id
-             FROM {$prefix}posts p
-             WHERE " . \cms_post_publication_where('p') . "
-               AND {$localeAvailabilityExpression}
-               AND p.category_id IS NOT NULL
-               AND p.category_id > 0"
-        ) ?: [];
-
-        foreach ($primaryRows as $row) {
-            $categoryId = (int) ($row->category_id ?? 0);
-            $postId = (int) ($row->post_id ?? 0);
-            if ($categoryId > 0 && $postId > 0) {
-                $postIdsByCategory[$categoryId][$postId] = true;
-            }
-        }
-
-        $relationRows = $db->get_results(
-            "SELECT p.id AS post_id, pcr.category_id AS category_id
-             FROM {$prefix}post_category_rel pcr
-             INNER JOIN {$prefix}posts p ON p.id = pcr.post_id
-             WHERE " . \cms_post_publication_where('p') . "
-               AND {$localeAvailabilityExpression}"
-        ) ?: [];
-
-        foreach ($relationRows as $row) {
-            $categoryId = (int) ($row->category_id ?? 0);
-            $postId = (int) ($row->post_id ?? 0);
-            if ($categoryId > 0 && $postId > 0) {
-                $postIdsByCategory[$categoryId][$postId] = true;
-            }
+        $counts = [];
+        foreach ($this->computeCategoryPostCounts($localeAvailabilityExpression) as $row) {
+            $counts[(int) $row['id']] = (int) $row['count'];
         }
 
         $items = [];
         foreach ($categories as $category) {
             $categoryId = (int) ($category->id ?? 0);
-            $count = count($postIdsByCategory[$categoryId] ?? []);
+            $count = $counts[$categoryId] ?? 0;
             $slug = trim((string) ($category->slug ?? ''));
             $slugEn = trim((string) ($category->slug_en ?? ''));
 
@@ -314,116 +530,99 @@ final class ThemeArchiveRepository
             ];
         }
 
-        usort($items, static function (array $left, array $right): int {
-            $countCompare = ((int) ($right['count'] ?? 0)) <=> ((int) ($left['count'] ?? 0));
-            if ($countCompare !== 0) {
-                return $countCompare;
-            }
-
-            return strnatcasecmp((string) ($left['title'] ?? ''), (string) ($right['title'] ?? ''));
-        });
+        usort($items, self::compareOverviewItems(...));
 
         return $items;
     }
 
     /**
+     * Schlagwörter mit Zahl der veröffentlichten Beiträge, meistverwendete zuerst.
+     *
+     * @param int|null $limit nur die ersten n Einträge (Seitenleiste, Startseite); null = alle (Übersichtsseite /tag)
      * @return array<int,array<string,mixed>>
      */
-    public function getPublishedTagOverview(string $locale, string $localeAvailabilityExpression): array
+    public function getPublishedTagOverview(string $locale, string $localeAvailabilityExpression, ?int $limit = null): array
     {
+        $limit = $limit !== null && $limit > 0 ? $limit : null;
         // Release-Prüfung 4.1.0 (PERF, db:8): Schlagwortwolke aus dem Cache statt Vollscan je Seitenaufruf.
         return $this->cachedOverview('tag', $locale, $localeAvailabilityExpression,
-            fn (): array => $this->computeTagOverview($locale, $localeAvailabilityExpression));
+            fn (): array => $this->computeTagOverview($locale, $localeAvailabilityExpression, $limit), $limit !== null ? 'limit' . $limit : '');
     }
 
     /**
+     * 4.3.6 (PERF-19): Zählung in SQL (eine Zeile je Schlagwort) statt jeder Zuordnung Beitrag × Schlagwort als PHP-Objekt; die
+     * Freitextspalte `posts.tags` wird nicht mehr gelesen (Übernahme nach `post_tag_rel` mit Schema v29). Vorher bei 60.000 Beiträgen
+     * rund 115 MB je Neuaufbau und mit memory_limit=128M dauerhaft HTTP 500 auf Startseite, Blog und Archiven.
+     *
      * @return array<int,array<string,mixed>> Übersicht ohne `url`
      */
-    private function computeTagOverview(string $locale, string $localeAvailabilityExpression): array
+    private function computeTagOverview(string $locale, string $localeAvailabilityExpression, ?int $limit = null): array
     {
         $db = Database::instance();
         $prefix = $db->getPrefix();
-        $tagPostMap = [];
-        $tagLabels = [];
-        $tagLocalizedSlugs = [];
-
-        $relationRows = $db->get_results(
-            "SELECT p.id AS post_id, t.name, t.slug, t.slug_en
-             FROM {$prefix}post_tags t
-             INNER JOIN {$prefix}post_tag_rel ptr ON ptr.tag_id = t.id
-             INNER JOIN {$prefix}posts p ON p.id = ptr.post_id
-             WHERE " . \cms_post_publication_where('p') . "
-               AND {$localeAvailabilityExpression}"
+        $grouped = static fn (string $having, string $tail, array $params = []): array => $db->get_results(
+            // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- Sichtbarkeitsausdruck aus fester Liste bzw. geprüftem Sprachcode, LIMIT als Ganzzahl
+            "SELECT t.name, t.slug, t.slug_en, x.post_count
+             FROM (
+                 SELECT ptr.tag_id, COUNT(DISTINCT ptr.post_id) AS post_count
+                 FROM {$prefix}post_tag_rel ptr
+                 INNER JOIN {$prefix}posts p ON p.id = ptr.post_id
+                 WHERE " . \cms_post_publication_where('p') . "
+                   AND {$localeAvailabilityExpression}
+                 GROUP BY ptr.tag_id{$having}
+             ) x
+             INNER JOIN {$prefix}post_tags t ON t.id = x.tag_id{$tail}",
+            $params
         ) ?: [];
 
-        foreach ($relationRows as $row) {
-            $slug = trim((string) ($row->slug ?? ''));
-            $slugEn = trim((string) ($row->slug_en ?? ''));
-            $postId = (int) ($row->post_id ?? 0);
-            if ($slug === '' || $postId <= 0) {
-                continue;
-            }
-
-            $tagPostMap[$slug][$postId] = true;
-            $tagLabels[$slug] = trim((string) ($row->name ?? $slug));
-            $tagLocalizedSlugs[$slug] = $locale === 'en' && $slugEn !== '' ? $slugEn : $slug;
-        }
-
-        $legacyRows = $db->get_results(
-            "SELECT p.id, p.tags
-             FROM {$prefix}posts p
-             WHERE " . \cms_post_publication_where('p') . "
-               AND {$localeAvailabilityExpression}
-               AND p.tags IS NOT NULL
-               AND p.tags != ''"
-        ) ?: [];
-
-        foreach ($legacyRows as $row) {
-            $postId = (int) ($row->id ?? 0);
-            if ($postId <= 0) {
-                continue;
-            }
-
-            foreach ($this->parsePostTags((string) ($row->tags ?? '')) as $tag) {
-                $slug = trim((string) ($tag['slug'] ?? ''));
-                if ($slug === '') {
-                    continue;
-                }
-
-                $tagPostMap[$slug][$postId] = true;
-                if (!isset($tagLabels[$slug]) || trim((string) $tagLabels[$slug]) === '') {
-                    $tagLabels[$slug] = trim((string) ($tag['name'] ?? $slug));
-                }
+        if ($limit === null) {
+            $rows = $grouped('', '');
+        } else {
+            // Die ersten n nach Zahl; Schlagwörter mit derselben Zahl wie das n-te kommen dazu, damit die Auswahl an der Grenze der
+            // natürlichen Sortierung nach Titel folgt (wie die ganze Übersicht), nicht der Sortierfolge der Datenbank. Höchstens
+            // TAG_TIE_ROWS davon (nach Name in der Sortierfolge der Datenbank): Bei einem langen Schwanz (z. B. Tausende einmal
+            // verwendete Schlagwörter aus einem WordPress-Import, Grenze bei Zahl 1) lud der Neuaufbau sonst wieder alle als PHP-Objekte.
+            $rows = $grouped('', ' ORDER BY x.post_count DESC LIMIT ' . (int) $limit);
+            if (count($rows) === $limit) {
+                $threshold = (int) end($rows)->post_count;
+                $rows = array_merge(
+                    array_values(array_filter($rows, static fn (object $row): bool => (int) $row->post_count > $threshold)),
+                    $grouped(' HAVING COUNT(DISTINCT ptr.post_id) = ?', ' ORDER BY t.name ASC, t.id ASC LIMIT ' . self::TAG_TIE_ROWS, [$threshold])
+                );
             }
         }
 
         $items = [];
-        foreach ($tagPostMap as $slug => $postMap) {
-            $count = count($postMap);
-            if ($count <= 0) {
+        foreach ($rows as $row) {
+            $slug = trim((string) ($row->slug ?? ''));
+            $count = (int) ($row->post_count ?? 0);
+            if ($slug === '' || $count <= 0) {
                 continue;
             }
-
-            $title = trim((string) ($tagLabels[$slug] ?? $slug));
-            $localizedSlug = (string) ($tagLocalizedSlugs[$slug] ?? $slug);
+            $slugEn = trim((string) ($row->slug_en ?? ''));
+            $title = trim((string) ($row->name ?? ''));
             $items[] = [
                 'title' => $title !== '' ? $title : $slug,
-                'slug' => $localizedSlug,
+                'slug' => $locale === 'en' && $slugEn !== '' ? $slugEn : $slug,
                 'description' => '',
                 'count' => $count,
             ];
         }
 
-        usort($items, static function (array $left, array $right): int {
-            $countCompare = ((int) ($right['count'] ?? 0)) <=> ((int) ($left['count'] ?? 0));
-            if ($countCompare !== 0) {
-                return $countCompare;
-            }
+        usort($items, self::compareOverviewItems(...));
 
-            return strnatcasecmp((string) ($left['title'] ?? ''), (string) ($right['title'] ?? ''));
-        });
+        return $limit !== null ? array_slice($items, 0, $limit) : $items;
+    }
 
-        return $items;
+    /** Sortierung der Übersichten: meiste Beiträge zuerst, bei Gleichstand natürlich nach Titel. */
+    private static function compareOverviewItems(array $left, array $right): int
+    {
+        $countCompare = ((int) ($right['count'] ?? 0)) <=> ((int) ($left['count'] ?? 0));
+        if ($countCompare !== 0) {
+            return $countCompare;
+        }
+
+        return strnatcasecmp((string) ($left['title'] ?? ''), (string) ($right['title'] ?? ''));
     }
 
     /**

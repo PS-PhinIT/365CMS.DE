@@ -75,12 +75,6 @@ function cms_admin_orders_normalize_billing_cycle(mixed $billingCycle): string
     return in_array($billingCycle, CMS_ADMIN_ORDERS_ALLOWED_BILLING_CYCLES, true) ? $billingCycle : 'monthly';
 }
 
-function cms_admin_orders_redirect(): never
-{
-    header('Location: /admin/orders');
-    exit;
-}
-
 function cms_admin_orders_redirect_to(string $path): never
 {
     header('Location: ' . $path, true, 303);
@@ -186,7 +180,12 @@ $sectionPageConfig = [
 
         return [
             'section' => $statusFilter,
-            'data' => $module->getData($statusFilter)->toArray(),
+            // Audit 4.3.6 (PERF-03, PERF-13): seitenweise wie Beiträge, Seiten und Kommentare (?page=, ?per_page=).
+            'data' => $module->getData(
+                $statusFilter,
+                \CMS\Http\ListPagination::page($_GET['page'] ?? 1),
+                \CMS\Http\ListPagination::perPage($_GET['per_page'] ?? null)
+            )->toArray(),
         ];
     },
     'redirect_path_resolver' => static function (OrdersModule $module, string $section): string {

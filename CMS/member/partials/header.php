@@ -86,7 +86,7 @@ foreach (array_unique(array_map('intval', (array) ($memberProgressValues ?? []))
     <?php \CMS\Hooks::doAction('head'); ?>
     <?php \CMS\Hooks::doAction('member_head', $pageKey, $controller->getCurrentUser()); ?>
 </head>
-<body class="<?= $e($bodyClass) ?>">
+<body class="<?= $e($bodyClass) ?>"<?= defined('CMS_DEBUG') && CMS_DEBUG ? ' data-cms-debug="1"' : '' ?>>
 <a class="member-skip-link" href="#main-content"><?= $e($t('member.a11y.skip_to_content')) ?></a>
 <?php \CMS\Hooks::doAction('body_start'); ?>
 <div class="page member-layout">

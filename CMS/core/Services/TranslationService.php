@@ -33,17 +33,37 @@ final class TranslationService
 
     private string $locale = 'de';
 
-    /** @var array<string, array<string, array<string, string>>> */
+    /**
+     * Audit 4.3.6 (PERF-24): Formatstand der Katalogdateien unter `cache/lang/` (PHP-Array, von OPcache gehalten).
+     */
+    private const PHP_CATALOG_FORMAT = '1';
+
+    /** @var array<string, array<string, array<string, string>>> geladene Kataloge je Sprache (erst bei Bedarf) */
     private array $fallbackCatalog = [];
+
+    /** @var list<string>|null */
+    private ?array $availableLocales = null;
 
     /** @var object|null */
     private ?object $translator = null;
+
+    /** Symfony-Translator noch nicht versucht (wird mit dem ersten Katalog angelegt). */
+    private bool $translatorPending = true;
+
+    /** Verzeichnis der PHP-Katalogdateien; null = `ABSPATH/cache/lang/`, '' = keine PHP-Katalogdateien (nur CacheManager). */
+    private ?string $phpCatalogDir = null;
 
     public static function getInstance(): self
     {
         return self::$instance ??= new self();
     }
 
+    /**
+     * Audit 4.3.6 (PERF-24): Der Konstruktor lädt keinen Katalog mehr. Bis 4.3.5 baute schon der erste `__()`-Aufruf (in
+     * `cms_init`, auch für Feed und API) den Translator mit den Katalogen aller Sprachen auf (de und en, je rund 1,2 ms).
+     * Jetzt lädt `ensureLocale()` eine Sprache beim ersten Text in dieser Sprache, die zweite nur, wenn sie gebraucht wird
+     * (z. B. Theme-Texte unter `/en`).
+     */
     private function __construct()
     {
         $this->db = Database::instance();
@@ -51,7 +71,6 @@ final class TranslationService
         $this->langPath = ABSPATH . 'lang/';
 
         $this->locale = $this->resolveLocale();
-        $this->initTranslator();
     }
 
     public function getLocale(): string
@@ -63,6 +82,28 @@ final class TranslationService
      * @return string[]
      */
     public function getAvailableLocales(): array
+    {
+        if ($this->availableLocales !== null) {
+            return $this->availableLocales;
+        }
+
+        return $this->availableLocales = $this->scanAvailableLocales();
+    }
+
+    /**
+     * Sprachen, deren Katalog in dieser Anfrage schon geladen ist (Diagnose, Tests).
+     *
+     * @return list<string>
+     */
+    public function getLoadedLocales(): array
+    {
+        return array_keys($this->fallbackCatalog);
+    }
+
+    /**
+     * @return string[]
+     */
+    private function scanAvailableLocales(): array
     {
         if (!is_dir($this->langPath)) {
             return ['de', 'en'];
@@ -89,7 +130,8 @@ final class TranslationService
      */
     public function translate(string $message, string $domain = 'default', array $parameters = [], ?string $locale = null): string
     {
-        $locale = ($locale !== null && isset($this->fallbackCatalog[$locale])) ? $locale : $this->locale;
+        $locale = ($locale !== null && $locale !== $this->locale && $this->ensureLocale($locale)) ? $locale : $this->locale;
+        $this->ensureLocale($locale);
 
         if ($this->translatorHas($message, $domain, $locale)) {
             try {
@@ -115,6 +157,7 @@ final class TranslationService
     public function translatePlural(string $single, string $plural, int $number, string $domain = 'default'): string
     {
         $key = $single . '|' . $plural;
+        $this->ensureLocale($this->locale);
         if ($this->translatorHas($key, $domain)) {
             try {
                 /** @var string $result */
@@ -168,43 +211,74 @@ final class TranslationService
         }
     }
 
-    private function initTranslator(): void
+    /**
+     * Lädt den Katalog einer verfügbaren Sprache einmal je Anfrage (Audit 4.3.6 PERF-24) und übergibt ihn dem Translator.
+     *
+     * @return bool false = keine verfügbare Sprache bzw. keine Sprachdatei
+     */
+    private function ensureLocale(string $locale): bool
     {
-        foreach ($this->getAvailableLocales() as $locale) {
-            $file = $this->langPath . $locale . '.yaml';
-            if (!is_file($file)) {
-                continue;
-            }
-            $this->fallbackCatalog[$locale] = $this->loadCatalogFile($file);
+        if (isset($this->fallbackCatalog[$locale])) {
+            return true;
         }
+        if (!in_array($locale, $this->getAvailableLocales(), true)) {
+            return false;
+        }
+
+        $file = $this->langPath . $locale . '.yaml';
+        if (!is_file($file)) {
+            return false;
+        }
+
+        $this->fallbackCatalog[$locale] = $this->loadCatalogFile($file);
+        if (class_exists(\CMS\Debug::class, false)) {
+            \CMS\Debug::checkpoint('translation.load', ['locale' => $locale]);
+        }
+
+        $translator = $this->translator();
+        if ($translator !== null) {
+            try {
+                // Die Sprachdateien gruppieren Keys unter Domain-Schlüsseln (`default:`).
+                // Der YamlFileLoader würde daraus `default.Key` flach klopfen, deshalb
+                // wird der bereits geparste Katalog je Domain direkt übergeben.
+                foreach ($this->fallbackCatalog[$locale] as $domain => $messages) {
+                    if ($messages !== []) {
+                        $translator->addResource('array', $messages, $locale, $domain);
+                    }
+                }
+            } catch (\Throwable) {
+                $this->translator = null;
+            }
+        }
+
+        return true;
+    }
+
+    /** Symfony-Translator (einmal angelegt, ohne Kataloge) oder null ohne Bibliothek. */
+    private function translator(): ?object
+    {
+        if (!$this->translatorPending) {
+            return $this->translator;
+        }
+        $this->translatorPending = false;
 
         $translatorClass = '\\Symfony\\Component\\Translation\\Translator';
         $arrayLoaderClass = '\\Symfony\\Component\\Translation\\Loader\\ArrayLoader';
 
         if (!class_exists($translatorClass) || !class_exists($arrayLoaderClass)) {
-            return;
+            return null;
         }
 
         try {
             /** @var object $translator */
             $translator = new $translatorClass($this->locale);
             $translator->addLoader('array', new $arrayLoaderClass());
-
-            // Die Sprachdateien gruppieren Keys unter Domain-Schlüsseln (`default:`).
-            // Der YamlFileLoader würde daraus `default.Key` flach klopfen, deshalb
-            // wird der bereits geparste Katalog je Domain direkt übergeben.
-            foreach ($this->fallbackCatalog as $locale => $domains) {
-                foreach ($domains as $domain => $messages) {
-                    if ($messages !== []) {
-                        $translator->addResource('array', $messages, $locale, $domain);
-                    }
-                }
-            }
-
             $this->translator = $translator;
         } catch (\Throwable) {
             $this->translator = null;
         }
+
+        return $this->translator;
     }
 
     /**
@@ -217,6 +291,127 @@ final class TranslationService
      * @return array<string, array<string, string>>
      */
     private function loadCatalogFile(string $file): array
+    {
+        // Audit 4.3.6 (PERF-24): zuerst die PHP-Katalogdatei unter cache/lang/ (OPcache hält das Array im Speicher, keine
+        // HMAC-Prüfung und kein JSON-Decode über 330 KB je Anfrage). Fehlt sie, wie bisher CacheManager bzw. YAML.
+        $phpFile = $this->phpCatalogFile($file);
+        if ($phpFile !== null) {
+            $catalog = $this->readPhpCatalog($phpFile, $file);
+            if ($catalog !== null) {
+                return $catalog;
+            }
+        }
+
+        $catalog = $this->loadCatalogFromCacheManager($file);
+        if ($phpFile !== null && $catalog['default'] !== []) {
+            $this->writePhpCatalog($phpFile, $file, $catalog);
+        }
+
+        return $catalog;
+    }
+
+    /**
+     * Pfad der PHP-Katalogdatei zur Sprachdatei oder null (kein ABSPATH, Quelle nicht lesbar).
+     *
+     * Der Name enthält Sprache, Formatstand, Pfad, Änderungszeit und Größe der Quelle (ein Update der Sprachdatei ergibt eine
+     * neue Datei, OPcache braucht keine Zeitstempelprüfung) und einen Anteil aus dem Geheimschlüssel der Installation: Eine
+     * unter cache/ abgelegte fremde Datei trifft den Namen nicht und wird nie eingebunden.
+     */
+    private function phpCatalogFile(string $file): ?string
+    {
+        if (!defined('ABSPATH') || $this->phpCatalogDir === '') {
+            return null;
+        }
+
+        $mtime = @filemtime($file);
+        $size = @filesize($file);
+        if ($mtime === false || $size === false) {
+            return null;
+        }
+
+        $locale = preg_replace('/[^a-zA-Z0-9_]/', '', pathinfo($file, PATHINFO_FILENAME)) ?? '';
+        $dir = $this->phpCatalogDir ?? rtrim((string) ABSPATH, '/\\') . '/cache/lang/';
+
+        return rtrim($dir, '/\\') . '/' . $locale . '-' . substr(hash_hmac('sha256', self::PHP_CATALOG_FORMAT . '|' . $file . '|' . $mtime . '|' . $size, self::catalogSecret()), 0, 32) . '.php';
+    }
+
+    /** Geheimnis der Installation für Katalognamen (wie CacheManager: erste gesetzte Schlüsselkonstante). */
+    private static function catalogSecret(): string
+    {
+        foreach (['NONCE_KEY', 'SECURE_AUTH_KEY', 'AUTH_KEY', 'JWT_SECRET'] as $constant) {
+            if (defined($constant) && is_string(constant($constant)) && constant($constant) !== '') {
+                return (string) constant($constant);
+            }
+        }
+
+        return hash('sha256', (defined('ABSPATH') ? (string) ABSPATH : '') . '|' . __FILE__);
+    }
+
+    /**
+     * @return array<string, array<string, string>>|null null = fehlt oder unbrauchbar
+     */
+    private function readPhpCatalog(string $phpFile, string $source): ?array
+    {
+        // Nicht lesbar (z. B. von Cron oder Konsole unter einem anderen Benutzer angelegt): ohne Warnung auf den bisherigen Weg.
+        if (!is_file($phpFile) || !is_readable($phpFile)) {
+            return null;
+        }
+
+        try {
+            $data = (static fn (string $path): mixed => include $path)($phpFile);
+        } catch (\Throwable) {
+            return null;
+        }
+
+        if (!is_array($data) || ($data['source'] ?? null) !== $source || ($data['format'] ?? null) !== self::PHP_CATALOG_FORMAT
+            || !is_array($data['catalog'] ?? null) || !is_array($data['catalog']['default'] ?? null)) {
+            return null;
+        }
+
+        return $data['catalog'];
+    }
+
+    /**
+     * Schreibt die PHP-Katalogdatei atomar (temporäre Datei, dann rename()) und entfernt ältere Fassungen derselben Sprache.
+     *
+     * @param array<string, array<string, string>> $catalog
+     */
+    private function writePhpCatalog(string $phpFile, string $source, array $catalog): void
+    {
+        $dir = dirname($phpFile);
+        if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
+            return;
+        }
+
+        $code = "<?php\n// 365CMS Sprachkatalog (automatisch erzeugt aus " . basename($source) . ", nicht bearbeiten)\nreturn "
+            . var_export(['format' => self::PHP_CATALOG_FORMAT, 'source' => $source, 'catalog' => $catalog], true) . ";\n";
+        $temporary = $phpFile . '.' . bin2hex(random_bytes(4)) . '.tmp';
+        if (@file_put_contents($temporary, $code, LOCK_EX) === false) {
+            @unlink($temporary);
+            return;
+        }
+        // Lesbar für alle wie die Dateien des CacheManagers: Konsole, Cron und Webserver laufen oft unter verschiedenen
+        // Benutzern. Geheim ist der Katalog nicht; untergeschobene Dateien verhindert der Name mit Prüfsumme.
+        @chmod($temporary, 0644);
+        if (!@rename($temporary, $phpFile)) {
+            @unlink($temporary);
+            return;
+        }
+
+        $prefix = substr(basename($phpFile), 0, (int) strrpos(basename($phpFile), '-') + 1);
+        foreach (glob($dir . '/' . $prefix . '*.php') ?: [] as $previous) {
+            if ($previous !== $phpFile && preg_match('/^[a-zA-Z0-9_]+-[0-9a-f]{32}\.php$/', basename($previous)) === 1) {
+                @unlink($previous);
+            }
+        }
+    }
+
+    /**
+     * Bisheriger Weg (Audit 4.2.0 AP-12.3): CacheManager, sonst YAML parsen und dort ablegen.
+     *
+     * @return array<string, array<string, string>>
+     */
+    private function loadCatalogFromCacheManager(string $file): array
     {
         $key = $this->catalogCacheKey($file);
         $cache = null;

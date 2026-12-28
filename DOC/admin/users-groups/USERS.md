@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Benutzer
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Rolle:** `moderator` als Community-Systemrolle | **Status:** Stable
+> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Rolle:** `moderator` als Community-Systemrolle | **Status:** Stable
 > **Route:** `/admin/users` | **Capability:** `manage_users` | **CSRF-Aktion:** `admin_users`
 
 ## English (summary)
@@ -31,6 +31,7 @@ User accounts are managed at `/admin/users` (`CMS/admin/users.php` → `CMS/admi
 ### Liste
 
 - **Filter:** Rolle (`?role=`), Status (`?status=active|inactive|banned|unverified`), Suche (`?q=` Benutzername, E-Mail, Name), Seite (`?page=`).
+- 25 Benutzer je Seite, Seitenleiste mit Gesamtzahl unter der Tabelle. Seit 4.3.6 ist `?page` auf 1 bis 1.000.000 und danach auf die letzte vorhandene Seite begrenzt; Werte wie `?page=1e20` oder `?page=99999999999999999999` zeigen die letzte Seite statt einer PHP-Warnung („float … not representable as an int“) und einer leeren Liste.
 - Spalten: Benutzer, E-Mail, Rolle, Status, Gruppen, letzter Login, Registrierung.
 - Die Kopfzeile zählt unbestätigte Konten („N E-Mail unbestätigt“), sobald es welche gibt.
 - **Sammelaktionen:**
@@ -66,6 +67,7 @@ Umgesetzt in `CMS/core/Services/EmailChangeService.php`.
 - Nach der Bestätigung per Link werden Gastbestellungen mit der neuen Adresse dem Konto zugeordnet.
 - Gehört die Adresse bereits einem anderen Konto, meldet der Adminbereich einen Fehler. Ändert sich nur die Groß-/Kleinschreibung, wird die Adresse sofort übernommen.
 - Höchstens 5 Änderungsanfragen je Konto und Stunde (gemeinsam mit dem Mitgliederbereich). Scheitert die Anfrage, speichert das Formular auch keine anderen Änderungen.
+- Seit 4.3.6 höchstens 3 Mails je Zieladresse und Stunde über alle Konten (`EmailChangeService::ADDRESS_LIMIT`). Darüber wird die Änderung ohne neue Mail gespeichert (Audit `user.email_change_requested` mit `address_limited`); ein zuvor versendeter Link an dieselbe ausstehende Adresse bleibt gültig. *Neue Adresse ohne Bestätigung übernehmen* ist davon nicht betroffen.
 - Audit-Einträge `user.email_change_requested`, `user.email_changed`, `user.email_change_cancelled`; Hooks siehe [../../core/HOOKS-REFERENCE.md](../../core/HOOKS-REFERENCE.md).
 
 ### Sitzungen & API-Tokens
@@ -74,13 +76,13 @@ Umgesetzt in `CMS/core/Services/EmailChangeService.php`.
 
 ### Löschen
 
-Beim endgültigen Löschen werden Benutzer und Metadaten (per `ON DELETE CASCADE`) entfernt; offene DSGVO-Löschanträge des Benutzers werden aufgeräumt. Seit 4.2.17 löscht `UserDataEraser` zusätzlich Sitzungsregister, Passkeys, SSO-Verknüpfungen, Passwort-Verlauf, Abos samt Nutzung, Gruppenzuordnung und KI-Nutzung; Bestellungen, Rechnungen und Protokolle bleiben erhalten. Allgemeine Seiten und Beiträge bleiben erhalten. Kommentare behalten ihren Text, verlieren aber Name, E-Mail, IP und Kontobezug und erscheinen unter „Gelöschtes Konto“. Community-Daten werden durch `CommunityPrivacy` zusätzlich über den Hook `cms_user_deleted` behandelt: Standard ist Anonymisieren, alternativ können eigene Beitragsinhalte nach `erase_mode = delete` entleert und aus der Community-Suche entfernt werden. Für DSGVO-konforme Löschungen mit Nachweis den Weg über [../legal/DELETION-REQUESTS.md](../legal/DELETION-REQUESTS.md) nutzen.
+Beim endgültigen Löschen werden Benutzer und Metadaten (per `ON DELETE CASCADE`) entfernt; offene DSGVO-Löschanträge des Benutzers werden aufgeräumt. Seit 4.3.6 löst das endgültige Löschen vorher den Hook `dsgvo_delete_data` aus, wie ein ausgeführter Löschantrag: Formulareingänge, Newsletter-Abonnement, Feed-Abo und -Digest, Community-Daten, Datenschutz-Exportdateien und der Sperrvermerk der Rechnungen werden damit behandelt. Daten ohne Kontobezug (etwa Formulareingänge als Gast, Newsletter, Digests) werden nur über eine **bestätigte** E-Mail-Adresse zugeordnet (`EmailVerificationService::matchableEmail()`); bei unbestätigter Adresse bleiben sie stehen und müssen über einen Löschantrag mit ausdrücklicher Bestätigung gelöscht werden. Seit 4.2.17 löscht `UserDataEraser` zusätzlich Sitzungsregister, Passkeys, SSO-Verknüpfungen, Passwort-Verlauf, Abos samt Nutzung, Gruppenzuordnung und KI-Nutzung, seit 4.3.6 auch kontobezogene Theme-Anpassungen, offene Passwort-Links und Anmeldeversuche des Kontos (über Adresse, Benutzername und die kontobezogenen Sperrschlüssel) sowie die Upload-Ordner `uploads/member/user-<id>/` und `uploads/editorjs/user-<id>/` samt Medienzeilen (unumkehrbar; Beiträge zeigen statt solcher Bilder „Bild entfernt“). Seitenaufrufe, Core Web Vitals und Funktionsnutzung bleiben ohne Kontobezug. Bestellungen, Rechnungen und Protokolle bleiben erhalten. Allgemeine Seiten und Beiträge bleiben erhalten. Kommentare behalten ihren Text, verlieren aber Name, E-Mail, IP und Kontobezug und erscheinen unter „Gelöschtes Konto“. Community-Daten werden durch `CommunityPrivacy` zusätzlich über den Hook `cms_user_deleted` behandelt: Standard ist Anonymisieren, alternativ können eigene Beitragsinhalte nach `erase_mode = delete` entleert und aus der Community-Suche entfernt werden. Für DSGVO-konforme Löschungen mit Nachweis den Weg über [../legal/DELETION-REQUESTS.md](../legal/DELETION-REQUESTS.md) nutzen.
 
 Alle Änderungen werden im Audit-Log protokolliert (`user_deleted`, `user_deactivated` u. a.).
 
 ### Hinweis zum Admin-Zugang
 
-Der Adminbereich (`/admin/*`) ist ausschließlich für Benutzer mit der Rolle **`admin`** zugänglich (`AdminRouter` prüft `Auth::isAdmin()`). Andere Rollen werden nach `/member` umgeleitet. Details: [RBAC.md](RBAC.md).
+Der Adminbereich (`/admin/*`) ist ausschließlich für Benutzer mit der Rolle **`admin`** zugänglich (`AdminRouter` prüft `Auth::isAdmin()`). Andere Rollen werden mit einer Weiterleitung direkt auf die Startseite des Mitgliederbereichs geführt (`/member/dashboard` bzw. `/member/profile`). Details: [RBAC.md](RBAC.md).
 
 ### Konsole (seit 4.3.0)
 

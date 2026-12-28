@@ -47,7 +47,7 @@ class TablesModule
         'style_theme'        => 'default',
         'caption'            => '',
         'aria_label'         => '',
-        'allow_export_csv'   => true,
+        'allow_export_csv'   => false,
         'allow_export_json'  => false,
         'enable_search'      => true,
         'enable_sorting'     => true,
@@ -78,9 +78,12 @@ class TablesModule
     }
 
     /**
-     * Daten für die Listenansicht
+     * Daten für die Listenansicht.
+     *
+     * Audit 4.3.6 (PERF-03): seitenweise (`$page`, `$perPage` aus CMS\Http\ListPagination) statt fest der 200 zuletzt
+     * geänderten Tabellen.
      */
-    public function getListData(string $search = ''): array
+    public function getListData(string $search = '', int $page = 1, int $perPage = 0): array
     {
         $search = $this->sanitizeSearchTerm($search);
 
@@ -92,6 +95,10 @@ class TablesModule
             $params[] = '%' . \cms_escape_like($search) . '%';
         }
 
+        // TABLE_SCOPE schließt Hub-Sites schon in SQL aus; Zählung und Seite mit demselben WHERE.
+        $total = (int) ($this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}site_tables {$where}", $params) ?? 0);
+        $paging = \CMS\Http\ListPagination::resolve($total, $page, $perPage > 0 ? $perPage : \CMS\Http\ListPagination::PAGE_SIZES[0]);
+
         $tables = $this->db->get_results(
             "SELECT id, table_name, description,
                     settings_json,
@@ -100,23 +107,22 @@ class TablesModule
                     created_at, updated_at
              FROM {$this->prefix}site_tables
              {$where}
-             ORDER BY updated_at DESC
-             LIMIT 200",
+             ORDER BY updated_at DESC, id DESC
+             LIMIT " . $paging['per_page'] . ' OFFSET ' . $paging['offset'],
             $params
         ) ?: [];
 
-        $tables = array_values(array_filter(array_map(function ($table): array {
+        $tables = array_values(array_map(function ($table): array {
             $item = (array)$table;
             $settings = \CMS\Json::decodeArray($item['settings_json'] ?? null, []);
             $item['content_mode'] = (string)($settings['content_mode'] ?? 'table');
             return $this->normalizeListRow($item);
-        }, $tables), static fn(array $table): bool => ($table['content_mode'] ?? 'table') !== 'hub'));
-
-        $total = count($tables);
+        }, $tables));
 
         return [
             'tables' => $tables,
             'total'  => $total,
+            'pagination' => $paging,
             'search' => $search,
         ];
     }
