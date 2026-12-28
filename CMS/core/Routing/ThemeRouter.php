@@ -735,12 +735,6 @@ final class ThemeRouter
             return;
         }
 
-        // Audit 4.3.6 (PERF-06): Bedingte Anfragen erst auswerten, wenn feststeht, dass die Antwort 200 wäre (RFC 9110, 13.2.1):
-        // sonst erhielten /blog?category=<unbekannt> oder „If-None-Match: *“ ein 304 statt 404 bzw. der Weiterleitung.
-        if (!$this->router->sendConditionalListingHeaders('blog')) {
-            return;
-        }
-
         $db = Database::instance();
         $prefix = $db->getPrefix();
         $locale = $this->getResolvedContentLocale();
@@ -759,6 +753,12 @@ final class ThemeRouter
         // geklemmt (Status 200, Canonical ?p=99999) und löste damit für jede große Zahl die teuerste Abfrage aus.
         if ($page > $totalPages) {
             $this->router->render404();
+            return;
+        }
+        // Audit 4.3.6 (PERF-06): Bedingte Anfragen erst auswerten, wenn feststeht, dass die Antwort 200 wäre (RFC 9110, 13.1.2):
+        // sonst erhielten /blog?category=<unbekannt>, /blog?page=<hinter der letzten> oder „If-None-Match: *“ ein 304 statt 404
+        // bzw. der Weiterleitung. Die Gesamtzahl kommt aus dem Übersichts-Cache, die Seitenabfrage folgt erst danach.
+        if (!$this->router->sendConditionalListingHeaders('blog')) {
             return;
         }
         $offset = ($page - 1) * $perPage;

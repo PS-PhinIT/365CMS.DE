@@ -136,7 +136,7 @@ T::run('PERF-06: ETag/Last-Modified und 304 für Beitrag, Startseite, /blog, Kat
     }
 
     // Bedingte Anfragen erst, wenn die Antwort 200 wäre: unbekannte Archive und Seiten bleiben 404, Filter-URLs leiten weiter.
-    foreach (['/category/gibtsnicht', '/tag/gibtsnicht', '/category/etag-kategorie?page=99', '/tag/etag-schlagwort?page=99', '/blog?category=gibtsnicht'] as $path) {
+    foreach (['/category/gibtsnicht', '/tag/gibtsnicht', '/category/etag-kategorie?page=99', '/tag/etag-schlagwort?page=99', '/blog?page=99', '/blog?p=99', '/blog?category=gibtsnicht'] as $path) {
         foreach (['If-None-Match: *', 'If-Modified-Since: ' . gmdate('D, d M Y H:i:s', time() + 86400) . ' GMT'] as $condition) {
             $missing = cvRequest($cvBase, $path, null, [$condition]);
             T::same(404, $missing['status'], $path . ' mit „' . strtok($condition, ':') . '“: 404 statt 304');
