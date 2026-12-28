@@ -2,7 +2,7 @@
 
 Inhalt für `https://365cms.de/marketplace/`. Der Ordner wird 1:1 in das Marketplace-Verzeichnis der Website hochgeladen (`CMS/marketplace/` der Installation, die das Plugin cms-marketplace betreibt). Danach finden alle 365CMS-Installationen die neuen Versionen über ihre Standard-Endpunkte.
 
-Stand: 365CMS 4.3.7, 6 Plugins, 13 Themes, erzeugt am 28.12.2026 (Plugins neu aus dem Repository 365CMS.DE-PLUGINS, Themes unverändert aus dem Stand vom 13.12.2026).
+Stand: 365CMS 4.3.7, 6 Plugins, 13 Themes, erzeugt am 28.12.2026 (Plugins neu aus dem Repository 365CMS.DE-PLUGINS nach dem Audit gegen 365CMS 4.3.8, Themes unverändert aus dem Stand vom 13.12.2026).
 
 ## Aufbau
 
@@ -50,12 +50,12 @@ Der Core folgt keinen Weiterleitungen und lädt nur über https von 365cms.de, w
 
 | Slug | Version |
 |---|---|
-| cms-365neteventsandspeaker | 4.2.2 |
-| cms-365netexpertsandcompanie | 2.2.2 |
-| cms-beratung | 3.2.2 |
-| cms-booking | 4.2.3 |
-| cms-projects | 4.1.2 |
-| cms-promos | 4.2.2 |
+| cms-365neteventsandspeaker | 4.2.3 |
+| cms-365netexpertsandcompanie | 2.2.3 |
+| cms-beratung | 3.2.3 |
+| cms-booking | 4.2.4 |
+| cms-projects | 4.1.3 |
+| cms-promos | 4.2.3 |
 
 ### Themes
 
@@ -75,7 +75,7 @@ Der Core folgt keinen Weiterleitungen und lädt nur über https von 365cms.de, w
 | rundschau | 2.1.1 |
 | technexus | 2.1.1 |
 
-Die Plugins sind mit 365CMS 4.3.6 geprüft, die Themes mit 4.2.24 (`tested_up_to`, mit 4.3.0 bis 4.3.7 nicht erneut geprüft und deshalb unverändert). Alle setzen 365CMS 4.0.0 sowie PHP 8.4.1 voraus.
+Die Plugins sind mit 365CMS 4.3.8 geprüft, die Themes mit 4.2.24 (`tested_up_to`, mit 4.3.0 bis 4.3.7 nicht erneut geprüft und deshalb unverändert). Alle setzen 365CMS 4.0.0 sowie PHP 8.4.1 voraus.
 
 ## Neu bauen
 
