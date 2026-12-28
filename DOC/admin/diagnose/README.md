@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Diagnose & Protokolle
 
-> **Stand:** 2026-12-28 | **Version:** 4.3.7 | **Status:** Stable
+> **Stand:** 2026-12-28 | **Version:** 4.3.8 | **Status:** Stable
 
 ## English (summary)
 
@@ -47,6 +47,7 @@ Der alte Link `/admin/cms-logs` leitet auf `/admin/logs` um.
 | Sicherheits-Audit | `/admin/security-audit` | [../security/SECURITY-AUDIT.md](../security/SECURITY-AUDIT.md) |
 | Systeminfo | `/admin/info` | [../info/INFO.md](../info/INFO.md) |
 | Diagnose (Datenbank) | `/admin/diagnose` | [DIAGNOSE.md](DIAGNOSE.md) |
+| Webserver & .htaccess (4.3.8) | `/admin/webserver` | [WEBSERVER.md](WEBSERVER.md) |
 | Dokumentation, zusätzlich Hilfe-Symbol in der Kopfleiste | `/admin/documentation` | [../system-settings/SYSTEM.md](../system-settings/SYSTEM.md#dokumentation-admindocumentation) |
 
 ### Vorgehen bei Problemen

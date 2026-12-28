@@ -1,0 +1,86 @@
+# 365CMS für nginx: in den server-Block einfügen, vor "location ~ \.php$".
+# Danach "nginx -t" ausführen und nginx neu laden.
+
+# Private Runtime-Pfade, gebündelte Libraries und Installer-Interna
+location ~ "^/cache/optimized-assets/[a-f0-9]{24}\.min\.(?:css|js)$" { try_files $uri =404; }
+location ~ ^/(?:config|core|logs|backups|cache|private|vendor)(?:/|$) { return 403; }
+location ~* ^/(?:config\.php|cli\.php|update-recover\.php|composer\.(?:json|lock)|package(?:-lock)?\.json|phpunit\.xml(?:\.dist)?|README(?:\.md)?|Changelog(?:_old)?\.md)$ { return 403; }
+location ~ ^/install/.+\.php$ { return 403; }
+location ~ ^/\.?365cms_restore_ { return 403; }
+location ~ /365cms_upd_(?:stage|backup)_ { return 403; }
+location = /update.json { return 403; }
+location ~ /\.(?!well-known/) { return 403; }
+location ~ (?:\.(?:bak|old|orig|save|swp|swo|tmp|dist)|~)$ { return 403; }
+
+# Private Uploads (nur über /media-file) sowie Importer-Quellen/-Berichte
+location ~ ^/uploads/(?:member|import)(?:/|$) { return 403; }
+location ~ ^/plugins/cms-importer/(?:reports|wp_import|wp_import_files)(?:/|$) { return 403; }
+
+# Skripte aus uploads/ und assets/ nie ausführen; Paket-Metadaten der Libraries unter assets/ nicht ausliefern (wie .htaccess)
+location ~* ^/(?:uploads|assets)/.*\.(?:php[0-9]?|phtml|phar)$ { return 403; }
+location ~* ^/assets/.*\.(?:inc|ser|json|lock|md|dist|neon|ya?ml|xml|scss|sh)$ { return 403; }
+
+gzip on;
+gzip_vary on;
+gzip_comp_level 5;
+gzip_min_length 1024;
+gzip_types text/css application/javascript text/javascript application/json image/svg+xml application/xml text/xml text/plain font/ttf font/otf;
+# Mit installiertem ngx_brotli:
+# brotli on;
+# brotli_types text/css application/javascript text/javascript application/json image/svg+xml application/xml text/xml text/plain font/ttf font/otf;
+
+# Theme-, Plugin- und Core-Assets tragen ?v=<Version>: ein Jahr cachen.
+location ~* ^/(?:assets|themes|plugins)/.+\.(?:css|js|mjs|map|png|jpe?g|gif|webp|avif|svg|ico|bmp|woff2?|ttf|otf|eot)$ {
+    try_files $uri =404;
+    expires 1y;
+    add_header Cache-Control "public, max-age=31536000, immutable" always;
+    add_header X-Content-Type-Options "nosniff" always;
+}
+
+# Uploads behalten beim Ersetzen ihre URL: kurze Laufzeit, nie immutable.
+# Öffentliche Rasterbilder dürfen fremde Websites laden (Newsletter, Webmail): CORP cross-origin.
+location ~* ^/uploads/.+\.(?:png|jpe?g|gif|webp|avif|ico|bmp)$ {
+    try_files $uri =404;
+    add_header Cache-Control "public, max-age=86400, stale-while-revalidate=604800" always;
+    add_header Cross-Origin-Resource-Policy "cross-origin" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'" always;
+}
+# Selbst gehostete Schriften des FontManagers: wie in der .htaccess von fremden Herkünften nutzbar.
+location ~* ^/uploads/fonts/.+\.(?:css|woff2?|ttf|otf)$ {
+    try_files $uri =404;
+    add_header Cache-Control "public, max-age=86400, stale-while-revalidate=604800" always;
+    add_header Access-Control-Allow-Origin "*" always;
+    add_header Cross-Origin-Resource-Policy "cross-origin" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'" always;
+}
+# Alle übrigen Uploads (SVG, PDF, Medien, Archive, CSS/JS): nur dieselbe Site.
+location ~* ^/uploads/.+\.(?:svg|woff2?|ttf|otf|eot|mp4|webm|mp3|ogg|wav|pdf|zip|css|js)$ {
+    try_files $uri =404;
+    add_header Cache-Control "public, max-age=86400, stale-while-revalidate=604800" always;
+    add_header Cross-Origin-Resource-Policy "same-site" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'" always;
+}
+
+location ~* ^/(?:assets|themes|plugins)/.+\.(?:css|js|mjs|map|png|jpe?g|gif|webp|avif|svg|ico|bmp|woff2?|ttf|otf|eot|mp4|webm|mp3|ogg|wav|pdf|zip)$ {
+    try_files $uri =404;
+    add_header X-Content-Type-Options "nosniff" always;
+}
+
+# Uploads: nur vorhandene Dateien, kein MIME-Sniffing, keine Skripte (Header wie .htaccess bzw. uploads/.htaccess)
+location ~ ^/uploads/ {
+    try_files $uri =404;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'" always;
+}
+
+# Alles Übrige über index.php
+location / {
+    try_files $uri $uri/ /index.php?$query_string;
+}
+
+location ~ ^/(?:admin|member)(?:/|$) {
+    rewrite ^ /index.php last;
+}

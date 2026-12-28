@@ -231,8 +231,8 @@ AddDefaultCharset UTF-8
 # Kompression – Brotli (bevorzugt) + Gzip/Deflate als Fallback (M-09)
 # WOFF/WOFF2 sind intern bereits komprimiert und werden bewusst ausgelassen.
 <IfModule mod_brotli.c>
-    # Qualitätsstufe 6 – gutes Verhältnis Kompression/CPU
-    BrotliCompressionQuality 6
+    # Ohne „BrotliCompressionQuality“: Die Direktive ist nur in der Server-Konfiguration erlaubt. In einer .htaccess
+    # antwortet Apache mit aktivem mod_brotli sonst auf jede Anfrage mit 500 (behoben in 4.3.8).
     AddOutputFilterByType BROTLI_COMPRESS \
         text/html text/plain text/xml text/css \
         text/javascript text/x-component \

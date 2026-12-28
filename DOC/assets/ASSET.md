@@ -1,5 +1,5 @@
 # ASSET-Übersicht 365CMS
-> **Stand:** 2026-12-28 | **Version:** 4.3.7 | **Status:** Aktuell
+> **Stand:** 2026-12-28 | **Version:** 4.3.8 | **Status:** Aktuell
 
 ## Inhaltsverzeichnis
 - <a>Aktive Runtime-Bundles</a>

@@ -4,7 +4,8 @@
  * nach denselben Regeln gebaut, siehe Prüfung mit --check).
  *
  *   365CMS-<version>-update.zip      Code unter CMS/ (versionierte Dateien) ohne Laufzeitdaten: ohne config/, config.php,
- *                                    logs/, uploads/, backups/, cache/, private/, marketplace/ und update.json
+ *                                    logs/, uploads/, backups/, cache/, private/, marketplace/ und update.json;
+ *                                    seit 4.3.8 auch ohne robots.txt (gehört zur einzelnen Website)
  *   365CMS-<version>-update.json     Manifest = CMS/update.json des Stands, checksum_sha256 = Prüfsumme des Update-Pakets
  *   365CMS-<version>-full.zip        unter 365CMS-<version>/: dieselben Dateien, dazu die Schutzdateien der Laufzeitordner
  *                                    (.htaccess, index.html, .gitkeep, .gitignore), das Manifest, README-<version>.md aus
@@ -37,6 +38,8 @@ if (PHP_SAPI !== 'cli') {
 
 const RELEASE_RUNTIME_DIRS = ['config', 'logs', 'uploads', 'backups', 'cache', 'private', 'marketplace'];
 const RELEASE_GUARD_FILES = ['.htaccess', 'index.html', '.gitkeep', '.gitignore'];
+/** Dateien einer einzelnen Website: im Repository erlaubt, in keinem Paket (würden die Datei der Installation überschreiben). */
+const RELEASE_SITE_FILES = ['CMS/robots.txt'];
 const RELEASE_ROOT_FILES = ['README.md', 'Changelog.md', 'LICENSE', 'CODE_OF_CONDUCT.md'];
 
 $options = getopt('', ['ref:', 'out:', 'check:']);
@@ -80,6 +83,7 @@ function releaseTree(string $root, string $ref): array
                 $files[substr($item->getPathname(), strlen($tmp) + 1)] = (string) file_get_contents($item->getPathname());
             }
         }
+        $files = array_diff_key($files, array_flip(RELEASE_SITE_FILES));
         ksort($files, SORT_STRING);
 
         return $files;

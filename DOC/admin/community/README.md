@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Community (Forum)
 
-> **Stand:** 2026-12-28 | **Version:** 4.3.7 (Schema v29) | **Status:** Stable
+> **Stand:** 2026-12-28 | **Version:** 4.3.8 (Schema v29) | **Status:** Stable
 > **Seiten:** `/admin/community` und `/admin/community-*` | **Capabilities:** sechs `community.*`-Rechte; `community.manage` für Einrichtung, `community.moderate` für Moderation | **Modul:** `community` (Kernmodul, standardmäßig aus)
 
 ## English (summary)

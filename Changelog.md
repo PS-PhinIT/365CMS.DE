@@ -4,6 +4,27 @@ Alle nennenswerten Änderungen an 365CMS stehen in dieser Datei, die neueste Ver
 
 Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzugefügt, Geändert, Veraltet, Entfernt, Behoben und Sicherheit, soweit es dort etwas zu melden gibt. Die Versionsnummern orientieren sich an Semantic Versioning (Major.Minor.Patch), das Datum steht im Format JJJJ-MM-TT. Die Vorversionen 0.5 bis 0.9 stehen in einem gemeinsamen Abschnitt. Die Reihen 1.0 bis 3.5 sind je Minor-Version zusammengefasst, weil dort oft Dutzende bis mehrere hundert Patch-Versionen in kurzer Zeit erschienen. Ab 4.0 steht jede Version einzeln.
 
+## [4.3.8] - 2026-12-28
+
+### Hinzugefügt
+- *Diagnose → Webserver* (`/admin/webserver`): prüft alle `.htaccess`-Dateien, zeigt Fehler mit Zeilennummer und behebt sie auf Klick, einzeln oder gesammelt. Eine Liste zeigt je Ordner, ob die nötige `.htaccess` vorhanden ist.
+- Der Webserver wird erkannt oder von Hand gewählt: Apache, LiteSpeed, OpenLiteSpeed, nginx, nginx vor Apache, IIS, Caddy. Für nginx und Caddy zeigt die Seite fertige Regeln, für IIS legt sie eine `web.config` an oder ergänzt sie.
+- Fehlende Sperren und Weiterleitungen in der Haupt-`.htaccess` werden ergänzt, eigene Regeln bleiben stehen.
+- Vor jeder Änderung entsteht eine Sicherung unter `private/htaccess-backups/`. Danach ruft das CMS die Website auf und nimmt die Änderung zurück, wenn sie neu mit einem Serverfehler antwortet.
+- Live-Prüfung: ruft in jedem geschützten Ordner kurz eine Testdatei über die Adresse der Website ab und zeigt, ob die Sperren wirklich greifen.
+- Tipps für das Kundencenter von Hostinger, IONOS, Hetzner, SiteGround, STRATO, Host Europe, DomainFactory, ALL-INKL, netcup, Mittwald, webgo und OVHcloud, jeweils mit Link zur Hilfeseite.
+- Neue Testsuite `webserver-config`; mit installiertem Apache, nginx und PHP-FPM prüft sie gegen die echten Server.
+
+### Behoben
+- Die mitgelieferte `.htaccess` enthielt `BrotliCompressionQuality`. Apache erlaubt die Direktive nur in der Server-Konfiguration und antwortete mit aktivem `mod_brotli` auf jede Anfrage mit 500. Die Zeile ist entfernt, die Brotli-Komprimierung bleibt aktiv.
+
+**Upgrade-Hinweise**
+- Keine Schemaänderung (v29). Das Update ersetzt die `.htaccess` im Hauptordner; eine angepasste Fassung bleibt als `.htaccess.bak-<Version>` liegen.
+- Nach dem Update *Diagnose → Webserver* öffnen und die Live-Prüfung starten.
+
+**Bekannte offene Punkte**
+- Die Regeln für IIS sind nicht auf einem echten IIS getestet. Die Hoster-Tipps beruhen auf den Hilfeseiten der Anbieter (Stand 28.12.2026).
+
 ## [4.3.7] - 2026-12-28
 
 ### Hinzugefügt

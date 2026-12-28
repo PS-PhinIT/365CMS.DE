@@ -308,7 +308,7 @@ final class ProfileLayouts
             'monitor.assets', 'monitor.response-time', 'monitor.cron-status', 'monitor.disk-usage',
             'monitor.scheduled-tasks', 'monitor.health-check', 'monitor.email-alerts', 'monitor.warnings',
             'security.audit',
-            'system.info', 'system.diagnose',
+            'system.info', 'system.diagnose', 'system.webserver',
             'system.documentation',
         ];
     }
