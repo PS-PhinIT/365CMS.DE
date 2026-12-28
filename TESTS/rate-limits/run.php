@@ -130,8 +130,12 @@ function rlParallel(MariaDbTestDatabase $db, array $jobs): array
         }
         $results[] = $decoded['result'];
     }
-    foreach (glob($dir . '/*') ?: [] as $file) {
+    // Auftragsdateien und die Protokollordner der Worker (LOG_PATH = <Ordner>/log-<pid>/) entfernen.
+    foreach (glob($dir . '/log-*/*') ?: [] as $file) {
         @unlink($file);
+    }
+    foreach (glob($dir . '/*') ?: [] as $file) {
+        is_dir($file) ? @rmdir($file) : @unlink($file);
     }
     @rmdir($dir);
 
