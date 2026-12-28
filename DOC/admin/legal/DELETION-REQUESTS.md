@@ -30,8 +30,8 @@ Erasure requests (`type = deletion` in `cms_privacy_requests`) are handled by `C
 | Benutzerkonto | gelöscht |
 | `cms_user_meta` (inkl. MFA-Daten), Nachrichten, Favoriten, Benachrichtigungen | per `ON DELETE CASCADE` mitgelöscht |
 | Sitzungsregister, Passkeys, SSO-Verknüpfungen, Passwort-Verlauf, Abos samt Nutzung, Gruppenzuordnung, KI-Nutzung | ohne Fremdschlüssel, werden beim endgültigen Löschen ausdrücklich gelöscht |
-| Kontobezogene Theme-Anpassungen, offene Passwort-Links und Anmeldeversuche der Adresse bzw. des Benutzernamens (seit 4.3.6) | gelöscht |
-| Seitenaufrufe und Core Web Vitals (seit 4.3.6) | die Zeile bleibt für die Statistik, der Kontobezug (`user_id`) wird entfernt |
+| Kontobezogene Theme-Anpassungen, offene Passwort-Links und Anmeldeversuche des Kontos (über Adresse, Benutzername und kontobezogene Sperrschlüssel, seit 4.3.6) | gelöscht |
+| Seitenaufrufe, Core Web Vitals und Funktionsnutzung (seit 4.3.6) | die Zeile bleibt für die Statistik, der Kontobezug (`user_id`) wird entfernt |
 | Uploads unter `uploads/member/user-<id>/` und Editor-Bilder unter `uploads/editorjs/user-<id>/` (seit 4.3.6) | Ordner samt Dateien und Medienzeilen gelöscht, unumkehrbar. Beiträge, die solche Bilder einbinden, zeigen an ihrer Stelle „Bild entfernt“ |
 | Datenschutz-Exportdateien der Person (Konto, Rechnungen, Formulare, Newsletter, Community; seit 4.3.6) | gelöscht, auch vor Ablauf der 30 Tage |
 | Beiträge/Seiten des Benutzers | bleiben bestehen (Autor-Zuordnung prüfen, ggf. Anzeigename ändern) |

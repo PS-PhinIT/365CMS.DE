@@ -77,6 +77,8 @@ T::run('PRIV-05: UserDataEraser – Theme-Anpassungen, Passwort-Links, Anmeldeve
     $pdo->exec("INSERT INTO cms_page_views (user_id, page_slug) VALUES (7, 'a'), (7, 'b'), (8, 'c')");
     $pdo->exec('CREATE TABLE cms_core_web_vitals (id INTEGER PRIMARY KEY, user_id INTEGER NULL)');
     $pdo->exec('INSERT INTO cms_core_web_vitals (user_id) VALUES (7), (9)');
+    $pdo->exec('CREATE TABLE cms_feature_usage (id INTEGER PRIMARY KEY, user_id INTEGER NULL, feature_key TEXT)');
+    $pdo->exec("INSERT INTO cms_feature_usage (user_id, feature_key) VALUES (7, 'admin.posts'), (7, 'member.profile'), (8, 'admin.posts')");
     $pdo->exec('CREATE TABLE cms_password_resets (id INTEGER PRIMARY KEY, email TEXT, token TEXT)');
     $pdo->exec("INSERT INTO cms_password_resets (email, token) VALUES ('Maria@Example.org', 't1'), ('otto@example.org', 't2')");
     $pdo->exec('CREATE TABLE cms_login_attempts (id INTEGER PRIMARY KEY, username TEXT, ip_address TEXT)');
@@ -88,9 +90,50 @@ T::run('PRIV-05: UserDataEraser – Theme-Anpassungen, Passwort-Links, Anmeldeve
     T::same(['site', 'farbe'], $pdo->query('SELECT setting_key FROM cms_theme_customizations ORDER BY id')->fetchAll(PDO::FETCH_COLUMN), 'Anpassungen der Website (user_id NULL) und anderer Konten bleiben');
     T::same(['3', '0'], [(string) $pdo->query('SELECT COUNT(*) FROM cms_page_views')->fetchColumn(), (string) $pdo->query('SELECT COUNT(*) FROM cms_page_views WHERE user_id = 7')->fetchColumn()], 'Seitenaufrufe bleiben, ohne Kontobezug');
     T::same('1', (string) $pdo->query('SELECT COUNT(*) FROM cms_core_web_vitals WHERE user_id IS NULL')->fetchColumn(), 'Web-Vitals ohne Kontobezug');
+    T::same(2, $result['feature_usage'] ?? null, 'Funktionsnutzung: Kontobezug entfernt (2 Zeilen)');
+    T::same([null, null, '8'], array_map(static fn ($v) => $v === null ? null : (string) $v, $pdo->query('SELECT user_id FROM cms_feature_usage ORDER BY id')->fetchAll(PDO::FETCH_COLUMN)), 'Funktionsnutzung bleibt für die Statistik, fremdes Konto unverändert');
     T::same(['otto@example.org'], $pdo->query('SELECT email FROM cms_password_resets')->fetchAll(PDO::FETCH_COLUMN), 'Passwort-Link der Adresse gelöscht (ohne Groß-/Kleinschreibung)');
     T::same(['otto', null], $pdo->query('SELECT username FROM cms_login_attempts ORDER BY id')->fetchAll(PDO::FETCH_COLUMN), 'Anmeldeversuche mit Benutzername und Adresse gelöscht, fremde bleiben');
     T::same(0, UserDataEraser::erase($pdo, 'cms_', 8)['password_resets'] ?? 0, 'ohne Kennungen werden Passwort-Links nicht angefasst');
+});
+
+T::run('PRIV-05: Anmeldeversuche unter Kontoschlüsseln (uid:, user:, login:, gekürzte Kennungen) werden gelöscht', static function (): void {
+    if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
+        T::info('pdo_sqlite fehlt: Prüfung übersprungen');
+
+        return;
+    }
+    $email = 'Maria.Mustermann-mit-sehr-langer-adresse@example-organisation.example.org';
+    $username = 'Maria';
+    $pdo = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    $pdo->exec('CREATE TABLE cms_login_attempts (id INTEGER PRIMARY KEY, username TEXT, ip_address TEXT, action TEXT)');
+    $insert = $pdo->prepare('INSERT INTO cms_login_attempts (username, ip_address, action) VALUES (?, ?, ?)');
+    // Schlüssel wie Auth/AuthManager sie über Security::recordDbRateLimitAttempt() schreiben (lange Kennungen als SHA-256).
+    $own = [
+        ['uid:7', 'login_account'],
+        ['user:7', 'mfa_verify'],
+        ['user:7', 'mfa_lock_notice'],
+        ['user:7', 'reauth'],
+        ['login:maria', 'login_account'],
+        ['regname:maria', 'register_reserved'],
+        [\CMS\Security::normalizeRateLimitIdentifier('login:' . mb_strtolower($email)), 'login_account'],
+        [\CMS\Security::normalizeRateLimitIdentifier($email), 'login'],
+        [\CMS\Security::normalizeRateLimitIdentifier('regnotice:' . strtolower($email)), 'register_existing'],
+    ];
+    $foreign = [['uid:70', 'login_account'], ['user:17', 'mfa_verify'], ['login:otto', 'login_account'], [\CMS\Security::normalizeRateLimitIdentifier('login:' . str_repeat('x', 70)), 'login_account']];
+    foreach ([...$own, ...$foreign] as $i => [$identifier, $action]) {
+        $insert->execute([$identifier, '203.0.113.' . ($i + 1), $action]);
+    }
+    T::check(strlen($own[6][0]) === \CMS\Security::RATE_LIMIT_IDENTIFIER_MAX_LENGTH && !str_contains($own[6][0], '@'), 'Vorbedingung: lange Kennung als Hash gespeichert');
+
+    $identifiers = UserDataEraser::accountIdentifiers(7, $email, $username);
+    $result = UserDataEraser::erase($pdo, 'cms_', 7, $identifiers);
+
+    T::same(count($own), $result['login_attempts'] ?? null, 'alle ' . count($own) . ' Einträge des Kontos gelöscht (samt IP-Adresse)');
+    T::same(array_column($foreign, 0), $pdo->query('SELECT username FROM cms_login_attempts ORDER BY id')->fetchAll(PDO::FETCH_COLUMN), 'Einträge anderer Konten bleiben');
+    T::same([], array_values(array_filter(UserDataEraser::accountIdentifiers(0, '', ''), static fn (string $v): bool => $v !== '')), 'ohne Konto-ID, Adresse und Namen keine Kennungen');
+    $source = (string) file_get_contents(ABSPATH . 'core/Services/UserService.php');
+    T::check(str_contains($source, 'UserDataEraser::accountIdentifiers($user_id,'), 'UserService::deleteUser() übergibt die Kennungen aus accountIdentifiers()');
 });
 
 T::run('PRIV-05 (F8-11): Upload-Ordner des Mitglieds samt Medienzeilen gelöscht, Platzhalter im Beitrag', static function (): void {
@@ -133,11 +176,26 @@ T::run('PRIV-05 (F8-11): Upload-Ordner des Mitglieds samt Medienzeilen gelöscht
     T::same(['member/user-70/fremd.jpg', '2026/01/site.jpg'], $pdo->query('SELECT filepath FROM cms_media ORDER BY id')->fetchAll(PDO::FETCH_COLUMN), 'nur die Medienzeilen der Mitgliedsordner gelöscht');
     T::same(['folders' => 0, 'files' => 0, 'media' => 0], UserDataEraser::eraseMemberUploads($pdo, 'cms_', 0, $root), 'Konto-ID 0 löscht nichts');
 
-    T::check(UserDataEraser::isRemovedMemberUpload('https://example.test/uploads/member/user-7/2026/foto.jpg', $root), 'Bild des gelöschten Kontos gilt als entfernt');
+    T::check(UserDataEraser::isRemovedMemberUpload('https://example.test/uploads/member/user-7/2026/foto.jpg', $root, 'example.test'), 'Bild des gelöschten Kontos gilt als entfernt');
+    T::check(UserDataEraser::isRemovedMemberUpload('https://EXAMPLE.test/uploads/member/user-7/2026/foto.jpg', $root, 'example.test'), 'Host ohne Groß-/Kleinschreibung');
+    T::check(!UserDataEraser::isRemovedMemberUpload('https://other.example/uploads/member/user-7/2026/foto.jpg', $root, 'example.test'), 'Bild eines fremden Servers nicht (kein Platzhalter für externe Bilder)');
+    T::check(!UserDataEraser::isRemovedMemberUpload('//other.example/uploads/member/user-7/2026/foto.jpg', $root, 'example.test'), 'protokollrelative Adresse eines fremden Servers nicht');
+    // Kodierte Pfadanteile: kein Datei-Orakel außerhalb des Mitgliedsordners (vorhandene und fehlende Datei gleich behandelt).
+    file_put_contents($outside . '/geheim.txt', 'x');
+    // Vom vorhandenen Ordner user-70 aus drei Ebenen hoch liegt das Verzeichnis mit dem Ordner `$outside`.
+    $up = str_repeat('%2e%2e/', 3) . basename($outside) . '/';
+    T::check(is_file($root . '/member/user-70/' . rawurldecode($up) . 'geheim.txt'), 'Vorbedingung: dekodierter Pfad erreicht die Datei außerhalb');
+    foreach (['vorhandene' => 'geheim.txt', 'fehlende' => 'fehlt.txt'] as $label => $name) {
+        foreach (['/uploads/member/user-70/' . $up . $name, '/uploads/member/user-70/' . str_replace('%2e%2e', '%2E.', $up) . $name, '/uploads/member/user-70/..%2f..%2f..%2f' . basename($outside) . '%2f' . $name, '/uploads/member/user-70/%252e%252e/' . $name, '/uploads/member/user-70/..%5c' . $name, '/uploads/member/user-70/x%00.jpg'] as $url) {
+            T::check(!UserDataEraser::isRemovedMemberUpload($url, $root, 'example.test'), 'kodierter Pfad (' . $label . ' Datei außerhalb): kein Platzhalter – ' . $url);
+        }
+    }
     T::check(UserDataEraser::isRemovedMemberUpload('/uploads/editorjs/user-7/bild.png?v=2', $root), 'auch mit Abfrageteil');
     T::check(!UserDataEraser::isRemovedMemberUpload('/uploads/member/user-70/fremd.jpg', $root), 'vorhandene Datei eines anderen Kontos nicht');
     T::check(!UserDataEraser::isRemovedMemberUpload('/uploads/2026/01/fehlt.jpg', $root), 'fehlende allgemeine Datei nicht (kein Mitgliedsordner)');
     T::check(!UserDataEraser::isRemovedMemberUpload('/uploads/member/user-7/../../2026/01/site.jpg', $root), 'kein Pfad mit ..');
+    T::check(UserDataEraser::isRemovedMemberUpload('/uploads/member/user-7/neues%20foto.jpg', $root), 'kodiertes Leerzeichen bleibt erlaubt');
+    T::check(UserDataEraser::isRemovedMemberUpload('/unterordner/uploads/member/user-7/2026/foto.jpg', $root), 'Installation in einem Unterordner');
 
     // Platzhalter im gerenderten Beitrag (EditorJsRenderer, Bild-Block).
     $renderer = str_replace("\r\n", "\n", (string) file_get_contents(ABSPATH . 'core/Services/EditorJsRenderer.php'));
@@ -147,6 +205,38 @@ T::run('PRIV-05 (F8-11): Upload-Ordner des Mitglieds samt Medienzeilen gelöscht
         T::check(str_contains((string) file_get_contents(ABSPATH . 'lang/' . $lang . '.yaml'), '"editorjs.image.removed": "' . $text . '"'), 'Sprachschlüssel editorjs.image.removed (' . $lang . ')');
     }
 
+});
+
+T::run('PRIV-03: Exportdateien – Bereiche aus den Diensten, Person auch bei Adressen mit { und }', static function (): void {
+    T::same([
+        \CMS\Services\AccountPrivacyExport::EXPORT_AREA,
+        \CMS\Services\Payments\InvoicePrivacy::EXPORT_AREA,
+        \CMS\Services\Forms\FormPrivacyService::EXPORT_AREA,
+        \CMS\Services\Newsletter\NewsletterPrivacy::EXPORT_AREA,
+        \CMS\Services\Community\CommunityPrivacy::EXPORT_AREA,
+    ], array_keys(\CMS\Services\PrivacyExportFiles::AREAS), 'AREAS = EXPORT_AREA der fünf Dienste');
+    $source = (string) file_get_contents(ABSPATH . 'core/Services/PrivacyExportFiles.php');
+    preg_match('/public const AREAS = \[(.*?)\];/s', $source, $m);
+    T::same(5, substr_count($m[1] ?? '', '::EXPORT_AREA =>'), 'AREAS nutzt die Konstanten (keine Kopie der Pfade)');
+
+    $read = new \ReflectionMethod(\CMS\Services\PrivacyExportFiles::class, 'readSubject');
+    $matches = new \ReflectionMethod(\CMS\Services\PrivacyExportFiles::class, 'matches');
+    $file = (string) tempnam(sys_get_temp_dir(), 'cms-privacy-export');
+    register_shutdown_function(static fn () => @unlink($file));
+    $cases = [
+        'Adresse mit }' => ['user_id' => 12, 'email' => 'max}mustermann@example.org'],
+        'Adresse mit {' => ['user_id' => 12, 'email' => '{max@example.org'],
+        'Adresse mit {} und "' => ['user_id' => null, 'email' => '"a{b}c"@example.org'],
+    ];
+    foreach ($cases as $label => $subject) {
+        foreach ([JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES, 0] as $flags) {
+            file_put_contents($file, json_encode(['type' => 'account', 'generated_at' => date('c'), 'subject' => $subject, 'data' => ['comments' => [['subject' => ['x' => 1]]]]], $flags));
+            $parsed = $read->invoke(null, $file);
+            T::same($subject, $parsed, $label . ($flags === 0 ? ' (kompakt)' : ' (eingerückt)') . ': subject gelesen');
+            T::check(is_array($parsed) && $matches->invoke(null, $parsed, 0, mb_strtolower((string) $subject['email'])), $label . ': Abgleich über die Adresse');
+        }
+    }
+    T::check($matches->invoke(null, $read->invoke(null, $file) ?? [], 0, '"a{b}c"@example.org'), 'Adresse mit Anführungszeichen wird erkannt');
 });
 
 T::run('PRIV-06: schwacher Schlüssel – keine neuen Geheimnisse, Schlüsselprüfung kritisch', static function (): void {
@@ -194,8 +284,14 @@ T::run('PRIV-06: schwacher Schlüssel – keine neuen Geheimnisse, Schlüsselpr�
     $summary = \CMS\Services\Security\StoredSecretKeyReport::summarize(['weak_key' => true, 'current_key' => 'abc', 'total' => 3, 'stores' => [], 'missing' => [], 'unavailable' => []]);
     T::same('critical', $summary['status'] ?? null, 'Bericht mit weak_key: Status kritisch (Sicherheits-Audit, Systemstatus)');
     T::check(str_contains((string) ($summary['detail'] ?? ''), 'CMS_ENCRYPTION_KEY'), 'Hinweis nennt CMS_ENCRYPTION_KEY');
+    T::check(str_contains((string) ($summary['detail'] ?? ''), 'Verschlüsselte Backups werden weiter erstellt, sind mit diesem Schlüssel aber nicht geschützt'), 'Hinweis nennt auch die Backups (encryptFile() verschlüsselt weiter, ohne Schutz)');
     T::check((\CMS\Services\Security\StoredSecretKeyReport::summarize(['weak_key' => false, 'current_key' => 'abc', 'total' => 0, 'stores' => [], 'missing' => [], 'unavailable' => []])['status'] ?? '') !== 'critical', 'ohne weak_key nicht kritisch');
 
+    // Bestätigen der Einrichtung (Schlüssel zwischen Start und Bestätigung schwach geworden): ebenfalls Meldung statt Fehlerseite.
+    $member = (string) file_get_contents(ABSPATH . 'member/includes/class-member-controller.php');
+    T::same(2, substr_count($member, 'catch (WeakEncryptionKeyException)'), 'Mitgliederbereich: totp_start und totp_confirm fangen die Ablehnung ab');
+    $router = (string) file_get_contents(ABSPATH . 'core/Routing/PublicRouter.php');
+    T::same(2, substr_count($router, 'catch (Services\\WeakEncryptionKeyException)'), '/mfa-setup: Anzeige und Bestätigung fangen die Ablehnung ab');
     $settings = (string) file_get_contents(ABSPATH . 'core/Services/SettingsService.php');
     T::check(str_contains($settings, 'catch (WeakEncryptionKeyException $e)'), 'SettingsService::set() fängt die Ablehnung ab und meldet false');
     $installer = (string) file_get_contents(ABSPATH . 'install/InstallerService.php');
@@ -223,6 +319,22 @@ T::run('REFS-18: Banner und Formular ohne festes /datenschutz', static function 
     T::same('', \CMS\Services\Forms\FormSettings::defaults()['privacy_url'] ?? null, 'Formulare: Standard privacy_url leer (= zugeordnete Datenschutzerklärung)');
     $register = (string) file_get_contents(ABSPATH . 'themes/cms-default/register.php');
     T::check(!str_contains($register, '/datenschutz"') && str_contains($register, 'LegalPageLinks::privacyUrl()'), 'Registrierung: Datenschutz-Link über LegalPageLinks::privacyUrl()');
+    $formsView = (string) file_get_contents(ABSPATH . 'admin/views/forms/settings.php');
+    T::check(str_contains($formsView, "\$fmInput('privacy_url', 'forms.settings.privacy_url', 'text', 500, 'forms.settings.privacy_url_hint_legal')"), 'Formular-Einstellungen: kein Platzhalter /datenschutz, Hinweis „Leer = zugeordnete Datenschutzerklärung“');
+    foreach (['de' => 'Leer = zugeordnete Datenschutzerklärung', 'en' => 'Empty = assigned privacy policy'] as $lang => $text) {
+        T::check((bool) preg_match('/"forms\.settings\.privacy_url_hint_legal": "[^"]*' . preg_quote($text, '/') . '/u', (string) file_get_contents(ABSPATH . 'lang/' . $lang . '.yaml')), 'Sprachschlüssel forms.settings.privacy_url_hint_legal (' . $lang . ')');
+    }
+    $cookieView = (string) file_get_contents(ABSPATH . 'admin/views/legal/cookies.php');
+    T::check(!str_contains($cookieView, "\$settings['cookie_policy_url'] ?? '/datenschutz'") && str_contains($cookieView, 'Leer = zugeordnete Datenschutzerklärung'), 'Cookie-Manager: Feld ohne Vorgabe /datenschutz, mit Hinweis');
+    $cookieModule = (string) file_get_contents(ABSPATH . 'admin/modules/legal/CookieManagerModule.php');
+    preg_match('/private function normalizePolicyUrl\(string \$url\): string\n    \{.*?\n    \}\n/s', $cookieModule, $m);
+    T::check(($m[0] ?? '') !== '' && !str_contains($m[0], '/datenschutz'), 'CookieManagerModule::normalizePolicyUrl(): leer bzw. ungültig = \'\' statt /datenschutz');
+    T::check(!str_contains($cookieModule, "\$post['cookie_policy_url'] ?? '/datenschutz'"), 'CookieManagerModule: fehlendes Feld = \'\'');
+    $consentService = (string) file_get_contents(ABSPATH . 'core/Services/CookieConsentService.php');
+    T::check(!str_contains($consentService, "return '/datenschutz';"), 'CookieConsentService: kein Rückfall auf /datenschutz');
+    $newsletter = (string) file_get_contents(ABSPATH . 'core/Services/Newsletter/NewsletterFrontendController.php');
+    preg_match('/private static function privacyUrl\(\): string\n    \{.*?\n    \}\n/s', $newsletter, $m);
+    T::check(($m[0] ?? '') !== '' && !str_contains($m[0], '/datenschutz') && str_contains($m[0], "return '';"), 'Newsletter: bei Fehler kein Link statt /datenschutz');
     $legal = (string) file_get_contents(ABSPATH . 'admin/modules/legal/LegalSitesModule.php');
     T::check(str_contains($legal, "set(\\CMS\\Services\\Forms\\FormSettings::GROUP, 'privacy_url', \$privacyPath)"), 'Rechtstexte: Zuordnung der Datenschutzerklärung setzt auch forms.privacy_url');
 });
@@ -383,6 +495,7 @@ T::run('PRIV-02/03/05: endgültiges Löschen über die Benutzerverwaltung entfer
     $after = pdCounts($pdo, $userId, $email, 'loeschbar');
     T::same(array_fill_keys(array_keys($after), 0), $after, 'keine Zeilen mehr: Formulare, Newsletter, Feeds, Uploads, Theme, Passwort-Links, Anmeldeversuche, Kontobezug der Statistik');
     T::same(2, (int) $pdo->query("SELECT COUNT(*) FROM cms_page_views WHERE page_slug = 'privacy-test'")->fetchColumn(), 'Seitenaufrufe bleiben (ohne Kontobezug)');
+    T::same(1, (int) $pdo->query("SELECT COUNT(*) FROM cms_feature_usage WHERE feature_key = 'member.profile' AND session_id = 'vk1:00' AND user_id IS NULL")->fetchColumn(), 'Funktionsnutzung bleibt (ohne Kontobezug)');
     T::check(!is_file((string) ($export['path'] ?? '')), 'Auskunftsdatei der Person gelöscht');
     T::check(!is_dir($site . '/uploads/member/user-' . $userId) && !is_dir($site . '/uploads/editorjs/user-' . $userId), 'Upload-Ordner des Mitglieds gelöscht');
     T::check(is_file($site . '/uploads/member/user-' . ($userId + 1000) . '/fremd.jpg'), 'Upload-Ordner anderer Konten bleiben');
@@ -495,6 +608,56 @@ T::run('PRIV-06: schwacher Schlüssel – SettingsService speichert kein Geheimn
     T::check(str_starts_with((string) pdOption($pdo, 'privacy_test.api_secret'), 'enc:') || !str_contains((string) pdOption($pdo, 'privacy_test.api_secret'), 'geheim'), 'verschlüsselt gespeichert');
 });
 
+T::run('PRIV-06: schwacher Schlüssel – Webhook-Empfänger ohne Geheimnis wird nicht angelegt, Geheimnis bleibt', static function () use ($pdo, $site): void {
+    $count = static fn (): int => (int) $pdo->query('SELECT COUNT(*) FROM cms_webhook_endpoints')->fetchColumn();
+    $before = $count();
+    $weak = pdWorker($site, 'weak', 'webhook-create');
+    T::same(false, $weak['result']['success'] ?? null, 'createEndpoint() meldet Misserfolg statt Ausnahme', $weak['_raw'] ?? '');
+    T::same(\CMS\Services\WeakEncryptionKeyException::MESSAGE, $weak['result']['error'] ?? null, 'Meldung nennt die Abhilfe');
+    T::same($before, $count(), 'kein (aktiver) Empfänger ohne Geheimnis angelegt');
+
+    $normal = pdWorker($site, 'normal', 'webhook-create');
+    T::check(!empty($normal['result']['success']) && (int) ($normal['result']['id'] ?? 0) > 0, 'Gegenprobe mit Installer-Schlüssel: Empfänger angelegt', $normal['_raw'] ?? '');
+    $id = (int) ($normal['result']['id'] ?? 0);
+    $stored = static fn (): string => (string) $pdo->query('SELECT secret_encrypted FROM cms_webhook_endpoints WHERE id = ' . $id)->fetchColumn();
+    $secretBefore = $stored();
+    T::check($secretBefore !== '', 'Geheimnis gespeichert');
+    $regenerate = pdWorker($site, 'weak', 'webhook-regenerate', ['id' => $id]);
+    T::same(false, $regenerate['result']['success'] ?? null, 'regenerateSecret() meldet Misserfolg statt Ausnahme', $regenerate['_raw'] ?? '');
+    T::same($secretBefore, $stored(), 'bisheriges Geheimnis bleibt');
+    $pdo->exec('DELETE FROM cms_webhook_endpoints WHERE id = ' . $id);
+});
+
+T::run('PRIV-06: schwacher Schlüssel – TOTP-Einrichtung zeigt eine Meldung statt einer Fehlerseite', static function () use ($base, $pdo, $site): void {
+    $userId = pdCreateMember($pdo, 'mfaschwach', 'mfaschwach@example.test');
+    $config = $site . '/config/app.php';
+    $original = (string) file_get_contents($config);
+    file_put_contents($config, pdWeakConfig($original));
+    try {
+        pdClearCache($site);
+        $jar = pdJar();
+        $login = pdLogin($base, $jar, 'mfaschwach', PD_MEMBER_PASSWORD);
+        T::same(302, $login['status'], 'Anmeldung mit schwacher Konfiguration', substr($login['body'], 0, 500));
+        $page = pdHttp($base, '/member/security', $jar);
+        T::same(200, $page['status'], '/member/security erreichbar');
+        preg_match('/name="action" value="totp_start">\s*<input type="hidden" name="csrf_token" value="([^"]+)"/', $page['body'], $m);
+        T::check(($m[1] ?? '') !== '', 'Formular „Authenticator einrichten“ mit CSRF-Token', pdExcerpt($page['body'], 'totp_start'));
+        $start = pdHttp($base, '/member/security', $jar, ['action' => 'totp_start', 'csrf_token' => $m[1] ?? '', 'current_password' => PD_MEMBER_PASSWORD]);
+        T::check(in_array($start['status'], [302, 303], true) && str_contains($start['location'], '/member/security'), 'totp_start: Weiterleitung zur Sicherheitsseite statt Fehlerseite (' . $start['status'] . ' ' . $start['location'] . ')', substr($start['body'], 0, 500));
+        $after = pdHttp($base, '/member/security', $jar);
+        T::check(str_contains($after['body'], 'Die Zwei-Faktor-Einrichtung mit Authenticator-App ist auf dieser Website gerade nicht möglich'), 'Sicherheitsseite zeigt die Meldung (member.security.totp_unavailable)', pdExcerpt($after['body'], 'alert'));
+        T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM cms_user_meta WHERE user_id = {$userId} AND meta_key IN ('mfa_pending_secret', 'mfa_secret')")->fetchColumn(), 'kein TOTP-Geheimnis gespeichert');
+
+        $setup = pdHttp($base, '/mfa-setup', $jar);
+        T::same(200, $setup['status'], '/mfa-setup: Seite statt Fehlerseite', substr($setup['body'], 0, 500));
+        T::check(str_contains($setup['body'], htmlspecialchars(\CMS\Services\WeakEncryptionKeyException::MFA_USER_MESSAGE)), '/mfa-setup: Hinweis statt QR-Code', pdExcerpt($setup['body'], 'cms-mfa'));
+        T::check(!str_contains($setup['body'], 'cms-mfa-secret') && !str_contains($setup['body'], 'name="totp_code"'), '/mfa-setup: kein Geheimnis, kein Formular');
+    } finally {
+        file_put_contents($config, $original);
+        pdClearCache($site);
+    }
+});
+
 T::run('Server-Log ohne PHP-Fehler', static function () use ($site): void {
     $log = (string) @file_get_contents($site . '/logs/server.log');
     preg_match_all('/PHP (Fatal error|Warning|Parse error|Deprecated).*$/m', $log, $matches);
@@ -552,6 +715,14 @@ function pdInstall(string $site, string $dbName, string $base): never
     exit($ok ? 0 : 1);
 }
 
+/** Konfiguration mit Platzhaltern in AUTH_KEY/SECURE_AUTH_KEY und ohne CMS_ENCRYPTION_KEY (wie worker.php `weak`, PRIV-06). */
+function pdWeakConfig(string $config): string
+{
+    $config = (string) preg_replace("/define\\('(AUTH_KEY|SECURE_AUTH_KEY)',\\s*'[^']*'\\);/", "define('$1', 'REPLACE_VIA_INSTALLER');", $config);
+
+    return (string) preg_replace("/^.*CMS_ENCRYPTION_KEY'.*$/m", '', $config);
+}
+
 function pdSetOption(\PDO $pdo, string $name, string $value): void
 {
     $pdo->prepare('INSERT INTO cms_settings (option_name, option_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE option_value = VALUES(option_value)')->execute([$name, $value]);
@@ -600,6 +771,11 @@ function pdSeedPersonalData(\PDO $pdo, string $site, int $userId, string $email,
     $pdo->prepare("INSERT INTO cms_theme_customizations (theme_slug, setting_category, setting_key, setting_value, user_id) VALUES ('cms-default', 'farben', 'akzent', '#f00', ?)")->execute([$userId]);
     $pdo->prepare('INSERT INTO cms_password_resets (email, token, expires_at) VALUES (?, ?, NOW() + INTERVAL 1 HOUR)')->execute([strtoupper($email), str_repeat('c', 64)]);
     $pdo->prepare("INSERT INTO cms_login_attempts (username, ip_address, action) VALUES (?, '203.0.113.9', 'login'), (?, '203.0.113.9', 'login')")->execute([$username, $email]);
+    // Kontobezogene Sperrschlüssel aus Auth/AuthManager (Konto-ID, MFA, Anmeldename).
+    $pdo->prepare("INSERT INTO cms_login_attempts (username, ip_address, action) VALUES (?, '203.0.113.9', 'login_account'), (?, '203.0.113.9', 'mfa_verify'), (?, '203.0.113.9', 'login_account')")
+        ->execute(['uid:' . $userId, 'user:' . $userId, 'login:' . mb_strtolower($username)]);
+    pdWorker($site, 'normal', 'feature-usage-table');
+    $pdo->prepare("INSERT INTO cms_feature_usage (feature_key, feature_label, feature_area, route_path, user_id, session_id, usage_date) VALUES ('member.profile', 'Profil', 'member', '/member/profile', ?, 'vk1:00', CURDATE())")->execute([$userId]);
     foreach (['member/user-' . $userId => 'foto.jpg', 'editorjs/user-' . $userId => 'bild.png', 'member/user-' . ($userId + 1000) => 'fremd.jpg'] as $dir => $file) {
         @mkdir($site . '/uploads/' . $dir, 0755, true);
         file_put_contents($site . '/uploads/' . $dir . '/' . $file, 'x');
@@ -627,6 +803,8 @@ function pdCounts(\PDO $pdo, int $userId, string $email, string $username): arra
         'theme_customizations' => $count('SELECT COUNT(*) FROM cms_theme_customizations WHERE user_id = ?', [$userId]),
         'password_resets' => $count('SELECT COUNT(*) FROM cms_password_resets WHERE LOWER(email) = ?', [$email]),
         'login_attempts' => $count('SELECT COUNT(*) FROM cms_login_attempts WHERE username IN (?, ?)', [$username, $email]),
+        'login_attempts_account_keys' => $count('SELECT COUNT(*) FROM cms_login_attempts WHERE username IN (?, ?, ?)', ['uid:' . $userId, 'user:' . $userId, 'login:' . mb_strtolower($username)]),
+        'feature_usage_user' => $count('SELECT COUNT(*) FROM cms_feature_usage WHERE user_id = ?', [$userId]),
         'page_views_user' => $count('SELECT COUNT(*) FROM cms_page_views WHERE user_id = ?', [$userId]),
     ];
 }

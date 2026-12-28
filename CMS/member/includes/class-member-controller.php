@@ -23,6 +23,7 @@ use CMS\Services\CoreModuleService;
 use CMS\Services\MediaService;
 use CMS\Services\MemberContentService;
 use CMS\Services\MemberService;
+use CMS\Services\WeakEncryptionKeyException;
 use CMS\Services\MessageService;
 use CMS\Services\Security\MfaEnforcementService;
 use CMS\Services\NotificationService;
@@ -1715,7 +1716,14 @@ final class MemberController
         }
 
         if ($action === 'totp_start') {
-            $setup = TotpAdapter::instance()->startSetup($userId, $this->getDisplayName());
+            try {
+                $setup = TotpAdapter::instance()->startSetup($userId, $this->getDisplayName());
+            } catch (WeakEncryptionKeyException) {
+                // Audit 4.3.6 (PRIV-06): ohne sicheren Schlüssel kein neues TOTP-Geheimnis; Meldung statt Fehlerseite.
+                unset($_SESSION['member_totp_setup']);
+                $this->flash('danger', MemberI18n::t('member.security.totp_unavailable'));
+                $this->redirect('/member/security');
+            }
             $_SESSION['member_totp_setup'] = $setup;
             $this->flash('info', MemberI18n::t('member.security.totp_prepared'), $setup);
             $this->redirect('/member/security');
@@ -1725,7 +1733,13 @@ final class MemberController
             $code = trim((string)($_POST['totp_code'] ?? ''));
             // Nur das in dieser Sitzung per Passwort gestartete Setup darf bestätigt werden.
             $sessionSecret = (string)($_SESSION['member_totp_setup']['secret'] ?? '');
-            $confirmed = $sessionSecret !== '' && TotpAdapter::instance()->confirmSetup($userId, $code, $sessionSecret);
+            try {
+                $confirmed = $sessionSecret !== '' && TotpAdapter::instance()->confirmSetup($userId, $code, $sessionSecret);
+            } catch (WeakEncryptionKeyException) {
+                unset($_SESSION['member_totp_setup']);
+                $this->flash('danger', MemberI18n::t('member.security.totp_unavailable'));
+                $this->redirect('/member/security');
+            }
             if ($confirmed) {
                 unset($_SESSION['member_totp_setup']);
                 $codes = BackupCodesManager::instance()->generate($userId);

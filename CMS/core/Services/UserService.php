@@ -417,7 +417,13 @@ class UserService {
             // Meta-Daten, Favoriten und Benachrichtigungen werden durch CASCADE gelöscht; alles Übrige mit Personenbezug
             // und ohne Fremdschlüssel (Passkeys, SSO-Verknüpfungen, Passwort-Verlauf, Abos, Sitzungsregister …) hier.
             try {
-                UserDataEraser::erase($this->db->getPdo(), $this->prefix, $user_id, [(string) ($user->email ?? ''), (string) ($user->username ?? '')]);
+                // Audit 4.3.6 (PRIV-05): auch die kontobezogenen Schlüssel der Anmeldeversuche (uid:, user:, login: …).
+                UserDataEraser::erase(
+                    $this->db->getPdo(),
+                    $this->prefix,
+                    $user_id,
+                    UserDataEraser::accountIdentifiers($user_id, (string) ($user->email ?? ''), (string) ($user->username ?? ''))
+                );
                 UserDataEraser::anonymizeComments($this->db->getPdo(), $this->prefix, $user_id);
             } catch (\Throwable) {
                 // Die Konto-Löschung selbst ist erfolgt; Reste bereinigt der nächste Aufruf bzw. die Datenaufbewahrung.

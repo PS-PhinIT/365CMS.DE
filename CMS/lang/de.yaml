@@ -775,7 +775,6 @@ default:
   "forms.settings.retention_overview": "Alle Löschfristen"
   "forms.settings.section_privacy": "Datenschutz"
   "forms.settings.privacy_url": "Datenschutzerklärung"
-  "forms.settings.privacy_url_hint": "Pfad oder vollständige Adresse."
   "forms.settings.consent_text": "Einwilligungstext"
   "forms.settings.consent_hint": "Leer = Standardtext. {privacy} wird zum Link auf die Datenschutzerklärung. Der Wortlaut wird je Eingang als Nachweis gespeichert."
   "forms.settings.section_uploads": "Datei-Uploads"
@@ -4144,3 +4143,5 @@ default:
   "retention.rule.community.revisions": "Community: Bearbeitungsverlauf"
   "retention.rule.community.revisions_desc": "Frühere Fassungen von Beiträgen; die jüngste bleibt."
   "editorjs.image.removed": "Bild entfernt"
+  "forms.settings.privacy_url_hint_legal": "Pfad oder vollständige Adresse. Leer = zugeordnete Datenschutzerklärung (Recht → Rechtstexte)."
+  "member.security.totp_unavailable": "Die Zwei-Faktor-Einrichtung mit Authenticator-App ist auf dieser Website gerade nicht möglich, weil kein sicherer Schlüssel für gespeicherte Geheimnisse konfiguriert ist. Bitte wende dich an die Administration oder richte einen Passkey ein."

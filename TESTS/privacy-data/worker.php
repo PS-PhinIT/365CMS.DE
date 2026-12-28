@@ -106,6 +106,19 @@ switch ($action) {
             'summary' => \CMS\Services\Security\StoredSecretKeyReport::summarize($report->collect()),
         ]);
 
+    case 'feature-usage-table':
+        \CMS\Services\FeatureUsageService::getInstance();
+        $out(['ok' => true]);
+
+    case 'webhook-create':
+        // Auflösung des Ziels fest auf eine öffentliche Adresse (ohne DNS); verschlüsselt wird wie im Betrieb.
+        $service = new \CMS\Services\Webhooks\WebhookService(null, null, null, null, null, null, static fn (string $host): array => ['93.184.216.34']);
+        $events = array_keys(\CMS\Services\Webhooks\WebhookService::events());
+        $out(['result' => $service->createEndpoint('Datenschutz-Test', 'https://hooks.example.com/privacy', [$events[0]], 1)]);
+
+    case 'webhook-regenerate':
+        $out(['result' => \CMS\Services\Webhooks\WebhookService::getInstance()->regenerateSecret((int) $args['id'])]);
+
     default:
         $out(['error' => 'unbekannte Aktion ' . $action]);
 }

@@ -775,7 +775,6 @@ default:
   "forms.settings.retention_overview": "All retention periods"
   "forms.settings.section_privacy": "Privacy"
   "forms.settings.privacy_url": "Privacy policy"
-  "forms.settings.privacy_url_hint": "Path or full address."
   "forms.settings.consent_text": "Consent text"
   "forms.settings.consent_hint": "Empty = default text. {privacy} becomes the link to the privacy policy. The wording is stored with every submission as proof."
   "forms.settings.section_uploads": "File uploads"
@@ -4144,3 +4143,5 @@ default:
   "retention.rule.community.revisions": "Community: edit history"
   "retention.rule.community.revisions_desc": "Earlier versions of posts; the latest one is kept."
   "editorjs.image.removed": "Image removed"
+  "forms.settings.privacy_url_hint_legal": "Path or full address. Empty = assigned privacy policy."
+  "member.security.totp_unavailable": "Setting up two-factor authentication with an authenticator app is currently not possible on this site because no secure key for stored secrets is configured. Please contact the administrators or set up a passkey instead."

@@ -4,9 +4,9 @@
  * auf `users` haben und Personenbezug tragen: Sitzungsregister (IP, User-Agent), Passkeys, SSO-Verknüpfungen,
  * Passwort-Verlauf, Abos samt Nutzung, Gruppenzuordnung, KI-Nutzung und kontobezogene Theme-Anpassungen.
  *
- * Audit 4.3.6 (PRIV-05, Entscheidung F8-11): Seitenaufrufe und Core Web Vitals verlieren den Kontobezug (`user_id` NULL,
- * die Zeile bleibt für die Statistik), offene Passwort-Links und Anmeldeversuche der Adresse bzw. des Benutzernamens
- * werden gelöscht (`erase()` mit Kennungen), ebenso die Upload-Ordner `uploads/member/user-<id>` und
+ * Audit 4.3.6 (PRIV-05, Entscheidung F8-11): Seitenaufrufe, Core Web Vitals und Funktionsnutzung verlieren den Kontobezug
+ * (`user_id` NULL, die Zeile bleibt für die Statistik), offene Passwort-Links und Anmeldeversuche des Kontos werden gelöscht
+ * (`erase()` mit den Kennungen aus `accountIdentifiers()`), ebenso die Upload-Ordner `uploads/member/user-<id>` und
  * `uploads/editorjs/user-<id>` samt Medienzeilen (`eraseMemberUploads()`). Beiträge, die solche Bilder einbinden,
  * zeigen statt des Bildes einen Platzhalter (EditorJsRenderer).
  *
@@ -56,6 +56,7 @@ final class UserDataEraser
         // Audit 4.3.6 (PRIV-05): Statistikzeilen bleiben, der Kontobezug geht.
         'page_views' => 'user_id',
         'core_web_vitals' => 'user_id',
+        'feature_usage' => 'user_id',
     ];
 
     /**
@@ -74,7 +75,44 @@ final class UserDataEraser
     public const COMMENT_AUTHOR_PLACEHOLDER = 'Gelöschtes Konto';
 
     /**
-     * @param list<string> $identifiers E-Mail-Adresse und Benutzername des Kontos (seit 4.3.6, für BY_IDENTIFIER); leere Werte
+     * Audit 4.3.6 (PRIV-05): Kennungen eines Kontos für BY_IDENTIFIER. Neben Adresse und Benutzername auch die Schlüssel, unter
+     * denen Auth und AuthManager Anmeldeversuche und Sperren mit IP-Adresse speichern (`uid:<id>`, `user:<id>`,
+     * `login:<name>`, `regname:<name>`, `regnotice:<adresse>`). Kennungen über Security::RATE_LIMIT_IDENTIFIER_MAX_LENGTH
+     * stehen dort als SHA-256 (Security::normalizeRateLimitIdentifier()); sie werden ebenso umgerechnet, in der Schreibweise
+     * des Kontos und klein geschrieben.
+     *
+     * @return list<string>
+     */
+    public static function accountIdentifiers(int $userId, string $email, string $username): array
+    {
+        $email = trim($email);
+        $username = trim($username);
+        $plain = [$email, $username, mb_strtolower($email, 'UTF-8'), mb_strtolower($username, 'UTF-8')];
+        if ($userId > 0) {
+            array_push($plain, 'uid:' . $userId, 'user:' . $userId);
+        }
+        foreach (['login:' => [$email, $username], 'regname:' => [$username], 'regnotice:' => [$email]] as $prefix => $values) {
+            foreach ($values as $value) {
+                if ($value !== '') {
+                    $plain[] = $prefix . mb_strtolower($value, 'UTF-8');
+                }
+            }
+        }
+
+        $identifiers = [];
+        foreach ($plain as $value) {
+            if ($value === '' || str_ends_with($value, ':')) {
+                continue;
+            }
+            $identifiers[] = $value;
+            $identifiers[] = \CMS\Security::normalizeRateLimitIdentifier($value);
+        }
+
+        return array_values(array_unique($identifiers));
+    }
+
+    /**
+     * @param list<string> $identifiers E-Mail-Adresse und Benutzername des Kontos (seit 4.3.6 accountIdentifiers()) (seit 4.3.6, für BY_IDENTIFIER); leere Werte
      *                                  werden ignoriert
      * @return array<string, int> Tabelle (ohne Präfix) => gelöschte Zeilen (bei NULLIFY: geänderte Zeilen); fehlende
      *                            Tabellen fehlen im Ergebnis
@@ -187,19 +225,46 @@ final class UserDataEraser
     /**
      * Zeigt die Adresse auf eine Datei unter `uploads/member/user-<id>/` bzw. `uploads/editorjs/user-<id>/`, die es nicht
      * mehr gibt (Konto endgültig gelöscht)? Inhalte zeigen dann einen Platzhalter statt eines kaputten Bildes (F8-11).
+     *
+     * Nur Adressen dieser Website (ohne Host oder mit dem Host von SITE_URL bzw. `$siteHost`); Bilder fremder Server bleiben.
+     * Der Pfad wird vor der Prüfung dekodiert; `..`, `%`, Backslash, Steuerzeichen und leere Segmente gelten nie als entfernt,
+     * damit der Platzhalter nichts über Dateien außerhalb des Mitgliedsordners verrät.
      */
-    public static function isRemovedMemberUpload(string $url, ?string $uploadRoot = null): bool
+    public static function isRemovedMemberUpload(string $url, ?string $uploadRoot = null, ?string $siteHost = null): bool
     {
-        $path = (string) parse_url($url, PHP_URL_PATH);
-        if (preg_match('#/uploads/((?:member|editorjs)/user-\d+/[^?\#]+)$#', $path, $matches) !== 1 || str_contains($matches[1], '..')) {
+        $parts = parse_url(trim($url));
+        if (!is_array($parts)) {
+            return false;
+        }
+        $host = strtolower((string) ($parts['host'] ?? ''));
+        if ($host !== '') {
+            $siteHost ??= defined('SITE_URL') ? (string) parse_url((string) SITE_URL, PHP_URL_HOST) : '';
+            if ($siteHost === '' || $host !== strtolower($siteHost)) {
+                return false;
+            }
+        }
+        $path = rawurldecode((string) ($parts['path'] ?? ''));
+        if (preg_match('#^(?:/[^/]+)*/uploads/((?:member|editorjs)/user-\d+/[^/][^?\#]*)$#D', $path, $matches) !== 1) {
+            return false;
+        }
+        $relative = $matches[1];
+        if (str_contains($relative, '..') || str_contains($relative, '%') || str_contains($relative, '\\') || str_contains($relative, '//')
+            || preg_match('/[\x00-\x1f\x7f]/', $relative) === 1) {
             return false;
         }
         $uploadRoot ??= defined('UPLOAD_PATH') ? (string) UPLOAD_PATH : '';
-        if ($uploadRoot === '' || !is_dir($uploadRoot)) {
+        $root = $uploadRoot !== '' ? realpath(rtrim($uploadRoot, '/\\')) : false;
+        if ($root === false || !is_dir($root)) {
+            return false;
+        }
+        $file = $root . '/' . $relative;
+        // Liegt der Ordner (noch) außerhalb des Upload-Verzeichnisses (symbolische Verknüpfung), entscheidet nicht diese Datei.
+        $parent = realpath(dirname($file));
+        if ($parent !== false && !str_starts_with($parent . '/', $root . '/')) {
             return false;
         }
 
-        return !is_file(rtrim($uploadRoot, '/\\') . '/' . rawurldecode($matches[1]));
+        return !is_file($file);
     }
 
     private static function countFiles(string $directory): int

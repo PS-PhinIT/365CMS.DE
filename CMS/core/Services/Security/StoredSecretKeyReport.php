@@ -125,11 +125,13 @@ final class StoredSecretKeyReport
 
         // Audit 4.3.6 (PRIV-06): Ohne CMS_ENCRYPTION_KEY und mit Platzhaltern in AUTH_KEY/SECURE_AUTH_KEY ist der Hauptschlüssel aus
         // öffentlich bekannten Texten ableitbar; ein Datenbankabzug genügt dann zum Entschlüsseln. Vorher nur im Backup-Status.
+        // Backups verschlüsselt CryptoService::encryptFile() bewusst weiter: Eine Sperre brächte keinen Schutz (ein so verschlüsseltes
+        // Backup ist so lesbar wie ein unverschlüsseltes, das ohnehin zulässig ist), würde aber die Sicherung stoppen.
         if (!empty($report['weak_key'])) {
             return [
                 'status' => 'critical',
                 'detail' => sprintf(
-                    'Kein sicherer Schlüssel konfiguriert: CMS_ENCRYPTION_KEY fehlt und AUTH_KEY/SECURE_AUTH_KEY sind leer oder Platzhalter der Vorlage. Der Schlüssel ist öffentlich ableitbar, neue Geheimnisse (Passwörter, TOTP, Webhook-Geheimnisse) werden deshalb nicht gespeichert. In config/app.php einen zufälligen CMS_ENCRYPTION_KEY setzen (64 Hex-Zeichen); vorhandene Geheimnisse (%d) werden danach umgeschlüsselt. Kann ein Datenbankabzug in fremde Hände gelangt sein, die Geheimnisse beim jeweiligen Anbieter erneuern.',
+                    'Kein sicherer Schlüssel konfiguriert: CMS_ENCRYPTION_KEY fehlt und AUTH_KEY/SECURE_AUTH_KEY sind leer oder Platzhalter der Vorlage. Der Schlüssel ist öffentlich ableitbar, neue Geheimnisse (Passwörter, TOTP, Webhook-Geheimnisse) werden deshalb nicht gespeichert. Verschlüsselte Backups werden weiter erstellt, sind mit diesem Schlüssel aber nicht geschützt (wie unverschlüsselte). In config/app.php einen zufälligen CMS_ENCRYPTION_KEY setzen (64 Hex-Zeichen); vorhandene Geheimnisse (%d) werden danach umgeschlüsselt. Kann ein Datenbankabzug in fremde Hände gelangt sein, die Geheimnisse beim jeweiligen Anbieter erneuern.',
                     (int) ($report['total'] ?? 0)
                 ) . $unavailableHint,
             ];

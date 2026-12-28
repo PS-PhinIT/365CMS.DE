@@ -634,19 +634,11 @@ final class CookieConsentService
     private function sanitizeUrl(string $url): string
     {
         $url = trim($url);
-        if ($url === '') {
-            return '/datenschutz';
-        }
-
-        if (str_starts_with($url, '/')) {
+        if ($url === '' || str_starts_with($url, '/') || filter_var($url, FILTER_VALIDATE_URL)) {
             return $url;
         }
 
-        if (filter_var($url, FILTER_VALIDATE_URL)) {
-            return $url;
-        }
-
-        return '/datenschutz';
+        return '';
     }
 
     private function sanitizeOptionalUrl(string $url): string

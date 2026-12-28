@@ -22,6 +22,9 @@ namespace CMS\Services;
 
 use CMS\AuditLogger;
 use CMS\Logger;
+use CMS\Services\Community\CommunityPrivacy;
+use CMS\Services\Forms\FormPrivacyService;
+use CMS\Services\Newsletter\NewsletterPrivacy;
 use CMS\Services\Payments\InvoicePrivacy;
 
 if (!defined('ABSPATH')) {
@@ -30,14 +33,20 @@ if (!defined('ABSPATH')) {
 
 final class PrivacyExportFiles
 {
-    /** Bereich im privaten Speicher => Muster der Dateinamen (wie in den jeweiligen Diensten). */
+    /** Bereich im privaten Speicher (EXPORT_AREA der Dienste) => Muster der Dateinamen (wie in den jeweiligen Diensten). */
     public const AREAS = [
-        'privacy/account-exports' => '/^account-\d{8}-\d{6}-[a-f0-9]{12}\.json$/D',
-        'invoices/privacy-exports' => '/^invoices-\d{8}-\d{6}-[a-f0-9]{12}\.json$/D',
-        'forms/privacy-exports' => '/^forms-\d{8}-\d{6}-[a-f0-9]{12}\.json$/D',
-        'newsletter/privacy-exports' => '/^newsletter-\d{8}-\d{6}-[a-f0-9]{12}\.json$/D',
-        'community/privacy-exports' => '/^community-\d{8}-\d{6}-[a-f0-9]{12}\.json$/D',
+        AccountPrivacyExport::EXPORT_AREA => '/^account-\d{8}-\d{6}-[a-f0-9]{12}\.json$/D',
+        InvoicePrivacy::EXPORT_AREA => '/^invoices-\d{8}-\d{6}-[a-f0-9]{12}\.json$/D',
+        FormPrivacyService::EXPORT_AREA => '/^forms-\d{8}-\d{6}-[a-f0-9]{12}\.json$/D',
+        NewsletterPrivacy::EXPORT_AREA => '/^newsletter-\d{8}-\d{6}-[a-f0-9]{12}\.json$/D',
+        CommunityPrivacy::EXPORT_AREA => '/^community-\d{8}-\d{6}-[a-f0-9]{12}\.json$/D',
     ];
+
+    /**
+     * Objekt unter dem Schlüssel `subject`; Zeichenketten darin (auch mit `{`, `}` oder maskierten Anführungszeichen, etwa in
+     * einer E-Mail-Adresse) werden als Ganzes übersprungen.
+     */
+    private const SUBJECT_PATTERN = '/"subject"\s*:\s*(\{(?:[^{}"]|"(?:[^"\\\\]|\\\\.)*")*\})/s';
 
     private const SUBJECT_READ_BYTES = 8192;
 
@@ -125,7 +134,7 @@ final class PrivacyExportFiles
     private static function readSubject(string $path): ?array
     {
         $head = @file_get_contents($path, false, null, 0, self::SUBJECT_READ_BYTES);
-        if (!is_string($head) || preg_match('/"subject"\s*:\s*(\{[^{}]*\})/', $head, $matches) !== 1) {
+        if (!is_string($head) || preg_match(self::SUBJECT_PATTERN, $head, $matches) !== 1) {
             return null;
         }
         $subject = json_decode($matches[1], true);
