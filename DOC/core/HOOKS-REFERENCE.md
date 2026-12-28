@@ -54,7 +54,7 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | `before_footer` / `after_footer` | Action | – | um `footer.php` (`before_footer` einmal je Request) |
 | `body_end` | Action | – | vor `</body>` (einmal je Request; Theme `footer.php` bzw. `ThemeManager`, Mitgliederbereich, Admin, Feed-Einbettung): Skripte wie Consent-Banner, Web Vitals, PhotoSwipe |
 | `content_render` | Filter | `$html, $type, $id` | gerenderter Seiten-/Beitragsinhalt (`Router::prepareRenderableContent()`) |
-| `cms_editorjs_content_styles` | Filter | `bool $load` | seit 4.3.6: `editorjs-content.css` im `<head>` auch ohne gerenderten Editor.js-Inhalt ausgeben (`true`). Standard: nur wenn die Anfrage Editor.js-Inhalt rendert; danach gerenderter Inhalt bekommt die Datei über `body_end` |
+| `cms_editorjs_content_styles` | Filter | `bool $load` | seit 4.3.6: `editorjs-content.css` im `<head>` auch ohne gerenderten Editor.js-Inhalt ausgeben (`true`). Standard: nur wenn die Anfrage Editor.js-Inhalt rendert; danach gerenderter Inhalt bekommt Datei und kritische Regeln über `body_end` |
 | `register_menu_locations` | Filter | `$locations` | Menüpositionen ergänzen |
 | `site_favicon_default` | Filter | `$relativePath` | Standard-Favicon |
 | `local_font_slugs` | Filter | `$slugs` | lokal ausgelieferte Schriften |
@@ -194,6 +194,7 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | `cms_knowledgebase_entry_saved` | Action | `int $id` | Knowledgebase-Eintrag angelegt, gespeichert oder aus dem Papierkorb geholt |
 | `cms_knowledgebase_entry_trashed` | Action | `int $id` | Knowledgebase-Eintrag in den Papierkorb gelegt |
 | `cms_knowledgebase_entry_deleted` | Action | `int $id` | Knowledgebase-Eintrag endgültig gelöscht |
+| `cms_kb_linking_version_ttl` | Filter | `int $seconds` | seit 4.3.6: Sekunden, die der Stand der Knowledgebase-Einträge für die Auto-Verlinkung im Cache liegt (Standard 60, `0` = bei jeder Anfrage neu bestimmen). Schreibwege des Repositorys verwerfen ihn sofort |
 | `cms_newsletter_subscribed` | Action | `int $subscriberId` | Newsletter-Abonnent aktiv (bestätigt, angelegt oder reaktiviert) |
 | `cms_newsletter_unsubscribed` | Action | `int $subscriberId` | Abonnent abgemeldet |
 | `cms_newsletter_subscriber_deleted` | Action | `int $subscriberId` | Abonnent endgültig gelöscht |

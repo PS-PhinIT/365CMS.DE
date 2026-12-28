@@ -93,7 +93,8 @@ final class SiteSearchService
         'language', 'lang', 'mime', 'extension', 'size', 'target', 'rel', 'class', 'tunes',
     ];
 
-    private const FOLD_MAP = [
+    /** Ersetzungen von fold() nach der Kleinschreibung; SearchService faltet Indexbegriffe für die Vorauswahl damit. */
+    public const FOLD_MAP = [
         'ä' => 'a', 'ö' => 'o', 'ü' => 'u', 'ß' => 'ss', 'à' => 'a', 'á' => 'a', 'â' => 'a',
         'ã' => 'a', 'å' => 'a', 'æ' => 'ae', 'ç' => 'c', 'è' => 'e', 'é' => 'e', 'ê' => 'e',
         'ë' => 'e', 'ì' => 'i', 'í' => 'i', 'î' => 'i', 'ï' => 'i', 'ñ' => 'n', 'ò' => 'o',
@@ -130,9 +131,12 @@ final class SiteSearchService
      * in Kleinschreibung für die LIKE-Vorauswahl. Groß-/Kleinschreibung und Akzente (ä = a) gleicht dort die
      * Kollation aus (utf8mb4_unicode_ci), ß = ss und Umschreibungen wie ae = ä aber nicht: LIKE vergleicht
      * zeichenweise. Dafür prüft die Vorauswahl je Wort zusätzlich die Varianten aus likeVariants() und der
-     * Textabgleich die aus termVariants() (Audit 4.3.6 CORE-11).
+     * Textabgleich die aus termVariants() (Audit 4.3.6 CORE-11), in beide Richtungen: „Mueller“ findet „Müller“ und
+     * „Müller“ findet „Mueller“.
      *
-     * @return array{query:string, terms:list<string>, words:list<string>}
+     * `variants` nennt je Begriff weitere gefaltete Schreibweisen aus der Eingabe (Umlaut als ae/oe/ue: „müller“ → „mueller“).
+     *
+     * @return array{query:string, terms:list<string>, words:list<string>, variants:array<string, list<string>>}
      */
     public static function parseQuery(string $query): array
     {
@@ -154,6 +158,7 @@ final class SiteSearchService
 
         $terms = [];
         $words = [];
+        $variants = [];
         foreach ($chunks as $chunk) {
             $term = trim(self::fold($chunk), self::TRIM_CHARACTERS);
             if (mb_strlen($term) < 2 || isset($terms[$term])) {
@@ -161,6 +166,14 @@ final class SiteSearchService
             }
 
             $terms[$term] = true;
+            // „Müller“ findet auch „Mueller“: Umlaut als Umschreibung, gefaltet wie der Text (CORE-11).
+            $lowerChunk = mb_strtolower($chunk, 'UTF-8');
+            if (preg_match('/[äöü]/u', $lowerChunk) === 1) {
+                $expanded = trim(self::fold(str_replace(['ä', 'ö', 'ü'], ['ae', 'oe', 'ue'], $lowerChunk)), self::TRIM_CHARACTERS);
+                if ($expanded !== $term) {
+                    $variants[$term] = [$expanded];
+                }
+            }
             foreach (preg_split('/[\s\p{Pd}_]+/u', mb_strtolower($chunk, 'UTF-8'), -1, PREG_SPLIT_NO_EMPTY) ?: [] as $word) {
                 $word = trim($word, self::TRIM_CHARACTERS);
                 if (mb_strlen($word) >= 2) {
@@ -178,6 +191,7 @@ final class SiteSearchService
             'query' => $query,
             'terms' => array_map('strval', array_keys($terms)),
             'words' => array_map('strval', array_slice(array_keys($words), 0, self::MAX_TERMS * 2)),
+            'variants' => $variants,
         ];
     }
 
@@ -198,8 +212,9 @@ final class SiteSearchService
     }
 
     /**
-     * Schreibweisen eines Worts für die LIKE-Vorauswahl (Audit 4.3.6 CORE-11): das Wort selbst, ß ↔ ss und die
-     * Umschreibungen ae/oe/ue als Umlaut. „Strasse“ findet so „Straße“, „STRASSE“ ebenso, „Mueller“ findet „Müller“.
+     * Schreibweisen eines Worts für die LIKE-Vorauswahl (Audit 4.3.6 CORE-11): das Wort selbst, ß ↔ ss, die
+     * Umschreibungen ae/oe/ue als Umlaut und Umlaute als ae/oe/ue. „Strasse“ findet so „Straße“, „STRASSE“ ebenso,
+     * „Mueller“ findet „Müller“ und „Müller“ findet „Mueller“.
      *
      * @return list<string>
      */
@@ -210,21 +225,34 @@ final class SiteSearchService
         if (preg_match('/[aou]e/u', $word) === 1) {
             $variants[] = str_replace(['ae', 'oe', 'ue'], ['ä', 'ö', 'ü'], $word);
         }
+        if (preg_match('/[äöü]/u', $word) === 1) {
+            foreach ($variants as $variant) {
+                $variants[] = str_replace(['ä', 'ö', 'ü'], ['ae', 'oe', 'ue'], $variant);
+            }
+        }
 
         return array_values(array_unique($variants));
     }
 
     /**
-     * Gefaltete Schreibweisen eines Suchbegriffs für den Textabgleich: der Begriff und, falls er ae/oe/ue enthält, dieselbe
-     * Folge mit gefaltetem Umlaut („mueller“ → „muller“, wie „Müller“ gefaltet). ß ist bereits als ss gefaltet.
+     * Gefaltete Schreibweisen eines Suchbegriffs für den Textabgleich: der Begriff, falls er ae/oe/ue enthält dieselbe
+     * Folge mit gefaltetem Umlaut („mueller“ → „muller“, wie „Müller“ gefaltet), dazu `$extra` aus parseQuery()['variants']
+     * („müller“ → „mueller“). ß ist bereits als ss gefaltet.
      *
+     * @param list<string> $extra
      * @return list<string>
      */
-    public static function termVariants(string $term): array
+    public static function termVariants(string $term, array $extra = []): array
     {
         $variants = [$term];
         if (preg_match('/[aou]e/u', $term) === 1) {
             $variants[] = str_replace(['ae', 'oe', 'ue'], ['a', 'o', 'u'], $term);
+        }
+        foreach ($extra as $variant) {
+            $variant = (string) $variant;
+            if ($variant !== '') {
+                $variants[] = $variant;
+            }
         }
 
         return array_values(array_unique($variants));
@@ -373,7 +401,7 @@ final class SiteSearchService
      * `_search_date`. Optional `index` = `['type' => …, 'locale' => …]`: Treffer des Suchindex werden
      * zusätzlich geprüft; Treffer nur über die Grundform zählen halb.
      *
-     * @param array{query:string, terms:list<string>, words:list<string>} $parsed
+     * @param array{query:string, terms:list<string>, words:list<string>, variants?:array<string, list<string>>} $parsed
      * @param array{table:string, alias:string, where:string, params?:list<mixed>, title:list<string>, excerpt:list<string>, content:list<string>, date:list<string>, index?:array{type:string, locale:string}} $source
      * @return list<array<string, mixed>>
      */
@@ -456,7 +484,7 @@ final class SiteSearchService
             $body = self::fold(self::plainText(self::firstValue($row, $source['content'])));
             $terms = $parsed['terms'];
             $weight = 1.0;
-            $variantTerms = self::matchingVariants($title . ' ' . $excerpt . ' ' . $body, $terms);
+            $variantTerms = self::matchingVariants($title . ' ' . $excerpt . ' ' . $body, $terms, $parsed['variants'] ?? []);
             if ($variantTerms !== null) {
                 $terms = $variantTerms;
             } else {
@@ -491,9 +519,10 @@ final class SiteSearchService
      * Wie matchesAll(), je Begriff aber auch mit den Schreibweisen aus termVariants().
      *
      * @param list<string> $terms
+     * @param array<string, list<string>> $variants weitere Schreibweisen je Begriff (parseQuery()['variants'])
      * @return list<string>|null die gefundenen Schreibweisen; null = nicht alle Begriffe enthalten
      */
-    private static function matchingVariants(string $foldedText, array $terms): ?array
+    private static function matchingVariants(string $foldedText, array $terms, array $variants = []): ?array
     {
         if ($terms === []) {
             return null;
@@ -502,7 +531,7 @@ final class SiteSearchService
         $matched = [];
         foreach ($terms as $term) {
             $found = null;
-            foreach (self::termVariants($term) as $variant) {
+            foreach (self::termVariants($term, $variants[$term] ?? []) as $variant) {
                 if (self::containsTerm($foldedText, $variant)) {
                     $found = $variant;
                     break;
@@ -521,7 +550,7 @@ final class SiteSearchService
      * IDs, auf die der Suchindex die LIKE-Vorauswahl beschränkt (Audit 4.3.6 PERF-22), oder null für den LIKE-Rückfall
      * (keine Indexangabe, Index fehlt oder ist nicht lesbar, zu viele Kandidaten).
      *
-     * @param array{query:string, terms:list<string>, words:list<string>} $parsed
+     * @param array{query:string, terms:list<string>, words:list<string>, variants?:array<string, list<string>>} $parsed
      * @param array<string, mixed> $source
      * @return list<int>|null
      */
@@ -713,7 +742,7 @@ final class SiteSearchService
     /**
      * IDs aus dem Suchindex der Quelle (leer ohne `index` oder ohne aktiven Index).
      *
-     * @param array{query:string, terms:list<string>, words:list<string>} $parsed
+     * @param array{query:string, terms:list<string>, words:list<string>, variants?:array<string, list<string>>} $parsed
      * @param array<string, mixed> $source
      * @return array<int, true>
      */

@@ -1640,6 +1640,7 @@ default:
   "search_index.state_current": "Aktuell"
   "search_index.state_diverging": "Abweichend"
   "search_index.state_missing": "Fehlt"
+  "search_index.state_outdated": "Neuaufbau nötig"
   "search_index.rebuild_title": "Index neu aufbauen"
   "search_index.rebuild_intro": "Baut den Suchindex aller Sprachen in Blöcken neu auf. Der Vorgang lässt sich pausieren und später fortsetzen; die Suche bleibt währenddessen nutzbar."
   "search_index.rebuild_recommended": "Für mindestens eine Sprache weicht der Index vom Inhaltsbestand ab. Ein Neuaufbau wird empfohlen."

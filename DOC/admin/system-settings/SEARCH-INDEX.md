@@ -38,7 +38,8 @@ Seit 4.3.6 grenzt der Index die Seitensuche `/search` für Seiten und Beiträge 
 deren Wörter im Index jeden Suchbegriff enthalten, dazu Inhalte, die in den letzten zwei Stunden veröffentlicht wurden
 (geplante Beiträge kommen erst mit dem stündlichen Abgleich in den Index). Welche Treffer erscheinen und in welcher
 Reihenfolge, bestimmt weiter der sichtbare Text; solange der Index aktuell ist, ändert er die Ergebnisse nicht, nur den
-Aufwand. Speichern im Admin aktualisiert den Index sofort; Änderungen ohne Hook (z. B. direkt in der Datenbank) findet die
+Aufwand. Dafür vergleicht die Vorauswahl gefaltet (klein, ohne Akzente, `ß` als `ss`) und nimmt Titel, ganzen Auszug und Inhalt
+auf. Speichern im Admin aktualisiert den Index sofort; Änderungen ohne Hook (z. B. direkt in der Datenbank) findet die
 Suche erst nach dem stündlichen Abgleich oder einem Neuaufbau.
 
 - Ohne Index (noch nie aufgebaut, Datei fehlt) oder wenn ein Begriff mehr als 5.000 Dokumente trifft, durchsucht die Suche
@@ -47,9 +48,11 @@ Suche erst nach dem stündlichen Abgleich oder einem Neuaufbau.
   Durchläufe gleichzeitig (Filter `cms_search_scan_concurrency`, Sperrdateien `cache/search-scan-<n>.lock`; eine weitere
   Anfrage wartet bis zu 2 s). Läuft das Limit ab oder wird kein Platz frei, fehlen die Treffer dieser Quelle; das
   Protokoll nennt dann `search:reindex`.
-- Groß-/Kleinschreibung, Umlaute (`Müller` = `Mueller`) und `ß`/`ss` (`Straßenbau` = `STRASSENBAU`) gelten als gleich.
-- Nach einem Upgrade auf 4.3.6 einmal *Neu aufbauen* bzw. `php CMS/cli.php search:reindex` ausführen, falls der Index nie
-  aufgebaut wurde.
+- Groß-/Kleinschreibung, Akzente (`cafe` = `Café`, `senor` = `Señor`), Umlaute und ihre Umschreibung in beide Richtungen
+  (`Müller` = `Mueller`) und `ß`/`ss` (`Straßenbau` = `STRASSENBAU`) gelten als gleich, mit und ohne Index.
+- Nach einem Upgrade auf 4.3.6 einmal *Neu aufbauen* bzw. `php CMS/cli.php search:reindex` ausführen. Indizes aus älteren
+  Versionen enthalten lange Auszüge nur gekürzt; der Reiter *Status* zeigt sie als „Neuaufbau nötig“, und die Seitensuche
+  liest bis zum Neuaufbau die Tabellen wie ohne Index (Info `cms_format` in der Indexdatei, aktuell `2`).
 
 ### Suchbegriff-Statistik
 

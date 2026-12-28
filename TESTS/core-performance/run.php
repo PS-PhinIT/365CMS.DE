@@ -550,7 +550,7 @@ T::run('Lasttest: parallele Aufrufe, p95 je Seite (CMS_TEST_LOAD=1, Audit 4.2 AP
 // 50 je Seite über ?cpage=N, Liste über idx_comments_post_status_date (Schema v29) ohne Sortierung. PERF-23: Beitragsbild und erstes
 // Inhaltsbild hatten beide fetchpriority="high". PERF-25: editorjs-content.css stand auf jeder Seite. PERF-26: PhotoSwipe-Module
 // ohne Version. PERF-14: Inline-CSP-Laufzeit mit Kommentaren (7,8 KB je Seite).
-T::run('Beitragsseite: Kommentare seitenweise, ein Bild mit Vorrang, Stylesheet und Skripte nach Bedarf (PERF-07, -14, -23, -25, -26)', static function () use ($dbName, $base, $stats): void {
+T::run('Beitragsseite: Kommentare seitenweise, ein Bild mit Vorrang, Stylesheet und Skripte nach Bedarf (PERF-07, -14, -23, -25, -26)', static function () use ($dbName, $base, $stats, &$jars): void {
     $pdo = sitePdo($dbName);
     $postId = (int) $pdo->query("SELECT id FROM cms_posts WHERE slug = 'beitrag-4000'")->fetchColumn();
     $have = (int) $pdo->query("SELECT COUNT(*) FROM cms_comments WHERE post_id = {$postId} AND status = 'approved'")->fetchColumn();
@@ -607,6 +607,50 @@ T::run('Beitragsseite: Kommentare seitenweise, ein Bild mit Vorrang, Stylesheet 
         T::check(!str_contains(request($base, $path, null, '', null)['body'], 'editorjs-content.css'), $path . ': ohne editorjs-content.css (kein Editor-Inhalt)');
     }
 
+    // Nachprüfung PERF-25: Inhalt, der früher erst nach dem Kopf gerendert wurde (Knowledgebase-Eintrag, Autorenprofil), bindet
+    // Stylesheet und kritische Regeln im <head> ein; vorher nur das Stylesheet am Seitenende, ohne die kritischen Regeln.
+    $head = static fn (string $html): string => (string) strstr($html, '</head>', true);
+    $styled = static fn (string $html): bool => str_contains($html, 'editorjs-content.css') && str_contains($html, 'id="cms-editorjs-critical-css"');
+    $section = (string) json_encode(['time' => 1733800000000, 'blocks' => [['id' => 'k1', 'type' => 'paragraph', 'data' => ['text' => 'Abschnitt mit Editor-Inhalt.']]], 'version' => '2.31.0']);
+    $pdo->prepare("INSERT INTO cms_kb_entries (title, keyword, slug, excerpt, content, is_active) VALUES ('Stilprobe', 'Stilprobebegriff', 'stilprobe', 'Kurz', ?, 1)")->execute([$section]);
+    $structuredData = $pdo->query("SELECT setting_value FROM cms_kb_settings WHERE setting_key = 'enable_structured_data'")->fetchColumn();
+    try {
+        $kb = request($base, '/kb/stilprobe', null, '', null);
+        T::same(200, $kb['status'], '/kb/stilprobe: Status 200');
+        T::check($styled($head($kb['body'])), 'Knowledgebase-Eintrag: editorjs-content.css und kritische Regeln im <head>');
+        // Ohne strukturierte Daten rendert vor dem Kopf sonst nichts die Bereiche (die JSON-LD-Ausgabe tat es nebenbei).
+        $pdo->exec("INSERT INTO cms_kb_settings (setting_key, setting_value) VALUES ('enable_structured_data', '0') ON DUPLICATE KEY UPDATE setting_value = '0'");
+        $kb = request($base, '/kb/stilprobe', null, '', null);
+        T::check(str_contains($kb['body'], 'Abschnitt mit Editor-Inhalt.') && $styled($head($kb['body'])), 'Knowledgebase-Eintrag ohne strukturierte Daten: editorjs-content.css und kritische Regeln im <head>');
+    } finally {
+        $pdo->exec("DELETE FROM cms_kb_entries WHERE slug = 'stilprobe'");
+        $pdo->exec("DELETE FROM cms_kb_settings WHERE setting_key = 'enable_structured_data'");
+        if ($structuredData !== false) {
+            $pdo->prepare("INSERT INTO cms_kb_settings (setting_key, setting_value) VALUES ('enable_structured_data', ?)")->execute([$structuredData]);
+        }
+    }
+    // Profiltexte sind standardmäßig nur für angemeldete Mitglieder sichtbar.
+    $author = request($base, '/author/user2', $jars['member'] ?? null, '', null);
+    T::same(200, $author['status'], '/author/user2: Status 200');
+    T::check(str_contains($author['body'], 'Kurzprofil von Mitglied 2') && $styled($head($author['body'])), 'Autorenprofil mit Profiltext: editorjs-content.css und kritische Regeln im <head>');
+    $bootstrap = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Bootstrap.php');
+    $fallback = substr($bootstrap, (int) strpos($bootstrap, "Hooks::addAction('body_end', static function () use (&\$editorJsContentStylesState"), 600);
+    T::check(str_contains($fallback, '$printEditorJsContentStyles();') && str_contains(substr($bootstrap, (int) strpos($bootstrap, '$printEditorJsContentStyles = static function'), 2000), 'id="cms-editorjs-critical-css"'),
+        'Rückfall am Seitenende gibt die kritischen Regeln mit aus');
+
+    // Nachprüfung PERF-23: Seite mit Seitenbild als Hero und Inhaltsbild hat ebenfalls nur ein Bild mit Vorrang.
+    $heroImage = (string) $pdo->query("SELECT featured_image FROM cms_posts WHERE slug = 'beitrag-4000'")->fetchColumn();
+    $pdo->prepare("UPDATE cms_pages SET featured_image = ? WHERE slug = 'seite-5'")->execute([$heroImage]);
+    try {
+        $pageHtml = request($base, '/seite-5', null, '', null)['body'];
+        T::check(str_contains($pageHtml, 'page-hero__media'), 'Seite mit Seitenbild als Hero');
+        T::same(1, substr_count($pageHtml, 'fetchpriority="high"'), 'Seite: genau ein Bild mit fetchpriority="high" (Seitenbild)');
+        $pageContentImage = preg_match('~<img[^>]+src="[^"]*bild-\d+[^"]*"[^>]*>~', (string) (explode('<div class="post-body page-content">', $pageHtml, 2)[1] ?? ''), $m) === 1 ? $m[0] : '';
+        T::check($pageContentImage !== '' && str_contains($pageContentImage, 'loading="lazy"') && !str_contains($pageContentImage, 'fetchpriority'), 'Seite: Inhaltsbild lädt lazy ohne fetchpriority', $pageContentImage);
+    } finally {
+        $pdo->exec("UPDATE cms_pages SET featured_image = NULL WHERE slug = 'seite-5'");
+    }
+
     // PERF-26: PhotoSwipe-Init mit Version der Bibliothek, die Module übernehmen sie.
     $init = preg_match('~<script type="module" src="([^"]*photoswipe-init\.js[^"]*)"~', $page['body'], $m) === 1 ? html_entity_decode($m[1]) : '';
     T::check(preg_match('~[?&]pswp=\d+~', $init) === 1, 'photoswipe-init.js trägt die Version der Bibliothek (pswp)', $init);
@@ -638,24 +682,42 @@ T::run('Seitensuche: Vorauswahl aus dem Suchindex, Zeitlimit ohne Index, ß/ss u
     $pdo = sitePdo($dbName);
     $posts = (int) $pdo->query('SELECT COUNT(*) FROM cms_posts')->fetchColumn();
     $columns = array_values(array_diff($pdo->query("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'cms_posts' AND EXTRA NOT LIKE '%GENERATED%' ORDER BY ORDINAL_POSITION")->fetchAll(\PDO::FETCH_COLUMN), ['id']));
-    $clone = static function (string $slug, string $title, string $text, string $publishedAt) use ($pdo, $columns): void {
+    $clone = static function (string $slug, string $title, string $text, string $publishedAt, string $excerpt = '') use ($pdo, $columns): void {
         $content = (string) json_encode(['time' => 1733800000000, 'blocks' => [['id' => 'p1', 'type' => 'paragraph', 'data' => ['text' => $text]]], 'version' => '2.31.0'], JSON_UNESCAPED_UNICODE);
-        $overrides = ['slug' => $slug, 'title' => $title, 'content' => $content, 'excerpt' => '', 'status' => 'published', 'published_at' => $publishedAt, 'created_at' => $publishedAt, 'trashed_at' => null, 'planned_at' => null];
+        $overrides = ['slug' => $slug, 'title' => $title, 'content' => $content, 'excerpt' => $excerpt, 'status' => 'published', 'published_at' => $publishedAt, 'created_at' => $publishedAt, 'trashed_at' => null, 'planned_at' => null];
         $select = implode(', ', array_map(static fn (string $c): string => array_key_exists($c, $overrides) ? ':' . $c : '`' . $c . '`', $columns));
         $stmt = $pdo->prepare('INSERT INTO cms_posts (`' . implode('`, `', $columns) . "`) SELECT {$select} FROM cms_posts WHERE slug = 'beitrag-10'");
         $stmt->execute(array_intersect_key($overrides, array_flip($columns)));
     };
     $old = date('Y-m-d H:i:s', time() - 400 * 86400);
     $clone('test-strassenbau', 'Planung im Straßenbau', 'Die Baustelle an der Hauptstraße betreut das Team von Frau Müller.', $old);
+    // Nachprüfung PERF-22/CORE-11: Akzente in beide Richtungen, Umlaut als Umschreibung im Text, Wort nur hinten im langen Auszug.
+    $clone('test-cafe', 'Besuch im Café', 'Señor Núñez empfiehlt die Crème brûlée an der Façade.', $old);
+    $clone('test-cafebar', 'Die Cafe-Bar am Hafen', 'Geöffnet ab acht.', $old);
+    $clone('test-mueller', 'Sprechstunde', 'Rückfragen beantwortet Herr Mueller aus dem Bauamt.', $old);
+    $clone('test-auszug', 'Langer Auszug', 'Kurzer Inhalt.', $old, str_repeat('Ein Satz als Füllung für den Auszug. ', 12) . 'Am Ende steht der Zitronenfalter.');
+    $accentCases = [
+        'cafe' => 'test-cafe', 'café' => 'test-cafebar', 'Señor' => 'test-cafe', 'senor' => 'test-cafe', 'facade' => 'test-cafe', 'brulee' => 'test-cafe',
+        'Müller' => 'test-mueller', 'Mueller' => 'test-strassenbau', 'Zitronenfalter' => 'test-auszug',
+    ];
     $slugs = static function (string $html): array {
         preg_match_all('#/blog/([a-z0-9-]+)#', $html, $m);
 
         return array_values(array_unique($m[1]));
     };
+    // Eigene Suchanfragen über dem Limit der Seitensuche (30 je Minute und IP): Zähler vor jeder Anfrage leeren.
+    $find = static function (string $q) use ($pdo, $base, $slugs): array {
+        $pdo->exec("DELETE FROM cms_login_attempts WHERE action LIKE '%search%'");
+
+        return $slugs(request($base, '/search?q=' . rawurlencode($q), null, '', null)['body']);
+    };
 
     // Ohne Suchindex: LIKE über alle Zeilen, mit Zeitlimit; ß/ss und ue/ü.
     foreach (['STRASSENBAU', 'strassenbau', 'Hauptstrasse', 'Mueller'] as $q) {
         T::check(in_array('test-strassenbau', $slugs(request($base, '/search?q=' . rawurlencode($q), null, '', null)['body']), true), 'ohne Index: „' . $q . '“ findet „Straßenbau … Hauptstraße … Müller“ (CORE-11)');
+    }
+    foreach ($accentCases as $q => $slug) {
+        T::check(in_array($slug, $find($q), true), 'ohne Index: „' . $q . '“ findet ' . $slug);
     }
     $scan = request($base, '/search?q=xyznichtda', null, $stats, 's' . md5('scan'));
     $hinted = array_filter($scan['log'], static fn (string $sql): bool => str_contains($sql, 'FROM cms_posts') && (str_contains($sql, 'MAX_EXECUTION_TIME(') || str_contains($sql, 'max_statement_time=')));
@@ -684,16 +746,20 @@ T::run('Seitensuche: Vorauswahl aus dem Suchindex, Zeitlimit ohne Index, ß/ss u
     foreach (['STRASSENBAU', 'Straßenbau', 'hauptstrasse', 'Mueller', 'Müller', 'baustell'] as $q) {
         T::check(in_array('test-strassenbau', $slugs(request($base, '/search?q=' . rawurlencode($q), null, '', null)['body']), true), 'mit Index: „' . $q . '“ findet den Beitrag');
     }
+    foreach ($accentCases as $q => $slug) {
+        T::check(in_array($slug, $find($q), true), 'mit Index: „' . $q . '“ findet ' . $slug);
+    }
     // Ohne Inhalts-Hook veröffentlicht (z. B. geplant): bis zum stündlichen Abgleich nicht im Index, trotzdem gefunden.
     $clone('test-frisch', 'Frisch veröffentlicht', 'Ein Zebrastreifenprojekt ohne Indexeintrag.', date('Y-m-d H:i:s', time() - 600));
     T::check(in_array('test-frisch', $slugs(request($base, '/search?q=Zebrastreifenprojekt', null, '', null)['body']), true), 'mit Index: frisch veröffentlichter Beitrag ohne Indexeintrag gefunden');
-    $pdo->exec("DELETE FROM cms_posts WHERE slug IN ('test-strassenbau', 'test-frisch')");
+    $pdo->exec("DELETE FROM cms_posts WHERE slug IN ('test-strassenbau', 'test-frisch', 'test-cafe', 'test-cafebar', 'test-mueller', 'test-auszug')");
 });
 
 // Audit 4.3.6 (PERF-04): 1.000 Glossar-Einträge (Begriff und zwei Synonyme) machten einen Beitrag rund 200 ms langsamer (Regex je
 // Eintrag, Begriff und Textsegment) und jede Frontend-Seite zählte die Einträge. Jetzt Begriffsliste je KB-Stand aus dem Cache und
-// Regex nur für Begriffe, die im Inhalt vorkommen.
-T::run('Glossar-Verlinkung mit 1.000 Einträgen: Beitrag höchstens 30 ms langsamer, nicht mehr Abfragen (PERF-04)', static function () use ($dbName, $base, $stats): void {
+// Regex nur für Begriffe, die im Inhalt vorkommen. Nachprüfung: Der KB-Stand (Aggregatabfrage über alle aktiven Einträge, bei
+// 10.000 Einträgen rund 20 ms) lief noch auf jeder Seite; jetzt aus dem Cache, Schreibwege im Admin verwerfen ihn sofort.
+T::run('Glossar-Verlinkung mit 1.000 Einträgen: Beitrag höchstens 30 ms langsamer, nicht mehr Abfragen (PERF-04)', static function () use ($dbName, $base, $stats, &$jars): void {
     $pdo = sitePdo($dbName);
     $path = '/blog/beitrag-4000';
     $median = static function () use ($base, $path): float {
@@ -708,6 +774,19 @@ T::run('Glossar-Verlinkung mit 1.000 Einträgen: Beitrag höchstens 30 ms langsa
 
         return $times[3];
     };
+    // Speichern wie im Admin (Knowledgebase → Eintrag bearbeiten), damit die Schreibwege des Repositorys greifen.
+    $save = static function (array $fields) use ($base, &$jars): int {
+        $url = '/admin/knowledgebase?section=edit' . (($fields['entry_id'] ?? 0) > 0 ? '&id=' . (int) $fields['entry_id'] : '');
+        $form = request($base, $url, $jars['admin'], '', null);
+        if (preg_match('/name="csrf_token" value="([^"]+)"/', $form['body'], $m) !== 1) {
+            return 0;
+        }
+        $result = request($base, $url, $jars['admin'], '', null, $fields + ['csrf_token' => html_entity_decode($m[1]), 'action' => 'save_entry', 'entry_id' => 0,
+            'excerpt' => '', 'synonyms' => '', 'is_active' => '1', 'is_whole_word' => '1', 'is_case_sensitive' => '0', 'priority' => '100', 'max_links_per_page' => '1']);
+
+        return $result['status'];
+    };
+    $versionQueries = static fn (array $page): int => count(array_filter($page['log'], static fn (string $sql): bool => str_contains($sql, 'CRC32(') && str_contains($sql, 'kb_entries')));
     request($base, $path, null, $stats, null);
     $before = request($base, $path, null, $stats, 'kb' . md5('before'));
     $msBefore = $median();
@@ -716,22 +795,34 @@ T::run('Glossar-Verlinkung mit 1.000 Einträgen: Beitrag höchstens 30 ms langsa
     for ($i = 1; $i <= 1000; $i++) {
         $rows[] = sprintf("('Fachbegriff %d', 'Fachbegriff%d', 'fachbegriff-%d', 'Kurzbeschreibung %d', 'Synonym%da, Synonym%db', 1)", $i, $i, $i, $i, $i, $i);
     }
-    $rows[] = "('Hervorhebung', 'Hervorhebung', 'hervorhebung', 'Betonte Textstelle', 'Betonung', 1)";
     $pdo->exec('INSERT INTO cms_kb_entries (title, keyword, slug, excerpt, synonyms, is_active) VALUES ' . implode(', ', $rows));
     try {
+        T::check(in_array($save(['title' => 'Hervorhebung', 'keyword' => 'Hervorhebung', 'slug' => 'hervorhebung', 'excerpt' => 'Betonte Textstelle', 'synonyms' => 'Betonung']), [302, 303], true), 'Eintrag „Hervorhebung“ im Admin angelegt');
+        $entryId = (int) $pdo->query("SELECT id FROM cms_kb_entries WHERE slug = 'hervorhebung'")->fetchColumn();
         $after = request($base, $path, null, $stats, 'kb' . md5('after'));
-        T::check(str_contains($after['body'], '/kb/hervorhebung'), 'Begriff „Hervorhebung“ im Beitrag verlinkt');
+        T::check(str_contains($after['body'], '/kb/hervorhebung'), 'Begriff „Hervorhebung“ im Beitrag verlinkt (auch die 1.000 per SQL angelegten Einträge sind im Stand)');
+        T::same(1, $versionQueries($after), 'nach dem Speichern: KB-Stand einmal neu bestimmt');
         $msAfter = $median();
         T::check($msAfter - $msBefore <= 30, sprintf('Beitrag %.1f ms statt %.1f ms (höchstens 30 ms langsamer)', $msAfter, $msBefore));
         $warm = request($base, $path, null, $stats, 'kb' . md5('warm'));
         T::check(budgetQuestions($warm) <= budgetQuestions($before), 'Abfragen ' . budgetQuestions($warm) . ' (ohne Einträge ' . budgetQuestions($before) . ')', patternReport($warm['log']));
+        T::same(0, $versionQueries($warm), 'Folgeaufruf: KB-Stand aus dem Cache, keine Aggregatabfrage über alle Einträge');
+        $home = request($base, '/', null, $stats, 'kb' . md5('home'));
+        T::same(0, $versionQueries($home), 'Startseite: keine Aggregatabfrage über alle Einträge');
 
-        // Änderungen wirken sofort (Stand der Einträge ist Teil des Cache-Schlüssels).
-        $pdo->exec("UPDATE cms_kb_entries SET is_active = 0 WHERE slug = 'hervorhebung'");
-        T::check(!str_contains(request($base, $path, null, '', null)['body'], '/kb/hervorhebung'), 'deaktivierter Eintrag nicht mehr verlinkt');
-        $pdo->exec("UPDATE cms_kb_entries SET is_active = 1, keyword = 'Praxis', slug = 'praxis-begriff' WHERE slug = 'hervorhebung'");
+        // Änderungen im Admin wirken sofort (Schreibwege verwerfen den gespeicherten Stand).
+        T::check(in_array($save(['entry_id' => $entryId, 'title' => 'Hervorhebung', 'keyword' => 'Hervorhebung', 'slug' => 'hervorhebung', 'is_active' => '0']), [302, 303], true), 'Eintrag im Admin deaktiviert');
+        T::check(!str_contains(request($base, $path, null, '', null)['body'], '/kb/hervorhebung'), 'deaktivierter Eintrag sofort nicht mehr verlinkt');
+        T::check(in_array($save(['entry_id' => $entryId, 'title' => 'Hervorhebung', 'keyword' => 'Praxis', 'slug' => 'praxis-begriff']), [302, 303], true), 'Eintrag im Admin geändert und aktiviert');
         $changed = request($base, $path, null, '', null)['body'];
         T::check(str_contains($changed, '/kb/praxis-begriff'), 'geänderter Begriff sofort verlinkt');
+
+        // Änderungen direkt in der Datenbank (ohne Repository): nach Ablauf des gespeicherten Stands (höchstens 60 s).
+        $repository = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Services/Knowledgebase/Repository/EntryRepository.php');
+        T::check(preg_match('/LINKING_VERSION_TTL = (\d+);/', $repository, $m) === 1 && (int) $m[1] > 0 && (int) $m[1] <= 60
+            && str_contains($repository, '$cache->set($this->linkingVersionCacheKey(), $version, $ttl);'), 'KB-Stand höchstens 60 s im Cache (Änderungen ohne Repository)');
+        $linker = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Services/Knowledgebase/Service/Linker.php');
+        T::check(str_contains($linker, '$entryCount = $enableFullBuffer ? EntryRepository::instance()->countActiveEntries() : 0;'), 'Anzahl der Einträge nur für den Vollpuffer');
     } finally {
         $pdo->exec("DELETE FROM cms_kb_entries WHERE slug LIKE 'fachbegriff-%' OR slug IN ('hervorhebung', 'praxis-begriff')");
     }

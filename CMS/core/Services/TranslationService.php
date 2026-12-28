@@ -352,7 +352,8 @@ final class TranslationService
      */
     private function readPhpCatalog(string $phpFile, string $source): ?array
     {
-        if (!is_file($phpFile)) {
+        // Nicht lesbar (z. B. von Cron oder Konsole unter einem anderen Benutzer angelegt): ohne Warnung auf den bisherigen Weg.
+        if (!is_file($phpFile) || !is_readable($phpFile)) {
             return null;
         }
 
@@ -389,7 +390,9 @@ final class TranslationService
             @unlink($temporary);
             return;
         }
-        @chmod($temporary, 0640);
+        // Lesbar für alle wie die Dateien des CacheManagers: Konsole, Cron und Webserver laufen oft unter verschiedenen
+        // Benutzern. Geheim ist der Katalog nicht; untergeschobene Dateien verhindert der Name mit Prüfsumme.
+        @chmod($temporary, 0644);
         if (!@rename($temporary, $phpFile)) {
             @unlink($temporary);
             return;

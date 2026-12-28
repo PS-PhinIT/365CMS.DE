@@ -35,6 +35,13 @@ final class EntryRepository
     /** Formatstand der zwischengespeicherten Begriffsliste (bei Änderungen am Aufbau erhöhen). */
     private const LINKING_CACHE_FORMAT = 1;
 
+    /**
+     * Gültigkeit des zwischengespeicherten KB-Stands in Sekunden (Filter `cms_kb_linking_version_ttl`, 0 = je Anfrage neu
+     * zählen). Schreibwege des Repositorys verwerfen ihn sofort; die Frist begrenzt nur, wie lange Änderungen ohne
+     * Repository (direkt in der Datenbank, Plugins) unbemerkt bleiben.
+     */
+    private const LINKING_VERSION_TTL = 60;
+
     /** @var array<string, int>|null */
     private ?array $dashboardStatsCache = null;
 
@@ -175,9 +182,13 @@ final class EntryRepository
     }
 
     /**
-     * Stand der aktiven Einträge (eine Abfrage je Anfrage): Anzahl und Kennung aus Anzahl, ID-Summe, letzter Änderung und einer
-     * Prüfsumme der verlinkungsrelevanten Felder.
-     * Jede Änderung, Aktivierung, Deaktivierung, jedes Anlegen, Löschen und Verschieben in den Papierkorb ändert sie.
+     * Stand der aktiven Einträge: Anzahl und Kennung aus Anzahl, ID-Summe, letzter Änderung und einer Prüfsumme der
+     * verlinkungsrelevanten Felder. Jede Änderung, Aktivierung, Deaktivierung, jedes Anlegen, Löschen und Verschieben in den
+     * Papierkorb ändert sie.
+     *
+     * Audit 4.3.6 (PERF-04): Die Aggregatabfrage liest alle aktiven Einträge (bei 10.000 Einträgen rund 20 ms). Ihr Ergebnis
+     * liegt daher bis LINKING_VERSION_TTL Sekunden im CacheManager; die Schreibwege dieses Repositorys (Speichern, Import,
+     * Papierkorb, Wiederherstellen, Löschen, Zurücksetzen) verwerfen es sofort (resetCaches()).
      *
      * @return array{count:int, version:string}
      */
@@ -185,6 +196,20 @@ final class EntryRepository
     {
         if ($this->linkingVersionCache !== null) {
             return $this->linkingVersionCache;
+        }
+
+        $ttl = (int) \CMS\Hooks::applyFilters('cms_kb_linking_version_ttl', self::LINKING_VERSION_TTL);
+        $cache = null;
+        if ($ttl > 0) {
+            try {
+                $cache = \CMS\CacheManager::instance();
+                $cached = $cache->get($this->linkingVersionCacheKey());
+                if (is_array($cached) && is_int($cached['count'] ?? null) && is_string($cached['version'] ?? null)) {
+                    return $this->linkingVersionCache = ['count' => $cached['count'], 'version' => $cached['version']];
+                }
+            } catch (\Throwable) {
+                $cache = null;
+            }
         }
 
         // Prüfsumme über die Felder der Verlinkung: auch zwei Änderungen in derselben Sekunde (updated_at) ergeben einen neuen Stand.
@@ -196,11 +221,37 @@ final class EntryRepository
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         $row = is_array($row) ? $row : [];
 
-        return $this->linkingVersionCache = [
+        $version = [
             'count' => (int) ($row['entry_count'] ?? 0),
             'version' => (int) ($row['entry_count'] ?? 0) . ':' . (string) ($row['id_sum'] ?? '0') . ':' . (string) ($row['last_change'] ?? '')
                 . ':' . (string) ($row['checksum'] ?? '0'),
         ];
+        if ($cache !== null) {
+            try {
+                $cache->set($this->linkingVersionCacheKey(), $version, $ttl);
+            } catch (\Throwable) {
+            }
+        }
+
+        return $this->linkingVersionCache = $version;
+    }
+
+    /**
+     * Verwirft den zwischengespeicherten KB-Stand (für Schreibwege außerhalb des Repositorys, z. B. Plugins mit eigenem SQL).
+     */
+    public function invalidateLinkingVersion(): void
+    {
+        $this->activeEntriesForLinkingCache = null;
+        $this->linkingVersionCache = null;
+        try {
+            \CMS\CacheManager::instance()->delete($this->linkingVersionCacheKey());
+        } catch (\Throwable) {
+        }
+    }
+
+    private function linkingVersionCacheKey(): string
+    {
+        return 'kb_linking_version_' . hash('sha256', (defined('SITE_URL') ? (string) SITE_URL : '') . '|' . $this->entriesTable());
     }
 
     /**
@@ -1897,8 +1948,8 @@ final class EntryRepository
     private function resetCaches(): void
     {
         $this->settingsCache = null;
-        $this->activeEntriesForLinkingCache = null;
-        $this->linkingVersionCache = null;
         $this->dashboardStatsCache = null;
+        // Nach jedem Schreibvorgang: KB-Stand neu bestimmen (PERF-04), auch in anderen Anfragen.
+        $this->invalidateLinkingVersion();
     }
 }

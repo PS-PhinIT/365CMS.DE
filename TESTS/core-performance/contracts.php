@@ -234,6 +234,151 @@ T::run('Sprachkatalog als PHP-Datei, nur die benutzte Sprache (PERF-24)', static
     T::check(str_contains($translation, 'private function ensureLocale(string $locale): bool'), 'Kataloge werden je Sprache bei Bedarf geladen');
 });
 
+// Audit 4.3.6 (PERF-24, Nachprüfung): Katalogdatei für alle lesbar (vorher 0640). Legt sie ein anderer Benutzer an (Cron, Konsole)
+// und kann der Webserver sie nicht lesen, lädt der Katalog ohne Warnung auf dem bisherigen Weg (vorher E_WARNING je Anfrage).
+T::run('Sprachkatalog als PHP-Datei: lesbar für andere Benutzer, unlesbare Datei ohne Warnung (PERF-24)', static function () use ($contractRoot): void {
+    $class = new \ReflectionClass(\CMS\Services\TranslationService::class);
+    $service = $class->newInstanceWithoutConstructor();
+    $load = new \ReflectionMethod($service, 'loadCatalogFile');
+    $phpFile = new \ReflectionMethod($service, 'phpCatalogFile');
+    $dir = $contractRoot . 'lang-mode/';
+    @mkdir($dir, 0777, true);
+    chmod($dir, 0777);
+    $file = $dir . 'xz.yaml';
+    file_put_contents($file, "\"gruss\": \"Servus\"\n");
+    chmod($file, 0644);
+    touch($file, time() - 60);
+    clearstatcache();
+    T::same('Servus', $load->invoke($service, $file)['default']['gruss'] ?? null, 'Katalog geladen');
+    $target = (string) $phpFile->invoke($service, $file);
+    clearstatcache();
+    T::same('0644', is_file($target) ? sprintf('%04o', fileperms($target) & 0777) : '-', 'PHP-Katalogdatei mit Modus 0644 (lesbar für Webserver, Cron und Konsole)');
+
+    // Unlesbare Datei: als anderer Benutzer prüfen (root liest alles). Ohne pcntl/posix nur als Nicht-root mit chmod 000.
+    chmod($target, 0600);
+    $probe = static function () use ($load, $service, $file): array {
+        $warnings = [];
+        set_error_handler(static function (int $severity, string $message) use (&$warnings): bool {
+            // Mit @ unterdrückte Meldungen (z. B. beim Schreibversuch) zählen nicht: Sie erscheinen nirgends.
+            if ((error_reporting() & $severity) !== 0) {
+                $warnings[] = $message;
+            }
+
+            return true;
+        });
+        try {
+            $catalog = $load->invoke($service, $file);
+        } finally {
+            restore_error_handler();
+        }
+
+        return ['gruss' => $catalog['default']['gruss'] ?? null, 'warnings' => $warnings];
+    };
+    $result = null;
+    if (function_exists('posix_geteuid') && posix_geteuid() === 0 && function_exists('pcntl_fork')) {
+        [$parentEnd, $childEnd] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+        $pid = pcntl_fork();
+        if ($pid === 0) {
+            fclose($parentEnd);
+            posix_setgid(65534);
+            posix_setuid(65534);
+            fwrite($childEnd, (string) json_encode($probe()));
+            fclose($childEnd);
+            // Ohne Shutdown-Funktionen des Elternprozesses (Aufräumen) beenden.
+            posix_kill(posix_getpid(), SIGKILL);
+        }
+        fclose($childEnd);
+        $result = json_decode((string) stream_get_contents($parentEnd), true);
+        fclose($parentEnd);
+        pcntl_waitpid($pid, $status);
+    } elseif (!function_exists('posix_geteuid') || posix_geteuid() !== 0) {
+        chmod($target, 0000);
+        $result = $probe();
+    }
+    if (!is_array($result)) {
+        T::info('unlesbare Katalogdatei nicht prüfbar (root ohne pcntl/posix)');
+
+        return;
+    }
+    T::same('Servus', $result['gruss'] ?? null, 'unlesbare PHP-Katalogdatei: Katalog trotzdem geladen (Rückfall)');
+    T::same([], $result['warnings'] ?? null, 'unlesbare PHP-Katalogdatei: keine Warnung');
+    @chmod($target, 0644);
+});
+
+// Audit 4.3.6 (PERF-22, CORE-11, Nachprüfung): Die Vorauswahl aus dem Suchindex muss alles enthalten, was der Textabgleich findet.
+// Vorher fehlten Treffer mit Akzenten („cafe“ ↔ „Café“, „senor“ ↔ „Señor“), „Müller“ fand „Mueller“ nicht, und Wörter hinten in
+// einem langen eigenen Auszug fehlten im Index (nur 300 Zeichen).
+T::run('Suchindex: Vorauswahl findet Akzente, Umschreibungen und den ganzen Auszug (PERF-22, CORE-11)', static function () use ($cmsRoot, $contractRoot): void {
+    spl_autoload_register(static function (string $class) use ($cmsRoot): void {
+        if (str_starts_with($class, 'TeamTNT\\TNTSearch\\')) {
+            $file = $cmsRoot . 'assets/tntsearchsrc/' . str_replace('\\', '/', substr($class, 18)) . '.php';
+            if (is_file($file)) {
+                require_once $file;
+            }
+        }
+    });
+    if (!extension_loaded('pdo_sqlite') || !class_exists(\TeamTNT\TNTSearch\TNTSearch::class)) {
+        T::info('übersprungen: pdo_sqlite oder TNTSearch fehlt');
+
+        return;
+    }
+    $storage = $contractRoot . 'cache/search/';
+    @mkdir($storage, 0775, true);
+    $search = (new \ReflectionClass(\CMS\Services\SearchService::class))->newInstanceWithoutConstructor();
+    \Closure::bind(function () use ($storage): void {
+        $this->storagePath = $storage;
+        $this->logger = \CMS\Logger::instance()->withChannel('search');
+        $this->available = true;
+    }, $search, \CMS\Services\SearchService::class)();
+
+    $texts = [
+        1 => ['Besuch im Café am Markt', ''],
+        2 => ['Die Cafe-Bar', ''],
+        3 => ['Die Façade wurde renoviert', ''],
+        4 => ['Crème brûlée als Nachtisch', ''],
+        5 => ['Señor Núñez', ''],
+        6 => ['Frau Müller', ''],
+        7 => ['Herr Mueller', ''],
+        8 => ['Langer Auszug', str_repeat('Füllwort ', 60) . 'Zitronenfalter am Ende'],
+        9 => ['Planung im Straßenbau', ''],
+    ];
+    T::check($search->createDocumentIndex('post', 'de'), 'Aufbau-Datei angelegt');
+    $documents = [];
+    foreach ($texts as $id => [$title, $excerpt]) {
+        $short = mb_strlen($excerpt) > 300 ? rtrim(mb_substr($excerpt, 0, 299)) . '…' : $excerpt;
+        $documents[] = new \CMS\Services\ContentTypes\SearchDocument('post', $id, 'de', $title, 'Inhalt ' . $id, '/blog/x-' . $id, $short, '', $short !== $excerpt ? $excerpt : '');
+    }
+    T::same(count($texts), $search->writeDocuments('post', 'de', $documents, true), 'Dokumente geschrieben');
+    T::check($search->activateDocumentIndex('post', 'de'), 'Index aktiviert');
+
+    $expect = [
+        'cafe' => [1, 2], 'café' => [1, 2], 'facade' => [3], 'façade' => [3], 'creme' => [4], 'brulee' => [4], 'senor' => [5], 'nunez' => [5],
+        'mueller' => [6, 7], 'müller' => [6, 7], 'muller' => [6], 'zitronenfalter' => [8], 'strassenbau' => [9], 'straßenbau' => [9],
+    ];
+    foreach ($expect as $query => $ids) {
+        $parsed = \CMS\Services\SiteSearchService::parseQuery($query);
+        $words = array_map(static fn (string $w): string => str_replace('ß', 'ss', $w), $parsed['words']);
+        $candidates = $search->documentCandidateIds('post', 'de', $words);
+        $missing = array_values(array_diff($ids, $candidates ?? []));
+        T::check($candidates !== null && $missing === [], 'Vorauswahl „' . $query . '“ enthält ' . implode(', ', $ids), 'fehlt: ' . implode(', ', $missing) . ' | Kandidaten: ' . implode(', ', $candidates ?? ['null']));
+    }
+
+    // Textabgleich in beide Richtungen: „Müller“ findet „Mueller“ (vorher nur umgekehrt).
+    $matching = new \ReflectionMethod(\CMS\Services\SiteSearchService::class, 'matchingVariants');
+    $parsed = \CMS\Services\SiteSearchService::parseQuery('Müller');
+    T::check($matching->invoke(null, \CMS\Services\SiteSearchService::fold('Herr Mueller'), $parsed['terms'], $parsed['variants'] ?? []) !== null, 'Textabgleich: „Müller“ findet „Mueller“');
+    T::check(in_array('mueller', \CMS\Services\SiteSearchService::likeVariants('müller'), true), 'LIKE-Vorauswahl: „müller“ auch als „mueller“');
+    $parsed = \CMS\Services\SiteSearchService::parseQuery('Mueller');
+    T::check($matching->invoke(null, \CMS\Services\SiteSearchService::fold('Frau Müller'), $parsed['terms'], $parsed['variants'] ?? []) !== null, 'Textabgleich: „Mueller“ findet „Müller“');
+
+    // Index älteren Aufbaus (vor 4.3.6, gekürzter Auszug): keine Vorauswahl, die Suche liest wie ohne Index (LIKE).
+    $pdo = new \PDO('sqlite:' . $storage . \CMS\Services\SearchService::documentIndexFile('post', 'de'));
+    $pdo->exec("DELETE FROM info WHERE key = 'cms_format'");
+    $pdo = null;
+    T::same(null, $search->documentCandidateIds('post', 'de', ['cafe']), 'Index ohne cms_format: keine Vorauswahl (LIKE-Rückfall)');
+    T::same(true, $search->documentIndexStats('post', 'de')['outdated'] ?? null, 'Verwaltung meldet „Neuaufbau nötig“');
+});
+
 T::run('Rechte je Rolle: einmal je Anfrage gelesen, ohne DDL (AP-12.1/12.3)', static function () use ($withDatabase): void {
     $db = new ContractSqliteDatabase();
     $db->sqlite->exec('CREATE TABLE cms_role_permissions (id INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT NOT NULL, capability TEXT NOT NULL,

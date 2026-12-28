@@ -76,8 +76,9 @@ final class Linker
             return;
         }
 
-        $entryCount = EntryRepository::instance()->countActiveEntries();
         $enableFullBuffer = ($settings['enable_output_buffer'] ?? '0') === '1';
+        // Audit 4.3.6 (PERF-04): Die Anzahl braucht nur der Vollpuffer (Grenze MAX_BUFFER_ENTRY_COUNT).
+        $entryCount = $enableFullBuffer ? EntryRepository::instance()->countActiveEntries() : 0;
 
         ob_start(function (string $html) use ($entryCount, $enableFullBuffer): string {
             if (!$this->looksLikeHtmlDocument($html)) {

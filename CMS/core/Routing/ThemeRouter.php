@@ -1173,8 +1173,14 @@ final class ThemeRouter
             [$authorId]
         ) ?: [];
 
+        // Audit 4.3.6 (PERF-25): Profiltext vor dem <head> rendern; enthält er Editor-Inhalt, steht editorjs-content.css samt
+        // kritischer Regeln im Kopf statt am Seitenende. Die Vorlage bekommt das HTML als $authorBioHtml.
+        $authorBioRaw = (string) ($author['bio'] ?? $author['description'] ?? '');
+        $authorBioHtml = $authorBioRaw !== '' ? Services\EditorService::getInstance()->renderContent($authorBioRaw) : '';
+
         ThemeManager::instance()->render('author', [
             'author' => $author,
+            'authorBioHtml' => $authorBioHtml,
             'posts' => $posts,
             'total' => $total,
             'currentPage' => $page,

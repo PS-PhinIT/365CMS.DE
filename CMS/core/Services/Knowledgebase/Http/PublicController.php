@@ -258,6 +258,9 @@ final class PublicController
         $singleUrl = $this->publicUrl('kb/' . rawurlencode($slug), $publicLang);
         $structuredDataEnabled = ($settings['enable_structured_data'] ?? '1') === '1';
         $structuredDataJson = $structuredDataEnabled ? $this->buildStructuredDataJson($entry, $singleUrl, $publicLang) : '';
+        // Audit 4.3.6 (PERF-25): Bereiche vor dem <head> rendern, damit editorjs-content.css samt kritischer Regeln im Kopf steht
+        // (der Renderer meldet Editor-Inhalt) und nicht erst am Seitenende nachgeladen wird.
+        $contentSections = \CMS\Services\Knowledgebase\Service\SectionContent::instance()->renderEntrySections($entry, $publicLang);
         $theme = \CMS\ThemeManager::instance();
         $theme->getHeader(['title' => (string) ($entry['title'] ?? '')]);
 

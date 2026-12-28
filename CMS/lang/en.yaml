@@ -1640,6 +1640,7 @@ default:
   "search_index.state_current": "Up to date"
   "search_index.state_diverging": "Diverging"
   "search_index.state_missing": "Missing"
+  "search_index.state_outdated": "Rebuild required"
   "search_index.rebuild_title": "Rebuild index"
   "search_index.rebuild_intro": "Rebuilds the search index of all languages in batches. The process can be paused and resumed later; search stays available meanwhile."
   "search_index.rebuild_recommended": "The index differs from the content for at least one language. A rebuild is recommended."
