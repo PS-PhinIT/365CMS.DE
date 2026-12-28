@@ -10,10 +10,30 @@ final class DocumentationCatalog
     private const int MAX_DOCUMENT_READ_BYTES = 262144;
     private const int MAX_METADATA_READ_BYTES = 32768;
 
+    /**
+     * @param string $repositoryBlobUrl Basis für Ziele außerhalb von DOC/ (z. B. `https://github.com/<owner>/<repo>/blob/<branch>/`,
+     *                                  abgeleitet aus der Doku-Sync-Konfiguration). Leer: solche Links erscheinen als reiner Text.
+     */
     public function __construct(
         private readonly string $docsRoot,
-        private readonly string $siteUrl
+        private readonly string $siteUrl,
+        private readonly string $repositoryBlobUrl = ''
     ) {
+    }
+
+    /**
+     * Leitet aus der ZIP-Adresse des Doku-Syncs (`https://codeload.github.com/<owner>/<repo>/zip/refs/heads/<branch>`)
+     * die Blob-Basis `https://github.com/<owner>/<repo>/blob/<branch>/` ab. Ist die Adresse keine GitHub-Archivadresse,
+     * kommt ein Leerstring (Links nach außerhalb von DOC/ erscheinen dann als Text).
+     */
+    public static function repositoryBlobUrlFromSyncZip(string $zipUrl): string
+    {
+        if (preg_match('#^https://codeload\.github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/zip/refs/heads/([A-Za-z0-9_./-]+)$#', trim($zipUrl), $match) !== 1
+            || str_contains($match[3], '..')) {
+            return '';
+        }
+
+        return 'https://github.com/' . $match[1] . '/' . $match[2] . '/blob/' . $match[3] . '/';
     }
 
     /**
@@ -100,6 +120,13 @@ final class DocumentationCatalog
         return $contents;
     }
 
+    /**
+     * Ziel eines Markdown-Links im Dokument `$currentDocument` (relativ zu DOC/):
+     * - `#anker` bleibt ein Sprung im selben Dokument,
+     * - `X.md#anker` und `X.csv` innerhalb von DOC/ werden zur Admin-Ansicht `?doc=…` (Anker als `#…` angehängt),
+     * - Ziele außerhalb von DOC/ (`../Changelog.md`) und andere Dateien zeigen auf das Repository (`$repositoryBlobUrl`),
+     * - ohne Repository-Adresse bzw. bei Zielen außerhalb des Repositorys kommt ein Leerstring: der Renderer gibt dann nur den Text aus.
+     */
     public function resolveLink(string $currentDocument, string $target): string
     {
         $target = trim($target);
@@ -107,28 +134,90 @@ final class DocumentationCatalog
             return '#';
         }
 
-        if ($target[0] === '#') {
-            return $target;
-        }
-
         if ($this->isExternalUrl($target) || str_starts_with($target, '/')) {
             return $target;
         }
 
+        // Anker vor der Endungsprüfung abtrennen: pathinfo('X.md#anker') ergäbe sonst die Endung „md#anker“.
+        $fragment = '';
+        $hashPosition = strpos($target, '#');
+        if ($hashPosition !== false) {
+            $fragment = $this->encodeFragment(substr($target, $hashPosition + 1));
+            $target = substr($target, 0, $hashPosition);
+        }
+        $target = (string) preg_replace('/\?.*$/s', '', $target);
+
+        if ($target === '') {
+            return $fragment !== '' ? '#' . $fragment : '#';
+        }
+
         $baseDir = trim(str_replace('\\', '/', dirname($currentDocument)), '.');
         $combined = $baseDir === '' ? $target : $baseDir . '/' . $target;
-        $normalized = $this->normalizeRelativePath($combined);
+        $normalized = $this->resolveRelativePath($combined);
+        $suffix = $fragment !== '' ? '#' . $fragment : '';
+
+        if ($normalized !== null && $normalized !== '') {
+            $extension = strtolower((string) pathinfo($normalized, PATHINFO_EXTENSION));
+            if (in_array($extension, ['md', 'csv'], true)) {
+                return $this->buildAdminUrl($normalized) . $suffix;
+            }
+
+            return $this->buildRepositoryUrl('DOC/' . $normalized, $suffix);
+        }
 
         if ($normalized === '') {
-            return '#';
+            return $this->buildRepositoryUrl('DOC/', $suffix);
         }
 
-        $extension = strtolower((string) pathinfo($normalized, PATHINFO_EXTENSION));
-        if (in_array($extension, ['md', 'csv'], true)) {
-            return $this->buildAdminUrl($normalized);
+        // Ziel liegt außerhalb von DOC/: relativ zur Repository-Wurzel auflösen (DOC/ ist dort ein Unterordner).
+        $repositoryPath = $this->resolveRelativePath('DOC/' . $combined);
+
+        return $repositoryPath === null ? '' : $this->buildRepositoryUrl($repositoryPath, $suffix);
+    }
+
+    private function buildRepositoryUrl(string $repositoryPath, string $suffix): string
+    {
+        if ($this->repositoryBlobUrl === '') {
+            return '';
         }
 
-        return '#';
+        $encodedPath = implode('/', array_map('rawurlencode', explode('/', trim($repositoryPath, '/'))));
+
+        return $this->repositoryBlobUrl . $encodedPath . $suffix;
+    }
+
+    /** Anker wie GitHub erzeugt (Umlaute bleiben Buchstaben), für die URL prozentkodiert. */
+    private function encodeFragment(string $fragment): string
+    {
+        $fragment = rawurldecode(trim($fragment));
+        if ($fragment === '' || preg_match('/[\x00-\x1F\x7F]/', $fragment) === 1) {
+            return '';
+        }
+
+        return rawurlencode($fragment);
+    }
+
+    /**
+     * Wie normalizeRelativePath(), aber null, wenn `..` über die Wurzel hinausführt (statt still abzuschneiden).
+     */
+    private function resolveRelativePath(string $path): ?string
+    {
+        $segments = [];
+        foreach (explode('/', str_replace('\\', '/', trim($path))) as $segment) {
+            if ($segment === '' || $segment === '.') {
+                continue;
+            }
+            if ($segment === '..') {
+                if ($segments === []) {
+                    return null;
+                }
+                array_pop($segments);
+                continue;
+            }
+            $segments[] = $segment;
+        }
+
+        return implode('/', $segments);
     }
 
     /**

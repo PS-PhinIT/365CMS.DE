@@ -28,7 +28,7 @@ neues Framework oder eine zweite Sicherheitsarchitektur einzuführen:
 
 | Dokument | Inhalt |
 |---|---|
-| [CATALOG.md](CATALOG.md) | vier Kandidaten mit Umfang und Ausschlüssen |
+| [CATALOG.md](CATALOG.md) | fünf Kandidaten mit Umfang und Ausschlüssen |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Datenmodell, Dienste, Routen und Kompatibilität |
 | [ROADMAP.md](ROADMAP.md) | Lieferwellen, Migration und Abhängigkeiten |
 | [SECURITY.md](SECURITY.md) | Rechte-, CSP-, Secret-, API- und Datenschutzvertrag |

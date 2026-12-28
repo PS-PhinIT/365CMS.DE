@@ -56,9 +56,11 @@ final class DocumentationModule
         $this->docsRoot = $resolvedRoots['docs_root'];
         $this->logger = Logger::instance()->withChannel('admin.documentation');
 
+        // Links aus DOC/ hinaus (z. B. ../Changelog.md) zeigen auf dieselbe Quelle wie der Doku-Sync (CMS_DOCS_SYNC_ZIP_URL).
         $this->catalog = new DocumentationCatalog(
             $this->docsRoot,
-            ''
+            '',
+            DocumentationCatalog::repositoryBlobUrlFromSyncZip(self::syncZipUrl())
         );
         $this->renderer = new DocumentationRenderer([$this->catalog, 'resolveLink']);
     }
@@ -86,6 +88,13 @@ final class DocumentationModule
 
     // ── Doku-Sync ─────────────────────────────────────────────────────────────
 
+    private const DEFAULT_SYNC_ZIP_URL = 'https://codeload.github.com/PS-PhinIT/365CMS.DE/zip/refs/heads/main';
+
+    private static function syncZipUrl(): string
+    {
+        return defined('CMS_DOCS_SYNC_ZIP_URL') ? trim((string) constant('CMS_DOCS_SYNC_ZIP_URL')) : self::DEFAULT_SYNC_ZIP_URL;
+    }
+
     /**
      * Konfiguration (optional in config/app.php):
      * - CMS_DOCS_SYNC_REMOTE / CMS_DOCS_SYNC_BRANCH  (Git-Modus, Standard origin/main)
@@ -101,7 +110,7 @@ final class DocumentationModule
         return new DocumentationSyncService(
             $this->repoRoot,
             $this->docsRoot,
-            $constant('CMS_DOCS_SYNC_ZIP_URL', 'https://codeload.github.com/PS-PhinIT/365CMS.DE/zip/refs/heads/main'),
+            self::syncZipUrl(),
             strtolower($constant('CMS_DOCS_SYNC_BUNDLE_SHA256', '')),
             (int) $constant('CMS_DOCS_SYNC_BUNDLE_FILES', '0'),
             $constant('CMS_DOCS_SYNC_REMOTE', 'origin'),

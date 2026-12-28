@@ -23,7 +23,7 @@
 | `Hooks::getCallbacks(string $tag, string $type = 'filter'): array` | registrierte Callbacks eines Tags in Ausführungsreihenfolge (`'filter'` oder `'action'`), z. B. für Filterketten, die jeden Schritt einzeln prüfen (seit 4.2.0) |
 | `Hooks::doActionIsolated(string $tag, ?callable $onError, ...$args)` | Action auslösen, jeder Verbraucher einzeln abgesichert: eine Ausnahme geht an `$onError` und hindert die übrigen nicht; zählt für `didAction()` wie `doAction()` (seit 4.2.0) |
 
-Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierungsreihenfolge ausgeführt; Filter geben den (veränderten) Wert zurück. `doAction()` und `applyFilters()` fangen keine Ausnahmen ab (nur `doActionIsolated()`). Callbacks sollten selbst fehlertolerant sein.
+Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierungsreihenfolge ausgeführt; Filter geben den (veränderten) Wert zurück. Sortiert wird nur, wenn eine neue Priorität hinzukommt, nicht bei jedem Auslösen. Registriert ein Callback während eines Laufs weitere Callbacks für denselben Tag, laufen diese noch im selben Lauf, wenn ihre Priorität höher (Zahl größer) ist als die gerade laufende; Callbacks gleicher oder niedrigerer Priorität laufen erst beim nächsten Auslösen. Während eines Laufs entfernte Callbacks einer späteren Priorität laufen im selben Lauf nicht mehr (bis 4.3.5 liefen sie noch). Das gilt für `doAction()`, `doActionIsolated()` und `applyFilters()` (seit 4.3.6; vorher liefen während eines Laufs ergänzte Callbacks nie im selben Lauf). `doAction()` und `applyFilters()` fangen keine Ausnahmen ab (nur `doActionIsolated()`). Callbacks sollten selbst fehlertolerant sein.
 
 ### Lebenszyklus & Routing
 

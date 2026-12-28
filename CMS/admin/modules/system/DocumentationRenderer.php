@@ -18,6 +18,9 @@ final class DocumentationRenderer
     /** @var \Closure(string, string): string */
     private readonly \Closure $linkResolver;
 
+    /** @var array<string, int> Bereits vergebene Überschriften-Anker des aktuellen Dokuments (für -1, -2 … wie GitHub) */
+    private array $headingIds = [];
+
     /**
      * @param callable(string, string): string $linkResolver
      */
@@ -39,6 +42,7 @@ final class DocumentationRenderer
 
     private function renderMarkdown(string $markdown, string $currentDocument): string
     {
+        $this->headingIds = [];
         $lines = preg_split('/\R/', str_replace(["\r\n", "\r"], "\n", $markdown), self::MAX_LINES + 1) ?: [];
         if (count($lines) > self::MAX_LINES) {
             $this->logRenderGuard('markdown_line_limit', 'Dokumentations-Rendering auf maximales Zeilenlimit begrenzt.', [
@@ -102,9 +106,11 @@ final class DocumentationRenderer
                 $html .= $this->flushParagraph($paragraph, $currentDocument);
                 $html .= $this->closeList($listType);
                 $level = strlen($matches[1]);
+                $headingId = $this->headingId(trim($matches[2]));
                 $html .= sprintf(
-                    '<h%d class="mt-4 mb-3">%s</h%d>',
+                    '<h%d%s class="mt-4 mb-3">%s</h%d>',
                     $level,
+                    $headingId !== '' ? ' id="' . htmlspecialchars($headingId, ENT_QUOTES) . '"' : '',
                     $this->renderInline(trim($matches[2]), $currentDocument),
                     $level
                 );
@@ -269,7 +275,12 @@ final class DocumentationRenderer
             $target = $this->limitLinkTarget(html_entity_decode($matches[2], ENT_QUOTES));
 
             try {
-                $href = $this->sanitizeHref((string) ($this->linkResolver)($currentDocument, $target));
+                $resolved = (string) ($this->linkResolver)($currentDocument, $target);
+                if ($resolved === '') {
+                    // Ziel ohne Entsprechung in der Admin-Ansicht (z. B. außerhalb des Repositorys): nur der Text.
+                    return $label;
+                }
+                $href = $this->sanitizeHref($resolved);
             } catch (\Throwable $e) {
                 $this->logRenderGuard('link_resolution_failed', 'Dokumentations-Link konnte nicht aufgelöst werden.', [
                     'document' => $currentDocument,
@@ -391,6 +402,28 @@ final class DocumentationRenderer
         return cms_truncate_text($target, self::MAX_LINK_TARGET_LENGTH, '');
     }
 
+    /**
+     * Anker einer Überschrift wie GitHub: Kleinschreibung, Markdown-Auszeichnung und Satzzeichen entfernt (Buchstaben,
+     * Ziffern, Unterstrich, Bindestrich und Leerzeichen bleiben), jedes Leerzeichen wird „-“; Wiederholungen erhalten -1, -2 ….
+     */
+    private function headingId(string $text): string
+    {
+        $text = (string) preg_replace('/\[([^\]]+)\]\([^\)]*\)/u', '$1', $text);
+        $text = str_replace(['`', '*'], '', $text);
+        $text = html_entity_decode(strip_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $slug = function_exists('mb_strtolower') ? mb_strtolower($text, 'UTF-8') : strtolower($text);
+        $slug = (string) preg_replace('/[^\p{L}\p{M}\p{N}\p{Pc} \-]/u', '', $slug);
+        $slug = str_replace(' ', '-', trim($slug));
+        if ($slug === '') {
+            return '';
+        }
+
+        $count = $this->headingIds[$slug] ?? 0;
+        $this->headingIds[$slug] = $count + 1;
+
+        return $count === 0 ? $slug : $slug . '-' . $count;
+    }
+
     private function sanitizeHref(string $href): string
     {
         $href = trim($href);
@@ -403,7 +436,8 @@ final class DocumentationRenderer
         }
 
         if ($href[0] === '#') {
-            return preg_match('/^#[a-zA-Z][a-zA-Z0-9_\-:.]*$/', $href) === 1 ? $href : '#';
+            // Anker kommen prozentkodiert (Umlaute, führende Ziffern wie bei GitHub-Ankern „#1-einleitung“).
+            return preg_match('/^#[A-Za-z0-9_\-:.~%]+$/', $href) === 1 ? $href : '#';
         }
 
         if ($href[0] === '/') {

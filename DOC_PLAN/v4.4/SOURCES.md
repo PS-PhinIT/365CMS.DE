@@ -16,7 +16,8 @@
 
 ## N Sprachen
 
-- `CMS/core/Services/ContentLanguageCopyService.php`
+- `CMS/admin/modules/posts/PostsModule.php` und `CMS/admin/modules/pages/PagesModule.php`
+  (`copyGermanToEnglish()`; `ContentLanguageCopyService` wurde in 4.3.6 entfernt, REFS-12)
 - `CMS/core/Services/TranslationStatusService.php`
 - `CMS/core/Services/AI/EditorJsTranslationPipeline.php`
 - `CMS/core/Services/ContentLocalizationService.php`

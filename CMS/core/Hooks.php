@@ -20,6 +20,21 @@ class Hooks
     private static array $actions = [];
     private static array $filters = [];
 
+    /**
+     * Sortierte Prioritäten je Registry und Tag (aufsteigend). Sortiert wird nur, wenn eine neue Priorität hinzukommt –
+     * addAction()/addFilter() verwerfen dann den Eintrag –, nicht bei jedem Aufruf von doAction()/applyFilters().
+     *
+     * @var array{action: array<string, list<int>>, filter: array<string, list<int>>}
+     */
+    private static array $sorted = ['action' => [], 'filter' => []];
+
+    /**
+     * Zählt jede Registrierung und jedes Entfernen (alle Tags). Ein laufender Hook vergleicht nach jeder Prioritätsgruppe nur
+     * diese Zahl; hat sie sich geändert, liest er die restlichen Gruppen aus der aktuellen Registrierung (continueActions(),
+     * continueFilters()). Ohne Änderung läuft er wie bis 4.3.5 über die sortierte Registrierung.
+     */
+    private static int $generation = 0;
+
     /** @var array<string, int> Anzahl der doAction()-Aufrufe je Tag im aktuellen Request */
     private static array $firedActions = [];
 
@@ -37,11 +52,20 @@ class Hooks
      */
     public static function addAction(string $tag, callable $callback, int $priority = 10): void
     {
+        if (!isset(self::$actions[$tag][$priority])) {
+            unset(self::$sorted['action'][$tag]);
+        }
         self::$actions[$tag][$priority][] = $callback;
+        self::$generation++;
     }
     
     /**
      * Do action hook
+     *
+     * Registrierung während eines Laufs: Ein Callback, das während desselben Hooks weitere Callbacks registriert, sieht
+     * diese im selben Lauf ausgeführt, wenn ihre Priorität höher (Zahl größer) ist als die gerade laufende. Callbacks mit
+     * gleicher oder niedrigerer Priorität laufen erst beim nächsten Auslösen. Entfernte Callbacks einer späteren
+     * Priorität laufen im selben Lauf nicht mehr.
      */
     public static function doAction(string $tag, ...$args): void
     {
@@ -53,13 +77,132 @@ class Hooks
         if (!isset(self::$actions[$tag])) {
             return;
         }
-        
-        // Sort by priority
-        ksort(self::$actions[$tag]);
-        
-        foreach (self::$actions[$tag] as $callbacks) {
+        if (!isset(self::$sorted['action'][$tag])) {
+            self::sortPriorities('action', $tag);
+        }
+
+        $generation = self::$generation;
+        foreach (self::$actions[$tag] as $priority => $callbacks) {
+            // Die Gruppe stammt aus dem Stand vor dem Lauf: ergänzte Callbacks gleicher Priorität warten auf den nächsten Aufruf.
             foreach ($callbacks as $callback) {
                 call_user_func_array($callback, $args);
+            }
+            if ($generation !== self::$generation) {
+                self::continueActions($tag, $priority, $args, false, null);
+
+                return;
+            }
+        }
+    }
+
+    /**
+     * Sortiert die Prioritäten eines Tags und merkt sich die Reihenfolge, bis eine neue Priorität hinzukommt.
+     *
+     * @param 'action'|'filter' $type
+     * @return list<int>
+     */
+    private static function sortPriorities(string $type, string $tag): array
+    {
+        if ($type === 'action') {
+            ksort(self::$actions[$tag]);
+            $order = array_keys(self::$actions[$tag]);
+        } else {
+            ksort(self::$filters[$tag]);
+            $order = array_keys(self::$filters[$tag]);
+        }
+
+        return self::$sorted[$type][$tag] = $order;
+    }
+
+    /**
+     * Index vor der ersten Priorität oberhalb von `$current` in der aktuellen Reihenfolge (sortiert bei Bedarf neu).
+     *
+     * @param 'action'|'filter' $type
+     * @return array{0: list<int>, 1: int}
+     */
+    private static function resumeAfter(string $type, string $tag, int $current): array
+    {
+        $order = self::$sorted[$type][$tag] ?? self::sortPriorities($type, $tag);
+        foreach ($order as $index => $priority) {
+            if ($priority > $current) {
+                return [$order, $index - 1];
+            }
+        }
+
+        return [$order, count($order) - 1];
+    }
+
+    /**
+     * Rest eines Action-Laufs, nachdem sich die Registrierung geändert hat: liest jede weitere Gruppe aus der aktuellen
+     * Registrierung. Neu registrierte höhere Prioritäten und Callbacks in noch nicht erreichten Gruppen laufen mit, entfernte
+     * nicht; gleiche und niedrigere Prioritäten erst beim nächsten Auslösen.
+     *
+     * @param array<int, mixed> $args
+     * @param (callable(\Throwable, callable): void)|null $onError
+     */
+    private static function continueActions(string $tag, int $current, array $args, bool $isolated, ?callable $onError): void
+    {
+        [$order, $i] = self::resumeAfter('action', $tag, $current);
+        $generation = self::$generation;
+        for ($i++, $n = count($order); $i < $n; $i++) {
+            $priority = $order[$i];
+            foreach (self::$actions[$tag][$priority] ?? [] as $callback) {
+                if ($isolated) {
+                    self::callIsolated($callback, $args, $onError);
+                } else {
+                    call_user_func_array($callback, $args);
+                }
+            }
+            if ($generation !== self::$generation) {
+                [$order, $i] = self::resumeAfter('action', $tag, $priority);
+                $n = count($order);
+                $generation = self::$generation;
+            }
+        }
+    }
+
+    /**
+     * Rest eines Filter-Laufs nach einer Änderung der Registrierung (wie continueActions()).
+     *
+     * @param array<int, mixed> $args
+     */
+    private static function continueFilters(string $tag, int $current, mixed $value, array $args): mixed
+    {
+        [$order, $i] = self::resumeAfter('filter', $tag, $current);
+        $generation = self::$generation;
+        for ($i++, $n = count($order); $i < $n; $i++) {
+            $priority = $order[$i];
+            foreach (self::$filters[$tag][$priority] ?? [] as $callback) {
+                $value = call_user_func_array($callback, array_merge([$value], $args));
+            }
+            if ($generation !== self::$generation) {
+                [$order, $i] = self::resumeAfter('filter', $tag, $priority);
+                $n = count($order);
+                $generation = self::$generation;
+            }
+        }
+
+        return $value;
+    }
+
+    /**
+     * Ein Callback von doActionIsolated(): Ausnahmen gehen an `$onError` (falls gesetzt), nie weiter.
+     *
+     * @param array<int, mixed> $args
+     * @param (callable(\Throwable, callable): void)|null $onError
+     */
+    private static function callIsolated(callable $callback, array $args, ?callable $onError): void
+    {
+        try {
+            call_user_func_array($callback, $args);
+        } catch (\Throwable $e) {
+            if ($onError === null) {
+                return;
+            }
+            try {
+                $onError($e, $callback);
+            } catch (\Throwable) {
+                // Die Fehlerbehandlung selbst darf die übrigen Callbacks nicht verhindern.
             }
         }
     }
@@ -78,18 +221,22 @@ class Hooks
         }
         self::$firedActions[$tag] = (self::$firedActions[$tag] ?? 0) + 1;
 
-        foreach (self::getCallbacks($tag, 'action') as $callback) {
-            try {
-                call_user_func_array($callback, $args);
-            } catch (\Throwable $e) {
-                if ($onError === null) {
-                    continue;
-                }
-                try {
-                    $onError($e, $callback);
-                } catch (\Throwable) {
-                    // Die Fehlerbehandlung selbst darf die übrigen Callbacks nicht verhindern.
-                }
+        if (!isset(self::$actions[$tag])) {
+            return;
+        }
+        if (!isset(self::$sorted['action'][$tag])) {
+            self::sortPriorities('action', $tag);
+        }
+
+        $generation = self::$generation;
+        foreach (self::$actions[$tag] as $priority => $callbacks) {
+            foreach ($callbacks as $callback) {
+                self::callIsolated($callback, $args, $onError);
+            }
+            if ($generation !== self::$generation) {
+                self::continueActions($tag, $priority, $args, true, $onError);
+
+                return;
             }
         }
     }
@@ -169,27 +316,38 @@ class Hooks
      */
     public static function addFilter(string $tag, callable $callback, int $priority = 10): void
     {
+        if (!isset(self::$filters[$tag][$priority])) {
+            unset(self::$sorted['filter'][$tag]);
+        }
         self::$filters[$tag][$priority][] = $callback;
+        self::$generation++;
     }
     
     /**
      * Apply filters
+     *
+     * Während eines Laufs registrierte Filter verhalten sich wie bei doAction(): höhere Prioritäten laufen noch im selben
+     * Lauf, gleiche und niedrigere erst beim nächsten Aufruf.
      */
     public static function applyFilters(string $tag, $value, ...$args): mixed
     {
         if (!isset(self::$filters[$tag])) {
             return $value;
         }
-        
-        // Sort by priority
-        ksort(self::$filters[$tag]);
-        
-        foreach (self::$filters[$tag] as $callbacks) {
+        if (!isset(self::$sorted['filter'][$tag])) {
+            self::sortPriorities('filter', $tag);
+        }
+
+        $generation = self::$generation;
+        foreach (self::$filters[$tag] as $priority => $callbacks) {
             foreach ($callbacks as $callback) {
                 $value = call_user_func_array($callback, array_merge([$value], $args));
             }
+            if ($generation !== self::$generation) {
+                return self::continueFilters($tag, $priority, $value, $args);
+            }
         }
-        
+
         return $value;
     }
     
@@ -205,6 +363,7 @@ class Hooks
         $key = array_search($callback, self::$actions[$tag][$priority], true);
         if ($key !== false) {
             unset(self::$actions[$tag][$priority][$key]);
+            self::$generation++;
             return true;
         }
         
@@ -223,6 +382,7 @@ class Hooks
         $key = array_search($callback, self::$filters[$tag][$priority], true);
         if ($key !== false) {
             unset(self::$filters[$tag][$priority][$key]);
+            self::$generation++;
             return true;
         }
         

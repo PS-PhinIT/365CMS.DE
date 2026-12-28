@@ -74,12 +74,6 @@ function cms_admin_documentation_redirect_url(?string $selectedDoc): string
     return $redirect;
 }
 
-function cms_admin_documentation_redirect(?string $selectedDoc): never
-{
-    header('Location: ' . cms_admin_documentation_redirect_url($selectedDoc));
-    exit;
-}
-
 $sectionPageConfig = [
     'section' => 'documentation',
     'route_path' => '/admin/documentation',

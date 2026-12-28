@@ -28,7 +28,9 @@ T::run('FUN-410-01: Projekt-Repository PS-PhinIT', static function () use ($src,
     $update = $src('core/Services/UpdateService.php');
     T::check(str_contains($update, "DEFAULT_GITHUB_REPO = 'PS-PhinIT/365CMS.DE'"), 'Update-Rückfall fragt das aktuelle Repository ab');
     T::check(str_contains($update, "strcasecmp(\$this->githubRepo, self::LEGACY_GITHUB_REPO) === 0"), 'gespeicherter Altwert wird umgestellt (Http\\Client folgt keinen Weiterleitungen)');
-    foreach (['admin/modules/system/DocumentationModule.php', 'update.json', 'core/VendorRegistry.php', 'admin/views/system/support.php'] as $file) {
+    // 4.3.6 (REFS-10): Die tote Support-Ansicht admin/views/system/support.php ist entfernt; /admin/support leitet nur auf die Dokumentation um.
+    T::check(!is_file($root . 'admin/views/system/support.php') && str_contains($src('admin/support.php'), "'target_url' => '/admin/documentation'"), 'Support-Ansicht entfernt, /admin/support leitet auf die Dokumentation um');
+    foreach (['admin/modules/system/DocumentationModule.php', 'update.json', 'core/VendorRegistry.php'] as $file) {
         T::check(!str_contains($src($file), 'PS-easyIT/365CMS.DE'), "{$file}: keine Adresse des alten Repositorys");
     }
 });
