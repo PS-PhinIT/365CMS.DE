@@ -4,7 +4,7 @@
 
 ## English (summary)
 
-The administration starts at `/admin` and is reserved for users with role **`admin`** (`AdminRouter` checks `Auth::isAdmin()`; guests are redirected to the login page, other roles to `/member`). `CMS/core/Routing/AdminRouter.php` registers four patterns: `/admin`, `/admin/:page`, `/admin/logs/:section` and `/admin/plugins/:plugin/:page` (GET and POST). Since 4.0.0 the shell has a stone-grey collapsible sidebar on the left (264 px wide, 76 px as an icon rail, an off-canvas drawer below 992 px). From top to bottom it contains:
+The administration starts at `/admin` and is reserved for users with role **`admin`** (`AdminRouter` checks `Auth::isAdmin()`; guests are redirected to the login page, other roles in one redirect straight to the member start page `/member/dashboard`, or `/member/profile` when the dashboard is disabled). `CMS/core/Routing/AdminRouter.php` registers four patterns: `/admin`, `/admin/:page`, `/admin/logs/:section` and `/admin/plugins/:plugin/:page` (GET and POST). Since 4.0.0 the shell has a stone-grey collapsible sidebar on the left (264 px wide, 76 px as an icon rail, an off-canvas drawer below 992 px). From top to bottom it contains:
 
 - a site switcher (MultiSites),
 - the menu tree of the active **sidebar profile** (*Classic*, the default; *Structured*; or a custom layout),

@@ -14,4 +14,4 @@ This folder documents the admin start page `/admin` (sidebar entry *Dashboard*, 
 | Mitglieder-Dashboard (Frontend `/member`) | [../member/README.md](../member/README.md) |
 | Navigation und Bereiche des Adminbereichs | [../README.md](../README.md) |
 
-Nicht angemeldete Besucher werden von `/admin` auf die Loginseite (`/cms-login?redirect=…&login_error=session_required`) umgeleitet, angemeldete Nicht-Administratoren auf `/member`.
+Nicht angemeldete Besucher werden von `/admin` auf die Loginseite (`/cms-login?redirect=…&login_error=session_required`) umgeleitet, angemeldete Nicht-Administratoren mit einer Weiterleitung direkt auf die Startseite des Mitgliederbereichs (`/member/dashboard`, bei abgeschaltetem Dashboard `/member/profile`).
