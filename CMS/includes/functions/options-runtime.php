@@ -784,14 +784,31 @@ function cms_csp_runtime_tags(bool $deferSanitizer = false): string {
         // ganze Kommentarzeilen, Einrückung und Leerzeilen sind es rund 4,5 statt 7,8 KB. Zeilenumbrüche bleiben (keine
         // Änderung der Semantik durch automatische Semikolons); Kommentare hinter Code und in Zeichenketten bleiben unberührt.
         $runtime = (string) preg_replace('~\\A\\s*/\\*.*?\\*/~s', '', $runtime);
-        $lines = [];
-        foreach (preg_split('/\\R/', $runtime) ?: [] as $line) {
-            $line = trim($line);
-            if ($line !== '' && !str_starts_with($line, '//')) {
-                $lines[] = $line;
+        $runtimeLines = preg_split('/\\R/', $runtime) ?: [];
+        // Das Kürzen arbeitet zeilenweise und kennt keine Zeichenketten über mehrere Zeilen: Steht in einer Codezeile
+        // (keine Kommentarzeile) ein Backtick (Template-Literal) oder endet sie mit „\“ (Zeilenfortsetzung in einer
+        // Zeichenkette), bleibt die Laufzeit ungekürzt, statt Einrückung oder „//“-Zeilen im Literal zu verlieren.
+        $multiLineLiteral = false;
+        foreach ($runtimeLines as $line) {
+            $code = trim($line);
+            if ($code === '' || str_starts_with($code, '//') || str_starts_with($code, '*') || str_starts_with($code, '/*')) {
+                continue;
+            }
+            if (str_contains($code, '`') || str_ends_with($code, '\\')) {
+                $multiLineLiteral = true;
+                break;
             }
         }
-        $runtime = implode("\n", $lines);
+        if (!$multiLineLiteral) {
+            $lines = [];
+            foreach ($runtimeLines as $line) {
+                $line = trim($line);
+                if ($line !== '' && !str_starts_with($line, '//')) {
+                    $lines[] = $line;
+                }
+            }
+            $runtime = implode("\n", $lines);
+        }
         // „</script“ würde das Inline-Script vorzeitig beenden.
         $runtime = str_ireplace('</script', '<\\/script', $runtime);
         if ($runtime !== '') {
