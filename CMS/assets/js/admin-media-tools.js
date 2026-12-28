@@ -3,8 +3,9 @@
  * Lauf fortsetzen oder abbrechen.
  *
  * Erwartet je Auftrag ein Element [data-media-tools] mit JSON-Konfiguration
- * { endpoint, token, job, activeJob, runnerLabels, labels } und nutzt window.cmsBatchRunner. `job` (z. B. 'avif')
+ * { endpoint, token, job, activeJob, autoStart, reloadOnStop, runnerLabels, labels } und nutzt window.cmsBatchRunner. `job` (z. B. 'avif')
  * wird beim Start mitgeschickt; Schritte und Abbruch ordnet der Server über die Auftrags-ID zu.
+ * Mit `autoStart` läuft ein aktiver Auftrag sofort weiter (seit 4.3.7, WebP-Massenkonvertierung).
  * Wird die Seite geschlossen, setzt der stündliche Cron den Auftrag fort.
  */
 (function () {
@@ -102,9 +103,20 @@
                     }, 1500);
                 },
                 onError: function () {
+                    if (config.reloadOnStop) {
+                        // Abgebrochen oder fehlgeschlagen: Seite neu laden, ohne den Auftrag erneut selbst zu starten.
+                        window.setTimeout(function () {
+                            window.location.assign(window.location.pathname);
+                        }, 1500);
+                        return;
+                    }
                     showIdle();
                 }
             }).start(job.id, job);
+        }
+
+        if (config.autoStart && activeJob) {
+            run(activeJob);
         }
 
         startBtn.addEventListener('click', function () {

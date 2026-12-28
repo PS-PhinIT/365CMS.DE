@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Editor.js-Block „Vorfallsanzeige“
 
-> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** veröffentlicht
+> **Stand:** 2026-12-28 | **Version:** 4.3.7 | **Status:** veröffentlicht
 > **Editor.js-Block:** „Vorfallsanzeige“ (`incidents`) | **Service:** `CMS\Services\Incident\IncidentBlock` | **Hooks:** `CMS\Services\FeatureHooks\IncidentHooks`
 
 ## English (summary)
