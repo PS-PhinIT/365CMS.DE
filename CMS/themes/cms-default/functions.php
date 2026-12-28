@@ -331,6 +331,8 @@ class MeridianCMSDefaultTheme
         }
 
         echo $headTags;
+        // Audit 4.3.6 (THEME-25): hreflang, og:locale und rel prev/next der Archive (vorbereitet in header.php).
+        echo meridian_archive_head_tags();
         echo '<meta name="theme-color" content="#f7f6f2">' . "\n";
         $feedSettings = \CMS\Services\SettingsService::getInstance()->getGroup('feeds');
         if (!array_key_exists('enabled', $feedSettings) || filter_var($feedSettings['enabled'], FILTER_VALIDATE_BOOLEAN)) {
@@ -699,9 +701,12 @@ class MeridianCMSDefaultTheme
             $keys = ['cookie_banner_text', 'cookie_accept_text', 'cookie_essential_text', 'cookie_policy_url'];
             // Gemeinsamer Options-Cache statt Einzelabfragen (vorher N+1 pro Seitenaufruf).
             $s = array_map('strval', meridian_options($keys, ''));
-            $text    = htmlspecialchars($s['cookie_banner_text']    ?: 'Wir verwenden Cookies.', ENT_QUOTES, 'UTF-8');
-            $accept  = htmlspecialchars($s['cookie_accept_text']    ?: 'Akzeptieren',             ENT_QUOTES, 'UTF-8');
-            $essential = htmlspecialchars($s['cookie_essential_text'] ?: 'Nur Essenzielle',       ENT_QUOTES, 'UTF-8');
+            // Audit 4.3.6 (THEME-12): Vorgaben in der Seitensprache; eingegebene Texte bleiben unverändert.
+            $text    = htmlspecialchars($s['cookie_banner_text']    ?: meridian_t('theme.cookie.text'),      ENT_QUOTES, 'UTF-8');
+            $accept  = htmlspecialchars($s['cookie_accept_text']    ?: meridian_t('theme.cookie.accept'),    ENT_QUOTES, 'UTF-8');
+            $essential = htmlspecialchars($s['cookie_essential_text'] ?: meridian_t('theme.cookie.essential'), ENT_QUOTES, 'UTF-8');
+            $ariaLabel = htmlspecialchars(meridian_t('theme.cookie.aria'), ENT_QUOTES, 'UTF-8');
+            $more    = htmlspecialchars(meridian_t('theme.cookie.more'), ENT_QUOTES, 'UTF-8');
             $policyUrl = trim($s['cookie_policy_url']);
             $policy  = htmlspecialchars(preg_match('#^(https?://|/(?!/))#i', $policyUrl) === 1 ? $policyUrl : '#', ENT_QUOTES, 'UTF-8');
         } catch (\Throwable $e) {
@@ -711,8 +716,8 @@ class MeridianCMSDefaultTheme
         $nonceAttr = \CMS\Security::instance()->nonceAttr();
 
         echo <<<HTML
-<div id="cms-cookie-bar" role="region" aria-label="Cookie-Hinweis" style="display:none;position:fixed;bottom:0;left:0;width:100%;background:var(--ink);color:rgba(255,255,255,.7);padding:.9rem 1.5rem;z-index:9999;display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;box-shadow:0 -2px 10px rgba(0,0,0,.2);">
-    <p style="margin:0;font-size:.82rem;line-height:1.6;">{$text} <a href="{$policy}" style="color:var(--accent);text-decoration:underline;">Mehr erfahren</a></p>
+<div id="cms-cookie-bar" role="region" aria-label="{$ariaLabel}" hidden style="position:fixed;bottom:0;left:0;width:100%;background:var(--ink);color:rgba(255,255,255,.7);padding:.9rem 1.5rem;z-index:9999;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;box-shadow:0 -2px 10px rgba(0,0,0,.2);">
+    <p style="margin:0;font-size:.82rem;line-height:1.6;">{$text} <a href="{$policy}" style="color:var(--accent);text-decoration:underline;">{$more}</a></p>
     <div style="display:flex;gap:.6rem;flex-shrink:0;">
         <button type="button" data-cms-cookie-choice="essential" style="padding:.35rem .85rem;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.2);border-radius:3px;color:rgba(255,255,255,.85);font-size:.78rem;cursor:pointer;">{$essential}</button>
         <button type="button" data-cms-cookie-choice="all" style="padding:.35rem .85rem;background:var(--accent-dark, #a06b18);border:1px solid var(--accent-dark, #a06b18);border-radius:3px;color:#fff;font-size:.78rem;font-weight:600;cursor:pointer;">{$accept}</button>
@@ -724,8 +729,9 @@ class MeridianCMSDefaultTheme
     if (!b) { return; }
     var stored = null;
     try { stored = window.localStorage.getItem('cms_cookie_consent'); } catch (e) { stored = null; }
-    b.style.display = stored ? 'none' : 'flex';
-    function choose(value){ try { window.localStorage.setItem('cms_cookie_consent', value); } catch (e) {} b.style.display = 'none'; }
+    // Audit 4.3.6 (THEME-12): ohne JavaScript bleibt der Banner (hidden) unsichtbar; eingeblendet wird er nur ohne gespeicherte Wahl.
+    if (!stored) { b.hidden = false; b.style.display = 'flex'; }
+    function choose(value){ try { window.localStorage.setItem('cms_cookie_consent', value); } catch (e) {} b.hidden = true; b.style.display = 'none'; }
     window.cmsAcceptCookies  = function(){ choose('all'); };
     window.cmsDeclineCookies = function(){ choose('essential'); };
     b.querySelectorAll('[data-cms-cookie-choice]').forEach(function(button){
@@ -755,36 +761,39 @@ HTML;
     {
         $themeManager = \CMS\ThemeManager::instance();
 
+        // Audit 4.3.6 (THEME-11, REFS-20, CORE-04/F8-6): Standardmenüs neuer Installationen. `locale_prefix` lässt das Ziel auf
+        // /en-Seiten mit Sprachpräfix ausgeben (optionale Seiten in ihrer Sprachfassung, sonst die deutsche Seite), `label_key`
+        // den Text in der Seitensprache (meridian_menu_item_localize()). Beide Merkmale kennt nur dieser Seed; im Menü-Editor
+        // gespeicherte Menüs bleiben unverändert. Kein Eintrag „Anmelden“ (header.php gibt Anmelden/Registrieren bzw. Mein
+        // Bereich/Abmelden selbst aus). Optionale Seiten (/about, /impressum, /datenschutz) verlinkt footer.php nur, wenn sie
+        // veröffentlicht sind. Kein allgemeines Menü `footer` mehr: Die Spalte „Rubriken“ zeigt ohne eigenes Menü die Kategorien.
+        $seed = static fn (string $label, string $url, string $labelKey): array => [
+            'label' => $label, 'url' => $url, 'target' => '_self', 'locale_prefix' => true, 'label_key' => $labelKey,
+        ];
         $defaults = [
             'primary' => [
-                ['label' => 'Startseite',  'url' => '/',          'target' => '_self'],
-                ['label' => 'Blog',        'url' => '/blog',      'target' => '_self'],
+                $seed('Startseite', '/', 'theme.nav.home'),
+                $seed('Blog', '/blog', 'theme.nav.blog'),
             ],
             'mobile'  => [
-                ['label' => 'Startseite',  'url' => '/',          'target' => '_self'],
-                ['label' => 'Blog',        'url' => '/blog',      'target' => '_self'],
-                ['label' => 'Anmelden',    'url' => meridian_auth_path('login'), 'target' => '_self'],
-            ],
-            'footer'  => [
-                ['label' => 'Impressum',   'url' => '/impressum',   'target' => '_self'],
-                ['label' => 'Datenschutz', 'url' => '/datenschutz', 'target' => '_self'],
-                ['label' => 'Kontakt',     'url' => '/contact',     'target' => '_self'],
+                $seed('Startseite', '/', 'theme.nav.home'),
+                $seed('Blog', '/blog', 'theme.nav.blog'),
             ],
             'footer_resources' => [
-                ['label' => 'Script-Bibliothek', 'url' => '/blog', 'target' => '_self'],
-                ['label' => 'Tutorials', 'url' => '/blog', 'target' => '_self'],
-                ['label' => 'Suche', 'url' => '/search', 'target' => '_self'],
-                ['label' => 'Newsletter', 'url' => '/newsletter', 'target' => '_self'],
+                $seed('Script-Bibliothek', '/blog', 'theme.footer.script_library'),
+                $seed('Tutorials', '/blog', 'theme.footer.tutorials'),
+                $seed('Suche', '/search', 'theme.footer.search'),
+                ['label' => 'Newsletter', 'url' => '/newsletter', 'target' => '_self', 'locale_prefix' => true, 'label_key' => 'theme.footer.newsletter'],
             ],
             'footer_about' => [
-                ['label' => 'Über uns', 'url' => '/about', 'target' => '_self'],
-                ['label' => 'Kontakt', 'url' => '/contact', 'target' => '_self'],
-                ['label' => 'Impressum', 'url' => '/impressum', 'target' => '_self'],
-                ['label' => 'Datenschutz', 'url' => '/datenschutz', 'target' => '_self'],
+                $seed('Über uns', '/about', 'theme.footer.about_us'),
+                $seed('Kontakt', '/contact', 'theme.footer.contact'),
+                $seed('Impressum', '/impressum', 'theme.footer.imprint'),
+                $seed('Datenschutz', '/datenschutz', 'theme.footer.privacy'),
             ],
             'footer_legal' => [
-                ['label' => 'Impressum', 'url' => '/impressum', 'target' => '_self'],
-                ['label' => 'Datenschutz', 'url' => '/datenschutz', 'target' => '_self'],
+                $seed('Impressum', '/impressum', 'theme.footer.imprint'),
+                $seed('Datenschutz', '/datenschutz', 'theme.footer.privacy'),
             ],
         ];
 
@@ -2010,7 +2019,8 @@ function meridian_published_page_available(string $slug, string $locale = 'de'):
 if (!function_exists('meridian_default_link_available')) {
 /**
  * Ob ein Menüziel erreichbar ist. Geprüft werden nur die optionalen Seiten der Standardmenüs
- * (/impressum, /datenschutz, /about): ohne veröffentlichte Seite liefe der Link auf 404. Alle anderen Ziele gelten als erreichbar.
+ * (/impressum, /datenschutz, /about) und /agb (Registrierung): ohne veröffentlichte Seite liefe der Link auf 404. Alle anderen Ziele
+ * gelten als erreichbar.
  */
 function meridian_default_link_available(string $url): bool
 {
@@ -2027,7 +2037,7 @@ function meridian_default_link_available(string $url): bool
     }
 
     $slug = trim($path, '/');
-    if (!in_array($slug, ['impressum', 'datenschutz', 'about'], true)) {
+    if (!in_array($slug, ['impressum', 'datenschutz', 'about', 'agb'], true)) {
         return true;
     }
 
@@ -2147,7 +2157,7 @@ function meridian_document_title(string $siteTitle, array $context = []): string
         $query = is_string($_GET['q'] ?? null) ? trim((string) $_GET['q']) : '';
         $label = $query !== '' ? meridian_t('theme.search.title_query', ['{query}' => mb_substr($query, 0, 80)]) : meridian_t('theme.search.heading');
     } elseif (preg_match('#^(?:/en)?/blog$#', $path) === 1) {
-        $label = 'Blog';
+        $label = meridian_t('theme.nav.blog');
     }
 
     if ($label === '') {
@@ -2528,6 +2538,448 @@ function meridian_setting_text(string $section, string $key, string $langKey): s
 }
 }
 
+if (!function_exists('meridian_localized_url')) {
+/**
+ * Audit 4.3.6 (THEME-11, CORE-04): Absolute URL eines internen Ziels in der Sprache der Seite (`/blog` → `/en/blog` auf englischen
+ * Seiten). Query und Anker bleiben erhalten; bereits präfixierte Pfade werden nicht doppelt präfixiert.
+ */
+function meridian_localized_url(string $path = '/', ?string $locale = null): string
+{
+    $locale ??= meridian_current_request_locale();
+    $suffix = '';
+    $cut = strcspn($path, '?#');
+    if ($cut < strlen($path)) {
+        $suffix = substr($path, $cut);
+        $path = substr($path, 0, $cut);
+    }
+    $path = '/' . ltrim($path, '/');
+
+    try {
+        $path = \CMS\Services\ContentLocalizationService::getInstance()->buildLocalizedPath($path, $locale);
+    } catch (\Throwable) {
+        if ($locale !== '' && $locale !== 'de') {
+            $path = '/' . $locale . ($path === '/' ? '' : $path);
+        }
+    }
+
+    return rtrim((string) SITE_URL, '/') . ($path === '/' ? '/' : $path) . $suffix;
+}
+}
+
+if (!function_exists('meridian_menu_item_localize')) {
+/**
+ * Audit 4.3.6 (THEME-11, CORE-04/F8-6): Standard-Menüeinträge des Themes in der Seitensprache. Nur Einträge mit `locale_prefix`
+ * (gesetzt von seedDefaultMenus() neuer Installationen) erhalten das Sprachpräfix, und nur relative Pfade (`/…`); `label_key`
+ * liefert den Text aus dem Sprachschlüssel. Im Menü-Editor gespeicherte Einträge tragen diese Merkmale nicht und bleiben unverändert.
+ *
+ * @param array<string,mixed> $item
+ * @return array<string,mixed>
+ */
+function meridian_menu_item_localize(array $item, ?string $locale = null): array
+{
+    if (!empty($item['locale_prefix'])) {
+        foreach (['url', 'href'] as $field) {
+            $url = (string) ($item[$field] ?? '');
+            if ($url === '' || !str_starts_with($url, '/') || str_starts_with($url, '//')) {
+                continue;
+            }
+            if (in_array(trim((string) parse_url($url, PHP_URL_PATH), '/'), ['impressum', 'datenschutz', 'about'], true)) {
+                // Optionale Seite: Sprachfassung, sonst die deutsche Seite; ohne Seite bleibt das Ziel (footer.php blendet es aus).
+                $item[$field] = meridian_localized_page_url($url) ?? $url;
+                continue;
+            }
+            $item[$field] = meridian_localized_url($url, $locale);
+        }
+    }
+    $labelKey = trim((string) ($item['label_key'] ?? ''));
+    if ($labelKey !== '') {
+        $label = meridian_t($labelKey, [], $locale);
+        if ($label !== '' && $label !== $labelKey) {
+            $item['label'] = $label;
+        }
+    }
+    if (is_array($item['children'] ?? null)) {
+        $item['children'] = array_map(
+            static fn ($child) => is_array($child) ? meridian_menu_item_localize($child, $locale) : $child,
+            $item['children']
+        );
+    }
+
+    return $item;
+}
+}
+
+if (!function_exists('meridian_auth_menu_target')) {
+/**
+ * Audit 4.3.6 (REFS-20): 'login' bzw. 'register', wenn ein Menüziel auf die Anmelde- oder Registrierungsseite zeigt (mit oder
+ * ohne Sprachpräfix, CMS- oder Legacy-Pfad), sonst null. header.php gibt diese Links selbst aus und blendet solche Menüeinträge aus.
+ */
+function meridian_auth_menu_target(string $url): ?string
+{
+    $path = (string) (parse_url(trim($url), PHP_URL_PATH) ?? '');
+    if ($path === '') {
+        return null;
+    }
+    $sitePath = rtrim((string) (parse_url((string) SITE_URL, PHP_URL_PATH) ?? ''), '/');
+    if ($sitePath !== '' && str_starts_with($path, $sitePath . '/')) {
+        $path = substr($path, strlen($sitePath));
+    }
+    try {
+        $path = (string) (\CMS\Services\ContentLocalizationService::getInstance()->resolveRequestContext($path)['base_uri'] ?? $path);
+    } catch (\Throwable) {
+    }
+    $path = '/' . trim($path, '/');
+
+    foreach (['login' => ['/cms-login', '/login'], 'register' => ['/cms-register', '/register']] as $page => $paths) {
+        $paths[] = '/' . trim(meridian_auth_path($page, 'de'), '/');
+        if (in_array($path, $paths, true)) {
+            return $page;
+        }
+    }
+
+    return null;
+}
+}
+
+if (!function_exists('meridian_localized_page_url')) {
+/**
+ * Audit 4.3.6 (THEME-11): URL einer optionalen Seite (/impressum, /datenschutz, /about, /agb …) bzw. von /contact in der Seitensprache.
+ * Auf deutschen Seiten wie bisher (meridian_default_link_available()). Auf anderen Sprachen die Sprachfassung, wenn die Seite eine
+ * hat, sonst die deutsche Seite (Rechtsseiten bleiben erreichbar, kein Link ins 404); null ohne veröffentlichte Seite.
+ *
+ * @param bool $checked Existenz bereits geprüft (meridian_footer_fallback_links())
+ */
+function meridian_localized_page_url(string $path, bool $checked = false): ?string
+{
+    static $cache = [];
+
+    $path = '/' . trim($path, '/');
+    $locale = meridian_current_request_locale();
+    $siteUrl = rtrim((string) SITE_URL, '/');
+    if ($locale === '' || $locale === 'de') {
+        return ($checked || meridian_default_link_available($path)) ? $siteUrl . $path : null;
+    }
+    $slug = trim($path, '/');
+    if (!in_array($slug, ['impressum', 'datenschutz', 'about', 'ueber-uns', 'ueber', 'agb'], true)) {
+        return meridian_localized_url($path, $locale);
+    }
+
+    $key = $locale . ':' . $slug;
+    if (!array_key_exists($key, $cache)) {
+        $cache[$key] = null;
+        try {
+            $pages = \CMS\PageManager::instance();
+            $page = $pages->getPageBySlug($slug, $locale);
+            if ($page !== null && ($page['status'] ?? '') === 'published') {
+                $cache[$key] = $pages->pageMatchesLocaleAvailability($page, $locale)
+                    ? meridian_localized_url('/' . (trim((string) ($page['slug_' . $locale] ?? '')) ?: (string) $page['slug']), $locale)
+                    : $siteUrl . '/' . (string) $page['slug'];
+            }
+        } catch (\Throwable) {
+            $cache[$key] = null;
+        }
+    }
+
+    return $cache[$key];
+}
+}
+
+if (!function_exists('meridian_feed_url')) {
+/**
+ * Audit 4.3.6 (THEME-19): Feed-URL für Symbole im Seitenrahmen; dieselbe Prüfung wie die Feed-Links im Kopf (outputMetaTags).
+ * Null, wenn die Feeds abgeschaltet sind; auf Seiten in anderen Sprachen der Sprach-Feed (?lang=en), sofern Sprach-Feeds an sind.
+ */
+function meridian_feed_url(): ?string
+{
+    try {
+        $feedSettings = \CMS\Services\SettingsService::getInstance()->getGroup('feeds');
+    } catch (\Throwable) {
+        $feedSettings = [];
+    }
+    if (array_key_exists('enabled', $feedSettings) && !filter_var($feedSettings['enabled'], FILTER_VALIDATE_BOOLEAN)) {
+        return null;
+    }
+
+    $url = rtrim((string) SITE_URL, '/') . '/feed';
+    $locale = meridian_current_request_locale();
+    $languageFeeds = !array_key_exists('language_feeds', $feedSettings) || filter_var($feedSettings['language_feeds'], FILTER_VALIDATE_BOOLEAN);
+    try {
+        $contentLocales = \CMS\Services\ContentLocalizationService::getInstance()->getContentLocales();
+    } catch (\Throwable) {
+        $contentLocales = [];
+    }
+    if ($languageFeeds && $locale !== 'de' && in_array($locale, $contentLocales, true)) {
+        $url .= '?' . http_build_query(['lang' => $locale], '', '&', PHP_QUERY_RFC3986);
+    }
+
+    return $url;
+}
+}
+
+if (!function_exists('meridian_localize_post_rows')) {
+/**
+ * Audit 4.3.6 (CORE-04): Beitragszeilen in der Sprache der Seite (Titel, Auszug, Inhalt und Slug aus den *_en-Feldern über
+ * ContentLocalizationService::localizePost()). Auf deutschen Seiten unverändert.
+ *
+ * @template T of array<string,mixed>|object
+ * @param list<T> $rows
+ * @return list<T>
+ */
+function meridian_localize_post_rows(array $rows, ?string $locale = null): array
+{
+    $locale ??= meridian_current_request_locale();
+    if ($locale === '' || $locale === 'de') {
+        return $rows;
+    }
+
+    try {
+        $localization = \CMS\Services\ContentLocalizationService::getInstance();
+    } catch (\Throwable) {
+        return $rows;
+    }
+
+    return array_map(static function ($row) use ($localization, $locale) {
+        if (is_object($row)) {
+            return (object) $localization->localizePost(get_object_vars($row), $locale);
+        }
+
+        return is_array($row) ? $localization->localizePost($row, $locale) : $row;
+    }, $rows);
+}
+}
+
+if (!function_exists('meridian_archive_head')) {
+/**
+ * Audit 4.3.6 (THEME-25): Kopfangaben der Archive (Startseite, /blog, Kategorie, Tag, Autor). Wird in header.php nach dem
+ * Dokumenttitel vorbereitet und im Hook `head` (outputMetaTags) ausgegeben:
+ *
+ * - Meta-Beschreibung aus der Kategorie-/Tag-Beschreibung bzw. der Autor-Bio (sonst ein Sprachtext) über SEOService::setRequestMeta();
+ *   /blog und Startseite behalten die unter SEO gepflegte Beschreibung und erhalten nur ohne sie den Sprachtext.
+ * - hreflang de/en/x-default auf der ersten Seite ohne Suchbegriff, wenn die Gegenseite existiert. Für Kategorien und Tags gilt
+ *   die Gegenseite als vorhanden, wenn die gecachte Archiv-Übersicht der anderen Sprache sie führt (keine zusätzliche Abfrage
+ *   im Dauerbetrieb); /blog, Startseite und Autorenseiten gibt es in jeder Sprache.
+ * - og:locale und rel prev/next (Parameter `page` wie die Paginierung der Archive).
+ *
+ * @param array<string,mixed>|null $prepare Kontext aus header.php (title, category, tag, author, currentPage, totalPages, isOverview)
+ * @return array<string,mixed> vorbereitete Angaben (leer außerhalb der Archive)
+ */
+function meridian_archive_head(?array $prepare = null): array
+{
+    static $head = [];
+    if ($prepare === null) {
+        return $head;
+    }
+    $head = [];
+
+    $status = http_response_code();
+    if ((is_int($status) && $status >= 400) || !empty($GLOBALS['post']) || !empty($GLOBALS['page']) || !empty($prepare['error_code'])) {
+        return $head;
+    }
+
+    $read = static fn (mixed $value): array => is_object($value) ? get_object_vars($value) : (is_array($value) ? $value : []);
+    $category = $read($prepare['category'] ?? null);
+    $tag = $read($prepare['tag'] ?? null);
+    $author = $read($prepare['author'] ?? null);
+    $isOverview = !empty($prepare['isOverview']);
+    $locale = meridian_current_request_locale();
+    $requestPath = (string) (parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/');
+    $sitePath = rtrim((string) (parse_url((string) SITE_URL, PHP_URL_PATH) ?? ''), '/');
+    if ($sitePath !== '' && str_starts_with($requestPath, $sitePath)) {
+        $requestPath = substr($requestPath, strlen($sitePath)) ?: '/';
+    }
+    try {
+        $localization = \CMS\Services\ContentLocalizationService::getInstance();
+        $basePath = (string) ($localization->resolveRequestContext($requestPath)['base_uri'] ?? $requestPath);
+        $contentLocales = $localization->getContentLocales();
+    } catch (\Throwable) {
+        return $head;
+    }
+    $basePath = '/' . trim($basePath, '/');
+
+    $type = '';
+    if (!$isOverview && trim((string) ($category['slug'] ?? '')) !== '') {
+        $type = 'category';
+    } elseif (!$isOverview && trim((string) ($tag['slug'] ?? '')) !== '') {
+        $type = 'tag';
+    } elseif ((int) ($author['id'] ?? 0) > 0) {
+        $type = 'author';
+    } elseif ($basePath === '/blog') {
+        $type = 'blog';
+    } elseif ($basePath === '/') {
+        $type = 'home';
+    }
+    if ($type === '') {
+        return $head;
+    }
+
+    $siteName = defined('SITE_NAME') ? (string) SITE_NAME : '365CMS';
+    $name = match ($type) {
+        'category' => trim((string) ($category['name'] ?? '')),
+        'tag' => trim((string) ($tag['name'] ?? '')),
+        'author' => trim((string) ($author['display_name'] ?? $author['name'] ?? '')),
+        default => $siteName,
+    };
+    $description = match ($type) {
+        'category' => trim((string) ($category['description'] ?? '')),
+        'tag' => trim((string) ($tag['description'] ?? '')),
+        'author' => trim((string) ($author['bio'] ?? '')),
+        default => '',
+    };
+    if ($type === 'author' && $description !== '' && class_exists('\\CMS\\Services\\EditorService')) {
+        // Die Bio kann Editor.js-JSON sein (author.php rendert sie ebenso).
+        try {
+            $description = (string) \CMS\Services\EditorService::getInstance()->renderContent($description);
+        } catch (\Throwable) {
+        }
+    }
+    $description = trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($description), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+    $seo = null;
+    try {
+        $seo = \CMS\Services\SEOService::getInstance();
+    } catch (\Throwable) {
+    }
+    if (in_array($type, ['blog', 'home'], true) && $seo !== null) {
+        $configured = $type === 'home' ? trim($seo->getHomepageDescription('')) : '';
+        if ($configured === '') {
+            $configured = trim($seo->getMetaDescription(''));
+        }
+        if ($configured !== '') {
+            $description = '';
+            $name = '';
+        }
+    }
+    if ($name !== '' && $description === '') {
+        $description = meridian_t('theme.archive.meta_' . $type, ['{name}' => $name, '{site}' => $siteName]);
+    }
+    if ($description !== '' && $seo !== null) {
+        // Ohne `title` (außer auf der Startseite, deren Titel unter SEO gepflegt wird): der Filter `page_title` bleibt unberührt.
+        $title = trim((string) ($prepare['title'] ?? ''));
+        $seo->setRequestMeta(array_filter([
+            'title' => $type === 'home' ? $title : '',
+            'description' => mb_substr($description, 0, 300),
+            'og_title' => $title,
+            'twitter_title' => $title,
+        ], static fn (string $value): bool => $value !== ''));
+    }
+
+    $head['og_locale'] = match ($locale) {
+        'de' => 'de_DE',
+        'en' => 'en_US',
+        default => $locale . '_' . strtoupper($locale),
+    };
+
+    $query = is_string($_GET['q'] ?? null) ? trim((string) $_GET['q']) : '';
+    $currentPage = max(1, (int) ($prepare['currentPage'] ?? 1));
+    $totalPages = max(1, (int) ($prepare['totalPages'] ?? 1));
+    $hreflangEnabled = meridian_option('seo_technical_hreflang_enabled', '1') !== '0';
+    $locales = array_values(array_unique(array_merge(['de'], $contentLocales)));
+    if ($hreflangEnabled && $query === '' && $currentPage === 1 && in_array($locale, $locales, true) && count($locales) > 1) {
+        $alternates = [];
+        foreach ($locales as $targetLocale) {
+            $url = match ($type) {
+                'category', 'tag' => meridian_archive_alternate_url($type, $type === 'category' ? $category : $tag, $locale, $targetLocale),
+                default => meridian_localized_url($basePath, $targetLocale),
+            };
+            if ($url === null) {
+                $alternates = [];
+                break;
+            }
+            $alternates[$targetLocale] = $url;
+        }
+        if (isset($alternates['de'])) {
+            $alternates['x-default'] = $alternates['de'];
+            $head['alternates'] = $alternates;
+        }
+    }
+
+    // rel prev/next nur mit „Pagination-SEO“ (SEO → Technisches SEO, wie der Canonical mit Seitenparameter).
+    if ($totalPages > 1 && meridian_option('seo_technical_pagination_rel', '1') !== '0') {
+        $params = $query !== '' ? ['q' => $query] : [];
+        $pageUrl = static function (int $page) use ($basePath, $params, $locale): string {
+            $pageParams = $page > 1 ? $params + ['page' => $page] : $params;
+            return meridian_localized_url($basePath, $locale) . ($pageParams !== [] ? '?' . http_build_query($pageParams, '', '&', PHP_QUERY_RFC3986) : '');
+        };
+        if ($currentPage > 1) {
+            $head['prev'] = $pageUrl(min($currentPage - 1, $totalPages));
+        }
+        if ($currentPage < $totalPages) {
+            $head['next'] = $pageUrl($currentPage + 1);
+        }
+    }
+
+    return $head;
+}
+}
+
+if (!function_exists('meridian_archive_alternate_url')) {
+/**
+ * Audit 4.3.6 (THEME-25): URL eines Kategorie- oder Tag-Archivs in einer anderen Sprache oder null, wenn es dort keine
+ * veröffentlichten Beiträge hat (Archiv antwortet mit 404). Grundlage ist die gecachte Archiv-Übersicht des Cores.
+ *
+ * @param array<string,mixed> $archive Kategorie- bzw. Tag-Daten des Routers (slug, slug_de, slug_en)
+ */
+function meridian_archive_alternate_url(string $type, array $archive, string $currentLocale, string $targetLocale): ?string
+{
+    $slugDe = trim((string) ($archive['slug_de'] ?? ''));
+    if ($slugDe === '') {
+        return null;
+    }
+    $slugEn = trim((string) ($archive['slug_en'] ?? ''));
+    $targetSlug = $targetLocale === 'en' && $slugEn !== '' ? $slugEn : $slugDe;
+    if ($targetLocale !== $currentLocale) {
+        try {
+            $repository = new \CMS\Routing\ThemeArchiveRepository();
+            $expression = meridian_post_locale_availability_expression('p', $targetLocale);
+            $items = $type === 'category'
+                ? $repository->getPublishedCategoryOverview($targetLocale, $expression)
+                : $repository->getPublishedTagOverview($targetLocale, $expression);
+        } catch (\Throwable) {
+            return null;
+        }
+        $found = false;
+        foreach ($items as $item) {
+            if ((string) ($item['slug'] ?? '') === $targetSlug && (int) ($item['count'] ?? 0) > 0) {
+                $found = true;
+                break;
+            }
+        }
+        if (!$found) {
+            return null;
+        }
+    }
+
+    return cms_get_archive_url($type, $targetSlug, $targetLocale);
+}
+}
+
+if (!function_exists('meridian_archive_head_tags')) {
+/**
+ * Audit 4.3.6 (THEME-25): HTML der vorbereiteten Archiv-Kopfangaben (hreflang, og:locale, rel prev/next).
+ */
+function meridian_archive_head_tags(): string
+{
+    $head = meridian_archive_head();
+    if ($head === []) {
+        return '';
+    }
+    $esc = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
+    $lines = [];
+    foreach ((array) ($head['alternates'] ?? []) as $hreflang => $url) {
+        $lines[] = '<link rel="alternate" hreflang="' . $esc((string) $hreflang) . '" href="' . $esc((string) $url) . '">';
+    }
+    if (($head['og_locale'] ?? '') !== '') {
+        $lines[] = '<meta property="og:locale" content="' . $esc((string) $head['og_locale']) . '">';
+    }
+    foreach (['prev', 'next'] as $rel) {
+        if (($head[$rel] ?? '') !== '') {
+            $lines[] = '<link rel="' . $rel . '" href="' . $esc((string) $head[$rel]) . '">';
+        }
+    }
+
+    return $lines !== [] ? implode("\n", $lines) . "\n" : '';
+}
+}
+
 /**
  * Sidebar in Listen-Ansichten: Customizer „Layout → Inhalts-Layout" (full_width = ohne Sidebar).
  * Ein früher gespeichertes layout.show_sidebar = false gilt weiter.
@@ -2694,7 +3146,7 @@ function meridian_load_categories(string $localeAvailability): array
         $db = \CMS\Database::instance();
         $prefix = $db->getPrefix();
         $categories = $db->get_results(
-            "SELECT id, name, slug, parent_id, sort_order
+            "SELECT id, name, slug, slug_en, parent_id, sort_order
              FROM {$prefix}post_categories
              ORDER BY sort_order ASC, name ASC"
         ) ?: [];
@@ -2703,7 +3155,16 @@ function meridian_load_categories(string $localeAvailability): array
             return [];
         }
 
-        $rows = array_map(static fn(object $category): array => (array) $category, $categories);
+        // Audit 4.3.6 (CORE-04): unter /en der englische Slug (kanonische Archiv-URL /en/category/<slug_en>).
+        $locale = meridian_current_request_locale();
+        $rows = array_map(static function (object $category) use ($locale): array {
+            $row = (array) $category;
+            if ($locale === 'en' && trim((string) ($row['slug_en'] ?? '')) !== '') {
+                $row['slug'] = trim((string) $row['slug_en']);
+            }
+
+            return $row;
+        }, $categories);
 
         // Audit 4.2.0 (AP-12.1): Beitragszahlen aus dem gemeinsamen Übersichts-Cache des Cores (verworfen bei jeder Änderung an
         // Beiträgen und Kategorien, spätestens nach 10 Minuten oder zur nächsten geplanten Veröffentlichung) statt bei jedem
@@ -2792,16 +3253,20 @@ function meridian_post_sort_order(string $alias = 'p'): string
 
 /**
  * Neueste Posts aus der DB
+ *
+ * Audit 4.3.6 (CORE-04): nur Beiträge mit Fassung in der Seitensprache (wie Blog und Archive), Titel, Auszug und Slug in dieser
+ * Sprache; vorher führte die Seitenleiste unter /en nur-deutsche Beiträge mit deutschem Titel (Links ins 404).
  */
 function meridian_get_recent_posts(int $limit = 5, ?int $excludeId = null): array
 {
     try {
         $db     = \CMS\Database::instance();
         $prefix = $db->getPrefix();
-        $sql    = "SELECT p.id, p.title, p.slug, p.excerpt, p.featured_image, p.published_at, p.created_at, p.content_updated_at, p.post_meta_json, c.name AS category_name
+        $sql    = "SELECT p.id, p.title, p.title_en, p.slug, p.slug_en, p.excerpt, p.excerpt_en, p.featured_image, p.published_at, p.created_at, p.content_updated_at, p.post_meta_json, c.name AS category_name
                    FROM {$prefix}posts p
                    LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
-                   WHERE " . (function_exists('cms_post_publication_where') ? cms_post_publication_where('p') : "p.status = 'published'");
+                   WHERE " . (function_exists('cms_post_publication_where') ? cms_post_publication_where('p') : "p.status = 'published'")
+                   . ' AND ' . meridian_post_locale_availability_expression('p');
         $params = [];
         if ($excludeId !== null) {
             $sql .= ' AND p.id != ?';
@@ -2811,7 +3276,7 @@ function meridian_get_recent_posts(int $limit = 5, ?int $excludeId = null): arra
         $sql .= ' ORDER BY ' . meridian_post_sort_order() . ' LIMIT ?';
         $params[] = $limit;
         $rows = $db->get_results($sql, $params);
-        return $rows ? array_map(static fn(object $row): array => (array)$row, $rows) : [];
+        return $rows ? meridian_localize_post_rows(array_map(static fn(object $row): array => (array)$row, $rows)) : [];
     } catch (\Throwable $e) {
         return [];
     }
@@ -2819,6 +3284,8 @@ function meridian_get_recent_posts(int $limit = 5, ?int $excludeId = null): arra
 
 /**
  * Verwandte Posts (gleiche Kategorie)
+ *
+ * Audit 4.3.6 (CORE-04): Haupt- oder Zusatzkategorie (post_category_rel), nur Beiträge in der Seitensprache, Felder lokalisiert.
  */
 function meridian_get_related_posts(int $categoryId, int $excludeId, int $limit = 3): array
 {
@@ -2829,14 +3296,17 @@ function meridian_get_related_posts(int $categoryId, int $excludeId, int $limit 
         $db     = \CMS\Database::instance();
         $prefix = $db->getPrefix();
         $rows   = $db->get_results(
-            "SELECT p.id, p.title, p.slug, p.excerpt, p.featured_image, p.published_at, p.created_at, p.content_updated_at, p.post_meta_json, c.name AS category_name
-             FROM {$prefix}posts p
+            "SELECT p.id, p.title, p.title_en, p.slug, p.slug_en, p.excerpt, p.excerpt_en, p.featured_image, p.published_at, p.created_at, p.content_updated_at, p.post_meta_json, c.name AS category_name
+             FROM (SELECT id FROM {$prefix}posts WHERE category_id = ? UNION SELECT post_id FROM {$prefix}post_category_rel WHERE category_id = ?) cat
+             JOIN {$prefix}posts p ON p.id = cat.id
              LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
-             WHERE " . (function_exists('cms_post_publication_where') ? cms_post_publication_where('p') : "p.status = 'published'") . " AND p.category_id = ? AND p.id != ?
+             WHERE " . (function_exists('cms_post_publication_where') ? cms_post_publication_where('p') : "p.status = 'published'") . "
+               AND " . meridian_post_locale_availability_expression('p') . "
+               AND p.id != ?
              ORDER BY " . meridian_post_sort_order() . " LIMIT ?",
-            [$categoryId, $excludeId, $limit]
+            [$categoryId, $categoryId, $excludeId, $limit]
         );
-        return $rows ? array_map(static fn(object $row): array => (array)$row, $rows) : meridian_get_recent_posts($limit, $excludeId);
+        return $rows ? meridian_localize_post_rows(array_map(static fn(object $row): array => (array)$row, $rows)) : meridian_get_recent_posts($limit, $excludeId);
     } catch (\Throwable $e) {
         return meridian_get_recent_posts($limit, $excludeId);
     }
@@ -2870,7 +3340,13 @@ function meridian_get_posts(array $args = []): array
                 LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id 
                 LEFT JOIN {$prefix}users u ON u.id = p.author_id 
                 WHERE " . (function_exists('cms_post_publication_where') ? cms_post_publication_where('p') : "p.status = 'published'");
-        
+        // Audit 4.3.6 (CORE-04): unter /en nur Beiträge mit englischer Fassung (index.php rendert u. a. /en/authors und /en/sitemap),
+        // Felder unten lokalisiert. Deutsche Abfrage unverändert.
+        $locale = meridian_current_request_locale();
+        if ($locale !== 'de') {
+            $sql .= ' AND ' . meridian_post_locale_availability_expression('p', $locale);
+        }
+
         $params = [];
 
         // Exclude
@@ -2909,6 +3385,7 @@ function meridian_get_posts(array $args = []): array
         $params[] = (int)$args['offset'];
 
         $rows = $db->get_results($sql, $params);
+        $rows = $rows ? meridian_localize_post_rows($rows, $locale) : [];
         $defaultAuthor = meridian_t('theme.post.default_author');
 
         return $rows ? array_map(static function (object $row) use ($defaultAuthor): array {
@@ -2967,10 +3444,13 @@ function theme_account_path(): string
 function theme_get_menu(string $location): array
 {
     try {
-        return \CMS\ThemeManager::instance()->getMenu($location) ?? [];
+        $items = \CMS\ThemeManager::instance()->getMenu($location) ?? [];
     } catch (\Throwable $e) {
         return [];
     }
+
+    // Audit 4.3.6 (THEME-11): Standardeinträge des Seeds in der Seitensprache; gespeicherte Menüs bleiben unverändert.
+    return array_map(static fn ($item) => is_array($item) ? meridian_menu_item_localize($item) : $item, $items);
 }
 
 /**
@@ -2985,12 +3465,12 @@ function theme_login_user(string $email, string $password): bool|string
         if ($result === true) {
             return true;
         }
-        return is_string($result) ? $result : 'Ungültige Zugangsdaten.';
+        return is_string($result) ? $result : meridian_t('theme.auth.invalid_credentials');
     } catch (\Throwable $e) {
         // Keine Exception-Texte (z. B. SQL-Details) an Besucher ausgeben.
         error_log('theme_login_user: ' . $e::class . ': ' . $e->getMessage());
 
-        return 'Anmeldung fehlgeschlagen.';
+        return meridian_t('theme.auth.login_failed');
     }
 }
 
@@ -3010,11 +3490,11 @@ function theme_register_user(string $email, string $username, string $password):
             'display_name' => $username,
         ]);
 
-        return $result === true ? true : (is_string($result) ? $result : 'Registrierung fehlgeschlagen.');
+        return $result === true ? true : (is_string($result) ? $result : meridian_t('theme.auth.register_failed'));
     } catch (\Throwable $e) {
         error_log('theme_register_user: ' . $e::class . ': ' . $e->getMessage());
 
-        return 'Registrierung fehlgeschlagen.';
+        return meridian_t('theme.auth.register_failed');
     }
 }
 

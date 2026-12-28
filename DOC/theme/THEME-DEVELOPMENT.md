@@ -80,7 +80,7 @@ Health-Check beim Aktivieren (`ThemeManager::healthCheckTheme()`): `style.css` v
 | `blog` | `$posts` (Objekte), `$total`, `$currentPage`, `$totalPages`, `$perPage` (Paginierung `?page=N`, ältere Links mit `?p=N` werden weiter gelesen; hinter der letzten Seite 404) |
 | `blog-single` | `$post` (Objekt), `$contentLocale` |
 | `category` | `$category` (Array), `$posts`, `$query`, `$total`, `$currentPage`, `$totalPages`, `$perPage`; Übersicht `/kategorie` mit `$overviewItems` |
-| `tag` | `$tag` (`name`, `slug`, `slug_de`, `slug_en`), `$posts`, `$query`, … ; Übersicht `/tag` mit `$overviewItems` |
+| `tag` | `$tag` (`name`, `slug`, `slug_de`, `slug_en`, seit 4.3.6 `description` aus der Schlagwort-Verwaltung), `$posts`, `$query`, … ; Übersicht `/tag` mit `$overviewItems` |
 | `author` | `$author`, `$posts`, `$total`, `$currentPage`, `$totalPages`, `$perPage` |
 | `search` | `$results` (Arrays mit `_type`, `_type_label`, `slug`, `title`, `meta_description`; Plugin-Treffer zusätzlich `url`, optional `date`), `$query`, `$type`, `$sort` (`relevance`/`date`), `$total`, `$location`, `$filter` |
 | `contact`, `404` | – |

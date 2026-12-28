@@ -225,7 +225,9 @@
             if (!input) return;
             const isText = input.type === 'text';
             input.type = isText ? 'password' : 'text';
-            btn.setAttribute('aria-label', isText ? 'Passwort anzeigen' : 'Passwort ausblenden');
+            // Audit 4.3.6 (THEME-27): Beschriftungen in der Seitensprache aus data-label-show/-hide der Vorlage.
+            const label = isText ? btn.dataset.labelShow : btn.dataset.labelHide;
+            if (label) btn.setAttribute('aria-label', label);
         });
     });
 

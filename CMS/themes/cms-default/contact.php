@@ -75,7 +75,7 @@ $esc = static fn(string $value): string => htmlspecialchars($value, ENT_QUOTES, 
 
 <div class="container contact-page">
     <nav class="breadcrumb" aria-label="<?php echo esc_attr(meridian_t('theme.aria.breadcrumb')); ?>">
-        <a href="<?php echo SITE_URL; ?>/"><?php echo $isEnglish ? 'Home' : 'Startseite'; ?></a>
+        <a href="<?php echo htmlspecialchars(meridian_localized_url('/'), ENT_QUOTES, 'UTF-8'); ?>"><?php echo $isEnglish ? 'Home' : 'Startseite'; ?></a>
         <span class="sep" aria-hidden="true">›</span>
         <span aria-current="page"><?php echo $esc($contactCrumb); ?></span>
     </nav>
@@ -126,8 +126,9 @@ $esc = static fn(string $value): string => htmlspecialchars($value, ENT_QUOTES, 
             // Nur vorhandene Rechtsseiten verlinken (ohne veröffentlichte Seite liefe der Link auf 404).
             $legalLinks = [];
             foreach (['/impressum' => $isEnglish ? 'Imprint' : 'Impressum', '/datenschutz' => $isEnglish ? 'Privacy' : 'Datenschutz'] as $legalPath => $legalLabel) {
-                if (meridian_default_link_available($legalPath)) {
-                    $legalLinks[] = '<a href="' . SITE_URL . $legalPath . '">' . $legalLabel . '</a>';
+                // Audit 4.3.6 (THEME-11): Sprachfassung der Rechtsseite, sonst die deutsche Seite.
+                if (meridian_default_link_available($legalPath) && ($legalHref = meridian_localized_page_url($legalPath, true)) !== null) {
+                    $legalLinks[] = '<a href="' . htmlspecialchars($legalHref, ENT_QUOTES, 'UTF-8') . '">' . $legalLabel . '</a>';
                 }
             }
             ?>

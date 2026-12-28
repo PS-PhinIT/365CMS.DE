@@ -424,18 +424,25 @@ main.site-main       { padding: 0 !important; margin: 0 !important; }
     $pdo = \CMS\Database::instance()->getConnection();
     // 4.3.6 (CORE-07): wie Blog und Startseite nach published_at (bei Beiträgen ohne Datum COALESCE mit created_at), bei Gleichstand nach ID.
     $lpOrder = (new \CMS\Routing\ThemeArchiveRepository())->postSortKey('p') . ' DESC, p.id DESC';
+    // Audit 4.3.6 (CORE-04): unter /en nur Beiträge mit englischer Fassung, Titel, Auszug und Slug lokalisiert (wie home.php).
+    // Deutsche Seiten behalten die bisherige Abfrage.
+    $lpLocale = meridian_current_request_locale();
+    $lpPostsWhere = cms_post_publication_where('p');
+    if ($lpLocale !== 'de') {
+        $lpPostsWhere .= ' AND ' . meridian_post_locale_availability_expression('p', $lpLocale);
+    }
     try {
         $stmtLp = $pdo->prepare(
             "SELECT p.*, COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), :fallback_author) AS author_name, c.name AS category_name, c.slug AS category_slug
              FROM {$prefix}posts p
              LEFT JOIN {$prefix}users u ON p.author_id = u.id
              LEFT JOIN {$prefix}post_categories c ON p.category_id = c.id
-             WHERE " . cms_post_publication_where('p') . "
+             WHERE " . $lpPostsWhere . "
              ORDER BY {$lpOrder}
              LIMIT " . $lpPostsCount
         );
         $stmtLp->execute([':fallback_author' => meridian_t('theme.post.default_author')]); // THEME-16: nie der Login-Name
-        $lpPosts = $stmtLp->fetchAll(\PDO::FETCH_OBJ);
+        $lpPosts = meridian_localize_post_rows($stmtLp->fetchAll(\PDO::FETCH_OBJ), $lpLocale);
     } catch (\Throwable $e) { $lpPosts = []; }
     ?>
     <?php if (!empty($lpPosts)): ?>

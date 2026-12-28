@@ -996,7 +996,7 @@ final class ThemeRouter
 
         // Länger als die Spalte post_tags.slug: kein Schlagwort-Eintrag möglich (nur noch der Freitext bis zur Übernahme).
         $tagRow = strlen($normalizedSlug) > ThemeArchiveRepository::TAG_SLUG_MAX_LENGTH ? null : $db->get_row(
-            "SELECT id, name, slug, slug_en
+            "SELECT id, name, slug, slug_en, description
              FROM {$prefix}post_tags
              WHERE slug = ? OR (slug_en IS NOT NULL AND slug_en != '' AND slug_en = ?)
              LIMIT 1",
@@ -1082,6 +1082,8 @@ final class ThemeRouter
                     'slug' => $tagLocalizedSlug,
                     'slug_de' => $tagSlugDe,
                     'slug_en' => $tagSlugEn,
+                    // 4.3.6 (THEME-25): Beschreibung aus der Schlagwort-Verwaltung (Vorlage und Meta-Beschreibung), ohne zusätzliche Abfrage.
+                    'description' => trim((string) ($tagRow->description ?? '')),
                 ],
                 'posts' => $posts,
                 'query' => $query,

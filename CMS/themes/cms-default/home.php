@@ -28,6 +28,12 @@ $prefix = $db->getPrefix();
 $publishedWhere = function_exists('cms_post_publication_where') ? cms_post_publication_where('p') : "p.status = 'published'";
 // 4.3.6 (CORE-07): wie Blog und Archive nach published_at (bei Beiträgen ohne Datum COALESCE mit created_at), bei Gleichstand nach ID.
 $latestOrder = (new \CMS\Routing\ThemeArchiveRepository())->postSortKey('p') . ' DESC, p.id DESC';
+// Audit 4.3.6 (CORE-04): Unter /en nur Beiträge mit englischer Fassung (wie Blog und Archive), Felder danach lokalisiert. Deutsche
+// Seiten bleiben bei den bisherigen Anweisungen.
+$homeLocale = meridian_current_request_locale();
+if ($homeLocale !== 'de') {
+    $publishedWhere .= ' AND ' . meridian_post_locale_availability_expression('p', $homeLocale);
+}
 
 // Hero-Post (neuester veröffentlichter Beitrag mit Bild, falls vorhanden)
 $heroPost = null;
@@ -43,6 +49,7 @@ try {
     );
     $stmt->execute();
     $heroPost = $stmt->fetch(\PDO::FETCH_OBJ);
+    $heroPost = $heroPost ? (meridian_localize_post_rows([$heroPost], $homeLocale)[0] ?? null) : null;
 } catch (\Throwable $e) {
     // Tabelle existiert noch nicht oder leer → kein Hero-Post
 }
@@ -61,7 +68,7 @@ try {
          LIMIT 5"
     );
     $stmt->execute([':exclude' => $excludeId]);
-    $articleList = $stmt->fetchAll(\PDO::FETCH_OBJ);
+    $articleList = meridian_localize_post_rows($stmt->fetchAll(\PDO::FETCH_OBJ), $homeLocale);
 } catch (\Throwable $e) {
     $articleList = [];
 }
@@ -84,7 +91,7 @@ try {
          LIMIT 3"
     );
     $stmt->execute($excludeIds);
-    $cardPosts = $stmt->fetchAll(\PDO::FETCH_OBJ);
+    $cardPosts = meridian_localize_post_rows($stmt->fetchAll(\PDO::FETCH_OBJ), $homeLocale);
 } catch (\Throwable $e) {
     $cardPosts = [];
 }
@@ -108,7 +115,7 @@ try {
          LIMIT 2"
     );
     $stmt->execute($allExclude);
-    $featurePosts = $stmt->fetchAll(\PDO::FETCH_OBJ);
+    $featurePosts = meridian_localize_post_rows($stmt->fetchAll(\PDO::FETCH_OBJ), $homeLocale);
 } catch (\Throwable $e) {
     $featurePosts = [];
 }

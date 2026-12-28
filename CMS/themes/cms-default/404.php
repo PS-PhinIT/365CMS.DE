@@ -25,8 +25,8 @@ $recentPosts = meridian_get_recent_posts(3);
                 <?php echo esc_html(meridian_t('theme.404.text')); ?>
             </p>
             <div class="error-actions">
-                <a href="<?php echo SITE_URL; ?>/" class="btn-solid"><?php echo esc_html(meridian_t('theme.common.back_home')); ?></a>
-                <a href="<?php echo SITE_URL; ?>/blog" class="btn-ghost"><?php echo esc_html(meridian_t('theme.404.browse_blog')); ?></a>
+                <a href="<?php echo htmlspecialchars(meridian_localized_url('/'), ENT_QUOTES, 'UTF-8'); ?>" class="btn-solid"><?php echo esc_html(meridian_t('theme.common.back_home')); ?></a>
+                <a href="<?php echo htmlspecialchars(meridian_localized_url('/blog'), ENT_QUOTES, 'UTF-8'); ?>" class="btn-ghost"><?php echo esc_html(meridian_t('theme.404.browse_blog')); ?></a>
             </div>
         </div>
     </div>

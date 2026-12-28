@@ -23,6 +23,8 @@ if (!defined('ABSPATH')) {
 }
 
 $posts        = $posts        ?? [];
+// Audit 4.3.6 (CORE-04): Titel, Auszug und Slug in der Sprache der Seite (unter /en aus title_en, excerpt_en, slug_en).
+$posts = meridian_localize_post_rows(is_array($posts) ? array_values($posts) : []);
 $total        = $total        ?? 0;
 $currentPage  = $currentPage  ?? 1;
 $totalPages   = $totalPages   ?? 1;
@@ -39,9 +41,9 @@ $tagCloud      = meridian_get_tags(20); // [name, slug, count] – Links über d
 <div class="archive-header" style="background:var(--surface-tint);border-bottom:1px solid var(--rule);padding:2.5rem 0 2rem;">
     <div class="container" style="max-width:var(--max);margin:0 auto;padding:0 1.5rem;">
         <nav class="breadcrumb" aria-label="<?php echo esc_attr(meridian_t('theme.aria.breadcrumb')); ?>" style="font-size:.8rem;color:var(--ink-muted);margin-bottom:.75rem;">
-            <a href="<?php echo SITE_URL; ?>/" style="color:var(--ink-muted);text-decoration:none;"><?php echo esc_html(meridian_t('theme.nav.home')); ?></a>
+            <a href="<?php echo htmlspecialchars(meridian_localized_url('/'), ENT_QUOTES, 'UTF-8'); ?>" style="color:var(--ink-muted);text-decoration:none;"><?php echo esc_html(meridian_t('theme.nav.home')); ?></a>
             <span style="margin:0 .4rem;">›</span>
-            <a href="<?php echo SITE_URL; ?>/blog" style="color:var(--ink-muted);text-decoration:none;">Blog</a>
+            <a href="<?php echo htmlspecialchars(meridian_localized_url('/blog'), ENT_QUOTES, 'UTF-8'); ?>" style="color:var(--ink-muted);text-decoration:none;"><?php echo esc_html(meridian_t('theme.nav.blog')); ?></a>
             <span style="margin:0 .4rem;">›</span>
             <span style="color:var(--ink);"><?php echo $archiveTitle; ?></span>
         </nav>
@@ -72,7 +74,7 @@ $tagCloud      = meridian_get_tags(20); // [name, slug, count] – Links über d
             <?php if ($totalPages > 1): ?>
             <nav class="pagination" aria-label="<?php echo esc_html(meridian_t('theme.pagination.label')); ?>">
                 <?php
-                $baseUrl = SITE_URL . '/blog';
+                $baseUrl = meridian_localized_url('/blog');
                 $qBase   = '?page=';
                 if ($currentPage > 1): ?>
                 <a class="pagination-item pagination-item--prev"
@@ -101,7 +103,7 @@ $tagCloud      = meridian_get_tags(20); // [name, slug, count] – Links über d
                 <p style="font-size:3rem;margin:0;">📂</p>
                 <h2 style="margin:.75rem 0 .5rem;"><?php echo esc_html(meridian_t('theme.list.none_found')); ?></h2>
                 <p style="color:var(--ink-muted);"><?php echo str_replace('{archive}', '<strong>' . $archiveTitle . '</strong>', esc_html(meridian_t('theme.archive.none_in'))); ?></p>
-                <a href="<?php echo SITE_URL; ?>/blog" class="btn-solid" style="display:inline-block;margin-top:1rem;"><?php echo esc_html(meridian_t('theme.list.all_articles')); ?></a>
+                <a href="<?php echo htmlspecialchars(meridian_localized_url('/blog'), ENT_QUOTES, 'UTF-8'); ?>" class="btn-solid" style="display:inline-block;margin-top:1rem;"><?php echo esc_html(meridian_t('theme.list.all_articles')); ?></a>
             </div>
             <?php endif; ?>
         </div>
