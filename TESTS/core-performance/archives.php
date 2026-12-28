@@ -9,7 +9,9 @@
  *
  * Befunde: CORE-01 (Blog liest ?page), CORE-07 (Gleichstand-Regel, Beiträge ohne Datum, 404 hinter der letzten Seite), PERF-20
  * (Deferred Join), PERF-19 (Schlagwort-Übersicht in SQL, Speicher), PERF-02 (unbekannter Schlagwort-Slug ohne Vollscan), PERF-21
- * (Autorenarchiv), PERF-05 (Kategoriearchiv mit STRAIGHT_JOIN), PERF-18 (Tag-Archiv und Tag-Feed über sort_at).
+ * (Autorenarchiv, auch die letzte Seite über den Index je Sprache), PERF-05 (Kategoriearchiv mit STRAIGHT_JOIN), PERF-18 (Tag-Archiv und
+ * Tag-Feed über sort_at); dazu die Listenkennzahlen je Liste im Cache, der tägliche Abgleich von published_at und die
+ * Theme-Listen (Landing-Page, neueste und ähnliche Beiträge) in derselben Reihenfolge.
  */
 
 declare(strict_types=1);
@@ -23,6 +25,27 @@ function archiveCachesClear(string $siteDir): void
     foreach (glob($siteDir . '/cache/feed/rss-*.xml') ?: [] as $file) {
         @unlink($file);
     }
+}
+
+/** Größe je Datei des CacheManager (Name => Byte; CacheManager::isOwnCacheFileName()). */
+function archiveCacheSizes(string $siteDir): array
+{
+    $sizes = [];
+    foreach (glob($siteDir . '/cache/*.cache') ?: [] as $file) {
+        if (preg_match('/^[0-9a-f]{128}\.cache$/D', basename($file)) !== 1) {
+            continue;
+        }
+        clearstatcache(true, $file);
+        $sizes[basename($file)] = (int) @filesize($file);
+    }
+
+    return $sizes;
+}
+
+/** Cache-Datei eines Schlüssels (CacheManager::getCacheFile()). */
+function archiveCacheFile(string $key): string
+{
+    return hash('sha512', $key) . '.cache';
 }
 
 /** Erwartete Reihenfolge öffentlicher Beiträge (Slugs): COALESCE(published_at, created_at) absteigend, bei Gleichstand id absteigend. */
@@ -165,15 +188,60 @@ T::run('Sortierung: Beiträge ohne Datum, gleiche Zeitpunkte, Gleichstand nach i
         $home = request($base, '/', null, '', null);
         T::check(str_contains($home['body'], '/blog/beitrag-ohne-datum'), 'Startseite: Beitrag ohne Datum als neuester gezeigt (vorher gar nicht)');
 
-        // Wie nach der Übernahme von Schema v29: published_at = created_at; danach wieder der Index-Schlüssel.
-        $archivePdo->exec("UPDATE cms_posts SET published_at = created_at WHERE id = {$undatedId}");
-        archiveCachesClear($siteDir);
+        // Startseite im Landing-Modus mit „Neueste Artikel“ (partials/home-landing.php) und die Listen „Neueste Beiträge“ und
+        // „Ähnliche Beiträge“ des Themes (meridian_get_recent_posts/related_posts): gleiche Reihenfolge wie der Blog. Vorher
+        // ORDER BY p.published_at DESC (Beitrag ohne Datum zuletzt bzw. gar nicht, Gleichstand zufällig).
+        $landingBefore = $archivePdo->query("SELECT id, data FROM cms_landing_sections WHERE type = 'content' ORDER BY id LIMIT 1")->fetch(\PDO::FETCH_ASSOC) ?: null;
+        $archivePdo->exec("DELETE FROM cms_theme_customizations WHERE setting_category = 'homepage' AND setting_key = 'homepage_mode' AND user_id IS NULL");
+        foreach (['cms-default', 'default'] as $themeSlug) {
+            $archivePdo->prepare("INSERT INTO cms_theme_customizations (theme_slug, setting_category, setting_key, setting_value, user_id) VALUES (?, 'homepage', 'homepage_mode', 'landing', NULL)")->execute([$themeSlug]);
+        }
+        $landingData = json_encode(['content_type' => 'posts', 'content_text' => '', 'posts_count' => 6]);
+        if ($landingBefore !== null) {
+            $archivePdo->prepare('UPDATE cms_landing_sections SET data = ? WHERE id = ?')->execute([$landingData, $landingBefore['id']]);
+        } else {
+            $archivePdo->prepare("INSERT INTO cms_landing_sections (type, data, sort_order) VALUES ('content', ?, 0)")->execute([$landingData]);
+        }
+        try {
+            $landing = request($base, '/', null, '', null);
+            $top = array_slice(archiveReference($archivePdo), 0, 6);
+            T::check(str_contains($landing['body'], 'lp-posts-section'), 'Landing-Modus: Abschnitt „Neueste Artikel“ gezeigt');
+            T::same($top, archiveShown($landing['body'], $top), 'Landing-Modus: neueste Artikel in der Reihenfolge des Blogs (Beitrag ohne Datum zuerst)');
+        } finally {
+            $archivePdo->exec("DELETE FROM cms_theme_customizations WHERE setting_category = 'homepage' AND setting_key = 'homepage_mode' AND user_id IS NULL");
+            if ($landingBefore !== null) {
+                $archivePdo->prepare('UPDATE cms_landing_sections SET data = ? WHERE id = ?')->execute([$landingBefore['data'], $landingBefore['id']]);
+            } else {
+                $archivePdo->exec("DELETE FROM cms_landing_sections WHERE type = 'content'");
+            }
+        }
+        $top3 = array_slice(archiveReference($archivePdo), 0, 3);
+        $missing = request($base, '/gibt-es-nicht-' . bin2hex(random_bytes(3)), null, '', null);
+        T::same(404, $missing['status'], 'Fehlerseite: 404');
+        T::same($top3, archiveShown($missing['body'], $top3), 'Fehlerseite: neueste Beiträge (meridian_get_recent_posts) in der Reihenfolge des Blogs');
+        $categoryId = (int) $archivePdo->query("SELECT category_id FROM cms_posts WHERE status = 'published' AND published_at <= NOW() AND category_id IS NOT NULL ORDER BY published_at DESC LIMIT 1")->fetchColumn();
+        $archivePdo->exec("UPDATE cms_posts SET category_id = {$categoryId} WHERE id = {$undatedId}");
+        $single = (string) $archivePdo->query("SELECT slug FROM cms_posts WHERE status = 'published' AND published_at <= NOW() AND category_id = {$categoryId} AND id <> {$undatedId} ORDER BY published_at ASC LIMIT 1")->fetchColumn();
+        $singleId = (int) $archivePdo->query("SELECT id FROM cms_posts WHERE slug = " . $archivePdo->quote($single))->fetchColumn();
+        $related = array_slice(archiveReference($archivePdo, 'p.category_id = ? AND p.id <> ?', [$categoryId, $singleId]), 0, 3);
+        $page = request($base, '/blog/' . $single, null, '', null);
+        T::same(200, $page['status'], 'Beitragsseite: Status 200');
+        T::check(preg_match('#<(section|aside|div)[^>]*class="[^"]*related[^"]*".*#s', $page['body'], $relatedHtml) === 1, 'Beitragsseite: ähnliche Beiträge gezeigt');
+        T::same($related, archiveShown($relatedHtml[0] ?? '', $related), 'Beitragsseite: ähnliche Beiträge (meridian_get_related_posts) in der Reihenfolge des Blogs, Beitrag ohne Datum zuerst');
+
+        // Täglicher Cron (FeedHooks, cms_cron_daily): Beiträge ohne Datum erhalten created_at wie mit Schema v29. Vorher blieb die Seite
+        // nach dem ersten solchen Beitrag (z. B. Inhaltsaustausch mit leerem Datum) dauerhaft bei COALESCE(…) ohne Index. Kein Leeren
+        // der Caches: Der Abgleich schreibt über Database und verwirft damit selbst die Kennzahlen.
+        passthru(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/run.php') . ' --cron-daily ' . escapeshellarg($siteDir), $code);
+        T::same(0, $code, 'Cron cms_cron_daily im Prozess der Testinstallation ausgeführt');
+        T::same(1, (int) $archivePdo->query("SELECT published_at <=> created_at FROM cms_posts WHERE id = {$undatedId}")->fetchColumn(), 'Cron: Beitrag ohne Datum hat published_at = created_at');
         $blog = request($base, '/blog', null, $stats, 'bdat' . bin2hex(random_bytes(3)));
         $list = archiveLogged($blog, static fn (string $sql): bool => str_contains($sql, 'FROM cms_posts p') && preg_match('/\bOFFSET\s+\d+/', $sql) === 1);
-        T::check(str_contains($list, 'ORDER BY p.published_at DESC, p.id DESC'), '/blog: ohne Beiträge ohne Datum wieder nach published_at', $list);
+        T::check(str_contains($list, 'ORDER BY p.published_at DESC, p.id DESC'), '/blog: nach dem Cron wieder nach published_at (Index nutzbar)', $list);
         T::same('beitrag-ohne-datum', archiveShown($blog['body'], [$expected[0] ?? ''])[0] ?? '', '/blog: gleiche Reihenfolge');
     } finally {
         $archivePdo->exec("DELETE FROM cms_posts WHERE id = {$undatedId}");
+        archiveCachesClear($siteDir);
     }
 
     // 25 Beiträge mit demselben Zeitpunkt (z. B. nach einem Import): jede Seite zeigt andere Beiträge, keiner doppelt oder fehlend.
@@ -248,6 +316,43 @@ T::run('Schlagwort-Übersicht: Zählung in SQL, nur angezeigte Einträge, Speich
     T::check(str_contains($overview['body'], '/tag/' . ($counts[0]['slug'] ?? 'x')), '/tag: meistverwendetes Schlagwort in der Übersicht');
 });
 
+T::run('Schlagwortwolke mit langem Schwanz: Gleichstand an der Grenze begrenzt geladen (PERF-19)', static function () use ($archivePdo, $base, $stats, $siteDir): void {
+    // Ein Beitrag mit englischem Inhalt und 5.000 nur dort verwendeten Schlagwörtern: In der englischen Wolke haben alle die Zahl 1,
+    // die Grenze der ersten 20 liegt mitten in über 5.000 Schlagwörtern derselben Zahl (wie nach einem WordPress-Import). Vorher lud
+    // der Neuaufbau alle mit dieser Zahl als PHP-Objekte und sortierte sie natürlich.
+    $postId = (int) $archivePdo->query("SELECT id FROM cms_posts WHERE status = 'published' AND published_at <= NOW() ORDER BY published_at DESC, id DESC LIMIT 1")->fetchColumn();
+    $archivePdo->exec("UPDATE cms_posts SET title_en = 'Long tail', content_en = content WHERE id = {$postId}");
+    $firstTag = (int) $archivePdo->query('SELECT COALESCE(MAX(id), 0) + 1 FROM cms_post_tags')->fetchColumn();
+    foreach (array_chunk(range(1, 5000), 1000) as $chunk) {
+        $archivePdo->exec('INSERT INTO cms_post_tags (name, slug) VALUES ' . implode(', ', array_map(static fn (int $n): string => "('Massen {$n}', 'massen-{$n}')", $chunk)));
+    }
+    $archivePdo->exec("INSERT INTO cms_post_tag_rel (post_id, tag_id, sort_at) SELECT {$postId}, t.id, NOW() FROM cms_post_tags t WHERE t.id >= {$firstTag}");
+    archiveCachesClear($siteDir);
+    try {
+        $cold = request($base, '/en/blog', null, $stats, 'lt' . bin2hex(random_bytes(3)));
+        $warm = request($base, '/en/blog', null, $stats, 'lw' . bin2hex(random_bytes(3)));
+        T::same(200, $cold['status'], '/en/blog (Wolke neu aufgebaut): Status 200');
+        $tie = archiveLogged($cold, static fn (string $sql): bool => str_contains($sql, 'HAVING COUNT(DISTINCT ptr.post_id) = ?'));
+        T::check($tie !== '', 'Grenze der Wolke über Schlagwörter derselben Zahl (Gleichstand-Abfrage im Protokoll)');
+        T::check(preg_match('/ORDER BY t\.name ASC, t\.id ASC LIMIT \d+\s*$/', $tie) === 1, 'Gleichstand-Abfrage begrenzt (nach Name, LIMIT) statt aller Schlagwörter derselben Zahl', $tie);
+        $mb = ($cold['memory_peak'] - $warm['memory_peak']) / 1048576;
+        T::check($cold['memory_peak'] > 0 && $mb < 2.0, sprintf('Neuaufbau mit über 5.000 Schlagwörtern an der Grenze: %.2f MB mehr Speicher als aus dem Cache (Grenze 2 MB)', $mb));
+        // Erwartung: Schlagwörter mit Zahl 1 (nur dieser Beitrag ist englisch), die ersten 200 nach Name in der Sortierfolge der
+        // Datenbank, davon die ersten 20 in natürlicher Sortierung nach Name.
+        $names = $archivePdo->query("SELECT t.name, t.slug FROM cms_post_tag_rel r JOIN cms_post_tags t ON t.id = r.tag_id WHERE r.post_id = {$postId} ORDER BY t.name ASC, t.id ASC LIMIT 200")->fetchAll(\PDO::FETCH_KEY_PAIR);
+        uksort($names, 'strnatcasecmp');
+        $expected = array_slice(array_values($names), 0, 20);
+        preg_match('#<div class="tag-cloud".*?</div>#s', $cold['body'], $cloud);
+        preg_match_all('#/tag/([a-z0-9-]+)#', $cloud[0] ?? '', $m);
+        T::same($expected, $m[1], '/en/blog: Wolke zeigt 20 Schlagwörter, natürlich sortiert');
+    } finally {
+        $archivePdo->exec("DELETE FROM cms_post_tag_rel WHERE tag_id >= {$firstTag}");
+        $archivePdo->exec("DELETE FROM cms_post_tags WHERE id >= {$firstTag}");
+        $archivePdo->exec("UPDATE cms_posts SET title_en = NULL, content_en = NULL WHERE id = {$postId}");
+        archiveCachesClear($siteDir);
+    }
+});
+
 T::run('Unbekannter Schlagwort-Slug: 404 ohne Lesen aller Beiträge (PERF-02)', static function () use ($archivePdo, $base, $stats, $siteDir, $scale): void {
     archiveCachesClear($siteDir);
     $path = '/tag/gibt-es-nicht-' . bin2hex(random_bytes(3));
@@ -291,6 +396,75 @@ T::run('Unbekannter Schlagwort-Slug: 404 ohne Lesen aller Beiträge (PERF-02)', 
         archiveCachesClear($siteDir);
     }
     T::same(404, request($base, '/tag/nur-im-freitext', null, '', null)['status'], 'nach der Übernahme: Slug ohne Schlagwort-Eintrag ist 404 (keine Suche im Freitext mehr)');
+
+    // Slugs über 200 Zeichen (aus einem Namen mit höchstens 100 Zeichen nicht möglich): 404 ohne Suche im Freitext und ohne Eintrag im
+    // Fehltreffer-Merker (vorher je Slug bis zur Länge der Adresse, 500 Einträge à 8 KB: 4 MB, bei jedem unbekannten Slug gelesen).
+    $archivePdo->exec("DELETE FROM cms_settings WHERE option_name = 'schema_v29_legacy_tags'");
+    archiveCachesClear($siteDir);
+    try {
+        $long = '/tag/' . str_repeat('lang', 60) . bin2hex(random_bytes(3));
+        $page = request($base, $long, null, $stats, 'tl' . bin2hex(random_bytes(3)));
+        T::same(404, $page['status'], 'ohne Übernahme: Slug mit über 200 Zeichen 404');
+        T::same([], array_values(array_filter($page['log'], static fn (string $sql): bool => str_contains($sql, 'cms_post_tags') || preg_match('/SELECT p\.id, p\.tags FROM cms_posts p/', $sql) === 1)), 'ohne Übernahme: über 200 Zeichen ohne Datenbankzugriff (keine Suche im Freitext)');
+        T::check(!is_file($siteDir . '/cache/' . archiveCacheFile('theme_archive_legacy_tag_misses')), 'ohne Übernahme: über 200 Zeichen nicht im Fehltreffer-Merker');
+    } finally {
+        $archivePdo->prepare("INSERT INTO cms_settings (option_name, option_value, autoload) VALUES ('schema_v29_legacy_tags', ?, 0) ON DUPLICATE KEY UPDATE option_value = VALUES(option_value)")->execute([$marker !== false ? (string) $marker : gmdate('Y-m-d H:i:s')]);
+        archiveCachesClear($siteDir);
+    }
+});
+
+T::run('Listenkennzahlen: ein Cache-Eintrag je Liste, Startseite liest nicht mehr mit jedem besuchten Schlagwort (AP-436-04)', static function () use ($archivePdo, $base, $stats, $siteDir): void {
+    archiveCachesClear($siteDir);
+    $slugs = array_map('strval', $archivePdo->query("SELECT t.slug FROM cms_post_tags t WHERE EXISTS (SELECT 1 FROM cms_post_tag_rel r JOIN cms_posts p ON p.id = r.post_id
+        WHERE r.tag_id = t.id AND p.status = 'published' AND p.published_at <= NOW() AND p.has_locale_de = 1) ORDER BY t.id LIMIT 40")->fetchAll(\PDO::FETCH_COLUMN));
+    T::check(count($slugs) >= 20, 'Testdaten: mindestens 20 Schlagwörter mit Beiträgen (' . count($slugs) . ')');
+    // Alle Einträge weg (auch Listenkennzahlen früherer Prüfungen unter alter Generation), damit jede Schlagwortseite neu schreibt.
+    foreach (array_keys(archiveCacheSizes($siteDir)) as $file) {
+        @unlink($siteDir . '/cache/' . $file);
+    }
+    foreach (['/', '/blog', '/author/admin', '/', '/blog', '/author/admin'] as $path) {
+        request($base, $path, null, '', null);
+    }
+    $before = archiveCacheSizes($siteDir);
+    $generationFile = archiveCacheFile('theme_archive_list_counts');
+    T::check(isset($before[$generationFile]), 'Generation der Listenkennzahlen angelegt (theme_archive_list_counts)');
+    $statuses = [];
+    foreach ($slugs as $slug) {
+        $statuses[] = request($base, '/tag/' . $slug, null, '', null)['status'];
+    }
+    T::same([200], array_values(array_unique($statuses)), count($slugs) . ' Schlagwortseiten: Status 200');
+    $after = archiveCacheSizes($siteDir);
+    $grown = [];
+    foreach ($before as $file => $size) {
+        if (($after[$file] ?? 0) > $size) {
+            $grown[] = $file . ': ' . $size . ' -> ' . $after[$file] . ' Byte';
+        }
+    }
+    T::same([], $grown, 'nach ' . count($slugs) . ' Schlagwortseiten ist kein Eintrag gewachsen, den Startseite, Blog und Autorenarchiv lesen (vorher theme_archive_list_counts mit allen Listen)');
+    T::check(($after[$generationFile] ?? PHP_INT_MAX) < 512, sprintf('Generation bleibt klein (%d Byte)', $after[$generationFile] ?? -1));
+    $added = array_diff_key($after, $before);
+    T::check(count($added) >= count($slugs) && max($added ?: [0]) < 1024, sprintf('je Schlagwort ein eigener Eintrag (%d neue, größter %d Byte)', count($added), max($added ?: [0])));
+    $page = request($base, '/', null, $stats, 'lsr' . bin2hex(random_bytes(3)));
+    T::same(200, $page['status'], '/ nach den Schlagwortseiten: Status 200');
+
+    // Verwerfen über die Generation allein (invalidateOverviewCache() löscht nur sie): Beitrag ohne Datum direkt in der Datenbank,
+    // der Blog sieht ihn erst, wenn die Generation weg ist.
+    $archivePdo->exec("INSERT INTO cms_posts (title, slug, content, excerpt, status, author_id, created_at, published_at)
+        VALUES ('Beitrag ohne Datum 2', 'beitrag-ohne-datum-2', '{}', 'Ohne Datum', 'published', 1, NOW() - INTERVAL 5 SECOND, NULL)");
+    $undatedId = (int) $archivePdo->lastInsertId();
+    try {
+        $orderOf = static function () use ($base, $stats): string {
+            $blog = request($base, '/blog', null, $stats, 'lsg' . bin2hex(random_bytes(3)));
+
+            return archiveLogged($blog, static fn (string $sql): bool => str_contains($sql, 'FROM cms_posts p') && preg_match('/\bOFFSET\s+\d+/', $sql) === 1);
+        };
+        T::check(str_contains($orderOf(), 'ORDER BY p.published_at DESC'), 'vor dem Verwerfen: Kennzahl „ohne Datum“ aus dem Cache (0)');
+        @unlink($siteDir . '/cache/' . $generationFile);
+        T::check(str_contains($orderOf(), 'ORDER BY COALESCE(p.published_at, p.created_at) DESC'), 'nach dem Löschen nur der Generation: alle Listenkennzahlen neu gezählt');
+    } finally {
+        $archivePdo->exec("DELETE FROM cms_posts WHERE id = {$undatedId}");
+        archiveCachesClear($siteDir);
+    }
 });
 
 T::run('Autorenarchiv: Existenz per LIMIT 1, Liste aus dem Index, Reihenfolge (PERF-21)', static function () use ($archivePdo, $base, $stats, $siteDir, $scale, $listPerPage): void {
@@ -316,15 +490,17 @@ T::run('Autorenarchiv: Existenz per LIMIT 1, Liste aus dem Index, Reihenfolge (P
             $plan = explainRows($archivePdo, $list, [1]);
             $detail = (string) json_encode($plan, JSON_UNESCAPED_UNICODE);
             $inner = array_values(array_filter($plan, static fn (array $r): bool => ($r['table'] ?? '') === 'p' && !in_array($r['type'] ?? '', ['eq_ref', 'const'], true)));
-            // Ein Autor mit fast allen Beiträgen: Der Optimizer darf auch den Index (status, published_at) nehmen; beide liefern die
-            // Datumsreihenfolge. Bei verteilten Autoren muss es der Autorenindex sein (Prüfung unten).
-            T::check(count($inner) === 1 && in_array((string) ($inner[0]['key'] ?? ''), ['idx_posts_author_status_published', 'idx_status_published'], true), $path . ': IDs über einen Index in Datumsreihenfolge (Autor, Status, Datum oder Status, Datum)', $detail);
+            // Index je Sprache (author_id, status, has_locale_de, published_at; Schema v29): IDs ganz aus dem Index, auch auf der letzten
+            // Seite. Über (author_id, status, published_at) las die Datenbank für jede übersprungene Zeile den Datensatz, um has_locale_de
+            // zu prüfen (MariaDB, Faktor 12, ein Autor mit 54.000 Beiträgen, letzte Seite: 814 ms).
+            T::check(count($inner) === 1 && ($inner[0]['key'] ?? '') === 'idx_posts_author_locale_de', $path . ': IDs über idx_posts_author_locale_de (Autor, Status, Sprache, Datum)', $detail);
+            T::check($inner !== [] && preg_match('/(^|;\s*)Using index($|;)/', (string) ($inner[0]['Extra'] ?? '')) === 1, $path . ': IDs ganz aus dem Index, ohne Zeilenzugriff für die übersprungenen Beiträge', $detail);
             T::check(array_filter($plan, static fn (array $r): bool => str_contains((string) ($r['Extra'] ?? ''), 'filesort') && ($r['table'] ?? '') === 'p') === [], $path . ': ohne filesort über alle Beiträge des Autors', $detail);
             $ms = archiveMillis($archivePdo, $list, [1]);
-            if ($scale >= 5 && $pageNo <= 2) {
-                T::check($ms < 50, sprintf('%s: Liste %.1f ms (Grenze 50 ms)', $path, $ms));
+            if ($scale >= 5) {
+                T::check($ms < 50, sprintf('%s: Liste %.1f ms (Grenze 50 ms, %d Beiträge des Autors)', $path, $ms, count($expected)));
             } else {
-                T::info(sprintf('%s: Liste %.1f ms (%d Beiträge des Autors)', $path, $ms, count($expected)));
+                T::info(sprintf('%s: Liste %.1f ms (%d Beiträge des Autors, Grenze 50 ms erst ab Faktor 5)', $path, $ms, count($expected)));
             }
         }
         // Existenzprüfung: Konto ohne veröffentlichte Beiträge ist kein öffentlicher Autor.
@@ -341,8 +517,15 @@ T::run('Autorenarchiv: Existenz per LIMIT 1, Liste aus dem Index, Reihenfolge (P
     $list = archiveLogged($page, static fn (string $sql): bool => str_contains($sql, 'p.author_id = ?') && str_contains($sql, 'OFFSET'));
     $plan = $list !== '' ? explainRows($archivePdo, $list, [1]) : [];
     $inner = array_values(array_filter($plan, static fn (array $r): bool => ($r['table'] ?? '') === 'p' && !in_array($r['type'] ?? '', ['eq_ref', 'const'], true)));
-    T::check(count($inner) === 1 && ($inner[0]['key'] ?? '') === 'idx_posts_author_status_published', '/author/admin (40 Autoren): IDs über idx_posts_author_status_published', (string) json_encode($plan, JSON_UNESCAPED_UNICODE));
+    T::check(count($inner) === 1 && ($inner[0]['key'] ?? '') === 'idx_posts_author_locale_de', '/author/admin (40 Autoren): IDs über idx_posts_author_locale_de', (string) json_encode($plan, JSON_UNESCAPED_UNICODE));
     T::check($plan !== [] && array_filter($plan, static fn (array $r): bool => str_contains((string) ($r['Extra'] ?? ''), 'filesort') && ($r['table'] ?? '') === 'p') === [], '/author/admin (40 Autoren): ohne filesort', (string) json_encode($plan, JSON_UNESCAPED_UNICODE));
+    // Zählung beim Neuaufbau der Kennzahlen (nach jeder Änderung an Beiträgen): ebenfalls ganz aus dem Index je Sprache.
+    archiveCachesClear($siteDir);
+    $cold = request($base, '/author/admin', null, $stats, 'acn' . bin2hex(random_bytes(3)));
+    $count = archiveLogged($cold, static fn (string $sql): bool => preg_match('/^\s*SELECT (\/\*\+[^*]*\*\/ )?COUNT\(\*\) FROM cms_posts p WHERE p\.author_id = \?/', $sql) === 1);
+    $countPlan = $count !== '' ? explainRows($archivePdo, $count, [1]) : [];
+    $countDetail = (string) json_encode($countPlan, JSON_UNESCAPED_UNICODE);
+    T::check(($countPlan[0]['key'] ?? '') === 'idx_posts_author_locale_de' && preg_match('/(^|;\s*)Using index($|;)/', (string) ($countPlan[0]['Extra'] ?? '')) === 1, '/author/admin: Gesamtzahl ganz aus idx_posts_author_locale_de (ohne Zeilenzugriff)', $count . "\n" . $countDetail);
     $exists = archiveLogged($page, static fn (string $sql): bool => preg_match('/SELECT 1\s+FROM cms_posts\s+WHERE author_id = \?/', $sql) === 1);
     if ($exists !== '') {
         T::check(preg_match('/LIMIT 1\s*$/', $exists) === 1, 'Existenzprüfung des Autors mit LIMIT 1', $exists);

@@ -176,6 +176,10 @@ if (($argv[1] ?? '') === '--save-hook') {
     runSaveHook((string) $argv[2], (int) $argv[4]);
     exit(0);
 }
+if (($argv[1] ?? '') === '--cron-daily') {
+    runDailyCron((string) $argv[2]);
+    exit(0);
+}
 if (($argv[1] ?? '') === '--db-update-v29') {
     exit(runSchemaV29Update((string) $argv[2]));
 }
@@ -721,6 +725,17 @@ function runSaveHook(string $siteDir, int $postId): void
     bootSite($siteDir);
     \CMS\Services\FeatureHooks\FeedHooks::register();
     \CMS\Hooks::doAction('cms_after_post_save', $postId, [], []);
+}
+
+/**
+ * Täglicher Cron (`cms_cron_daily`) mit den Rückrufen aus FeedHooks im Prozess der Testinstallation: Abgleich von published_at und
+ * post_tag_rel.sort_at (4.3.6, CORE-07, PERF-18).
+ */
+function runDailyCron(string $siteDir): void
+{
+    bootSite($siteDir);
+    \CMS\Services\FeatureHooks\FeedHooks::register();
+    \CMS\Hooks::doAction('cms_cron_daily');
 }
 
 /**

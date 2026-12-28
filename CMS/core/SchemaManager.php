@@ -2887,6 +2887,19 @@ class SchemaManager
                     error_log('SchemaManager::ensurePostLocaleColumns() index failed: ' . $this->sanitizeDiagnosticText($e->getMessage()));
                 }
             }
+            // v29 (4.3.6, PERF-21): Autorenarchiv je Sprache (Services\Schema\SchemaV29::LOCALE_INDEXES). Im Web-Request nur bis
+            // REQUEST_ROW_LIMIT Beiträge; größere holt das Datenbank-Update nach (die Integritätsprüfung meldet sie bis dahin).
+            foreach (\CMS\Services\Schema\SchemaV29::LOCALE_INDEXES['posts'] as $name => $columns) {
+                if (($existing[$name]['columns'] ?? null) === $columns || !\CMS\Services\Schema\SchemaV29::fitsInRequest($this->db, 'posts')) {
+                    continue;
+                }
+                $replace = isset($existing[$name]) ? "DROP INDEX {$name}, " : '';
+                try {
+                    $this->db->getPdo()->exec("ALTER TABLE {$table} {$replace}ADD INDEX {$name} (" . implode(', ', $columns) . ')');
+                } catch (\Throwable $e) {
+                    error_log('SchemaManager::ensurePostLocaleColumns() index failed: ' . $this->sanitizeDiagnosticText($e->getMessage()));
+                }
+            }
         }
 
         try {

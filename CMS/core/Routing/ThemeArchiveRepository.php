@@ -26,7 +26,8 @@ final class ThemeArchiveRepository
         'tag' => 'theme_archive_overview_tag',
         // Audit 4.2.0 (AP-12.1): Beitragszahl je Kategorie für die Kategorie-Leiste des Standard-Themes (Kopf, Seitenleiste, Fuß).
         'category_counts' => 'theme_archive_category_counts',
-        // 4.3.6 (AP-436-04): Gesamtzahlen der Listen (Blog, Autor, Schlagwort) und Kennzahlen für die Sortierung (listCount()).
+        // 4.3.6 (AP-436-04): Generation der Listenkennzahlen (listStats()). Die Kennzahlen selbst liegen je Liste unter eigenem
+        // Schlüssel (LIST_STATS_KEY_PREFIX); wer diesen kleinen Eintrag löscht, verwirft sie alle.
         'list_counts' => 'theme_archive_list_counts',
         // 4.3.6 (PERF-02): Schlagwort-Slugs ohne Treffer im Altbestand `posts.tags`, solange dessen Übernahme aussteht.
         'legacy_tag_misses' => 'theme_archive_legacy_tag_misses',
@@ -37,6 +38,34 @@ final class ThemeArchiveRepository
 
     /** 4.3.6 (PERF-02): Höchstzahl gemerkter Fehltreffer (zufällige /tag/…-Adressen sollen den Eintrag nicht beliebig wachsen lassen). */
     private const LEGACY_TAG_MISS_LIMIT = 500;
+
+    /**
+     * 4.3.6 (PERF-02): Höchstlänge eines Schlagwort-Slugs (Spalte `post_tags.slug`, Slug::fromText($name, 100)). Längere Slugs aus
+     * der Adresse sind ohne Datenbankzugriff 404.
+     */
+    public const TAG_SLUG_MAX_LENGTH = 100;
+
+    /**
+     * 4.3.6 (PERF-02): Höchstlänge eines Slugs, den der Freitext `posts.tags` liefern kann (Name höchstens 100 Zeichen,
+     * normalizeArchiveSlug() macht aus ä, ö, ü, ß je zwei Zeichen). Gilt bis zur Übernahme nach `post_tag_rel`.
+     */
+    public const LEGACY_TAG_SLUG_MAX_LENGTH = 200;
+
+    /**
+     * 4.3.6 (AP-436-04): Präfix der Listenkennzahlen, ein Eintrag je Liste, Sprache und Sichtbarkeitsausdruck (vorher alle in einem
+     * Eintrag: wuchs mit jedem besuchten Schlagwort und Autor, wurde bei jedem Aufruf ganz gelesen und je neuer Liste ganz neu
+     * geschrieben).
+     */
+    public const LIST_STATS_KEY_PREFIX = 'theme_archive_list_counts:';
+
+    /** 4.3.6 (AP-436-04): Lebensdauer der Generation der Listenkennzahlen (fehlt sie, entsteht eine neue). */
+    private const LIST_STATS_GENERATION_TTL = 86400;
+
+    /**
+     * 4.3.6 (PERF-19): Höchstzahl der Schlagwörter mit derselben Zahl wie das n-te, die computeTagOverview() für die Grenze der
+     * Auswahl lädt (Sortierfolge der Datenbank nach Name). Bis zu dieser Zahl folgt die Auswahl der natürlichen Sortierung nach Titel.
+     */
+    private const TAG_TIE_ROWS = 200;
 
     /** Release-Prüfung 4.1.0 (PERF, db:8): Höchstalter eines Eintrags in Sekunden (Schreibzugriffe über rohes PDO). */
     public const OVERVIEW_CACHE_TTL = 600;
@@ -136,9 +165,14 @@ final class ThemeArchiveRepository
     }
 
     /**
-     * 4.3.6 (AP-436-04): Kennzahlen einer Beitragsliste (Gesamtzahl, Zahl ohne Sortierschlüssel usw.) aus demselben Cache wie die
-     * Übersichten: verworfen bei jeder Änderung an Beiträgen und Schlagwörtern (Database::noteWrite()), spätestens nach
-     * OVERVIEW_CACHE_TTL Sekunden oder zur nächsten geplanten Veröffentlichung. Listen mit Suchbegriff nicht über diese Methode.
+     * 4.3.6 (AP-436-04): Kennzahlen einer Beitragsliste (Gesamtzahl, Zahl ohne Sortierschlüssel usw.), ein Cache-Eintrag je Liste
+     * (`theme_archive_list_counts:` + md5 aus Liste, Sprache und Ausdruck). Gültig, solange die Generation stimmt (verworfen bei jeder
+     * Änderung an Beiträgen und Schlagwörtern über invalidateOverviewCache(), Database::noteWrite()), höchstens OVERVIEW_CACHE_TTL
+     * Sekunden und nie über die nächste geplante Veröffentlichung hinaus. Listen mit Suchbegriff nicht über diese Methode.
+     *
+     * Vorher lagen alle Listen in einem Eintrag: Ein Crawler über viele Schlagwort- oder Autorenseiten ließ ihn linear wachsen,
+     * jeder Aufruf von Startseite, Blog und Feed (hasUndatedPublishedPosts()) las ihn ganz, jede neue Liste schrieb ihn ganz neu
+     * (10.000 Listen: 1,4 MB, 9 ms Lesen, 33 MB Speicher), und parallele Aufrufe überschrieben sich gegenseitig ihre Einträge.
      *
      * @param string $scope Liste, z. B. `blog` oder `author:5`
      * @param \Closure(): array<string,int> $compute
@@ -146,10 +180,73 @@ final class ThemeArchiveRepository
      */
     public function listStats(string $scope, string $locale, string $localeAvailabilityExpression, \Closure $compute): array
     {
-        $items = $this->cachedOverview('list_counts', $locale, $localeAvailabilityExpression,
-            static fn (): array => [array_map('intval', $compute())], $scope);
+        $now = time();
+        try {
+            $cache = \CMS\CacheManager::instance();
+        } catch (\Throwable) {
+            return array_map('intval', $compute());
+        }
 
-        return array_map('intval', is_array($items[0] ?? null) ? $items[0] : []);
+        // Generation vor der Zählung lesen: Verwirft ein Schreiber sie währenddessen, landet ein veralteter Stand unter der alten.
+        $generation = self::listStatsGeneration($cache);
+        $key = self::LIST_STATS_KEY_PREFIX . md5($scope . '|' . $locale . '|' . $localeAvailabilityExpression);
+        try {
+            $entry = $cache->get($key);
+        } catch (\Throwable) {
+            $entry = null;
+        }
+        $stored = is_array($entry) && is_array($entry['stats'] ?? null) ? array_map('intval', $entry['stats']) : null;
+        if ($stored !== null && $generation !== null && ($entry['generation'] ?? null) === $generation && (int) ($entry['until'] ?? 0) > $now) {
+            return $stored;
+        }
+
+        try {
+            $stats = array_map('intval', $compute());
+        } catch (\Throwable $e) {
+            // Wie cachedOverview(): scheitert die Zählung, den letzten Stand ausliefern statt die Seite scheitern zu lassen.
+            if ($stored === null) {
+                throw $e;
+            }
+
+            return $stored;
+        }
+
+        if ($generation !== null) {
+            $until = $now + self::OVERVIEW_CACHE_TTL;
+            $nextPublication = $this->nextScheduledPublication();
+            if ($nextPublication !== null) {
+                $until = min($until, $nextPublication);
+            }
+            if ($until > $now) {
+                try {
+                    $cache->set($key, ['generation' => $generation, 'until' => $until, 'stats' => $stats], $until - $now);
+                } catch (\Throwable) {
+                }
+            }
+        }
+
+        return $stats;
+    }
+
+    /**
+     * 4.3.6 (AP-436-04): Generation der Listenkennzahlen (kleiner Eintrag OVERVIEW_CACHE_KEYS['list_counts']). invalidateOverviewCache()
+     * löscht ihn; der nächste Leser legt eine neue, zufällige Generation an, und alle Einträge der alten gelten nicht mehr (ohne
+     * Liste der Schlüssel und ohne Lesen-Ändern-Schreiben). null: Cache nicht beschreibbar, dann wird nichts gespeichert.
+     */
+    private static function listStatsGeneration(\CMS\CacheManager $cache): ?string
+    {
+        $key = self::OVERVIEW_CACHE_KEYS['list_counts'];
+        try {
+            $generation = $cache->get($key);
+            if (is_string($generation) && $generation !== '') {
+                return $generation;
+            }
+            $generation = bin2hex(random_bytes(8));
+
+            return $cache->set($key, $generation, self::LIST_STATS_GENERATION_TTL) ? $generation : null;
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /**
@@ -227,6 +324,10 @@ final class ThemeArchiveRepository
      */
     public function rememberLegacyTagMiss(string $slug): void
     {
+        // Längere Slugs kann der Freitext nicht liefern; ThemeRouter beantwortet sie vorher mit 404 (Eintrag bleibt klein).
+        if ($slug === '' || strlen($slug) > self::LEGACY_TAG_SLUG_MAX_LENGTH) {
+            return;
+        }
         try {
             $cache = \CMS\CacheManager::instance();
             $key = self::OVERVIEW_CACHE_KEYS['legacy_tag_misses'];
@@ -472,13 +573,15 @@ final class ThemeArchiveRepository
             $rows = $grouped('', '');
         } else {
             // Die ersten n nach Zahl; Schlagwörter mit derselben Zahl wie das n-te kommen dazu, damit die Auswahl an der Grenze der
-            // natürlichen Sortierung nach Titel folgt (wie die ganze Übersicht), nicht der Sortierfolge der Datenbank.
+            // natürlichen Sortierung nach Titel folgt (wie die ganze Übersicht), nicht der Sortierfolge der Datenbank. Höchstens
+            // TAG_TIE_ROWS davon (nach Name in der Sortierfolge der Datenbank): Bei einem langen Schwanz (z. B. Tausende einmal
+            // verwendete Schlagwörter aus einem WordPress-Import, Grenze bei Zahl 1) lud der Neuaufbau sonst wieder alle als PHP-Objekte.
             $rows = $grouped('', ' ORDER BY x.post_count DESC LIMIT ' . (int) $limit);
             if (count($rows) === $limit) {
                 $threshold = (int) end($rows)->post_count;
                 $rows = array_merge(
                     array_values(array_filter($rows, static fn (object $row): bool => (int) $row->post_count > $threshold)),
-                    $grouped(' HAVING COUNT(DISTINCT ptr.post_id) = ?', '', [$threshold])
+                    $grouped(' HAVING COUNT(DISTINCT ptr.post_id) = ?', ' ORDER BY t.name ASC, t.id ASC LIMIT ' . self::TAG_TIE_ROWS, [$threshold])
                 );
             }
         }

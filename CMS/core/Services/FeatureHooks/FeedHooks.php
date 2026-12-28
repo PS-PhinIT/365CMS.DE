@@ -58,7 +58,14 @@ final class FeedHooks
                 }
             });
         }, 5);
+        // 4.3.6 (CORE-07, PERF-20/21): Veröffentlichte Beiträge ohne published_at (Inhaltsaustausch mit leerem Datum, Schreiber ohne
+        // Datum) erhalten täglich created_at, wie einmalig mit Schema v29. Solange es einen solchen Beitrag gibt, sortieren Blog,
+        // Startseite, Autorenarchiv und Feed nach COALESCE(published_at, created_at), also ohne Index (ThemeArchiveRepository::
+        // postSortKey()); ohne diesen Abgleich bliebe das nach dem ersten solchen Beitrag dauerhaft so. Vor dem Abgleich von sort_at.
         Hooks::addAction('cms_cron_daily', static function (): void {
+            self::guard('Veröffentlichungsdatum (Abgleich)', static function (): void {
+                \CMS\Services\Schema\SchemaV29::fillPublishedAt(\CMS\Database::instance());
+            });
             self::guard('Sortierschlüssel der Schlagwörter (Abgleich)', static function (): void {
                 \CMS\Services\Schema\SchemaV29::fillTagSortAt(\CMS\Database::instance());
             });

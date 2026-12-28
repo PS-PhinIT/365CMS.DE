@@ -19,6 +19,11 @@ if (!defined('ABSPATH')) {
  * - `comments.idx_comments_post_status_date (post_id, status, post_date)` – Kommentarliste eines Beitrags (PERF-07)
  * - `post_tag_rel.idx_post_tag_rel_tag_sort (tag_id, sort_at, post_id)` – Tag-Archiv und Tag-Feed (PERF-18)
  *
+ * Indizes auf den generierten Spalten `posts.has_locale_*` (LOCALE_INDEXES; die Spalten legt erst die Laufzeitprüfung an,
+ * SchemaManager::ensurePostLocaleColumns(), deshalb nicht im CREATE und nicht in REQUIRED_INDEXES):
+ * - `posts.idx_posts_author_locale_de (author_id, status, has_locale_de, published_at)` und `…_en` – Autorenarchiv je Sprache
+ *   ganz aus dem Index, auch auf tiefen Seiten (PERF-21)
+ *
  * Datenübernahmen, je eine Marke in `settings` (erst gesetzt, wenn der Schritt vollständig gelaufen ist):
  * - `schema_v29_published_at`: veröffentlichte Beiträge ohne `published_at` erhalten `created_at` (`updated_at` bleibt).
  * - `schema_v29_legacy_tags`: Schlagwörter aus der Freitextspalte `posts.tags` stehen in `post_tags`/`post_tag_rel`
@@ -49,6 +54,20 @@ final class SchemaV29
         'posts' => ['idx_posts_author_status_published' => ['author_id', 'status', 'published_at']],
         'comments' => ['idx_comments_post_status_date' => ['post_id', 'status', 'post_date']],
         'post_tag_rel' => ['idx_post_tag_rel_tag_sort' => ['tag_id', 'sort_at', 'post_id']],
+    ];
+
+    /**
+     * Indizes auf `posts.has_locale_*` (PERF-21, AP-436-04): Anlage in SchemaManager::ensurePostLocaleColumns() (Web-Request, nur bis
+     * REQUEST_ROW_LIMIT Zeilen) und in ensureIndexes() (Datenbank-Update), jeweils erst, wenn die Spalten existieren. Die
+     * Integritätsprüfung (DatabaseUpdateRunner) meldet sie, sobald die Spalten da sind.
+     *
+     * @var array<string, array<string, list<string>>>
+     */
+    public const LOCALE_INDEXES = [
+        'posts' => [
+            'idx_posts_author_locale_de' => ['author_id', 'status', 'has_locale_de', 'published_at'],
+            'idx_posts_author_locale_en' => ['author_id', 'status', 'has_locale_en', 'published_at'],
+        ],
     ];
 
     /** Bis zu dieser Zeilenzahl laufen Indexaufbau und Übernahmen auch im Web-Request. */
@@ -128,8 +147,8 @@ final class SchemaV29
     }
 
     /**
-     * Legt fehlende Indizes aus DEFERRED_INDEXES an (gleichnamiger Index mit anderen Spalten wird ersetzt). Ohne `$explicit` nur
-     * für Tabellen bis REQUEST_ROW_LIMIT Zeilen; fehlt eine Tabelle oder Spalte, geschieht nichts.
+     * Legt fehlende Indizes aus DEFERRED_INDEXES und LOCALE_INDEXES an (gleichnamiger Index mit anderen Spalten wird ersetzt). Ohne
+     * `$explicit` nur für Tabellen bis REQUEST_ROW_LIMIT Zeilen; fehlt eine Tabelle oder Spalte, geschieht nichts.
      *
      * @return array<string, string> `tabelle.index` => `created`, `deferred` oder `failed: …` (vorhandene fehlen)
      */
@@ -139,30 +158,66 @@ final class SchemaV29
         if ($explicit) {
             self::liftTimeLimit();
         }
-        foreach (self::DEFERRED_INDEXES as $table => $indexes) {
-            $existing = self::loadIndexes($db, $db->getPrefix() . $table);
-            if ($existing === null) {
-                continue;
-            }
-            foreach ($indexes as $name => $columns) {
-                if (($existing[$name] ?? null) === $columns) {
-                    continue;
-                }
-                if (!$explicit && !self::fitsInRequest($db, $table)) {
-                    $result[$table . '.' . $name] = 'deferred';
-                    continue;
-                }
-                $replace = isset($existing[$name]) ? "DROP INDEX {$name}, " : '';
-                try {
-                    $db->getPdo()->exec("ALTER TABLE {$db->getPrefix()}{$table} {$replace}ADD INDEX {$name} (" . implode(', ', $columns) . ')');
-                    $result[$table . '.' . $name] = 'created';
-                } catch (\Throwable $e) {
-                    $result[$table . '.' . $name] = 'failed: ' . mb_substr(trim((string) preg_replace('/\s+/', ' ', $e->getMessage())), 0, 300);
-                }
+        foreach ([self::DEFERRED_INDEXES, self::LOCALE_INDEXES] as $set) {
+            foreach ($set as $table => $indexes) {
+                $result += self::ensureIndexSet($db, $table, $indexes, $explicit);
             }
         }
 
         return $result;
+    }
+
+    /**
+     * Indizes einer Tabelle anlegen bzw. ersetzen (siehe ensureIndexes()). Fehlt eine Spalte eines Index (z. B. has_locale_* vor der
+     * Laufzeitprüfung), bleibt er ohne Eintrag im Ergebnis.
+     *
+     * @param array<string, list<string>> $indexes
+     * @return array<string, string>
+     */
+    private static function ensureIndexSet(Database $db, string $table, array $indexes, bool $explicit): array
+    {
+        $result = [];
+        $existing = self::loadIndexes($db, $db->getPrefix() . $table);
+        if ($existing === null) {
+            return $result;
+        }
+        foreach ($indexes as $name => $columns) {
+            if (($existing[$name] ?? null) === $columns) {
+                continue;
+            }
+            if (!self::columnsExist($db, $table, $columns)) {
+                continue;
+            }
+            if (!$explicit && !self::fitsInRequest($db, $table)) {
+                $result[$table . '.' . $name] = 'deferred';
+                continue;
+            }
+            $replace = isset($existing[$name]) ? "DROP INDEX {$name}, " : '';
+            try {
+                $db->getPdo()->exec("ALTER TABLE {$db->getPrefix()}{$table} {$replace}ADD INDEX {$name} (" . implode(', ', $columns) . ')');
+                $result[$table . '.' . $name] = 'created';
+            } catch (\Throwable $e) {
+                $result[$table . '.' . $name] = 'failed: ' . mb_substr(trim((string) preg_replace('/\s+/', ' ', $e->getMessage())), 0, 300);
+            }
+        }
+
+        return $result;
+    }
+
+    /** Hat die Tabelle alle Spalten? (Ein Fehler beim Lesen zählt als fehlend.) */
+    private static function columnsExist(Database $db, string $table, array $columns): bool
+    {
+        foreach ($columns as $column) {
+            try {
+                if (!$db->columnExists($db->getPrefix() . $table, $column)) {
+                    return false;
+                }
+            } catch (\Throwable) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /** Darf ein Index aus DEFERRED_INDEXES im Web-Request entstehen? (für SchemaManager::ensureRequiredIndexes()) */

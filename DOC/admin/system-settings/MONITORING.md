@@ -148,7 +148,7 @@ Seit 4.3.0 führt `php CMS/cli.php cron:run` denselben Lauf aus (gleiche Optione
 |---|---|---|
 | `mail-queue` | `cms_cron_mail_queue` | fällige Mails versenden; stößt standardmäßig auch fällige Hourly-/Daily-Läufe an (`cron.mail_queue_triggers_hourly/daily`) |
 | `hourly` | `cms_cron_hourly` (Zeitplan `0 * * * *`) | Broken-Link-Scan, SEO-Trend-Snapshot, Monitoring-Trend-Snapshot, Sicherheitsalarm-Scan, Alarm-Prüfer und Alarm-Zusammenfassung, IndexNow-Übermittlung, Sitemap-Prüfung für live gegangene geplante Beiträge; dazu die Listener der Funktionsbereiche (u. a. Feed-Abruf, Newsletter, Suchindex, Webhook-Zustellung, Ablauf von Inhalten, Medien, Community-Benachrichtigungen) |
-| `daily` | `cms_cron_daily` (Zeitplan `15 2 * * *`) | Sitemap-Bundle neu erzeugen, Löschfristen (`DataRetentionService`), Offsite-Nachholung der Backups, seit 4.3.6 fehlende Sortierschlüssel `post_tag_rel.sort_at` nachtragen und weitere Tagesaufgaben der Funktionsbereiche |
+| `daily` | `cms_cron_daily` (Zeitplan `15 2 * * *`) | Sitemap-Bundle neu erzeugen, Löschfristen (`DataRetentionService`), Offsite-Nachholung der Backups, seit 4.3.6 veröffentlichten Beiträgen ohne `published_at` (z. B. aus einem Inhaltsaustausch mit leerem Datum) `created_at` als Veröffentlichungsdatum geben und fehlende Sortierschlüssel `post_tag_rel.sort_at` nachtragen, und weitere Tagesaufgaben der Funktionsbereiche |
 | `feeds` | `cms_cron_feeds` | Feed-Aktualisierung durch Plugins (der Core-Feed-Abruf hängt an `cms_cron_mail_queue`/`cms_cron_hourly`) |
 | `cms_cron_<name>` | beliebig | eigene Plugin-Hooks |
 

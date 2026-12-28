@@ -2228,6 +2228,22 @@ function meridian_get_tags(int $limit = 30): array
 }
 
 /**
+ * 4.3.6 (CORE-07): ORDER BY öffentlicher Beitragslisten des Themes wie im Core (ThemeArchiveRepository::postSortKey()): nach
+ * published_at, solange es veröffentlichte Beiträge ohne Datum gibt nach COALESCE(published_at, created_at), bei Gleichstand nach ID.
+ */
+if (!function_exists('meridian_post_sort_order')) {
+function meridian_post_sort_order(string $alias = 'p'): string
+{
+    $column = rtrim($alias, '.') . '.';
+    try {
+        return (new \CMS\Routing\ThemeArchiveRepository())->postSortKey($alias) . " DESC, {$column}id DESC";
+    } catch (\Throwable) {
+        return "COALESCE({$column}published_at, {$column}created_at) DESC, {$column}id DESC";
+    }
+}
+}
+
+/**
  * Neueste Posts aus der DB
  */
 function meridian_get_recent_posts(int $limit = 5, ?int $excludeId = null): array
@@ -2244,7 +2260,8 @@ function meridian_get_recent_posts(int $limit = 5, ?int $excludeId = null): arra
             $sql .= ' AND p.id != ?';
             $params[] = $excludeId;
         }
-        $sql .= ' ORDER BY p.published_at DESC, p.id DESC LIMIT ?';
+        // 4.3.6 (CORE-07): Reihenfolge wie Blog und Startseite (Beiträge ohne published_at nach created_at, Gleichstand nach ID).
+        $sql .= ' ORDER BY ' . meridian_post_sort_order() . ' LIMIT ?';
         $params[] = $limit;
         $rows = $db->get_results($sql, $params);
         return $rows ? array_map(static fn(object $row): array => (array)$row, $rows) : [];
@@ -2269,7 +2286,7 @@ function meridian_get_related_posts(int $categoryId, int $excludeId, int $limit 
              FROM {$prefix}posts p
              LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
              WHERE " . (function_exists('cms_post_publication_where') ? cms_post_publication_where('p') : "p.status = 'published'") . " AND p.category_id = ? AND p.id != ?
-             ORDER BY p.published_at DESC, p.id DESC LIMIT ?",
+             ORDER BY " . meridian_post_sort_order() . " LIMIT ?",
             [$categoryId, $excludeId, $limit]
         );
         return $rows ? array_map(static fn(object $row): array => (array)$row, $rows) : meridian_get_recent_posts($limit, $excludeId);

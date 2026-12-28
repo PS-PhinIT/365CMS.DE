@@ -964,7 +964,9 @@ final class ThemeRouter
     public function renderTagArchive(string $slug): void
     {
         $normalizedSlug = $this->archiveRepository->normalizeArchiveSlug(rawurldecode($slug));
-        if ($normalizedSlug === '') {
+        // 4.3.6 (PERF-02): Schlagwort-Slugs haben höchstens 100 Zeichen (post_tags.slug), aus dem Freitext posts.tags höchstens 200.
+        // Längere Adressen sind ohne Datenbankzugriff 404 (vorher landete jeder Slug bis zur Länge der Adresse im Fehltreffer-Merker).
+        if ($normalizedSlug === '' || strlen($normalizedSlug) > ThemeArchiveRepository::LEGACY_TAG_SLUG_MAX_LENGTH) {
             $this->router->render404();
             return;
         }
@@ -976,7 +978,8 @@ final class ThemeRouter
         $page = $this->requestedListPage();
         $perPage = $this->configuredPostsPerPage(10);
 
-        $tagRow = $db->get_row(
+        // Länger als die Spalte post_tags.slug: kein Schlagwort-Eintrag möglich (nur noch der Freitext bis zur Übernahme).
+        $tagRow = strlen($normalizedSlug) > ThemeArchiveRepository::TAG_SLUG_MAX_LENGTH ? null : $db->get_row(
             "SELECT id, name, slug, slug_en
              FROM {$prefix}post_tags
              WHERE slug = ? OR (slug_en IS NOT NULL AND slug_en != '' AND slug_en = ?)
@@ -1227,11 +1230,18 @@ final class ThemeRouter
         $localeFilter = $this->buildPostLocaleAvailabilityExpression('p', $locale);
 
         $publication = \cms_post_publication_where('p');
-        // 4.3.6 (PERF-21): Gesamtzahl aus dem Übersichts-Cache; gezählt über idx_posts_author_status_published (Schema v29). Vorher
-        // lief die Zählung bei jedem Aufruf (60.000 Beiträge eines Autors: 680 ms).
+        // 4.3.6 (PERF-21): Index je Sprache (author_id, status, has_locale_*, published_at; Schema v29, SchemaV29::LOCALE_INDEXES):
+        // Zählung und IDs der Liste ganz aus dem Index. Über (author_id, status, published_at) las die Datenbank für jede gezählte
+        // und jede übersprungene Zeile den Datensatz, um has_locale_* zu prüfen (54.000 Beiträge eines Autors, letzte Seite:
+        // MariaDB 814 ms). MySQL 8.0 bekommt den Index als Optimizer-Hinweis (wie der Blog), MariaDB wählt ihn selbst und überliest
+        // den Hinweis; fehlt der Index (Datenbank-Update ausstehend), gibt MySQL nur eine Warnung aus.
+        $indexHint = in_array($locale, ['de', 'en'], true) && str_contains($localeFilter, 'has_locale_' . $locale)
+            ? '/*+ INDEX(p idx_posts_author_locale_' . $locale . ') */ '
+            : '';
+        // Gesamtzahl aus dem Übersichts-Cache (vorher lief die Zählung bei jedem Aufruf: 60.000 Beiträge eines Autors 680 ms).
         $total = $this->archiveRepository->listStats('author:' . $authorId, $locale, $localeFilter, static fn (): array => [
             'total' => (int) $db->get_var(
-                "SELECT COUNT(*) FROM {$prefix}posts p WHERE p.author_id = ? AND {$publication} AND {$localeFilter}",
+                "SELECT {$indexHint}COUNT(*) FROM {$prefix}posts p WHERE p.author_id = ? AND {$publication} AND {$localeFilter}",
                 [$authorId]
             ),
         ])['total'] ?? 0;
@@ -1246,14 +1256,14 @@ final class ThemeRouter
         $offset = ($page - 1) * $perPage;
 
         // 4.3.6 (PERF-21, CORE-07): sortiert wie der Blog nach published_at, bei Gleichstand id (Reihenfolge aus dem Index
-        // idx_posts_author_status_published statt filesort über alle Beiträge des Autors nach COALESCE(…): 60.000 Beiträge 626 statt
+        // idx_posts_author_locale_* statt filesort über alle Beiträge des Autors nach COALESCE(…): 60.000 Beiträge 626 statt
         // 0,5 ms), ganze Zeilen nur für die Seite (Deferred Join).
         $sortKey = $this->archiveRepository->postSortKey('p');
         $posts = $db->get_results(
             // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- Werte über Platzhalter; Spalten- und Sprachausdruck aus fester Liste bzw. geprüftem Sprachcode, LIMIT als Ganzzahl
             "SELECT p.*, c.name AS category_name, " . $this->categorySlugSelectExpression($locale) . "
              FROM (
-                SELECT p.id, {$sortKey} AS sort_at
+                SELECT {$indexHint}p.id, {$sortKey} AS sort_at
                   FROM {$prefix}posts p
                  WHERE p.author_id = ? AND {$publication} AND {$localeFilter}
                  ORDER BY {$sortKey} DESC, p.id DESC
