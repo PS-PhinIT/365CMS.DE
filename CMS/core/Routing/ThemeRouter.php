@@ -224,10 +224,10 @@ final class ThemeRouter
                 $results = array_merge($results, $this->searchPostsForQuery($siteSearch, $parsed, $contentLocale));
             }
             if ($type === '' || $type === 'categories') {
-                $results = array_merge($results, $this->searchTaxonomyForQuery($siteSearch, $parsed, 'post_categories', 'category', 'Kategorie'));
+                $results = array_merge($results, $this->searchTaxonomyForQuery($siteSearch, $parsed, 'post_categories', 'category', $contentLocale));
             }
             if ($type === '' || $type === 'tags') {
-                $results = array_merge($results, $this->searchTaxonomyForQuery($siteSearch, $parsed, 'post_tags', 'tag', 'Tag'));
+                $results = array_merge($results, $this->searchTaxonomyForQuery($siteSearch, $parsed, 'post_tags', 'tag', $contentLocale));
             }
         }
 
@@ -375,7 +375,7 @@ final class ThemeRouter
             $results = array_merge($results, $this->collectPluginSearchResults($query, $type, $contentLocale));
         }
 
-        $results = $siteSearch->hydrate($siteSearch->rank($results, $parsed['terms'], $sort));
+        $results = $this->localizeSearchResults($siteSearch->hydrate($siteSearch->rank($results, $parsed['terms'], $sort)), $contentLocale);
 
         if ($parsed['terms'] !== []) {
             // Anonyme Suchbegriff-Statistik (Suchindex-Verwaltung) und Erweiterungen.
@@ -425,7 +425,7 @@ final class ThemeRouter
 
         foreach ($rows as &$row) {
             $row['_type'] = 'page';
-            $row['_type_label'] = 'Seite';
+            $row['_type_label'] = $this->searchTypeLabel('page', $locale);
         }
         unset($row);
 
@@ -453,7 +453,7 @@ final class ThemeRouter
 
         foreach ($rows as &$row) {
             $row['_type'] = 'post';
-            $row['_type_label'] = 'Beitrag';
+            $row['_type_label'] = $this->searchTypeLabel('post', $locale);
         }
         unset($row);
 
@@ -461,13 +461,83 @@ final class ThemeRouter
     }
 
     /**
-     * Kategorien bzw. Tags: alle Begriffe müssen in Name oder Beschreibung vorkommen.
+     * Bezeichnung eines Core-Treffertyps in der Sprache der Suche (Sprachschlüssel `search.type.*`).
+     */
+    private function searchTypeLabel(string $type, string $locale): string
+    {
+        $fallback = [
+            'post' => ['de' => 'Beitrag', 'en' => 'Post', 'key' => 'search.type.post'],
+            'page' => ['de' => 'Seite', 'en' => 'Page', 'key' => 'search.type.page'],
+            'category' => ['de' => 'Kategorie', 'en' => 'Category', 'key' => 'search.type.category'],
+            'tag' => ['de' => 'Tag', 'en' => 'Tag', 'key' => 'search.type.tag'],
+        ][$type] ?? null;
+        if ($fallback === null) {
+            return $type;
+        }
+
+        try {
+            $label = trim(Services\TranslationService::getInstance()->translate($fallback['key'], 'default', [], $locale));
+        } catch (\Throwable) {
+            $label = '';
+        }
+
+        return $label !== '' && $label !== $fallback['key'] ? $label : ($locale === 'en' ? $fallback['en'] : $fallback['de']);
+    }
+
+    /**
+     * Audit 4.3.6 (CORE-04, Nachprüfung): Beiträge und Seiten wurden unter /en über title_en/excerpt_en/content_en gefunden,
+     * die vollständigen Zeilen aus hydrate() trugen aber die deutschen Felder `title`, `excerpt` und `content`. Unter einer
+     * anderen Sprache als Deutsch jetzt wie auf der Beitrags-/Seitenansicht lokalisiert (ContentLocalizationService); ohne
+     * Übersetzung eines Auszugs bzw. einer Meta-Beschreibung bleibt das Feld bei Inhalten mit englischer Fassung leer, damit
+     * die Vorlage auf den englischen Inhalt ausweicht statt den deutschen Auszug zu zeigen. `slug` bleibt unverändert
+     * (Vorlagen bauen den Link selbst aus slug/slug_en).
+     *
+     * @param list<array<string, mixed>> $results
+     * @return list<array<string, mixed>>
+     */
+    private function localizeSearchResults(array $results, string $locale): array
+    {
+        if ($locale === '' || $locale === 'de') {
+            return $results;
+        }
+
+        $localization = Services\ContentLocalizationService::getInstance();
+        foreach ($results as &$row) {
+            $type = (string) ($row['_type'] ?? '');
+            if ($type !== 'post' && $type !== 'page') {
+                continue;
+            }
+
+            $slug = $row['slug'] ?? null;
+            $translated = trim((string) ($row['title_' . $locale] ?? '')) !== '' || trim((string) ($row['content_' . $locale] ?? '')) !== '';
+            $row = $type === 'post' ? $localization->localizePost($row, $locale) : $localization->localizePage($row, $locale);
+            if ($slug !== null) {
+                $row['slug'] = $slug;
+            }
+            if ($translated) {
+                foreach (['excerpt', 'meta_description'] as $field) {
+                    if (trim((string) ($row[$field . '_' . $locale] ?? '')) === '') {
+                        $row[$field] = '';
+                    }
+                }
+            }
+        }
+        unset($row);
+
+        return $results;
+    }
+
+    /**
+     * Kategorien bzw. Tags: alle Begriffe müssen in Name oder Beschreibung vorkommen. Unter einer anderen Sprache als Deutsch
+     * führt der Treffer zum Archiv mit Sprachpräfix und übersetztem Slug (`/en/category/<slug_en>`, wie die Kategorielinks
+     * des Themes).
      *
      * @param array{query:string, terms:list<string>, words:list<string>} $parsed
      * @return list<array<string, mixed>>
      */
-    private function searchTaxonomyForQuery(Services\SiteSearchService $siteSearch, array $parsed, string $table, string $type, string $label): array
+    private function searchTaxonomyForQuery(Services\SiteSearchService $siteSearch, array $parsed, string $table, string $type, string $locale = 'de'): array
     {
+        $label = $this->searchTypeLabel($type, $locale);
         $prefix = Database::instance()->getPrefix();
         $rows = $siteSearch->searchTable($parsed, [
             'table' => "{$prefix}{$table}",
@@ -482,7 +552,13 @@ final class ThemeRouter
         foreach ($rows as &$row) {
             $row['_type'] = $type;
             $row['_type_label'] = $label;
-            $row['slug'] = $type . '/' . rawurlencode((string) ($row['slug'] ?? ''));
+            $slug = (string) ($row['slug'] ?? '');
+            if ($locale !== '' && $locale !== 'de') {
+                $localizedSlug = trim((string) ($row['slug_' . $locale] ?? ''));
+                $row['slug'] = $locale . '/' . $type . '/' . rawurlencode($localizedSlug !== '' ? $localizedSlug : $slug);
+            } else {
+                $row['slug'] = $type . '/' . rawurlencode($slug);
+            }
             $row['title'] = $row['name'] ?? $label;
             $row['meta_description'] = $row['description'] ?? '';
             $row['_search_date'] = '';

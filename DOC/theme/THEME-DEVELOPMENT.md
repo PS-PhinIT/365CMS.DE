@@ -82,7 +82,7 @@ Health-Check beim Aktivieren (`ThemeManager::healthCheckTheme()`): `style.css` v
 | `category` | `$category` (Array), `$posts`, `$query`, `$total`, `$currentPage`, `$totalPages`, `$perPage`; Übersicht `/kategorie` mit `$overviewItems` |
 | `tag` | `$tag` (`name`, `slug`, `slug_de`, `slug_en`, seit 4.3.6 `description` aus der Schlagwort-Verwaltung), `$posts`, `$query`, … ; Übersicht `/tag` mit `$overviewItems` |
 | `author` | `$author`, `$posts`, `$total`, `$currentPage`, `$totalPages`, `$perPage` |
-| `search` | `$results` (Arrays mit `_type`, `_type_label`, `slug`, `title`, `meta_description`; Plugin-Treffer zusätzlich `url`, optional `date`), `$query`, `$type`, `$sort` (`relevance`/`date`), `$total`, `$location`, `$filter` |
+| `search` | `$results` (Arrays mit `_type`, `_type_label`, `slug`, `title`, `meta_description`; Plugin-Treffer zusätzlich `url`, optional `date`; unter `/en` sind `title`, `excerpt`, `content` von Beiträgen und Seiten bereits lokalisiert, `_type_label` übersetzt und `slug` von Kategorien/Tags enthält das Präfix, z. B. `en/category/technology`), `$query`, `$type`, `$sort` (`relevance`/`date`), `$total`, `$location`, `$filter` |
 | `contact`, `404` | – |
 | `error` (und `<status>.php`) | `$error_code` (int), `$error_title`, `$error_message` (leer = Theme-Standardtext), `$title` (nur wenn ein Titel übergeben wurde). Eigenständiger Modus zusätzlich `$error_standalone = true` und bei 503 `$error_retry_after` (Sekunden): ohne Header/Footer, ohne Datenbankzugriff, das Template gibt das ganze HTML-Dokument aus. |
 | `login`, `register`, `forgot-password` | nur im Auth-Modus `legacy` ([../admin/themes-design/CMS-LOGINPAGE.md](../admin/themes-design/CMS-LOGINPAGE.md)) |

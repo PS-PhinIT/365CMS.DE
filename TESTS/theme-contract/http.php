@@ -456,6 +456,38 @@ T::run('Verifier 4.3.6: Seitenvorlage, Blog-Seitenleiste, Suche, Archivübersich
     T::check($error['status'] >= 400 && in_array($base . '/en', tcLinks($actions), true), 'error.php: „Zur Startseite“ unter /en verlinkt /en', $error['status'] . ' ' . implode(' ', tcLinks($actions)));
 });
 
+// Nachprüfung 4.3.6 (CORE-04, THEME-11/27): Die Suche unter /en zeigte den deutschen Titel und Auszug (Treffer nur über title_en
+// gefunden, ausgegeben wurde `title`), deutsche Typ-Bezeichnungen und verlinkte Kategorien auf das deutsche Archiv.
+T::run('Suche unter /en: englischer Titel und Auszug, englische Typ-Bezeichnung, Kategorie unter /en', static function () use ($base): void {
+    $results = static fn (string $html): string => tcSection($html, '/<div class="article-list search-results[\s"]/i', '/<\/main>/i');
+    $page = tcRequest($base, '/en/search?q=English+Title&type=posts');
+    T::same(200, $page['status'], '/en/search?q=English Title: Status 200');
+    $list = $results($page['body']);
+    T::check(str_contains($list, 'English Title EN'), 'Treffer zeigt den englischen Titel', mb_substr(trim(strip_tags($list)), 0, 300));
+    T::check(!str_contains($list, 'Deutsch EN') && !str_contains($list, 'Deutsche Kurzfassung'), 'kein deutscher Titel und kein deutscher Auszug', mb_substr(trim(preg_replace('/\s+/', ' ', strip_tags($list)) ?? ''), 0, 300));
+    T::check(str_contains($list, 'English summary EN'), 'englischer Auszug');
+    T::check(str_contains($list, '>Post</span>') && !str_contains($list, '>Beitrag</span>'), 'Typ-Bezeichnung „Post“ statt „Beitrag“', mb_substr($list, 0, 400));
+    $postLinks = array_values(array_unique(array_filter(tcLinks($list), static fn (string $href): bool => str_contains($href, '/blog/'))));
+    T::check($postLinks !== [] && array_filter($postLinks, static fn (string $href): bool => !str_starts_with($href, $base . '/en/blog/')) === [], 'Beitragslinks unter /en/blog/', implode(' ', $postLinks));
+    foreach ($postLinks as $href) {
+        T::same(200, tcRequest($base, $href)['status'], $href . ': Status 200');
+    }
+
+    $category = $results(tcRequest($base, '/en/search?q=Technik&type=categories')['body']);
+    $categoryLinks = array_values(array_unique(tcLinks($category)));
+    T::same([$base . '/en/category/technology'], $categoryLinks, 'Kategorie-Treffer verlinkt /en/category/<englischer Slug>', mb_substr(trim(strip_tags($category)), 0, 200));
+    T::check(str_contains($category, '>Category</span>'), 'Typ-Bezeichnung „Category“');
+    T::same(200, tcRequest($base, '/en/category/technology')['status'], '/en/category/technology: Status 200');
+    $tag = $results(tcRequest($base, '/en/search?q=Sicherheit&type=tags')['body']);
+    T::same([$base . '/en/tag/sicherheit'], array_values(array_unique(tcLinks($tag))), 'Tag-Treffer verlinkt /en/tag/<Slug>');
+
+    // Deutsche Suche unverändert: deutscher Titel, deutsche Bezeichnungen, Archiv ohne Präfix.
+    $de = $results(tcRequest($base, '/search?q=Deutsch+EN&type=posts')['body']);
+    T::check(str_contains($de, 'Deutsch EN') && str_contains($de, '>Beitrag</span>') && !str_contains($de, 'English Title EN'), 'deutsche Suche: deutscher Titel und „Beitrag“', mb_substr(trim(strip_tags($de)), 0, 200));
+    $deCategory = $results(tcRequest($base, '/search?q=Technik&type=categories')['body']);
+    T::check(in_array($base . '/category/technik', tcLinks($deCategory), true) && str_contains($deCategory, '>Kategorie</span>'), 'deutsche Suche: Kategorie ohne Präfix, „Kategorie“', implode(' ', tcLinks($deCategory)));
+});
+
 T::run('THEME-11: Standardziele unter /en mit Sprachpräfix', static function () use ($base): void {
     $page = tcRequest($base, '/en/blog/english-en');
     $body = $page['body'];
