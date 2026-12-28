@@ -187,6 +187,34 @@ T::run('AIHUB-02: „Überschreiben“ behält die Domains der Ziel-Hub-Site; un
     T::same(ImportResult::UPDATED, $null->status, 'columns_json NULL: weiterhin importierbar');
 });
 
+T::run('ACCESS-02: Export-Schalter und Format vor der Einbindungsprüfung (keine LIKE-Suche für abgeschaltete Exporte)', static function (): void {
+    $db = siteTablesDatabase();
+    siteTable($db, 1, 'Ohne Export');
+    siteTable($db, 2, 'CSV aus, JSON an', ['allow_export_csv' => false, 'allow_export_json' => true]);
+    siteTable($db, 3, 'Beide an', ['allow_export_csv' => true, 'allow_export_json' => true]);
+    (new ReflectionProperty(\CMS\Services\SiteTableService::class, 'instance'))->setValue(null, null);
+    $service = \CMS\Services\SiteTableService::getInstance();
+    $contentScans = static function (int $from) use ($db): array {
+        return array_values(array_filter(
+            array_slice($db->log, $from),
+            static fn (string $sql): bool => preg_match('/\bFROM cms_(posts|pages|kb_entries)\b/', $sql) === 1
+        ));
+    };
+
+    foreach ([[1, 'csv', 'Standard (Export aus)'], [1, 'json', 'Standard (Export aus)'], [2, 'csv', 'CSV-Schalter aus'], [2, 'CSV', 'CSV-Schalter aus, Großschreibung'], [3, 'xml', 'unbekanntes Format'], [3, '', 'leeres Format']] as [$id, $format, $label]) {
+        $from = count($db->log);
+        T::check($service->streamExportById($id, $format) === false, 'Tabelle ' . $id . ', ' . $label . ': kein Export (404)');
+        $scans = $contentScans($from);
+        T::same([], $scans, 'Tabelle ' . $id . ', ' . $label . ': keine Abfrage auf Beiträge, Seiten oder Wissensdatenbank');
+    }
+
+    // Eingeschalteter Export einer nicht eingebundenen Tabelle: die Einbindungsprüfung läuft weiter (anonym 404).
+    $from = count($db->log);
+    T::check($service->streamExportById(2, 'json') === false, 'JSON an, nicht eingebunden: anonym kein Export');
+    T::check(count($contentScans($from)) >= 2, 'JSON an: Einbindungsprüfung sucht in Beiträgen und Seiten', implode("\n", array_slice($db->log, $from)));
+    (new ReflectionProperty(\CMS\Services\SiteTableService::class, 'instance'))->setValue(null, null);
+});
+
 /** Zahl der Anweisungen auf site_tables seit `$from` und ob eine davon die großen JSON-Spalten liest. */
 function siteTableQueries(MariaDbTestDatabase $db, int $from): array
 {

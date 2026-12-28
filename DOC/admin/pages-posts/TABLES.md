@@ -71,6 +71,11 @@ Formel-Injection entschärft; JSON mit `columns` und `rows`). Voraussetzungen:
 - Administratoren mit `manage_settings` (wie die Verwaltung der Seitentabellen) laden jede Tabelle herunter; diese Antwort
   trägt `Cache-Control: private, no-store`.
 
+Format und Export-Schalter prüft `SiteTableService::streamExportById()` zuerst
+(`SiteTableTableRenderer::isExportEnabled()`, ohne Datenbankzugriff). Erst wenn der Export eingeschaltet ist, sucht die
+Einbindungsprüfung (`SiteTableExportGuard`) per `LIKE` in Beiträgen, Seiten, Wissensdatenbank und Tabellen. Anfragen auf
+Tabellen mit abgeschaltetem Export oder mit unbekanntem Format enden ohne diese Suche mit `404`.
+
 Bis 4.3.5 brach jeder Export mit HTTP 500 ab (die Slug-Funktion war als nicht aufrufbares Array-Callable übergeben).
 
 ### Einbindung

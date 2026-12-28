@@ -191,6 +191,12 @@ final class SiteTableService
             return false;
         }
 
+        // ACCESS-02: Format und Export-Schalter vor der Einbindungsprüfung – deren LIKE-Suche über Beiträge, Seiten,
+        // Wissensdatenbank und Tabellen läuft sonst für jede anonyme Anfrage, auch wenn der Export ohnehin aus ist.
+        if ($respectFrontendPermissions && !$this->tableRenderer->isExportEnabled($table, $format)) {
+            return false;
+        }
+
         if ($respectFrontendPermissions && !$this->isHubTable($table) && !$this->exportGuard->isPubliclyEmbedded($tableId)) {
             if (!$this->viewerCanManageTables()) {
                 return false;

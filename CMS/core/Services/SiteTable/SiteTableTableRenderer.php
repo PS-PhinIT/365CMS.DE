@@ -163,6 +163,22 @@ final class SiteTableTableRenderer
         return $html;
     }
 
+    /**
+     * Öffentlicher Export im Format `csv`/`json` für diese Tabelle eingeschaltet (`allow_export_csv`/`allow_export_json`)?
+     * Günstige Prüfung ohne Datenbankzugriff – {@see \CMS\Services\SiteTableService::streamExportById()} ruft sie vor der
+     * Einbindungsprüfung auf (ACCESS-02).
+     */
+    public function isExportEnabled(array $table, string $format): bool
+    {
+        $settings = $this->getSettings($table);
+
+        return match (strtolower($format)) {
+            'csv' => (bool) ($settings['allow_export_csv'] ?? false),
+            'json' => (bool) ($settings['allow_export_json'] ?? false),
+            default => false,
+        };
+    }
+
     public function streamExport(array $table, string $format, bool $respectFrontendPermissions, callable $slugSanitizer): bool
     {
         $format = strtolower($format);
@@ -170,17 +186,11 @@ final class SiteTableTableRenderer
             return false;
         }
 
-        $settings = $this->getSettings($table);
-        if ($respectFrontendPermissions) {
-            $allowed = match ($format) {
-                'csv' => (bool) ($settings['allow_export_csv'] ?? false),
-                'json' => (bool) ($settings['allow_export_json'] ?? false),
-                default => false,
-            };
-            if (!$allowed) {
-                return false;
-            }
+        if ($respectFrontendPermissions && !$this->isExportEnabled($table, $format)) {
+            return false;
         }
+
+        $settings = $this->getSettings($table);
 
         [$sourceColumns, $sourceRows] = $this->resolveContentSourceData($settings);
         $columns = $this->normalizeColumns($sourceColumns !== [] ? $sourceColumns : ($table['columns'] ?? []));
