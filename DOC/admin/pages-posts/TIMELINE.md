@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Editor.js-Block „Zeitleiste“
 
-> **Stand:** 2026-12-28 | **Version:** 4.3.7 | **Status:** veröffentlicht
+> **Stand:** 2026-12-28 | **Version:** 4.3.8 | **Status:** veröffentlicht
 > **Editor.js-Block:** „Zeitleiste“ (`timeline`) | **Service:** `CMS\Services\Timeline\TimelineBlock` | **Hooks:** `CMS\Services\FeatureHooks\TimelineHooks`
 
 ## English (summary)

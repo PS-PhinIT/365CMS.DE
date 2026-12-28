@@ -1,6 +1,6 @@
 # Editor.js
 
-> **Stand:** 2026-12-28 | **Version:** 4.3.7 | **Status:** Stable
+> **Stand:** 2026-12-28 | **Version:** 4.3.8 | **Status:** Stable
 > **English summary:** Editor.js is the block editor for content editing in 365CMS, including the custom block tools. Details in German below.
 
 ## Kurzbeschreibung

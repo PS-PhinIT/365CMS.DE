@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Cookie-Manager & Einwilligung
 
-> **Stand:** 2026-12-28 | **Version:** 4.3.7 | **Status:** Stable
+> **Stand:** 2026-12-28 | **Version:** 4.3.8 | **Status:** Stable
 > **Route:** `/admin/cookie-manager` (Alt-Route `/admin/cookies`) | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_cookies` | **Core-Modul:** `legal`
 
 ## English (summary)

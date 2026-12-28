@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | CMSFILESTRUCTUR
-> **Stand:** 2026-12-28 | **Version:** 4.3.7 | **Status:** Stable | **Schema:** v29
+> **Stand:** 2026-12-28 | **Version:** 4.3.8 | **Status:** Stable | **Schema:** v29
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -49,7 +49,7 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 
 | Area / Bereich | Files / Dateien |
 |---|---:|
-| `CMS/admin/` | 419 |
+| `CMS/admin/` | 422 |
 | `CMS/assets/` | 2834 (mostly bundled libraries; 84 of them generated `.min` files and the admin icon subset) |
 | `CMS/core/` | 589 |
 | `CMS/themes/` | 39 |
@@ -186,7 +186,7 @@ Subdirectories:
 
 Service PHP files currently present at `core/Services/` root include: `AccountPrivacyExport`, `AdminAssetMinifier`, `AdminIconSubset`, `AdminListIcons` (4.3.6), `AdminNavigationService`, `AdminNoticeService`, `AdminSiteContextService`, `AdminToolbarService`, `AdminUiPreferenceService`, `AnalyticsService`, `AntispamService`, `AssetOptimizerService`, `AzureMailTokenProvider`, `BackupService`, `BatchJobService`, `CmsAuthPageService`, `CommentService`, `ContentChangesService`, `ContentEditPermission`, `ContentLocalizationService`, `ContentMediaPlacementService`, `CookieConsentService`, `CoreModuleService`, `CoreWebVitalsService`, `CronExpressionAdapter`, `CronRunnerService`, `CryptoService`, `CsvExchange`, `DashboardService`, `DataRetentionService`, `EditorialCalendarService`, `EditorJsRenderer`, `EditorJsService`, `EditorService`, `EmailChangeService`, `EmailVerificationService`, `EnvironmentInfoService`, `ErrorReportService`, `FeatureUsageService`, `FeedService`, `FileUploadService`, `GraphApiService`, `ImageService`, `IndexingService`, `IntegratedPluginService`, `JwtService`, `LandingPageService`, `LoginThrottleSettings`, `MailLogService`, `MailQueueService`, `MailService`, `MarketplaceEndpoints`, `MediaDeliveryService`, `MediaService`, `MediaUsageService`, `MemberContentService`, `MemberService`, `MessageService`, `MonitoringTrendService`, `NotificationService`, `OpcacheWarmupService`, `OptionStore`, `PageTemplateService`, `PdfService`, `PerformanceSafetyNetService`, `PermalinkService`, `PluginSiteAssignmentService`, `PostPublishChecklistService`, `PostRevisionService`, `PostViewCounter`, `PrivacyExportFiles`, `PrivateStorageService`, `PurifierService`, `RedirectService`, `SearchService`, `SecurityAlertService`, `SecurityRuntimeService`, `SeoAnalysisService`, `SeoBrokenLinkService`, `SEOService`, `SeoTrendService`, `SettingsService`, `SitemapService`, `SiteSearchService`, `SiteTableService`, `StatusService`, `SystemService`, `ThemeCustomizer`, `TrackingService`, `TranslationService`, `TranslationStatusService`, `TrustedProxyService`, `UpdateService`, `UserDataEraser`, `UserDataExporter`, `UserService`, `VisitorKey`, `WeakEncryptionKeyException`.
 
-Service subfolders: `AdminMenu/`, `AI/`, `Alerts/`, `Backup/`, `Community/`, `Content/`, `ContentTypes/`, `Downloads/`, `EditorJs/`, `Exchange/`, `FeatureHooks/`, `Feed/`, `Forms/`, `Incident/`, `Knowledgebase/`, `Landing/`, `Legal/`, `Media/`, `Newsletter/`, `Payments/`, `PluginMigration/`, `Retention/`, `ReusableBlocks/`, `Schema/`, `Search/`, `Security/`, `SEO/`, `SiteTable/`, `Timeline/`, `Trash/`, `Webhooks/`.
+Service subfolders: `AdminMenu/`, `AI/`, `Alerts/`, `Backup/`, `Community/`, `Content/`, `ContentTypes/`, `Downloads/`, `EditorJs/`, `Exchange/`, `FeatureHooks/`, `Feed/`, `Forms/`, `Incident/`, `Knowledgebase/`, `Landing/`, `Legal/`, `Media/`, `Newsletter/`, `Payments/`, `PluginMigration/`, `Retention/`, `ReusableBlocks/`, `Schema/`, `Search/`, `Security/`, `SEO/`, `SiteTable/`, `Timeline/`, `Trash/`, `Webhooks/`, `WebServer/`.
 
 Identität, Medien, Redaktion, Betrieb / Identity, media, editorial, operations:
 
@@ -198,6 +198,7 @@ Identität, Medien, Redaktion, Betrieb / Identity, media, editorial, operations:
 - `Services/Schema/`, `SchemaV29.php` (indexes and one-time data steps of schema v29, deferred to the database update on large tables / Indizes und Datenübernahmen von Schema v29, 4.3.6); `Services/VisitorKey.php` (keyed hash instead of the PHP session ID in statistics tables / Besucherschlüssel statt Sitzungskennung, 4.3.6)
 - `Services/Alerts/`, `AlertSchema.php (schema v28 step `capabilities_v28` / einmaliger Schritt von Schema v28, 4.3.0), `AlertService.php` (raise, resolve, acknowledge, flushSuppressed, openAlerts / Alarmdienst mit Entprellung und Mail-Budget), `Alert.php`, `AlertOutcome.php`, `AlertDelivery.php`, `AlertChannel.php` (Kanal-Schnittstelle), `AlertSettings.php` (Cooldowns, Mindestschwere, Budget), `AlertAdmin.php` (logic of the alerts admin page / Logik der Seite *Monitoring → Alarme*), `AlertTypes.php` (plugin alert types from `cms_alert_types` / Plugin-Alarmtypen); `Channels/AdminNoticeChannel.php`, `Channels/WebhookChannel.php` (`alert.raised`), `Channels/MailChannel.php` (Zustellwege / Kanäle); `Sources/EventSources.php` (alert sources from cron, backup, offsite, update, schema and webhook hooks / Quellen mit Ereignis); `Sources/AlertCheck.php` (checker interface / Schnittstelle der Prüfer), `Sources/AlertChecks.php` (runs all checkers hourly and for `alerts:check` / Läufer der Prüfer), `Sources/CronStaleCheck.php`, `Sources/BackupStaleCheck.php`, `Sources/MailQueueCheck.php`, `Sources/DiskSpaceCheck.php`, `Sources/SchemaPendingCheck.php`, `Sources/LockOverdueCheck.php` (since 4.3.3, `ops.lock_overdue:<name>` / seit 4.3.3) (state checkers / Prüfer)
 - `Services/Backup/`, `OffsiteBackupService.php`, `S3Client.php`, `S3Config.php`, `SigV4Signer.php` (S3-compatible offsite backups / S3-kompatible Offsite-Backups)
+- `Services/WebServer/` (4.3.8): `WebServerConfigService.php` (check, repair, backup, live check / Prüfen, Beheben, Sicherung, Live-Prüfung), `HtaccessInspector.php`, `RewriteRuleSet.php`, `WebServerDetector.php`, `HosterCatalog.php`, `directives.php` (Apache directives by context / Apache-Direktiven nach Kontext), `templates/` (`.htaccess`, nginx, Caddy)
 - `Services/Webhooks/WebhookService.php`, outbound webhooks / ausgehende Webhooks
 - `Services/Payments/`, `BillingCycle.php`, `PaymentService.php`, `PaymentSettings.php`, `PaymentGatewayInterface.php`, `AbstractGateway.php`, `StripeGateway.php`, `MollieGateway.php`
 - `Services/FeatureHooks/` additions, `BackupOffsiteHooks`, `ContentExpiryHooks`, `ContentWorkflowHooks`, `ReusableBlockHooks`, `WebhookHooks`, `AlertHooks` (alert webhook event, admin notice and event sources / Webhook-Ereignis, Admin-Hinweis und Quellen der Alarme, 4.3.0), `CommunityHooks` (community listeners, module-gated / Community-Listener, hinter dem Modul-Gate), `PrivacyHooks` (privacy export files on erasure and daily pruning / Datenschutz-Exportdateien bei Löschung und im Tageslauf, 4.3.6)
@@ -477,7 +478,7 @@ These folders were **not** found under `CMS/assets/` (older docs mentioned them)
 
 **English**
 
-`CMS/admin/` contains 419 files: PHP entry points, `modules/`, `views/`, `partials/`, `logs/` and `settings-tabs/`.
+`CMS/admin/` contains 422 files: PHP entry points, `modules/`, `views/`, `partials/`, `logs/` and `settings-tabs/`.
 
 Module directories: `comments`, `community`, `content`, `dashboard`, `downloads`, `feeds`, `forms`, `hub`, `knowledgebase`, `landing`, `newsletter`, `legal`, `media`, `member`, `menus`, `pages`, `plugins`, `posts`, `reusable-blocks`, `security`, `seo`, `settings`, `subscriptions`, `system`, `tables`, `themes`, `toc`, `trash`, `users`.
 
@@ -485,7 +486,7 @@ Entry examples that match public admin routes include `index.php`, `pages.php`, 
 
 **Deutsch**
 
-`CMS/admin/` enthält 419 Dateien: PHP-Einstiege, `modules/`, `views/`, `partials/`, `logs/` und `settings-tabs/`.
+`CMS/admin/` enthält 422 Dateien: PHP-Einstiege, `modules/`, `views/`, `partials/`, `logs/` und `settings-tabs/`.
 
 Modulverzeichnisse: `comments`, `community`, `content`, `dashboard`, `downloads`, `feeds`, `forms`, `hub`, `knowledgebase`, `landing`, `newsletter`, `legal`, `media`, `member`, `menus`, `pages`, `plugins`, `posts`, `reusable-blocks`, `security`, `seo`, `settings`, `subscriptions`, `system`, `tables`, `themes`, `toc`, `trash`, `users`.
 

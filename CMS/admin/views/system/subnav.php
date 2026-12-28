@@ -16,6 +16,7 @@ $sectionNavGroups = [
         'items' => [
             ['slug' => 'info', 'label' => 'Übersicht', 'url' => '/admin/info'],
             ['slug' => 'diagnose', 'label' => 'Datenbank', 'url' => '/admin/diagnose'],
+            ['slug' => 'webserver', 'label' => 'Webserver', 'url' => '/admin/webserver'],
             ['slug' => 'monitor-warnings', 'label' => 'Warnzentrale', 'url' => '/admin/monitor-warnings'],
             ['slug' => 'monitor-assets', 'label' => 'Assets', 'url' => '/admin/monitor-assets'],
             ['slug' => 'monitor-response-time', 'label' => 'Response-Time', 'url' => '/admin/monitor-response-time'],

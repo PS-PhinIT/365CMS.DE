@@ -28,6 +28,8 @@ desktop.ini
 # Lizenztexte der eingebundenen Komponenten (THIRD-PARTY-NOTICES.md)
 !CMS/licenses/*.txt
 *.log
+# Vom Installer erzeugtes Admin-Passwort im Klartext
+CMS/logs/admin-credentials.txt
 
 # Node.js
 node_modules/

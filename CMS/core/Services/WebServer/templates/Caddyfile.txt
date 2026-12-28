@@ -1,0 +1,28 @@
+# 365CMS für Caddy: Inhalt in den Site-Block einfügen. Pfade und PHP-FPM-Socket anpassen.
+root * /pfad/zur/website
+
+@erlaubt path_regexp ^/cache/optimized-assets/[a-f0-9]{24}\.min\.(?:css|js)$
+handle @erlaubt {
+	file_server
+}
+
+@gesperrt {
+	path_regexp (?i)^/(?:(?:config|core|logs|backups|cache|private|vendor)(?:/|$)|(?:config\.php|cli\.php|update-recover\.php|update\.json|composer\.(?:json|lock)|package(?:-lock)?\.json|phpunit\.xml(?:\.dist)?|README(?:\.md)?|Changelog(?:_old)?\.md)$|install/.+\.php$|\.?365cms_restore_|uploads/(?:member|import)(?:/|$)|plugins/cms-importer/(?:reports|wp_import|wp_import_files)(?:/|$)|uploads/.*\.(?:php[0-9]?|phtml|phar|shtml|cgi|pl|py|sh|bash|ksh|zsh|asp|aspx|jsp|jspx|js[pm]|war)$|assets/.*\.(?:php[0-9]?|phtml|phar|inc|ser|json|lock|md|dist|neon|ya?ml|xml|scss|sh)$)|/365cms_upd_(?:stage|backup)_|/\.(?:[^w]|w[^e])|(?:\.(?:bak|old|orig|save|swp|swo|tmp|dist)|~)$
+}
+handle @gesperrt {
+	respond 403
+}
+
+@bereiche path /admin /admin/* /member /member/*
+handle @bereiche {
+	rewrite * /index.php
+	php_fastcgi unix//run/php/php-fpm.sock
+}
+
+handle {
+	encode zstd gzip
+	header /uploads/* X-Content-Type-Options nosniff
+	header /uploads/* Content-Security-Policy "default-src 'self'; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+	php_fastcgi unix//run/php/php-fpm.sock
+	file_server
+}

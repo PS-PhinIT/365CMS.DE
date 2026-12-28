@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | INSTALLATION
-> **Stand:** 2026-12-28 | **Version:** 4.3.7 | **Status:** Stable | **Update:** 2026-12-14
+> **Stand:** 2026-12-28 | **Version:** 4.3.8 | **Status:** Stable | **Update:** 2026-12-14
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -371,6 +371,10 @@ Keine pauschalen `777`-Rechte in Produktion.
 ---
 
 ## Web server | Webserver konfigurieren
+
+Since 4.3.8 **Diagnose → Webserver** (`/admin/webserver`) checks and repairs the `.htaccess` files and prints these rules with your paths; see [admin/diagnose/WEBSERVER.md](admin/diagnose/WEBSERVER.md).
+
+Seit 4.3.8 prüft und repariert **Diagnose → Webserver** (`/admin/webserver`) die `.htaccess`-Dateien und zeigt die Regeln mit den eigenen Pfaden an; siehe [admin/diagnose/WEBSERVER.md](admin/diagnose/WEBSERVER.md).
 
 **English**
 
