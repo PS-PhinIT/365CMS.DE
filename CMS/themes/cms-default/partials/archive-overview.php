@@ -35,7 +35,7 @@ $ovQuery = is_string($query ?? null) ? trim($query) : '';
             continue;
         }
         $ovUrl   = trim((string) ($ovItem['url'] ?? ''));
-        $ovUrl   = $ovUrl !== '' ? $ovUrl : SITE_URL . '/blog?' . $ovParam . '=' . urlencode($ovSlug !== '' ? $ovSlug : $ovTitle);
+        $ovUrl   = $ovUrl !== '' ? $ovUrl : meridian_localized_url('/blog?' . $ovParam . '=' . urlencode($ovSlug !== '' ? $ovSlug : $ovTitle));
         $ovHref  = htmlspecialchars($ovUrl, ENT_QUOTES, 'UTF-8');
         $ovDesc  = trim((string) ($ovItem['description'] ?? ''));
         $ovCount = (int) ($ovItem['count'] ?? 0);
@@ -66,6 +66,6 @@ $ovQuery = is_string($query ?? null) ? trim($query) : '';
         <?php echo str_replace('{items}', esc_html($ovNoun), esc_html(meridian_t('theme.archive.overview_empty'))); ?>
         <?php endif; ?>
     </p>
-    <a href="<?php echo SITE_URL; ?>/blog" class="btn-solid" style="display:inline-block;margin-top:1rem;"><?php echo esc_html(meridian_t('theme.list.all_articles')); ?></a>
+    <a href="<?php echo htmlspecialchars(meridian_localized_url('/blog'), ENT_QUOTES, 'UTF-8'); ?>" class="btn-solid" style="display:inline-block;margin-top:1rem;"><?php echo esc_html(meridian_t('theme.list.all_articles')); ?></a>
 </div>
 <?php endif; ?>

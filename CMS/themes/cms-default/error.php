@@ -34,7 +34,8 @@ if (!headers_sent()) {
             <h1 class="error-title"><?php echo htmlspecialchars($errorTitle); ?></h1>
             <p class="error-desc"><?php echo htmlspecialchars($errorMessage); ?></p>
             <div class="error-actions">
-                <a href="<?php echo SITE_URL; ?>/" class="btn-solid"><?php echo htmlspecialchars($errorT('theme.common.back_home', 'Zur Startseite'), ENT_QUOTES, 'UTF-8'); ?></a>
+                <?php // Notfallseite ohne functions.php: Startseite ohne Sprachpräfix. ?>
+                <a href="<?php echo htmlspecialchars(function_exists('meridian_localized_url') ? meridian_localized_url('/') : rtrim((string) SITE_URL, '/') . '/', ENT_QUOTES, 'UTF-8'); ?>" class="btn-solid"><?php echo htmlspecialchars($errorT('theme.common.back_home', 'Zur Startseite'), ENT_QUOTES, 'UTF-8'); ?></a>
                 <?php
                 $errorBackUrl = (string) ($_SERVER['HTTP_REFERER'] ?? '');
                 $errorSiteHost = (string) parse_url(SITE_URL, PHP_URL_HOST);

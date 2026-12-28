@@ -126,7 +126,7 @@ $tagCloud = meridian_get_tags(20); // [name, slug, count] – Links über den Sl
                 <h2 style="margin:.75rem 0 .5rem;"><?php echo esc_html(meridian_t('theme.list.none_found')); ?></h2>
                 <?php if ($activeCategory || $activeTag): ?>
                 <p style="color:var(--ink-60)"><?php echo esc_html(meridian_t('theme.list.none_for_filter')); ?></p>
-                <a href="<?php echo SITE_URL; ?>/blog" class="btn-solid" style="display:inline-block;margin-top:1rem;"><?php echo esc_html(meridian_t('theme.list.all_articles')); ?></a>
+                <a href="<?php echo htmlspecialchars(meridian_localized_url('/blog'), ENT_QUOTES, 'UTF-8'); ?>" class="btn-solid" style="display:inline-block;margin-top:1rem;"><?php echo esc_html(meridian_t('theme.list.all_articles')); ?></a>
                 <?php else: ?>
                 <p style="color:var(--ink-60)"><?php echo esc_html(meridian_t('theme.list.first_soon')); ?></p>
                 <?php endif; ?>
@@ -142,7 +142,7 @@ $tagCloud = meridian_get_tags(20); // [name, slug, count] – Links über den Sl
         <!-- Suche in Sidebar -->
         <div>
             <div class="widget-title"><?php echo esc_html(meridian_t('theme.search.widget_title')); ?></div>
-                <form action="<?php echo SITE_URL; ?>/search" method="GET" role="search">
+                <form action="<?php echo htmlspecialchars(meridian_localized_url('/search'), ENT_QUOTES, 'UTF-8'); ?>" method="GET" role="search">
                     <div style="display:flex;gap:.5rem;">
                         <input type="search" name="q" class="form-control form-control--sm"
                                aria-label="<?php echo esc_attr(meridian_t('theme.search.articles_placeholder')); ?>"

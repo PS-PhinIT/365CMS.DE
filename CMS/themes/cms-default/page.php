@@ -35,7 +35,7 @@ if ($pageImageHtml !== '' && class_exists('\CMS\Services\EditorJsRenderer')) {
 <article class="page-detail">
     <div class="breadcrumb-bar">
         <nav class="breadcrumb-inner" aria-label="<?php echo esc_attr(meridian_t('theme.aria.breadcrumb')); ?>">
-            <a href="<?php echo SITE_URL; ?>/"><?php echo esc_html(meridian_t('theme.nav.home')); ?></a>
+            <a href="<?php echo htmlspecialchars(meridian_localized_url('/'), ENT_QUOTES, 'UTF-8'); ?>"><?php echo esc_html(meridian_t('theme.nav.home')); ?></a>
             <span class="sep" aria-hidden="true">›</span>
             <span class="cur" aria-current="page"><?php echo $pageTitle; ?></span>
         </nav>

@@ -416,6 +416,46 @@ T::run('CORE-04: /en/ zeigt nur Beiträge mit englischer Fassung und deren engli
     T::check(str_contains($de['body'], 'Beitrag 8') && !str_contains($de['body'], 'English Title EN'), 'Deutsche Startseite unverändert (deutsche Titel, kein title_en)');
 });
 
+T::run('Verifier 4.3.6: Seitenvorlage, Blog-Seitenleiste, Suche, Archivübersicht und Fehlerseite unter /en mit Sprachpräfix', static function () use ($base, $pdo): void {
+    $bump = static function () use ($pdo): void {
+        $current = (int) $pdo->query("SELECT option_value FROM cms_settings WHERE option_name = 'site_content_version'")->fetchColumn();
+        tcSetOption($pdo, 'site_content_version', (string) max(time(), $current + 1));
+    };
+    $pdo->exec("INSERT INTO cms_pages (title, title_en, slug, slug_en, content, content_en, status) VALUES ('Über uns', 'About us', 'ueber-uns', 'about-us', '<p>Deutscher Seiteninhalt</p>', '<p>English page content</p>', 'published')");
+    $bump();
+    try {
+        $page = tcRequest($base, '/en/about-us');
+        T::same(200, $page['status'], '/en/about-us: Status 200');
+        $crumb = tcSection($page['body'], '/<nav class="breadcrumb-inner"/i', '/<\/nav>/i');
+        T::same([$base . '/en'], tcLinks($crumb), 'page.php: Breadcrumb „Home“ unter /en verlinkt /en', strip_tags($crumb));
+        $deCrumb = tcSection(tcRequest($base, '/ueber-uns')['body'], '/<nav class="breadcrumb-inner"/i', '/<\/nav>/i');
+        T::same([$base . '/'], tcLinks($deCrumb), 'page.php: deutsche Seite verlinkt weiter die Startseite ohne Präfix');
+    } finally {
+        $pdo->exec("DELETE FROM cms_pages WHERE slug = 'ueber-uns'");
+        $bump();
+    }
+
+    $sidebar = tcSection(tcRequest($base, '/en/blog')['body'], '/<aside class="sidebar"/i', '/<\/aside>/i');
+    T::check(preg_match('/<form action="([^"]*)" method="GET" role="search">/', $sidebar, $m) === 1 && $m[1] === $base . '/en/search', 'blog.php: Suchformular der Seitenleiste unter /en/blog sendet an /en/search', $m[1] ?? mb_substr($sidebar, 0, 300));
+    $deSidebar = tcSection(tcRequest($base, '/blog')['body'], '/<aside class="sidebar"/i', '/<\/aside>/i');
+    T::check(str_contains($deSidebar, '<form action="' . $base . '/search" method="GET" role="search">'), 'blog.php: deutsche Seitenleiste sendet weiter an /search');
+
+    $search = tcRequest($base, '/en/search?q=zzqqxx')['body'];
+    T::check(str_contains($search, '<form class="search-form" action="' . $base . '/en/search"'), 'search.php: Formular „Suche verfeinern“ unter /en sendet an /en/search');
+    $empty = tcSection($search, '/<div class="empty-state[\s"]/i', '/<\/div>/i');
+    T::same([$base . '/en/blog'], tcLinks($empty), 'search.php: „Blog durchsuchen“ ohne Treffer verlinkt /en/blog');
+    // Seitenlinks der Suche: Der Core übergibt (noch) keine Seitenzahl, die Vorlage wird hier statisch geprüft.
+    $searchTemplate = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/themes/cms-default/search.php');
+    T::check(!str_contains($searchTemplate, "SITE_URL . '/search'") && substr_count($searchTemplate, "meridian_localized_url('/search' . \$qBase . 'page=' . ") === 3, 'search.php: Seitenlinks über meridian_localized_url() mit Abfrage');
+
+    $overview = tcSection(tcRequest($base, '/en/category?q=zzqqxx')['body'], '/<main\b/i', '/<\/main>/i');
+    T::check(preg_match('#href="' . preg_quote($base, '#') . '/en/blog" class="btn-solid[\s"]#', $overview) === 1, 'archive-overview.php: „All articles“ ohne Treffer verlinkt /en/blog', implode(' ', tcLinks($overview)));
+
+    $error = tcRequest($base, '/en/blog', null, ['ohne' => 'token']);
+    $actions = tcSection($error['body'], '/<div class="error-actions"/i', '/<\/div>/i');
+    T::check($error['status'] >= 400 && in_array($base . '/en', tcLinks($actions), true), 'error.php: „Zur Startseite“ unter /en verlinkt /en', $error['status'] . ' ' . implode(' ', tcLinks($actions)));
+});
+
 T::run('THEME-11: Standardziele unter /en mit Sprachpräfix', static function () use ($base): void {
     $page = tcRequest($base, '/en/blog/english-en');
     $body = $page['body'];
