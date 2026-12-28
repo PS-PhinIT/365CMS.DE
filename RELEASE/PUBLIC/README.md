@@ -50,12 +50,12 @@ Der Core folgt keinen Weiterleitungen und lädt nur über https von 365cms.de, w
 
 | Slug | Version |
 |---|---|
-| cms-365neteventsandspeaker | 4.2.5 |
-| cms-365netexpertsandcompanie | 2.2.4 |
-| cms-beratung | 3.2.4 |
-| cms-booking | 4.2.5 |
-| cms-projects | 4.1.4 |
-| cms-promos | 4.2.4 |
+| cms-365neteventsandspeaker | 4.2.6 |
+| cms-365netexpertsandcompanie | 2.2.5 |
+| cms-beratung | 3.2.5 |
+| cms-booking | 4.2.6 |
+| cms-projects | 4.1.5 |
+| cms-promos | 4.2.5 |
 
 ### Themes
 
@@ -63,7 +63,7 @@ Der Core folgt keinen Weiterleitungen und lädt nur über https von 365cms.de, w
 |---|---|
 | academy365 | 4.4.0 |
 | buildbase | 4.4.0 |
-| business | 4.4.0 |
+| business | 4.4.1 |
 | cms-newspaper | 2.4.0 |
 | feder | 2.4.0 |
 | kompass | 2.4.0 |
@@ -71,7 +71,7 @@ Der Core folgt keinen Weiterleitungen und lädt nur über https von 365cms.de, w
 | logilink | 2.5.0 |
 | medcarepro | 2.5.0 |
 | personalflow | 2.5.0 |
-| ptc | 4.4.0 |
+| ptc | 4.4.1 |
 | rundschau | 2.4.0 |
 | technexus | 2.4.0 |
 
