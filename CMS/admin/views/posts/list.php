@@ -413,6 +413,9 @@ function applyFilters() {
     if (c && c !== '0') params.push('category=' + encodeURIComponent(c));
     if (sponsored && sponsored.value === '1') params.push('sponsored=1');
     if (q) params.push('q=' + encodeURIComponent(q));
+    // Audit 4.3.6 (PERF-03): gewählte Seitengröße beim Filtern behalten (Seite 1 der neuen Auswahl).
+    var perPage = <?php echo (int) ($pagination['per_page'] ?? 0); ?>;
+    if (perPage && perPage !== <?php echo (int) \CMS\Http\ListPagination::PAGE_SIZES[0]; ?>) params.push('per_page=' + perPage);
     window.location.href = url + params.join('&');
 }
 

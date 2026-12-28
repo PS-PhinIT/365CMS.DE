@@ -34,6 +34,8 @@
  *
  *   CMS_TEST_LOAD=1 CMS_TEST_DB_HOST=… CMS_TEST_DB_USER=… CMS_TEST_DB_PASS=… php TESTS/core-performance/run.php
  *
+ * Zeilenaktionen der Admin-Listen im echten Browser (Audit 4.3.6): `row-actions.cjs` mit node und Playwright (Chromium), sonst Hinweis.
+ *
  * Die Testinstallation (`<temp>/cms-core-performance-<präfix><pid>-<zufall>`, Datenbank gleichen Namens) verlinkt `admin/`, `core/`,
  * `includes/` usw. per symbolischer Verknüpfung in dieses Repository: Dateien darin NICHT bearbeiten, das ändert den Arbeitsbaum.
  * Für Messungen mit geändertem Code `CMS_TEST_PERF_COPY=1` setzen (echte Kopie statt Verknüpfungen) und mit `CMS_TEST_PERF_KEEP=1`
@@ -104,6 +106,10 @@ function pagedLists(): array
         ['Admin: Beiträge', '/admin/posts', '/admin/posts?page=50', 'admin'],
         ['Admin: Seiten', '/admin/pages', '/admin/pages?page=5', 'admin'],
         ['Admin: Kommentare', '/admin/comments', '/admin/comments?page=300', 'admin'],
+        // Audit 4.3.6 (PERF-03, PERF-13, Nachprüfung): Bestellungen, Hub-Sites und Tabellen lasen fest die neuesten 200 Einträge.
+        ['Admin: Bestellungen', '/admin/orders', '/admin/orders?page=10', 'admin'],
+        ['Admin: Hub-Sites', '/admin/hub-sites', '/admin/hub-sites?page=2', 'admin'],
+        ['Admin: Tabellen', '/admin/site-tables', '/admin/site-tables?page=2', 'admin'],
         ['Blog', '/blog', '/blog?page=50', null],
         ['Kategorie', '/kategorie/kategorie-3', '/kategorie/kategorie-3?page=20', null],
     ];
@@ -173,6 +179,10 @@ if (($argv[1] ?? '') === '--install') {
     installSite((string) $argv[2], (string) $argv[3]);
     exit(0);
 }
+if (($argv[1] ?? '') === '--cli') {
+    cliTask((string) $argv[2], (string) $argv[3], array_slice($argv, 4));
+    exit(0);
+}
 
 // Ohne Datenbankserver: Sprachkatalog-Cache, Rechte je Rolle, Verschiebe-Ziele, Kategorie-Zahlen (läuft immer).
 require __DIR__ . '/contracts.php';
@@ -209,6 +219,10 @@ register_shutdown_function(static function () use (&$server, $dbName, $siteDir):
 
 $started = microtime(true);
 buildSite($siteDir);
+// Audit 4.3.6 (PERF-08): Laufzeit-Flags einer früheren Installation in derselben Datenbank (Neuinstallation). Der Installer muss sie
+// verwerfen; geprüft im Test „Existenz-Cache: Neuinstallation …“.
+file_put_contents($siteDir . '/cache/db_runtime_exists_cms_staleinstall.flag', (string) json_encode(['t:cms_posts' => [false, time()], 'c:cms_posts.title' => [false, time()]]));
+file_put_contents($siteDir . '/cache/db_runtime_orders_module_cms_stale.flag', '');
 adminPdo()->exec('DROP DATABASE IF EXISTS `' . $dbName . '`');
 adminPdo()->exec('CREATE DATABASE `' . $dbName . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
 passthru(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' --install ' . escapeshellarg($siteDir) . ' ' . escapeshellarg($dbName), $code);
@@ -223,6 +237,8 @@ $sizes['media'] = max(500, $sizes['media']);
 $seeded = CoreSiteFixture::seed(sitePdo($dbName), 'cms_', $sizes, $siteDir . '/uploads');
 // Medien-Verwendungsindex als aufgebaut markieren und füllen wie nach dem Lauf unter Medien → Werkzeuge (Ordneransicht nutzt ihn).
 seedMediaUsage(sitePdo($dbName), $seeded);
+// Audit 4.3.6 (PERF-03): Tabellen und Hub-Sites für die seitenweisen Listen (mehr als 50 je Liste, die Fixture legt keine an).
+seedSiteTables(sitePdo($dbName), 120, 110);
 T::info(sprintf('Testinstallation: %d Beiträge, %d Seiten, %d Benutzer, %d Medien, %d Kommentare in %.1f s', $seeded['posts'], $seeded['pages'], $seeded['users'], $seeded['media'], $seeded['comments'], microtime(true) - $started));
 
 [$server, $base] = startServer($siteDir);
@@ -282,6 +298,10 @@ T::run('Existenz-Cache: Einträge stimmen mit der Datenbank, Schemaarbeit der In
     $pdo = sitePdo($dbName);
     $wrong = [];
     foreach (is_array($entries) ? $entries : [] as $key => $entry) {
+        if ($key === '_flushed') {
+            // Zeitpunkt der letzten Bereinigung (Schutz vor veralteten Rückschreibungen), kein Eintrag.
+            continue;
+        }
         if (preg_match('/^t:([A-Za-z0-9_]+)$/', (string) $key, $m) === 1) {
             $stmt = $pdo->prepare('SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?');
             $stmt->execute([$m[1]]);
@@ -303,6 +323,64 @@ T::run('Existenz-Cache: Einträge stimmen mit der Datenbank, Schemaarbeit der In
     T::same('1', (string) $pdo->query("SELECT option_value FROM cms_settings WHERE option_name = 'posts_locale_columns'")->fetchColumn(), 'Option posts_locale_columns = 1');
 });
 
+// Audit 4.3.6 (PERF-08, Nachprüfung): Der Cache wurde nur im Web-Request bereinigt. persistentSchemaCacheFile() lieferte auf der
+// Konsole '' – DDL aus Cron oder Konsole (`backup:restore`, Plugin-Updates) und flushSchemaCache() ließen die Datei der Web-Requests
+// unverändert, Fehlanzeigen blieben fünf Minuten, Treffer eine Stunde stehen. Und cleanDatabase() des Installers löscht die Tabellen
+// über eine eigene Verbindung, ohne cache/db_runtime_*.flag zu verwerfen.
+T::run('Existenz-Cache: DDL und flushSchemaCache() auf der Konsole wirken auf Web-Requests, Neuinstallation verwirft alte Flags (Audit 4.3.6 PERF-08)', static function () use ($dbName, $base, $siteDir): void {
+    T::check(!is_file($siteDir . '/cache/db_runtime_exists_cms_staleinstall.flag'), 'Installer: Existenz-Cache einer früheren Installation verworfen (cache/db_runtime_exists_*.flag)');
+    T::check(!is_file($siteDir . '/cache/db_runtime_orders_module_cms_stale.flag'), 'Installer: Laufzeit-Flags einer früheren Installation verworfen (cache/db_runtime_*.flag)');
+
+    $probe = static function () use ($base): array {
+        $response = request($base, '/__perf/schema-exists?t[]=cms_exp_plugin&c[]=cms_posts.exp_col', null, '', null);
+        $decoded = json_decode($response['body'], true);
+
+        return is_array($decoded) ? $decoded : ['error' => substr($response['body'], 0, 300)];
+    };
+    $entries = static function () use ($siteDir): array {
+        $merged = [];
+        foreach (glob($siteDir . '/cache/db_runtime_exists_*.flag') ?: [] as $file) {
+            $merged += (array) json_decode((string) file_get_contents($file), true);
+        }
+
+        return $merged;
+    };
+    $expect = static fn (bool $table, bool $column): array => ['t:cms_exp_plugin' => $table, 'c:cms_posts.exp_col' => $column];
+    $foreign = sitePdo($dbName);
+    $foreign->exec('DROP TABLE IF EXISTS cms_exp_plugin');
+
+    T::same($expect(false, false), $probe(), 'Web: Tabelle und Spalte fehlen');
+    $cached = $entries();
+    T::same([false, false], [$cached['t:cms_exp_plugin'][0] ?? null, $cached['c:cms_posts.exp_col'][0] ?? null], 'Web: Fehlanzeigen in der Cache-Datei');
+
+    // Konsole: Plugin-Tabelle und Spalte über getPdo()->exec() (ohne flushSchemaCache()).
+    $out = cliTaskRun($siteDir, 'exec', ['CREATE TABLE cms_exp_plugin (id INT UNSIGNED NOT NULL PRIMARY KEY)', 'ALTER TABLE cms_posts ADD COLUMN exp_col INT NULL']);
+    T::same('ok', $out['status'] ?? $out, 'Konsole: CREATE TABLE und ALTER TABLE über getPdo()->exec()');
+    $cached = $entries();
+    T::check(!isset($cached['t:cms_exp_plugin']) && !isset($cached['c:cms_posts.exp_col']), 'Konsole: Fehlanzeigen aus der Cache-Datei der Web-Requests entfernt', json_encode($cached) ?: '');
+    T::same($expect(true, true), $probe(), 'Web: neue Tabelle und Spalte sofort sichtbar');
+
+    // Eigene Verbindung (z. B. phpMyAdmin, Installer): erst flushSchemaCache() auf der Konsole macht die Änderung sichtbar.
+    $foreign->exec('DROP TABLE cms_exp_plugin');
+    $foreign->exec('ALTER TABLE cms_posts DROP COLUMN exp_col');
+    T::same($expect(true, true), $probe(), 'Web: Änderung über eine fremde Verbindung bleibt bis zum Leeren im Cache (dokumentierte Grenze)');
+    $out = cliTaskRun($siteDir, 'flush', []);
+    T::same('ok', $out['status'] ?? $out, 'Konsole: Database::flushSchemaCache()');
+    $cached = $entries();
+    T::check(!isset($cached['t:cms_exp_plugin']) && !isset($cached['c:cms_posts.exp_col']), 'Konsole: flushSchemaCache() leert die Cache-Datei der Web-Requests', json_encode($cached) ?: '');
+    T::same($expect(false, false), $probe(), 'Web: gelöschte Tabelle und Spalte nach flushSchemaCache() auf der Konsole fehlen');
+
+    // Gleichzeitigkeit: Ein Request, der information_schema vor einer Schemaänderung eines anderen Prozesses gelesen hat, schreibt
+    // sein Ergebnis nicht mehr zurück (vorher: veraltete Fehlanzeige bis zu fünf Minuten).
+    $race = cliTaskRun($siteDir, 'race', []);
+    T::same(false, $race['control_result'] ?? null, 'Wettlauf (Kontrolle): fehlende Tabelle ohne parallele Änderung gemeldet');
+    T::same([false], $race['control_entry'] ?? null, 'Wettlauf (Kontrolle): Fehlanzeige ohne parallele Änderung gemerkt');
+    T::same(false, $race['late_result'] ?? null, 'Wettlauf: Abfrage vor dem parallelen CREATE TABLE meldet die Tabelle als fehlend');
+    T::same(null, array_key_exists('late_entry', $race) ? $race['late_entry'] : 'fehlt', 'Wettlauf: diese Fehlanzeige wird nach dem parallelen CREATE TABLE nicht gemerkt');
+    T::same(true, $race['late_fresh'] ?? null, 'Wettlauf: nächster Request sieht die Tabelle');
+    T::same(false, $race['deleted_file_exists'] ?? null, 'Wettlauf: Datei während der Abfrage gelöscht (Reparatur) – nicht mit dem alten Stand neu angelegt');
+});
+
 T::run('Folgeseiten einer Liste: nicht mehr Abfragen als die erste Seite', static function () use ($base, $stats, &$jars): void {
     foreach (pagedLists() as [$label, $first, $next, $account]) {
         $jar = $account !== null ? ($jars[$account] ?? null) : null;
@@ -320,7 +398,10 @@ T::run('Folgeseiten einer Liste: nicht mehr Abfragen als die erste Seite', stati
 T::run('Admin-Listen seitenweise auf dem Server: Seite 2, letzte Seite, Gesamtzahl, Seitengröße (Audit 4.3.6 PERF-03, PERF-13, CORE-13)', static function () use ($dbName, $base, $stats, $siteDir, &$jars): void {
     $pdo = sitePdo($dbName);
     $jar = $jars['admin'] ?? null;
-    $ids = static fn (string $body): array => preg_match_all('/name="ids\[\]" value="(\d+)"/', $body, $m) > 0 ? array_map('intval', $m[1]) : [];
+    $idPattern = '/name="ids\[\]" value="(\d+)"/';
+    $ids = static function (string $body) use (&$idPattern): array {
+        return preg_match_all($idPattern, $body, $m) > 0 ? array_map('intval', $m[1]) : [];
+    };
     $pager = static function (string $body): array {
         $attr = static fn (string $name): int => preg_match('/data-list-pagination[^>]*\bdata-' . $name . '="(\d+)"/', $body, $m) === 1 ? (int) $m[1] : 0;
 
@@ -331,8 +412,14 @@ T::run('Admin-Listen seitenweise auf dem Server: Seite 2, letzte Seite, Gesamtza
         ['/admin/posts', "SELECT COUNT(*) FROM cms_posts WHERE status <> 'trash'", "SELECT id FROM cms_posts WHERE status <> 'trash' ORDER BY created_at ASC, id ASC LIMIT 1"],
         ['/admin/pages', "SELECT COUNT(*) FROM cms_pages WHERE status <> 'trash'", "SELECT id FROM cms_pages WHERE status <> 'trash' ORDER BY created_at ASC, id ASC LIMIT 1"],
         ['/admin/comments', "SELECT COUNT(*) FROM cms_comments WHERE status <> 'spam'", "SELECT id FROM cms_comments WHERE status <> 'spam' ORDER BY post_date ASC, id ASC LIMIT 1"],
+        // Nachprüfung: Bestellungen (vorher fest die neuesten 200 von 1.000), Hub-Sites und Tabellen (vorher fest LIMIT 200).
+        ['/admin/orders', 'SELECT COUNT(*) FROM cms_orders', 'SELECT id FROM cms_orders ORDER BY created_at ASC, id ASC LIMIT 1', '/<tr data-order-id="(\d+)"/'],
+        ['/admin/hub-sites', "SELECT COUNT(*) FROM cms_site_tables WHERE settings_json LIKE '%\"content_mode\":\"hub\"%' AND trashed_at IS NULL", "SELECT id FROM cms_site_tables WHERE settings_json LIKE '%\"content_mode\":\"hub\"%' AND trashed_at IS NULL ORDER BY updated_at ASC, id ASC LIMIT 1", '/data-site-table-id="(\d+)"/'],
+        ['/admin/site-tables', "SELECT COUNT(*) FROM cms_site_tables WHERE settings_json NOT LIKE '%\"content_mode\":\"hub\"%' AND trashed_at IS NULL", "SELECT id FROM cms_site_tables WHERE settings_json NOT LIKE '%\"content_mode\":\"hub\"%' AND trashed_at IS NULL ORDER BY updated_at ASC, id ASC LIMIT 1", '/data-site-table-id="(\d+)"/'],
     ];
-    foreach ($lists as [$path, $countSql, $oldestSql]) {
+    foreach ($lists as $list) {
+        [$path, $countSql, $oldestSql] = $list;
+        $idPattern = $list[3] ?? '/name="ids\[\]" value="(\d+)"/';
         $total = (int) $pdo->query($countSql)->fetchColumn();
         $oldest = (int) $pdo->query($oldestSql)->fetchColumn();
         $first = request($base, $path, $jar, '', null);
@@ -350,7 +437,9 @@ T::run('Admin-Listen seitenweise auf dem Server: Seite 2, letzte Seite, Gesamtza
         T::check(str_contains($first['body'], '?page=2'), $path . ': Seitenleiste verlinkt Seite 2');
         $wide = request($base, $path . '?per_page=100&page=2', $jar, '', null);
         $c = $ids($wide['body']);
-        T::check(count($c) === min(100, max(0, $total - 100)) && array_intersect($c, $a) === [], $path . '?per_page=100&page=2: 100 Einträge ab dem 101. (' . count($c) . ')');
+        // Bis 100 Einträge gibt es keine Seite 2: Die Liste zeigt dann Seite 1 mit allen Einträgen (CMS_TEST_PERF_SCALE <= 0,33).
+        $expectedWide = $total > 100 ? min(100, $total - 100) : $total;
+        T::check(count($c) === $expectedWide && ($total <= 100 || array_intersect($c, $a) === []), $path . '?per_page=100&page=2: ' . ($total > 100 ? 'Einträge ab dem 101.' : 'Seite 1 mit allen Einträgen') . ' (' . count($c) . ' von erwartet ' . $expectedWide . ')');
         $beyond = request($base, $path . '?page=99999999999999999999', $jar, '', null);
         T::same($pager($beyond['body'])['pages'], $pager($beyond['body'])['page'], $path . '?page=99999999999999999999: letzte Seite statt leerer Liste');
         $kb = (int) (strlen($first['body']) / 1024);
@@ -365,6 +454,12 @@ T::run('Admin-Listen seitenweise auf dem Server: Seite 2, letzte Seite, Gesamtza
     T::check($elements < 8000, '/admin/comments: unter 8.000 Elemente (' . $elements . ')');
     T::check(str_contains($comments['body'], '<use href="#cms-li-') && substr_count($comments['body'], '<symbol id="cms-li-') >= 1, '/admin/comments: Zeilensymbole aus dem Sprite');
     T::check(substr_count($comments['body'], '<form') < 10, '/admin/comments: kein Formular je Zeilenaktion (' . substr_count($comments['body'], '<form') . ' Formulare)');
+
+    // PERF-13 (Nachprüfung): Bestellungen waren mit 200 Zeilen und einem Inline-SVG je Zeile rund 1,2 MB groß.
+    $ordersPage = request($base, '/admin/orders', $jar, '', null);
+    T::check(strlen($ordersPage['body']) < 400 * 1024, '/admin/orders: HTML unter 400 KB (' . (int) (strlen($ordersPage['body']) / 1024) . ' KB)');
+    T::check(substr_count($ordersPage['body'], '<use href="#cms-li-dots"') === 50, '/admin/orders: Aktionssymbol je Zeile aus dem Sprite (' . substr_count($ordersPage['body'], '<use href="#cms-li-dots"') . ')');
+    T::check(preg_match('/data-assign-order="[^"]*customer_email/', $ordersPage['body']) !== 1, '/admin/orders: „Paket zuweisen“ trägt nur Benutzer und Paket, nicht die ganze Bestellung samt Kontaktdaten');
 
     // CORE-13: riesige oder exponentielle Seitenzahl in der Benutzerliste ohne PHP-Warnung, letzte Seite statt Float-Offset.
     $logFiles = static function () use ($siteDir): string {
@@ -386,6 +481,105 @@ T::run('Admin-Listen seitenweise auf dem Server: Seite 2, letzte Seite, Gesamtza
         T::same($expected, $info['page'], $path . ': Seite ' . $expected . ' von ' . $info['pages']);
     }
     T::same($before, substr_count($logFiles(), 'not representable'), 'Benutzerliste: keine Warnung „not representable as an int“ im Protokoll');
+
+    // CORE-13 (Nachprüfung): Die Begrenzung des Offsets begrenzte erst auch das LIMIT auf 1.000. UserService::getAllUsers()
+    // (öffentliche API, getUsers(['limit' => 9999])) lieferte damit bei mehr als 1.000 Benutzern still nur 1.000.
+    $extra = max(0, 1100 - $users);
+    for ($i = 0; $i < $extra; $i += 500) {
+        $rows = [];
+        for ($j = $i; $j < min($extra, $i + 500); $j++) {
+            $rows[] = sprintf("('core13_%d', 'core13_%d@example.test', '-', 'Core13 %d', 'member', 'active')", $j, $j, $j);
+        }
+        $pdo->exec('INSERT INTO cms_users (username, email, password, display_name, role, status) VALUES ' . implode(', ', $rows));
+    }
+    try {
+        $all = (int) $pdo->query('SELECT COUNT(*) FROM cms_users')->fetchColumn();
+        $out = cliTaskRun($siteDir, 'all-users', []);
+        T::same(min(9999, $all), $out['count'] ?? $out, 'UserService::getAllUsers(): alle ' . $all . ' Benutzer (nicht bei 1.000 gekappt)');
+    } finally {
+        $pdo->exec("DELETE FROM cms_users WHERE username LIKE 'core13\\_%'");
+    }
+});
+
+// Audit 4.3.6 (PERF-03, PERF-13, Nachprüfung): Die Zeilenaktionen von Beiträgen, Seiten und Kommentaren laufen über ein gemeinsames
+// Formular je Liste; Aktion und ID schreibt erst ein Klick-Handler hinein. Statische Prüfungen zählten nur Formulare. Hier klickt ein
+// echter Browser (Playwright, Chromium) Zeile N an, bestätigt den Dialog, und die Datenbank muss genau diesen einen Eintrag geändert
+// haben. Außerdem setzte der Filter der Beitragsliste eine gewählte Seitengröße (100/200) auf 50 zurück.
+T::run('Zeilenaktionen der Admin-Listen im Browser: Papierkorb, Wiederherstellen, Löschen, Kommentarstatus, Seitengröße beim Filtern (Audit 4.3.6 PERF-03, PERF-13)', static function () use ($dbName, $siteDir): void {
+    exec('node -e ' . escapeshellarg("require('playwright').chromium.executablePath()") . ' 2>&1', $ignored, $code);
+    if ($code !== 0) {
+        T::info('übersprungen: node mit playwright nicht gefunden (NODE_PATH)');
+
+        return;
+    }
+    $pdo = sitePdo($dbName);
+    $statuses = static fn (string $table): array => array_map('strval', $pdo->query('SELECT id, status FROM cms_' . $table)->fetchAll(\PDO::FETCH_KEY_PAIR));
+    $diff = static function (array $before, array $after): array {
+        $changes = [];
+        foreach (array_keys($before + $after) as $id) {
+            if (($before[$id] ?? null) !== ($after[$id] ?? null)) {
+                $changes[(int) $id] = $after[$id] ?? 'gelöscht';
+            }
+        }
+        ksort($changes);
+
+        return $changes;
+    };
+    [$browserServer, $browserBase] = startServer($siteDir, 4);
+    $run = static function (string $step, string $id = '') use ($browserBase): array {
+        $command = 'node ' . escapeshellarg(__DIR__ . '/row-actions.cjs') . ' ' . escapeshellarg($browserBase) . ' admin ' . escapeshellarg('Admin-Perf-2026!x')
+            . ' ' . escapeshellarg($step) . ($id !== '' ? ' ' . escapeshellarg($id) : '') . ' 2>&1';
+        $output = trim((string) shell_exec($command));
+        $decoded = json_decode((string) substr((string) strrchr("\n" . $output, "\n"), 1), true);
+        $result = is_array($decoded) ? $decoded : ['abort' => substr($output, 0, 2000)];
+        T::check(!isset($result['abort']), $step . ': Browser-Schritt ausgeführt', (string) ($result['abort'] ?? ''));
+        T::same([], $result['errors'] ?? [], $step . ': keine JavaScript-Fehler auf der Seite');
+
+        return $result;
+    };
+    try {
+        // Beitrag: Zeile 3 auf Seite 2 in den Papierkorb, wiederherstellen, einen anderen endgültig löschen.
+        $before = $statuses('posts');
+        $r = $run('posts-trash');
+        $target = (int) ($r['target'] ?? 0);
+        T::same([$target => 'trash'], $diff($before, $statuses('posts')), 'Beiträge: genau der angeklickte Beitrag #' . $target . ' (Zeile 3, Seite 2) liegt im Papierkorb');
+        $original = (string) ($before[$target] ?? '');
+        $before = $statuses('posts');
+        $run('posts-restore', (string) $target);
+        T::same([$target => $original], $diff($before, $statuses('posts')), 'Beiträge: genau #' . $target . ' wiederhergestellt (Status „' . $original . '“)');
+        $r = $run('posts-trash');
+        $second = (int) ($r['target'] ?? 0);
+        $before = $statuses('posts');
+        $run('posts-delete', (string) $second);
+        T::same([$second => 'gelöscht'], $diff($before, $statuses('posts')), 'Beiträge: genau #' . $second . ' aus dem Papierkorb endgültig gelöscht');
+
+        // Seite: Zeile 2 auf Seite 2 in den Papierkorb.
+        $before = $statuses('pages');
+        $r = $run('pages-trash');
+        $target = (int) ($r['target'] ?? 0);
+        T::same([$target => 'trash'], $diff($before, $statuses('pages')), 'Seiten: genau die angeklickte Seite #' . $target . ' (Zeile 2, Seite 2) liegt im Papierkorb');
+
+        // Kommentare: Statusaktion aus dem Zeilenmenü und Löschen mit Bestätigung.
+        $before = $statuses('comments');
+        $r = $run('comments-status');
+        $target = (int) ($r['target'] ?? 0);
+        T::same([$target => (string) ($r['status'] ?? '?')], $diff($before, $statuses('comments')), 'Kommentare: nur #' . $target . ' (Zeile 3, Seite 2) hat den Status „' . (string) ($r['status'] ?? '?') . '“');
+        $before = $statuses('comments');
+        $r = $run('comments-delete');
+        $target = (int) ($r['target'] ?? 0);
+        T::same([$target => 'gelöscht'], $diff($before, $statuses('comments')), 'Kommentare: genau #' . $target . ' (Zeile 4, Seite 2) gelöscht');
+
+        // Seitengröße bleibt beim Wechsel des Statusfilters erhalten.
+        $r = $run('filters-per-page');
+        foreach (['posts' => 'Beiträge', 'pages' => 'Seiten'] as $key => $label) {
+            $query = [];
+            parse_str((string) parse_url((string) ($r[$key] ?? ''), PHP_URL_QUERY), $query);
+            T::same(['draft', '100'], [$query['status'] ?? null, $query['per_page'] ?? null], $label . ': Statusfilter behält ?per_page=100 (' . (string) ($r[$key] ?? '') . ')');
+        }
+    } finally {
+        proc_terminate($browserServer);
+        proc_close($browserServer);
+    }
 });
 
 // AP-12.2: Startseite „Beliebt“ (INFO-11) und die Listen und Zähler im Adminbereich lasen vor 4.2.12 die ganze Tabelle und sortierten
@@ -800,6 +994,130 @@ function installSite(string $siteDir, string $dbName): void
     $installer->clearSchemaManagerFlagFile();
     $installer->writeInstallerLockFile(['site_url' => $site['site_url']]);
     exit($ok ? 0 : 1);
+}
+
+/**
+ * Schritte wie auf der Konsole (`cli.php`, Cron) in einem eigenen Prozess gegen die Testinstallation (Audit 4.3.6).
+ *   exec <sql…>  Database::instance()->getPdo()->exec() je Anweisung (PERF-08)
+ *   flush        Database::instance()->flushSchemaCache()
+ *   race         Wettlauf zwischen einer Existenzprüfung (Web-Request nachgebildet) und einer Schemaänderung bzw. dem Löschen der
+ *                Cache-Datei durch einen anderen Prozess, während die Prüfung information_schema liest
+ *   all-users    Anzahl aus UserService::getAllUsers() (CORE-13: öffentliche API, bis zu 9.999 Benutzer)
+ * Ausgabe: eine JSON-Zeile.
+ *
+ * @param list<string> $args
+ */
+function cliTask(string $siteDir, string $action, array $args): void
+{
+    define('ABSPATH', $siteDir . '/');
+    if (version_compare(PHP_VERSION, '8.4.1', '<')) {
+        define('CMS_MIN_PHP_VERSION', PHP_VERSION);
+    }
+    require_once $siteDir . '/config.php';
+    require_once $siteDir . '/core/autoload.php';
+    $db = \CMS\Database::instance();
+    $out = ['status' => 'ok'];
+    if ($action === 'exec') {
+        foreach ($args as $sql) {
+            $db->getPdo()->exec($sql);
+        }
+    } elseif ($action === 'flush') {
+        $db->flushSchemaCache();
+    } elseif ($action === 'race') {
+        // Existenzprüfung wie im Web-Request (Cache an); `$during` läuft, nachdem information_schema geantwortet hat.
+        $web = static fn (): \CMS\Database => new class () extends \CMS\Database {
+            public ?\Closure $during = null;
+
+            public function __construct()
+            {
+                (new \ReflectionMethod(\CMS\Database::class, 'connect'))->invoke($this);
+            }
+
+            protected function persistentSchemaCacheEnabled(): bool
+            {
+                return true;
+            }
+
+            public function get_var(string $query, array $params = []): mixed
+            {
+                $value = parent::get_var($query, $params);
+                if ($this->during !== null && str_contains($query, 'information_schema')) {
+                    $during = $this->during;
+                    $this->during = null;
+                    $during();
+                }
+
+                return $value;
+            }
+        };
+        $file = (string) (new \ReflectionMethod(\CMS\Database::class, 'persistentSchemaCacheFile'))->invoke($db);
+        $entry = static function (string $key) use ($file): ?array {
+            clearstatcache();
+            $data = is_file($file) ? json_decode((string) file_get_contents($file), true) : [];
+            $value = is_array($data) ? ($data[$key] ?? null) : null;
+
+            return is_array($value) ? [(bool) $value[0]] : null;
+        };
+        $db->getPdo()->exec('DROP TABLE IF EXISTS cms_race_control');
+        $db->getPdo()->exec('DROP TABLE IF EXISTS cms_race_late');
+        $db->getPdo()->exec('DROP TABLE IF EXISTS cms_race_deleted');
+
+        $control = $web();
+        $out['control_result'] = $control->tableExists('cms_race_control');
+        $out['control_entry'] = $entry('t:cms_race_control');
+
+        $late = $web();
+        $late->tableExists('cms_posts');
+        $late->during = static function () use ($db): void {
+            $db->getPdo()->exec('CREATE TABLE cms_race_late (id INT UNSIGNED NOT NULL PRIMARY KEY)');
+        };
+        $out['late_result'] = $late->tableExists('cms_race_late');
+        $out['late_entry'] = $entry('t:cms_race_late');
+        $out['late_fresh'] = $web()->tableExists('cms_race_late');
+
+        $deleted = $web();
+        $deleted->tableExists('cms_posts');
+        $deleted->during = static function () use ($file): void {
+            @unlink($file);
+        };
+        $deleted->tableExists('cms_race_deleted');
+        clearstatcache();
+        $out['deleted_file_exists'] = is_file($file);
+
+        $db->getPdo()->exec('DROP TABLE IF EXISTS cms_race_late');
+    } elseif ($action === 'all-users') {
+        $out['count'] = count(\CMS\Services\UserService::getInstance()->getAllUsers());
+    }
+    echo json_encode($out) . PHP_EOL;
+}
+
+/** @param list<string> $args @return array<string, mixed> */
+function cliTaskRun(string $siteDir, string $action, array $args): array
+{
+    $command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' --cli ' . escapeshellarg($siteDir) . ' ' . escapeshellarg($action)
+        . ($args !== [] ? ' ' . implode(' ', array_map('escapeshellarg', $args)) : '') . ' 2>&1';
+    $output = trim((string) shell_exec($command));
+    $decoded = json_decode((string) substr((string) strrchr("\n" . $output, "\n"), 1), true);
+
+    return is_array($decoded) ? $decoded : ['status' => 'Ausgabe ohne JSON: ' . substr($output, 0, 1000)];
+}
+
+/** Tabellen (content_mode table) und Hub-Sites (content_mode hub) mit verteilten Änderungszeitpunkten. */
+function seedSiteTables(\PDO $pdo, int $tables, int $hubs): void
+{
+    $rows = [];
+    $base = time() - 86400 * 400;
+    for ($i = 1; $i <= $tables + $hubs; $i++) {
+        $hub = $i > $tables;
+        $settings = $hub ? ['content_mode' => 'hub', 'hub_slug' => 'hub-site-' . $i, 'hub_template' => 'general-it'] : ['content_mode' => 'table'];
+        // Je zwei Einträge mit gleichem Zeitpunkt: die ID entscheidet (stabile Seitengrenzen).
+        $at = date('Y-m-d H:i:s', $base + intdiv($i, 2) * 3600);
+        $rows[] = [($hub ? 'Hub ' : 'Tabelle ') . $i, $hub ? null : 'tabelle-' . $i, 'Beschreibung ' . $i, '[{"label":"A","type":"text"}]', '[["x"]]', (string) json_encode($settings), $at, $at];
+    }
+    foreach (array_chunk($rows, 200) as $chunk) {
+        $pdo->prepare('INSERT INTO cms_site_tables (table_name, table_slug, description, columns_json, rows_json, settings_json, created_at, updated_at) VALUES ' . implode(', ', array_fill(0, count($chunk), '(?, ?, ?, ?, ?, ?, ?, ?)')))
+            ->execute(array_merge(...$chunk));
+    }
 }
 
 /**

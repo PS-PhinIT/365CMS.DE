@@ -10,6 +10,7 @@ Orders and manual subscription assignment are handled at `/admin/orders` (`CMS/a
 - Status filter: `pending`, `paid`, `cancelled`, `refunded`, `failed` (aliases `confirmed`/`completed` → `paid`).
 - Actions: `assign_subscription` (user, plan, cycle `monthly|yearly|lifetime`), `update_status`, `delete`. Since 4.3.3 a manual change to `paid` records `paid_at` once.
 - CSV export: `?export=orders` or `?export=usage` (respects the status filter).
+- Since 4.3.6 the order list is paged on the server (`?page=`, `?per_page=50|100|200`); before, only the newest 200 orders were shown.
 
 ## Deutsch
 
@@ -50,7 +51,7 @@ Schlägt nur das nachträgliche Setzen der endgültigen Nummer fehl, bleibt die 
 
 - **Kennzahlen:** Umsätze, offene/bezahlte Bestellungen, aktive Abos, Ressourcen-Nutzung (Experten, Unternehmen, Events, Speaker, Speicher).
 - **Filter:** `?status=pending|paid|cancelled|refunded|failed`.
-- **Bestellliste:** Bestellnummer, Kunde, Paket, Zyklus, Betrag, Status, Datum.
+- **Bestellliste:** Bestellnummer, Kunde, Paket, Zyklus, Betrag, Status, Datum. Seit 4.3.6 blättert die Liste auf dem Server: 50 Bestellungen je Seite (`?per_page=100` oder `200` wählbar), Seitenleiste mit Gesamtzahl unter der Tabelle, `?page=<n>`, der Statusfilter bleibt beim Blättern erhalten. Sortiert wird nach Bestelldatum, bei gleichem Zeitpunkt nach ID. Bis 4.3.5 zeigte die Liste fest die neuesten 200 Bestellungen; ältere waren dort nicht erreichbar. Das Aktionssymbol je Zeile kommt aus einem SVG-Sprite der Seite. Die Historie unten bezieht sich auf die Bestellungen der angezeigten Seite.
 - **Manuelle Zuweisung:** Benutzer + Paket + Abrechnungszyklus → aktives Abo ohne Bestellung (z. B. für Partner, Tests, Kulanz).
 
 ### Aktionen

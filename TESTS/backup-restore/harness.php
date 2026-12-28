@@ -12,6 +12,7 @@
  *   restore <name>    BackupService::restoreBackup(<name>)
  *   delete <name>     BackupService::deleteBackup(<name>)
  *   list              BackupService::listBackups() und getStorageStatus()
+ *   schema-cache-file Pfad des Existenz-Caches der Web-Requests (Database, Audit 4.3.6 PERF-08)
  *   preflight         CMS\Ops\Preflight::run() für general, backup, schema und update (je Zeile `key=status`, dazu die Codes)
  *   offsite <name> <bucket>  OffsiteBackupService::uploadBackup() an ein S3-Ziel, das ein lokales Verzeichnis nachbildet
  *   seed-secrets      Audit 4.2 AP-07: SMTP-Passwort (verschlüsselte Einstellung), TOTP-Secret (Konto 7) und Webhook-Geheimnis anlegen
@@ -126,6 +127,10 @@ try {
                 $out['result'][$profile] = array_map(static fn (array $row): string => $row['key'] . '=' . $row['status'], $report->checks);
                 $out['codes'][$profile] = $report->codes();
             }
+            break;
+        case 'schema-cache-file':
+            // Audit 4.3.6 (PERF-08): Pfad des Existenz-Caches der Web-Requests (cache/db_runtime_exists_*.flag) dieser Datenbank.
+            $out['file'] = (string) (new \ReflectionMethod(\CMS\Database::class, 'persistentSchemaCacheFile'))->invoke($db);
             break;
         case 'list':
             $out['result'] = $service->listBackups(100);

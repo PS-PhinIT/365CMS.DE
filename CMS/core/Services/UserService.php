@@ -445,6 +445,7 @@ class UserService {
     /**
      * Audit 4.3.6 (CORE-13): LIMIT/OFFSET ohne Gleitkomma-Überlauf. Ein Offset aus einer riesigen Seitenzahl kommt als float
      * an; `(int)` darauf warnt unter PHP 8.5 („not representable as an int“). Werte außerhalb des Bereichs werden begrenzt.
+     * Das LIMIT hat bewusst keine kleine Obergrenze: getAllUsers() fragt bis zu 9.999 Benutzer ab (öffentliche API für Plugins).
      */
     private static function listBound(mixed $value, int $min, int $max, int $default): int
     {
@@ -529,7 +530,7 @@ class UserService {
              FROM {$this->prefix}users u
              {$where_sql}
              ORDER BY u.{$orderby} {$order} LIMIT ? OFFSET ?",
-            array_merge($params, [self::listBound($args['limit'], 1, 1000, 20), self::listBound($args['offset'], 0, PHP_INT_MAX, 0)])
+            array_merge($params, [self::listBound($args['limit'], 0, PHP_INT_MAX, 20), self::listBound($args['offset'], 0, PHP_INT_MAX, 0)])
         );
         
         // Audit 4.2.0 (AP-12.1): Meta-Daten der ganzen Seite in einer Abfrage statt je Benutzer (vorher 25 Abfragen je Listenseite).

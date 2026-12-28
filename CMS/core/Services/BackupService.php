@@ -1585,6 +1585,9 @@ class BackupService
             $this->executeSqlBackupFileOnConnection($this->db->getPdo(), $filePath);
         } finally {
             $restoreSession();
+            // Audit 4.3.6 (PERF-08): Der Dump ersetzt Tabellen samt Spalten. Existenzprüfungen (auch der Cache der
+            // Web-Requests unter cache/, z. B. nach `backup:restore` auf der Konsole) danach neu aus der Datenbank lesen.
+            $this->db->flushSchemaCache();
         }
     }
 

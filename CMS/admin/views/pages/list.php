@@ -147,7 +147,7 @@ $pagesHasMultipleAuthors = count($pagesAuthorKeys) > 1;
                         <?php endif; ?>
                     </div>
                 </div>
-                <form method="get" action="<?= $pagesAdminBaseUrl ?>" id="pagesFilterForm" class="js-pages-filter-form"></form>
+                <form method="get" action="<?= $pagesAdminBaseUrl ?>" id="pagesFilterForm" class="js-pages-filter-form"><?php if ((int) ($pagination['per_page'] ?? 0) !== \CMS\Http\ListPagination::PAGE_SIZES[0] && (int) ($pagination['per_page'] ?? 0) > 0): ?><input type="hidden" name="per_page" value="<?= (int) $pagination['per_page'] ?>"><?php /* Audit 4.3.6 (PERF-03): Seitengröße beim Filtern behalten. */ ?><?php endif; ?></form>
             </div>
 
             <?php if ($isTrashView): ?>

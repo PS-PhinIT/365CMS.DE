@@ -38,7 +38,7 @@ Die Seitenverwaltung pflegt statische Inhalte wie „Über uns“, Leistungsseit
 ### Listenansicht (`/admin/pages`)
 
 - **Filter:** `?status=published|pending|draft|private|trash`, `?category=<id>`, Suche über `?q=`. Unbekannte Werte werden verworfen. `trash` zeigt den Papierkorb ([TRASH.md](TRASH.md)).
-- **Seiten der Liste (seit 4.3.6):** 50 Seiten je Listenseite (`?per_page=100` oder `200`), Seitenleiste mit Gesamtzahl, `?page=<n>`; sortiert nach Erstellungsdatum und ID. Bis 4.3.5 zeigte die Liste höchstens die neuesten 200 Seiten. Die Statuskacheln zählen in einer Abfrage, die Zeilenaktionen teilen sich ein Formular.
+- **Seiten der Liste (seit 4.3.6):** 50 Seiten je Listenseite (`?per_page=100` oder `200`), Seitenleiste mit Gesamtzahl, `?page=<n>`; sortiert nach Erstellungsdatum und ID. Bis 4.3.5 zeigte die Liste höchstens die neuesten 200 Seiten. Filter und Suche behalten die gewählte Seitengröße. Die Statuskacheln zählen in einer Abfrage, die Zeilenaktionen teilen sich ein Formular.
 - **Sammelaktionen:** Auswahl per Checkbox, dann `bulk_action`:
   - `publish` / `draft`: Status setzen
   - `set_category` / `clear_category`: Kategorie zuweisen bzw. entfernen

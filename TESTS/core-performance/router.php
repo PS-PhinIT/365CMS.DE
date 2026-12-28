@@ -10,6 +10,8 @@
  *  - `log`: alle über `prepare()`/`query()` gesendeten SQL-Texte (für Muster, N+1 und DDL);
  *  - `status`: HTTP-Status.
  *
+ * `/__perf/schema-exists` beantwortet der Router selbst: Database::tableExists()/columnExists() im Web-Request (Audit 4.3.6 PERF-08).
+ *
  * Testumgebung mit PHP unter der Mindestversion des Releases: Die Versionsschranke wird für diesen Server auf die laufende
  * Version gesetzt (die Suite misst Abfragen, nicht die Plattform).
  */
@@ -105,6 +107,23 @@ if ($perfId !== '') {
     register_shutdown_function(static function () use ($write): void {
         register_shutdown_function($write);
     });
+}
+
+// Audit 4.3.6 (PERF-08): Existenzprüfung im Web-Request (requestübergreifender Cache aktiv) für den Test „Existenz-Cache: DDL und
+// flushSchemaCache() auf der Konsole …“. `?t[]=<tabelle>&c[]=<tabelle>.<spalte>`, Antwort als JSON.
+if ($path === '/__perf/schema-exists') {
+    $result = [];
+    foreach ((array) ($_GET['t'] ?? []) as $table) {
+        $result['t:' . $table] = $database->tableExists((string) $table);
+    }
+    foreach ((array) ($_GET['c'] ?? []) as $column) {
+        [$table, $name] = explode('.', (string) $column, 2) + [1 => ''];
+        $result['c:' . $column] = $database->columnExists($table, $name);
+    }
+    header('Content-Type: application/json');
+    echo json_encode($result);
+
+    return true;
 }
 
 require $site . '/index.php';

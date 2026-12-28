@@ -299,6 +299,27 @@ T::run('Wiederherstellung nach Datenänderung', static function () use ($step, $
     $compare($source, $snapshot($databases['src']), 'nach Datenänderung');
 });
 
+// Audit 4.3.6 (PERF-08, Nachprüfung): Web-Requests merken sich tableExists()/columnExists() in cache/db_runtime_exists_*.flag. Die
+// Wiederherstellung (auch `cli.php backup:restore` auf der Konsole) muss diesen Stand verwerfen, sonst halten Web-Requests eine
+// später hinzugefügte und mit dem Dump verschwundene Spalte bis zu einer Stunde für vorhanden (ensureColumnExists() legt sie nicht
+// neu an, Abfragen scheitern mit „Unknown column“).
+T::run('Wiederherstellung verwirft den Existenz-Cache der Web-Requests (Audit 4.3.6 PERF-08)', static function () use ($step, $databases, $plainBackup): void {
+    $keep = ['env' => ['BR_KEEP_SCHEMA_FLAGS' => '1']];
+    $file = (string) ($step($databases['src'], 'schema-cache-file', '', $keep)['file'] ?? '');
+    T::check(str_contains($file, '/cache/db_runtime_exists_'), 'Pfad des Existenz-Caches auch auf der Konsole bekannt (' . $file . ')');
+    if ($file === '') {
+        return;
+    }
+    file_put_contents($file, (string) json_encode(['t:cms_br_plugin_later' => [true, time()], 'c:cms_br_data.br_later_col' => [true, time()]]));
+    $result = $step($databases['src'], 'restore', $plainBackup, $keep);
+    T::check(!empty($result['result']['success']), 'restoreBackup() erfolgreich', (string) ($result['exception'] ?? ''));
+    clearstatcache();
+    $entries = is_file($file) ? (array) json_decode((string) file_get_contents($file), true) : [];
+    T::check(!isset($entries['t:cms_br_plugin_later']), 'Treffer für eine Tabelle außerhalb des Dumps verworfen', (string) json_encode($entries));
+    T::check(!isset($entries['c:cms_br_data.br_later_col']), 'Treffer für eine Spalte außerhalb des Dumps verworfen', (string) json_encode($entries));
+    @unlink($file);
+});
+
 T::run('Verschlüsseltes Backup', static function () use ($step, $databases, $backupRoot, $snapshot, $compare, $backupDirectories, &$encryptedBackup, &$sourceEncrypted): void {
     T::same(true, $step($databases['src'], 'encrypt-on')['enabled'] ?? null, 'Verschlüsselung eingeschaltet');
     $result = $step($databases['src'], 'backup-db');
