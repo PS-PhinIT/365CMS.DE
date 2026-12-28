@@ -2,7 +2,8 @@
 /**
  * Release-Werkzeuge (Audit 4.3.6 UPD-08, UPD-09): build-public.php prüft alle Eingaben, bevor es den Ausgabeordner
  * anfasst, und tauscht ihn erst am Ende; build-release.php --check vergleicht die Prüfsumme des Update-Pakets mit allen
- * Manifesten. Arbeitet mit Kopien des veröffentlichten Stands (RELEASE/PUBLIC) in einem temporären Verzeichnis.
+ * Manifesten. Arbeitet mit Kopien des veröffentlichten Stands (RELEASE/PUBLIC) in einem temporären Verzeichnis. Die
+ * UPD-09-Prüfung läuft zusätzlich an einem erzeugten Release mit einer git-Attrappe, also auch ohne git (Docker cms-php).
  *
  * Aufruf aus dem Repository-Wurzelverzeichnis: php TESTS/release-package/build-tools.php [-v]
  * (von TESTS/release-package/run.php mit aufgerufen)
@@ -64,6 +65,88 @@ function toolsReleaseDir(string $dir, string $publicCore, string $version, bool 
     return $dir;
 }
 
+T::run('Audit 4.3.6 UPD-09 (ohne Git): build-release.php --check an einem erzeugten Release prüft alle Manifeste', static function () use ($work, $repo): void {
+    // Unabhängig vom Git-Stand und vom git-Programm (im Docker-Image cms-php fehlt es): ein kleines Release wird aus einem
+    // erzeugten Stand gebaut. `git archive` übernimmt eine Attrappe im PATH, die den Arbeitsstand als tar liefert.
+    $root = $work . '/synthetic';
+    $out = $root . '/RELEASE';
+    $bin = $work . '/fake-bin';
+    @mkdir($bin, 0775, true);
+    file_put_contents($bin . '/git', "#!/bin/sh\n# Attrappe: git -C <dir> archive --format=tar <ref> <pfade>\n"
+        . "[ \"\$1\" = \"-C\" ] && [ \"\$3\" = \"archive\" ] && [ \"\$4\" = \"--format=tar\" ] || { echo \"git-Attrappe: nicht unterstützt: \$*\" >&2; exit 2; }\n"
+        . "dir=\$2; shift 5\ncd \"\$dir\" || exit 2\nexec tar -cf - \"\$@\"\n");
+    chmod($bin . '/git', 0755);
+    $v = '9.8.7';
+    $files = [
+        'CMS/core/Version.php' => "<?php\nfinal class Version\n{\n    public const CURRENT = '" . $v . "';\n}\n",
+        'CMS/core/SchemaManager.php' => "<?php\nconst SCHEMA_VERSION = 'v99';\n",
+        'CMS/core/MigrationManager.php' => "<?php\nconst SCHEMA_VERSION = 'v99';\n",
+        'CMS/core/core-root-entries.json' => json_encode(['format' => 1, 'entries' => ['.htaccess', 'cli.php', 'core', 'index.php'], 'obsolete' => []]),
+        'CMS/update.json' => json_encode(['version' => $v, 'released' => '2026-12-28', 'schema_version' => 'v99'], JSON_PRETTY_PRINT) . "\n",
+        'CMS/.htaccess' => "RewriteRule ^(?:config\\.php|cli\\.php|update-recover\\.php)$ - [F,L]\n",
+        'CMS/cli.php' => "<?php\n",
+        'CMS/index.php' => "<?php\necho 'x';\n",
+        'CMS/config/.htaccess' => "Require all denied\n",
+        'README.md' => "# Test\n",
+        'Changelog.md' => "## [" . $v . "] - 2026-12-28\n\n- Test\n",
+        'LICENSE' => "MIT\n",
+        'CODE_OF_CONDUCT.md' => "-\n",
+        'RELEASE/README-' . $v . '.md' => "# " . $v . "\n",
+    ];
+    foreach ($files as $path => $content) {
+        @mkdir(dirname($root . '/' . $path), 0775, true);
+        file_put_contents($root . '/' . $path, $content);
+    }
+    $tool = static function (array $args) use ($repo, $root, $bin): array {
+        exec('cd ' . escapeshellarg($root) . ' && PATH=' . escapeshellarg($bin) . ':"$PATH" ' . escapeshellarg(PHP_BINARY) . ' '
+            . escapeshellarg($repo . '/RELEASE/tools/build-release.php') . ' ' . implode(' ', array_map('escapeshellarg', $args)) . ' 2>&1', $output, $code);
+
+        return ['code' => $code, 'output' => implode("\n", $output)];
+    };
+    $build = $tool(['--ref=v' . $v, '--out=' . $out]);
+    T::check($build['code'] === 0 && is_file($out . '/365CMS-' . $v . '-update.zip') && is_file($out . '/365CMS-' . $v . '-full.zip'), 'Release aus dem erzeugten Stand gebaut', $build['output']);
+    $updateHash = (string) @hash_file('sha256', $out . '/365CMS-' . $v . '-update.zip');
+    $localManifest = $out . '/365CMS-' . $v . '-update.json';
+    $feed = $out . '/PUBLIC/core/365cms/update.json';
+    @mkdir(dirname($feed), 0775, true);
+    file_put_contents($feed, json_encode(['version' => $v, 'checksum_sha256' => $updateHash, 'package_url' => 'https://example.test/365CMS-' . $v . '-update.zip'], JSON_PRETTY_PRINT) . "\n");
+    $check = static fn (): array => $tool(['--check=' . $v, '--ref=v' . $v, '--out=' . $out]);
+    $wrong = static function (string $file, string $hash): string {
+        $original = (string) file_get_contents($file);
+        $data = json_decode($original, true);
+        $data['checksum_sha256'] = $hash;
+        file_put_contents($file, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
+
+        return $original;
+    };
+
+    $run = $check();
+    T::check($run['code'] === 0 && str_contains($run['output'], 'Pakete entsprechen dem Stand'), 'stimmige Manifeste: --check besteht', $run['output']);
+
+    $original = $wrong($feed, str_repeat('f', 64));
+    $run = $check();
+    T::check($run['code'] === 1 && str_contains($run['output'], 'PUBLIC/core/365cms/update.json: checksum_sha256 passt nicht'), 'lokales Manifest vorhanden, Marketplace-Feed mit falscher Prüfsumme: --check schlägt fehl (bis 4.3.5 bestanden)', $run['output']);
+    file_put_contents($feed, $original);
+
+    $original = $wrong($root . '/CMS/update.json', str_repeat('d', 64));
+    $run = $check();
+    T::check($run['code'] === 1 && str_contains($run['output'], 'CMS/update.json: checksum_sha256 passt nicht'), 'CMS/update.json mit falscher Prüfsumme: --check schlägt fehl', $run['output']);
+    file_put_contents($root . '/CMS/update.json', $original);
+
+    $original = $wrong($localManifest, str_repeat('e', 64));
+    $run = $check();
+    T::check($run['code'] === 1 && str_contains($run['output'], 'RELEASE/365CMS-' . $v . '-update.json: checksum_sha256 passt nicht'), 'lokales Manifest mit falscher Prüfsumme: eigene Meldung', $run['output']);
+    file_put_contents($localManifest, $original);
+
+    // Ohne lokales Manifest: Manifest aus dem Vollpaket, der Feed wird trotzdem geprüft.
+    unlink($localManifest);
+    $run = $check();
+    T::check($run['code'] === 0, 'ohne lokales Manifest: --check besteht', $run['output']);
+    $wrong($feed, str_repeat('f', 64));
+    $run = $check();
+    T::check($run['code'] === 1 && str_contains($run['output'], 'PUBLIC/core/365cms/update.json: checksum_sha256 passt nicht'), 'ohne lokales Manifest: falscher Feed fällt auf', $run['output']);
+});
+
 if ($version === '' || !is_file($publicCore . '365CMS-' . $version . '-full.zip') || !class_exists(ZipArchive::class)) {
     T::info('übersprungen: Pakete ' . $version . ' unter RELEASE/PUBLIC/core/365cms/ oder ZipArchive fehlen');
     T::finish();
@@ -121,7 +204,8 @@ T::run('Audit 4.3.6 UPD-09: build-release.php --check vergleicht die Prüfsumme 
     $ref = trim((string) shell_exec('git -C ' . escapeshellarg($repo) . ' log -1 --format=%H -- ' . escapeshellarg('RELEASE/PUBLIC/core/365cms/365CMS-' . $version . '-update.zip') . ' 2>/dev/null'));
     $readme = $ref !== '' ? shell_exec('git -C ' . escapeshellarg($repo) . ' show ' . escapeshellarg($ref . ':RELEASE/README-' . $version . '.md') . ' 2>/dev/null') : null;
     if ($ref === '' || !is_string($readme)) {
-        T::info('übersprungen: kein Git-Stand des Release ' . $version);
+        // Das Verhalten prüft „UPD-09 (ohne Git)“ immer; hier zusätzlich am echten Release, wenn git verfügbar ist.
+        T::info('übersprungen: kein Git-Stand des Release ' . $version . ' (Prüfung am erzeugten Release lief)');
 
         return;
     }
