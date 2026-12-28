@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Performance
 
-> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** Stable
+> **Stand:** 2026-12-28 | **Version:** 4.3.7 | **Status:** Stable
 > **Routen:** `/admin/performance`, `-cache`, `-media`, `-database`, `-settings`, `-sessions` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_performance` | **Core-Modul:** `performance`
 
 ## English (summary)
@@ -54,7 +54,19 @@ All performance screens are rendered by `CMS/admin/performance-page.php` with th
 
 ### Medien-Optimierung
 
-`convert_media_to_webp` wandelt bestehende JPEG/PNG-Bilder stapelweise in WebP um (Standard 25, max. 200 je Lauf; Theme-, Plugin- und Systemordner ausgenommen). Seit 4.3.6 überspringen Konvertierung und Speicherplatz-Kennzahl alle versteckten Ordner und Dateien unter `uploads/` bzw. einem abweichend gesetzten `UPLOAD_PATH` (etwa den Altbestand `.elfinder`). `rollback_webp_conversion` entfernt die zuletzt erzeugten WebP-Dateien wieder. Vor dem Kodieren wendet `ImageOrientation` alle acht EXIF-Werte auf JPEG-Pixel an; Drehungen und Spiegelungen werden damit auch in WebP/AVIF/Thumbnails korrekt. GD-Ausgaben setzen `imagesavealpha(true)`, sodass PNG-/WebP-/AVIF-Pfade transparente und halbtransparente Pixel behalten. `ext-exif` liest dabei ausschließlich JPEG-EXIF, nicht PNG-`eXIf` oder WebP-EXIF. Für Thumbnails und WebP mit Fortschrittsanzeige siehe auch den Verarbeitungsjob unter [../media/MEDIA.md](../media/MEDIA.md).
+Seit 4.3.7 läuft die Konvertierung als Auftrag `media_webp` (`Media\WebpConversionService`): `convert_media_to_webp` nimmt alle offenen JPG-, PNG- und GIF-Bilder auf und verarbeitet sie in Batches (Standard 25, höchstens 200 Bilder je Batch) mit Fortschritt, Pause und Abbruch. Ohne geöffnete Seite setzt der stündliche Cron den Auftrag fort. Theme-, Plugin-, Mitglieder-, Formular- und Download-Ordner, versteckte Ordner und Dateien mit Leerzeichen oder Umlauten im Namen bleiben außen vor. „Dry-Run prüfen“ zeigt nur Zahlen.
+
+| Kennzahl | Bedeutung |
+|---|---|
+| Konvertierbare Bilder | Bilder ohne aktuelle WebP-Fassung; sinkt mit jedem konvertierten Bild |
+| Mit WebP-Fassung | Originale, neben denen eine WebP-Datei liegt, die nicht älter ist |
+| Übersprungen | WebP wäre nicht kleiner, animiertes GIF, gleichnamiges Bild mit anderer Endung (`bild.jpg` neben `bild.png`), nicht lesbar oder zu groß. Gemerkt in `cache/performance-webp-skipped.json`, bis sich die Datei ändert oder „Übersprungene Bilder erneut versuchen“ gewählt ist |
+
+- **Ohne „Originale ersetzen“** entsteht `bild.webp` neben `bild.jpg`; Inhalte bleiben unverändert, das CMS liefert die WebP-Fassung über `<picture>` aus.
+- **Mit „Originale ersetzen“** wird das Original nach `cache/performance-webp-backups/` gesichert, `Media\MediaReferenceRewriter` stellt die Verweise in Beiträgen, Seiten, Revisionen, Hub-Sites, Downloads, Formularen, Bausteinen, Knowledgebase, SEO-Bildern, Landing-Bereichen und Theme-Einstellungen um, Alt-Text und Mediathek-Daten ziehen mit, danach wird das Original gelöscht. Wird das Bild anderswo verwendet (Einstellungen, Benutzerprofile, Newsletter, Plugins), bleibt das Original; der letzte Lauf nennt die Stelle. Feste Verweise in Theme- oder Plugin-Dateien erkennt das CMS nicht.
+- `rollback_webp_conversion` rollt den letzten Lauf zurück, auch einen abgebrochenen und Läufe bis 4.3.6. Grundlage sind Kopf (`.json`) und Journal (`.jsonl`) unter `cache/performance-webp-manifests/`. Die Sicherungen belegen Speicherplatz, bis sie zurückgerollt oder von Hand gelöscht werden.
+
+Vor dem Kodieren wendet `ImageOrientation` alle acht EXIF-Werte auf JPEG-Pixel an; Drehungen und Spiegelungen werden damit auch in WebP/AVIF/Thumbnails korrekt. GD-Ausgaben setzen `imagesavealpha(true)`, sodass PNG-/WebP-/AVIF-Pfade transparente und halbtransparente Pixel behalten. `ext-exif` liest dabei ausschließlich JPEG-EXIF, nicht PNG-`eXIf` oder WebP-EXIF. Für Thumbnails und WebP mit Fortschrittsanzeige siehe auch den Verarbeitungsjob unter [../media/MEDIA.md](../media/MEDIA.md).
 
 ### Datenbank-Wartung
 

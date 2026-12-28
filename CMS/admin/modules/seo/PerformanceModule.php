@@ -9,7 +9,9 @@ use CMS\AuditLogger;
 use CMS\Hooks;
 use CMS\MigrationManager;
 use CMS\Ops\JobLock;
-use CMS\Services\ImageService;
+use CMS\Services\BatchJobService;
+use CMS\Services\Media\AvifDerivativeService;
+use CMS\Services\Media\WebpConversionService;
 use CMS\Services\MediaService;
 use CMS\Services\OpcacheWarmupService;
 use CMS\Services\PerformanceSafetyNetService;
@@ -25,8 +27,6 @@ final class PerformanceModule
         '\\cache\\performance-webp-backups\\',
     ];
 
-    private const WEBP_DEFAULT_BATCH_LIMIT = 25;
-    private const WEBP_MAX_BATCH_LIMIT = 200;
     private const CAPACITY_WARNING_FREE_BYTES = 1073741824;
     private const CAPACITY_CRITICAL_FREE_BYTES = 536870912;
     private const CAPACITY_WARNING_LOAD = 4.0;
@@ -178,8 +178,19 @@ final class PerformanceModule
             'media' => (function (): array {
                 $media = $this->getMediaMetrics();
 
+                $webp = WebpConversionService::getInstance();
+                $jobs = BatchJobService::getInstance();
+                $activeJob = $webp->activeJob();
+                $latestJob = $webp->latestJob();
+
                 return [
                     'media' => $media,
+                    'webp_job' => [
+                        'active' => $activeJob !== null ? $jobs->toPublic($activeJob) : null,
+                        'latest' => $latestJob !== null ? $jobs->toPublic($latestJob) : null,
+                        'is_rollback' => ($latestJob['state']['mode'] ?? '') === 'rollback',
+                        'rollback_count' => $webp->rollbackCount(),
+                    ],
                     'settings' => $this->getSettings(),
                     'capacity' => $this->getCapacityPrecheck('media', ['media' => $media]),
                 ];
@@ -569,7 +580,7 @@ final class PerformanceModule
         if ($action === 'convert_media_to_webp') {
             return [
                 'mode' => (string) (($post['webp_mode'] ?? '') === 'dry_run' ? 'dry_run' : 'live'),
-                'batch_limit' => max(1, min(self::WEBP_MAX_BATCH_LIMIT, (int) ($post['webp_batch_limit'] ?? self::WEBP_DEFAULT_BATCH_LIMIT))),
+                'batch_limit' => WebpConversionService::normalizeBatchSize($post['webp_batch_limit'] ?? null),
                 'replace_originals' => !empty($post['webp_replace_originals']),
             ];
         }
@@ -739,8 +750,6 @@ final class PerformanceModule
     {
         $uploadDir = ABSPATH . 'uploads/';
         $uploadSize = is_dir($uploadDir) ? $this->getDirSize($uploadDir, [$this, 'shouldExcludeMediaPath']) : 0;
-        $imageService = ImageService::getInstance();
-        $imageSupport = $imageService->getInfo();
 
         $mediaTotals = [
             'total_files' => 0,
@@ -749,67 +758,54 @@ final class PerformanceModule
             'webp_files' => 0,
         ];
 
+        // 4.3.7: Dateien zählen, nicht Datensätze. Einen Datensatz bekommt ein Bild erst, wenn Metadaten gespeichert werden.
+        $withAltText = [];
         try {
-            $totals = $this->db->get_row(
-                "SELECT COUNT(*) AS total_files,
-                        COALESCE(SUM(filesize), 0) AS total_size,
-                        SUM(CASE WHEN COALESCE(alt_text, '') = '' THEN 1 ELSE 0 END) AS missing_alt,
-                        SUM(CASE WHEN LOWER(filetype) LIKE '%webp%' OR LOWER(filename) LIKE '%.webp' THEN 1 ELSE 0 END) AS webp_files
-                 FROM {$this->prefix}media"
-            );
-
-            if ($totals !== null) {
-                $mediaTotals = [
-                    'total_files' => (int)($totals->total_files ?? 0),
-                    'total_size' => (int)($totals->total_size ?? 0),
-                    'missing_alt' => (int)($totals->missing_alt ?? 0),
-                    'webp_files' => (int)($totals->webp_files ?? 0),
-                ];
+            foreach ($this->db->get_results("SELECT filepath FROM {$this->prefix}media WHERE COALESCE(alt_text, '') <> ''") as $row) {
+                $withAltText[(string) preg_replace('#^/?uploads/#', '', (string) $row->filepath)] = true;
             }
         } catch (\Throwable) {
         }
+        $imagePaths = [];
 
         $largestImages = [];
-        $conversionCandidates = [];
-        $convertibleFiles = 0;
-        $convertibleBytes = 0;
         if (is_dir($uploadDir)) {
-            $iterator = $this->createMediaIterator($uploadDir);
-            foreach ($iterator as $file) {
+            foreach ($this->createMediaIterator($uploadDir) as $file) {
                 if (!$file->isFile()) {
                     continue;
                 }
 
+                $mediaTotals['total_files']++;
+                $mediaTotals['total_size'] += (int)$file->getSize();
                 $extension = strtolower((string)$file->getExtension());
                 if (!in_array($extension, ['jpg', 'jpeg', 'png', 'gif', 'webp'], true)) {
                     continue;
                 }
+                $mediaTotals['webp_files'] += $extension === 'webp' ? 1 : 0;
+                $imagePaths[str_replace('\\', '/', substr($file->getPathname(), strlen($uploadDir)))] = true;
 
-                $dimensions = $this->getImageSize($file->getPathname()) ?: [0, 0];
-                $largestImages[] = [
-                    'path' => $this->toRelativeRuntimePath($file->getPathname()),
-                    'size' => $file->getSize(),
-                    'width' => (int)($dimensions[0] ?? 0),
-                    'height' => (int)($dimensions[1] ?? 0),
-                    'is_webp' => $extension === 'webp',
-                ];
-
-                if (in_array($extension, ['jpg', 'jpeg', 'png', 'gif'], true)) {
-                    $convertibleFiles++;
-                    $convertibleBytes += $file->getSize();
-                    $conversionCandidates[] = [
-                        'path' => $this->toRelativeRuntimePath($file->getPathname()),
-                        'size' => $file->getSize(),
-                        'extension' => $extension,
-                    ];
-                }
+                $largestImages[] = ['file' => $file->getPathname(), 'size' => (int)$file->getSize(), 'is_webp' => $extension === 'webp'];
             }
         }
 
+        $mediaTotals['missing_alt'] = $this->countImagesWithoutAltText($imagePaths, $withAltText);
+
         usort($largestImages, static fn(array $a, array $b): int => $b['size'] <=> $a['size']);
-        $largestImages = array_slice($largestImages, 0, 10);
-        usort($conversionCandidates, static fn(array $a, array $b): int => $b['size'] <=> $a['size']);
-        $conversionCandidates = array_slice($conversionCandidates, 0, 15);
+        // 4.3.7: Maße nur für die zehn angezeigten Bilder lesen, nicht für jede Datei der Bibliothek.
+        $largestImages = array_map(function (array $image): array {
+            $dimensions = $this->getImageSize($image['file']) ?: [0, 0];
+
+            return [
+                'path' => $this->toRelativeRuntimePath($image['file']),
+                'size' => $image['size'],
+                'width' => (int)($dimensions[0] ?? 0),
+                'height' => (int)($dimensions[1] ?? 0),
+                'is_webp' => $image['is_webp'],
+            ];
+        }, array_slice($largestImages, 0, 10));
+
+        $webp = WebpConversionService::getInstance();
+        $webpInventory = $webp->inventory();
 
         $oversizedCount = 0;
         foreach ($largestImages as $image) {
@@ -833,249 +829,109 @@ final class PerformanceModule
             'largest_images' => $largestImages,
             'oversized_images' => $oversizedCount,
             'conversion' => [
-                'supported' => !empty($imageSupport['available']) && !empty($imageSupport['webp_support']),
-                'convertible_files' => $convertibleFiles,
-                'convertible_bytes' => $convertibleBytes,
-                'candidates' => $conversionCandidates,
+                'supported' => $webp->isSupported(),
+                'convertible_files' => count($webpInventory['open']),
+                'convertible_bytes' => $webpInventory['open_bytes'],
+                'converted_files' => count($webpInventory['done']),
+                'skipped' => $webpInventory['skipped'],
+                'candidates' => $webpInventory['candidates'],
             ],
         ];
+    }
+
+    /**
+     * 4.3.7: Dry-Run oder Start des Auftrags; die Verarbeitung läuft in Batches über WebpConversionService.
+     */
+    /**
+     * Bilder ohne Alt-Text; erzeugte Größen (`bild-small.jpg`) und WebP-Fassungen neben einem Original zählen nicht.
+     *
+     * @param array<string, true> $images Pfade in uploads/
+     * @param array<string, true> $withAltText
+     */
+    private function countImagesWithoutAltText(array $images, array $withAltText): int
+    {
+        $originals = [];
+        foreach ($images as $path => $_) {
+            $extension = strtolower((string) pathinfo((string) $path, PATHINFO_EXTENSION));
+            if ($extension !== 'webp') {
+                $originals[(string) preg_replace('/\.[A-Za-z0-9]+$/', '', (string) $path)] = true;
+            }
+        }
+        $missing = 0;
+        foreach ($images as $path => $_) {
+            $path = (string) $path;
+            $stem = (string) preg_replace('/\.[A-Za-z0-9]+$/', '', $path);
+            $base = AvifDerivativeService::isSizeVariant($path) ? (string) preg_replace('/-[a-z]+$/', '', $stem) : '';
+            if (isset($withAltText[$path])
+                || ($base !== '' && (isset($originals[$base]) || isset($images[$base . '.webp'])))
+                || (str_ends_with(strtolower($path), '.webp') && isset($originals[$stem]))) {
+                continue;
+            }
+            $missing++;
+        }
+
+        return $missing;
     }
 
     private function convertMediaLibraryToWebp(array $post = []): array
     {
-        $imageService = ImageService::getInstance();
-        $imageInfo = $imageService->getInfo();
-
-        if (empty($imageInfo['available']) || empty($imageInfo['webp_support'])) {
+        $service = WebpConversionService::getInstance();
+        if (!$service->isSupported()) {
             return ['success' => false, 'error' => 'WebP-Konvertierung ist auf diesem Server nicht verfügbar.'];
         }
 
-        $uploadDir = ABSPATH . 'uploads/';
-        if (!is_dir($uploadDir)) {
-            return ['success' => false, 'error' => 'Uploads-Verzeichnis nicht gefunden.'];
-        }
+        $batchSize = WebpConversionService::normalizeBatchSize($post['webp_batch_limit'] ?? null);
+        $replaceOriginals = !empty($post['webp_replace_originals']);
+        if ((string)($post['webp_mode'] ?? '') === 'dry_run') {
+            $inventory = $service->inventory();
+            $total = count($inventory['open']) + ($replaceOriginals ? count($inventory['done']) : 0);
 
-        $dryRun = (string)($post['webp_mode'] ?? '') === 'dry_run';
-        $batchLimit = max(1, min(self::WEBP_MAX_BATCH_LIMIT, (int)($post['webp_batch_limit'] ?? self::WEBP_DEFAULT_BATCH_LIMIT)));
-        $deleteOriginals = !$dryRun && !empty($post['webp_replace_originals']);
-        $runId = date('Ymd_His') . '_' . bin2hex(random_bytes(4));
-
-        $converted = 0;
-        $skipped = 0;
-        $failed = 0;
-        $savedBytes = 0;
-        $updatedReferences = 0;
-        $seenCandidates = 0;
-        $manifest = [
-            'run_id' => $runId,
-            'created_at' => date('c'),
-            'delete_originals' => $deleteOriginals,
-            'entries' => [],
-        ];
-
-        $iterator = $this->createMediaIterator($uploadDir);
-        foreach ($iterator as $file) {
-            if (!$file->isFile()) {
-                continue;
-            }
-
-            $sourcePath = $file->getPathname();
-            $extension = strtolower((string)$file->getExtension());
-            if (!in_array($extension, ['jpg', 'jpeg', 'png', 'gif'], true)) {
-                continue;
-            }
-
-            $seenCandidates++;
-            if ($seenCandidates > $batchLimit) {
-                break;
-            }
-
-            $originalSize = (int)$file->getSize();
-            $targetWebpPath = preg_replace('/\.[a-z]+$/i', '.webp', $sourcePath) ?: '';
-            if ($targetWebpPath === '' || $targetWebpPath === $sourcePath) {
-                $failed++;
-                continue;
-            }
-
-            if (is_file($targetWebpPath)) {
-                $skipped++;
-                continue;
-            }
-
-            if ($dryRun) {
-                $skipped++;
-                $savedBytes += 0;
-                continue;
-            }
-
-            $webpPath = $imageService->convertToWebP($sourcePath, 82, false);
-            if ($webpPath === null || !is_file($webpPath)) {
-                $failed++;
-                continue;
-            }
-
-            $webpSize = (int)filesize($webpPath);
-            if ($webpSize <= 0 || $webpSize >= $originalSize) {
-                if ($webpPath !== $sourcePath && is_file($webpPath)) {
-                    $this->deleteFileIfExists($webpPath);
-                }
-                $skipped++;
-                continue;
-            }
-
-            $backupPath = null;
-            if ($deleteOriginals) {
-                $backupPath = $this->backupWebpOriginal($sourcePath, $runId);
-                if ($backupPath === null) {
-                    $this->deleteFileIfExists($webpPath);
-                    $failed++;
-                    continue;
-                }
-            }
-
-            $updatedForFile = $this->replaceMediaReferences($sourcePath, $webpPath, $webpSize, 'image/webp');
-            $updatedReferences += $updatedForFile;
-
-            if ($deleteOriginals && is_file($sourcePath)) {
-                $this->deleteFileIfExists($sourcePath);
-            }
-
-            $manifest['entries'][] = [
-                'source_path' => $sourcePath,
-                'webp_path' => $webpPath,
-                'backup_path' => $backupPath,
-                'original_size' => $originalSize,
-                'webp_size' => $webpSize,
-                'had_existing_webp' => false,
-                'updated_references' => $updatedForFile,
-            ];
-            $converted++;
-            $savedBytes += max(0, $originalSize - $webpSize);
-        }
-
-        if ($dryRun) {
             return [
                 'success' => true,
                 'message' => sprintf(
-                    'Dry-Run: %d mögliche Bild%s im aktuellen Batch erkannt. Es wurden keine Dateien geändert. Batch-Limit: %d.',
-                    min($seenCandidates, $batchLimit),
-                    min($seenCandidates, $batchLimit) === 1 ? '' : 'er',
-                    $batchLimit
+                    'Dry-Run: %d Bild%s würde%s in %d Batch%s à %d verarbeitet, %d ha%s bereits eine WebP-Fassung, %d werden übersprungen. Es wurden keine Dateien geändert.',
+                    $total,
+                    $total === 1 ? '' : 'er',
+                    $total === 1 ? '' : 'n',
+                    (int)ceil($total / $batchSize),
+                    (int)ceil($total / $batchSize) === 1 ? '' : 'es',
+                    $batchSize,
+                    count($inventory['done']),
+                    count($inventory['done']) === 1 ? 't' : 'ben',
+                    array_sum($inventory['skipped'])
                 ),
             ];
         }
 
-        if ($converted === 0 && $failed === 0) {
-            return ['success' => true, 'message' => 'Keine geeigneten Bilder für eine kleinere WebP-Version gefunden.'];
+        $started = $service->start($batchSize, $replaceOriginals, !empty($post['webp_retry_skipped']), $this->currentUserId());
+        if ($started['job'] === null) {
+            return ['success' => true, 'message' => 'Alle geeigneten Bilder haben bereits eine WebP-Fassung.'];
+        }
+        if ($started['resumed']) {
+            return ['success' => true, 'message' => 'Es läuft bereits ein Auftrag; er wird fortgesetzt.', 'webp_job' => true];
         }
 
-        if ($converted > 0) {
-            $this->writeWebpManifest($runId, $manifest);
-        }
-
-        AuditLogger::instance()->log(
-            AuditLogger::CAT_MEDIA,
-            'performance.media.convert_webp',
-            'Medienbibliothek in WebP konvertiert',
-            'media',
-            null,
-            [
-                'converted' => $converted,
-                'skipped' => $skipped,
-                'failed' => $failed,
-                'saved_bytes' => $savedBytes,
-                'updated_references' => $updatedReferences,
-                'batch_limit' => $batchLimit,
-                'delete_originals' => $deleteOriginals,
-                'run_id' => $runId,
-            ],
-            $failed > 0 ? 'warning' : 'info'
-        );
-
-        return [
-            'success' => $converted > 0,
-            'message' => sprintf(
-                '%d Bild%s in WebP umgewandelt, %s eingespart, %d Referenz%s aktualisiert, %d übersprungen, %d fehlgeschlagen. Batch-Limit: %d. Rollback-ID: %s.',
-                $converted,
-                $converted === 1 ? '' : 'er',
-                $this->formatBytes($savedBytes),
-                $updatedReferences,
-                $updatedReferences === 1 ? '' : 'en',
-                $skipped,
-                $failed,
-                $batchLimit,
-                $runId
-            ),
-        ];
+        return ['success' => true, 'message' => sprintf('WebP-Konvertierung gestartet: %d Bild(er) in Batches zu je %d.', (int)$started['job']['total'], $batchSize), 'webp_job' => true];
     }
 
     private function rollbackLastWebpConversion(): array
     {
-        $manifestPath = $this->findLatestWebpManifestPath();
-        if ($manifestPath === null) {
+        $started = WebpConversionService::getInstance()->startRollback($this->currentUserId());
+        if ($started['job'] === null) {
             return ['success' => false, 'error' => 'Kein WebP-Rollback-Manifest gefunden.'];
         }
-
-        $manifest = json_decode((string)file_get_contents($manifestPath), true);
-        if (!is_array($manifest) || !is_array($manifest['entries'] ?? null)) {
-            return ['success' => false, 'error' => 'Das letzte WebP-Rollback-Manifest ist ungültig.'];
+        if ($started['resumed']) {
+            return ['success' => false, 'error' => 'Es läuft noch ein WebP-Auftrag. Bitte erst abschließen oder abbrechen.'];
         }
 
-        $restored = 0;
-        $references = 0;
-        $failed = 0;
-        foreach ($manifest['entries'] as $entry) {
-            if (!is_array($entry)) {
-                continue;
-            }
+        return ['success' => true, 'message' => sprintf('Zurückrollen gestartet: %d Bild(er).', (int)$started['job']['total']), 'webp_job' => true];
+    }
 
-            $sourcePath = (string)($entry['source_path'] ?? '');
-            $webpPath = (string)($entry['webp_path'] ?? '');
-            $backupPath = (string)($entry['backup_path'] ?? '');
-            $originalSize = (int)($entry['original_size'] ?? 0);
+    private function currentUserId(): ?int
+    {
+        $userId = (int)(\CMS\Auth::instance()->getCurrentUser()->id ?? 0);
 
-            if ($sourcePath === '' || $webpPath === '') {
-                $failed++;
-                continue;
-            }
-
-            if ($backupPath !== '' && is_file($backupPath) && !is_file($sourcePath)) {
-                if (!is_dir(dirname($sourcePath))) {
-                    mkdir(dirname($sourcePath), 0775, true);
-                }
-                if (!rename($backupPath, $sourcePath)) {
-                    $failed++;
-                    continue;
-                }
-                $restored++;
-            }
-
-            if (is_file($sourcePath)) {
-                $references += $this->replaceMediaReferences($webpPath, $sourcePath, $originalSize, $this->guessImageMimeType($sourcePath));
-            }
-
-            if (empty($entry['had_existing_webp']) && is_file($webpPath)) {
-                $this->deleteFileIfExists($webpPath);
-            }
-        }
-
-        $rolledBackPath = $manifestPath . '.rolled-back';
-        @rename($manifestPath, $rolledBackPath);
-
-        AuditLogger::instance()->log(
-            AuditLogger::CAT_MEDIA,
-            'performance.media.rollback_webp',
-            'Letzte WebP-Konvertierung zurückgerollt',
-            'media',
-            null,
-            ['restored' => $restored, 'references' => $references, 'failed' => $failed, 'manifest' => basename($manifestPath)],
-            $failed > 0 ? 'warning' : 'info'
-        );
-
-        return [
-            'success' => $failed === 0 || $restored > 0 || $references > 0,
-            'message' => sprintf('%d Originaldatei%s wiederhergestellt, %d Referenz%s zurückgesetzt, %d fehlgeschlagen.', $restored, $restored === 1 ? '' : 'en', $references, $references === 1 ? '' : 'en', $failed),
-        ];
+        return $userId > 0 ? $userId : null;
     }
 
     private function getDatabaseMetrics(): array
@@ -1373,7 +1229,7 @@ final class PerformanceModule
             $bytes += max(0, (int) ($candidate['size'] ?? 0));
             ++$count;
 
-            if ($count >= self::WEBP_DEFAULT_BATCH_LIMIT) {
+            if ($count >= WebpConversionService::DEFAULT_BATCH_SIZE) {
                 break;
             }
         }
@@ -1450,7 +1306,7 @@ final class PerformanceModule
     /** @return array<string, string>|null */
     private function getActiveMediaDerivativeJobSignal(): ?array
     {
-        $path = dirname(__DIR__, 3) . DIRECTORY_SEPARATOR . 'config' . DIRECTORY_SEPARATOR . 'media-processing-job.json';
+        $path = ABSPATH . 'config/media-processing-job.json';
         if (!is_file($path) || !is_readable($path)) {
             return null;
         }
@@ -1756,7 +1612,8 @@ final class PerformanceModule
             $metrics = $this->getDatabaseMetrics();
             $preview = $metrics['maintenance_preview'] ?? [];
             if ((int)($preview['repair_supported_count'] ?? 0) <= 0) {
-                return ['success' => false, 'error' => 'Es wurden keine unterstützten Tabellen für REPAIR TABLE gefunden.'];
+                // InnoDB repariert sich beim Start selbst; das ist der Normalfall und kein Fehler.
+                return ['success' => true, 'message' => 'Keine Reparatur nötig: Keine Tabelle verwendet eine Engine, für die REPAIR TABLE gilt (InnoDB repariert sich selbst).'];
             }
 
             $snapshot = $this->safetyNetService->createDatabaseSnapshot('repair_tables');
@@ -2059,113 +1916,6 @@ final class PerformanceModule
         }
 
         return false;
-    }
-
-    private function replaceMediaReferences(string $sourcePath, string $targetPath, int $targetSize, string $targetMimeType): int
-    {
-        $oldRelative = ltrim(str_replace('\\', '/', str_replace(ABSPATH, '', $sourcePath)), '/');
-        $newRelative = ltrim(str_replace('\\', '/', str_replace(ABSPATH, '', $targetPath)), '/');
-        $oldPublic = '/' . $oldRelative;
-        $newPublic = '/' . $newRelative;
-        $oldUrl = rtrim((string)SITE_URL, '/') . $oldPublic;
-        $newUrl = rtrim((string)SITE_URL, '/') . $newPublic;
-
-        $updates = 0;
-
-        $stmt = $this->db->prepare(
-            "UPDATE {$this->prefix}media
-             SET filename = ?, filepath = ?, filetype = ?, filesize = ?
-             WHERE REPLACE(filepath, '\\\\', '/') IN (?, ?, ?) OR filename = ?"
-        );
-        $stmt->execute([
-            basename($targetPath),
-            $newRelative,
-            $targetMimeType,
-            $targetSize,
-            $oldRelative,
-            $oldPublic,
-            $oldUrl,
-            basename($sourcePath),
-        ]);
-        $updates += $stmt->rowCount();
-
-        foreach ([
-            ['table' => 'pages', 'columns' => ['featured_image', 'content']],
-            ['table' => 'posts', 'columns' => ['featured_image', 'content', 'excerpt']],
-            ['table' => 'seo_meta', 'columns' => ['og_image', 'twitter_image']],
-        ] as $target) {
-            foreach ($target['columns'] as $column) {
-                $updates += $this->replaceInColumn($target['table'], $column, $oldUrl, $newUrl);
-                $updates += $this->replaceInColumn($target['table'], $column, $oldPublic, $newPublic);
-                $updates += $this->replaceInColumn($target['table'], $column, $oldRelative, $newRelative);
-            }
-        }
-
-        return $updates;
-    }
-
-    private function backupWebpOriginal(string $sourcePath, string $runId): ?string
-    {
-        $relative = ltrim(str_replace('\\', '/', str_replace(ABSPATH, '', $sourcePath)), '/');
-        if ($relative === '' || str_contains($relative, '..')) {
-            return null;
-        }
-
-        $backupPath = ABSPATH . 'cache/performance-webp-backups/' . $runId . '/' . str_replace('/', DIRECTORY_SEPARATOR, $relative);
-        if (!is_dir(dirname($backupPath))) {
-            mkdir(dirname($backupPath), 0775, true);
-        }
-
-        return copy($sourcePath, $backupPath) ? $backupPath : null;
-    }
-
-    private function writeWebpManifest(string $runId, array $manifest): void
-    {
-        $dir = ABSPATH . 'cache/performance-webp-manifests/';
-        if (!is_dir($dir)) {
-            mkdir($dir, 0775, true);
-        }
-
-        file_put_contents($dir . $runId . '.json', json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
-    }
-
-    private function findLatestWebpManifestPath(): ?string
-    {
-        $files = glob(ABSPATH . 'cache/performance-webp-manifests/*.json') ?: [];
-        if ($files === []) {
-            return null;
-        }
-
-        usort($files, static fn(string $a, string $b): int => ((int)filemtime($b)) <=> ((int)filemtime($a)));
-        return $files[0] ?? null;
-    }
-
-    private function guessImageMimeType(string $path): string
-    {
-        $extension = strtolower((string)pathinfo($path, PATHINFO_EXTENSION));
-        return match ($extension) {
-            'jpg', 'jpeg' => 'image/jpeg',
-            'png' => 'image/png',
-            'gif' => 'image/gif',
-            'webp' => 'image/webp',
-            default => 'application/octet-stream',
-        };
-    }
-
-    private function replaceInColumn(string $table, string $column, string $search, string $replace): int
-    {
-        if ($search === '' || $search === $replace) {
-            return 0;
-        }
-
-        $stmt = $this->db->prepare(
-            "UPDATE {$this->prefix}{$table}
-             SET {$column} = REPLACE({$column}, ?, ?)
-             WHERE {$column} IS NOT NULL AND {$column} LIKE ?"
-        );
-        $stmt->execute([$search, $replace, '%' . $search . '%']);
-
-        return $stmt->rowCount();
     }
 
     private function formatBytes(int $bytes): string

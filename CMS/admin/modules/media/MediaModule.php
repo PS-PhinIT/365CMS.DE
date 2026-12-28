@@ -3439,7 +3439,7 @@ class MediaModule
 
     private function getMediaProcessingJobPath(): string
     {
-        return dirname(__DIR__, 3) . DIRECTORY_SEPARATOR . 'config' . DIRECTORY_SEPARATOR . 'media-processing-job.json';
+        return ABSPATH . 'config/media-processing-job.json';
     }
 
     /** @return array<string,mixed> */

@@ -1,6 +1,6 @@
 # 365CMS: Admin: Formulare und Eingänge
 
-> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** Stable
+> **Stand:** 2026-12-28 | **Version:** 4.3.7 | **Status:** Stable
 
 ## English (summary)
 

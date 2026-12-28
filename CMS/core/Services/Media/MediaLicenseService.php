@@ -623,7 +623,7 @@ final class MediaLicenseService
 
     private static function metaFile(): string
     {
-        return dirname(__DIR__, 3) . '/config/media-meta.json';
+        return ABSPATH . 'config/media-meta.json';
     }
 
     private function validatePath(string $relativePath): string|WP_Error

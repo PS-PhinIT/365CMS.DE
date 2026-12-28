@@ -156,6 +156,10 @@ function cms_admin_performance_build_section_page_config(array $performancePageC
 
             return $module->handleAction($normalizedSection, $action, $postData);
         },
+        // 4.3.7: Nach dem Start eines WebP-Auftrags läuft die Verarbeitung auf der neu geladenen Seite sofort weiter.
+        'redirect_path_resolver' => static function ($module, string $section, mixed $result = null) use ($performancePageConfig): string {
+            return $performancePageConfig['route_path'] . (is_array($result) && !empty($result['webp_job']) ? '?webp_job=run' : '');
+        },
         'data_loader' => static function ($module) use ($performancePageConfig): array {
             return $module instanceof PerformanceModule
                 ? $module->getSectionData((string) ($performancePageConfig['section'] ?? 'overview'))
@@ -177,6 +181,10 @@ $performancePageConfig = cms_admin_performance_normalize_page_config(array_merge
 ));
 
 $performancePageConfig['section'] = cms_admin_performance_normalize_section((string) ($performancePageConfig['section'] ?? 'overview'));
+
+if ($performancePageConfig['section'] === 'media') {
+    $performancePageConfig['page_assets']['js'] = [cms_asset_url('js/admin-batch-runner.js'), cms_asset_url('js/admin-media-tools.js')];
+}
 
 $sectionPageConfig = cms_admin_performance_build_section_page_config($performancePageConfig);
 

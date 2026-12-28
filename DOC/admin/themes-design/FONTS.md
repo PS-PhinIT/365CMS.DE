@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Schriftverwaltung
 
-> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** Stable
+> **Stand:** 2026-12-28 | **Version:** 4.3.7 | **Status:** Stable
 > **Route:** `/admin/font-manager` (Alt-Route `/admin/fonts-local` leitet um) | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_font_manager`
 
 ## English (summary)

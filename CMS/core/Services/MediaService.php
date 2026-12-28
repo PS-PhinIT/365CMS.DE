@@ -110,8 +110,8 @@ class MediaService {
             $this->uploadUrl .= '/' . $relativePath;
         }
 
-        $this->settingsFile = dirname(dirname(__DIR__)) . '/config/media-settings.json';
-        $this->metaFile = dirname(dirname(__DIR__)) . '/config/media-meta.json';
+        $this->settingsFile = ABSPATH . 'config/media-settings.json';
+        $this->metaFile = ABSPATH . 'config/media-meta.json';
         $this->logger = Logger::instance()->withChannel('media.service');
 
         $this->repository = new MediaRepository($this->uploadPath, $this->uploadUrl, $this->metaFile, $this->systemFolders, $this->logger);
@@ -2377,12 +2377,22 @@ class MediaService {
             if ($extension === 'webp') {
                 $webpStatus = 'skipped';
             } else {
-                $webpResult = $this->imageProcessor->convertToWebP($absolutePath, $quality);
-                if ($webpResult instanceof WP_Error) {
-                    $webpStatus = 'failed';
-                    $errors[] = 'WebP: ' . $webpResult->get_error_message();
-                } else {
-                    $webpStatus = 'done';
+                // 4.3.7: auch die erzeugten Größen (neue Vorschaubilder machen deren WebP-Fassungen ungültig) und nur
+                // behalten, was kleiner ist; eine größere WebP-Datei lieferte <picture> sonst statt des Originals aus.
+                $webpSources = array_filter(
+                    array_merge([$absolutePath], $this->getGeneratedVariantPaths($absolutePath)),
+                    static fn (string $file): bool => is_file($file)
+                );
+                foreach ($webpSources as $webpSource) {
+                    $webpResult = $this->createSmallerWebp($webpSource, $quality);
+                    if ($webpResult instanceof WP_Error) {
+                        $webpStatus = 'failed';
+                        $errors[] = 'WebP: ' . $webpResult->get_error_message();
+                        break;
+                    }
+                    if ($webpResult) {
+                        $webpStatus = 'done';
+                    }
                 }
             }
         }
@@ -2447,6 +2457,44 @@ class MediaService {
             'detail' => $created > 0 ? 'AVIF erzeugt.' : 'Bereits vorhanden, nicht kleiner oder nicht unterstützt.',
             'created' => $created,
         ];
+    }
+
+    /** WebP-Fassung einer Datei; true = geschrieben, false = verworfen (nicht kleiner, animiertes GIF). */
+    private function createSmallerWebp(string $absolutePath, int $quality): bool|WP_Error
+    {
+        $webpPath = \CMS\Services\Media\AvifDerivativeService::derivativePath($absolutePath, 'webp');
+        if ($webpPath === '' || (strtolower((string) pathinfo($absolutePath, PATHINFO_EXTENSION)) === 'gif'
+            && \CMS\Services\Media\AvifDerivativeService::isAnimatedGif($absolutePath))) {
+            return false;
+        }
+        $result = $this->imageProcessor->convertToWebP($absolutePath, $quality);
+        if ($result instanceof WP_Error) {
+            return $result;
+        }
+        clearstatcache(true, $webpPath);
+        clearstatcache(true, $absolutePath);
+        if ((int) filesize($webpPath) >= (int) filesize($absolutePath)) {
+            @unlink($webpPath);
+
+            return false;
+        }
+
+        return true;
+    }
+
+    /** 4.3.7: Dateimodus eines Bildes und seiner Fassungen setzen (WebP-Massenkonvertierung). */
+    public function applyImageFileModes(string $relativePath): void
+    {
+        $absolutePath = $this->resolveManagedAbsolutePath($this->normalizeManagedRelativePath($relativePath));
+        if (is_string($absolutePath) && is_file($absolutePath)) {
+            $this->applyGeneratedImageFileModes($absolutePath);
+        }
+    }
+
+    /** 4.3.7: Kategorie, Schlagwörter und Hochlader auf einen neuen Dateinamen übertragen (Datei wird nicht bewegt). */
+    public function moveFileMeta(string $oldRelativePath, string $newRelativePath): void
+    {
+        $this->repository->renameMetaPath($oldRelativePath, $newRelativePath);
     }
 
     private function isGeneratedDerivativeVariant(string $path): bool

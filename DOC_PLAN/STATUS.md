@@ -1,6 +1,6 @@
 # 365CMS Planungsstand
 
-> **Stand:** 2026-12-28 | **Aktueller Release:** 4.3.6 | **Aktuelles Schema:** v29
+> **Stand:** 2026-12-28 | **Aktueller Release:** 4.3.7 | **Aktuelles Schema:** v29
 
 Dieses Dokument ist die zentrale Statusquelle für alle Pläne und Spezifikationen unter `DOC_PLAN/`.
 Historische Entwurfs-, PR- und Zielversionsangaben in den Unterlagen beschreiben ihren damaligen Stand;
@@ -83,10 +83,15 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 - [x] Nachprüfung und Korrekturen der zusammengeführten Pakete (`073e443ab` … `1fb8009ad`).
 - [x] Gesamtlauf aller Suiten auf MariaDB 10.11 und MySQL 8.0.
 
+### Release 4.3.7
+
+- [x] **4.3.7** (28.12.2026, unsigniert): WebP-Massenkonvertierung unter Performance → Medien-Optimierung korrigiert und in Batches aufgeteilt, Funktionsprüfung der Bereiche Medien und Performance, ohne Schemaänderung (v29).
+  Der Marketplace-Upload `RELEASE/PUBLIC/` steht auf 4.3.7; hochladen muss ihn der Betreiber.
+- [ ] WebP-Fassungen der Bildgrößen (`-small` … `-banner`) schon beim Upload erzeugen.
+
 ### Release 4.3.6
 
 - [x] **4.3.6 ausgeliefert** (28.12.2026, unsigniert): alle 179 Befunde aus dem Audit der Linie 4.3.x ([v4.3.6/README.md](v4.3.6/README.md)), Theme `cms-default` 1.2.0, Schema v29 (Tabellen `spam_blacklist` und `monitoring_trends`, Spalte `post_tag_rel.sort_at`, Indizes, einmalige Datenübernahmen).
-  Der Marketplace-Upload `RELEASE/PUBLIC/` steht auf 4.3.6; hochladen muss ihn der Betreiber.
 - [x] Advisory-Gegencheck gegen die GitHub-Advisory-Datenbank (F8-2): erledigt am 28.12.2026, kein gebündeltes Paket betroffen ([v4.3.6/ADVISORIES-4.3.6.md](v4.3.6/ADVISORIES-4.3.6.md)).
 - [ ] Offen über 4.3.6 hinaus: siehe [v4.3.6/README.md](v4.3.6/README.md#offene-probleme-aus-der-umsetzung) und Changelog 4.3.6, „Bekannte offene Punkte“; für 4.4 vorgemerkt: harte Sperre von `cron.php` als root (F8-5), globale Zeitzone (F8-4), KI-Funktionen für Redakteure (F8-8).
 

@@ -192,7 +192,7 @@ To build your own, start with [THEME-DEVELOPMENT.md](theme/THEME-DEVELOPMENT.md)
 
 Pull requests are welcome. Keep them focused, describe changed behaviour in `DOC/` and in [Changelog.md](../Changelog.md), and follow the [Code of Conduct](../CODE_OF_CONDUCT.md).
 
-Before you open a pull request, run `php -l` on changed files and the test runner `run-all.php` (93 suites, most of them without a database).
+Before you open a pull request, run `php -l` on changed files and the test runner `run-all.php` (94 suites, most of them without a database).
 
 ## Reporting security issues
 
@@ -206,7 +206,7 @@ Bundled components keep their own licences (MIT, BSD, ISC, Apache-2.0, LGPL, SIL
 
 ## Changelog
 
-Current version: `4.3.6` (`CMS/core/Version.php`: `RELEASE_DATE = '2026-12-28'`), PHP 8.4.1+, database schema `v29`. All changes are listed in [Changelog.md](../Changelog.md) (German). Release notes are in `RELEASE/README-<version>.md` (only the current release is kept there), for example [README-4.3.6.md](../RELEASE/README-4.3.6.md).
+Current version: `4.3.7` (`CMS/core/Version.php`: `RELEASE_DATE = '2026-12-28'`), PHP 8.4.1+, database schema `v29`. All changes are listed in [Changelog.md](../Changelog.md) (German). Release notes are in `RELEASE/README-<version>.md` (only the current release is kept there), for example [README-4.3.7.md](../RELEASE/README-4.3.7.md).
 
 ---
 

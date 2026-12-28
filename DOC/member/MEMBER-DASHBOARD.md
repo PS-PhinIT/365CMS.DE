@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Mitglieder-Dashboard
 
-> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
+> **Stand:** 2026-12-28 | **Version:** 4.3.7 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
 > **Kurzbeschreibung:** Referenz für Dashboard-Runtime, Bereiche, Widgets, Reihenfolge, Plugin-Integration, Benachrichtigungen, Favoriten und Sprachtexte des Core-Mitgliederbereichs (Code-Stand 4.3.2).
 
 # 365CMS Member Dashboard

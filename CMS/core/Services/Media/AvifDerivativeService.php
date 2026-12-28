@@ -284,12 +284,56 @@ final class AvifDerivativeService
         return array_values(array_filter($paths, static fn (string $path): bool => !$existingOnly || is_file($path)));
     }
 
-    /** Mehr als ein Bild (Graphic Control Extension) → animiert. Liest höchstens 2 MB. */
+    /**
+     * Mehr als ein Bild in der Datei → animiert. Liest die GIF-Blöcke bis zum zweiten Bild (seit 4.3.7; davor zählte ein
+     * Bytemuster in den ersten 2 MB, das Animationen ohne Schleifenangabe und mit großem ersten Bild übersah).
+     */
     public static function isAnimatedGif(string $path): bool
     {
-        $data = @file_get_contents($path, false, null, 0, 2 * 1024 * 1024);
+        $file = @fopen($path, 'rb');
+        if ($file === false) {
+            return false;
+        }
+        try {
+            $head = (string) fread($file, 13);
+            if (strlen($head) < 13 || !str_starts_with($head, 'GIF8')) {
+                return false;
+            }
+            self::skipGifPalette($file, ord($head[10]));
+            $images = 0;
+            while (($type = fgetc($file)) !== false) {
+                if ($type === '!') {
+                    fgetc($file);
+                } elseif ($type === ',') {
+                    if (++$images > 1) {
+                        return true;
+                    }
+                    $descriptor = (string) fread($file, 9);
+                    if (strlen($descriptor) < 9) {
+                        return false;
+                    }
+                    self::skipGifPalette($file, ord($descriptor[8]));
+                    fgetc($file);
+                } elseif ($type !== "\x00") {
+                    return false;
+                }
+                while ($type !== "\x00" && ($length = fgetc($file)) !== false && $length !== "\x00") {
+                    fseek($file, ord($length), SEEK_CUR);
+                }
+            }
 
-        return is_string($data) && preg_match_all('/\x00\x21\xF9\x04/', $data) > 1;
+            return false;
+        } finally {
+            fclose($file);
+        }
+    }
+
+    /** @param resource $file */
+    private static function skipGifPalette($file, int $flags): void
+    {
+        if (($flags & 0x80) !== 0) {
+            fseek($file, 3 * (2 << ($flags & 7)), SEEK_CUR);
+        }
     }
 
     public static function derivativePath(string $path, string $format): string

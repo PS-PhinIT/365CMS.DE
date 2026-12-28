@@ -22,6 +22,7 @@ use CMS\Services\Media\AvifDerivativeService;
 use CMS\Services\Media\AvifRegenerationService;
 use CMS\Services\Media\MediaUsageRebuildService;
 use CMS\Services\Media\ThumbnailRegenerationService;
+use CMS\Services\Media\WebpConversionService;
 
 \CMS\CacheManager::instance()->sendResponseHeaders('private');
 
@@ -60,14 +61,19 @@ $jobId = max(0, (int) ($_POST['job_id'] ?? 0));
 $jobs = BatchJobService::getInstance();
 // 4.1.0: drei Aufträge – Vorschaubilder (Standard), „AVIF nachgenerieren“ (job=avif, 2a) und „Verwendungsindex neu
 // aufbauen“ (job=usage, 2b). Für step/cancel entscheidet der Typ des gespeicherten Auftrags, nicht das Formularfeld.
-$jobKinds = [AvifRegenerationService::JOB_TYPE => 'avif', MediaUsageRebuildService::JOB_TYPE => 'usage'];
+// 4.3.7: job=webp (WebP-Massenkonvertierung) startet nur die Performance-Seite; hier wird fortgesetzt und abgebrochen.
+$jobKinds = [AvifRegenerationService::JOB_TYPE => 'avif', MediaUsageRebuildService::JOB_TYPE => 'usage', WebpConversionService::JOB_TYPE => 'webp'];
 $requestedKind = (string) ($_POST['job'] ?? '');
-$kind = in_array($requestedKind, ['avif', 'usage'], true) ? $requestedKind : 'thumbnails';
+$kind = in_array($requestedKind, ['avif', 'usage', 'webp'], true) ? $requestedKind : 'thumbnails';
 if ($jobId > 0 && in_array($action, ['step', 'cancel'], true)) {
     $storedJob = $jobs->find($jobId);
     $kind = $jobKinds[(string) ($storedJob['type'] ?? '')] ?? 'thumbnails';
 }
+if ($kind === 'webp' && !Auth::instance()->hasCapability('manage_settings')) {
+    cms_admin_media_tools_api_error(403, 'media_tools.error.forbidden');
+}
 $service = match ($kind) {
+    'webp' => WebpConversionService::getInstance(),
     'avif' => AvifRegenerationService::getInstance(),
     'usage' => MediaUsageRebuildService::getInstance(),
     default => ThumbnailRegenerationService::getInstance(),
@@ -78,6 +84,13 @@ $public = static fn (?array $job): ?array => $job !== null ? $jobs->toPublic($jo
 try {
     switch ($action) {
         case 'start':
+            if ($kind === 'webp') {
+                $activeWebpJob = $service->activeJob();
+                if ($activeWebpJob === null) {
+                    cms_admin_media_tools_api_error(404, 'media_tools.error.unknown_job');
+                }
+                cms_admin_media_tools_api_respond(200, ['success' => true, 'resumed' => true, 'job' => $public($activeWebpJob)]);
+            }
             if ($kind === 'usage') {
                 $started = $service->start($userId > 0 ? $userId : null);
                 if (!$started['resumed']) {
@@ -113,7 +126,7 @@ try {
             if ($job === null) {
                 cms_admin_media_tools_api_error(404, 'media_tools.error.unknown_job');
             }
-            AuditLogger::instance()->log(AuditLogger::CAT_SYSTEM, $auditPrefix . '.cancel', match ($kind) { 'avif' => 'AVIF nachgenerieren abgebrochen', 'usage' => 'Verwendungsindex neu aufbauen abgebrochen', default => 'Vorschaubilder neu erzeugen abgebrochen' }, 'batch_job', $jobId, ['processed' => (int) $job['processed'], 'total' => (int) $job['total']], 'warning');
+            AuditLogger::instance()->log(AuditLogger::CAT_SYSTEM, $auditPrefix . '.cancel', match ($kind) { 'webp' => 'WebP-Konvertierung abgebrochen', 'avif' => 'AVIF nachgenerieren abgebrochen', 'usage' => 'Verwendungsindex neu aufbauen abgebrochen', default => 'Vorschaubilder neu erzeugen abgebrochen' }, 'batch_job', $jobId, ['processed' => (int) $job['processed'], 'total' => (int) $job['total']], 'warning');
             cms_admin_media_tools_api_respond(200, ['success' => true, 'job' => $public($job)]);
 
         case 'status':

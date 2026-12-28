@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Mitglieder-Sicherheit
 
-> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
+> **Stand:** 2026-12-28 | **Version:** 4.3.7 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
 > **Kurzbeschreibung:** Sicherheitsreferenz für Authentifizierung, CSRF, Capabilities, privates Caching, benutzerbezogene Medien, sichere Ausgabe und die Trennung von Member- und Admin-Bereich. Sie entspricht der Implementierung von Version 4.3.2.
 
 # 365CMS Member Security

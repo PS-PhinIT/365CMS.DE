@@ -1,6 +1,6 @@
 # 365CMS: Admin: Medien-Werkzeuge und Urheberangaben
 
-> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** Stable
+> **Stand:** 2026-12-28 | **Version:** 4.3.7 | **Status:** Stable
 > **Route:** `/admin/media-tools` | **Capability:** `manage_media`
 
 ## English (summary)
@@ -32,7 +32,7 @@ die Funktion gesperrt (siehe *Systeminfo → PHP-Erweiterungen*). Die ältere St
 *Medien → Einstellungen* (auch „nur WebP“) bleibt erhalten und verweist auf diese Seite.
 
 JSON-Endpunkt: `/admin/media-tools-api` (POST, Token `admin_media_tools_api`): `start` (`webp=0|1`; `job=avif` für AVIF),
-`step`, `cancel`, `status` (`job=avif`). Schritte und Abbruch ordnet der Server über den Typ des gespeicherten Auftrags zu.
+`step`, `cancel`, `status` (`job=avif`). Seit 4.3.7 auch `job=webp` für die WebP-Massenkonvertierung aus *Performance → Medien-Optimierung* (zusätzlich `manage_settings`; `start` nimmt nur einen offenen Auftrag wieder auf). Schritte und Abbruch ordnet der Server über den Typ des gespeicherten Auftrags zu.
 
 ### Verwendungsindex neu aufbauen
 

@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Architektur
 
-> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Schema:** v29 | **PHP:** ≥ 8.4.1
+> **Stand:** 2026-12-28 | **Version:** 4.3.7 | **Schema:** v29 | **PHP:** ≥ 8.4.1
 
 ## English (summary)
 
