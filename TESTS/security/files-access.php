@@ -215,9 +215,15 @@ T::run('Unveröffentlichte Inhalte: 404 statt Login-Redirect für Anonyme', stat
     $draftBranch = substr($page, (int) strpos($page, "\$pageStatus !== 'published'"));
     T::check(!str_contains($draftBranch, 'redirect(') && str_contains($draftBranch, 'return false;'), 'Seite (Entwurf): kein Redirect, Aufrufer rendert 404');
 
-    $viewer = $faSlice('core/Routing/ThemeRouter.php', 'private function canCurrentViewerAccessUnpublishedContent(', 'private function sendDraftPreviewHeaders(');
+    // Audit 4.3.6 CORE-02: die Berechtigungsprüfung liegt zentral in ContentVisibility (ThemeRouter und Router::dispatchDynamicPage).
+    T::check(str_contains($faSlice('core/Routing/ThemeRouter.php', 'private function canCurrentViewerAccessUnpublishedContent(', 'private function sendDraftPreviewHeaders('), 'ContentVisibility::canViewUnpublished($content, $capability)'), 'ThemeRouter nutzt die zentrale Prüfung');
+    $viewer = $faSlice('core/Routing/ContentVisibility.php', 'public static function canViewUnpublished(', 'public static function sendPreviewHeaders(');
     T::check(preg_match('/if \(\$viewerId <= 0\) \{\s+return false;/', $viewer) === 1, 'Anonyme gelten als nicht berechtigt');
     T::check(str_contains($viewer, '$authorId === $viewerId') && str_contains($viewer, 'hasCapability($capability)'), 'Vorschau für Autor und Berechtigte bleibt erhalten');
+    $decide = $faSlice('core/Routing/ContentVisibility.php', 'public static function decide(', 'public static function canViewUnpublished(');
+    T::check(str_contains($decide, 'self::canViewUnpublished($content, $capability) ? self::PREVIEW : self::DENY'), 'Entwurf/geplant: Vorschau nur mit Berechtigung, sonst 404 (DENY)');
+    $dynamic = $faSlice('core/Router.php', 'private function dispatchDynamicPage(', 'public static function isDatabaseFailure(');
+    T::check(str_contains($dynamic, "ContentVisibility::decide(\$page, 'manage_pages')") && str_contains($dynamic, '$visibility !== Routing\ContentVisibility::DENY'), 'Router::dispatchDynamicPage() nutzt dieselbe Entscheidung');
 });
 
 T::run('JSON-LD: Ausgaben maskieren <, >, & (kein Ausbruch aus dem Script-Block)', static function (): void {

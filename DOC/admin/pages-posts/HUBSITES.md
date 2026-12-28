@@ -9,7 +9,7 @@ Hub sites are curated landing/overview pages built from cards, links and section
 
 - Views: `list`, `edit`, `templates`, `template-edit`.
 - Actions: `save`, `delete`, `duplicate`, `save-template`, `duplicate-template`, `delete-template`.
-- Delivery: under `/<hub_slug>`, optionally on a dedicated domain (`hub_domains`), or embedded via shortcode `[hub-site id="…"]`.
+- Delivery: under `/<hub_slug>`, optionally on a dedicated domain (`hub_domains`), or embedded via shortcode `[hub-site id="…"]`. On a hub domain, `/` redirects (302) to `/<hub_slug>`; since 4.3.6 login, registration, password, MFA, `/admin…`, `/member…` and `/dashboard…` redirect permanently (301, other methods 308) to the same path on `SITE_URL`, so sessions and cookies live on the main domain only. Other paths are served unchanged.
 
 ## Deutsch
 
@@ -55,7 +55,9 @@ Leere Design-Felder übernehmen die Werte des gewählten Template-Profils. Mit �
 ### Auslieferung im Frontend
 
 1. **Slug:** `Router`/`ThemeRouter` lösen `/<hub_slug>` über `SiteTableService::getHubPageBySlug()` auf (DE und EN).
-2. **Eigene Domain:** Ist der aufgerufene Host in `hub_domains` eingetragen, liefert `Router` die Hub-Site als Startseite dieser Domain (`getHubPageByDomain()`). Die Domain muss per DNS/Vhost auf die 365CMS-Installation zeigen.
+2. **Eigene Domain:** Ist der aufgerufene Host in `hub_domains` eingetragen, leitet `Router` die Startseite `/` dieser Domain mit 302 auf `/<hub_slug>` (unter `/en/` auf den EN-Pfad) weiter (`getHubPageByDomain()`). Die Domain muss per DNS/Vhost auf die 365CMS-Installation zeigen.
+   - **Konto und Administration nur auf der Hauptdomain (seit 4.3.6):** Login (`/cms-login…`, `/login`), Registrierung, Passwort vergessen, E-Mail-Bestätigung, Logout, MFA (`/mfa-…`), `/admin…`, `/member…` und `/dashboard…` (Alias des Mitgliederbereichs) leiten unter einer Hub-Domain dauerhaft auf denselben Pfad samt Query unter `SITE_URL` weiter: 301 für GET und HEAD, 308 für andere Methoden (die Methode bleibt). Sitzung und Cookies entstehen so nur auf der Hauptdomain; ein Login auf der Hub-Domain würde dort sonst eine zweite, getrennte Sitzung anlegen. Das gilt auch mit `/en/`-Präfix. Liegt die Installation in einem Unterordner, steht dessen Pfad nur einmal im Ziel (`https://haupt.example/cms/admin`, nicht `…/cms/cms/admin`); dasselbe gilt für die Weiterleitung vom `www`-Alias.
+   - Alle übrigen Pfade der Hub-Domain (Seiten, Beiträge, Medien, Feeds) werden wie bisher unverändert ausgeliefert.
 3. **Shortcode:** `[hub-site id="12"]` in Seiten- oder Beitragsinhalt.
 
 ### Hinweise

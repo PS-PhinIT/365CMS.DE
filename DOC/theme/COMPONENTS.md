@@ -84,7 +84,7 @@ Die Theme-Klasse `MeridianCMSDefaultTheme` registriert: Preconnect/Fonts/Styles/
 | Tabellen & Hub-Sites | Shortcodes `[site-table id="…"]`, `[hub-site id="…"]` |
 | SEO-Head | über `head` (Meta, Open Graph, Twitter, Canonical, Hreflang, JSON-LD) |
 | Kommentare | Formular an `POST /comments/post` mit Token `comment_<postId>`; freigegebene Kommentare über `CommentService::getApprovedForPost()`; ist `edited_at` gesetzt, zeigt das Theme „Bearbeitet vom Administrator“ |
-| Favoriten | POST mit `phinit_toggle_favorite`, `favorite_content_type`, `favorite_content_id`, Token `phinit_favorite_<typ>_<id>` |
+| Favoriten und andere Formulare mit dauerhaftem Token | Das Theme meldet das Formular über den Filter `cms_public_form_persistent_token` an (Rückgabe `['action' => …, 'token' => …]`), der Router prüft das Token dann mit `verifyPersistentToken()`. Den festen Sonderweg für die PHINIT-Favoriten (`phinit_toggle_favorite`, Token `phinit_favorite_<typ>_<id>`) gibt es seit 4.3.6 nicht mehr |
 | Logout | `<form method="post" action="/logout">` mit `csrf_token` aus `Security::generateToken('logout')` |
 | Consent | `CookieConsentService`: eigener Banner nur, wenn nicht extern verwaltet |
 | Editor.js-Blöcke | Zeitleiste (`.cms-timeline`) und Vorfallsanzeige (`.cms-incidents`) kommen als fertiges HTML im Inhalt; Styles und Skripte lädt der Core über `head`/`body_end`, Farben über Theme-Variablen ([THEME-DEVELOPMENT.md §9](THEME-DEVELOPMENT.md#9-änderungen-für-themes-in-420)) |

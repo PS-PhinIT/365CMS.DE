@@ -11,6 +11,8 @@ Redirect rules are managed at `/admin/redirect-manager` (`CMS/admin/redirect-man
 - 404 monitor actions: `save_redirect`, `clear_logs`.
 - CSV export: `GET /admin/redirect-manager?export=csv` (rules) and `GET /admin/not-found-monitor?export=csv` (404 log). Both start with the import columns, so a 404 export can be completed with targets and re-imported as redirects.
 - Types: `301` (default) and `302`. Optional site scope (host) per rule.
+- No redirect loops (since 4.3.6): renaming a slug back (a → b → a) deactivates the rule that started at the restored path, and rules pointing to the old path are re-pointed to the new one. The form, editing, the CSV import and activating a paused rule reject an active rule whose target leads back to its source through existing rules.
+- Temporary redirects (302) are sent with `Cache-Control: private, no-store`.
 
 ## Deutsch
 
@@ -26,6 +28,8 @@ Redirect rules are managed at `/admin/redirect-manager` (`CMS/admin/redirect-man
 | Notiz | freier Kommentar |
 
 Pro Kombination aus Quelle und Site-Scope ist nur **eine** Regel erlaubt. Jede Regel zählt Treffer (`hits`) und den letzten Aufruf (`last_hit_at`).
+
+Seit 4.3.6 lehnen Formular, Bearbeiten, CSV-Import und das Aktivieren einer pausierten Regel (Schaltfläche *Aktivieren* in der Liste) eine aktive Regel ab, deren Ziel über bestehende aktive Regeln (höchstens 20 Schritte, gleiche Site oder global) zurück auf die Quelle führt: „Die Weiterleitung würde eine Schleife bilden …“. Absolute Ziele auf der eigenen Domain (mit oder ohne `www.`) zählen dabei als lokaler Pfad, fremde Domains nie. Eine pausierte Regel darf zurückzeigen; aktivieren lässt sie sich erst, wenn die Gegenregel pausiert oder gelöscht ist („Die Weiterleitung würde eine Schleife bilden und bleibt pausiert …“). 302-Weiterleitungen tragen `Cache-Control: private, no-store`, damit ein vorgeschalteter Cache eine vorübergehende Weiterleitung nicht für alle Besucher speichert.
 
 `delete_redirects_by_slug` entfernt alle Regeln, die auf einen bestimmten Slug zeigen (z. B. nach dem Löschen eines Beitrags).
 
@@ -65,6 +69,15 @@ Importregeln:
 ### Automatische Weiterleitungen
 
 Ist unter *SEO → Technisches SEO* `auto_redirect_slug` aktiv (Standard), legt `RedirectService::createAutomaticRedirect()` bei einer Slug-Änderung von Seiten/Beiträgen eine 301-Regel vom alten auf den neuen Pfad an (Notiz „Automatisch bei Slug-Änderung angelegt“). Beiträge erhalten die Regel nur, wenn sie öffentlich waren, und nie beim Autosave. Bis 4.1.0 wurde der Schalter nicht ausgewertet (Regeln entstanden immer).
+
+Seit 4.3.6 entstehen dabei keine Schleifen mehr:
+
+- **Rückbenennung (a → b → a):** Lebt der Inhalt wieder unter einem Pfad, schaltet die neue Regel die globalen Regeln ab, deren Quelle dieser Pfad ist. `/blog/a` liefert danach wieder den Beitrag statt einer Weiterleitung auf `/blog/b` und zurück.
+- **Ketten:** Regeln, die auf den alten Pfad zeigen (relativ oder als absolute URL der Installation), zeigen danach direkt auf den neuen Pfad (a → b, b → c ergibt a → c und b → c).
+- Würde trotzdem eine Schleife entstehen oder scheitert ein Schreibzugriff (etwa ein Pfad über 255 Zeichen), wird keine Regel angelegt und das Abschalten und Umleiten der Schritte davor zurückgenommen (eine Transaktion).
+- Die abgeschaltete Regel bleibt pausiert in der Liste. Aktivieren lässt sie sich nur, solange sie keine Schleife schließt.
+
+Ältere Schleifen aus Rückbenennungen bis 4.3.5 bleiben beim Update stehen. Erkennbar sind sie in der Liste an zwei Regeln, die gegenseitig aufeinander zeigen; die Regel, deren Quelle der aktuelle Slug ist, pausieren oder löschen.
 
 ### 404-Monitor (`/admin/not-found-monitor`)
 

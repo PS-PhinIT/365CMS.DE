@@ -16,6 +16,8 @@ MultiSite is **only an admin context**. It controls:
 
 Content (pages, posts, hub sites, media, forms, …) is **not** assigned to sites. There are no built-in sites: without stored sites, the main URL (`SITE_URL`) is the only site.
 
+MultiSite host names are not hub domains. Only domains entered in a hub site (`hub_domains`) are treated as hub domains: since 4.3.6 their login, registration, password, MFA, admin and member paths redirect permanently (301, other methods 308) to the main domain (`SITE_URL`); other paths are served as before (see [../pages-posts/HUBSITES.md](../pages-posts/HUBSITES.md)).
+
 **Not a security boundary.** The site context changes presentation only. It does not isolate data or rights: users, roles and capabilities apply to the whole installation, every admin page and every record stays reachable from every site context, and plugin assignment only hides menu entries. Operators who need separated data or separated administrators run separate installations (own database, own `config/app.php`). This is a deliberate decision (audit 4.2.0, AP-02.4, 13.12.2026).
 
 ## Deutsch
@@ -34,6 +36,7 @@ Eine Site-Zuordnung für Inhalte gibt es bewusst nicht ([KLARSTELLUNGEN.md §3](
 - Seiten, Beiträge, Hub-Sites, Medien, Menüs und Formulare gehören zur Installation, nicht zu einer Site. Inhalte für eine weitere Domain laufen über die bestehende Hub-Site.
 - Inhaltstabellen haben keine `site_id`-Spalte. Kalender, Revisionen, Übersetzungen, Suchindex, Export/Import und Statistiken kennen keine Site-Dimension.
 - Absolute URLs (Feeds, Sitemap, Canonicals, Mails) nutzen die bestehende Host- bzw. Hub-Site-Auflösung, nicht die MultiSites-Liste.
+- Hostnamen einer MultiSite sind keine Hub-Domains. Als Hub-Domain gilt nur eine Domain, die in einer Hub-Site unter `hub_domains` eingetragen ist. Dort leiten seit 4.3.6 Login, Registrierung, Passwort, MFA, `/admin…`, `/member…` und `/dashboard…` dauerhaft auf die Hauptdomain (`SITE_URL`) weiter (301, andere Methoden 308); die Administration einer Hub-Domain läuft damit immer unter der Hauptdomain. Alle übrigen Pfade bleiben, wie sie sind ([../pages-posts/HUBSITES.md](../pages-posts/HUBSITES.md#auslieferung-im-frontend)).
 - Es gibt keine fest eingebauten Sites. Ohne gespeicherte Liste gilt eine implizite Site aus `SITE_URL` und dem Site-Namen, mit der Standard-Akzentfarbe `#4f46e5`.
 
 ### Keine Daten- und Rechtetrennung

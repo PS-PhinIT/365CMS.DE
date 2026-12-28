@@ -61,7 +61,8 @@ Container-Aliase: `db`, `logger`, `cache`, `purifier`, `mail`, `settings`, `mail
 | `SeoTrendService` | SEO-Kennzahlen-Verlauf |
 | `SitemapService` | Sitemap-Erzeugung mit `melbahja/seo`; seit 4.3.6 streamend und mit Teil-Sitemaps zu höchstens 25 000 URLs (`posts-1.xml` …) |
 | `IndexingService` | IndexNow, Google-URL-Benachrichtigungen |
-| `RedirectService` | Weiterleitungen, 404-Protokoll, automatische Slug-Redirects |
+| `PostViewCounter` | Aufrufzähler der Beiträge: merkt Aufrufe in `cache/post-views.buffer` vor und schreibt sie höchstens einmal je Minute gesammelt (eine Anweisung je 500 Beiträge, `updated_at` bleibt) |
+| `RedirectService` | Weiterleitungen, 404-Protokoll, automatische Slug-Redirects (ohne Schleifen: Rückbenennung schaltet die alte Regel ab, Ketten werden aufgelöst, Formular und CSV-Import lehnen Schleifen ab) |
 
 ### Medien
 

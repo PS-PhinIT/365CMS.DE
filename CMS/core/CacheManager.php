@@ -168,26 +168,43 @@ class CacheManager implements CacheInterface
     /**
      * Set item in cache.
      * M-05: Schreibt in APCu (L1) UND File-Cache (L2) gleichzeitig (Write-Through).
+     *
+     * Audit 4.3.6 (CORE-15): Beide Ebenen liefern denselben Wert. Gespeichert wird die JSON-Form (Objekte werden zu Arrays,
+     * Gleitkommazahlen bleiben Gleitkommazahlen), auch in APCu. Lässt sich der Wert nicht als JSON darstellen, landet er auf
+     * keiner Ebene (bisher nur in APCu). TTL 0 oder negativ löscht den Eintrag wie in PSR-16 (bisher: APCu unbegrenzt,
+     * Datei sofort abgelaufen).
      */
     public function set(string $key, mixed $value, ?int $ttl = null): bool
     {
         $ttl  = $ttl ?? 3600;
+        if ($ttl <= 0) {
+            $this->delete($key);
+
+            return true;
+        }
+
         $file = $this->getCacheFile($key);
 
-        // L1: APCu
+        try {
+            $payload = json_encode(['v' => $value, 'e' => time() + $ttl], JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION);
+        } catch (\JsonException $e) {
+            error_log('CacheManager::set() JSON error: ' . $this->sanitizeDiagnosticText($e->getMessage()));
+            // Kein veralteter Eintrag unter dem Schlüssel stehen lassen.
+            $this->delete($key);
+
+            return false;
+        }
+
+        // L1: APCu (dieselbe Form wie die Datei, siehe get())
         if ($this->useApcu) {
-            apcu_store($this->apcuKey($key), $value, $ttl);
+            $normalized = Json::decodeArray($payload, []);
+            apcu_store($this->apcuKey($key), $normalized['v'] ?? null, $ttl);
         }
 
         // L2: File-Cache (JSON + HMAC)
-        try {
-            $payload = json_encode(['v' => $value, 'e' => time() + $ttl], JSON_THROW_ON_ERROR);
-            $hmac    = hash_hmac('sha256', $payload, $this->getHmacKey());
-            return $this->writeCacheFile($file, $hmac . ':' . base64_encode($payload));
-        } catch (\JsonException $e) {
-            error_log('CacheManager::set() JSON error: ' . $this->sanitizeDiagnosticText($e->getMessage()));
-            return false;
-        }
+        $hmac = hash_hmac('sha256', $payload, $this->getHmacKey());
+
+        return $this->writeCacheFile($file, $hmac . ':' . base64_encode($payload));
     }
 
     /**
@@ -473,7 +490,7 @@ class CacheManager implements CacheInterface
     }
 
     /**
-     * @return array<string, string|array<int, string>|null>
+     * @return array<string, string|array<int, string>|false|null> false = Header entfernen, null = nicht setzen
      */
     private function buildResponseHeaders(string $profile = 'public', int $ttl = 300): array
     {
@@ -504,6 +521,9 @@ class CacheManager implements CacheInterface
 
         return [
             'Cache-Control' => 'public, max-age=' . $ttl . ', s-maxage=' . $ttl . ', stale-while-revalidate=60, stale-if-error=300',
+            // Audit 4.3.6 (PERF-11): config.php setzt zuerst das private Profil mit „Pragma: no-cache“. Neben „public“
+            // werten manche Proxys und CDNs das als nicht cachebar; das öffentliche Profil entfernt es deshalb.
+            'Pragma' => false,
             'Expires' => $expires,
             'Surrogate-Control' => 'max-age=' . $ttl . ', stale-while-revalidate=60, stale-if-error=300',
             'Vary' => ['Accept-Encoding', 'Cookie'],
@@ -512,12 +532,17 @@ class CacheManager implements CacheInterface
     }
 
     /**
-     * @param array<string, string|array<int, string>|null> $headers
+     * @param array<string, string|array<int, string>|false|null> $headers
      */
     private function applyResponseHeaders(array $headers): void
     {
         foreach ($headers as $name => $value) {
             if ($value === null) {
+                continue;
+            }
+
+            if ($value === false) {
+                header_remove($name);
                 continue;
             }
 

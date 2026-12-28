@@ -37,7 +37,8 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | `cms_before_route` | Action | – | `Bootstrap::run()` |
 | `register_routes` | Action | `Router $router` | vor dem Dispatch: eigene Routen mit `$router->addRoute()` |
 | `cms_after_route` | Action | – | nach dem Dispatch |
-| `cms_public_form_persistent_token` (`Router::PUBLIC_FORM_TOKEN_FILTER`) | Filter | `$current (null), $routingUri, $method` | globaler CSRF-Guard für öffentliche POSTs: Rückgabe `['action' => …, 'token' => …]` meldet ein Formular mit sessiongebundenem Persistent-Token an (ab 3.4.15, z. B. PHINIT-Favoriten) |
+| `cms_public_form_persistent_token` (`Router::PUBLIC_FORM_TOKEN_FILTER`) | Filter | `$current (null), $routingUri, $method` | globaler CSRF-Guard für öffentliche POSTs: Rückgabe `['action' => …, 'token' => …]` meldet ein Formular mit sessiongebundenem Persistent-Token an (ab 3.4.15, z. B. Favoriten eines Themes; seit 4.3.6 der einzige Weg, der feste Sonderweg `phinit_toggle_favorite` ist entfernt) |
+| `cms_csrf_exempt_public_routes` (`Router::CSRF_EXEMPT_ROUTES_FILTER`) | Filter | `$routes` (Liste von `['path' => string, 'verify' => callable(string $uri, string $method): bool]`) | seit 4.3.6: öffentliche Plugin-Route ohne `form_guard`-Token; gilt nur für den exakten Pfad und nur, wenn der Prüfer des Plugins genau `true` liefert (Ausnahmen im Prüfer zählen als nicht bestanden). Ersetzt den früheren Sonderweg für das M365-Lizenz-Plugin |
 | `cms_content_request_context` | Filter | `$context, $uri` | Sprachkontext der Anfrage |
 | `cms_content_supported_locales` | Filter | `$locales` | unterstützte Inhaltssprachen (Standard `de`, `en`) |
 
@@ -113,6 +114,7 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | Hook | Typ | Argumente |
 |---|---|---|
 | `cms_admin_menu` | Action | keine (Menüs mit `add_menu_page()`/`add_submenu_page()` registrieren) |
+| `cms_plugin_admin_page_fallback` (`AdminRouter::PLUGIN_ADMIN_FALLBACK_FILTER`) | Filter | `null, $plugin, $page`; Rückgabe `['title' => …, 'callback' => callable]` für eine Plugin-Adminseite ohne Menüeintrag (seit 4.3.6, ersetzt die festen Fallbacks der M365-Plugins) |
 | `cms_admin_menu_preferred_parents` | Filter | `$parents` (Menü-Slug ⇒ [Profil ⇒ Gruppen-ID]); **ohne Wirkung** seit „Aktive Plugins“ (nur Kompatibilität), ergänzt `cms_admin_menu_set_preferred_parent()` ([ADMIN-MENU.md](../admin/ADMIN-MENU.md#4-plugin-menüs-im-abschnitt-aktive-plugins)) |
 | `admin_head` / `admin_body_end` | Action | keine (Admin-Layout) |
 | `plugin_activated`, `plugin_deactivated`, `plugin_before_delete`, `plugin_deleted` | Action | `$slug`; seit 4.3.0 entwarnen `plugin_deactivated` und `plugin_deleted` die offenen Alarme der Quelle `plugin:<slug>`. Die automatische Deaktivierung beim Laden (Startdatei fehlt, Ladefehler) feuert `plugin_deactivated` nicht; die Alarme entwarnt der Core dort selbst (seit 4.3.2) |
