@@ -101,7 +101,9 @@ class TrackingService
                 'page_slug'  => $pageSlug,
                 'page_title' => $pageTitle,
                 'user_id'    => $userId,
-                'session_id' => session_id(),
+                // Audit 4.3.6 PRIV-01: nie die rohe Sitzungskennung (= Cookie PHPSESSID) speichern, sondern den nicht
+                // umkehrbaren Besucherschlüssel; COUNT(DISTINCT session_id) bleibt gleich.
+                'session_id' => VisitorKey::forCurrentSession(),
                 'ip_address' => self::anonymizeIp(\CMS\Security::getClientIp()),
                 'user_agent' => $_SERVER['HTTP_USER_AGENT'] ?? '',
                 'referrer'   => $_SERVER['HTTP_REFERER'] ?? '',

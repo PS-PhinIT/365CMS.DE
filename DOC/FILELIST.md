@@ -200,7 +200,7 @@ Root classes, Auth, Routing, and the service list are inventoried in [CMSFILESTR
 | Operations | `Backup/OffsiteBackupService` (+ `S3Client`, `SigV4Signer`), `Webhooks/WebhookService`, `Payments/PaymentService` (Stripe, Mollie), `Routing/PaymentRouter` |
 | Landing | `LandingPageService` + `Services/Landing/` |
 | AI | `Services/AI/` (admin area only) |
-| Member | `AccountPrivacyExport` (Kern-Datei der Admin-Auskunft), `MemberService`, `MessageService`, `UserDataEraser` (Aufräumen beim endgültigen Löschen eines Kontos), `UserDataExporter` (Kern-Tabellen für Selbst- und Admin-Auskunft) |
+| Member | `AccountPrivacyExport` (Kern-Datei der Admin-Auskunft), `MemberService`, `MessageService`, `PrivacyExportFiles` (Datenschutz-Exportdateien: Löschen je Person, Tageslauf; 4.3.6), `UserDataEraser` (Aufräumen beim endgültigen Löschen eines Kontos, seit 4.3.6 samt Upload-Ordnern), `UserDataExporter` (Kern-Tabellen für Selbst- und Admin-Auskunft) |
 | Ops | `BackupService`, `UpdateService`, `StatusService`, `SystemService` |
 | Operations core (4.3.0) | `core/Ops/`: `JobLock` (shared locks of cron, mail queue, backup, schema and other jobs), `Preflight` (checks for admin, console and cron), `RunResult`, `OpsContext`, `Redactor`, `OpcacheResetRequest` (4.3.2: OPcache reset marker and result) |
 | Console (4.3.0) | `core/Cli/`: `Application`, `Input`, `Output`, `OutputCapture` (4.3.3, stray output), `PluginCommands` (filter `cms_cli_commands`), `Commands/` (one class per command) ([core/CLI.md](core/CLI.md)) |

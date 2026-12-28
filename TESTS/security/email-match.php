@@ -88,6 +88,16 @@ T::run('E-Mail-Zuordnung: Selbstauskunft, Löschung und Newsletter-Bereich nutze
         T::check(!str_contains($source, "doAction('{$hook}', \$request->user_id, \$request->email)"), "{$hook}: gespeicherte Adresse wird nicht ungeprüft übergeben");
     }
 
+    // Audit 4.3.6 (PRIV-02): endgültiges Löschen über die Benutzerverwaltung löst dsgvo_delete_data aus, ebenfalls nur mit der
+    // geprüften Adresse.
+    $userService = $read('core/Services/UserService.php');
+    T::check(
+        str_contains($userService, "doAction('dsgvo_delete_data', \$user_id, \$matchEmail)")
+            && str_contains($userService, '$matchEmail = EmailVerificationService::getInstance()->matchableEmail($user_id);'),
+        'dsgvo_delete_data aus UserService::deleteUser(): nur die geprüfte Adresse'
+    );
+    T::check(!preg_match("/doAction\\('dsgvo_delete_data', \\\$user_id, \\\$user->email/", $userService), 'UserService übergibt die Konto-Adresse nicht ungeprüft');
+
     // Seit 4.0.0 liegt die Logik im NewsletterMemberService (Widget und Unterseite); Verhalten: TESTS/newsletter-member/.
     $section = $read('core/Services/Newsletter/NewsletterMemberService.php');
     T::check(!str_contains($section, "subscriberByEmail((string) (\$user->email ?? ''))"), 'Newsletter-Bereich sucht das Abonnement nicht über die ungeprüfte Konto-Adresse');
@@ -112,7 +122,7 @@ T::run('E-Mail-Zuordnung: Selbstauskunft, Löschung und Newsletter-Bereich nutze
     }
     sort($callers);
     T::same(
-        ['admin/modules/legal/DeletionRequestsModule.php', 'admin/modules/legal/PrivacyRequestsModule.php', 'core/Services/MemberService.php'],
+        ['admin/modules/legal/DeletionRequestsModule.php', 'admin/modules/legal/PrivacyRequestsModule.php', 'core/Services/MemberService.php', 'core/Services/UserService.php'],
         $callers,
         'keine weiteren Auslöser der Auskunfts-/Lösch-Hooks ohne Prüfung'
     );

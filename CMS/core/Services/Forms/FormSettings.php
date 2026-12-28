@@ -54,7 +54,8 @@ final class FormSettings
             'from_name' => '',
             'from_email' => '',
             'retention_days' => self::DEFAULT_RETENTION_DAYS,
-            'privacy_url' => '/datenschutz',
+            // Audit 4.3.6 (REFS-18): leer = zugeordnete Datenschutzerklärung (Recht → Rechtstexte), siehe privacyUrl().
+            'privacy_url' => '',
             'consent_text_de' => '',
             'consent_text_en' => '',
             'upload_max_kb' => self::DEFAULT_UPLOAD_MAX_KB,
@@ -208,11 +209,19 @@ final class FormSettings
         return self::normalizeRetentionDays(self::get('retention_days', self::DEFAULT_RETENTION_DAYS), false) ?? self::DEFAULT_RETENTION_DAYS;
     }
 
+    /**
+     * Ziel des Datenschutz-Links in Einwilligungen (Formulare, Newsletter). Audit 4.3.6 (REFS-18): über
+     * Legal\LegalPageLinks::privacyUrl() – eine eingetragene Adresse gilt nur, wenn sie extern ist oder auf eine veröffentlichte
+     * Seite zeigt, sonst die zugeordnete Datenschutzerklärung; ohne beides '' (Einwilligungstext ohne Link statt 404).
+     */
     public static function privacyUrl(): string
     {
-        $url = self::string('privacy_url', '/datenschutz');
+        $url = self::string('privacy_url', '');
+        if ($url !== '' && !FormFieldTypes::isSafeUrl($url)) {
+            $url = '';
+        }
 
-        return FormFieldTypes::isSafeUrl($url) ? $url : '/datenschutz';
+        return \CMS\Services\Legal\LegalPageLinks::privacyUrl($url);
     }
 
     /** Einwilligungstext mit Platzhalter `{privacy}` für den Link zur Datenschutzerklärung. */

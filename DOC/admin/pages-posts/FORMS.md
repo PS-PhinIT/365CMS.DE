@@ -52,6 +52,12 @@ Detailansicht mit allen Angaben, Anhängen und Einwilligung. Endgültiges Lösch
 
 ### Datenschutz
 
+- **Datenschutz-Link der Einwilligung (seit 4.3.6):** Das Feld *Datenschutz-Link* ist standardmäßig leer; dann verlinkt die
+  Einwilligung die unter *Recht → Rechtstexte* zugeordnete, veröffentlichte Datenschutzerklärung (`privacy_page_id`).
+  Eine eingetragene Adresse gilt, wenn sie extern ist oder auf eine veröffentlichte Seite zeigt. Ohne beides steht der
+  Einwilligungstext ohne Link (vorher fest `/datenschutz`, auf frischen Installationen eine 404-Seite). Die Zuordnung der
+  Datenschutzerklärung trägt ihre Adresse auch hier ein. Newsletter-Anmeldung, Cookie-Banner und Registrierung nutzen
+  denselben Helfer (`Legal\LegalPageLinks::privacyUrl()`).
 - Keine IP-Adressen und User-Agents in Eingängen.
 - Löschfrist global (Standard 365 Tage, 7–3650) und je Formular; der tägliche Cron löscht ältere Eingänge samt
   Dateien (Regel `forms.submissions` unter *Recht & Datenschutz → Löschfristen*, [DATA-RETENTION.md](../legal/DATA-RETENTION.md)).

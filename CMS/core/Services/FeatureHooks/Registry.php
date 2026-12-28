@@ -47,6 +47,8 @@ final class Registry
         AlertHooks::class,
         InvoiceHooks::class,
         CommunityHooks::class,
+        // Audit 4.3.6 (PRIV-03): Exportdateien bei Löschung und im täglichen Cron.
+        PrivacyHooks::class,
     ];
 
     private static bool $registered = false;

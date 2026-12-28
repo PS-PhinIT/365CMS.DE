@@ -540,7 +540,14 @@ JS;
 
         $auth = Auth::instance();
         $security = Security::instance();
-        $setup = $auth->setupMfaSecret($userId);
+        try {
+            $setup = $auth->setupMfaSecret($userId);
+        } catch (Services\WeakEncryptionKeyException) {
+            // Audit 4.3.6 (PRIV-06): ohne sicheren Schlüssel kein neues TOTP-Geheimnis; Meldung statt Fehlerseite.
+            unset($_SESSION['mfa_setup_secret']);
+            $this->renderMfaSetupUnavailable();
+            return;
+        }
         // Bestätigt wird nur das hier angezeigte Secret (nicht ein in einer anderen Sitzung erzeugtes).
         $_SESSION['mfa_setup_secret'] = (string)$setup['secret'];
         $csrfToken = $security->generateToken('mfa_setup');
@@ -645,7 +652,15 @@ JS;
         }
 
         $sessionSecret = (string)($_SESSION['mfa_setup_secret'] ?? '');
-        if ($sessionSecret === '' || !Auth::instance()->confirmMfaSetup($userId, $code, $sessionSecret)) {
+        try {
+            $confirmed = $sessionSecret !== '' && Auth::instance()->confirmMfaSetup($userId, $code, $sessionSecret);
+        } catch (Services\WeakEncryptionKeyException) {
+            unset($_SESSION['mfa_setup_secret']);
+            $_SESSION['error'] = Services\WeakEncryptionKeyException::MFA_USER_MESSAGE;
+            $this->router->redirect($this->getLocalizedPublicPath('/mfa-setup'));
+            return;
+        }
+        if (!$confirmed) {
             $_SESSION['error'] = 'Ungültiger Code. Bitte erneut scannen und Code eingeben.';
             $this->router->redirect($this->getLocalizedPublicPath('/mfa-setup'));
             return;
@@ -655,6 +670,24 @@ JS;
         $codes = \CMS\Auth\MFA\BackupCodesManager::instance()->generate($userId);
         $this->setMemberAlert('success', '2FA wurde erfolgreich aktiviert.', ['backup_codes' => $codes]);
         $this->router->redirect('/member/security');
+    }
+
+    /** Audit 4.3.6 (PRIV-06): /mfa-setup ohne sicheren Schlüssel – Hinweis statt QR-Code und Formular. */
+    private function renderMfaSetupUnavailable(): void
+    {
+        $documentLang = htmlspecialchars($this->getCurrentDocumentLang(), ENT_QUOTES, 'UTF-8');
+        unset($_SESSION['error'], $_SESSION['success']);
+        echo '<!DOCTYPE html><html lang="' . $documentLang . '"><head>'
+            . '<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            . '<title>2FA einrichten – ' . htmlspecialchars(SITE_NAME) . '</title>'
+            . $this->renderMfaHeadAssets()
+            . '</head><body class="cms-mfa-body">'
+            . '<div class="cms-mfa-card cms-mfa-card--wide">'
+            . '<h2 class="cms-mfa-title">🔐 Zwei-Faktor-Authentifizierung einrichten</h2>'
+            . '<div class="cms-mfa-alert cms-mfa-alert--error" role="alert">❌ '
+            . htmlspecialchars(Services\WeakEncryptionKeyException::MFA_USER_MESSAGE) . '</div>'
+            . '<p class="cms-mfa-back"><a href="/member/security">← Zurück zur Sicherheitsseite</a></p>'
+            . '</div></body></html>';
     }
 
     /**

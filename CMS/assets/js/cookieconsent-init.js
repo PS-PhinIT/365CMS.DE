@@ -396,16 +396,18 @@
         var root = document.createElement('div');
         var banner = document.createElement('div');
         var overlay = document.createElement('div');
-        var policyUrl = cfg.policyUrl || '/datenschutz';
+        // Audit 4.3.6 (REFS-18): Der Server liefert nur eine veröffentlichte Datenschutzerklärung (oder eine externe Adresse);
+        // ohne sie bleibt der Link weg statt auf ein festes /datenschutz (404) zu zeigen.
+        var policyUrl = typeof cfg.policyUrl === 'string' ? cfg.policyUrl : '';
         var primaryColor = cfg.primaryColor || '#3b82f6';
-        var policyLink = createElement('a', {
+        var policyLink = policyUrl !== '' ? createElement('a', {
             text: 'Datenschutz',
             attributes: { href: policyUrl }
-        });
-        var modalPolicyLink = createElement('a', {
+        }) : null;
+        var modalPolicyLink = policyUrl !== '' ? createElement('a', {
             text: 'Datenschutzerklärung',
             attributes: { href: policyUrl }
-        });
+        }) : null;
         // Audit 4.2.0 (AP-17.6): Der Banner liegt über dem Seitenfuß und verdeckt dessen Links. Das Impressum muss
         // auch vor der Entscheidung erreichbar sein, deshalb steht es neben dem Datenschutz-Link im Banner und im Dialog.
         var imprintUrl = typeof cfg.imprintUrl === 'string' ? cfg.imprintUrl : '';
@@ -413,12 +415,13 @@
             return createElement('a', { text: 'Impressum', attributes: { href: imprintUrl } });
         };
         var bannerTextChildren = [
-            document.createTextNode(cfg.bannerText || 'Wir nutzen Cookies für eine optimale Website-Erfahrung.'),
-            document.createTextNode(' '),
-            policyLink
+            document.createTextNode(cfg.bannerText || 'Wir nutzen Cookies für eine optimale Website-Erfahrung.')
         ];
+        if (policyLink) {
+            bannerTextChildren.push(document.createTextNode(' '), policyLink);
+        }
         if (imprintUrl !== '') {
-            bannerTextChildren.push(document.createTextNode(' · '), imprintLink());
+            bannerTextChildren.push(document.createTextNode(policyLink ? ' · ' : ' '), imprintLink());
         }
         var bannerText = createElement('p', { className: 'cmp-cookie-banner__text' }, bannerTextChildren);
         var modalBody = createElement('div', { className: 'cmp-cookie-modal__body' }, [renderPreferenceSections()]);
@@ -486,11 +489,11 @@
             ]),
             modalBody,
             createElement('div', { className: 'cmp-cookie-modal__footer' }, [
-                createElement('div', { className: 'cmp-cookie-modal__meta text-secondary small' }, [
+                createElement('div', { className: 'cmp-cookie-modal__meta text-secondary small' }, (modalPolicyLink ? [
                     document.createTextNode('Mehr Details findest du in der '),
                     modalPolicyLink,
                     document.createTextNode('.')
-                ].concat(imprintUrl !== '' ? [document.createTextNode(' '), imprintLink()] : [])),
+                ] : []).concat(imprintUrl !== '' ? [document.createTextNode(modalPolicyLink ? ' ' : ''), imprintLink()] : [])),
                 createElement('div', { className: 'cmp-cookie-modal__actions' }, [
                     createElement('button', {
                         className: 'cmp-cookie-button cmp-cookie-button--secondary',

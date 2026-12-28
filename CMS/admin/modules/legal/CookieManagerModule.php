@@ -306,7 +306,7 @@ class CookieManagerModule
             'cookie_primary_color'   => preg_match('/^#[a-f0-9]{6}$/i', (string)($post['cookie_primary_color'] ?? '')) === 1
                 ? strtolower((string)$post['cookie_primary_color']) : '#3b82f6',
             'cookie_lifetime_days'   => (string)max(1, min(365, (int)($post['cookie_lifetime_days'] ?? 30))),
-            'cookie_policy_url'      => $this->normalizePolicyUrl((string)($post['cookie_policy_url'] ?? '/datenschutz')),
+            'cookie_policy_url'      => $this->normalizePolicyUrl((string)($post['cookie_policy_url'] ?? '')),
             'cookie_accept_text'     => $this->sanitizeText((string)($post['cookie_accept_text'] ?? 'Akzeptieren'), 80, 'Akzeptieren'),
             'cookie_reject_text'     => $this->sanitizeText((string)($post['cookie_reject_text'] ?? 'Ablehnen'), 80, 'Ablehnen'),
             'cookie_essential_text'  => $this->sanitizeText((string)($post['cookie_essential_text'] ?? 'Nur Essenzielle'), 80, 'Nur Essenzielle'),
@@ -1106,11 +1106,15 @@ class CookieManagerModule
         return $host;
     }
 
+    /**
+     * Audit 4.3.6 (REFS-18): Leer (oder ungültig) = '' = Link auf die unter Recht → Rechtstexte zugeordnete
+     * Datenschutzerklärung (Legal\LegalPageLinks), kein festes /datenschutz mehr.
+     */
     private function normalizePolicyUrl(string $url): string
     {
         $url = trim($url);
         if ($url === '') {
-            return '/datenschutz';
+            return '';
         }
 
         if (str_starts_with($url, '/')) {
@@ -1119,11 +1123,11 @@ class CookieManagerModule
 
         $sanitized = trim((string)filter_var($url, FILTER_SANITIZE_URL));
         if ($sanitized === '' || filter_var($sanitized, FILTER_VALIDATE_URL) === false) {
-            return '/datenschutz';
+            return '';
         }
 
         $scheme = strtolower((string)parse_url($sanitized, PHP_URL_SCHEME));
-        return in_array($scheme, ['http', 'https'], true) ? $sanitized : '/datenschutz';
+        return in_array($scheme, ['http', 'https'], true) ? $sanitized : '';
     }
 
     private function sanitizeText(string $value, int $maxLength, string $fallback = ''): string

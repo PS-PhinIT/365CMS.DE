@@ -30,8 +30,9 @@ if (!defined('ABSPATH')) {
  *   (Slug wie im Beitragseditor, vorhandene Zuordnungen und Namen bleiben). Danach muss niemand mehr `posts.tags` lesen (PERF-02,
  *   PERF-19); die Spalte selbst bleibt (nur hinzufügend).
  * - `schema_v29_tag_sort_at`: `post_tag_rel.sort_at` = `COALESCE(published_at, created_at)` des Beitrags.
- * - `schema_v29_visitor_keys`: rohe Sitzungskennungen in `page_views.session_id` und `core_web_vitals.session_id` sind durch
- *   Besucherschlüssel ersetzt (VisitorKey, PRIV-01). Schon gehashte Werte bleiben unverändert.
+ * - `schema_v29_visitor_keys`: rohe Sitzungskennungen in `page_views.session_id`, `core_web_vitals.session_id` und
+ *   `feature_usage.session_id` sind durch Besucherschlüssel ersetzt (VisitorKey, PRIV-01). Schon gehashte Werte bleiben
+ *   unverändert; doppelte Tageszeilen der Funktionsnutzung werden zusammengeführt.
  *
  * Laufzeit: Im Web-Request (automatische Migration beim ersten Aufruf nach dem Update, Laufzeitprüfung) laufen Indexaufbau und
  * Übernahme nur, wenn die betroffene Tabelle höchstens REQUEST_ROW_LIMIT Zeilen hat (Neuinstallation, kleine Seiten). Sonst bleiben
@@ -116,7 +117,8 @@ final class SchemaV29
             ],
             self::MARKER_VISITOR_KEYS => [
                 ['page_views', 'core_web_vitals'],
-                static fn (): bool => self::fitsInRequest($db, 'page_views') && self::fitsInRequest($db, 'core_web_vitals'),
+                static fn (): bool => self::fitsInRequest($db, 'page_views') && self::fitsInRequest($db, 'core_web_vitals')
+                    && self::fitsInRequest($db, 'feature_usage'),
                 static fn () => self::hashVisitorKeys($db),
             ],
         ];
@@ -427,19 +429,27 @@ final class SchemaV29
     }
 
     /**
-     * Rohe Sitzungskennungen in `page_views` und `core_web_vitals` durch Besucherschlüssel ersetzen (PRIV-01). Leere Werte und
-     * schon gehashte (`vk1:…`) bleiben unverändert; ein abgebrochener Lauf setzt beim nächsten Mal fort, ohne doppelt zu hashen.
+     * Rohe Sitzungskennungen in `page_views`, `core_web_vitals` und `feature_usage` durch Besucherschlüssel ersetzen (PRIV-01).
+     * Leere Werte, schon gehashte (`vk1:…`) und die Ersatzkennungen der Funktionsnutzung ohne Sitzung (`fallback-…`, ein Hash aus
+     * IP-Adresse, User-Agent und Tag) bleiben unverändert; ein abgebrochener Lauf setzt beim nächsten Mal fort, ohne doppelt zu
+     * hashen.
      *
-     * @return int geänderte Zeilen
+     * `feature_usage` hat den eindeutigen Schlüssel `(feature_key, session_id, usage_date)`: Hat dieselbe Sitzung die Funktion am
+     * selben Tag nach dem Update schon mit Besucherschlüssel genutzt, wird die Altzeile in diese Zeile übernommen (Zähler addiert,
+     * frühester erster und spätester letzter Zeitpunkt) und gelöscht. `last_used_at` bleibt beim Umschreiben erhalten (die Spalte
+     * hat ON UPDATE CURRENT_TIMESTAMP), damit die Löschfrist der Funktionsnutzung nicht neu beginnt.
+     *
+     * @return int geänderte Zeilen (umgeschrieben oder übernommen)
      */
     public static function hashVisitorKeys(Database $db): int
     {
         $changed = 0;
-        foreach (['page_views', 'core_web_vitals'] as $tableName) {
+        foreach (['page_views', 'core_web_vitals', 'feature_usage'] as $tableName) {
             $table = $db->getPrefix() . $tableName;
             if (!$db->tableExists($table)) {
                 continue;
             }
+            $featureUsage = $tableName === 'feature_usage';
             $lastId = 0;
             do {
                 $rows = $db->get_results(
@@ -452,27 +462,83 @@ final class SchemaV29
                 $lastId = (int) end($rows)->id;
                 $cases = [];
                 $params = [];
-                $ids = [];
+                $keys = [];
                 foreach ($rows as $row) {
                     $raw = (string) ($row->session_id ?? '');
-                    if ($raw === '' || VisitorKey::isKey($raw)) {
+                    if ($raw === '' || VisitorKey::isKey($raw) || ($featureUsage && str_starts_with($raw, 'fallback-'))) {
                         continue;
                     }
+                    $key = (string) VisitorKey::fromSessionId($raw);
                     $cases[] = 'WHEN ? THEN ?';
-                    array_push($params, (int) $row->id, VisitorKey::fromSessionId($raw));
-                    $ids[] = (int) $row->id;
+                    array_push($params, (int) $row->id, $key);
+                    $keys[(int) $row->id] = $key;
                 }
-                if ($ids !== []) {
+                if ($keys === []) {
+                    continue;
+                }
+                $ids = implode(',', array_keys($keys));
+                if (!$featureUsage) {
                     $changed += $db->execute(
-                        "UPDATE {$table} SET session_id = CASE id " . implode(' ', $cases) . ' ELSE session_id END
-                         WHERE id IN (' . implode(',', $ids) . ')',
+                        "UPDATE {$table} SET session_id = CASE id " . implode(' ', $cases) . " ELSE session_id END WHERE id IN ({$ids})",
                         $params
                     )->rowCount();
+                    continue;
                 }
+                // IGNORE: Zeilen, deren Schlüssel am selben Tag für dieselbe Funktion schon existiert, bleiben roh und werden
+                // unten übernommen.
+                $changed += $db->execute(
+                    "UPDATE IGNORE {$table} SET session_id = CASE id " . implode(' ', $cases) . " ELSE session_id END,
+                     last_used_at = last_used_at WHERE id IN ({$ids})",
+                    $params
+                )->rowCount();
+                $changed += self::mergeFeatureUsageDuplicates($db, $table, $keys);
             } while (count($rows) === self::BATCH);
         }
 
         return $changed;
+    }
+
+    /**
+     * Übernimmt die nach dem Umschreiben noch rohen Zeilen der Funktionsnutzung in die Zeile mit dem Besucherschlüssel.
+     *
+     * @param array<int, string> $keys ID => Besucherschlüssel
+     */
+    private static function mergeFeatureUsageDuplicates(Database $db, string $table, array $keys): int
+    {
+        $merged = 0;
+        $leftovers = $db->get_results(
+            "SELECT id, feature_key, usage_date, user_id, use_count, first_used_at, last_used_at FROM {$table}
+             WHERE id IN (" . implode(',', array_keys($keys)) . ") AND session_id NOT LIKE 'vk1:%'"
+        );
+        foreach ($leftovers as $row) {
+            $id = (int) $row->id;
+            $key = $keys[$id] ?? null;
+            if ($key === null) {
+                continue;
+            }
+            $target = (int) ($db->get_var(
+                "SELECT id FROM {$table} WHERE feature_key = ? AND session_id = ? AND usage_date = ? LIMIT 1",
+                [(string) $row->feature_key, $key, (string) $row->usage_date]
+            ) ?? 0);
+            if ($target > 0 && $target !== $id) {
+                $db->execute(
+                    "UPDATE {$table} SET use_count = use_count + ?, user_id = COALESCE(user_id, ?),
+                        first_used_at = LEAST(COALESCE(first_used_at, ?), COALESCE(?, first_used_at)),
+                        last_used_at = GREATEST(COALESCE(last_used_at, ?), COALESCE(?, last_used_at))
+                     WHERE id = ?",
+                    [(int) $row->use_count, $row->user_id, $row->first_used_at, $row->first_used_at, $row->last_used_at, $row->last_used_at, $target]
+                );
+                $merged += $db->execute("DELETE FROM {$table} WHERE id = ?", [$id])->rowCount();
+            } else {
+                // Zielzeile inzwischen weg (Löschfrist): doch umschreiben.
+                $merged += $db->execute(
+                    "UPDATE IGNORE {$table} SET session_id = ?, last_used_at = last_used_at WHERE id = ?",
+                    [$key, $id]
+                )->rowCount();
+            }
+        }
+
+        return $merged;
     }
 
     /**

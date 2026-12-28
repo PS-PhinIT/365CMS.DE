@@ -30,6 +30,7 @@ namespace CMS\Services\Webhooks;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Services\WeakEncryptionKeyException;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -240,7 +241,17 @@ final class WebhookService
             [$name, $url, json_encode($events), $userId ?: null, $now, $now]
         );
         $id = (int) $this->db->lastInsertId();
-        $secret = $this->storeNewSecret($id);
+        try {
+            $secret = $this->storeNewSecret($id);
+        } catch (\Throwable $e) {
+            // Audit 4.3.6 (PRIV-06): Ohne Geheimnis kein Empfänger (sonst bliebe ein aktiver Empfänger, dessen Zustellungen
+            // mit „Geheimnis nicht lesbar“ scheitern).
+            $this->db->execute("DELETE FROM {$this->prefix}webhook_endpoints WHERE id = ?", [$id]);
+            if ($e instanceof WeakEncryptionKeyException) {
+                return ['success' => false, 'error' => $e->getMessage()];
+            }
+            throw $e;
+        }
 
         return ['success' => true, 'id' => $id, 'secret' => $secret];
     }
@@ -293,7 +304,12 @@ final class WebhookService
             return ['success' => false, 'error' => 'Empfänger nicht gefunden.'];
         }
 
-        return ['success' => true, 'secret' => $this->storeNewSecret($id)];
+        try {
+            return ['success' => true, 'secret' => $this->storeNewSecret($id)];
+        } catch (WeakEncryptionKeyException $e) {
+            // Audit 4.3.6 (PRIV-06): Das bisherige Geheimnis bleibt unverändert.
+            return ['success' => false, 'error' => $e->getMessage()];
+        }
     }
 
     /**

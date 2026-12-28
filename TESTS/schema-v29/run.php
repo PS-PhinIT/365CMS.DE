@@ -257,6 +257,8 @@ $structure = static function (string $db) use ($pdo): array {
     array_push($rows, ...$q("SELECT CONCAT('C ', TABLE_NAME, '.', COLUMN_NAME, ' ', COLUMN_TYPE, ' null=', IS_NULLABLE, ' def=', IFNULL(COLUMN_DEFAULT, '<NULL>'), ' ', EXTRA) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = {$s}"));
     array_push($rows, ...$q("SELECT CONCAT('I ', TABLE_NAME, '.', INDEX_NAME, ' uniq=', 1 - NON_UNIQUE, ' (', GROUP_CONCAT(CONCAT(COLUMN_NAME, IFNULL(CONCAT('(', SUB_PART, ')'), '')) ORDER BY SEQ_IN_INDEX), ')') FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = {$s} GROUP BY TABLE_NAME, INDEX_NAME, NON_UNIQUE"));
     array_push($rows, ...$q("SELECT CONCAT('F ', TABLE_NAME, '.', CONSTRAINT_NAME, ' ', COLUMN_NAME, '->', REFERENCED_TABLE_NAME, '.', REFERENCED_COLUMN_NAME) FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = {$s} AND REFERENCED_TABLE_NAME IS NOT NULL"));
+    // `feature_usage` legt FeatureUsageService bei Bedarf an (kein Teil des Schemas); die Update-Prüfung legt sie mit Bestandsdaten an.
+    $rows = array_values(array_filter($rows, static fn (string $row): bool => !str_contains($row, ' cms_feature_usage')));
     sort($rows);
 
     return $rows;
@@ -376,6 +378,21 @@ try {
             $pdo->exec("INSERT INTO `{$db}`.cms_post_tag_rel (post_id, tag_id) VALUES (102, 7)");
             $pdo->exec("INSERT INTO `{$db}`.cms_page_views (page_slug, session_id, visited_at) VALUES ('a', 'sessAAA111', NOW()), ('b', 'sessAAA111', NOW()), ('c', 'sessBBB222', NOW()), ('d', NULL, NOW()), ('e', '', NOW())");
             $pdo->exec("INSERT INTO `{$db}`.cms_core_web_vitals (page_path, session_id) VALUES ('/a', 'sessAAA111'), ('/b', NULL)");
+            // Funktionsnutzung (Tabelle legt FeatureUsageService bei Bedarf an, Definition wie 4.3.5): rohe Kennung, dieselbe Sitzung
+            // am selben Tag schon mit Besucherschlüssel (nach dem Update geschrieben), Ersatzkennung ohne Sitzung.
+            $pdo->exec("CREATE TABLE IF NOT EXISTS `{$db}`.cms_feature_usage (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, feature_key VARCHAR(190) NOT NULL,
+                feature_label VARCHAR(190) NOT NULL, feature_area VARCHAR(50) NOT NULL, route_path VARCHAR(255) NOT NULL, route_group VARCHAR(120) NOT NULL DEFAULT '',
+                plugin_slug VARCHAR(120) NULL, user_id INT UNSIGNED NULL, session_id VARCHAR(128) NOT NULL, usage_date DATE NOT NULL,
+                use_count INT UNSIGNED NOT NULL DEFAULT 1, first_used_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                last_used_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, UNIQUE KEY uq_feature_session_day (feature_key, session_id, usage_date),
+                INDEX idx_area_date (feature_area, usage_date), INDEX idx_route_group (route_group), INDEX idx_user_id (user_id), INDEX idx_last_used_at (last_used_at)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+            $usage = $pdo->prepare("INSERT INTO `{$db}`.cms_feature_usage (feature_key, feature_label, feature_area, route_path, user_id, session_id, usage_date, use_count, first_used_at, last_used_at)
+                VALUES (?, 'Funktion', 'admin', '/admin/x', ?, ?, '2026-11-30', ?, ?, ?)");
+            $usage->execute(['admin.posts', 5, 'sessAAA111', 2, '2026-11-30 08:00:00', '2026-11-30 09:00:00']);
+            $usage->execute(['admin.posts', null, VisitorKey::fromSessionId('sessAAA111'), 3, '2026-11-30 10:00:00', '2026-11-30 11:00:00']);
+            $usage->execute(['admin.media', 5, 'sessBBB222', 1, '2026-11-30 07:00:00', '2026-11-30 07:30:00']);
+            $usage->execute(['admin.media', null, 'fallback-' . str_repeat('0', 40), 4, '2026-11-30 06:00:00', '2026-11-30 06:30:00']);
             // Sperrliste aus der bedarfsweisen Anlage älterer Versionen: ohne eindeutigen Schlüssel, mit Duplikaten.
             $pdo->exec("CREATE TABLE `{$db}`.cms_spam_blacklist (id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, type VARCHAR(20) NOT NULL DEFAULT 'word', value VARCHAR(255) NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, INDEX idx_type (type)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
             $pdo->exec("INSERT INTO `{$db}`.cms_spam_blacklist (type, value) VALUES ('word', 'casino'), ('word', 'casino'), ('email', 'x@spam.test'), ('ip', '198.51.100.7'), ('email', 'x@spam.test')");
@@ -391,6 +408,7 @@ try {
                 'rel' => $q("SELECT r.post_id, t.slug, r.sort_at FROM `{$db}`.cms_post_tag_rel r JOIN `{$db}`.cms_post_tags t ON t.id = r.tag_id ORDER BY r.post_id, t.slug"),
                 'page_views' => $q("SELECT page_slug, session_id FROM `{$db}`.cms_page_views ORDER BY id"),
                 'cwv' => $q("SELECT page_path, session_id FROM `{$db}`.cms_core_web_vitals ORDER BY id"),
+                'feature_usage' => $q("SELECT feature_key, user_id, session_id, use_count, first_used_at, last_used_at FROM `{$db}`.cms_feature_usage WHERE usage_date = '2026-11-30' ORDER BY feature_key, session_id"),
                 'blacklist' => $q("SELECT type, value FROM `{$db}`.cms_spam_blacklist ORDER BY id"),
             ];
         };
@@ -434,6 +452,12 @@ try {
             T::same([null, ''], [$keys[3], $keys[4]], 'page_views: NULL und leer bleiben');
             T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM `{$db}`.cms_page_views WHERE session_id LIKE 'sess%'")->fetchColumn(), 'page_views: keine rohe Sitzungskennung mehr');
             T::same([$keys[0], null], array_column($data['cwv'], 'session_id'), 'core_web_vitals: derselbe Schlüssel wie page_views, NULL bleibt');
+            T::same([
+                ['feature_key' => 'admin.media', 'user_id' => null, 'session_id' => 'fallback-' . str_repeat('0', 40), 'use_count' => '4', 'first_used_at' => '2026-11-30 06:00:00', 'last_used_at' => '2026-11-30 06:30:00'],
+                ['feature_key' => 'admin.media', 'user_id' => '5', 'session_id' => (string) $keys[2], 'use_count' => '1', 'first_used_at' => '2026-11-30 07:00:00', 'last_used_at' => '2026-11-30 07:30:00'],
+                ['feature_key' => 'admin.posts', 'user_id' => '5', 'session_id' => (string) $keys[0], 'use_count' => '5', 'first_used_at' => '2026-11-30 08:00:00', 'last_used_at' => '2026-11-30 11:00:00'],
+            ], $data['feature_usage'], 'feature_usage: Besucherschlüssel (wie page_views), Tageszeile derselben Sitzung zusammengeführt (Zähler addiert), last_used_at unverändert, Ersatzkennung bleibt');
+            T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM `{$db}`.cms_feature_usage WHERE session_id LIKE 'sess%'")->fetchColumn(), 'feature_usage: keine rohe Sitzungskennung mehr');
             T::same([['type' => 'word', 'value' => 'casino'], ['type' => 'email', 'value' => 'x@spam.test'], ['type' => 'ip', 'value' => '198.51.100.7']], $data['blacklist'], 'spam_blacklist: Duplikate entfernt, älteste Zeile bleibt');
 
             $update = $step($tmp . '/current', $db, 'update');

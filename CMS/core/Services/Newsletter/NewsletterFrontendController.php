@@ -90,7 +90,7 @@ final class NewsletterFrontendController
             $html .= '</select></p>';
         }
         $consent = NewsletterSettings::localized('consent_text', $locale);
-        $privacy = self::privacyUrl($locale);
+        $privacy = self::privacyUrl();
         $html .= '<p class="cms-newsletter-form__consent"><label><input type="checkbox" name="consent" value="1" required> ' . $e($consent)
             . ($privacy !== '' ? ' <a href="' . $e($privacy) . '">' . $t('newsletter.public.privacy') . '</a>' : '') . '</label></p>'
             . '<p><button type="submit" class="cms-newsletter-form__submit">' . $t('newsletter.public.submit') . '</button></p>';
@@ -323,13 +323,16 @@ final class NewsletterFrontendController
         return (int) $db->get_var("SELECT COUNT(*) FROM {$db->getPrefix()}newsletter_sends WHERE campaign_id = ? AND subscriber_id = ? AND status = 'sent'", [$campaignId, $subscriberId]) > 0;
     }
 
-    /** Gleiche Datenschutz-Adresse wie bei den Formularen (Einstellungen → Formulare). */
-    private static function privacyUrl(string $locale): string
+    /**
+     * Gleiche Datenschutz-Adresse wie bei den Formularen (Einstellungen → Formulare). '' = Text ohne Link (Audit 4.3.6,
+     * REFS-18: kein Rückfall auf ein festes /datenschutz, das es nicht geben muss).
+     */
+    private static function privacyUrl(): string
     {
         try {
             return \CMS\Services\Forms\FormSettings::privacyUrl();
         } catch (\Throwable) {
-            return NewsletterI18n::path('/datenschutz', $locale);
+            return '';
         }
     }
 }

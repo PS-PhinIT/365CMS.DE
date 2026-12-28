@@ -132,7 +132,8 @@ final class CoreWebVitalsService
         $viewportHeight = $this->sanitizeDimension($payload['viewport_height'] ?? null);
         $userAgent = mb_substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 500);
         $userId = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
-        $sessionId = session_id() !== '' ? session_id() : null;
+        // Audit 4.3.6 PRIV-01: Besucherschlüssel statt roher Sitzungskennung (sonst Sitzungsübernahme aus einem DB-Abzug).
+        $sessionId = VisitorKey::forCurrentSession();
 
         try {
             return $this->db->insert('core_web_vitals', [
