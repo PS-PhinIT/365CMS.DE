@@ -36,7 +36,7 @@ Die vier Befunde „hoch“:
 - **PERF-01:** Sitemap-Index ab 25.000 URLs leer, Neuaufbau bei jedem Aufruf.
 - **PERF-19:** Schlagwort-Übersicht mit HTTP 500 ab etwa 55.000 Beiträgen.
 
-**Alle bestätigten Befunde werden in 4.3.6 umgesetzt**, jede Schwere einschließlich der Hinweise.
+**Alle bestätigten Befunde sind mit 4.3.6 umgesetzt**, jede Schwere einschließlich der Hinweise.
 
 ## Arbeitspakete
 

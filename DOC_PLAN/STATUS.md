@@ -8,7 +8,7 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 
 ## Gesamtstatus
 
-| Bereich | Status am 20.12.2026 | Nächster Umfang |
+| Bereich | Status am 28.12.2026 | Nächster Umfang |
 |---|---|---|
 | Operative Workflows | ✅ auf 4.3.0 abgeglichen | Nur bei Produktänderungen fortschreiben |
 | Admin-Menü/Profile | ✅ ausgeliefert | Regressionsprüfung bei neuen Admin-Seiten |
