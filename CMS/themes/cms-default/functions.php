@@ -333,7 +333,9 @@ class MeridianCMSDefaultTheme
         echo $headTags;
         // Audit 4.3.6 (THEME-25): hreflang, og:locale und rel prev/next der Archive (vorbereitet in header.php).
         echo meridian_archive_head_tags();
-        echo '<meta name="theme-color" content="#f7f6f2">' . "\n";
+        // Audit 4.3.6 (THEME-29): Browserleiste in der Seitenfarbe aus dem Customizer; das Theme hat nur ein helles Farbschema.
+        echo '<meta name="color-scheme" content="light">' . "\n";
+        echo '<meta name="theme-color" content="' . htmlspecialchars($this->themeColor(), ENT_QUOTES, 'UTF-8') . '">' . "\n";
         $feedSettings = \CMS\Services\SettingsService::getInstance()->getGroup('feeds');
         if (!array_key_exists('enabled', $feedSettings) || filter_var($feedSettings['enabled'], FILTER_VALIDATE_BOOLEAN)) {
             $feedName = (defined('SITE_NAME') ? SITE_NAME : '365CMS') . ' – Feed';
@@ -349,6 +351,20 @@ class MeridianCMSDefaultTheme
                 }
             }
         }
+    }
+
+    /**
+     * Farbe für `<meta name="theme-color">`: Seitenhintergrund aus dem Customizer, sonst der Standard des Themes.
+     */
+    private function themeColor(): string
+    {
+        try {
+            $ground = trim((string) \CMS\Services\ThemeCustomizer::instance()->get('colors', 'ground_color', '#f7f6f2'));
+        } catch (\Throwable) {
+            $ground = '';
+        }
+
+        return preg_match('/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i', $ground) === 1 ? strtolower($ground) : '#f7f6f2';
     }
 
     // ─── Custom CSS aus Customizer ───────────────────────────────────────────
@@ -368,6 +384,8 @@ class MeridianCMSDefaultTheme
             $surface      = (string)$c->get('colors', 'surface_color',       '#ffffff');
             $surfaceTint  = (string)$c->get('colors', 'surface_tint_color',  '#f2f1ec');
             $rule         = (string)$c->get('colors', 'rule_color',          '#e2e0d8');
+            $ruleHeavy    = (string)$c->get('colors', 'rule_heavy_color',    '#c8c6bc');
+            $inputBorder  = (string)$c->get('colors', 'input_border_color',  '#8a887f');
             $headerBg     = (string)$c->get('colors', 'header_bg_color',     '#ffffff');
             $stripe       = (string)$c->get('colors', 'header_stripe_color', '#1a1a18');
             $linkColor    = (string)$c->get('colors', 'link_color',          $accent);
@@ -452,6 +470,8 @@ class MeridianCMSDefaultTheme
             $surface     = meridian_css_color($surface, '#ffffff');
             $surfaceTint = meridian_css_color($surfaceTint, '#f2f1ec');
             $rule        = meridian_css_color($rule, '#e2e0d8');
+            $ruleHeavy   = meridian_css_color($ruleHeavy, '#c8c6bc');
+            $inputBorder = meridian_css_color($inputBorder, '#8a887f');
             $headerBg    = meridian_css_color($headerBg, '#ffffff');
             $stripe      = meridian_css_color($stripe, '#1a1a18');
             $linkColor   = meridian_css_color($linkColor, $accent);
@@ -470,6 +490,10 @@ class MeridianCMSDefaultTheme
             $accentText = $this->ensureReadableTextColor($accent, $textBackgrounds);
             $linkColor = $this->ensureReadableTextColor($linkColor, $textBackgrounds);
             $linkHover = $this->ensureReadableTextColor($linkHover, $textBackgrounds);
+            // Audit 4.3.6 (THEME-08): Eingabefelder erkennt man nur an ihrem Rahmen. Er braucht gegen Feld und Umgebung
+            // mindestens 3:1 (WCAG 1.4.11): Fläche, Seitengrund und getönte Fläche (Kommentarformular, Suchkopf der Suchseite);
+            // zu helle Customizer-Werte werden abgedunkelt.
+            $inputBorder = $this->ensureReadableTextColor($inputBorder, [$surface, $ground, $surfaceTint], 3.0);
 
             echo ':root {' . "\n";
             echo '  --accent:           ' . $esc($accent)       . ";\n";
@@ -485,7 +509,8 @@ class MeridianCMSDefaultTheme
             echo '  --surface:          ' . $esc($surface)      . ";\n";
             echo '  --surface-tint:     ' . $esc($surfaceTint)  . ";\n";
             echo '  --rule:             ' . $esc($rule)         . ";\n";
-            echo '  --rule-heavy:       ' . $esc($rule)         . ";\n";
+            echo '  --rule-heavy:       ' . $esc($ruleHeavy)    . ";\n";
+            echo '  --input-border:     ' . $esc($inputBorder)  . ";\n";
             echo '  --tag-bg:           ' . $esc($surfaceTint)  . ";\n";
             echo '  --tag-color:        ' . $esc($inkMuted)     . ";\n";
             echo '  --max:              ' . $maxWidth           . "px;\n";

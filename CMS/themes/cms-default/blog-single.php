@@ -374,6 +374,8 @@ $relatedPosts = ($showRelated && function_exists('meridian_get_related_posts'))
               $commentCsrf = \CMS\Security::instance()->generateToken('comment_' . ($post->id ?? 0));
           }
         ?>
+        <?php // Audit 4.3.6 (THEME-05): Beschriftungen per for/id mit den Feldern verknüpft; die ID enthält die Beitrags-ID. ?>
+        <?php $commentFieldSuffix = (int) ($post->id ?? 0); ?>
         <form method="post" action="<?php echo SITE_URL; ?>/comments/post">
            <input type="hidden" name="post_id" value="<?php echo (int) ($post->id ?? 0); ?>">
            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($commentCsrf, ENT_QUOTES, 'UTF-8'); ?>">
@@ -381,9 +383,9 @@ $relatedPosts = ($showRelated && function_exists('meridian_get_related_posts'))
            <div class="visually-hidden" aria-hidden="true"><label>Website <input type="text" name="url" value="" tabindex="-1" autocomplete="off"></label></div>
            <input type="hidden" name="comment_started_at" value="<?php echo htmlspecialchars($commentStartedAt, ENT_QUOTES, 'UTF-8'); ?>">
            <div class="form-2col">
-              <div class="form-field"><label><?php echo esc_html(meridian_t('theme.comments.name')); ?> <span class="form-required">*</span></label><input type="text" name="author" placeholder="<?php echo esc_attr(meridian_t('theme.comments.name_placeholder')); ?>" required maxlength="100" autocomplete="name" value="<?php echo htmlspecialchars($commentFormValues['author'], ENT_QUOTES, 'UTF-8'); ?>"<?php echo $isLoggedInCommentAuthor ? ' readonly' : ''; ?>></div>
-              <div class="form-field"><label><?php echo esc_html(meridian_t('theme.comments.email')); ?> <span class="form-required">*</span></label><input type="email" name="email" placeholder="<?php echo esc_attr(meridian_t('theme.comments.email_placeholder')); ?>" required maxlength="200" autocomplete="email" value="<?php echo htmlspecialchars($commentFormValues['email'], ENT_QUOTES, 'UTF-8'); ?>"<?php echo $isLoggedInCommentAuthor ? ' readonly' : ''; ?>></div>
-              <div class="form-field form-full"><label><?php echo esc_html(meridian_t('theme.comments.comment')); ?> <span class="form-required">*</span></label><textarea name="comment" placeholder="<?php echo esc_attr(meridian_t('theme.comments.comment_placeholder')); ?>" required maxlength="5000"><?php echo htmlspecialchars($commentFormValues['comment'], ENT_QUOTES, 'UTF-8'); ?></textarea></div>
+              <div class="form-field"><label for="comment-author-<?php echo $commentFieldSuffix; ?>"><?php echo esc_html(meridian_t('theme.comments.name')); ?> <span class="form-required" aria-hidden="true">*</span></label><input type="text" id="comment-author-<?php echo $commentFieldSuffix; ?>" name="author" placeholder="<?php echo esc_attr(meridian_t('theme.comments.name_placeholder')); ?>" required maxlength="100" autocomplete="name" value="<?php echo htmlspecialchars($commentFormValues['author'], ENT_QUOTES, 'UTF-8'); ?>"<?php echo $isLoggedInCommentAuthor ? ' readonly' : ''; ?>></div>
+              <div class="form-field"><label for="comment-email-<?php echo $commentFieldSuffix; ?>"><?php echo esc_html(meridian_t('theme.comments.email')); ?> <span class="form-required" aria-hidden="true">*</span></label><input type="email" id="comment-email-<?php echo $commentFieldSuffix; ?>" name="email" placeholder="<?php echo esc_attr(meridian_t('theme.comments.email_placeholder')); ?>" required maxlength="200" autocomplete="email" value="<?php echo htmlspecialchars($commentFormValues['email'], ENT_QUOTES, 'UTF-8'); ?>"<?php echo $isLoggedInCommentAuthor ? ' readonly' : ''; ?>></div>
+              <div class="form-field form-full"><label for="comment-text-<?php echo $commentFieldSuffix; ?>"><?php echo esc_html(meridian_t('theme.comments.comment')); ?> <span class="form-required" aria-hidden="true">*</span></label><textarea id="comment-text-<?php echo $commentFieldSuffix; ?>" name="comment" placeholder="<?php echo esc_attr(meridian_t('theme.comments.comment_placeholder')); ?>" required maxlength="5000"><?php echo htmlspecialchars($commentFormValues['comment'], ENT_QUOTES, 'UTF-8'); ?></textarea></div>
            </div>
            <?php if ($isLoggedInCommentAuthor): ?>
            <label class="checkbox-label" style="margin-bottom: .9rem;">

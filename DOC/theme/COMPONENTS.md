@@ -88,6 +88,8 @@ Gestaltung (`style.css`): Badge weiß auf `#9a3412` (Kontrast 7,3:1), mindestens
 
 Das Update-Badge (`meridian_post_update_badge()`) übersetzt seinen Text seit 4.3.5 über `theme.post.update_badge` (Englisch ebenfalls „UPDATE“).
 
+Formulare in `blog.php` und `blog-single.php` (seit 4.3.6): Die Felder des Kommentarformulars tragen IDs mit der Beitrags-ID (`comment-author-<id>`, `comment-email-<id>`, `comment-text-<id>`), ihre `<label for>` verweisen darauf; das Sternchen der Pflichtfelder ist für Screenreader verborgen (`aria-hidden`), die Pflicht kündigt `required` an. Das Suchfeld der Blog-Sidebar hat ein `aria-label` (Text aus `theme.search.articles_placeholder`). Eigene Vorlagen, die diese Formulare überschreiben, sollten die Verknüpfung beibehalten.
+
 Die Theme-Klasse `MeridianCMSDefaultTheme` registriert: Preconnect/Fonts/Styles/Meta/Custom-Styles/Custom-Header-Code im `head` (Prioritäten 1–99), Skripte und Theme-Cookie-Banner in `before_footer`, Menüpositionen über `register_menu_locations` und Standardmenüs in `cms_init`.
 
 ### Wiederverwendbare Core-Komponenten

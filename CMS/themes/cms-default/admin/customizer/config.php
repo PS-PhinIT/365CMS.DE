@@ -220,6 +220,18 @@ return [
                 'type' => 'color',
                 'default' => '#e2e0d8',
             ],
+            'rule_heavy_color' => [
+                'label' => 'Kräftige Linien',
+                'description' => 'Rahmen von Schaltflächen, Schlagwörtern und Seitenzahlen.',
+                'type' => 'color',
+                'default' => '#c8c6bc',
+            ],
+            'input_border_color' => [
+                'label' => 'Rahmen der Eingabefelder',
+                'description' => 'Rahmen von Such-, Kommentar- und Formularfeldern. Zu helle Werte (unter 3:1 gegen Fläche, Seitenhintergrund oder getönte Fläche) werden automatisch abgedunkelt.',
+                'type' => 'color',
+                'default' => '#8a887f',
+            ],
             'header_bg_color' => [
                 'label' => 'Header-Hintergrundfarbe',
                 'type' => 'color',
