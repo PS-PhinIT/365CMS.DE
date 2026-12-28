@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Performance
 
-> **Stand:** 2026-12-28 | **Version:** 4.3.8 | **Status:** Stable
+> **Stand:** 2026-12-28 | **Version:** 4.3.9 | **Status:** Stable
 
 ## English (summary)
 
@@ -17,7 +17,7 @@ This folder documents the admin area **Performance** (core module `performance`)
 | Performance-Einstellungen | `/admin/performance-settings` |
 | Session-Verwaltung | `/admin/performance-sessions` |
 
-Alle Seiten: [PERFORMANCE.md](PERFORMANCE.md). Messung im Frontend (Core Web Vitals): [../seo/ANALYTICS.md](../seo/ANALYTICS.md). Antwortzeiten und Systemlast: [../diagnose/DIAGNOSE.md](../diagnose/DIAGNOSE.md).
+Alle Seiten: [PERFORMANCE.md](PERFORMANCE.md). Messung im Frontend (Core Web Vitals): [../seo/ANALYTICS.md](../seo/ANALYTICS.md). Antwortzeiten: [../diagnose/DIAGNOSE.md](../diagnose/DIAGNOSE.md).
 
 **Sicherheitsnetz:** Cache-Bereinigung, Datenbankwartung und WebP-Konvertierung lassen sich innerhalb einer Stunde zurückrollen (Snapshots unter `CMS/backups/performance-rollbacks/`).
 

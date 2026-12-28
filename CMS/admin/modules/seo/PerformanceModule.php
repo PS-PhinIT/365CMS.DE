@@ -15,6 +15,7 @@ use CMS\Services\Media\WebpConversionService;
 use CMS\Services\MediaService;
 use CMS\Services\OpcacheWarmupService;
 use CMS\Services\PerformanceSafetyNetService;
+use CMS\Services\RevisionMaintenanceService;
 
 if (!class_exists('PerformanceModule', false)) {
 
@@ -29,8 +30,11 @@ final class PerformanceModule
 
     private const CAPACITY_WARNING_FREE_BYTES = 1073741824;
     private const CAPACITY_CRITICAL_FREE_BYTES = 536870912;
-    private const CAPACITY_WARNING_LOAD = 4.0;
-    private const CAPACITY_CRITICAL_LOAD = 8.0;
+    /** Ab dieser freien Menge ist eine hohe prozentuale Belegung kein Engpass (große Platten gemeinsamer Server). */
+    private const CAPACITY_RELAXED_FREE_BYTES = 21474836480;
+    /** InnoDB hält in größeren Tabellen 4 bis 7 MB frei; OPTIMIZE lohnt sich erst darüber. */
+    private const OPTIMIZE_MIN_FREE_BYTES = 8388608;
+    private const OPTIMIZE_MIN_FREE_SHARE = 0.1;
     private const ACTIVE_QUEUE_LOCK_WINDOW_MINUTES = 15;
     private const MEDIA_JOB_STATUS_MAX_FILE_BYTES = 1048576;
     private const BROWSER_CACHE_TTL_OPTIONS = ['259200', '604800', '2678400'];
@@ -220,6 +224,7 @@ final class PerformanceModule
             'warmup_opcache' => $this->warmupOpcache(),
             'optimize_database' => $this->optimizeDatabase(),
             'repair_tables' => $this->repairDatabase(),
+            'prune_revisions' => $this->pruneRevisions($post),
             'rollback_database_maintenance' => $this->rollbackDatabaseMaintenance(),
             'clear_expired_sessions' => $this->clearExpiredSessions(),
             'convert_media_to_webp' => $this->convertMediaLibraryToWebp($post),
@@ -411,6 +416,7 @@ final class PerformanceModule
             'performance.cache.warmup_opcache' => ['section' => 'cache', 'action' => 'warmup_opcache'],
             'performance.database.optimize' => ['section' => 'database', 'action' => 'optimize_database'],
             'performance.database.repair' => ['section' => 'database', 'action' => 'repair_tables'],
+            'performance.database.prune_revisions' => ['section' => 'database', 'action' => 'prune_revisions'],
             'performance.database.rollback' => ['section' => 'database', 'action' => 'rollback_database_maintenance'],
             'performance.sessions.clear_expired' => ['section' => 'sessions', 'action' => 'clear_expired_sessions'],
             'performance.media.convert_webp' => ['section' => 'media', 'action' => 'convert_media_to_webp'],
@@ -466,6 +472,7 @@ final class PerformanceModule
             'warmup_opcache' => 'OPcache-Warmup',
             'optimize_database' => 'Tabellen optimieren',
             'repair_tables' => 'Tabellen prüfen & reparieren',
+            'prune_revisions' => 'Alte Revisionen bereinigen',
             'rollback_database_maintenance' => 'DB-Wartung zurückrollen',
             'clear_expired_sessions' => 'Abgelaufene Sessions bereinigen',
             'convert_media_to_webp' => 'Medien zu WebP konvertieren',
@@ -586,6 +593,7 @@ final class PerformanceModule
         }
 
         return match ($action) {
+            'prune_revisions' => ['revision_keep' => (int) ($post['revision_keep'] ?? 0)],
             'save_cache_settings' => ['settings_scope' => 'cache'],
             'save_media_settings' => ['settings_scope' => 'media'],
             'save_session_settings' => ['settings_scope' => 'sessions'],
@@ -940,6 +948,7 @@ final class PerformanceModule
         $totalSize = 0;
         $totalOverhead = 0;
 
+        $this->refreshTableStatistics();
         try {
             // 4.3.6 (INJECT-02): `_` im Präfix maskiert (ESCAPE '!') und jede Zeile exakt nachgeprüft; `cms_%` zählte bis 4.3.5
             // auch Tabellen anderer Installationen (`cms2_posts`) mit, und die Wartungsvorschau listete sie. Spalten mit Alias:
@@ -967,9 +976,11 @@ final class PerformanceModule
         $tableMetrics = [];
         $optimizeSupportedEngines = ['INNODB', 'MYISAM', 'ARCHIVE'];
         $repairSupportedEngines = ['MYISAM', 'ARCHIVE', 'CSV'];
-        $optimizeSupportedCount = 0;
         $repairSupportedCount = 0;
-        $tablesWithOverhead = 0;
+        $optimizeTables = [];
+        $recoverableBytes = 0;
+        $revisionBytes = 0;
+        $revisionTables = array_map(fn (string $table): string => $this->prefix . $table, array_keys(RevisionMaintenanceService::TABLES));
         foreach ($tables as $table) {
             $size = (int)($table->data_length ?? 0) + (int)($table->index_length ?? 0);
             $overhead = (int)($table->data_free ?? 0);
@@ -979,28 +990,32 @@ final class PerformanceModule
             $totalSize += $size;
             $totalOverhead += $overhead;
 
-            if ($optimizeSupported) {
-                $optimizeSupportedCount++;
-            }
             if ($repairSupported) {
                 $repairSupportedCount++;
             }
-            if ($overhead > 0) {
-                $tablesWithOverhead++;
+            $name = (string)($table->table_name ?? '');
+            $optimizeRecommended = $optimizeSupported && self::isOptimizeWorthwhile($engine, $size, $overhead);
+            if ($optimizeRecommended) {
+                $optimizeTables[] = $name;
+                $recoverableBytes += $overhead;
+            }
+            if (in_array($name, $revisionTables, true)) {
+                $revisionBytes += $size;
             }
 
             $tableMetrics[] = [
-                'name' => (string)($table->table_name ?? ''),
+                'name' => $name,
                 'engine' => $engine !== '' ? $engine : 'UNKNOWN',
                 'rows' => (int)($table->table_rows ?? 0),
                 'size' => $size,
                 'overhead' => $overhead,
-                'optimize_supported' => $optimizeSupported,
+                'optimize_recommended' => $optimizeRecommended,
                 'repair_supported' => $repairSupported,
             ];
         }
 
-        $revisionCount = (int)($this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}page_revisions") ?? 0);
+        // 4.3.9: Beiträge und Seiten; bis 4.3.8 zählten nur die Revisionen der Seiten.
+        $revisions = (new RevisionMaintenanceService($this->db))->counts();
         $expiredSessions = (int)($this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}sessions WHERE expires_at IS NOT NULL AND expires_at <= NOW()") ?? 0);
         $expiredCache = (int)($this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}cache WHERE expires_at IS NOT NULL AND expires_at <= NOW()") ?? 0);
         $failedLoginActions = \CMS\Security::FAILED_LOGIN_ACTIONS;
@@ -1011,13 +1026,14 @@ final class PerformanceModule
         ) ?? 0);
 
         $healthScore = 100;
-        if ($totalOverhead > 20 * 1024 * 1024) {
+        if ($recoverableBytes > 20 * 1024 * 1024) {
             $healthScore -= 20;
         }
-        if ($revisionCount > 500) {
+        if ($revisionBytes > 50 * 1024 * 1024 && $revisionBytes > $totalSize / 3 && $revisions['removable'][10] > 0) {
             $healthScore -= 10;
         }
-        if ($expiredSessions > 0 || $expiredCache > 0) {
+        // Sitzungen löscht der tägliche Löschlauf einen Tag nach Ablauf; einzelne abgelaufene Einträge sind normal.
+        if ($expiredSessions > 1000 || $expiredCache > 100) {
             $healthScore -= 10;
         }
 
@@ -1026,21 +1042,41 @@ final class PerformanceModule
             'total_size_bytes' => $totalSize,
             'total_overhead_bytes' => $totalOverhead,
             'table_count' => count($tableMetrics),
-            'top_tables' => array_slice($tableMetrics, 0, 8),
-            'maintenance_plan' => array_slice($tableMetrics, 0, 12),
+            'top_tables' => array_slice($tableMetrics, 0, 15),
+            'recoverable_bytes' => $recoverableBytes,
             'maintenance_preview' => [
-                'optimize_supported_count' => $optimizeSupportedCount,
                 'repair_supported_count' => $repairSupportedCount,
-                'optimize_skipped_count' => max(0, count($tableMetrics) - $optimizeSupportedCount),
-                'repair_skipped_count' => max(0, count($tableMetrics) - $repairSupportedCount),
-                'tables_with_overhead' => $tablesWithOverhead,
+                'optimize_tables' => $optimizeTables,
                 'rollback_window_seconds' => $this->safetyNetService->getRollbackWindowSeconds(),
             ],
-            'revision_count' => $revisionCount,
+            'revisions' => $revisions + ['size_bytes' => $revisionBytes],
             'expired_sessions' => $expiredSessions,
             'expired_cache_entries' => $expiredCache,
             'failed_logins_last_24h' => $failedLogins24h,
         ];
+    }
+
+    /** Lohnt sich OPTIMIZE TABLE? Der freie Platz einer InnoDB-Tabelle bis etwa 7 MB ist Reserve und kommt sofort wieder. */
+    public static function isOptimizeWorthwhile(string $engine, int $size, int $free): bool
+    {
+        if ($engine !== 'INNODB') {
+            return $free > 0;
+        }
+
+        return $free >= self::OPTIMIZE_MIN_FREE_BYTES && $free >= $size * self::OPTIMIZE_MIN_FREE_SHARE;
+    }
+
+    /** MySQL 8 puffert Tabellengrößen bis zu 24 Stunden; nach einer Wartung stünden sonst die alten Werte da. */
+    private function refreshTableStatistics(): void
+    {
+        try {
+            $pdo = $this->db->getPdo();
+            if (stripos((string) $pdo->getAttribute(\PDO::ATTR_SERVER_VERSION), 'mariadb') === false) {
+                $pdo->exec('SET SESSION information_schema_stats_expiry = 0');
+            }
+        } catch (\Throwable) {
+            // MySQL 5.7 kennt die Variable nicht und puffert auch nicht.
+        }
     }
 
     private function getSessionMetrics(): array
@@ -1132,7 +1168,7 @@ final class PerformanceModule
                 ];
             }
 
-            if ($diskUsedPercent !== null && $diskUsedPercent >= 90.0) {
+            if ($diskUsedPercent !== null && $diskUsedPercent >= 90.0 && (int) $diskFree < self::CAPACITY_RELAXED_FREE_BYTES) {
                 $warnings[] = [
                     'level' => $diskUsedPercent >= 95.0 ? 'danger' : 'warning',
                     'title' => 'Hohe Disk-Auslastung',
@@ -1141,22 +1177,8 @@ final class PerformanceModule
             }
         }
 
-        $loadOneMinute = $loadAverage['one_minute'];
-        if ($loadOneMinute !== null) {
-            if ($loadOneMinute >= self::CAPACITY_CRITICAL_LOAD) {
-                $warnings[] = [
-                    'level' => 'danger',
-                    'title' => 'Hohe Systemlast',
-                    'detail' => '1-Minuten-Load liegt bei ' . number_format($loadOneMinute, 2, ',', '.') . '.',
-                ];
-            } elseif ($loadOneMinute >= self::CAPACITY_WARNING_LOAD) {
-                $warnings[] = [
-                    'level' => 'warning',
-                    'title' => 'Erhöhte Systemlast',
-                    'detail' => '1-Minuten-Load liegt bei ' . number_format($loadOneMinute, 2, ',', '.') . '.',
-                ];
-            }
-        }
+        // 4.3.9: Die Last gilt für den ganzen Server. Auf gemeinsam genutzten Systemen ist sie dauerhaft hoch und sagt nichts
+        // über diese Website aus; sie wird nur angezeigt und nicht bewertet (bis 4.3.8 feste Grenzen 4 und 8).
 
         if ($activeJobs !== []) {
             $warnings[] = [
@@ -1191,7 +1213,8 @@ final class PerformanceModule
             'active_jobs' => $activeJobs,
             'active_job_count' => count($activeJobs),
             'warnings' => $warnings,
-            'confirm_suffix' => $this->buildCapacityConfirmSuffix($diskFree !== false ? (int) $diskFree : null, $diskUsedPercent, $recommendedFreeBytes, $loadAverage, $activeJobs),
+            // Hinweis im Bestätigungsdialog, nur bei Warnungen.
+            'confirm_suffix' => $warnings !== [] ? ' Achtung: ' . implode(', ', array_column($warnings, 'title')) . '.' : '',
         ];
     }
 
@@ -1348,28 +1371,6 @@ final class PerformanceModule
         }
 
         return $this->tableExistsCache[$tableName];
-    }
-
-    /**
-     * @param array{one_minute:?float,five_minutes:?float,fifteen_minutes:?float} $loadAverage
-     * @param list<array<string, string>> $activeJobs
-     */
-    private function buildCapacityConfirmSuffix(?int $diskFreeBytes, ?float $diskUsedPercent, int $recommendedFreeBytes, array $loadAverage, array $activeJobs): string
-    {
-        $lines = [
-            '- Freier Speicher: ' . ($diskFreeBytes !== null ? $this->formatBytes($diskFreeBytes) : 'unbekannt'),
-            '- Empfohlener Puffer: ' . $this->formatBytes($recommendedFreeBytes),
-            '- Disk-Auslastung: ' . ($diskUsedPercent !== null ? number_format($diskUsedPercent, 1, ',', '.') . ' %' : 'unbekannt'),
-            '- Last (1m): ' . ($loadAverage['one_minute'] !== null ? number_format((float) $loadAverage['one_minute'], 2, ',', '.') : 'nicht verfügbar'),
-        ];
-
-        if ($activeJobs === []) {
-            $lines[] = '- Aktive Hintergrundjobs: keine erkannt';
-        } else {
-            $lines[] = '- Aktive Hintergrundjobs: ' . implode(' · ', array_map(static fn(array $job): string => (string) ($job['label'] ?? 'Job'), $activeJobs));
-        }
-
-        return "\n\nPre-Check:\n" . implode("\n", $lines);
     }
 
     private function clearAllCacheLayers(): array
@@ -1551,8 +1552,10 @@ final class PerformanceModule
         try {
             $metrics = $this->getDatabaseMetrics();
             $preview = $metrics['maintenance_preview'] ?? [];
-            if ((int)($preview['optimize_supported_count'] ?? 0) <= 0) {
-                return ['success' => false, 'error' => 'Es wurden keine unterstützten Tabellen für OPTIMIZE TABLE gefunden.'];
+            // 4.3.9: nur Tabellen mit rückgewinnbarem Platz; bis 4.3.8 baute der Lauf jede Tabelle neu auf.
+            $tables = (array)($preview['optimize_tables'] ?? []);
+            if ($tables === []) {
+                return ['success' => true, 'message' => 'Nichts zu optimieren: Keine Tabelle hat nennenswert freien Platz. Es wurde kein Backup angelegt.'];
             }
 
             $snapshot = $this->safetyNetService->createDatabaseSnapshot('optimize_database');
@@ -1561,7 +1564,7 @@ final class PerformanceModule
             }
 
             $snapshotInfo = is_array($snapshot['snapshot'] ?? null) ? $snapshot['snapshot'] : [];
-            $result = $this->systemService->optimizeTables();
+            $result = $this->systemService->optimizeTables($tables);
             $success = 0;
             $skipped = 0;
             $failed = 0;
@@ -1595,6 +1598,65 @@ final class PerformanceModule
                 'success' => $failed === 0 || $success > 0 || $skipped > 0,
                 'message' => sprintf('%d Tabelle(n) optimiert, %d übersprungen, %d fehlgeschlagen.', $success, $skipped, $failed) . $this->buildDatabaseRollbackHint($snapshotInfo),
             ];
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /** @param array<string, mixed> $post */
+    private function pruneRevisions(array $post): array
+    {
+        $keep = (int)($post['revision_keep'] ?? 0);
+        if (!in_array($keep, RevisionMaintenanceService::KEEP_OPTIONS, true)) {
+            return ['success' => false, 'error' => 'Bitte wählen, wie viele Revisionen bleiben sollen.'];
+        }
+
+        $lock = MigrationManager::acquireSchemaLockForAction('admin:performance-revisions');
+        if (!$lock instanceof JobLock) {
+            return $lock;
+        }
+        try {
+            $service = new RevisionMaintenanceService($this->db);
+            if ($service->counts()['removable'][$keep] === 0) {
+                return ['success' => true, 'message' => sprintf('Nichts zu bereinigen: Kein Beitrag und keine Seite hat mehr als %d Revisionen.', $keep)];
+            }
+
+            $snapshot = $this->safetyNetService->createDatabaseSnapshot('prune_revisions');
+            if (empty($snapshot['success'])) {
+                return ['success' => false, 'error' => (string)($snapshot['error'] ?? 'Vor der Datenbank-Wartung konnte kein Backup erstellt werden.')];
+            }
+            $snapshotInfo = is_array($snapshot['snapshot'] ?? null) ? $snapshot['snapshot'] : [];
+
+            $deleted = $service->prune($keep);
+            // InnoDB gibt den Platz gelöschter Zeilen erst beim Neuaufbau an das Dateisystem zurück.
+            $optimized = $this->systemService->optimizeTables(array_map(fn (string $table): string => $this->prefix . $table, array_keys(RevisionMaintenanceService::TABLES)));
+            $failed = count(array_filter($optimized, static fn (array $row): bool => empty($row['success']) && empty($row['skipped'])));
+
+            AuditLogger::instance()->log(
+                AuditLogger::CAT_SYSTEM,
+                'performance.database.prune_revisions',
+                'Alte Revisionen bereinigt',
+                'database',
+                null,
+                [
+                    'keep' => $keep,
+                    'deleted_count' => $deleted,
+                    'optimize_failed_count' => $failed,
+                    'backup_name' => $this->sanitizeAuditString((string)($snapshotInfo['backup_name'] ?? ''), 120),
+                ],
+                'warning'
+            );
+
+            return [
+                'success' => true,
+                'message' => sprintf('%s Revisionen gelöscht, je Inhalt bleiben die neuesten %d.', number_format($deleted, 0, ',', '.'), $keep)
+                    . ($failed > 0 ? ' Der freie Platz konnte nicht vollständig zurückgegeben werden.' : '')
+                    . $this->buildDatabaseRollbackHint($snapshotInfo),
+            ];
+        } catch (\Throwable $e) {
+            \CMS\Logger::instance()->withChannel('performance')->error('Revisionen konnten nicht bereinigt werden.', ['exception' => $e]);
+
+            return ['success' => false, 'error' => 'Die Revisionen konnten nicht vollständig bereinigt werden. Details stehen im Protokoll.'];
         } finally {
             $lock->release();
         }

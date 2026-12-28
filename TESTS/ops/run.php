@@ -817,7 +817,7 @@ T::run('Audit 4.3 Rest: REPAIR/OPTIMIZE TABLE nur unter der Sperre schema (Perfo
 
     // Admin-Aktionen: Sperre vor Vorschau, Snapshot und OPTIMIZE/REPAIR, Freigabe in finally.
     $performance = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/admin/modules/seo/PerformanceModule.php');
-    foreach ([['optimizeDatabase', 'admin:performance-optimize', 'optimizeTables()'], ['repairDatabase', 'admin:performance-repair', 'repairTables()']] as [$method, $source, $call]) {
+    foreach ([['optimizeDatabase', 'admin:performance-optimize', 'optimizeTables($tables)'], ['repairDatabase', 'admin:performance-repair', 'repairTables()']] as [$method, $source, $call]) {
         $start = (int) strpos($performance, 'private function ' . $method . '(): array');
         $body = substr($performance, $start, (int) strpos($performance, "\n    private function ", $start + 10) - $start);
         $lockAt = strpos($body, "acquireSchemaLockForAction('{$source}')");
