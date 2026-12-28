@@ -127,7 +127,12 @@ $passwordPolicyHint = meridian_t('theme.auth.password_policy');
                     <label class="checkbox-label">
                         <input type="checkbox" name="terms" value="1" required>
                         <?php echo esc_html(meridian_t('theme.auth.terms_prefix')); ?>
-                        <a href="<?php echo SITE_URL; ?>/agb" target="_blank"><?php echo esc_html(meridian_t('theme.auth.terms_link')); ?></a>
+                        <?php
+                        // Audit 4.3.6 (THEME-11): Nutzungsbedingungen nur verlinken, wenn die Seite „agb“ veröffentlicht ist (sonst 404), unter
+                        // /en die englische Fassung bzw. die deutsche Seite.
+                        $registerTermsUrl = meridian_localized_page_url('/agb');
+                        ?>
+                        <?php if ($registerTermsUrl !== null): ?><a href="<?php echo htmlspecialchars($registerTermsUrl, ENT_QUOTES, 'UTF-8'); ?>" target="_blank"><?php echo esc_html(meridian_t('theme.auth.terms_link')); ?></a><?php else: ?><?php echo esc_html(meridian_t('theme.auth.terms_link')); ?><?php endif; ?>
                         <?php echo esc_html(meridian_t('theme.auth.terms_and')); ?>
                         <a href="<?php echo SITE_URL; ?>/datenschutz" target="_blank"><?php echo esc_html(meridian_t('theme.auth.privacy_link')); ?></a>.
                         <span style="color:#ef4444;">*</span>

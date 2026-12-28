@@ -5,16 +5,18 @@
  *
  * Geprüft wird:
  *  - CORE-04: Crawl von `/en/` (Tiefe 3) ohne interne 404 und ohne Weiterleitung; nur Beiträge mit englischer Fassung, Titel
- *    aus `title_en`; Seitenleiste und verwandte Beiträge ebenso;
+ *    aus `title_en`; Seitenleiste und verwandte Beiträge (auch über Zusatzkategorien) ebenso; Startseite im Landing-Modus,
+ *    Rückfallvorlage index.php (/en/authors, /en/sitemap); Kategorielinks mit englischem Slug;
  *  - THEME-11: Standardziele (Startseite, Blog, Suche, Feed, Breadcrumbs) unter `/en` mit Sprachpräfix; Seed-Menüs neuer
  *    Installationen mit präfixfähigen Zielen; gespeicherte Menüs bleiben unverändert;
  *  - THEME-10, THEME-22: keine deutschen Standardtexte in Kopf und Fuß unter `/en` (auch angemeldet);
- *  - REFS-20: mobiles Menü ohne Anmeldung mit genau einem Login-Link, angemeldet ohne Login-Link;
+ *  - REFS-20: mobiles Menü ohne Anmeldung mit genau einem Login-Link, angemeldet ohne Login-Link (auch mit gespeicherten
+ *    Anmelde-/Registrieren-Einträgen bestehender Installationen);
  *  - THEME-19: RSS-Symbol im Fuß nur bei aktiven Feeds, unter `/en` der englische Feed;
  *  - THEME-06: Beitrag ohne Kategorie verlinkt kein `/kategorie/blog`;
- *  - THEME-25: Archive mit hreflang-Paar, Meta-Beschreibung, og:locale und rel prev/next;
+ *  - THEME-25: Archive mit hreflang-Paar, Meta-Beschreibung (Tag-Beschreibung aus cms_post_tags), og:locale und rel prev/next;
  *  - THEME-12: Legacy-Cookie-Banner mit `hidden` und in der Seitensprache;
- *  - THEME-27: Legacy-Anmeldevorlagen (auth_slug_mode = legacy) in der Seitensprache.
+ *  - THEME-27: Legacy-Anmeldevorlagen (auth_slug_mode = legacy) in der Seitensprache; /agb im Registrierungsformular nur mit Seite.
  *
  * Aufruf nur über `run.php` (oder direkt): `CMS_TEST_DB_HOST=… CMS_TEST_DB_USER=… CMS_TEST_DB_PASS=… php TESTS/theme-contract/http.php`.
  * Ohne Datenbank: Hinweis, Exit 0.
@@ -302,6 +304,14 @@ $date = date('Y-m-d H:i:s', $now - 2 * 3600);
 $insert->execute([10, 'Ohne Kategorie', null, 'ohne-kategorie', null, '<p>Ohne Kategorie</p>', null, 'Kurzfassung ohne Kategorie', null, 'published', null, '', 1, $date, $date]);
 $pdo->exec('INSERT INTO cms_post_category_rel (post_id, category_id) VALUES (1, 2), (2, 2), (3, 2), (4, 2), (5, 1), (6, 1), (7, 1), (8, 1), (9, 1)');
 $pdo->exec('INSERT INTO cms_post_tag_rel (post_id, tag_id) VALUES (1, 1), (2, 1), (3, 1), (4, 1), (5, 1), (6, 1), (7, 1), (8, 1), (9, 1)');
+// Verwandte Beiträge (CORE-04): Beitrag 11 hat die Hauptkategorie „Werkzeuge“ und gehört nur über post_category_rel zu „Technik“;
+// Beitrag 12 hat mit „Technik“ nichts zu tun. Beide mit englischer Fassung und deutschem Titel, der unter /en nicht erscheinen darf.
+$pdo->exec("INSERT INTO cms_post_categories (id, name, slug, slug_en, description) VALUES (3, 'Werkzeuge', 'werkzeuge', 'tools', 'Werkzeuge und Skripte.')");
+$date = date('Y-m-d H:i:s', $now - 41 * 3600);
+$insert->execute([11, 'Zweiter Deutsch EN', 'Related Via Rel EN', 'zweiter-deutsch-en', 'related-via-rel-en', '<p>Zweiter deutscher Inhalt</p>', '<p>Second English content</p>', 'Zweite Kurzfassung', 'Second summary EN', 'published', 3, '', 3, $date, $date]);
+$date = date('Y-m-d H:i:s', $now - 42 * 3600);
+$insert->execute([12, 'Dritter Deutsch EN', 'Unrelated Tools EN', 'dritter-deutsch-en', 'unrelated-tools-en', '<p>Dritter deutscher Inhalt</p>', '<p>Third English content</p>', 'Dritte Kurzfassung', 'Third summary EN', 'published', 3, '', 2, $date, $date]);
+$pdo->exec('INSERT INTO cms_post_category_rel (post_id, category_id) VALUES (11, 3), (11, 1), (12, 3)');
 // Formulare und Newsletter (Core) verlinken die Datenschutz-Adresse aus Einstellungen → Formulare wie eingegeben (Vorgabe
 // /datenschutz, ohne Seite ein 404); hier eine externe Adresse, damit der Crawl nur Ziele des Themes bewertet.
 tcSetOption($pdo, 'forms.privacy_url', 'https://example.org/datenschutz');
@@ -465,6 +475,107 @@ T::run('REFS-20: mobiles Menü mit genau einem Login-Link, angemeldet ohne', sta
     T::same(0, substr_count($mobileAdmin, '/cms-login'), 'Admin: kein Login-Link im mobilen Menü');
 });
 
+T::run('REFS-20: gespeicherte Anmelde-/Registrieren-Einträge im mobilen Menü (bestehende Installationen)', static function () use ($base, $pdo, &$jars): void {
+    // Bestehende Installationen haben noch den alten Seed-Eintrag „Anmelden“ → /cms-login gespeichert; der Kopf gibt die Links selbst aus.
+    $saved = $pdo->query("SELECT option_value FROM cms_settings WHERE option_name = 'menu_mobile'")->fetchColumn();
+    tcSetOption($pdo, 'menu_mobile', (string) json_encode([
+        ['label' => 'Anmelden', 'url' => '/cms-login', 'target' => '_self'],
+        ['label' => 'Anmelden mit Ziel', 'url' => $base . '/cms-login?redirect=/x', 'target' => '_self'],
+        ['label' => 'Registrieren', 'url' => '/cms-register', 'target' => '_self'],
+        ['label' => 'Eigener Blog', 'url' => '/blog', 'target' => '_self'],
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    try {
+        $mobile = static fn (?string $jar): string => tcSection(tcRequest($base, '/', $jar)['body'], '/<div class="mobile-nav-body">/i', '/<div class="mobile-nav-search">|<\/nav>/i');
+        $guest = $mobile(null);
+        T::check(str_contains($guest, 'Eigener Blog'), 'Gast: gespeichertes Menü wird ausgegeben (übrige Einträge unverändert)');
+        T::same(1, substr_count($guest, '/cms-login'), 'Gast: genau ein Login-Link im mobilen Menü trotz zwei gespeicherter Anmelde-Einträge');
+        T::same(1, substr_count($guest, '/cms-register'), 'Gast: genau ein Registrieren-Link im mobilen Menü');
+        $admin = $mobile($jars['admin'] ?? null);
+        T::check(str_contains($admin, 'Eigener Blog'), 'Admin: gespeichertes Menü wird ausgegeben');
+        T::same(0, substr_count($admin, '/cms-login'), 'Admin: kein Login-Link aus dem gespeicherten Menü');
+        T::same(0, substr_count($admin, '/cms-register'), 'Admin: kein Registrieren-Link aus dem gespeicherten Menü');
+    } finally {
+        if ($saved === false) {
+            $pdo->exec("DELETE FROM cms_settings WHERE option_name = 'menu_mobile'");
+        } else {
+            tcSetOption($pdo, 'menu_mobile', (string) $saved);
+        }
+    }
+});
+
+T::run('CORE-04: Verwandte Beiträge über Zusatzkategorien, Kategorielinks unter /en mit englischem Slug', static function () use ($base): void {
+    $page = tcRequest($base, '/en/blog/english-en');
+    T::same(200, $page['status'], '/en/blog/english-en: Status 200');
+    $related = tcSection($page['body'], '/<section class="related-section"/i', '/<\/section>/i');
+    T::check($related !== '', 'Abschnitt „Verwandte Beiträge“ vorhanden');
+    T::check(str_contains($related, 'Related Via Rel EN') && str_contains($related, $base . '/en/blog/related-via-rel-en'), 'Beitrag, der nur über post_category_rel zu „Technik“ gehört, erscheint unter den verwandten Beiträgen', trim((string) preg_replace('/\s+/', ' ', strip_tags($related))));
+    T::check(!str_contains($related, 'Unrelated Tools EN'), 'Beitrag ohne Bezug zu „Technik“ erscheint nicht (kein Rückfall auf die neuesten Beiträge)');
+    foreach (['/en/', '/en/blog/english-en'] as $path) {
+        $body = tcRequest($base, $path)['body'];
+        $categoryLinks = array_values(array_filter(array_map(static fn (string $href): ?string => tcInternalPath($href, $base, $path), tcLinks($body)), static fn (?string $target): bool => $target !== null && preg_match('#/(?:kategorie|category)/#', $target) === 1));
+        $wrong = array_values(array_unique(array_filter($categoryLinks, static fn (string $target): bool => !in_array($target, ['/en/category/technology', '/en/category/tools'], true))));
+        T::check(in_array('/en/category/technology', $categoryLinks, true), $path . ': Kategorielink /en/category/technology vorhanden');
+        T::check($wrong === [], $path . ': Kategorielinks nur mit englischem Slug (/en/category/<slug_en>)', implode(', ', $wrong));
+        $footer = tcSection($body, '/<footer class="site-footer"/i', '/<\/footer>/i');
+        T::check(str_contains($footer, 'href="' . $base . '/en/category/technology"') && !str_contains($footer, '/technik'), $path . ': Fuß („Rubriken“) verlinkt /en/category/technology');
+    }
+});
+
+T::run('CORE-04: Startseite im Landing-Modus mit Beitragsliste unter /en', static function () use ($base, $pdo): void {
+    $content = $pdo->query("SELECT id, data FROM cms_landing_sections WHERE type = 'content' ORDER BY id LIMIT 1")->fetch(\PDO::FETCH_ASSOC);
+    T::check(is_array($content), 'Landing-Abschnitt „content“ der Installation vorhanden');
+    if (!is_array($content)) {
+        return;
+    }
+    $pdo->prepare("DELETE FROM cms_theme_customizations WHERE theme_slug = 'cms-default' AND setting_category = 'homepage' AND setting_key = 'homepage_mode'")->execute();
+    $pdo->prepare("INSERT INTO cms_theme_customizations (theme_slug, setting_category, setting_key, setting_value, user_id) VALUES ('cms-default', 'homepage', 'homepage_mode', 'landing', NULL)")->execute();
+    $pdo->prepare('UPDATE cms_landing_sections SET data = ? WHERE id = ?')->execute([json_encode(['content_type' => 'posts', 'content_text' => '', 'posts_count' => 20]), (int) $content['id']]);
+    try {
+        $de = tcSection(tcRequest($base, '/')['body'], '/<main\b/i', '/<\/main>/i');
+        T::check(str_contains($de, 'lp-posts-section') && str_contains($de, 'Beitrag 8'), 'Deutsche Startseite im Landing-Modus zeigt die Beitragsliste mit deutschen Beiträgen');
+        $page = tcRequest($base, '/en/');
+        T::same(200, $page['status'], '/en/ im Landing-Modus: Status 200');
+        $main = tcSection($page['body'], '/<main\b/i', '/<\/main>/i');
+        T::check(str_contains($main, 'lp-posts-section') && str_contains($main, 'English Title EN'), '/en/ im Landing-Modus: Beitragsliste mit englischem Titel');
+        T::check(preg_match('/Beitrag \d|Ohne Kategorie|Deutsch EN/', $main) !== 1, '/en/ im Landing-Modus: keine nur-deutschen Beiträge und keine deutschen Titel', preg_match('/.{0,60}(Beitrag \d|Ohne Kategorie|Deutsch EN).{0,60}/s', $main, $m) === 1 ? $m[0] : '');
+        $bad = [];
+        foreach (array_unique(array_filter(array_map(static fn (string $href): ?string => tcInternalPath($href, $base, '/en/'), tcLinks($main)))) as $target) {
+            if (preg_match('#^/(?:en/)?blog/#', $target) === 1) {
+                $status = tcRequest($base, $target)['status'];
+                if ($status !== 200 || !str_starts_with($target, '/en/')) {
+                    $bad[] = $target . ' → ' . $status;
+                }
+            }
+        }
+        T::check($bad === [], '/en/ im Landing-Modus: alle Beitragslinks unter /en/blog/ mit Status 200', implode(', ', $bad));
+    } finally {
+        $pdo->prepare("DELETE FROM cms_theme_customizations WHERE theme_slug = 'cms-default' AND setting_category = 'homepage' AND setting_key = 'homepage_mode'")->execute();
+        $pdo->prepare('UPDATE cms_landing_sections SET data = ? WHERE id = ?')->execute([(string) $content['data'], (int) $content['id']]);
+    }
+});
+
+T::run('CORE-04: /en/authors und /en/sitemap (Rückfallvorlage, meridian_get_posts) nur mit englischen Beiträgen', static function () use ($base): void {
+    $english = false;
+    foreach (['/en/authors', '/en/sitemap'] as $path) {
+        $page = tcRequest($base, $path);
+        T::same(200, $page['status'], $path . ': Status 200');
+        $main = tcSection($page['body'], '/<main\b/i', '/<\/main>/i');
+        $english = $english || str_contains($main, 'English Title EN');
+        T::check(preg_match('/Beitrag \d|Ohne Kategorie|Deutsch EN/', $main) !== 1, $path . ': keine nur-deutschen Beiträge und keine deutschen Titel', preg_match('/.{0,60}(Beitrag \d|Ohne Kategorie|Deutsch EN).{0,60}/s', $main, $m) === 1 ? $m[0] : '');
+        $bad = [];
+        foreach (array_unique(array_filter(array_map(static fn (string $href): ?string => tcInternalPath($href, $base, $path), tcLinks($page['body'])))) as $target) {
+            if (preg_match('#^/(?:en/)?blog/#', $target) === 1) {
+                $status = tcRequest($base, $target)['status'];
+                if ($status !== 200 || !str_starts_with($target, '/en/')) {
+                    $bad[] = $target . ' → ' . $status;
+                }
+            }
+        }
+        T::check($bad === [], $path . ': alle Beitragslinks unter /en/blog/ mit Status 200', implode(', ', $bad));
+    }
+    T::check($english, '/en/authors oder /en/sitemap führt den englischen Beitrag mit title_en');
+});
+
 T::run('THEME-19: RSS-Symbol im Fuß nur bei aktiven Feeds, unter /en der englische Feed', static function () use ($base, $pdo): void {
     $footer = static fn (string $path): string => tcSection(tcRequest($base, $path)['body'], '/<footer class="site-footer"/i', '/<\/footer>/i');
     T::check(str_contains($footer('/'), 'href="' . $base . '/feed"'), 'Feeds aktiv: deutscher Fuß verlinkt /feed');
@@ -496,9 +607,9 @@ T::run('THEME-25: Archive mit hreflang-Paar, Meta-Beschreibung, og:locale und re
         ['/kategorie/technik', ['de' => '/kategorie/technik', 'en' => '/en/category/technology', 'x-default' => '/kategorie/technik'], 'Beiträge rund um Technik', 'de_DE'],
         ['/en/kategorie/technology', ['de' => '/kategorie/technik', 'en' => '/en/category/technology', 'x-default' => '/kategorie/technik'], 'Beiträge rund um Technik', 'en_US'],
         ['/kategorie/nur-deutsch', [], 'Kategorie ohne englische Beiträge', 'de_DE'],
-        // Die Tag-Beschreibung reicht der Router (noch) nicht an die Vorlage weiter: Sprachtext mit dem Tag-Namen.
-        ['/tag/sicherheit', ['de' => '/tag/sicherheit', 'en' => '/en/tag/sicherheit', 'x-default' => '/tag/sicherheit'], 'Sicherheit', 'de_DE'],
-        ['/en/tag/sicherheit', ['de' => '/tag/sicherheit', 'en' => '/en/tag/sicherheit', 'x-default' => '/tag/sicherheit'], 'Sicherheit', 'en_US'],
+        // Beschreibung des Tags aus cms_post_tags (der Router übergibt sie an die Vorlage, bis 4.3.5 fehlte sie: Sprachtext mit dem Namen).
+        ['/tag/sicherheit', ['de' => '/tag/sicherheit', 'en' => '/en/tag/sicherheit', 'x-default' => '/tag/sicherheit'], 'Alles zur Sicherheit.', 'de_DE'],
+        ['/en/tag/sicherheit', ['de' => '/tag/sicherheit', 'en' => '/en/tag/sicherheit', 'x-default' => '/tag/sicherheit'], 'Alles zur Sicherheit.', 'en_US'],
         ['/blog', ['de' => '/blog', 'en' => '/en/blog', 'x-default' => '/blog'], '', 'de_DE'],
         ['/en/blog', ['de' => '/blog', 'en' => '/en/blog', 'x-default' => '/blog'], '', 'en_US'],
         ['/', ['de' => '/', 'en' => '/en', 'x-default' => '/'], '', 'de_DE'],
@@ -523,6 +634,9 @@ T::run('THEME-25: Archive mit hreflang-Paar, Meta-Beschreibung, og:locale und re
             T::check(str_contains((string) ($meta['description'] ?? ''), $description), $path . ': Beschreibung aus dem Archiv', (string) ($meta['description'] ?? ''));
         }
         T::same($ogLocale, (string) ($meta['og:locale'] ?? ''), $path . ': og:locale');
+    }
+    foreach (['/tag/sicherheit', '/en/tag/sicherheit'] as $path) {
+        T::check(str_contains(tcSection(tcRequest($base, $path)['body'], '/<main\b/i', '/<\/main>/i'), 'Alles zur Sicherheit.'), $path . ': Vorlage zeigt die Tag-Beschreibung');
     }
     $first = tcSection(tcRequest($base, '/kategorie/technik')['body'], '/<head>/i', '/<\/head>/i');
     T::check(tcLinkRel($first, 'next') !== null && tcLinkRel($first, 'prev') === null, 'Kategorie Seite 1: rel=next, kein rel=prev', (string) tcLinkRel($first, 'next'));
@@ -570,6 +684,22 @@ T::run('THEME-27: Legacy-Anmeldevorlagen in der Seitensprache', static function 
             $main = (string) preg_replace('/<!--.*?-->/s', '', tcSection($page['body'], '/<main\b/i', '/<\/main>/i'));
             $found = array_values(array_filter($germanWords, static fn (string $word): bool => str_contains($main, $word)));
             T::check($found === [], $path . ': keine deutschen Texte', implode(', ', $found));
+        }
+        // Nutzungsbedingungen: ohne veröffentlichte Seite /agb kein Link ins 404; mit Seite in der Sprachfassung bzw. der deutschen Seite.
+        foreach (['/register', '/en/register'] as $path) {
+            $main = tcSection(tcRequest($base, $path)['body'], '/<main\b/i', '/<\/main>/i');
+            T::check(!str_contains($main, '/agb'), $path . ': ohne Seite „agb“ kein Link auf /agb');
+            T::check(str_contains($main, 'name="terms"'), $path . ': Zustimmung zu den Nutzungsbedingungen weiter abgefragt');
+        }
+        $pdo->exec("INSERT INTO cms_pages (title, slug, content, status) VALUES ('AGB', 'agb', '<p>Nutzungsbedingungen</p>', 'published')");
+        try {
+            foreach (['/register', '/en/register'] as $path) {
+                $main = tcSection(tcRequest($base, $path)['body'], '/<main\b/i', '/<\/main>/i');
+                T::check(str_contains($main, 'href="' . $base . '/agb"'), $path . ': veröffentlichte Seite „agb“ verlinkt (ohne englische Fassung die deutsche Seite)');
+            }
+            T::same(200, tcRequest($base, '/agb')['status'], '/agb: Status 200');
+        } finally {
+            $pdo->exec("DELETE FROM cms_pages WHERE slug = 'agb'");
         }
         $de = tcSection(tcRequest($base, '/login')['body'], '/<main\b/i', '/<\/main>/i');
         T::check(str_contains($de, 'Anmelden'), '/login: deutsche Vorlage weiter deutsch');

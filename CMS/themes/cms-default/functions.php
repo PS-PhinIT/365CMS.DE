@@ -1664,7 +1664,8 @@ function meridian_archive_url(string $type, string $slug = ''): string
 if (!function_exists('meridian_default_link_available')) {
 /**
  * Ob ein Menüziel erreichbar ist. Geprüft werden nur die optionalen Seiten der Standardmenüs
- * (/impressum, /datenschutz, /about): ohne veröffentlichte Seite liefe der Link auf 404. Alle anderen Ziele gelten als erreichbar.
+ * (/impressum, /datenschutz, /about) und /agb (Registrierung): ohne veröffentlichte Seite liefe der Link auf 404. Alle anderen Ziele
+ * gelten als erreichbar.
  */
 function meridian_default_link_available(string $url): bool
 {
@@ -1683,7 +1684,7 @@ function meridian_default_link_available(string $url): bool
     }
 
     $slug = trim($path, '/');
-    if (!in_array($slug, ['impressum', 'datenschutz', 'about'], true)) {
+    if (!in_array($slug, ['impressum', 'datenschutz', 'about', 'agb'], true)) {
         return true;
     }
 
@@ -2095,7 +2096,7 @@ function meridian_auth_menu_target(string $url): ?string
 
 if (!function_exists('meridian_localized_page_url')) {
 /**
- * Audit 4.3.6 (THEME-11): URL einer optionalen Seite (/impressum, /datenschutz, /about …) bzw. von /contact in der Seitensprache.
+ * Audit 4.3.6 (THEME-11): URL einer optionalen Seite (/impressum, /datenschutz, /about, /agb …) bzw. von /contact in der Seitensprache.
  * Auf deutschen Seiten wie bisher (meridian_default_link_available()). Auf anderen Sprachen die Sprachfassung, wenn die Seite eine
  * hat, sonst die deutsche Seite (Rechtsseiten bleiben erreichbar, kein Link ins 404); null ohne veröffentlichte Seite.
  *
@@ -2112,7 +2113,7 @@ function meridian_localized_page_url(string $path, bool $checked = false): ?stri
         return ($checked || meridian_default_link_available($path)) ? $siteUrl . $path : null;
     }
     $slug = trim($path, '/');
-    if (!in_array($slug, ['impressum', 'datenschutz', 'about', 'ueber-uns', 'ueber'], true)) {
+    if (!in_array($slug, ['impressum', 'datenschutz', 'about', 'ueber-uns', 'ueber', 'agb'], true)) {
         return meridian_localized_url($path, $locale);
     }
 
@@ -2773,7 +2774,13 @@ function meridian_get_posts(array $args = []): array
                 LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id 
                 LEFT JOIN {$prefix}users u ON u.id = p.author_id 
                 WHERE " . (function_exists('cms_post_publication_where') ? cms_post_publication_where('p') : "p.status = 'published'");
-        
+        // Audit 4.3.6 (CORE-04): unter /en nur Beiträge mit englischer Fassung (index.php rendert u. a. /en/authors und /en/sitemap),
+        // Felder unten lokalisiert. Deutsche Abfrage unverändert.
+        $locale = meridian_current_request_locale();
+        if ($locale !== 'de') {
+            $sql .= ' AND ' . meridian_post_locale_availability_expression('p', $locale);
+        }
+
         $params = [];
 
         // Exclude
@@ -2812,6 +2819,7 @@ function meridian_get_posts(array $args = []): array
         $params[] = (int)$args['offset'];
 
         $rows = $db->get_results($sql, $params);
+        $rows = $rows ? meridian_localize_post_rows($rows, $locale) : [];
         return $rows ? array_map(static fn(object $row): array => (array)$row, $rows) : [];
 
     } catch (\Throwable $e) {
