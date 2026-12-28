@@ -73,7 +73,8 @@ Alle Aktionen werden mit Ergebnis (verarbeitet/fehlgeschlagen) im Audit-Log prot
 ### Anzeige unter dem Beitrag (seit 4.3.6)
 
 - Das Theme `cms-default` zeigt freigegebene Kommentare seitenweise, je Seite 50 (`CommentService::COMMENTS_PER_PAGE`), älteste zuerst. Die Überschrift nennt die Gesamtzahl.
-- Die Seite steht im Parameter `cpage` (`/blog/<slug>?cpage=2#comments`; Seite 1 ohne Parameter). Ungültige Werte zeigen Seite 1, Werte hinter dem Ende die letzte Seite. Unter der Liste stehen „Ältere/Neuere Kommentare“ mit `rel="prev"`/`rel="next"` und „Seite X von Y“ (Sprachschlüssel `theme.comments.pagination_*`).
+- Die Seite steht im Parameter `cpage` (`/blog/<slug>?cpage=2#comments`; Seite 1 ohne Parameter). Ungültige Werte zeigen Seite 1, Werte hinter dem Ende die letzte Seite. Unter der Liste stehen „← Frühere Kommentare“ / „Weitere Kommentare →“ (`rel="prev"`/`rel="next"`) und „Seite X von Y“ (Sprachschlüssel `theme.comments.previous`, `theme.comments.more`, `theme.comments.page_info`, `theme.comments.pagination_aria`).
+- Verweis auf einen einzelnen Kommentar: `/blog/<slug>?comment=<id>#comment-<id>`. Ohne `cpage` zeigt die Beitragsseite damit die Seite, auf der der Kommentar steht (`CommentService::pageForComment($postId, $commentId)`, gleiche Reihenfolge wie die Liste); ein nicht freigegebener oder fremder Kommentar zeigt Seite 1, ein ausdrückliches `cpage` hat Vorrang. Nur `#comment-<id>` trifft ab dem 51. Kommentar nicht mehr, weil der Anker auf Seite 1 fehlt. Der WordPress-Importer trägt Kommentare im Import-Bericht seit 4.3.6 mit dieser Adresse ein.
 - Für eigene Themes: `CommentService::getApprovedPageForPost($postId, $seite, $jeSeite)` liefert `comments`, `total`, `page`, `pages`, `per_page`; `getApprovedForPost($postId, $limit, $offset)` und `countApprovedForPost($postId)` stehen einzeln bereit. Ohne Limit lädt `getApprovedForPost()` wie bisher alle Kommentare.
 
 ### Ablauf eines Frontend-Kommentars

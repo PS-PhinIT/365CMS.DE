@@ -127,6 +127,10 @@ if (is_array($commentFormState['values'] ?? null)) {
 
 // Audit 4.3.6 (PERF-07): Kommentare seitenweise (?cpage=N, CommentService::COMMENTS_PER_PAGE je Seite), Gesamtzahl separat.
 $commentPageRequest = isset($_GET['cpage']) && is_scalar($_GET['cpage']) ? max(1, (int) $_GET['cpage']) : 1;
+// ?comment=<id> (ohne ?cpage): die Seite, auf der der Kommentar steht, damit #comment-<id> auch hinter Seite 1 trifft.
+if ($showComments && !isset($_GET['cpage']) && isset($_GET['comment']) && is_scalar($_GET['comment']) && (int) $_GET['comment'] > 0 && class_exists('\CMS\Services\CommentService')) {
+  $commentPageRequest = max(1, \CMS\Services\CommentService::getInstance()->pageForComment((int) ($post->id ?? 0), (int) $_GET['comment']));
+}
 $commentPageData = ($showComments && class_exists('\CMS\Services\CommentService'))
   ? \CMS\Services\CommentService::getInstance()->getApprovedPageForPost((int) ($post->id ?? 0), $commentPageRequest)
   : ['comments' => [], 'total' => 0, 'page' => 1, 'pages' => 1, 'per_page' => 50];

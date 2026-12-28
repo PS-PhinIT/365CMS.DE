@@ -157,6 +157,35 @@ class CommentService
     }
 
     /**
+     * Kommentarseite (`?cpage=N`), auf der ein freigegebener Kommentar steht – gleiche Reihenfolge und Bedingungen wie
+     * {@see getApprovedPageForPost()} (älteste zuerst, bei gleicher Zeit nach ID). 0, wenn der Kommentar nicht freigegeben ist
+     * oder nicht zu diesem Beitrag gehört. Die Beitragsseite wertet `?comment=<id>` damit aus (Verweise auf einen Kommentar
+     * hinter Seite 1, z. B. aus dem Import-Bericht).
+     */
+    public function pageForComment(int $postId, int $commentId, int $perPage = self::COMMENTS_PER_PAGE): int
+    {
+        if ($postId <= 0 || $commentId <= 0) {
+            return 0;
+        }
+
+        $postDate = $this->db->get_var(
+            "SELECT post_date FROM {$this->prefix}comments WHERE id = ? AND post_id = ? AND status = 'approved'",
+            [$commentId, $postId]
+        );
+        if ($postDate === null || $postDate === false) {
+            return 0;
+        }
+
+        $before = (int) ($this->db->get_var(
+            "SELECT COUNT(*) FROM {$this->prefix}comments
+             WHERE post_id = ? AND status = 'approved' AND (post_date < ? OR (post_date = ? AND id < ?))",
+            [$postId, $postDate, $postDate, $commentId]
+        ) ?? 0);
+
+        return intdiv($before, max(1, min(self::MAX_LIST_LIMIT, $perPage))) + 1;
+    }
+
+    /**
      * Öffentliche Kommentar-Erstellung (immer als pending).
      */
     public function createPendingComment(

@@ -1161,7 +1161,11 @@ class CMS_Importer_Service
                         'target_id' => $commentId,
                         'target_created' => 1,
                         'target_slug' => null,
-                        'target_url' => $targetUrl !== null ? $targetUrl . '#comment-' . $commentId : null,
+                        // ?comment=<id>: die Beitragsseite zeigt die Kommentarseite, auf der er steht (50 je Seite, Position
+                        // erst beim Aufruf, weil spätere Importe und Freigaben sie verschieben); nur #comment-<id> traf Seite 1.
+                        'target_url' => $targetUrl !== null
+                            ? $targetUrl . (str_contains($targetUrl, '?') ? '&' : '?') . 'comment=' . $commentId . '#comment-' . $commentId
+                            : null,
                     ], true);
 
                     return $commentId;

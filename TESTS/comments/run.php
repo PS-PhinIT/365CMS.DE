@@ -297,6 +297,21 @@ T::run('Kommentare seitenweise unter dem Beitrag (PERF-07)', static function () 
     $page = $service->getApprovedPageForPost(42, 3, 50);
     T::same([3, 3, 120, 50], [$page['page'], $page['pages'], $page['total'], $page['per_page']], 'getApprovedPageForPost(): Seite, Seiten, Gesamtzahl, je Seite');
     T::same([], $service->getApprovedPageForPost(7)['comments'], 'Beitrag ohne Kommentare: leere Liste');
+
+    // Sprung zu einem Kommentar (Import-Bericht, Verweise): ?comment=<id> zeigt die Seite, auf der er steht.
+    $db->sqlite->exec("UPDATE cms_comments SET post_date = (SELECT post_date FROM cms_comments WHERE id = 50) WHERE id = 51");
+    T::same([1, 1, 2, 2, 3], [$service->pageForComment(42, 1), $service->pageForComment(42, 50), $service->pageForComment(42, 51), $service->pageForComment(42, 100), $service->pageForComment(42, 120)], 'pageForComment(): Position 1–50 Seite 1, 51 (gleiche Zeit wie 50, höhere ID) Seite 2, 120 Seite 3');
+    T::same([0, 0, 0], [$service->pageForComment(42, 121), $service->pageForComment(7, 51), $service->pageForComment(42, 999)], 'pageForComment(): nicht freigegeben, anderer Beitrag, unbekannt → 0');
+    T::same(3, $service->pageForComment(42, 51, 25), 'pageForComment(): eigene Seitengröße');
+    $_GET = ['comment' => '51'];
+    $html = $render();
+    T::same(range(51, 100), $ids($html), '?comment=51: Seite 2 mit dem Kommentar');
+    T::check(str_contains($html, 'id="comment-51"'), '?comment=51: Anker #comment-51 auf der Seite');
+    $_GET = ['comment' => '121'];
+    T::same(range(1, 50), $ids($render()), '?comment= eines nicht freigegebenen Kommentars: Seite 1');
+    $_GET = ['comment' => '75', 'cpage' => '3'];
+    T::same(range(101, 120), $ids($render()), 'ausdrückliches ?cpage= hat Vorrang vor ?comment=');
+    $_GET = [];
     $db->sqlite->exec('DELETE FROM cms_comments');
 });
 
