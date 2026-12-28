@@ -14,7 +14,7 @@ There are two visual systems: the **frontend theme** (here `cms-default`, a sing
 |---|---|
 | Text | `--ink` `#1a1a18`, `--ink-soft` `#3d3d3a`, `--ink-muted` `#6b6b65`, `--ink-ghost` `#6e6e68` (seit 4.2.14 dunkler, Kontrast mindestens 4,5:1) |
 | Flächen | `--ground` `#f7f6f2` (warmes Off-White), `--surface` `#ffffff`, `--surface-tint` `#f2f1ec` |
-| Linien | `--rule` `#e2e0d8`, `--rule-heavy` `#c8c6bc` (Schaltflächen, Schlagwörter, Seitenzahlen), `--input-border` `#8a887f` (Rahmen der Eingabefelder, 3,5:1 auf Weiß, 3,3:1 auf `--ground`) |
+| Linien | `--rule` `#e2e0d8`, `--rule-heavy` `#c8c6bc` (Schaltflächen, Schlagwörter, Seitenzahlen), `--input-border` `#8a887f` (Rahmen der Eingabefelder, 3,5:1 auf Weiß, 3,3:1 auf `--ground`, 3,1:1 auf `--surface-tint`) |
 | Farbschema | `color-scheme: light`: das Theme hat nur ein helles Farbschema; Formularelemente und Bildlaufleisten bleiben auch bei dunklem System hell |
 | Akzent | `--accent` `#c0862a` (Deep Amber), `--accent-text` `#8f5f15` (Akzent als Textfarbe, WCAG AA auf hellen Flächen), `--accent-light`, `--accent-mid`; zur Laufzeit zusätzlich `--accent-dark` |
 | Code | `--code-bg` `#1e1e1c`, `--code-border` `#2e2e2a` |
@@ -27,7 +27,7 @@ Grundtypografie: 15 px, Zeilenhöhe 1,6, Sticky-Footer-Layout (`body` als Flex-S
 
 Seit 4.3.6 gilt außerdem:
 
-- Überschriften (`h1`–`h3`), Titel in Listen und Sidebar (`.art-title`, `.recent-body a`, `.card-body h3`, `.rc-title`), der Beitragstitel (`.post-hero__title`, `.page-hero__title`) und das letzte Glied der Brotkrumen brechen lange Wörter und Adressen um (`overflow-wrap: anywhere`); `.content-main` und `.sidebar` haben `min-width: 0`. Ein Titel aus einem einzigen langen Wort verbreitert damit bei 320 px keine Liste mehr.
+- `body` hat `overflow-wrap: anywhere`: Lange Wörter und Adressen brechen in jedem Text um, nicht nur in Titeln, also auch in Schlagwörtern, Kategorien, Autorennamen und Kommentaren von Besuchern (Name und Text). `anywhere` senkt auch die Mindestbreite eines Elements; dazu haben `.content-main`, `.sidebar`, `.comment-body`, `.author-box-info` und das letzte Glied der Brotkrumen `min-width: 0`. Ein langes Wort oder eine lange Adresse verbreitert damit bei 320 px weder Liste noch Sidebar noch Beitrag. Die Brotkrumen (`.breadcrumb-inner`) brechen in Zeilen um (`flex-wrap: wrap`), damit kurze Glieder wie „Startseite“ ganz bleiben. Eigene Flex-Zeilen mit kurzen Beschriftungen in Child-Themes brauchen dasselbe (`flex-wrap: wrap` oder `flex-shrink: 0`), sonst trennt der Browser sie bei Platzmangel mitten im Wort.
 - Das Badge „UPDATE“ (`.meridian-update-badge`) steht in `--ink-soft` bei 0,7 rem (vorher `--ink-ghost` bei 0,56 rem, 4,26:1).
 - Druckansicht (`@media print`): Sprunglink, Kopf, Kategorie-Leiste, Mobilmenü, Sidebar, Teilen-Knöpfe, Newsletter, verwandte Beiträge, Kommentarformular, Fuß, Cookie-Banner und „Nach oben“ sind ausgeblendet; schwarzer Text auf Weiß, Inhalt in voller Breite, das Ziel externer Links (`a[href^="http"]`) steht in Klammern hinter dem Linktext.
 
@@ -41,7 +41,7 @@ Seit 4.3.6 gilt außerdem:
 | `colors → ink_color`, `ink_soft_color`, `ink_muted_color` | `--ink`, `--ink-soft`, `--ink-muted` (+ abgeleitet `--ink-ghost`) |
 | `colors → ground_color`, `surface_color`, `surface_tint_color`, `rule_color` | Flächen und Linien; `ground_color` ist seit 4.3.6 auch die Farbe von `<meta name="theme-color">` |
 | `colors → rule_heavy_color` | `--rule-heavy` (seit 4.3.6 eigener Wert; vorher gab die Laufzeit hier `--rule` aus) |
-| `colors → input_border_color` | `--input-border` für `.form-control`, `.form-field input/textarea`; wird abgedunkelt, bis er gegen `--surface` und `--ground` mindestens 3:1 erreicht (seit 4.3.6) |
+| `colors → input_border_color` | `--input-border` für `.form-control`, `.form-field input/textarea`; wird abgedunkelt, bis er gegen `--surface`, `--ground` und `--surface-tint` (Kommentarformular, Suchkopf der Suchseite) mindestens 3:1 erreicht (seit 4.3.6) |
 | `colors → header_bg_color`, `header_stripe_color`, `link_color`, `link_hover_color`, `category_bar_bg`, `category_bar_text` | Header, Links, Kategorie-Leiste |
 | `footer → footer_bg_color`, `footer_text_color`, `footer_accent_color` | Footer |
 | `layout → max_width`, `post_col_width`, `border_radius`, `card_gap`, `sticky_header` | `--max`, `--col`, `--r`, `--card-gap`, Sticky-Verhalten |

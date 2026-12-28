@@ -213,7 +213,7 @@ return [
             ],
             'input_border_color' => [
                 'label' => 'Rahmen der Eingabefelder',
-                'description' => 'Rahmen von Such-, Kommentar- und Formularfeldern. Zu helle Werte (unter 3:1 gegen Fläche und Seitenhintergrund) werden automatisch abgedunkelt.',
+                'description' => 'Rahmen von Such-, Kommentar- und Formularfeldern. Zu helle Werte (unter 3:1 gegen Fläche, Seitenhintergrund oder getönte Fläche) werden automatisch abgedunkelt.',
                 'type' => 'color',
                 'default' => '#8a887f',
             ],

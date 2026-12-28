@@ -6,11 +6,13 @@
  *  - theme.js: jeder Selektor des Skripts (#id, .klasse, [data-…]) kommt im Markup des Themes vor (THEME-23); Escape schließt
  *    Suche und Menü nur, wenn sie offen sind (THEME-04); der Sprung zu Ankern verschiebt den Fokus und achtet auf reduzierte
  *    Bewegung (THEME-03).
- *  - style.css: Rahmen der Eingabefelder mindestens 3:1 (THEME-08), Umbruch langer Wörter und schrumpfende Spalten (THEME-13),
+ *  - style.css: jede #id-Regel hat ein Element (THEME-23), Rahmen der Eingabefelder mindestens 3:1 auch auf --surface-tint
+ *    (THEME-08), Umbruch langer Wörter an der Wurzel (body) und schrumpfende Spalten (THEME-13),
  *    Kontrast und Größe des Badges „UPDATE“ (THEME-14), Druckansicht (THEME-24), `color-scheme: light` (THEME-29).
  * Teil 2 (mit MariaDB/MySQL, `CMS_TEST_DB_HOST`/`CMS_TEST_DB_USER`): frische Testinstallation wie `core-performance` (Installer,
- * kleine Datenmenge aus `CoreSiteFixture`, ein Beitrag mit einem 100 Zeichen langen Wort im Titel, ein Beitrag mit
- * Aktualisierungsdatum, ein Hauptmenü mit Untermenü), Aufruf über den eingebauten PHP-Server. Geprüft wird das ausgelieferte HTML:
+ * kleine Datenmenge aus `CoreSiteFixture`, ein Beitrag mit einem 100 Zeichen langen Wort im Titel, in Kategorie, Schlagwort und
+ * Autorennamen, ein Kommentar mit langer Adresse in Name und Text, ein Beitrag mit Aktualisierungsdatum, ein Hauptmenü mit
+ * Untermenü), Aufruf über den eingebauten PHP-Server. Geprüft wird das ausgelieferte HTML:
  * beschriftete Formularfelder (THEME-05, THEME-09), Laufzeit-CSS des Customizers (THEME-08: eigener Wert für Eingaberahmen,
  * `--rule-heavy` nicht mehr gleich `--rule`), `theme-color` aus dem Customizer und `color-scheme` (THEME-29).
  * Teil 3 (nur mit `node`, Playwright und axe-core, sonst Hinweis): `browser.cjs` lädt die Seiten aus Teil 2 in Chromium und prüft
@@ -87,6 +89,32 @@ T::run('theme.js: jeder Selektor des Skripts kommt im Markup des Themes vor (THE
     T::check(str_contains($js, "setAttribute('aria-haspopup'") && str_contains($js, "setAttribute('aria-expanded'"), 'Untermenüs: aria-haspopup und aria-expanded werden am Link des Untermenüs gesetzt');
 });
 
+T::run('style.css: jede #id der Selektoren kommt im Markup des Themes oder in einem Kernskript vor (THEME-23)', static function (): void {
+    $markup = themeMarkup();
+    $coreScripts = '';
+    foreach (glob(dirname(THEME_DIR, 2) . '/assets/js/*.js') ?: [] as $file) {
+        $coreScripts .= (string) file_get_contents($file) . "\n";
+    }
+    $ids = [];
+    foreach (cssRules((string) file_get_contents(THEME_DIR . '/style.css')) as [$selectors]) {
+        foreach ($selectors as $selector) {
+            preg_match_all('/#([A-Za-z][\w-]*)/', $selector, $m);
+            foreach ($m[1] as $id) {
+                $ids[$id] = true;
+            }
+        }
+    }
+    T::check($ids !== [], 'style.css: #id-Selektoren gefunden (' . implode(', ', array_keys($ids)) . ')');
+    $missing = [];
+    foreach (array_keys($ids) as $id) {
+        $quoted = preg_quote($id, '/');
+        if (preg_match('/\bid="' . $quoted . '"/', $markup) !== 1 && preg_match('/\.id\s*=\s*[\'"]' . $quoted . '[\'"]/', $coreScripts) !== 1) {
+            $missing[] = '#' . $id;
+        }
+    }
+    T::same([], $missing, 'keine #id-Regel ohne Element (toter Code wie #readingProgress)');
+});
+
 T::run('theme.js: Escape nur bei offenem Menü bzw. offener Suche, Sprunglink mit Fokus und reduzierter Bewegung (THEME-03, THEME-04)', static function (): void {
     $js = themeJs();
     // Globaler Escape-Handler: ruft closeMobileNav()/closeSearch() nur auf, wenn das jeweilige Element offen ist.
@@ -95,6 +123,7 @@ T::run('theme.js: Escape nur bei offenem Menü bzw. offener Suche, Sprunglink mi
     T::check(str_contains($handler, "mobileNavPanel.classList.contains('is-open')") && str_contains($handler, "headerSearch.classList.contains('is-open')"), 'Escape prüft is-open von Menü und Suche, bevor es schließt und den Fokus zurückgibt');
     $closeSearch = preg_match('/function closeSearch\(.*?\n    \}/s', $js, $m) === 1 ? $m[0] : '';
     T::check(preg_match('/if \(!headerSearch \|\| !headerSearch\.classList\.contains\(\'is-open\'\)\) return;/', $closeSearch) === 1, 'closeSearch() kehrt ohne offene Suche sofort zurück (kein Fokus auf den Suchknopf)');
+    T::check(preg_match('/const (\w+) = headerSearch\.contains\(document\.activeElement\);.*?headerSearch\.classList\.remove\(\'is-open\'\);.*?if \(restoreFocus && \1\) searchToggle\.focus\(\);/s', $closeSearch) === 1, 'closeSearch() gibt den Fokus nur an den Suchknopf zurück, wenn er vor dem Schließen in der Suche war (Escape im Kommentarfeld bei offener Suche)');
     // Anker und Sprunglink
     $anchor = preg_match('/\$\$\(\'a\[href\^="#"\]\'\).*?\n    \}\);/s', $js, $m) === 1 ? $m[0] : '';
     T::check($anchor !== '', 'Anker-Handler gefunden');
@@ -225,7 +254,7 @@ T::run('style.css: Rahmen der Eingabefelder mindestens 3:1 (THEME-08)', static f
     T::check(isset($vars['--input-border']), 'eigene Variable --input-border für Eingaberahmen');
     if (isset($vars['--input-border'])) {
         $border = parseColor($vars['--input-border'], $vars);
-        foreach (['--surface', '--ground'] as $background) {
+        foreach (['--surface', '--ground', '--surface-tint'] as $background) {
             $ratio = contrast($border, parseColor($vars[$background], $vars));
             T::check($ratio >= 3.0, sprintf('--input-border %s gegen %s %s: %.2f:1 (mindestens 3:1)', $vars['--input-border'], $background, $vars[$background], $ratio));
         }
@@ -238,24 +267,29 @@ T::run('style.css: Rahmen der Eingabefelder mindestens 3:1 (THEME-08)', static f
 
 T::run('style.css: lange Wörter brechen um, Spalten schrumpfen (THEME-13)', static function (): void {
     $rules = cssRules((string) file_get_contents(THEME_DIR . '/style.css'));
-    $wrapped = [];
     $minWidth = [];
     foreach ($rules as [$selectors, $declarations, $media]) {
         if ($media !== '') {
             continue;
         }
-        if (($declarations['overflow-wrap'] ?? '') === 'anywhere' || ($declarations['overflow-wrap'] ?? '') === 'break-word') {
-            $wrapped = array_merge($wrapped, $selectors);
-        }
         if (($declarations['min-width'] ?? '') === '0') {
             $minWidth = array_merge($minWidth, $selectors);
         }
     }
-    foreach (['h1', 'h2', 'h3', '.art-title', '.recent-body a', '.card-body h3', '.post-hero__title', '.breadcrumb-inner .cur'] as $selector) {
-        T::check(in_array($selector, $wrapped, true), $selector . ': overflow-wrap (lange Wörter und Adressen brechen um)');
+    // An der Wurzel: body vererbt den Umbruch an jedes Textelement (Titel, Schlagwörter, Kategorien, Autorennamen, Kommentare).
+    T::check(lastDeclaration($rules, 'body', ['overflow-wrap']) === 'anywhere', 'body: overflow-wrap: anywhere (lange Wörter und Adressen brechen überall um, nicht nur in Titeln)');
+    $normal = [];
+    foreach ($rules as [$selectors, $declarations, $media]) {
+        foreach (['overflow-wrap', 'word-wrap'] as $property) {
+            if ($media === '' && in_array($declarations[$property] ?? '', ['normal', 'initial', 'unset'], true)) {
+                $normal = array_merge($normal, $selectors);
+            }
+        }
     }
-    foreach (['.content-main', '.sidebar', '.breadcrumb-inner .cur'] as $selector) {
-        T::check(in_array($selector, $minWidth, true), $selector . ': min-width: 0 (Grid-Spalte schrumpft unter die Breite des längsten Worts)');
+    T::same([], $normal, 'keine Regel setzt overflow-wrap wieder auf normal');
+    T::same('wrap', lastDeclaration($rules, '.breadcrumb-inner', ['flex-wrap']), '.breadcrumb-inner: flex-wrap: wrap (Glieder rutschen in die nächste Zeile, statt mitten im Wort getrennt zu werden)');
+    foreach (['.content-main', '.sidebar', '.breadcrumb-inner .cur', '.comment-body', '.author-box-info'] as $selector) {
+        T::check(in_array($selector, $minWidth, true), $selector . ': min-width: 0 (Grid-/Flex-Spalte schrumpft unter die Breite des längsten Worts)');
     }
 });
 
@@ -362,6 +396,18 @@ $menu = [
 $pdo->prepare("INSERT INTO cms_settings (option_name, option_value, autoload) VALUES ('menu_primary', ?, 1)")->execute([json_encode($menu, JSON_UNESCAPED_UNICODE)]);
 $category = (int) $pdo->query('SELECT category_id FROM cms_posts WHERE id = 40')->fetchColumn();
 $tag = (int) $pdo->query('SELECT tag_id FROM cms_post_tag_rel WHERE post_id = 40 ORDER BY tag_id LIMIT 1')->fetchColumn();
+// Lange Wörter außerhalb der Titel (THEME-13): Kategorie und Schlagwort von Beitrag 40 (Sidebar „Kategorien“, Schlagwort-Wolke,
+// Meta der „Neuesten Beiträge“, Schlagwörter und Autorenkasten im Beitrag), Anzeigename seines Autors und ein freigegebener
+// Kommentar eines Besuchers mit langer Adresse in Name und Text unter Beitrag 38.
+const LONG_CATEGORY = 'Grundstücksverkehrsgenehmigungszuständigkeitsübertragungsverordnungsentwurfsbegründungsabschnitt';
+const LONG_TAG = 'Rindfleischetikettierungsüberwachungsaufgabenübertragungsgesetzesnovellierungsentwurfsfassung';
+const LONG_AUTHOR = 'Bartholomäusschwarzenbergerhofstetterwaldbrunnerkirchhofmüllergrubenreitersteinbacherhuber';
+const LONG_URL = 'https://downloads.example.org/archiv?datei=0123456789abcdef0123456789abcdef0123456789abcdef0123';
+$pdo->prepare('UPDATE cms_post_categories SET name = ? WHERE id = ?')->execute([LONG_CATEGORY, $category]);
+$pdo->prepare('UPDATE cms_post_tags SET name = ? WHERE id = ?')->execute([LONG_TAG, $tag]);
+$pdo->prepare('UPDATE cms_users SET display_name = ? WHERE id = (SELECT author_id FROM (SELECT author_id FROM cms_posts WHERE id = 40) AS p)')->execute([LONG_AUTHOR]);
+$pdo->prepare("INSERT INTO cms_comments (post_id, user_id, author, author_email, author_ip, content, status, post_date) VALUES (38, NULL, ?, 'besuch@example.test', '203.0.113.9', ?, 'approved', NOW())")
+    ->execute([LONG_URL, 'Mehr dazu unter ' . LONG_URL . ' (Download).']);
 
 [$server, $base] = startServer($siteDir);
 
@@ -374,6 +420,8 @@ $pages = [
     'kategorie' => '/kategorie/kategorie-' . $category,
     'tag' => '/tag/schlagwort-' . $tag,
     'suche' => '/search?q=Betrieb',
+    'seite' => '/seite-1',
+    'autor' => '/author/1',
 ];
 $html = [];
 foreach ($pages as $key => $path) {
@@ -485,9 +533,24 @@ T::run('Laufzeit-CSS: eigener Eingaberahmen, --rule-heavy nicht gleich --rule, t
     $border = $vars['--input-border'] ?? '';
     T::check($border !== '' && $border !== '#dddddd', 'zu heller Eingaberahmen wird abgedunkelt (' . $border . ')');
     if ($border !== '') {
-        foreach (['--surface', '--ground'] as $background) {
+        foreach (['--surface', '--ground', '--surface-tint'] as $background) {
             $ratio = contrast(parseColor($border), parseColor($vars[$background] ?? '#ffffff'));
             T::check($ratio >= 3.0, sprintf('angepasster Eingaberahmen gegen %s: %.2f:1 (mindestens 3:1)', $background, $ratio));
+        }
+    }
+    $pdo->exec("DELETE FROM cms_theme_customizations WHERE theme_slug = 'cms-default'");
+
+    // Dunklere getönte Fläche (Kommentarformular, Suchkopf der Suchseite) mit dem Standardrahmen: 2,66:1 ohne Abdunkeln.
+    $insert->execute(['surface_tint_color', '#e0dfd8']);
+    clearCache($siteDir);
+    $vars = runtimeVars(request($base, '/blog?farben=2')['body']);
+    T::same('#e0dfd8', $vars['--surface-tint'] ?? null, '--surface-tint aus eigenem Customizer-Wert');
+    $border = $vars['--input-border'] ?? '';
+    T::check($border !== '' && $border !== '#8a887f', 'Standardrahmen wird auf dunklerer getönter Fläche abgedunkelt (' . $border . ')');
+    if ($border !== '') {
+        foreach (['--surface-tint', '--surface', '--ground'] as $background) {
+            $ratio = contrast(parseColor($border), parseColor($vars[$background] ?? '#ffffff'));
+            T::check($ratio >= 3.0, sprintf('Eingaberahmen bei getönter Fläche #e0dfd8 gegen %s: %.2f:1 (mindestens 3:1)', $background, $ratio));
         }
     }
     $pdo->exec("DELETE FROM cms_theme_customizations WHERE theme_slug = 'cms-default'");
@@ -500,6 +563,14 @@ T::run('Ausgabe: Badge „UPDATE“, Untermenü und langer Titel in den Listen (
     foreach (['blog', 'kategorie', 'tag', 'suche', 'beitrag-lang'] as $key) {
         T::check(str_contains($html[$key], LONG_WORD), $key . ': der lange Titel steht auf der Seite');
     }
+    $long = ['LONG_CATEGORY' => ['blog', 'kategorie', 'beitrag-lang'], 'LONG_TAG' => ['blog', 'tag', 'beitrag-lang'], 'LONG_AUTHOR' => ['beitrag-lang', 'autor']];
+    foreach ($long as $constant => $keys) {
+        foreach ($keys as $key) {
+            T::check(str_contains($html[$key], htmlspecialchars((string) constant($constant), ENT_QUOTES, 'UTF-8')), $key . ': ' . $constant . ' steht auf der Seite');
+        }
+    }
+    $comment = xp($html['beitrag'])->query('//*[contains(@class,"comment-item")]//*[contains(@class,"comment-name") and normalize-space(.)="' . LONG_URL . '"]');
+    T::check($comment->length === 1 && str_contains($html['beitrag'], 'Mehr dazu unter ' . htmlspecialchars(LONG_URL, ENT_QUOTES, 'UTF-8')), 'beitrag: Kommentar mit langer Adresse in Name und Text');
 });
 
 // ── Teil 3: Browser ───────────────────────────────────────────────────────────────────────────────────────────

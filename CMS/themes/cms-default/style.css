@@ -2254,9 +2254,6 @@ img { display: block; max-width: 100%; }
 .btn-ghost--button { -webkit-appearance: none; appearance: none; line-height: inherit; }
 .mobile-nav-link--button { -webkit-appearance: none; appearance: none; width: 100%; text-align: left; font-family: inherit; line-height: inherit; background: transparent; border: 0; border-left: 2px solid transparent; cursor: pointer; }
 
-/* === READING PROGRESS === */
-#readingProgress { position: fixed; top: 0; left: 0; height: 2px; width: 0; background: var(--accent); z-index: 1000; transition: width .1s; }
-
 /* === EMPTY STATE === */
 .empty-state { text-align: center; padding: 4rem 1.5rem; color: var(--ink-muted); }
 .empty-state p { font-size: .9rem; line-height: 1.7; }
@@ -2686,17 +2683,17 @@ textarea:focus-visible,
 .newsletter-widget p { color: rgba(255,255,255,.75); }
 
 /* ── Barrierefreiheit und Darstellung (Audit 4.3.6, AP-436-11) ───────────── */
-/* Lange Wörter und Adressen in Titeln brechen um; Grid-Spalten schrumpfen unter die Breite des längsten Worts (THEME-13). */
-h1, h2, h3,
-.art-title,
-.recent-body a,
-.card-body h3,
-.post-hero__title,
-.page-hero__title,
-.rc-title,
-.breadcrumb-inner .cur { overflow-wrap: anywhere; }
+/* Lange Wörter und Adressen brechen überall um, nicht nur in Titeln: Schlagwörter, Kategorien, Autorennamen und Kommentare von
+   Besuchern (Name, Text mit Adresse) verbreiterten sonst bei 320 px Sidebar und Beitrag. `anywhere` senkt auch die
+   Mindestbreite, damit schrumpfen Grid- und Flex-Spalten unter die Breite des längsten Worts (THEME-13). */
+body { overflow-wrap: anywhere; }
+/* Die Brotkrumen brechen in Zeilen um, statt alle Glieder zu stauchen: sonst würden auch kurze Glieder wie „Startseite“ und
+   „Blog“ bei schmalen Bildschirmen mitten im Wort getrennt. */
+.breadcrumb-inner { flex-wrap: wrap; row-gap: .15rem; }
 .content-main,
 .sidebar,
+.comment-body,
+.author-box-info,
 .breadcrumb-inner .cur { min-width: 0; }
 
 /* Untermenü nach Escape geschlossen, bis Fokus oder Zeiger es wieder öffnen (THEME-23, theme.js). */

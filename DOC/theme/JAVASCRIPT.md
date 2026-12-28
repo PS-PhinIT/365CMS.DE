@@ -29,7 +29,7 @@ Theme JavaScript must be external, deferred and compatible with the strict CSP (
 | Suche | Typ- und Sortierauswahl schicken das Formular sofort ab | `data-search-autosubmit` |
 | Mobile Navigation | Öffnen/Schließen, Escape, Fokus; der Rest der Seite ist bei offenem Menü `inert` | `#navToggle`, `#mobileNavPanel` |
 | Untermenüs | setzt `aria-haspopup="true"` und `aria-expanded` am Link des Menüpunkts (offen bei Zeiger oder Tastaturfokus); Escape schließt das Untermenü und setzt den Fokus auf den Menüpunkt. Ohne Skript öffnet CSS das Untermenü bei `:hover` und `:focus-within` | `.nav-group` mit `.nav-dropdown` im Header |
-| Escape | schließt nur, was offen ist (Mobilmenü bzw. Header-Suche) und gibt nur dann den Fokus zurück; in Formularfeldern bleibt der Fokus, wo er ist (seit 4.3.6) | – |
+| Escape | schließt nur, was offen ist (Mobilmenü bzw. Header-Suche); den Fokus setzt es nur dann auf den Menü- bzw. Suchknopf, wenn er im geschlossenen Menü bzw. in der Suche war. In Formularfeldern bleibt der Fokus, wo er ist, auch wenn die Header-Suche noch offen war (sie schließt dann) (seit 4.3.6) | – |
 | Header-Suche | Suchleiste ein-/ausblenden | `#searchToggle`, `#headerSearch` |
 | Passwort-Anzeige | Sichtbarkeit umschalten (Theme-Loginseiten) | `.form-password-toggle` |
 | Nach oben | Button nach Scrollen einblenden; weiches Scrollen nur ohne `prefers-reduced-motion: reduce` | `#scrollTop` |

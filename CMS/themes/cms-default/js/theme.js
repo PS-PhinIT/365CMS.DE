@@ -168,11 +168,13 @@
 
     function closeSearch(restoreFocus = true) {
         if (!headerSearch || !headerSearch.classList.contains('is-open')) return;
+        // Den Fokus nur zurückholen, wenn er in der Suche war; Escape im Kommentarfeld bei noch offener Suche lässt ihn im Feld.
+        const focusInside = headerSearch.contains(document.activeElement);
         headerSearch.setAttribute('aria-hidden', 'true');
         headerSearch.classList.remove('is-open');
         if (searchToggle) {
             searchToggle.setAttribute('aria-expanded', 'false');
-            if (restoreFocus) searchToggle.focus();
+            if (restoreFocus && focusInside) searchToggle.focus();
         }
     }
 

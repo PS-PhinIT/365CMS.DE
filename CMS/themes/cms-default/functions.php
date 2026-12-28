@@ -489,9 +489,10 @@ class MeridianCMSDefaultTheme
             $accentText = $this->ensureReadableTextColor($accent, $textBackgrounds);
             $linkColor = $this->ensureReadableTextColor($linkColor, $textBackgrounds);
             $linkHover = $this->ensureReadableTextColor($linkHover, $textBackgrounds);
-            // Audit 4.3.6 (THEME-08): Eingabefelder erkennt man nur an ihrem Rahmen. Er braucht gegen Feld und Seitengrund
-            // mindestens 3:1 (WCAG 1.4.11); zu helle Customizer-Werte werden abgedunkelt.
-            $inputBorder = $this->ensureReadableTextColor($inputBorder, [$surface, $ground], 3.0);
+            // Audit 4.3.6 (THEME-08): Eingabefelder erkennt man nur an ihrem Rahmen. Er braucht gegen Feld und Umgebung
+            // mindestens 3:1 (WCAG 1.4.11): Fläche, Seitengrund und getönte Fläche (Kommentarformular, Suchkopf der Suchseite);
+            // zu helle Customizer-Werte werden abgedunkelt.
+            $inputBorder = $this->ensureReadableTextColor($inputBorder, [$surface, $ground, $surfaceTint], 3.0);
 
             echo ':root {' . "\n";
             echo '  --accent:           ' . $esc($accent)       . ";\n";

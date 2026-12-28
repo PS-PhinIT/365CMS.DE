@@ -6,13 +6,14 @@
  * Geprüft:
  *  - THEME-03: Tab, Enter auf dem Sprunglink: Fokus im <main>, Hash gesetzt, bei reduzierter Bewegung kein weiches Scrollen,
  *    der nächste Tab bleibt im Inhalt.
- *  - THEME-04: Escape im Kommentarfeld lässt den Fokus im Feld; Escape in der offenen Suche schließt sie und gibt den Fokus an den
- *    Suchknopf zurück; Escape im offenen Mobilmenü schließt es.
+ *  - THEME-04: Escape im Kommentarfeld lässt den Fokus im Feld, auch wenn die Header-Suche noch offen ist (sie schließt, der Fokus
+ *    bleibt); Escape in der offenen Suche schließt sie und gibt den Fokus an den Suchknopf zurück; Escape im offenen Mobilmenü schließt es.
  *  - THEME-23: Untermenü: aria-haspopup, aria-expanded folgt Fokus/Zeiger, Escape schließt und fokussiert den Menüpunkt.
  *  - THEME-05/-09: jedes sichtbare Formularfeld hat einen Namen, die Felder des Kommentarformulars ein <label>.
  *  - THEME-08: Rahmen der Eingabefelder gegen Feld und Umgebung mindestens 3:1 (berechnete Farben).
  *  - THEME-14: Badge „UPDATE“ mindestens 4,5:1 (Text gegen die zusammengesetzte Fläche).
- *  - THEME-13: bei 320 px kein waagrechter Überlauf (Blog, Kategorie, Schlagwort, Suche, Beitrag mit langem Titel).
+ *  - THEME-13: bei 320 px kein waagrechter Überlauf (Start, Blog, Kategorie, Schlagwort, Suche, Beitrag mit langem Titel, Schlagwort,
+ *    Kategorie und Autorennamen, Beitrag mit Kommentar mit langer Adresse).
  *  - THEME-24: Druckansicht ohne Kopf, Sidebar, Fuß und Kommentarformular, Linkziele hinter externen Links.
  *  - THEME-29: color-scheme: light.
  *  - axe-core (WCAG 2.0/2.1/2.2 A und AA): keine Verstöße gegen label, color-contrast und ARIA-Regeln; übrige Treffer als Hinweis.
@@ -141,6 +142,17 @@ async function run() {
             await page.focus('input[name="author"]');
             await page.keyboard.press('Escape');
             check(await page.evaluate(() => document.activeElement.getAttribute('name')) === 'author', 'Escape im Namensfeld: der Fokus bleibt im Feld');
+            // Suche geöffnet und offen gelassen, dann ins Kommentarfeld: Escape darf den Fokus nicht in den Suchknopf holen.
+            await page.click('#searchToggle');
+            await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'headerSearchInput');
+            await page.click('textarea[name="comment"]');
+            await page.keyboard.type(' Welt');
+            // Die geschlossene Suchleiste macht den Kopf niedriger; scrollY folgt dem (Scroll-Anker), das Feld bleibt an seiner Stelle.
+            const topBefore = await page.evaluate(() => Math.round(document.querySelector('textarea[name="comment"]').getBoundingClientRect().top));
+            await page.keyboard.press('Escape');
+            const openSearch = await page.evaluate(() => ({ focus: document.activeElement.getAttribute('name') || document.activeElement.id, top: Math.round(document.querySelector('textarea[name="comment"]').getBoundingClientRect().top), open: document.getElementById('headerSearch').classList.contains('is-open'), expanded: document.getElementById('searchToggle').getAttribute('aria-expanded') }));
+            check(openSearch.focus === 'comment' && Math.abs(openSearch.top - topBefore) <= 1, 'Escape im Kommentarfeld bei offener Header-Suche: der Fokus bleibt im Feld, das Feld bleibt an seiner Stelle', JSON.stringify(openSearch) + ' vorher top ' + topBefore);
+            check(!openSearch.open && openSearch.expanded === 'false', 'Escape im Kommentarfeld bei offener Header-Suche: die Suche schließt (aria-expanded="false")', JSON.stringify(openSearch));
             // Offene Suche: Escape schließt sie und gibt den Fokus zurück
             await page.click('#searchToggle');
             await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'headerSearchInput');
@@ -235,11 +247,32 @@ async function run() {
         {
             const context = await browser.newContext({ viewport: { width: 320, height: 640 } });
             await route(context);
-            for (const key of ['blog', 'kategorie', 'tag', 'suche', 'beitrag-lang', 'start']) {
+            for (const key of ['blog', 'kategorie', 'tag', 'suche', 'beitrag', 'beitrag-lang', 'start', 'seite', 'autor']) {
                 const page = await context.newPage();
                 await page.goto(url(key), { waitUntil: 'load' });
-                const width = await page.evaluate(() => document.documentElement.scrollWidth);
-                check(width <= 320, key + ': bei 320 px kein waagrechter Überlauf (scrollWidth ' + width + ')');
+                const result = await page.evaluate(() => ({
+                    width: document.documentElement.scrollWidth,
+                    // Elemente, die über den rechten Rand reichen (die äußersten zuerst), als Hinweis bei einem Fehler.
+                    wide: Array.from(document.body.querySelectorAll('*')).filter((el) => {
+                        if (el.getBoundingClientRect().right <= 321 || el.getClientRects().length === 0) return false;
+                        for (let n = el; n && n !== document.body; n = n.parentElement) {
+                            const style = getComputedStyle(n);
+                            if (style.position === 'fixed' || (n !== el && style.overflowX !== 'visible')) return false;
+                        }
+                        return true;
+                    }).slice(0, 6).map((el) => el.tagName.toLowerCase() + (el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\s+/).join('.') : '') + ' ' + Math.round(el.getBoundingClientRect().right)),
+                }));
+                check(result.width <= 320, key + ': bei 320 px kein waagrechter Überlauf (scrollWidth ' + result.width + ')', result.wide.join(' | '));
+                if (key === 'beitrag') {
+                    // Kurze Glieder der Brotkrumen bleiben ganz (overflow-wrap: anywhere darf sie nicht mitten im Wort trennen).
+                    const crumbs = await page.evaluate(() => Array.from(document.querySelectorAll('.breadcrumb-inner > a')).map((a) => {
+                        const range = document.createRange();
+                        range.selectNodeContents(a);
+                        return { text: a.textContent.trim(), lines: new Set(Array.from(range.getClientRects()).map((r) => Math.round(r.top))).size };
+                    }));
+                    const split = crumbs.filter((c) => c.text.split(/\s+/).length === 1 && c.lines > 1);
+                    check(crumbs.length >= 2 && split.length === 0, 'beitrag: bei 320 px keine Brotkrume aus einem Wort mitten im Wort getrennt', JSON.stringify(crumbs));
+                }
                 await page.close();
             }
             await context.close();
