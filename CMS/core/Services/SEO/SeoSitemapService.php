@@ -67,6 +67,12 @@ final class SeoSitemapService
     /** Letzte gültige Fassung unter cache/, solange nach einer Inhaltsänderung kein neues Bundle vorliegt. */
     private const SITEMAP_LAST_VALID_DIR = 'sitemap-last';
 
+    /**
+     * Audit 4.3.6 PERF-01: Gespeichertes Bundle unter cache/, wenn PHP den Web-Root nicht beschreiben darf. Bis dahin wurde
+     * die Sitemap in diesem Fall bei jedem Abruf neu erzeugt (auch für jede Teil-Sitemap das ganze Bundle).
+     */
+    private const SITEMAP_CACHE_BUNDLE_DIR = 'sitemap-bundle';
+
     /** Gehört $fileName zum Sitemap-Bundle (auch nummerierte Teile wie `posts-2.xml`)? */
     public static function isSitemapFile(string $fileName): bool
     {
@@ -94,10 +100,11 @@ final class SeoSitemapService
     /**
      * Antwort für eine Datei des Sitemap-Bundles.
      *
-     * Gespeicherte Dateien im Web-Root werden direkt gelesen; fehlen sie (frische Installation, Cron nicht eingerichtet, nach
-     * Inhaltsänderung verworfen), erzeugt eine Anfrage das Bundle einmal und speichert es. Audit 4.3.6 PERF-01: Scheitert das,
-     * gibt es nie einen leeren Index mit 200, sondern die letzte gültige Fassung oder 503 mit Retry-After; ein Fehlversuch sperrt
-     * weitere Versuche aus dem Frontend für SITEMAP_FAILURE_BACKOFF Sekunden.
+     * Gespeicherte Dateien im Web-Root (bzw. unter cache/sitemap-bundle, siehe savedBundleDirectory()) werden direkt gelesen;
+     * fehlen sie (frische Installation, Cron nicht eingerichtet, nach Inhaltsänderung verworfen), erzeugt eine Anfrage das
+     * Bundle einmal und speichert es. Audit 4.3.6 PERF-01: Scheitert das, gibt es nie einen leeren Index mit 200, sondern die
+     * letzte gültige Fassung oder 503 mit Retry-After; ein Fehlversuch sperrt weitere Versuche aus dem Frontend für
+     * SITEMAP_FAILURE_BACKOFF Sekunden.
      *
      * @return array{status: int, body: string, path: ?string, retry_after: int}
      */
@@ -107,16 +114,16 @@ final class SeoSitemapService
             return ['status' => 404, 'body' => '', 'path' => null, 'retry_after' => 0];
         }
 
-        $indexPath = ABSPATH . 'sitemap.xml';
-        if (!is_file($indexPath) && is_writable(ABSPATH) && $this->getSitemapFailureBackoff() === 0) {
+        $bundleDir = self::savedBundleDirectory();
+        if ($bundleDir === null && $this->bundleTargetDirectory() !== null && $this->getSitemapFailureBackoff() === 0) {
             // Release-Prüfung 4.1.0 (PERF, cache:5): nur ein Request erzeugt das Bundle, parallele Anfragen warten
             // kurz auf dessen Ergebnis.
             $this->saveSitemapBundleOnce();
-            clearstatcache(true, $indexPath);
+            $bundleDir = self::savedBundleDirectory();
         }
 
-        if (is_file($indexPath)) {
-            return $this->respondFromDirectory(rtrim(ABSPATH, '/\\'), $fileName);
+        if ($bundleDir !== null) {
+            return $this->respondFromDirectory($bundleDir, $fileName);
         }
 
         // Kein aktuelles Bundle: letzte gültige Fassung (nach einer Inhaltsänderung nach cache/sitemap-last verschoben).
@@ -126,8 +133,9 @@ final class SeoSitemapService
         }
 
         $retryAfter = $this->getSitemapFailureBackoff();
-        if ($retryAfter === 0 && !is_writable(ABSPATH)) {
-            // Web-Root nicht beschreibbar: wie bisher dynamisch rendern, Fehlschläge aber ebenfalls sperren.
+        if ($retryAfter === 0 && $this->bundleTargetDirectory() === null) {
+            // Notbetrieb: weder Web-Root noch cache/ beschreibbar, kein Speicherort für das Bundle. Wie bisher dynamisch
+            // rendern (jeder Abruf baut neu auf); cache/ muss für den Regelbetrieb beschreibbar sein.
             $content = $this->renderSitemapFile($fileName);
             if ($content !== null) {
                 return ['status' => 200, 'body' => $content, 'path' => null, 'retry_after' => 0];
@@ -158,12 +166,88 @@ final class SeoSitemapService
         }
 
         if (in_array($fileName, self::SITEMAP_FILES, true)) {
-            // Bundle vorhanden, Teil-Sitemap ohne Einträge (z. B. keine Bilder/News) oder geteilt: gültige leere Liste.
+            // Audit 4.3.6 PERF-01: Abschnitt geteilt (posts-1.xml, posts-2.xml …): Unter dem alten Namen steht ein Index der
+            // Teile, keine leere Liste. Wer posts.xml direkt in der Search Console eingereicht hat, sieht so weiter alle URLs.
+            $parts = self::numberedParts($dir, $fileName);
+            if ($parts !== []) {
+                return ['status' => 200, 'body' => $this->buildPartIndex($dir, $parts), 'path' => null, 'retry_after' => 0];
+            }
+
+            // Bundle vorhanden, Teil-Sitemap ohne Einträge (z. B. keine Bilder/News): gültige leere Liste.
             return ['status' => 200, 'body' => $this->fallbackSitemapContent($fileName), 'path' => null, 'retry_after' => 0];
         }
 
         // Nummerierter Teil, den das aktuelle Bundle nicht (mehr) hat.
         return ['status' => 404, 'body' => '', 'path' => null, 'retry_after' => 0];
+    }
+
+    /**
+     * Nummerierte Teile zum Basisnamen $fileName in $dir (`posts.xml` → `posts-1.xml`, `posts-2.xml` …, nicht `en-posts-1.xml`).
+     *
+     * @return list<string>
+     */
+    private static function numberedParts(string $dir, string $fileName): array
+    {
+        $stem = preg_quote(substr($fileName, 0, -4), '/');
+
+        return array_values(array_filter(
+            self::bundleFiles($dir),
+            static fn(string $file): bool => preg_match('/^' . $stem . '-[0-9]+\.xml$/', $file) === 1
+        ));
+    }
+
+    /**
+     * Sitemap-Index der Teile eines geteilten Abschnitts.
+     *
+     * @param list<string> $parts
+     */
+    private function buildPartIndex(string $dir, array $parts): string
+    {
+        $xml = '<?xml version="1.0" encoding="UTF-8"?>' . "\n" . '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' . "\n";
+        foreach ($parts as $part) {
+            $mtime = (int) @filemtime($dir . DIRECTORY_SEPARATOR . $part);
+            $xml .= ' <sitemap>' . "\n"
+                . '  <loc>' . htmlspecialchars(rtrim((string) SITE_URL, '/') . '/' . $part, ENT_XML1 | ENT_QUOTES, 'UTF-8') . '</loc>' . "\n"
+                . ($mtime > 0 ? '  <lastmod>' . date(DATE_W3C, $mtime) . '</lastmod>' . "\n" : '')
+                . ' </sitemap>' . "\n";
+        }
+
+        return $xml . '</sitemapindex>' . "\n";
+    }
+
+    /**
+     * Verzeichnis des gespeicherten Bundles (mit `sitemap.xml`): der Web-Root oder, wenn PHP ihn nicht beschreiben darf,
+     * cache/sitemap-bundle (Audit 4.3.6 PERF-01); null = kein gespeichertes Bundle.
+     */
+    public static function savedBundleDirectory(): ?string
+    {
+        foreach ([rtrim(ABSPATH, '/\\'), self::cacheBundleDirectory()] as $dir) {
+            clearstatcache(true, $dir . DIRECTORY_SEPARATOR . 'sitemap.xml');
+            if (is_file($dir . DIRECTORY_SEPARATOR . 'sitemap.xml')) {
+                return $dir;
+            }
+        }
+
+        return null;
+    }
+
+    private static function cacheBundleDirectory(): string
+    {
+        return ABSPATH . 'cache' . DIRECTORY_SEPARATOR . self::SITEMAP_CACHE_BUNDLE_DIR;
+    }
+
+    /**
+     * Wohin ein neuer Aufbau das Bundle speichert: Web-Root, sonst cache/sitemap-bundle; null = beides nicht beschreibbar.
+     */
+    private function bundleTargetDirectory(): ?string
+    {
+        if (is_writable(ABSPATH)) {
+            return rtrim(ABSPATH, '/\\');
+        }
+
+        $cacheDir = ABSPATH . 'cache';
+
+        return is_dir($cacheDir) && is_writable($cacheDir) ? self::cacheBundleDirectory() : null;
     }
 
     /**
@@ -176,6 +260,10 @@ final class SeoSitemapService
     {
         $files = self::bundleFiles(ABSPATH);
         if ($files === []) {
+            // Audit 4.3.6 PERF-01: Bundle unter cache/sitemap-bundle (Web-Root nicht beschreibbar) wird zur letzten gültigen
+            // Fassung.
+            $this->invalidateCacheBundle();
+
             return;
         }
 
@@ -190,6 +278,25 @@ final class SeoSitemapService
             }
             @unlink($path);
         }
+        // Ein älteres Bundle unter cache/ ist ebenfalls überholt.
+        $this->deleteDirectory(self::cacheBundleDirectory());
+    }
+
+    private function invalidateCacheBundle(): void
+    {
+        $bundleDir = self::cacheBundleDirectory();
+        if (!is_dir($bundleDir)) {
+            return;
+        }
+
+        if (is_file($bundleDir . DIRECTORY_SEPARATOR . 'sitemap.xml')) {
+            $lastDir = $this->lastValidDirectory();
+            $this->deleteDirectory($lastDir);
+            if (@rename($bundleDir, $lastDir)) {
+                return;
+            }
+        }
+        $this->deleteDirectory($bundleDir);
     }
 
     /**
@@ -197,48 +304,67 @@ final class SeoSitemapService
      */
     public function getSitemapFailureBackoff(): int
     {
-        $raw = @file_get_contents($this->failureMarkerPath());
-        $data = is_string($raw) ? json_decode($raw, true) : null;
-        if (!is_array($data)) {
-            return 0;
-        }
-
-        $at = (int) ($data['at'] ?? 0);
-        if (($data['state'] ?? '') === 'running') {
-            if (time() - $at < self::SITEMAP_BUILD_STALE_AFTER) {
-                // Aufbau läuft noch: die Sperrdatei regelt das Warten.
-                return 0;
+        $backoff = 0;
+        foreach ($this->failureMarkerPaths() as $path) {
+            $raw = @file_get_contents($path);
+            $data = is_string($raw) ? json_decode($raw, true) : null;
+            if (!is_array($data)) {
+                continue;
             }
-            $at += self::SITEMAP_BUILD_STALE_AFTER;
+
+            $at = min(time(), (int) ($data['at'] ?? 0));
+            if (($data['state'] ?? '') === 'running') {
+                if (time() - $at < self::SITEMAP_BUILD_STALE_AFTER) {
+                    // Aufbau läuft noch: die Sperrdatei regelt das Warten.
+                    continue;
+                }
+                $at += self::SITEMAP_BUILD_STALE_AFTER;
+            }
+
+            $backoff = max($backoff, $at + self::SITEMAP_FAILURE_BACKOFF - time());
         }
 
-        return max(0, $at + self::SITEMAP_FAILURE_BACKOFF - time());
+        return $backoff;
     }
 
-    private function failureMarkerPath(): string
+    /**
+     * Audit 4.3.6 PERF-01: Fehlversuch-Marker unter cache/, ist cache/ nicht beschreibbar, im Web-Root (`.sitemap-failed.json`,
+     * ohne Fehlertext). Ohne Marker versuchte bei dauerhaft scheiterndem Aufbau jede Anfrage den ganzen Aufbau erneut.
+     *
+     * @return list<string>
+     */
+    private function failureMarkerPaths(): array
     {
-        return ABSPATH . 'cache' . DIRECTORY_SEPARATOR . self::SITEMAP_FAILURE_MARKER;
+        return [
+            ABSPATH . 'cache' . DIRECTORY_SEPARATOR . self::SITEMAP_FAILURE_MARKER,
+            ABSPATH . '.' . self::SITEMAP_FAILURE_MARKER,
+        ];
     }
 
     private function writeFailureMarker(string $state, string $error = ''): void
     {
+        [$cachePath, $webRootPath] = $this->failureMarkerPaths();
         $cacheDir = ABSPATH . 'cache';
-        if (!is_dir($cacheDir) || !is_writable($cacheDir)) {
+        if (is_dir($cacheDir) && is_writable($cacheDir)) {
+            $path = $cachePath;
+            $data = ['state' => $state, 'at' => time(), 'error' => mb_substr($error, 0, 500)];
+        } elseif (is_writable(ABSPATH)) {
+            // Der Web-Root ist öffentlich abrufbar: nur Zustand und Zeitpunkt, keine Fehlermeldung (Pfade).
+            $path = $webRootPath;
+            $data = ['state' => $state, 'at' => time()];
+        } else {
             return;
         }
 
-        @file_put_contents(
-            $this->failureMarkerPath(),
-            (string) json_encode(['state' => $state, 'at' => time(), 'error' => mb_substr($error, 0, 500)], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-            LOCK_EX
-        );
+        @file_put_contents($path, (string) json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), LOCK_EX);
     }
 
     private function clearFailureMarker(): void
     {
-        $path = $this->failureMarkerPath();
-        if (is_file($path)) {
-            @unlink($path);
+        foreach ($this->failureMarkerPaths() as $path) {
+            if (is_file($path)) {
+                @unlink($path);
+            }
         }
     }
 
@@ -352,19 +478,18 @@ final class SeoSitemapService
     {
         $lock = $this->openSitemapLock();
         if ($lock === null) {
-            // Ohne Sperrdatei (cache/ nicht beschreibbar) wie bisher direkt erzeugen.
-            return $this->saveSitemapBundle() && is_file(ABSPATH . 'sitemap.xml');
+            // Ohne Sperrdatei (weder cache/ noch Web-Root beschreibbar) direkt erzeugen.
+            return $this->saveSitemapBundle() && self::savedBundleDirectory() !== null;
         }
 
         try {
             if (flock($lock, LOCK_EX | LOCK_NB)) {
-                clearstatcache(true, ABSPATH . 'sitemap.xml');
-                if (!is_file(ABSPATH . 'sitemap.xml')) {
+                if (self::savedBundleDirectory() === null) {
                     $this->lastSitemapError = null;
                     $this->writeSitemapBundle(true);
                 }
 
-                return is_file(ABSPATH . 'sitemap.xml');
+                return self::savedBundleDirectory() !== null;
             }
 
             $waited = 0;
@@ -376,8 +501,7 @@ final class SeoSitemapService
                 }
             }
 
-            clearstatcache(true, ABSPATH . 'sitemap.xml');
-            return is_file(ABSPATH . 'sitemap.xml');
+            return self::savedBundleDirectory() !== null;
         } finally {
             $this->releaseSitemapLock($lock);
         }
@@ -401,12 +525,24 @@ final class SeoSitemapService
         $this->writeFailureMarker('running');
 
         try {
+            // Audit 4.3.6 PERF-01: Ist der Web-Root nicht beschreibbar, landet das Bundle unter cache/sitemap-bundle.
+            $target = $this->bundleTargetDirectory();
+            if ($target === null) {
+                throw new \RuntimeException('Weder der Web-Root noch cache/ ist beschreibbar.');
+            }
+            $toCache = $target === self::cacheBundleDirectory();
             $buildDir = $this->createSitemapBuildDirectory();
-            $service = $this->buildSitemapService($buildDir ?? ABSPATH);
+            $service = $this->buildSitemapService($buildDir ?? ($toCache ? $target : ABSPATH));
             $this->registerSitemapContent($service);
             $service->generate();
-            if ($buildDir !== null) {
+            if ($buildDir !== null && $toCache) {
+                $this->publishSitemapBuildToCache($buildDir);
+            } elseif ($buildDir !== null) {
                 $this->publishSitemapBuild($buildDir);
+            }
+            if (!$toCache) {
+                // Ein älteres Bundle unter cache/ (Web-Root war nicht beschreibbar) ist überholt.
+                $this->deleteDirectory(self::cacheBundleDirectory());
             }
             $this->clearFailureMarker();
             $this->deleteDirectory($this->lastValidDirectory());
@@ -433,7 +569,8 @@ final class SeoSitemapService
      */
     private function removeStaleBuildDirectories(bool $locked): void
     {
-        foreach (glob(ABSPATH . 'cache' . DIRECTORY_SEPARATOR . 'sitemap-build-*', GLOB_ONLYDIR) ?: [] as $dir) {
+        $cacheDir = ABSPATH . 'cache' . DIRECTORY_SEPARATOR;
+        foreach (array_merge(glob($cacheDir . 'sitemap-build-*', GLOB_ONLYDIR) ?: [], glob($cacheDir . self::SITEMAP_CACHE_BUNDLE_DIR . '-old-*', GLOB_ONLYDIR) ?: []) as $dir) {
             $mtime = (int) @filemtime($dir);
             if ($locked || ($mtime > 0 && time() - $mtime > self::SITEMAP_BUILD_STALE_AFTER)) {
                 $this->deleteDirectory($dir);
@@ -495,16 +632,49 @@ final class SeoSitemapService
     }
 
     /**
+     * Audit 4.3.6 PERF-01: Bundle unter cache/ (Web-Root nicht beschreibbar). Das Arbeitsverzeichnis liegt im selben
+     * Verzeichnis und ersetzt das bisherige Bundle als Ganzes; das alte wird erst danach gelöscht.
+     */
+    private function publishSitemapBuildToCache(string $buildDir): void
+    {
+        if (!is_file($buildDir . DIRECTORY_SEPARATOR . 'sitemap.xml')) {
+            throw new \RuntimeException('Sitemap-Index fehlt im Arbeitsverzeichnis.');
+        }
+
+        $bundleDir = self::cacheBundleDirectory();
+        $oldDir = null;
+        if (is_dir($bundleDir)) {
+            $oldDir = $bundleDir . '-old-' . bin2hex(random_bytes(4));
+            if (!@rename($bundleDir, $oldDir)) {
+                throw new \RuntimeException('Bisheriges Sitemap-Bundle unter cache/ konnte nicht ersetzt werden.');
+            }
+        }
+        if (!@rename($buildDir, $bundleDir)) {
+            if ($oldDir !== null) {
+                @rename($oldDir, $bundleDir);
+            }
+            throw new \RuntimeException('Sitemap-Bundle konnte nicht unter cache/ gespeichert werden.');
+        }
+        if ($oldDir !== null) {
+            $this->deleteDirectory($oldDir);
+        }
+    }
+
+    /**
      * @return resource|null
      */
     private function openSitemapLock()
     {
         $cacheDir = ABSPATH . 'cache';
-        if (!is_dir($cacheDir) && !@mkdir($cacheDir, 0755, true) && !is_dir($cacheDir)) {
-            return null;
+        if (is_dir($cacheDir) || @mkdir($cacheDir, 0755, true) || is_dir($cacheDir)) {
+            $handle = @fopen($cacheDir . DIRECTORY_SEPARATOR . 'sitemap.lock', 'c');
+            if (is_resource($handle)) {
+                return $handle;
+            }
         }
 
-        $handle = @fopen($cacheDir . DIRECTORY_SEPARATOR . 'sitemap.lock', 'c');
+        // Audit 4.3.6 PERF-01: cache/ nicht beschreibbar – Sperrdatei im Web-Root, damit parallele Anfragen nicht alle bauen.
+        $handle = is_writable(ABSPATH) ? @fopen(ABSPATH . '.sitemap.lock', 'c') : false;
 
         return is_resource($handle) ? $handle : null;
     }

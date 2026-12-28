@@ -654,9 +654,11 @@ final class SeoBrokenLinkService
     {
         $candidates = [];
 
-        // Audit 4.3.6 PERF-01: alle Dateien des Bundles, auch nummerierte Teile (posts-1.xml, posts-2.xml …).
-        foreach (\CMS\Services\SEO\SeoSitemapService::bundleFiles(ABSPATH) as $fileName) {
-            $filePath = ABSPATH . $fileName;
+        // Audit 4.3.6 PERF-01: alle Dateien des Bundles, auch nummerierte Teile (posts-1.xml, posts-2.xml …), aus dem Web-Root
+        // oder, wenn dieser nicht beschreibbar ist, aus cache/sitemap-bundle.
+        $bundleDir = \CMS\Services\SEO\SeoSitemapService::savedBundleDirectory();
+        foreach ($bundleDir !== null ? \CMS\Services\SEO\SeoSitemapService::bundleFiles($bundleDir) : [] as $fileName) {
+            $filePath = $bundleDir . DIRECTORY_SEPARATOR . $fileName;
             if (!is_file($filePath) || !is_readable($filePath)) {
                 continue;
             }
@@ -690,7 +692,8 @@ final class SeoBrokenLinkService
     /**
      * Audit 4.3.6 PERF-17: Editor.js-Inhalte liegen als JSON vor (`href=\"…\"`, `\/blog\/…`); die Regex fand darin nichts.
      * JSON wird deshalb dekodiert: HTML in Blocktexten (Absatz, Liste, Tabelle, Zitat …) und Link-Felder von Blöcken
-     * (`link`, `url`, `href`, z. B. Link-Karte und Button) werden geprüft. Altinhalte in HTML wie bisher.
+     * (`link` und `href`, z. B. Link-Karte; `url` nur beim Button, sonst ist es eine Bildadresse) werden geprüft. Altinhalte in
+     * HTML wie bisher.
      *
      * @return list<string>
      */
@@ -722,32 +725,49 @@ final class SeoBrokenLinkService
     }
 
     /**
+     * Blocktypen, deren Feld `url` ein Link ist (Schaltfläche). In Bild-, Galerie-, Karussell- und Link-Karten-Metadaten
+     * (`meta.image.url`) ist `url` eine Bildadresse; als Link gezählt meldete der Scan interne Bildadressen ohne Endung als
+     * defekt (Audit 4.3.6 PERF-17).
+     */
+    private const EDITORJS_URL_LINK_BLOCKS = ['button'];
+
+    /**
      * @param array<mixed> $node
      * @param list<string> $html
      * @param list<string> $hrefs
+     * @param string $blockType Typ des umgebenden Editor.js-Blocks ('' außerhalb eines Blocks)
      */
-    private function collectEditorJsStrings(array $node, array &$html, array &$hrefs, int $depth = 0): void
+    private function collectEditorJsStrings(array $node, array &$html, array &$hrefs, int $depth = 0, string $blockType = ''): void
     {
         if ($depth > 32) {
             return;
         }
 
+        if (is_string($node['type'] ?? null) && is_array($node['data'] ?? null)) {
+            $blockType = (string) $node['type'];
+        }
+        $urlIsLink = in_array($blockType, self::EDITORJS_URL_LINK_BLOCKS, true);
+
         foreach ($node as $key => $value) {
             if (is_array($value)) {
                 // Datei-Angaben von Bild-, Galerie- und Anhangblöcken sind keine Links.
                 if ($key !== 'file') {
-                    $this->collectEditorJsStrings($value, $html, $hrefs, $depth + 1);
+                    $this->collectEditorJsStrings($value, $html, $hrefs, $depth + 1, $blockType);
                 }
                 continue;
             }
             if (!is_string($value) || $value === '') {
                 continue;
             }
-            if (in_array($key, ['link', 'url', 'href'], true)) {
+            if ($key === 'link' || $key === 'href' || ($key === 'url' && $urlIsLink)) {
                 $hrefs[] = $value;
                 continue;
             }
-            if (str_contains($value, '<a')) {
+            if ($key === 'url') {
+                continue;
+            }
+            // Wie extractInternalPathsFromHtml() ohne Rücksicht auf Groß-/Kleinschreibung (<A HREF=…> in Raw-HTML-Blöcken).
+            if (stripos($value, '<a') !== false) {
                 $html[] = $value;
             }
         }

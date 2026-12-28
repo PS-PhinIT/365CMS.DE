@@ -1406,9 +1406,11 @@ final class SeoSuiteModule
 	private function getSitemapFilesStatus(): array
 	{
 		$result = [];
-		$bundleSaved = is_file(ABSPATH . 'sitemap.xml');
+		// Audit 4.3.6 PERF-01: Ist der Web-Root nicht beschreibbar, liegt das Bundle unter cache/sitemap-bundle.
+		$bundleDir = \CMS\Services\SEO\SeoSitemapService::savedBundleDirectory();
+		$bundleSaved = $bundleDir !== null;
 		// Audit 4.3.6 PERF-01: Abschnitte über 25.000 URLs liegen als posts-1.xml, posts-2.xml … vor.
-		$savedFiles = \CMS\Services\SEO\SeoSitemapService::bundleFiles(ABSPATH);
+		$savedFiles = $bundleDir !== null ? \CMS\Services\SEO\SeoSitemapService::bundleFiles($bundleDir) : [];
 		$fileNames = [];
 		foreach (\CMS\Services\SEO\SeoSitemapService::SITEMAP_FILES as $baseFile) {
 			$stem = preg_quote(substr($baseFile, 0, -4), '/');
@@ -1421,7 +1423,7 @@ final class SeoSuiteModule
 		}
 		$fileNames[] = 'robots.txt';
 		foreach ($fileNames as $file) {
-			$path = ABSPATH . $file;
+			$path = ($file !== 'robots.txt' && $bundleDir !== null ? $bundleDir . DIRECTORY_SEPARATOR : ABSPATH) . $file;
 			$exists = is_file($path);
 			$result[$file] = [
 				'exists' => $exists,

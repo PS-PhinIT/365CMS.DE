@@ -1455,6 +1455,15 @@ final class ThemeRouter
 
     public function serveSitemapFile(string $fileName): void
     {
+        // Audit 4.3.6 PERF-01: Router::matchRoute() maskiert keine Literale, der Punkt in '/posts-:part.xml' (wie in
+        // '/sitemap.xml') passt auf jedes Zeichen. Nur der echte Dateiname wird beantwortet, sonst lieferte etwa /posts-1axml
+        // den Inhalt von posts-1.xml unter einer zweiten Adresse.
+        $requestPath = rtrim((string) strtok((string) ($_SERVER['REQUEST_URI'] ?? ''), '?'), '/');
+        if (!str_ends_with($requestPath, '/' . $fileName)) {
+            $this->router->render404();
+            return;
+        }
+
         $response = Services\SEOService::getInstance()->getSitemapResponse($fileName);
         $status = (int) $response['status'];
         if ($status === 404) {

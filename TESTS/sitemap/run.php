@@ -5,7 +5,9 @@
  * Ohne Datenbank (läuft immer):
  *  - `SitemapService` teilt Abschnitte über der Höchstzahl URLs je Datei in `posts-1.xml`, `posts-2.xml` …, ein Teil behält
  *    den bisherigen Namen, der Index nennt genau die geschriebenen Dateien und ist nie leer (PERF-01);
- *  - Linkscan findet interne Links in Editor.js-JSON (Blocktexte und Link-Felder), Altinhalte in HTML wie bisher (PERF-17);
+ *  - Linkscan findet interne Links in Editor.js-JSON (Blocktexte und Link-Felder, Raw-HTML auch in Großbuchstaben), Bildadressen
+ *    in `url` zählen nicht als Link, Altinhalte in HTML wie bisher (PERF-17);
+ *  - unter dem alten Namen eines geteilten Abschnitts (`posts.xml`) steht ein Index der Teile, keine leere Liste (PERF-01);
  *  - Canonical-Pfade ohne doppelte und abschließende Schrägstriche (CORE-12).
  *
  * Mit Datenbank (`CMS_TEST_DB_HOST`, `CMS_TEST_DB_USER`, `CMS_TEST_DB_PASS`): frische Testinstallation wie in der Suite
@@ -16,10 +18,14 @@
  *    Neuaufbau (wenige Abfragen, Datei unverändert), verwaiste Arbeitsverzeichnisse entfernt (PERF-01);
  *  - gescheiterter Aufbau: nie leerer Index mit 200, sondern letzte gültige Fassung bzw. 503 mit Retry-After, kein neuer Versuch
  *    je Anfrage (PERF-01);
+ *  - `/posts.xml` bei geteiltem Abschnitt: Index der Teile; `/posts-1axml` und ähnliche Adressen: 404 (PERF-01);
+ *  - Web-Root für den Server nicht beschreibbar (als root: Server per `setpriv` als www-data): Bundle unter cache/sitemap-bundle,
+ *    zweiter Abruf und Teil-Sitemaps ohne Neuaufbau; cache/ nicht beschreibbar: Fehlversuch-Marker im Web-Root (PERF-01);
  *  - Cache-Header aus einem Profil (Expires = max-age = Surrogate-Control, kein Pragma), ETag/Last-Modified, 304 (PERF-12);
  *  - Broken-Link-Scan meldet den Link auf /blog/gibt-es-nicht aus einem Editor.js-Absatz mit Quelle content, aber keinen Link
  *    auf einen bestehenden älteren Beitrag (PERF-17);
- *  - Canonical bei abschließendem und doppeltem Schrägstrich, Archiv-Basis und Slug der anderen Sprache (CORE-12).
+ *  - Canonical bei abschließendem und doppeltem Schrägstrich, Archiv-Basis und Slug der anderen Sprache, Beiträge ohne
+ *    Seitenparameter (CORE-12).
  *
  *   CMS_TEST_DB_HOST='127.0.0.1;port=3306' CMS_TEST_DB_USER=… CMS_TEST_DB_PASS=… php TESTS/sitemap/run.php [-v]
  *
@@ -159,6 +165,51 @@ T::run('PERF-17: Linkscan liest Editor.js-JSON (Blocktexte und Link-Felder)', st
     T::same(['/blog/alt', '/blog/karte', '/seite-1'], $paths, 'Editor.js: Absatz, Liste und Link-Karte, ohne fremde Links und Dateien');
     T::same(['/blog/html'], $extract->invoke($service, '<p><a class="x" href="/blog/html">HTML</a></p>'), 'Altinhalt in HTML wie bisher');
     T::same([], $extract->invoke($service, '{kein json'), 'ungültiges JSON ohne Fehler');
+
+    // Nachprüfung: Raw-HTML in Großbuchstaben wird gelesen (bisher str_contains('<a')), Bildadressen in `url` zählen nicht als
+    // Link (bisher jedes `url` außerhalb von `file`), der Button-Link schon.
+    T::same(['/raw-link'], $extract->invoke($service, (string) json_encode(['blocks' => [['type' => 'raw', 'data' => ['html' => '<P><A HREF="/raw-link">Roh</A></P>']]]])), 'Raw-Block mit <A HREF="/raw-link">');
+    T::same([], $extract->invoke($service, (string) json_encode(['blocks' => [['type' => 'linkTool', 'data' => ['link' => '', 'meta' => ['title' => 'T', 'image' => ['url' => '/media/thumb/5']]]]]])), 'Link-Karte: meta.image.url ist kein Link');
+    T::same([], $extract->invoke($service, (string) json_encode(['blocks' => [['type' => 'image', 'data' => ['url' => '/medien/bild-123', 'caption' => 'Bild']]]])), 'Alt-Bildblock: data.url ist kein Link');
+    T::same([], $extract->invoke($service, (string) json_encode(['blocks' => [['type' => 'carousel', 'data' => [['url' => '/media-file?id=7', 'caption' => 'x']]]]])), 'Karussell: url ist kein Link');
+    $mixed = $extract->invoke($service, (string) json_encode(['blocks' => [
+        ['type' => 'button', 'data' => ['url' => '/kontakt', 'text' => 'Kontakt']],
+        ['type' => 'linkTool', 'data' => ['link' => '/blog/karte', 'meta' => ['image' => ['url' => '/media/thumb/5']]]],
+        ['type' => 'columns', 'data' => ['cols' => [['blocks' => [['type' => 'image', 'data' => ['url' => '/medien/bild-9', 'caption' => 'Siehe <a href="/blog/in-spalte">hier</a>']]]]]]],
+    ]]));
+    sort($mixed);
+    T::same(['/blog/in-spalte', '/blog/karte', '/kontakt'], $mixed, 'Button-url und Link-Karte zählen, Bildadressen (auch in Spalten) nicht, Links in Bildunterschriften schon');
+});
+
+T::run('PERF-01: alter Name eines geteilten Abschnitts liefert einen Index der Teile statt einer leeren Liste', static function (): void {
+    $dir = sys_get_temp_dir() . '/cms-sitemap-split-' . getmypid() . '-' . bin2hex(random_bytes(3));
+    mkdir($dir, 0755, true);
+    try {
+        $writer = new \CMS\Services\SitemapService('https://example.test', $dir, 2);
+        $writer->generatePosts([['url' => '/blog/a'], ['url' => '/blog/b'], ['url' => '/blog/c']]);
+        $writer->generateEnglishPosts([['url' => '/en/blog/a']]);
+        $writer->generate();
+        T::same(['sitemap.xml', 'posts-1.xml', 'posts-2.xml', 'en-posts.xml'], \CMS\Services\SitemapService::listBundleFiles($dir), 'Ausgangslage: posts geteilt, en-posts nicht');
+
+        $class = new \ReflectionClass(\CMS\Services\SEO\SeoSitemapService::class);
+        $seo = $class->newInstanceWithoutConstructor();
+        $respond = $class->getMethod('respondFromDirectory');
+        $posts = $respond->invoke($seo, $dir, 'posts.xml');
+        T::same(200, $posts['status'], '/posts.xml: 200');
+        T::check(str_contains($posts['body'], '<sitemapindex') && !str_contains($posts['body'], '<urlset'), '/posts.xml: Sitemap-Index, keine (leere) URL-Liste', $posts['body']);
+        preg_match_all('#<loc>([^<]+)</loc>#', $posts['body'], $m);
+        T::same(['https://example.test/posts-1.xml', 'https://example.test/posts-2.xml'], $m[1], '/posts.xml nennt posts-1.xml und posts-2.xml');
+        T::check(substr_count($posts['body'], '<lastmod>') === 2, 'mit lastmod je Teil');
+        $images = $respond->invoke($seo, $dir, 'images.xml');
+        T::check($images['status'] === 200 && str_contains($images['body'], '<urlset') && !str_contains($images['body'], '<loc>'), 'Abschnitt ohne Einträge und ohne Teile: weiterhin leere Liste');
+        T::same('https://example.test/en/blog/a', preg_match('#<loc>([^<]+)</loc>#', $respond->invoke($seo, $dir, 'en-posts.xml')['body'], $em) === 1 ? $em[1] : '', 'ungeteilter Abschnitt: Datei selbst (en-posts-Teile zählen nicht zu posts)');
+        T::same(404, $respond->invoke($seo, $dir, 'posts-3.xml')['status'], 'nicht vorhandener Teil: 404');
+    } finally {
+        foreach (glob($dir . '/*') ?: [] as $file) {
+            @unlink($file);
+        }
+        @rmdir($dir);
+    }
 });
 
 T::run('CORE-12: Canonical-Pfad ohne doppelte und abschließende Schrägstriche', static function (): void {
@@ -331,6 +382,122 @@ T::run('PERF-01: gescheiterter Aufbau – letzte gültige Fassung, sonst 503 mit
     T::check(!is_file($siteDir . '/cache/sitemap-failed.json'), 'Marker nach erfolgreichem Aufbau entfernt');
 });
 
+T::run('PERF-01: alter Name eines geteilten Abschnitts und Routen nur mit echtem Dateinamen', static function () use ($base): void {
+    $posts = http($base, '/posts.xml');
+    T::same(200, $posts['status'], '/posts.xml bei geteiltem Abschnitt: 200');
+    T::check(str_contains($posts['body'], '<sitemapindex') && !str_contains($posts['body'], '<urlset'), '/posts.xml: Index der Teile statt leerer URL-Liste', substr($posts['body'], 0, 300));
+    T::check(str_contains($posts['body'], '/posts-1.xml</loc>') && str_contains($posts['body'], '/posts-2.xml</loc>'), '/posts.xml nennt posts-1.xml und posts-2.xml');
+    $images = http($base, '/images.xml');
+    T::check($images['status'] === 200 && str_contains($images['body'], '/images-1.xml</loc>'), '/images.xml: Index der Bildteile');
+    // Router::matchRoute() maskiert den Punkt in '/posts-:part.xml' nicht.
+    foreach (['/posts-1axml', '/posts-1.xmlx', '/sitemapaxml', '/pagesXxml'] as $path) {
+        $response = http($base, $path);
+        T::check($response['status'] === 404 && !str_contains($response['body'], '<urlset') && !str_contains($response['body'], '<sitemapindex'), $path . ': 404 ohne Sitemap-Inhalt (' . $response['status'] . ')');
+    }
+    T::same(200, http($base, '/posts-1.xml')['status'], '/posts-1.xml weiterhin 200');
+    T::same(200, http($base, '/sitemap.xml?x=1')['status'], '/sitemap.xml mit Abfrageparameter: 200');
+});
+
+T::run('PERF-01: Web-Root nicht beschreibbar – Bundle unter cache/sitemap-bundle, kein Neuaufbau je Anfrage', static function () use ($base, $siteDir, $stats, &$servers): void {
+    // Ohne gespeicherte Fassung (wie die Nachprüfung: Web-Root schreibgeschützt, cache/ beschreibbar).
+    helper($siteDir, 'invalidate');
+    removeTree($siteDir . '/cache/sitemap-last');
+    removeTree($siteDir . '/cache/sitemap-bundle');
+    @unlink($siteDir . '/cache/sitemap-failed.json');
+    $restricted = startRestrictedServer($siteDir, 'webroot', ['CMS_PERF_PHP_XML' => '1']);
+    if ($restricted === null) {
+        T::info('übersprungen: Server ohne Schreibrecht auf den Web-Root nicht startbar (als root ohne setpriv)');
+
+        return;
+    }
+    [$server, $roBase, $restore] = $restricted;
+    $servers[] = $server;
+    $isBuild = static fn (string $sql): bool => str_contains($sql, 'cms_posts') || str_contains($sql, 'cms_pages');
+    try {
+        $t0 = microtime(true);
+        $first = http($roBase, '/sitemap.xml', [], 'ro1', $stats);
+        T::info(sprintf('Web-Root schreibgeschützt, erster Aufruf (Aufbau): %.2f s, %d Abfragen', microtime(true) - $t0, $first['questions']));
+        T::check($first['status'] === 200, 'erster Aufruf: 200 (' . $first['status'] . ')', substr((string) @file_get_contents($siteDir . '/logs/server.log'), -3000));
+        T::check(str_contains($first['body'], '/posts-2.xml</loc>'), 'Index mit Teilen', substr($first['body'], 0, 300));
+        clearstatcache();
+        T::check(!is_file($siteDir . '/sitemap.xml'), 'Web-Root unverändert (für den Server nicht beschreibbar)');
+        T::check(is_file($siteDir . '/cache/sitemap-bundle/sitemap.xml') && is_file($siteDir . '/cache/sitemap-bundle/posts-2.xml'), 'Bundle unter cache/sitemap-bundle gespeichert');
+
+        $t0 = microtime(true);
+        $second = http($roBase, '/sitemap.xml', [], 'ro2', $stats);
+        T::info(sprintf('zweiter Aufruf: %.2f s, %d Abfragen', microtime(true) - $t0, $second['questions']));
+        T::same([200, $first['body']], [$second['status'], $second['body']], 'zweiter Aufruf: derselbe Index');
+        T::same([], array_values(array_filter($second['log'], $isBuild)), 'zweiter Aufruf ohne Neuaufbau (keine Abfrage auf Beiträge oder Seiten)');
+        $part = http($roBase, '/posts-2.xml', [], 'ro3', $stats);
+        T::check($part['status'] === 200 && substr_count($part['body'], '<loc>') > 0, '/posts-2.xml: 200 mit URLs');
+        T::same([], array_values(array_filter($part['log'], $isBuild)), '/posts-2.xml ohne Neuaufbau');
+        T::check(isset($part['headers']['etag'], $part['headers']['last-modified']), 'ETag und Last-Modified aus der Datei unter cache/');
+
+        // Inhaltsänderung: das Bundle unter cache/ wird zur letzten gültigen Fassung, der nächste Abruf baut einmal neu auf.
+        helper($siteDir, 'invalidate');
+        clearstatcache();
+        T::check(!is_dir($siteDir . '/cache/sitemap-bundle') && is_file($siteDir . '/cache/sitemap-last/sitemap.xml'), 'Verwerfen: cache/sitemap-bundle → cache/sitemap-last');
+        $rebuilt = http($roBase, '/sitemap.xml', [], 'ro4', $stats);
+        T::check($rebuilt['status'] === 200 && array_filter($rebuilt['log'], $isBuild) !== [], 'nach dem Verwerfen: ein neuer Aufbau');
+        clearstatcache();
+        T::check(is_file($siteDir . '/cache/sitemap-bundle/sitemap.xml') && !is_dir($siteDir . '/cache/sitemap-last'), 'neues Bundle unter cache/, letzte Fassung entfernt');
+        T::same([], array_values(array_filter(http($roBase, '/sitemap.xml', [], 'ro5', $stats)['log'], $isBuild)), 'danach wieder ohne Neuaufbau');
+    } finally {
+        proc_terminate($server);
+        $restore();
+    }
+
+    // Wieder beschreibbarer Web-Root: der Aufbau landet dort, das Bundle unter cache/ wird entfernt.
+    helper($siteDir, 'invalidate');
+    removeTree($siteDir . '/cache/sitemap-last');
+    T::same(200, http($base, '/sitemap.xml')['status'], 'Web-Root beschreibbar: 200');
+    clearstatcache();
+    T::check(is_file($siteDir . '/sitemap.xml') && !is_dir($siteDir . '/cache/sitemap-bundle'), 'Bundle wieder im Web-Root, cache/sitemap-bundle entfernt');
+});
+
+T::run('PERF-01: cache/ nicht beschreibbar – Fehlversuch-Marker im Web-Root, kein Versuch je Anfrage', static function () use ($base, $siteDir, $stats, &$servers): void {
+    helper($siteDir, 'invalidate');
+    removeTree($siteDir . '/cache/sitemap-last');
+    @unlink($siteDir . '/cache/sitemap-failed.json');
+    // Dauerhaft scheiternder Aufbau: ein Verzeichnis belegt den Namen pages.xml.
+    mkdir($siteDir . '/pages.xml');
+    $restricted = startRestrictedServer($siteDir, 'cache', ['CMS_PERF_PHP_XML' => '1']);
+    if ($restricted === null) {
+        removeTree($siteDir . '/pages.xml');
+        T::info('übersprungen: Server ohne Schreibrecht auf cache/ nicht startbar (als root ohne setpriv)');
+
+        return;
+    }
+    [$server, $ccBase, $restore] = $restricted;
+    $servers[] = $server;
+    $isBuild = static fn (string $sql): bool => str_contains($sql, 'cms_posts') || str_contains($sql, 'cms_pages');
+    try {
+        $first = http($ccBase, '/sitemap.xml', [], 'cc1', $stats);
+        T::check(array_filter($first['log'], $isBuild) !== [], 'erster Aufruf versucht den Aufbau');
+        T::check($first['status'] === 503, 'Aufbau scheitert, keine gültige Fassung: 503 (' . $first['status'] . ')', substr((string) @file_get_contents($siteDir . '/logs/server.log'), -3000));
+        clearstatcache();
+        $marker = json_decode((string) @file_get_contents($siteDir . '/.sitemap-failed.json'), true);
+        T::same('failed', $marker['state'] ?? null, 'Fehlversuch-Marker im Web-Root (.sitemap-failed.json)');
+        T::check(is_array($marker) && !array_key_exists('error', $marker), 'Marker im Web-Root ohne Fehlertext');
+        foreach (['cc2', 'cc3'] as $id) {
+            $again = http($ccBase, '/sitemap.xml', [], $id, $stats);
+            T::same([], array_values(array_filter($again['log'], $isBuild)), $id . ': kein neuer Aufbau in der Sperrzeit');
+            $retry = (int) ($again['headers']['retry-after'][0] ?? 0);
+            T::check($again['status'] === 503 && $retry > 60 && $retry <= 900, $id . ': 503 mit Retry-After aus dem Marker (' . $retry . ' s)');
+        }
+    } finally {
+        proc_terminate($server);
+        $restore();
+        removeTree($siteDir . '/pages.xml');
+        @unlink($siteDir . '/.sitemap-failed.json');
+        @unlink($siteDir . '/.sitemap.lock');
+    }
+
+    T::same(200, http($base, '/sitemap.xml')['status'], 'danach (Verzeichnis entfernt, Marker gelöscht): 200');
+    clearstatcache();
+    T::check(is_file($siteDir . '/sitemap.xml'), 'Bundle wieder im Web-Root');
+});
+
 T::run('PERF-17: Broken-Link-Scan meldet Links aus Editor.js-Inhalten', static function () use ($dbName, $siteDir): void {
     $pdo = sitePdo($dbName);
     $content = json_encode(['time' => 1, 'version' => '2.31.0', 'blocks' => [
@@ -375,6 +542,12 @@ T::run('CORE-12: Canonical aus Permalink bzw. normalisiertem Pfad', static funct
         '/category/kategorie-3' => '/kategorie/kategorie-3',
         '/tag/schlagwort-5/' => '/tag/schlagwort-5',
         '/kategorie/kategorie-3?page=2' => '/kategorie/kategorie-3?page=2',
+        // Nachprüfung: einzelne Beiträge sind nicht paginiert, ?page=N und ?p=N erzeugen keine eigene Variante.
+        '/blog/beitrag-3?page=2' => '/blog/beitrag-3',
+        '/blog/beitrag-3?p=3' => '/blog/beitrag-3',
+        '/blog/beitrag-4/?page=9' => '/blog/beitrag-4',
+        // Seiten können paginierte Listenblöcke enthalten: der Seitenparameter bleibt (Entscheidung, siehe SEO.md).
+        '/seite-5?page=7' => '/seite-5?page=7',
     ] as $path => $expected) {
         [$status, $href] = $canonical($path);
         T::same([200, $expected], [$status, $href], $path . ' → Canonical ' . $expected);
@@ -481,11 +654,69 @@ function helper(string $siteDir, string $action): array
 }
 
 /**
+ * Server, dessen PHP-Prozess $readOnly nicht beschreiben darf: 'webroot' (Web-Root schreibgeschützt, cache/ beschreibbar) oder
+ * 'cache' (cache/ schreibgeschützt, Web-Root beschreibbar). Läuft die Suite als root (Docker), startet der Server per `setpriv`
+ * als www-data und die beschreibbaren Verzeichnisse gehören www-data; sonst werden die Rechte per chmod entzogen.
+ *
+ * @param array<string, string> $extraEnv
+ * @return array{0: resource, 1: string, 2: \Closure(): void}|null [Prozess, Basis-URL, Rechte zurücksetzen]
+ */
+function startRestrictedServer(string $siteDir, string $readOnly, array $extraEnv = []): ?array
+{
+    $locked = $readOnly === 'webroot' ? $siteDir : $siteDir . '/cache';
+    if (!function_exists('posix_geteuid') || posix_geteuid() !== 0) {
+        chmod($locked, 0555);
+        [$process, $url] = startServer($siteDir, $extraEnv);
+
+        return [$process, $url, static function () use ($locked): void {
+            chmod($locked, 0755);
+        }];
+    }
+
+    $setpriv = trim((string) shell_exec('command -v setpriv 2>/dev/null'));
+    $user = posix_getpwnam('www-data') ?: posix_getpwnam('nobody');
+    if ($setpriv === '' || !is_array($user)) {
+        return null;
+    }
+    $owner = (int) $user['uid'] . ':' . (int) $user['gid'];
+    $writable = ['logs', 'perf-stats', 'uploads'];
+    if ($readOnly === 'webroot') {
+        $writable[] = 'cache';
+    }
+    foreach ($writable as $dir) {
+        exec('chown -R ' . escapeshellarg($owner) . ' ' . escapeshellarg($siteDir . '/' . $dir));
+    }
+    // config/app.php ist 0640 (Installer): lesbar über die Gruppe.
+    foreach (['config', 'private'] as $dir) {
+        exec('chgrp -R ' . (int) $user['gid'] . ' ' . escapeshellarg($siteDir . '/' . $dir));
+    }
+    if ($readOnly === 'cache') {
+        // Nur das Verzeichnis selbst (Einträge sind Verknüpfungen auf den Code).
+        chown($siteDir, (int) $user['uid']);
+        exec('chown -R 0:0 ' . escapeshellarg($siteDir . '/cache'));
+    }
+    [$process, $url] = startServer($siteDir, $extraEnv, [], [$setpriv, '--reuid=' . (int) $user['uid'], '--regid=' . (int) $user['gid'], '--clear-groups']);
+
+    return [$process, $url, static function () use ($siteDir, $writable): void {
+        chown($siteDir, 0);
+        foreach (array_merge($writable, ['cache', 'config', 'private']) as $dir) {
+            exec('chown -R 0:0 ' . escapeshellarg($siteDir . '/' . $dir));
+        }
+        foreach (['/.sitemap.lock', '/.sitemap-failed.json'] as $file) {
+            if (is_file($siteDir . $file)) {
+                chown($siteDir . $file, 0);
+            }
+        }
+    }];
+}
+
+/**
  * @param array<string, string> $extraEnv
  * @param list<string> $phpArgs
+ * @param list<string> $prefix Befehl vor PHP (z. B. setpriv)
  * @return array{0: resource, 1: string}
  */
-function startServer(string $siteDir, array $extraEnv = [], array $phpArgs = []): array
+function startServer(string $siteDir, array $extraEnv = [], array $phpArgs = [], array $prefix = []): array
 {
     $probe = stream_socket_server('tcp://127.0.0.1:0');
     $name = (string) stream_socket_get_name($probe, false);
@@ -493,7 +724,7 @@ function startServer(string $siteDir, array $extraEnv = [], array $phpArgs = [])
     fclose($probe);
     $env = array_merge(getenv(), ['CMS_PERF_SITE' => $siteDir, 'CMS_PERF_STATS' => $siteDir . '/perf-stats'], $extraEnv);
     unset($env['PHP_CLI_SERVER_WORKERS']);
-    $command = array_merge([PHP_BINARY], $phpArgs, ['-S', '127.0.0.1:' . $port, '-t', $siteDir, dirname(__DIR__) . '/core-performance/router.php']);
+    $command = array_merge($prefix, [PHP_BINARY], $phpArgs, ['-S', '127.0.0.1:' . $port, '-t', $siteDir, dirname(__DIR__) . '/core-performance/router.php']);
     $process = proc_open($command, [0 => ['file', '/dev/null', 'r'], 1 => ['file', $siteDir . '/logs/server.log', 'a'], 2 => ['file', $siteDir . '/logs/server.log', 'a']], $pipes, $siteDir, $env);
     for ($i = 0; $i < 100; $i++) {
         $socket = @fsockopen('127.0.0.1', $port, $errno, $errstr, 0.1);

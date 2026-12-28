@@ -135,8 +135,10 @@ final class SeoHeadRenderer
         }
         // Audit 4.3.6 CORE-12: Canonical nicht aus dem rohen Anfragepfad (abschließender oder doppelter Schrägstrich,
         // Archiv-Basis oder Slug der anderen Sprache), sondern aus Permalink bzw. normalisiertem Pfad.
-        $uri = $this->resolveSelfCanonicalPath($uri);
-        $canonicalUrl = SITE_URL . ($uri === '/' ? '/' : $uri) . $this->buildPaginationQuery();
+        // Einzelne Beiträge sind nicht paginiert: ?page=N bzw. ?p=N ergäbe sonst je Zahl eine eigene Variante mit eigenem
+        // Canonical. Seiten behalten den Parameter (sie können paginierte Listenblöcke enthalten).
+        [$uri, $paginated] = $this->resolveSelfCanonicalPath($uri);
+        $canonicalUrl = SITE_URL . ($uri === '/' ? '/' : $uri) . ($paginated ? $this->buildPaginationQuery() : '');
         $this->selfCanonicalUrl = $canonicalUrl;
 
         if ($this->requestMeta !== []) {
@@ -313,8 +315,12 @@ final class SeoHeadRenderer
      * - Kategorie- und Schlagwortarchive: konfigurierte Archiv-Basis der Sprache und Slug des Begriffs in dieser Sprache
      *   (aus den Template-Daten, `$GLOBALS['cms_current_archive']`, ohne weitere Abfrage).
      * - Sonst der Anfragepfad ohne doppelte und abschließende Schrägstriche.
+     *
+     * Zweiter Wert: darf der Canonical den Seitenparameter (`?page=N`/`?p=N`) tragen? Für einen Beitrag nein.
+     *
+     * @return array{0: string, 1: bool}
      */
-    private function resolveSelfCanonicalPath(string $uri): string
+    private function resolveSelfCanonicalPath(string $uri): array
     {
         $path = self::normalizeCanonicalPath($uri);
         $locale = $this->resolveRequestLocale($path);
@@ -323,16 +329,16 @@ final class SeoHeadRenderer
         if (is_array($postData) || is_object($postData)) {
             $slug = trim((string) ($this->readField($postData, 'slug_base') ?? $this->readField($postData, 'slug') ?? ''), '/');
             if ($slug === '' || $this->isHubPayload($postData)) {
-                return $path;
+                return [$path, true];
             }
             try {
                 $source = is_object($postData) ? get_object_vars($postData) : $postData;
                 $source['slug'] = $slug;
                 $postPath = \CMS\Services\PermalinkService::getInstance()->buildPostPath($source, $locale);
 
-                return self::normalizeCanonicalPath($postPath);
+                return [self::normalizeCanonicalPath($postPath), false];
             } catch (\Throwable) {
-                return $path;
+                return [$path, false];
             }
         }
 
@@ -341,13 +347,13 @@ final class SeoHeadRenderer
         if ($pageData === null && is_array($archive) && in_array($archive['type'] ?? '', ['category', 'tag'], true)
             && function_exists('cms_get_archive_path')) {
             try {
-                return self::normalizeCanonicalPath((string) \cms_get_archive_path((string) $archive['type'], (string) ($archive['slug'] ?? ''), $locale));
+                return [self::normalizeCanonicalPath((string) \cms_get_archive_path((string) $archive['type'], (string) ($archive['slug'] ?? ''), $locale)), true];
             } catch (\Throwable) {
-                return $path;
+                return [$path, true];
             }
         }
 
-        return $path;
+        return [$path, true];
     }
 
     /** Doppelte Schrägstriche zusammenfassen, abschließenden entfernen (außer „/“). */

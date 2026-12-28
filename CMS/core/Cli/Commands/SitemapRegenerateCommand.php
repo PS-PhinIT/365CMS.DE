@@ -36,7 +36,8 @@ final class SitemapRegenerateCommand extends AbstractCommand
     {
         $seo = SEOService::getInstance();
         if ($seo->saveSitemapBundle()) {
-            $files = self::writtenFiles(ABSPATH);
+            // Audit 4.3.6 PERF-01: bei nicht beschreibbarem Web-Root unter cache/sitemap-bundle.
+            $files = self::writtenFiles(SeoSitemapService::savedBundleDirectory() ?? ABSPATH);
 
             return RunResult::ok('Sitemap neu erzeugt (' . count($files) . ' Dateien).', ['files' => $files]);
         }
@@ -46,7 +47,7 @@ final class SitemapRegenerateCommand extends AbstractCommand
     }
 
     /**
-     * Dateinamen und Größen des Bundles im Web-Root, ohne Pfad.
+     * Dateinamen und Größen des Bundles in $webRoot (Web-Root oder cache/sitemap-bundle), ohne Pfad.
      *
      * @return list<array{file: string, size_bytes: int}>
      */
