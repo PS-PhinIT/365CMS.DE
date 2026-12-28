@@ -25,7 +25,6 @@ desktop.ini
 .project
 .settings/
 .classpath
-*.txt
 # Lizenztexte der eingebundenen Komponenten (THIRD-PARTY-NOTICES.md)
 !CMS/licenses/*.txt
 *.log

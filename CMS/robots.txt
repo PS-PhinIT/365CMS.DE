@@ -1,0 +1,12 @@
+# robots.txt for PhinIT.DE
+# Generated: 2026-05-31 21:08:38
+
+User-agent: *
+Allow: /
+Disallow: /admin/
+Disallow: /core/
+Disallow: /cache/
+Disallow: /logs/
+Disallow: /backups/
+
+Sitemap: https://phinit.de/sitemap.xml
