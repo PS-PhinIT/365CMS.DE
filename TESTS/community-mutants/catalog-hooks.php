@@ -34,20 +34,20 @@ return [
     ],
     'hooks-isolated-rethrows' => [
         'core/Hooks.php',
-        '                    if ($onError === null) {' . "\n" . '                        continue;' . "\n" . '                    }',
-        '                    throw $e;',
+        '            if ($onError === null) {' . "\n" . '                return;' . "\n" . '            }',
+        '            throw $e;',
         'community-access', false, 'Hooks::doActionIsolated(): ein werfender Verbraucher hält die übrigen nicht auf (B20)', true, [],
     ],
     'hooks-isolated-handler-failure-escapes' => [
         'core/Hooks.php',
-        '} catch (\\Throwable) {' . "\n" . '                        // Die Fehlerbehandlung selbst darf die übrigen Callbacks nicht verhindern.' . "\n" . '                    }',
-        '} catch (\\ArgumentCountError) {' . "\n" . '                    }',
+        '} catch (\\Throwable) {' . "\n" . '                // Die Fehlerbehandlung selbst darf die übrigen Callbacks nicht verhindern.' . "\n" . '            }',
+        '} catch (\\ArgumentCountError) {' . "\n" . '            }',
         'community-access', false, 'auch eine werfende Fehlerbehandlung hält die übrigen Verbraucher nicht auf (B20)', false, [],
     ],
     'hooks-isolated-not-counted' => [
         'core/Hooks.php',
-        '        self::$firedActions[$tag] = (self::$firedActions[$tag] ?? 0) + 1;' . "\n" . '' . "\n" . '        $current = null;' . "\n" . '        while (($priority = self::nextPriority(\'action\', $tag, $current)) !== null) {' . "\n" . '            foreach (self::$actions[$tag][$priority] as $callback) {' . "\n" . '                try {',
-        '        $current = null;' . "\n" . '        while (($priority = self::nextPriority(\'action\', $tag, $current)) !== null) {' . "\n" . '            foreach (self::$actions[$tag][$priority] as $callback) {' . "\n" . '                try {',
+        '        self::$firedActions[$tag] = (self::$firedActions[$tag] ?? 0) + 1;' . "\n" . '' . "\n" . '        if (!isset(self::$actions[$tag])) {' . "\n" . '            return;' . "\n" . '        }' . "\n" . '        if (!isset(self::$sorted[\'action\'][$tag])) {' . "\n" . '            self::sortPriorities(\'action\', $tag);' . "\n" . '        }' . "\n" . '' . "\n" . '        $generation = self::$generation;' . "\n" . '        foreach (self::$actions[$tag] as $priority => $callbacks) {' . "\n" . '            foreach ($callbacks as $callback) {' . "\n" . '                self::callIsolated(',
+        '        if (!isset(self::$actions[$tag])) {' . "\n" . '            return;' . "\n" . '        }' . "\n" . '        if (!isset(self::$sorted[\'action\'][$tag])) {' . "\n" . '            self::sortPriorities(\'action\', $tag);' . "\n" . '        }' . "\n" . '' . "\n" . '        $generation = self::$generation;' . "\n" . '        foreach (self::$actions[$tag] as $priority => $callbacks) {' . "\n" . '            foreach ($callbacks as $callback) {' . "\n" . '                self::callIsolated(',
         'community-access', false, 'doActionIsolated() zählt für didAction() wie doAction()', false, [],
     ],
     'hooks-isolated-ignores-once-per-request' => [

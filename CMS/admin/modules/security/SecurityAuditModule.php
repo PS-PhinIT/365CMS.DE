@@ -657,11 +657,13 @@ class SecurityAuditModule
             'Blacklist',
         ]));
 
-        return $this->buildCheck(
-            $name,
-            $formsRuntime['weak'] !== [] || $formsRuntime['unknown'] ? 'warning' : 'ok',
-            'Kommentar-Runtime nutzt die zentrale AntiSpam-Auswertung (aktiv: ' . implode(', ', $activeRules) . ').' . $formsDetail
-        );
+        $rulesDetail = 'Kommentare und Formulare nutzen die zentrale AntiSpam-Auswertung (aktiv: ' . implode(', ', $activeRules) . ').';
+        if ($formsRuntime['weak'] !== [] || $formsRuntime['unknown']) {
+            // Der Grund der Warnung zuerst: das Detail wird auf MAX_CHECK_DETAIL_LENGTH gekürzt.
+            return $this->buildCheck($name, 'warning', ltrim($formsDetail) . ' ' . $rulesDetail);
+        }
+
+        return $this->buildCheck($name, 'ok', $rulesDetail . $formsDetail);
     }
 
     private function fileContains(string $path, string $needle): bool
@@ -674,10 +676,12 @@ class SecurityAuditModule
      * `FormFrontendController` → `FormSpamGuard::check()` → `AntispamService::evaluate()` und die Schutzstufe der aktiven
      * Formulare. Als schwach gilt ein aktives Formular mit Stufe „niedrig“ (nur Honeypot) oder ohne Rate-Limit.
      *
-     * @param list<array<string,mixed>>|null $activeForms aktive Formulare (null: aus dem Formularmodul lesen)
+     * @param list<array<string,mixed>>|null $activeForms aktive Formulare (null: mit `$readActiveForms` bzw. aus dem Formularmodul lesen)
+     * @param (\Closure(): list<array<string,mixed>>)|null $readActiveForms Leser der aktiven Formulare (null: readActiveFormsForAudit()
+     *        mit FormService und der Einstellung `contact_form_key`); eine Ausnahme ergibt „unbekannt“
      * @return array{ok:bool,active:bool,unknown:bool,weak:list<string>,detail:string}
      */
-    private function inspectFormsAntispamRuntime(string $abspath, ?array $activeForms = null): array
+    private function inspectFormsAntispamRuntime(string $abspath, ?array $activeForms = null, ?\Closure $readActiveForms = null): array
     {
         $result = static fn (bool $ok, bool $active, string $detail, array $weak = [], bool $unknown = false): array => [
             'ok' => $ok, 'active' => $active, 'unknown' => $unknown, 'weak' => $weak, 'detail' => $detail,
@@ -692,10 +696,12 @@ class SecurityAuditModule
 
         if ($activeForms === null) {
             try {
-                $service = \CMS\Services\Forms\FormService::getInstance();
-                $activeForms = $service->isAvailable()
-                    ? $service->list(['status' => \CMS\Services\Forms\FormService::STATUS_ACTIVE], 0, 500)
-                    : [];
+                $activeForms = $readActiveForms !== null
+                    ? $readActiveForms()
+                    : $this->readActiveFormsForAudit(
+                        \CMS\Services\Forms\FormService::getInstance(),
+                        \CMS\Services\Forms\FormSettings::string('contact_form_key', \CMS\Services\Forms\FormService::CONTACT_FORM_KEY)
+                    );
             } catch (\Throwable $e) {
                 $this->logFailure('security.audit.forms_antispam_inspect_failed', 'Formulare konnten für das Sicherheits-Audit nicht gelesen werden.', [
                     'exception' => $e::class,
@@ -727,8 +733,9 @@ class SecurityAuditModule
         }
 
         $count = count($activeForms);
-        $detail = $count . ($count === 1 ? ' aktives Formular nutzt' : ' aktive Formulare nutzen')
-            . ' den Formularschutz (Honeypot, Mindestzeit, Rate-Limit, zentrale AntiSpam-Regeln' . ($high > 0 ? '; Captcha bei ' . $high . ' mit Stufe hoch' : '') . ').';
+        // Nur der eigene Schutz der Formulare: ob die zentralen AntiSpam-Regeln greifen, sagt evaluateAntispamCheck().
+        $detail = $count . ($count === 1 ? ' aktives Formular' : ' aktive Formulare')
+            . ' mit eigenem Schutz (Honeypot, Mindestzeit ' . \CMS\Services\Forms\FormSpamGuard::MIN_SECONDS . ' s, Rate-Limit' . ($high > 0 ? '; Captcha bei ' . $high . ' mit Stufe hoch' : '') . ').';
         if ($weak !== []) {
             $shown = array_slice($weak, 0, 3);
             $detail .= ' Schwach geschützt: ' . implode(', ', $shown) . (count($weak) > 3 ? ' und ' . (count($weak) - 3) . ' weitere' : '')
@@ -736,6 +743,45 @@ class SecurityAuditModule
         }
 
         return $result(true, true, $detail, $weak);
+    }
+
+    /**
+     * Aktive Formulare für die Audit-Zeile, nur lesend. Das eingebaute Kontaktformular legt FormService::ensureContactForm()
+     * erst beim ersten Aufruf von `/kontakt` bzw. `/contact` oder der Formularverwaltung an; die Adressen sind aber immer
+     * geroutet und nehmen Einsendungen an. Fehlt die Zeile `kontakt` und ist kein aktives Formular mit dem Schlüssel aus
+     * `contact_form_key` vorhanden, zählt das eingebaute Kontaktformular mit seinen Standardeinstellungen (Stufe standard,
+     * Rate-Limit 5) deshalb als aktiv – ohne es anzulegen.
+     *
+     * @param object $forms FormService oder ein Ersatz mit isAvailable(), list() und findByKey()
+     * @return list<array<string,mixed>>
+     */
+    private function readActiveFormsForAudit(object $forms, string $contactKey): array
+    {
+        if (!$forms->isAvailable()) {
+            return [];
+        }
+
+        $activeForms = array_values($forms->list(['status' => \CMS\Services\Forms\FormService::STATUS_ACTIVE], 0, 500));
+        foreach ($activeForms as $form) {
+            if ((string) ($form['form_key'] ?? '') === $contactKey) {
+                return $activeForms;
+            }
+        }
+        if ($forms->findByKey(\CMS\Services\Forms\FormService::CONTACT_FORM_KEY) !== null) {
+            return $activeForms;
+        }
+
+        $definition = \CMS\Services\Forms\FormService::defaultContactDefinition();
+        $activeForms[] = [
+            'id' => 0,
+            'form_key' => \CMS\Services\Forms\FormService::CONTACT_FORM_KEY,
+            'title' => $definition['title'],
+            'status' => \CMS\Services\Forms\FormService::STATUS_ACTIVE,
+            'is_builtin' => 1,
+            'settings' => \CMS\Services\Forms\FormService::normalizeSettings($definition['settings']),
+        ];
+
+        return $activeForms;
     }
 
     /** @param array<int,string> $needles */

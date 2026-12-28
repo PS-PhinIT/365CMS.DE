@@ -55,14 +55,14 @@ Die angezeigte „aktive Runtime-URL“ ist der tatsächlich verwendete Wert aus
 
 ### Dokumentation (`/admin/documentation`)
 
-`CMS/admin/documentation.php` → `DocumentationModule` zeigt die Markdown- und CSV-Dateien aus dem Ordner `DOC/` neben dem `CMS/`-Verzeichnis als navigierbaren Katalog an (`?doc=<pfad>`; nur `.md`/`.csv`, keine Pfad-Traversal, max. 256 KB je Datei). Relative Links zwischen Dokumenten werden umgeschrieben. Lesend, Capability `manage_settings` oder `manage_system`. `/admin/support` leitet auf diese Seite um.
+`CMS/admin/documentation.php` → `DocumentationModule` zeigt die Markdown- und CSV-Dateien aus dem Ordner `DOC/` neben dem `CMS/`-Verzeichnis als navigierbaren Katalog an (`?doc=<pfad>`; nur `.md`/`.csv`, keine Pfad-Traversal, max. 256 KB je Datei). Relative Links zwischen Dokumenten werden umgeschrieben; ein Anker bleibt erhalten (`?doc=<pfad>#anker`). Überschriften erhalten dafür Anker wie auf GitHub (Kleinschreibung, Leerzeichen als `-`, Umlaute bleiben, Wiederholungen mit `-1`, `-2` …). Links aus `DOC/` hinaus (etwa `../Changelog.md` oder `../../DOC_PLAN/…`) und auf Dateien in `DOC/`, die keine `.md`/`.csv` sind, öffnen die Datei im GitHub-Repository: `https://github.com/<owner>/<repo>/blob/<branch>/…`, abgeleitet aus `CMS_DOCS_SYNC_ZIP_URL` (Standard `PS-PhinIT/365CMS.DE`, Branch `main`). Ist dort keine GitHub-Archivadresse (`https://codeload.github.com/<owner>/<repo>/zip/refs/heads/<branch>`) eingetragen oder läge das Ziel außerhalb des Repositorys, erscheint der Link als reiner Text. Lesend, Capability `manage_settings` oder `manage_system`. `/admin/support` leitet auf diese Seite um.
 
 **Doku-Sync (seit 3.4.13):** Benutzer mit `manage_system` sehen links die Karte „Doku-Sync“ mit Status und, falls möglich, dem Button „/DOC jetzt synchronisieren“ (Aktion `sync_docs`, CSRF `admin_documentation`, Bestätigungsdialog). `DocumentationSyncService` wählt den Modus:
 
 | Modus | Voraussetzung | Konfiguration (`config/app.php`, optional) |
 |---|---|---|
 | Git | `.git` im Repository-Root, `git` und `exec()` verfügbar | `CMS_DOCS_SYNC_REMOTE` (Standard `origin`), `CMS_DOCS_SYNC_BRANCH` (Standard `main`) |
-| GitHub-ZIP | ZIP-Extension, HTTPS über den zentralen HTTP-Client | **Pflicht:** `CMS_DOCS_SYNC_BUNDLE_SHA256` (SHA-256 des freigegebenen Bundles) und `CMS_DOCS_SYNC_BUNDLE_FILES` (Dateianzahl); optional `CMS_DOCS_SYNC_ZIP_URL` |
+| GitHub-ZIP | ZIP-Extension, HTTPS über den zentralen HTTP-Client | **Pflicht:** `CMS_DOCS_SYNC_BUNDLE_SHA256` (SHA-256 des freigegebenen Bundles) und `CMS_DOCS_SYNC_BUNDLE_FILES` (Dateianzahl); optional `CMS_DOCS_SYNC_ZIP_URL` (bestimmt auch das Ziel der Links aus `DOC/` hinaus, siehe oben) |
 
 Ohne freigegebenes Bundle zeigt die Karte „ZIP-Sync nicht konfiguriert“. Der Sync ersetzt ausschließlich den Ordner `DOC/` und läuft mit Datei-Lock; lokale Änderungen in `DOC/` gehen verloren.
 

@@ -79,6 +79,47 @@ T::run('CORE-14: Hooks – während eines Laufs registrierte Callbacks höherer 
     Hooks::doAction('t436_reg_remove');
     T::same(['first'], $removedLog, 'während des Laufs entfernter Callback späterer Priorität läuft nicht');
 
+    // Während des Laufs in eine schon vorhandene höhere Priorität eingetragen: läuft im selben Lauf (die Gruppe wird erst beim Erreichen gelesen).
+    $existing = [];
+    $existingAdded = false;
+    Hooks::addAction('t436_reg_existing', static function () use (&$existing, &$existingAdded): void {
+        $existing[] = 'a10';
+        if (!$existingAdded) {
+            $existingAdded = true;
+            Hooks::addAction('t436_reg_existing', static function () use (&$existing): void { $existing[] = 'new20'; }, 20);
+        }
+    }, 10);
+    Hooks::addAction('t436_reg_existing', static function () use (&$existing): void { $existing[] = 'old20'; }, 20);
+    Hooks::doAction('t436_reg_existing');
+    T::same(['a10', 'old20', 'new20'], $existing, 'Callback in vorhandener höherer Priorität läuft im selben Lauf');
+
+    // Filter: entfernter späterer Filter läuft nicht mehr; Registrierung an einem anderen Tag stört die Reihenfolge nicht.
+    $lateFilter = static fn (string $v): string => $v . '|late';
+    Hooks::addFilter('t436_reg_filter_remove', static function (string $v) use ($lateFilter): string {
+        Hooks::removeFilter('t436_reg_filter_remove', $lateFilter, 20);
+        Hooks::addFilter('t436_reg_other_tag', static fn (string $x): string => $x, 1);
+
+        return $v . '|first';
+    }, 10);
+    Hooks::addFilter('t436_reg_filter_remove', $lateFilter, 20);
+    Hooks::addFilter('t436_reg_filter_remove', static fn (string $v): string => $v . '|p30', 30);
+    T::same('x|first|p30', Hooks::applyFilters('t436_reg_filter_remove', 'x'), 'Filter: entfernter späterer Filter läuft nicht, übrige in Folge');
+    T::same('x|first|p30', Hooks::applyFilters('t436_reg_filter_remove', 'x'), 'Filter: nächster Lauf gleich');
+
+    // doActionIsolated(): nach einer Änderung der Registrierung bleiben Ausnahmen abgesichert und $onError wird gerufen.
+    $isoLog = [];
+    $isoErrors = [];
+    $isoLate = static function () use (&$isoLog): void { $isoLog[] = 'removed'; };
+    Hooks::addAction('t436_reg_iso_remove', static function () use (&$isoLog, $isoLate): void {
+        $isoLog[] = 'first';
+        Hooks::removeAction('t436_reg_iso_remove', $isoLate, 20);
+    }, 10);
+    Hooks::addAction('t436_reg_iso_remove', $isoLate, 20);
+    Hooks::addAction('t436_reg_iso_remove', static function () use (&$isoLog): void { $isoLog[] = 'throws30'; throw new RuntimeException('dreißig'); }, 30);
+    Hooks::addAction('t436_reg_iso_remove', static function () use (&$isoLog): void { $isoLog[] = 'p40'; }, 40);
+    Hooks::doActionIsolated('t436_reg_iso_remove', static function (Throwable $e) use (&$isoErrors): void { $isoErrors[] = $e->getMessage(); });
+    T::same([['first', 'throws30', 'p40'], ['dreißig']], [$isoLog, $isoErrors], 'doActionIsolated: entfernter Callback läuft nicht, Ausnahme danach abgesichert und gemeldet');
+
     // Verschachteltes Auslösen desselben Tags.
     $nested = [];
     $depth = 0;
@@ -118,10 +159,57 @@ T::run('CORE-14: Hooks – Sortierung nur nach neuer Priorität, nicht bei jedem
     Hooks::addFilter('t436_sort_filter', static fn (array $v): array => [...$v, 2], 2);
     T::same([2, 9], Hooks::applyFilters('t436_sort_filter', []), 'Filter in Prioritätsfolge');
     T::same(true, $state('filter', 't436_sort_filter'), 'Filter: Sortierstatus gemerkt');
-    T::same(['t436_sort_filter' => true], array_intersect_key($sorted->getValue()['filter'], ['t436_sort_filter' => 1]), 'Sortierstatus je Tag und Registry');
+    T::same(['t436_sort_filter' => [2, 9]], array_intersect_key($sorted->getValue()['filter'], ['t436_sort_filter' => 1]), 'sortierte Prioritäten je Tag und Registry gemerkt');
+    Hooks::applyFilters('t436_unknown_filter', 'x');
+    Hooks::doAction('t436_unknown_action');
+    T::same([false, false], [$state('filter', 't436_unknown_filter'), $state('action', 't436_unknown_action')], 'Tag ohne Callbacks: kein Sortierstatus angelegt');
+
+    // Laufzeit je Aufruf (Prüfer-Hinweis zu CORE-14: 4.3.6 vor der Korrektur etwa doppelt so langsam wie 4.3.5, weil die Schleife
+    // nach jeder Gruppe alle Prioritäten erneut von vorn durchsuchte und Tags ohne Callbacks nicht mehr sofort zurückkehrten).
+    // Vergleich im selben Prozess mit der 4.3.5-Schleife (ksort und foreach je Aufruf); bestes von sieben Durchgängen.
+    $legacy = static function (array &$registry, string $tag, mixed $value, mixed ...$args): mixed {
+        if (!isset($registry[$tag])) {
+            return $value;
+        }
+        ksort($registry[$tag]);
+        foreach ($registry[$tag] as $callbacks) {
+            foreach ($callbacks as $callback) {
+                $value = call_user_func_array($callback, array_merge([$value], $args));
+            }
+        }
+
+        return $value;
+    };
+    $legacyRegistry = [];
+    foreach ([5, 10, 20, 30, 99] as $priority) {
+        $callback = static fn (int $v): int => $v + 1;
+        Hooks::addFilter('t436_bench_five', $callback, $priority);
+        $legacyRegistry['t436_bench_five'][$priority][] = $callback;
+    }
+    $best = static function (callable $run): float {
+        $best = INF;
+        for ($round = 0; $round < 7; $round++) {
+            $start = hrtime(true);
+            $run();
+            $best = min($best, (float) (hrtime(true) - $start));
+        }
+
+        return $best;
+    };
+    $calls = 20000;
+    T::same(5, Hooks::applyFilters('t436_bench_five', 0), 'Messfilter: fünf Prioritäten');
+    $hooksFive = $best(static function () use ($calls): void { for ($i = 0; $i < $calls; $i++) { Hooks::applyFilters('t436_bench_five', 0); } });
+    $legacyFive = $best(static function () use ($calls, $legacy, &$legacyRegistry): void { for ($i = 0; $i < $calls; $i++) { $legacy($legacyRegistry, 't436_bench_five', 0); } });
+    $hooksNone = $best(static function () use ($calls): void { for ($i = 0; $i < $calls; $i++) { Hooks::applyFilters('t436_bench_none', 0); } });
+    $legacyNone = $best(static function () use ($calls, $legacy, &$legacyRegistry): void { for ($i = 0; $i < $calls; $i++) { $legacy($legacyRegistry, 't436_bench_none', 0); } });
+    // Schwelle 1,8: gemessen 1,3 (die Vergleichsschleife ist eine Closure ohne Klassen-Eigenschaften), vor der Korrektur 3,2.
+    T::check($hooksFive < 1.8 * $legacyFive, 'applyFilters() mit fünf Prioritäten höchstens 1,8-mal so lang wie die 4.3.5-Schleife', sprintf('%.0f gegen %.0f ns', $hooksFive / $calls, $legacyFive / $calls));
+    // Gemessen 0,8, vor der Korrektur 1,8.
+    T::check($hooksNone < 1.4 * $legacyNone, 'applyFilters() ohne Callbacks kehrt sofort zurück (höchstens 1,4-mal so lang wie die 4.3.5-Schleife)', sprintf('%.0f gegen %.0f ns', $hooksNone / $calls, $legacyNone / $calls));
 
     $doc = sysCleanupRead('DOC/core/HOOKS-REFERENCE.md');
     T::check(str_contains($doc, 'während eines Laufs') && str_contains($doc, 'erst beim nächsten Auslösen'), 'HOOKS-REFERENCE.md beschreibt die Registrierung während eines Laufs');
+    T::check(str_contains($doc, 'Während eines Laufs entfernte Callbacks einer späteren Priorität laufen im selben Lauf nicht mehr'), 'HOOKS-REFERENCE.md beschreibt das Entfernen während eines Laufs');
 });
 
 T::run('REFS-21: In-App-Dokumentation – Links mit Anker und nach außerhalb von DOC/', static function (): void {
@@ -202,6 +290,19 @@ T::run('REFS-21: In-App-Dokumentation – Links mit Anker und nach außerhalb vo
 
     $module = sysCleanupRead('CMS/admin/modules/system/DocumentationModule.php');
     T::check(str_contains($module, 'DocumentationCatalog::repositoryBlobUrlFromSyncZip(self::syncZipUrl())'), 'Admin-Dokumentation leitet die Repository-Adresse aus CMS_DOCS_SYNC_ZIP_URL ab');
+
+    // Benutzerdoku: Anker, Überschriften-Anker, Links aus DOC/ hinaus mit GitHub-Ziel aus CMS_DOCS_SYNC_ZIP_URL und Text-Rückfall.
+    $system = sysCleanupRead('DOC/admin/system-settings/SYSTEM.md');
+    foreach ([
+        '`?doc=<pfad>#anker`' => 'Anker bleibt erhalten',
+        'Überschriften erhalten dafür Anker wie auf GitHub' => 'Überschriften-Anker',
+        'Links aus `DOC/` hinaus' => 'Links aus DOC/ hinaus',
+        '`https://github.com/<owner>/<repo>/blob/<branch>/…`, abgeleitet aus `CMS_DOCS_SYNC_ZIP_URL` (Standard `PS-PhinIT/365CMS.DE`, Branch `main`)' => 'GitHub-Ziel und Standard',
+        'erscheint der Link als reiner Text' => 'Text ohne GitHub-Adresse oder außerhalb des Repositorys',
+        'optional `CMS_DOCS_SYNC_ZIP_URL` (bestimmt auch das Ziel der Links aus `DOC/` hinaus' => 'Sync-Tabelle nennt das Linkziel',
+    ] as $needle => $label) {
+        T::check(str_contains($system, $needle), 'SYSTEM.md: ' . $label);
+    }
 });
 
 T::run('REFS-10/11/12/14: toter Code entfernt', static function (): void {
@@ -236,6 +337,13 @@ T::run('REFS-10/11/12/14: toter Code entfernt', static function (): void {
         }
     }
     T::same([], $hits, 'keine Verweise auf entfernte Dateien, Klassen und Hilfsfunktionen in CMS/ und DOC/');
+
+    // 4.4-Plan: Grundlage des N-Sprachen-Modells ist die Kopie in den Modulen, nicht der entfernte Dienst.
+    $plan44 = ['CATALOG.md' => sysCleanupRead('DOC_PLAN/v4.4/CATALOG.md'), 'ARCHITECTURE.md' => sysCleanupRead('DOC_PLAN/v4.4/ARCHITECTURE.md'), 'SOURCES.md' => sysCleanupRead('DOC_PLAN/v4.4/SOURCES.md')];
+    foreach ($plan44 as $name => $text) {
+        T::check(str_contains($text, 'copyGermanToEnglish()') && preg_match('/ContentLanguageCopyService`[^\n]*\n?[^\n]*(?:entfernt|entfiel)/', $text) === 1, 'DOC_PLAN/v4.4/' . $name . ': copyGermanToEnglish() als Basis, ContentLanguageCopyService als entfernt vermerkt');
+    }
+    T::check(!str_contains($plan44['SOURCES.md'], '- `CMS/core/Services/ContentLanguageCopyService.php`'), 'DOC_PLAN/v4.4/SOURCES.md listet die gelöschte Datei nicht mehr als Evidenz');
 
     // Die verbliebenen Geschwister werden genutzt.
     T::check(str_contains(sysCleanupRead('CMS/admin/documentation.php'), 'cms_admin_documentation_redirect_url('), 'REFS-14: documentation.php nutzt cms_admin_documentation_redirect_url()');
@@ -299,4 +407,9 @@ T::run('CORE-09: Zeitzone ehrlich beschriftet (gilt für Redaktionskalender und 
     sort($readers);
     T::same(['EditorialCalendarService.php', 'I18n.php'], $readers, 'nur Redaktionskalender und Community lesen die Option (globale Anwendung erst 4.4)');
     T::check(str_contains(sysCleanupRead('DOC/admin/system-settings/SYSTEM.md'), 'Zeitzone für Redaktionskalender und Community'), 'SYSTEM.md beschreibt die eingeschränkte Wirkung');
+
+    // F8-4: globale Anwendung im 4.4-Plan vorgemerkt.
+    $catalog44 = sysCleanupRead('DOC_PLAN/v4.4/CATALOG.md');
+    T::check(preg_match('/## V44-05 – Zeitzone der Website global anwenden.*?CORE-09.*?F8-4.*?date_default_timezone_set\(\).*?Database::syncSessionTimeZone\(\).*?Migration.*?Upgrade-Hinweis/s', $catalog44) === 1, '4.4-Katalog: V44-05 Zeitzone global (Bootstrap, Datenbanksitzung, Migration, Upgrade-Hinweis)');
+    T::check(str_contains(sysCleanupRead('DOC_PLAN/v4.4/ROADMAP.md'), 'Zeitzone der Website global anwenden (V44-05'), '4.4-Lieferplan nennt V44-05');
 });
