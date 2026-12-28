@@ -73,3 +73,6 @@ Die vier Befunde „hoch“:
 - Entscheidungen F8-1 und F8-3 … F8-13 des Betreibers. Bis dahin setzen die Pakete den im Katalog genannten Vorschlag um.
 - Gegencheck gegen die GitHub-Advisory-Datenbank vor der Auslieferung (F8-2).
 - Umsetzung der Pakete, je mit Regressionstest. Danach Gesamtlauf auf MariaDB 10.11 und MySQL 8.0, Changelog und Upgrade-Notiz.
+- Für Changelog und Upgrade-Notiz 4.3.6 vorgemerkt (Abschlussprüfung, N2/N4):
+  - Das Update auf 4.3.6 führt noch der Updater von 4.3.5 aus. Der Schutz aus UPD-01 und FILES-08 greift dabei noch nicht: `.well-known/`, `robots.txt`, `.user.ini`, Verifizierungsdateien und eigene Ordner im CMS-Verzeichnis werden gelöscht, eine angepasste `.htaccess` wird ohne `.htaccess.bak-*` überschrieben, Staging- und Rollback-Verzeichnis sind während des Updates ungesperrt. Hinweis: vorher sichern, danach zurückkopieren (steht in `DOC/admin/system-settings/UPDATES.md` und `DOC/INSTALLATION.md`).
+  - Theme `cms-default` 1.2.0 (THEME-26): `CMS/themes/cms-default/update.json` ist schon angehoben. Core-Version, `CMS/update.json`, `Changelog.md` und `RELEASE/README-*` sind unverändert; unter `RELEASE/` sind nur `build-public.php` und `build-release.php` geändert (UPD-08/09).

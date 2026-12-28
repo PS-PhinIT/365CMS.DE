@@ -24,7 +24,7 @@ function upd03CustomLines(): string
  *
  * @return array<string, mixed>
  */
-function upd03Load(string $root): array
+function upd03Load(string $root, array $extra = []): array
 {
     $script = $root . '/load-config.php';
     file_put_contents($script, '<?php
@@ -35,7 +35,7 @@ spl_autoload_register(static function (string $class): void {
 });
 require ABSPATH . "config/app.php";
 $out = [];
-foreach (["CMS_UPDATE_SIGNATURE_MODE", "CMS_UPDATE_TRUST_ANCHORS", "CMS_LOCK_PATH", "LDAP_TIMEOUT", "CMS_CUSTOM_LIST", "CMS_CUSTOM_EXPR", "SITE_NAME", "SITE_URL"] as $c) {
+foreach (array_merge(["CMS_UPDATE_SIGNATURE_MODE", "CMS_UPDATE_TRUST_ANCHORS", "CMS_LOCK_PATH", "LDAP_TIMEOUT", "CMS_CUSTOM_LIST", "CMS_CUSTOM_EXPR", "SITE_NAME", "SITE_URL"], ' . var_export($extra, true) . ') as $c) {
     $out[$c] = defined($c) ? constant($c) : null;
 }
 $out["mode"] = \CMS\Services\Security\UpdateSignatureVerifier::fromEnvironment()->mode();
@@ -44,6 +44,23 @@ echo json_encode($out);
     $output = shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($script) . ' 2>&1');
 
     return json_decode((string) $output, true) ?? ['raw' => (string) $output];
+}
+
+/** Eingaben für InstallerService::createConfigFile(). */
+function upd03InstallerData(): array
+{
+    $data = array_fill_keys([
+        'admin_email', 'auth_key', 'cms_backup_path', 'cms_encryption_key', 'cms_encryption_keys_previous', 'cms_hsts_mode',
+        'cms_https_redirect_strategy', 'cms_private_path', 'db_charset', 'db_host', 'db_name', 'db_pass', 'db_prefix', 'db_user',
+        'default_theme', 'jwt_issuer', 'jwt_secret', 'ldap_base_dn', 'ldap_default_role', 'ldap_filter', 'ldap_host',
+        'ldap_password', 'ldap_username', 'nonce_key', 'secure_auth_key', 'site_name', 'smtp_encryption', 'smtp_from_email',
+        'smtp_from_name', 'smtp_host', 'smtp_pass', 'smtp_user',
+    ], 'x');
+    $data = ['created_at' => '2026-12-27 10:00:00', 'debug_mode' => 'false', 'site_url' => 'https://alt.example.test', 'admin_email' => 'a@example.test',
+        'cms_hsts_max_age' => 300, 'jwt_ttl' => 3600, 'login_timeout' => 900, 'max_login_attempts' => 5, 'smtp_port' => 587, 'ldap_port' => 389,
+        'ldap_use_ssl' => false, 'ldap_use_tls' => true, 'db_prefix' => 'cms_', 'site_name' => 'Alt', 'cms_hsts_mode' => 'off', 'cms_https_redirect_strategy' => 'auto'] + $data;
+
+    return $data;
 }
 
 function upd03Cleanup(string $dir): void
@@ -116,22 +133,61 @@ T::run('Audit 4.3.6 UPD-03 (Nachprüfung): bedingte, mehrfache und const-Konstan
     T::same('', $merged['error'], 'Namen der Vorlage: kein Abbruch');
 });
 
+/** Ob `$content` sich als PHP parsen lässt (unabhängig vom geprüften Code). */
+function upd03Parses(string $content): bool
+{
+    try {
+        token_get_all($content, TOKEN_PARSE);
+    } catch (\ParseError) {
+        return false;
+    }
+
+    return true;
+}
+
+/** Eigene Konstanten mit Kommentar im Wert (Zeilenkommentar vor `);`, Hash, Doku- und Blockkommentar). */
+function upd03CommentLines(): string
+{
+    return "define('MY_FLAG', true // Schalter\n);\n"
+        . "define('MY_COUNT', 5 # Anzahl\n);\n"
+        . "define('MY_DOC', /** Doku */ 'x' /* Ende */);\n"
+        . "define('MY_SUM', 1 /* a */ + 2 // b\n);\n";
+}
+
+T::run('Abschlussprüfung 4.3.6 N1: Kommentare im define()-Wert ergeben keine kaputte config/app.php', static function (): void {
+    $old = "<?php\ndefine('DB_HOST', 'localhost');\n" . upd03CommentLines();
+    T::check(upd03Parses($old), 'Ausgangsdatei ist gültiges PHP');
+    $defines = \CMS\ConfigCustomConstants::defines($old);
+    T::same('true', $defines['MY_FLAG'] ?? null, 'Zeilenkommentar gehört nicht zum Wert');
+    T::same('5', $defines['MY_COUNT'] ?? null, 'Hash-Kommentar gehört nicht zum Wert');
+    T::same("'x'", $defines['MY_DOC'] ?? null, 'Doku- und Blockkommentar gehören nicht zum Wert');
+    $merged = \CMS\ConfigCustomConstants::merge($old, "<?php\ndefine('DB_HOST', 'db');\n");
+    T::same(['', ['MY_FLAG', 'MY_COUNT', 'MY_DOC', 'MY_SUM']], [$merged['error'], $merged['carried']], 'alle vier übernommen');
+    T::check(upd03Parses($merged['content']), 'zusammengeführte Datei ist gültiges PHP', $merged['content']);
+    T::check(!str_contains($merged['content'], 'Schalter') && !str_contains($merged['content'], 'Anzahl'), 'Kommentare nicht übernommen');
+    T::check(str_contains($merged['content'], "defined('MY_FLAG') || define('MY_FLAG', true);"), 'Zeile für MY_FLAG', $merged['content']);
+    // Ausgeführt: Werte wie in der alten Datei.
+    $file = sys_get_temp_dir() . '/cms-n1-' . getmypid() . '-' . bin2hex(random_bytes(3)) . '.php';
+    file_put_contents($file, $merged['content'] . "echo json_encode([MY_FLAG, MY_COUNT, MY_DOC, MY_SUM]);\n");
+    try {
+        T::same('[true,5,"x",3]', trim((string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($file) . ' 2>&1')), 'Werte nach dem Laden');
+    } finally {
+        @unlink($file);
+    }
+    // Zweites Neuschreiben bleibt stabil.
+    $again = \CMS\ConfigCustomConstants::merge($merged['content'], "<?php\ndefine('DB_HOST', 'db');\n");
+    T::same($merged['content'], $again['content'], 'zweites Neuschreiben: gleicher Inhalt');
+    // Prüfung vor dem Schreiben: nicht parsbares PHP wird erkannt.
+    T::same([true, false], [\CMS\ConfigCustomConstants::isParsable("<?php\ndefine('A', 1);\n"), \CMS\ConfigCustomConstants::isParsable("<?php\ndefined('A') || define('A', true // x);\n")], 'isParsable');
+});
+
 T::run('Audit 4.3.6 UPD-03: Installer (install.php → Update) behält eigene Konstanten, Signaturzwang bleibt', static function (): void {
     require_once ABSPATH . 'install/InstallerService.php';
     $dir = sys_get_temp_dir() . '/cms-upd03-inst-' . getmypid() . '-' . bin2hex(random_bytes(3));
     @mkdir($dir, 0777, true);
     symlink(ABSPATH . 'core', $dir . '/core'); // config/app.php bindet core/Version.php ein
     try {
-        $data = array_fill_keys([
-            'admin_email', 'auth_key', 'cms_backup_path', 'cms_encryption_key', 'cms_encryption_keys_previous', 'cms_hsts_mode',
-            'cms_https_redirect_strategy', 'cms_private_path', 'db_charset', 'db_host', 'db_name', 'db_pass', 'db_prefix', 'db_user',
-            'default_theme', 'jwt_issuer', 'jwt_secret', 'ldap_base_dn', 'ldap_default_role', 'ldap_filter', 'ldap_host',
-            'ldap_password', 'ldap_username', 'nonce_key', 'secure_auth_key', 'site_name', 'smtp_encryption', 'smtp_from_email',
-            'smtp_from_name', 'smtp_host', 'smtp_pass', 'smtp_user',
-        ], 'x');
-        $data = ['created_at' => '2026-12-27 10:00:00', 'debug_mode' => 'false', 'site_url' => 'https://alt.example.test', 'admin_email' => 'a@example.test',
-            'cms_hsts_max_age' => 300, 'jwt_ttl' => 3600, 'login_timeout' => 900, 'max_login_attempts' => 5, 'smtp_port' => 587, 'ldap_port' => 389,
-            'ldap_use_ssl' => false, 'ldap_use_tls' => true, 'db_prefix' => 'cms_', 'site_name' => 'Alt', 'cms_hsts_mode' => 'off', 'cms_https_redirect_strategy' => 'auto'] + $data;
+        $data = upd03InstallerData();
         $service = new \CMS\Install\InstallerService($dir);
         T::same(true, $service->createConfigFile($data), 'Ausgangskonfiguration geschrieben');
         file_put_contents($dir . '/config/app.php', upd03CustomLines(), FILE_APPEND);
@@ -179,7 +235,7 @@ T::run('Audit 4.3.6 UPD-03: Einstellungsmodul (Ersatzvorlage) behält eigene Kon
         // SITE_NAME über getenv(): das gezielte Ersetzen greift nicht, das Modul schreibt die Ersatzvorlage.
         file_put_contents($dir . '/config/app.php', "<?php\ndeclare(strict_types=1);\nif (!defined('ABSPATH')) {\n    define('ABSPATH', dirname(__DIR__) . DIRECTORY_SEPARATOR);\n}\n"
             . "define('CMS_DEBUG', false);\ndefine('DB_HOST', 'localhost');\ndefine('DB_NAME', 'cms');\ndefine('DB_USER', 'cms');\ndefine('DB_PASS', 'geheim');\ndefine('DB_PREFIX', 'cms_');\n"
-            . "define('SITE_NAME', getenv('CMS_SITE_NAME') ?: 'Alt');\ndefine('SITE_URL', 'https://alt.example.test');\ndefine('ADMIN_EMAIL', 'a@example.test');\n" . upd03CustomLines());
+            . "define('SITE_NAME', getenv('CMS_SITE_NAME') ?: 'Alt');\ndefine('SITE_URL', 'https://alt.example.test');\ndefine('ADMIN_EMAIL', 'a@example.test');\n" . upd03CustomLines() . upd03CommentLines());
         $child = $dir . '/settings-child.php';
         file_put_contents($child, '<?php
 declare(strict_types=1);
@@ -198,11 +254,70 @@ echo json_encode($result);
         T::same('true', trim((string) $result), 'Einstellungsmodul schreibt config/app.php (Ersatzvorlage)');
         $written = (string) file_get_contents($dir . '/config/app.php');
         T::check(!str_contains($written, "getenv('CMS_SITE_NAME')"), 'Ersatzvorlage verwendet (nicht gezielt ersetzt)');
-        $after = upd03Load($dir);
+        $after = upd03Load($dir, ['MY_FLAG', 'MY_SUM']);
         T::same('Neu', $after['SITE_NAME'] ?? null, 'neuer Website-Name', T::export($after));
         T::same('enforce', $after['mode'] ?? null, 'Signaturzwang bleibt');
+        T::same([true, 3], [$after['MY_FLAG'] ?? null, $after['MY_SUM'] ?? null], 'Abschlussprüfung N1: define() mit Kommentar übernommen');
         T::same('/var/lock/365cms', $after['CMS_LOCK_PATH'] ?? null, 'CMS_LOCK_PATH bleibt');
         T::same(['a', 'b; c', 'd)'], $after['CMS_CUSTOM_LIST'] ?? null, 'Array-Konstante bleibt');
+    } finally {
+        upd03Cleanup($dir);
+    }
+});
+
+T::run('Abschlussprüfung 4.3.6 N1: Installer übernimmt define() mit Kommentar lauffähig', static function (): void {
+    require_once ABSPATH . 'install/InstallerService.php';
+    $dir = sys_get_temp_dir() . '/cms-n1-inst-' . getmypid() . '-' . bin2hex(random_bytes(3));
+    @mkdir($dir, 0777, true);
+    symlink(ABSPATH . 'core', $dir . '/core');
+    try {
+        $service = new \CMS\Install\InstallerService($dir);
+        T::same(true, $service->createConfigFile(upd03InstallerData()), 'Ausgangskonfiguration geschrieben');
+        file_put_contents($dir . '/config/app.php', "\n" . upd03CommentLines(), FILE_APPEND);
+        $before = upd03Load($dir, ['MY_FLAG', 'MY_COUNT']);
+        T::same([true, 5], [$before['MY_FLAG'] ?? null, $before['MY_COUNT'] ?? null], 'vorher: Konstanten gesetzt', T::export($before));
+        T::same(true, $service->updateConfigFile((array) $service->parseExistingConfig(), ['site_name' => 'Neu', 'site_url' => 'https://neu.example.test', 'admin_email' => 'n@example.test', 'debug_mode' => 'false']), 'Update schreibt config/app.php neu');
+        T::check(upd03Parses((string) file_get_contents($dir . '/config/app.php')), 'geschriebene config/app.php ist gültiges PHP');
+        $after = upd03Load($dir, ['MY_FLAG', 'MY_COUNT', 'MY_DOC', 'MY_SUM']);
+        T::same(['Neu', true, 5, 'x', 3], [$after['SITE_NAME'] ?? null, $after['MY_FLAG'] ?? null, $after['MY_COUNT'] ?? null, $after['MY_DOC'] ?? null, $after['MY_SUM'] ?? null], 'Werte nach dem Update', T::export($after));
+    } finally {
+        upd03Cleanup($dir);
+    }
+});
+
+T::run('Abschlussprüfung 4.3.6 N1: Installer schreibt keine config/app.php mit Parse-Fehler', static function (): void {
+    $dir = sys_get_temp_dir() . '/cms-n1-guard-' . getmypid() . '-' . bin2hex(random_bytes(3));
+    @mkdir($dir, 0777, true);
+    symlink(ABSPATH . 'core', $dir . '/core');
+    try {
+        // Erst eine gültige Datei schreiben, dann im eigenen Prozess mit einem Zusammenführen, das kaputtes PHP liefert
+        // (steht für jeden künftigen Fehler beim Zusammensetzen), erneut schreiben.
+        $service = new \CMS\Install\InstallerService($dir);
+        T::same(true, $service->createConfigFile(upd03InstallerData()), 'Ausgangskonfiguration geschrieben');
+        $before = (string) file_get_contents($dir . '/config/app.php');
+        $child = $dir . '/guard-child.php';
+        file_put_contents($child, '<?php
+declare(strict_types=1);
+namespace CMS {
+    final class ConfigCustomConstants
+    {
+        public static function merge(string $old, string $new): array
+        {
+            return ["content" => $new . "defined(\'MY_FLAG\') || define(\'MY_FLAG\', true // Schalter);\n", "carried" => ["MY_FLAG"], "error" => ""];
+        }
+    }
+}
+namespace {
+    define("ABSPATH", ' . var_export(ABSPATH, true) . ');
+    require ' . var_export(ABSPATH . 'install/InstallerService.php', true) . ';
+    $service = new \CMS\Install\InstallerService(' . var_export($dir, true) . ');
+    $data = json_decode(' . var_export(json_encode(upd03InstallerData()), true) . ', true);
+    echo json_encode($service->createConfigFile($data));
+}
+');
+        $result = json_decode(trim((string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($child) . ' 2>&1')), true);
+        T::check(is_string($result) && str_contains($result, 'ungültiges PHP'), 'Abbruch mit Meldung', T::export($result));
+        T::same($before, (string) file_get_contents($dir . '/config/app.php'), 'bisherige config/app.php unverändert');
     } finally {
         upd03Cleanup($dir);
     }

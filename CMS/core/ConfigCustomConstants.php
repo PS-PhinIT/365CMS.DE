@@ -22,7 +22,8 @@ if (!defined('ABSPATH')) {
  * Bedingung, aus `if (staging) { …'off' } else { …'enforce' }` würde still `'off'`. Erlaubt sind die Schutzformen
  * `defined('X') || define('X', …);` und `if (!defined('X')) { define('X', …); }` ohne else. `const X = …;` auf oberster
  * Ebene, das die Vorlage nicht kennt, bricht ebenfalls ab. Die Datei hat keine Abhängigkeiten, damit der Installer sie
- * ohne Autoloader einbinden kann.
+ * ohne Autoloader einbinden kann. Kommentare im Wert-Ausdruck entfallen (in der einzeiligen Fassung stünde `);` sonst im
+ * Kommentar); ergibt eine übernommene Zeile trotzdem kein gültiges PHP, bricht das Schreiben ebenfalls ab.
  */
 final class ConfigCustomConstants
 {
@@ -97,6 +98,12 @@ final class ConfigCustomConstants
             $value = '';
             for ($k = $comma + 1; $k < $count; $k++) {
                 $part = $tokens[$k];
+                // Kommentare im Wert (`define('X', true // Schalter` + Zeilenumbruch + `);`) nicht übernehmen: In der
+                // einzeiligen Fassung `defined('X') || define('X', …);` stünde `);` sonst im Kommentar (Parse-Fehler).
+                if (is_array($part) && in_array($part[0], [T_COMMENT, T_DOC_COMMENT], true)) {
+                    $value .= ' ';
+                    continue;
+                }
                 $text = is_array($part) ? $part[1] : $part;
                 if (in_array($text, ['(', '[', '{'], true) || (is_array($part) && in_array($part[0], [T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES], true))) {
                     $depth++;
@@ -146,6 +153,7 @@ final class ConfigCustomConstants
         $carried = [];
         $unsupported = [];
         $conditional = [];
+        $broken = [];
         foreach ($old as $name => $value) {
             if (isset($new[$name])) {
                 continue;
@@ -158,7 +166,12 @@ final class ConfigCustomConstants
                 $unsupported[] = $name;
                 continue;
             }
-            $lines[] = "defined('" . $name . "') || define('" . $name . "', " . $value . ');';
+            $line = "defined('" . $name . "') || define('" . $name . "', " . $value . ');';
+            if (!self::isParsable("<?php\n" . $line . "\n")) {
+                $broken[] = $name;
+                continue;
+            }
+            $lines[] = $line;
             $carried[] = $name;
         }
         $consts = array_values(array_filter($oldInfo['consts'], static fn (string $name): bool => !isset($new[$name])));
@@ -168,6 +181,9 @@ final class ConfigCustomConstants
         }
         if ($conditional !== []) {
             $errors[] = 'Fehler: Eigene Konstante(n) ' . implode(', ', $conditional) . ' werden nur unter einer Bedingung oder mehrfach definiert (if/else, ?:, &&, ||) und lassen sich nicht übernehmen; config/app.php wurde nicht neu geschrieben. Je Konstante eine einzelne define()-Zeile ohne Bedingung eintragen (eine Umgebungsabhängigkeit z. B. im Wert per getenv()) und erneut speichern.';
+        }
+        if ($broken !== []) {
+            $errors[] = 'Fehler: Eigene Konstante(n) ' . implode(', ', $broken) . ' ergeben als einzelne define()-Zeile kein gültiges PHP und lassen sich nicht übernehmen; config/app.php wurde nicht neu geschrieben. Wert als einfachen Ausdruck in einer define()-Zeile eintragen und erneut speichern.';
         }
         if ($consts !== []) {
             $errors[] = 'Fehler: Eigene Konstante(n) ' . implode(', ', $consts) . ' sind mit const deklariert und lassen sich nicht übernehmen; config/app.php wurde nicht neu geschrieben. Als define()-Zeile eintragen und erneut speichern.';
@@ -184,6 +200,22 @@ final class ConfigCustomConstants
             'carried' => $carried,
             'error' => '',
         ];
+    }
+
+    /**
+     * Ob `$content` sich als PHP parsen lässt (`token_get_all()` mit TOKEN_PARSE, ohne die Datei auszuführen).
+     * {@see self::merge()} prüft damit jede übernommene Zeile; Installer und Einstellungsmodul prüfen zusätzlich die
+     * fertige `config/app.php` vor dem Schreiben, denn eine nicht parsbare Datei legt jede Seite mit HTTP 500 still.
+     */
+    public static function isParsable(string $content): bool
+    {
+        try {
+            token_get_all($content, TOKEN_PARSE);
+        } catch (\ParseError) {
+            return false;
+        }
+
+        return true;
     }
 
     /**

@@ -648,6 +648,11 @@ final class InstallerService
             }
             $content = $merged['content'];
         }
+        // Nicht parsbares PHP nie schreiben: config/app.php mit Parse-Fehler legt jede Seite mit HTTP 500 still, und die
+        // Reparatur über den Installer wäre danach nur noch per FTP möglich. Die bisherige Datei bleibt unverändert.
+        if (!self::isParsablePhp($content)) {
+            return 'Fehler: Die neue config/app.php enthält ungültiges PHP und wurde nicht geschrieben; die bisherige Datei bleibt unverändert.';
+        }
 
         // Rechte vor dem Schreiben der Geheimnisse setzen: Datenbankpasswort, AUTH_KEY, SECURE_AUTH_KEY und JWT_SECRET
         // dürfen nie kurz oder dauerhaft mit Standardrechten (meist 0644, für alle lesbar) auf der Platte liegen.
@@ -662,6 +667,18 @@ final class InstallerService
 
         $stub = $this->buildConfigStubContent();
         file_put_contents($stubPath, $stub);
+
+        return true;
+    }
+
+    /** Ob sich `$content` als PHP parsen lässt (ohne es auszuführen). */
+    private static function isParsablePhp(string $content): bool
+    {
+        try {
+            token_get_all($content, TOKEN_PARSE);
+        } catch (\ParseError) {
+            return false;
+        }
 
         return true;
     }
