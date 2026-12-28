@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | Community: Testplan
-> **Stand:** 2026-11-23 | **Release:** 4.2.0 | **Status:** Automatisierte P1-Tests ausgeliefert; offene externe/Skalierungsabnahmen im [ROADMAP.md](ROADMAP.md)
+> **Stand:** 2026-11-23 | **Release:** 4.2.0 | **Status:** Automatisierte P1-Tests ausgeliefert; offene externe/Skalierungsabnahmen im ROADMAP.md (archiviert: `git show 7070b4eaf^:DOC_PLAN/v4.2/ROADMAP.md`)
 
 ## English (summary)
 
@@ -49,7 +49,7 @@ implementation) and the release gate. The repository's `TESTS/` directory was re
 
 - [ ] Alle Suiten der Phase P1 grün, Gegenproben dokumentiert.
 - [ ] Rechte-Matrix ohne Ausnahme; XSS-Korpus ohne Treffer.
-- [ ] Funktions-Referenz in [MIGRATION-CMS-FORUM.md](MIGRATION-CMS-FORUM.md) §2 abgedeckt.
+- [ ] Funktions-Referenz in MIGRATION-CMS-FORUM.md (archiviert: `git show 7070b4eaf^:DOC_PLAN/v4.2/MIGRATION-CMS-FORUM.md`) §2 abgedeckt.
 - [ ] Abfragebudget und Lasttest erfüllt; Lighthouse ≥ 90.
 - [ ] Semgrep/Trivy (`security.yml`) ohne neue Befunde.
 - [ ] Doku aktualisiert: `DOC/admin/…`, `DOC/member/…`, `DOC/core/HOOKS-REFERENCE.md`, `DOC/core/DATABASE-SCHEMA.md`, Changelog; ROADMAP-Fortschritt gepflegt.

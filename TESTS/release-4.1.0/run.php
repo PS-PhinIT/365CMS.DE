@@ -1,6 +1,6 @@
 <?php
 /**
- * Regressionen der Release-Prüfung 4.1.0 (DOC/audit/RELEASE-AUDIT-4.1.0-2026-11-15.md), ohne Datenbank:
+ * Regressionen der Release-Prüfung 4.1.0 (archiviert: `git show 7070b4eaf^:DOC_PLAN/audit/audits/RELEASEAUDIT-2026-11-15_4.1.0.md`), ohne Datenbank:
  * reine Funktionen und Quelltext-Verträge für Befunde, die keine eigene Suite haben (ab PR #3, FUN-410-xx).
  *
  * Aufruf: php TESTS/release-4.1.0/run.php [-v]

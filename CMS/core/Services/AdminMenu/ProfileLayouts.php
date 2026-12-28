@@ -2,7 +2,7 @@
 /**
  * Deklarative Layouts der Profile „classic“ und „structured“.
  *
- * Die Bäume entsprechen DOC/workflow/specs/ADMIN-MENU-PROFILE.md („Finale Struktur (verbindlich)“).
+ * Die Bäume entsprechen DOC_PLAN/ADMIN-MENU-PROFILE.md („Finale Struktur (verbindlich)“).
  * Ein Layout ordnet nur an: Abschnitts-Trenner, direkte Einträge und Gruppen (Menü oder Kachelseite)
  * mit Eintrags-IDs aus der Registry. Routen, Capabilities und Badges kommen immer aus der Registry.
  *

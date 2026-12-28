@@ -9,7 +9,7 @@
  * Teil 1  Katalog: IDs, Routen, Seitendateien, Icons, Badges, Kategorien
  * Teil 2  Zugriff (statisch): Capabilities im Katalog = in der Seitendatei geprüfte Capabilities
  * Teil 3  Abdeckung: jede Adminseite und jede Modulseite ist im Katalog oder bewusst ausgenommen
- * Teil 4  Profile classic/structured: Bäume aus DOC/workflow/specs/ADMIN-MENU-PROFILE.md
+ * Teil 4  Profile classic/structured: Bäume aus DOC_PLAN/ADMIN-MENU-PROFILE.md
  * Teil 5  Unit-Tests für LayoutValidator, MenuRegistry und MenuBuilder (Fakes für Rechte, Module, Dateien),
  *         die Plugin-API cms_admin_menu_set_preferred_parent() mit Filter sowie das Sidebar-Modell
  *         (AdminNavigationService: aktiver Eintrag, Badges, Aufklappzustand, Kachelseiten, Plugin-Hinweis)
@@ -20,7 +20,7 @@
  *         (LayoutRepository bzw. BatchJobService)
  *
  * Bewusst ohne Laufzeittest gegen die Datenbank: Rollen und Rechte werden nie verändert
- * (DOC/workflow/specs/KLARSTELLUNGEN.md §7 „Zugriffsprüfung (statisch abgesichert)“).
+ * (DOC_PLAN/KLARSTELLUNGEN.md §7 „Zugriffsprüfung (statisch abgesichert)“).
  * Exit-Code 0 = alles grün, 1 = mindestens ein Fehler.
  */
 
@@ -834,7 +834,7 @@ T::run('Teil 3: Abdeckung', static function () use ($catalogList, $modulePages, 
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Teil 4: Profile classic und structured (DOC/workflow/specs/ADMIN-MENU-PROFILE.md)
+// Teil 4: Profile classic und structured (DOC_PLAN/ADMIN-MENU-PROFILE.md)
 // ─────────────────────────────────────────────────────────────────────────────
 
 T::run('Teil 4: Profile', static function () use ($catalogList, $tabler, $optionalPages): void {

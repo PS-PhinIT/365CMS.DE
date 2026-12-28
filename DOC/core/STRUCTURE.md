@@ -4,7 +4,7 @@
 
 ## English (summary)
 
-Layout of `CMS/core/` and its role inside the runtime directory `CMS/`. There are no `public/`, `resources/` or `storage/` directories: the web root is `CMS/` itself, writable runtime data lives in `CMS/cache/`, `CMS/logs/`, `CMS/uploads/`, `CMS/backups/` (or, since 4.0.0, the directory set in `CMS_BACKUP_PATH`) and `CMS/config/`, and third-party libraries are bundled under `CMS/assets/` (plus Dompdf under `CMS/vendor/`).
+Layout of `CMS/core/` and its role inside the runtime directory `CMS/`. There are no `public/`, `resources/` or `storage/` directories: the web root is `CMS/` itself, writable runtime data lives in `CMS/cache/`, `CMS/logs/`, `CMS/uploads/`, `CMS/backups/` (or, since 4.0.0, the directory set in `CMS_BACKUP_PATH`) and `CMS/config/`, and third-party libraries are bundled under `CMS/assets/` (since 4.3.4 including Dompdf and its libraries `dompdf/`, `dompdf-php-font-lib/`, `dompdf-php-svg-lib/` and `sabberworm-php-css-parser/`; the former separate vendor directory for Dompdf no longer exists).
 
 ## Deutsch
 
@@ -63,11 +63,10 @@ CMS/core/
 | `includes/` | globale Hilfsfunktionen | nein |
 | `themes/` | Themes (`cms-default`) | durch Theme-Installation |
 | `plugins/` | Plugins (`cms-importer`) | durch Plugin-Installation |
-| `assets/` | gebündelte Bibliotheken, CSS/JS, Bilder | durch Updates |
-| `vendor/` | Dompdf | durch Updates |
+| `assets/` | gebündelte Bibliotheken, CSS/JS, Bilder; seit 4.3.4 auch Dompdf mit `dompdf/`, `dompdf-php-font-lib/`, `dompdf-php-svg-lib/` und `sabberworm-php-css-parser/` (das frühere eigene Vendor-Verzeichnis für Dompdf gibt es nicht mehr) | durch Updates |
 | `lang/` | `de.yaml`, `en.yaml` | nein |
 | `install/` | Installer-Klassen und -Views | nein (nach Installation entfernen/sperren) |
-| `marketplace/` | Beispiel-/Spiegel-Manifeste: `core/365cms/update.json`, `plugins/index.json`, `themes/index.json` | nein |
+| `marketplace/` | nur auf dem Marketplace-Host (365cms.de): Feeds und Pakete (`core/365cms/update.json`, `plugins/index.json`, `themes/index.json`); nicht im Repository, Core-Updates lassen es unangetastet. Die veröffentlichten Feeds liegen im Repository unter `RELEASE/PUBLIC/` | **ja** (nur Marketplace-Host) |
 | `views/auth/` | Templates der CMS-eigenen Auth-Seiten (`CmsAuthPageService`) | nein |
 | `config/` | `app.php`, `media-settings.json`, `media-meta.json` | **ja** |
 | `cache/` | Dateicache, Schema-Flag, Sperrdateien unter `locks/` (seit 4.3.0, verlegbar mit `CMS_LOCK_PATH`) | **ja** |

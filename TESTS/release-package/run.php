@@ -108,6 +108,12 @@ release340Assert(($cmsManifest['checksum_sha256'] ?? '') === hash_file('sha256',
 release340Assert(is_file($root . 'RELEASE' . DIRECTORY_SEPARATOR . 'README-' . $release . '.md'), 'RELEASE/README-' . $release . '.md fehlt.');
 $changelog = (string) file_get_contents($root . 'Changelog.md');
 release340Assert(str_contains($changelog, "\n## [" . $release . '] - ' . (string) ($cmsManifest['released'] ?? '') . "\n"), 'Changelog.md hat keinen Abschnitt ' . $release . ' mit dem Datum aus CMS/update.json.');
+// Audit 4.3.6 (REFS-04): DOC/DEVLIST.md schreibt genau das Überschriftenformat vor, das diese Prüfung erwartet (Keep a Changelog).
+$devlist = (string) file_get_contents($root . 'DOC' . DIRECTORY_SEPARATOR . 'DEVLIST.md');
+release340Assert(
+    substr_count($devlist, '`## [X.Y.Z] - YYYY-MM-DD`') >= 2 && !str_contains($devlist, '### vX.Y.Z'),
+    'DOC/DEVLIST.md schreibt ein anderes Changelog-Format vor als Changelog.md und diese Prüfung (## [X.Y.Z] - YYYY-MM-DD).'
+);
 
 // Seit 4.3.0: Die Konsole cli.php wird ausgeliefert, und .htaccess sperrt sie für das Web (Regel neben config.php).
 $cliDenyPattern = '/^\s*RewriteRule \^\(\?:config\\\\\.php\|cli\\\\\.php\|[^\n]*\$ - \[F,L,NC\]\s*$/m';

@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | Community: Rechte & Moderation
-> **Stand:** 2026-11-23 | **Release:** 4.2.0 | **Status:** ✅ Rechte- und Moderationsmodell ausgeliefert | **Offene Erweiterungen:** [ROADMAP.md](ROADMAP.md)
+> **Stand:** 2026-11-23 | **Release:** 4.2.0 | **Status:** ✅ Rechte- und Moderationsmodell ausgeliefert | **Offene Erweiterungen:** ROADMAP.md, archiviert: `git show 7070b4eaf^:DOC_PLAN/v4.2/ROADMAP.md`
 
 ## English (summary)
 

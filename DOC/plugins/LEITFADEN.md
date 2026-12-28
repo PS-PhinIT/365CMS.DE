@@ -63,7 +63,7 @@ Zeitgesteuerte Arbeit hängt an den Cron-Hooks `cms_cron_hourly` und `cms_cron_d
 
 | Ereignis | Wo | Was der Core tut | Ihre Funktion (optional) |
 |---|---|---|---|
-| Hochladen | `/admin/plugins` | ZIP prüfen und entpacken | – |
+| Bereitstellen | Dateisystem/Marketplace | Ordner unter `CMS/plugins/<slug>/` ablegen (per Dateiablage oder über den Plugin-Marktplatz mit SHA-256-Prüfung); ZIP-Upload seit 4.3.4 entfernt ([PLUGINS.md](../admin/plugins/PLUGINS.md#bereitstellen)) | – |
 | **Aktivieren** | `/admin/plugins` | Startdatei vorhanden? Abhängigkeiten erfüllt? **Sicherheitsscan** und Syntaxprüfung aller PHP-Dateien (Abschnitt 6). Dann einbinden | `<slug>_activate()` |
 | Deaktivieren | `/admin/plugins` | aus der Liste der aktiven Plugins nehmen | `<slug>_deactivate()` |
 | Löschen | `/admin/plugins` (nur deaktiviert) | Startdatei einbinden, Ordner löschen | `<slug>_uninstall()` |

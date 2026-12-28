@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | Community: Abläufe
-> **Stand:** 2026-11-23 | **Release:** 4.2.0 | **Status:** ✅ Kern-Workflows ausgeliefert | **Offene Erweiterungen:** [ROADMAP.md](ROADMAP.md)
+> **Stand:** 2026-11-23 | **Release:** 4.2.0 | **Status:** ✅ Kern-Workflows ausgeliefert | **Offene Erweiterungen:** ROADMAP.md (archiviert: `git show 7070b4eaf^:DOC_PLAN/v4.2/ROADMAP.md`)
 
 ## English (summary)
 
@@ -179,4 +179,4 @@ stateDiagram-v2
 3. Probelauf in einer Transaktion je Abschnitt mit Bericht; dann echter Lauf als Batch-Job mit Fortschritt.
 4. Zweiter Lauf ändert nichts (über `legacy_id`); neue Plugin-Daten seit dem ersten Lauf werden nachgezogen.
 5. Abschluss: Plugin deaktivieren (`IntegratedPluginService`), Plugin-Admin-Seiten → 301, Plugin-Tabellen bleiben bis zur bewussten Löschung erhalten.
-Details: [MIGRATION-CMS-FORUM.md](MIGRATION-CMS-FORUM.md).
+Details: MIGRATION-CMS-FORUM.md (archiviert: `git show 7070b4eaf^:DOC_PLAN/v4.2/MIGRATION-CMS-FORUM.md`).

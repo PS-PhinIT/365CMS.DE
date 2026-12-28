@@ -1,7 +1,7 @@
 # 365CMS Projektdokumentation | Admin: Tabellen (Site Tables)
 
 > **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Stable
-> **Route:** `/admin/site-tables` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_site_tables`
+> **Route:** `/admin/site-tables` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_tables`
 
 ## English (summary)
 

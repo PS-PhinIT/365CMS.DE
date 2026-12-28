@@ -35,11 +35,11 @@ class SchemaManager
      *
      * v26 (Release 4.1.0): Tabellen FEATURE_TABLES_V26 und die Spalten der Bereiche 1–5. Neuinstallationen legen sie
      * über getSchemaQueries() an, Updates über MigrationManager (Schritt v26) und zusätzlich die Laufzeitprüfung
-     * ensureFeatureSchema() (DOC/workflow/specs/v4.1/SCHEMA-v26.md §1).
+     * ensureFeatureSchema() (DOC_PLAN/v4.1/SCHEMA-v26.md §1).
      *
      * v27 (Release 4.2.0, Entwicklungsstand): die 28 Tabellen FEATURE_TABLES_V27 des Community-Moduls und der
      * einmalige Update-Schritt `capabilities_v27` (Rechte `community.*`, Rolle `moderator`); gleicher Aufbau wie v26
-     * (DOC/workflow/specs/community/DATA-MODEL.md, HANDOFF-PR2-PR5.md).
+     * (DOC_PLAN/v4.2/DATA-MODEL.md; HANDOFF-PR2-PR5.md archiviert: `git show 7070b4eaf^:DOC_PLAN/v4.2/HANDOFF-PR2-PR5.md`).
      *
      * v28 (Release 4.3.0): Tabelle FEATURE_TABLES_V28 (`alert_state`, Zustand der Alarme) und der einmalige Update-Schritt
      * `capabilities_v28` (Recht `manage_alerts`, Übernahme von `security_alerts.last_sent`; Services\Alerts\AlertSchema);
@@ -76,7 +76,7 @@ class SchemaManager
 
     /**
      * v26 (Release 4.1.0): Tabellen für Passwort-Historie, SSO-Bindungen, Offsite-Backups und ausgehende Webhooks
-     * (DOC/workflow/specs/v4.1/SCHEMA-v26.md). Neuinstallation, Update und Laufzeitprüfung nutzen dieselbe Liste.
+     * (DOC_PLAN/v4.1/SCHEMA-v26.md). Neuinstallation, Update und Laufzeitprüfung nutzen dieselbe Liste.
      *
      * @var list<string>
      */
@@ -1851,7 +1851,7 @@ class SchemaManager
                 KEY idx_invoices_order (order_id)
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Rechnungen und Storno-Rechnungen (unveränderlich, 10 Jahre)'",
 
-            // ── v27 (Release 4.2.0): Community-Modul (DOC/workflow/specs/community/DATA-MODEL.md, HANDOFF-PR2-PR5.md) ──────────────
+            // ── v27 (Release 4.2.0): Community-Modul (DOC_PLAN/v4.2/DATA-MODEL.md; HANDOFF-PR2-PR5.md archiviert: `git show 7070b4eaf^:DOC_PLAN/v4.2/HANDOFF-PR2-PR5.md`) ──────────────
             // Konventionen: InnoDB, feste Kollation, DATETIME in UTC (Dienste setzen die Zeit; CURRENT_TIMESTAMP ist nur das
             // Sicherheitsnetz), keine Fremdschlüssel (Konsistenz über die Dienste), Strukturwerte als LONGTEXT *_json, keine
             // NOT-NULL-Spalte ohne Default (Strict Mode; Textspalten ohne Default sind NULL-fähig, weil MySQL < 8.0.13 keinen

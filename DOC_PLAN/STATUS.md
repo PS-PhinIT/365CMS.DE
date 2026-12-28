@@ -123,7 +123,7 @@ Diese Punkte sind für 4.4 in [v4.4/README.md](v4.4/README.md) zusammengeführt.
 ## Detailquellen
 
 - [v4.1 Übersicht](v4.1/README.md) und [v4.1 Fortschritt](v4.1/PROGRESS.md)
-- [Community-Roadmap](v4.2/ROADMAP.md) und [Community-Übersicht](v4.2/README.md)
+- Community-Roadmap (archiviert: `git show 7070b4eaf^:DOC_PLAN/v4.2/ROADMAP.md`) und [Community-Übersicht](v4.2/README.md)
 - [Roadmap Inhaltsplattform](ROADMAP-CONTENT-PLATFORM.md)
 - [Release 4.3](v4.3/README.md)
 - [Release 4.3.5: Link-Eigenschaften und Kennzeichnung „Anzeige“](v4.3.5/README.md)

@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | Community: Architektur
-> **Stand:** 2026-11-23 | **Release:** 4.2.0 | **Status:** ✅ Architektur ausgeliefert; offene Folgepunkte nur im [ROADMAP.md](ROADMAP.md)
+> **Stand:** 2026-11-23 | **Release:** 4.2.0 | **Status:** ✅ Architektur ausgeliefert; offene Folgepunkte nur im ROADMAP.md (archiviert: `git show 7070b4eaf^:DOC_PLAN/v4.2/ROADMAP.md`)
 
 ## English (summary)
 
@@ -90,7 +90,7 @@ ist einstellbar (E2). Registrierung im Hook `register_routes` aus `CommunityHook
 | POST | `/forum/api/reaktion`, `/abo`, `/melden`, `/umfrage`, `/vorschau`, `/entwurf`, `/moderation` | JSON-Aktionen | je Aktion, CSRF |
 | GET | `/forum/api/erwaehnung?q=`, `/forum/api/aehnliche-themen?q=`, `/forum/api/neu?topic=&after=` | Vorschläge, Polling neuer Beiträge | lesen, Rate-Limit |
 
-**Alte Plugin-Adressen** (Weiterleitungen 301, siehe [MIGRATION-CMS-FORUM.md](MIGRATION-CMS-FORUM.md) §3):
+**Alte Plugin-Adressen** (Weiterleitungen 301, siehe MIGRATION-CMS-FORUM.md (archiviert: `git show 7070b4eaf^:DOC_PLAN/v4.2/MIGRATION-CMS-FORUM.md`) §3):
 `/forum/thread/{id}` → `/forum/thema/{id}-{slug}`, `/forum/post/{id}/edit` → `/forum/beitrag/{id}/bearbeiten`,
 `/forum/search` → `/forum/suche`, `/forum/user/{id}` → `/forum/mitglieder/{id}`, `/forum/{slug}/new-thread` → `/forum/{slug}/neues-thema`;
 `POST /forum/api/{like,subscribe,report,poll-vote}` bleiben als Aliasse für ein Release (alte JavaScript-Caches), danach 410.
@@ -214,4 +214,4 @@ Die Vorschau im Editor nutzt denselben Weg über `POST /forum/api/vorschau` (nic
 Alle Schlüssel in `Support/Settings.php` mit Typ, Grenze und Standard; jede Einstellung hat einen Leser im Code und
 einen Test. Gruppen: Allgemein · Beiträge & Editor · Rechte-Standards · Spam & Grenzen · Captcha · Anhänge ·
 Benachrichtigungen · Vertrauensstufen · SEO · Darstellung. Die Übernahme der Plugin-Schlüssel steht in
-[MIGRATION-CMS-FORUM.md](MIGRATION-CMS-FORUM.md) §4.
+MIGRATION-CMS-FORUM.md (archiviert: `git show 7070b4eaf^:DOC_PLAN/v4.2/MIGRATION-CMS-FORUM.md`) §4.
