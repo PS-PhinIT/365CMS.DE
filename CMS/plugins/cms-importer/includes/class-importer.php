@@ -69,7 +69,7 @@ class CMS_Importer_DB
         self::create_tables();
     }
 
-    /** Gespeicherter Schemastand oder null (noch nie angelegt, vor 3.2.3). */
+    /** Gespeicherter Schemastand oder null (noch nie angelegt, vor 365CMS 4.3.6). */
     public static function stored_schema_version(): ?string
     {
         try {
@@ -367,6 +367,73 @@ class CMS_Importer_Service
 
     /** Sperre einer Bereinigung im Importer (Audit 4.3.6 AIHUB-06); Schritte warten, solange sie gehalten wird. */
     public const CLEANUP_LOCK = 'cms-importer-cleanup';
+
+    /**
+     * Beendet offene Imports, die schon Einträge verarbeitet haben (Audit 4.3.6 AIHUB-06). Aufruf nur nach einer Bereinigung
+     * und unter der Sperre CLEANUP_LOCK: Dann läuft kein Schritt (die Bereinigung wurde sonst abgelehnt), und neue Schritte
+     * warten, bis die Markierung steht. Ein unterbrochener oder pausierter Import hätte sonst mit seinem gespeicherten Stand
+     * weitergemacht, etwa mit Verweisen [site-table id=…] auf gelöschte Tabellen. Der Zustand erhält ein Ergebnis mit
+     * Fehlermeldung (`aborted`), das jeder weitere Schritt zurückgibt; `finished_at` bleibt leer. Imports an Position 0
+     * haben noch nichts importiert und laufen normal weiter.
+     *
+     * @return list<int> IDs der beendeten Imports
+     */
+    public function abort_open_imports(): array
+    {
+        if (!class_exists('CMS\Database')) {
+            return [];
+        }
+        $db = CMS\Database::instance();
+        $p  = $db->getPrefix();
+        try {
+            $rows = $db->get_results(
+                "SELECT id, state_json FROM {$p}import_log WHERE finished_at IS NULL AND position > 0 AND state_json IS NOT NULL ORDER BY id"
+            ) ?: [];
+        } catch (\Throwable) {
+            return []; // Tabelle oder Spalten fehlen: kein schrittweiser Import offen
+        }
+
+        $aborted = [];
+        foreach ($rows as $row) {
+            $id = (int) ($row->id ?? 0);
+            $state = json_decode((string) ($row->state_json ?? ''), true);
+            if ($id <= 0 || !is_array($state) || isset($state['result'])) {
+                continue;
+            }
+            $state['result'] = [
+                'error'   => self::aborted_message($id),
+                'aborted' => 'cleanup',
+                'log_id'  => $id,
+            ];
+            $json = json_encode($state, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+            if ($json === false) {
+                continue;
+            }
+            $db->execute("UPDATE {$p}import_log SET state_json = ? WHERE id = ? AND finished_at IS NULL", [$json, $id]);
+            $aborted[] = $id;
+        }
+
+        return $aborted;
+    }
+
+    /** Meldung für einen nach einer Bereinigung beendeten Import (Audit 4.3.6 AIHUB-06). */
+    public static function aborted_message(int $log_id): string
+    {
+        return 'Import ' . $log_id . ' kann nach einer Bereinigung im Importer nicht fortgesetzt werden, weil bereits importierte '
+            . 'Inhalte, Tabellen oder Zuordnungen gelöscht sein können. Bitte den Import neu starten.';
+    }
+
+    /** Wurde der Import (Zeile aus import_log mit state_json) nach einer Bereinigung beendet? */
+    public static function is_aborted_log(object $log): bool
+    {
+        $raw = (string) ($log->state_json ?? '');
+        if ($raw === '' || !str_contains($raw, '"aborted"')) {
+            return false;
+        }
+        $state = json_decode($raw, true);
+
+        return is_array($state) && is_array($state['result'] ?? null) && !empty($state['result']['aborted']);
+    }
 
     /**
      * Ein Schritt: importiert ab der gespeicherten Position, bis `$seconds` verbraucht sind (mindestens einen Eintrag),
@@ -2429,10 +2496,16 @@ class CMS_Importer_Service
                     && ((int) ($row->target_id ?? 0) !== $resolved['target_id']
                     || (string) ($row->target_slug ?? '') !== $resolved['target_slug'])
                 ) {
-                    $db->update('import_items', [
+                    $update = [
                         'target_id' => $resolved['target_id'],
                         'target_slug' => $resolved['target_slug'],
-                    ], [
+                    ];
+                    // Audit 4.3.6 AIHUB-01: Über den Slug auf ein anderes, schon vorhandenes Ziel umgebogen (das angelegte wurde
+                    // gelöscht): dieses Ziel hat der Importer nicht angelegt.
+                    if ((int) ($row->target_id ?? 0) !== $resolved['target_id']) {
+                        $update['target_created'] = 0;
+                    }
+                    $db->update('import_items', $update, [
                         'id' => (int) ($row->id ?? 0),
                     ]);
                 }
@@ -2663,30 +2736,37 @@ class CMS_Importer_Service
     {
         $existing = null;
         $existingTargetCreated = null;
+        $existingTargetId = null;
         if (!empty($payload['source_wp_id'])) {
             $existingRow = $db->get_row(
-                "SELECT id, target_created FROM {$p}import_items WHERE source_type = ? AND source_wp_id = ? AND target_type = ? ORDER BY id DESC LIMIT 1",
+                "SELECT id, target_id, target_created FROM {$p}import_items WHERE source_type = ? AND source_wp_id = ? AND target_type = ? ORDER BY id DESC LIMIT 1",
                 [(string) ($payload['source_type'] ?? ''), (int) ($payload['source_wp_id'] ?? 0), (string) ($payload['target_type'] ?? '')]
             );
             if ($existingRow !== null) {
                 $existing = (int) ($existingRow->id ?? 0);
                 $existingTargetCreated = isset($existingRow->target_created) ? (int) $existingRow->target_created : null;
+                $existingTargetId = (int) ($existingRow->target_id ?? 0);
             }
         }
 
         if ($existing === null && empty($payload['source_wp_id']) && !empty($payload['source_reference'])) {
             $existingRow = $db->get_row(
-                "SELECT id, target_created FROM {$p}import_items WHERE source_type = ? AND source_reference = ? AND target_type = ? AND target_id <=> ? ORDER BY id DESC LIMIT 1",
+                "SELECT id, target_id, target_created FROM {$p}import_items WHERE source_type = ? AND source_reference = ? AND target_type = ? AND target_id <=> ? ORDER BY id DESC LIMIT 1",
                 [(string) ($payload['source_type'] ?? ''), (string) ($payload['source_reference'] ?? ''), (string) ($payload['target_type'] ?? ''), $payload['target_id'] ?? null]
             );
             if ($existingRow !== null) {
                 $existing = (int) ($existingRow->id ?? 0);
                 $existingTargetCreated = isset($existingRow->target_created) ? (int) $existingRow->target_created : null;
+                $existingTargetId = (int) ($existingRow->target_id ?? 0);
             }
         }
 
+        // „Vom Importer angelegt“ bleibt nur für dasselbe Ziel erhalten (ein späterer Lauf findet es als vorhanden). Zeigt die
+        // Zuordnung auf ein anderes, schon vorhandenes Ziel, gilt der angeforderte Wert; sonst löschte „Nur importierte
+        // Tabellen löschen“ eine im CMS angelegte Tabelle (Audit 4.3.6 AIHUB-01).
         $requestedTargetCreated = isset($payload['target_created']) ? (int) $payload['target_created'] : 1;
-        $targetCreated = $existingTargetCreated === 1 ? 1 : $requestedTargetCreated;
+        $sameTarget = $existingTargetId !== null && $existingTargetId === (int) ($payload['target_id'] ?? 0);
+        $targetCreated = $existingTargetCreated === 1 && $sameTarget ? 1 : $requestedTargetCreated;
 
         $data = [
             'log_id' => $payload['log_id'] ?? null,

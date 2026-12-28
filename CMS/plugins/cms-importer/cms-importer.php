@@ -77,7 +77,7 @@ final class CMS_Importer
     public function init(): void
     {
         // Audit 4.3.6 AIHUB-03: Tabellen nur bei geändertem Schemastand anlegen bzw. ergänzen (gespeicherte Option im
-        // Options-Cache). Bis 3.2.2 liefen hier in jeder Anfrage drei CREATE TABLE und drei SHOW COLUMNS.
+        // Options-Cache). Bis 365CMS 4.3.5 liefen hier in jeder Anfrage drei CREATE TABLE und drei SHOW COLUMNS.
         CMS_Importer_DB::ensure_schema();
     }
 

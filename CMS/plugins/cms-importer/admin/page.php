@@ -44,7 +44,7 @@ $selectedAuthorDisplayName = htmlspecialchars($selected_author_display_name ?? '
             <div>
                 <div class="ci-card__eyebrow ci-card__eyebrow--danger">Vorbereitung</div>
                 <h2 class="ci-card__title ci-card__title--danger">Importer-Bereinigung gezielt ausf&uuml;hren</h2>
-                <p class="ci-muted">Du kannst jetzt gezielt nur <strong>Beitr&auml;ge</strong>, nur <strong>Seiten</strong>, nur <strong>SEO-Daten</strong> oder nur <strong>importierte Tabellen</strong> bereinigen. Beitr&auml;ge, Seiten und SEO-Daten l&ouml;scht der Importer absichtlich global; bei Tabellen nur die importierten, Hub-Sites bleiben erhalten. W&auml;hrend ein Import l&auml;uft, ist die Bereinigung gesperrt.</p>
+                <p class="ci-muted">Du kannst jetzt gezielt nur <strong>Beitr&auml;ge</strong>, nur <strong>Seiten</strong>, nur <strong>SEO-Daten</strong> oder nur <strong>importierte Tabellen</strong> bereinigen. Beitr&auml;ge, Seiten und SEO-Daten l&ouml;scht der Importer absichtlich global; bei Tabellen nur die importierten, Hub-Sites bleiben erhalten. W&auml;hrend ein Importschritt l&auml;uft, ist die Bereinigung gesperrt. Offene Imports (unterbrochen oder zwischen zwei Schritten) beendet die Bereinigung; sie m&uuml;ssen danach neu gestartet werden.</p>
             </div>
             <div class="ci-inline-actions ci-inline-actions--wrap">
                 <button type="button"

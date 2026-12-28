@@ -415,7 +415,7 @@ trait CMS_Importer_Admin_Cleanup_Trait
      * „Nur Tabellen löschen“: entfernt nur Tabellen, die der Importer angelegt hat (Audit 4.3.6 AIHUB-01). Hub-Sites
      * (content_mode = hub) sowie im CMS angelegte oder kopierte Tabellen bleiben stehen, und der ID-Zähler von site_tables
      * wird nicht zurückgesetzt: Shortcodes [site-table id=N] und [hub-site id=N] in Beiträgen zeigen danach nie auf eine
-     * neue Tabelle mit derselben ID. Bis 3.2.2 löschte die Aktion jede Zeile von site_tables und setzte den Zähler auf 1.
+     * neue Tabelle mit derselben ID. Bis 365CMS 4.3.5 löschte die Aktion jede Zeile von site_tables und setzte den Zähler auf 1.
      *
      * @return array{0:string,1:string,2:array<string,int>|null}
      */
@@ -493,9 +493,10 @@ trait CMS_Importer_Admin_Cleanup_Trait
     /**
      * IDs der Tabellen, die der Importer angelegt hat, ohne Hub-Sites (Audit 4.3.6 AIHUB-01). Erkannt über die
      * Zuordnung in import_items (target_type site_table, target_created = 1) oder die Herkunftsmarke `import_source` in
-     * settings_json (seit 3.2.3), deren `table_slug` zum Slug der Zeile passen muss; eine im CMS kopierte Tabelle hat
-     * einen anderen Slug und gilt nicht als importiert. Tabellen aus Importen vor 3.2.3, deren Verlauf gelöscht wurde,
-     * erkennt die Bereinigung nicht mehr; sie bleiben stehen.
+     * settings_json (seit 365CMS 4.3.6), deren `table_slug` zum Slug der Zeile passen muss; eine im CMS kopierte Tabelle hat
+     * einen anderen Slug und gilt nicht als importiert. Tabellen aus Importen vor 365CMS 4.3.6, deren Verlauf gelöscht wurde,
+     * erkennt die Bereinigung nicht mehr; sie bleiben stehen. Wurde eine Zuordnung auf eine andere, schon vorhandene Tabelle
+     * umgebogen (die angelegte gelöscht, eine Tabelle mit demselben Slug von Hand angelegt), steht target_created auf 0.
      *
      * @return list<int>
      */

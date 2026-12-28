@@ -243,7 +243,7 @@ class CMS_Importer_Admin
                 'url' => $logUrl,
                 'meta' => ($started !== false ? date('d.m.Y, H:i', $started) . ' · ' : '')
                     . (int) ($log->imported ?? 0) . ' von ' . (int) ($log->total ?? 0) . ' importiert',
-                'badge' => $errors > 0 ? $errors . ' Fehler' : (empty($log->finished_at) ? 'läuft/abgebrochen' : 'OK'),
+                'badge' => $errors > 0 ? $errors . ' Fehler' : (!empty($log->aborted) ? 'abgebrochen' : (empty($log->finished_at) ? 'läuft/abgebrochen' : 'OK')),
                 'tone' => $errors > 0 ? 'danger' : (empty($log->finished_at) ? 'warning' : 'success'),
             ];
         }
@@ -527,6 +527,7 @@ class CMS_Importer_Admin
         }
 
         $loader = function () use ($info, $logId): array {
+            $this->step_load_count++;
             // Die Datei muss weiter im Import-Ordner liegen und gültig sein (der Pfad stammt aus dem Import-Log).
             $file = $this->validate_step_file($info['file']);
             if ($file === null) {
@@ -542,6 +543,9 @@ class CMS_Importer_Admin
 
         $result = $service->step($loader, $logId);
         if (!empty($result['error'])) {
+            if (!empty($result['aborted'])) {
+                $this->clear_step_cache($logId);
+            }
             return [(string) $result['error'], 'error', $result];
         }
         if (!empty($result['done'])) {
@@ -553,6 +557,9 @@ class CMS_Importer_Admin
 
     /** Zahl der vollständigen Lesevorgänge (Parser) von Importdateien in dieser Anfrage; zur Diagnose (Audit 4.3.6 AIHUB-07). */
     private int $step_parse_count = 0;
+
+    /** Zahl der Lesevorgänge eines Folgeschritts (Prüfung der Datei, Zwischenspeicher oder Parser); zur Diagnose (AIHUB-07). */
+    private int $step_load_count = 0;
 
     /** Uhr für die Import-Dienste dieser Admin-Instanz (Tests, wie CMS_Importer_Service::set_clock()); null = echte Uhr. */
     private ?\Closure $import_clock = null;
@@ -635,7 +642,7 @@ class CMS_Importer_Admin
         }
         $json = json_encode($parsed, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION);
         if (!is_string($json)) {
-            return; // nicht als JSON darstellbar (etwa ungültiges UTF-8): jeder Schritt liest die Datei wie bis 3.2.2
+            return; // nicht als JSON darstellbar (etwa ungültiges UTF-8): jeder Schritt liest die Datei wie bis 365CMS 4.3.5
         }
 
         $dir = dirname($cacheFile) . '/';
@@ -971,7 +978,7 @@ class CMS_Importer_Admin
         }
 
         try {
-            return match ($action) {
+            $response = match ($action) {
                 'cleanup_posts' => $this->cleanup_posts_entries($resetSequences),
                 'cleanup_pages' => $this->cleanup_pages_entries($resetSequences),
                 'cleanup_seo' => $this->cleanup_seo_entries($resetSequences),
@@ -979,6 +986,23 @@ class CMS_Importer_Admin
                 'cleanup_content' => $this->cleanup_content_entries($resetSequences),
                 'cleanup_history' => $this->cleanup_import_history($resetSequences),
             };
+
+            // Audit 4.3.6 AIHUB-06: Offene Imports (zwischen zwei Schritten, pausiert oder unterbrochen) würden mit ihrem
+            // gespeicherten Stand weiterlaufen, etwa mit Verweisen auf gelöschte Tabellen. Nach einer Bereinigung, die etwas
+            // gelöscht hat, werden sie noch unter der Sperre beendet und müssen neu gestartet werden.
+            if (($response[1] ?? '') === 'success') {
+                $aborted = $this->new_import_service()->abort_open_imports();
+                foreach ($aborted as $logId) {
+                    $this->clear_step_cache($logId);
+                }
+                if ($aborted !== []) {
+                    $response[0] = rtrim((string) $response[0]) . (count($aborted) === 1
+                        ? ' Offener Import ' . $aborted[0] . ' beendet; er muss neu gestartet werden.'
+                        : ' Offene Imports ' . implode(', ', $aborted) . ' beendet; sie müssen neu gestartet werden.');
+                }
+            }
+
+            return $response;
         } finally {
             foreach ($locks as $lock) {
                 $lock->release();
@@ -1644,10 +1668,16 @@ class CMS_Importer_Admin
         $db = CMS\Database::instance();
         $p  = $db->getPrefix();
         try {
-            return $db->get_results(
+            $logs = $db->get_results(
                 "SELECT * FROM {$p}import_log ORDER BY started_at DESC LIMIT ?",
                 [$limit]
             ) ?? [];
+            // Audit 4.3.6 AIHUB-06: nach einer Bereinigung beendete Imports (kein „Fortsetzen“ mehr).
+            foreach ($logs as $log) {
+                $log->aborted = class_exists('CMS_Importer_Service') && CMS_Importer_Service::is_aborted_log($log);
+            }
+
+            return $logs;
         } catch (\Exception $e) {
             return [];
         }

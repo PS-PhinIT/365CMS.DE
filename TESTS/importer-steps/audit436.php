@@ -8,8 +8,9 @@
  *  - AIHUB-03  cms_init führt bei gespeichertem Schemastand kein CREATE TABLE, ALTER oder SHOW COLUMNS aus.
  *  - AIHUB-04  WXR mit frühem Inline-SVG (libmagic: image/svg+xml) wird angenommen, echte SVG mit Endung .xml nicht.
  *  - AIHUB-05  „Nur Beiträge“ bzw. „Nur Seiten“ entfernt dieselben abhängigen Zeilen wie „Alle Inhalte“.
+ *  - AIHUB-01  (Nachtrag) Eine über den Slug auf eine fremde Tabelle umgebogene Zuordnung gilt nicht als „angelegt“.
  *  - AIHUB-06  Bereinigung neben einem laufenden Schritt wird abgelehnt, Schritte warten während einer Bereinigung, die
- *              Löschanweisungen laufen in einer Transaktion.
+ *              Löschanweisungen laufen in einer Transaktion; eine Bereinigung zwischen zwei Schritten beendet offene Imports.
  *  - AIHUB-07  Ein Schritt liest die Datei erst unter der Sperre; Folgeschritte lesen den Zwischenspeicher statt sie neu zu parsen.
  */
 
@@ -50,6 +51,16 @@ function aihubTableItem(int $k): string
         . "</item>\n";
 }
 
+/** Beitrag mit TablePress-Shortcode [table id="1" /] als WXR-Eintrag. */
+function aihubTablePost(): string
+{
+    return '<item><title><![CDATA[Mit Tabelle]]></title><link>https://wp.example.test/?p=801</link><dc:creator><![CDATA[redaktion]]></dc:creator>'
+        . '<guid isPermaLink="false">https://wp.example.test/?p=801</guid><description></description><content:encoded><![CDATA[<p>Vorher.</p>' . "\n\n" . '[table id="1" /]' . "\n\n" . '<p>Nachher.</p>]]></content:encoded>'
+        . '<excerpt:encoded><![CDATA[]]></excerpt:encoded><wp:post_id>801</wp:post_id><wp:post_date><![CDATA[2025-04-01 10:00:00]]></wp:post_date>'
+        . '<wp:post_date_gmt><![CDATA[2025-04-01 10:00:00]]></wp:post_date_gmt><wp:post_name><![CDATA[mit-tabelle]]></wp:post_name><wp:status><![CDATA[publish]]></wp:status>'
+        . '<wp:post_parent>0</wp:post_parent><wp:menu_order>0</wp:menu_order><wp:post_type><![CDATA[post]]></wp:post_type><wp:post_password><![CDATA[]]></wp:post_password></item>' . "\n";
+}
+
 /** Import in einem Stück über den Dienst. */
 function aihubImport(string $name, string $xml): array
 {
@@ -76,7 +87,7 @@ T::run('Audit 4.3.6 AIHUB-01: „Nur Tabellen löschen“ entfernt nur importier
         return;
     }
     $db = importerDb();
-    // Die Bereinigung bis 3.2.2 fragte information_schema mit der Konstante DB_NAME; für den Vergleich mit dem alten Stand
+    // Die Bereinigung bis 365CMS 4.3.5 fragte information_schema mit der Konstante DB_NAME; für den Vergleich mit dem alten Stand
     // zeigt sie auf diese Datenbank (der neue Stand nutzt DATABASE()).
     defined('DB_NAME') || define('DB_NAME', $db->databaseName);
 
@@ -85,11 +96,7 @@ T::run('Audit 4.3.6 AIHUB-01: „Nur Tabellen löschen“ entfernt nur importier
     $db->execute("INSERT INTO cms_site_tables (table_name, table_slug, columns_json, rows_json, settings_json) VALUES ('Hub Portal', 'hub-portal', '[]', '[]', ?)", [json_encode(['content_mode' => 'hub', 'hub_slug' => 'hub-portal', 'hub_domains' => ['hub.example.test']])]);
     $hubId = $db->lastInsertId();
 
-    $post = '<item><title><![CDATA[Mit Tabelle]]></title><link>https://wp.example.test/?p=801</link><dc:creator><![CDATA[redaktion]]></dc:creator>'
-        . '<guid isPermaLink="false">https://wp.example.test/?p=801</guid><description></description><content:encoded><![CDATA[<p>Vorher.</p>' . "\n\n" . '[table id="1" /]' . "\n\n" . '<p>Nachher.</p>]]></content:encoded>'
-        . '<excerpt:encoded><![CDATA[]]></excerpt:encoded><wp:post_id>801</wp:post_id><wp:post_date><![CDATA[2025-04-01 10:00:00]]></wp:post_date>'
-        . '<wp:post_date_gmt><![CDATA[2025-04-01 10:00:00]]></wp:post_date_gmt><wp:post_name><![CDATA[mit-tabelle]]></wp:post_name><wp:status><![CDATA[publish]]></wp:status>'
-        . '<wp:post_parent>0</wp:post_parent><wp:menu_order>0</wp:menu_order><wp:post_type><![CDATA[post]]></wp:post_type><wp:post_password><![CDATA[]]></wp:post_password></item>' . "\n";
+    $post = aihubTablePost();
     $r = aihubImport('tabellen.xml', str_replace('</channel>', aihubTableItem(1) . aihubTableItem(2) . $post . '</channel>', importerWxr(0)));
     T::same(2, $r['tables_imported'] ?? null, 'zwei TablePress-Tabellen importiert');
     $imported = array_map('intval', $db->get_col("SELECT id FROM cms_site_tables WHERE table_name LIKE 'Import-Tabelle%' ORDER BY id"));
@@ -129,6 +136,46 @@ T::run('Audit 4.3.6 AIHUB-01: „Nur Tabellen löschen“ entfernt nur importier
     T::same(4, (int) $db->get_var('SELECT COUNT(*) FROM cms_site_tables'), 'zweiter Lauf löscht nichts');
 });
 
+T::run('Audit 4.3.6 AIHUB-01: Zuordnung auf eine fremde Tabelle umgebogen: gilt nicht mehr als vom Importer angelegt', static function () use ($dbReady): void {
+    if (!$dbReady) {
+        return;
+    }
+    $db = importerDb();
+    defined('DB_NAME') || define('DB_NAME', $db->databaseName);
+    $wxr = str_replace('</channel>', aihubTableItem(1) . '</channel>', importerWxr(0));
+    T::same(1, aihubImport('neu-zeiger.xml', $wxr)['tables_imported'] ?? null, 'Tabelle importiert');
+    $importedId = (int) $db->get_var("SELECT id FROM cms_site_tables WHERE table_slug = 'import-tabelle-1'");
+    T::check($importedId > 0, 'importierte Tabelle ' . $importedId . ' mit Slug import-tabelle-1');
+
+    // Im CMS gelöscht, danach von Hand eine Tabelle mit demselben Slug angelegt (ohne Herkunftsmarke).
+    $db->execute('DELETE FROM cms_site_tables WHERE id = ?', [$importedId]);
+    $db->execute("INSERT INTO cms_site_tables (table_name, table_slug, columns_json, rows_json, settings_json) VALUES ('Von Hand', 'import-tabelle-1', '[]', '[]', ?)", [json_encode(['content_mode' => 'table'])]);
+    $manualId = $db->lastInsertId();
+
+    // Erneuter Import derselben Datei mit „Duplikate überspringen“: die Zuordnung zeigt danach auf die Tabelle von Hand.
+    aihubImport('neu-zeiger.xml', $wxr);
+    $mapping = $db->get_row("SELECT target_id, target_created FROM cms_import_items WHERE target_type = 'site_table'");
+    T::same($manualId, (int) ($mapping->target_id ?? 0), 'Zuordnung zeigt auf die Tabelle von Hand (' . $manualId . ')');
+    T::same(0, (int) ($mapping->target_created ?? -1), '... und gilt nicht als vom Importer angelegt (target_created = 0)');
+    T::same(0, (int) (aihubAdmin('get_cleanup_stats')['tables_imported'] ?? -1), 'Statistik: keine importierte Tabelle');
+
+    [$message, $type] = aihubAdmin('cleanup_tables_entries', false);
+    T::same([$manualId], array_map('intval', $db->get_col('SELECT id FROM cms_site_tables')), '„Nur importierte Tabellen löschen“ lässt die Tabelle von Hand stehen (' . $type . ': ' . $message . ')');
+
+    // store_import_item(): target_created = 1 bleibt nur für dasselbe Ziel.
+    $service = new CMS_Importer_Service();
+    $store = static fn (int $targetId, int $created) => (new ReflectionMethod($service, 'store_import_item'))->invoke($service, $db, 'cms_', [
+        'source_type' => 'wp_post', 'source_wp_id' => 4711, 'target_type' => 'post', 'target_id' => $targetId, 'target_created' => $created,
+    ]);
+    $created = static fn (): int => (int) $db->get_var("SELECT target_created FROM cms_import_items WHERE source_wp_id = 4711");
+    $store(50, 1);
+    $store(50, 0);
+    T::same(1, $created(), 'gleiches Ziel, erneut als vorhanden gespeichert: bleibt „angelegt“');
+    $store(51, 0);
+    T::same([51, 0], [(int) $db->get_var('SELECT target_id FROM cms_import_items WHERE source_wp_id = 4711'), $created()], 'anderes, vorhandenes Ziel: nicht mehr „angelegt“');
+    T::same(1, (int) $db->get_var('SELECT COUNT(*) FROM cms_import_items WHERE source_wp_id = 4711'), 'eine Zuordnung je Quelle');
+});
+
 T::run('Audit 4.3.6 AIHUB-03: kein CREATE TABLE und kein SHOW COLUMNS bei cms_init', static function () use ($dbReady): void {
     if (!$dbReady) {
         return;
@@ -146,7 +193,7 @@ T::run('Audit 4.3.6 AIHUB-03: kein CREATE TABLE und kein SHOW COLUMNS bei cms_in
     T::same(['Com_alter_table' => 0, 'Com_create_table' => 0, 'Com_show_fields' => 0], array_map(static fn (string $k): int => $after[$k] - $before[$k], array_combine(array_keys($after), array_keys($after))), 'zwei Anfragen (cms_init): 0 CREATE TABLE, 0 ALTER TABLE, 0 SHOW COLUMNS');
     T::same((string) CMS_Importer_DB::SCHEMA_VERSION, CMS_Importer_DB::stored_schema_version(), 'create_tables() hat den Schemastand gespeichert');
 
-    // Stand vor 3.2.3 (keine Option) und Tabelle vor 4.3.0: cms_init ergänzt einmal, danach wieder nichts.
+    // Stand vor 365CMS 4.3.6 (keine Option) und Tabelle vor 4.3.0: cms_init ergänzt einmal, danach wieder nichts.
     $db->execute('DELETE FROM cms_settings WHERE option_name = ?', [CMS_Importer_DB::SCHEMA_OPTION]);
     $db->getPdo()->exec('ALTER TABLE cms_import_log DROP COLUMN position, DROP COLUMN items, DROP COLUMN state_json');
     $db->flushSchemaCache();
@@ -190,6 +237,13 @@ T::run('Audit 4.3.6 AIHUB-04: WXR mit frühem <svg> wird erkannt, echte SVG mit 
     $svg = aihubAdmin('validate_import_payload_file', $dir . 'grafik.xml');
     T::check(is_string($svg) && str_contains($svg, 'image/svg+xml'), 'echte SVG mit Endung .xml: abgewiesen (' . $svg . ')');
     T::check(aihubAdmin('is_allowed_import_mime', $dir . 'rss-svg.xml', 'xml', 'image/svg+xml') === false, 'RSS ohne WordPress-Namensraum mit SVG: nicht als WXR anerkannt');
+    // WXR mit DOCTYPE vor der Wurzel und Inline-SVG: die SVG-Ausnahme greift nicht, die DOCTYPE-Sperre (Audit 4.3 REST-09) bleibt.
+    $doctype = preg_replace('/^(<\?xml[^>]*\?>\s*)/', "$1<!DOCTYPE rss [<!ENTITY probe \"x\">]>\n", $wxr, 1);
+    file_put_contents($dir . 'doctype-svg-wxr.xml', $doctype);
+    T::check(str_contains((string) file_get_contents($dir . 'doctype-svg-wxr.xml'), '<!DOCTYPE rss'), 'Probe: WXR mit DOCTYPE und Inline-SVG');
+    T::check(aihubAdmin('is_allowed_import_mime', $dir . 'doctype-svg-wxr.xml', 'xml', 'image/svg+xml') === false, 'WXR mit DOCTYPE: image/svg+xml nicht als WXR anerkannt');
+    $blocked = aihubAdmin('validate_import_payload_file', $dir . 'doctype-svg-wxr.xml');
+    T::check(is_string($blocked) && (str_contains($blocked, 'DOCTYPE') || str_contains($blocked, 'Ungültiger Dateityp')), 'WXR mit DOCTYPE und Inline-SVG: abgewiesen (' . $blocked . ')');
     T::check(aihubAdmin('is_allowed_import_mime', $dir . 'svg-wxr.xml', 'json', 'image/svg+xml') === false, 'image/svg+xml nur für .xml');
     if (!$dbReady) {
         return;
@@ -277,6 +331,8 @@ T::run('Audit 4.3.6 AIHUB-06: Bereinigung neben laufendem Schritt abgelehnt, Sch
     $service->step($parsed, $logId, 2.0);
     $postsBefore = (int) $db->get_var('SELECT COUNT(*) FROM cms_posts');
     T::check($postsBefore > 0 && $postsBefore < 6, 'Import offen: ' . $postsBefore . ' von 6 Beiträgen');
+    $position = static fn (): int => (int) $db->get_var('SELECT position FROM cms_import_log WHERE id = ?', [$logId]);
+    $positionBefore = $position();
 
     $running = JobLock::acquire('cms-importer-' . $logId, 600, 'test');
     $token();
@@ -288,7 +344,8 @@ T::run('Audit 4.3.6 AIHUB-06: Bereinigung neben laufendem Schritt abgelehnt, Sch
     $cleanup = JobLock::acquire(CMS_Importer_Service::CLEANUP_LOCK, 600, 'test');
     $r = $service->step($parsed, $logId, 2.0);
     T::check(!empty($r['busy']) && !empty($r['error']), 'Bereinigung läuft: Schritt meldet busy (' . ($r['error'] ?? '') . ')');
-    T::same($postsBefore, (int) $db->get_var('SELECT COUNT(*) FROM cms_posts'), '... und importiert nichts');
+    T::same($positionBefore, $position(), '... und importiert nichts (Position im Import-Log unverändert)');
+    T::same($postsBefore, (int) $db->get_var('SELECT COUNT(*) FROM cms_posts'), '... und legt keinen Beitrag an');
     $token();
     [$message, $type] = aihubAdmin('process_admin_request', 'cleanup_seo');
     T::check($type === 'error' && str_contains($message, 'andere Bereinigung'), 'zweite Bereinigung gleichzeitig: abgelehnt');
@@ -298,8 +355,10 @@ T::run('Audit 4.3.6 AIHUB-06: Bereinigung neben laufendem Schritt abgelehnt, Sch
     [$message, $type] = aihubAdmin('process_admin_request', 'cleanup_posts');
     T::same('success', $type, 'ohne laufenden Schritt: Bereinigung läuft (' . $message . ')');
     T::check(!JobLock::isHeld(CMS_Importer_Service::CLEANUP_LOCK), 'Sperre der Bereinigung danach freigegeben');
+    T::check(str_contains($message, 'Import ' . $logId) && str_contains($message, 'neu gestartet'), 'Meldung nennt den beendeten offenen Import');
     $r = $service->step($parsed, $logId, 0.0);
-    T::check(empty($r['error']) && !empty($r['done']), 'Schritt nach der Bereinigung läuft weiter');
+    T::check(!empty($r['error']) && empty($r['done']) && str_contains((string) $r['error'], 'neu starten'), 'Schritt nach der Bereinigung: Import beendet, Neustart nötig (' . ($r['error'] ?? '') . ')');
+    T::same($positionBefore, $position(), '... und importiert nichts mehr');
 
     // Transaktion: scheitert eine Löschanweisung, bleibt der Bereich vollständig erhalten.
     aihubImport('tx.xml', importerWxr(3, 2));
@@ -310,6 +369,58 @@ T::run('Audit 4.3.6 AIHUB-06: Bereinigung neben laufendem Schritt abgelehnt, Sch
     $db->failOn = [];
     T::same('error', $type, 'Fehler mitten in der Bereinigung: Fehlermeldung');
     T::same([$posts, $mappings], [(int) $db->get_var('SELECT COUNT(*) FROM cms_posts'), (int) $db->get_var("SELECT COUNT(*) FROM cms_import_items WHERE target_type = 'post'")], 'Beiträge und Zuordnungen zurückgenommen (Transaktion)');
+    unset($_POST['_cleanup_nonce']);
+});
+
+T::run('Audit 4.3.6 AIHUB-06: Bereinigung zwischen zwei Schritten beendet offene Imports, kein Verweis auf gelöschte Tabellen', static function () use ($dbReady): void {
+    if (!$dbReady) {
+        return;
+    }
+    $db = importerDb();
+    defined('DB_NAME') || define('DB_NAME', $db->databaseName);
+    $token = static function (): void {
+        $_POST['_cleanup_nonce'] = \CMS\Security::instance()->createNonce('cms-importer-cleanup');
+    };
+    $wxr = str_replace('</channel>', aihubTableItem(1) . aihubTablePost() . '</channel>', importerWxr(0));
+    [$path, $parsed] = importerFile('zwischen.xml', $wxr);
+    $service = new CMS_Importer_Service();
+    $service->set_clock((new StepClock(1.0))(...));
+    $logId = (int) $service->start($parsed, $path, 'zwischen.xml', 0, IMPORTER_OPTIONS + ['convert_table_shortcodes' => true])['log_id'];
+    $r = $service->step($parsed, $logId, 1.0);
+    T::check(empty($r['done']) && ($r['position'] ?? 0) === 1, 'Schritt 1: nur die Tabelle importiert (Position ' . ($r['position'] ?? '–') . ' von ' . ($r['total'] ?? '–') . ')');
+    $tableId = (int) $db->get_var("SELECT id FROM cms_site_tables WHERE table_slug = 'import-tabelle-1'");
+    T::check($tableId > 0 && !JobLock::isHeld('cms-importer-' . $logId), 'zwischen zwei Schritten: Tabelle ' . $tableId . ' da, keine Sperre gehalten');
+
+    $token();
+    [$message, $type] = aihubAdmin('process_admin_request', 'cleanup_tables');
+    T::same('success', $type, 'Bereinigung zwischen zwei Schritten läuft (' . $message . ')');
+    T::same(0, (int) $db->get_var('SELECT COUNT(*) FROM cms_site_tables WHERE id = ?', [$tableId]), 'importierte Tabelle gelöscht');
+    T::check(str_contains($message, 'Import ' . $logId) && str_contains($message, 'neu gestartet'), 'Meldung nennt den beendeten offenen Import');
+
+    $r = $service->step($parsed, $logId, 0.0);
+    T::check(!empty($r['error']) && empty($r['done']) && str_contains((string) $r['error'], 'Import ' . $logId) && str_contains((string) $r['error'], 'neu starten'), 'Schritt 2: verweigert, Import muss neu gestartet werden (' . ($r['error'] ?? json_encode($r)) . ')');
+    T::same(0, (int) $db->get_var("SELECT COUNT(*) FROM cms_posts WHERE content LIKE '%site-table%'"), 'kein Beitrag mit [site-table] auf die gelöschte Tabelle');
+    T::same(1, (int) $db->get_var('SELECT position FROM cms_import_log WHERE id = ?', [$logId]), 'Position bleibt bei 1');
+    [$message, $type] = aihubAdmin('continue_import', $logId);
+    T::check($type === 'error' && str_contains($message, 'neu starten'), '„Fortsetzen“ im Protokoll: dieselbe Meldung (' . $message . ')');
+    $logs = array_values(array_filter(aihubAdmin('get_recent_logs', 10), static fn (object $log): bool => (int) $log->id === $logId));
+    T::check(!empty($logs[0]->aborted), 'Protokoll kennzeichnet den Import als abgebrochen');
+    $logPage = (string) file_get_contents(ABSPATH . 'plugins/cms-importer/admin/log.php');
+    T::check(str_contains($logPage, '$log->aborted') && str_contains($logPage, 'Abgebrochen'), 'Protokollseite zeigt „Abgebrochen“ statt „Fortsetzen“');
+    $page = (string) file_get_contents(ABSPATH . 'plugins/cms-importer/admin/page.php');
+    T::check(str_contains($page, 'Offene Imports (unterbrochen oder zwischen zwei Schritten) beendet die Bereinigung'), 'Importseite beschreibt, dass die Bereinigung offene Imports beendet');
+
+    // Ein Import an Position 0 (angelegt, noch nichts importiert) bleibt offen und läuft nach der Bereinigung normal.
+    aihubImport('extra.xml', str_replace('</channel>', aihubTableItem(2) . '</channel>', importerWxr(0)));
+    $fresh = (int) $service->start($parsed, $path, 'zwischen.xml', 0, IMPORTER_OPTIONS + ['convert_table_shortcodes' => true])['log_id'];
+    $token();
+    [$message, $type] = aihubAdmin('process_admin_request', 'cleanup_tables');
+    T::check($type === 'success' && !str_contains($message, 'Import ' . $fresh), 'Bereinigung: Import ' . $fresh . ' an Position 0 bleibt offen (' . $message . ')');
+    $r = $service->step($parsed, $fresh, 0.0);
+    T::check(empty($r['error']) && !empty($r['done']), 'Import an Position 0 läuft nach der Bereinigung vollständig');
+    $newTable = (int) $db->get_var("SELECT id FROM cms_site_tables WHERE table_name = 'Import-Tabelle 1'");
+    $content = (string) $db->get_var("SELECT content FROM cms_posts WHERE slug = 'mit-tabelle'");
+    T::check($newTable > 0 && preg_match('/\[site-table id=(?:&quot;|\\\\?")' . $newTable . '(?:&quot;|\\\\?")\]/', $content) === 1, 'Beitrag verweist auf die neu angelegte Tabelle ' . $newTable);
     unset($_POST['_cleanup_nonce']);
 });
 
@@ -343,9 +454,18 @@ T::run('Audit 4.3.6 AIHUB-07: Schritt liest die Datei erst unter der Sperre und 
     [$message, $type, $busy] = aihubAdmin('continue_import', $logId);
     T::check($type === 'error' && !empty($busy['busy']), 'Schritt läuft schon: busy statt Dateifehler (' . $message . ')');
     T::same($before, $parses(), '... und die Datei wurde nicht gelesen');
-    $held?->release();
     rename($dir . 'einmal.weg', $dir . 'einmal.xml');
     touch($dir . 'einmal.xml', (int) filemtime($dir . 'einmal.xml')); // Stand unverändert
+    // Dasselbe mit vorhandener Datei und Zwischenspeicher: der Schritt prüft und liest weder Datei noch Zwischenspeicher.
+    $loads = static fn (): int => (int) aihubAdminProperty('step_load_count');
+    T::check(property_exists(CMS_Importer_Admin::class, 'step_load_count'), 'Zähler der Lesevorgänge je Schritt vorhanden');
+    $before = [$loads(), $parses()];
+    [$message, $type, $busy] = aihubAdmin('continue_import', $logId);
+    T::check($type === 'error' && !empty($busy['busy']), 'Datei vorhanden, Schritt läuft schon: busy (' . $message . ')');
+    T::same($before, [$loads(), $parses()], '... ohne Prüfen und Lesen von Datei oder Zwischenspeicher');
+    $held?->release();
+    [, $type] = aihubAdmin('continue_import', $logId);
+    T::check($type !== 'error' && $loads() === $before[0] + 1 && $parses() === $before[1], 'ohne Sperre: ein Lesevorgang aus dem Zwischenspeicher, kein Parsen');
 
     // Folgeschritte: nur Zwischenspeicher, kein erneutes Parsen.
     $before = $parses();
