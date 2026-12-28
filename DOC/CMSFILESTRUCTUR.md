@@ -49,14 +49,14 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 
 | Area / Bereich | Files / Dateien |
 |---|---:|
-| `CMS/admin/` | 422 |
-| `CMS/assets/` | 2772 (mostly bundled libraries) |
-| `CMS/core/` | 572 |
-| `CMS/themes/` | 37 |
+| `CMS/admin/` | 419 |
+| `CMS/assets/` | 2758 (mostly bundled libraries) |
+| `CMS/core/` | 589 |
+| `CMS/themes/` | 39 |
 | `CMS/member/` | 18 |
 | `CMS/plugins/` | 15 |
-| `CMS/includes/` | 12 |
-| `CMS/install/` | 10 |
+| `CMS/includes/` | 13 |
+| `CMS/install/` | 11 |
 | `CMS/config/` | 3 |
 | `CMS/lang/` | 2 |
 | `CMS/views/` | 31 |
@@ -477,7 +477,7 @@ These folders were **not** found under `CMS/assets/` (older docs mentioned them)
 
 **English**
 
-`CMS/admin/` contains 422 files: PHP entry points, `modules/`, `views/`, `partials/`, `logs/` and `settings-tabs/`.
+`CMS/admin/` contains 419 files: PHP entry points, `modules/`, `views/`, `partials/`, `logs/` and `settings-tabs/`.
 
 Module directories: `comments`, `community`, `content`, `dashboard`, `downloads`, `feeds`, `forms`, `hub`, `knowledgebase`, `landing`, `newsletter`, `legal`, `media`, `member`, `menus`, `pages`, `plugins`, `posts`, `reusable-blocks`, `security`, `seo`, `settings`, `subscriptions`, `system`, `tables`, `themes`, `toc`, `trash`, `users`.
 
@@ -485,7 +485,7 @@ Entry examples that match public admin routes include `index.php`, `pages.php`, 
 
 **Deutsch**
 
-`CMS/admin/` enthält 422 Dateien: PHP-Einstiege, `modules/`, `views/`, `partials/`, `logs/` und `settings-tabs/`.
+`CMS/admin/` enthält 419 Dateien: PHP-Einstiege, `modules/`, `views/`, `partials/`, `logs/` und `settings-tabs/`.
 
 Modulverzeichnisse: `comments`, `community`, `content`, `dashboard`, `downloads`, `feeds`, `forms`, `hub`, `knowledgebase`, `landing`, `newsletter`, `legal`, `media`, `member`, `menus`, `pages`, `plugins`, `posts`, `reusable-blocks`, `security`, `seo`, `settings`, `subscriptions`, `system`, `tables`, `themes`, `toc`, `trash`, `users`.
 
