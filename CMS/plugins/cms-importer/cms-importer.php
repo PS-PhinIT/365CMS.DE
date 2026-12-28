@@ -3,7 +3,7 @@
  * Plugin Name: CMS WordPress Importer
  * Description: Importiert WordPress-WXR-Exportdateien sowie Rank-Math-Settings-JSON mit sinnvollen SEO-Defaults und Weiterleitungen samt Beiträgen, Seiten, Kommentaren, Tabellen, SEO-Metadaten und Bildern passend nach 365CMS. Unbekannte Meta-Felder werden protokolliert und als Markdown-Bericht gespeichert.
  * Version:      3.2.2
- * Author:       365 Network
+ * Author:       PHINIT.DE / Andreas Hepp
  * Author URI:   https://365network.de
  *
  * @package CMS_Importer
