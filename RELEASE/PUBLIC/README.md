@@ -2,7 +2,7 @@
 
 Inhalt für `https://365cms.de/marketplace/`. Der Ordner wird 1:1 in das Marketplace-Verzeichnis der Website hochgeladen (`CMS/marketplace/` der Installation, die das Plugin cms-marketplace betreibt). Danach finden alle 365CMS-Installationen die neuen Versionen über ihre Standard-Endpunkte.
 
-Stand: 365CMS 4.3.5, 6 Plugins, 13 Themes, erzeugt am 27.12.2026 (Plugins und Themes unverändert aus dem Stand vom 13.12.2026, `--keep-catalog`).
+Stand: 365CMS 4.3.6, 6 Plugins, 13 Themes, erzeugt am 28.12.2026 (Plugins und Themes unverändert aus dem Stand vom 13.12.2026, `--keep-catalog`).
 
 ## Aufbau
 
@@ -41,10 +41,10 @@ Der Core folgt keinen Weiterleitungen und lädt nur über https von 365cms.de, w
 
 | Paket | Version | SHA-256 |
 |---|---|---|
-| 365CMS-4.3.5-update.zip | 4.3.5 | `af6221083691ba1b9036b150ba3b28fac5fda200093d312b4a684c741f96d3ed` |
-| 365CMS-4.3.5-full.zip | 4.3.5 | `1bbc662976299b3ffb68344b96fa96794366960246d6d83c7ce786f754ab10b6` |
+| 365CMS-4.3.6-update.zip | 4.3.6 | `96e3caf117db789e3c2659a63a9b1568b9f2e43ca1fd55ef9c34b26042dd5866` |
+| 365CMS-4.3.6-full.zip | 4.3.6 | `0af5153e63a1a92cfac09f9c51425f7395eb211f86c2ba528f3e4d6cb95a080e` |
 
-`update.json` trägt `critical: true` und `schema_version: v28` aus `CMS/update.json`. Die Pakete sind nicht signiert, der Core prüft die SHA-256.
+`update.json` trägt `critical: true` und `schema_version: v29` aus `CMS/update.json`. Die Pakete sind nicht signiert, der Core prüft die SHA-256.
 
 ### Plugins
 
@@ -75,7 +75,7 @@ Der Core folgt keinen Weiterleitungen und lädt nur über https von 365cms.de, w
 | rundschau | 2.1.1 |
 | technexus | 2.1.1 |
 
-Alle Plugins und Themes sind mit 365CMS 4.2.24 geprüft (`tested_up_to`, mit 4.3.0 bis 4.3.5 nicht erneut geprüft und deshalb unverändert) und setzen 365CMS 4.0.0 sowie PHP 8.4.1 voraus.
+Alle Plugins und Themes sind mit 365CMS 4.2.24 geprüft (`tested_up_to`, mit 4.3.0 bis 4.3.6 nicht erneut geprüft und deshalb unverändert) und setzen 365CMS 4.0.0 sowie PHP 8.4.1 voraus.
 
 ## Neu bauen
 
@@ -106,8 +106,10 @@ Optionen:
 | `--core-version` | Version aus `CMS/update.json` | Core-Release, das veröffentlicht wird |
 | `--site` | `https://365cms.de` | Basis aller Adressen |
 | `--out` | `RELEASE/PUBLIC` | Zielordner |
+| `--release-dir` | `RELEASE` | Ordner mit den Zwischendateien `365CMS-<version>-*` von `build-release.php` (seit 4.3.6) |
+| `--no-full` | aus | ohne Vollpaket bauen, etwa für einen reinen Marketplace-Upload; sonst bricht das Werkzeug ab, wenn das Vollpaket fehlt (seit 4.3.6) |
 
-Das Werkzeug löscht vorher `index.json`, `SHA256SUMS`, `plugins/`, `themes/` und `core/` im Zielordner, diese README bleibt. Es bricht ab, wenn eine Prüfsumme nicht zum Katalog oder zur `update.json` passt oder `download_url` des Core-Releases nicht auf `core/365cms/` zeigt. `generated_at` und die Zeitstempel folgen aus den Veröffentlichungsdaten, zwei Läufe mit denselben Quellen ergeben dieselben Dateien.
+Das Werkzeug prüft zuerst alle Eingaben (Katalog mit Paketen, Core-Manifest, Prüfsumme des Update-Pakets, Vollpaket), baut in einem Arbeitsordner `<out>.build-<zufall>` und tauscht `index.json`, `SHA256SUMS`, `plugins/`, `themes/` und `core/` im Zielordner erst am Ende aus; diese README bleibt. Bei einem Fehler bleibt der Zielordner unverändert (seit 4.3.6). Es bricht ab, wenn eine Prüfsumme nicht zum Katalog oder zur `update.json` passt, `download_url` des Core-Releases nicht auf `core/365cms/` zeigt oder das Vollpaket fehlt. `generated_at` und die Zeitstempel folgen aus den Veröffentlichungsdaten, zwei Läufe mit denselben Quellen ergeben dieselben Dateien.
 
 Reihenfolge bei einer neuen Version:
 
