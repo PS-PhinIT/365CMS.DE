@@ -175,6 +175,83 @@ T::run('Audit 4.3.6 FILES-11: Medienimport schreibt nicht durch einen vorhandene
     }
 });
 
+T::run('Audit 4.3.6 FILES-11: Medienimport bricht ab, wenn die Zwischendatei nicht im Zielordner liegt', static function () use ($faWork, $faPng): void {
+    $uploads = rtrim((string) UPLOAD_PATH, '/');
+    $write = static function (string $source, string $target): bool {
+        $provider = (new ReflectionClass(MediaExchangeProvider::class))->newInstanceWithoutConstructor();
+
+        return (new ReflectionMethod(MediaExchangeProvider::class, 'writeImportedFile'))->invoke($provider, $source, $target);
+    };
+    file_put_contents($faWork . '/quelle.png', $faPng);
+
+    // Zielordner über einen symbolischen Link (z. B. uploads/ auf einem eigenen Datenträger): tempnam() liefert den
+    // aufgelösten Ordner, der Import muss trotzdem gelingen.
+    @mkdir($faWork . '/echt', 0775, true);
+    @unlink($uploads . '/verlinkt');
+    T::check(symlink($faWork . '/echt', $uploads . '/verlinkt'), 'Ordner-Link unter uploads/ angelegt');
+    try {
+        T::check($write($faWork . '/quelle.png', $uploads . '/verlinkt/bild.png'), 'Import in einen verlinkten Ordner gelingt');
+        clearstatcache();
+        T::check(is_file($faWork . '/echt/bild.png') && hash_file('sha256', $faWork . '/echt/bild.png') === hash('sha256', $faPng), 'Datei im aufgelösten Ordner');
+        T::same([], glob($faWork . '/echt/.cms-import-*') ?: [], 'keine Zwischendatei übrig');
+    } finally {
+        @unlink($faWork . '/echt/bild.png');
+        @unlink($uploads . '/verlinkt');
+        @rmdir($faWork . '/echt');
+    }
+
+    if (!function_exists('proc_open')) {
+        T::info('proc_open nicht verfügbar: Prüfung des Ausweichens von tempnam() übersprungen');
+
+        return;
+    }
+    // tempnam() weicht still in das System-Temp-Verzeichnis aus, wenn der Zielordner nicht beschreibbar ist. Als root
+    // lässt sich das nicht über Dateirechte erzwingen; ein Kindprozess ersetzt tempnam() im Namensraum des Providers
+    // durch genau dieses Ausweichen. Gemessen vor der Nachbesserung: Die Datei wurde trotzdem per rename() abgelegt.
+    $child = $faWork . '/tempnam-child';
+    @mkdir($child . '/uploads/bilder', 0775, true);
+    @mkdir($child . '/ausweich', 0775, true);
+    file_put_contents($child . '/run.php', '<?php
+namespace CMS\Services\Exchange {
+    function tempnam(string $directory, string $prefix): string|false
+    {
+        return \tempnam(' . var_export($child . '/ausweich', true) . ', $prefix);
+    }
+}
+namespace {
+    define("ABSPATH", ' . var_export(ABSPATH, true) . ');
+    spl_autoload_register(static function (string $class): void {
+        $file = ABSPATH . "core/" . str_replace("\\\\", "/", substr($class, 4)) . ".php";
+        if (str_starts_with($class, "CMS\\\\") && is_file($file)) {
+            require $file;
+        }
+    });
+    $provider = (new ReflectionClass(\CMS\Services\Exchange\MediaExchangeProvider::class))->newInstanceWithoutConstructor();
+    $written = (new ReflectionMethod(\CMS\Services\Exchange\MediaExchangeProvider::class, "writeImportedFile"))->invoke($provider, ' . var_export($faWork . '/quelle.png', true) . ', ' . var_export($child . '/uploads/bilder/neu.png', true) . ');
+    echo json_encode(["written" => $written]);
+}
+');
+    try {
+        $process = proc_open([PHP_BINARY, $child . '/run.php'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        $output = (string) stream_get_contents($pipes[1]);
+        $errors = (string) stream_get_contents($pipes[2]);
+        proc_close($process);
+        $result = json_decode($output, true);
+        T::same(['written' => false], $result, 'Zwischendatei außerhalb des Zielordners: Import abgelehnt' . ($errors !== '' ? ' (' . trim($errors) . ')' : ''));
+        clearstatcache();
+        T::check(!file_exists($child . '/uploads/bilder/neu.png'), 'keine Datei am Ziel');
+        T::same([], glob($child . '/ausweich/.cms-import-*') ?: [], 'Zwischendatei im Ausweichordner entfernt');
+    } finally {
+        foreach (array_merge(glob($child . '/ausweich/*') ?: [], glob($child . '/ausweich/.cms-import-*') ?: [], [$child . '/uploads/bilder/neu.png', $child . '/run.php']) as $file) {
+            @unlink($file);
+        }
+        foreach (['/ausweich', '/uploads/bilder', '/uploads', ''] as $sub) {
+            @rmdir($child . $sub);
+        }
+        @unlink($faWork . '/quelle.png');
+    }
+});
+
 T::run('Hub-Sites: Abruf über die ID ignoriert den Papierkorb', static function () use ($faSlice): void {
     $method = $faSlice('core/Services/SiteTable/SiteTableRepository.php', 'public function getTableById(', 'public function getHubTableBySlug(');
     T::check(preg_match('/WHERE\s+id\s*=\s*\?\s+AND\s+trashed_at\s+IS\s+NULL/i', $method) === 1, 'getTableById() filtert trashed_at IS NULL');

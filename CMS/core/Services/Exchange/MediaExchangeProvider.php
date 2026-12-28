@@ -183,6 +183,10 @@ final class MediaExchangeProvider implements ExchangeProvider
      * Audit 4.3.6 FILES-11: copy() folgte einem vorhandenen symbolischen Link mit dem Zielnamen und schrieb in dessen Ziel
      * außerhalb von uploads/. Jetzt: Ziel als Link oder Ordner ablehnen, in eine versteckte Zwischendatei im Zielordner
      * kopieren und per rename() an den Platz setzen (rename ersetzt einen Eintrag, folgt aber keinem Link).
+     *
+     * tempnam() weicht still in das System-Temp-Verzeichnis aus, wenn der Zielordner nicht beschreibbar ist. rename()
+     * über Dateisystemgrenzen kopiert dann und folgt dabei einem inzwischen angelegten Link. Die Zwischendatei muss
+     * deshalb im (aufgelösten) Zielordner liegen, sonst wird abgebrochen.
      */
     private function writeImportedFile(string $source, string $absolute): bool
     {
@@ -190,8 +194,14 @@ final class MediaExchangeProvider implements ExchangeProvider
             return false;
         }
 
-        $temporary = @tempnam(dirname($absolute), '.cms-import-');
+        $directory = realpath(dirname($absolute));
+        $temporary = $directory === false ? false : @tempnam($directory, '.cms-import-');
         if ($temporary === false) {
+            return false;
+        }
+        if (dirname($temporary) !== $directory) {
+            @unlink($temporary);
+
             return false;
         }
         if (!@copy($source, $temporary) || !@chmod($temporary, 0644) || is_link($absolute) || !@rename($temporary, $absolute)) {
