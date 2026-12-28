@@ -92,6 +92,12 @@ class UpdateService
     private const WORKDIR_HTACCESS = 'Require all denied';
     /** Audit 4.3.6 FILES-08: Unterordner des Staging-Verzeichnisses, in den das Paket entpackt wird (neben der Sperrdatei). */
     private const UPDATE_STAGE_PACKAGE_DIR = 'package';
+    /**
+     * Audit 4.3.6 FILES-08: Unterordner des Rollback-Containers beim Inhaltstausch (Core-Update), in dem die alten Einträge
+     * liegen. Der Container selbst trägt die Sperrdatei; die alte `.htaccess` des CMS-Root liegt unverändert in `root/`.
+     * Im Tauschjournal steht `backup` = `<Container>/root`.
+     */
+    public const UPDATE_ROLLBACK_ROOT_DIR = 'root';
     private const SWAP_JOURNAL_PENDING_MESSAGE = 'Ein früheres Core-Update wurde mitten im Tausch abgebrochen. Zuerst auf der Konsole `php CMS/update-recover.php` ausführen (Status, dann --rollback oder --forward).';
 
     private const ALLOWED_UPDATE_HOSTS = [
@@ -2474,13 +2480,19 @@ class UpdateService
         // 4.3.4 (INFO-4): Plan vor dem ersten rename() aus den beiden Verzeichnislisten; er steht im Tauschjournal.
         $plan = $this->buildContentSwapPlan($sourceDir, $targetDir, $type);
 
+        // Audit 4.3.6 FILES-08: Der Container `$backupPath` bekommt immer die Sperre; die alten Einträge liegen eine Ebene
+        // tiefer in `root/` (UPDATE_ROLLBACK_ROOT_DIR). So bleibt eine gesicherte `.htaccess` des CMS-Root unverändert, und
+        // install.php, update.php oder admin/ der alten Fassung sind trotzdem nicht über das Web erreichbar. Bis 4.3.5
+        // lagen die Einträge direkt im Container, und mit `.htaccess` im Plan entfiel die Sperre.
         if (!mkdir($backupPath, 0755, true) && !is_dir($backupPath)) {
             throw new \RuntimeException('Rollback-Verzeichnis konnte nicht erstellt werden: ' . $backupPath);
         }
-        // Audit 4.3.6 FILES-08: Sperre im Rollback-Verzeichnis, außer der Plan sichert dort selbst eine `.htaccess`
-        // (die alte Fassung des CMS-Root; sie muss für den Rückfall unverändert bleiben).
-        if (!in_array('.htaccess', $plan['backup'], true) && !in_array('.htaccess', $plan['copied'], true)) {
-            $this->writeWorkdirGuard($backupPath);
+        $this->writeWorkdirGuard($backupPath);
+        $containerPath = $backupPath;
+        $backupPath = $containerPath . DIRECTORY_SEPARATOR . self::UPDATE_ROLLBACK_ROOT_DIR;
+        if (!mkdir($backupPath, 0755) && !is_dir($backupPath)) {
+            $this->removeDirectory($containerPath);
+            throw new \RuntimeException('Rollback-Verzeichnis konnte nicht erstellt werden: ' . $backupPath);
         }
 
         $journal = null;
@@ -2488,7 +2500,7 @@ class UpdateService
             try {
                 $journal = $this->writeSwapJournal($targetDir, $sourceDir, $backupPath, $plan);
             } catch (\Throwable $e) {
-                $this->removeDirectory($backupPath);
+                $this->removeDirectory($containerPath);
                 throw $e;
             }
         }
@@ -2567,7 +2579,7 @@ class UpdateService
                 // INFO-4: Das Journal bleibt liegen; die Einstiegsdateien sperren, bis update-recover.php den Stand auflöst.
                 throw new \RuntimeException(
                     'Update fehlgeschlagen und die automatische Wiederherstellung ist unvollständig. Das Recovery-Verzeichnis bleibt erhalten: '
-                    . $backupPath . '. Details: ' . implode('; ', $rollbackFailures),
+                    . $containerPath . ' (alter Stand in ' . self::UPDATE_ROLLBACK_ROOT_DIR . '/). Details: ' . implode('; ', $rollbackFailures),
                     0,
                     $e
                 );
@@ -2576,8 +2588,8 @@ class UpdateService
             // TMP-AP09-3: Nach vollständiger Wiederherstellung enthält das Rollback-Verzeichnis nur noch leere Ordner;
             // sonst blieb nach jedem gescheiterten Versuch ein `365cms_upd_backup_*` neben der Installation liegen.
             // FILES-08: Die eigene Sperrdatei zählt dabei nicht als Inhalt.
-            if (!$this->workdirContainsFiles($backupPath)) {
-                $this->removeDirectory($backupPath);
+            if (!$this->workdirContainsFiles($containerPath)) {
+                $this->removeDirectory($containerPath);
             }
             if ($htaccessBackup !== null && $htaccessBackup['created']) {
                 @unlink($htaccessBackup['path']);
@@ -2598,8 +2610,8 @@ class UpdateService
                 $this->clearSwapJournal($journal);
             }
         }
-        if (is_dir($backupPath)) {
-            $this->removeDirectory($backupPath);
+        if (is_dir($containerPath)) {
+            $this->removeDirectory($containerPath);
         }
         $this->clearSwapJournal($journal);
         if ($htaccessBackup !== null) {
@@ -2892,7 +2904,24 @@ class UpdateService
         }
         $directory = rtrim($directory, '/\\');
 
-        return in_array($directory, [(string) ($journal['stage'] ?? ''), (string) ($journal['backup'] ?? '')], true);
+        return in_array($directory, self::swapJournalWorkdirs($journal), true);
+    }
+
+    /**
+     * Arbeitsverzeichnisse eines Tauschjournals: Staging und Rollback-Container. FILES-08 (4.3.6): `backup` nennt
+     * `<Container>/root`; bis 4.3.5 war es der Container selbst.
+     *
+     * @param array<string, mixed> $journal
+     * @return list<string>
+     */
+    private static function swapJournalWorkdirs(array $journal): array
+    {
+        $backup = rtrim((string) ($journal['backup'] ?? ''), '/\\');
+        if ($backup !== '' && basename($backup) === self::UPDATE_ROLLBACK_ROOT_DIR) {
+            $backup = dirname($backup);
+        }
+
+        return array_values(array_filter([rtrim((string) ($journal['stage'] ?? ''), '/\\'), $backup]));
     }
 
     /**
@@ -2920,8 +2949,7 @@ class UpdateService
      */
     public static function findUpdateWorkdirs(int $minAgeSeconds = self::UPDATE_WORKDIR_STALE_SECONDS): array
     {
-        $journal = self::readSwapJournal() ?? [];
-        $referenced = array_filter([(string) ($journal['stage'] ?? ''), (string) ($journal['backup'] ?? '')]);
+        $referenced = self::swapJournalWorkdirs(self::readSwapJournal() ?? []);
         $found = [];
         foreach (array_unique(self::updateWorkdirRoots()) as $root) {
             foreach (is_dir($root) ? (scandir($root) ?: []) : [] as $entry) {
