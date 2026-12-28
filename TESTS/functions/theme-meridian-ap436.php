@@ -245,3 +245,115 @@ T::run('THEME-20/THEME-21/THEME-16/PERF-10/THEME-07/THEME-15: Vorlagen und Abfra
         T::check(preg_match('/alt="<\?php echo (?:\$pTitle|\$pageTitle|htmlspecialchars\(\$heroPost->title\)); \?>"/', $code) !== 1, "$template: Titel nicht mehr als Alternativtext des Titelbilds");
     }
 });
+
+/** Führt PHP-Code in einem eigenen Prozess aus (eigene Konstanten wie SITE_URL) und liefert die Ausgabe. */
+function themeAp13Subprocess(string $code): string
+{
+    $file = tempnam(sys_get_temp_dir(), 'theme-ap13-') . '.php';
+    file_put_contents($file, "<?php\ndeclare(strict_types=1);\n" . $code);
+    try {
+        $output = [];
+        exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($file) . ' 2>&1', $output);
+
+        return implode("\n", $output);
+    } finally {
+        @unlink($file);
+        @unlink(substr($file, 0, -4));
+    }
+}
+
+T::run('THEME-02: Übersichtsseiten und Seitentitel auch bei Installation im Unterordner (Audit 4.3.6, Nachprüfung)', static function (): void {
+    // SITE_URL https://example.test/cms: REQUEST_URI beginnt mit /cms. Bis zur Nachprüfung verglich meridian_overview_page_label()
+    // den rohen REQUEST_URI mit /sitemap bzw. /authors; der Seitentitel nannte dort nur den Seitennamen.
+    $functions = var_export(dirname(__DIR__, 2) . '/CMS/themes/cms-default/functions.php', true);
+    $output = themeAp13Subprocess(<<<PHP
+        define('SITE_URL', 'https://example.test/cms');
+        function meridian_t(string \$key, array \$params = [], ?string \$locale = null): string { return \$key; }
+        \$source = (string) file_get_contents({$functions});
+        foreach (['meridian_site_relative_path', 'meridian_overview_page_label'] as \$name) {
+            if (preg_match('/^( *)function ' . \$name . '\\(.*?^\\1\\}\$/ms', \$source, \$m) === 1) { eval(\$m[0]); }
+        }
+        \$out = [];
+        foreach (['/cms/en/sitemap', '/cms/sitemap/', '/cms/authors?x=1', '/cms/autoren', '/cms/blog', '/sitemap', '/cmsx/sitemap'] as \$uri) {
+            \$_SERVER['REQUEST_URI'] = \$uri;
+            \$out[\$uri] = [function_exists('meridian_site_relative_path') ? meridian_site_relative_path() : null, meridian_overview_page_label()];
+        }
+        echo json_encode(\$out);
+        PHP);
+    $result = json_decode($output, true);
+    if (!T::check(is_array($result), 'Unterprozess liefert ein Ergebnis', $output)) {
+        return;
+    }
+    T::same(['/en/sitemap', 'theme.sitemap.title'], $result['/cms/en/sitemap'] ?? null, '/cms/en/sitemap: Pfad ohne Unterordner, Titel der Seitenübersicht');
+    T::same(['/sitemap', 'theme.sitemap.title'], $result['/cms/sitemap/'] ?? null, '/cms/sitemap/: abschließender Schrägstrich');
+    T::same(['/authors', 'theme.authors.title'], $result['/cms/authors?x=1'] ?? null, '/cms/authors?x=1: Abfrageteil zählt nicht');
+    T::same(['/autoren', 'theme.authors.title'], $result['/cms/autoren'] ?? null, '/cms/autoren: deutscher Pfad');
+    T::same(['/blog', ''], $result['/cms/blog'] ?? null, '/cms/blog: kein Übersichtstitel');
+    T::same(['/sitemap', 'theme.sitemap.title'], $result['/sitemap'] ?? null, 'Pfad ohne Unterordner bleibt');
+    T::same(['/cmsx/sitemap', ''], $result['/cmsx/sitemap'] ?? null, '/cmsx ist nicht der Unterordner /cms');
+
+    $source = themeAp13Source('functions.php');
+    $title = preg_match('/^function meridian_document_title\(.*?^\}$/ms', $source, $m) === 1 ? $m[0] : '';
+    T::check(str_contains($title, '$path = meridian_site_relative_path();') && !str_contains($title, "\$_SERVER['REQUEST_URI']"), 'meridian_document_title(): Pfadvergleiche (Suche, Blog) relativ zur Website');
+});
+
+T::run('THEME-28: jedes <time> im Theme mit datetime, Docblock bei seiner Funktion (Audit 4.3.6, Nachprüfung)', static function (): void {
+    $root = dirname(__DIR__, 2) . '/CMS/themes/cms-default';
+    $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS));
+    $missing = [];
+    $count = 0;
+    foreach ($files as $file) {
+        if (!$file->isFile() || $file->getExtension() !== 'php') {
+            continue;
+        }
+        foreach (preg_split('/\R/', (string) file_get_contents($file->getPathname())) ?: [] as $index => $line) {
+            if (preg_match_all('/<time\b/', $line) < 1 || preg_match('#^\s*(?:\*|//|/\*)#', $line) === 1) {
+                continue; // Kommentarzeilen (z. B. Docblock „für `<time>`“) sind kein Markup
+            }
+            $count++;
+            // Das Attribut steht im öffnenden Tag: als datetime="…" oder über meridian_time_datetime_attribute().
+            if (preg_match('/<time\b(?:[^>]|\?>)*?(?:datetime=|meridian_time_datetime_attribute\()/', $line) !== 1) {
+                $missing[] = substr($file->getPathname(), strlen($root) + 1) . ':' . ($index + 1);
+            }
+        }
+    }
+    T::check($count >= 15, "Vorlagen mit <time> gefunden ({$count})");
+    T::same([], $missing, 'kein <time> ohne datetime (ISO 8601) in CMS/themes/cms-default/**/*.php');
+
+    $functions = themeAp13Source('functions.php');
+    T::check(preg_match('#\* Ganze Zahl mit Tausendertrennzeichen[^\n]*\n(?: \*[^\n]*\n)* \*/\nif \(!function_exists\(\'meridian_number\'\)\) \{#', $functions) === 1, 'Docblock „Ganze Zahl mit Tausendertrennzeichen“ steht direkt über meridian_number()');
+    T::check(preg_match('#\*/\nif \(!function_exists\(\'meridian_time_datetime_attribute\'\)\) \{#', $functions) !== 1, 'meridian_time_datetime_attribute() steht nicht unter einem fremden Docblock');
+});
+
+T::run('THEME-16: Core zeigt nie den Login-Namen als Autor (Audit 4.3.6, Nachprüfung)', static function (): void {
+    $cms = dirname(__DIR__, 2) . '/CMS/';
+    $read = static fn (string $file): string => str_replace("\r\n", "\n", (string) file_get_contents($cms . $file));
+    foreach (['core/Routing/ThemeRouter.php', 'core/Services/FeedService.php', 'themes/cms-default/partials/home-landing.php', 'themes/cms-default/functions.php', 'themes/cms-default/home.php'] as $file) {
+        T::check(!str_contains($read($file), 'NULLIF(u.username'), "{$file}: kein Rückfall auf u.username im Autorennamen");
+    }
+    $router = $read('core/Routing/ThemeRouter.php');
+    T::same(7, substr_count($router, '\cms_post_author_name_sql('), 'ThemeRouter: Blog, Kategorie, Schlagwort (2), Einzelbeitrag (2) und Vorschau über cms_post_author_name_sql()');
+    T::check(!str_contains($router, "\$user->username ?? 'Autor'"), 'ThemeRouter: Autorenseite ohne Login-Namen');
+    T::check(!str_contains($read('core/Services/MemberService.php'), "\$user->username ?? 'Autor'"), 'MemberService::getPublicAuthorProfile(): ohne Login-Namen');
+    T::check(!preg_match("/\\\$a\\['username'\\]\\s*\\?\\?\\s*meridian_t/", $read('themes/cms-default/author.php')), 'author.php: Überschrift ohne Login-Namen');
+
+    // cms_post_author_name_sql() mit einem Text aus dem Sprachkatalog, der Anführungszeichen und Backslash enthält.
+    $translation = var_export($cms . 'includes/functions/translation.php', true);
+    $output = themeAp13Subprocess(<<<PHP
+        namespace CMS\\Services { final class TranslationService {
+            public static function getInstance(): self { return new self(); }
+            public function translate(string \$m, string \$d = 'default', array \$p = [], ?string \$l = null): string {
+                return \$m === 'theme.post.default_author' ? (\$l === 'en' ? "O'Brien \\\\ Team" : '') : \$m;
+            }
+        } }
+        namespace { define('ABSPATH', '/'); require {$translation};
+            echo json_encode([cms_default_author_label('de'), cms_default_author_label('en'), cms_post_author_name_sql('en'), cms_post_author_name_sql('de', 'x', 'y')]);
+            try { cms_post_author_name_sql('de', 'p;DROP'); echo 'kein Fehler'; } catch (\InvalidArgumentException) { echo ' alias-ok'; }
+        }
+        PHP);
+    T::same(
+        json_encode(['Redaktion', "O'Brien \\ Team", "COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), 'O''Brien  Team')", "COALESCE(NULLIF(x.author_display_name, ''), NULLIF(y.display_name, ''), 'Redaktion')"]) . ' alias-ok',
+        $output,
+        'Rückfall „Redaktion“ ohne Übersetzung, Text aus dem Katalog als SQL-Literal (\' verdoppelt, ohne Backslash), Aliase geprüft'
+    );
+});

@@ -69,7 +69,7 @@ if (function_exists('meridian_get_posts')) {
                         </div>
                         <span class="meta-sep">·</span>
                         <?php endif; ?>
-                        <time class="meta-date"><?php echo $hDate; ?></time>
+                        <time class="meta-date"<?php echo meridian_time_datetime_attribute((string) ($heroPost['published_at'] ?? $heroPost['created_at'] ?? '')); ?>><?php echo $hDate; ?></time>
                     </div>
                 </div>
             </div>
@@ -96,7 +96,7 @@ if (function_exists('meridian_get_posts')) {
                         <h3 class="art-title"><a href="<?php echo $pLink; ?>"><?php echo $pTitle; ?></a></h3>
                         <div class="art-excerpt"><?php echo $pExcerpt; ?></div>
                         <div class="art-meta">
-                            <time><?php echo $pDate; ?></time>
+                            <time<?php echo meridian_time_datetime_attribute((string) ($post['published_at'] ?? $post['created_at'] ?? '')); ?>><?php echo $pDate; ?></time>
                         </div>
                     </div>
                 </div>
@@ -143,7 +143,7 @@ if (function_exists('meridian_get_posts')) {
                     <h4><a href="<?php echo $cLink; ?>"><?php echo $cTitle; ?></a></h4>
                     <p><?php echo $cExcerpt; ?></p>
                     <div class="card-footer">
-                        <time><?php echo $cDate; ?></time>
+                        <time<?php echo meridian_time_datetime_attribute((string) ($post['published_at'] ?? $post['created_at'] ?? '')); ?>><?php echo $cDate; ?></time>
                         <a href="<?php echo $cLink; ?>" class="read-link"><?php echo esc_html(meridian_t('theme.list.read')); ?></a>
                     </div>
                 </div>
@@ -190,7 +190,7 @@ if (function_exists('meridian_get_posts')) {
                 <div class="recent-body">
                     <div class="rcat"><?php echo htmlspecialchars($rp['category_name'] ?? 'Blog'); ?></div>
                     <a href="<?php echo htmlspecialchars(meridian_post_url($rp), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars((string) ($rp['title'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></a>
-                    <time><?php echo meridian_format_date((string) ($rp['published_at'] ?? $rp['created_at'] ?? '')); ?></time>
+                    <time<?php echo meridian_time_datetime_attribute((string) ($rp['published_at'] ?? $rp['created_at'] ?? '')); ?>><?php echo meridian_format_date((string) ($rp['published_at'] ?? $rp['created_at'] ?? '')); ?></time>
                 </div>
             </div>
             <?php endforeach; ?>

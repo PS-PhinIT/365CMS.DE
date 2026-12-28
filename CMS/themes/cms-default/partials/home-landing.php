@@ -424,7 +424,7 @@ main.site-main       { padding: 0 !important; margin: 0 !important; }
     $pdo = \CMS\Database::instance()->getConnection();
     try {
         $stmtLp = $pdo->prepare(
-            "SELECT p.*, COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), NULLIF(u.username, ''), :fallback_author) AS author_name, c.name AS category_name, c.slug AS category_slug
+            "SELECT p.*, COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), :fallback_author) AS author_name, c.name AS category_name, c.slug AS category_slug
              FROM {$prefix}posts p
              LEFT JOIN {$prefix}users u ON p.author_id = u.id
              LEFT JOIN {$prefix}post_categories c ON p.category_id = c.id
@@ -432,7 +432,7 @@ main.site-main       { padding: 0 !important; margin: 0 !important; }
              ORDER BY p.published_at DESC
              LIMIT " . $lpPostsCount
         );
-        $stmtLp->execute([':fallback_author' => meridian_t('theme.author.label')]);
+        $stmtLp->execute([':fallback_author' => meridian_t('theme.post.default_author')]); // THEME-16: nie der Login-Name
         $lpPosts = $stmtLp->fetchAll(\PDO::FETCH_OBJ);
     } catch (\Throwable $e) { $lpPosts = []; }
     ?>
@@ -473,7 +473,7 @@ main.site-main       { padding: 0 !important; margin: 0 !important; }
                     <h3><a href="<?php echo htmlspecialchars(meridian_post_url($post), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($post->title); ?></a></h3>
                     <p><?php echo htmlspecialchars(meridian_excerpt((string)($post->excerpt ?: $post->content), 100), ENT_QUOTES, 'UTF-8'); ?></p>
                     <div class="card-footer">
-                        <time><?php echo meridian_format_date($post->published_at ?? $post->created_at, true); ?></time>
+                        <time<?php echo meridian_time_datetime_attribute((string) ($post->published_at ?? $post->created_at ?? '')); ?>><?php echo meridian_format_date($post->published_at ?? $post->created_at, true); ?></time>
                         <?php echo meridian_post_sponsored_badge($post), meridian_post_update_badge($post); ?>
                         <a href="<?php echo htmlspecialchars(meridian_post_url($post), ENT_QUOTES, 'UTF-8'); ?>" class="read-link"><?php echo esc_html(meridian_t('theme.list.read')); ?></a>
                     </div>

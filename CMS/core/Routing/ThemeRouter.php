@@ -742,7 +742,7 @@ final class ThemeRouter
         $posts = $db->get_results(
             // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- Werte über Platzhalter; Spalten- und Sprachausdruck aus fester Liste bzw. geprüftem Sprachcode, LIMIT als Ganzzahl
             "SELECT p.*, c.name AS category_name, " . $this->categorySlugSelectExpression($locale) . ",
-                    COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), NULLIF(u.username, ''), 'Autor') AS author_name
+                    " . \cms_post_author_name_sql($locale) . " AS author_name
              FROM {$prefix}posts p
              LEFT JOIN {$prefix}users u ON u.id = p.author_id
              LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
@@ -859,7 +859,7 @@ final class ThemeRouter
         $posts = $db->get_results(
             // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- Werte über Platzhalter; Spalten- und Sprachausdruck aus fester Liste bzw. geprüftem Sprachcode, LIMIT als Ganzzahl
             "SELECT p.*, c.name AS category_name, " . $this->categorySlugSelectExpression($locale) . ",
-                    COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), NULLIF(u.username, ''), 'Autor') AS author_name
+                    " . \cms_post_author_name_sql($locale) . " AS author_name
              FROM (
                 SELECT part.id, part.sort_at
                   FROM ({$pickSql}) part
@@ -972,7 +972,7 @@ final class ThemeRouter
             $posts = $db->get_results(
                 // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- Werte über Platzhalter; Spalten- und Sprachausdruck aus fester Liste bzw. geprüftem Sprachcode, LIMIT als Ganzzahl
                 "SELECT DISTINCT p.*, c.name AS category_name, " . $this->categorySlugSelectExpression($locale) . ",
-                        COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), NULLIF(u.username, ''), 'Autor') AS author_name
+                        " . \cms_post_author_name_sql($locale) . " AS author_name
                  FROM {$prefix}posts p
                  INNER JOIN {$prefix}post_tag_rel ptr ON ptr.post_id = p.id
                  LEFT JOIN {$prefix}users u ON u.id = p.author_id
@@ -1035,7 +1035,7 @@ final class ThemeRouter
             $placeholders = implode(',', array_fill(0, count($matchingIds), '?'));
             $rows = $db->get_results(
                 "SELECT p.*, c.name AS category_name,
-                        COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), NULLIF(u.username, ''), 'Autor') AS author_name
+                        " . \cms_post_author_name_sql($locale) . " AS author_name
                  FROM {$prefix}posts p
                  LEFT JOIN {$prefix}users u ON u.id = p.author_id
                  LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
@@ -1247,14 +1247,14 @@ final class ThemeRouter
 
         $displayName = trim((string) ($user->display_name ?? ''));
         if ($displayName === '') {
-            $displayName = trim((string) ($user->username ?? 'Autor'));
+            $displayName = \cms_default_author_label($this->getResolvedContentLocale());
         }
 
         return [
             'id' => $resolvedUserId,
             'slug' => 'user-' . $resolvedUserId,
             'username' => (string) ($user->username ?? ''),
-            'display_name' => $displayName !== '' ? $displayName : 'Autor',
+            'display_name' => $displayName,
             'bio' => '',
             'avatar_url' => '',
             'details' => [],
@@ -1279,7 +1279,7 @@ final class ThemeRouter
         $slugField = $locale === 'en' ? '(p.slug_en = ? OR p.slug = ?)' : 'p.slug = ?';
         $slugParams = $locale === 'en' ? [$slug, $slug] : [$slug];
         $postRow = $db->get_row(
-            "SELECT p.*, COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), NULLIF(u.username, ''), 'Autor') AS author_name, c.name AS category_name, " . $this->categorySlugSelectExpression($locale) . "
+            "SELECT p.*, " . \cms_post_author_name_sql($locale) . " AS author_name, c.name AS category_name, " . $this->categorySlugSelectExpression($locale) . "
              FROM {$prefix}posts p
              LEFT JOIN {$prefix}users u ON u.id = p.author_id
              LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
@@ -1291,7 +1291,7 @@ final class ThemeRouter
             if ($locale === 'de') {
                 $englishAvailability = $this->buildPostLocaleAvailabilityExpression('p', 'en');
                 $englishRow = $db->get_row(
-                    "SELECT p.*, COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), NULLIF(u.username, ''), 'Autor') AS author_name, c.name AS category_name, " . $this->categorySlugSelectExpression('en') . "
+                    "SELECT p.*, " . \cms_post_author_name_sql('en') . " AS author_name, c.name AS category_name, " . $this->categorySlugSelectExpression('en') . "
                      FROM {$prefix}posts p
                      LEFT JOIN {$prefix}users u ON u.id = p.author_id
                      LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
@@ -1405,7 +1405,7 @@ final class ThemeRouter
             $db = Database::instance();
             $prefix = $db->getPrefix();
             $postRow = $db->get_row(
-                "SELECT p.*, COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), NULLIF(u.username, ''), 'Autor') AS author_name, c.name AS category_name, " . $this->categorySlugSelectExpression($locale) . "
+                "SELECT p.*, " . \cms_post_author_name_sql($locale) . " AS author_name, c.name AS category_name, " . $this->categorySlugSelectExpression($locale) . "
                  FROM {$prefix}posts p
                  LEFT JOIN {$prefix}users u ON u.id = p.author_id
                  LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id

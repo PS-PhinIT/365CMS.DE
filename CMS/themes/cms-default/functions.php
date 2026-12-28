@@ -1590,10 +1590,6 @@ if (!function_exists('meridian_format_date')) {
     }
 }
 
-/**
- * Ganze Zahl mit Tausendertrennzeichen der Seitensprache: Deutsch „1.234“, Englisch „1,234“ (seit 4.3.4; vorher ergab
- * `number_format()` ohne Trennzeichen auch auf deutschen Seiten „1,234“, Audit 4.2 AP-14.5). `$locale` null = Request-Sprache.
- */
 if (!function_exists('meridian_time_datetime_attribute')) {
     /**
      * ` datetime="2026-03-10T08:00:00+01:00"` für `<time>` (ISO 8601, THEME-28); leer bei leerem oder ungültigem Datum.
@@ -1610,6 +1606,10 @@ if (!function_exists('meridian_time_datetime_attribute')) {
     }
 }
 
+/**
+ * Ganze Zahl mit Tausendertrennzeichen der Seitensprache: Deutsch „1.234“, Englisch „1,234“ (seit 4.3.4; vorher ergab
+ * `number_format()` ohne Trennzeichen auch auf deutschen Seiten „1,234“, Audit 4.2 AP-14.5). `$locale` null = Request-Sprache.
+ */
 if (!function_exists('meridian_number')) {
     function meridian_number(int|float $number, ?string $locale = null): string
     {
@@ -2125,12 +2125,12 @@ function meridian_document_title(string $siteTitle, array $context = []): string
         if (!is_array($value)) {
             return '';
         }
-        return trim((string) ($value['name'] ?? $value['display_name'] ?? $value['username'] ?? ''));
+        return trim((string) ($value['name'] ?? $value['display_name'] ?? '')); // THEME-16: nie der Login-Name
     };
 
     $label = '';
     $statusCode = http_response_code();
-    $path = '/' . trim((string) (parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/'), '/');
+    $path = meridian_site_relative_path();
     if (is_int($statusCode) && $statusCode === 404) {
         $label = meridian_t('theme.404.title');
     } elseif (!empty($context['error_code'])) {
@@ -2165,6 +2165,24 @@ function meridian_document_title(string $siteTitle, array $context = []): string
 
 // ─── Übersichtsseiten /sitemap und /authors (THEME-02, seit 1.2.0) ───────────
 
+if (!function_exists('meridian_site_relative_path')) {
+/**
+ * Pfad einer Adresse (ohne Angabe: der Anfrage) relativ zur Website, mit führendem und ohne abschließenden Schrägstrich. Bei
+ * einer Installation im Unterordner (SITE_URL `https://host/cms`) entfällt dessen Pfad: `/cms/en/sitemap` → `/en/sitemap`.
+ * Vergleiche mit festen Pfaden (`/sitemap`, `/blog`) trafen dort sonst nie zu.
+ */
+function meridian_site_relative_path(?string $url = null): string
+{
+    $path = (string) (parse_url((string) ($url ?? ($_SERVER['REQUEST_URI'] ?? '/')), PHP_URL_PATH) ?: '/');
+    $sitePath = defined('SITE_URL') ? rtrim((string) (parse_url((string) SITE_URL, PHP_URL_PATH) ?? ''), '/') : '';
+    if ($sitePath !== '' && ($path === $sitePath || str_starts_with($path, $sitePath . '/'))) {
+        $path = substr($path, strlen($sitePath));
+    }
+
+    return '/' . trim($path, '/');
+}
+}
+
 if (!function_exists('meridian_overview_page_label')) {
 /**
  * Seitentitel der Übersichtsseiten des Routers ohne eigenen Inhalt (`/sitemap`, `/authors` bzw. `/autoren`, auch unter
@@ -2172,7 +2190,7 @@ if (!function_exists('meridian_overview_page_label')) {
  */
 function meridian_overview_page_label(?string $path = null): string
 {
-    $path = '/' . trim((string) (parse_url((string) ($path ?? ($_SERVER['REQUEST_URI'] ?? '/')), PHP_URL_PATH) ?: '/'), '/');
+    $path = meridian_site_relative_path($path);
     if (preg_match('#^(?:/en)?/sitemap$#', $path) === 1) {
         return meridian_t('theme.sitemap.title');
     }

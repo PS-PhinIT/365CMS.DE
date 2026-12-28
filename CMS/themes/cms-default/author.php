@@ -25,7 +25,8 @@ $totalPages  = $totalPages  ?? 1;
 
 // Autor-Daten normalisieren
 $a            = (array)($author ?? []);
-$authorName   = htmlspecialchars($a['display_name'] ?? $a['username'] ?? meridian_t('theme.author.label'), ENT_QUOTES, 'UTF-8');
+// THEME-16: nie der Login-Name; den Anzeigenamen liefert der Core (ohne Anzeigenamen „Redaktion“).
+$authorName   = htmlspecialchars(trim((string) ($a['display_name'] ?? '')) ?: meridian_t('theme.post.default_author'), ENT_QUOTES, 'UTF-8');
 $authorBioRaw = (string)($a['bio'] ?? $a['description'] ?? '');
 $authorBio    = $authorBioRaw !== ''
     ? \CMS\Services\EditorService::getInstance()->renderContent($authorBioRaw)

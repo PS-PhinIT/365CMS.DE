@@ -273,7 +273,7 @@ T::run('Abfragen je Seite: Budget, kein N+1, keine Schema-Arbeit (zweiter Aufruf
 });
 
 // AP-436-13 (Audit 4.3.6): Ausgabe des Standard-Themes am echten Seitenaufruf. Die Ausgangslage legt prepareThemeChecks() an.
-T::run('Theme cms-default: Rahmen, Auszüge, Autor, Logo, Titelbild, Newsletter, Seitenabfragen (Audit 4.3.6, AP-436-13)', static function () use ($base, $stats): void {
+T::run('Theme cms-default: Rahmen, Auszüge, Autor, Logo, Titelbild, Newsletter, Seitenabfragen (Audit 4.3.6, AP-436-13)', static function () use ($base, $stats, $dbName): void {
     $pages = [];
     foreach (themeCheckPaths() as $path) {
         request($base, $path, null, $stats, null);
@@ -299,11 +299,17 @@ T::run('Theme cms-default: Rahmen, Auszüge, Autor, Logo, Titelbild, Newsletter,
     T::check(str_contains($pages['/authors']['body'], '/author/user-2"') && str_contains($pages['/authors']['body'], 'Mitglied 2<'), '/authors listet Autorinnen und Autoren mit Profil-Link');
 
     // THEME-16: Login-Namen erscheinen nicht als Autor (user30 hat keinen Anzeigenamen und schrieb Beitrag 5000, das Titelthema
-    // der Startseite). Die Listen von Blog und Archiven liefert der Router (Core), nicht das Theme.
-    foreach (['/', '/authors'] as $path) {
+    // der Startseite). Startseite und /authors fragt das Theme selbst ab; Blog, Einzelbeitrag, Autorenseite und Feed liefert der
+    // Core (ThemeRouter, MemberService, FeedService), der bis 4.3.5 auf den Login-Namen zurückfiel.
+    foreach (['/', '/authors', '/blog', '/blog/beitrag-5000', '/author/user-30', '/feed'] as $path) {
+        T::same(200, $pages[$path]['status'], $path . ': Status 200');
         T::check(!str_contains($pages[$path]['body'], 'user30'), $path . ': Login-Name „user30“ erscheint nicht als Autor');
     }
     T::check(preg_match('#<div class="meta-author">\s*<div class="avatar-xs">RE</div>\s*Redaktion#', $pages['/']['body']) === 1, 'Startseite: ohne Anzeigenamen „Redaktion“');
+    $authorPage = $pages['/author/user-30']['body'];
+    T::check(preg_match('#<h1[^>]*>\s*Redaktion\s*</h1>#', $authorPage) === 1 && preg_match('#<title>Redaktion\b#u', $authorPage) === 1, '/author/user-30: Überschrift und Titel „Redaktion“');
+    T::check(preg_match('#<div class="name">Redaktion</div>#', $pages['/blog/beitrag-5000']['body']) === 1, '/blog/beitrag-5000: Autor „Redaktion“ in der Autorenzeile');
+    T::check(str_contains($pages['/feed']['body'], '<author>Redaktion</author>'), '/feed: Autor „Redaktion“');
 
     // THEME-01: Auszüge sind Text: kein Editor.js-JSON (Beitrag 5000 ohne Auszug), Sonderzeichen einmal escapt (Beitrag 4989).
     foreach (['/', '/blog'] as $path) {
@@ -312,6 +318,15 @@ T::run('Theme cms-default: Rahmen, Auszüge, Autor, Logo, Titelbild, Newsletter,
         T::check(!str_contains($body, '&amp;amp;') && !str_contains($body, '&amp;quot;') && !str_contains($body, '&amp;lt;'), $path . ': nichts doppelt escapt');
     }
     T::check(str_contains($pages['/blog']['body'], 'Tom &amp; Jerry sagen &quot;Hallo&quot;'), '/blog: Auszug mit &, Anführungszeichen einmal escapt');
+    // Beiträge der Startseiten-Liste (4988) und des Kartenrasters (4984) ohne eigenen Auszug: der Auszug kommt aus dem Editor.js-Inhalt
+    // (home.php: `$post->excerpt ?: meridian_excerpt($post->content)`). Bis 1.1.1 stand dort das JSON ({&quot;time…).
+    $home = $pages['/']['body'];
+    $listExcerpt = preg_match('#/blog/beitrag-4988".*?<div class="art-excerpt">(.*?)</div>#s', $home, $m) === 1 ? trim($m[1]) : '';
+    $cardExcerpt = preg_match('#/blog/beitrag-4984".*?<p>(.*?)</p>#s', $home, $m) === 1 ? trim($m[1]) : '';
+    foreach (['Artikelliste (4988)' => [$listExcerpt, 'Beitrag 4988'], 'Kartenraster (4984)' => [$cardExcerpt, 'Beitrag 4984']] as $label => [$excerpt, $heading]) {
+        T::check(str_starts_with($excerpt, $heading . ' Dieser Absatz beschreibt'), 'Startseite, ' . $label . ': Auszug ohne eigenen Auszug ist Text aus dem Inhalt', $excerpt);
+        T::check(!str_contains($excerpt, '{') && !str_contains($excerpt, '&quot;') && !str_contains($excerpt, '<'), 'Startseite, ' . $label . ': kein Editor.js-JSON, kein Markup', $excerpt);
+    }
 
     // THEME-07: leerer Logo-Text (im Customizer gespeichert) zeigt den Seitennamen statt eines leeren Logos.
     T::check(str_contains($pages['/']['body'], '<span class="logo-word">Leistungstest</span>'), 'Logo zeigt bei leerem Logo-Text den Seitennamen');
@@ -323,6 +338,13 @@ T::run('Theme cms-default: Rahmen, Auszüge, Autor, Logo, Titelbild, Newsletter,
     T::check(str_contains($hero, 'srcset="') && str_contains($hero, '-small.jpg 400w'), 'Beitrag: Titelbild mit srcset', $hero);
     T::check(str_contains($hero, 'alt="Alternativtext 8000"'), 'Beitrag: Alternativtext aus der Mediathek', $hero);
     T::check(str_contains($hero, 'fetchpriority="high"') && !str_contains($hero, 'loading="lazy"'), 'Beitrag: Titelbild ohne lazy, mit fetchpriority="high"', $hero);
+    // Der Alternativtext wird je Bildpfad gelesen (meridian_media_alt_text, gemerkt bis zur nächsten Änderung der Seite). Ohne Index
+    // auf media.filepath las jede dieser Abfragen nach einer Änderung die ganze Mediathek (EXPLAIN: type ALL).
+    $altSql = 'SELECT alt_text FROM cms_media WHERE filepath = ? LIMIT 1';
+    T::check(str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/CMS/themes/cms-default/functions.php'), '"SELECT alt_text FROM {$db->getPrefix()}media WHERE filepath = ? LIMIT 1"'), 'meridian_media_alt_text() nutzt die geprüfte Anweisung');
+    $plan = explainRows(sitePdo($dbName), $altSql, [CoreSiteFixture::mediaPath(8000)]);
+    $mediaRow = array_values(array_filter($plan, static fn (array $r): bool => ($r['table'] ?? '') === 'cms_media'))[0] ?? [];
+    T::check(($mediaRow['type'] ?? 'ALL') !== 'ALL' && ($mediaRow['key'] ?? null) === 'idx_media_filepath', 'Alternativtext nach Pfad: über idx_media_filepath, kein Vollscan (' . ($mediaRow['type'] ?? '?') . ', ' . ($mediaRow['key'] ?? 'kein Index') . ')', (string) json_encode($plan));
 
     // THEME-21: kein erfundener Biografietext im Autorenkasten.
     T::check(!str_contains($single, 'Konzipiert, verdichtet und veröffentlicht'), 'Beitrag: keine erfundene Autorenbiografie');
@@ -667,17 +689,19 @@ T::finish();
 /** Gastseiten der Theme-Prüfungen (AP-436-13). */
 function themeCheckPaths(): array
 {
-    return ['/', '/blog', '/blog/beitrag-4000', '/seite-5', '/kategorie/kategorie-3', '/tag/schlagwort-5', '/search?q=Technik', '/gibt-es-nicht-12345', '/sitemap', '/authors'];
+    return ['/', '/blog', '/blog/beitrag-4000', '/blog/beitrag-5000', '/author/user-30', '/feed', '/seite-5', '/kategorie/kategorie-3', '/tag/schlagwort-5', '/search?q=Technik', '/gibt-es-nicht-12345', '/sitemap', '/authors'];
 }
 
 /**
- * Ausgangslage für die Theme-Prüfungen (AP-436-13): Beitrag 5000 ohne Auszug (Editor.js-Inhalt), Beitrag 4989 mit Sonderzeichen
- * im Auszug, Beitrag 5000 vom Autor ohne Anzeigenamen (user30), leerer Logo-Text im Customizer, Titelbild von Beitrag 4000 in 1600 × 900
- * mit erzeugten Größen (`-small`, `-medium`) wie nach dem Upload.
+ * Ausgangslage für die Theme-Prüfungen (AP-436-13): Beiträge 5000 (Titelthema), 4988 (Artikelliste) und 4984 (Kartenraster der
+ * Startseite) ohne Auszug (Editor.js-Inhalt), Beitrag 4989 mit Sonderzeichen im Auszug, Beitrag 5000 vom Autor ohne Anzeigenamen
+ * (user30), leerer Logo-Text im Customizer, Titelbild von Beitrag 4000 in 1600 × 900 mit erzeugten Größen (`-small`, `-medium`)
+ * wie nach dem Upload. Reihenfolge der Startseite bei Faktor 1: 5000, dann 4989 … 4985 (Liste), 4984 … 4982 (Karten); 4990 bis
+ * 4999 sind Entwurf, geplant oder im Papierkorb (CoreSiteFixture).
  */
 function prepareThemeChecks(\PDO $pdo, string $siteDir): void
 {
-    $pdo->exec("UPDATE cms_posts SET excerpt = '' WHERE id = 5000");
+    $pdo->exec("UPDATE cms_posts SET excerpt = '' WHERE id IN (5000, 4988, 4984)");
     $pdo->prepare('UPDATE cms_posts SET excerpt = ? WHERE id = 4989')->execute(['Tom & Jerry sagen "Hallo" <b>laut</b>']);
     $pdo->exec("UPDATE cms_users SET display_name = '' WHERE id = 30");
     $pdo->exec('UPDATE cms_posts SET author_id = 30 WHERE id = 5000');
