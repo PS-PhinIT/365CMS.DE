@@ -227,6 +227,7 @@ If you configure by hand, replace **every** placeholder.
 | Constant | Purpose |
 |---|---|
 | `CMS_DEBUG` | debug mode (production: `false`) |
+| `CMS_ASSETS_MINIFIED` | optional, since 4.3.6: default `true`; the admin and the editor load the minified own assets (`*.min.css`, `*.min.js`) and the icon subset `tabler-icons.admin.css`. `false` → always the sources and the full icon file (as with `CMS_DEBUG`) |
 | `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASS` | database |
 | `DB_CHARSET` | default `utf8mb4` |
 | `DB_PREFIX` | default `cms_` |
@@ -279,6 +280,7 @@ Bei manueller Einrichtung **alle** Platzhalter ersetzen.
 | Konstante | Zweck |
 |---|---|
 | `CMS_DEBUG` | Debug-Modus (Produktion: `false`) |
+| `CMS_ASSETS_MINIFIED` | optional, seit 4.3.6: Standard `true`; Admin und Editor laden die minifizierten eigenen Assets (`*.min.css`, `*.min.js`) und die Icon-Teilmenge `tabler-icons.admin.css`. `false` → immer die Quellen und die vollständige Icon-Datei (wie mit `CMS_DEBUG`) |
 | `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASS` | Datenbank |
 | `DB_CHARSET` | Standard `utf8mb4` |
 | `DB_PREFIX` | Standard `cms_` |
@@ -504,7 +506,11 @@ location ~* ^/uploads/.+\.(?:svg|woff2?|ttf|otf|eot|mp4|webm|mp3|ogg|wav|pdf|zip
 
 `add_header` inside a location replaces all `add_header` directives inherited from the `server` block. If you set security headers there, repeat them in these locations. The hashed files under `cache/optimized-assets/` may also get `expires 1y;` in their own location.
 
-Admin assets (since 4.3.6): the admin and the editor load the minified files `*.min.css`/`*.min.js` that ship next to their sources in `CMS/assets/css/` and `CMS/assets/js/` (about a third smaller before compression); no build step is needed on the server. `cms_asset_url()` appends `?v=<file time>`, so the rules above may cache `/assets/` for a year (`immutable`) and an update still reaches every browser at once. Keep Brotli or Gzip on for `text/css` and `application/javascript`: together with minification `editor-init.js` goes over the wire at roughly 40 KB (gzip) instead of 255 KB. If you edit a source file on the server, the source is served until its `.min` file is regenerated; with `CMS_DEBUG` the sources are always served.
+Admin assets (since 4.3.6): the admin and the editor load the minified files `*.min.css`/`*.min.js` that ship next to their sources in `CMS/assets/css/` and `CMS/assets/js/` (about a third smaller before compression); no build step is needed on the server. `cms_asset_url()` appends `?v=<file time>`, so the rules above may cache `/assets/` for a year (`immutable`) and an update still reaches every browser at once. Keep Brotli or Gzip on for `text/css` and `application/javascript`: together with minification `editor-init.js` goes over the wire at roughly 40 KB (gzip) instead of 255 KB. The admin header loads `tabler-icons/tabler-icons.admin.css` (about 42 KB instead of 331 KB) with only the icon classes named in the code; pages with an icon picker, plugin pages and sidebar entries with an icon outside that subset load the full `tabler-icons.min.css`, and `js/admin-icons.js` loads it as a fallback as soon as an icon without glyph appears. If you edit a source file on the server, the source is served until its `.min` file is regenerated; with `CMS_DEBUG` or `CMS_ASSETS_MINIFIED = false` the sources and the full icon file are always served. To regenerate the `.min` files and the icon subset after editing sources, run `CMS\Services\AdminAssetMinifier::writeAll()` from the installation directory (`CMS/`), for example:
+
+```bash
+php -r "define('ABSPATH', getcwd() . '/'); require 'core/autoload.php'; CMS\Services\AdminAssetMinifier::writeAll(ABSPATH . 'assets/');"
+```
 
 **Deutsch**
 
@@ -646,7 +652,11 @@ location ~* ^/uploads/.+\.(?:svg|woff2?|ttf|otf|eot|mp4|webm|mp3|ogg|wav|pdf|zip
 
 `add_header` in einer Location ersetzt alle aus dem `server`-Block geerbten `add_header`-Anweisungen. Wer dort Sicherheits-Header setzt, muss sie in diesen Locations wiederholen. Die Hash-Dateien unter `cache/optimized-assets/` dürfen in ihrer eigenen Location zusätzlich `expires 1y;` erhalten.
 
-Admin-Assets (seit 4.3.6): Admin und Editor laden die minifizierten Dateien `*.min.css`/`*.min.js`, die neben ihren Quellen in `CMS/assets/css/` und `CMS/assets/js/` mitgeliefert werden (vor der Kompression rund ein Drittel kleiner); auf dem Server ist kein Build-Schritt nötig. `cms_asset_url()` hängt `?v=<Dateizeit>` an, deshalb dürfen die Regeln oben `/assets/` ein Jahr lang cachen (`immutable`), und ein Update erreicht trotzdem jeden Browser sofort. Brotli oder Gzip für `text/css` und `application/javascript` bleiben eingeschaltet: Zusammen mit der Minifizierung geht `editor-init.js` mit rund 40 KB (gzip) statt 255 KB über die Leitung. Wer eine Quelldatei auf dem Server ändert, bekommt die Quelle ausgeliefert, bis die `.min`-Datei neu erzeugt ist; mit `CMS_DEBUG` immer die Quellen.
+Admin-Assets (seit 4.3.6): Admin und Editor laden die minifizierten Dateien `*.min.css`/`*.min.js`, die neben ihren Quellen in `CMS/assets/css/` und `CMS/assets/js/` mitgeliefert werden (vor der Kompression rund ein Drittel kleiner); auf dem Server ist kein Build-Schritt nötig. `cms_asset_url()` hängt `?v=<Dateizeit>` an, deshalb dürfen die Regeln oben `/assets/` ein Jahr lang cachen (`immutable`), und ein Update erreicht trotzdem jeden Browser sofort. Brotli oder Gzip für `text/css` und `application/javascript` bleiben eingeschaltet: Zusammen mit der Minifizierung geht `editor-init.js` mit rund 40 KB (gzip) statt 255 KB über die Leitung. Der Admin-Kopf lädt `tabler-icons/tabler-icons.admin.css` (rund 42 KB statt 331 KB) mit den Icon-Klassen, die der Code nennt; Seiten mit Symbolauswahl, Plugin-Seiten und Einträge der Seitenleiste mit einem Symbol außerhalb dieser Teilmenge laden die vollständige `tabler-icons.min.css`, und `js/admin-icons.js` lädt sie als Rückfall nach, sobald ein Symbol ohne Glyphe erscheint. Wer eine Quelldatei auf dem Server ändert, bekommt die Quelle ausgeliefert, bis die `.min`-Datei neu erzeugt ist; mit `CMS_DEBUG` oder `CMS_ASSETS_MINIFIED = false` immer die Quellen und die vollständige Icon-Datei. Neu erzeugt werden die `.min`-Dateien und die Icon-Teilmenge nach einer Änderung an den Quellen mit `CMS\Services\AdminAssetMinifier::writeAll()`, aufgerufen im Installationsverzeichnis (`CMS/`), zum Beispiel:
+
+```bash
+php -r "define('ABSPATH', getcwd() . '/'); require 'core/autoload.php'; CMS\Services\AdminAssetMinifier::writeAll(ABSPATH . 'assets/');"
+```
 
 ---
 

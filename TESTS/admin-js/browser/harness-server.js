@@ -9,6 +9,8 @@
  *                        (PostPublishChecklistService::containsSponsoredLinks, über render.php) sichtbar rendert oder nicht.
  *                        Parameter: `content` (Editor.js-JSON), `debug=1` (Schalter data-cms-debug wie bei CMS_DEBUG),
  *                        `min=1` (minifizierte Fassungen, soweit vorhanden),
+ * - /icons               Admin-Kopf mit Icon-Teilmenge (AdminIconSubset::headTags()) und Seitenleiste mit den Symbolen
+ *                        aus dem Parameter `options` (JSON `{"full":false,"nav":["dashboard"]}`), Bereich #dynamic,
  * - /member              Mitgliederprofil mit Editor-Feld „Biografie“ (render.php member: Stylesheets des Mitgliederbereichs
  *                        und die Ausgabe von EditorJsAssetService::render()),
  * - /exchange            System → Import/Export (admin-content-exchange.js) mit Attrappen für Batch-Runner und Toast,
@@ -191,6 +193,11 @@ function create() {
         try {
             if (url.pathname === '/editor') {
                 return html(editorPage(url.searchParams));
+            }
+            if (url.pathname === '/icons') {
+                // Kopf und Seitenleiste aus PHP; mit `min=1` das minifizierte Rückfall-Skript.
+                const page = render('icons', url.searchParams.get('options') || '{}');
+                return html(page.replace('/assets/js/admin-icons.js', asset('js/admin-icons.js', url.searchParams.get('min') === '1')));
             }
             if (url.pathname === '/member') {
                 return html(render('member', url.searchParams.get('content') || ''));

@@ -14,6 +14,7 @@
 declare(strict_types=1);
 
 use CMS\Services\AdminAssetMinifier;
+use CMS\Services\AdminIconSubset;
 
 define('ABSPATH', dirname(__DIR__, 2) . '/CMS/');
 define('ASSETS_PATH', ABSPATH . 'assets/');
@@ -189,6 +190,120 @@ T::run('PERF-15: cms_asset_url() liefert die passende .min-Fassung', static func
     $function = $read('includes/functions/options-runtime.php');
     T::check(preg_match('/function cms_asset_url\(.*?AdminAssetMinifier::resolve\(/s', $function) === 1, 'cms_asset_url() fragt AdminAssetMinifier::resolve()');
     T::check(str_contains($read('assets/js/editor-blocks/download-block.js'), 'download-block(?:\\.min)?\\.js'), 'download-block.js findet sein Skript-Tag auch als .min');
+});
+
+T::run('PERF-15: Skripte, die ihre Adresse auswerten, erkennen auch den .min-Namen', static function () use ($read): void {
+    // Ein Skript, das aus document.currentScript.src oder einem script[src*=…]-Selektor über den eigenen Dateinamen die
+    // Asset-Basis bestimmt, wird als x.min.js ausgeliefert, sobald es eine passende .min-Fassung gibt.
+    $checked = 0;
+    $offenders = [];
+    foreach (AdminAssetMinifier::sources(ASSETS_PATH) as $relative) {
+        if (!str_ends_with($relative, '.js')) {
+            continue;
+        }
+        $source = $read('assets/' . $relative);
+        if (!str_contains($source, 'currentScript') && !str_contains($source, 'script[src')) {
+            continue;
+        }
+        $base = basename($relative, '.js');
+        $name = preg_quote($base, '/');
+        if (preg_match('/' . $name . '\\\\\.js/', $source) === 1) {
+            $offenders[] = $relative . ': regulärer Ausdruck „' . $base . '\\.js“ ohne (?:\\.min)?';
+        }
+        if (preg_match('/[\'"\/]' . $name . '\.js/', $source) === 1 && !str_contains($source, $base . '.min.js')) {
+            $offenders[] = $relative . ': Zeichenkette „' . $base . '.js“ ohne „' . $base . '.min.js“';
+        }
+        $checked++;
+    }
+    T::check($checked >= 3, 'Skripte mit eigener Adressauswertung gefunden (' . $checked . ')');
+    T::same([], $offenders, 'jedes dieser Skripte erlaubt auch den .min-Namen (sonst falsche Asset-Basis, 404 auf Stylesheets)');
+});
+
+T::run('PERF-15: Teilmenge der Icon-Klassen (tabler-icons.admin.css)', static function () use ($read): void {
+    $full = $read('assets/' . AdminIconSubset::FULL);
+    $codepoints = AdminIconSubset::iconCodepoints($full);
+    T::check(count($codepoints) > 5000, 'vollständige Datei: Symbole mit Codepunkt erkannt (' . count($codepoints) . ')');
+    $subsetFile = ASSETS_PATH . AdminIconSubset::SUBSET;
+    T::check(is_file($subsetFile), AdminIconSubset::SUBSET . ' vorhanden');
+    $subset = (string) @file_get_contents($subsetFile);
+    // Gleich der neu erzeugten Fassung: sonst nach einer Code-Änderung --write-min vergessen.
+    $names = AdminIconSubset::usedNames(rtrim(ABSPATH, '/'), $codepoints);
+    T::same(AdminIconSubset::build($full, $names), $subset, AdminIconSubset::SUBSET . ' passt zu Code und vollständiger Datei');
+    T::check(AdminIconSubset::usable(ASSETS_PATH), 'Teilmenge wird ausgeliefert (Prüfsumme der vollständigen Datei in der ersten Zeile)');
+    T::check(strlen($subset) * 4 < strlen($full), 'Teilmenge höchstens ein Viertel der vollständigen Datei (' . strlen($subset) . ' von ' . strlen($full) . ' Byte)');
+    T::check(str_contains($subset, 'Tabler Icons') && str_contains($subset, 'License'), 'Lizenzhinweis der Bibliothek bleibt erhalten');
+    foreach (['dashboard', 'puzzle', 'settings', 'chevron-down', 'layout-sidebar-left-collapse'] as $name) {
+        T::check(str_contains($subset, '.ti-' . $name . ':before{'), 'Teilmenge enthält ti-' . $name);
+    }
+    // Symbole der Kern-Navigation (CoreCatalog) und der Kacheln liegen in der Teilmenge.
+    preg_match_all("/'icon'\s*=>\s*'([a-z0-9-]+)'/", $read('core/Services/AdminMenu/CoreCatalog.php'), $menuIcons);
+    $missingMenu = array_values(array_filter(array_unique($menuIcons[1]), static fn (string $name): bool => isset($codepoints[$name]) && !str_contains($subset, '.ti-' . $name . ':before{')));
+    T::check(count($menuIcons[1]) > 10, 'Symbole der Kern-Navigation gefunden (' . count(array_unique($menuIcons[1])) . ')');
+    T::same([], $missingMenu, 'jedes Symbol der Kern-Navigation liegt in der Teilmenge');
+
+    // Erzeugung an einem kleinen Baum: Klassen, Zeichenketten, ausgelassene Verzeichnisse, Schrift-Teile, Rückfall-Symbol.
+    $tmp = sys_get_temp_dir() . '/cms-icons-' . bin2hex(random_bytes(4));
+    try {
+        mkdir($tmp . '/admin', 0777, true);
+        mkdir($tmp . '/assets/js', 0777, true);
+        mkdir($tmp . '/vendor/x', 0777, true);
+        file_put_contents($tmp . '/admin/view.php', "<i class=\"ti ti-bell\"></i><?php \$icons = ['icon' => 'rocket', 'titel' => 'kein-symbol-xyz']; ?>");
+        file_put_contents($tmp . '/assets/js/a.js', "el.className = 'ti ti-' + name; var t = { icon: \"user-plus\" };");
+        file_put_contents($tmp . '/assets/js/a.min.js', "x('ti-zoom-in')");
+        file_put_contents($tmp . '/vendor/x/y.php', "'ti-zoom-out'");
+        $probe = AdminIconSubset::usedNames($tmp, $codepoints);
+        T::same(['bell', 'puzzle', 'rocket', 'user-plus'], $probe, 'usedNames(): ti-Klassen und Zeichenketten mit Symbolnamen, Rückfall-Symbol; ohne .min-Dateien und vendor/');
+        $css = AdminIconSubset::build($full, $probe);
+        T::same(4, preg_match_all('/\.ti-[a-z0-9-]+:before\{/', $css), 'build(): genau die Regeln der genannten Symbole');
+        preg_match_all('/@font-face\{[^}]*\}/', $css, $faces);
+        preg_match_all('/@font-face\{[^}]*\}/', $full, $allFaces);
+        T::check(count($faces[0]) >= 1 && count($faces[0]) < count($allFaces[0]), 'build(): nur Schrift-Teile mit genutzten Codepunkten (' . count($faces[0]) . ' von ' . count($allFaces[0]) . ')');
+        T::check(str_contains($css, '.ti{font-family:"tabler-icons"'), 'build(): Grundregel .ti bleibt');
+        T::check(str_starts_with($css, AdminIconSubset::header($full) . "\n"), 'build(): erste Zeile nennt die Prüfsumme der vollständigen Datei');
+
+        // Auslieferung: Teilmenge nur, solange sie zur vollständigen Datei passt.
+        mkdir($tmp . '/assets/tabler-icons', 0777, true);
+        file_put_contents($tmp . '/assets/' . AdminIconSubset::FULL, $full);
+        AdminIconSubset::reset();
+        T::same(AdminIconSubset::FULL, AdminIconSubset::stylesheet(false, $tmp . '/assets/'), 'ohne Teilmenge: vollständige Datei');
+        $written = AdminAssetMinifier::writeAll($tmp . '/assets/');
+        T::check(isset($written[AdminIconSubset::SUBSET]) && is_file($tmp . '/assets/' . AdminIconSubset::SUBSET), 'AdminAssetMinifier::writeAll() erzeugt auch die Icon-Teilmenge');
+        AdminIconSubset::reset();
+        T::same(AdminIconSubset::SUBSET, AdminIconSubset::stylesheet(false, $tmp . '/assets/'), 'passende Teilmenge: Teilmenge');
+        T::same('', AdminIconSubset::fullLinkTag(['bell', 'rocket'], $tmp . '/assets/'), 'fullLinkTag(): Symbole der Teilmenge brauchen keinen Link');
+        $tag = AdminIconSubset::fullLinkTag(['bell', 'brand-github'], $tmp . '/assets/');
+        T::check(str_contains($tag, 'tabler-icons.min.css') && str_contains($tag, 'data-cms-icons-full-loaded'), 'fullLinkTag(): Symbol außerhalb der Teilmenge lädt die vollständige Datei', $tag);
+        T::same('', AdminIconSubset::fullLinkTag(['brand-gitlab'], $tmp . '/assets/'), 'fullLinkTag(): höchstens ein Link je Anfrage');
+        AdminIconSubset::reset();
+        T::same(AdminIconSubset::FULL, AdminIconSubset::stylesheet(true, $tmp . '/assets/'), "\$pageAssets['icons_full']: vollständige Datei");
+        T::same('', AdminIconSubset::fullLinkTag(['brand-github'], $tmp . '/assets/'), 'vollständige Datei im Kopf: kein weiterer Link');
+        AdminIconSubset::reset();
+        AdminIconSubset::requireFull();
+        T::same(AdminIconSubset::FULL, AdminIconSubset::stylesheet(false, $tmp . '/assets/'), 'requireFull() (Plugin-Seiten): vollständige Datei');
+        AdminIconSubset::reset();
+        $headTags = AdminIconSubset::headTags(false, $tmp . '/assets/');
+        T::check(str_contains($headTags, 'tabler-icons.admin.css') && str_contains($headTags, 'data-cms-icons-full=') && str_contains($headTags, 'js/admin-icons.'), 'headTags(): Teilmenge mit Adresse der vollständigen Datei und Rückfall-Skript', $headTags);
+        touch($tmp . '/assets/' . AdminIconSubset::SUBSET, time() - 120);
+        touch($tmp . '/assets/' . AdminIconSubset::FULL, time());
+        AdminIconSubset::reset();
+        T::same(AdminIconSubset::SUBSET, AdminIconSubset::stylesheet(false, $tmp . '/assets/'), 'Teilmenge älter, aber Prüfsumme passt (Checkout-Reihenfolge): Teilmenge');
+        // Bibliothek aktualisiert, Teilmenge nicht neu erzeugt: vollständige Datei.
+        file_put_contents($tmp . '/assets/' . AdminIconSubset::FULL, $full . '.ti-neu:before{content:"\\fffe"}');
+        touch($tmp . '/assets/' . AdminIconSubset::FULL, time() + 5);
+        AdminIconSubset::reset();
+        T::same(AdminIconSubset::FULL, AdminIconSubset::stylesheet(false, $tmp . '/assets/'), 'vollständige Datei geändert (Update der Bibliothek): vollständige Datei statt veralteter Teilmenge');
+    } finally {
+        AdminIconSubset::reset();
+        exec('rm -rf ' . escapeshellarg($tmp));
+    }
+
+    // Einbindung
+    T::check(str_contains($read('admin/partials/header.php'), "AdminIconSubset::headTags(!empty(\$pageAssets['icons_full'])"), 'Admin-Kopf wählt die Icon-Klassen über AdminIconSubset::headTags()');
+    foreach (['admin/partials/sidebar-nav.php', 'admin/views/configuration/tiles.php'] as $file) {
+        T::check(str_contains($read($file), 'AdminIconSubset::fullLinkTag('), $file . ': Symbole außerhalb der Teilmenge laden die vollständige Datei');
+    }
+    T::check(preg_match('/function renderPluginPage\(.*?AdminIconSubset::requireFull\(\)/s', $read('core/Routing/AdminRouter.php')) === 1, 'Plugin-Seiten laden die vollständige Datei');
+    T::check(preg_match("/'icons_full'\s*=>\s*true/", $read('admin/settings-tabs/admin-menu.php')) === 1, 'Seitenleisten-Editor (Symbolauswahl) lädt die vollständige Datei');
 });
 
 T::run('PERF-15: Minifizierer – Grenzfälle', static function (): void {

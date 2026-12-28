@@ -1147,7 +1147,14 @@
             return appendNormalizedTunes(block, normalizedBlock);
         }
 
-        return appendNormalizedTunes(block, { type: type, data: normalizeRegistryBlockData(type, data) });
+        var registryData = normalizeRegistryBlockData(type, data);
+        if (registryData === null) {
+            // normalize() des Blocks ist gescheitert: Inhalt als reinen Text in einem Absatz behalten, statt den Block
+            // leer zu laden und beim nächsten Speichern still zu verlieren.
+            return appendNormalizedTunes(block, { type: 'paragraph', data: { text: registryFallbackText(data) } });
+        }
+
+        return appendNormalizedTunes(block, { type: type, data: registryData });
     }
 
     /**
@@ -1176,9 +1183,34 @@
         try {
             var result = normalize(data);
             return result && typeof result === 'object' ? result : {};
-        } catch (_error) {
-            return {};
+        } catch (error) {
+            logWarn('Block „' + type + '“: Normalisierung fehlgeschlagen, Inhalt wird als Text-Absatz übernommen.', error);
+            return null;
         }
+    }
+
+    /** Textinhalte (Zeichenketten und Zahlen) eines Blocks als bereinigter Absatztext, eine Zeile je Feld. */
+    function registryFallbackText(data) {
+        var lines = [];
+        var visit = function (value, depth) {
+            if (depth > 8 || lines.length >= 500) {
+                return;
+            }
+            if (typeof value === 'string' || typeof value === 'number') {
+                var text = stripTags(String(value));
+                if (text !== '') {
+                    lines.push(escapeHtml(text).replace(/\n/g, '<br>'));
+                }
+            } else if (Array.isArray(value)) {
+                value.forEach(function (entry) { visit(entry, depth + 1); });
+            } else if (value && typeof value === 'object') {
+                Object.keys(value).forEach(function (key) { visit(value[key], depth + 1); });
+            }
+        };
+
+        visit(data, 0);
+
+        return lines.join('<br>');
     }
 
     function appendNormalizedTunes(sourceBlock, normalizedBlock) {

@@ -22,7 +22,12 @@ $navIcon = static function (array $icon) use ($navEsc): string {
     return match ($icon['type'] ?? '') {
         'image' => '<img class="cms-nav__icon-img" src="' . $navEsc($icon['src'] ?? '') . '" alt="" width="20" height="20" loading="lazy" decoding="async">',
         'text' => '<span class="cms-nav__icon-text">' . $navEsc($icon['text'] ?? '') . '</span>',
-        default => '<i class="ti ti-' . $navEsc($icon['name'] ?? \CMS\Services\AdminNavigationService::DEFAULT_PLUGIN_ICON) . '"></i>',
+        // Symbol außerhalb der Icon-Teilmenge (z. B. von einem Plugin oder im Menü-Editor gewählt): vollständige
+        // Icon-Klassen einmal vor dem Symbol laden (Audit 4.3.6, PERF-15).
+        default => (class_exists(\CMS\Services\AdminIconSubset::class)
+                ? \CMS\Services\AdminIconSubset::fullLinkTag([(string) ($icon['name'] ?? \CMS\Services\AdminNavigationService::DEFAULT_PLUGIN_ICON)], cms_assets_path())
+                : '')
+            . '<i class="ti ti-' . $navEsc($icon['name'] ?? \CMS\Services\AdminNavigationService::DEFAULT_PLUGIN_ICON) . '"></i>',
     };
 };
 

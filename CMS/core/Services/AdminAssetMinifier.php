@@ -144,7 +144,8 @@ final class AdminAssetMinifier
     }
 
     /**
-     * Erzeugt alle `.min`-Dateien neu (Entwicklung, vor dem Release-Schnitt).
+     * Erzeugt alle `.min`-Dateien und die Icon-Teilmenge ({@see AdminIconSubset}) neu (Entwicklung, vor dem
+     * Release-Schnitt; nach jeder Änderung an einer Quelle).
      *
      * @return array<string, array{source: int, minified: int}>
      */
@@ -157,6 +158,11 @@ final class AdminAssetMinifier
             $minified = self::build($relative, $source);
             file_put_contents($base . self::minPath($relative), $minified);
             $result[$relative] = ['source' => strlen($source), 'minified' => strlen($minified)];
+        }
+        // Teilmenge der Icon-Klassen aus den Symbolnamen im Code (CMS/ = Elternverzeichnis von assets/).
+        if (is_file($base . AdminIconSubset::FULL)) {
+            $icons = AdminIconSubset::write(dirname($base), $base);
+            $result[AdminIconSubset::SUBSET] = ['source' => $icons['full'], 'minified' => $icons['bytes']];
         }
 
         return $result;

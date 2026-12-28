@@ -64,9 +64,10 @@
         };
     }
 
-    // Nur Rückfall, falls editor-init.js (window.CmsEditorLinkRel) fehlt; gleiche Regeln wie sanitizeEditableUrl().
+    // Nur Rückfall, falls editor-init.js (window.CmsEditorLinkRel) fehlt; gleiche Regeln wie sanitizeEditableUrl()
+    // in editor-init.js, einschließlich Entfernen von Tabulatoren („/<Tab>/host“ löst der Browser als „//host“ auf).
     function fallbackSanitizeUrl(value) {
-        var url = String(value || '').trim();
+        var url = String(value || '').replace(/\t/g, '').trim();
         var parser;
 
         if (url === '' || /[\u0000\r\n<>"']/.test(url)) {
@@ -1322,6 +1323,10 @@
         openForLink: openForLink,
         linkScope: linkScope,
         completeUrl: completeUrl,
+        // Bereinigung, die das Panel beim Übernehmen anwendet (geteilte Regel aus editor-init.js, sonst der Rückfall).
+        sanitizeUrl: function (value) {
+            return linkRelConfig().sanitizeUrl(value);
+        },
         isAcceptableUrl: function (value) {
             return isAcceptableUrl(completeUrl(value), linkRelConfig().sanitizeUrl);
         }

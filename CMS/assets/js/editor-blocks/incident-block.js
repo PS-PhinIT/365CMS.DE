@@ -17,7 +17,7 @@
     var MAX_UPDATES = 20;
     var MAX_LINKS = 6;
     var SCRIPT_SRC = document.currentScript && document.currentScript.src ? document.currentScript.src : '';
-    var SCRIPT_PATTERN = /js\/editor-blocks\/incident-block\.js.*$/;
+    var SCRIPT_PATTERN = /js\/editor-blocks\/incident-block(?:\.min)?\.js.*$/;
     var LAYOUTS = [['timeline', 'Zeitstrahl (vertikal)'], ['compact', 'Kompakt (Liste)'], ['cards', 'Kacheln (Raster)']];
     var ORDERS = [['desc', 'Neueste zuerst'], ['asc', 'Älteste zuerst'], ['manual', 'Reihenfolge im Editor']];
     var TIMEZONES = [['Europe/Berlin', 'Deutschland (MEZ/MESZ)'], ['UTC', 'UTC']];

@@ -140,7 +140,7 @@
 
     /** Frontend-Stylesheet und -Skript einmalig im Editor laden (Vorschau). */
     function ensurePreviewAssets() {
-        var base = SCRIPT_SRC ? SCRIPT_SRC.replace(/js\/editor-blocks\/timeline-block\.js.*$/, '') : '/assets/';
+        var base = SCRIPT_SRC ? SCRIPT_SRC.replace(/js\/editor-blocks\/timeline-block(?:\.min)?\.js.*$/, '') : '/assets/';
         if (!document.querySelector('link[data-cms-timeline-styles]')) {
             var link = document.createElement('link');
             link.rel = 'stylesheet';
@@ -165,7 +165,7 @@
         if (document.querySelector('link[data-cms-timeline-editor-styles]')) {
             return;
         }
-        var base = SCRIPT_SRC ? SCRIPT_SRC.replace(/js\/editor-blocks\/timeline-block\.js.*$/, '') : '/assets/';
+        var base = SCRIPT_SRC ? SCRIPT_SRC.replace(/js\/editor-blocks\/timeline-block(?:\.min)?\.js.*$/, '') : '/assets/';
         var link = document.createElement('link');
         link.rel = 'stylesheet';
         link.href = base + 'css/timeline-editor.css';

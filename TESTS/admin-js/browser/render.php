@@ -8,6 +8,9 @@
  *   php render.php sponsored '<Editor.js-JSON>' 1, wenn der Server den Hinweis „Beitrag als Anzeige kennzeichnen?“ zeigt
  *                                              (PostPublishChecklistService::containsSponsoredLinks()), sonst 0
  *   php render.php css-urls                    Stylesheets, die EditorJsAssetService für jeden Editor ausgibt (eine URL je Zeile)
+ *   php render.php icons '{"full":false,"nav":["dashboard"]}'
+ *                                              Admin-Kopf mit den Icon-Tags (AdminIconSubset::headTags()) und die
+ *                                              Seitenleisten-Liste (admin/partials/sidebar-nav.php) mit diesen Symbolen
  */
 
 declare(strict_types=1);
@@ -68,6 +71,11 @@ namespace {
         return '/assets/' . ltrim($relativePath, '/');
     }
 
+    function cms_assets_path(string $path = ''): string
+    {
+        return ASSETS_PATH . ltrim($path, '/');
+    }
+
     /** Stylesheets aus dem <head> des Mitgliederbereichs (cms_asset_url('…css')). */
     function memberHeadStylesheets(): array
     {
@@ -89,6 +97,26 @@ namespace {
 
     if ($mode === 'css-urls') {
         echo implode("\n", (new \CMS\Services\EditorJs\EditorJsAssetService())->getPageAssets()['css']);
+        exit(0);
+    }
+
+    if ($mode === 'icons') {
+        // Admin-Kopf (Icon-Tags aus AdminIconSubset::headTags() wie in admin/partials/header.php) und die echte
+        // Seitenleisten-Liste (admin/partials/sidebar-nav.php) mit den Symbolen aus `nav`.
+        $options = json_decode($content, true) ?: [];
+        $entries = [];
+        foreach ((array) ($options['nav'] ?? []) as $index => $name) {
+            $entries[] = ['id' => 'e' . $index, 'dom_id' => 'e' . $index, 'children' => [], 'url' => '#', 'label' => 'Eintrag ' . $index,
+                'icon' => ['type' => 'tabler', 'name' => (string) $name]];
+        }
+        $navModel = ['groups' => [['plain' => true, 'id' => 'g', 'dom_id' => 'cms-nav-g', 'entries' => $entries]]];
+        $navPreview = false;
+        $head = \CMS\Services\AdminIconSubset::headTags(!empty($options['full']), ASSETS_PATH);
+        ob_start();
+        require ABSPATH . 'admin/partials/sidebar-nav.php';
+        $nav = (string) ob_get_clean();
+        echo '<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Symbole – Test</title>' . $head . '</head>'
+            . '<body><nav id="nav">' . $nav . '</nav><div id="dynamic"></div></body></html>';
         exit(0);
     }
 

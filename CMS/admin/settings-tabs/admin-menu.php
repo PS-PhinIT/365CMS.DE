@@ -375,6 +375,8 @@ $activePage = 'settings-admin-menu';
 $pageAssets = [
     'css' => [cms_asset_url('css/admin-sidebar-editor.css')],
     'js' => [cms_asset_url('js/admin-sidebar-editor.js')],
+    // Symbolauswahl mit allen Tabler-Icons und frei eingegebenen Namen: vollständige Icon-Klassen (PERF-15).
+    'icons_full' => true,
 ];
 
 // ── Menü-Editor ────────────────────────────────────────────────────────────

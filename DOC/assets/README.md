@@ -16,7 +16,7 @@
 | Kategorie | Library | Runtime-Stand | Zweck | Eingebunden in |
 |---|---|---|---|---|
 | UI | `tabler` | `1.8.6` (nur `tabler.min.css` / `tabler.min.js`) | Admin-UI-Framework | Admin / Member |
-| UI | `tabler-icons` | `3.62.0` (nur `tabler-icons.min.css` + 51 woff2-Teilschriften unter `fonts/`) | Icon-Webfont | Admin |
+| UI | `tabler-icons` | `3.62.0` (nur `tabler-icons.min.css` + 51 woff2-Teilschriften unter `fonts/`; daneben seit 4.3.6 die erzeugte Teilmenge `tabler-icons.admin.css` mit den im Code genannten Symbolen, `CMS\Services\AdminIconSubset`) | Icon-Webfont | Admin |
 | UI | `photoswipe` | `5.4.4` | Lightbox | Frontend |
 | Editor | `editorjs` | `2.31.7` (Core) | Block-Editor | Admin / Frontend |
 | Editor | `suneditor` | `3.4.3` | Legacy-WYSIWYG (nur bei `setting_editor_type = suneditor`) | Member-Profil |

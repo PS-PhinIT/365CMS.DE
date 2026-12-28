@@ -13,6 +13,10 @@
  *  - AJS-09  Link-Panel: `/\host` gilt wie auf dem Server als extern
  *  - AJS-10  ohne Debug-Schalter keine Konsolenmeldungen der Typen log/info auf der Editor-Seite
  *  - AJS-12  Taxonomie-Panel: Fehlermeldungen als Text, nicht als HTML
+ *  - PERF-15 Zeitleiste und Vorfallsanzeige finden ihre Stylesheets und Vorschau-Skripte auch als .min-Skript
+ *  - AJS-01  wirft normalize() eines Blocks, bleibt der Inhalt als Text-Absatz erhalten (Warnung in der Konsole)
+ *  - AJS-09  Rückfall-Bereinigung im Link-Panel (ohne editor-init.js) gleich sanitizeEditableUrl()
+ *  - PERF-15 Icon-Teilmenge: vollständige Datei nur bei Symbolen außerhalb der Teilmenge (Seitenleiste, später eingefügt)
  *  - PERF-15 mit `--min` (oder CMS_TEST_MIN=1) laufen alle Prüfungen gegen die minifizierten Fassungen
  *
  * Aufruf aus dem Repository-Wurzelverzeichnis:
@@ -483,6 +487,27 @@ async function main() {
         });
         check(scopes[0] === 'external' && scopes[1] === 'external' && scopes[2] === 'external', 'linkScope: `/\\host`, `/<Tab>/host` und `\\\\host` gelten als extern (' + scopes.slice(0, 3).join(', ') + ')');
         check(scopes[4] === 'internal' && scopes[5] === 'internal', 'linkScope: interne Pfade und der eigene Host bleiben intern (' + scopes.slice(4).join(', ') + ')');
+        // Rückfall ohne editor-init.js (window.CmsEditorLinkRel fehlt): dieselben Regeln wie sanitizeEditableUrl().
+        const parity = await page.evaluate(() => {
+            const api = window.CmsEditorLinkProperties;
+            const inputs = ['/\t/evil.example', '\t//evil.example', '/\\evil.example', '\\\\evil.example', ' /intern ', '/in\tt', 'https://example.com/a\tb',
+                'javascript:alert(1)', 'java\tscript:alert(1)', 'mailto:a@example.com', 'tel:+49', '#anker', '?seite=2', 'data:text/html,x', '/x"y'];
+            const shared = inputs.map((v) => window.CmsEditorLinkRel.sanitizeUrl(v));
+            const viaApi = inputs.map((v) => (typeof api.sanitizeUrl === 'function' ? api.sanitizeUrl(v) : '(fehlt)'));
+            const saved = window.CmsEditorLinkRel;
+            window.CmsEditorLinkRel = undefined;
+            let fallback;
+            try {
+                fallback = inputs.map((v) => (typeof api.sanitizeUrl === 'function' ? api.sanitizeUrl(v) : '(fehlt)'));
+            } finally {
+                window.CmsEditorLinkRel = saved;
+            }
+            return { inputs, shared, viaApi, fallback };
+        });
+        check(JSON.stringify(parity.viaApi) === JSON.stringify(parity.shared), 'CmsEditorLinkProperties.sanitizeUrl() nutzt die Regel aus editor-init.js');
+        check(parity.fallback[0] === '//evil.example', 'Rückfall-Bereinigung: `/<Tab>/host` wird zu `//host` (' + JSON.stringify(parity.fallback[0]) + ')');
+        const differing = parity.inputs.filter((v, i) => parity.fallback[i] !== parity.shared[i]).map((v, i) => JSON.stringify(v));
+        check(differing.length === 0, 'Rückfall-Bereinigung und sanitizeEditableUrl() liefern für alle Proben dasselbe' + (differing.length ? ' (abweichend: ' + differing.join(', ') + ')' : ''));
         check(page.errors.length === 0, 'keine JavaScript-Fehler' + (page.errors.length ? ': ' + page.errors.join(' | ') : ''));
         await page.close();
 
@@ -520,6 +545,145 @@ async function main() {
             return { text: node.textContent, images: node.querySelectorAll('img, b').length, xss: window.__taxXss === 1 };
         });
         check(taxonomy.text.indexOf('tax-probe-2') !== -1 && taxonomy.images === 0 && !taxonomy.xss, 'nach dem Speichern: Details aus der Antwort als Text, kein Handler');
+        await page.close();
+
+        // ── PERF-15: Asset-Basis der Block-Skripte (auch als .min) ─────────────────────────────────────────────────────────
+        console.log('\n== PERF-15: Zeitleiste und Vorfallsanzeige laden ihre Stylesheets und Vorschau-Skripte');
+        page = await newPage(browser);
+        const failedResponses = [];
+        const blockAssets = [];
+        page.on('response', (response) => {
+            if (response.status() >= 400) {
+                failedResponses.push(response.status() + ' ' + response.url());
+            }
+        });
+        page.on('requestfailed', (request) => failedResponses.push('abgebrochen ' + request.url()));
+        await page.goto(base + '/editor?' + query({ content: doc([
+            { id: 't1', type: 'timeline', data: { title: 'Geschichte', items: [{ year: '2020', title: 'Start', text: 'Text' }] } },
+            { id: 'v1', type: 'incidents', data: { title: 'Störungen', items: [{ title: 'Ausfall', start: '2026-12-13T08:30' }] } }
+        ]) }));
+        await page.waitForSelector('#editorjs .cms-tl-editor__preview-toggle', { timeout: 20000 });
+        await page.waitForSelector('#editorjs .cms-inc-editor__preview-toggle', { timeout: 20000 });
+        // „Vorschau anzeigen“ lädt die Frontend-Stylesheets und -Skripte der Blöcke nach.
+        await page.click('#editorjs .cms-tl-editor__preview-toggle');
+        await page.click('#editorjs .cms-inc-editor__preview-toggle');
+        await page.waitForTimeout(1500);
+        Object.assign(blockAssets, await page.evaluate(() => {
+            const href = (selector) => { const node = document.querySelector(selector); return node ? new URL(node.getAttribute('href') || node.getAttribute('src'), location.href).pathname : null; };
+            const scripts = Array.from(document.querySelectorAll('script[src*="editor-blocks/"]')).map((node) => new URL(node.src).pathname);
+            return {
+                scripts: scripts,
+                timelineEditor: href('link[data-cms-timeline-editor-styles]'),
+                timelinePreviewCss: href('link[data-cms-timeline-styles]'),
+                timelinePreviewJs: href('script[data-cms-timeline-script]'),
+                incidentsEditor: href('link[data-cms-incidents-editor-styles]'),
+                incidentsPreviewCss: href('link[data-cms-incidents-styles]'),
+                incidentsPreviewJs: href('script[data-cms-incidents-script]')
+            };
+        }));
+        if (MIN) {
+            check(blockAssets.scripts.includes('/assets/js/editor-blocks/timeline-block.min.js') && blockAssets.scripts.includes('/assets/js/editor-blocks/incident-block.min.js'), 'Block-Skripte als .min geladen (' + blockAssets.scripts.join(', ') + ')');
+        }
+        check(blockAssets.timelineEditor === '/assets/css/timeline-editor.css', 'Zeitleiste: Editor-Stylesheet /assets/css/timeline-editor.css (' + blockAssets.timelineEditor + ')');
+        check(blockAssets.incidentsEditor === '/assets/css/incidents-editor.css', 'Vorfallsanzeige: Editor-Stylesheet /assets/css/incidents-editor.css (' + blockAssets.incidentsEditor + ')');
+        check(blockAssets.timelinePreviewCss === '/assets/css/timeline.css' && blockAssets.timelinePreviewJs === '/assets/js/timeline.js', 'Zeitleiste: Vorschau lädt css/timeline.css und js/timeline.js (' + blockAssets.timelinePreviewCss + ', ' + blockAssets.timelinePreviewJs + ')');
+        check(blockAssets.incidentsPreviewCss === '/assets/css/incidents.css' && blockAssets.incidentsPreviewJs === '/assets/js/incidents.js', 'Vorfallsanzeige: Vorschau lädt css/incidents.css und js/incidents.js (' + blockAssets.incidentsPreviewCss + ', ' + blockAssets.incidentsPreviewJs + ')');
+        check(failedResponses.length === 0, 'keine Antwort mit Status >= 400 und kein abgebrochener Abruf' + (failedResponses.length ? ': ' + failedResponses.join(' | ') : ''));
+        await page.close();
+
+        // ── AJS-01: gescheiterte Normalisierung eines Blocks ───────────────────────────────────────────────────────────────
+        console.log('\n== AJS-01: normalize() eines Blocks wirft – Inhalt bleibt sichtbar, Warnung in der Konsole');
+        page = await newPage(browser);
+        await page.addInitScript(() => {
+            // Vor den Block-Skripten: normalize() der Zeitleiste wirft (wie ein fehlerhaftes Plugin).
+            const blocks = [];
+            const push = Array.prototype.push;
+            blocks.push = function () {
+                Array.prototype.forEach.call(arguments, (entry) => {
+                    if (entry && entry.name === 'timeline') {
+                        entry.normalize = () => { throw new Error('normalize-probe'); };
+                    }
+                });
+                return push.apply(this, arguments);
+            };
+            window.CMS_EDITORJS_BLOCKS = blocks;
+        });
+        await page.goto(base + '/editor?' + query({ content: doc([
+            { id: 't1', type: 'timeline', data: { title: 'Geschichte <img src="/broken-probe.png" onerror="window.__brokenXss=1">', items: [{ year: '2020', title: 'Gründung', text: '<b>Erster</b> Eintrag' }] } },
+            { id: 'p1', type: 'paragraph', data: { text: 'Absatz' } }
+        ]) }));
+        await page.waitForSelector('#editorjs .ce-block', { timeout: 20000 });
+        await page.waitForTimeout(1200);
+        blocks = await savedBlocks(page);
+        const broken = blocks[0] || {};
+        const brokenText = broken.data && typeof broken.data.text === 'string' ? broken.data.text : '';
+        check(broken.type === 'paragraph' && /Geschichte/.test(brokenText) && /Gründung/.test(brokenText) && /Erster Eintrag/.test(brokenText), 'Inhalt des Blocks bleibt als Text-Absatz erhalten (' + broken.type + ': ' + JSON.stringify(brokenText) + ')');
+        check(!/<img|<b>|onerror/i.test(brokenText) && (await page.evaluate(() => window.__brokenXss !== 1)), 'übernommener Text ohne HTML, kein Handler');
+        const warnings = page.consoleMessages.filter((m) => m.type === 'warning' && /timeline/.test(m.text) && /Normalisierung/.test(m.text));
+        check(warnings.length > 0, 'Warnung mit Blocktyp in der Konsole (' + warnings.map((m) => m.text.slice(0, 90)).join(' | ') + ')');
+        check(page.errors.length === 0, 'keine JavaScript-Fehler' + (page.errors.length ? ': ' + page.errors.join(' | ') : ''));
+        await page.close();
+
+        // ── PERF-15: Teilmenge der Icon-Klassen ────────────────────────────────────────────────────────────────────────────
+        console.log('\n== PERF-15: Icon-Teilmenge im Admin-Kopf, vollständige Datei nur bei Bedarf');
+        const OUTSIDE = 'mood-crazy-happy';
+        const iconPage = async (options) => {
+            const p = await newPage(browser);
+            p.iconRequests = [];
+            p.failed = [];
+            p.on('request', (request) => { if (/tabler-icons\/tabler-icons\.(?:admin|min)\.css/.test(request.url())) { p.iconRequests.push(new URL(request.url()).pathname); } });
+            p.on('response', (response) => { if (response.status() >= 400) { p.failed.push(response.status() + ' ' + response.url()); } });
+            await p.goto(base + '/icons?' + query({ options: JSON.stringify(options) }));
+            await p.waitForLoadState('load');
+            await p.waitForTimeout(500);
+            return p;
+        };
+        const glyphs = (p, selector) => p.evaluate((sel) => Array.from(document.querySelectorAll(sel)).map((node) => {
+            const content = getComputedStyle(node, '::before').content;
+            return content && content !== 'none' && content !== 'normal';
+        }), selector);
+        const subsetText = await (await fetch(base + '/assets/tabler-icons/tabler-icons.admin.css')).text();
+        const fullText = await (await fetch(base + '/assets/tabler-icons/tabler-icons.min.css')).text();
+        check(subsetText.length > 0 && subsetText.length * 4 < fullText.length, 'Teilmenge deutlich kleiner als die vollständige Datei (' + subsetText.length + ' statt ' + fullText.length + ' Byte)');
+        check(!subsetText.includes('.ti-' + OUTSIDE + ':before') && fullText.includes('.ti-' + OUTSIDE + ':before'), 'Probe-Symbol „' + OUTSIDE + '“ liegt nur in der vollständigen Datei');
+
+        page = await iconPage({ nav: ['dashboard', 'puzzle', 'settings', 'chevron-down'] });
+        let iconState = await page.evaluate(() => ({ full: document.querySelectorAll('link[data-cms-icons-full-loaded]').length }));
+        check(page.iconRequests.length === 1 && page.iconRequests[0] === '/assets/tabler-icons/tabler-icons.admin.css', 'nur Symbole der Teilmenge: nur tabler-icons.admin.css geladen (' + page.iconRequests.join(', ') + ')');
+        check(iconState.full === 0, 'keine vollständige Datei nachgeladen');
+        check((await glyphs(page, '#nav .ti')).every(Boolean), 'alle Symbole der Seitenleiste haben eine Glyphe');
+        // Später eingefügtes Symbol außerhalb der Teilmenge (z. B. von einem Plugin-Skript)
+        await page.evaluate((name) => { const i = document.createElement('i'); i.className = 'ti ti-' + name; i.id = 'late'; document.getElementById('dynamic').appendChild(i); }, OUTSIDE);
+        await page.waitForTimeout(800);
+        iconState = await page.evaluate(() => ({ full: document.querySelectorAll('link[data-cms-icons-full-loaded]').length }));
+        check(iconState.full === 1 && page.iconRequests.includes('/assets/tabler-icons/tabler-icons.min.css'), 'eingefügtes Symbol außerhalb der Teilmenge: vollständige Datei einmal nachgeladen');
+        check((await glyphs(page, '#late'))[0] === true, 'eingefügtes Symbol hat danach eine Glyphe');
+        check(page.errors.length === 0 && page.failed.length === 0, 'keine Fehler und keine Antwort >= 400' + (page.errors.concat(page.failed).length ? ': ' + page.errors.concat(page.failed).join(' | ') : ''));
+        await page.close();
+
+        // Klassenwechsel an einem vorhandenen Symbol
+        page = await iconPage({ nav: ['dashboard'] });
+        await page.evaluate((name) => { document.querySelector('#nav .ti').className = 'ti ti-' + name; }, OUTSIDE);
+        await page.waitForTimeout(800);
+        check((await page.evaluate(() => document.querySelectorAll('link[data-cms-icons-full-loaded]').length)) === 1 && (await glyphs(page, '#nav .ti'))[0] === true, 'Klassenwechsel auf ein Symbol außerhalb der Teilmenge lädt die vollständige Datei');
+        await page.close();
+
+        // Seitenleiste mit einem Symbol außerhalb der Teilmenge (Plugin-Menü, im Menü-Editor gewählt): Server gibt den Link vor dem Symbol aus
+        page = await iconPage({ nav: ['dashboard', OUTSIDE, 'brand-github'] });
+        iconState = await page.evaluate(() => {
+            const link = document.querySelector('link[data-cms-icons-full-loaded]');
+            const icon = document.querySelectorAll('#nav .ti')[1];
+            return { full: document.querySelectorAll('link[data-cms-icons-full-loaded]').length, before: !!(link && icon && (link.compareDocumentPosition(icon) & Node.DOCUMENT_POSITION_FOLLOWING)) };
+        });
+        check(iconState.full === 1 && iconState.before, 'Seitenleiste: ein <link> auf die vollständige Datei vor dem ersten Symbol außerhalb der Teilmenge (' + JSON.stringify(iconState) + ')');
+        check((await glyphs(page, '#nav .ti')).every(Boolean), 'Seitenleiste: alle Symbole mit Glyphe');
+        check(page.iconRequests.filter((u) => /tabler-icons\.min\.css$/.test(u)).length === 1, 'vollständige Datei nur einmal abgerufen');
+        await page.close();
+
+        // Seiten mit Symbolauswahl ($pageAssets['icons_full']): nur die vollständige Datei, kein Rückfall-Skript
+        page = await iconPage({ full: true, nav: ['dashboard', OUTSIDE] });
+        iconState = await page.evaluate(() => ({ script: !!document.querySelector('script[src*="admin-icons"]'), extra: document.querySelectorAll('link[data-cms-icons-full-loaded]').length }));
+        check(page.iconRequests.length === 1 && page.iconRequests[0] === '/assets/tabler-icons/tabler-icons.min.css' && !iconState.script && iconState.extra === 0, 'icons_full: nur tabler-icons.min.css, kein Rückfall-Skript (' + page.iconRequests.join(', ') + ')');
         await page.close();
     } finally {
         await browser.close();
